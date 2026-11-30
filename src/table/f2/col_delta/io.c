@@ -7,6 +7,9 @@
  */
 #include "postgres.h"
 
+#include "lib/ilist.h"
+#include "utils/hsearch.h"
+
 #include "access/detoast.h"
 #include "access/htup_details.h"
 #include "access/xact.h"
@@ -227,18 +230,27 @@ typedef struct MapKey
 	SubTransactionId subxid;
 } MapKey;
 
-/* The parts a scan keeps a map of at once: a scan that takes its granules from several parts in turn asks each of them for its map once */
-#define SCAN_PARTS		8
+typedef struct ScanPartKey
+{
+	uint64		part_id;
+	uint64		part_gen;
+} ScanPartKey;
 
 typedef struct ScanPart
 {
-	bool		taken;
-	bool		valid;			/* map answers for the granule asked: no reset since it was made */
-	bool		retained;		/* key says what map was made for: after a reset it is used again when nothing it depends on changed */
-	uint64		used;			/* the scan's count of asks at the last one for the part */
+	ScanPartKey id;
+	dlist_node	lru;
+	bool		valid;
+	bool		retained;
 	MapKey		key;
 	SiftColDeltaPartMap *map;
 } ScanPart;
+
+typedef struct ScanPartRef
+{
+	ScanPartKey key;
+	ScanPart   *part;
+} ScanPartRef;
 
 struct SiftColDeltaScan
 {
@@ -246,28 +258,37 @@ struct SiftColDeltaScan
 	SiftTblVis *vis;
 	MemoryContext cx;
 	bool		point_lookup;
-	uint64		attnum_bloom;	/* 0: every attribute */
-	uint64		asks;
-	ScanPart   *cur;			/* the part of the last ask */
-	ScanPart	parts[SCAN_PARTS];
+	uint64		attnum_bloom;
+	ScanPart   *cur;
+	HTAB	   *parts;
+	dlist_head	lru;
+	Size		bytes;
 };
 
-static void
-part_drop(ScanPart *sp)
+static Size
+scan_part_bytes(const ScanPart *sp)
 {
-	sift_col_delta_part_map_unref(sp->map);
-	memset(sp, 0, sizeof(*sp));
+	return sizeof(ScanPart) + sizeof(ScanPartRef) + (sp->map != NULL ? sp->map->bytes : 0);
 }
 
-/* The scan's context ends, by an error or not: its maps are given back */
+static void
+scan_part_drop(SiftColDeltaScan *ds, ScanPart *sp)
+{
+	ds->bytes -= scan_part_bytes(sp);
+	hash_search(ds->parts, &sp->id, HASH_REMOVE, NULL);
+	dlist_delete(&sp->lru);
+	sift_col_delta_part_map_unref(sp->map);
+	pfree(sp);
+}
+
 static void
 scan_release(void *arg)
 {
 	SiftColDeltaScan *ds = arg;
+	dlist_iter	it;
 
-	for (int i = 0; i < SCAN_PARTS; i++)
-		part_drop(&ds->parts[i]);
-	ds->cur = NULL;
+	dlist_foreach(it, &ds->lru)
+		sift_col_delta_part_map_unref(dlist_container(ScanPart, lru, it.cur)->map);
 }
 
 SiftColDeltaScan *
@@ -280,6 +301,7 @@ sift_col_delta_scan_begin(Relation rel, SiftTblVis *vis, MemoryContext cx, bool 
 	ds->vis = vis;
 	ds->cx = cx;
 	ds->point_lookup = point_lookup;
+	dlist_init(&ds->lru);
 	cb->func = scan_release;
 	cb->arg = ds;
 	MemoryContextRegisterResetCallback(cx, cb);
@@ -289,15 +311,24 @@ sift_col_delta_scan_begin(Relation rel, SiftTblVis *vis, MemoryContext cx, bool 
 void
 sift_col_delta_scan_reset(SiftColDeltaScan *ds)
 {
-	for (int i = 0; i < SCAN_PARTS; i++)
-		ds->parts[i].valid = false;
+	dlist_iter	it;
+
+	dlist_foreach(it, &ds->lru)
+		dlist_container(ScanPart, lru, it.cur)->valid = false;
 }
 
 void
 sift_col_delta_scan_set_attnums(SiftColDeltaScan *ds, uint64 attnum_bloom)
 {
 	ds->attnum_bloom = attnum_bloom | sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP);
-	scan_release(ds);
+	while (!dlist_is_empty(&ds->lru))
+		scan_part_drop(ds, dlist_head_element(ScanPart, lru, &ds->lru));
+	if (ds->parts != NULL)
+	{
+		hash_destroy(ds->parts);
+		ds->parts = NULL;
+	}
+	ds->cur = NULL;
 }
 
 SiftColDeltaPartMap *
@@ -363,34 +394,31 @@ map_key_same(const MapKey *a, const MapKey *b)
 }
 
 static ScanPart *
-scan_part_find(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin)
+scan_part_get(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin)
 {
-	for (int i = 0; i < SCAN_PARTS; i++)
-		if (ds->parts[i].taken && ds->parts[i].key.part_id == entry->part_id && ds->parts[i].key.part_gen == pin->part_gen)
-			return &ds->parts[i];
-	return NULL;
-}
+	ScanPartKey	key = {entry->part_id, pin->part_gen};
+	ScanPartRef *ref;
+	bool		found;
 
-/* A part the scan asks for the first time: a free place, or the one of the part it asked for longest ago */
-static ScanPart *
-scan_part_take(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin)
-{
-	ScanPart   *sp = &ds->parts[0];
-
-	for (int i = 0; i < SCAN_PARTS; i++)
+	if (ds->parts == NULL)
 	{
-		if (!ds->parts[i].taken)
-		{
-			sp = &ds->parts[i];
-			break;
-		}
-		if (ds->parts[i].used < sp->used)
-			sp = &ds->parts[i];
+		HASHCTL		ctl = {.keysize = sizeof(key),.entrysize = sizeof(ScanPartRef),.hcxt = ds->cx};
+
+		ds->parts = hash_create("sift column delta scan parts", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	}
-	part_drop(sp);
-	sp->taken = true;
-	sp->key = (MapKey) {.part_id = entry->part_id,.part_gen = pin->part_gen};
-	return sp;
+	ref = hash_search(ds->parts, &key, HASH_FIND, NULL);
+	if (ref == NULL)
+	{
+		ScanPart   *sp = MemoryContextAllocZero(ds->cx, sizeof(ScanPart));
+
+		ref = hash_search(ds->parts, &key, HASH_ENTER, &found);
+		Assert(!found);
+		ref->part = sp;
+		sp->id = key;
+		dlist_push_tail(&ds->lru, &sp->lru);
+		ds->bytes += scan_part_bytes(sp);
+	}
+	return ref->part;
 }
 
 /* Reuse the settled map of the part across statements. The first lookup needs snapshot-specific patches only for its granule. */
@@ -446,12 +474,17 @@ sift_col_delta_scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entr
 
 	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 		return NULL;
-	sp = scan_part_find(ds, entry, pin);
-	if (sp == NULL)
-		sp = scan_part_take(ds, entry, pin);
+	sp = scan_part_get(ds, entry, pin);
 	if (!sp->valid || ds->vis->serializable || (sp->key.one_granule && sp->key.granule != granule_id))
+	{
+		Size		had = scan_part_bytes(sp);
+
 		scan_load_map(ds, sp, entry, pin, granule_id);
-	sp->used = ++ds->asks;
+		ds->bytes = ds->bytes - had + scan_part_bytes(sp);
+	}
+	dlist_move_tail(&ds->lru, &sp->lru);
+	while (ds->bytes > sift_cache_scan_bytes() && dlist_head_element(ScanPart, lru, &ds->lru) != sp)
+		scan_part_drop(ds, dlist_head_element(ScanPart, lru, &ds->lru));
 	ds->cur = sp;
 	return sp->map != NULL ? sift_col_delta_gran_map(sp->map, granule_id) : NULL;
 }

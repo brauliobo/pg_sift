@@ -9,13 +9,17 @@
  */
 #include "core/host.h"
 
-#include <limits.h>
-
 #include "access/transam.h"
+#ifdef SIFT_TESTING
+#include "access/relation.h"
+#include "fmgr.h"
+#endif
 
 #include "col/dsmreg.h"
+#include "core/catname.h"
 #include "core/f2/manifest/int.h"
 #include "core/manifest_combiner.h"
+#include "core/memtrack.h"
 
 #define MC_NAME		"sift_shm_mc"
 
@@ -73,12 +77,58 @@ entry_only(const Change *ch)
 		ch->old.n + ch->nrelease <= SIFT_MC_MAX_RELEASE;
 }
 
+static int
+leaf_cmp(const void *a, const void *b)
+{
+	return *(const int *) a - *(const int *) b;
+}
+
+static int
+dirty_leaves(const Tree *t, const SiftManifestEntryDelta *const *deltas, uint32 n, int *leaves)
+{
+	int			distinct = 1;
+
+	for (uint32 i = 0; i < n; i++)
+	{
+		SiftPartitionEntry entry;
+
+		memcpy(&entry, deltas[i]->entry, sizeof(entry));
+		leaves[i] = sift_mf_find_leaf(t, entry.key_lo);
+	}
+	qsort(leaves, n, sizeof(int), leaf_cmp);
+	for (uint32 i = 1; i < n; i++)
+		if (leaves[i] != leaves[distinct - 1])
+			leaves[distinct++] = leaves[i];
+	return distinct;
+}
+
+static void
+read_dirty_leaves(Relation rel, Tree *t, const int *leaves, int n, Change *ch)
+{
+	ch->span = n;
+	ch->leaves = leaves;
+	ch->offsets = palloc((n + 1) * sizeof(int));
+	ch->ents = palloc(n * SIFT_PARTDIR_LEAF_CAP * sizeof(SiftPartitionEntry));
+	for (int i = 0; i < n; i++)
+	{
+		ch->offsets[i] = ch->nents;
+		sift_mf_read_leaf(rel, t, leaves[i], ch);
+	}
+	ch->offsets[n] = ch->nents;
+}
+
 /* Under the queue lock, once for the batch: the directory read, the entries put in their leaves, the record made; the version it made */
 static uint64
 publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 {
 	Relation	rel = ctx;
 	SiftExtent	freed[SIFT_MC_MAX_BATCH * SIFT_MC_MAX_RELEASE];
+	int			leaves[SIFT_MC_MAX_BATCH];
+	MemoryContext old = CurrentMemoryContext;
+	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest batch");
+	uint64		version;
+
+	MemoryContextSwitchTo(scratch);
 
 	for (;;)
 	{
@@ -86,22 +136,10 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 		Tree	   *t = sift_mf_read_tree(rel, &meta);
 		Change		ch = {0};
 		BlkVec		created = {0};
-		int			lo = INT_MAX,
-					hi = -1,
-					nfreed = 0;
-		uint64		version;
+		int			nfreed = 0;
+		int			nleaves = dirty_leaves(t, deltas, n, leaves);
 
-		for (uint32 i = 0; i < n; i++)
-		{
-			SiftPartitionEntry after;
-			int			leaf;
-
-			memcpy(&after, deltas[i]->entry, sizeof(after));
-			leaf = sift_mf_find_leaf(t, after.key_lo);
-			lo = Min(lo, leaf);
-			hi = Max(hi, leaf);
-		}
-		sift_mf_read_leaves(rel, t, lo, hi - lo + 1, &ch, 2);
+		read_dirty_leaves(rel, t, leaves, nleaves, &ch);
 		for (uint32 i = 0; i < n; i++)
 		{
 			SiftPartitionEntry after,
@@ -123,9 +161,13 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 		ch.release = freed;
 		ch.nrelease = nfreed;
 		if (sift_mf_publish(rel, t, &ch, &created, &version))
-			return version;
+			break;
 		sift_mf_free_created(rel, &created);
+		MemoryContextReset(scratch);
 	}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(scratch);
+	return version;
 }
 
 bool
@@ -144,3 +186,20 @@ sift_mf_commit_combined(Relation rel, Change *ch, uint64 part_id, const uint8 *k
 	*version = sift_mc_commit(&t->mc, &rel->rd_locator, &d, publish_batch, rel);
 	return true;
 }
+
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_f2_middle_leaf);
+
+Datum
+sift_test_f2_middle_leaf(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	Tree	   *tree = sift_mf_read_tree(rel, &meta);
+	BlockNumber blk = tree->leaves[tree->nleaves / 2].child_blk;
+
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_INT64(blk);
+}
+#endif

@@ -1,0 +1,1 @@
+table/morsel_prune	src/col/f2/agg/scan_table.c:sift_f2_agg_scan_table_morsels src/col/f2/store/scan.c:granule_load src/col/f2/store/scan.c:sift_f2_store_scan_morsel src/col/f2/store/scan.c:zones_exclude

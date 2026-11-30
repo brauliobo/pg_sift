@@ -66,6 +66,7 @@ sift_tbl_vm_clear(Relation rel, BlockNumber vblock)
 
 	if (!vm_can_clear(rel))
 		return;
+	(void) sift_shm_tid_vm_changes(&rel->rd_locator, true);
 	if (visibilitymap_get_status(rel, vblock, &vmbuf) != 0)
 		(void) sift_vm_apply_clear(rel, vmbuf, vblock);
 	if (BufferIsValid(vmbuf))
@@ -101,7 +102,40 @@ typedef struct VmPlan
 	Size		bytes;			/* what the spans and the descriptors they point to take */
 	Size		budget;			/* what they may take: past it the plan is not whole, and no bit is set on it */
 	bool		incomplete;
+	bool		invalidated;
+	uint64		changes;
 } VmPlan;
+
+static bool
+vm_plan_start(Relation rel, VmPlan *plan, SiftColMetaPageData *meta)
+{
+	bool		ready;
+
+	if (!sift_tbl_vm_active(rel) || !ConditionalLockRelation(rel, ShareLock))
+		return false;
+	*meta = sift_col_meta_read(rel);
+	plan->limit = Min(meta->next_vblock, InvalidBlockNumber);
+	plan->next = ReadNextFullTransactionId();
+	plan->changes = sift_shm_tid_vm_changes(&rel->rd_locator, false);
+	ready = (meta->common.ro_compat_flags & SIFT_ROCOMPAT_TTL) == 0 &&
+		sift_shm_tid_lease_floor(&rel->rd_locator, plan->limit, &plan->floor) && plan->floor > 0;
+	UnlockRelation(rel, ShareLock);
+	return ready;
+}
+
+/* The lease floor forbids new inserts below it. Check for deletes and in-place updates under the same lock that excludes their writers. */
+static bool
+vm_plan_lock(Relation rel, VmPlan *plan)
+{
+	if (ConditionalLockRelation(rel, ShareLock))
+	{
+		if (sift_shm_tid_vm_changes(&rel->rd_locator, false) == plan->changes)
+			return true;
+		UnlockRelation(rel, ShareLock);
+	}
+	plan->invalidated = true;
+	return false;
+}
 
 static void
 span_add(VmPlan *plan, Spans *s, uint64 lo, uint64 hi, TransactionId xid, uint32 part_id, const SiftPartDesc *part)
@@ -301,6 +335,7 @@ sift_tbl_vm_clear_ranges(Relation rel, SiftVmClearRange *ranges, int n)
 
 	if (n == 0 || !vm_can_clear(rel))
 		return;
+	(void) sift_shm_tid_vm_changes(&rel->rd_locator, true);
 	qsort(ranges, n, sizeof(*ranges), vm_range_cmp);
 	for (int i = 1; i < n; i++)
 		if (ranges[i].lo <= (uint64) ranges[merged - 1].hi + 1)
@@ -543,7 +578,7 @@ drop_partial(Relation rel, SiftF2Store *store, const VmPlan *plan, uint64 base, 
 
 /* The page of the map that covers base set to what the plan allows; the vblocks of the page that hold rows */
 static uint64
-set_page(Relation rel, SiftF2Store *store, const VmPlan *plan, uint64 base, CountWindow *win, const SiftTblVmSwept *swept)
+set_page(Relation rel, SiftF2Store *store, VmPlan *plan, uint64 base, CountWindow *win, const SiftTblVmSwept *swept)
 {
 	uint64		clean[SIFT_VM_WORDS_PER_PAGE] = {0},
 				unfit[SIFT_VM_WORDS_PER_PAGE] = {0},
@@ -591,7 +626,11 @@ set_page(Relation rel, SiftF2Store *store, const VmPlan *plan, uint64 base, Coun
 	if (n > 0)
 	{
 		visibilitymap_pin(rel, (BlockNumber) base, &vmbuf);
-		(void) sift_vm_apply_set(rel, vmbuf, flags, horizon, idx, bits, n);
+		if (vm_plan_lock(rel, plan))
+		{
+			(void) sift_vm_apply_set(rel, vmbuf, flags, horizon, idx, bits, n);
+			UnlockRelation(rel, ShareLock);
+		}
 		ReleaseBuffer(vmbuf);
 	}
 	return occupied;
@@ -657,17 +696,8 @@ sift_tbl_vm_sweep_orphans(Relation rel, FullTransactionId oldest, Relation *inde
 	SiftTblVmSwept *res = NULL;
 	VmOrphanSweep sw = {0};
 
-	/* a running insert holds rows of a vblock below the floor in its memory, with their index entries made: the sweep waits for no writer (ShareLock) as the pass that sets the bits does */
-	if (!sift_tbl_vm_active(rel) || !ConditionalLockRelation(rel, ShareLock))
+	if (!vm_plan_start(rel, &plan, &meta))
 		return NULL;
-	meta = sift_col_meta_read(rel);
-	plan.limit = Min(meta.next_vblock, InvalidBlockNumber);
-	plan.next = ReadNextFullTransactionId();
-	if ((meta.common.ro_compat_flags & SIFT_ROCOMPAT_TTL) != 0 || !sift_shm_tid_lease_floor(&rel->rd_locator, plan.limit, &plan.floor) || plan.floor == 0)
-	{
-		UnlockRelation(rel, ShareLock);
-		return NULL;
-	}
 	store = sift_f2_store_open(rel);
 	cx = sift_mem_allocset_create(outer, "sift vm orphan sweep");
 	MemoryContextSwitchTo(cx);
@@ -733,13 +763,15 @@ sift_tbl_vm_sweep_orphans(Relation rel, FullTransactionId oldest, Relation *inde
 					mark_live_part(rel, store, &plan.clean.v[i], vblocks, npartial, live, tids);
 			sw = (VmOrphanSweep) {.vblocks = vblocks,.n = npartial,.live = live};
 		}
-		res = MemoryContextAlloc(outer, sizeof(SiftTblVmSwept));
-		res->n = npartial;
-		res->vblocks = MemoryContextAlloc(outer, sizeof(BlockNumber) * npartial);
-		memcpy(res->vblocks, vblocks, sizeof(BlockNumber) * npartial);
+		if (vm_plan_lock(rel, &plan))
+		{
+			UnlockRelation(rel, ShareLock);
+			res = MemoryContextAlloc(outer, sizeof(SiftTblVmSwept));
+			res->n = npartial;
+			res->vblocks = MemoryContextAlloc(outer, sizeof(BlockNumber) * npartial);
+			memcpy(res->vblocks, vblocks, sizeof(BlockNumber) * npartial);
+		}
 	}
-	/* every row of the vblocks below the floor is written and a run taken from now on starts above it: the entries the indexes lose are known, and the writers need not wait for them */
-	UnlockRelation(rel, ShareLock);
 	/* the result an index makes on its first bulk delete outlives the sweep: the cleanup of the index reads it */
 	MemoryContextSwitchTo(outer);
 	for (int i = 0; res != NULL && i < nindexes; i++)
@@ -764,13 +796,10 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 				all_frozen;
 	uint64		total = 0;
 
-	if (!sift_tbl_vm_active(rel) || !ConditionalLockRelation(rel, ShareLock))
+	if (!sift_tbl_vm_active(rel))
 		return;
 	(void) sift_ttl_rearm_rocompat(rel);
-	meta = sift_col_meta_read(rel);
-	plan.limit = Min(meta.next_vblock, InvalidBlockNumber);
-	plan.next = ReadNextFullTransactionId();
-	if ((meta.common.ro_compat_flags & SIFT_ROCOMPAT_TTL) == 0 && sift_shm_tid_lease_floor(&rel->rd_locator, plan.limit, &plan.floor) && plan.floor > 0)
+	if (vm_plan_start(rel, &plan, &meta))
 	{
 		const Size	budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
 		CountWindow win;
@@ -787,7 +816,7 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 		{
 			if ((meta.common.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM) == 0)
 				store_counts(rel, false, 0, 0, 0);
-			for (uint64 base = 0; base < plan.limit; base += SIFT_VM_BLOCKS_PER_PAGE)
+			for (uint64 base = 0; !plan.invalidated && base < plan.limit; base += SIFT_VM_BLOCKS_PER_PAGE)
 			{
 				sift_vacuum_delay_point();
 				if (base % win.nvblocks == 0)
@@ -797,13 +826,12 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 		}
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(cx);
-		if (!plan.incomplete)
+		if (!plan.incomplete && !plan.invalidated)
 		{
 			visibilitymap_count(rel, &all_visible, &all_frozen);
 			store_counts(rel, true, all_visible, all_frozen, total);
 		}
 	}
-	UnlockRelation(rel, ShareLock);
 }
 
 /* ---- the planner ---- */

@@ -8,17 +8,61 @@
 
 #include "fmgr.h"
 #include "miscadmin.h"
+#include "storage/ipc.h"
+#include "storage/proc.h"
 #include "utils/builtins.h"
 #include "utils/timestamp.h"
 
 #include "core/maint/sched.h"
 #include "core/shm/lease.h"
-#include "core/shm/manifest.h"
+#include "core/shm/manifest_int.h"
 
 PG_FUNCTION_INFO_V1(sift_test_lease_block0_x);
 PG_FUNCTION_INFO_V1(sift_test_lease_maint);
 PG_FUNCTION_INFO_V1(sift_test_lease_mix);
 PG_FUNCTION_INFO_V1(sift_test_lease_stat);
+PG_FUNCTION_INFO_V1(sift_test_tid_lease_claiming);
+PG_FUNCTION_INFO_V1(sift_test_epoch_last_slot);
+
+static void
+release_test_claim(int code, Datum arg)
+{
+	Table	   *t = sift_shm_registry();
+
+	pg_atomic_write_u32(&t->lease[DatumGetInt32(arg)].owner, 0);
+}
+
+Datum
+sift_test_tid_lease_claiming(PG_FUNCTION_ARGS)
+{
+	Table	   *t = sift_shm_registry();
+
+	for (int i = SIFT_SHM_TID_LEASES - 1; i >= 0; i--)
+	{
+		uint32		free_owner = 0;
+
+		if (pg_atomic_compare_exchange_u32(&t->lease[i].owner, &free_owner, SIFT_TID_LEASE_CLAIMING))
+		{
+			before_shmem_exit(release_test_claim, Int32GetDatum(i));
+			PG_RETURN_BOOL(true);
+		}
+	}
+	PG_RETURN_BOOL(false);
+}
+
+Datum
+sift_test_epoch_last_slot(PG_FUNCTION_ARGS)
+{
+	Table	   *t = sift_shm_registry();
+	SiftShmManifestStats before,
+				during;
+
+	sift_shm_manifest_stats(&before);
+	pg_atomic_write_u64(&t->epoch[MaxBackends - 1].epoch, 1);
+	sift_shm_manifest_stats(&during);
+	pg_atomic_write_u64(&t->epoch[MaxBackends - 1].epoch, 0);
+	PG_RETURN_BOOL(MaxBackends > 1024 && during.epochs_active == before.epochs_active + 1);
+}
 
 uint64		sift_lease_block0_x_locks[SIFT_B0_SITES];
 

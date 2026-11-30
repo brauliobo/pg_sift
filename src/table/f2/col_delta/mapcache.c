@@ -7,7 +7,7 @@
  *
  * An MVCC map settles writers before xmin and keeps the IDs of newer committed writers that its snapshot sees. To reuse the map, the next snapshot must see those writers too.
  * A snapshot that takes any row settles finished writers and the backend's own transaction. Only the newest page can grow in place. A fold or rewrite replaces pages with other generations.
- * A slot covers the chain up to the first writer the snapshot cannot settle or whose ID the slot has no room to keep. The statement lays the visible tail patches over the settled map,
+ * A slot covers the chain up to the first writer the snapshot cannot settle or whose ID exceeds the cache budget. The statement lays the visible tail patches over the settled map,
  * collecting only its requested granule for a point lookup.
  *
  * check-memory: allow-allocs the budget of core/cachebudget.h bounds the slots and the maps they keep
@@ -17,6 +17,8 @@
 #include "access/transam.h"
 #include "access/xact.h"
 #include "storage/procarray.h"
+#include "lib/ilist.h"
+#include "utils/hsearch.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
@@ -32,14 +34,20 @@
 #include "table/f2/tbl.h"
 
 #define MAP_SLOTS		128
-#define RECENT_WRITERS	16
 #define ALL_ATTRS		(~UINT64CONST(0))
+
+typedef struct MapWriter
+{
+	TransactionId xid;
+	slist_node	node;
+} MapWriter;
 
 typedef struct MapWriters
 {
 	TransactionId settled_through;
-	int			nrecent;
-	TransactionId recent[RECENT_WRITERS];
+	HTAB	   *recent;
+	slist_head	list;
+	MemoryContext cx;
 } MapWriters;
 
 typedef struct MapSlot
@@ -93,14 +101,49 @@ writers_settled_through(MapWriters *w, TransactionId xid)
 }
 
 static void
-writers_advance(MapWriters *w, TransactionId xmin)
+writers_clear(MapWriters *w)
 {
-	for (int i = w->nrecent - 1; i >= 0; i--)
-		if (TransactionIdPrecedes(w->recent[i], xmin))
-		{
-			writers_settled_through(w, w->recent[i]);
-			w->recent[i] = w->recent[--w->nrecent];
-		}
+	if (w->cx != NULL)
+		MemoryContextDelete(w->cx);
+	*w = (MapWriters) {0};
+}
+
+static void
+writers_add(MapWriters *w, TransactionId xid)
+{
+	MapWriter  *writer;
+	bool		found;
+
+	if (w->recent == NULL)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(xid),.entrysize = sizeof(MapWriter)};
+
+		w->cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache f2 column delta map writers");
+		ctl.hcxt = w->cx;
+		w->recent = hash_create("sift cache f2 column delta map writers", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+	writer = hash_search(w->recent, &xid, HASH_ENTER, &found);
+	if (!found)
+		slist_push_head(&w->list, &writer->node);
+}
+
+static MapWriters
+writers_advance(const MapWriters *from, TransactionId xmin)
+{
+	MapWriters	w = {.settled_through = from->settled_through};
+	slist_head	list = from->list;
+	slist_iter	it;
+
+	slist_foreach(it, &list)
+	{
+		TransactionId xid = slist_container(MapWriter, node, it.cur)->xid;
+
+		if (TransactionIdPrecedes(xid, xmin))
+			writers_settled_through(&w, xid);
+		else
+			writers_add(&w, xid);
+	}
+	return w;
 }
 
 static bool
@@ -115,12 +158,11 @@ settled_xid(Settled *s, TransactionId xid)
 		return true;
 	if (sift_xid_cache_status(&vis->xc, xid) != SIFT_XSTAT_COMMITTED)
 		return TransactionIdDidAbort(xid);
-	for (int i = 0; i < w->nrecent; i++)
-		if (w->recent[i] == xid)
-			return true;
-	if (w->nrecent == RECENT_WRITERS)
+	if (w->recent != NULL && hash_search(w->recent, &xid, HASH_FIND, NULL) != NULL)
+		return true;
+	if (sift_cache_scan_bytes() == 0 || (w->cx != NULL && MemoryContextMemAllocated(w->cx, true) >= sift_cache_scan_bytes()))
 		return false;
-	w->recent[w->nrecent++] = xid;
+	writers_add(w, xid);
 	return true;
 }
 
@@ -160,13 +202,15 @@ slot_settled_for(const MapSlot *s, const SiftTblVis *vis)
 {
 	Snapshot	snap = vis->snap;
 	const MapWriters *w = &s->writers;
+	slist_head	list = w->list;
+	slist_iter	it;
 
 	if (snap->snapshot_type != SNAPSHOT_MVCC)
 		return true;
 	if (TransactionIdIsValid(w->settled_through) && !TransactionIdPrecedes(w->settled_through, snap->xmin))
 		return false;
-	for (int i = 0; i < w->nrecent; i++)
-		if (XidInMVCCSnapshot(w->recent[i], snap))
+	slist_foreach(it, &list)
+		if (XidInMVCCSnapshot(slist_container(MapWriter, node, it.cur)->xid, snap))
 			return false;
 	return true;
 }
@@ -177,6 +221,7 @@ static void
 slot_drop(MapSlot *s)
 {
 	sift_col_delta_part_map_unref(s->map);
+	writers_clear(&s->writers);
 	memset(s, 0, sizeof(*s));
 }
 
@@ -322,6 +367,9 @@ watch_ahead(const SiftColDeltaWatch *from, const SiftColDeltaWatch *s)
 static void
 slot_catch_up(MapSlot *s, const MapSlot *from, const SiftTblVis *vis, const SiftColDeltaAnchor *a, uint64 want)
 {
+	slist_head	list;
+	slist_iter	it;
+
 	if (from == NULL || (from->own && s->mvcc) || ((s->built_bloom | want) & ~from->built_bloom) != 0 || (want & from->skipped_bloom) != 0 || !watch_ahead(&from->watch, &s->watch) ||
 		!slot_answers(from, vis, a))
 		return;
@@ -330,10 +378,11 @@ slot_catch_up(MapSlot *s, const MapSlot *from, const SiftTblVis *vis, const Sift
 	s->watch = from->watch;
 	s->built_bloom = from->built_bloom;
 	s->skipped_bloom = from->skipped_bloom;
-	s->writers = from->writers;
-	for (int i = 0; i < s->writers.nrecent; i++)
-		writers_settled_through(&s->writers, s->writers.recent[i]);
-	s->writers.nrecent = 0;
+	writers_clear(&s->writers);
+	s->writers.settled_through = from->writers.settled_through;
+	list = from->writers.list;
+	slist_foreach(it, &list)
+		writers_settled_through(&s->writers, slist_container(MapWriter, node, it.cur)->xid);
 	s->own = from->own;
 	s->cut = from->cut;
 	s->appends = from->appends;
@@ -355,7 +404,7 @@ slot_widen(MapSlot *s, uint64 want)
 	s->built_bloom |= want;
 	s->skipped_bloom = 0;
 	s->own = false;
-	s->writers = (MapWriters) {0};
+	writers_clear(&s->writers);
 	s->cut = false;
 	s->counted = false;
 }
@@ -410,7 +459,10 @@ slot_cover(MapSlot *s, const SiftColDeltaAnchor *a, const SiftColDeltaWatchRead 
 	else
 		sift_col_delta_watch_set(&s->watch, a, r);
 	s->skipped_bloom |= r->skipped_bloom;
+	writers_clear(&s->writers);
 	s->writers = n->st.writers;
+	if (s->writers.cx != NULL)
+		sift_cache_adopt(s->writers.cx);
 	s->own |= n->st.own;
 	s->cut = n->cut_page != NULL;
 }
@@ -437,7 +489,7 @@ map_with(SiftColDeltaPartMap *base, bool base_goes, SiftColDeltaCollector *c, ui
 static bool
 slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 ngranules, uint32 granule, const SiftColDeltaAnchor *a, SiftTblVis *vis, SiftColDeltaPartMap **map)
 {
-	News		n = {.st = {.vis = vis,.writers = s->writers},.c = sift_col_delta_collector_new(),.tail = sift_col_delta_collector_new(),.part_gen = s->part_gen,.ngranules = ngranules,
+	News		n = {.st = {.vis = vis,.writers = {.settled_through = s->writers.settled_through}},.c = sift_col_delta_collector_new(),.tail = sift_col_delta_collector_new(),.part_gen = s->part_gen,.ngranules = ngranules,
 		.granule = granule,.settled_granule = s->granule};
 	SiftColDeltaPrune prune = {.part_gen = s->part_gen,.attnum_bloom = s->built_bloom == ALL_ATTRS ? 0 : s->built_bloom | sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP),
 		.by_granule = s->granule != PG_UINT32_MAX,.granule_lo = s->granule,.granule_hi = s->granule};
@@ -445,7 +497,7 @@ slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 n
 	bool		advanced;
 
 	if (s->mvcc)
-		writers_advance(&n.st.writers, vis->snap->xmin);
+		n.st.writers = writers_advance(&s->writers, vis->snap->xmin);
 	sift_col_delta_ops_make(&n.ops, &n.st, settled_visible);
 	sift_col_delta_ops_init(&n.tail_ops, vis);
 	advanced = sift_col_delta_watch_read(rel, entry, a, &s->watch, &prune, collect_news, &n, &r);
@@ -455,6 +507,8 @@ slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 n
 		*map = map_with(s->map, false, n.tail, s->part_gen, ngranules);
 		sift_col_delta_watch_release(&r);
 	}
+	else
+		writers_clear(&n.st.writers);
 	if (n.cut_page != NULL)
 		pfree(n.cut_page);
 	sift_col_delta_collector_free(n.c);

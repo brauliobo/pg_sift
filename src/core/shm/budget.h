@@ -1,10 +1,9 @@
 /*
  * core/shm/budget.h - the one budget of the dynamic shared memory the extension keeps for all the backends of a server.
  *
- * sift.shared_cache_kb is the most that the three pools (the manifests, the parsed dictionaries and the leaf statistics) may hold together, and their shares add up to all of it.
- * The fixed pools take a share of it when they are made, a growing pool asks for its bytes as they are used: a ledger in shared memory adds them up in one atomic counter of
- * its own cache line for each pool, so that a pool that is full is refused and does without (a table loaded by the backend), and what the server holds in /dev/shm is the setting at the most.
- * A backend takes small requests (under SIFT_SHM_BATCH_BYTES) from a credit it draws from the ledger a batch at a time: they touch no shared counter, and the credit goes back when the backend exits.
+ * sift.shared_cache_kb caps the bytes shared by the manifest, parsed dictionary and leaf statistics pools. The fixed arenas are sized from their shares at creation.
+ * Reservations are charged to their pool and to the common limit, so each pool can use bytes that the other pools have not reserved.
+ * A backend takes small requests (under SIFT_SHM_BATCH_BYTES) from a credit it draws from the ledger a batch at a time: they touch no shared counter, and the credit goes back at the end of the transaction or backend exit.
  */
 #ifndef SIFT_SHMBUDGET_H
 #define SIFT_SHMBUDGET_H
@@ -29,13 +28,13 @@ extern Size sift_shm_limit_bytes(void);
 /* the bytes a pool is sized at: its share of the limit */
 extern Size sift_shm_pool_bytes(SiftShmPoolId pool);
 
-/* takes bytes for a pool from the limit; false when the pool or the pools together hold their share already */
+/* Takes bytes for a pool from the common limit. */
 extern bool sift_shm_reserve(SiftShmPoolId pool, Size bytes);
 extern void sift_shm_release(SiftShmPoolId pool, Size bytes);
 
 /*
  * The same for the bytes of a structure that outlives the backend that makes it and that any backend may free (a snapshot in a shared area): charged and given back to the pool itself, never
- * through the credit of a backend, which goes back to the ledger only when the backend that drew it exits
+ * through the credit of a backend, which goes back to the ledger at transaction end or backend exit
  */
 extern bool sift_shm_reserve_shared(SiftShmPoolId pool, Size bytes);
 extern void sift_shm_release_shared(SiftShmPoolId pool, Size bytes);

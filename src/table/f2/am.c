@@ -367,21 +367,21 @@ put_version(SiftTblRewrite *r, TupleTableSlot *slot, SiftRowState ins, Transacti
 
 /* The row the scan read, as the newest delta that committed made it, and the versions before it that a snapshot may still read */
 static void
-rewrite_row(SiftTblRewrite *r, TupleTableSlot *slot)
+rewrite_row(SiftTblRewrite *r, TupleTableSlot *slot, const SiftF2Loc *loc)
 {
 	ItemPointerData at = slot->tts_tid;
 	uint64		tid = sift_tbl_tid_pack(&at);
-	SiftRowState rs = sift_row_state_read(r->old, tid);
+	SiftRowState rs = sift_row_state_at(r->old, tid, loc);
 	TransactionId xmax = TransactionIdIsValid(rs.xmax) && (TransactionIdIsCurrentTransactionId(rs.xmax) || TransactionIdDidCommit(rs.xmax)) ? rs.xmax : InvalidTransactionId;
 	SiftRowState ins;
 
 	CHECK_FOR_INTERRUPTS();
-	if (!rs.found || (TransactionIdIsValid(xmax) && seen_by_all(r, xmax)))
+	if (TransactionIdIsValid(xmax) && seen_by_all(r, xmax))
 	{
 		r->vacuumed++;
 		return;
 	}
-	ins = sift_row_sysattr_read(r->old, tid, SnapshotAny);
+	ins = sift_row_version_at(r->old, tid, SnapshotAny, loc, rs);
 	put_version(r, slot, ins, xmax, rs.cmax);
 	r->nhide = 0;
 	if (TransactionIdIsValid(xmax))
@@ -397,7 +397,7 @@ rewrite_row(SiftTblRewrite *r, TupleTableSlot *slot)
 		found = table_tuple_fetch_row_version(r->old, &at, snap, r->before);
 		SIFT_INVARIANT(found, "the version of (%u,%u) of \"%s\" before its delta of xid %u is gone",
 					   ItemPointerGetBlockNumber(&at), ItemPointerGetOffsetNumber(&at), RelationGetRelationName(r->old), replaced.xmin);
-		ins = sift_row_version_read(r->old, tid, snap);
+		ins = sift_row_version_at(r->old, tid, snap, loc, rs);
 		put_version(r, r->before, ins, replaced.xmin, replaced.cmin);
 		pfree(snap);
 	}
@@ -412,7 +412,11 @@ copy_versions(SiftTblRewrite *r)
 
 	r->before = table_slot_create(r->old, NULL);
 	while (table_scan_getnextslot(scan, ForwardScanDirection, slot))
-		rewrite_row(r, slot);
+	{
+		SiftF2Loc	loc = sift_tbl_f2_scan_location(scan);
+
+		rewrite_row(r, slot, &loc);
+	}
 	ExecDropSingleTupleTableSlot(r->before);
 	ExecDropSingleTupleTableSlot(slot);
 	table_endscan(scan);

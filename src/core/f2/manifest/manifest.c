@@ -18,6 +18,7 @@
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/manifest/int.h"
+#include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/shm/lease.h"
 
@@ -216,56 +217,27 @@ sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *entry, int *npa
 	return read_parts_chain(rel, entry, nparts, NULL, NULL, NULL);
 }
 
-/* A list page is written once, under a generation no other page has, and replaced by a page of a new one: the anchor of an entry is what the backend read from its page, until the entry changes */
-typedef struct AnchorMemo
-{
-	RelFileLocator loc;
-	uint64		part_id;
-	uint64		gen;
-	BlockNumber blk;
-	SiftColDeltaAnchor anchor;
-} AnchorMemo;
-
-#define ANCHOR_MEMOS	8
-
-static AnchorMemo anchor_memo[ANCHOR_MEMOS];
-static int	anchor_memo_next;
-
-static const AnchorMemo *
-anchor_memo_find(Relation rel, const SiftPartitionEntry *e)
-{
-	for (int i = 0; i < ANCHOR_MEMOS; i++)
-	{
-		const AnchorMemo *m = &anchor_memo[i];
-
-		if (m->gen == e->manifest_gen && m->blk == e->manifest_blk && m->part_id == e->part_id && RelFileLocatorEquals(m->loc, rel->rd_locator))
-			return m;
-	}
-	return NULL;
-}
-
 void
 sift_manifest_anchor_forget(void)
 {
-	memset(anchor_memo, 0, sizeof(anchor_memo));
+	while (sift_mf_anchor_evict())
+		;
 }
 
 SiftColDeltaAnchor
 sift_manifest_read_col_delta(Relation rel, const SiftPartitionEntry *entry)
 {
-	const AnchorMemo *m;
 	Page		p;
 	SiftColDeltaAnchor a;
 
 	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 		return sift_col_delta_anchor_none();
-	if (entry->manifest_gen != 0 && (m = anchor_memo_find(rel, entry)) != NULL)
-		return m->anchor;
+	if (sift_mf_anchor_get(&rel->rd_locator, entry, &a))
+		return a;
 	p = sift_mf_read_page(rel, entry->manifest_blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, entry->manifest_gen, (uint32) entry->part_id, NULL);
 	a = partlist_anchor(rel, PLIST(p), p);
 	pfree(p);
-	anchor_memo[anchor_memo_next] = (AnchorMemo) {.loc = rel->rd_locator,.part_id = entry->part_id,.gen = entry->manifest_gen,.blk = entry->manifest_blk,.anchor = a};
-	anchor_memo_next = (anchor_memo_next + 1) % ANCHOR_MEMOS;
+	sift_mf_anchor_put(&rel->rd_locator, entry, a);
 	return a;
 }
 
@@ -517,26 +489,33 @@ write_path(Relation rel, Tree *t, const SiftPartDirKey *leaf, int at, uint64 ver
 }
 
 void
+sift_mf_read_leaf(Relation rel, Tree *t, int leaf, Change *ch)
+{
+	Page		p = sift_mf_read_dir(rel, t->leaves[leaf].child_blk, 0, &t->pages);
+	int			n = PDIR(p)->nentries;
+
+	memcpy(ch->ents + ch->nents, LEAF(p), n * sizeof(SiftPartitionEntry));
+	ch->nents += n;
+	pfree(p);
+}
+
+void
 sift_mf_read_leaves(Relation rel, Tree *t, int first, int span, Change *ch, int slack)
 {
 	ch->first = first;
 	ch->span = span;
 	ch->ents = palloc((span * SIFT_PARTDIR_LEAF_CAP + slack) * sizeof(SiftPartitionEntry));
 	for (int i = 0; i < span; i++)
-	{
-		Page		p = sift_mf_read_dir(rel, t->leaves[first + i].child_blk, 0, &t->pages);
-
-		memcpy(ch->ents + ch->nents, LEAF(p), PDIR(p)->nentries * sizeof(SiftPartitionEntry));
-		ch->nents += PDIR(p)->nentries;
-	}
+		sift_mf_read_leaf(rel, t, first + i, ch);
 }
 
 int
 sift_mf_find_entry_idx(const Change *ch, uint64 part_id, const uint8 *key_lo)
 {
-	for (int i = 0; i < ch->nents; i++)
-		if (ch->ents[i].part_id == part_id && bound_cmp(ch->ents[i].key_lo, key_lo) == 0)
-			return i;
+	int			i = sift_mf_leaf_search(ch->ents, ch->nents, key_lo);
+
+	if (i < ch->nents && ch->ents[i].part_id == part_id && bound_cmp(ch->ents[i].key_lo, key_lo) == 0)
+		return i;
 	ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("sift: partition %llu with that lower bound is not in the manifest", (unsigned long long) part_id)));
 	pg_unreachable();
 }
@@ -553,10 +532,6 @@ sift_mf_account(Change *ch, const SiftPartitionEntry *before, const SiftPartitio
 bool
 sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *version)
 {
-	SiftPartDirKey *out = palloc(Max(leaves_for(ch->nents), 1) * sizeof(SiftPartDirKey));
-	SiftPartDirKey *r;
-	int			nr = 0,
-				nout;
 	BlkVec		dead = {0};
 	BlockNumber root;
 	int			level;
@@ -572,22 +547,36 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	SiftShmIndexMeta shm_meta;
 	int			first_batch;
 
-	nout = write_leaves(rel, ch->ents, ch->nents, new_version, created, out);
-	if (t->partial)
+	if (ch->leaves != NULL)
 	{
-		SIFT_INVARIANT(nout == ch->span && ch->span == 1, "a change that read one path of the partition directory changed the number of its leaves");
-		write_path(rel, t, &out[0], ch->first, new_version, created, &root, &level, &dead);
+		SiftPartDirKey *refs = palloc(t->nleaves * sizeof(SiftPartDirKey));
+
+		memcpy(refs, t->leaves, t->nleaves * sizeof(SiftPartDirKey));
+		for (int i = 0; i < ch->span; i++)
+			write_leaves(rel, ch->ents + ch->offsets[i], ch->offsets[i + 1] - ch->offsets[i], new_version, created, &refs[ch->leaves[i]]);
+		write_interior(rel, t, refs, t->nleaves, new_version, created, &root, &level, &dead);
 	}
 	else
 	{
-		r = palloc((t->nleaves - ch->span + nout) * sizeof(SiftPartDirKey));
-		memcpy(r, t->leaves, ch->first * sizeof(SiftPartDirKey));
-		nr = ch->first;
-		memcpy(r + nr, out, nout * sizeof(SiftPartDirKey));
-		nr += nout;
-		memcpy(r + nr, t->leaves + ch->first + ch->span, (t->nleaves - ch->first - ch->span) * sizeof(SiftPartDirKey));
-		nr += t->nleaves - ch->first - ch->span;
-		write_interior(rel, t, r, nr, new_version, created, &root, &level, &dead);
+		SiftPartDirKey *out = palloc(Max(leaves_for(ch->nents), 1) * sizeof(SiftPartDirKey));
+		int			nout = write_leaves(rel, ch->ents, ch->nents, new_version, created, out);
+
+		if (t->partial)
+		{
+			SIFT_INVARIANT(nout == ch->span && ch->span == 1, "a change that read one path of the partition directory changed the number of its leaves");
+			write_path(rel, t, out, ch->first, new_version, created, &root, &level, &dead);
+		}
+		else
+		{
+			int			tail = t->nleaves - ch->first - ch->span;
+			int			nr = ch->first + nout + tail;
+			SiftPartDirKey *refs = palloc(nr * sizeof(SiftPartDirKey));
+
+			memcpy(refs, t->leaves, ch->first * sizeof(SiftPartDirKey));
+			memcpy(refs + ch->first, out, nout * sizeof(SiftPartDirKey));
+			memcpy(refs + ch->first + nout, t->leaves + ch->first + ch->span, tail * sizeof(SiftPartDirKey));
+			write_interior(rel, t, refs, nr, new_version, created, &root, &level, &dead);
+		}
 	}
 
 	rel_ext = palloc((ch->old.n + dead.n + ch->span + ch->nrelease + ch->nproj_release) * sizeof(SiftExtent));
@@ -596,7 +585,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	for (int i = 0; i < dead.n; i++)
 		rel_ext[nrel++] = (SiftExtent) {dead.v[i], 1};
 	for (int i = 0; i < ch->span; i++)
-		rel_ext[nrel++] = (SiftExtent) {t->leaves[ch->first + i].child_blk, 1};
+		rel_ext[nrel++] = (SiftExtent) {t->leaves[ch->leaves != NULL ? ch->leaves[i] : ch->first + i].child_blk, 1};
 	for (int i = 0; i < ch->nrelease; i++)
 		rel_ext[nrel++] = ch->release[i];
 	for (int i = 0; i < ch->nproj_release; i++)
@@ -712,11 +701,14 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 {
 	BlockNumber blks[2];
 	uint64		version;
+	MemoryContext old = CurrentMemoryContext;
+	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest change");
 
 	Assert(nlocks <= lengthof(blks));
 	nlocks = part_lock_blocks(lock_ids, nlocks, blks);
 	for (int i = 0; i < nlocks; i++)
 		LockPage(rel, blks[i], ExclusiveLock);
+	MemoryContextSwitchTo(scratch);
 	for (;;)
 	{
 		SiftColMetaPageData meta = sift_col_meta_read(rel);
@@ -730,7 +722,10 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 		if (sift_mf_publish(rel, t, &ch, &created, &version))
 			break;
 		sift_mf_free_created(rel, &created);
+		MemoryContextReset(scratch);
 	}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(scratch);
 	for (int i = nlocks - 1; i >= 0; i--)
 		UnlockPage(rel, blks[i], ExclusiveLock);
 	return version;

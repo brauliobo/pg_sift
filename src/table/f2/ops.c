@@ -88,17 +88,6 @@ const TableAmRoutine sift_tbl_v2_methods = {
 	.scan_sample_next_tuple = sift_tbl_f2_scan_sample_next_tuple,
 };
 
-static int
-sift_tbl_f2_fetch_filter_page(IndexFetchTableData *fetch, Snapshot snapshot, BlockNumber vblock, uint64 *offmask)
-{
-	int			left = 0;
-
-	sift_tbl_f2_filter_page(fetch->rel, snapshot, vblock, offmask);
-	for (int w = 0; w < SIFT_TBL_OFFMASK_WORDS; w++)
-		left += pg_popcount64(offmask[w]);
-	return left;
-}
-
 const SiftTableFormatOps sift_tbl_v2_ops = {
 	.format_major = 2,
 	.name = "v2",

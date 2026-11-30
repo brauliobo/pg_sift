@@ -14,7 +14,6 @@
 
 #define SIFT_F2_GCACHE_MAX_GRANULES	64
 #define SIFT_F2_GCACHE_MAX_FRAMES	512
-#define SIFT_F2_GCACHE_MAX_BLOCKS	256
 
 /* The lazy granule of the part pin, from the cache or read now; a reference the caller gives back with sift_f2_gbuf_unref */
 extern SiftF2GranuleBuf *sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);

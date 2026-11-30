@@ -8,6 +8,10 @@
  */
 #include "postgres.h"
 
+#include "lib/ilist.h"
+#include "utils/hsearch.h"
+
+#include "core/cachebudget.h"
 #include "core/compat.h"
 #include "table/f2/chain_cache.h"
 #include "table/f2/gcache.h"
@@ -274,16 +278,86 @@ sift_tbl_f2_conflict_in(Relation rel, uint64 tid)
 
 /* ---- BM25 ---- */
 
+typedef struct PagePdelKey
+{
+	uint64		part_id;
+	BlockNumber head;
+} PagePdelKey;
+
+typedef struct PagePdelEntry
+{
+	PagePdelKey key;
+	SiftPendDelIndex *index;
+	dlist_node	lru;
+} PagePdelEntry;
+
+struct SiftTblPagePdel
+{
+	HTAB	   *entries;
+	dlist_head	lru;
+	Size		bytes;
+};
+
+static SiftTblPagePdel *
+page_pdel_new(MemoryContext cx)
+{
+	SiftTblPagePdel *pdel = MemoryContextAllocZero(cx, sizeof(*pdel));
+	HASHCTL		ctl = {.keysize = sizeof(PagePdelKey),.entrysize = sizeof(PagePdelEntry),.hcxt = cx};
+
+	pdel->entries = hash_create("sift page pending deletes", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	dlist_init(&pdel->lru);
+	return pdel;
+}
+
+static Size
+page_pdel_bytes(const PagePdelEntry *e)
+{
+	return sizeof(*e) + (e->index == NULL ? 0 : sizeof(*e->index) + ((Size) e->index->mask + 1) * sizeof(uint64));
+}
+
+static const SiftPendDelIndex *
+page_pdel_get(SiftTblPagePdel *pdel, const SiftPartitionEntry *entry, SiftTblVis *vis, MemoryContext cx)
+{
+	PagePdelKey key;
+	PagePdelEntry *e;
+
+	memset(&key, 0, sizeof(key));
+	key.part_id = entry->part_id;
+	key.head = entry->pend_del_blk;
+	e = hash_search(pdel->entries, &key, HASH_FIND, NULL);
+	if (e == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(cx);
+		SiftPendDelIndex *index = sift_tbl_f2_pending_index(vis->rel, entry, vis->snap);
+
+		MemoryContextSwitchTo(old);
+		e = hash_search(pdel->entries, &key, HASH_ENTER, NULL);
+		e->index = index;
+		pdel->bytes += page_pdel_bytes(e);
+		dlist_push_tail(&pdel->lru, &e->lru);
+		while (pdel->bytes > sift_cache_scan_bytes() && dlist_head_element(PagePdelEntry, lru, &pdel->lru) != e)
+		{
+			PagePdelEntry *victim = dlist_head_element(PagePdelEntry, lru, &pdel->lru);
+
+			pdel->bytes -= page_pdel_bytes(victim);
+			sift_pdel_idx_free(victim->index);
+			dlist_delete(&victim->lru);
+			hash_search(pdel->entries, &victim->key, HASH_REMOVE, NULL);
+		}
+	}
+	else
+		dlist_move_tail(&pdel->lru, &e->lru);
+	return e->index;
+}
+
 typedef struct PageFilter
 {
 	BlockNumber vblock;
 	const uint64 *want;
 	uint64	   *seen_visible;
-	Snapshot	snap;
-	Relation	rel;
-	SiftTblVis	vis;
-	SiftPendDelIndex *pdel;
-	uint64		pdel_part;
+	SiftTblVis *vis;
+	SiftTblPagePdel *pdel;
+	MemoryContext pdel_cx;
 } PageFilter;
 
 /* The valid TIDs of [tid_min, tid_max] (offsets 1..SIFT_TBL_ROWS_PER_VBLOCK of each virtual block): as many as the granule has distinct rows when it holds every one of them */
@@ -315,17 +389,17 @@ set_offsets(uint64 *mask, uint32 lo, uint32 hi)
  * offsets of that range, whichever rows they are: no TID is decoded
  */
 static bool
-page_all_visible(PageFilter *f, SiftF2GranuleBuf *gb)
+page_all_visible(PageFilter *f, SiftF2GranuleBuf *gb, const SiftPendDelIndex *index)
 {
 	const SiftTidIndexEntry *t;
 	uint64		vmin,
 				vmax;
 
-	if (f->snap->snapshot_type != SNAPSHOT_MVCC || gb->pin == NULL || !inserts_all_visible(&f->vis, gb) ||
-		sift_f2_pin_dv_granule(f->vis.rel, gb->pin, gb->granule_id) != NULL)
+	if (f->vis->snap->snapshot_type != SNAPSHOT_MVCC || gb->pin == NULL || !inserts_all_visible(f->vis, gb) ||
+		sift_f2_pin_dv_granule(f->vis->rel, gb->pin, gb->granule_id) != NULL)
 		return false;
-	t = &sift_f2_pin_tidx(f->vis.rel, gb->pin)[gb->granule_id];
-	if (!holds_every_tid(t, gb->nrows) || (f->pdel != NULL && sift_pdel_idx_may_hit_granule(f->pdel, t)))
+	t = &sift_f2_pin_tidx(f->vis->rel, gb->pin)[gb->granule_id];
+	if (!holds_every_tid(t, gb->nrows) || (index != NULL && sift_pdel_idx_may_hit_granule(index, t)))
 		return false;
 	vmin = t->tid_min >> 16;
 	vmax = t->tid_max >> 16;
@@ -338,15 +412,10 @@ static bool
 filter_granule(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, void *arg)
 {
 	PageFilter *f = arg;
+	const SiftPendDelIndex *index = page_pdel_get(f->pdel, entry, f->vis, f->pdel_cx);
 	const uint64 *tids;
 
-	if (f->pdel == NULL || f->pdel_part != entry->part_id)
-	{
-		sift_pdel_idx_free(f->pdel);
-		f->pdel = sift_tbl_f2_pending_index(f->rel, entry, f->snap);
-		f->pdel_part = entry->part_id;
-	}
-	if (page_all_visible(f, gb))
+	if (page_all_visible(f, gb, index))
 		return false;
 	tids = sift_f2_gbuf_tids(gb);
 	for (uint16 r = 0; r < gb->nrows; r++)
@@ -356,21 +425,23 @@ filter_granule(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, void *arg)
 
 		if ((tids[r] >> 16) != f->vblock || off == 0 || off > SIFT_TBL_ROWS_PER_VBLOCK || (f->want[bit / 64] & (UINT64CONST(1) << (bit % 64))) == 0)
 			continue;
-		if (sift_tbl_f2_vis_row(&f->vis, gb, r, f->pdel))
+		if (sift_tbl_f2_vis_row(f->vis, gb, r, index))
 			f->seen_visible[bit / 64] |= UINT64CONST(1) << (bit % 64);
 	}
 	return false;
 }
 
 void
-sift_tbl_f2_filter_page(Relation rel, Snapshot snap, BlockNumber vblock, uint64 *offmask)
+sift_tbl_f2_filter_page(SiftTblVis *vis, BlockNumber vblock, uint64 *offmask, SiftTblPagePdel **pdel, MemoryContext cx)
 {
+	Relation	rel = vis->rel;
 	uint64		visible[SIFT_TBL_OFFMASK_WORDS] = {0};
-	PageFilter	f = {.vblock = vblock,.want = offmask,.seen_visible = visible,.snap = snap,.rel = rel};
+	PageFilter	f = {.vblock = vblock,.want = offmask,.seen_visible = visible,.vis = vis,.pdel_cx = cx};
 
-	sift_stage_flush(rel);
-	sift_tbl_f2_vis_begin(&f.vis, rel, snap);
-	sift_tbl_f2_predicate_point(rel, (uint64) vblock << 16, snap);
+	if (*pdel == NULL)
+		*pdel = page_pdel_new(cx);
+	f.pdel = *pdel;
+	sift_tbl_f2_predicate_point(rel, (uint64) vblock << 16, vis->snap);
 	sift_f2_visit_granules(rel, sift_f2_store_open(rel), (uint64) vblock << 16, ((uint64) vblock << 16) | 0xFFFF, filter_granule, &f);
 	for (int w = 0; w < SIFT_TBL_OFFMASK_WORDS; w++)
 		offmask[w] &= visible[w];

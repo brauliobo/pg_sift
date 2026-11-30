@@ -1,0 +1,1 @@
+table/filter_page_memory	src/table/f2/fetch.c:sift_tbl_f2_fetch_filter_page src/table/f2/mvcc.c:page_pdel_get src/table/f2/mvcc.c:sift_tbl_f2_filter_page

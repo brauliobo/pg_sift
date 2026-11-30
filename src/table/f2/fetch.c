@@ -69,6 +69,8 @@ typedef struct SiftTblF2Fetch
 	SiftPartitionEntry entry;
 	SnapKey		vis_key;
 	SiftTblVis	vis;
+	SiftTblPagePdel *page_pdel;
+	MemoryContext page_cx;
 	SiftColDeltaScan *delta;
 	SiftF2Frame **frames;		/* by attribute, the copy of the frame a virtual slot last read a cell of it from (sift_f2_slot_store) */
 } SiftTblF2Fetch;
@@ -152,10 +154,21 @@ fetch_drop_granule(SiftTblF2Fetch *f)
 	f->gb = NULL;
 }
 
+static void
+fetch_drop_pdel(SiftTblF2Fetch *f)
+{
+	if (f->page_cx != NULL)
+		MemoryContextReset(f->page_cx);
+	f->page_pdel = NULL;
+}
+
 void
 sift_tbl_f2_index_fetch_reset(struct IndexFetchTableData *data)
 {
-	fetch_drop_granule((SiftTblF2Fetch *) data);
+	SiftTblF2Fetch *f = (SiftTblF2Fetch *) data;
+
+	fetch_drop_granule(f);
+	fetch_drop_pdel(f);
 }
 
 void
@@ -267,11 +280,30 @@ fetch_snapshot(SiftTblF2Fetch *f, Snapshot snapshot)
 	if (!snap_same(&f->vis_key, snapshot))
 	{
 		fetch_drop_granule(f);
+		fetch_drop_pdel(f);
 		sift_tbl_f2_vis_begin(&f->vis, rel, snapshot);
 		snap_key_set(&f->vis_key, snapshot, f->cx);
 		sift_col_delta_scan_reset(f->delta);
 	}
 	f->vis.snap = f->vis.xc.snap = snapshot;
+}
+
+int
+sift_tbl_f2_fetch_filter_page(IndexFetchTableData *data, Snapshot snap, BlockNumber vblock, uint64 *offmask)
+{
+	SiftTblF2Fetch *f = (SiftTblF2Fetch *) data;
+	int			left = 0;
+
+	sift_stage_flush(data->rel);
+	fetch_snapshot(f, snap);
+	if (f->page_cx == NULL)
+		f->page_cx = AllocSetContextCreate(f->cx, "sift f2 filter page", ALLOCSET_SMALL_SIZES);
+	sift_tbl_f2_filter_page(&f->vis, vblock, offmask, &f->page_pdel, f->page_cx);
+	if (f->vis.serializable || snap->snapshot_type != SNAPSHOT_MVCC)
+		fetch_drop_pdel(f);
+	for (int w = 0; w < SIFT_TBL_OFFMASK_WORDS; w++)
+		left += pg_popcount64(offmask[w]);
+	return left;
 }
 
 /* A SERIALIZABLE fetch locates each row again: the entry of its partition can have taken its first column delta since the last row of the granule */

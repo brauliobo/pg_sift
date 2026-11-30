@@ -316,8 +316,8 @@ sift_rowlock_add(SiftRowLockTable *t, int si, const SiftRowLockKey *k)
 	return e;
 }
 
-void
-sift_rowlock_remove(SiftRowLockTable *t, int si, SiftRowLockEntry *e)
+static void
+remove_tagged(SiftRowLockTable *t, int si, SiftRowLockEntry *e, uint8 *tag)
 {
 	SiftRowLockStripeHdr *h = &t->hdr[si];
 	SiftRowLockStripe *s = &t->stripes[si];
@@ -331,7 +331,7 @@ sift_rowlock_remove(SiftRowLockTable *t, int si, SiftRowLockEntry *e)
 	if (e != last)
 	{
 		*e = *last;
-		*tag_of(t, si, e) = sift_rowlock_tag(&e->key);
+		*tag = c != NULL ? c->tags[c->n] : h->tags[h->table_n];
 	}
 	count_entry(t, si, -1);
 	if (c != NULL && c->n == 0)
@@ -340,6 +340,12 @@ sift_rowlock_remove(SiftRowLockTable *t, int si, SiftRowLockEntry *e)
 		c->next = emptied;
 		emptied = head;
 	}
+}
+
+void
+sift_rowlock_remove(SiftRowLockTable *t, int si, SiftRowLockEntry *e)
+{
+	remove_tagged(t, si, e, tag_of(t, si, e));
 }
 
 void
@@ -403,7 +409,7 @@ sift_rowlock_sweep(SiftRowLockTable *t, int si, SiftRowLockSweepFn drop, void *a
 
 	for (int i = 0; i < t->hdr[si].table_n;)
 		if (drop(&t->stripes[si].entries[i], arg))
-			sift_rowlock_remove(t, si, &t->stripes[si].entries[i]);
+			remove_tagged(t, si, &t->stripes[si].entries[i], &t->hdr[si].tags[i]);
 		else
 			note_kept(&t->stripes[si].entries[i++], &oldest);
 	a = t->hdr[si].overflow != InvalidDsaPointer ? area : NULL;
@@ -420,7 +426,7 @@ sift_rowlock_sweep(SiftRowLockTable *t, int si, SiftRowLockSweepFn drop, void *a
 				note_kept(&c->entries[i++], &oldest);
 			else
 			{
-				sift_rowlock_remove(t, si, &c->entries[i]);
+				remove_tagged(t, si, &c->entries[i], &c->tags[i]);
 				c = is_head && t->hdr[si].overflow != p ? NULL : c;
 			}
 		}

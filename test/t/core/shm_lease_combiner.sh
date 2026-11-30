@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # The shared-memory paths of the writers and readers when commits combine and statements fail. (1) Writers of the first four and of the last four partitions of an index of 400 partitions (18
-# leaves of the partition directory) commit at once: the leader of the combiner that publishes their entries as one change of the directory writes every leaf it makes (the leaves it read
-# from the first to the last, more than the few one commit makes), the server does not crash and the index checks. (2) A writer the combiner holds that is terminated leaves within a second and
+# leaves of the partition directory) commit at once. The unchanged leaves retain their blocks and the index checks. A writer that is terminated leaves within a second and
 # the others finish. (3) A statement that fails while it reads a shared dictionary in place gives its pin back. (4) A statement that fails while it puts the list of a partition in the area of
 # the snapshots leaves the list to be made by the next reader and gives back the shared memory it took.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 PARTS=400 WRITERS=8 ROUNDS=150
 out=
-plan 10
+plan 11
 node_init sl 2 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.async_maintenance = off
@@ -21,6 +20,8 @@ TESTING=$(sql sl "CREATE EXTENSION pg_sift" "SELECT count(*) FROM pg_settings WH
 [[ $TESTING == 1 ]] || bail "needs the testing library"
 sql sl "CREATE EXTENSION pg_sift_test" "CREATE TABLE s (v int)" "CREATE INDEX s_idx ON s USING sift_store_test (v)" "SELECT sift._test_f2_init('s_idx')" \
 	"SELECT sift._test_f2_add_part('s_idx', 1, NULL, 10, 0, 1) > 0" "SELECT sift._test_f2_split_many('s_idx', 1, NULL, $((PARTS - 1)), 1000)" >/dev/null || bail "setup failed"
+sql sl "CREATE FUNCTION middle_leaf(regclass) RETURNS bigint AS 'pg_sift', 'sift_test_f2_middle_leaf' LANGUAGE C STRICT" >/dev/null || bail "leaf probe failed"
+middle=$(sql sl "SELECT middle_leaf('s_idx')")
 D=$(dir sl)
 started=$(sql sl "SELECT pg_postmaster_start_time()")
 ENDS="SELECT part_id || ' ' || coalesce(key_lo::text, 'NULL') FROM sift._test_f2_partitions('s_idx')"
@@ -44,6 +45,7 @@ out=$(sql sl "SELECT pg_postmaster_start_time() = '$started'" 2>&1)
 check "and the server did not restart" test "$out" == t
 out=$(sql sl "SELECT sum(nparts) FROM sift._test_f2_partitions('s_idx')" 2>&1)
 check "every part is there" test "$out" == $((1 + WRITERS * ROUNDS))
+check "the unchanged middle leaf keeps its block" test "$(sql sl "SELECT middle_leaf('s_idx')")" == "$middle"
 out=$(checks)
 check "the index checks" grep -qx "parts=$((1 + WRITERS * ROUNDS)) .*" <<<"$out"
 

@@ -9,6 +9,8 @@
 #include "access/xact.h"
 #include "access/xlog.h"
 #include "storage/bufmgr.h"
+#include "lib/ilist.h"
+#include "utils/hsearch.h"
 #include "utils/inval.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -22,8 +24,6 @@
 #include "table/f2/chain_cache.h"
 #include "table/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/dir.h"
-
-#define CHAIN_SLOTS	8
 
 typedef struct RowIndex
 {
@@ -59,15 +59,21 @@ typedef struct PageStamp
 	uint32		crc;
 } PageStamp;
 
+typedef struct ChainKey
+{
+	uint64		part_id;
+	RelFileLocator loc;
+	BlockNumber head;		/* InvalidBlockNumber for a column delta chain */
+} ChainKey;
+
 typedef struct Slot
 {
+	ChainKey	key;
+	dlist_node	lru;
 	MemoryContext cx;			/* NULL: free */
 	bool		ready;			/* the log is whole: a statement that errored while it read or extended it leaves it unready, and no lookup finds it */
-	bool		pending;		/* else the column delta chain */
-	RelFileLocator loc;
 	Oid			relid;
 	uint32		relhash;		/* sift_f2_rel_hash of the relation, taken when the slot is made */
-	uint64		part_id;
 	BlockNumber head_blk;
 	uint64		manifest_gen;
 	PageStamp	stamp;
@@ -83,7 +89,8 @@ typedef struct Slot
 } Slot;
 
 static MemoryContext chain_cx = NULL;
-static Slot slots[CHAIN_SLOTS];
+static HTAB *slots;
+static dlist_head chain_lru = DLIST_STATIC_INIT(chain_lru);
 
 #ifdef SIFT_TESTING
 uint64		sift_chain_cache_pages = 0;
@@ -167,41 +174,50 @@ index_newest(const RowIndex *ix, uint64 key)
 static void
 slot_drop(Slot *s)
 {
-	if (s->cx != NULL)
-		MemoryContextDelete(s->cx);
-	memset(s, 0, sizeof(*s));
+	MemoryContextDelete(s->cx);
+	dlist_delete(&s->lru);
+	hash_search(slots, &s->key, HASH_REMOVE, NULL);
+}
+
+static Slot *
+chain_first_evictable(void)
+{
+	dlist_iter	it;
+
+	dlist_foreach(it, &chain_lru)
+	{
+		Slot	   *s = dlist_container(Slot, lru, it.cur);
+
+		if (s->ready || !sift_cache_used_in_xact(s->tick))
+			return s;
+	}
+	return NULL;
 }
 
 static uint64
 chain_oldest(void)
 {
-	uint64		oldest = UINT64_MAX;
+	Slot	   *s = chain_first_evictable();
 
-	for (int i = 0; i < CHAIN_SLOTS; i++)
-		if (slots[i].cx != NULL && !sift_cache_used_in_xact(slots[i].tick))
-			oldest = Min(oldest, slots[i].tick);
-	return oldest;
+	return s != NULL ? s->tick : UINT64_MAX;
 }
 
 static bool
 chain_evict_one(void)
 {
-	Slot	   *lru = NULL;
+	Slot	   *s = chain_first_evictable();
 
-	for (int i = 0; i < CHAIN_SLOTS; i++)
-		if (slots[i].cx != NULL && !sift_cache_used_in_xact(slots[i].tick) && (lru == NULL || slots[i].tick < lru->tick))
-			lru = &slots[i];
-	if (lru == NULL)
+	if (s == NULL)
 		return false;
-	slot_drop(lru);
+	slot_drop(s);
 	return true;
 }
 
 static void
 chain_evict_all(void)
 {
-	for (int i = 0; i < CHAIN_SLOTS; i++)
-		slot_drop(&slots[i]);
+	while (chain_evict_one())
+		;
 }
 
 static const SiftCacheKind chain_kind = {"table_f2_chain_cache", chain_oldest, chain_evict_one, chain_evict_all};
@@ -209,78 +225,81 @@ static const SiftCacheKind chain_kind = {"table_f2_chain_cache", chain_oldest, c
 static void
 chain_invalidate(uint32 hashvalue)
 {
-	for (int i = 0; i < CHAIN_SLOTS; i++)
-		if (slots[i].cx != NULL && sift_f2_inval_hits(slots[i].relhash, hashvalue))
-			slot_drop(&slots[i]);
+	dlist_mutable_iter it;
+
+	dlist_foreach_modify(it, &chain_lru)
+	{
+		Slot	   *s = dlist_container(Slot, lru, it.cur);
+
+		if (sift_f2_inval_hits(s->relhash, hashvalue))
+			slot_drop(s);
+	}
 }
 
 void
 sift_chain_cache_forget_rel(Oid relid)
 {
-	for (int i = 0; i < CHAIN_SLOTS; i++)
-		if (slots[i].cx != NULL && slots[i].relid == relid)
-			slot_drop(&slots[i]);
+	dlist_mutable_iter it;
+
+	dlist_foreach_modify(it, &chain_lru)
+	{
+		Slot	   *s = dlist_container(Slot, lru, it.cur);
+
+		if (s->relid == relid)
+			slot_drop(s);
+	}
 }
 
 static void
 chain_init(void)
 {
+	HASHCTL		ctl = {.keysize = sizeof(ChainKey),.entrysize = sizeof(Slot)};
+
 	chain_cx = sift_cache_create_context("sift cache f2 table chains");
+	ctl.hcxt = chain_cx;
+	slots = hash_create("sift f2 table chains", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	sift_cache_register(&chain_kind);
 	sift_f2_invalidator_register(chain_invalidate);
 }
 
 static Slot *
-slot_find(Relation rel, bool pending, uint64 part_id)
+slot_find(const ChainKey *key)
 {
-	for (int i = 0; i < CHAIN_SLOTS; i++)
-		if (slots[i].ready && slots[i].pending == pending && slots[i].part_id == part_id && RelFileLocatorEquals(slots[i].loc, rel->rd_locator))
-			return &slots[i];
-	return NULL;
-}
+	Slot	   *s = hash_search(slots, key, HASH_FIND, NULL);
 
-/* The pending deletes of a partition are asked for by the entries of different readers, which may name the chain by different heads (a manifest read before and after the chain grew): each head has its log */
-static Slot *
-slot_find_head(Relation rel, uint64 part_id, BlockNumber head)
-{
-	for (int i = 0; i < CHAIN_SLOTS; i++)
-		if (slots[i].ready && slots[i].pending && slots[i].part_id == part_id && slots[i].head_blk == head && RelFileLocatorEquals(slots[i].loc, rel->rd_locator))
-			return &slots[i];
-	return NULL;
-}
-
-/* A free or unready slot, else the least recently used one, emptied */
-static Slot *
-slot_take(void)
-{
-	Slot	   *lru = &slots[0];
-
-	for (int i = 0; i < CHAIN_SLOTS; i++)
+	if (s != NULL && !s->ready)
 	{
-		if (!slots[i].ready)
-		{
-			slot_drop(&slots[i]);
-			return &slots[i];
-		}
-		if (slots[i].tick < lru->tick)
-			lru = &slots[i];
+		slot_drop(s);
+		return NULL;
 	}
-	slot_drop(lru);
-	return lru;
+	return s;
+}
+
+static void
+slot_touch(Slot *s)
+{
+	s->tick = sift_cache_tick();
+	dlist_move_tail(&chain_lru, &s->lru);
 }
 
 static Slot *
-slot_open(Relation rel, bool pending, uint64 part_id)
+slot_take(const Slot *entry)
 {
-	Slot	   *s = slot_take();
+	Slot	   *s = hash_search(slots, &entry->key, HASH_ENTER, NULL);
 
-	s->cx = sift_mem_allocset_create(chain_cx, "sift cache f2 chain log");
-	s->pending = pending;
-	s->loc = rel->rd_locator;
-	s->relid = RelationGetRelid(rel);
-	s->relhash = sift_f2_rel_hash(rel);
-	s->part_id = part_id;
+	*s = *entry;
+	dlist_push_tail(&chain_lru, &s->lru);
+	s->tick = sift_cache_tick();
 	return s;
+}
+
+static Slot *
+slot_open(Relation rel, const ChainKey *key)
+{
+	MemoryContext cx = sift_mem_allocset_create(chain_cx, "sift cache f2 chain log");
+	Slot		entry = {.key = *key,.cx = cx,.relid = RelationGetRelid(rel),.relhash = sift_f2_rel_hash(rel)};
+
+	return slot_take(&entry);
 }
 
 static PageStamp
@@ -355,14 +374,16 @@ sift_pend_del_log(Relation rel, const SiftPartitionEntry *entry, uint64 epoch)
 	Slot	   *s;
 	MemoryContext old;
 
+	ChainKey	key = {.part_id = entry->part_id,.loc = rel->rd_locator,.head = entry->pend_del_blk};
+
 	if (entry->pend_del_blk == InvalidBlockNumber)
 		return NULL;
 	if (chain_cx == NULL)
 		chain_init();
-	s = slot_find_head(rel, entry->part_id, entry->pend_del_blk);
+	s = slot_find(&key);
 	if (s != NULL && epoch != 0 && s->checked_epoch == epoch)
 	{
-		s->tick = sift_cache_tick();
+		slot_touch(s);
 		return &s->log.pd;
 	}
 	if (s != NULL)
@@ -372,18 +393,17 @@ sift_pend_del_log(Relation rel, const SiftPartitionEntry *entry, uint64 epoch)
 		if (stamp_same(&now, &s->stamp))
 		{
 			s->checked_epoch = epoch;
-			s->tick = sift_cache_tick();
+			slot_touch(s);
 			return &s->log.pd;
 		}
 		slot_drop(s);
 	}
-	s = slot_open(rel, true, entry->part_id);
+	s = slot_open(rel, &key);
 	old = MemoryContextSwitchTo(s->cx);
-	s->head_blk = pd_load(rel, entry, s) ? entry->pend_del_blk : InvalidBlockNumber;
+	s->ready = pd_load(rel, entry, s);
 	MemoryContextSwitchTo(old);
 	s->checked_epoch = epoch;
-	s->tick = sift_cache_tick();
-	s->ready = true;
+	slot_touch(s);
 	(void) sift_cache_commit();
 	return &s->log.pd;
 }
@@ -602,21 +622,23 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry)
 	MemoryContext old;
 	uint64		appends;
 	bool		has;
+	ChainKey	key = {.part_id = entry->part_id,.loc = rel->rd_locator,.head = InvalidBlockNumber};
 
 	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 		return NULL;
 	if (chain_cx == NULL)
 		chain_init();
 	appends = sift_part_appends(&rel->rd_locator, (uint32) entry->part_id);
-	s = slot_find(rel, false, entry->part_id);
+	s = slot_find(&key);
 	if (s != NULL && cd_hit(rel, entry, s, appends))
 	{
-		s->tick = sift_cache_tick();
+		slot_touch(s);
 		return &s->log.cd;
 	}
 	if (s != NULL)
 	{
 		s->ready = false;
+		slot_touch(s);
 		old = MemoryContextSwitchTo(s->cx);
 		has = cd_extend(rel, entry, s);
 		MemoryContextSwitchTo(old);
@@ -625,13 +647,13 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry)
 			s->ready = true;
 			s->appends = appends;
 			s->counted = true;
-			s->tick = sift_cache_tick();
+			slot_touch(s);
 			(void) sift_cache_commit();
 			return &s->log.cd;
 		}
 		slot_drop(s);
 	}
-	s = slot_open(rel, false, entry->part_id);
+	s = slot_open(rel, &key);
 	SIFT_POINT("sift-col-delta-log-load");
 	old = MemoryContextSwitchTo(s->cx);
 	has = sift_col_delta_load_chain(rel, entry, 0, &s->log.cd.chain);
@@ -656,7 +678,7 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry)
 	s->manifest_gen = entry->manifest_gen;
 	s->appends = appends;
 	s->counted = true;
-	s->tick = sift_cache_tick();
+	slot_touch(s);
 	s->ready = true;
 	(void) sift_cache_commit();
 	return &s->log.cd;

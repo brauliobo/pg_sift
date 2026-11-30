@@ -35,7 +35,6 @@
  * when no reader announces an epoch up to it and none holds it: a reader that read the pointer before the swap cannot find the memory gone. A reader that counts itself in a snapshot
  * that is retired gives its count back and reads the pointer again.
  */
-#define SIFT_SHM_EPOCH_SLOTS		1024
 #define SIFT_EPOCH_ACTIVE_BIT		(UINT64CONST(1) << 63)
 
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftEpochSlot
@@ -92,9 +91,9 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftShmIndexSlot
  * The virtual blocks a backend may still put rows in (core/f2/vm_xlog.h): a backend that inserts into a sift_table reserves a run of vblocks and keeps one slot for it, [lo, hi) with lo
  * the vblock it fills now. VACUUM marks a vblock all visible only below the least lo of the table, because a row that has not been written yet may still come to it. A slot is
  * taken until its run is used up, and is idle (SIFT_TID_LEASE_IDLE) from the end of a transaction of the backend to its next row: an idle slot is taken by any backend that finds none free and by VACUUM of its table, and the backend that comes back finds it gone and
- * takes a new run, so a pooled backend that sits idle on a connection holds nothing back. A slot is claimed in two steps: while it is CLAIMING a reader takes it for a lease on every table from vblock 0. A backend that
+ * takes a new run, so a pooled backend that sits idle on a connection holds nothing back. A slot is claimed in two steps: while it is CLAIMING a reader retries the slot. A backend that
  * inserts with no slot (all are taken) is counted instead, in the bucket of its table, and while there is one VACUUM sets no bit of the tables of that bucket: the vblocks it fills are in no slot to be found.
- * A backend that wakes its lease checks the seq it claimed it with and takes it back from idle in one step, so that a lease taken in between is never used. A reader of a slot reads its seq before its owner and again after its locator and lo: a slot that was claimed in between is read as a lease on every table.
+ * A backend that wakes its lease checks the seq it claimed it with and takes it back from idle in one step, so that a lease taken in between is never used. A reader of a slot reads its seq before its owner and again after its locator and lo: a slot that was claimed in between is retried.
  */
 #define SIFT_SHM_TID_LEASES			2048
 #define SIFT_SHM_TID_UNLEASED		64	/* the buckets of the tables that runs of vblocks with no slot are counted in */
@@ -152,6 +151,8 @@ typedef struct SiftShmSnapSpec
 	uint32		part_entry_size;
 	const void *scopes;
 	uint32		scope_entry_size;
+	int			(*part_order) (const void *, const void *);
+	bool		(*same_part_list) (const void *, const void *);
 } SiftShmSnapSpec;
 
 typedef struct SiftShmManifestStats
@@ -163,7 +164,7 @@ typedef struct SiftShmManifestStats
 	uint32		epochs_active;	/* backends inside a pin */
 	uint64		area_bytes;		/* what the dsa_area holds from the system, as this backend sees it (0: not attached) */
 	uint64		evictions;
-	uint64		list_copies;	/* the lists the backends copied into the area: one for each list of each snapshot, however many readers asked at once */
+	uint64		list_copies;	/* the part lists copied into the area */
 } SiftShmManifestStats;
 
 /* Whether the registry is used: sift.shared_cache_kb is above 0 and the server is not in recovery */
@@ -224,6 +225,7 @@ extern void sift_shm_tid_lease_release(int slot, uint64 seq);
 /* A backend takes up (delta 1) or lets go of (-1) a run of vblocks of the table with no slot of the registry; the count is taken before the run is, so that VACUUM that sees the run sees the count. False, and nothing counted, where the registry cannot be had: VACUUM sets no bit there */
 extern bool sift_shm_tid_unleased(const RelFileLocator *locator, int delta);
 /* The vblock below which no backend may still put a row (the least lo of the leases of the table, at most next_vblock; the idle leases of the table are taken away); false where the registry cannot be had */
+extern uint64 sift_shm_tid_vm_changes(const RelFileLocator *locator, bool record);
 extern bool sift_shm_tid_lease_floor(const RelFileLocator *locator, uint64 next_vblock, uint64 *floor);
 
 #ifdef SIFT_TESTING

@@ -27,15 +27,13 @@ typedef struct SiftRowState
 #define SIFT_MOVED_PARTITIONS_TID	((UINT64CONST(0xFFFFFFFF) << 16) | 0xFFFD)
 
 extern SiftRowState sift_row_state_read(Relation rel, uint64 tid);
+extern SiftRowState sift_row_state_at(Relation rel, uint64 tid, const SiftF2Loc *loc);
 
 /* What the system columns of the row say to the snapshot: its inserter (a row only staged included) or the writer of the newest column delta it sees, and its deleter, the writer of a newer column delta, or its last locker */
 extern SiftRowState sift_row_sysattr_read(Relation rel, uint64 tid, Snapshot snap);
 
 /* The row and the inserter of the version the snapshot sees: the writer of the newest column delta it sees, else the inserter of the row; the snapshot judges the deltas of this transaction too */
-extern SiftRowState sift_row_version_read(Relation rel, uint64 tid, Snapshot snap);
-
-/* The same for a row that is not in the stage of the transaction, without writing the stage or a micro-slab */
-extern SiftRowState sift_row_state_read_settled(Relation rel, uint64 tid);
+extern SiftRowState sift_row_version_at(Relation rel, uint64 tid, Snapshot snap, const SiftF2Loc *loc, SiftRowState base);
 
 /*
  * The row is dead for every snapshot of vistest (*xmax: its deleter): a row on disk whose deleter committed before all of them. A row no part holds may be staged by a running

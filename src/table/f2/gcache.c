@@ -551,7 +551,7 @@ bcache_init(void)
 
 	bcache_cx = sift_cache_create_context("sift cache f2 table row pack blocks");
 	ctl.hcxt = bcache_cx;
-	bcache = hash_create("sift cache f2 table row pack blocks", SIFT_F2_GCACHE_MAX_BLOCKS * 2, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	bcache = hash_create("sift cache f2 table row pack blocks", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	sift_cache_register(&bcache_kind);
 	register_invalidator();
 }
@@ -599,8 +599,6 @@ sift_f2_gcache_row_pack_block(Relation rel, SiftF2PartPin *pin, uint32 blk)
 		return e->block;
 	}
 	b = read_block_in(bcache_cx, rel, pin, blk);
-	while (hash_get_num_entries(bcache) >= SIFT_F2_GCACHE_MAX_BLOCKS && bcache_evict_one())
-		;
 	e = hash_search(bcache, &key, HASH_ENTER, NULL);
 	e->block = b;
 	e->relhash = sift_f2_rel_hash(rel);

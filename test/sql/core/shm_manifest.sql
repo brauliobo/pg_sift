@@ -130,6 +130,9 @@ SELECT sift._test_part_unlock_pair(7, 0, :same_stripe);
 SELECT sift._test_part_lock_try(7, 0, true) AS free_after_one_release;
 SELECT sift._test_part_unlock(7, 0);
 
+CREATE FUNCTION pg_temp.manifest_reuse() RETURNS bool AS 'pg_sift', 'sift_test_shm_manifest_reuse' LANGUAGE C;
+SELECT pg_temp.manifest_reuse() AS reused_only_unchanged_lists;
+
 -- an index of format major 2 in use: its commits publish the version of the manifest, the first backend that plans it leaves the snapshot, and a backend whose cache is empty takes the
 -- partition directory and the part lists out of the snapshot (no page of them is read) and plans with at most a few buffers
 SET sift.test_create_format1 = off;

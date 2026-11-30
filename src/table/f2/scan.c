@@ -41,8 +41,6 @@
 #include "core/memtrack.h"
 #include "core/par/morsel.h"
 
-/* ---- the units of a scan ---- */
-
 typedef struct ScanUnit
 {
 	SiftPartitionEntry entry;
@@ -226,7 +224,6 @@ sift_tbl_f2_parallelscan_reinitialize(Relation rel pg_attribute_unused(), Parall
 }
 
 typedef struct SiftTblF2Page SiftTblF2Page;
-
 static void page_drop(SiftTblF2Page *pg, bool end);
 
 /* MEM[MEM-TBL-04]: struct SiftTblF2Scan (1816 B packed; per-scan ctx + rowcx) */
@@ -239,6 +236,7 @@ typedef struct SiftTblF2Scan
 	MemoryContext rowcx;
 
 	ScanUnit   *units;
+	int64		unit;
 	uint64		nunits;
 	uint64		units_cap;
 	uint64	   *prefix;
@@ -556,6 +554,7 @@ load_granule(SiftTblF2Scan *s, int64 G)
 		return false;
 	if (s->prune != NULL && sift_tbl_f2_prune_granule(s->prune, s->base.rs_rd, s->store, pin, g, sift_col_delta_scan_granule(s->delta, &u->entry, pin, g)))
 		return false;
+	s->unit = i;
 	s->gb = sift_f2_gbuf_hold(sift_f2_gbuf_load(s->base.rs_rd, s->store, pin, g));
 	sift_col_delta_scan_attach(s->delta, &u->entry, s->gb);
 	select_pending(s, &u->entry);
@@ -675,11 +674,18 @@ scan_next(SiftTblF2Scan *s, ScanDirection dir, TupleTableSlot *slot)
 		{
 			s->r = r;
 			sift_f2_slot_store(slot, s->base.rs_rd, s->store, s->gb, (uint16) r, NULL, NULL, s->rowcx, NULL);
-					return true;
+			return true;
 		}
 		if (!next_granule(s, step))
 			return false;
 	}
+}
+SiftF2Loc
+sift_tbl_f2_scan_location(TableScanDesc scan)
+{
+	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
+
+	return (SiftF2Loc) {.entry = s->units[s->unit].entry,.gb = s->gb,.row = s->r};
 }
 
 bool
@@ -746,8 +752,6 @@ sift_tbl_f2_scan_analyze_next(TableScanDesc scan, TupleTableSlot *slot, double *
 		s->r = -1;
 	}
 }
-
-/* ---- the rows of one virtual block: bitmap scans and TABLESAMPLE ---- */
 
 /* MEM[MEM-TBL-05]: struct SiftTblF2Page (5856 B lazy on bitmap/sample scan + scan and patches contexts) */
 struct SiftTblF2Page

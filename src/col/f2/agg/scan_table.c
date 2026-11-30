@@ -53,6 +53,9 @@ sift_f2_agg_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *q
 	*o = (SiftStoreScanOpts) {.rel = rel,.store = store,.snap = snap,.preds = quals->preds,.npreds = quals->npreds,.leaves = s->leaves,.nleaves = s->ncols,
 		.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols),.grans = &s->grans};
 	o->zones = sift_f2_agg_zone_tests(s->spec, rel, &o->nzones, s->stats);
+	s->preagg = s->emit != NULL && !s->spec->tid_range && !sift_agg_spec_distinct(s->spec) ? sift_agg_preagg_begin(s->spec, NULL, store->att_first, NULL, NULL, s->stats) : NULL;
+	o->gran_sink = s->preagg != NULL ? sift_agg_preagg_try_granule : NULL;
+	o->gran_arg = s->preagg;
 	s->store_scan = sift_f2_store_scan_open(o);
 	s->unsatisfiable = !quals->possible;
 }
