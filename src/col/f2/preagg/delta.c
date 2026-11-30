@@ -5,6 +5,8 @@
 
 #include "core/host.h"
 
+#include "common/hashfn.h"
+
 #include "col/f2/part/format.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/preagg/delta.h"
@@ -78,6 +80,7 @@ typedef struct RowVals
 	int64	   *dim[SIFT_PREAGG_MAX_DIMS];
 	bool	   *dnull[SIFT_PREAGG_MAX_DIMS];
 	SiftStrCell *dstr[SIFT_PREAGG_MAX_DIMS];
+	const SiftPartDict *dict[SIFT_PREAGG_MAX_DIMS];
 	int64	   *ival[SIFT_PREAGG_MAX_MEAS];
 	double	   *fval[SIFT_PREAGG_MAX_MEAS];
 	bool	   *mnull[SIFT_PREAGG_MAX_MEAS];
@@ -102,6 +105,7 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 		}
 		else
 		{
+			rv->dict[d] = sift_part_dict_find(v->dicts, cd->dim_leaf[d], SIFT_DICT_KIND_STR);
 			rv->dstr[d] = palloc(cap * sizeof(SiftStrCell));
 			sift_granule_point_strs(v, cd->dim_leaf[d], rows, n, rv->dstr[d]);
 		}
@@ -123,9 +127,18 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 	}
 }
 
-/* Whether the dimension d of a group is what the row i holds: the part's dictionary names the string of a code */
+static SiftStrCell
+group_str(const SiftPreaggGroupHdr *grp, const RowVals *rv, int d)
+{
+	const SiftPartDict *pd = rv->dict[d];
+	const uint32 code = (uint32) grp->keys[d];
+	const uint32 off = pd->off[code];
+
+	return (SiftStrCell) {.p = pd->bytes + off,.len = pd->off[code + 1] - off};
+}
+
 static bool
-dim_is(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const SiftPreaggGroupHdr *grp, const RowVals *rv, int d, int i)
+dim_is(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, const RowVals *rv, int d, int i)
 {
 	const bool	null = cd->dim_kind[d] != SIFT_PDIM_DICT32 ? rv->dnull[d][i] : rv->dstr[d][i].isnull;
 
@@ -136,24 +149,78 @@ dim_is(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const SiftPreaggG
 	if (cd->dim_kind[d] != SIFT_PDIM_DICT32)
 		return grp->keys[d] == rv->dim[d][i];
 	{
-		const SiftPartDict *pd = sift_part_dict_find(v->dicts, cd->dim_leaf[d], SIFT_DICT_KIND_STR);
-		const uint32 code = (uint32) grp->keys[d];
-		const uint32 len = pd->off[code + 1] - pd->off[code];
+		const SiftStrCell str = group_str(grp, rv, d);
 
-		return len == rv->dstr[d][i].len && memcmp(pd->bytes + pd->off[code], rv->dstr[d][i].p, len) == 0;
+		return str.len == rv->dstr[d][i].len && memcmp(str.p, rv->dstr[d][i].p, str.len) == 0;
+	}
+}
+
+typedef struct CellIndex
+{
+	uint32		mask;
+	int32	   *slot;			/* a cell, -1: empty */
+} CellIndex;
+
+static uint64
+str_hash(SiftStrCell str)
+{
+	return hash_bytes((const unsigned char *) str.p, str.len);
+}
+
+static uint64
+group_hash(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, const RowVals *rv)
+{
+	uint64		h = sift_fmix64(grp->dim_null_mask);
+
+	for (int d = 0; d < cd->ndims; d++)
+		if (!((grp->dim_null_mask >> d) & 1))
+			h = sift_fmix64(h ^ (cd->dim_kind[d] == SIFT_PDIM_DICT32 ? str_hash(group_str(grp, rv, d)) : (uint64) grp->keys[d]));
+	return h;
+}
+
+static uint64
+row_hash(const SiftPreaggCubeDesc *cd, const RowVals *rv, int i)
+{
+	uint32		null_mask = 0;
+	uint64		h;
+
+	for (int d = 0; d < cd->ndims; d++)
+		null_mask |= (uint32) (cd->dim_kind[d] == SIFT_PDIM_DICT32 ? rv->dstr[d][i].isnull : rv->dnull[d][i]) << d;
+	h = sift_fmix64(null_mask);
+	for (int d = 0; d < cd->ndims; d++)
+		if (!((null_mask >> d) & 1))
+			h = sift_fmix64(h ^ (cd->dim_kind[d] == SIFT_PDIM_DICT32 ? str_hash(rv->dstr[d][i]) : (uint64) rv->dim[d][i]));
+	return h;
+}
+
+static void
+index_cells(const SiftPreaggCubeDesc *cd, const void *cells, uint32 ncells, const RowVals *rv, CellIndex *ix)
+{
+	ix->mask = 7;
+	while (ix->mask < 2 * ncells)
+		ix->mask = ix->mask * 2 + 1;
+	ix->slot = palloc((ix->mask + 1) * sizeof(int32));
+	memset(ix->slot, -1, (ix->mask + 1) * sizeof(int32));
+	for (uint32 c = 0; c < ncells; c++)
+	{
+		uint32		h = (uint32) group_hash(cd, sift_pag_group(cd, cells, c), rv) & ix->mask;
+
+		while (ix->slot[h] >= 0)
+			h = (h + 1) & ix->mask;
+		ix->slot[h] = (int32) c;
 	}
 }
 
 static SiftPreaggGroupHdr *
-group_of_row(const SiftPreaggCubeDesc *cd, void *cells, uint32 ncells, const SiftGranuleView *v, const RowVals *rv, int i)
+indexed_group(const SiftPreaggCubeDesc *cd, void *cells, const CellIndex *ix, const RowVals *rv, int i)
 {
-	for (uint32 c = 0; c < ncells; c++)
+	for (uint32 h = (uint32) row_hash(cd, rv, i) & ix->mask; ix->slot[h] >= 0; h = (h + 1) & ix->mask)
 	{
-		SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) sift_pag_group(cd, cells, c);
+		SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) sift_pag_group(cd, cells, (uint32) ix->slot[h]);
 		bool		same = true;
 
 		for (int d = 0; same && d < cd->ndims; d++)
-			same = dim_is(cd, v, grp, rv, d, i);
+			same = dim_is(cd, grp, rv, d, i);
 		if (same)
 			return grp;
 	}
@@ -197,13 +264,15 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 {
 	const uint32 size = sift_pag_cell_size(cd);
 	RowVals		rv = {0};
+	CellIndex	ix;
 	char	   *work = palloc(Max(gran->ncells, 1) * (uint64) size);
 
 	read_rows(cd, v, rows, nrows, reads->meas, &rv);
 	memcpy(work, gran->cells, (uint64) gran->ncells * size);
+	index_cells(cd, work, gran->ncells, &rv, &ix);
 	for (int i = 0; i < nrows; i++)
 	{
-		SiftPreaggGroupHdr *grp = group_of_row(cd, work, gran->ncells, v, &rv, i);
+		SiftPreaggGroupHdr *grp = indexed_group(cd, work, &ix, &rv, i);
 
 		if (grp == NULL || grp->row_count == 0)
 			return false;
@@ -222,78 +291,6 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 	}
 	memcpy(gran->cells, work, (uint64) gran->ncells * size);
 	return true;
-}
-
-/* The cells of a granule by the hash of their integer dimensions and of which dimensions are NULL: the cell of a row is one probe and a check of its dimensions, not a walk of every cell */
-typedef struct CellIndex
-{
-	uint32		mask;
-	int32	   *slot;			/* a cell, -1: empty */
-} CellIndex;
-
-static uint64
-dims_hash(const SiftPreaggCubeDesc *cd, uint32 null_mask, const int64 *const *keys, int i)
-{
-	uint64		h = sift_fmix64(null_mask);
-
-	for (int d = 0; d < cd->ndims; d++)
-		if (cd->dim_kind[d] != SIFT_PDIM_DICT32 && !((null_mask >> d) & 1))
-			h = sift_fmix64(h ^ (uint64) keys[d][i]);
-	return h;
-}
-
-static uint64
-group_hash(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp)
-{
-	const int64 *keys[SIFT_PREAGG_MAX_DIMS];
-
-	for (int d = 0; d < cd->ndims; d++)
-		keys[d] = &grp->keys[d];
-	return dims_hash(cd, grp->dim_null_mask, keys, 0);
-}
-
-static uint64
-row_hash(const SiftPreaggCubeDesc *cd, const RowVals *rv, int i)
-{
-	uint32		null_mask = 0;
-
-	for (int d = 0; d < cd->ndims; d++)
-		null_mask |= (uint32) (cd->dim_kind[d] != SIFT_PDIM_DICT32 ? rv->dnull[d][i] : rv->dstr[d][i].isnull) << d;
-	return dims_hash(cd, null_mask, (const int64 *const *) rv->dim, i);
-}
-
-static void
-index_cells(const SiftPreaggCubeDesc *cd, const void *cells, uint32 ncells, CellIndex *ix)
-{
-	ix->mask = 7;
-	while (ix->mask < 2 * ncells)
-		ix->mask = ix->mask * 2 + 1;
-	ix->slot = palloc((ix->mask + 1) * sizeof(int32));
-	memset(ix->slot, -1, (ix->mask + 1) * sizeof(int32));
-	for (uint32 c = 0; c < ncells; c++)
-	{
-		uint32		h = (uint32) group_hash(cd, sift_pag_group(cd, cells, c)) & ix->mask;
-
-		while (ix->slot[h] >= 0)
-			h = (h + 1) & ix->mask;
-		ix->slot[h] = (int32) c;
-	}
-}
-
-static SiftPreaggGroupHdr *
-indexed_group(const SiftPreaggCubeDesc *cd, void *cells, const CellIndex *ix, const SiftGranuleView *v, const RowVals *rv, int i)
-{
-	for (uint32 h = (uint32) row_hash(cd, rv, i) & ix->mask; ix->slot[h] >= 0; h = (h + 1) & ix->mask)
-	{
-		SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) sift_pag_group(cd, cells, (uint32) ix->slot[h]);
-		bool		same = true;
-
-		for (int d = 0; same && d < cd->ndims; d++)
-			same = dim_is(cd, v, grp, rv, d, i);
-		if (same)
-			return grp;
-	}
-	return NULL;
 }
 
 static void
@@ -319,10 +316,10 @@ sift_preagg_v2_repatch(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const
 		return false;
 	read_rows(cd, v, rows, nrows, UINT32_C(1) << m, &rv);
 	memcpy(work, gran->cells, (uint64) gran->ncells * size);
-	index_cells(cd, work, gran->ncells, &ix);
+	index_cells(cd, work, gran->ncells, &rv, &ix);
 	for (int i = 0; i < nrows; i++)
 	{
-		SiftPreaggGroupHdr *grp = indexed_group(cd, work, &ix, v, &rv, i);
+		SiftPreaggGroupHdr *grp = indexed_group(cd, work, &ix, &rv, i);
 		SiftPreaggMeasure *pm;
 
 		if (grp == NULL || grp->row_count == 0)

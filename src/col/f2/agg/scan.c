@@ -780,7 +780,7 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 	if (s->rows == NULL && s->pipe == NULL && s->emit == NULL && nkeys == 0 && !s->spec->tid_range)
 		s->stat = sift_agg_colstat_begin(s->spec, s->group, index, sift_col_rel(index)->first, CurrentMemoryContext);
 	if (s->emit == NULL && s->rows == NULL && s->pipe == NULL && s->gate == NULL && next_chunk == NULL && s->group != NULL && !s->spec->tid_range)
-		s->preagg = sift_agg_preagg_begin(s->spec, s->group, sift_col_rel(index)->first, &s->vet, s->stats);
+		s->preagg = sift_agg_preagg_begin(s->spec, s->group, sift_col_rel(index)->first, &s->vet, &s->vis, s->stats);
 	if (next_chunk == NULL)
 	{
 		if (s->pipe == NULL && s->emit == NULL && s->gate == NULL && !s->spec->tid_range && (s->group != NULL) != (s->rows != NULL))
@@ -905,7 +905,8 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 	sift_f2_scan_count_granules(s->scan, &s->grans);
 	zones = sift_f2_agg_zone_tests(spec, index, &nzones, stats);
 	sift_f2_scan_set_zones(s->scan, zones, nzones);
-	s->preagg = s->emit != NULL && !spec->tid_range && !sift_agg_spec_distinct(spec) ? sift_agg_preagg_begin(spec, NULL, sift_col_rel(index)->first, &s->vet, stats) : NULL;
+	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
+	s->preagg = s->emit != NULL && !spec->tid_range && !sift_agg_spec_distinct(spec) ? sift_agg_preagg_begin(spec, NULL, sift_col_rel(index)->first, &s->vet, &s->vis, stats) : NULL;
 	if (s->preagg != NULL)
 		sift_f2_scan_set_gran_sink(s->scan, sift_agg_preagg_try_granule, s->preagg);
 	return s;
@@ -967,6 +968,7 @@ sift_agg_scan_end(SiftAggScan *s)
 		if (s->preagg != NULL)
 			sift_agg_preagg_end(s->preagg);
 		index_endscan(s->scan);
+		sift_agg_vis_free(&s->vis);
 		sift_agg_vet_end(&s->vet);
 	}
 	sift_f2_agg_scan_end(s);

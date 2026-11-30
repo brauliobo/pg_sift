@@ -27,6 +27,7 @@ typedef struct AggVisMap
 } AggVisMap;
 
 extern void sift_agg_vis_init(AggVisMap *m, MemoryContext cx);
+extern bool sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, uint64 tid_min, uint64 tid_max);
 /* Whether every heap block of the addresses of the part is all-visible: then no row of it needs the heap */
 extern bool sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d);
 /* The blocks of the addresses of the part that are not all-visible, at most max of them: how many, or -1 when the part has no address range or has more */

@@ -550,36 +550,36 @@ SELECT 'own delete and update' AS txn, * FROM churn_checks();
 
 ROLLBACK;
 SELECT 'rolled back' AS txn, * FROM churn_checks();
-     txn     |       q       |  result   
--------------+---------------+-----------
- rolled back | count and sum | same scan
- rolled back | min and max   | same scan
- rolled back | global        | same scan
- rolled back | distinct      | same scan
- rolled back | zone and key  | same scan
+     txn     |       q       |   result   
+-------------+---------------+------------
+ rolled back | count and sum | same mixed
+ rolled back | min and max   | same mixed
+ rolled back | global        | same mixed
+ rolled back | distinct      | same mixed
+ rolled back | zone and key  | same mixed
 (5 rows)
 
 BEGIN;
 INSERT INTO churn SELECT id + 200000, region, channel, tier, status, qty4, qty8, price, weight, score, ref, city, pad FROM churn WHERE id % 1000 = 5;
 SELECT 'own insert' AS txn, * FROM churn_checks();
-    txn     |       q       |  result   
-------------+---------------+-----------
- own insert | count and sum | same scan
- own insert | min and max   | same scan
- own insert | global        | same scan
- own insert | distinct      | same scan
- own insert | zone and key  | same scan
+    txn     |       q       |   result   
+------------+---------------+------------
+ own insert | count and sum | same mixed
+ own insert | min and max   | same mixed
+ own insert | global        | same mixed
+ own insert | distinct      | same mixed
+ own insert | zone and key  | same mixed
 (5 rows)
 
 COMMIT;
 SELECT 'committed insert' AS txn, * FROM churn_checks();
-       txn        |       q       |  result   
-------------------+---------------+-----------
- committed insert | count and sum | same scan
- committed insert | min and max   | same scan
- committed insert | global        | same scan
- committed insert | distinct      | same scan
- committed insert | zone and key  | same scan
+       txn        |       q       |   result   
+------------------+---------------+------------
+ committed insert | count and sum | same mixed
+ committed insert | min and max   | same mixed
+ committed insert | global        | same mixed
+ committed insert | distinct      | same mixed
+ committed insert | zone and key  | same mixed
 (5 rows)
 
 VACUUM churn;
