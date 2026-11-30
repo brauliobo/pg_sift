@@ -1,6 +1,6 @@
 -- The scope summary describes the scope relation as of its build. A read of a scope key takes the pairs that changed since (the journal says which) and the rows of the write buffers along with
 -- the summary (Summary Coverage: Corrected with changes), or reads the join when the summary is not exact for its snapshot. Every state is md5 equal to the heap (sift.enable_agg = off). The journal of the scope relation is
--- the real one (the pair relation has its journal index). A join counts a fact once for each pair of its member with the keys; EXISTS counts it once and is read by the plain node.
+-- the real one (the pair relation has its journal index). A join counts a fact once for each pair of its member with the keys; EXISTS counts it once and can use a member scan.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;

@@ -1,6 +1,6 @@
 /*
  * col/f2/order.c - key_order = 'auto' of an index of format major 2: CREATE INDEX and REINDEX read a sample of the rows and write the order they choose to the option as
- * 'auto: entity[, time]', so that every later rebuild keeps it. The entity is a column the rows belong to (a foreign key or a column named *_id first) that is not unique and has
+ * 'auto: entity[, time]', so that every later rebuild keeps it. A scope supplies its member and time columns before sampling, also when key_order is unset. The entity is a column the rows belong to (a foreign key or a column named *_id first) that is not unique and has
  * at least F2_AUTO_ROWS_PER_ENTITY rows per value; the time is the first date or timestamp column with more than one value. A table with fewer than F2_AUTO_MIN_SAMPLE rows leaves the
  * option as 'auto' and the index unkeyed (the function says it was deferred), unless the catalog alone names a foreign key and a time column.
  */
@@ -15,6 +15,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/am.h"
+#include "col/f2/f2.h"
 
 #define F2_AUTO_SAMPLE				4096
 #define F2_AUTO_MIN_SAMPLE			64
@@ -187,8 +188,19 @@ sift_f2_auto_key_order(Relation heap, Relation index)
 	int			entity,
 				time;
 	StringInfoData v;
+	const char *option = sift_col_options_key_order(index);
+	bool		pending = sift_col_key_order_auto_pending(index);
+	const char *scope_order;
 
-	if (!sift_col_key_order_auto_pending(index))
+	if (*option != '\0' && !pending)
+		return false;
+	scope_order = sift_f2_scope_key_order(index, sift_col_rel(index));
+	if (scope_order != NULL)
+	{
+		sift_col_set_option(index, "key_order", psprintf("auto: %s", scope_order));
+		return false;
+	}
+	if (!pending)
 		return false;
 	c = candidates(heap, index, &n);
 	rows = sample(heap, index, c, n);

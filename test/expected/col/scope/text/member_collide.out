@@ -129,24 +129,24 @@ BEGIN
 	RETURN nullif(rtrim(r, '; '), '');
 END $$;
 SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name COLLATE "C";
-                  name                   |    plan     | same_rows 
------------------------------------------+-------------+-----------
- EXISTS                                  | normal plan | t
- IN, a key nobody has                    | normal plan | t
- IN, a list                              | normal plan | t
- IN, one key                             | normal plan | t
- IN, the tenant of the empty account     | normal plan | t
- every fact with a pair                  | SiftAgg     | t
- group by the key and a column           | SiftAgg     | t
- group by the key, every key             | scope read  | t
- join, a list, a row for each pair       | normal plan | t
- join, one key                           | normal plan | t
- text member, text key                   | normal plan | t
- text member, text key, group by the key | scope read  | t
- uuid member                             | normal plan | t
- uuid member, group by the key           | scope read  | t
- varchar facts, group by the key         | scope read  | t
- varchar facts, text pairs               | normal plan | t
+                  name                   |    plan    | same_rows 
+-----------------------------------------+------------+-----------
+ EXISTS                                  | scope read | t
+ IN, a key nobody has                    | scope read | t
+ IN, a list                              | scope read | t
+ IN, one key                             | scope read | t
+ IN, the tenant of the empty account     | scope read | t
+ every fact with a pair                  | SiftAgg    | t
+ group by the key and a column           | SiftAgg    | t
+ group by the key, every key             | scope read | t
+ join, a list, a row for each pair       | scope read | t
+ join, one key                           | scope read | t
+ text member, text key                   | scope read | t
+ text member, text key, group by the key | scope read | t
+ uuid member                             | scope read | t
+ uuid member, group by the key           | scope read | t
+ varchar facts, group by the key         | scope read | t
+ varchar facts, text pairs               | scope read | t
 (16 rows)
 
 SELECT name, run_of(q) AS run FROM forms ORDER BY name COLLATE "C";

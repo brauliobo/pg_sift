@@ -18,7 +18,7 @@ CREATE INDEX tenant_scope_journal ON tenant_scope USING sift_col (dim_a_id, tena
 CREATE TABLE events (id int PRIMARY KEY, dim_a_id int, created_at timestamptz, v int, pad text) WITH (autovacuum_enabled = false);
 INSERT INTO events SELECT i, 1 + (i * 7919) % 400, timestamptz '2026-01-01' + (hashint4(1 + (i * 7919) % 400) & 255) * interval '1 day' + (i % 2880) * interval '1 minute', i % 10, repeat('x', 40)
 	FROM generate_series(1, 20000) i;
-CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)');
+CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH (key_order = 'off', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)');
 REINDEX INDEX events_col;
 VACUUM (FREEZE, ANALYZE) events, tenant_scope;
 CREATE TABLE shapes (n int, label text, q text);

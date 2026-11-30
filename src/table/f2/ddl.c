@@ -197,12 +197,15 @@ define_leaves_from(Relation rel, SiftF2Store *store, Oid paths_relid)
 		ereport(ERROR, (errcode(ERRCODE_TOO_MANY_COLUMNS), errmsg("table \"%s\" has %d columns, the most a sift_table keeps is %d", RelationGetRelationName(rel), n, SIFT_TBL_F2_MAX_COLS)));
 	store->ncols = n;
 
-	sift_tbl_f2_apply_key_order(rel, store);
 	store->spec = (SiftPartSpec) {
-		.ncols = n,.kinds = store->kinds,.nsort = store->nkey,.sort_cols = store->key_cols,.hints = store->hints,.scales = store->scales,
+		.ncols = n,.kinds = store->kinds,.sort_cols = store->key_cols,.hints = store->hints,.scales = store->scales,
 		.parent = store->has_groups ? store->parent : NULL,
 	};
 	define_time_columns(rel, store);
+	if (store->opts.scope[0] != '\0')
+		sift_f2_store_scopes(rel, store);
+	sift_tbl_f2_apply_key_order(rel, store);
+	store->spec.nsort = store->nkey;
 	store->spec.col_ids = sift_tbl_f2_column_identities(rel, store, &store->spec.ncol_ids);
 	store->schema_hash = sift_tbl_f2_identities_hash(store->spec.col_ids, store->spec.ncol_ids);
 	sift_f2_store_hydrate(rel, store);

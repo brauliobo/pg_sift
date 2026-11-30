@@ -14,7 +14,7 @@ INSERT INTO tenant_scope SELECT 1 + (t * 7 + k * 5) % 120, t FROM generate_serie
 INSERT INTO tenant_scope SELECT 1 + (t * 11 + k * 3) % 120, t FROM generate_series(21, 22) t, generate_series(1, 30) k ON CONFLICT DO NOTHING;
 INSERT INTO tenant_scope SELECT k, 23 FROM generate_series(1, 80) k;
 CREATE INDEX tenant_pairs_journal ON tenant_scope USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid');
-CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, kind, amount) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)');
+CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, kind, amount) WITH (key_order = 'off', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)');
 REINDEX INDEX events_col;
 VACUUM (FREEZE, ANALYZE) events, tenant_scope;
 CREATE FUNCTION small_key_sql(keys text) RETURNS text LANGUAGE sql AS

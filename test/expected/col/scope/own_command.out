@@ -63,7 +63,7 @@ SELECT * FROM own_probe('committed');
 -----------+---+---------+----------------+-------
  committed | 1 | same    | Stored summary | f
  committed | 2 | same    | Stored summary | f
- committed | 3 | same    | no scope read  | f
+ committed | 3 | same    | Member scan    | f
  committed | 4 | same    | Stored summary | f
 (4 rows)
 
@@ -75,7 +75,7 @@ SELECT * FROM own_probe('pairs added');
 -------------+---+---------+----------------+-------
  pairs added | 1 | same    | Join           | t
  pairs added | 2 | same    | Stored summary | t
- pairs added | 3 | same    | no scope read  | t
+ pairs added | 3 | same    | Member scan    | t
  pairs added | 4 | same    | Stored summary | t
 (4 rows)
 
@@ -85,7 +85,7 @@ SELECT * FROM own_probe('pairs removed');
 ---------------+---+---------+----------------+-------
  pairs removed | 1 | same    | Join           | t
  pairs removed | 2 | same    | Stored summary | t
- pairs removed | 3 | same    | no scope read  | t
+ pairs removed | 3 | same    | Member scan    | t
  pairs removed | 4 | same    | Stored summary | t
 (4 rows)
 
@@ -95,7 +95,7 @@ SELECT * FROM own_probe('pairs moved');
 -------------+---+---------+----------------+-------
  pairs moved | 1 | same    | Join           | t
  pairs moved | 2 | same    | Stored summary | t
- pairs moved | 3 | same    | no scope read  | t
+ pairs moved | 3 | same    | Member scan    | t
  pairs moved | 4 | same    | Stored summary | t
 (4 rows)
 
@@ -105,7 +105,7 @@ SELECT * FROM own_probe('a pair updated');
 ----------------+---+---------+----------------+-------
  a pair updated | 1 | same    | Join           | t
  a pair updated | 2 | same    | Stored summary | t
- a pair updated | 3 | same    | no scope read  | t
+ a pair updated | 3 | same    | Member scan    | t
  a pair updated | 4 | same    | Stored summary | t
 (4 rows)
 
@@ -115,7 +115,7 @@ SELECT * FROM own_probe('events inserted (buffered)');
 ----------------------------+---+---------+----------------+-------
  events inserted (buffered) | 1 | same    | Join           | t
  events inserted (buffered) | 2 | same    | Stored summary | t
- events inserted (buffered) | 3 | same    | no scope read  | t
+ events inserted (buffered) | 3 | same    | Member scan    | t
  events inserted (buffered) | 4 | same    | Stored summary | t
 (4 rows)
 
@@ -126,7 +126,7 @@ SELECT * FROM own_probe('a pair inserted and deleted by the transaction');
 ------------------------------------------------+---+---------+----------------+-------
  a pair inserted and deleted by the transaction | 1 | same    | Join           | t
  a pair inserted and deleted by the transaction | 2 | same    | Stored summary | t
- a pair inserted and deleted by the transaction | 3 | same    | no scope read  | t
+ a pair inserted and deleted by the transaction | 3 | same    | Member scan    | t
  a pair inserted and deleted by the transaction | 4 | same    | Stored summary | t
 (4 rows)
 
@@ -136,7 +136,7 @@ SELECT * FROM own_probe('after the rollback');
 --------------------+---+---------+----------------+-------
  after the rollback | 1 | same    | Stored summary | f
  after the rollback | 2 | same    | Stored summary | f
- after the rollback | 3 | same    | no scope read  | f
+ after the rollback | 3 | same    | Member scan    | f
  after the rollback | 4 | same    | Stored summary | f
 (4 rows)
 
@@ -150,7 +150,7 @@ SELECT * FROM own_probe('inside the savepoint');
 ----------------------+---+---------+----------------+-------
  inside the savepoint | 1 | same    | Join           | t
  inside the savepoint | 2 | same    | Stored summary | t
- inside the savepoint | 3 | same    | no scope read  | t
+ inside the savepoint | 3 | same    | Member scan    | t
  inside the savepoint | 4 | same    | Stored summary | t
 (4 rows)
 
@@ -160,7 +160,7 @@ SELECT * FROM own_probe('after ROLLBACK TO');
 -------------------+---+---------+----------------+-------
  after ROLLBACK TO | 1 | same    | Stored summary | f
  after ROLLBACK TO | 2 | same    | Stored summary | f
- after ROLLBACK TO | 3 | same    | no scope read  | f
+ after ROLLBACK TO | 3 | same    | Member scan    | f
  after ROLLBACK TO | 4 | same    | Stored summary | f
 (4 rows)
 
@@ -173,7 +173,7 @@ SELECT * FROM own_probe('a change after ROLLBACK TO, and a nested savepoint');
 ----------------------------------------------------+---+---------+----------------+-------
  a change after ROLLBACK TO, and a nested savepoint | 1 | same    | Join           | t
  a change after ROLLBACK TO, and a nested savepoint | 2 | same    | Stored summary | t
- a change after ROLLBACK TO, and a nested savepoint | 3 | same    | no scope read  | t
+ a change after ROLLBACK TO, and a nested savepoint | 3 | same    | Member scan    | t
  a change after ROLLBACK TO, and a nested savepoint | 4 | same    | Stored summary | t
 (4 rows)
 
@@ -183,7 +183,7 @@ SELECT * FROM own_probe('the nested savepoint rolled back, the outer change stay
 ----------------------------------------------------------+---+---------+----------------+-------
  the nested savepoint rolled back, the outer change stays | 1 | same    | Join           | t
  the nested savepoint rolled back, the outer change stays | 2 | same    | Stored summary | t
- the nested savepoint rolled back, the outer change stays | 3 | same    | no scope read  | t
+ the nested savepoint rolled back, the outer change stays | 3 | same    | Member scan    | t
  the nested savepoint rolled back, the outer change stays | 4 | same    | Stored summary | t
 (4 rows)
 
@@ -195,7 +195,7 @@ SELECT * FROM own_probe('a released savepoint');
 ----------------------+---+---------+----------------+-------
  a released savepoint | 1 | same    | Join           | t
  a released savepoint | 2 | same    | Stored summary | t
- a released savepoint | 3 | same    | no scope read  | t
+ a released savepoint | 3 | same    | Member scan    | t
  a released savepoint | 4 | same    | Stored summary | t
 (4 rows)
 
@@ -205,7 +205,7 @@ SELECT * FROM own_probe('committed');
 -----------+---+---------+----------------+-------
  committed | 1 | same    | Join           | t
  committed | 2 | same    | Stored summary | t
- committed | 3 | same    | no scope read  | t
+ committed | 3 | same    | Member scan    | t
  committed | 4 | same    | Stored summary | t
 (4 rows)
 
@@ -231,7 +231,7 @@ SELECT * FROM own_probe('after an exception block');
 --------------------------+---+---------+----------------+-------
  after an exception block | 1 | same    | Join           | f
  after an exception block | 2 | same    | Stored summary | f
- after an exception block | 3 | same    | no scope read  | f
+ after an exception block | 3 | same    | Member scan    | f
  after an exception block | 4 | same    | Stored summary | f
 (4 rows)
 
@@ -296,7 +296,7 @@ SELECT * FROM own_probe('after the cursors');
 -------------------+---+---------+----------------+-------
  after the cursors | 1 | same    | Join           | t
  after the cursors | 2 | same    | Stored summary | t
- after the cursors | 3 | same    | no scope read  | t
+ after the cursors | 3 | same    | Member scan    | t
  after the cursors | 4 | same    | Stored summary | t
 (4 rows)
 
@@ -306,7 +306,7 @@ SELECT * FROM own_probe('after the rollback of the cursors');
 -----------------------------------+---+---------+----------------+-------
  after the rollback of the cursors | 1 | same    | Join           | f
  after the rollback of the cursors | 2 | same    | Stored summary | f
- after the rollback of the cursors | 3 | same    | no scope read  | f
+ after the rollback of the cursors | 3 | same    | Member scan    | f
  after the rollback of the cursors | 4 | same    | Stored summary | f
 (4 rows)
 

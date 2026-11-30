@@ -17,7 +17,7 @@ INSERT INTO tenant_scope SELECT i, 1 + i % 40 FROM generate_series(1, 1200) i;
 CREATE TABLE my_keys (user_id int, tenant_id int);
 INSERT INTO my_keys SELECT u, g FROM unnest(ARRAY[1, 10, 30]) u, generate_series(1, 30) g WHERE g <= u;
 CREATE INDEX tenant_pairs_journal ON tenant_scope USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid');
-CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, kind, amount) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)');
+CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, kind, amount) WITH (key_order = 'off', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)');
 REINDEX INDEX events_col;
 VACUUM (FREEZE, ANALYZE) events, tenant_scope, my_keys;
 -- a prepared statement: its name, parameter types and body

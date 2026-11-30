@@ -47,6 +47,7 @@ typedef struct SiftF2Rel
 } SiftF2Rel;
 
 extern SiftF2Rel *sift_f2_rel(Relation index);
+extern const char *sift_f2_scope_key_order(Relation index, const SiftColRel *r);
 /* The types of the member and of the key of a pair a summary is made of */
 extern bool sift_f2s_pair_types(Oid member, Oid key);
 
