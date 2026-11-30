@@ -40,7 +40,7 @@ container_nodes() {
 	EOF
 	nice docker build -q -t "$NET-build" - <"$ctx/Dockerfile" >/dev/null
 	docker run --name "$NET-builder" -v "$ctx:/src:ro" -v "$cache:/ccache" \
-		-e CCACHE_DIR=/ccache -e CCACHE_NOHASHDIR=1 -e "CACHE_OWNER=$(id -u):$(id -g)" -e CCACHE_MAXSIZE=2G \
+		-e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/build -e CCACHE_NOHASHDIR=1 -e CCACHE_COMPRESS=1 -e CCACHE_COMPRESSLEVEL=1 -e CCACHE_SLOPPINESS=time_macros,include_file_mtime -e "CACHE_OWNER=$(id -u):$(id -g)" -e CCACHE_MAXSIZE=2G \
 		-e SIFT_BUILD_ID="$("$REPO/scripts/build/id.sh" "$REPO")" -e SIFT_FAST_DEBUG=1 -e PGPORT="${SIFT_PORT:-5432}" \
 		"$NET-build" bash -ec '
 			trap '\''chown -R "$CACHE_OWNER" "$CCACHE_DIR"'\'' EXIT

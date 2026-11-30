@@ -46,7 +46,7 @@ agg/par/basic	4.36
 agg/par/blob_chunks	4.37
 agg/par/case_outputs	3.78
 agg/par/cte_outer_generic	4.09
-agg/par/dist_lean	9.25
+agg/par/dist_lean	4.50
 agg/par/distinct_dict	13.05
 agg/par/distinct_dict_robust	7.62
 agg/par/distinct_exact	6.94
@@ -75,7 +75,7 @@ agg/plan/search_scale	3.67
 agg/plan/tables	4.74
 agg/plan/union_rows_partials	3.68
 agg/plan/validate_once	4.47
-agg/preagg/elem_parallel	189.85
+agg/preagg/elem_parallel	55.00
 agg/rows_parallel	30.91
 agg/scope/cost	4.20
 agg/scope/overlay_parity	22.88

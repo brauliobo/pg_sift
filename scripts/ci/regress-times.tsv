@@ -11,7 +11,7 @@ agg/bridge_group_split	0.56
 agg/bridges	0.40
 agg/bucket	1.47
 agg/cal_paths	2.44
-agg/calendar/filter	30.61
+agg/calendar/filter	18.00
 agg/calendar/periodic	10.91
 agg/calendar/periodic_dirty	1.64
 agg/calendar/stable	1.63
@@ -117,7 +117,7 @@ agg/filter_derived_arg	0.57
 agg/filter_hashed_subplan_price	3.04
 agg/first_row_dup	0.52
 agg/first_row_lookup	7.46
-agg/flat_rewrites_consolidated	29.73
+agg/flat_rewrites_consolidated	22.00
 agg/flat_rewrites_consolidated_2	8.01
 agg/float/exact	0.54
 agg/float/guard	0.33
@@ -129,6 +129,7 @@ agg/fuse/aggs	0.68
 agg/fuse/arms	1.23
 agg/fuse/exists	0.70
 agg/fuse/first_row	0.32
+agg/fuse/gate_caps	0.18
 agg/fuse/serial	0.14
 agg/fuse/subplan_key	0.18
 agg/fuse/where	1.03
@@ -337,7 +338,7 @@ agg/par/basic	1.95
 agg/par/blob_chunks	0.46
 agg/par/case_outputs	1.04
 agg/par/cte_outer_generic	0.20
-agg/par/dist_lean	6.64
+agg/par/dist_lean	3.50
 agg/par/distinct_dict	30.20
 agg/par/distinct_dict_robust	2.49
 agg/par/distinct_exact	2.21
@@ -390,7 +391,7 @@ agg/point_keys_f2	2.06
 agg/pooler_params	0.27
 agg/preagg/distinct	7.01
 agg/preagg/distinct_date	0.31
-agg/preagg/elem_parallel	5.30
+agg/preagg/elem_parallel	2.50
 agg/preagg/exceptions	6.92
 agg/preagg/linear	3.60
 agg/preagg/minmax	10.62
@@ -408,7 +409,8 @@ agg/probe/pricing_suite	4.43
 agg/push_join_clauses	0.52
 agg/push_semi_keys	0.30
 agg/pushed_conditions	0.41
-agg/query_stream_join	145.29
+agg/qual/caps	0.18
+agg/query_stream_join	25.00
 agg/range/join_rows	0.32
 agg/range/unary	0.24
 agg/range/values	0.32
@@ -501,11 +503,12 @@ agg/sip_window_expr	10.32
 agg/skip_empty_unit	0.34
 agg/sparse_keys	1.88
 agg/sparse_text	0.29
-agg/spill/contexts	8.79
+agg/spill/contexts	5.00
 agg/spill/group	2.37
 agg/spill/tight_work_mem	9.25
 agg/spill_context	1.28
 agg/star/dense	0.87
+agg/star/range	0.45
 agg/star_jsonb_unnest	0.56
 agg/star_text	1.01
 agg/stat_kernels	0.40
@@ -520,7 +523,7 @@ agg/sum/int128_max	0.37
 agg/sum/int_expr	0.72
 agg/sum/product_exact	1.02
 agg/sum/wide_exact	0.35
-agg/table_full_parity	40.25
+agg/table_full_parity	20.00
 agg/table_joins	0.54
 agg/table_jsonb	0.87
 agg/table_ops	2.18
@@ -677,6 +680,7 @@ bm25/live_stats	1.10
 bm25/merge/fanin	0.76
 bm25/merge/heal	0.36
 bm25/merge/heal_table	0.20
+bm25/merge/limits	0.15
 bm25/merge/parts	0.80
 bm25/merge/ranges	4.46
 bm25/merge/slope	0.56
@@ -705,7 +709,9 @@ bm25/query/dos	1.37
 bm25/query/errors	0.22
 bm25/query/match	0.20
 bm25/query/parse	0.11
+bm25/query/regex_lifetime	0.15
 bm25/query/roundtrip	0.53
+bm25/rank/cached_bounds	0.50
 bm25/rank/dummy_rel	0.22
 bm25/rank/join	2.88
 bm25/rank/join_hint	1.02
@@ -1347,6 +1353,7 @@ col/topn/unit_ends	2.76
 col/topn/unit_out	0.25
 col/topn/walk_cache	2.28
 col/track/attach	0.14
+col/track/cache	0.31
 col/track/ctid	1.08
 col/track/ctid_chains	0.96
 col/track/default	0.29
@@ -1527,7 +1534,7 @@ table/bulk/groups	4.98
 table/bulk/parallel	3.67
 table/bulk/paths_copy	0.24
 table/bulk/runs	1.17
-table/cap	18.90
+table/cap	3.00
 table/compact	0.31
 table/dead	0.27
 table/defrag_order	0.13

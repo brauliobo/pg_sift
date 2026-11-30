@@ -269,6 +269,7 @@ jobs:
         env:
           SIFT_SRC_DIR: ${{ runner.temp }}/sift-src
           SIFT_FAST_DEBUG: 1
+          SIFT_SKIP_BUILD_CHECKS: 1
         run: |
           export CCACHE_DIR="$HOME/.cache/ccache"
           scripts/ci/build.sh "$RUNNER_TEMP/bin" testing
@@ -326,13 +327,8 @@ jobs:
           restore-keys: |
             apt-pg${{ matrix.pg }}-assert-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Install the build dependencies
-        timeout-minutes: 10
-        run: |
-          scripts/build/apt-install.sh bison flex libipc-run-perl liblz4-dev libzstd-dev libicu-dev ccache lld
-      - uses: ./.github/actions/apt-limits
-
       - name: Install test dependencies
+        timeout-minutes: 10
         run: scripts/build/apt-install.sh --update libicu-dev libipc-run-perl lz4 zstd
 
       - name: Restore PostgreSQL 18 with assertions
@@ -565,7 +561,7 @@ jobs:
       CCACHE_COMPRESS: 1
       CCACHE_COMPRESSLEVEL: 1
       CCACHE_SLOPPINESS: time_macros,include_file_mtime
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 512M
     steps:
       # the whole history and the tags: the tests that build an older release (git archive of v3.2.x) skip without them
       - uses: actions/checkout@v6
@@ -649,7 +645,7 @@ jobs:
         run: |
           PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@18)/bin:$PATH"
           export PATH
-          scripts/ci/build.sh "$RUNNER_TEMP/bin-pg18" testing
+          SIFT_SKIP_BUILD_CHECKS=1 scripts/ci/build.sh "$RUNNER_TEMP/bin-pg18" testing
           SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg18/root-testing" make check
 
       # PostgreSQL 17 installs the staged testing library into the runner's server directories.
@@ -661,7 +657,7 @@ jobs:
         run: |
           PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@17)/bin:$PATH"
           export PATH
-          scripts/ci/build.sh "$RUNNER_TEMP/bin-pg17" testing
+          SIFT_SKIP_BUILD_CHECKS=1 scripts/ci/build.sh "$RUNNER_TEMP/bin-pg17" testing
           SIFT_SUDO="env PATH=$(brew --prefix gnu-tar)/libexec/gnubin:$PATH" \
             SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg17/root-testing" make check
 

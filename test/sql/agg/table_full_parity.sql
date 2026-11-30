@@ -107,17 +107,21 @@ END $$;
 
 -- mode: o = the rows as text in their order, u = the rows as text in any order, n = the rows by value in any order, ov = the rows by value in their order
 -- (a numeric group has the scale of its first row in PostgreSQL, the least scale in the engine)
+CREATE TEMP TABLE twin_cache (q text, mode text, y text, PRIMARY KEY (q, mode));
 CREATE FUNCTION same(q text, mode text) RETURNS boolean LANGUAGE plpgsql AS $$
-DECLARE a int; b int; x text; y text;
+DECLARE d int; x text; y text;
 BEGIN
 	IF mode IN ('n', 'ov') THEN
 		x := CASE WHEN mode = 'ov' THEN 'SELECT row_number() OVER () AS rn, * FROM (%s) r' ELSE '%s' END;
-		EXECUTE format('SELECT count(*) FROM ((' || x || ') EXCEPT ALL (' || x || ')) z', tw(q, false), tw(q, true)) INTO a;
-		EXECUTE format('SELECT count(*) FROM ((' || x || ') EXCEPT ALL (' || x || ')) z', tw(q, true), tw(q, false)) INTO b;
-		RETURN a + b = 0;
+		EXECUTE format('WITH a AS MATERIALIZED (' || x || '), b AS MATERIALIZED (' || x || ') SELECT (SELECT count(*) FROM (TABLE a EXCEPT ALL TABLE b) z) + (SELECT count(*) FROM (TABLE b EXCEPT ALL TABLE a) z)', tw(q, false), tw(q, true)) INTO d;
+		RETURN d = 0;
 	END IF;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, E''\n'' %s), '''') FROM (%s) r', CASE WHEN mode = 'u' THEN 'ORDER BY r::text' ELSE '' END, tw(q, false)) INTO x;
-	EXECUTE format('SELECT coalesce(string_agg(r::text, E''\n'' %s), '''') FROM (%s) r', CASE WHEN mode = 'u' THEN 'ORDER BY r::text' ELSE '' END, tw(q, true)) INTO y;
+	SELECT c.y INTO y FROM twin_cache c WHERE c.q = same.q AND c.mode = same.mode;
+	IF NOT FOUND THEN
+		EXECUTE format('SELECT coalesce(string_agg(r::text, E''\n'' %s), '''') FROM (%s) r', CASE WHEN mode = 'u' THEN 'ORDER BY r::text' ELSE '' END, tw(q, true)) INTO y;
+		INSERT INTO twin_cache VALUES (same.q, same.mode, y);
+	END IF;
 	RETURN x = y;
 END $$;
 

@@ -102,7 +102,6 @@ sql	agg/topn/cost_plan_suite.sql	2	predates the budget of test/README.md
 sql	agg/topn/offset_ties_suite.sql	1	predates the budget of test/README.md
 sql	agg/unique_key_in_list.sql	1	predates the budget of test/README.md
 sql	agg/core_suite.sql	2	predates the budget of test/README.md
-sql	agg/par/dist_lean.sql	1	predates the budget of test/README.md
 sql	agg/par/distinct_dict.sql	2	predates the budget of test/README.md
 sql	agg/par/topk_ext.sql	1	predates the budget of test/README.md
 sql	agg/parallel_2stage.sql	1	predates the budget of test/README.md
@@ -307,7 +306,6 @@ sql	table/analyze_thin.sql	1	predates the budget of test/README.md
 sql	table/bitmap_lazy.sql	1	predates the budget of test/README.md
 sql	table/bulk/parallel.sql	1	predates the budget of test/README.md
 sql	table/bulk/runs.sql	1	predates the budget of test/README.md
-sql	table/cap.sql	1	predates the budget of test/README.md
 sql	table/fetch_sparse.sql	5	predates the budget of test/README.md
 sql	table/filter.sql	1	predates the budget of test/README.md
 sql	table/hot_sift_index.sql	1	predates the budget of test/README.md

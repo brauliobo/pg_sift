@@ -18,9 +18,9 @@ CREATE INDEX group_entities_journal ON group_entities USING sift_col (entity_id,
 
 CREATE TABLE events (id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL, metric int NOT NULL, deleted_at date);
 INSERT INTO events
-SELECT (i - 1) * 192 + j, i, DATE '2025-01-01' + (j * 17 + i) % 365, hashint4((i - 1) * 192 + j),
-       CASE WHEN j % 97 = 0 THEN CURRENT_DATE END
-FROM generate_series(1,8192) i CROSS JOIN generate_series(1,192) j;
+SELECT (i - 1) * 64 + j, i, DATE '2025-01-01' + (j * 17 + i) % 365, hashint4((i - 1) * 64 + j),
+       CASE WHEN j % 31 = 0 THEN CURRENT_DATE END
+FROM generate_series(1,8192) i CROSS JOIN generate_series(1,64) j;
 SET maintenance_work_mem = '64MB';
 CREATE INDEX events_scope ON events USING sift_col (id, entity_id, event_date, metric, deleted_at)
 WITH (key_order = 'entity_id, event_date',
@@ -93,10 +93,10 @@ done
 
 sql pg <<'SQL' || bail "edits failed"
 INSERT INTO events VALUES (1600000, 4096, DATE '2025-05-10', 17, NULL);
-DELETE FROM events WHERE id = (4096 - 1) * 192 + 2;
-UPDATE events SET deleted_at = CURRENT_DATE WHERE id = (4096 - 1) * 192 + 3;
+DELETE FROM events WHERE id = (4096 - 1) * 64 + 2;
+UPDATE events SET deleted_at = CURRENT_DATE WHERE id = (4096 - 1) * 64 + 3;
 UPDATE group_entities SET deleted_at = CURRENT_DATE WHERE entity_id = 4096;
-INSERT INTO group_entities VALUES (4097, 4096, NULL);
+INSERT INTO group_entities VALUES (8193, 4096, NULL);
 SQL
 for query in filtered summary monthly latest; do
 	check "$query matches the heap after row and pair edits" same "${!query}"

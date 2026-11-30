@@ -218,7 +218,8 @@ def objects(sess, with_test=False):
 		coalesce(a.aggnumdirectargs, 0), p.oid::regprocedure::text,
 		coalesce((SELECT string_agg(format_type(t, NULL), ',' ORDER BY o) FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY u(t, o)), ''),
 		(SELECT lanname FROM pg_language WHERE oid = p.prolang),
-		(SELECT e.extname FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e' LIMIT 1)
+		(SELECT e.extname FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e' LIMIT 1),
+		p.provolatile
 	FROM pg_proc p LEFT JOIN pg_aggregate a ON a.aggfnoid = p.oid
 	WHERE p.oid IN (SELECT objid FROM pg_depend WHERE classid = 'pg_proc'::regclass AND refclassid = 'pg_extension'::regclass AND deptype = 'e'
 			AND refobjid IN (SELECT oid FROM pg_extension WHERE extname = ANY(%s)))
@@ -227,9 +228,9 @@ def objects(sess, with_test=False):
     out = []
     for l in sess.run(sql):
         f = l.split('|')
-        if len(f) == 13:
+        if len(f) == 14:
             out.append(dict(ext=f[12], lang=f[11], oid=f[0], name=f[1], kind=f[2], retset=f[3] == 't', variadic=f[4] == 't', strict=f[5] == 't', ret=f[6], aggkind=f[7],
-                            ndirect=int(f[8]), sig=f[9], args=f[10].split(',') if f[10] else []))
+                            ndirect=int(f[8]), sig=f[9], args=f[10].split(',') if f[10] else [], volatile=f[13]))
     return out
 
 
@@ -429,27 +430,48 @@ def _sweep(a):
     mark = log_mark()
     states = {}
 
+    fixture_dirty = True
+    since_reconnect = 0
+
     def reconnect():
-        nonlocal sess
+        nonlocal sess, since_reconnect
         sess.close()
         if not wait_ready(db):
             sys.exit('the server did not come back after the crash')
         sess = Session(db)
         sess.run(INIT + big_fixture(a.tier))
+        if not fixture_dirty:
+            sess.run("""CREATE TEMP TABLE fx_temp (id int, g int);
+INSERT INTO fx_temp SELECT i, i FROM generate_series(1, 10) i;
+CREATE INDEX fx_temp_col ON fx_temp USING sift_col (id, g);
+CREATE TEMP TABLE fx_oids AS SELECT 'fx.t_col'::regclass::oid AS gone, 'fx.t_col'::regclass::oid AS col,
+	(SELECT reltoastrelid FROM pg_class WHERE oid = 'fx.t'::regclass) AS toast, (SELECT typrelid FROM pg_type WHERE oid = 'fx.ct'::regtype) AS comp;
+CREATE TABLE fx.gone_tmp (id int); UPDATE fx_oids SET gone = 'fx.gone_tmp'::regclass::oid; DROP TABLE fx.gone_tmp;""")
+        since_reconnect = 0
 
     def reset_fixture():
-        nonlocal sess
+        nonlocal sess, fixture_dirty
         try:
             sess.run(FIXTURE + ROLE_GRANTS)
         except Crash as e:
             reconnect()
             sess.run(FIXTURE + ROLE_GRANTS)
+        fixture_dirty = False
 
     def fresh_session():
-        """a backend and a fixture for each function: an assert build checks every memory context after each command, the plans of all the functions before included;
-        the rolled-back calls leave the fixture as it was and the unprivileged ones can write fx.trg alone, so the calls as the superuser come last"""
-        reconnect()
-        reset_fixture()
+        """keep cached plans small (important under --enable-cassert) and restore the fixture only when a prior superuser call succeeded on a volatile/mutating object"""
+        nonlocal since_reconnect
+        if since_reconnect == 0 and fixture_dirty:
+            reconnect()
+            reset_fixture()
+            return
+        if since_reconnect >= 16:
+            reconnect()
+        else:
+            sess.run('DISCARD PLANS;')
+        since_reconnect += 1
+        if fixture_dirty:
+            reset_fixture()
 
     def in_stack(ob, ctx):
         return bool(re.search(r'function "?(?:\w+\.)?' + re.escape(ob['name']) + r'"?[( ]', ctx))
@@ -466,8 +488,8 @@ def _sweep(a):
             return False
         return st == 'OK' or in_stack(ob, ctx) or (ob['kind'] != 'p' and resolves(ob, name, args, prelude, after))
 
-    def run_batch(ob, name, calls, label_pfx, prelude='', after='', mode='super'):
-        nonlocal sess
+    def _run_one_by_one(ob, name, calls, label_pfx, prelude, after, mode):
+        nonlocal fixture_dirty
         key = (ob['sig'], mode)
         denied = mode == 'role' and refused_for_role(ob)
         for lab, args in calls:
@@ -488,11 +510,50 @@ def _sweep(a):
                     reach[key] = True
                 if st == 'OK':
                     stats['ok'] += 1
+                    if mode == 'super' and (ob['volatile'] == 'v' or ob['kind'] == 'p'):
+                        fixture_dirty = True
                     continue
                 states[state] = states.get(state, 0) + 1
                 if bad(state, msg):
                     fails.append(('ERROR', ob, lab, f'{state}: {msg}'))
                     print(f'FAIL {"TIMEOUT" if state == "57014" else "INTERNAL"} {label_pfx}{name}({", ".join(ob["args"])}) call {lab}: {state}: {(msg or "")[:200]}\n  {stmt[:400]}', flush=True)
+                else:
+                    stats['errors_clean'] += 1
+
+    def run_batch(ob, name, calls, label_pfx, prelude='', after='', mode='super'):
+        nonlocal fixture_dirty
+        key = (ob['sig'], mode)
+        denied = mode == 'role' and refused_for_role(ob)
+        chunk_size = 24
+        for start in range(0, len(calls), chunk_size):
+            chunk = calls[start:start + chunk_size]
+            if mode == 'rollback':
+                text = '\n'.join(prelude + wrap(call_sql(ob, name, args), lab) + after for lab, args in chunk)
+            else:
+                text = prelude + '\n'.join(wrap(call_sql(ob, name, args), lab) for lab, args in chunk) + after
+            try:
+                lines = sess.run(text)
+            except Crash:
+                reconnect()
+                reset_fixture()
+                _run_one_by_one(ob, name, chunk, label_pfx, prelude, after, mode)
+                continue
+            stats['calls'] += len(chunk)
+            by_lab = {lab: args for lab, args in chunk}
+            for l, st, state, msg, ctx in classify(lines):
+                args = by_lab.get(l)
+                if args is not None and not reach.get(key) and (state == '42501' if denied else body_ran(ob, name, args, st, ctx, prelude, after)):
+                    reach[key] = True
+                if st == 'OK':
+                    stats['ok'] += 1
+                    if mode == 'super' and (ob['volatile'] == 'v' or ob['kind'] == 'p'):
+                        fixture_dirty = True
+                    continue
+                states[state] = states.get(state, 0) + 1
+                if bad(state, msg):
+                    stmt = call_sql(ob, name, args) if args is not None else name
+                    fails.append(('ERROR', ob, l, f'{state}: {msg}'))
+                    print(f'FAIL {"TIMEOUT" if state == "57014" else "INTERNAL"} {label_pfx}{name}({", ".join(ob["args"])}) call {l}: {state}: {(msg or "")[:200]}\n  {stmt[:400]}', flush=True)
                 else:
                     stats['errors_clean'] += 1
 
@@ -554,8 +615,13 @@ def _sweep(a):
             reach[(ob['sig'], mode)] = True
 
     def batch(ob, name, calls, label, mode, prelude='', after=''):
+        nonlocal fixture_dirty
         if ob['ret'] in ('trigger', 'event_trigger'):
             triggered(ob, name, mode, prelude, after)
+            if mode == 'super':
+                fixture_dirty = True
+            elif mode == 'role':
+                sess.run('TRUNCATE fx.trg;')
         else:
             run_batch(ob, name, calls, label, prelude, after, mode)
 
@@ -668,6 +734,26 @@ def ddl_sweep(sess, a, stats, fails, reconnect, reset_fixture, states):
                 print(f'FAIL INTERNAL ddl {label}: {state}: {(msg or "")[:200]}\n  {text[:300]}', flush=True)
         return True
 
+    def go_batch(items):
+        """run a list of (label, sql) in one round-trip, falling back to one-by-one only on a backend crash"""
+        try:
+            lines = sess.run('\n'.join(sql for _, sql in items))
+        except Crash:
+            reconnect()
+            for lab, sql in items:
+                go(lab, sql)
+            return
+        stats['calls'] += len(items)
+        for l, st, state, msg, ctx in classify(lines):
+            if st == 'OK':
+                stats['ok'] += 1
+            elif not bad(state, msg):
+                stats['errors_clean'] += 1
+                states[state] = states.get(state, 0) + 1
+            if st == 'ERR' and bad(state, msg):
+                fails.append(('ERROR', None, l, f'{state}: {msg}'))
+                print(f'FAIL INTERNAL ddl {l}: {state}: {(msg or "")[:200]}', flush=True)
+
     for sname in scen:
         sess.run('DROP TABLE IF EXISTS ddl_t CASCADE; ' + SCEN[sname] + ';')
         for kind, name, applies in opts:
@@ -675,31 +761,38 @@ def ddl_sweep(sess, a, stats, fails, reconnect, reset_fixture, states):
                 create = f'CREATE INDEX ddl_i ON ddl_t USING sift_col ({COLS})'
             else:
                 create = 'CREATE INDEX ddl_i ON ddl_t USING sift (body)'
+            items = []
             for vi, v in enumerate(vals):
                 lab = f'{sname}.{kind}.{name}.v{vi}'
-                go(lab + '.create', wrap(f'EXECUTE format($f$%s WITH ({name} = %s)$f$, {create!r}, quote_literal({v}))', lab) + "\nDROP INDEX IF EXISTS ddl_i;")
+                items.append((lab + '.create', wrap(f'EXECUTE format($f$%s WITH ({name} = %s)$f$, {create!r}, quote_literal({v}))', lab) + "\nDROP INDEX IF EXISTS ddl_i;"))
             lab = f'{sname}.{kind}.{name}.dup'
-            go(lab, wrap(f"EXECUTE '{create} WITH ({name} = ''a'', {name} = ''b'')'", lab) + '\nDROP INDEX IF EXISTS ddl_i;')
+            items.append((lab, wrap(f"EXECUTE '{create} WITH ({name} = ''a'', {name} = ''b'')'", lab) + '\nDROP INDEX IF EXISTS ddl_i;'))
             lab = f'{sname}.{kind}.{name}.unset'
-            go(lab, wrap(f"EXECUTE '{create} WITH ({name})'", lab) + '\nDROP INDEX IF EXISTS ddl_i;')
-            go(f'{sname}.{kind}.{name}.setup', f'DROP INDEX IF EXISTS ddl_i; {create};')
+            items.append((lab, wrap(f"EXECUTE '{create} WITH ({name})'", lab) + '\nDROP INDEX IF EXISTS ddl_i;'))
+            items.append((f'{sname}.{kind}.{name}.setup', f'DROP INDEX IF EXISTS ddl_i; {create};'))
             for vi, v in enumerate(vals[::3]):
                 lab = f'{sname}.{kind}.{name}.alter{vi}'
-                go(lab, wrap(f"EXECUTE format('ALTER INDEX ddl_i SET ({name} = %s)', quote_literal({v}))", lab))
+                items.append((lab, wrap(f"EXECUTE format('ALTER INDEX ddl_i SET ({name} = %s)', quote_literal({v}))", lab)))
             lab = f'{sname}.{kind}.{name}.reset'
-            go(lab, wrap(f"EXECUTE 'ALTER INDEX ddl_i RESET ({name})'", lab))
-            go(f'{sname}.{kind}.{name}.reindex', wrap("EXECUTE 'REINDEX INDEX ddl_i'", lab) + '\nDROP INDEX IF EXISTS ddl_i;')
+            items.append((lab, wrap(f"EXECUTE 'ALTER INDEX ddl_i RESET ({name})'", lab)))
+            items.append((f'{sname}.{kind}.{name}.reindex', wrap("EXECUTE 'REINDEX INDEX ddl_i'", lab) + '\nDROP INDEX IF EXISTS ddl_i;'))
+            go_batch(items)
         # contradictory combinations
+        combo_items = []
         for lab, w in [('keycut_keyorder', "key_cut = 'off', key_order = 'id'"), ('rollup_off_cols', "rollup_columns = 'off', rollup_columns = 'g'"),
                        ('connect_scope', "connect = 'g -> ddl_t(id)', scope = 'x: g -> ddl_t(g, id)'"), ('track_cols', "track_changes = 'off', track_changes = 'id'"),
                        ('everything', "key_cut = 'g', key_order = 'g', order_array_columns = 'off', preagg = 'off', rollup_columns = 'g: v', superunit = 1")]:
-            go(f'{sname}.combo.{lab}', wrap(f"EXECUTE 'CREATE INDEX ddl_i ON ddl_t USING sift_col ({COLS}) WITH ({w})'", f'{sname}.{lab}') + '\nDROP INDEX IF EXISTS ddl_i;')
+            combo_items.append((f'{sname}.combo.{lab}', wrap(f"EXECUTE 'CREATE INDEX ddl_i ON ddl_t USING sift_col ({COLS}) WITH ({w})'", f'{sname}.{lab}') + '\nDROP INDEX IF EXISTS ddl_i;'))
+        go_batch(combo_items)
+    tbl_items = []
     for kind, name, applies in opts:
         if 'sift_table' not in applies:
             continue
         for vi, v in enumerate(vals[::2]):
             lab = f'tableam.{name}.v{vi}'
-            go(lab, wrap(f"EXECUTE format('CREATE TABLE ddl_tt (id int, g int) USING sift_table WITH ({name} = %s)', quote_literal({v}))", lab) + '\nDROP TABLE IF EXISTS ddl_tt;')
+            tbl_items.append((lab, wrap(f"EXECUTE format('CREATE TABLE ddl_tt (id int, g int) USING sift_table WITH ({name} = %s)', quote_literal({v}))", lab) + '\nDROP TABLE IF EXISTS ddl_tt;'))
+    if tbl_items:
+        go_batch(tbl_items)
     stats['ddl_calls'] = stats['calls'] - n0
     print(f'ddl sweep: {stats["calls"] - n0} statements, {len(opts)} options, {time.time() - t0:.0f} s', flush=True)
 

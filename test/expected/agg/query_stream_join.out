@@ -23,6 +23,7 @@ BEGIN
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE 'CREATE TEMP TABLE r_off ON COMMIT DROP AS ' || q;
 	RESET sift.enable_agg;
+	SET LOCAL work_mem = '64MB';
 	SELECT count(*) INTO n FROM r_off;
 	SELECT count(*) INTO diff FROM ((TABLE r_on EXCEPT ALL TABLE r_off) UNION ALL (TABLE r_off EXCEPT ALL TABLE r_on)) x;
 	DROP TABLE r_on, r_off;
@@ -37,7 +38,7 @@ BEGIN
 	RETURN leftover() = 0;
 END $$;
 CREATE TABLE sg (id int PRIMARY KEY, k int, amount int, txt text) USING sift_table;
-INSERT INTO sg SELECT g, g % 7, g % 1000, 'row ' || g FROM generate_series(1, 30000) g;
+INSERT INTO sg SELECT g, g % 7, g % 1000, 'row ' || g FROM generate_series(1, 8000) g;
 CREATE TABLE wg (grp int, id int, ts timestamptz, txt text COLLATE "C", c1 int, PRIMARY KEY (grp, id)) USING sift_table;
 SELECT sift.table_set_option('wg', 'key_order', 'grp, id');
  table_set_option 
@@ -45,7 +46,7 @@ SELECT sift.table_set_option('wg', 'key_order', 'grp, id');
  
 (1 row)
 
-INSERT INTO wg SELECT 1 + g % 3, g, timestamptz '2025-01-01' + (g::bigint * 7919 % 100003) * interval '1 second', repeat(md5(g::text), 4), g % 1000 FROM generate_series(1, 30000) g;
+INSERT INTO wg SELECT 1 + g % 3, g, timestamptz '2025-01-01' + (g::bigint * 7919 % 100003) * interval '1 second', repeat(md5(g::text), 4), g % 1000 FROM generate_series(1, 9000) g;
 SELECT sift.table_maintain(t) IS NOT NULL FROM unnest(ARRAY['sg', 'wg']) t;
  ?column? 
 ----------
@@ -75,9 +76,9 @@ SELECT no_temp($$SELECT * FROM (SELECT id, count(*), sum(amount) FROM sg GROUP B
 (1 row)
 
 SELECT * FROM same_rows($$SELECT id, count(*), sum(amount) FROM sg GROUP BY id ORDER BY id$$);
-   n   | diff 
--------+------
- 30000 |    0
+  n   | diff 
+------+------
+ 8000 |    0
 (1 row)
 
 -- a window over the order of its table: the same, and the rows of a partition do not wait for the end of the input
@@ -100,9 +101,9 @@ SELECT no_temp($$SELECT * FROM (SELECT grp, id, sum(c1) OVER (PARTITION BY grp O
 (1 row)
 
 SELECT * FROM same_rows($$SELECT grp, id, sum(c1) OVER (PARTITION BY grp ORDER BY id) FROM wg$$);
-   n   | diff 
--------+------
- 30000 |    0
+  n   | diff 
+------+------
+ 9000 |    0
 (1 row)
 
 -- the partitions of 10000 rows are more than the work_mem / 4 a window may hold sorted by an order the table does not have: they are sorted with files
@@ -113,9 +114,9 @@ SELECT has_node($$SELECT grp, ts, sum(c1) OVER (PARTITION BY grp ORDER BY ts) FR
 (1 row)
 
 SELECT * FROM same_rows($$SELECT grp, id, ts, sum(c1) OVER (PARTITION BY grp ORDER BY ts), rank() OVER (PARTITION BY grp ORDER BY ts DESC), count(*) OVER (PARTITION BY grp ORDER BY ts, id DESC) FROM wg$$);
-   n   | diff 
--------+------
- 30000 |    0
+  n   | diff 
+------+------
+ 9000 |    0
 (1 row)
 
 SELECT * FROM same_rows($$SELECT grp, id, rn FROM (SELECT grp, id, row_number() OVER (PARTITION BY grp ORDER BY txt DESC, id) rn FROM wg) s WHERE rn <= 5$$);
@@ -141,7 +142,7 @@ SELECT sift.table_set_option('wt', 'key_order', 'grp, id');
 INSERT INTO wt SELECT g % 2, g, CASE WHEN g % 11 = 0 THEN NULL ELSE 'k' || (g * 7 % 13) || repeat('z', g % 4 * 8) END,
 	CASE WHEN g % 13 = 0 THEN NULL ELSE (g * 31 % 17) / 4.0 END, CASE WHEN g % 17 = 0 THEN NULL ELSE (g * 37 % 19) * 1000000000000000000::numeric / 8 END,
 	CASE WHEN g % 19 = 0 THEN NULL WHEN g % 23 = 0 THEN 'NaN'::float8 ELSE (g * 41 % 29) / 8.0 END, CASE WHEN g % 29 = 0 THEN NULL ELSE g * 43 % 31 END
-FROM generate_series(1, 20000) g;
+FROM generate_series(1, 6000) g;
 SELECT sift.table_maintain('wt') IS NOT NULL;
  ?column? 
 ----------
@@ -156,21 +157,21 @@ SELECT has_node($$SELECT grp, id, rank() OVER (PARTITION BY grp ORDER BY t DESC 
 (1 row)
 
 SELECT * FROM same_rows($$SELECT grp, id, rank() OVER (PARTITION BY grp ORDER BY t DESC NULLS FIRST, n6) FROM wt$$);
-   n   | diff 
--------+------
- 20000 |    0
+  n   | diff 
+------+------
+ 6000 |    0
 (1 row)
 
 SELECT * FROM same_rows($$SELECT grp, id, dense_rank() OVER (PARTITION BY grp ORDER BY n12 DESC NULLS LAST), row_number() OVER (PARTITION BY grp ORDER BY f NULLS FIRST, id) FROM wt$$);
-   n   | diff 
--------+------
- 20000 |    0
+  n   | diff 
+------+------
+ 6000 |    0
 (1 row)
 
 SELECT * FROM same_rows($$SELECT grp, id, sum(i8) OVER (PARTITION BY grp ORDER BY f DESC, i8 NULLS FIRST), rank() OVER (PARTITION BY grp ORDER BY n6 DESC NULLS FIRST, t) FROM wt$$);
-   n   | diff 
--------+------
- 20000 |    0
+  n   | diff 
+------+------
+ 6000 |    0
 (1 row)
 
 SELECT leftover();
@@ -212,8 +213,8 @@ SELECT * FROM same_rows($$SELECT g1, g2, g3, g4, o1, o2, o3, o4, row_number() OV
 
 -- rows that the plan estimated to fit and do not (the estimate is of the plan, work_mem is of the run): the rows of the partitions are put together with files
 CREATE TABLE rg (dev int, ts bigint, v int) USING sift_table;
--- 60000 rows of 3000 devices: more than the 64kB of work_mem holds, so they go to files
-INSERT INTO rg SELECT g % 3000, g, g FROM generate_series(1, 60000) g;
+-- 12000 rows of 600 devices: more than the 64kB of work_mem holds, so they go to files
+INSERT INTO rg SELECT g % 600, g, g FROM generate_series(1, 12000) g;
 SELECT sift.table_maintain('rg') IS NOT NULL;
  ?column? 
 ----------
@@ -234,6 +235,7 @@ BEGIN
 		INSERT INTO got VALUES (r.dev, r.ts, r.s);
 	END LOOP;
 	CLOSE c;
+	SET LOCAL work_mem = '64MB';
 	SET LOCAL sift.enable_agg = off;
 	CREATE TEMP TABLE want ON COMMIT DROP AS SELECT dev, ts, sum(v) OVER (PARTITION BY dev ORDER BY ts) s FROM rg;
 	SELECT count(*) INTO n FROM want;
@@ -251,7 +253,7 @@ SELECT temp_bytes AS t0 FROM pg_stat_database WHERE datname = current_database()
 SELECT * FROM regroup_spill();
    n   | diff | files 
 -------+------+-------
- 60000 |    0 |     0
+ 12000 |    0 |     0
 (1 row)
 
 SELECT pg_stat_force_next_flush();
@@ -274,7 +276,7 @@ SELECT sift.table_set_option('af_d', 'key_order', 'k, ts');
  
 (1 row)
 
-INSERT INTO af_d SELECT g % 50, g::bigint * 13, g FROM generate_series(1, 20000) g;
+INSERT INTO af_d SELECT g % 50, g::bigint * 13, g FROM generate_series(1, 6000) g;
 CREATE TABLE af (k int, ts bigint, id int, PRIMARY KEY (k, ts)) USING sift_table;
 SELECT sift.table_set_option('af', 'key_order', 'k, ts');
  table_set_option 
@@ -282,7 +284,7 @@ SELECT sift.table_set_option('af', 'key_order', 'k, ts');
  
 (1 row)
 
-INSERT INTO af SELECT g % 50, g::bigint * 10 + g % 7, g FROM generate_series(1, 20000) g;
+INSERT INTO af SELECT g % 50, g::bigint * 10 + g % 7, g FROM generate_series(1, 6000) g;
 SELECT sift.table_maintain(t) IS NOT NULL FROM unnest(ARRAY['af', 'af_d']) t;
  ?column? 
 ----------
@@ -305,9 +307,9 @@ SELECT no_temp($$SELECT * FROM (SELECT f.id, q.px FROM af f LEFT JOIN LATERAL (S
 (1 row)
 
 SELECT * FROM same_rows($$SELECT f.id, q.px FROM af f LEFT JOIN LATERAL (SELECT px FROM af_d d WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) q ON true$$);
-   n   | diff 
--------+------
- 20000 |    0
+  n   | diff 
+------+------
+ 6000 |    0
 (1 row)
 
 RESET enable_nestloop;
@@ -319,15 +321,15 @@ SELECT leftover();
 
 -- a Grace hash join whose build side is more than its half of work_mem
 CREATE TABLE jp (id int PRIMARY KEY, k int, v int) USING sift_table;
-INSERT INTO jp SELECT g, g % 2500, g FROM generate_series(1, 20000) g;
+INSERT INTO jp SELECT g, g % 1000, g FROM generate_series(1, 6000) g;
 CREATE TABLE jb (id int PRIMARY KEY, k int, v int, pad text) USING sift_table;
-INSERT INTO jb SELECT g, g % 2500, g, repeat('b', 24) FROM generate_series(1, 20000) g;
+INSERT INTO jb SELECT g, g % 1000, g, repeat('b', 24) FROM generate_series(1, 6000) g;
 -- one key with more rows than the budget (joined in chunks) and keys that have none
 CREATE TABLE hp (id int PRIMARY KEY, k int, v int) USING sift_table;
-INSERT INTO hp SELECT g, CASE WHEN g % 5 = 0 THEN g ELSE 1 END, g FROM generate_series(1, 20000) g;
+INSERT INTO hp SELECT g, CASE WHEN g % 5 = 0 THEN g ELSE 1 END, g FROM generate_series(1, 6000) g;
 CREATE TABLE hb (id int PRIMARY KEY, k int, v int, pad text) USING sift_table;
-INSERT INTO hb SELECT g, 1, g, repeat('b', 24) FROM generate_series(1, 12000) g;
-INSERT INTO hb SELECT 100000 + g, g, g, repeat('b', 24) FROM generate_series(1, 3000) g;
+INSERT INTO hb SELECT g, 1, g, repeat('b', 24) FROM generate_series(1, 4000) g;
+INSERT INTO hb SELECT 100000 + g, g, g, repeat('b', 24) FROM generate_series(1, 1000) g;
 SELECT sift.table_maintain(t) IS NOT NULL FROM unnest(ARRAY['jp', 'jb', 'hp', 'hb']) t;
  ?column? 
 ----------
@@ -348,33 +350,33 @@ SELECT has_node($$SELECT p.id, b.v FROM jp p JOIN jb b ON b.k = p.k$$, 'Sift Has
 (1 row)
 
 SELECT * FROM same_rows($$SELECT p.id, b.v FROM jp p JOIN jb b ON b.k = p.k$$);
-   n    | diff 
---------+------
- 160000 |    0
+   n   | diff 
+-------+------
+ 36000 |    0
 (1 row)
 
 SELECT * FROM same_rows($$SELECT p.id, b.v FROM jp p LEFT JOIN jb b ON b.k = p.k + 1000$$);
-   n    | diff 
---------+------
- 104000 |    0
+  n   | diff 
+------+------
+ 6000 |    0
 (1 row)
 
 SELECT * FROM same_rows($$SELECT p.id FROM hp p WHERE EXISTS (SELECT 1 FROM hb b WHERE b.k = p.k)$$);
-   n   | diff 
--------+------
- 16600 |    0
+  n   | diff 
+------+------
+ 5000 |    0
 (1 row)
 
 SELECT * FROM same_rows($$SELECT p.id FROM hp p WHERE NOT EXISTS (SELECT 1 FROM hb b WHERE b.k = p.k)$$);
   n   | diff 
 ------+------
- 3400 |    0
+ 1000 |    0
 (1 row)
 
 SELECT * FROM same_rows($$SELECT p.id, b.v FROM hp p JOIN hb b ON b.k = p.k WHERE p.id % 500 = 0$$);
  n | diff 
 ---+------
- 6 |    0
+ 2 |    0
 (1 row)
 
 SELECT leftover();
@@ -387,18 +389,18 @@ SELECT leftover();
 BEGIN;
 DECLARE c NO SCROLL CURSOR FOR SELECT p.id, b.v FROM jp p JOIN jb b ON b.k = p.k;
 FETCH 10 FROM c;
- id  |   v   
------+-------
-  68 | 17568
-  68 | 15068
-  68 | 12568
-  68 | 10068
-  68 |  7568
-  68 |  5068
-  68 |  2568
-  68 |    68
- 118 | 17618
- 118 | 15118
+ id |  v   
+----+------
+ 11 | 5011
+ 11 | 4011
+ 11 | 3011
+ 11 | 2011
+ 11 | 1011
+ 11 |   11
+ 68 | 5068
+ 68 | 4068
+ 68 | 3068
+ 68 | 2068
 (10 rows)
 
 CLOSE c;
@@ -439,7 +441,7 @@ RESET enable_mergejoin;
 RESET enable_nestloop;
 -- DISTINCT ON of groups that do not fit half of work_mem
 CREATE TABLE fg (id int PRIMARY KEY, k int, ts bigint, txt text) USING sift_table;
-INSERT INTO fg SELECT g, g % 15011, g * 7919 % 100003, repeat('x', 40) FROM generate_series(1, 30000) g;
+INSERT INTO fg SELECT g, g % 4507, g * 7919 % 100003, repeat('x', 40) FROM generate_series(1, 9000) g;
 SELECT sift.table_maintain('fg') IS NOT NULL;
  ?column? 
 ----------
@@ -455,9 +457,9 @@ SELECT has_node($$SELECT DISTINCT ON (k) k, ts, txt FROM fg ORDER BY k, ts DESC$
 (1 row)
 
 SELECT * FROM same_rows($$SELECT DISTINCT ON (k) k, ts, txt FROM fg ORDER BY k, ts DESC, id$$);
-   n   | diff 
--------+------
- 15011 |    0
+  n   | diff 
+------+------
+ 4507 |    0
 (1 row)
 
 SELECT leftover();

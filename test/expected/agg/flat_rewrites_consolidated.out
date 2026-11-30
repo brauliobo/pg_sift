@@ -52,7 +52,8 @@ BEGIN
 	RETURN CASE WHEN scans > 0 THEN 'scan x' || scans WHEN subs > 0 THEN 'probes' ELSE 'normal' END;
 END $$;
 CREATE FUNCTION decor_rows(q text, scan bool, workers int) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.rows_agg_with_workers_reset(q, scan, workers) $$;
-SELECT n, label, decor_plan(q) AS plan, decor_rows(q, false, 0) <> '' AS has_rows, decor_rows(q, true, 0) = decor_rows(q, false, 0) AS same, decor_rows(q, true, 3) = decor_rows(q, false, 0) AS same_workers FROM decor_q ORDER BY n;
+SELECT n, label, decor_plan(q) AS plan, ref <> '' AS has_rows, decor_rows(q, true, 0) = ref AS same, decor_rows(q, true, 3) = ref AS same_workers
+FROM decor_q, LATERAL (SELECT decor_rows(q, false, 0) AS ref OFFSET 0) r ORDER BY n;
  n  |                  label                   |  plan   | has_rows | same | same_workers 
 ----+------------------------------------------+---------+----------+------+--------------
   1 | sum of a looked up column                | scan x1 | t        | t    | t
@@ -104,8 +105,10 @@ VACUUM (FREEZE, ANALYZE) items;
 \set ECHO none
 -- in_scan: the plan has a scan (planned with the table scans of the normal plan off); same: the normal plan's rows
 CREATE FUNCTION check_query(name text, q text) RETURNS TABLE (label text, in_scan bool, same bool, rows bigint) LANGUAGE plpgsql AS $$
+DECLARE got text;
 BEGIN
-	RETURN QUERY SELECT name, runs_in_scan(q), outcome(q, false) = outcome(q, true), (SELECT count(*) FROM jsonb_array_elements(outcome(q, true)::jsonb));
+	got := outcome(q, true);
+	RETURN QUERY SELECT name, runs_in_scan(q), outcome(q, false) = got, (SELECT count(*) FROM jsonb_array_elements(got::jsonb));
 END $$;
 -- the plan the planner chooses, with its own costs: does it read items by the index (the lookups), does it run in the scan?
 CREATE FUNCTION chosen(q text) RETURNS text LANGUAGE plpgsql AS $$
@@ -508,8 +511,10 @@ VACUUM (FREEZE, ANALYZE) items;
 \set ECHO none
 -- in_scan: the plan has a scan (planned with the table scans of the normal plan off); same: the normal plan's rows
 CREATE FUNCTION check_query(name text, q text) RETURNS TABLE (label text, in_scan bool, same bool, rows bigint) LANGUAGE plpgsql AS $$
+DECLARE got text;
 BEGIN
-	RETURN QUERY SELECT name, runs_in_scan(q), outcome(q, false) = outcome(q, true), (SELECT count(*) FROM jsonb_array_elements(outcome(q, true)::jsonb));
+	got := outcome(q, true);
+	RETURN QUERY SELECT name, runs_in_scan(q), outcome(q, false) = got, (SELECT count(*) FROM jsonb_array_elements(got::jsonb));
 END $$;
 -- the plan the planner chooses, with its own costs: does it read items by the index (the lookups), does it run in the scan, does it keep a semi or anti join?
 CREATE FUNCTION chosen(q text) RETURNS text LANGUAGE plpgsql AS $$

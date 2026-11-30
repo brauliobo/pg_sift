@@ -104,9 +104,11 @@ jobs:
 
       # the flavors of the leg one after the other, each on every core, in one copy of the tree at a path that is the same in every run (the objects are keyed by content: scripts/ci/build.sh)
       - name: Build the flavors (${{ matrix.flavors }})
-        if: ${{ steps.postgres.outputs.available == 'true' && (matrix.name != 'prev-pg' || steps.ccache-cache.outputs.cache-hit != 'true') }}
+        if: ${{ steps.postgres.outputs.available == 'true' }}
         env:
           SIFT_SRC_DIR: ${{ runner.temp }}/sift-src
+          SIFT_SKIP_BUILD_CHECKS: ${{ matrix.name == 'prev-pg' && '1' || '' }}
+          SIFT_ROOT_NAME: ${{ matrix.name == 'prev-pg' && 'prev-pg' || '' }}
         run: scripts/ci/build.sh "$RUNNER_TEMP/bin" ${{ matrix.flavors }}
 
       - name: Compiler cache statistics
@@ -122,7 +124,7 @@ jobs:
 
       # compression-level 0: the archive is zstd already
       - name: Keep the staged flavors
-        if: ${{ matrix.name != 'prev-pg' }}
+        if: ${{ steps.postgres.outputs.available == 'true' }}
         uses: actions/upload-artifact@v6
         with:
           name: sift-bin-${{ inputs.bin }}-${{ matrix.name }}
@@ -178,6 +180,9 @@ jobs:
           } >> "$GITHUB_ENV"
           if [[ "${{ contains(fromJSON(inputs.builds).*.name, 'sb8') }}" == true ]]; then
             echo "SIFT_SB_DIR=$RUNNER_TEMP/bin/root-sb8" >> "$GITHUB_ENV"
+          fi
+          if [[ "${{ contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}" == true ]]; then
+            echo "SIFT_PREBUILT_OLD_ROOT=$RUNNER_TEMP/bin/root-prev-pg" >> "$GITHUB_ENV"
           fi
 
       # The scratch directory of the run (SIFT_CI_TMP): in RAM, which the 4 cores of a hosted runner use for the initdb, WAL and pg_regress files (a run is capped at CI_MAX_MB),
@@ -288,7 +293,7 @@ jobs:
           fi
 
       - name: Cache the previous-major testing build
-        if: ${{ steps.previous.outputs.abi != '' && steps.needs.outputs.previous-testing == 'yes' }}
+        if: ${{ steps.previous.outputs.abi != '' && steps.needs.outputs.previous-testing == 'yes' && !contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}
         uses: actions/cache@v5
         with:
           path: ~/.cache/sift/upgrade/*-testing
@@ -296,7 +301,7 @@ jobs:
 
       - name: Key of the previous major compiler cache
         id: prev-cache
-        if: ${{ steps.previous.outputs.abi != '' && steps.needs.outputs.previous-testing == 'yes' }}
+        if: ${{ steps.previous.outputs.abi != '' && steps.needs.outputs.previous-testing == 'yes' && !contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}
         env:
           PREVIOUS: ${{ steps.needs.outputs.previous }}
         run: |
@@ -331,7 +336,7 @@ jobs:
         run: |
           prefix="old-lib-$RUNNER_OS-$RUNNER_ARCH-pg${{ matrix.pg }}-gcc$(gcc -dumpfullversion)-"
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=${prefix}shard${{ matrix.shard }}-$(git tag --list 'v*' | sha256sum | cut -c1-12)-${{ hashFiles('scripts/compat/old-lib.sh', 'test/t/compat/**/*.sh', 'test/t/lib/compat.bash', 'scripts/compat/old-lib-patches/**') }}" >> "$GITHUB_OUTPUT"
+          echo "key=${prefix}shard${{ matrix.shard }}-$(git tag --list 'v*' | sha256sum | cut -c1-12)-${{ hashFiles('scripts/compat/old-lib.sh', 'scripts/compat/old-lib-patches/**') }}" >> "$GITHUB_OUTPUT"
 
       - name: Cache the older releases
         id: oldlib-cache

@@ -46,7 +46,8 @@ build_failure() { # FLAVOR LOG: the lines that name the failure (compiler and li
 }
 
 stage_flavor() { # OUT FLAVOR: runs as its own process (--stage), where set -e holds; in a `||` list it would be off and a failed build would go on to be staged
-	local out=$1 f=$2 src=${SIFT_SRC_DIR:-$1/src} jobs=${SIFT_MAKE_JOBS:-4} root=$1/root-$2 isa tools=0 isa_st=0
+	local out=$1 f=$2 src=${SIFT_SRC_DIR:-$1/src} jobs=${SIFT_MAKE_JOBS:-4} name=${SIFT_ROOT_NAME:-$2} root isa tools=0 isa_st=0
+	root=$1/root-$name
 	fast_build_env "$src"
 	[[ $f != sb8 ]] || root=$root/root
 	[[ -e $src/.sources ]] || { mkdir -p "$src"; copy_git_sources "$REPO" "$src"; touch "$src/.sources"; }
@@ -55,26 +56,26 @@ stage_flavor() { # OUT FLAVOR: runs as its own process (--stage), where set -e h
 	# shellcheck disable=SC2046  # the words of flavor_env are assignments
 	env $(flavor_env "$f") SIFT_BUILD_ID="$(scripts/build/id.sh "$REPO")" SIFT_STAGE=1 SIFT_TMP="$out/tmp-$f" SIFT_ROOT="$root" SIFT_PORT="${SIFT_PORT:-56100}" \
 		SIFT_MAKE_JOBS="$jobs" scripts/pgtest.sh install
-	if [[ $f == testing ]]; then
-		mkdir -p "$out/root-$f/.checks"
-		scripts/build/isa.sh >"$out/root-$f/.checks/isa-baseline" &
+	if [[ $f == testing && -z ${SIFT_SKIP_BUILD_CHECKS:-} ]]; then
+		mkdir -p "$out/root-$name/.checks"
+		scripts/build/isa.sh >"$out/root-$name/.checks/isa-baseline" &
 		isa=$!
-		SIFT_TMP="$out/tmp-$f" scripts/check/tools-build.sh | tee "$out/root-$f/.checks/tools-build" || tools=$?
+		SIFT_TMP="$out/tmp-$f" scripts/check/tools-build.sh | tee "$out/root-$name/.checks/tools-build" || tools=$?
 		wait "$isa" || isa_st=$?
-		cat "$out/root-$f/.checks/isa-baseline"
+		cat "$out/root-$name/.checks/isa-baseline"
 		(( tools == 0 && isa_st == 0 )) || exit 1
 	fi
 	rm -rf "$out/tmp-$f"
 }
 
 build_flavor() { # OUT FLAVOR
-	local out=$1 f=$2 t0=$SECONDS
+	local out=$1 f=$2 name=${SIFT_ROOT_NAME:-$2} t0=$SECONDS
 	if ! "$REPO/scripts/ci/build.sh" --stage "$out" "$f" >"$out/build-$f.log" 2>&1; then
 		build_failure "$f" "$out/build-$f.log"
 		rm -rf "$out/tmp-$f"
 		return 1
 	fi
-	echo "ci-build: $f staged in $out/root-$f ($(du -sk "$out/root-$f" | cut -f1) kB, $((SECONDS - t0)) s)"
+	echo "ci-build: $f staged in $out/root-$name ($(du -sk "$out/root-$name" | cut -f1) kB, $((SECONDS - t0)) s)"
 }
 
 if [[ ${1:-} == --stage ]]; then
@@ -127,5 +128,7 @@ mkdir -p "$out"
 for f in "$@"; do flavor_env "$f" >/dev/null; done
 for f in "$@"; do build_flavor "$out" "$f" || { rm -rf "${SIFT_SRC_DIR:-$out/src}"; exit 1; }; done
 rm -rf "${SIFT_SRC_DIR:-$out/src}"
-tar -C "$out" -cf - "${@/#/root-}" | zstd -T4 -3 -q -o "$out/sift-bin.tar.zst" -f
+roots=("${@/#/root-}")
+[[ -z ${SIFT_ROOT_NAME:-} || $# -ne 1 ]] || roots=("root-$SIFT_ROOT_NAME")
+tar -C "$out" -cf - "${roots[@]}" | zstd -T4 -3 -q -o "$out/sift-bin.tar.zst" -f
 echo "ci-build: $out/sift-bin.tar.zst ($(du -k "$out/sift-bin.tar.zst" | cut -f1) kB): $*"
