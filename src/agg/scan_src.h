@@ -22,6 +22,7 @@ typedef struct SiftAggScanSrc
 	const struct SiftAggSpec *spec;	/* the plan as this relation reads it: a partition's batch quals name its own attributes */
 	Relation	heap;
 	Relation	index;			/* a sift_col index; NULL for a sift_table, which heap is */
+	const struct SiftScopeRouter *router;
 	ScanKey		keys;
 	int			nkeys;
 	IndexRuntimeKeyInfo *rtkeys;

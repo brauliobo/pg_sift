@@ -161,6 +161,7 @@ TESTING_REGRESS += agg/scaling_guards
 TESTING_REGRESS += agg/scan_stats
 TESTING_REGRESS += agg/scope/choice
 TESTING_REGRESS += agg/scope/cost
+TESTING_REGRESS += agg/scope/cost_and_vet_order
 TESTING_REGRESS += agg/scope/exact_share
 TESTING_REGRESS += agg/scope/group_key
 TESTING_REGRESS += agg/scope/in5_parity

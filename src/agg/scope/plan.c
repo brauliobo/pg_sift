@@ -491,8 +491,11 @@ scope_exprs(const ScopePlan *p)
 static void
 summary_price(const ScopePlan *p, double rows, Path *path)
 {
-	path->startup_cost = 0;
-	path->total_cost = 2 * random_page_cost * sift_agg_cold_share(p->index != NULL ? p->index->pages : p->fact->pages) + cpu_tuple_cost * rows;
+	const double cold = sift_agg_cold_share(p->index != NULL ? p->index->pages : p->fact->pages);
+	const double parts = p->spec.excl_col != 0 && p->index != NULL ? sift_agg_index_parts(p->index) : 0;
+
+	path->startup_cost = parts * (cpu_tuple_cost + random_page_cost * cold);
+	path->total_cost = path->startup_cost + 2 * random_page_cost * cold + cpu_tuple_cost * rows;
 }
 
 static bool
@@ -775,24 +778,33 @@ scan_kept(const ScopePlan *p, const RelOptInfo *input_rel)
 	return Min(input_rel->rows / Max(p->fact->rows, 1.0), 1.0);
 }
 
+#define SIFT_SCOPE_PART_META_PAGES 1.0
+
 /*
  * The scan of the members of the keys reads the granules of its keys: the plan keeps its price over every granule, which the node scales by the share the keys of its run route to (scan.c),
  * and the pairs the planner expects, by which the node scales the price of the join for the members its keys have
  */
 static void
-scan_price(ScopePlan *p, RelOptInfo *input_rel, double groups, Path *path, List **prices)
+scan_price(ScopePlan *p, RelOptInfo *input_rel, double groups, Path *path, const Path *fallback, List **prices)
 {
 	Cost		open,
 				scan;
+
+	const double parts = sift_agg_index_parts(p->index);
+	const double kept = scan_kept(p, input_rel);
+	const Cost part_io = SIFT_SCOPE_PART_META_PAGES * random_page_cost * sift_agg_cold_share(p->index->pages);
+	const Cost join = sift_agg_read_cost(input_rel->cheapest_total_path) + fallback->total_cost - input_rel->cheapest_total_path->total_cost;
 
 	sift_agg_scan_price(p->root, p->fact, p->index, 0, &open, &scan);
 	scan += cpu_operator_cost * p->fact->rows - open;
 	if (p->spec.key_array && IsA(p->key_expr, Param) && ((const Param *) p->key_expr)->paramkind == PARAM_EXEC)
 		open += SIFT_OPEN_PART_OPS * cpu_operator_cost;
-	path->startup_cost = open;
-	path->total_cost = open + scan_kept(p, input_rel) * scan + cpu_tuple_cost * groups;
-	*prices = list_make4(makeFloat(psprintf("%.17g", open)), makeFloat(psprintf("%.17g", scan)), makeFloat(psprintf("%.17g", cpu_tuple_cost * groups)),
-						 makeFloat(psprintf("%.17g", clamp_row_est(p->pairs->rows))));
+	path->startup_cost = open + Max(parts * kept, 1.0) * part_io;
+	path->total_cost = path->startup_cost + kept * scan + cpu_tuple_cost * groups;
+	*prices = list_make5(makeFloat(psprintf("%.17g", open)), makeFloat(psprintf("%.17g", scan)), makeFloat(psprintf("%.17g", cpu_tuple_cost * groups)),
+						 makeFloat(psprintf("%.17g", clamp_row_est(p->pairs->rows))), makeFloat(psprintf("%.17g", join)));
+	*prices = lappend(lappend(*prices, makeFloat(psprintf("%.17g", parts))), makeFloat(psprintf("%.17g", part_io)));
+	*prices = lappend(*prices, makeInteger(p->root->glob->parallelModeOK && p->fact->consider_parallel));
 }
 
 static double
@@ -825,13 +837,13 @@ add_scope_path(ScopePlan *p, RelOptInfo *input_rel, RelOptInfo *out, GroupPathEx
 	cp->path.parent = out;
 	cp->path.pathtarget = out->reltarget;
 	cp->path.rows = groups;
+	cp->custom_paths = list_make1(fallback_path(p, p->spec.scan ? p->fact_tlist : p->scan_tlist, input_rel, out, extra, groups));
 	if (p->spec.scan)
-		scan_price(p, input_rel, groups, &cp->path, &prices);
+		scan_price(p, input_rel, groups, &cp->path, linitial(cp->custom_paths), &prices);
 	else
 		summary_price(p, groups, &cp->path);
 	cp->methods = &sift_agg_scope_path_methods;
 	p->spec.once = p->once;
-	cp->custom_paths = list_make1(fallback_path(p, p->spec.scan ? p->fact_tlist : p->scan_tlist, input_rel, out, extra, groups));
 	if (p->spec.scan)
 		cp->custom_private = lappend(list_make5(sift_agg_scope_spec_pack(&p->spec), p->fact_tlist, extra->havingQual, scope_exprs(p), sift_agg_spec_pack(&p->scan_spec)), prices);
 	else

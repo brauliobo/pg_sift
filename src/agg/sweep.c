@@ -397,7 +397,7 @@ sift_agg_sweep_begin(const SiftAggSpec *spec, const SiftAggScanSrc *src, Snapsho
 	w = sift_palloc0_aligned(SiftAggSweep, 1);
 	*w = (SiftAggSweep) {.spec = spec,.lead = *lead,.desc = desc,.cx = cx,.par = par,.out = -1};
 	w->scan = par->begin(spec, src->heap, src->index, src->keys, src->nkeys, src->quals, snap, stats, NULL, route, w);
-	par->plan(w->scan, &w->plan);
+	par->plan(w->scan, NULL, &w->plan);
 	for (uint32 r = 0; r < w->plan.nrefs; r++)
 		n += sift_par_ref(w->plan.refs, w->plan.ref_bytes, r)->ngranules;
 	zones = palloc0(Max(n, 1) * sizeof(SiftUnitZone));

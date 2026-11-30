@@ -1,0 +1,1 @@
+agg/scope/cost_and_vet_order	src/agg/par/scope.c:sift_agg_par_run src/agg/par/scope.c:sift_agg_scope_worker src/agg/scope/plan.c:scan_price src/agg/scope/scan.c:join_price src/agg/scope/scan.c:scan_run src/agg/vet.c:sift_agg_vet_mask src/col/f2/par.c:plan_span src/col/f2/scope/route.c:sift_scope_router_nparts

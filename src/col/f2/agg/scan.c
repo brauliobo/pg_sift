@@ -353,7 +353,6 @@ setup_bq(AggScan *s, const int *first)
 		s->bq_uncast = sift_agg_bq_open(CurrentMemoryContext, uncast, &in, bq_col, &cols, s->spec->exec);
 }
 
-/* the keys, arguments, derivations, quals and bins of the spec over the columns of the relation */
 static void
 setup_spec(AggScan *s, const int *first)
 {
@@ -543,7 +542,6 @@ part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unneeded
 	return false;
 }
 
-/* The least and the greatest of the part, as the two rows of a batch of the columns the aggregates read */
 static bool
 zone_offer(void *arg, const SiftPartDesc *d, const SiftF2PartZone *zone)
 {
@@ -719,7 +717,6 @@ pin_begin(AggScan *s, Relation index, Snapshot snap)
 	return sift_agg_pin_begin(s->spec, s->group, s->stats, sift_col_rel(index)->first, index, snap, par_part_ok, s, s->pipe, cols, s->ncols);
 }
 
-/* One pass over the index (over the rows of the bridge, when it is one) */
 static void
 scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip, const SiftTidBridge *bridge)
 {
@@ -917,10 +914,13 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 }
 
 void
-sift_agg_scan_plan(SiftAggScan *s, SiftParPlan *out)
+sift_agg_scan_plan(SiftAggScan *s, const SiftScopeRouter *router, SiftParPlan *out)
 {
 	if (s->scan != NULL)
+	{
+		sift_f2_scan_set_scope_router(s->scan, router);
 		sift_f2_par_plan_build(s->scan, out);
+	}
 	else if (s->unsatisfiable)
 		*out = (SiftParPlan) {.ref_bytes = sizeof(SiftParPartRef),.refs = palloc(sizeof(SiftParPartRef))};
 	else

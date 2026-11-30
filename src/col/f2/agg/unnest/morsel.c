@@ -40,7 +40,7 @@ par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, 
 
 /* every unit of the index: the predicates of the statement are the pull's, which rules out the granules of a unit it reads */
 static void
-par_plan(struct SiftAggScan *scan, SiftParPlan *out)
+par_plan(struct SiftAggScan *scan, const struct SiftScopeRouter *router, SiftParPlan *out)
 {
 	UnPar	   *p = (UnPar *) scan;
 	IndexScanDesc is = sift_index_beginscan(p->heap, p->index, p->u.snap, 0);

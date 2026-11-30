@@ -165,5 +165,6 @@ const SiftScopeOps sift_f2_scope_ops = {
 	.topk_paths = scope_topk_paths,
 	.one_key = scope_one_key,
 	.build_router = scope_build_router,
+	.router_nparts = sift_scope_router_nparts,
 	.router_counts = scope_router_counts
 };

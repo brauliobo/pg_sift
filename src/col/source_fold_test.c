@@ -294,7 +294,7 @@ sift_test_store_par(PG_FUNCTION_ARGS)
 	int			launched;
 
 	InitMaterializedSRF(fcinfo, 0);
-	par->plan(scan, &plan);
+	par->plan(scan, NULL, &plan);
 	size = shared_size(workers + 1, plan.nstaged, plan.nrefs > 0 ? plan.ref_bytes : 0);
 	EnterParallelMode();
 	pcxt = CreateParallelContext("pg_sift", "sift_store_par_test_worker", workers);

@@ -215,6 +215,7 @@ typedef struct SiftScopeOps
 	void		(*topk_paths) (PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 	bool		(*one_key) (PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **key);
 	const struct SiftScopeRouter *(*build_router) (Relation index, int ord, Snapshot snap, const int64 *keys, int nkeys, MemoryContext cx);
+	uint32		(*router_nparts) (const struct SiftScopeRouter *r);
 	void		(*router_counts) (const struct SiftScopeRouter *r, int64 *kept, int64 *total);
 } SiftScopeOps;
 
@@ -326,7 +327,7 @@ typedef struct SiftStoreParOps
 								 struct SiftAggScanStats *stats, struct SiftAggStarRun *star, void (*emit) (void *arg, const struct SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec),
 								 void *emit_arg);
 	/* plan gives the byte stride of its pointer-free refs, whose payloads use at most MAXALIGN alignment */
-	void		(*plan) (struct SiftAggScan *s, SiftParPlan *out);
+	void		(*plan) (struct SiftAggScan *s, const struct SiftScopeRouter *router, SiftParPlan *out);
 	void		(*morsel_begin) (struct SiftAggScan *s, const uint64 *staged_dead, uint32 nstaged);
 	void		(*morsel) (struct SiftAggScan *s, struct SiftAggGroup *into, const SiftParPartHdr *ref, uint32 first, uint32 n);
 	void		(*unmatched) (struct SiftAggScan *s);

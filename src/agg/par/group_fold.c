@@ -740,6 +740,18 @@ sift_agg_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryC
 }
 
 void
+sift_agg_par_merge_group(SiftAggParRun *r, SiftAggGroup *group)
+{
+	ParLocal	into = {.env = r->eng->env,.g = group};
+
+	for (int s = 0; s < group->nsets; s++)
+		if (group->set[s].nk > 0)
+			group_table_only(group, &group->set[s]);
+	for (uint32 p = 0; p < r->coord->n_parts; p++)
+		sift_agg_par_merge_part(r, &into, p);
+}
+
+void
 sift_agg_par_engine_end(SiftAggParEngine *eng)
 {
 	ParEnv	   *e = eng->env;

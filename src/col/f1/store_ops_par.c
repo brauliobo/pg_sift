@@ -75,7 +75,7 @@ sift_f1_par_plan(Relation heap, Relation index, Snapshot snap, MemoryContext cx,
 }
 
 static void
-par_plan(struct SiftAggScan *scan, SiftParPlan *out)
+par_plan(struct SiftAggScan *scan, const struct SiftScopeRouter *router, SiftParPlan *out)
 {
 	F1ParScan  *s = (F1ParScan *) scan;
 

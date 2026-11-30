@@ -670,9 +670,15 @@ scan_inputs(const ScanBytes *b)
 }
 
 static double
-scan_parts(const ScanBytes *b)
+stats_parts(const SiftCardStatsView *view)
 {
-	return b->view != NULL ? Max(1.0, (double) b->view->nfiles) : 1.0;
+	return view != NULL ? Max(1.0, (double) view->nfiles) : 1.0;
+}
+
+double
+sift_agg_index_parts(const IndexOptInfo *ix)
+{
+	return stats_parts(index_view(ix));
 }
 
 /* the arrays a clause reads, each resolved from the image of its row before PostgreSQL's executor tests it */
@@ -880,7 +886,7 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 		arrays_intern_ops(root, rel, ix, bms_union(filter, measure), true) * cpu_operator_cost;
 	price.selectivity = Min(b.surv / (price.in.g_eff * sift_f2_granule_rows()), 1.0);
 	price.in.qual_row += derive_row * price.selectivity + pg_qual_rows_cost(root, rel, ix, spec->vqual, price.selectivity);
-	price.open = open_cost(b.f_prune * (scan_parts(&b) - (rel->baserestrictinfo == NIL && spec->indexqual == NIL && spec->jsonqual == NIL && spec->ext == NULL)));
+	price.open = open_cost(b.f_prune * (stats_parts(b.view) - (rel->baserestrictinfo == NIL && spec->indexqual == NIL && spec->jsonqual == NIL && spec->ext == NULL)));
 	price.granule_rows = b.table_rows / b.granules;
 	return price;
 }
@@ -917,7 +923,7 @@ sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	price_addresses(&b, ix);
 	in = scan_inputs(&b);
 	in.qual_row = in_lists_cost(b.view, ix, false, rel->baserestrictinfo) + arrays_intern_ops(root, rel, ix, bms_union(filter, measure), false) * cpu_operator_cost;
-	*open = open_cost(scan_parts(&b) - 1.0);
+	*open = open_cost(stats_parts(b.view) - 1.0);
 	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * sift_f2_granule_rows()), 1.0), false, false, *open, 0, &startup, total);
 }
 

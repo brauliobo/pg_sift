@@ -10,6 +10,7 @@
 
 #include "agg/vet.h"
 #include "col/am.h"
+#include "core/popcount.h"
 
 void
 sift_agg_vet_begin(SiftAggVet *v, Relation heap, Snapshot snap, SiftAggScanStats *stats)
@@ -28,53 +29,97 @@ sift_agg_vet_end(SiftAggVet *v)
 	table_index_fetch_end(v->fetch);
 }
 
+static bool
+fetch_tid(SiftAggVet *v, ItemPointer tid)
+{
+	bool		again = false,
+				dead = false;
+
+	return table_index_fetch_tuple(v->fetch, tid, v->snap, v->slot, &again, &dead);
+}
+
 bool
 sift_agg_vet_fetch(SiftAggVet *v, uint64 addr)
 {
 	ItemPointerData tid;
-	bool		again = false,
-				dead = false;
 
 	sift_f2_tid_set(&tid, addr);
-	return table_index_fetch_tuple(v->fetch, &tid, v->snap, v->slot, &again, &dead);
+	return fetch_tid(v, &tid);
+}
+
+typedef struct VetRow
+{
+	BlockNumber blk;
+	OffsetNumber off;
+	uint16		row;
+} VetRow;
+
+static int
+by_block(const void *a, const void *b)
+{
+	const VetRow *x = a,
+			   *y = b;
+
+	return (x->blk > y->blk) - (x->blk < y->blk);
 }
 
 static bool
 row_visible(SiftAggVet *v, uint64 addr)
 {
-	ItemPointerData tid;
+	const BlockNumber blk = (BlockNumber) (addr >> 16);
 
-	sift_f2_tid_set(&tid, addr);
-	if (ItemPointerGetBlockNumber(&tid) != v->vm_blk)
+	if (blk != v->vm_blk)
 	{
-		v->vm_blk = ItemPointerGetBlockNumber(&tid);
-		v->vm_visible = VM_ALL_VISIBLE(v->heap, v->vm_blk, &v->vmbuf);
+		v->vm_blk = blk;
+		v->vm_visible = VM_ALL_VISIBLE(v->heap, blk, &v->vmbuf);
 	}
-	if (v->vm_visible)
-		return true;
-	v->stats->heap_vet_rows++;
-	if (sift_agg_vet_fetch(v, addr))
-		return true;
-	v->stats->heap_rows_dead++;
-	return false;
+	return v->vm_visible;
 }
 
 uint16
 sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, bool visible, int n, SiftBatchSel *bs)
 {
 	const int	words = (n + 63) / 64;
-	uint16		active = 0;
+	VetRow		dirty[SIFT_VEC_LEN];
+	uint16		ndirty = 0,
+				dead = 0,
+				active = 0;
 
 	for (int w = 0; w < words; w++)
-		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
+	{
+		active += sift_pc64(bs->mask[w]);
+		for (uint64 bits = visible ? 0 : bs->mask[w]; bits != 0; bits &= bits - 1)
 		{
 			const int	r = w * 64 + __builtin_ctzll(bits);
+			const uint64 addr = tid[off + r];
 
-			if (visible || row_visible(v, tid[off + r]))
-				active++;
-			else
-				bs->mask[w] &= ~(UINT64CONST(1) << (r & 63));
+			if (!row_visible(v, addr))
+			{
+				Assert(ndirty < lengthof(dirty));
+				dirty[ndirty++] = (VetRow) {(BlockNumber) (addr >> 16), (OffsetNumber) addr, r};
+			}
 		}
+	}
+	if (ndirty > 1)
+		qsort(dirty, ndirty, sizeof(VetRow), by_block);
+	for (uint16 i = 0; i < ndirty; i++)
+	{
+		const VetRow *r = &dirty[i];
+		ItemPointerData ptr;
+
+		ItemPointerSet(&ptr, r->blk, r->off);
+		if (!fetch_tid(v, &ptr))
+		{
+			bs->mask[r->row >> 6] &= ~(UINT64CONST(1) << (r->row & 63));
+			dead++;
+		}
+	}
+	if (ndirty > 0)
+	{
+		v->stats->heap_vet_rows += ndirty;
+		v->stats->heap_rows_dead += dead;
+	}
+	active -= dead;
 	bs->n_raw = n;
 	bs->n_active = active;
 	bs->all_active = active == n;

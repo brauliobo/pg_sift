@@ -16,6 +16,7 @@
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
+#include "col/f2/scope/route.h"
 #include "core/errctx.h"
 #include "core/memtrack.h"
 
@@ -33,6 +34,34 @@ plan_add(PlanBuild *b, const SiftParPartRef *ref)
 	if (b->out->nrefs == b->cap)
 		b->out->refs = repalloc(b->out->refs, (b->cap *= 2) * sizeof(SiftParPartRef));
 	((SiftParPartRef *) b->out->refs)[b->out->nrefs++] = *ref;
+}
+
+static void
+plan_span(PlanBuild *b, SiftParPartRef *ref, const SiftScopeRouter *router, uint32 first, uint32 end)
+{
+	if (router == NULL)
+	{
+		ref->g_base = first;
+		ref->hdr.ngranules = end - first;
+		plan_add(b, ref);
+		return;
+	}
+	while (first < end)
+	{
+		uint32 next;
+
+		if (!sift_scope_router_wants(router, ref->desc.part_gen, first))
+		{
+			first++;
+			continue;
+		}
+		for (next = first + 1; next < end && sift_scope_router_wants(router, ref->desc.part_gen, next); next++)
+			;
+		ref->g_base = first;
+		ref->hdr.ngranules = next - first;
+		plan_add(b, ref);
+		first = next;
+	}
 }
 
 static void
@@ -61,11 +90,7 @@ plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 	if (u->e->pend_del_blk != InvalidBlockNumber)
 		ref.hdr.flags |= SIFT_PAR_PART_HAS_PEND_DEL;
 	for (int i = 0; i < nspans; i++)
-	{
-		ref.g_base = spans.items[i][0];
-		ref.hdr.ngranules = spans.items[i][1] - spans.items[i][0];
-		plan_add(b, &ref);
-	}
+		plan_span(b, &ref, s->router, spans.items[i][0], spans.items[i][1]);
 	sift_f2_spans_release(&spans);
 }
 

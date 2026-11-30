@@ -22,6 +22,7 @@ typedef struct SiftScopeRouter
 {
 	SiftScopeReadMask mask;
 	uint32		nparts;
+	uint32		parts_touched;
 	SiftScopeRoutePart *parts;	/* ascending by part_gen; a part the summary does not name (written since) is read whole, and so is every slab */
 } SiftScopeRouter;
 
@@ -31,6 +32,7 @@ typedef struct SiftScopeRouter
  */
 extern SiftScopeRouter *sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, MemoryContext mcxt);
 
+extern uint32 sift_scope_router_nparts(const SiftScopeRouter *r);
 extern bool sift_scope_router_wants_part(const SiftScopeRouter *r, uint64 part_gen);
 extern int sift_scope_router_filter_spans(const SiftScopeRouter *r, uint64 part_gen, uint32 spans[][2], int nspans);
 extern bool sift_scope_router_sparse(const SiftScopeRouter *r, uint64 part_gen, uint32 ngranules);

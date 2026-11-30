@@ -65,7 +65,7 @@ begin_index(SiftAggState *st, CustomScanState *node, SiftAggScanSrc *src, Oid in
 	src->ops = sift_store_ops_for_oid(indexoid, false);
 	src->index = index_open(indexoid, AccessShareLock);
 	src->heap = table_open(src->index->rd_index->indrelid, AccessShareLock);
-	sift_agg_qual_scankeys(&node->ss.ps, st->spec->jsonqual, src->index, st->spec->indexqual, &src->keys, &src->nkeys, &src->rtkeys, &src->nrt);
+	sift_agg_qual_scankeys(&node->ss.ps, st->spec->jsonqual, src->index, st->spec->indexqual, 0, &src->keys, &src->nkeys, &src->rtkeys, &src->nrt);
 }
 
 static void
@@ -229,7 +229,7 @@ pass_keys(SiftAggState *st, const SiftAggFuseCohort *c, List *quals, int *nkeys)
 
 	if (c->same_keys)
 		return (*nkeys = src->nkeys, src->keys);
-	sift_agg_qual_scankeys(&st->css.ss.ps, st->spec->jsonqual, src->index, quals, &keys, nkeys, &rtkeys, &nrt);
+	sift_agg_qual_scankeys(&st->css.ss.ps, st->spec->jsonqual, src->index, quals, 0, &keys, nkeys, &rtkeys, &nrt);
 	SIFT_INVARIANT(nrt == 0, "the quals of the aggregate scan are constants");
 	return keys;
 }
