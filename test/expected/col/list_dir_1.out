@@ -148,9 +148,10 @@ SELECT * FROM shapes('vacuum', 'ld');
  vacuum int null element | scan same
 (13 rows)
 
-SELECT sift.col_merge('ld_col', true) > 0 AS merged;
- merged 
---------
+SELECT CASE WHEN current_setting('sift.test_create_format1')::bool THEN n > 0 ELSE n = 0 END AS merge_ok
+FROM sift.col_merge('ld_col', true) AS n;
+ merge_ok 
+----------
  t
 (1 row)
 

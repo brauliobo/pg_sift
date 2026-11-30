@@ -586,7 +586,7 @@ add_scan_paths(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, const ScanEst *e
 {
 	CustomPath *cp = scan_path(root, rel, c, est, mode, k, pathkeys, filter, push, 0);
 	double		shared_hits = mode != SIFT_MODE_RANKED ? 0 : list_length(root->query_pathkeys) > 1 ? Max(k, est->sc.docs) : k;
-	bool		fits = shared_hits * sizeof(SiftParHit) <= (double) work_mem * 512;
+	bool		fits = Min(shared_hits, Max(rel->tuples, 1)) * sizeof(SiftParHit) <= (double) work_mem * 512;
 	int			nworkers = parallel && fits && (!push || filter->path.parallel_safe) ? scan_workers(rel, c, &est->sc, mode, k) : 0;
 
 	if (cheaper(cp, *best))

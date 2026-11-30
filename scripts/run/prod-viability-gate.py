@@ -87,14 +87,15 @@ class Case(NamedTuple):
     settled: bool = False       # its ops start once the rows its setup deleted are dead to every snapshot: a function such as sift.maintain runs in one, whose xmin is the
                                 # oldest transaction of any database, so a statement of the other lane would leave them for later
     fixtures: tuple = ()
+    min_rows: int = 0
 
 
 def tbl(name, extra=""):
     return f"create table {name}_{{s}} using sift_table as select * from base_{{s}}; {extra}"
 
 
-def heap(name, delete=""):
-    return (f"create table {name}_{{s}} as select * from base_{{s}}; create index {name}_{{s}}_col on {name}_{{s}} using sift_col ({COLS}) {ZSTD}; {delete}")
+def heap(name, delete="", source="base_{s}"):
+    return (f"create table {name}_{{s}} as select * from {source}; create index {name}_{{s}}_col on {name}_{{s}} using sift_col ({COLS}) {ZSTD}; {delete}")
 
 
 def drops(*names):
@@ -135,8 +136,8 @@ CASES = [
     Case("write_f2_delete_bulk", "B", 2, "zero", 8, ("delete from b3t_{s} where k_lo < 4", "delete from b3h_{s} where k_lo < 4"), setup=tbl("b3t") + heap("b3h") + "analyze b3h_{s};",
          drop=drops("b3t", "b3h"), settings=Z1),
     Case("write_f2_col_delta_churn", "B", 2, "zero", 8, ("@updates",), setup=tbl("b4", "alter table b4_{s} add primary key (id);"), drop=drops("b4"), settings=Z1),
-    Case("maint_f2_col_vacuum_dead", "C", 2, "zero", 12, ("vacuum c1_{s}",), setup=heap("c1", "delete from c1_{s} where k_lo < 2;"), drop=drops("c1"),
-         settings=Z1),
+    Case("maint_f2_col_vacuum_dead", "C", 2, "zero", 12, ("vacuum c1_{s}",),
+         setup=heap("c1", "delete from c1_{s} where k_lo < 2;", f"({GEN}) generated"), drop=drops("c1"), settings=Z1, min_rows=65536),
     Case("maint_f2_tbl_vacuum_dead", "C", 2, "zero", 12, ("vacuum c2_{s}",), setup=tbl("c2", "delete from c2_{s} where k_lo < 2;"), drop=drops("c2"),
          settings=Z1),
     Case("maint_f2_tbl_vacuum_freeze", "C", 2, "zero", 12, ("vacuum (freeze) c3_{s}",), setup=tbl("c3"), drop=drops("c3"),
@@ -635,6 +636,8 @@ def lanes_of(cases, k):
 
 def run_case(c, lane, args, ns, dump_dir, pm, prior=None):
     env, ctl = lane
+    if c.min_rows > ns[0]:
+        ns = [c.min_rows * m for _, m in SCALES]
     t0 = time.monotonic()
     dump = f"{dump_dir}/copy-{os.getpid()}.bin" if COPY_FROM in c.ops else ""
     try:

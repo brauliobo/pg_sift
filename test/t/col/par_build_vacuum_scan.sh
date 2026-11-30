@@ -40,21 +40,22 @@ table_ddl="(id bigint PRIMARY KEY, entity_id int, event_date date, group_key int
 index_ddl="USING sift_col (id, entity_id, event_date, group_key, tag, status, amount, score, payload) WITH (key_order = 'entity_id, event_date')"
 
 # A6: a VACUUM of 250,000 rows, a fifth of them dead, with one participant and with four
-v1=; v4=; verify=
+serial=vac1; parallel=vac4
+serial_ms=; parallel_ms=; verify=
 for _ in "${rounds[@]}"; do
-	for t in v1 v4; do
+	for t in "$serial" "$parallel"; do
 		sql pbv "CREATE TABLE $t $table_ddl" "INSERT INTO $t $(rows "$vac_rows")" "CREATE INDEX ${t}_idx ON $t $index_ddl" "DELETE FROM $t WHERE id % 5 = 0" >/dev/null || bail "A6 setup failed"
 	done
-	t1=$(ms pbv "VACUUM (PARALLEL 1) v1")
-	t4=$(ms pbv "VACUUM (PARALLEL 4) v4")
-	[[ -n $v1 && $v1 -le $t1 ]] || v1=$t1
-	[[ -n $v4 && $v4 -le $t4 ]] || v4=$t4
-	verify+=$(sql pbv "SELECT sift.col_verify('f1_idx', true)" "SELECT sift.col_verify('v4_idx', true)" 2>&1)
-	sql pbv "DROP TABLE v1, v4" >/dev/null
+	t1=$(ms pbv "VACUUM (PARALLEL 1) $serial")
+	t4=$(ms pbv "VACUUM (PARALLEL 4) $parallel")
+	[[ -n $serial_ms && $serial_ms -le $t1 ]] || serial_ms=$t1
+	[[ -n $parallel_ms && $parallel_ms -le $t4 ]] || parallel_ms=$t4
+	verify+=$(sql pbv "SELECT sift.col_verify('${serial}_idx', true)" "SELECT sift.col_verify('${parallel}_idx', true)" 2>&1)
+	sql pbv "DROP TABLE $serial, $parallel" >/dev/null
 done
-out="VACUUM (PARALLEL 1): $v1 ms, (PARALLEL 4): $v4 ms"
+out="VACUUM (PARALLEL 1): $serial_ms ms, (PARALLEL 4): $parallel_ms ms"
 diag "$out"
-if ((full)); then scales 4 "A6: VACUUM (PARALLEL 4) takes under 1/2.2 of VACUUM (PARALLEL 1)" test "$(speedup "$v1" "$v4")" -ge 220; fi
+if ((full)); then scales 4 "A6: VACUUM (PARALLEL 4) takes under 1/2.2 of VACUUM (PARALLEL 1)" test "$(speedup "$serial_ms" "$parallel_ms")" -ge 220; fi
 check "A6: both indexes verify against the heap" test -z "$verify"
 
 # A5: a CREATE INDEX of 500,000 rows with one participant (the leader) and with four (the leader and three workers)

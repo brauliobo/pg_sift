@@ -592,7 +592,7 @@ enum
 };
 
 static int
-point_granule(Relation rel, SiftF2PartPin *pin, uint64 tid, bool packed)
+point_granule(Relation rel, SiftF2PartPin *pin, uint64 tid)
 {
 	const uint64 bit = sift_tid_block_bit(tid);
 	int			sole = POINT_NO_GRANULE;
@@ -603,7 +603,7 @@ point_granule(Relation rel, SiftF2PartPin *pin, uint64 tid, bool packed)
 
 		if (tid < t->tid_min || tid > t->tid_max || (t->blk_bloom & bit) == 0)
 			continue;
-		if (packed || sole != POINT_NO_GRANULE)
+		if (sole != POINT_NO_GRANULE)
 			return POINT_MULTIPLE_GRANULES;
 		sole = (int) g;
 	}
@@ -629,8 +629,13 @@ visit_part(const TidSlot *slot, void *arg)
 		bool		in_part = pin->tid_max >= vp->lo && pin->tid_min <= vp->hi;
 		bool		point = vp->lo == vp->hi;
 		bool		hashed = point && sift_part_section(pin->part, SEC_TID_HASH) != NULL;
+		int			candidate = in_part && point && !packed && ng <= GRAN_INDEX_MIN_GRANULES ?
+			point_granule(vp->rel, pin, vp->lo) : POINT_MULTIPLE_GRANULES;
+		bool		possible = in_part && candidate != POINT_NO_GRANULE;
 
-		if (in_part && (hashed || (vp->load != NULL && ng > GRAN_INDEX_MIN_GRANULES)))
+		if (candidate >= 0 && (!hashed || (vp->load == sift_f2_gcache_get && sift_f2_gcache_has(vp->rel, vp->store, pin, (uint32) candidate))))
+			stop = visit_granule(vp, pin, entry, (uint32) candidate);
+		else if (possible && (hashed || (vp->load != NULL && ng > GRAN_INDEX_MIN_GRANULES)))
 		{
 			uint32	   *gids;
 			int			n = hashed ? hashed_granules(vp, pin, entry, &gids) : part_granules(vp->rel, pin, vp->lo, vp->hi, &gids);
@@ -641,16 +646,9 @@ visit_part(const TidSlot *slot, void *arg)
 			if (gids != NULL)
 				pfree(gids);
 		}
-		else if (in_part)
-		{
-			int			candidate = point ? point_granule(vp->rel, pin, vp->lo, packed) : POINT_MULTIPLE_GRANULES;
-
-			if (candidate >= 0)
-				stop = visit_granule(vp, pin, entry, (uint32) candidate);
-			else if (candidate == POINT_MULTIPLE_GRANULES)
-				for (uint32 g = 0; g < ng && !stop; g++)
-					stop = visit_granule(vp, pin, entry, g);
-		}
+		else
+			for (uint32 g = 0; possible && g < ng && !stop; g++)
+				stop = visit_granule(vp, pin, entry, g);
 	}
 	PG_FINALLY();
 	{
