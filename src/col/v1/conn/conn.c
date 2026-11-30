@@ -41,7 +41,7 @@
 /*
  * What this backend knows of the journals it writes: the lineage of an index (0: none), kept in the state the relcache entry of the index holds for the access method, which the relcache
  * frees when it invalidates the entry (the transaction that connects a child invalidates it, and a writer takes its lock on the table after that transaction ended: the table lock it holds
- * out until then). It follows the entry by itself: a relcache callback would take one of the ten slots a backend has for all its libraries (scripts/check-relcache-slots.sh), and a
+ * out until then). It follows the entry by itself: a relcache callback would take one of the ten slots a backend has for all its libraries (scripts/check/relcache-slots.sh), and a
  * syscache one would not hear that invalidation, which changes no row of pg_class.
  */
 /* The lineage of the journal of the index, read from the header page once for each use of the index until it is invalidated */

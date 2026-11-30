@@ -9,7 +9,7 @@ index size, page utilization, WAL per row and compaction write amplification.
 
 Runs against a running cluster that has pg_sift preloaded (bench/run_round.sh builds a
 throwaway one). Writes <out-dir>/<round>.tsv and .md; with --docs also docs/results/f2-core.tsv,
-the file scripts/gen-docs.py reads (bench/compare_rounds.py diffs two such files).
+the file scripts/gen/docs.py reads (bench/compare_rounds.py diffs two such files).
 
 Uses strictly neutral public-repo naming (events, entity_id, parent_id,
 entity_parents, metrics, notes, analysis) and zero external Python dependencies.

@@ -1,4 +1,4 @@
--- The tables of the plan-choice gate (scripts/plangate.sh, test/plan/shapes.sql): events (the fact rows, :n of them), dims (the parents, one per
+-- The tables of the plan-choice gate (scripts/run/plangate.sh, test/plan/shapes.sql): events (the fact rows, :n of them), dims (the parents, one per
 -- 500 events, at least 60), facts (a second, smaller fact table), a month spine, spans and a partitioned copy of the events, then the star of the shapes of the
 -- areas star, clickbench, coexist, jsonb, bm25 and gpu (sf_category, sf_product, sf_region and the fact table sf_events, padded to cross the 8MB at which PostgreSQL plans a parallel scan
 -- at 30000 events) and the sift_table of the shapes of the area table (tbl_store). Every draw is a

@@ -1,16 +1,16 @@
 # shellcheck shell=bash
 # The constants of the plan that other parts read: the release-library smoke list and the job weights that cut the shards.
-# weight_of sets WEIGHT from scripts/weights-*.tsv. Sourced by scripts/ci.sh; not a script of its own.
+# weight_of sets WEIGHT from scripts/ci/weights-*.tsv. Sourced by scripts/ci.sh; not a script of its own.
 STOCK_SMOKE="bm25/sift_basic bm25/count_scan bm25/filter/pushdown_gate bm25/rank/score_shapes table/basic bm25/edge_ddl bm25/ops_info"   # see release_library_tests
-# SLOW_REGRESS: regression tests that run in jobs of their own. scripts/check-test-budget.sh keeps the list from growing.
+# SLOW_REGRESS: regression tests that run in jobs of their own. scripts/check/test-budget.sh keeps the list from growing.
 SLOW_REGRESS="agg/parent_child agg/parallel_2stage_robust table/f2/col_delta
 	col/preagg/elem table/writepath col/array/elems table/preagg/calendar agg/group/stream bm25/facets bm25/filter/pushdown bm25/index/build_postings"
 JOB_WEIGHT_DEFAULT=10
 REGRESS_BATCH_SECS=60 REGRESS_TEST_SECS=1
 declare -A REGRESS_SECS=()
-while IFS=$'\t' read -r t s; do [[ $t == '#'* || -z $t ]] || REGRESS_SECS[$t]=$s; done <"$REPO/scripts/regress-times.tsv"
+while IFS=$'\t' read -r t s; do [[ $t == '#'* || -z $t ]] || REGRESS_SECS[$t]=$s; done <"$REPO/scripts/ci/regress-times.tsv"
 if [[ -n ${SIFT_CI_ASSERT:-} ]]; then
-	while IFS=$'\t' read -r t s; do [[ $t == '#'* || -z $t ]] || REGRESS_SECS[$t]=$s; done <"$REPO/scripts/regress-times-cassert.tsv"
+	while IFS=$'\t' read -r t s; do [[ $t == '#'* || -z $t ]] || REGRESS_SECS[$t]=$s; done <"$REPO/scripts/ci/regress-times-cassert.tsv"
 fi
 regress_solo() { [[ $1 == @(core/roles/*|core/ext_recreate) ]]; }
 # regress_pack TEST...: one line "SECONDS TEST..." for each batch, the heaviest first: the tests by measured seconds, longest first, each into the lightest of the batches that
@@ -47,12 +47,12 @@ batch_weights() {
 	while read -r load _; do batch_weight "$load"; W_PLAN[installcheck-batch$((++i))]=$BATCH_W; done < <(regress_pack "${sel[@]}")
 }
 AFTER_LANES=4   # the lanes of a hosted runner: a job that runs after the pool runs alone, so each second of it costs this many lane seconds of the shard
-# the shards are cut by the lane seconds each job took on its PostgreSQL major in a hosted run (scripts/ci-times.py --weights, the run is named in the header of the file; the other jobs
-# weigh JOB_WEIGHT_DEFAULT): scripts/weights-quick.tsv. Each line is: job, seconds on 17, on 18, on 19 and on arm64.
+# the shards are cut by the lane seconds each job took on its PostgreSQL major in a hosted run (scripts/ci/times.py --weights, the run is named in the header of the file; the other jobs
+# weigh JOB_WEIGHT_DEFAULT): scripts/ci/weights-quick.tsv. Each line is: job, seconds on 17, on 18, on 19 and on arm64.
 declare -A W_17 W_18 W_19 W_ARM
 while IFS=$'\t' read -r job a17 a18 a19 aarm; do
 	[[ $job == '#'* ]] || { W_17[$job]=$a17; W_18[$job]=$a18; W_19[$job]=${a19:-$a18}; W_ARM[$job]=${aarm:-$a18}; }
-done <"$REPO/scripts/weights-quick.tsv"
+done <"$REPO/scripts/ci/weights-quick.tsv"
 # weight_of JOB [FLAVOUR]: sets WEIGHT to the weight in seconds of a lane (no subshell: the shard checks ask for it a million times); FLAVOUR (17, 18, 19, arm; else the one of this runner,
 # FLAVOUR of config.sh) picks the column
 weight_of() {

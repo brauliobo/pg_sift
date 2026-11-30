@@ -27,7 +27,7 @@ node_start primary || bail "restart failed"
 # of its segments); it reads the ring and does not fill it, so an aggregate of t1 keeps the dictionary there first
 Q1="SELECT s FROM t1 WHERE s LIKE '%ab%'"
 SCAN="SELECT 'C:' || count(*) FROM (SELECT s FROM t1 WHERE s LIKE '%ab%' GROUP BY s) w; SET sift.enable_agg = off; SET enable_seqscan = off;"
-WANT=$(sql primary "SET sift.enable_agg = off" "SET sift.enable_col_scan = off" "$Q1" | sort | "$REPO/scripts/sha256.sh")
+WANT=$(sql primary "SET sift.enable_agg = off" "SET sift.enable_col_scan = off" "$Q1" | sort | "$REPO/scripts/build/sha256.sh")
 pinned() { echo "SELECT 'P:' || records FROM sift._test_col_dict_pinned()"; }
 churn() { for t in $(seq 2 $TABLES); do echo "SELECT 'C:' || count(*) FROM (SELECT s FROM t$t WHERE s LIKE '%ab%' GROUP BY s) x;"; done; }
 
@@ -53,7 +53,7 @@ PINS=($(grep '^P:' <<<"$OUT" | cut -c3-))
 check "the cursor holds the record it reads" test "${PINS[0]}" -ge 1
 check "and the ring took in the other dictionaries" grep -q '^M:true' <<<"$OUT"
 check "the record is still held when the ring wrapped" test "${PINS[1]}" -ge 1
-check "the rows after the wrap are those of the stock plan" test "$(grep -v '^[PMC]:' <<<"$OUT" | sort | "$REPO/scripts/sha256.sh")" == "$WANT"
+check "the rows after the wrap are those of the stock plan" test "$(grep -v '^[PMC]:' <<<"$OUT" | sort | "$REPO/scripts/build/sha256.sh")" == "$WANT"
 check "a transaction that ended gave the record back" test "${PINS[2]}" == 0
 
 # a statement that fails while a cursor holds the record

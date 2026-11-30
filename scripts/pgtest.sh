@@ -12,14 +12,14 @@
 #   scripts/pgtest.sh conf       print the postgresql.conf lines that make sift loadable
 #   scripts/pgtest.sh regress [t...]  make installcheck against the cluster; with test names, ONE pg_regress run for all of them in one fresh database
 #                                (contrib_regression_<first>, the output in $SIFT_TMP/regress/<first>), then one leak check of the server log and one look at what the run left in the
-#                                database (scripts/leftovers.sql, exceptions in scripts/leftovers.allow). A run that only differs names the tests that differ and runs each alone; a run
+#                                database (scripts/run/leftovers.sql, exceptions in scripts/run/leftovers.allow). A run that only differs names the tests that differ and runs each alone; a run
 #                                with a leak or a leftover is cut in halves, each in a fresh database, until the failing tests are named, at most SIFT_BISECT_REDS (4) of them. A crashed
 #                                backend (TRAP, PANIC, a signal) stops at once and names the test that crashed it; SIFT_REGRESS_NO_BISECT=1 never runs a test again: the findings of the batch, exit 1
-#                                (SIFT_REGRESS_DIR: another directory of sql/ and expected/, for scripts/test-regress-batch.sh)
+#                                (SIFT_REGRESS_DIR: another directory of sql/ and expected/, for scripts/test/regress-batch.sh)
 #                                Run the tests that compare heap-free reads (col_heapfree_*, col_track_*, col_tomb_*, col_stmt_cid*) on a quiet cluster: a session
 #                                of another test holds back the xmin horizon, and what a read may take from the log without the heap (free_reads_heap) changes by design
-#   scripts/pgtest.sh fresh [t...]    regress with a NEW backend for every statement outside a transaction (scripts/fresh-psql.py, test/fresh/README.md)
-#   scripts/pgtest.sh leftovers [t...]  each test alone in a database of its own; lists what it left behind (scripts/leftovers.sql)
+#   scripts/pgtest.sh fresh [t...]    regress with a NEW backend for every statement outside a transaction (scripts/run/fresh-psql.py, test/fresh/README.md)
+#   scripts/pgtest.sh leftovers [t...]  each test alone in a database of its own; lists what it left behind (scripts/run/leftovers.sql)
 #   scripts/pgtest.sh tap [t]    TAP shell tests test/t/*.sh (or test/t/<t>.sh), own clusters (SIFT_TAP_KEEP=1 keeps the data directories of a failed test)
 #   scripts/pgtest.sh ready      wait until the cluster accepts connections (recovery after a crashed backend)
 #   scripts/pgtest.sh clean      drop the databases a job left in the cluster (all but postgres and the test database), once it is ready
@@ -40,17 +40,17 @@
 # functions; SIFT_TESTING= builds the release library.
 #
 # VULKAN=1 install builds the opt-in Vulkan backend (docs/GPU.md).
-# SIFT_PREBUILT_ROOT: a root a build job staged (scripts/ci-build.sh, flavor in its .flavor): install compiles nothing, and before 18 copies it into the server's directories.
+# SIFT_PREBUILT_ROOT: a root a build job staged (scripts/ci/build.sh, flavor in its .flavor): install compiles nothing, and before 18 copies it into the server's directories.
 # SIFT_STAGE=1 stages the install under SIFT_ROOT on any major (the build job). SIFT_MAKE_JOBS: the compiler processes of install (default: the cores).
-# SANITIZE=1 install builds with ASan+UBSan; SIFT_HARDEN=pkg|init|1 builds with the hardening flags of scripts/harden.mk
+# SANITIZE=1 install builds with ASan+UBSan; SIFT_HARDEN=pkg|init|1 builds with the hardening flags of scripts/build/harden.mk
 # (docs/SAFETY.md; SIFT_POINTER_OVERFLOW=1 adds the pointer-wrap trap). install builds every flavor (SANITIZE, SIFT_TESTING, SIFT_HARDEN, the PostgreSQL it builds for...) in a directory of its own,
 # $SIFT_BUILD_ROOT/<checkout>/<flavor> (SIFT_BUILD_DIR: this one directory; SIFT_BUILD_ROOT default /tmp/sift-build): going back to a flavor compiles nothing. It is on when SIFT_BUILD_DIR, SIFT_BUILD_ROOT or
 # SIFT_TMP is set or /tmp is a tmpfs; otherwise the objects stay beside the sources and install runs make clean whenever the flavor changes. A compiler cache in RAM
-# (scripts/ccache-env.sh) is set up when CCACHE_DIR is not, and a full /tmp or /dev/shm is pruned in the background (scripts/wt-tmpfs.sh auto-prune). start then preloads the sanitizer runtimes
-# into the server, with LeakSanitizer (scripts/lsan.supp); reports go to
+# (scripts/build/ccache-env.sh) is set up when CCACHE_DIR is not, and a full /tmp or /dev/shm is pruned in the background (scripts/build/wt-tmpfs.sh auto-prune). start then preloads the sanitizer runtimes
+# into the server, with LeakSanitizer (scripts/mem/lsan.supp); reports go to
 # $SIFT_TMP/sanitizer/ (sanitizer-report). SIFT_INITDB_TEMPLATE, a data directory made by `initdb-template`, is copied
 # instead of running initdb for every cluster (scripts/ci.sh makes one per run, test/t/lib/common.bash uses it too).
-# Every cluster is under the leak gate of scripts/leakcheck.sh: start records the memory of the
+# Every cluster is under the leak gate of scripts/mem/leakcheck.sh: start records the memory of the
 # long-lived processes, stop checks the cluster, stops it cleanly (fast, so that LeakSanitizer
 # reports) and scans the logs. Exit 1 on a finding.
 set -euo pipefail
@@ -68,8 +68,8 @@ SOCK=$TMP/sock
 SANDIR=$TMP/sanitizer
 SHAREDIR=$ROOT$(pg_config --sharedir)
 PKGLIBDIR=$ROOT$(pg_config --pkglibdir)
-. "$(dirname "$0")/leakcheck.sh"
-. "$(dirname "$0")/ccache-env.sh"
+. "$(dirname "$0")/mem/leakcheck.sh"
+. "$(dirname "$0")/build/ccache-env.sh"
 PG_MAJOR=$(pg_config --version | sed -n 's/^PostgreSQL \([0-9][0-9]*\).*/\1/p')
 # the cluster is this one and no other: a default of the caller (a service, a database) must not send a client to the system PostgreSQL
 unset PGDATABASE PGSERVICE PGSERVICEFILE
@@ -81,7 +81,7 @@ FLAVOR="${SANITIZE:+asan }${SIFT_TESTING:+testing }${SIFT_HARDEN:+harden$SIFT_HA
 
 DLSUFFIX=.so; [[ $(uname) != Darwin ]] || DLSUFFIX=.dylib   # the suffix of a PostgreSQL module
 
-# stage_prebuilt: SIFT_PREBUILT_ROOT is a root a build job staged (scripts/ci-build.sh): nothing is compiled here. Before 18 the files go into the server's own directories
+# stage_prebuilt: SIFT_PREBUILT_ROOT is a root a build job staged (scripts/ci/build.sh): nothing is compiled here. Before 18 the files go into the server's own directories
 stage_prebuilt() {
 	[[ -f $ROOT/.flavor ]] || { echo "pgtest: SIFT_PREBUILT_ROOT=$ROOT holds no staged build (.flavor is missing)" >&2; return 1; }
 	echo "pgtest: install: prebuilt root (flavor $(<"$ROOT/.flavor"))" >&2
@@ -93,7 +93,7 @@ checkout_key() { echo "$(basename "$REPO")-$(printf %s "$REPO" | cksum | awk '{ 
 # flavor_key: the flavor and the PostgreSQL it builds for (a cassert server and a plain one of the same major compile the headers differently)
 flavor_key() { echo "$(tr ' +(),' '_____' <<<"${FLAVOR% }")-$(pg_config --bindir --configure --cppflags | cksum | awk '{ printf "%08x", $1 }')"; }
 
-# build_dir: the SIFT_BUILD_DIR of this flavor, empty for objects beside the sources. The staging build of scripts/ci-build.sh keeps them in its own throwaway SIFT_TMP, one directory
+# build_dir: the SIFT_BUILD_DIR of this flavor, empty for objects beside the sources. The staging build of scripts/ci/build.sh keeps them in its own throwaway SIFT_TMP, one directory
 # for each flavor, so that the next flavor neither cleans nor overwrites them
 build_dir() {
 	[[ -z ${SIFT_BUILD_DIR:-} ]] || { echo "$SIFT_BUILD_DIR"; return; }
@@ -113,12 +113,12 @@ install() {
 	elif [[ -z ${SIFT_BUILD_DIR:-} ]]; then
 		mkdir -p "$(dirname "$out")" && printf %s "$REPO" >"$(dirname "$out")/.repo"
 	fi
-	"$REPO/scripts/wt-tmpfs.sh" auto-prune
+	"$REPO/scripts/build/wt-tmpfs.sh" auto-prune
 	ccache_ram_env "$REPO"
 	# on the make command line: sudo resets the environment, which would install another flavor
 	local flavor=(USE_PGXS=1 SIFT_BUILD_DIR="$out" SIFT_TESTING="$SIFT_TESTING" SANITIZE="${SANITIZE:-}" SIFT_LTO="${SIFT_LTO:-}" SIFT_HARDEN="${SIFT_HARDEN:-}" ${SIFT_UBSAN_SET:+"SIFT_UBSAN_SET=$SIFT_UBSAN_SET"} ${SIFT_POINTER_OVERFLOW:+SIFT_POINTER_OVERFLOW=1} ${VULKAN:+VULKAN=1})
 	nice make -C "$REPO" -j"${SIFT_MAKE_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}" "${flavor[@]}"
-	"$REPO/scripts/check-undefined.sh" "$REPO/pg_sift$DLSUFFIX"
+	"$REPO/scripts/check/undefined.sh" "$REPO/pg_sift$DLSUFFIX"
 	[[ -n $out ]] || echo "$FLAVOR" >"$REPO/.build-flavor"
 	if (( PG_MAJOR >= 18 )) || [[ -n ${SIFT_STAGE:-} ]]; then
 		make -C "$REPO" "${flavor[@]}" DESTDIR="$ROOT" install >/dev/null
@@ -129,7 +129,7 @@ install() {
 	echo "$FLAVOR" >"$ROOT/.flavor"
 }
 
-# The setting only the test library of this tree defines (the release library has none): a released library that runs on the data directory of the cluster (scripts/old-lib-check.sh) warns that
+# The setting only the test library of this tree defines (the release library has none): a released library that runs on the data directory of the cluster (scripts/compat/old-lib.sh) warns that
 # "sift" is a reserved prefix for it. The cluster of `start` gets it on the command line of the server of this tree, not in its postgresql.conf (`conf common`).
 # The clusters run with the default sift.on_corruption (quarantine), so that every write of every test goes through the guard of the quarantine; a test that asserts a corruption error says SET sift.on_corruption = error
 # the build chooser (sift.col_build_source = auto) reads the index a REINDEX replaces and says so in a notice with the seconds it took: the clusters of the regression tests read the heap, as
@@ -183,7 +183,7 @@ new_data() {
 
 # No autovacuum in the cluster: a worker holds a snapshot while it analyzes a table, a catalog too, and VACUUM removes only the rows older
 # than every snapshot of the database, so the rows a test deleted stay and its plan or its dead-document count differs now and then (the
-# reloption autovacuum_enabled cannot switch off the workers' catalogs). The one job that needs it (scripts/soak.sh) turns it on for its run.
+# reloption autovacuum_enabled cannot switch off the workers' catalogs). The one job that needs it (scripts/run/soak.sh) turns it on for its run.
 # max_wal_size 512MB: with 48MB a test that writes 30 MB of WAL in 14 s (col_sorted_run) checkpointed all the time, and on a runner disk that wrote
 # 0.1 MB/s a backend waited 100 to 250 s for a dirty buffer (33 to 255 "checkpoints are occurring too frequently" per lane in a PostgreSQL 19 quick shard).
 # The WAL a lane keeps is at most this, 1 MB segments, no recycling. A data directory in RAM (tmpfs) has no disk to wait for, and 8 lanes at 512MB
@@ -264,7 +264,7 @@ clean() {
 
 # regress [TEST...]: without names, make installcheck (the Makefile's database and test list). With names, ONE pg_regress run for all of them in one
 # fresh database (contrib_regression_<first>, the output in $TMP/regress/<first>), then ONE look at the server log (leak_after) and ONE at what the
-# run left in the database (scripts/leftovers.sql; scripts/leftovers.allow gives the objects a test may leave, and why). A run that finds a leak or a
+# run left in the database (scripts/run/leftovers.sql; scripts/run/leftovers.allow gives the objects a test may leave, and why). A run that finds a leak or a
 # leftover is cut in halves, each in a fresh database, until the single tests that fail are named; a run that only differs runs the tests that differ alone (name_failures):
 # the green path pays the checks once for the batch, and the failure path says which test is guilty, whatever an earlier test of the batch left behind. The first pass stays whole in $TMP/regress/<first> (its
 # regression.diffs and report): a cut keeps its output in $TMP/regress/cut/ and drops its database at once, so that a batch of failures does not fill the scratch
@@ -330,7 +330,7 @@ rerun_alone() {
 # safe_id NAME: NAME as one identifier of a database and one directory: a test in a folder (col/f2/smoke) has its / as __, and a name past 32 bytes is cut and ends in 8 hex of its hash
 safe_id() {
 	local s=${1//\//__} h
-	(( ${#s} <= 32 )) || { h=$(printf '%s' "$1" | "$REPO/scripts/sha256.sh" | cut -c1-8); s=${s:0:23}_$h; }
+	(( ${#s} <= 32 )) || { h=$(printf '%s' "$1" | "$REPO/scripts/build/sha256.sh" | cut -c1-8); s=${s:0:23}_$h; }
 	printf '%s\n' "$s"
 }
 
@@ -366,9 +366,9 @@ batch_checks() {
 	(( rc == 0 )) || return 1
 	pats=$(IFS='|'; echo "$*")
 	now=$(db_left "$db")
-	left=$(grep -vEf <(sed -En "s@^($pats): (.*[^ ]) *# .*@\2@p" "${SIFT_LEFTOVERS_ALLOW:-$REPO/scripts/leftovers.allow}") <<<"$now" || true)
+	left=$(grep -vEf <(sed -En "s@^($pats): (.*[^ ]) *# .*@\2@p" "${SIFT_LEFTOVERS_ALLOW:-$REPO/scripts/run/leftovers.allow}") <<<"$now" || true)
 	[[ -z $left ]] && return 0
-	{ sed "s/^/LEFTOVER: /" <<<"$left"; echo "not ok - leaves objects behind: end each test with the DROPs of what it creates (the extension last), or give the object and the reason in scripts/leftovers.allow"; } >>"$report"
+	{ sed "s/^/LEFTOVER: /" <<<"$left"; echo "not ok - leaves objects behind: end each test with the DROPs of what it creates (the extension last), or give the object and the reason in scripts/run/leftovers.allow"; } >>"$report"
 	return 1
 }
 
@@ -400,8 +400,8 @@ cut_batch() {
 	bisect_batch "$(<"$TMP/regress/$(batch_key "$@").report")" "$@"
 }
 
-# db_left DB: what scripts/leftovers.sql finds in DB (the objects of the database, not those of the cluster)
-db_left() { psql -U postgres -d "$1" -X -qAt -v cluster=off -f "$REPO/scripts/leftovers.sql"; }
+# db_left DB: what scripts/run/leftovers.sql finds in DB (the objects of the database, not those of the cluster)
+db_left() { psql -U postgres -d "$1" -X -qAt -v cluster=off -f "$REPO/scripts/run/leftovers.sql"; }
 
 # pg_regress OUTDIR DB TEST...: pg_regress in a database it creates, the output in a fresh OUTDIR
 pg_regress() {
@@ -409,11 +409,11 @@ pg_regress() {
 	shift 2
 	rm -rf "$out" && mkdir -p "$out"
 	for t; do [[ $t != */* ]] || mkdir -p "$out/results/${t%/*}"; done
-	# SIFT_FRESH: a psql that connects anew before every statement outside a transaction (scripts/fresh-psql.py) stands first in PATH, in this subshell only
+	# SIFT_FRESH: a psql that connects anew before every statement outside a transaction (scripts/run/fresh-psql.py) stands first in PATH, in this subshell only
 	# (FRESH_PSQL is the real psql, found before PATH changes: the shim refuses to run as its own psql or inside itself)
 	(
 		if [[ -n ${SIFT_FRESH:-} ]]; then
-			mkdir -p "$TMP/fresh-bin" && ln -sf "$REPO/scripts/fresh-psql.py" "$TMP/fresh-bin/psql"
+			mkdir -p "$TMP/fresh-bin" && ln -sf "$REPO/scripts/run/fresh-psql.py" "$TMP/fresh-bin/psql"
 			FRESH_PSQL=$(command -v psql)
 			export FRESH_PSQL FRESH_STATS=$out/fresh-stats PATH=$TMP/fresh-bin:$PATH
 		fi
@@ -422,11 +422,11 @@ pg_regress() {
 }
 
 # leftovers [TEST...]: each test alone in a database of its own (all of test/sql without names); prints "TEST: object" for what it left behind
-# (scripts/leftovers.sql: relations, functions, types, schemas, extensions, roles, ALTER SYSTEM...) and exits 1 when any test left something
+# (scripts/run/leftovers.sql: relations, functions, types, schemas, extensions, roles, ALTER SYSTEM...) and exits 1 when any test left something
 leftovers() {
 	local t safe db bad=0 before now left
 	(( $# )) || set -- $(cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./||; s|\.sql$||' | LC_ALL=C sort)
-	cluster_left() { psql -U postgres -d postgres -X -qAt -v cluster=on -f "$REPO/scripts/leftovers.sql" | { grep -E '^(role|ALTER SYSTEM) ' || true; }; }
+	cluster_left() { psql -U postgres -d postgres -X -qAt -v cluster=on -f "$REPO/scripts/run/leftovers.sql" | { grep -E '^(role|ALTER SYSTEM) ' || true; }; }
 	before=$(cluster_left)
 	for t in "$@"; do
 		safe=$(safe_id "$t") db=contrib_regression_$safe
@@ -446,7 +446,7 @@ tap() {
 	if [[ -n $1 ]]; then tests=("test/t/$1.sh"); else tests=($(find test/t -name '*.sh' | LC_ALL=C sort)); fi
 	# the sanitizer runtime goes into the servers (SIFT_PRELOAD) and not into prove, bash or psql
 	( sanitizer_env; SIFT_PRELOAD=${LD_PRELOAD:-}; unset LD_PRELOAD; export SIFT_PRELOAD
-	  SIFT_REPO=$REPO SIFT_TMP=$TMP SIFT_ROOT=$ROOT SIFT_PORT=$PORT prove ${PROVE_FLAGS:---failures --comments} --exec "$REPO/scripts/budget.sh tap" "${tests[@]}" )
+	  SIFT_REPO=$REPO SIFT_TMP=$TMP SIFT_ROOT=$ROOT SIFT_PORT=$PORT prove ${PROVE_FLAGS:---failures --comments} --exec "$REPO/scripts/run/budget.sh tap" "${tests[@]}" )
 }
 
 case ${1:-} in

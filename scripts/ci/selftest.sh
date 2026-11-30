@@ -58,7 +58,7 @@ if [[ $MODE == --selftest ]]; then
 		done
 	fi
 	if st_on areas-files; then
-		# scripts/areas.tsv: every tracked file is in a row, and every job of the plans (batches of short tests are cut from the tests of the areas) is in a group, so that
+		# scripts/ci/areas.tsv: every tracked file is in a row, and every job of the plans (batches of short tests are cut from the tests of the areas) is in a group, so that
 		# neither a file nor a test is left out of the selection; a core file selects everything
 		mapfile -t tracked < <(git -C "$REPO" ls-files)
 		mapfile -t unmatched < <(areas_unmatched "${tracked[@]}")
@@ -72,16 +72,16 @@ if [[ $MODE == --selftest ]]; then
 		printf 'src/x/.*\t.\nsrc/y\t-\n' >"$t"
 		areas_load "$t"
 		[[ $(areas_unmatched src/x/a src/y other) == other ]] || { echo "FAIL: areas_unmatched does not name the one file no row matches"; bad=1; }
-		areas_load "$REPO/scripts/areas.tsv"
+		areas_load "$REPO/scripts/ci/areas.tsv"
 		grouped=$(printf '(%s)|' "${GROUP[@]}")
 		for m in quick; do
 			plan_of $m 18
 			while read -r id _; do
-				[[ $id == installcheck-batch* || $id =~ ${grouped%|} ]] || { echo "FAIL: areas: the $m job $id is in no group of scripts/areas.tsv"; bad=1; }
+				[[ $id == installcheck-batch* || $id =~ ${grouped%|} ]] || { echo "FAIL: areas: the $m job $id is in no group of scripts/ci/areas.tsv"; bad=1; }
 			done <<<"$PLAN_OUT"
 		done
 		for f in $(cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||" | LC_ALL=C sort); do
-			[[ installcheck-${f%.sql} =~ ${grouped%|} ]] || { echo "FAIL: areas: the test $f is in no group of scripts/areas.tsv"; bad=1; }
+			[[ installcheck-${f%.sql} =~ ${grouped%|} ]] || { echo "FAIL: areas: the test $f is in no group of scripts/ci/areas.tsv"; bad=1; }
 		done
 	fi
 	if st_on areas-select; then
@@ -98,19 +98,19 @@ if [[ $MODE == --selftest ]]; then
 			done <<<"$PLAN_OUT"
 		done
 		[[ $(areas_regex docs/ANALYTICS.md CHANGELOG.md README.md bench/README.md) == '^$' ]] || { echo "FAIL: areas: a change of documentation or benchmarks selects jobs"; bad=1; }
-		# the focus table (one file scripts/focus/NAME.tsv for each test, made by scripts/focus-gen.sh): a row for every regression test and none for a test that is gone; the lookup selects the
+		# the focus table (one file scripts/focus/NAME.tsv for each test, made by scripts/ci/focus-gen.sh): a row for every regression test and none for a test that is gone; the lookup selects the
 		# tests that execute a function, the tests of the area for a hot function or a change outside functions
 		focus_rows=$(cat $(find "$REPO/scripts/focus" -name "*.tsv") | cut -f1 | grep -v '^=' | sort)
 		focus_missing=$(comm -23 <((cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||; s/\.sql$//") | sort) <(echo "$focus_rows"))
-		[[ -z $focus_missing ]] || { echo "FAIL: focus: no scripts/focus/NAME.tsv for $(echo $focus_missing) (scripts/focus-gen.sh NAME...)"; bad=1; }
+		[[ -z $focus_missing ]] || { echo "FAIL: focus: no scripts/focus/NAME.tsv for $(echo $focus_missing) (scripts/ci/focus-gen.sh NAME...)"; bad=1; }
 		focus_stale=$(comm -13 <((cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||; s/\.sql$//") | sort) <(echo "$focus_rows"))
 		[[ -z $focus_stale ]] || { echo "FAIL: focus: scripts/focus has files for $(echo $focus_stale), which are not tests"; bad=1; }
 		read -r focus_t focus_tok _ < <(awk -F'\t' '$1 != "=hot" && $2 != "" { split($2, a, " "); print $1, a[1]; exit }' $(find "$REPO/scripts/focus" -name "*.tsv"))
 		[[ -z $focus_t || installcheck-$focus_t =~ $(focus_regex "$focus_tok") ]] || { echo "FAIL: focus: $focus_tok does not select its test $focus_t"; bad=1; }
 		focus_hot=$(awk -F'\t' '$1 == "=hot" { split($2, a, " "); print a[1]; exit }' "$REPO/scripts/focus/_hot.tsv")
 		[[ -z $focus_hot || $(focus_regex "$focus_hot") == "$(focus_regex "${focus_hot%%:*}:*")" ]] || { echo "FAIL: focus: the hot function $focus_hot does not select the tests of its area"; bad=1; }
-		# a function of a file split into a folder (scripts/moved-sources.tsv) selects the tests of the row made for the old file, with and without the prefix a split gave it
-		read -r mv_new mv_old mv_pre < <(awk -F'\t' '!/^#/ && NF >= 2 { print $1, $2, $3; exit }' "$REPO/scripts/moved-sources.tsv")
+		# a function of a file split into a folder (scripts/ci/moved-sources.tsv) selects the tests of the row made for the old file, with and without the prefix a split gave it
+		read -r mv_new mv_old mv_pre < <(awk -F'\t' '!/^#/ && NF >= 2 { print $1, $2, $3; exit }' "$REPO/scripts/ci/moved-sources.tsv")
 		mv_fn=$(cat $(find "$REPO/scripts/focus" -name "*.tsv") | grep -o "$mv_old:[A-Za-z_0-9]*" | head -1 | cut -d: -f2)
 		[[ -z $mv_fn || ( $(focus_regex "${mv_new}x.c:${mv_pre}${mv_fn}") == "$(focus_regex "$mv_old:$mv_fn")" && $(focus_regex "$mv_old:$mv_fn") != '^(coverage|isolation-emulated)$' ) ]] || { echo "FAIL: focus: a function of a file split into a folder does not select the tests of the row of the old file ($mv_old:$mv_fn)"; bad=1; }
 		[[ $(focus_regex src/agg/acc.h:no_such_function) == '^(coverage|isolation-emulated)$' ]] || { echo "FAIL: focus: a function no row has selects tests"; bad=1; }
@@ -134,8 +134,8 @@ if [[ $MODE == --selftest ]]; then
 	fi
 	if st_on budgets; then
 		# the budget of a job: the slowest job of a hosted run is the floor of its shard, so a job over the ceiling is sliced or shrunk (CI_JOB_TIMEOUT kills it at 3 times the ceiling)
-		over=$(awk -F'\t' -v max=330 '!/^#/ && ($2 > max || $3 > max) {print $1 " " $2 "/" $3}' "$REPO/scripts/weights-quick.tsv")
-		[[ -z $over ]] || { echo "FAIL: scripts/weights-quick.tsv: a job takes more than 330 lane seconds (PostgreSQL 17/18): $over"; bad=1; }
+		over=$(awk -F'\t' -v max=330 '!/^#/ && ($2 > max || $3 > max) {print $1 " " $2 "/" $3}' "$REPO/scripts/ci/weights-quick.tsv")
+		[[ -z $over ]] || { echo "FAIL: scripts/ci/weights-quick.tsv: a job takes more than 330 lane seconds (PostgreSQL 17/18): $over"; bad=1; }
 	fi
 	if st_on flavors; then
 		# the smoke of the release library (release_library_tests): each name is a test the release build runs, or the quick tier would silently drop it
@@ -175,7 +175,7 @@ if [[ $MODE == --selftest ]]; then
 		# the footprint sampler ends on the stop file and on TERM, prints its report and nothing on stderr (a hosted run printed "trap: line 2: unexpected EOF" and the sampler outlived the run)
 		mkdir -p "$ST/stats/logs"
 		for how in file term; do
-			bash "$REPO/scripts/ci_stats.sh" "$ST/stats" >"$ST/stats/out" 2>"$ST/stats/err" &
+			bash "$REPO/scripts/ci/stats.sh" "$ST/stats" >"$ST/stats/out" 2>"$ST/stats/err" &
 			p=$!
 			sleep 1.5
 			if [[ $how == file ]]; then touch "$ST/stats/logs/stats.stop"; else kill "$p"; fi
@@ -210,8 +210,8 @@ if [[ $MODE == --selftest ]]; then
 		done
 	fi
 	if st_on shards-quick; then
-		# the weights of scripts/ci-times.py are the median of the runs, not the newest (one hosted run is noisy)
-		out=$(python3 -I "$REPO/scripts/ci-times.py" --selftest 2>&1) || { echo "FAIL: scripts/ci-times.py --selftest: $out"; bad=1; }
+		# the weights of scripts/ci/times.py are the median of the runs, not the newest (one hosted run is noisy)
+		out=$(python3 -I "$REPO/scripts/ci/times.py" --selftest 2>&1) || { echo "FAIL: scripts/ci/times.py --selftest: $out"; bad=1; }
 		out=$(env SIFT_FORMAT=2 SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_SHARD=3/4 "$0" --plan quick)
 		[[ $(awk '$1 == "tap-shell-agg/viability_gate" { print $3 }' <<<"$out") == after ]] || {
 			echo "FAIL: the viability gate must run after the pool on shard 3/4"; bad=1
@@ -247,13 +247,13 @@ if [[ $MODE == --selftest ]]; then
 			{ echo "FAIL: the two plan gate jobs must cover all five lanes"; bad=1; }
 		[[ -z $(env SIFT_FORMAT=1 SIFT_CI_PG_MAJOR=18 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick | awk '$1 ~ /^(fast-gate-(release|assert)|perf-gate-)/') ]] || { echo "FAIL: the Format 1.0 plan queues the fast gate on the release library or its canaries"; bad=1; }
 		# a released extension script is never edited (an install upgraded in place would miss the change): new objects go into the next version's scripts
-		(cd "$REPO" && scripts/sha256.sh --quiet -c scripts/released-sql.sha256) || { echo "FAIL: a released sql/pg_sift--*.sql differs from its tag; add the change to the scripts of the next version (a release appends its own scripts to scripts/released-sql.sha256)"; bad=1; }
-		# scripts/leftovers.allow: a test that exists, an object and a reason on every line
+		(cd "$REPO" && scripts/build/sha256.sh --quiet -c scripts/release/sql.sha256) || { echo "FAIL: a released sql/pg_sift--*.sql differs from its tag; add the change to the scripts of the next version (a release appends its own scripts to scripts/release/sql.sha256)"; bad=1; }
+		# scripts/run/leftovers.allow: a test that exists, an object and a reason on every line
 		re='^([a-z0-9_]+): .+ # .+$'
 		while IFS= read -r l; do
 			[[ -z $l || $l == '#'* ]] && continue
-			[[ $l =~ $re && -f $REPO/test/sql/${BASH_REMATCH[1]}.sql ]] || { echo "FAIL: scripts/leftovers.allow: \"$l\" is not \"test: regex # reason\" of an existing test"; bad=1; }
-		done < "$REPO/scripts/leftovers.allow"
+			[[ $l =~ $re && -f $REPO/test/sql/${BASH_REMATCH[1]}.sql ]] || { echo "FAIL: scripts/run/leftovers.allow: \"$l\" is not \"test: regex # reason\" of an existing test"; bad=1; }
+		done < "$REPO/scripts/run/leftovers.allow"
 	fi
 	if st_on portability; then
 		# a rule is one grep over the files it reads (a grep per file was 4,169 processes and 20 s): in_files FLAGS ERE FILE... names the files grep FLAGS picks, in the order given
@@ -268,9 +268,9 @@ if [[ $MODE == --selftest ]]; then
 		for f in $(in_files -LE '^[^#]*\btrap .*\b(EXIT|RETURN)\b' $(in_files -lE '^[^#]*\bmktemp\b' $(git -C "$REPO" ls-files 'scripts/*.sh'))); do
 			echo "FAIL: $f calls mktemp and sets no EXIT trap that removes it"; bad=1
 		done
-		# the checksum tool of macOS is BSD's (`-c --quiet` needs a file operand) and older releases have none: scripts/sha256.sh is the one caller (the pattern is split so that this line is not a match)
+		# the checksum tool of macOS is BSD's (`-c --quiet` needs a file operand) and older releases have none: scripts/build/sha256.sh is the one caller (the pattern is split so that this line is not a match)
 		h='sha256''sum|md5''sum'
-		for f in $(in_files -lE "\\b($h)\\b" "${sh[@]}" | grep -vx scripts/sha256.sh); do echo "FAIL: $f calls the system checksum tool; use scripts/sha256.sh"; bad=1; done
+		for f in $(in_files -lE "\\b($h)\\b" "${sh[@]}" | grep -vx scripts/build/sha256.sh); do echo "FAIL: $f calls the system checksum tool; use scripts/build/sha256.sh"; bad=1; done
 		# the other tools of macOS are BSD's too: constructs GNU accepts that they reject or print differently, one row per pattern and the portable spelling. The Linux-only scripts and this file (it holds the patterns) are exempt
 		bsd=(
 			'stat (-c|--format)	a size: wc -c <FILE | tr -d " "'
@@ -278,7 +278,7 @@ if [[ $MODE == --selftest ]]; then
 			'seq -s	BSD seq ends the list with the separator: seq 1 N | tr "\n" " "'
 			'pg_sift\.so	the module of macOS is pg_sift.dylib: pg_sift$DLSUFFIX (test/t/lib/common.bash)'
 		)
-		mapfile -t bsd_sh < <(printf '%s\n' "${sh[@]}" | grep -vxE 'scripts/(ci[.]sh|ci/selftest[.]sh|apt-install[.]sh|isa_check[.]sh|release[.]sh)')
+		mapfile -t bsd_sh < <(printf '%s\n' "${sh[@]}" | grep -vxE 'scripts/(ci[.]sh|ci/selftest[.]sh|build/apt-install[.]sh|build/isa[.]sh|release[.]sh)')
 		for row in "${bsd[@]}"; do
 			IFS=$'\t' read -r re why <<<"$row"
 			for f in $(in_files -lE "$re" "${bsd_sh[@]}"); do echo "FAIL: $f: /$re/ is not portable to macOS; $why"; bad=1; done
@@ -308,7 +308,7 @@ if [[ $MODE == --selftest ]]; then
 			fp=$("$0" affected --github --files ${f% *} | grep '^fastpg=')
 			[[ $fp == "fastpg=${f#* }" ]] || { echo "FAIL: affected --github for ${f% *} says '$fp', not fastpg=${f#* }"; bad=1; }
 		done
-		# the scaling gate is a job of the quick tier only for the files of the geometry (scripts/areas.tsv); a col change alone does not pick it
+		# the scaling gate is a job of the quick tier only for the files of the geometry (scripts/ci/areas.tsv); a col change alone does not pick it
 		[[ -z $(grep scaling_slope <<<"$plan18") ]] || { echo "FAIL: tap-shell-core/scaling_slope is in the quick plan"; bad=1; }
 		for f in "src/core/sift.h 1" "src/col/v1/scan/gorder.c 0"; do
 			n=$("$0" affected --list --files ${f% *} | grep -c 'tap-shell-core/scaling_slope')
@@ -336,16 +336,16 @@ if [[ $MODE == --selftest ]]; then
 		[[ ! -e $t/sift-ci-$dead ]] || { echo "FAIL: the directory of a dead run is not reaped"; bad=1; }
 		! kill -0 "$pm" 2>/dev/null || { echo "FAIL: the postmaster in the directory of a dead run is not stopped"; bad=1; kill -TERM "$pm"; }
 		[[ -d $t/sift-ci-$$ && -d $t/sift-ci-1$dead ]] || { echo "FAIL: the directory of a live run or a kept one is reaped"; bad=1; }
-		# the scratch cap of the quick tier is the tmpfs budget of ci.sh in scripts/budgets.tsv: a shard that passes it fails
+		# the scratch cap of the quick tier is the tmpfs budget of ci.sh in scripts/run/budgets.tsv: a shard that passes it fails
 		cap=$(bash -c 'REPO=$1; set -- --plan quick; MODE=$1; usage() { :; }; . "$REPO/scripts/ci/config.sh"; echo "$MAX_MB"' _ "$REPO")
-		want=$("$REPO/scripts/budget.sh" limits script:ci.sh | cut -d' ' -f2)
-		[[ -n $want && $cap == "$want" ]] || { echo "FAIL: the scratch cap of the quick tier (CI_MAX_MB '$cap' in scripts/ci/config.sh) is not the tmpfs budget of script:ci.sh in scripts/budgets.tsv ('$want')"; bad=1; }
-		# the scratch table (scripts/scratch.tsv): a row is a job of a plan and a number of MB, and scratch_table keeps the row of a job no summary has, replaces a measured one (plus 5%, to ten) and drops one
+		want=$("$REPO/scripts/run/budget.sh" limits script:ci.sh | cut -d' ' -f2)
+		[[ -n $want && $cap == "$want" ]] || { echo "FAIL: the scratch cap of the quick tier (CI_MAX_MB '$cap' in scripts/ci/config.sh) is not the tmpfs budget of script:ci.sh in scripts/run/budgets.tsv ('$want')"; bad=1; }
+		# the scratch table (scripts/ci/scratch.tsv): a row is a job of a plan and a number of MB, and scratch_table keeps the row of a job no summary has, replaces a measured one (plus 5%, to ten) and drops one
 		# measured under 150 MB; a job that failed only raises its row
 		known=$({ for pg in 17 18 19 arm; do plan_of quick $pg; echo "$PLAN_OUT"; done; env SIFT_CI_AFFECTED=. SIFT_CI_JOBS='fault/matrix|scaling_slope' SIFT_CI_PG_MAJOR=18 "$0" --plan quick; } | awk '{ print $1 }' | sort -u)
-		stale=$(grep -v '^#' "$REPO/scripts/scratch.tsv" | cut -f1 | sort | comm -23 - <(echo "$known") | paste -sd' ' -)
-		[[ -z $stale ]] || { echo "FAIL: scripts/scratch.tsv has rows for jobs that are in no plan: $stale (scripts/ci.sh --scratch FILE... updates the table)"; bad=1; }
-		grep -v '^#' "$REPO/scripts/scratch.tsv" | grep -vE $'^[a-z0-9_/-]+\t[0-9]+$' >/dev/null && { echo "FAIL: scripts/scratch.tsv has a row that is not job, tab, MB"; bad=1; }
+		stale=$(grep -v '^#' "$REPO/scripts/ci/scratch.tsv" | cut -f1 | sort | comm -23 - <(echo "$known") | paste -sd' ' -)
+		[[ -z $stale ]] || { echo "FAIL: scripts/ci/scratch.tsv has rows for jobs that are in no plan: $stale (scripts/ci.sh --scratch FILE... updates the table)"; bad=1; }
+		grep -v '^#' "$REPO/scripts/ci/scratch.tsv" | grep -vE $'^[a-z0-9_/-]+\t[0-9]+$' >/dev/null && { echo "FAIL: scripts/ci/scratch.tsv has a row that is not job, tab, MB"; bad=1; }
 		printf '# header\nkept\t500\nreplaced\t900\nshrunk\t400\nraised\t300\nfailsmall\t300\n' >"$ST/table.tsv"
 		printf 'replaced\tPASS\t5\t1000\t0\t\nshrunk\tPASS\t5\t120\t0\t\nnew\tPASS\t5\t200\t0\t\nsmall\tPASS\t5\t90\t0\t\nreplaced\tPASS\t5\t800\t0\t\nkept\tFAIL\t5\t10\t0\t\nraised\tFAIL\t5\t700\t0\t\nfailsmall\tFAIL\t5\t200\t0\t\nnewfail\tFAIL\t5\t400\t0\t\n' >"$ST/runs.tsv"
 		[[ $(scratch_table "$ST/table.tsv" "$ST/runs.tsv" | paste -sd'|' -) == '# header|replaced	1050|raised	740|kept	500|newfail	420|failsmall	300|new	210' ]] ||
@@ -469,6 +469,6 @@ if [[ $MODE == --selftest ]]; then
 	# the process count is back to where it started: nothing a check began is left running
 	leaked=$(for p in $(descendants $$); do [[ $p == "$BASHPID" || $before == *" $p "* ]] || ps -o pid=,args= -p "$p" 2>/dev/null; done)
 	[[ -z $leaked ]] || { echo "FAIL: processes left running by the checks: $leaked"; bad=1; }
-	(( bad )) || echo "plan-selftest (${ST_ONLY[*]:-all parts}): the plans of PostgreSQL 16, 17 and 18 install no flavor while the lanes run; every file and job is in scripts/areas.tsv; the shards, the portability of the scripts and the loud failures hold"
+	(( bad )) || echo "plan-selftest (${ST_ONLY[*]:-all parts}): the plans of PostgreSQL 16, 17 and 18 install no flavor while the lanes run; every file and job is in scripts/ci/areas.tsv; the shards, the portability of the scripts and the loud failures hold"
 	exit $bad
 fi

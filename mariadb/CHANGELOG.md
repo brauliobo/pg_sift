@@ -182,4 +182,4 @@ extension are in [../CHANGELOG.md](../CHANGELOG.md), those of the SQLite extensi
 - Release: `sift-mariadb-<version>-linux-x86_64.tar.gz` with one `libsift_udf.so` per MariaDB series (the library calls the server's own
   symbols and refuses another series), the two SQL files, LICENSE, NOTICE, README and `BUILD-INFO` (server version and glibc of each
   library), built in the stock `mariadb:<series>` images against the headers of their servers and loaded into a server of the same image
-  before release (`scripts/package-mariadb.sh`).
+  before release (`scripts/package/mariadb.sh`).

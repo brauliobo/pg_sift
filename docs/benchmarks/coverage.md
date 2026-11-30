@@ -4,11 +4,11 @@ What `pg_sift` answers, which plan the planner picks, and the 6.0 ClickHouse-cla
 
 ## Coverage
 
-[COVERAGE.md](../COVERAGE.md) lists every query shape and feature with its sample query: **Yes** (runs on a sift index or table), **Partly** (a condition), **No** (the normal PostgreSQL plan, never a wrong result) or **Error** (names the setting that avoids it). `scripts/coverage.sh --check` runs each sample with `EXPLAIN` on a test cluster and fails when a row claims what the plan does not do.
+[COVERAGE.md](../COVERAGE.md) lists every query shape and feature with its sample query: **Yes** (runs on a sift index or table), **Partly** (a condition), **No** (the normal PostgreSQL plan, never a wrong result) or **Error** (names the setting that avoids it). `scripts/run/coverage.sh --check` runs each sample with `EXPLAIN` on a test cluster and fails when a row claims what the plan does not do.
 
 ## Plan gate
 
-`scripts/plangate.sh` runs each shape of `test/plan/shapes.sql` three ways in one session: native (`sift.enable_agg = off`), chosen (the planner's own choice) and scan (the other scans off). It checks that the results are equal, that the chosen plan matches `test/plan/bands.tsv` and that the cost ratio stays inside its band, so a drift is seen before it flips a choice. A scan that loses to native by more than 1 ms and 20% is recorded as `lose`; one that wins but was not chosen is recorded as `miss`.
+`scripts/run/plangate.sh` runs each shape of `test/plan/shapes.sql` three ways in one session: native (`sift.enable_agg = off`), chosen (the planner's own choice) and scan (the other scans off). It checks that the results are equal, that the chosen plan matches `test/plan/bands.tsv` and that the cost ratio stays inside its band, so a drift is seen before it flips a choice. A scan that loses to native by more than 1 ms and 20% is recorded as `lose`; one that wins but was not chosen is recorded as `miss`.
 
 ## ClickHouse-parity gates
 

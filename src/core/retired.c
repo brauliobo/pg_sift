@@ -8,7 +8,6 @@
  * again); the message asks for the update. SIFT_REMOVED_FN: the function is gone, and the message says so.
  *
  * The definitions are weak: a library that still implements one of these in another file (a Format 1 diagnostic, a trigger that Format 1 keeps) links that one, and this file is not edited.
- * scripts/check-retired.sh checks that every symbol here is named by the frozen script of 5.1.
  */
 #include "postgres.h"
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # A metadata slab claimed from a free extent of its class (core/f2/fsm/slab.c): the extent leaves its list in the record that makes it the slab, so an error between the two (the injection point
-# sift-fsm-claim-slab, PostgreSQL built with --enable-injection-points: scripts/pg-assert.sh --inject) leaves it free in its list, never in neither, and the next claim takes it.
+# sift-fsm-claim-slab, PostgreSQL built with --enable-injection-points: scripts/build/pg-assert.sh --inject) leaves it free in its list, never in neither, and the next claim takes it.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # SKIP PostgreSQL without injection points (scripts/pg-assert.sh --inject)"; exit 0; }
+pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # SKIP PostgreSQL without injection points (scripts/build/pg-assert.sh --inject)"; exit 0; }
 
 POINT=sift-fsm-claim-slab
 plan 7

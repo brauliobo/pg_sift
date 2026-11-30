@@ -1,4 +1,4 @@
-# slug	Sift nodes of the plan	sift.explain_why per arm (t: used, f:SLUG: refused); pinned by test/corpus/run.py, rewritten by scripts/corpus.sh --update; a node ~ leaves a cost-borderline case unpinned (rows are still compared), --update keeps it
+# slug	Sift nodes of the plan	sift.explain_why per arm (t: used, f:SLUG: refused); pinned by test/corpus/run.py, rewritten by scripts/run/corpus.sh --update; a node ~ leaves a cost-borderline case unpinned (rows are still compared), --update keeps it
 agg_count_star	Sift Aggregate	single:t
 agg_basic_five	-	single:f:cost
 agg_filter_clause	Sift Aggregate	single:t

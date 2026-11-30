@@ -18,14 +18,14 @@ else HARNESS=(); fi
 "$S/pgtest.sh" initdb-template "$SIFT_INITDB_TEMPLATE" || { failed=1; exit 1; }
 env -u LANGUAGE -u LC_ALL LC_MESSAGES=C initdb --no-sync -D "$INITDB_TEMPLATE" -A trust >/dev/null || { failed=1; exit 1; }
 step build build env ${PREBUILT:+SIFT_PREBUILT_ROOT="$PREBUILT"} "$S/pgtest.sh" install || { cat "$LOG/build.log"; failed=1; exit 1; }
-step simd-level simd-level "$S/simd_level.sh" || cat "$LOG/simd-level.log"
-# the 8-page flavour (scripts/scaling-gate.sh) is a second full build of the library, 1.1 trillion instructions: built once here, beside the lanes (the build stage of the workflow stages it,
+step simd-level simd-level "$S/build/simd-level.sh" || cat "$LOG/simd-level.log"
+# the 8-page flavour (scripts/run/scaling-gate.sh) is a second full build of the library, 1.1 trillion instructions: built once here, beside the lanes (the build stage of the workflow stages it,
 # SIFT_SB_DIR), not inside the first test that asks for it; a test that starts before it is done waits for it on the lock of scaling-gate.sh
 if (( PG_MAJOR >= 18 )); then
 	for f in $(grep -rl --include='*.sh' 'scaling-gate\.sh' "$REPO/test/t"); do
 		f=${f#"$REPO/test/t/"}
 		[[ " ${J_ID[*]} " == *" tap-shell-${f%.sh} "* ]] || continue
-		step sb-flavour sb-flavour "$S/scaling-gate.sh" build &
+		step sb-flavour sb-flavour "$S/run/scaling-gate.sh" build &
 		sbflavour=$!
 		break
 	done
@@ -40,6 +40,6 @@ wait "${pids[@]}" ${lint:-} ${spantest:-}
 [[ -z ${sbflavour:-} ]] || wait "$sbflavour" || { cat "$LOG/sb-flavour.log"; failed=1; }
 # exclusive jobs run after the lane clusters have stopped
 for id in "${J_ID[@]}"; do [[ -v J_AFTER[$id] ]] || continue; if run_job "$id"; then tidy "$id"; else shed "$id"; fi; done
-step leakcheck leakcheck "$S/leakcheck.sh" scan "$BASE"
+step leakcheck leakcheck "$S/mem/leakcheck.sh" scan "$BASE"
 # reports and uploads, never fails the run: the memory slope tests are the gates
-[[ -z ${SIFT_MEMCENSUS:-} ]] || step mem-report mem-report bash -c 'python3 -I "$0/mem-report.py" report "$1" ${SIFT_MEMREPORT_BASELINE:+--baseline "$SIFT_MEMREPORT_BASELINE"} --out "$1/report.md" --json "$1/report.json" || true' "$S" "$SIFT_MEMCENSUS_DIR"
+[[ -z ${SIFT_MEMCENSUS:-} ]] || step mem-report mem-report bash -c 'python3 -I "$0/mem/report.py" report "$1" ${SIFT_MEMREPORT_BASELINE:+--baseline "$SIFT_MEMREPORT_BASELINE"} --out "$1/report.md" --json "$1/report.json" || true' "$S" "$SIFT_MEMCENSUS_DIR"

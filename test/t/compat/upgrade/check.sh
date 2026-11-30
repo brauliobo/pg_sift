@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The upgrade preflight of 6.0 (sift.upgrade_check, scripts/upgrade-check.sh): ok for what needs nothing, info for what is optional (a relation of Format Major 1, an option 6.0 no
+# The upgrade preflight of 6.0 (sift.upgrade_check, scripts/compat/upgrade.sh): ok for what needs nothing, info for what is optional (a relation of Format Major 1, an option 6.0 no
 # longer documents), warn for what to look at (an extension older than the library, the test extension), blocker for what stops the update (a removed setting, a view that depends
 # on a function 6.0 recreates, an index the library refuses). --to RELEASE names what an older release cannot read: a relation of Format 2.0. The check leaves nothing behind.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -9,7 +9,7 @@ REPO=${SIFT_REPO:?}
 q() { local db=$1; shift; PGOPTIONS="-c client_min_messages=warning ${QO:-}" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(dir uc)/sock" -p "$(port uc)" -U postgres -d "$db" "${@/#/--command=}"; }
 f1() { QO="-c sift.test_create_format1=on" q "$@"; }
 # uc [options] DATABASE...: the preflight against the node (exit status 0, 1 blocker, 2 not checked)
-uc() { PGHOST=$(dir uc)/sock PGPORT=$(port uc) PGUSER=postgres "$REPO/scripts/upgrade-check.sh" "$@" 2>/dev/null; }
+uc() { PGHOST=$(dir uc)/sock PGPORT=$(port uc) PGUSER=postgres "$REPO/scripts/compat/upgrade.sh" "$@" 2>/dev/null; }
 # row OUTPUT STATUS OBJECT: the finding lines of an object with that status
 row() { awk -v s="$2" -v o="$3" '$1 == s && $2 == o' <<<"$1"; }
 findings() { grep -c -E "^($2)" <<<"$1"; }

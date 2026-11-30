@@ -4,7 +4,7 @@
     python3 -I bench/steps/scope_stock_tables.py render [--results FILE] [--root DIR]   rewrite the generated blocks of docs/benchmarks/scopes.md
     python3 -I bench/steps/scope_stock_tables.py report [FILE]                          print every table (the full set, all arms and tenants)
 
-No figure of those pages is typed: a block is a function of the results file, and scripts/gen-docs.py --check fails when a block differs from it. The file is
+No figure of those pages is typed: a block is a function of the results file, and scripts/gen/docs.py --check fails when a block differs from it. The file is
 the format of steps/resultfile.py (`# key: value` lines, then version, case, arm, metric, value, min, max, n, load, note); a cell of a read is the case `tTENANT:CLASS`
 with the metrics warm_ms, warm_minstr, warm_hit, cold_ms, cold_minstr, cold_hit, cold_read and md5_equal. A rival wins a cell when it is faster than the scope index
 by more than 0.1 ms and by more than 10%; within either margin the cell is a tie.

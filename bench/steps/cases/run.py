@@ -183,8 +183,8 @@ def cmd_run(args):
         lines, ok = budget.check(args.budget, results)
         print('\n'.join(lines))
         failed += [] if ok else ['a case is over its instruction ceiling (%s)' % args.budget]
-    if args.docs and not failed:   # docs/results/cases*.tsv is written: the blocks and charts that quote it are rendered by scripts/gen-docs.py
-        subprocess.run([sys.executable, '-I', os.path.join(REPO, 'scripts', 'gen-docs.py')], check=True, cwd=REPO)
+    if args.docs and not failed:   # docs/results/cases*.tsv is written: the blocks and charts that quote it are rendered by scripts/gen/docs.py
+        subprocess.run([sys.executable, '-I', os.path.join(REPO, 'scripts', 'gen', 'docs.py')], check=True, cwd=REPO)
     return 1 if failed else 0
 
 

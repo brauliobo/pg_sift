@@ -52,23 +52,23 @@ sub format_of { my ($node, $rel, $db) = @_; return sql($node, "SELECT major || '
 
 sub pg_major { return (pgc('version') =~ /(\d+)/)[0] }
 
-# The staged root of the v5.1.0 build (scripts/build-v510-fixture.sh), or undef and the reason
+# The staged root of the v5.1.0 build (scripts/compat/v510-fixture.sh), or undef and the reason
 sub v510_root
 {
 	my $root  = $ENV{SIFT_V510_LIBDIR} || '/tmp/sift-v510-lib';
-	my $build = ($ENV{SIFT_REPO} || "$FindBin::RealBin/../..") . '/scripts/build-v510-fixture.sh';
+	my $build = ($ENV{SIFT_REPO} || "$FindBin::RealBin/../..") . '/scripts/compat/v510-fixture.sh';
 	if ($ENV{SIFT_V510_BUILD} && -x $build)
 	{
 		system($build, $root) == 0 or return (undef, "the build of v5.1.0 failed ($build)");
 	}
-	return (undef, "no v5.1.0 library in $root: run scripts/build-v510-fixture.sh (SIFT_V510_LIBDIR names another root, SIFT_V510_BUILD=1 builds it here)")
+	return (undef, "no v5.1.0 library in $root: run scripts/compat/v510-fixture.sh (SIFT_V510_LIBDIR names another root, SIFT_V510_BUILD=1 builds it here)")
 		unless -f "$root/.fixture";
 	open my $fh, '<', "$root/.fixture" or die "$root/.fixture: $!";
 	my $stamp = <$fh>;
 	close $fh;
 	chomp $stamp;
 	my $major = pg_major();
-	return (undef, "$root holds a v5.1.0 build for another PostgreSQL major ($stamp, this server is $major): rebuild it with scripts/build-v510-fixture.sh --force")
+	return (undef, "$root holds a v5.1.0 build for another PostgreSQL major ($stamp, this server is $major): rebuild it with scripts/compat/v510-fixture.sh --force")
 		unless $stamp =~ /\bpg$major$/;
 	return ($root, undef);
 }

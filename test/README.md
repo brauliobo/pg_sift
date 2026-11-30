@@ -12,7 +12,7 @@ With test names, one pg_regress run covers all of them. A crashed backend stops 
 | `col/` | the column index differential harness: the same statements with the index on and off, rows compared |
 | `fuzz/` | the differential fuzzer |
 | `plan/` | planning and execution budgets per statement family |
-| `corpus/` | the corpus gate: 174 statements in a new backend each, sift off against on, the plan slug of each pinned (`scripts/corpus.sh`) |
+| `corpus/` | the corpus gate: 174 statements in a new backend each, sift off against on, the plan slug of each pinned (`scripts/run/corpus.sh`) |
 | `matrix/` | data-type matrix |
 | `fixtures/` | binary fixtures of old on-disk formats |
 
@@ -27,7 +27,7 @@ A test proves its invariant at the smallest deterministic scale that crosses eve
 | `SLOW_REGRESS` (`scripts/ci/weights.sh`) | the list shrinks and never grows: a slow test is made small, not listed | `test-budget` |
 | `t/` | a PR run of a script takes at most 15 s through `knob` of `lib/common.bash`; multi-seed and soak loops run in the full tier only; a state is awaited with `wait_for` (shell) or `poll_query_until` (perl), never with a `sleep` of half a second or more | `tap-sleeps` |
 
-`scripts/test-budget.allow` and `scripts/tap-sleeps.allow` list the sites that exist today with their count. A count only goes down: a new site, a count that grew and a row whose site was fixed (delete it, or lower the count) fail the check. Fix a site by scaling it down, not by listing it.
+`scripts/check/test-budget.allow` and `scripts/check/tap-sleeps.allow` list the sites that exist today with their count. A count only goes down: a new site, a count that grew and a row whose site was fixed (delete it, or lower the count) fail the check. Fix a site by scaling it down, not by listing it.
 
 Verification scripts for the sanitizer flavours follow the same budget:
 
@@ -59,18 +59,18 @@ A name says what a column or key *is* (its type and role), never where it came f
 
 The column index decides on some names (`updated_at`, a `_count` suffix, an `_id` suffix: the index cuts by key columns picked by it); keep those suffixes where a test depends on them.
 
-`scripts/check-neutral.sh` (the `neutral` step of `scripts/lint.sh`) fails a change that brings back a name this vocabulary replaced. The list of replaced names is not in
+`scripts/check/neutral.sh` (the `neutral` step of `scripts/lint.sh`) fails a change that brings back a name this vocabulary replaced. The list of replaced names is not in
 the repository: the check reads it from `NEUTRAL_VOCAB_FILE` (a file) or `NEUTRAL_VOCAB` (the text of a CI secret); without it only the structural rules run and the check
-passes. `scripts/apply-rename.sh DIR` rewrites a tree to the vocabulary with the same private list (`--check` only lists the files that still need it).
+passes. `scripts/check/apply-rename.py DIR` rewrites a tree to the vocabulary with the same private list (`--check` only lists the files that still need it).
 
 ## Private overlay
 
 Tests and data that are not part of this repository run from a directory of the maintainer's, laid over the work tree:
 
 ```
-SIFT_PRIVATE_TESTS=~/private-tests scripts/private-overlay.sh sync    # copies its files to the same paths and keeps them out of git
+SIFT_PRIVATE_TESTS=~/private-tests scripts/run/private-overlay.sh sync    # copies its files to the same paths and keeps them out of git
 scripts/pgtest.sh regress ...                                         # the overlaid tests are part of the run (the Makefile takes every test/sql/*.sql)
-scripts/private-overlay.sh clean
+scripts/run/private-overlay.sh clean
 ```
 
 Without `SIFT_PRIVATE_TESTS` the sync does nothing and succeeds; CI has no overlay and never depends on one.

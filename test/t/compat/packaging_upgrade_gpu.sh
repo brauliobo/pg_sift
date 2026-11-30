@@ -7,13 +7,13 @@
 REPO=${SIFT_REPO:?}
 q() { local db=$1; shift; PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock pk)" -p "$(port pk)" -U postgres -d "$db" "${@/#/--command=}"; }
 smoke() { psql -X -q -v ON_ERROR_STOP=1 -v from="$2" -v to=6.0 -h "$(node_sock pk)" -p "$(port pk)" -U postgres -d "$1" -f "$REPO/packaging/smoke.sql" 2>&1; }
-uc() { PGHOST=$(node_sock pk) PGPORT=$(port pk) PGUSER=postgres "$REPO/scripts/upgrade-check.sh" "$@" 2>/dev/null; }
+uc() { PGHOST=$(node_sock pk) PGPORT=$(port pk) PGUSER=postgres "$REPO/scripts/compat/upgrade.sh" "$@" 2>/dev/null; }
 
 plan 22
 
 # make -jN: the generated scripts have one recipe, not one for each of them
 out=$(make -C "$REPO" -n -B -j8 update-sql 2>&1)
-check "make -j8 update-sql runs the builder of the SQL parts once" test "$(grep -c 'scripts/sql-parts.sh build' <<<"$out")" == 1
+check "make -j8 update-sql runs the builder of the SQL parts once" test "$(grep -c 'scripts/build/sql-parts.sh build' <<<"$out")" == 1
 
 # the flags of the code generation follow the compiler PGXS names: a compiler that targets aarch64 gets the Arm baseline whatever the host is
 cc=$TAPDIR/cc-aarch64
@@ -24,7 +24,7 @@ out=$(printf '$(info ISA=$(SIFT_BASE_ISA))\n' | make -C "$REPO" -s -n -f Makefil
 check "the baseline of the code generation is the one of the compiler's target" test "$out" == "-march=armv8-a -mtune=generic"
 rm -f "$cc"
 
-# every package recipe installs python3: scripts/sql-parts.sh needs it to build the update scripts
+# every package recipe installs python3: scripts/build/sql-parts.sh needs it to build the update scripts
 for f in packaging/docker/Dockerfile packaging/debian/control packaging/container.sh packaging/pg_sift.spec packaging/PKGBUILD packaging/pgxman.yaml; do
 	check "$f installs python3" grep -q -E '\bpython3?\b' "$REPO/$f"
 done

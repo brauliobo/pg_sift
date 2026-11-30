@@ -2,7 +2,7 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # A column merge holds a bounded amount of memory whatever the rows it merges, in exact bytes per memory context (scopes col_merge, col_merge_window, col_writer_spool,
 # col_writer_order of core/membudget.h, and the kinds of context of the tree of col_merge, sift._test_mem_kinds()), at three saturated row steps in each mode, six promoted inputs and
-# the one the build wrote (seven inputs). The 8-page-superblock flavour of scripts/scaling-gate.sh holds a few thousand units in the steps, and sift.test_limits lowers the three
+# the one the build wrote (seven inputs). The 8-page-superblock flavour of scripts/run/scaling-gate.sh holds a few thousand units in the steps, and sift.test_limits lowers the three
 # floors that hide the budgets at small sizes (writer_min_budget, window_min_bytes, part_min_kb, eset_rows of core/limits.h: lowered together, a writer that cuts at its budget leaves
 # segments the partition rule would merge again) at maintenance_work_mem 1 MB, the least:
 #   n = inputs, U = SIFT_SB_PAGES * MaxHeapTuplesPerPage rows of a unit, R = bytes a decoded row of the batches holds (RB), F = the writer's budget (writer_min_budget), mwm = 1 MB
@@ -26,7 +26,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}
 
-root=$("$REPO/scripts/scaling-gate.sh" build 2>/dev/null)
+root=$("$REPO/scripts/run/scaling-gate.sh" build 2>/dev/null)
 rc=$?
 if ((rc == 77)); then echo '1..0 # SKIP the 8-page flavour needs PostgreSQL 18'; exit 0; fi
 ((rc == 0)) || { echo '1..1'; echo 'not ok 1 - build of the 8-page flavour'; exit 1; }

@@ -102,7 +102,7 @@ if (( PG_MAJOR >= 18 )); then
 		"SELECT default_version FROM pg_available_extensions WHERE name = 'pg_sift'")" == "$EXT"
 	check "the library loads through dynamic_library_path" test "$(vq life src \
 		"SELECT count(*) FROM pg_get_loaded_modules() WHERE module_name = 'pg_sift'")" == 1
-	check "the module version names the release and the commit (scripts/build-id.sh)" test "$(vq life src \
+	check "the module version names the release and the commit (scripts/build/id.sh)" test "$(vq life src \
 		"SELECT count(*) FROM pg_get_loaded_modules() WHERE module_name = 'pg_sift' AND version ~ '^[0-9]+\.[0-9]+[^+]*\+[0-9a-f]{7,}\$'")" == 1
 	check "without the path the extension is not found" test "$(q life postgres "SET extension_control_path = '/nonexistent'" \
 		"SELECT count(*) FROM pg_available_extensions WHERE name = 'pg_sift'")" == 0
@@ -165,7 +165,7 @@ if (( PG_MAJOR >= 18 )); then
 	q life fresh32 "$PATHSET" "CREATE EXTENSION pg_sift VERSION '3.2'" >/dev/null
 	check "a fresh $EXT install prints nothing about a REINDEX" test -z "$(LC_ALL=C q life freshext "CREATE EXTENSION pg_sift" 2>&1)"
 	check "3.0 updated to $EXT has the objects of a fresh $EXT install" test "$(q life upg "$MEMBERS")" == "$(q life freshext "$MEMBERS")"
-	# a fresh install is one script, built from the chain (scripts/sql-parts.sh), and the preflight is installed beside the scripts
+	# a fresh install is one script, built from the chain (scripts/build/sql-parts.sh), and the preflight is installed beside the scripts
 	check "a fresh $EXT install is the one script of its minor" test -f "$SHAREDIR/extension/pg_sift--$(sed 's/^\([0-9]*[.][0-9]*\).*/\1/' <<<"$EXT").sql"
 	check "the preflight for an update that is not made yet is installed beside the scripts" test -f "$SHAREDIR/extension/pg_sift_upgrade_check.sql"
 	check "sift.upgrade_check() answers in a fresh install and after the update from 3.0" test "$(q life freshext "SELECT status FROM sift.upgrade_check() WHERE kind = 'version'")/$(q life upg \

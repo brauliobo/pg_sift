@@ -11,7 +11,7 @@ REF_ENGINES=$(awk -F'\t' '!/^#/ && NF && $7 != "-" {print $7}' "$BENCH/engines.t
 PAIR_ENGINES=$(awk -F'\t' -v refs=" $REF_ENGINES " '!/^#/ && NF && $8 != "analytic" && ($7 != "-" || index(refs, " " $1 " ")) {printf "%s%s", sep, $1; sep = " "}' "$BENCH/engines.tsv")   # engines and references
 SUITE_ENGINES=$(awk -F'\t' -v refs=" $REF_ENGINES " '!/^#/ && NF && $8 != "analytic" && !index(refs, " " $1 " ") {printf "%s%s", sep, $1; sep = " "}' "$BENCH/engines.tsv")   # every engine but the references
 REPO=$(dirname "$BENCH")
-. "$REPO/scripts/quiet.sh"                   # quiet_wait, quiet_batch, quiet_report: host noise by pressure stall information
+. "$REPO/scripts/bench/quiet.sh"                   # quiet_wait, quiet_batch, quiet_report: host noise by pressure stall information
 . "$BENCH/versions.env"
 . "$BENCH/presets.env"                       # the dataset ladder: smoke, quick, standard, full
 command -v pg_config >/dev/null && PATH=$(pg_config --bindir):$PATH   # Debian keeps the server tools off PATH
@@ -307,11 +307,11 @@ pg_mount() { # IMAGE: the directory the image declares for its data (the officia
   [[ -n $d ]] || die "the image $1 declares no volume for its data"
   echo "$d"
 }
-# sift_image TAG BASE: the image TAG, the official PostgreSQL image BASE plus pg_sift built from the tracked files of this checkout (as scripts/replication.sh); built again only when they changed
+# sift_image TAG BASE: the image TAG, the official PostgreSQL image BASE plus pg_sift built from the tracked files of this checkout (as scripts/run/replication.sh); built again only when they changed
 sift_image() {
   local ctx key
   ctx=$(scratch store-image)
-  (cd "$REPO" && git ls-files -z Makefile pg_sift.control 'sql/pg_sift--*.sql' src scripts/harden.mk | tar --null -T - -cf -) | tar -xf - -C "$ctx"
+  (cd "$REPO" && git ls-files -z Makefile pg_sift.control 'sql/pg_sift--*.sql' src scripts/build/harden.mk | tar --null -T - -cf -) | tar -xf - -C "$ctx"
   key=$(tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C "$ctx" . | sha256sum | cut -c1-12)
   if [[ $(docker image inspect -f '{{index .Config.Labels "sift-store-key"}}' "$1" 2>/dev/null) == "$key" ]]; then log "image $1 is up to date"; rm -rf "$ctx"; return; fi
   pull_missing "$2"
@@ -328,7 +328,7 @@ EOF
 }
 fingerprint() { python3 -I "$STEPS/benchlib.py" fingerprint --id; }              # the host: CPU, threads, memory, kernel, docker, governor (steps/benchlib.py)
 code_key() { # what a result depends on besides the host: the pg_sift sources under test and the harness (scripts, SQL, adapters, pins; not the documentation)
-  { git -C "$REPO" ls-files -z Makefile pg_sift.control 'sql/pg_sift--*.sql' src scripts/harden.mk | (cd "$REPO" && xargs -0 sha256sum)
+  { git -C "$REPO" ls-files -z Makefile pg_sift.control 'sql/pg_sift--*.sql' src scripts/build/harden.mk | (cd "$REPO" && xargs -0 sha256sum)
     git -C "$REPO" ls-files -z --cached --others --exclude-standard -- bench ':(exclude)*.md' ':(exclude)bench/out' ':(exclude)*__pycache__*' | (cd "$REPO" && xargs -0 sha256sum); } | sha256sum | cut -c1-16
 }
 

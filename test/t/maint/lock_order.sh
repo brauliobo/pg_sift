@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tap: pooled
 # DROP TABLE beside a maintenance worker (the race between the lock order of the statements, table first and then its indexes, and a worker that opens an index
-# for the table): an injection point stops the worker without a sleep (PostgreSQL built with --enable-injection-points: scripts/pg-assert.sh --inject), under
+# for the table): an injection point stops the worker without a sleep (PostgreSQL built with --enable-injection-points: scripts/build/pg-assert.sh --inject), under
 # sift.async_maintenance = on, the one switch of the background maintenance of 6.0 (sift.col_auto_merge is gone):
 #   Format 2.0 (sift_col): the unified worker of src/core/maint/sched_pg.c, points sift-maint-f2-{before,after}-table-lock of sift_maint_open
 #   Format 1.7 (BM25 sift): the worker of src/core/maint/maint.c, points sift-maint-{before,after}-table-lock of open_index_table_first
@@ -10,7 +10,7 @@
 # Both beside the assertions of the lock order (Assert in sift_try_open_index and sift_maint_open).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # SKIP PostgreSQL without injection points (scripts/pg-assert.sh --inject)"; exit 0; }
+pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # SKIP PostgreSQL without injection points (scripts/build/pg-assert.sh --inject)"; exit 0; }
 # 17 names the wait of a point differently
 ((PG_MAJOR >= 18)) || { echo "1..0 # SKIP the wait of an injection point is named from PostgreSQL 18"; exit 0; }
 

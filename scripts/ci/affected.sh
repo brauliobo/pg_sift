@@ -1,12 +1,12 @@
 # shellcheck shell=bash
 # The files a change touched, mapped to the jobs it can break: `affected`, `--areas-regex`, the focus tokens and the assertions family.
-# The CI workflow and `affected` share scripts/areas.tsv through it; it never starts a suite. Sourced by scripts/ci.sh; not a script of its own.
-# ---------- scripts/areas.tsv: the files a change touched -> the jobs it can break (the CI workflow and `affected` share it)
-source "$REPO/scripts/areas.sh"
+# The CI workflow and `affected` share scripts/ci/areas.tsv through it; it never starts a suite. Sourced by scripts/ci.sh; not a script of its own.
+# ---------- scripts/ci/areas.tsv: the files a change touched -> the jobs it can break (the CI workflow and `affected` share it)
+source "$REPO/scripts/ci/areas.sh"
 source "$REPO/scripts/ci/focus.sh"
 # tests DIR SUFFIX: the names of the files test/DIR/**/*SUFFIX (the path under test/DIR without the suffix), in byte order; the jobs, the weights and `affected` name tests so
 tests() { (cd "$REPO/test/$1" && find . -name "*$2" | sed "s|^\./||; s|$2\$||" | LC_ALL=C sort); }
-areas_load "$REPO/scripts/areas.tsv"
+areas_load "$REPO/scripts/ci/areas.tsv"
 # Static map API, also used by parity fixtures; never starts a suite.
 if [[ $MODE == --areas-regex ]]; then
 	areas_load "$2"
@@ -15,16 +15,16 @@ if [[ $MODE == --areas-regex ]]; then
 fi
 # --github prints the outputs of the workflow: jobs (the regex), the flags of its other jobs, nshards (a long queue is cut in three), full (it is all of it)
 # focus_regex TOKEN...: the jobs of `affected --focus`. A token is FILE or FILE:FUNCTION (FUNCTION * : a change outside any function); the regression tests that
-# execute the function (scripts/focus/NAME.tsv, made by scripts/focus-gen.sh), the tests of the area for a function every test executes (the =hot row) and for a
-# change outside functions, scripts/areas.tsv as ever for the other files. A function no row has is new or run by no test: its callers are the other tokens.
+# execute the function (scripts/focus/NAME.tsv, made by scripts/ci/focus-gen.sh), the tests of the area for a function every test executes (the =hot row) and for a
+# change outside functions, scripts/ci/areas.tsv as ever for the other files. A function no row has is new or run by no test: its callers are the other tokens.
 focus_regex() {
 	local t f rest=() star=() sel names extra
-	# a file that was split into a folder (scripts/moved-sources.tsv: NEWFOLDER/ OLDFILE FUNCTION-PREFIX): the rows of the table that were made for the old file name its functions
+	# a file that was split into a folder (scripts/ci/moved-sources.tsv: NEWFOLDER/ OLDFILE FUNCTION-PREFIX): the rows of the table that were made for the old file name its functions
 	# still, with the prefix a static got when a second file of the folder began to call it; a token of the new files is also a token of the old one
 	extra=$(awk -F'\t' -v toks="$*" '/^#/ || NF < 2 { next } { m[++k] = $0 } END { n = split(toks, a, " ")
 		for (i = 1; i <= n; i++) { f = a[i]; fn = ""; if (index(f, ":")) { fn = substr(f, index(f, ":") + 1); f = substr(f, 1, index(f, ":") - 1) }
 			for (j = 1; j <= k; j++) { split(m[j], r, "\t"); if (index(f, r[1]) == 1) {
-				print (fn == "" ? r[2] : r[2] ":" fn); if (fn != "" && r[3] != "" && index(fn, r[3]) == 1) print r[2] ":" substr(fn, length(r[3]) + 1) } } } }' "$REPO/scripts/moved-sources.tsv" 2>/dev/null)
+				print (fn == "" ? r[2] : r[2] ":" fn); if (fn != "" && r[3] != "" && index(fn, r[3]) == 1) print r[2] ":" substr(fn, length(r[3]) + 1) } } } }' "$REPO/scripts/ci/moved-sources.tsv" 2>/dev/null)
 	set -- "$@" $extra
 	for t; do
 		f=${t%%:*}
@@ -107,16 +107,16 @@ if [[ $MODE == affected ]]; then
 	for f in ${FILES[@]+"${FILES[@]}"}; do
 		if [[ $f =~ ^test/t/(.+)\.(pl|sh)$ ]]; then FAST+="|^tap(-shell)?-${BASH_REMATCH[1]}\$"
 		elif [[ $f == test/isolation/* ]]; then FAST+='|^isolation-[0-9]+$'
-		elif [[ $f == bench/scaling/* || $f == scripts/scaling-gate.sh ]]; then FAST+='|^tap-shell-core/scaling_slope$'
+		elif [[ $f == bench/scaling/* || $f == scripts/run/scaling-gate.sh ]]; then FAST+='|^tap-shell-core/scaling_slope$'
 		elif [[ $f == test/col/* ]]; then FAST+="|^difftest-col|${GROUP[plan_gate]}"
 		elif [[ $f == test/fuzz/diff* ]]; then FAST+='|^difftest-fuzz(-tbl)?(-[12])?$'
 		elif [[ $f == test/fuzz/txn* ]]; then FAST+='|^difftest-txn(-shapes)?$'
 		elif [[ $f == test/fuzz/bm25* ]]; then FAST+='|^difftest-bm25$'
 		elif [[ $f == test/fuzz/shapes_matrix* || $f == test/fuzz/surface_sweep* ]]; then FAST+='|^shapes-(matrix|surface)$'
-		elif [[ $f == test/plan/* || $f == scripts/plangate.sh ]]; then FAST+="|${GROUP[plan_gate]}"
+		elif [[ $f == test/plan/* || $f == scripts/run/plangate.sh ]]; then FAST+="|${GROUP[plan_gate]}"
 		elif [[ $f == src/agg/* || $f == src/col/* ]]; then FAST+='|^plan-gate(-table)?$'; fi
 	done
-	# a pull request builds its fast tier only when a job it can run is picked: scripts/areas.tsv may pick one of the rest, and no job selected is an error of the run
+	# a pull request builds its fast tier only when a job it can run is picked: scripts/ci/areas.tsv may pick one of the rest, and no job selected is an error of the run
 	fastpg=false
 	for id in "${PICK[@]}"; do [[ $id =~ $FAST && ( $id == installcheck-batch* || $id =~ $FASTRE ) ]] && fastpg=true; done
 	case $OUT in
@@ -137,7 +137,7 @@ if [[ $MODE == affected ]]; then
 			echo "formula=$([[ $BASE == all || " ${FILES[*]-} " == *' Formula/pg_sift.rb '* ]] && echo true || echo false)"
 			echo "nshards=$( (( ${#PICK[@]} >= ${SIFT_CI_SHARD_MIN:-40} )) && echo 3 || echo 1)"
 			echo "full=$( (( ${#PICK[@]} == ${#JOBS_ALL[@]} )) && [[ $(flag sqlite)$(flag mariadb)$(flag replication) == truetruetrue ]] && echo true || echo false)" ;;
-		pick) "$REPO/scripts/check-neutral.sh" || exit 1   # a change of any file: the wording guard is not a job of the map
+		pick) "$REPO/scripts/check/neutral.sh" || exit 1   # a change of any file: the wording guard is not a job of the map
 			(( ${#PICK[@]} )) || { echo "nothing to run: the diff touches no job"; exit 0; }
 			echo "ci: ${#PICK[@]} of ${#JOBS_ALL[@]} jobs" >&2
 			SIFT_CI_AFFECTED=$RE exec "$0" quick ;;

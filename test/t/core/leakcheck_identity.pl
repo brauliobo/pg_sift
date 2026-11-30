@@ -11,7 +11,7 @@ use Test::More;
 my $node = sift_node('leak_identity');
 $node->start;
 my $user = $node->safe_psql('postgres', 'SELECT current_user');
-my $gate = "$ENV{SIFT_REPO}/scripts/leakcheck.sh";
+my $gate = "$ENV{SIFT_REPO}/scripts/mem/leakcheck.sh";
 my $scratch = $node->data_dir . '/gate';
 mkdir $scratch or die "mkdir $scratch: $!";
 

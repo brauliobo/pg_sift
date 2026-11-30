@@ -19,7 +19,7 @@ Reads PGHOST, PGPORT, PGUSER, PGDATABASE like psql; needs Linux (/proc) and an i
 import importlib.util, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-spec = importlib.util.spec_from_file_location("mem_slope", os.path.join(HERE, "..", "scripts", "mem-slope.py"))
+spec = importlib.util.spec_from_file_location("mem_slope", os.path.join(HERE, "..", "scripts", "mem", "slope.py"))
 ms = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ms)
 

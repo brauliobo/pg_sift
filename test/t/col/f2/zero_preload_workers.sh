@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # The background maintenance without shared_preload_libraries (EXT-11, spec 26 section 3.1): the table of the queue is made in the dynamic shared memory registry by the first
 # backend that needs it, and the backend that enqueues a request starts the dynamic worker itself; there is no launcher. An injection point (PostgreSQL built with
-# --enable-injection-points: scripts/pg-assert.sh --inject) holds the worker, so nothing here depends on timing:
+# --enable-injection-points: scripts/build/pg-assert.sh --inject) holds the worker, so nothing here depends on timing:
 #   a worker starts and holds a slot (sift.maint_pacer) and a claim (sift.maint_queue); terminating it gives both back and the request waits in the queue;
 #   the next trigger starts a new worker that drains the queue, and it leaves after its idle naps with no slot held;
 #   with no worker slot to spare (max_worker_processes = 2) nothing fails: the request waits, sift.maintain() runs a step in the session, the server stays up.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # SKIP PostgreSQL without injection points (scripts/pg-assert.sh --inject)"; exit 0; }
+pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # SKIP PostgreSQL without injection points (scripts/build/pg-assert.sh --inject)"; exit 0; }
 ((PG_MAJOR >= 18)) || { echo "1..0 # SKIP the wait of an injection point is named from PostgreSQL 18"; exit 0; }
 
 POINT=sift-maint-f2-after-table-lock

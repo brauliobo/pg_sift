@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The exact basis of the memory slope gate (scripts/mem-slope.py, BASIS column of test/mem/slope.tsv): a row on the exact basis passes or fails on the bytes the memory scopes
+# The exact basis of the memory slope gate (scripts/mem/slope.py, BASIS column of test/mem/slope.tsv): a row on the exact basis passes or fails on the bytes the memory scopes
 # of sift counted (sift._test_mem_highwater()), whatever the resident gauge reads. The merge of the gate's table holds the string dictionary of its partition writer, a slope of tens of
 # bytes a row: its row recorded at exact + max(2 B/row, 15%) passes, the same case with a ceiling lower by that allowance (a leak that outgrew its record) fails, and so does it
 # under the clean ceiling; an update that holds nothing stays on its clean ceiling. Every ceiling is derived from the exact slope this run measured, no timer and no sampler decides.
@@ -20,12 +20,12 @@ sift.async_maintenance = off"
 node_start mx || bail "start failed"
 sql mx "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension failed"
 
-slope() { PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres PGDATABASE=postgres MEM_SLOPE_RUNS=1 MEM_SLOPE_TSV="$1" python3 -I "$REPO/scripts/mem-slope.py" run --rows 30000 2>"$(dir mx)/slope.err"; }
+slope() { PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres PGDATABASE=postgres MEM_SLOPE_RUNS=1 MEM_SLOPE_TSV="$1" python3 -I "$REPO/scripts/mem/slope.py" run --rows 30000 2>"$(dir mx)/slope.err"; }
 row() { awk -F'\t' -v OFS='\t' -v src="$1" -v name="$2" -v ceiling="$3" -v basis="$4" -v status="$5" '$1 == src { $1 = name; $3 = ceiling; $4 = basis; $5 = status; print }' "$REPO/test/mem/slope.tsv"; }
 
 copies() { PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres PGDATABASE=postgres python3 -I -c "
 import importlib.util as u
-s = u.spec_from_file_location('ms', '$REPO/scripts/mem-slope.py'); m = u.module_from_spec(s); s.loader.exec_module(m)
+s = u.spec_from_file_location('ms', '$REPO/scripts/mem/slope.py'); m = u.module_from_spec(s); s.loader.exec_module(m)
 m.build_tables(30000)
 for i in range(3): m.copy_table(30000, True)"; }
 copies 2>"$(dir mx)/copies.err" || bail "the copies of the gate failed"

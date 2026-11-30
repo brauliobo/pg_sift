@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pg_upgrade of a cluster with sift, sift_col and sift_table objects, some of them in a tablespace: pg_upgrade --check, the upgrade, the answers,
-# sift.verify, sift.col_verify, the preflight of scripts/upgrade-check.sh, and writes, VACUUM and merges afterwards. From the previous major to this
+# sift.verify, sift.col_verify, the preflight of scripts/compat/upgrade.sh, and writes, VACUUM and merges afterwards. From the previous major to this
 # one when its binaries are installed (SIFT_PG_OLD_BIN, or the PGDG directory of the major before this one: PostgreSQL 17 to 18), with pg_sift built
 # for that major from a copy of this tree; otherwise to the same major in another data directory.
 #
@@ -261,7 +261,7 @@ check "sift.approx_count_distinct on the column index is what the normal plan gi
 	"$(q new postgres "SET sift.enable_agg = off" "SELECT sift.approx_count_distinct(id) || ':' || sift.approx_count_distinct(g) FROM facts")"
 check "column aggregates are identical and equal the normal plan" test "$(sed -n 2,3p <<<"$AFTER")" == "$(sed -n 2,3p <<<"$BEFORE")"
 check "the tables answer as before, by the scan and the normal plan" test "$(sed -n 4,7p <<<"$AFTER")" == "$(sed -n 4,7p <<<"$BEFORE")"
-preflight() { out=$(PGHOST="$(dir new)/sock" PGPORT="$(port new)" PGUSER=postgres "$REPO/scripts/upgrade-check.sh" "$@" postgres 2>&1); }
+preflight() { out=$(PGHOST="$(dir new)/sock" PGPORT="$(port new)" PGUSER=postgres "$REPO/scripts/compat/upgrade.sh" "$@" postgres 2>&1); }
 if [[ -z $OLD_REF ]]; then
 	check "the preflight finds nothing to fix" preflight --strict
 else

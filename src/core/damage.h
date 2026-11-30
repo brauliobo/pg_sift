@@ -3,7 +3,7 @@
  *
  * Bytes the format does not allow are raised through these macros and no other: ERRCODE_INDEX_CORRUPTED (XX002) for the structure of an index (pages,
  * directory, records), ERRCODE_DATA_CORRUPTED (XX001) for data a decoder cannot read. The raise site decides the class by calling its macro, never by the
- * SQLSTATE or the text of an error (scripts/check-damage.sh keeps the SQLSTATEs out of every other file).
+ * SQLSTATE or the text of an error (scripts/check/damage.sh keeps the SQLSTATEs out of every other file).
  *
  *   SIFT_DAMAGE_INDEX(index, errmsg(...), ...)   structure of the index in hand
  *   SIFT_DAMAGE_DATA(index, errmsg(...), ...)    data a decoder rejected; index is the Relation in hand, NULL for a decoder that has none: the index of the

@@ -5,7 +5,7 @@ A results file is `# title`, `# key: value` lines (the run: build, host, load, m
     version  case  arm  metric  value  min  max  n  load  note
 
 `case` is the point of the benchmark (a size, a query), `arm` what was measured there (a plan, a build, an engine), `metric` its unit's name
-(`ms`, `bytes`, `rows_per_s`, ...), `load` the 1-minute load average while it ran. The runners write the files through `write`; scripts/gen-docs.py only
+(`ms`, `bytes`, `rows_per_s`, ...), `load` the 1-minute load average while it ran. The runners write the files through `write`; scripts/gen/docs.py only
 reads them, so no number of a block is typed by hand. Block markers are `<!-- bench:NAME:begin ... -->` / `<!-- bench:NAME:end -->` (`replace_block`).
 """
 import csv

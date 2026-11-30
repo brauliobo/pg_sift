@@ -1,6 +1,6 @@
 -- Differential testing of sift against the SQL reference (test/sql/bm25/reference.sql):
 -- random corpora, random SiftQL queries, per-stage comparison, minimization.
--- Driven by scripts/difftest.sh; load after reference.sql (\set sift_ref_lib 1).
+-- Driven by scripts/run/difftest.sh; load after reference.sql (\set sift_ref_lib 1).
 --
 -- Settings: sift_diff.engine = sift | mutant:<name> (the reference with an
 -- injected bug, to prove the harness catches it), sift_diff.tbl, sift_diff.idx
@@ -702,7 +702,7 @@ END $$;
 -- Self-contained repro script for the current subset (diff_min)
 CREATE OR REPLACE FUNCTION sift_diff.repro(q text, stage text, k int, clean bool) RETURNS text LANGUAGE sql AS $$
 	SELECT format(E'-- sift differential failure: stage %s, engine %s, k %s, clean %s\n-- %s\n'
-		'-- Run with scripts/difftest.sh --repro FILE (loads the reference and harness).\n'
+		'-- Run with scripts/run/difftest.sh --repro FILE (loads the reference and harness).\n'
 		'CREATE TABLE repro (id int, body text, pad text) WITH (autovacuum_enabled = off);\n%s\n%s'
 		'SELECT set_config(''sift_diff.tbl'', ''repro'', false), set_config(''sift_diff.engine'', %L, false);\n'
 		'SELECT sift_ref.load(''repro'', ''body'');\nSELECT * FROM sift_diff.check(%L, %s, %L, %L);\n',

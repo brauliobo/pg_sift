@@ -32,11 +32,11 @@ CTX_KB = "SELECT coalesce(sum(total_bytes), 0) / 1024 FROM pg_backend_memory_con
 IN_CASE = "IN (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname LIKE 'load_case%')"
 SIFT_RELS = f"""SELECT c.oid FROM pg_class c JOIN pg_am a ON a.oid = c.relam WHERE a.amname IN ('sift', 'sift_col', 'sift_table')
   AND c.relkind IN ('r', 'i', 'm') AND c.oid {IN_CASE} ORDER BY 1"""
-LEAKCHECK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'leakcheck.sh')
+LEAKCHECK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'mem', 'leakcheck.sh')
 
 
 def leak_rules(path: str = LEAKCHECK) -> list:
-    """(regex, sample line) of every row of LEAK_RULES in scripts/leakcheck.sh: the load gate finds what the leak gate finds"""
+    """(regex, sample line) of every row of LEAK_RULES in scripts/mem/leakcheck.sh: the load gate finds what the leak gate finds"""
     with open(path) as f:
         rows = re.search(r'^LEAK_RULES=\(\n(.*?)^\)', f.read(), re.M | re.S).group(1)
     return [codecs.decode(r, 'unicode_escape').split('\t') for r in re.findall(r"^\s*\$'((?:[^'\\]|\\.)*)'$", rows, re.M)]

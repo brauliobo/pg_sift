@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tap: pooled
 # The memory of the serial CREATE INDEX of a sift_col index in exact bytes (scope col_build of core/membudget.h, sift._test_mem_highwater()), on the 8-page-superblock flavour
-# (scripts/scaling-gate.sh) so that a budget of a few MB fills on a few tens of thousands of rows. The floors of the budgets (sift.test_limits: build_serial_budget, writer_min_budget)
+# (scripts/run/scaling-gate.sh) so that a budget of a few MB fills on a few tens of thousands of rows. The floors of the budgets (sift.test_limits: build_serial_budget, writer_min_budget)
 # are lowered so that maintenance_work_mem is what cuts the runs and the segments, as it is on a table of hundreds of millions of rows at the default.
 #  - key_cut: the rows of a run are held up to half of maintenance_work_mem and the run is sorted and written beside them, so the scope holds 2.1 times its budget (a run) and the files of
 #    the ranges a table of many runs is split into (8.3 kB each, at most 512): bound = 1.2 * maintenance_work_mem + 6 MB, and the fitted per-row term over the steps that fill the budget stays under SLOPE_MAX
@@ -12,7 +12,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}
 
-root=$("$REPO/scripts/scaling-gate.sh" build 2>/dev/null)
+root=$("$REPO/scripts/run/scaling-gate.sh" build 2>/dev/null)
 rc=$?
 if ((rc == 77)); then echo '1..0 # SKIP the 8-page flavour needs PostgreSQL 18'; exit 0; fi
 ((rc == 0)) || { echo '1..1'; echo 'not ok 1 - build of the 8-page flavour'; exit 1; }

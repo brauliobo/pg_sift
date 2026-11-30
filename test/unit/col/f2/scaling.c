@@ -1,8 +1,6 @@
 /*
  * test/unit/col/f2/scaling.c - the algorithms of src/col/f2 that the O(N) work replaced, run on their own under ASan and UBSan: each is compared with a plain reference on
  * randomized input, and timed at N and 8N to show that the work does not grow with the square of N. The sources are included, so the functions tested are the ones of the library.
- *
- *   scripts/unit-scaling.sh   builds and runs it (and the rest of test/unit) under ASan
  */
 #define SIFT_S49_STANDALONE 1
 

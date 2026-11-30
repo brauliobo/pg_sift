@@ -30,11 +30,11 @@ refill() { sql tk "TRUNCATE st" "$(rows st 1 5001 "md5(($1 + i)::text)")" "VACUU
 sql tk "CREATE TABLE st (id int8, ts timestamp NOT NULL, v int, pad text) USING sift_table" "SELECT sift.set_tier_policy('st', 'file://$STORE.re', '30 days')" >/dev/null || bail "setup failed"
 refill 0
 OLD=$(find "$STORE.re" -name '*.siftpart')
-SUM=$("$SIFT_REPO/scripts/sha256.sh" "$OLD")
+SUM=$("$SIFT_REPO/scripts/build/sha256.sh" "$OLD")
 refill 7
 NEW=$(find "$STORE.re" -name '*.siftpart' ! -path "$OLD")
 check "after TRUNCATE the part moves to an object of another name" test -n "$NEW" -a "$NEW" != "$OLD"
-check "and the object of the table before it is as it was" test "$("$SIFT_REPO/scripts/sha256.sh" "$OLD")" == "$SUM"
+check "and the object of the table before it is as it was" test "$("$SIFT_REPO/scripts/build/sha256.sh" "$OLD")" == "$SUM"
 
 chunks() { find "$(dir tk)/data" -name '*.chk' | sort; }
 inodes() { local f; while IFS= read -r f; do [ -n "$f" ] && ls -i "$f" | awk '{print $1}'; done < <(chunks) | sort | tr '\n' ' '; }

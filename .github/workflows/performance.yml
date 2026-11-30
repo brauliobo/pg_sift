@@ -4,7 +4,7 @@ name: focused performance
 # release anchor. Not on pull requests: of 439 hosted measurements 12 % were inconclusive and 2 of the 6 regressions reported cleared on a rerun of the
 # same commit, so a pull request cannot wait for its verdict (its gate is scripts/perf). The nightly run compares with the commit of 24 hours before and
 # with the anchor, so that ten commits of 2 % do not pass one by one; a dispatch from a branch does the same.
-# A real run waits for a quiet host before every timed block (scripts/quiet.sh): dispatch it on a quiet runner (the runner input). A block timed on a busy
+# A real run waits for a quiet host before every timed block (scripts/bench/quiet.sh): dispatch it on a quiet runner (the runner input). A block timed on a busy
 # host is inconclusive. No scheduled run is enabled in this repository: dispatch the workflow to run it.
 on:
   workflow_dispatch:
@@ -92,14 +92,14 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
           printf 'Baseline: %s\nCandidate: %s\nTier: %s\n' "$baseline" "$CANDIDATE_SHA" "$TIER" >> "$ARTIFACTS/workflow-summary.md"
-          python3 scripts/test-perf-select.py 2>&1 | tee "$ARTIFACTS/selection-tests.log"
+          python3 scripts/test/perf-select.py 2>&1 | tee "$ARTIFACTS/selection-tests.log"
           python3 -m unittest discover -s bench/perf -p 'test_*.py' -v 2>&1 | tee "$ARTIFACTS/methodology-tests.log"
           python3 bench/steps/perf_gate.py --check-anchor-tsv bench/baselines/anchor-manifest.tsv | tee "$ARTIFACTS/anchor-manifest.log"
           if [[ -n "$ANCHOR_REF" ]]; then
             echo "anchor_sha=$(git rev-parse --verify "$ANCHOR_REF^{commit}")" >> "$GITHUB_OUTPUT"
             printf 'Anchor: %s\n' "$ANCHOR_REF" >> "$ARTIFACTS/workflow-summary.md"
           fi
-          python3 scripts/perf-select.py --baseline-ref "$baseline" --candidate-ref "$CANDIDATE_SHA" \
+          python3 scripts/perf/selector.py --baseline-ref "$baseline" --candidate-ref "$CANDIDATE_SHA" \
             --tier "$TIER" --output "$ARTIFACTS/selection.json" | tee -a "$GITHUB_OUTPUT"
           if [[ "$VERIFY_CONTROL" == true ]]; then
             echo 'run=true' >> "$GITHUB_OUTPUT"
@@ -119,11 +119,11 @@ jobs:
           finish_phase() { echo "dependencies $(( $(date +%s) - started ))" >> "$ARTIFACTS/workflow-phases.txt"; }
           trap finish_phase EXIT
           exec > >(tee "$ARTIFACTS/dependencies.log") 2>&1
-          scripts/pgdg-repo.sh
-          scripts/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev libicu-dev build-essential python3
+          scripts/build/pgdg-repo.sh
+          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev libicu-dev build-essential python3
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
 
-      # The pinned anchor changes on a release, not on a commit: its build is kept per commit and PostgreSQL major (the layout scripts/build-v510-fixture.sh writes).
+      # The pinned anchor changes on a release, not on a commit: its build is kept per commit and PostgreSQL major (the layout scripts/compat/v510-fixture.sh writes).
       - name: Restore the pinned anchor build
         if: steps.scope.outputs.run == 'true' && steps.scope.outputs.anchor_sha != ''
         uses: actions/cache@v5

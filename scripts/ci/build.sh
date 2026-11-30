@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# The build stage of the CI workflow: every library flavor the test shards of a (PostgreSQL major, architecture) install, compiled once, staged as a root each
+# (the layout scripts/pgtest.sh install makes with DESTDIR), the checks that need the build tree, and one archive the shards unpack and point
+# SIFT_PREBUILT_ROOT, SIFT_PREBUILT_RELEASE and SIFT_PREBUILT_HARDENED at (scripts/pgtest.sh install, release-library-check.sh and hardened.sh then compile nothing).
+#
+#   scripts/ci/build.sh OUT FLAVOR...        FLAVOR: testing (the test library), release, hardened, asan (the test library with ASan+UBSan), sb8 (the 8-page flavour of scripts/run/scaling-gate.sh)
+#   scripts/ci/build.sh --check NAME         the result of a check the testing build ran (isa-baseline, tools-build), from the staged root SIFT_ROOT: the plan's jobs of that name
+#   scripts/ci/build.sh --selftest           every flavor has its environment, an unknown one is refused, a build that fails ends with status 1 and the compiler's error
+#
+# The flavors are built one after the other, each with SIFT_MAKE_JOBS workers (default four), in one copy of the tree at OUT/src (SIFT_SRC_DIR: a path that does not change from one run
+# to the next); the workflow gives each flavor a runner of its own, so they build side by side. The Makefile compiles through ccache when it is installed (the cache is content-addressed:
+# CCACHE_NOHASHDIR and CCACHE_BASEDIR make an object depend on the file, not on the directory it was built in) and the library is linked with ld.lld when it is installed and SIFT_LTO is unset.
+# OUT/root-FLAVOR holds the staged library, OUT/sift-bin.tar.zst the roots as one archive. The testing flavor also runs scripts/build/isa.sh on its objects and scripts/check/tools-build.sh
+# side by side, which the shards no longer compile for. sb8 is SIFT_SB_DIR=OUT/root-sb8 of scripts/run/scaling-gate.sh: the shards that point SIFT_SB_DIR at it build nothing.
+set -euo pipefail
+
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=scripts/build/source-snapshot.sh
+source "$REPO/scripts/build/source-snapshot.sh"
+
+flavor_env() { # FLAVOR: the environment of its build
+	case $1 in
+		testing) echo "SIFT_TESTING=1 SANITIZE= SIFT_FAST_DEBUG=1" ;;
+		release) echo "SIFT_TESTING= SANITIZE= SIFT_TEST_HELPERS=1" ;;
+		hardened) echo "SIFT_TESTING=1 SANITIZE= SIFT_HARDEN=1 SIFT_FAST_DEBUG=1" ;;
+		asan) echo "SIFT_TESTING=1 SANITIZE=1" ;;
+		sb8) echo "SIFT_TESTING=1 SIFT_SB_SHIFT=3 SIFT_FAST_DEBUG=1" ;;
+		*) echo "ci-build: unknown flavor $1 (testing, release, hardened, asan, sb8)" >&2; return 1 ;;
+	esac
+}
+
+fast_build_env() { # SRC: exports what makes a build quicker: a compiler cache keyed by content (the Makefile runs the compiler through it), and ld.lld for the library
+	if command -v ccache >/dev/null; then
+		# Keep pgtest's RAM cache selection from overriding the directory CI restores.
+		export CCACHE_DIR="${CCACHE_DIR:-$(ccache --get-config cache_dir)}"
+		export CCACHE_NOHASHDIR=1 CCACHE_BASEDIR=$1 CCACHE_COMPRESSLEVEL=1 CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-2G}
+	fi
+	[[ -n ${SIFT_LTO:-} ]] || ! command -v ld.lld >/dev/null || export PG_LDFLAGS="${PG_LDFLAGS:-} -fuse-ld=lld"
+}
+
+build_failure() { # FLAVOR LOG: the lines that name the failure (compiler and linker errors, the check that failed, the make rule), then the end of the log
+	echo "ci-build: the $1 build failed; $2:"
+	grep -nE 'error:|undefined reference|undefined symbol|linker command failed|fatal error|ld: |does not build|Error [0-9]+$|\*\*\*|^(check-|ci-build|scripts/)[^ ]*: ' "$2" | head -n 60 || true
+	echo "ci-build: the end of $2:"
+	tail -n 20 "$2"
+}
+
+stage_flavor() { # OUT FLAVOR: runs as its own process (--stage), where set -e holds; in a `||` list it would be off and a failed build would go on to be staged
+	local out=$1 f=$2 src=${SIFT_SRC_DIR:-$1/src} jobs=${SIFT_MAKE_JOBS:-4} root=$1/root-$2 isa tools=0 isa_st=0
+	fast_build_env "$src"
+	[[ $f != sb8 ]] || root=$root/root
+	[[ -e $src/.sources ]] || { mkdir -p "$src"; copy_git_sources "$REPO" "$src"; touch "$src/.sources"; }
+	cd "$src"
+	# the staged tree has no .git: the build id is the checkout's
+	# shellcheck disable=SC2046  # the words of flavor_env are assignments
+	env $(flavor_env "$f") SIFT_BUILD_ID="$(scripts/build/id.sh "$REPO")" SIFT_STAGE=1 SIFT_TMP="$out/tmp-$f" SIFT_ROOT="$root" SIFT_PORT="${SIFT_PORT:-56100}" \
+		SIFT_MAKE_JOBS="$jobs" scripts/pgtest.sh install
+	if [[ $f == testing ]]; then
+		mkdir -p "$out/root-$f/.checks"
+		scripts/build/isa.sh >"$out/root-$f/.checks/isa-baseline" &
+		isa=$!
+		SIFT_TMP="$out/tmp-$f" scripts/check/tools-build.sh | tee "$out/root-$f/.checks/tools-build" || tools=$?
+		wait "$isa" || isa_st=$?
+		cat "$out/root-$f/.checks/isa-baseline"
+		(( tools == 0 && isa_st == 0 )) || exit 1
+	fi
+	rm -rf "$out/tmp-$f"
+}
+
+build_flavor() { # OUT FLAVOR
+	local out=$1 f=$2 t0=$SECONDS
+	if ! "$REPO/scripts/ci/build.sh" --stage "$out" "$f" >"$out/build-$f.log" 2>&1; then
+		build_failure "$f" "$out/build-$f.log"
+		rm -rf "$out/tmp-$f"
+		return 1
+	fi
+	echo "ci-build: $f staged in $out/root-$f ($(du -sk "$out/root-$f" | cut -f1) kB, $((SECONDS - t0)) s)"
+}
+
+if [[ ${1:-} == --stage ]]; then
+	stage_flavor "$2" "$3"
+	exit 0
+fi
+if [[ ${1:-} == --check ]]; then
+	cat "${SIFT_ROOT:?SIFT_ROOT names the staged root}/.checks/${2:?check name}" 2>/dev/null || { echo "ci-build: no result of $2 in $SIFT_ROOT: the build stage did not run it" >&2; exit 1; }
+	exit 0
+fi
+if [[ ${1:-} == --selftest ]]; then
+	d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT
+	for f in testing release hardened asan sb8; do flavor_env "$f" >/dev/null || { echo "selftest: $f has no environment"; exit 1; }; done
+	flavor_env nonsense 2>/dev/null && { echo "selftest: an unknown flavor was accepted"; exit 1; }
+	{ echo "cc -c a.c"; echo "test/fuzz/fz.c:102:5: error: call to undeclared function 'sift_count'"; seq 1 200 | sed 's/^/noise /'; } >"$d/log"
+	[[ $(build_failure selftest "$d/log" | grep -c "call to undeclared function") == 1 ]] || { echo "selftest: the failure report lacks the compiler error that precedes 200 lines of noise"; exit 1; }
+	# the compiler cache keys an object by its content and the linker is lld, unless SIFT_LTO links through the compiler's own plugin
+	if command -v ccache >/dev/null; then
+		[[ $(unset CCACHE_BASEDIR CCACHE_NOHASHDIR; fast_build_env /src/tree; echo "$CCACHE_BASEDIR $CCACHE_NOHASHDIR") == '/src/tree 1' ]] ||
+			{ echo "selftest: the build does not key the compiler cache by content (CCACHE_BASEDIR, CCACHE_NOHASHDIR)"; exit 1; }
+	fi
+	if command -v ld.lld >/dev/null; then
+		[[ $(unset SIFT_LTO; PG_LDFLAGS=; fast_build_env /src/tree; echo "$PG_LDFLAGS") == *-fuse-ld=lld* ]] || { echo "selftest: the library is not linked with lld"; exit 1; }
+		[[ $(SIFT_LTO=1; PG_LDFLAGS=; fast_build_env /src/tree; echo "$PG_LDFLAGS") != *-fuse-ld=lld* ]] || { echo "selftest: an LTO build is linked with lld"; exit 1; }
+	fi
+	mkdir -p "$d/repo/scripts/ci" "$d/repo/scripts/build" "$d/repo/scripts/check" "$d/out"
+	cp "$REPO/scripts/ci/build.sh" "$d/repo/scripts/ci/"
+	cp "$REPO/scripts/build/source-snapshot.sh" "$d/repo/scripts/build/"
+	printf '#!/usr/bin/env bash\necho "stub.c:1:1: error: stub compile failure"\nexit 1\n' >"$d/repo/scripts/pgtest.sh"
+	chmod +x "$d/repo/scripts/pgtest.sh"
+	git -C "$d/repo" init -q && git -C "$d/repo" add scripts
+	"$d/repo/scripts/ci/build.sh" "$d/out" release >"$d/run.log" 2>&1 && { echo "selftest: a build that failed was reported as staged"; exit 1; }
+	[[ $(grep -c "error: stub compile failure" "$d/run.log") -ge 1 && ! -e $d/out/sift-bin.tar.zst ]] || { echo "selftest: a failed build does not end with its compiler error and no archive"; cat "$d/run.log"; exit 1; }
+	printf '#!/usr/bin/env bash\nexit 0\n' >"$d/repo/scripts/pgtest.sh"
+	printf '#!/usr/bin/env bash\necho .\n' >"$d/repo/scripts/build/id.sh"
+	printf '#!/usr/bin/env bash\necho "src/x.o: calls a libgcc popcount helper"\nexit 1\n' >"$d/repo/scripts/build/isa.sh"
+	printf '#!/usr/bin/env bash\necho tools ok\n' >"$d/repo/scripts/check/tools-build.sh"
+	chmod +x "$d/repo/scripts/pgtest.sh" "$d/repo/scripts/build/"*.sh "$d/repo/scripts/check/"*.sh
+	git -C "$d/repo" add scripts
+	"$d/repo/scripts/ci/build.sh" "$d/out" testing >"$d/run.log" 2>&1 && { echo "selftest: a failed isa_check.sh was reported as staged"; exit 1; }
+	grep -q "calls a libgcc popcount helper" "$d/run.log" || { echo "selftest: a failed isa_check.sh does not print its findings"; cat "$d/run.log"; exit 1; }
+	echo "ci-build selftest ok"
+	exit 0
+fi
+
+out=${1:?usage: scripts/ci/build.sh OUT FLAVOR...}
+shift
+(( $# )) || { echo "usage: scripts/ci/build.sh OUT FLAVOR..." >&2; exit 1; }
+mkdir -p "$out"
+for f in "$@"; do flavor_env "$f" >/dev/null; done
+for f in "$@"; do build_flavor "$out" "$f" || { rm -rf "${SIFT_SRC_DIR:-$out/src}"; exit 1; }; done
+rm -rf "${SIFT_SRC_DIR:-$out/src}"
+tar -C "$out" -cf - "${@/#/root-}" | zstd -T4 -3 -q -o "$out/sift-bin.tar.zst" -f
+echo "ci-build: $out/sift-bin.tar.zst ($(du -k "$out/sift-bin.tar.zst" | cut -f1) kB): $*"

@@ -39,6 +39,6 @@ if pg_config --configure | grep -q -- --enable-injection-points; then
 	check "the index finds the row that replaced it" test "$out" == 2
 	sess_close a
 else
-	skip 3 "PostgreSQL without injection points (scripts/pg-assert.sh --inject)"
+	skip 3 "PostgreSQL without injection points (scripts/build/pg-assert.sh --inject)"
 fi
 finish

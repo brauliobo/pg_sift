@@ -1,6 +1,6 @@
 name: ci
 
-# Every pull request runs the fast tier: lint, and one PostgreSQL 18 job on x86 with the regression tests its diff can break (scripts/areas.tsv, `scripts/ci.sh affected`)
+# Every pull request runs the fast tier: lint, and one PostgreSQL 18 job on x86 with the regression tests its diff can break (scripts/ci/areas.tsv, `scripts/ci.sh affected`)
 # and the tests it touches, a few minutes in all; a diff that touches a format directory, the core or the format compatibility tests (`gh:f1`) adds the same job on Format 1.0. A pull request from an `integration/` branch, or one labeled `ci-full` (one at a time: the Actions minutes of a private
 # repository are finite), adds the fast tier on PostgreSQL 17, 19 and AArch64, macOS, and the SQLite, MariaDB and replication jobs its diff can break. A push to main or to an
 # `integration/` branch runs everything the diff can break, PostgreSQL 17, 18 and 19, the TAP, differential and
@@ -10,19 +10,19 @@ name: ci
 # PostgreSQL 19 (the PGDG packages, like 17 and 18) runs whatever PostgreSQL 17 and 18 run, in the same shards, and fails the run like them.
 # Linux on AArch64 (`arm: true` entries, a hosted ubuntu-24.04-arm runner) runs the PostgreSQL 18 entries again: the fast tier of a `ci-full` pull request, the quick tier
 # of a push and a dispatch.
-# The memory-debugging and sanitizer lanes (assert, valgrind, the ASan+UBSan fuzzers and leak set) are assert.yml, weekly. The long soaks and the 250,000 row plan gates are scripts of their own (scripts/soak.sh,
-# scripts/colsoak.sh, scripts/plangate.sh --rows 250000), the exhaustive fault matrix a dispatch with only='^tap-shell-(fault/matrix)$'.
+# The memory-debugging and sanitizer lanes (assert, valgrind, the ASan+UBSan fuzzers and leak set) are assert.yml, weekly. The long soaks and the 250,000 row plan gates are scripts of their own (scripts/run/soak.sh,
+# scripts/run/colsoak.sh, scripts/run/plangate.sh --rows 250000), the exhaustive fault matrix a dispatch with only='^tap-shell-(fault/matrix)$'.
 # Two formats, one build: Format 2.0 is what the clusters create (`SIFT_FORMAT=2`, scripts/pgtest.sh), and the shards of Format 1.0 (`format: 1`, `SIFT_FORMAT=1`) install the very archive of the Format 2.0 shards,
 # the testing library creates either with sift.test_create_format1, so Format 1.0 costs no compilation. The Format 1.0 run is the plan of the Format 2.0 run less the jobs that format covers (scripts/ci/format1-skip.txt), the proof of the coverage
 # table, the plan gates, the differential tests, the isolation, crash and standby tests, the fuzzers and the soaks included. The `formats` input (default `2 1`) picks which of them a dispatch runs.
 # The format compatibility tiers (Format 2.0 by default, Format 1 CRUD and online upgrade, the golden v5 cluster through pg_upgrade, the static `format-isolation` check) are jobs of the
-# Format 2.0 test shards, picked by the `=compat` group of scripts/areas.tsv: a pull request that changes a format directory runs them in its fast tier, scripts/lint.sh runs the static check, and every push
+# Format 2.0 test shards, picked by the `=compat` group of scripts/ci/areas.tsv: a pull request that changes a format directory runs them in its fast tier, scripts/lint.sh runs the static check, and every push
 # and dispatch runs all of them (scripts/ci/jobs.sh, format_checks). sift.test_create_format1 exists only in the testing flavor that the shards install.
-# The `musl` job builds the library in postgres:18-alpine (no GNU IFUNC: a library with an IFUNC symbol or an IRELATIVE relocation fails at dlopen) and runs scripts/check-no-ifunc.sh on it and packaging/smoke.sql.
+# The `musl` job builds the library in postgres:18-alpine (no GNU IFUNC: a library with an IFUNC symbol or an IRELATIVE relocation fails at dlopen) and runs scripts/check/no-ifunc.sh on it and packaging/smoke.sql.
 # The `cassert` job is PostgreSQL 18 built with assertions, on the regression tests that run workers (`ASSERT_JOBS` of scripts/ci/affected.sh), for a pull request that
 # changes a source that starts workers or handles snapshots (`ASSERT_MARK`) or carries the label `assertions`; a push and a dispatch run the family in two shards on Format 2.0 and two on Format 1.0.
 # The shards share the server cache and the extension artifact from `cassert-build`.
-# Build once, test thin: each (PostgreSQL major, architecture) is a call of ci-pg.yml (`pg`), whose build stage compiles the flavors of the entry once (scripts/ci-build.sh: the test library and the release library,
+# Build once, test thin: each (PostgreSQL major, architecture) is a call of ci-pg.yml (`pg`), whose build stage compiles the flavors of the entry once (scripts/ci/build.sh: the test library and the release library,
 # each on a runner of its own, on every core, through ccache and lld) into one archive each, and whose test shards install them without compiling (a shallow checkout; the compiler, the tag history and the compiler
 # caches only where a job of the shard needs them, `scripts/ci.sh --toolchain`, `--history`). The shards of an entry wait for the build of that entry, not for the slowest one of the run.
 # A push runs the PostgreSQL 18 x86 entry in four shards of Format 2.0 and three of Format 1.0, and three shards each of the compatibility entries (17, 19, AArch64: `COMPAT_JOBS` of scripts/ci/affected.sh: the regression
@@ -139,7 +139,7 @@ jobs:
           COMPATARM: ${{ steps.scope.outputs.compatarm }}
           LABEL_ASSERTIONS: ${{ contains(github.event.pull_request.labels.*.name, 'assertions') }}
         run: |
-          # The entries of `postgresql` (`tests`) and of `cassert`, one per runner. A pull request: one PostgreSQL 18 job, the regression tests of the areas the diff touches (`jobs`, narrower than the push's: scripts/areas.tsv
+          # The entries of `postgresql` (`tests`) and of `cassert`, one per runner. A pull request: one PostgreSQL 18 job, the regression tests of the areas the diff touches (`jobs`, narrower than the push's: scripts/ci/areas.tsv
           # `fast:` rows) and the tests it touches (`only`, SIFT_CI_JOBS), and the same on Format 1.0 when the diff touches a format (`f1`). A push: PostgreSQL 18 in four shards of Format 2.0 and three of Format 1.0
           # (the jobs of 17 that install a library flavor run one after the other, apart from the pool, scripts/ci.sh, and the 4 cores of a hosted x86 runner take 16 to 18 minutes for a third of the 18 quick tier,
           # hosted run 42152410447), three shards of each compatibility entry (17, 19, AArch64: 511 to 520 jobs, two shards ran into the limit of 40 minutes), and the assertions family in two shards of each
@@ -234,20 +234,20 @@ jobs:
       - uses: ./.github/actions/apt-limits
 
       - name: Install build dependencies
-        run: scripts/apt-install.sh --update build-essential bison flex libicu-dev liblz4-dev libzstd-dev libipc-run-perl ccache lld zstd
+        run: scripts/build/apt-install.sh --update build-essential bison flex libicu-dev liblz4-dev libzstd-dev libipc-run-perl ccache lld zstd
 
       - name: Cache PostgreSQL 18 with assertions
         id: pg-assert
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/sift/pg
-          key: pg-assert-18-${{ hashFiles('scripts/pg-assert.sh') }}
+          key: pg-assert-18-${{ hashFiles('scripts/build/pg-assert.sh') }}
           restore-keys: pg-assert-18-
 
       - name: Build PostgreSQL 18 with assertions
         id: pg-prefix
         run: |
-          prefix=$(PG_ASSERT_MAJOR=18 scripts/pg-assert.sh)
+          prefix=$(PG_ASSERT_MAJOR=18 scripts/build/pg-assert.sh)
           echo "path=${prefix##*/}" >> "$GITHUB_OUTPUT"
           echo "$prefix/bin" >> "$GITHUB_PATH"
 
@@ -262,7 +262,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-cassert-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/ci-build.sh', 'scripts/harden.mk', 'scripts/pg-assert.sh') }}
+          key: ccache-cassert-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/ci/build.sh', 'scripts/build/harden.mk', 'scripts/build/pg-assert.sh') }}
           restore-keys: ccache-cassert-pg18-${{ runner.arch }}-
 
       - name: Stage the assertions flavor
@@ -271,7 +271,7 @@ jobs:
           SIFT_FAST_DEBUG: 1
         run: |
           export CCACHE_DIR="$HOME/.cache/ccache"
-          scripts/ci-build.sh "$RUNNER_TEMP/bin" testing
+          scripts/ci/build.sh "$RUNNER_TEMP/bin" testing
           ccache -s
 
       - uses: actions/upload-artifact@v6
@@ -329,17 +329,17 @@ jobs:
       - name: Install the build dependencies
         timeout-minutes: 10
         run: |
-          scripts/apt-install.sh bison flex libipc-run-perl liblz4-dev libzstd-dev libicu-dev ccache lld
+          scripts/build/apt-install.sh bison flex libipc-run-perl liblz4-dev libzstd-dev libicu-dev ccache lld
       - uses: ./.github/actions/apt-limits
 
       - name: Install test dependencies
-        run: scripts/apt-install.sh --update libicu-dev libipc-run-perl lz4 zstd
+        run: scripts/build/apt-install.sh --update libicu-dev libipc-run-perl lz4 zstd
 
       - name: Restore PostgreSQL 18 with assertions
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/sift/pg
-          key: pg-assert-18-${{ hashFiles('scripts/pg-assert.sh') }}
+          key: pg-assert-18-${{ hashFiles('scripts/build/pg-assert.sh') }}
           fail-on-cache-miss: true
 
       - uses: actions/download-artifact@v7
@@ -371,8 +371,8 @@ jobs:
             test/regression.diffs
           if-no-files-found: ignore
 
-  # the hardened flavor (docs/ARCHITECTURE.md: stack protector, FORTIFY_SOURCE=3, zero-initialized locals, trap-mode UBSan) of PostgreSQL 18 on x86, staged by the job (scripts/ci-build.sh: a tree at a path of
-  # its own, a compiler cache keyed by content, lld) and tested on the decoders and readers of stored bytes (scripts/hardened.sh --quick: six tests; the whole list runs by hand).
+  # the hardened flavor (docs/ARCHITECTURE.md: stack protector, FORTIFY_SOURCE=3, zero-initialized locals, trap-mode UBSan) of PostgreSQL 18 on x86, staged by the job (scripts/ci/build.sh: a tree at a path of
+  # its own, a compiler cache keyed by content, lld) and tested on the decoders and readers of stored bytes (scripts/run/hardened.sh --quick: six tests; the whole list runs by hand).
   # It has a job of its own so that no test shard waits for its build, and starts with `changes`
   hardened:
     name: Hardened build (PostgreSQL 18)
@@ -400,12 +400,12 @@ jobs:
 
       - name: PGDG repository
         timeout-minutes: 5
-        run: scripts/pgdg-repo.sh
+        run: scripts/build/pgdg-repo.sh
 
       - name: Install PostgreSQL 18
         timeout-minutes: 10
         run: |
-          scripts/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev libicu-dev ccache lld
+          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev libicu-dev ccache lld
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
 
       - name: Cache the compiler
@@ -413,14 +413,14 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-hardened-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/harden.mk') }}
+          key: ccache-hardened-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/build/harden.mk') }}
           restore-keys: |
             ccache-hardened-pg18-${{ runner.arch }}-
 
       - name: Stage the hardened flavor
         env:
           SIFT_SRC_DIR: ${{ runner.temp }}/sift-src
-        run: scripts/ci-build.sh "$RUNNER_TEMP/bin" hardened
+        run: scripts/ci/build.sh "$RUNNER_TEMP/bin" hardened
 
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
@@ -437,7 +437,7 @@ jobs:
         env:
           SIFT_TMP: ${{ runner.temp }}/sift-hardened
           SIFT_PREBUILT_HARDENED: ${{ runner.temp }}/bin/root-hardened
-        run: scripts/hardened.sh --quick
+        run: scripts/run/hardened.sh --quick
 
   # one container per node (primary, standby, subscriber): separate filesystems and installs of the extension
   replication:
@@ -456,10 +456,10 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-replication-pg${{ matrix.pg }}-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/replication.sh') }}
+          key: ccache-replication-pg${{ matrix.pg }}-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/run/replication.sh') }}
           restore-keys: ccache-replication-pg${{ matrix.pg }}-${{ runner.arch }}-
 
-      - run: CCACHE_DIR="$HOME/.cache/ccache" PG_IMAGE=postgres:${{ matrix.pg }} scripts/replication.sh --container
+      - run: CCACHE_DIR="$HOME/.cache/ccache" PG_IMAGE=postgres:${{ matrix.pg }} scripts/run/replication.sh --container
 
   # the SQLite extension (sqlite/): independent of PostgreSQL, built against the system SQLite development package
   sqlite:
@@ -476,7 +476,7 @@ jobs:
       - name: Install build dependencies
         timeout-minutes: 10
         run: |
-          scripts/apt-install.sh --update build-essential libsqlite3-dev sqlite3 python3 ccache
+          scripts/build/apt-install.sh --update build-essential libsqlite3-dev sqlite3 python3 ccache
           sqlite3 --version
 
       - name: Cache the compiler
@@ -499,7 +499,7 @@ jobs:
           ccache -s
 
   # the MariaDB extension (mariadb/): the portable-core check, then the release recipe for two series: build the library in the stock
-  # mariadb:<series> image against the headers of its server, and load it into a server of that image (scripts/package-mariadb.sh,
+  # mariadb:<series> image against the headers of its server, and load it into a server of that image (scripts/package/mariadb.sh,
   # mariadb/tests/smoke.sh). The full suite, mariadb/test.sh (218k-article corpus, pg_sift reference, InnoDB FULLTEXT, about 30 minutes
   # on a quiet machine), needs a PostgreSQL and the corpus and is run by hand before a release.
   mariadb:
@@ -515,13 +515,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - run: scripts/check-portable.sh
+      - run: scripts/check/portable.sh
 
       - name: Build and smoke-test the library of the series
-        run: SERIES=${{ matrix.series }} scripts/package-mariadb.sh all HEAD dist-mariadb
+        run: SERIES=${{ matrix.series }} scripts/package/mariadb.sh all HEAD dist-mariadb
 
   # musl (Alpine) has no GNU IFUNC: the library built on postgres:18-alpine has no IFUNC symbol and no IRELATIVE relocation, loads in that server, and passes the smoke test.
-  # It runs where scripts/areas.tsv says (gh:musl: the build, src/core/ and packaging/docker/, so also a dispatch)
+  # It runs where scripts/ci/areas.tsv says (gh:musl: the build, src/core/ and packaging/docker/, so also a dispatch)
   musl:
     name: Alpine musl (no IFUNC)
     needs: changes
@@ -535,7 +535,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-musl-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/musl-check.sh') }}
+          key: ccache-musl-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/build/musl.sh') }}
           restore-keys: ccache-musl-pg18-${{ runner.arch }}-
 
       - name: Build, check for IFUNC and smoke test on musl
@@ -544,11 +544,11 @@ jobs:
           mkdir -p "$cache"
           docker run --rm -v "$PWD:/src:ro" -v "$cache:/ccache" -e CCACHE_DIR=/ccache \
             -e "CACHE_OWNER=$(id -u):$(id -g)" \
-            postgres:18-alpine sh /src/scripts/musl-check.sh
+            postgres:18-alpine sh /src/scripts/build/musl.sh
 
   # Homebrew on macOS arm64, the one place that is not Linux: the formula of this checkout builds and passes its own test on PostgreSQL 17 and 18 (Homebrew has no postgresql@19 formula yet), and the
   # test harness runs on brew's bash 5 (a few regression tests and the TAP tests that failed on the BSD tools; the stages that need GNU tools or /proc stay on Linux) while `make check` under the stock
-  # /bin/bash 3.2 must stop with a message instead of exiting 0. It runs where scripts/areas.tsv says (gh:macos: the build, the harness and Formula/ are
+  # /bin/bash 3.2 must stop with a message instead of exiting 0. It runs where scripts/ci/areas.tsv says (gh:macos: the build, the harness and Formula/ are
   # `.`, so a core or harness change and a dispatch), never on a pull request that touches only sources or docs. Hosted macOS minutes are
   # free for a public repository (10x the Linux rate for a private one), hence the time limit.
   macos:
@@ -586,7 +586,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.ccache-sift
-          key: ccache-macos-${{ hashFiles('src/**', 'Makefile', 'scripts/ci-build.sh') }}
+          key: ccache-macos-${{ hashFiles('src/**', 'Makefile', 'scripts/ci/build.sh') }}
           restore-keys: |
             ccache-macos-
 
@@ -596,7 +596,7 @@ jobs:
           path: |
             ~/.cache/sift/old-lib/*/root
             ~/.cache/sift/old-lib/pg-upgrade
-          key: old-lib-macos-${{ runner.arch }}-${{ hashFiles('pg_sift.control', 'scripts/old-lib-check.sh', 'test/t/compat/**/*.sh') }}
+          key: old-lib-macos-${{ runner.arch }}-${{ hashFiles('pg_sift.control', 'scripts/compat/old-lib.sh', 'test/t/compat/**/*.sh') }}
           restore-keys: old-lib-macos-${{ runner.arch }}-
 
       # the README install (a tap, brew install, brew test) on this checkout: the formula is copied into a tap of its own, in the runner's prefix. The stable formula is
@@ -649,7 +649,7 @@ jobs:
         run: |
           PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@18)/bin:$PATH"
           export PATH
-          scripts/ci-build.sh "$RUNNER_TEMP/bin-pg18" testing
+          scripts/ci/build.sh "$RUNNER_TEMP/bin-pg18" testing
           SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg18/root-testing" make check
 
       # PostgreSQL 17 installs the staged testing library into the runner's server directories.
@@ -661,7 +661,7 @@ jobs:
         run: |
           PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@17)/bin:$PATH"
           export PATH
-          scripts/ci-build.sh "$RUNNER_TEMP/bin-pg17" testing
+          scripts/ci/build.sh "$RUNNER_TEMP/bin-pg17" testing
           SIFT_SUDO="env PATH=$(brew --prefix gnu-tar)/libexec/gnubin:$PATH" \
             SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg17/root-testing" make check
 

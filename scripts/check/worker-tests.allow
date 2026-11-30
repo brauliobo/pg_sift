@@ -1,0 +1,1 @@
+# Regress tests that turn the maintenance worker on and print what it changes: NAME (no .sql), a tab, the reason the output does not depend on the worker's timing (scripts/check/worker-tests.sh).

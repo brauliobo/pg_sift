@@ -40,7 +40,7 @@ concurrency:
 
 env:
   KEEP_RELEASES: '3'
-  # the releases carry these (scripts/package.sh: PGS, ARCHES, AMZN_PGS; scripts/check-release-sync.sh keeps them equal)
+  # the releases carry these (scripts/package/run.sh: PGS, ARCHES, AMZN_PGS; scripts/check/release-sync.sh keeps them equal)
   PGS: '17 18 19'
   ARCHES: 'x86_64 aarch64'
   AMZN_PGS: '17 18'

@@ -11,7 +11,7 @@
 #   --rows N         rows of the wide events table (default 2,000,000; --large 10,000,000; --quick 500,000 and workers 1,4 and clients 1,4,16 for 5 s)
 #   --workers LIST   workers of suites A and B (default 1,2,4,8)      --clients LIST   clients of suite C (default 1,4,16)      --duration S   seconds of a suite C phase (default 15)
 #   --suites LIST    A,B,C in any combination (default all)           --control   the same probes on the heap with no pg_sift (the stock executor as the reference)
-#   --docs           also write docs/results/f2-scaling.tsv of this checkout (scripts/gen-docs.py reads it)
+#   --docs           also write docs/results/f2-scaling.tsv of this checkout (scripts/gen/docs.py reads it)
 # Environment: BENCH_SCRATCH_ROOT (the cluster directory, default /tmp: suite B needs a disk, not tmpfs; BENCH_ALLOW_TMPFS=1 runs it anyway and measures the cache), BENCH_MAKE_JOBS (default 4)
 # Output: bench/out/scaling-ROUND.tsv (suite probe io_method workers rows median_ms speedup blks_read blks_hit gate_pass read_stream throughput blk_read_ms p99_ms wal wait_pct, with `# key=value` meta lines)
 #         and bench/out/scaling-ROUND.md (the gates). A gate on fewer than 8 workers or 16 clients is scaled by workers / 8 (clients / 16).

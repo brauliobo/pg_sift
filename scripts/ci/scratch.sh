@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # The scratch directory of a run: paths and ports, the watchdog on its size, the heartbeat, the cleanup on exit, and step().
-# scripts/test-ci-claim.sh runs watchdog from this file. Sourced by scripts/ci.sh; not a script of its own.
+# scripts/test/ci-claim.sh runs watchdog from this file. Sourced by scripts/ci.sh; not a script of its own.
 # not /dev/shm by choice: the run needs about a gigabyte and fsync is off, so RAM buys nothing
 # a Unix-domain socket path holds 103 bytes on macOS, where $TMPDIR is a long per-user directory: the clusters' sockets would not fit under it
 TMPBASE=${TMPDIR:-/tmp}; [[ $(uname -s) != Darwin ]] || TMPBASE=/tmp
@@ -12,12 +12,12 @@ SUMMARY_DIR=$TMPBASE/sift-ci-summary   # one line per job of the last run of eac
 BASE_PORT=${SIFT_PORT:-56130}
 # one initdb per run: every cluster starts as a copy (the shell tests and lane clusters, with 1 MB WAL segments; the
 # PostgreSQL::Test::Cluster nodes, which are all WAL tests)
-# SIFT_PREBUILT_ROOT (scripts/ci-build.sh): the staged root of the testing library; only the build step of the run (scripts/ci/run.sh) may see it, the jobs that build a flavor of their own must not
+# SIFT_PREBUILT_ROOT (scripts/ci/build.sh): the staged root of the testing library; only the build step of the run (scripts/ci/run.sh) may see it, the jobs that build a flavor of their own must not
 PREBUILT=${SIFT_PREBUILT_ROOT:-}
 unset SIFT_PREBUILT_ROOT
 export SIFT_ROOT=${PREBUILT:-$BASE/root} SIFT_INITDB_TEMPLATE=$BASE/initdb-shell INITDB_TEMPLATE=$BASE/initdb-perl PG_TEST_PORT_DIR=$BASE/ports
 reap_stale "$TMPBASE"
-[[ -n ${CI:-} ]] || "$S/pressure.sh" --wait || echo "ci: the box is still under pressure after the wait, starting anyway" >&2   # a shared box: the lanes would stall the others
+[[ -n ${CI:-} ]] || "$S/bench/pressure.sh" --wait || echo "ci: the box is still under pressure after the wait, starting anyway" >&2   # a shared box: the lanes would stall the others
 rm -rf "$BASE" && mkdir -p "$LOG" "$LOG/peak" "$BASE/claims" "$BASE/running" "$PG_TEST_PORT_DIR"
 proc_id "$MAIN" >"$BASE/run.pid"   # scripts/ci.sh stop DIR ends this run by this pid, never by a name
 t0=$SECONDS
@@ -70,8 +70,8 @@ heartbeat() {
 }
 heartbeat &
 HEARTBEAT=$!
-# SIFT_CI_STATS=1: the footprint of the run by component, lane and memory (scripts/ci_stats.sh), printed after the summary
-[[ -z ${SIFT_CI_STATS:-} ]] || { "$S/ci_stats.sh" "$BASE" >"$LOG/stats.txt" 2>&1 & STATS=$!; }
+# SIFT_CI_STATS=1: the footprint of the run by component, lane and memory (scripts/ci/stats.sh), printed after the summary
+[[ -z ${SIFT_CI_STATS:-} ]] || { "$S/ci/stats.sh" "$BASE" >"$LOG/stats.txt" 2>&1 & STATS=$!; }
 # leaves nothing running: the lanes, their jobs and every postmaster under $BASE are stopped. The scratch directory goes when everything passed or the run was interrupted in
 # a directory of its own; a failure keeps it for the logs (and `kept` tells reap_stale), as does an explicit SIFT_CI_TMP that a cancelled job uploads
 cleanup() {
@@ -88,7 +88,7 @@ trap 'interrupted=1; exit 130' INT
 trap 'interrupted=1; exit 143' TERM
 
 # lane_cpu ID: the CPU seconds the lane cluster's postmaster has spent on the backends and workers it reaped (a job on the lane cluster
-# runs its queries there; the other jobs start clusters of their own, which scripts/cpu_time.py counts)
+# runs its queries there; the other jobs start clusters of their own, which scripts/bench/cpu-time.py counts)
 lane_cpu() {
 	[[ ${J_CLUSTER[$1]:-0} == 1 && -f $SIFT_TMP/data/postmaster.pid ]] || { echo 0; return; }
 	awk '{ print ($16 + $17) / 100 }' "/proc/$(head -1 "$SIFT_TMP/data/postmaster.pid")/stat" 2>/dev/null || echo 0
@@ -100,7 +100,7 @@ step() {
 	shift 2
 	[[ -e $LOG/cap_exceeded ]] && return
 	c0=$(lane_cpu "$id")
-	${JOB_TIMEOUT[@]+"${JOB_TIMEOUT[@]}"} "$S/cpu_time.py" "$LOG/$key.cpu" "$@" >"$LOG/$key.log" 2>&1 || { rc=$?; status=FAIL; }
+	${JOB_TIMEOUT[@]+"${JOB_TIMEOUT[@]}"} "$S/bench/cpu-time.py" "$LOG/$key.cpu" "$@" >"$LOG/$key.log" 2>&1 || { rc=$?; status=FAIL; }
 	if (( rc == 124 || rc == 137 )); then
 		{ echo "ci: $id stopped after $((SECONDS - t)) s (CI_JOB_TIMEOUT), the end of its log:"; tail -n 40 "$LOG/$key.log"; } | tee -a "$LOG/$key.log"
 	fi

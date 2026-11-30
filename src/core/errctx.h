@@ -1,8 +1,8 @@
 /*
  * core/errctx.h - the context line of the errors raised while the index (or sift_table) is read or maintained: `sift index "schema.name"`, and
  * `, segment N` where the caller knows it. A decoder below a scan cannot name the index (it gets bytes); the scope that called it does, so every
- * entry into the engine pushes one for the length of the call (scripts/errctx.tsv lists the files whose corruption messages rely on it,
- * scripts/check-errors.sh enforces it).
+ * entry into the engine pushes one for the length of the call (scripts/check/errctx.tsv lists the files whose corruption messages rely on it,
+ * scripts/check/errors.sh enforces it).
  */
 #ifndef SIFT_ERRCTX_H
 #define SIFT_ERRCTX_H

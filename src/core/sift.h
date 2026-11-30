@@ -71,7 +71,7 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
 #endif
 
 /* Heap geometry: superblock (SB) = 256 pages, scoring block = 16 pages. make SIFT_TESTING=1 SIFT_SB_SHIFT=3 builds a test flavour with 8-page superblocks (and
- * column units): thousands of units on a few MB of heap for the scaling gate (scripts/scaling-gate.sh). Its on-disk geometry differs: never install it. */
+ * column units): thousands of units on a few MB of heap for the scaling gate (scripts/run/scaling-gate.sh). Its on-disk geometry differs: never install it. */
 #ifndef SIFT_SB_SHIFT
 #define SIFT_SB_SHIFT			8
 #endif

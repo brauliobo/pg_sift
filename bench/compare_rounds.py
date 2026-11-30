@@ -255,7 +255,7 @@ SPEC28_GATES = [
 
 # Spec 28 gates verified by test suites, not by the harness TSV
 SPEC28_SUITE_GATES = {
-    "M3": "test/t/mem/slope.sh + scripts/check-memory.sh",
+    "M3": "test/t/mem/slope.sh + scripts/check/memory.sh",
     "P2": "scaling.sh Suite B",
     "P7": "opt_adaptive_bench.py + scaling.sh Suite C",
     "S1": "test/isolation/specs/f2_mvcc_abort_2pc.spec",
@@ -265,9 +265,9 @@ SPEC28_SUITE_GATES = {
     "U1": "test/sql/guc_surface.sql",
     "U2": "test/sql/guc_surface.sql",
     "U3": "scripts/ci.sh warm wall-clock",
-    "U4": "make SANITIZE=1 + scripts/leakcheck.sh",
+    "U4": "make SANITIZE=1 + scripts/mem/leakcheck.sh",
     "U5": "strict -Wall -Wextra build",
-    "U6": "scripts/check-neutral.sh",
+    "U6": "scripts/check/neutral.sh",
     "U7": "test/t/upgrade_51_to_60.sh",
 }
 

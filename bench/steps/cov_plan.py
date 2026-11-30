@@ -632,14 +632,14 @@ def host_cpu():
 
 
 def build(args, work, run_env):
-    """Release libraries of this tree (scripts/pgtest.sh install) and of v5.1.0 (scripts/build-v510-fixture.sh), each staged in a root of the run."""
+    """Release libraries of this tree (scripts/pgtest.sh install) and of v5.1.0 (scripts/compat/v510-fixture.sh), each staged in a root of the run."""
     candidate = f'{work}/build60'
     subprocess.run([f'{REPO}/scripts/pgtest.sh', 'install'], check=True, env={**run_env, 'SIFT_TMP': candidate, 'SIFT_TESTING': ''}, stdout=sys.stderr)
     roots = {'sift60': f'{candidate}/root'}
     if not args.no_v510:
         src = find_v510(args.v510_src)
         lib = os.environ.get('SIFT_V510_LIBDIR') or f'{work}/v510-lib'
-        subprocess.run([f'{REPO}/scripts/build-v510-fixture.sh', lib], check=True, env={**run_env, 'SIFT_V510_SRC': src}, stdout=sys.stderr)
+        subprocess.run([f'{REPO}/scripts/compat/v510-fixture.sh', lib], check=True, env={**run_env, 'SIFT_V510_SRC': src}, stdout=sys.stderr)
         roots['v510'] = lib
         roots['v510_sha'] = sh(['git', '-C', src, 'rev-parse', '--short', 'v5.1.0^{commit}']).stdout.strip()
     return roots

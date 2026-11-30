@@ -1,11 +1,11 @@
--- The shapes of the plan-choice gate (scripts/plangate.sh) on the tables of gen.sql. Two lines add a shape: its name and the query (ending in `;`, and in a total ORDER BY
+-- The shapes of the plan-choice gate (scripts/run/plangate.sh) on the tables of gen.sql. Two lines add a shape: its name and the query (ending in `;`, and in a total ORDER BY
 -- when it has a LIMIT, so that every path returns the same rows); `-- area: A B` lists the areas a --slice runs it in:
 --
 --   -- name: one_key
 --   SELECT ...;
 --
 -- The plan the planner picks and the band of its cost over the normal plan are the rows of the shape in test/plan/bands.tsv (bands-f1.tsv for Format 1), one for each lane:
--- `scripts/plangate.sh --update` records the ones of the lane it ran (a band is a factor of 2 around the measured ratio): read the diff, and keep a plan only when the shape
+-- `scripts/run/plangate.sh --update` records the ones of the lane it ran (a band is a factor of 2 around the measured ratio): read the diff, and keep a plan only when the shape
 -- should have it. The shapes come in families, in this order: a filtered group by one to three keys, top-N, joined lookups,
 -- lateral lookups, two-level aggregates, spine joins, EXISTS over elements, partitions, pre-aggregate answers, count distinct, fused arms, window over
 -- aggregates, text search, lookup lists (scope and skew), other filters, then the bench parity shapes (area bench: a shape of each case of bench/cases.tsv on these

@@ -3,17 +3,17 @@
 # `--area all` (CI) is six stages over four lanes, about a minute, each lane with a cluster of its own, one install shared; `--diff BASE` and `--files` run only the stages the
 # changed paths can move, in 15 to 35 s:
 #
-#   lane 1   corpus (col, table)       scripts/corpus.sh [--table] [--only GLOB|GLOB]
-#            plangate (col, table, 4t) scripts/plangate.sh --runs 0 --slice smoke|AREA|all [--table | --lane stock-4t]
+#   lane 1   corpus (col, table)       scripts/run/corpus.sh [--table] [--only GLOB|GLOB]
+#            plangate (col, table, 4t) scripts/run/plangate.sh --runs 0 --slice smoke|AREA|all [--table | --lane stock-4t]
 #            lifecycle                 DML, VACUUM, ADD COLUMN, ADD PRIMARY KEY, DROP COLUMN, VACUUM FULL, REINDEX and sift.check on a sift_col index and a sift_table
 #            shapes_matrix             test/fuzz/shapes_matrix.py --tier quick
-#   lane 2   coldiff (col, table)      scripts/coldiff.sh --fast [--table]: DML, abort and VACUUM scenarios against the plain plan
+#   lane 2   coldiff (col, table)      scripts/run/coldiff.sh --fast [--table]: DML, abort and VACUUM scenarios against the plain plan
 #   lane 3   txn_fuzz                  test/fuzz/txn/cli.py --shapes: two sessions, savepoints, cursors, prepared statements
 #            tbl_twin_fuzz             test/fuzz/tbl_twin.py: a sift_table against its heap twin, the longest step (its --seconds and the checks after them)
 #   lane 4   surface_sweep             test/fuzz/surface_sweep.py --tier quick: every SQL function with hostile arguments, the roles; the longest step with --assert, so it has the lane alone
 #            bm25_fuzz, diff_fuzz      only for an area or a harness that names them
 #   lane 5   regress                   scripts/pgtest.sh regress TEST...: the test/sql files of the change, on Format 1 (--include-sql, or a test/sql file edited)
-#   every lane ends with the leak gate of its cluster (scripts/leakcheck.sh, run by pgtest.sh stop)
+#   every lane ends with the leak gate of its cluster (scripts/mem/leakcheck.sh, run by pgtest.sh stop)
 #
 #   scripts/fast-gate.sh [--format f2|f1|release] [--diff BASE | --files PATH... | --area AREA[,AREA]] [--include-sql] [--assert] [--quick|--full] [--root DIR] [--skip-shapes] [--keep] [--dry-run]
 #   scripts/fast-gate.sh --selftest
@@ -21,17 +21,17 @@
 #   --format F     f2 (default): the testing library, every index and table Format 2.0; f1: the testing library, Format 1 indexes (the compat-f1 lane); release: the release library,
 #                  no sift.test_* setting and no sift._test_ function (what a user installs). SIFT_FORMAT of scripts/pgtest.sh, which starts each cluster
 #   --area AREA    the areas to run (star clickbench coexist jsonb col table bm25 gpu sql, smoke or all: the six stages). Default, and what CI runs: all
-#   --diff BASE    the paths of `git diff --name-only --no-renames BASE` (from the merge base, the working tree included) and the untracked files that scripts/areas.tsv maps
-#   --files PATH.. the paths named, for scripts and for scripts/test-fast-gate-select.py
-#                  A path goes to the areas scripts/areas.tsv gives it (scripts/areas.sh --owners: the {perf_AREA}, {fg_col} and {fg_sql} groups), the same map as scripts/perf-select.py and
+#   --diff BASE    the paths of `git diff --name-only --no-renames BASE` (from the merge base, the working tree included) and the untracked files that scripts/ci/areas.tsv maps
+#   --files PATH.. the paths named, for scripts and for scripts/test/fast-gate-select.py
+#                  A path goes to the areas scripts/ci/areas.tsv gives it (scripts/ci/areas.sh --owners: the {perf_AREA}, {fg_col} and {fg_sql} groups), the same map as scripts/perf/selector.py and
 #                  ci.sh affected; a path of an area beside others is run once for all (one corpus --only, one plangate --slice, one shapes_matrix --only); test/sql/X.sql runs X alone; a
 #                  harness (test/corpus, test/plan, test/col, test/fuzz, test/matrix and their scripts) runs itself; a path no area owns (src/core, the Makefile, a new file of src/) runs
 #                  smoke, never nothing; documentation and what no job runs runs nothing and exits 0
-#   --include-sql  also the regression tests that execute the functions the paths touch (scripts/focus/*.tsv, scripts/focus-pins.tsv): at most 40, all when CI is set
-#   --assert       a PostgreSQL built with --enable-cassert (the one on PATH when it has it, else scripts/pg-assert.sh --inject) and a scan of the server logs for a TRAP,
-#                  a memory-context warning and the other findings of scripts/assert.sh
+#   --include-sql  also the regression tests that execute the functions the paths touch (scripts/focus/*.tsv, scripts/ci/focus-pins.tsv): at most 40, all when CI is set
+#   --assert       a PostgreSQL built with --enable-cassert (the one on PATH when it has it, else scripts/build/pg-assert.sh --inject) and a scan of the server logs for a TRAP,
+#                  a memory-context warning and the other findings of scripts/run/assert.sh
 #   --quick|--full the sizes of the stages: quick (default) one seed, the quick tiers; full the whole plan shapes, the full tiers, four seeds
-#   --root DIR     a root a build staged (scripts/ci-build.sh, with its .flavor). Default: SIFT_PREBUILT_ROOT, SIFT_PREBUILT_RELEASE for release, SIFT_ROOT when its flavor fits,
+#   --root DIR     a root a build staged (scripts/ci/build.sh, with its .flavor). Default: SIFT_PREBUILT_ROOT, SIFT_PREBUILT_RELEASE for release, SIFT_ROOT when its flavor fits,
 #                  else the tree is built and installed (scripts/pgtest.sh install; a developer's incremental build)
 #   --skip-shapes  omit the two shape suites when CI schedules them on the same library and format
 #   --keep         keeps the scratch directory, which holds the log of each step (a failure keeps the logs of $WORK/out, not the clusters, the builds or the tree)
@@ -113,8 +113,8 @@ add_sql() {
 }
 
 # ---------- the router: paths -> areas -> the stages ----------
-# route turns PATHS (--files, or --diff BASE) into SEL_AREAS and into what each stage is asked (DEM); --area names the areas itself. The map is scripts/areas.tsv, read by
-# scripts/areas.sh --owners as scripts/perf-select.py and ci.sh affected read it: {perf_AREA} rows for star, clickbench, coexist, jsonb, table, bm25 and gpu, {fg_col} and {fg_sql}
+# route turns PATHS (--files, or --diff BASE) into SEL_AREAS and into what each stage is asked (DEM); --area names the areas itself. The map is scripts/ci/areas.tsv, read by
+# scripts/ci/areas.sh --owners as scripts/perf/selector.py and ci.sh affected read it: {perf_AREA} rows for star, clickbench, coexist, jsonb, table, bm25 and gpu, {fg_col} and {fg_sql}
 AREA_ORDER="star clickbench coexist jsonb col table bm25 gpu sql smoke"
 OWNER_GROUPS=(perf_star perf_clickbench perf_coexist perf_jsonb perf_table perf_bm25 perf_gpu fg_col fg_sql)
 declare -A DEM=() PATH_AREAS=() LANE_FMT=()
@@ -158,9 +158,9 @@ apply_area() {
 # harness_path PATH: a harness, or a script of one, asks for itself (all of it, as the whole gate would run it); 1 for any other path
 harness_path() {
 	case $1 in
-		test/corpus/*|scripts/corpus.sh) axis corpus only '|' ALL; want corpus-table ;;
-		test/plan/*|scripts/plangate.sh) axis plangate slice , smoke; axis plangate-table slice , smoke; axis plangate-4t slice , smoke ;;
-		test/col/*|test/matrix/*|scripts/coldiff.sh|scripts/coverage.sh) axis coldiff corpus '|' ALL; axis coldiff scenarios , dml,abort,vacuum
+		test/corpus/*|scripts/run/corpus.sh) axis corpus only '|' ALL; want corpus-table ;;
+		test/plan/*|scripts/run/plangate.sh) axis plangate slice , smoke; axis plangate-table slice , smoke; axis plangate-4t slice , smoke ;;
+		test/col/*|test/matrix/*|scripts/run/coldiff.sh|scripts/run/coverage.sh) axis coldiff corpus '|' ALL; axis coldiff scenarios , dml,abort,vacuum
 			axis coldiff-table corpus '|' ALL; axis coldiff-table scenarios , dml,abort,vacuum ;;
 		test/fuzz/shapes_matrix*) axis shapes_matrix only '|' ALL; axis shapes_matrix facts , ALL ;;
 		test/fuzz/surface_sweep*) axis surface_sweep only '|' ALL ;;
@@ -171,7 +171,7 @@ harness_path() {
 		*) return 1 ;;
 	esac
 }
-# owner_areas OWNER...: the areas of one path from the owners of scripts/areas.sh --owners: none of the groups (a core file, the Makefile, a new file of src/, a script) is smoke, `-` (a
+# owner_areas OWNER...: the areas of one path from the owners of scripts/ci/areas.sh --owners: none of the groups (a core file, the Makefile, a new file of src/, a script) is smoke, `-` (a
 # path no job builds or runs: documentation) is nothing; the column index is its own area only when no other area owns the path (src/col/shred/shred.c is jsonb, src/col/v1/amscan/cost.c coexist)
 owner_areas() {
 	local o=" $* " a=() g
@@ -188,7 +188,7 @@ gather_paths() {
 	local f
 	[[ -n $SEL_BASE ]] || return 0
 	MB=$(git -C "$REPO" merge-base "$SEL_BASE" HEAD) || { echo "fast-gate: no merge base of $SEL_BASE and HEAD" >&2; exit 2; }
-	mapfile -t PATHS < <(cd "$REPO" && { git diff --name-only --no-renames "$MB"; git ls-files --others --exclude-standard | { source scripts/areas.sh; areas_load scripts/areas.tsv
+	mapfile -t PATHS < <(cd "$REPO" && { git diff --name-only --no-renames "$MB"; git ls-files --others --exclude-standard | { source scripts/ci/areas.sh; areas_load scripts/ci/areas.tsv
 		while IFS= read -r f; do [[ -z $(areas_unmatched "$f") ]] && echo "$f"; done; }; } | sort -u)
 }
 route() {
@@ -208,7 +208,7 @@ route() {
 		esac
 	done
 	if (( ${#rest[@]} )); then
-		mapfile -t out < <(bash "$REPO/scripts/areas.sh" --owners "$REPO/scripts/areas.tsv" "${OWNER_GROUPS[@]}" -- "${rest[@]}" </dev/null)
+		mapfile -t out < <(bash "$REPO/scripts/ci/areas.sh" --owners "$REPO/scripts/ci/areas.tsv" "${OWNER_GROUPS[@]}" -- "${rest[@]}" </dev/null)
 		i=0
 		for line in "${out[@]}"; do
 			if [[ $line == -- ]]; then owner_areas "${owners[@]}"; PATH_AREAS[${rest[i++]}]=$REPLY; owners=(); else owners+=("$line"); fi
@@ -255,22 +255,22 @@ build_plan() {
 	fi
 	if [[ -n ${DEM[corpus]-} ]]; then
 		only=${DEM[corpus:only]}
-		if [[ $only != ALL && $only == *'|'* ]] && ! supports_re '--only GLOB\[?\|' scripts/corpus.sh; then only=ALL; fi
+		if [[ $only != ALL && $only == *'|'* ]] && ! supports_re '--only GLOB\[?\|' scripts/run/corpus.sh; then only=ALL; fi
 		a=(); [[ $only == ALL ]] || a=(--only "$only")
-		add_step corpus 1 scripts/corpus.sh - ${a[@]+"${a[@]}"}
+		add_step corpus 1 scripts/run/corpus.sh - ${a[@]+"${a[@]}"}
 	fi
-	[[ -z ${DEM[corpus-table]-} ]] || add_step corpus-table 1 scripts/corpus.sh --table --table
-	[[ -z ${DEM[plangate]-} ]] || add_step plangate 1 scripts/plangate.sh - --runs 0 --slice "${DEM[plangate:slice]}" "${plan_lanes[@]}"
-	[[ -z ${DEM[plangate-table]-} ]] || add_step plangate-table 1 scripts/plangate.sh - --runs 0 --slice "${DEM[plangate-table:slice]}" --table
-	[[ -z ${DEM[plangate-4t]-} ]] || add_step plangate-4t 1 scripts/plangate.sh - --runs 0 --slice "${DEM[plangate-4t:slice]}" --lane stock-4t
+	[[ -z ${DEM[corpus-table]-} ]] || add_step corpus-table 1 scripts/run/corpus.sh --table --table
+	[[ -z ${DEM[plangate]-} ]] || add_step plangate 1 scripts/run/plangate.sh - --runs 0 --slice "${DEM[plangate:slice]}" "${plan_lanes[@]}"
+	[[ -z ${DEM[plangate-table]-} ]] || add_step plangate-table 1 scripts/run/plangate.sh - --runs 0 --slice "${DEM[plangate-table:slice]}" --table
+	[[ -z ${DEM[plangate-4t]-} ]] || add_step plangate-4t 1 scripts/run/plangate.sh - --runs 0 --slice "${DEM[plangate-4t:slice]}" --lane stock-4t
 	[[ -z ${DEM[lifecycle]-} ]] || add_sql lifecycle 1
 	for f in coldiff coldiff-table; do
 		[[ -n ${DEM[$f]-} ]] || continue
 		sc=${DEM[$f:scenarios]} a=(--variants on,on-par --scenarios "$sc")
 		[[ $f == coldiff ]] || a+=(--table)
-		if supports --fast scripts/coldiff.sh; then a+=(--fast); else a+=(--fail-fast --suite fixtures --fixture-rows 1500 --scenario-slices 3); fi
-		if [[ ${DEM[$f:corpus]} != ALL ]]; then a+=(--corpus "${DEM[$f:corpus]}"); elif ! supports --fast scripts/coldiff.sh; then a+=(--slice 1/48); fi
-		add_step "$f" 2 scripts/coldiff.sh "$([[ $f == coldiff ]] || echo --table)" "${a[@]}"
+		if supports --fast scripts/run/coldiff.sh; then a+=(--fast); else a+=(--fail-fast --suite fixtures --fixture-rows 1500 --scenario-slices 3); fi
+		if [[ ${DEM[$f:corpus]} != ALL ]]; then a+=(--corpus "${DEM[$f:corpus]}"); elif ! supports --fast scripts/run/coldiff.sh; then a+=(--slice 1/48); fi
+		add_step "$f" 2 scripts/run/coldiff.sh "$([[ $f == coldiff ]] || echo --table)" "${a[@]}"
 	done
 	[[ -z ${DEM[surface_sweep]-} ]] || add_step surface_sweep 4 test/fuzz/surface_sweep.py - --tier "$matrix" --use-cluster $([[ ${DEM[surface_sweep:only]} == ALL ]] || echo --only "${DEM[surface_sweep:only]}")
 	if [[ -n ${DEM[shapes_matrix]-} ]]; then
@@ -296,7 +296,7 @@ build_plan() {
 	if (( ${#SQL_TESTS[@]} )); then
 		add_step regress 5 scripts/pgtest.sh - regress "${SQL_TESTS[@]}"
 		LANE_FMT[5]=f1
-		[[ $FORMAT != release ]] || S_SKIP[-1]="test/sql runs on the release library through scripts/release-library-check.sh (ci.sh release-library-regress)"
+		[[ $FORMAT != release ]] || S_SKIP[-1]="test/sql runs on the release library through scripts/release/library.sh (ci.sh release-library-regress)"
 	fi
 	return 0
 }
@@ -329,7 +329,7 @@ library_line() {
 }
 pg_line() { if [[ -z $ASSERT ]]; then echo "pg_config on PATH ($(pg_config --version 2>/dev/null || echo none))"
 	elif cassert; then echo "pg_config on PATH has assertions ($(pg_config --version))"
-	else echo "assertions: the prefix of scripts/pg-assert.sh --inject, built when missing; server logs scanned for TRAP and memory-context findings"; fi; }
+	else echo "assertions: the prefix of scripts/build/pg-assert.sh --inject, built when missing; server logs scanned for TRAP and memory-context findings"; fi; }
 
 # ---------- the run ----------
 BASE_PORT=${SIFT_PORT:-56130}
@@ -441,7 +441,7 @@ run_all() {
 		if [[ $ROOT == "$WORK/root" ]]; then
 			( export SIFT_TMP=$WORK/install SIFT_STAGE=1; mkdir -p "$SIFT_TMP"
 			  if [[ -n $ASSERT ]]; then
-				  source "$REPO/scripts/source-snapshot.sh"; mkdir -p "$WORK/tree" && copy_git_sources "$REPO" "$WORK/tree" && cd "$WORK/tree"
+				  source "$REPO/scripts/build/source-snapshot.sh"; mkdir -p "$WORK/tree" && copy_git_sources "$REPO" "$WORK/tree" && cd "$WORK/tree"
 			  else cd "$REPO"; fi
 			  scripts/pgtest.sh install ) >"$OUT/install.log" 2>&1 || { echo "fast-gate: the install failed:"; tail -n 20 "$OUT/install.log"; FAILED=1; return 1; }
 		fi
@@ -459,8 +459,8 @@ pgtest_env() {
 	[[ $FORMAT != release ]] || export SIFT_TESTING=
 	if [[ $ROOT != "$WORK/root" ]]; then export SIFT_PREBUILT_ROOT=$ROOT; else unset SIFT_PREBUILT_ROOT; fi
 	if [[ -n $ASSERT ]] && ! cassert; then
-		PATH=$("$REPO/scripts/pg-assert.sh" --inject)/bin:$PATH; export PATH
-		cassert || { echo "fast-gate: the PostgreSQL of scripts/pg-assert.sh has no assertions" >&2; exit 1; }
+		PATH=$("$REPO/scripts/build/pg-assert.sh" --inject)/bin:$PATH; export PATH
+		cassert || { echo "fast-gate: the PostgreSQL of scripts/build/pg-assert.sh has no assertions" >&2; exit 1; }
 	fi
 	return 0
 }

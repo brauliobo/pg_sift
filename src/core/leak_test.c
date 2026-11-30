@@ -5,9 +5,9 @@
  * that outlive it: all sift contexts hang off a query, scan or function context, so one still allocated at
  * backend exit was leaked into a long-lived parent (the backend caches, named "sift cache ...", live that long on
  * purpose; the statement in flight, in MessageContext, is not one). The line "sift leak: memory context" in the server log is
- * matched by scripts/leakcheck.sh, which every suite runs through.
+ * matched by scripts/mem/leakcheck.sh, which every suite runs through.
  *
- * sift._test_leak(kind, rel) (pg_sift_test) leaves a resource behind on purpose, to prove that scripts/leakcheck.sh
+ * sift._test_leak(kind, rel) (pg_sift_test) leaves a resource behind on purpose, to prove that scripts/mem/leakcheck.sh
  * fails on each kind of leak (test/t/core/leakcheck_gate.sh).
  */
 #include "postgres.h"
@@ -125,7 +125,7 @@ sift_test_leak(PG_FUNCTION_ARGS)
 		(void) AllocSetContextCreate(TopMemoryContext, "sift leaked", ALLOCSET_SMALL_SIZES);
 	else if (strcmp(kind, "palloc") == 0)
 	{
-		sink = MemoryContextAlloc(TopMemoryContext, 100);	/* a chunk of a long-lived context nothing points to: valgrind's definitely lost (scripts/valgrind.sh --leaks-selftest) */
+		sink = MemoryContextAlloc(TopMemoryContext, 100);	/* a chunk of a long-lived context nothing points to: valgrind's definitely lost (scripts/mem/valgrind/run.sh --leaks-selftest) */
 		sink = NULL;
 	}
 	else if (strcmp(kind, "malloc") == 0)

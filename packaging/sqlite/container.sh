@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs inside a throwaway container (scripts/package-sqlite.sh):
+# Runs inside a throwaway container (scripts/package/sqlite.sh):
 #   container.sh build   build /src (sqlite/, src/, LICENSE, NOTICE of a git ref) into /out/sift-sqlite-$VER-linux-$ARCH.tar.gz
 #   container.sh test    unpack /out/$TARBALL in a fresh directory and run the smoke test (/smoke.py) against the system SQLite
 # Env: VER, ARCH (x86_64 or aarch64), EPOCH (source date), HOST_UID (owner of the /out files), TARBALL (test).

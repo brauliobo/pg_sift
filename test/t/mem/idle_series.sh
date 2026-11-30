@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A pooled backend is steady (scripts/mem-slope-legacy.py idle, test/mem/idle-series.tsv): one backend runs 25 kinds of statements (aggregates, lookup joins, count distinct, search, partitions,
+# A pooled backend is steady (scripts/mem/slope-legacy.py idle, test/mem/idle-series.tsv): one backend runs 25 kinds of statements (aggregates, lookup joins, count distinct, search, partitions,
 # writes, VACUUM, merges, verify, index builds) in turn, and measures the exact bytes of its memory contexts after warm-up.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}
@@ -27,7 +27,7 @@ import sys
 
 repo, rows, cache_kb, total = sys.argv[1:]
 repo = pathlib.Path(repo)
-fixture = runpy.run_path(str(repo / "scripts/mem-slope-legacy.py"))
+fixture = runpy.run_path(str(repo / "scripts/mem/slope-legacy.py"))
 n = int(rows) * 2
 session = ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1"]
 subprocess.run(session + ["-c", "CREATE EXTENSION pg_sift_test"], check=True)
@@ -62,7 +62,7 @@ print(f"SLOPE idle_series idle sift {total} statements of {len(operations)} kind
 PYTHON
 	)
 else
-	out=$(python3 -I "$REPO/scripts/mem-slope-legacy.py" idle --rows "$ROWS" --statements "$STATEMENTS" --cache-kb "$CACHE_KB" 2>"$(dir is)/idle.err")
+	out=$(python3 -I "$REPO/scripts/mem/slope-legacy.py" idle --rows "$ROWS" --statements "$STATEMENTS" --cache-kb "$CACHE_KB" 2>"$(dir is)/idle.err")
 fi
 plan 2
 check "the series ran" grep -q '^SLOPE idle_series ' <<<"$out"

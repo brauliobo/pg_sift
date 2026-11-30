@@ -1,4 +1,4 @@
-# The commands of steps/store.py that read the stored results: table, compare and gap (the docs blocks are rendered by scripts/gen-docs.py).
+# The commands of steps/store.py that read the stored results: table, compare and gap (the docs blocks are rendered by scripts/gen/docs.py).
 import benchlib
 from store_lib import LANES
 from .results import Results, md_table, ms

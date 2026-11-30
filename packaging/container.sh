@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs inside a throwaway container (scripts/package.sh): the PostgreSQL server and its development files come from PGDG (Amazon Linux 2023: from the distribution).
+# Runs inside a throwaway container (scripts/package/run.sh): the PostgreSQL server and its development files come from PGDG (Amazon Linux 2023: from the distribution).
 #   container.sh build   build the package of /src/pg_sift-$VER.tar.gz into /out
 #   container.sh test    install /out/$PKG, smoke-test it (fresh install, 5.1 and 1.0 upgrades; also the instruction scan of its library), remove it
 # /pkg is the packaging/ directory. Env: PG (the major, build; the test reads it from the package name), VER, EPOCH (source date),
@@ -75,10 +75,10 @@ test_pkg() {
 	[[ $FMT == deb ]] || { bin=/usr/pgsql-$PG/bin libdir=/usr/pgsql-$PG/lib share=/usr/pgsql-$PG/share; }
 	[[ $ID != amzn ]] || { bin=/usr/bin libdir=/usr/lib64/pgsql share=/usr/share/pgsql; }
 	export PATH=$bin:$PATH
-	# every x86_64 library must run on any x86-64 CPU, its vector levels only in multi-versioned clones (scripts/isa_check.sh --so, mounted by scripts/package.sh)
-	# every aarch64 library must run on any ARMv8-A CPU (scripts/check-aarch64-baseline.sh, mounted by scripts/package.sh); objdump is binutils
-	if [[ $(uname -m) == aarch64 ]]; then install_pkg binutils >/dev/null; /check-aarch64-baseline.sh "$libdir/pg_sift.so"; fi
-	if [[ $(uname -m) == x86_64 ]]; then install_pkg binutils >/dev/null; /isa_check.sh --so "$libdir/pg_sift.so"; fi
+	# every x86_64 library must run on any x86-64 CPU, its vector levels only in multi-versioned clones (scripts/build/isa.sh --so, mounted by scripts/package/run.sh)
+	# every aarch64 library must run on any ARMv8-A CPU (scripts/check/aarch64-baseline.sh, mounted by scripts/package/run.sh); objdump is binutils
+	if [[ $(uname -m) == aarch64 ]]; then install_pkg binutils >/dev/null; /aarch64-baseline.sh "$libdir/pg_sift.so"; fi
+	if [[ $(uname -m) == x86_64 ]]; then install_pkg binutils >/dev/null; /isa.sh --so "$libdir/pg_sift.so"; fi
 	ver=$(sed -n "s/^default_version *= *'\(.*\)'/\1/p" "$share/extension/pg_sift.control")
 	t=$(mktemp -d) && chown postgres "$t"
 	pg() { runuser -u postgres -- env PATH="$PATH" PGHOST="$t" PGPORT=55432 "$@"; }

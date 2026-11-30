@@ -8,8 +8,8 @@ include $(SRC)/areas.mk
 SIFT_OUT := $(if $(SIFT_BUILD_DIR),$(abspath $(SIFT_BUILD_DIR)))
 SIFT_OBJ := $(if $(SIFT_OUT),$(SIFT_OUT)/)
 OBJS = $(patsubst %.c,$(SIFT_OBJ)%.o,$(wildcard $(SRC)/*/*.c $(SRC)/*/*/*.c $(SRC)/*/*/*/*.c $(SRC)/*/*/*/*/*.c))
-# The update script of the release in progress is built from sql/<version>/NN-<context>.sql (scripts/sql-parts.sh): edit a part, never the generated file.
-SIFT_UPDATE_SQL := $(sort $(shell $(dir $(SIFT_MK))scripts/sql-parts.sh targets))
+# The update script of the release in progress is built from sql/<version>/NN-<context>.sql (scripts/build/sql-parts.sh): edit a part, never the generated file.
+SIFT_UPDATE_SQL := $(sort $(shell $(dir $(SIFT_MK))scripts/build/sql-parts.sh targets))
 DATA = $(sort $(wildcard sql/pg_sift--*.sql) $(SIFT_UPDATE_SQL))
 PGFILEDESC = "pg_sift - Fast analytics for PostgreSQL: keep your queries, just add an index. Plus BM25 full-text search"
 
@@ -60,7 +60,7 @@ endif
 # SIFT_TESTING=1 compiles the sift._test_* functions and installs the
 # test-only pg_sift_test extension; regress tests using it are skipped otherwise.
 # Switching it needs `make clean`.
--include $(dir $(SIFT_MK))scripts/testing-regress.mk
+-include $(dir $(SIFT_MK))scripts/build/testing-regress.mk
 ifdef SIFT_SB_SHIFT
 ifndef SIFT_TESTING
 $(error SIFT_SB_SHIFT changes the on-disk geometry: for SIFT_TESTING=1 test flavours only)
@@ -74,7 +74,7 @@ PG_CPPFLAGS += -DSIFT_TESTING
 else
 REGRESS := $(filter-out $(TESTING_REGRESS),$(REGRESS))
 endif
-# The SQL helpers of the regression tests (sql/pg_sift_helpers--1.0.sql, SQL only): the test build installs them, and so does scripts/release-library-check.sh, which runs the
+# The SQL helpers of the regression tests (sql/pg_sift_helpers--1.0.sql, SQL only): the test build installs them, and so does scripts/release/library.sh, which runs the
 # same tests on the release library (SIFT_TEST_HELPERS=1). A normal make install does not.
 ifneq ($(or $(SIFT_TESTING),$(SIFT_TEST_HELPERS)),)
 EXTENSION += pg_sift_helpers
@@ -95,12 +95,12 @@ ifeq ($(shell test $(PG_MAJOR) -ge $(PG_MIN_MAJOR) && echo ok),)
 $(error pg_sift needs PostgreSQL $(PG_MIN_MAJOR) or newer, but '$(PG_CONFIG)' is PostgreSQL $(PG_MAJOR))
 endif
 
-# SIFT_HARDEN=pkg|init|1: opt-in compiler hardening (scripts/harden.mk, docs/SAFETY.md)
-include $(dir $(SIFT_MK))scripts/harden.mk
+# SIFT_HARDEN=pkg|init|1: opt-in compiler hardening (scripts/build/harden.mk, docs/SAFETY.md)
+include $(dir $(SIFT_MK))scripts/build/harden.mk
 
 # make check only runs scripts/ci.sh, which builds and installs on its own; PGXS would
 # claim "check" is unsupported, so it is not included for these goals (SIFT_DEV_GOALS). pg-assert and pg-valgrind build the PostgreSQL of the `assert`
-# and `valgrind` CI lanes once into a cache outside the repo (scripts/pg-assert.sh; PG_ASSERT_MAJOR=17 for the 17 branch).
+# and `valgrind` CI lanes once into a cache outside the repo (scripts/build/pg-assert.sh; PG_ASSERT_MAJOR=17 for the 17 branch).
 SIFT_DEV_GOALS := check lint dev-check check-scaling-ops pg-assert pg-valgrind
 ifeq ($(filter $(SIFT_DEV_GOALS),$(MAKECMDGOALS)),)
 include $(PGXS)
@@ -137,8 +137,8 @@ endif
 
 .PHONY: update-sql
 # one recipe builds every generated script: a rule with several targets would run it once for each of them under make -jN (a grouped target needs GNU make 4.3)
-.sql-parts.stamp: $(wildcard sql/[0-9]*/*.sql) scripts/sql-parts.sh
-	scripts/sql-parts.sh build
+.sql-parts.stamp: $(wildcard sql/[0-9]*/*.sql) scripts/build/sql-parts.sh
+	scripts/build/sql-parts.sh build
 	@touch $@
 $(SIFT_UPDATE_SQL): .sql-parts.stamp
 update-sql: $(SIFT_UPDATE_SQL)
@@ -146,14 +146,14 @@ all: update-sql
 
 -include $(wildcard $(OBJS:.o=.d))
 
-# The module version the library reports (scripts/build-id.sh); build_id.h is rewritten only when the id changes, so that handler.o is rebuilt then and no other file.
-SIFT_BUILD_ID ?= $(shell $(srcdir)/scripts/build-id.sh $(or $(srcdir),.))
+# The module version the library reports (scripts/build/id.sh); build_id.h is rewritten only when the id changes, so that handler.o is rebuilt then and no other file.
+SIFT_BUILD_ID ?= $(shell $(srcdir)/scripts/build/id.sh $(or $(srcdir),.))
 SIFT_GEN := $(if $(SIFT_OUT),$(SIFT_OUT)/gen,$(SRC))
 $(SIFT_GEN)/core/build_id.h: FORCE
 	@mkdir -p $(@D); echo '#define SIFT_BUILD_ID "$(SIFT_BUILD_ID)"' >$@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
 $(SIFT_OBJ)$(SRC)/core/handler.o: $(SIFT_GEN)/core/build_id.h
-# The identity of the sources and of the options that change them (scripts/code-id.sh): the shared tables of a server are told apart by it (col/dsmreg.c); rewritten only when it changes, so that only dsmreg.o is rebuilt then.
-SIFT_CODE_ID = $(shell $(srcdir)/scripts/code-id.sh $(or $(srcdir),.) '$(filter -DSIFT_%,$(CPPFLAGS))')
+# The identity of the sources and of the options that change them (scripts/build/code-id.sh): the shared tables of a server are told apart by it (col/dsmreg.c); rewritten only when it changes, so that only dsmreg.o is rebuilt then.
+SIFT_CODE_ID = $(shell $(srcdir)/scripts/build/code-id.sh $(or $(srcdir),.) '$(filter -DSIFT_%,$(CPPFLAGS))')
 $(SIFT_GEN)/core/code_id.h: FORCE
 	@mkdir -p $(@D); echo '#define SIFT_CODE_ID "$(SIFT_CODE_ID)"' >$@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
 $(SIFT_OBJ)$(SRC)/col/dsmreg.o: $(SIFT_GEN)/core/code_id.h
@@ -165,5 +165,5 @@ endif
 .PHONY: FORCE
 FORCE:
 
-# the suites beyond installcheck and the other developer targets (scripts/dev-targets.mk)
-include $(dir $(SIFT_MK))scripts/dev-targets.mk
+# the suites beyond installcheck and the other developer targets (scripts/build/dev-targets.mk)
+include $(dir $(SIFT_MK))scripts/build/dev-targets.mk

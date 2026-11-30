@@ -16,7 +16,7 @@ Methodology, fairness rules and reproduction of every `pg_sift` number. Each fig
 ## Protocol
 
 - **Warm** is the median of the timed runs after untimed warmups; **cold** is below. One engine runs at a time on equal container CPU and RAM budgets. Measured: wall latency, throughput, disk size, WAL bytes, peak `RssAnon`.
-- **Baselines** are committed and dated: Ryzen 7 9700X (3 CPUs and 8 GiB per server, PG 18.6, `pg_sift` 3.5), Ryzen 9 5900XT (PG 18.7, `pg_sift` 5.0 scope suite) and the `5.1.0` wide + JSONB baseline (`bench/baselines/v510.tsv`). The header of each `docs/results/` file names its date and versions; a run rewrites the file and `scripts/gen-docs.py` regenerates every table and chart.
+- **Baselines** are committed and dated: Ryzen 7 9700X (3 CPUs and 8 GiB per server, PG 18.6, `pg_sift` 3.5), Ryzen 9 5900XT (PG 18.7, `pg_sift` 5.0 scope suite) and the `5.1.0` wide + JSONB baseline (`bench/baselines/v510.tsv`). The header of each `docs/results/` file names its date and versions; a run rewrites the file and `scripts/gen/docs.py` regenerates every table and chart.
 - **No number is typed.** A cell is a committed measurement or says it is not measured.
 
 | Cold means | Emptied before each cold run | OS page cache |
@@ -44,5 +44,5 @@ bench/bench f2-release --docs
 # 3. One suite: store all, duckdb, clickbench run, all, scope-stock, scaling-io, scaling, f2-core
 bench/bench store all --docs
 # 4. Regenerate README, pages and charts from docs/results/
-python3 scripts/gen-docs.py
+python3 scripts/gen/docs.py
 ```

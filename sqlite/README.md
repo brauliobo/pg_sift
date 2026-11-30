@@ -234,7 +234,7 @@ SIFT_ARTICLES=articles.db SIFT_PG_EXPECTED=expected.tsv sqlite/test.sh   # also 
 Needs `cc`, `make` and python3 with loadable `sqlite3` extensions and FTS5. The real-corpus differential and the comparison with the PostgreSQL
 extension need data and a PostgreSQL run that are not in the repository; they are skipped, with a message, when their variables are unset.
 CI runs the first two on every change. `make -C sqlite asan | tsan-run | cross-aarch64 | isa-check` build the individual variants.
-`scripts/package-sqlite.sh` builds and tests the release tarball in containers.
+`scripts/package/sqlite.sh` builds and tests the release tarball in containers.
 
 ## License
 

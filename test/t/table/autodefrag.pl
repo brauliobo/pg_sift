@@ -271,7 +271,7 @@ for my $phase (1 .. 3)
 		# the read must not ask for a pass of its own: it would take the free blocks the call under test is to move
 		my $expected = $node->safe_psql('postgres', 'SET sift.enable_agg = off; SELECT count(*), sum(id), sum(v), sum(length(body)) FROM s');
 		my $offset = -s $node->logfile;
-		system("$ENV{SIFT_REPO}/scripts/leakcheck.sh", 'expect', 1, 'terminated by signal 9');
+		system("$ENV{SIFT_REPO}/scripts/mem/leakcheck.sh", 'expect', 1, 'terminated by signal 9');
 		my ($out, $err) = ('', '');
 		my $rc = $node->psql('postgres', "SET sift.test_space_crash = $phase; SELECT sift.table_maintain('s')", stdout => \$out, stderr => \$err);
 		ok($rc != 0, 'the injected boundary killed the pass');

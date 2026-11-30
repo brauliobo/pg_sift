@@ -4,7 +4,7 @@
 # The 6.0 core harness (bench/f2_harness/) on a throwaway cluster: builds pg_sift from WORKTREE (default: this checkout) in /tmp/sift-bench-build/ROUND, runs a cluster in /tmp/sift-bench-ROUND,
 # measures the 10k -> 40k -> 160k scaling ladder (growth factors, memory flatness, compression, WAL, write amplification, OLTP, dirty state, Q1-Q8, soft delete, planning, idle memory)
 # and removes the cluster. Nothing is written into WORKTREE. No Docker, no root. About 25 s of measurement at the default ladder.
-#   --docs            also write docs/results/f2-core.tsv of this checkout (scripts/gen-docs.py reads it)
+#   --docs            also write docs/results/f2-core.tsv of this checkout (scripts/gen/docs.py reads it)
 #   --release-scale   the sign-off ladder 10k, 100k, 1M (or the row counts given)
 #   --verify-diff     compare the checksum of every Q1-Q8 and F4-F8 answer of the sift plan with the heap scan's (V_diff rows); a difference fails the run
 # Output: bench/out/ROUND.tsv and .md, and the comparison with bench/baselines/v510.tsv in bench/out/ROUND-vs-v510.md (bench/compare_rounds.py)

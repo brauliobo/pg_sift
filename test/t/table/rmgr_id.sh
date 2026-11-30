@@ -5,7 +5,7 @@
 #   crash:   the last 4.3 release publishes a sift_table and crashes; this tree replays the records of the old id, a logical slot made before
 #            decodes them, and what this tree writes afterwards carries the new id (pg_waldump) with a stable name for both (pg_walinspect).
 #   standby: a 4.3 primary streams those records to a standby on this tree, which replays them.
-# The release is built from its tag by scripts/old-lib-check.sh (PostgreSQL 18).
+# The release is built from its tag by scripts/compat/old-lib.sh (PostgreSQL 18).
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}

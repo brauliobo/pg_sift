@@ -1,5 +1,5 @@
 -- ORDER BY .. LIMIT of rows next to a join (W11), an OR of searches (W12) and the aggregates of the whole set as window functions (W19), on a sift_col index and on a sift_table: every statement
--- answers the rows the heap answers with the pushdown off, in order, with the same row count, on whichever engine the build picks (scripts/coverage.sh proves the plans of rows W11, W12 and W19).
+-- answers the rows the heap answers with the pushdown off, in order, with the same row count, on whichever engine the build picks (scripts/run/coverage.sh proves the plans of rows W11, W12 and W19).
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET sift.async_maintenance = off;

@@ -3,13 +3,13 @@
 #
 #   scripts/ci.sh [quick]             (make check)
 #   scripts/ci.sh affected [--list|--github] [BASE]   quick, only the jobs the diff against BASE (default origin/main, with the working tree) can break
-#                                     (scripts/areas.tsv; --list prints them, --github the outputs of the workflow's `changes` job)
+#                                     (scripts/ci/areas.tsv; --list prints them, --github the outputs of the workflow's `changes` job)
 #   scripts/ci.sh stop [DIR]          ends the run of the scratch directory DIR (default $SIFT_CI_TMP) by the pid it recorded in DIR/run.pid, never by a name
 #   scripts/ci.sh --times [RESULTS]   the per-job wall and CPU seconds of a kept run (KEEP=1), longest first
-#   scripts/ci.sh --profile JOB [--json|--tsv]   the seconds of each phase of one job (scripts/pdtm.py profile): the statements of installcheck-X, the commands of tap-shell-X
+#   scripts/ci.sh --profile JOB [--json|--tsv]   the seconds of each phase of one job (scripts/bench/pdtm.py profile): the statements of installcheck-X, the commands of tap-shell-X
 #   scripts/ci.sh summary [FILE...]   the jobs of the last runs by state and every job that skipped with its reasons, from the one-line-per-job files a run retains in
 #                                     $TMPDIR/sift-ci-summary (default: all of them); fails when a skip gives no reason
-#   scripts/ci.sh --scratch [FILE...] scripts/scratch.tsv (the scratch each job measured, which the scheduler trusts) updated by retained summaries, on stdout
+#   scripts/ci.sh --scratch [FILE...] scripts/ci/scratch.tsv (the scratch each job measured, which the scheduler trusts) updated by retained summaries, on stdout
 #   scripts/ci.sh --plan [quick]      the jobs and whether each runs in the pool or after it; --selftest checks that on every PostgreSQL major
 #   scripts/ci.sh --toolchain [quick]        yes when a job of the shard (SIFT_CI_SHARD) compiles, else no: the workflow installs the compiler and its cache only for yes
 #   scripts/ci.sh --history [quick]          yes when a job of the shard reads a release tag or builds an older release, else no: the workflow fetches the tag history only for yes
@@ -17,13 +17,13 @@
 #   SIFT_CI_SKIP=REGEX                jobs whose names match are not queued (the workflow runs `hardened` as a job of its own)
 #
 # quick (default, about a minute on 8 free cores): non-ASan build, small corpora and short runs. installcheck (also against the
-#   release library, without the test-only functions: scripts/release-library-check.sh), isolation (emulated and real), the Perl and shell TAP tests (sift only, fewer crash
+#   release library, without the test-only functions: scripts/release/library.sh), isolation (emulated and real), the Perl and shell TAP tests (sift only, fewer crash
 #   iterations), a 2 500 document differential test and 8 of the 16 mutants of the harness (the
-#   fast-to-detect ones), the differential test of the aggregate pushdown and its self-test (scripts/coldiff.sh, docs/AGG.md), the proof of
-#   the coverage table, a 15 s soak, an 18 s column-index soak (scripts/colsoak.sh) and a
-#   fuzz pass with shorter loops (scripts/fuzz.sh).
-# SANITIZE=1 makes quick run on the ASan build too (assert.yml runs the fuzzers and the leak set that way, one seed each, weekly). The long soaks (scripts/soak.sh, scripts/colsoak.sh), the 250,000 row
-# plan gates (scripts/plangate.sh --rows 250000) and the exhaustive fault matrix (SIFT_CI_JOBS=fault/matrix) are run by hand.
+#   fast-to-detect ones), the differential test of the aggregate pushdown and its self-test (scripts/run/coldiff.sh, docs/AGG.md), the proof of
+#   the coverage table, a 15 s soak, an 18 s column-index soak (scripts/run/colsoak.sh) and a
+#   fuzz pass with shorter loops (scripts/run/fuzz.sh).
+# SANITIZE=1 makes quick run on the ASan build too (assert.yml runs the fuzzers and the leak set that way, one seed each, weekly). The long soaks (scripts/run/soak.sh, scripts/run/colsoak.sh), the 250,000 row
+# plan gates (scripts/run/plangate.sh --rows 250000) and the exhaustive fault matrix (SIFT_CI_JOBS=fault/matrix) are run by hand.
 #
 # The suites are cut into jobs (a regression test, a TAP file, a differential test...) that a pool of lanes takes from one
 # queue, longest first: SIFT_LANES lanes (default: the cores, at most 8), each with its own cluster (started when its first
@@ -37,23 +37,23 @@
 # (installcheck-bm25/facets, tap-bm25/crash, tap-shell-bm25/store/crash, difftest-mutants, soak, fuzz...), runs just those (the regression tests of
 # SLOW_REGRESS and the tests of roles and of the extension's recreation are jobs of their own, the others run 24 to a job, installcheck-batch1..., each one pg_regress run with one leak and
 # leftover check that names the failing test: scripts/pgtest.sh regress NAME... runs them).
-# SIFT_CI_AFFECTED, a regex on the job names, keeps the jobs that match (`affected` sets it from scripts/areas.tsv); SIFT_CI_SHARD=K/N runs the Kth of N slices of the queue.
+# SIFT_CI_AFFECTED, a regex on the job names, keeps the jobs that match (`affected` sets it from scripts/ci/areas.tsv); SIFT_CI_SHARD=K/N runs the Kth of N slices of the queue.
 # `affected --focus [--list] [BASE]` narrows the regression tests of a change in src/ to the ones that execute the functions the diff touched (scripts/focus/NAME.tsv, made by
-# scripts/focus-gen.sh with gcov): a function every test executes, or a change outside functions, runs the tests of the area as in the fast tier; the other jobs only run in CI.
-# SIFT_PREBUILT_ROOT (the testing or ASan root of scripts/ci-build.sh), SIFT_PREBUILT_RELEASE and SIFT_PREBUILT_HARDENED: the staged flavors a shard installs instead of compiling (the workflow's build job
+# scripts/ci/focus-gen.sh with gcov): a function every test executes, or a change outside functions, runs the tests of the area as in the fast tier; the other jobs only run in CI.
+# SIFT_PREBUILT_ROOT (the testing or ASan root of scripts/ci/build.sh), SIFT_PREBUILT_RELEASE and SIFT_PREBUILT_HARDENED: the staged flavors a shard installs instead of compiling (the workflow's build job
 # makes them once for every shard of a major); the jobs that check the build tree (isa-baseline, tools-build) then report what the build job recorded.
 # SIFT_CI_NO_HARNESS=1 skips the checks of the harness that shard 1 runs (the workflow sets it: its `lint` job runs them once for every run). Logs:
 # <scratch>/logs/<suite>.log, and <job>.log for each job of a split suite. Stages whose sift code has not landed are skipped, not
 # failed. Exit 1 if any suite fails.
 #
-# hardened (scripts/hardened.sh) builds the tree with SIFT_HARDEN=1 (docs/SAFETY.md: stack protector, FORTIFY_SOURCE=3, zero-initialized locals, trap-mode
+# hardened (scripts/run/hardened.sh) builds the tree with SIFT_HARDEN=1 (docs/SAFETY.md: stack protector, FORTIFY_SOURCE=3, zero-initialized locals, trap-mode
 # UBSan) in a private copy and runs the regression tests of the decoders on it (six tests with --quick, all of them without); span-test runs the unit tests of
 # the bounds-checked reader (src/core/span.h) plain and under ASan+UBSan.
 #
-# assert (scripts/assert.sh) and valgrind (scripts/valgrind.sh) are not part of quick: they run a PostgreSQL built from source with assertions and
+# assert (scripts/run/assert.sh) and valgrind (scripts/mem/valgrind/run.sh) are not part of quick: they run a PostgreSQL built from source with assertions and
 # memory-context checking (and USE_VALGRIND) on the regression subset, plus two TAP tests for assert, when SIFT_CI_JOBS names them (SIFT_CI_JOBS=assert).
 #
-# The last stage, leakcheck, is the leak gate over everything the lanes ran (scripts/leakcheck.sh): the
+# The last stage, leakcheck, is the leak gate over everything the lanes ran (scripts/mem/leakcheck.sh): the
 # server logs of every cluster and node, the sanitizer and LeakSanitizer reports, and the cluster checks
 # recorded when each one stopped. The harness checks (scripts/lint.sh, the span tests) run beside the lanes in shard 1; the leakcheck selftest in lint proves that the gate fails on each kind of leak.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }   # first: bash 3.2 (stock macOS) fails on the syntax below and exits 0
@@ -77,7 +77,7 @@ if [[ $MODE == stop ]]; then
 	stop_run "${2:-${SIFT_CI_TMP:-}}"
 	exit
 fi
-[[ $MODE != --profile ]] || exec python3 -I "$REPO/scripts/pdtm.py" profile "${@:2}"
+[[ $MODE != --profile ]] || exec python3 -I "$REPO/scripts/bench/pdtm.py" profile "${@:2}"
 if [[ $MODE == --times ]]; then
 	R=${2:-$(ls -td "${TMPDIR:-/tmp}"/sift-ci-*/logs/results 2>/dev/null | head -1)}
 	sort -k4,4nr "$R" | awk 'BEGIN { printf "%-44s %7s %7s  %-6s %s\n", "job", "wall_s", "cpu_s", "lane", "status" }
@@ -90,7 +90,7 @@ if [[ $MODE == summary || $MODE == --scratch ]]; then
 	files=("$@")
 	(( ${#files[@]} )) || files=("${TMPDIR:-/tmp}"/sift-ci-summary/*.tsv)
 	[[ -f ${files[0]} ]] || { echo "ci: no retained summary (a run writes one to ${TMPDIR:-/tmp}/sift-ci-summary)" >&2; exit 2; }
-	if [[ $MODE == summary ]]; then summary_report "${files[@]}"; else scratch_table "$REPO/scripts/scratch.tsv" "${files[@]}"; fi
+	if [[ $MODE == summary ]]; then summary_report "${files[@]}"; else scratch_table "$REPO/scripts/ci/scratch.tsv" "${files[@]}"; fi
 	exit
 fi
 # the rest of the run, in the order it needs: each part is a piece of this script, sourced into this shell (scripts/ci/NAME.sh)

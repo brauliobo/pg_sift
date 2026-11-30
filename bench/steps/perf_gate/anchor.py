@@ -155,7 +155,7 @@ def stage_anchor(ref, cache_root, pg_config, jobs, log):
 
 def stage_release(sha, cache_root, pg_config, jobs, log, source=ROOT):
     """(staged install, reused) of a commit: built once per commit and PostgreSQL major, then reused by every run.
-    The stage and its `.fixture` stamp are the ones scripts/build-v510-fixture.sh writes, so that script can fill the cache as well."""
+    The stage and its `.fixture` stamp are the ones scripts/compat/v510-fixture.sh writes, so that script can fill the cache as well."""
     major = re.search(r'\d+',command([pg_config,'--version'])).group()
     stage = cache_root/f'{sha[:12]}-pg{major}'
     stamp = f'{sha} pg{major}'

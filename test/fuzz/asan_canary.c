@@ -1,5 +1,5 @@
 /*
- * Deliberate heap overflow, built into its own module by scripts/fuzz.sh
+ * Deliberate heap overflow, built into its own module by scripts/run/fuzz.sh
  * (target "canary") to prove that the ASan server pipeline detects, aborts
  * and reports memory errors. Never part of sift.
  */

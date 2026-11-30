@@ -238,7 +238,7 @@ CREATE FUNCTION sift._test_pacer_snapshot() RETURNS text
 CREATE FUNCTION sift._test_pacer_reset() RETURNS void
 	AS 'MODULE_PATHNAME', 'sift_test_pacer_reset' LANGUAGE C STRICT;
 
--- Leak detection (src/core/leak_test.c): leaves a resource behind on purpose so that scripts/leakcheck.sh is shown to fail.
+-- Leak detection (src/core/leak_test.c): leaves a resource behind on purpose so that scripts/mem/leakcheck.sh is shown to fail.
 -- kind: buffer, relcache, tupledesc, snapshot, lock, context, malloc, palloc
 CREATE FUNCTION sift._test_leak(kind text, rel regclass DEFAULT 'pg_class') RETURNS void
 	AS 'MODULE_PATHNAME', 'sift_test_leak' LANGUAGE C STRICT;

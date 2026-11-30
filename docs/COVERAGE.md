@@ -1,13 +1,13 @@
 # What sift covers
 
-Generated from [coverage.tsv](coverage.tsv) by `scripts/coverage.sh --gen`; `scripts/coverage.sh --check` runs the sample query of each row with
+Generated from [coverage.tsv](coverage.tsv) by `scripts/run/coverage.sh --gen`; `scripts/run/coverage.sh --check` runs the sample query of each row with
 `EXPLAIN` on a test cluster and fails when a row claims what the plan does not do (the job `coverage` of `scripts/ci.sh`). Edit the `.tsv`,
 never this file.
 
 - **Yes**: the query runs on a sift index or table (`Sift aggregate provider` for aggregates on a `sift_col` index or a `sift_table`,
   `Custom Scan (Sift BM25 Search)` / `Sift BM25 Count` for the BM25 `sift` index) when the planner can prove the result equals the normal plan's and the cost
   says it pays. A table of a few thousand rows is cheaper on the normal plan: the check raises `seq_page_cost` so that the shape, not the size,
-  decides. The proof of a row is its fixture (`test/col/fixtures/<name>.sql`, run by `scripts/coldiff.sh` against `sift.enable_agg = off`
+  decides. The proof of a row is its fixture (`test/col/fixtures/<name>.sql`, run by `scripts/run/coldiff.sh` against `sift.enable_agg = off`
   on every variant and heap state) or a regress test.
 - **Partly (condition)**: Yes when the condition holds; otherwise the row below it, or the normal plan.
 - **No (reason)**: the query keeps the normal PostgreSQL plan. It is correct, never wrong and never an error, only not accelerated.
@@ -16,7 +16,7 @@ never this file.
   rewrite that avoids it.
 - **in a branch, pending merge**: the feature is on a branch that is not in this tree yet; the build of this tree falls back to the normal plan
   for it, and the check fails when that stops being true. The check finds the feature by a file the branch adds (the `#feature` lines of
-  the `.tsv`), so after the merge the same row is checked as a plain Yes and only `scripts/coverage.sh --gen` is left to run.
+  the `.tsv`), so after the merge the same row is checked as a plain Yes and only `scripts/run/coverage.sh --gen` is left to run.
 - Every row has a sample query. A `true` query is a self-check (same result as the normal plan inside a transaction, with a second
   session writing, at several worker counts, a catalog or a setting); a few run on a second cluster (a hot standby, a logical publisher).
 

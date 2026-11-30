@@ -1,8 +1,8 @@
--- The scaling gate of the SQL shapes that matter at scale (scripts/check-scaling-ops.sh): each shape is built at 2,000 and at 16,000 rows (8x) and its buffers are compared. A clock is never
+-- The scaling gate of the SQL shapes that matter at scale (scripts/check/scaling-ops.sh): each shape is built at 2,000 and at 16,000 rows (8x) and its buffers are compared. A clock is never
 -- read: the shared blocks a statement touches (hit + read, the same whether the cache is cold or warm), the temp blocks it writes (none) and the nodes of its plan are the same on every run.
 -- A row is `PASS | shape | node_ok | temp | ratio_ok`: the plan has the node the shape is about, nothing spilled, and the buffers of 16,000 rows are at most the ceiling of the shape (8 blocks
 -- of slack) times those of 2,000. A shape whose code is not there yet says PENDING and the lane that makes it meet its ceiling: it must stay over it until that lane lands, then
--- the row says STALE and the mark is removed (the same two-sided ratchet as scripts/complexity.allow).
+-- the row says STALE and the mark is removed (the same two-sided ratchet as scripts/check/complexity.allow).
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;

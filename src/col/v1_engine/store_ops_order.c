@@ -1,6 +1,6 @@
 /*
  * col/v1_engine/store_ops_order.c - SiftOrderOps of Format 1 (core/store/ops.h). The files of col/v1_engine/ are the part of the Format 1 store that reads the engine's headers
- * (agg/), which a file of col/v1/ may not include (scripts/check-format-isolation.sh); they move into col/v1/ once those headers are format-neutral.
+ * (agg/), which a file of col/v1/ may not include (scripts/check/format-isolation.py); they move into col/v1/ once those headers are format-neutral.
  *
  * A Format 1 source gives the rows of its units as they are stored, so no prefix of attributes is an order of its batches (sorted_by is false and a sorted source is never asked for);
  * the lead key is the attribute its keyed units are cut by. scan_rows keeps the best rows of an ORDER BY .. LIMIT of one relation: from the global order of the first sort column when the

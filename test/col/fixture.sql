@@ -1,4 +1,4 @@
--- Fixtures of scripts/coldiff.sh: a small orders table (a few thousand rows of the shape of bench/sql/analytics: scalar columns plus jsonb
+-- Fixtures of scripts/run/coldiff.sh: a small orders table (a few thousand rows of the shape of bench/sql/analytics: scalar columns plus jsonb
 -- objects and arrays of objects), the helper tables of its queries, the edge-case tables of the trap queries and the DML of the
 -- scenarios (heap states: inserts, updates, deletes, aborts, HOT, recycled TIDs).
 --

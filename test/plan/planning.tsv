@@ -1,4 +1,4 @@
-# name<TAB>ceiling<TAB>[ratio]<TAB>[extra]: thousands of user instructions of one EXPLAIN with the scan on (scripts/plangate.sh --planning --update); a ratio lifts the bar against the scan off (1.05, or 1.4 for a shape the scan takes); an extra replaces the ratio by the thousands of instructions the scan may add to the scan off
+# name<TAB>ceiling<TAB>[ratio]<TAB>[extra]: thousands of user instructions of one EXPLAIN with the scan on (scripts/run/plangate.sh --planning --update); a ratio lifts the bar against the scan off (1.05, or 1.4 for a shape the scan takes); an extra replaces the ratio by the thousands of instructions the scan may add to the scan off
 any_array_subselect	585
 arms_filter	797
 arms_per_parent_metrics	849

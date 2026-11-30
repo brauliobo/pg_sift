@@ -1,7 +1,7 @@
 \echo Use "CREATE EXTENSION pg_sift_helpers" to load this file. \quit
 
 -- The SQL helpers the regression tests share (test/sql). SQL only: it needs no test build of the library, so the tests that use it also run on the release library
--- (scripts/release-library-check.sh). Never installed by a normal make install. A plan "has the pushdown" when a line names a SiftAgg* custom scan (SiftAgg, Sift Aggregate, Sift Join Filter...).
+-- (scripts/release/library.sh). Never installed by a normal make install. A plan "has the pushdown" when a line names a SiftAgg* custom scan (SiftAgg, Sift Aggregate, Sift Join Filter...).
 
 -- The tests that run as a role without rights (row security, grants) call the helpers too
 GRANT USAGE ON SCHEMA sift_helpers TO PUBLIC;

@@ -1,5 +1,5 @@
 /*
- * core/visibility/popcnt.c - the run of words of the visibility map counted with the CPU's popcount. Its own object: the baseline check of the build (scripts/isa_check.sh)
+ * core/visibility/popcnt.c - the run of words of the visibility map counted with the CPU's popcount. Its own object: the baseline check of the build (scripts/build/isa.sh)
  * allows the instruction only in the objects named for an ISA, and core/visibility/visibility.c is baseline x86-64.
  */
 #include "postgres.h"

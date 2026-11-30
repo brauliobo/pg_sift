@@ -37,7 +37,7 @@ on=$(session "$Q")
 check "the first statement of a session runs in the scan" test "$(scans "$on")" -ge 1
 off=$(session "SET sift.enable_agg = off" "$Q")
 check "with the pushdown off it does not" test "$(scans "$off")" == 0
-check "the rows are those of the normal plan" test "$(grep -v '^scans|' <<<"$on" | "$REPO/scripts/sha256.sh")" == "$(grep -v '^scans|' <<<"$off" | "$REPO/scripts/sha256.sh")"
+check "the rows are those of the normal plan" test "$(grep -v '^scans|' <<<"$on" | "$REPO/scripts/build/sha256.sh")" == "$(grep -v '^scans|' <<<"$off" | "$REPO/scripts/build/sha256.sh")"
 
 two=$(session "$Q" "$Q")
 check "the second statement runs in the scan too" test "$(scans "$two")" -ge 2
@@ -53,7 +53,7 @@ QP="${Q//IS NULL/IS NULL AND f.day >= \$1::date}"
 bound=$({ printf '%s \\bind %s \\g\n' "$QP" "'2026-01-05'"; echo "SELECT 'scans', value FROM sift.stats(local => true) WHERE name = 'scans';"; } | sql af)
 check "the first statement of a session with a bound parameter runs in the scan" test "$(scans "$bound")" -ge 1
 boundoff=$({ echo "SET sift.enable_agg = off;"; printf '%s \\bind %s \\g\n' "$QP" "'2026-01-05'"; } | sql af | grep -v '^SET$')
-check "its rows are those of the normal plan" test "$(grep -v '^scans|' <<<"$bound" | "$REPO/scripts/sha256.sh")" == "$("$REPO/scripts/sha256.sh" <<<"$boundoff")"
+check "its rows are those of the normal plan" test "$(grep -v '^scans|' <<<"$bound" | "$REPO/scripts/build/sha256.sh")" == "$("$REPO/scripts/build/sha256.sh" <<<"$boundoff")"
 prep=$(session "PREPARE pq(date) AS $QP" "EXECUTE pq('2026-01-05')" "EXECUTE pq('2026-01-05')" "EXECUTE pq('2026-01-05')")
 check "a prepared statement with a parameter runs in the scan from its first execution" test "$(scans "$prep")" -ge 3
 # the plan EXPLAIN shows is the one the statement gets, whether it runs or not; CREATE TABLE AS plans its query like a SELECT
