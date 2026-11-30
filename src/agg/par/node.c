@@ -170,13 +170,14 @@ chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
 }
 
 /* The units of every source, one after the other, each tagged with its source, and the deletes of the transaction of every source with where each starts */
-static void
+static uint64
 list_units(SiftAggParNode *pn)
 {
 	SiftAggScanStats stats = {0};
 	SiftParPlan *each = palloc(pn->nsources * sizeof(SiftParPlan));
 	SiftAggScan **scan = palloc(pn->nsources * sizeof(SiftAggScan *));
 	Size		ref_bytes = 0;
+	uint64		granules = 0;
 	uint32		nrefs = 0,
 				nstaged = 0;
 
@@ -185,7 +186,7 @@ list_units(SiftAggParNode *pn)
 		const SiftAggScanSrc *src = &pn->sources[k];
 
 		scan[k] = sift_agg_src_par(src)->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, pn->snap, &stats, pn->star, NULL, NULL);
-		sift_agg_src_par(src)->plan(scan[k], &each[k]);
+		sift_agg_src_par(src)->plan(scan[k], src->router, &each[k]);
 		ref_bytes = Max(ref_bytes, each[k].ref_bytes);
 		nrefs += each[k].nrefs;
 		nstaged += each[k].nstaged;
@@ -202,6 +203,7 @@ list_units(SiftAggParNode *pn)
 
 			memcpy(ref, sift_par_ref(each[k].refs, each[k].ref_bytes, i), each[k].ref_bytes);
 			ref->child_idx = (uint16) k;
+			granules += ref->ngranules;
 		}
 		if (each[k].nstaged > 0)
 			memcpy(pn->plan.staged_dead + pn->plan.nstaged, each[k].staged_dead, each[k].nstaged * sizeof(uint64));
@@ -212,6 +214,36 @@ list_units(SiftAggParNode *pn)
 	pn->staged_start[pn->nsources] = pn->plan.nstaged;
 	pfree(scan);
 	pfree(each);
+	return granules;
+}
+
+uint64
+sift_agg_par_node_list_units(SiftAggParNode *pn)
+{
+	MemoryContext old = MemoryContextSwitchTo(pn->mcx);
+	const uint64 granules = list_units(pn);
+
+	MemoryContextSwitchTo(old);
+	return granules;
+}
+
+static Size
+estimate_shape(SiftAggParNode *pn, ParallelContext *pcxt, Size lookup_bytes)
+{
+	const SiftAggSpec *spec = pn->spec;
+	const uint32 radix_nparts = sift_agg_par_radix_parts((SiftAggParStrategy) spec->par_strategy, pcxt->nworkers);
+
+	pn->shape = (SiftAggParShape) {.strategy = (SiftAggParStrategy) spec->par_strategy,.nworkers = pcxt->nworkers,.n_parts = pn->plan.nrefs,.part_ref_bytes = pn->plan.ref_bytes,
+		.n_children = pn->nsources,.n_staged_dead = pn->plan.nstaged,.n_aggs = (uint32) spec->naggs,.n_dist = count_distinct(spec),
+		.max_chunks = sift_agg_par_chunks((SiftAggParStrategy) spec->par_strategy, chunk_budget(pn, pcxt->nworkers + 1, radix_nparts)),.radix_nparts = radix_nparts,
+		.plain_slot_bytes = (uint32) (sizeof(SiftAggRecHdr) + (Size) Max(spec->naggs, 1) * sizeof(AggAcc)),.lookup_bytes = lookup_bytes};
+	return sift_agg_par_dsm_size(&pn->shape);
+}
+
+Size
+sift_agg_par_node_estimate_planned(SiftAggParNode *pn, ParallelContext *pcxt)
+{
+	return estimate_shape(pn, pcxt, 0);
 }
 
 /* The leader lists the units of the scan once; the block holds them for every participant */
@@ -219,17 +251,11 @@ Size
 sift_agg_par_node_estimate(SiftAggParNode *pn, ParallelContext *pcxt)
 {
 	MemoryContext old = MemoryContextSwitchTo(pn->mcx);
-	const SiftAggSpec *spec = pn->spec;
-	const uint32 radix_nparts = sift_agg_par_radix_parts((SiftAggParStrategy) spec->par_strategy, pcxt->nworkers);
-	const Size	lookup_bytes = pn->star != NULL ? lookup_read(pn) : 0;
+	const Size lookup_bytes = pn->star != NULL ? lookup_read(pn) : 0;
 
 	list_units(pn);
-	pn->shape = (SiftAggParShape) {.strategy = (SiftAggParStrategy) spec->par_strategy,.nworkers = pcxt->nworkers,.n_parts = pn->plan.nrefs,.part_ref_bytes = pn->plan.ref_bytes,
-		.n_children = pn->nsources,.n_staged_dead = pn->plan.nstaged,.n_aggs = (uint32) spec->naggs,.n_dist = count_distinct(spec),
-		.max_chunks = sift_agg_par_chunks((SiftAggParStrategy) spec->par_strategy, chunk_budget(pn, pcxt->nworkers + 1, radix_nparts)),.radix_nparts = radix_nparts,
-		.plain_slot_bytes = (uint32) (sizeof(SiftAggRecHdr) + (Size) Max(spec->naggs, 1) * sizeof(AggAcc)),.lookup_bytes = lookup_bytes};
 	MemoryContextSwitchTo(old);
-	return sift_agg_par_dsm_size(&pn->shape);
+	return estimate_shape(pn, pcxt, lookup_bytes);
 }
 
 /* MEM[MEM-AGG-17]: parallel granules_of array (nrefs * 4B, freed after the morsel table copied it; was leaked on every init and rescan) */

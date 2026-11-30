@@ -23,7 +23,7 @@ extern bool sift_agg_qual_like_exact(const Const *pattern);
  * The scan keys of the quals (clauses of the form index var op constant, over INDEX_VAR attributes of index) of the aggregate scan, as an index scan holds them, then those of the jsonb quals
  * (SiftAggSpec.jsonqual), in one array: the keys that read a parameter are in rtkeys, which point into it
  */
-extern void sift_agg_qual_scankeys(PlanState *ps, List *jsonqual, Relation index, List *quals, ScanKey *keys, int *nkeys, IndexRuntimeKeyInfo **rtkeys, int *nrt);
+extern void sift_agg_qual_scankeys(PlanState *ps, List *jsonqual, Relation index, List *quals, int extra, ScanKey *keys, int *nkeys, IndexRuntimeKeyInfo **rtkeys, int *nrt);
 
 /* The scan keys of the jsonb quals of the index or the sift_table reloid written at keys[*nkeys], which has room for list_length(jsonqual) more (agg/qual/jsonb.c) */
 extern void sift_agg_json_append_scankeys(List *jsonqual, Oid reloid, bool is_table, ScanKey keys, int *nkeys);

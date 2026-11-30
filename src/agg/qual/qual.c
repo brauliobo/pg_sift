@@ -55,7 +55,7 @@ is_private(const Node *qual, Relation index)
 }
 
 void
-sift_agg_qual_scankeys(PlanState *ps, List *jsonqual, Relation index, List *quals, ScanKey *keys, int *nkeys, IndexRuntimeKeyInfo **rtkeys, int *nrt)
+sift_agg_qual_scankeys(PlanState *ps, List *jsonqual, Relation index, List *quals, int extra, ScanKey *keys, int *nkeys, IndexRuntimeKeyInfo **rtkeys, int *nrt)
 {
 	List	   *standard = NIL,
 			   *own = NIL;
@@ -69,7 +69,7 @@ sift_agg_qual_scankeys(PlanState *ps, List *jsonqual, Relation index, List *qual
 		else
 			standard = lappend(standard, qual);
 	ExecIndexBuildScanKeys(ps, index, standard, false, &std_keys, &nstd, rtkeys, nrt, NULL, NULL);
-	*keys = palloc(Max(nstd + list_length(own) + list_length(jsonqual), 1) * sizeof(ScanKeyData));
+	*keys = palloc(Max(nstd + list_length(own) + list_length(jsonqual) + extra, 1) * sizeof(ScanKeyData));
 	memcpy(*keys, std_keys, nstd * sizeof(ScanKeyData));
 	for (int i = 0; i < *nrt; i++)
 		(*rtkeys)[i].scan_key = *keys + ((*rtkeys)[i].scan_key - std_keys);

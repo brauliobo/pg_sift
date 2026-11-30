@@ -125,6 +125,11 @@ extern bool sift_agg_scope_matches(ScopePlan *p, int ord);
  * statement counts a member once (IN, EXISTS), so a UNION ALL of the paths is their pairs too */
 extern Query *sift_agg_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why);
 
+struct ArrayType;
+struct SiftAggScanSrc;
+extern void sift_agg_scope_member_key(ScanKey key, AttrNumber col, struct ArrayType *members);
+extern int sift_agg_par_run(const struct SiftAggScanSrc *src, SiftAggGroup *group, struct ArrayType *members, AttrNumber member_col, Snapshot snap, SiftAggScanStats *stats);
+
 /* plan.c */
 extern int	sift_agg_scope_index_col(const ScopePlan *p, const Var *v);
 extern Oid	sift_agg_scope_opfamily(const ScopePlan *p, int col);

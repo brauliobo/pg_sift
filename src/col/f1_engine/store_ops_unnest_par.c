@@ -31,7 +31,7 @@ par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, 
 }
 
 static void
-par_plan(struct SiftAggScan *scan, SiftParPlan *out)
+par_plan(struct SiftAggScan *scan, const struct SiftScopeRouter *router, SiftParPlan *out)
 {
 	F1UnPar    *p = (F1UnPar *) scan;
 

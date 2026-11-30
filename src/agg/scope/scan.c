@@ -8,7 +8,6 @@
 #include "postgres.h"
 
 #include "access/genam.h"
-#include "access/stratnum.h"
 #include "access/table.h"
 #include "catalog/pg_type_d.h"
 #include "catalog/pg_collation_d.h"
@@ -44,6 +43,8 @@ typedef struct ScopeScanState
 	IndexRuntimeKeyInfo *rtkeys;	/* the keys of parameters of the quals: their values are those of each run */
 	int			nrt;
 	bool		started;
+	bool		parallel_safe;
+	int			workers;
 	MemoryContext gcx;
 	SiftAggGroup *group;
 	const struct SiftScopeRouter *router;	/* the granules of the key, NULL when the format does not route */
@@ -53,6 +54,9 @@ typedef struct ScopeScanState
 	Cost		open;			/* the price of the plan: opening the relation, reading every granule, leaving the groups */
 	Cost		body;
 	Cost		out;
+	Cost		join;
+	Cost		part_io;
+	double		parts;
 	double		pairs;			/* the pairs the planner expected the join to read */
 	const char *fallback;		/* why the run took the join (NULL: it scanned the members) */
 } ScopeScanState;
@@ -62,14 +66,19 @@ scan_begin(CustomScanState *node, EState *estate, int eflags)
 {
 	ScopeScanState *st = (ScopeScanState *) node;
 	CustomScan *cs = (CustomScan *) node->ss.ps.plan;
+	List *prices = lthird(cs->custom_private);
 
 	st->spec = sift_agg_scope_spec_unpack(linitial(cs->custom_private));
 	st->scan_spec = sift_agg_spec_unpack(lsecond(cs->custom_private), estate->es_param_list_info);
 	sift_agg_exec_begin(st->scan_spec, &node->ss.ps);
-	st->open = floatVal(linitial(lthird(cs->custom_private)));
-	st->body = floatVal(lsecond(lthird(cs->custom_private)));
-	st->out = floatVal(lthird(lthird(cs->custom_private)));
-	st->pairs = floatVal(lfourth(lthird(cs->custom_private)));
+	st->open = floatVal(linitial(prices));
+	st->body = floatVal(lsecond(prices));
+	st->out = floatVal(lthird(prices));
+	st->pairs = floatVal(lfourth(prices));
+	st->join = floatVal(list_nth(prices, 4));
+	st->parts = floatVal(list_nth(prices, 5));
+	st->part_io = floatVal(list_nth(prices, 6));
+	st->parallel_safe = intVal(list_nth(prices, 7));
 	foreach_ptr(Plan, child, cs->custom_plans)
 		node->custom_ps = lappend(node->custom_ps, ExecInitNode(child, estate, eflags));
 	st->ops = sift_store_ops_for_oid(st->spec->relid, false);
@@ -77,7 +86,7 @@ scan_begin(CustomScanState *node, EState *estate, int eflags)
 	st->heap = table_open(st->rel->rd_index->indrelid, AccessShareLock);
 	st->key = ExecInitExpr(linitial(cs->custom_exprs), &node->ss.ps);
 	st->key_type = st->spec->key_array ? get_element_type(exprType(linitial(cs->custom_exprs))) : exprType(linitial(cs->custom_exprs));
-	sift_agg_qual_scankeys(&node->ss.ps, st->scan_spec->jsonqual, st->rel, st->scan_spec->indexqual, &st->keys, &st->nkeys, &st->rtkeys, &st->nrt);
+	sift_agg_qual_scankeys(&node->ss.ps, st->scan_spec->jsonqual, st->rel, st->scan_spec->indexqual, 1, &st->keys, &st->nkeys, &st->rtkeys, &st->nrt);
 }
 
 /* The keys of the run: the one key, or the distinct elements of the array that are not NULL (none for a NULL key) */
@@ -216,7 +225,7 @@ routed_share(ScopeScanState *st, const struct SiftScopeRouter *router)
 }
 
 static void
-scan_members(ScopeScanState *st, EState *estate, ScanKey keys, const SiftScopeMembers *m)
+scan_members(ScopeScanState *st, EState *estate, const SiftScopeMembers *m)
 {
 	const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(st->rel), st->spec->member_col - 1);
 	ArrayType  *members = construct_array(m->member, m->n, att->atttypid, att->attlen, att->attbyval, att->attalign);
@@ -234,41 +243,46 @@ scan_members(ScopeScanState *st, EState *estate, ScanKey keys, const SiftScopeMe
 		*spec = *st->scan_spec;
 		spec->scope_weights = &weights;
 	}
-	keys[st->nkeys] = (ScanKeyData) {.sk_flags = SK_SEARCHARRAY,.sk_attno = st->spec->member_col,.sk_strategy = BTEqualStrategyNumber,.sk_argument = PointerGetDatum(members)};
-	st->ops->zone->scan_run(spec, st->group, st->heap, st->rel, keys, st->nkeys + 1, estate->es_snapshot, NULL, 0, st->router, &st->stats, NULL, NULL, NULL);
+	SiftAggScanSrc src = {.spec = spec,.heap = st->heap,.index = st->rel,.router = st->router,.keys = st->keys,.nkeys = st->nkeys + 1,.nrt = st->nrt,.ops = st->ops};
+
+	sift_agg_scope_member_key(&src.keys[st->nkeys], st->spec->member_col, members);
+	if (st->parallel_safe && spec->scope_weights == NULL)
+		st->workers = sift_agg_par_run(&src, st->group, members, st->spec->member_col, estate->es_snapshot, &st->stats);
+	if (st->workers == 0)
+		st->ops->zone->scan_run(spec, st->group, st->heap, st->rel, src.keys, src.nkeys, estate->es_snapshot, NULL, 0, st->router, &st->stats, NULL, NULL, NULL);
 }
 
 /* The price of the join, the child: the planner's for the pairs it expected, which grows with the pairs the members of the keys have */
 static Cost
 join_price(const ScopeScanState *st)
 {
-	return ((Plan *) linitial(((CustomScan *) st->css.ss.ps.plan)->custom_plans))->total_cost * Max(st->members / st->pairs, 1.0);
+	return st->join * Max(st->members / st->pairs, 1.0);
 }
 
 static void
 scan_run(ScopeScanState *st, EState *estate)
 {
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
-	ScanKey		keys = palloc((st->nkeys + 1) * sizeof(ScanKeyData));
 	Datum	   *scope_keys;
 	int			n;
 	SiftScopeMembers m;
+	double		parts;
 
 	st->started = true;
 	sift_agg_source_enter(st->rel, false, estate->es_snapshot);
 	if (st->nrt > 0)
 		ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, st->rtkeys, st->nrt);
 	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg scope groups");
-	memcpy(keys, st->keys, st->nkeys * sizeof(ScanKeyData));
 	st->group = sift_agg_group_new(st->scan_spec, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
 	scope_keys = run_keys(st, &n);
 	st->nscope_keys = n;
 	MemoryContextSwitchTo(st->gcx);
 	key_members(st, estate, scope_keys, n, &m, &st->router);
-	if (m.n > 0 && st->open + routed_share(st, st->router) * st->body + st->out > join_price(st))
+	parts = st->router != NULL ? st->ops->scope->router_nparts(st->router) : st->parts;
+	if (m.n > 0 && st->open + routed_share(st, st->router) * st->body + parts * st->part_io + st->out > join_price(st))
 		st->fallback = psprintf("join is cheaper for %d key%s", n, n == 1 ? "" : "s");
 	else if (m.n > 0)
-		scan_members(st, estate, keys, &m);
+		scan_members(st, estate, &m);
 	MemoryContextSwitchTo(estate->es_query_cxt);
 	sift_agg_group_finish(st->group);
 	MemoryContextSwitchTo(old);
@@ -329,6 +343,7 @@ scan_reset(ScopeScanState *st)
 	st->router = NULL;
 	st->stats = (SiftAggScanStats) {0};
 	st->members = st->nscope_keys = 0;
+	st->workers = 0;
 	st->started = false;
 	st->fallback = NULL;
 }
@@ -379,6 +394,8 @@ scan_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyInteger("Scope Granules Kept", NULL, kept, es);
 		ExplainPropertyInteger("Scope Granules Total", NULL, total, es);
 	}
+	if (st->workers > 0)
+		ExplainPropertyInteger("Workers Launched", NULL, st->workers, es);
 	ExplainPropertyUInteger("Rows Checked Against Heap", NULL, st->stats.heap_vet_rows, es);
 }
 

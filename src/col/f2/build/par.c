@@ -172,7 +172,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	{
 		sort.isWorker = false;
 		sort.nParticipants = ldr->pcxt->nworkers_launched + 1;
-		sift_f2_unique_build_end(sift_f2_unique_build_begin(heap, index, sort_total_kb, &sort), false);
+		sift_f2_unique_build_end(sift_f2_unique_build_begin(heap, index, 1, &sort), false);
 	}
 	sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 	if (ranged)
