@@ -76,7 +76,8 @@ sift_star_dim_init(SiftStarDim *d, const SiftStarShape *shape)
 	d->hull_max = PG_INT64_MIN;
 }
 
-#define INDEX_ROW_BYTES	(4 + 36)	/* the chain, and a share of the index at its largest */
+#define INDEX_ROW_BYTES	(4 + 36)
+#define RANGE_ROW_BYTES	(20 + 32 + 24)	/* sorted bounds and rows, tree, and scratch for sorting periods */
 
 /* what a slot of the arrays takes, held or not */
 static uint64
@@ -93,7 +94,7 @@ slot_bytes(const SiftStarShape *sh)
 static uint64
 table_bytes(const SiftStarShape *sh, uint32 cap, uint32 nrows, uint64 arena_cap)
 {
-	return (uint64) cap * slot_bytes(sh) + arena_cap + (uint64) nrows * INDEX_ROW_BYTES;
+	return (uint64) cap * slot_bytes(sh) + arena_cap + (uint64) nrows * (is_range(sh) ? RANGE_ROW_BYTES : INDEX_ROW_BYTES);
 }
 
 double
@@ -102,7 +103,7 @@ sift_star_table_est(const SiftStarShape *sh, double nrows, double str_bytes)
 	const double cap = exp2(ceil(log2(Max(nrows, 64.0))));
 	const double arena = str_bytes > 0 ? exp2(ceil(log2(Max(nrows * str_bytes, 1024.0)))) : 0;
 
-	return cap * slot_bytes(sh) + arena + nrows * INDEX_ROW_BYTES;
+	return cap * slot_bytes(sh) + arena + nrows * (is_range(sh) ? RANGE_ROW_BYTES : INDEX_ROW_BYTES);
 }
 
 double
@@ -171,8 +172,6 @@ hash_add(SiftStarDim *d, const SiftStarRow *row)
 	const SiftStarShape *sh = &d->shape;
 	uint64		strs = 0;
 
-	if (is_range(sh) && d->nrows >= SIFT_STAR_RANGE_MAX)
-		return false;
 	for (int k = 0; k < sh->nkeys; k++)
 		strs += sh->kcls[k] == SSC_STR && !row->key_null[k] ? row->key_len[k] : 0;
 	for (int c = 0; c < sh->npay; c++)
@@ -773,7 +772,9 @@ stab(const SiftStarDim *d, uint32 node, uint32 nl, uint32 nr, uint32 p, int64 x,
 		return n;
 	if (nl == nr)
 	{
-		if (n < cap)
+		if (cap == 1 && n > 0)
+			out[0] = Min(out[0], d->rng_ord[nl]);
+		else if (n < cap)
 			out[n] = d->rng_ord[nl];
 		return n + 1;
 	}
@@ -791,7 +792,7 @@ row_cmp(const void *a, const void *b)
 	return (x > y) - (x < y);
 }
 
-uint32
+static uint32
 sift_star_range_hits(const SiftStarDim *d, int64 x, uint32 *out, uint32 cap)
 {
 	uint32		lo = 0,
@@ -831,7 +832,7 @@ range_first(const SiftStarDim *d, const SiftStarProbe *p, uint32 r, SiftStarCurs
 
 	probe_cell(p->key[0], r, &c);
 	cur->hit_at = 0;
-	cur->nhit = c.isnull ? 0 : sift_star_range_hits(d, c.i, cur->hit, SIFT_STAR_RANGE_MAX);
+	cur->nhit = c.isnull ? 0 : sift_star_range_hits(d, c.i, cur->hit, cur->hit_cap);
 	return cur->nhit > 0 ? cur->hit[0] + 1 : 0;
 }
 
@@ -851,11 +852,30 @@ next_match(const SiftStarDim *d, uint32 chain, SiftStarCursor *cur)
 	return d->dense ? 0 : d->next[chain - 1];
 }
 
+void
+sift_star_cursor_init(const SiftStarDim *d, SiftStarCursor *cur)
+{
+	*cur = (SiftStarCursor) {0};
+	if (d->nrng > 0)
+	{
+		cur->hit_cap = d->rng_disjoint ? 1 : d->nrng;
+		cur->hit = palloc(cur->hit_cap * sizeof(uint32));
+	}
+}
+
+void
+sift_star_cursor_free(SiftStarCursor *cur)
+{
+	if (cur->hit != NULL)
+		pfree(cur->hit);
+}
+
 uint32
 sift_star_probe(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 {
 	uint32		hits = 0;
-	SiftStarCursor cur;
+	uint32		first;
+	SiftStarCursor cur = {.hit_cap = 1,.hit = &first};
 
 	for (uint32 r = 0; r < p->n; r++)
 	{

@@ -2,7 +2,7 @@
  * agg/star/star.h - the small relations a scan of Sift Aggregate joins to its fact rows before it groups them: each (a dimension) is read whole into a table of columns and a hash index (or, one
  * unique integer key that spans few more values than it has rows, its payload by key: agg/star/dense.h), then the
  * 2048-row batches of the fact table probe it. An inner, a left, a semi and an anti join on one to four equalities of integer, date, timestamp or text columns, and the join of a range of the
- * fact (recorded_on BETWEEN lo AND hi) with the rows of a table of at most SIFT_STAR_RANGE_MAX periods, which one fact row may match more than once.
+ * fact (recorded_on BETWEEN lo AND hi) with the rows of a table of periods, which one fact row may match more than once.
  *
  * A key whose dimension rows are all different (unique_keys) is answered by one lookup a row and a gather of the payload columns into the vectors of the batch; any other join is expanded to
  * the pairs of (fact row, dimension row), at most a batch of them at a time, which the cursor resumes. A key with a NULL is never equal to another: the rows of the dimension that have one are
@@ -20,7 +20,6 @@
 #define SIFT_STAR_MAX_DIMS		16
 #define SIFT_STAR_MAX_KEYS		4
 #define SIFT_STAR_MAX_PAY		16
-#define SIFT_STAR_RANGE_MAX		256
 #define SIFT_STAR_EXACT_MAX		1024	/* the keys a dimension tells the scan as a list; above it only the range of them and a filter do */
 
 typedef enum SiftAggJoinMode
@@ -187,7 +186,7 @@ extern void sift_star_dim_init(SiftStarDim *d, const SiftStarShape *shape);
 extern double sift_star_table_est(const SiftStarShape *sh, double nrows, double str_bytes);
 /* The same for a dimension of unique integer keys spread over span values in the dense form (agg/star/dense.h); -1 when the table would not keep that form */
 extern double sift_star_dense_est(const SiftStarShape *sh, double nrows, double span, double str_bytes);
-/* false when the row would take the table past its budget (the first row of an empty table, as a hash join batch takes it, only past one allocation), or is the SIFT_STAR_RANGE_MAX + 1st period of a range join (nothing is added) */
+/* false when the row would take the table past its budget (the first row of an empty table, as a hash join batch takes it, only past one allocation) (nothing is added) */
 extern bool sift_star_dim_add(SiftStarDim *d, const SiftStarRow *row);
 /* the same for the keys of the row alone, unless the table holds them: the distinct keys of a dimension, with a NULL payload (a semi or anti join of its keys only) */
 extern bool sift_star_dim_add_key(SiftStarDim *d, const SiftStarRow *row);
@@ -246,11 +245,12 @@ typedef struct SiftStarCursor
 	bool		matched;
 	uint32		nhit;			/* a range join: the periods (rows, ascending) that hold the point of the row, and how many were given */
 	uint32		hit_at;
-	uint32		hit[SIFT_STAR_RANGE_MAX];
+	uint32		hit_cap;
+	uint32	   *hit;
 } SiftStarCursor;
 
-/* The rows (0-based, ascending) of the periods that hold x, up to cap of them: how many hold it, O(log periods + that many) */
-extern uint32 sift_star_range_hits(const SiftStarDim *d, int64 x, uint32 *out, uint32 cap);
+extern void sift_star_cursor_init(const SiftStarDim *d, SiftStarCursor *cur);
+extern void sift_star_cursor_free(SiftStarCursor *cur);
 
 /* fact_idx[k] and dim_row[k] (0: none) of at most cap pairs; returns how many; a left join gives an unmatched row one pair with dim_row 0 */
 extern uint32 sift_star_expand(const SiftStarDim *d, const SiftStarProbe *p, const uint64 *gate, SiftStarCursor *cur, uint16 *fact_idx, uint32 *dim_row, uint32 cap);

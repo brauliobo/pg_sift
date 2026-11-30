@@ -7,7 +7,7 @@
 #include "commands/explain.h"
 
 #include "agg/vec.h"
-#include "agg/fuse/fuse.h"
+#include "agg/fuse/keys.h"
 #include "nodes/nodeFuncs.h"
 
 /* ---- the unions ---- */
@@ -237,23 +237,29 @@ sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, b
 	{
 		SiftF2KeySet keys;
 		SiftF2TimeWin time;
+		const bool	different = b->scan_sig != arm->scan_sig;
 
 		if (c->narms >= SIFT_AGG_FUSE_MAX_ARMS)
 			break;
-
 		if (!may_join(arm, b))
 			continue;
-		if (b->scan_sig != arm->scan_sig && arm->unnest)
-			c->same_keys = false;
-		else if (b->scan_sig != arm->scan_sig)
+		if (different && !arm->unnest &&
+			(shared_keys_only || (arm->may_union != NULL && !arm->may_union(arm, b)) ||
+			 !sift_agg_fuse_union_keys(&c->union_keys, &b->key_set, &keys) ||
+			 !sift_agg_fuse_union_time(&c->union_time, &b->time_win, &time)))
+			continue;
+		c->arms[c->narms++] = b;
+		if (!arm->unnest && (!c->same_keys || different) && !sift_agg_fuse_gates_fit(c))
 		{
-			if (shared_keys_only || (arm->may_union != NULL && !arm->may_union(arm, b)) || !sift_agg_fuse_union_keys(&c->union_keys, &b->key_set, &keys) || !sift_agg_fuse_union_time(&c->union_time, &b->time_win, &time))
-				continue;
+			c->narms--;
+			continue;
+		}
+		if (different && !arm->unnest)
+		{
 			c->union_keys = keys;
 			c->union_time = time;
-			c->same_keys = false;
 		}
-		c->arms[c->narms++] = b;
+		c->same_keys &= !different;
 	}
 	arm->started = true;
 	if (c->narms == 1)

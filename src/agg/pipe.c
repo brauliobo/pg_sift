@@ -400,9 +400,10 @@ pairs_batch(SiftAggPipe *p, int d, const SiftAggPipeBatch *b, const uint32 *idx,
 static void
 expand(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr)
 {
-	SiftStarCursor cur = {0};
+	SiftStarCursor cur;
 	uint32		idx[SIFT_VEC_LEN];
 
+	sift_star_cursor_init(p->dim[d], &cur);
 	while (!sift_star_cursor_done(&cur, pr->n))
 	{
 		const uint32 m = sift_star_expand(p->dim[d], pr, NULL, &cur, p->fact_idx, p->dim_row, SIFT_VEC_LEN);
@@ -417,6 +418,7 @@ expand(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr)
 			idx[i] = p->fact_idx[i];
 		stage(p, d + 1, pairs_batch(p, d, b, idx, p->dim_row, m));
 	}
+	sift_star_cursor_free(&cur);
 }
 
 /* the dimension rows of the pairs a condition kept, which a RIGHT or FULL join counts as matched; the others are not */
@@ -450,10 +452,11 @@ static void
 expand_on(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr)
 {
 	const SiftAggJoinMode mode = p->dim[d]->shape.mode;
-	SiftStarCursor cur = {0};
+	SiftStarCursor cur;
 	uint32	   *idx = palloc(SIFT_VEC_LEN * sizeof(uint32));
 	uint8	   *hit = palloc0(pr->n);
 
+	sift_star_cursor_init(p->dim[d], &cur);
 	while (!sift_star_cursor_done(&cur, pr->n))
 	{
 		const uint32 m = sift_star_expand(p->dim[d], pr, NULL, &cur, p->fact_idx, p->dim_row, SIFT_VEC_LEN);
@@ -476,6 +479,7 @@ expand_on(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr)
 		if (!sift_star_only_marks(p->dim[d]->shape.mode))
 			stage(p, d + 1, nb);
 	}
+	sift_star_cursor_free(&cur);
 	if (sift_star_keeps_fact(mode))
 		keep_unmatched(p, d, b, pr, hit);
 	pfree(idx);

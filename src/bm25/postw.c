@@ -133,10 +133,27 @@ bound_of(SiftPostingWriter *w, uint8 tf, uint16 dl)
 static void spool_begin(SiftPostingWriter *w);
 static void spool_stage(SiftPostingWriter *w, uint32 upto);
 
+static void
+blob_too_big(void)
+{
+	ereport(ERROR,
+			(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+			 errmsg("sift: postings of one term exceed 4 GB"),
+			 errhint("Partition the table so that each index holds fewer documents with the term.")));
+}
+
+static inline void
+check_blob_size(uint64 bytes)
+{
+	if (unlikely(bytes > SIFT_BLOB_MAX))
+		blob_too_big();
+}
+
 /* The checkpoint of the posting at rank (a multiple of SIFT_POS_EVERY) in the term: the record bytes before it */
 static pg_attribute_always_inline void
-ckpt_put(SiftPostingWriter *w, uint64 rank, Size at, bool staged)
+ckpt_put(SiftPostingWriter *w, uint64 rank, uint64 at, bool staged)
 {
+	check_blob_size(at);
 	if (staged && w->sp)
 	{
 		uint32		v = at;
@@ -151,11 +168,12 @@ ckpt_put(SiftPostingWriter *w, uint64 rank, Size at, bool staged)
 static pg_attribute_always_inline void
 pos_put(SiftPostingWriter *w, const uint8 *pos, const uint32 *poslen, int n, uint64 rank, bool staged)
 {
-	Size		len = 0;
+	uint64		len = 0;
 
 	for (int i = 0; i < n; len += poslen[i++])
 		if ((rank + i) % SIFT_POS_EVERY == 0)
-			ckpt_put(w, rank + i, w->poslen + len, staged);
+			ckpt_put(w, rank + i, (uint64) w->poslen + len, staged);
+	check_blob_size((uint64) w->poslen + len);
 	if (staged && w->sp)
 		BufFileWrite(w->sp->pos, pos, len);
 	else
@@ -244,14 +262,20 @@ sift_postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const
 		postw_add(w, keys, tf, dl, n, pos, poslen, false);
 }
 
-static uint8 *
-out_buf(SiftPostingWriter *w, Size len)
+static void
+out_grow(SiftPostingWriter *w, Size len)
 {
 	if (len > w->outcap)
 	{
 		w->outcap = Max(len, Max(4096, w->outcap * 2));
 		w->out = grow(w->mcxt, w->out, w->outcap);
 	}
+}
+
+static uint8 *
+out_buf(SiftPostingWriter *w, Size len)
+{
+	out_grow(w, len);
 	memset(w->out, 0, len);
 	return w->out;
 }
@@ -314,30 +338,26 @@ fill_groups(SiftPostingWriter *w, SiftGroupScore *gs, uint8 *rows)
 		rows += group_score(w, i, w->n, &j, &nib, &esc, &gs[g], rows) ? SIFT_BLKS_PER_SB : 0;
 }
 
-static void
-blob_too_big(void)
+static Size
+pos_blocks(SiftPostingWriter *w, Size base)
 {
-	ereport(ERROR,
-			(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-			 errmsg("sift: postings of one term exceed 4 GB"),
-			 errhint("Partition the table so that each index holds fewer documents with the term.")));
-}
+	const uint32 nck = ((uint64) w->n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
+	Size		at = base;
 
-/* The records of the term in w->pos as blocks in w->blk, and w->ckpt as the offsets of those */
-static void
-pos_blocks(SiftPostingWriter *w)
-{
-	uint32		nck = (w->n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
-
-	resetStringInfo(&w->blk);
 	for (uint32 b = 0; b < nck; b++)
 	{
-		Size		from = w->ckpt[b],
+		const Size	from = w->ckpt[b],
 					to = b + 1 < nck ? w->ckpt[b + 1] : w->poslen;
 
-		w->ckpt[b] = w->blk.len;
+		resetStringInfo(&w->blk);
 		sift_posblk_put(w->pos + from, to - from, Min(SIFT_POS_EVERY, w->n - b * SIFT_POS_EVERY), &w->blk);
+		check_blob_size((uint64) at + w->blk.len);
+		w->ckpt[b] = at - base;
+		out_grow(w, at + w->blk.len);
+		memcpy(w->out + at, w->blk.data, w->blk.len);
+		at += w->blk.len;
 	}
+	return at;
 }
 
 /* Superblock groups of the term and those that carry a blk_bound row */
@@ -386,12 +406,11 @@ postw_encode(SiftPostingWriter *w, SiftTermInfo *info)
 				ng = 0,
 				nrows = 0;
 	sift_enc_opts opts = {0};
-	Size		clen,
+	uint64		clen,
 				side,
 				total,
 				posoff = 0,
-				poslen = w->poslen;
-	const uint8 *pos = w->pos;
+				nck = 0;
 	uint8	   *out;
 
 	SIFT_INVARIANT(n != 0, "sift: term without postings");
@@ -424,25 +443,16 @@ postw_encode(SiftPostingWriter *w, SiftTermInfo *info)
 	if (opts.kind == SIFT_LIST)
 		info->flags |= SIFT_TERM_SPARSE, ng = nrows = 0;
 	clen = sift_encode(w->keys, NULL, NULL, n, &opts, NULL);
-	side = (Size) ng * sizeof(SiftGroupScore) + (Size) nrows * SIFT_BLKS_PER_SB +
-		(info->nnib ? (n + 7) / 8 + (info->nnib + 1) / 2 + nesc : 0);
+	side = (uint64) ng * sizeof(SiftGroupScore) + (uint64) nrows * SIFT_BLKS_PER_SB +
+		(info->nnib ? ((uint64) n + 7) / 8 + ((uint64) info->nnib + 1) / 2 + nesc : 0);
 	total = side ? ALIGN4(clen) + side : clen;
 	if (w->haspos)
 	{
-		if (w->posblk)
-		{
-			pos_blocks(w);
-			pos = (const uint8 *) w->blk.data;
-			poslen = w->blk.len;
-			info->flags |= SIFT_TERM_POS2;
-		}
 		posoff = total;
-		total = posoff + (Size) ((n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY) * sizeof(uint32) + poslen;
-		info->flags |= SIFT_TERM_POS;
-		info->pos_len = total - posoff;
+		nck = ((uint64) n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY * sizeof(uint32);
+		total += nck + (w->posblk ? 0 : w->poslen);
 	}
-	if (total > SIFT_BLOB_MAX)
-		blob_too_big();
+	check_blob_size(total);
 	out = out_buf(w, total);
 	SIFT_INVARIANT(sift_encode(w->keys, NULL, NULL, n, &opts, out) == clen, "sift: codec size mismatch");
 	if (side)
@@ -464,10 +474,17 @@ postw_encode(SiftPostingWriter *w, SiftTermInfo *info)
 	}
 	if (w->haspos)
 	{
-		Size		nck = (Size) ((n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY) * sizeof(uint32);
-
+		info->flags |= SIFT_TERM_POS;
+		if (w->posblk)
+		{
+			total = pos_blocks(w, total);
+			out = w->out;
+			info->flags |= SIFT_TERM_POS2;
+		}
+		else
+			memcpy(out + posoff + nck, w->pos, w->poslen);
 		memcpy(out + posoff, w->ckpt, nck);
-		memcpy(out + posoff + nck, pos, poslen);
+		info->pos_len = total - posoff;
 	}
 	info->post_len = total;
 	info->codec_len = clen;
@@ -658,7 +675,7 @@ spool_blocks(SiftPostingWriter *w)
 	w->poslen = 0;
 	for (uint32 b = 0; b < nck; b++)
 	{
-		uint32		at = w->poslen;
+		uint32		at;
 		Size		to;
 
 		CHECK_FOR_INTERRUPTS();
@@ -671,6 +688,8 @@ spool_blocks(SiftPostingWriter *w)
 		BufFileReadExact(sp->pos, raw, to - from);
 		resetStringInfo(&out);
 		sift_posblk_put(raw, to - from, Min(SIFT_POS_EVERY, sp->nstaged - (uint64) b * SIFT_POS_EVERY), &out);
+		check_blob_size((uint64) w->poslen + out.len);
+		at = w->poslen;
 		BufFileWrite(ckpt, &at, sizeof(at));
 		BufFileWrite(blocks, out.data, out.len);
 		w->poslen += out.len;
@@ -725,10 +744,9 @@ spool_end(SiftPostingWriter *w, SiftTermInfo *info)
 	{
 		total += nck * sizeof(uint32) + w->poslen;
 		info->flags |= SIFT_TERM_POS | (w->posblk ? SIFT_TERM_POS2 : 0);
-		info->pos_len = total - posoff;
 	}
-	if (total > SIFT_BLOB_MAX)
-		blob_too_big();
+	check_blob_size(total);
+	info->pos_len = total - posoff;
 	info->post_len = total;
 	info->codec_len = clen;
 	sift_sw_write(w->sw, "\0\0\0", ALIGN4(sift_sw_tell(w->sw)) - sift_sw_tell(w->sw));
