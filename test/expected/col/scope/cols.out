@@ -5,7 +5,7 @@
 -- the tenants, events_two for the groups) has no stamps until a REINDEX takes them.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
--- Format 1: the scope segments, their units and the cols(..) they keep (col/v1/scope) are this format's; Format 2.0 ignores cols(..)
+-- Format 1: the scope segments, their units and the cols(..) they keep (col/f1/scope) are this format's; Format 2.0 ignores cols(..)
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;

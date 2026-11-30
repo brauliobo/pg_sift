@@ -2,22 +2,22 @@
 # FILE <TAB> the files that push the context scope (sift_errctx_push, core/errctx.h) its errors are raised under; scripts/check/errors.sh checks that each calls it
 # and that no file with such a message is missing here. "-" is a gap: the entry points that read it push no scope yet.
 # A file whose message does name the index (SIFT_CORRUPT, SIFT_SEG_CORRUPT) is not listed.
-src/col/v1/src_wide.c	
+src/col/f1/src_wide.c	
 src/bm25/dict/int.h	src/bm25/amscan.c src/bm25/cscan/exec.c src/bm25/estimate.c src/core/maint/maint.c
 src/bm25/pos.c	src/bm25/amscan.c src/bm25/cscan/exec.c src/bm25/estimate.c src/core/maint/maint.c
 src/bm25/posting/posting.c	src/bm25/amscan.c src/bm25/cscan/exec.c src/bm25/estimate.c src/core/maint/maint.c
-src/col/v1/batch/unit.c	src/col/v1/amscan/amscan.c src/col/v1/amscan/cost.c src/core/maint/maint.c
-src/col/v1/chunk.c	src/col/v1/amscan/amscan.c src/col/v1/amscan/cost.c src/core/maint/maint.c
-src/col/codec/int.h	src/col/v1/amscan/amscan.c src/col/v1/amscan/cost.c src/core/maint/maint.c
-src/col/v1/ctest.c	src/col/v1/amscan/amscan.c src/col/v1/amscan/cost.c src/core/maint/maint.c
-src/col/v1/order/order.c	src/col/v1/amscan/amscan.c src/col/v1/amscan/cost.c src/core/maint/maint.c
-src/col/v1/scan/gfree.c	src/col/v1/amscan/amscan.c src/col/v1/amscan/cost.c src/core/maint/maint.c
-src/col/v1/scan/scope_segrows.c	src/col/v1/amscan/amscan.c src/col/v1/amscan/cost.c src/core/maint/maint.c
-src/col/v1/scan/int.h	src/col/v1/amscan/amscan.c src/col/v1/amscan/cost.c src/core/maint/maint.c
-src/col/types.c	src/col/v1/amscan/amscan.c src/col/v1/amscan/cost.c src/core/maint/maint.c
-src/col/v1/unit.c	src/col/v1/amscan/amscan.c src/col/v1/amscan/cost.c src/core/maint/maint.c
-src/core/span.c	src/col/v1/amscan/amscan.c src/bm25/amscan.c
-src/table/v1/wbuf.c	src/table/v1/analyze.c src/table/v1/fetch.c src/table/v1/scan.c
+src/col/f1/batch/unit.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
+src/col/f1/chunk.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
+src/col/codec/int.h	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
+src/col/f1/ctest.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
+src/col/f1/order/order.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
+src/col/f1/scan/gfree.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
+src/col/f1/scan/scope_segrows.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
+src/col/f1/scan/int.h	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
+src/col/types.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
+src/col/f1/unit.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
+src/core/span.c	src/col/f1/amscan/amscan.c src/bm25/amscan.c
+src/table/f1/wbuf.c	src/table/f1/analyze.c src/table/f1/fetch.c src/table/f1/scan.c
 src/col/granule/granule.c	src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/granule/dec.c	src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/granule/point_decode.c	src/col/f2/scan/fetch.c src/col/f2/write.c

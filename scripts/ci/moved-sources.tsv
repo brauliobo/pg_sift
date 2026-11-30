@@ -1,31 +1,31 @@
 # The files that were split into a folder of files (a folder for each context): NEWFOLDER/<TAB>OLDFILE<TAB>PREFIX of the functions that a split made global.
 # scripts/focus/ and scripts/ci/focus-pins.tsv were made for the old file names: a function of a new file is looked up under the old file too (scripts/ci/affected.sh focus_regex),
 # with and without the prefix, and scripts/build/restructure-src.sh accepts the old path in those two files. A table made again by scripts/ci/focus-gen.sh names the new files and needs none of this.
-src/col/v1/maint/	src/col/maint.c	maint_
-src/col/v1/scan/	src/col/scan.c	scan_
-src/col/v1/test/	src/col/test.c	ctest_
-src/col/v1/seg_write/	src/col/seg_write.c	segw_
-src/col/v1/seg/	src/col/seg.c	seg_
-src/table/v1/funcs_test.c	src/table/v1/funcs.c	
+src/col/f1/maint/	src/col/maint.c	maint_
+src/col/f1/scan/	src/col/scan.c	scan_
+src/col/f1/test/	src/col/test.c	ctest_
+src/col/f1/seg_write/	src/col/seg_write.c	segw_
+src/col/f1/seg/	src/col/seg.c	seg_
+src/table/f1/funcs_test.c	src/table/v1/funcs.c	
 src/col/dictshm_test.c	src/col/dictshm.c	
-src/col/v1/keycols/	src/col/keycols.c	
-src/col/v1/keycols/	src/col/keycols_cube.c	
-src/col/v1/keycols/	src/col/keycols_gorder.c	
-src/col/v1/keycols/	src/col/keycols_point.c	
-src/col/v1/keycols/	src/col/keycols_stats.c	
-src/col/v1/wbuf/	src/col/wbuf.c	wbuf_
+src/col/f1/keycols/	src/col/keycols.c	
+src/col/f1/keycols/	src/col/keycols_cube.c	
+src/col/f1/keycols/	src/col/keycols_gorder.c	
+src/col/f1/keycols/	src/col/keycols_point.c	
+src/col/f1/keycols/	src/col/keycols_stats.c	
+src/col/f1/wbuf/	src/col/wbuf.c	wbuf_
 src/col/am/	src/col/am.c	am_
 src/agg/group/	src/agg/group.c	
-src/col/v1/build/	src/col/build.c	colb_
-src/col/v1/preagg_read/	src/col/preagg_read.c	cpread_
+src/col/f1/build/	src/col/build.c	colb_
+src/col/f1/preagg_read/	src/col/preagg_read.c	cpread_
 src/col/codec/	src/col/codec.c	cc_
-src/col/v1/preagg/	src/col/preagg.c	cpagg_
-src/col/v1/dict/	src/col/dict.c	cdict_
-src/table/v1/load/	src/table/v1/load.c	load_
+src/col/f1/preagg/	src/col/preagg.c	cpagg_
+src/col/f1/dict/	src/col/dict.c	cdict_
+src/table/f1/load/	src/table/v1/load.c	load_
 src/agg/par/	src/agg/par.c	
 src/agg/vk/	src/agg/vk.c	
 src/bm25/runs/	src/bm25/runs.c	runs_
-src/col/v1/maint/merge_pick.c	src/col/v1/maint/merge.c	maint_
+src/col/f1/maint/merge_pick.c	src/col/v1/maint/merge.c	maint_
 src/agg/gpu/cfg.h	src/agg/gpu_cfg.h	
 src/agg/gpu/cost.c	src/agg/gpu_cost.c	
 src/agg/gpu/cost.h	src/agg/gpu_cost.h	
@@ -788,101 +788,101 @@ src/col/shred/test.c	src/col/shred_test.c
 src/col/shred/vec.h	src/col/shred_vec.h	
 src/col/skip/skip.h	src/col/skip/skip_index.h	
 src/col/skip/int.h	src/col/skip/skip_int.h	
-src/col/v1/am.c	src/col/v1/am_v1.c	
-src/col/v1/amscan/int.h	src/col/v1/amscan/amscan_int.h	
-src/col/v1/batch/batch.c	src/col/v1/batch.c	
-src/col/v1/batch/dead.c	src/col/v1/batch_dead.c	
-src/col/v1/batch/int.h	src/col/v1/batch_int.h	
-src/col/v1/batch/test.c	src/col/v1/batch_test.c	
-src/col/v1/batch/unit.c	src/col/v1/batch_unit.c	
-src/col/v1/build/int.h	src/col/v1/build/build_int.h	
-src/col/v1/conn/conn.c	src/col/v1/conn.c	
-src/col/v1/conn/conn.h	src/col/v1/conn.h	
-src/col/v1/conn/decl.c	src/col/v1/conn_decl.c	
-src/col/v1/conn/fill.c	src/col/v1/conn_fill.c	
-src/col/v1/conn/keys.c	src/col/v1/conn_keys.c	
-src/col/v1/conn/probe.c	src/col/v1/conn_probe.c	
-src/col/v1/dict/int.h	src/col/v1/dict/dict_int.h	
-src/col/v1/enc/enc.c	src/col/v1/enc.c	
-src/col/v1/enc/enc.h	src/col/v1/enc.h	
-src/col/v1/enc/int.h	src/col/v1/enc_int.h	
-src/col/v1/enc/test.c	src/col/v1/enc_test.c	
-src/col/v1/enc/test_int.h	src/col/v1/enc_test_int.h	
-src/col/v1/gorder/gorder.c	src/col/v1/gorder.c	
-src/col/v1/gorder/gorder.h	src/col/v1/gorder.h	
-src/col/v1/gorder/leaf.c	src/col/v1/gorder_leaf.c	
-src/col/v1/gorder/opt.c	src/col/v1/gorder_opt.c	
-src/col/v1/gorder/read.c	src/col/v1/gorder_read.c	
-src/col/v1/gorder/seek.c	src/col/v1/gorder_seek.c	
-src/col/v1/gorder/text.c	src/col/v1/gorder_text.c	
-src/col/v1/kern/kern.c	src/col/v1/kern.c	
-src/col/v1/kern/anc.h	src/col/v1/kern_anc.h	
-src/col/v1/kern/avx2.c	src/col/v1/kern_avx2.c	
-src/col/v1/kern/avx512.c	src/col/v1/kern_avx512.c	
-src/col/v1/kern/neon.c	src/col/v1/kern_neon.c	
-src/col/v1/kern/test.c	src/col/v1/kern_test.c	
-src/col/v1/kern/vec.h	src/col/v1/kern_vec.h	
-src/col/v1/keycols/int.h	src/col/v1/keycols/keycols_int.h	
-src/col/v1/maint/int.h	src/col/v1/maint/maint_int.h	
-src/col/v1/order/order.c	src/col/v1/order.c	
-src/col/v1/order/bound.c	src/col/v1/order_bound.c	
-src/col/v1/order/bound.h	src/col/v1/order_bound.h	
-src/col/v1/order/sort.c	src/col/v1/order_sort.c	
-src/col/v1/order/sort.h	src/col/v1/order_sort.h	
-src/col/v1/order/streams.c	src/col/v1/order_streams.c	
-src/col/v1/order/units.c	src/col/v1/order_units.c	
-src/col/v1/preagg/preagg.h	src/col/v1/preagg.h	
-src/col/v1/preagg/int.h	src/col/v1/preagg_int.h	
-src/col/v1/preagg/opt.c	src/col/v1/preagg_opt.c	
-src/col/v1/preagg_read/int.h	src/col/v1/preagg_read/preagg_read_int.h	
-src/col/v1/preagg/super.c	src/col/v1/preagg_super.c	
-src/col/v1/scan/filter.c	src/col/v1/scan_filter.c	
-src/col/v1/scan/hfblocks.c	src/col/v1/scan_hfblocks.c	
-src/col/v1/scan/int.h	src/col/v1/scan_int.h	
-src/col/v1/scan/read.c	src/col/v1/scan_read.c	
-src/col/v1/scan/unit.c	src/col/v1/scan_unit.c	
-src/col/v1/scope/fill.c	src/col/v1/scope_fill.c	
-src/col/v1/scope/floor.c	src/col/v1/scope_floor.c	
-src/col/v1/scope/paid.c	src/col/v1/scope_paid.c	
-src/col/v1/scope/rows.c	src/col/v1/scope_rows.c	
-src/col/v1/scope/sample.c	src/col/v1/scope_sample.c	
-src/col/v1/seg/seg.h	src/col/v1/seg.h	
-src/col/v1/seg/int.h	src/col/v1/seg_int.h	
-src/col/v1/seg/maint.c	src/col/v1/seg_maint.c	
-src/col/v1/seg_write/int.h	src/col/v1/seg_write/seg_write_int.h	
-src/col/v1/track/track.c	src/col/v1/track.c	
-src/col/v1/track/drop.c	src/col/v1/track_drop.c	
-src/col/v1/track/dv.c	src/col/v1/track_dv.c	
-src/col/v1/track/made.c	src/col/v1/track_made.c	
-src/col/v1/track/rows.c	src/col/v1/track_rows.c	
-src/col/v1/ops.c	src/col/v1/v1_ops.c	
-src/col/v1/reader.c	src/col/v1/v1_reader.c	
-src/col/v1/reader.h	src/col/v1/v1_reader.h	
-src/col/v1/reader_int.h	src/col/v1/v1_reader_int.h	
-src/col/v1/reader_meta.c	src/col/v1/v1_reader_meta.c	
-src/col/v1/reader_preagg.c	src/col/v1/v1_reader_preagg.c	
-src/col/v1/reader_unit.c	src/col/v1/v1_reader_unit.c	
-src/col/v1/store_ops.c	src/col/v1/v1_store_ops.c	
-src/col/v1/store_ops.h	src/col/v1/v1_store_ops.h	
-src/col/v1/store_ops_elem.c	src/col/v1/v1_store_ops_elem.c	
-src/col/v1/store_ops_member.c	src/col/v1/v1_store_ops_member.c	
-src/col/v1/store_ops_par.c	src/col/v1/v1_store_ops_par.c	
-src/col/v1/store_ops_zone.c	src/col/v1/v1_store_ops_zone.c	
-src/col/v1/store_src.h	src/col/v1/v1_store_src.h	
-src/col/v1/wbuf/int.h	src/col/v1/wbuf/wbuf_int.h	
-src/col/v1_engine/gorder_cursor.c	src/col/v1_engine/v1_gorder_cursor.c	
-src/col/v1_engine/gorder_cursor.h	src/col/v1_engine/v1_gorder_cursor.h	
-src/col/v1_engine/store_card.c	src/col/v1_engine/v1_store_card.c	
-src/col/v1_engine/store_ops_ext.c	src/col/v1_engine/v1_store_ops_ext.c	
-src/col/v1_engine/store_ops_heap.c	src/col/v1_engine/v1_store_ops_heap.c	
-src/col/v1_engine/store_ops_hybrid.c	src/col/v1_engine/v1_store_ops_hybrid.c	
-src/col/v1_engine/store_ops_json.c	src/col/v1_engine/v1_store_ops_json.c	
-src/col/v1_engine/store_ops_jsonb.c	src/col/v1_engine/v1_store_ops_jsonb.c	
-src/col/v1_engine/store_ops_order.c	src/col/v1_engine/v1_store_ops_order.c	
-src/col/v1_engine/store_ops_preagg.c	src/col/v1_engine/v1_store_ops_preagg.c	
-src/col/v1_engine/store_ops_unnest.c	src/col/v1_engine/v1_store_ops_unnest.c	
-src/col/v1_engine/store_ops_unnest.h	src/col/v1_engine/v1_store_ops_unnest.h	
-src/col/v1_engine/store_ops_unnest_emit.c	src/col/v1_engine/v1_store_ops_unnest_emit.c	
+src/col/f1/am.c	src/col/v1/am_v1.c	
+src/col/f1/amscan/int.h	src/col/v1/amscan/amscan_int.h	
+src/col/f1/batch/batch.c	src/col/v1/batch.c	
+src/col/f1/batch/dead.c	src/col/v1/batch_dead.c	
+src/col/f1/batch/int.h	src/col/v1/batch_int.h	
+src/col/f1/batch/test.c	src/col/v1/batch_test.c	
+src/col/f1/batch/unit.c	src/col/v1/batch_unit.c	
+src/col/f1/build/int.h	src/col/v1/build/build_int.h	
+src/col/f1/conn/conn.c	src/col/v1/conn.c	
+src/col/f1/conn/conn.h	src/col/v1/conn.h	
+src/col/f1/conn/decl.c	src/col/v1/conn_decl.c	
+src/col/f1/conn/fill.c	src/col/v1/conn_fill.c	
+src/col/f1/conn/keys.c	src/col/v1/conn_keys.c	
+src/col/f1/conn/probe.c	src/col/v1/conn_probe.c	
+src/col/f1/dict/int.h	src/col/v1/dict/dict_int.h	
+src/col/f1/enc/enc.c	src/col/v1/enc.c	
+src/col/f1/enc/enc.h	src/col/v1/enc.h	
+src/col/f1/enc/int.h	src/col/v1/enc_int.h	
+src/col/f1/enc/test.c	src/col/v1/enc_test.c	
+src/col/f1/enc/test_int.h	src/col/v1/enc_test_int.h	
+src/col/f1/gorder/gorder.c	src/col/v1/gorder.c	
+src/col/f1/gorder/gorder.h	src/col/v1/gorder.h	
+src/col/f1/gorder/leaf.c	src/col/v1/gorder_leaf.c	
+src/col/f1/gorder/opt.c	src/col/v1/gorder_opt.c	
+src/col/f1/gorder/read.c	src/col/v1/gorder_read.c	
+src/col/f1/gorder/seek.c	src/col/v1/gorder_seek.c	
+src/col/f1/gorder/text.c	src/col/v1/gorder_text.c	
+src/col/f1/kern/kern.c	src/col/v1/kern.c	
+src/col/f1/kern/anc.h	src/col/v1/kern_anc.h	
+src/col/f1/kern/avx2.c	src/col/v1/kern_avx2.c	
+src/col/f1/kern/avx512.c	src/col/v1/kern_avx512.c	
+src/col/f1/kern/neon.c	src/col/v1/kern_neon.c	
+src/col/f1/kern/test.c	src/col/v1/kern_test.c	
+src/col/f1/kern/vec.h	src/col/v1/kern_vec.h	
+src/col/f1/keycols/int.h	src/col/v1/keycols/keycols_int.h	
+src/col/f1/maint/int.h	src/col/v1/maint/maint_int.h	
+src/col/f1/order/order.c	src/col/v1/order.c	
+src/col/f1/order/bound.c	src/col/v1/order_bound.c	
+src/col/f1/order/bound.h	src/col/v1/order_bound.h	
+src/col/f1/order/sort.c	src/col/v1/order_sort.c	
+src/col/f1/order/sort.h	src/col/v1/order_sort.h	
+src/col/f1/order/streams.c	src/col/v1/order_streams.c	
+src/col/f1/order/units.c	src/col/v1/order_units.c	
+src/col/f1/preagg/preagg.h	src/col/v1/preagg.h	
+src/col/f1/preagg/int.h	src/col/v1/preagg_int.h	
+src/col/f1/preagg/opt.c	src/col/v1/preagg_opt.c	
+src/col/f1/preagg_read/int.h	src/col/v1/preagg_read/preagg_read_int.h	
+src/col/f1/preagg/super.c	src/col/v1/preagg_super.c	
+src/col/f1/scan/filter.c	src/col/v1/scan_filter.c	
+src/col/f1/scan/hfblocks.c	src/col/v1/scan_hfblocks.c	
+src/col/f1/scan/int.h	src/col/v1/scan_int.h	
+src/col/f1/scan/read.c	src/col/v1/scan_read.c	
+src/col/f1/scan/unit.c	src/col/v1/scan_unit.c	
+src/col/f1/scope/fill.c	src/col/v1/scope_fill.c	
+src/col/f1/scope/floor.c	src/col/v1/scope_floor.c	
+src/col/f1/scope/paid.c	src/col/v1/scope_paid.c	
+src/col/f1/scope/rows.c	src/col/v1/scope_rows.c	
+src/col/f1/scope/sample.c	src/col/v1/scope_sample.c	
+src/col/f1/seg/seg.h	src/col/v1/seg.h	
+src/col/f1/seg/int.h	src/col/v1/seg_int.h	
+src/col/f1/seg/maint.c	src/col/v1/seg_maint.c	
+src/col/f1/seg_write/int.h	src/col/v1/seg_write/seg_write_int.h	
+src/col/f1/track/track.c	src/col/v1/track.c	
+src/col/f1/track/drop.c	src/col/v1/track_drop.c	
+src/col/f1/track/dv.c	src/col/v1/track_dv.c	
+src/col/f1/track/made.c	src/col/v1/track_made.c	
+src/col/f1/track/rows.c	src/col/v1/track_rows.c	
+src/col/f1/ops.c	src/col/v1/v1_ops.c	
+src/col/f1/reader.c	src/col/v1/v1_reader.c	
+src/col/f1/reader.h	src/col/v1/v1_reader.h	
+src/col/f1/reader_int.h	src/col/v1/v1_reader_int.h	
+src/col/f1/reader_meta.c	src/col/v1/v1_reader_meta.c	
+src/col/f1/reader_preagg.c	src/col/v1/v1_reader_preagg.c	
+src/col/f1/reader_unit.c	src/col/v1/v1_reader_unit.c	
+src/col/f1/store_ops.c	src/col/v1/v1_store_ops.c	
+src/col/f1/store_ops.h	src/col/v1/v1_store_ops.h	
+src/col/f1/store_ops_elem.c	src/col/v1/v1_store_ops_elem.c	
+src/col/f1/store_ops_member.c	src/col/v1/v1_store_ops_member.c	
+src/col/f1/store_ops_par.c	src/col/v1/v1_store_ops_par.c	
+src/col/f1/store_ops_zone.c	src/col/v1/v1_store_ops_zone.c	
+src/col/f1/store_src.h	src/col/v1/v1_store_src.h	
+src/col/f1/wbuf/int.h	src/col/v1/wbuf/wbuf_int.h	
+src/col/f1_engine/gorder_cursor.c	src/col/v1_engine/v1_gorder_cursor.c	
+src/col/f1_engine/gorder_cursor.h	src/col/v1_engine/v1_gorder_cursor.h	
+src/col/f1_engine/store_card.c	src/col/v1_engine/v1_store_card.c	
+src/col/f1_engine/store_ops_ext.c	src/col/v1_engine/v1_store_ops_ext.c	
+src/col/f1_engine/store_ops_heap.c	src/col/v1_engine/v1_store_ops_heap.c	
+src/col/f1_engine/store_ops_hybrid.c	src/col/v1_engine/v1_store_ops_hybrid.c	
+src/col/f1_engine/store_ops_json.c	src/col/v1_engine/v1_store_ops_json.c	
+src/col/f1_engine/store_ops_jsonb.c	src/col/v1_engine/v1_store_ops_jsonb.c	
+src/col/f1_engine/store_ops_order.c	src/col/v1_engine/v1_store_ops_order.c	
+src/col/f1_engine/store_ops_preagg.c	src/col/v1_engine/v1_store_ops_preagg.c	
+src/col/f1_engine/store_ops_unnest.c	src/col/v1_engine/v1_store_ops_unnest.c	
+src/col/f1_engine/store_ops_unnest.h	src/col/v1_engine/v1_store_ops_unnest.h	
+src/col/f1_engine/store_ops_unnest_emit.c	src/col/v1_engine/v1_store_ops_unnest_emit.c	
 src/core/f1/dirchain/dirchain.c	src/core/dirchain.c	
 src/core/f1/dirchain/dirchain.h	src/core/dirchain.h	
 src/core/f1/dirchain/int.h	src/core/dirchain_int.h	
@@ -1052,24 +1052,24 @@ src/table/f2/vm/vm.h	src/table/f2/f2_vm.h
 src/table/f2/vm/lease.c	src/table/f2/f2_vm_lease.c	
 src/table/f2/lock/test.c	src/table/f2/lock_test.c	
 src/table/f2/vm/test.c	src/table/f2/vm_test.c	
-src/table/v1/gscan/gscan.c	src/table/v1/gscan.c	
-src/table/v1/gscan/cache.c	src/table/v1/gscan_cache.c	
-src/table/v1/gscan/int.h	src/table/v1/gscan_int.h	
-src/table/v1/gscan/row.c	src/table/v1/gscan_row.c	
-src/table/v1/load/int.h	src/table/v1/load/load_int.h	
-src/table/v1/table.h	src/table/v1/table_v1.h	
-src/table/v1/am.c	src/table/v1/v1_am.c	
-src/table/v1/ops.c	src/table/v1/v1_ops.c	
-src/table/v1/rel.c	src/table/v1/v1_tbl_ops.c	
-src/table/v1/rel.h	src/table/v1/v1_tbl_ops.h	
-src/table/v1/reader.c	src/table/v1/v1_tbl_reader.c	
-src/table/v1/reader.h	src/table/v1/v1_tbl_reader.h	
-src/table/v1/reader_meta.c	src/table/v1/v1_tbl_reader_meta.c	
-src/table/v1/reader_read.c	src/table/v1/v1_tbl_reader_read.c	
-src/table/v1/vacuum/vacuum.c	src/table/v1/vacuum.c	
-src/table/v1/vacuum/copy.c	src/table/v1/vacuum_copy.c	
-src/table/v1/vacuum/int.h	src/table/v1/vacuum_int.h	
-src/table/v1/vacuum/maint.c	src/table/v1/vacuum_maint.c	
+src/table/f1/gscan/gscan.c	src/table/v1/gscan.c	
+src/table/f1/gscan/cache.c	src/table/v1/gscan_cache.c	
+src/table/f1/gscan/int.h	src/table/v1/gscan_int.h	
+src/table/f1/gscan/row.c	src/table/v1/gscan_row.c	
+src/table/f1/load/int.h	src/table/v1/load/load_int.h	
+src/table/f1/table.h	src/table/v1/table_v1.h	
+src/table/f1/am.c	src/table/v1/v1_am.c	
+src/table/f1/ops.c	src/table/v1/v1_ops.c	
+src/table/f1/rel.c	src/table/v1/v1_tbl_ops.c	
+src/table/f1/rel.h	src/table/v1/v1_tbl_ops.h	
+src/table/f1/reader.c	src/table/v1/v1_tbl_reader.c	
+src/table/f1/reader.h	src/table/v1/v1_tbl_reader.h	
+src/table/f1/reader_meta.c	src/table/v1/v1_tbl_reader_meta.c	
+src/table/f1/reader_read.c	src/table/v1/v1_tbl_reader_read.c	
+src/table/f1/vacuum/vacuum.c	src/table/v1/vacuum.c	
+src/table/f1/vacuum/copy.c	src/table/v1/vacuum_copy.c	
+src/table/f1/vacuum/int.h	src/table/v1/vacuum_int.h	
+src/table/f1/vacuum/maint.c	src/table/v1/vacuum_maint.c	
 src/agg/topn/test.c	src/agg/v6/topn/test.c	
 src/agg/cost/card_est_test.c	src/agg/v6/cost/card_est_test.c	
 src/agg/kern/test.c	src/agg/kern6/test.c	
@@ -1080,9 +1080,9 @@ src/agg/bridge_test.c	src/agg/v6/bridge_test.c
 src/agg/distinct/u64_test.c	src/agg/v6/distinct/u64_test.c	
 src/agg/exec/	src/agg/exec.c	exec_
 src/core/f2/bulk_run.c	src/core/extlock.c	sift_bulk_run_
-src/col/v1/rel_cache.c	src/col/am/cache.c	
+src/col/f1/rel_cache.c	src/col/am/cache.c	
 src/col/am/rel.c	src/col/am/cache.c	
-src/col/v1/rel_ops.c	src/col/am/rel.c	
+src/col/f1/rel_ops.c	src/col/am/rel.c	
 src/col/f2/rel_ops.c	src/col/am/rel.c	
 src/core/writer.c	src/core/maint/pacer.c	
 src/core/sql/inspect_ops.h	src/core/sql/parts.c	part_

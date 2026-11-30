@@ -45,7 +45,7 @@ typedef struct SiftTombChan
 } SiftTombChan;
 
 /*
- * The key journal of a connected parent index (col/v1/conn/conn.h): lineage is the id of the journal (zero: the index keeps none), trim the first transaction horizon the journal
+ * The key journal of a connected parent index (col/f1/conn/conn.h): lineage is the id of the journal (zero: the index keeps none), trim the first transaction horizon the journal
  * vouches for (InvalidTransactionId: all of them, from the lock under which it was made). Records of kind SIFT_TOMB_KEYCHG are the journal; a header written before it
  * (4.2.1 and earlier) does not cover these bytes and says nothing: no journal.
  */
@@ -87,7 +87,7 @@ typedef enum SiftTombKind
 	SIFT_TOMB_DELETE = 1,		/* the version (an index: the entry) is not live from the entry's transaction on */
 	SIFT_TOMB_UPDATE,			/* succ is the new version */
 	SIFT_TOMB_LOCK,				/* row lock: never deletes */
-	SIFT_TOMB_KEYCHG,			/* key journal (col/v1/conn/conn.h): the entry of key `succ` was ended by xid; key is SIFT_TOMB_KEYS_KEY, not a heap address */
+	SIFT_TOMB_KEYCHG,			/* key journal (col/f1/conn/conn.h): the entry of key `succ` was ended by xid; key is SIFT_TOMB_KEYS_KEY, not a heap address */
 	SIFT_TOMB_KEYADD,			/* key journal of a scope relation (col/scope/scope.h): an entry of key `succ` was inserted by xid */
 	SIFT_TOMB_DVEC,				/* head of a deletion record (core/f1/tomb/dv.h): rows of one unit that xid ended; key is SIFT_DV_KEY, not a heap address */
 	SIFT_TOMB_DVEC_BODY			/* a slot of a deletion record after its head: 16 bytes of the record in place of xid, cid and succ */
@@ -100,7 +100,7 @@ typedef enum SiftTombKind
 
 /* UPDATE entries: the new version is a member of the chain of this one, no index has an entry for it */
 #define SIFT_TOMB_HOT		0x0001
-/* KEYCHG entries: the update that ended the entry wrote a new version with the same key, so the key is held by a row either way (col/v1/conn/conn.h) */
+/* KEYCHG entries: the update that ended the entry wrote a new version with the same key, so the key is held by a row either way (col/f1/conn/conn.h) */
 #define SIFT_TOMB_KEPT		0x0002
 /*
  * Journal records of a scope relation (col/scope/scope.h) carry the tag of the scope key of their pair in the bits above KEPT (0: none, the record is of every key), so that a read of some keys leaves out the
@@ -166,7 +166,7 @@ typedef struct SiftTombLog
 	uint32		caprecent;
 	uint64		dvecs;			/* the deletion records (core/f1/tomb/dv.h) read so far, and the oldest transaction among them: a read of the records asks the commit log of that one first */
 	TransactionId dv_oldest;
-	uint64		foldable;		/* the marks a fold could clear when they were last counted (col/v1/maint/fold.c): a floor until the log is read again, since entries are added and only become clearable */
+	uint64		foldable;		/* the marks a fold could clear when they were last counted (col/f1/maint/fold.c): a floor until the log is read again, since entries are added and only become clearable */
 	uint64		foldable_dv;	/* ... and the rows of the deletion records it could */
 	bool		fold_due;		/* what the reads paid came to half of a fold of the entries counted: it stays so for the log, whose entries only become clearable */
 	struct HTAB *hotm;			/* the keys that are the succ of a HOT entry: chain members (NULL until the log has one) */

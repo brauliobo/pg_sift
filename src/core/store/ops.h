@@ -2,7 +2,7 @@
  * core/store/ops.h - format-agnostic storage seam for the unified SiftAgg engine (Spec 86).
  *
  * A multi-format registry with 6 mandatory core pointers and 11 independent optional capability sub-vtables (NULL = unsupported, skipped in one
- * branch). The engine (agg/) reaches a format only through these tables and the plain structs of core/scan_types.h: no col/f2, col/v1, table/f2 or table/v1 header is included here or in agg/.
+ * branch). The engine (agg/) reaches a format only through these tables and the plain structs of core/scan_types.h: no col/f2, col/f1, table/f2 or table/f1 header is included here or in agg/.
  * Format state that crosses the seam is opaque (a struct named here and defined by the format, or a void pointer).
  */
 #ifndef SIFT_CORE_STORE_OPS_H
@@ -384,7 +384,7 @@ typedef struct SiftConnOps
 typedef struct SiftStoreOps
 {
 	/* --- 6 mandatory core fields (every format implements these) --- */
-	const char *name;			/* "f2", "v1", "test" */
+	const char *name;			/* "f2", "f1", "test" */
 	bool		any_am;			/* owns_rel decides by the relation alone: it may own a relation of any access method (a format of ours owns the indexes of sift_col and the tables of sift_table only) */
 	bool		(*owns_rel) (Oid relid, bool is_table);
 	bool		(*schema) (Oid relid, bool is_table, SiftStoreSchema *out);

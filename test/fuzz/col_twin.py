@@ -288,7 +288,7 @@ class Churn:
         if kind == 'vacuum':
             return kind, 'VACUUM ct'
         if kind == 'fold':
-            if FMT.v1_hooks:
+            if FMT.f1_hooks:
                 return kind, "SELECT sift._test_col_fold_marks('ct_i'), sift._test_col_fold_marks('ct_g')"
             return kind, "SELECT count(*) FROM sift.maintain('ct_i') i, sift.maintain('ct_g') g"
         if kind == 'merge':
@@ -323,7 +323,7 @@ def run_seed(seed, n, steps):
     trk = ", track_changes = 'off'" if cfg['track'] == 'off' else ''
     kc = '' if cfg['key_cut'] == 'auto' else ", key_cut = 'off'"
     ts = rng.choice(["TIMESTAMP '2026-01-01' + i * interval '1 minute'", f"TIMESTAMP '2026-01-01' + ((i * 7919) % {n}) * interval '1 minute'"])
-    flags = (f"SET sift.test_col_segment_kb = {cfg['seg_kb']}; SET sift.test_col_wbuf_ref = {cfg['wbuf']};" + (' SET sift.test_col_gorder_seek = on;' if cfg['seek'] else '')) if FMT.v1_hooks else ''
+    flags = (f"SET sift.test_col_segment_kb = {cfg['seg_kb']}; SET sift.test_col_wbuf_ref = {cfg['wbuf']};" + (' SET sift.test_col_gorder_seek = on;' if cfg['seek'] else '')) if FMT.f1_hooks else ''
     funcs = LIB.replace('@FORCE_OFF@', ", ('sift.agg_force', 'off')" if FMT.has('sift.agg_force') else '').replace('@FORCE_ON@', ", ('sift.agg_force', 'on')" if FMT.has('sift.agg_force') else '')
     a, rd = Sess('writer', log, SETUP), Sess('reader', log, SETUP)
     hold = os.environ.get('SIFT_FUZZ_HOLD', '1') != '0'

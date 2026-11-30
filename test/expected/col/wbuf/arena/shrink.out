@@ -1,4 +1,4 @@
--- The pool of the write buffer arena (col/v1/wbuf/arena.c) takes a segment of 1 MB when no page is free and gives back to the system every idle segment at its end, down to none,
+-- The pool of the write buffer arena (col/f1/wbuf/arena.c) takes a segment of 1 MB when no page is free and gives back to the system every idle segment at its end, down to none,
 -- when the buffers that held its pages are promoted (the pages of promoted buffers are idle memory in /dev/shm otherwise). The rows keep their answers throughout.
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"

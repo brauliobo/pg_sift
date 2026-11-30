@@ -5,7 +5,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 9
-# Format 1: the connections of Format 1 indexes and their journal (sift._test_conn_*, col/v1/conn)
+# Format 1: the connections of Format 1 indexes and their journal (sift._test_conn_*, col/f1/conn)
 node_init r 37 "sift.test_create_format1 = on
 autovacuum = off"
 node_start r || bail "start failed"

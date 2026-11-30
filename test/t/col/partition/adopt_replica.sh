@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The adoption of the partitions of a key-cut index (col/v1/maint/adopt.c) replays on a hot standby: the primary records them with one directory update, the standby replays it to the same partitions
+# The adoption of the partitions of a key-cut index (col/f1/maint/adopt.c) replays on a hot standby: the primary records them with one directory update, the standby replays it to the same partitions
 # with the same bounds, reads the same segments and answers as the heap does. Both nodes run with wal_consistency_checking = generic, so that the standby compares every page it replays with the
 # image the primary logged.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"

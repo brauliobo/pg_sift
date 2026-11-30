@@ -6,7 +6,7 @@
  * that dependency; a restored dump has the relation but not the dependency, so the first index that is built adopts the relation of the first
  * free name that holds the column. It is made in the transaction of the index build that needs it, under a lock of the table that ends with the
  * transaction, so that two builds make one. The transaction that drops the last index that used it drops it too (gone_xact, the way the
- * track_changes triggers of col/v1/track/drop.c go).
+ * track_changes triggers of col/f1/track/drop.c go).
  */
 #include "postgres.h"
 

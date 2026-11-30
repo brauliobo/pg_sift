@@ -600,8 +600,8 @@ sift_mem_pressure(SiftMemTracker *t, bool exact)
 	return used >= t->hard_limit ? SIFT_MEM_HARD : used >= t->soft_limit ? SIFT_MEM_SOFT : SIFT_MEM_OK;
 }
 
-/* the dictionaries of a 5.x shared value store (col/v1/seg/dict_ref.c) are read by the PostgreSQL host only: this host holds no 5.x index */
-#include "col/v1/seg/int.h"
+/* the dictionaries of a 5.x shared value store (col/f1/seg/dict_ref.c) are read by the PostgreSQL host only: this host holds no 5.x index */
+#include "col/f1/seg/int.h"
 
 SiftCDict *
 seg_dict_ref_load(SiftColSegment *seg, int col, uint64 at, uint64 len, MemoryContext mcxt)

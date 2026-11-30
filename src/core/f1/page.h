@@ -73,7 +73,7 @@ typedef struct SiftMetaPageData
 	char		analyzer_config[SIFT_TSCONFIG_BYTES];
 	/* The floor of the stamps of a scope index: for each scope its journals' stamps (lineage 0: none), the oldest journal position its scope entries and its rows with no entry are exact as of; pd_lower covers it once one is set */
 	SiftMetaStamp scope_floor[SIFT_META_STAMPS];
-	/* What the reads of the server paid, for each scope, on top of the filled read, for the pairs changed since its floor, in instructions (col/v1/scope/paid.c); zero again in the switch that moves the floor */
+	/* What the reads of the server paid, for each scope, on top of the filled read, for the pairs changed since its floor, in instructions (col/f1/scope/paid.c); zero again in the switch that moves the floor */
 	uint64		scope_paid[SIFT_META_SCOPES];
 	/* What the reads of the server paid for what maintenance would spare them, for the segment generation each was paid under (core/reads.c): the open write buffer's rows decoded, the instructions of the tombstone log's marks, and the scans of the index */
 	SiftMetaReads reads[SIFT_META_READS];
@@ -123,11 +123,11 @@ extern PGDLLIMPORT bool sift_test_wbuf_narrow;	/* testing: BM25 write buffers ar
 #define SIFT_SEG_KEYED	0x0800	/* a column segment whose units are cut by the range of the declared key; a segment written as column format minor 17 has no flag and is keyed too (sift_cseg_keyed) */
 #define SIFT_SEG_BYTID	0x0010	/* a keyed column segment cut by TID range (the floor's units, sift.col_unit_floor): its units follow each other in the order of the TIDs. No format minor: a reader that does not know the flag reads it as keyed */
 #define SIFT_SEG_BYKEY	0x0020	/* a keyed column segment cut by the range of a key: its units follow each other in the order of that key and each spans the heap. Neither flag: a keyed segment written before them, whose cut is the index's as far as anyone knows. Without SIFT_SEG_CUTREC the leaves are not recorded */
-#define SIFT_SEG_CUTREC	0x0080	/* with SIFT_SEG_BYKEY: the segment records the leaves it is cut by after its schema, before its stamps (col/v1/seg/int.h SEG_CUT_MAGIC). No format minor: a reader that does not know the flag parses the schema from its start and the stamps from the end of the section, and never looks at the record */
+#define SIFT_SEG_CUTREC	0x0080	/* with SIFT_SEG_BYKEY: the segment records the leaves it is cut by after its schema, before its stamps (col/f1/seg/int.h SEG_CUT_MAGIC). No format minor: a reader that does not know the flag parses the schema from its start and the stamps from the end of the section, and never looks at the record */
 #define SIFT_SEG_LSTATS	0x1000	/* a column segment with the leaf statistics block after its last section; no format minor: a reader that does not know the flag does not look there */
-#define SIFT_SEG_NET	0x2000	/* a column segment with the pre-aggregates of its dirty units net of their dead rows after the leaf statistics, in whole pages at the end of the stream, the last 16 bytes of which say where they start (col/v1/seg/net.c); no format minor: a reader that does not know the flag does not look there */
+#define SIFT_SEG_NET	0x2000	/* a column segment with the pre-aggregates of its dirty units net of their dead rows after the leaf statistics, in whole pages at the end of the stream, the last 16 bytes of which say where they start (col/f1/seg/net.c); no format minor: a reader that does not know the flag does not look there */
 #define SIFT_SEG_XSTAMP	0x4000	/* a segment of a heap sift_col index with track_changes whose entries were all inserted by transactions that committed before the xid in reserved (sift_seg_xstamp): a snapshot whose xmin is not below it sees every inserter as committed and finished; not with SIFT_SEG_VERS */
-#define SIFT_SEG_XPENDING	0x0040	/* like SIFT_SEG_XSTAMP, but some of the transactions that inserted an entry had not finished when the segment was written: reserved = the xid before which all the others committed, pad = the latest of those that had not, sum_dl = a bit for each of them (col/v1/xstamp.h). Reads treat the segment as unstamped; maintenance turns it into a SIFT_SEG_XSTAMP segment once they have all committed. Never with SIFT_SEG_SCOPE (pad is its ordinal) */
+#define SIFT_SEG_XPENDING	0x0040	/* like SIFT_SEG_XSTAMP, but some of the transactions that inserted an entry had not finished when the segment was written: reserved = the xid before which all the others committed, pad = the latest of those that had not, sum_dl = a bit for each of them (col/f1/xstamp.h). Reads treat the segment as unstamped; maintenance turns it into a SIFT_SEG_XSTAMP segment once they have all committed. Never with SIFT_SEG_SCOPE (pad is its ordinal) */
 #define SIFT_SEG_UNIT	0x8000	/* a one-unit generation written by the unit_rewrite method of 4.1 and earlier, which is gone: merge, rewrite and the overlay still keep its allocation boundary */
 #define SIFT_SEG_VERS	0x0400	/* a column segment with unfrozen rows: reserved = the smallest xid (docs/COL-TAM.md section 7); cleared when the rows are frozen */
 
@@ -140,7 +140,7 @@ typedef struct SiftSegEntry
 	BlockNumber header_blk;		/* SEGHEADER or WBUFHEADER */
 	uint32		sb_lo;			/* SB range covered (inclusive) */
 	uint32		sb_hi;
-	uint32		reserved;		/* immutable: the owner's tag; write buffer of sift_col: the leaves that hold an overflow value (col/v1/wbuf.h); sum_dl of such a buffer: those that hold a JSON null */
+	uint32		reserved;		/* immutable: the owner's tag; write buffer of sift_col: the leaves that hold an overflow value (col/f1/wbuf.h); sum_dl of such a buffer: those that hold a JSON null */
 	uint32		pad;			/* 0: the alignment hole of ndocs, named so that an initializer zeroes it and a copy carries it into the page; a scope segment (SIFT_SEG_SCOPE) holds the ordinal of its scope, one with SIFT_SEG_XPENDING its latest unfinished inserter */
 	uint64		ndocs;
 	uint64		sum_dl;

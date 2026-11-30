@@ -1,5 +1,5 @@
 /*
- * Tests of src/col/v1/wide.c, the portable value code of the wide leaf types: the 128-bit lane keys and
+ * Tests of src/col/f1/wide.c, the portable value code of the wide leaf types: the 128-bit lane keys and
  * their decimal text, the interval total, the canonical image of a decimal. A reference compares decimal texts as digit strings (no
  * integer type involved), so the image order is checked against something that shares no code with the encoder.
  *   make -C tools/colwide [SANITIZE=1] test [N=1]

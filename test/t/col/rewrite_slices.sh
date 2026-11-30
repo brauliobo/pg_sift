@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tap: pooled
 # The merge of segments outside a build (the rewrite a VACUUM or sift.col_maintain starts, sift.col_merge) by the backend and max_parallel_maintenance_workers
-# workers, each a slice of the key range (col/v1/maint/merge.c, merge_by_workers): from an input of 12 MB (here lowered to 2 MB), 3 slices. The backend has no
+# workers, each a slice of the key range (col/f1/maint/merge.c, merge_by_workers): from an input of 12 MB (here lowered to 2 MB), 3 slices. The backend has no
 # transaction id there, so the workers take no lock that needs one. What a query sees is what the merge of one process leaves: the rows, the answers and
 # nothing left to rewrite (the 3 segments are disjoint in the key: a rewrite does not take them again); a smaller input, or no worker, is merged by one process.
 # An output cut into partitions (sift.test_col_partition_kb) is a slice for each partition from 2, the workers no more than the slices less the backend.

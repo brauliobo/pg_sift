@@ -6,9 +6,9 @@
 #   - Rows are sorted by RULE, then PATH (LC_ALL=C). Refresh: scripts/check/complexity.sh --list > scripts/check/complexity.allow
 bsearch-in-seq-loop	src/col/f2/l0/stage_flush.c	2	an unsorted or random-order probe list
 bsearch-in-seq-loop	src/col/granule/filter.c	1	an unsorted or random-order probe list
-bsearch-in-seq-loop	src/col/v1/preagg/dsets.c	1	an unsorted or random-order probe list
+bsearch-in-seq-loop	src/col/f1/preagg/dsets.c	1	an unsorted or random-order probe list
 bsearch-in-seq-loop	src/table/f2/vacuum.c	1	an unsorted or random-order probe list
-bsearch-in-seq-loop	src/table/v1/vers.c	1	an unsorted or random-order probe list
+bsearch-in-seq-loop	src/table/f1/vers.c	1	an unsorted or random-order probe list
 hash-seq-hot	src/bm25/facet/facet.c	1	a bounded table walked once per call
 hash-seq-hot	src/bm25/tail.c	1	a bounded table walked once per call
 hash-seq-hot	src/bm25/wbind.c	1	a bounded table walked once per call
@@ -16,7 +16,7 @@ hash-seq-hot	src/col/f2/gbuf/int.h	1	a bounded table walked once per call
 hash-seq-hot	src/col/keystore/view.c	1	a bounded table walked once per call
 hash-seq-hot	src/core/quarantine/flags.c	1	a bounded cache walked only on eviction
 hash-seq-hot	src/core/f1/tomb/tomb.c	1	a bounded table walked once per call
-hash-seq-hot	src/table/v1/store.c	3	a bounded table walked once per call
+hash-seq-hot	src/table/f1/store.c	3	a bounded table walked once per call
 manifest-unbounded	src/col/f2/check_blocks.c	1	sift.check proves the ownership of every block of the relation: it reads every partition by definition
 manifest-unbounded	src/col/f2/compact/compact.c	2	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/compact/neighbours.c	1	maintenance or inspection of a whole relation
@@ -54,19 +54,19 @@ mem-alloc-hot	src/agg/gen/gen.c	1	once for each batch of the group fold (group_s
 mem-alloc-hot	src/col/f2/cache.c	1	a census or a budget check; the call is not per row
 mem-alloc-hot	src/col/f2/gbuf/gbuf.c	1	a census or a budget check; the call is not per row
 mem-alloc-hot	src/col/f2/scan/rescan_cache.c	1	once for each granule the cache fills (a miss that decodes the granule), not for each row
-mem-alloc-hot	src/col/v1/build/run.c	2	a census or a budget check; the call is not per row
-mem-alloc-hot	src/col/v1/scan/gmem.c	3	a census or a budget check; the call is not per row
-mem-alloc-hot	src/col/v1/tomblog.c	1	a census or a budget check; the call is not per row
-mem-alloc-hot	src/col/v1/wbuf/batches.c	2	a census or a budget check; the call is not per row
-mem-alloc-hot	src/table/v1/gscan/cache.c	1	a census or a budget check; the call is not per row
+mem-alloc-hot	src/col/f1/build/run.c	2	a census or a budget check; the call is not per row
+mem-alloc-hot	src/col/f1/scan/gmem.c	3	a census or a budget check; the call is not per row
+mem-alloc-hot	src/col/f1/tomblog.c	1	a census or a budget check; the call is not per row
+mem-alloc-hot	src/col/f1/wbuf/batches.c	2	a census or a budget check; the call is not per row
+mem-alloc-hot	src/table/f1/gscan/cache.c	1	a census or a budget check; the call is not per row
 memmove-in-loop	src/agg/filter_adapt.c	1	bounded: at most SIFT_AFILT_MAX (64) entries, a shift of at most 128 bytes
 memmove-in-loop	src/agg/fuse/fuse.c	1	a bounded array shifted in a cold path
 memmove-in-loop	src/bm25/bitmap/bitmap.c	1	a bounded array shifted in a cold path
-memmove-in-loop	src/col/v1/build/build.c	1	a bounded array shifted in a cold path
-memmove-in-loop	src/col/v1/order/order.c	1	a bounded array shifted in a cold path
-memmove-in-loop	src/col/v1/preagg/opt.c	1	a bounded array shifted in a cold path
-memmove-in-loop	src/col/v1/seg/net.c	1	a bounded array shifted in a cold path
-memmove-in-loop	src/col/v1/wbuf/batches.c	1	a bounded array shifted in a cold path
+memmove-in-loop	src/col/f1/build/build.c	1	a bounded array shifted in a cold path
+memmove-in-loop	src/col/f1/order/order.c	1	a bounded array shifted in a cold path
+memmove-in-loop	src/col/f1/preagg/opt.c	1	a bounded array shifted in a cold path
+memmove-in-loop	src/col/f1/seg/net.c	1	a bounded array shifted in a cold path
+memmove-in-loop	src/col/f1/wbuf/batches.c	1	a bounded array shifted in a cold path
 memmove-in-loop	src/core/f2/fsm/fsm.c	1	a bounded array shifted in a cold path
 memmove-in-loop	src/core/jsonbuild.c	1	a bounded array shifted in a cold path
 qsort-in-loop	src/bm25/build/runs.c	1	one sort of a fresh temporary array per outer bucket
@@ -84,18 +84,18 @@ repalloc-additive	src/agg/stream_exec.c	1	a bounded array or a sentinel slot; Sp
 repalloc-additive	src/col/f2/scope/build.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/col/f2/tail.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/col/f2/cube/refresh.c	2	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
-repalloc-additive	src/col/v1/batch/int.h	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
-repalloc-additive	src/col/v1/build/from_index.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
-repalloc-additive	src/col/v1/maint/scope.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
-repalloc-additive	src/col/v1/scan/point.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
-repalloc-additive	src/col/v1/scan/scope.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
+repalloc-additive	src/col/f1/batch/int.h	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
+repalloc-additive	src/col/f1/build/from_index.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
+repalloc-additive	src/col/f1/maint/scope.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
+repalloc-additive	src/col/f1/scan/point.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
+repalloc-additive	src/col/f1/scan/scope.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/core/f1/lane.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/core/f1/tomb/write.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/core/verify.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/table/f2/col_delta/fold.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 spinlock-loop	src/col/shmstatus.c	1	a fixed number of slots of a shared table
-spinlock-loop	src/col/v1/rollup.c	8	a fixed number of slots of a shared table
-spinlock-loop	src/col/v1/wbuf/arena.c	5	a fixed number of slots of a shared table
+spinlock-loop	src/col/f1/rollup.c	8	a fixed number of slots of a shared table
+spinlock-loop	src/col/f1/wbuf/arena.c	5	a fixed number of slots of a shared table
 spinlock-loop	src/core/progress.c	2	a fixed number of slots of a shared table
 spinlock-loop	src/core/quarantine/quarantine.c	2	a fixed number of slots of a shared table
 spinlock-loop	src/core/quarantine/sql.c	2	a fixed number of slots of a shared table

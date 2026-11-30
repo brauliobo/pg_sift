@@ -67,16 +67,16 @@ COMMENT ON FUNCTION sift_internal.require_inspect(regclass) IS 'Internal: raises
 
 -- What a segment of Format 1 knows and sift.parts does not list: its dirty flag and its own column format. The deprecated sift.col_segments and sift.table_segments read a relation of
 -- Format 1 through these (the entry points of 5.1) and a relation of Format 2.0 through sift.parts.
-CREATE OR REPLACE FUNCTION sift_internal.v1_col_segments(index regclass, OUT gen int8, OUT kind text, OUT rows int8, OUT bytes int8, OUT sb_lo int4, OUT sb_hi int4,
+CREATE OR REPLACE FUNCTION sift_internal.f1_col_segments(index regclass, OUT gen int8, OUT kind text, OUT rows int8, OUT bytes int8, OUT sb_lo int4, OUT sb_hi int4,
 														 OUT units int4, OUT dirty bool, OUT dead_rows int8, OUT extents int4, OUT format int4, OUT preagg_bytes int8)
 	RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_col_segments' LANGUAGE C STRICT VOLATILE;
-COMMENT ON FUNCTION sift_internal.v1_col_segments(regclass) IS 'Internal: the segments of a sift_col index of Format 1, with their dirty flag and column format';
+COMMENT ON FUNCTION sift_internal.f1_col_segments(regclass) IS 'Internal: the segments of a sift_col index of Format 1, with their dirty flag and column format';
 
-CREATE OR REPLACE FUNCTION sift_internal.v1_col_stamps(index regclass, OUT gen bigint, OUT entries bigint, OUT stamp xid)
+CREATE OR REPLACE FUNCTION sift_internal.f1_col_stamps(index regclass, OUT gen bigint, OUT entries bigint, OUT stamp xid)
 	RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_col_stamps' LANGUAGE C STRICT STABLE;
-COMMENT ON FUNCTION sift_internal.v1_col_stamps(regclass) IS 'Internal: the segment xid stamps of a sift_col index of Format 1';
+COMMENT ON FUNCTION sift_internal.f1_col_stamps(regclass) IS 'Internal: the segment xid stamps of a sift_col index of Format 1';
 
-CREATE OR REPLACE FUNCTION sift_internal.v1_table_segments(tbl regclass, OUT gen int8, OUT kind text, OUT rows int8, OUT bytes int8, OUT sb_lo int4, OUT sb_hi int4,
+CREATE OR REPLACE FUNCTION sift_internal.f1_table_segments(tbl regclass, OUT gen int8, OUT kind text, OUT rows int8, OUT bytes int8, OUT sb_lo int4, OUT sb_hi int4,
 														   OUT units int4, OUT dead_rows int8, OUT format int4, OUT unfrozen bool, OUT min_xid xid, OUT max_xid xid)
 	RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_table_segments' LANGUAGE C STRICT VOLATILE;
-COMMENT ON FUNCTION sift_internal.v1_table_segments(regclass) IS 'Internal: the segments of a sift_table of Format 1, with their column format';
+COMMENT ON FUNCTION sift_internal.f1_table_segments(regclass) IS 'Internal: the segments of a sift_table of Format 1, with their column format';

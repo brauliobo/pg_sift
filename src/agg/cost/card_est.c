@@ -523,7 +523,7 @@ part_fraction(const SiftCardQuery *q, const SiftCardPartition *pe)
 	return pe->hi > pe->lo ? clamp01(((double) hi - (double) lo + 1.0) / ((double) pe->hi - (double) pe->lo + 1.0)) : 1.0;
 }
 
-/* a key summary that keeps more of the granules than this is not counted: the scan tests it for nearly nothing (col/v1/amscan/ranges.c sets_kept) */
+/* a key summary that keeps more of the granules than this is not counted: the scan tests it for nearly nothing (col/f1/amscan/ranges.c sets_kept) */
 #define SKIP_USEFUL	0.85
 
 /* the share of the granules the key summaries of the leaves (SIFT_CSTAT_HAS_SKIP) keep for an equality or an IN: a granule of k distinct keys holds one of a share sel of them with chance 1 - e^(-sel k) */

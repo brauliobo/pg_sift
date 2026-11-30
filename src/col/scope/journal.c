@@ -3,7 +3,7 @@
  *
  * The scope segments hold the pairs (member, scope key) as of the stamps they were written under. What changed in the relations since is in their journals: a sift_col
  * index of a relation with track_changes = 'ctid' whose first column is the journaled key keeps, in its tombstone log, a record of kind KEYCHG for the key of every row an UPDATE,
- * DELETE or key change ended and one of kind KEYADD for the key of every row inserted (col/v1/conn/conn.c). The rule, the stamp, the verdicts and the set of changed keys are those of the
+ * DELETE or key change ended and one of kind KEYADD for the key of every row inserted (col/f1/conn/conn.c). The rule, the stamp, the verdicts and the set of changed keys are those of the
  * connections of 4.3; this file finds the journals of a scope and applies them to each. A scope of one path has one (the pairs relation keyed by its member); one of two paths has
  * three, and a member's pairs depend on its direct rows (J1), on its rows in the via relation (J3) and on the rows of the joined relation of each of its groups (J2: its journal
  * names the groups that changed, and the members of a group are the via relation's rows of it).
@@ -22,7 +22,7 @@
 #include "utils/snapmgr.h"
 
 #include "core/ring.h"
-#include "col/v1/am.h"
+#include "col/f1/am.h"
 #include "col/scope/scope.h"
 #include "col/scope/memo.h"
 #include "core/cachebudget.h"
@@ -43,7 +43,7 @@ typedef struct ScopeJournals
 
 /*
  * What finding the journals of a scope asks the catalogs: the relations by their names, the btree and the journal index that cover each, the checks of the declaration (about 25,000 instructions
- * a scope). It is the same until the catalogs change, which reaches a backend as a shared invalidation message (SharedInvalidMessageCounter, as col/v1/track/track.c keeps the state of the triggers of a
+ * a scope). It is the same until the catalogs change, which reaches a backend as a shared invalidation message (SharedInvalidMessageCounter, as col/f1/track/track.c keeps the state of the triggers of a
  * journal): the oids are kept for the counter they were found at, and not at all in a transaction with an xid, whose own DDL is not counted before it commits.
  */
 #define JOURNAL_MEMO_N 4
@@ -681,7 +681,7 @@ refresh_priced(SiftScopeStale *st)
 	return (double) paid >= half;
 }
 
-/* The floor of the index (col/v1/scope/floor.c) is not the journal's position any more: its lineage is another, or the pairs that changed since are many, or the reads have paid for the changed ones what the refresh costs (the entity segments have nothing stored: no floor is stale) */
+/* The floor of the index (col/f1/scope/floor.c) is not the journal's position any more: its lineage is another, or the pairs that changed since are many, or the reads have paid for the changed ones what the refresh costs (the entity segments have nothing stored: no floor is stale) */
 static bool
 scope_floor_stale(SiftScopeStale *st, const SiftMetaPageData *meta, int i)
 {

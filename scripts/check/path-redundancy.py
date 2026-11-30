@@ -15,7 +15,7 @@ The exact names of the contract (Makefile, README.md, the control files, SiftTes
 
   scripts/check/path-redundancy.py [PATH...]            the findings (exit 1 when there are any) of src/ ports/ sqlite/ mariadb/ test/ scripts/ bench/ tools/, or of the PATHs
   scripts/check/path-redundancy.py --report [PATH...]   the count of findings by root and rule, exit 0 (the debt that is left)
-  scripts/check/path-redundancy.py --spec93 [PATH...]   only the gate of the folders of src/ and tools/vk/tests/: no ancestor prefix, no format suffix (_f2 _v6 _v1), no priv.h; x/foo/foo.c stays
+  scripts/check/path-redundancy.py --spec93 [PATH...]   only the gate of the folders of src/ and tools/vk/tests/: no ancestor prefix, no format suffix (_f2 _v6 _f1), no priv.h; x/foo/foo.c stays
   scripts/check/path-redundancy.py --selftest
 """
 import os
@@ -40,7 +40,7 @@ ALTERNATE_DIRS = ('test/expected/', 'test/isolation/expected/')
 MILESTONE_DIRS = ('test/', 'scripts/focus/')
 MILESTONE = re.compile(r'(p\d+|s\d+|m\d+|prod\d+|on\d*)_')
 FUNCTION_WORDS = {'or', 'in', 'is', 'on', 'to', 'by', 'of'}
-FORMATS = {'f2': ('f2', 'format2'), 'v6': ('v6',), 'v1': ('v1',)}
+FORMATS = {'f2': ('f2', 'format2'), 'v6': ('v6',), 'f1': ('f1',)}
 SYNONYMS = [
 	{'table', 'tbl'}, {'col', 'column'}, {'agg', 'aggregate'}, {'helper', 'helpers'}, {'test', 'tests'}, {'fuzz', 'fz'}, {'bench', 'benchmark'}, {'spec', 'specs'},
 	{'stat', 'stats'}, {'par', 'parallel'}, {'vk', 'vulkan', 'gpu'}, {'f2', 'format2'}, {'check', 'checks'}, {'gen', 'generate'}, {'plan', 'plans', 'planner'},
@@ -231,7 +231,7 @@ def selftest():
 	]
 	spec93_ok = [
 		'src/col/f2/f2.h', 'src/col/f2/scope/scope.c', 'src/col/f2/agg/proj/proj.c', 'src/agg/vk/int.h', 'src/col/f2/col_delta/idx.c',
-		'src/table/f2/lock/int.h', 'tools/vk/tests/gen.c', 'src/col/f2/format.c', 'test/sql/col/f2_x.sql', 'src/col/v1/test/alloc_test.c',
+		'src/table/f2/lock/int.h', 'tools/vk/tests/gen.c', 'src/col/f2/format.c', 'test/sql/col/f2_x.sql', 'src/col/f1/test/alloc_test.c',
 	]
 	for p in spec93_bad:
 		assert rules_of(p, True), f'--spec93 passes {p}'
@@ -263,7 +263,7 @@ def selftest():
 		'test/t/fault/matrix.tsv', 'test/unit/mk/f2.mk', 'test/unit/Makefile', 'test/unit/core/par/arena.c', 'test/isolation/emulate.sql', 'test/isolation/specs/col/f2/lock.spec',
 		'test/sql/agg/' + 'x' * 48 + '.sql', 'test/t/agg/' + 'x' * 60 + '.sh', 'docs/releases/v6.0.0.md', 'bench/test/records_samples/v6.tsv', 'test/col/fixtures/keys/mixed_width_group.sql', 'test/README.md', 'test/fixtures/compat30/pg_sift_test.out', 'test/fixtures/compat2x/foo_compat2x/foo_compat.dat', 'Makefile',
 		'sql/pg_sift--5.1--6.0.sql', 'sql/pg_sift_helpers--1.0.sql', 'src/col/f2/col_delta/idx.c', 'src/agg/vk/int.h', 'tools/vk/tests/gen.c', 'src/col/f2/format.c',
-		'src/col/v1/test/alloc.c', 'scripts/check/path-redundancy.py', 'scripts/focus/agg/star.tsv', 'scripts/focus/_hot.tsv',
+		'src/col/f1/test/alloc.c', 'scripts/check/path-redundancy.py', 'scripts/focus/agg/star.tsv', 'scripts/focus/_hot.tsv',
 		'scripts/ci/jobs.sh', 'bench/harness/scaling.sh', 'sqlite/tests/hash.c', 'src/col/granule/point.c', 'test/sql/bm25/reference.sql', 'test/fuzz/diff/fam/basic.py',
 	]
 	for p in ok:

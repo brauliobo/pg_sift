@@ -31,9 +31,9 @@ installcheck-col/f2/scope_member_anykey installcheck-col/f2/size installcheck-co
 installcheck-col/f2/stor_mem installcheck-col/f2/storage_codec_suite installcheck-col/f2/tiering
 installcheck-col/f2/tiering_ttl installcheck-col/f2/topn_tied_first_key installcheck-col/f2/track_unchanged_cap
 installcheck-col/f2/ux_progress installcheck-col/f2/vacuum_horizon installcheck-col/f2/wide_table
-installcheck-col/f2/zero_unsupported installcheck-col/f2/zero_unsupported_nan installcheck-compat/format_v1_v2
-installcheck-compat/v1/scan_cache installcheck-compat/v1/scan_dict_memory installcheck-compat/v1/table_rewrite
-installcheck-compat/v1/tomb_work_mem installcheck-compat/v1/track_reindex installcheck-compat/v1/vacuum_cap
+installcheck-col/f2/zero_unsupported installcheck-col/f2/zero_unsupported_nan installcheck-compat/format_f1_f2
+installcheck-compat/f1/scan_cache installcheck-compat/f1/scan_dict_memory installcheck-compat/f1/table_rewrite
+installcheck-compat/f1/tomb_work_mem installcheck-compat/f1/track_reindex installcheck-compat/f1/vacuum_cap
 installcheck-table/f2/blob_inline installcheck-table/f2/bulk_batch_release installcheck-table/f2/col_delta
 installcheck-table/f2/col_delta_dir installcheck-table/f2/col_delta_hot installcheck-table/f2/col_delta_layers
 installcheck-table/f2/col_delta_summ installcheck-table/f2/col_delta_trigger installcheck-table/f2/col_delta_widen
@@ -110,7 +110,7 @@ installcheck-col/wbuf/order_cache installcheck-col/wbuf/promote_stream installch
 installcheck-col/wbuf/reader_memory installcheck-col/wbuf/ref_hot installcheck-col/wbuf/ref_prune
 installcheck-col/wbuf/scan_seal_suite installcheck-col/wbuf/slots installcheck-col/wildcard_keys
 installcheck-col/writer_spool_mem installcheck-col/writer_terms_mem installcheck-col/zone/jnull
-installcheck-col/zone/window installcheck-compat/v1/unified_scan installcheck-table/agg/basic
+installcheck-col/zone/window installcheck-compat/f1/unified_scan installcheck-table/agg/basic
 installcheck-table/bitmap_lazy installcheck-table/bulk/groups installcheck-table/bulk/parallel
 installcheck-table/bulk/runs installcheck-table/defrag_order installcheck-table/key_order installcheck-table/limits
 installcheck-table/lists_runs installcheck-table/limits_lowered installcheck-table/maintain

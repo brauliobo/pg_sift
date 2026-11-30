@@ -5,7 +5,7 @@
   release  the release library: Format 2.0 only, no sift.test_* / sift._test_* setting or function
 
 The library is probed once: a setting that only the test library registers (sift.test_create_format1) says whether the
-hooks exist. Every stress knob of a fuzzer goes through Lib.sets() or is guarded by Lib.testing / Lib.v1_hooks, so a
+hooks exist. Every stress knob of a fuzzer goes through Lib.sets() or is guarded by Lib.testing / Lib.f1_hooks, so a
 fuzzer runs end to end on the release library.
 """
 import os
@@ -46,7 +46,7 @@ class Lib:
         if name == 'release' and self.testing:
             sys.exit('--format release needs the release library (SIFT_TESTING=)')
         self.format_major = 1 if name == 'f1' else 2
-        self.v1_hooks = self.testing and self.format_major == 1
+        self.f1_hooks = self.testing and self.format_major == 1
 
     @classmethod
     def offline(cls, name):
@@ -54,7 +54,7 @@ class Lib:
         lib = object.__new__(cls)
         lib.name, lib.gucs, lib.testing = name, None, name != 'release'
         lib.format_major = 1 if name == 'f1' else 2
-        lib.v1_hooks = lib.testing and lib.format_major == 1
+        lib.f1_hooks = lib.testing and lib.format_major == 1
         return lib
 
     @property

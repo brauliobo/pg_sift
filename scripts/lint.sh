@@ -32,7 +32,7 @@ CHECKS+=(
 	'runner		scripts/lint.sh --selftest'
 	'layout		scripts/build/restructure-src.sh --check'
 	'path-redundancy	python3 -I scripts/check/path-redundancy.py --selftest && python3 -I scripts/check/path-redundancy.py --spec93 && python3 -I scripts/check/path-redundancy.py test/ scripts/ tools/vk/ bench/test/ sqlite/tests/ mariadb/tests/'
-	'no-v6	scripts/check/no-version-name.sh --selftest && scripts/check/no-version-name.sh'
+	'no-version-name	scripts/check/no-version-name.sh --selftest && scripts/check/no-version-name.sh'
 	'tracked	! git ls-files | grep -E "(^|/)__pycache__/|[.]pyc$"'
 	'portable	scripts/check/lint-cache.sh portable src/portable.list src/portable-col.list $(grep -hvE '\''^[[:space:]]*(#|$)'\'' src/portable.list src/portable-col.list | sed '\''s#^#src/#'\'') src/core/host.h sqlite scripts/check/portable.sh -- scripts/check/portable.sh'
 	'classified	scripts/check/classified.sh --selftest && scripts/check/classified.sh'

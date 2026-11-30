@@ -6,7 +6,7 @@
 
 plan 14
 BURN=$(knob SIFT_HF_BURN 2200000 2200000)
-# Format 1: the tombstones and the transaction of the log of track_changes, which only Format 1 keeps (col/v1/tomblog.c, sift._test_col_log_entries)
+# Format 1: the tombstones and the transaction of the log of track_changes, which only Format 1 keeps (col/f1/tomblog.c, sift._test_col_log_entries)
 node_init p 31 "sift.test_create_format1 = on
 autovacuum = off
 max_wal_size = 512MB"

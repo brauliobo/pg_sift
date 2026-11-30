@@ -1,6 +1,6 @@
 /*
  * col/granule/filter_stubs.c - the symbols that the filters of a granule and the predicate code under them reach and test_filter does not run: the string memo of the leader (the workers keep theirs in the
- * arena), the dictionaries and chunks of the retired v1 reader that ctest.c serves for the units of a segment, and the collations of the catalog (the fixture's columns have none).
+ * arena), the dictionaries and chunks of the retired f1 reader that ctest.c serves for the units of a segment, and the collations of the catalog (the fixture's columns have none).
  */
 #include "postgres.h"
 

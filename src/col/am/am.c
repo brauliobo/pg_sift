@@ -19,7 +19,7 @@
 #include "core/ops.h"
 #include "core/quarantine/quarantine.h"
 
-static const SiftColFormatOps *const format_ops[] = {[1] = &sift_col_v1_ops, [2] = &sift_col_v2_ops};
+static const SiftColFormatOps *const format_ops[] = {[1] = &sift_col_f1_ops, [2] = &sift_col_v2_ops};
 
 const SiftColFormatOps *
 sift_col_ops_of_major(uint16 major)

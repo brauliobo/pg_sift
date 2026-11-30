@@ -111,7 +111,7 @@ struct SiftAggScan
 	Snapshot	rows_snap;
 	SiftAggVet	reread;			/* the fetch of those rows, begun at the first (sift_f2_agg_member_end ends it) */
 	bool		members;		/* a column reads a member its leaves may not answer (of a map, or the integer cast of a float8 leaf): the batches keep the addresses of their rows */
-	SiftAggPreagg *preagg;		/* the cubes of the granules a part keeps (col/v1/preagg/preagg.h) */
+	SiftAggPreagg *preagg;		/* the cubes of the granules a part keeps (col/f1/preagg/preagg.h) */
 	int			ncols;
 	AggCol	   *cols;
 	const SiftVec *scope_member;

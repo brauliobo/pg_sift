@@ -1,5 +1,5 @@
 /*
- * colodd - the column kernels (src/col/v1/kern*.c) at the lengths where a vector loop meets its tail, on exact-size malloc'd buffers so
+ * colodd - the column kernels (src/col/f1/kern*.c) at the lengths where a vector loop meets its tail, on exact-size malloc'd buffers so
  * that ASan sees a read or write past what the contract grants: an input has SIFT_COL_PAD readable bytes after its n elements, an
  * output the room core/simd_kern.h gives it and nothing more. Every level's table must give the scalar table's result on the bits that
  * are defined (below n).

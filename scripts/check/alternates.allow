@@ -315,11 +315,11 @@ test/expected/col/unique_stage_1.out	76c4df30688f4d7281b1328816b916ed06c234ca	17
 test/expected/col/unique_stage_1.out	7d210d41f1846891ffbd61ed4ebeddb8fda9fe70	17	ERROR:  unexpected non-btree speculative unique index
 test/expected/col/unique_stage_1.out	86130d0a2a04d30789e0e9c37c913dd3020d2376	17	27000 | 27000 | 30000
 test/expected/col/unique_stage_1.out	925e2ccc93085fef10c7cfa052b22d9db59b1bc5	17	stage_writes
-test/expected/compat/v1/unified_preagg_cube_1.out	14ea07c3a0341ec4ca721f9a286f1f879fdd6173	19	count_by_kind |     2 | t
-test/expected/compat/v1/unified_preagg_cube_1.out	2866bb19ec4f61b473e5dd1c54704a50ee9ca7d1	19	count_by_kind |     3 | t
-test/expected/compat/v1/unified_preagg_cube_1.out	a26d1aec4fe79345f15d6fcf374df6cb49108319	19	count_live    |     2 | t
-test/expected/compat/v1/unified_preagg_cube_1.out	ab2d86deb36b555b18d8a706b97ffa39ebe5622d	19	by_kind_sums  |     3 | t
-test/expected/compat/v1/unified_preagg_cube_1.out	ae41c35c543712811afc22a60d6e5e871fabcd9a	19	count_live    |     3 | t
+test/expected/compat/f1/unified_preagg_cube_1.out	14ea07c3a0341ec4ca721f9a286f1f879fdd6173	19	count_by_kind |     2 | t
+test/expected/compat/f1/unified_preagg_cube_1.out	2866bb19ec4f61b473e5dd1c54704a50ee9ca7d1	19	count_by_kind |     3 | t
+test/expected/compat/f1/unified_preagg_cube_1.out	a26d1aec4fe79345f15d6fcf374df6cb49108319	19	count_live    |     2 | t
+test/expected/compat/f1/unified_preagg_cube_1.out	ab2d86deb36b555b18d8a706b97ffa39ebe5622d	19	by_kind_sums  |     3 | t
+test/expected/compat/f1/unified_preagg_cube_1.out	ae41c35c543712811afc22a60d6e5e871fabcd9a	19	count_live    |     3 | t
 test/expected/core/spool_1.out	b6ee8403895cf8769c15bfdae14a5450ec1d19e6	17	ERROR:  temporary file size exceeds "temp_file_limit" (64kB)
 test/expected/table/basic_1.out	e9dca5efbb90e2e958ea48e4ce1d704a62bfe090	17	QUERY PLAN
 test/expected/table/bitmap_lazy_1.out	281df0efe1157a97dcfc7a035e40c160b70416ac	17	->  Bitmap Heap Scan on t

@@ -17,7 +17,7 @@ typedef struct SiftTableFormatOps
 	const char *name;
 	const TableAmRoutine *tam;
 	bool		stages_rows;
-	/* the per-table options of sift.table_set_option, table_reset_option and table_option_names; check_set and known are NULL for a format whose options table/v1/options.c keeps */
+	/* the per-table options of sift.table_set_option, table_reset_option and table_option_names; check_set and known are NULL for a format whose options table/f1/options.c keeps */
 	bool		(*option_check_set) (Relation rel, const char *name, const char *value, const char **why);
 	bool		(*options_unapplied) (Relation rel);
 	bool		(*option_known) (const char *name);
@@ -65,11 +65,11 @@ sift_tbl_fetch_order(IndexFetchTableData *fetch, const ItemPointerData *tid)
 	return ((SiftTblFetchHeader *) fetch)->ops->fetch_order(fetch, tid);
 }
 
-extern const SiftTableFormatOps sift_tbl_v1_ops;
+extern const SiftTableFormatOps sift_tbl_f1_ops;
 extern const SiftTableFormatOps sift_tbl_v2_ops;
 
 /* Registers the settings and the hooks of Format 1 and the callbacks of Format 2.0 (from sift_tbl_init) */
-extern void sift_tbl_v1_init(void);
+extern void sift_tbl_f1_init(void);
 extern void sift_tbl_v2_init(void);
 
 /* The hook of ALTER TABLE, SET SCHEMA and RENAME COLUMN on a table of a format that has callbacks for them */

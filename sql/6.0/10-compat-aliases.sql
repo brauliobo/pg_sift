@@ -92,7 +92,7 @@ BEGIN
 							(SELECT f.minor FROM sift.index_format(index) f), p.preagg_bytes
 					 FROM sift.parts(index) p ORDER BY p.part_gen;
 	ELSE
-		RETURN QUERY SELECT * FROM sift_internal.v1_col_segments(index);
+		RETURN QUERY SELECT * FROM sift_internal.f1_col_segments(index);
 	END IF;
 END $$;
 
@@ -108,7 +108,7 @@ BEGIN
 							(SELECT f.minor FROM sift.index_format(tbl) f), p.unfrozen, p.min_xid, p.max_xid
 					 FROM sift.parts(tbl) p ORDER BY p.part_gen;
 	ELSE
-		RETURN QUERY SELECT * FROM sift_internal.v1_table_segments(tbl);
+		RETURN QUERY SELECT * FROM sift_internal.f1_table_segments(tbl);
 	END IF;
 END $$;
 
@@ -151,7 +151,7 @@ BEGIN
 	PERFORM sift_internal.require_am(index, 'sift_col');
 	PERFORM sift_internal.require_inspect(index);
 	IF (SELECT f.major FROM sift.index_format(index) f) = 1 THEN
-		RETURN QUERY SELECT * FROM sift_internal.v1_col_stamps(index);
+		RETURN QUERY SELECT * FROM sift_internal.f1_col_stamps(index);
 	END IF;
 END $$;
 

@@ -109,7 +109,7 @@ Datum
 sift_col_track_old_rows(PG_FUNCTION_ARGS)
 {
 	TriggerData *td = (TriggerData *) fcinfo->context;
-	const SiftColFormatOps *ops = CALLED_AS_TRIGGER(fcinfo) ? sift_col_track_entry(td->tg_trigger->tgoid)->ops : &sift_col_v1_ops;
+	const SiftColFormatOps *ops = CALLED_AS_TRIGGER(fcinfo) ? sift_col_track_entry(td->tg_trigger->tgoid)->ops : &sift_col_f1_ops;
 
 	return ops->track_trigger(fcinfo);
 }

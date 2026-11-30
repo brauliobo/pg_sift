@@ -1,1 +1,1 @@
-agg/sum/wide_exact	src/col/types.c:numeric_pow10 src/col/types.c:numeric_scaled src/col/v1/wide.c:sift_col_w128_to_decimal
+agg/sum/wide_exact	src/col/f1/wide.c:sift_col_w128_to_decimal src/col/types.c:numeric_pow10 src/col/types.c:numeric_scaled

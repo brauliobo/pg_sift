@@ -299,7 +299,7 @@ extern void sift_col_add_batches(SiftColSource *src, struct SiftColBatch *const 
 /* the batches of the superblocks outside [sb_lo, sb_hi) leave the source: their owner frees them, the next begin over them feeds them again */
 extern void sift_col_drop_batches(SiftColSource *src, uint32 sb_lo, uint32 sb_hi);
 
-/* The source of the scope segments of an index (SIFT_COLO_SCOPE), before sift_col_begin: the rows of the write buffers expanded by the pairs rd->delta lists, as units of memory (col/v1/scan/scope_delta.c); the rows were selected by the reader (sift_scope_delta_select) */
+/* The source of the scope segments of an index (SIFT_COLO_SCOPE), before sift_col_begin: the rows of the write buffers expanded by the pairs rd->delta lists, as units of memory (col/f1/scan/scope_delta.c); the rows were selected by the reader (sift_scope_delta_select) */
 struct SiftScopeRead;
 extern void sift_col_scope_delta(SiftColSource *src, const struct SiftScopeRead *rd);
 
@@ -343,7 +343,7 @@ struct SiftColZoneTest;
  */
 extern uint64 sift_col_zone_rows(SiftColSource *src, const struct SiftColZoneTest *tests, int ntests, int col, bool desc, uint64 want);
 /*
- * The global order of leaf col (col/v1/gorder/gorder.h) as sources of sorted entries, for an ORDER BY .. LIMIT that has the heap say which rows are live: the number of
+ * The global order of leaf col (col/f1/gorder/gorder.h) as sources of sorted entries, for an ORDER BY .. LIMIT that has the heap say which rows are live: the number of
  * sources (one for each segment, one for the rows of the write buffers), or -1 when it cannot answer. _info: entries and values of source i; _head: the first w entries of
  * the chunk that holds entry p, from the entry *at, as keys and heap addresses, each SIFT_CGORD_CAP slots; the count returned.
  */
@@ -594,7 +594,7 @@ extern void sift_col_row_tids(const SiftColUnit *unit, const uint32 *ords, uint3
  * rows ascending, the rest those of the rows whose value overflowed the leaf, ascending. sift_col_run_read gives the entries [pos, pos + cnt), each a row of the unit.
  * *id names the unit among those of the scan (the generation of its segment and its place in it), so that a scan can come back to it.
  */
-/* One entry of the head of a sorted run (col/v1/runs.h): the key of a row and its heap address (block << 16 | offset) */
+/* One entry of the head of a sorted run (col/f1/runs.h): the key of a row and its heap address (block << 16 | offset) */
 typedef struct SiftCHeadEnt
 {
 	int64		key;

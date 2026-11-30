@@ -8,9 +8,9 @@
 
 #include "core/host.h"
 
-#include "col/v1/enc/enc.h"
+#include "col/f1/enc/enc.h"
 #include "col/codec/codec.h"
-#include "col/v1/seg/int.h"
+#include "col/f1/seg/int.h"
 
 #define NROWS 5000
 
@@ -18,7 +18,7 @@
  * What the column engine asks of PostgreSQL and this test does not need: the caches of a segment, which is never opened here, and the hash of the sketches.
  */
 
-/* ---------- the liveness run of a column segment (col/v1/seg/live.c): an index file of PostgreSQL; the embedded hosts keep no run to audit ---------- */
+/* ---------- the liveness run of a column segment (col/f1/seg/live.c): an index file of PostgreSQL; the embedded hosts keep no run to audit ---------- */
 
 void
 sift_cseg_live_verify(SiftColSegment *seg)

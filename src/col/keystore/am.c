@@ -15,7 +15,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/keystore/keystore.h"
-#include "table/v1/table.h"
+#include "table/f1/table.h"
 
 PG_FUNCTION_INFO_V1(sift_values_handler);
 

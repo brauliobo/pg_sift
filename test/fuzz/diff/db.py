@@ -20,7 +20,7 @@ LIB = None   # the library of the cluster, probed by configure
 BASE = 'seq_page_cost=1000;random_page_cost=1000;sift.agg_left_lateral=on'
 REF = 'sift.enable_agg=off;max_parallel_workers_per_gather=0'
 # the settings of the test library that act on Format 1 only (the sorted runs, the unit floors, the heap of the top-N, the scope patch): Format 2.0 and the release library do not run them
-V1_ONLY = frozenset(f'sift.{n}' for n in ('test_limits', 'test_agg_dead_delta', 'test_topn_gorder', 'test_scope_patch', 'test_agg_two_level', 'test_agg_dense', 'test_child_warm',
+F1_ONLY = frozenset(f'sift.{n}' for n in ('test_limits', 'test_agg_dead_delta', 'test_topn_gorder', 'test_scope_patch', 'test_agg_two_level', 'test_agg_dense', 'test_child_warm',
                                           'test_col_floor_sbs', 'test_col_unit_floor', 'test_col_unit_rows', 'test_col_gorder_ends', 'agg_left_lateral'))
 
 
@@ -33,7 +33,7 @@ def configure(name, offline=False):
 
 def knob(name):
     """the setting exists in the library and applies to its format"""
-    return LIB.has(name) and (name not in V1_ONLY or LIB.v1_hooks)
+    return LIB.has(name) and (name not in F1_ONLY or LIB.f1_hooks)
 
 
 def sets(*pairs):

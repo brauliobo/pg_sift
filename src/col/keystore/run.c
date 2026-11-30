@@ -29,9 +29,9 @@
 
 #include "col/codec/codec.h"
 #include "col/dictshm/dictshm.h"
-#include "col/v1/enc/enc.h"
-#include "col/v1/seg/seg.h"
-#include "col/v1/seg/int.h"
+#include "col/f1/enc/enc.h"
+#include "col/f1/seg/seg.h"
+#include "col/f1/seg/int.h"
 #include "core/cachebudget.h"
 #include "core/memtrack.h"
 #include "col/keystore/keystore.h"

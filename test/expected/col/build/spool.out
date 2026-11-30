@@ -1,4 +1,4 @@
--- The temporary files of a build by key ranges (sift_col build spill.c, col/v1/colspool.c, col/v1/rowfile.c) take a fraction of what the rows are in memory. The bytes of the files of the last
+-- The temporary files of a build by key ranges (sift_col build spill.c, col/f1/colspool.c, col/f1/rowfile.c) take a fraction of what the rows are in memory. The bytes of the files of the last
 -- build are sift.test_col_spill_bytes, the chunk rows the plan chose sift.test_col_spool_used_rows (0: the rows were packed in blocks) and the price it told the user sift.test_col_spool_est_bytes.
 -- A row of this table packs to at most 230 bytes (8 integer or timestamp leaves of at most 6 bytes, 5 float leaves of 8 bytes, 5 short strings, the elements of the arrays) and takes about 130
 -- as an uncompressed column chunk (8 bytes for each of the 13 numeric leaves and the codes and elements of the rest). A budget that holds no chunk for each range packs the rows, in blocks that share the budget between the ranges: those must be

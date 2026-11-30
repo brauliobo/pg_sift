@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The layout checker of src/. The move of the files into one folder per area (core/, bm25/, col/, agg/, table/) and
 # the rename of every file to its short name (x.c in bm25/, not sift_x.c) are done; this script keeps the layout from drifting. A big context of an
-# area is a folder of its own, one level down (agg/topn/run.c; col/v1/ and table/v1/ hold the Format 1 files and col/f2/ and core/f2/ the Format 2 ones, whose contexts are one level down in them); a source includes it by its path from src/ (#include "agg/topn/run.h").
+# area is a folder of its own, one level down (agg/topn/run.c; col/f1/ and table/f1/ hold the Format 1 files and col/f2/ and core/f2/ the Format 2 ones, whose contexts are one level down in them); a source includes it by its path from src/ (#include "agg/topn/run.h").
 #
 #   scripts/build/restructure-src.sh --check    exit 1 and list: a file of src/ outside the area folders, a file of a renamed area that still has the
 #                                         sift_ prefix, a reference to a file of src/ that does not exist, a

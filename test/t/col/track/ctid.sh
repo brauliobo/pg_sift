@@ -14,7 +14,7 @@ max_replication_slots = 5
 autovacuum = off
 synchronous_commit = on
 max_worker_processes = 16"
-# Format 1: the heap-free read of the log against the read that checks every page, which sift.test_no_heapfree makes of a Format 1 scan (col/v1/scan/unit.c)
+# Format 1: the heap-free read of the log against the read that checks every page, which sift.test_no_heapfree makes of a Format 1 scan (col/f1/scan/unit.c)
 node_init p 44 "sift.test_create_format1 = on
 $CONF"
 node_start p || bail "start failed"

@@ -84,7 +84,7 @@ extern void sift_conn_resolve(Relation child_heap, Relation child_index);
  */
 extern void sift_conn_auto(Relation child_heap, Relation child_index);
 extern PGDLLIMPORT bool sift_col_auto_connect;
-/* The btree probe of the keys of a batch (col/v1/conn/probe.c): the other way to know whether the parent has one visible row for a key */
+/* The btree probe of the keys of a batch (col/f1/conn/probe.c): the other way to know whether the parent has one visible row for a key */
 typedef struct SiftConnProbe SiftConnProbe;
 extern SiftConnProbe *sift_conn_probe_begin(MemoryContext cx, Relation parent, AttrNumber key, Snapshot snap);
 extern void sift_conn_probe_batch(SiftConnProbe *p, const int64 *keys, const uint64 *nulls, uint32 nrows, bool *one);

@@ -6,7 +6,7 @@
  * RowExclusiveLock, which steps share, claims the segments they replace, one heavyweight lock per generation, so the steps of the worker and of inserters on other segments
  * run side by side and a long merge stalls nobody. sift.verify() holds it in ShareLock, which keeps the steps out; VACUUM, the orphan sweep and the SQL functions hold it
  * exclusive: nothing else is then at work on the index. A claimed segment can only be changed by its holder. Readers are safe through the store's safexid protocol
- * (core/f1/store/store.h P4). The steps of a kind are in bm25/step.c and col/v1/maint/; the orphan sweep, truncation and the space step in core/space/space.c.
+ * (core/f1/store/store.h P4). The steps of a kind are in bm25/step.c and col/f1/maint/; the orphan sweep, truncation and the space step in core/space/space.c.
  */
 #include "postgres.h"
 

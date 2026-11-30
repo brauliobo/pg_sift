@@ -3,7 +3,7 @@
 -- takes the first column for key_order, where the plain choice took the foreign key (4 to 5 times the instructions and blocks to read one key). Not below 100,000 rows,
 -- the floor of the layout choice (GORD_AUTO_ROWS): the table here is 110,000 rows and the reason is the only one for its size.
 CREATE EXTENSION pg_sift;
--- Format 1: the build rule that cuts the units of a copy by its first column (col/v1/build) is this format's; Format 2.0 keeps its parts in insert order
+-- Format 1: the build rule that cuts the units of a copy by its first column (col/f1/build) is this format's; Format 2.0 keeps its parts in insert order
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
 SET sift.async_maintenance = off;

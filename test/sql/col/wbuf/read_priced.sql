@@ -1,4 +1,4 @@
--- The open write buffer is promoted when the backends that read it have paid for it (maint_wbuf_read_due, col/v1/maint/rewrite.c): each backend that reads the buffer decodes its rows
+-- The open write buffer is promoted when the backends that read it have paid for it (maint_wbuf_read_due, col/f1/maint/rewrite.c): each backend that reads the buffer decodes its rows
 -- once (5,900 instructions a row) and the sum of the rows decoded, kept by the server for the generation of the buffer (core/reads.c), is weighed against the promotion
 -- (18,600 a row, once; a maintenance step counts at half). A buffer that is only written is never read and never promoted early; a buffer that is read twice by two backends is.
 CREATE EXTENSION pg_sift_test CASCADE;

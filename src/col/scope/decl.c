@@ -3,7 +3,7 @@
  *
  *     scope = 'key_name: fk -> [schema.]relation(member, scope_key); ...'
  *
- * The text is the record of the declaration, as for connect (col/v1/conn/decl.c): it is in pg_class.reloptions, so pg_dump writes it and a restore or REINDEX resolves it again.
+ * The text is the record of the declaration, as for connect (col/f1/conn/decl.c): it is in pg_class.reloptions, so pg_dump writes it and a restore or REINDEX resolves it again.
  * Resolving finds the btree of the scope relation on exactly (member, scope_key) and makes the index depend on it.
  */
 #include "postgres.h"

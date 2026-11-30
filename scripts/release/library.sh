@@ -12,7 +12,7 @@
 #
 # SIFT_TESTING is set, and empty, on purpose, for this script only: scripts/pgtest.sh reads ${SIFT_TESTING-1}, so unset builds the test library and empty the release one.
 # A shell that exported the empty value (a copy of the line below, a session that ran this flavour before) builds the release library when it asks for the test
-# one, and its run looks like a testing run that fails the tests that assert what only the test library does (build_pays in src/col/v1/build_par.c). Set SIFT_TESTING=1,
+# one, and its run looks like a testing run that fails the tests that assert what only the test library does (build_pays in src/col/f1/build_par.c). Set SIFT_TESTING=1,
 # or unset it, in the command of a run that wants the test library; scripts/pgtest.sh install prints the flavour it builds.
 set -uo pipefail
 

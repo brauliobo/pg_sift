@@ -399,11 +399,11 @@ def run_seed(label, seed, budget, hold=None):
     ctx = Ctx(label, seed)
     rng = random.Random(seed)
     prof = seed % 3
-    p_hold = ((0.7, 0.4, 0.15)[prof] if hold is None else hold) if LIB.v1_hooks else 0
+    p_hold = ((0.7, 0.4, 0.15)[prof] if hold is None else hold) if LIB.f1_hooks else 0
     p_reader = (0.25, 0.4, 0.5)[prof]
     hot = rng.choice(['on', 'off'])
     cfg = f"SET sift.dead_rewrite_pct = {rng.choice([30, 10, 60])};"
-    ctx.log('config', f'seed={seed} format={LIB.name} profile={prof} {cfg} hot_update={hot} ddl={DDL} hooks={LIB.v1_hooks}')
+    ctx.log('config', f'seed={seed} format={LIB.name} profile={prof} {cfg} hot_update={hot} ddl={DDL} hooks={LIB.f1_hooks}')
     S = {}
     try:
         ck = S['CK'] = Sess('CK', ctx, cfg)

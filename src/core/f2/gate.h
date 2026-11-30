@@ -1,7 +1,7 @@
 /*
  * core/f2/gate.h - the gates of the durable steps of format major 2 in the testing build: with sift.test_phase_gate = G a backend that enters phase P waits for the advisory lock G + P
  * that the test holds (the fault matrix ends it there by terminate, cancel or an immediate stop). A release build has no gate. Phases 2 to 9 belong to the builds and the
- * logs of the tables (bm25/build/build.c, table/v1/load, core/f1/tomb/write.c, core/sortruns.h).
+ * logs of the tables (bm25/build/build.c, table/f1/load, core/f1/tomb/write.c, core/sortruns.h).
  */
 #ifndef SIFT_CORE_F2_GATE_H
 #define SIFT_CORE_F2_GATE_H
@@ -9,7 +9,7 @@
 #ifdef SIFT_TESTING
 extern void sift_test_phase_wait(int phase);
 
-#define SIFT_F2_GATE_BUILD_SCAN	2	/* a build scans the table: the number of the phase of format major 1 (col/v1/build.h), so a test holds one gate for either format */
+#define SIFT_F2_GATE_BUILD_SCAN	2	/* a build scans the table: the number of the phase of format major 1 (col/f1/build.h), so a test holds one gate for either format */
 #define SIFT_F2_GATE_BUILD_WRITE	3	/* a build writes a run of parts */
 #define SIFT_F2_GATE_MANIFEST	10	/* a commit of the manifest, before it takes a page */
 #define SIFT_F2_GATE_COMPACT	11	/* the outputs of a compaction are written and nothing names them */

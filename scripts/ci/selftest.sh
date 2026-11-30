@@ -310,7 +310,7 @@ if [[ $MODE == --selftest ]]; then
 		done
 		# the scaling gate is a job of the quick tier only for the files of the geometry (scripts/ci/areas.tsv); a col change alone does not pick it
 		[[ -z $(grep scaling_slope <<<"$plan18") ]] || { echo "FAIL: tap-shell-core/scaling_slope is in the quick plan"; bad=1; }
-		for f in "src/core/sift.h 1" "src/col/v1/scan/gorder.c 0"; do
+		for f in "src/core/sift.h 1" "src/col/f1/scan/gorder.c 0"; do
 			n=$("$0" affected --list --files ${f% *} | grep -c 'tap-shell-core/scaling_slope')
 			[[ $n == "${f#* }" ]] || { echo "FAIL: affected for ${f% *} picks the scaling gate $n times, not ${f#* }"; bad=1; }
 		done
@@ -410,7 +410,7 @@ if [[ $MODE == --selftest ]]; then
 				tap-shell-col/f2/fsm_slab_chain compat-f1-fast-gate difftest difftest-bm25 difftest-mutants difftest-nopos tap-bm25/crash tap-bm25/standby tap-shell-bm25/store/crash; do
 				! grep -q "^$j " <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan queues $j"; bad=1; }
 			done
-			! grep -qE ' (format2_|table_f2_|stor_f2_|f2_|compat_v1_)' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan names a test of Format 2.0 or one that sets Format 1 by itself: $(grep -oE ' (format2_|table_f2_|stor_f2_|f2_|compat_v1_)[a-z0-9_]*' <<<"$f1" | sort -u | head -3 | tr '\n' ' ')"; bad=1; }
+			! grep -qE ' (format2_|table_f2_|stor_f2_|f2_|compat_f1_)' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan names a test of Format 2.0 or one that sets Format 1 by itself: $(grep -oE ' (format2_|table_f2_|stor_f2_|f2_|compat_f1_)[a-z0-9_]*' <<<"$f1" | sort -u | head -3 | tr '\n' ' ')"; bad=1; }
 		done
 		# shard_spread FORMAT FLAVOUR N [JOBS]: "LOWEST HIGHEST EMPTY" of the lane seconds of the N shards of the quick plan (the jobs after the pool weigh AFTER_LANES times), EMPTY the shards with no job
 		shard_spread() {

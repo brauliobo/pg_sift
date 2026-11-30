@@ -564,7 +564,7 @@ sift_f2_journal_enable(Relation heap, Relation index)
 	return sift_f2_journal_make(heap, index);
 }
 
-/* ---- reading: the verdicts of col/v1/conn/conn.h ---- */
+/* ---- reading: the verdicts of col/f1/conn/conn.h ---- */
 
 typedef struct XidMemo
 {

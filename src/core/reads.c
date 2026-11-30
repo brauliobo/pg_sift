@@ -1,7 +1,7 @@
 /*
  * core/reads.c - what the backends of a server paid to read what maintenance would spare them: the rows decoded from a write buffer, the instructions a mark of the tombstone log cost.
  *
- * A backend builds the batches of a buffer in its first statement that reads it (col/v1/wbuf/batches.c, 5,900 instructions a row) and keeps them, so that the cost is
+ * A backend builds the batches of a buffer in its first statement that reads it (col/f1/wbuf/batches.c, 5,900 instructions a row) and keeps them, so that the cost is
  * paid again by each backend that comes after, and by none while the buffer is promoted away. Maintenance weighs the sum of what the backends paid against the promotion
  * (maint_wbuf_read_due): the sum is in the metapage of the index (SiftMetaPageData.reads), for the generation of the buffer, which no other buffer of the index ever has. A write-only buffer has no sum.
  * The marks of a log are weighed the same way (sift_col_fold_due), for the generation of the log, which is a new one when the log is rewritten (the fold of the marks, a VACUUM): what the reads paid to the log it replaced is not
@@ -10,7 +10,7 @@
  *
  * A read adds to a small list of its backend, and the end of its statement writes the list in one record of the metapage alone (sift_meta_update: the directory is not touched, so no scan that holds a copy of it is told of a change).
  * A sum that already meets the rule (the caller's `met`, computed without the list) is not written again: more would be written for nothing, and a rule that cannot run (no worker) would otherwise make every read write.
- * A standby cannot write: its reads count nowhere. What the reads of a scope paid for its changed pairs is kept the same way (col/v1/scope/paid.c).
+ * A standby cannot write: its reads count nowhere. What the reads of a scope paid for its changed pairs is kept the same way (col/f1/scope/paid.c).
  * A read of the buffer of a BM25 index is never written: a SELECT logs nothing, so what the backend paid stays in its list, and its sum asks the worker (bm25/maint.c).
  *
  * The scans of a key-cut index are counted the same way (SIFT_READ_SCANS), for the weighing of the merge of its overlays (maint/rewrite.c): a count of every scan would write the metapage, which every scan reads,

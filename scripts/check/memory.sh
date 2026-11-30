@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Memory-safety patterns of src/ that a grep can decide (needs no PostgreSQL and no build), see docs/SAFETY.md "Relation cache state":
 #   - rd_amcache, the slot the relcache frees whenever it reloads the entry, is touched only by the files that own an accessor of it
-#     (col/am/rel.c sift_col_rel, bm25/wbuf.c get_hint, agg/stub_src.c, table/v1/store.c sift_tbl_rel, which only tests it for NULL): every other file asks the accessor at the point of use;
+#     (col/am/rel.c sift_col_rel, bm25/wbuf.c get_hint, agg/stub_src.c, table/f1/store.c sift_tbl_rel, which only tests it for NULL): every other file asks the accessor at the point of use;
 #   - a local that keeps the result of the accessor, `SiftColRel *r = sift_col_rel(index)`, is a pointer into memory the relcache frees: it
 #     is read after a lock or a catalog read only if the entry was fetched again. A site says why none comes between the fetch and its last
 #     use (or takes sift_col_rel_private, which is not flagged); the earlier report, sift.col_verify and the cost estimate of a scan all kept one;
@@ -33,7 +33,7 @@ SRC=$(cd "$(dirname "$0")/../../src" && pwd)
 exec python3 -I - "$SRC" "${1:-}" <<'PY'
 import collections, os, re, sys, tempfile
 
-AMCACHE_FILES = {"col/am/rel.c", "bm25/wbuf.c", "agg/stub_src.c", "table/v1/store.c", "table/am.c"}
+AMCACHE_FILES = {"col/am/rel.c", "bm25/wbuf.c", "agg/stub_src.c", "table/f1/store.c", "table/am.c"}
 loop = re.compile(r"\bfor\s*\(\s*(?:const\s+)?(?:int64|uint64|int64_t|uint64_t)\s+(\w+)\s*=[^;]*;\s*\1\s*<=([^;]*);")
 amcache = re.compile(r"\brd_amcache\b")
 alloc = re.compile(r"\b(palloc0?|repalloc|MemoryContextAlloc(?:Zero)?|palloc_array|palloc0_array|repalloc_array)\s*\(")
@@ -157,14 +157,14 @@ def selftest_rules():
         "col/f2/d.c": "/* check-memory: allow bounded to one granule */\nrb = sift_rowbuf_new(cx, 8192);\n",
         "col/f2/rowbuf/rowbuf.c": "sift_rowbuf *sift_rowbuf_new(MemoryContext cx, int n)\n",
         "col/f2/e_test.c": "rb = sift_rowbuf_new(cx, n);\n",
-        "col/v1/g.c": "w = maintenance_work_mem;\nrb = sift_rowbuf_new(cx, n);\n",
+        "col/f1/g.c": "w = maintenance_work_mem;\nrb = sift_rowbuf_new(cx, n);\n",
     }
     with tempfile.TemporaryDirectory() as d:
         for name, text in cases.items():
             os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
             with open(os.path.join(d, name), "w") as f:
                 f.write(text)
-        allow = {("raw_mwm", "col/v1/g.c"): 1, ("rowbuf_unbudgeted", "col/v1/g.c"): 1}
+        allow = {("raw_mwm", "col/f1/g.c"): 1, ("rowbuf_unbudgeted", "col/f1/g.c"): 1}
         got = sorted(b.split(":")[0] for b in scan(d, allow)[0])
         want = ["col/f2/a.c", "col/f2/b.c", "col/f2/foo.c"]
         if got != want:

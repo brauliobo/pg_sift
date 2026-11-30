@@ -235,7 +235,7 @@ extern void sift_wt_publish(SiftWriteTarget *wt, const SiftDirChange *chg);
 
 /*
  * A change of the metapage alone, one WAL record: the directory is not touched, so its version stays and no scan that holds a copy of it is told of a change. fn changes the page and says
- * whether it did (false: nothing is logged). For what a reader keeps in the metapage that is not part of a segment switch (the scope counter, col/v1/scope/paid.c); not for the fields a switch of the
+ * whether it did (false: nothing is logged). For what a reader keeps in the metapage that is not part of a segment switch (the scope counter, col/f1/scope/paid.c); not for the fields a switch of the
  * directory owns.
  */
 typedef bool (*SiftMetaMutator) (SiftMetaPageData *meta, void *arg);

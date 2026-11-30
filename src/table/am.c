@@ -1,6 +1,6 @@
 /*
  * table/am.c - the table access method sift_table: the handler and the routing of its callbacks to the table of the format of the relation (table/dispatch.h).
- * The files of a format (table/v1/) do the work; the resource manager of logical replication is next to this one (table/wal.c).
+ * The files of a format (table/f1/) do the work; the resource manager of logical replication is next to this one (table/wal.c).
  */
 #include "postgres.h"
 
@@ -31,7 +31,7 @@
 
 PG_FUNCTION_INFO_V1(sift_table_handler);
 
-static const SiftTableFormatOps *const format_ops[] = {[1] = &sift_tbl_v1_ops,[2] = &sift_tbl_v2_ops};
+static const SiftTableFormatOps *const format_ops[] = {[1] = &sift_tbl_f1_ops,[2] = &sift_tbl_v2_ops};
 
 const SiftTableFormatOps *
 sift_tbl_ops_of_major(uint16 major)

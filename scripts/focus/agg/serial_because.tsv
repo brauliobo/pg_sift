@@ -1,1 +1,1 @@
-agg/serial_because	src/col/types.c:sift_col_numeric_image src/col/v1/wide.c:sift_col_numimg_from_text
+agg/serial_because	src/col/f1/wide.c:sift_col_numimg_from_text src/col/types.c:sift_col_numeric_image

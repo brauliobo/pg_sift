@@ -15,7 +15,7 @@ ZONES = {
     "dir_substrate": (
         "core/f1/dirchain/", "core/f1/freelist/", "core/f1/live/", "core/f1/space/", "core/f1/store/",
     ),
-    "f1": ("col/v1/", "col/v1_engine/", "table/v1/", "core/f1/"),
+    "f1": ("col/f1/", "col/f1_engine/", "table/f1/", "core/f1/"),
     "f2": ("col/f2/", "col/granule/", "col/skip/", "table/f2/", "core/f2/"),
     "agg": ("agg/",),
     "bm25": ("bm25/",),
@@ -42,19 +42,19 @@ CONTRACTS = {
     "f2": "use a neutral header or the selected provider's relation/store ops",
     "dir_substrate": "keep directory layout behind its provider and expose a neutral operation",
     "FORMAT_TOKEN": "use a neutral type or capability and keep format selection in dispatch",
-    "V1_READER": "keep the unit reader independent of the aggregate column source",
+    "F1_READER": "keep the unit reader independent of the aggregate column source",
 }
-READER = re.compile(r"(?:col/v1/(?:reader|store_ops)|table/v1/(?:rel|reader))[^/]*\.[ch]\Z")
+READER = re.compile(r"(?:col/f1/(?:reader|store_ops)|table/f1/(?:rel|reader))[^/]*\.[ch]\Z")
 READER_HEADER = ("agg/colsrc", "agg/col_int", "agg/col.")
 READER_TOKEN = re.compile(r"\bsift_colsrc_\w*")
 GENERATED = {"core/build_id.h", "core/code_id.h"}
 
 FORMAT_NAMES = (
-    "format_major", "SIFT_FORMAT2_MAJOR", "SIFT_FMT_V1", "SIFT_FMT_V2", "sift_f2_relation",
+    "format_major", "SIFT_FORMAT2_MAJOR", "SIFT_FMT_F1", "SIFT_FMT_V2", "sift_f2_relation",
     "sift_tbl_is_f2_oid", "SiftF2Store", "SiftColSegment", "SiftDirSnapshot", "SiftTombLog",
 )
 FORMAT_TOKEN = re.compile(
-    r"&&|&\s*(sift_(?:col|tbl)_v[12]_ops)\b|\b(" + "|".join(FORMAT_NAMES) + r")\b"
+    r"&&|&\s*(sift_(?:col|tbl)_(?:f1|v2)_ops)\b|\b(" + "|".join(FORMAT_NAMES) + r")\b"
 )
 
 BLOCK = r"/\*(?s:.*?)\*/"
@@ -190,7 +190,7 @@ def read_graph(source_dir):
         pending.extend(sorted(edges - queued))
         queued.update(edges)
         if reader:
-            tokens[path] = {("V1_READER", match[0]) for match in READER_TOKEN.finditer(code)}
+            tokens[path] = {("F1_READER", match[0]) for match in READER_TOKEN.finditer(code)}
         elif ban_tokens:
             tokens[path] = {
                 ("FORMAT_TOKEN", "&" + address if address else name)
@@ -234,7 +234,7 @@ def violations(source_dir):
             found.update((rule, "src/" + source, chain)
                          for chain in entry_witnesses(graph, source, by_zone[target_zone]))
         if READER.fullmatch(source):
-            found.update(("V1_READER", "src/" + source, chain)
+            found.update(("F1_READER", "src/" + source, chain)
                          for chain in entry_witnesses(graph, source, reader_headers))
         found.update((rule, "src/" + source, token) for rule, token in tokens.get(source, ()))
     return found
@@ -321,20 +321,20 @@ def selftest():
 
     cases = [
         ("same owner", {"col/f2/a.c": '#include "core/f2/b.h"', "core/f2/b.h": ""}, set()),
-        ("direct F1/F2", {"col/v1/a.c": '#include "col/skip/b.h"',
-                         "col/skip/b.h": '#include <table/v1/c.h>', "table/v1/c.h": ""}, {
-            edge("f1->f2", "col/v1/a.c", "col/skip/b.h"),
-            edge("f2->f1", "col/skip/b.h", "table/v1/c.h"),
+        ("direct F1/F2", {"col/f1/a.c": '#include "col/skip/b.h"',
+                         "col/skip/b.h": '#include <table/f1/c.h>', "table/f1/c.h": ""}, {
+            edge("f1->f2", "col/f1/a.c", "col/skip/b.h"),
+            edge("f2->f1", "col/skip/b.h", "table/f1/c.h"),
         }),
         ("transitive, shortest through public headers", {
             "col/f2/a.c": '#include "core/api.h"\n#include "core/longer.h"',
-            "core/api.h": '#include "col/v1/b.h"\n#include "core/longer.h"',
+            "core/api.h": '#include "col/f1/b.h"\n#include "core/longer.h"',
             "core/longer.h": '#include "core/api.h"',
-            "col/v1/b.h": "",
+            "col/f1/b.h": "",
         }, {
-            edge("f2->f1", "col/f2/a.c", "core/api.h", "col/v1/b.h"),
-            edge("common->f1", "core/api.h", "col/v1/b.h"),
-            edge("common->f1", "core/longer.h", "core/api.h", "col/v1/b.h"),
+            edge("f2->f1", "col/f2/a.c", "core/api.h", "col/f1/b.h"),
+            edge("common->f1", "core/api.h", "col/f1/b.h"),
+            edge("common->f1", "core/longer.h", "core/api.h", "col/f1/b.h"),
         }),
         ("agg via public store ops", {
             "agg/a.c": '#include "core/store/ops.h"',
@@ -358,53 +358,53 @@ def selftest():
             "core/page.h": "",
             "core/f1/page.h": '#include "core/page.h"',
         }, set()),
-        ("BM25 table leak", {"bm25/a.c": '#include <table/v1/a.h>', "table/v1/a.h": ""}, {
-            edge("bm25->f1", "bm25/a.c", "table/v1/a.h"),
+        ("BM25 table leak", {"bm25/a.c": '#include <table/f1/a.h>', "table/f1/a.h": ""}, {
+            edge("bm25->f1", "bm25/a.c", "table/f1/a.h"),
         }),
         ("distinct entry points into the same zone", {
-            "col/f2/a.c": '#include "col/v1/a.h"\n#include "core/api.h"\n#include "core/f1/store/int.h"',
-            "core/api.h": '#include "col/v1/a.h"\n#include "col/v1/b.h"',
-            "col/v1/a.h": '#include "col/v1/b.h"', "col/v1/b.h": "", "core/f1/store/int.h": "",
+            "col/f2/a.c": '#include "col/f1/a.h"\n#include "core/api.h"\n#include "core/f1/store/int.h"',
+            "core/api.h": '#include "col/f1/a.h"\n#include "col/f1/b.h"',
+            "col/f1/a.h": '#include "col/f1/b.h"', "col/f1/b.h": "", "core/f1/store/int.h": "",
         }, {
-            edge("f2->f1", "col/f2/a.c", "col/v1/a.h"),
-            edge("f2->f1", "col/f2/a.c", "core/api.h", "col/v1/b.h"),
+            edge("f2->f1", "col/f2/a.c", "col/f1/a.h"),
+            edge("f2->f1", "col/f2/a.c", "core/api.h", "col/f1/b.h"),
             edge("f2->dir_substrate", "col/f2/a.c", "core/f1/store/int.h"),
-            edge("common->f1", "core/api.h", "col/v1/a.h"),
-            edge("common->f1", "core/api.h", "col/v1/b.h"),
+            edge("common->f1", "core/api.h", "col/f1/a.h"),
+            edge("common->f1", "core/api.h", "col/f1/b.h"),
         }),
-        ("relative include", {"col/f2/a.c": '#  include "../v1/x.h"', "col/v1/x.h": ""}, {
-            edge("f2->f1", "col/f2/a.c", "col/v1/x.h"),
+        ("relative include", {"col/f2/a.c": '#  include "../f1/x.h"', "col/f1/x.h": ""}, {
+            edge("f2->f1", "col/f2/a.c", "col/f1/x.h"),
         }),
         ("include comments and continuations", {
-            "col/f2/a.c": '/* multi\nline */ #/**/inc\\\nlude/**/<../v1/x.h> // comment',
-            "col/v1/x.h": "",
+            "col/f2/a.c": '/* multi\nline */ #/**/inc\\\nlude/**/<../f1/x.h> // comment',
+            "col/f1/x.h": "",
         }, {
-            edge("f2->f1", "col/f2/a.c", "col/v1/x.h"),
+            edge("f2->f1", "col/f2/a.c", "col/f1/x.h"),
         }),
         ("lexical immunity", {"agg/a.c": (
             '/*\n#include "col/f2/x.h"\nformat_major SiftF2Store */\n'
-            '// #include "col/f2/x.h" \\\nSIFT_FMT_V1\n'
+            '// #include "col/f2/x.h" \\\nSIFT_FMT_F1\n'
             'char *s = "SIFT_FMT_V2 \\"#include <col/f2/x.h>\\"";\n'
             'int format_major_next = \'"\';\n'
-            'ok && sift_col_v1_ops;\n'
+            'ok && sift_col_f1_ops;\n'
         ), "col/f2/x.h": ""}, set()),
         ("format tokens", {"core/store/table_qual.h": (
             " ".join(FORMAT_NAMES) + "\n"
-            "ok&&&sift_col_v1_ops; &/**/sift_col_v2_ops; &\nsift_tbl_v1_ops; &sift_tbl_v2_ops;"
+            "ok&&&sift_col_f1_ops; &/**/sift_col_v2_ops; &\nsift_tbl_f1_ops; &sift_tbl_v2_ops;"
         )}, {
             ("FORMAT_TOKEN", "src/core/store/table_qual.h", token)
-            for token in (*FORMAT_NAMES, "&sift_col_v1_ops", "&sift_col_v2_ops", "&sift_tbl_v1_ops", "&sift_tbl_v2_ops")
+            for token in (*FORMAT_NAMES, "&sift_col_f1_ops", "&sift_col_v2_ops", "&sift_tbl_f1_ops", "&sift_tbl_v2_ops")
         }),
         ("F1 reader independence", {
-            "col/v1/store_ops.c": '#include "core/bridge.h"\nsift_colsrc_next(s);',
+            "col/f1/store_ops.c": '#include "core/bridge.h"\nsift_colsrc_next(s);',
             "core/bridge.h": '#include "agg/colsrc.h"',
             "agg/colsrc.h": "",
-            "table/v1/rel.h": '#include "agg/col_int.h"',
+            "table/f1/rel.h": '#include "agg/col_int.h"',
             "agg/col_int.h": "",
         }, {
-            edge("V1_READER", "col/v1/store_ops.c", "core/bridge.h", "agg/colsrc.h"),
-            ("V1_READER", "src/" + "col/v1/store_ops.c", "sift_colsrc_next"),
-            edge("V1_READER", "table/v1/rel.h", "agg/col_int.h"),
+            edge("F1_READER", "col/f1/store_ops.c", "core/bridge.h", "agg/colsrc.h"),
+            ("F1_READER", "src/" + "col/f1/store_ops.c", "sift_colsrc_next"),
+            edge("F1_READER", "table/f1/rel.h", "agg/col_int.h"),
         }),
     ]
     for name, files, expected in cases:

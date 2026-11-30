@@ -1,1 +1,1 @@
-agg/part/final	src/bm25/planner/planner.c:carry_parent_scores src/bm25/planner/planner.c:check_partition_scores src/col/codec/filter.c:filter_scale src/col/v1/scan/scan.c:sift_col_unpin
+agg/part/final	src/bm25/planner/planner.c:carry_parent_scores src/bm25/planner/planner.c:check_partition_scores src/col/codec/filter.c:filter_scale src/col/f1/scan/scan.c:sift_col_unpin

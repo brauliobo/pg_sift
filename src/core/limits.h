@@ -28,31 +28,31 @@
 #include <stdint.h>
 
 #define SIFT_LIMITS(X) \
-	X(merge_fanin, "MERGE_MAX_FANIN", "col/v1/maint/int.h", 64, "segments", \
+	X(merge_fanin, "MERGE_MAX_FANIN", "col/f1/maint/int.h", 64, "segments", \
 	  "segments a step of a merge of sift_col segments opens at once (fewer when maintenance_work_mem holds fewer inputs of 192 kB)", "the step merges the cheapest window of them; a forced merge goes on in passes", "maintenance_work_mem", 0) \
-	X(skip_pending, "GORD_PEND_MAX", "col/v1/amscan/ord_merge_int.h", 1048576, "entries", \
+	X(skip_pending, "GORD_PEND_MAX", "col/f1/amscan/ord_merge_int.h", 1048576, "entries", \
 	  "the entries an OFFSET over a global order leaves to the heap to confirm, and the entries of one group of an order read group after group that it checks at once (12 bytes each); a longer one is walked", \
 	  "the entries the skip leaves are read one by one, as without the skip (the rows are the same)", "-", 1) \
-	X(gord_seek_pct, "SIFT_CGORD_SEEK_MAX_PCT", "col/v1/gorder/gorder.h", 115, "percent", \
+	X(gord_seek_pct, "SIFT_CGORD_SEEK_MAX_PCT", "col/f1/gorder/gorder.h", 115, "percent", \
 	  "the bytes a seekable chunk of an order array (a fence key every 32 entries) may take, against the plain chunk of the same entries: the writer keeps the seekable form of a chunk up to this; 0 writes none", \
 	  "the chunk is written plain and read by the old walk (the rows are the same)", "-", 1) \
-	X(gord_pos_pct, "SIFT_CGORD_POS_MAX_PCT", "col/v1/gorder/gorder.h", 75, "percent", \
+	X(gord_pos_pct, "SIFT_CGORD_POS_MAX_PCT", "col/f1/gorder/gorder.h", 75, "percent", \
 	  "the bytes a positional chunk of a grouped order array (its entries as positions in the plain order of the leaf, read through it) may take, against the other form of the same entries: the writer keeps the positional form of a chunk up to this; 0 writes none", \
 	  "the chunk keeps the keys and addresses of its entries (the rows are the same)", "-", 1) \
-	X(gord_pos_gap, "SIFT_CGORD_POS_MAX_GAP", "col/v1/gorder/gorder.h", 1024, "entries", \
+	X(gord_pos_gap, "SIFT_CGORD_POS_MAX_GAP", "col/f1/gorder/gorder.h", 1024, "entries", \
 	  "the mean distance between the positions of a group in a chunk of a grouped order array that the writer keeps positional (as many entries as two chunks of the plain order): farther apart, each entry a scan reads is in a chunk of the plain order of its own", \
 	  "the chunk keeps the keys and addresses of its entries (the rows are the same)", "-", 1) \
-	X(gord_mem_rows, "SIFT_CGORD_MEM_MAX", "col/v1/gorder/gorder.h", SIFT_CGORD_MEM_MAX, "rows", \
+	X(gord_mem_rows, "SIFT_CGORD_MEM_MAX", "col/f1/gorder/gorder.h", SIFT_CGORD_MEM_MAX, "rows", \
 	  "rows a top-N, range or count by an order array sorts in memory for one source: the write buffers' and those of the segments the overlays left without the array (a text key under a locale: at least 16,384 or 8 for each row wanted)", \
 	  "the scan reads the units, and the planner prices no walk of the array (the rows are the same)", "-", 1) \
-	X(gord_free_rows, "SIFT_CGORD_FREE_MAX", "col/v1/gorder/gorder.h", SIFT_CGORD_FREE_MAX, "rows", \
+	X(gord_free_rows, "SIFT_CGORD_FREE_MAX", "col/f1/gorder/gorder.h", SIFT_CGORD_FREE_MAX, "rows", \
 	  "rows of the segments that keep no order array of a leaf (the overlays written lean) that a top-N, range or count by the array of the leaf decodes and sorts in memory once for the backend (the first scan; the next find the order kept)", \
 	  "the scan reads the units, and the planner prices no walk of the array (the rows are the same)", "-", 1) \
-	X(layout_leaves, "SIFT_COLSRC_MAX_LEAVES", "col/v1/src_meta.h", SIFT_COLSRC_MAX_LEAVES, "leaves", \
+	X(layout_leaves, "SIFT_COLSRC_MAX_LEAVES", "col/f1/src_meta.h", SIFT_COLSRC_MAX_LEAVES, "leaves", \
 	  "leaves of the layout of one scan", "normal plan", "-", 0) \
-	X(scan_filters, "SIFT_COLSRC_MAX_FILTERS", "col/v1/src_exec.h", SIFT_COLSRC_MAX_FILTERS, "filters", \
+	X(scan_filters, "SIFT_COLSRC_MAX_FILTERS", "col/f1/src_exec.h", SIFT_COLSRC_MAX_FILTERS, "filters", \
 	  "filters of a scan that skip units", "the others do not skip units", "-", 0) \
-	X(merge_disk_peak, "-", "col/v1/maint/maint.c", 2, "times the live index", \
+	X(merge_disk_peak, "-", "col/f1/maint/maint.c", 2, "times the live index", \
 	  "disk the index needs while a merge or a rewrite runs: the output is written before the inputs are freed (measured 2.02, 1.86 and 2.07 times the live index), and the next VACUUM gives the end of the file back", "the step fails with PostgreSQL's disk-full error before it replaces a segment", "-", 0) \
 	X(col_leaves, "SIFT_COL_MAX_COLS", "col/api/format.h", SIFT_COL_MAX_COLS, "leaves", \
 	  "leaf slots of a sift_col index of format major 1 and columns of a sift_table of format major 1 (127 are usable)", "CREATE INDEX, CREATE TABLE or ALTER TABLE rejected", "-", 1) \
@@ -70,54 +70,54 @@
 	  "longest string that is a dictionary entry", "the unit stores its strings inline", "-", 0) \
 	X(dict_bytes, "SIFT_COL_DICT_MAX_BYTES", "col/api/format.h", SIFT_COL_DICT_MAX_BYTES, "bytes", \
 	  "one segment dictionary", "the unit stores its strings inline", "-", 0) \
-	X(par_build_rows, "PAR_BUILD_ROWS", "col/v1/build_par.c", 150000, "rows", \
+	X(par_build_rows, "PAR_BUILD_ROWS", "col/f1/build_par.c", 150000, "rows", \
 	  "rows a participant of a parallel CREATE INDEX of a sift_col index takes at the least (a worker is launched for each further 150,000 rows of the table)", \
 	  "fewer workers are launched, down to the build of the leader alone: one segment", "max_parallel_maintenance_workers, the parallel_workers option of the table", 1) \
-	X(pre_census_units, "-", "col/v1/rel_cache.c", 16, "units", \
+	X(pre_census_units, "-", "col/f1/rel_cache.c", 16, "units", \
 	  "units of each segment of an index whose pre-aggregate sections its census counts (spread over the segment)", \
 	  "the share of the units that hold a section is that of the units counted; a segment of fewer units is counted whole", "-", 1) \
-	X(dict_lookup_min, "CDICT_LOOKUP_MIN", "col/v1/seg_write/int.h", 1024, "strings", \
+	X(dict_lookup_min, "CDICT_LOOKUP_MIN", "col/f1/seg_write/int.h", 1024, "strings", \
 	  "strings a segment dictionary needs before it is written in blocks (and with the codes in byte order for a lookup structure), so that a fetch or a lookup reads it in place (column format minor 14)", \
 	  "the dictionary is written in the compact form and a fetch or a lookup loads it whole", "dict_lookup option", 1) \
-	X(dict_tsig_min, "CDICT_TSIG_MIN_KB", "col/v1/seg_write/dict.c", 1024, "kB", \
+	X(dict_tsig_min, "CDICT_TSIG_MIN_KB", "col/f1/seg_write/dict.c", 1024, "kB", \
 	  "bytes of the strings a segment dictionary in blocks needs before it is written with a trigram signature of each block, once the dictionary of its leaf, scaled to the index, no longer fits the parsed ones a backend keeps (dict_cache_kb), so that a substring test reads the blocks that may hold the part and not all of them (column format minor 29)", \
 	  "no signature: a substring test reads every block of the dictionary", "-", 1) \
-	X(lst_min_units, "LST_MIN_UNITS", "col/v1/seg_write/int.h", 64, "units", \
+	X(lst_min_units, "LST_MIN_UNITS", "col/f1/seg_write/int.h", 64, "units", \
 	  "units a segment needs before it keeps its leaf statistics after its sections, so that a plan reads a few pages of it, not the zone arrays of every leaf", \
 	  "no statistics block: the plan reads the zone arrays of the segment (a few pages)", "-", 1) \
-	X(mirror_bytes, "SEG_MIRROR_BYTES", "col/v1/seg_write/int.h", 6144, "bytes", \
+	X(mirror_bytes, "SEG_MIRROR_BYTES", "col/f1/seg_write/int.h", 6144, "bytes", \
 	  "bytes of the header page of a segment that keep a copy of the small structures a plan and a first read of the segment open (the schema and the unit directory, the point directories, the order headers, the headers of the pre-aggregates), so that they cost no pages of their own", \
 	  "no copy: each of them is read from its own page of the segment", "-", 1) \
-	X(lst_share_div, "LST_SHARE_DIV", "col/v1/seg_write/seg_write.c", 33, "1/n of a segment", \
+	X(lst_share_div, "LST_SHARE_DIV", "col/f1/seg_write/seg_write.c", 33, "1/n of a segment", \
 	  "the share of its segment a leaf statistics block may take: a segment whose block would take more than 1/n of its bytes (3% at 33; units of a few rows and many leaves) keeps none", \
 	  "no statistics block: the plan reads the zone arrays of the segment", "-", 1) \
 	X(int_digits, "SIFT_COL_MAX_SCALE", "col/api/leaf.h", SIFT_COL_MAX_SCALE, "digits", \
 	  "precision of a numeric the integer leaf class holds exactly", "the wide leaf class holds it", "-", 0) \
 	X(wide_digits, "SIFT_COL_MAX_WIDE_SCALE", "core/wide_datum.h", SIFT_COL_MAX_WIDE_SCALE, "digits", \
 	  "precision of a numeric in a wide leaf", "ERROR 54000 at build or merge", "-", 0) \
-	X(cube_dims, "SIFT_PAGG_MAX_DIMS", "col/v1/preagg/preagg.h", SIFT_PAGG_MAX_DIMS, "dimensions", \
+	X(cube_dims, "SIFT_PAGG_MAX_DIMS", "col/f1/preagg/preagg.h", SIFT_PAGG_MAX_DIMS, "dimensions", \
 	  "dimensions of the cube of an index", "option rejected at CREATE or ALTER INDEX", "cube option", 0) \
-	X(rollup_dims, "SIFT_PAGG_MAX_RDIMS", "col/v1/preagg/preagg.h", SIFT_PAGG_MAX_RDIMS, "dimensions", \
+	X(rollup_dims, "SIFT_PAGG_MAX_RDIMS", "col/f1/preagg/preagg.h", SIFT_PAGG_MAX_RDIMS, "dimensions", \
 	  "dimensions of one rollup", "option rejected at CREATE or ALTER INDEX", "rollup option", 0) \
-	X(rollups, "SIFT_PAGG_MAX_ROLLUPS", "col/v1/preagg/preagg.h", SIFT_PAGG_MAX_ROLLUPS, "rollups", \
+	X(rollups, "SIFT_PAGG_MAX_ROLLUPS", "col/f1/preagg/preagg.h", SIFT_PAGG_MAX_ROLLUPS, "rollups", \
 	  "rollups of one index", "option rejected at CREATE or ALTER INDEX", "rollup option", 0) \
-	X(cube_measures, "SIFT_PAGG_MAX_MEAS", "col/v1/preagg/preagg.h", SIFT_PAGG_MAX_MEAS, "measures", \
+	X(cube_measures, "SIFT_PAGG_MAX_MEAS", "col/f1/preagg/preagg.h", SIFT_PAGG_MAX_MEAS, "measures", \
 	  "measures of a cube or rollup", "option rejected at CREATE or ALTER INDEX", "cube option", 0) \
-	X(cube_groups, "SIFT_PAGG_DEF_GROUPS", "col/v1/preagg/preagg.h", SIFT_PAGG_DEF_GROUPS, "groups", \
+	X(cube_groups, "SIFT_PAGG_DEF_GROUPS", "col/f1/preagg/preagg.h", SIFT_PAGG_DEF_GROUPS, "groups", \
 	  "groups of a default cube dimension in one unit", "the unit has no histogram for the dimension (it is scanned)", "-", 0) \
-	X(calendar_groups, "SIFT_PAGG_CAL_GROUPS", "col/v1/preagg/preagg.h", SIFT_PAGG_CAL_GROUPS, "groups", \
+	X(calendar_groups, "SIFT_PAGG_CAL_GROUPS", "col/f1/preagg/preagg.h", SIFT_PAGG_CAL_GROUPS, "groups", \
 	  "groups of a calendar dimension (days, else months, else years) in one unit", "the unit tries the next grain, then has no histogram for the dimension (it is scanned)", "-", 0) \
-	X(explicit_groups, "SIFT_PAGG_CUBE_GROUPS", "col/v1/preagg/preagg.h", SIFT_PAGG_CUBE_GROUPS, "groups", \
+	X(explicit_groups, "SIFT_PAGG_CUBE_GROUPS", "col/f1/preagg/preagg.h", SIFT_PAGG_CUBE_GROUPS, "groups", \
 	  "groups of a dimension of an explicit cube(...) in one unit", "the unit has no histogram for the dimension (it is scanned)", "cube option", 0) \
-	X(rollup_tuples, "SIFT_PAGG_ROLLUP_TUPLES", "col/v1/preagg/preagg.h", SIFT_PAGG_ROLLUP_TUPLES, "tuples", \
+	X(rollup_tuples, "SIFT_PAGG_ROLLUP_TUPLES", "col/f1/preagg/preagg.h", SIFT_PAGG_ROLLUP_TUPLES, "tuples", \
 	  "tuples of an explicit rollup in one unit", "the unit has no rollup (it is scanned)", "rollup option", 0) \
-	X(set_keys, "SIFT_CSET_LIMIT", "col/v1/setsum.h", SIFT_CSET_LIMIT, "keys", \
+	X(set_keys, "SIFT_CSET_LIMIT", "col/f1/setsum.h", SIFT_CSET_LIMIT, "keys", \
 	  "distinct keys of a column of key_columns a unit keeps exactly in a summary, a bloom filter beyond", "a filter instead of the keys", "-", 0) \
-	X(set_keys_max, "SIFT_CSET_LIMIT_MAX", "col/v1/setsum.h", SIFT_CSET_LIMIT_MAX, "keys", \
+	X(set_keys_max, "SIFT_CSET_LIMIT_MAX", "col/f1/setsum.h", SIFT_CSET_LIMIT_MAX, "keys", \
 	  "distinct keys of a stored exact summary", "the summary is a bloom filter", "-", 0) \
-	X(presence_pct, "SIFT_CSET_PRES_PCT", "col/v1/setsum.h", SIFT_CSET_PRES_PCT, "percent", \
+	X(presence_pct, "SIFT_CSET_PRES_PCT", "col/f1/setsum.h", SIFT_CSET_PRES_PCT, "percent", \
 	  "share of a unit's bytes the key lists and bitmaps of all its key_columns may take together", "a column past the share has no key list or bitmap in the unit (it is scanned)", "key_columns option", 0) \
-	X(super_fan_max, "SIFT_SUPER_MAX_FAN", "col/v1/preagg/preagg.h", SIFT_SUPER_MAX_FAN, "units", \
+	X(super_fan_max, "SIFT_SUPER_MAX_FAN", "col/f1/preagg/preagg.h", SIFT_SUPER_MAX_FAN, "units", \
 	  "largest value of the superunit option: units in one group summary", "option rejected at CREATE or ALTER INDEX", "superunit option", 0) \
 	X(shred_spec_bytes, "SIFT_SHRED_MAX_SPEC_BYTES", "col/shred/shred.h", SIFT_SHRED_MAX_SPEC_BYTES, "bytes", \
 	  "size of a jsonb shredding spec", "ERROR at CREATE INDEX", "-", 0) \
@@ -135,10 +135,10 @@
 	  "list and map elements of one document a unit stores", "the value is OVERFLOW (read from the heap: the scans that need it read the whole document again, which holds it in memory as SQL does)", "-", 1) \
 	X(shred_keys, "SIFT_SHRED_DEFAULT_KEYS", "col/shred/shred.h", SIFT_SHRED_DEFAULT_KEYS, "keys", \
 	  "distinct keys of a jsonb wildcard object per segment", "the value is OVERFLOW (read from the heap); CREATE INDEX says how many units hold one (NOTICE)", "-", 1) \
-	X(eset_rows, "SIFT_ESET_ROWS", "col/v1/spool.h", SIFT_ESET_ROWS, "entries", \
+	X(eset_rows, "SIFT_ESET_ROWS", "col/f1/spool.h", SIFT_ESET_ROWS, "entries", \
 	  "the entries of one order array that a segment writer keeps in memory (16 bytes each, a leaf holds the entries of its values and of its NULL rows apart) before it writes them to a temp file as a sorted run", \
 	  "none: past it the entries go to temp files (an error only from temp_file_limit or a full disk)", "-", 1) \
-	X(wide_dict_bytes, "-", "table/v1/reader_read.c", 1073741823, "bytes", \
+	X(wide_dict_bytes, "-", "table/f1/reader_read.c", 1073741823, "bytes", \
 	  "the distinct values of a wide column (a numeric past 18 digits, an unconstrained numeric, money, an interval) in the rows of one unit of a sift_table, as the scan keeps them to compare and group", \
 	  "ERROR 54000 naming the column", "-", 1) \
 	X(max_segments, "SIFT_DIR_POLICY_MAX", "core/f1/page.h", SIFT_DIR_POLICY_MAX, "segments", \
@@ -156,7 +156,7 @@
 	  "prefix_index option", "option rejected at CREATE INDEX", "prefix_index option", 0) \
 	X(write_buffer_kb, "SIFT_DEFAULT_WRITE_BUFFER_LIMIT", "core/sift.h", SIFT_DEFAULT_WRITE_BUFFER_LIMIT, "kB", \
 	  "default write buffer; a sift_table row that does not fit it is accepted with sift.table_wide_rows (on)", "ERROR 54000 for a larger sift_table row only when sift.table_wide_rows is off (on, the default: up to 1 GB)", "sift.table_wide_rows", 0) \
-	X(table_vblocks, "-", "table/v1/wbuf.c", 4294967294, "blocks", \
+	X(table_vblocks, "-", "table/f1/wbuf.c", 4294967294, "blocks", \
 	  "virtual blocks of TIDs of a sift_table, never reused (sift.table_space: vblocks_left)", "ERROR 54000, VACUUM FULL renumbers them", "-", 0) \
 	X(query_bytes, "SIFT_QUERY_MAX_BYTES", "bm25/query/query.h", SIFT_QUERY_MAX_BYTES, "bytes", \
 	  "length of a search query", "ERROR 54000", "-", 1) \
@@ -191,19 +191,19 @@
 	X(shared_tables, "DIR_ENTRIES", "col/dsmreg.c", 1024, "tables", \
 	  "named shared tables (caches and registries in dynamic shared memory) of the libraries loaded in the server at one time; a table lasts as long as a backend maps it", \
 	  "the table is not made and the backend goes without that cache (sift.shared_memory() says why)", "-", 0) \
-	X(arena_slots, "ARENA_SLOTS", "col/v1/wbuf/arena.c", 256, "write buffers", \
+	X(arena_slots, "ARENA_SLOTS", "col/f1/wbuf/arena.c", 256, "write buffers", \
 	  "write buffers of sift_col indexes that keep the values of their rows in the shared arena at one time (the test hook is sift._test_arena_slots)", \
 	  "a row that finds no slot is written as a record that holds its values; the buffer written longest ago is sealed to give its slot back", "-", 0) \
 	X(progress_slots, "PROGRESS_SLOTS", "core/progress.c", 64, "jobs", \
 	  "maintenance jobs that report their progress at one time (sift.progress)", \
 	  "the job runs and is not listed", "-", 0) \
-	X(rollup_queue, "ROLLUP_QUEUE", "col/v1/rollup.c", 64, "segments", \
+	X(rollup_queue, "ROLLUP_QUEUE", "col/f1/rollup.c", 64, "segments", \
 	  "segments waiting for the rollup refresh worker, for all databases (sift.col_rollup_queue)", \
 	  "the request is dropped and counted (sift.col_rollup_counters); the scan reads the units and a later scan asks again", "-", 0) \
-	X(rollup_workers, "ROLLUP_WORKERS", "col/v1/rollup.c", 8, "databases", \
+	X(rollup_workers, "ROLLUP_WORKERS", "col/f1/rollup.c", 8, "databases", \
 	  "databases with a rollup refresh worker running", \
 	  "no worker is started for the database; its requests wait in the queue, and sift.col_rollup_refresh(index) refreshes them in a session", "-", 0) \
-	X(par_build_workers, "MAX_WORKERS", "col/v1/build_par.c", 15, "workers", \
+	X(par_build_workers, "MAX_WORKERS", "col/f1/build_par.c", 15, "workers", \
 	  "workers of a parallel CREATE INDEX of a sift_col index besides the leader (the directory is shared by the participants and leaves 7 segments to each of 16)", \
 	  "fewer workers are launched than max_parallel_maintenance_workers allows", "max_parallel_maintenance_workers", 0) \
 	X(rank_batch_leaves, "RANK_BATCH_MAX_LEAVES", "bm25/bounds.c", 4, "terms", \
@@ -372,7 +372,7 @@
 	  "rows in a Format 2 granule", "the writer starts another granule", "-", 1) \
 	X(l0_slab_flush_rows, "SIFT_L0_SLAB_FLUSH_ROWS", "col/f2/l0/slab.h", 4096, "rows", \
 	  "rows that seal a write slab", "the slab is flushed to a sorted part", "-", 1) \
-	X(tbl_wbuf_min_kb, "SIFT_TBL_WBUF_MIN_KB", "table/v1/table.h", 2048, "kB", \
+	X(tbl_wbuf_min_kb, "SIFT_TBL_WBUF_MIN_KB", "table/f1/table.h", 2048, "kB", \
 	  "smallest Format 1 table write buffer option", "a smaller option is rejected", "-", 1) \
 	X(dict_shm_cap_kb, "-", "col/dictshm/dictshm.c", 4096, "kB", \
 	  "minimum of the host-dependent dictionary ring cap", "the ring is limited to the calculated cap", "-", 1) \

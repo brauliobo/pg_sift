@@ -53,9 +53,9 @@
 #include "bm25/am.h"
 #include "bm25/analyze/analyze.h"
 #include "bm25/bitmap/bitmap.h"
-#include "col/v1/am.h"
+#include "col/f1/am.h"
 #include "col/f2/scan/ord_stream.h"
-#include "col/v1/store_ops.h"
+#include "col/f1/store_ops.h"
 #include "core/simd_kern.h"
 #include "col/codec/codec.h"
 #include "core/cpu.h"
@@ -63,7 +63,7 @@
 #include "bm25/merge/merge.h"
 #include "core/ops.h"
 #include "bm25/prefix.h"
-#include "table/v1/table.h"
+#include "table/f1/table.h"
 #include "core/visibility/visibility.h"
 #include "bm25/pushdown.h"
 #include "col/shred/shred.h"
@@ -355,7 +355,7 @@ _PG_init(void)
 	sift_f2_ord_plan_init();
 	sift_agg_define_gucs();
 	sift_f2_agg_format_init();
-	sift_v1_store_ops_init();
+	sift_f1_store_ops_init();
 	sift_gpu_agg_init_gucs();
 	sift_explain_init();
 	sift_agg_refuse_init();

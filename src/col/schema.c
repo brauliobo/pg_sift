@@ -176,7 +176,7 @@ sift_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n)
 	return schema_build(mcxt, defs, n);
 }
 
-/* The connections a schema has leaves for: one flag leaf "<fk>#found" each (col/v1/conn/conn.h) */
+/* The connections a schema has leaves for: one flag leaf "<fk>#found" each (col/f1/conn/conn.h) */
 int
 sift_cschema_nconn(const SiftColSchema *s)
 {

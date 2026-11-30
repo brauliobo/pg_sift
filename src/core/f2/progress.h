@@ -21,7 +21,7 @@
 
 /*
  * The subphases of a build (PROGRESS_CREATEIDX_SUBPHASE; 1 is the initializing that PostgreSQL itself reports). ambuildphasename gets the number and no relation, in the session that reads
- * pg_stat_progress_create_index, so the numbers of the formats are disjoint: major 1 reports 2 and 3 (col/v1/build.h), major 2 from 10 up.
+ * pg_stat_progress_create_index, so the numbers of the formats are disjoint: major 1 reports 2 and 3 (col/f1/build.h), major 2 from 10 up.
  */
 #define SIFT_F2_PHASE_SAMPLE	10	/* sampling schema and key order */
 #define SIFT_F2_PHASE_SCAN		11	/* scanning table */

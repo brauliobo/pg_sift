@@ -4,7 +4,7 @@
 -- mutants that tombstone the member, or nothing, must give other rows.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
--- Format 1: the tombstone log of the chain roots and the row queue of track_changes are Format 1 (col/v1/track, col/v1/tomblog.c).
+-- Format 1: the tombstone log of the chain roots and the row queue of track_changes are Format 1 (col/f1/track, col/f1/tomblog.c).
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;

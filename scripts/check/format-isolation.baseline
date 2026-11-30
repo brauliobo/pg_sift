@@ -45,23 +45,23 @@ FORMAT_TOKEN	src/core/verify.c	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/writer.c	format_major	W1-A
 FORMAT_TOKEN	src/table/dispatch.h	format_major	W2-A
 FORMAT_TOKEN	src/table/dispatch.h	sift_tbl_is_f2_oid	W2-A
-common->dir_substrate	src/col/dictcache.c	src/col/dictcache.c -> src/col/v1/am.h -> src/col/v1/conn/conn.h -> src/core/f1/tomb/tomb.h -> src/core/f1/lane.h	W3
-common->dir_substrate	src/col/dictcache.c	src/col/dictcache.c -> src/col/v1/am.h -> src/col/v1/seg/seg.h -> src/core/f1/store/store.h	W3
-common->dir_substrate	src/col/dictcache.c	src/col/dictcache.c -> src/col/v1/seg/int.h -> src/core/f1/live/live.h	W3
-common->dir_substrate	src/col/keystore/am.c	src/col/keystore/am.c -> src/table/v1/table.h -> src/col/v1/seg/seg.h -> src/core/f1/live/live.h	W2-B
-common->dir_substrate	src/col/keystore/am.c	src/col/keystore/am.c -> src/table/v1/table.h -> src/core/f1/store/store.h	W2-B
-common->dir_substrate	src/col/keystore/am.c	src/col/keystore/am.c -> src/table/v1/table.h -> src/core/f1/tomb/tomb.h -> src/core/f1/lane.h	W2-B
-common->dir_substrate	src/col/keystore/int.h	src/col/keystore/int.h -> src/col/v1/seg/int.h -> src/col/v1/seg/seg.h -> src/core/f1/store/store.h	W2-B
-common->dir_substrate	src/col/keystore/int.h	src/col/keystore/int.h -> src/col/v1/seg/int.h -> src/core/f1/live/live.h	W2-B
+common->dir_substrate	src/col/dictcache.c	src/col/dictcache.c -> src/col/f1/am.h -> src/col/f1/conn/conn.h -> src/core/f1/tomb/tomb.h -> src/core/f1/lane.h	W3
+common->dir_substrate	src/col/dictcache.c	src/col/dictcache.c -> src/col/f1/am.h -> src/col/f1/seg/seg.h -> src/core/f1/store/store.h	W3
+common->dir_substrate	src/col/dictcache.c	src/col/dictcache.c -> src/col/f1/seg/int.h -> src/core/f1/live/live.h	W3
+common->dir_substrate	src/col/keystore/am.c	src/col/keystore/am.c -> src/table/f1/table.h -> src/col/f1/seg/seg.h -> src/core/f1/live/live.h	W2-B
+common->dir_substrate	src/col/keystore/am.c	src/col/keystore/am.c -> src/table/f1/table.h -> src/core/f1/store/store.h	W2-B
+common->dir_substrate	src/col/keystore/am.c	src/col/keystore/am.c -> src/table/f1/table.h -> src/core/f1/tomb/tomb.h -> src/core/f1/lane.h	W2-B
+common->dir_substrate	src/col/keystore/int.h	src/col/keystore/int.h -> src/col/f1/seg/int.h -> src/col/f1/seg/seg.h -> src/core/f1/store/store.h	W2-B
+common->dir_substrate	src/col/keystore/int.h	src/col/keystore/int.h -> src/col/f1/seg/int.h -> src/core/f1/live/live.h	W2-B
 common->dir_substrate	src/col/keystore/rel.c	src/col/keystore/rel.c -> src/core/f1/store/store.h	W2-B
-common->dir_substrate	src/col/keystore/run.c	src/col/keystore/run.c -> src/col/v1/seg/int.h -> src/core/f1/live/live.h	W2-B
+common->dir_substrate	src/col/keystore/run.c	src/col/keystore/run.c -> src/col/f1/seg/int.h -> src/core/f1/live/live.h	W2-B
 common->dir_substrate	src/col/keystore/run.c	src/col/keystore/run.c -> src/core/f1/store/store.h	W2-B
-common->dir_substrate	src/col/keystore/view.c	src/col/keystore/view.c -> src/col/v1/seg/int.h -> src/col/v1/seg/seg.h -> src/core/f1/store/store.h	W2-B
-common->dir_substrate	src/col/keystore/view.c	src/col/keystore/view.c -> src/col/v1/seg/int.h -> src/core/f1/live/live.h	W2-B
+common->dir_substrate	src/col/keystore/view.c	src/col/keystore/view.c -> src/col/f1/seg/int.h -> src/col/f1/seg/seg.h -> src/core/f1/store/store.h	W2-B
+common->dir_substrate	src/col/keystore/view.c	src/col/keystore/view.c -> src/col/f1/seg/int.h -> src/core/f1/live/live.h	W2-B
 common->dir_substrate	src/col/names.c	src/col/names.c -> src/core/f1/store/store.h	W3
-common->dir_substrate	src/col/scope/journal.c	src/col/scope/journal.c -> src/col/v1/am.h -> src/col/v1/conn/conn.h -> src/core/f1/tomb/tomb.h -> src/core/f1/lane.h	W2-B
-common->dir_substrate	src/col/scope/journal.c	src/col/scope/journal.c -> src/col/v1/am.h -> src/col/v1/seg/seg.h -> src/core/f1/live/live.h	W2-B
-common->dir_substrate	src/col/scope/journal.c	src/col/scope/journal.c -> src/col/v1/am.h -> src/col/v1/seg/seg.h -> src/core/f1/store/store.h	W2-B
+common->dir_substrate	src/col/scope/journal.c	src/col/scope/journal.c -> src/col/f1/am.h -> src/col/f1/conn/conn.h -> src/core/f1/tomb/tomb.h -> src/core/f1/lane.h	W2-B
+common->dir_substrate	src/col/scope/journal.c	src/col/scope/journal.c -> src/col/f1/am.h -> src/col/f1/seg/seg.h -> src/core/f1/live/live.h	W2-B
+common->dir_substrate	src/col/scope/journal.c	src/col/scope/journal.c -> src/col/f1/am.h -> src/col/f1/seg/seg.h -> src/core/f1/store/store.h	W2-B
 common->dir_substrate	src/core/crash_point_test.c	src/core/crash_point_test.c -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/core/errctx.c	src/core/errctx.c -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/core/extlock.c	src/core/extlock.c -> src/core/f1/store/store.h	W3
@@ -83,12 +83,12 @@ common->dir_substrate	src/core/worker.c	src/core/worker.c -> src/core/f1/store/s
 common->dir_substrate	src/core/writer.c	src/core/writer.c -> src/core/f1/dirchain/dirchain.h	W3
 common->dir_substrate	src/core/writer.c	src/core/writer.c -> src/core/f1/store/int.h	W3
 common->dir_substrate	src/core/writer.c	src/core/writer.c -> src/core/f1/store/store.h	W3
-common->f1	src/col/dictcache.c	src/col/dictcache.c -> src/col/v1/am.h	W1-A
-common->f1	src/col/dictcache.c	src/col/dictcache.c -> src/col/v1/seg/int.h	W1-A
-common->f1	src/col/keystore/am.c	src/col/keystore/am.c -> src/table/v1/table.h	W2-B
-common->f1	src/col/keystore/int.h	src/col/keystore/int.h -> src/col/v1/seg/int.h	W2-B
-common->f1	src/col/keystore/run.c	src/col/keystore/run.c -> src/col/v1/enc/enc.h	W2-B
-common->f1	src/col/keystore/run.c	src/col/keystore/run.c -> src/col/v1/seg/int.h	W2-B
-common->f1	src/col/keystore/run.c	src/col/keystore/run.c -> src/col/v1/seg/seg.h	W2-B
-common->f1	src/col/keystore/view.c	src/col/keystore/view.c -> src/col/v1/seg/int.h	W2-B
-common->f1	src/col/scope/journal.c	src/col/scope/journal.c -> src/col/v1/am.h	W2-B
+common->f1	src/col/dictcache.c	src/col/dictcache.c -> src/col/f1/am.h	W1-A
+common->f1	src/col/dictcache.c	src/col/dictcache.c -> src/col/f1/seg/int.h	W1-A
+common->f1	src/col/keystore/am.c	src/col/keystore/am.c -> src/table/f1/table.h	W2-B
+common->f1	src/col/keystore/int.h	src/col/keystore/int.h -> src/col/f1/seg/int.h	W2-B
+common->f1	src/col/keystore/run.c	src/col/keystore/run.c -> src/col/f1/enc/enc.h	W2-B
+common->f1	src/col/keystore/run.c	src/col/keystore/run.c -> src/col/f1/seg/int.h	W2-B
+common->f1	src/col/keystore/run.c	src/col/keystore/run.c -> src/col/f1/seg/seg.h	W2-B
+common->f1	src/col/keystore/view.c	src/col/keystore/view.c -> src/col/f1/seg/int.h	W2-B
+common->f1	src/col/scope/journal.c	src/col/scope/journal.c -> src/col/f1/am.h	W2-B

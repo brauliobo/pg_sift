@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tap: pooled
-# The index a REINDEX that takes its rows from the index it replaces (col/v1/build/from_index.c) leaves is the one a REINDEX from the heap leaves: the same immutable segments (the merge
+# The index a REINDEX that takes its rows from the index it replaces (col/f1/build/from_index.c) leaves is the one a REINDEX from the heap leaves: the same immutable segments (the merge
 # that writes them holds two fifths of its memory where a build holds half, so it may cut one segment more), and no more bytes in the file (the segments' streams take their extents as the build's do, so no hole is left between them). Two sizes of a key_cut index of wide
 # rows at the default maintenance_work_mem: one segment, and the first size that needs two.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -10,7 +10,7 @@ SIZES=("$ROWS" "$((ROWS * 2))" "$((ROWS * 4))")
 MWM=$(knob SIFT_REINDEX_SIZE_MWM 64MB 16MB)
 plan $((${#SIZES[@]} * 2))
 
-# Format 1: a REINDEX that takes its rows from the Format 1 index it replaces (col/v1/build/from_index.c) and the segments it writes
+# Format 1: a REINDEX that takes its rows from the Format 1 index it replaces (col/f1/build/from_index.c) and the segments it writes
 node_init rs 92 "sift.test_create_format1 = on
 sift.col_build_source = auto
 autovacuum = off

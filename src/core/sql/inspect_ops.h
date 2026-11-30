@@ -181,7 +181,7 @@ typedef struct SiftInspectOps
 } SiftInspectOps;
 
 extern const SiftInspectOps sift_directory_inspect_ops;
-extern const SiftInspectOps sift_v1_table_inspect_ops;
+extern const SiftInspectOps sift_f1_table_inspect_ops;
 extern const SiftInspectOps sift_f2_inspect_ops;
 
 extern bool sift_inspect_lock_busy(const LOCKTAG *tag, LOCKMODE mode);

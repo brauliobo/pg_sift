@@ -4,7 +4,7 @@
 # index twice. The check stops at its test gate between the segments (an advisory lock a session holds, so no timing is involved), the VACUUM and the INSERT run, and the check goes on:
 # it finds nothing wrong. With the mutant that makes the VACUUM of the index clear nothing the same two statements leave a row in the index twice, and the check finds it, whether the
 # directory moved while it waited or not.
-# Format 1 (col/v1/verify.c): the check walks a directory of segments under the maintenance lock; a Format 2.0 index has no such directory.
+# Format 1 (col/f1/verify.c): the check walks a directory of segments under the maintenance lock; a Format 2.0 index has no such directory.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 12
