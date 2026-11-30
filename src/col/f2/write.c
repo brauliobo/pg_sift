@@ -136,16 +136,11 @@ flush_dead(DeadList *dead)
 	dead->n = 0;
 }
 
-/* Offers one address to the callback of VACUUM (the one of CREATE INDEX CONCURRENTLY says none dead, and the heap says which are) */
 static void
-offer_tid(uint64 tid, IndexBulkDeleteCallback cb, void *state, DeadList *dead)
+record_dead(void *arg, SiftPendDelRec rec)
 {
-	ItemPointerData ip;
-	SiftPendDelRec rec = {.tid = tid,.xmax = InvalidTransactionId,.cmax = 0};
+	DeadList   *dead = arg;
 
-	sift_f2_tid_set(&ip, tid);
-	if (!cb(&ip, state) && (dead->probe == NULL || !sift_heap_probe_gone(dead->probe, tid, &rec)))
-		return;
 	if (dead->n == dead->cap)
 	{
 		dead->cap = Min(Max(64, dead->cap * 2), dead->max);
@@ -154,6 +149,19 @@ offer_tid(uint64 tid, IndexBulkDeleteCallback cb, void *state, DeadList *dead)
 	dead->recs[dead->n++] = rec;
 	if (dead->n == dead->max)
 		flush_dead(dead);
+}
+
+/* Validation still offers every indexed address to PostgreSQL before queuing any heap probe. */
+static void
+offer_tid(uint64 tid, IndexBulkDeleteCallback cb, void *state, DeadList *dead)
+{
+	ItemPointerData ip;
+
+	sift_f2_tid_set(&ip, tid);
+	if (cb(&ip, state))
+		record_dead(dead, (SiftPendDelRec) {.tid = tid,.xmax = InvalidTransactionId});
+	else if (dead->probe != NULL)
+		sift_heap_probe_add(dead->probe, tid, record_dead, dead);
 }
 
 /* No row of the part has a heap tuple a vacuum may find dead: its addresses, and those its rows moved to, lie in blocks the visibility map says all-visible */
@@ -369,6 +377,8 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 			MemoryContextSwitchTo(partition_cx);
 			MemoryContextReset(part_cx);
 		}
+		if (dead.probe != NULL)
+			sift_heap_probe_flush(dead.probe, record_dead, &dead);
 		flush_dead(&dead);
 		if (!dead.folded && dead.probe == NULL)
 			(void) sift_del_bulk(rel, e->part_id, e->key_lo, NULL, 0, true, &f->spec);

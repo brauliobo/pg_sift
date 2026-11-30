@@ -147,10 +147,6 @@ sift_vm_dirty_overlaps_bloom(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumb
 #include "storage/bufmgr.h"
 #include "storage/smgr.h"
 
-/* 2 bits for each block in the map page: its payload is what the page has after its header */
-#define VM_MAPSIZE				(BLCKSZ - MAXALIGN(SizeOfPageHeaderData))
-#define VM_BLOCKS_PER_PAGE		((BlockNumber) VM_MAPSIZE * 4)
-
 void
 sift_vm_dirty_build(SiftVmDirtySet *ds, Relation heap, bool validating)
 {
@@ -166,10 +162,10 @@ sift_vm_dirty_build(SiftVmDirtySet *ds, Relation heap, bool validating)
 	nblocks = RelationGetNumberOfBlocks(heap);
 	sift_vm_dirty_init(ds, nblocks);
 	nvm = smgrexists(RelationGetSmgr(heap), VISIBILITYMAP_FORKNUM) ? smgrnblocks(RelationGetSmgr(heap), VISIBILITYMAP_FORKNUM) : 0;
-	for (BlockNumber m = 0; (uint64) m * VM_BLOCKS_PER_PAGE < nblocks; m++)
+	for (BlockNumber m = 0; (uint64) m * SIFT_VM_BLOCKS_PER_PAGE < nblocks; m++)
 	{
-		BlockNumber base = m * VM_BLOCKS_PER_PAGE;
-		int			nwords = VM_MAPSIZE / sizeof(uint64);
+		BlockNumber base = m * SIFT_VM_BLOCKS_PER_PAGE;
+		int			nwords = SIFT_VM_MAPSIZE / sizeof(uint64);
 
 		if (m >= nvm)
 		{
@@ -181,7 +177,7 @@ sift_vm_dirty_build(SiftVmDirtySet *ds, Relation heap, bool validating)
 
 			LockBuffer(buf, BUFFER_LOCK_SHARE);
 			memset(words, 0, sizeof(words));
-			memcpy(words, PageGetContents(BufferGetPage(buf)), VM_MAPSIZE);
+			memcpy(words, PageGetContents(BufferGetPage(buf)), SIFT_VM_MAPSIZE);
 			UnlockReleaseBuffer(buf);
 		}
 		sift_vm_dirty_scan_words(ds, base, words, nwords);
