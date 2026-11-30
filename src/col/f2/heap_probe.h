@@ -6,28 +6,33 @@
 
 #include "postgres.h"
 
-#include "storage/buf.h"
 #include "utils/rel.h"
 
 #include "col/f2/del/pend.h"
 
-#define SIFT_HEAP_PROBE_RECENT 4096
+typedef void (*SiftHeapProbeDead) (void *arg, SiftPendDelRec rec);
 
 typedef struct SiftHeapProbe
 {
 	Relation	heap;
 	TransactionId oldest;
-	Buffer		vm;
-	Buffer		page;
-	BlockNumber block;
-	bool		has_vm;
-	Buffer		recent[SIFT_HEAP_PROBE_RECENT];
+	MemoryContext cx;
+	BlockNumber vm_heap_blocks;
+	BlockNumber cached_blocks;
+	uint8	   *visible;
+	uint64	   *tids;
+	int			ntids;
+	int			max_tids;
+#ifdef SIFT_TESTING
+	uint64		vm_pages;
+	uint64		heap_pages;
+	uint64		batches;
+#endif
 } SiftHeapProbe;
 
 extern void sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap);
 extern void sift_heap_probe_end(SiftHeapProbe *pr);
-
-/* No version of the row the entry at tid names is live or in progress: the delete of it, with the transaction that ended its last version (none when every snapshot sees it ended) */
-extern bool sift_heap_probe_gone(SiftHeapProbe *pr, uint64 tid, SiftPendDelRec *rec);
+extern void sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, SiftHeapProbeDead record, void *arg);
+extern void sift_heap_probe_flush(SiftHeapProbe *pr, SiftHeapProbeDead record, void *arg);
 
 #endif							/* SIFT_COL_F2_HEAP_PROBE_H */

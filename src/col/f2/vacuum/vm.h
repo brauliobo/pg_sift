@@ -62,7 +62,12 @@ extern bool sift_vm_dirty_overlaps(const SiftVmDirtySet *ds, BlockNumber lo, Blo
 extern bool sift_vm_dirty_overlaps_bloom(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumber hi, uint64 bloom);
 
 #ifndef SIFT_S49_STANDALONE
+#include "access/visibilitymapdefs.h"
+#include "storage/bufpage.h"
 #include "utils/rel.h"
+
+#define SIFT_VM_MAPSIZE (BLCKSZ - MAXALIGN(SizeOfPageHeaderData))
+#define SIFT_VM_BLOCKS_PER_PAGE ((BlockNumber) (SIFT_VM_MAPSIZE * 8 / BITS_PER_HEAPBLOCK))
 
 /* The set of the heap the vacuum is of; the set that skips nothing for a relation of another access method or a concurrent build's validation (report_progress) */
 extern void sift_vm_dirty_build(SiftVmDirtySet *ds, Relation heap, bool validating);
