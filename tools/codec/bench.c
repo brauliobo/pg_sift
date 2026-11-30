@@ -10,9 +10,9 @@
 #include "../../src/bm25/bitmap/bitmap.h"
 #include "../../src/core/cmp.h"
 #include "baselines.h"
+#include "core/testrng.h"
 #ifdef HAVE_ROARING
 #include "roaring.h"
-#include "core/testrng.h"
 #endif
 
 static double now(void)

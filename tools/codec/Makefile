@@ -1,7 +1,7 @@
 # Standalone codec harness.  Build: nice make -j4; tests: make test; data: make data
 include ../../test/common/rules.mk
 CFLAGS  ?= -O2 -g
-CFLAGS  += -std=gnu11 -ffp-contract=off -Wall -Wextra -Wno-unused-function $(SIFT_INC) $(SIFT_TEST_INC) -I$(PGINC)
+CFLAGS  += -std=gnu11 -ffp-contract=off -Wall -Wextra -Wno-unused-function $(SIFT_INC) $(SIFT_TEST_INC) -isystem $(PGINC) $(PGCPPFLAGS)
 CFLAGS_cpushim = -DSIFT_CPUSHIM_DETECT_ONLY -DSIFT_CPUSHIM_NO_SIFT_K
 LIB      = $(SRC)/bm25/bitmap/bitmap.c $(SRC)/bm25/blob.c $(SRC)/bm25/bitmap/scalar.c $(SRC)/bm25/bitmap/avx2.c $(SRC)/bm25/bitmap/avx512.c $(SRC)/bm25/bitmap/neon.c
 HDR      = $(SRC)/bm25/bitmap/bitmap.h $(SRC)/bm25/bitmap/int.h $(SRC)/bm25/bitmap/kern.h

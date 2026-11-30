@@ -187,7 +187,7 @@ subtest 'a pass that could remove nothing is not asked for until the old transac
 
 # sift.maintenance_wal_rate: the worker sleeps whenever it is ahead of the rate, so a pass cannot take less than its WAL needs
 subtest 'the pass keeps to a WAL rate' => sub {
-	my $big = knob('SIFT_DEFRAG_WAL_ROWS', 100000, 50000);
+	my $big = knob('SIFT_DEFRAG_WAL_ROWS', 100000, 100000);
 	$node->safe_psql('postgres', "DROP TABLE IF EXISTS w; CREATE TABLE w (id int, v bigint, t text) USING sift_table WITH (autovacuum_enabled = false); SELECT sift.table_set_option('w', 'write_buffer_limit', '2048kB')");
 	$node->safe_psql('postgres', "INSERT INTO w SELECT g, g * 3, 'text ' || md5(g::text) FROM generate_series(1, $big) g; VACUUM w");
 	defrag('w', 'off');

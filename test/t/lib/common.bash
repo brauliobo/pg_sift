@@ -15,7 +15,7 @@ set -uo pipefail
 export LC_ALL=C
 TAP_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TAP_SCRIPTS=$TAP_LIB/../../../scripts
-. "$TAP_SCRIPTS/leakcheck.sh"
+. "$TAP_SCRIPTS/mem/leakcheck.sh"
 
 # timeout SECONDS COMMAND on a host without timeout(1) (macOS before 26)
 command -v timeout >/dev/null || timeout() { local s=$1; shift; perl -e 'alarm shift; exec @ARGV' "$s" "$@"; }
@@ -53,7 +53,7 @@ tap_script_id() {
 	id=${path%.sh}
 	[[ $id =~ ^[A-Za-z0-9_]{1,32}$ ]] && { echo "$id"; return; }
 	id=${id//[^A-Za-z0-9_]/_}
-	echo "${id:0:23}_$(printf %s "$path" | "$TAP_SCRIPTS/sha256.sh" | cut -c1-8)"
+	echo "${id:0:23}_$(printf %s "$path" | "$TAP_SCRIPTS/build/sha256.sh" | cut -c1-8)"
 }
 POOL_SCRIPT=$(tap_script_id "$0")
 POOL_SOCK=${SIFT_TMP}/sock POOL_LOG=${SIFT_TMP}/postgres.log POOL_DATA=${SIFT_TMP}/data
