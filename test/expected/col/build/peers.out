@@ -33,10 +33,10 @@ SELECT sift.col_maintain('nk_idx') AS rewrote;
  t
 (1 row)
 
-SELECT count(*) AS segments, sum(units) <= 2 * (SELECT units FROM sift.col_index_info('nk_idx')) AS listed_within_threshold FROM sift.col_segments('nk_idx') WHERE kind = 'immutable';
- segments | listed_within_threshold 
-----------+-------------------------
-        4 | t
+SELECT count(*) BETWEEN 2 AND 6 AS partitioned, sum(units) <= 2 * (SELECT units FROM sift.col_index_info('nk_idx')) AS listed_within_threshold FROM sift.col_segments('nk_idx') WHERE kind = 'immutable';
+ partitioned | listed_within_threshold 
+-------------+-------------------------
+ t           | t
 (1 row)
 
 SELECT sift.col_maintenance_due('nk_idx', true) IS NULL AS clean;

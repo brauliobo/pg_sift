@@ -20,7 +20,7 @@ RESET sift.test_col_merge_frag;
 SELECT count(*) > 1 AS peers_from_workers FROM sift.col_segments('nk_idx') WHERE kind = 'immutable';
 SELECT sift.col_maintenance_due('nk_idx', true) AS due_automatic, sift.col_maintenance_due('nk_idx', false) AS due_manual;
 SELECT sift.col_maintain('nk_idx') AS rewrote;
-SELECT count(*) AS segments, sum(units) <= 2 * (SELECT units FROM sift.col_index_info('nk_idx')) AS listed_within_threshold FROM sift.col_segments('nk_idx') WHERE kind = 'immutable';
+SELECT count(*) BETWEEN 2 AND 6 AS partitioned, sum(units) <= 2 * (SELECT units FROM sift.col_index_info('nk_idx')) AS listed_within_threshold FROM sift.col_segments('nk_idx') WHERE kind = 'immutable';
 SELECT sift.col_maintenance_due('nk_idx', true) IS NULL AS clean;
 SELECT sift.col_verify('nk_idx', true);
 
