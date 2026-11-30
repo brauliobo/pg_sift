@@ -187,10 +187,13 @@ if [[ $MODE == --selftest ]]; then
 		done
 	fi
 	if st_on spread; then
-		# the jobs that build older releases are all in the first shard (the workflow caches those builds for each shard), in every tier and layout
-		for lay in quick:3 quick:4; do
-			bad_pin=$(for k in 2 3; do plan_of "${lay%:*}" 18 $k/${lay#*:}; awk '$1 ~ /^tap-shell-(compat\/matrix|compat\/old_lib_refusal|table\/replica_mixed|compat\/pg_upgrade\/)/ {print $1}' <<<"$PLAN_OUT"; done)
-			[[ -z $bad_pin ]] || { echo "FAIL: the ${lay%:*} tier cut in ${lay#*:} shards puts jobs that build older releases outside the first shard: $bad_pin"; bad=1; }
+		for ns in 3 4; do
+			out=$(env SIFT_CI_PG_MAJOR=18 SIFT_CI_SHARD=all/$ns "$0" --plan quick)
+			[[ $(awk '$2 ~ /^tap-shell-(compat\/pg_upgrade\/basic|col\/f2\/pg_upgrade)$/ {print $1}' <<<"$out" | sort -u | wc -l) == 1 ]] ||
+				{ echo "FAIL: the previous-major upgrade jobs do not share a shard"; bad=1; }
+			counts=$(awk -v n="$ns" '$2 ~ /^tap-(shell-)?compat\// {count[$1]++} END {for (k=1;k<=n;k++) print count[k]+0}' <<<"$out" | sort -n)
+			lo=$(head -1 <<<"$counts"); hi=$(tail -1 <<<"$counts")
+			(( lo > 0 && hi - lo <= 1 )) || { echo "FAIL: the compatibility jobs are unevenly spread across $ns shards"; bad=1; }
 		done
 	fi
 	if st_on shards-quick; then
@@ -229,9 +232,18 @@ if [[ $MODE == --selftest ]]; then
 		[[ -z $(env SIFT_CI_PG_MAJOR=18 "$0" --plan quick | awk '$1 == "fast-gate-release"') ]] || { echo "FAIL: the plan queues the fast gate on the release library with no staged one"; bad=1; }
 		[[ -z $(env SIFT_CI_PG_MAJOR=17 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick | awk '$1 ~ /^fast-gate/') ]] || { echo "FAIL: the plan on PostgreSQL 17 queues a fast gate (it needs extension_control_path)"; bad=1; }
 		out=$(env SIFT_CI_PG_MAJOR=18 SIFT_CI_ASSERT=1 SIFT_CI_AFFECTED="$ASSERT_JOBS" SIFT_CI_SHARD=all/2 SIFT_LANES=4 "$0" --plan quick)
-		[[ $(awk '$2 == "fast-gate-assert"' <<<"$out") == "2 fast-gate-assert fast-gate after "*"--format f2 --assert"* ]] || {
-			echo "FAIL: the assertion fast gate must run after the pool on shard 2/2"; bad=1
+		[[ $(awk '$2 == "fast-gate-assert" {print $4}' <<<"$out") == pool ]] || {
+			echo "FAIL: the assertion fast gate must run once in the pool"; bad=1
 		}
+		out=$(env SIFT_FORMAT=1 SIFT_CI_PG_MAJOR=18 "$0" --plan quick)
+		[[ $(awk '$1 == "compat-f1-fast-gate"' <<<"$out") == *'--skip-shapes'* ]] ||
+			{ echo "FAIL: Format 1 repeats both standalone shape suites"; bad=1; }
+		out=$(env SIFT_FORMAT=1 SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS="$COMPAT_F1_JOBS" "$0" --plan quick)
+		[[ $out != *'--skip-shapes'* ]] || { echo "FAIL: the isolated Format 1 fast gate omits its shape suites"; bad=1; }
+		out=$(env SIFT_CI_PG_MAJOR=18 "$0" --plan quick)
+		[[ $(awk '$1 ~ /^plan-gate(-table)?$/ {n++} END {print n}' <<<"$out") == 2 &&
+		   $out == *'--lane stock\,stock-4t\,tuned --runs 0'* && $out == *'--table --lane stock\,tuned --runs 0'* ]] ||
+			{ echo "FAIL: the two plan gate jobs must cover all five lanes"; bad=1; }
 		[[ $(env SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS="$COMPAT_F1_JOBS" "$0" --plan quick | awk '{ printf "%s ", $1 }' | grep -o 'compat-f1-fast-gate' | wc -l) == 1 ]] || { echo "FAIL: the Format 1 lane (COMPAT_F1_JOBS) has not the fast gate once"; bad=1; }
 		[[ -z $(env SIFT_FORMAT=1 SIFT_CI_PG_MAJOR=18 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick | awk '$1 ~ /^(fast-gate-(release|assert)|perf-gate-)/') ]] || { echo "FAIL: the Format 1.0 plan queues the fast gate on the release library or its canaries"; bad=1; }
 		# a released extension script is never edited (an install upgraded in place would miss the change): new objects go into the next version's scripts
@@ -385,7 +397,7 @@ if [[ $MODE == --selftest ]]; then
 			want=(coverage hardened tap-col/f2/wal tap-shell-compat/pg_upgrade/basic tap-shell-compat/matrix release-library-regress)
 			for j in "${want[@]}"; do has_job "$j" "$f2" || { echo "FAIL: formats: the Format 2.0 $m plan lacks $j"; bad=1; }; done
 			for t in col/f2/am table/f2/parity; do grep -qE " $t( |\$)" <<<"$f2" || { echo "FAIL: formats: the Format 2.0 $m plan runs no regression test $t"; bad=1; }; done
-			for j in coverage plan-gate plan-gate-tuned plan-gate-table plan-gate-table-tuned difftest-col difftest-col-tbl difftest-fuzz difftest-fuzz-tbl difftest-txn soak-col isolation tap-bm25/crash tap-bm25/standby tap-shell-bm25/store/crash; do
+			for j in coverage plan-gate plan-gate-table difftest-col difftest-col-tbl difftest-fuzz difftest-fuzz-tbl difftest-txn soak-col isolation tap-bm25/crash tap-bm25/standby tap-shell-bm25/store/crash; do
 				has_job "$j" "$f1" || { echo "FAIL: formats: the Format 1.0 $m plan lacks $j"; bad=1; }
 			done
 			grep -qE '^installcheck-batch1 ' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan has no regression batch"; bad=1; }
@@ -425,7 +437,7 @@ if [[ $MODE == --selftest ]]; then
 			(( empty == 0 )) || { echo "FAIL: formats: $empty of the $n shards of the quick plan of Format $fmt on $fl have no job"; bad=1; }
 			(( hi * 100 <= lo * 115 )) || { echo "FAIL: formats: the $n shards of the quick plan of Format $fmt on $fl are unbalanced by the weights (heaviest $hi s, lightest $lo s)"; bad=1; }
 		done
-		# only the shard of PostgreSQL 18 on x86 that holds the jobs that build older releases reads the history of the tags
+		# Fetch tag history on each shard that builds an older release.
 		# history WANT FAILURE FORMAT FLAVOUR SHARD [MODE JOBS]: `--history` of that shard, side by side with the others, must say WANT
 		history_of() { env SIFT_FORMAT="$1" SIFT_CI_JOBS="${5:-}" SIFT_CI_PG_MAJOR="${2/arm/18}" FLAVOUR="$2" SIFT_CI_SHARD="$3" "$0" --history "${4:-quick}"; }
 		hists=() pids=()
@@ -434,8 +446,14 @@ if [[ $MODE == --selftest ]]; then
 			history no "the compatibility entry of ${spec%%:*} reads the history of the tags" 2 "${spec%%:*}" 1/1 quick "${spec#*:}"
 		done
 		for k in 1 2 3; do history no "shard $k/3 of the Format 1.0 run reads the history of the tags" 1 18 $k/3; done
-		history yes "shard 1/4 of the Format 2.0 run, which holds the jobs that build older releases, does not read the history of the tags" 2 18 1/4
-		for k in 2 3 4; do history no "shard $k/4 of the Format 2.0 run reads the history of the tags" 2 18 $k/4; done
+		history no "the untagged upgrade fetches release history" 2 18 1/1 quick '^tap-shell-compat/pg_upgrade/basic$'
+		for k in 1 2 3 4; do
+			plan_of quick 18 "$k/4"
+			if [[ $PLAN_OUT == *'tap-shell-compat/old_lib_refusal '* || $PLAN_OUT == *'tap-shell-compat/matrix '* ||
+			      $PLAN_OUT == *'tap-shell-compat/pg_upgrade/v3'* ]]; then
+				history yes "shard $k/4 builds a tagged release but does not fetch its history" 2 18 "$k/4"
+			fi
+		done
 		wait "${pids[@]}"
 		for i in "${!hists[@]}"; do
 			[[ $(<"$ST/hist.$i") == "${hists[i]%%	*}" ]] || { echo "FAIL: formats: ${hists[i]#*	}"; bad=1; }

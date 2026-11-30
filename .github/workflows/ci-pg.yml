@@ -181,6 +181,13 @@ jobs:
         run: |
           echo "toolchain=$(scripts/ci.sh --toolchain)" >> "$GITHUB_OUTPUT"
           echo "history=$(scripts/ci.sh --history)" >> "$GITHUB_OUTPUT"
+          plan=$(scripts/ci.sh --plan)
+          if grep -qE '^tap-shell-(compat/pg_upgrade/[^ ]+|col/f2/pg_upgrade|col/track/revouch) ' <<<"$plan"; then
+            echo "previous=yes" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -qE '^tap-shell-(compat/pg_upgrade/basic|col/f2/pg_upgrade) ' <<<"$plan"; then
+            echo "previous-testing=yes" >> "$GITHUB_OUTPUT"
+          fi
 
       # The compatibility tests build released libraries from their tags
       - name: History and tags
@@ -249,44 +256,53 @@ jobs:
           for a in "$RUNNER_TEMP"/bin-archive/*/sift-bin.tar.zst; do zstd -dc "$a" | tar -C "$RUNNER_TEMP/bin" -xf -; done
           ls "$RUNNER_TEMP/bin"
 
-      # test/t/compat/pg_upgrade/basic.sh upgrades from the major before the server's when its binaries are in /usr/lib/postgresql/N-1 (17 to 18, 18 to 19) and builds
-      # pg_sift for it, so it needs the server and its headers. Only the entries whose share of the queue has the job install them; a major PGDG lacks
-      # is a warning, and the test then upgrades within one major
       - name: Install the previous PostgreSQL major (pg_upgrade)
-        if: ${{ matrix.pg > 17 }}
+        id: previous
+        if: ${{ matrix.pg > 17 && steps.needs.outputs.previous == 'yes' }}
         timeout-minutes: 10
         run: |
-          plan=$(scripts/ci.sh --plan)
-          grep -q '^tap-shell-compat/pg_upgrade/basic ' <<<"$plan" || { echo "no pg_upgrade job in this entry"; exit 0; }
           prev=$(( ${{ matrix.pg }} - 1 ))
-          scripts/apt-install.sh postgresql-$prev postgresql-server-dev-$prev ||
-            echo "::warning::PostgreSQL $prev is not available from PGDG: pg_upgrade runs within one major"
+          if scripts/apt-install.sh postgresql-$prev postgresql-server-dev-$prev; then
+            cfg=/usr/lib/postgresql/$prev/bin/pg_config
+            echo "abi=$("$cfg" --version --configure | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::PostgreSQL $prev is unavailable: pg_upgrade runs within one major"
+          fi
+
+      - name: Cache the previous-major testing build
+        if: ${{ steps.previous.outputs.abi != '' && steps.needs.outputs.previous-testing == 'yes' }}
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/sift/upgrade/*-testing
+          key: upgrade-testing-${{ runner.os }}-${{ runner.arch }}-pg${{ matrix.pg }}-${{ steps.previous.outputs.abi }}-${{ github.sha }}
 
       # PostgreSQL 17 has no extension_control_path: the tests install sift into the server's own directories
       - name: Install into the server (PostgreSQL 17)
         if: ${{ matrix.pg == 17 }}
         run: echo "SIFT_SUDO=sudo env PATH=$PATH" >> "$GITHUB_ENV"
 
-      # the older releases the compatibility tests build (tags do not move; about 70 CPU seconds each, seven of them); only the shard that holds those tests restores them. PostgreSQL 17 cannot
-      # hold two builds, and no release builds on 19 (scripts/old-lib-check.sh). A root is by commit (scripts/old-lib-check.sh), so what an earlier cache holds stays valid: the key follows
-      # the compiler and the tags (a release adds a library), the tests that build them change it too, and the shard of the same key prefix restores the
-      # last cache and builds only what it lacks. The cache is saved after a failed run as well: the builds are the cost, not the tests
+      # Each shard saves the released roots it used. A changed shard assignment can still restore a seed
+      # from any shard of the same server and compiler.
       - name: Key of the older releases
         id: oldlib
         if: ${{ steps.needs.outputs.history == 'yes' }}
         run: |
-          prefix="old-lib-$RUNNER_OS-$RUNNER_ARCH-pg${{ matrix.pg }}-gcc$(gcc -dumpfullversion)-shard${{ matrix.shard }}-"
+          prefix="old-lib-$RUNNER_OS-$RUNNER_ARCH-pg${{ matrix.pg }}-gcc$(gcc -dumpfullversion)-"
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix$(git tag --list 'v*' | sha256sum | cut -c1-12)-${{ hashFiles('scripts/old-lib-check.sh', 'test/t/compat/**/*.sh', 'test/t/lib/compat.bash') }}" >> "$GITHUB_OUTPUT"
+          echo "key=${prefix}shard${{ matrix.shard }}-$(git tag --list 'v*' | sha256sum | cut -c1-12)-${{ hashFiles('scripts/old-lib-check.sh', 'test/t/compat/**/*.sh', 'test/t/lib/compat.bash') }}" >> "$GITHUB_OUTPUT"
 
       - name: Cache the older releases
         id: oldlib-cache
         if: ${{ steps.needs.outputs.history == 'yes' }}
         uses: actions/cache/restore@v5
         with:
-          path: ~/.cache/sift/old-lib/*/root
+          path: |
+            ~/.cache/sift/old-lib/*/root
+            ~/.cache/sift/upgrade/*-release
           key: ${{ steps.oldlib.outputs.key }}
-          restore-keys: ${{ steps.oldlib.outputs.prefix }}
+          restore-keys: |
+            ${{ steps.oldlib.outputs.prefix }}shard${{ matrix.shard }}-
+            ${{ steps.oldlib.outputs.prefix }}
 
       # the last stage of make check is the leak gate (scripts/leakcheck.sh): leak warnings, crashes and sanitizer
       # reports in the server logs of every suite, and the cluster checks recorded at each shutdown
@@ -300,6 +316,15 @@ jobs:
           SIFT_CI_STATS: 1
           # a job that hangs is stopped with the end of its log after 15 minutes (scripts/ci/config.sh): the limit of the workflow ends the whole shard, and its logs are lost; the exhaustive fault matrix (`only`) takes longer
           CI_JOB_TIMEOUT: ${{ matrix.long && '3600' || '' }}
+
+      - name: Keep the older releases
+        if: ${{ !cancelled() && steps.needs.outputs.history == 'yes' && steps.oldlib-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.cache/sift/old-lib/*/root
+            ~/.cache/sift/upgrade/*-release
+          key: ${{ steps.oldlib.outputs.key }}
 
       - name: Keep the logs of a failed run
         if: failure() || cancelled()

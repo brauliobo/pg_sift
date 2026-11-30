@@ -23,11 +23,14 @@ slope_shards() { local k; for (( k = 1; k <= SLOPE_SHARDS; k++ )); do job "tap-s
 fast_gate_jobs() {
 	(( PG_MAJOR >= 18 )) || return 0
 	[[ -z ${SIFT_PREBUILT_RELEASE:-} ]] || job fast-gate-release fast-gate 0 "$S/fast-gate.sh" --format release --root "$SIFT_PREBUILT_RELEASE"
-	job compat-f1-fast-gate fast-gate 0 "$S/fast-gate.sh" --format f1
-	if [[ -n ${SIFT_CI_ASSERT:-} || ${SIFT_CI_JOBS:-} == *assert* ]] && kept fast-gate-assert; then
-		queue fast-gate-assert fast-gate 0 "$S/fast-gate.sh" --format f2 --assert
-		J_AFTER['fast-gate-assert']=last
+	local f1_args=()
+	if [[ $FORMAT == 1 ]] && kept shapes-matrix && kept shapes-surface; then f1_args+=(--skip-shapes); fi
+	job compat-f1-fast-gate fast-gate 0 "$S/fast-gate.sh" --format f1 "${f1_args[@]}"
+	if [[ -n ${SIFT_CI_ASSERT:-} || ${SIFT_CI_JOBS:-} == *assert* ]]; then
+		job fast-gate-assert fast-gate 0 "$S/fast-gate.sh" --format f2 --assert
+		W_PLAN[fast-gate-assert]=452  # run 46488554401, on the assertions server
 	fi
+	EST_MB[fast-gate-assert]=600 EST_MB[fast-gate-release]=600
 }
 # the black-box canaries of scripts/perf/gate.py on the staged release library, a job for each area of scripts/areas.tsv (a change runs the jobs of the areas it is mapped to, the
 # core and the build run the smoke set). They need PostgreSQL 18 (extension_control_path) and the staged release library: a local run has none and queues none, `scripts/perf-select.py --run gate` runs them there
@@ -75,7 +78,7 @@ release_library_jobs() {
 	tests=$(release_library_tests)
 	while read -r load names; do
 		queue "release-library-regress-$((++i))" release-library-regress 0 "$S/release-library-check.sh" $names
-		batch_weight "$load"; W_BATCH["release-library-regress-$i"]=$(( BATCH_W + RELEASE_BATCH_OVERHEAD ))
+		batch_weight "$load"; W_PLAN["release-library-regress-$i"]=$(( BATCH_W + RELEASE_BATCH_OVERHEAD ))
 	done < <(REGRESS_BATCH_SECS=$(regress_part_secs $RELEASE_BATCHES $tests) regress_pack $tests)
 }
 release_library_jobs
@@ -95,11 +98,8 @@ job difftest-col-selftest difftest-col-selftest 1 "$S/coldiff.sh" --selftest --f
 # each lane at 30000 rows, the size whose bands the plan and the ratios are recorded at. The second pass at 250000 rows (the bands of the ratio that falls with the rows) and the ranking at 250,000 rows
 # (6 minutes a lane, and a skip without perf) are not run in CI: scripts/plangate.sh --rows 250000 runs them by hand
 job coverage coverage 1 "$S/coverage.sh" --check
-job plan-gate plan-gate 1 "$S/plangate.sh" --runs 0
-job plan-gate-tuned plan-gate-tuned 1 "$S/plangate.sh" --lane tuned --runs 0
-job plan-gate-table plan-gate-table 1 "$S/plangate.sh" --table --runs 0
-job plan-gate-table-tuned plan-gate-table-tuned 1 "$S/plangate.sh" --table --lane tuned --runs 0
-job plan-gate-4t plan-gate-4t 1 "$S/plangate.sh" --lane stock-4t --runs 0
+job plan-gate plan-gate 1 "$S/plangate.sh" --lane stock,stock-4t,tuned --runs 0
+job plan-gate-table plan-gate-table 1 "$S/plangate.sh" --table --lane stock,tuned --runs 0
 perf_gate_jobs
 fast_gate_jobs
 # two seeds of each fuzzer (and the seeds of its fixed findings: 18 of txn_fuzz, 9, 10 and 34 of its shapes); the ASan run (SANITIZE=1, assert.yml) runs one seed of each

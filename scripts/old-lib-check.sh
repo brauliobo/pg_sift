@@ -36,12 +36,14 @@
 #                                                       committed load and a rolled back one), this tree reads them as it reads its own and VACUUM
 #                                                       freezes and drops them
 #
+# cycles runs points, gorder and keyed together; scopes runs scope and twohop together. Each case has its own database.
 # Prints PASS / FAIL / SKIP lines (test/t/compat/old_lib_refusal.sh turns them into TAP); exit 0 when all pass, 1 on a FAIL, 77 when there is nothing
 # to run (no older release in the repository, an older release than 3.2.0 on a CPU other than x86-64, PostgreSQL 17, which has no extension_control_path to hold two builds, PostgreSQL 19, which no release builds on, or no testing build).
 #
 # SIFT_OLD_REF (default v3.0.1; the library of the tree with the 3.1 write path is the one under test), SIFT_OLD_SRC (a source tree of
-# the older release instead of the archive), SIFT_OLD_PATCH (a patch applied to the archive, built and cached apart), SIFT_OLD_DIR (where it is built, default ~/.cache/sift/old-lib/<commit>), SIFT_TMP (scratch, default under /dev/shm) and SIFT_PORT as
+# the older release instead of the archive), SIFT_OLD_PATCH (a patch applied to the archive, built and cached apart), SIFT_OLD_DIR (one build directory), SIFT_OLD_CACHE (parent of directories named by revision, default ~/.cache/sift/old-lib), SIFT_TMP (scratch, default under /dev/shm) and SIFT_PORT as
 # for scripts/pgtest.sh (`run`), ROWS (rows of a table, default 40000), KEEP=1 (keep the cluster of `run`).
+((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 set -uo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -74,7 +76,7 @@ build() {
 	fi
 	[[ -z ${SIFT_OLD_PATCH:-} ]] || rev=$rev-$("$REPO/scripts/sha256.sh" "$SIFT_OLD_PATCH" | cut -c1-8)
 	[[ $(pg_config --configure) != *--enable-cassert* ]] || rev=$rev-assert
-	dir=${SIFT_OLD_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/old-lib/$rev}
+	dir=${SIFT_OLD_DIR:-${SIFT_OLD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/old-lib}/$rev}
 	if [[ ! -f $dir/root/.flavor ]]; then
 		mkdir -p "$dir/src"
 		# the tests that need the same older release start together on two lanes: the second waits for the build of the first
@@ -88,7 +90,7 @@ build() {
 			# CPATH and LIBRARY_PATH carry the directories of pg_config's flags to a release whose Makefile does not (lz4 and zstd of Homebrew): else it is built
 			# without them and cannot read the chunks this tree writes
 			( cd "$dir/src" && CPATH=$(pg_config --cppflags | tr ' ' '\n' | sed -n 's/^-I//p' | paste -sd: -) LIBRARY_PATH=$(pg_config --ldflags | tr ' ' '\n' | sed -n 's/^-L//p' | paste -sd: -) \
-				SIFT_TMP=$dir SIFT_ROOT=$dir/root SIFT_PORT=56100 SIFT_TESTING= SIFT_FORMAT=2 SANITIZE= scripts/pgtest.sh install >"$dir/build.log" 2>&1 ) ||
+				SIFT_TMP=$dir SIFT_ROOT=$dir/root SIFT_PORT=56100 SIFT_TESTING= SIFT_FORMAT=2 SANITIZE= env -u SIFT_PREBUILT_ROOT scripts/pgtest.sh install >"$dir/build.log" 2>&1 ) ||
 				{ tail -20 "$dir/build.log" >&2; echo "FAIL building $OLD_REF" >&2; exit 1; }
 		fi
 		exec 9>&-
@@ -128,6 +130,16 @@ old_start() {
 	opts="-c port=$port -c listen_addresses='' -c unix_socket_directories='$sock' -c 'extension_control_path=$share:\$system' -c 'dynamic_library_path=$lib:\$libdir'"
 	pg_ctl -D "$data" -l "$log" -o "$opts" -w -t 120 start >/dev/null 2>&1 || { tail -20 "$log" >&2; return 1; }
 	OLD_PSQL=(psql -X -At -q -h "$sock" -p "$port" -U postgres -d postgres -v ON_ERROR_STOP=1)
+}
+
+stop_old() { pg_ctl -D "$SIFT_TMP/data" -m fast -w stop >/dev/null 2>&1; }
+
+prepare_cluster() {
+	export SIFT_TMP=${SIFT_TMP:-$([[ -d /dev/shm ]] && echo /dev/shm || echo "${TMPDIR:-/tmp}")/sift-old-lib-$1}
+	export SIFT_PORT=${SIFT_PORT:-$2}
+	[[ -f ${SIFT_ROOT:-$SIFT_TMP/root}/.flavor ]] || "$PG" install >/dev/null 2>&1 ||
+		{ echo "FAIL building the tree under test" >&2; exit 1; }
+	[[ -n ${KEEP:-} ]] || trap '"$PG" destroy >/dev/null 2>&1' EXIT
 }
 
 check() { # DATADIR PORT SOCKDIR
@@ -236,55 +248,76 @@ upgrade() {
 # and a promotion that put a segment of column format $CY_NEW beside the older ones, a merge that writes only it, the refusal of the older library, and its reading after a REINDEX at the setting 14.
 # CY_NAME names the cluster, CY_SETUP (an array of statements) makes the table and the index $CY_IDX of the older library, which writes column format $CY_OLDMIN or more and below $CY_NEW;
 # CY_WHAT says what is read; CY_INSERT is the statement that adds rows
-cycle() {
-	local root log new_md5 old_md5 s file before
+cycle_suite() {
+	local root phase test log
+	local -A CYCLE_ANSWER=() CYCLE_FILE=() CYCLE_HASH=()
 	OLD_REF=${SIFT_OLD_REF:-v3.6.0}
-	export SIFT_TMP=${SIFT_TMP:-$([[ -d /dev/shm ]] && echo /dev/shm || echo "${TMPDIR:-/tmp}")/sift-old-lib-$CY_NAME}
-	export SIFT_PORT=${SIFT_PORT:-56140}
 	root=$(build) || exit $?
-	[[ -f ${SIFT_ROOT:-$SIFT_TMP/root}/.flavor ]] || "$PG" install >/dev/null 2>&1 || { echo "FAIL building the tree under test" >&2; exit 1; }
-	[[ -n ${KEEP:-} ]] || trap '"$PG" destroy >/dev/null 2>&1' EXIT
-	"$PG" start >/dev/null && "$PG" stop >/dev/null || { echo "FAIL starting the cluster" >&2; exit 1; }
-	log=$SIFT_TMP/old-lib-$CY_NAME.log
-	old_start "$root" "$SIFT_TMP/data" "$SIFT_PORT" "$SIFT_TMP/sock" "$log" || { fail "the server with the older library starts"; return; }
-	for s in "CREATE EXTENSION pg_sift" "${CY_SETUP[@]}"; do
-		"${OLD_PSQL[@]}" -c "$s" >/dev/null || { fail "the older library writes the index"; pg_ctl -D "$SIFT_TMP/data" -m immediate stop >/dev/null 2>&1; return; }
+	prepare_cluster "cycle-$1" 56140
+	log=$SIFT_TMP/old-lib-cycle.log
+	"$PG" start >/dev/null || { fail "starting the cluster"; return; }
+	for test; do "$PG" psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "CREATE DATABASE $test" || exit 1; done
+	"$PG" stop >/dev/null || { fail "the cluster stops cleanly"; return; }
+	for phase in write merge refuse reindex read; do
+		case $phase in
+			merge|reindex) "$PG" start >/dev/null || { fail "the current server starts ($phase)"; return; } ;;
+			*) old_start "$root" "$SIFT_TMP/data" "$SIFT_PORT" "$SIFT_TMP/sock" "$log" ||
+				{ fail "the older server starts ($phase)"; return; } ;;
+		esac
+		for test; do "$test" "$phase" || return; done
+		case $phase in
+			merge|reindex) "$PG" stop >/dev/null || { fail "the current server stops ($phase)"; return; } ;;
+			*) stop_old || { fail "the older server stops ($phase)"; return; } ;;
+		esac
+		case $phase in
+			merge) for test; do CYCLE_HASH[$test]=$("$REPO/scripts/sha256.sh" "${CYCLE_FILE[$test]}"); done ;;
+			refuse) for test; do "$test" unchanged; done ;;
+		esac
 	done
-	old_md5=$("${OLD_PSQL[@]}" "${CY_FAST[@]/#/-c}" -c "$CY_SQL" | tail -1)
-	[[ $("${OLD_PSQL[@]}" -c "SELECT min(format) >= $CY_OLDMIN AND max(format) < $CY_NEW FROM sift.col_segments('$CY_IDX') WHERE kind = 'immutable'") == t ]] &&
-		pass "the older library wrote column format $CY_OLDMIN or more, below $CY_NEW" || fail "the older library wrote column format $CY_OLDMIN or more, below $CY_NEW"
-	pg_ctl -D "$SIFT_TMP/data" -m fast -w stop >/dev/null 2>&1 || { fail "the older server stops cleanly"; return; }
-	"$PG" start >/dev/null || { fail "the cluster of this tree starts on the files of the older library"; return; }
-	psql_new() { "$PG" psql -X -qAt -d postgres "$@" 2>&1; }
-	new_md5=$(psql_new "${CY_FAST[@]/#/-c}" -c "$CY_SQL" | tail -1)
-	[[ $new_md5 == "$old_md5" ]] && pass "this tree reads the $CY_WHAT of the older library with its answers" || fail "this tree reads the $CY_WHAT of the older library (got [$new_md5], want [$old_md5])"
-	[[ $(psql_new "${CY_HEAP[@]/#/-c}" -c "$CY_SQL" | tail -1) == "$old_md5" ]] && pass "... and with the heap's" || fail "... and with the heap's"
-	[[ $(psql_new -c "SELECT count(*) FROM (SELECT sift.col_verify('$CY_IDX', true)) z") == 1 ]] && pass "sift.col_verify finds the tables sound" || fail "sift.col_verify finds the tables sound"
-	psql_new -c "$CY_INSERT" -c "SELECT sift.col_promote('$CY_IDX'::regclass)" >/dev/null
-	[[ $(psql_new -c "SELECT min(format) < $CY_NEW AND max(format) >= $CY_NEW FROM sift.col_segments('$CY_IDX') WHERE kind = 'immutable'") == t ]] &&
-		pass "a new segment is column format $CY_NEW or more beside the older one" || fail "a new segment is column format $CY_NEW or more beside the older one"
-	new_md5=$(psql_new "${CY_FAST[@]/#/-c}" -c "$CY_SQL" | tail -1)
-	old_md5=$(psql_new "${CY_HEAP[@]/#/-c}" -c "$CY_SQL" | tail -1)
-	[[ $new_md5 == "$old_md5" ]] && pass "both layouts answer as the heap" || fail "both layouts answer as the heap (got [$new_md5], want [$old_md5])"
-	psql_new -c "SELECT sift.col_merge('$CY_IDX'::regclass, true)" >/dev/null
-	[[ $(psql_new -c "SELECT min(format) = max(format) AND max(format) >= $CY_NEW FROM sift.col_segments('$CY_IDX') WHERE kind = 'immutable'") == t ]] && pass "a merge writes column format $CY_NEW or more, one for all its segments" || fail "a merge writes column format $CY_NEW or more, one for all its segments"
-	[[ $(psql_new -c "SELECT count(*) FROM (SELECT sift.col_verify('$CY_IDX', true)) z") == 1 ]] && pass "sift.col_verify finds the merged tables sound" || fail "sift.col_verify finds the merged tables sound"
-	new_md5=$(psql_new "${CY_FAST[@]/#/-c}" -c "$CY_SQL" | tail -1)
-	[[ $new_md5 == "$old_md5" ]] && pass "the merged index answers as the heap" || fail "the merged index answers as the heap"
-	file=$SIFT_TMP/data/$(psql_new -c "SELECT pg_relation_filepath('$CY_IDX')")
-	"$PG" stop >/dev/null || { fail "the cluster of this tree stops cleanly"; return; }
-	before=$("$REPO/scripts/sha256.sh" "$file")
-	old_start "$root" "$SIFT_TMP/data" "$SIFT_PORT" "$SIFT_TMP/sock" "$log" || { fail "the server with the older library starts again"; return; }
-	expect_corrupted "the older library reports the metapage of this tree, longer than it knows, as corrupted (its length check runs before its format check), not column format $CY_NEW" "$CY_REFUSED"
-	expect_corrupted "... as it does for VACUUM" "VACUUM"
-	pg_ctl -D "$SIFT_TMP/data" -m fast -w stop >/dev/null 2>&1
-	[[ $("$REPO/scripts/sha256.sh" "$file") == "$before" ]] && pass "... and it writes nothing to the index file" || fail "... and it writes nothing to the index file"
-	"$PG" start >/dev/null || { fail "the cluster of this tree starts again"; return; }
-	psql_new -c "SET sift.test_col_format_minor = 14" -c "REINDEX INDEX $CY_IDX" >/dev/null
-	"$PG" stop >/dev/null
-	old_start "$root" "$SIFT_TMP/data" "$SIFT_PORT" "$SIFT_TMP/sock" "$log" || { fail "the server with the older library starts after the REINDEX"; return; }
-	expect_rows "the older library reads the index again after REINDEX at the setting 14, with the answers of the heap" "$(printf '%s; ' "${CY_FAST[@]}")$CY_SQL" "$old_md5"
-	pg_ctl -D "$SIFT_TMP/data" -m fast -w stop >/dev/null 2>&1
+}
+
+cycle() {
+	local -a OLD_PSQL=("${OLD_PSQL[@]}" -d "$CY_NAME")
+	local old_md5=${CYCLE_ANSWER[$CY_NAME]:-} file=${CYCLE_FILE[$CY_NAME]:-} before=${CYCLE_HASH[$CY_NAME]:-} new_md5 s
+	psql_new() { "$PG" psql -X -qAt -d "$CY_NAME" "$@" 2>&1; }
+	case $1 in
+		write)
+			for s in "CREATE EXTENSION pg_sift" "${CY_SETUP[@]}"; do
+				"${OLD_PSQL[@]}" -c "$s" >/dev/null || { fail "the older library writes the index"; return 1; }
+			done
+			old_md5=$("${OLD_PSQL[@]}" "${CY_FAST[@]/#/-c}" -c "$CY_SQL" | tail -1)
+			[[ $("${OLD_PSQL[@]}" -c "SELECT min(format) >= $CY_OLDMIN AND max(format) < $CY_NEW FROM sift.col_segments('$CY_IDX') WHERE kind = 'immutable'") == t ]] &&
+				pass "the older library wrote column format $CY_OLDMIN or more, below $CY_NEW" || fail "the older library wrote column format $CY_OLDMIN or more, below $CY_NEW"
+			CYCLE_ANSWER[$CY_NAME]=$old_md5 ;;
+		merge)
+			new_md5=$(psql_new "${CY_FAST[@]/#/-c}" -c "$CY_SQL" | tail -1)
+			[[ $new_md5 == "$old_md5" ]] && pass "this tree reads the $CY_WHAT of the older library with its answers" || fail "this tree reads the $CY_WHAT of the older library (got [$new_md5], want [$old_md5])"
+			[[ $(psql_new "${CY_HEAP[@]/#/-c}" -c "$CY_SQL" | tail -1) == "$old_md5" ]] && pass "... and with the heap's" || fail "... and with the heap's"
+			[[ $(psql_new -c "SELECT count(*) FROM (SELECT sift.col_verify('$CY_IDX', true)) z") == 1 ]] && pass "sift.col_verify finds the tables sound" || fail "sift.col_verify finds the tables sound"
+			psql_new -c "$CY_INSERT" -c "SELECT sift.col_promote('$CY_IDX'::regclass)" >/dev/null
+			[[ $(psql_new -c "SELECT min(format) < $CY_NEW AND max(format) >= $CY_NEW FROM sift.col_segments('$CY_IDX') WHERE kind = 'immutable'") == t ]] &&
+				pass "a new segment is column format $CY_NEW or more beside the older one" || fail "a new segment is column format $CY_NEW or more beside the older one"
+			new_md5=$(psql_new "${CY_FAST[@]/#/-c}" -c "$CY_SQL" | tail -1)
+			old_md5=$(psql_new "${CY_HEAP[@]/#/-c}" -c "$CY_SQL" | tail -1)
+			[[ $new_md5 == "$old_md5" ]] && pass "both layouts answer as the heap" || fail "both layouts answer as the heap (got [$new_md5], want [$old_md5])"
+			psql_new -c "SELECT sift.col_merge('$CY_IDX'::regclass, true)" >/dev/null
+			[[ $(psql_new -c "SELECT min(format) = max(format) AND max(format) >= $CY_NEW FROM sift.col_segments('$CY_IDX') WHERE kind = 'immutable'") == t ]] && pass "a merge writes column format $CY_NEW or more, one for all its segments" || fail "a merge writes column format $CY_NEW or more, one for all its segments"
+			[[ $(psql_new -c "SELECT count(*) FROM (SELECT sift.col_verify('$CY_IDX', true)) z") == 1 ]] && pass "sift.col_verify finds the merged tables sound" || fail "sift.col_verify finds the merged tables sound"
+			new_md5=$(psql_new "${CY_FAST[@]/#/-c}" -c "$CY_SQL" | tail -1)
+			[[ $new_md5 == "$old_md5" ]] && pass "the merged index answers as the heap" || fail "the merged index answers as the heap"
+			file=$SIFT_TMP/data/$(psql_new -c "SELECT pg_relation_filepath('$CY_IDX')")
+			CYCLE_ANSWER[$CY_NAME]=$old_md5 CYCLE_FILE[$CY_NAME]=$file ;;
+		refuse)
+			expect_corrupted "the older library reports the metapage of this tree, longer than it knows, as corrupted (its length check runs before its format check), not column format $CY_NEW" "$CY_REFUSED"
+			expect_corrupted "... as it does for VACUUM" "VACUUM" ;;
+		unchanged)
+			[[ $("$REPO/scripts/sha256.sh" "$file") == "$before" ]] && pass "... and it writes nothing to the index file" || fail "... and it writes nothing to the index file" ;;
+		reindex)
+			psql_new -c "SET sift.test_col_format_minor = 14" -c "REINDEX INDEX $CY_IDX" >/dev/null ;;
+		read)
+			expect_rows "the older library reads the index again after REINDEX at the setting 14, with the answers of the heap" "$(printf '%s; ' "${CY_FAST[@]}")$CY_SQL" "$old_md5" ;;
+	esac
+	return 0
 }
 
 # the point directories of the older library (a power of two of slots)
@@ -298,7 +331,7 @@ points() {
 	CY_HEAP=("SET enable_indexscan = off" "SET enable_bitmapscan = off" "SET sift.enable_col_scan = off")
 	CY_INSERT="INSERT INTO pk SELECT g, (g * 7919) % 100003, 's' || (g * 31) % 6000 FROM generate_series(60001, 90000) g"
 	CY_REFUSED="SET enable_seqscan = off; SELECT count(*) FROM pk WHERE k = 777"
-	cycle
+	cycle "$1"
 }
 
 # the units of a key-cut index of the older library (the chunk table after the directory)
@@ -311,7 +344,7 @@ keyed() {
 	CY_HEAP=("SET sift.enable_agg = off")
 	CY_INSERT="ALTER INDEX kk_i SET (point_tid_columns = 'off'); INSERT INTO kk SELECT g, g % 60, (g * 31) % 1000 FROM generate_series(90001, 130000) g"
 	CY_REFUSED="SET sift.agg_force = on; SELECT count(*) FROM kk WHERE tenant = 7"
-	cycle
+	cycle "$1"
 }
 
 # the global orders of the older library (u32 addresses of 9 bits) beside the packed addresses of this tree (column format 38; an integer point directory, no dictionary searched in place, which is 39)
@@ -325,7 +358,7 @@ gorder() {
 	CY_HEAP=("SET enable_indexscan = off" "SET enable_bitmapscan = off" "SET sift.enable_col_scan = off")
 	CY_INSERT="INSERT INTO go SELECT g, (g * 7919) % 100003, timestamp '2025-01-01' + ((g::bigint * 104729) % 5000000) * interval '1 second' FROM generate_series(60001, 90000) g"
 	CY_REFUSED="SET enable_seqscan = off; SELECT count(*) FROM go WHERE k = 777"
-	cycle
+	cycle "$1"
 }
 
 # the plain index of the older library, read by this tree; an index with INCLUDE columns of this tree, refused by the older library
@@ -372,11 +405,31 @@ include() {
 }
 
 # the scope index (column format 45; a scope of two paths: 49): the older library must refuse it, and read what has no scope
-scope() {
-	local root log want mode=${1:-scope} fmt decl setup
+scope_suite() {
+	local root mode log
+	local -A SCOPE_ANSWER=()
 	OLD_REF=${SIFT_OLD_REF:-v4.3.0}
-	export SIFT_TMP=${SIFT_TMP:-$([[ -d /dev/shm ]] && echo /dev/shm || echo "${TMPDIR:-/tmp}")/sift-old-lib-$mode}
-	export SIFT_PORT=${SIFT_PORT:-56146}
+	root=$(build) || exit $?
+	prepare_cluster "scope-$1" 56146
+	log=$SIFT_TMP/old-lib-scope.log
+	"$PG" start >/dev/null || { fail "starting the cluster"; return; }
+	for mode; do
+		"$PG" psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "CREATE DATABASE $mode" || exit 1
+		scope "$mode" write || return
+	done
+	"$PG" stop >/dev/null || { fail "the current server stops"; return; }
+	old_start "$root" "$SIFT_TMP/data" "$SIFT_PORT" "$SIFT_TMP/sock" "$log" ||
+		{ fail "the server with the older library starts"; return; }
+	for mode; do scope "$mode" read; done
+	stop_old || fail "the older server stops"
+	for mode; do
+		if grep -qE 'TRAP|terminated by signal|PANIC' "$log"; then fail "no crash in the log of the older server"; else pass "no crash in the log of the older server"; fi
+	done
+}
+
+scope() {
+	local want mode=$1 fmt decl setup
+	local -a OLD_PSQL=("${OLD_PSQL[@]}" -d "$mode")
 	if [[ $mode == twohop ]]; then
 		fmt=$(colfmt TWOHOP)
 		decl='tenant_id: dim_a_id -> grants(dim_a_id, tenant_id) | grants(group_id, tenant_id) via memberships(group_id, dim_a_id)'
@@ -394,29 +447,27 @@ scope() {
 			-c "INSERT INTO tenant_scope SELECT m, 1 + (m * 7 + j) % 9 FROM generate_series(1, 200) m, generate_series(0, 2) j WHERE j < m % 4"
 			-c "CREATE INDEX tenant_scope_journal ON tenant_scope USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid')")
 	fi
-	root=$(build) || exit $?
-	[[ -f ${SIFT_ROOT:-$SIFT_TMP/root}/.flavor ]] || "$PG" install >/dev/null 2>&1 || { echo "FAIL building the tree under test" >&2; exit 1; }
-	[[ -n ${KEEP:-} ]] || trap '"$PG" destroy >/dev/null 2>&1' EXIT
-	log=$SIFT_TMP/old-lib-scope.log
-	psql_new() { "$PG" psql -X -qAt -d postgres "$@" 2>&1; }
+	psql_new() { "$PG" psql -X -qAt -d "$mode" "$@" 2>&1; }
 	local q="SELECT count(*) || ':' || sum(v) FROM events" qp="SELECT count(*) || ':' || sum(v) FROM events_plain"
-	"$PG" start >/dev/null || { echo "FAIL starting the cluster" >&2; exit 1; }
-	psql_new -c "CREATE EXTENSION pg_sift" "${setup[@]}" \
-		-c "CREATE TABLE events (id int PRIMARY KEY, dim_a_id int, created_at timestamptz, v int)" \
-		-c "INSERT INTO events SELECT i, 1 + i % 210, timestamptz '2026-01-01' + i * interval '1 minute', i % 10 FROM generate_series(1, 20000) i" \
-		-c "CREATE TABLE events_plain AS SELECT * FROM events" \
-		-c "CREATE INDEX scope_ix ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = '$decl')" \
-		-c "CREATE INDEX plain_ix ON events_plain USING sift_col (id, dim_a_id, created_at, v)" -c "VACUUM (FREEZE, ANALYZE) events, events_plain" >/dev/null ||
-		{ fail "this tree writes the indexes"; "$PG" stop >/dev/null; return; }
-	want=$(psql_new -c "SET sift.enable_agg = off" -c "$q" | tail -1)
-	[[ $(psql_new -c "SELECT max(format) FROM sift.col_segments('scope_ix') WHERE kind = 'immutable'") == "$fmt" && \
-		$(psql_new -c "SELECT max(format) < $fmt FROM sift.col_segments('plain_ix') WHERE kind = 'immutable'") == t ]] &&
-		pass "this tree writes column format $fmt for the index with a scope and an older one for the index without" ||
-		fail "this tree writes column format $fmt for the index with a scope and an older one for the index without"
-	# the older library has not the functions of the event triggers of 5.0 and would fail every CREATE INDEX and DROP INDEX (docs/UPGRADING.md, `trigger`)
-	psql_new -c "$TRIGGERS_OFF" >/dev/null
-	"$PG" stop >/dev/null || { fail "the cluster of this tree stops cleanly"; return; }
-	old_start "$root" "$SIFT_TMP/data" "$SIFT_PORT" "$SIFT_TMP/sock" "$log" || { fail "the server with the older library starts"; return; }
+	if [[ $2 == write ]]; then
+		psql_new -c "CREATE EXTENSION pg_sift" "${setup[@]}" \
+			-c "CREATE TABLE events (id int PRIMARY KEY, dim_a_id int, created_at timestamptz, v int)" \
+			-c "INSERT INTO events SELECT i, 1 + i % 210, timestamptz '2026-01-01' + i * interval '1 minute', i % 10 FROM generate_series(1, 20000) i" \
+			-c "CREATE TABLE events_plain AS SELECT * FROM events" \
+			-c "CREATE INDEX scope_ix ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = '$decl')" \
+			-c "CREATE INDEX plain_ix ON events_plain USING sift_col (id, dim_a_id, created_at, v)" -c "VACUUM (FREEZE, ANALYZE) events, events_plain" >/dev/null ||
+			{ fail "this tree writes the indexes"; return 1; }
+		want=$(psql_new -c "SET sift.enable_agg = off" -c "$q" | tail -1)
+		[[ $(psql_new -c "SELECT max(format) FROM sift.col_segments('scope_ix') WHERE kind = 'immutable'") == "$fmt" && \
+			$(psql_new -c "SELECT max(format) < $fmt FROM sift.col_segments('plain_ix') WHERE kind = 'immutable'") == t ]] &&
+			pass "this tree writes column format $fmt for the index with a scope and an older one for the index without" ||
+			fail "this tree writes column format $fmt for the index with a scope and an older one for the index without"
+		# the older library has not the functions of the event triggers of 5.0 and would fail every CREATE INDEX and DROP INDEX (docs/UPGRADING.md, `trigger`)
+		psql_new -c "$TRIGGERS_OFF" >/dev/null
+		SCOPE_ANSWER[$mode]=$want
+		return 0
+	fi
+	want=${SCOPE_ANSWER[$mode]}
 	FORMAT_ERROR="column format 1\\.$fmt"
 	expect_refused "the older library refuses the index with a scope with the format error" "SET sift.agg_force = on; SET sift.enable_agg = on; SELECT count(*) FROM events WHERE v = 3"
 	[[ $ERR == *'Use a newer pg_sift'* ]] && pass "... and the standard hint" || fail "... and the standard hint (got [$ERR])"
@@ -427,8 +478,6 @@ scope() {
 	expect_rows "... and reads the table as this tree does" "SET sift.enable_agg = off; $q" "$want"
 	"${OLD_PSQL[@]}" -c "CREATE INDEX scope_ix ON events USING sift_col (id, dim_a_id, created_at, v)" >/dev/null && pass "... and makes an index without a scope in its place" || fail "... and makes an index without a scope in its place"
 	expect_rows "that index answers as the heap" "SET sift.agg_force = on; $q" "$want"
-	pg_ctl -D "$SIFT_TMP/data" -m fast -w stop >/dev/null 2>&1
-	if grep -qE 'TRAP|terminated by signal|PANIC' "$log"; then fail "no crash in the log of the older server"; else pass "no crash in the log of the older server"; fi
 }
 
 # The three formats 5.1 writes that 5.0 reads as something else or not at all: the log holds deletion records (the first record stamps it with column format minor 52, which the log read refuses), a buffer
@@ -703,14 +752,15 @@ case ${1:-} in
 	check) shift; check "$@"; exit $FAILED ;;
 	run) run; exit $FAILED ;;
 	upgrade) upgrade; exit $FAILED ;;
-	points) points; exit $FAILED ;;
-	keyed) keyed; exit $FAILED ;;
-	gorder) gorder; exit $FAILED ;;
+	points) cycle_suite "$1"; exit $FAILED ;;
+	keyed) cycle_suite "$1"; exit $FAILED ;;
+	gorder) cycle_suite "$1"; exit $FAILED ;;
 	include) include; exit $FAILED ;;
 	track) track; exit $FAILED ;;
 	present) present; exit $FAILED ;;
-	scope) scope; exit $FAILED ;;
-	twohop) scope twohop; exit $FAILED ;;
+	cycles) cycle_suite points gorder keyed; exit $FAILED ;;
+	scope|twohop) scope_suite "$1"; exit $FAILED ;;
+	scopes) scope_suite scope twohop; exit $FAILED ;;
 	minors51) minors51; exit $FAILED ;;
 	meta) meta; exit $FAILED ;;
 	*) sed -n '2,12p' "$0"; exit 2 ;;

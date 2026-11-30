@@ -88,7 +88,7 @@ installcheck() { local t; for t in "$@"; do job "installcheck-$t" installcheck 1
 # failure is cut in halves to name the test). A VACUUM, a sift_table or a sift_col index is no reason to run alone: the clusters have no autovacuum, a test ends its backends
 # before the next one starts, and what a test leaves behind is a failure the run names. The tests do not run side by side in one pg_regress schedule: each creates the
 # extension, which one database holds once, and they share the names of their tables; the lanes of the pool run the batches side by side, each in a database of its own.
-# installcheck_batches TEST...: the solo tests as jobs, the others packed in batches (regress_pack); W_BATCH holds the lane seconds each batch is expected to take
+# installcheck_batches TEST...: the solo tests as jobs, the others packed in batches (regress_pack); W_PLAN holds the lane seconds each batch is expected to take
 installcheck_batches() {
 	local i=0 t load names b sel=()
 	for t in "$@"; do
@@ -98,11 +98,10 @@ installcheck_batches() {
 		if regress_solo "$t"; then installcheck "$t"; else sel+=("$t"); fi
 	done
 	(( ${#sel[@]} )) || return 0
-	[[ -z ${SIFT_CI_ASSERT:-} ]] || REGRESS_BATCH_SECS=$(regress_lane_secs "${sel[@]}")
 	while read -r load names; do
 		read -ra b <<<"$names"
 		job "installcheck-batch$((++i))" installcheck 1 "$S/pgtest.sh" regress "${b[@]}"
-		batch_weight "$load"; W_BATCH[installcheck-batch$i]=$BATCH_W
+		batch_weight "$load"; W_PLAN[installcheck-batch$i]=$BATCH_W
 		EST_MB[installcheck-batch$i]=${EST_MB[installcheck-batch$i]:-$BATCH_MB}
 	done < <(regress_pack "${sel[@]}")
 }

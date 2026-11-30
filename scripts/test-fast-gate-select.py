@@ -76,11 +76,14 @@ def table():
 
     harnesses = (('test/fuzz/txn/cli.py', ['txn_fuzz', 'txn_fuzz-table']), ('test/fuzz/shapes_matrix.py', ['shapes_matrix']), ('test/fuzz/surface_sweep.py', ['surface_sweep']),
                  ('test/fuzz/tbl_twin.py', ['tbl_twin_fuzz']), ('test/fuzz/bm25.py', ['bm25_fuzz']), ('test/fuzz/diff/cli.py', ['diff_fuzz', 'diff_fuzz-table']),
-                 ('scripts/coldiff.sh', ['coldiff', 'coldiff-table']), ('scripts/plangate.sh', ['plangate', 'plangate-table', 'plangate-4t']),
-                 ('test/plan/anything.sql', ['plangate', 'plangate-table', 'plangate-4t']), ('test/corpus/anything.sql', ['corpus', 'corpus-table']), ('scripts/corpus.sh', ['corpus', 'corpus-table']))
+                 ('scripts/coldiff.sh', ['coldiff', 'coldiff-table']), ('scripts/plangate.sh', ['plangate', 'plangate-table']),
+                 ('test/plan/anything.sql', ['plangate', 'plangate-table']), ('test/corpus/anything.sql', ['corpus', 'corpus-table']), ('scripts/corpus.sh', ['corpus', 'corpus-table']))
     for path, steps in harnesses:
         yield one(f'a harness edit runs itself, and only its stages: {path}', files(path),
                   lambda p, s=steps: p['areas'] == [] and sorted(p['steps'] + p['skipped']) == sorted(s))
+
+    yield one('the two column lanes share their fixtures', files('scripts/plangate.sh'),
+              lambda p: cmd(p, 'plangate', r'--lane stock,stock-4t\b'))
 
     yield one('a test/sql edit runs itself', files(REGRESS), lambda p: p['sql'] == ['agg/bucket'] and p['steps'] == ['regress'])
     yield one('an expected file edit runs its test', files('test/expected/agg/bucket.out'), lambda p: p['sql'] == ['agg/bucket'])

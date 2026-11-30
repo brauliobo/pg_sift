@@ -15,7 +15,7 @@
 #   lane 5   regress                   scripts/pgtest.sh regress TEST...: the test/sql files of the change, on Format 1 (--include-sql, or a test/sql file edited)
 #   every lane ends with the leak gate of its cluster (scripts/leakcheck.sh, run by pgtest.sh stop)
 #
-#   scripts/fast-gate.sh [--format f2|f1|release] [--diff BASE | --files PATH... | --area AREA[,AREA]] [--include-sql] [--assert] [--quick|--full] [--root DIR] [--keep] [--dry-run]
+#   scripts/fast-gate.sh [--format f2|f1|release] [--diff BASE | --files PATH... | --area AREA[,AREA]] [--include-sql] [--assert] [--quick|--full] [--root DIR] [--skip-shapes] [--keep] [--dry-run]
 #   scripts/fast-gate.sh --selftest
 #
 #   --format F     f2 (default): the testing library, every index and table Format 2.0; f1: the testing library, Format 1 indexes (the compat-f1 lane); release: the release library,
@@ -33,6 +33,7 @@
 #   --quick|--full the sizes of the stages: quick (default) one seed, the quick tiers; full the whole plan shapes, the full tiers, four seeds
 #   --root DIR     a root a build staged (scripts/ci-build.sh, with its .flavor). Default: SIFT_PREBUILT_ROOT, SIFT_PREBUILT_RELEASE for release, SIFT_ROOT when its flavor fits,
 #                  else the tree is built and installed (scripts/pgtest.sh install; a developer's incremental build)
+#   --skip-shapes  omit the two shape suites when CI schedules them on the same library and format
 #   --keep         keeps the scratch directory, which holds the log of each step (a failure keeps the logs of $WORK/out, not the clusters, the builds or the tree)
 #   --dry-run      prints the paths, the areas, the regression tests, the lanes and the commands and runs none of them (no PostgreSQL, a tenth of a second)
 #
@@ -48,7 +49,7 @@ usage() { awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "$0"; }
 AREAS="star clickbench coexist jsonb col table bm25 gpu sql smoke all"
 BAD='TRAP: |detected write past chunk end|problem in alloc set|could not find block containing chunk|pfree called with invalid pointer|invalid memory alloc request|missing lock for relation'
 
-FORMAT=f2 TIER=quick AREA='' ASSERT='' ROOT_ARG='' KEEP='' DRY='' SELFTEST='' SEL_BASE='' SEL_FILES='' INCLUDE_SQL=''
+FORMAT=f2 TIER=quick AREA='' ASSERT='' ROOT_ARG='' KEEP='' DRY='' SELFTEST='' SEL_BASE='' SEL_FILES='' INCLUDE_SQL='' SKIP_SHAPES=''
 PATHS=()
 parse() {
 	while (( $# )); do
@@ -62,6 +63,7 @@ parse() {
 			--quick) TIER=quick ;;
 			--full) TIER=full ;;
 			--root) ROOT_ARG=${2:-}; shift ;;
+			--skip-shapes) SKIP_SHAPES=1 ;;
 			--keep) KEEP=1 ;;
 			--dry-run) DRY=1 ;;
 			--selftest) SELFTEST=1 ;;
@@ -245,6 +247,12 @@ build_plan() {
 	S_NAME=() S_LANE=() S_CMD=() S_SKIP=()
 	route
 	resolve_sql
+	if [[ -n $SKIP_SHAPES ]]; then unset 'DEM[shapes_matrix]' 'DEM[surface_sweep]'; fi
+	local -a plan_lanes=()
+	if [[ -n ${DEM[plangate]-} && ${DEM[plangate:slice]} == "${DEM[plangate-4t:slice]-}" ]]; then
+		plan_lanes=(--lane stock,stock-4t)
+		unset 'DEM[plangate-4t]'
+	fi
 	if [[ -n ${DEM[corpus]-} ]]; then
 		only=${DEM[corpus:only]}
 		if [[ $only != ALL && $only == *'|'* ]] && ! supports_re '--only GLOB\[?\|' scripts/corpus.sh; then only=ALL; fi
@@ -252,7 +260,7 @@ build_plan() {
 		add_step corpus 1 scripts/corpus.sh - ${a[@]+"${a[@]}"}
 	fi
 	[[ -z ${DEM[corpus-table]-} ]] || add_step corpus-table 1 scripts/corpus.sh --table --table
-	[[ -z ${DEM[plangate]-} ]] || add_step plangate 1 scripts/plangate.sh - --runs 0 --slice "${DEM[plangate:slice]}"
+	[[ -z ${DEM[plangate]-} ]] || add_step plangate 1 scripts/plangate.sh - --runs 0 --slice "${DEM[plangate:slice]}" "${plan_lanes[@]}"
 	[[ -z ${DEM[plangate-table]-} ]] || add_step plangate-table 1 scripts/plangate.sh - --runs 0 --slice "${DEM[plangate-table:slice]}" --table
 	[[ -z ${DEM[plangate-4t]-} ]] || add_step plangate-4t 1 scripts/plangate.sh - --runs 0 --slice "${DEM[plangate-4t:slice]}" --lane stock-4t
 	[[ -z ${DEM[lifecycle]-} ]] || add_sql lifecycle 1
@@ -529,16 +537,18 @@ selftest() {
 	for fmt in f2 f1 release; do
 		out=$("$0" --dry-run --format "$fmt" 2>&1) || fail "--dry-run --format $fmt exits $?"
 		[[ $out == *"format=$fmt "* && $out == *'lane 1:'* && $out == *'lane 4:'* && $out == *'leakcheck'* ]] || fail "--dry-run --format $fmt misses the format, a lane or the leak gate: $out"
-		for s in corpus plangate plangate-4t lifecycle coldiff shapes_matrix surface_sweep txn_fuzz tbl_twin_fuzz; do [[ $out == *"  $s "* ]] || fail "--dry-run --format $fmt lists no step $s"; done
+		for s in corpus plangate lifecycle coldiff shapes_matrix surface_sweep txn_fuzz tbl_twin_fuzz; do [[ $out == *"  $s "* ]] || fail "--dry-run --format $fmt lists no step $s"; done
 	done
 	out=$("$0" --dry-run --format release); [[ $out == *'release library (SIFT_TESTING= empty)'* && $out == *'skipped:   -'* ]] || fail "release: no release library line, or a harness is skipped"
 	out=$("$0" --dry-run --format f2); [[ $out == *'test_create_format1 = off'* ]] || fail "f2 does not say sift.test_create_format1 = off"
 	out=$("$0" --dry-run --format f1); [[ $out == *'test_create_format1 = on'* ]] || fail "f1 does not say sift.test_create_format1 = on"
 	out=$("$0" --dry-run --format f2 --assert); [[ $out == *'assertions'* ]] || fail "--assert says nothing of assertions"
-	[[ $out == *'steps:     corpus corpus-table plangate plangate-table plangate-4t lifecycle coldiff coldiff-table surface_sweep shapes_matrix txn_fuzz txn_fuzz-table tbl_twin_fuzz'* &&
-	   $out == *'skipped:   -'* ]] || fail "--assert does not plan all quick steps without skips"
+	[[ $out == *'steps:     corpus corpus-table plangate plangate-table lifecycle coldiff coldiff-table surface_sweep shapes_matrix txn_fuzz txn_fuzz-table tbl_twin_fuzz'* &&
+	   $out == *'--lane stock,stock-4t'* && $out == *'skipped:   -'* ]] || fail "--assert does not plan all quick steps without skips"
 	[[ $(awk '/^lane / { lane=$2 } $1 == "shapes_matrix" || $1 == "txn_fuzz" || $1 == "surface_sweep" { print $1, lane }' <<<"$out") == \
 	   $'shapes_matrix 1:\ntxn_fuzz 3:\nsurface_sweep 4:' ]] || fail "--assert does not distribute the matrix, transaction fuzzer and surface sweep across lanes 1, 3 and 4"
+	out=$("$0" --dry-run --format f1 --skip-shapes)
+	[[ $out == *'lifecycle '* && $out != *' surface_sweep '* && $out != *' shapes_matrix '* ]] || fail "--skip-shapes omits only the standalone shape suites"
 	out=$("$0" --dry-run --area star,table); [[ $out == *'--slice star'* && $out == *'areas:     star table'* && $out == *'coldiff-table'* ]] || fail "--area star,table does not run the plan slice star and the table stages"
 	out=$("$0" --dry-run --full); [[ $out == *'--slice all'* && $out == *'--tier full'* ]] || fail "--full does not run every plan shape and the full tiers"
 	out=$("$0" --dry-run); [[ $out == *'areas:     all'* && $out == *'--slice smoke'* && $out == *'--tier quick'* ]] || fail "the default (--area all, --quick) does not run the smoke shapes and the quick tiers"

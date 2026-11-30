@@ -5,15 +5,9 @@
 # pool count against their shard before the pool is assigned, times the lanes of a hosted runner (AFTER_LANES: they run alone, every
 # second of theirs idles the other lanes). A shard queues its jobs heaviest first (heaviest_first): a lane that
 # takes a 6 minute job last ends the shard 6 minutes after the others.
-# The jobs that build older releases (the scripts of test/t that call build_old or scripts/old-lib-check.sh, and pg_upgrade) all go to the first shard: the workflow caches the built releases
-# for each shard, so a job that moved to another shard when the weights changed built them cold (compat_matrix 721 s and old_lib_refusal 525 s beside 190 and 79 warm, hosted run 42142749980)
-pinned() { # ID: whether the job is one of them. Every job that compiles is the first shard's, so that the others install nothing but the server
-	local n
-	! needs_toolchain "$1" || return 0
-	[[ -n ${OLDLIB_TESTS:-} ]] || OLDLIB_TESTS=" $(grep -rl --include='*.sh' -E 'build_old|old-lib-check' "$REPO/test/t" 2>/dev/null | sed "s|^$REPO/test/t/||; s|\.sh$||" | tr '\n' ' ')compat/pg_upgrade/basic "
-	for n in $OLDLIB_TESTS; do [[ $1 == "tap-shell-$n" || $1 == "tap-shell-${n}_"* ]] && return 0; done
-	return 1
-}
+# These jobs share the testing build for the previous major, including its cold build.
+shares_upgrade_build() { [[ $1 == @(tap-shell-compat/pg_upgrade/basic|tap-shell-col/f2/pg_upgrade) ]]; }
+COMPAT_SHARD_JOBS='^tap-(shell-)?compat/'
 # The CPU-bound jobs (the differential tests, the hardened build, the fuzzers, the release library run, the scaling slope) run 1.5 to 2 times their weight when several share the 4 cores of a
 # runner: in a hosted run the shard with four of them took 3568 lane seconds where its weights said 4600 and the shard with none 2082. They are spread first, to the shard with the fewest of them
 # (the lightest load breaks a tie), and the rest is cut by weight around them.
@@ -30,19 +24,34 @@ shard_loads() {
 		[[ $placement != */"$pool" ]] || k=$(( ${placement%/*} - 1 ))
 		weight_of "$id"; SHARD_OF[$id]=$k LOAD[k]=$(( LOAD[k] + WEIGHT * AFTER_LANES ))
 	done
-	for id in "${J_ID[@]}"; do [[ -v J_AFTER[$id] ]] || ! pinned "$id" || { weight_of "$id"; SHARD_OF[$id]=0 LOAD[0]=$(( LOAD[0] + WEIGHT )); }; done
-	local -a NHEAVY=()
-	for (( k = 0; k < pool; k++ )); do NHEAVY[k]=0; done
-	while read -r line; do
-		id=${line#* }; k=0
-		for (( i = 1; i < pool; i++ )); do (( NHEAVY[i] < NHEAVY[k] || (NHEAVY[i] == NHEAVY[k] && LOAD[i] < LOAD[k]) )) && k=$i; done
-		SHARD_OF[$id]=$k LOAD[k]=$(( LOAD[k] + ${line% *} )) NHEAVY[k]=$(( NHEAVY[k] + 1 ))
-	done < <(for id in "${J_ID[@]}"; do [[ -v J_AFTER[$id] ]] || pinned "$id" || [[ ! $id =~ $HEAVY_JOBS ]] || { weight_of "$id"; echo "$WEIGHT $id"; }; done | sort -s -k1,1nr)
+	for id in "${J_ID[@]}"; do
+		[[ ! -v SHARD_OF[$id] ]] && shares_upgrade_build "$id" || continue
+		weight_of "$id"; SHARD_OF[$id]=0 LOAD[0]=$(( LOAD[0] + WEIGHT ))
+	done
+	spread_jobs "$COMPAT_SHARD_JOBS"
+	spread_jobs "$HEAVY_JOBS"
+
 	while read -r line; do
 		id=${line#* }; k=0
 		for (( i = 1; i < pool; i++ )); do (( LOAD[i] < LOAD[k] )) && k=$i; done
 		SHARD_OF[$id]=$k LOAD[k]=$(( LOAD[k] + ${line% *} ))
-	done < <(for id in "${J_ID[@]}"; do [[ -v J_AFTER[$id] ]] || pinned "$id" || [[ $id =~ $HEAVY_JOBS ]] || { weight_of "$id"; echo "$WEIGHT $id"; }; done | sort -s -k1,1nr)
+	done < <(for id in "${J_ID[@]}"; do [[ -v SHARD_OF[$id] ]] || { weight_of "$id"; echo "$WEIGHT $id"; }; done | sort -s -k1,1nr)
+}
+spread_jobs() {
+	local re=$1 line id k i
+	local -a NHEAVY=()
+	for (( k = 0; k < pool; k++ )); do NHEAVY[k]=0; done
+	for id in "${!SHARD_OF[@]}"; do
+		[[ $id =~ $re && ! -v J_AFTER[$id] ]] || continue
+		k=${SHARD_OF[$id]}
+		NHEAVY[k]=$(( NHEAVY[k] + 1 ))
+	done
+
+	while read -r line; do
+		id=${line#* }; k=0
+		for (( i = 1; i < pool; i++ )); do (( NHEAVY[i] < NHEAVY[k] || (NHEAVY[i] == NHEAVY[k] && LOAD[i] < LOAD[k]) )) && k=$i; done
+		SHARD_OF[$id]=$k LOAD[k]=$(( LOAD[k] + ${line% *} )) NHEAVY[k]=$(( NHEAVY[k] + 1 ))
+	done < <(for id in "${J_ID[@]}"; do [[ -v SHARD_OF[$id] || ! $id =~ $re ]] || { weight_of "$id"; echo "$WEIGHT $id"; }; done | sort -s -k1,1nr)
 }
 # heaviest_first: J_ID by weight, ties in queue order
 heaviest_first() {
