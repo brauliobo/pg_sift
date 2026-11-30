@@ -1,8 +1,7 @@
 name: ci-pg
 
 # One (PostgreSQL major, architecture) entry of ci.yml, called once for each of them (`pg` there): its build stage and the test shards that install what it staged. The shards of an entry wait
-# for the build of that entry only, not for the slowest build of the run, and each flavor of the build stage (`builds`: the test library; the release library with the 8-page flavour of
-# scripts/scaling-gate.sh on 18 and later) has a runner of its own, so the flavors compile side by side.
+# for that entry's builds. The testing, release and 8-page flavors and the previous major's compiler cache have separate legs when the plan needs them.
 on:
   workflow_call:
     inputs:
@@ -30,8 +29,7 @@ permissions:
 
 jobs:
   # The build stage: the library flavors the test shards of this entry use, compiled once (scripts/ci-build.sh) into one archive for each leg. The shards
-  # install the staged roots and compile nothing, so a push builds each flavor once, not once for every shard of the entry. The entries with assertions build a server of their own
-  # and stay in the test job.
+  # install the staged roots so a push builds each flavor once for all shards of the entry.
   build:
     name: Build ${{ inputs.bin }} ${{ matrix.name }}
     runs-on: ${{ inputs.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
@@ -40,6 +38,9 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(inputs.builds) }}
+    env:
+      BUILD_PG: ${{ matrix.pg || inputs.pg }}
+      CACHE_FLAVOR: ${{ matrix.name == 'prev-pg' && 'testing' || matrix.name }}
     steps:
       - uses: actions/checkout@v6
 
@@ -49,61 +50,71 @@ jobs:
         run: |
           echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
           echo "APT_ARCHIVES=$HOME/apt-debs" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
 
       - name: Cache the apt packages
         uses: actions/cache@v5
         with:
           path: ~/apt-debs
-          key: apt-pg${{ inputs.pg }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}
+          key: apt-pg${{ env.BUILD_PG }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}
           restore-keys: |
-            apt-pg${{ inputs.pg }}-${{ runner.os }}-${{ runner.arch }}-
+            apt-pg${{ env.BUILD_PG }}-${{ runner.os }}-${{ runner.arch }}-
 
       - name: PGDG repository
         timeout-minutes: 5
         run: scripts/pgdg-repo.sh
 
-      - name: Install PostgreSQL ${{ inputs.pg }}
+      - name: Install PostgreSQL ${{ env.BUILD_PG }}
+        id: postgres
         timeout-minutes: 10
         run: |
-          scripts/apt-install.sh postgresql-${{ inputs.pg }} postgresql-server-dev-${{ inputs.pg }} liblz4-dev libzstd-dev libicu-dev ccache zstd lld
-          echo /usr/lib/postgresql/${{ inputs.pg }}/bin >> "$GITHUB_PATH"
+          if ! scripts/apt-install.sh "postgresql-$BUILD_PG" "postgresql-server-dev-$BUILD_PG" liblz4-dev libzstd-dev libicu-dev ccache zstd lld; then
+            [[ "${{ matrix.name }}" == prev-pg ]] || exit 1
+            echo "::warning::PostgreSQL $BUILD_PG is not available for pg_upgrade"
+            exit 0
+          fi
+          echo "/usr/lib/postgresql/$BUILD_PG/bin" >> "$GITHUB_PATH"
+          echo "available=true" >> "$GITHUB_OUTPUT"
 
       # a build whose lz4 or zstd header is missing stops with the error that names the switch (SIFT_NO_LZ4=1, SIFT_NO_ZSTD=1) and does not drop the codec
       - name: Codec probe
-        if: ${{ inputs.pg == 18 && matrix.name == 'testing' }}
+        if: ${{ steps.postgres.outputs.available == 'true' && inputs.pg == 18 && matrix.name == 'testing' }}
         run: scripts/check-codec-probe.sh
 
       # the compiler cache of the flavors of the leg. The key is the leg, the compiler and the sources the objects come from, so a commit that changes none of them (tests, docs, workflows) finds its cache
       # and saves nothing new, and any other restores the newest cache of the leg on the branch or on main and saves its own. Only this job saves it: the test shards never write a cache
       - name: Key of the compiler cache
         id: ccache
+        if: ${{ steps.postgres.outputs.available == 'true' }}
         run: |
-          prefix="ccache-pg${{ inputs.pg }}-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-${{ matrix.name }}-"
+          prefix="ccache-pg$BUILD_PG-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-$CACHE_FLAVOR-"
+          version=$(pg_config --version | cut -d' ' -f2)
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=${prefix}${{ hashFiles('src/**', 'Makefile', 'scripts/harden.mk') }}" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$version-${{ hashFiles('src/**', 'Makefile', 'scripts/harden.mk', 'scripts/ci-build.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Cache the compiler
         id: ccache-cache
+        if: ${{ steps.postgres.outputs.available == 'true' }}
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
           key: ${{ steps.ccache.outputs.key }}
           restore-keys: |
             ${{ steps.ccache.outputs.prefix }}
-            ccache-pg${{ inputs.pg }}-${{ runner.os }}-${{ runner.arch }}-
 
       # the flavors of the leg one after the other, each on every core, in one copy of the tree at a path that is the same in every run (the objects are keyed by content: scripts/ci-build.sh)
       - name: Build the flavors (${{ matrix.flavors }})
+        if: ${{ steps.postgres.outputs.available == 'true' && (matrix.name != 'prev-pg' || steps.ccache-cache.outputs.cache-hit != 'true') }}
         env:
           SIFT_SRC_DIR: ${{ runner.temp }}/sift-src
         run: scripts/ci-build.sh "$RUNNER_TEMP/bin" ${{ matrix.flavors }}
 
       - name: Compiler cache statistics
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.postgres.outputs.available == 'true' }}
         run: ccache -s
 
       - name: Keep the compiler cache
-        if: ${{ !cancelled() && steps.ccache-cache.outcome == 'success' && steps.ccache-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.ccache-cache.outcome == 'success' && steps.ccache-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v5
         with:
           path: ~/.cache/ccache
@@ -111,6 +122,7 @@ jobs:
 
       # compression-level 0: the archive is zstd already
       - name: Keep the staged flavors
+        if: ${{ matrix.name != 'prev-pg' }}
         uses: actions/upload-artifact@v6
         with:
           name: sift-bin-${{ inputs.bin }}-${{ matrix.name }}
@@ -163,8 +175,10 @@ jobs:
           {
             echo "SIFT_PREBUILT_ROOT=$RUNNER_TEMP/bin/root-testing"
             echo "SIFT_PREBUILT_RELEASE=$RUNNER_TEMP/bin/root-release"
-            echo "SIFT_SB_DIR=$RUNNER_TEMP/bin/root-sb8"
           } >> "$GITHUB_ENV"
+          if [[ "${{ contains(fromJSON(inputs.builds).*.name, 'sb8') }}" == true ]]; then
+            echo "SIFT_SB_DIR=$RUNNER_TEMP/bin/root-sb8" >> "$GITHUB_ENV"
+          fi
 
       # The scratch directory of the run (SIFT_CI_TMP): in RAM, which the 4 cores of a hosted runner use for the initdb, WAL and pg_regress files (a run is capped at CI_MAX_MB),
       # when /dev/shm has the room for it; a runner with less room uses the disk
@@ -182,8 +196,9 @@ jobs:
           echo "toolchain=$(scripts/ci.sh --toolchain)" >> "$GITHUB_OUTPUT"
           echo "history=$(scripts/ci.sh --history)" >> "$GITHUB_OUTPUT"
           plan=$(scripts/ci.sh --plan)
-          if grep -qE '^tap-shell-(compat/pg_upgrade/[^ ]+|col/f2/pg_upgrade|col/track/revouch) ' <<<"$plan"; then
-            echo "previous=yes" >> "$GITHUB_OUTPUT"
+          pg=${{ matrix.pg }}
+          if (( pg > 17 )) && grep -qE '^tap-shell-(compat/pg_upgrade/[^ ]+|col/f2/pg_upgrade|col/track/revouch) ' <<<"$plan"; then
+            echo "previous=$((pg - 1))" >> "$GITHUB_OUTPUT"
           fi
           if grep -qE '^tap-shell-(compat/pg_upgrade/basic|col/f2/pg_upgrade) ' <<<"$plan"; then
             echo "previous-testing=yes" >> "$GITHUB_OUTPUT"
@@ -230,8 +245,9 @@ jobs:
         if: ${{ steps.needs.outputs.toolchain == 'yes' }}
         run: |
           prefix="ccache-pg${{ matrix.pg }}-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-testing-"
+          version=$(pg_config --version | cut -d' ' -f2)
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=${prefix}${{ hashFiles('src/**', 'Makefile', 'scripts/harden.mk') }}" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$version-${{ hashFiles('src/**', 'Makefile', 'scripts/harden.mk', 'scripts/ci-build.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Cache the compiler
         if: ${{ steps.needs.outputs.toolchain == 'yes' }}
@@ -258,15 +274,17 @@ jobs:
 
       - name: Install the previous PostgreSQL major (pg_upgrade)
         id: previous
-        if: ${{ matrix.pg > 17 && steps.needs.outputs.previous == 'yes' }}
+        if: ${{ steps.needs.outputs.previous != '' }}
         timeout-minutes: 10
+        env:
+          PREVIOUS: ${{ steps.needs.outputs.previous }}
         run: |
-          prev=$(( ${{ matrix.pg }} - 1 ))
-          if scripts/apt-install.sh postgresql-$prev postgresql-server-dev-$prev; then
-            cfg=/usr/lib/postgresql/$prev/bin/pg_config
-            echo "abi=$("$cfg" --version --configure | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          if scripts/apt-install.sh postgresql-$PREVIOUS postgresql-server-dev-$PREVIOUS; then
+            bin=/usr/lib/postgresql/$PREVIOUS/bin
+            echo "SIFT_PG_OLD_BIN=$bin" >> "$GITHUB_ENV"
+            echo "abi=$("$bin/pg_config" --version --configure | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::PostgreSQL $prev is unavailable: pg_upgrade runs within one major"
+            echo "::warning::PostgreSQL $PREVIOUS is unavailable: pg_upgrade runs within one major"
           fi
 
       - name: Cache the previous-major testing build
@@ -275,6 +293,30 @@ jobs:
         with:
           path: ~/.cache/sift/upgrade/*-testing
           key: upgrade-testing-${{ runner.os }}-${{ runner.arch }}-pg${{ matrix.pg }}-${{ steps.previous.outputs.abi }}-${{ github.sha }}
+
+      - name: Key of the previous major compiler cache
+        id: prev-cache
+        if: ${{ steps.previous.outputs.abi != '' && steps.needs.outputs.previous-testing == 'yes' }}
+        env:
+          PREVIOUS: ${{ steps.needs.outputs.previous }}
+        run: |
+          prefix="ccache-pg$PREVIOUS-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-testing-"
+          version=$("$SIFT_PG_OLD_BIN/pg_config" --version | cut -d' ' -f2)
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$version-${{ hashFiles('src/**', 'Makefile', 'scripts/harden.mk', 'scripts/ci-build.sh') }}" >> "$GITHUB_OUTPUT"
+          {
+            echo "CCACHE_DIR=$HOME/.cache/ccache"
+            echo "CCACHE_NOHASHDIR=1"
+            echo "SIFT_FAST_DEBUG=1"
+          } >> "$GITHUB_ENV"
+
+      - name: Restore the previous major compiler cache
+        if: ${{ steps.prev-cache.outcome == 'success' }}
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.prev-cache.outputs.key }}
+          restore-keys: ${{ steps.prev-cache.outputs.prefix }}
 
       # PostgreSQL 17 has no extension_control_path: the tests install sift into the server's own directories
       - name: Install into the server (PostgreSQL 17)
@@ -289,7 +331,7 @@ jobs:
         run: |
           prefix="old-lib-$RUNNER_OS-$RUNNER_ARCH-pg${{ matrix.pg }}-gcc$(gcc -dumpfullversion)-"
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=${prefix}shard${{ matrix.shard }}-$(git tag --list 'v*' | sha256sum | cut -c1-12)-${{ hashFiles('scripts/old-lib-check.sh', 'test/t/compat/**/*.sh', 'test/t/lib/compat.bash') }}" >> "$GITHUB_OUTPUT"
+          echo "key=${prefix}shard${{ matrix.shard }}-$(git tag --list 'v*' | sha256sum | cut -c1-12)-${{ hashFiles('scripts/old-lib-check.sh', 'test/t/compat/**/*.sh', 'test/t/lib/compat.bash', 'scripts/old-lib-patches/**') }}" >> "$GITHUB_OUTPUT"
 
       - name: Cache the older releases
         id: oldlib-cache

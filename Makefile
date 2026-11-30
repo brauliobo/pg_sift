@@ -31,7 +31,8 @@ PG_CPPFLAGS = $(addprefix -I$(srcdir)/,$(SIFT_INCDIRS)) $(SIFT_FMV_CPPFLAGS)
 # an implicit declaration is an error: gcc 13 only warns, and a function taken to return int cuts a pointer to 32 bits (an include dropped from a file whose code is built only with assertions did that)
 SIFT_CCACHE ?= auto
 SIFT_USE_CCACHE := $(and $(filter-out 0,$(SIFT_CCACHE)),$(shell command -v ccache 2>/dev/null))
-SIFT_PREFIX_MAP = -ffile-prefix-map=$(abspath $(or $(srcdir),.))=. $(if $(SIFT_OUT),-ffile-prefix-map=$(SIFT_OUT)=build)
+export CCACHE_BASEDIR ?= $(CURDIR)
+SIFT_PREFIX_MAP = -ffile-prefix-map=$(abspath $(or $(srcdir),.))=.
 PG_CFLAGS = -O2 $(if $(filter-out 0,$(SIFT_FAST_DEBUG)),-g1,-g) $(SIFT_PREFIX_MAP) -ffp-contract=off -MMD -Wno-declaration-after-statement -Werror=implicit-function-declaration -pthread $(SIFT_BASE_ISA)
 SHLIB_LINK += -pthread
 # PGXS inherits -flto=auto from some distributions' pg_config: a link step that starts one job per core.
@@ -159,6 +160,7 @@ $(SIFT_OBJ)$(SRC)/col/dsmreg.o: $(SIFT_GEN)/core/code_id.h
 # the two files that include them look in the build directory first: a header another build left in src/core is never read
 ifneq ($(SIFT_OUT),)
 $(SIFT_OBJ)$(SRC)/core/handler.o $(SIFT_OBJ)$(SRC)/col/dsmreg.o: override CPPFLAGS := -I$(SIFT_GEN) $(CPPFLAGS)
+$(SIFT_OBJ)$(SRC)/core/handler.o $(SIFT_OBJ)$(SRC)/col/dsmreg.o: override CFLAGS += -ffile-prefix-map=$(SIFT_OUT)=build
 endif
 .PHONY: FORCE
 FORCE:
