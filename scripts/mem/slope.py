@@ -78,7 +78,7 @@ def script(sql):
     return out
 
 
-def prepare(sql, settings):
+def prepare(sql, settings=SETTINGS):
     """a session of its own that disconnects: what the next backend finds is what this one left in the database, not in its memory"""
     out = script(settings + sql)
     err = next((l for l in out.splitlines() if "ERROR" in l), None)
@@ -104,7 +104,7 @@ def num_of(out, tag):
     return int(next(l for l in out if l.startswith(tag + "|")).strip().split("|")[1])
 
 
-def measure_mb(setup, warm, op, settings):
+def measure_mb(setup, warm, op, settings=SETTINGS):
     """setup, then warm (`=`: op itself), in a session of its own, so that the server holds what it holds after those whatever ran before; then a new backend:
     SETTINGS, no transparent huge pages, what malloc can return, op; the peak anonymous memory above what it held before op, in MB. The backend samples its own memory
     (sift._test_rss_peak_start): a reader outside it takes its samples when the runner schedules it, and a statement of 20 ms may fall between two of them"""
