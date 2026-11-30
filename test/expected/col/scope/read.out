@@ -66,7 +66,7 @@ SELECT * FROM phase();
  n | same |     route      
 ---+------+----------------
  1 | t    | Stored summary
- 2 | t    | 
+ 2 | t    | Member scan
  3 | t    | Stored summary
  4 | t    | Member scan
  5 | t    | Stored summary
@@ -95,7 +95,7 @@ SELECT * FROM phase();
  n | same |     route      
 ---+------+----------------
  1 | t    | Stored summary
- 2 | t    | 
+ 2 | t    | Member scan
  3 | t    | Stored summary
  4 | t    | Member scan
  5 | t    | Stored summary
@@ -108,7 +108,7 @@ SELECT * FROM phase();
  n | same |     route      
 ---+------+----------------
  1 | t    | Stored summary
- 2 | t    | 
+ 2 | t    | Member scan
  3 | t    | Stored summary
  4 | t    | Member scan
  5 | t    | Stored summary
@@ -122,7 +122,7 @@ SELECT * FROM phase();
  n | same |     route      
 ---+------+----------------
  1 | t    | Stored summary
- 2 | t    | 
+ 2 | t    | Member scan
  3 | t    | Stored summary
  4 | t    | Member scan
  5 | t    | Stored summary
@@ -135,7 +135,7 @@ SELECT * FROM phase();
  n | same |     route      
 ---+------+----------------
  1 | t    | Stored summary
- 2 | t    | 
+ 2 | t    | Member scan
  3 | t    | Stored summary
  4 | t    | Member scan
  5 | t    | Stored summary
@@ -155,7 +155,7 @@ SELECT * FROM phase();
  n | same |     route      
 ---+------+----------------
  1 | t    | Stored summary
- 2 | t    | 
+ 2 | t    | Member scan
  3 | t    | Stored summary
  4 | t    | Member scan
  5 | t    | Stored summary
@@ -174,7 +174,7 @@ SELECT * FROM phase();
  n | same |     route      
 ---+------+----------------
  1 | t    | Stored summary
- 2 | t    | 
+ 2 | t    | Member scan
  3 | t    | Stored summary
  4 | t    | Member scan
  5 | t    | Stored summary
@@ -192,7 +192,7 @@ SELECT * FROM phase();
  n | same |     route      
 ---+------+----------------
  1 | t    | Stored summary
- 2 | t    | 
+ 2 | t    | Member scan
  3 | t    | Stored summary
  4 | t    | Member scan
  5 | t    | Stored summary
@@ -226,12 +226,12 @@ SELECT n, r.same, r.route
 FROM (VALUES (1, 1), (2, 77), (3, 150), (4, 151)) k(n, t),
 	LATERAL scope_run('SELECT count(*), sum(id), max(created_at) FROM small_events e JOIN small_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = ' || k.t) r
 ORDER BY n;
- n | same | route 
----+------+-------
- 1 | t    | 
- 2 | t    | 
- 3 | t    | 
- 4 | t    | 
+ n | same |    route    
+---+------+-------------
+ 1 | t    | Join
+ 2 | t    | Join
+ 3 | t    | Join
+ 4 | t    | Member scan
 (4 rows)
 
 -- the journal of the scope relation names the members of the pairs deleted and added (docs/COL-CONNECT.md "The rule"; col_scope_maint and col_scope_patch have the refill and the other shapes)
@@ -241,7 +241,7 @@ SELECT * FROM phase();
  n | same |     route      
 ---+------+----------------
  1 | t    | Stored summary
- 2 | t    | 
+ 2 | t    | Member scan
  3 | t    | Stored summary
  4 | t    | Member scan
  5 | t    | Stored summary

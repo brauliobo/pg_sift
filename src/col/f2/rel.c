@@ -5,6 +5,7 @@
 
 #include "access/htup_details.h"
 #include "catalog/pg_type_d.h"
+#include "utils/builtins.h"
 #include "utils/jsonb.h"
 
 #include "col/f2/f2.h"
@@ -67,6 +68,30 @@ key_leaf(Relation index, const SiftColSchema *s, const char *name)
 	}
 	ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid key_order option \"%s\": column \"%s\" is not a column of the index", name, name)));
 	pg_unreachable();
+}
+
+const char *
+sift_f2_scope_key_order(Relation index, const SiftColRel *r)
+{
+	const SiftColDef *defs = r->schema->cols;
+	const SiftColDef *member;
+	int			att,
+				time;
+	const char *lead;
+
+	if (r->nscope == 0)
+		return NULL;
+	att = defs[r->scope_leaf[0]].attno;
+	if (index->rd_index->indkey.values[att - 1] <= 0 || r->nleaves[att] == 0)
+		return NULL;
+	member = &defs[r->first[att]];
+	if (member->path[0] != '\0' || !key_type(index, member))
+		return NULL;
+	lead = quote_identifier(member->name);
+	time = sift_scope_time_leaf(defs, r->scope_first);
+	if (time >= 0 && time != member->id && defs[time].path[0] == '\0')
+		return psprintf("%s, %s", lead, quote_identifier(defs[time].name));
+	return lead;
 }
 
 /* The key a leaf holds the values of at the top of its jsonb document: a path of the column's name, a dot and a plain key, with the [] of a list of objects */

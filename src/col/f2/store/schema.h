@@ -77,6 +77,8 @@ extern bool sift_f2_attr_lossless_str(const SiftF2Store *store, Form_pg_attribut
 /* The leaves of attribute att of a table store: 0 for a dropped column, 1 for a scalar, more for a column the store shreds */
 extern int	sift_f2_store_attr_leaves(const SiftF2Store *store, int att);
 
+extern void sift_f2_store_scopes(Relation rel, SiftF2Store *store);
+
 /* Fills schema, the declarations of the options, spec.kll and the operator cache of a table store whose leaves, kinds, hints and scales are defined; the options are those of store->opts */
 extern void sift_f2_store_hydrate(Relation rel, SiftF2Store *store);
 

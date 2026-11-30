@@ -1,6 +1,6 @@
 -- The rows of the write buffers have no place in the scope summary yet. A read of a scope key answers from the summary and the changes since it (Summary Coverage: Corrected with changes), or from the join when the
 -- summary is not exact for its snapshot. Table-driven: each state of the facts and the pairs (the states accumulate), each read shape; every read is md5 equal to the heap (sift.enable_agg = off)
--- and says how the scope node read it. The joins of one key or of several keys (a row for each pair) are scope reads; IN and EXISTS are read by the plain node.
+-- and says how the scope node read it. The joins of one key or of several keys (a row for each pair) are scope reads; IN and EXISTS are read by the member scan where it can use the key order.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;

@@ -96,7 +96,7 @@ SELECT * FROM probe('events', 'tenant_scope')
  3 | every key, min and max              | same    | Stored summary | Current
  4 | one key, count and sum              | same    | Stored summary | Current
  5 | one key, min and max                | same    | Stored summary | Current
- 6 | a list of keys, a row once          | same    | none           | 
+ 6 | a list of keys, a row once          | same    | Member scan    | 
  7 | four keys, a row for each pair      | same    | Stored summary | Current
 (7 rows)
 
@@ -115,7 +115,7 @@ SELECT * FROM probe('events', 'tenant_scope')
  3 | every key, min and max              | same    | Join           | 
  4 | one key, count and sum              | same    | Stored summary | Corrected with changes
  5 | one key, min and max                | same    | Stored summary | Current
- 6 | a list of keys, a row once          | same    | none           | 
+ 6 | a list of keys, a row once          | same    | Member scan    | 
  7 | four keys, a row for each pair      | same    | Stored summary | Corrected with changes
 (7 rows)
 
@@ -134,7 +134,7 @@ SELECT * FROM probe('events', 'tenant_scope')
  3 | every key, min and max              | same    | Join           | 
  4 | one key, count and sum              | same    | Stored summary | Corrected with changes
  5 | one key, min and max                | same    | Stored summary | Current
- 6 | a list of keys, a row once          | same    | none           | 
+ 6 | a list of keys, a row once          | same    | Member scan    | 
  7 | four keys, a row for each pair      | same    | Stored summary | Corrected with changes
 (7 rows)
 
@@ -329,7 +329,7 @@ SELECT 1
 SELECT * FROM sd_probe()
  same | scope_reads | with_delta 
 ------+-------------+------------
-    7 |           5 |          0
+    7 |           6 |          0
 (1 row)
 
 SELECT 2 AS n, 'buffered events of dim_a_id with active and soft deleted pairs' AS state
@@ -342,7 +342,7 @@ INSERT INTO sd_events SELECT 10000 + i, 1 + (i * 37) % 220, timestamptz '2026-02
 SELECT * FROM sd_probe()
  same | scope_reads | with_delta 
 ------+-------------+------------
-    7 |           5 |          5
+    7 |           6 |          5
 (1 row)
 
 SELECT 3 AS n, 'soft delete the pairs of dim_a_id that have buffered events' AS state
@@ -355,7 +355,7 @@ UPDATE sd_pairs SET deleted_at = now() WHERE dim_a_id % 6 = 1 AND deleted_at IS 
 SELECT * FROM sd_probe()
  same | scope_reads | with_delta 
 ------+-------------+------------
-    7 |           5 |          3
+    7 |           6 |          3
 (1 row)
 
 SELECT 4 AS n, 'restore some' AS state
@@ -368,7 +368,7 @@ UPDATE sd_pairs SET deleted_at = NULL WHERE dim_a_id % 12 = 1
 SELECT * FROM sd_probe()
  same | scope_reads | with_delta 
 ------+-------------+------------
-    7 |           5 |          3
+    7 |           6 |          3
 (1 row)
 
 SELECT 5 AS n, 'an active pair inserted for a dim_a_id with only soft deleted pairs' AS state
@@ -381,7 +381,7 @@ INSERT INTO sd_pairs SELECT dim_a_id, 12 FROM sd_pairs GROUP BY 1 HAVING bool_an
 SELECT * FROM sd_probe()
  same | scope_reads | with_delta 
 ------+-------------+------------
-    7 |           5 |          3
+    7 |           6 |          3
 (1 row)
 
 SELECT 6 AS n, 'promoted' AS state
@@ -399,7 +399,7 @@ SELECT sift.col_promote('sd_events_col')
 SELECT * FROM sd_probe()
  same | scope_reads | with_delta 
 ------+-------------+------------
-    7 |           5 |          0
+    7 |           6 |          0
 (1 row)
 
 SELECT 7 AS n, 'rebuilt' AS state
@@ -412,7 +412,7 @@ REINDEX INDEX sd_events_col
 SELECT * FROM sd_probe()
  same | scope_reads | with_delta 
 ------+-------------+------------
-    7 |           5 |          0
+    7 |           6 |          0
 (1 row)
 
 DROP TABLE sd_states, sd_events, sd_pairs;

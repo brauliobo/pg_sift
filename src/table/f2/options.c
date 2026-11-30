@@ -18,6 +18,7 @@
 #include "col/api/rel.h"
 #include "col/codec/codec.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/store/schema.h"
 #include "table/f2/tbl.h"
 #include "table/options_int.h"
 
@@ -306,10 +307,19 @@ auto_key_attr(Relation rel)
 }
 
 static void
-add_key(SiftF2Store *store, AttrNumber attno, uint8 flags)
+add_key(SiftF2Store *store, int leaf, uint8 flags)
 {
 	store->spec.sort_flags[store->nkey] = flags;
-	store->key_cols[store->nkey++] = store->att_first[attno];
+	store->key_cols[store->nkey++] = leaf;
+}
+
+static bool
+scope_key_eligible(Relation rel, const SiftF2Store *store, int leaf)
+{
+	Form_pg_attribute att = TupleDescAttr(RelationGetDescr(rel), store->leaf_attno[leaf] - 1);
+
+	return sift_f2s_pair_types(att->atttypid, INT8OID) &&
+		(store->kinds[leaf] == SIFT_CELL_INT || sift_f2_attr_lossless_str(store, att));
 }
 
 void
@@ -325,10 +335,20 @@ sift_tbl_f2_apply_key_order(Relation rel, SiftF2Store *store)
 		return;
 	if (*spec == '\0' || strcmp(spec, "auto") == 0)
 	{
-		int			a = auto_key_attr(rel);
+		const struct SiftScopeDecl *scope = store->scopes;
+		int			a;
+
+		if (store->nscopes > 0 && scope_key_eligible(rel, store, scope->member_leaf))
+		{
+			add_key(store, scope->member_leaf, 0);
+			if (scope->time_leaf >= 0 && scope->time_leaf != scope->member_leaf)
+				add_key(store, scope->time_leaf, 0);
+			return;
+		}
+		a = auto_key_attr(rel);
 
 		if (a > 0)
-			add_key(store, a, 0);
+			add_key(store, store->att_first[a], 0);
 		return;
 	}
 	err = sift_key_order_parse(spec, items, &n, true);
@@ -344,7 +364,7 @@ sift_tbl_f2_apply_key_order(Relation rel, SiftF2Store *store)
 							errhint("Name a stored column in key_order.")));
 		if (a <= 0 || store->att_first[a] < 0)
 			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("key_order names the column \"%s\", which table \"%s\" does not have", name, RelationGetRelationName(rel))));
-		add_key(store, a, items[i].flags);
+		add_key(store, store->att_first[a], items[i].flags);
 		pfree(items[i].name);
 	}
 }

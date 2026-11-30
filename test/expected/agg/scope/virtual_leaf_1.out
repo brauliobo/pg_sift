@@ -65,7 +65,7 @@ SELECT * FROM run_shapes('built');
  built | array length, not null | t    | scope read | read
  built | member of an object    | t    | star       | scope
  built | text of a member       | t    | scope read | read
- built | type of a path         | t    | star       | cost
+ built | type of a path         | t    | scope read | read
  built | bound of a range       | t    | scope read | read
  built | upper bound of a range | t    | scope read | read
 (7 rows)
@@ -78,7 +78,7 @@ SELECT * FROM run_shapes('pairs moved');
  pairs moved | array length, not null | t    | scope read | read
  pairs moved | member of an object    | t    | star       | scope
  pairs moved | text of a member       | t    | scope read | read
- pairs moved | type of a path         | t    | star       | cost
+ pairs moved | type of a path         | t    | scope read | read
  pairs moved | bound of a range       | t    | scope read | read
  pairs moved | upper bound of a range | t    | scope read | read
 (7 rows)
@@ -92,7 +92,7 @@ SELECT * FROM run_shapes('write buffer');
  write buffer | array length, not null | t    | scope read | read
  write buffer | member of an object    | t    | star       | scope
  write buffer | text of a member       | t    | scope read | read
- write buffer | type of a path         | t    | star       | cost
+ write buffer | type of a path         | t    | scope read | read
  write buffer | bound of a range       | t    | scope read | read
  write buffer | upper bound of a range | t    | scope read | read
 (7 rows)

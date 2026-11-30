@@ -61,27 +61,27 @@ SELECT * FROM once_phase();
  n | class  | same |    route    
 ---+--------+------+-------------
  1 | count  | t    | Member scan
- 1 | groups | t    | none
+ 1 | groups | t    | Member scan
  1 | top20  | t    | none
  1 | window | t    | Member scan
  2 | count  | t    | Member scan
- 2 | groups | t    | none
+ 2 | groups | t    | Member scan
  2 | top20  | t    | none
  2 | window | t    | Member scan
  3 | count  | t    | Member scan
- 3 | groups | t    | none
+ 3 | groups | t    | Member scan
  3 | top20  | t    | none
  3 | window | t    | Member scan
  4 | count  | t    | Member scan
- 4 | groups | t    | none
+ 4 | groups | t    | Member scan
  4 | top20  | t    | none
  4 | window | t    | Member scan
  5 | count  | t    | Member scan
- 5 | groups | t    | none
+ 5 | groups | t    | Member scan
  5 | top20  | t    | none
  5 | window | t    | Member scan
  6 | count  | t    | Member scan
- 6 | groups | t    | none
+ 6 | groups | t    | Member scan
  6 | top20  | t    | none
  6 | window | t    | Member scan
  7 | count  | t    | empty keys

@@ -84,12 +84,12 @@ FROM sets s, LATERAL scope_run(
 ORDER BY s.n;
  n |     keys      | same |    route    
 ---+---------------+------+-------------
- 1 | {2,9}         | t    | none
+ 1 | {2,9}         | t    | Member scan
  2 | {1,2,3,4,5,6} | t    | Member scan
- 3 | {7,9,11}      | t    | none
- 4 | {12,13}       | t    | none
- 5 | {5}           | t    | none
- 6 | {}            | t    | none
+ 3 | {7,9,11}      | t    | Member scan
+ 4 | {12,13}       | t    | Member scan
+ 5 | {5}           | t    | Member scan
+ 6 | {}            | t    | Member scan
 (6 rows)
 
 -- ... which is not the join: it counts a fact once for each pair, and the count of the join is the sum of the counts of the keys
@@ -141,8 +141,8 @@ ORDER BY s.n;
  2 | {1,2,3,4,5,6} | t    | Member scan
  3 | {7,9,11}      | t    | Member scan
  4 | {12,13}       | t    | Member scan
- 5 | {5}           | t    | none
- 6 | {}            | t    | none
+ 5 | {5}           | t    | Member scan
+ 6 | {}            | t    | Member scan
 (6 rows)
 
 -- (e) facts deleted: the fact leaves every key of its member; a fact updated is a write buffer row until its promotion

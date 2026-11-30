@@ -150,8 +150,8 @@ make_compression(SiftF2Store *s, Relation rel)
 	s->spec.compress_alg = part_compress_alg(s->opts.compression);
 }
 
-static void
-make_scopes(SiftF2Store *s, Relation rel)
+void
+sift_f2_store_scopes(Relation rel, SiftF2Store *s)
 {
 	const char *err = NULL;
 	SiftScopeSpecs *all = sift_scope_parse(s->opts.scope, &err);
@@ -225,8 +225,6 @@ sift_f2_store_hydrate(Relation rel, SiftF2Store *store)
 
 	store->schema = make_schema(rel, store);
 	make_compression(store, rel);
-	if (o->scope[0] != '\0')
-		make_scopes(store, rel);
 	if (o->sketches[0] != '\0')
 		make_sketches(store, rel);
 	if (o->skip_index[0] != '\0')
