@@ -190,9 +190,14 @@ def wait_ready():
     raise RuntimeError("the server did not come back")
 
 
-def run(only):
+def run(only, row_scale=1):
     ok = True
     for c in read_cases(only):
+        if row_scale > 1 and c.name in ("pairsort_query_many_runs", "par_count_distinct_int"):
+            c.rows //= row_scale
+            if c.name == "par_count_distinct_int":
+                c.hash_kb = 512
+                c.settings = c.settings.replace("work_mem='1MB'", "work_mem='256kB'")
         rows = [c.rows * s for s in SCALES] if c.kind == "mem" else [c.rows]
         res = []
         failed = None
@@ -217,6 +222,7 @@ def run(only):
 def main():
     argv = sys.argv[1:]
     only = argv[argv.index("--only") + 1] if "--only" in argv else None
+    row_scale = int(argv[argv.index("--row-scale") + 1]) if "--row-scale" in argv else 1
     if "--runs" in argv:
         global RUNS
         RUNS = int(argv[argv.index("--runs") + 1])
@@ -225,7 +231,7 @@ def main():
     if argv[0] == "list":
         print("\n".join(c.name for c in read_cases(only)))
         return
-    sys.exit(0 if run(only) else 1)
+    sys.exit(0 if run(only, row_scale) else 1)
 
 
 if __name__ == "__main__":

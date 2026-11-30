@@ -66,6 +66,7 @@ node_start cm || bail "start failed"
 D=$(dir cm)
 SIFT_TMP=$D leak_expect 400 'terminated by signal 9|terminating connection'
 sql cm "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
+[[ $TIER != quick || -z ${SIFT_FAULT_ONLY:-} ]] || SCENARIO_SCALE=3
 . "${SIFT_REPO:?}/test/t/lib/crash_scenarios.bash"
 
 declare -A SETUP OP KCOUNT SIZE0 DUE0

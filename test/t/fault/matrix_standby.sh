@@ -18,11 +18,13 @@ node_start cm || bail "start failed"
 D=$(dir cm)
 SIFT_TMP=$D leak_expect 400 'terminated by signal 9|terminating connection'
 sql cm "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
+TIER=$(knob SIFT_FAULT_TIER full quick)
+[[ $TIER != quick || -z ${SIFT_FAULT_ONLY:-} ]] || SCENARIO_SCALE=3
 . "${SIFT_REPO:?}/test/t/lib/crash_scenarios.bash"
-node_clone cm sb 2 "sift.async_maintenance = off" || bail "standby failed"
+node_clone cm sb 2 "sift.async_maintenance = off
+wal_retrieve_retry_interval = 100ms" || bail "standby failed"
 node_start sb || bail "standby start failed"
 
-TIER=$(knob SIFT_FAULT_TIER full quick)
 FAMILIES=(bm25_promote bm25_merge col_promote col_merge scope_build scope_refill vacuum tbl_seal scope_cic reindex_col reindex_scope_c tbl_copy alter_refresh)
 GATE_FAMILIES=(tbl_tomb:tombwrite tbl_tomb:tombmerge tbl_seal:tombrewrite tbl_copy:load f2_vacuum:f2manifest f2_compact:f2compact f2_tier:f2tier f2_scope_build:f2scope
 	f2_col_delta:f2coldelta)

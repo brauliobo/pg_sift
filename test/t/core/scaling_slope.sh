@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The scaling gate: the time of a request against the size of the table, at 5 sizes of small tables, with the log-log slope asserted per class: units pruned (every unit tested, none read), one unit read, count(*), sum, ORDER BY .. LIMIT, a point and an IN list through the point directory,
+# The scaling gate: the time of a request against the size of the table, at 3 quick or 5 full sizes of small tables, with the log-log slope asserted per class: units pruned (every unit tested, none read), one unit read, count(*), sum, ORDER BY .. LIMIT, a point and an IN list through the point directory,
 # GROUP BY with up to 256k groups, a request of 51 keys over 400-2000 partitions and over 1,000 partitions of padded rows (flat: the partitions it touches, not the partitions that
 # exist) and the units a 51-key request reads in an arrival-order heap with an exact key summary (flat: bounded by the rows it asks for). Per-request work must stay flat (slope <= 0.5) and whole-table work linear (<= 1.15), so a change that makes a request cost more the more
 # units, groups or partitions exist fails here, in seconds, instead of at 10x. The library is the 8-page-unit flavour of scripts/run/scaling-gate.sh (thousands of
@@ -24,8 +24,13 @@ dynamic_library_path = '$root$(pg_config --pkglibdir):\$libdir'"
 node_start sg || bail "start failed"
 sql sg "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
+args=(--reps 5)
+if [[ $(knob SIFT_SCALING_GRID full quick) == quick ]]; then
+	args=(--quick --reps 2 --sizes arrival=1562,3125,6250 --sizes keyparts=6250,12500,25000
+		--sizes partitions=416,832,1664 --sizes pointkeys=1024,2048,4096 --sizes units=512,1024,2048)
+fi
 out=$(PGHOST=$(dir sg)/sock PGPORT=$(port sg) PGUSER=postgres PGDATABASE=postgres SCALING_UNIT_PAGES=8 \
-	python3 "$REPO/bench/scaling/scaling.py" run --gate --reps 5 2>"$(dir sg)/scaling.err")
+	python3 "$REPO/bench/scaling/scaling.py" run --gate "${args[@]}" 2>"$(dir sg)/scaling.err")
 echo "# $(grep -c '^SLOPE' <<<"$out") slope lines; the points are in $(dir sg)/scaling.err and the CSV below" >&2
 grep -v '^SLOPE\|^CHECK' <<<"$out" | sed 's/^/# /' >&2
 grep ': psql:' "$(dir sg)/scaling.err" | cut -c1-300 | sed 's/^/# /' >&2	# a case that failed says why in the log of the test

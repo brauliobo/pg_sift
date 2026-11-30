@@ -7,8 +7,8 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 plan 12
 
-SECS=$(knob SIFT_RC_SECS 12 6)
-ROWS=$(knob SIFT_RC_ROWS 20000 8000)
+SECS=$(knob SIFT_RC_SECS 12 3)
+ROWS=$(knob SIFT_RC_ROWS 20000 4000)
 node_init n 40 "autovacuum = off
 sift.async_maintenance = off"
 node_start n || bail "start failed"

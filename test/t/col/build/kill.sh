@@ -5,11 +5,13 @@
 # the file at most 1.1 times the bytes its data and metadata take (the gap and the cut of a build; the dead build leaves nothing the next one has to work around) and an index that verifies
 # and answers as the table does. Kills: a parallel worker held at the start of its scan (kill -9 of its pid), and the leader: on Format 1 before the n-th directory update of the build and
 # after the last (sift.test_crash_dir: the publication of the segments, then each partition the merge into the gap writes), on Format 2.0 where it waits for the commit of the manifest that
-# takes the parts of the participants (sift.test_phase_gate + 10) and once the parts are published, before the build commits (sift.test_build_gate). SIFT_BK_ROWS (400000, 150000 quick),
+# takes the parts of the participants (sift.test_phase_gate + 10) and once the parts are published, before the build commits (sift.test_build_gate). SIFT_BK_ROWS (400000, 50000 quick for Format 2 and 150000 for Format 1),
 # SIFT_BK_POINTS (most directory updates killed in the leader, 8, 4 quick).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-ROWS=$(knob SIFT_BK_ROWS 400000 150000)
+quick_rows=50000
+[[ ${SIFT_FORMAT:-2} != 1 ]] || quick_rows=150000
+ROWS=$(knob SIFT_BK_ROWS 400000 "$quick_rows")
 POINTS=$(knob SIFT_BK_POINTS 8 4)
 node_init primary 2 "wal_level = replica
 max_wal_senders = 4
@@ -23,6 +25,7 @@ sql primary "CREATE EXTENSION pg_sift_test CASCADE" \
 	"INSERT INTO t SELECT g, g % 500, g % 997, md5(g::text) || md5((g * 7)::text) FROM generate_series(1, $ROWS) g" \
 	"VACUUM (FREEZE, ANALYZE) t" >/dev/null || bail "setup failed"
 node_clone primary standby 3 "hot_standby_feedback = on
+wal_retrieve_retry_interval = 100ms
 wal_receiver_status_interval = 1s"
 node_start standby || bail "standby start failed"
 catchup primary standby || bail "the standby did not catch up"
@@ -42,8 +45,7 @@ same_as_table() { [[ -z $(sql primary "SELECT sift.col_verify('t_idx', true)" 2>
 
 # the primary is down (restart_after_crash is off): up again, the standby streaming
 restart() {
-	for _ in $(seq 300); do kill -0 "$PM" 2>/dev/null || break; sleep 0.1; done
-	kill -0 "$PM" 2>/dev/null && return 1
+	wait_for "! kill -0 $PM 2>/dev/null" 30 || return 1
 	node_start primary && catchup primary standby
 }
 # after the kill: nothing of the dead build, on both nodes, and the same build run again
@@ -66,9 +68,7 @@ kill_held() { # LOCK TYPE SETTING...
 	local lock=$1 type=$2 builder victim= built
 	shift 2
 	PM=$(head -1 "$D/data/postmaster.pid")
-	rm -f "$D/held"
-	{ echo "SELECT pg_advisory_lock($lock);"; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql primary >/dev/null 2>&1 &
-	until [[ -e $D/held ]]; do sleep 0.05; done
+	tap_tx_hold primary build_gate "SELECT pg_advisory_lock($lock)"
 	sql primary "${OPTS[@]}" "$@" "$BUILD" >"$D/build.out" 2>&1 &
 	builder=$!
 	for _ in $(seq 1200); do
@@ -81,7 +81,7 @@ kill_held() { # LOCK TYPE SETTING...
 		SIFT_TMP=$D leak_expect 1 'terminated by signal 9'
 		kill -9 "$victim"
 	fi
-	sql primary "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query = 'SELECT pg_sleep(600);'" >/dev/null 2>&1
+	tap_tx_release build_gate
 	wait "$builder"; built=$?
 	test -n "$victim" -a "$built" -ne 0
 }

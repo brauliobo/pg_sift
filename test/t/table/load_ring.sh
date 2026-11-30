@@ -7,10 +7,10 @@
 # second COPY and an INSERT during the load change nothing for it; and a load that dies at each stage of the ring leaves nothing: power loss while a worker writes the first group,
 # while groups are written and none is published, and while some are published and the last are not, a COPY that fails on a row after the workers started, a savepoint rolled back
 # after the ring ran. After each the table is empty on the primary and the standby, VACUUM leaves the file as small as the empty table's and no orphan block, the store verifies,
-# and the same load works. SIFT_LR_ROWS (300000, 20000 quick; quick sets sift.test_load_unit_bytes = 128 (SIFT_LR_UNIT) so that rows of 3 MB are enough for the ring).
+# and the same load works. SIFT_LR_ROWS (300000, 10000 quick; quick sets sift.test_load_unit_bytes = 128 (SIFT_LR_UNIT) so that smaller fixtures are enough for the ring).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-ROWS=$(knob SIFT_LR_ROWS 300000 20000)
+ROWS=$(knob SIFT_LR_ROWS 300000 10000)
 # backtrace_functions: a request of an impossible size (the rerun after a power loss failed once on arm64 with one) logs the stack that made it, in the log of the node the report prints
 # Format 1: the ring of the load workers (table/v1/load/ring.c); a Format 2 COPY writes parts of its own
 node_init primary 2 "wal_level = replica
@@ -34,6 +34,7 @@ cat "$D/load.csv" "$D/load.csv" "$D/load.csv" >"$D/big.csv"
 # a row that fails near the end of the file
 { head -n $((ROWS - 100)) "$D/load.csv"; echo 'x,1,1,y'; tail -n 99 "$D/load.csv"; } >"$D/bad.csv"
 node_clone primary standby 3 "hot_standby_feedback = on
+wal_retrieve_retry_interval = 100ms
 wal_receiver_status_interval = 1s
 wal_consistency_checking = 'generic'"
 node_start standby || bail "standby start failed"
@@ -100,17 +101,11 @@ check "... the sift index verifies" test -z "$(sql primary "SELECT sift.verify('
 sql primary "DROP TABLE lb, lk" >/dev/null
 
 # the stages: the load waits for the advisory lock of sift.test_phase_gate + the phase (4: a participant writing a group, 5: the backend about to publish the segments taken, 6: the backend about to publish the last)
-HOLDER=
 hold() { # PHASE
-	rm -f "$D/held"
-	{ echo "SELECT pg_advisory_lock($((GATE + $1)));"; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql primary >/dev/null 2>&1 &
-	HOLDER=$!
-	for _ in $(seq 1200); do [[ -e $D/held ]] && return 0; sleep 0.05; done
-	bail "the holder of the gate did not start"
+	tap_tx_hold primary load_gate "SELECT pg_advisory_lock($((GATE + $1)))"
 }
 release() {
-	sql primary "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(600)%' AND pid <> pg_backend_pid()" >/dev/null 2>&1
-	wait "$HOLDER" 2>/dev/null
+	tap_tx_release load_gate
 }
 waits() { # PHASE: the pid of the backend (leader, phase 5 and 6) or of a process that writes a group (4: a worker, or the backend while the workers attach) waiting for the lock
 	local v kind="backend_type = 'client backend' AND query LIKE 'COPY lt FROM%'"

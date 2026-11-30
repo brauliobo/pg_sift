@@ -8,6 +8,7 @@ bench/steps/builds.sh	the releases of the product built once each for the benchm
 scripts/check/lint-cache.sh	the passes of the lint, a few kB, read to skip a check that passed
 scripts/check/pg-includes.sh	the compiles that passed, one JSON of a few kB in the directory of the lint, read to skip them
 scripts/build/pg-assert.sh	the PostgreSQL build with assertions and the Perl modules, built once and read afterwards
+scripts/compat/v510-fixture.sh	reads the released library from the shared old-library cache
 scripts/compat/old-lib.sh	the older release library, built once; its clusters are under /dev/shm
 test/t/lib/upgrade.bash	the previous-major install, built once per revision and read by the upgrade tests
 bench/steps/lib.sh	the cells of the servers that are not under test, a few MB of JSON, written once per pass and read by the next (a reboot emptied the tmpfs they were on)

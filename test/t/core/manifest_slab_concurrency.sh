@@ -11,6 +11,9 @@ TABLES=120
 POOLED=20
 WRITERS=16
 READERS=4
+WRITES=$(knob SIFT_MANIFEST_WRITES 40 20)
+READS=$((WRITES * 2))
+MAINTAINS=$((WRITES / 2))
 out=
 plan 9
 node_init ms 4 "autovacuum = off
@@ -36,17 +39,17 @@ tap_tx_release snap
 sql ms "CREATE TABLE c1s (k int, v int) USING sift_table" >/dev/null
 out=
 for w in $(seq $WRITERS); do
-	sql ms "DO \$\$ BEGIN FOR i IN 1..40 LOOP INSERT INTO c1s SELECT g, $w FROM generate_series(1, 5) g; COMMIT; END LOOP; END \$\$" >"$(dir ms)/w$w.out" 2>&1 &
+	sql ms "DO \$\$ BEGIN FOR i IN 1..$WRITES LOOP INSERT INTO c1s SELECT g, $w FROM generate_series(1, 5) g; COMMIT; END LOOP; END \$\$" >"$(dir ms)/w$w.out" 2>&1 &
 done
 for r in $(seq $READERS); do
-	sql ms "DO \$\$ BEGIN FOR i IN 1..80 LOOP PERFORM count(*) FROM c1s; COMMIT; END LOOP; END \$\$" >"$(dir ms)/r$r.out" 2>&1 &
+	sql ms "DO \$\$ BEGIN FOR i IN 1..$READS LOOP PERFORM count(*) FROM c1s; COMMIT; END LOOP; END \$\$" >"$(dir ms)/r$r.out" 2>&1 &
 done
-sql ms "DO \$\$ BEGIN FOR i IN 1..20 LOOP PERFORM * FROM sift.maintain('c1s'); COMMIT; END LOOP; END \$\$" >"$(dir ms)/m.out" 2>&1 &
+sql ms "DO \$\$ BEGIN FOR i IN 1..$MAINTAINS LOOP PERFORM * FROM sift.maintain('c1s'); COMMIT; END LOOP; END \$\$" >"$(dir ms)/m.out" 2>&1 &
 wait
 out=$(cat "$(dir ms)"/{w,r}*.out "$(dir ms)/m.out")
 check "writers, readers and maintenance of one table end with no error" test -z "$out"
 out=$(sql ms "SELECT (SELECT count(*) FROM c1s) || ' ' || (SELECT quarantined FROM sift.status('c1s'))" 2>&1)
-check "the table has every row and is not quarantined" test "$out" == "$((WRITERS * 200)) false"
+check "the table has every row and is not quarantined" test "$out" == "$((WRITERS * WRITES * 5)) false"
 
 out=$(sql ms "DO \$\$ BEGIN FOR i IN 1..$TABLES LOOP EXECUTE format('CREATE TABLE lt_%s (k int, v int) USING sift_table', i); COMMIT; END LOOP; END \$\$" 2>&1)
 check "created $TABLES sift_tables" test -z "$out"

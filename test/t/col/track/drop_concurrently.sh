@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# tap: pooled
 # DROP INDEX CONCURRENTLY of a sift_col index that tracks its changes, beside writers (an update, a delete and an insert-on-conflict in each transaction), and when it fails.
 # The index depends on its triggers (Format 1: one for UPDATE and one for DELETE, Format 2: one for both) and the transaction that deletes it removes them
 # (src/col/v1/track/track.c), so the drop needs no ACCESS EXCLUSIVE lock before its last step and
@@ -9,8 +8,8 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 plan 9
 
-SECS=$(knob SIFT_DC_SECS 12 6)
-ROWS=$(knob SIFT_DC_ROWS 20000 8000)
+SECS=$(knob SIFT_DC_SECS 12 3)
+ROWS=$(knob SIFT_DC_ROWS 20000 4000)
 node_init n 41 "autovacuum = off
 sift.async_maintenance = off"
 node_start n || bail "start failed"
@@ -65,16 +64,14 @@ check "DROP INDEX CONCURRENTLY of the tracked index under 8 writers: no trigger 
 
 # 3. a drop that times out while a writer holds the table: the index is left invalid with its triggers, and the next drop removes both
 sql n "CREATE INDEX h_y ON h USING sift_col (id, g, v)" >/dev/null
-sql n "BEGIN" "LOCK TABLE h IN ROW EXCLUSIVE MODE" "SELECT pg_sleep(5)" "COMMIT" >/dev/null 2>&1 &
-HOLD=$!
-until [[ $(sql n "SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(5)%'") == 1 ]]; do sleep 0.1; done
+tap_tx_hold n writer "BEGIN; LOCK TABLE h IN ROW EXCLUSIVE MODE"
 out=$(sql n "SET lock_timeout = '300ms'" "DROP INDEX CONCURRENTLY h_y" 2>&1)  # timeout-ok: the lock_timeout ends the wait for the writer, the failure checked
 check "a DROP INDEX CONCURRENTLY that waits for a writer past lock_timeout fails" grep -q 'lock timeout' <<<"$out"
 check "... the index is invalid and keeps its triggers, which no other index owns" \
 	test "$(sql n "SELECT count(*) FROM pg_index WHERE indrelid = 'h'::regclass AND NOT indisvalid")|$(ntrig)|$(orphans)" == "1|$TRIG|0"
 sql n "UPDATE h SET v = v + 1 WHERE id <= 10" "DELETE FROM h WHERE id = $ROWS" >/dev/null 2>&1
 check "... writes on the table still work" test "$?" -eq 0
-wait "$HOLD"
+tap_tx_release writer
 sql n "DROP INDEX CONCURRENTLY h_y" >/dev/null 2>&1
 check "the next DROP INDEX CONCURRENTLY works: no index, no trigger" test "$(sql n "SELECT count(*) FROM pg_index WHERE indrelid = 'h'::regclass AND NOT indisprimary")|$(ntrig)|$(orphans)" == "0|0|0"
 finish

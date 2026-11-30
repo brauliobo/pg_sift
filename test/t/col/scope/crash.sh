@@ -109,8 +109,7 @@ fresh() { # SETUP
 	REF=$(sql scc "${PLAIN[@]}" "$P_ONE" "$P_SET" "$P_PAIR" 2>&1)
 }
 await_exit() { # PID
-	for _ in $(seq 600); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done
-	return 1
+	wait_for "! kill -0 $1 2>/dev/null" 60
 }
 
 matrix() {

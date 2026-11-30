@@ -34,13 +34,16 @@ def drop_schema(name):
          f"and c.relkind in ('r', 'p') order by c.relispartition desc \\gexec\ndrop schema if exists scal_{name} cascade;")
 
 
-def load_cases(gate=False):
+def load_cases(gate=False, quick=False):
     cases = {}
     for f in sorted(glob.glob(os.path.join(H, 'cases', '*.py'))):
         spec = importlib.util.spec_from_file_location('cases_' + os.path.basename(f)[:-3], f)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        for c in (getattr(mod, 'GATE', []) if gate else mod.CASES):
+        selected = getattr(mod, 'GATE', []) if gate else mod.CASES
+        if gate and quick:
+            selected = getattr(mod, 'GATE_QUICK', selected)
+        for c in selected:
             cases[c.name] = c
     return cases
 
@@ -81,7 +84,7 @@ def uses_sift(plan, name):
 
 
 def run(args):
-    cases = load_cases(args.gate)
+    cases = load_cases(args.gate, args.quick)
     only = args.only.split(',') if args.only else list(cases)
     sizes_override = {k: [int(v) for v in s.split(',')] for k, s in (a.split('=') for a in args.sizes)}
     rows, failed = {}, False

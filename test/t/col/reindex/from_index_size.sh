@@ -5,7 +5,9 @@
 # rows at the default maintenance_work_mem: one segment, and the first size that needs two.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-SIZES=(100000 200000 400000)
+ROWS=$(knob SIFT_REINDEX_SIZE_ROWS 100000 25000)
+SIZES=("$ROWS" "$((ROWS * 2))" "$((ROWS * 4))")
+MWM=$(knob SIFT_REINDEX_SIZE_MWM 64MB 16MB)
 plan $((${#SIZES[@]} * 2))
 
 # Format 1: a REINDEX that takes its rows from the Format 1 index it replaces (col/v1/build/from_index.c) and the segments it writes
@@ -13,6 +15,7 @@ node_init rs 92 "sift.test_create_format1 = on
 sift.col_build_source = auto
 autovacuum = off
 max_parallel_workers_per_gather = 0
+maintenance_work_mem = $MWM
 sift.async_maintenance = off"
 node_start rs || bail "start failed"
 sql rs "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension failed"

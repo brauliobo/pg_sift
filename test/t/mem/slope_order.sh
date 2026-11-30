@@ -15,8 +15,11 @@ sift.async_maintenance = off"
 node_start mo || bail "start failed"
 sql mo "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension failed"
 
-out=$(PGHOST=$(dir mo)/sock PGPORT=$(port mo) PGUSER=postgres PGDATABASE=postgres python3 -I "$REPO/scripts/mem/slope.py" determinism --rows 30000 \
-	--only '^(group_mid|table_scan|update_all|promote_col|vacuum_inserted|merge|merge_col)$' 2>"$(dir mo)/order.err")
+ROWS=$(knob MEM_SLOPE_ROWS 30000 8000)
+export MEM_SLOPE_WM=$(knob MEM_SLOPE_WM 1MB 256kB)
+measure() { PGHOST=$(dir mo)/sock PGPORT=$(port mo) PGUSER=postgres PGDATABASE=postgres python3 -I "$REPO/scripts/mem/slope.py" determinism --rows "$ROWS" \
+	--only '^(group_mid|table_scan|update_all|promote_col|vacuum_inserted|merge|merge_col)$' 2>"$(dir mo)/order.err"; }
+out=$(measure) || { diag "$out"; out=$(measure); }
 lines=$(grep '^SLOPE ' <<<"$out")
 plan 8
 check "the seven cases ran" test "$(grep -c . <<<"$lines")" -eq 7

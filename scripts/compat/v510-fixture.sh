@@ -30,17 +30,29 @@ if [[ -z $FORCE && -f $OUT/.fixture && $(cat "$OUT/.fixture") == "$stamp" ]]; th
 	exit 0
 fi
 
-WORK=$(mktemp -d /tmp/sift-compat-build.XXXXXX)
-trap 'rm -rf "$WORK"' EXIT
-
-git -C "$REPO" archive "$REF" | tar -x -C "$WORK"
-rm -rf "$OUT"
-mkdir -p "$OUT"
-nice make -C "$WORK" -j4 USE_PGXS=1 PG_CONFIG="$PG_CONFIG" SIFT_TESTING= >"$WORK/build.log" 2>&1 || { tail -30 "$WORK/build.log" >&2; echo "build-v510-fixture: the build of $REF failed for PostgreSQL $major" >&2; exit 1; }
-nice make -C "$WORK" USE_PGXS=1 PG_CONFIG="$PG_CONFIG" SIFT_TESTING= DESTDIR="$OUT" install >>"$WORK/build.log" 2>&1 || { tail -30 "$WORK/build.log" >&2; exit 1; }
-
 lib=$("$PG_CONFIG" --pkglibdir)
 share=$("$PG_CONFIG" --sharedir)
+rev=$(git -C "$REPO" rev-parse --short "$sha")
+[[ $("$PG_CONFIG" --configure) != *--enable-cassert* ]] || rev=$rev-assert
+cached=${XDG_CACHE_HOME:-$HOME/.cache}/sift/old-lib/$rev/root
+
+if [[ -z $FORCE && $major == 18 && -f $cached/.flavor && -f $cached$share/extension/pg_sift--5.1.sql ]] &&
+	compgen -G "$cached$lib/pg_sift.*" >/dev/null; then
+	if [[ ! $OUT -ef $cached ]]; then
+		rm -rf "$OUT"
+		mkdir -p "$OUT"
+		cp -a "$cached/." "$OUT/"
+	fi
+else
+	WORK=$(mktemp -d /tmp/sift-compat-build.XXXXXX)
+	trap 'rm -rf "$WORK"' EXIT
+	git -C "$REPO" archive "$REF" | tar -x -C "$WORK"
+	rm -rf "$OUT"
+	mkdir -p "$OUT"
+	nice make -C "$WORK" -j4 USE_PGXS=1 PG_CONFIG="$PG_CONFIG" SIFT_TESTING= >"$WORK/build.log" 2>&1 || { tail -30 "$WORK/build.log" >&2; echo "build-v510-fixture: the build of $REF failed for PostgreSQL $major" >&2; exit 1; }
+	nice make -C "$WORK" USE_PGXS=1 PG_CONFIG="$PG_CONFIG" SIFT_TESTING= DESTDIR="$OUT" install >>"$WORK/build.log" 2>&1 || { tail -30 "$WORK/build.log" >&2; exit 1; }
+fi
+
 compgen -G "$OUT$lib/pg_sift.*" >/dev/null || { echo "build-v510-fixture: no pg_sift library under $OUT$lib" >&2; exit 1; }
 [[ -f $OUT$share/extension/pg_sift--5.1.sql ]] || { echo "build-v510-fixture: no pg_sift--5.1.sql under $OUT$share/extension" >&2; exit 1; }
 echo "$stamp" >"$OUT/.fixture"
