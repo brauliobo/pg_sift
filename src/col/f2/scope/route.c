@@ -7,8 +7,9 @@
 #include "utils/memutils.h"
 
 #include "core/memtrack.h"
-
+#include "core/popcount.h"
 #include "col/f2/cache.h"
+#include "col/f2/f2.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
@@ -57,16 +58,42 @@ member_head(void *arg, uint32 gidx, SiftScopeGranHead *h)
 }
 
 void
-sift_f2s_read_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, SiftScopeReadMask *mask)
+sift_f2s_read_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeSpan *span, SiftScopeReadMask *mask)
 {
 	const SiftScopeGranSource src = {.arg = p,.head = member_head};
 
-	sift_scope_rmask_build(m, keys, nkeys, changed, nchanged, &src, mask);
+	sift_scope_rmask_build(m, keys, nkeys, changed, nchanged, &src, span, mask);
+}
+
+/* Date month maps store scaled microseconds. An existing map can wrap on dates outside that range. */
+static bool
+route_time_safe(Relation rel, const SiftPlanSnapshot *plan)
+{
+	const SiftF2Rel *f = sift_f2_rel(rel);
+
+	for (int i = 0; i < SIFT_MANIFEST_TIME_COLS; i++)
+		if (f->spec.time_cols[i] == f->spec.time_col)
+		{
+			const int64 unit = f->time_unit[i];
+			const int flag = i == 0 ? SIFT_PARTENTRY_HAS_TIME0 : SIFT_PARTENTRY_HAS_TIME1;
+
+			if (unit == 1)
+				return true;
+			for (int j = 0; j < plan->npartitions; j++)
+			{
+				const SiftPartitionEntry *e = &plan->partitions[j];
+
+				if ((e->flags & flag) && (e->time_min[i] < PG_INT64_MIN / unit || e->time_max[i] > PG_INT64_MAX / unit))
+					return false;
+			}
+			return true;
+		}
+	return false;
 }
 
 static bool
 route_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, int ord, Snapshot snap,
-		   const int64 *keys, uint32 nkeys, SiftKeyMap *km, SiftScopeReadMask *mask)
+		   const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, SiftScopeReadMask *mask)
 {
 	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	SiftF2ScopeCfg cfg;
@@ -75,8 +102,10 @@ route_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const
 
 	if (!sift_f2s_deltas_clear(rel, store, ord, &mr) || !sift_f2s_pair_edits(rel, ord, m, snap, keys, nkeys, km, &changed, &nchanged))
 		return false;
+	if (!span->all && !route_time_safe(rel, plan))
+		span = &SIFT_SPAN_ALL;
 	if (nchanged == 0)
-		sift_scope_rmask_build(m, keys, nkeys, NULL, 0, NULL, mask);
+		sift_scope_rmask_build(m, keys, nkeys, NULL, 0, NULL, span, mask);
 	else
 	{
 		SiftF2ScopeParts *p;
@@ -90,7 +119,7 @@ route_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const
 		p = sift_f2s_parts_new(rel, store, heap, &cfg, snap, NULL, m->hdr.nparts);
 		missing = sift_f2s_named_parts(p, plan, m);
 		if (missing == 0)
-			sift_f2s_read_mask(p, m, keys, nkeys, changed, nchanged, mask);
+			sift_f2s_read_mask(p, m, keys, nkeys, changed, nchanged, span, mask);
 		if (heap != rel)
 			table_close(heap, NoLock);
 		if (missing != 0)
@@ -100,7 +129,7 @@ route_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const
 }
 
 SiftScopeRouter *
-sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, MemoryContext mcxt)
+sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, MemoryContext mcxt)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	MemoryContext scratch,
@@ -120,7 +149,7 @@ sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *ke
 	ref = sift_f2_scope_ref(plan, ord);
 	if (ref != NULL)
 		sift_f2_scope_open_ref(rel, ref, &m, SIFT_SMETA_OPEN_LAZY_TOPK);
-	if (ref != NULL && sift_f2s_schema_matches(store, meta) && route_mask(rel, store, plan, meta, ord, snap, keys, nkeys, km, &mask))
+	if (ref != NULL && sift_f2s_schema_matches(store, meta) && route_mask(rel, store, plan, meta, ord, snap, keys, nkeys, km, span, &mask))
 	{
 		const Size bytes = Max((mask.n + UINT64CONST(63)) / 64, 1) * sizeof(uint64);
 
@@ -165,4 +194,48 @@ sift_scope_router_wants(const SiftScopeRouter *r, uint64 part_gen, uint32 granul
 	const SiftScopeRoutePart *p = route_part(r, part_gen);
 
 	return p == NULL || granule >= p->ngranules || sift_rmask_want(&r->mask, p->base + granule);
+}
+
+static bool
+sift_scope_router_wants_any(const SiftScopeReadMask *mask, const SiftScopeRoutePart *p, uint32 lo, uint32 hi)
+{
+	return hi > p->ngranules || sift_rmask_want_span(mask, p->base + lo, hi - lo);
+}
+
+int
+sift_scope_router_filter_spans(const SiftScopeRouter *r, uint64 part_gen, uint32 spans[][2], int nspans)
+{
+	const SiftScopeRoutePart *p = route_part(r, part_gen);
+	int			n = 0;
+
+	if (p == NULL)
+		return nspans;
+	for (int i = 0; i < nspans; i++)
+		if (sift_scope_router_wants_any(&r->mask, p, spans[i][0], spans[i][1]))
+		{
+			spans[n][0] = spans[i][0];
+			spans[n++][1] = spans[i][1];
+		}
+	return n;
+}
+
+bool
+sift_scope_router_sparse(const SiftScopeRouter *r, uint64 part_gen, uint32 ngranules)
+{
+	const SiftScopeRoutePart *p = route_part(r, part_gen);
+	uint32		n = Min(ngranules, 9);
+
+	if (p != NULL && ngranules <= p->ngranules)
+	{
+		n = 0;
+		for (uint32 g = p->base, end = g + ngranules; g < end && n <= 8;)
+		{
+			const uint32 offset = g & 63;
+			const uint32 bits = Min(end - g, 64 - offset);
+
+			n += sift_pc64((r->mask.want[g >> 6] >> offset) << (64 - bits));
+			g += bits;
+		}
+	}
+	return n <= 8;
 }

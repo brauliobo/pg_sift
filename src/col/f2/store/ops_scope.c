@@ -6,9 +6,13 @@
 #include "postgres.h"
 
 #include "catalog/pg_class_d.h"
+#include "common/int.h"
 #include "utils/rel.h"
+#include "utils/timestamp.h"
 
 #include "col/col.h"
+#include "col/am/preds.h"
+#include "col/f2/f2.h"
 #include "col/f2/scope/route.h"
 #include "col/f2/store/ops_int.h"
 #include "col/f2/agg/scope/int.h"
@@ -59,9 +63,47 @@ key_codes_of(Oid key_type, SiftKeyMap *km, const Datum *keys, int nkeys, uint32 
 	return codes;
 }
 
+static SiftScopeSpan
+scope_time_span(Relation index, const ScanKeyData *quals, int nquals)
+{
+	const int	leaf = sift_f2_rel(index)->spec.time_col - 1;
+	/* check-memory: allow the schema and leaf map outlive the relcache entry; no catalog access before copying them */
+	const SiftColRel *r = sift_col_rel(index);
+	ColKeys ck = {.defs = r->schema->cols,.ndefs = r->schema->ncols,.first = r->first,.idesc = RelationGetDescr(index)};
+	SiftScopeSpan span = {.lo = PG_INT64_MIN,.hi = PG_INT64_MAX};
+	int64		unit;
+	int			attno;
+
+	if (leaf < 0)
+		return SIFT_SPAN_ALL;
+	attno = ck.defs[leaf].attno;
+	unit = ck.defs[leaf].type == SIFT_COLT_DATE ? USECS_PER_DAY : 1;
+	for (int i = 0; i < nquals; i++)
+	{
+		SiftColPred pred;
+		bool		use;
+		int64		lo,
+					hi;
+
+		if (quals[i].sk_attno != attno || (quals[i].sk_flags & SK_ROW_HEADER))
+			continue;
+		if (!sift_col_key_preds(&quals[i], 1, &ck, &pred) || !sift_f2_time_window_leaf(leaf, &pred, 1, &use, &lo, &hi))
+			return (SiftScopeSpan) {0};
+		if (!use)
+			continue;
+		if (lo == PG_INT64_MAX || (lo != PG_INT64_MIN && pg_mul_s64_overflow(lo, unit, &lo)) ||
+			(hi != PG_INT64_MAX && pg_mul_s64_overflow(hi + 1, unit, &hi)))
+			return SIFT_SPAN_ALL;
+		span.lo = Max(span.lo, lo);
+		span.hi = Min(span.hi, hi);
+	}
+	span.all = span.lo == PG_INT64_MIN && span.hi == PG_INT64_MAX;
+	return span;
+}
+
 /* The members of the keys and the granules of the keys that the summary names (NULL when it cannot route) */
 static void
-scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type, const Datum *keys, int nkeys, Oid member_type, MemoryContext cx, SiftScopeMembers *out,
+scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type, const Datum *keys, int nkeys, Oid member_type, const ScanKeyData *quals, int nquals, MemoryContext cx, SiftScopeMembers *out,
 				  const struct SiftScopeRouter **router)
 {
 	SiftKeyMap *km = sift_keymap_type(key_type) ? sift_f2_scope_keymap(rel, ord) : NULL;
@@ -69,7 +111,14 @@ scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_t
 	const int64 *codes = key_codes_of(key_type, km, keys, nkeys, &n);
 
 	sift_f2s_key_members(heap, rel, ord, snap, km, codes, n, member_type, out);
-	*router = out->n > 0 ? sift_f2_scope_build_router(rel, ord, snap, codes, n, km, cx) : NULL;
+	if (out->n > 0)
+	{
+		const SiftScopeSpan span = scope_time_span(rel, quals, nquals);
+
+		*router = sift_f2_scope_build_router(rel, ord, snap, codes, n, km, &span, cx);
+	}
+	else
+		*router = NULL;
 }
 
 static void
@@ -93,7 +142,7 @@ scope_one_key(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptIn
 static const struct SiftScopeRouter *
 scope_build_router(Relation index, int ord, Snapshot snap, const int64 *keys, int nkeys, MemoryContext cx)
 {
-	return sift_f2_scope_build_router(index, ord, snap, keys, (uint32) nkeys, NULL, cx);
+	return sift_f2_scope_build_router(index, ord, snap, keys, (uint32) nkeys, NULL, &SIFT_SPAN_ALL, cx);
 }
 
 static void

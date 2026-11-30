@@ -27,6 +27,6 @@ extern bool sift_rmask_want_span(const SiftScopeReadMask *k, uint32 first, uint3
  * The granules of keys (ascending, distinct) and, for the members whose pairs changed since the summary was written (changed, ascending; NULL when none), every granule whose member zone holds one
  * of them: src gives the zones. A key the summary lacks names no granule.
  */
-extern void sift_scope_rmask_build(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeGranSource *src, SiftScopeReadMask *out);
+extern void sift_scope_rmask_build(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeGranSource *src, const SiftScopeSpan *span, SiftScopeReadMask *out);
 
 #endif							/* SIFT_COL_SCOPE_RMASK_H */

@@ -54,7 +54,7 @@ scope_key_codes(Oid key_type, Oid typid)
 
 /* The members the pairs give the keys under snap, as values of member_type, each with how many of the keys it has a pair with */
 static void
-scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type, const Datum *keys, int nkeys, Oid member_type, MemoryContext cx, SiftScopeMembers *out,
+scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type, const Datum *keys, int nkeys, Oid member_type, const ScanKeyData *quals, int nquals, MemoryContext cx, SiftScopeMembers *out,
 				  const struct SiftScopeRouter **router)
 {
 	int64	   *codes = palloc(Max(nkeys, 1) * sizeof(int64));

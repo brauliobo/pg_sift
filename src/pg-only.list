@@ -355,6 +355,7 @@ col/f2/rel_ops.c
 col/f2/rel_ops.h
 col/f2/rel.c
 col/f2/scan/scan.c
+col/f2/scan/stride.c
 col/f2/scope/scope.c
 col/f2/scope/scope.h
 col/f2/scope/spool.c

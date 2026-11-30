@@ -148,7 +148,16 @@ typedef struct PartPreds
 	SiftCfiltPred *cf;			/* a copy of the scan's, with the dictionary of the part tested once */
 	const SiftVariantExcSummary *exc;	/* the leaves of the part that hold a value the chunks cannot judge, with those a column patch rewrites */
 	int			nexc;
+	int			stride_leaf;
+	int64		stride_lo;
+	int64		stride_hi;
+	const SiftZone *stride_zones;
 } PartPreds;
+
+extern void sift_f2_scan_stride_begin(Relation rel, const F2Scan *s, SiftF2PartPin *pin, PartPreds *pp);
+extern void sift_f2_scan_stride_mask(Relation rel, const SiftPart *part, const PartPreds *pp, uint32 g, int nrows, uint64 *active);
+extern struct SiftPointCands *sift_f2_scan_point(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin,
+												bool patched, struct SiftPointCands *cands);
 
 extern const SiftLfOps sift_f2_granule_filter_ops;
 /* The rows of the granule that pass every predicate the chunks could tell, and the predicates they decided */

@@ -140,7 +140,7 @@ key_members(ScopeScanState *st, EState *estate, const Datum *keys, int nkeys, Si
 	*router = NULL;
 	if (nkeys == 0)
 		return;
-	st->ops->scope->key_members(st->heap, st->rel, st->spec->ord, estate->es_snapshot, st->key_type, keys, nkeys, att->atttypid, st->gcx, m, router);
+	st->ops->scope->key_members(st->heap, st->rel, st->spec->ord, estate->es_snapshot, st->key_type, keys, nkeys, att->atttypid, st->keys, st->nkeys, st->gcx, m, router);
 	sift_budget_check((Size) m->n * (sizeof(Datum) + sizeof(uint32) + sizeof(SiftScopeMemberWeight)), work_mem, "the members of the scope keys", "work_mem", NULL);
 	for (uint32 i = 0; i < m->n; i++)
 		st->members += m->nkeys[i];
