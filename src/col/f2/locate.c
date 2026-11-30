@@ -628,13 +628,9 @@ visit_part(const TidSlot *slot, void *arg)
 		uint32		ng = pin->part->hdr.ngranules;
 		bool		in_part = pin->tid_max >= vp->lo && pin->tid_min <= vp->hi;
 		bool		point = vp->lo == vp->hi;
-		int			candidate = point && in_part ? point_granule(vp->rel, pin, vp->lo, packed) : POINT_NO_GRANULE;
-		bool		possible = in_part && (!point || candidate != POINT_NO_GRANULE);
 		bool		hashed = point && sift_part_section(pin->part, SEC_TID_HASH) != NULL;
 
-		if (candidate >= 0)
-			stop = visit_granule(vp, pin, entry, (uint32) candidate);
-		else if (possible && (hashed || (vp->load != NULL && ng > GRAN_INDEX_MIN_GRANULES)))
+		if (in_part && (hashed || (vp->load != NULL && ng > GRAN_INDEX_MIN_GRANULES)))
 		{
 			uint32	   *gids;
 			int			n = hashed ? hashed_granules(vp, pin, entry, &gids) : part_granules(vp->rel, pin, vp->lo, vp->hi, &gids);
@@ -642,11 +638,19 @@ visit_part(const TidSlot *slot, void *arg)
 			stop = vp->packed_taken;
 			for (int k = 0; k < n && !stop; k++)
 				stop = visit_granule(vp, pin, entry, gids[k]);
-			pfree(gids);
+			if (gids != NULL)
+				pfree(gids);
 		}
-		else
-			for (uint32 g = 0; possible && g < ng && !stop; g++)
-				stop = visit_granule(vp, pin, entry, g);
+		else if (in_part)
+		{
+			int			candidate = point ? point_granule(vp->rel, pin, vp->lo, packed) : POINT_MULTIPLE_GRANULES;
+
+			if (candidate >= 0)
+				stop = visit_granule(vp, pin, entry, (uint32) candidate);
+			else if (candidate == POINT_MULTIPLE_GRANULES)
+				for (uint32 g = 0; g < ng && !stop; g++)
+					stop = visit_granule(vp, pin, entry, g);
+		}
 	}
 	PG_FINALLY();
 	{

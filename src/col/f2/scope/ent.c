@@ -384,7 +384,7 @@ src_runs(void *arg, uint32 gidx, SiftEntHome *out)
 	}
 	MemoryContextReset(p->gcx);
 	old = MemoryContextSwitchTo(p->gcx);
-	decode_rows(p, s, g, &r);
+	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER, &r);
 	m = palloc(Max(r.n, 1) * sizeof(int64));
 	for (uint32 i = 0; i < r.n; i++)
 		if (!r.member_null[i])
@@ -932,58 +932,26 @@ sift_f2s_granule_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const u
 	return granule_excl(p, s, g, rows);
 }
 
-SiftPartDesc *
-sift_f2s_entry_parts(Relation rel, const SiftPartitionEntry *e, const SiftManifestEdit *edit, int *np)
-{
-	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, np);
-	int			kept = 0;
-
-	if (edit == NULL || edit->part_id != e->part_id)
-		return parts;
-	parts = repalloc(parts, Max(*np + edit->nadd, 1) * sizeof(SiftPartDesc));
-	for (int i = 0; i < *np; i++)
-	{
-		bool		dropped = false;
-
-		for (int d = 0; d < edit->ndrop && !dropped; d++)
-			dropped = parts[i].part_gen == edit->drop_gens[d];
-		if (dropped)
-			continue;
-		for (int u = 0; u < edit->nupdate; u++)
-			if (parts[i].part_gen == edit->update_parts[u].part_gen)
-				parts[i] = edit->update_parts[u];
-		parts[kept++] = parts[i];
-	}
-	memcpy(parts + kept, edit->add_parts, edit->nadd * sizeof(SiftPartDesc));
-	*np = kept + edit->nadd;
-	return parts;
-}
-
 int
-sift_f2s_parts_in_manifest(Relation rel, const SiftManifestRead *mr, const SiftManifestEdit *edit)
+sift_f2s_parts_in_manifest(const SiftManifestRead *mr)
 {
 	int			total = 0;
 
 	for (int i = 0; i < mr->n; i++)
-	{
-		int			np;
-
-		(void) sift_f2s_entry_parts(rel, &mr->entries[i], edit, &np);
-		total += np;
-	}
+		total += mr->entries[i].nparts;
 	return total;
 }
 
 /* The entity parts of the manifest, in the order the summary numbers their granules */
 void
-sift_f2s_parts_of_manifest(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftManifestEdit *edit)
+sift_f2s_parts_of_manifest(SiftF2ScopeParts *p, const SiftManifestRead *mr)
 {
 	uint32		base = 0;
 
 	for (int i = 0; i < mr->n; i++)
 	{
 		int			np;
-		SiftPartDesc *parts = sift_f2s_entry_parts(p->rel, &mr->entries[i], edit, &np);
+		SiftPartDesc *parts = sift_manifest_read_parts(p->rel, &mr->entries[i], &np);
 
 		for (int k = 0; k < np; k++)
 		{

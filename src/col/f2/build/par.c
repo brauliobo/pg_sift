@@ -1,8 +1,8 @@
 /*
  * col/f2/build/par.c - the parallel CREATE INDEX and CREATE INDEX CONCURRENTLY of format major 2 (col/f2/build/build.h). The leader writes the metapage, then every participant, the leader
  * included, takes blocks of the heap from one parallel scan, shreds them into rows of its own, sorts and encodes each run that fills its share of maintenance_work_mem and writes the
- * part straight into the index (its blocks come from the allocator, the generation from the manifest) before the manifest takes it in: no row, run or part goes through a
- * temporary file. The parts the participants end with wait in shared memory and the leader commits them all at once when the workers are done (col/f2/build/par.h).
+ * part straight into the index (its blocks come from the allocator, the generation from the manifest). The leader merges the participants' sorted UNIQUE keys before committing
+ * their parts from shared memory (col/f2/build/par.h).
  */
 #include "postgres.h"
 
@@ -17,6 +17,7 @@
 #include "col/am.h"
 #include "col/granule/granule.h"
 #include "col/f2/build/par.h"
+#include "col/f2/uniq/unique.h"
 #include "core/f2/gate.h"
 #include "core/f2/progress.h"
 #include "core/parbuild.h"
@@ -25,6 +26,7 @@ typedef struct F2BuildShared
 {
 	SiftParCommon common;
 	int			nparticipants;
+	Size		sort_offset;
 	SiftF2BuildGens gens;
 	slock_t		mutex;
 	double		reltuples;
@@ -95,7 +97,7 @@ init_scan(Relation heap, F2BuildShared *sh, Snapshot snapshot)
 
 /*
  * A participant writes its share as parts of its own, and a share of less than a granule is a part of a few rows that costs a part's fixed bytes: a heap of fewer granules than the
- * participants asked for is built by fewer. A unique build is the leader's alone, as the rows of one key may be in the shares of two participants.
+ * participants asked for is built by fewer.
  */
 int
 sift_f2_build_workers(Relation heap, IndexInfo *info)
@@ -104,7 +106,7 @@ sift_f2_build_workers(Relation heap, IndexInfo *info)
 	double		tuples,
 				allvisfrac;
 
-	if (info->ii_Unique || info->ii_ParallelWorkers < 1)
+	if (info->ii_ParallelWorkers < 1)
 		return 0;
 	table_relation_estimate_size(heap, NULL, &pages, &tuples, &allvisfrac);
 	return Max(0, Min(info->ii_ParallelWorkers, (int) (tuples / sift_f2_granule_rows()) - 1));
@@ -118,11 +120,15 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	F2BuildShared *sh;
 	double		reltuples;
 	uint64		first_gen;
+	Size		scan_end;
+	Size		sort_bytes = info->ii_Unique ? tuplesort_estimate_shared(nworkers + 1) : 0;
+	SortCoordinateData sort = {.isWorker = true,.nParticipants = -1};
 
 	if (nworkers < 1)
 		return false;
 	ldr = sift_par_enter(info->ii_Concurrent);
-	if (!sift_par_setup(ldr, "sift_f2_build_worker", nworkers, add_size(BUFFERALIGN(sizeof(F2BuildShared)), table_parallelscan_estimate(heap, ldr->snapshot)),
+	scan_end = BUFFERALIGN(add_size(BUFFERALIGN(sizeof(F2BuildShared)), table_parallelscan_estimate(heap, ldr->snapshot)));
+	if (!sift_par_setup(ldr, "sift_f2_build_worker", nworkers, add_size(scan_end, sort_bytes),
 						mul_size(sizeof(SiftF2BuildHand), nworkers + 1), false))
 		return false;
 	sh = ldr->shared;
@@ -133,6 +139,12 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	pg_atomic_init_u64(&sh->gens.next, first_gen);
 	sh->gens.end = first_gen + SIFT_F2_BUILD_GENS_PER_PARTICIPANT * sh->nparticipants;
 	init_scan(heap, sh, ldr->snapshot);
+	if (sort_bytes > 0)
+	{
+		sh->sort_offset = scan_end;
+		sort.sharedsort = (Sharedsort *) ((char *) sh + scan_end);
+		tuplesort_initialize_shared(sort.sharedsort, sh->nparticipants, ldr->pcxt->seg);
+	}
 	if (!sift_par_launch(ldr, "sift_col", index, nworkers))
 		return false;
 	sift_f2_build_share(leader, hand_of(ldr->parts), &sh->gens);
@@ -140,8 +152,14 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 #ifdef SIFT_TESTING
 	sift_test_col_workers = ldr->pcxt->nworkers_launched;
 #endif
-	reltuples = sift_f2_build_scan(leader, info, sift_table_beginscan_parallel(heap, SCAN_OF(sh)), true);
+	reltuples = sift_f2_build_scan(leader, info, sift_table_beginscan_parallel(heap, SCAN_OF(sh)), true, sort.sharedsort != NULL ? &sort : NULL);
 	sift_par_wait(ldr);
+	if (sort.sharedsort != NULL)
+	{
+		sort.isWorker = false;
+		sort.nParticipants = ldr->pcxt->nworkers_launched + 1;
+		sift_f2_unique_build_end(sift_f2_unique_build_begin(heap, index, 1, &sort), false);
+	}
 	sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 	sift_f2_build_commit_hands(leader, ldr->parts, sh->nparticipants);
 	res->heap_tuples = reltuples + sh->reltuples;
@@ -159,15 +177,21 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 	F2BuildShared *sh;
 	SiftF2Build *bs;
 	double		reltuples;
+	SortCoordinateData sort = {.isWorker = true,.nParticipants = -1};
 
 	sift_par_worker_begin(&w, toc);
 	sh = w.shared;
 	sift_col_building = RelationGetRelid(w.index);
 	bs = sift_f2_build_begin(w.heap, w.index, sh->nparticipants);
 	sift_f2_build_share(bs, hand_of(w.parts), &sh->gens);
+	if (sh->sort_offset != 0)
+	{
+		sort.sharedsort = (Sharedsort *) ((char *) sh + sh->sort_offset);
+		tuplesort_attach_shared(sort.sharedsort, seg);
+	}
 	worker_ready(sh);
 	SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);	/* the workers wait, the leader does not: a test that holds the gate finds a worker still scanning */
-	reltuples = sift_f2_build_scan(bs, w.info, sift_table_beginscan_parallel(w.heap, SCAN_OF(sh)), false);
+	reltuples = sift_f2_build_scan(bs, w.info, sift_table_beginscan_parallel(w.heap, SCAN_OF(sh)), false, sort.sharedsort != NULL ? &sort : NULL);
 	add_counts(sh, reltuples, sift_f2_build_rows(bs));
 	sift_f2_build_end(bs);
 	sift_par_worker_end(&w);

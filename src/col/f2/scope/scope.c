@@ -354,7 +354,7 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 		p->pm = sift_f2s_probe_pairs(heap, rel, cfg, snap, km, keys, nkeys);
 		if (cfg->mem != NULL && p->pm == NULL)
 			p->pm = sift_f2s_load_pairs(heap, rel, cfg, snap, km, false);
-		if (!sift_f2s_mem_translate(cfg, &sc->changed, &sc->nchanged))
+		if (!sift_f2s_mem_translate(cfg, &sc->changed, &sc->nchanged, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS))
 			return scope_abandon(cx, old, rel, heap);
 		p->pm_object = sift_f2s_cached_pairs(rel, p->pair_gen, cx);
 		p->changed = sc->changed;

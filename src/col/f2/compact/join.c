@@ -9,6 +9,7 @@
 #include "col/f2/kll/kll.h"
 #include "col/f2/preagg/v2.h"
 #include "core/page_io.h"
+#include "core/memtrack.h"
 #include "core/xid_cache.h"
 
 static bool
@@ -68,8 +69,8 @@ carry_deletes(Relation rel, uint64 part_id, SiftPart *const *src, const SiftPart
 	res->stripped = sift_fxid_max(res->stripped, stripped);
 }
 
-bool
-sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon, SiftExtent **rel_ext, int *nrel,
+static bool
+join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon, SiftExtent **rel_ext, int *nrel,
 		   SiftCompactResult *res, SiftPartDesc *out)
 {
 	bool		split = spec->time_cols[cut->slot] > 0 && cut->at != PG_INT64_MIN;
@@ -136,4 +137,18 @@ sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, i
 	res->writer_bytes = writer_bytes;
 	res->bytes_out = out->nbytes;
 	return true;
+}
+
+
+bool
+sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
+						SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out)
+{
+	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift compact join inputs");
+	MemoryContext old = MemoryContextSwitchTo(scratch);
+	bool		joined = join_parts(rel, part_id, memcpy(palloc(n * sizeof(*at)), at, n * sizeof(*at)), n, spec, cut, bounds_hold, horizon, rel_ext, nrel, res, out);
+
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(scratch);
+	return joined;
 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # A column delta staged for a partition that a merge of neighbouring partitions took away before the commit goes to the partition that holds its row now, and the commit ends: no error and no
-# crash, the rows are updated and sift.check finds nothing. A compaction of a sift_col index with a scope refreshes the summary in the commit that publishes its parts, so the scoped statement
-# right after reads the summary (at most twice the buffers of the clean index, never the heap join) and answers what the join does.
+# crash, the rows are updated and sift.check finds nothing. Foreground compaction refreshes a scope summary after releasing its partition locks. The next scoped statement reads
+# the summary within twice the buffers of the clean index and answers what the join does.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 9

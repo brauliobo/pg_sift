@@ -160,6 +160,39 @@ sift_vm_apply_clear(Relation rel, Buffer vmbuf, BlockNumber vblock)
 	return bits != 0;
 }
 
+/* The mask has the low visibility bit of each target vblock set. */
+void
+sift_vm_apply_clear_words(Relation rel, Buffer vmbuf, const uint64 *words)
+{
+	LockBuffer(vmbuf, BUFFER_LOCK_EXCLUSIVE);
+	Page		page = BufferGetPage(vmbuf);
+	uint8	   *map = map_of(page);
+	bool		changed = false;
+
+	START_CRIT_SECTION();
+	for (int i = 0; i < SIFT_VM_WORDS_PER_PAGE; i++)
+	{
+		uint64		bits = words[i] | (words[i] << 1);
+
+		for (int b = 0; bits != 0; b++, bits >>= 8)
+		{
+			uint8	   *byte = &map[i * sizeof(uint64) + b];
+			uint8		keep = *byte & ~(uint8) bits;
+
+			changed |= keep != *byte;
+			*byte = keep;
+		}
+	}
+	if (changed)
+	{
+		MarkBufferDirty(vmbuf);
+		if (RelationNeedsWAL(rel))
+			log_newpage_buffer(vmbuf, false);
+	}
+	END_CRIT_SECTION();
+	LockBuffer(vmbuf, BUFFER_LOCK_UNLOCK);
+}
+
 /* The record builds the page it names (the first bits of a page of the map): redo zeroes it and sets the bits, with no image of the page */
 static bool
 builds_page(XLogReaderState *r)

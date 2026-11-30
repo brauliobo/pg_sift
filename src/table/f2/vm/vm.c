@@ -46,20 +46,26 @@ meta_ro_flags(Relation rel)
 	return sift_shm_manifest_peek(&rel->rd_locator, &peek) ? peek.ro_compat_flags : sift_col_meta_read(rel).common.ro_compat_flags;
 }
 
+static bool
+vm_can_clear(Relation rel)
+{
+	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP)
+		return false;
+	if (sift_vm_rmgr_active())
+		return true;
+	if (meta_ro_flags(rel) & SIFT_ROCOMPAT_TABLE_VM)
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("sift_table \"%s\" has a visibility map that this server cannot log", RelationGetRelationName(rel)),
+						errhint("Add pg_sift to shared_preload_libraries to delete or update rows of this table.")));
+	return false;
+}
+
 void
 sift_tbl_vm_clear(Relation rel, BlockNumber vblock)
 {
 	Buffer		vmbuf = InvalidBuffer;
 
-	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP)
+	if (!vm_can_clear(rel))
 		return;
-	if (!sift_vm_rmgr_active())
-	{
-		if (meta_ro_flags(rel) & SIFT_ROCOMPAT_TABLE_VM)
-			ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("sift_table \"%s\" has a visibility map that this server cannot log", RelationGetRelationName(rel)),
-							errhint("Add pg_sift to shared_preload_libraries to delete or update rows of this table.")));
-		return;
-	}
 	if (visibilitymap_get_status(rel, vblock, &vmbuf) != 0)
 		(void) sift_vm_apply_clear(rel, vmbuf, vblock);
 	if (BufferIsValid(vmbuf))
@@ -275,6 +281,51 @@ words_mark(uint64 *words, uint64 base, uint64 lo, uint64 hi)
 			m &= ~UINT64CONST(0) >> ((SIFT_VM_BLOCKS_PER_WORD - 1 - hi % SIFT_VM_BLOCKS_PER_WORD) * BITS_PER_HEAPBLOCK);
 		words[w] |= m;
 	}
+}
+
+static int
+vm_range_cmp(const void *a, const void *b)
+{
+	const SiftVmClearRange *x = a, *y = b;
+
+	return (x->lo > y->lo) - (x->lo < y->lo);
+}
+
+void
+sift_tbl_vm_clear_ranges(Relation rel, SiftVmClearRange *ranges, int n)
+{
+	Buffer		vmbuf = InvalidBuffer;
+	uint64		next = 0;
+	int			first = 0,
+				merged = 1;
+
+	if (n == 0 || !vm_can_clear(rel))
+		return;
+	qsort(ranges, n, sizeof(*ranges), vm_range_cmp);
+	for (int i = 1; i < n; i++)
+		if (ranges[i].lo <= (uint64) ranges[merged - 1].hi + 1)
+			ranges[merged - 1].hi = Max(ranges[merged - 1].hi, ranges[i].hi);
+		else
+			ranges[merged++] = ranges[i];
+	n = merged;
+	while (first < n)
+	{
+		uint64		words[SIFT_VM_WORDS_PER_PAGE] = {0};
+		uint64		base = (uint64) SIFT_VM_PAGE_OF(Max(next, ranges[first].lo)) * SIFT_VM_BLOCKS_PER_PAGE;
+
+		CHECK_FOR_INTERRUPTS();
+		(void) visibilitymap_get_status(rel, (BlockNumber) base, &vmbuf);
+		if (!BufferIsValid(vmbuf))
+			break;
+		next = base + SIFT_VM_BLOCKS_PER_PAGE;
+		for (int i = first; i < n && ranges[i].lo < next; i++)
+			words_mark(words, base, ranges[i].lo, ranges[i].hi);
+		sift_vm_apply_clear_words(rel, vmbuf, words);
+		while (first < n && ranges[first].hi < next)
+			first++;
+	}
+	if (BufferIsValid(vmbuf))
+		ReleaseBuffer(vmbuf);
 }
 
 static void

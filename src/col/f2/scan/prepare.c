@@ -46,6 +46,25 @@ col_keys(Relation index)
 	return (ColKeys) {.defs = r->schema->cols,.ndefs = r->schema->ncols,.first = r->first,.idesc = RelationGetDescr(index),.infix = true,.key_leaf = key_leaf,.key_leaf_arg = index};
 }
 
+SiftF2KeyRange
+sift_f2_scan_lead_range(Relation index, const ScanKeyData *keys, int nkeys)
+{
+	const SiftF2Rel *f = sift_f2_rel(index);
+	ColKeys		ck = col_keys(index);
+	SiftColPred pred[1 + SIFT_COL_SHAPE_PREDS];
+	SiftF2KeySet ks;
+
+	if (sift_spec_int_keys(&f->spec) > 0)
+		for (int i = 0; i < nkeys; i++)
+			if (ck.first[keys[i].sk_attno] == f->key_cols[0])
+			{
+				if (sift_col_key_preds(&keys[i], 1, &ck, pred) && sift_f2_key_set(index, sift_f2_rel(index), pred, 1, &ks))
+					return ks.hull;
+				break;
+			}
+	return (SiftF2KeyRange) {0};
+}
+
 /*
  * A row comparison (a, b) > ($1, $2) of an ordered scan (the planner offers it as a lossy index clause, f2_cost.c: the heap or the node still tests it): the leading key column leaves a bound
  * for the zones and the partitions as a predicate of its own, and the whole row one range of the key marks. The key of the row comparison is not a predicate of any leaf: it is taken out of the keys

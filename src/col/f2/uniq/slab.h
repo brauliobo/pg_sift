@@ -31,6 +31,6 @@ extern void sift_uniq_slab_forget(const RelFileLocator *locator);
  * The manifest of plan without the slabs that hold no key of the hash fp64 (a copy in cx; plan itself when it has no slab to leave out). A slab that holds a row of the hash stays: the scan of the
  * key reads its rows and decides.
  */
-extern const SiftPlanSnapshot *sift_uniq_slab_prune(Relation index, Relation heap, const SiftPlanSnapshot *plan, uint64 fp64, SiftUniqSlabKeyFn key_fp, void *arg, MemoryContext cx);
+extern const SiftPlanSnapshot *sift_uniq_slab_prune(Relation index, Relation heap, const SiftPlanSnapshot *plan, const uint8 *lo, const uint8 *hi, uint64 fp64, SiftUniqSlabKeyFn key_fp, void *arg, MemoryContext cx);
 
 #endif							/* SIFT_F2_UNIQ_SLAB_H */

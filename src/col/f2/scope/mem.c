@@ -140,7 +140,7 @@ members_add(int64 **m, uint32 *n, uint32 *cap, int64 code)
 }
 
 bool
-sift_f2s_mem_translate(const SiftF2ScopeCfg *sc, int64 **changed, uint32 *nchanged)
+sift_f2s_mem_translate(const SiftF2ScopeCfg *sc, int64 **changed, uint32 *nchanged, uint32 limit)
 {
 	SiftF2Mem  *mem = sc->mem;
 	uint32		n = 0,
@@ -167,7 +167,7 @@ sift_f2s_mem_translate(const SiftF2ScopeCfg *sc, int64 **changed, uint32 *nchang
 		if (named_by(*changed, *nchanged, s, len))
 			members_add(&m, &n, &cap, -1 - (int64) t);
 	}
-	if (n > SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS)
+	if (n > limit)
 		return false;
 	qsort(m, n, sizeof(int64), sift_cmp_i64);
 	*changed = m;
