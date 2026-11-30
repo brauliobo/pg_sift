@@ -14,6 +14,7 @@ CREATE TABLE pc_child (id int PRIMARY KEY, parent_id int NOT NULL REFERENCES pc_
 INSERT INTO pc_child SELECT i, 1 + (i::bigint * 7919) % 2250, CASE WHEN i % 11 = 0 THEN NULL ELSE i % 1000 END, date '2026-01-01' + i % 365, i % 5 = 0 FROM generate_series(1, 25000) i;
 CREATE INDEX pc_parent_col ON pc_parent USING sift_col (id, region, kind, name);
 CREATE INDEX pc_child_col ON pc_child USING sift_col (id, parent_id, v, ts, flag);
+CREATE INDEX ON pc_child (parent_id, ts DESC, id);
 RESET client_min_messages;
 VACUUM (FREEZE, ANALYZE) pc_parent, pc_child;
 

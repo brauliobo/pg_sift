@@ -36,19 +36,19 @@ sub pgc
 	return $v;
 }
 
-sub sql { my ($node, $q) = @_; return $node->safe_psql('postgres', $q) }
+sub sql { my ($node, $q, $db) = @_; return $node->safe_psql($db // 'postgres', $q) }
 
 # rows:md5 of the rows of query $q in any order; $heap_only reads them without sift (the heap's answer)
 sub digest
 {
-	my ($node, $q, $heap_only) = @_;
+	my ($node, $q, $heap_only, $db) = @_;
 	my $pre = $heap_only
 		? 'SET sift.enable_agg = off; SET sift.enable_col_scan = off; SET enable_indexscan = off; SET enable_bitmapscan = off; '
 		: '';
-	return sql($node, "${pre}SELECT count(*) || ':' || coalesce(md5(string_agg(t::text, E'\\n' ORDER BY t::text)), '-') FROM ($q) t");
+	return sql($node, "${pre}SELECT count(*) || ':' || coalesce(md5(string_agg(t::text, E'\\n' ORDER BY t::text)), '-') FROM ($q) t", $db);
 }
 
-sub format_of { my ($node, $rel) = @_; return sql($node, "SELECT major || '.' || minor FROM sift.index_format('$rel')") }
+sub format_of { my ($node, $rel, $db) = @_; return sql($node, "SELECT major || '.' || minor FROM sift.index_format('$rel')", $db) }
 
 sub pg_major { return (pgc('version') =~ /(\d+)/)[0] }
 
@@ -168,34 +168,34 @@ sub with_table { my ($q, $t) = @_; $q =~ s/%T%/$t/g; return $q }
 # every query by name: the digests the next checks compare
 sub snapshot
 {
-	my ($node) = @_;
+	my ($node, $db) = @_;
 	my %d;
-	$d{$_}      = digest($node, $HEAP_QUERIES{$_}) for keys %HEAP_QUERIES;
-	$d{$_}      = digest($node, with_table($TABLE_QUERIES{$_}, 'st')) for keys %TABLE_QUERIES;
-	$d{$_}      = digest($node, $BM25_QUERIES{$_}[0]) for keys %BM25_QUERIES;
-	$d{ranked}  = sql($node, $RANKED);
+	$d{$_}      = digest($node, $HEAP_QUERIES{$_}, 0, $db) for keys %HEAP_QUERIES;
+	$d{$_}      = digest($node, with_table($TABLE_QUERIES{$_}, 'st'), 0, $db) for keys %TABLE_QUERIES;
+	$d{$_}      = digest($node, $BM25_QUERIES{$_}[0], 0, $db) for keys %BM25_QUERIES;
+	$d{ranked}  = sql($node, $RANKED, $db);
 	return \%d;
 }
 
 # the index answers as the heap: the heap tables through a scan with sift off, the sift_table through its heap twin, BM25 through the array oracle
 sub agree_with_heap
 {
-	my ($node, $label) = @_;
+	my ($node, $label, $db) = @_;
 	for my $name (sort keys %HEAP_QUERIES)
 	{
-		is(digest($node, $HEAP_QUERIES{$name}), digest($node, $HEAP_QUERIES{$name}, 1), "$label: $name is the heap's answer");
+		is(digest($node, $HEAP_QUERIES{$name}, 0, $db), digest($node, $HEAP_QUERIES{$name}, 1, $db), "$label: $name is the heap's answer");
 	}
 	for my $name (sort keys %TABLE_QUERIES)
 	{
-		is(digest($node, with_table($TABLE_QUERIES{$name}, 'st')), digest($node, with_table($TABLE_QUERIES{$name}, 'st_heap')),
+		is(digest($node, with_table($TABLE_QUERIES{$name}, 'st'), 0, $db), digest($node, with_table($TABLE_QUERIES{$name}, 'st_heap'), 0, $db),
 			"$label: $name is the heap twin's answer");
 	}
 	for my $name (sort keys %BM25_QUERIES)
 	{
-		is(digest($node, $BM25_QUERIES{$name}[0]), digest($node, $BM25_QUERIES{$name}[1]), "$label: $name is the oracle's answer");
+		is(digest($node, $BM25_QUERIES{$name}[0], 0, $db), digest($node, $BM25_QUERIES{$name}[1], 0, $db), "$label: $name is the oracle's answer");
 	}
-	is(sql($node, "SELECT count(*) FROM sift.check()"), '0', "$label: sift.check() finds no problem");
-	is(sql($node, "SELECT count(*) FROM sift.quarantine"), '0', "$label: no index is quarantined");
+	is(sql($node, "SELECT count(*) FROM sift.check()", $db), '0', "$label: sift.check() finds no problem");
+	is(sql($node, "SELECT count(*) FROM sift.quarantine", $db), '0', "$label: no index is quarantined");
 }
 
 sub formats { my ($node, @rels) = @_; return { map { $_ => format_of($node, $_) } @rels } }

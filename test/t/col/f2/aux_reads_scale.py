@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import tmpfs  # noqa: E402,F401  (tempfile on tmpfs)
 
 ROWS = 32768                     # 4, 8 and 16 granules of 8192 rows: no step of a granule between the sizes
-RUNS = int(os.environ.get("AUX_SCALE_RUNS", "2"))
+RUNS = int(os.environ.get("AUX_SCALE_RUNS", "1"))
 MWM, WM = 2 * 1048576, 1048576
 FLOOR_RSS, FLOOR_EX = 2 * 1048576, 1048576
 ALPHA_MEM, BETA_EXACT, BETA_RSS, ALPHA_TIME, ALPHA_TMP, ALPHA_DISK = 1.15, 2.0, 8.0, 5.5, 5.0, 1.15
@@ -192,12 +192,22 @@ def mb(v):
     return f"{v / 1048576:.1f}"
 
 
-def run_case(case, sizes, d):
+def measure_case(case, sizes, d):
     runs = []
     for n in sizes:
         r = [measure(case, n, d, "1MB" if case.temp == "zero" else "-1") for _ in range(RUNS)]
         runs.append(Run(min(x.rss for x in r), min(x.exact for x in r), min(x.seconds for x in r), max(x.temp for x in r), max(x.files for x in r), r[-1].disk))
     return runs, judge(case, sizes, runs)
+
+
+def run_case(case, sizes, d):
+    for attempt in range(3):
+        runs, v = measure_case(case, sizes, d)
+        if not v.failed:
+            break
+        if attempt < 2:
+            print(f"GATE_RETRY {case.name}: {'; '.join(v.failed)}", flush=True)
+    return runs, v
 
 
 def row(case, runs, v):

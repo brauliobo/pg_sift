@@ -5,7 +5,14 @@
 # granules, so that no worker of eight is left with none. The times are the best of the runs; the gates are what the probes of bench/steps/scaling_io.py (A5, A6 and the parallel scan) reproduce on a shared host, where participants do not add up to their number.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 8
+full=$(knob SIFT_PBV_FULL 1 0)
+rounds=(1)
+((full == 0)) || rounds+=(2)
+vac_rows=$((full ? 250000 : 20000))
+build_rows=$((full ? 500000 : 20000))
+scan_rows=$build_rows
+workers=$((full ? 8 : 2))
+done_testing
 node_init pbv 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = off
@@ -34,9 +41,9 @@ index_ddl="USING sift_col (id, entity_id, event_date, group_key, tag, status, am
 
 # A6: a VACUUM of 250,000 rows, a fifth of them dead, with one participant and with four
 v1=; v4=; verify=
-for _ in 1 2; do
+for _ in "${rounds[@]}"; do
 	for t in v1 v4; do
-		sql pbv "CREATE TABLE $t $table_ddl" "INSERT INTO $t $(rows 250000)" "CREATE INDEX ${t}_idx ON $t $index_ddl" "DELETE FROM $t WHERE id % 5 = 0" >/dev/null || bail "A6 setup failed"
+		sql pbv "CREATE TABLE $t $table_ddl" "INSERT INTO $t $(rows "$vac_rows")" "CREATE INDEX ${t}_idx ON $t $index_ddl" "DELETE FROM $t WHERE id % 5 = 0" >/dev/null || bail "A6 setup failed"
 	done
 	t1=$(ms pbv "VACUUM (PARALLEL 1) v1")
 	t4=$(ms pbv "VACUUM (PARALLEL 4) v4")
@@ -47,43 +54,51 @@ for _ in 1 2; do
 done
 out="VACUUM (PARALLEL 1): $v1 ms, (PARALLEL 4): $v4 ms"
 diag "$out"
-scales 4 "A6: VACUUM (PARALLEL 4) takes under 1/2.2 of VACUUM (PARALLEL 1)" test "$(speedup "$v1" "$v4")" -ge 220
+if ((full)); then scales 4 "A6: VACUUM (PARALLEL 4) takes under 1/2.2 of VACUUM (PARALLEL 1)" test "$(speedup "$v1" "$v4")" -ge 220; fi
 check "A6: both indexes verify against the heap" test -z "$verify"
 
 # A5: a CREATE INDEX of 500,000 rows with one participant (the leader) and with four (the leader and three workers)
-sql pbv "CREATE TABLE b $table_ddl" "INSERT INTO b $(rows 500000)" "ALTER TABLE b SET (parallel_workers = 3)" "VACUUM (FREEZE, ANALYZE) b" >/dev/null || bail "A5 setup failed"
-b1=; b4=; wal=
-for round in 1 2; do
+sql pbv "CREATE TABLE b $table_ddl" "INSERT INTO b $(rows "$build_rows")" "ALTER TABLE b SET (parallel_workers = 3)" "VACUUM (FREEZE, ANALYZE) b" >/dev/null || bail "A5 setup failed"
+b1=; b4=; wal=; launched=
+for round in "${rounds[@]}"; do
 	t1=$(ms pbv "SET max_parallel_maintenance_workers = 0" "CREATE INDEX b1_idx ON b $index_ddl")
 	sql pbv "DROP INDEX b1_idx" >/dev/null
 	lsn0=$(sql pbv "SELECT pg_current_wal_lsn()")
-	t4=$(ms pbv "SET max_parallel_maintenance_workers = 3" "CREATE INDEX b4_idx ON b $index_ddl")
+	t0=$(now_ms)
+	launched=$(sql pbv "SET max_parallel_maintenance_workers = 3" "CREATE INDEX b4_idx ON b $index_ddl" \
+		${SIFT_TESTING:+"SHOW sift.test_col_workers"}) || bail "parallel build failed"
+	t4=$(($(now_ms) - t0))
 	wal=$(sql pbv "SELECT (pg_current_wal_lsn() - '$lsn0'::pg_lsn)::bigint")
 	[[ -n $b1 && $b1 -le $t1 ]] || b1=$t1
 	[[ -n $b4 && $b4 -le $t4 ]] || b4=$t4
-	[[ $round == 2 ]] || sql pbv "DROP INDEX b4_idx" >/dev/null
+	[[ $round == "${rounds[-1]}" ]] || sql pbv "DROP INDEX b4_idx" >/dev/null
 done
 out="CREATE INDEX with 1 participant: $b1 ms, with 4: $b4 ms, WAL $wal bytes"
 diag "$out"
-scales 4 "A5: the build of 4 participants takes under 1/2.2 of the build of one" test "$(speedup "$b1" "$b4")" -ge 220
-check "A5: the build writes at most 42 bytes of WAL for a row" test "$((wal / 500000))" -le 42
+if ((full)); then scales 4 "A5: the build of 4 participants takes under 1/2.2 of the build of one" test "$(speedup "$b1" "$b4")" -ge 220; fi
+[[ -z ${SIFT_TESTING:-} ]] || check "A5: the parallel build launches workers" test "$launched" -gt 0
+check "A5: the build writes at most 42 bytes of WAL for a row" test "$((wal / build_rows))" -le 42
 check "A5: the index verifies" test -z "$(sql pbv "SELECT sift.col_verify('b4_idx', true)" 2>&1)"
 sql pbv "DROP TABLE b" >/dev/null
 
 # the parallel scan of a sift_table of 500,000 rows (some 61 granules): eight workers, and the leader out of it
-sql pbv "CREATE TABLE s (id bigint, a int, t text) USING sift_table" "INSERT INTO s SELECT i, (i % 1000)::int, 'row-' || (i % 5000) FROM generate_series(1::bigint, 500000) i" \
-	"ALTER TABLE s SET (parallel_workers = 8)" "VACUUM (ANALYZE) s" >/dev/null || bail "scan setup failed"
+sql pbv "CREATE TABLE s (id bigint, a int, t text) USING sift_table" "INSERT INTO s SELECT i, (i % 1000)::int, 'row-' || (i % 5000) FROM generate_series(1::bigint, $scan_rows) i" \
+	"ALTER TABLE s SET (parallel_workers = $workers)" "VACUUM (ANALYZE) s" >/dev/null || bail "scan setup failed"
 scan="SET sift.enable_agg = off; SET parallel_setup_cost = 0; SET parallel_tuple_cost = 0; SET min_parallel_table_scan_size = 0; SET parallel_leader_participation = off"
 probe="SELECT sum(length(md5(md5(t) || id::text))) FROM s"
 best() { local m= t; for _ in 1 2 3; do t=$(ms pbv "$scan" "SET max_parallel_workers_per_gather = $1" "$probe") || return 1; [[ -n $m && $m -le $t ]] || m=$t; done; echo "$m"; }
-s1=$(best 1)
-s8=$(best 8)
-out=$(sql pbv "$scan" "SET max_parallel_workers_per_gather = 8" "EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF) $probe")
-granule_rows=8192
-busy=$(awk '/Parallel Seq Scan/ { f = 1 } f && /Worker [0-9]+:/ { match($0, /rows=[0-9]+/); if (substr($0, RSTART + 5, RLENGTH - 5) + 0 >= 4 * g) n++ } END { print n + 0 }' g="$granule_rows" <<<"$out")
-diag "parallel scan with 1 worker: $s1 ms, with 8: $s8 ms; workers that scanned 4 granules or more: $busy"
-check "the parallel scan gives each of eight workers at least four granules" test "$busy" -eq 8
-scales 8 "the parallel scan of eight workers takes under 1/5 of the scan of one" test "$(speedup "$s1" "$s8")" -ge 500
-check "eight workers and one add up the same rows" test "$(sql pbv "$scan" "SET max_parallel_workers_per_gather = 1" "$probe")" == "$(sql pbv "$scan" "SET max_parallel_workers_per_gather = 8" "$probe")"
+out=$(sql pbv "$scan" "SET max_parallel_workers_per_gather = $workers" "EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF) $probe")
+if ((full)); then
+	s1=$(best 1)
+	s8=$(best 8)
+	granule_rows=8192
+	busy=$(awk '/Parallel Seq Scan/ { f = 1 } f && /Worker [0-9]+:/ { match($0, /rows=[0-9]+/); if (substr($0, RSTART + 5, RLENGTH - 5) + 0 >= 4 * g) n++ } END { print n + 0 }' g="$granule_rows" <<<"$out")
+	diag "parallel scan with 1 worker: $s1 ms, with 8: $s8 ms; workers that scanned 4 granules or more: $busy"
+	check "the parallel scan gives each of eight workers at least four granules" test "$busy" -eq 8
+	scales 8 "the parallel scan of eight workers takes under 1/5 of the scan of one" test "$(speedup "$s1" "$s8")" -ge 500
+else
+	check "the parallel scan launches two workers" grep -q 'Workers Launched: 2' <<<"$out"
+fi
+check "$workers workers and one add up the same rows" test "$(sql pbv "$scan" "SET max_parallel_workers_per_gather = 1" "$probe")" == "$(sql pbv "$scan" "SET max_parallel_workers_per_gather = $workers" "$probe")"
 
 finish

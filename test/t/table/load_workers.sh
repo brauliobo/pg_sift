@@ -140,7 +140,7 @@ recovered "worker terminated"
 attempt "a worker cancelled" cancel
 recovered "worker cancelled"
 # a timeout that outlasts the start of the workers on a loaded host: the statement ends when it fires, the participants waiting at the gate meanwhile
-attempt "the statement timeout while the participants write" timeout "SET statement_timeout = '15s'"
+attempt "the statement timeout while the participants write" timeout "SET statement_timeout = '1s'" # timeout-ok: the advisory phase gate holds the participants
 recovered "statement timeout"
 attempt "a worker killed with kill -9" kill9worker
 if restart "$PM"; then ok "the primary restarts and the standby streams again"; recovered "worker killed"; else not_ok "the primary restarts"; fi

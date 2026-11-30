@@ -33,17 +33,20 @@ dynamic_library_path = '$root$(pg_config --pkglibdir):\$libdir'"
 node_start cb || bail "start failed"
 sql cb "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension failed"
 
-# build_peak ROWS MWM OPTS LIMITS: the bytes the scope of the build held at the most
-build_peak() {
-	local n=$1 mwm=$2 opt=$3 limits=$4
-	sql cb "DROP TABLE IF EXISTS e CASCADE" \
-		"CREATE TABLE e WITH (autovacuum_enabled = off) AS SELECT g AS id, g AS k_hi, g % 5000 AS k_mid, g % 10 AS k_lo, (array['DE','FR','US','BR','JP','AR','CL','PE'])[1 + g % 8] AS cat,
+load_fixture() {
+	local n=$1
+	sql cb "CREATE TABLE e WITH (autovacuum_enabled = off) AS SELECT g AS id, g AS k_hi, g % 5000 AS k_mid, g % 10 AS k_lo, (array['DE','FR','US','BR','JP','AR','CL','PE'])[1 + g % 8] AS cat,
 			'name' || (g::bigint * 7919) % 1000000 AS txt, ((g::bigint * 7919) % 29500)::numeric / 100 AS amount, (g::bigint * 7919 % 29500)::float8 / 100 AS fl,
 			timestamp '2025-01-01' + (g::bigint * 311 % 31536000) * interval '1 second' AS ts, repeat('x', 400) AS p FROM generate_series(1, $n) g" \
 		"VACUUM ANALYZE e" >/dev/null || bail "setup of $n rows failed"
+}
+
+# build_peak MWM OPTS LIMITS: the bytes the scope of the build held at the most
+build_peak() {
+	local mwm=$1 opt=$2 limits=$3
 	sql cb "SET max_parallel_maintenance_workers = 0" "SET maintenance_work_mem = '$mwm'" "SET sift.test_limits = '$limits'" \
 		"CREATE INDEX e_col ON e USING sift_col (k_hi, k_mid, k_lo, cat, txt, amount, fl, ts) $opt" \
-		"SELECT peak FROM sift._test_mem_highwater(true) WHERE scope = 'col_build'" | tail -1
+		"SELECT peak FROM sift._test_mem_highwater(true) WHERE scope = 'col_build'" "DROP INDEX e_col" | tail -1
 }
 
 fit() {
@@ -51,39 +54,53 @@ fit() {
 		END { mx = sx / n; my = sy / n; for (i = 1; i <= n; i++) { sxy += (x[i] - mx) * (y[i] - my); sxx += (x[i] - mx) ^ 2 }; printf "%.0f\n", sxy / sxx }' <<<"$1"
 }
 
-# series MWM_MB OPTS LIMITS BOUND: every step under BOUND bytes, the fitted per-row term at most SLOPE_MAX
-series() {
-	local mwm=$1 opt=$2 limits=$3 bound=$4 n peak rows="" over=0 slope
-	for n in "${SIZES[@]}"; do
-		peak=$(build_peak "$n" "${mwm}MB" "$opt" "$limits")
-		[[ $peak =~ ^[0-9]+$ ]] || bail "no peak for $n rows at ${mwm} MB ${opt:-plain}: the build failed"
-		rows+="$n $peak"$'\n'
-		((peak <= bound)) || over=$((over + 1))
+key_cut="WITH (key_cut = 'k_mid')"
+budgets=(8 16 36 40 1 1 8)
+options=("$key_cut" "$key_cut" "" "" "$key_cut" "$key_cut" "$key_cut")
+limits=("$LOWER" "$LOWER" "$LOWER" "$LOWER" "$LOWER" "" "")
+measurements=()
+for n in "${SIZES[@]}"; do
+	load_fixture "$n"
+	for i in "${!budgets[@]}"; do
+		mwm=${budgets[i]} opt=${options[i]}
+		peak=$(build_peak "${mwm}MB" "$opt" "${limits[i]}") || bail "the build failed at $n rows and ${mwm}MB"
+		[[ $peak =~ ^[0-9]+$ ]] || bail "no peak for $n rows at ${mwm}MB ${opt:-plain}"
+		measurements[i]="${measurements[i]:-}$n $peak"$'\n'
 	done
+	sql cb "DROP TABLE e" >/dev/null || bail "fixture cleanup failed"
+done
+
+# series INDEX MWM_MB OPTS BOUND: every step under BOUND bytes, the fitted per-row term at most SLOPE_MAX
+series() {
+	local rows=${measurements[$1]} mwm=$2 opt=$3 bound=$4 n peak over=0 slope
+	while read -r n peak; do
+		[[ -z $n ]] || ((peak <= bound)) || over=$((over + 1))
+	done <<<"$rows"
 	slope=$(fit "$rows")
 	diag "col_build bytes by rows at ${mwm} MB ${opt:-plain}: $(tr '\n' ' ' <<<"$rows") fitted $slope bytes a row, bound $bound"
 	SERIES_OVER=$over SERIES_SLOPE=$slope
 }
 
+i=0
 for mwm in 8 16; do
-	series $mwm "WITH (key_cut = 'k_mid')" "$LOWER" $((mwm * MB * 12 / 10 + 6 * MB))
+	series "$((i++))" "$mwm" "$key_cut" $((mwm * MB * 12 / 10 + 6 * MB))
 	check "key_cut at $mwm MB: every step is under 1.2 * maintenance_work_mem + 6 MB" test "$SERIES_OVER" -eq 0
 	check "key_cut at $mwm MB: the fitted per-row term is at most $SLOPE_MAX bytes" test "$SERIES_SLOPE" -le "$SLOPE_MAX"
 done
 for mwm in 36 40; do
 	budget=$(((mwm * MB - 30 * MB) * 100 / 140))
-	series $mwm "" "$LOWER" $((budget * 3 / 2 + 3 * MB / 2))
+	series "$((i++))" "$mwm" "" $((budget * 3 / 2 + 3 * MB / 2))
 	check "plain at $mwm MB: every step is under 1.5 * its writer budget + 1.5 MB" test "$SERIES_OVER" -eq 0
 	check "plain at $mwm MB: the fitted per-row term is at most $SLOPE_MAX bytes" test "$SERIES_SLOPE" -le "$SLOPE_MAX"
 done
 # 1 MB: the files of the ranges climb to their cap, the rest is one batch of superblocks
-series 1 "WITH (key_cut = 'k_mid')" "$LOWER" $((12 * MB / 10 + 6 * MB))
+series 4 1 "$key_cut" $((12 * MB / 10 + 6 * MB))
 check "key_cut at 1 MB: every step is under 1.2 * maintenance_work_mem + 6 MB" test "$SERIES_OVER" -eq 0
 
-series 1 "WITH (key_cut = 'k_mid')" "" $((2 * 2 * MB + 6 * MB))
+series 5 1 "$key_cut" $((2 * 2 * MB + 6 * MB))
 check "key_cut at 1 MB under a serial floor of 2 MB: every step is under 2 * the floor + 6 MB" test "$SERIES_OVER" -eq 0
 check "key_cut at 1 MB under a serial floor of 2 MB: the fitted per-row term is at most $SLOPE_MAX bytes" test "$SERIES_SLOPE" -le "$SLOPE_MAX"
 
-series 8 "WITH (key_cut = 'k_mid')" "" $((8 * MB * 12 / 10 + 6 * MB))
+series 6 8 "$key_cut" $((8 * MB * 12 / 10 + 6 * MB))
 check "key_cut at 8 MB: every step is under 1.2 * maintenance_work_mem + 6 MB, with no floor above it" test "$SERIES_OVER" -eq 0
 finish

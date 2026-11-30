@@ -10,7 +10,7 @@ an error of a call that analyzes without executing (the same call with WHERE fal
 function counts when its call counter moved or a firing statement of the created trigger failed; the unprivileged role is expected to be refused an EXECUTE it was not granted. A function that is not exercised in a mode fails the sweep unless scripts/surface.allow has a row (signature, modes,
 reason); a row of a function that is exercised, or that is gone, fails too. Every function is called with all-NULL arguments, with
 each argument in turn set to a hostile value of its type (NULL, empty, huge, NaN, a regclass that is dropped, a heap, a view, a partitioned table, a temp table,
-a table of another schema, a 1 MB text, a nested array, ...) while the others are valid, and with every argument set to the same kind of hostile value. Each call
+a table of another schema, a large text (64 kB quick, 1 MB full), a nested array, ...) while the others are valid, and with every argument set to the same kind of hostile value. Each call
 runs in a plpgsql block with an EXCEPTION clause (a subtransaction) that reports the SQLSTATE; a sample also runs after a ROLLBACK TO SAVEPOINT, and as an unprivileged
 role (--role). A part then creates every index and table option with hostile values on tables of every kind of contents (empty, NULLs, all NULL, one row, dropped columns).
 A failure is a signal (the session ends), SQLSTATE XX000 or an internal message, and a timeout. Needs the scripts/pgtest.sh cluster (SIFT_TMP, SIFT_PORT).
@@ -94,9 +94,19 @@ OIDS = {'regclass': ["'fx.t'::regclass", "'fx.t_col'::regclass", "'fx.t_bm'::reg
                      "'fx2.other'::regclass", "'fx.ft'::regclass", "(SELECT toast FROM fx_oids)::regclass",
                      "(SELECT comp FROM fx_oids)::regclass", "(SELECT gone FROM fx_oids)::regclass", '0::oid::regclass', '4294967295::oid::regclass', "'pg_class'::regclass",
                      "'fx.t_pkey'::regclass"]}
-BIG = "repeat('x', 1000000)"
+def big_fixture(tier):
+    size, elements = (65536, 5000) if tier == 'quick' else (1000000, 100000)
+    return f"""
+CREATE TEMP TABLE fx_big AS
+WITH payload AS MATERIALIZED (SELECT repeat('x', {size}) AS txt)
+SELECT txt, to_jsonb(txt) AS js, decode(repeat('ab', {size}), 'hex') AS bytes,
+       ARRAY[txt] AS wide_texts, ARRAY(SELECT 'x' FROM generate_series(1, {elements})) AS texts,
+       ARRAY(SELECT i FROM generate_series(1, {elements}) i) AS ints
+FROM payload;
+GRANT SELECT ON fx_big TO ps_nobody;
+"""
 POOL = {
-    'text': ["''", "'id'", "'  '", "'ñandú 日本語 😀'", "E'a\\\\0b'", "'a''b\"c\\\\'", "'id, g'", "'nokey'", "'fx.t'", "'g'", "'word1'", "'word1 & word2'", BIG,
+    'text': ["''", "'id'", "'  '", "'ñandú 日本語 😀'", "E'a\\\\0b'", "'a''b\"c\\\\'", "'id, g'", "'nokey'", "'fx.t'", "'g'", "'word1'", "'word1 & word2'", "(SELECT txt FROM pg_temp.fx_big)",
              "'auto'", "'off'", "'-1'", "'{}'", "'*'", "'id desc'", "'1; DROP TABLE fx.t'", "'(('"],
     'int4': ['0', '1', '-1', '2147483647', '-2147483648', '100', '4096'],
     'int8': ['0', '1', '-1', '9223372036854775807', '-9223372036854775808', '4294967296'],
@@ -105,9 +115,9 @@ POOL = {
     'float4': ["0", "-1", "'NaN'", "'Infinity'", "'-Infinity'", "3.4e38", "0.5"],
     'numeric': ["0", "-1", "'NaN'", "1e100", "0.5", "'Infinity'"],
     'bool': ['true', 'false'],
-    'jsonb': ["'{}'", "'[]'", "'null'", "'\"\"'", "'[[1,[2,[3]]]]'", "'{\"a\":{\"b\":{\"c\":[]}}}'", "to_jsonb(repeat('x', 1000000))", "'{\"id\": null}'", "'1'"],
+    'jsonb': ["'{}'", "'[]'", "'null'", "'\"\"'", "'[[1,[2,[3]]]]'", "'{\"a\":{\"b\":{\"c\":[]}}}'", "(SELECT js FROM pg_temp.fx_big)", "'{\"id\": null}'", "'1'"],
     'json': ["'{}'", "'[]'", "'null'", "'[[1,[2,[3]]]]'"],
-    'bytea': ["''", "'\\x00'", "decode(repeat('ab', 1000000), 'hex')"],
+    'bytea': ["''", "'\\x00'", "(SELECT bytes FROM pg_temp.fx_big)"],
     'uuid': ["'00000000-0000-0000-0000-000000000000'"],
     'tid': ["'(0,0)'", "'(0,1)'", "'(4294967295,65535)'"],
     'timestamptz': ["'infinity'", "'-infinity'", "'0001-01-01'", "'epoch'", "now()"],
@@ -134,8 +144,8 @@ POOL = {
     'tsquery': ["'a'", "'a & b'"],
     'jsonpath': ["'$'", "'$.a'"],
     'oid': ['0', '4294967295', "'fx.t'::regclass::oid", "'fx.t_col'::regclass::oid", "(SELECT gone FROM fx_oids)", '1259'],
-    'text[]': ["'{}'", "ARRAY[NULL]::text[]", "'{a,b}'", "ARRAY[['a','b'],['c','d']]", f"ARRAY[{BIG}]", "ARRAY['id','g']", "ARRAY['nokey']", "ARRAY(SELECT 'x' FROM generate_series(1, 100000))"],
-    'int4[]': ["'{}'", "ARRAY[NULL]::int[]", "'{1,2}'", "ARRAY[[1,2],[3,4]]", "ARRAY(SELECT i FROM generate_series(1, 100000) i)", "'{-1,0,2147483647}'"],
+    'text[]': ["'{}'", "ARRAY[NULL]::text[]", "'{a,b}'", "ARRAY[['a','b'],['c','d']]", "(SELECT wide_texts FROM pg_temp.fx_big)", "ARRAY['id','g']", "ARRAY['nokey']", "(SELECT texts FROM pg_temp.fx_big)"],
+    'int4[]': ["'{}'", "ARRAY[NULL]::int[]", "'{1,2}'", "ARRAY[[1,2],[3,4]]", "(SELECT ints FROM pg_temp.fx_big)", "'{-1,0,2147483647}'"],
     'int8[]': ["'{}'", "ARRAY[NULL]::bigint[]", "'{1,2}'", "ARRAY[[1,2],[3,4]]"],
     'float8[]': ["'{}'", "ARRAY['NaN']::float8[]", "'{1,2}'"],
     'oid[]': ["'{}'", "ARRAY[0]::oid[]", "ARRAY['fx.t'::regclass::oid]"],
@@ -425,7 +435,7 @@ def _sweep(a):
         if not wait_ready(db):
             sys.exit('the server did not come back after the crash')
         sess = Session(db)
-        sess.run(INIT)
+        sess.run(INIT + big_fixture(a.tier))
 
     def reset_fixture():
         nonlocal sess

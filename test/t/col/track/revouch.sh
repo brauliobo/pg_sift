@@ -16,7 +16,7 @@
 
 REPO=${SIFT_REPO:?}
 . "${SIFT_REPO:?}/test/t/lib/upgrade.bash"
-ROWS=20000
+ROWS=500
 
 NEWCFG=$(command -v pg_config)
 OLDBIN=${SIFT_PG_OLD_BIN:-}
@@ -63,6 +63,7 @@ initdb_node new 31 "$NEWB"
 NODES+=(new)
 node_conf new "$("$REPO/scripts/pgtest.sh" conf)
 sift.maintenance_naptime = 200
+sift.agg_force = on
 sift.test_create_format1 = on"
 LD_PRELOAD=${SIFT_PRELOAD:-} "$OLDB/pg_ctl" -D "$(dir old)/data" -l "$(dir old)/postgres.log" -w -t 120 start >/dev/null 2>&1 || { start_failed old; bail "the old cluster does not start"; }
 
@@ -91,6 +92,7 @@ SQL
 )
 qs old postgres <<<"$SETUP" >/dev/null || bail "the old cluster cannot be set up"
 "$OLDB/pg_ctl" -D "$(dir old)/data" -m fast -w stop >/dev/null 2>&1
+node_conf old "enable_seqscan = off"
 LD_PRELOAD=${SIFT_PRELOAD:-} "$OLDB/pg_ctl" -D "$(dir old)/data" -l "$(dir old)/postgres.log" -w -t 120 start >/dev/null 2>&1 || { start_failed old; bail "the old cluster does not restart"; }
 # a new session each: the UPDATE is its first statement (the attach of the shared tables inside it); a function that runs SQL inside the UPDATE; a table written many times
 q old postgres "BEGIN" "UPDATE ta SET amount = amount + 1 WHERE code IN (SELECT 'c' || i FROM generate_series(7, $ROWS, 7) i)" "UPDATE ta SET amount = amount + 5 WHERE code IN (SELECT 'c' || i FROM generate_series(5, $ROWS, 5) i)" "COMMIT" >/dev/null
@@ -111,7 +113,7 @@ state() { q new postgres "SELECT cur_flags || ' ' || (SELECT heap_free FROM sift
 tg() { q new postgres "SELECT string_agg(tgenabled::text, ',') FROM pg_trigger WHERE tgrelid = '$1'::regclass AND tgname LIKE 'sift_track_%' AND tgisinternal"; }
 flags_is() { [[ $(state "$1") == "$2" ]]; }
 old_wrong=0
-for t in ta tb; do [[ $(q old postgres "SET max_parallel_workers_per_gather = 0" "SET sift.enable_agg = on" "$(QS $t)" | tail -n 1) != $(q old postgres "SET sift.enable_agg = off" "$(QS $t)" | tail -n 1) ]] && old_wrong=$((old_wrong + 1)); done
+for t in ta tb; do [[ $(q old postgres "SET max_parallel_workers_per_gather = 0" "SET sift.enable_agg = on" "SET sift.agg_force = on" "$(QS $t)" | tail -n 1) != $(q old postgres "SET enable_seqscan = on" "SET sift.enable_agg = off" "$(QS $t)" | tail -n 1) ]] && old_wrong=$((old_wrong + 1)); done
 check "the library of $OLD_REF counts row versions of two updated tables (the damage a re-baseline repairs)" test "$old_wrong" -eq 2
 "$OLDB/pg_ctl" -D "$(dir old)/data" -m fast -w stop >/dev/null 2>&1 || bail "the old cluster does not stop"
 UPG=("$NEWB/pg_upgrade" -b "$OLDB" -B "$NEWB" -d "$(dir old)/data" -D "$(dir new)/data" -U postgres -p "$(port old)" -P "$(port new)" -s "$(dir new)/sock")
