@@ -133,46 +133,41 @@ out="before $ANS after $(sql bb "SELECT count(*) FROM pp WHERE body @@> 'common'
 check "a merge with positions of a term of every document verifies and answers as before" \
 	test "$(sql bb "SELECT count(*) FROM pp WHERE body @@> 'common'")" == "$ANS" -a -z "$(sql bb "SELECT sift.verify('pp_i', true)")"
 
-# a merge that ends in an error, a cancel or a terminate leaves no temporary file or directory of files (the table of 8x the rows of 1x: merges that take a second), the merge by one process and by several
-LEAK=$((8 * ROWS))
+# Interrupt the serial posting spool and the parallel range merge while each holds temporary files.
 tmpfiles() { sql bb "SELECT count(*) FROM pg_ls_dir('base/pgsql_tmp', true, false)" | tail -n 1; }
-rebuild() { index_of tl 48; }
-merging() { [[ $(tmpfiles) -gt 0 ]]; }
-backend() { sql bb "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND query LIKE '%sift.merge(%' AND pid <> pg_backend_pid()" | tail -n 1; }
-settled() { [[ -z $(backend) ]]; }
-bg_merge() { PGOPTIONS="-c maintenance_work_mem=1MB -c sift.async_maintenance=off $1" psql -X -q -h "$(node_sock bb)" -p "$(port bb)" -U postgres -d "$(node_db bb)" -c "SELECT sift.merge('tl_i', true) FROM generate_series(1, 6)" >/dev/null 2>&1 & }
-make_table "$LEAK" tl
+rebuild() { index_of tl 16; }
+GATE=45118
+backend() { sql bb "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = $GATE AND objsubid = 1 AND NOT granted AND pid IN (SELECT pid FROM pg_stat_activity WHERE leader_pid IS NULL)"; }
+interrupt_merge() {
+	local signal=$1 workers=$2 pid
+	rebuild
+	sess_open bb gate
+	sess_say gate "SELECT pg_advisory_lock($GATE); \echo held"
+	wait_for "grep -q '^held$' $(dir bb)/gate.out" 60 || bail "the controller did not hold the gate"
+	PGOPTIONS="-c maintenance_work_mem=1MB -c sift.async_maintenance=off -c sift.test_phase_gate=$((GATE - 18)) -c max_parallel_maintenance_workers=$workers -c sift.test_range_bytes=2000 -c sift.test_segment_postings=256 -c sift.grouped_min_df=16" \
+		psql -X -q -h "$(node_sock bb)" -p "$(port bb)" -U postgres -d "$(node_db bb)" \
+		-c "SELECT sift.merge('tl_i', true)" >"$(dir bb)/merge.out" 2>&1 &
+	pid=$!
+	wait_for '[[ -n $(backend) ]]' 60 || bail "the merge did not reach the spill gate"
+	[[ $(tmpfiles) -gt 0 ]] || bail "the gate was reached without a temporary file"
+	sql bb "SELECT pg_${signal}_backend($(backend))" | grep -qx t || bail "the merge could not be interrupted"
+	if wait "$pid"; then bail "the interrupted merge completed"; fi
+	sess_close gate
+}
+make_table 3000 tl
+sql bb "UPDATE tl SET body = 'common ' || body" >/dev/null || bail "common term setup failed"
 rebuild
-out=$(sql bb "SET maintenance_work_mem = '1MB'" "SET temp_file_limit = '16kB'" "SELECT sift.merge('tl_i', true)" 2>&1)
+out=$(sql bb "SET maintenance_work_mem = '1MB'" "SET max_parallel_maintenance_workers = 2" "SET sift.test_range_bytes = 2000" "SET temp_file_limit = '4kB'" "SELECT sift.merge('tl_i', true)" 2>&1)
 check "a merge past temp_file_limit fails" grep -qE 'temporary file size exceeds "?temp_file_limit' <<<"$out"
 check "... and leaves no temporary file" test "$(tmpfiles)" == 0
 
-rebuild
-bg_merge "-c max_parallel_maintenance_workers=0"
-wait_for merging 120 || bail "the merge never wrote a temporary file"
-sql bb "SELECT pg_cancel_backend($(backend))" >/dev/null
-wait_for settled 120
+interrupt_merge cancel 0
 check "a cancelled merge leaves no temporary file" test "$(tmpfiles)" == 0
-
-rebuild
-bg_merge "-c max_parallel_maintenance_workers=0"
-wait_for merging 120 || bail "the merge never wrote a temporary file"
-sql bb "SELECT pg_terminate_backend($(backend))" >/dev/null
-wait_for settled 120
+interrupt_merge terminate 0
 check "a terminated merge leaves no temporary file" test "$(tmpfiles)" == 0
-
-rebuild
-bg_merge "-c max_parallel_maintenance_workers=2 -c min_parallel_index_scan_size=0 -c sift.test_range_bytes=50000"
-wait_for merging 120 || bail "the merge by workers never wrote a temporary file"
-sql bb "SELECT pg_cancel_backend($(backend))" >/dev/null
-wait_for settled 120
+interrupt_merge cancel 2
 check "a cancelled merge by several processes leaves no temporary file" test "$(tmpfiles)" == 0
-
-rebuild
-bg_merge "-c max_parallel_maintenance_workers=2 -c min_parallel_index_scan_size=0 -c sift.test_range_bytes=50000"
-wait_for merging 120 || bail "the merge by workers never wrote a temporary file"
-sql bb "SELECT pg_terminate_backend($(backend))" >/dev/null
-wait_for settled 120
+interrupt_merge terminate 2
 check "a terminated merge by several processes leaves no temporary file" test "$(tmpfiles)" == 0
 rebuild
 sql bb "SET maintenance_work_mem = '1MB'" "SELECT sift.merge('tl_i', true)" >/dev/null

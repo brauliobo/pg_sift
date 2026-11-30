@@ -122,10 +122,10 @@ sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total)
 {
 	const double rows_kept = in->tuples * in->row_frac,
 				stored = in->tuples - rows_kept,
-				granules = Max(1.0, ceil(stored / SIFT_GRANULE_ROWS)),
-				decoded = Min(Max(stored, 1.0), Max(in->f_prune * granules, 1.0) * SIFT_GRANULE_ROWS) + rows_kept;
+				granules = Max(1.0, ceil(stored / sift_f2_granule_rows())),
+				decoded = Min(Max(stored, 1.0), Max(in->f_prune * granules, 1.0) * sift_f2_granule_rows()) + rows_kept;
 	const SiftCostInputs costs = {
-		.g_eff = decoded / SIFT_GRANULE_ROWS,
+		.g_eff = decoded / sift_f2_granule_rows(),
 		.b_dec = decoded * Max(in->ncols_read, 1) * sizeof(int64),
 		.b_io = decoded * Max(in->ncols_read, 1) * sizeof(int64),
 		.n_groups = Max(in->groups, 1.0),

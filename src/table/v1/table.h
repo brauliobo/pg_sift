@@ -548,6 +548,8 @@ extern void sift_tbl_load_finish(Relation rel);
  * rows live in sift.table_option_values and are read with the cache entry of the table (sift_tbl_rel), so a use is a bit test and an array read; the setting
  * answers where the table sets nothing. Every id is the setting of the same name without the prefix.
  */
+#define SIFT_TBL_WBUF_MIN_KB 2048
+
 typedef enum SiftTblOptId
 {
 	SIFT_TBLOPT_WRITE_BUFFER_LIMIT,

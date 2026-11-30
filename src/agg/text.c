@@ -127,7 +127,7 @@ double
 sift_agg_text_cost(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *text, List *quals, List *arms, double *touch)
 {
 	double		rows = Max(rel->tuples, 1.0),
-				granules = Max(1.0, ceil(rows / SIFT_GRANULE_ROWS)),
+				granules = Max(1.0, ceil(rows / sift_f2_granule_rows())),
 				sel = clauselist_selectivity(root, quals, rel->relid, JOIN_INNER, NULL);
 	List	   *queries = NIL;
 

@@ -7,6 +7,7 @@
  * table the restore does not have). A value is checked by the setting of the same name, so type, range, unit and hook are the setting's own.
  */
 #include "postgres.h"
+#include "core/limits.h"
 
 #include "access/genam.h"
 #include "access/htup_details.h"
@@ -57,7 +58,7 @@ typedef struct OptDesc
 static char *no_key_order = "";
 
 static const OptDesc opt_desc[SIFT_TBLOPT_N] = {
-	[SIFT_TBLOPT_WRITE_BUFFER_LIMIT] = {"write_buffer_limit", OPT_INT, &sift_tbl_write_buffer_limit, GUC_UNIT_KB, 2048, 8192},
+	[SIFT_TBLOPT_WRITE_BUFFER_LIMIT] = {"write_buffer_limit", OPT_INT, &sift_tbl_write_buffer_limit, GUC_UNIT_KB, SIFT_TBL_WBUF_MIN_KB, 8192},
 	[SIFT_TBLOPT_WIDE_ROWS] = {"wide_rows", OPT_BOOL, &sift_tbl_wide_rows, 0},
 	[SIFT_TBLOPT_INLINE_PROMOTE] = {"inline_promote", OPT_BOOL, &sift_tbl_inline_promote, 0},
 	[SIFT_TBLOPT_ASYNC_PROMOTE] = {"async_promote", OPT_BOOL, &sift_tbl_async_promote, 0},
@@ -311,13 +312,17 @@ opt_check(int id, const char *value)
 				opt_invalid(id, value, NULL);
 			return pstrdup(b ? "on" : "off");
 		case OPT_INT:
+		{
+			int			min = id == SIFT_TBLOPT_WRITE_BUFFER_LIMIT ? (int) sift_limit(tbl_wbuf_min_kb, SIFT_TBL_WBUF_MIN_KB) : d->min;
+
 			if (!parse_int(value, &v, d->unit, &hint))
 				opt_invalid(id, value, hint);
-			if (v < d->min || v > d->max)
-				opt_invalid(id, value, psprintf("Valid values are between %d and %d.", d->min, d->max));
+			if (v < min || v > d->max)
+				opt_invalid(id, value, psprintf("Valid values are between %d and %d.", min, d->max));
 			if (id == SIFT_TBLOPT_BACKPRESSURE && v > 0 && v <= 50)
 				opt_invalid(id, value, "The value is 0 (off) or a percent above 50, where the directory is already filling.");
 			return opt_int_text(v, d->unit);
+		}
 		case OPT_STRING:
 			if (id == SIFT_TBLOPT_COMPRESSION)
 				sift_col_validate_compression(value);

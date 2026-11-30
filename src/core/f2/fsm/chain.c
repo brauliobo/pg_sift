@@ -9,6 +9,7 @@
  * orphan for the sweep, never a block with two owners.
  */
 #include "core/host.h"
+#include "core/limits.h"
 
 #include "core/f2/fsm/int.h"
 #include "core/page_io.h"
@@ -318,11 +319,11 @@ sift_fsm_dir_add(SiftFsmSlabDir *d, FsmCtx *c, BlockNumber start, uint32 nblocks
 {
 	int			p = 1;
 
-	if (SLABS(d->page[0])->nslabs < SIFT_FSM_ROOT_SLABS)
+	if (SLABS(d->page[0])->nslabs < sift_limit(fsm_root_slabs, SIFT_FSM_ROOT_SLABS))
 		sift_fsm_slab_add(d->page[0], start, nblocks);
 	else
 	{
-		while (p < d->npages && table_of(d, p)->nslabs >= SIFT_FSM_CHAIN_SLABS)
+		while (p < d->npages && table_of(d, p)->nslabs >= sift_limit(fsm_chain_slabs, SIFT_FSM_CHAIN_SLABS))
 			p++;
 		if (p == d->npages)
 			chain_page_new(d, c, start, nblocks);

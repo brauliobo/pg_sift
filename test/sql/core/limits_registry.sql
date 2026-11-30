@@ -31,6 +31,11 @@ SET sift.test_limits = 'query_bytes';
 SET sift.test_limits = 'query_bytes=12x';
 SHOW sift.test_limits;
 
+SET sift.test_limits = 'f2_granule_rows=0';
+SET sift.test_limits = 'fsm_chain_slabs=4,fsm_root_slabs=4,rowlock_escalate_at=64,f2_granule_rows=512,l0_slab_flush_rows=64,tbl_wbuf_min_kb=32,dict_shm_cap_kb=256,max_wide_alloc_bytes=4194304,lookup_dense_max=2048,cic_val_window_blocks=8';
+SELECT id, effective FROM sift._test_limits() WHERE effective <> dflt ORDER BY id;
+RESET sift.test_limits;
+
 -- 0 is a value: a query of any length is too long
 SET sift.test_limits = 'query_bytes=0';
 SELECT count(*) FROM items WHERE body @@> 'alpha';

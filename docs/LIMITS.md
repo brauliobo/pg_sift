@@ -42,6 +42,8 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | ORDER BY columns of a Top-N of rows that a parallel plan sorts | `3 columns` | the scan runs without parallel workers | — | `agg/par/rows.h` `SIFT_PAR_ROWS_MAX_KEYS` |
 | ORDER BY columns of a DISTINCT ON that Sift Distinct On keeps the first row of each group by (the DISTINCT ON columns are among them) | `32 columns` | the normal plan sorts the rows and keeps the first of each group | — | `agg/first/first.h` `SIFT_AGG_FIRST_MAX_COLS` |
 | rows one group adds in the float8 sum or average of a Format Major 2 scan (its bins are 64-bit integer sums of 26-bit digits) | `137,438,953,472 rows` | an error (the float8 sum is over more rows than the bins hold) | — | `agg/fsum.h` `SIFT_AGG_FSUM_MAX_ROWS` |
+| single allocation for wide aggregation keys | `1,073,741,823 (~1024 MiB) bytes` | groups spill before exceeding the cap | — | `agg/ht/spill.h` |
+| reference test ceiling for a lookup whose dense capacity depends on memory | `524,288 slots` | keys outside the dense span use a hash table | — | `agg/star/dense.c` |
 
 ## Column index (`src/col`)
 
@@ -114,6 +116,8 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | dimensions of the cube of a sift_col index of format major 2 | `4 dimensions` | option rejected at CREATE or ALTER INDEX | `cube option` | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_DIMS` |
 | measures of the cube of a sift_col index of format major 2 | `8 measures` | option rejected at CREATE or ALTER INDEX | `cube option` | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_MEAS` |
 | leaves of the elements of lists a rollup of the option preagg of format major 2 names, dimensions or measures | `16 leaves` | option rejected at CREATE or ALTER INDEX | `rollup option` | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_RLEAVES` |
+| rows that seal a write slab | `4,096 rows` | the slab is flushed to a sorted part | — | `col/f2/l0/slab.h` `SIFT_L0_SLAB_FLUSH_ROWS` |
+| minimum of the host-dependent dictionary ring cap | `4,096 (4 MiB) kB` | the ring is limited to the calculated cap | — | `col/dictshm/dictshm.c` |
 
 ## Search index, storage and queries (`src/core`, `src/bm25`)
 
@@ -144,6 +148,9 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | blocks of segment pages one wave of the read-ahead of a ranked query asks for | `512 blocks` | the next wave starts after the blocks of this one | — | `core/f1/store/store.h` `SIFT_PREFETCH_MAX_BLKS` |
 | backends whose epoch the registry of the manifests in shared memory tracks: a snapshot is pinned without a lock by the backends numbered below it | `1,024 backends` | a backend numbered above it pins a snapshot under the lock of its slot | — | `core/shm/manifest.h` `SIFT_SHM_EPOCH_SLOTS` |
 | background maintenance workers the scheduler runs at one time | `16 workers` | a larger sift.max_maint_workers runs this many | `sift.max_maint_workers` | `core/maint/sched.h` `SIFT_MAINT_MAX_WORKERS` |
+| slabs of the free-space map root | `200 slabs` | further slabs go in the chain | — | `core/f2/fsm/fsm.h` `SIFT_FSM_ROOT_SLABS` |
+| slabs of each free-space map chain page | `203 slabs` | a further slab needs a chain page | — | `core/f2/fsm/fsm.h` `SIFT_FSM_CHAIN_SLABS` |
+| rows in a Format 2 granule | `8,192 rows` | the writer starts another granule | — | `core/granule_rows.h` `SIFT_GRANULE_ROWS` |
 
 ## `sift_table` (`src/table`)
 
@@ -154,4 +161,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | frames of 256 values of the strings and doubles of sift_table the cache of a backend keeps | `512 frames` | the oldest frame is dropped and inflated again when a row asks for it | — | `table/f2/gcache.h` `SIFT_F2_GCACHE_MAX_FRAMES` |
 | decoded granules of sift_table the cache of a backend keeps | `64 granules` | the oldest granule is dropped and read again when needed | — | `table/f2/gcache.h` `SIFT_F2_GCACHE_MAX_GRANULES` |
 | decoded row pack blocks of 64 rows of sift_table the cache of a backend keeps | `256 blocks` | the oldest block is dropped and read again when a row asks for it | — | `table/f2/gcache.h` `SIFT_F2_GCACHE_MAX_BLOCKS` |
+| row locks held for a partition before escalation | `32,768 rows` | the transaction can lock the partition | — | `table/f2/lock/esc.h` `SIFT_ROWLOCK_ESCALATE_AT` |
+| smallest Format 1 table write buffer option | `2,048 (2 MiB) kB` | a smaller option is rejected | — | `table/v1/table.h` `SIFT_TBL_WBUF_MIN_KB` |
+| validation window at the minimum maintenance budget on standard blocks | `225 blocks` | validation scans further windows | — | `table/f2/am.c` |
 

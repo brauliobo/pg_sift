@@ -107,7 +107,7 @@ sift_f2_build_workers(Relation heap, IndexInfo *info)
 	if (info->ii_Unique || info->ii_ParallelWorkers < 1)
 		return 0;
 	table_relation_estimate_size(heap, NULL, &pages, &tuples, &allvisfrac);
-	return Max(0, Min(info->ii_ParallelWorkers, (int) (tuples / SIFT_GRANULE_ROWS) - 1));
+	return Max(0, Min(info->ii_ParallelWorkers, (int) (tuples / sift_f2_granule_rows()) - 1));
 }
 
 bool

@@ -116,6 +116,12 @@ again:
 		TBL_WBUF_HDR(hp)->magic = SIFT_TBL_WBUF_MAGIC;
 		TBL_WBUF_HDR(hp)->vbase = vbase;
 		TBL_WBUF_HDR(hp)->vcap = vcap;
+#ifdef SIFT_TESTING
+		const int limit_kb = sift_tbl_opt_int(st, SIFT_TBLOPT_WRITE_BUFFER_LIMIT);
+
+		if (limit_kb < SIFT_TBL_WBUF_MIN_KB)
+			TBL_WBUF_HDR(hp)->vcap = Min(vcap, Max(1, limit_kb * 1024 / BLCKSZ));
+#endif
 		TBL_WBUF_HDR(hp)->npages = 1;
 		TBL_WBUF_HDR(hp)->page[0] = first;
 		SiftPageSetUsed(hp, TBL_WBUF_HDR_USED);

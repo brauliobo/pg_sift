@@ -7,10 +7,10 @@
 #define SIFT_AGG_COST_MODEL_H
 
 #include "core/host.h"
+#include "core/granule_rows.h"
 
 #include "nodes/nodes.h"
 
-#define SIFT_GRANULE_ROWS		8192
 #define SIFT_DIRECT_MAX			65536
 #define SIFT_LLC_EST_BYTES		(16.0 * 1024.0 * 1024.0)
 /* the part of a worker that is not lost to the barrier of the two-phase merge and the traffic of the shared partitions */

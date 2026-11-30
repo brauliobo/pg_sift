@@ -392,6 +392,11 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	in.nrows = nrows;
 	in.ngranules = ng;
 	in.granule_rows = SIFT_GRANULE_ROWS;
+#ifdef SIFT_TESTING
+	in.granule_rows = src[0]->hdr.granule_rows;
+	for (int i = 1; i < n; i++)
+		in.granule_rows = Max(in.granule_rows, src[i]->hdr.granule_rows);
+#endif
 	in.min_xid = freeze ? sift_xid_to_fxid(FrozenTransactionId) : pmin;
 	in.max_xid = freeze ? in.min_xid : pmax;
 	in.sections = secs;

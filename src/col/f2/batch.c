@@ -4,6 +4,7 @@
 #include "core/host.h"
 
 #include "col/f2/batch.h"
+#include "agg/cost/model.h"
 
 struct SiftStrChunk
 {
@@ -26,13 +27,14 @@ sift_batch_route(int nslots, bool published, bool row_triggers)
 uint32
 sift_batch_flush_rows(uint64 budget_bytes, uint64 row_bytes)
 {
+	const uint64 granule = sift_f2_granule_rows();
 	uint64		rows = budget_bytes / Max(row_bytes, 1);
 	uint64		floor;
 
-	if (rows >= SIFT_BATCH_GRANULE_ROWS)
-		rows -= rows % SIFT_BATCH_GRANULE_ROWS;
-	floor = Min((uint64) SIFT_BATCH_MIN_ROWS, Max(rows, (uint64) SIFT_BATCH_RESET_ROWS));
-	return (uint32) Min(Max(rows, floor), (uint64) SIFT_BATCH_MAX_ROWS);
+	if (rows >= granule)
+		rows -= rows % granule;
+	floor = Min(2 * granule, Max(rows, (uint64) SIFT_BATCH_RESET_ROWS));
+	return (uint32) Min(Max(rows, floor), 8 * granule);
 }
 
 uint64

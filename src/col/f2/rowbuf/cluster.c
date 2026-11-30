@@ -8,6 +8,7 @@
  * when the first granule is at least half a byte a row smaller in the chunks of those columns and its addresses together.
  */
 #include "core/host.h"
+#include "col/granule/granule.h"
 
 #include "common/hashfn.h"
 #include "lib/stringinfo.h"
@@ -433,7 +434,7 @@ sift_rowbuf_cluster(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCompressTier t
 {
 	ClusterPlan p = {.rb = rb,.spec = spec,.kind = CLUSTER_SNAKE};
 	double		e_avg;
-	int			g0 = Min(rb->n, SIFT_GRANULE_ROWS);
+	int			g0 = Min(rb->n, sift_f2_granule_rows());
 	int		   *perm;
 	bool		moved;
 

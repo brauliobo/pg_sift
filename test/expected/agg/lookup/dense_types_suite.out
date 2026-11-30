@@ -5,17 +5,18 @@ CREATE EXTENSION pg_sift_helpers;
 CREATE SCHEMA s1;
 GRANT USAGE ON SCHEMA s1 TO PUBLIC;
 SET search_path = s1, public;
--- A joined table of more than 524,288 keys is a lookup join of Sift Aggregate: the answers are those of the normal plan, NULL keys and keys the table does not have included.
+-- A joined table of more than the 2,048 dense slots allowed here is a lookup join of Sift Aggregate: the answers are those of the normal plan, NULL keys and keys the table does not have included.
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
+SET sift.test_limits = 'lookup_dense_max=2048';
 CREATE TABLE far_dim (k int, a smallint, b smallint) WITH (autovacuum_enabled = false);
-INSERT INTO far_dim SELECT g, g % 5, g % 3 FROM generate_series(1, 600000) g;
+INSERT INTO far_dim SELECT g, g % 5, g % 3 FROM generate_series(1, 2400) g;
 ALTER TABLE far_dim ADD PRIMARY KEY (k);
 CREATE TABLE far_fact (id int, k int, v int) WITH (autovacuum_enabled = false);
 -- one key in 997 is NULL, one in 1,009 is a key the dimension does not have
-INSERT INTO far_fact SELECT g, CASE WHEN g % 997 = 0 THEN NULL WHEN g % 1009 = 0 THEN 700000 + g ELSE 1 + (hashint4(g) & 2147483647) % 600000 END, g % 100
-FROM generate_series(1, 400000) g;
+INSERT INTO far_fact SELECT g, CASE WHEN g % 997 = 0 THEN NULL WHEN g % 1009 = 0 THEN 3000 + g ELSE 1 + (hashint4(g) & 2147483647) % 2400 END, g % 100
+FROM generate_series(1, 4200) g;
 CREATE INDEX far_dim_col ON far_dim USING sift_col (k, a, b);
 CREATE INDEX far_fact_col ON far_fact USING sift_col (id, k, v);
 VACUUM (FREEZE, ANALYZE) far_dim, far_fact;

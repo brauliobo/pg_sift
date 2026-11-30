@@ -14,16 +14,16 @@ use PostgreSQL::Test::Cluster;
 use PostgreSQL::Test::Utils;
 use Test::More;
 
-my $rows = knob('SIFT_ROWS', 20000, 20000);
-my $batch = knob('SIFT_BATCH', 2600, 2600);
+my $rows = knob('SIFT_ROWS', 320, 320);
+my $batch = knob('SIFT_BATCH', 64, 64);
 my $txns = knob('SIFT_TXNS', 6, 6);
-my $copy_rows = knob('SIFT_COPY_ROWS', 10000, 10000);
+my $copy_rows = knob('SIFT_COPY_ROWS', 160, 160);
 my $clients = 8;
 my $limit = knob('SIFT_MAX_SEGMENTS', 8, 8);
-my $conf = "sift.test_create_format1 = on\nsift.table_max_segments = $limit";
+my $conf = "sift.test_create_format1 = on\nsift.table_max_segments = $limit\nsift.test_limits = 'tbl_wbuf_min_kb=32'";
 # VACUUM does not cut the file while a standby streams (43e42dc9c): the test of the returned space needs the testing setting, as 006, 008, 013 and 015
 my $primary_conf = "$conf\nwal_consistency_checking = 'generic'\nsift.test_cut_with_standby = on";
-sub wbl { return "SELECT sift.table_set_option('$_[0]', 'write_buffer_limit', '2048kB')" }
+sub wbl { return "SELECT sift.table_set_option('$_[0]', 'write_buffer_limit', '32kB')" }
 # order independent, so that the rows (a kilobyte each) need no sort
 my $digest = 'SELECT count(*) || $$:$$ || coalesce(sum(id), 0) || $$:$$ || coalesce(sum(hashtextextended(id || v, 0)::numeric), 0) FROM %s';
 # rows lo..hi, one INSERT of one row per command
@@ -87,7 +87,7 @@ $primary->append_conf('postgresql.conf', $primary_conf);
 $primary->start;
 install_sift_test($primary, 'the table limit is a testing setting');
 # a slot keeps the WAL the standby has not replayed: with consistency checking it replays slower than the primary writes
-$primary->safe_psql('postgres', "SELECT pg_create_physical_replication_slot('wp_standby')");
+$primary->safe_psql('postgres', "SELECT pg_create_physical_replication_slot('wp_standby', true)");
 $primary->backup('base');
 my $standby = PostgreSQL::Test::Cluster->new('standby');
 $standby->init_from_backup($primary, 'base', has_streaming => 1);
@@ -233,7 +233,7 @@ subtest 'concurrent writers, readers and COPYs agree with a heap twin' => sub {
 	$node->safe_psql('postgres', 'CREATE EXTENSION pg_sift_test');
 	$node->safe_psql('postgres', q{
 		CREATE TABLE s (id bigint, batch bigint, v text) USING sift_table WITH (autovacuum_enabled = false);
-		SELECT sift.table_set_option('s', 'write_buffer_limit', '2048kB');
+		SELECT sift.table_set_option('s', 'write_buffer_limit', '32kB');
 		CREATE TABLE h (id bigint, batch bigint, v text) WITH (autovacuum_enabled = false);
 		CREATE INDEX s_id ON s (id);
 		CREATE INDEX h_id ON h (id);

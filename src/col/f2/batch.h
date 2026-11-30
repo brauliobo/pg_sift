@@ -3,7 +3,7 @@
  *
  * A multi_insert call of nslots rows takes the direct route (rows buffered in the transaction's stage and written as parts of level 1) when it has SIFT_BATCH_MIN_SLOTS rows or more, the
  * table is in no logical publication and has no row trigger; anything else keeps the staged route, which a small INSERT needs (a handful of rows is a slab batch, not a part). The buffer of a
- * partition is written when it holds a flush count of rows: a whole number of granules between SIFT_BATCH_MIN_ROWS and SIFT_BATCH_MAX_ROWS that the memory budget holds.
+ * partition is written when it holds a flush count of rows: a whole number of granules between two and eight granules that the memory budget holds.
  */
 #ifndef SIFT_F2_BATCH_H
 #define SIFT_F2_BATCH_H
@@ -12,10 +12,6 @@
 
 #define SIFT_BATCH_MIN_SLOTS		64
 #define SIFT_BATCH_RESET_ROWS		1024
-#define SIFT_BATCH_GRANULE_ROWS		8192
-#define SIFT_BATCH_MIN_ROWS			(2 * SIFT_BATCH_GRANULE_ROWS)
-#define SIFT_BATCH_MAX_ROWS			(8 * SIFT_BATCH_GRANULE_ROWS)
-#define SIFT_BATCH_COLD_MIN_ROWS	SIFT_BATCH_GRANULE_ROWS		/* a flush of fewer rows than a granule is not worth a bulk part */
 #define SIFT_BATCH_VBLOCK_ROWS		291							/* rows of a virtual block of a sift_table */
 #define SIFT_BATCH_STR_CHUNK		(256 * 1024)
 
@@ -30,7 +26,7 @@ typedef enum SiftBatchRoute
 /* published and row_triggers are looked at once for the call, never for a row */
 extern SiftBatchRoute sift_batch_route(int nslots, bool published, bool row_triggers);
 
-/* Rows of the buffer of a partition that a budget of bytes holds at row_bytes each: a multiple of a granule, SIFT_BATCH_MIN_ROWS .. SIFT_BATCH_MAX_ROWS, and under a granule (down to SIFT_BATCH_RESET_ROWS) when the budget holds fewer */
+/* Rows of the buffer of a partition that a budget of bytes holds at row_bytes each: a multiple of a granule, two to eight granules, and under a granule (down to SIFT_BATCH_RESET_ROWS) when the budget holds fewer */
 extern uint32 sift_batch_flush_rows(uint64 budget_bytes, uint64 row_bytes);
 
 /* The bytes a row of columns of the kinds takes in a buffer: a fixed width for each, string_bytes for each string column; the bookkeeping of a row included */

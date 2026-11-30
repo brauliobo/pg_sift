@@ -11,13 +11,13 @@
 
 #include "core/scan_types.h"
 #include "core/host.h"
+#include "core/granule_rows.h"
 
 #include "agg/vec.h"
 #include "col/chunk_hint.h"
 #include "col/granule/tstride.h"
 #include "col/f2/part/format.h"
 
-#define SIFT_GRANULE_ROWS		8192
 #define SIFT_GRANULE_MAGIC		0x47524E32U		/* "GRN2" */
 #define SIFT_COL_TID_IDX		0
 

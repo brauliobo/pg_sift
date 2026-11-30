@@ -19,7 +19,7 @@ sift_agg_cold_share(double pages)
 double
 sift_agg_scan_ops(const SiftCostInputs *in, double selectivity, bool is_preagg, bool is_streaming)
 {
-	const double r_scan = in->g_eff * SIFT_GRANULE_ROWS,
+	const double r_scan = in->g_eff * sift_f2_granule_rows(),
 				r_sel = r_scan * selectivity * in->f_join,
 				decode = in->b_dec / 64.0 * in->r_bw_cpu;
 
@@ -35,7 +35,7 @@ sift_agg_estimate_cost(const SiftCostInputs *in, double selectivity, bool is_pre
 					   double fixed_cost, int n_workers, Cost *startup_out, Cost *total_out)
 {
 	double		work = in->b_io / BLCKSZ * seq_page_cost * in->f_cold +
-		sift_agg_scan_ops(in, selectivity, is_preagg, is_streaming) * cpu_operator_cost + in->g_eff * SIFT_GRANULE_ROWS * in->qual_row,
+		sift_agg_scan_ops(in, selectivity, is_preagg, is_streaming) * cpu_operator_cost + in->g_eff * sift_f2_granule_rows() * in->qual_row,
 				emit = in->n_groups * cpu_tuple_cost;
 
 	if (n_workers > 0)

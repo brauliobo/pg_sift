@@ -2,6 +2,7 @@
  * core/f2/fsm/reclaim.c - the reclaim of the allocator of format major 2 (core/f2/fsm/fsm.h): the matured extents of the quarantine join the free lists, and the lists are written anew.
  */
 #include "core/host.h"
+#include "core/limits.h"
 
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
@@ -132,7 +133,7 @@ plan_slab_move(Page root, BlockNumber end, ExtVec *data, const ExtVec *queue_pag
 	const SiftFsmSlab *old = sift_fsm_slab_ending_at(t, end);
 	uint32		held;
 
-	if (old == NULL || t->nslabs >= SIFT_FSM_ROOT_SLABS)
+	if (old == NULL || t->nslabs >= sift_limit(fsm_root_slabs, SIFT_FSM_ROOT_SLABS))
 		return NULL;
 	held = pages_within(old, queue_pages);
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)

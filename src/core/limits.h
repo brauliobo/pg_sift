@@ -367,7 +367,27 @@
 	  "the normal plan sorts the rows and keeps the first of each group", "-", 0) \
 	X(float_sum_rows, "SIFT_AGG_FSUM_MAX_ROWS", "agg/fsum.h", 137438953472, "rows", \
 	  "rows one group adds in the float8 sum or average of a Format Major 2 scan (its bins are 64-bit integer sums of 26-bit digits)", \
-	  "an error (the float8 sum is over more rows than the bins hold)", "-", 0)
+	  "an error (the float8 sum is over more rows than the bins hold)", "-", 0) \
+	X(fsm_root_slabs, "SIFT_FSM_ROOT_SLABS", "core/f2/fsm/fsm.h", SIFT_FSM_ROOT_SLABS, "slabs", \
+	  "slabs of the free-space map root", "further slabs go in the chain", "-", 1) \
+	X(fsm_chain_slabs, "SIFT_FSM_CHAIN_SLABS", "core/f2/fsm/fsm.h", SIFT_FSM_CHAIN_SLABS, "slabs", \
+	  "slabs of each free-space map chain page", "a further slab needs a chain page", "-", 1) \
+	X(rowlock_escalate_at, "SIFT_ROWLOCK_ESCALATE_AT", "table/f2/lock/esc.h", 32768, "rows", \
+	  "row locks held for a partition before escalation", "the transaction can lock the partition", "-", 1) \
+	X(f2_granule_rows, "SIFT_GRANULE_ROWS", "core/granule_rows.h", 8192, "rows", \
+	  "rows in a Format 2 granule", "the writer starts another granule", "-", 1) \
+	X(l0_slab_flush_rows, "SIFT_L0_SLAB_FLUSH_ROWS", "col/f2/l0/slab.h", 4096, "rows", \
+	  "rows that seal a write slab", "the slab is flushed to a sorted part", "-", 1) \
+	X(tbl_wbuf_min_kb, "SIFT_TBL_WBUF_MIN_KB", "table/v1/table.h", 2048, "kB", \
+	  "smallest Format 1 table write buffer option", "a smaller option is rejected", "-", 1) \
+	X(dict_shm_cap_kb, "-", "col/dictshm/dictshm.c", 4096, "kB", \
+	  "minimum of the host-dependent dictionary ring cap", "the ring is limited to the calculated cap", "-", 1) \
+	X(max_wide_alloc_bytes, "-", "agg/ht/spill.h", MaxAllocSize, "bytes", \
+	  "single allocation for wide aggregation keys", "groups spill before exceeding the cap", "-", 1) \
+	X(lookup_dense_max, "-", "agg/star/dense.c", 524288, "slots", \
+	  "reference test ceiling for a lookup whose dense capacity depends on memory", "keys outside the dense span use a hash table", "-", 1) \
+	X(cic_val_window_blocks, "-", "table/f2/am.c", 225, "blocks", \
+	  "validation window at the minimum maintenance budget on standard blocks", "validation scans further windows", "-", 1)
 
 typedef enum SiftLimitId
 {

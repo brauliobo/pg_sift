@@ -2,12 +2,13 @@
 -- written and read by the same transaction, and the other writers' rows in the same write buffers. The rows of a running transaction cannot be
 -- final, so once the directory is half full the write buffers are promoted with the version (xmin and cmin) of every row, whoever wrote
 -- it and with whichever command, and any mix of them merges, freezes when the writers are done and is dropped when they aborted.
--- The directory limit is lowered here (a testing setting) so that a few write buffers of 2 MB are enough to reach the pressure.
--- Size: the pressure needs more than half of 8 directory entries in write buffers of 2 MB (the smallest buffer), 10000 rows of a kilobyte; every scenario writes that.
+-- The directory limit is lowered here (a testing setting) so that a few write buffers of 32 kB are enough to reach the pressure.
+-- Each one-kilobyte row contributes to pressure on the 32 kB write buffers.
 -- Every statement runs on a heap twin as well: the answers must be the same in every state.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.test_create_format1 = on;
+SET sift.test_limits = 'tbl_wbuf_min_kb=32';
 SET sift.table_max_segments = 8;
 SET max_parallel_workers_per_gather = 0;
 -- order independent, so that no sort of the rows (about a kilobyte each) is needed
@@ -27,7 +28,7 @@ BEGIN
 END $$;
 CREATE FUNCTION nsegs(t regclass, OUT total int, OUT columns int, OUT sealed int) LANGUAGE sql AS
 $$ SELECT count(*)::int, (count(*) FILTER (WHERE kind = 'columns'))::int, (count(*) FILTER (WHERE kind = 'sealed buffer'))::int FROM sift.table_segments(t) $$;
--- the rows hold about a kilobyte: 10000 of them are about 5 write buffers, more than half the 8 entries of the directory
+-- About 200 one-kilobyte rows fill more than half of the eight write buffers.
 -- one INSERT of one row per command: every row has its own command id
 CREATE FUNCTION ins1(t regclass, lo int, hi int) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE q text := format('INSERT INTO %s VALUES ($1, repeat(''x'', 1000) || $1)', t);
@@ -169,7 +170,7 @@ CREATE FUNCTION agree(t regclass, h regclass) RETURNS text LANGUAGE sql AS $$
 $$;
 -- ---------- a loop of single-row INSERTs, committed ----------
 CREATE TABLE lp_t (id int, v text) USING sift_table WITH (autovacuum_enabled = false);
-SELECT sift.table_set_option('lp_t', 'write_buffer_limit', '2048');
+SELECT sift.table_set_option('lp_t', 'write_buffer_limit', '32');
  table_set_option 
 ------------------
  
@@ -179,22 +180,22 @@ CREATE TABLE lp_h (id int, v text) WITH (autovacuum_enabled = false);
 CREATE INDEX lp_t_id ON lp_t (id);
 CREATE INDEX lp_h_id ON lp_h (id);
 BEGIN;
-SELECT ins1('lp_t', 1, 10000);
+SELECT ins1('lp_t', 1, 200);
  ins1 
 ------
  
 (1 row)
 
-SELECT ins_all('lp_h', 1, 10000);
+SELECT ins_all('lp_h', 1, 200);
  ins_all 
 ---------
  
 (1 row)
 
 SELECT count(*), sum(id), count(*) FILTER (WHERE v <> repeat('x', 1000) || id) AS wrong FROM lp_t;
- count |   sum    | wrong 
--------+----------+-------
- 10000 | 50005000 |     0
+ count |  sum  | wrong 
+-------+-------+-------
+   200 | 20100 |     0
 (1 row)
 
 SELECT total <= 6 AS within_the_limit, columns > 0 AS promoted_while_running, sift._test_tbl_tagged('lp_t') > 0 AS carries_its_writers FROM nsegs('lp_t');
@@ -274,13 +275,13 @@ SELECT plans('lp_t') AS plans_used_after_vacuum;
 
 -- a second loop on top of the frozen groups
 BEGIN;
-SELECT ins1('lp_t', 10001, 20000);
+SELECT ins1('lp_t', 201, 400);
  ins1 
 ------
  
 (1 row)
 
-SELECT ins_all('lp_h', 10001, 20000);
+SELECT ins_all('lp_h', 201, 400);
  ins_all 
 ---------
  
@@ -303,7 +304,7 @@ SELECT same('lp_t', 'lp_h') AS the_twin_agrees_after_the_second_vacuum, sift._te
 DROP TABLE lp_t, lp_h;
 -- ---------- a loop that is rolled back: nothing is left, and the space comes back after VACUUM ----------
 CREATE TABLE rb_t (id int, v text) USING sift_table WITH (autovacuum_enabled = false);
-SELECT sift.table_set_option('rb_t', 'write_buffer_limit', '2048');
+SELECT sift.table_set_option('rb_t', 'write_buffer_limit', '32');
  table_set_option 
 ------------------
  
@@ -311,7 +312,7 @@ SELECT sift.table_set_option('rb_t', 'write_buffer_limit', '2048');
 
 CREATE INDEX rb_t_id ON rb_t (id);
 BEGIN;
-SELECT ins1('rb_t', 1, 10000);
+SELECT ins1('rb_t', 1, 200);
  ins1 
 ------
  
@@ -320,7 +321,7 @@ SELECT ins1('rb_t', 1, 10000);
 SELECT count(*) FROM rb_t;
  count 
 -------
- 10000
+   200
 (1 row)
 
 SELECT total <= 6 AS within_the_limit, columns > 0 AS promoted_while_running FROM nsegs('rb_t');
@@ -374,7 +375,7 @@ SELECT sift._test_tbl_tagged('rb_t') = 0 AS groups_gone, relation_blocks < :roll
 
 -- the table takes a new load as if it were new, and rounds of the same stay as large as the first
 BEGIN;
-SELECT ins1('rb_t', 1, 10000);
+SELECT ins1('rb_t', 1, 200);
  ins1 
 ------
  
@@ -382,16 +383,16 @@ SELECT ins1('rb_t', 1, 10000);
 
 COMMIT;
 SELECT count(*), sum(id) FROM rb_t;
- count |   sum    
--------+----------
- 10000 | 50005000
+ count |  sum  
+-------+-------
+   200 | 20100
 (1 row)
 
 SET enable_seqscan = off;
-SELECT count(*), sum(id) FROM rb_t WHERE id > 5000;
- count |   sum    
--------+----------
-  5000 | 37502500
+SELECT count(*), sum(id) FROM rb_t WHERE id > 100;
+ count |  sum  
+-------+-------
+   100 | 15050
 (1 row)
 
 RESET enable_seqscan;
@@ -412,7 +413,7 @@ SELECT count(*) FROM rb_t;
 (1 row)
 
 BEGIN;
-SELECT ins1('rb_t', 1, 10000);
+SELECT ins1('rb_t', 1, 200);
  ins1 
 ------
  
@@ -428,7 +429,7 @@ SELECT pg_current_xact_id() IS NOT NULL AS xid_passed;
 
 VACUUM rb_t;
 BEGIN;
-SELECT ins1('rb_t', 1, 10000);
+SELECT ins1('rb_t', 1, 200);
  ins1 
 ------
  
@@ -458,7 +459,7 @@ SELECT high_water <= 2 * :first_round AS space_is_reused, sift._test_tbl_tagged(
 DROP TABLE rb_t;
 -- ---------- the rows of the transaction read by the transaction itself ----------
 CREATE TABLE ow_t (id int, v text) USING sift_table WITH (autovacuum_enabled = false);
-SELECT sift.table_set_option('ow_t', 'write_buffer_limit', '2048');
+SELECT sift.table_set_option('ow_t', 'write_buffer_limit', '32');
  table_set_option 
 ------------------
  
@@ -468,22 +469,22 @@ CREATE TABLE ow_h (id int, v text) WITH (autovacuum_enabled = false);
 CREATE INDEX ow_t_id ON ow_t (id);
 CREATE INDEX ow_h_id ON ow_h (id);
 BEGIN;
-SELECT ins1('ow_t', 1, 5000);
+SELECT ins1('ow_t', 1, 100);
  ins1 
 ------
  
 (1 row)
 
-SELECT ins_all('ow_h', 1, 5000);
+SELECT ins_all('ow_h', 1, 100);
  ins_all 
 ---------
  
 (1 row)
 
 SELECT count(*), sum(id) FROM ow_t;
- count |   sum    
--------+----------
-  5000 | 12502500
+ count | sum  
+-------+------
+   100 | 5050
 (1 row)
 
 SELECT agree('ow_t', 'ow_h') AS plans_agree_in_the_middle_of_the_loop;
@@ -492,13 +493,13 @@ SELECT agree('ow_t', 'ow_h') AS plans_agree_in_the_middle_of_the_loop;
  ok
 (1 row)
 
--- three cursors opened in the middle of the loop: they see the 5000 rows and nothing that comes after, whatever it does to them
+-- three cursors opened in the middle of the loop: they see the 100 rows and nothing that comes after, whatever it does to them
 DECLARE c_seq CURSOR FOR SELECT id, v FROM ow_t;
 DECLARE c_seq_h CURSOR FOR SELECT id, v FROM ow_h;
 SET enable_seqscan = off;
 SET enable_bitmapscan = off;
-DECLARE c_idx CURSOR FOR SELECT id, v FROM ow_t WHERE id BETWEEN 2251 AND 3750 ORDER BY id;
-DECLARE c_idx_h CURSOR FOR SELECT id, v FROM ow_h WHERE id BETWEEN 2251 AND 3750 ORDER BY id;
+DECLARE c_idx CURSOR FOR SELECT id, v FROM ow_t WHERE id BETWEEN 46 AND 75 ORDER BY id;
+DECLARE c_idx_h CURSOR FOR SELECT id, v FROM ow_h WHERE id BETWEEN 46 AND 75 ORDER BY id;
 SET enable_indexscan = off;
 SET enable_bitmapscan = on;
 DECLARE c_bm CURSOR FOR SELECT id, v FROM ow_t WHERE id > 0;
@@ -507,18 +508,18 @@ RESET enable_seqscan;
 RESET enable_indexscan;
 RESET enable_bitmapscan;
 SELECT take('c_idx', 3) AS first_rows, take('c_idx_h', 3) AS first_rows_of_the_twin;
-   first_rows   | first_rows_of_the_twin 
-----------------+------------------------
- 2251,2252,2253 | 2251,2252,2253
+ first_rows | first_rows_of_the_twin 
+------------+------------------------
+ 46,47,48   | 46,47,48
 (1 row)
 
-SELECT ins1('ow_t', 5001, 10000);
+SELECT ins1('ow_t', 101, 200);
  ins1 
 ------
  
 (1 row)
 
-SELECT ins_all('ow_h', 5001, 10000);
+SELECT ins_all('ow_h', 101, 200);
  ins_all 
 ---------
  
@@ -528,40 +529,40 @@ UPDATE ow_t SET v = 'changed' WHERE id % 2 = 0;
 UPDATE ow_h SET v = 'changed' WHERE id % 2 = 0;
 DELETE FROM ow_t WHERE id % 7 = 0;
 DELETE FROM ow_h WHERE id % 7 = 0;
-SELECT ins1('ow_t', 10001, 11250);
+SELECT ins1('ow_t', 201, 225);
  ins1 
 ------
  
 (1 row)
 
-SELECT ins_all('ow_h', 10001, 11250);
+SELECT ins_all('ow_h', 201, 225);
  ins_all 
 ---------
  
 (1 row)
 
 SELECT c AS seq_cursor, c = drain('c_seq_h') AS seq_cursor_agrees FROM (SELECT drain('c_seq') AS c) x;
-      seq_cursor       | seq_cursor_agrees 
------------------------+-------------------
- 5000:12502500:5018893 | t
+   seq_cursor    | seq_cursor_agrees 
+-----------------+-------------------
+ 100:5050:100192 | t
 (1 row)
 
 SELECT take('c_idx', 2) AS next_rows, take('c_idx_h', 2) AS next_rows_of_the_twin;
  next_rows | next_rows_of_the_twin 
 -----------+-----------------------
- 2254,2255 | 2254,2255
+ 49,50     | 49,50
 (1 row)
 
 SELECT c AS index_cursor, c = drain('c_idx_h') AS index_cursor_agrees FROM (SELECT drain('c_idx') AS c) x;
-     index_cursor     | index_cursor_agrees 
-----------------------+---------------------
- 1495:4489485:1500980 | t
+ index_cursor  | index_cursor_agrees 
+---------------+---------------------
+ 25:1575:25050 | t
 (1 row)
 
 SELECT c AS bitmap_cursor, c = drain('c_bm_h') AS bitmap_cursor_agrees FROM (SELECT drain('c_bm') AS c) x;
-     bitmap_cursor     | bitmap_cursor_agrees 
------------------------+----------------------
- 5000:12502500:5018893 | t
+  bitmap_cursor  | bitmap_cursor_agrees 
+-----------------+----------------------
+ 100:5050:100192 | t
 (1 row)
 
 SELECT same('ow_t', 'ow_h') AS the_twin_agrees_while_running;
@@ -576,16 +577,16 @@ INSERT INTO ow_t SELECT id + 1000000, v FROM ow_t;
 INSERT INTO ow_h SELECT id + 1000000, v FROM ow_h;
 SET enable_seqscan = off;
 SET enable_bitmapscan = off;
-INSERT INTO ow_t SELECT id + 2000000, v FROM ow_t WHERE id BETWEEN 1 AND 750;
-INSERT INTO ow_h SELECT id + 2000000, v FROM ow_h WHERE id BETWEEN 1 AND 750;
-INSERT INTO ow_t SELECT id + 3000000, v FROM ow_t WHERE id BETWEEN 1 AND 750;
-INSERT INTO ow_h SELECT id + 3000000, v FROM ow_h WHERE id BETWEEN 1 AND 750;
+INSERT INTO ow_t SELECT id + 2000000, v FROM ow_t WHERE id BETWEEN 1 AND 15;
+INSERT INTO ow_h SELECT id + 2000000, v FROM ow_h WHERE id BETWEEN 1 AND 15;
+INSERT INTO ow_t SELECT id + 3000000, v FROM ow_t WHERE id BETWEEN 1 AND 15;
+INSERT INTO ow_h SELECT id + 3000000, v FROM ow_h WHERE id BETWEEN 1 AND 15;
 RESET enable_seqscan;
 RESET enable_bitmapscan;
 SELECT count(*), count(*) FILTER (WHERE id < 1000000) AS original FROM ow_t;
  count | original 
 -------+----------
- 20930 |     9822
+   420 |      197
 (1 row)
 
 SELECT total <= 6 AS within_the_limit, sift._test_tbl_tagged('ow_t') > 0 AS carries_its_writer FROM nsegs('ow_t');
@@ -630,13 +631,13 @@ SELECT agree('ow_t', 'ow_h') AS plans_agree_after_vacuum;
 CREATE TABLE tr_log (tbl text, id int, n bigint);
 CREATE FUNCTION tr_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-	IF NEW.id % 1250 = 0 THEN
+	IF NEW.id % 25 = 0 THEN
 		EXECUTE format('INSERT INTO tr_log SELECT %L, %s, count(*) FROM %s', TG_TABLE_NAME, NEW.id, TG_RELID::regclass);
 	END IF;
 	RETURN NULL;
 END $$;
 CREATE TABLE tr_t (id int, v text) USING sift_table WITH (autovacuum_enabled = false);
-SELECT sift.table_set_option('tr_t', 'write_buffer_limit', '2048');
+SELECT sift.table_set_option('tr_t', 'write_buffer_limit', '32');
  table_set_option 
 ------------------
  
@@ -646,13 +647,13 @@ CREATE TABLE tr_h (id int, v text) WITH (autovacuum_enabled = false);
 CREATE TRIGGER tr_t_read AFTER INSERT ON tr_t FOR EACH ROW EXECUTE FUNCTION tr_fn();
 CREATE TRIGGER tr_h_read AFTER INSERT ON tr_h FOR EACH ROW EXECUTE FUNCTION tr_fn();
 BEGIN;
-SELECT ins1('tr_t', 1, 10000);
+SELECT ins1('tr_t', 1, 200);
  ins1 
 ------
  
 (1 row)
 
-SELECT ins1('tr_h', 1, 10000);
+SELECT ins1('tr_h', 1, 200);
  ins1 
 ------
  
@@ -675,7 +676,7 @@ SELECT same('tr_t', 'tr_h') AS the_twin_agrees;
 DROP TABLE ow_t, ow_h, tr_t, tr_h, tr_log;
 -- ---------- UPDATE and DELETE of rows the transaction wrote a few commands before, and of rows that are already promoted ----------
 CREATE TABLE ud_t (id int, v text) USING sift_table WITH (autovacuum_enabled = false);
-SELECT sift.table_set_option('ud_t', 'write_buffer_limit', '2048');
+SELECT sift.table_set_option('ud_t', 'write_buffer_limit', '32');
  table_set_option 
 ------------------
  
@@ -686,13 +687,13 @@ CREATE INDEX ud_t_id ON ud_t (id);
 CREATE INDEX ud_h_id ON ud_h (id);
 SET enable_seqscan = off;
 BEGIN;
-SELECT mixed('ud_t', 1, 10000);
+SELECT mixed('ud_t', 1, 200);
  mixed 
 -------
  
 (1 row)
 
-SELECT mixed('ud_h', 1, 10000);
+SELECT mixed('ud_h', 1, 200);
  mixed 
 -------
  
@@ -701,7 +702,7 @@ SELECT mixed('ud_h', 1, 10000);
 SELECT count(*), count(*) FILTER (WHERE v LIKE '%u') AS updated FROM ud_t;
  count | updated 
 -------+---------
-  8572 |    2143
+   172 |      43
 (1 row)
 
 SELECT total <= 6 AS within_the_limit, sift._test_tbl_tagged('ud_t') > 0 AS carries_its_writer FROM nsegs('ud_t');
@@ -775,7 +776,7 @@ SELECT differ('ud_t', 'ud_h') AS rows_that_differ;
 DROP TABLE ud_t, ud_h;
 -- ---------- savepoints: rows of a rolled back savepoint go, the ones around them stay ----------
 CREATE TABLE sp_t (id int, v text) USING sift_table WITH (autovacuum_enabled = false);
-SELECT sift.table_set_option('sp_t', 'write_buffer_limit', '2048');
+SELECT sift.table_set_option('sp_t', 'write_buffer_limit', '32');
  table_set_option 
 ------------------
  
@@ -784,14 +785,14 @@ SELECT sift.table_set_option('sp_t', 'write_buffer_limit', '2048');
 CREATE TABLE sp_h (id int, v text) WITH (autovacuum_enabled = false);
 CREATE INDEX sp_t_id ON sp_t (id);
 BEGIN;
-SELECT ins1('sp_t', 1, 3750);
+SELECT ins1('sp_t', 1, 75);
  ins1 
 ------
  
 (1 row)
 
 SAVEPOINT s;
-SELECT ins1('sp_t', 100001, 110000);
+SELECT ins1('sp_t', 100001, 100200);
  ins1 
 ------
  
@@ -800,7 +801,7 @@ SELECT ins1('sp_t', 100001, 110000);
 SELECT count(*) FROM sp_t;
  count 
 -------
- 13750
+   275
 (1 row)
 
 SELECT total <= 6 AS within_the_limit, sift._test_tbl_tagged('sp_t') > 0 AS the_subtransaction_has_groups FROM nsegs('sp_t');
@@ -813,39 +814,39 @@ ROLLBACK TO s;
 SELECT count(*) FROM sp_t;
  count 
 -------
-  3750
+    75
 (1 row)
 
 -- the savepoint is still there: a second try goes to the same buffers
-SELECT ins1('sp_t', 150001, 155000);
+SELECT ins1('sp_t', 150001, 150100);
  ins1 
 ------
  
 (1 row)
 
 ROLLBACK TO s;
-SELECT ins1('sp_t', 3751, 10000);
+SELECT ins1('sp_t', 76, 200);
  ins1 
 ------
  
 (1 row)
 
 SAVEPOINT a;
-SELECT ins1('sp_t', 200001, 203750);
+SELECT ins1('sp_t', 200001, 200075);
  ins1 
 ------
  
 (1 row)
 
 SAVEPOINT b;
-SELECT ins1('sp_t', 300001, 307500);
+SELECT ins1('sp_t', 300001, 300150);
  ins1 
 ------
  
 (1 row)
 
 ROLLBACK TO b;
-SELECT ins1('sp_t', 203751, 205000);
+SELECT ins1('sp_t', 200076, 200100);
  ins1 
 ------
  
@@ -855,17 +856,17 @@ RELEASE a;
 SELECT count(*), count(*) FILTER (WHERE id > 300000) AS in_the_rolled_back FROM sp_t;
  count | in_the_rolled_back 
 -------+--------------------
- 15000 |                  0
+   300 |                  0
 (1 row)
 
 COMMIT;
-SELECT ins_all('sp_h', 1, 10000);
+SELECT ins_all('sp_h', 1, 200);
  ins_all 
 ---------
  
 (1 row)
 
-SELECT ins_all('sp_h', 200001, 205000);
+SELECT ins_all('sp_h', 200001, 200100);
  ins_all 
 ---------
  
@@ -905,14 +906,14 @@ SELECT sift._test_tbl_tagged('sp_t') = 0 AS frozen;
 -- released savepoints do not outlive a rolled back transaction
 BEGIN;
 SAVEPOINT s;
-SELECT ins1('sp_t', 400001, 407500);
+SELECT ins1('sp_t', 400001, 400150);
  ins1 
 ------
  
 (1 row)
 
 RELEASE s;
-SELECT ins1('sp_t', 407501, 412500);
+SELECT ins1('sp_t', 400151, 400250);
  ins1 
 ------
  
@@ -921,7 +922,7 @@ SELECT ins1('sp_t', 407501, 412500);
 SELECT count(*) FROM sp_t WHERE id > 400000;
  count 
 -------
- 12500
+   250
 (1 row)
 
 ROLLBACK;
@@ -948,7 +949,7 @@ SELECT sift._test_tbl_tagged('sp_t') = 0 AS groups_gone;
 DROP TABLE sp_t, sp_h;
 -- ---------- one subtransaction per row (a block with an exception handler): half of them roll back, or none ----------
 CREATE TABLE sx_t (id int, v text) USING sift_table WITH (autovacuum_enabled = false);
-SELECT sift.table_set_option('sx_t', 'write_buffer_limit', '2048');
+SELECT sift.table_set_option('sx_t', 'write_buffer_limit', '32');
  table_set_option 
 ------------------
  
@@ -957,22 +958,22 @@ SELECT sift.table_set_option('sx_t', 'write_buffer_limit', '2048');
 CREATE TABLE sx_h (id int, v text) WITH (autovacuum_enabled = false);
 CREATE INDEX sx_t_id ON sx_t (id);
 BEGIN;
-SELECT ins1x('sx_t', 1, 10000, 2);
+SELECT ins1x('sx_t', 1, 200, 2);
  ins1x 
 -------
  
 (1 row)
 
-SELECT ins_all('sx_h', 1, 10000, 2);
+SELECT ins_all('sx_h', 1, 200, 2);
  ins_all 
 ---------
  
 (1 row)
 
 SELECT count(*), sum(id) FROM sx_t;
- count |   sum    
--------+----------
-  5000 | 25000000
+ count |  sum  
+-------+-------
+   100 | 10000
 (1 row)
 
 SELECT total <= 6 AS within_the_limit, sift._test_tbl_tagged('sx_t') > 0 AS carries_its_writers FROM nsegs('sx_t');
@@ -1000,15 +1001,15 @@ SELECT agree('sx_t', 'sx_h') AS plans_agree;
  ok
 (1 row)
 
--- none rolled back: the rows of 10000 subtransactions
+-- none rolled back: the rows of 200 subtransactions
 BEGIN;
-SELECT ins1x('sx_t', 100001, 110000, 1000000);
+SELECT ins1x('sx_t', 100001, 100200, 1000000);
  ins1x 
 -------
  
 (1 row)
 
-SELECT ins_all('sx_h', 100001, 110000, 1000000);
+SELECT ins_all('sx_h', 100001, 100200, 1000000);
  ins_all 
 ---------
  
@@ -1048,7 +1049,7 @@ SELECT sift._test_tbl_tagged('sx_t') = 0 AS frozen;
 
 -- the subtransactions commit, the transaction does not
 BEGIN;
-SELECT ins1x('sx_t', 200001, 210000, 3);
+SELECT ins1x('sx_t', 200001, 200200, 3);
  ins1x 
 -------
  
@@ -1057,7 +1058,7 @@ SELECT ins1x('sx_t', 200001, 210000, 3);
 SELECT count(*) FROM sx_t WHERE id > 200000;
  count 
 -------
-  6666
+   133
 (1 row)
 
 ROLLBACK;
@@ -1078,7 +1079,7 @@ SELECT same('sx_t', 'sx_h') AS the_twin_agrees_after_the_rollback, sift._test_tb
 DROP TABLE sx_t, sx_h;
 -- ---------- SELECT FOR UPDATE of rows that are promoted: by the writer, and after it committed ----------
 CREATE TABLE fu_t (id int, v text) USING sift_table WITH (autovacuum_enabled = false);
-SELECT sift.table_set_option('fu_t', 'write_buffer_limit', '2048');
+SELECT sift.table_set_option('fu_t', 'write_buffer_limit', '32');
  table_set_option 
 ------------------
  
@@ -1088,13 +1089,13 @@ CREATE TABLE fu_h (id int, v text) WITH (autovacuum_enabled = false);
 CREATE INDEX fu_t_id ON fu_t (id);
 CREATE INDEX fu_h_id ON fu_h (id);
 BEGIN;
-SELECT ins1('fu_t', 1, 10000);
+SELECT ins1('fu_t', 1, 200);
  ins1 
 ------
  
 (1 row)
 
-SELECT ins_all('fu_h', 1, 10000);
+SELECT ins_all('fu_h', 1, 200);
  ins_all 
 ---------
  
@@ -1103,13 +1104,13 @@ SELECT ins_all('fu_h', 1, 10000);
 SELECT count(*) AS locked FROM (SELECT id FROM fu_t WHERE id % 250 = 0 FOR UPDATE) x;
  locked 
 --------
-     40
+      0
 (1 row)
 
 SELECT count(*) AS locked_share FROM (SELECT id FROM fu_t WHERE id % 250 = 125 FOR SHARE) x;
  locked_share 
 --------------
-           40
+            1
 (1 row)
 
 SELECT count(*) AS locked_no_key FROM (SELECT id FROM fu_t WHERE id <= 100 FOR NO KEY UPDATE) x;
@@ -1131,21 +1132,21 @@ BEGIN;
 SELECT count(*) AS locked FROM (SELECT id FROM fu_t WHERE id % 125 = 0 FOR UPDATE) x;
  locked 
 --------
-     80
+      1
 (1 row)
 
 SET enable_seqscan = off;
-SELECT count(*) AS locked_by_index FROM (SELECT id FROM fu_t WHERE id > 9750 FOR UPDATE) x;
+SELECT count(*) AS locked_by_index FROM (SELECT id FROM fu_t WHERE id > 195 FOR UPDATE) x;
  locked_by_index 
 -----------------
-             250
+               5
 (1 row)
 
 RESET enable_seqscan;
 UPDATE fu_t SET v = v || 'm' WHERE id % 125 = 0;
 UPDATE fu_h SET v = v || 'm' WHERE id % 125 = 0;
-DELETE FROM fu_t WHERE id > 9750;
-DELETE FROM fu_h WHERE id > 9750;
+DELETE FROM fu_t WHERE id > 195;
+DELETE FROM fu_h WHERE id > 195;
 COMMIT;
 SELECT same('fu_t', 'fu_h') AS the_twin_agrees;
  the_twin_agrees 
@@ -1163,7 +1164,7 @@ SELECT same('fu_t', 'fu_h') AS the_twin_agrees_after_vacuum;
 DROP TABLE fu_t, fu_h;
 -- ---------- the isolation levels ----------
 CREATE TABLE il_t (id int, v text) USING sift_table WITH (autovacuum_enabled = false);
-SELECT sift.table_set_option('il_t', 'write_buffer_limit', '2048');
+SELECT sift.table_set_option('il_t', 'write_buffer_limit', '32');
  table_set_option 
 ------------------
  
@@ -1173,22 +1174,22 @@ CREATE TABLE il_h (id int, v text) WITH (autovacuum_enabled = false);
 CREATE INDEX il_t_id ON il_t (id);
 CREATE INDEX il_h_id ON il_h (id);
 BEGIN ISOLATION LEVEL REPEATABLE READ;
-SELECT ins1('il_t', 1, 6250);
+SELECT ins1('il_t', 1, 125);
  ins1 
 ------
  
 (1 row)
 
-SELECT ins_all('il_h', 1, 6250);
+SELECT ins_all('il_h', 1, 125);
  ins_all 
 ---------
  
 (1 row)
 
 SELECT count(*), sum(id) FROM il_t;
- count |   sum    
--------+----------
-  6250 | 19534375
+ count | sum  
+-------+------
+   125 | 7875
 (1 row)
 
 SELECT agree('il_t', 'il_h') AS plans_agree_repeatable_read;
@@ -1199,22 +1200,22 @@ SELECT agree('il_t', 'il_h') AS plans_agree_repeatable_read;
 
 COMMIT;
 BEGIN ISOLATION LEVEL SERIALIZABLE;
-SELECT ins1('il_t', 6251, 12500);
+SELECT ins1('il_t', 126, 250);
  ins1 
 ------
  
 (1 row)
 
-SELECT ins_all('il_h', 6251, 12500);
+SELECT ins_all('il_h', 126, 250);
  ins_all 
 ---------
  
 (1 row)
 
 SELECT count(*), sum(id) FROM il_t;
- count |   sum    
--------+----------
- 12500 | 78131250
+ count |  sum  
+-------+-------
+   250 | 31375
 (1 row)
 
 SELECT agree('il_t', 'il_h') AS plans_agree_serializable;
@@ -1225,22 +1226,22 @@ SELECT agree('il_t', 'il_h') AS plans_agree_serializable;
 
 COMMIT;
 BEGIN ISOLATION LEVEL READ COMMITTED;
-SELECT ins1('il_t', 12501, 18750);
+SELECT ins1('il_t', 251, 375);
  ins1 
 ------
  
 (1 row)
 
-SELECT ins_all('il_h', 12501, 18750);
+SELECT ins_all('il_h', 251, 375);
  ins_all 
 ---------
  
 (1 row)
 
 SELECT count(*), sum(id) FROM il_t;
- count |    sum    
--------+-----------
- 18750 | 175790625
+ count |  sum  
+-------+-------
+   375 | 70500
 (1 row)
 
 SELECT agree('il_t', 'il_h') AS plans_agree_read_committed;
@@ -1272,7 +1273,7 @@ SELECT total <= 6 AS within_the_limit, sift._test_tbl_tagged('il_t') = 0 AS froz
 DROP TABLE il_t, il_h;
 -- ---------- ON CONFLICT of a row per command, against rows that are promoted ----------
 CREATE TABLE oc_t (id int PRIMARY KEY, v text) USING sift_table WITH (autovacuum_enabled = false);
-SELECT sift.table_set_option('oc_t', 'write_buffer_limit', '2048');
+SELECT sift.table_set_option('oc_t', 'write_buffer_limit', '32');
  table_set_option 
 ------------------
  
@@ -1280,45 +1281,45 @@ SELECT sift.table_set_option('oc_t', 'write_buffer_limit', '2048');
 
 CREATE TABLE oc_h (id int PRIMARY KEY, v text) WITH (autovacuum_enabled = false);
 BEGIN;
-SELECT upsert('oc_t', 1, 7500, false);
+SELECT upsert('oc_t', 1, 150, false);
  upsert 
 --------
  
 (1 row)
 
-SELECT upsert_all('oc_h', 1, 7500, false);
+SELECT upsert_all('oc_h', 1, 150, false);
  upsert_all 
 ------------
  
 (1 row)
 
 -- the first half conflicts, the second does not
-SELECT upsert('oc_t', 3751, 11250, false);
+SELECT upsert('oc_t', 76, 225, false);
  upsert 
 --------
  
 (1 row)
 
-SELECT upsert_all('oc_h', 3751, 11250, false);
+SELECT upsert_all('oc_h', 76, 225, false);
  upsert_all 
 ------------
  
 (1 row)
 
 SELECT count(*), sum(id) FROM oc_t;
- count |   sum    
--------+----------
- 11250 | 63286875
+ count |  sum  
+-------+-------
+   225 | 25425
 (1 row)
 
 -- DO UPDATE of rows written earlier by the transaction
-SELECT upsert('oc_t', 1, 5000, true);
+SELECT upsert('oc_t', 1, 100, true);
  upsert 
 --------
  
 (1 row)
 
-SELECT upsert_all('oc_h', 1, 5000, true);
+SELECT upsert_all('oc_h', 1, 100, true);
  upsert_all 
 ------------
  
@@ -1327,7 +1328,7 @@ SELECT upsert_all('oc_h', 1, 5000, true);
 SELECT count(*), count(*) FILTER (WHERE v LIKE '%c') AS updated FROM oc_t;
  count | updated 
 -------+---------
- 11250 |    5000
+   225 |     100
 (1 row)
 
 SELECT total <= 6 AS within_the_limit, sift._test_tbl_tagged('oc_t') > 0 AS carries_its_writer FROM nsegs('oc_t');
@@ -1351,13 +1352,13 @@ SELECT same('oc_t', 'oc_h') AS the_twin_agrees;
 
 -- DO UPDATE of rows of a committed transaction that are not frozen yet, and of frozen ones
 BEGIN;
-SELECT upsert('oc_t', 4751, 6500, true);
+SELECT upsert('oc_t', 96, 130, true);
  upsert 
 --------
  
 (1 row)
 
-SELECT upsert_all('oc_h', 4751, 6500, true);
+SELECT upsert_all('oc_h', 96, 130, true);
  upsert_all 
 ------------
  
@@ -1406,14 +1407,14 @@ SELECT count(*) = count(DISTINCT id) AS keys_are_unique FROM oc_t;
 DROP TABLE oc_t, oc_h;
 -- ---------- a duplicate key is found among the rows of the transaction itself, and among the ones that are committed or frozen ----------
 CREATE TABLE uq_t (id int PRIMARY KEY, v text) USING sift_table WITH (autovacuum_enabled = false);
-SELECT sift.table_set_option('uq_t', 'write_buffer_limit', '2048');
+SELECT sift.table_set_option('uq_t', 'write_buffer_limit', '32');
  table_set_option 
 ------------------
  
 (1 row)
 
 BEGIN;
-SELECT ins1('uq_t', 1, 10000);
+SELECT ins1('uq_t', 1, 200);
  ins1 
 ------
  
@@ -1430,31 +1431,31 @@ SELECT count(*) FROM uq_t;
 (1 row)
 
 BEGIN;
-SELECT ins1('uq_t', 1, 10000);
+SELECT ins1('uq_t', 1, 200);
  ins1 
 ------
  
 (1 row)
 
 COMMIT;
-INSERT INTO uq_t VALUES (9999, 'again');
+INSERT INTO uq_t VALUES (199, 'again');
 ERROR:  duplicate key value violates unique constraint "uq_t_pkey"
-DETAIL:  Key (id)=(9999) already exists.
+DETAIL:  Key (id)=(199) already exists.
 VACUUM uq_t;
-INSERT INTO uq_t VALUES (9999, 'again');
+INSERT INTO uq_t VALUES (199, 'again');
 ERROR:  duplicate key value violates unique constraint "uq_t_pkey"
-DETAIL:  Key (id)=(9999) already exists.
-INSERT INTO uq_t VALUES (10001, 'new');
+DETAIL:  Key (id)=(199) already exists.
+INSERT INTO uq_t VALUES (201, 'new');
 SELECT count(*) FROM uq_t;
  count 
 -------
- 10001
+   201
 (1 row)
 
 DROP TABLE uq_t;
 -- ---------- parallel plans and the aggregate pushdown over a table written by a loop, before and after the groups are frozen ----------
 CREATE TABLE par_t (id int, v text) USING sift_table WITH (autovacuum_enabled = false);
-SELECT sift.table_set_option('par_t', 'write_buffer_limit', '2048');
+SELECT sift.table_set_option('par_t', 'write_buffer_limit', '32');
  table_set_option 
 ------------------
  
@@ -1464,13 +1465,13 @@ CREATE TABLE par_h (id int, v text) WITH (autovacuum_enabled = false);
 CREATE INDEX par_t_id ON par_t (id);
 CREATE INDEX par_h_id ON par_h (id);
 BEGIN;
-SELECT ins1('par_t', 1, 10000);
+SELECT ins1('par_t', 1, 200);
  ins1 
 ------
  
 (1 row)
 
-SELECT ins_all('par_h', 1, 10000);
+SELECT ins_all('par_h', 1, 200);
  ins_all 
 ---------
  

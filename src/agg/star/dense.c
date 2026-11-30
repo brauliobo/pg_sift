@@ -3,6 +3,7 @@
  */
 /* check-memory: allow-allocs the slots of a dense table are held to the budget of its shape by sift_star_dense_add, which grows them */
 #include "core/host.h"
+#include "core/limits.h"
 
 #include "port/pg_bitutils.h"
 
@@ -115,7 +116,9 @@ cap_limit(const SiftStarDim *d)
 	const uint64 one = sift_star_dense_bytes(&d->shape, 64, 0);
 	const uint64 fixed = sift_star_dense_bytes(&d->shape, 0, d->arena_cap);
 
-	return limit <= fixed ? 0 : (limit - fixed) / one * 64;
+	const uint64 slots = limit <= fixed ? 0 : (limit - fixed) / one * 64;
+
+	return Min(slots, (uint64) sift_limit_or(lookup_dense_max, slots));
 }
 
 /* slots for key k too: twice the span of the keys (within the budget), the room on the side the keys grow to, so that the slots are moved a few times only (the rows of a

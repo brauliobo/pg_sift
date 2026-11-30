@@ -141,7 +141,7 @@ sift_rows_granule_len(const SiftRows *rows, int from)
 	int			to = from;
 	uint64		bytes = 0;
 
-	while (to < rows->nrows && to - from < SIFT_GRANULE_ROWS)
+	while (to < rows->nrows && to - from < sift_f2_granule_rows())
 	{
 		bool		fits = true;
 
@@ -702,7 +702,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		part_time_bounds(rows, zones, ng, tmin, tmax);
 	in.nrows = n;
 	in.ngranules = ng;
-	in.granule_rows = SIFT_GRANULE_ROWS;
+	in.granule_rows = sift_f2_granule_rows();
 	in.min_xid = pmin;
 	in.max_xid = pmax;
 	in.sections = secs;

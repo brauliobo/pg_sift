@@ -1,7 +1,9 @@
--- The parallel Sift Aggregate (Spec 44) where a plan does not run to its end or runs again: a LIMIT that stops the Gather early, a rescan of the node under a nested loop, a statement cancelled in the
--- middle of each phase of the radix and the two-stage strategies, a query with no worker launched and one with every worker busy. After every one the server answers, and no temporary file or
+-- The parallel Sift Aggregate (Spec 44) where a plan does not run to its end or runs again: a LIMIT that stops the Gather early, a rescan of the node under a nested loop, a statement cancelled
+-- while workers are parked in each strategy, a query with no worker launched and one with every worker busy. After every one the server answers, and no temporary file or
 -- segment of the cancelled statement is left. Needs the extension; the answers are held to the heap's own aggregate (sift.enable_agg = off).
 CREATE EXTENSION pg_sift;
+CREATE EXTENSION dblink;
+SET sift.test_limits = 'f2_granule_rows=512';
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET max_parallel_workers = 8;
@@ -11,8 +13,8 @@ SET min_parallel_table_scan_size = 0;
 SET sift.test_agg_par_min_rows = 0;
 SET max_parallel_workers_per_gather = 4;
 CREATE TABLE pr AS
-SELECT i, ((i * 7919) % 21001)::int8 AS g, (i * 31 % 1000)::int8 AS v, (((i * 104729) % 100000)::numeric / 100)::numeric(12,2) AS n, 'k' || (i * 7 % 311) AS t, (i * 40503) % 4801 AS d
-FROM generate_series(1::int8, 80000::int8) AS i;
+SELECT i, ((i * 7919) % 21001)::int8 AS g, (i * 31 % 1000)::int8 AS v, (((i * 104729) % 100000)::numeric / 100)::numeric(12,2) AS n, 'k' || (i * 7 % 31) AS t, (i * 40503) % 4801 AS d
+FROM generate_series(1::int8, 12000::int8) AS i;
 CREATE INDEX pr_col ON pr USING sift_col (g, v, n, t, d);
 VACUUM (ANALYZE, FREEZE) pr;
 CREATE FUNCTION plan_of(q text) RETURNS jsonb LANGUAGE plpgsql AS $f$
@@ -49,23 +51,51 @@ CREATE TABLE ref_dist AS SELECT count(DISTINCT d) AS dd, count(DISTINCT t) AS dt
 CREATE TABLE ref_two AS SELECT t, count(*) AS c, sum(n) AS s, min(v) AS mn, max(v) AS mx FROM pr GROUP BY t;
 SET sift.enable_agg = on;
 SET max_parallel_workers_per_gather = 4;
--- a statement cancelled at a growing time: the error is the cancel, and the next statement of the session runs to its end with the right answer (the number of statements that were cancelled is not printed: it depends on the machine)
-CREATE FUNCTION cancelled_then_sound(q text, ref regclass, ms int) RETURNS boolean LANGUAGE plpgsql AS $f$
-DECLARE n bigint;
+-- Cancel the leader only after a worker is waiting at the gate, then run the query again in the same session.
+SELECT dblink_connect('gated', format('dbname=%L user=%L port=%L host=%L', current_database(), current_user,
+	current_setting('port'), current_setting('unix_socket_directories')));
+SELECT dblink_exec('gated', $$LOAD 'pg_sift'; SET sift.test_limits = 'f2_granule_rows=512';
+	SET max_parallel_workers = 8; SET parallel_setup_cost = 0; SET parallel_tuple_cost = 0;
+	SET min_parallel_table_scan_size = 0; SET sift.test_agg_par_min_rows = 0; SET max_parallel_workers_per_gather = 4;
+	SET application_name = 'gated aggregate'$$);
+CREATE FUNCTION cancelled_then_sound(q text, ref regclass) RETURNS boolean LANGUAGE plpgsql AS $f$
+DECLARE
+	leader int;
+	deadline timestamptz := clock_timestamp() + interval '10 seconds';
+	cancelled boolean;
+	n bigint;
 BEGIN
-	PERFORM set_config('statement_timeout', ms::text, true);
-	BEGIN
-		EXECUTE q;
-	EXCEPTION WHEN query_canceled THEN
-		NULL;
-	END;
-	PERFORM set_config('statement_timeout', '0', true);
-	EXECUTE format('SELECT count(*) FROM (SELECT r FROM (SELECT x::text AS r, 1 AS w FROM %1$s x UNION ALL SELECT y::text, -1 FROM (%2$s) y) u GROUP BY r HAVING sum(w) <> 0) d', ref, q) INTO n;
-	RETURN n = 0;
+	SELECT pid INTO STRICT leader FROM pg_stat_activity WHERE application_name = 'gated aggregate';
+	PERFORM pg_advisory_lock(20983, 10);
+	PERFORM dblink_exec('gated', format('SET sift.test_par_gate = on; SET work_mem = %L; SET hash_mem_multiplier = %L',
+		current_setting('work_mem'), current_setting('hash_mem_multiplier')));
+	PERFORM dblink_send_query('gated', 'SELECT md5(string_agg(x::text, '','')) FROM (' || q || ') x');
+	WHILE NOT EXISTS (
+		SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+		WHERE a.leader_pid = leader AND l.locktype = 'advisory' AND NOT l.granted
+		  AND l.classid = 20983 AND l.objid = 10 AND l.objsubid = 2
+	) LOOP
+		PERFORM pg_stat_clear_snapshot();
+		IF clock_timestamp() >= deadline THEN
+			PERFORM pg_advisory_unlock(20983, 10);
+			RAISE EXCEPTION 'parallel worker did not reach the gate';
+		END IF;
+	END LOOP;
+	PERFORM pg_cancel_backend(leader);
+	PERFORM * FROM dblink_get_result('gated', false) AS x(digest text);
+	cancelled := dblink_error_message('gated') LIKE '%canceling statement%';
+	PERFORM * FROM dblink_get_result('gated', false) AS x(digest text);
+	PERFORM pg_advisory_unlock(20983, 10);
+	PERFORM dblink_exec('gated', 'SET sift.test_par_gate = off');
+	SELECT diff INTO n FROM dblink('gated', format(
+		'SELECT count(*) FROM ((SELECT * FROM %1$s EXCEPT ALL (%2$s)) UNION ALL ((%2$s) EXCEPT ALL SELECT * FROM %1$s)) d',
+		ref, q)) AS x(diff bigint);
+	RETURN cancelled AND n = 0;
 END $f$;
-SELECT bool_and(cancelled_then_sound('SELECT g, count(*) AS c, sum(n) AS s FROM pr GROUP BY g', 'ref_radix', ms)) AS radix_sound FROM unnest(ARRAY[1, 3, 10, 30, 100, 300]) AS ms;
-SELECT bool_and(cancelled_then_sound('SELECT count(DISTINCT d) AS dd, count(DISTINCT t) AS dt FROM pr', 'ref_dist', ms)) AS distinct_sound FROM unnest(ARRAY[1, 3, 10, 30, 100, 300]) AS ms;
-SELECT bool_and(cancelled_then_sound('SELECT t, count(*) AS c, sum(n) AS s, min(v) AS mn, max(v) AS mx FROM pr GROUP BY t', 'ref_two', ms)) AS two_stage_sound FROM unnest(ARRAY[1, 3, 10, 30, 100, 300]) AS ms;
+SELECT cancelled_then_sound('SELECT g, count(*) AS c, sum(n) AS s FROM pr GROUP BY g', 'ref_radix') AS radix_sound;
+SELECT cancelled_then_sound('SELECT count(DISTINCT d) AS dd, count(DISTINCT t) AS dt FROM pr', 'ref_dist') AS distinct_sound;
+SELECT cancelled_then_sound('SELECT t, count(*) AS c, sum(n) AS s, min(v) AS mn, max(v) AS mx FROM pr GROUP BY t', 'ref_two') AS two_stage_sound;
+SELECT dblink_disconnect('gated');
 -- nothing of a cancelled statement stays: no temporary file, no leftover backend
 SELECT count(*) AS temp_files_left FROM pg_ls_tmpdir();
 SELECT count(*) AS parallel_workers_left FROM pg_stat_activity WHERE backend_type = 'parallel worker';
@@ -76,5 +106,6 @@ CREATE TABLE p0_two AS SELECT t, count(*) AS c, sum(n) AS s, min(v) AS mn, max(v
 SELECT (SELECT count(*) FROM (SELECT * FROM ref_radix EXCEPT ALL SELECT * FROM p0_radix) a) + (SELECT count(*) FROM (SELECT * FROM p0_radix EXCEPT ALL SELECT * FROM ref_radix) b) AS radix_no_worker_diff,
        (SELECT count(*) FROM (SELECT * FROM ref_two EXCEPT ALL SELECT * FROM p0_two) a) + (SELECT count(*) FROM (SELECT * FROM p0_two EXCEPT ALL SELECT * FROM ref_two) b) AS two_stage_no_worker_diff;
 DROP TABLE p0_radix, p0_two, pr, ref_dist, ref_radix, ref_two;
-DROP FUNCTION cancelled_then_sound(text,regclass,integer), plan_of(text);
+DROP FUNCTION cancelled_then_sound(text,regclass), plan_of(text);
+DROP EXTENSION dblink;
 DROP EXTENSION pg_sift;

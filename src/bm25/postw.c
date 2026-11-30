@@ -8,6 +8,8 @@
 #include "bm25/posting/posting.h"
 #include "bm25/posting/int.h"
 #include "core/cmp.h"
+#include "core/spill_gate.h"
+
 
 int			sift_grouped_min_df = SIFT_GROUPED_MIN_DF;
 #ifdef SIFT_TESTING
@@ -510,6 +512,7 @@ spool_begin(SiftPostingWriter *w)
 	TermSpool  *sp = MemoryContextAllocZero(w->mcxt, sizeof(TermSpool));
 
 	sp->payload = BufFileCreateTemp(false);
+	SIFT_BM25_SPOOL_GATE();
 	w->sp = sp;
 	for (w->open_start = w->n - 1; w->open_start > 0 && SIFT_GID(w->keys[w->open_start - 1]) == SIFT_GID(w->keys[w->n - 1]);)
 		w->open_start--;

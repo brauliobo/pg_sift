@@ -563,14 +563,14 @@ group_payload(const SiftAggGroup *g)
 	return bytes;
 }
 
-/* A key arena allocates up to MaxAllocSize: a table spills before its arena, or the text arena of the groups, doubles past SIFT_SPILL_ARENA_MAX, whatever the budget */
+/* A key arena allocates up to MaxAllocSize: a table spills before its arena, or the text arena of the groups, doubles past half the allocation limit, whatever the budget */
 static bool
 arena_full(const SiftAggGroup *g)
 {
-	if (g->tx.cap >= SIFT_SPILL_ARENA_MAX)
+	if (g->tx.cap >= sift_spill_arena_limit())
 		return true;
 	for (int s = 0; s < g->nsets; s++)
-		if (g->set[s].nk > 0 && g->set[s].ht.arena_cap >= SIFT_SPILL_ARENA_MAX)
+		if (g->set[s].nk > 0 && g->set[s].ht.arena_cap >= sift_spill_arena_limit())
 			return true;
 	return false;
 }

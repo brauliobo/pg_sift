@@ -47,12 +47,11 @@ StaticAssertDecl(offsetof(SiftL0HeapRef, xmin) == 8, "SiftL0HeapRef.xmin is 4-by
 
 #define SIFT_L0_HEAPREF_CAP			((SIFT_PAGE_PAYLOAD - sizeof(SiftL0SlabPageData)) / sizeof(SiftL0HeapRef))
 #define SIFT_L0_HEAPREF_BATCH_MAX	4096	/* the rows of a statement up to which an INSERT or UPDATE writes references; more is a part */
-#define SIFT_L0_HEAPREF_FLUSH_ROWS	4096	/* the rows of a chain at which it is flushed */
 #define SIFT_L0_HEAPREF_MAX_PAGES	16		/* 16 pages of 676 rows: the chain is flushed before it grows past */
 
 StaticAssertDecl(SIFT_L0_HEAPREF_CAP == 676, "a page holds 676 references");
 StaticAssertDecl(SIFT_L0_HEAPREF_CAP * sizeof(SiftL0HeapRef) == SIFT_PAGE_PAYLOAD - sizeof(SiftL0SlabPageData), "no byte is left over");
-StaticAssertDecl(SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP >= SIFT_L0_HEAPREF_FLUSH_ROWS, "the chain holds the rows at which it is flushed");
+StaticAssertDecl(SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP >= SIFT_L0_SLAB_FLUSH_ROWS, "the chain holds the rows at which it is flushed");
 
 #define SIFT_L0_HREF_PTR(pg)		((SiftL0HeapRef *) (SiftPageGetData(pg) + sizeof(SiftL0SlabPageData)))
 
