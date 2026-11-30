@@ -97,7 +97,6 @@ extern void sift_f2_ttl_unmark_all(Relation rel);
 extern void sift_tier_check_remote(Relation rel);
 
 /* The descriptor of the part of generation gen in parts, or NULL */
-extern const SiftPartDesc *sift_tier_find_part(const SiftPartDesc *parts, int nparts, uint64 gen);
 
 /*
  * What a change to the parts of a partition does as compaction does: it holds the compaction lock of the partition while it works (false: a compaction of the partition runs, try the next

@@ -4,7 +4,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 python3 -c 'import ctypes; ctypes.CDLL("libcurl.so.4")' 2>/dev/null || { echo "1..0 # SKIP python3 or libcurl.so.4 is not on this host"; exit 0; }
-plan 7
+plan 8
 MOCK_PORT=$((SIFT_PORT + 8))
 D=$TAPDIR/s3creds
 rm -rf "$D"
@@ -32,7 +32,17 @@ truth() { sql s3 "SELECT md5(string_agg(id || ':' || v || ':' || pad, ',' ORDER 
 WANT=$(truth)
 
 ctl fail/503/2 >/dev/null
-sql s3 "VACUUM ev" >/dev/null 2>&1
+sess_open s3 gate
+sess_say gate "SELECT pg_advisory_lock(7012); SELECT 'locked';"
+wait_for "grep -q locked $ND/gate.out" 30 || bail "the tier gate did not lock"
+sess_open s3 upload
+sess_say upload "SET application_name = 'tier_upload'; SET sift.test_phase_gate = 7000; VACUUM ev; SELECT 'uploaded';"
+upload_waiting() { [[ $(sql s3 "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'tier_upload' AND wait_event = 'advisory'") == 1 ]]; }
+wait_for upload_waiting 30 || bail "the upload did not reach the tier gate"
+check "the tier upload does not hold the partition compaction lock" test "$(sql s3 "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.application_name = 'tier_upload' AND l.relation = 'ev'::regclass AND l.page BETWEEN -1024 AND -2 AND l.granted")" == 0
+sess_close gate
+wait_for "grep -q uploaded $ND/upload.out" 30 || bail "the upload did not finish"
+sess_close upload
 check "two answers of 503 to the upload: the part still moves" test "$(tiered)" == 1
 cache_clear() { find "$ND/data" -name '*.chk' -delete; }
 cache_clear

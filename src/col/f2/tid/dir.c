@@ -50,7 +50,8 @@ dir_build(Relation rel, SiftF2PartPin *pin)
 	if (ng > GRANULE_MASK + 1 || pin->uncached || !sift_cache_room(rows * sizeof(uint64)))
 		return NULL;
 	d = MemoryContextAlloc(pin->cx, sizeof(SiftTidDir));
-	d->entry = MemoryContextAlloc(pin->cx, Max(rows, 1) * sizeof(uint64));
+	/* check-memory: allow the bytes admitted by sift_cache_room above */
+	d->entry = MemoryContextAllocHuge(pin->cx, Max(rows, 1) * sizeof(uint64));
 	d->n = 0;
 	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 tid directory");
 	tids = palloc(SIFT_GRANULE_ROWS * sizeof(uint64));

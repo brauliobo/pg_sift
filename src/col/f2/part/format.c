@@ -695,13 +695,22 @@ live_add(SiftLivePackedSet *set, BlockNumber blk, uint64 part_gen)
 	set->count++;
 }
 
-static bool
-live_has(const SiftLivePackedSet *set, BlockNumber blk, uint64 part_gen)
+static SiftLivePackedKey *
+live_find(const SiftLivePackedSet *set, BlockNumber blk, uint64 part_gen)
 {
 	for (uint32 h = live_home(set, blk, part_gen); set->slots[h].header_blk != InvalidBlockNumber; h = (h + 1) & set->mask)
 		if (set->slots[h].header_blk == blk && set->slots[h].part_gen == part_gen)
-			return true;
-	return false;
+			return &set->slots[h];
+	return NULL;
+}
+
+void
+sift_live_packed_set_remove(SiftLivePackedSet *set, BlockNumber blk, uint64 part_gen)
+{
+	SiftLivePackedKey *key = live_find(set, blk, part_gen);
+
+	if (key != NULL)
+		key->part_gen = 0;
 }
 
 static void
@@ -746,6 +755,7 @@ sift_live_packed_set_build(Relation rel, SiftLivePackedSet *set)
 		}
 		pfree(parts);
 	}
+	pfree(mr.entries);
 }
 
 void
@@ -779,7 +789,7 @@ sift_packed_unreferenced_in(Relation rel, BlockNumber blk, const SiftPartRef *le
 			else
 				hi = mid;
 		}
-		if ((lo == nleaving || leaving[lo].part_gen != s->part_gen) && live_has(live, blk, s->part_gen))
+		if ((lo == nleaving || leaving[lo].part_gen != s->part_gen) && live_find(live, blk, s->part_gen) != NULL)
 			return false;
 	}
 	return true;

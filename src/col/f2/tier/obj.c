@@ -108,7 +108,6 @@ sift_tier_obj_build(SiftTierObj *obj, const SiftTierPartSrc *part, SiftTierErr *
 	foot = (SiftRemoteFooter *) (obj->tail + part->nranges * sizeof(SiftRemoteRange));
 	foot->magic = SIFT_REMOTE_FOOTER_MAGIC;
 	foot->nranges = part->nranges;
-	foot->table_crc32c = sift_tier_crc32c_extend(0, obj->tail, part->nranges * sizeof(SiftRemoteRange));
 	obj->hdr = (SiftRemotePartHeader) {
 		.magic = SIFT_REMOTE_PART_MAGIC,.version = SIFT_REMOTE_PART_VERSION,.hdr_size = sizeof(SiftRemotePartHeader),.header_len = part->image_len,
 		.part_gen = part->part_gen,.part_id = part->part_id,.nranges = part->nranges,.stream_len = part->stream_len,
@@ -128,24 +127,54 @@ sift_tier_obj_free(SiftTierObj *obj)
 	obj->tail = NULL;
 }
 
-void
-sift_tier_src_digest(const SiftTierSrc *src, uint32 *crc, uint8 sha[SIFT_SHA256_LEN])
+static void
+digest_bytes(SiftSha256 *sha, uint32 *crc, const void *bytes, Size len)
 {
+	sift_sha256_update(sha, bytes, len);
+	*crc = sift_tier_crc32c_extend(*crc, bytes, len);
+}
+
+void
+sift_tier_obj_digest(SiftTierObj *obj, uint32 *crc, uint8 sha[SIFT_SHA256_LEN])
+{
+	const SiftTierPartSrc *part = obj->part;
+	SiftRemoteRange *ranges = (SiftRemoteRange *) obj->tail;
+	Size		table_len = part->nranges * sizeof(SiftRemoteRange);
+	SiftRemoteFooter *foot = (SiftRemoteFooter *) (obj->tail + table_len);
 	char	   *buf = palloc(DIGEST_CHUNK);
 	SiftSha256	c;
+	uint32		r = 0;
 
+	for (uint32 i = 0; i < part->nranges; i++)
+		ranges[i].crc32c = 0;
 	sift_sha256_init(&c);
 	*crc = 0;
-	for (uint64 off = 0; off < src->len;)
+	digest_bytes(&c, crc, &obj->hdr, sizeof(obj->hdr));
+	digest_bytes(&c, crc, part->image, part->image_len);
+	for (uint64 off = 0; off < part->stream_len;)
 	{
-		uint64		n = Min(DIGEST_CHUNK, src->len - off);
+		uint64		n = Min(DIGEST_CHUNK, part->stream_len - off),
+					end = off + n;
 
 		CHECK_FOR_INTERRUPTS();
-		src->read(src->arg, off, n, buf);
-		sift_sha256_update(&c, buf, n);
-		*crc = sift_tier_crc32c_extend(*crc, buf, n);
-		off += n;
+		part->read_stream(part->arg, off, n, buf);
+		digest_bytes(&c, crc, buf, n);
+		while (r < part->nranges && ranges[r].off < end)
+		{
+			SiftRemoteRange *range = &ranges[r];
+			uint64		from = Max(off, range->off),
+						to = Min(end, range->off + range->len);
+
+			range->crc32c = sift_tier_crc32c_extend(range->crc32c, buf + (from - off), to - from);
+			if (to == range->off + range->len)
+				r++;
+			else
+				break;
+		}
+		off = end;
 	}
+	foot->table_crc32c = sift_tier_crc32c_extend(0, obj->tail, table_len);
+	digest_bytes(&c, crc, obj->tail, obj->tail_len);
 	sift_sha256_final(&c, sha);
 	pfree(buf);
 }

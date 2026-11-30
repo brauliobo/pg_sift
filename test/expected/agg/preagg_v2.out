@@ -488,7 +488,7 @@ SELECT 'delete 1% of every granule' AS churn, * FROM churn_checks();
  delete 1% of every granule | count and sum | same preagg
  delete 1% of every granule | min and max   | same preagg
  delete 1% of every granule | global        | same preagg
- delete 1% of every granule | distinct      | same preagg
+ delete 1% of every granule | distinct      | same mixed
  delete 1% of every granule | zone and key  | same preagg
 (5 rows)
 

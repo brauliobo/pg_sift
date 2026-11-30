@@ -431,6 +431,7 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 				nrel = 0,
 				npend = 0,
 				npend_pages = 0,
+				nsettled_pages = 0,
 				nkeep,
 				nsettle,
 				npin,
@@ -442,7 +443,8 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 			   *keep,
 			   *waiting = NULL,
 			   *pend = NULL;
-	BlockNumber *pend_pages = NULL;
+	BlockNumber *pend_pages = NULL,
+			   *settled_pages = NULL;
 	bool	   *done;
 	bool		one_xid;
 	CandSet		cs;
@@ -459,7 +461,7 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	e.part_id = part_id;
 	e.key_lo = key_lo;
 	if (fold && entry.pend_del_blk != InvalidBlockNumber)
-		pend = sift_pend_del_read_unsettled(rel, part_id, entry.pend_del_blk, &settled, &npend, &pend_pages, &npend_pages);
+		pend = sift_pend_del_read_unsettled(rel, part_id, entry.pend_del_blk, &settled, &npend, &pend_pages, &npend_pages, &settled_pages, &nsettled_pages);
 	if ((int64) n_in + npend >= INT_MAX)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a bulk delete of %d rows meets %d pending deletes, more than %d", n_in, npend, INT_MAX - 1),
 						errhint("Delete the rows in smaller batches.")));
@@ -470,7 +472,7 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 		memcpy(recs + npend, recs_in, n_in * sizeof(SiftPendDelRec));
 	n = drop_aborted(recs, sift_pend_del_unpair(recs, npend + n_in, 0, &keep, &nkeep));
 	nsettle = fold ? nkeep : 0;
-	npin = sift_pend_del_settleable(rel, part_id, pend_pages, fold ? npend_pages : 0, &nin_recs);
+	npin = sift_pend_del_settleable(rel, part_id, pend_pages, fold && nsettled_pages == 0 ? npend_pages : 0, &nin_recs);
 	done = del_array(n, sizeof(bool), MCXT_ALLOC_ZERO);
 	if (entry.l0_slab_blk != InvalidBlockNumber)
 	{
@@ -488,7 +490,7 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	cs = cand_set(recs, n);
 	one_xid = one_deleter(recs, n);
 	updated = palloc(Max(nparts, 1) * sizeof(*updated));
-	rel_ext = palloc((nparts + npend_pages + 1) * sizeof(*rel_ext));
+	rel_ext = palloc((nparts + npend_pages + nsettled_pages + 1) * sizeof(*rel_ext));
 	sift_u64_set_init(&remapped, rm != NULL ? rm->n : 0);
 	for (int i = 0; rm != NULL && i < rm->n; i++)
 		sift_u64_set_add(&remapped, rm->slot[i].part_gen);
@@ -541,6 +543,8 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	nwaiting = unresolved_waiting(rel, recs, n, done, &waiting);
 	for (int i = npin; i < npend_pages; i++)
 		rel_ext[nrel++] = (SiftExtent) {pend_pages[i], 1};
+	for (int i = 0; i < nsettled_pages; i++)
+		rel_ext[nrel++] = (SiftExtent) {settled_pages[i], 1};
 	e.update_parts = updated;
 	e.nupdate = nupdated;
 	e.new_pend_del_blk = fold ? sift_pend_del_settle(rel, part_id, npin > 0 ? pend_pages[npin - 1] : settled, keep + nin_recs, nsettle - nin_recs) : InvalidBlockNumber;

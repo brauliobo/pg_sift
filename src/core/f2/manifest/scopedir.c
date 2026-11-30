@@ -68,6 +68,7 @@ write_scopedir(Relation rel, uint64 gen, uint64 version, const SiftManifestScope
 	int			npages = (n + SIFT_SCOPEDIR_CAP - 1) / SIFT_SCOPEDIR_CAP;
 	BlockNumber *blks = palloc(npages * sizeof(BlockNumber));
 	PGAlignedBlock img;
+	BlockNumber head;
 	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
 
 	/* STOR[STOR-SCOPE-06]: dedicated 8 KB scope dir page vs inline meta ref (8160 B slack per single scope) */
@@ -92,7 +93,9 @@ write_scopedir(Relation rel, uint64 gen, uint64 version, const SiftManifestScope
 		sift_mf_log_image(&log, blks[p], img.data);
 	}
 	sift_newlog_end(&log);
-	return blks[0];
+	head = blks[0];
+	pfree(blks);
+	return head;
 }
 
 typedef struct SeqRef
@@ -119,6 +122,7 @@ seq_ref_cmp(const void *a, const void *b)
 void
 sift_mf_build_scopes(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *e, BlkVec *created)
 {
+	const int old_start = ch->old.n;
 	int			n;
 	SiftManifestScopeRef *cur = read_scope_chain(rel, &t->meta, &n, &ch->old, &t->pages);
 	SiftManifestScopeRef *all = palloc((n + e->nupdate_scopes) * sizeof(SiftManifestScopeRef));
@@ -153,8 +157,16 @@ sift_mf_build_scopes(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *
 	while (ci < n)
 		all[nall++] = cur[ci++];
 	pfree(upd);
-	ch->set_scopes = true;
-	ch->nscopes = nall;
-	ch->scope_dir_gen = sift_manifest_new_gen(rel, 1);
-	ch->scope_dir_blk = write_scopedir(rel, ch->scope_dir_gen, new_version, all, nall, created);
+	if (nall == n && memcmp(cur, all, n * sizeof(SiftManifestScopeRef)) == 0)
+		ch->old.n = old_start;
+	else
+	{
+		ch->set_scopes = true;
+		ch->nscopes = nall;
+		ch->scope_dir_gen = sift_manifest_new_gen(rel, 1);
+		ch->scope_dir_blk = write_scopedir(rel, ch->scope_dir_gen, new_version, all, nall, created);
+	}
+	if (cur != NULL)
+		pfree(cur);
+	pfree(all);
 }

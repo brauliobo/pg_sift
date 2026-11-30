@@ -42,6 +42,7 @@ read_tier_chain(Relation rel, const SiftColMetaPageData *meta, int *ntier, BlkVe
 		if (blocks != NULL)
 			sift_mf_blk_add(blocks, blk);
 		blk = d->next_blk;
+		pfree(p);
 	}
 	if (n != (int) meta->ntier_parts)
 		SIFT_CORRUPT(rel, "The tier directory holds %d refs, the metapage says %u.", n, meta->ntier_parts);
@@ -105,6 +106,7 @@ sift_tier_grace_us(void)
 static void
 build_tier_edit(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *e, const uint64 *expire_gens, int nexpire, BlkVec *created)
 {
+	const int old_start = ch->old.n;
 	int			n;
 	SiftTierPartRef *cur = read_tier_chain(rel, &t->meta, &n, &ch->old, &t->pages);
 	SiftTierPartRef *set = palloc((e->nset_tier + nexpire + 1) * sizeof(SiftTierPartRef));
@@ -128,10 +130,17 @@ build_tier_edit(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *e, co
 	why = nall < 0 ? "a ref is added twice or a ref that is dropped is not there" : nall > (int) SIFT_TIER_MAX_REFS ? "the directory would hold too many refs" : sift_tier_refs_check(all, nall);
 	if (why != NULL)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift index \"%s\": the edit of the tier directory is not valid", RelationGetRelationName(rel)), errdetail("%s.", why)));
-	ch->set_tier = true;
-	ch->ntier_parts = nall;
-	ch->tier_dir_gen = sift_manifest_new_gen(rel, 1);
-	ch->tier_dir_blk = nall > 0 ? write_tierdir(rel, ch->tier_dir_gen, t->meta.manifest_version + 1, all, nall, created) : InvalidBlockNumber;
+	if (nall == n && (n == 0 || memcmp(cur, all, n * sizeof(SiftTierPartRef)) == 0))
+		ch->old.n = old_start;
+	else
+	{
+		ch->set_tier = true;
+		ch->ntier_parts = nall;
+		ch->tier_dir_gen = sift_manifest_new_gen(rel, 1);
+		ch->tier_dir_blk = nall > 0 ? write_tierdir(rel, ch->tier_dir_gen, t->meta.manifest_version + 1, all, nall, created) : InvalidBlockNumber;
+	}
+	if (cur != NULL)
+		pfree(cur);
 	pfree(set);
 	pfree(all);
 }

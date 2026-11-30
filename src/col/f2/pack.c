@@ -184,30 +184,9 @@ unlock_swap(Relation rel, uint64 part_id)
 	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
 }
 
-/* The parts of a batch that have left their packed pages, ascending by generation, and the slots of the manifest as it was read for the batch: what a page is judged by */
-typedef struct PackJudge
-{
-	SiftLivePackedSet live;
-	SiftPartRef left[SIFT_PACKED_MAX_SLOTS];
-	int			nleft;
-} PackJudge;
-
-static void
-left_add(PackJudge *j, SiftPartRef ref)
-{
-	int			at = j->nleft++;
-
-	while (at > 0 && j->left[at - 1].part_gen > ref.part_gen)
-	{
-		j->left[at] = j->left[at - 1];
-		at--;
-	}
-	j->left[at] = ref;
-}
-
 /* The parts of the batch that sit in the partition of the slots' first part still as the batch read them: the descriptors the commit expects and the ones it puts in their place */
 static int
-swap_prepare(Relation rel, const PackCand *c, const int *slots, int n, const SiftPartDesc *parts, int np, BlockNumber blk, PackJudge *judge, SiftPartDesc *upd, SiftPartDesc *expect,
+swap_prepare(Relation rel, const PackCand *c, const int *slots, int n, const SiftPartDesc *parts, int np, BlockNumber blk, SiftLivePackedSet *live, SiftPartDesc *upd, SiftPartDesc *expect,
 			 SiftExtent *rel_ext, int *nrel)
 {
 	int			nupd = 0;
@@ -229,8 +208,8 @@ swap_prepare(Relation rel, const PackCand *c, const int *slots, int n, const Sif
 			rel_ext[(*nrel)++] = (SiftExtent) {cand->d.header_blk, 1};
 		else
 		{
-			left_add(judge, (SiftPartRef) {(uint32) cand->part_id, cand->d.part_gen});
-			if (sift_packed_unreferenced_in(rel, cand->from, judge->left, judge->nleft, &judge->live))
+			sift_live_packed_set_remove(live, cand->from, cand->d.part_gen);
+			if (sift_packed_unreferenced_in(rel, cand->from, NULL, 0, live))
 				rel_ext[(*nrel)++] = (SiftExtent) {cand->d.header_blk, 1};
 		}
 	}
@@ -278,7 +257,7 @@ group_slots(const PackCand *c, int n, PackGroup *groups)
 
 /* The slots of a batch leave their pages in one commit of the manifest for all their partitions (those whose compaction is not running): the parts swapped */
 static int
-swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, PackJudge *judge)
+swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLivePackedSet *live)
 {
 	PackGroup	groups[SIFT_PACKED_MAX_SLOTS];
 	SiftManifestEdit edits[SIFT_PACKED_MAX_SLOTS];
@@ -309,7 +288,7 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, PackJudge
 		if (mr.n == 0 || mr.entries[0].part_id != groups[g].part_id)
 			continue;
 		parts = sift_manifest_read_parts(rel, &mr.entries[0], &np);
-		k = swap_prepare(rel, c, groups[g].slots, groups[g].n, parts, np, blk, judge, upd + nupd, expect + nupd, rel_ext, &nrel);
+		k = swap_prepare(rel, c, groups[g].slots, groups[g].n, parts, np, blk, live, upd + nupd, expect + nupd, rel_ext, &nrel);
 		if (k > 0)
 			edits[nedits++] = (SiftManifestEdit) {.part_id = groups[g].part_id,.key_lo = mr.entries[0].key_lo,.update_parts = upd + nupd,.expect_parts = expect + nupd,.nupdate = k,
 			.release = rel_ext + r0,.nrelease = nrel - r0};
@@ -324,11 +303,9 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, PackJudge
 }
 
 static int
-pack_batch(Relation rel, const PackCand *c, int n)
+pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live)
 {
 	SiftPackItem items[SIFT_PACKED_MAX_SLOTS] = {0};
-	PackJudge  *judge = palloc(sizeof(PackJudge));
-	bool		packed_source = false;
 	BlockNumber blk;
 	int			swapped;
 
@@ -338,46 +315,53 @@ pack_batch(Relation rel, const PackCand *c, int n)
 		char	   *image = sift_part_inline_image(rel, &c[i].d, (uint32) c[i].part_id, &len);
 
 		items[i] = (SiftPackItem) {.part_gen = c[i].d.part_gen,.part_id = (uint32) c[i].part_id,.image = image,.len = (uint16) len};
-		packed_source |= c[i].from != InvalidBlockNumber;
 	}
 	blk = sift_pack_write(rel, items, n);
-	judge->nleft = 0;
-	if (packed_source)
-	{
-		LockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
-		sift_live_packed_set_build(rel, &judge->live);
-	}
-	swapped = swap_to_slots(rel, c, n, blk, judge);
-	if (packed_source)
-	{
-		sift_live_packed_set_free(&judge->live);
-		UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
-	}
-	pfree(judge);
+	swapped = swap_to_slots(rel, c, n, blk, live);
 	if (swapped == 0)
 		sift_fsm_release(rel, &(SiftExtent) {blk, 1}, 1, InvalidFullTransactionId);
 	return swapped;
 }
 
-int
-sift_compact_pack_tails(Relation rel)
+static int
+pack_batch(Relation rel, PackCand *cands, const PackBin *bins, int nbins)
 {
-	int			n,
-				packed = 0;
-	PackCand   *cands = survey(rel, &n);
-	PackBin    *bins = palloc(Max(n, 1) * sizeof(PackBin));
-	int			nbins = assign_bins(cands, n, bins);
+	int			packed = 0;
+	SiftLivePackedSet live = {0};
 	MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift pack batch");
 
 	for (int b = 0, at = 0; b < nbins; at += bins[b++].n)
 		if (bins[b].n >= SIFT_PACKED_MIN_BATCH && source_pages(cands + at, bins[b].n) >= 2)
 		{
-			MemoryContext old = MemoryContextSwitchTo(tmp);
+			MemoryContext old;
 
-			packed += pack_batch(rel, cands + at, bins[b].n);
+			for (int i = 0; live.slots == NULL && i < bins[b].n; i++)
+				if (cands[at + i].from != InvalidBlockNumber)
+				{
+					LockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
+					sift_live_packed_set_build(rel, &live);
+				}
+			old = MemoryContextSwitchTo(tmp);
+			packed += pack_bin(rel, cands + at, bins[b].n, &live);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(tmp);
 		}
+	if (live.slots != NULL)
+	{
+		sift_live_packed_set_free(&live);
+		UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
+	}
 	MemoryContextDelete(tmp);
 	return packed;
+}
+
+int
+sift_compact_pack_tails(Relation rel)
+{
+	int			n;
+	PackCand   *cands = survey(rel, &n);
+	PackBin    *bins = palloc(Max(n, 1) * sizeof(PackBin));
+	int			nbins = assign_bins(cands, n, bins);
+
+	return pack_batch(rel, cands, bins, nbins);
 }

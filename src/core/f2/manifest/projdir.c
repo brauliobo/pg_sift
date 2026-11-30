@@ -39,6 +39,7 @@ read_chain(Relation rel, BlockNumber head, uint32 nentries, uint64 gen, uint32 p
 		if (blocks != NULL)
 			sift_mf_blk_add(blocks, blk);
 		blk = d->next_blk;
+		pfree(p);
 	}
 	if (n != nentries)
 		SIFT_CORRUPT(rel, "The projection directory chain holds %u entries, the anchor says %u.", n, nentries);
@@ -117,7 +118,9 @@ read_part_list(Relation rel, const SiftManifestProjRef *ref, BlkVec *blocks, int
 		if (blocks != NULL)
 			sift_mf_blk_add(blocks, blk);
 		blk = l->next_blk;
+		pfree(p);
 	}
+	pfree(leaf);
 	if (n != ref->nparts)
 		SIFT_CORRUPT(rel, "The part list of projection \"%s\" holds %u parts, the directory says %u.", ref->name, n, ref->nparts);
 	for (uint32 i = 1; i < n; i++)
@@ -583,97 +586,6 @@ write_applied(Relation rel, SiftManifestProjRef ref, const SiftProjParts *cur, c
 	return ref;
 }
 
-/*
- * The directory the metapage names with the update applied to the lists it holds: a projection with a delta gets its directory of parts and links written afresh, one without keeps its own,
- * a dropped one leaves; the refs are written as a new chain. The pages of the chain it replaces and of every directory of a projection it rewrites or drops are released with the commit.
- */
-static void
-sift_mf_build_projs(Relation rel, Tree *t, Change *ch, const SiftManifestProjUpdate *u, BlkVec *created)
-{
-	int			n;
-	SiftManifestProjRef *cur = read_ref_chain(rel, &t->meta, &n, &ch->old, &t->pages);
-	SiftManifestProjRef *all = palloc((n + u->ndeltas + 1) * sizeof(SiftManifestProjRef));
-	int			nall = 0,
-				ncreated = 0,
-				changed = 0,
-				skipped = 0;
-	uint64		gen = sift_manifest_new_gen(rel, 1),
-				version = t->meta.manifest_version + 1;
-	SiftProjParts none = {0};
-
-	for (int i = 0; i < n; i++)
-	{
-		const SiftProjDelta *d = find_delta(u, cur[i].proj_id);
-		SiftProjParts parts;
-
-		if (dropped(u, cur[i].proj_id) && d != NULL)
-			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift index \"%s\": projection %d is dropped and changed in one commit", RelationGetRelationName(rel), cur[i].proj_id)));
-		if (d == NULL && !dropped(u, cur[i].proj_id))
-		{
-			all[nall++] = cur[i];
-			continue;
-		}
-		parts = read_proj_parts(rel, &cur[i], &ch->old, &t->pages);
-		if (d != NULL && d->move_if_present)
-		{
-			*d->move_applied = sift_proj_delta_applies(&parts, d);
-			if (!*d->move_applied)
-			{
-				all[nall++] = cur[i];
-				skipped++;
-				continue;
-			}
-		}
-		release_parts(rel, ch, &parts, d != NULL ? d->drop_proj_gens : NULL, d != NULL ? d->ndrop_parts : 0, d == NULL);
-		if (d != NULL)
-		{
-			if (d->create)
-				ereport(ERROR, (errcode(ERRCODE_DUPLICATE_OBJECT), errmsg("sift index \"%s\": projection %d exists already", RelationGetRelationName(rel), d->proj_id)));
-			all[nall++] = write_applied(rel, cur[i], &parts, d, gen, version, created);
-			changed++;
-		}
-	}
-	for (int j = 0; j < u->ndeltas; j++)
-	{
-		SiftManifestProjRef ref;
-
-		if (!u->deltas[j].create)
-			continue;
-		if (u->deltas[j].proj_id == 0 || u->deltas[j].proj_id > SIFT_PROJ_ID_MAX)
-			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift index \"%s\": projection id %d is out of range", RelationGetRelationName(rel), u->deltas[j].proj_id)));
-		ref = u->deltas[j].ref;
-		ref.proj_id = u->deltas[j].proj_id;
-		all[nall++] = write_applied(rel, ref, &none, &u->deltas[j], gen, version, created);
-		ncreated++;
-	}
-	for (int j = 0; j < u->ndeltas; j++)
-		if (u->deltas[j].move_if_present && !has_ref(cur, n, u->deltas[j].proj_id))
-		{
-			*u->deltas[j].move_applied = false;
-			skipped++;
-		}
-	if (changed + ncreated + skipped != u->ndeltas)
-		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("sift index \"%s\": a projection to change does not exist", RelationGetRelationName(rel))));
-	qsort(all, nall, sizeof(SiftManifestProjRef), ref_cmp);
-	for (int i = 1; i < nall; i++)
-		if (all[i - 1].proj_id == all[i].proj_id)
-			ereport(ERROR, (errcode(ERRCODE_UNIQUE_VIOLATION), errmsg("sift index \"%s\": projection id %d is in the directory twice", RelationGetRelationName(rel), all[i].proj_id)));
-	ch->set_projs = true;
-	ch->nprojs = nall;
-	ch->proj_dir_gen = gen;
-	ch->proj_dir_blk = write_chain(rel, gen, version, 0, (const char *) all, sizeof(SiftManifestProjRef), SIFT_PROJDIR_REF_CAP, nall, created);
-}
-
-static SiftProjDelta *
-delta_slot(SiftProjDelta *deltas, int *n, uint16 id)
-{
-	for (int i = 0; i < *n; i++)
-		if (deltas[i].proj_id == id)
-			return &deltas[i];
-	deltas[*n] = (SiftProjDelta) {.proj_id = id};
-	return &deltas[(*n)++];
-}
-
 static void
 append_gens(const uint64 **dst, int *ndst, const uint64 *src, int nsrc)
 {
@@ -688,53 +600,127 @@ append_gens(const uint64 **dst, int *ndst, const uint64 *src, int nsrc)
 }
 
 /*
- * The projection directory of a commit of the manifest: the update the caller names, and for every projection the links and parts of the base parts the commit drops, which leave with them
- * whoever the caller is (a flush, a compaction, a vacuum, a delete that rewrites a part). A relation without projections that is given no update is not touched.
+ * The directory the metapage names with the update applied to the lists it holds: a projection with a delta gets its directory of parts and links written afresh, one without keeps its own,
+ * a dropped one leaves; the refs are written as a new chain. The pages of the chain it replaces and of every directory of a projection it rewrites or drops are released with the commit.
  */
 void
 sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifestProjUpdate *u, const uint64 *drop_gens, int ndrop, BlkVec *created)
 {
-	bool		has = (t->meta.common.ro_compat_flags & SIFT_ROCOMPAT_PROJECTIONS) != 0;
-	SiftManifestProjUpdate all = {0};
-	SiftProjDelta *deltas;
-	int			n = 0,
-				nrefs;
-	SiftManifestProjRef *refs = NULL;
+	const SiftManifestProjUpdate empty = {0};
+	const bool derive = ndrop > 0 && t->meta.nprojs > 0;
+	const int old_start = ch->old.n;
+	int			n,
+				nall = 0,
+				changed = 0,
+				matched = 0;
+	uint64		gen = 0,
+				version = t->meta.manifest_version + 1;
+	SiftProjParts none = {0};
+	SiftManifestProjRef *cur,
+					   *all;
 
-	if (u == NULL && !(has && ndrop > 0))
+	if (u == NULL && !derive)
 		return;
-	deltas = palloc(((u != NULL ? u->ndeltas : 0) + (has ? (int) t->meta.nprojs : 0) + 1) * sizeof(SiftProjDelta));
-	if (u != NULL)
-	{
-		if (u->ndeltas > 0)
-			memcpy(deltas, u->deltas, u->ndeltas * sizeof(SiftProjDelta));
-		n = u->ndeltas;
-		all.drop_ids = u->drop_ids;
-		all.ndrop = u->ndrop;
-	}
-	if (has && ndrop > 0)
-		refs = read_ref_chain(rel, &t->meta, &nrefs, NULL, NULL);
-	for (int i = 0; refs != NULL && i < nrefs; i++)
-	{
-		SiftProjParts parts = read_proj_parts(rel, &refs[i], NULL, NULL);
-		SiftProjDelta derived;
+	if (u == NULL)
+		u = &empty;
+	cur = read_ref_chain(rel, &t->meta, &n, &ch->old, &t->pages);
+	all = palloc((n + u->ndeltas + 1) * sizeof(SiftManifestProjRef));
 
-		if (dropped(&all, refs[i].proj_id))
-			continue;
-		sift_proj_delta_for_dropped_parts(&parts, drop_gens, ndrop, &derived);
-		if (derived.ndrop_parts > 0)
+	for (int i = 0; i < n; i++)
+	{
+		const SiftProjDelta *d = find_delta(u, cur[i].proj_id);
+		const bool drop = dropped(u, cur[i].proj_id);
+		const int old_parts = ch->old.n;
+		SiftProjParts parts;
+		SiftProjDelta merged;
+
+		if (drop && d != NULL)
+			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift index \"%s\": projection %d is dropped and changed in one commit", RelationGetRelationName(rel), cur[i].proj_id)));
+		if (d != NULL && d->create)
+			ereport(ERROR, (errcode(ERRCODE_DUPLICATE_OBJECT), errmsg("sift index \"%s\": projection %d exists already", RelationGetRelationName(rel), d->proj_id)));
+		matched += d != NULL;
+		if (d == NULL && !drop && !derive)
 		{
-			SiftProjDelta *d = delta_slot(deltas, &n, refs[i].proj_id);
-
-			append_gens(&d->drop_proj_gens, &d->ndrop_parts, derived.drop_proj_gens, derived.ndrop_parts);
-			append_gens(&d->drop_src_gens, &d->ndrop_links, derived.drop_src_gens, derived.ndrop_links);
+			all[nall++] = cur[i];
+			continue;
 		}
+		parts = read_proj_parts(rel, &cur[i], &ch->old, &t->pages);
+		if (d != NULL && d->move_if_present)
+		{
+			*d->move_applied = sift_proj_delta_applies(&parts, d);
+			if (!*d->move_applied)
+				d = NULL;
+		}
+		if (derive && !drop)
+		{
+			SiftProjDelta derived;
+
+			sift_proj_delta_for_dropped_parts(&parts, drop_gens, ndrop, &derived);
+			if (derived.ndrop_parts > 0)
+			{
+				merged = d != NULL ? *d : (SiftProjDelta) {.proj_id = cur[i].proj_id};
+				append_gens(&merged.drop_proj_gens, &merged.ndrop_parts, derived.drop_proj_gens, derived.ndrop_parts);
+				append_gens(&merged.drop_src_gens, &merged.ndrop_links, derived.drop_src_gens, derived.ndrop_links);
+				d = &merged;
+			}
+			pfree((void *) derived.drop_proj_gens);
+			pfree((void *) derived.drop_src_gens);
+		}
+		if (d == NULL && !drop)
+		{
+			ch->old.n = old_parts;
+			all[nall++] = cur[i];
+		}
+		else
+		{
+			release_parts(rel, ch, &parts, d != NULL ? d->drop_proj_gens : NULL, d != NULL ? d->ndrop_parts : 0, drop);
+			if (gen == 0)
+				gen = sift_manifest_new_gen(rel, 1);
+			if (!drop)
+				all[nall++] = write_applied(rel, cur[i], &parts, d, gen, version, created);
+			changed++;
+		}
+		pfree(parts.parts);
+		if (parts.links != NULL)
+			pfree(parts.links);
 	}
-	if (n == 0 && all.ndrop == 0)
+	for (int j = 0; j < u->ndeltas; j++)
+	{
+		SiftManifestProjRef ref;
+
+		if (!u->deltas[j].create)
+			continue;
+		if (u->deltas[j].proj_id == 0 || u->deltas[j].proj_id > SIFT_PROJ_ID_MAX)
+			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift index \"%s\": projection id %d is out of range", RelationGetRelationName(rel), u->deltas[j].proj_id)));
+		ref = u->deltas[j].ref;
+		ref.proj_id = u->deltas[j].proj_id;
+		if (gen == 0)
+			gen = sift_manifest_new_gen(rel, 1);
+		all[nall++] = write_applied(rel, ref, &none, &u->deltas[j], gen, version, created);
+		changed++;
+		matched++;
+	}
+	for (int j = 0; j < u->ndeltas; j++)
+		if (u->deltas[j].move_if_present && !has_ref(cur, n, u->deltas[j].proj_id))
+		{
+			*u->deltas[j].move_applied = false;
+			matched++;
+		}
+	if (matched != u->ndeltas)
+		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("sift index \"%s\": a projection to change does not exist", RelationGetRelationName(rel))));
+	if (changed == 0)
+	{
+		ch->old.n = old_start;
 		return;
-	all.deltas = deltas;
-	all.ndeltas = n;
-	sift_mf_build_projs(rel, t, ch, &all, created);
+	}
+	qsort(all, nall, sizeof(SiftManifestProjRef), ref_cmp);
+	for (int i = 1; i < nall; i++)
+		if (all[i - 1].proj_id == all[i].proj_id)
+			ereport(ERROR, (errcode(ERRCODE_UNIQUE_VIOLATION), errmsg("sift index \"%s\": projection id %d is in the directory twice", RelationGetRelationName(rel), all[i].proj_id)));
+	ch->set_projs = true;
+	ch->nprojs = nall;
+	ch->proj_dir_gen = gen;
+	ch->proj_dir_blk = write_chain(rel, gen, version, 0, (const char *) all, sizeof(SiftManifestProjRef), SIFT_PROJDIR_REF_CAP, nall, created);
 }
 
 /* The whole directory read and checked: the pages, the order of the refs and links, a part for each link, and a base part for each link (the commit that dropped the base part dropped its link) */

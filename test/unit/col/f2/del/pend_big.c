@@ -129,6 +129,15 @@ main(void)
 	interrupts = 0;
 	SIFT_CHECKF(pgshim_try(stamp_chain, &st) && st.pages == PAGES, "the stamp walks the %d pages", PAGES);
 	SIFT_CHECKF(interrupts >= PAGES, "the stamp of %d pages answers a cancel at each page, %d times", PAGES, interrupts);
+	for (BlockNumber b = 0; b < PAGES; b++)
+	{
+		SiftPendDelPageData *pd = PD(BufferBlocks + (Size) b * BLCKSZ);
+
+		pd->flags = SIFT_PEND_DEL_REV | (b >= 2 ? SIFT_PEND_DEL_SETTLED : 0);
+	}
+	interrupts = 0;
+	SIFT_CHECK(pgshim_try(stamp_chain, &st) && st.pages == 2 && st.count == 4 * PAIRS_PAGE);
+	SIFT_CHECK(interrupts == 3);
 	free(BufferBlocks);
 	return sift_check_summary();
 }

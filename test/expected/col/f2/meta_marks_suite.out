@@ -575,7 +575,7 @@ SELECT scope_ord, flags, header_blk, meta_gen FROM sift._test_f2_scope_dir('t_id
         15 |     1 |       1015 |       22
 (9 rows)
 
--- A ref of an ordinal that is there is replaced, not added
+-- An identical scope ref reuses the directory page
 SELECT sift._test_f2_scopes('t_idx', 12, 1) > 0 AS replaced;
  replaced 
 ----------
@@ -605,7 +605,7 @@ SELECT count(*) AS scopes, min(scope_ord) AS lo, max(scope_ord) AS hi, bool_and(
 SELECT sift._test_f2_check('t_idx');
              _test_f2_check              
 -----------------------------------------
- parts=1 quarantined=8/8 meta_free=17/32
+ parts=1 quarantined=7/7 meta_free=18/32
 (1 row)
 
 -- The pages of the directories a commit replaced are queued for reuse, and the allocator is whole
@@ -624,7 +624,7 @@ SELECT sift._test_f2_reclaim('t_idx') >= 0 AS reclaimed;
 SELECT sift._test_f2_check('t_idx');
              _test_f2_check             
 ----------------------------------------
- parts=1 quarantined=8/8 meta_free=1/16
+ parts=1 quarantined=7/7 meta_free=2/16
 (1 row)
 
 -- The largest ordinal is 65534

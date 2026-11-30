@@ -58,7 +58,8 @@ sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, Sif
 }
 
 SiftPendDelRec *
-sift_pend_del_read_unsettled(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled, int *n, BlockNumber **pages, int *npages)
+sift_pend_del_read_unsettled(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled, int *n, BlockNumber **pages, int *npages,
+							BlockNumber **released, int *nreleased)
 {
 	SiftPendDelRec *recs = palloc_extended((Size) PENDING * sizeof(SiftPendDelRec), MCXT_ALLOC_HUGE);
 
@@ -67,6 +68,8 @@ sift_pend_del_read_unsettled(Relation rel, uint64 part_id, BlockNumber head, Blo
 	*n = PENDING;
 	*pages = NULL;
 	*npages = 0;
+	*released = NULL;
+	*nreleased = 0;
 	return recs;
 }
 

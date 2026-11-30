@@ -21,7 +21,6 @@ manifest-unbounded	src/col/f2/check_blocks.c	1	sift.check proves the ownership o
 manifest-unbounded	src/col/f2/compact/compact.c	2	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/compact/neighbours.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/del/delete.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/del/delvec_delta.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/cache.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/check.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/choices.c	1	maintenance or inspection of a whole relation

@@ -81,15 +81,6 @@ sift_tier_unlock_part(Relation rel, uint64 part_id)
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 }
 
-const SiftPartDesc *
-sift_tier_find_part(const SiftPartDesc *parts, int nparts, uint64 gen)
-{
-	for (int i = 0; i < nparts; i++)
-		if (parts[i].part_gen == gen)
-			return &parts[i];
-	return NULL;
-}
-
 static SiftExtent *
 extents_add(SiftExtent *v, int *n, int *cap, SiftExtent e)
 {

@@ -13,6 +13,9 @@
 #include "utils/rel.h"
 
 #include "core/f2/manifest/manifest.h"
+#include "core/shm/manifest.h"
+
+extern SiftShmIndexMeta sift_f2_manifest_meta(Relation rel);
 
 typedef struct SiftPlanPartList
 {

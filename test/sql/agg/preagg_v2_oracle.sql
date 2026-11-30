@@ -32,12 +32,22 @@ DELETE FROM ty WHERE id % 40 = 3;
 VACUUM ty;
 SELECT * FROM oracle('ty_col');
 
--- Two keys that go together in the first granule and do not in the others: the joint cube has too many groups for those, which are left out of it alone (skipped)
+-- The joint cube fits in the first granule only; later granules rule it out.
 CREATE TABLE wide (id int PRIMARY KEY, a int, b int, v int, pad text) WITH (autovacuum_enabled = false);
 INSERT INTO wide SELECT i, i % 50, CASE WHEN i <= 8192 THEN i % 50 ELSE (i / 50) % 50 END, i, md5(i::text) || md5((i + 1)::text) || md5((i + 2)::text) FROM generate_series(1, 40000) i;
 CREATE INDEX wide_col ON wide USING sift_col (id, a, b, v, pad) WITH (key_order = 'id');
 SELECT * FROM oracle('wide_col');
-SELECT skipped > 0 AS some_skipped FROM sift._test_preagg_v2_check('wide_col');
+SELECT with_preagg > 0 AND cubes = 3 * with_preagg AS only_single_keys FROM sift._test_preagg_v2_check('wide_col') \gset
+\echo :only_single_keys
+
+-- The joint cube has 150 groups and no distinct sets. Its own cell budget admits it.
+CREATE TABLE measures AS SELECT i AS id, i % 10 AS a, i / 10 % 15 AS b,
+	i % 991 AS m1, i % 997 AS m2, i % 1009 AS m3, i % 1013 AS m4,
+	i % 1019 AS m5, i % 1021 AS m6, i % 1031 AS m7, i % 1033 AS m8, md5(i::text) AS pad
+FROM generate_series(1, 40000) i;
+CREATE INDEX measures_col ON measures USING sift_col (id, a, b, m1, m2, m3, m4, m5, m6, m7, m8, pad) WITH (key_order = 'id');
+SELECT with_preagg > 0 AND cubes = 4 * with_preagg AS joint_cube FROM sift._test_preagg_v2_check('measures_col') \gset
+\echo :joint_cube
 CREATE TABLE tiny (id int PRIMARY KEY, g int, v int) WITH (autovacuum_enabled = false);
 INSERT INTO tiny SELECT i, i % 7, i FROM generate_series(1, 30000) i;
 CREATE INDEX tiny_col ON tiny USING sift_col (id, g, v) WITH (key_order = 'id');
@@ -60,7 +70,7 @@ UPDATE stamps SET stamp = timestamptz '2026-01-01 00:00:00+00' + id * interval '
 VACUUM stamps;
 SELECT * FROM oracle('stamps_col');
 
-DROP TABLE ty, wide, tiny, words, stamps;
+DROP TABLE ty, wide, measures, tiny, words, stamps;
 DROP FUNCTION oracle(regclass);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
