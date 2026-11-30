@@ -2,6 +2,7 @@
 # NAME, a tab, the reason. scripts/gen-limits.sh --check fails for a macro that is neither here nor a row, and for a line whose macro is gone.
 # A bound that a user can reach gets a row, not a line here.
 ARR_MAX_CANDS	array columns whose elements the default of paths samples: a memory bound of the sample (128 MB of sets), the others keep their image
+BLOOM_MAX_PROBES	point probes after which a Bloom filter has little chance of rejecting the whole list; exact indexes and zones still apply
 CHUNK_MAX_N	sanity bound on the row count a decoder reads from a chunk: a corruption check
 ESTIMATE_MEMO_MAX_KEY	size of the key of a planner memo: an internal cache bound with no visible effect
 MERGE_MAX_BYTES	no caller left: delete it in a cleanup

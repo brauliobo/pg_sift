@@ -92,7 +92,7 @@ typedef struct F2Run
 	const SiftPartitionEntry *e;
 	MemoryContext cx;			/* the granule in cur, reset when the next is read */
 	uint32		g;				/* the next granule to read */
-	uint32		spans[SIFT_F2_MAX_RANGES][2];	/* the granules the key ranges of the quals can reach: [spans[i][0], spans[i][1]) */
+	SiftF2Spans spans;
 	int			nspans;
 	int			span;			/* the span of the next granule */
 	F2AggGran	cur;
@@ -176,8 +176,9 @@ key_set_init(F2Src *s)
 			n++;
 		}
 	}
-	sift_f2_key_plan(f, s->c->schema->cols, preds, n, &s->keyplan);
-	s->possible = sift_f2_key_set(s->c->index, f, preds, n, &s->keys) && s->keyplan.state != SIFT_KEY_PLAN_EMPTY;
+	s->possible = sift_f2_key_set(s->c->index, f, preds, n, &s->keys);
+	sift_f2_key_plan(f, s->c->schema->cols, preds, n, &s->keys, &s->keyplan);
+	s->possible = s->possible && s->keyplan.state != SIFT_KEY_PLAN_EMPTY;
 }
 
 bool
@@ -289,8 +290,8 @@ run_next_granule(F2Src *s, F2Run *r)
 		uint32		g;
 		MemoryContext old;
 
-		r->g = Max(r->g, r->spans[r->span][0]);
-		if (r->g >= r->spans[r->span][1])
+		r->g = Max(r->g, r->spans.items[r->span][0]);
+		if (r->g >= r->spans.items[r->span][1])
 		{
 			r->span++;
 			continue;
@@ -320,7 +321,7 @@ run_add(F2Src *s, const SiftPartitionEntry *e, F2AggPart *part, const SiftPendDe
 		r->zones = MemoryContextAllocZero(s->part_cx, Max(s->quals.nbounds, 1) * sizeof(SiftZone *));
 		for (int b = 0; b < s->quals.nbounds; b++)
 			r->zones[b] = f2agg_zones(s->c, part, s->bound_leaf[b]);
-		r->nspans = sift_f2_granule_spans(s->c->index, part->part, s->c->f, &s->keys, &s->keyplan, r->spans);
+		r->nspans = sift_f2_granule_spans(s->c->index, part->part, s->c->f, &s->keys, &s->keyplan, &r->spans, s->part_cx);
 	}
 	return r;
 }

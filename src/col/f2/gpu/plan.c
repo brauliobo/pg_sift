@@ -60,7 +60,7 @@ typedef struct PlanPart
 	SiftZone   *zone[SIFT_VK_MAXCOLS];	/* ng zones of each column */
 	const SiftPartDict *dict[SIFT_VK_MAXCOLS];	/* of a text column: the strings its codes name in this part */
 	uint64	  **pend;			/* per granule the rows a pending delete of the partition deletes for the snapshot, NULL for a granule none names */
-	uint32		spans[SIFT_F2_MAX_RANGES][2];	/* the granules the predicates leave in the key of the part: [spans[i][0], spans[i][1]) */
+	SiftF2Spans spans;
 	int			nspans;
 } PlanPart;
 
@@ -332,25 +332,6 @@ fold_zone(SiftGpuPlan *p, int c, const SiftZone *z, uint32 nrows, SiftCellKind k
 	seen[c] = true;
 }
 
-/* the first index of the ascending vals[0 .. n-1] holding a value of at least v */
-static uint32
-lower_bound_i64(const int64 *vals, uint32 n, int64 v)
-{
-	uint32		lo = 0,
-				hi = n;
-
-	while (lo < hi)
-	{
-		const uint32 mid = lo + (hi - lo) / 2;
-
-		if (vals[mid] < v)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo;
-}
-
 static SiftColOp
 col_op_of(int cmp)
 {
@@ -382,8 +363,9 @@ key_prune_init(KeyPrune *kp, const SiftGpuQuery *q)
 			in[j].v.i = q->in[i].vals[j];
 		preds[n++] = (SiftColPred) {.col = q->leaf[q->in[i].col],.op = SIFT_COLOP_IN,.nvals = (int) q->in[i].n,.vals = in};
 	}
-	sift_f2_key_plan(&kp->f, store_of(q)->schema->cols, preds, n, &kp->plan);
-	kp->possible = sift_f2_key_set(q->rel, &kp->f, preds, n, &kp->ks) && kp->plan.state != SIFT_KEY_PLAN_EMPTY;
+	kp->possible = sift_f2_key_set(q->rel, &kp->f, preds, n, &kp->ks);
+	sift_f2_key_plan(&kp->f, store_of(q)->schema->cols, preds, n, &kp->ks, &kp->plan);
+	kp->possible = kp->possible && kp->plan.state != SIFT_KEY_PLAN_EMPTY;
 }
 
 /* The granules of the part the key of the index can reach: its marks when it has them, else the zones of the lead column; the whole part for one whose columns are mapped (the key is read by leaf) */
@@ -394,21 +376,23 @@ part_spans(const SiftGpuQuery *q, const KeyPrune *kp, PlanPart *pp)
 		pp->nspans = 0;
 	else if (kp->f.nkey == 0 || pp->pin->col_map != NULL)
 	{
-		pp->spans[0][0] = 0;
-		pp->spans[0][1] = pp->ng;
+		pp->spans.items = pp->spans.local;
+		pp->spans.items[0][0] = 0;
+		pp->spans.items[0][1] = pp->ng;
 		pp->nspans = pp->ng > 0;
 	}
 	else
-		pp->nspans = sift_f2_granule_spans(q->rel, pp->pin->part, &kp->f, &kp->ks, &kp->plan, pp->spans);
+		pp->nspans = sift_f2_granule_spans(q->rel, pp->pin->part, &kp->f, &kp->ks, &kp->plan, &pp->spans, CurrentMemoryContext);
 }
 
 static bool
 in_spans(const PlanPart *pp, uint32 gl)
 {
-	for (int i = 0; i < pp->nspans; i++)
-		if (gl >= pp->spans[i][0] && gl < pp->spans[i][1])
-			return true;
-	return false;
+	int			lo = 0,
+				hi = pp->nspans;
+
+	SIFT_BISECT(int, m, lo, hi, pp->spans.items[m][1] <= gl);
+	return lo < pp->nspans && gl >= pp->spans.items[lo][0];
 }
 
 static bool
@@ -434,11 +418,7 @@ zone_rules_out(const SiftGpuQuery *q, const Priv *pv, const PlanPart *pp, uint32
 		if (in->negate)
 			continue;
 		if (pv->in_sorted[i] != NULL)
-		{
-			const uint32 at = lower_bound_i64(pv->in_sorted[i], in->n, z->min);
-
-			any = at < in->n && pv->in_sorted[i][at] <= z->max;
-		}
+			any = sift_set_meets_i64(pv->in_sorted[i], in->n, z->min, z->max);
 		else
 			for (uint32 j = 0; j < in->n && !any; j++)
 				any = in->vals[j] >= z->min && in->vals[j] <= z->max;
@@ -596,7 +576,7 @@ pending_index(const SiftGpuQuery *q, const SiftPartitionEntry *e)
 }
 
 static void
-plan_parts(SiftGpuPlan *p, const Admit *proto, const SiftPlanSnapshot *view)
+plan_parts(SiftGpuPlan *p, const Admit *proto, const SiftPlanSnapshot *view, const KeyPrune *kp)
 {
 	Priv	   *pv = p->priv;
 	uint32		cap = 16;
@@ -617,7 +597,7 @@ plan_parts(SiftGpuPlan *p, const Admit *proto, const SiftPlanSnapshot *view)
 			const char *why = NULL;
 
 			p->nparts++;
-			if (d->nrows == 0)
+			if (d->nrows == 0 || (kp->ks.n_in_vals > 0 && (a.e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 && !sift_f2_part_overlaps(d, &kp->ks)))
 				continue;
 			if (pv->npart == cap)
 				pv->part = repalloc(pv->part, (cap *= 2) * sizeof(PlanPart));
@@ -706,6 +686,7 @@ sift_gpu_f2_plan(const SiftGpuQuery *q, MemoryContext mcxt)
 	MemoryContextRegisterResetCallback(mcxt, &pv->cb);
 	for (int c = 0; c < q->ncols; c++)
 		p->zrange[c] = true;
+	key_prune_init(&kp, q);
 	if (sift_stage_has_pending(q->rel))
 		strlcpy(p->why, "this transaction has rows or deletes of its own staged", sizeof(p->why));
 	else
@@ -722,11 +703,10 @@ sift_gpu_f2_plan(const SiftGpuQuery *q, MemoryContext mcxt)
 		{
 			if (vet)
 				vm = (HeapVm) {.heap = q->heap,.vmbuf = InvalidBuffer};
-			plan_parts(p, &(Admit) {.q = q,.vm = vet ? &vm : NULL,.xmin = sift_vis_snap_xmin(q->snap),.att_bloom = att_bloom(q)}, sift_plan_cache_get(q->rel, mcxt));
+			plan_parts(p, &(Admit) {.q = q,.vm = vet ? &vm : NULL,.xmin = sift_vis_snap_xmin(q->snap),.att_bloom = att_bloom(q)}, sift_plan_cache_get(q->rel, mcxt), &kp);
 		}
 	}
 	build_arrays(p, q);
-	key_prune_init(&kp, q);
 	for (uint32 i = 0; i < pv->npart; i++)
 	{
 		PlanPart   *pp = &pv->part[i];

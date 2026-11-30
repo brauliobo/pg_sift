@@ -26,7 +26,7 @@ sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, SiftF2Part
 		const int	leaf = phys != NULL ? phys[p->col] : p->col;
 		const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(rel, pin, leaf) : NULL;
 
-		if (zones != NULL && sift_f2_zone_verdict(&schema->cols[p->col], p, &zones[g], nrows, sift_f2_exc_has(exc, nexc, g, leaf)) == Z_NONE)
+		if (zones != NULL && sift_f2_zone_verdict(&schema->cols[p->col], p, &zones[g], nrows, sift_f2_exc_has(exc, nexc, g, leaf), NULL) == Z_NONE)
 			return false;
 	}
 	for (int i = 0; i < z->nkids; i++)

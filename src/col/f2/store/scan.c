@@ -282,12 +282,12 @@ part_order_granules(SiftStorePart *p)
 	uint32		n = 0;
 
 	for (int i = 0; i < p->r->nspans; i++)
-		n += p->r->spans[i][1] - p->r->spans[i][0];
+		n += p->r->spans.items[i][1] - p->r->spans.items[i][0];
 	ranks = MemoryContextAlloc(p->cx, sizeof(GranRank) * Max(n, 1));
 	p->r->order = MemoryContextAlloc(p->cx, sizeof(uint32) * Max(n, 1));
 	n = 0;
 	for (int i = 0; i < p->r->nspans; i++)
-		for (uint32 g = p->r->spans[i][0]; g < p->r->spans[i][1]; g++)
+		for (uint32 g = p->r->spans.items[i][0]; g < p->r->spans.items[i][1]; g++)
 			ranks[n++] = (GranRank) {granule_rank(p, zones, g), g};
 	qsort(ranks, n, sizeof(GranRank), gran_rank_cmp);
 	for (uint32 i = 0; i < n; i++)
@@ -303,8 +303,8 @@ part_open_pin(SiftStorePart *p)
 
 	part_read_begin(p);
 	p->pin = sift_f2_pin_open_deferred(s->o->rel, s->store, p->d, (uint32) p->e->part_id);
-	p->r->nspans = sift_f2_granule_spans(s->o->rel, p->pin->part, &s->f, &s->ks, &s->plan, p->r->spans);
-	p->r->g = p->r->nspans > 0 ? p->r->spans[0][0] : 0;
+	p->r->nspans = sift_f2_granule_spans(s->o->rel, p->pin->part, &s->f, &s->ks, &s->plan, &p->r->spans, p->cx);
+	p->r->g = p->r->nspans > 0 ? p->r->spans.items[0][0] : 0;
 	p->r->phys = sift_f2_store_part_phys(s->store, p->pin->col_map, p->cx);
 	if (s->o->bound != NULL)
 		part_order_granules(p);
@@ -409,13 +409,13 @@ part_next_granule_id(SiftStorePart *p, uint32 *g)
 	}
 	while (p->r->span < p->r->nspans)
 	{
-		if (p->r->g < p->r->spans[p->r->span][1])
+		if (p->r->g < p->r->spans.items[p->r->span][1])
 		{
 			*g = p->r->g++;
 			return true;
 		}
 		if (++p->r->span < p->r->nspans)
-			p->r->g = p->r->spans[p->r->span][0];
+			p->r->g = p->r->spans.items[p->r->span][0];
 	}
 	return false;
 }
@@ -454,7 +454,7 @@ part_handed_over(SiftStorePart *p, uint32 g)
 }
 
 bool
-sift_f2_store_zones_exclude(Relation rel, const SiftF2Store *store, struct SiftF2PartPin *pin, const SiftColPred *preds, int npreds, uint32 g)
+sift_f2_store_zones_exclude(Relation rel, const SiftF2Store *store, struct SiftF2PartPin *pin, const SiftColPred *preds, int npreds, uint32 g, struct SiftPredSet *psets)
 {
 	const SiftF2ColMap *map = pin->col_map;
 	int			nexc;
@@ -466,7 +466,7 @@ sift_f2_store_zones_exclude(Relation rel, const SiftF2Store *store, struct SiftF
 					leaf = map == NULL ? col : map->mode[col] == SIFT_CMAP_DIRECT ? map->phys_col[col] : -1;
 		const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(rel, pin, leaf) : NULL;
 
-		if (zones != NULL && sift_f2_zone_verdict(&store->schema->cols[col], &preds[k], &zones[g], pin->gdir[g].nrows, sift_f2_exc_has(exc, nexc, g, leaf)) == Z_NONE)
+		if (zones != NULL && sift_f2_zone_verdict(&store->schema->cols[col], &preds[k], &zones[g], pin->gdir[g].nrows, sift_f2_exc_has(exc, nexc, g, leaf), psets != NULL ? &psets[k] : NULL) == Z_NONE)
 			return true;
 	}
 	return false;
@@ -498,7 +498,7 @@ zones_exclude(const SiftStorePart *p, uint32 g)
 	for (int i = 0; i < s->o->nzones; i++)
 		if (!sift_f2_zone_admits(s->o->rel, s->store->schema, p->pin, &s->o->zones[i], g, p->pin->gdir[g].nrows, exc, nexc, p->r->phys))
 			return true;
-	return sift_f2_store_zones_exclude(s->o->rel, s->store, p->pin, s->o->preds, s->o->npreds, g);
+	return sift_f2_store_zones_exclude(s->o->rel, s->store, p->pin, s->o->preds, s->o->npreds, g, s->psets);
 }
 
 /* Only a patch to the first sort column can move a row past its zone's bound */
@@ -619,8 +619,9 @@ part_replay(void *arg, const void *host, SiftF2PartPin *pin, uint32 g)
 	part_read_begin(p);
 	p->pin = sift_f2_pin_open_deferred(s->o->rel, s->store, &pin->desc, pin->part_id);
 	p->r->nspans = 1;
-	p->r->spans[0][0] = p->r->g = g;
-	p->r->spans[0][1] = g + 1;
+	p->r->spans.items = p->r->spans.local;
+	p->r->spans.items[0][0] = p->r->g = g;
+	p->r->spans.items[0][1] = g + 1;
 	p->started = true;
 	s->replaying = true;
 	while (sift_f2_store_part_next(p, &b))
@@ -742,6 +743,7 @@ sift_f2_store_scan_open(const SiftStoreScanOpts *o)
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 store scan");
 	SiftStoreScan *s = MemoryContextAllocZero(cx, sizeof(SiftStoreScan));
 	bool		table = o->store->host->host_kind == SIFT_F2_HOST_TABLE;
+	MemoryContext old;
 
 	s->o = o;
 	s->store = o->store;
@@ -764,8 +766,10 @@ sift_f2_store_scan_open(const SiftStoreScanOpts *o)
 	s->offer_decided = MemoryContextAllocZero(cx, Max(o->npreds, 1));
 	s->offer_zones = MemoryContextAllocZero(cx, sizeof(SiftZone *) * Max(o->npreds, 1));
 	s->offer_exceptions = MemoryContextAllocZero(cx, Max(o->npreds, 1));
+	old = MemoryContextSwitchTo(cx);
 	s->possible = sift_f2_key_set(o->rel, &s->f, o->preds, o->npreds, &s->ks) && sift_f2_time_window(&s->f, o->preds, o->npreds, &s->tw);
-	sift_f2_key_plan(&s->f, o->store->schema->cols, o->preds, o->npreds, &s->plan);
+	sift_f2_key_plan(&s->f, o->store->schema->cols, o->preds, o->npreds, &s->ks, &s->plan);
+	MemoryContextSwitchTo(old);
 	s->possible = s->possible && s->plan.state != SIFT_KEY_PLAN_EMPTY;
 	if (!s->possible)
 		return s;
@@ -883,19 +887,20 @@ add_part_units(SiftStoreScan *s, UnitList *u, const SiftPartitionEntry *e, const
 {
 	SiftParPartRef ref = {.desc = *d,.part_id = e->part_id,.l0_slab_blk = InvalidBlockNumber,.pend_del_blk = e->pend_del_blk,.entry_flags = e->flags,.manifest_gen = e->manifest_gen,
 	.manifest_blk = e->manifest_blk};
-	uint32		spans[SIFT_F2_MAX_RANGES][2];
+	SiftF2Spans spans;
 	SiftF2PartPin *pin = sift_f2_pin_open_header(s->o->rel, s->store, d, (uint32) e->part_id);
-	int			nspans = sift_f2_granule_spans(s->o->rel, pin->part, &s->f, &s->ks, &s->plan, spans);
+	int			nspans = sift_f2_granule_spans(s->o->rel, pin->part, &s->f, &s->ks, &s->plan, &spans, CurrentMemoryContext);
 
 	sift_f2_pin_release(pin);
 	if (u->out->nrefs + nspans > u->cap)
 		u->out->refs = repalloc(u->out->refs, (u->cap = Max(2 * u->cap, u->out->nrefs + nspans)) * sizeof(SiftParPartRef));
 	for (int i = 0; i < nspans; i++)
 	{
-		ref.g_base = spans[i][0];
-		ref.hdr.ngranules = spans[i][1] - spans[i][0];
+		ref.g_base = spans.items[i][0];
+		ref.hdr.ngranules = spans.items[i][1] - spans.items[i][0];
 		((SiftParPartRef *) u->out->refs)[u->out->nrefs++] = ref;
 	}
+	sift_f2_spans_release(&spans);
 }
 
 void

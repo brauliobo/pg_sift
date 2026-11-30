@@ -92,6 +92,7 @@ plan_keys(IndexScanDesc scan, F2Scan *s, const ScanKeyData **rows, int nrows)
 	/* check-memory: allow nothing reads the catalog between the fetch and the keys */
 	const SiftColRel *r = sift_col_rel(scan->indexRelation);
 	SiftKeySpec spec;
+	MemoryContext old = MemoryContextSwitchTo(s->cx);
 
 	for (int i = 0; s->possible && i < nrows && s->nrowcmp < SIFT_ROW_BOUNDS_MAX; i++)
 		if (row_bound(r, f, rows[i], &s->rowcmp[s->nrowcmp], &s->preds[s->npreds], MemoryContextAlloc(s->cx, sizeof(SiftColValue))))
@@ -101,10 +102,11 @@ plan_keys(IndexScanDesc scan, F2Scan *s, const ScanKeyData **rows, int nrows)
 		}
 	s->possible = s->possible && sift_f2_key_set(scan->indexRelation, f, s->preds, s->npreds, &s->keys) && sift_f2_time_window(f, s->preds, s->npreds, &s->time);
 	if (s->possible)
-		sift_f2_key_plan(f, r->schema->cols, s->preds, s->npreds, &s->keyplan);
+		sift_f2_key_plan(f, r->schema->cols, s->preds, s->npreds, &s->keys, &s->keyplan);
 	for (int i = 0; i < s->nrowcmp && sift_f2_rel_key_spec(f, &spec); i++)
 		sift_key_plan_row_bound(&spec, &s->keyplan, s->rowcmp[i].op, s->rowcmp[i].vals, s->rowcmp[i].n);
 	s->possible = s->possible && s->keyplan.state != SIFT_KEY_PLAN_EMPTY;
+	MemoryContextSwitchTo(old);
 }
 
 void

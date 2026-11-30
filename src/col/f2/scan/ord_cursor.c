@@ -7,6 +7,7 @@
 
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/scan/ord_int.h"
+#include "core/cmp.h"
 #include "core/memtrack.h"
 
 #define ORD_WIN_FIRST	64
@@ -124,9 +125,16 @@ cur_granule(const OrdCursor *c, uint32 gi)
 {
 	int			sp = 0;
 
-	for (; gi >= c->spans[sp][1] - c->spans[sp][0]; sp++)
-		gi -= c->spans[sp][1] - c->spans[sp][0];
-	return gi + c->spans[sp][0];
+	if (c->span_ends != NULL)
+	{
+		int			end = c->nspans;
+
+		SIFT_BISECT(int, m, sp, end, c->span_ends[m] <= gi);
+		return c->spans.items[sp][1] - (c->span_ends[sp] - gi);
+	}
+	for (; gi >= c->spans.items[sp][1] - c->spans.items[sp][0]; sp++)
+		gi -= c->spans.items[sp][1] - c->spans.items[sp][0];
+	return gi + c->spans.items[sp][0];
 }
 
 static OrdReq

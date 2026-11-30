@@ -63,7 +63,7 @@ struct SiftStoreScan
 typedef struct SiftPartRead
 {
 	MemoryContext gcx;
-	uint32		spans[SIFT_F2_MAX_RANGES][2];
+	SiftF2Spans spans;
 	int			nspans;
 	int			span;
 	uint32		g;				/* the next granule of the span */

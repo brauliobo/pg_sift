@@ -121,6 +121,27 @@ pred_set_build(SiftPredSet *ps, const SiftColPred *p, ValHash hash, bool floats)
 	ps->built = true;
 }
 
+const int64 *
+sift_f2_pred_i64_set(SiftPredSet *ps, const SiftColPred *p, uint32 *n)
+{
+	if (ps->ivals == NULL)
+	{
+		uint32		count = 0;
+
+		/* check-memory: allow one integer per constant of the predicate */
+		ps->ivals = MemoryContextAlloc(ps->cx, Max(p->nvals, 1) * sizeof(int64));
+		for (int j = 0; j < p->nvals; j++)
+			if (!p->vals[j].isnull)
+				ps->ivals[count++] = p->vals[j].v.i;
+		qsort(ps->ivals, count, sizeof(int64), sift_cmp_i64);
+		for (uint32 j = 0; j < count; j++)
+			if (ps->nivals == 0 || ps->ivals[j] != ps->ivals[ps->nivals - 1])
+				ps->ivals[ps->nivals++] = ps->ivals[j];
+	}
+	*n = ps->nivals;
+	return ps->ivals;
+}
+
 bool
 sift_f2_in_i64(SiftPredSet *ps, const SiftColPred *p, int64 v)
 {
@@ -130,6 +151,13 @@ sift_f2_in_i64(SiftPredSet *ps, const SiftColPred *p, int64 v)
 			if (v == p->vals[j].v.i)
 				return true;
 		return false;
+	}
+	if (p->nvals > SIFT_F2_MAX_RANGES)
+	{
+		uint32		n;
+		const int64 *vals = sift_f2_pred_i64_set(ps, p, &n);
+
+		return sift_set_meets_i64(vals, n, v, v);
 	}
 	if (!ps->built)
 		pred_set_build(ps, p, val_hash_i64, false);

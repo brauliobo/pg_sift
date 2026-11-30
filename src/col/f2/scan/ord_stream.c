@@ -128,9 +128,15 @@ part_cursors(SiftOrdStream *os, int idx)
 		{
 			c->cands = s->cands;
 			s->cands = NULL;
-			c->nspans = sift_f2_granule_spans(os->rel, c->pin->part, os->f, &s->keys, &s->keyplan, c->spans);
+			c->nspans = sift_f2_granule_spans(os->rel, c->pin->part, os->f, &s->keys, &s->keyplan, &c->spans, os->pcx);
+			if (c->nspans > SIFT_F2_MAX_RANGES)
+				c->span_ends = MemoryContextAlloc(os->pcx, c->nspans * sizeof(uint32));
 			for (int i = 0; i < c->nspans; i++)
-				c->ngran += c->spans[i][1] - c->spans[i][0];
+			{
+				c->ngran += c->spans.items[i][1] - c->spans.items[i][0];
+				if (c->span_ends != NULL)
+					c->span_ends[i] = c->ngran;
+			}
 		}
 		if (c->ngran == 0)
 		{

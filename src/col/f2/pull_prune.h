@@ -24,6 +24,7 @@ typedef struct SiftF2PullPrune
 	bool		possible;		/* false: the predicates contradict one another, no row passes them */
 	SiftCfiltPred *cf;			/* of pred: the test of each on a chunk as it is stored, where cf_ok */
 	bool	   *cf_ok;
+	struct SiftPredSet *psets;
 	SiftF2KeySet keys;
 	SiftKeyPlan plan;
 	SiftF2TimeWin win;
@@ -34,9 +35,8 @@ typedef struct SiftF2PullPrune
 	int			nspans;
 	int			span;
 	uint32		next;			/* the next granule to look at, inside spans[span] */
-	uint32		spans[SIFT_F2_MAX_RANGES][2];
-	int			nfull;			/* the spans the key marks leave of the whole part: spans is their share of a range of it */
-	uint32		full[SIFT_F2_MAX_RANGES][2];
+	SiftF2Spans spans;
+	uint32		end;			/* the first granule beyond the requested range */
 	SiftZone  **zones;			/* of pred and then elem: the zones of the granules of the leaf, NULL: the part keeps none */
 	bool	   *elem_dict_none;	/* of elem: no string of the dictionary of its leaf in the part passes it */
 	const SiftVariantExcSummary *exc;

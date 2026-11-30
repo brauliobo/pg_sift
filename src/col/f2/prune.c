@@ -7,6 +7,8 @@
 
 #include "utils/timestamp.h"
 
+#include "core/cmp.h"
+
 #include "col/f2/compact/compact.h"
 #include "col/f2/f2.h"
 #include "col/f2/key_sig.h"
@@ -64,10 +66,11 @@ lead_narrow(LeadRange *r, const SiftColPred *p)
 							hi = PG_INT64_MIN;
 
 				for (int j = 0; j < p->nvals; j++)
-				{
-					lo = Min(lo, p->vals[j].v.i);
-					hi = Max(hi, p->vals[j].v.i);
-				}
+					if (!p->vals[j].isnull)
+					{
+						lo = Min(lo, p->vals[j].v.i);
+						hi = Max(hi, p->vals[j].v.i);
+					}
 				r->lo = Max(r->lo, lo);
 				r->hi = Min(r->hi, hi);
 				break;
@@ -124,10 +127,7 @@ range_of(const LeadRange *r, unsigned flags, SiftF2KeyRange *k)
 static int
 i64_cmp(const void *a, const void *b)
 {
-	int64		x = *(const int64 *) a,
-				y = *(const int64 *) b;
-
-	return x < y ? -1 : x > y;
+	return sift_cmp_i64(a, b);
 }
 
 static int
@@ -136,34 +136,31 @@ i64_cmp_desc(const void *a, const void *b)
 	return i64_cmp(b, a);
 }
 
-/* The values of the one IN list on the lead key column that is short enough to be probed one at a time, in the order of the column (so that their granules ascend), inside [lo, hi]; -1 when there is none */
-static int
-lead_in_values(const SiftF2Rel *f, const SiftColPred *preds, int npreds, const LeadRange *r, int64 *vals)
+static const SiftColPred *
+lead_in_pred(int col, const SiftColPred *preds, int npreds)
 {
-	int			n = -1;
+	const SiftColPred *in = NULL;
 
 	for (int i = 0; i < npreds; i++)
-		if (preds[i].col == f->key_cols[0] && preds[i].op == SIFT_COLOP_IN && preds[i].nvals <= SIFT_F2_MAX_RANGES && (n < 0 || preds[i].nvals < n))
-		{
-			n = 0;
-			for (int j = 0; j < preds[i].nvals; j++)
-				if (preds[i].vals[j].v.i >= r->lo && preds[i].vals[j].v.i <= r->hi)
-					vals[n++] = preds[i].vals[j].v.i;
-		}
-	if (n > 1)
-	{
-		int			m = 1;
+		if (preds[i].col == col && preds[i].op == SIFT_COLOP_IN && (in == NULL || preds[i].nvals < in->nvals))
+			in = &preds[i];
+	return in;
+}
 
-		qsort(vals, n, sizeof(int64), (f->spec.sort_flags[0] & SIFT_KEY_DESC) ? i64_cmp_desc : i64_cmp);
-		for (int i = 1; i < n; i++)
-			if (vals[i] != vals[m - 1])
-			{
-				SIFT_INVARIANT(m <= i, "the distinct values are compacted in place behind the one read");
-				vals[m++] = vals[i];
-			}
-		n = m;
-	}
-	return n;
+static int
+lead_in_values(const SiftColPred *in, const LeadRange *r, unsigned flags, int64 *vals)
+{
+	int			n = 0,
+				m = 0;
+
+	for (int j = 0; j < in->nvals; j++)
+		if (!in->vals[j].isnull && in->vals[j].v.i >= r->lo && in->vals[j].v.i <= r->hi)
+			vals[n++] = in->vals[j].v.i;
+	qsort(vals, n, sizeof(int64), (flags & SIFT_KEY_DESC) ? i64_cmp_desc : i64_cmp);
+	for (int i = 0; i < n; i++)
+		if (m == 0 || vals[i] != vals[m - 1])
+			vals[m++] = vals[i];
+	return m;
 }
 
 /* The ranges of the lead key column; the hull of the partitions only when every part is in the key, as the partitions are cut by the key of the rows routed to them */
@@ -171,7 +168,9 @@ static bool
 key_ranges(const SiftF2Rel *f, const SiftColPred *preds, int npreds, SiftF2KeySet *ks)
 {
 	LeadRange	r = {.lo = PG_INT64_MIN,.hi = PG_INT64_MAX};
-	int64		vals[SIFT_F2_MAX_RANGES];
+	int64		local[SIFT_F2_MAX_RANGES];
+	const SiftColPred *in;
+	int64	   *vals;
 	int			nv;
 	unsigned	flags = f->nkey > 0 ? f->spec.sort_flags[0] : 0;
 
@@ -186,18 +185,28 @@ key_ranges(const SiftF2Rel *f, const SiftColPred *preds, int npreds, SiftF2KeySe
 	if ((r.null_only && r.ints_only) || r.lo > r.hi)
 		return false;
 	range_of(&r, flags, &ks->hull);
-	nv = lead_in_values(f, preds, npreds, &r, vals);
-	if (nv == 0)
-		return false;
-	if (nv < 0)
+	in = lead_in_pred(f->key_cols[0], preds, npreds);
+	if (in == NULL)
 	{
 		ks->n = 1;
 		ks->range[0] = ks->hull;
 		return true;
 	}
+	/* check-memory: allow one integer per constant of the lead IN predicate */
+	vals = in->nvals > SIFT_F2_MAX_RANGES ? palloc(in->nvals * sizeof(int64)) : local;
+	nv = lead_in_values(in, &r, flags, vals);
+	if (vals != local && nv > 0)
+	{
+		ks->in_vals = vals;
+		ks->n_in_vals = nv;
+		ks->flags = flags;
+		return true;
+	}
 	for (int i = 0; i < nv; i++)
 		range_of(&(LeadRange) {.lo = vals[i],.hi = vals[i],.ints_only = true}, flags, &ks->range[ks->n++]);
-	return true;
+	if (vals != local)
+		pfree(vals);
+	return nv > 0;
 }
 
 bool
@@ -217,11 +226,35 @@ key_range_meets(const SiftPartDesc *d, const SiftF2KeyRange *k)
 	return !(k->has_lo && memcmp(d->key_hi, k->lo, SIFT_BOUND_BYTES) < 0) && !(k->has_hi && memcmp(d->key_lo, k->hi, SIFT_BOUND_BYTES) >= 0);
 }
 
+static bool
+prefix_before(int64 v, unsigned flags, const uint8 *key)
+{
+	uint8		hi[SIFT_BOUND_BYTES];
+
+	return pack_prefix(v, false, true, flags, hi) && memcmp(hi, key, SIFT_BOUND_BYTES) <= 0;
+}
+
+static bool
+part_meets_list(const SiftPartDesc *d, const SiftF2KeySet *ks)
+{
+	uint32		lo = 0,
+				hi = ks->n_in_vals;
+	uint8		key[SIFT_BOUND_BYTES];
+
+	SIFT_BISECT(uint32, m, lo, hi, prefix_before(ks->in_vals[m], ks->flags, d->key_lo));
+	if (lo == ks->n_in_vals)
+		return false;
+	pack_prefix(ks->in_vals[lo], false, false, ks->flags, key);
+	return memcmp(key, d->key_hi, SIFT_BOUND_BYTES) <= 0;
+}
+
 bool
 sift_f2_part_overlaps(const SiftPartDesc *d, const SiftF2KeySet *ks)
 {
 	if (d->part_gen < ks->trusted_gen)
 		return true;
+	if (ks->n_in_vals > 0)
+		return part_meets_list(d, ks);
 	for (int i = 0; i < ks->n; i++)
 		if (key_range_meets(d, &ks->range[i]))
 			return true;
@@ -304,25 +337,65 @@ range_span(Relation rel, const SiftPart *part, const SiftSecDirEntry *zs, int co
 	return *g0 < *g1;
 }
 
+static int
+zone_list_spans(Relation rel, const SiftPart *part, const SiftSecDirEntry *zs, int col, const SiftF2KeySet *ks, uint32 spans[][2])
+{
+	const int64 *vals = ks->in_vals;
+	const uint32 nv = ks->n_in_vals;
+	const uint32 ng = part->hdr.ngranules;
+	const bool	desc = ks->flags & SIFT_KEY_DESC;
+	SiftZone   *zones = palloc(ng * sizeof(*zones));
+	int			n = 0;
+	uint32		at = 0;
+
+	sift_part_read_section_bytes(rel, part, zs, (uint64) col * ng * sizeof(*zones), ng * sizeof(*zones), zones);
+	for (uint32 g = 0; g < ng; g++)
+	{
+		const SiftZone *z = &zones[g];
+		uint32		end = nv;
+
+		if (z->flags & SIFT_ZONE_NONE)
+			continue;
+		SIFT_BISECT(uint32, m, at, end, desc ? vals[m] > z->max : vals[m] < z->min);
+		if (at == nv)
+			break;
+		if (desc ? vals[at] < z->min : vals[at] > z->max)
+			continue;
+		if (n == 0 || spans[n - 1][1] != g)
+			spans[n++][0] = g;
+		spans[n - 1][1] = g + 1;
+	}
+	pfree(zones);
+	return n;
+}
+
 int
-sift_f2_granule_spans(Relation rel, const SiftPart *part, const SiftF2Rel *f, const SiftF2KeySet *ks, const SiftKeyPlan *plan, uint32 spans[][2])
+sift_f2_granule_spans(Relation rel, const SiftPart *part, const SiftF2Rel *f, const SiftF2KeySet *ks, const SiftKeyPlan *plan, SiftF2Spans *out, MemoryContext cx)
 {
 	const SiftSecDirEntry *zs = sift_part_section(part, SEC_ZONES);
 	const bool	in_key = part->hdr.part_gen >= ks->trusted_gen;
 	const SiftKeyMarks *km = in_key && plan->state == SIFT_KEY_PLAN_RANGES ? sift_part_key_marks(rel, part, f) : NULL;
 	uint32		ng = part->hdr.ngranules;
+	uint32		(*spans)[2] = out->local;
+	uint32		cap = ng / 2 + ng % 2;
 	int			n = 0;
 
-	if (plan->state == SIFT_KEY_PLAN_EMPTY)
+	/* check-memory: allow at most one disjoint span per two granules */
+	if (in_key && ks->n_in_vals > 0 && cap > SIFT_F2_MAX_RANGES)
+		spans = MemoryContextAlloc(cx, cap * sizeof(*spans));
+	out->items = spans;
+	if (plan->state == SIFT_KEY_PLAN_EMPTY || ng == 0)
 		return 0;
 	if (km != NULL)
-		return sift_key_marks_spans(km, plan, spans);
+		return plan->lead != NULL ? sift_key_marks_list_spans(km, plan, spans) : sift_key_marks_spans(km, plan, spans);
 	if (sift_spec_int_keys(&f->spec) == 0 || !in_key || zs == NULL || zs->len != (uint64) part->hdr.ncols * ng * sizeof(SiftZone))
 	{
 		spans[0][0] = 0;
 		spans[0][1] = ng;
-		return ng > 0;
+		return 1;
 	}
+	if (ks->n_in_vals > 0)
+		return zone_list_spans(rel, part, zs, f->key_cols[0], ks, spans);
 	for (int i = 0; i < ks->n; i++)
 	{
 		uint32		g0,

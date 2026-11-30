@@ -3,7 +3,7 @@
  *
  * The plan walks the key columns in order while the predicates pin them: an equality or a short IN list (at most SIFT_KEY_PLAN_MAX_RANGES values together) extends the prefix, IS NULL extends it
  * with the NULL, and the first column that has only a range (<, <=, >, >=, BETWEEN, a longer IN list as its least and greatest value, a text prefix, IS NOT NULL) ends it. The result is at most
- * SIFT_KEY_PLAN_MAX_RANGES ranges of key bytes; a predicate the plan cannot use narrows nothing, which is always right: the heap or the later predicates decide the rows.
+ * SIFT_KEY_PLAN_MAX_RANGES inline ranges of key bytes. A large IN list on the integer lead key uses a sorted list and a single suffix range, combined when the marks are probed.
  *
  * A range holds the first key_bytes of its bounds, as a mark does, so that a granule is tested by comparing the bytes of its marks with them.
  */
@@ -56,14 +56,20 @@ typedef enum SiftKeyPlanState
 	SIFT_KEY_PLAN_RANGES
 } SiftKeyPlanState;
 
+struct SiftKeyLeadPlan;
+
 typedef struct SiftKeyPlan
 {
 	SiftKeyPlanState state;
 	int			n;
 	SiftMarkRange range[SIFT_KEY_PLAN_MAX_RANGES];	/* ascending by lower bound */
+	struct SiftKeyLeadPlan *lead;
 	int			prefix_cols;	/* the columns the ranges pin by an equality: how deep the plan went */
 	bool		range_col;		/* and the next one is confined by a range */
 } SiftKeyPlan;
+
+extern void sift_key_plan_build_in(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, const int64 *vals, uint32 nvals, SiftKeyPlan *plan);
+extern int sift_key_marks_list_spans(const SiftKeyMarks *km, const SiftKeyPlan *plan, uint32 spans[][2]);
 
 extern void sift_key_plan_build(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, SiftKeyPlan *plan);
 

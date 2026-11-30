@@ -29,6 +29,8 @@ typedef struct SiftPredSet
 	bool		built;
 	bool		has_nan;
 	uint32		mask;
+	int64	   *ivals;
+	uint32		nivals;
 	uint32	   *slots;			/* the place in vals plus one, 0: empty */
 } SiftPredSet;
 
@@ -47,6 +49,7 @@ sift_f2_pred_nleaves(const SiftColDef *defs, const SiftColPred *p)
 	return p->op == SIFT_COLOP_SHAPE ? defs[p->col].lanes : 1;
 }
 
+extern const int64 *sift_f2_pred_i64_set(SiftPredSet *ps, const SiftColPred *p, uint32 *n);
 extern bool sift_f2_in_i64(SiftPredSet *ps, const SiftColPred *p, int64 v);
 extern bool sift_f2_in_f8(SiftPredSet *ps, const SiftColPred *p, double v);
 extern bool sift_f2_in_str(SiftPredSet *ps, const SiftColPred *p, const char *s, uint32 len);

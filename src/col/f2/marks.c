@@ -282,7 +282,7 @@ key_op(SiftColOp op)
 }
 
 void
-sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *preds, int npreds, SiftKeyPlan *plan)
+sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *preds, int npreds, const SiftF2KeySet *keys, SiftKeyPlan *plan)
 {
 	SiftKeySpec spec;
 	SiftKeyPred *kp;
@@ -295,7 +295,8 @@ sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *
 	if (!sift_f2_rel_key_spec(f, &spec))
 		return;
 	for (int i = 0; i < npreds; i++)
-		total += preds[i].nvals;
+		if (keys->n_in_vals == 0 || preds[i].col != f->key_cols[0])
+			total += preds[i].nvals;
 	kp = palloc(Max(npreds, 1) * sizeof(SiftKeyPred));
 	/* check-memory: allow the values are the constants of the predicates of one query */
 	vals = palloc(Max(total, 1) * sizeof(SiftKeyVal));
@@ -308,14 +309,17 @@ sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *
 		for (int k = 0; k < spec.ncols; k++)
 			if (f->key_cols[k] == p->col)
 				col = k;
-		if (col < 0 || op == 0 || sift_f2_undecided(&cols[p->col], p))
+		if (col < 0 || (col == 0 && keys->n_in_vals > 0) || op == 0 || sift_f2_undecided(&cols[p->col], p))
 			continue;
 		for (int j = 0; j < p->nvals; j++)
 			vals[nvals + j] = key_val(spec.cols[col].kind, &p->vals[j]);
 		kp[nkp++] = (SiftKeyPred) {.col = col,.op = op,.nvals = p->nvals,.vals = &vals[nvals]};
 		nvals += p->nvals;
 	}
-	sift_key_plan_build(&spec, kp, nkp, plan);
+	if (keys->n_in_vals > 0)
+		sift_key_plan_build_in(&spec, kp, nkp, keys->in_vals, keys->n_in_vals, plan);
+	else
+		sift_key_plan_build(&spec, kp, nkp, plan);
 	pfree(kp);
 	pfree(vals);
 }

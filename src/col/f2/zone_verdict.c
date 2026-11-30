@@ -5,6 +5,7 @@
 
 #include "col/f2/f2.h"
 #include "col/f2/pred/pred.h"
+#include "core/cmp.h"
 
 /* The text of a column held as a type (SIFT_ZONE_PROMO) is a literal of the type's spelling only when its value is in the zone: no other row can equal it, and a granule with a row that is not of the type is not ruled out (under a collation that equates other spellings, no literal is ruled out by its spelling) */
 static ZoneVerdict
@@ -91,10 +92,10 @@ float_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, uint
 
 /* What the zone of an integer column says of a comparison: ALL where no row is null and every one of them passes */
 static ZoneVerdict
-int_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z)
+int_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, SiftPredSet *ps)
 {
 	const bool	every = d->parent < 0 && z->nnull == 0;
-	const int64 c = p->vals[0].v.i;
+	const int64 c = p->nvals > 0 ? p->vals[0].v.i : 0;
 	bool		any = false,
 				in_all = false;
 
@@ -115,12 +116,18 @@ int_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z)
 		case SIFT_COLOP_GE:
 			return z->max < c ? Z_NONE : every && z->min >= c ? Z_ALL : Z_MAYBE;
 		case SIFT_COLOP_IN:
-			for (int j = 0; j < p->nvals && !any; j++)
+			if (ps != NULL && p->nvals > SIFT_F2_MAX_RANGES)
 			{
-				any = p->vals[j].v.i >= z->min && p->vals[j].v.i <= z->max;
-				in_all = any && !p->vals[j].isnull && z->min == z->max;
+				uint32		n;
+				const int64 *vals = sift_f2_pred_i64_set(ps, p, &n);
+
+				any = sift_set_meets_i64(vals, n, z->min, z->max);
 			}
-			return !any ? Z_NONE : every && in_all ? Z_ALL : Z_MAYBE;
+			else
+				for (int j = 0; j < p->nvals && !any; j++)
+					any = !p->vals[j].isnull && p->vals[j].v.i >= z->min && p->vals[j].v.i <= z->max;
+			in_all = every && z->min == z->max;
+			return !any ? Z_NONE : in_all ? Z_ALL : Z_MAYBE;
 		default:
 			return Z_MAYBE;
 	}
@@ -132,7 +139,7 @@ int_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z)
  * of it is one the column could not hold, and say that every row of it passes a comparison where no row is null.
  */
 ZoneVerdict
-sift_f2_zone_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, uint32 nrows, bool exceptions)
+sift_f2_zone_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, uint32 nrows, bool exceptions, SiftPredSet *ps)
 {
 	if (p->op == SIFT_COLOP_KEY_EXISTS)
 		return exceptions ? Z_MAYBE : (z->flags & SIFT_ZONE_KEY_ALL_ABSENT) ? Z_NONE : (z->flags & SIFT_ZONE_KEY_ALL_PRESENT) ? Z_ALL : Z_MAYBE;
@@ -158,5 +165,5 @@ sift_f2_zone_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *
 		return exceptions || p->op == SIFT_COLOP_SHAPE ? Z_MAYBE : float_verdict(d, p, z, nrows);
 	if (d->store != SIFT_COLS_INT || sift_col_def_is_wide(d) || (d->lane > 0 && !sift_f2_card_lane(d) && !sift_col_def_net_lane(d)) || exceptions || p->op == SIFT_COLOP_SHAPE)
 		return Z_MAYBE;
-	return int_verdict(d, p, z);
+	return int_verdict(d, p, z, ps);
 }
