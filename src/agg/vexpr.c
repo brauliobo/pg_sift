@@ -1,10 +1,4 @@
-/*
- * agg/vexpr.c - the Expr trees PostgreSQL planned (WHERE clauses, expressions of a key or an argument) to the trees of agg/vexpr/vexpr.h and from there to a program of the machine.
- * What is taken is what the machine gives bit for bit: operators of pg_catalog over int4, int8, float8 and numeric of at most 38 digits (int2 and the date types only compare, as their
- * arithmetic raises other errors), comparisons of one domain (a date is not a timestamp), AND, OR, NOT, IS [NOT] NULL, COALESCE, CASE WHEN, the casts the machine has, abs,
- * date_trunc and extract of a timestamp, a timestamptz (in the zone of the session) or a date, jsonb_exists(doc, key) and boolean columns. Anything else is not compiled and the
- * caller keeps the executor's evaluation of the query.
- */
+/* agg/vexpr.c - PostgreSQL expressions and qualifications compiled into a batch program. */
 #include "postgres.h"
 
 #include "catalog/pg_namespace_d.h"
@@ -15,19 +9,16 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
-#include "optimizer/pathnode.h"
-#include "optimizer/tlist.h"
 #include "port/pg_bitutils.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
+#include "utils/datum.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/numeric.h"
 
-#include "executor/nodeSubplan.h"
-
+#include "agg/filter/eval.h"
 #include "agg/vexpr.h"
-#include "core/explain.h"
 #include "core/zoneoff.h"
 #include "core/memtrack.h"
 #include "core/store/ops.h"
@@ -48,6 +39,7 @@ sift_agg_vec_type(Oid typid, int32 typmod, SiftAggInCol *out)
 		case TIMESTAMPTZOID:
 			out->type = SVEC_I64;
 			return true;
+		case FLOAT4OID:
 		case FLOAT8OID:
 			out->type = SVEC_F64;
 			return true;
@@ -168,7 +160,7 @@ sift_agg_input_add_value(SiftAggInput *in, const Var *v)
 	SiftAggInCol col;
 	const int	slot = value_vec(typid, v->vartypmod, &col) ? input_add(in, v, col, sift_agg_class(typid)) : -1;
 
-	return slot >= 0 ? slot : input_add(in, v, (SiftAggInCol) {.typid = typid,.type = SVEC_DATUM}, SAGG_C_DATUM);
+	return slot >= 0 ? slot : input_add(in, v, (SiftAggInCol) {.typid = typid,.type = SVEC_DATUM,.scale = SIFT_AGG_SCALE_DATUM}, SAGG_C_DATUM);
 }
 
 typedef enum Domain
@@ -191,6 +183,7 @@ domain_of(Oid typid)
 		case INT4OID:
 		case INT8OID:
 			return DOM_INT;
+		case FLOAT4OID:
 		case FLOAT8OID:
 			return DOM_F64;
 		case NUMERICOID:
@@ -212,7 +205,7 @@ arithmetic_ok(const Node *arg)
 {
 	const Oid	t = exprType(arg);
 
-	return t != INT2OID && (domain_of(t) == DOM_INT || domain_of(t) == DOM_F64 || domain_of(t) == DOM_NUM);
+	return t != INT2OID && t != FLOAT4OID && (domain_of(t) == DOM_INT || domain_of(t) == DOM_F64 || domain_of(t) == DOM_NUM);
 }
 
 typedef struct Comp
@@ -222,6 +215,7 @@ typedef struct Comp
 	Index		relid;
 	ParamListInfo params;
 	SiftAggInput *in;
+	SiftVexprNode *case_arg;
 	ZoneOff    *zone;
 	int			nbounds;
 	SiftAggBound bound[SIFT_AGG_MAX_BOUNDS];
@@ -306,6 +300,21 @@ mask_node(Comp *c, AttrNumber attno, const char *key)
 }
 
 static SiftVexprNode *
+numeric_datum(Comp *c, Datum value, bool isnull)
+{
+	SiftVexprNode *n = node_new(c, isnull ? SVX_NULL : SVX_CONST, SVEC_DATUM);
+
+	if (!isnull)
+	{
+		MemoryContext old = MemoryContextSwitchTo(c->keep);
+
+		n->value = datumCopy(value, false, -1);
+		MemoryContextSwitchTo(old);
+	}
+	return n;
+}
+
+static SiftVexprNode *
 numeric_const(Comp *c, Datum value, bool isnull, int32 typmod)
 {
 	SiftAggInCol t;
@@ -318,23 +327,23 @@ numeric_const(Comp *c, Datum value, bool isnull, int32 typmod)
 	if (isnull)
 	{
 		if (!sift_agg_vec_type(NUMERICOID, typmod, &t))
-			return NULL;
+			return numeric_datum(c, value, true);
 		n = node_new(c, SVX_NULL, t.type);
 		n->scale = t.scale;
 		return n;
 	}
 	num = DatumGetNumeric(value);
 	if (numeric_is_nan(num) || numeric_is_inf(num))
-		return NULL;
+		return numeric_datum(c, value, false);
 	scale = DatumGetInt32(DirectFunctionCall1(numeric_scale, value));
 	if (scale < 0 || scale > 18)
-		return NULL;
+		return numeric_datum(c, value, false);
 	for (int i = 0; i < scale; i++)
 		pow10 *= 10;
 	n = node_new(c, SVX_CONST, SVEC_NUM64);
 	n->i64 = sift_numeric_int8(sift_numeric_mul(num, int64_to_numeric(pow10), &bad), &bad);
 	n->scale = (int16) scale;
-	return bad ? NULL : n;
+	return bad ? numeric_datum(c, value, false) : n;
 }
 
 static SiftVexprNode *
@@ -345,10 +354,9 @@ const_node(Comp *c, Oid typid, int32 typmod, Datum value, bool isnull)
 
 	if (typid == BOOLOID)
 	{
-		if (isnull)
-			return NULL;
 		n = node_new(c, SVX_BOOL_CONST, SVEC_BOOL);
-		n->flag = DatumGetBool(value);
+		n->aux = isnull;
+		n->flag = !isnull && DatumGetBool(value);
 		return n;
 	}
 	if (typid == NUMERICOID)
@@ -366,6 +374,9 @@ const_node(Comp *c, Oid typid, int32 typmod, Datum value, bool isnull)
 		case INT4OID:
 		case DATEOID:
 			n->i64 = DatumGetInt32(value);
+			break;
+		case FLOAT4OID:
+			n->f64 = DatumGetFloat4(value);
 			break;
 		case FLOAT8OID:
 			n->f64 = DatumGetFloat8(value);
@@ -419,7 +430,10 @@ var_node(Comp *c, const Var *v)
 		return NULL;
 	if (v->vartype == BOOLOID)
 		return mask_node(c, v->varattno, NULL);
-	if ((slot = sift_agg_input_add_var(c->in, v)) < 0)
+	slot = sift_agg_input_add_var(c->in, v);
+	if (slot < 0 && var_type(v) == NUMERICOID)
+		slot = sift_agg_input_add_value(c->in, v);
+	if (slot < 0)
 		return NULL;
 	n = node_new(c, SVX_COL, c->in->col[slot].type);
 	n->aux = slot;
@@ -472,15 +486,16 @@ sift_agg_cmp_op_of(const char *name, int *op)
 }
 
 static SiftVexprNode *
-binary_node(Comp *c, const char *name, const Node *l, const Node *r)
+binary_node(Comp *c, const char *name, const Node *l, const Node *r, bool distinct)
 {
 	SiftVexprNode *a,
 			   *b,
 			   *n;
 	int			cmp;
-	const Domain dl = domain_of(exprType(l));
+	const Oid	lt = getBaseType(exprType(l));
+	const Domain dl = domain_of(lt);
 
-	if (dl == DOM_NONE || dl != domain_of(exprType(r)))
+	if (lt != BOOLOID && (dl == DOM_NONE || dl != domain_of(exprType(r))))
 		return NULL;
 	if (!sift_agg_cmp_op_of(name, &cmp) && !(arithmetic_ok(l) && arithmetic_ok(r) && strlen(name) == 1 && strchr(dl == DOM_INT ? "+-*/%" : "+-*/", name[0])))
 		return NULL;
@@ -488,8 +503,18 @@ binary_node(Comp *c, const char *name, const Node *l, const Node *r)
 		return NULL;
 	if (sift_agg_cmp_op_of(name, &cmp))
 	{
+		if (dl == DOM_NUM && (a->type == SVEC_DATUM || b->type == SVEC_DATUM))
+		{
+			if (IsA(l, Const))
+				a = numeric_datum(c, ((const Const *) l)->constvalue, ((const Const *) l)->constisnull);
+			if (IsA(r, Const))
+				b = numeric_datum(c, ((const Const *) r)->constvalue, ((const Const *) r)->constisnull);
+		}
+		if (is_bool(a) != is_bool(b) || (is_bool(a) && cmp != SCMP_EQ && cmp != SCMP_NE))
+			return NULL;
 		n = node_args2(c, SVX_CMP, SVEC_BOOL, a, b);
 		n->aux = cmp;
+		n->flag = distinct;
 		return n;
 	}
 	return node_args2(c, name[0] == '+' ? SVX_ADD : name[0] == '-' ? SVX_SUB : name[0] == '*' ? SVX_MUL : name[0] == '/' ? SVX_DIV : SVX_MOD, a->type, a, b);
@@ -506,7 +531,7 @@ op_node(Comp *c, const OpExpr *op)
 	if (strcmp(name, "?") == 0)
 		return jsonb_exists_node(c, op->args);
 	if (list_length(op->args) == 2)
-		return binary_node(c, name, linitial(op->args), lsecond(op->args));
+		return binary_node(c, name, linitial(op->args), lsecond(op->args), IsA(op, DistinctExpr));
 	if (list_length(op->args) != 1 || strcmp(name, "-") != 0 || !arithmetic_ok(linitial(op->args)) || (a = conv(c, linitial(op->args))) == NULL)
 		return NULL;
 	return node_args(c, SVX_NEG, a->type, 1, &a);
@@ -538,11 +563,16 @@ case_node(Comp *c, const CaseExpr *ce)
 	SiftVexprNode *args[SIFT_VEXPR_MAX_ARGS];
 	int			n = 0;
 
-	if (ce->arg != NULL || 2 * list_length(ce->args) + 1 > SIFT_VEXPR_MAX_ARGS)
+	SiftVexprNode *arg = ce->arg == NULL ? NULL : conv(c, (Node *) ce->arg);
+	SiftVexprNode *outer = c->case_arg;
+
+	if ((ce->arg != NULL && arg == NULL) || 2 * list_length(ce->args) + 1 > SIFT_VEXPR_MAX_ARGS)
 		return NULL;
 	foreach_node(CaseWhen, w, ce->args)
 	{
+		c->case_arg = arg;
 		args[n++] = conv(c, (Node *) w->expr);
+		c->case_arg = outer;
 		args[n++] = conv(c, (Node *) w->result);
 		if (!is_bool(args[n - 2]))
 			return NULL;
@@ -580,7 +610,7 @@ unit_of(const char *s, int *unit)
 	static const char *const names[] = {"second", "minute", "hour", "day", "week", "month", "quarter", "year"};
 
 	for (int i = 0; i < lengthof(names); i++)
-		if (strcmp(s, names[i]) == 0)
+		if (pg_strcasecmp(s, names[i]) == 0)
 			return (*unit = i, true);
 	return false;
 }
@@ -591,7 +621,7 @@ field_of(const char *s, int *field)
 	static const char *const names[] = {"year", "quarter", "month", "day", "dow", "isodow", "doy", "hour", "minute", "epoch"};
 
 	for (int i = 0; i < lengthof(names); i++)
-		if (strcmp(s, names[i]) == 0)
+		if (pg_strcasecmp(s, names[i]) == 0)
 			return (*field = i, true);
 	return false;
 }
@@ -613,22 +643,24 @@ date_coerced(Node *e)
 static SiftVexprNode *
 calendar_node(Comp *c, List *args, bool trunc)
 {
-	char	   *word;
+	char	   *word,
+			   *tz;
+	const bool utc = trunc && list_length(args) == 3 && text_const(lthird(args), &tz) && pg_strcasecmp(tz, "UTC") == 0;
 	int			which;
 	Domain		d;
 	Node	   *src;
 	SiftVexprNode *a,
 			   *n;
 
-	if (list_length(args) != 2 || !text_const(linitial(args), &word) || (trunc ? !unit_of(word, &which) : !field_of(word, &which)))
+	if ((!utc && list_length(args) != 2) || !text_const(linitial(args), &word) || (trunc ? !unit_of(word, &which) : !field_of(word, &which)))
 		return NULL;
 	d = domain_of(exprType(lsecond(args)));
-	src = trunc ? date_coerced(lsecond(args)) : NULL;
+	src = trunc && !utc ? date_coerced(lsecond(args)) : NULL;
 	if (!(d == DOM_TS || d == DOM_TSTZ || (!trunc && d == DOM_DATE)) || (a = conv(c, src != NULL ? src : lsecond(args))) == NULL)
 		return NULL;
 	n = node_args(c, trunc ? SVX_DATE_TRUNC : SVX_EXTRACT, trunc ? SVEC_I64 : SVEC_NUM64, 1, &a);
 	n->aux = which;
-	n->zone = d == DOM_TSTZ ? zone_of(c) : NULL;
+	n->zone = d == DOM_TSTZ && !utc ? zone_of(c) : NULL;
 	return n;
 }
 
@@ -645,47 +677,59 @@ cast_node(Comp *c, SiftVecType to, int scale, SiftVexprNode *a)
 	return n;
 }
 
-/* col = ANY (constants): the equalities, ORed; no more elements than the machine's program holds, and a NULL array is no array the machine takes */
-#define SIFT_AGG_ANY_MAX	12
-
 static SiftVexprNode *
 any_node(Comp *c, const ScalarArrayOpExpr *sa)
 {
-	const char *name = get_opname(sa->opno);
+	const Oid	eq = sa->useOr ? sa->opno : get_negator(sa->opno);
+	const char *name = get_opname(eq);
 	const Node *left = linitial(sa->args);
 	const Const *arr = lsecond(sa->args);
-	ArrayType  *a;
+	const Domain d = domain_of(exprType(left));
+	SiftVexprNode *x,
+			   *out;
+	SiftInSet  *set;
+
+	if (name == NULL || strcmp(name, "=") != 0 || !IsA(arr, Const) || d == DOM_NONE ||
+		get_func_namespace(get_opcode(eq)) != PG_CATALOG_NAMESPACE || (x = conv(c, left)) == NULL)
+		return NULL;
+	const Oid	elt = get_element_type(arr->consttype);
 	Datum	   *el;
 	bool	   *nulls;
-	int			n;
-	SiftVexprNode *acc = NULL;
+	int			n = 0;
 
-	if (!sa->useOr || name == NULL || strcmp(name, "=") != 0 || !IsA(arr, Const) || arr->constisnull ||
-		get_func_namespace(get_opcode(sa->opno)) != PG_CATALOG_NAMESPACE)
+	if (d != domain_of(elt))
 		return NULL;
-	a = DatumGetArrayTypeP(arr->constvalue);
-	if (ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a)) > SIFT_AGG_ANY_MAX || domain_of(exprType(left)) == DOM_NONE || domain_of(exprType(left)) != domain_of(ARR_ELEMTYPE(a)))
-		return NULL;
-	sift_agg_array_elems(a, &el, &nulls, &n);
-	if (n == 0)
+	if (!arr->constisnull)
 	{
-		acc = node_new(c, SVX_BOOL_CONST, SVEC_BOOL);
-		acc->flag = false;
-		return acc;
+		ArrayType  *a = DatumGetArrayTypeP(arr->constvalue);
+
+		if ((Size) ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a)) > MaxAllocSize / sizeof(*set->values))
+			return NULL;
+		sift_agg_array_elems(a, &el, &nulls, &n);
 	}
+	set = MemoryContextAllocZero(c->keep, sizeof(*set));
+	set->has_null = arr->constisnull;
+	set->kind = d == DOM_F64 ? SPK_F64 : d == DOM_NUM ? SPK_NUM : SPK_INT;
+	set->values = MemoryContextAlloc(c->keep, Max(n, 1) * sizeof(*set->values));
 	for (int i = 0; i < n; i++)
 	{
-		SiftVexprNode *x = conv(c, left),
-				   *k = const_node(c, ARR_ELEMTYPE(a), -1, el[i], nulls[i]),
-				   *eq;
+		if (nulls[i])
+		{
+			set->has_null = true;
+			continue;
+		}
+		const SiftVexprNode *k = d == DOM_NUM ? numeric_datum(c, el[i], false) : const_node(c, elt, -1, el[i], false);
 
-		if (x == NULL || k == NULL)
-			return NULL;
-		eq = node_args2(c, SVX_CMP, SVEC_BOOL, x, k);
-		eq->aux = SCMP_EQ;
-		acc = acc == NULL ? eq : node_args2(c, SVX_OR, SVEC_BOOL, acc, eq);
+		set->has_nan |= d == DOM_NUM && numeric_is_nan(DatumGetNumeric(k->value));
+
+		set->values[set->n++] = d == DOM_F64 ? (SiftPredValue) {.f = k->f64} :
+			d == DOM_NUM ? (SiftPredValue) {.num = k->value} : (SiftPredValue) {.i = k->i64};
 	}
-	return acc;
+	sift_in_set_sort(set);
+	out = node_args(c, SVX_IN, SVEC_BOOL, 1, &x);
+	out->set = set;
+	out->flag = !sa->useOr;
+	return out;
 }
 
 static SiftVexprNode *
@@ -737,6 +781,9 @@ conv(Comp *c, const Node *e)
 			return param_node(c, (const Param *) e);
 		case T_RelabelType:
 			return domain_of(exprType(e)) == domain_of(exprType((Node *) ((const RelabelType *) e)->arg)) ? conv(c, (Node *) ((const RelabelType *) e)->arg) : NULL;
+		case T_CaseTestExpr:
+			return c->case_arg;
+		case T_DistinctExpr:
 		case T_OpExpr:
 			return op_node(c, (const OpExpr *) e);
 		case T_ScalarArrayOpExpr:
@@ -846,100 +893,6 @@ sift_agg_vexpr_filter(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAg
 	for (int i = 0; quals != NULL && i < quals->ninsets; i++)
 		left = sift_agg_inset_filter(&quals->inset[i], &b->col[quals->inset[i].slot], b->n, out, left);
 	return left;
-}
-
-void
-sift_agg_explain_index(ExplainState *es, Oid relid, bool is_table)
-{
-	ExplainPropertyText(is_table ? "Table" : "Index", get_rel_name(relid), es);
-	if (!is_table)
-		sift_explain_index(es, relid);
-}
-
-void
-sift_agg_explain_count(ExplainState *es, const char *label, int64 value)
-{
-	ExplainPropertyInteger(label, NULL, value, es);
-}
-
-void
-sift_agg_add_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, List *pathkeys, List *custom_private, List *custom_paths)
-{
-	add_path(output_rel, sift_agg_make_path(output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths));
-}
-
-Path *
-sift_agg_make_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, List *pathkeys, List *custom_private, List *custom_paths)
-{
-	CustomPath *cp = makeNode(CustomPath);
-
-	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = output_rel;
-	cp->path.pathtarget = output_rel->reltarget;
-	cp->path.rows = clamp_row_est(rows);
-	cp->path.startup_cost = startup;
-	cp->path.total_cost = total;
-	cp->path.pathkeys = pathkeys;
-	cp->methods = methods;
-	cp->custom_private = custom_private;
-	cp->custom_paths = custom_paths;
-	return &cp->path;
-}
-
-void
-sift_agg_stage_target(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *output_rel)
-{
-	output_rel->reltarget = root->upper_targets[stage];
-}
-
-bool
-sift_agg_collect_params(Node *n, List **out)
-{
-	if (n == NULL || IsA(n, SubPlan))
-		return false;
-	if (IsA(n, Param))
-	{
-		*out = lappend(*out, n);
-		return false;
-	}
-	return expression_tree_walker(n, sift_agg_collect_params, out);
-}
-
-Plan *
-sift_agg_plan_scan(PlannerInfo *root, CustomPath *best, List *tlist, const CustomScanMethods *methods, Oid indexoid, const Node *exprs)
-{
-	CustomScan *cs = makeNode(CustomScan);
-
-	cs->scan.plan.targetlist = tlist;
-	cs->scan.scanrelid = 0;
-	cs->flags = best->flags;
-	cs->custom_scan_tlist = lsecond(best->custom_private);
-	cs->custom_private = best->custom_private;
-	sift_agg_collect_params((Node *) exprs, &cs->custom_exprs);
-	cs->methods = methods;
-	root->glob->relationOids = lappend_oid(root->glob->relationOids, indexoid);
-	return &cs->scan.plan;
-}
-
-List *
-sift_agg_scan_tlist(const List *exprs, Index relid, NodeTag extra)
-{
-	List	   *tlist = NIL;
-	Bitmapset  *seen_vars = NULL;
-
-	foreach_ptr(Node, n, pull_var_clause((Node *) exprs, PVC_INCLUDE_AGGREGATES | PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS))
-	{
-		const bool	var = IsA(n, Var) && ((Var *) n)->varno == relid && ((Var *) n)->varlevelsup == 0 && bms_is_empty(((Var *) n)->varnullingrels);
-		const int	bit = var ? ((Var *) n)->varattno - FirstLowInvalidHeapAttributeNumber : 0;
-
-		if (nodeTag(n) != extra && (!IsA(n, Var) || ((Var *) n)->varno != relid || ((Var *) n)->varlevelsup != 0))
-			return NIL;
-		if (var ? bms_is_member(bit, seen_vars) : tlist_member((Expr *) n, tlist) != NULL)
-			continue;
-		seen_vars = var ? bms_add_member(seen_vars, bit) : seen_vars;
-		tlist = lappend(tlist, makeTargetEntry((Expr *) copyObject(n), list_length(tlist) + 1, NULL, false));
-	}
-	return tlist;
 }
 
 Datum

@@ -48,7 +48,7 @@ sift_agg_card_apply_rel(PlannerInfo *root, RelOptInfo *rel)
 	if (rel->reloptkind != RELOPT_BASEREL)
 		return;
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
-		if (ix->indpred == NIL && sift_agg_card_rel(root, rel, ix, index_view(ix)))
+		if ((ix->indpred == NIL || ix->predOK) && sift_agg_card_rel(root, rel, ix, index_view(ix)))
 			return;
 }
 
@@ -880,7 +880,7 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 		arrays_intern_ops(root, rel, ix, bms_union(filter, measure), true) * cpu_operator_cost;
 	price.selectivity = Min(b.surv / (price.in.g_eff * sift_f2_granule_rows()), 1.0);
 	price.in.qual_row += derive_row * price.selectivity + pg_qual_rows_cost(root, rel, ix, spec->vqual, price.selectivity);
-	price.open = open_cost(scan_parts(&b) - (rel->baserestrictinfo == NIL && spec->indexqual == NIL && spec->jsonqual == NIL && spec->ext == NULL));
+	price.open = open_cost(b.f_prune * (scan_parts(&b) - (rel->baserestrictinfo == NIL && spec->indexqual == NIL && spec->jsonqual == NIL && spec->ext == NULL)));
 	price.granule_rows = b.table_rows / b.granules;
 	return price;
 }

@@ -132,7 +132,7 @@ cells_label(const TwoPlan *t)
 			Node	   *g = (Node *) get_sortgroupclause_expr(sgc, a->sub->parse->targetList);
 			const char *l;
 
-			if (equal(g, a->id) || IsA(stripped(g), Const) || outer_key(t, a, g))
+			if (list_member(a->id, g) || IsA(stripped(g), Const) || outer_key(t, a, g))
 				continue;
 			l = expr_label(a->sub, g);
 			if (list_member(seen, makeString((char *) l)))
@@ -178,7 +178,7 @@ cell_read(const TwoPlan *t, const Node *arg)
 			grouped |= equal(stripped((Node *) get_sortgroupclause_expr(sgc, a->sub->parse->targetList)), c);
 		if (IsA(c, Aggref))
 			return CELL_INNER;
-		if (!equal(c, stripped(a->id)))
+		if (list_length(a->id) != 1 || !equal(c, stripped(linitial(a->id))))
 			r = grouped ? CELL_KEY : CELL_EXPR;
 	}
 	return any ? r : CELL_KEY;

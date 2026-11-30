@@ -334,7 +334,7 @@ sift_agg_card_rel(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 
 	if (view == NULL || view->rows_from_pg || may_leak(root, rel))
 		return false;
-	sift_agg_card_query(rel->baserestrictinfo, rel->relid, ix, &cq);
+	sift_agg_card_query(ix != NULL && ix->indpred != NIL && ix->predOK ? ix->indrestrictinfo : rel->baserestrictinfo, rel->relid, ix, &cq);
 	sift_card_estimate(view, &cq.q, &est);
 	if (est.confidence < SIFT_AGG_CARD_TRUST || pg_counted(root, rel, &cq, &est))
 		return false;

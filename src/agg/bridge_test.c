@@ -344,7 +344,9 @@ fill_col(TestCore *c, int i, int from, int n)
 		if (ic->type == SVEC_I32)
 			((int32 *) c->data[i])[r] = (int32) value_i64(ic->typid, ic->scale, d);
 		else if (ic->type == SVEC_F64)
-			((double *) c->data[i])[r] = DatumGetFloat8(d);
+			((double *) c->data[i])[r] = ic->typid == FLOAT4OID ? DatumGetFloat4(d) : DatumGetFloat8(d);
+		else if (ic->type == SVEC_DATUM)
+			((Datum *) c->data[i])[r] = d;
 		else
 			((int64 *) c->data[i])[r] = value_i64(ic->typid, ic->scale, d);
 	}

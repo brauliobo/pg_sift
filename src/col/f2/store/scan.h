@@ -103,6 +103,7 @@ typedef struct SiftStoreRuntimeKey
 {
 	int			key;
 	ExprState  *expr;
+	Oid			type;
 } SiftStoreRuntimeKey;
 
 /* The quals of the statement's scan of a table: as the keys of an index scan (the predicates of a projection are made from them) and as the predicates on the leaves the store scan decides; possible false: no row qualifies. With runtime keys (nrt > 0) the predicates are those of the last sift_f2_store_bind_quals, made in cx */

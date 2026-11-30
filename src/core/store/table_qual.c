@@ -4,7 +4,10 @@
 #include "postgres.h"
 
 #include "access/stratnum.h"
+#include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
+#include "nodes/makefuncs.h"
+#include "optimizer/clauses.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/lsyscache.h"
 
@@ -131,11 +134,28 @@ table_null_test(const SiftStoreSchema *t, NullTest *nt)
 	return (Expr *) nt;
 }
 
+OpExpr *
+sift_store_bool_qual(Expr *clause)
+{
+	const bool	neg = is_notclause(clause);
+	Node	   *arg = strip_relabel(neg ? linitial(((BoolExpr *) clause)->args) : (Node *) clause);
+
+	return IsA(arg, Var) && exprType(arg) == BOOLOID ?
+		(OpExpr *) make_opclause(BooleanEqualOperator, BOOLOID, false, (Expr *) arg, (Expr *) makeBoolConst(!neg, false), InvalidOid, InvalidOid) : NULL;
+}
+
 Expr *
 sift_store_table_qual(const SiftStoreSchema *t, Expr *clause)
 {
 	switch (nodeTag(clause))
 	{
+		case T_Var:
+		case T_BoolExpr:
+			{
+				OpExpr	   *op = sift_store_bool_qual(clause);
+
+				return op == NULL ? NULL : table_compare(t, op);
+			}
 		case T_OpExpr:
 			return table_compare(t, (OpExpr *) clause);
 		case T_ScalarArrayOpExpr:

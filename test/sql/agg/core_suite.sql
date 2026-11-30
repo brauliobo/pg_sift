@@ -216,6 +216,7 @@ SET parallel_tuple_cost = 0.1;
 -- granule pre-aggregates, hash table past the last-level cache, sorted streaming, and too few granules to launch a worker
 SELECT workers, round(startup::numeric, 4) AS startup, round(total::numeric, 4) AS total
 FROM (VALUES (1000, 8e7, 100, 1, 1.0, false, false, 0),
+             (1000, 8e7, 100, 1, 1.0, false, false, 1),
              (1000, 8e7, 100, 1, 1.0, false, false, 4),
              (1000, 8e7, 100, 1, 1.0, true, false, 4),
              (1000, 8e7, 1e6, 1, 0.5, false, false, 0),

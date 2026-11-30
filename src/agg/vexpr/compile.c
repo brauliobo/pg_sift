@@ -1,15 +1,4 @@
-/*
- * agg/vexpr/compile.c - an expression tree (agg/vexpr/vexpr.h) to the program of the machine. Registers and boolean slots are a stack: an operation takes its
- * operands from the top and leaves its result in the register of its first operand, so that a tree needs as many registers as it is deep. Slot 0 is
- * the rows of the batch. Every operation is given the slot of the rows that are live for it: the rows of the batch for the top of the tree, and below
- * AND, OR, COALESCE and CASE the rows that PostgreSQL goes on to evaluate there (agg/vexpr/vexpr.h); a group of operations whose live rows are none is
- * jumped over.
- *
- * The type of every node is worked out before its code is made (ti_of): an operator of two types takes them to the type PostgreSQL gives it, and the casts and
- * the rescaling of a numeric are emitted on the operand. A numeric is a scaled integer; the bound of its digits, which every operation grows by its own rule
- * (a sum adds the bounds, a product multiplies them), decides between 64 and 128 bits, so that no operation of the machine can overflow a numeric: where the
- * bound does not fit 128 bits the tree is not compiled.
- */
+/* agg/vexpr/compile.c - batch program generation with stack-allocated registers and live-row masks. */
 #include "postgres.h"
 
 #include <math.h>
@@ -17,7 +6,7 @@
 #include "agg/vexpr/vexpr.h"
 #include "agg/vexpr/cal.h"
 
-#define MAX_DEPTH		SIFT_VEXPR_MAX_OPS
+#define MAX_DEPTH		64
 #define LIM_NUM64		9.2e18
 #define LIM_NUM128		1.6e38
 #define LIM_TO_F64		1e15
@@ -32,7 +21,6 @@ typedef struct Comp
 	bool		fail;
 } Comp;
 
-/* the type of a value: for a numeric its scale and the exclusive bound of its unscaled magnitude; inf: an EXTRACT whose infinity is the least or greatest int64 */
 typedef struct TI
 {
 	SiftVecType type;
@@ -62,6 +50,7 @@ is_bool_node(const SiftVexprNode *n)
 	switch (n->kind)
 	{
 		case SVX_CMP:
+		case SVX_IN:
 		case SVX_AND:
 		case SVX_OR:
 		case SVX_NOT:
@@ -78,45 +67,35 @@ is_bool_node(const SiftVexprNode *n)
 	}
 }
 
-/* whether the node has the arguments its kind reads: the compiler indexes args[] only after this */
 static bool
 arity_ok(const SiftVexprNode *n)
 {
+	int			min = 0,
+				max = 0;
+
 	switch (n->kind)
 	{
-		case SVX_CAST:
-		case SVX_NEG:
-		case SVX_ABS:
-		case SVX_NOT:
-		case SVX_IS_NULL:
-		case SVX_IS_NOT_NULL:
-		case SVX_DATE_TRUNC:
-		case SVX_EXTRACT:
-			if (n->nargs != 1)
-				return false;
+		case SVX_CAST: case SVX_NEG: case SVX_ABS: case SVX_NOT: case SVX_IS_NULL: case SVX_IS_NOT_NULL:
+		case SVX_DATE_TRUNC: case SVX_EXTRACT: case SVX_IN:
+			min = max = 1;
 			break;
-		case SVX_ADD:
-		case SVX_SUB:
-		case SVX_MUL:
-		case SVX_DIV:
-		case SVX_MOD:
-		case SVX_CMP:
-		case SVX_AND:
-		case SVX_OR:
-			if (n->nargs != 2)
-				return false;
+		case SVX_ADD: case SVX_SUB: case SVX_MUL: case SVX_DIV: case SVX_MOD: case SVX_CMP: case SVX_AND: case SVX_OR:
+			min = max = 2;
 			break;
 		case SVX_COALESCE:
-			if (n->nargs < 2 || n->nargs > SIFT_VEXPR_MAX_ARGS)
-				return false;
+			min = 2;
+			max = SIFT_VEXPR_MAX_ARGS;
 			break;
 		case SVX_CASE:
-			if (n->aux < 1 || n->aux > SIFT_VEXPR_MAX_ARGS || n->nargs != 2 * n->aux + n->flag)
+			if (n->aux < 1 || n->aux > SIFT_VEXPR_MAX_ARGS / 2)
 				return false;
+			min = max = 2 * n->aux + n->flag;
 			break;
 		default:
 			return true;
 	}
+	if (n->nargs < min || n->nargs > max)
+		return false;
 	for (int i = 0; i < n->nargs; i++)
 		if (!n->args[i])
 			return false;
@@ -150,6 +129,8 @@ static bool
 unify(const TI *a, const TI *b, bool rescale, TI *out)
 {
 	memset(out, 0, sizeof(*out));
+	if (a->type == SVEC_DATUM || b->type == SVEC_DATUM)
+		return a->type == b->type && (out->type = SVEC_DATUM, true);
 	if (a->type == SVEC_F64 || b->type == SVEC_F64)
 	{
 		const TI   *o = a->type == SVEC_F64 ? b : a;
@@ -180,7 +161,6 @@ unify(const TI *a, const TI *b, bool rescale, TI *out)
 
 static bool ti_of(const SiftVexprNode *n, int depth, TI *t);
 
-/* the type of an operand that computes on its value: an infinity of EXTRACT has no number to compute with */
 static bool
 ti_finite(const SiftVexprNode *n, int depth, TI *t)
 {
@@ -215,7 +195,7 @@ ti_of(const SiftVexprNode *n, int depth, TI *t)
 				if (n->scale < 0 || n->scale > 38 || t->bound > LIM_NUM128)
 					return false;
 			}
-			else if (n->type != SVEC_F64)
+			else if (n->type != SVEC_F64 && n->type != SVEC_DATUM)
 				return false;
 			return !(n->kind == SVX_CONST && n->type == SVEC_I32 && (n->i64 < INT32_MIN || n->i64 > INT32_MAX));
 		case SVX_CAST:
@@ -228,7 +208,7 @@ ti_of(const SiftVexprNode *n, int depth, TI *t)
 			{
 				if (x.type == SVEC_F64)
 					return false;
-				return (!is_numeric(x.type) || (x.bound <= LIM_TO_F64 && x.scale <= MAX_F64_SCALE));
+				return is_int(x.type) || (is_numeric(x.type) && x.bound <= LIM_TO_F64 && x.scale <= MAX_F64_SCALE);
 			}
 			if (is_numeric(n->type) && (is_int(x.type) || is_numeric(x.type)))
 			{
@@ -247,6 +227,8 @@ ti_of(const SiftVexprNode *n, int depth, TI *t)
 		case SVX_DIV:
 		case SVX_MOD:
 			if (!ti_finite(n->args[0], depth + 1, &x) || !ti_finite(n->args[1], depth + 1, &y) || !unify(&x, &y, n->kind != SVX_MUL, t))
+				return false;
+			if (t->type == SVEC_DATUM)
 				return false;
 			if (is_numeric(t->type))
 			{
@@ -273,7 +255,7 @@ ti_of(const SiftVexprNode *n, int depth, TI *t)
 				return false;
 			if (is_numeric(t->type))
 				t->type = numeric_type(t->bound);
-			return t->type != SVEC_BOOL;
+			return t->type != SVEC_BOOL && t->type != SVEC_DATUM;
 		case SVX_COALESCE:
 		case SVX_CASE:
 			{
@@ -443,7 +425,7 @@ coerce(Comp *c, int reg, const TI *from, const TI *to, int act)
 static bool
 fits_imm(const SiftVexprNode *n, const TI *tn, const TI *target)
 {
-	return is_const(n) && tn->type == target->type && (!is_numeric(tn->type) || tn->scale == target->scale) && target->type != SVEC_NUM128 &&
+	return is_const(n) && tn->type == target->type && (!is_numeric(tn->type) || tn->scale == target->scale) && target->type != SVEC_NUM128 && target->type != SVEC_DATUM &&
 		(target->type != SVEC_I32 || (n->i64 >= INT32_MIN && n->i64 <= INT32_MAX));
 }
 
@@ -677,6 +659,7 @@ comp_val_node(Comp *c, const SiftVexprNode *n, int act)
 			o.aux = n->aux;
 			o.imm_i64 = n->i64;
 			o.imm_f64 = n->f64;
+			o.value = n->value;
 			o.scale = (int16) t.scale;
 			emit(c, o);
 			return d;
@@ -727,7 +710,6 @@ comp_val(Comp *c, const SiftVexprNode *n, int act)
 	return d;
 }
 
-/* the least and greatest int64 that stand for the infinities of EXTRACT keep their order only unscaled, against a finite numeric of 64 bits (never either of them) */
 static bool
 orders_infinity(const TI *t, const TI *tc)
 {
@@ -763,12 +745,13 @@ comp_cmp(Comp *c, const SiftVexprNode *n, int act)
 		return mask_alloc(c);
 	}
 	o = op_of(VOP_CMP, tc.type, act);
+	o.flags = n->flag ? VOP_FLAG_DISTINCT : 0;
 	dx = comp_val(c, x, act);
 	coerce(c, dx, &tx, &tc, act);
 	o.a = (uint8) dx;
 	if (fits_imm(y, &ty, &tc))
 	{
-		o.flags = VOP_FLAG_CONST_B;
+		o.flags |= VOP_FLAG_CONST_B;
 		o.imm_i64 = y->i64;
 		o.imm_f64 = y->f64;
 	}
@@ -888,7 +871,26 @@ comp_bool_node(Comp *c, const SiftVexprNode *n, int act)
 	switch (n->kind)
 	{
 		case SVX_CMP:
-			return comp_cmp(c, n, act);
+			if (n->args[0]->type != SVEC_BOOL)
+				return comp_cmp(c, n, act);
+			ms = comp_bool(c, n->args[0], act);
+			o = op_of(VOP_MASK_CMP, SVEC_BOOL, act);
+			o.dst = o.a = (uint8) ms;
+			o.b = (uint8) comp_bool(c, n->args[1], act);
+			o.flags = n->flag ? VOP_FLAG_DISTINCT : 0;
+			o.aux = n->aux;
+			emit(c, o);
+			c->nmasks = ms + 1;
+			return ms;
+		case SVX_IN:
+			o = op_of(VOP_IN, n->args[0]->type, act);
+			o.a = (uint8) comp_val(c, n->args[0], act);
+			c->nregs = o.a;
+			o.dst = (uint8) (ms = mask_alloc(c));
+			o.set = n->set;
+			o.flags = n->flag ? VOP_FLAG_NOT_IN : 0;
+			emit(c, o);
+			return ms;
 		case SVX_AND:
 		case SVX_OR:
 			{
@@ -947,7 +949,7 @@ comp_bool_node(Comp *c, const SiftVexprNode *n, int act)
 			ms = mask_alloc(c);
 			o = op_of(n->kind == SVX_MASK_IN ? VOP_MASK_IN : VOP_MASK_CONST, SVEC_I64, act);
 			o.dst = (uint8) ms;
-			o.aux = n->kind == SVX_MASK_IN ? n->aux : n->flag;
+			o.aux = n->kind == SVX_MASK_IN ? n->aux : n->aux ? -1 : n->flag;
 			emit(c, o);
 			return ms;
 		case SVX_CASE:

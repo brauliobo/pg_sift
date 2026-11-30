@@ -127,7 +127,6 @@ rename_field(char kind, uint32 v, const Rename *m)
 static void
 emit_op(SiftGpuEmit *b, const SiftGpuQuery *q, const SiftVecOp *o, const Rename *m)
 {
-	const char *kinds = OPERANDS[o->op];
 	uint32		f[4] = {o->dst, o->a, o->b, o->c};
 	uint32		fl = o->flags & VOP_FLAG_CONST_B,
 				ty = type_of(b, o->type),
@@ -135,10 +134,14 @@ emit_op(SiftGpuEmit *b, const SiftGpuQuery *q, const SiftVecOp *o, const Rename 
 	bool		real = o->type == SVEC_F64 && (o->op == VOP_LOAD_CONST || fl);
 	int64		imm = o->imm_i64;
 
-	if (o->op == VOP_MOD)
-		fail(b, "the device kernels have no integer remainder");
+	if (o->op == VOP_MOD || o->op == VOP_IN || o->op == VOP_MASK_CMP || o->type == SVEC_DATUM ||
+		(o->flags & VOP_FLAG_DISTINCT) || (o->op == VOP_MASK_CONST && o->aux < 0))
+	{
+		fail(b, "the expression operation has no device kernel");
+		return;
+	}
 	for (int i = 0; i < 4; i++)
-		f[i] = rename_field(kinds[i], f[i], m);
+		f[i] = rename_field(OPERANDS[o->op][i], f[i], m);
 	if (o->op == VOP_LOAD_COL || o->op == VOP_MASK_IN)
 	{
 		if (o->aux < 0 || o->aux >= (o->op == VOP_LOAD_COL ? q->ncols : SIFT_VEXPR_MAX_MASKS))

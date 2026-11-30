@@ -272,7 +272,8 @@ static void
 set_no_row(SiftPred *p)
 {
 	p->op = SPO_IN;
-	p->nin = 0;
+	p->set.n = 0;
+	p->set.has_nan = false;
 }
 
 /* the bytes of a literal match where its characters do: at the start of a string in any encoding, anywhere in one whose characters no byte of another character can begin */
@@ -367,9 +368,8 @@ pred_in(Build *b, const ScalarArrayOpExpr *sa, SiftPred *p)
 	arr = DatumGetArrayTypeP(c->constvalue);
 	get_typlenbyvalalign(ARR_ELEMTYPE(arr), &typlen, &typbyval, &typalign);
 	deconstruct_array(arr, ARR_ELEMTYPE(arr), typlen, typbyval, typalign, &elems, &nulls, &n);
-	p->in_i = MemoryContextAllocZero(b->cx, sizeof(int64) * Max(n, 1));
-	p->in_f = MemoryContextAllocZero(b->cx, sizeof(double) * Max(n, 1));
-	p->in_s = MemoryContextAllocZero(b->cx, sizeof(SiftPredStr) * Max(n, 1));
+	p->set.values = MemoryContextAlloc(b->cx, sizeof(SiftPredValue) * Max(n, 1));
+	p->empty_array = n == 0;
 	for (int i = 0; i < n; i++)
 	{
 		Const		e = {.consttype = ARR_ELEMTYPE(arr),.constvalue = elems[i],.constisnull = nulls[i]};
@@ -382,19 +382,24 @@ pred_in(Build *b, const ScalarArrayOpExpr *sa, SiftPred *p)
 		}
 		if (nulls[i])
 			continue;
+		if (v->vartype == NUMERICOID && numeric_is_nan(DatumGetNumeric(e.constvalue)))
+		{
+			p->set.has_nan = true;
+			continue;
+		}
 		if (!set_const(b, &one, v->vartype, b->fcol[p->vec].scale, &e) || (one.op != SPO_EQ && one.op != SPO_IN))
 			return false;
 		if (one.op == SPO_IN)
 			continue;
 		p->kind = one.kind;
-		((int64 *) p->in_i)[k] = one.i;
-		((double *) p->in_f)[k] = one.f;
-		((SiftPredStr *) p->in_s)[k] = one.s;
-		k++;
+		p->set.values[k++] = one.kind == SPK_INT ? (SiftPredValue) {.i = one.i} :
+			one.kind == SPK_F64 ? (SiftPredValue) {.f = one.f} : (SiftPredValue) {.s = one.s};
 	}
-	p->nin = k;
-	if (n == 0 || k == 0)
+	p->set.n = k;
+	if (k == 0)
 		p->kind = sift_agg_class(v->vartype) == SAGG_C_F64 ? SPK_F64 : sift_agg_class(v->vartype) == SAGG_C_TEXT ? SPK_STR : SPK_INT;
+	p->set.kind = p->kind;
+	sift_in_set_sort(&p->set);
 	return true;
 }
 
@@ -433,13 +438,22 @@ canon_pred(Build *b, const SiftPred *p)
 	canon_put(b, &p->f, sizeof(p->f));
 	canon_put(b, &p->s.len, sizeof(p->s.len));
 	canon_put(b, p->s.bytes, p->s.len);
-	canon_put(b, &p->nin, sizeof(p->nin));
-	for (uint32 k = 0; k < p->nin; k++)
+	canon_put(b, &p->empty_array, sizeof(p->empty_array));
+	canon_put(b, &p->set.has_nan, sizeof(p->set.has_nan));
+	canon_put(b, &p->set.n, sizeof(p->set.n));
+	for (uint32 k = 0; k < p->set.n; k++)
 	{
-		canon_put(b, &p->in_i[k], sizeof(int64));
-		canon_put(b, &p->in_f[k], sizeof(double));
-		canon_put(b, &p->in_s[k].len, sizeof(uint32));
-		canon_put(b, p->in_s[k].bytes, p->in_s[k].len);
+		const SiftPredValue *v = &p->set.values[k];
+
+		if (p->kind == SPK_INT)
+			canon_put(b, &v->i, sizeof(v->i));
+		else if (p->kind == SPK_F64)
+			canon_put(b, &v->f, sizeof(v->f));
+		else
+		{
+			canon_put(b, &v->s.len, sizeof(v->s.len));
+			canon_put(b, v->s.bytes, v->s.len);
+		}
 	}
 }
 

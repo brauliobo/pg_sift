@@ -563,7 +563,8 @@ needs_lookup(PlannerInfo *root, const SiftAggJoinShape *sh, bool rows)
 	{
 		const SiftAggJoinDim *d = &sh->dim[i];
 
-		if (d->lateral || d->nkeys == 0 || d->on != NIL || d->rel->reloptkind != RELOPT_BASEREL || (d->mode == SAGG_J_INNER_EQUI && bms_membership(d->rels) != BMS_SINGLETON))
+		if (d->lateral || d->nkeys == 0 || d->on != NIL || d->rel->reloptkind != RELOPT_BASEREL || (d->mode == SAGG_J_INNER_EQUI && bms_membership(d->rels) != BMS_SINGLETON) ||
+			!sift_agg_dim_rel_ok(root, d->rel, sh->nd))
 			return true;
 		if (d->mode == SAGG_J_SEMI_EQUI && (rows || sh->nd > 1 || bms_membership(d->rels) != BMS_SINGLETON || !sift_agg_push_small_side(root, d->rel)))
 			return true;

@@ -28,7 +28,7 @@
 #define DEFAULT_RANGE_SEL		0.3333
 #define DEFAULT_PREFIX_SEL		0.05
 #define PARAM_IN_FRACTION		0.05
-#define PARAM_IN_MAX			10.0
+#define PARAM_IN_MAX			32.0
 #define MIN_SELECTIVITY			1e-9
 #define CONF_DEFAULT			0.3
 #define CONF_LINEAR				0.7

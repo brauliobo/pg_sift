@@ -195,7 +195,9 @@ clause_key(RestrictInfo *ri, Index fact, StarDim *dims, int nd)
 			   *b;
 	int			d;
 
-	if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || ri->has_clone || ri->is_clone || !op_hashjoinable(op->opno, exprType(linitial(op->args))))
+	if (ri->is_clone)
+		return true;
+	if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || !op_hashjoinable(op->opno, exprType(linitial(op->args))))
 		return false;
 	a = sift_agg_plain_var(linitial(op->args));
 	b = sift_agg_plain_var(lsecond(op->args));
@@ -264,10 +266,9 @@ joins_ok(PlannerInfo *root, StarDim *dims, int nd)
 	{
 		int			d;
 
-		if (sj->jointype != JOIN_LEFT || bms_membership(sj->min_righthand) != BMS_SINGLETON || !bms_is_empty(sj->commute_above_l) || !bms_is_empty(sj->commute_above_r) ||
-			!bms_is_empty(sj->commute_below_l) || !bms_is_empty(sj->commute_below_r))
+		if (sj->jointype != JOIN_LEFT || bms_membership(sj->syn_righthand) != BMS_SINGLETON)
 			return false;
-		d = dim_of(dims, nd, bms_singleton_member(sj->min_righthand));
+		d = dim_of(dims, nd, bms_singleton_member(sj->syn_righthand));
 		if (d < 0)
 			return false;
 		dims[d].left = true;
@@ -638,7 +639,8 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 			return;
 		else if (!dim_fits(root, &dims[d], budget))
 		{
-			sift_agg_arm_refused_by("single", AGG_REFUSE_JOIN, psprintf("a table it looks up (%.0f rows) passes its share of work_mem", dims[d].rel->rows));
+			if (dims[d].limited)
+				sift_agg_arm_refused_by("single", AGG_REFUSE_JOIN, psprintf("a limited lookup table (%.0f rows) passes its share of work_mem", dims[d].rel->rows));
 			return;
 		}
 	plan_dims(root, fact, dims, nd);

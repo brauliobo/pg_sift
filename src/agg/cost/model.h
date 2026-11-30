@@ -16,7 +16,7 @@
 /* the part of a worker that is not lost to the barrier of the two-phase merge and the traffic of the shared partitions */
 #define SIFT_PAR_EFFICIENCY		0.85
 /* a parallel plan must be this much cheaper than the serial one: the launch of the workers and the merge of their groups cost tens of milliseconds the plan prices only in part */
-#define SIFT_PAR_MIN_GAIN		0.50
+#define SIFT_PAR_MIN_GAIN		0.15
 /* the operators the scan spends before its first row: the source opened and its first unit decoded (0.1 ms measured warm), and for each partition it reads, the open of its own index (40 us) */
 #define SIFT_OPEN_OPS			40000.0
 #define SIFT_OPEN_PART_OPS		7000.0

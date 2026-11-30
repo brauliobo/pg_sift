@@ -33,11 +33,11 @@ typedef struct EvalCtx
 } EvalCtx;
 
 static void
-eval_clause(void *arg, int f, uint64 *out)
+eval_clause(void *arg, int f, const uint64 *active, uint64 *out)
 {
 	const EvalCtx *e = arg;
 
-	sift_clause_eval(&e->g->clause[f], e->vecs, e->n_raw, out);
+	sift_clause_eval(&e->g->clause[f], e->vecs, e->n_raw, active, out);
 }
 
 void

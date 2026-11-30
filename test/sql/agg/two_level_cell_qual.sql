@@ -21,6 +21,7 @@ VACUUM (FREEZE, ANALYZE) orders;
 CREATE FUNCTION check_query(q text) RETURNS TABLE (n bigint, diff bigint, scans int, outer_agg bool) LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
+	SET LOCAL sift.agg_force = on;
 	SET LOCAL sift.enable_agg = on;
 	EXECUTE 'CREATE TEMP TABLE r_on ON COMMIT DROP AS ' || q;
 	SET LOCAL sift.enable_agg = off;

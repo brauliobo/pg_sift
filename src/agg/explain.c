@@ -496,7 +496,13 @@ sift_agg_explain_topn_groups(const SiftAggSpec *spec, ExplainState *es)
 {
 	TopNKey		keys[SIFT_AGG_MAX_TOPK_ITEMS];
 
-	ExplainPropertyUInteger("Group Bound", NULL, spec->topk, es);
+	const int64	k = spec->topk_count == NIL || es->analyze ? spec->topk :
+		sift_agg_topn_bound(linitial(spec->topk_count), lsecond(spec->topk_count));
+
+	if (k < 0)
+		ExplainPropertyText("Group Bound", "runtime", es);
+	else
+		ExplainPropertyUInteger("Group Bound", NULL, (uint64) k, es);
 	for (int i = 0; i < spec->ntopk; i++)
 		if (spec->topk_item[i].pos >= spec->nkeys)
 			return;

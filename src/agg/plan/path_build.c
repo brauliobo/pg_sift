@@ -1,0 +1,106 @@
+/* agg/plan/path_build.c - shared builders for aggregate custom paths and scans. */
+#include "postgres.h"
+
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
+#include "optimizer/pathnode.h"
+#include "optimizer/tlist.h"
+#include "utils/lsyscache.h"
+
+#include "agg/vexpr.h"
+#include "core/explain.h"
+
+void
+sift_agg_explain_index(ExplainState *es, Oid relid, bool is_table)
+{
+	ExplainPropertyText(is_table ? "Table" : "Index", get_rel_name(relid), es);
+	if (!is_table)
+		sift_explain_index(es, relid);
+}
+
+void
+sift_agg_explain_count(ExplainState *es, const char *label, int64 value)
+{
+	ExplainPropertyInteger(label, NULL, value, es);
+}
+
+void
+sift_agg_add_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, List *pathkeys, List *custom_private, List *custom_paths)
+{
+	add_path(output_rel, sift_agg_make_path(output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths));
+}
+
+Path *
+sift_agg_make_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, List *pathkeys, List *custom_private, List *custom_paths)
+{
+	CustomPath *cp = makeNode(CustomPath);
+
+	cp->path.pathtype = T_CustomScan;
+	cp->path.parent = output_rel;
+	cp->path.pathtarget = output_rel->reltarget;
+	cp->path.rows = clamp_row_est(rows);
+	cp->path.startup_cost = startup;
+	cp->path.total_cost = total;
+	cp->path.pathkeys = pathkeys;
+	cp->methods = methods;
+	cp->custom_private = custom_private;
+	cp->custom_paths = custom_paths;
+	return &cp->path;
+}
+
+void
+sift_agg_stage_target(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *output_rel)
+{
+	output_rel->reltarget = root->upper_targets[stage];
+}
+
+bool
+sift_agg_collect_params(Node *n, List **out)
+{
+	if (n == NULL || IsA(n, SubPlan))
+		return false;
+	if (IsA(n, Param))
+	{
+		*out = lappend(*out, n);
+		return false;
+	}
+	return expression_tree_walker(n, sift_agg_collect_params, out);
+}
+
+Plan *
+sift_agg_plan_scan(PlannerInfo *root, CustomPath *best, List *tlist, const CustomScanMethods *methods, Oid indexoid, const Node *exprs)
+{
+	CustomScan *cs = makeNode(CustomScan);
+
+	cs->scan.plan.targetlist = tlist;
+	cs->scan.scanrelid = 0;
+	cs->flags = best->flags;
+	cs->custom_scan_tlist = lsecond(best->custom_private);
+	cs->custom_private = best->custom_private;
+	sift_agg_collect_params((Node *) exprs, &cs->custom_exprs);
+	cs->methods = methods;
+	root->glob->relationOids = lappend_oid(root->glob->relationOids, indexoid);
+	return &cs->scan.plan;
+}
+
+List *
+sift_agg_scan_tlist(const List *exprs, Index relid, NodeTag extra)
+{
+	List	   *tlist = NIL;
+	Bitmapset  *seen_vars = NULL;
+
+	foreach_ptr(Node, n, pull_var_clause((Node *) exprs, PVC_INCLUDE_AGGREGATES | PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS))
+	{
+		const bool	var = IsA(n, Var) && ((Var *) n)->varno == relid && ((Var *) n)->varlevelsup == 0 && bms_is_empty(((Var *) n)->varnullingrels);
+		const int	bit = var ? ((Var *) n)->varattno - FirstLowInvalidHeapAttributeNumber : 0;
+
+		if (nodeTag(n) != extra && (!IsA(n, Var) || ((Var *) n)->varno != relid || ((Var *) n)->varlevelsup != 0))
+			return NIL;
+		if (var ? bms_is_member(bit, seen_vars) : tlist_member((Expr *) n, tlist) != NULL)
+			continue;
+		seen_vars = var ? bms_add_member(seen_vars, bit) : seen_vars;
+		tlist = lappend(tlist, makeTargetEntry((Expr *) copyObject(n), list_length(tlist) + 1, NULL, false));
+	}
+	return tlist;
+}

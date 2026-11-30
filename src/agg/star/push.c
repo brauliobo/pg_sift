@@ -5,39 +5,62 @@
 
 #include "agg/star/star.h"
 
-static bool
-same_value(const SiftStarDim *d, int k, uint32 a, uint32 b)
+typedef struct PushKey
 {
+	const SiftStarDim *dim;
+	int			k;
+} PushKey;
+
+static int
+key_cmp(const void *a, const void *b, void *arg)
+{
+	const PushKey *key = arg;
+	const SiftStarDim *d = key->dim;
+	const int	k = key->k;
+	const uint32 i = *(const uint32 *) a,
+				j = *(const uint32 *) b;
+
 	if (d->shape.kcls[k] != SSC_STR)
-		return d->col[k][a] == d->col[k][b];
-	return d->len[k][a] == d->len[k][b] && memcmp(d->arena + d->col[k][a], d->arena + d->col[k][b], d->len[k][a]) == 0;
+		return d->col[k][i] < d->col[k][j] ? -1 : d->col[k][i] > d->col[k][j];
+	const uint32 ni = d->len[k][i],
+				nj = d->len[k][j];
+
+	return ni != nj ? (ni < nj ? -1 : 1) : ni == 0 ? 0 : memcmp(d->arena + d->col[k][i], d->arena + d->col[k][j], ni);
 }
 
-/* The distinct values of key k (a row of each, while the table holds at most SIFT_STAR_EXACT_MAX rows) and the range of an integer key, read from the rows of a hash table */
 static SiftStarPush
 push_of_column(const SiftStarDim *d, int k)
 {
 	const bool	is_int = d->shape.kcls[k] == SSC_INT;
-	SiftStarPush push = {.kind = d->nrows <= SIFT_STAR_EXACT_MAX ? SSP_EXACT : is_int ? SSP_RANGE : SSP_NONE,.lo = PG_INT64_MAX,.hi = PG_INT64_MIN};
-	uint32	   *rows = push.kind == SSP_EXACT ? palloc(SIFT_STAR_EXACT_MAX * sizeof(uint32)) : NULL;
+	PushKey		key = {d, k};
+	SiftStarPush push = {.kind = d->ndistinct <= SIFT_STAR_EXACT_MAX ? SSP_EXACT : is_int ? SSP_RANGE : SSP_NONE,
+						.lo = PG_INT64_MAX,.hi = PG_INT64_MIN};
 
-	for (uint32 i = 0; push.kind != SSP_NONE && i < d->nrows; i++)
+	if (push.kind == SSP_NONE)
+		return push;
+	uint32	   *rows = push.kind == SSP_EXACT ? palloc(d->ndistinct * sizeof(uint32)) : NULL;
+	uint32		n = 0;
+
+	for (uint32 slot = 0; slot < d->ht_cap; slot++)
 	{
-		uint32		j = 0;
-
-		if (sift_star_row_null_key(d, i))
+		if (d->head[slot] == 0)
 			continue;
+		const uint32 i = d->head[slot] - 1;
+
 		if (is_int)
 		{
 			push.lo = Min(push.lo, (int64) d->col[k][i]);
 			push.hi = Max(push.hi, (int64) d->col[k][i]);
 		}
-		if (push.kind != SSP_EXACT)
-			continue;
-		while (j < push.nkeys && !same_value(d, k, rows[j], i))
-			j++;
-		if (j == push.nkeys)
-			rows[push.nkeys++] = i;
+		if (rows != NULL)
+			rows[n++] = i;
+	}
+	if (rows != NULL)
+	{
+		qsort_arg(rows, n, sizeof(uint32), key_cmp, &key);
+		for (uint32 i = 0; i < n; i++)
+			if (push.nkeys == 0 || key_cmp(&rows[push.nkeys - 1], &rows[i], &key) != 0)
+				rows[push.nkeys++] = rows[i];
 	}
 	push.rows = rows;
 	return push;

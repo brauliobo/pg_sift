@@ -372,7 +372,7 @@ gate_rows(AggScan *s, uint64 gates, uint64 *out)
 	for (; gates != 0; gates &= gates - 1)
 	{
 		memset(bits, 0, sizeof(bits));
-		sift_clause_eval(&s->gate_clause[__builtin_ctzll(gates)], s->argvec + sift_agg_spec_fvec(s->spec), s->bs.n_raw, bits);
+		sift_clause_eval(&s->gate_clause[__builtin_ctzll(gates)], s->argvec + sift_agg_spec_fvec(s->spec), s->bs.n_raw, NULL, bits);
 		for (int w = 0; w < SIFT_VEC_WORDS; w++)
 			out[w] |= bits[w] & s->bs.mask[w];
 	}

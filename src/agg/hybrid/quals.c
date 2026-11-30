@@ -26,6 +26,7 @@
 #include "col/am.h"
 #include "col/am/preds.h"
 #include "core/compat.h"
+#include "core/store/table_qual.h"
 
 bool
 sift_hybrid_type_usable(Oid typid)
@@ -77,7 +78,7 @@ store_column(IndexOptInfo *ix, Node *e)
 	e = strip(e);
 	if (e == NULL || !IsA(e, Var) || ((Var *) e)->varlevelsup != 0)
 		return -1;
-	for (int i = 0; i < ix->ncolumns; i++)
+	for (int i = 0; i < ix->nkeycolumns; i++)
 		if (ix->indexkeys[i] == ((Var *) e)->varattno)
 			return i;
 	return -1;
@@ -262,6 +263,13 @@ sift_hybrid_qual_pushable(IndexOptInfo *ix, Relation indexrel, Expr *clause, Sif
 {
 	switch (nodeTag(clause))
 	{
+		case T_Var:
+		case T_BoolExpr:
+			{
+				OpExpr	   *op = sift_store_bool_qual(clause);
+
+				return op != NULL && op_pushable(ix, indexrel, op, qual, norm);
+			}
 		case T_OpExpr:
 			return op_pushable(ix, indexrel, (OpExpr *) clause, qual, norm);
 		case T_NullTest:

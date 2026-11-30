@@ -70,7 +70,7 @@ arms_mask(void *ctx, int arm, const uint64 *live, uint64 *out)
 	}
 	raises = arms_fill(a, s, live, a->n_live);
 	if (s->gate != NULL)
-		sift_clause_eval(s->gate, s->argvec + sift_agg_spec_fvec(s->spec), a->n, allowed);
+		sift_clause_eval(s->gate, s->argvec + sift_agg_spec_fvec(s->spec), a->n, NULL, allowed);
 	for (int w = 0; w < SIFT_VEC_WORDS; w++)
 		n += pg_popcount64(out[w] = s->gate != NULL ? live[w] & allowed[w] : live[w]);
 	arms_select(a, s, out, n);

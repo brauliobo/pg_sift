@@ -101,14 +101,14 @@ SELECT name, hy_node(q) AS node, (hy_same(q)).* FROM hy_q ORDER BY name;
  ilike        | Sift Hybrid Aggregate Columnar filter first |    7 |    0
  in_list      | Sift Hybrid Aggregate Columnar filter first |    7 |    0
  lower_like   | Sift Hybrid Aggregate Columnar filter first |    7 |    0
- ne_bool      | none                                        |    1 |    0
+ ne_bool      | Sift Hybrid Aggregate BM25 search first     |    1 |    0
  ne_int8      | Sift Hybrid Aggregate BM25 search first     |    7 |    0
  ne_text      | Sift Hybrid Aggregate BM25 search first     |    7 |    0
  negated      | Sift Hybrid Aggregate Columnar filter first |    7 |    0
  num_eq       | Sift Hybrid Aggregate Columnar filter first |    7 |    0
  num_gt       | Sift Hybrid Aggregate BM25 search first     |    7 |    0
  num_null     | Sift Hybrid Aggregate Columnar filter first |    1 |    0
- phrase       | Sift Hybrid Aggregate Columnar filter first |    7 |    0
+ phrase       | none                                        |    7 |    0
  phrase_point | Sift Hybrid Aggregate Columnar filter first |    0 |    0
  plain_aggs   | none                                        |    1 |    0
  residual     | Sift Hybrid Scan Columnar filter first      |    5 |    0

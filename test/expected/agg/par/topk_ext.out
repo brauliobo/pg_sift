@@ -32,7 +32,7 @@ END $f$;
 CREATE FUNCTION held(q text, OUT parallel boolean, OUT strategy text, OUT same boolean) LANGUAGE plpgsql AS $f$
 DECLARE par text; ref text; pl text := plan_of(q)::text;
 BEGIN
-	parallel := pl LIKE '%"Node Type": "Gather"%';
+	parallel := pl ~ '"Node Type": "Gather( Merge)?"';
 	strategy := substring(pl from '"Parallel Strategy": "([^"]*)"');
 	par := answer_of(q);
 	SET LOCAL sift.enable_agg = off;

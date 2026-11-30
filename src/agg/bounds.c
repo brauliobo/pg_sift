@@ -118,16 +118,32 @@ bound_operand(const BoundCtx *c, const Node *e, Oid vartype, int64 *v)
 	return true;
 }
 
-static bool
+static void
 bound_add(BoundCtx *c, const Var *var, bool has_lo, int64 lo, bool has_hi, int64 hi)
 {
+	const bool	isnull = !has_lo && !has_hi;
 	int			slot;
 
-	if (*c->n == SIFT_AGG_MAX_BOUNDS || var->varno != c->relid || var->varlevelsup != 0 || var->varattno <= 0 || !bound_type(var->vartype) ||
+	if (var->varno != c->relid || var->varlevelsup != 0 || var->varattno <= 0 || !bound_type(var->vartype) ||
 		(slot = sift_agg_input_add_var(c->in, var)) < 0 || c->in->col[slot].scale != 0)
-		return false;
-	c->bound[(*c->n)++] = (SiftAggBound) {.slot = slot,.has_lo = has_lo,.lo = lo,.has_hi = has_hi,.hi = hi};
-	return true;
+		return;
+	for (int i = 0; i < *c->n; i++)
+	{
+		SiftAggBound *b = &c->bound[i];
+
+		if (b->slot != slot || b->isnull != isnull)
+			continue;
+		if (has_lo)
+			b->lo = b->has_lo ? Max(b->lo, lo) : lo;
+		if (has_hi)
+			b->hi = b->has_hi ? Min(b->hi, hi) : hi;
+		b->has_lo |= has_lo;
+		b->has_hi |= has_hi;
+		return;
+	}
+	if (*c->n == SIFT_AGG_MAX_BOUNDS)
+		return;
+	c->bound[(*c->n)++] = (SiftAggBound) {.slot = slot,.has_lo = has_lo,.lo = lo,.has_hi = has_hi,.hi = hi,.isnull = isnull};
 }
 
 static void
@@ -254,8 +270,7 @@ range_bounds_of(BoundCtx *c, const Node *clause)
 		bounds_of(c, clause);
 		return;
 	}
-	if (bound_add(c, var, false, 0, false, 0))
-		c->bound[*c->n - 1].isnull = true;
+	bound_add(c, var, false, 0, false, 0);
 }
 
 static bool

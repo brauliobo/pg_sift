@@ -651,7 +651,11 @@ limit_plus_offset(const Query *q, int64 max_k)
 uint32
 sift_agg_topk_of(const Query *q)
 {
-	return q->sortClause == NIL || q->hasWindowFuncs ? 0 : limit_plus_offset(q, SIFT_TOPK_MAX_K);
+	if (q->sortClause == NIL || q->hasWindowFuncs)
+		return 0;
+	const uint32 k = limit_plus_offset(q, SIFT_TOPK_MAX_K);
+
+	return k == 0 && sift_agg_rows_count_of(q) != NIL ? SIFT_AGG_PARAM_ROWS : k;
 }
 
 /* a part of a LIMIT or OFFSET that no execution of the plan can give: a column, a sub-select or an executor parameter */
@@ -753,9 +757,10 @@ ordered_group_path(PlannerInfo *root, Path *path, RelOptInfo *out, PathTarget *t
 	if (!IsA(path, CustomPath) || cp->methods != sift_agg_group_methods() || !equal(path->pathtarget->exprs, target->exprs))
 		return NULL;
 	s = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
-	if (s->nsets > 0 || s->topk > 0 || s->nord > 0 || s->ext != NULL || s->nparts > 0 || s->par_strategy != 0 || cp->custom_paths != NIL || path->parallel_aware)
+	if (s->nsets > 0 || s->topk > 0 || s->nord > 0 || s->nparts > 0 || path->parallel_aware)
 		return NULL;
 	s->topk = k;
+	s->topk_count = sift_agg_rows_count_of(root->parse);
 	s->having = lthird(cp->custom_private) != NIL;
 	if (!order_items(root->parse, clauses, lsecond(cp->custom_private), s))
 		return NULL;

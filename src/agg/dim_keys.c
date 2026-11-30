@@ -42,13 +42,15 @@ fact_key_list(const RelOptInfo *fact, AttrNumber attno)
 	{
 		const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) ri->clause;
 		const Var  *v;
-		const Const *c;
+		const Node *arr;
 
 		if (!IsA(ri->clause, ScalarArrayOpExpr) || !sa->useOr || list_length(sa->args) != 2)
 			continue;
 		v = (const Var *) linitial(sa->args);
-		c = (const Const *) lsecond(sa->args);
-		if (IsA(v, Var) && IsA(c, Const) && !c->constisnull && v->varno == fact->relid && v->varattno == attno && v->varlevelsup == 0 &&
+		arr = lsecond(sa->args);
+		if (IsA(v, Var) && ((IsA(arr, Const) && !((const Const *) arr)->constisnull) ||
+						   (IsA(arr, Param) && ((const Param *) arr)->paramkind == PARAM_EXTERN)) &&
+			v->varno == fact->relid && v->varattno == attno && v->varlevelsup == 0 &&
 			sa->opno == lookup_type_cache(v->vartype, TYPECACHE_EQ_OPR)->eq_opr && sa->inputcollid == v->varcollid)
 			return sa;
 	}
@@ -280,6 +282,11 @@ sift_agg_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, Si
 
 		if (cond == NULL)
 			continue;
+		if (IsA(lsecond(sa->args), Param))
+		{
+			conds = lappend(conds, cond);
+			continue;
+		}
 		ArrayType  *keys = DatumGetArrayTypeP(lsecond_node(Const, sa->args)->constvalue);
 		const int	count = ArrayGetNItems(ARR_NDIM(keys), ARR_DIMS(keys));
 		const double ndistinct = key_ndistinct(root, key[k], true);
@@ -298,7 +305,9 @@ foreign_walker(Node *n, void *ctx)
 {
 	if (n == NULL)
 		return false;
-	if (IsA(n, Param) || IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) || IsA(n, PlaceHolderVar))
+	if (IsA(n, Param))
+		return ((Param *) n)->paramkind != PARAM_EXTERN;
+	if (IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) || IsA(n, PlaceHolderVar))
 		return true;
 	return expression_tree_walker(n, foreign_walker, ctx);
 }
