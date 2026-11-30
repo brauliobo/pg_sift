@@ -131,6 +131,30 @@ gcache_init(void)
 	register_invalidator();
 }
 
+static void
+granule_key(GKey *key, Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g)
+{
+	memset(key, 0, sizeof(*key));
+	key->locator = rel->rd_locator;
+	key->part_gen = pin->part_gen;
+	key->header_blk = pin->desc.header_blk;
+	key->granule_id = g;
+	key->schema_hash = store->schema_hash;
+}
+
+bool
+sift_f2_gcache_has(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g)
+{
+	GKey		key;
+	GEntry	   *e;
+
+	if (gcache == NULL || pin->uncached)
+		return false;
+	granule_key(&key, rel, store, pin, g);
+	e = hash_search(gcache, &key, HASH_FIND, NULL);
+	return e != NULL && e->gb->pin == pin;
+}
+
 SiftF2GranuleBuf *
 sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g)
 {
@@ -140,12 +164,7 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 
 	if (gcache == NULL)
 		gcache_init();
-	memset(&key, 0, sizeof(key));
-	key.locator = rel->rd_locator;
-	key.part_gen = pin->part_gen;
-	key.header_blk = pin->desc.header_blk;
-	key.granule_id = g;
-	key.schema_hash = store->schema_hash;
+	granule_key(&key, rel, store, pin, g);
 	e = pin->uncached ? NULL : hash_search(gcache, &key, HASH_FIND, NULL);
 	if (e != NULL && e->gb->pin == pin)
 	{

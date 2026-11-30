@@ -264,7 +264,7 @@ SELECT sift._test_poke('t_idx', 0, 28, 2, 2);
 SELECT expect($$ SELECT sift._test_check('t_idx') $$);
                                                                                               expect                                                                                              
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- 55000: sift index "t_idx" uses on-disk format 2.2, newer than this pg_sift supports (up to 1.7) | Upgrade the pg_sift library to the release that wrote this index, on every node that reads it.
+ 55000: sift index "t_idx" uses on-disk format 2.2, newer than this pg_sift supports (up to 1.8) | Upgrade the pg_sift library to the release that wrote this index, on every node that reads it.
 (1 row)
 
 SELECT fresh();
@@ -273,7 +273,7 @@ SELECT fresh();
  
 (1 row)
 
-SELECT sift._test_poke('t_idx', 0, 30, 8, 2);
+SELECT sift._test_poke('t_idx', 0, 30, 9, 2);
  _test_poke 
 ------------
  
@@ -282,7 +282,7 @@ SELECT sift._test_poke('t_idx', 0, 30, 8, 2);
 SELECT expect($$ SELECT sift._test_check('t_idx') $$);
                                                                                               expect                                                                                              
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- 55000: sift index "t_idx" uses on-disk format 1.8, newer than this pg_sift supports (up to 1.7) | Upgrade the pg_sift library to the release that wrote this index, on every node that reads it.
+ 55000: sift index "t_idx" uses on-disk format 1.9, newer than this pg_sift supports (up to 1.8) | Upgrade the pg_sift library to the release that wrote this index, on every node that reads it.
 (1 row)
 
 SELECT fresh();

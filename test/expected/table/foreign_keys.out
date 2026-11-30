@@ -1,6 +1,6 @@
 -- Foreign keys on a sift_table, as the referencing table and as the referenced one: INSERT, UPDATE and DELETE of either side, and the actions (NO ACTION,
 -- CASCADE, SET NULL), give what the same statements give on heap tables. The integrity trigger asks the slot of the old row whether the current transaction made
--- it, so the slot has to say. The rows are in the write buffers (set u) or in column groups (set v).
+-- it, so the slot has to say. The rows are in the write buffers (set u) or in column groups (set f).
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 -- the outcome of a statement: the rows it changed and what the tables hold after it, or the error; always rolled back
@@ -23,7 +23,7 @@ INSERT INTO fk_action VALUES (1, '', 'no action'), (2, ' ON DELETE CASCADE ON UP
 DO $$
 DECLARE r record; a record; s text;
 BEGIN
-	FOREACH s IN ARRAY ARRAY['u', 'v'] LOOP
+	FOREACH s IN ARRAY ARRAY['u', 'f'] LOOP
 		FOR r IN SELECT * FROM fk_pair ORDER BY i LOOP
 			EXECUTE format('CREATE TABLE p_%s%s (id int PRIMARY KEY, w int) USING %s', s, r.i, r.parent_am);
 			EXECUTE format('INSERT INTO p_%s%s SELECT i, 0 FROM generate_series(1, 8) i', s, r.i);
@@ -34,7 +34,7 @@ BEGIN
 		END LOOP;
 	END LOOP;
 END $$;
-VACUUM (FREEZE) p_f1, p_v2, p_v3, p_v4, c_v11, c_v12, c_v13, c_v21, c_v22, c_v23, c_v31, c_v32, c_v33, c_v41, c_v42, c_v43;
+VACUUM (FREEZE) p_f1, p_f2, p_f3, p_f4, c_f11, c_f12, c_f13, c_f21, c_f22, c_f23, c_f31, c_f32, c_f33, c_f41, c_f42, c_f43;
 -- @p and @c are the referenced and the referencing table of a pair
 CREATE TABLE fk_stmt (n serial, label text, stmt text);
 INSERT INTO fk_stmt (label, stmt) VALUES
@@ -68,7 +68,7 @@ DECLARE s record; a record; w text;
 BEGIN
 	FOR s IN SELECT * FROM fk_stmt ORDER BY n LOOP
 		FOR a IN SELECT * FROM fk_action ORDER BY a LOOP
-			FOREACH w IN ARRAY ARRAY['u', 'v'] LOOP
+			FOREACH w IN ARRAY ARRAY['u', 'f'] LOOP
 				label := s.label || ' [' || a.name || ', ' || CASE w WHEN 'u' THEN 'write buffer' ELSE 'column groups' END || ']';
 				heap_result := fk_run(s.stmt, w, 1, a.a);
 				child_same := fk_run(s.stmt, w, 2, a.a) = heap_result;
@@ -195,10 +195,10 @@ SELECT * FROM fk_compare();
 DO $$
 DECLARE t text;
 BEGIN
-	FOR t IN SELECT relname FROM pg_class WHERE relname ~ '^c_[uv][0-9]+$' AND relkind = 'r' LOOP
+	FOR t IN SELECT relname FROM pg_class WHERE relname ~ '^c_[uf][0-9]+$' AND relkind = 'r' LOOP
 		EXECUTE format('DROP TABLE %I', t);
 	END LOOP;
-	FOR t IN SELECT relname FROM pg_class WHERE relname ~ '^p_[uv][0-9]$' AND relkind = 'r' LOOP
+	FOR t IN SELECT relname FROM pg_class WHERE relname ~ '^p_[uf][0-9]$' AND relkind = 'r' LOOP
 		EXECUTE format('DROP TABLE %I', t);
 	END LOOP;
 END $$;
