@@ -7,7 +7,9 @@
 #include "access/table.h"
 #include "access/transam.h"
 #include "access/xact.h"
+#include "commands/progress.h"
 #include "miscadmin.h"
+#include "pgstat.h"
 #include "storage/lmgr.h"
 #include "storage/procarray.h"
 
@@ -38,7 +40,6 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/page_io.h"
 #include "col/scope/scope.h"
-#include "col/f2/col_delta/idx.h"
 #include "core/xid_cache.h"
 
 
@@ -118,6 +119,7 @@ typedef struct DeadList
 	const SiftVmDirtySet *vm;	/* the heap blocks that are not all-visible: the rows in the others have no dead tuple to offer */
 	const SiftCdRemapMap *rm;	/* the rows that moved to another address in the column delta chain: the address offered is the one they have now */
 	SiftHeapProbe *probe;		/* the validation of a concurrent build: the rows the heap has no live version for are dead too, whatever the callback says */
+	uint64	   *scanned;
 	bool		folded;			/* the pending deletes of the partition were resolved by a flush of dead rows */
 } DeadList;
 
@@ -176,6 +178,60 @@ offered_tid(SiftCdRemapCursor *moves, int row, uint64 raw)
 	return moved != 0 ? moved : raw;
 }
 
+typedef struct PartOffer
+{
+	IndexBulkDeleteCallback callback;
+	void	   *state;
+	DeadList   *dead;
+	const SiftDv *dv;
+	uint64		gen;
+	uint64		live;
+} PartOffer;
+
+static void
+validation_progress(DeadList *dead, uint64 n)
+{
+	if (dead->scanned != NULL)
+	{
+		*dead->scanned += n;
+		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, *dead->scanned);
+	}
+}
+
+static void
+offer_granule(void *arg, uint32 g, const uint64 *tids, uint16 nrows)
+{
+	PartOffer  *offer = arg;
+	DeadList   *dead = offer->dead;
+	const SiftDvGran *dg = offer->dv != NULL ? sift_dv_granule(offer->dv, g) : NULL;
+	const int	live = nrows - (dg != NULL ? dg->ndead : 0);
+
+	CHECK_FOR_INTERRUPTS();
+	if (dg == NULL && dead->rm == NULL)
+	{
+		for (int r = 0; r < nrows; r++)
+			offer_tid(tids[r], offer->callback, offer->state, dead);
+	}
+	else
+	{
+		SiftDvCursor dc;
+		SiftCdRemapCursor moves;
+
+		sift_dv_cursor_init(&dc, dg);
+		sift_cd_remap_cursor_init(&moves, dead->rm, offer->gen, g);
+		for (int r = 0; r < nrows; r++)
+		{
+			bool		gone = false;
+
+			(void) sift_dv_cursor_find(&dc, r, &gone);
+			if (!gone)
+				offer_tid(offered_tid(&moves, r, tids[r]), offer->callback, offer->state, dead);
+		}
+	}
+	offer->live += live;
+	validation_progress(dead, live);
+}
+
 /*
  * The live rows of one part: each TID is offered to the callback, and the ones it says are dead are collected. Only the _tid column is read, the granules a batch at a time through one
  * stream of blocks of the maintenance look-ahead; the parts and the granules that lie in blocks all-visible are not read at all.
@@ -185,57 +241,35 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d, Ind
 {
 	SiftPart   *part;
 	SiftGranuleDesc *dir;
-	SiftDv	   *dv;
 	const SiftTidIndexEntry *tix;
-	uint64		len,
-				live = 0;
+	uint64		len;
+	PartOffer	offer = {.callback = cb,.state = state,.dead = dead,.gen = d->part_gen};
 
 	if (clean_part(dead, d))
 		return d->nrows - d->ndead;
 	part = sift_part_open_desc(rel, d, (uint32) e->part_id);
 	dir = sift_part_granule_dir(rel, part);
-	dv = d->dv_blk != InvalidBlockNumber ? sift_dv_read(rel, d, (uint32) e->part_id, granule_rows(dir, part->hdr.ngranules)) : NULL;
+	offer.dv = d->dv_blk != InvalidBlockNumber ? sift_dv_read(rel, d, (uint32) e->part_id, granule_rows(dir, part->hdr.ngranules)) : NULL;
 	tix = dead->vm->all_dirty ? NULL : sift_part_read_section(rel, part, SEC_TID_INDEX, &len);
 	for (uint32 g0 = 0; g0 < part->hdr.ngranules;)
 	{
 		uint32		n = 0;
-		uint64	  **tids;
 
 		if (clean_granule(dead, d, tix != NULL ? &tix[g0] : NULL, g0))
 		{
-			const SiftDvGran *dg = dv ? sift_dv_granule(dv, g0) : NULL;
+			const SiftDvGran *dg = offer.dv != NULL ? sift_dv_granule(offer.dv, g0) : NULL;
 
-			live += dir[g0].nrows - (dg != NULL ? dg->ndead : 0);
+			offer.live += dir[g0].nrows - (dg != NULL ? dg->ndead : 0);
 			g0++;
 			continue;
 		}
 		n = 1;
 		while (n < SIFT_TID_BATCH_GRANULES && g0 + n < part->hdr.ngranules && !clean_granule(dead, d, tix != NULL ? &tix[g0 + n] : NULL, g0 + n))
 			n++;
-		tids = sift_part_read_tids_batch(rel, part, dir, g0, n, SIFT_IOS_MAINT_SEQ);
-		for (uint32 i = 0; i < n; i++)
-		{
-			SiftDvCursor dc;
-			SiftCdRemapCursor moves;
-
-			sift_dv_cursor_init(&dc, dv ? sift_dv_granule(dv, g0 + i) : NULL);
-			sift_cd_remap_cursor_init(&moves, dead->rm, d->part_gen, g0 + i);
-			for (int r = 0; r < dir[g0 + i].nrows; r++)
-			{
-				bool		gone = false;
-
-				(void) sift_dv_cursor_find(&dc, r, &gone);
-				if (gone)
-					continue;
-				live++;
-				offer_tid(offered_tid(&moves, r, tids[i][r]), cb, state, dead);
-			}
-			pfree(tids[i]);
-		}
-		pfree(tids);
+		sift_part_visit_tids(rel, part, dir, g0, n, SIFT_IOS_MAINT_SEQ, offer_granule, &offer);
 		g0 += n;
 	}
-	return live;
+	return offer.live;
 }
 
 /*
@@ -293,6 +327,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	SiftHeapProbe probe;
 	MemoryContext part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 bulkdelete part"),
 				partition_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 bulkdelete partition");
+	uint64		scanned = 0;
 	int			dead_max = (int) Max(64, Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1) / sizeof(SiftPendDelRec), INT_MAX / 2));
 
 	if (stats == NULL)
@@ -303,7 +338,10 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	sift_stage_flush(rel);
 	sift_f2_trace_phase(&tr, "bulkdelete");
 	if (info->report_progress)
+	{
+		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, 0);
 		sift_heap_probe_begin(&probe, info->heaprel);
+	}
 	mr = sift_manifest_read_range(rel, NULL, NULL);
 	sift_vm_dirty_build(&vm, info->heaprel, info->report_progress);
 	for (int i = 0; i < mr.n; i++)
@@ -314,10 +352,15 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 		SiftCdRemapMap *rm = sift_cdi_remap_load(rel, e);
 		int			np;
 		DeadList	dead = {.max = dead_max,.cx = partition_cx,.rel = rel,.entry = e,.spec = &f->spec,.stats = stats,.vm = &vm,
-			.rm = rm,.probe = info->report_progress ? &probe : NULL};
+			.rm = rm,.probe = info->report_progress ? &probe : NULL,.scanned = info->report_progress ? &scanned : NULL};
 
 		if (e->l0_slab_blk != InvalidBlockNumber)
-			stats->num_index_tuples += offer_slab(rel, e, &f->spec, callback, callback_state, &dead);
+		{
+			uint64		n = offer_slab(rel, e, &f->spec, callback, callback_state, &dead);
+
+			stats->num_index_tuples += n;
+			validation_progress(&dead, n);
+		}
 		parts = sift_manifest_read_parts(rel, e, &np);
 		for (int p = 0; p < np; p++)
 		{

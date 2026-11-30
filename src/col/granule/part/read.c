@@ -490,8 +490,9 @@ sift_part_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *d
 }
 
 /* The _tid column of granules [g0, g0 + n): the headers of all of them in one read, then the chunks, each read through one stream of the blocks they share */
-uint64 **
-sift_part_read_tids_batch(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g0, uint32 n, SiftIoMode mode)
+void
+sift_part_visit_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g0, uint32 n,
+					 SiftIoMode mode, SiftGranuleTidsVisit visit, void *arg)
 {
 	const SiftSecDirEntry *gs = sift_part_section(part, SEC_GRANULES);
 	uint32		hdrlen = offsetof(SiftGranuleHeader, chunks) + (part->hdr.ncols + 1) * sizeof(SiftChunkRef),
@@ -501,7 +502,7 @@ sift_part_read_tids_batch(Relation rel, const SiftPart *part, const SiftGranuleD
 	SiftByteRange *ranges = palloc(Max(n, 1) * sizeof(SiftByteRange));
 	uint32	   *recoff = palloc(Max(n, 1) * sizeof(uint32)),
 			   *end = palloc(Max(n, 1) * sizeof(uint32));
-	uint64	  **out = palloc(Max(n, 1) * sizeof(uint64 *));
+	uint64		tids[SIFT_GRANULE_ROWS];
 
 	for (uint32 i = 0; i < n; i++)
 	{
@@ -514,8 +515,11 @@ sift_part_read_tids_batch(Relation rel, const SiftPart *part, const SiftGranuleD
 	sift_part_read_ranges(rel, part, ranges, n, hdrs, mode);
 	for (uint32 i = 0; i < n; i++)
 	{
-		const SiftChunkRef *tid = &((const SiftGranuleHeader *) (hdrs + i * hdrlen))->chunks[SIFT_COL_TID_IDX];
+		const SiftGranuleHeader *hdr = (const SiftGranuleHeader *) (hdrs + i * hdrlen);
+		const SiftChunkRef *tid = &hdr->chunks[SIFT_COL_TID_IDX];
 
+		if (hdr->nrows == 0 || hdr->nrows > SIFT_GRANULE_ROWS || hdr->nrows != dir[g0 + i].nrows)
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The row count of granule %u is invalid.", g0 + i);
 		end[i] = tid->off + tid->len;
 		if (end[i] > dir[g0 + i].data_len || end[i] < hdrlen)
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The _tid chunk of granule %u lies outside it.", g0 + i);
@@ -534,16 +538,14 @@ sift_part_read_tids_batch(Relation rel, const SiftPart *part, const SiftGranuleD
 	{
 		SiftGranuleView v = {.rec = recs + recoff[i],.len = end[i],.hdr = (const SiftGranuleHeader *) (recs + recoff[i])};
 
-		/* check-memory: allow the rows of one granule, at most SIFT_GRANULE_ROWS */
-		out[i] = palloc(dir[g0 + i].nrows * sizeof(uint64));
-		sift_granule_tids(&v, out[i]);
+		sift_granule_tids(&v, tids);
+		visit(arg, g0 + i, tids, dir[g0 + i].nrows);
 	}
 	pfree(hdrs);
 	pfree(ranges);
 	pfree(recoff);
 	pfree(end);
 	pfree(recs);
-	return out;
 }
 
 /* The offsets of the strides of each granule of the part: the whole section is read (and its checksum compared) once, for all its granules */

@@ -11,13 +11,15 @@
 #include "access/visibilitymap.h"
 #include "storage/bufmgr.h"
 #include "storage/procarray.h"
+#include "storage/smgr.h"
 
 #include "col/f2/heap_probe.h"
 
 void
 sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap)
 {
-	*pr = (SiftHeapProbe) {.heap = heap,.oldest = GetOldestNonRemovableTransactionId(heap),.vm = InvalidBuffer,.page = InvalidBuffer};
+	*pr = (SiftHeapProbe) {.heap = heap,.oldest = GetOldestNonRemovableTransactionId(heap),.vm = InvalidBuffer,.page = InvalidBuffer,
+		.block = InvalidBlockNumber,.has_vm = smgrexists(RelationGetSmgr(heap), VISIBILITYMAP_FORKNUM)};
 }
 
 void
@@ -32,38 +34,37 @@ sift_heap_probe_end(SiftHeapProbe *pr)
 static Page
 probe_page(SiftHeapProbe *pr, BlockNumber blk)
 {
-	if (!BufferIsValid(pr->page) || BufferGetBlockNumber(pr->page) != blk)
+	if (pr->block != blk)
 	{
+		Buffer	   *recent = &pr->recent[blk % SIFT_HEAP_PROBE_RECENT];
+
 		if (BufferIsValid(pr->page))
 			ReleaseBuffer(pr->page);
-		pr->page = ReadBuffer(pr->heap, blk);
+		if (!BufferIsValid(*recent) || !ReadRecentBuffer(pr->heap->rd_locator, MAIN_FORKNUM, blk, *recent))
+			*recent = ReadBuffer(pr->heap, blk);
+		pr->page = *recent;
+		pr->block = blk;
 	}
 	LockBuffer(pr->page, BUFFER_LOCK_SHARE);
 	return BufferGetPage(pr->page);
 }
 
-/* The version at off, or the first one of its chain when the root is only a redirect; false when nothing is there */
-static bool
-chain_version(Page page, BlockNumber blk, OffsetNumber *off, Oid reloid, HeapTupleData *ht)
+/* The line pointer at off, following the root redirect when present. */
+static ItemId
+chain_item(Page page, OffsetNumber *off)
 {
 	ItemId		lp;
 
 	for (;;)
 	{
 		if (*off > PageGetMaxOffsetNumber(page))
-			return false;
+			return NULL;
 		lp = PageGetItemId(page, *off);
 		if (!ItemIdIsRedirected(lp))
 			break;
 		*off = ItemIdGetRedirect(lp);
 	}
-	if (!ItemIdIsNormal(lp))
-		return false;
-	ht->t_data = (HeapTupleHeader) PageGetItem(page, lp);
-	ht->t_len = ItemIdGetLength(lp);
-	ht->t_tableOid = reloid;
-	ItemPointerSet(&ht->t_self, blk, *off);
-	return true;
+	return ItemIdIsNormal(lp) ? lp : NULL;
 }
 
 bool
@@ -72,15 +73,24 @@ sift_heap_probe_gone(SiftHeapProbe *pr, uint64 tid, SiftPendDelRec *rec)
 	const BlockNumber blk = (BlockNumber) (tid >> 16);
 	OffsetNumber off = (OffsetNumber) (tid & 0xFFFF);
 	Page		page;
-	HeapTupleData ht;
+	ItemId		lp;
 	TransactionId xmax = InvalidTransactionId;
 	bool		gone = true;
 
-	if ((visibilitymap_get_status(pr->heap, blk, &pr->vm) & VISIBILITYMAP_ALL_VISIBLE) != 0)
+	if (pr->has_vm && (visibilitymap_get_status(pr->heap, blk, &pr->vm) & VISIBILITYMAP_ALL_VISIBLE) != 0)
 		return false;
 	page = probe_page(pr, blk);
-	while (gone && chain_version(page, blk, &off, RelationGetRelid(pr->heap), &ht))
+	while (gone && (lp = chain_item(page, &off)) != NULL)
 	{
+		HeapTupleHeader tuple = (HeapTupleHeader) PageGetItem(page, lp);
+		HeapTupleData ht = {.t_data = tuple,.t_len = ItemIdGetLength(lp),.t_tableOid = RelationGetRelid(pr->heap)};
+
+		if (HeapTupleHeaderXminCommitted(tuple) && (tuple->t_infomask & HEAP_XMAX_INVALID))
+		{
+			gone = false;
+			break;
+		}
+		ItemPointerSet(&ht.t_self, blk, off);
 		switch (HeapTupleSatisfiesVacuum(&ht, pr->oldest, pr->page))
 		{
 			case HEAPTUPLE_DEAD:

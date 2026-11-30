@@ -11,12 +11,17 @@
 
 #include "col/f2/del/pend.h"
 
+#define SIFT_HEAP_PROBE_RECENT 4096
+
 typedef struct SiftHeapProbe
 {
 	Relation	heap;
 	TransactionId oldest;
 	Buffer		vm;
 	Buffer		page;
+	BlockNumber block;
+	bool		has_vm;
+	Buffer		recent[SIFT_HEAP_PROBE_RECENT];
 } SiftHeapProbe;
 
 extern void sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap);
