@@ -1,8 +1,8 @@
 /*
  * bm25/hitspill.c - the sort of the hits of an unbounded ranked search (bm25/hitspill.h) on PostgreSQL's tuplesort.
  *
- * A hit is a bytea of 12 bytes that sorts bytewise as the hit does: the score as a float that compares as an unsigned integer, complemented so that the best sorts first, then the
- * key, big-endian, so that equal scores go by ascending key as the ranker orders them.
+ * A hit is a bytea of 20 bytes that sorts bytewise as the hit does: the score as a float that compares as an unsigned integer, complemented so that the best sorts first, then the
+ * visible key, big-endian, and then the index key used to fetch the row.
  */
 #include "postgres.h"
 
@@ -13,7 +13,7 @@
 
 #include "bm25/hitspill.h"
 
-#define HIT_BYTES	(sizeof(uint32) + sizeof(uint64))
+#define HIT_BYTES	(sizeof(uint32) + 2 * sizeof(uint64))
 
 struct SiftHitSpill
 {
@@ -42,7 +42,7 @@ score_order(float4 score)
 }
 
 void
-sift_hitspill_put(SiftHitSpill *s, SiftKey key, float4 score)
+sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score)
 {
 	union
 	{
@@ -50,11 +50,13 @@ sift_hitspill_put(SiftHitSpill *s, SiftKey key, float4 score)
 		char		raw[VARHDRSZ + HIT_BYTES];
 	}			hit;
 	uint32		order = pg_hton32(score_order(score));
-	uint64		k = pg_hton64(key);
+	uint64		k = pg_hton64(key),
+				r = pg_hton64(root);
 
 	SET_VARSIZE(&hit.v, VARHDRSZ + HIT_BYTES);
 	memcpy(VARDATA(&hit.v), &order, sizeof(order));
 	memcpy(VARDATA(&hit.v) + sizeof(order), &k, sizeof(k));
+	memcpy(VARDATA(&hit.v) + sizeof(order) + sizeof(k), &r, sizeof(r));
 	tuplesort_putdatum(s->sort, PointerGetDatum(&hit.v), false);
 }
 
@@ -77,7 +79,7 @@ sift_hitspill_next(SiftHitSpill *s, SiftKey *key, float4 *score)
 		return false;
 	p = VARDATA_ANY(DatumGetPointer(val));
 	memcpy(&order, p, sizeof(order));
-	memcpy(&k, p + sizeof(order), sizeof(k));
+	memcpy(&k, p + sizeof(order) + sizeof(k), sizeof(k));
 	order = ~pg_ntoh32(order);
 	order = (order & 0x80000000) ? order & 0x7FFFFFFF : ~order;
 	memcpy(score, &order, sizeof(*score));

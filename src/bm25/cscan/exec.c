@@ -249,7 +249,8 @@ sift_begin(CustomScanState *node, EState *estate, int eflags)
 	ss->query_any = palloc(Max(list_length(ss->queries), 1) * sizeof(bool));
 	foreach_ptr(Node, q, linitial_node(List, cs->custom_exprs))
 		ss->query_any[foreach_current_index(q)] = OidIsValid(get_element_type(exprType(q)));
-	ss->quals = ExecInitQual(lsecond_node(List, cs->custom_exprs), &node->ss.ps);
+	ss->quals = ss->mode == SIFT_MODE_COUNT ? ExecPrepareQual(list_nth_node(List, cs->custom_private, SIFT_NPRIV), estate) :
+		ExecInitQual(lsecond_node(List, cs->custom_exprs), &node->ss.ps);
 	ss->cuts = ExecInitQual(list_nth_node(List, cs->custom_exprs, 4), &node->ss.ps);
 	ss->secure = list_length(cs->custom_exprs) > SIFT_EXPR_SECURE;
 	init_keys(ss, cs);

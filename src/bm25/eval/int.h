@@ -246,6 +246,8 @@ struct SiftMatchIter
 	uint64		heap[SIFT_PAGEMASK_WORDS];	/* pages of the SB whose candidates the heap must recheck */
 	uint64		spages[SIFT_PAGEMASK_WORDS];	/* the same for the matches that need no recheck */
 	uint64	  (*som)[SIFT_OFFMASK_WORDS];
+	uint64		apages[SIFT_PAGEMASK_WORDS];
+	uint64	  (*aom)[SIFT_OFFMASK_WORDS];
 };
 
 /*
@@ -362,8 +364,6 @@ typedef struct RankWork
 	const SiftAttrTest *attab_test;	/* the test, and the base and code count of the block, that attab was built for (a superblock has one of each) */
 	int64		attab_base;
 	uint64		attab_unk;
-	int			zone_checks;	/* superblocks tested against their INCLUDE ranges, and the ones that dropped (sift_seg_attr_excludes) */
-	int			zone_drops;
 } RankWork;
 
 struct SiftRanker
@@ -391,6 +391,7 @@ struct SiftRanker
 	int64		nhit;
 	int64		hitcap;				/* slots of hit */
 	int64		pos;
+	bool		spill_all;
 	SiftHitSpill *spill;			/* an unbounded search that outgrew work_mem keeps its hits here, sorted, instead of in hit (nhit counts them) */
 	bool		spill_ok;			/* the search may spill: no limit, not shared with other participants, and the host has a sorter */
 	bool		spill_ready;		/* spill_head is the hit at pos */

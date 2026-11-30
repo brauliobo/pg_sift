@@ -543,7 +543,7 @@ attr_filter(const SiftPlan *p, SiftSegment *seg, const SiftDocChunk *dc, int b, 
 		sift_seg_block_attr(seg, dc, b, want, at->col, &ab);
 		if (ab.norows)
 			continue;
-		fast = attr_codes(at, &ab, wk, &c);
+		fast = ab.width != SIFT_ATTR_RAW && attr_codes(at, &ab, wk, &c);
 		for (int pg = 0; pg < SIFT_BLK_PAGES; pg++)
 		{
 			if (ab.row[pg] == NULL)
@@ -551,16 +551,7 @@ attr_filter(const SiftPlan *p, SiftSegment *seg, const SiftDocChunk *dc, int b, 
 			if (fast)
 				sift_kern->attr_mask(wk->res[pg], ab.row[pg], ab.width, ab.nslots[pg], &c);
 			else
-				for (int k = 0; k < SIFT_OFFMASK_WORDS; k++)
-					for (uint64 m = wk->res[pg][k]; m; m &= m - 1)
-					{
-						int			bit = pg_rightmost_one_pos64(m);
-						int64		v = 0;
-						int			st = sift_attr_get(&ab, pg, k * 64 + bit, &v);
-
-						if (!sift_attr_test_pass(at, st, v))
-							wk->res[pg][k] &= ~(UINT64CONST(1) << bit);
-					}
+				sift_seg_attr_page_mask(&ab, pg, at, wk->res[pg], NULL);
 		}
 		want = res_pages(wk);
 	}

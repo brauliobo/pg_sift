@@ -14,6 +14,7 @@
 #include "bm25/dict/dict.h"
 #include "core/maint/maint.h"
 #include "bm25/wbuf.h"
+#include "bm25/semi_cache.h"
 #include "bm25/posting/posting.h"
 #include "bm25/segment/segment.h"
 #include "core/cachebudget.h"
@@ -54,6 +55,10 @@ sift_test_read_stats(PG_FUNCTION_ARGS)
 		{"tail_unioned", sift_rank_stats.tail_unioned},
 		{"tail_trimmed", sift_rank_stats.tail_trimmed},
 		{"floor_searches", sift_rank_stats.floor_searches},
+		{"pos_ckpt_bytes", sift_post_stats.pos_ckpt_bytes},
+		{"stream_groups", sift_post_stats.stream_groups},
+		{"zone_drops", sift_rank_stats.zone_drops},
+		{"semi_cache_hits", sift_semi_cache_hits},
 		{"group_tf", sift_post_stats.group_tf},
 		{"block_tf", sift_post_stats.block_tf},
 		{"segcache_bytes", sift_segcache_bytes()},
@@ -80,6 +85,7 @@ sift_test_read_stats(PG_FUNCTION_ARGS)
 		memset(&sift_prefix_stats, 0, sizeof(sift_prefix_stats));
 		memset(&sift_post_stats, 0, sizeof(sift_post_stats));
 		memset(&sift_rank_stats, 0, sizeof(sift_rank_stats));
+		sift_semi_cache_hits = 0;
 		sift_dict_probes = 0;
 		sift_dict_scan_blocks = 0;
 		memset(&sift_docdir_stats, 0, sizeof(sift_docdir_stats));

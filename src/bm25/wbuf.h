@@ -74,6 +74,8 @@ typedef struct SiftWbufReader SiftWbufReader;
 /* false: the page's docs cannot match (its bloom rules them out) */
 typedef bool (*SiftWbufPageFilter) (void *arg, const uint64 *bloom, int nwords);
 
+extern bool sift_wbuf_has_field_totals(const SiftSegEntry *entry);
+extern void sift_wbuf_skipped_fields(const SiftWbufReader *r, uint64 *ndocs, uint64 *sum);
 extern bool sift_wbuf_bloom_has(const uint64 *bloom, int nwords, uint32 hash);
 
 /* A search read the documents of the pages the reader loaded: what the promotion of an open buffer is weighed against (bm25/maint.c) */

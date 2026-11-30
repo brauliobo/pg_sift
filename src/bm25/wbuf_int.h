@@ -20,6 +20,8 @@
 static inline Size
 hdr_size(uint16 format)
 {
+	if (format >= SIFT_WBUF_FORMAT_FIELDS)
+		return sizeof(SiftWbufFieldHeaderData);
 	return format >= SIFT_WBUF_FORMAT_WIDE ? sizeof(SiftWbufWideHeaderData) : sizeof(SiftWbufPageHeaderData);
 }
 

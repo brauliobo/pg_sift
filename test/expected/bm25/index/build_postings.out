@@ -51,7 +51,7 @@ SELECT gen, ndocs, sum_dl, nterms, sb_lo, sb_hi FROM sift.segments('z_idx');
 SELECT * FROM sift.segment_postings('z_idx');
  gen | df_class | terms | postings | inline_terms | list_terms | grouped_terms | codec_bytes | sidecar_bytes |  bits_per_posting  
 -----+----------+-------+----------+--------------+------------+---------------+-------------+---------------+--------------------
-   1 | 1        |  3633 |     3633 |         3633 |          0 |             0 |           0 |             0 |                  0
+   1 | 1        |  3633 |     3633 |         3631 |          2 |             0 |          14 |             8 | 0.0484448114505918
    1 | 2        |  3610 |     7220 |         3610 |          0 |             0 |           0 |             0 |                  0
    1 | 3-15     |  9148 |    51097 |            0 |       9148 |             0 |      145584 |           117 | 22.811671918116524
    1 | 16-127   |  1492 |    54877 |            0 |       1492 |             0 |       80760 |          2123 | 12.082730469960092

@@ -23,7 +23,8 @@
 #define SIFT_DL_CODE_BITS(code)	(16 >> (code))
 #define SIFT_DL_ROW_BYTES(code, n)	(((n) * SIFT_DL_CODE_BITS(code) + 7) / 8)
 
-#define ATTR_ROW_BYTES(n, width)	(((uint64) (n) * (width) + 7) / 8)
+#define ATTR_ROW_BYTES(n, width)	(((uint64) (n) * (width) + 7) / 8 + ((width) == SIFT_ATTR_RAW ? (n) : 0))
+#define SIFT_ATTR_ZONES		(UINT32_C(1) << 31)
 
 /* The record of one column of a SB (SIFT_SEGFMT_ATTR): where it is and how long; the records are grouped by column and the trailer is SiftAttrRef[nsb][ncols], u64 recs_end, u32 ncols, u32 nsb */
 typedef struct SiftAttrRef
@@ -43,6 +44,12 @@ typedef struct SiftAttrColHdr
 	uint8		flags;
 	uint16		pad;
 } SiftAttrColHdr;
+
+typedef struct SiftAttrDirEntry
+{
+	SiftAttrRef ref;
+	SiftAttrColHdr zone;
+} SiftAttrDirEntry;
 
 /*
  * The length of every field of every doc (SIFT_SEGFMT_FIELDDL), in the DOCMAP after the INCLUDE records: per SB and field one record of the dl rows of
@@ -90,8 +97,9 @@ typedef struct DocMap
 	uint32		xslots;			/* slots of the expanded rows of the loaded SB (xoff of its pages), for fxdl */
 	uint8	   *frec;			/* scratch: a record as stored */
 	Size		freccap;
-	SiftAttrRef *adir;			/* their records, by SB, read once the query needs more than a few (attr_ref) */
-	SiftAttrRef atmp;			/* the one record read alone, valid until the next attr_ref */
+	bool		azones;
+	const uint8 *adir;			/* their records, by SB, read once the query needs more than a few (attr_ref) */
+	SiftAttrDirEntry atmp;			/* the one record read alone, valid until the next attr_ref */
 	int			areads;			/* records read alone so far */
 	int64		acur[SIFT_ATTR_MAXCOLS];	/* the SB whose record of the column is in arec, -1 none */
 	uint8	   *arec[SIFT_ATTR_MAXCOLS];

@@ -345,9 +345,11 @@ bind_wbuf(SiftPlan *p)
 
 	for (int i = 0; i < p->nwbuf && !p->capped; i++)
 	{
-		/* the lengths of the fields are summed over every doc, not those of the pages the filter keeps */
-		SiftWbufReader *r = sift_wbuf_open(p->st->index, &p->st->dir->segs[p->wbufno[i]], p->mcxt,
-										 p->scoring && p->fmask ? NULL : p->scoring ? wbuf_scored_ok : wbuf_page_ok, p);
+		const SiftSegEntry *entry = &p->st->dir->segs[p->wbufno[i]];
+		bool		fields = p->scoring && p->fmask;
+		SiftWbufPageFilter filter = p->scoring ? wbuf_scored_ok : wbuf_page_ok;
+		SiftWbufReader *r = sift_wbuf_open(p->st->index, entry, p->mcxt,
+										  fields && !sift_wbuf_has_field_totals(entry) ? NULL : filter, p);
 		SiftWbufDoc	doc;
 		uint64		n,
 					sum,
@@ -363,7 +365,7 @@ bind_wbuf(SiftPlan *p)
 				dead_dl += doc.dl;
 				continue;
 			}
-			if (p->scoring && p->fmask && doc.field_dl)
+			if (fields && doc.field_dl)
 			{
 				p->wbuf_fdocs++;
 				for (int f = 0; f < doc.nfields; f++)
@@ -381,6 +383,8 @@ bind_wbuf(SiftPlan *p)
 		}
 		if (!p->no_reads)
 			sift_wbuf_note_walked(r);
+		if (fields)
+			sift_wbuf_skipped_fields(r, &p->wbuf_fdocs, p->wbuf_fsum);
 		sift_wbuf_totals(r, &n, &sum);
 		ndocs += n;
 		sum_dl += sum;

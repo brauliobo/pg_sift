@@ -169,6 +169,7 @@ typedef struct SiftPageMatch
 	BlockNumber blk;
 	uint64		offmask[SIFT_OFFMASK_WORDS];
 	uint64		sure[SIFT_OFFMASK_WORDS];	/* subset of offmask, only with recheck */
+	uint64		attr_sure[SIFT_OFFMASK_WORDS];
 	bool		recheck;
 } SiftPageMatch;
 
@@ -222,6 +223,7 @@ typedef struct SiftRankStats
 	uint64		tail_direct;	/* segments of a leaf that went again on those terms as they are */
 	uint64		tail_unioned;	/* ... and on the one union of them */
 	uint64		tail_trimmed;	/* ... of which left terms out */
+	uint64		zone_drops;
 	uint64		floor_searches;	/* first searches that started above the k-th score the scans of the other partitions raised */
 } SiftRankStats;
 extern SiftRankStats sift_rank_stats;

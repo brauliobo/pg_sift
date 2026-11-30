@@ -88,9 +88,9 @@ CREATE INDEX pr_idx ON pr USING sift (body);
 SELECT sift.verify('pr_idx', true);
 SELECT q, cnt('pr', q) AS hits, oracle('pr', q) AS oracle FROM unnest(ARRAY['"zork blat"', '"blat zork"', '"quux zork blat"',
 	'"zork blat" OR "common words"', '"longw longw"', '"longw blat"', '"zork blat" NOT quux', '"blat zork blat"']) q;
--- the records over 256 bytes (longw) are not kept inline: that term is decided by the heap
+-- The long position record is stored in a posting list and the phrase reads no heap text.
 SELECT heap_checks('pr', '"quux zork"') AS rare, heap_checks('pr', '"quux zork blat"') AS rare3,
-	heap_checks('pr', '"quux zork" OR "common words"') AS optional, heap_checks('pr', '"longw blat"') > 0 AS long_record;
+	heap_checks('pr', '"quux zork" OR "common words"') AS optional, heap_checks('pr', '"longw blat"') = 0 AS long_record;
 DROP TABLE pr;
 
 -- documents in write buffers have no positions: the heap decides them, the rest stays in the index

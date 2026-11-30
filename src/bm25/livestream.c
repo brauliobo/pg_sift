@@ -320,9 +320,8 @@ stream_group_tf(Stream *s, SiftPostingCursor *c, const sift_grp *g)
 
 /* Adds the live postings of slice w of the group to the pending ones, rank: of its first posting in the group; pr: the records of the term (read in step with the postings) */
 static uint32
-stream_slice_add(Stream *s, const sift_grp *g, int w, uint32 rank, SiftPosReader *pr)
+stream_slice_add(Stream *s, const sift_grp *g, const SBDocs *e, int w, uint32 rank, SiftPosReader *pr)
 {
-	SBDocs	   *e = sbdocs_get(&s->dc, g->gid);
 	uint32		k = stream_slice(s, g, w);
 
 	stream_reserve_pending(s, k);
@@ -362,11 +361,8 @@ stream_count(Stream *s, SiftPostingCursor *c)
 
 	for (const sift_grp *g = sift_next(sift_post_cursor(c)); g; g = sift_next(sift_post_cursor(c)))
 	{
-		SBDocs	   *e = sbdocs_get(&s->dc, g->gid);
-
-		for (int w = 0; w < STREAM_SLICES; w++)
-			for (uint32 j = 0, k = stream_slice(s, g, w); j < k; j++)
-				live += sbdocs_dl(&s->dc, e, s->tids[j]) != 0;
+		live += sift_seg_sb_dirty(s->seg, g->gid) ?
+			sift_seg_live_count(s->seg, g, g->pages) : sift_grp_count(g);
 	}
 	sift_post_rewind(c);
 	return live;
@@ -376,7 +372,7 @@ static bool
 stream_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 {
 	Stream	   *s = arg;
-	SiftPostingCursor *c = sift_seg_post_open(s->seg, info, s->tcxt);
+	SiftPostingCursor *c = sift_post_open_stream(&s->seg->sr, info, s->tcxt);
 	bool		haspos = (info->flags & SIFT_TERM_POS) != 0,
 				buffered = s->dirty && info->df <= STREAM_POSTINGS;
 	SiftPosReader *pr = haspos ? sift_post_pos_reader(c, s->tcxt) : NULL;
@@ -391,10 +387,12 @@ stream_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 	if (buffered || live.df > 0)
 		for (const sift_grp *g = sift_next(sift_post_cursor(c)); g; g = sift_next(sift_post_cursor(c)))
 		{
+			const SBDocs *docs = sbdocs_get(&s->dc, g->gid);
+
 			stream_group_tf(s, c, g);
 			for (int w = 0, rank = 0; w < STREAM_SLICES; w++)
 			{
-				rank += stream_slice_add(s, g, w, rank, pr);
+				rank += stream_slice_add(s, g, docs, w, rank, pr);
 				if (!buffered)
 					stream_flush(s, haspos);
 			}
@@ -491,9 +489,9 @@ struct SiftSegCursor
 	uint16		fdl[SIFT_MAX_FIELDS];	/* the lengths of the fields of the doc last returned */
 	/* terms */
 	SiftDictIter *dit;
-	SiftTermInfo info;
 	SiftPostingCursor *pc;
 	SiftPosReader *pr;
+	const SBDocs *docs;
 	const sift_grp *g;			/* the group being read, its next slice and the rank of that slice's first posting */
 	int			w;
 	uint32		rank;
@@ -588,38 +586,8 @@ sift_seg_cursor_doc(SiftSegCursor *c, SiftKey *key, uint16 *dl, const uint16 **f
 	return true;
 }
 
-bool
-sift_seg_cursor_term(SiftSegCursor *c, const char **term, int *len, SiftTermInfo *info)
-{
-	Stream	   *s = &c->s;
-	SiftTermInfo found;
-
-	MemoryContextReset(s->tcxt);
-	c->pc = NULL;
-	while (sift_dict_iter_next(c->dit, term, len, &found))
-	{
-		c->info = found;
-		c->pc = sift_seg_post_open(s->seg, &c->info, s->tcxt);
-		c->pr = (found.flags & SIFT_TERM_POS) ? sift_post_pos_reader(c->pc, s->tcxt) : NULL;
-		if (s->dirty)
-			c->info.df = stream_count(s, c->pc);
-		if (c->info.df == 0)
-		{
-			MemoryContextReset(s->tcxt);
-			c->pc = NULL;
-			continue;
-		}
-		s->n = c->ri = 0;
-		s->poslen = c->poff = 0;
-		c->g = NULL;
-		*info = c->info;
-		return true;
-	}
-	return false;
-}
-
-bool
-sift_seg_cursor_posting(SiftSegCursor *c, SiftKey *key, uint8 *tf, uint16 *dl, const uint8 **rec, uint32 *len)
+static bool
+cursor_fill(SiftSegCursor *c)
 {
 	Stream	   *s = &c->s;
 
@@ -629,14 +597,49 @@ sift_seg_cursor_posting(SiftSegCursor *c, SiftKey *key, uint8 *tf, uint16 *dl, c
 		s->poslen = c->poff = 0;
 		if (c->g == NULL || c->w == STREAM_SLICES)
 		{
+			CHECK_FOR_INTERRUPTS();
 			if ((c->g = sift_next(sift_post_cursor(c->pc))) == NULL)
 				return false;
+			c->docs = sbdocs_get(&s->dc, c->g->gid);
 			stream_group_tf(s, c->pc, c->g);
 			c->w = 0;
 			c->rank = 0;
 		}
-		c->rank += stream_slice_add(s, c->g, c->w++, c->rank, c->pr);
+		c->rank += stream_slice_add(s, c->g, c->docs, c->w++, c->rank, c->pr);
 	}
+	return true;
+}
+
+bool
+sift_seg_cursor_term(SiftSegCursor *c, const char **term, int *len, SiftTermInfo *info)
+{
+	Stream	   *s = &c->s;
+	SiftTermInfo found;
+
+	while (sift_dict_iter_next(c->dit, term, len, &found))
+	{
+		MemoryContextReset(s->tcxt);
+		c->pc = sift_post_open_stream(&s->seg->sr, &found, s->tcxt);
+		c->pr = (found.flags & SIFT_TERM_POS) ? sift_post_pos_reader(c->pc, s->tcxt) : NULL;
+		s->n = c->ri = 0;
+		c->g = NULL;
+		if (cursor_fill(c))
+		{
+			*info = found;
+			return true;
+		}
+	}
+	MemoryContextReset(s->tcxt);
+	return false;
+}
+
+bool
+sift_seg_cursor_posting(SiftSegCursor *c, SiftKey *key, uint8 *tf, uint16 *dl, const uint8 **rec, uint32 *len)
+{
+	Stream	   *s = &c->s;
+
+	if (!cursor_fill(c))
+		return false;
 	*key = s->keys[c->ri];
 	*tf = s->tf[c->ri];
 	*dl = s->dl[c->ri];

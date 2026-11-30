@@ -105,12 +105,12 @@ pos_window(const SiftPostingCursor *c, PosWin *w, uint64 off, uint32 want, uint3
 }
 
 static void
-pos_ckpt(SiftPostingCursor *c)
+pos_ckpt(const SiftPostingCursor *c, uint32 blk, uint32 *offsets, int n)
 {
-	if (c->ckpt)
-		return;
-	c->ckpt = MemoryContextAlloc(c->mcxt, (Size) c->nck * sizeof(uint32));
-	pos_read(c, 0, (Size) c->nck * sizeof(uint32), c->ckpt);
+#ifdef SIFT_TESTING
+	sift_post_stats.pos_ckpt_bytes += n * sizeof(uint32);
+#endif
+	pos_read(c, (uint64) blk * sizeof(uint32), n * sizeof(uint32), offsets);
 }
 
 /* Appends the n occurrences of the record at p (fully inside end) to out */
@@ -141,12 +141,12 @@ pos_block(SiftPostingCursor *c, PosWin *w, uint32 blk, uint32 *k, uint32 *len)
 	uint64		recs = c->poslen - (uint64) c->nck * sizeof(uint32),
 				off,
 				end;
-	uint32		avail;
+	uint32		avail, ckpt[2];
 	const uint8 *p;
 
-	pos_ckpt(c);
-	off = c->ckpt[blk];
-	end = blk + 1 < c->nck ? c->ckpt[blk + 1] : recs;
+	pos_ckpt(c, blk, ckpt, blk + 1 < c->nck ? 2 : 1);
+	off = ckpt[0];
+	end = blk + 1 < c->nck ? ckpt[1] : recs;
 	if (end <= off || end > recs || end - off > PG_UINT32_MAX / 2)
 		corrupt_pos(c);
 	*len = end - off;
@@ -184,7 +184,7 @@ sift_post_positions(SiftPostingCursor *c, uint32 rank, SiftPosBuf *out)
 {
 	uint64		recs = c->poslen - (uint64) c->nck * sizeof(uint32),
 				off;
-	uint32		want = 512;
+	uint32		want = 512, ckpt;
 
 	Assert(c->poslen > 0 && rank < c->info.df);
 	if (c->info.flags & SIFT_TERM_INLINE)
@@ -205,8 +205,8 @@ sift_post_positions(SiftPostingCursor *c, uint32 rank, SiftPosBuf *out)
 		pos_posting_block(c, rank, out);
 		return;
 	}
-	pos_ckpt(c);
-	off = c->ckpt[rank >> SIFT_POS_SHIFT];
+	pos_ckpt(c, rank >> SIFT_POS_SHIFT, &ckpt, 1);
+	off = ckpt;
 	for (;; want *= 2)
 	{
 		uint32		avail,
@@ -344,11 +344,12 @@ bool
 sift_post_pos_ckpt_ok(SiftPosReader *r, uint32 rank)
 {
 	SiftPostingCursor *c = r->c;
+	uint32		ckpt;
 
 	if ((c->info.flags & (SIFT_TERM_INLINE | SIFT_TERM_POS2)) || rank % SIFT_POS_EVERY != 0)
 		return true;
-	pos_ckpt(c);
-	return c->ckpt[rank / SIFT_POS_EVERY] == (uint32) (r->next - (r->len - r->pos));
+	pos_ckpt(c, rank / SIFT_POS_EVERY, &ckpt, 1);
+	return ckpt == (uint32) (r->next - (r->len - r->pos));
 }
 
 /* The bytes of the records (position blocks: the records and blocks) the reader has not given */

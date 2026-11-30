@@ -195,8 +195,8 @@ runs_post_next(RunReader *rd)
 	{
 		const uint8 *rec;
 
-		SIFT_INVARIANT(sift_seg_cursor_posting(rd->sc, &rd->pkey, &rd->ptf, &rd->pdl, &rec, &rd->prlen),
-					   "sift: a segment has fewer live postings of a term than it counted");
+		if (!sift_seg_cursor_posting(rd->sc, &rd->pkey, &rd->ptf, &rd->pdl, &rec, &rd->prlen))
+			return false;
 		rd->prec = (uint8 *) rec;
 		rd->pleft--;
 		return true;

@@ -32,6 +32,8 @@ struct SiftWbufReader
 	uint16		pflags;
 	uint64		ndocs;
 	uint64		sum_dl;
+	uint64		skipped_fdocs;
+	uint64		skipped_fsum[SIFT_MAX_FIELDS];
 	uint64		nwalked;		/* the docs of the pages that were loaded, not skipped for their bloom */
 	/* terms of a doc assembled from pieces */
 	Size		nasm;
@@ -95,6 +97,20 @@ sift_wbuf_totals(const SiftWbufReader *r, uint64 *ndocs, uint64 *sum_dl)
 	*sum_dl = r->sum_dl;
 }
 
+void
+sift_wbuf_skipped_fields(const SiftWbufReader *r, uint64 *ndocs, uint64 *sum)
+{
+	*ndocs += r->skipped_fdocs;
+	for (int f = 0; f < SIFT_MAX_FIELDS; f++)
+		sum[f] += r->skipped_fsum[f];
+}
+
+bool
+sift_wbuf_has_field_totals(const SiftSegEntry *entry)
+{
+	return entry->format >= SIFT_WBUF_FORMAT_FIELDS;
+}
+
 /* On the page in the buffer: does the bloom of the page rule its docs out? (a page that may span is never ruled out, and none when the page is forced) */
 static bool
 page_ruled_out(void *arg, Page page)
@@ -102,7 +118,7 @@ page_ruled_out(void *arg, Page page)
 	SiftWbufReader *r = arg;
 	const SiftWbufPageHeaderData *ph = WBUFPAGE(page);
 
-	if (r->force || !r->filter || (ph->flags & SIFT_WBUFPAGE_SPANS))
+	if (r->force || !r->filter || (ph->flags & (SIFT_WBUFPAGE_SPANS | SIFT_WBUFPAGE_DELETED)))
 		return false;
 	return !((ph->flags & SIFT_WBUFPAGE_WIDE) ? r->filter(r->filter_arg, ((const SiftWbufWideHeaderData *) ph)->wide, SIFT_WBUF_WIDE_WORDS) :
 			 r->filter(r->filter_arg, ph->bloom, 4));
@@ -129,6 +145,14 @@ advance_page(SiftWbufReader *r, bool force)
 		{
 			r->nwalked += ph->ndocs;
 			return true;
+		}
+		if (sift_wbuf_has_field_totals(&r->entry))
+		{
+			const SiftWbufFieldHeaderData *field = (const SiftWbufFieldHeaderData *) ph;
+
+			r->skipped_fdocs += field->nfdocs;
+			for (int f = 0; f < SIFT_MAX_FIELDS; f++)
+				r->skipped_fsum[f] += field->sum_fdl[f];
 		}
 		CHECK_FOR_INTERRUPTS();
 	}
@@ -282,6 +306,7 @@ static void
 flag_doc(Page page, Size off)
 {
 	((SiftWbufDocData *) (SiftPageGetData(page) + off))->flags |= SIFT_WBUF_DELETED;
+	WBUFPAGE(page)->flags |= SIFT_WBUFPAGE_DELETED;
 }
 
 int64
@@ -309,6 +334,8 @@ verify_page(void *arg, Page page, BlockNumber blk)
 	VerifyState *v = arg;
 	SiftWbufReader *r = v->r;
 	SiftWbufPageHeaderData *ph = WBUFPAGE(page);
+	uint32		nfdocs = 0,
+				sum_fdl[SIFT_MAX_FIELDS] = {0};
 	uint64		ndocs = 0,
 				sum_dl = 0,
 				bloom[4] = {0},
@@ -336,6 +363,14 @@ verify_page(void *arg, Page page, BlockNumber blk)
 		{
 			ndocs++;
 			sum_dl += d->dl;
+			if (REC_NFIELDS(d))
+			{
+				const uint16 *fdl = (const uint16 *) (d + 1);
+
+				nfdocs++;
+				for (int f = 0; f < REC_NFIELDS(d); f++)
+					sum_fdl[f] += fdl[f];
+			}
 			v->live += !(d->flags & SIFT_WBUF_DELETED);
 		}
 		r->pos += size;
@@ -343,6 +378,13 @@ verify_page(void *arg, Page page, BlockNumber blk)
 	if (ndocs != ph->ndocs || sum_dl != ph->sum_dl)
 		corrupt(r->index, "Write buffer block %u holds %llu docs and %llu tokens, its header %u and %u.", blk,
 				(unsigned long long) ndocs, (unsigned long long) sum_dl, ph->ndocs, ph->sum_dl);
+	if (sift_wbuf_has_field_totals(&r->entry))
+	{
+		const SiftWbufFieldHeaderData *field = (const SiftWbufFieldHeaderData *) ph;
+
+		if (field->nfdocs != nfdocs || memcmp(field->sum_fdl, sum_fdl, sizeof(sum_fdl)) != 0)
+			corrupt(r->index, "Write buffer block %u has incorrect field length totals.", blk);
+	}
 	for (int i = 0; i < 4; i++)
 		if (bloom[i] & ~ph->bloom[i])
 			corrupt(r->index, "The bloom filter of write buffer block %u misses a term of its records.", blk);

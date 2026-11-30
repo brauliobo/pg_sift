@@ -146,6 +146,12 @@ ent_new(const CacheKey *k)
 	return e;
 }
 
+bool
+sift_segcache_can_keep(Size size)
+{
+	return size <= SEGCACHE_BYTES / 4;
+}
+
 /* MEM[MEM-BM25-03]: segcache entry (MCXT_ALLOC_HUGE, missing sift_cache_commit; 256-entry HTAB) */
 bool
 sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, MemoryContext mcxt, void **obj, void **handle)
@@ -155,7 +161,7 @@ sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, Me
 	Unpin	   *u;
 
 	*handle = NULL;
-	if (size <= SEGCACHE_BYTES / 4)
+	if (sift_segcache_can_keep(size))
 	{
 		if (cache == NULL)
 		{

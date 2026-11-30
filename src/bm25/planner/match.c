@@ -494,7 +494,7 @@ joined_limit(PlannerInfo *root, RelOptInfo *rel, int64 k, double kept, Relids sk
 	if (pass > 0.99)
 		return k;
 	mean = pow((3 + sqrt(9 + 4.0 * k)) / 2, 2);
-	return (int64) Min(ceil(mean / Max(pass, 1.0 / 4096)), 4096);
+	return Max(k, (int64) Min(ceil(mean / Max(pass, 1.0 / 4096)), 4096));
 }
 
 /*

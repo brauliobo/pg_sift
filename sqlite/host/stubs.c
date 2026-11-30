@@ -26,7 +26,7 @@ sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb)
 }
 
 void
-sift_hitspill_put(SiftHitSpill *s, SiftKey key, float4 score)
+sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score)
 {
 }
 
@@ -225,6 +225,12 @@ cache_room(Size size)
 }
 
 bool
+sift_segcache_can_keep(Size size)
+{
+	return true;
+}
+
+bool
 sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, MemoryContext mcxt, void **obj, void **handle)
 {
 	Oid			rel = sr->index->rd_locator.relNumber;
@@ -368,6 +374,17 @@ bool
 sift_wbuf_next(SiftWbufReader *r, SiftWbufDoc *doc)
 {
 	return false;
+}
+
+bool
+sift_wbuf_has_field_totals(const SiftSegEntry *entry)
+{
+	return false;
+}
+
+void
+sift_wbuf_skipped_fields(const SiftWbufReader *r, uint64 *ndocs, uint64 *sum)
+{
 }
 
 void

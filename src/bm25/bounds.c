@@ -309,7 +309,7 @@ rank_sort_units(SiftRanker *r)
 }
 
 #define RANK_BATCH_MAX_LEAVES	4
-#define RANK_BATCH_MAX_UNITS	2048
+#define RANK_BATCH_MAX_UNITS	65536
 #define RANK_SKEW				2.5f
 
 /* The superblocks the leaf's terms have postings in, summed over its terms and segments: the units it can make, with overlaps counted twice */
@@ -383,7 +383,7 @@ rank_choose_mode_fast(const SiftRanker *r)
 		return p->root->kind == EN_AND ? SIFT_RM_CONJUNCTIVE : SIFT_RM_MAXSCORE_SB;
 	if (nrequired >= 2)
 		return SIFT_RM_CONJUNCTIVE;
-	if (nscoring > RANK_BATCH_MAX_LEAVES || (nrequired == 1 ? required_min : sum) > RANK_BATCH_MAX_UNITS ||
+	if (nscoring > RANK_BATCH_MAX_LEAVES || (nrequired == 1 ? required_min : sum) > Min(RANK_BATCH_MAX_UNITS, (uint64) work_mem * 1024 / sizeof(Unit) / 8) ||
 		(nscoring >= 3 && leaf_skew(r) >= RANK_SKEW))
 		return SIFT_RM_MAXSCORE_SB;
 	return SIFT_RM_BATCH_BMW;
