@@ -36,6 +36,7 @@ scope_layout(Relation rel, int ord, SiftScopeLayout *out)
 		return false;
 	*out = (SiftScopeLayout) {.member_col = l.member_col,.time_col = l.time_col,.nmeas = l.nmeas};
 	memcpy(out->meas_col, l.meas_col, sizeof(l.meas_col));
+	memcpy(out->meas_path, l.meas_path, sizeof(l.meas_path));
 	memcpy(out->meas_scale, l.meas_scale, sizeof(l.meas_scale));
 	return true;
 }

@@ -586,7 +586,13 @@ static SiftF2Scope *
 open_summary(ScopeState *st, EState *estate, const int64 *keys, uint32 nkeys)
 {
 	const ScopeSpec *sp = st->spec;
-	SiftF2Scope *sc = sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km);
+	SiftF2Scope *sc;
+	uint32		measures = 0;
+
+	for (int j = 0; j < sp->naggs; j++)
+		if (sp->agg[j].kind != SAGG_COUNT_STAR)
+			measures |= UINT32_C(1) << sp->agg[j].arg.attno;
+	sc = sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures);
 
 	if (sc != NULL && sc->nchanged > 0 && sp->by_month)
 	{

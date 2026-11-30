@@ -631,6 +631,23 @@ added_parts_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p)
 		}
 }
 
+static bool
+path_tag_exact(uint8 tag)
+{
+	return tag == 0 || tag == SIFT_COLTAG_JNULL || tag == SIFT_COLTAG_ROOTKEY;
+}
+
+static bool
+slab_paths_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb)
+{
+	for (int m = 0; p->path_meas >> m; m++)
+		if ((p->path_meas >> m) & 1)
+			for (int r = 0; r < rb->n; r++)
+				if (!path_tag_exact(rb->tag[p->sc->meas_leaf[m]][r]))
+					return false;
+	return true;
+}
+
 /* The slab of a partition, its rows added to the set; the buffer stays with the set when a row of it did (a row names it), else goes at once. False when the rows of parts and slabs pass max_rows */
 static bool
 added_slab_of(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows)
@@ -643,7 +660,7 @@ added_slab_of(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftParti
 
 	sift_l0_slab_read(p->rel, e->part_id, e->l0_slab_blk, rb, &p->store->spec, p->snap, &pages, &npages);
 	*rows += rb->n;
-	if (*rows > max_rows)
+	if (*rows > max_rows || !slab_paths_exact(p, rb))
 	{
 		sift_rowbuf_free(rb);
 		return false;
@@ -692,6 +709,50 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 	return *ok ? a : NULL;
 }
 
+static bool
+part_path_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf)
+{
+	const int	phys = sift_f2s_slot_phys(p, s, leaf);
+	uint32		nexc;
+	const SiftVariantExcSummary *exc;
+
+	if (phys < 0 || (s->map != NULL && s->map->mode[leaf] != SIFT_CMAP_DIRECT))
+		return false;
+	exc = sift_f2s_slot_exc(p, s, &nexc);
+	for (uint32 e = 0; e < nexc; e++)
+		if (exc[e].col == phys)
+		{
+			const SiftPart *part = sift_f2s_slot_part(p, s);
+			bool	   *want = palloc0(part->hdr.ncols * sizeof(bool));
+			const SiftGranuleDesc *gd = &sift_f2s_slot_gdir(p, s)[exc[e].granule];
+			char	   *rec = palloc(gd->data_len);
+			SiftGranuleView v;
+			uint8		tags[SIFT_GRANULE_ROWS];
+
+			want[phys] = true;
+			sift_part_read_granule_into(p->rel, part, exc[e].granule, want, gd, rec);
+			v = sift_granule_open_part(p->rel, part, rec, gd->data_len, gd);
+			sift_granule_tags(&v, phys, tags);
+			pfree(rec);
+			pfree(want);
+			for (int r = 0; r < gd->nrows; r++)
+				if (!path_tag_exact(tags[r]))
+					return false;
+		}
+	return true;
+}
+
+static bool
+part_paths_exact(SiftF2ScopeParts *p)
+{
+	for (int m = 0; p->path_meas >> m; m++)
+		if ((p->path_meas >> m) & 1)
+			for (int i = 0; i < p->n + p->nadd; i++)
+				if (p->s[i].part_gen != 0 && !part_path_exact(p, &p->s[i], p->sc->meas_leaf[m]))
+					return false;
+	return true;
+}
+
 bool
 sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m)
 {
@@ -702,7 +763,7 @@ sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const S
 
 	parts_visibility_begin(p, &mr);
 	add_unnamed_parts(p, plan, m);
-	if (!load_partitions(p, &mr, cap, &rows))
+	if (!load_partitions(p, &mr, cap, &rows) || !part_paths_exact(p))
 		return false;
 	p->added = added_open(p, &mr, GetMemoryChunkContext(p), rows, cap, &ok);
 	return ok;

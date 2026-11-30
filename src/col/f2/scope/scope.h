@@ -77,7 +77,7 @@ struct SiftF2Scope
  */
 extern SiftF2Scope *sift_f2_scope_open(Relation rel, int ord, Snapshot snap, int excl_col);
 /* Opened for the statement's snapshot with what the summary lacks (the parts it does not name, slabs) or counts too many (pending deletes, inserters not settled) read from the parts; NULL when the scope has no summary, the journals cannot name the pair edits, or those rows are more than a read is worth. A read of the scope keys keys[0..nkeys) (ascending, distinct): the pairs of those keys may have been edited since the summary (at most SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS members, named by the journal), which sift_f2_scope_key_cube overlays; nkeys 0: any key, and no edit is tolerated. km: the map of the codes of the scope key the keys are in (NULL: an integer key), the statement's own */
-extern SiftF2Scope *sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km);
+extern SiftF2Scope *sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures);
 /* How the opened summary is served */
 extern bool sift_f2_scope_prepare_exclusions(SiftF2Scope *sc, SiftScopeSpan span);
 extern SiftScopeServeMode sift_f2_scope_mode(const SiftF2Scope *sc);
@@ -157,6 +157,7 @@ typedef struct SiftF2ScopeLayout
 	int			time_col;
 	int			nmeas;
 	int			meas_col[SIFT_SCOPE_MEAS_CAP];
+	int			meas_path[SIFT_SCOPE_MEAS_CAP];
 	uint32		float_meas;
 	uint8		meas_scale[SIFT_SCOPE_MEAS_CAP];	/* a numeric measure: the digits after the point of its scaled integer */
 } SiftF2ScopeLayout;

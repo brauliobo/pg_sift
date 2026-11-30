@@ -539,7 +539,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		sift_f2_scope_refreshes.full++;
 		return build_one(heap, rel, store, base, mr, snap);
 	}
-	if (old.hdr.schema_hash != store->schema->hash)
+	if (old.hdr.schema_hash != store->schema->hash || sift_f2s_stored_measures(base, &old) != base->shape.nmeas)
 	{
 		sift_scope_meta_close(&old);
 		sift_f2_scope_refreshes.full++;
