@@ -38,7 +38,7 @@ typedef struct ColInfo
 static bool
 col_plain(const SiftColIn *c)
 {
-	return c->group1 == 0 && !c->key_leaf && !c->astext && c->hint != SIFT_CHINT_LIST && c->hint != SIFT_CHINT_KEY_PRESENT;
+	return c->group1 == 0 && !c->astext && c->hint != SIFT_CHINT_LIST && c->hint != SIFT_CHINT_KEY_PRESENT;
 }
 
 /* The rows of the sample of the column (every step-th) and those of them that are not NULL */
@@ -102,16 +102,19 @@ col_info(const SiftRows *rows, const SiftDictEnc *const *dicts, int c, ColInfo *
 	*ci = (ColInfo) {0};
 	if (!col_plain(col))
 		return;
-	if (col->kind == SIFT_CELL_INT && col->hint != SIFT_CHINT_NUM128)
+	if (col->kind == SIFT_CELL_INT && col->hint != SIFT_CHINT_NUM128 && !(col->key_leaf && col->hint == SIFT_CHINT_BOOL))
 	{
 		const bool	num = col->hint == SIFT_CHINT_NUM64;
-		const uint32 nd = sift_pag_sample_distinct(col, rows->nrows, PAG_AUTO_DIST_MAX_CARD);
-		uint32		sampled;
-		const uint32 nonnull = sample_nonnull(col, rows->nrows, &sampled);
-		const bool	sparse = nonnull > 0 && (uint64) nonnull * 100 <= (uint64) sampled * PAG_SPARSE_PERCENT;
+		uint32		nd, sampled, nonnull;
+		bool		sparse;
 
 		ci->numeric = true;
-		ci->mkind = num ? SIFT_PMEAS_NUM64 : SIFT_PMEAS_INT64;
+		ci->mkind   = num ? SIFT_PMEAS_NUM64 : SIFT_PMEAS_INT64;
+		if (col->key_leaf)
+			return;
+		nd      = sift_pag_sample_distinct(col, rows->nrows, PAG_AUTO_DIST_MAX_CARD);
+		nonnull = sample_nonnull(col, rows->nrows, &sampled);
+		sparse  = nonnull > 0 && (uint64) nonnull * 100 <= (uint64) sampled * PAG_SPARSE_PERCENT;
 		ci->card = nd;
 		ci->dkind = SIFT_PDIM_INT64;
 		ci->dim = !num && nd > 0 && nd <= PAG_AUTO_DIM_MAX_CARD;
@@ -128,7 +131,7 @@ col_info(const SiftRows *rows, const SiftDictEnc *const *dicts, int c, ColInfo *
 		ci->numeric = true;
 		ci->mkind = SIFT_PMEAS_F8;
 	}
-	else if (col->kind == SIFT_CELL_STR && col->hint == SIFT_CHINT_AUTO && dicts != NULL && sift_pag_dict_codes_kept(col, dicts[c]))
+	else if (col->kind == SIFT_CELL_STR && !col->key_leaf && col->hint == SIFT_CHINT_AUTO && dicts != NULL && sift_pag_dict_codes_kept(col, dicts[c]))
 	{
 		ci->card = dicts[c]->n;
 		ci->dkind = SIFT_PDIM_DICT32;
@@ -760,7 +763,7 @@ cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows)
 		const SiftColIn *c = &cols[leaf];
 
 		for (int r = 0; c->tag != NULL && r < nrows; r++)
-			if (c->tag[r] != 0)
+			if (c->tag[r] != 0 && c->tag[r] != SIFT_COLTAG_JNULL)
 				return false;
 	}
 	return true;
@@ -777,9 +780,9 @@ elem_lengths(const SiftPreaggCubeDesc *cd, const SiftColIn *cols)
 static int
 cube_values(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows)
 {
-	const SiftColIn *len = elem_lengths(cd, cols);
+	const SiftColIn *len = (cd->flags & SIFT_PCUBE_ELEMENTS) ? elem_lengths(cd, cols) : NULL;
 
-	return (cd->flags & SIFT_PCUBE_ELEMENTS) ? (int) (len->eoff[nrows] - len->eoff[0]) : nrows;
+	return len != NULL ? (int) (len->eoff[nrows] - len->eoff[0]) : nrows;
 }
 
 /* The arrays of every row are ones the leaves hold: a row whose document they cannot (a tag on its lengths) sends its elements to the heap */

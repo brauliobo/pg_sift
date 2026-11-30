@@ -54,10 +54,18 @@ sift_f2s_ring_kind(const SiftColDef *d)
 }
 
 static bool
+path_leaf(const SiftColDef *d)
+{
+	return d->parent < 0 && d->lane == 0 && d->lanes < 2 && d->kind == SIFT_COLK_SCALAR && d->path[0] != '\0' &&
+		!(d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE | SIFT_COLD_LOSSY)) &&
+		(d->type == SIFT_COLT_FLOAT8 || (d->type >= SIFT_COLT_INT2 && d->type <= SIFT_COLT_INT8));
+}
+
+static bool
 measure_leaf(const SiftColDef *d)
 {
-	return sift_f2s_plain_leaf(d) && (d->type == SIFT_COLT_INT2 || d->type == SIFT_COLT_INT4 || d->type == SIFT_COLT_INT8 || d->type == SIFT_COLT_FLOAT4 || d->type == SIFT_COLT_FLOAT8 ||
-							 (d->type == SIFT_COLT_NUMERIC && d->store == SIFT_COLS_INT));
+	return path_leaf(d) || (sift_f2s_plain_leaf(d) && (d->type == SIFT_COLT_INT2 || d->type == SIFT_COLT_INT4 || d->type == SIFT_COLT_INT8 || d->type == SIFT_COLT_FLOAT4 || d->type == SIFT_COLT_FLOAT8 ||
+							 (d->type == SIFT_COLT_NUMERIC && d->store == SIFT_COLS_INT)));
 }
 
 static bool
@@ -147,13 +155,25 @@ sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc
 
 		if (i == sc->member_leaf || i == sc->time_leaf || key_order_leaf(store, i) || !sift_f2s_kept(store, sp, i))
 			continue;
-		if (measure_leaf(d) && sc->shape.nmeas < SIFT_SCOPE_MEAS_CAP)
+		if (sift_f2s_plain_leaf(d) && measure_leaf(d) && sc->shape.nmeas < SIFT_SCOPE_MEAS_CAP)
 		{
 			sc->shape.float_meas |= is_float(d) ? (uint32) 1 << sc->shape.nmeas : 0;
 			sc->meas_leaf[sc->shape.nmeas++] = i;
 		}
 		else if (sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL && sc->shape.ndims < SIFT_SCOPE_DIMS_CAP)
 			sc->dim_leaf[sc->shape.ndims++] = i;
+	}
+	/* Older summaries use the same slots for ordinary measures. */
+	for (int i = 0; i < store->ncols && sc->shape.nmeas < SIFT_SCOPE_MEAS_CAP; i++)
+	{
+		const SiftColDef *d = &store->schema->cols[i];
+		const uint32 bit = UINT32_C(1) << sc->shape.nmeas;
+
+		if (!path_leaf(d) || !sift_f2s_kept(store, sp, i))
+			continue;
+		sc->path_meas        |= bit;
+		sc->shape.float_meas |= is_float(d) ? bit : 0;
+		sc->meas_leaf[sc->shape.nmeas++] = i;
 	}
 	/* STOR[STOR-SCOPE-04]: cube measure min/max for every int/float leaf (24 months * keys * 40 B) */
 	sc->shape.minmax = true;
@@ -304,9 +324,27 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 	return 0;
 }
 
+uint16
+sift_f2s_stored_measures(const SiftF2ScopeCfg *sc, const SiftScopeMeta *meta)
+{
+	for (uint32 k = 0; sc->path_meas != 0 && k < meta->hdr.nkeys; k++)
+	{
+		SiftScopeL2Root root;
+		SiftScopeCubeAcc cube;
+		uint16		nmeas;
+
+		if (!sift_scope_key_cube(meta, sift_scope_root_at(meta, k, &root), SIFT_SCOPE_NO_MONTH, &cube))
+			continue;
+		nmeas = cube.shape.nmeas;
+		sift_scube_free(&cube);
+		return nmeas;
+	}
+	return sc->shape.nmeas;
+}
+
 /* live: the rows the summary lacks or counts too many for the snapshot are read from the parts (f2_scope_over.c); NULL when it cannot be served from the summary and the parts */
 static SiftF2Scope *
-scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km)
+scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope reader");
@@ -331,9 +369,14 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 						errhint("Run VACUUM on the table: it builds the summary again.")));
 	}
 	sift_f2s_cfg(rel, store, ord, cfg);
+	cfg->shape.nmeas = sift_f2s_stored_measures(cfg, &sc->meta);
+	if (measures >> cfg->shape.nmeas)
+		return scope_abandon(cx, old, rel, heap);
+	cfg->shape.float_meas &= (UINT32_C(1) << cfg->shape.nmeas) - 1;
 	sift_f2s_cfg_rings_of(cfg, store, &sc->meta);
 	cfg->mem = sift_f2s_mem_open(heap, rel, store, cfg, false);
 	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sc->meta.hdr.nparts);
+	p->path_meas = measures & cfg->path_meas;
 	p->excl_leaf = excl_col > 0 ? store->att_first[excl_col] : -1;
 	p->km = km;
 	missing = sift_f2s_named_parts(p, plan, &sc->meta);
@@ -394,18 +437,18 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 SiftF2Scope *
 sift_f2_scope_open(Relation rel, int ord, Snapshot snap, int excl_col)
 {
-	return scope_open(rel, ord, snap, excl_col, false, NULL, 0, NULL);
+	return scope_open(rel, ord, snap, excl_col, false, NULL, 0, NULL, 0);
 }
 
 /* The summary read for the snapshot of a statement whatever the parts and the slabs hold that it does not count, and the pairs of the keys it reads as the journal says they changed (NULL: it cannot be served, the join answers) */
 SiftF2Scope *
-sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km)
+sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 
 	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_f2s_unreadable(rel, store, snap) || !sift_f2s_supported(rel, store, ord))
 		return NULL;
-	return scope_open(rel, ord, snap, excl_col, true, keys, nkeys, km);
+	return scope_open(rel, ord, snap, excl_col, true, keys, nkeys, km, measures);
 }
 
 void
@@ -467,6 +510,7 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 	for (int m = 0; m < sc.shape.nmeas; m++)
 	{
 		out->meas_col[m] = store->schema->cols[sc.meas_leaf[m]].attno;
+		out->meas_path[m] = (sc.path_meas >> m & 1) ? sc.meas_leaf[m] + 1 : 0;
 		out->meas_scale[m] = store->schema->cols[sc.meas_leaf[m]].scale;
 	}
 	return true;

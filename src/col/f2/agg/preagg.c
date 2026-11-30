@@ -65,6 +65,7 @@ typedef struct PartBind
 	const SiftPart *part;
 	SiftPreaggReads reads;		/* what the aggregates read of the measures */
 	bool		has_dist;
+	const char *member;
 } PartBind;
 
 struct SiftAggPreagg
@@ -98,7 +99,7 @@ sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first
 	SiftAggPreagg *pa;
 	bool		dist = false;
 
-	if (!sift_agg_spec_cubeable(spec, false) || spec->nfilters != 0 || spec->vqual != NIL)
+	if (!sift_agg_spec_cubeable(spec, false, true) || spec->nfilters != 0 || spec->vqual != NIL)
 		return NULL;
 	pa = palloc0(sizeof(SiftAggPreagg));
 	pa->spec = spec;
@@ -114,7 +115,9 @@ sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first
 	}
 	for (int j = 0; j < spec->naggs; j++)
 	{
-		pa->agg_leaf[j] = spec->agg[j].kind == SAGG_COUNT_STAR ? -1 : first[spec->agg[j].arg.attno];
+		const SiftAggCol *a = &spec->agg[j].arg;
+
+		pa->agg_leaf[j] = spec->agg[j].kind == SAGG_COUNT_STAR ? -1 : a->jleaf > 0 ? a->jleaf - 1 : first[a->attno];
 		dist |= spec->agg[j].kind == SAGG_COUNT_DISTINCT;
 	}
 	pa->pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg preagg part");
@@ -208,6 +211,15 @@ pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreaggDimKind kind)
 	}
 }
 
+static bool
+path_measure(const SiftAggCol *arg, const SiftColDef *d)
+{
+	return !arg->jtype && d->kind == SIFT_COLK_SCALAR && d->lane == 0 && d->path[0] != '\0' &&
+		((arg->typid == FLOAT8OID && d->store == SIFT_COLS_F8) ||
+		 (d->store == SIFT_COLS_INT && d->type >= SIFT_COLT_INT2 && d->type <= SIFT_COLT_INT8 &&
+		  (arg->typid == INT2OID || arg->typid == INT4OID || arg->typid == INT8OID)));
+}
+
 /* Where the aggregate is in the cube: false when it is not */
 static bool
 bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int j, AggBind *out)
@@ -219,18 +231,20 @@ bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 	const SiftAggClass cls = sift_agg_class(a->arg.typid);
 	const bool	is_float = cls == SAGG_C_F64,
 				numeric = a->arg.typid == NUMERICOID;
+	const bool	elements = (cd->flags & SIFT_PCUBE_ELEMENTS) != 0;
 	int			m;
 
 	if (a->kind == SAGG_COUNT_STAR)
 		*out = (AggBind) {ASRC_ROWS, 0, -1};
-	else if (leaf < 0 || !def_plain(&schema->cols[today]))
+	else if (leaf < 0 || (a->arg.jleaf > 0 ? !path_measure(&a->arg, &schema->cols[today]) ||
+		((schema->cols[today].parent >= 0) != elements) : elements || !def_plain(&schema->cols[today])))
 		return false;
 	else if (a->kind == SAGG_COUNT_DISTINCT)
 	{
 		const int	k = find_dist(cd, leaf),
 					d = find_dim(cd, leaf, cls == SAGG_C_TEXT ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64);
 
-		if ((cls == SAGG_C_TEXT) != (schema->cols[today].store == SIFT_COLS_STR) || (k < 0 && d < 0))
+		if (a->arg.jleaf > 0 || (cls == SAGG_C_TEXT) != (schema->cols[today].store == SIFT_COLS_STR) || (k < 0 && d < 0))
 			return false;
 		*out = k >= 0 ? (AggBind) {ASRC_DIST, k, leaf} : (AggBind) {ASRC_DIM_DIST, d, leaf};
 	}
@@ -243,11 +257,37 @@ bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 		*out = (AggBind) {ASRC_MEAS, m, leaf};
 		out->linear = sift_agg_agg_linear(pa->spec, a, &out->lin);
 	}
-	else if (a->kind == SAGG_COUNT && (m = find_dim(cd, leaf, cls == SAGG_C_TEXT ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64)) >= 0)
+	else if (a->arg.jleaf == 0 && a->kind == SAGG_COUNT && (m = find_dim(cd, leaf, cls == SAGG_C_TEXT ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64)) >= 0)
 		*out = (AggBind) {ASRC_DIM, m, leaf};
 	else
 		return false;
 	return true;
+}
+
+static const char *
+map_member(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd)
+{
+	const char *name = NULL;
+	int			parent = -1;
+
+	if (pa->spec->nkeys != 0 || cd->ndims != 1 || cd->dim_kind[0] != SIFT_PDIM_DICT32)
+		return NULL;
+	for (int j = 0; j < pa->spec->naggs; j++)
+	{
+		const SiftAggCall *a = &pa->spec->agg[j];
+		const char *key;
+
+		if (a->kind == SAGG_COUNT_STAR)
+			continue;
+		if (a->arg.jmember == 0 || o->schema->cols[pa->agg_leaf[j]].parent < 0)
+			return NULL;
+		key = strVal(llast(sift_agg_member_path(pa->spec, a->arg.jmember)));
+		if (name != NULL && (strcmp(name, key) != 0 || parent != o->schema->cols[pa->agg_leaf[j]].parent))
+			return NULL;
+		name   = key;
+		parent = o->schema->cols[pa->agg_leaf[j]].parent;
+	}
+	return name;
 }
 
 /* How well the cube holds the statement: lower is better, -1 when it does not */
@@ -257,7 +297,9 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 	const SiftColSchema *schema = o->schema;
 	int			score = cd->ndims;
 
-	if (cd->flags & SIFT_PCUBE_ELEMENTS)
+	pb->member = NULL;
+	if ((cd->flags & SIFT_PCUBE_ELEMENTS) &&
+		((cd->flags & SIFT_PCUBE_LIST) || (pb->member = map_member(pa, o, cd)) == NULL))
 		return -1;
 	for (int i = 0; i < pa->spec->nkeys; i++)
 	{
@@ -755,6 +797,34 @@ fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o, cons
 	return true;
 }
 
+static bool
+fold_map(SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggGran *gran)
+{
+	const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
+	const SiftGranuleDict *dict = &pb->dict[0].d;
+	const size_t len = strlen(pb->member);
+	const SiftPreaggGroupHdr *match = NULL;
+	AggAcc	   *acc = palloc0(pa->spec->naggs * sizeof(AggAcc));
+
+	for (uint32 i = 0; i < gran->ncells; i++)
+	{
+		const SiftPreaggGroupHdr *g = sift_pag_group(cd, gran->cells, i);
+		const uint32 code = (uint32) g->keys[0];
+
+		if (g->dim_null_mask != 0)
+			return false;
+		if (dict->off[code + 1] - dict->off[code] == len && memcmp(dict->bytes + dict->off[code], pb->member, len) == 0)
+			match = g;
+	}
+	if (match != NULL && !cell_acc(pb, pa->spec, cd, match, acc))
+		return false;
+	for (int j = 0; j < pa->spec->naggs; j++)
+		if (pb->agg[j].src == ASRC_ROWS)
+			acc[j].n = o->gd->nrows;
+	sift_agg_group_merge_cells(pa->group, NULL, acc, 1);
+	return true;
+}
+
 static SiftGranuleView
 correction_view(const SiftF2GranOffer *o, const bool *want)
 {
@@ -807,7 +877,7 @@ patch_answerable(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOf
 		if (leaf_patched(o, o->preds[k].col))
 			return false;
 	for (int j = 0; j < pa->spec->naggs; j++)
-		if (leaf_patched(o, pa->agg_leaf[j]) && !repatchable(pb, j))
+		if (leaf_patched(o, pa->agg_leaf[j]) && (pa->spec->agg[j].arg.jleaf > 0 || !repatchable(pb, j)))
 			return false;
 	return true;
 }
@@ -888,13 +958,13 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		return false;
 	if (!pb->usable || !preds_answerable(pb, o) || !patch_answerable(pa, pb, o) || !sift_agg_preagg_rows_known(pa->vet, pa->vis, o) || (ndead = sift_preagg_dead_rows(o, dead)) < 0)
 		return false;
-	if (ndead > 0 && (pb->has_dist || pb->reads.float_sum != 0))
+	if (ndead > 0 && (pb->member != NULL || pb->has_dist || pb->reads.float_sum != 0))
 		return false;
 	MemoryContextReset(pa->gcx);
 	old = MemoryContextSwitchTo(pa->gcx);
 	sift_preagg_gran_read(o->rel, pb->pp, pb->cube, o->g, &gran);
 	if (gran.ncells > 0 && (ndead == 0 || correct_cells(pb, o, &gran, dead, ndead)) && (o->patch == NULL || repatch_cells(pa, pb, o, &gran, dead, ndead)))
-		done = fold_cells(pa, pb, o, &gran);
+		done = pb->member != NULL ? fold_map(pa, pb, o, &gran) : fold_cells(pa, pb, o, &gran);
 	MemoryContextSwitchTo(old);
 	if (done)
 	{

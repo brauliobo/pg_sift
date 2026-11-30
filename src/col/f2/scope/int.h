@@ -29,6 +29,7 @@ typedef struct SiftF2ScopeCfg
 	int			ring_leaf[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
 	int64		ring_unit[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
 	int			meas_leaf[SIFT_SCOPE_MEAS_CAP];
+	uint32		path_meas;
 	int			dim_leaf[SIFT_SCOPE_DIMS_CAP];
 } SiftF2ScopeCfg;
 
@@ -118,6 +119,7 @@ typedef struct SiftF2ScopeParts
 	SiftScopeCubeAcc all;
 	SiftScopeMonthTable months;
 	bool		cube_live;
+	uint32		path_meas;	/* the shredded measures this statement reads */
 	int			excl_leaf;		/* a query for the rows whose leaf is NULL: the leaf whose non-NULL rows leave the cubes; -1 for none */
 	SiftF2ScopeExcl xcache[SIFT_F2S_EXCL_SLOTS];
 	uint16	   *xscratch;		/* the dead and the non-NULL rows of a granule while the rows that leave are made: 3 * SIFT_GRANULE_ROWS */
@@ -206,6 +208,7 @@ extern void sift_f2s_parts_of_manifest(SiftF2ScopeParts *p, const SiftManifestRe
 extern bool sift_f2s_leaf_direct(SiftF2ScopeParts *p, int leaf);
 extern bool sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *sc, int leaf);
 extern bool sift_f2s_parts_exact(SiftF2ScopeParts *p);
+extern uint16 sift_f2s_stored_measures(const SiftF2ScopeCfg *sc, const SiftScopeMeta *meta);
 extern SiftScopeGranSource sift_f2s_source(SiftF2ScopeParts *p);
 extern SiftScopeEntity sift_f2s_entity(SiftF2ScopeParts *p);
 extern SiftPart *sift_f2s_slot_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);

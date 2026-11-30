@@ -14,6 +14,7 @@ typedef struct GoneCache
 	int			ord;
 	int			leaf;
 	SiftScopeSpan span;
+	uint32		path_meas;
 	uint64		used;
 	MemoryContext cx;
 	HTAB	   *cubes;
@@ -102,7 +103,7 @@ gone_cache_find(const SiftF2ScopeParts *p)
 		GoneCache  *c = &gone_cache[i];
 
 		if (c->used != 0 && RelFileLocatorEquals(c->locator, p->rel->rd_locator) && c->version == p->mr.version && c->gen == p->pair_gen &&
-			c->ord == p->sc->ord && c->leaf == p->excl_leaf && c->span.all == p->gone_span.all &&
+			c->ord == p->sc->ord && c->leaf == p->excl_leaf && c->path_meas == p->path_meas && c->span.all == p->gone_span.all &&
 			(c->span.all || (c->span.lo == p->gone_span.lo && c->span.hi == p->gone_span.hi)) && same_visibility(&c->snap, p->snap))
 			return c;
 	}
@@ -143,7 +144,7 @@ sift_f2s_gone_cache_put(const SiftF2ScopeParts *p, int64 key, const SiftScopeCub
 		saved.subxip = subbytes > 0 ? memcpy(MemoryContextAlloc(cx, subbytes), snap->subxip, subbytes) : NULL;
 		ctl = (HASHCTL) {.keysize = sizeof(int64),.entrysize = sizeof(GoneEntry),.hcxt = cx};
 		*c = (GoneCache) {.locator = p->rel->rd_locator,.version = p->mr.version,.gen = p->pair_gen,.snap = saved,
-			.ord = p->sc->ord,.leaf = p->excl_leaf,.span = p->gone_span,.cx = cx,
+			.ord = p->sc->ord,.leaf = p->excl_leaf,.span = p->gone_span,.path_meas = p->path_meas,.cx = cx,
 			.cubes = hash_create("sift scope exclusions", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT)};
 		c->used = sift_cache_tick();
 		sift_cache_adopt(cx);

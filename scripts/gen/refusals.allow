@@ -9,7 +9,7 @@ cost/card_est.c: mcv_find vals_ordered zone_decides # shape and cost predicates 
 cost/price.c: match_walker # a walker that counts the pattern and array matches of a qual for its price: false keeps walking, no arm of the planner is given up
 cost/range_join.c: range_conds # shape test of a selectivity estimate: false keeps the estimate of PostgreSQL, no arm of the planner is given up
 cost/read.c: param_keyed # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
-cube.c: agg_cubeable linear_of sift_agg_agg_linear sift_agg_key_cubeable sift_agg_linear_sum sift_agg_spec_cube_aggs sift_agg_spec_cubeable # shape tests of the statements a stored cube can answer: false is not this shape, and the scan reads the units as it always did
+cube.c: agg_cubeable linear_of sift_agg_agg_linear sift_agg_key_cubeable sift_agg_linear_sum spec_cube_aggs sift_agg_spec_cubeable # shape tests of the statements a stored cube can answer: false is not this shape, and the scan reads the units as it always did
 dictseen.c: sift_dictseen_batch # a dictionary above the limits is not taken and the caller reads its rows as strings
 dim_cache.c: dimcache_evict_one plain_scan sift_dimcache_find sift_dimcache_keep unstable_walker # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 dim_keys.c: foreign_walker keys_shape # shape tests of the plan a dimension is read with: false keeps its own plan, no arm of the planner is given up

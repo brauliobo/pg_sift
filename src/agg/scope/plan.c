@@ -42,6 +42,7 @@
 #include "agg/settings.h"
 #include "agg/vexpr.h"
 #include "core/catname.h"
+#include "col/api/rel.h"
 
 static Plan *scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 static void scope_refuse(const char *why, bool of_shape);
@@ -75,12 +76,38 @@ sift_agg_scope_opfamily(const ScopePlan *p, int col)
 }
 
 static int
-measure_of(const ScopePlan *p, const Var *v)
+measure_of(const ScopePlan *p, const Expr *arg)
 {
-	const int	col = sift_agg_scope_index_col(p, v);
+	int			col, path = 0;
+
+	if (IsA(arg, Var))
+		col = sift_agg_scope_index_col(p, (const Var *) arg);
+	else
+	{
+		SiftStoreSchema sch;
+		SiftAggCol	measure;
+		List	   *keys;
+		SiftAggRel	rel = {.relid = p->fact->relid,.reloid = p->spec.relid,.index = p->index,.ops = p->ops};
+
+		if (p->ops->jsonb == NULL || !p->ops->jsonb->exact_values)
+			return -1;
+		rel.int_casts = p->ops->jsonb->int_casts;
+		if (p->index != NULL)
+			rel.colrel = sift_col_rel(p->irel);
+		else if (p->ops->schema(p->spec.relid, true, &sch))
+			rel.table = &sch;
+		else
+			return -1;
+		if (!sift_agg_json_read(&rel, arg, &measure) && !sift_agg_json_map_member(&rel, arg, &measure, &keys))
+			return -1;
+		if ((sift_agg_rel_leaves(&rel)->cols[measure.jleaf - 1].store == SIFT_COLS_F8) != (measure.typid == FLOAT8OID))
+			return -1;
+		col  = measure.attno;
+		path = measure.jleaf;
+	}
 
 	for (int m = 0; col > 0 && m < p->layout.nmeas; m++)
-		if (p->layout.meas_col[m] == col)
+		if (p->layout.meas_col[m] == col && p->layout.meas_path[m] == path)
 			return m;
 	return -1;
 }
@@ -114,9 +141,9 @@ compile_agg(ScopePlan *p, Aggref *a)
 	if (g.kind != SAGG_COUNT_STAR)
 	{
 		arg = list_length(a->args) == 1 ? ((TargetEntry *) linitial(a->args))->expr : NULL;
-		if (arg == NULL || !IsA(arg, Var) || (m = measure_of(p, (const Var *) arg)) < 0)
+		if (arg == NULL || (m = measure_of(p, arg)) < 0)
 			return false;
-		g.arg = (SiftAggCol) {.attno = m,.typid = ((const Var *) arg)->vartype,.scale = p->layout.meas_scale[m]};
+		g.arg = (SiftAggCol) {.attno = m,.typid = exprType((const Node *) arg),.scale = p->layout.meas_scale[m]};
 		if (g.kind != SAGG_COUNT && !is_int(g.arg.typid) && g.arg.typid != NUMERICOID && !(g.arg.typid == FLOAT8OID && !sift_agg_exact_float))
 			return false;
 	}
