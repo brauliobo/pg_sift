@@ -25,6 +25,7 @@
 #include "agg/fuse/fuse.h"
 #include "agg/expr/pg.h"
 #include "agg/pipe.h"
+#include "agg/scope/scope.h"
 #include "agg/star/run.h"
 #include "agg/vexpr.h"
 #include "col/am.h"
@@ -78,6 +79,7 @@ struct SiftSrcFold
 	int			nfold;
 	FoldCol		col[SIFT_AGG_MAX_COLS];
 	SiftVec		vec[SIFT_AGG_MAX_COLS];
+	const SiftVec *scope_member;
 	SiftVec   **keyvec;
 	SiftVec   **argvec;
 	SiftVec   **fact;
@@ -404,7 +406,7 @@ sift_srcfold_new(const SiftSrcFoldArgs *a, MemoryContext cx)
 	f->a = *a;
 	f->cx = cx;
 	setup_quals(f);
-	f->count_only = a->emit == NULL && spec->rows == false && spec->ext == NULL && spec->vqual == NIL && f->residual == NIL && sift_agg_spec_count_only(spec);
+	f->count_only = spec->scope_weights == NULL && a->emit == NULL && spec->rows == false && spec->ext == NULL && spec->vqual == NIL && f->residual == NIL && sift_agg_spec_count_only(spec);
 	f->keyvec = palloc0(Max(spec->nkeys, 1) * sizeof(SiftVec *));
 	f->argvec = palloc0(Max(nvec, 1) * sizeof(SiftVec *));
 	if (!f->count_only)
@@ -429,6 +431,8 @@ sift_srcfold_new(const SiftSrcFoldArgs *a, MemoryContext cx)
 		for (int i = 0; spec->ext != NULL && i < spec->ext->nrcol; i++)
 			if (spec->ext->rcol[i].src == SAGG_SRC_ATTR && spec->ext->rcol[i].derive == 0)
 				col_for(f, spec->ext->rcol[i], false, 0);
+		if (spec->scope_weights != NULL)
+			f->scope_member = vec_for(f, spec->scope_weights->col, false);
 		setup_derived(f);
 		setup_bq(f);
 		setup_pgexprs(f);
@@ -689,6 +693,8 @@ sift_srcfold_batch(SiftSrcFold *f, const SiftAggBatch *b)
 			fill_tids(f, b->n);
 		sift_agg_pipe_run(f->pipe, f->fact, bs);
 	}
+	else if (f->scope_member != NULL)
+		sift_agg_scope_fold(f->a.spec->scope_weights, f->scope_member, f->a.group, bs, f->keyvec, f->argvec);
 	else
 		sift_agg_group_update(f->a.group, bs, f->keyvec, f->argvec);
 }

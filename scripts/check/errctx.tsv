@@ -25,6 +25,7 @@ src/col/granule/promo.c	src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/granule/promo_prefix.c	src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/granule/tid.c	src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/granule/vec.c	src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/f2/cube/ring_io.c	-
 src/col/f2/l0/slab.c	src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/granule/filter.c	src/col/f2/scan/fetch.c
 src/col/granule/cfilt/str_simd.c	src/col/f2/scan/fetch.c

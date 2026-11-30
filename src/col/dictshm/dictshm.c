@@ -30,6 +30,7 @@
 #include "utils/memutils.h"
 
 #include "agg/stats.h"
+#include "core/cachebudget.h"
 #include "core/cmp.h"
 #include "core/shm/budget.h"
 #include "col/dictshm/dictshm.h"
@@ -310,9 +311,11 @@ unpin_all(int code, Datum arg)
 
 /* The dictionary of the record rec (its header h, its layout l), read in place: its arrays are those of the ring */
 static SiftCDict *
-dict_in_place(MemoryContext parent, const char *rec, const DshmHdr *h, const Layout *l, uint32 asks, uint64 orows)
+dict_in_place(MemoryContext parent, const char *rec, const DshmHdr *h, const Layout *l, uint32 asks, uint64 orows, bool cached)
 {
-	SiftCDict  *d = sift_cdict_create(AllocSetContextCreate(parent, "sift shared dictionary", ALLOCSET_SMALL_SIZES));
+	MemoryContext cx = cached ? sift_cache_create_context_in(parent, "sift cache shared dictionary") :
+		AllocSetContextCreate(parent, "sift shared dictionary", ALLOCSET_SMALL_SIZES);
+	SiftCDict  *d = sift_cdict_create(cx);
 
 	pfree(d->off);
 	pfree(d->bytes);
@@ -338,8 +341,8 @@ dict_in_place(MemoryContext parent, const char *rec, const DshmHdr *h, const Lay
 	return d;
 }
 
-SiftCDict *
-sift_dictshm_read(const DictKey *k, MemoryContext parent)
+static SiftCDict *
+read_dict(const DictKey *k, MemoryContext parent, bool cached)
 {
 	Dshm	   *s = dshm_get();
 	DshmEnt    *b;
@@ -403,7 +406,7 @@ sift_dictshm_read(const DictKey *k, MemoryContext parent)
 		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "dictshm_read") != NULL)
 			ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("sift test: the shared dictionary cannot be read in place (dictshm_read)")));	/* check-errors: allow */
 #endif
-		d = dict_in_place(parent, rec, &h, &l, asks, orows);
+		d = dict_in_place(parent, rec, &h, &l, asks, orows, cached);
 		p = MemoryContextAlloc(d->mcxt, sizeof(ShmPin));
 	}
 	PG_CATCH();
@@ -419,6 +422,18 @@ sift_dictshm_read(const DictKey *k, MemoryContext parent)
 	dlist_push_head(&pins, &p->node);
 	MemoryContextRegisterResetCallback(d->mcxt, &p->cb);
 	return d;
+}
+
+SiftCDict *
+sift_dictshm_read(const DictKey *k, MemoryContext parent)
+{
+	return read_dict(k, parent, false);
+}
+
+SiftCDict *
+sift_dictshm_read_cached(const DictKey *k, MemoryContext parent)
+{
+	return read_dict(k, parent, true);
 }
 
 /* The first place of the index that ends after at: the places that a record at [at, at + len) covers follow it while they begin before at + len */

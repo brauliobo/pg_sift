@@ -225,15 +225,21 @@ compile_fact_qual(ScopePlan *p, Expr *clause)
 }
 
 static bool
+null_predicate(const Node *n)
+{
+	return IsA(n, NullTest) && ((const NullTest *) n)->nulltesttype == IS_NULL && !((const NullTest *) n)->argisrow && IsA(((const NullTest *) n)->arg, Var);
+}
+
+static bool
 compile_fact_quals(ScopePlan *p)
 {
 	if (!agg_rel_security_ok(p->root, p->fact))
 		return false;
 	foreach_node(RestrictInfo, ri, p->fact->baserestrictinfo)
-		if (ri->pseudoconstant || !compile_fact_qual(p, ri->clause))
+		if (ri->pseudoconstant || ((p->index == NULL || !list_member(p->index->indpred, ri->clause)) && !compile_fact_qual(p, ri->clause)))
 			return false;
 	p->spec.ranged = p->lo_expr != NULL || p->hi_expr != NULL;
-	return !p->spec.ranged || (p->lo_expr != NULL && p->hi_expr != NULL) || p->spec.by_month;
+	return !p->spec.ranged || p->lo_expr != NULL || p->spec.by_month;
 }
 
 /* date_trunc('month', time leaf): the leaf a timestamp or a timestamptz, or a date the way PostgreSQL casts it to one of them */
@@ -243,14 +249,20 @@ month_group(ScopePlan *p, Node *g)
 	const FuncExpr *fe = IsA(g, FuncExpr) ? (const FuncExpr *) g : NULL;
 	const Node *arg;
 	const Const *unit;
+	const Const *zone;
+	const int nargs = fe == NULL ? 0 : list_length(fe->args);
 
 	if (fe == NULL || p->layout.time_col == 0 || p->month_expr != NULL || get_func_namespace(fe->funcid) != PG_CATALOG_NAMESPACE || strcmp(sift_func_name(fe->funcid), "date_trunc") != 0 ||
-		list_length(fe->args) != 2 || (fe->funcresulttype != TIMESTAMPTZOID && fe->funcresulttype != TIMESTAMPOID))
+		(nargs != 2 && nargs != 3) || (fe->funcresulttype != TIMESTAMPTZOID && fe->funcresulttype != TIMESTAMPOID))
 		return false;
 	unit = linitial(fe->args);
 	arg = lsecond(fe->args);
-	if (!IsA(unit, Const) || unit->constisnull || strcmp(TextDatumGetCString(unit->constvalue), "month") != 0)
+	if (!IsA(unit, Const) || unit->constisnull || pg_strcasecmp(TextDatumGetCString(unit->constvalue), "month") != 0)
 		return false;
+	zone = nargs == 3 ? lthird(fe->args) : NULL;
+	if (nargs == 3 && (!IsA(zone, Const) || zone->constisnull || pg_strcasecmp(TextDatumGetCString(zone->constvalue), "UTC") != 0))
+		return false;
+	p->spec.month_utc = nargs == 3 && IsA(arg, Var);
 	if (IsA(arg, FuncExpr) && (((FuncExpr *) arg)->funcid == F_TIMESTAMP_DATE || ((FuncExpr *) arg)->funcid == F_TIMESTAMPTZ_DATE))
 		arg = linitial(((FuncExpr *) arg)->args);
 	if (!IsA(arg, Var) || sift_agg_scope_index_col(p, (Var *) arg) != p->layout.time_col || !time_type_ok(((Var *) arg)->vartype))
@@ -445,8 +457,11 @@ index_usable(ScopePlan *p, const IndexOptInfo *ix)
 	Relation	irel;
 	bool		ok;
 
-	if (ix->indpred != NIL || ix->hypothetical || !sift_store_ops_may_own(ix->relam, false) || (p->ops = sift_store_ops_for_oid(ix->indexoid, false)) == NULL || p->ops->scope != p->scope)
+	if ((ix->indpred != NIL && !ix->predOK) || ix->hypothetical || !sift_store_ops_may_own(ix->relam, false) || (p->ops = sift_store_ops_for_oid(ix->indexoid, false)) == NULL || p->ops->scope != p->scope)
 		return false;
+	foreach_ptr(Node, pred, ix->indpred)
+		if (!null_predicate(pred))
+			return false;
 	irel = index_open(ix->indexoid, AccessShareLock);
 	ok = p->scope->readable(irel);
 	index_close(irel, NoLock);
@@ -465,12 +480,12 @@ scope_exprs(const ScopePlan *p)
 		l = lappend(l, p->lo_expr);
 	if (p->hi_expr != NULL)
 		l = lappend(l, p->hi_expr);
+	if (p->spec.topk && p->spec.limit == 0)
+		l = lappend(l, p->root->parse->limitCount);
 	if (p->spec.scan)
 		sift_agg_collect_params((Node *) p->scan_spec.vqual, &l);
 	return l;
 }
-
-#define SCOPE_TOPK_MAX	1000
 
 /* A read of the summary reads two pages of the relation, as cold as a scan of it finds them (agg/cost/model.h), and a record for each of the rows it leaves (a cube of a key or a month, a row of a ring) */
 static void
@@ -481,15 +496,25 @@ summary_price(const ScopePlan *p, double rows, Path *path)
 }
 
 static bool
+topk_limit_param(Node *limit)
+{
+	Node	   *bare = limit == NULL ? NULL : strip_implicit_coercions(limit);
+
+	return bare != NULL && IsA(bare, Param) && ((const Param *) bare)->paramkind == PARAM_EXTERN;
+}
+
+static bool
 topk_shape_ok(PlannerInfo *root, RelOptInfo *input_rel)
 {
 	const Query *q = root->parse;
 	const bool	plain = !q->hasAggs && q->groupClause == NIL && q->groupingSets == NIL && !q->hasWindowFuncs && !q->hasDistinctOn && q->distinctClause == NIL && !q->hasTargetSRFs;
-	const bool	limited = q->limitCount != NULL && IsA(q->limitCount, Const) && (q->limitOffset == NULL || IsA(q->limitOffset, Const)) && q->limitOption == LIMIT_OPTION_COUNT &&
-		(list_length(q->sortClause) == 1 || list_length(q->sortClause) == 2);
+	const bool	fixed = q->limitCount != NULL && IsA(q->limitCount, Const) && (q->limitOffset == NULL || IsA(q->limitOffset, Const)) &&
+		root->limit_tuples >= 1 && root->limit_tuples <= SCOPE_TOPK_MAX;
+	const bool	parameter = topk_limit_param(q->limitCount) && q->limitOffset == NULL;
+	const bool	limited = (fixed || parameter) && q->limitOption == LIMIT_OPTION_COUNT && (list_length(q->sortClause) == 1 || list_length(q->sortClause) == 2);
 
-	return sift_enable_agg && q->commandType == CMD_SELECT && plain && limited && !q->hasRowSecurity && root->qual_security_level == 0 && root->rowMarks == NIL && root->limit_tuples >= 1 &&
-		root->limit_tuples <= SCOPE_TOPK_MAX && list_length(root->join_info_list) <= 1 && bms_num_members(input_rel->relids) == 2;
+	return sift_enable_agg && q->commandType == CMD_SELECT && plain && limited && !q->hasRowSecurity && root->qual_security_level == 0 && root->rowMarks == NIL &&
+		list_length(root->join_info_list) <= 1 && bms_num_members(input_rel->relids) == 2;
 }
 
 /* ORDER BY leaf DESC of a leaf of the index that can be a ring, and whether the ring (NULLS LAST) serves the way the statement puts the NULLs */
@@ -583,7 +608,7 @@ compile_topk(ScopePlan *p, const PathTarget *target)
 	}
 	relation_close(p->irel, NoLock);
 	p->spec.topk = ok;
-	p->spec.limit = (int) p->root->limit_tuples;
+	p->spec.limit = topk_limit_param(p->root->parse->limitCount) ? 0 : (int) p->root->limit_tuples;
 	p->spec.ncols = p->scan_spec.nkeys;
 	return ok;
 }
@@ -637,8 +662,8 @@ sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptIn
 			cp->path.pathtype = T_CustomScan;
 			cp->path.parent = out;
 			cp->path.pathtarget = target;
-			cp->path.rows = root->limit_tuples;
-			summary_price(&p, root->limit_tuples, &cp->path);
+			cp->path.rows = p.spec.limit > 0 ? p.spec.limit : join->rows;
+			summary_price(&p, Min(cp->path.rows, SCOPE_TOPK_MAX), &cp->path);
 			cp->path.pathkeys = root->sort_pathkeys;
 			cp->methods = &sift_agg_scope_path_methods;
 			p.spec.once = p.once;
@@ -665,7 +690,7 @@ sift_agg_scope_spec_pack(const ScopeSpec *s)
 	ints = lappend_int(ints, s->is_table);
 	ints = list_concat(ints, list_make2_int(s->scan, s->member_col));
 	ints = list_concat(ints, list_make5_int(s->topk, s->ring_col, s->nulls_first, s->leaf_not_null, s->limit));
-	ints = list_concat(ints, list_make4_int(s->key_array, s->tie_col, s->tie_desc, s->once));
+	ints = list_concat(ints, list_make5_int(s->key_array, s->tie_col, s->tie_desc, s->once, s->month_utc));
 	for (int i = 0; i < s->ncols; i++)
 		ints = lappend_int(ints, s->col[i]);
 	for (int j = 0; j < s->naggs; j++)
@@ -677,7 +702,7 @@ ScopeSpec *
 sift_agg_scope_spec_unpack(const List *ints)
 {
 	ScopeSpec  *s = palloc0(sizeof(ScopeSpec));
-	int			at = 27;
+	int			at = 28;
 
 	s->relid = (Oid) list_nth_int(ints, 0);
 	s->ord = list_nth_int(ints, 1);
@@ -706,6 +731,7 @@ sift_agg_scope_spec_unpack(const List *ints)
 	s->tie_col = list_nth_int(ints, 24);
 	s->tie_desc = list_nth_int(ints, 25);
 	s->once = list_nth_int(ints, 26);
+	s->month_utc = list_nth_int(ints, 27);
 	for (int i = 0; i < s->ncols; i++)
 		s->col[i] = list_nth_int(ints, at++);
 	s->agg = palloc(Max(s->naggs, 1) * sizeof(SiftAggCall));

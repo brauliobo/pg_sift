@@ -27,6 +27,7 @@ extern SiftKeyMap *sift_f2s_mem_map(const SiftF2Mem *mem);
 extern bool sift_f2s_mem_transient(const SiftF2Mem *mem);
 
 /* The code of a member value; false: no pair has it, now or when the summary was made */
+extern const char *sift_f2s_mem_bytes(SiftF2Mem *mem, int64 code, uint32 *len);
 extern bool sift_f2s_mem_code(const SiftF2Mem *mem, const char *s, uint32 len, int64 *code);
 
 /* The members of the rows of a granule as their codes, the rows at[0..n) or all of its n rows; a row of no member (NULL, or no pair has it) is flagged in *nulls */

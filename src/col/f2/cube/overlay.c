@@ -197,16 +197,29 @@ nodes_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeShape shap
 	return ok;
 }
 
-/* No part has a deletion vector or a pending delete: the cubes of the summary count every row they say */
 static bool
-parts_clean(const SiftScopeMeta *m, const SiftScopeEntity *e)
+parts_clean(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeEntity *e)
 {
-	for (uint32 p = 0; p < m->hdr.nparts; p++)
-	{
-		uint64		gen = sift_scope_part_at(m, p, &(SiftScopePartMapEntry) {0})->part_gen;
+	uint64		prev = 0;
 
-		if (gen != 0 && e->part_dirty(e->arg, gen))
-			return false;
+	for (uint32 j = 0; j < r->l1_count; j++)
+	{
+		const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + j, &(SiftScopeL1Node) {0});
+		SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
+		const uint32 n = sift_scope_node_refs(m, nd, refs);
+
+		for (uint32 i = 0; i < n; i++)
+		{
+			uint64		gen;
+			uint32		id;
+
+			if (sift_scope_gidx_part(m, refs[i].global_granule_idx, &gen, &id) && gen != prev)
+			{
+				if (e->part_dirty(e->arg, gen))
+					return false;
+				prev = gen;
+			}
+		}
 	}
 	return true;
 }
@@ -230,7 +243,7 @@ sift_scope_overlay_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, Si
 		sift_scube_free(out);
 		return false;
 	}
-	if (ed->exact && nedit <= SIFT_SCOPE_PATCH_MEMBERS && (r == NULL || parts_clean(m, e)))
+	if (ed->exact && nedit <= SIFT_SCOPE_PATCH_MEMBERS && (r == NULL || parts_clean(m, r, e)))
 	{
 		have = r != NULL && sift_scope_key_cube(m, r, q->month, out);
 		if (!have)

@@ -33,6 +33,19 @@ BEGIN
 	RETURN (CASE WHEN plan ~ 'Custom Scan \(Sift Scope (Scan|Summary)\)' THEN 'node ' ELSE 'normal ' END) || read || ' ' || scans;
 END $$;
 
+SET plan_cache_mode = force_generic_plan;
+PREPARE scope_limit(bigint) AS
+	SELECT e.id FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id
+	WHERE ep.parent_id = 1 ORDER BY e.updated_at DESC LIMIT $1;
+SELECT probe('EXECUTE scope_limit(5)');
+SELECT probe('EXECUTE scope_limit(NULL)'), probe('EXECUTE scope_limit(1001)');
+EXECUTE scope_limit(2);
+DEALLOCATE scope_limit;
+RESET plan_cache_mode;
+
+SELECT probe(format('SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = ANY (%L::int[])',
+	ARRAY(SELECT generate_series(1, 300))));
+
 CREATE FUNCTION topk_check(parent int, filt text, ord text, dir text, lim int) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
 	q text; a text; b text; bad int; seen text;
@@ -132,6 +145,10 @@ INSERT INTO events_t SELECT i, 1 + i % 400, timestamptz '2026-01-01' + i * inter
 CREATE INDEX events_t_s ON events_t USING sift_col (id, entity_id, ts, flag, f4, f8, d, label, amt, big, small)
 	WITH (scope = 'parent_id: entity_id -> entity_parents(entity_id, parent_id)', track_changes = 'ctid');
 VACUUM ANALYZE events_t;
+SET TimeZone = 'America/New_York';
+SELECT probe($$SELECT date_trunc('MONTH', t.ts, 'UTC'), count(*) FROM events_t t JOIN entity_parents ep ON ep.entity_id = t.entity_id
+	WHERE ep.parent_id = 1 GROUP BY 1$$);
+RESET TimeZone;
 CREATE FUNCTION typed_check(parent int, ord text, dir text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE q text; a text; b text; seen text;
 BEGIN
@@ -145,6 +162,19 @@ BEGIN
 	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || seen;
 END $$;
 SELECT ord, dir, typed_check(2, ord, dir) FROM unnest(ARRAY['ts', 'id', 'big']) ord, unnest(ARRAY['DESC', 'DESC NULLS LAST']) dir ORDER BY 1, 2;
+
+ALTER TABLE events_t ALTER COLUMN ts DROP NOT NULL;
+SELECT typed_check(2, 'ts', 'DESC');
+INSERT INTO events_t (id, entity_id) VALUES (6001, 1);
+SELECT typed_check(2, 'ts', 'DESC');
+
+DROP INDEX events_s;
+CREATE INDEX events_live_s ON events USING sift_col (id, entity_id, updated_at)
+	WITH (scope = 'parent_id: entity_id -> entity_parents(entity_id, parent_id)', track_changes = 'ctid') WHERE deleted_at IS NULL;
+VACUUM ANALYZE events;
+SELECT probe($$SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id
+	WHERE ep.parent_id = 1 AND e.deleted_at IS NULL$$);
+SELECT probe($$SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1$$);
 
 DROP FUNCTION typed_check(int, text, text);
 DROP TABLE events_t;

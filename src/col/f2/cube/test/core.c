@@ -596,6 +596,18 @@ scenario_lookup(TCheck *t)
 	tw_open(t, &obj, &m);
 	with_rows = tw_check_meta(t, &w, &m, tpm, "lookup");
 	TCHK(t, m.keydir.len == (uint64) (m.hdr.nkeys + 255) / 256 * 8 && m.hdr.nkeys > 256, "the key directory has a fence for every 256 keys: %llu bytes", (unsigned long long) m.keydir.len);
+	TCHK(t, m.topk.p == NULL && m.topk.read != NULL, "rings are read by key block");
+	for (uint32 i = m.hdr.nkeys; i > 0; i -= Min(i, SIFT_SCOPE_KEY_BLOCK))
+	{
+		const SiftScopeL2Root *r = sift_scope_root_at(&m, i - 1, &(SiftScopeL2Root) {0});
+		SiftScopeNewest ring[SIFT_SCOPE_TOPK_CAP], truth[SIFT_SCOPE_TOPK_CAP];
+		const uint32 expected = tw_truth_newest(&w, tpm, r->scope_key, SIFT_SCOPE_TOPK_CAP, truth);
+		const uint32 found = sift_scope_topk_get(&m, r, ring);
+
+		TCHK(t, found == expected, "key block ring count");
+		for (uint32 j = 0; j < Min(found, expected); j++)
+			TCHK(t, ring[j].time == truth[j].time && ring[j].gidx == truth[j].gidx && ring[j].row_ord == truth[j].row_ord, "key block ring entry %u", j);
+	}
 	for (int64 key = 90; key < 100 + 7 * 700 + 20; key++)
 	{
 		const SiftScopeL2Root *r = sift_scope_l2_find(&m, key, &(SiftScopeL2Root) {0});

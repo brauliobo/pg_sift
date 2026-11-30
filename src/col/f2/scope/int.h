@@ -44,7 +44,7 @@ typedef struct SiftF2ScopeSlot
 	struct SiftF2ColMap *map;	/* a sift_table: the chunks of the part as the leaves of the store have them, NULL when the part has the schema of the store */
 	bool		map_read;
 	SiftGranuleDesc *gdir;
-	SiftZone   *zones;
+	SiftZone  **zones;
 	SiftDv	   *dv;
 	bool		dv_read;
 	const SiftPendDelIndex *px;	/* the pending deletes of its partition that the snapshot sees, NULL: none */

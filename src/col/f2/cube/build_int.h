@@ -25,6 +25,7 @@ typedef struct KeyAcc
 	SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
 	uint16		nrefs;
 	bool		impure;
+	bool		has_null_time;
 	bool		members_unknown;	/* a clustered granule: its members are not listed, so the node keeps a range only */
 	int64		mlo,
 				mhi;

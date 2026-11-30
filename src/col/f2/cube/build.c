@@ -267,6 +267,7 @@ write_l1_node(SiftScopeBuild *b, KeyAcc *k)
 	d->all_cube_len = p->len - d->all_cube_off;
 	sift_smonth_sort(&k->l1_months);
 	d->nmonths = k->l1_months.n;
+	k->has_null_time |= b->spec.time_leaf >= 0 && !sift_scope_months_cover(&k->l1_months, d->row_count);
 	if (d->nmonths > 0)
 	{
 		SiftScopeMonthCell *cells = palloc(sizeof(*cells) * d->nmonths);
@@ -770,6 +771,8 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 		r->root.scope_key = k->scope_key;
 		r->root.member_count = (uint32) Min(k->member_total, UINT32_MAX);
 		r->root.key_epoch = b->spec.meta_epoch;
+		if (has_time(b))
+			r->root.flags |= SIFT_L2_NULL_TIME_KNOWN | (k->has_null_time ? SIFT_L2_HAS_NULL_TIME : 0);
 		if (r->nnodes == 1)
 		{
 			const SiftScopeL1Node *only = &r->nodes[0].node;

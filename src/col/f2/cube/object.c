@@ -146,6 +146,16 @@ sift_put_refs(StringInfo out, const SiftScopeGranRef *refs, uint32 n)
 	}
 }
 
+bool
+sift_scope_months_cover(const SiftScopeMonthTable *months, uint64 rows)
+{
+	uint64		in_months = 0;
+
+	for (uint32 i = 0; i < months->n; i++)
+		in_months += months->e[i].cube.row_count;
+	return in_months == rows;
+}
+
 /* The level-2 block of a key: its all-time cube, the cubes of its months, their directory */
 void
 sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months)
@@ -175,20 +185,6 @@ sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all
 }
 
 /* The rings of a record that came from an object of the other width, written in the width of this one */
-static void
-put_ring_as(StringInfo out, const SiftKeyRec *rec, bool wide, uint32 nrings)
-{
-	for (uint32 r = 0; r < nrings; r++)
-	{
-		SiftScopeNewest e[SIFT_SCOPE_TOPK_CAP];
-		SiftTopKHeap h = {.n = sift_ring_count(&rec->root, r),.e = e};
-		if (rec->from != NULL)
-			h.n = sift_scope_topk_get_ring(rec->from, &rec->root, r, h.e);
-		else
-			sift_topk_read(rec->topk + sift_ring_start(&rec->root, r, rec->topk_wide), h.n, rec->topk_wide, h.e);
-		(void) sift_topk_write(&h, wide, out);
-	}
-}
 
 static uint64
 begin_section(StringInfo out, SiftScopeSecEntry *dir, uint32 *nsec, uint16 tag)
@@ -204,33 +200,6 @@ end_section(StringInfo out, SiftScopeSecEntry *dir, uint32 *nsec, uint64 start)
 	dir[(*nsec)++].len = out->len - start;
 }
 
-/* Ends the ring section, stored as a raw length and one LZ4 block of its bytes when that is at least SIFT_SCOPE_TOPK_LZ4_MIN_PCT smaller */
-static void
-end_topk_section(StringInfo out, SiftScopeSecEntry *dir, uint32 *nsec, uint64 start)
-{
-	uint64		raw_len = out->len - start;
-	uint32		raw32 = (uint32) raw_len;
-	char	   *packed;
-	Size		cap,
-				clen = 0;
-
-	SIFT_INVARIANT(raw_len <= UINT32_MAX, "scope object: the rings take %llu bytes", (unsigned long long) raw_len);
-	if (raw_len > 0 && raw_len <= 64 * 1024 && sift_scope_inner_lz4())
-	{
-		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, raw_len);
-		packed = palloc(cap);
-		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, out->data + start, raw_len, packed, cap);
-		if (clen > 0 && (clen + sizeof(raw32)) * 100 <= raw_len * (100 - SIFT_SCOPE_TOPK_LZ4_MIN_PCT))
-		{
-			out->len = start;
-			appendBinaryStringInfo(out, (char *) &raw32, sizeof(raw32));
-			appendBinaryStringInfo(out, packed, clen);
-			dir[*nsec].flags |= SIFT_SEC_LZ4;
-		}
-		pfree(packed);
-	}
-	end_section(out, dir, nsec, start);
-}
 
 void
 sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
@@ -320,23 +289,8 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 	end_section(out, dir, &nsec, s);
 
 	s = begin_section(out, dir, &nsec, SEC_SCOPE_TOPK);
-	for (uint32 i = 0; i < nrecs; i++)
-		if (recs[i].root.flags & SIFT_L2_HAS_TOPK)
-		{
-			uint32		bytes = sift_rings_bytes(&recs[i].root, nrings, wide);
-
-			SIFT_INVARIANT(out->len - s + bytes <= UINT32_MAX, "scope object: the rings of %u keys do not fit a 32-bit offset", i + 1);
-			uint32		off = out->len - s;
-
-			if (recs[i].topk_wide != wide)
-				put_ring_as(out, &recs[i], wide, nrings);
-			else if (recs[i].from != NULL)
-				sift_scope_bytes_append(out, &recs[i].from->topk, recs[i].root.topk_off, bytes);
-			else
-				appendBinaryStringInfo(out, recs[i].topk, bytes);
-			recs[i].root.topk_off = off;
-		}
-	end_topk_section(out, dir, &nsec, s);
+	dir[nsec].flags = sift_scope_topk_write(out, s, recs, nrecs, nrings, wide);
+	end_section(out, dir, &nsec, s);
 
 	s = begin_section(out, dir, &nsec, SEC_SCOPE_MONTHMAP);
 	for (uint32 i = 0; i < nrecs; i++)
@@ -393,7 +347,7 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 	end_section(out, dir, &nsec, s);
 
 	s = begin_section(out, dir, &nsec, SEC_SCOPE_KEYDIR);
-	for (uint32 i = 0; i < nrecs; i += 256)
+	for (uint32 i = 0; i < nrecs; i += SIFT_SCOPE_KEY_BLOCK)
 		appendBinaryStringInfo(out, (char *) &recs[i].root.scope_key, sizeof(int64));
 	end_section(out, dir, &nsec, s);
 
@@ -542,6 +496,8 @@ sift_scope_meta_close(SiftScopeMeta *m)
 {
 	if (m->owner != NULL)
 		MemoryContextDelete(m->owner);
+	else if (m->topk_cx != NULL && m->topk.read == sift_scope_topk_read_blocks)
+		MemoryContextDelete(m->topk_cx);
 	else if (m->topk_raw != NULL)
 		pfree(m->topk_raw);
 	m->owner = NULL;
@@ -586,7 +542,7 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	uint32		cnt;
 	uint64		pool,
 				off;
-	bool		lz4 = false;
+	uint32		topk_flags = 0;
 
 	memset(m, 0, sizeof(*m));
 	if (len < sizeof(tr))
@@ -635,22 +591,28 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	m->roots_off = off;
 	if (m->l2.p != NULL)
 		m->roots = (const SiftScopeL2Root *) (m->l2.p + off);
-	if (m->keydir.len != (uint64) ((m->hdr.nkeys + 255) / 256) * sizeof(int64))
+	if (m->keydir.len != (uint64) ((m->hdr.nkeys + SIFT_SCOPE_KEY_BLOCK - 1) / SIFT_SCOPE_KEY_BLOCK) * sizeof(int64))
 		return false;
 	for (uint32 i = 0; i < tr.nsec; i++)
 	{
-		if (dir[i].flags & ~(dir[i].tag == SEC_SCOPE_TOPK ? SIFT_SEC_LZ4 : 0U))
+		if (dir[i].tag == SEC_SCOPE_TOPK)
+			topk_flags = dir[i].flags;
+		else if (dir[i].flags != 0)
 			return false;
-		lz4 |= dir[i].tag == SEC_SCOPE_TOPK && (dir[i].flags & SIFT_SEC_LZ4);
 	}
-	if (lz4 && (flags & SIFT_SMETA_OPEN_LAZY_TOPK))
+	if (topk_flags == SIFT_SEC_TOPK_BLOCKS)
+		return sift_scope_topk_open_blocks(m);
+	if (topk_flags != 0 && topk_flags != SIFT_SEC_LZ4)
+		return false;
+
+	if (topk_flags == SIFT_SEC_LZ4 && (flags & SIFT_SMETA_OPEN_LAZY_TOPK))
 	{
 		m->topk_stored = m->topk.len;
 		m->topk_cx = CurrentMemoryContext;
 		m->topk_packed = true;
 		return true;
 	}
-	return topk_unpack(m, lz4);
+	return topk_unpack(m, topk_flags == SIFT_SEC_LZ4);
 }
 
 const SiftScopeL2Root *
@@ -675,8 +637,8 @@ sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out
 	if (lo == 0)
 		return NULL;
 	f = lo - 1;
-	lo = f * 256;
-	hi = Min(m->hdr.nkeys, lo + 256);
+	lo = f * SIFT_SCOPE_KEY_BLOCK;
+	hi = Min(m->hdr.nkeys, lo + SIFT_SCOPE_KEY_BLOCK);
 	while (lo < hi)
 	{
 		uint32		mid = lo + (hi - lo) / 2;

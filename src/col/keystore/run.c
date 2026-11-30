@@ -28,6 +28,7 @@
 #include "utils/syscache.h"
 
 #include "col/codec/codec.h"
+#include "col/dictshm/dictshm.h"
 #include "col/v1/enc/enc.h"
 #include "col/v1/seg/seg.h"
 #include "col/v1/seg/int.h"
@@ -143,24 +144,50 @@ load_run(SiftKeyStore *ks, const SiftSegEntry *e)
 	SiftExtent *ext = palloc(SIFT_MAX_EXTENTS * sizeof(SiftExtent));
 	int			next = seg_extents(ks->rel, e, ext);
 	SiftStreamReader sr;
-	char	   *scratch = MemoryContextAllocHuge(CurrentMemoryContext, Max(e->bytes, 1));
-	const VRunHead *head;
+	VRunHead	head, scratch_head;
+	DictKey		key;
 	SiftCDict  *run;
-	Size		used;
 
-	if (e->bytes < sizeof(VRunHead))
+	if (e->bytes < sizeof(head))
 		ks_corrupt(ks->rel, "a run is shorter than its header");
-	sift_cache_room(e->bytes);
 	sift_sr_init(&sr, ks->rel, ext, next, e->gen);
-	head = sift_sr_get(&sr, 0, e->bytes, scratch);
-	if (head->magic != VRUN_MAGIC || head->epoch != v->key.epoch || head->base != e->sum_dl || head->n != e->ndocs)
-		ks_corrupt(ks->rel, "a run does not match its directory entry");
-	run = sift_cdict_parse(v->cx, (const char *) head + sizeof(VRunHead), e->bytes - sizeof(VRunHead), &used);
-	if (run == NULL || run->n != head->n)
-		ks_corrupt(ks->rel, "a run does not parse");
-	kview_add(v, v->total, head->base, run);
+	memcpy(&head, sift_sr_get(&sr, 0, sizeof(head), (char *) &scratch_head), sizeof(head));
 	sift_sr_release(&sr);
-	pfree(scratch);
+	if (head.magic != VRUN_MAGIC || head.epoch != v->key.epoch || head.base != e->sum_dl || head.n != e->ndocs)
+		ks_corrupt(ks->rel, "a run does not match its directory entry");
+
+	memset(&key, 0, sizeof(key));
+	key.rel = ks->rel->rd_locator;
+	key.header_blk = e->header_blk;
+	key.gen = e->gen;
+	key.ndocs = e->ndocs;
+	key.col = -1;
+	key.unit = UINT32_MAX;
+	run = sift_dictshm_read_cached(&key, v->cx);
+	if (run == NULL)
+	{
+		const Size bytes = e->bytes - sizeof(head);
+		char	   *scratch = MemoryContextAllocHuge(CurrentMemoryContext, Max(bytes, 1));
+		const char *data = sift_sr_get(&sr, sizeof(head), bytes, scratch);
+		MemoryContext cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope key store run");
+		Size		used;
+		SiftCDict  *shared;
+
+		sift_cache_room(e->bytes);
+		run = sift_cdict_parse(cx, data, bytes, &used);
+		sift_sr_release(&sr);
+		if (run == NULL || run->n != head.n)
+			ks_corrupt(ks->rel, "a run does not parse");
+		if (sift_dictshm_write(&key, run) && (shared = sift_dictshm_read_cached(&key, v->cx)) != NULL)
+		{
+			MemoryContextDelete(cx);
+			run = shared;
+		}
+		else
+			MemoryContextSetParent(cx, v->cx);
+		pfree(scratch);
+	}
+	kview_add(v, v->total, head.base, run);
 	pfree(ext);
 }
 

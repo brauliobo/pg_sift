@@ -54,6 +54,28 @@ newest_first(const void *a, const void *b)
 	return x->time != y->time ? (x->time > y->time ? -1 : 1) : 0;
 }
 
+bool
+sift_f2_scope_added_null_time(SiftF2Scope *sc, int64 key)
+{
+	SiftF2ScopeParts *p = sc->entity.arg;
+	struct SiftF2ScopeRowSet *added = p->added;
+	uint32		nruns;
+	uint32	   *runs;
+	bool		has_null = false;
+
+	if (added == NULL)
+		return false;
+	runs = sift_f2s_key_runs(p, added, key, &nruns);
+	for (uint32 r = 0; r < nruns && !has_null; r++)
+	{
+		const uint32 first = added->run_first[runs[r]], last = added->run_first[runs[r] + 1];
+
+		has_null = memchr(added->time_null + first, 1, last - first) != NULL;
+	}
+	pfree(runs);
+	return has_null;
+}
+
 uint32
 sift_f2_scope_added_top(const SiftF2Scope *sc, int64 key, uint32 n, SiftF2ScopeAdded **out)
 {
@@ -61,7 +83,8 @@ sift_f2_scope_added_top(const SiftF2Scope *sc, int64 key, uint32 n, SiftF2ScopeA
 	const struct SiftF2ScopeRowSet *a = p->added;
 	uint32		nruns,
 				nh = 0,
-				found = 0;
+				found = 0,
+				cap;
 	uint32	   *runs;
 	int64	   *heap;
 	int64		cut;
@@ -76,13 +99,25 @@ sift_f2_scope_added_top(const SiftF2Scope *sc, int64 key, uint32 n, SiftF2ScopeA
 			if (!a->time_null[i])
 				heap_offer(heap, &nh, n, a->time[i]);
 	cut = nh < n ? PG_INT64_MIN : heap[0];
-	*out = palloc(Min(ADDED_TOP_MAX, Max(nh, 1) + 16) * sizeof(SiftF2ScopeAdded));
+	cap = Min(ADDED_TOP_MAX, Max(nh, 1) + 16);
+	*out = palloc(cap * sizeof(SiftF2ScopeAdded));
 	for (uint32 r = 0; r < nruns; r++)
 		for (uint32 i = a->run_first[runs[r]]; i < a->run_first[runs[r] + 1]; i++)
 			if (!a->time_null[i] && a->time[i] >= cut)
 			{
-				if (found == Min(ADDED_TOP_MAX, Max(nh, 1) + 16))
-					return UINT32_MAX;
+				if (found == cap)
+				{
+					if (cap == ADDED_TOP_MAX)
+					{
+						pfree(*out);
+						pfree(runs);
+						pfree(heap);
+						*out = NULL;
+						return UINT32_MAX;
+					}
+					cap = Min(ADDED_TOP_MAX, cap * 2);
+					*out = repalloc(*out, cap * sizeof(**out));
+				}
 				(*out)[found++] = (SiftF2ScopeAdded) {a->time[i], a->src[i], a->g[i], a->row[i]};
 			}
 	pfree(runs);

@@ -86,11 +86,11 @@ SELECT c.n, r.same, r.route FROM cases c, LATERAL probe(c.stmt) r ORDER BY c.n;
   4 | t    | 
   5 | t    | Stored summary
   6 | t    | Member scan
-  7 | t    | Join
+  7 | t    | Stored Top-N
   8 | t    | Stored Top-N
   9 | t    | Stored Top-N
  10 | t    | 
- 11 | t    | Join
+ 11 | t    | Stored Top-N
  12 | t    | Join
 (12 rows)
 

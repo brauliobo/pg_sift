@@ -80,6 +80,12 @@ sift_f2s_mem_transient(const SiftF2Mem *mem)
 	return mem != NULL && sift_keymap_transient_n(mem->map) > 0;
 }
 
+const char *
+sift_f2s_mem_bytes(SiftF2Mem *mem, int64 code, uint32 *len)
+{
+	return code < 0 ? sift_keymap_bytes(mem->map, code, len) : sift_keystore_string(mem->store, (uint32) code, len);
+}
+
 bool
 sift_f2s_mem_code(const SiftF2Mem *mem, const char *s, uint32 len, int64 *code)
 {

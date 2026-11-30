@@ -169,17 +169,21 @@ sift_f2s_slot_zone(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf, uint32 g)
 		return (SiftZone) {.flags = SIFT_ZONE_NONE};
 	part = sift_f2s_slot_part(p, s);
 	phys = sift_f2s_slot_phys(p, s, leaf);
+	if (phys < 0)
+		return (SiftZone) {.flags = SIFT_ZONE_NONE};
 	if (s->zones == NULL)
+		s->zones = MemoryContextAllocZero(GetMemoryChunkContext(p), part->hdr.ncols * sizeof(*s->zones));
+	if (s->zones[phys] == NULL)
 	{
-		uint64		len;
-		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
+		const SiftSecDirEntry *sec = sift_part_section(part, SEC_ZONES);
+		const Size bytes = (Size) s->ng * sizeof(SiftZone);
 
-		s->zones = sift_part_read_section(p->rel, part, SEC_ZONES, &len);
-		MemoryContextSwitchTo(old);
-		if (s->zones == NULL || len != (uint64) part->hdr.ncols * s->ng * sizeof(SiftZone))
+		if (sec == NULL || sec->len != (uint64) part->hdr.ncols * bytes)
 			SIFT_CORRUPT(p->rel, "The zones of part %llu are not those of its granules.", (unsigned long long) s->part_gen);
+		s->zones[phys] = MemoryContextAlloc(GetMemoryChunkContext(p), bytes);
+		sift_part_read_section_bytes(p->rel, part, sec, (uint64) phys * bytes, bytes, s->zones[phys]);
 	}
-	return s->zones[(uint64) phys * s->ng + g];
+	return s->zones[phys][g];
 }
 
 const SiftColDeltaGranMap *

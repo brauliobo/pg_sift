@@ -4,7 +4,6 @@
  */
 /* check-memory: allow-allocs every array here follows the keys and aggregates of one statement, not the rows of the table */
 #include "postgres.h"
-
 #include "access/genam.h"
 #include "access/heapam.h"
 #include "access/tableam.h"
@@ -28,6 +27,7 @@
 #include "agg/ext.h"
 #include "agg/pipe.h"
 #include "col/f2/agg/preagg.h"
+#include "agg/scope/scope.h"
 #include "agg/star/run.h"
 #include "agg/vet.h"
 #include "agg/qual/bqual.h"
@@ -411,10 +411,12 @@ sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, Sif
 	old = MemoryContextSwitchTo(s->cx);
 	s->defs = defs;
 	s->first = first;
-	s->cols = palloc0((spec->nkeys + nvec + spec->nderive * (1 + SIFT_AGG_MAX_CASE) + sift_agg_spec_pg_inputs(spec) + (x != NULL ? x->ndims * SIFT_STAR_MAX_KEYS + x->nrcol : 0) + (spec->vqual != NIL ? SIFT_AGG_MAX_COLS : 0)) * SIFT_COL_MAX_LANES * sizeof(AggCol));
+	s->cols = palloc0((spec->nkeys + nvec + (spec->scope_weights != NULL) + spec->nderive * (1 + SIFT_AGG_MAX_CASE) + sift_agg_spec_pg_inputs(spec) + (x != NULL ? x->ndims * SIFT_STAR_MAX_KEYS + x->nrcol : 0) + (spec->vqual != NIL ? SIFT_AGG_MAX_COLS : 0)) * SIFT_COL_MAX_LANES * sizeof(AggCol));
 	s->keyvec = palloc(Max(spec->nkeys, 1) * sizeof(SiftVec *));
 	s->argvec = palloc0(Max(nvec, 1) * sizeof(SiftVec *));
 	setup_spec(s, first);
+	if (spec->scope_weights != NULL)
+		s->scope_member = &col_for(s, first, spec->scope_weights->col, false, false, 0)->vec;
 	for (int i = 0; i < s->ncols; i++)
 		if ((s->cols[i].json || s->cols[i].cls == SAGG_C_DATUM) && s->batch_cx == NULL)
 			/* MEM[MEM-AGG-05]: SiftAggScan batch_cx (the json exceptions of a batch, made only when a column reads a JSON key; was made for every scan) */
@@ -614,7 +616,9 @@ fold_slice(AggScan *s, const ColView *views, const float4 *score, const uint64 *
 	{
 		if (s->rows != NULL)
 			sift_agg_rows_update(s->rows, &s->bs, s->keyvec, tid + off);
-		if (s->group != NULL)
+		if (s->scope_member != NULL)
+			sift_agg_scope_fold(s->spec->scope_weights, s->scope_member, s->group, &s->bs, s->keyvec, s->argvec);
+		else if (s->group != NULL)
 			sift_agg_group_update(s->group, &s->bs, s->keyvec, s->argvec);
 	}
 }
@@ -767,10 +771,10 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 	const SiftTidBridge *bridge = NULL;
 	bool		reads;
 
-	s->count_only = s->rows == NULL && s->spec->ext == NULL && s->spec->vqual == NIL && sift_agg_spec_count_only(s->spec);
+	s->count_only = s->spec->scope_weights == NULL && s->rows == NULL && s->spec->ext == NULL && s->spec->vqual == NIL && sift_agg_spec_count_only(s->spec);
 	s->host = index;
 	sift_f2_agg_scan_setup(s, sift_col_rel(index)->schema->cols, sift_col_rel(index)->first, star);
-	s->minmax_only = s->rows == NULL && s->pipe == NULL && sift_agg_spec_minmax_only(s->spec);
+	s->minmax_only = s->scope_member == NULL && s->rows == NULL && s->pipe == NULL && sift_agg_spec_minmax_only(s->spec);
 	reads = s->pipe == NULL || !sift_agg_star_joins_none(star);
 	sift_agg_vet_begin(&s->vet, heap, snap, s->stats);
 	s->rows_rel = heap;
@@ -779,13 +783,13 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
 	if (s->rows == NULL && s->pipe == NULL && s->emit == NULL && nkeys == 0 && !s->spec->tid_range)
 		s->stat = sift_agg_colstat_begin(s->spec, s->group, index, sift_col_rel(index)->first, CurrentMemoryContext);
-	if (s->emit == NULL && s->rows == NULL && s->pipe == NULL && s->gate == NULL && next_chunk == NULL && s->group != NULL && !s->spec->tid_range)
+	if (s->scope_member == NULL && s->emit == NULL && s->rows == NULL && s->pipe == NULL && s->gate == NULL && next_chunk == NULL && s->group != NULL && !s->spec->tid_range)
 		s->preagg = sift_agg_preagg_begin(s->spec, s->group, sift_col_rel(index)->first, &s->vet, &s->vis, s->stats);
 	if (next_chunk == NULL)
 	{
-		if (s->pipe == NULL && s->emit == NULL && s->gate == NULL && !s->spec->tid_range && (s->group != NULL) != (s->rows != NULL))
+		if (s->scope_member == NULL && s->pipe == NULL && s->emit == NULL && s->gate == NULL && !s->spec->tid_range && (s->group != NULL) != (s->rows != NULL))
 			s->par = sift_agg_par_begin(s->spec, s->group, s->rows, s->stats, sift_col_rel(index)->first, index, snap, par_part_ok, s);
-		if (s->par == NULL && s->rows == NULL && s->emit == NULL && s->gate == NULL && s->group != NULL && !s->spec->tid_range)
+		if (s->scope_member == NULL && s->par == NULL && s->rows == NULL && s->emit == NULL && s->gate == NULL && s->group != NULL && !s->spec->tid_range)
 			s->pin = pin_begin(s, index, snap);
 		if (reads)
 			scan_pass(s, heap, index, keys, nkeys, snap, skip, nskip, NULL);

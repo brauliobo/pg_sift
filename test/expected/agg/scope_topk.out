@@ -36,6 +36,38 @@ BEGIN
 	END LOOP;
 	RETURN (CASE WHEN plan ~ 'Custom Scan \(Sift Scope (Scan|Summary)\)' THEN 'node ' ELSE 'normal ' END) || read || ' ' || scans;
 END $$;
+SET plan_cache_mode = force_generic_plan;
+PREPARE scope_limit(bigint) AS
+	SELECT e.id FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id
+	WHERE ep.parent_id = 1 ORDER BY e.updated_at DESC LIMIT $1;
+SELECT probe('EXECUTE scope_limit(5)');
+        probe        
+---------------------
+ node Stored Top-N 0
+(1 row)
+
+SELECT probe('EXECUTE scope_limit(NULL)'), probe('EXECUTE scope_limit(1001)');
+    probe    |    probe    
+-------------+-------------
+ node Join 2 | node Join 2
+(1 row)
+
+EXECUTE scope_limit(2);
+  id   
+-------
+  4239
+ 11304
+(2 rows)
+
+DEALLOCATE scope_limit;
+RESET plan_cache_mode;
+SELECT probe(format('SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = ANY (%L::int[])',
+	ARRAY(SELECT generate_series(1, 300))));
+         probe         
+-----------------------
+ node Stored summary 0
+(1 row)
+
 CREATE FUNCTION topk_check(parent int, filt text, ord text, dir text, lim int) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
 	q text; a text; b text; bad int; seen text;
@@ -304,9 +336,9 @@ SELECT probe(q) || ' ' || q FROM unnest(ARRAY[
 PREPARE topk_p(int, int) AS SELECT e.id, e.updated_at FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = $1 ORDER BY e.updated_at DESC LIMIT $2;
 SET plan_cache_mode = force_generic_plan;
 SELECT probe('EXECUTE topk_p(1, 5)');
-   probe    
-------------
- normal - 0
+        probe        
+---------------------
+ node Stored Top-N 0
 (1 row)
 
 SET plan_cache_mode = force_custom_plan;
@@ -326,6 +358,15 @@ INSERT INTO events_t SELECT i, 1 + i % 400, timestamptz '2026-01-01' + i * inter
 CREATE INDEX events_t_s ON events_t USING sift_col (id, entity_id, ts, flag, f4, f8, d, label, amt, big, small)
 	WITH (scope = 'parent_id: entity_id -> entity_parents(entity_id, parent_id)', track_changes = 'ctid');
 VACUUM ANALYZE events_t;
+SET TimeZone = 'America/New_York';
+SELECT probe($$SELECT date_trunc('MONTH', t.ts, 'UTC'), count(*) FROM events_t t JOIN entity_parents ep ON ep.entity_id = t.entity_id
+	WHERE ep.parent_id = 1 GROUP BY 1$$);
+         probe         
+-----------------------
+ node Stored summary 0
+(1 row)
+
+RESET TimeZone;
 CREATE FUNCTION typed_check(parent int, ord text, dir text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE q text; a text; b text; seen text;
 BEGIN
@@ -348,6 +389,37 @@ SELECT ord, dir, typed_check(2, ord, dir) FROM unnest(ARRAY['ts', 'id', 'big']) 
  ts  | DESC            | same node Stored Top-N 0
  ts  | DESC NULLS LAST | same node Stored Top-N 0
 (6 rows)
+
+ALTER TABLE events_t ALTER COLUMN ts DROP NOT NULL;
+SELECT typed_check(2, 'ts', 'DESC');
+       typed_check        
+--------------------------
+ same node Stored Top-N 0
+(1 row)
+
+INSERT INTO events_t (id, entity_id) VALUES (6001, 1);
+SELECT typed_check(2, 'ts', 'DESC');
+   typed_check    
+------------------
+ same node Join 2
+(1 row)
+
+DROP INDEX events_s;
+CREATE INDEX events_live_s ON events USING sift_col (id, entity_id, updated_at)
+	WITH (scope = 'parent_id: entity_id -> entity_parents(entity_id, parent_id)', track_changes = 'ctid') WHERE deleted_at IS NULL;
+VACUUM ANALYZE events;
+SELECT probe($$SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id
+	WHERE ep.parent_id = 1 AND e.deleted_at IS NULL$$);
+         probe         
+-----------------------
+ node Stored summary 0
+(1 row)
+
+SELECT probe($$SELECT count(*) FROM events e JOIN entity_parents ep ON ep.entity_id = e.entity_id WHERE ep.parent_id = 1$$);
+   probe    
+------------
+ normal - 1
+(1 row)
 
 DROP FUNCTION typed_check(int, text, text);
 DROP TABLE events_t;

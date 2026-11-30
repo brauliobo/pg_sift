@@ -5,6 +5,9 @@ CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SELECT sift._test_scope_summary('spill', 1);
 SELECT sift._test_scope_summary('evict', 1);
-DO $$ BEGIN ASSERT sift._test_scope_pack_legacy(); END $$;
+DO $$ BEGIN
+	ASSERT sift._test_scope_summary('lookup', 1) LIKE '%failures=0';
+	ASSERT sift._test_scope_pack_legacy();
+END $$;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
