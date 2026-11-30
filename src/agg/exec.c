@@ -25,6 +25,7 @@
 #include "agg/fuse/keys.h"
 #include "agg/gpu.h"
 #include "agg/group/order.h"
+#include "agg/group/topk.h"
 #include "agg/sweep.h"
 #include "agg/open_scan.h"
 #include "agg/par/node.h"
@@ -461,11 +462,23 @@ agg_next_row(SiftAggState *st, TupleTableSlot *slot)
 }
 
 static void
+bind_group_bound(SiftAggState *st)
+{
+	if (!st->spec->rows && st->spec->topk_count != NIL)
+	{
+		const uint32 k = sift_agg_rows_given_k(st->spec->topk_count, st->css.ss.ps.ps_ExprContext);
+
+		st->spec->topk = st->spec->par_strategy != 0 && k > SIFT_TOPK_MAX_K ? 0 : Max(k, 1);
+	}
+}
+
+static void
 agg_run_scan(SiftAggState *st, EState *estate)
 {
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
 	SiftAggFuseCohort *c;
 
+	bind_group_bound(st);
 	for (int k = 0; k < st->nsources; k++)
 	{
 		if (st->sources[k].nrt > 0)
@@ -804,7 +817,10 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 static Size
 agg_par_estimate(CustomScanState *node, ParallelContext *pcxt)
 {
-	return sift_agg_par_node_estimate(((SiftAggState *) node)->par, pcxt);
+	SiftAggState *st = (SiftAggState *) node;
+
+	bind_group_bound(st);
+	return sift_agg_par_node_estimate(st->par, pcxt);
 }
 
 static void
@@ -822,7 +838,10 @@ agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordin
 static void
 agg_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
 {
-	sift_agg_par_node_worker(((SiftAggState *) node)->par, coordinate);
+	SiftAggState *st = (SiftAggState *) node;
+
+	bind_group_bound(st);
+	sift_agg_par_node_worker(st->par, coordinate);
 }
 
 static void

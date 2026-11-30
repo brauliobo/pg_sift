@@ -59,7 +59,7 @@ sift_agg_choose_workers(const SiftCostInputs *in, double selectivity, bool is_pr
 	if (w > 0)
 	{
 		sift_agg_estimate_cost(in, selectivity, is_preagg, is_streaming, 0.0, w, &par_startup, &par_total);
-		if (par_total < *total_out * SIFT_PAR_MIN_GAIN)
+		if (par_total < *total_out * (1.0 - SIFT_PAR_MIN_GAIN))
 		{
 			*startup_out = par_startup + fixed_cost;
 			*total_out = par_total + fixed_cost;

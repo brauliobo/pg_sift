@@ -1,16 +1,10 @@
-/*
- * agg/vexpr/vexpr.c - the machine of agg/vexpr/vexpr.h: the register file, and one function per operation over the rows of a batch. The operations of arithmetic run
- * on every row (the wrapping builtins give the answer and the overflow bit of each row) and fail only for a live valid row, so a dead row never fails
- * the batch; the comparisons are the slots of agg/kern/kern.h of the active level, the bitmaps of the boolean operations are whole words. The errors are
- * PostgreSQL's: the same messages, and for float8 the checks of utils/float.h. An operation does not raise: it notes the first row of the batch that has an
- * error (and of what kind), the later operations go on, and the batch raises the error of the lowest row, of the earliest operation for that row, once the
- * program is done: PostgreSQL meets the rows one after the other, so the error of a row that precedes another's is the one it raises, whichever operation of
- * this program found its own first.
- */
+/* agg/vexpr/vexpr.c - the vector expression machine and its batch-local registers. */
 #include "postgres.h"
 
 #include "utils/float.h"
+#include "utils/fmgrprotos.h"
 
+#include "agg/filter/eval.h"
 #include "agg/kern/int.h"
 #include "agg/vexpr/vexpr.h"
 #include "agg/vexpr/cal.h"
@@ -148,7 +142,6 @@ buf_of(const Run *r, int reg)
 	return r->c->bufs + (size_t) reg * r->c->reg_bytes;
 }
 
-/* The register as one this run writes: its own buffer and validity, the other fields of a dense vector of the batch */
 static SiftVec *
 own_reg(Run *r, int reg, SiftVecType type, int scale)
 {
@@ -488,6 +481,29 @@ nan_cmp(SiftCmpOp cmp, uint64 an, uint64 bn)
 }
 
 static void
+cmp_numeric(Run *r, const SiftVecOp *op, const SiftVec *a, const SiftVec *b, VMask *out)
+{
+	const Datum *left = a->data,
+			   *right = b->data;
+	const uint64 *act = slot(r, op->act)->v;
+
+	for (int w = 0; w < r->nw; w++)
+	{
+		out->v[w] = 0;
+		for (uint64 rows = act[w] & vword(r, a, w) & vword(r, b, w); rows != 0; rows &= rows - 1)
+		{
+			const int	bit = pg_rightmost_one_pos64(rows);
+			const int	row = 64 * w + bit,
+						cmp = DatumGetInt32(DirectFunctionCall2(numeric_cmp, left[row], right[row]));
+			const bool	hit = op->aux == SCMP_EQ ? cmp == 0 : op->aux == SCMP_NE ? cmp != 0 :
+				op->aux == SCMP_LT ? cmp < 0 : op->aux == SCMP_LE ? cmp <= 0 : op->aux == SCMP_GT ? cmp > 0 : cmp >= 0;
+
+			out->v[w] |= (uint64) hit << bit;
+		}
+	}
+}
+
+static void
 op_cmp(Run *r, const SiftVecOp *op)
 {
 	const SiftVec a = r->c->regs[op->a];
@@ -515,6 +531,9 @@ op_cmp(Run *r, const SiftVecOp *op)
 		case SVEC_NUM128:
 			cmp_i128(m->v, a.data, b.data, (i128) op->imm_i64, bk, r->n, cmp);
 			break;
+		case SVEC_DATUM:
+			cmp_numeric(r, op, &a, &b, m);
+			break;
 		default:
 			if (bk)
 				k->cmp_f64(m->v, a.data, r->n, cmp, op->imm_f64);
@@ -532,6 +551,42 @@ op_cmp(Run *r, const SiftVecOp *op)
 
 		m->k[w] = known | nan;
 		m->v[w] = (m->v[w] & known) | (nan_cmp(cmp, an, bn) & nan);
+		if (op->flags & VOP_FLAG_DISTINCT)
+		{
+			m->v[w] = ((av | an) | (bv | bn)) & ~m->v[w] & ones(r, w);
+			m->k[w] = ones(r, w);
+		}
+	}
+}
+
+static void
+op_in(Run *r, const SiftVecOp *op)
+{
+	const SiftInSet *set = op->set;
+	const SiftVec *in = &r->c->regs[op->a];
+	const uint64 *act = slot(r, op->act)->v;
+	VMask	   *out = slot(r, op->dst);
+	const bool	neg = (op->flags & VOP_FLAG_NOT_IN) != 0;
+
+	for (int w = 0; w < r->nw; w++)
+	{
+		const uint64 valid = act[w] & vword(r, in, w);
+		uint64		hit = set->has_nan ? act[w] & nword(r, in, w) : 0;
+
+		if (set->n == 0 && !set->has_null && !set->has_nan)
+		{
+			out->k[w] = act[w];
+			out->v[w] = neg ? act[w] : 0;
+			continue;
+		}
+		for (uint64 rows = valid; rows != 0; rows &= rows - 1)
+		{
+			const uint32 bit = pg_rightmost_one_pos64(rows);
+
+			hit |= (uint64) sift_in_set_has_row(set, in, 64 * w + bit) << bit;
+		}
+		out->k[w] = set->has_null ? hit : valid | (act[w] & nword(r, in, w));
+		out->v[w] = neg ? out->k[w] & ~hit : hit;
 	}
 }
 
@@ -554,6 +609,15 @@ op_mask(Run *r, const SiftVecOp *op)
 			d->v[w] = a.v[w] | b.v[w];
 			d->k[w] = d->v[w] | (a.k[w] & b.k[w]);
 		}
+		else if (op->op == VOP_MASK_CMP)
+		{
+			const bool	distinct = (op->flags & VOP_FLAG_DISTINCT) != 0;
+			const uint64 known = a.k[w] & b.k[w];
+			const uint64 diff = a.v[w] ^ b.v[w];
+
+			d->v[w] = distinct ? (diff & known) | (a.k[w] ^ b.k[w]) : (op->aux == SCMP_NE ? diff : ~diff) & known;
+			d->k[w] = distinct ? ones(r, w) : known;
+		}
 		else
 		{
 			d->v[w] = a.k[w] & ~a.v[w];
@@ -562,7 +626,6 @@ op_mask(Run *r, const SiftVecOp *op)
 	}
 }
 
-/* the rows of slot c take the true and the known bits of slot a: the branch of a boolean CASE or COALESCE that PostgreSQL ran for them */
 static void
 op_mask_blend(Run *r, const SiftVecOp *op)
 {
@@ -607,8 +670,8 @@ op_load_mask(Run *r, const SiftVecOp *op)
 	if (op->op == VOP_MASK_CONST)
 		for (int w = 0; w < r->nw; w++)
 		{
-			d->v[w] = op->aux ? ones(r, w) : 0;
-			d->k[w] = ones(r, w);
+			d->v[w] = op->aux > 0 ? ones(r, w) : 0;
+			d->k[w] = op->aux >= 0 ? ones(r, w) : 0;
 		}
 	else if (op->op == VOP_MASK_IN)
 	{
@@ -655,6 +718,8 @@ op_load(Run *r, const SiftVecOp *op)
 				((int64 *) d->data)[i] = op->imm_i64;
 			else if (op->type == SVEC_NUM128)
 				((i128 *) d->data)[i] = (i128) op->imm_i64;
+			else if (op->type == SVEC_DATUM)
+				((Datum *) d->data)[i] = op->value;
 			else
 				((double *) d->data)[i] = op->imm_f64;
 	}
@@ -779,7 +844,6 @@ slot_empty(Run *r, int i)
 	return true;
 }
 
-/* date_trunc and EXTRACT: the kernels of agg/vexpr/cal.h over the rows that count, and the first row of them that PostgreSQL would fail on */
 static void
 op_calendar(Run *r, const SiftVecOp *op)
 {
@@ -871,11 +935,15 @@ sift_vexpr_eval(SiftVexprCtx *c, const SiftVexprProg *prog, const SiftVexprIn *i
 			case VOP_CMP:
 				op_cmp(&run, op);
 				break;
+			case VOP_IN:
+				op_in(&run, op);
+				break;
 			case VOP_IS_NULL:
 			case VOP_MASK_IN:
 			case VOP_MASK_CONST:
 				op_load_mask(&run, op);
 				break;
+			case VOP_MASK_CMP:
 			case VOP_MASK_AND:
 			case VOP_MASK_OR:
 			case VOP_MASK_NOT:

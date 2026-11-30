@@ -17,7 +17,7 @@
 #define SIFT_PIVOT_MAX_FILTERS	64
 
 /* Writes into out (SIFT_VEC_WORDS words) the rows of the batch for which the clause is true (false and NULL are not); the bits past the batch are ignored */
-typedef void (*SiftPivotEval) (void *ctx, int filter, uint64 *out);
+typedef void (*SiftPivotEval) (void *ctx, int filter, const uint64 *active, uint64 *out);
 
 /*
  * sift_fmasks_eval asks eval for each clause once and keeps its rows AND the active rows of the batch; sift_fmasks_rows is the transposed form, bit f of rows[r] set when row r passes clause f,

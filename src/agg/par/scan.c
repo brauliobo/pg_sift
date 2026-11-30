@@ -248,6 +248,19 @@ sift_agg_par_finish_stages(SiftAggParRun *r)
 }
 
 void
+sift_agg_par_run_publish(const SiftAggParRun *r)
+{
+	if (r->stage != SAGG_S_NEW)
+	{
+		SiftAggParWorkerStats *st = sift_agg_par_stats(r->hdr, r->pid);
+
+		*st = r->stats;
+		st->topk_dropped = r->topk != NULL ? sift_agg_topk_run_dropped(r->topk) : 0;
+		st->workers = IsParallelWorker();
+	}
+}
+
+void
 sift_agg_par_run_end(SiftAggParRun *r)
 {
 	sift_agg_par_leave(r);
@@ -257,14 +270,7 @@ sift_agg_par_run_end(SiftAggParRun *r)
 		r->eng->local_free(r->plocal);
 	if (r->rl != NULL)
 		sift_radix_local_finish(r->rl);
-	if (r->stage != SAGG_S_NEW)
-	{
-		SiftAggParWorkerStats *st = sift_agg_par_stats(r->hdr, r->pid);
-
-		*st = r->stats;
-		st->topk_dropped = r->topk != NULL ? sift_agg_topk_run_dropped(r->topk) : 0;
-		st->workers = IsParallelWorker();
-	}
+	sift_agg_par_run_publish(r);
 	pfree(r);
 }
 

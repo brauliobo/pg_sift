@@ -118,13 +118,10 @@ SELECT * FROM same(join_scope('d.id IN (3, 4)', 1));
  normal |           2 |              0
 (1 row)
 
--- a CTE of a literal list is a count the planner knows: the btree plan reads the few parents
-SELECT * FROM same(cte_scope('d.id IN (3, 4)', 1));
-  plan  | result_rows | vs_normal_plan 
---------+-------------+----------------
- normal |           2 |              0
-(1 row)
-
+-- the literal CTE bounds the scan to a few parents, so the aggregate's part opens are cheap
+SELECT * FROM same(cte_scope('d.id IN (3, 4)', 1)) \gset
+\echo :plan :result_rows :vs_normal_plan
+SiftAgg 2 0
 DROP FUNCTION in_scope(text, int), cte_scope(text, int), join_scope(text, int), plan_of(text), same(text);
 DROP TABLE sc_facts, sc_dims, sc_kinds;
 DROP EXTENSION pg_sift;

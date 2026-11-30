@@ -308,10 +308,10 @@
 	X(vexpr_masks, "SIFT_VEXPR_MAX_MASKS", "agg/vexpr/vexpr.h", 16, "masks", \
 	  "boolean slots of a compiled expression", \
 	  "the expression is not compiled: normal plan", "-", 0) \
-	X(vexpr_ops, "SIFT_VEXPR_MAX_OPS", "agg/vexpr/vexpr.h", 64, "operations", \
+	X(vexpr_ops, "SIFT_VEXPR_MAX_OPS", "agg/vexpr/vexpr.h", 256, "operations", \
 	  "operations of a compiled expression", \
 	  "the expression is not compiled: normal plan", "-", 0) \
-	X(vexpr_args, "SIFT_VEXPR_MAX_ARGS", "agg/vexpr/vexpr.h", 17, "arguments", \
+	X(vexpr_args, "SIFT_VEXPR_MAX_ARGS", "agg/vexpr/vexpr.h", 65, "arguments", \
 	  "arguments of a call, and arms of a CASE, in a compiled expression", \
 	  "the expression is not compiled: normal plan", "-", 0) \
 	X(stream_aggs, "SIFT_AGG_STREAM_MAX_AGGS", "agg/stream.h", 16, "aggregates", \

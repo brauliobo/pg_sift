@@ -454,12 +454,12 @@ sift_star_dim_finish(SiftStarDim *d)
 		}
 	}
 	d->unique_keys = d->ndistinct == inserted;
-	if (d->shape.nkeys > 0 && d->shape.kcls[0] == SSC_INT && d->nrows <= SIFT_STAR_EXACT_MAX)
+	if (d->shape.nkeys > 0 && d->shape.kcls[0] == SSC_INT && d->ndistinct <= SIFT_STAR_EXACT_MAX)
 	{
-		d->exact = palloc(Max(d->nrows, 1) * sizeof(int64));
-		for (uint32 i = 0; i < d->nrows; i++)
-			if (!d->null[0][i])
-				d->exact[d->nexact++] = (int64) d->col[0][i];
+		d->exact = palloc(Max(d->ndistinct, 1) * sizeof(int64));
+		for (uint32 i = 0; i < d->ht_cap; i++)
+			if (d->head[i] != 0)
+				d->exact[d->nexact++] = (int64) d->col[0][d->head[i] - 1];
 		qsort(d->exact, d->nexact, sizeof(int64), i64_cmp);
 		{
 			uint32		m = 0;

@@ -55,7 +55,7 @@ INSERT INTO ha_q VALUES
 SELECT name, ha_node(q) FROM ha_q ORDER BY name;
     name     |             ha_node              
 -------------+----------------------------------
- bool_cmp    | none
+ bool_cmp    | Sift Hybrid Aggregate sift_table
  by_day      | Sift Hybrid Aggregate sift_table
  by_null     | Sift Hybrid Aggregate sift_table
  count_all   | Sift Hybrid Aggregate sift_table

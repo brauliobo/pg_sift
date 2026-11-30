@@ -16,7 +16,7 @@ typedef struct TwoArm
 	RelOptInfo *rel;			/* the sub-select of the arm in the outer statement */
 	PlannerInfo *sub;
 	List	   *cols;			/* of each column of the outer FROM item, the expression of the arm's target list it is */
-	Node	   *id;				/* the group expression of the arm that is the unique row id */
+	List	   *id;				/* the group expression of the arm that is the unique row id */
 	Path	   *path;			/* the subquery scan of the arm over its Sift Aggregate path, whose tuple is a cell */
 } TwoArm;
 

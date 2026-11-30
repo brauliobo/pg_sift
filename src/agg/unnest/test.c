@@ -135,7 +135,7 @@ eval_native(SiftAggElemEval *ee, const ElemStep *st, const SiftVec *ev, uint32 a
 			ee->valid[v][words - 1] &= (UINT64CONST(1) << (cnt & 63)) - 1;
 		ee->in[v] = (SiftVec) {.data = ee->buf[v],.valid = ee->valid[v],.len = (uint16) cnt,.all_valid = false,.dense = true,.type = e->type};
 	}
-	sift_clause_eval(&st->clause, ee->inp, cnt, bits);
+	sift_clause_eval(&st->clause, ee->inp, cnt, NULL, bits);
 	for (uint32 i = 0; i < words; i++)
 		chunk[i] &= bits[i];
 }

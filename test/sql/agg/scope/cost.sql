@@ -75,8 +75,9 @@ SELECT result_rows, vs_normal_plan FROM same(in_scope('d.settings ->> ''tier'' =
 -- a filter PostgreSQL has statistics for (the primary key and its values): its estimate stands and the btree plan reads the few parents
 SELECT * FROM same(in_scope('d.id IN (3, 4)', 1));
 SELECT * FROM same(join_scope('d.id IN (3, 4)', 1));
--- a CTE of a literal list is a count the planner knows: the btree plan reads the few parents
-SELECT * FROM same(cte_scope('d.id IN (3, 4)', 1));
+-- the literal CTE bounds the scan to a few parents, so the aggregate's part opens are cheap
+SELECT * FROM same(cte_scope('d.id IN (3, 4)', 1)) \gset
+\echo :plan :result_rows :vs_normal_plan
 DROP FUNCTION in_scope(text, int), cte_scope(text, int), join_scope(text, int), plan_of(text), same(text);
 DROP TABLE sc_facts, sc_dims, sc_kinds;
 DROP EXTENSION pg_sift;

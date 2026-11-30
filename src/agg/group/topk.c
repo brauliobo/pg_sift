@@ -307,8 +307,8 @@ spill(SiftGTopK *t)
 		coll[i] = t->items[i].collid;
 		nulls_first[i] = t->items[i].nulls_first;
 	}
-	t->sort = tuplesort_begin_heap(t->desc, t->nitems, att, op, coll, nulls_first, work_mem, NULL, t->ties ? TUPLESORT_NONE : TUPLESORT_ALLOWBOUNDED);
-	if (!t->ties)
+	t->sort = tuplesort_begin_heap(t->desc, t->nitems, att, op, coll, nulls_first, work_mem, NULL, t->ties || t->k > INT_MAX ? TUPLESORT_NONE : TUPLESORT_ALLOWBOUNDED);
+	if (!t->ties && t->k <= INT_MAX)
 		tuplesort_set_bound(t->sort, t->k);
 	t->slot = MakeSingleTupleTableSlot(t->desc, &TTSOpsMinimalTuple);
 	for (uint32 i = 0; i < t->ntie; i++)

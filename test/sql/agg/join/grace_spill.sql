@@ -1,5 +1,5 @@
 -- The partitions of a Sift Hash Join that spilled are joined at the first level when their build files fit the budget: four times the rows write four times the bytes, not more.
--- The keys are 64 apart, so that no star join holds the dimension (agg/star/dense.h).
+-- The spill check reads the join directly. The grouped query also checks the planner’s aggregate path against PostgreSQL.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -20,7 +20,7 @@ CREATE FUNCTION gs_spilled(n int) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE p json;
 BEGIN
 	SET LOCAL sift.agg_force = on;
-	EXECUTE format('EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, FORMAT JSON) SELECT d.cls, count(*), sum(f.amount) FROM gs_f%s f JOIN gs_d%s d ON d.id = f.k GROUP BY d.cls', n, n) INTO p;
+	EXECUTE format('EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, FORMAT JSON) SELECT d.cls, f.amount FROM gs_f%s f JOIN gs_d%s d ON d.id = f.k', n, n) INTO p;
 	RETURN (SELECT (m[1])::bigint FROM regexp_matches(p::text, '"Spill Bytes": (\d+)') m);
 END $$;
 

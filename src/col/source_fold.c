@@ -487,7 +487,7 @@ take_gate(SiftSrcFold *f)
 	SiftBatchSel *bs = &f->bs;
 	uint64		allowed[SIFT_VEC_WORDS];
 
-	sift_clause_eval(f->a.gate, f->argvec + sift_agg_spec_fvec(f->a.spec), bs->n_raw, allowed);
+	sift_clause_eval(f->a.gate, f->argvec + sift_agg_spec_fvec(f->a.spec), bs->n_raw, NULL, allowed);
 	bs->n_active = 0;
 	for (int w = 0; w < SIFT_VEC_WORDS; w++)
 		bs->n_active += pg_popcount64(bs->mask[w] &= allowed[w]);
@@ -578,7 +578,7 @@ gate_rows(SiftSrcFold *f, uint64 gates, uint64 *out)
 	for (; gates != 0; gates &= gates - 1)
 	{
 		memset(bits, 0, sizeof(bits));
-		sift_clause_eval(&f->gate_clause[pg_rightmost_one_pos64(gates)], f->argvec + sift_agg_spec_fvec(f->a.spec), f->bs.n_raw, bits);
+		sift_clause_eval(&f->gate_clause[pg_rightmost_one_pos64(gates)], f->argvec + sift_agg_spec_fvec(f->a.spec), f->bs.n_raw, NULL, bits);
 		for (int w = 0; w < SIFT_VEC_WORDS; w++)
 			out[w] |= bits[w] & f->bs.mask[w];
 	}

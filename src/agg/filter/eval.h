@@ -35,7 +35,8 @@ typedef enum SiftPredKind
 {
 	SPK_INT,
 	SPK_F64,
-	SPK_STR
+	SPK_STR,
+	SPK_NUM
 } SiftPredKind;
 
 typedef struct SiftPredStr
@@ -43,6 +44,27 @@ typedef struct SiftPredStr
 	const uint8 *bytes;
 	uint32		len;
 } SiftPredStr;
+
+typedef union SiftPredValue
+{
+	int64		i;
+	double		f;
+	SiftPredStr s;
+	Datum		num;
+} SiftPredValue;
+
+typedef struct SiftInSet
+{
+	SiftPredKind kind;
+	uint32		n;
+	SiftPredValue *values;
+	bool		has_null;
+	bool		has_nan;
+} SiftInSet;
+
+extern void sift_in_set_sort(SiftInSet *set);
+extern bool sift_in_set_has(const SiftInSet *set, SiftPredValue value);
+extern bool sift_in_set_has_row(const SiftInSet *set, const SiftVec *v, uint32 r);
 
 typedef struct SiftPred
 {
@@ -55,10 +77,8 @@ typedef struct SiftPred
 	SiftPredStr s;
 	SiftLikeShape like;
 	SiftLikeNeedle needle;
-	uint32		nin;			/* SPO_IN */
-	const int64 *in_i;
-	const double *in_f;
-	const SiftPredStr *in_s;
+	SiftInSet	set;
+	bool		empty_array;
 } SiftPred;
 
 typedef struct SiftClause
@@ -68,10 +88,7 @@ typedef struct SiftClause
 } SiftClause;
 
 /* The rows of 0 .. n_raw - 1 for which every pred is true, into out (SIFT_VEC_WORDS words); the bits past n_raw are zero */
-extern void sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, uint64 *out);
-
-/* One pred of the clause on its own: its rows into out */
-extern void sift_pred_eval(const SiftPred *p, const SiftVec *v, uint32 n_raw, uint64 *out);
+extern void sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const uint64 *active, uint64 *out);
 
 /* The comparison of PostgreSQL's float8: NaN above every number and equal to NaN */
 extern int sift_f8_cmp(double a, double b);

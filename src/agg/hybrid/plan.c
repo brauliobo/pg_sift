@@ -123,7 +123,7 @@ static IndexOptInfo *
 col_index(RelOptInfo *rel)
 {
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
-		if ((ix->indpred == NIL || ix->predOK) && !ix->hypothetical && ix->nkeycolumns == ix->ncolumns && sift_store_ops_may_own(ix->relam, false) &&
+		if ((ix->indpred == NIL || ix->predOK) && !ix->hypothetical && sift_store_ops_may_own(ix->relam, false) &&
 			sift_store_ops_serves_hybrid(sift_store_ops_for_oid(ix->indexoid, false)))
 			return ix;
 	return NULL;

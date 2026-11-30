@@ -183,7 +183,7 @@ in_array_usable(const AggPlan *p, const Node *arr)
 	if (IsA(arr, Const))
 		return !((const Const *) arr)->constisnull;
 	if (p->is_table)
-		return false;
+		return IsA(arr, Param) && ((const Param *) arr)->paramkind == PARAM_EXTERN;
 	if (IsA(arr, Param) && p->xseed != NULL && p->xseed->unnest)
 		return ((const Param *) arr)->paramkind == PARAM_EXTERN && !p->in_filter;
 	return operand_usable(p, arr);

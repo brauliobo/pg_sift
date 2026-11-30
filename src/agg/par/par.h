@@ -353,6 +353,7 @@ extern bool sift_agg_par_next(SiftAggParRun *r, Datum *values, bool *isnull);
 /* The next group of a final state, or with a heap every group of it offered there (false at once) */
 extern bool sift_agg_par_local_next(SiftAggParRun *r, void *local, Datum *values, bool *isnull);
 /* Leaves the barrier if this participant is still at it, publishes its counters, frees it */
+extern void sift_agg_par_run_publish(const SiftAggParRun *r);
 extern void sift_agg_par_run_end(SiftAggParRun *r);
 /* Runs body, so that an error in it or the exit of the process leaves the barrier of the others at once, not waiting for this participant */
 extern void sift_agg_par_guarded(SiftAggParRun *r, void (*body) (SiftAggParRun *r));

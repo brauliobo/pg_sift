@@ -37,6 +37,7 @@ sift_agg_par_topk_next(SiftAggParTopK *t, SiftAggParRun *r, Datum *values, bool 
 		t->drained = true;
 		SIFT_INVARIANT(!emitted, "a run with a heap offers its groups there and emits none");
 		sift_agg_topk_run_finish(t->run);
+		sift_agg_par_run_publish(r);
 	}
 	return sift_agg_topk_run_next(t->run, values, isnull);
 }

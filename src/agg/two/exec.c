@@ -193,6 +193,8 @@ two_reset(TwoState *st)
 	if (st->sorted != NULL)
 		tuplesort_end(st->sorted);
 	st->sorted = NULL;
+	if (st->group != NULL)
+		sift_agg_group_free(st->group);
 	if (st->gcx != NULL)
 		MemoryContextDelete(st->gcx);
 	st->gcx = NULL;

@@ -133,6 +133,7 @@ ORDER BY refused, cond, p;
  a = ANY (ARRAY[1, 2, 3])                                          |      | f       | t
  a >= 90                                                           |      | f       | t
  a BETWEEN 10 AND 20                                               |      | f       | t
+ a IS NOT DISTINCT FROM 5                                          |      | f       | t
  abs(b - 2500) < 50                                                |      | f       | t
  b % 7 = 0                                                         |      | f       | t
  b - a * 2 < 100                                                   |      | f       | t
@@ -165,7 +166,6 @@ ORDER BY refused, cond, p;
  v = 0                                                             |      | f       | t
  v > 5.5                                                           |      | f       | t
  v IS NULL                                                         |      | f       | t
- a IS NOT DISTINCT FROM 5                                          |      | t       | t
  a::text = '5'                                                     |      | t       | t
  id > 2900                                                         |      | t       | t
  n / 3 > 1                                                         |      | t       | t

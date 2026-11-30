@@ -62,7 +62,7 @@ compile(MemoryContext cx, const List *quals, SiftAggInput *in, SiftAggVexpr *vx)
 static bool
 reads_numeric(Node *n, void *context)
 {
-	return n != NULL && ((IsA(n, Var) && ((Var *) n)->vartype == NUMERICOID) || expression_tree_walker(n, reads_numeric, context));
+	return n != NULL && ((IsA(n, Var) && ((Var *) n)->vartype == NUMERICOID && ((Var *) n)->vartypmod >= 0) || expression_tree_walker(n, reads_numeric, context));
 }
 
 /* a numeric is not run by the machine: it reads scaled integers and has no NaN, which PostgreSQL's own functions on the datums do */

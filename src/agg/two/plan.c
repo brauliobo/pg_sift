@@ -83,22 +83,82 @@ arm_agg_path(PlannerInfo *sub)
 	return NULL;
 }
 
-/* A NOT NULL column of a table of the arm that a unique index of its own keys (legacy plan_agg.c unique_row_column) */
-static bool
-row_id(PlannerInfo *sub, Node *e)
+static const Var *
+row_column(Node *e)
 {
-	const Var  *v;
-	RelOptInfo *rel;
-
-	while (IsA(e, RelabelType) || IsA(e, PlaceHolderVar))
+	while (IsA(e, RelabelType) || (IsA(e, PlaceHolderVar) && bms_is_empty(((PlaceHolderVar *) e)->phnullingrels)))
 		e = IsA(e, RelabelType) ? (Node *) ((RelabelType *) e)->arg : (Node *) ((PlaceHolderVar *) e)->phexpr;
-	if (!IsA(e, Var) || (v = (const Var *) e)->varlevelsup != 0 || v->varattno <= 0 || v->varno >= (Index) sub->simple_rel_array_size ||
-		(rel = sub->simple_rel_array[v->varno]) == NULL || rel->reloptkind != RELOPT_BASEREL || !bms_is_member(v->varattno, rel->notnullattnums))
-		return false;
-	foreach_node(IndexOptInfo, ix, rel->indexlist)
-		if (ix->unique && ix->ncolumns == 1 && ix->indexkeys[0] == v->varattno && ix->indpred == NIL && !ix->hypothetical)
-			return true;
-	return false;
+	if (!IsA(e, Var))
+		return NULL;
+	const Var  *v = (const Var *) e;
+
+	return v->varlevelsup == 0 && v->varattno > 0 && bms_is_empty(v->varnullingrels) ? v : NULL;
+}
+
+static List *
+index_id(const RelOptInfo *rel, const IndexOptInfo *ix, const List *groups)
+{
+	List	   *id = NIL;
+
+	if (!ix->unique || !ix->immediate || ix->hypothetical || (ix->indpred != NIL && !ix->predOK))
+		return NIL;
+	for (int k = 0; k < ix->nkeycolumns; k++)
+	{
+		const AttrNumber att = ix->indexkeys[k];
+		Node	   *key = NULL;
+
+		if (att <= 0)
+			return NIL;
+		foreach_ptr(Node, e, groups)
+		{
+			const Var  *v = row_column(e);
+
+			if (v != NULL && v->varno == rel->relid && v->varattno == att && v->varcollid == ix->indexcollations[k])
+			{
+				key = e;
+				break;
+			}
+		}
+		if (key == NULL)
+			return NIL;
+		if (!ix->nullsnotdistinct && !bms_is_member(att, rel->notnullattnums))
+		{
+			NullTest   *nn = makeNode(NullTest);
+
+			nn->arg = (Expr *) row_column(key);
+			nn->nulltesttype = IS_NOT_NULL;
+			if (!predicate_implied_by(list_make1(nn), rel->baserestrictinfo, false))
+				return NIL;
+		}
+		id = lappend(id, key);
+	}
+	return id;
+}
+
+static List *
+row_id(PlannerInfo *sub)
+{
+	const Query *q = sub->parse;
+	List	   *groups = NIL;
+	List	   *best = NIL;
+
+	foreach_node(SortGroupClause, sgc, q->groupClause)
+		groups = lappend(groups, get_sortgroupclause_expr(sgc, q->targetList));
+	for (int i = 1; i < sub->simple_rel_array_size; i++)
+	{
+		const RelOptInfo *rel = sub->simple_rel_array[i];
+
+		if (rel == NULL || rel->reloptkind != RELOPT_BASEREL)
+			continue;
+		foreach_node(IndexOptInfo, ix, rel->indexlist)
+		{
+			List	   *id = index_id(rel, ix, groups);
+
+			if (id != NIL && (best == NIL || list_length(id) < list_length(best)))
+				best = id;
+		}
+	}
+	return best;
 }
 
 /* the relations the arm joins, sorted: a table by its Oid, a sub-select, function or VALUES list by its kind; the arms of one scan join the same */
@@ -138,7 +198,6 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 	TwoArm	   *a = &t->arm[t->narms];
 	const Query *q;
 	Path	   *path;
-	int			ids = 0;
 
 	if (t->narms == SIFT_AGG_FUSE_MAX_ARMS || rel->subroot == NULL || IS_DUMMY_REL(rel) || rel->lateral_relids != NULL)
 		return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
@@ -151,14 +210,7 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 	if ((path = arm_agg_path(a->sub)) == NULL)
 		return refused(t, psprintf("arm %d is not an aggregate of the scan", t->narms + 1));
 	t->candidate = true;
-	foreach_node(SortGroupClause, sgc, q->groupClause)
-	{
-		Node	   *g = (Node *) get_sortgroupclause_expr(sgc, q->targetList);
-
-		if (row_id(a->sub, g) && ids++ == 0)
-			a->id = g;
-	}
-	if (ids == 0)
+	if ((a->id = row_id(a->sub)) == NIL)
 		return refused(t, psprintf("arm %d groups by no unique row id", t->narms + 1));
 	if (t->narms > 0 && !equal(arm_tables(a->sub), arm_tables(t->arm[0].sub)))
 		return refused(t, psprintf("arm %d does not read the scan of arm 1: its tables or joins differ", t->narms + 1));
@@ -277,7 +329,7 @@ compile_keys(TwoPlan *t)
 	const bool	sets = t->root->parse->groupingSets != NIL;
 
 	t->spec->key = palloc(Max(list_length(t->group_exprs), 1) * sizeof(SiftAggCol));
-	t->sorted = !sets;
+	t->sorted = !sets && t->root->parse->sortClause != NIL;
 	foreach_ptr(Expr, e, t->group_exprs)
 	{
 		const SortGroupClause *sgc = foreach_current_index(e) < list_length(t->root->processed_groupClause) ?

@@ -1,6 +1,7 @@
 -- The plan of prepared statements under a generic plan (the parameter is not known) and a custom one. A list of 200 rows of one entity under a generic plan took the top-N
 -- scan, 3.4 times the instructions of the b-tree plan for a busy entity (4.2 against 1.2 million on 600,000 rows), whatever the entity of the execution: the price of the
--- fetch did not follow the b-tree's (agg_cost_losers). The aggregates of an entity and of an array of entities keep the scan under both. The rows are those of sift off,
+-- fetch did not follow the b-tree's (agg_cost_losers). The single-entity aggregates use the scan under both. The generic array uses native planning when its
+-- estimated read is cheaper. The rows are those of sift off,
 -- and a cached generic plan is made again when the index it was made for goes and when it comes back.
 CREATE EXTENSION pg_sift;
 -- Format 2 (with the test library the index is Format 2 on every run); agg/generic_plan_shapes_f1 runs the same statements on Format 1.
@@ -59,7 +60,7 @@ ORDER BY stmt, args, mode;
  list200 | force_custom_plan  | sift   | t
  list200 | force_generic_plan | native | t
  many    | force_custom_plan  | sift   | t
- many    | force_generic_plan | sift   | t
+ many    | force_generic_plan | native | t
  since   | force_custom_plan  | sift   | t
  since   | force_generic_plan | sift   | t
  top_all | force_custom_plan  | sift   | t

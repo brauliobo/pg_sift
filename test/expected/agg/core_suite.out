@@ -395,6 +395,7 @@ SET parallel_tuple_cost = 0.1;
 -- granule pre-aggregates, hash table past the last-level cache, sorted streaming, and too few granules to launch a worker
 SELECT workers, round(startup::numeric, 4) AS startup, round(total::numeric, 4) AS total
 FROM (VALUES (1000, 8e7, 100, 1, 1.0, false, false, 0),
+             (1000, 8e7, 100, 1, 1.0, false, false, 1),
              (1000, 8e7, 100, 1, 1.0, false, false, 4),
              (1000, 8e7, 100, 1, 1.0, true, false, 4),
              (1000, 8e7, 1e6, 1, 0.5, false, false, 0),
@@ -404,12 +405,13 @@ FROM (VALUES (1000, 8e7, 100, 1, 1.0, false, false, 0),
  workers |  startup   |   total    
 ---------+------------+------------
        0 | 45061.4063 | 45062.4063
+       1 | 25357.5169 | 25367.5169
        4 | 11241.2287 | 11251.2287
        4 | 10078.7287 | 10088.7287
        0 | 52741.4063 | 62741.4063
        0 |   450.6141 | 45062.4063
        0 |   419.8941 |   420.8941
-(6 rows)
+(7 rows)
 
 -- the setting of the bit-exact float8 sum: off, and settable
 SHOW sift.agg_exact_float;

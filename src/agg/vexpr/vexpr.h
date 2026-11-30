@@ -37,8 +37,8 @@
 
 #define SIFT_VEXPR_MAX_REGS		16
 #define SIFT_VEXPR_MAX_MASKS	16
-#define SIFT_VEXPR_MAX_OPS		64
-#define SIFT_VEXPR_MAX_ARGS		17
+#define SIFT_VEXPR_MAX_OPS		256
+#define SIFT_VEXPR_MAX_ARGS		65
 
 typedef enum SiftVexprKind
 {
@@ -53,7 +53,8 @@ typedef enum SiftVexprKind
 	SVX_MOD,					/* of integers */
 	SVX_NEG,
 	SVX_ABS,
-	SVX_CMP,					/* aux = SiftCmpOp, of two arguments of one type */
+	SVX_CMP,					/* aux = SiftCmpOp, flag = IS DISTINCT FROM */
+	SVX_IN,						/* membership in set, flag = NOT IN */
 	SVX_AND,
 	SVX_OR,
 	SVX_NOT,
@@ -104,6 +105,8 @@ typedef struct SiftVexprNode
 	double		f64;
 	bool		flag;
 	struct ZoneOff *zone;
+	const struct SiftInSet *set;
+	Datum		value;
 	uint8		nargs;
 	const struct SiftVexprNode *args[SIFT_VEXPR_MAX_ARGS];
 } SiftVexprNode;
@@ -143,10 +146,14 @@ typedef enum SiftVecOpCode
 	VOP_MASK_UNKNOWN,			/* slot dst has no known row (the start of a boolean CASE) */
 	VOP_MASK_ISNULL,			/* slot dst: the rows where boolean slot a is unknown are true, aux = 1 for IS NOT NULL */
 	VOP_ACT_UNKNOWN,			/* dst = a and the rows where boolean slot b is unknown */
-	VOP_MOD						/* an integer remainder: not in the device kernels (agg/gpu/emit.c) */
+	VOP_MOD,						/* an integer remainder: not in the device kernels (agg/gpu/emit.c) */
+	VOP_IN,
+	VOP_MASK_CMP
 } SiftVecOpCode;
 
 #define VOP_FLAG_CONST_B	1	/* the second operand is imm_i64 / imm_f64 */
+#define VOP_FLAG_DISTINCT	2
+#define VOP_FLAG_NOT_IN		4
 
 typedef struct SiftVecOp
 {
@@ -164,6 +171,8 @@ typedef struct SiftVecOp
 	int64		imm_i64;
 	double		imm_f64;
 	struct ZoneOff *zone;
+	const struct SiftInSet *set;
+	Datum		value;
 } SiftVecOp;
 
 typedef struct SiftVexprProg

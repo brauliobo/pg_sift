@@ -15,6 +15,7 @@
 extern bool sift_store_table_col_exact(const SiftStoreSchema *t, AttrNumber attno);
 
 /* The clause as the store decides it (the column on the left, without a relabel), NULL when it does not */
+extern OpExpr *sift_store_bool_qual(Expr *clause);
 extern Expr *sift_store_table_qual(const SiftStoreSchema *t, Expr *clause);
 
 #endif							/* SIFT_CORE_STORE_TABLE_QUAL_H */

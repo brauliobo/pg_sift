@@ -1129,3 +1129,4 @@ src/col/f2/gpu/unwrap.c	src/col/gpu_unwrap.c
 src/core/maint/pace.c	src/core/f2/pace.c	
 src/core/maint/pace.h	src/core/f2/pace.h	
 src/core/f1/space/space.c	src/core/shrink.c	
+src/agg/plan/path_build.c	src/agg/vexpr.c	sift_agg_

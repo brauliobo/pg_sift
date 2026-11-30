@@ -285,7 +285,7 @@ restrict_where(UnRun *u, const SiftAggBatch *b)
 	for (int i = 0; i < u->spec->nfcols; i++)
 		if (u->wcol[i] >= 0)
 			u->wvecs[i] = (SiftVec *) &b->col[u->wcol[i]];
-	sift_clause_eval(&u->where, u->wvecs, b->n, keep);
+	sift_clause_eval(&u->where, u->wvecs, b->n, NULL, keep);
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 		bs->mask[w] &= keep[w] | (u->where_flags ? ~u->held[w] : 0);
 }

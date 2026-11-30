@@ -39,8 +39,12 @@ key_of_operator(const SiftF2Store *store, Oid opno, Oid collid, int flags, const
 				righttype;
 	ScanKeyData k = {.sk_flags = flags,.sk_attno = v->varattno,.sk_collation = collid};
 
-	if (IsA(operand, Const))
+		if (IsA(operand, Const))
+	{
 		k.sk_argument = ((const Const *) operand)->constvalue;
+		if (((const Const *) operand)->constisnull)
+			k.sk_flags |= SK_ISNULL;
+	}
 	if (get_op_opfamily_strategy(opno, store->opfamily[v->varattno]) == 0)
 	{
 		strategy = sift_agg_qual_private_strategy(opno, store->opfamily[v->varattno]);
@@ -68,10 +72,14 @@ key_of(const SiftF2Store *store, const Node *clause)
 						   lsecond(((const OpExpr *) clause)->args));
 }
 
-static bool
-is_runtime_comparison(const Node *clause)
+static const Expr *
+qual_operand(const Node *clause)
 {
-	return IsA(clause, OpExpr) && !IsA(lsecond(((const OpExpr *) clause)->args), Const);
+	if (IsA(clause, OpExpr))
+		return lsecond(((const OpExpr *) clause)->args);
+	if (IsA(clause, ScalarArrayOpExpr))
+		return lsecond(((const ScalarArrayOpExpr *) clause)->args);
+	return NULL;
 }
 
 static void
@@ -105,7 +113,9 @@ sift_f2_store_compile_quals(Relation rel, const SiftF2Store *store, const List *
 	for (int i = 0; i < list_length(quals); i++)
 	{
 		keys[i] = key_of(store, list_nth(quals, i));
-		if (is_runtime_comparison(list_nth(quals, i)))
+		const Expr *operand = qual_operand(list_nth(quals, i));
+
+		if (operand != NULL && !IsA(operand, Const))
 			runtime = lappend_int(runtime, i);
 	}
 	sift_agg_json_append_scankeys(jsonqual, RelationGetRelid(rel), true, keys, &nkeys);
@@ -119,8 +129,9 @@ sift_f2_store_compile_quals(Relation rel, const SiftF2Store *store, const List *
 	for (int i = 0; i < out->nrt; i++)
 	{
 		const int	k = list_nth_int(runtime, i);
+		Expr	   *operand = (Expr *) qual_operand(list_nth(quals, k));
 
-		out->rt[i] = (SiftStoreRuntimeKey) {.key = k,.expr = ExecInitExpr((Expr *) lsecond(((const OpExpr *) list_nth(quals, k))->args), NULL)};
+		out->rt[i] = (SiftStoreRuntimeKey) {.key = k,.expr = ExecInitExpr(operand, NULL),.type = exprType((Node *) operand)};
 	}
 }
 
@@ -142,7 +153,7 @@ sift_f2_store_bind_quals(Relation rel, const SiftF2Store *store, SiftStoreQuals 
 					isnull;
 		Datum		d = ExecEvalExprSwitchContext(q->rt[i].expr, econtext, &isnull);
 
-		get_typlenbyval(k->sk_subtype, &len, &byval);
+		get_typlenbyval(q->rt[i].type, &len, &byval);
 		k->sk_argument = isnull ? (Datum) 0 : datumCopy(d, byval, len);
 		k->sk_flags = isnull ? k->sk_flags | SK_ISNULL : k->sk_flags & ~SK_ISNULL;
 	}

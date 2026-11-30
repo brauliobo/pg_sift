@@ -398,6 +398,8 @@ set_topk(PlannerInfo *root, SiftAggSpec *spec, const List *scan_tlist, const Lis
 	spec->topk = k;
 	if (!sift_agg_topk_items(root->parse, scan_tlist, spec))
 		spec->topk = spec->ntopk = 0;
+	else
+		spec->topk_count = sift_agg_rows_count_of(root->parse);
 }
 
 /* The rules of the statement that keep any scan of rel in one process: PostgreSQL plans no workers for it */
@@ -568,5 +570,13 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 	gather = create_gather_path(root, output_rel, &cp->path, output_rel->reltarget, NULL, &total_groups);
 	gather->path.startup_cost = gather->path.total_cost = cp->path.total_cost;
 	add_path(output_rel, (Path *) gather);
+	if (spec.topk > 0 && spec.topk_count == NIL && root->sort_pathkeys != NIL)
+	{
+		CustomPath *ordered = makeNode(CustomPath);
+
+		*ordered = *cp;
+		ordered->path.pathkeys = root->sort_pathkeys;
+		add_path(output_rel, (Path *) create_gather_merge_path(root, output_rel, &ordered->path, output_rel->reltarget, root->sort_pathkeys, NULL, &total_groups));
+	}
 	return NULL;
 }

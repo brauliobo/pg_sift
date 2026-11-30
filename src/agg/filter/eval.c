@@ -2,9 +2,13 @@
  * agg/filter/eval.c - the clauses of FILTER (WHERE ..) over the vectors of a batch (agg/filter/eval.h).
  */
 #include "agg/filter/eval.h"
+#include "agg/datum.h"
 #include "agg/batch.h"
 
 #include <math.h>
+
+#include "catalog/pg_type_d.h"
+#include "utils/fmgrprotos.h"
 
 int
 sift_f8_cmp(double a, double b)
@@ -66,118 +70,124 @@ str_equal(const SiftStrView *s, const uint8 *b, uint32 len)
 	return s->len == len && (len == 0 || memcmp(str_bytes(s), b, len) == 0);
 }
 
-/* a numeric NaN is above every number and equal to none of them */
-static inline bool
-nan_holds(SiftPredOp op)
+static SiftPredValue
+pred_value(const SiftVec *v, uint32 r, SiftPredKind kind)
 {
-	return op == SPO_NE || op == SPO_GT || op == SPO_GE || op == SPO_NOT_IN;
+	if (kind == SPK_F64)
+		return (SiftPredValue) {.f = ((const double *) v->data)[r]};
+	if (kind == SPK_NUM)
+		return (SiftPredValue) {.num = ((const Datum *) v->data)[r]};
+	if (kind == SPK_STR)
+	{
+		const SiftStrView *s = &((const SiftStrView *) v->data)[r];
+
+		return (SiftPredValue) {.s = {str_bytes(s), s->len}};
+	}
+	return (SiftPredValue) {.i = int_at(v, r)};
 }
 
-static void
-eval_int(const SiftPred *p, const SiftVec *v, uint32 n, uint64 *out)
+static int
+value_cmp(const void *a, const void *b, void *arg)
 {
-	for (uint32 r = 0; r < n; r++)
-	{
-		const int64 x = int_at(v, r);
-		bool		hit = false;
+	const SiftPredValue *x = a,
+			   *y = b;
 
-		if (sift_vec_nan_at(v, r))
-			hit = nan_holds(p->op);
-		else if (!sift_vec_valid_at(v, r))
-			continue;
-		else if (p->op == SPO_IN || p->op == SPO_NOT_IN)
-		{
-			for (uint32 k = 0; k < p->nin && !hit; k++)
-				hit = x == p->in_i[k];
-			hit ^= p->op == SPO_NOT_IN;
-		}
-		else
-			hit = op_holds(p->op, cmp_i64(x, p->i));
-		out[r >> 6] |= (uint64) hit << (r & 63);
-	}
-}
-
-static void
-eval_f64(const SiftPred *p, const SiftVec *v, uint32 n, uint64 *out)
-{
-	const double *d = v->data;
-
-	for (uint32 r = 0; r < n; r++)
-	{
-		bool		hit = false;
-
-		if (!sift_vec_valid_at(v, r))
-			continue;
-		if (p->op == SPO_IN || p->op == SPO_NOT_IN)
-		{
-			for (uint32 k = 0; k < p->nin && !hit; k++)
-				hit = sift_f8_cmp(d[r], p->in_f[k]) == 0;
-			hit ^= p->op == SPO_NOT_IN;
-		}
-		else
-			hit = op_holds(p->op, sift_f8_cmp(d[r], p->f));
-		out[r >> 6] |= (uint64) hit << (r & 63);
-	}
-}
-
-static void
-eval_str(const SiftPred *p, const SiftVec *v, uint32 n, uint64 *out)
-{
-	const SiftStrView *s = v->data;
-
-	for (uint32 r = 0; r < n; r++)
-	{
-		bool		hit = false;
-
-		if (!sift_vec_valid_at(v, r))
-			continue;
-		if (p->op == SPO_IN || p->op == SPO_NOT_IN)
-		{
-			for (uint32 k = 0; k < p->nin && !hit; k++)
-				hit = str_equal(&s[r], p->in_s[k].bytes, p->in_s[k].len);
-			hit ^= p->op == SPO_NOT_IN;
-		}
-		else if (p->op == SPO_LIKE)
-			hit = sift_like_shape_holds(p->like, &p->needle, str_bytes(&s[r]), s[r].len);
-		else
-			hit = str_equal(&s[r], p->s.bytes, p->s.len) == (p->op == SPO_EQ);
-		out[r >> 6] |= (uint64) hit << (r & 63);
-	}
-}
-
-void
-sift_pred_eval(const SiftPred *p, const SiftVec *v, uint32 n_raw, uint64 *out)
-{
-	memset(out, 0, sizeof(uint64) * SIFT_VEC_WORDS);
-	if (p->op == SPO_IS_NULL || p->op == SPO_NOT_NULL)
-	{
-		for (uint32 r = 0; r < n_raw; r++)
-			out[r >> 6] |= (uint64) ((sift_vec_valid_at(v, r) || sift_vec_nan_at(v, r)) == (p->op == SPO_NOT_NULL)) << (r & 63);
-		return;
-	}
-	switch (p->kind)
+	switch (*(const SiftPredKind *) arg)
 	{
 		case SPK_INT:
-			eval_int(p, v, n_raw, out);
-			break;
+			return cmp_i64(x->i, y->i);
 		case SPK_F64:
-			eval_f64(p, v, n_raw, out);
-			break;
+			return sift_f8_cmp(x->f, y->f);
+		case SPK_NUM:
+			return DatumGetInt32(DirectFunctionCall2(numeric_cmp, x->num, y->num));
 		default:
-			eval_str(p, v, n_raw, out);
-			break;
+			return x->s.len != y->s.len ? cmp_i64(x->s.len, y->s.len) : x->s.len == 0 ? 0 : memcmp(x->s.bytes, y->s.bytes, x->s.len);
 	}
 }
 
 void
-sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, uint64 *out)
+sift_in_set_sort(SiftInSet *set)
 {
-	uint64		one[SIFT_VEC_WORDS];
+	if (set->n > 1)
+		qsort_arg(set->values, set->n, sizeof(*set->values), value_cmp, &set->kind);
+}
+
+bool
+sift_in_set_has(const SiftInSet *set, SiftPredValue value)
+{
+	uint32		lo = 0,
+				hi = set->n;
+
+	while (lo < hi)
+	{
+		const uint32 mid = lo + (hi - lo) / 2;
+		const int	cmp = value_cmp(&value, &set->values[mid], (void *) &set->kind);
+
+		if (cmp == 0)
+			return true;
+		if (cmp < 0)
+			hi = mid;
+		else
+			lo = mid + 1;
+	}
+	return false;
+}
+
+bool
+sift_in_set_has_row(const SiftInSet *set, const SiftVec *v, uint32 r)
+{
+	if (set->kind == SPK_NUM && v->type != SVEC_DATUM)
+	{
+		Datum		num = sift_agg_native_datum(v, r, NUMERICOID, v->scale);
+		const bool	hit = sift_in_set_has(set, (SiftPredValue) {.num = num});
+
+		pfree(DatumGetPointer(num));
+		return hit;
+	}
+	return sift_in_set_has(set, pred_value(v, r, set->kind));
+}
+
+static bool
+pred_holds(const SiftPred *p, const SiftVec *v, uint32 r)
+{
+	const bool	nan = sift_vec_nan_at(v, r);
+	const bool	valid = sift_vec_valid_at(v, r);
+	const bool	in = p->op == SPO_IN || p->op == SPO_NOT_IN;
+
+	if (p->op == SPO_IS_NULL || p->op == SPO_NOT_NULL)
+		return (valid || nan) == (p->op == SPO_NOT_NULL);
+	if (in)
+	{
+		if (p->empty_array)
+			return p->op == SPO_NOT_IN;
+		if (!(valid || nan))
+			return false;
+		return (nan ? p->set.has_nan : sift_in_set_has_row(&p->set, v, r)) != (p->op == SPO_NOT_IN);
+	}
+	if (nan)
+		return p->op == SPO_NE || p->op == SPO_GT || p->op == SPO_GE;
+	if (!valid)
+		return false;
+	if (p->kind == SPK_INT)
+		return op_holds(p->op, cmp_i64(int_at(v, r), p->i));
+	if (p->kind == SPK_F64)
+		return op_holds(p->op, sift_f8_cmp(((const double *) v->data)[r], p->f));
+	const SiftStrView *s = &((const SiftStrView *) v->data)[r];
+
+	if (p->op == SPO_LIKE)
+		return sift_like_shape_holds(p->like, &p->needle, str_bytes(s), s->len);
+	return str_equal(s, p->s.bytes, p->s.len) == (p->op == SPO_EQ);
+}
+
+void
+sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const uint64 *active, uint64 *out)
+{
 	const uint32 words = (n_raw + 63) / 64;
 
 	memset(out, 0, sizeof(uint64) * SIFT_VEC_WORDS);
 	for (uint32 w = 0; w < words; w++)
-		out[w] = w + 1 < words || (n_raw & 63) == 0 ? ~UINT64_C(0) : (UINT64_C(1) << (n_raw & 63)) - 1;
+		out[w] = active != NULL ? active[w] :
+			w + 1 < words || (n_raw & 63) == 0 ? ~UINT64_C(0) : (UINT64_C(1) << (n_raw & 63)) - 1;
 	for (int i = 0; i < c->npred;)
 	{
 		const int	group = c->pred[i].group;
@@ -185,10 +195,16 @@ sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, uint64
 
 		do
 		{
-			sift_pred_eval(&c->pred[i], vecs[c->pred[i].vec], n_raw, one);
+			const SiftPred *p = &c->pred[i++];
+			const SiftVec *v = vecs[p->vec];
+
 			for (uint32 w = 0; w < words; w++)
-				any[w] |= one[w];
-			i++;
+				for (uint64 rows = out[w] & ~any[w]; rows != 0; rows &= rows - 1)
+				{
+					const uint32 bit = pg_rightmost_one_pos64(rows);
+
+					any[w] |= (uint64) pred_holds(p, v, 64 * w + bit) << bit;
+				}
 		} while (group != 0 && i < c->npred && c->pred[i].group == group);
 		for (uint32 w = 0; w < words; w++)
 			out[w] &= any[w];
