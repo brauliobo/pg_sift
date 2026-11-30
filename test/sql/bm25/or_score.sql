@@ -41,7 +41,7 @@ SELECT count(*) FROM os WHERE (body @@> 'alpha' OR body @@> 'beta') AND sift.sco
 SELECT count(*) FROM os WHERE body @@> 'alpha' OR body @@> 'beta';
 SELECT count(*) FROM os WHERE body @@> 'alpha OR beta';
 
--- the limit: 16 branches are one scan, more are left to PostgreSQL
+-- An OR with more than sixteen branches uses a single search.
 CREATE FUNCTION uses_scan(n int) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text; q text; found boolean := false;
 BEGIN

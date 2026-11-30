@@ -11,7 +11,7 @@
 #define POOL_SHIFT		16
 #define POOL_BLOCK		(1 << POOL_SHIFT)
 #define POOL_MAX_BLOCKS	60000		/* addresses stay below 2^32 */
-#define INV_MAX_BUDGET	((Size) 256 << 20)	/* the buffer spills to a run at this size, so that no array of it passes 1 GB */
+#define INV_MAX_BUDGET	((Size) 2 << 30)
 #define POOL(b, a)		((b)->blocks[(a) >> POOL_SHIFT] + ((a) & (POOL_BLOCK - 1)))
 #define NLEVELS			9
 #define DOC_KEY(d)		((d) >> 16)
@@ -326,17 +326,18 @@ grow_slots(SiftInvBuf *b)
 	b->mask = mask;
 }
 
-/* The bytes of the terms past INV_MAX_BUDGET: one doc that has more spills the buffer once added, up to the 1 GB of an array */
+/* Term offsets are stored as uint32. */
 static void
 grow_term_bytes(SiftInvBuf *b, Size need)
 {
-	if (need > MaxAllocSize)
+	if (need > PG_UINT32_MAX)
 		ereport(ERROR,
 				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-				 errmsg("sift: the distinct terms of a document exceed 1 GB"),
+				 errmsg("sift: the distinct terms exceed the inverted buffer address range"),
 				 errhint("Split the document into several rows.")));
-	b->tcap = Min(b->tcap * 2, MaxAllocSize);
-	b->tbytes = repalloc(b->tbytes, b->tcap);
+	b->tcap = Min(b->tcap * 2, (Size) PG_UINT32_MAX);
+	/* check-memory: allow the arena is bounded by the uint32 term offsets. */
+	b->tbytes = repalloc_huge(b->tbytes, b->tcap);
 }
 
 static InvTerm *
@@ -356,7 +357,8 @@ term_get(SiftInvBuf *b, const SiftTermFreq *tf)
 	if (b->nterms == b->maxterms)
 	{
 		b->maxterms *= 2;
-		b->terms = repalloc(b->terms, (Size) b->maxterms * sizeof(InvTerm));
+		/* check-memory: allow inv_full spills the terms at the inverted buffer budget. */
+		b->terms = repalloc_huge(b->terms, (Size) b->maxterms * sizeof(InvTerm));
 	}
 	if (b->tlen + tf->len > b->tcap)
 		grow_term_bytes(b, b->tlen + tf->len);
@@ -386,9 +388,10 @@ sift_inv_add(SiftInvBuf *b, ItemPointer tid, const SiftTermFreq *terms, int nter
 	if (ord == b->maxdocs)
 	{
 		b->maxdocs *= 2;
-		b->docs = repalloc(b->docs, (Size) b->maxdocs * sizeof(uint64));
+		/* check-memory: allow inv_full accounts for the doc and field arrays in the buffer budget. */
+		b->docs = repalloc_huge(b->docs, (Size) b->maxdocs * sizeof(uint64));
 		if (b->nf)
-			b->fdl = repalloc(b->fdl, (Size) b->maxdocs * b->nf * sizeof(uint16));
+			b->fdl = repalloc_huge(b->fdl, (Size) b->maxdocs * b->nf * sizeof(uint16)); /* check-memory: allow the same budget */
 	}
 	if (b->nf)
 		sift_field_dl(terms, nterms, b->nf, b->fdl + (Size) ord * b->nf);

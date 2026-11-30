@@ -108,7 +108,7 @@ static const SiftCacheKind memo_kind = {"bm25_wide_memo", memo_oldest, memo_evic
 static bool
 memo_eligible(const SiftPlan *p, const EvalLeaf *l)
 {
-	return sift_backend_cache_kb > 0 && p->nleaves == 1 && l->deferred && l->wide_key != NULL && p->nsegs > 0 &&
+	return sift_backend_cache_kb > 0 && l->deferred && l->wide_key != NULL && p->nsegs > 0 &&
 		(l->mtab == NULL || hash_get_num_entries(l->mtab) == 0);
 }
 
@@ -232,6 +232,8 @@ sift_wide_memo_store(const SiftPlan *p, const EvalLeaf *l, double df_blend, cons
 		slot = hash_search(memo_tab, &hash, HASH_ENTER, &found);
 		slot->ent = e;
 		memo_link_newest(e);
+		if (!sift_cache_commit())
+			memo_drop(e);
 	}
 	sift_host_cache_unlock();
 	pfree(name);

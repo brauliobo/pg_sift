@@ -29,7 +29,6 @@ typedef /* Rows of a table whose keys a ranked scan tests an INCLUDE column agai
  * the scan when the rows of a round fit work_mem, and the scan fails naming it when the ties or a longer round do not
  */
 #define SIFT_KEYED_ROW_BYTES(nkeys)	(2 * (32 + (nkeys) * 9) + 2 * 8 + 64)
-#define SIFT_KEYED_TIE_BYTES		(6 + 32 + 8 + 64)
 
 enum SiftScanMode
 {

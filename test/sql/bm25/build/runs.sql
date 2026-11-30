@@ -71,20 +71,20 @@ SELECT sift.verify('br_par', true);
 SELECT same() AS default_fanin_same;
 DROP INDEX br_par;
 
--- a directory of 128 segments holds what the memory budget would spread over more: the build writes
+-- a chained directory holds what the memory budget would spread over more: the build writes
 -- larger segments instead of failing
 SET sift.test_run_docs = 20;
 SET sift.test_segment_postings = 5;
 SET max_parallel_maintenance_workers = 0;
 CREATE INDEX br_seg ON br USING sift (body);
-SELECT count(*) BETWEEN 2 AND 128 AS within_directory FROM sift.segments('br_seg');
+SELECT count(*) BETWEEN 129 AND 1024 AS within_directory FROM sift.segments('br_seg');
 SELECT sift.verify('br_seg', true);
 SELECT same() AS segments_same;
 DROP INDEX br_seg;
 
 -- the same with forced segment boundaries
 CREATE INDEX br_bound ON br USING sift (body) WITH (build_segments = 60);
-SELECT count(*) BETWEEN 60 AND 128 AS within_directory FROM sift.segments('br_bound');
+SELECT count(*) BETWEEN 129 AND 1024 AS within_directory FROM sift.segments('br_bound');
 SELECT sift.verify('br_bound', true);
 SELECT same() AS bounded_same;
 

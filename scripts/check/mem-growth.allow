@@ -41,7 +41,6 @@ lifetime	core/cachebudget.c	cache_root = AllocSetContextCreate(TopMemoryContext,
 lifetime	col/f1/maint/merge_pick.c	settled.gens = settled.gens ? repalloc(settled.gens, 2 * settled.cap * sizeof(uint64)) : MemoryContextAlloc(TopMemoryContext, 2 * settled.cap * sizeof(uint64));	bounded: the generations of the segments the last merges of one index wrote, at most 2 * SETTLED_MAX (a ring)
 loop	agg/unnest/jsonb.c	for (; k < max && ts != NULL && tuplestore_gettupleslot(ts, true, false, f->slot); k++)	bounded: at most max members of the one document of a row (SIFT_VEC_LEN for a chunk), in the context of the chunk that is reset for the next
 loop	bm25/cscan/exec.c	while (nset != SIFT_SEMI_OVER && table_scan_getnextslot(scan, ForwardScanDirection, slot))	bounded: the dimension set is capped at SIFT_SEMI_MAX_SET and the scan stops at it
-loop	bm25/liveness.c	for (; i < dm->nsb && used < rows; i++)	bounded: used < rows bounds the loop by the rows asked for
 loop	col/skip/build.c	for (int c = 0; c < rows->ncols; c++)	bounded: walks the columns of the schema, not rows
 loop	col/f2/cube/build.c	for (uint32 r = 0; r < rows.n; r++)	bounded: the row lists of one granule's keys, at most SIFT_GRANULE_ROW_BITS rows (8192) a key and freed when the granule is cut
 loop	col/f2/scope/cells.c	for (int k = 0; k < nrows; k++)	bounded: the string cells of one scope refresh, one copy for each row of a granule (SIFT_GRANULE_ROWS at most) and string leaf, in the context of the refresh

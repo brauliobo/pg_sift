@@ -127,7 +127,7 @@ SELECT count(*) FROM os WHERE body @@> 'alpha OR beta';
    500
 (1 row)
 
--- the limit: 16 branches are one scan, more are left to PostgreSQL
+-- An OR with more than sixteen branches uses a single search.
 CREATE FUNCTION uses_scan(n int) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text; q text; found boolean := false;
 BEGIN
@@ -144,7 +144,7 @@ SELECT n, uses_scan(n) FROM generate_series(15, 17) n;
 ----+-----------
  15 | t
  16 | t
- 17 | f
+ 17 | t
 (3 rows)
 
 -- a parameter in a branch, a branch that is not a match of this index, a NULL query

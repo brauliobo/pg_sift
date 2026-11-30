@@ -37,7 +37,7 @@ SELECT sift.verify('vs_idx', true);
 
 -- out of range
 ALTER INDEX vs_idx SET (vacuum_segments = 0);
-ALTER INDEX vs_idx SET (vacuum_segments = 129);
+ALTER INDEX vs_idx SET (vacuum_segments = 1025);
 ALTER INDEX vs_idx RESET (vacuum_segments);
 SELECT sift.verify('vs_idx');
 

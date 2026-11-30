@@ -138,24 +138,16 @@ typedef struct SiftBuildShared
 	/* the parallel table scan descriptor follows */
 } SiftBuildShared;
 
-/* The most runs a worker hands over (the leader opens each as it merges it) */
-#define MAX_PART_RUNS	1024
-
-/* A worker's runs, in the files sift_run_file(worker number, id) */
-typedef struct SiftBuildPart
+typedef struct SiftBuildRun
 {
-	int			nruns;
-	struct
-	{
-		int			id;
-		uint64		ndocs;
-		uint64		sum_dl;
-		uint64		trailer;
-		uint64		maxdf;
-		uint64		maxblob;
-		uint64		dict;
-	}			run[MAX_PART_RUNS];
-} SiftBuildPart;
+	int			id;
+	uint64		ndocs;
+	uint64		sum_dl;
+	uint64		trailer;
+	uint64		maxdf;
+	uint64		maxblob;
+	uint64		dict;
+} SiftBuildRun;
 
 /* Ranges are cut from volumes of this many bytes up, as many as four to a participant, so that one that is slower does not hold the others */
 #define RANGE_BYTES		(512 * 1024)

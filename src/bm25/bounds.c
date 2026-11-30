@@ -423,19 +423,45 @@ bridge_drives(const SiftPlan *p, const RankSeg *rs)
 }
 
 static void
+rank_phrase_cursors(SiftRanker *r, RankSeg *rs)
+{
+	SiftPlan   *p = r->plan;
+	SegCurs		cs = {.ops = rs->cs.ops,.posting = rs->cs.posting};
+	IterCurs   *ic = MemoryContextAlloc(p->mcxt, sizeof(IterCurs));
+
+	cs.leafpc = MemoryContextAllocZero(p->mcxt, p->nleaves * sizeof(SiftPostingCursor **));
+	*ic = (IterCurs) {.pos = r->phrpos,.leafpc = cs.leafpc};
+	rs->phrase_score = MemoryContextAllocZero(p->mcxt, p->nphr * sizeof(sift_cur *));
+	rs->phrase_group = MemoryContextAllocZero(p->mcxt, p->nphr * sizeof(sift_grp *));
+	for (int i = 0; i < p->nphr; i++)
+		if (p->leaves[p->phr[i].leaf[0]].optional == i)
+			rs->phrase_score[i] = seg_cursor(p, rs->s, p->phr[i].node, &cs, ic, p->mcxt);
+	rs->cs.ops = cs.ops;
+	rs->cs.posting = cs.posting;
+}
+
+static void
 rank_open_seg(SiftRanker *r, int s)
 {
 	SiftPlan   *p = r->plan;
 	RankSeg    *rs = &r->seg[s];
 	int			nterms = 0;
+	IterCurs   *ic = NULL;
 
 	rs->s = s;
 	rs->last = -1;
 	rs->cs.leafpc = MemoryContextAllocZero(p->mcxt, Max(p->nleaves, 1) * sizeof(SiftPostingCursor **));
 	rs->cs.leafor = MemoryContextAllocZero(p->mcxt, Max(p->nleaves, 1) * sizeof(sift_cur *));
-	rs->root = seg_cursor(p, s, p->root, &rs->cs, NULL, p->mcxt);
+	if (p->nphr > 0 && !p->segheap[s])
+	{
+		ic = MemoryContextAlloc(p->mcxt, sizeof(IterCurs));
+		*ic = (IterCurs) {.pos = r->phrpos,.leafpc = rs->cs.leafpc};
+	}
+	rs->root = seg_cursor(p, s, p->root, &rs->cs, ic, p->mcxt);
 	if (rs->root == NULL)
 		return;
+	if (ic && p->rescore)
+		rank_phrase_cursors(r, rs);
 	if (sift_cur_or_kids(rs->root, &rs->nug) != NULL)
 		rs->ug = MemoryContextAllocZero(p->mcxt, rs->nug * sizeof(sift_grp *));
 	else
@@ -572,6 +598,7 @@ sift_rank_begin(SiftPlan *plan, int64 k, SiftVerifyFn verify, void *arg)
 	SiftRanker *r = MemoryContextAllocZero(plan->mcxt, sizeof(SiftRanker));
 
 	Assert(plan->scoring);
+	r->verify_seg = -1;
 	r->plan = plan;
 	r->floor = -INFINITY;
 	r->verify = verify;
@@ -610,14 +637,13 @@ sift_rank_parallel(SiftRanker *r, SiftPar *par)
 	{
 		r->par = par;
 		sift_par_attach(par);
-		sift_par_check_units(par, 0, 0);
+		sift_par_share_units(par, NULL, 0, sizeof(Unit), 0, unit_cmp);
 		return;
 	}
 	if (r->deferred)
 		rank_widen(r, -INFINITY);
 	if (!r->units_built)
 		rank_materialize_units(r);
-	rank_sort_units(r);
 	for (int i = 0; i < r->nunit; i++)
 	{
 		uint32		ub;
@@ -628,5 +654,6 @@ sift_rank_parallel(SiftRanker *r, SiftPar *par)
 	}
 	r->par = par;
 	sift_par_attach(par);
-	sift_par_check_units(par, r->nunit, sig);
+	sift_par_share_units(par, r->unit, r->nunit, sizeof(Unit), sig, unit_cmp);
+	r->by_maxub = true;
 }

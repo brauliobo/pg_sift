@@ -17,6 +17,7 @@ typedef struct LeafTerm
 	char	   *term;
 	int			len;
 	SiftTermInfo info;
+	bool		blob_pinned;
 	const uint8 *blob;			/* a wide prefix's term: its blob in memory (NULL: inline); else read from the segment */
 	float4		w;				/* scoring leaves: (boost * idf) * (k1 + 1), idf of the df over all segments */
 } LeafTerm;
@@ -30,7 +31,7 @@ typedef struct EvalLeaf
 	uint32		hash;			/* plain term: sift_term_hash */
 	bool		scoring;		/* a positive leaf: counts in the score */
 	const SiftQNode *phrase;	/* the phrase this leaf is a term of, or NULL */
-	bool		optional;		/* phrase leaf that a match need not satisfy */
+	int			optional;		/* phrase number for conditional scoring, or -1 */
 	char	   *wide;			/* prefix with more terms than sift.max_expansions: the term it reads as (indexed_leaf's) */
 	int			widelen;
 	char	   *wide_key;		/* wide: the name of the leaf for the cache of unions (NULL when too long to be one) */
@@ -110,6 +111,8 @@ typedef struct PhraseCheck
 	int		   *order;
 	int		   *offs;			/* position of term i from the first, NULL: adjacent */
 	bool		required;
+	bool		exclude;
+	EvalNode   *node;
 } PhraseCheck;
 
 struct SiftPlan
@@ -136,7 +139,6 @@ struct SiftPlan
 	SiftQuery **queries;
 	int			nqueries;
 	bool		recheck;		/* ranked scans: a phrase that is not required, every candidate is rechecked in the heap */
-	bool		hardrecheck;	/* unranked scans: a negated phrase, every candidate is rechecked in the heap */
 	PhraseCheck *phr;			/* phrases decided by positions where the segment has them; the heap decides the other candidates */
 	int			nphr;
 	int			phrcap;
@@ -313,6 +315,8 @@ typedef struct RankSeg
 {
 	int			s;
 	SegCurs		cs;
+	sift_cur  **phrase_score;
+	const sift_grp **phrase_group;
 	sift_cur   *root;
 	int64		last;				/* last SB requested from the cursors */
 	uint32		epoch;				/* bumped when the cursors go back to the start */
@@ -409,6 +413,7 @@ struct SiftRanker
 	SiftPar    *par;				/* parallel: the first search is shared with the other participants */
 	bool		par_active;			/* ... and is running now */
 	PosCtx	   *phrpos;
+	int			verify_seg;
 	bool		posok;				/* the phrase walkers sit on the current unit's groups */
 };
 

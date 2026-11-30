@@ -12,7 +12,6 @@
 #include "bm25/doc.h"
 #include "core/sift.h"
 
-#define UNIQUE_KEY_BYTES	9
 
 static Oid
 key_type(Relation index, int k)
@@ -191,18 +190,24 @@ sift_bm25_unique_key(Relation index, const Datum *values, const bool *isnull, ui
 }
 
 /* The bytes of the term of the key, one per backend: the terms of a doc and this one are the analyzer's spare terms */
-static char unique_key[UNIQUE_KEY_BYTES];
+static char unique_key[SIFT_UNIQUE_TERM_BYTES];
+
+void
+sift_bm25_unique_term(uint64 key, char term[SIFT_UNIQUE_TERM_BYTES])
+{
+	term[0] = '\0';
+	for (int i = 0; i < 8; i++)
+		term[1 + i] = (char) (key >> (56 - 8 * i));
+}
 
 int
 sift_bm25_unique_terms(SiftAnalyzer *an, const SiftTermFreq *terms, int nterms, uint64 key, uint32 *dl, SiftTermFreq **out)
 {
-	SiftTermFreq k = {.term = unique_key, .len = UNIQUE_KEY_BYTES, .tf = 1};
+	SiftTermFreq k = {.term = unique_key, .len = SIFT_UNIQUE_TERM_BYTES, .tf = 1};
 	SiftTermFreq *merged = sift_analyzer_spare_terms(an, nterms + 1);
 	int			at = 0;
 
-	unique_key[0] = '\0';
-	for (int i = 0; i < 8; i++)
-		unique_key[1 + i] = (char) (key >> (56 - 8 * i));
+	sift_bm25_unique_term(key, unique_key);
 	k.hash = sift_term_hash(k.term, k.len);
 	while (at < nterms && (terms[at].hash < k.hash || (terms[at].hash == k.hash && memcmp(terms[at].term, k.term, Min(terms[at].len, k.len)) < 0)))
 		at++;

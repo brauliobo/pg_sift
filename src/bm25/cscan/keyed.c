@@ -6,12 +6,14 @@
 #include "core/memtrack.h"
 
 #include "executor/executor.h"
+#include "catalog/pg_type_d.h"
 #include "lib/binaryheap.h"
 #include "miscadmin.h"
 #include "utils/datum.h"
 #include "utils/sortsupport.h"
 
-#include "bm25/eval/eval.h"
+#include "bm25/eval/int.h"
+#include "bm25/segment/segment.h"
 #include "bm25/cscan/int.h"
 #include "bm25/planner/planner.h"
 
@@ -26,9 +28,8 @@ typedef struct KeyTop
 {
 	SiftScanState *ss;
 	binaryheap *heap;			/* KeyRows, the worst keys at the top */
-	ItemPointerData *tie;		/* entries of the matches tied with the top that came when the heap was full */
+	SiftHitSpill *tie;
 	int64		ntie,
-				captie,
 				seen;
 	Size		keybytes;		/* the copies of the keys of the heap that are not by value */
 } KeyTop;
@@ -55,11 +56,11 @@ keyrow_worse(Datum a, Datum b, void *arg)
 	return key_compare(arg, x->key, x->isnull, y->key, y->isnull);
 }
 
-/* The rows of a round (the heap, the ties) must fit work_mem: a tie of the last key can be every match */
+/* The heap of distinct entries is bounded by work_mem. */
 static void
-keytop_budget(const KeyTop *t, int64 heap, int64 ties)
+keytop_budget(const KeyTop *t, int64 heap)
 {
-	sift_budget_check(heap * SIFT_KEYED_ROW_BYTES(t->ss->nkeys) + t->keybytes + ties * SIFT_KEYED_TIE_BYTES, work_mem,
+	sift_budget_check(heap * SIFT_KEYED_ROW_BYTES(t->ss->nkeys) + t->keybytes, work_mem,
 					  "a search ordered by keys and score", "work_mem", "add a LIMIT, or order by fewer matches");
 }
 
@@ -91,7 +92,7 @@ new_keyrow(KeyTop *t, const ItemPointerData *entry, const Datum *key, const bool
 	}
 	MemoryContextSwitchTo(old);
 	t->keybytes += key_bytes(ss, r);
-	keytop_budget(t, binaryheap_size(t->heap) + 1, t->captie);
+	keytop_budget(t, binaryheap_size(t->heap) + 1);
 	return r;
 }
 
@@ -106,20 +107,19 @@ free_keyrow(KeyTop *t, KeyRow *r)
 }
 
 static void
-add_tie(KeyTop *t, const ItemPointerData *entry)
+add_tie(KeyTop *t, ItemPointer entry)
 {
-	if (t->ntie == t->captie)
-	{
-		t->captie = Max(64, 2 * t->captie);
-		keytop_budget(t, binaryheap_size(t->heap), t->captie);
-		SIFT_REGROW_HUGE_IN(t->ss->kcx, t->tie, t->captie * sizeof(ItemPointerData));
-	}
-	t->tie[t->ntie++] = *entry;
+	const SiftKey key = sift_key_from_tid(entry);
+
+	if (t->tie == NULL)
+		t->tie = sift_hitspill_begin(t->ss->kcx, work_mem / 2);
+	sift_hitspill_put(t->tie, key, key, 0);
+	t->ntie++;
 }
 
 /* The match of index entry entry with keys key: kept when its keys are among the kheld best so far, or tied with the worst of them (the comparisons run in the memory of the row) */
 static void
-keytop_add(KeyTop *t, const ItemPointerData *entry, const Datum *key, const bool *isnull)
+keytop_add(KeyTop *t, ItemPointer entry, const Datum *key, const bool *isnull)
 {
 	SiftScanState *ss = t->ss;
 	KeyRow	   *worst,
@@ -145,9 +145,82 @@ keytop_add(KeyTop *t, const ItemPointerData *entry, const Datum *key, const bool
 	/* the ties were of the keys that left the top: they stay with the keys that took its place only when those are the same */
 	if (key_compare(ss, worst->key, worst->isnull, best->key, best->isnull) == 0)
 		add_tie(t, &worst->tid);
-	else
+	else if (t->tie)
+	{
+		sift_hitspill_end(t->tie);
+		t->tie = NULL;
 		t->ntie = 0;
+	}
 	free_keyrow(t, worst);
+}
+
+static SiftSegment *
+keyed_segment(const SiftPlan *plan, SiftKey key, int *hint)
+{
+	uint32		sb = sift_block_sb(sift_key_block(key));
+
+	for (int i = 0; i < plan->nsegs; i++)
+	{
+		int			s = (*hint + i) % plan->nsegs;
+		SiftSegment *seg = plan->seg[s];
+		bool		found;
+
+		if (sb < seg->hdr->sb_lo || sb > seg->hdr->sb_hi)
+			continue;
+		found = sift_seg_live_rank(seg, key) >= 0;
+		sift_sr_release(&seg->sr);
+		if (found)
+		{
+			*hint = s;
+			return seg;
+		}
+	}
+	return NULL;
+}
+
+static Datum
+attr_key_datum(Oid type, int64 value)
+{
+	switch (type)
+	{
+		case BOOLOID:
+			return BoolGetDatum(value != 0);
+		case INT2OID:
+			return Int16GetDatum(value);
+		case INT4OID:
+		case DATEOID:
+			return Int32GetDatum(value);
+		default:
+			return Int64GetDatum(value);
+	}
+}
+
+static bool
+keyed_include(SiftSegment *seg, SiftKey key, int col, Oid type, Datum *value, bool *isnull)
+{
+	BlockNumber blk = sift_key_block(key);
+	int			page = blk % SIFT_SB_PAGES,
+				pg = page % SIFT_BLK_PAGES;
+	SiftDocChunk dc;
+	SiftAttrBlock ab;
+	int64		v = 0;
+	int			state;
+
+	if (!seg || col < 0)
+		return false;
+	if (!sift_seg_docs(seg, sift_block_sb(blk), &dc) || col >= sift_seg_attr_ncols(seg))
+	{
+		sift_sr_release(&seg->sr);
+		return false;
+	}
+	sift_seg_block_attr(seg, &dc, page / SIFT_BLK_PAGES, 1U << pg, col, &ab);
+	state = sift_attr_get(&ab, pg, (key & 0xFFFF) - 1, &v);
+	sift_sr_release(&seg->sr);
+	if (state == SIFT_AV_UNKNOWN)
+		return false;
+	*isnull = state == SIFT_AV_NULL;
+	*value = *isnull ? 0 : attr_key_datum(type, v);
+	return true;
 }
 
 /* Passes over the matches in heap order that pass the quals */
@@ -159,17 +232,27 @@ keyed_collect(SiftScanState *ss, KeyTop *t)
 	bool	   *isnull = palloc(ss->nkeys * sizeof(bool));
 	ItemPointerData entry;
 	MemoryContext old;
+	bool		included = false;
+	int			hint = 0;
 
+	for (int i = 0; i < ss->nkeys; i++)
+		included |= ss->keyinclude[i] >= 0;
 	ss->it = sift_iter_begin(ss->plan);
 	for (;;)
 	{
+		SiftKey		tid;
+		SiftSegment *seg;
+
 		CHECK_FOR_INTERRUPTS();
 		ResetExprContext(econtext);
 		if (next_row(ss, &entry) == NULL)
 			break;
 		old = MemoryContextSwitchTo(econtext->ecxt_per_tuple_memory);
+		tid = sift_key_from_tid(&entry);
+		seg = included ? keyed_segment(ss->plan, tid, &hint) : NULL;
 		for (int i = 0; i < ss->nkeys; i++)
-			key[i] = ExecEvalExpr(ss->keyexpr[i], econtext, &isnull[i]);
+			if (!keyed_include(seg, tid, ss->keyinclude[i], ss->keytype[i], &key[i], &isnull[i]))
+				key[i] = ExecEvalExpr(ss->keyexpr[i], econtext, &isnull[i]);
 		keytop_add(t, &entry, key, isnull);
 		MemoryContextSwitchTo(old);
 	}
@@ -182,25 +265,16 @@ entry_order(const void *a, const void *b)
 	return ItemPointerCompare((ItemPointer) &(*(KeyRow *const *) a)->tid, (ItemPointer) &(*(KeyRow *const *) b)->tid);
 }
 
-/* The rows the pass kept, with the ties given the keys of the worst, in order of entry */
 static KeyRow **
 keytop_rows(KeyTop *t, int64 *nrows)
 {
-	int64		nheap = binaryheap_size(t->heap);
-	KeyRow	  **rows = MemoryContextAllocHuge(CurrentMemoryContext, (nheap + t->ntie) * sizeof(KeyRow *));
-	KeyRow	   *tied = MemoryContextAllocHuge(CurrentMemoryContext, t->ntie * sizeof(KeyRow));
+	int64		n = binaryheap_size(t->heap);
+	KeyRow	  **rows = MemoryContextAllocHuge(CurrentMemoryContext, n * sizeof(KeyRow *));
 
-	for (int64 i = 0; i < nheap; i++)
+	for (int64 i = 0; i < n; i++)
 		rows[i] = (KeyRow *) DatumGetPointer(binaryheap_get_node(t->heap, i));
-	for (int64 i = 0; i < t->ntie; i++)
-	{
-		const KeyRow *worst = rows[0];
-
-		tied[i] = (KeyRow) {.tid = t->tie[i], .key = worst->key, .isnull = worst->isnull};
-		rows[nheap + i] = &tied[i];
-	}
-	*nrows = nheap + t->ntie;
-	qsort(rows, *nrows, sizeof(KeyRow *), entry_order);
+	qsort(rows, n, sizeof(KeyRow *), entry_order);
+	*nrows = n;
 	return rows;
 }
 
@@ -210,28 +284,67 @@ entry_find(const void *entry, const void *row)
 	return ItemPointerCompare((ItemPointer) entry, (ItemPointer) &(*(KeyRow *const *) row)->tid);
 }
 
-/* Scores the rows (in order of entry): the ranker looks at nothing but their tuples */
-static void
-keyed_score(SiftScanState *ss, KeyRow **rows, int64 nrows)
+static SiftFilter *
+keyed_filter(KeyRow **rows, int64 nrows, SiftHitSpill *ties)
 {
 	SiftFilter *filter = sift_filter_create(CurrentMemoryContext);
+	uint64		mask[SIFT_OFFMASK_WORDS] = {0};
+	BlockNumber blk = InvalidBlockNumber;
+	SiftKey		tie = PG_UINT64_MAX;
+	float4		score;
+	int64		i = 0;
+
+	if (ties)
+	{
+		sift_hitspill_sort(ties);
+		if (!sift_hitspill_next(ties, &tie, &score))
+			tie = PG_UINT64_MAX;
+	}
+	while (i < nrows || tie != PG_UINT64_MAX)
+	{
+		SiftKey		key = i < nrows ? sift_key_from_tid(&rows[i]->tid) : PG_UINT64_MAX;
+		BlockNumber page;
+		int			off;
+
+		CHECK_FOR_INTERRUPTS();
+		if (tie < key)
+		{
+			key = tie;
+			if (!sift_hitspill_next(ties, &tie, &score))
+				tie = PG_UINT64_MAX;
+		}
+		else
+			i++;
+		page = sift_key_block(key);
+		off = (key & 0xFFFF) - 1;
+		if (page != blk)
+		{
+			if (BlockNumberIsValid(blk))
+				sift_filter_add_page(filter, blk, mask);
+			memset(mask, 0, sizeof(mask));
+			blk = page;
+		}
+		mask[off / 64] |= UINT64CONST(1) << (off % 64);
+	}
+	if (BlockNumberIsValid(blk))
+		sift_filter_add_page(filter, blk, mask);
+	return filter;
+}
+
+static void
+keyed_score(SiftScanState *ss, KeyTop *t)
+{
+	KeyRow	  **rows = ss->krows;
+	int64		nrows = ss->nkrows;
+	SiftFilter *filter = keyed_filter(rows, nrows, t->tie);
 	ItemPointerData tid;
 	float4		score;
 	int64		nscored = 0;
 
-	for (int64 i = 0; i < nrows;)
+	if (t->tie)
 	{
-		BlockNumber blk = ItemPointerGetBlockNumber(&rows[i]->tid);
-		uint64		mask[SIFT_OFFMASK_WORDS] = {0};
-
-		CHECK_FOR_INTERRUPTS();
-		for (; i < nrows && ItemPointerGetBlockNumber(&rows[i]->tid) == blk; i++)
-		{
-			int			off = ItemPointerGetOffsetNumber(&rows[i]->tid) - 1;
-
-			mask[off / 64] |= UINT64CONST(1) << (off % 64);
-		}
-		sift_filter_add_page(filter, blk, mask);
+		sift_hitspill_end(t->tie);
+		ss->kties = sift_hitspill_begin(ss->kcx, work_mem / 2);
 	}
 	sift_plan_set_filter(ss->plan, filter);
 	ss->rank = sift_rank_begin(ss->plan, 0, scan_verify, ss);
@@ -241,16 +354,22 @@ keyed_score(SiftScanState *ss, KeyRow **rows, int64 nrows)
 
 		CHECK_FOR_INTERRUPTS();
 		if (row)
-		{
 			(*row)->score = score;
-			nscored++;
+		else if (ss->kties)
+		{
+			const SiftKey key = sift_key_from_tid(&tid);
+
+			sift_hitspill_put(ss->kties, key, key, score);
 		}
+		nscored++;
 	}
 	sift_rank_end(ss->rank);
 	ss->rank = NULL;
 	sift_plan_set_filter(ss->plan, NULL);
-	SIFT_INVARIANT(nscored == nrows, "sift: the ranker scored " INT64_FORMAT " of the " INT64_FORMAT " matches the keys kept", nscored,
-				   nrows);
+	if (ss->kties)
+		sift_hitspill_sort(ss->kties);
+	SIFT_INVARIANT(nscored == nrows + t->ntie, "sift: the ranker scored " INT64_FORMAT " of " INT64_FORMAT " kept matches",
+				   nscored, nrows + t->ntie);
 }
 
 static int
@@ -268,25 +387,74 @@ keyrow_order(const void *a, const void *b, void *arg)
 }
 
 void
+keyed_close(SiftScanState *ss)
+{
+	if (ss->kties)
+		sift_hitspill_end(ss->kties);
+	ss->kties = NULL;
+	ss->ktie_ready = false;
+	ss->knties = 0;
+}
+
+void
 keyed_search(SiftScanState *ss)
 {
 	KeyTop		t = {.ss = ss};
 	MemoryContext old;
 
+	keyed_close(ss);
 	if (ss->kcx)
 		MemoryContextDelete(ss->kcx);
 	ss->kcx = sift_mem_allocset_create(ss->cxt, "sift keyed");
 	old = MemoryContextSwitchTo(ss->kcx);
-	keytop_budget(&t, ss->kheld, 0);
+	keytop_budget(&t, ss->kheld);
 	t.heap = binaryheap_allocate(ss->kheld, keyrow_worse, ss);
 	keyed_collect(ss, &t);
 	ss->krows = keytop_rows(&t, &ss->nkrows);
-	ss->kcomplete = t.seen <= ss->kheld;
+	ss->knties = t.ntie;
+	ss->kcomplete = t.seen == ss->nkrows + ss->knties;
 	ss->kpasses++;
 	if (ss->nkrows > 0)
-		keyed_score(ss, ss->krows, ss->nkrows);
+		keyed_score(ss, &t);
 	qsort_arg(ss->krows, ss->nkrows, sizeof(KeyRow *), keyrow_order, ss);
 	MemoryContextSwitchTo(old);
+}
+
+static bool
+keyed_hit(SiftScanState *ss, ItemPointer tid, float4 *score)
+{
+	KeyRow	   *r = ss->kpos < ss->nkrows ? ss->krows[ss->kpos] : NULL;
+
+	if (ss->kties && !ss->ktie_ready)
+	{
+		ss->ktie_ready = sift_hitspill_next(ss->kties, &ss->ktie.key, &ss->ktie.score);
+		if (!ss->ktie_ready)
+		{
+			sift_hitspill_end(ss->kties);
+			ss->kties = NULL;
+		}
+	}
+	if (ss->ktie_ready)
+	{
+		KeyRow	   *last = ss->krows[ss->nkrows - 1];
+		KeyRow		tie = {.key = last->key,.isnull = last->isnull,.score = ss->ktie.score};
+		KeyRow	   *tp = &tie;
+
+		sift_key_to_tid(ss->ktie.key, &tie.tid);
+		if (!r || keyrow_order(&tp, &r, ss) < 0)
+		{
+			*tid = tie.tid;
+			*score = tie.score;
+			ss->ktie_ready = false;
+			return true;
+		}
+	}
+	if (r == NULL)
+		return false;
+	*tid = r->tid;
+	*score = r->score;
+	ss->kpos++;
+	return true;
 }
 
 TupleTableSlot *
@@ -294,18 +462,23 @@ keyed_next(SiftScanState *ss)
 {
 	for (;;)
 	{
-		while (ss->kpos < ss->nkrows)
-		{
-			KeyRow	   *r = ss->krows[ss->kpos++];
-			ItemPointerData tid = r->tid;
+		ItemPointerData tid;
+		float4		score;
 
+		while (keyed_hit(ss, &tid, &score))
 			if (ranked_tuple_visible(ss, &tid))
-				return fill_scan_slot(ss, r->score);
-		}
+				return fill_scan_slot(ss, score);
 		if (ss->kcomplete)
 			return NULL;
-		/* more than it holds, which a big tie of the last keys can exceed several times over */
-		ss->kheld = Min(Max(sift_rank_next_k(ss->kheld), ss->nkrows + 1), PG_INT32_MAX);
-		keyed_search(ss);
+		/* All the ties already emitted occupy the first ranks of the next heap. */
+		ss->kheld = Min(Max(sift_rank_next_k(ss->kheld), ss->nkrows + ss->knties + 1), PG_INT32_MAX);
+		{
+			int64		skip = ss->nkrows + ss->knties;
+
+			ss->kpos = 0;
+			keyed_search(ss);
+			while (skip-- > 0 && keyed_hit(ss, &tid, &score))
+				CHECK_FOR_INTERRUPTS();
+		}
 	}
 }

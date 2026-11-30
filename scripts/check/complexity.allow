@@ -9,7 +9,6 @@ bsearch-in-seq-loop	src/col/granule/filter.c	1	an unsorted or random-order probe
 bsearch-in-seq-loop	src/col/f1/preagg/dsets.c	1	an unsorted or random-order probe list
 bsearch-in-seq-loop	src/table/f2/vacuum.c	1	an unsorted or random-order probe list
 bsearch-in-seq-loop	src/table/f1/vers.c	1	an unsorted or random-order probe list
-hash-seq-hot	src/bm25/facet/facet.c	1	a bounded table walked once per call
 hash-seq-hot	src/bm25/tail.c	1	a bounded table walked once per call
 hash-seq-hot	src/bm25/wbind.c	1	a bounded table walked once per call
 hash-seq-hot	src/col/f2/gbuf/int.h	1	a bounded table walked once per call
@@ -70,7 +69,6 @@ memmove-in-loop	src/core/f2/fsm/fsm.c	1	a bounded array shifted in a cold path
 memmove-in-loop	src/core/jsonbuild.c	1	a bounded array shifted in a cold path
 qsort-in-loop	src/bm25/build/runs.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/bm25/eval/eval.c	1	one sort of a fresh temporary array per outer bucket
-qsort-in-loop	src/bm25/facet/facet.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/bm25/runs/runs.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/col/f2/compact/plan.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/col/f2/rowbuf/cluster.c	2	one sort of a fresh temporary array per outer bucket

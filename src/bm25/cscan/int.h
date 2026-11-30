@@ -7,6 +7,7 @@
 #include "utils/sortsupport.h"
 
 #include "bm25/eval/eval.h"
+#include "bm25/hitspill.h"
 #include "bm25/planner/planner.h"
 
 typedef enum SiftColKind
@@ -116,10 +117,16 @@ typedef struct SiftScanState
 	int			nkeys;				/* 0: by score alone */
 	ExprState **keyexpr;
 	SortSupportData *keysort;
+	int		   *keyinclude;
+	Oid		   *keytype;
 	int16	   *keylen;
 	bool	   *keybyval;
 	MemoryContext kcx;				/* the rows of the current round */
 	KeyRow	  **krows;				/* in order of keys, score and entry */
+	SiftHitSpill *kties;
+	SiftHit		ktie;
+	bool		ktie_ready;
+	int64		knties;
 	int64		nkrows,
 				kpos,				/* rows handed up */
 				kheld,				/* the best keys' rows the current round keeps, besides the ties of the last */
@@ -135,6 +142,7 @@ extern bool ranked_tuple_visible(SiftScanState *ss, ItemPointer tid);
 extern void reset_iter(SiftScanState *ss);
 extern TupleTableSlot *next_row(SiftScanState *ss, ItemPointer entry);
 extern void keyed_search(SiftScanState *ss);
+extern void keyed_close(SiftScanState *ss);
 extern TupleTableSlot *keyed_next(SiftScanState *ss);
 
 /* A hint larger than this makes the ranker keep more hits than it is likely to hand out: it grows its search past it */

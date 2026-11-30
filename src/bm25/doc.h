@@ -32,6 +32,9 @@ extern bool sift_bm25_keys_unique(SiftDocKeys *keys, const Datum *values, const 
 /* The key of a UNIQUE index for the row: false when the row has none (no UNIQUE index, or a NULL key column of NULLS DISTINCT) */
 extern bool sift_bm25_unique_key(Relation index, const Datum *values, const bool *isnull, uint64 *key);
 
+#define SIFT_UNIQUE_TERM_BYTES 9
+extern void sift_bm25_unique_term(uint64 key, char term[SIFT_UNIQUE_TERM_BYTES]);
+
 /*
  * The terms of a document with the term of its unique key added. A NUL byte is in no text, so no word is the key's term, and it does not count in
  * the document's length; but a length of 0 is no document (a live posting has one), so a text without a token has length 1 to have its key.
@@ -50,7 +53,7 @@ extern bool sift_bm25_row_terms(SiftAnalyzer *an, SiftDocKeys *keys, const Datum
  * recheck of a row already inserted, writes nothing and does not hold it.
  */
 extern bool sift_bm25_unique_check(Relation index, Relation heap, const Datum *values, const bool *isnull,
-								   ItemPointer tid, IndexUniqueCheck check, uint64 key);
+								   ItemPointer tid, IndexUniqueCheck check, uint64 key, uint32 layout);
 extern void sift_bm25_unique_release(Relation index, uint64 key);
 
 /* The pre-check of INSERT ... ON CONFLICT: the rows with the key the scan keys (one per key column, as the executor builds them) hold; they are rows of the key's term whose columns are equal */

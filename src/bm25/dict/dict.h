@@ -130,7 +130,11 @@ extern void sift_dict_scan(SiftDict *d, const char *lo, int lolen, const char *h
  */
 typedef struct SiftDictIter SiftDictIter;
 
+typedef bool (*SiftDictSkip) (void *arg, const char *term, int len, const char **next, int *nextlen);
 extern SiftDictIter *sift_dict_iter(SiftDict *d, const char *lo, int lolen, MemoryContext mcxt);
+extern void sift_dict_iter_close(SiftDictIter *it);
+extern bool sift_dict_iter_next_skipping(SiftDictIter *it, const char *hi, int hilen, SiftDictSkip skip, void *arg,
+										const char **term, int *len, SiftTermInfo *info);
 extern bool sift_dict_iter_next(SiftDictIter *it, const char **term, int *len, SiftTermInfo *info);
 
 /*
@@ -146,7 +150,6 @@ extern void sift_dict_samples(SiftDict *d, int max_samples, SiftDictSample fn, v
  * byte order; *nextlen 0: none above) is wanted, and the scan seeks there instead of decoding the blocks between. A seek costs a
  * bisection of the block index and the terms of one block, so a skip pays when it passes a block or more.
  */
-typedef bool (*SiftDictSkip) (void *arg, const char *term, int len, const char **next, int *nextlen);
 extern void sift_dict_scan_skipping(SiftDict *d, const char *lo, int lolen, const char *hi, int hilen,
 									SiftDictSkip skip, SiftDictVisit fn, void *arg);
 

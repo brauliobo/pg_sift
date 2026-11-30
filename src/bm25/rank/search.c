@@ -183,11 +183,7 @@ tie_hit(const SiftRanker *r, const SiftTopK *tk, float4 score)
 	return r->ties && tk->n == tk->k && score == tk->hit[0].score;
 }
 
-/*
- * Verifies one candidate and keeps it when it is among the best. Ties go by the ctid of the visible
- * tuple, which shares the index entry's page but not its offset along a HOT chain: the first check
- * therefore compares the page only.
- */
+/* HOT can change the visible tuple offset. Check the page first and break score ties by visible TID. */
 static void
 rank_candidate(SiftRanker *r, SiftTopK *tk, SiftKey key, float4 score, int seg)
 {
@@ -197,7 +193,7 @@ rank_candidate(SiftRanker *r, SiftTopK *tk, SiftKey key, float4 score, int seg)
 	text	   *doc = NULL;
 	MemoryContext old;
 	bool		ok,
-				heap = p->recheck || p->nphr > 0;
+				heap = seg == -1 ? p->recheck || p->nphr > 0 : seg >= 0 && p->nphr > 0 && p->segheap[seg];
 
 	if (!sift_kern_topk_admits(tk, score, (key & ~UINT64CONST(0xFFFF)) | 1) && !tie_hit(r, tk, score))
 		return;
@@ -205,7 +201,6 @@ rank_candidate(SiftRanker *r, SiftTopK *tk, SiftKey key, float4 score, int seg)
 	{
 		if (!phrases_hold(r->phrpos, seg, sift_key_block(key) & (SIFT_SB_PAGES - 1), (key & 0xFFFF) - 1))
 			return;
-		heap = p->recheck || p->segheap[seg];
 	}
 	/*
 	 * A candidate that cannot enter the kept hits but ties with the worst of them is only a tie if the worst score stays: the early
@@ -218,7 +213,9 @@ rank_candidate(SiftRanker *r, SiftTopK *tk, SiftKey key, float4 score, int seg)
 	sift_key_to_tid(key, &tid);
 	p->stats.candidates++;
 	old = MemoryContextSwitchTo(r->tmpcx);
+	r->verify_seg = seg;
 	ok = r->verify(r->arg, &tid, heap, &doc);
+	r->verify_seg = -1;
 	if (ok && heap)
 		ok = doc_pass(p, doc, &score);
 	MemoryContextSwitchTo(old);
@@ -264,6 +261,17 @@ sift_rank_dead_tid(SiftRanker *r, ItemPointer tid)
 {
 	SiftKey		key = sift_key_from_tid(tid);
 
+	if (r->verify_seg >= 0)
+	{
+		SiftSegment *seg = r->plan->seg[r->verify_seg];
+
+		if (sift_seg_live_rank(seg, key) >= 0)
+		{
+			sift_deadkeys_note(seg, key);
+			return;
+		}
+	}
+
 	for (int s = 0; s < r->plan->nsegs; s++)
 		if (sift_seg_live_rank(r->plan->seg[s], key) >= 0)
 			sift_deadkeys_note(r->plan->seg[s], key);
@@ -289,7 +297,9 @@ rank_close_ties(SiftRanker *r, SiftTopK *tk)
 		sift_key_to_tid(c->key, &tid);
 		p->stats.candidates++;
 		old = MemoryContextSwitchTo(r->tmpcx);
+		r->verify_seg = c->seg;
 		ok = r->verify(r->arg, &tid, false, &doc);
+		r->verify_seg = -1;
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(r->tmpcx);
 		if (!ok)
@@ -345,12 +355,7 @@ term_cursor(RankSeg *rs, RkTerm *t)
 	return sift_post_cursor(t->pc);
 }
 
-/*
- * A term of a multi-term leaf that cannot lift a score over theta anywhere
- * (its best ub with the other leaves at theirs) neither matches nor scores:
- * the documents it alone matches cannot be selected. The leaf's OR holds the
- * other terms only (never none: an empty OR is not a cursor).
- */
+/* A term below the threshold even with every other leaf at its bound cannot affect top-k. Keep the OR nonempty. */
 static void
 unit_terms(SiftPlan *p, RankSeg *rs, float4 theta)
 {
@@ -427,10 +432,7 @@ term_seek(SiftPlan *p, RankSeg *rs, RkTerm *t, uint32 gid)
 	t->g = g;
 }
 
-/*
- * The terms that have postings in block b of the unit's SB look their group up when the block is first scored: a unit whose blocks are all
- * out of reach, and a term without postings in the blocks that are scored, cost no seek. A block bound of 0 is a block without postings.
- */
+/* Seek a term only when the first scored block with postings for it needs its group. */
 static void
 block_seek(SiftPlan *p, RankSeg *rs, uint32 gid, int b)
 {
@@ -451,11 +453,7 @@ block_seek(SiftPlan *p, RankSeg *rs, uint32 gid, int b)
 		}
 }
 
-/*
- * What a candidate must beat: the worst kept score, and in a parallel search
- * the best of the participants' (the k-th best of any subset is at most the
- * k-th best of all, so nothing at or below it is among the k best)
- */
+/* Each participant's k-th score bounds the global k-th score from below. */
 static inline float4
 rank_theta(const SiftRanker *r, const SiftTopK *tk)
 {
@@ -547,7 +545,9 @@ rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk)
 		for (int j = 0; j < p->leaves[p->pleaf[k]].nterms[u->seg]; j++)
 			if (rs->term[rs->first[p->pleaf[k]] + j].live && !rs->term[rs->first[p->pleaf[k]] + j].sought)
 				term_seek(p, rs, &rs->term[rs->first[p->pleaf[k]] + j], u->gid);
-	r->posok = p->nphr > 0 && rank_phrase_groups(r, rs);
+	for (int i = 0; rs->phrase_score && i < p->nphr; i++)
+		rs->phrase_group[i] = rs->phrase_score[i] ? sift_seek_eq(rs->phrase_score[i], u->gid) : NULL;
+	r->posok = p->npleaf > 0 && rank_phrase_groups(r, rs);
 	order_blocks(order, n, u->ub);
 	for (int i = 0; i < n; i++)
 	{
@@ -630,7 +630,8 @@ rank_zero(SiftRanker *r, SiftTopK *tk)
 				CHECK_FOR_INTERRUPTS();
 				if ((p->filter == NULL || sift_filter_has(p->filter, key)) &&
 					(p->bridge == NULL || sift_tidbridge_probe_tid(p->bridge, key, NULL) != SIFT_TIDPROBE_NO))
-					rank_candidate(r, tk, key, bound, -1);
+					rank_candidate(r, tk, key, bound, p->rescore ||
+						(pm.recheck && !sift_page_sure(&pm, w * 64 + pg_rightmost_one_pos64(m) + 1)) ? -1 : -2);
 			}
 		if (!p->rescore && !r->ties && tk->n == tk->k)
 			break;

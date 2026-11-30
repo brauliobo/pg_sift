@@ -284,7 +284,7 @@ has_query_array(ScanCand *c)
  * not offered, as before. A LIMIT that stops it earlier counts, and then the scan is the plan (10 to 60 times faster: the bitmap
  * is built whole before its first row), as is the count, which never reads the rows.
  */
-#define ANY_LIST_MAX_ROWS		100000
+#define ANY_LIST_MAX_ROWS	100000
 
 bool
 any_list_too_long(PlannerInfo *root, ScanCand *c, const ScanCost *sc)
@@ -294,7 +294,7 @@ any_list_too_long(PlannerInfo *root, ScanCand *c, const ScanCost *sc)
 
 	if (!has_query_array(c))
 		return false;
-	return (k > 0 ? Min(rows, (double) k) : rows) > ANY_LIST_MAX_ROWS;
+	return (k > 0 ? Min(rows, (double) k) : rows) > Max(1.0, work_mem / 4096.0) * ANY_LIST_MAX_ROWS;
 }
 
 /* ko: the leading sort keys the scan sorts by, NULL for none; the path's private list is SIFT_NPRIV fields, then the queries, then the keys' expressions */

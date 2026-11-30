@@ -1,6 +1,5 @@
--- What a statement holds in memory for the matches of a search follows the data, so each such structure has a budget (work_mem) and a statement past
--- it fails naming the setting, or the planner leaves the scan out when it can already tell: the values of sift.facets and the rows and ties of a search ordered
--- by keys and then by score (the hits of a ranked search without a limit are sorted outside memory instead). A lowered work_mem reaches each of them on a few thousand rows.
+-- Low work_mem exercises the external sorts of distinct facet values, ranked hits, and tied
+-- rows in a keyed search. The optimizer can still decline a keyed scan whose key heap is too large.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
@@ -21,12 +20,12 @@ END $$;
 CREATE TABLE items (id int PRIMARY KEY, name text, kind int, label text, tag text) WITH (autovacuum_enabled = off);
 INSERT INTO items SELECT i, CASE WHEN i % 5 < 2 THEN repeat('honey ', 1 + i % 3) ELSE '' END || 'w' || lpad((i / 2)::text, 5, '0'),
 	i % 2, 'v' || i, 't' || i % 10 FROM generate_series(1, 20000) i;
-CREATE INDEX items_sift ON items USING sift (name);
+CREATE INDEX items_sift ON items USING sift (name) INCLUDE (kind);
 CREATE INDEX items_label ON items USING sift (label) WITH (analyzer = keyword);
 CREATE INDEX items_tag ON items USING sift (tag) WITH (analyzer = keyword);
 VACUUM ANALYZE items;
 
--- sift.facets: 20000 distinct values of a keyword index do not fit 64 kB; 10 do
+-- The distinct facet values exceed 64 kB; both top-ten queries return ten rows.
 SET work_mem = '64kB';
 SELECT over_budget($$SELECT * FROM sift.facets('items_sift', 'items_label', 'honey', 10)$$) AS many_values;
 SELECT over_budget($$SELECT * FROM sift.facets('items_sift', 'items_tag', 'honey', 10)$$) AS few_values;
@@ -47,7 +46,7 @@ SET work_mem = '256kB';
 SELECT over_budget($$SELECT id FROM items WHERE name @@> 'honey' ORDER BY sift.score(ctid) DESC$$) AS no_limit_256kb;
 RESET work_mem;
 
--- ORDER BY kind, score LIMIT 5: the rows tied with the fifth by kind are half of the matches, 4000 of them; they do not fit 64 kB
+-- ORDER BY kind, score LIMIT 5: the 4000 ties spill with work_mem = 64 kB.
 SET work_mem = '64kB';
 SELECT over_budget($$SELECT id FROM items WHERE name @@> 'honey' ORDER BY kind, sift.score(ctid) DESC, id LIMIT 5$$) AS ties;
 RESET work_mem;

@@ -278,7 +278,7 @@ begin_parallel(Relation heap, Relation index, IndexInfo *info)
 	Size		shared_size = add_size(BUFFERALIGN(sizeof(SiftBuildShared)), table_parallelscan_estimate(heap, ldr->snapshot));
 	SiftBuildShared *shared;
 
-	if (!sift_par_setup(ldr, "sift_build_worker", nworkers, shared_size, mul_size(sizeof(SiftBuildPart), nworkers), false))
+	if (!sift_par_setup(ldr, "sift_build_worker", nworkers, shared_size, mul_size(sizeof(int), nworkers), false))
 		return NULL;
 	shared = ldr->shared;
 	MemSet(shared, 0, sizeof(SiftBuildShared));
@@ -297,24 +297,33 @@ static void
 adopt_runs(SiftParLeader *ldr, BuildState *bs, IndexBuildResult *res)
 {
 	SiftBuildShared *shared = ldr->shared;
-	SiftBuildPart *parts = ldr->parts;
+	int		   *parts = ldr->parts;
 
 	sift_ranges_wait_scanned(shared, ldr->pcxt->nworkers_launched);
 	for (int w = 0; w < ldr->pcxt->nworkers_launched; w++)
 	{
-		for (int i = 0; i < parts[w].nruns; i++)
+		BufFile    *manifest = parts[w] ? BufFileOpenFileSet(&shared->fileset.fs, sift_run_file(w, -1), O_RDONLY, false) : NULL;
+
+		for (int i = 0; i < parts[w]; i++)
 		{
+			SiftBuildRun meta;
 			SiftRun    *run = palloc(sizeof(SiftRun));
 
+			BufFileReadExact(manifest, &meta, sizeof(meta));
 			if (bs->nruns == bs->maxruns)
 			{
 				bs->maxruns *= 2;
-				bs->runs = repalloc(bs->runs, bs->maxruns * sizeof(SiftRun *));
+				bs->runs = repalloc(bs->runs, (Size) bs->maxruns * sizeof(SiftRun *));
 			}
-			*run = (SiftRun) {.ndocs = parts[w].run[i].ndocs,.sum_dl = parts[w].run[i].sum_dl,.trailer = parts[w].run[i].trailer,
-				.maxdf = parts[w].run[i].maxdf,.maxblob = parts[w].run[i].maxblob,.dict = parts[w].run[i].dict,
-			.fileset = &shared->fileset,.worker = w,.id = parts[w].run[i].id};
+			*run = (SiftRun) {.ndocs = meta.ndocs,.sum_dl = meta.sum_dl,.trailer = meta.trailer,
+				.maxdf = meta.maxdf,.maxblob = meta.maxblob,.dict = meta.dict,
+				.fileset = &shared->fileset,.worker = w,.id = meta.id};
 			bs->runs[bs->nruns++] = run;
+		}
+		if (manifest)
+		{
+			BufFileClose(manifest);
+			BufFileDeleteFileSet(&shared->fileset.fs, sift_run_file(w, -1), false);
 		}
 	}
 	res->heap_tuples = shared->reltuples;
@@ -354,8 +363,8 @@ segment_group_end(SiftRun **runs, int first, int nruns, Size budget)
 }
 
 /*
- * Merges the runs of each segment group down to its share of target, so that no run holds what two segments would: the leader writes the same segments. Only more groups than
- * the slots of a participant hold (MAX_PART_RUNS, one run each at least) are merged across groups, down to those slots
+ * Merges the runs of each segment group down to its share of target. The leader retains
+ * at least one run per group so that runs never cross segment boundaries here.
  */
 static int
 shrink_by_group(SiftRun **runs, int nruns, int target, Size budget, RunHome *home)
@@ -374,36 +383,40 @@ shrink_by_group(SiftRun **runs, int nruns, int target, Size budget, RunHome *hom
 		memmove(runs + kept, runs + first, n * sizeof(SiftRun *));
 		kept += n;
 	}
-	return kept > MAX_PART_RUNS ? sift_shrink_runs(runs, kept, MAX_PART_RUNS, budget, home) : kept;
+	return kept;
 }
 
 /*
  * Spills what is left, merges the runs down to a share of what the leader merges at once (the participants together have its budget) and
  * makes them readable by the leader: the participants shrink their runs side by side, the leader would one after the other
  */
-static void
-hand_over_runs(BuildState *bs, SiftBuildPart *part, int nparticipants)
+static int
+hand_over_runs(BuildState *bs, int nparticipants)
 {
 	MemoryContext old = MemoryContextSwitchTo(bs->cxt);
-	int			target = Min(MAX_PART_RUNS, Max(1, sift_merge_fanin(bs->budget * nparticipants) / nparticipants));
+	int			target = Max(1, sift_merge_fanin(bs->budget * nparticipants) / nparticipants);
+	BufFile    *manifest;
 
 	if (!sift_inv_empty(bs->inv))
 		spill(bs);
 	bs->nruns = shrink_by_group(bs->runs, bs->nruns, target, bs->budget, &bs->home);
-	MemoryContextSwitchTo(old);
-	part->nruns = bs->nruns;
-	for (int i = 0; i < bs->nruns; i++)
+	if (bs->nruns > 0)
 	{
-		part->run[i].id = bs->runs[i]->id;
-		part->run[i].ndocs = bs->runs[i]->ndocs;
-		part->run[i].sum_dl = bs->runs[i]->sum_dl;
-		part->run[i].trailer = bs->runs[i]->trailer;
-		part->run[i].maxdf = bs->runs[i]->maxdf;
-		part->run[i].maxblob = bs->runs[i]->maxblob;
-		part->run[i].dict = bs->runs[i]->dict;
-		BufFileExportFileSet(bs->runs[i]->file);
-		BufFileClose(bs->runs[i]->file);
+		manifest = BufFileCreateFileSet(&bs->home.fileset->fs, sift_run_file(bs->home.worker, -1));
+		for (int i = 0; i < bs->nruns; i++)
+		{
+			SiftRun    *r = bs->runs[i];
+			SiftBuildRun meta = {r->id, r->ndocs, r->sum_dl, r->trailer, r->maxdf, r->maxblob, r->dict};
+
+			BufFileWrite(manifest, &meta, sizeof(meta));
+			BufFileExportFileSet(r->file);
+			BufFileClose(r->file);
+		}
+		BufFileExportFileSet(manifest);
+		BufFileClose(manifest);
 	}
+	MemoryContextSwitchTo(old);
+	return bs->nruns;
 }
 
 #define BUILD_WORKER_FLOOR	((Size) 4 << 20)
@@ -415,14 +428,14 @@ sift_build_worker(dsm_segment *seg, shm_toc *toc)
 {
 	SiftParWorker w;
 	SiftBuildShared *shared;
-	SiftBuildPart *part;
+	int		   *parts;
 	BuildState *bs;
 	double		reltuples;
 	SiftMemTracker mt_bm25_build_worker;
 
 	sift_par_worker_begin(&w, toc);
 	shared = w.shared;
-	part = (SiftBuildPart *) w.parts + ParallelWorkerNumber;
+	parts = w.parts;
 	SharedFileSetAttach(&shared->fileset, seg);
 	bs = build_begin(w.index, shared->budget);
 	bs->home = (RunHome) {.fileset = &shared->fileset,.worker = ParallelWorkerNumber};
@@ -430,7 +443,7 @@ sift_build_worker(dsm_segment *seg, shm_toc *toc)
 	sift_mem_init_sub(&mt_bm25_build_worker, "bm25_build_worker", bs->cxt, false, Max(shared->budget, BUILD_WORKER_FLOOR));
 	reltuples = build_scan(bs, w.heap, w.info, sift_table_beginscan_parallel(w.heap, SCAN_OF(shared)), false);
 	sift_mem_assert_within(&mt_bm25_build_worker);
-	hand_over_runs(bs, part, shared->nparticipants);
+	parts[ParallelWorkerNumber] = hand_over_runs(bs, shared->nparticipants);
 	add_counts(shared, reltuples, bs->indexed);
 #ifdef SIFT_TESTING
 	MEM_SAMPLE();

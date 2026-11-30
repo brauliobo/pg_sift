@@ -44,7 +44,6 @@ sift_dict_open(SiftStreamReader *sr, const SiftSegHeaderData *hdr, MemoryContext
 	src = sift_sr_get(sr, hdr->dictroot_off, rootlen, d->root);
 	if (src != d->root)
 		memcpy(d->root, src, rootlen);
-	d->blk = MemoryContextAlloc(mcxt, UINT16_MAX + 1);
 	return d;
 }
 
@@ -59,21 +58,29 @@ read_idx(SiftDict *d, uint64 b)
 	return e;
 }
 
-/* Copies the block at offset off of DICT into buf (UINT16_MAX + 1 bytes) and starts decoding it; slot_base: its DICTIDX entry's */
+/* Copies the dictionary block into the reader's scratch space. */
 static void
-block_begin(SiftDict *d, uint64 off, uint32 slot_base, uint8 *buf, BlockIter *it)
+block_begin(SiftDict *d, uint64 off, uint32 slot_base, DictBlock *block, MemoryContext cx, BlockIter *it)
 {
 	const uint8 *src;
 	uint32		len;
 	uint64		post;
+	uint8		lenbuf[2],
+			   *buf;
 
 	if (off + 3 > d->dict_len)
 		corrupt("Block at %llu lies past the dictionary end %llu.",
 				(unsigned long long) off, (unsigned long long) d->dict_len);
-	src = sift_sr_get(d->sr, d->dict_off + off, 2, buf);
+	src = sift_sr_get(d->sr, d->dict_off + off, 2, lenbuf);
 	len = src[0] | src[1] << 8;
 	if (len < 4 || off + len > d->dict_len)
 		corrupt("Block at %llu has length %u.", (unsigned long long) off, len);
+	if (len > block->cap)
+	{
+		block->cap = Max(len, Max(256, 2 * block->cap));
+		block->data = block->data ? repalloc(block->data, block->cap) : MemoryContextAlloc(cx, block->cap);
+	}
+	buf = block->data;
 	src = sift_sr_get(d->sr, d->dict_off + off, len, buf);
 	if (src != buf)
 		memcpy(buf, src, len);
@@ -307,7 +314,7 @@ find_block(SiftDict *d, const char *term, int len)
 		BlockIter	it;
 		SiftTermInfo info;
 
-		block_begin(d, read_idx(d, mid).block_off, 0, d->blk, &it);
+		block_begin(d, read_idx(d, mid).block_off, 0, &d->blk, d->mcxt, &it);
 #ifdef SIFT_TESTING
 		sift_dict_probes++;
 #endif
@@ -351,7 +358,7 @@ sift_dict_lookup(SiftDict *d, const char *term, int len, SiftTermInfo *info)
 	if (b < 0)
 		return false;
 	e = read_idx(d, b);
-	block_begin(d, e.block_off, e.slot_base, d->blk, &it);
+	block_begin(d, e.block_off, e.slot_base, &d->blk, d->mcxt, &it);
 	return d->slots ? lookup_in_block(&it, term, len, info, true) : lookup_in_block(&it, term, len, info, false);
 }
 
@@ -364,85 +371,27 @@ sift_dict_scan(SiftDict *d, const char *lo, int lolen, const char *hi, int hilen
 
 void
 sift_dict_scan_skipping(SiftDict *d, const char *lo, int lolen, const char *hi, int hilen,
-						SiftDictSkip skip, SiftDictVisit fn, void *arg)
+					   SiftDictSkip skip, SiftDictVisit fn, void *arg)
 {
-	int64		b = lo && d->nblocks ? Max(find_block(d, lo, lolen), 0) : 0;
-	uint8	   *buf;
-	bool		more = true,
-				sought = false;
-	uint32		nblk = 0,
-				slot;
+	SiftDictIter *it = sift_dict_iter(d, lo, lolen, CurrentMemoryContext);
+	const char *term;
+	int			len;
+	SiftTermInfo info;
 
-	if (d->nblocks == 0)
-		return;
-	/* own copy: fn may look terms up in this dictionary */
-	buf = palloc(UINT16_MAX + 1);
-	slot = read_idx(d, b).slot_base;
-	for (uint64 off = read_idx(d, b).block_off; more && off < d->dict_len;)
-	{
-		BlockIter	it;
-		SiftTermInfo info;
-		bool		jump = false;
-
-		block_begin(d, off, slot, buf, &it);
-		off += it.end - buf;
-#ifdef SIFT_TESTING
-		sift_dict_scan_blocks++;
-#endif
-		while (more && block_next_slots(&it, &info))
-		{
-			if (lo && sift_term_cmp(it.term, it.len, lo, lolen) < 0)
-				continue;
-			if (hi && sift_term_cmp(it.term, it.len, hi, hilen) >= 0)
-			{
-				more = false;
-				break;
-			}
-			sought = false;
-			if (skip && skip(arg, it.term, it.len, &lo, &lolen))
-			{
-				if (lolen == 0)
-				{
-					more = false;
-					break;
-				}
-				sought = true;
-				continue;
-			}
-			entry_stats(&it, &info, true);
-			more = fn(arg, it.term, it.len, &info);
-		}
-		/* the block ended below the key the skip asked for: it is in a later block unless the next one holds it */
-		if (more && sought)
-		{
-			SiftDictIdx e = read_idx(d, Max(find_block(d, lo, lolen), 0));
-
-			if (e.block_off > off)
-			{
-				off = e.block_off;
-				slot = e.slot_base;
-				jump = true;
-			}
-		}
-		if (!jump)
-			slot = it.slot;
-		if ((++nblk & 15) == 0)
-		{
-			sift_sr_unlock(d->sr);	/* a buffer lock holds off interrupts */
-			CHECK_FOR_INTERRUPTS();
-		}
-	}
-	pfree(buf);
+	while (sift_dict_iter_next_skipping(it, hi, hilen, skip, arg, &term, &len, &info) && fn(arg, term, len, &info))
+		;
+	sift_dict_iter_close(it);
 }
 
 struct SiftDictIter
 {
 	SiftDict   *d;
-	const char *lo;
+	MemoryContext cx;
+	char		lo[SIFT_MAX_TERM_BYTES + 1];
 	int			lolen;
-	uint8	   *buf;
+	DictBlock	buf;
 	BlockIter	it;
-	uint64		off;			/* of the block after the open one */
+	uint64		off;
 	uint32		slot;
 	bool		open;
 };
@@ -453,50 +402,87 @@ sift_dict_iter(SiftDict *d, const char *lo, int lolen, MemoryContext mcxt)
 	SiftDictIter *it = MemoryContextAllocZero(mcxt, sizeof(SiftDictIter));
 
 	it->d = d;
-	if (d->nblocks == 0)
-		return it;
-	if (lo)
-	{
-		it->lo = MemoryContextAlloc(mcxt, Max(lolen, 1));
-		memcpy((char *) it->lo, lo, lolen);
-		it->lolen = lolen;
-	}
-	it->buf = MemoryContextAlloc(mcxt, UINT16_MAX + 1);
+	it->cx = mcxt;
+	if (d->nblocks > 0)
 	{
 		SiftDictIdx e = read_idx(d, lo ? Max(find_block(d, lo, lolen), 0) : 0);
 
+		if (lo)
+			memcpy(it->lo, lo, lolen);
+		it->lolen = lolen;
 		it->off = e.block_off;
 		it->slot = e.slot_base;
 	}
 	return it;
 }
 
+void
+sift_dict_iter_close(SiftDictIter *it)
+{
+	if (it->buf.data)
+		pfree(it->buf.data);
+	pfree(it);
+}
+
 bool
-sift_dict_iter_next(SiftDictIter *it, const char **term, int *len, SiftTermInfo *info)
+sift_dict_iter_next_skipping(SiftDictIter *it, const char *hi, int hilen, SiftDictSkip skip, void *arg,
+						   const char **term, int *len, SiftTermInfo *info)
 {
 	SiftDict   *d = it->d;
+	bool		sought = false;
 
 	for (;;)
 	{
 		while (it->open && block_next_slots(&it->it, info))
 		{
-			if (it->lo && sift_term_cmp(it->it.term, it->it.len, it->lo, it->lolen) < 0)
+			const char *next;
+			int			nextlen;
+
+			if (it->lolen && sift_term_cmp(it->it.term, it->it.len, it->lo, it->lolen) < 0)
 				continue;
+			if (hi && sift_term_cmp(it->it.term, it->it.len, hi, hilen) >= 0)
+				return false;
+			if (skip && skip(arg, it->it.term, it->it.len, &next, &nextlen))
+			{
+				if (nextlen == 0)
+					return false;
+				memcpy(it->lo, next, nextlen);
+				it->lolen = nextlen;
+				sought = true;
+				continue;
+			}
 			entry_stats(&it->it, info, true);
 			*term = it->it.term;
 			*len = it->it.len;
 			return true;
 		}
-		if (it->buf == NULL || it->off >= d->dict_len)
+		if (it->off >= d->dict_len)
 			return false;
 		if (it->open)
 			it->slot = it->it.slot;
-		block_begin(d, it->off, it->slot, it->buf, &it->it);
-		it->off += it->it.end - it->buf;
+		if (sought)
+		{
+			SiftDictIdx e = read_idx(d, Max(find_block(d, it->lo, it->lolen), 0));
+
+			if (e.block_off > it->off)
+				it->off = e.block_off, it->slot = e.slot_base;
+			sought = false;
+		}
+		block_begin(d, it->off, it->slot, &it->buf, it->cx, &it->it);
+		it->off += it->it.end - it->buf.data;
 		it->open = true;
-		sift_sr_unlock(d->sr);	/* a buffer lock holds off interrupts */
+#ifdef SIFT_TESTING
+		sift_dict_scan_blocks++;
+#endif
+		sift_sr_unlock(d->sr);
 		CHECK_FOR_INTERRUPTS();
 	}
+}
+
+bool
+sift_dict_iter_next(SiftDictIter *it, const char **term, int *len, SiftTermInfo *info)
+{
+	return sift_dict_iter_next_skipping(it, NULL, 0, NULL, NULL, term, len, info);
 }
 
 void
@@ -511,7 +497,7 @@ sift_dict_samples(SiftDict *d, int max_samples, SiftDictSample fn, void *arg)
 		SiftDictIdx e = read_idx(d, b);
 		uint64		first = b * SIFT_DICT_BLOCK;
 
-		block_begin(d, e.block_off, e.slot_base, d->blk, &it);
+		block_begin(d, e.block_off, e.slot_base, &d->blk, d->mcxt, &it);
 		block_next(&it, &info);
 		fn(arg, it.term, it.len, (info.flags & SIFT_TERM_INLINE) ? it.post : info.post_off, Min(first + every * SIFT_DICT_BLOCK, d->nterms) - first);
 	}

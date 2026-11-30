@@ -389,24 +389,39 @@ emit_zeros(LiveEmit *e, uint64 len)
 }
 
 void
-sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, const uint64 *reg, SiftSpool *rows,
+sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, const SiftLive2RegionRef *reg, uint32 nreg, SiftSpool *rows,
 				 BlockNumber *first, uint32 *npages)
 {
 	SiftLive2HeaderData h = {.nsb = nsb,.nslots = nslots};
 	uint64		dirty_len = TYPEALIGN(8, (nsb + 7) / 8);
 	LiveEmit	e = {.wt = wt,.gen = gen};
+	uint64		rowbytes = nreg ? reg[nreg - 1].end : 0;
+	uint64		offsets[256];
+	uint32		i = 0,
+				ref = 0;
 	char	   *buf = palloc(SIFT_PAGE_PAYLOAD);
 
 	h.reg_off = sizeof(h) + dirty_len;
 	h.rows_off = h.reg_off + (uint64) (nsb + 1) * sizeof(uint64);
-	h.tbl_off = h.rows_off + reg[nsb];
+	h.tbl_off = h.rows_off + rowbytes;
 	*npages = SIFT_PAYLOAD_PAGES(LIVE2_BYTES(&h));
 	e.first = *first = sift_wt_reserve(wt, *npages);
 	emit(&e, &h, sizeof(h));
 	emit_zeros(&e, dirty_len);
-	emit(&e, reg, (uint64) (nsb + 1) * sizeof(uint64));
+	while (i <= nsb)
+	{
+		uint32		n = Min(nsb + 1 - i, lengthof(offsets));
+
+		for (uint32 j = 0; j < n; j++, i++)
+		{
+			if (ref < nreg && reg[ref].after == i)
+				ref++;
+			offsets[j] = ref ? reg[ref - 1].end : 0;
+		}
+		emit(&e, offsets, n * sizeof(uint64));
+	}
 	sift_spool_rewind(rows);
-	for (uint64 left = reg[nsb], n; left > 0; left -= n)
+	for (uint64 left = rowbytes, n; left > 0; left -= n)
 	{
 		n = Min(left, SIFT_PAGE_PAYLOAD);
 		sift_spool_read(rows, buf, n);
@@ -519,10 +534,11 @@ live2_write_run(const SiftLive *l, uint64 lo, uint64 hi, const uint8 *src, uint3
 
 /* STOR[STOR-BM25-09]: fuse dirty-SB bit + live_clear into 1 GenericXLog + 4-pg batch in set_dead (-50% del WAL) */
 void
-sift_live2_set_dead(const SiftLive *l, const SiftLive2HeaderData *h, const uint32 *dead)
+sift_live2_set_dead(const SiftLive *l, const SiftLive2HeaderData *h, uint32 slot, uint32 nslots, const uint32 *dead)
 {
-	uint64		lo = h->tbl_off,
-				hi = LIVE2_BYTES(h);
+	uint64		lo = h->tbl_off + (uint64) slot * sizeof(uint32),
+				hi = lo + (uint64) nslots * sizeof(uint32);
+	bool		final = slot + nslots == h->nslots;
 	uint32		p0 = SIFT_PAYLOAD_PAGE(lo),
 				p1 = lo == hi ? p0 : SIFT_PAYLOAD_PAGE(hi - 1),
 				p = p0;
@@ -546,15 +562,15 @@ sift_live2_set_dead(const SiftLive *l, const SiftLive2HeaderData *h, const uint3
 			q++;
 		for (uint32 r = q + 1; r <= p1 && !more; r++)
 			more = changed[r - p0];
-		if (!more && p > 0 && q - p + 1 == MAX_GENERIC_XLOG_PAGES)
+		if (final && !more && p > 0 && q - p + 1 == MAX_GENERIC_XLOG_PAGES)
 			q--, more = true;
-		live2_write_run(l, lo, hi, (const uint8 *) dead, p, q, !more);
-		header_done = !more;
+		live2_write_run(l, lo, hi, (const uint8 *) dead, p, q, final && !more);
+		header_done = final && !more;
 		if (header_done)
 			break;
 		p = q + 1;
 	}
-	if (!header_done)
+	if (final && !header_done)
 	{
 		live_edit_begin(&e, l, 0, 0, false);
 		((SiftLive2HeaderData *) live_edit_at(&e, 0))->tbl_ndead = ((SiftLive2HeaderData *) live_edit_at(&e, 0))->ndead;

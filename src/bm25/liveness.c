@@ -281,14 +281,15 @@ live_seek(sift_cur *c, uint32_t target)
 {
 	SiftSegment *seg = ((LiveCur *) c)->seg;
 	sift_grp	legacy;
+	SiftDocChunk dc;
 
 	if (c->state == 2)
 		return NULL;
 	if (c->state == 1 && c->g.gid >= target)
 		return &c->g;
-	for (uint64 sb = Max(target, seg->hdr->sb_lo); sb < (uint64) seg->hdr->sb_hi + 1; sb++)
+	for (uint32 sb = Max(target, seg->hdr->sb_lo); sift_seg_docs_next(seg, sb, &dc); sb = dc.sb + 1)
 	{
-		const sift_grp *g = seg_live_group(seg, (uint32) sb, &legacy);
+		const sift_grp *g = seg_live_group(seg, dc.sb, &legacy);
 		Size		len;
 
 		if (g == NULL)
@@ -671,36 +672,42 @@ sb_dead2(SiftSegment *seg, const SiftDocChunk *dc, IndexBulkDeleteCallback cb, v
 	return nd;
 }
 
+typedef struct DeadGroup
+{
+	uint32		sb;
+	uint64		offset;
+	sift_grp   *rows;
+} DeadGroup;
+
 typedef struct DeadScan
 {
 	SiftSegment *seg;
-	MemoryContext tcxt;
-	sift_grp  **grp;			/* by SB from sb_lo: the dead docs as rows, NULL when the SB has none or is not in the window */
-	sift_dead_sb *flat;			/* ... and as a row for each of the group's pages, to test a posting by its page and offset */
-	uint32	   *dead;			/* by slot */
+	MemoryContext termcx;
+	BufFile    *spill;
+	sift_grp	spilled;
+	uint8	   *scratch;
+	DeadGroup  *groups;
+	uint32		ngroups;
+	uint32		slot;
 	uint32		nslots;
-	uint32		wlo,
-				whi;			/* the SBs of the window */
-	uint32	   *dsb;			/* the SBs of the window with dead docs, ascending: the postings of a term are looked for there only */
-	uint32		ndsb;
+	void		(*put) (void *, uint32, uint32);
+	void	   *arg;
 } DeadScan;
 
-/* The dead docs of the SB at position i of the SB directory (present and not live), as a group of the rows' width; *bytes: what it and its row for each page take */
 static sift_grp *
-dead_rows(SiftSegment *seg, DocMap *dm, int64 i, MemoryContext cx, Size *bytes)
+dead_rows(SiftSegment *seg, DocMap *dm, int64 i, MemoryContext cx)
 {
 	uint32		sb = dm->dir[i].sb;
 	const sift_grp *rows;
 	sift_grp   *g;
 	uint64	   *out;
-	bool		any = false;
 
 	load_sb(seg, dm, i);
 	rows = live2_rows(seg, sb);
 	if (rows == NULL || memcmp(rows->pages, dm->pagemask, sizeof(dm->pagemask)) != 0)
 		corrupt(seg, "The live rows of SB %u are not those of its pages.", sb);
 	g = MemoryContextAlloc(cx, sizeof(sift_grp));
-	out = MemoryContextAllocAligned(cx, (Size) dm->np * rows->w, SIFT_SIMD_ALIGN, MCXT_ALLOC_ZERO);
+	out = MemoryContextAllocAligned(cx, (Size) dm->np * rows->w, SIFT_SIMD_ALIGN, 0);
 	for (int k = 0; k < dm->np; k++)
 		for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
 		{
@@ -713,12 +720,26 @@ dead_rows(SiftSegment *seg, DocMap *dm, int64 i, MemoryContext cx, Size *bytes)
 				continue;
 			}
 			out[(Size) k * (rows->w / 8) + wd] = om & ~((const uint64 *) rows->off)[(Size) k * (rows->w / 8) + wd];
-			any |= out[(Size) k * (rows->w / 8) + wd] != 0;
 		}
 	*g = (sift_grp) {.gid = sb,.w = rows->w,.off = (const uint8 *) out};
 	memcpy(g->pages, rows->pages, sizeof(g->pages));
-	*bytes += sizeof(sift_grp) + (Size) (dm->np + SIFT_GROUP_PAGES) * rows->w;
-	return any ? g : NULL;
+	return g;
+}
+
+static const sift_grp *
+dead_group(DeadScan *ds, const DeadGroup *d)
+{
+	Size		bytes;
+
+	if (d->rows)
+		return d->rows;
+	SIFT_INVARIANT(BufFileSeek(ds->spill, 0, d->offset, SEEK_SET) == 0, "sift: could not seek to a dead group");
+	BufFileReadExact(ds->spill, &ds->spilled, sizeof(ds->spilled));
+	bytes = (sift_pc64(ds->spilled.pages[0]) + sift_pc64(ds->spilled.pages[1]) +
+			 sift_pc64(ds->spilled.pages[2]) + sift_pc64(ds->spilled.pages[3])) * ds->spilled.w;
+	BufFileReadExact(ds->spill, ds->scratch, bytes);
+	ds->spilled.off = ds->scratch;
+	return &ds->spilled;
 }
 
 static bool
@@ -726,150 +747,155 @@ dead_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 {
 	DeadScan   *ds = arg;
 	SiftSegment *seg = ds->seg;
-	SiftPostingCursor *c;
-	sift_cur   *cur;
 	uint64		n = 0;
 
 	if (info->slot < 0)
 		return true;
-	if (info->slot >= ds->nslots)
-		corrupt(seg, "A term has slot %d in a table of %u.", info->slot, ds->nslots);
-	c = sift_seg_post_open(seg, info, ds->tcxt);
-	sift_sr_unlock(&seg->sr);
-	cur = sift_post_cursor(c);
-	n = sift_cur_count_in(cur, ds->flat + (ds->wlo - seg->hdr->sb_lo), ds->wlo, ds->whi - ds->wlo + 1, seg->hdr->sb_lo,
-						  seg->hdr->sb_hi - seg->hdr->sb_lo + 1);
-	if (n != ~(uint64) 0)
+	if (info->slot != ds->slot || ds->slot >= ds->nslots)
+		corrupt(seg, "Unexpected term slot %d at slot %u of %u.", info->slot, ds->slot, ds->nslots);
+	if (ds->ngroups > 0)
 	{
-		ds->dead[info->slot] += n;
-		MemoryContextReset(ds->tcxt);
-		CHECK_FOR_INTERRUPTS();
-		return true;
-	}
-	n = 0;
-	/* a leapfrog between the SBs with dead docs and the term's: the SBs of the term that are clean are not decoded */
-	for (uint32 d = 0; d < ds->ndsb;)
-	{
-		uint32		want = ds->dsb[d],
-					pg = sift_cur_peek_gid(cur, want);
+		sift_cur   *cur = sift_post_cursor(sift_seg_post_open(seg, info, ds->termcx));
+		uint32		i = 0;
 
-		if (pg == UINT32_MAX)
-			break;
-		if (pg < seg->hdr->sb_lo || pg > seg->hdr->sb_hi)
-			corrupt(seg, "A posting lies in SB %u, outside the segment's %u to %u.", pg, seg->hdr->sb_lo, seg->hdr->sb_hi);
-		if (pg == want)
+		while (i < ds->ngroups)
 		{
-			n += sift_grp_and_count(sift_seek(cur, want), ds->grp[want - seg->hdr->sb_lo]);
-			d++;
-			continue;
-		}
-		for (d++; d < ds->ndsb && ds->dsb[d] < pg;)
-		{
-			uint32		step = 1,
-						lo = d,
-						hi;
+			DeadGroup  *d = &ds->groups[i];
+			uint32		pg = sift_cur_peek_gid(cur, d->sb);
 
-			while (lo + step < ds->ndsb && ds->dsb[lo + step] < pg)
-				lo += step, step *= 2;
-			hi = Min(lo + step, ds->ndsb);
-			d = lo + 1;
-			SIFT_BISECT(uint32, mid, d, hi, ds->dsb[mid] < pg);
+			if (pg == UINT32_MAX)
+				break;
+			if (pg < seg->hdr->sb_lo || pg > seg->hdr->sb_hi)
+				corrupt(seg, "A posting lies in SB %u, outside the segment's %u to %u.", pg, seg->hdr->sb_lo, seg->hdr->sb_hi);
+			if (pg == d->sb)
+			{
+				const sift_grp *g = sift_seek(cur, pg);
+
+				sift_sr_unlock(&seg->sr);
+				n += sift_grp_and_count(g, dead_group(ds, d));
+				i++;
+			}
+			else
+			{
+				uint32		hi = ds->ngroups;
+
+				i++;
+				SIFT_BISECT(uint32, mid, i, hi, ds->groups[mid].sb < pg);
+			}
 		}
 	}
-	ds->dead[info->slot] += n;
-	MemoryContextReset(ds->tcxt);
+	sift_sr_release(&seg->sr);
+	ds->put(ds->arg, ds->slot++, n);
+	MemoryContextReset(ds->termcx);
 	CHECK_FOR_INTERRUPTS();
 	return true;
 }
 
-/* The dead rows of the dirty SBs from position i of the SB directory, up to rows bytes: the position it stopped at, *any false when no SB of the window has a dead doc */
-static int64
-dead_window(DeadScan *ds, DocMap *dm, const uint8 *dirty, int64 i, Size rows, MemoryContext cx, bool *any)
-{
-	SiftSegment *seg = ds->seg;
-	Size		used = 0;
-
-	*any = false;
-	ds->ndsb = 0;
-	ds->wlo = dm->dir[i].sb;
-	for (; i < dm->nsb && used < rows; i++)
-	{
-		uint32		idx = dm->dir[i].sb - seg->hdr->sb_lo;
-
-		ds->whi = dm->dir[i].sb;
-		if (dirty[idx / 8] >> (idx % 8) & 1)
-		{
-			const sift_grp *g = ds->grp[idx] = dead_rows(seg, dm, i, cx, &used);
-
-			if (g != NULL)
-			{
-				uint8	   *bits = MemoryContextAllocZero(cx, (Size) SIFT_GROUP_PAGES * g->w);
-				const uint8 *row = g->off;
-
-				for (int j = 0; j < 4; j++)
-					for (uint64 m = g->pages[j]; m != 0; m &= m - 1, row += g->w)
-						memcpy(bits + ((Size) j * 64 + pg_rightmost_one_pos64(m)) * g->w, row, g->w);
-				ds->flat[idx] = (sift_dead_sb) {.bits = bits,.w = g->w};
-				ds->dsb[ds->ndsb++] = dm->dir[i].sb;
-				*any = true;
-			}
-		}
-		CHECK_FOR_INTERRUPTS();
-	}
-	return i;
-}
-
-/*
- * Counts again, for every term with a slot, the postings of the docs that are dead now: the whole table, so that a repeat is harmless. The dead rows of the
- * dirty SBs (5 to 20 kB each) are held a window of them at a time within the maintenance memory; the arrays by SB (24 bytes for each SB of the segment, of the size
- * of the directory the docmap keeps) are not windowed. Every window reads the dictionary again and, for each term, looks for its postings from the first SB of
- * the window, so that the postings of a term are read once in all: a table that fits is counted in one window, with the postings of the short lists walked once.
- */
-void
-count_dead(SiftSegment *seg, const SiftLive2HeaderData *h, uint32 *dead)
+static void
+scan_dead(SiftSegment *seg, const SiftLive2HeaderData *h, void (*put) (void *, uint32, uint32), void *arg)
 {
 	SiftLive	l = seg_live(seg);
 	DocMap	   *dm = docmap(seg);
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift dead postings");
-	MemoryContext wcx = sift_mem_allocset_create(cx, "sift dead rows");
-	DeadScan	ds = {.seg = seg,.dead = dead,.nslots = h->nslots};
-	uint8	   *dirty = palloc((h->nsb + 7) / 8);
+	DeadScan	ds = {.seg = seg,.nslots = h->nslots,.put = put,.arg = arg};
 	Size		budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 2;
+	uint64		offset = 0;
+	uint32		cap = 0,
+				dirty_page = UINT32_MAX;
+	uint8		dirty[BLCKSZ];
 
-	ds.tcxt = sift_mem_allocset_create(cx, "sift dead postings term");
-	ds.grp = MemoryContextAllocZero(cx, (Size) h->nsb * sizeof(sift_grp *));
-	ds.flat = MemoryContextAllocZero(cx, (Size) h->nsb * sizeof(sift_dead_sb));
-	ds.dsb = MemoryContextAlloc(cx, (Size) Max(h->nsb, 1) * sizeof(uint32));
-	memset(dead, 0, (Size) h->nslots * sizeof(uint32));
-	sift_live2_dirty(&l, h, dirty);
+	ds.termcx = sift_mem_allocset_create(cx, "sift dead postings term");
 	live2(seg)->rok = false;
-	for (int64 i = 0, next; i < dm->nsb; i = next)
+	for (int64 i = 0; i < dm->nsb; i++)
 	{
-		bool		any;
+		uint32		sb = dm->dir[i].sb,
+					byte = (sb - seg->hdr->sb_lo) / 8,
+					base = byte / BLCKSZ * BLCKSZ;
+		sift_grp   *g;
+		Size		bytes;
 
-		next = dead_window(&ds, dm, dirty, i, budget, wcx, &any);
-		if (any)
+		if (base != dirty_page)
 		{
-#ifdef SIFT_TESTING
-			sift_test_dead_windows++;
-#endif
-			live2(seg)->rok = false;
-			sift_dict_scan(seg->dict, NULL, 0, NULL, 0, dead_term, &ds);
-			sift_sr_release(&seg->sr);
+			sift_live_copy(&l, sizeof(*h) + base, Min(sizeof(dirty), (h->nsb + 7) / 8 - base), dirty);
+			dirty_page = base;
 		}
-		for (int64 k = i; k < next; k++)
+		if (!(dirty[byte - base] & (1 << ((sb - seg->hdr->sb_lo) % 8))))
+			continue;
+		if (ds.ngroups == cap)
 		{
-			uint32		idx = dm->dir[k].sb - seg->hdr->sb_lo;
+			cap = Max(64, 2 * cap);
+			SIFT_REGROW_HUGE_IN(cx, ds.groups, (Size) cap * sizeof(DeadGroup));
+		}
+		g = dead_rows(seg, dm, i, cx);
+		bytes = (Size) dm->np * g->w;
+		ds.groups[ds.ngroups++] = (DeadGroup) {.sb = sb,.offset = offset};
+		if (budget >= bytes + sizeof(*g))
+		{
+			budget -= bytes + sizeof(*g);
+			ds.groups[ds.ngroups - 1].rows = g;
+		}
+		else
+		{
+			const uint8 *rows = g->off;
 
-			ds.grp[idx] = NULL;
-			ds.flat[idx] = (sift_dead_sb) {0};
+			if (ds.spill == NULL)
+			{
+				ds.spill = BufFileCreateTemp(false);
+				ds.scratch = MemoryContextAllocAligned(cx, SIFT_GRP_BYTES, SIFT_SIMD_ALIGN, 0);
+			}
+			g->off = NULL;
+			BufFileWrite(ds.spill, g, sizeof(*g));
+			BufFileWrite(ds.spill, (void *) rows, bytes);
+			offset += sizeof(*g) + bytes;
+			pfree((void *) rows);
+			pfree(g);
 		}
-		MemoryContextReset(wcx);
+		sift_sr_unlock(&seg->sr);
+		CHECK_FOR_INTERRUPTS();
 	}
+	sift_sr_release(&seg->sr);
+#ifdef SIFT_TESTING
+	if (ds.ngroups > 0)
+		sift_test_dead_windows++;
+#endif
+	sift_dict_scan(seg->dict, NULL, 0, NULL, 0, dead_term, &ds);
+	if (ds.slot != ds.nslots)
+		corrupt(seg, "The dictionary has %u terms with a slot, the table %u.", ds.slot, ds.nslots);
 	live2(seg)->rok = false;
 	sift_sr_release(&seg->sr);
-	pfree(dirty);
+	if (ds.spill)
+		BufFileClose(ds.spill);
 	MemoryContextDelete(cx);
+}
+
+static void
+save_dead_count(void *arg, uint32 slot, uint32 count)
+{
+	((uint32 *) arg)[slot] = count;
+}
+
+void
+count_dead(SiftSegment *seg, const SiftLive2HeaderData *h, uint32 *dead)
+{
+	scan_dead(seg, h, save_dead_count, dead);
+}
+
+typedef struct DeadWrite
+{
+	const SiftLive *live;
+	const SiftLive2HeaderData *header;
+	uint32		counts[BLCKSZ];
+} DeadWrite;
+
+static void
+write_dead_count(void *arg, uint32 slot, uint32 count)
+{
+	DeadWrite  *w = arg;
+	uint32		n = slot % lengthof(w->counts) + 1;
+
+	w->counts[n - 1] = count;
+	if (n == lengthof(w->counts) || slot + 1 == w->header->nslots)
+		sift_live2_set_dead(w->live, w->header, slot + 1 - n, n, w->counts);
 }
 
 #define SIFT_DEAD_RECOUNT_PCT 5
@@ -880,7 +906,7 @@ sift_seg_refresh_dead(SiftSegment *seg)
 {
 	SiftLive	l = seg_live(seg);
 	SiftLive2HeaderData h;
-	uint32	   *dead;
+	DeadWrite	w = {.live = &l,.header = &h};
 
 	if (seg->fmt < SIFT_SEGFMT_LIVEROWS)
 		return;
@@ -893,10 +919,9 @@ sift_seg_refresh_dead(SiftSegment *seg)
 	 */
 	if ((uint64) (h.ndead - h.tbl_ndead) * 100 < (uint64) seg->hdr->ndocs * SIFT_DEAD_RECOUNT_PCT)
 		return;
-	dead = MemoryContextAllocHuge(CurrentMemoryContext, Max(h.nslots, 1) * sizeof(uint32));
-	count_dead(seg, &h, dead);
-	sift_live2_set_dead(&l, &h, dead);
-	pfree(dead);
+	scan_dead(seg, &h, write_dead_count, &w);
+	if (h.nslots == 0)
+		sift_live2_set_dead(&l, &h, 0, 0, NULL);
 	sift_sr_release(&seg->sr);
 }
 

@@ -155,7 +155,7 @@ scan_verify(void *arg, ItemPointer tid, bool want_doc, text **doc)
 	SiftScanState *ss = arg;
 	ExprContext *econtext = ss->css.ss.ps.ps_ExprContext;
 
-	if (ss->late && !want_doc)
+	if (ss->late && !want_doc && !sift_plan_recheck_possible(ss->plan))
 		return true;
 	if (!want_doc && all_visible_candidate(ss, tid))
 		return true;
@@ -229,6 +229,7 @@ close_scan(SiftScanState *ss)
 	ss->plan = NULL;
 	ss->filter = NULL;
 	ss->vis_open = false;
+	keyed_close(ss);
 	MemoryContextReset(ss->cxt);
 	/* what a rescan must keep is not a child of what it resets (a recheck after it works in a context that is gone) */
 	SIFT_INVARIANT(MemoryContextGetParent(ss->tmpcx) == ss->css.ss.ps.state->es_query_cxt, "the recheck context of a scan does not outlive its rescan");
