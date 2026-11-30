@@ -37,7 +37,8 @@ typedef struct OrdCursor
 	const SiftPartDesc *d;
 	const SiftPendDelIndex *px;
 	bool		cached;			/* its granules are read decoded, whole (sift_rescan_part_ok) */
-	uint32		spans[SIFT_F2_MAX_RANGES][2];
+	SiftF2Spans spans;
+	uint32	   *span_ends;
 	int			nspans;
 	uint32		ngran;
 	bool		loaded;			/* the live rows of the window win are in rows */

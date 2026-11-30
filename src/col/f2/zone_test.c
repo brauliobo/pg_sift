@@ -31,7 +31,7 @@ sift_test_zone_verdict_f8(PG_FUNCTION_ARGS)
 
 	for (int j = 0; j < p.nvals; j++)
 		vals[j] = (SiftColValue) {.v.f = c[j]};
-	PG_RETURN_TEXT_P(cstring_to_text(verdict_name(sift_f2_zone_verdict(&d, &p, &z, PG_GETARG_INT32(5), false))));
+	PG_RETURN_TEXT_P(cstring_to_text(verdict_name(sift_f2_zone_verdict(&d, &p, &z, PG_GETARG_INT32(5), false, NULL))));
 }
 
 /* (op, constants, min, max, nnull, nrows, flags): the same for an integer column */
@@ -47,7 +47,7 @@ sift_test_zone_verdict_i8(PG_FUNCTION_ARGS)
 
 	for (int j = 0; j < p.nvals; j++)
 		vals[j] = (SiftColValue) {.v.i = c[j]};
-	PG_RETURN_TEXT_P(cstring_to_text(verdict_name(sift_f2_zone_verdict(&d, &p, &z, PG_GETARG_INT32(5), false))));
+	PG_RETURN_TEXT_P(cstring_to_text(verdict_name(sift_f2_zone_verdict(&d, &p, &z, PG_GETARG_INT32(5), false, NULL))));
 }
 
 static int
@@ -127,7 +127,7 @@ static void
 count_zone(const SiftColDef *d, const SiftZone *z, uint32 g, void *arg)
 {
 	Census	   *c = arg;
-	ZoneVerdict v = sift_f2_zone_verdict(d, &c->pred, z, SIFT_GRANULE_ROWS, false);
+	ZoneVerdict v = sift_f2_zone_verdict(d, &c->pred, z, SIFT_GRANULE_ROWS, false, NULL);
 
 	c->n[v == Z_NONE ? 0 : v == Z_ALL ? 2 : 1]++;
 }

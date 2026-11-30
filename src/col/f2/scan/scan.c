@@ -258,7 +258,7 @@ part_preds(Relation rel, const F2Scan *s, const SiftColSchema *schema, const Sif
 	if (s->npreds > 0)
 		memcpy(pp->cf, s->cf, s->npreds * sizeof(SiftCfiltPred));
 	for (int k = 0; k < s->npreds; k++)
-		pp->sq[k] = sift_skip_query(pp->skip, &schema->cols[s->preds[k].col], &s->preds[k], sift_part_dict_find(ds, s->preds[k].col, SIFT_DICT_KIND_STR));
+		pp->sq[k] = sift_skip_query(pp->skip, &schema->cols[s->preds[k].col], &s->preds[k], sift_part_dict_find(ds, s->preds[k].col, SIFT_DICT_KIND_STR), &s->psets[k]);
 	return sift_f2_part_cfilt(ds, schema, exc, nexc, s->preds, s->npreds, s->cf_ok, pp->cf);
 }
 
@@ -323,7 +323,7 @@ granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2Pa
 
 		if (zones[k] == NULL)
 			continue;
-		zv = sift_f2_zone_verdict(&schema->cols[s->preds[k].col], &s->preds[k], &zones[k][g - g0], dir != NULL ? dir[g].nrows : 0, exceptions[k]);
+		zv = sift_f2_zone_verdict(&schema->cols[s->preds[k].col], &s->preds[k], &zones[k][g - g0], dir != NULL ? dir[g].nrows : 0, exceptions[k], &s->psets[k]);
 		skip = zv == Z_NONE;
 		decided[k] = zv == Z_ALL;
 	}
@@ -692,18 +692,18 @@ part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartit
 static void
 scan_pinned(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, SiftF2PartPin *pin, const SiftPendDelIndex *px, Snapshot snap)
 {
-	uint32		spans[SIFT_F2_MAX_RANGES][2];
+	SiftF2Spans spans;
 	int			nspans;
 	PartCx		cx;
 
 	if (sift_f2_part_dicts_answer(rel, s, e, pin, px))
 		return;
-	nspans = sift_f2_granule_spans(rel, pin->part, f, &s->keys, &s->keyplan, spans);
+	nspans = sift_f2_granule_spans(rel, pin->part, f, &s->keys, &s->keyplan, &spans, CurrentMemoryContext);
 	F2_STAT(parts_read);
-	if (nspans == 0 || !part_open(rel, s, schema, e, pin, snap, &cx))
-		return;
-	for (int i = 0; i < nspans; i++)
-		scan_span(rel, s, schema, pin, &cx.pp, spans[i][0], spans[i][1], px, snap);
+	if (nspans > 0 && part_open(rel, s, schema, e, pin, snap, &cx))
+		for (int i = 0; i < nspans; i++)
+			scan_span(rel, s, schema, pin, &cx.pp, spans.items[i][0], spans.items[i][1], px, snap);
+	sift_f2_spans_release(&spans);
 	s->cands = NULL;
 }
 

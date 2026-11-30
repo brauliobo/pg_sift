@@ -92,7 +92,8 @@ typedef enum ZoneVerdict
 } ZoneVerdict;
 
 /* What the zone of a granule of nrows rows says of a predicate on column d; exceptions: some row of the granule holds a value the column could not */
-extern ZoneVerdict sift_f2_zone_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, uint32 nrows, bool exceptions);
+struct SiftPredSet;
+extern ZoneVerdict sift_f2_zone_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, uint32 nrows, bool exceptions, struct SiftPredSet *ps);
 
 #ifdef SIFT_TESTING
 /* What the scans of this backend did since the last read (sift._test_f2_scan_counters): the addresses they returned exact and those the heap has to test again, the granules the zones ruled out and the granules they read, and those read for the rows a sparse column lists */
@@ -140,8 +141,21 @@ extern bool sift_f2_part_overlaps(const SiftPartDesc *d, const SiftF2KeySet *ks)
 
 struct SiftKeyPlan;
 
-/* The granules of an opened part that the key ranges meet, by the marks of its whole key when the part has them and plan is a set of ranges, else by the zones of the lead column, as ascending disjoint spans [spans[i][0], spans[i][1]) found by binary search; returns their number (at most SIFT_F2_MAX_RANGES) */
-extern int	sift_f2_granule_spans(Relation rel, const SiftPart *part, const SiftF2Rel *f, const SiftF2KeySet *ks, const struct SiftKeyPlan *plan, uint32 spans[][2]);
+typedef struct SiftF2Spans
+{
+	uint32		(*items)[2];
+	uint32		local[SIFT_F2_MAX_RANGES][2];
+} SiftF2Spans;
+
+static inline void
+sift_f2_spans_release(SiftF2Spans *spans)
+{
+	if (spans->items != spans->local)
+		pfree(spans->items);
+}
+
+/* The ascending disjoint spans of granules the key marks or lead zones leave. */
+extern int	sift_f2_granule_spans(Relation rel, const SiftPart *part, const SiftF2Rel *f, const SiftF2KeySet *ks, const struct SiftKeyPlan *plan, SiftF2Spans *out, MemoryContext cx);
 
 /* The addresses a snapshot sees deleted by the pending deletes of a partition, ascending (NULL: none) */
 extern uint64 *sift_f2_pending_dead(Relation index, const SiftPartitionEntry *e, Snapshot snap, int *n);

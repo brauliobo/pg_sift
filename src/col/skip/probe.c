@@ -30,6 +30,7 @@ struct SiftSkipReader
 };
 
 #define MAX_TRIGRAMS	32
+#define BLOOM_MAX_PROBES	256	/* at a 1.2% false positive rate, 256 misses still pass about 95% of the time */
 
 struct SiftSkipQuery
 {
@@ -38,7 +39,7 @@ struct SiftSkipQuery
 	int			ent[SIFT_SKIP_NKINDS + 1];	/* the entry of each kind that can say something of the predicate, -1 for none */
 	uint64 *hashes;         /* the keys of an equality or IN, hashed as the writer hashed them, ascending */
 	uint32 nhashes;
-	int64 *ivals;           /* the integers of an IN or NOT IN list, ascending and distinct */
+	const int64 *ivals;           /* the integers of an IN or NOT IN list, ascending and distinct */
 	uint32 nivals;
 	uint64		tri[MAX_TRIGRAMS];
 	uint32		ntri;
@@ -123,7 +124,7 @@ trigram_applies(const SiftColDef *def, const SiftColPred *p)
 }
 
 SiftSkipQuery *
-sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPred *p, const SiftPartDict *dict)
+sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPred *p, const SiftPartDict *dict, SiftPredSet *ps)
 {
 	SiftSkipQuery *q;
 	bool		any = false;
@@ -142,24 +143,17 @@ sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPre
 		q->is_int = true;
 		q->ent[SIFT_SKIP_INT_BITSET64] = find_entry(r, p->col, SIFT_SKIP_INT_BITSET64);
 		q->ent[SIFT_SKIP_EXACT_SET] = find_entry(r, p->col, SIFT_SKIP_EXACT_SET);
-		if ((q->ent[SIFT_SKIP_INT_BITSET64] >= 0 || q->ent[SIFT_SKIP_EXACT_SET] >= 0) &&
-			(p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN))
+		if ((p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN) && (q->ent[SIFT_SKIP_INT_BITSET64] >= 0 || q->ent[SIFT_SKIP_EXACT_SET] >= 0))
+			q->ivals = sift_f2_pred_i64_set(ps, p, &q->nivals);
+		if (point && p->nvals <= BLOOM_MAX_PROBES)
 		{
-			q->ivals = palloc(Max(p->nvals, 1) * sizeof(int64));
-			for (int j = 0; j < p->nvals; j++)
-				q->ivals[j] = p->vals[j].v.i;
-			sift_sort_i64(q->ivals, p->nvals);
-			for (int j = 0; j < p->nvals; j++)
-				if (q->nivals == 0 || q->ivals[q->nivals - 1] != q->ivals[j])
-					q->ivals[q->nivals++] = q->ivals[j];
-		}
-		if (point)
 			q->ent[SIFT_SKIP_BLOOM_SB] = find_entry(r, p->col, SIFT_SKIP_BLOOM_SB);
-		if (q->ent[SIFT_SKIP_BLOOM_SB] >= 0)
-		{
-			q->hashes = palloc(Max(p->nvals, 1) * sizeof(uint64));
-			for (int j = 0; j < p->nvals; j++)
-				q->hashes[q->nhashes++] = sift_skip_hash_i64(p->vals[j].v.i);
+			if (q->ent[SIFT_SKIP_BLOOM_SB] >= 0)
+			{
+				q->hashes = palloc(Max(p->nvals, 1) * sizeof(uint64));
+				for (int j = 0; j < p->nvals; j++)
+					q->hashes[q->nhashes++] = sift_skip_hash_i64(p->vals[j].v.i);
+			}
 		}
 	}
 	else if (def->store == SIFT_COLS_STR)

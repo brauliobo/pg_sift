@@ -113,13 +113,16 @@ typedef struct SiftF2KeyRange
 	int64		ihi;
 } SiftF2KeyRange;
 
-/* The ranges of an IN list on the lead key column that is short enough to probe each value apart, else the one range of all the predicates; hull holds them all */
+/* Inline capacity for the lead key ranges and granule spans. */
 #define SIFT_F2_MAX_RANGES	16
 
 typedef struct SiftF2KeySet
 {
 	int			n;
 	SiftF2KeyRange range[SIFT_F2_MAX_RANGES];
+	const int64 *in_vals;
+	uint32		n_in_vals;
+	unsigned	flags;
 	SiftF2KeyRange hull;			/* of the partitions; unbounded unless every part is in the key (trusted_gen 0) */
 	uint64		trusted_gen;		/* a part of a smaller generation is in another key (col/f2/key_sig.h): its bounds, zones and marks are not of this key */
 } SiftF2KeySet;

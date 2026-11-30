@@ -106,7 +106,8 @@ extern SiftSkipReader *sift_skip_open(Relation rel, const SiftPart *part);
 
 /* A predicate of a leaf made executable against the entries of the part: NULL when no entry of the leaf can tell it anything. dict: the dictionary of the leaf of the part, or NULL */
 typedef struct SiftSkipQuery SiftSkipQuery;
-extern SiftSkipQuery *sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPred *p, const SiftPartDict *dict);
+struct SiftPredSet;
+extern SiftSkipQuery *sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPred *p, const SiftPartDict *dict, struct SiftPredSet *ps);
 
 /* What the entries say of granule g. no_nulls: the zone of the granule says it holds no null */
 extern SiftSkipVerdict sift_skip_probe(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls);

@@ -14,6 +14,8 @@
 #include "utils/rel.h"
 
 #include "col/f2/f2.h"
+#include "col/f2/marks.h"
+#include "col/f2/slab_view.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/pred/pred.h"
 #include "col/f2/store/schema.h"
@@ -33,15 +35,41 @@ struct SiftTblF2Prune
 	SiftColPred *preds;
 	SiftPredSet *psets;
 	int			npreds;
+	SiftF2Rel	f;
+	SiftF2KeySet keys;
+	SiftKeyPlan plan;
 	uint64		attnum_bloom;	/* of the attributes of the quals, and of the TID remaps: a column delta with any of them leaves its granule to the rows */
 };
 
 static ExecutorStart_hook_type prev_executor_start;
 
+static bool
+key_pruning(const SiftTblF2Prune *p, const SiftPartitionEntry *e, const SiftPartDesc *d)
+{
+	return p != NULL && p->keys.n_in_vals > 0 && (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 && !sift_f2_slab_desc(d);
+}
+
+bool
+sift_tbl_f2_prune_part(const SiftTblF2Prune *p, const SiftPartitionEntry *e, const SiftPartDesc *d)
+{
+	return key_pruning(p, e, d) && !sift_f2_part_overlaps(d, &p->keys);
+}
+
+int
+sift_tbl_f2_prune_spans(const SiftTblF2Prune *p, Relation rel, const SiftPartitionEntry *e, SiftF2PartPin *pin, SiftF2Spans *spans)
+{
+	if (key_pruning(p, e, &pin->desc) && pin->col_map == NULL)
+		return sift_f2_granule_spans(rel, pin->part, &p->f, &p->keys, &p->plan, spans, CurrentMemoryContext);
+	spans->items = spans->local;
+	spans->local[0][0] = 0;
+	spans->local[0][1] = pin->part->hdr.ngranules;
+	return pin->part->hdr.ngranules > 0;
+}
+
 bool
 sift_tbl_f2_prune_granule(const SiftTblF2Prune *p, Relation rel, const SiftF2Store *store, SiftF2PartPin *pin, uint32 g, const SiftColDeltaGranMap *gm)
 {
-	return (gm == NULL || (gm->attnum_bloom & p->attnum_bloom) == 0) && sift_f2_store_zones_exclude(rel, store, pin, p->preds, p->npreds, g);
+	return (gm == NULL || (gm->attnum_bloom & p->attnum_bloom) == 0) && sift_f2_store_zones_exclude(rel, store, pin, p->preds, p->npreds, g, p->psets);
 }
 
 /* The integer or float column of the granule that holds the attribute of a predicate as the slot reads it (sift_f2_slot_store), decoded; false for any other leaf, which the rows judge */
@@ -82,6 +110,25 @@ sift_tbl_f2_prune_rows(const SiftTblF2Prune *p, SiftF2GranuleBuf *gb, uint64 *se
 	return left;
 }
 
+static void
+plan_keys(Relation rel, SiftTblF2Prune *p)
+{
+	SiftF2Store *store = sift_f2_store_open(rel);
+
+	p->f = sift_f2_store_rel(store);
+	for (int i = 0; p->f.nkey > 0 && i < p->npreds; i++)
+	{
+		const SiftColPred *pred = &p->preds[i];
+
+		if (pred->col == p->f.key_cols[0] && pred->op == SIFT_COLOP_IN && pred->nvals > SIFT_F2_MAX_RANGES)
+		{
+			if (sift_f2_key_set(rel, &p->f, p->preds, p->npreds, &p->keys) && p->keys.n_in_vals > 0)
+				sift_f2_key_plan(&p->f, store->schema->cols, p->preds, p->npreds, &p->keys, &p->plan);
+			return;
+		}
+	}
+}
+
 /* The predicates of the quals of the scan the store decides, in the statement's memory; NULL when none */
 static SiftTblF2Prune *
 prune_of(Relation rel, const List *qual)
@@ -110,6 +157,7 @@ prune_of(Relation rel, const List *qual)
 	*p = (SiftTblF2Prune) {.preds = q.preds,.psets = sift_f2_pred_sets_new(CurrentMemoryContext, q.npreds),.npreds = q.npreds,.attnum_bloom = sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP)};
 	for (int i = 0; i < q.nkeys; i++)
 		p->attnum_bloom |= sift_cd_att_bit(q.keys[i].sk_attno);
+	plan_keys(rel, p);
 	return p;
 }
 

@@ -41,7 +41,7 @@ plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 	PlanBuild  *b = arg;
 	SiftParPartRef ref = {.part_id = u->e->part_id,.l0_slab_blk = InvalidBlockNumber,.pend_del_blk = u->e->pend_del_blk,.entry_flags = u->e->flags,.manifest_gen = u->e->manifest_gen,
 	.manifest_blk = u->e->manifest_blk};
-	uint32		spans[SIFT_F2_MAX_RANGES][2];
+	SiftF2Spans spans;
 	int			nspans;
 	SiftPart   *part;
 
@@ -54,7 +54,7 @@ plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 		return;
 	}
 	part = sift_part_open_desc(rel, u->d, (uint32) u->e->part_id);
-	nspans = sift_f2_granule_spans(rel, part, b->f, &s->keys, &s->keyplan, spans);
+	nspans = sift_f2_granule_spans(rel, part, b->f, &s->keys, &s->keyplan, &spans, CurrentMemoryContext);
 	ref.desc = *u->d;
 	if (sift_vis_part_inserts_settled(u->d, b->heard_xmin) && u->d->dv_blk == InvalidBlockNumber && u->e->pend_del_blk == InvalidBlockNumber && (u->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 		ref.hdr.flags |= SIFT_PAR_PART_ALL_VISIBLE;
@@ -62,10 +62,11 @@ plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 		ref.hdr.flags |= SIFT_PAR_PART_HAS_PEND_DEL;
 	for (int i = 0; i < nspans; i++)
 	{
-		ref.g_base = spans[i][0];
-		ref.hdr.ngranules = spans[i][1] - spans[i][0];
+		ref.g_base = spans.items[i][0];
+		ref.hdr.ngranules = spans.items[i][1] - spans.items[i][0];
 		plan_add(b, &ref);
 	}
+	sift_f2_spans_release(&spans);
 }
 
 void

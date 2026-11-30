@@ -5,9 +5,12 @@
  */
 #include "postgres.h"
 
+#include "core/cmp.h"
+
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/marks.h"
 #include "col/f2/pull_prune.h"
+#include "col/f2/pred/pred.h"
 #include "col/f2/part/format.h"
 #include "core/f2/manifest/manifest.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -16,14 +19,16 @@ void
 sift_f2_pull_prune_begin(SiftF2PullPrune *pr, Relation index, const SiftF2PullSpec *spec)
 {
 	*pr = (SiftF2PullPrune) {.index = index,.npred = spec->npred,.pred = spec->pred,.nelem = spec->nelem_pred,.elem = spec->elem_pred,.possible = true};
+	pr->psets = sift_f2_pred_sets_new(CurrentMemoryContext, pr->npred + pr->nelem);
 	if (pr->npred == 0)
 		return;
 	pr->cf = palloc(pr->npred * sizeof(SiftCfiltPred));
 	pr->cf_ok = palloc(pr->npred);
 	for (int k = 0; k < pr->npred; k++)
 		pr->cf_ok[k] = sift_cfilt_compile(&pr->cf[k], &sift_col_rel(index)->schema->cols[pr->pred[k].col], &pr->pred[k]);
-	sift_f2_key_plan(sift_f2_rel(index), sift_col_rel(index)->schema->cols, pr->pred, pr->npred, &pr->plan);
-	pr->possible = sift_f2_key_set(index, sift_f2_rel(index), pr->pred, pr->npred, &pr->keys) && sift_f2_time_window(sift_f2_rel(index), pr->pred, pr->npred, &pr->win) && pr->plan.state != SIFT_KEY_PLAN_EMPTY;
+	pr->possible = sift_f2_key_set(index, sift_f2_rel(index), pr->pred, pr->npred, &pr->keys) && sift_f2_time_window(sift_f2_rel(index), pr->pred, pr->npred, &pr->win);
+	sift_f2_key_plan(sift_f2_rel(index), sift_col_rel(index)->schema->cols, pr->pred, pr->npred, &pr->keys, &pr->plan);
+	pr->possible = pr->possible && pr->plan.state != SIFT_KEY_PLAN_EMPTY;
 }
 
 SiftF2TimeWin
@@ -141,6 +146,7 @@ sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, const SiftPart *par
 	pr->dir = dir;
 	pr->span = 0;
 	pr->next = 0;
+	pr->end = ng;
 	pr->zones = palloc0(Max(nleaf, 1) * sizeof(SiftZone *));
 	pr->exc = nleaf > 0 ? sift_part_read_section(index, part, SEC_VARIANT_EXC, &len) : NULL;
 	pr->nexc = pr->exc != NULL ? len / sizeof(SiftVariantExcSummary) : 0;
@@ -151,30 +157,26 @@ sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, const SiftPart *par
 	if (pr->npred == 0)
 	{
 		pr->nspans = ng > 0;
-		pr->spans[0][0] = 0;
-		pr->spans[0][1] = ng;
+		pr->spans.items = pr->spans.local;
+		pr->spans.items[0][0] = 0;
+		pr->spans.items[0][1] = ng;
 	}
 	else
-		pr->nspans = sift_f2_granule_spans(index, part, sift_f2_rel(index), &pr->keys, &pr->plan, pr->spans);
+		pr->nspans = sift_f2_granule_spans(index, part, sift_f2_rel(index), &pr->keys, &pr->plan, &pr->spans, CurrentMemoryContext);
 	for (int i = 0; i < pr->nspans; i++)
-		kept += pr->spans[i][1] - pr->spans[i][0];
+		kept += pr->spans.items[i][1] - pr->spans.items[i][0];
 	st->granules_key_skipped += ng - kept;
-	pr->nfull = pr->nspans;
-	memcpy(pr->full, pr->spans, sizeof(pr->spans));
 }
 
 void
 sift_f2_pull_prune_range(SiftF2PullPrune *pr, uint32 lo, uint32 hi)
 {
-	pr->nspans = 0;
-	for (int i = 0; i < pr->nfull; i++)
-		if (Max(pr->full[i][0], lo) < Min(pr->full[i][1], hi))
-		{
-			pr->spans[pr->nspans][0] = Max(pr->full[i][0], lo);
-			pr->spans[pr->nspans++][1] = Min(pr->full[i][1], hi);
-		}
+	int			end = pr->nspans;
+
 	pr->span = 0;
-	pr->next = 0;
+	SIFT_BISECT(int, m, pr->span, end, pr->spans.items[m][1] <= lo);
+	pr->next = lo;
+	pr->end = hi;
 }
 
 static bool
@@ -184,7 +186,7 @@ zones_rule_out(const SiftF2PullPrune *pr, int from, int n, uint32 g, uint32 nrow
 	{
 		const SiftColPred *p = k < pr->npred ? &pr->pred[k] : &pr->elem[k - pr->npred];
 
-		if (pr->zones[k] != NULL && sift_f2_zone_verdict(&sift_col_rel(pr->index)->schema->cols[p->col], p, &pr->zones[k][g], nrows, has_exception(pr, g, p->col)) == Z_NONE)
+		if (pr->zones[k] != NULL && sift_f2_zone_verdict(&sift_col_rel(pr->index)->schema->cols[p->col], p, &pr->zones[k][g], nrows, has_exception(pr, g, p->col), &pr->psets[k]) == Z_NONE)
 			return true;
 	}
 	return false;
@@ -197,12 +199,14 @@ sift_f2_pull_prune_next(SiftF2PullPrune *pr, uint32 *g, SiftF2PullStats *st)
 	{
 		uint32		at;
 
-		pr->next = Max(pr->next, pr->spans[pr->span][0]);
-		if (pr->next >= pr->spans[pr->span][1])
+		pr->next = Max(pr->next, pr->spans.items[pr->span][0]);
+		if (pr->next >= pr->spans.items[pr->span][1])
 		{
 			pr->span++;
 			continue;
 		}
+		if (pr->next >= pr->end)
+			break;
 		at = pr->next++;
 		if (!zones_rule_out(pr, 0, pr->npred, at, pr->dir[at].nrows))
 		{
@@ -262,7 +266,7 @@ sift_f2_pull_prune_all(const SiftF2PullPrune *pr, uint32 g)
 {
 	for (int k = 0; k < pr->npred; k++)
 		if (pr->zones[k] == NULL || sift_f2_zone_verdict(&sift_col_rel(pr->index)->schema->cols[pr->pred[k].col], &pr->pred[k], &pr->zones[k][g], pr->dir[g].nrows,
-														 has_exception(pr, g, pr->pred[k].col)) != Z_ALL)
+														 has_exception(pr, g, pr->pred[k].col), &pr->psets[k]) != Z_ALL)
 			return false;
 	return true;
 }
