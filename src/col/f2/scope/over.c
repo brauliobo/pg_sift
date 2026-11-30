@@ -396,17 +396,17 @@ sift_f2s_key_runs(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 key, u
 	const uint32 ord = at != NULL ? (uint32) (at - a->key_val) : 0;
 	const uint32 first = at != NULL ? a->key_off[ord] : 0,
 				last = at != NULL ? a->key_off[ord + 1] : 0;
-	uint32	   *runs = palloc(Max(last - first + p->nchanged, 1) * sizeof(uint32));
+	uint32	   *runs = palloc(Max(last - first + p->npair_changed, 1) * sizeof(uint32));
 
 	*n = 0;
 	for (uint32 i = first; i < last; i++)
-		if (find_i64(p->changed, p->nchanged, a->member[a->run_first[a->key_run[i]]]) == NULL)
+		if (find_i64(p->pair_changed, p->npair_changed, a->member[a->run_first[a->key_run[i]]]) == NULL)
 			runs[(*n)++] = a->key_run[i];
-	for (uint32 c = 0; c < p->nchanged; c++)
+	for (uint32 c = 0; c < p->npair_changed; c++)
 	{
-		const uint32 j = run_of(a, p->changed[c]);
+		const uint32 j = run_of(a, p->pair_changed[c]);
 
-		if (j != UINT32_MAX && sift_f2s_owns(p, p->changed[c], key))
+		if (j != UINT32_MAX && sift_f2s_owns(p, p->pair_changed[c], key))
 			runs[(*n)++] = j;
 	}
 	return runs;
@@ -717,13 +717,13 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 
 	*total = 0;
 	*ngran = 0;
-	if (p->nfkeys > 0 && p->meta != NULL)
-		sift_f2s_read_mask(p, p->meta, p->fkeys, p->nfkeys, p->changed, p->nchanged, &SIFT_SPAN_ALL, &mask);
+	if (p->meta != NULL && (p->nfkeys > 0 || !p->gone_span.all))
+		sift_f2s_read_mask(p, p->meta, p->fkeys, p->nfkeys, p->changed, p->nchanged, &p->gone_span, &mask);
 	for (int i = 0; ok && i < p->n; i++)
 	{
 		SiftF2ScopeSlot *s = &p->s[i];
 
-		if (s->part_gen == 0 || !sift_f2s_slot_dirty(p, s) || !sift_rmask_want_span(&mask, s->base, s->ng))
+		if (s->part_gen == 0 || !sift_rmask_want_span(&mask, s->base, s->ng) || !sift_f2s_slot_dirty(p, s))
 			continue;
 		for (uint32 g = 0; g < s->ng; g++)
 		{
@@ -792,12 +792,29 @@ gone_open(SiftF2ScopeParts *p)
 	{
 		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
 
-		p->gone = gone_rows(p, gran, ngran, total);
+		if (ngran > 0)
+			p->gone = gone_rows(p, gran, ngran, total);
 		MemoryContextSwitchTo(old);
 	}
 	else
 		p->gone_many = true;
+	for (uint32 i = 0; i < ngran; i++)
+		pfree(gran[i].rows);
+	if (gran != NULL)
+		pfree(gran);
 	p->gone_read = true;
+}
+
+bool
+sift_f2_scope_prepare_exclusions(SiftF2Scope *sc, SiftScopeSpan span)
+{
+	SiftF2ScopeParts *p = sc->entity.arg;
+
+	p->gone_span = span;
+	if (p->excl_leaf < 0)
+		return true;
+	gone_open(p);
+	return !p->gone_many;
 }
 
 SiftScopeGone
@@ -808,6 +825,6 @@ sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *ou
 	if (!p->gone_read)
 		gone_open(p);
 	if (p->gone_many)
-		return SIFT_GONE_MANY;
-	return rowset_cube(p, p->gone, scope_key, sift_scope_span_month(month), out) ? SIFT_GONE_ROWS : SIFT_GONE_NONE;
+		return p->excl_leaf >= 0 ? SIFT_GONE_ABORT : SIFT_GONE_MANY;
+	return p->gone != NULL && rowset_cube(p, p->gone, scope_key, sift_scope_span_month(month), out) ? SIFT_GONE_ROWS : SIFT_GONE_NONE;
 }

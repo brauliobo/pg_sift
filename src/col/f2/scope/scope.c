@@ -349,21 +349,25 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 		return scope_abandon(cx, old, rel, heap);
 	p->pair_gen = live ? ref->meta_gen : 0;
 	p->meta = &sc->meta;
-	if (live && sc->nchanged > 0)
-	{
-		p->pm = sift_f2s_probe_pairs(heap, rel, cfg, snap, km, keys, nkeys);
-		if (cfg->mem != NULL && p->pm == NULL)
-			p->pm = sift_f2s_load_pairs(heap, rel, cfg, snap, km, false);
-		if (!sift_f2s_mem_translate(cfg, &sc->changed, &sc->nchanged, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS))
-			return scope_abandon(cx, old, rel, heap);
-		p->pm_object = sift_f2s_cached_pairs(rel, p->pair_gen, cx);
-		p->changed = sc->changed;
-		p->nchanged = sc->nchanged;
-		if (p->pm == NULL)
-			p->pm = sift_f2s_edited_pairs(heap, rel, cfg, snap, km, p->pm_object, keys, nkeys, sc->changed, sc->nchanged);
-	}
 	p->fkeys = keys;
 	p->nfkeys = nkeys;
+	if (live && sc->nchanged > 0)
+	{
+		p->changed = sc->changed;
+		p->nchanged = sc->nchanged;
+		if (cfg->mem != NULL)
+		{
+			p->pm = sift_f2s_probe_pairs(heap, rel, cfg, snap, km, keys, nkeys);
+			if (p->pm == NULL)
+				p->pm = sift_f2s_load_pairs(heap, rel, cfg, snap, km, false);
+			if (!sift_f2s_mem_translate(cfg, &sc->changed, &sc->nchanged, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS))
+				return scope_abandon(cx, old, rel, heap);
+			p->changed = sc->changed;
+			p->nchanged = sc->nchanged;
+		}
+		else
+			p->pm = sift_f2s_object_pairs(p);
+	}
 	if (live && !sift_f2s_overlay_open(p, plan, &sc->meta))
 		return scope_abandon(cx, old, rel, heap);
 	if (!live)

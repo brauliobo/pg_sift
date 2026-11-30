@@ -18,6 +18,7 @@
 #include "table/f2/col_delta/col_delta.h"
 
 #include "col/f2/scope/int.h"
+#include "col/f2/scope/mem.h"
 
 /* The summary of scope ord as the directory names it, opened in *m with open_flags (the caller closes it; SIFT_SMETA_OPEN_LAZY_TOPK leaves the rings packed for a read of the header and the parts); false when the scope has none */
 bool
@@ -142,21 +143,42 @@ refresh_for_edits(Relation rel)
 	(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0);
 }
 
+static SiftConnWhy
+pair_changes(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, SiftConnKeys *changed)
+{
+	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS] = {0};
+
+	SiftConnWhy why;
+
+	for (int j = 0; j < sift_scope_njournals(sift_scope_specs(rel)->s[ord]); j++)
+		memcpy(&stamp[j], m->hdr.stamps[j].raw, sizeof(SiftConnStamp));
+	why = sift_scope_vouch(rel, ord, stamp, snap);
+
+	return why == SIFT_CONN_OK ? sift_scope_changed(rel, ord, stamp, snap, cap, nkeys > 0 && journal_tags_keys(rel) ? keys : NULL, nkeys, km, changed) : why;
+}
+
+bool
+sift_f2s_all_pair_edits(SiftF2ScopeParts *p, int64 **out, uint32 *nout)
+{
+	SiftConnKeys changed;
+
+	if (pair_changes(p->rel, p->sc->ord, p->meta, p->snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, NULL, 0, NULL, &changed) != SIFT_CONN_OK)
+		return false;
+	*out = changed.keys;
+	*nout = changed.n;
+	return sift_f2s_mem_translate(p->sc, out, nout, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS);
+}
+
 bool
 sift_f2s_pair_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, int64 **out, uint32 *nout)
 {
-	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS] = {0};
 	SiftConnKeys changed;
 	SiftConnWhy why;
 	uint32		n = 0;
 
-	for (int j = 0; j < sift_scope_njournals(sift_scope_specs(rel)->s[ord]); j++)
-		memcpy(&stamp[j], m->hdr.stamps[j].raw, sizeof(SiftConnStamp));
 	*out = NULL;
 	*nout = 0;
-	if (sift_scope_vouch(rel, ord, stamp, snap) != SIFT_CONN_OK)
-		return false;
-	why = sift_scope_changed(rel, ord, stamp, snap, nkeys > 0 ? SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS : 1, nkeys > 0 && journal_tags_keys(rel) ? keys : NULL, nkeys, km, &changed);
+	why = pair_changes(rel, ord, m, snap, nkeys > 0 ? SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS : 1, keys, nkeys, km, &changed);
 	if (why != SIFT_CONN_OK)
 	{
 		if (why == SIFT_CONN_OVERFLOW)

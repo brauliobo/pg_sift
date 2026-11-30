@@ -79,6 +79,7 @@ extern SiftF2Scope *sift_f2_scope_open(Relation rel, int ord, Snapshot snap, int
 /* Opened for the statement's snapshot with what the summary lacks (the parts it does not name, slabs) or counts too many (pending deletes, inserters not settled) read from the parts; NULL when the scope has no summary, the journals cannot name the pair edits, or those rows are more than a read is worth. A read of the scope keys keys[0..nkeys) (ascending, distinct): the pairs of those keys may have been edited since the summary (at most SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS members, named by the journal), which sift_f2_scope_key_cube overlays; nkeys 0: any key, and no edit is tolerated. km: the map of the codes of the scope key the keys are in (NULL: an integer key), the statement's own */
 extern SiftF2Scope *sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km);
 /* How the opened summary is served */
+extern bool sift_f2_scope_prepare_exclusions(SiftF2Scope *sc, SiftScopeSpan span);
 extern SiftScopeServeMode sift_f2_scope_mode(const SiftF2Scope *sc);
 /* The rows the summary lacks that the snapshot sees (slabs, parts written since) hold some of the key that may rank among the first rows of a ring: its order leaf is not the time, or `missing` rows are still wanted, or one is as new as last */
 extern bool sift_f2_scope_added_rank(const SiftF2Scope *sc, int64 key, int ring, int missing, const SiftScopeNewest *last);

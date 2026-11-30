@@ -29,7 +29,7 @@ mark_months(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeSpa
 	for (uint32 b = 0; b < nmonths && buckets[b].month_id >= lo; b++)
 		if (buckets[b].month_id <= hi)
 		{
-			const uint32 n = sift_scope_monthmap_granules(m, r, buckets[b].month_id, ords, cap);
+			const uint32 n = sift_scope_monthmap_bucket_granules(m, r, &buckets[b], ords, cap);
 
 			for (uint32 i = 0; i < n; i++)
 				set_bit(k->want, refs[ords[i]].global_granule_idx);
@@ -77,7 +77,7 @@ members_hit(const int64 *v, uint32 n, int64 lo, int64 hi)
 
 /* A granule whose member zone holds a changed member may hold rows of a member that came in the keys */
 static void
-mark_changed(const SiftScopeMeta *m, const int64 *changed, uint32 nchanged, const SiftScopeGranSource *src, SiftScopeReadMask *k)
+mark_changed(const SiftScopeMeta *m, const int64 *changed, uint32 nchanged, const SiftScopeGranSource *src, SiftScopeSpan span, SiftScopeReadMask *k)
 {
 	for (uint32 e = 0; e < m->hdr.nparts; e++)
 	{
@@ -90,6 +90,8 @@ mark_changed(const SiftScopeMeta *m, const int64 *changed, uint32 nchanged, cons
 			SiftScopeGranHead h = {0};
 
 			src->head(src->arg, g, &h);
+			if (!span.all && (!h.time.has_min_max || h.time.max < span.lo || h.time.min >= span.hi))
+				continue;
 			if (!h.member.has_min_max || members_hit(changed, nchanged, h.member.min, h.member.max))
 				set_bit(k->want, g);
 		}
@@ -102,15 +104,16 @@ sift_scope_rmask_build(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, 
 	const uint32 words = (uint32) ((m->hdr.total_granules + 63) / 64);
 
 	*out = (SiftScopeReadMask) {.n = (uint32) m->hdr.total_granules,.want = palloc0(sizeof(uint64) * Max(words, 1))};
-	for (uint32 i = 0; i < nkeys; i++)
+	for (uint32 i = 0; i < (nkeys > 0 ? nkeys : m->hdr.nkeys); i++)
 	{
-		const SiftScopeL2Root *r = sift_scope_l2_find(m, keys[i], &(SiftScopeL2Root) {0});
+		SiftScopeL2Root scratch;
+		const SiftScopeL2Root *r = nkeys > 0 ? sift_scope_l2_find(m, keys[i], &scratch) : sift_scope_root_at(m, i, &scratch);
 
 		if (r != NULL)
 			mark_key(m, r, span, out);
 	}
 	if (nchanged > 0)
-		mark_changed(m, changed, nchanged, src, out);
+		mark_changed(m, changed, nchanged, src, *span, out);
 	for (uint32 w = 0; w < words; w++)
 		out->kept += (uint64) sift_pc64(out->want[w]);
 }

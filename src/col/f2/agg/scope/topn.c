@@ -93,7 +93,7 @@ gained_rank(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, int64 cut)
 
 /* Every row of the key the snapshot sees has a time, the order leaf of ring 0, which no ring keeps a NULL of: the months of the key hold all its rows */
 static bool
-time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key)
+time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, bool stored)
 {
 	SiftScopeQueryNeeds q = {.month = SIFT_SCOPE_NO_MONTH};
 	SiftScopeCubeAcc c;
@@ -103,17 +103,24 @@ time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key)
 				in_months = 0;
 	bool		exact;
 
-	if (sc->nchanged == 0 && root != NULL && (root->flags & SIFT_L2_NULL_TIME_KNOWN))
+	if (root == NULL || (stored && (sc->nchanged > 0 || sc->entity.added_cube != NULL)))
+		return false;
+	if (sc->nchanged == 0 && (root->flags & SIFT_L2_NULL_TIME_KNOWN))
 		return !(root->flags & SIFT_L2_HAS_NULL_TIME) && !sift_f2_scope_added_null_time(sc, key);
-	if (root == NULL || !sift_f2_scope_key_cube(sc, key, &q, &c, &exact))
-		return root != NULL;
-	all = c.row_count;
-	sift_scube_free(&c);
+	if (stored)
+		all = root->row_count;
+	else
+	{
+		if (!sift_f2_scope_key_cube(sc, key, &q, &c, &exact))
+			return exact;
+		all = c.row_count;
+		sift_scube_free(&c);
+	}
 	nm = sift_scope_months_live(&sc->meta, root, &sc->entity, &months);
 	for (uint32 i = 0; i < nm && in_months < all; i++)
 	{
 		q.month = months[i];
-		if (!sift_f2_scope_key_cube(sc, key, &q, &c, &exact))
+		if (!(stored ? sift_scope_key_cube(&sc->meta, root, q.month, &c) : sift_f2_scope_key_cube(sc, key, &q, &c, &exact)))
 			continue;
 		in_months += c.row_count;
 		sift_scube_free(&c);
@@ -123,6 +130,39 @@ time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key)
 }
 
 /* The ties of the value the ring was cut at, in place of the rows with it: the rows to order by the tie leaf; the rows kept, or -1 when the ring holds fewer than it should */
+static int
+excluded_ring(SiftF2Scope *sc, const SiftScopeL2Root *root, int ring, int limit, bool check_ties, SiftScopeNewest *rows, bool *ties)
+{
+	SiftScopeNewest slot[SIFT_SCOPE_TOPK_CAP];
+	const uint32 k = sift_scope_topk_get_ring(&sc->meta, root, ring, slot);
+	uint32		at = 0;
+	int			n = 0;
+	const SiftScopeNewest *row;
+
+	while ((row = sift_scope_ring_next_live(&sc->entity, slot, k, &at)) != NULL)
+	{
+		if (sc->nchanged > 0)
+		{
+			SiftF2ScopeCell member;
+
+			sift_f2_scope_cells(sc, row, 1, &sc->member_leaf, 1, &member);
+			if (!sift_f2_scope_owns_cell(sc, &member, root->scope_key))
+				continue;
+		}
+		if (n == limit)
+		{
+			*ties = row->time == rows[n - 1].time;
+			return n;
+		}
+		rows[n++] = *row;
+		if (n == limit && !check_ties)
+			return n;
+	}
+	if (n == limit && (k == SIFT_SCOPE_TOPK_CAP || sift_scope_ring_partial(root, ring)))
+		*ties = slot[k - 1].time == rows[n - 1].time;
+	return n;
+}
+
 static SiftScopeNewest *
 ring_with_ties(SiftF2Scope *sc, const SiftScopeL2Root *root, int ring, SiftScopeNewest *rows, int n, int *total)
 {
@@ -174,6 +214,7 @@ sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key
 	const int	ring = sift_f2_scope_ring_of(sc, sp->ring_col);
 	const SiftScopeL2Root *root = no_key ? NULL : sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0});
 	const bool	edited = sc->nchanged > 0;
+	const bool	excluded = sp->excl_col > 0;
 	const int	want = edited ? sp->limit * 2 : sp->limit;
 	SiftScopeNewest *rows = palloc(want * sizeof(SiftScopeNewest));
 	SiftF2ScopeAdded *added = NULL;
@@ -195,17 +236,23 @@ sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key
 		SIFT_CORRUPT(sc->rel, "The summary of scope %d is damaged.", sp->ord);
 	if (ring < 0)
 		return false;
-	not_null = sp->leaf_not_null || (ring == 0 && sp->nulls_first && time_never_null(sc, root, key));
+	not_null = sp->leaf_not_null || (ring == 0 && sp->nulls_first && time_never_null(sc, root, key, excluded));
 	if (!sift_scope_ring_serves(&sc->meta, ring, sp->nulls_first, not_null))
 		return false;
 	if (ring != 0 && sift_f2_scope_added_rank(sc, key, ring, sp->limit, NULL))
 		return false;
-	if (root != NULL)
+	if (root != NULL && excluded)
+	{
+		n = excluded_ring(sc, root, ring, sp->limit, sp->tie_col > 0, rows, &tie_at_cut);
+		if (n < sp->limit)
+			return false;
+	}
+	else if (root != NULL)
 		n = (int) sift_scope_latest_ring(&sc->meta, root, ring, want, false, &sc->entity, rows, &from_ring, sp->tie_col > 0 ? &tie_at_cut : NULL);
 	total = n;
 	if (sp->tie_col > 0 && n > 0 && tie_at_cut && (flat = ring_with_ties(sc, root, ring, rows, n, &total)) == NULL)
 		return false;
-	if (edited && total > 0)
+	if (edited && total > 0 && (!excluded || tie_at_cut))
 		total = owned_rows(sc, key, flat, total);
 	if (edited && n == want && total < sp->limit)
 		return false;

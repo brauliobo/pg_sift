@@ -1,8 +1,8 @@
 /*
  * col/f2/scope/pairs.c - the pair map of a scope kept by the backend for the statements that follow. A summary read for rows it does not hold needs the pairs to tell which keys a row
  * counts for; while the journals of every key say the pairs are those the object was built from, the map of one object is the map of every statement that reads it, so it is read from the
- * pair relation once, until the object is replaced or the budget of the backend caches asks for the memory. A map read after a pair changed is not the object's and is never kept: the
- * object's pairs of the members that changed are then unknown, and the read tells who the key held from the summary's nodes.
+ * pair relation once, until the object is replaced or the budget of the backend caches asks for the memory. The journal identifies members whose pairs may differ from this base.
+ * A read patches those members and uses the summary's nodes to establish any old membership the base cannot tell.
  */
 /* check-memory: allow-allocs the arrays follow the pairs of the scope relation, which the build holds in memory by design */
 #include "postgres.h"
@@ -32,6 +32,10 @@ typedef struct PairsCache
 	uint64		used;
 	MemoryContext cx;
 	SiftScopePairMap *pm;
+	int64	   *keys;
+	uint32		nkeys;
+	int64	   *unknown;
+	uint32		nunknown;
 	int			pins;
 } PairsCache;
 
@@ -140,58 +144,77 @@ cache_pin(PairsCache *slot, MemoryContext reader)
 	return slot->pm;
 }
 
-SiftScopePairMap *
-sift_f2s_cached_pairs(Relation index, uint64 object_gen, MemoryContext reader)
+static PairsCache *
+cache_match(const SiftF2ScopeParts *p)
 {
 	for (int i = 0; i < lengthof(cache); i++)
 	{
 		PairsCache *slot = &cache[i];
 
-		if (slot->pm != NULL && slot->index == RelationGetRelid(index) && slot->relnumber == index->rd_locator.relNumber && slot->gen == object_gen)
-			return cache_pin(slot, reader);
+		if (slot->pm != NULL && slot->index == RelationGetRelid(p->rel) && slot->relnumber == p->rel->rd_locator.relNumber && slot->gen == p->pair_gen &&
+			(slot->nkeys == 0 || (slot->nkeys == p->nfkeys && memcmp(slot->keys, p->fkeys, p->nfkeys * sizeof(int64)) == 0)) &&
+			(p->nfkeys > 0 || slot->nunknown == 0))
+			return slot;
 	}
 	return NULL;
 }
 
-/* The pairs read for reader: a read asks for them first wherever it needs them, a context it resets for each granule included */
-static SiftScopePairMap *
-load_for(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, MemoryContext reader)
+static void
+patch_members(SiftF2ScopeParts *p, const PairsCache *slot)
 {
-	MemoryContext old = MemoryContextSwitchTo(reader);
-	SiftScopePairMap *pm = sift_f2s_load_pairs(heap, index, sc, snap, km, false);
+	p->pair_changed = p->changed;
+	p->npair_changed = p->nchanged;
+	if (slot->nunknown > 0)
+	{
+		int64	   *members = palloc((p->nchanged + slot->nunknown) * sizeof(int64));
 
-	MemoryContextSwitchTo(old);
-	return pm;
+		memcpy(members, slot->unknown, slot->nunknown * sizeof(int64));
+		if (p->nchanged > 0)
+			memcpy(members + slot->nunknown, p->changed, p->nchanged * sizeof(int64));
+		p->pair_changed = members;
+		p->npair_changed = sift_conn_keys_sort_unique(members, p->nchanged + slot->nunknown);
+	}
 }
 
-SiftScopePairMap *
-sift_f2s_object_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, uint64 object_gen, MemoryContext reader, bool settled)
+static void
+cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *pm, bool probed)
 {
-	SiftScopePairMap *loaded;
+	int64	   *all_changed;
+	const int64 *unknown = p->changed;
+	uint32		nunknown = p->nchanged;
+	const uint32 nkeys = probed ? p->nfkeys : 0;
 	PairsCache *slot;
 
-	if (!registered)
+	if (sift_f2s_mem_transient(p->sc->mem) || (p->km != NULL && sift_keymap_transient_n(p->km) > 0))
+		return;
+	if (!probed)
 	{
-		sift_cache_register(&cache_kind);
-		registered = true;
+		if (!sift_f2s_all_pair_edits(p, &all_changed, &nunknown))
+			return;
+		unknown = all_changed;
 	}
-	if (!settled)
-		return load_for(heap, index, sc, snap, km, reader);
-	loaded = load_for(heap, index, sc, snap, km, reader);
+	if (nunknown > 0 && (p->sc->spec->joined != NULL || sift_scope_pairs_multiset(p->rel, p->sc->spec)))
+		return;
 	/* MEM[MEM-SCOPE-02]: cached pair map charged to the cache budget (room, then commit) */
-	if (sift_f2s_mem_transient(sc->mem) || !sift_cache_room(map_bytes(loaded)))
-		return loaded;
+	if (!sift_cache_room(map_bytes(pm) + (nkeys + nunknown) * sizeof(int64)))
+		return;
 	slot = cache_victim(true);
 	if (slot == NULL)
-		return loaded;
+		return;
 	cache_drop(slot);
 	slot->cx = sift_cache_create_context("sift cache scope pairs");
-	slot->pm = copy_map(loaded, slot->cx);
-	slot->index = RelationGetRelid(index);
-	slot->relnumber = index->rd_locator.relNumber;
-	slot->gen = object_gen;
-	sift_spm_free(loaded);
-	return cache_pin(slot, reader);
+	slot->pm = copy_map(pm, slot->cx);
+	slot->index = RelationGetRelid(p->rel);
+	slot->relnumber = p->rel->rd_locator.relNumber;
+	slot->gen = p->pair_gen;
+	slot->nkeys = nkeys;
+	slot->nunknown = nunknown;
+	if (nkeys > 0)
+		slot->keys = memcpy(MemoryContextAlloc(slot->cx, nkeys * sizeof(int64)), p->fkeys, nkeys * sizeof(int64));
+	if (nunknown > 0)
+		slot->unknown = memcpy(MemoryContextAlloc(slot->cx, nunknown * sizeof(int64)), unknown, nunknown * sizeof(int64));
+	slot->used = sift_cache_tick();
+	(void) sift_cache_commit();
 }
 
 static int
@@ -249,38 +272,13 @@ now_add(SiftScopeMemberKey **now, uint32 *n, uint32 *cap, int64 member, int64 ke
 	(*now)[(*n)++] = (SiftScopeMemberKey) {member, key};
 }
 
-/* The pairs of a scope of two paths for the changed members and the keys asked: the pairs of both paths now, as the snapshot sees them, cut to those */
-static SiftScopePairMap *
-edited_two_paths(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const SiftScopePairMap *object, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged)
-{
-	SiftScopePairMap *all = sift_f2s_load_pairs(heap, rel, sc, snap, km, false);
-	SiftScopeMemberKey *now = NULL;
-	uint32		n = 0,
-				cap = 0;
-	SiftScopePairMap *pm;
-
-	for (uint32 i = 0; i < nchanged; i++)
-	{
-		const uint32 *ords;
-		uint32		deg;
-
-		if (sift_spm_slice(all, changed[i], &ords, &deg))
-			for (uint32 j = 0; j < deg; j++)
-				if (key_asked(keys, nkeys, sift_spm_key_of(all, ords[j])))
-					now_add(&now, &n, &cap, changed[i], sift_spm_key_of(all, ords[j]));
-	}
-	pm = patch_with(object, changed, nchanged, now == NULL ? palloc(sizeof(*now)) : now, n);
-	sift_spm_free(all);
-	return pm;
-}
-
 /*
  * The pairs of the changed members (ascending, distinct) that are now, for the scope keys the read asks for (ascending, distinct), as the snapshot sees them in the btree that defines the pairs,
  * and the patch of the object (sift_spm_patched) has them replaced. Every other pair of the map is as it was written, because the journal names every member whose pairs changed. A btree that
  * leads with the member is read once for each changed member and its keys cut to those asked; any other is probed for each (member, key).
  */
 static SiftScopePairMap *
-edited_one_path(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const SiftScopePairMap *object, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged)
+sift_f2s_edited_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const SiftScopePairMap *object, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged)
 {
 	Relation	prel;
 	AttrNumber	a,
@@ -332,10 +330,47 @@ edited_one_path(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot 
 	return patch_with(object, changed, nchanged, now == NULL ? palloc(sizeof(*now)) : now, n);
 }
 
-SiftScopePairMap *
-sift_f2s_edited_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const SiftScopePairMap *object, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged)
+static SiftScopePairMap *
+read_pairs(SiftF2ScopeParts *p, bool *probed)
 {
-	if (object == NULL)
-		return sift_f2s_load_pairs(heap, rel, sc, snap, km, false);
-	return sc->spec->joined != NULL ? edited_two_paths(heap, rel, sc, snap, km, object, keys, nkeys, changed, nchanged) : edited_one_path(heap, rel, sc, snap, km, object, keys, nkeys, changed, nchanged);
+	SiftScopePairMap *pm = sift_f2s_probe_pairs(p->heap, p->rel, p->sc, p->snap, p->km, p->fkeys, p->nfkeys);
+
+	*probed = pm != NULL;
+	return pm != NULL ? pm : sift_f2s_load_pairs(p->heap, p->rel, p->sc, p->snap, p->km, false);
+}
+
+SiftScopePairMap *
+sift_f2s_object_pairs(SiftF2ScopeParts *p)
+{
+	MemoryContext reader = GetMemoryChunkContext(p);
+	MemoryContext old = MemoryContextSwitchTo(reader);
+	SiftScopePairMap *pm;
+	PairsCache *slot;
+	bool		probed;
+
+	if (!registered)
+	{
+		sift_cache_register(&cache_kind);
+		registered = true;
+	}
+	if ((slot = cache_match(p)) != NULL)
+	{
+		p->pm_object = cache_pin(slot, reader);
+		p->pair_unknown = slot->unknown;
+		p->npair_unknown = slot->nunknown;
+		patch_members(p, slot);
+		if (p->npair_changed == 0)
+			pm = p->pm_object;
+		else if (p->sc->spec->joined == NULL)
+			pm = sift_f2s_edited_pairs(p->heap, p->rel, p->sc, p->snap, p->km, p->pm_object, p->fkeys, p->nfkeys, p->pair_changed, p->npair_changed);
+		else
+			pm = read_pairs(p, &probed);
+	}
+	else
+	{
+		pm = read_pairs(p, &probed);
+		cache_keep(p, pm, probed);
+	}
+	MemoryContextSwitchTo(old);
+	return pm;
 }

@@ -178,6 +178,7 @@ TESTING_REGRESS += agg/scope/router_time_window
 TESTING_REGRESS += agg/scope/small_key_choice
 TESTING_REGRESS += agg/scope/sublink
 TESTING_REGRESS += agg/scope/sublink_f1
+TESTING_REGRESS += agg/scope/summary_excl_and_topn
 TESTING_REGRESS += agg/scope/topn_delta
 TESTING_REGRESS += agg/scope/topn_parity
 TESTING_REGRESS += agg/scope/topn_ties

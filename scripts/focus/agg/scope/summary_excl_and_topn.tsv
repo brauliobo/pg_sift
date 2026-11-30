@@ -1,0 +1,1 @@
+agg/scope/summary_excl_and_topn	src/col/f2/agg/scope/run.c:read_months src/col/f2/agg/scope/topn.c:excluded_ring src/col/f2/cube/topk.c:sift_scope_ring_next_live src/col/f2/scope/over.c:gone_granules src/col/f2/scope/pairs.c:sift_f2s_object_pairs src/col/f2/scope/slot.c:sift_f2s_slot_excl

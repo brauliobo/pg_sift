@@ -31,6 +31,7 @@ sift_f2s_parts_new(Relation rel, SiftF2Store *store, Relation heap, const SiftF2
 	SiftF2ScopeParts	   *p = palloc0(sizeof(SiftF2ScopeParts));
 
 	p->excl_leaf = -1;
+	p->gone_span = SIFT_SPAN_ALL;
 	p->s = palloc(Max(nparts, 1) * sizeof(SiftF2ScopeSlot));
 	p->cap = nparts;
 	p->rel = rel;
@@ -41,6 +42,7 @@ sift_f2s_parts_new(Relation rel, SiftF2Store *store, Relation heap, const SiftF2
 	p->pm = pm;
 	p->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope granule");
 	p->scx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope strides");
+	p->xcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope exclusion");
 	p->dcx2 = sift_mem_allocset_create(CurrentMemoryContext, "sift scope stride granule");
 	p->dec_slot = -1;
 	for (int i = 0; i < SIFT_F2S_EXCL_SLOTS; i++)
@@ -51,18 +53,8 @@ sift_f2s_parts_new(Relation rel, SiftF2Store *store, Relation heap, const SiftF2
 static SiftScopePairMap *
 parts_pairs(SiftF2ScopeParts *p)
 {
-	if (p->pm == NULL && p->nfkeys > 0)
-	{
-		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
-
-		p->pm = sift_f2s_probe_pairs(p->heap, p->rel, p->sc, p->snap, p->km, p->fkeys, p->nfkeys);
-		MemoryContextSwitchTo(old);
-	}
 	if (p->pm == NULL && p->pair_gen != 0)
-		p->pm = sift_f2s_cached_pairs(p->rel, p->pair_gen, GetMemoryChunkContext(p));
-	if (p->pm == NULL && p->pair_gen != 0)
-		p->pm = sift_f2s_object_pairs(p->heap, p->rel, p->sc, p->snap, p->km, p->pair_gen, GetMemoryChunkContext(p),
-									  sift_f2s_pairs_unchanged(p->rel, p->sc->ord, p->meta, p->snap));
+		p->pm = sift_f2s_object_pairs(p);
 	if (p->pm == NULL)
 	{
 		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
@@ -493,33 +485,25 @@ sift_f2s_has_row(const uint16 *rows, uint32 n, uint32 row)
 static uint32
 nonnull_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *out)
 {
-	const uint32 nrows = sift_f2s_slot_gdir(p, s)[g].nrows;
-	const SiftZone z = sift_f2s_slot_zone(p, s, p->excl_leaf, g);
-	SiftPart   *part = sift_f2s_slot_part(p, s);
-	bool	   *want;
-	SiftGranuleDesc gd;
-	char	   *rec;
-	SiftGranuleView v;
-	int64	   *vals;
-	bool	   *nl;
-	uint32		n = 0;
+	const SiftGranuleDesc *gd;
+	MemoryContext old;
+	uint16		n;
 
-	if (z.nnull == nrows)
+	if (!sift_f2s_slot_excl(p, s))
 		return 0;
-	want = palloc0(part->hdr.ncols);
-	want[sift_f2s_slot_phys(p, s, p->excl_leaf)] = true;
-	rec = sift_part_read_granule_cols(p->rel, part, g, want, &gd);
-	v = sift_granule_open_part(p->rel, part, rec, gd.data_len, &gd);
-	/* check-memory: allow a granule holds at most SIFT_GRANULE_ROWS rows */
-	vals = palloc(Max(nrows, 1) * sizeof(int64));
-	nl = palloc(Max(nrows, 1));
-	sift_granule_ints(&v, sift_f2s_slot_phys(p, s, p->excl_leaf), vals, nl);
-	for (uint32 i = 0; i < gd.nrows; i++)
-		if (!nl[i])
-			out[n++] = (uint16) i;
-	pfree(vals);
-	pfree(nl);
-	pfree(want);
+	gd = &sift_f2s_slot_gdir(p, s)[g];
+	if (s->excl_zones[g].nnull == gd->nrows)
+		return 0;
+	if (s->excl_zones[g].nnull == 0)
+	{
+		for (uint32 i = 0; i < gd->nrows; i++)
+			out[i] = (uint16) i;
+		return gd->nrows;
+	}
+	old = MemoryContextSwitchTo(p->xcx);
+	n = sift_part_read_nonnull_rows(p->rel, s->part, gd, sift_f2s_slot_phys(p, s, p->excl_leaf), out, SIFT_GRANULE_ROWS);
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(p->xcx);
 	return n;
 }
 
@@ -613,11 +597,14 @@ ent_owns(void *arg, int64 member, int64 key)
 }
 
 static bool
-ent_old_owns(void *arg, int64 member, int64 key)
+ent_old_owns(void *arg, int64 member, int64 key, bool *owns)
 {
 	SiftF2ScopeParts *p = arg;
 
-	return sift_spm_owns_key(p->pm_object, member, key);
+	if (p->npair_unknown > 0 && bsearch(&member, p->pair_unknown, p->npair_unknown, sizeof(member), sift_cmp_i64) != NULL)
+		return false;
+	*owns = sift_spm_owns_key(p->pm_object, member, key);
+	return true;
 }
 
 /* The queried keys (ascending) a member belongs to: the shorter of its keys and the queried ones is looked up in the other */
@@ -694,9 +681,10 @@ ent_scan_stride(void *arg, uint32 gidx, uint32 stride, bool impure, int64 key, S
 }
 
 bool
-sift_f2s_slot_dirty(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s)
+sift_f2s_slot_dirty(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 {
-	return s->d.dv_blk != InvalidBlockNumber || p->excl_leaf >= 0 || s->unseen;
+	return s->d.dv_blk != InvalidBlockNumber || s->unseen ||
+		((!p->gone_read || p->gone_span.all || s->excl_zones != NULL) && sift_f2s_slot_excl(p, s));
 }
 
 static bool

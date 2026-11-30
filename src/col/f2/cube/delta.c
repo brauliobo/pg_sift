@@ -259,6 +259,7 @@ gone_taken_out(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScope
 	SiftScopeCubeAcc gone;
 	const SiftScopeGone what = e->gone_cube != NULL ? e->gone_cube(e->arg, r->scope_key, q->month, &gone) : SIFT_GONE_MANY;
 
+	st->aborted = what == SIFT_GONE_ABORT;
 	if (what == SIFT_GONE_NONE)
 		return true;
 	if (what == SIFT_GONE_ROWS)
@@ -279,7 +280,6 @@ static bool
 object_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeCubeAcc *out, SiftScopeDeltaStats *st)
 {
 	bool	   *dirty = palloc(sizeof(bool) * Max(m->hdr.nparts, 1));
-	SiftScopeDeltaStats local = {0};
 	uint32		nrefs;
 	SiftScopeGranRef *refs;
 	uint32	   *dc,
@@ -287,7 +287,6 @@ object_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftSco
 	uint64		total = 0;
 	bool		ok = true;
 
-	st = st != NULL ? st : &local;
 	memset(st, 0, sizeof(*st));
 	if (!sift_scope_key_cube(m, r, q->month, out))
 	{
@@ -299,6 +298,12 @@ object_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftSco
 	{
 		pfree(dirty);
 		return out->row_count > 0;
+	}
+	if (st->aborted)
+	{
+		sift_scube_free(out);
+		pfree(dirty);
+		return false;
 	}
 	nrefs = sift_scope_key_refs(m, r, NULL);
 	refs = palloc(sizeof(*refs) * Max(nrefs, 1));
@@ -336,7 +341,13 @@ bool
 sift_scope_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeCubeAcc *out, SiftScopeDeltaStats *st)
 {
 	SiftScopeCubeAcc added;
-	bool		have = object_cube_live(m, r, q, e, out, st);
+	SiftScopeDeltaStats local;
+	bool		have;
+
+	st = st != NULL ? st : &local;
+	have = object_cube_live(m, r, q, e, out, st);
+	if (st->aborted)
+		return false;
 
 	if (e->added_cube == NULL || !e->added_cube(e->arg, r->scope_key, sift_scope_span_month(q->month), &added))
 		return have;
