@@ -271,6 +271,8 @@ col/f2/compact/outputs.c
 col/f2/compact/par.c
 col/f2/compact/par.h
 col/f2/compact/plan.c
+col/f2/compact/reorder.c
+col/f2/compact/reorder.h
 col/f2/core_test.c
 col/f2/decoders_test.c
 col/f2/del/delete.c

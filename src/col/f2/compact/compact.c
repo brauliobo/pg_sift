@@ -1,6 +1,3 @@
-/*
- * col/compact.c - partition-local compaction (col/compact.h).
- */
 #include "core/host.h"
 
 #include "access/transam.h"
@@ -12,6 +9,7 @@
 #include "col/f2/compact/adopt.h"
 #include "col/f2/compact/merge.h"
 #include "col/f2/compact/par.h"
+#include "col/f2/compact/reorder.h"
 #include "col/f2/part/idx.h"
 #include "core/memtrack.h"
 #include "col/f2/del/delete.h"
@@ -39,7 +37,6 @@ const SiftCompactFold *sift_compact_fold = NULL;
 #define SIFT_COMPACT_PROBE_ROWS	1024	/* the rows a row of the inputs is first measured on */
 #define SIFT_COMPACT_DICT_SHARE		8
 
-/* What the horizon lets a row's inserter be: kept as it is, frozen (it committed before the horizon) or dropped (it aborted) */
 typedef enum Inserter
 {
 	INS_KEEP,
@@ -93,7 +90,6 @@ sift_compact_open_input(Relation rel, const SiftPartDesc *d, uint32 part_id, Mem
 	return part;
 }
 
-/* Which of the two buffers takes a row: 1, the cold one, when its time column of the cut is older than the cut */
 static int
 row_side(const SiftPartSpec *spec, const SiftRowBuf *rb, int r, const SiftCompactCut *cut)
 {
@@ -166,7 +162,6 @@ bits_of(Relation rel, const SiftPartDesc *d, uint32 ngranules, const uint16 *gro
 	return bits;
 }
 
-/* Each side buffers up to flush_bytes. One manifest commit publishes every output. */
 typedef struct Sink
 {
 	Relation	rel;
@@ -191,6 +186,7 @@ typedef struct Sink
 	int			nout;
 	int			cap;
 	SiftCompactResult *res;
+	SiftCompactReorder *reorder;
 	MemoryContext cx;
 } Sink;
 
@@ -200,9 +196,7 @@ int			sift_test_compact_delete = 0;
 
 static SiftPartDesc write_side(Relation rel, uint32 part_id, uint16 level, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftDictMerge *dm, uint32 tier, const SiftPartDicts *adopt, SiftPreaggShare *preagg, SiftCompactResult *res);
 
-/*
- * Adjacent outputs that fit under the floor can join while they are private to the sink. Their old blocks are released immediately.
- */
+/* Joining private outputs lets the sink release their old blocks immediately. */
 static bool
 join_open(Sink *s, int side, const SiftPartDesc *d)
 {
@@ -265,7 +259,6 @@ sink_flush(Sink *s, int side, bool whole)
 	sift_mem_release_os(freed);
 }
 
-/* The bytes of the rows the sink holds */
 static Size
 sink_held(const Sink *s)
 {
@@ -277,6 +270,8 @@ static void
 sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge)
 {
 	s->cut_deferred = false;
+	if (s->reorder != NULL)
+		return;
 	for (Size used; (used = sift_mem_used(s->mem)) >= s->flush_bytes && sink_held(s) >= least_held;)
 	{
 		int			side = s->split && s->rb[1]->mem_bytes > s->rb[0]->mem_bytes ? 1 : 0;
@@ -327,18 +322,20 @@ row_goes(SiftRowBuf *one, int r, void *arg)
 	return false;
 }
 
-/* The rows of a slice go to the sink: an empty buffer of the one side takes the slice's buffer as it is, the others copy its rows */
 static void
 sink_take(Sink *sink, SiftRowBuf *one)
 {
-	if (!sink->split && sink->rb[0]->n == 0)
+	if (sink->reorder != NULL)
+		sift_compact_reorder_add(sink->reorder, one);
+	else if (!sink->split && sink->rb[0]->n == 0)
 	{
 		sift_rowbuf_free(sink->rb[0]);
 		sink->rb[0] = one;
 		return;
 	}
-	for (int r = 0; r < one->n; r++)
-		sift_rowbuf_copy_row(sink->rb[row_side(sink->spec, one, r, sink->cut)], one, r, one->xmin[r], one->cmin[r], 0);
+	else
+		for (int r = 0; r < one->n; r++)
+			sift_rowbuf_copy_row(sink->rb[row_side(sink->spec, one, r, sink->cut)], one, r, one->xmin[r], one->cmin[r], 0);
 	sift_rowbuf_free(one);
 }
 
@@ -352,7 +349,6 @@ granule_sliced(const Sink *s, int nrows)
 	return (Size) nrows * s->row_bytes > s->flush_bytes;
 }
 
-/* The bytes a row of the inputs takes in a row buffer, measured on the first rows in a buffer of their own: the first granule is read whole when it fits, as every other one */
 static void
 measure_row(Sink *s, const SiftGranuleView *v, const SiftRowVer *vers, const SiftCodeMap *code_map, const SiftColRemap *remap)
 {
@@ -453,7 +449,6 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 	return merge->done[input];
 }
 
-/* The granules of a part that was just written: its header is read in a scratch context, so no SiftPart stays behind in the caller's */
 static uint32
 part_granules(Relation rel, const SiftPartDesc *d, uint32 part_id)
 {
@@ -467,7 +462,6 @@ part_granules(Relation rel, const SiftPartDesc *d, uint32 part_id)
 }
 
 /* MEM[MEM-COL-10]: f2 compact write_side scratch (avoid leaking SiftPart in caller ctx) */
-/* The rows of one side of the cut written as a part of the level above: sorted, their merged dictionaries put back, the tier flagged */
 static SiftPartDesc
 write_side(Relation rel, uint32 part_id, uint16 level, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftDictMerge *dm, uint32 tier, const SiftPartDicts *adopt, SiftPreaggShare *preagg, SiftCompactResult *res)
 {
@@ -571,10 +565,7 @@ par_written(Relation rel, uint64 part_id, const CompactIn *in, const int *order,
 	return par;
 }
 
-/*
- * Phase 1: the rows of the inputs read and the output parts written, with no lock held: nothing of the output is reachable until the manifest takes it in. false: a deleter of a row is not
- * settled, and no output is left. join_only: the parts are joined or nothing is written (*nout 0).
- */
+/* Outputs stay private until the manifest commit. An unsettled delete abandons the rewrite. */
 static bool
 write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, bool join_only, bool slice, SiftXidHorizonCache *hc, void *fold,
 			  uint64 slack, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel, SiftMemTracker *mem, SiftPartDesc **out, int *nout)
@@ -591,7 +582,8 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	MemoryContext granule_cx;
 	int			dominant = -1;
 	const SiftColRemap **remap = palloc0(Max(ngens, 1) * sizeof(SiftColRemap *));
-	bool		mapped = false,
+	bool		reorder,
+				mapped = false,
 				read = true;
 	SiftCompactParResult par;
 	SiftCompactMerge *merge;
@@ -604,7 +596,8 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		mapped |= remap[i] != NULL;
 	}
 	res->nparts_in = ngens;
-	if (!slice && !mapped && !folds_any(fold, at, ngens) && sift_compact_join_parts(rel, part_id, at, ngens, spec, cut, bounds_hold, hc->horizon, rel_ext, nrel, res, &joined))
+	reorder = !slice && !join_only && sift_compact_heavy_overlap(at, ngens);
+	if (!reorder && !slice && !mapped && !folds_any(fold, at, ngens) && sift_compact_join_parts(rel, part_id, at, ngens, spec, cut, bounds_hold, hc->horizon, rel_ext, nrel, res, &joined))
 	{
 		*out = memcpy(palloc(sizeof(SiftPartDesc)), &joined, sizeof(SiftPartDesc));
 		*nout = 1;
@@ -615,7 +608,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		*nout = 0;
 		return true;
 	}
-	if (!slice && !mapped && !folds_any(fold, at, ngens) && (par = par_written(rel, part_id, in, sift_compact_key_order(at, ngens), ngens, cut, bounds_hold, hc->horizon, res, rel_ext, nrel, out, nout)) != SIFT_COMPACT_PAR_OFF)
+	if (!reorder && !slice && !mapped && !folds_any(fold, at, ngens) && (par = par_written(rel, part_id, in, sift_compact_key_order(at, ngens), ngens, cut, bounds_hold, hc->horizon, res, rel_ext, nrel, out, nout)) != SIFT_COMPACT_PAR_OFF)
 		return par == SIFT_COMPACT_PAR_DONE;
 	dm = sift_dict_merge_plan(rel, (uint32) part_id, at, ngens, spec, fold != NULL ? sift_compact_fold->folded_leaves(fold) : NULL, remap, mem->budget / SIFT_COMPACT_DICT_SHARE);
 	mspec = sift_dict_merge_spec(dm, spec);
@@ -633,7 +626,9 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		.res = res,.cx = CurrentMemoryContext};
 	sink.rb[0] = sift_rowbuf_new(&mspec);
 	sink.rb[1] = split ? sift_rowbuf_new(&mspec) : NULL;
-	merge = sift_compact_merge_begin(at, ngens);
+	if (reorder)
+		sink.reorder = sift_compact_reorder_begin(&mspec, mem->budget / 4);
+	merge = sift_compact_merge_begin(at, ngens, reorder);
 	granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact granule");
 	for (int i; read && (i = sift_compact_merge_next(merge)) >= 0;)
 	{
@@ -661,6 +656,15 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 			MemoryContextDelete(c->cx);
 	}
 	MemoryContextDelete(granule_cx);
+	if (reorder && read)
+	{
+		sift_compact_reorder_sort(sink.reorder);
+		while (sift_compact_reorder_next(sink.reorder, sink.rb, cut))
+			if (sink_held(&sink) >= sink.flush_bytes)
+				sink_flush(&sink, split && sink.rb[1]->mem_bytes > sink.rb[0]->mem_bytes, true);
+	}
+	if (reorder)
+		sift_compact_reorder_end(sink.reorder);
 	for (int side = 0; read && side < (split ? 2 : 1); side++)
 	{
 		if (sink.rb[side]->n > 0)
@@ -719,7 +723,6 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	return result;
 }
 
-/* The rows of now that are not dead in dead */
 static int64
 new_dead(const DeadBits dead, const SiftDv *now)
 {

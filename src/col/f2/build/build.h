@@ -1,7 +1,4 @@
-/*
- * col/f2/build/build.h - the build of an index of format major 2 (f2_build.c) and its parallel form (f2_build_par.c): every participant reads its share of the heap, collects the rows
- * in memory and writes each run that fills its share of maintenance_work_mem as a part of the cold tier into the index itself, never into a temporary file; the parts reach the manifest a page of them at a time.
- */
+/* col/f2/build/build.h - serial and parallel builds of Format 2 indexes. */
 #ifndef SIFT_F2_BUILD_H
 #define SIFT_F2_BUILD_H
 

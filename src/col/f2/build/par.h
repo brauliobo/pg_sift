@@ -6,6 +6,7 @@
 #define SIFT_F2_BUILD_PAR_H
 
 #include "port/atomics.h"
+#include "utils/tuplesort.h"
 
 #include "col/f2/build/build.h"
 #include "col/f2/part/format.h"
@@ -32,6 +33,10 @@ extern void sift_f2_build_share(SiftF2Build *bs, SiftF2BuildHand *hand, SiftF2Bu
 
 /* The leader: the parts of the hands[0 .. n) and its own are committed together; whether any of them is tiny is the answer of sift_f2_build_tiny */
 extern void sift_f2_build_commit_hands(SiftF2Build *leader, const SiftF2BuildHand *hands, int n);
+extern bool sift_f2_build_ranged(const SiftF2Build *bs);
+extern void sift_f2_build_sort(SiftF2Build *bs, SortCoordinate coordinate, int sort_kb);
+extern void sift_f2_build_finish_sort(SiftF2Build *bs);
+
 extern bool sift_f2_build_tiny(const SiftF2Build *bs);
 
 #endif							/* SIFT_F2_BUILD_PAR_H */

@@ -6,11 +6,12 @@
 #include "col/f2/compact/merge.h"
 
 SiftCompactMerge *
-sift_compact_merge_begin(const SiftPartDesc *const *at, int n)
+sift_compact_merge_begin(const SiftPartDesc *const *at, int n, bool sequential)
 {
 	SiftCompactMerge *m = palloc(sizeof(SiftCompactMerge));
 
 	m->n = n;
+	m->sequential = sequential;
 	m->bound = palloc(Max(n, 1) * SIFT_BOUND_BYTES);
 	m->done = palloc0(Max(n, 1) * sizeof(bool));
 	for (int i = 0; i < n; i++)
@@ -24,14 +25,21 @@ sift_compact_merge_next(const SiftCompactMerge *m)
 	int			least = -1;
 
 	for (int i = 0; i < m->n; i++)
-		if (!m->done[i] && (least < 0 || memcmp(m->bound[i], m->bound[least], SIFT_BOUND_BYTES) < 0))
-			least = i;
+		if (!m->done[i])
+		{
+			if (m->sequential)
+				return i;
+			if (least < 0 || memcmp(m->bound[i], m->bound[least], SIFT_BOUND_BYTES) < 0)
+				least = i;
+		}
 	return least;
 }
 
 void
 sift_compact_merge_read(SiftCompactMerge *m, int i, const SiftRowBuf *rb)
 {
+	if (m->sequential)
+		return;
 	for (int r = 0; r < rb->n; r++)
 		if (memcmp(rb->keys[r], m->bound[i], SIFT_BOUND_BYTES) > 0)
 			memcpy(m->bound[i], rb->keys[r], SIFT_BOUND_BYTES);

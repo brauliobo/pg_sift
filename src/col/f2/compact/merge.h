@@ -14,10 +14,11 @@ typedef struct SiftCompactMerge
 	int			n;
 	uint8		(*bound)[SIFT_BOUND_BYTES];	/* of each input: no row of it that is still to be read has a lesser key */
 	bool	   *done;
+	bool		sequential;
 } SiftCompactMerge;
 
 /* The inputs at[0 .. n), none read yet */
-extern SiftCompactMerge *sift_compact_merge_begin(const SiftPartDesc *const *at, int n);
+extern SiftCompactMerge *sift_compact_merge_begin(const SiftPartDesc *const *at, int n, bool sequential);
 
 /* The input to read a granule of next: the one with the least bound (of those with the same, the first), -1 when every input is done */
 extern int	sift_compact_merge_next(const SiftCompactMerge *m);
