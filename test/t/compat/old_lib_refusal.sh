@@ -27,11 +27,10 @@ rm -rf "$parent"
 export SIFT_INITDB_TEMPLATE=${SIFT_INITDB_TEMPLATE:-$TAPDIR/old-lib-template}
 [[ -d $SIFT_INITDB_TEMPLATE ]] || "$REPO/scripts/pgtest.sh" initdb-template "$SIFT_INITDB_TEMPLATE" ||
 	bail 'creating the cluster template failed'
-old_lib() {
-	local label=$1 mode=$2 rc line
-	shift 2
-	out=$(env "SIFT_TMP=$TAPDIR/old-lib-$label" "$@" "$REPO/scripts/compat/old-lib.sh" "$mode" 2>&1)
-	rc=$?
+old_lib_report() {
+	local label=$1 rc=$2 line
+	out=$(<"$TAPDIR/old-lib-$label.out")
+	rm "$TAPDIR/old-lib-$label.out"
 	if ((rc == 77)); then diag "$out"; return 77; fi
 	while IFS= read -r line; do
 		case $line in
@@ -42,10 +41,33 @@ old_lib() {
 	done <<<"$out"
 	((rc == 0)) || not_ok "$label: old library check exited $rc"
 	[[ $out =~ (^|$'\n')(PASS|FAIL)\  ]] || not_ok "$label: old library check produced no result"
-	return 0
 }
 
-old_lib run run || bail "the cached library became unavailable"
+jobs=${SIFT_MAKE_JOBS:-4}
+((jobs <= 4)) || jobs=4
+workers=$(( CORES < jobs ? CORES : jobs ))
+labels=() pids=()
+old_lib() {
+	local label=$1 mode=$2
+	shift 2
+	# Each postmaster listens only in its own Unix socket directory.
+	env "SIFT_TMP=$TAPDIR/old-lib-$label" "SIFT_MAKE_JOBS=$((jobs / workers))" \
+		"$@" "$REPO/scripts/compat/old-lib.sh" "$mode" >"$TAPDIR/old-lib-$label.out" 2>&1 &
+	labels+=("$label")
+	pids+=("$!")
+	if ((${#pids[@]} == workers)); then old_lib_drain; fi
+}
+old_lib_drain() {
+	local i rc
+	for i in "${!pids[@]}"; do
+		rc=0
+		wait "${pids[i]}" || rc=$?
+		old_lib_report "${labels[i]}" "$rc" || [[ ${labels[i]} != run ]] || bail "the cached library became unavailable"
+	done
+	labels=() pids=()
+}
+
+old_lib run run
 old_lib upgrade upgrade
 if [[ -n ${SIFT_OLD_DIR:-} ]]; then export SIFT_OLD_CACHE=${SIFT_OLD_CACHE:-$SIFT_OLD_DIR/refs}; fi
 unset SIFT_OLD_DIR
@@ -55,6 +77,8 @@ old_lib track track SIFT_OLD_REF=v4.1.0
 for ref in v3.2.3 v4.0.4 v4.1.4; do old_lib "present-$ref" present "SIFT_OLD_REF=$ref"; done
 old_lib scopes scopes SIFT_OLD_REF=v4.3.0 "SIFT_OLD_PATCH=$REPO/scripts/compat/old-lib-patches/v4.x-metapage-tail.patch"
 old_lib minors minors51 SIFT_OLD_REF=v5.0.0
+old_lib_drain
 old_lib meta meta 'SIFT_META_REFS=v3.2.3 v3.6.0 v4.1.4 v4.3.0 v4.3.5 v4.3.6 v4.3.0+patch'
+old_lib_drain
 done_testing
 finish

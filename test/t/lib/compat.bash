@@ -49,14 +49,14 @@ old_verify_fns() {
 on_older_library() { [[ ${NODE_ROOT[$1]:-$newroot} != "$newroot" && $(sql "$1" "SELECT to_regprocedure('compat_old.check_rows(regclass[])') IS NOT NULL") == t ]]; }
 old_problem_sql() { echo "SELECT p FROM compat_old.check_rows($1) p"; }
 problem_sql() { echo "SELECT c.index::text || ' ' || c.problem || ' ' || coalesce(c.detail, '') FROM unnest($1) u, LATERAL sift.check(u) c"; }
-relations() { echo "coalesce((SELECT array_agg(inhrelid::regclass) FROM pg_inherits WHERE inhparent = $1::regclass), ARRAY[$1::regclass])"; }
+relations() { printf -v "$1" 'coalesce((SELECT array_agg(inhrelid::regclass) FROM pg_inherits WHERE inhparent = %s::regclass), ARRAY[%s::regclass])' "$2" "$2"; }
 problems() {
 	if on_older_library "$1"; then sql "$1" "$(old_problem_sql "$2")" 2>&1
 	else sql "$1" "$(problem_sql "$2")" 2>&1; fi
 }
-sound() { out=$(problems "$1" "$(relations "$2")"); [[ -z $out ]]; }
+sound() { local rels; relations rels "$2"; out=$(problems "$1" "$rels"); [[ -z $out ]]; }
 sound_all() {
-	if on_older_library "$1"; then out=$(problems "$1" "$SIFT_RELS"); [[ -z ${2:-} ]] || out=$(grep -vE "^(${2//,/|}) " <<<"$out" || true)
+	if on_older_library "$1"; then out=$(sql "$1" "$(old_problem_sql "$SIFT_RELS")" 2>&1); [[ -z ${2:-} ]] || out=$(grep -vE "^(${2//,/|}) " <<<"$out" || true)
 	else out=$(sql "$1" "SELECT index::text || ' ' || problem FROM sift.check() WHERE index::text <> ALL ('{${2:-}}')" 2>&1); fi
 	[[ -z $out ]]
 }
@@ -68,9 +68,12 @@ compat_statements() {
 		for o in "${OBJECTS[@]}"; do
 			IFS='|' read -r kind ix q p <<<"$o"
 			[[ " ${REFUSED_KINDS:-} " != *" $kind "* ]] || continue
-			rels=$(relations "'$ix'")
-			printf '\\echo compat_verify_%s\n\\if :compat_old\n%s;\n\\else\n%s;\n\\endif\n' "$kind" \
-				"$(old_problem_sql "$rels")" "$(problem_sql "$rels")"
+			relations rels "'$ix'"
+			printf '\\echo compat_verify_%s\n\\if :compat_old\n' "$kind"
+			old_problem_sql "$rels"
+			printf ';\n\\else\n'
+			problem_sql "$rels"
+			printf ';\n\\endif\n'
 		done
 	fi
 	printf '%s\n' '\echo compat_setup'
@@ -96,11 +99,12 @@ compat_collect() {
 		fi
 	done < <(compat_statements "$mode" "$older" | "$runner" "$node" 2>&1)
 }
-compat() { # DIRECTION VARIANT NODE [report]: one COMPAT line per kind; report leaves the reverse smoke informational
+compat() { # DIRECTION VARIANT NODE [report] [ANSWERS]: one COMPAT line per kind, with optional captured answers
 	local dir=$1 var=$2 n=$3 o kind ix q p ok got want
-	local -A heap=() sift=()
+	local -A heap=() answers=()
+	local -n sift=${5:-answers}
 	compat_collect heap check "$n"
-	compat_collect sift read "$n"
+	compat_collect "${5:-answers}" read "$n"
 	for o in "${OBJECTS[@]}"; do
 		IFS='|' read -r kind ix q p <<<"$o"
 		ok=FAIL got=${sift[answer_$kind]:-} want=${heap[answer_$kind]:-}

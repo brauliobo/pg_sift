@@ -17,11 +17,11 @@ ROWS=$(knob SIFT_COMPAT_ROWS 2000 500)
 newroot=$ROOT
 build_old "$OLD_REF"; oldroot=$OLDROOT
 
-same() { # PRIMARY STANDBY: every object that the standby can read answers the same on both
+same() { # PRIMARY STANDBY_ANSWERS: every object that the standby can read answers the same on both
 	local o kind ix q p a b
-	local -A primary=() standby=()
+	local -A primary=()
+	local -n standby=$2
 	compat_collect primary compare "$1"
-	compat_collect standby compare "$2"
 	for o in "${OBJECTS[@]}"; do
 		IFS='|' read -r kind ix q p <<<"$o"
 		[[ " ${REFUSED_KINDS:-} " != *" $kind "* ]] || continue
@@ -49,9 +49,10 @@ maintain() { # NODE: VACUUM, the rewrite of the table, forced merges and col_mai
 		"SELECT sift.merge(u::regclass, true) FROM unnest(ARRAY[$COLIDX, 'docs_idx']) u" "SELECT sift.col_maintain(u::regclass) FROM unnest(ARRAY[$COLIDX]) u" >/dev/null
 }
 stage() { # LABEL PRIMARY STANDBY
+	local -A standby_answers=()
 	check "$1: the standby replays" catchup "$2" "$3"
-	compat "$1" standby "$3"
-	check "$1: the standby answers as the primary" same "$2" "$3"
+	compat "$1" standby "$3" "" standby_answers
+	check "$1: the standby answers as the primary" same "$2" standby_answers
 	if [[ -z ${REFUSED_KINDS:-} ]]; then check "$1: sift.check() of the standby is empty" sound_all "$3"; else check "$1: sift.check() of the standby refuses what it cannot read" no_damage "$3"; fi
 }
 
@@ -64,10 +65,11 @@ max_wal_senders = 4"
 	node_start "$p" || bail "$dir: primary start failed"
 	[[ $dir != down || $ROWS -ge 2000 ]] || downgrade_rows=2000
 	zoo_create "$p" "$downgrade_rows" || bail "$dir: setup failed"
-	sql "$p" "VACUUM (ANALYZE) docs, kc, pt, events, fact, dim, trk_c, trk_i, vs" "CHECKPOINT" >/dev/null || bail "$dir: vacuum failed"
+	sql "$p" "VACUUM (ANALYZE) docs, kc, pt, events, fact, dim, trk_c, trk_i, vs" >/dev/null || bail "$dir: vacuum failed"
 	[[ $dir == up ]] || old_verify_fns "$p"
 	node_clone "$p" "$s" $((off + 1)) "hot_standby_feedback = on
-wal_receiver_status_interval = 1s"
+wal_receiver_status_interval = 1s
+wal_retrieve_retry_interval = 100ms"
 	use_root "$s" "$sroot"
 	node_start "$s" || bail "$dir: standby start failed"
 	stage "$dir: base backup" "$p" "$s"

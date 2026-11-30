@@ -25,8 +25,8 @@ node_start old || bail "the release does not start"
 zoo_create old || bail "zoo setup failed"
 sql old \
 	"CREATE TABLE qt (id int, v int)" "INSERT INTO qt SELECT i, i % 7 FROM generate_series(1, $ROWS) i" "CREATE INDEX qt_idx ON qt USING sift_col (id, v)" \
-	"CREATE TABLE iv (id int PRIMARY KEY, v int)" "INSERT INTO iv SELECT i, i % 7 FROM generate_series(1, 2000) i" \
-	"VACUUM (ANALYZE) docs, kc, pt, events, fact, trk_c, trk_i, vs" "CHECKPOINT" >/dev/null || bail "zoo setup failed"
+	"CREATE TABLE iv (id int PRIMARY KEY, v int)" "INSERT INTO iv SELECT i, i % 7 FROM generate_series(1, $ROWS) i" \
+	"VACUUM (ANALYZE) docs, kc, pt, events, fact, trk_c, trk_i, vs" >/dev/null || bail "zoo setup failed"
 check "the release wrote one value store for the string columns" test "$(sql old "SELECT count(*) > 0 FROM pg_class WHERE relname LIKE '%_sift_values'")" == t
 
 # the damage of a quarantined index: the release finds it, flags the metapage, and the flag is persistent
@@ -34,7 +34,7 @@ qfile=$(sql old "SELECT pg_relation_filepath('qt_idx')")
 node_stop old
 printf '\x02\x02\x02\x02\x02\x02\x02\x02\x02' | dd of="$(dir old)/data/$qfile" bs=1 seek=$((2 * 8192 + 8176)) conv=notrunc status=none
 if LC_ALL=C pg_controldata "$(dir old)/data" | grep -q 'checksum version: *[1-9]'; then
-	pg_checksums --disable -D "$(dir old)/data" >/dev/null && pg_checksums --enable -D "$(dir old)/data" >/dev/null || bail "pg_checksums failed"
+	pg_checksums --disable --no-sync -D "$(dir old)/data" >/dev/null && pg_checksums --enable --no-sync -D "$(dir old)/data" >/dev/null || bail "pg_checksums failed"
 fi
 node_start old || bail "the release does not restart after the damage"
 sql old "DELETE FROM qt WHERE id <= $((ROWS / 2))" "VACUUM qt" "SELECT count(*) FROM qt WHERE v = 3" >/dev/null 2>&1
