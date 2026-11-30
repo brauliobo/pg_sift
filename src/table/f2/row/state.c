@@ -49,9 +49,9 @@ pending_state(Relation rel, const SiftPartitionEntry *entry, uint64 tid, SiftRow
 
 /* A deletion vector entry without a deleter is a settled delete (sift_dv_settle dropped its xmax): the row is dead for every snapshot */
 static void
-vector_state(SiftF2GranuleBuf *gb, uint16 row, SiftRowState *rs)
+vector_state(Relation rel, SiftF2GranuleBuf *gb, uint16 row, SiftRowState *rs)
 {
-	const SiftDvGran *dvg = gb->pin->dv != NULL ? sift_dv_granule(gb->pin->dv, gb->granule_id) : NULL;
+	const SiftDvGran *dvg = sift_f2_pin_dv_granule(rel, gb->pin, gb->granule_id);
 	bool		dead;
 	const SiftDvXmaxEntry *e;
 
@@ -93,7 +93,7 @@ state_at(Relation rel, uint64 tid, const SiftF2Loc *loc)
 
 	rs.xmin = gb->is_all_frozen ? FrozenTransactionId : gb->is_single_xact ? gb->single_xmin : gb->vers[loc->row].xmin;
 	rs.cmin = gb->is_single_xact ? gb->single_cmin : gb->is_all_frozen ? 0 : gb->vers[loc->row].cmin;
-	vector_state(gb, loc->row, &rs);
+	vector_state(rel, gb, loc->row, &rs);
 	pending_state(rel, &loc->entry, tid, &rs);
 	stage_state(rel, tid, &rs);
 	return rs;

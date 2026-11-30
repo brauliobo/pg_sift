@@ -32,6 +32,7 @@
 #define SIFT_CSTAT_HAS_HIST			(UINT16_C(1) << 3)
 #define SIFT_CSTAT_HAS_MCV			(UINT16_C(1) << 4)
 #define SIFT_CSTAT_HAS_MEAN			(UINT16_C(1) << 5)
+#define SIFT_CSTAT_SAMPLED			(UINT16_C(1) << 6)
 #define SIFT_CSTAT_HAS_SKIP			(UINT16_C(1) << 7)
 
 #define SIFT_MCV_IS_HASH			1

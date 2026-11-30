@@ -170,7 +170,7 @@ sift_tbl_f2_index_fetch_end(struct IndexFetchTableData *data)
 static int
 row_in_granule(SiftF2GranuleBuf *gb, uint64 tid)
 {
-	const SiftTidIndexEntry *t = &gb->pin->tidx[gb->granule_id];
+	const SiftGranuleDesc *t = &gb->gdesc;
 
 	return tid < t->tid_min || tid > t->tid_max ? -1 : sift_f2_gbuf_row_of(gb, tid);
 }
@@ -197,9 +197,9 @@ packed_inserted(SiftTblF2Fetch *f, const SiftF2PartPin *pin, const SiftGranuleDe
 
 /* Whether the row is there for the snapshot, as sift_tbl_f2_vis_row decides it for a row of a granule that has no versions of its own */
 static bool
-packed_visible(SiftTblF2Fetch *f, const SiftF2PartPin *pin, const SiftPartitionEntry *entry, uint32 granule_id, uint64 tid, Snapshot snapshot)
+packed_visible(SiftTblF2Fetch *f, SiftF2PartPin *pin, const SiftPartitionEntry *entry, uint32 granule_id, uint64 tid, Snapshot snapshot)
 {
-	if (!packed_inserted(f, pin, &pin->gdir[granule_id]) || (pin->dv != NULL && sift_dv_granule(pin->dv, granule_id) != NULL))
+	if (!packed_inserted(f, pin, &pin->gdir[granule_id]) || sift_f2_pin_dv_granule(f->vis.rel, pin, granule_id) != NULL)
 		return false;
 	f->entry = *entry;
 	return !sift_tbl_f2_pending_dead(&f->vis, entry, tid);

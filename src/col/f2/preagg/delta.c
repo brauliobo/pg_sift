@@ -105,7 +105,7 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 		}
 		else
 		{
-			rv->dict[d] = sift_part_dict_find(v->dicts, cd->dim_leaf[d], SIFT_DICT_KIND_STR);
+			rv->dict[d] = sift_granule_part_dict(v, cd->dim_leaf[d], SIFT_DICT_KIND_STR);
 			rv->dstr[d] = palloc(cap * sizeof(SiftStrCell));
 			sift_granule_point_strs(v, cd->dim_leaf[d], rows, n, rv->dstr[d]);
 		}

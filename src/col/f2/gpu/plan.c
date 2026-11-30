@@ -188,7 +188,7 @@ columns_ok(const SiftGpuQuery *q, const SiftF2PartPin *pin, PlanPart *pp, const 
 			return refuse(why, "the part was written before a column was added or changed");
 		if (map != NULL)
 			pp->phys[c] = map->phys_col[l];
-		if (text && (pp->dict[c] = sift_part_dict_find(sift_part_dicts(q->rel, pin->part), (int) pp->phys[c], SIFT_DICT_KIND_STR)) == NULL)
+		if (text && (pp->dict[c] = sift_part_dict_load(q->rel, pin->part, (int) pp->phys[c], SIFT_DICT_KIND_STR)) == NULL)
 			return refuse(why, "a text column of the part has no dictionary of codes");
 	}
 	return true;
@@ -221,7 +221,7 @@ inserters_settled(const SiftPartDesc *d, const SiftF2PartPin *pin, FullTransacti
 
 /* The rows of each granule that a pending delete the snapshot sees names, a mask for the granules it may name (the bloom of the granule's addresses tells most that it does not) */
 static uint64 **
-pending_masks(Relation rel, const SiftF2PartPin *pin, const SiftPendDelIndex *px)
+pending_masks(Relation rel, SiftF2PartPin *pin, const SiftPendDelIndex *px)
 {
 	uint32		ng = pin->part->hdr.ngranules;
 	uint64	  **masks = palloc0(Max(ng, 1) * sizeof(uint64 *));
@@ -231,7 +231,7 @@ pending_masks(Relation rel, const SiftF2PartPin *pin, const SiftPendDelIndex *px
 		uint64	   *mask,
 				   *tids;
 
-		if (!sift_pdel_idx_may_hit_granule(px, &pin->tidx[g]))
+		if (!sift_pdel_idx_may_hit_granule(px, &sift_f2_pin_tidx(rel, pin)[g]))
 			continue;
 		tids = sift_part_read_tids(rel, pin->part, pin->gdir, g);
 		mask = palloc0(SIFT_DV_MASK_WORDS * sizeof(uint64));
@@ -442,7 +442,7 @@ fill_granule(SiftGpuPlan *p, const SiftGpuQuery *q, const PlanPart *pp, uint32 g
 
 	if (!in_spans(pp, gl) || zone_rules_out(q, pv, pp, gl))
 		return false;
-	dg = pp->pin->dv != NULL ? sift_dv_granule(pp->pin->dv, gl) : NULL;
+	dg = sift_f2_pin_dv_granule(q->rel, pp->pin, gl);
 	p->ngran++;
 	g->id = i;
 	g->nrows = gd->nrows;

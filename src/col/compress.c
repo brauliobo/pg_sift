@@ -15,6 +15,7 @@
 #endif
 #ifdef SIFT_HAVE_ZSTD
 #include <zdict.h>
+#define ZSTD_STATIC_LINKING_ONLY
 #include <zstd.h>
 #endif
 
@@ -144,21 +145,16 @@ sift_colz_zstd_free_cdict(void *cdict)
 #endif
 }
 
-void *
-sift_colz_zstd_create_ddict(const void *dict, Size dict_len)
+const void *
+sift_colz_zstd_create_ddict(MemoryContext cx, const void *dict, Size dict_len)
 {
 #ifdef SIFT_HAVE_ZSTD
-	return ZSTD_createDDict(dict, dict_len);
+	Size		n = ZSTD_estimateDDictSize(dict_len, ZSTD_dlm_byRef);
+	void	   *work = MemoryContextAlloc(cx, n);
+
+	return ZSTD_initStaticDDict(work, n, dict, dict_len, ZSTD_dlm_byRef, ZSTD_dct_auto);
 #else
 	return NULL;
-#endif
-}
-
-void
-sift_colz_zstd_free_ddict(void *ddict)
-{
-#ifdef SIFT_HAVE_ZSTD
-	ZSTD_freeDDict(ddict);
 #endif
 }
 

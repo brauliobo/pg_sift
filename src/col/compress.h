@@ -45,8 +45,7 @@ extern void sift_colz_thread_fini(void);
 extern Size sift_colz_zstd_train_dict(void *dst, Size cap, const void *samples_buf, const Size *sample_sizes, unsigned nsamples);
 extern void *sift_colz_zstd_create_cdict(const void *dict, Size dict_len, int level);
 extern void sift_colz_zstd_free_cdict(void *cdict);
-extern void *sift_colz_zstd_create_ddict(const void *dict, Size dict_len);
-extern void sift_colz_zstd_free_ddict(void *ddict);
+extern const void *sift_colz_zstd_create_ddict(MemoryContext cx, const void *dict, Size dict_len);
 
 /* Compresses src[0..slen) with a dictionary of zstd into dst (dcap bytes, at least sift_colz_bound of zstd); returns the compressed size, or 0 when it did not fit or failed */
 extern Size sift_colz_compress_zdict(const void *cdict, const void *src, Size slen, void *dst, Size dcap);

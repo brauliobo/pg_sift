@@ -169,7 +169,7 @@ sift_f2_step_cmp(const void *x, const void *y)
  * entries.
  */
 static inline int
-sift_f2_zone_hist(const SiftCardZone *z, const uint32 *nrows, uint32 n, int64 gmin, int64 gmax, int64 *bounds, SiftF2Step *scratch)
+sift_f2_zone_hist(const SiftCardZone *z, const uint32 *nrows, const double *weights, uint32 n, int64 gmin, int64 gmax, int64 *bounds, SiftF2Step *scratch)
 {
 	double		total = 0,
 				acc = 0,
@@ -181,7 +181,7 @@ sift_f2_zone_hist(const SiftCardZone *z, const uint32 *nrows, uint32 n, int64 gm
 	for (uint32 i = 0; i < n; i++)
 		if (z[i].nnull < nrows[i])
 		{
-			const double w = (double) (nrows[i] - z[i].nnull),
+			const double w = (nrows[i] - z[i].nnull) * weights[i],
 						d = w / ((double) z[i].max - (double) z[i].min + 1.0);
 
 			scratch[m++] = (SiftF2Step) {.at = z[i].min,.dens = d};

@@ -131,7 +131,7 @@ part_dict(Relation rel, const SiftPart *part, const SiftColRemap *remap, int c)
 {
 	int			pc = remap != NULL ? remap->phys[c] : c;
 
-	return pc >= 0 ? sift_part_dict_find(sift_part_dicts(rel, part), pc, SIFT_DICT_KIND_STR) : NULL;
+	return pc >= 0 ? sift_part_dict_load(rel, part, pc, SIFT_DICT_KIND_STR) : NULL;
 }
 
 /* The columns every input codes by a dictionary, with what their dictionaries take together, found one input at a time: only the input that is read is open */

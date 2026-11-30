@@ -21,6 +21,28 @@ SELECT sift._test_f2_check('pk_idx') ~ '^parts=16 ' AS consistent;
 SELECT sift._test_f2_pack_tails('pk_idx') AS packed_again;
 
 DROP TABLE pk;
+
+\pset format unaligned
+CREATE TABLE facts (id bigint, label text, value_num bigint, set_id bigint);
+CREATE INDEX facts_idx ON facts USING sift_col (id, label, value_num, set_id) WITH (key_cut = 'id');
+SELECT count(sift._test_f2_add_part('facts_idx', 1, NULL, 8, 100 * g, 100 * g + 1, 0, 1)) AS parts
+FROM generate_series(0, 269) g;
+SELECT sift._test_f2_delete('facts_idx', 1, NULL, 26901, 3, 64, 0);
+DISCARD ALL;
+SET client_min_messages = warning;
+SELECT sift._test_f2_pin_scale('facts_idx', 26903) AS matching_rows;
+SELECT count(*) = 270 AS pins_resident FROM pg_backend_memory_contexts WHERE name = 'sift cache f2 part pin';
+SET sift.backend_cache_kb = 64;
+SELECT count(*) < 256 AS budget_evicts_pins FROM pg_backend_memory_contexts WHERE name = 'sift cache f2 part pin';
+RESET sift.backend_cache_kb;
+DROP TABLE facts;
+
+CREATE TABLE dim_a (id bigint, label text, label_b text);
+INSERT INTO dim_a
+SELECT g, (ARRAY['aa', 'bb', 'cc'])[1 + g % 3], (ARRAY['dd', 'ee'])[1 + g % 2] FROM generate_series(1, 128) g;
+CREATE INDEX dim_a_idx ON dim_a USING sift_col (id, label, label_b) WITH (key_order = 'id');
+SELECT sift._test_f2_pin_codec('dim_a_idx', 0) AS lazy_strings;
+DROP TABLE dim_a;
 RESET client_min_messages;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

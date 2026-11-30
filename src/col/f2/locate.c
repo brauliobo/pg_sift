@@ -129,7 +129,7 @@ gran_index(SiftF2PartPin *pin)
 		ix->n = (int) ng;
 		ix->slots = MemoryContextAlloc(pin->cx, ng * sizeof(GranSlot));
 		for (uint32 g = 0; g < ng; g++)
-			ix->slots[g] = (GranSlot) {pin->tidx[g].tid_min, pin->tidx[g].tid_max, g};
+			ix->slots[g] = (GranSlot) {pin->gdir[g].tid_min, pin->gdir[g].tid_max, g};
 		qsort(ix->slots, ng, sizeof(GranSlot), gran_slot_cmp);
 		for (uint32 g = 0; g < ng; g++)
 			maxes[g] = ix->slots[g].tid_max;
@@ -547,11 +547,11 @@ typedef struct VisitPart
 static bool
 visit_granule(const VisitPart *vp, SiftF2PartPin *pin, const SiftPartitionEntry *entry, uint32 g)
 {
-	const SiftTidIndexEntry *t = &pin->tidx[g];
+	const SiftGranuleDesc *gd = &pin->gdir[g];
 	SiftF2GranuleBuf *gb;
 	bool		stop;
 
-	if (vp->load == NULL || t->tid_max < vp->lo || t->tid_min > vp->hi || (vp->one_block && (t->blk_bloom & sift_tid_block_bit(vp->lo)) == 0))
+	if (vp->load == NULL || gd->tid_max < vp->lo || gd->tid_min > vp->hi || (vp->one_block && (sift_f2_pin_tidx(vp->rel, pin)[g].blk_bloom & sift_tid_block_bit(vp->lo)) == 0))
 		return false;
 	gb = vp->load(vp->rel, vp->store, pin, g);
 	stop = vp->cb(gb, entry, vp->arg);
@@ -592,14 +592,14 @@ enum
 };
 
 static int
-point_granule(const SiftF2PartPin *pin, uint64 tid, bool packed)
+point_granule(Relation rel, SiftF2PartPin *pin, uint64 tid, bool packed)
 {
 	const uint64 bit = sift_tid_block_bit(tid);
 	int			sole = POINT_NO_GRANULE;
 
 	for (uint32 g = 0; g < pin->part->hdr.ngranules; g++)
 	{
-		const SiftTidIndexEntry *t = &pin->tidx[g];
+		const SiftTidIndexEntry *t = &sift_f2_pin_tidx(rel, pin)[g];
 
 		if (tid < t->tid_min || tid > t->tid_max || (t->blk_bloom & bit) == 0)
 			continue;
@@ -628,7 +628,7 @@ visit_part(const TidSlot *slot, void *arg)
 		uint32		ng = pin->part->hdr.ngranules;
 		bool		in_part = pin->tid_max >= vp->lo && pin->tid_min <= vp->hi;
 		bool		point = vp->lo == vp->hi;
-		int			candidate = point && in_part ? point_granule(pin, vp->lo, packed) : POINT_NO_GRANULE;
+		int			candidate = point && in_part ? point_granule(vp->rel, pin, vp->lo, packed) : POINT_NO_GRANULE;
 		bool		possible = in_part && (!point || candidate != POINT_NO_GRANULE);
 		bool		hashed = point && sift_part_section(pin->part, SEC_TID_HASH) != NULL;
 
@@ -751,6 +751,7 @@ sift_f2_visit_granules(Relation rel, SiftF2Store *store, uint64 lo, uint64 hi, S
 
 typedef struct LocateArg
 {
+	Relation	rel;
 	uint64		tid;
 	SiftF2Loc  *loc;
 	bool		found;
@@ -761,9 +762,9 @@ typedef struct LocateArg
 
 /* An index has no versions of its own: after a VACUUM the heap gives an address to a later row, so a part may hold a row of the address that is dead already and a live one after it */
 static bool
-row_removed(const SiftF2GranuleBuf *gb, int row)
+row_removed(Relation rel, const SiftF2GranuleBuf *gb, int row)
 {
-	const SiftDvGran *dg = gb->pin->dv != NULL ? sift_dv_granule(gb->pin->dv, gb->granule_id) : NULL;
+	const SiftDvGran *dg = sift_f2_pin_dv_granule(rel, gb->pin, gb->granule_id);
 	bool		dead = false;
 
 	if (dg != NULL)
@@ -776,7 +777,7 @@ static int
 live_row_of(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const LocateArg *a)
 {
 	for (int row = sift_f2_gbuf_row_of(gb, a->tid); row >= 0; row = sift_f2_gbuf_row_next(gb, a->tid, row))
-		if (!row_removed(gb, row) && (a->accept == NULL || a->accept(gb, entry, row, a->accept_arg)))
+		if (!row_removed(a->rel, gb, row) && (a->accept == NULL || a->accept(gb, entry, row, a->accept_arg)))
 			return row;
 	return -1;
 }
@@ -800,7 +801,7 @@ bool
 sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowAccept accept, void *arg, SiftF2Loc *loc)
 {
 	MemoryContext pinned = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
-	LocateArg	a = {.tid = tid,.loc = loc,.live_only = rel->rd_rel->relkind == RELKIND_INDEX,.accept = accept,.accept_arg = arg};
+	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = rel->rd_rel->relkind == RELKIND_INDEX,.accept = accept,.accept_arg = arg};
 	const SiftPlanSnapshot *v = sift_plan_cache_get(rel, pinned);
 	VisitPart	vp = {rel, store, v, tid, tid, true, sift_f2_gcache_get, locate_cb, &a};
 
@@ -881,7 +882,7 @@ sift_f2_locate_order(Relation rel, SiftF2Store *store, uint64 tid)
 bool
 sift_f2_locate_via(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2Loc *loc)
 {
-	LocateArg	a = {.tid = tid,.loc = loc,.live_only = rel->rd_rel->relkind == RELKIND_INDEX};
+	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = rel->rd_rel->relkind == RELKIND_INDEX};
 
 	if (visit_granules(rel, store, tid, tid, load, locate_cb, &a, false) && !a.found)
 		(void) visit_granules(rel, store, tid, tid, load, locate_cb, &a, true);
@@ -892,7 +893,7 @@ sift_f2_locate_via(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLo
 bool
 sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2Loc *loc)
 {
-	LocateArg	a = {.tid = tid,.loc = loc,.live_only = rel->rd_rel->relkind == RELKIND_INDEX};
+	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = rel->rd_rel->relkind == RELKIND_INDEX};
 	MemoryContext pins;
 	const SiftPlanSnapshot *v;
 	VisitPart	vp;
