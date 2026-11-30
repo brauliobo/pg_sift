@@ -22,33 +22,34 @@ needs_git_history() {
 	[[ -v NEEDS_HISTORY[$1] ]] || { _needs_history "$1" && NEEDS_HISTORY[$1]=0 || NEEDS_HISTORY[$1]=1; }
 	return "${NEEDS_HISTORY[$1]}"
 }
-# uses_toolchain FILE, uses_history FILE: the code of the test (not its comments, which say "make" and "pg_upgrade" of tests that do neither) builds or reads the tags.
+# Find tests that build or read history by their code, ignoring comments.
 # One grep of test/t for each, not two forks for each of the 400 TAP jobs of every plan (the selftest makes a hundred plans)
 code_files() { grep -rHE --include='*.sh' --include='*.pl' "$1" "$REPO/test/t" | grep -vE '^[^:]*:[[:space:]]*#' | cut -d: -f1 | sort -u; }
 declare -A USES_TOOLCHAIN=() USES_HISTORY=()
 while IFS= read -r f; do USES_TOOLCHAIN[$f]=1; done < <(code_files "$TOOLCHAIN_USE")
 while IFS= read -r f; do USES_HISTORY[$f]=1; done < <(code_files "$HISTORY_USE")
-uses_toolchain() { [[ -v USES_TOOLCHAIN[$1] ]]; }
-uses_history() { [[ -v USES_HISTORY[$1] ]]; }
-# test_file ID: the script of a TAP job
-test_file() {
+# tap_uses ID FILES: look up the script of a TAP job in the files that need a resource.
+tap_uses() {
 	local f=${1#tap-shell-}
-	case $1 in
-		tap-shell-*) [[ -f $REPO/test/t/$f.sh ]] || f=${f%-*}; echo "$REPO/test/t/$f.sh" ;;
-		tap-*) echo "$REPO/test/t/${1#tap-}.pl" ;;
-	esac
+	local -n files=$2
+	if [[ $1 == tap-shell-* ]]; then
+		[[ -f $REPO/test/t/$f.sh ]] || f=${f%-*}
+		[[ -v files[$REPO/test/t/$f.sh] ]]
+	else
+		[[ -v files[$REPO/test/t/${1#tap-}.pl] ]]
+	fi
 }
 _needs_toolchain() {
 	case $1 in
 		fuzz|static|valgrind*|assert|massif|asan-leaks) return 0 ;;
-		tap-*) uses_toolchain "$(test_file "$1")" ;;
+		tap-*) tap_uses "$1" USES_TOOLCHAIN ;;
 		*) return 1 ;;
 	esac
 }
 _needs_history() {
 	[[ $NO_HISTORY_JOBS != *" $1 "* ]] || return 1
 	case $1 in
-		tap-*) uses_history "$(test_file "$1")" ;;
+		tap-*) tap_uses "$1" USES_HISTORY ;;
 		*) return 1 ;;
 	esac
 }

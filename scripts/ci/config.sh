@@ -5,12 +5,27 @@ PLAN=
 [[ $MODE != --plan && $MODE != --toolchain && $MODE != --history ]] || { PLAN=${MODE#--}; MODE=${2:-quick}; }
 [[ $MODE == quick ]] || { usage; exit 1; }
 # SIFT_FORMAT: the format the run creates (scripts/pgtest.sh): 2 (default) or 1, which runs the same jobs on Format 1.0 but those that the Format 2.0 run covers or that do not depend on the
-# format (scripts/ci/format1-skip.txt, and every job that builds an older release). SKIP_RE: the jobs the run never queues; SIFT_CI_SKIP, a regex on job names, adds to it
+# format (scripts/ci/format1-skip.txt, and every job that builds an older release). SIFT_CI_SKIP adds a regex on job names.
 FORMAT=${SIFT_FORMAT:-2}
 [[ $FORMAT == [12] ]] || { echo "ci: SIFT_FORMAT is 2 (default) or 1, not '$FORMAT'" >&2; exit 2; }
 export SIFT_FORMAT=$FORMAT
-SKIP_RE=${SIFT_CI_SKIP:-}
-[[ $FORMAT == 2 ]] || SKIP_RE+=${SKIP_RE:+|}$(grep -vE '^[[:space:]]*(#|$)' "$REPO/scripts/ci/format1-skip.txt" | paste -sd'|' -)
+declare -A FORMAT1_SKIP=()
+FORMAT1_SKIP_PREFIXES=()
+if [[ $FORMAT == 1 ]]; then
+	while read -ra names; do
+		[[ ${names[0]:-#} != '#'* ]] || continue
+		for name in "${names[@]}"; do
+			if [[ $name == *'*' ]]; then FORMAT1_SKIP_PREFIXES+=("${name%\*}")
+			else FORMAT1_SKIP[$name]=1; fi
+		done
+	done <"$REPO/scripts/ci/format1-skip.txt"
+fi
+format1_skips() {
+	local prefix
+	[[ -v FORMAT1_SKIP[$1] ]] && return 0
+	for prefix in "${FORMAT1_SKIP_PREFIXES[@]}"; do [[ $1 == "$prefix"* ]] && return 0; done
+	needs_git_history "$1"
+}
 [[ -n $PLAN ]] || renice -n 19 $$ >/dev/null
 S=$REPO/scripts
 CORES=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
