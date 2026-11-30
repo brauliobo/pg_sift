@@ -5,15 +5,18 @@
  * folded is still the reference at that place of the chain: the new references are folded, and a chain whose reference there changed (the slab was flushed and began again) is folded from the
  * first. The stamp of the chain, read before its references, says whether anything was appended since: a stamp that is older than the references only makes the next look fold again.
  *
- * check-memory: allow-allocs the tables follow the references of the slabs of the index being written, at most SLAB_FILTERS of them, each at most SLAB_SLOTS wide and in the budget of core/cachebudget.h
+ * check-memory: allow-allocs the tables follow the references of the slabs of the index being written, each at most SLAB_SLOTS wide and in the budget of core/cachebudget.h
  */
 #include "postgres.h"
 
 #include "access/tableam.h"
+#include "lib/ilist.h"
+#include "utils/hsearch.h"
 #include "utils/memutils.h"
 #include "utils/snapmgr.h"
 
 #include "col/f2/f2.h"
+#include "col/f2/scan/ord_stream.h"
 #include "col/f2/uniq/slab.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/l0/href_fetch.h"
@@ -22,14 +25,12 @@
 #include "core/f2/manifest/manifest.h"
 #include "core/page_io.h"
 
-#define SLAB_FILTERS	32
 #define SLAB_SLOTS		16384		/* half of it holds the hashes of a slab: its references are at most two statements of SIFT_L0_HEAPREF_BATCH_MAX */
 #define SLAB_SLOTS_MIN	256
 
 typedef struct SlabFilter
 {
 	MemoryContext cx;
-	RelFileLocator locator;
 	uint64		part_id;
 	uint64		used;			/* sift_cache_tick() of its last use */
 	SiftChainStamp stamp;
@@ -43,8 +44,21 @@ typedef struct SlabFilter
 	uint64	   *tab;			/* open addressing on the hash, 0 for a free place */
 } SlabFilter;
 
-static SlabFilter *filters[SLAB_FILTERS];
-static int	nfilters;
+typedef struct FilterKey
+{
+	uint64		part_id;
+	RelFileLocator locator;
+} FilterKey;
+
+typedef struct FilterEntry
+{
+	FilterKey	key;
+	SlabFilter *filter;
+	dlist_node node;
+} FilterEntry;
+
+static HTAB *filters;
+static dlist_head filter_lru = DLIST_STATIC_INIT(filter_lru);
 
 static void
 tab_insert(uint64 *tab, uint32 nslots, uint64 fp)
@@ -112,39 +126,40 @@ filter_reset(SlabFilter *f)
 }
 
 static void
-filter_drop(int i)
+filter_drop(FilterEntry *e)
 {
-	MemoryContextDelete(filters[i]->cx);
-	filters[i] = filters[--nfilters];
+	dlist_delete(&e->node);
+	MemoryContextDelete(e->filter->cx);
+	(void) hash_search(filters, &e->key, HASH_REMOVE, NULL);
 }
 
-static int
+static FilterEntry *
 filter_oldest(void)
 {
-	int			victim = -1;
+	FilterEntry *e;
 
-	for (int i = 0; i < nfilters; i++)
-		if (!sift_cache_used_in_xact(filters[i]->used) && (victim < 0 || filters[i]->used < filters[victim]->used))
-			victim = i;
-	return victim;
+	if (dlist_is_empty(&filter_lru))
+		return NULL;
+	e = dlist_tail_element(FilterEntry, node, &filter_lru);
+	return sift_cache_used_in_xact(e->filter->used) ? NULL : e;
 }
 
 static uint64
 filters_oldest(void)
 {
-	int			i = filter_oldest();
+	FilterEntry *e = filter_oldest();
 
-	return i < 0 ? UINT64_MAX : filters[i]->used;
+	return e != NULL ? e->filter->used : UINT64_MAX;
 }
 
 static bool
 filters_evict_one(void)
 {
-	int			i = filter_oldest();
+	FilterEntry *e = filter_oldest();
 
-	if (i < 0)
+	if (e == NULL)
 		return false;
-	filter_drop(i);
+	filter_drop(e);
 	return true;
 }
 
@@ -158,7 +173,7 @@ filters_evict_all(void)
 static const SiftCacheKind filters_kind = {"col_f2_uniq_slab", filters_oldest, filters_evict_one, filters_evict_all};
 
 static SlabFilter *
-filter_make(Relation index, uint64 part_id)
+filter_make(uint64 part_id)
 {
 	MemoryContext cx = sift_cache_create_context("sift cache unique slab hashes");
 	SlabFilter *f = MemoryContextAllocZero(cx, sizeof(SlabFilter));
@@ -166,44 +181,41 @@ filter_make(Relation index, uint64 part_id)
 	f->cx = cx;
 	f->nslots = SLAB_SLOTS_MIN;
 	f->tab = MemoryContextAllocZero(cx, SLAB_SLOTS_MIN * sizeof(uint64));
-	f->locator = index->rd_locator;
 	f->part_id = part_id;
 	return f;
 }
 
-static int
-filter_victim(void)
-{
-	int			lru = 0;
-
-	for (int i = 1; i < nfilters; i++)
-		lru = filters[i]->used < filters[lru]->used ? i : lru;
-	return lru;
-}
-
-static SlabFilter *
+static FilterEntry *
 filter_get(Relation index, uint64 part_id)
 {
-	static bool registered;
-	SlabFilter *f;
+	FilterKey	key;
+	FilterEntry *e;
 
-	for (int i = 0; i < nfilters; i++)
-		if (filters[i]->part_id == part_id && RelFileLocatorEquals(filters[i]->locator, index->rd_locator))
-		{
-			filters[i]->used = sift_cache_tick();
-			return filters[i];
-		}
-	if (!registered)
+	memset(&key, 0, sizeof(key));
+	key.part_id = part_id;
+	key.locator = index->rd_locator;
+	e = filters != NULL ? hash_search(filters, &key, HASH_FIND, NULL) : NULL;
+	if (e == NULL)
 	{
-		sift_cache_register(&filters_kind);
-		registered = true;
+		if (!sift_cache_room(8192))
+			return NULL;
+		if (filters == NULL)
+		{
+			HASHCTL		ctl = {.keysize = sizeof(FilterKey),.entrysize = sizeof(FilterEntry),.hcxt = sift_cache_root_context()};
+
+			filters = hash_create("sift unique slab filters", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+			sift_cache_register(&filters_kind);
+		}
+		SlabFilter *f = filter_make(part_id);
+
+		e = hash_search(filters, &key, HASH_ENTER, NULL);
+		e->filter = f;
+		dlist_push_head(&filter_lru, &e->node);
 	}
-	if (nfilters == SLAB_FILTERS)
-		filter_drop(filter_victim());
-	f = filter_make(index, part_id);
-	f->used = sift_cache_tick();
-	filters[nfilters++] = f;
-	return f;
+	else
+		dlist_move_head(&filter_lru, &e->node);
+	e->filter->used = sift_cache_tick();
+	return e;
 }
 
 static bool
@@ -339,24 +351,36 @@ filter_refresh(SlabFilter *f, Relation index, Relation heap, BlockNumber tail, S
 void
 sift_uniq_slab_forget(const RelFileLocator *locator)
 {
-	for (int i = nfilters - 1; i >= 0; i--)
-		if (RelFileLocatorEquals(filters[i]->locator, *locator))
-			filter_drop(i);
+	dlist_mutable_iter iter;
+
+	dlist_foreach_modify(iter, &filter_lru)
+	{
+		FilterEntry *e = dlist_container(FilterEntry, node, iter.cur);
+
+		if (RelFileLocatorEquals(e->key.locator, *locator))
+			filter_drop(e);
+	}
 }
 
 const SiftPlanSnapshot *
-sift_uniq_slab_prune(Relation index, Relation heap, const SiftPlanSnapshot *plan, uint64 fp64, SiftUniqSlabKeyFn key_fp, void *arg, MemoryContext cx)
+sift_uniq_slab_prune(Relation index, Relation heap, const SiftPlanSnapshot *plan, const uint8 *lo, const uint8 *hi, uint64 fp64, SiftUniqSlabKeyFn key_fp, void *arg, MemoryContext cx)
 {
 	SiftPlanSnapshot *pruned = NULL;
 
-	for (int i = 0; i < plan->npartitions; i++)
+	for (int i = sift_f2_first_reaching(plan, lo); i < plan->npartitions; i++)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[i];
-		SlabFilter *f;
+		FilterEntry *cached;
 
+		if (!sift_manifest_overlaps(e->key_lo, e->key_hi, NULL, hi))
+			break;
 		if (e->l0_slab_blk == InvalidBlockNumber)
 			continue;
-		f = filter_get(index, e->part_id);
+		cached = filter_get(index, e->part_id);
+		if (cached == NULL)
+			continue;
+		SlabFilter *f = cached->filter;
+
 		filter_refresh(f, index, heap, e->l0_slab_blk, key_fp, arg);
 		if (f->full || tab_has(f, fp64))
 			continue;

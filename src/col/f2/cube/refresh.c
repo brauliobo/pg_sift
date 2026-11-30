@@ -118,13 +118,47 @@ member_key_cmp(const void *a, const void *b)
 	return x->k < y->k ? -1 : x->k > y->k;
 }
 
-/* For each dirty key, the granules of the parts (a part with part_gen 0 is gone) whose member zone holds one of its changed members: one look at the zone of every granule, which walks only the (member, key) pairs inside the zone */
+static uint32
+member_key_lower(const MemberKey *all, uint32 n, int64 member)
+{
+	uint32		lo = 0;
+
+	while (lo < n)
+	{
+		uint32		mid = lo + (n - lo) / 2;
+
+		if (all[mid].member < member)
+			lo = mid + 1;
+		else
+			n = mid;
+	}
+	return lo;
+}
+
 static void
-granules_hit(const SiftScopePartMapEntry *parts, uint32 nparts, const SiftScopeDirty *dirty, uint32 ndirty, const SiftScopeGranSource *src, Hits *hits)
+hits_add(Hits *hits, uint32 *last, uint32 k, uint32 g)
+{
+	Hits	   *h = &hits[k];
+
+	if (last[k] == g + 1)
+		return;
+	last[k] = g + 1;
+	if (h->n == h->cap)
+	{
+		h->cap = h->cap == 0 ? 16 : h->cap * 2;
+		h->g = h->g == NULL ? palloc(sizeof(uint32) * h->cap) : repalloc(h->g, sizeof(uint32) * h->cap);
+	}
+	h->g[h->n++] = g;
+}
+
+/* Integer zones bound journal members directly. Coded string members need the codes actually present in a granule. */
+static void
+granules_hit(const SiftScopePartMapEntry *parts, uint32 nparts, const SiftScopeDirty *dirty, uint32 ndirty, const SiftScopeGranSource *src, bool coded, Hits *hits)
 {
 	uint32		nall = 0;
 	MemberKey  *all;
 	uint32	   *last = palloc0(sizeof(uint32) * Max(ndirty, 1));
+	SiftEntHome *runs = coded && ndirty > 0 ? palloc(sizeof(SiftEntHome) << SIFT_GRANULE_ROW_BITS) : NULL;
 
 	for (uint32 k = 0; k < ndirty; k++)
 		nall += dirty[k].nmembers;
@@ -134,41 +168,30 @@ granules_hit(const SiftScopePartMapEntry *parts, uint32 nparts, const SiftScopeD
 		for (uint32 i = 0; i < dirty[k].nmembers; i++)
 			all[nall++] = (MemberKey) {dirty[k].members[i], k};
 	qsort(all, nall, sizeof(*all), member_key_cmp);
-	for (uint32 e = 0; e < nparts; e++)
+	for (uint32 e = 0; nall > 0 && e < nparts; e++)
 		for (uint32 g = parts[e].base_granule_idx; parts[e].part_gen != 0 && g < parts[e].base_granule_idx + parts[e].ngranules; g++)
 		{
-			SiftScopeGranHead h;
-			uint32		lo = 0,
-						hi = nall;
+			SiftScopeGranHead h = {0};
 
-			memset(&h, 0, sizeof(h));
-			src->head(src->arg, g, &h);
-			if (!h.member.has_min_max)
-				continue;
-			while (lo < hi)
+			if (runs != NULL)
 			{
-				uint32		mid = lo + (hi - lo) / 2;
+				uint32		n = src->runs(src->arg, g, runs);
 
-				if (all[mid].member < h.member.min)
-					lo = mid + 1;
-				else
-					hi = mid;
+				for (uint32 i = 0; i < n; i++)
+					for (uint32 j = member_key_lower(all, nall, runs[i].entity_id); j < nall && all[j].member == runs[i].entity_id; j++)
+						hits_add(hits, last, all[j].k, g);
 			}
-			for (; lo < nall && all[lo].member <= h.member.max; lo++)
+			else
 			{
-				const uint32 k = all[lo].k;
-
-				if (last[k] == g + 1)
+				src->head(src->arg, g, &h);
+				if (!h.member.has_min_max)
 					continue;
-				last[k] = g + 1;
-				if (hits[k].n == hits[k].cap)
-				{
-					hits[k].cap = hits[k].cap == 0 ? 16 : hits[k].cap * 2;
-					hits[k].g = hits[k].g == NULL ? palloc(sizeof(uint32) * hits[k].cap) : repalloc(hits[k].g, sizeof(uint32) * hits[k].cap);
-				}
-				hits[k].g[hits[k].n++] = g;
+				for (uint32 j = member_key_lower(all, nall, h.member.min); j < nall && all[j].member <= h.member.max; j++)
+					hits_add(hits, last, all[j].k, g);
 			}
 		}
+	if (runs != NULL)
+		pfree(runs);
 	pfree(all);
 	pfree(last);
 }
@@ -234,7 +257,7 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	memset(&job, 0, sizeof(job));
 	job.parts = palloc(sizeof(*job.parts) * Max(old->hdr.nparts, 1));
 	sift_scope_bytes_read(&old->partmap, 0, sizeof(*job.parts) * old->hdr.nparts, job.parts);
-	granules_hit(job.parts, old->hdr.nparts, dirty, ndirty, src, hits);
+	granules_hit(job.parts, old->hdr.nparts, dirty, ndirty, src, (spec->flags & SIFT_SMETA_CODED_MEM) != 0, hits);
 	job.plans = palloc0(sizeof(SiftKeyPlan) * Max(ndirty, 1));
 	for (uint32 k = 0; k < ndirty; k++)
 	{
@@ -595,7 +618,7 @@ sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 	job.all_lo = (uint32) old->hdr.total_granules;
 	job.all_hi = total;
 
-	granules_hit(job.parts, old->hdr.nparts, dirty, ndirty, src, hits);
+	granules_hit(job.parts, old->hdr.nparts, dirty, ndirty, src, (spec->flags & SIFT_SMETA_CODED_MEM) != 0, hits);
 	touched = keys_touched(pm, src, job.all_lo, job.all_hi, &ntouched);
 	job.plans = palloc0(sizeof(SiftKeyPlan) * Max(old->hdr.nkeys + ntouched + ndirty, 1));
 	keys = palloc(sizeof(int64) * Max(old->hdr.nkeys + ntouched + ndirty, 1));

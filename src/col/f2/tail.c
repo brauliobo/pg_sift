@@ -204,7 +204,7 @@ collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo)
 	return t;
 }
 
-static void
+static bool
 rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailItem *it, FullTransactionId horizon, int64 hot_cut)
 {
 	SiftCompactResult res;
@@ -213,8 +213,7 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 	switch (kind)
 	{
 		case TAIL_PART:
-			(void) sift_partition_compact_online(rel, it->entry->part_id, it->entry->key_lo, &gen, 1, &store->spec, hot_cut, horizon, &res);
-			break;
+			return sift_partition_compact_online(rel, it->entry->part_id, it->entry->key_lo, &gen, 1, &store->spec, hot_cut, horizon, &res);
 		case TAIL_SCOPE:
 			sift_f2_scope_move(rel, it->scope_ord);
 			break;
@@ -225,6 +224,7 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 			(void) sift_proj_move_dir(rel, it->proj_id);
 			break;
 	}
+	return false;
 }
 
 /* The holder is rewritten into blocks below max_blk, which the allocator reserves first: when the free space under it does not hold it, the file would be no shorter and nothing is rewritten */
@@ -234,6 +234,7 @@ move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, con
 	int			max = (int) (span->blocks / SIFT_FSM_MAX_EXTENT + SIFT_FSM_NCLASSES + 1);
 	SiftExtent *ext = palloc(max * sizeof(SiftExtent));
 	int			n = sift_fsm_alloc_below(rel, span->blocks, pick->below_part, false, ext, max);
+	bool		rewritten;
 
 	if (n == 0)
 		n = sift_fsm_alloc_below(rel, span->blocks, pick->below_cut, false, ext, max);
@@ -242,13 +243,15 @@ move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, con
 	sift_part_prefer_extents(rel, ext, n);
 	PG_TRY();
 	{
-		rewrite(rel, store, span->kind, it, horizon, hot_cut);
+		rewritten = rewrite(rel, store, span->kind, it, horizon, hot_cut);
 	}
 	PG_FINALLY();
 	{
 		sift_part_release_preferred(rel);
 	}
 	PG_END_TRY();
+	if (rewritten)
+		(void) sift_f2_scope_refresh(rel);
 	return true;
 }
 

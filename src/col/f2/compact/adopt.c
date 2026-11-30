@@ -42,72 +42,77 @@ sift_compact_deletes_reserve(SiftCompactDeletes *del, int64 more)
 	del->recs = del->recs ? repalloc_extended(del->recs, bytes, MCXT_ALLOC_HUGE) : palloc_extended(bytes, MCXT_ALLOC_HUGE);
 }
 
-/* Where the deletes that reached the inputs land in the outputs: marked in their deletion vectors when write, only found otherwise */
-static void
-place_deletes(Relation rel, uint64 part_id, const SiftPendDelRec *recs, int n, SiftPartDesc *out, int nout, bool *done, bool write)
+typedef struct Adoption
 {
-	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift compact adopt");
+	SiftDvMark *marks;
+	uint16	   *grows;
+	uint32		ngranules;
+	int			nmarks;
+} Adoption;
 
-	for (int k = 0; k < nout; k++)
+static Adoption
+locate_deletes(Relation rel, uint64 part_id, const SiftPendDelRec *recs, int n, const SiftPartDesc *out, bool *done, MemoryContext bag)
+{
+	SiftPart   *part = sift_part_open_desc(rel, out, (uint32) part_id);
+	SiftGranuleDesc *dir = sift_part_granule_dir(rel, part);
+	Adoption	a = {.ngranules = part->hdr.ngranules};
+	SiftDv	   *base;
+
+	a.grows = MemoryContextAlloc(bag, Max(a.ngranules, 1) * sizeof(uint16));
+	for (uint32 g = 0; g < a.ngranules; g++)
+		a.grows[g] = dir[g].nrows;
+	base = out->dv_blk != InvalidBlockNumber ? sift_dv_read(rel, out, (uint32) part_id, a.grows) : NULL;
+	a.nmarks = sift_del_locate(rel, part, dir, recs, n, done, &a.marks, base, NULL);
+	if (a.nmarks > 0)
 	{
-		MemoryContext old = MemoryContextSwitchTo(scratch);
-		SiftPart   *part = sift_part_open(rel, out[k].header_blk, out[k].part_gen, (uint32) part_id);
-		SiftGranuleDesc *dir = sift_part_granule_dir(rel, part);
-		SiftDvMark *marks;
-		uint16	   *grows = palloc(Max(part->hdr.ngranules, 1) * sizeof(uint16));
-		SiftDv	   *base;
-		int			nm;
+		Size		bytes = a.nmarks * sizeof(SiftDvMark);
 
-		CHECK_FOR_INTERRUPTS();
-		for (uint32 g = 0; g < part->hdr.ngranules; g++)
-			grows[g] = dir[g].nrows;
-		base = out[k].dv_blk != InvalidBlockNumber ? sift_dv_read(rel, &out[k], (uint32) part_id, grows) : NULL;
-		nm = sift_del_locate(rel, part, dir, recs, n, done, &marks, base, NULL);
-		if (write && nm > 0)
-		{
-			sift_compact_release_outputs_dv(rel, &out[k]);
-			(void) sift_dv_write(rel, sift_dv_merge(base, marks, nm, out[k].part_gen, sift_manifest_new_gen(rel, 1), part->hdr.ngranules, grows), (uint32) part_id, &out[k]);
-		}
-		MemoryContextSwitchTo(old);
-		MemoryContextReset(scratch);
+		a.marks = memcpy(MemoryContextAllocExtended(bag, bytes, MCXT_ALLOC_HUGE), a.marks, bytes);
 	}
-	MemoryContextDelete(scratch);
+	else
+	{
+		pfree(a.grows);
+		a.grows = NULL;
+	}
+	return a;
 }
 
-static bool *
-none_done(Size n)
-{
-	return palloc_extended(Max(n, 1) * sizeof(bool), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-}
-
-/*
- * Whether a delete that reached the inputs while the outputs were written names an address that more rows of the outputs have than there are deletes for it: the heap gave the address to
- * another row, and which of them the delete is for is not known. Every delete is asked for twice: the second of a pair finds a row when the address has one more.
- */
 bool
-sift_compact_adoption_ambiguous(Relation rel, uint64 part_id, const SiftCompactDeletes *del, SiftPartDesc *out, int nout)
+sift_compact_adopt_deletes(Relation rel, uint64 part_id, const SiftCompactDeletes *del, SiftPartDesc *out, int nout)
 {
+	MemoryContext bag = sift_mem_allocset_create(CurrentMemoryContext, "sift compact adoption marks");
+	MemoryContext scratch = sift_mem_allocset_create(bag, "sift compact adopt");
+	MemoryContext old = MemoryContextSwitchTo(bag);
 	const Size	n = del->n;
 	SiftPendDelRec *twice = palloc_extended(2 * n * sizeof(SiftPendDelRec), MCXT_ALLOC_HUGE);
-	bool	   *done = none_done(2 * n);
+	bool	   *done = palloc_extended(2 * n * sizeof(bool), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	Adoption   *marks = palloc(nout * sizeof(Adoption));
 	bool		ambiguous = false;
 
 	memcpy(twice, del->recs, n * sizeof(SiftPendDelRec));
 	memcpy(twice + n, del->recs, n * sizeof(SiftPendDelRec));
-	place_deletes(rel, part_id, twice, 2 * del->n, out, nout, done, false);
+	MemoryContextSwitchTo(scratch);
+	for (int k = 0; k < nout; k++)
+	{
+		CHECK_FOR_INTERRUPTS();
+		marks[k] = locate_deletes(rel, part_id, twice, 2 * del->n, &out[k], done, bag);
+		MemoryContextReset(scratch);
+	}
 	for (Size i = n; i < 2 * n && !ambiguous; i++)
 		ambiguous = done[i];
-	pfree(done);
-	pfree(twice);
-	return ambiguous;
-}
+	for (int k = 0; !ambiguous && k < nout; k++)
+	{
+		Adoption   *a = &marks[k];
+		SiftDv	   *base;
 
-/* The deletes that reached the inputs while the outputs were written, put into the deletion vectors of the outputs, which the commit makes the vectors of the parts that replace the inputs */
-void
-sift_compact_adopt_deletes(Relation rel, uint64 part_id, const SiftCompactDeletes *del, SiftPartDesc *out, int nout)
-{
-	bool	   *done = none_done(del->n);
-
-	place_deletes(rel, part_id, del->recs, del->n, out, nout, done, true);
-	pfree(done);
+		if (a->nmarks == 0)
+			continue;
+		base = out[k].dv_blk != InvalidBlockNumber ? sift_dv_read(rel, &out[k], (uint32) part_id, a->grows) : NULL;
+		sift_compact_release_outputs_dv(rel, &out[k]);
+		(void) sift_dv_write(rel, sift_dv_merge(base, a->marks, a->nmarks, out[k].part_gen, sift_manifest_new_gen(rel, 1), a->ngranules, a->grows), (uint32) part_id, &out[k]);
+		MemoryContextReset(scratch);
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(bag);
+	return !ambiguous;
 }

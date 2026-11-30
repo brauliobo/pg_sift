@@ -102,14 +102,14 @@ by_key_lo(const void *a, const void *b)
 	return memcmp((*(const SiftPartDesc *const *) a)->key_lo, (*(const SiftPartDesc *const *) b)->key_lo, SIFT_BOUND_BYTES);
 }
 
-/* How many of the first parts fit the budget: at least one */
+/* How many parts fit the budget, including the minimum when it exceeds the budget. */
 static int
-fit_budget(const SiftPartDesc *const *at, int n, uint64 budget)
+fit_budget(const SiftPartDesc *const *at, int n, uint64 budget, int minimum)
 {
 	uint64		bytes = 0;
 	int			taken = 0;
 
-	for (; taken < n && (taken == 0 || bytes + at[taken]->nbytes <= budget); taken++)
+	for (; taken < n && (taken < minimum || bytes + at[taken]->nbytes <= budget); taken++)
 		bytes += at[taken]->nbytes;
 	return taken;
 }
@@ -201,7 +201,7 @@ add_group(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *const *at, in
 static int
 append_group(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *const *at, int n, uint64 budget, Strays *sx)
 {
-	int			taken = fit_budget(at, n, budget);
+	int			taken = fit_budget(at, n, budget, 1);
 
 	add_group(out, ngroups, at, taken, false, sx);
 	return taken;
@@ -234,7 +234,7 @@ plan_join(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int np
 
 		while (i + run < n && memcmp(at[i + run - 1]->key_hi, at[i + run]->key_lo, SIFT_BOUND_BYTES) < 0)
 			run++;
-		fit = run > 1 ? fit_budget(at + i, run, budget) : 1;
+		fit = run > 1 ? fit_budget(at + i, run, budget, 1) : 1;
 		if (fit > 1)
 			add_group(out, ngroups, at + i, fit, true, sx);
 		i += fit;
@@ -404,7 +404,7 @@ sift_compact_plan_all(const SiftPartDesc *parts, int nparts, uint64 budget, int 
 		for (int i = 0; i < n; i++)
 			if (part_is_cold(all[i]) == cold)
 				at[k++] = all[i];
-		taken = k > 0 ? fit_budget(at, k, budget) : 0;
+		taken = fit_budget(at, k, budget, 2);
 		if (taken > 1 || (taken == 1 && at[0]->ndead > 0))
 			add_group(out, ngroups, at, taken, false, NULL);
 	}

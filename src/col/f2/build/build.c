@@ -65,6 +65,7 @@ struct SiftF2Build
 	uint64		budget;
 	uint64		rows;
 	SiftF2RowTicker tick;
+	int			nparticipants;
 	SiftF2UniqueBuild *unique;	/* the rows of a unique index by key, to find two of one key (NULL: the index is not unique) */
 	SiftF2BuildHand *hand;		/* a participant of a parallel build: where the parts it ends with wait for the commit of the leader (NULL: it commits them) */
 	SiftF2BuildGens *gens;		/* the generations the leader reserved for the runs of the participants */
@@ -241,17 +242,19 @@ sift_f2_build_begin(Relation heap, Relation index, int nparticipants)
 	bs->slot = table_slot_create(heap, NULL);
 	bs->runcx = sift_mem_allocset_create(bs->cx, "sift f2 build run");
 	bs->budget = sift_f2_build_budget(nparticipants, index->rd_index->indisunique ? 2 : 1);
-	bs->unique = sift_f2_unique_build_begin(heap, index, nparticipants);
+	bs->nparticipants = nparticipants;
 	return bs;
 }
 
 double
-sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool progress)
+sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool progress, SortCoordinate sort)
 {
-	double		reltuples = table_index_build_scan(bs->heap, bs->index, info, true, progress, build_cb, bs, scan);
+	double		reltuples;
 
+	bs->unique = sift_f2_unique_build_begin(bs->heap, bs->index, bs->nparticipants, sort);
+	reltuples = table_index_build_scan(bs->heap, bs->index, info, true, progress, build_cb, bs, scan);
 	if (bs->unique != NULL)
-		sift_f2_unique_build_end(bs->unique);
+		sift_f2_unique_build_end(bs->unique, sort != NULL);
 	bs->unique = NULL;
 	sift_f2_progress_rows_flush(&bs->tick);
 	write_run(bs);
@@ -385,7 +388,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 		if (!sift_f2_build_par(heap, index, info, bs, res))
 		{
 			SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);
-			res->heap_tuples = sift_f2_build_scan(bs, info, NULL, true);
+			res->heap_tuples = sift_f2_build_scan(bs, info, NULL, true, NULL);
 		}
 	}
 	PG_FINALLY();

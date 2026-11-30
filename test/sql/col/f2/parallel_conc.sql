@@ -129,6 +129,21 @@ RESET enable_seqscan; RESET enable_bitmapscan; RESET enable_indexscan; RESET ena
 SELECT count(*) AS heap_rows, sum(id) AS heap_sum, sum(tenant) AS heap_tenants FROM pc WHERE id >= 0;
 RESET work_mem;
 
+-- The UNIQUE probe finds duplicates in slabs and immutable parts on both sides of a partition cut.
+CREATE TABLE unique_partition (id int, value int);
+CREATE UNIQUE INDEX unique_partition_i ON unique_partition USING sift_col (id) INCLUDE (value) WITH (key_order = 'id');
+SELECT sift._test_f2_split('unique_partition_i', 1, NULL, 10000) > 1 AS split;
+INSERT INTO unique_partition SELECT g, g FROM generate_series(1, 5000) g;
+INSERT INTO unique_partition SELECT g, g FROM generate_series(10001, 15000) g;
+INSERT INTO unique_partition VALUES (6000, 1);
+INSERT INTO unique_partition VALUES (16000, 1);
+SELECT count(*) FILTER (WHERE has_slab) AS slabs, sum(nparts) AS parts FROM sift._test_f2_partitions('unique_partition_i');
+INSERT INTO unique_partition VALUES (100, 2), (11000, 2), (6000, 2), (16000, 2), (7000, 2), (17000, 2)
+	ON CONFLICT (id) DO UPDATE SET value = excluded.value;
+SELECT array_agg(value ORDER BY id) AS replaced_or_inserted FROM unique_partition WHERE id IN (100, 11000, 6000, 16000, 7000, 17000);
+SELECT count(*) AS rows, count(DISTINCT id) AS keys FROM unique_partition;
+DROP TABLE unique_partition;
+
 DROP TABLE pc;
 DROP FUNCTION idx_scan(text);
 DROP EXTENSION pg_sift_helpers;

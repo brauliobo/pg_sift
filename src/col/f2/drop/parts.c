@@ -162,18 +162,23 @@ void
 sift_drop_clear_vm(Relation rel, const SiftPartDesc *parts, int np, const uint64 *gens, int ngens)
 {
 	SiftPartGenIndex by_gen;
+	SiftVmClearRange *ranges;
+	int			nranges = 0;
 
 	if (!sift_tbl_is_table(rel))
 		return;
+	ranges = palloc(Max(ngens, 1) * sizeof(*ranges));
 	sift_part_gen_idx_init(&by_gen, parts, np);
 	for (int i = 0; i < ngens; i++)
 	{
 		const SiftPartDesc *p = sift_part_gen_idx_find(&by_gen, gens[i]);
 
-		for (uint64 vblock = p->tid_min >> 16; p->tid_max != 0 && vblock <= p->tid_max >> 16; vblock++)
-			sift_tbl_vm_clear(rel, (BlockNumber) vblock);
+		if (p->tid_max != 0)
+			ranges[nranges++] = (SiftVmClearRange) {p->tid_min >> 16, p->tid_max >> 16};
 	}
+	sift_tbl_vm_clear_ranges(rel, ranges, nranges);
 	sift_part_gen_idx_free(&by_gen);
+	pfree(ranges);
 }
 
 /* The newest id that wrote or deleted a row of the dropped parts: a standby query older than it may read them. Invalid when every one is frozen and has no deleter */

@@ -11,7 +11,7 @@
  * so of two writers of one key the second finds the first. It is never held while waiting for a transaction: the second writer lets go, waits for the one it found (XactLockTableWait, or
  * SpeculativeInsertionWait for an INSERT ... ON CONFLICT), and looks again.
  *
- * The rows of a build are collected by their key in a sort and compared with their neighbours; a unique build is not parallel.
+ * The rows of a build are collected by their key in a sort and compared with their neighbours in the final sorted run.
  */
 #include "postgres.h"
 
@@ -330,15 +330,33 @@ plan_reads_nothing(const SiftPlanSnapshot *plan)
 	return true;
 }
 
+static void
+equality_keys(const UniqueKey *k, const Datum *values, const bool *isnull, ScanKey keys)
+{
+	for (int i = 0; i < k->n; i++)
+		ScanKeyEntryInitialize(&keys[i], isnull[i] ? SK_ISNULL | SK_SEARCHNULL : 0, i + 1, BTEqualStrategyNumber, k->subtype[i], k->collation[i], isnull[i] ? InvalidOid : k->eq[i].fn_oid,
+							   isnull[i] ? (Datum) 0 : values[i]);
+}
+
 /* The manifest of the partitions as the key needs it read: without the small parts and the slabs that hold no row of it (f2_uniq_parts.h, f2_uniq_slab.h) */
 static const SiftPlanSnapshot *
-published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, MemoryContext cx)
+published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const Datum *values, const bool *isnull, MemoryContext cx)
 {
 	SlabKey		sk = {.k = k,.row = row};
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(row->index, cx);
+	SiftF2KeyRange range = {0};
 
+	if (plan->npartitions > 1)
+	{
+		ScanKeyData keys[INDEX_MAX_KEYS];
+		MemoryContext old = MemoryContextSwitchTo(cx);
+
+		equality_keys(k, values, isnull, keys);
+		range = sift_f2_scan_lead_range(row->index, keys, k->n);
+		MemoryContextSwitchTo(old);
+	}
 	plan = sift_uniq_parts_prune(row->index, heap, plan, rk->fp64, slab_key_fp, &sk, cx);
-	return sift_uniq_slab_prune(row->index, heap, plan, rk->fp64, slab_key_fp, &sk, cx);
+	return sift_uniq_slab_prune(row->index, heap, plan, range.has_lo ? range.lo : NULL, range.has_hi ? range.hi : NULL, rk->fp64, slab_key_fp, &sk, cx);
 }
 
 static MemoryContext
@@ -362,9 +380,7 @@ scan_published(UniqueKey *k, const Row *row, Relation heap, const SiftPlanSnapsh
 	IndexScanDesc scan;
 
 	InitDirtySnapshot(dirty);
-	for (int i = 0; i < k->n; i++)
-		ScanKeyEntryInitialize(&keys[i], isnull[i] ? SK_ISNULL | SK_SEARCHNULL : 0, i + 1, BTEqualStrategyNumber, k->subtype[i], k->collation[i], isnull[i] ? InvalidOid : k->eq[i].fn_oid,
-							   isnull[i] ? (Datum) 0 : values[i]);
+	equality_keys(k, values, isnull, keys);
 	scan = sift_index_beginscan(heap, row->index, &dirty, k->n);
 	index_rescan(scan, keys, k->n, NULL, 0);
 	sift_f2_scan_set_plan(scan, plan);
@@ -379,7 +395,7 @@ static void
 find_published(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const Datum *values, const bool *isnull, ItemPointer self, Conflict *c)
 {
 	MemoryContext cx = probe_context();
-	const SiftPlanSnapshot *plan = published_plan(k, row, heap, rk, cx);
+	const SiftPlanSnapshot *plan = published_plan(k, row, heap, rk, values, isnull, cx);
 
 	if (!plan_reads_nothing(plan))
 		scan_published(k, row, heap, plan, values, isnull, self, c);
@@ -454,7 +470,7 @@ sift_f2_unique_lookup(IndexScanDesc scan, MemoryContext cx, SiftUniqLookup *out)
 	probe_staged(index, &rk, &out->hits);
 	row = (Row) {.index = index,.info = BuildIndexInfo(index)};
 	row.estate = row.info->ii_Expressions != NIL ? CreateExecutorState() : NULL;
-	out->plan = published_plan(&k, &row, scan->heapRelation, &rk, cx);
+	out->plan = published_plan(&k, &row, scan->heapRelation, &rk, values, isnull, cx);
 	if (row.estate != NULL)
 		FreeExecutorState(row.estate);
 	return true;
@@ -462,11 +478,11 @@ sift_f2_unique_lookup(IndexScanDesc scan, MemoryContext cx, SiftUniqLookup *out)
 
 /* The manifest of the partitions as the key reads it is fetched and pruned before the lock of the key is taken, so that the writers of other keys of the index do not wait on one another for it: under the lock the same calls see the version and the stamps of what a flush published meanwhile, and fold again only what changed */
 static void
-warm_published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk)
+warm_published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const Datum *values, const bool *isnull)
 {
 	MemoryContext cx = probe_context();
 
-	(void) published_plan(k, row, heap, rk, cx);
+	(void) published_plan(k, row, heap, rk, values, isnull, cx);
 	MemoryContextReset(cx);
 }
 
@@ -514,7 +530,7 @@ sift_f2_unique_insert(Relation index, Relation heap, Datum *values, bool *isnull
 	hash = key_hash(k, values, isnull);
 	registry_key(k, index, hash, values, isnull, &rk);
 	lock = SIFT_UNIQUE_LOCK_BASE + hash % SIFT_UNIQUE_LOCK_SLOTS;
-	warm_published_plan(k, &u->row, heap, &rk);
+	warm_published_plan(k, &u->row, heap, &rk, values, isnull);
 	for (;;)
 	{
 		Conflict	c;
@@ -572,7 +588,7 @@ struct SiftF2UniqueBuild
 };
 
 SiftF2UniqueBuild *
-sift_f2_unique_build_begin(Relation heap, Relation index, int nparticipants)
+sift_f2_unique_build_begin(Relation heap, Relation index, int nparticipants, SortCoordinate sort)
 {
 	SiftF2UniqueBuild *u;
 	AttrNumber	cols[INDEX_MAX_KEYS];
@@ -596,7 +612,7 @@ sift_f2_unique_build_begin(Relation heap, Relation index, int nparticipants)
 	}
 	sift_tupdesc_finalize(u->desc);
 	u->sort = tuplesort_begin_heap(u->desc, u->key.n, cols, u->key.lt, u->key.collation, nulls_first,
-								 (int) (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nparticipants, 2) / 1024), NULL, TUPLESORT_NONE);
+								 (int) (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nparticipants, 2) / 1024), sort, TUPLESORT_NONE);
 	u->put = MakeSingleTupleTableSlot(u->desc, &TTSOpsVirtual);
 	return u;
 }
@@ -614,14 +630,14 @@ sift_f2_unique_build_add(SiftF2UniqueBuild *u, const Datum *values, const bool *
 }
 
 void
-sift_f2_unique_build_end(SiftF2UniqueBuild *u)
+sift_f2_unique_build_end(SiftF2UniqueBuild *u, bool partial)
 {
 	TupleTableSlot *prev = MakeSingleTupleTableSlot(u->desc, &TTSOpsMinimalTuple),
 			   *cur = MakeSingleTupleTableSlot(u->desc, &TTSOpsMinimalTuple);
 	bool		have = false;
 
 	tuplesort_performsort(u->sort);
-	while (tuplesort_gettupleslot(u->sort, true, true, cur, NULL))
+	while (!partial && tuplesort_gettupleslot(u->sort, true, true, cur, NULL))
 	{
 		slot_getallattrs(cur);
 		if (have)

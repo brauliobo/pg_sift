@@ -53,6 +53,24 @@ SET enable_seqscan = off;
 SELECT n, rows_md5('ff', 'k BETWEEN 1000 AND ' || (999 + n)) = rows_md5('ff_h', 'k BETWEEN 1000 AND ' || (999 + n)) AS forced_index_same FROM unnest(ARRAY[10, 500, 5000]) n;
 RESET enable_seqscan;
 
+-- A single granule with no row pack must still use its TID hash for a point.
+CREATE FUNCTION hash_only_pack_policy(int) RETURNS int LANGUAGE C AS 'pg_sift', 'sift_test_f2_row_pack_policy';
+SELECT hash_only_pack_policy(0) > 0 AS packing_disabled;
+CREATE TABLE ff_single (id int PRIMARY KEY, v int) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('ff_single', 'key_order', 'v');
+INSERT INTO ff_single SELECT g, 5001 - g FROM generate_series(1, 5000) g;
+SELECT count(*) = 1 AND sum(granules) = 1 AS one_granule FROM sift.parts('ff_single') WHERE kind = 'immutable';
+SELECT tid_hash_stats(true) IS NOT NULL AS reset;
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+SELECT v FROM ff_single WHERE id = 10;
+SELECT split_part(tid_hash_stats(false), ' ', 1)::int > 0 AS hash_used;
+RESET enable_seqscan;
+RESET enable_bitmapscan;
+DROP TABLE ff_single;
+SELECT hash_only_pack_policy(40) = 0 AS packing_restored;
+DROP FUNCTION hash_only_pack_policy(int);
+
 CREATE TABLE ff_narrow (id bigint PRIMARY KEY, grp int, v bigint, body text) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO ff_narrow SELECT g, g % 64, g % 1000, 'wire tail' || g % 97 FROM generate_series(1, 8192) g;
 UPDATE ff_narrow SET v = 0;

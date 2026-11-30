@@ -6,7 +6,7 @@
  * index does not hold the tag, and else the one with the covered parts whose own filter holds it. Tags of parts a compaction replaced stay (a tag that is not a key of a covered part only makes a
  * probe look at the filters of the parts), and the filter of the index is made again from the parts of the manifest when it holds twice the keys they stand for.
  *
- * The filters are kept for at most FILTERS indexes, under the budget of the backend caches, the one of the index at most UNION_BLOCKS_MAX blocks and 1/UNION_BITS_PER_KEY of its bits in keys; a part
+ * The filters are kept per index under the budget of the backend caches, the one of the index at most UNION_BLOCKS_MAX blocks and 1/UNION_BITS_PER_KEY of its bits in keys; a part
  * that does not fit stays out of them and is read by the scan as before.
  *
  * check-memory: allow-allocs the filter of the index is at most UNION_BLOCKS_MAX blocks, the parts it covers at most COVERED_MAX with a filter of BLOOM_BITS_PER_KEY bits for each of their at most PART_ROWS_MAX keys, and the arrays of the manifest follow the parts of one index
@@ -14,6 +14,8 @@
 #include "postgres.h"
 
 #include "access/transam.h"
+#include "lib/ilist.h"
+#include "utils/hsearch.h"
 #include "utils/memutils.h"
 
 #include "col/f2/f2.h"
@@ -23,7 +25,6 @@
 #include "core/cachebudget.h"
 #include "core/memtrack.h"
 
-#define FILTERS			2
 #define PART_ROWS_MAX	16384		/* a part of more rows is read by the scan: the keys of a compacted part are not worth the heap reads */
 #define COVERED_MAX		4096
 #define STALE_SLACK		4096
@@ -53,7 +54,6 @@ typedef struct Covered
 
 typedef struct Filter
 {
-	RelFileLocator locator;
 	uint64		used;
 	MemoryContext cx;
 	MemoryContext rest_cx;
@@ -68,9 +68,15 @@ typedef struct Filter
 	SiftPlanSnapshot *rest;
 } Filter;
 
-static Filter *filters[FILTERS];
-static int	nfilters;
-static bool registered;
+typedef struct FilterEntry
+{
+	RelFileLocator key;
+	Filter	   *filter;
+	dlist_node node;
+} FilterEntry;
+
+static HTAB *filters;
+static dlist_head filter_lru = DLIST_STATIC_INIT(filter_lru);
 
 static uint32
 tag_of(uint64 fp)
@@ -458,39 +464,40 @@ narrowed(const Filter *f, uint32 tag, MemoryContext cx)
 /* ---- the filters of the backend ---- */
 
 static void
-filter_drop(int i)
+filter_drop(FilterEntry *e)
 {
-	MemoryContextDelete(filters[i]->cx);
-	filters[i] = filters[--nfilters];
+	dlist_delete(&e->node);
+	MemoryContextDelete(e->filter->cx);
+	(void) hash_search(filters, &e->key, HASH_REMOVE, NULL);
 }
 
-static int
+static FilterEntry *
 filter_oldest(void)
 {
-	int			victim = -1;
+	FilterEntry *e;
 
-	for (int i = 0; i < nfilters; i++)
-		if (!sift_cache_used_in_xact(filters[i]->used) && (victim < 0 || filters[i]->used < filters[victim]->used))
-			victim = i;
-	return victim;
+	if (dlist_is_empty(&filter_lru))
+		return NULL;
+	e = dlist_tail_element(FilterEntry, node, &filter_lru);
+	return sift_cache_used_in_xact(e->filter->used) ? NULL : e;
 }
 
 static uint64
 filters_oldest(void)
 {
-	int			i = filter_oldest();
+	FilterEntry *e = filter_oldest();
 
-	return i < 0 ? UINT64_MAX : filters[i]->used;
+	return e != NULL ? e->filter->used : UINT64_MAX;
 }
 
 static bool
 filters_evict_one(void)
 {
-	int			i = filter_oldest();
+	FilterEntry *e = filter_oldest();
 
-	if (i < 0)
+	if (e == NULL)
 		return false;
-	filter_drop(i);
+	filter_drop(e);
 	return true;
 }
 
@@ -504,59 +511,73 @@ filters_evict_all(void)
 static const SiftCacheKind filters_kind = {"col_f2_uniq_parts", filters_oldest, filters_evict_one, filters_evict_all};
 
 static Filter *
-filter_make(Relation index)
+filter_make(void)
 {
 	MemoryContext cx = sift_cache_create_context("sift cache unique part keys");
 	Filter	   *f = MemoryContextAllocZero(cx, sizeof(Filter));
 
 	f->cx = cx;
 	f->rest_cx = sift_cache_create_context_in(cx, "sift cache unique part keys rest");
-	f->locator = index->rd_locator;
 	return f;
 }
 
-static Filter *
+static FilterEntry *
 filter_get(Relation index)
 {
-	Filter	   *f;
+	const RelFileLocator *key = &index->rd_locator;
+	FilterEntry *e;
 
-	for (int i = 0; i < nfilters; i++)
-		if (RelFileLocatorEquals(filters[i]->locator, index->rd_locator))
-			return filters[i];
-	if (!registered)
+	e = filters != NULL ? hash_search(filters, key, HASH_FIND, NULL) : NULL;
+	if (e == NULL)
 	{
-		sift_cache_register(&filters_kind);
-		registered = true;
-	}
-	if (nfilters == FILTERS)
-	{
-		int			lru = 0;
+		if (!sift_cache_room(8192))
+			return NULL;
+		if (filters == NULL)
+		{
+			HASHCTL		ctl = {.keysize = sizeof(RelFileLocator),.entrysize = sizeof(FilterEntry),.hcxt = sift_cache_root_context()};
 
-		for (int i = 1; i < nfilters; i++)
-			lru = filters[i]->used < filters[lru]->used ? i : lru;
-		filter_drop(lru);
+			filters = hash_create("sift unique parts filters", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+			sift_cache_register(&filters_kind);
+		}
+		Filter *f = filter_make();
+
+		e = hash_search(filters, key, HASH_ENTER, NULL);
+		e->filter = f;
+		dlist_push_head(&filter_lru, &e->node);
 	}
-	f = filter_make(index);
-	filters[nfilters++] = f;
-	return f;
+	else
+		dlist_move_head(&filter_lru, &e->node);
+	e->filter->used = sift_cache_tick();
+	return e;
 }
 
 void
 sift_uniq_parts_forget(const RelFileLocator *locator)
 {
-	for (int i = nfilters - 1; i >= 0; i--)
-		if (RelFileLocatorEquals(filters[i]->locator, *locator))
-			filter_drop(i);
+	FilterEntry *e = filters != NULL ? hash_search(filters, locator, HASH_FIND, NULL) : NULL;
+
+	if (e != NULL)
+		filter_drop(e);
 }
 
 const SiftPlanSnapshot *
 sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *plan, uint64 fp64, SiftUniqSlabKeyFn key_fp, void *arg, MemoryContext cx)
 {
-	Filter	   *f = filter_get(index);
+	FilterEntry *e = filter_get(index);
 	const uint32 tag = tag_of(fp64);
 
-	f->used = sift_cache_tick();
+	if (e == NULL)
+		return plan;
+	Filter	   *f = e->filter;
+
 	if (f->rest == NULL || plan->manifest_version != f->version || plan->scope_dir_gen != f->scope_gen)
+	{
 		refresh(f, index, heap, plan, key_fp, arg);
+		if (!sift_cache_commit())
+		{
+			filter_drop(e);
+			return plan;
+		}
+	}
 	return f->ubits != NULL && union_has(f, tag) ? narrowed(f, tag, cx) : f->rest;
 }

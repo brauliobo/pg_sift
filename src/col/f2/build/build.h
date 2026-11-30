@@ -8,6 +8,7 @@
 #include "access/tableam.h"
 #include "nodes/execnodes.h"
 #include "utils/rel.h"
+#include "utils/tuplesort.h"
 
 typedef struct SiftF2Build SiftF2Build;
 
@@ -16,7 +17,7 @@ extern SiftF2Build *sift_f2_build_begin(Relation heap, Relation index, int npart
 extern uint64 sift_f2_build_budget(int nparticipants, int noperators);
 
 /* Reads the heap (all of it for scan NULL, else the share of a parallel scan), writes the last run; the tuples the heap scan saw */
-extern double sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool progress);
+extern double sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool progress, SortCoordinate sort);
 extern uint64 sift_f2_build_rows(const SiftF2Build *bs);
 extern void sift_f2_build_end(SiftF2Build *bs);
 
@@ -26,7 +27,7 @@ extern void sift_f2_build_end(SiftF2Build *bs);
  */
 extern void sift_f2_forget_file(Relation rel);
 
-/* The parallel workers a build launches: those the planner gave the index, one fewer than the granules of the heap at most, none for a unique index */
+/* The parallel workers a build launches: those the planner gave the index, one fewer than the granules of the heap at most */
 extern int sift_f2_build_workers(Relation heap, IndexInfo *info);
 
 /* Builds with the parallel workers the planner gave the index (info->ii_ParallelWorkers), the leader taking a share; false, with nothing read, when there are none or none could be started; res gets the tuples of the heap and the rows the workers indexed (the leader's own are added by the caller) */

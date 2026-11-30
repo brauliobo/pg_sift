@@ -68,6 +68,22 @@ SELECT sift._test_f2_scope_refresh('facts_s') >= 0 AS refresh_ran, key_diff('fac
 BEGIN READ ONLY;
 SELECT answer('SELECT count(*), sum(f.n) FROM facts f JOIN members s ON s.member = f.member WHERE s.panel = 5');
 COMMIT;
+-- A journal edit covering more than 8192 text members refreshes the dirty nodes.
+CREATE TABLE text_pairs (member text NOT NULL, panel int NOT NULL, PRIMARY KEY (member, panel));
+INSERT INTO text_pairs SELECT 'member-' || m, m % 2 FROM generate_series(1, 9000) m;
+CREATE INDEX text_pairs_journal ON text_pairs USING sift_col (member, panel) WITH (track_changes = 'ctid');
+CREATE TABLE text_facts (member text, at timestamptz);
+INSERT INTO text_facts SELECT 'member-' || (1 + i % 9000), timestamptz '2026-01-01' + i * interval '1 second'
+FROM generate_series(1, 18000) i;
+CREATE INDEX text_facts_s ON text_facts USING sift_col (member, at) WITH (scope = 'panel: member -> text_pairs(member, panel)', track_changes = 'ctid');
+SELECT (regexp_match(counters('text_facts_s'), 'refreshes=(\d+/\d+)'))[1] AS text_full_and_parts \gset
+UPDATE text_pairs SET panel = panel + 2;
+VACUUM text_facts;
+SELECT sift._test_f2_scope_current('text_facts_s', 0) AS current,
+       (regexp_match(counters('text_facts_s'), 'refreshes=(\d+/\d+)'))[1] = :'text_full_and_parts' AS incremental,
+       (SELECT count(*) = 2 AND sum(rows) = 18000 AND bool_and(scope_key IN (2, 3)) FROM sift._test_f2_scope_keys('text_facts_s', 0)) AS all_rows;
+DROP TABLE text_facts, text_pairs;
+
 DROP TABLE facts, members;
 DROP FUNCTION answer(text), counters(regclass), key_diff(regclass);
 DROP EXTENSION pg_sift_test;

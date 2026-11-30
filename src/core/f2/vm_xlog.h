@@ -71,6 +71,7 @@ extern bool sift_vm_apply_set(Relation rel, Buffer vmbuf, uint8 flags, Transacti
 
 /* Clears the bits of the vblock in the page of the map, logging it (permanent relations) before the caller logs the change they stood for; false where no bit was set */
 extern bool sift_vm_apply_clear(Relation rel, Buffer vmbuf, BlockNumber vblock);
+extern void sift_vm_apply_clear_words(Relation rel, Buffer vmbuf, const uint64 *words);
 
 #ifdef SIFT_TESTING
 #include "access/xlogreader.h"

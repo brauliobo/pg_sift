@@ -44,6 +44,14 @@ extern TransactionId sift_vm_horizon_xid(FullTransactionId fx, FullTransactionId
 /* Clears the bits of the vblock before the delete or the update of a row of it is staged; an ERROR where the table has a map and the server cannot log it */
 extern void sift_tbl_vm_clear(Relation rel, BlockNumber vblock);
 
+typedef struct SiftVmClearRange
+{
+	BlockNumber lo;
+	BlockNumber hi;
+} SiftVmClearRange;
+
+extern void sift_tbl_vm_clear_ranges(Relation rel, SiftVmClearRange *ranges, int n);
+
 typedef struct SiftTblVmSwept SiftTblVmSwept;
 
 /* Sweeps orphan index entries (aborted staged inserts or compacted holes) in clean partial vblocks below the lease floor so VACUUM can mark them all visible */

@@ -5,13 +5,13 @@
 
 DAYS=10
 ROWS=5000
-plan 7
+plan 8
 node_init primary 0 "shared_preload_libraries = 'pg_sift'
 wal_level = replica
 sift.test_create_format1 = off
 autovacuum = off"
 node_start primary || bail "primary start failed"
-sql primary "CREATE EXTENSION pg_sift" >/dev/null || bail "extension failed"
+sql primary "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_walinspect" >/dev/null || bail "extension failed"
 
 PLAN="EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF)"
 SEL="SELECT id FROM t WHERE id >= 0"
@@ -28,11 +28,16 @@ done
 sql primary "VACUUM t" >/dev/null || bail "vacuum failed"
 
 check "VACUUM set the map: the index-only scan fetches few rows of the table" test "$(fetches "$SEL")" -lt "$ROWS"
+FROM_LSN=$(sql primary "SELECT pg_current_wal_flush_lsn()")
 GONE=$(sql primary "SELECT rows_dropped FROM sift.drop_parts_before('t', timestamptz '2030-01-06')") || bail "drop failed"
 check "the drop took whole parts of the days before the cutoff" test "$GONE" -gt 0 -a "$GONE" -le "$((5 * ROWS))"
 check "the table lost the rows of the dropped parts" test "$(sql primary "$COUNT")" == "$((DAYS * ROWS - GONE))"
 check "the index-only scan agrees with the table after the drop" agree "$COUNT"
 check "the bits of the dropped parts are gone: the scan visits the table for their index entries" test "$(fetches "$SEL")" -ge "$GONE"
+vm_wal=$(sql primary "SELECT count(*) = 1 AND count(*) FILTER (WHERE resource_manager = 'XLOG' AND record_type = 'FPI') = 1
+	FROM pg_get_wal_block_info('$FROM_LSN', pg_current_wal_flush_lsn(), false)
+	WHERE relfilenode = pg_relation_filenode('t') AND relforknumber = 2")
+check "the drop logs one image for its affected visibility-map page" test "$vm_wal" = t
 check "a ROLLBACK cannot undo the drop: the function refuses a transaction block" test "$(sql primary "BEGIN" "SELECT parts_dropped FROM sift.drop_parts_before('t', timestamptz '2030-01-08')" "ROLLBACK" 2>&1 | grep -c 'cannot run inside a transaction block')" == 1
 check "and nothing more was dropped" test "$(sql primary "$COUNT")" == "$((DAYS * ROWS - GONE))"
 finish

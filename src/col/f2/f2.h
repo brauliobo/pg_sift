@@ -120,6 +120,7 @@ extern SiftF2ScanStats sift_f2_scan_stats;
 #endif
 
 /* The key set of the predicates on rel; false when no row can satisfy them */
+extern SiftF2KeyRange sift_f2_scan_lead_range(Relation index, const ScanKeyData *keys, int nkeys);
 extern bool sift_f2_key_set(Relation rel, const SiftF2Rel *f, const SiftColPred *preds, int npreds, SiftF2KeySet *ks);
 
 /* The time window of the predicates; false when no row can satisfy them */

@@ -76,6 +76,8 @@ typedef struct SiftCompactResult
 	uint64		dict_cols_remapped;	/* the string columns written as the codes of the input dictionaries sent into their merge, no string read */
 	uint64		dict_codes_remapped;	/* the values of those columns */
 	int			nparts_in;
+	int			nparts_out;
+	bool		promoted;
 } SiftCompactResult;
 
 /*

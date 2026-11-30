@@ -360,9 +360,9 @@ sift_stage_bulk_check(Relation rel, SiftTxnStage *st, SiftStagePart *p)
 
 	if (p->rb->n == (int) st->bulk_rows)
 		st->bulk_rows = Max(st->bulk_rows, sift_batch_flush_rows(st->bulk_budget, p->rb->mem_bytes / p->rb->n));
-	victim = p->rb->n >= (int) st->bulk_rows ? p : largest_buffer(st);
 	if (p->rb->n < (int) st->bulk_rows && st->mem_bytes < st->bulk_budget)
 		return;
+	victim = p->rb->n >= (int) st->bulk_rows ? p : largest_buffer(st);
 	scratch = sift_mem_allocset_create(TopTransactionContext, "sift stage bulk flush");
 	caller = MemoryContextSwitchTo(scratch);
 	now = sift_manifest_read_range(rel, NULL, NULL);

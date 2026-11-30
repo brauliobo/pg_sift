@@ -134,6 +134,26 @@ SELECT sift._test_f2_check('tail_copy_idx') ~ '^parts=1 ' AS consistent;
 
 DROP TABLE c, d, dr1, dr2, dr3, dr4, tail_copy;
 DROP PROCEDURE f2_batches(int, int), f2_dict_load(text);
+-- The smallest two frozen parts exceed the planning budget. One forced call still joins all three.
+CREATE TABLE force_parts (id bigint, pad text);
+CREATE INDEX force_parts_i ON force_parts USING sift_col (id, pad) WITH (key_order = 'id', preagg = 'off');
+DO $$ BEGIN
+	FOR b IN 0 .. 2 LOOP
+		INSERT INTO force_parts SELECT b * 8192 + g, md5(g::text) || md5((2 * g)::text) FROM generate_series(1, 8192) g;
+		COMMIT;
+	END LOOP;
+END $$;
+SELECT count(*) FILTER (WHERE c.done AND c.granules_copied > 0) AS frozen_parts
+FROM sift.parts('force_parts_i') p
+CROSS JOIN LATERAL sift._test_f2_compact('force_parts_i', p.part_id, NULL, ARRAY[p.part_gen]) c
+WHERE p.kind = 'immutable';
+SET maintenance_work_mem = '1MB';
+SELECT count(*) = 3 AND min(bytes) > 128 * 1024 AS over_budget FROM sift.parts('force_parts_i') WHERE kind = 'immutable';
+SELECT sift.merge('force_parts_i', force => true) AS merged;
+SELECT count(*) AS parts, sum(rows) AS rows FROM sift.parts('force_parts_i') WHERE kind = 'immutable';
+SELECT sift_helpers.f2_same('SELECT id, pad FROM force_parts WHERE id BETWEEN 8000 AND 17000') AS same_rows;
+RESET maintenance_work_mem;
+DROP TABLE force_parts;
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

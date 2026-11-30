@@ -3,7 +3,7 @@
  */
 #include "core/host.h"
 
-#include "commands/vacuum.h"
+#include "miscadmin.h"
 #include "storage/lmgr.h"
 
 #include "col/f2/compact/compact.h"
@@ -49,7 +49,7 @@ sift_compact_merge_neighbours(Relation rel)
 					   *b = &mr.entries[next[i]];
 			bool		join;
 
-			sift_vacuum_delay_point();
+			CHECK_FOR_INTERRUPTS();
 			sift_manifest_lock_pair(rel, a->part_id, b->part_id, true);
 			refresh_entry(rel, a);
 			refresh_entry(rel, b);

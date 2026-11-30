@@ -192,22 +192,22 @@ physical_clustering(SiftF2ScopeParts *p, const SiftScopePairMap *pm)
 
 /* A summary of a table is built over parts whose leaves of the cubes read as the table's own and no column delta of which patches what the summary reads: of an index always */
 static bool
-buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, const SiftManifestEdit *edit, Snapshot snap)
+buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap)
 {
 	SiftF2ScopeParts *p;
 	bool		ok;
 
 	if (!sift_f2s_is_table(store))
 		return true;
-	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sift_f2s_parts_in_manifest(rel, mr, edit));
-	sift_f2s_parts_of_manifest(p, mr, edit);
+	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sift_f2s_parts_in_manifest(mr));
+	sift_f2s_parts_of_manifest(p, mr);
 	ok = sift_f2s_parts_exact(p) && sift_f2s_deltas_clear(rel, store, cfg->ord, mr);
 	MemoryContextDelete(p->gcx);
 	return ok;
 }
 
 static SiftManifestScopeRef
-build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, const SiftManifestEdit *edit, Snapshot snap)
+build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
 {
 	SiftF2ScopeCfg cfg = *base;
 	SiftScopeBuildSpec spec;
@@ -225,8 +225,8 @@ build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg 
 	pm = sift_f2s_build_pairs(heap, rel, &cfg, snap, sift_f2s_key_map(heap, rel, cfg.spec, true));
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, false);
 	spec.flags |= cfg.mem != NULL ? SIFT_SMETA_CODED_MEM : 0;
-	p = sift_f2s_parts_new(rel, store, heap, &cfg, snap, pm, sift_f2s_parts_in_manifest(rel, mr, edit));
-	sift_f2s_parts_of_manifest(p, mr, edit);
+	p = sift_f2s_parts_new(rel, store, heap, &cfg, snap, pm, sift_f2s_parts_in_manifest(mr));
+	sift_f2s_parts_of_manifest(p, mr);
 	pick_rings(p, &cfg, store, &spec);
 	spec.flags |= physical_clustering(p, pm);
 	spec.nrows = 0;
@@ -246,15 +246,15 @@ build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg 
 	return ref;
 }
 
-typedef SiftManifestScopeRef (*ScopeBuilder) (Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, const SiftManifestEdit *edit, Snapshot snap);
+typedef SiftManifestScopeRef (*ScopeBuilder) (Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap);
 
 /* What one summary takes to build (the parts it opens, the pairs, the object) lives in a context of its own, the reference to the part it wrote is all that stays */
 static SiftManifestScopeRef
-build_scratch(ScopeBuilder one, Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, const SiftManifestEdit *edit, Snapshot snap)
+build_scratch(ScopeBuilder one, Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope summary"),
 				old = MemoryContextSwitchTo(cx);
-	SiftManifestScopeRef ref = one(heap, rel, store, base, mr, edit, snap);
+	SiftManifestScopeRef ref = one(heap, rel, store, base, mr, snap);
 
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
@@ -331,19 +331,11 @@ sift_f2_scope_build(Relation heap, Relation rel)
 		if (!replaced[s])
 			continue;
 		sift_f2s_cfg(rel, store, s, &sc);
-		refs[s] = build_scratch(build_one, heap, rel, store, &sc, &mr, NULL, snap);
+		refs[s] = build_scratch(build_one, heap, rel, store, &sc, &mr, snap);
 	}
 	commit_scopes(rel, &mr, refs, nscope, replaced);
 	UnregisterSnapshot(snap);
 }
-
-/*
- * The refresh of a summary that is not what the parts and the pairs are now: when only the parts changed (a compaction retired some, an insert or a flush wrote others) the nodes with a retired ref
- * are built again and the new granules are added (sift_scope_refresh_parts); when only some pairs changed (the journal names their members) the nodes that may hold a changed member are built
- * again (sift_scope_refresh_dirty). Both at once, or pairs the journal cannot name, build the summary again. So do new parts of more rows than the summary holds: the refresh keeps the
- * nodes of the parts it names and adds those of the new ones, which a build over all of them packs several times tighter.
- */
-#define REFRESH_MEMBERS_MAX	8192
 
 SiftF2ScopeRefreshes sift_f2_scope_refreshes;
 
@@ -375,9 +367,9 @@ part_shape(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 *ngranule
 }
 
 static void
-diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, const SiftManifestEdit *edit, PartDiff *d)
+diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, PartDiff *d)
 {
-	uint32		nman = (uint32) sift_f2s_parts_in_manifest(rel, mr, edit);
+	uint32		nman = (uint32) sift_f2s_parts_in_manifest(mr);
 	bool	   *seen = palloc0(Max(old->hdr.nparts, 1));
 	SiftGenMap	named;
 
@@ -386,7 +378,7 @@ diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, c
 	for (int k = 0; k < mr->n; k++)
 	{
 		int			np;
-		SiftPartDesc *parts = sift_f2s_entry_parts(rel, &mr->entries[k], edit, &np);
+		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
 
 		for (int j = 0; j < np; j++)
 		{
@@ -431,9 +423,9 @@ slot_by_base(const void *a, const void *b)
 
 /* The parts of the manifest where the summary numbers their granules: the ones it names at their bases, the new ones after its last */
 static SiftF2ScopeParts *
-refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, Snapshot snap, SiftScopePairMap *pm, const SiftManifestRead *mr, const SiftManifestEdit *edit, const SiftScopeMeta *old)
+refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, Snapshot snap, SiftScopePairMap *pm, const SiftManifestRead *mr, const SiftScopeMeta *old)
 {
-	SiftF2ScopeParts *p = sift_f2s_parts_new(rel, store, heap, cfg, snap, pm, sift_f2s_parts_in_manifest(rel, mr, edit));
+	SiftF2ScopeParts *p = sift_f2s_parts_new(rel, store, heap, cfg, snap, pm, sift_f2s_parts_in_manifest(mr));
 	uint32		next = (uint32) old->hdr.total_granules;
 	SiftGenMap	named;
 
@@ -441,7 +433,7 @@ refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	for (int k = 0; k < mr->n; k++)
 	{
 		int			np;
-		SiftPartDesc *parts = sift_f2s_entry_parts(rel, &mr->entries[k], edit, &np);
+		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
 
 		for (int j = 0; j < np; j++)
 		{
@@ -523,7 +515,7 @@ overlay_serves(const PartDiff *d)
 }
 
 static SiftManifestScopeRef
-refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, const SiftManifestEdit *edit, Snapshot snap)
+refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
 {
 	SiftScopeMeta old;
 	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS] = {0};
@@ -537,26 +529,27 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 	StringInfoData out;
 	uint64		gen;
 	SiftManifestScopeRef ref;
+	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
 	bool		known;
 
-	if (!buildable(heap, rel, store, base, mr, edit, snap))
+	if (!buildable(heap, rel, store, base, mr, snap))
 		return (SiftManifestScopeRef) {0};
 	if (!sift_f2s_object(rel, base->ord, &old, 0))
 	{
 		sift_f2_scope_refreshes.full++;
-		return build_one(heap, rel, store, base, mr, edit, snap);
+		return build_one(heap, rel, store, base, mr, snap);
 	}
 	if (old.hdr.schema_hash != store->schema->hash)
 	{
 		sift_scope_meta_close(&old);
 		sift_f2_scope_refreshes.full++;
-		return build_one(heap, rel, store, base, mr, edit, snap);
+		return build_one(heap, rel, store, base, mr, snap);
 	}
-	diff_parts(rel, &old, mr, edit, &diff);
+	diff_parts(rel, &old, mr, &diff);
 	for (int j = 0; j < sift_scope_njournals(base->spec); j++)
 		memcpy(&stamp[j], old.hdr.stamps[j].raw, sizeof(SiftConnStamp));
 	known = sift_scope_vouch(rel, base->ord, stamp, snap) == SIFT_CONN_OK &&
-		sift_scope_changed(rel, base->ord, stamp, snap, REFRESH_MEMBERS_MAX, NULL, 0, NULL, &changed) == SIFT_CONN_OK && (changed.n == 0 || !sift_scope_member_text(rel, base->ord));
+		sift_scope_changed(rel, base->ord, stamp, snap, member_cap, NULL, 0, NULL, &changed) == SIFT_CONN_OK;
 	if (known && changed.n == 0 && diff.nretired == 0 && diff.nadded > 0 && overlay_serves(&diff))
 	{
 		sift_scope_meta_close(&old);
@@ -566,7 +559,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 	{
 		sift_scope_meta_close(&old);
 		sift_f2_scope_refreshes.full++;
-		return build_one(heap, rel, store, base, mr, edit, snap);
+		return build_one(heap, rel, store, base, mr, snap);
 	}
 	sift_f2s_cfg_rings_of(&cfg, store, &old);
 	gen = sift_manifest_new_gen(rel, 1);
@@ -575,7 +568,18 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, true);
 	pm = sift_f2s_load_pairs(heap, rel, &cfg, snap, sift_f2s_key_map(heap, rel, cfg.spec, true), true);
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, false);
-	p = refresh_parts(heap, rel, store, &cfg, snap, pm, mr, edit, &old);
+	if (cfg.mem != NULL && changed.n > 0)
+	{
+		changed.n = sorted_members(changed.keys, changed.n);
+		if (!sift_f2s_mem_translate(&cfg, &changed.keys, &changed.n, member_cap))
+		{
+			sift_spm_free(pm);
+			sift_scope_meta_close(&old);
+			sift_f2_scope_refreshes.full++;
+			return build_one(heap, rel, store, base, mr, snap);
+		}
+	}
+	p = refresh_parts(heap, rel, store, &cfg, snap, pm, mr, &old);
 	src = sift_f2s_source(p);
 	initStringInfo(&out);
 	refresh_object(&old, &spec, pm, &diff, &changed, &src, &out);
@@ -592,19 +596,23 @@ sift_f2_scope_refresh(Relation rel)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	const int	nscope = sift_f2s_nscopes(store);
-	SiftManifestScopeRef *news = current_refs(rel, nscope);
-	bool	   *replaced = palloc0(nscope * sizeof(bool));
+	SiftManifestScopeRef *news;
+	bool	   *replaced;
 	SiftManifestRead mr;
 	Snapshot	snap;
 	Relation	heap;
 	int			stale = 0;
 
+	if (nscope == 0)
+		return 0;
+	replaced = palloc0(nscope * sizeof(bool));
 	for (int s = 0; s < nscope; s++)
 		replaced[s] = sift_f2s_ready(rel, store, s) && !sift_f2_scope_current(rel, s);
 	for (int s = 0; s < nscope; s++)
 		stale += replaced[s];
 	if (stale == 0)
 		return 0;
+	news = current_refs(rel, nscope);
 	heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
 	mr = sift_f2_settled_manifest(rel, &store->spec);
 	snap = sift_f2s_fresh_snapshot();
@@ -618,7 +626,7 @@ sift_f2_scope_refresh(Relation rel)
 		sift_vacuum_delay_point();
 		sift_f2_pace_pay();
 		sift_f2s_cfg(rel, store, s, &sc);
-		ref = build_scratch(refresh_one, heap, rel, store, &sc, &mr, NULL, snap);
+		ref = build_scratch(refresh_one, heap, rel, store, &sc, &mr, snap);
 		replaced[s] = ref.flags != 0;
 		stale -= !replaced[s];
 		if (replaced[s])
@@ -692,69 +700,4 @@ sift_f2_scope_move(Relation rel, int ord)
 	replaced[ord] = true;
 	refs[ord] = write_summary(rel, ord, &input, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);
 	commit_scopes(rel, &mr, refs, nscope, replaced);
-}
-
-/* Whether the summary of scope ord names a part the edit drops: the compaction it belongs to leaves a summary that no part of the manifest answers for */
-static bool
-names_dropped(Relation rel, int ord, const SiftManifestEdit *edit)
-{
-	SiftScopeMeta old;
-	bool		named = false;
-
-	if (!sift_f2s_object(rel, ord, &old, SIFT_SMETA_OPEN_LAZY_TOPK))
-		return false;
-	for (uint32 i = 0; i < old.hdr.nparts && !named; i++)
-		for (int d = 0; d < edit->ndrop && !named; d++)
-			named = sift_scope_part_at(&old, i, &(SiftScopePartMapEntry) {0})->part_gen == edit->drop_gens[d];
-	sift_scope_meta_close(&old);
-	return named;
-}
-
-void
-sift_f2_scope_refresh_for(Relation rel, SiftManifestEdit *e)
-{
-	SiftF2Store *store = sift_f2_store_open(rel);
-	const int	nscope = sift_f2s_nscopes(store);
-	SiftManifestScopeRef *news = current_refs(rel, nscope);
-	bool	   *replaced = palloc0(nscope * sizeof(bool));
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-	Snapshot	snap;
-	Relation	heap;
-	SiftExtent *release,
-			   *all;
-	int			nrel,
-				nreplaced = 0;
-
-	for (int s = 0; s < nscope; s++)
-		replaced[s] = sift_f2s_ready(rel, store, s) && names_dropped(rel, s, e);
-	heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
-	snap = sift_f2s_fresh_snapshot();
-	for (int s = 0; s < nscope; s++)
-	{
-		SiftF2ScopeCfg sc;
-		SiftManifestScopeRef ref;
-
-		if (!replaced[s])
-			continue;
-		sift_f2s_cfg(rel, store, s, &sc);
-		ref = build_scratch(refresh_one, heap, rel, store, &sc, &mr, e, snap);
-		replaced[s] = ref.flags != 0;
-		nreplaced += replaced[s];
-		if (replaced[s])
-			news[s] = ref;
-	}
-	UnregisterSnapshot(snap);
-	if (heap != rel)
-		table_close(heap, NoLock);
-	unnamed.relNumber = InvalidRelFileNumber;
-	if (nreplaced == 0)
-		return;
-	release = replaced_extents(rel, nscope, replaced, &nrel);
-	all = palloc((e->nrelease + nrel + 1) * sizeof(SiftExtent));
-	memcpy(all, e->release, e->nrelease * sizeof(SiftExtent));
-	memcpy(all + e->nrelease, release, nrel * sizeof(SiftExtent));
-	e->release = all;
-	e->nrelease += nrel;
-	e->update_scopes = news;
-	e->nupdate_scopes = nscope;
 }
