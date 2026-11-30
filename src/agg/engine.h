@@ -675,6 +675,7 @@ typedef struct SiftAggScanStats
 	uint64		grans_pruned_zone;
 	uint64		grans_pruned_skip;
 	uint64		grans_pruned_dict;	/* granules a dictionary of the part said no row of passes, ruled out unread */
+	uint64		window_granules, window_parts, window_batches;
 	uint64		grans_pruned_search;	/* ... and those none of whose rows is in the match set of the statement's text query */
 	uint64		point_rows;		/* the rows of the granules read that the point directory of the index named (col/f2/point_dir.h) */
 	uint64		src_filters;	/* the equalities of a periodic calendar step whose ranges the source left the granules outside of unread (agg/periodic.c) */

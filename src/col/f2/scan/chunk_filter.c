@@ -7,6 +7,7 @@
 #include "portability/instr_time.h"
 
 #include "col/f2/scan/int.h"
+#include "core/page.h"
 
 /* What the lazy filter driver (col/f2/lazy.h) reads and tests in one granule of a scan */
 typedef struct GranuleFilter
@@ -22,47 +23,56 @@ typedef struct GranuleFilter
 } GranuleFilter;
 
 static uint64
-gf_load(GranuleFilter *gf, const int *chunks, int n)
-{
-	uint64		bytes = 0;
-
-	for (int i = 0; i < n; i++)
-		if (!gf->lg->loaded[chunks[i]])
-			bytes += ((const SiftGranuleHeader *) gf->lg->rec)->chunks[chunks[i]].len;
-	sift_lazy_granule_load(gf->rel, gf->lg, chunks, n);
-	return bytes;
-}
-
-static uint64
 gf_load_cols(void *ctx, uint32 g, const int *cols, int ncols)
 {
+	GranuleFilter *gf = ctx;
 	int			chunk,
 			   *chunks = ncols == 1 ? &chunk : palloc(Max(ncols, 1) * sizeof(int));
 	uint64		bytes;
 
 	for (int i = 0; i < ncols; i++)
 		chunks[i] = cols[i] + 1;
-	bytes = gf_load(ctx, chunks, ncols);
+	bytes = sift_lazy_granule_load(gf->rel, gf->lg, chunks, ncols);
 	if (chunks != &chunk)
 		pfree(chunks);
 	return bytes;
 }
 
-static uint64
-gf_load_whole(void *ctx, uint32 g)
+static bool
+gf_load_whole(void *ctx, uint32 g, bool dense, uint64 *bytes)
 {
 	GranuleFilter *gf = ctx;
-	int		   *want = palloc((gf->s->lf.af.n + 1) * sizeof(int));
+	const SiftLazyGranule *lg = gf->lg;
+	const SiftGranuleHeader *h = (const SiftGranuleHeader *) lg->rec;
+	uint64		first = UINT64_MAX,
+				last = 0;
+	int		   *want = palloc(Max(gf->s->lf.af.n, 1) * sizeof(int));
 	int			nw = 0;
-	uint64		bytes;
 
-	want[nw++] = SIFT_COL_TID_IDX;
 	for (int k = 0; k < gf->s->lf.af.n; k++)
-		if (!gf->decided[k])
-			want[nw++] = gf->s->preds[k].col + 1;
-	bytes = gf_load(gf, want, nw);
+	{
+		int			c = gf->s->preds[k].col + 1;
+		const SiftChunkRef *ref = &h->chunks[c];
+		uint64		end = (uint64) ref->off + ref->len;
+		uint32		from = Max(ref->off, lg->prefix_len);
+
+		if (gf->decided[k] || lg->loaded[c])
+			continue;
+		want[nw++] = c;
+		if (from < end)
+		{
+			first = Min(first, SIFT_PAYLOAD_PAGE(lg->base + from));
+			last = Max(last, SIFT_PAYLOAD_PAGE(lg->base + end - 1));
+		}
+	}
+	if (nw == 0 || (!dense && first != UINT64_MAX && last - first > 1))
+	{
+		pfree(want);
+		return false;
+	}
+	*bytes = sift_lazy_granule_load(gf->rel, gf->lg, want, nw);
 	pfree(want);
-	return bytes;
+	return true;
 }
 
 static bool

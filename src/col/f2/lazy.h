@@ -25,8 +25,8 @@ typedef struct SiftLfOps
 {
 	/* The chunks of the columns that are not yet loaded for granule g; the bytes read (0: they were there) */
 	uint64		(*load) (void *ctx, uint32 g, const int *cols, int ncols);
-	/* The record of the granule in one request: its chunks are then loaded; the bytes read; NULL: the reader has no whole read */
-	uint64		(*load_whole) (void *ctx, uint32 g);
+	/* Batch the filter chunks when dense or cheap to read together, and return their bytes read. */
+	bool		(*load_whole) (void *ctx, uint32 g, bool dense, uint64 *bytes);
 	/* Test conjunct slot on the rows of active and clear the bits of those that fail; false: the stored form of the chunk cannot be tested (active is not touched) and a decoded test must run it */
 	bool		(*eval) (void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active);
 	/* A clock in nanoseconds for the granules whose time is read; NULL: no time is read and the priors keep their place */
@@ -49,7 +49,7 @@ typedef struct SiftLfResult
 	SiftLfMode	mode;
 	uint32		n_active;
 	uint64		filter_bytes;	/* what the conjuncts read */
-	bool		dense_read;		/* the granule was read whole */
+	bool		dense_read;		/* the filter chunks were read together */
 } SiftLfResult;
 
 typedef struct SiftLfStats

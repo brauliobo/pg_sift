@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include "miscadmin.h"
+
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/view.h"
@@ -247,8 +249,13 @@ list_granule(SiftPinWin *w, Relation rel, const SiftColSchema *schema, SiftF2Par
 	PinJob		job = {.granule = g,.nrows = gd->nrows};
 
 	for (int c = 0; c < w->ncols; c++)
-		if (w->want[c] && (sift_f2_exc_has(pp->exc, pp->nexc, g, c) || schema->cols[c].path[0] != '\0'))
+	{
+		const SiftColDef *d = &schema->cols[c];
+
+		if (w->want[c] && (sift_f2_exc_has(pp->exc, pp->nexc, g, c) ||
+			(d->path[0] != '\0' && (!sift_col_def_has_kinds(d) || sift_col_def_is_wide(d)))))
 			return false;
+	}
 	if (gd->data_len > PIN_WIN_RECORD_MAX || w->njobs >= PIN_WIN_ITEMS_MAX)
 		return false;
 	job.part = part_of(w, schema, pin, pp, preds, npreds, tids_unneeded, host);
@@ -421,8 +428,8 @@ sift_pin_win_tid(SiftPinWin *w, uint32 jobno, uint32 row)
 	return w->tids[row];
 }
 
-void
-sift_pin_win_replay(SiftPinWin *w, uint32 jobno)
+static void
+replay_granule(SiftPinWin *w, uint32 jobno, const SiftPinReplayGranule *preloaded)
 {
 	const PinJob *job = &w->jobs[jobno];
 	const SiftPinPart *pt = &w->parts[job->part];
@@ -441,6 +448,7 @@ sift_pin_win_replay(SiftPinWin *w, uint32 jobno)
 	tids_unneeded = s->tids_unneeded;
 	taken = s->pinwin;
 	s->pinwin = NULL;
+	s->preloaded = preloaded;
 	s->part = &pt->pin->desc;
 	s->tids_unneeded = pt->tids_unneeded;
 	map = sift_cdi_scan_swap_map(s, NULL);
@@ -453,11 +461,78 @@ sift_pin_win_replay(SiftPinWin *w, uint32 jobno)
 	PG_FINALLY();
 	{
 		s->pinwin = taken;
+		s->preloaded = NULL;
 		s->part = part;
 		s->tids_unneeded = tids_unneeded;
 		sift_cdi_scan_swap_map(s, map);
 	}
 	PG_END_TRY();
+}
+
+void
+sift_pin_win_replay(SiftPinWin *w, uint32 jobno)
+{
+	replay_granule(w, jobno, NULL);
+}
+
+SiftPinWin *
+sift_pin_win_json(Relation rel, Snapshot snap, const int *leaves, int nleaves, const SiftColDef *defs, SiftPinPartOk part_ok, void *part_arg)
+{
+	for (int i = 0; i < nleaves; i++)
+		if (sift_col_def_has_kinds(&defs[leaves[i]]))
+			return sift_pin_win_new(rel, snap, leaves, nleaves, 1, part_ok, part_arg);
+	return NULL;
+}
+
+static int
+next_batch(const SiftPinWin *w, uint32 from, uint32 *granules)
+{
+	const PinJob *job = &w->jobs[from];
+	const SiftGranuleDesc *dir = w->parts[job->part].pin->gdir;
+	Size		bytes = 0;
+	int			n = 0;
+
+	for (; from < w->njobs && n < SIFT_GRANULE_READ_BATCH && w->jobs[from].part == job->part; from++)
+	{
+		const uint32 g = w->jobs[from].granule;
+
+		bytes += MAXALIGN(dir[g].data_len);
+		if (bytes > PIN_WIN_RECORD_MAX)
+			break;
+		granules[n++] = g;
+	}
+	return n;
+}
+
+void
+sift_pin_win_drain(SiftPinWin *w, uint64 *granules, uint64 *parts, uint64 *batches)
+{
+	MemoryContext cx = sift_mem_allocset_create(w->cx, "sift pin window batch");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+
+	for (uint32 i = 0; i < w->njobs;)
+	{
+		const SiftPinPart *pt = &w->parts[w->jobs[i].part];
+		uint32		ids[SIFT_GRANULE_READ_BATCH];
+		SiftLazyGranule batch[SIFT_GRANULE_READ_BATCH];
+		const int	n = next_batch(w, i, ids);
+
+		CHECK_FOR_INTERRUPTS();
+		sift_lazy_granule_open_batch(w->rel, pt->pin->part, pt->pin->gdir, ids, n, batch);
+		*batches += n > 1;
+		for (int j = 0; j < n; j++, i++)
+		{
+			const SiftPinReplayGranule preloaded = {.granule = &batch[j],.decided = w->jobs[i].decided};
+
+			load_rest(w->rel, w->scan, pt->schema, &batch[j], preloaded.decided, !pt->tids_unneeded);
+			replay_granule(w, i, &preloaded);
+		}
+		MemoryContextReset(cx);
+	}
+	MemoryContextSwitchTo(old);
+	*granules += w->njobs;
+	*parts += w->nparts;
+	sift_pin_win_end(w);
 }
 
 void

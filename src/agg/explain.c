@@ -804,6 +804,12 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 	}
 	else
 	{
+		if (st->window_granules > 0)
+		{
+			ExplainPropertyUInteger("Windowed Granules", NULL, st->window_granules, es);
+			ExplainPropertyUInteger("Windowed Parts", NULL, st->window_parts, es);
+			ExplainPropertyUInteger("Granule Read Batches", NULL, st->window_batches, es);
+		}
 		ExplainPropertyUInteger("Async Read Batches", NULL, st->aio_batches, es);
 		ExplainPropertyUInteger("Async Read Blocks", NULL, st->aio_blocks, es);
 		ExplainPropertyUInteger("Peak Memory", "bytes", st->peak_mem_bytes, es);
@@ -905,6 +911,9 @@ sift_agg_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex)
 	ex->grans_pruned_skip = s->grans_pruned_skip;
 	ex->grans_pruned_dict = s->grans_pruned_dict;
 	ex->grans_pruned_search = s->grans_pruned_search;
+	ex->window_granules = s->window_granules;
+	ex->window_parts = s->window_parts;
+	ex->window_batches = s->window_batches;
 	ex->grans_preagg = s->grans_preagg;
 	ex->grans_preagg_delta = s->grans_preagg_delta;
 	ex->grans_preagg_super = s->grans_preagg_super;
