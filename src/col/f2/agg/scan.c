@@ -38,6 +38,7 @@
 #include "agg/par/run.h"
 #include "col/am.h"
 #include "col/f2/f2.h"
+#include "col/f2/pin_win.h"
 #include "col/f2/sink/sink.h"
 #include "col/f2/scope/route.h"
 #include "col/f2/store/scan.h"
@@ -104,7 +105,6 @@ sourceless(const AggScan *s, const SiftAggCol *c)
 {
 	return c->derive > 0 && sift_agg_pgexpr_sourceless(s->spec, &s->spec->derive[c->derive - 1]);
 }
-
 static AggCol *
 col_for(AggScan *s, const int *first, SiftAggCol c, bool key, bool takes_nan, int gate)
 {
@@ -312,7 +312,6 @@ input_col(void *arg, const SiftAggInCol *c, bool takes_nan)
 
 	return &col_for(b->s, b->first, (SiftAggCol) {.attno = c->attno,.typid = c->typid,.scale = c->scale}, false, takes_nan, 0)->vec;
 }
-
 static const SiftVec *
 bq_col(void *arg, const SiftAggInCol *c)
 {
@@ -727,7 +726,9 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 	IndexScanDesc scan = sift_index_beginscan(heap, index, snap, nkeys);
 	int			nzones;
 	const SiftColPrune *zones = sift_f2_agg_zone_tests(s->spec, index, &nzones, s->stats);
-
+	const int  *leaves = sift_f2_agg_scan_leaves(s);
+	SiftPinWin *window = s->par == NULL && s->pin == NULL && s->group != NULL && s->rows == NULL && s->pipe == NULL &&
+		s->emit == NULL && s->gate == NULL && bridge == NULL ? sift_pin_win_json(index, snap, leaves, s->ncols, s->defs, par_part_ok, s) : NULL;
 	index_rescan(scan, keys, nkeys, NULL, 0);
 	sift_f2_scan_skip_parts(scan, skip, nskip);
 	sift_f2_scan_set_scope_router(scan, s->router);
@@ -747,13 +748,12 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 	if (s->preagg != NULL)
 		sift_f2_scan_set_gran_sink(scan, sift_agg_preagg_try_granule, s->preagg);
 	sift_f2_scan_set_dict_leaves(scan, sift_f2_agg_dict_leaves(s));
-	if (s->par != NULL)
-		sift_f2_scan_set_pin_win(scan, sift_agg_par_window(s->par));
-	if (s->pin != NULL)
-		sift_f2_scan_set_pin_win(scan, sift_agg_pinrun_window(s->pin));
+	sift_f2_scan_set_pin_win(scan, s->par != NULL ? sift_agg_par_window(s->par) : s->pin != NULL ? sift_agg_pinrun_window(s->pin) : window);
 	sift_f2_scan_count_granules(scan, &s->grans);
 	sift_f2_scan_set_zones(scan, zones, nzones);
-	sift_f2_scan_sink(scan, sift_f2_agg_sink, s, sift_f2_agg_scan_leaves(s), s->ncols);
+	sift_f2_scan_sink(scan, sift_f2_agg_sink, s, leaves, s->ncols);
+	if (window != NULL)
+		sift_pin_win_drain(window, &s->stats->window_granules, &s->stats->window_parts, &s->stats->window_batches);
 	sift_f2_agg_flush_grans(s);
 	if (s->par != NULL)
 		sift_agg_par_end(s->par);

@@ -59,6 +59,12 @@ typedef struct SiftF2RowWin
 	uint16		end;
 } SiftF2RowWin;
 
+typedef struct SiftPinReplayGranule
+{
+	const SiftLazyGranule *granule;
+	const bool *decided;
+} SiftPinReplayGranule;
+
 typedef struct F2Scan
 {
 	SiftColScanHeader hdr;		/* first: the access method routes the scan by it */
@@ -138,6 +144,7 @@ typedef struct F2Scan
 	int			nzones;
 	SiftF2GranCounts *grans;	/* not NULL: the granules the scan read and those it ruled out are counted here (sift_f2_scan_count_granules) */
 	struct SiftPinWin *pinwin;	/* the granules the compute threads of the backend filter and decode: the scan hands them over instead of reading them (col/f2/pin_win.h) */
+	const SiftPinReplayGranule *preloaded;
 } F2Scan;
 
 /* What a scan knows of the predicates for one part: the dictionaries of its strings, the skipping indexes, the predicates that run on its chunks */
@@ -160,6 +167,7 @@ extern struct SiftPointCands *sift_f2_scan_point(Relation rel, const F2Scan *s, 
 												bool patched, struct SiftPointCands *cands);
 
 extern const SiftLfOps sift_f2_granule_filter_ops;
+extern void load_rest(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg, const bool *decided, bool need_tids);
 /* The rows of the granule that pass every predicate the chunks could tell, and the predicates they decided */
 extern uint32 sift_f2_filter_chunks(Relation rel, F2Scan *s, uint32 g, SiftLazyGranule *lg, const SiftGranuleView *v, const PartPreds *pp, const bool *exceptions, bool *decided, uint64 *active);
 

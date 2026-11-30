@@ -215,6 +215,41 @@ sift_part_read_gdesc(Relation rel, const SiftPart *part, uint32 g)
 	return d;
 }
 
+static uint32
+granule_prefix_len(uint64 base, uint32 hdrlen, uint32 len)
+{
+	return hdrlen + Min(len - hdrlen, SIFT_PAGE_PAYLOAD - SIFT_PAYLOAD_OFF(base + hdrlen - 1) - 1);
+}
+
+static int
+granule_range_cmp(const void *av, const void *bv)
+{
+	const SiftByteRange *a = av, *b = bv;
+
+	return a->off < b->off ? -1 : a->off > b->off;
+}
+
+static void
+read_granule_ranges(Relation rel, const SiftPart *part, SiftByteRange *ranges, int n, char *rec)
+{
+	int			nr = 0;
+
+	if (n > 1)
+		qsort(ranges, n, sizeof(*ranges), granule_range_cmp);
+	for (int i = 0; i < n; i++)
+	{
+		SiftByteRange *prev = nr > 0 ? &ranges[nr - 1] : NULL;
+		uint64		prev_end = prev != NULL ? prev->off + prev->len : 0;
+
+		if (prev != NULL && (ranges[i].off <= prev_end || SIFT_PAYLOAD_PAGE(ranges[i].off) == SIFT_PAYLOAD_PAGE(prev_end - 1)))
+			prev->len = Max(prev_end, ranges[i].off + ranges[i].len) - prev->off;
+		else
+			ranges[nr++] = ranges[i];
+	}
+	if (nr > 0)
+		sift_part_read_ranges(rel, part, ranges, nr, rec, SIFT_IOS_SELECTIVE);
+}
+
 /* The header of granule g and the chunks wanted (want[c] for leaf c; NULL: every chunk) into rec, the data_len bytes of the record of d */
 void
 sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const bool *want, const SiftGranuleDesc *d, char *rec)
@@ -231,7 +266,7 @@ sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const 
 	base = gs->off + d->data_off;
 	prefix = want == NULL ? d->data_len : hdrlen;
 	if (want != NULL && part->remote == NULL)
-		prefix += Min(d->data_len - prefix, SIFT_PAGE_PAYLOAD - SIFT_PAYLOAD_OFF(base + prefix - 1) - 1);
+		prefix = granule_prefix_len(base, hdrlen, d->data_len);
 	sift_part_read_bytes(rel, part, base, prefix, rec);
 	h = (const SiftGranuleHeader *) rec;
 	if (want != NULL)
@@ -254,8 +289,7 @@ sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const 
 			if (from < end)
 				ranges[nr++] = (SiftByteRange) {.off = base + from,.len = end - from,.dst_off = from};
 		}
-		if (nr > 0)
-			sift_part_read_ranges(rel, part, ranges, nr, rec, SIFT_IOS_SELECTIVE);
+		read_granule_ranges(rel, part, ranges, nr, rec);
 		pfree(ranges);
 	}
 }
@@ -272,26 +306,66 @@ sift_part_read_granule_cols(Relation rel, const SiftPart *part, uint32 g, const 
 	return rec;
 }
 
-void
-sift_lazy_granule_open_desc(Relation rel, const SiftPart *part, uint32 g, const SiftGranuleDesc *gd, SiftLazyGranule *lg)
+static void
+lazy_granule_init(Relation rel, const SiftPart *part, const SiftSecDirEntry *gs, uint32 g, const SiftGranuleDesc *gd, SiftLazyGranule *lg)
 {
-	const SiftSecDirEntry *gs = sift_part_section(part, SEC_GRANULES);
 	uint32		nchunks = part->hdr.ncols + 1,
 				hdrlen = offsetof(SiftGranuleHeader, chunks) + nchunks * sizeof(SiftChunkRef);
-	const SiftGranuleHeader *h;
 
 	if (gs == NULL || gd->data_off + gd->data_len > gs->len || hdrlen > gd->data_len)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part is outside its section.", g);
-	/* check-memory: allow one granule record, bounded by its rows */
-	lg->rec = palloc(gd->data_len);
-	sift_part_read_bytes(rel, part, gs->off + gd->data_off, hdrlen, lg->rec);
-	h = (const SiftGranuleHeader *) lg->rec;
-	if (h->magic != SIFT_GRANULE_MAGIC || h->nchunks != nchunks)
-		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part does not start with its header.", g);
 	lg->part = part;
 	lg->gd = *gd;
+	lg->base = gs->off + gd->data_off;
+	lg->prefix_len = gd->data_len <= SIFT_PAGE_PAYLOAD * 2 ? gd->data_len : granule_prefix_len(lg->base, hdrlen, gd->data_len);
 	lg->nchunks = nchunks;
 	lg->loaded = palloc0(nchunks);
+}
+
+static void
+lazy_granule_check(Relation rel, const SiftLazyGranule *lg, uint32 g)
+{
+	const SiftGranuleHeader *h = (const SiftGranuleHeader *) lg->rec;
+
+	if (h->magic != SIFT_GRANULE_MAGIC || h->nchunks != lg->nchunks)
+		SIFT_SEG_CORRUPT(rel, lg->part->hdr.part_gen, "Granule %u of the part does not start with its header.", g);
+}
+
+void
+sift_lazy_granule_open_desc(Relation rel, const SiftPart *part, uint32 g, const SiftGranuleDesc *gd, SiftLazyGranule *lg)
+{
+	lazy_granule_init(rel, part, sift_part_section(part, SEC_GRANULES), g, gd, lg);
+	/* check-memory: allow one granule record, bounded by its rows */
+	lg->rec = palloc(gd->data_len);
+	sift_part_read_bytes(rel, part, lg->base, lg->prefix_len, lg->rec);
+	lazy_granule_check(rel, lg, g);
+}
+
+void
+sift_lazy_granule_open_batch(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 *granules, int n, SiftLazyGranule *batch)
+{
+	const SiftSecDirEntry *gs = sift_part_section(part, SEC_GRANULES);
+	SiftByteRange prefixes[SIFT_GRANULE_READ_BATCH];
+	uint32		total = 0;
+	char	   *records;
+
+	Assert(n >= 1 && n <= lengthof(prefixes));
+	for (int i = 0; i < n; i++)
+	{
+		const uint32 g = granules[i];
+
+		lazy_granule_init(rel, part, gs, g, &dir[g], &batch[i]);
+		prefixes[i] = (SiftByteRange) {batch[i].base, batch[i].prefix_len, total};
+		total += MAXALIGN(dir[g].data_len);
+	}
+	/* check-memory: allow one bounded window of granule records */
+	records = palloc(total);
+	sift_part_read_ranges(rel, part, prefixes, n, records, SIFT_IOS_SELECTIVE);
+	for (int i = 0; i < n; i++)
+	{
+		batch[i].rec = records + prefixes[i].dst_off;
+		lazy_granule_check(rel, &batch[i], granules[i]);
+	}
 }
 
 void
@@ -302,32 +376,40 @@ sift_lazy_granule_open(Relation rel, const SiftPart *part, uint32 g, SiftLazyGra
 	sift_lazy_granule_open_desc(rel, part, g, &d, lg);
 }
 
-void
+uint64
 sift_lazy_granule_load(Relation rel, SiftLazyGranule *lg, const int *chunks, int n)
 {
-	const SiftSecDirEntry *gs = sift_part_section(lg->part, SEC_GRANULES);
 	const SiftGranuleHeader *h = (const SiftGranuleHeader *) lg->rec;
 	uint32		hdrlen = offsetof(SiftGranuleHeader, chunks) + lg->nchunks * sizeof(SiftChunkRef);
 	SiftByteRange *ranges = palloc(Max(n, 1) * sizeof(SiftByteRange));
 	int			nr = 0;
+	uint64		bytes = 0;
 
 	for (int i = 0; i < n; i++)
 	{
 		const SiftChunkRef *ref;
+		uint64		end;
+		uint32		from;
 
 		if (chunks[i] < 0 || (uint32) chunks[i] >= lg->nchunks)
 			SIFT_SEG_CORRUPT(rel, lg->part->hdr.part_gen, "Chunk %d is not in a granule of %u chunks.", chunks[i], lg->nchunks);
 		if (lg->loaded[chunks[i]])
 			continue;
 		ref = &h->chunks[chunks[i]];
-		if ((uint64) ref->off + ref->len > lg->gd.data_len || ref->off < hdrlen)
+		end = (uint64) ref->off + ref->len;
+		if (end > lg->gd.data_len || ref->off < hdrlen)
 			SIFT_SEG_CORRUPT(rel, lg->part->hdr.part_gen, "Chunk %d of a granule lies outside it.", chunks[i]);
 		lg->loaded[chunks[i]] = true;
-		ranges[nr++] = (SiftByteRange) {.off = gs->off + lg->gd.data_off + ref->off,.len = ref->len,.dst_off = ref->off};
+		from = Max(ref->off, lg->prefix_len);
+		if (from < end)
+		{
+			ranges[nr++] = (SiftByteRange) {.off = lg->base + from,.len = end - from,.dst_off = from};
+			bytes += end - from;
+		}
 	}
-	if (nr > 0)
-		sift_part_read_ranges(rel, lg->part, ranges, nr, lg->rec, SIFT_IOS_SELECTIVE);
+	read_granule_ranges(rel, lg->part, ranges, nr, lg->rec);
 	pfree(ranges);
+	return bytes;
 }
 
 char *

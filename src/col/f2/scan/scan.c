@@ -5,7 +5,6 @@
  * a row a leaf could not hold (a wide number, an overflow value, a pattern the stored bytes cannot judge) is returned for the heap to decide. The heap still checks visibility.
  */
 #include "postgres.h"
-
 #include "access/relscan.h"
 #include "access/transam.h"
 #include "catalog/pg_operator_d.h"
@@ -53,7 +52,6 @@ sink_flush(F2TbmSink *k)
 	tbm_add_tuples(k->tbm, k->maybe, k->nm, true);
 	k->ne = k->nm = 0;
 }
-
 static void
 sink_add(F2TbmSink *k, uint64 tid, bool maybe)
 {
@@ -61,7 +59,6 @@ sink_add(F2TbmSink *k, uint64 tid, bool maybe)
 	if (k->ne == F2_TID_BATCH || k->nm == F2_TID_BATCH)
 		sink_flush(k);
 }
-
 static void
 emit(F2Scan *s, const SiftColSchema *schema, uint64 tid, Verdict v, const ColView *views, int r)
 {
@@ -288,14 +285,14 @@ probe_skips(Relation rel, const F2Scan *s, const SiftPart *part, const PartPreds
 	return true;
 }
 
-/* The chunks the rows left by the chunks that were filtered still need: the leaves of the predicates that were not decided, those an index-only scan returns, and the _tid */
-static void
-load_rest(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg, const bool *decided)
+void
+load_rest(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg, const bool *decided, bool need_tids)
 {
 	int		   *chunks = palloc((s->npreds * SIFT_COL_MAX_LANES + s->nret + s->nsink_leaves + 1) * sizeof(int));
 	int			nc = 0;
 
-	chunks[nc++] = SIFT_COL_TID_IDX;
+	if (need_tids)
+		chunks[nc++] = SIFT_COL_TID_IDX;
 	for (int k = 0; k < s->npreds; k++)
 		for (int c = s->preds[k].col; !decided[k] && c < s->preds[k].col + sift_f2_pred_nleaves(schema->cols, &s->preds[k]); c++)
 			chunks[nc++] = c + 1;
@@ -461,7 +458,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		uint16		arows[SIFT_POINT_ROWS_MAX];
 		const uint16 *rows;
 		CHECK_FOR_INTERRUPTS();
-		if (wi == 0)
+		if (wi == 0 && s->preloaded == NULL)
 			prune_window(rel, s, schema, pin, pp, dir, dir, zones, g0, g, Min(SIFT_PF_WINDOW_GRANULES, g1 - g), (g - g0) / SIFT_PF_WINDOW_GRANULES, exc, nexc, tix, &win);
 		if (win.skipped[wi] || (bound_zones != NULL && sift_f2_bound_excludes(s->bound, &bound_zones[g], sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf]))))
 			continue;
@@ -471,7 +468,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 			continue;
 		}
 		dg = sift_f2_pin_dv_granule(rel, pin, g);
-		if (s->gran_sink != NULL && s->bridge == NULL && s->cands == NULL)
+		if (s->gran_sink != NULL && s->bridge == NULL && s->cands == NULL && s->preloaded == NULL)
 		{
 			for (int k = 0; k < s->npreds; k++)
 			{
@@ -489,15 +486,18 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		}
 		old = MemoryContextSwitchTo(gcx);
 		sift_cfstr_memo_open(gcx);
-		decided = memcpy(palloc((Size) np), win.decided + (Size) wi * np, np);
+		decided = memcpy(palloc((Size) np), s->preloaded != NULL && s->preloaded->decided != NULL ? s->preloaded->decided : win.decided + (Size) wi * np, np);
 		exceptions = palloc0(np);
 		for (int k = 0; k < s->npreds; k++)
 			exceptions[k] = sift_f2_exc_has(exc, nexc, g, s->preds[k].col);
 		F2_STAT(read);
-		ncand = s->cands != NULL ? sift_point_cands_rows(s->cands, g, cand, lengthof(cand)) : sparse_rows(rel, s, schema, part, dir != NULL ? &dir[g] : NULL, exceptions, decided, cand);
+		ncand = s->preloaded != NULL ? -1 : s->cands != NULL ? sift_point_cands_rows(s->cands, g, cand, lengthof(cand)) : sparse_rows(rel, s, schema, part, dir != NULL ? &dir[g] : NULL, exceptions, decided, cand);
 		if (ncand >= 0)
 			F2_STAT(sparse);
-		sift_lazy_granule_open_desc(rel, part, g, &dir[g], &lg);
+		if (s->preloaded != NULL)
+			lg = *s->preloaded->granule;
+		else
+			sift_lazy_granule_open_desc(rel, part, g, &dir[g], &lg);
 		v = sift_granule_open_part(rel, part, lg.rec, lg.gd.data_len, &lg.gd);
 		n = lg.gd.nrows;
 		if (ncand >= 0 && s->cands != NULL)
@@ -542,7 +542,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 			continue;
 		}
 		if (!few)
-			load_rest(rel, s, schema, &lg, decided);
+			load_rest(rel, s, schema, &lg, decided, !s->tids_unneeded || pend_hit);
 		nrows = active_rows(active, live, n, arows);
 		rows = nrows > 0 ? arows : NULL;
 		views = palloc0(schema->ncols * sizeof(ColView));

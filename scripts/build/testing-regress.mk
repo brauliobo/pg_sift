@@ -391,6 +391,7 @@ TESTING_REGRESS += col/f2/inval_truncate
 TESTING_REGRESS += col/f2/journal_ddl
 TESTING_REGRESS += col/f2/json_leaf_tail_batch
 TESTING_REGRESS += col/f2/key_order
+TESTING_REGRESS += col/f2/lazy_granule_buffer_amp
 TESTING_REGRESS += col/f2/limits
 TESTING_REGRESS += col/f2/limits_ios
 TESTING_REGRESS += col/f2/marks_prewhere

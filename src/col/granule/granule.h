@@ -624,6 +624,8 @@ typedef struct SiftLazyGranule
 	SiftGranuleDesc gd;
 	char	   *rec;
 	bool	   *loaded;
+	uint64		base;
+	uint32		prefix_len;
 	uint32		nchunks;
 } SiftLazyGranule;
 
@@ -631,9 +633,11 @@ extern void sift_lazy_granule_open(Relation rel, const SiftPart *part, uint32 g,
 
 /* The same for a scan that holds the directory of the part (SiftF2PartPin.gdir): the entry of the granule is not read a second time */
 extern void sift_lazy_granule_open_desc(Relation rel, const SiftPart *part, uint32 g, const SiftGranuleDesc *gd, SiftLazyGranule *lg);
+#define SIFT_GRANULE_READ_BATCH 8
+extern void sift_lazy_granule_open_batch(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 *granules, int n, SiftLazyGranule *batch);
 
 /* The chunks listed (n of them), those not yet loaded in one batched read */
-extern void sift_lazy_granule_load(Relation rel, SiftLazyGranule *lg, const int *chunks, int n);
+extern uint64 sift_lazy_granule_load(Relation rel, SiftLazyGranule *lg, const int *chunks, int n);
 
 /* The _tid column of granule g (dir[g].nrows values), read without the chunks of the other columns */
 extern uint64 *sift_part_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g);

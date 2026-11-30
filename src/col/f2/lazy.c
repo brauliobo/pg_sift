@@ -47,16 +47,12 @@ sift_lf_granule(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active)
 {
 	SiftLfResult r = {0};
 	const int *order = sift_afilt_order(&lf->af);
-	bool		dense = sift_afilt_dense(&lf->af) && lf->ops->load_whole != NULL,
-				timed = sift_afilt_sample_cpu(&lf->af) && lf->ops->now_ns != NULL;
+	bool		timed = sift_afilt_sample_cpu(&lf->af) && lf->ops->now_ns != NULL;
 	uint32		live = sift_lf_count(active, nrows);
 
-	if (dense && live > 0)
-	{
-		r.filter_bytes += lf->ops->load_whole(lf->ctx, g);
-		r.dense_read = true;
-		lf->stats.whole_reads++;
-	}
+	if (live > 0 && lf->ops->load_whole != NULL)
+		r.dense_read = lf->ops->load_whole(lf->ctx, g, sift_afilt_dense(&lf->af), &r.filter_bytes);
+	lf->stats.whole_reads += r.dense_read;
 	for (int i = 0; i < lf->af.n; i++)
 	{
 		int			slot = order[i];
@@ -73,7 +69,7 @@ sift_lf_granule(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active)
 			lf->stats.conjunct_skips++;
 			continue;
 		}
-		if (!dense)
+		if (!r.dense_read)
 		{
 			io = (uint32) lf->ops->load(lf->ctx, g, &lf->af.st[slot].col, 1);
 			r.filter_bytes += io;
