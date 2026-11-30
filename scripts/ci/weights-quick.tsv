@@ -236,7 +236,7 @@ tap-shell-table/parallel_add_pk	11	11	11	11
 tap-shell-table/f2/vacuum_cic_freeze_bloat	35	35	35	35
 tap-shell-table/rowlock_uniq_conc	12	12	12	12
 tap-shell-table/f2/dml_amp	51	51	51	51
-tap-shell-table/v1_bulk_logical_slot	1	1	1	1
+tap-shell-table/f1_bulk_logical_slot	1	1	1	1
 tap-shell-table/vm_shrink	1	1	1	1
 tap-shell-table/tomb_hold	3	3	3	3
 format-isolation	1	1	1	1
@@ -331,7 +331,7 @@ tap-shell-table/health_drop_race	7	7	7	7
 tap-shell-table/partition_publication	1	1	1	1
 tap-shell-table/maint_update_race	2	2	2	2
 tap-shell-table/tomb_spill	2	2	2	2
-tap-shell-table/v1_update_wal	2	2	2	2
+tap-shell-table/f1_update_wal	2	2	2	2
 tap-shell-table/coldelta_type_fold	38	38	38	38
 tap-shell-table/vm_lease_exhaustion	4	4	4	4
 tap-shell-table/f2/ttl_drop_standby	24	24	24	24
@@ -409,7 +409,7 @@ tap-shell-col/wbuf/arena_rebuild	18	18	18	18
 tap-shell-maint/fanin	4	4	4	4
 tap-shell-maint/lock	3	3	3	3
 tap-shell-maint/space	3	3	3	3
-tap-shell-compat/v1_slope	21	21	21	21
+tap-shell-compat/f1_slope	21	21	21	21
 tap-shell-maint/bgw_database_lifecycle	12	12	12	12
 tap-shell-maint/tail	3	3	3	3
 tap-shell-table/copy_first_statement	1	1	1	1

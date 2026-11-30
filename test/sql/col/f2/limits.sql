@@ -23,7 +23,7 @@ SELECT count(*) > 0 AS rows_found FROM wide WHERE (doc->>'k299')::int = 369;
 -- the same number of paths is refused by format major 1
 SET sift.test_create_format1 = on;
 DO $$ BEGIN
-	EXECUTE format('CREATE INDEX wide_v1 ON wide USING sift_col (id, doc) WITH (paths = %L)',
+	EXECUTE format('CREATE INDEX wide_f1 ON wide USING sift_col (id, doc) WITH (paths = %L)',
 				   (SELECT string_agg('doc.k' || j || ' int', ', ' ORDER BY j) FROM generate_series(0, 299) j));
 END $$;
 SET sift.test_create_format1 = off;
@@ -54,7 +54,7 @@ SELECT sift_helpers.f2_same('SELECT c8 FROM ko8 WHERE c1 = 1 AND c2 = 2') AS eig
 -- nine columns, and more than two columns in format major 1, are refused
 CREATE INDEX ko9 ON ko8 USING sift_col (c1, c2, c3, c4, c5, c6, c7, c8) WITH (key_order = 'c1, c2, c3, c4, c5, c6, c7, c8, c1');
 SET sift.test_create_format1 = on;
-CREATE INDEX ko_v1 ON ko USING sift_col (a, b, c, v) WITH (key_order = 'a, b, c');
+CREATE INDEX ko_f1 ON ko USING sift_col (a, b, c, v) WITH (key_order = 'a, b, c');
 SET sift.test_create_format1 = off;
 
 DROP TABLE wide, ko, ko8;

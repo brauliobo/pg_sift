@@ -4,7 +4,7 @@
 #   make test [N=2]            round trips, adversarial data, corruption fuzz, per-level kernel differential
 #   make SANITIZE=1 test       ASan + UBSan build (into $(OUT)-san)
 #   make bench                 ratios per policy and decode/filter speeds per SIMD level (under flock /tmp/sift-perf.lock)
-# The cpu module stand-in is test/common/cpushim.c, the random generator tools/kernels' (harness.h); the column kernels the codec runs on are src/col/v1/kern/kern*.c.
+# The cpu module stand-in is test/common/cpushim.c, the random generator tools/kernels' (harness.h); the column kernels the codec runs on are src/col/f1/kern/kern*.c.
 # The chunk generators of test.c are src/col/codec/gen.h, the ones of the in-backend regress test (test/sql/colcodec_*.sql) too.
 include ../../test/common/rules.mk
 KT       = ../kernels
@@ -21,9 +21,9 @@ N       ?= 1
 
 CODEC    = $(addprefix $(SRC)/,core/par/arena.c col/codec/codec.c col/codec/filter.c col/codec/get.c col/codec/policy.c col/codec/write.c col/codec/parse.c col/codec/blob.c col/codec/cold.c col/codec/kern.c col/codec/avx2.c col/codec/avx512.c col/codec/neon.c col/compress.c \
                                bm25/kernels/kernels.c bm25/kernels/avx2.c bm25/kernels/avx512.c bm25/kernels/neon.c bm25/analyze/analyze.c bm25/analyze/config.c bm25/analyze/stem.c \
-                               col/v1/kern/kern.c col/v1/kern/avx2.c col/v1/kern/avx512.c col/v1/kern/neon.c bm25/bitmap/scalar.c bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c)
+                               col/f1/kern/kern.c col/f1/kern/avx2.c col/f1/kern/avx512.c col/f1/kern/neon.c bm25/bitmap/scalar.c bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c)
 OBJ      = $(patsubst $(SRC)/%.c,$(OUT)/%.o,$(CODEC)) $(OUT)/cpushim.o $(OUT)/ccshim.o $(OUT)/pgshim.o
-HDR      = $(wildcard $(SRC)/col/codec*.h $(SRC)/col/codec/*.h $(SRC)/col/compress.h $(SRC)/bm25/kernels/kernels*.h $(SRC)/bm25/analyze/analyze*.h $(SRC)/col/v1/kern/kern*.h $(SRC)/col/col.h) ccshim.h
+HDR      = $(wildcard $(SRC)/col/codec*.h $(SRC)/col/codec/*.h $(SRC)/col/compress.h $(SRC)/bm25/kernels/kernels*.h $(SRC)/bm25/analyze/analyze*.h $(SRC)/col/f1/kern/kern*.h $(SRC)/col/col.h) ccshim.h
 
 all: $(OUT)/test $(OUT)/bench
 

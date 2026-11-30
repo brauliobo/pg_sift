@@ -4,7 +4,7 @@
 -- each pair once, and every read is md5 equal through sift and through the normal plan. sift.test_conn_fill picks the way the fill knows the pairs: 1 the relation read once, 2 the btree probed.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
--- Format 1: the fill of the scope units (col/v1/scope/fill.c) is this format's
+-- Format 1: the fill of the scope units (col/f1/scope/fill.c) is this format's
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;

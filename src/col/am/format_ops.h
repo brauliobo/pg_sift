@@ -104,7 +104,7 @@ typedef struct SiftColScanHeader
 	const SiftColFormatOps *ops;
 } SiftColScanHeader;
 
-extern const SiftColFormatOps sift_col_v1_ops;
+extern const SiftColFormatOps sift_col_f1_ops;
 extern const SiftColFormatOps sift_col_v2_ops;
 
 /* The table of the relation (col/am/rel.c) and of a format major (col/am/am.c) */

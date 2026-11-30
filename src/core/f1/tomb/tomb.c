@@ -74,7 +74,7 @@ cmp_tomb(const void *a, const void *b)
 	return SIFT_CMP3(x->seq, y->seq);
 }
 
-/* The log of generation gen with nothing read yet: what was counted of it for a fold stays (col/v1/maint/fold.c), since its entries only become clearable */
+/* The log of generation gen with nothing read yet: what was counted of it for a fold stays (col/f1/maint/fold.c), since its entries only become clearable */
 static void
 tomb_unread(SiftTombLog *t, uint64 gen, BlockNumber hdr)
 {
@@ -315,7 +315,7 @@ tomb_add(SiftTombLog *t, SiftTomb *batch, uint32 n, uint64 limit)
 			{
 				HASHCTL		ctl = {.keysize = sizeof(uint64),.entrysize = sizeof(HotLink),.hcxt = t->cxt};
 
-				/* MEM[MEM-CORE-06]: query-scoped v1 tomb chain HTAB (64 init entries) */
+				/* MEM[MEM-CORE-06]: query-scoped f1 tomb chain HTAB (64 init entries) */
 				t->hotm = hash_create("sift_table chain members", 64, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 			}
 			((HotLink *) hash_search(t->hotm, &batch[i].succ, HASH_ENTER, NULL))->pred = batch[i].key;
@@ -444,7 +444,7 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, bool mainten
 		tomb_spill(t);
 	if (n == t->synced)
 		return;
-	/* MEM[MEM-CORE-07]: transient v1 tomb sync batch ctx (ALLOCSET_SMALL_SIZES) */
+	/* MEM[MEM-CORE-07]: transient f1 tomb sync batch ctx (ALLOCSET_SMALL_SIZES) */
 	bcx = AllocSetContextCreate(CurrentMemoryContext, "sift tomb sync batch", ALLOCSET_SMALL_SIZES);
 	SiftMemTracker mt_tomb_sync_batch;
 

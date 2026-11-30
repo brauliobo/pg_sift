@@ -2,7 +2,7 @@
  * col/f2/proj/sql.c - the SQL surface of the projections of a relation of format major 2: sift.create_projection, sift.drop_projection and the list behind sift.secondary_projections, and the
  * rows of sift.projection_defs (the definitions the parts of the directory are checked against: a projection whose definition is gone or no longer parses is STALE and never read).
  *
- * The rows are read and written through the heap directly, as the per-table options are (table/v1/options.c): the privilege that matters is the one on the relation, checked here
+ * The rows are read and written through the heap directly, as the per-table options are (table/f1/options.c): the privilege that matters is the one on the relation, checked here
  * (ACL_MAINTAIN to create and drop, ACL_SELECT to list), not one on the config table.
  */
 #include "core/host.h"

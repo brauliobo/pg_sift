@@ -17,7 +17,7 @@ the ceiling (kB) and asserts that the caches hold at most that; the same stateme
 import functools, os, re, subprocess, sys
 
 CLEAN = 12                 # bytes a row: the noise of a 150,000-row difference is 1.8 MB
-BOUNDED = "'sift cache unit buffers'"   # a fixed count of spare buffers (UNIT_KEEP of UNIT_KEEP_BYTES, col/v1/seg/seg.c): it grows to its 16 MB while repeats find larger units, and no further
+BOUNDED = "'sift cache unit buffers'"   # a fixed count of spare buffers (UNIT_KEEP of UNIT_KEEP_BYTES, col/f1/seg/seg.c): it grows to its 16 MB while repeats find larger units, and no further
 DEFAULT_BUDGET_KB = 16 * 1024    # sift.backend_cache_kb at its default: what a normal workload holds is what a budget far above it holds
 FREE_BUDGET_KB = 1024 * 1024     # a budget no case reaches
 IDLE_CTX_KB = 1024        # kB its contexts may grow over the same statements

@@ -1,0 +1,1 @@
+compat/f1/unified_star_keys	src/agg/exec.c:agg_scan_ext src/agg/join/plan.c:computed_keys_path src/agg/join/plan.c:dim_key_of src/agg/join/plan.c:equivalence_keys src/agg/pipe.c:sift_agg_pipe_computed src/agg/plan/cols.c:sift_agg_pg_derived_col src/agg/plan/hybrid.c:sift_agg_compile_text src/col/source_fold.c:setup_pipe

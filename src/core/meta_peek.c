@@ -91,7 +91,7 @@ sift_meta_inspect_ops(SiftMetaPeek peek, bool table)
 	if (peek.major == SIFT_FORMAT2_MAJOR)
 		return &sift_f2_inspect_ops;
 	if (peek.major == SIFT_FORMAT_MAJOR)
-		return table ? &sift_v1_table_inspect_ops : &sift_directory_inspect_ops;
+		return table ? &sift_f1_table_inspect_ops : &sift_directory_inspect_ops;
 	return NULL;
 }
 

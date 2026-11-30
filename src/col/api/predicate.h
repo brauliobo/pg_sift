@@ -26,7 +26,7 @@ typedef struct SiftCDict
 	void	   *built_arg;
 	bool		blocked;		/* parsed from the blocks of a segment of column format minor 14 (sift.col_verify checks the minor) */
 	bool		stored_order;	/* sorted came from the stored form that is searched in place (sift.col_verify checks it) */
-	const struct SiftCDictLook *look;	/* a dictionary that stays in the stream (n only): find and match read the segment (col/v1/seg/seg.c) */
+	const struct SiftCDictLook *look;	/* a dictionary that stays in the stream (n only): find and match read the segment (col/f1/seg/seg.c) */
 	uint32	   *rows;			/* writer only: the rows of each code (option count_columns); serialized with the order as DICT_LOOKUP_COUNT */
 	bool		hashed;			/* writer only: serialize the hash of the strings after the order (DICT_HASHED) */
 	bool		packperm;		/* writer only: serialize the order packed (DICT_PERM_PACKED) */

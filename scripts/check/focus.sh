@@ -134,7 +134,7 @@ if mode == "--selftest":
         os.makedirs(d + "/scripts/focus/a/b")
         os.makedirs(d + "/scripts/ci")
         open(d + "/src/a/one.c", "w").write("static int\nkept(void)\n{\n\treturn 1;\n}\n#define PASTE(n) int f_##n(void) { return 0; }\n")
-        open(d + "/src/a/two.c", "w").write("int\nmoved_here(void)\n{\n\treturn 1;\n}\nPG_FUNCTION_INFO_V1(sift_x);\n")
+        open(d + "/src/a/two.c", "w").write("int\nmoved_here(void)\n{\n\treturn 1;\n}\nPG_FUNCTION_INFO_F1(sift_x);\n")
         open(d + "/src/a/split/in.c", "w").write("int\nsplit_fn(void)\n{\n\treturn 1;\n}\n")
         open(d + "/scripts/ci/moved-sources.tsv", "w").write("src/a/split/\tsrc/a/old.c\t\n"
                                                          "src/a/two.c\tsrc/a/old.c\t\n")

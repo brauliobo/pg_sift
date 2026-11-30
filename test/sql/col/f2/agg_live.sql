@@ -130,15 +130,15 @@ RESET sift.agg_force;
 SET sift.test_create_format1 = on;
 CREATE TABLE mix (id int PRIMARY KEY, g int, n int);
 INSERT INTO mix SELECT i, i % 5, i % 50 FROM generate_series(1, 5000) i;
-CREATE INDEX mix_v1 ON mix USING sift_col (g, n, id);
+CREATE INDEX mix_f1 ON mix USING sift_col (g, n, id);
 SET sift.test_create_format1 = off;
-CREATE INDEX mix_v2 ON mix USING sift_col (g, n, id);
-SELECT sift._test_index_format('mix_v1') AS v1_format, sift._test_index_format('mix_v2') AS v2_format;
+CREATE INDEX mix_f2 ON mix USING sift_col (g, n, id);
+SELECT sift._test_index_format('mix_f1') AS f1_format, sift._test_index_format('mix_f2') AS f2_format;
 SELECT same(q) FROM unnest(ARRAY[
 	'SELECT g, count(*), sum(n) FROM mix GROUP BY g',
 	'SELECT g, count(*) FROM mix WHERE n > 20 GROUP BY ROLLUP (g)'
 ]) q;
-DROP INDEX mix_v2;
+DROP INDEX mix_f2;
 SELECT same('SELECT g, count(*), sum(n) FROM mix GROUP BY g');
 
 -- 10. A join of the facts with the pairs of a scope of the index (src/agg/scope/plan.c): the cube of the scope key, read from the summary of the index without a row of the facts, when

@@ -14,18 +14,18 @@
 #include "col/dictshm/dictshm.h"
 #include "col/dsmreg.h"
 #include "col/leafshm.h"
-#include "col/v1/point.h"
+#include "col/f1/point.h"
 #include "col/hll.h"
 #include "col/kll.h"
-#include "col/v1/colspool.h"
-#include "col/v1/gorder/gorder.h"
-#include "col/v1/setsum.h"
-#include "col/v1/seg/seg.h"
+#include "col/f1/colspool.h"
+#include "col/f1/gorder/gorder.h"
+#include "col/f1/setsum.h"
+#include "col/f1/seg/seg.h"
 #include "col/api/ident.h"
-#include "col/v1/am.h"
-#include "col/v1/build.h"
+#include "col/f1/am.h"
+#include "col/f1/build.h"
 #include "col/am/int.h"
-#include "col/v1/conn/conn.h"
+#include "col/f1/conn/conn.h"
 #include "col/scope/scope.h"
 #include "core/f2/io_stream.h"
 #include "core/f1/lane.h"
@@ -36,7 +36,7 @@ int			sift_col_unit_rows = 0;
 
 /*
  * col/am/am.c - the sift_col index access method: handler, options, the per-relation leaf list, tuple to row conversion and
- * aminsert. The build is in col/v1/build/build.c, VACUUM and maintenance in col/v1/maint/maint.c, the read side in col/v1/scan/scan.c.
+ * aminsert. The build is in col/f1/build/build.c, VACUUM and maintenance in col/f1/maint/maint.c, the read side in col/f1/scan/scan.c.
  */
 
 static relopt_kind col_relopt_kind;
@@ -184,7 +184,7 @@ skip_index_syntax(const char *value)
 
 SYNTAX_VALIDATOR(skip_index, skip_index_syntax(value))
 
-/* 'fk -> parent(key)', or empty or off: the names are resolved where the connection is made (col/v1/conn/decl.c) */
+/* 'fk -> parent(key)', or empty or off: the names are resolved where the connection is made (col/f1/conn/decl.c) */
 static const char *
 connect_syntax(const char *value)
 {

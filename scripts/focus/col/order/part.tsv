@@ -1,1 +1,1 @@
-col/order/part	src/bm25/planner/planner.c:carry_parent_scores src/bm25/planner/planner.c:check_partition_scores src/col/v1/amscan/ordpath.c:sift_col_ordered_whole
+col/order/part	src/bm25/planner/planner.c:carry_parent_scores src/bm25/planner/planner.c:check_partition_scores src/col/f1/amscan/ordpath.c:sift_col_ordered_whole

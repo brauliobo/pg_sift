@@ -192,12 +192,12 @@ typedef struct SiftColOptions
 	int			count_columns;	/* offset of the "count_columns" string, 0 = none */
 	int			point_tid_columns;	/* offset of the "point_tid_columns" string, 0 = none */
 	int			track_changes;		/* offset of the "track_changes" string (the column that identifies a row: the index replaces the older entries of a row when it is updated), 0 = off */
-	int			connect;		/* offset of the "connect" string (the parent index this one is connected to, col/v1/conn/conn.h), 0 = none */
+	int			connect;		/* offset of the "connect" string (the parent index this one is connected to, col/f1/conn/conn.h), 0 = none */
 	int			scope;			/* offset of the "scope" string (the derived keys of the index, col/scope/scope.h), 0 = none */
 	int			projection;		/* offset of the "projection" string (the named projections the index holds or serves, sift.projection_index), 0 = none */
 	int			array_lengths;	/* SIFT_COL_ARRLEN_*: the arrays of the index keep their cardinality and array_length(x, 1) as two integer lanes */
 	int			dict_lookup;	/* SIFT_COL_DICT_*: which dictionaries of many strings are stored with the order of their strings, to be searched in place (column format minor 14) */
-	int			order_layout;	/* offset of the "order_layout" string (the layout of the global orders, col/v1/gorder/gorder.h), 0 = auto */
+	int			order_layout;	/* offset of the "order_layout" string (the layout of the global orders, col/f1/gorder/gorder.h), 0 = auto */
 	int			order_array_group;	/* offset of the "order_array_group" string (the column the global orders are grouped by), 0 = none */
 	int			order_array_columns;	/* offset of the "order_array_columns" string, 0 = none */
 	int			key_order;		/* offset of the "key_order" string, 0 = none */
@@ -217,7 +217,7 @@ typedef struct SiftColOptions
 	bool		cluster_advice;	/* sift.cluster_advice() may recommend an order for the table (advice only, not part of the format) */
 } SiftColOptions;
 
-/* dead_rewrite_pct 0, the default: a lone segment is rewritten once the scans of the rows of its dirty units cost more than the rewrite (rewrite_pays in col/v1/maint/maint.c) */
+/* dead_rewrite_pct 0, the default: a lone segment is rewritten once the scans of the rows of its dirty units cost more than the rewrite (rewrite_pays in col/f1/maint/maint.c) */
 #define SIFT_COL_DEAD_AUTO	0
 /* Instructions a scan pays for each dead row of a unit (the unit answers net of them), for each row of a unit more than a tenth dead, and the scans expected between two VACUUMs */
 #define SIFT_COL_DEAD_ROW	700
@@ -253,25 +253,25 @@ extern void sift_col_warn_f2_build_relopts(Relation heap, Relation index);
 extern const char *sift_col_options_return_columns(Relation index);	/* "" when none */
 
 extern PGDLLEXPORT Datum sift_col_handler(PG_FUNCTION_ARGS);
-extern PGDLLEXPORT Datum sift_col_v1_index_info(PG_FUNCTION_ARGS);	/* (index regclass): rows, segments, bytes, units, simd level name, ... */
-extern PGDLLEXPORT Datum sift_col_v1_extents(PG_FUNCTION_ARGS);	/* (index regclass): where every run of blocks of the file lies */
-extern PGDLLEXPORT Datum sift_col_v1_shrink_history(PG_FUNCTION_ARGS);	/* (index regclass): why the last cut left free blocks, and when the file was last cut */
-extern PGDLLEXPORT Datum sift_col_v1_space(PG_FUNCTION_ARGS);	/* (index regclass): the free space of the file and what the shrink still has to move */
-extern PGDLLEXPORT Datum sift_col_v1_segments(PG_FUNCTION_ARGS);
-extern PGDLLEXPORT Datum sift_col_v1_leaves(PG_FUNCTION_ARGS);
-extern PGDLLEXPORT Datum sift_col_v1_sections(PG_FUNCTION_ARGS);
+extern PGDLLEXPORT Datum sift_col_f1_index_info(PG_FUNCTION_ARGS);	/* (index regclass): rows, segments, bytes, units, simd level name, ... */
+extern PGDLLEXPORT Datum sift_col_f1_extents(PG_FUNCTION_ARGS);	/* (index regclass): where every run of blocks of the file lies */
+extern PGDLLEXPORT Datum sift_col_f1_shrink_history(PG_FUNCTION_ARGS);	/* (index regclass): why the last cut left free blocks, and when the file was last cut */
+extern PGDLLEXPORT Datum sift_col_f1_space(PG_FUNCTION_ARGS);	/* (index regclass): the free space of the file and what the shrink still has to move */
+extern PGDLLEXPORT Datum sift_col_f1_segments(PG_FUNCTION_ARGS);
+extern PGDLLEXPORT Datum sift_col_f1_leaves(PG_FUNCTION_ARGS);
+extern PGDLLEXPORT Datum sift_col_f1_sections(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_verify(PG_FUNCTION_ARGS);
-extern Datum sift_col_v1_verify(PG_FUNCTION_ARGS);
+extern Datum sift_col_f1_verify(PG_FUNCTION_ARGS);
 struct SiftCheck;
-extern void sift_col_v1_check(struct SiftCheck *ck, Oid indexoid, bool heapallindexed);
-extern Datum sift_col_v1_tracking(PG_FUNCTION_ARGS);
-extern Datum sift_col_v1_refresh(PG_FUNCTION_ARGS);
+extern void sift_col_f1_check(struct SiftCheck *ck, Oid indexoid, bool heapallindexed);
+extern Datum sift_col_f1_tracking(PG_FUNCTION_ARGS);
+extern Datum sift_col_f1_refresh(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_repair(PG_FUNCTION_ARGS);	/* (index regclass, dry_run bool): the segments whose liveness pages it restored */
 extern PGDLLEXPORT Datum sift_col_promote(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_merge(PG_FUNCTION_ARGS);
-extern PGDLLEXPORT Datum sift_col_v1_maintain(PG_FUNCTION_ARGS);
-extern PGDLLEXPORT Datum sift_col_v1_maintenance_due(PG_FUNCTION_ARGS);
-extern PGDLLEXPORT Datum sift_col_v1_maintenance_status(PG_FUNCTION_ARGS);
+extern PGDLLEXPORT Datum sift_col_f1_maintain(PG_FUNCTION_ARGS);
+extern PGDLLEXPORT Datum sift_col_f1_maintenance_due(PG_FUNCTION_ARGS);
+extern PGDLLEXPORT Datum sift_col_f1_maintenance_status(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_suggest_paths(PG_FUNCTION_ARGS);
 
 #endif							/* SIFT_COL_PG_H */

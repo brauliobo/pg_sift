@@ -36,7 +36,7 @@ BEGIN
 		END LOOP;
 	END LOOP;
 END $$;
-VACUUM (FREEZE) p_v1, p_v2, p_v3, p_v4, c_v11, c_v12, c_v13, c_v21, c_v22, c_v23, c_v31, c_v32, c_v33, c_v41, c_v42, c_v43;
+VACUUM (FREEZE) p_f1, p_v2, p_v3, p_v4, c_v11, c_v12, c_v13, c_v21, c_v22, c_v23, c_v31, c_v32, c_v33, c_v41, c_v42, c_v43;
 
 -- @p and @c are the referenced and the referencing table of a pair
 CREATE TABLE fk_stmt (n serial, label text, stmt text);

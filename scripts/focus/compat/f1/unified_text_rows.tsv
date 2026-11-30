@@ -1,0 +1,1 @@
+compat/f1/unified_text_rows	src/agg/plan/topn_rows.c:rows_served src/col/f1_engine/store_ops_order.c:order_scan_rows src/col/f1_engine/store_ops_order.c:rows_emit src/col/f1_engine/store_ops_order.c:rows_open

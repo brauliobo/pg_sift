@@ -290,7 +290,7 @@ sql	agg/join/table_parity.sql	1	predates the budget of test/README.md
 sql	bm25/kernels/simd.sql	1	predates the budget of test/README.md
 sql	agg/kll/quantiles.sql	1	predates the budget of test/README.md
 sql	maint/merge_stream.sql	1	predates the budget of test/README.md
-sql	col/v1/cic_wide_wbuf.sql	2	predates the budget of test/README.md
+sql	col/f1/cic_wide_wbuf.sql	2	predates the budget of test/README.md
 sql	bm25/parallel/build.sql	1	predates the budget of test/README.md
 sql	agg/part/parity.sql	1	predates the budget of test/README.md
 sql	col/proj/tail_reclaim.sql	1	predates the budget of test/README.md

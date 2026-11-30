@@ -17,7 +17,7 @@
 
 /*
  * The legs of a scope (the relations, columns, btrees and predicates its pairs come from) are what the catalogs say, 25,000 instructions for each plan of a statement that reads the
- * scope. They are kept for the catalog state they were found at (SharedInvalidMessageCounter, as in col/v1/track/track.c) and not at all in a transaction with an xid, whose own DDL is not counted
+ * scope. They are kept for the catalog state they were found at (SharedInvalidMessageCounter, as in col/f1/track/track.c) and not at all in a transaction with an xid, whose own DDL is not counted
  * before it commits; the predicates are copied out of the memo, which the caller may keep.
  */
 #define LEGS_MEMO_N 4

@@ -24,7 +24,7 @@
 
 
 #include "col/col.h"
-#include "col/v1/enc/enc.h"
+#include "col/f1/enc/enc.h"
 #include "col/codec/codec.h"
 #include "shim.h"
 #include "core/testrng.h"

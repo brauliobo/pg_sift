@@ -88,7 +88,7 @@ colwide() { "$OUT/colwide/test" "${FZ_COLWIDE_N:-$SCALE}"; }
 # the quantized keys of a compact chunk: every decoder level against the scalar one, on sound and damaged blobs
 gquant() { "$OUT/gquant/test" "${FZ_GQUANT_N:-$SCALE}"; }
 
-# the header-only structures (core/u64set.h, table/f2/lock/touched.c, table/v1/keyidx.h) against the scans they replace, under ASan and UBSan (test/bench_on)
+# the header-only structures (core/u64set.h, table/f2/lock/touched.c, table/f1/keyidx.h) against the scans they replace, under ASan and UBSan (test/bench_on)
 bench_on() { "$REPO/test/bench_on/run.sh"; }
 
 analyze() { "$OUT/analyze-$HARNESS_KEY" fuzz "${FZ_ANALYZE_ITERS:-$((20000 * SCALE))}" "$SEED"; }

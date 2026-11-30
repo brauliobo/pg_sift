@@ -23,7 +23,7 @@
 #include "core/parbuild.h"
 #include "col/am.h"
 #include "table/f2/tbl.h"
-#include "table/v1/table.h"
+#include "table/f1/table.h"
 
 void
 sift_handler_test_gucs(void)

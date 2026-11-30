@@ -50,7 +50,7 @@ typedef enum SiftColStore
 #define SIFT_COLD_NOIMAGE	0x0008	/* the image of an array that keeps its lengths is not stored: the head is NULL in every row (and lossy), the lanes and the elements hold the array; set in the index definition (option array_images) */
 #define SIFT_COLD_SHAPE		0x0004	/* a range or network head and its lanes: told from the lengths of an array, which has as many VARLENA lanes */
 #define SIFT_COLD_NET		0x0010	/* with SIFT_COLD_SHAPE: the head of a network (inet, cidr): the node of its block and the host bits inside it, a range has the start and the end */
-#define SIFT_COLD_FOUND	0x0020	/* the flag of a connection (col/v1/conn/conn.h, leaf "<fk>#found"): the parent row of the key was found; not a column of the table, its attno is the attribute that holds the key */
+#define SIFT_COLD_FOUND	0x0020	/* the flag of a connection (col/f1/conn/conn.h, leaf "<fk>#found"): the parent row of the key was found; not a column of the table, its attno is the attribute that holds the key */
 #define SIFT_COLD_SCOPE	0x0040	/* the derived key of a scope (col/scope/scope.h, leaf "<key_name>#scope"): the scope key of the row through its scope relation, an int8; NULL in every row an entity segment or the write buffer holds, filled in the scope segments; not a column of the table, its attno is the attribute that holds the member key */
 #define SIFT_COLD_CODED	0x0080	/* with SIFT_COLD_SCOPE: the scope key or the member of the scope is a text, varchar or uuid column (col/scope/keys.c): column format minor 50. A key's leaf holds its code in the value store of the key column of the scope relation, not the key */
 #define SIFT_COLD_DERIVED	(SIFT_COLD_FOUND | SIFT_COLD_SCOPE)	/* a leaf no column of the table holds: the writer of a segment fills it from another table */
@@ -184,7 +184,7 @@ sift_col_def_shape_start(const SiftColDef *defs, int i)
 	return defs[i].lane == 1 && sift_col_def_shape(&defs[i - 1]) != 0;
 }
 
-/* a leaf whose value the column engine tests on its stored lanes or image (numeric, money, interval: col/v1/widescan.c; an image: its equality and IN, for the types the query side names) */
+/* a leaf whose value the column engine tests on its stored lanes or image (numeric, money, interval: col/f1/widescan.c; an image: its equality and IN, for the types the query side names) */
 static inline bool
 sift_col_def_lane_tested(const SiftColDef *d)
 {

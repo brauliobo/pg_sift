@@ -153,7 +153,7 @@ CREATE FUNCTION sift._test_kern_bm25(tf int4, dl int4, k1 float4, b float4, avgd
 CREATE FUNCTION sift._test_kern_bound(tf int4, dl int4, k1 float4, b float4, avgdl float4) RETURNS int4
 	AS 'MODULE_PATHNAME', 'sift_test_kern_bound' LANGUAGE C STRICT;
 
--- Column kernels (src/col/v1/kern/test.c): a digest of all kernel outputs on random inputs, per SIMD level and through sift.simd.
+-- Column kernels (src/col/f1/kern/test.c): a digest of all kernel outputs on random inputs, per SIMD level and through sift.simd.
 CREATE FUNCTION sift._test_col_kernels(level int4, seed int4) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_col_kernels' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_col_kernels_active(seed int4) RETURNS int8
@@ -254,20 +254,20 @@ CREATE FUNCTION sift._test_cache_stress(on_ bool) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_cache_stress' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_cache_register_dummies(n int4) RETURNS int4
 	AS 'MODULE_PATHNAME', 'sift_test_cache_register_dummies' LANGUAGE C STRICT;
--- a unit buffer that cannot be made leaves nothing for the next segment (src/col/v1/test/alloc.c): true when the next segment reads and writes its whole buffer
+-- a unit buffer that cannot be made leaves nothing for the next segment (src/col/f1/test/alloc.c): true when the next segment reads and writes its whole buffer
 CREATE FUNCTION sift._test_unit_room_failure() RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_unit_room_failure' LANGUAGE C STRICT;
 
 -- n log lines, each reported under the error context of an index (test/mem/slope.tsv leak_errctx_report): the memory they leave in the backend
 CREATE FUNCTION sift._test_errctx_report(rel regclass, n int) RETURNS void
 	AS 'MODULE_PATHNAME', 'sift_test_errctx_report' LANGUAGE C STRICT;
--- n questions whether an index tracks a key, asked in a context of their own (src/col/v1/test/alloc.c): the bytes that context holds, exact
+-- n questions whether an index tracks a key, asked in a context of their own (src/col/f1/test/alloc.c): the bytes that context holds, exact
 CREATE FUNCTION sift._test_row_key_bytes(idx regclass, n int) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_row_key_bytes' LANGUAGE C STRICT;
--- n syntax checks of the value of an option (preagg, rollup_leaves, calendar_columns), asked in a context of their own (src/col/v1/test/alloc.c): the bytes that context holds, exact
+-- n syntax checks of the value of an option (preagg, rollup_leaves, calendar_columns), asked in a context of their own (src/col/f1/test/alloc.c): the bytes that context holds, exact
 CREATE FUNCTION sift._test_option_syntax_bytes(option text, opt text, n int) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_option_syntax_bytes' LANGUAGE C STRICT;
--- whether sift_col_bits_any reads past the words of a vector of n bits (src/col/v1/test/alloc.c): true when it found a bit in the set words that follow
+-- whether sift_col_bits_any reads past the words of a vector of n bits (src/col/f1/test/alloc.c): true when it found a bit in the set words that follow
 CREATE FUNCTION sift._test_bits_any_bounds(n int) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_bits_any_bounds' LANGUAGE C STRICT;
 -- Memory trackers (src/core/memtrack.h): the trackers this backend ran and the most memory each held at a measurement; reset clears the marks.
@@ -286,7 +286,7 @@ CREATE FUNCTION sift._test_read_stats(reset bool DEFAULT false, OUT key text, OU
 CREATE FUNCTION sift._test_bridge_search(idx regclass, q text, tids tid[], k int8, budget_kb int4, OUT ctid tid, OUT score float4) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_bridge_search' LANGUAGE C STRICT;
 
--- Column engine L1 (src/col/v1/enc/test.c): random batches, chunks, zones and predicates against a naive evaluation of the same rows.
+-- Column engine L1 (src/col/f1/enc/test.c): random batches, chunks, zones and predicates against a naive evaluation of the same rows.
 -- checks: how many comparisons ran; failures: how many differed (the first few are reported as warnings); encodings: bit mask of the
 -- chunk encodings written (CONST, PACK of up to 7 / 9..15 / 17..31 bits, FOR 8, 16, 32, 64; bit 8: a text leaf of 16-bit codes; bit 9: a blob of the chunk codec), 767 when all were seen.
 CREATE FUNCTION sift._test_col_enc_roundtrip(seed int4, nrows int4, rounds int4 DEFAULT 4, OUT checks int8, OUT failures int8, OUT encodings int8) RETURNS record
@@ -296,7 +296,7 @@ CREATE FUNCTION sift._test_col_enc_roundtrip(seed int4, nrows int4, rounds int4 
 CREATE FUNCTION sift._test_col_enc_sizes(OUT shape text, OUT rows int8, OUT bytes int8, OUT bytes_per_row float8) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_col_enc_sizes' LANGUAGE C STRICT;
 
--- Write buffer lanes of the column engine (src/col/v1/wbuf_test.c), on an index of the BM25 access method created on an empty table.
+-- Write buffer lanes of the column engine (src/col/f1/wbuf_test.c), on an index of the BM25 access method created on an empty table.
 -- Rows are generated from (seed, id) over a schema of orders with line items; prepare gives the index that schema's hash
 -- (xor hash_xor: a stale definition), limit sets the write buffer limit in kB.
 CREATE FUNCTION sift._test_col_wbuf_prepare(index regclass, hash_xor int4 DEFAULT 0, key_leaf int4 DEFAULT -1, small_rows bool DEFAULT false) RETURNS int8
@@ -353,7 +353,7 @@ CREATE FUNCTION sift._test_col_wbuf_segments(index regclass, OUT gen int8, OUT k
 CREATE FUNCTION sift._test_col_wbuf_reads(index regclass, OUT decoded int8, OUT nrows int8, OUT due bool) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_col_wbuf_reads' LANGUAGE C STRICT;
 
--- the write buffer arena (src/col/v1/wbuf/arena.c): the slots that can be taken, and a collection of the ones that are free
+-- the write buffer arena (src/col/f1/wbuf/arena.c): the slots that can be taken, and a collection of the ones that are free
 CREATE FUNCTION sift._test_arena_slots(n int4) RETURNS void
 	AS 'MODULE_PATHNAME', 'sift_test_arena_slots' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_arena_gc() RETURNS void
@@ -390,7 +390,7 @@ CREATE FUNCTION sift._test_part_lock_blkno(part int4) RETURNS int8 AS 'MODULE_PA
 CREATE FUNCTION sift._test_wbuf_reads(index regclass, OUT walked int8, OUT ndocs int8, OUT due bool, OUT format int4) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_wbuf_reads' LANGUAGE C STRICT;
 
--- Column source (src/col/v1/test/core.c). preds: "leaf:op:v1|v2;..." (eq ne lt le gt ge in notin null notnull prefix); "gN:leaf:op:v" is a
+-- Column source (src/col/f1/test/core.c). preds: "leaf:op:v1|v2;..." (eq ne lt le gt ge in notin null notnull prefix); "gN:leaf:op:v" is a
 -- same-element predicate of group N ("gN!" none of the elements). flags: 1 skip the write buffers, 2 skip the visibility check.
 CREATE FUNCTION sift._test_col_tids(index regclass, preds text DEFAULT '', flags int4 DEFAULT 0, OUT tid tid, OUT sb int4) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_col_tids' LANGUAGE C STRICT;
@@ -408,11 +408,11 @@ CREATE FUNCTION sift._test_col_types(index regclass, leaf int4, tagmask int4, de
 	AS 'MODULE_PATHNAME', 'sift_test_col_types' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_col_formats(index regclass, OUT gen int8, OUT format int4, OUT lstats bool, OUT roots bool) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_col_formats' LANGUAGE C STRICT;
--- the ranges of the stream that the mirror of each segment keeps, and its bytes (src/col/v1/seg/mirror.c); a byte of the stream read as itself xor a mask
--- the units, rows and range of the first key leaf of every segment cut by a key (src/col/v1/test/core.c)
+-- the ranges of the stream that the mirror of each segment keeps, and its bytes (src/col/f1/seg/mirror.c); a byte of the stream read as itself xor a mask
+-- the units, rows and range of the first key leaf of every segment cut by a key (src/col/f1/test/core.c)
 CREATE FUNCTION sift._test_col_segment_keys(index regclass, OUT gen int8, OUT units int4, OUT rows int8, OUT lo int8, OUT hi int8) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_col_segment_keys' LANGUAGE C STRICT;
--- the cut of every immutable segment: by a key (bykey) or by TID range (bytid), and the leaves it records (an empty array: none), src/col/v1/test/core.c
+-- the cut of every immutable segment: by a key (bykey) or by TID range (bytid), and the leaves it records (an empty array: none), src/col/f1/test/core.c
 CREATE FUNCTION sift._test_col_adopt(index regclass) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_col_adopt' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_col_part_damage(index regclass, k int4, how text) RETURNS void
@@ -426,10 +426,10 @@ CREATE FUNCTION sift._test_col_part_shift(index regclass, k int4) RETURNS void
 	AS 'MODULE_PATHNAME', 'sift_test_col_part_shift' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_col_cuts(index regclass, OUT gen int8, OUT bykey bool, OUT bytid bool, OUT cut int4[]) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_col_cuts' LANGUAGE C STRICT;
--- the segments of unrecorded cut that merges of this backend have checked unit by unit (src/col/v1/order/order.c)
+-- the segments of unrecorded cut that merges of this backend have checked unit by unit (src/col/f1/order/order.c)
 CREATE FUNCTION sift._test_col_cut_probes() RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_col_cut_probes' LANGUAGE C STRICT;
--- the rows the merges of this backend sorted by a sort that spills (the rows of an input that did not fit maintenance_work_mem), and the kB of temporary files it used (src/col/v1/order/sort.c)
+-- the rows the merges of this backend sorted by a sort that spills (the rows of an input that did not fit maintenance_work_mem), and the kB of temporary files it used (src/col/f1/order/sort.c)
 CREATE FUNCTION sift._test_col_cut_sort_rows() RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_col_cut_sort_rows' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_col_cut_sort_disk_kb() RETURNS int8
@@ -480,7 +480,7 @@ CREATE FUNCTION sift._test_col_set_damage(index regclass, units int4, OUT blobs 
 										  OUT cut_accepted int8, OUT named int8, OUT named_accepted int8, OUT damaged int8, OUT accepted int8, OUT missed int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_col_set_damage' LANGUAGE C STRICT;
 
--- the bytes of the key presence summary of an array of keys when it fits a budget, -1 when it does not (src/col/v1/test/set_damage.c)
+-- the bytes of the key presence summary of an array of keys when it fits a budget, -1 when it does not (src/col/f1/test/set_damage.c)
 CREATE FUNCTION sift._test_col_set_budget(keys int8[], max_bytes int4) RETURNS int4
 	AS 'MODULE_PATHNAME', 'sift_test_col_set_budget' LANGUAGE C STRICT;
 
@@ -542,36 +542,36 @@ CREATE FUNCTION sift._test_cc_equiv(seed int8, iters int4) RETURNS int8
 CREATE FUNCTION sift._test_cc_corrupt(seed int8, iters int4, OUT raised int8, OUT decoded int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_cc_corrupt' LANGUAGE C STRICT;
 
--- Table module (src/table/v1/load/refusal.c): why the bulk load of a sift_table keeps the write buffers (NULL: it qualifies)
+-- Table module (src/table/f1/load/refusal.c): why the bulk load of a sift_table keeps the write buffers (NULL: it qualifies)
 CREATE FUNCTION sift._test_tbl_bulk_refusal(tbl regclass) RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_test_tbl_bulk_refusal' LANGUAGE C;
 
--- Table module (src/table/v1/funcs.c): takes the maintenance lock of a sift_table until the transaction ends
+-- Table module (src/table/f1/funcs.c): takes the maintenance lock of a sift_table until the transaction ends
 CREATE FUNCTION sift._test_tbl_hold_maint(tbl regclass) RETURNS void
 	AS 'MODULE_PATHNAME', 'sift_test_tbl_hold_maint' LANGUAGE C STRICT;
 
--- Table module (src/table/v1/funcs_test.c): closes the write buffer of a sift_table and promotes the sealed ones, for a session that holds the maintenance lock
+-- Table module (src/table/f1/funcs_test.c): closes the write buffer of a sift_table and promotes the sealed ones, for a session that holds the maintenance lock
 CREATE FUNCTION sift._test_tbl_promote_held(tbl regclass) RETURNS void
 	AS 'MODULE_PATHNAME', 'sift_test_tbl_promote_held' LANGUAGE C STRICT;
 
--- Table module (src/table/v1/funcs.c): the cube blob of the first units of a sift_table decoded as stored, cut and damaged (as _test_col_cube_damage); with_calendar: blobs with a calendar dim
+-- Table module (src/table/f1/funcs.c): the cube blob of the first units of a sift_table decoded as stored, cut and damaged (as _test_col_cube_damage); with_calendar: blobs with a calendar dim
 CREATE FUNCTION sift._test_tbl_cube_damage(tbl regclass, units int4, OUT blobs int8, OUT intact int8, OUT with_calendar int8, OUT cut int8, OUT cut_accepted int8,
 										   OUT damaged int8, OUT accepted int8, OUT unsound int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_tbl_cube_damage' LANGUAGE C STRICT;
 
--- Table module (src/table/v1/funcs.c): the calendar dims of the cubes of the column segments of a sift_table, by the grain of their cells; no_cal: cubes that hold none
+-- Table module (src/table/f1/funcs.c): the calendar dims of the cubes of the column segments of a sift_table, by the grain of their cells; no_cal: cubes that hold none
 CREATE FUNCTION sift._test_tbl_cal_grains(tbl regclass, OUT days int8, OUT months int8, OUT years int8, OUT no_cal int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_tbl_cal_grains' LANGUAGE C STRICT;
 
--- Table module (src/table/v1/funcs.c): the bytes of the pre-aggregates of the column segments of a sift_table
+-- Table module (src/table/f1/funcs.c): the bytes of the pre-aggregates of the column segments of a sift_table
 CREATE FUNCTION sift._test_tbl_preagg_bytes(tbl regclass) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_tbl_preagg_bytes' LANGUAGE C STRICT;
 
--- Table module (src/table/v1/verify.c): sift.table_verify under its old test name
+-- Table module (src/table/f1/verify.c): sift.table_verify under its old test name
 CREATE FUNCTION sift._test_tbl_verify(tbl regclass) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_table_verify' LANGUAGE C STRICT;
 
--- Table module (src/table/v1/funcs.c): the column groups of a sift_table that still carry their writer (rows that are not final)
+-- Table module (src/table/f1/funcs.c): the column groups of a sift_table that still carry their writer (rows that are not final)
 CREATE FUNCTION sift._test_tbl_tagged(tbl regclass) RETURNS int4
 	AS 'MODULE_PATHNAME', 'sift_test_tbl_tagged' LANGUAGE C STRICT;
 
@@ -647,7 +647,7 @@ CREATE FUNCTION sift._test_syn_lexize(internal, internal, internal, internal) RE
 	AS 'MODULE_PATHNAME', 'sift_test_syn_lexize' LANGUAGE C STRICT;
 CREATE TEXT SEARCH TEMPLATE sift._test_syn (INIT = sift._test_syn_init, LEXIZE = sift._test_syn_lexize);
 
--- the tombstone log of a heap column index (col/v1/tomblog.c): add the segment, append an entry for a heap address by the current transaction, and list the entries in log order
+-- the tombstone log of a heap column index (col/f1/tomblog.c): add the segment, append an entry for a heap address by the current transaction, and list the entries in log order
 CREATE FUNCTION sift._test_col_fold_marks(index regclass) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_col_fold_marks' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_col_relocate(index regclass, recut int4[] DEFAULT '{}') RETURNS bool
@@ -669,7 +669,7 @@ CREATE FUNCTION sift._test_col_log_records(index regclass, OUT xid xid, OUT cid 
 CREATE FUNCTION sift._test_col_log_format(index regclass) RETURNS int4
 	AS 'MODULE_PATHNAME', 'sift_test_col_log_format' LANGUAGE C STRICT;
 
--- the key journal of a connected parent index (col/v1/conn/conn.c): make it, take the stamp of a derivation, ask for the keys changed since a stamp, read the generation
+-- the key journal of a connected parent index (col/f1/conn/conn.c): make it, take the stamp of a derivation, ask for the keys changed since a stamp, read the generation
 CREATE FUNCTION sift._test_conn_enable(index regclass) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_conn_enable' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_conn_connect(child regclass, parent regclass) RETURNS void
@@ -689,7 +689,7 @@ CREATE FUNCTION sift._test_conn_gen(index regclass, OUT lineage int8, OUT record
 CREATE FUNCTION sift._test_member_hash(member anyelement) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_member_hash' LANGUAGE C STRICT;
 
--- the scope entries (ordinal in fks, scope key) of the member keys of fks, by the fill of a scope index (col/v1/scope/fill.c): rel is the scope relation, btree its unique index on (member, key)
+-- the scope entries (ordinal in fks, scope key) of the member keys of fks, by the fill of a scope index (col/f1/scope/fill.c): rel is the scope relation, btree its unique index on (member, key)
 CREATE FUNCTION sift._test_scope_expand(rel regclass, btree regclass, member text, key text, fks int8[], OUT ordinal int4, OUT key int8) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_scope_expand' LANGUAGE C STRICT;
 
@@ -750,7 +750,7 @@ CREATE FUNCTION sift._test_col_log_cache(OUT entries int8, OUT bytes int8) RETUR
 CREATE FUNCTION sift._test_col_log_hidden(reset bool DEFAULT false) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_col_log_hidden' LANGUAGE C STRICT;
 
--- the xid stamp of a segment (col/v1/xstamp.c): the stamp of rows whose latest inserter is top, of which those in open had not finished, and the union of two stamps; next:base:open (hex)
+-- the xid stamp of a segment (col/f1/xstamp.c): the stamp of rows whose latest inserter is top, of which those in open had not finished, and the union of two stamps; next:base:open (hex)
 CREATE FUNCTION sift._test_xstamp_pack(top int8, open int8[]) RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_test_xstamp_pack' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_xstamp_union(a text, b text) RETURNS text
@@ -805,7 +805,7 @@ CREATE FUNCTION sift._test_tomb_header(rel regclass, legacy bool DEFAULT false, 
 CREATE FUNCTION sift._test_log_chan(idx regclass, flags int8 DEFAULT NULL, base_xid xid DEFAULT NULL, other_triggers bool DEFAULT NULL, OUT cur_flags int8, OUT cur_base_xid xid) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_log_chan' LANGUAGE C;
 
--- The participants the weighted choice gives a parallel CREATE INDEX of a sift_col index (src/col/v1/build_par.c): rows, columns, whether the index has a point directory, the most the server allows.
+-- The participants the weighted choice gives a parallel CREATE INDEX of a sift_col index (src/col/f1/build_par.c): rows, columns, whether the index has a point directory, the most the server allows.
 CREATE FUNCTION sift._test_par_participants(rows int8, cols int, point_dir bool, maxp int) RETURNS int
 	AS 'MODULE_PATHNAME', 'sift_test_par_participants' LANGUAGE C STRICT;
 
@@ -825,7 +825,7 @@ CREATE FUNCTION sift._test_col_scope_floor(index regclass, OUT scope int4, OUT j
 CREATE FUNCTION sift._test_col_scope_unfill(index regclass) RETURNS void
 	AS 'MODULE_PATHNAME', 'sift_test_col_scope_unfill' LANGUAGE C STRICT;
 
--- Scope index (src/col/v1/test/scope.c): the marker of a scope read. A scan of the index takes it as its scope conjunct (agg/plan_scope.c); a statement the scan does not
+-- Scope index (src/col/f1/test/scope.c): the marker of a scope read. A scan of the index takes it as its scope conjunct (agg/plan_scope.c); a statement the scan does not
 -- take evaluates it as written: true when the scope relation of the scope key_name of the index has the pair (fk, key) in the snapshot of the statement.
 CREATE FUNCTION sift.in_scope(index regclass, key_name text, fk anyelement, key int8) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_in_scope' LANGUAGE C STABLE PARALLEL SAFE;
@@ -866,7 +866,7 @@ CREATE FUNCTION sift._test_rss_peak_start() RETURNS bigint
 CREATE FUNCTION sift._test_rss_peak_stop() RETURNS bigint
 	AS 'MODULE_PATHNAME', 'sift_test_rss_peak_stop' LANGUAGE C;
 
--- src/col/v1/wbuf/arena.c: the shared arena of the write buffers of Format 1 (sift.col_arena_status() of 6.0 is the empty answer of a library without one)
+-- src/col/f1/wbuf/arena.c: the shared arena of the write buffers of Format 1 (sift.col_arena_status() of 6.0 is the empty answer of a library without one)
 CREATE FUNCTION sift._test_col_arena_status(OUT slots_in_use int4, OUT slots int4, OUT bytes_in_use int8, OUT rows_stored int8, OUT put_fallbacks int8,
 											OUT seals_forced int8, OUT rows_rebuilt int8, OUT segments int4, OUT bytes_taken int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_col_arena_status' LANGUAGE C STRICT STABLE;

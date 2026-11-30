@@ -436,7 +436,7 @@ def wait_stock(p, *subs):
 
 def verify_sql(idx):
     """the scope index against its pairs: sift.col_scope_verify on Format 1, sift.check (the public verification of every index and table) elsewhere"""
-    if FMT.v1_hooks:
+    if FMT.f1_hooks:
         return f"SELECT scope_key, problem, detail FROM sift.col_scope_verify({idx}, 50);"
     return f"SELECT segment, problem, detail FROM sift.check({idx}, true, 50);"
 
@@ -460,8 +460,8 @@ def run_seed(a, seed):
     root = Pg('admin', P, 'postgres', log, sift=False)
     for n in (P, B, R):
         Pg('admin', n, 'postgres', log, sift=False).run(f"DROP DATABASE IF EXISTS {db} WITH (FORCE); CREATE DATABASE {db};")
-    v1 = FMT.v1_hooks
-    setup = (FMT.set_sql([f'sift.test_scope_patch={patch}']) + (f" SET sift.test_col_segment_kb = {seg};" if seg and v1 else '') + (f" SET sift.test_col_unit_rows = {urows};" if urows and v1 else '')
+    f1 = FMT.f1_hooks
+    setup = (FMT.set_sql([f'sift.test_scope_patch={patch}']) + (f" SET sift.test_col_segment_kb = {seg};" if seg and f1 else '') + (f" SET sift.test_col_unit_rows = {urows};" if urows and f1 else '')
              + os.environ.get('SIFT_ORACLE_SET', ''))
     shell(f"echo 'seed {seed}: shape {shape.name} rows {rows} index options [{opts}] test_scope_patch {patch} segment_kb {seg} unit_rows {urows} late {late}' >> {out}/summary.txt")
     print(f'seed {seed}: shape {shape.name}, {rows} rows, options [{opts}], patch {patch}, segment_kb {seg}, unit_rows {urows}, late {late}', flush=True)

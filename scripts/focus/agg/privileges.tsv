@@ -1,1 +1,1 @@
-agg/privileges	src/bm25/planner/planner.c:carry_parent_scores src/bm25/planner/planner.c:check_partition_scores src/col/v1/scan/scan.c:sift_col_unpin
+agg/privileges	src/bm25/planner/planner.c:carry_parent_scores src/bm25/planner/planner.c:check_partition_scores src/col/f1/scan/scan.c:sift_col_unpin

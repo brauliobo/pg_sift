@@ -1,4 +1,4 @@
--- Where the rows of a CREATE INDEX or REINDEX of a sift_col index come from (col/v1/build/choose.c): the heap (with the key ranges' files for a key_cut index), the heap read in
+-- Where the rows of a CREATE INDEX or REINDEX of a sift_col index come from (col/f1/build/choose.c): the heap (with the key ranges' files for a key_cut index), the heap read in
 -- the order of a btree on the key, or the index a REINDEX replaces. Each path is priced and the cheapest taken; sift.col_build_source = heap takes the heap. Every path gives the
 -- same rows and the key in one unit; the path that reads a btree or the old index writes no temporary file, and the old index reads no block of the heap.
 -- sift.test_col_build_source_used says which path the last build took (0 the heap, 1 a btree, 2 the old index); the mutants plant a defect in the choice that a step must catch.

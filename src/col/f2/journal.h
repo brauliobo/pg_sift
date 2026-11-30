@@ -1,6 +1,6 @@
 /*
  * col/f2/journal.h - the key journal of a parent index of format major 2 (SIFT_PT_KEYJRNL = 46): the keys whose entry a transaction ended or whose table received a row, which tells a value
- * derived from the parent (the dimension map of a join) whether the parent still is what it was derived from (the rule of col/v1/conn/conn.h, whose verdicts and stamps this keeps).
+ * derived from the parent (the dimension map of a join) whether the parent still is what it was derived from (the rule of col/f1/conn/conn.h, whose verdicts and stamps this keeps).
  *
  * The metapage names a header page (jrnl_blk) that holds the lineage of the journal (the id of the file's journal: a rebuilt index has another), the first transaction id the records are
  * complete from (trim), the identities of the triggers that hear the table (witness) and the blocks of SIFT_KJ_SLOTS record pages. A record names a key (a CHG record: a version of the row of the

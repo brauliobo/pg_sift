@@ -5,7 +5,7 @@
 -- journal index; the first scope index of a relation starts the journal at the end of its build, so a REINDEX of the scope index follows its creation (it takes the stamps).
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
--- Format 1: the scope segments and their maintenance (col/v1/scope) are this format's; Format 2.0 keeps a scope summary (col/f2/scope_*)
+-- Format 1: the scope segments and their maintenance (col/f1/scope) are this format's; Format 2.0 keeps a scope summary (col/f2/scope_*)
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
 -- members in up to six keys on purpose: above the default limit of the multiplicity

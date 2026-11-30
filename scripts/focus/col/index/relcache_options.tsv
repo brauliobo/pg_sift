@@ -1,1 +1,1 @@
-col/index/relcache_options	src/col/v1/amscan/cost.c:probe_loops src/col/v1/build/choices.c:sift_col_index_choices
+col/index/relcache_options	src/col/f1/amscan/cost.c:probe_loops src/col/f1/build/choices.c:sift_col_index_choices

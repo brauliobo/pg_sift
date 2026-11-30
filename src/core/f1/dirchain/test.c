@@ -6,7 +6,7 @@
  * the chain and the free list are disjoint and inside the file.
  */
 #include "core/f1/store/test_int.h"
-#include "col/v1/order/bound.h"
+#include "col/f1/order/bound.h"
 #include "core/f1/dirpart.h"
 #include "core/f1/store/int.h"
 #include "nodes/bitmapset.h"

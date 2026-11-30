@@ -4,7 +4,7 @@
 # did not commit), the pending stamp that crash recovery and WAL replay give back as it was, and a hot standby whose snapshot is older than the commit that settled the stamp. Every
 # answer is compared with the same aggregate with the heap checking every page and with no sift plan at all. The primary runs with wal_consistency_checking = 'generic': crash recovery and the
 # standby compare every page they rebuild (the directory with the pending stamp, and the one that settles it) with the page the primary wrote.
-# Format 1 (col/v1/maint/promote.c, xstamp.h): a Format 2.0 index has no directory of segments to promote and no stamps.
+# Format 1 (col/f1/maint/promote.c, xstamp.h): a Format 2.0 index has no directory of segments to promote and no stamps.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 18

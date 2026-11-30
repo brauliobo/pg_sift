@@ -1,4 +1,4 @@
--- The entries of an order array that a segment writer cannot hold are written to temp files as sorted runs and merged back in order (col/v1/spool.c): the arrays of an index built with a run
+-- The entries of an order array that a segment writer cannot hold are written to temp files as sorted runs and merged back in order (col/f1/spool.c): the arrays of an index built with a run
 -- of a few entries are those of the build that holds them all, for every kind of leaf (integers with NULL rows, a time, a text under the C collation and under an ICU one, an array that
 -- keeps the ends only), and the runs are merged in passes of at most 64 files.
 CREATE EXTENSION pg_sift_test CASCADE;

@@ -1,10 +1,10 @@
--- The build of a scope index writes, besides the entity segments, scope segments (col/v1/build/scope.c): key-cut segments whose entries are the fact rows replicated once for each
+-- The build of a scope index writes, besides the entity segments, scope segments (col/f1/build/scope.c): key-cut segments whose entries are the fact rows replicated once for each
 -- scope key of their member, each unit holding the rows of one scope key or the whole runs of several small ones, never an address twice. The multiset of (address, scope key) of the scope segments is the join of the fact rows with the scope relation,
 -- for members in 0..6 keys, rows with a NULL or an unknown member, skewed members; the segments of the entities are as without the scope (rows counted once). Keys of a few rows
 -- The scope relation carries its journal index (a scope index needs it); the stamps are not looked at here.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
--- Format 1: the scope segments, their units and entries (col/v1/scope) are this format's; Format 2.0 keeps a scope summary (col/f2/scope_*)
+-- Format 1: the scope segments, their units and entries (col/f1/scope) are this format's; Format 2.0 keeps a scope summary (col/f2/scope_*)
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;

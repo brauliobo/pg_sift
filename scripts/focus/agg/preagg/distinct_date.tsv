@@ -1,1 +1,1 @@
-agg/preagg/distinct_date	src/col/v1/build/choices.c:add_from_caps src/col/v1/rollup.c:leaf_label
+agg/preagg/distinct_date	src/col/f1/build/choices.c:add_from_caps src/col/f1/rollup.c:leaf_label

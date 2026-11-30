@@ -4,7 +4,7 @@
 -- scope index of the relation starts the journal, so it is built twice (the REINDEX takes the stamps) and the builds after it are stamped.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
--- Format 1: the parallel build of the scope segments (col/v1/build) is this format's
+-- Format 1: the parallel build of the scope segments (col/f1/build) is this format's
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
 -- members in up to six keys on purpose: above the default limit of the multiplicity

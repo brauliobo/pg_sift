@@ -5,14 +5,14 @@
 #include "miscadmin.h"
 #include "storage/lmgr.h"
 
-#include "col/v1/seg/seg.h"
-#include "col/v1/wbuf.h"
+#include "col/f1/seg/seg.h"
+#include "col/f1/wbuf.h"
 #include "core/explain.h"
 #include "core/maint/int.h"
 #include "core/ops.h"
 #include "core/sql/inspect_ops.h"
 #include "core/f1/tomb/tomb.h"
-#include "table/v1/table.h"
+#include "table/f1/table.h"
 
 static bool
 table_maintenance_busy(Relation rel)
@@ -86,7 +86,7 @@ space_directory(const SiftApiRel *r, SiftApiSpace *s)
 
 /* a sift_table of Format 1: the segments of columns hold the rows, the free list the blocks nothing holds */
 static void
-space_table_v1(const SiftApiRel *r, SiftApiSpace *s)
+space_table_f1(const SiftApiRel *r, SiftApiSpace *s)
 {
 	SiftTblRel *st = sift_tbl_rel(r->rel);
 	SiftFreeStats fs = {0};
@@ -122,7 +122,7 @@ space_table_v1(const SiftApiRel *r, SiftApiSpace *s)
 
 /* The columns that every immutable segment of Format 1 has, read from the segment: sift_col index and sift_table alike */
 static void
-segment_v1(PartRow *row, const SiftSegEntry *e, SiftColSegment *seg)
+segment_f1(PartRow *row, const SiftSegEntry *e, SiftColSegment *seg)
 {
 	uint64		dead = e->ndocs - sift_cseg_live_rows(seg);
 
@@ -138,7 +138,7 @@ segment_v1(PartRow *row, const SiftSegEntry *e, SiftColSegment *seg)
 }
 
 static void
-parts_col_v1(PartRow *row, Relation rel)
+parts_col_f1(PartRow *row, Relation rel)
 {
 	SiftDirSnapshot *snap = sift_dir_read(rel);
 
@@ -151,7 +151,7 @@ parts_col_v1(PartRow *row, Relation rel)
 			SiftColSegment *seg = sift_cseg_open(rel, e, CurrentMemoryContext);
 
 			part_row_begin(row, "immutable");
-			segment_v1(row, e, seg);
+			segment_f1(row, e, seg);
 			sift_cseg_close(seg);
 		}
 		else if (e->kind == SIFT_SEG_TOMB)
@@ -177,7 +177,7 @@ parts_col_v1(PartRow *row, Relation rel)
 }
 
 static void
-parts_table_v1(PartRow *row, Relation rel)
+parts_table_f1(PartRow *row, Relation rel)
 {
 	SiftTblRel *st = sift_tbl_rel(rel);
 
@@ -192,7 +192,7 @@ parts_table_v1(PartRow *row, Relation rel)
 			bool		unfrozen = sift_tbl_seg_unfrozen(e);
 
 			part_row_begin(row, "immutable");
-			segment_v1(row, e, seg);
+			segment_f1(row, e, seg);
 			part_row_set(row, PC_UNFROZEN, BoolGetDatum(unfrozen));
 			if (unfrozen)
 			{
@@ -225,7 +225,7 @@ parts_table_v1(PartRow *row, Relation rel)
 
 /* The segments and buffers of a Format 1 relation: what its directory lists */
 static void
-fill_v1(StatusRow *row, const SiftApiRel *r, const SiftApiSpace *sp)
+fill_f1(StatusRow *row, const SiftApiRel *r, const SiftApiSpace *sp)
 {
 	bool		table = r->am == SIFT_API_TABLE;
 	const SiftDirSnapshot *dir = table ? sift_tbl_rel(r->rel)->dir : sift_dir_read(r->rel);
@@ -311,7 +311,7 @@ maintain_directory(const SiftApiRel *r, MaintainResult *res, bool force)
 
 /* a sift_table of Format 1: the steps of VACUUM on its segments and its file, without the indexes */
 static void
-maintain_table_v1(const SiftApiRel *r, MaintainResult *res, bool force)
+maintain_table_f1(const SiftApiRel *r, MaintainResult *res, bool force)
 {
 	Oid			relid = RelationGetRelid(r->rel);
 	SiftTblMaintain t = {0};
@@ -361,8 +361,8 @@ long_words(Relation rel)
 
 const SiftInspectOps sift_directory_inspect_ops = {
 	.space = space_directory,
-	.parts = parts_col_v1,
-	.status = fill_v1,
+	.parts = parts_col_f1,
+	.status = fill_f1,
 	.maintain = maintain_directory,
 	.progress_total = progress_total,
 	.quarantine_mark = quarantine_mark,
@@ -374,11 +374,11 @@ const SiftInspectOps sift_directory_inspect_ops = {
 	}
 };
 
-const SiftInspectOps sift_v1_table_inspect_ops = {
-	.space = space_table_v1,
-	.parts = parts_table_v1,
-	.status = fill_v1,
-	.maintain = maintain_table_v1,
+const SiftInspectOps sift_f1_table_inspect_ops = {
+	.space = space_table_f1,
+	.parts = parts_table_f1,
+	.status = fill_f1,
+	.maintain = maintain_table_f1,
 	.progress_total = progress_total,
 	.format_note = {
 		[SIFT_API_TABLE] = "Format 1.x (fully supported; optional SELECT * FROM sift.upgrade_table(...) upgrades to Format 2.0)"

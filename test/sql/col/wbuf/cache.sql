@@ -1,4 +1,4 @@
--- The batches a scan builds from the write buffer are kept by the backend for the next scan, which reads only the records appended since (col/v1/wbuf/batches.c). Every step
+-- The batches a scan builds from the write buffer are kept by the backend for the next scan, which reads only the records appended since (col/f1/wbuf/batches.c). Every step
 -- is read through the column index and through the heap and must agree: a repeated read, rows appended, rows that take the address of rows VACUUM removed (below the ones
 -- already kept), an aborted insert, a read after a promotion, a cursor that holds the batches while rows are appended, and a rebuilt index.
 CREATE EXTENSION pg_sift;
@@ -112,7 +112,7 @@ SELECT * FROM wc_same('rebuilt');
 INSERT INTO wc (id, grp, amount, label) SELECT i, i % 7, i % 100, 'z' FROM generate_series(8000, 8100) i;
 SELECT * FROM wc_same('rebuilt and appended');
 
--- the dictionary of a kept batch: a top-N scan on a text column makes its byte order once it compared enough rows (col/v1/dict/parse.c), and the strings of the rows appended
+-- the dictionary of a kept batch: a top-N scan on a text column makes its byte order once it compared enough rows (col/f1/dict/parse.c), and the strings of the rows appended
 -- since must be in that order, or the scan reads past it
 CREATE EXTENSION pg_sift_helpers;
 CREATE TABLE tw (id int PRIMARY KEY, g int, s text COLLATE "C", pad text DEFAULT repeat('x', 100)) WITH (autovacuum_enabled = off);

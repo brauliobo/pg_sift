@@ -18,7 +18,7 @@ the pre-aggregates, the arms alone, parallel workers, ...); the results are comp
 --table rewrites the fact tables USING sift_table (no sift_col index; the jsonb paths are declared with sift.table_set_paths) and runs the DML on them
 (updates, deletes, inserts, rolled back writes, VACUUM [FULL], sift.maintain: tombstones, write buffers, unfrozen groups); the reference is the
 normal plan on the same table. The families that need an option of the column index are skipped (TABLE_SKIP).
---format f2 (default) runs on Format 2.0 with the test library, f1 on Format 1 (with the settings of the sorted runs, the unit floors and the heap of the top-N: db.V1_ONLY), release on the
+--format f2 (default) runs on Format 2.0 with the test library, f1 on Format 1 (with the settings of the sorted runs, the unit floors and the heap of the top-N: db.F1_ONLY), release on the
 release library: a variant that sets a setting the library lacks is not run.
 
 Needs the scripts/pgtest.sh cluster (SIFT_TMP, SIFT_PORT) installed and started. Exit 1 on a divergence or a query the generator got wrong.

@@ -49,7 +49,7 @@ for _ in "${rounds[@]}"; do
 	t4=$(ms pbv "VACUUM (PARALLEL 4) v4")
 	[[ -n $v1 && $v1 -le $t1 ]] || v1=$t1
 	[[ -n $v4 && $v4 -le $t4 ]] || v4=$t4
-	verify+=$(sql pbv "SELECT sift.col_verify('v1_idx', true)" "SELECT sift.col_verify('v4_idx', true)" 2>&1)
+	verify+=$(sql pbv "SELECT sift.col_verify('f1_idx', true)" "SELECT sift.col_verify('v4_idx', true)" 2>&1)
 	sql pbv "DROP TABLE v1, v4" >/dev/null
 done
 out="VACUUM (PARALLEL 1): $v1 ms, (PARALLEL 4): $v4 ms"

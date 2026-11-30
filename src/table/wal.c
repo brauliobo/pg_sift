@@ -391,7 +391,7 @@ sift_tbl_init(void)
 	RmgrData	current = tbl_rmgr(SIFT_TBL_RMGR_NAME);
 	RmgrData	legacy = tbl_rmgr(SIFT_TBL_LEGACY_RMGR_NAME);
 
-	sift_tbl_v1_init();
+	sift_tbl_f1_init();
 	sift_tbl_v2_init();
 	sift_tbl_utility_init();
 	if (!process_shared_preload_libraries_in_progress)

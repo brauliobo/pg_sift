@@ -6,7 +6,7 @@
 plan 9
 
 ROWS=$(knob SIFT_BCS_ROWS 60000 30000)
-# Format 1: the build chooser of col/v1/build/choose.c (btree, index or heap rows, sift.col_build_source); Format 2 reads the heap
+# Format 1: the build chooser of col/f1/build/choose.c (btree, index or heap rows, sift.col_build_source); Format 2 reads the heap
 node_init primary 2 "sift.test_create_format1 = on
 sift.col_build_source = auto
 wal_level = replica

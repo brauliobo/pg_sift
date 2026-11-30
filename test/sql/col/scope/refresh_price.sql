@@ -4,7 +4,7 @@
 -- no timings.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
--- Format 1: the refill of the scope segments and its price (col/v1/maint) are this format's
+-- Format 1: the refill of the scope segments and its price (col/f1/maint) are this format's
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;

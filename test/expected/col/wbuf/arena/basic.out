@@ -1,4 +1,4 @@
--- sift.test_col_wbuf_ref: the values of a buffered row are kept in shared memory by the backend that inserted it (col/v1/wbuf/arena.c), and every read of the buffer takes them from there: the heap is
+-- sift.test_col_wbuf_ref: the values of a buffered row are kept in shared memory by the backend that inserted it (col/f1/wbuf/arena.c), and every read of the buffer takes them from there: the heap is
 -- not read for them (the arena counts the rows it built from the heap: none here). The slot of a buffer is given back when the buffer is promoted. A row that finds no slot is written with its
 -- values, as a buffer without the setting does, and a buffer of both kinds of record gives the answers of the heap, before and after the promotion.
 CREATE EXTENSION pg_sift_test CASCADE;

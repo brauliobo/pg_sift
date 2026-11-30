@@ -1,4 +1,4 @@
--- The batches of a write buffer are kept by the backend for the next scan, and so is the order made from them (col/v1/wbuf/batches.c, col/v1/scan/gorder.c). A buffer whose batches
+-- The batches of a write buffer are kept by the backend for the next scan, and so is the order made from them (col/f1/wbuf/batches.c, col/f1/scan/gorder.c). A buffer whose batches
 -- take more than sift.backend_cache_kb is built for its scan and dropped: every read decodes the whole buffer again. With a budget that holds them (256 MB here), an index that allows a big buffer
 -- (write_buffer_limit) has its batches kept whole. Rows of 500 bytes, 40,000 of them in the buffer: the second read finds the order made by the first.
 CREATE EXTENSION pg_sift_test CASCADE;

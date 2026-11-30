@@ -1,6 +1,6 @@
 /*
  * agg/batch_source.h - what a storage format is asked for and gives back to the operators of Sift Aggregate: the columns of a scan (SiftAggInput), the batches of rows (SiftAggBatch) and the source
- * that opens them (SiftAggSource). A format (col/v1/, col/f2/, a test store) includes this file and nothing of agg/; the operators include it through agg/vexpr.h.
+ * that opens them (SiftAggSource). A format (col/f1/, col/f2/, a test store) includes this file and nothing of agg/; the operators include it through agg/vexpr.h.
  */
 #ifndef SIFT_AGG_BATCH_SOURCE_H
 #define SIFT_AGG_BATCH_SOURCE_H

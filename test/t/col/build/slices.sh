@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The merge of a parallel build, by the participants, each a slice of the key range (col/v1/build_par.c, sift_col_merge_slice): one slice for each partition the
+# The merge of a parallel build, by the participants, each a slice of the key range (col/f1/build_par.c, sift_col_merge_slice): one slice for each partition the
 # output is cut into (here of 256 kB, from segments of 64 kB). The index is the one the merge of a single process makes in what a query sees: the same rows, the units
 # a window of dates reads and the rows it scans, a segment for each slice with no unit number in two of them, the file the live bytes, and the answers the table's.
 # It leaves nothing when it stops: a slice that PANICs after writing its segment and before the directory switch takes the server down, and crash recovery finds no
@@ -7,7 +7,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 15
-# Format 1: the merge of a parallel build in slices (col/v1/build_par.c, sift_col_merge_slice) and its PANIC before the directory switch
+# Format 1: the merge of a parallel build in slices (col/f1/build_par.c, sift_col_merge_slice) and its PANIC before the directory switch
 node_init mc 22 "sift.test_create_format1 = on
 autovacuum = off
 max_worker_processes = 16

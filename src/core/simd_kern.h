@@ -2,7 +2,7 @@
  * core/simd_kern.h - the kernels of the column index: filters on chunks, selection vectors, zone-map checks,
  * dictionary LUTs and decoding, one dispatch table per SIMD level.
  *
- * The scalar table (col/v1/kern/kern.c) is the specification; the AVX2 and AVX-512 tables must give bit-identical results. Dispatch follows
+ * The scalar table (col/f1/kern/kern.c) is the specification; the AVX2 and AVX-512 tables must give bit-identical results. Dispatch follows
  * sift.simd through the cpu module's rebind registry (sift_cpu_register), never the build flags. Kernels take plain arrays: no
  * Relation, no allocation, no error. A bit vector ("bits") is an array of uint64 words, bit i of the vector is word i / 64, bit i % 64;
  * a kernel that fills a bit vector of n bits (range, lut, zone_range) writes all its SIFT_COL_NWORDS(n) words, the bits past n zero; one

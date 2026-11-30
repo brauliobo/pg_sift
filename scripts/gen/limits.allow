@@ -47,23 +47,23 @@ SIFT_CONN_MAX_CONNECTIONS	connections one connect option names: a syntax bound o
 CONN_TAGS_MAX_KEYS	the keys of a read past which its journal records are not filtered by their key tag (the tags of that many keys leave few records out): a cost bound, the rows are the same
 BLK_SLOTS	layout: the offsets of one scoring block, SIFT_BLK_PAGES pages of SIFT_KERN_SLOTS
 SIFT_KERN_SLOTS	layout: the offsets of one heap page in the offset mask (SIFT_OFFMASK_WORDS words of 64 bits)
-CUBE_SET_SLOTS	size of the probe table of one histogram dimension, a power of two over twice its groups (col/v1/keycols/cube.c); the table is local to the call
+CUBE_SET_SLOTS	size of the probe table of one histogram dimension, a power of two over twice its groups (col/f1/keycols/cube.c); the table is local to the call
 ROWS_SLOTS	size of the probe table that counts the distinct pairs of a stretch, a power of two over the cells a unit may keep; it stops counting at its limit
 F_SLOTS	a flag bit of a shared dictionary (the slots form), not a size
 KEYS_DENSE_SLOTS	slots a key needs in a bitmap before a sorted array is used instead: a speed threshold, the keys are the same
-PEND_SLOTS	indexes whose rows a backend buffers for one commit (col/v1/wbuf/pending.c): the rows of another index are written to its lane at once
-SET_MEMO_SLOTS	entries of the memo of the ranges of one probe, replaced in turn (col/v1/amscan/ranges.c)
+PEND_SLOTS	indexes whose rows a backend buffers for one commit (col/f1/wbuf/pending.c): the rows of another index are written to its lane at once
+SET_MEMO_SLOTS	entries of the memo of the ranges of one probe, replaced in turn (col/f1/amscan/ranges.c)
 STAGE_SLOTS	indexes whose docs a backend stages for one statement (bm25/wbuf.c): when none is free the first is written and its slot reused
 SWEPT_CLEAN_SLOTS	relations a backend remembers it swept clean, replaced in turn (core/f2/fsm/sweep.c): a relation it forgot is swept once more and found the same
-TOMB_SLOTS	indexes whose tombstones a statement holds back for the page-wise append (col/v1/supersede.c): when none is free every held buffer goes to the log and the first is reused
+TOMB_SLOTS	indexes whose tombstones a statement holds back for the page-wise append (col/f1/supersede.c): when none is free every held buffer goes to the log and the first is reused
 SIFT_TOMB_PRESSURE_ENTRIES	the length of the tombstone log of a sift_table at which the maintenance worker is asked for: a scheduling threshold, with no effect on what a statement may do
 SIFT_TOMB_SYNC_ENTRIES	the length of the tombstone log of a sift_table past which a ticking backend leaves the count of its tombstones to the worker: a scheduling threshold, with no effect on what a statement may do
-REFILL_SAMPLE_ENTRIES	the entries of each sampled unit that go to the sample of the key ranges of a refill sort (col/v1/maint/scope.c): the size of a sample, the ranges only come out less even from a smaller one
-SIFT_COL_BTREE_WORKERS	participants of a build through a btree on the key at most (the directory holds the segments of each): a share of the directory, not a size a table may reach (col/v1/build/btree_par.c)
-SIM_MAX_BLOCKS	blocks the cache of the choice between the btree and the key ranges simulates at most (the cache is scaled down by a power of two to it): bounds the memory of the walk, not what a table may hold (col/v1/build/btree_pick.c)
-COST_MIN_US	the range (microseconds) a measured cost of a read of the heap is held to by the choice between a btree on the key and the key ranges (col/v1/build/btree_probe.c): a read of a page in the memory of the system and a seek of a disk that spins; a noise bound of the measurement, not a size a table may reach
+REFILL_SAMPLE_ENTRIES	the entries of each sampled unit that go to the sample of the key ranges of a refill sort (col/f1/maint/scope.c): the size of a sample, the ranges only come out less even from a smaller one
+SIFT_COL_BTREE_WORKERS	participants of a build through a btree on the key at most (the directory holds the segments of each): a share of the directory, not a size a table may reach (col/f1/build/btree_par.c)
+SIM_MAX_BLOCKS	blocks the cache of the choice between the btree and the key ranges simulates at most (the cache is scaled down by a power of two to it): bounds the memory of the walk, not what a table may hold (col/f1/build/btree_pick.c)
+COST_MIN_US	the range (microseconds) a measured cost of a read of the heap is held to by the choice between a btree on the key and the key ranges (col/f1/build/btree_probe.c): a read of a page in the memory of the system and a seek of a disk that spins; a noise bound of the measurement, not a size a table may reach
 COST_MAX_US	the upper end of that range
-PRICE_BYTES	bytes of rows the pricing of the key ranges' files may take (col/v1/build/spill.c): bounds the memory of the pricing, not what a table may reach
+PRICE_BYTES	bytes of rows the pricing of the key ranges' files may take (col/f1/build/spill.c): bounds the memory of the pricing, not what a table may reach
 WORKER_SLOTS	slots of the table of running workers in shared memory (core/worker.c): the maximum of sift.max_maint_workers, which docs/OPTIONS.md lists with the setting
 SIFT_CACHE_MAX_KINDS	the table of the kinds of cache that register with the backend cache budget: one row for each cache of the source tree, fixed when the code is
 SIFT_MEM_MAX_BLOCK	the largest block (256 kB) a transient allocation of a tracked context takes, so that freeing it returns whole blocks to the allocator
@@ -245,10 +245,10 @@ SIFT_PREAGG_MAX_DIST	distinct-count columns (4) a cube of a part keeps (col/f2/p
 SIFT_SRC_MAX_BOUNDS	bounds and lists of a scan that a source takes to skip units (col/source_fold.h): the sum of the limits of the program (SIFT_AGG_MAX_BOUNDS and SIFT_AGG_MAX_INSETS, held by a StaticAssert); the rows are the same
 SIFT_SRC_MAX_SETS	the OR conjuncts of a scan that a source takes to skip units (col/source_fold.h): SIFT_AGG_MAX_SETS, held by a StaticAssert; the rows are the same
 SIFT_UN_SLOTS	slots of the vectors of an unnest pairs scan (agg/unnest/pairs.c): the registers of a compiled expression (a limit of the registry) and the element columns (SIFT_UN_ELEMS_MAX)
-SIFT_V1_MAX_ELEM_COLS	columns of the elements of a shredded array a Format 1 source reads (col/v1/store_ops.h): the value of SIFT_AGG_XELEM_COLS of the engine
-SIFT_V1_MAX_ELEM_ARRAYS	arrays of a row whose elements a Format 1 source reads (col/v1/store_ops.h): the value of SIFT_AGG_XSTREAMS of the engine
-SIFT_V1_MAX_TYPE_TESTS	JSON type and key tests of one aggregate scan of a sift_col index of format major 1 (col/v1/store_ops.h): a SIFT_INVARIANT of the scan holds the planner to it
-SIFT_V1_MAX_TEXT_TESTS	text quals of the batch quals a Format 1 source tests on the dictionaries of a unit (col/v1/store_src.h): more are left to the batch quals, which run them all
+SIFT_F1_MAX_ELEM_COLS	columns of the elements of a shredded array a Format 1 source reads (col/f1/store_ops.h): the value of SIFT_AGG_XELEM_COLS of the engine
+SIFT_F1_MAX_ELEM_ARRAYS	arrays of a row whose elements a Format 1 source reads (col/f1/store_ops.h): the value of SIFT_AGG_XSTREAMS of the engine
+SIFT_F1_MAX_TYPE_TESTS	JSON type and key tests of one aggregate scan of a sift_col index of format major 1 (col/f1/store_ops.h): a SIFT_INVARIANT of the scan holds the planner to it
+SIFT_F1_MAX_TEXT_TESTS	text quals of the batch quals a Format 1 source tests on the dictionaries of a unit (col/f1/store_src.h): more are left to the batch quals, which run them all
 AGGGEN_MAX_COLS	columns one aggregate of the general scan reads (agg/gen/gen.h): the columns of a COUNT(DISTINCT (a, b, ..)) of the engine (SIFT_AGG_MAX_DCOLS) and one more
 SIFT_L0_HOT_SLOTS	slots of the shared table of hot L0 shard directories (col/f2/l0/shard_dir.h): an entry no backend holds goes to another partition, and a partition that finds none stays on its cold chain or is flushed without it; no count is refused
 SIFT_COMB_MAX_SLOTS	slots of all shards of the shared combiner pool (core/shm/combiner.h): a writer that finds no free slot applies its request directly under the lock; no count is refused

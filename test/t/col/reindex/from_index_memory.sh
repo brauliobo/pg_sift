@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tap: pooled
-# The memory of the REINDEX of a key_cut sift_col index that takes its rows from the index it replaces (col/v1/build/from_index.c), in exact kilobytes (sift.test_col_build_peak_kb: what
+# The memory of the REINDEX of a key_cut sift_col index that takes its rows from the index it replaces (col/f1/build/from_index.c), in exact kilobytes (sift.test_col_build_peak_kb: what
 # the build held at its peak above what the backend started it with) at three sizes, beside the same REINDEX built from the heap (sift.test_col_from_index_off). The floors of the
 # budgets are lowered (sift.test_limits) so that maintenance_work_mem is what cuts the rows, as it is on a table of hundreds of millions of rows at the default. The build from the old
 # index writes the partitions the writer's memory allows, and reads each input one unit at a time: it holds no more than the build from the heap at any size, and stays under
