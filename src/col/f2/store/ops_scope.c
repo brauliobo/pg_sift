@@ -68,8 +68,8 @@ scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_t
 	uint32		n;
 	const int64 *codes = key_codes_of(key_type, km, keys, nkeys, &n);
 
-	*router = sift_f2_scope_build_router(rel, ord, snap, codes, n, km, cx);
 	sift_f2s_key_members(heap, rel, ord, snap, km, codes, n, member_type, out);
+	*router = out->n > 0 ? sift_f2_scope_build_router(rel, ord, snap, codes, n, km, cx) : NULL;
 }
 
 static void

@@ -15,6 +15,7 @@ typedef struct SiftScopeRoutePart
 	uint64		part_gen;
 	uint32		base;			/* the global number of its granule 0 in the mask */
 	uint32		ngranules;
+	bool		wanted;
 } SiftScopeRoutePart;
 
 typedef struct SiftScopeRouter
@@ -30,6 +31,7 @@ typedef struct SiftScopeRouter
  */
 extern SiftScopeRouter *sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, MemoryContext mcxt);
 
+extern bool sift_scope_router_wants_part(const SiftScopeRouter *r, uint64 part_gen);
 extern bool sift_scope_router_wants(const SiftScopeRouter *r, uint64 part_gen, uint32 granule);
 
 /* The scan reads only the granules of the router (it must outlive the scan; NULL: every one); call it after the rescan */

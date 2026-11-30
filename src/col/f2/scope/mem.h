@@ -34,7 +34,7 @@ extern const int64 *sift_f2s_mem_ints(SiftF2Mem *mem, const SiftGranuleView *v, 
 
 /* The members the journal names by their words (ascending, as it gives them for a text, varchar or uuid member) as their codes (ascending): the members of the store and of the pairs now whose word is one of them,
    which are those and the members that share a word. false when they are more than a read is worth, with nothing changed. An integer member is its own word: true, as it is */
-extern bool sift_f2s_mem_translate(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, int64 **changed, uint32 *nchanged);
+extern bool sift_f2s_mem_translate(const SiftF2ScopeCfg *sc, int64 **changed, uint32 *nchanged);
 
 /* The member of row r of a slab (the store held for the member codes of a text member): false for none */
 extern bool sift_f2s_mem_slab(const SiftF2ScopeCfg *sc, const SiftRowBuf *rb, int r, int64 *member);

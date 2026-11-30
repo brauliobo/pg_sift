@@ -21,6 +21,8 @@ sift_rmask_want(const SiftScopeReadMask *k, uint32 g)
 	return g >= k->n || ((k->want[g >> 6] >> (g & 63)) & 1) != 0;
 }
 
+extern bool sift_rmask_want_span(const SiftScopeReadMask *k, uint32 first, uint32 n);
+
 /*
  * The granules of keys (ascending, distinct) and, for the members whose pairs changed since the summary was written (changed, ascending; NULL when none), every granule whose member zone holds one
  * of them: src gives the zones. A key the summary lacks names no granule.

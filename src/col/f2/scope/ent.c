@@ -51,6 +51,13 @@ sift_f2s_parts_new(Relation rel, SiftF2Store *store, Relation heap, const SiftF2
 static SiftScopePairMap *
 parts_pairs(SiftF2ScopeParts *p)
 {
+	if (p->pm == NULL && p->nfkeys > 0)
+	{
+		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
+
+		p->pm = sift_f2s_probe_pairs(p->heap, p->rel, p->sc, p->snap, p->km, p->fkeys, p->nfkeys);
+		MemoryContextSwitchTo(old);
+	}
 	if (p->pm == NULL && p->pair_gen != 0)
 		p->pm = sift_f2s_cached_pairs(p->rel, p->pair_gen, GetMemoryChunkContext(p));
 	if (p->pm == NULL && p->pair_gen != 0)

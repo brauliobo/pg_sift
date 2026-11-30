@@ -128,7 +128,7 @@ rowset_new(SiftF2ScopeParts *p, bool owned_only)
 {
 	struct SiftF2ScopeRowSet *a = palloc0(sizeof(*a));
 
-	a->only_keys = owned_only && !p->settled_ok && p->nfkeys > 0 ? p : NULL;
+	a->only_keys = owned_only && p->nfkeys > 0 ? p : NULL;
 	a->sc = p->sc;
 	a->shape = p->sc->shape;
 	rowset_room(a, ROWSET_FIRST_CAP);
@@ -319,18 +319,19 @@ rowset_finish(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 	a->sc = NULL;
 }
 
-static const SiftScopePairMap *
-object_pairs(SiftF2ScopeParts *p)
-{
-	return p->pm_object != NULL ? p->pm_object : sift_f2s_pairs(p);
-}
-
-/* The runs of the members each key of the pairs of the object holds, by key, so that a key's rows are read without a pass over the runs of the others */
+/* The runs of the members each key holds, by key, so a key can read its rows directly */
 static void
 rowset_index(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 {
-	SiftScopePairMap *pm = (SiftScopePairMap *) object_pairs(p);
-	uint32	   *fill = palloc0((pm->nkeys + 1) * sizeof(uint32));
+	SiftScopePairMap *pm;
+	uint32	   *fill;
+
+	if (a->nruns == 0)
+		return;
+	pm = sift_f2s_pairs(p);
+	if (pm->base != NULL)
+		pm = p->pm_object;
+	fill = palloc0((pm->nkeys + 1) * sizeof(uint32));
 
 	a->nkeys = pm->nkeys;
 	a->key_val = memcpy(palloc(Max(pm->nkeys, 1) * sizeof(int64)), pm->scope_keys, pm->nkeys * sizeof(int64));
@@ -693,6 +694,22 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 	return *ok ? a : NULL;
 }
 
+static bool
+overlay_empty(const SiftF2ScopeParts *p, const SiftManifestRead *mr)
+{
+	const FullTransactionId xmin = sift_vis_snap_xmin(p->snap);
+
+	if (p->nadd > 0)
+		return false;
+	for (int k = 0; k < mr->n; k++)
+		if (mr->entries[k].l0_slab_blk != InvalidBlockNumber || mr->entries[k].pend_del_blk != InvalidBlockNumber)
+			return false;
+	for (int i = 0; i < p->n; i++)
+		if (sift_f2s_slot_dirty(p, &p->s[i]) || !sift_vis_part_inserts_settled(&p->s[i].d, xmin))
+			return false;
+	return true;
+}
+
 bool
 sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, const SiftScopeMeta *cached)
 {
@@ -701,12 +718,14 @@ sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const S
 				rows;
 	MemoryContext rows_cx = GetMemoryChunkContext(p);
 	bool		ok,
+				share_rows,
 				added_ok = true;
 
 	parts_visibility_begin(p, &mr);
 	add_unnamed_parts(p, plan, m);
 	p->settled_ok = cached != NULL && p->excl_leaf < 0 && p->sc->mem == NULL && sift_f2s_overlay_stamp(p, &mr, &stamp);
-	if (p->settled_ok && (p->settled = sift_f2_scope_snap_find(cached, stamp)) != NULL)
+	share_rows = p->settled_ok && (p->nfkeys == 0 || overlay_empty(p, &mr));
+	if (share_rows && (p->settled = sift_f2_scope_snap_find(cached, stamp)) != NULL)
 	{
 		slots_unseen_lazy(p, &mr);
 		sift_f2_scope_snap_grown(p->settled, GetMemoryChunkContext(p));
@@ -715,7 +734,7 @@ sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const S
 		p->gone_many = p->settled->gone_many;
 		return true;
 	}
-	if (p->settled_ok)
+	if (share_rows)
 	{
 		p->settled = sift_f2_scope_snap_start(cached, stamp);
 		rows_cx = p->settled->cx;
@@ -746,22 +765,34 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 {
 	uint32		cap = 0;
 	struct GoneGranule *gran = NULL;
+	SiftScopeReadMask mask = {0};
+	bool		ok = true;
 
 	*total = 0;
 	*ngran = 0;
-	for (int i = 0; i < p->n; i++)
+	if (p->nfkeys > 0 && p->meta != NULL)
+		sift_f2s_read_mask(p, p->meta, p->fkeys, p->nfkeys, p->changed, p->nchanged, &mask);
+	for (int i = 0; ok && i < p->n; i++)
 	{
 		SiftF2ScopeSlot *s = &p->s[i];
 
-		for (uint32 g = 0; s->part_gen != 0 && sift_f2s_slot_dirty(p, s) && g < s->ng; g++)
+		if (s->part_gen == 0 || !sift_f2s_slot_dirty(p, s) || !sift_rmask_want_span(&mask, s->base, s->ng))
+			continue;
+		for (uint32 g = 0; g < s->ng; g++)
 		{
 			const uint16 *rows;
-			const uint32 n = sift_f2s_granule_excl(p, s, g, &rows);
+			uint32		n;
 
+			if (!sift_rmask_want(&mask, s->base + g))
+				continue;
+			n = sift_f2s_granule_excl(p, s, g, &rows);
 			if (n == 0)
 				continue;
 			if (*total + n > max)
-				return false;
+			{
+				ok = false;
+				break;
+			}
 			if (*ngran == cap)
 			{
 				cap = Max(cap * 2, 16);
@@ -771,8 +802,10 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 			*total += n;
 		}
 	}
+	if (mask.want != NULL)
+		pfree(mask.want);
 	*out = gran;
-	return true;
+	return ok;
 }
 
 /* The rows of every granule of gran, decoded once: which keys they count for is told by the pairs of each read */

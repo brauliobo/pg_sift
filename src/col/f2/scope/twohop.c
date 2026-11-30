@@ -9,15 +9,19 @@
 #include "access/relation.h"
 #include "access/table.h"
 #include "access/tableam.h"
+#include "catalog/pg_am_d.h"
 #include "executor/tuptable.h"
 #include "miscadmin.h"
+#include "optimizer/optimizer.h"
 #include "utils/array.h"
 #include "utils/lsyscache.h"
+#include "utils/snapmgr.h"
 
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/spool.h"
 #include "col/scope/scope.h"
+#include "core/cmp.h"
 #include "core/memtrack.h"
 #include "core/store/ops.h"
 
@@ -248,6 +252,25 @@ collect(SiftKeyMap *m, bool on)
 		sift_keymap_collect(m, on);
 }
 
+static SiftScopePairMap *
+spool_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset)
+{
+	SiftScopePairMap *pm;
+
+	if (sift_scope_spool_spilled(pairs))
+		pm = sorted_map(pairs, mem, multiset);
+	else
+	{
+		uint32		n;
+		SiftScopeMemberKey *rows = sift_scope_spool_rows(pairs, &n);
+
+		pm = sift_spm_build(rows, n, multiset);
+	}
+	sift_scope_spool_free(pairs);
+	sift_mem_end(mem);
+	return pm;
+}
+
 SiftScopePairMap *
 sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, bool intern)
 {
@@ -258,7 +281,6 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 				k0;
 	const Oid	b0 = sift_scope_relation_index(heap, index, sc->spec, &rel, &m0, &k0);
 	SiftKeyMap *mm = sift_f2s_mem_map(sc->mem);
-	SiftScopePairMap *pm;
 	const bool	multiset = sift_scope_pairs_multiset(index, sc->spec);
 
 	check_pair_types(rel, m0, k0, sc->spec->key_name);
@@ -278,28 +300,140 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 	table_close(rel, NoLock);
 	if (sc->spec->joined != NULL)
 		scan_hops(heap, index, sc->spec, mm, km, snap, &mem, pairs);
-	if (sift_scope_spool_spilled(pairs))
-		pm = sorted_map(pairs, &mem, multiset);
-	else
-	{
-		uint32		n;
-		SiftScopeMemberKey *rows = sift_scope_spool_rows(pairs, &n);
-
-		pm = sift_spm_build(rows, n, multiset);
-	}
-	sift_scope_spool_free(pairs);
-	sift_mem_end(&mem);
-	return pm;
+	return spool_map(pairs, &mem, multiset);
 }
 
-/* How many of the keys the pairs give the member */
-static uint32
-owned_keys(const SiftScopePairMap *pm, int64 member, const int64 *keys, uint32 nkeys)
+static bool
+key_leads(Relation ix, Form_pg_attribute key, Oid equality)
 {
-	uint32		c = 0;
+	const FormData_pg_index *i = ix->rd_index;
 
+	if (ix->rd_rel->relam != BTREE_AM_OID || !i->indisvalid || !i->indisready || i->indkey.values[0] != key->attnum ||
+		ix->rd_indcollation[0] != key->attcollation ||
+		(i->indcheckxmin && !TransactionIdPrecedes(HeapTupleHeaderGetXmin(ix->rd_indextuple->t_data), TransactionXmin)))
+		return false;
+	return get_opcode(get_opfamily_member(ix->rd_opfamily[0], ix->rd_opcintype[0], ix->rd_opcintype[0], BTEqualStrategyNumber)) == equality;
+}
+
+static bool
+same_predicate(Relation a, Relation b)
+{
+	List	   *ap = RelationGetIndexPredicate(a),
+			   *bp = RelationGetIndexPredicate(b);
+
+	return predicate_implied_by(ap, bp, false) && predicate_implied_by(bp, ap, false);
+}
+
+static Relation
+key_index(Relation rel, Oid btree, Form_pg_attribute key)
+{
+	Relation	def = index_open(btree, AccessShareLock);
+	Relation	found = NULL;
+	ScanKeyData sk;
+
+	sift_scope_key_eq_init(&sk, 1, key->atttypid, key->attcollation, 0);
+	if (key_leads(def, key, sk.sk_func.fn_oid))
+		return def;
+	foreach_oid(oid, RelationGetIndexList(rel))
+	{
+		Relation	ix;
+
+		if (oid == btree)
+			continue;
+		ix = index_open(oid, AccessShareLock);
+		if (key_leads(ix, key, sk.sk_func.fn_oid) && same_predicate(ix, def))
+		{
+			found = ix;
+			break;
+		}
+		index_close(ix, AccessShareLock);
+	}
+	index_close(def, AccessShareLock);
+	return found;
+}
+
+static void
+probe_keys(Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, SiftKeyMap *mm, SiftKeyMap *km, Snapshot snap,
+		   const int64 *keys, uint32 nkeys, SiftScopeSpool *pairs)
+{
+	IndexScanDesc scan = sift_index_beginscan(rel, ix, snap, 1);
+	TupleTableSlot *slot = table_slot_create(rel, NULL);
+	ScanKeyData sk;
+
+	if (km != NULL)
+		sift_keymap_hold(km);
+	if (mm != NULL)
+		sift_keymap_hold(mm);
+	sift_scope_key_eq_init(&sk, 1, b->atttypid, b->attcollation, 0);
 	for (uint32 k = 0; k < nkeys; k++)
-		c += sift_spm_owns_key(pm, member, keys[k]);
+	{
+		sk.sk_argument = sift_scope_key_datum(b->atttypid, km, keys[k]);
+		index_rescan(scan, &sk, 1, NULL, 0);
+		while (index_getnext_slot(scan, ForwardScanDirection, slot))
+		{
+			bool		null_a,
+						null_b;
+			Datum		x = slot_getattr(slot, a->attnum, &null_a),
+						y = slot_getattr(slot, b->attnum, &null_b);
+
+			CHECK_FOR_INTERRUPTS();
+			if (!null_a && !null_b && sift_scope_key_code(b->atttypid, km, y) == keys[k])
+				sift_scope_spool_put(pairs, sift_scope_key_code(a->atttypid, mm, x), keys[k]);
+		}
+		if (!b->attbyval)
+			pfree(DatumGetPointer(sk.sk_argument));
+	}
+	if (mm != NULL)
+		sift_keymap_release(mm);
+	if (km != NULL)
+		sift_keymap_release(km);
+	ExecDropSingleTupleTableSlot(slot);
+	index_endscan(scan);
+}
+
+SiftScopePairMap *
+sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys)
+{
+	Relation	rel,
+				ix;
+	AttrNumber	member,
+				key;
+	Oid			btree;
+	SiftMemTracker mem;
+	SiftScopeSpool *pairs;
+
+	if (nkeys == 0 || sc->spec->joined != NULL)
+		return NULL;
+	btree = sift_scope_relation_index(heap, index, sc->spec, &rel, &member, &key);
+	check_pair_types(rel, member, key, sc->spec->key_name);
+	ix = key_index(rel, btree, TupleDescAttr(rel->rd_att, key - 1));
+	if (ix == NULL)
+	{
+		table_close(rel, NoLock);
+		return NULL;
+	}
+	sift_mem_init(&mem, "scope pairs", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
+	pairs = sift_scope_spool_new(&mem);
+	probe_keys(rel, ix, TupleDescAttr(rel->rd_att, member - 1), TupleDescAttr(rel->rd_att, key - 1), sift_f2s_mem_map(sc->mem), km, snap, keys, nkeys, pairs);
+	index_close(ix, NoLock);
+	table_close(rel, NoLock);
+	return spool_map(pairs, &mem, sift_scope_pairs_multiset(index, sc->spec));
+}
+
+static uint32
+owned_keys(const SiftScopePairMap *pm, uint32 member, const int64 *keys, uint32 nkeys)
+{
+	uint32		c = 0,
+				prev = UINT32_MAX;
+
+	for (uint32 i = pm->offsets[member]; i < pm->offsets[member + 1]; i++)
+	{
+		const uint32 ord = pm->key_ordinals[i];
+
+		if (ord != prev)
+			c += bsearch(&pm->scope_keys[ord], keys, nkeys, sizeof(int64), sift_cmp_i64) != NULL;
+		prev = ord;
+	}
 	return c;
 }
 
@@ -312,15 +446,20 @@ sift_f2s_key_members(Relation heap, Relation index, int ord, Snapshot snap, Sift
 	SiftScopePairMap *pm;
 	SiftKeyMap *mm;
 
-	sift_f2s_cfg(index, sift_f2_store_open(index), ord, &sc);
-	pm = sift_f2s_load_pairs(heap, index, &sc, snap, km, false);
+	SiftF2Store *store = sift_f2_store_open(index);
+
+	sift_f2s_cfg(index, store, ord, &sc);
+	sc.mem = sift_f2s_mem_open(heap, index, store, &sc, false);
+	pm = sift_f2s_probe_pairs(heap, index, &sc, snap, km, keys, nkeys);
+	if (pm == NULL)
+		pm = sift_f2s_load_pairs(heap, index, &sc, snap, km, false);
 	mm = sift_f2s_mem_map(sc.mem);
 	out->member = palloc(Max(pm->nmembers, 1) * sizeof(Datum));
 	out->nkeys = palloc(Max(pm->nmembers, 1) * sizeof(uint32));
 	out->n = 0;
 	for (uint32 i = 0; i < pm->nmembers; i++)
 	{
-		const uint32 c = owned_keys(pm, pm->member_ids[i], keys, nkeys);
+		const uint32 c = owned_keys(pm, i, keys, nkeys);
 
 		if (c == 0)
 			continue;
