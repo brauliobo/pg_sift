@@ -13,7 +13,7 @@ load_suite() {
 	export -f crash real_node dir
 	export TAPDIR
 	out=$(PGHOST=$d/sock PGPORT=$(port "$node") PGUSER=postgres LOAD_CRASH="crash $node" \
-		LOAD_RESTART="timeout 120 bash -c \"until ! pg_ctl -D '$d/data' status >/dev/null; do sleep 0.05; done\" && LD_PRELOAD='${SIFT_PRELOAD:-}' pg_ctl -D '$d/data' -l '$d/postgres.log' -w -t 120 start >/dev/null && '$TAP_SCRIPTS/leakcheck.sh' baseline '$d/data'" \
+		LOAD_RESTART="timeout 120 bash -c \"until ! pg_ctl -D '$d/data' status >/dev/null; do sleep 0.05; done\" && LD_PRELOAD='${SIFT_PRELOAD:-}' pg_ctl -D '$d/data' -l '$d/postgres.log' -w -t 120 start >/dev/null && '$TAP_SCRIPTS/mem/leakcheck.sh' baseline '$d/data'" \
 		python3 -I "$SIFT_REPO/scripts/load/run.py" --log "$d/postgres.log" "${args[@]}" "$@" ${LOAD_ONLY:+--only "$LOAD_ONLY"} ${LOAD_ARGS:-} 2>"$d/load.err")
 	rc=$?
 	[[ -s $d/load.err ]] && diag "$(cat "$d/load.err")"

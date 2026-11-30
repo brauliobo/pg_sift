@@ -38,7 +38,7 @@ export -f $(compgen -A function)
 export TAPDIR TAP_SCRIPTS SIFT_PORT LS_LEAKS=$TAPDIR/ls.leaks
 : >"$LS_LEAKS"
 S=$(dir ls)
-LOAD_STANDBY_HOST=$S/sock LOAD_STANDBY_PORT=$(port ls) LOAD_PROMOTE="pg_ctl -D '$S/data' -w promote >/dev/null" LOAD_RESTANDBY=". '$TAP_SCRIPTS/leakcheck.sh'; restandby" \
+LOAD_STANDBY_HOST=$S/sock LOAD_STANDBY_PORT=$(port ls) LOAD_PROMOTE="pg_ctl -D '$S/data' -w promote >/dev/null" LOAD_RESTANDBY=". '$TAP_SCRIPTS/mem/leakcheck.sh'; restandby" \
 	load_suite lp --suite repl --log "$S/postgres.log" --log "$LS_LEAKS"
 done_testing
 finish

@@ -31,7 +31,7 @@ node_start bprmin || bail "start failed"
 
 restart() {
 	local d=$(dir "$1")
-	echo "pg_ctl -D '$d/data' -m fast -w stop && LD_PRELOAD='${SIFT_PRELOAD:-}' pg_ctl -D '$d/data' -l '$d/postgres.log' -w -t 120 start && '$TAP_SCRIPTS/leakcheck.sh' baseline '$d/data'"
+	echo "pg_ctl -D '$d/data' -m fast -w stop && LD_PRELOAD='${SIFT_PRELOAD:-}' pg_ctl -D '$d/data' -l '$d/postgres.log' -w -t 120 start && '$TAP_SCRIPTS/mem/leakcheck.sh' baseline '$d/data'"
 }
 bpr() {
 	local node=$1

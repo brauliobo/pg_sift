@@ -279,7 +279,7 @@ jobs:
         env:
           PREVIOUS: ${{ steps.needs.outputs.previous }}
         run: |
-          if scripts/build/apt-install.sh postgresql-$PREVIOUS postgresql-server-dev-$PREVIOUS; then
+          if scripts/build/apt-install.sh "postgresql-$PREVIOUS" "postgresql-server-dev-$PREVIOUS"; then
             bin=/usr/lib/postgresql/$PREVIOUS/bin
             echo "SIFT_PG_OLD_BIN=$bin" >> "$GITHUB_ENV"
             echo "abi=$("$bin/pg_config" --version --configure | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"

@@ -13,6 +13,7 @@ include $(SRC)/areas.mk
 CC             ?= gcc
 CCACHE         ?= $(shell command -v ccache)
 PGINC          := $(shell $(PG_CONFIG) --includedir-server)
+PGCPPFLAGS     := $(shell $(PG_CONFIG) --cppflags)
 PGLIB          := -L$(shell $(PG_CONFIG) --libdir)
 PGLIBS         := $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS)
 FLOCK           = $(if $(shell command -v flock),flock /tmp/sift-perf.lock)
