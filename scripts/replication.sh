@@ -17,6 +17,7 @@ cleanup() {
 	local rc=$?
 	docker ps -aq --filter "name=^$NET-" 2>/dev/null | xargs -r docker rm -f >/dev/null
 	docker network rm "$NET" >/dev/null 2>&1 || true
+	docker image rm "$NET" "$NET-build" >/dev/null 2>&1 || true
 	if (( rc )); then echo "replication: failed, logs in $TMP/tap" >&2; else rm -rf "$TMP"; fi
 }
 trap cleanup EXIT
@@ -29,20 +30,31 @@ local_nodes() {
 
 # the image: PG_IMAGE plus the pg_sift sources of the working tree (tracked files), built and installed with make
 container_nodes() {
-	local ctx=$TMP/image major
+	local ctx=$TMP/image cache=${CCACHE_DIR:-$TMP/ccache}
+	mkdir -p "$cache"
 	mkdir "$ctx"
 	(cd "$REPO" && git ls-files -z Makefile pg_sift.control 'sql/pg_sift--*.sql' 'sql/[0-9]*/*.sql' scripts/sql-parts.sh scripts/upgrade_check_head.sql scripts/upgrade_check_tail.sql src scripts/harden.mk scripts/dev-targets.mk scripts/build-id.sh scripts/code-id.sh scripts/sha256.sh | tar --null -T - -cf -) | tar -xf - -C "$ctx"
 	cat >"$ctx/Dockerfile" <<-EOF
 		FROM ${PG_IMAGE:-postgres:18}
-		RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends build-essential liblz4-dev libzstd-dev libicu-dev postgresql-server-dev-\$PG_MAJOR
-		COPY . /src
-		RUN make -C /src -j4 USE_PGXS=1 install && rm -rf /src
+		RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends build-essential liblz4-dev libzstd-dev libicu-dev postgresql-server-dev-\$PG_MAJOR ccache lld
 	EOF
-	nice docker build -q -t "$NET" "$ctx" >/dev/null
+	nice docker build -q -t "$NET-build" - <"$ctx/Dockerfile" >/dev/null
+	docker run --name "$NET-builder" -v "$ctx:/src:ro" -v "$cache:/ccache" \
+		-e CCACHE_DIR=/ccache -e CCACHE_NOHASHDIR=1 -e "CACHE_OWNER=$(id -u):$(id -g)" -e CCACHE_MAXSIZE=2G \
+		-e SIFT_BUILD_ID="$("$REPO/scripts/build-id.sh" "$REPO")" -e SIFT_FAST_DEBUG=1 -e PGPORT="${SIFT_PORT:-5432}" \
+		"$NET-build" bash -ec '
+			trap '\''chown -R "$CACHE_OWNER" "$CCACHE_DIR"'\'' EXIT
+			cp -r /src /build
+			nice make -C /build -j4 USE_PGXS=1 install
+			echo "port = $PGPORT" >>"$(pg_config --sharedir)/postgresql.conf.sample"
+			ccache -s
+			rm -rf /build
+		'
+	docker commit --change 'CMD ["postgres"]' "$NET-builder" "$NET" >/dev/null
+	docker rm "$NET-builder" >/dev/null
 	docker network create "$NET" >/dev/null
 	cd "$REPO/test"
 	SIFT_REPO=$REPO SIFT_NODES=docker SIFT_IMAGE=$NET SIFT_DOCKER_NET=$NET SIFT_TMP=$TMP prove ${PROVE_FLAGS} --exec bash t/core/replication.sh
-	docker rmi "$NET" >/dev/null
 }
 
 case ${1:-} in

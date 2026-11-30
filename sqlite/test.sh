@@ -12,24 +12,33 @@
 set -e
 cd "$(dirname "$0")"
 ../scripts/check-portable.sh
-nice make -j4
-nice make -j4 isa-check
-python3 -I tests/smoke.py build/sift "$(cat VERSION)"
-python3 -I tests/sift.py
-python3 -I tests/features.py
-python3 -I tests/port2.py
-python3 -I tests/malformed_options.py
-python3 -I tests/limit_overflow.py
-python3 -I tests/diff_fts5.py
-SIFT_SIMD=scalar python3 -I tests/sift.py
-SIFT_SIMD=scalar python3 -I tests/features.py
-SIFT_SIMD=scalar python3 -I tests/port2.py
-SIFT_SIMD=scalar python3 -I tests/diff_fts5.py
-nice make -j4 SIMD=none B=build-scalar
-nice make -j4 span-test hash-test limit-test col-smoke
-nice make -j4 SIMD=none B=build-scalar span-test col-smoke
-SIFT_EXT="$PWD/build-scalar/sift" python3 -I tests/sift.py
-SIFT_EXT="$PWD/build-scalar/sift" python3 -I tests/features.py
+if command -v ccache >/dev/null && [ "${CC%% *}" != ccache ]; then
+	export CC="ccache ${CC:-cc}"
+	export CCACHE_BASEDIR=${CCACHE_BASEDIR:-$PWD} CCACHE_NOHASHDIR=1
+fi
+run_tests() {
+	for test; do
+		python3 -I "tests/$test.py" || return
+	done
+}
+nice make -j4 isa-check span-test hash-test limit-test col-smoke
+(
+	python3 -I tests/smoke.py build/sift "$(cat VERSION)" &&
+		run_tests sift features port2 malformed_options limit_overflow diff_fts5
+) &
+native=$!
+SIFT_SIMD=scalar run_tests sift features port2 diff_fts5 &
+forced=$!
+(
+	nice make -j2 SIMD=none B=build-scalar all span-test col-smoke &&
+		SIFT_EXT="$PWD/build-scalar/sift" run_tests sift features
+) &
+scalar=$!
+status=0
+for pid in "$native" "$forced" "$scalar"; do
+	wait "$pid" || status=$?
+done
+[ "$status" -eq 0 ] || exit "$status"
 if [ -n "$SIFT_SANITIZE" ]; then
 	nice make -j4 asan span-test-asan
 	export ASAN_OPTIONS=detect_leaks=0
