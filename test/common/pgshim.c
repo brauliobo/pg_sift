@@ -38,6 +38,7 @@ typedef struct Chunk
 } Chunk;
 
 static Chunk arena = {&arena, &arena, 0, 0};
+static MemoryContextCallback *reset_cbs;
 static size_t live;
 
 #define MAX_LIVE ((size_t) 3 << 30)	/* the "server" is out of memory beyond this */
@@ -92,6 +93,7 @@ chunk_free(void *p)
 void
 pgshim_keep(void)
 {
+	reset_cbs = NULL;
 	arena.next = arena.prev = &arena;	/* what exists now is permanent; the chunks keep their stale links and are never freed */
 }
 
@@ -108,6 +110,13 @@ pgshim_live_bytes(void)
 void
 pgshim_reset(void)
 {
+	while (reset_cbs)
+	{
+		MemoryContextCallback *cb = reset_cbs;
+
+		reset_cbs = cb->next;
+		cb->func(cb->arg);
+	}
 	while (arena.next != &arena)
 		chunk_free(arena.next + 1);
 }
@@ -218,6 +227,14 @@ MemoryContextDelete(MemoryContext c)
 void
 MemoryContextReset(MemoryContext c)
 {
+}
+
+__attribute__((weak)) void
+MemoryContextRegisterResetCallback(MemoryContext context, MemoryContextCallback *cb)
+{
+	(void) context;
+	cb->next = reset_cbs;
+	reset_cbs = cb;
 }
 
 void
