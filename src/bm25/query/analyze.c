@@ -221,10 +221,15 @@ analyze_fuzzy(const SiftQNode *raw, SiftAnalyzer *a, float4 boost)
 	return n;
 }
 
-static regex_t *
-compile_regex(const char *pat, int len, int loc)
+static void
+regex_free(void *arg)
 {
-	regex_t    *re = palloc(sizeof(regex_t));
+	pg_regfree(arg);
+}
+
+static void
+compile_regex(regex_t *re, const char *pat, int len, int loc)
+{
 	pg_wchar   *w = palloc((len + 1) * sizeof(pg_wchar));
 	int			rc = pg_regcomp(re, w, pg_mb2wchar_with_len(pat, w, len),
 								REG_ADVANCED | REG_NOSUB, C_COLLATION_OID);
@@ -236,10 +241,7 @@ compile_regex(const char *pat, int len, int loc)
 		pg_regerror(rc, re, msg, sizeof(msg));
 		SYNTAX(loc, "invalid regular expression: %s", msg);
 	}
-	if (re->re_info & REG_UBACKREF)
-		SYNTAX(loc, "back-references are not supported in a regular expression");
 	pfree(w);
-	return re;
 }
 
 /*
@@ -252,12 +254,24 @@ analyze_regex(const SiftQNode *raw, float4 boost)
 	SiftQNode  *n = new_leaf(raw, SQ_REGEX, raw->text, raw->textlen, boost);
 	int			opt = strncmp(n->text, "(?", 2) == 0 ? 2 + strspn(n->text + 2, "cimnpstw") : 0;
 	char	   *anchored;
+	regex_t		raw_re;
+	regex_t    *re = palloc(sizeof(regex_t));
+	MemoryContextCallback *cb = palloc(sizeof(*cb));
+	bool		backref;
+
+	compile_regex(&raw_re, n->text, n->textlen, n->loc);
+	backref = (raw_re.re_info & REG_UBACKREF) != 0;
+	pg_regfree(&raw_re);
+	if (backref)
+		SYNTAX(n->loc, "back-references are not supported in a regular expression");
 
 	opt = n->text[opt] == ')' ? opt + 1 : 0;
 	anchored = psprintf("%.*s^(?:%s)$", opt, n->text, n->text + opt);
 
-	pg_regfree(compile_regex(n->text, n->textlen, n->loc));
-	n->re = compile_regex(anchored, strlen(anchored), n->loc);
+	compile_regex(re, anchored, strlen(anchored), n->loc);
+	*cb = (MemoryContextCallback) {.func = regex_free,.arg = re};
+	MemoryContextRegisterResetCallback(CurrentMemoryContext, cb);
+	n->re = re;
 	return n;
 }
 

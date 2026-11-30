@@ -111,7 +111,6 @@ typedef struct QualEnt
 {
 	uint64		hash;
 	const Node *q;
-	int8		gate;			/* whether the gate can evaluate the qual: -1 not asked yet */
 } QualEnt;
 
 /* the quals of a list in its order, and the order of their hashes to find one by equal() in a binary search */
@@ -143,7 +142,7 @@ qual_set(const List *quals)
 	s->by_hash = (int *) &s->ent[n];
 	foreach_ptr(Node, q, quals)
 	{
-		s->ent[i] = (QualEnt) {.hash = sift_node_hash(q),.q = q,.gate = -1};
+		s->ent[i] = (QualEnt) {.hash = sift_node_hash(q),.q = q};
 		s->by_hash[i] = i;
 		i++;
 	}
@@ -173,53 +172,25 @@ qual_has(const SiftAggQualSet *s, const QualEnt *e)
 }
 
 static bool
-qual_gateable(QualEnt *e, const SiftAggSpec *spec)
-{
-	if (e->gate < 0)
-	{
-		SiftAggSpec	scratch = *spec;
-		SiftClause	gate;
-
-		e->gate = sift_agg_clause_make(CurrentMemoryContext, list_make1((void *) e->q), &scratch, &gate, NULL);
-	}
-	return e->gate;
-}
-
-/* every qual of a is one of b or one the gate of a can evaluate; common: how many are of b */
-static bool
-only_gateable(const SiftAggFuseArm *a, const SiftAggFuseArm *b, int *common)
-{
-	SiftAggQualSet *as = a->qset;
-
-	for (int i = 0; i < as->n; i++)
-		if (qual_has(b->qset, &as->ent[i]))
-			(*common)++;
-		else if (!qual_gateable(&as->ent[i], (const SiftAggSpec *) a->spec))
-			return false;
-	return true;
-}
-
-static bool
 looks_up(const SiftAggFuseArm *a)
 {
 	return sift_agg_ext_piped(a->spec->ext);
 }
 
-/*
- * the arms differ in quals the gate can evaluate; the pass then needs a quals in common or the values of the lead key to be selective, unless both arms look a table up: the
- * lookup of every row costs more than the gate of an arm, so one pass is cheaper whatever it reads
- */
+/* A shared pass needs selective lead keys or common quals, unless both arms look up a table. */
 static bool
 may_union(const SiftAggFuseArm *a, const SiftAggFuseArm *b)
 {
-	int			common = 0,
-				none = 0;
-
-	if (!only_gateable(a, b, &common) || !only_gateable(b, a, &none))
-		return false;
 	if (looks_up(a) && looks_up(b))
 		return true;
-	return a->lead_att != 0 && a->lead_att == b->lead_att && (common > 0 || (a->key_set.n > 0 && b->key_set.n > 0));
+	if (a->lead_att == 0 || a->lead_att != b->lead_att)
+		return false;
+	if (a->key_set.n > 0 && b->key_set.n > 0)
+		return true;
+	for (int i = 0; i < a->qset->n; i++)
+		if (qual_has(b->qset, &a->qset->ent[i]))
+			return true;
+	return false;
 }
 
 static int
@@ -318,15 +289,42 @@ sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **com
 	return lappend(list_copy(quals), sa);
 }
 
-bool
-sift_agg_fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *common, const SiftAggSpec *spec, SiftAggSpec **pass_spec, struct SiftClause **gate)
+static List *
+own_quals(const SiftAggFuseArm *arm, const SiftAggQualSet *shared)
 {
-	const SiftAggQualSet *shared = qual_set(common);
 	List	   *own = NIL;
 
 	for (int i = 0; i < arm->qset->n; i++)
 		if (!qual_has(shared, &arm->qset->ent[i]))
 			own = lappend(own, (void *) arm->qset->ent[i].q);
+	return own;
+}
+
+bool
+sift_agg_fuse_gates_fit(const SiftAggFuseCohort *c)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift fuse gate check", ALLOCSET_SMALL_SIZES);
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	const SiftAggQualSet *shared = qual_set(common_quals(c));
+	bool		ok = true;
+
+	for (int i = 0; i < c->narms && ok; i++)
+	{
+		SiftAggSpec spec = *c->arms[i]->spec;
+		SiftClause gate;
+
+		ok = sift_agg_clause_make(cx, own_quals(c->arms[i], shared), &spec, &gate, NULL);
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+	return ok;
+}
+
+bool
+sift_agg_fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *common, const SiftAggSpec *spec, SiftAggSpec **pass_spec, struct SiftClause **gate)
+{
+	List	   *own = own_quals(arm, qual_set(common));
+
 	if (own == NIL)
 		return false;
 	*pass_spec = MemoryContextAlloc(cx, sizeof(SiftAggSpec));

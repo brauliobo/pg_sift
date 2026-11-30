@@ -573,13 +573,16 @@ regex_prefix(const SiftQNode *leaf, char **out)
 {
 	pg_wchar   *w;
 	size_t		n;
+	int			len;
 
 	switch (pg_regprefix((regex_t *) leaf->re, &w, &n))
 	{
 		case REG_PREFIX:
 		case REG_EXACT:
 			*out = palloc(n * pg_database_encoding_max_length() + 1);
-			return pg_wchar2mb_with_len(w, *out, n);
+			len = pg_wchar2mb_with_len(w, *out, n);
+			pfree(w);
+			return len;
 		default:
 			return 0;
 	}

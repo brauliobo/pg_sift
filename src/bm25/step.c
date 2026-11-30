@@ -560,14 +560,15 @@ pick_smallest(const SiftDirSnapshot *snap, int want, int fanin, MergeSel *sel)
 }
 
 /*
- * What one merge may read: at most merge_max_bytes(), and half of temp_file_limit (the live docs, the dictionary and the staged terms it writes are a third of its input at most).
+ * A merge caps its input bytes at the posting and dictionary limits.
+ * It also uses at most half of temp_file_limit for its input (the live docs, dictionary and staged terms take temporary files).
  * A VACUUM also stops at sift.vacuum_rewrite_limit for one merge (it goes on to another until the limit is written), but takes the two smallest segments whatever they are,
  * as it would never merge them otherwise.
  */
 static uint64
 merge_hard_cap(void)
 {
-	uint64		cap = merge_max_bytes();
+	uint64		cap = Min(merge_max_bytes(), Min(SIFT_BLOB_MAX, SIFT_DICT_MAX));
 
 	if (temp_file_limit >= 0)
 		cap = Min(cap, Max((uint64) temp_file_limit * 1024 / 2, (uint64) 4 << 20));
@@ -609,7 +610,7 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 			n = pick_smallest(snap, excess + 1, sift_index_options(index)->merge_fanin, sel);
 	}
 
-	while (k < n && k < fanin && total + sel->seg[k].bytes <= hard && (k < 2 || total + sel->seg[k].bytes <= soft))
+	while (k < n && k < fanin && sel->seg[k].bytes <= hard - total && (k < 2 || total + sel->seg[k].bytes <= soft))
 		total += sel->seg[k++].bytes;
 	sel->cut = k < n;
 	return k < Min(n, 2) ? 0 : k;

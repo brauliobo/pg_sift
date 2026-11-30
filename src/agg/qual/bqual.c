@@ -67,12 +67,35 @@ reads_numeric(Node *n, void *context)
 
 /* a numeric is not run by the machine: it reads scaled integers and has no NaN, which PostgreSQL's own functions on the datums do */
 static bool
+machine_eligible(const Expr *clause)
+{
+	return !contain_mutable_functions((Node *) clause) && !sift_agg_pgexpr_exec((const Node *) clause) && !reads_numeric((Node *) clause, NULL);
+}
+
+static bool
 machine_runs(const SiftAggInput *in, const Expr *clause)
 {
 	SiftAggInput scratch = *in;
 	SiftAggVexpr vx;
 
-	return !contain_mutable_functions((Node *) clause) && !sift_agg_pgexpr_exec((const Node *) clause) && !reads_numeric((Node *) clause, NULL) && compile(CurrentMemoryContext, list_make1((void *) clause), &scratch, &vx);
+	return machine_eligible(clause) && compile(CurrentMemoryContext, list_make1((void *) clause), &scratch, &vx);
+}
+
+static bool
+machine_compile(MemoryContext cx, const List *quals, SiftAggInput *in, SiftAggVexpr *vx)
+{
+	SiftAggInput scratch = *in;
+	SiftAggVexpr prog;
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	bool		ok = compile(cx, quals, &scratch, &prog);
+
+	MemoryContextSwitchTo(old);
+	if (ok)
+	{
+		*in = scratch;
+		*vx = prog;
+	}
+	return ok;
 }
 
 /* the clause is a text qual of the bytes, and the input decodes its column as strings: the slot of the column in in, else -1 */
@@ -110,15 +133,13 @@ static void
 step_open(SiftAggBq *bq, MemoryContext cx, Expr *clause, BqStep *st)
 {
 	const Var  *col;
+	List	   *qual = list_make1(clause);
 
 	sift_agg_step_open(cx, (const Node *) clause, SIFT_AGG_BQ_RELID, &st->step, &col);
-	if (machine_runs(&bq->in, clause))
-	{
-		if (!compile(cx, list_make1(clause), &bq->in, &st->vx))
-			SIFT_INVARIANT(false, "the batch quals of the aggregate scan of relation %u are not compiled", bq->in.indexoid);
-	}
-	else
-		st->pg = sift_agg_pgqual_open(cx, list_make1(clause), &bq->in, NULL);
+
+	if (!machine_eligible(clause) || !machine_compile(cx, qual, &bq->in, &st->vx))
+		st->pg = sift_agg_pgqual_open(cx, qual, &bq->in, NULL);
+	list_free(qual);
 	st->slot = sift_agg_input_add_var(&bq->in, col);
 	SIFT_INVARIANT(st->slot >= 0, "the scan decodes the column of a calendar step of relation %u", bq->in.indexoid);
 }
@@ -140,22 +161,40 @@ sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, Si
 	List	   *machine = NIL,
 			   *pg = NIL,
 			   *needs_exec = NIL;
+	MemoryContext program = NULL;
 
 	bq->in = *in;
 	foreach_ptr(Expr, clause, quals)
+	{
 		if (bq->ntext < BQ_TEXT_MAX && (bq->text[bq->ntext].slot = text_slot(&bq->in, clause, &bq->text[bq->ntext].q)) >= 0)
 			bq->ntext++;
 		else if (bq->nstep < BQ_STEP_MAX && sift_agg_bq_step(clause) > 0)
 			step_open(bq, cx, clause, &bq->step[bq->nstep++]);
 		else if (sift_agg_pgexpr_exec((const Node *) clause))
 			needs_exec = lappend(needs_exec, clause);
-		else if (machine_runs(in, clause))
+		else if (machine_eligible(clause))
+		{
+			MemoryContext trial = AllocSetContextCreate(cx, "sift batch qual program", ALLOCSET_SMALL_SIZES);
+
 			machine = lappend(machine, clause);
+			if (machine_compile(trial, machine, &bq->in, &bq->vx))
+			{
+				if (program != NULL)
+					MemoryContextDelete(program);
+				program = trial;
+			}
+			else
+			{
+				MemoryContextDelete(trial);
+				machine = list_truncate(machine, list_length(machine) - 1);
+				pg = lappend(pg, clause);
+			}
+		}
 		else
 			pg = lappend(pg, clause);
-	bq->has_vx = machine != NIL;
-	if (bq->has_vx && !compile(cx, machine, &bq->in, &bq->vx))
-		SIFT_INVARIANT(false, "the batch quals of the aggregate scan of relation %u are not compiled", in->indexoid);
+	}
+	bq->has_vx = program != NULL;
+	list_free(machine);
 	if (pg != NIL)
 		bq->pg = sift_agg_pgqual_open(cx, pg, &bq->in, NULL);
 	if (needs_exec != NIL)

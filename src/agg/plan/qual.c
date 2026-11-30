@@ -20,6 +20,7 @@
 #include "agg/safety.h"
 #include "agg/plan/int.h"
 #include "agg/ext.h"
+#include "agg/expr/pg.h"
 #include "agg/filter/pg.h"
 #include "agg/qual/bqual.h"
 #include "agg/qual/contains.h"
@@ -542,6 +543,8 @@ bool
 sift_agg_compile_quals(AggPlan *p)
 {
 	const SiftAggRel rel = sift_agg_plan_rel(p);
+	List	   *vars;
+	bool		batch_fits;
 
 	p->spec.marker = NULL;
 	p->batch_quals = NIL;
@@ -561,6 +564,13 @@ sift_agg_compile_quals(AggPlan *p)
 			p->why_at = (Node *) ri->clause;
 			return false;
 		}
+	}
+	batch_fits = sift_agg_pgexpr_vars((const Expr *) p->spec.vqual, SIFT_AGG_BQ_RELID, 0, &vars);
+	list_free_deep(vars);
+	if (!batch_fits)
+	{
+		p->why = AGG_REFUSE_WHERE;
+		return false;
 	}
 	sift_agg_marker_joins(p);
 	return sift_agg_compile_text(p) && !(p->spec.tid_range && p->text != NULL);

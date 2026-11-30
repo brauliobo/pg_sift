@@ -25,6 +25,7 @@ extern void sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation index, const Si
 extern List *sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **common);
 
 /* The spec of an arm for the pass (the spec with the columns its gate reads added) and its gate: the quals of the arm that are not common; false when the arm has none */
+extern bool sift_agg_fuse_gates_fit(const SiftAggFuseCohort *cohort);
 extern bool sift_agg_fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *common, const SiftAggSpec *spec, SiftAggSpec **pass_spec, struct SiftClause **gate);
 
 #endif							/* SIFT_AGG_FUSE_KEYS_H */

@@ -44,7 +44,7 @@ typedef struct SiftAggFuseArm
 	SiftF2TimeWin time_win;
 	int			lead_att;		/* the lead key column as the index numbers it, 0 when the arm has none to unite */
 	List	   *quals;			/* the quals of the scan of the arm */
-	struct SiftAggQualSet *qset;	/* the same quals by hash, with what the gate of each costs to know (agg/fuse/keys.c) */
+	struct SiftAggQualSet *qset;	/* the same quals by hash (agg/fuse/keys.c) */
 	const struct SiftAggSpec *spec;	/* the spec of the node */
 	bool		(*may_union) (const struct SiftAggFuseArm *lead, const struct SiftAggFuseArm *other);	/* NULL: arms of other keys fuse by their key sets alone */
 	struct SiftAggFuseCohort *cohort;

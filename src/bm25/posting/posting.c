@@ -299,7 +299,7 @@ sift_post_bounds(SiftPostingCursor *c, int *n)
 		if (kept && sift_segcache_get(c->sr, SIFT_SEGCACHE_BOUNDS, c->info.post_off, bytes, c->mcxt, &obj, &handle))
 		{
 			c->bounds = obj;
-			c->nbounds = c->ng;
+			*n = c->nbounds = c->ng;
 			return c->bounds;
 		}
 		c->bounds = kept ? obj : MemoryContextAlloc(c->mcxt, bytes);
