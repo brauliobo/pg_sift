@@ -13,11 +13,13 @@ plan 15
 
 build_old "$ref"; oldroot=$OLDROOT
 IXS="ev_kcr ev_pc ev_oc ev_all"
+rows=$(knob SIFT_REMOVED_OPTIONS_ROWS 30000 9000)
+groups=$((rows / 600))
 node_init us 43 'autovacuum = off'
 use_root us "$oldroot"
 node_start us || bail "cannot start $ref"
 sql us "CREATE EXTENSION pg_sift" "CREATE TABLE ev (id int, ts timestamp, g int, v int)" \
-	"INSERT INTO ev SELECT i, timestamp '2020-01-01' + i * interval '1 minute', i % 50, i % 1000 FROM generate_series(1, 30000) i" \
+	"INSERT INTO ev SELECT i, timestamp '2020-01-01' + i * interval '1 minute', i % $groups, i % 1000 FROM generate_series(1, $rows) i" \
 	"CREATE INDEX ev_kcr ON ev USING sift_col (id, ts, g, v) WITH (key_cut = 'g', key_cut_rows = 500)" \
 	"CREATE INDEX ev_pc ON ev USING sift_col (id, ts, g, v) WITH (point_columns = 'id')" \
 	"CREATE INDEX ev_oc ON ev USING sift_col (id, ts, g, v) WITH (order_columns = 'ts')" \
@@ -27,7 +29,7 @@ kept() { sql us "SELECT string_agg(relname || '=' || array_to_string(reloptions,
 before=$(kept)
 check "the release $ref kept the options of the four indexes" test "$(grep -o -E 'key_cut_rows|point_columns|order_columns' <<<"$before" | sort | uniq -c | tr -s ' \n' ' ')" == " 2 key_cut_rows 2 order_columns 2 point_columns "
 # the answer through one index: the others are marked invalid inside a transaction that rolls back
-Q="SELECT g, count(*), sum(v) FROM ev WHERE id BETWEEN 1000 AND 9000 GROUP BY g ORDER BY g"
+Q="SELECT g, count(*), sum(v) FROM ev WHERE id BETWEEN 1000 AND $((rows * 3 / 10)) GROUP BY g ORDER BY g"
 ans() { sql us "SET max_parallel_workers_per_gather = 0" "SET sift.enable_agg = $1" "SELECT md5(string_agg(x::text, ',')) FROM ($Q) x" | tail -n 1; }
 ans_ix() { # INDEX: only that index is visible to the planner
 	local ix=$1 other
@@ -60,7 +62,7 @@ check "after the update sift.upgrade_commands() lists a RESET for each index tha
 	test "$(sql us "SELECT string_agg(DISTINCT object::text, ' ' ORDER BY object::text) FROM sift.upgrade_commands() WHERE kind = 'reset' AND object::text ~ '^ev_'" \
 		"SELECT count(*) FROM sift.upgrade_commands() WHERE required" | tr '\n' ' ')" == "ev_all ev_kcr ev_oc ev_pc 0 "
 check "after the update: the indexes answer as the heap and the writes go on" \
-	test "$(sql us "INSERT INTO ev SELECT i, now(), i % 50, i % 1000 FROM generate_series(30001, 30100) i" "VACUUM ev" >/dev/null 2>&1; echo $?)|$(ans on)" == "0|$(ans off)"
+	test "$(sql us "INSERT INTO ev SELECT i, now(), i % $groups, i % 1000 FROM generate_series($((rows + 1)), $((rows + 100))) i" "VACUUM ev" >/dev/null 2>&1; echo $?)|$(ans on)" == "0|$(ans off)"
 
 sql us "CREATE DATABASE r43" >/dev/null
 check "the dump of the $ref database restores without an error" \

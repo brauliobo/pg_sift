@@ -76,11 +76,17 @@ ans() {
 	done
 	local out=() x
 	for x in "${qs[@]}"; do x=${x//FROM docs/FROM docs$sfx}; x=${x//FROM jt/FROM jt$sfx}; x=${x//FROM tbl/FROM tbl$sfx}; out+=("$x"); done
-	for x in "${out[@]}"; do printf '%s\001' "$(q "${sets[@]}" "$x" 2>&1)"; done
+	{
+		printf '%s;\n' "${sets[@]}"
+		printf '%s\n' '\set ON_ERROR_STOP off'
+		for x in "${out[@]}"; do printf '%s;\n%s\n' "$x" '\echo compat_answer_end'; done
+	} | q 2>&1 | awk '
+		$0 == "compat_answer_end" { sub(/\n+$/, "", answer); printf "%s\001", answer; answer = ""; next }
+		{ answer = answer $0 "\n" }
+		END { if (answer != "") print answer }'
 }
 verify_all() { # CALL...: the verifiers, each an SQL call
-	local w
-	for w in "$@"; do q "SELECT $w" >/dev/null || return 1; done
+	q "${@/#/SELECT }" >/dev/null
 }
 # agree DESCRIPTION GOT WANT [tolerate]: the answers query by query (ans separates them by ^A) are equal, or with tolerate a query of GOT is the REINDEX refusal
 # of an index that does not store the types (a release before the kinds were complete, on a minor 3 segment: an error and no row, by design)

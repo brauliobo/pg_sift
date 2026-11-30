@@ -35,6 +35,14 @@ OLD_MAJOR=$("$OLDCFG" --version | sed -n 's/^PostgreSQL \([0-9][0-9]*\).*/\1/p')
 # a server image can carry a major pg_sift does not support (the Makefile's PG_MIN_MAJOR): the upgrade then runs within the major
 if ((OLD_MAJOR < $(sed -n 's/^PG_MIN_MAJOR *= *\([0-9]*\).*/\1/p' "$REPO/Makefile" | head -n 1))); then OLDCFG=$NEWCFG; OLD_MAJOR=$PG_MAJOR; fi
 
+rows=$(knob SIFT_PG_UPGRADE_ROWS 5000 2000)
+docs_rows=$((rows * 4 / 5))
+track_rows=$((rows * 3 / 5))
+granule_rows=$(knob SIFT_PG_UPGRADE_GRANULE_ROWS 0 512)
+fixture_limits=
+if [[ -z $OLD_REF && -n ${SIFT_TESTING:-} ]] && ((granule_rows)); then
+	fixture_limits="SET sift.test_limits = 'f2_granule_rows=$granule_rows';"
+fi
 TS=$TAPDIR/tablespace
 OV=$TAPDIR/overlay
 trap 'pg_ctl -D "$(dir old)/data" -m immediate stop >/dev/null 2>&1; cleanup; ((NFAIL)) || rm -rf "$(dir old)" "$OV" "$TS" "$TAPDIR/old-src"' EXIT
@@ -115,30 +123,31 @@ CREATE FUNCTION vsq_off() RETURNS text LANGUAGE sql SET sift.enable_agg = off RE
 # the objects: the three access methods, the types of the wide leaves and JSON paths, open write buffers and promoted segments, a tablespace
 SETUP=$(cat <<SQL
 CREATE EXTENSION pg_sift;
+$fixture_limits
 CREATE TYPE tone AS ENUM ('lo', 'mid', 'hi');
 $TSDDL
 CREATE TABLE docs (id int PRIMARY KEY, body text);
-INSERT INTO docs SELECT g, concat_ws(' ', 'alpha' || g % 7, 'beta' || g % 13, CASE WHEN g % 3 = 0 THEN 'gamma' END) FROM generate_series(1, 4000) g;
+INSERT INTO docs SELECT g, concat_ws(' ', 'alpha' || g % 7, 'beta' || g % 13, CASE WHEN g % 3 = 0 THEN 'gamma' END) FROM generate_series(1, $docs_rows) g;
 CREATE INDEX docs_idx ON docs USING sift (body) WITH (write_buffer_limit = 64);
 CREATE INDEX docs_ts_idx ON docs USING sift (body) $TSC;
-INSERT INTO docs SELECT g, concat_ws(' ', 'alpha' || g % 7, 'late') FROM generate_series(4001, 4600) g;
+INSERT INTO docs SELECT g, concat_ws(' ', 'alpha' || g % 7, 'late') FROM generate_series($((docs_rows + 1)), $((docs_rows + 600))) g;
 UPDATE docs SET body = 'beta5 moved gamma' WHERE id % 97 = 0;
 DELETE FROM docs WHERE id % 89 = 0;
 CREATE TABLE facts (id int, g int, n numeric(12,2), t tone, w interval, u uuid, ts timestamptz, doc jsonb);
 INSERT INTO facts SELECT g, g % 9, g % 1000 / 8.0, (ARRAY['lo', 'mid', 'hi'])[g % 3 + 1]::tone, make_interval(secs => g), md5(g::text)::uuid,
 	timestamptz '2026-01-01' + g * interval '1 minute',
-	jsonb_build_object('items', jsonb_build_array(jsonb_build_object('category', 'c' || g % 4, 'qty', g % 5))) FROM generate_series(1, 5000) g;
+	jsonb_build_object('items', jsonb_build_array(jsonb_build_object('category', 'c' || g % 4, 'qty', g % 5))) FROM generate_series(1, $rows) g;
 CREATE INDEX facts_col ON facts USING sift_col ($FACTS_COLS) $FACTS_OPTS;
 CREATE INDEX facts_json ON facts USING sift_col (id, doc) WITH (paths = 'doc.items[]{category text, qty int4}') $TSC;
 CREATE TABLE tbl (id int, g int, n numeric(12,2), t tone) USING sift_table;
-INSERT INTO tbl SELECT g, g % 9, g % 1000 / 8.0, (ARRAY['lo', 'mid', 'hi'])[g % 3 + 1]::tone FROM generate_series(1, 5000) g;
+INSERT INTO tbl SELECT g, g % 9, g % 1000 / 8.0, (ARRAY['lo', 'mid', 'hi'])[g % 3 + 1]::tone FROM generate_series(1, $rows) g;
 UPDATE tbl SET n = n + 1 WHERE id % 20 = 0;
 DELETE FROM tbl WHERE id % 25 = 0;
 CREATE TABLE tbl_ts (id int, g int, n int) USING sift_table $TSC;
-INSERT INTO tbl_ts SELECT g, g % 9, g % 100 FROM generate_series(1, 5000) g;
+INSERT INTO tbl_ts SELECT g, g % 9, g % 100 FROM generate_series(1, $rows) g;
 VACUUM tbl_ts;
 CREATE TABLE trk (id int PRIMARY KEY, g int NOT NULL, v int) WITH (autovacuum_enabled = false);
-INSERT INTO trk SELECT g, g % 7, g FROM generate_series(1, 3000) g;
+INSERT INTO trk SELECT g, g % 7, g FROM generate_series(1, $track_rows) g;
 CREATE INDEX trk_c ON trk USING sift_col (id, g, v) $TRKOPT;
 UPDATE trk SET id = id + 10000 WHERE id % 10 = 0;
 DELETE FROM trk WHERE id % 13 = 0;
@@ -229,7 +238,7 @@ UPG=("$NEWB/pg_upgrade" -b "$OLDB" -B "$NEWB" -d "$(dir old)/data" -D "$(dir new
 checked=$?
 check "pg_upgrade --check passes" test $checked -eq 0
 [[ $checked -eq 0 ]] || diag "$(tail -n 20 "$(dir new)/pg_upgrade_check.log"; cat "$(dir new)"/data/pg_upgrade_output.d/*/loadable_libraries.txt 2>/dev/null)"
-(cd "$(dir new)" && LD_PRELOAD=${SIFT_PRELOAD:-} "${UPG[@]}" >"$(dir new)/pg_upgrade.log" 2>&1)
+(cd "$(dir new)" && LD_PRELOAD=${SIFT_PRELOAD:-} "${UPG[@]}" --no-sync >"$(dir new)/pg_upgrade.log" 2>&1)
 upgraded=$?
 check "pg_upgrade succeeds" test $upgraded -eq 0
 if [[ $upgraded -ne 0 ]]; then
@@ -336,10 +345,10 @@ else skip 3 "an index of a release has no scope of two paths"; fi
 
 # writes, VACUUM, promotion and merges on what the old cluster wrote
 q new postgres "INSERT INTO docs SELECT g, 'alpha3 postupgrade ' || g FROM generate_series(7001, 7300) g" "UPDATE docs SET body = 'beta5 again' WHERE id % 101 = 0" \
-	"DELETE FROM docs WHERE id % 83 = 0" "INSERT INTO facts SELECT g, g % 9, g % 1000 / 8.0, 'hi', make_interval(secs => g), md5(g::text)::uuid, now(), '{\"items\": []}' FROM generate_series(5001, 6000) g" \
+	"DELETE FROM docs WHERE id % 83 = 0" "INSERT INTO facts SELECT g, g % 9, g % 1000 / 8.0, 'hi', make_interval(secs => g), md5(g::text)::uuid, now(), '{\"items\": []}' FROM generate_series($((rows + 1)), $((rows + 1000))) g" \
 	"UPDATE facts SET n = n + 1 WHERE id % 50 = 0" "DELETE FROM facts WHERE id % 61 = 0" \
-	"INSERT INTO tbl SELECT g, g % 9, 1, 'lo' FROM generate_series(5001, 6000) g" "UPDATE tbl SET n = n + 2 WHERE id % 30 = 0" "DELETE FROM tbl WHERE id % 31 = 0" \
-	"INSERT INTO tbl_ts SELECT g, g % 9, 1 FROM generate_series(5001, 6000) g" "DELETE FROM tbl_ts WHERE id % 31 = 0" >/dev/null
+	"INSERT INTO tbl SELECT g, g % 9, 1, 'lo' FROM generate_series($((rows + 1)), $((rows + 1000))) g" "UPDATE tbl SET n = n + 2 WHERE id % 30 = 0" "DELETE FROM tbl WHERE id % 31 = 0" \
+	"INSERT INTO tbl_ts SELECT g, g % 9, 1 FROM generate_series($((rows + 1)), $((rows + 1000))) g" "DELETE FROM tbl_ts WHERE id % 31 = 0" >/dev/null
 check "the upgraded cluster takes writes of the three kinds" test $? -eq 0
 q new postgres "VACUUM docs" "VACUUM facts" "VACUUM tbl" "VACUUM tbl_ts" "ANALYZE" >/dev/null
 check "VACUUM and ANALYZE pass" test $? -eq 0
