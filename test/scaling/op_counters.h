@@ -1,5 +1,5 @@
 /*
- * test/scaling/op_counters.h - deterministic operation counts of the code under test, the unit of the scaling gate (scripts/check-scaling-ops.sh).
+ * test/scaling/op_counters.h - deterministic operation counts of the code under test, the unit of the scaling gate (scripts/check/scaling-ops.sh).
  *
  * The sources under test are compiled with -fsanitize-coverage=trace-pc,trace-cmp: the compiler calls __sanitizer_cov_trace_pc at every basic block and
  * __sanitizer_cov_trace_cmp* at every integer comparison they execute, and op_counters.c counts them between OP_BEGIN and OP_END. The allocator, the sort and the

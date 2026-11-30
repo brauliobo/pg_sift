@@ -58,7 +58,7 @@ cold() {
 		done
 	} | sql fs
 }
-rowsum() { sed -n '/^ROWS$/,/^STATS$/p' <<<"$1" | "$REPO/scripts/sha256.sh"; }
+rowsum() { sed -n '/^ROWS$/,/^STATS$/p' <<<"$1" | "$REPO/scripts/build/sha256.sh"; }
 stats() { sed -n '/^STATS$/{n;p}' <<<"$1"; }
 # the blocks the second run of the statement read (the first one reads the pages the statistics queries need, which the eviction took out too)
 steady() { sed -n '/^STEADY$/,$p' <<<"$1" | tail -n 1; }

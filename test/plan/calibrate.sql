@@ -1,4 +1,4 @@
--- The estimate calibration of the plan-choice gate (scripts/plangate.sh --calibrate; docs/AGG.md "Plan-estimate calibration"). Needs run.sql (header()).
+-- The estimate calibration of the plan-choice gate (scripts/run/plangate.sh --calibrate; docs/AGG.md "Plan-estimate calibration"). Needs run.sql (header()).
 -- Every shape of calibrate.tsv is planned once for each way the planner can go (EXPLAIN only): the scan (a Sift aggregate or ordered scan, the others off), a sequential
 -- scan, a b-tree index scan, a bitmap scan, PostgreSQL's own choice without sift and the planner's own choice with it. Plans with the same shape (the EXPLAIN text
 -- without the costs) are one plan. The script measures the instructions of each distinct plan and compares the ranking the estimates give with the one they have.

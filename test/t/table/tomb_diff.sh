@@ -25,7 +25,7 @@ SET_lm="SET sift.backend_cache_kb = 8388608"
 SET_ls="SET sift.backend_cache_kb = 64"
 digest() { local s=SET_$1; sql primary "${!s}" "SELECT count(*) || ':' || md5(string_agg(id || ':' || grp || ':' || amount || ':' || pad, ',' ORDER BY id)) FROM $1" | tail -1; }
 by_index() { local s=SET_$1; sql primary "${!s}" "SET enable_seqscan = off" "SET enable_bitmapscan = off" "SELECT count(*) || ':' || sum(amount) || ':' || max(id) FROM $1 WHERE grp BETWEEN 10 AND 60" | tail -1; }
-agg() { local s=SET_$1; sql primary "${!s}" "SELECT grp, count(*), sum(amount) FROM $1 GROUP BY grp ORDER BY grp" | "${SIFT_REPO:?}/scripts/sha256.sh" | cut -c1-32; }
+agg() { local s=SET_$1; sql primary "${!s}" "SELECT grp, count(*), sum(amount) FROM $1 GROUP BY grp ORDER BY grp" | "${SIFT_REPO:?}/scripts/build/sha256.sh" | cut -c1-32; }
 same() { # LABEL
 	local d=$(digest ht) i=$(by_index ht) a=$(agg ht) bad=
 	for t in lm ls; do

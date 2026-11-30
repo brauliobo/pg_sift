@@ -1,4 +1,4 @@
--- Self-checking helpers for the isolation specs, loaded by scripts/isolation.sh
+-- Self-checking helpers for the isolation specs, loaded by scripts/run/isolation.sh
 -- after test/sql/bm25/reference.sql. Steps print only booleans, so the expected
 -- output does not depend on sift internals.
 

@@ -1,7 +1,7 @@
 /*
  * col/source_fold.h - the aggregate scan of a format that gives batches (agg/batch_source.h): the columns the statement reads are asked of the source, and each batch it gives is folded into the
  * groups, the star pipe or the emit of a parallel participant, as the zone scan of Format 2 does with the chunks it decodes. Format 1 (col/v1/store_ops_zone.c, v1_store_ops_par.c) is its caller; the file
- * includes the operators of agg/, which a format file may not (scripts/check-format-isolation.sh), so the formats reach them through this one.
+ * includes the operators of agg/, which a format file may not (scripts/check/format-isolation.py), so the formats reach them through this one.
  */
 #ifndef SIFT_COL_SOURCE_FOLD_H
 #define SIFT_COL_SOURCE_FOLD_H

@@ -1,5 +1,5 @@
-# One row per message that pg_sift sends to the client at NOTICE, WARNING or INFO: what scripts/gen-messages.sh reads, with the emitters of src/ and sql/, to check the rows and to write docs/MESSAGES.md.
-# A new message needs a row (scripts/gen-messages.sh --skeleton prints it with the text, level, DETAIL and HINT filled in); a message that is reworded or removed changes or removes its row in the same commit.
+# One row per message that pg_sift sends to the client at NOTICE, WARNING or INFO: what scripts/gen/messages.sh reads, with the emitters of src/ and sql/, to check the rows and to write docs/MESSAGES.md.
+# A new message needs a row (scripts/gen/messages.sh --skeleton prints it with the text, level, DETAIL and HINT filled in); a message that is reworded or removed changes or removes its row in the same commit.
 # id: a lowercase slug, the anchor of the row in docs/MESSAGES.md. group: create, limits, maint, planning or upgrade (the sections of the page). level: NOTICE, WARNING or INFO (the level a VACUUM VERBOSE report is raised at).
 # source: the C file that raises the message, or the first SQL script of a released path that does. message, detail, hint: the literal of the errmsg, errdetail and errhint of the source (RAISE .. USING of the SQL), %s and %d as written;
 #   checked against the source. A detail or hint the source builds at run time is checked only when it is one literal.

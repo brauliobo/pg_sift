@@ -1,4 +1,4 @@
-# The bounded-memory gate of scripts/par-sorts-gate.py (Spec 95 WS-95-3b): NAME KIND ROWS FIXTURE HASH_KB TMP_BYTES_PER_ROW SETTINGS OPERATION
+# The bounded-memory gate of scripts/run/par-sorts-gate.py (Spec 95 WS-95-3b): NAME KIND ROWS FIXTURE HASH_KB TMP_BYTES_PER_ROW SETTINGS OPERATION
 # kind mem: ROWS at 1x, 2x and 4x; a_mem <= 1.15, b_exact <= 2 B/row, b_rss <= 8 B/row, peak above the start <= 2.5 x HASH_KB + 4 MB, temp at once <= 2.5 x ROWS x TMP_BYTES_PER_ROW, no file left, no leak warning
 # kind files: ROWS once; TMP_BYTES_PER_ROW is the most files pg_ls_tmpdir() may hold at once; no file left, no leak warning
 # HASH_KB is work_mem x hash_mem_multiplier (the hash memory of the statement), in kB

@@ -1,6 +1,6 @@
 # Tests of the portable value code of the wide leaf types; no backend linked.
 #   nice make -j2 -C tools/colwide test [N=1]      random and boundary tests (N scales the iterations)
-#   make SANITIZE=1 test                            ASan + UBSan build (into $(OUT)-san), what scripts/fuzz.sh colwide runs
+#   make SANITIZE=1 test                            ASan + UBSan build (into $(OUT)-san), what scripts/run/fuzz.sh colwide runs
 include ../../test/common/rules.mk
 CFLAGS  ?= -O2 -g
 CFLAGS  += -std=gnu11 $(SIFT_BASE_ISA) -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare $(SIFT_INC) -I$(PGINC) $(SIFT_PGCPP) -D_GNU_SOURCE

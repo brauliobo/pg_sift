@@ -5,7 +5,7 @@
 # checkout, and the official pg_duckdb image (STORE_DUCKDB_IMAGE in versions.env). Their threads are told the same budget N (--cpus): a leader and N - 1 parallel workers for
 # PostgreSQL, duckdb.threads N and N - 1 workers for the Postgres scan of pg_duckdb. steps/duckdb.py measures four lanes (PostgreSQL, pg_sift, pg_duckdb on the heap, pg_duckdb on
 # the Parquet file it writes), warm and cold, the median of --runs; the timed part takes the perf lock (D_LOCK, default /tmp/sift-perf.lock).
-#   --docs   write docs/results/duckdb-ROWS.tsv and run scripts/gen-docs.py (the tables and charts that quote it)
+#   --docs   write docs/results/duckdb-ROWS.tsv and run scripts/gen/docs.py (the tables and charts that quote it)
 #   --rows   orders (default 200000, the `quick` size of the store benchmark)    --questions  numbers of the questions, comma separated (default all)
 #   --remeasure-all   measure the rival lanes (PostgreSQL, pg_duckdb on the heap and on Parquet) again; --no-cache  neither read nor write their cache
 #            The rival lanes do not depend on the pg_sift build: their rows are kept in $RIVAL_CACHE/duckdb/ by pg_duckdb and DuckDB version, rows, CPUs, runs, memory, timeout, questions and host,
@@ -82,7 +82,7 @@ log "$ROWS orders, $CPUS CPUs and $MEMORY per server, median of $RUNS${CACHED:+;
 LOCK=$LOCK_FILE locked python3 -I "$STEPS/duckdb.py" run --sift-port "$PORT" --duck-port $((PORT + 1)) --sift-container "$NAME-sift" --duck-container "$NAME-duck" --out "$OUT_FILE" --data "$DATA" --rows "$ROWS" --runs "$RUNS" --timeout "$TIMEOUT" \
   --version "$sift_version" ${QUESTIONS:+--queries "$QUESTIONS"} "${SERVERS[@]}" "${RIVAL_ARGS[@]}" "${META[@]}"
 if [[ -n $DOCS ]]; then
-  python3 -I "$REPO/scripts/gen-docs.py"
+  python3 -I "$REPO/scripts/gen/docs.py"
   log "wrote docs/results/duckdb-$ROWS.tsv and rendered the docs"
 else
   echo "$OUT_FILE"

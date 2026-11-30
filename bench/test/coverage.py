@@ -31,7 +31,7 @@ class Tree:
         self.write('bench/cases.tsv', '# registry\n')
         self.write('docs/results/cases.tsv', '# results\n' + RESULT_HEAD)
         self.write('README.md', '# readme\n<!-- bench:faster33:begin -->\nx\n<!-- bench:faster33:end -->\n')
-        self.write('scripts/bench-cases.allow', '# waivers\n')
+        self.write('scripts/bench/cases.allow', '# waivers\n')
         self.commit('release: 3.7.0')
         self.git('tag', 'v3.7.0')
 
@@ -117,9 +117,9 @@ class Landed(Fixture):
     def test_a_waiver_with_a_reason_covers_it_and_an_unused_waiver_is_an_error(self):
         self.t.land(SPEED)
         sha = self.t.git('rev-parse', '--short', 'HEAD').strip()
-        self.t.append('scripts/bench-cases.allow', 'commit %s\tmeasured by the plan gate, not a benchmark\n' % sha)
+        self.t.append('scripts/bench/cases.allow', 'commit %s\tmeasured by the plan gate, not a benchmark\n' % sha)
         self.assertEqual(self.messages(), [])
-        self.t.append('scripts/bench-cases.allow', 'commit 0000000\tno such commit\n')
+        self.t.append('scripts/bench/cases.allow', 'commit 0000000\tno such commit\n')
         self.assertIn('matches no claim', ' '.join(self.messages()))
 
     def test_a_waiver_is_the_start_of_the_hash_whatever_its_length(self):
@@ -127,9 +127,9 @@ class Landed(Fixture):
         full = self.t.git('rev-parse', 'HEAD').strip()
         for n in (7, 8, 9, 10, 40):
             with self.subTest(length=n):
-                self.t.write('scripts/bench-cases.allow', 'commit %s\tmeasured by the plan gate\n' % full[:n])
+                self.t.write('scripts/bench/cases.allow', 'commit %s\tmeasured by the plan gate\n' % full[:n])
                 self.assertEqual(self.messages(), [])
-        self.t.write('scripts/bench-cases.allow', 'commit %s\tmeasured by the plan gate\n' % full[:6])
+        self.t.write('scripts/bench/cases.allow', 'commit %s\tmeasured by the plan gate\n' % full[:6])
         self.assertIn('matches no claim', ' '.join(self.messages()))
 
     def test_a_waiver_that_starts_two_hashes_is_ambiguous(self):
@@ -246,16 +246,16 @@ class Figures(Fixture):
 
     def test_a_waiver_covers_a_line_and_is_refused_once_the_line_has_a_row_or_matches_no_line(self):
         self.line()
-        self.t.write('scripts/bench-cases.allow', 'figure a top-N over a text key\tthe row waits for a run\n')
+        self.t.write('scripts/bench/cases.allow', 'figure a top-N over a text key\tthe row waits for a run\n')
         self.assertEqual(self.figures(), [])
         self.t.write('bench/claims.tsv', 'phrase\tstatement\trows\tarm\toption\tmetric\tvalue\n' + self.ROW)
         self.assertIn('remove the waiver', self.figures()[0])
-        self.t.write('scripts/bench-cases.allow', 'figure a sentence nobody wrote\treason\n')
+        self.t.write('scripts/bench/cases.allow', 'figure a sentence nobody wrote\treason\n')
         self.assertIn('matches no line', self.figures()[0])
 
     def test_a_row_of_no_changelog_line_covers_no_line(self):
         self.line()
-        self.t.write('scripts/bench-cases.allow', 'figure a top-N over a text key\tthe row waits for a run\n')
+        self.t.write('scripts/bench/cases.allow', 'figure a top-N over a text key\tthe row waits for a run\n')
         self.t.write('bench/claims.tsv', 'phrase\tstatement\trows\tarm\toption\tmetric\tvalue\n' + self.ROW.replace('a top-N over a text key', '-'))
         self.assertEqual(self.figures(), [])
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""run.py [--only GLOB[|GLOB...]] [--update] [--no-plans] [--plans FILE] [--keys N] [--out DIR] [--jobs N]   (scripts/corpus.sh starts the cluster and loads test/corpus/lab.sql)
+"""run.py [--only GLOB[|GLOB...]] [--update] [--no-plans] [--plans FILE] [--keys N] [--out DIR] [--jobs N]   (scripts/run/corpus.sh starts the cluster and loads test/corpus/lab.sql)
 
 Every statement of test/corpus/cases/*.sql runs in a NEW backend (psql \\connect) twice, with sift off (the native planner) and on, and the sorted rows must be equal. --jobs N (default 4)
 psql sessions for each of off and on take every Nth statement: the statements read the lab and roll back what they write, so they run side by side as the two arms always did. In the
@@ -145,10 +145,10 @@ def check(a, out):
         if not noplans and not update and pin is not None and pin != plans[s]:
             bad.append("%s: PLAN changed: pinned %s [%s], now %s [%s] (update test/corpus/plans.tsv in the same change if it is meant)" % (s, pin[0], pin[1], plans[s][0], plans[s][1]))
         elif not noplans and not update and pin is None:
-            bad.append("%s: no pinned plan (scripts/corpus.sh --update records it)" % s)
+            bad.append("%s: no pinned plan (scripts/run/corpus.sh --update records it)" % s)
     if update and only == "*":
         with open(pf, "w") as f:
-            f.write("# slug\tSift nodes of the plan\tsift.explain_why per arm (t: used, f:SLUG: refused); pinned by test/corpus/run.py, rewritten by scripts/corpus.sh --update; a node ~ leaves a cost-borderline case unpinned (rows are still compared), --update keeps it\n")
+            f.write("# slug\tSift nodes of the plan\tsift.explain_why per arm (t: used, f:SLUG: refused); pinned by test/corpus/run.py, rewritten by scripts/run/corpus.sh --update; a node ~ leaves a cost-borderline case unpinned (rows are still compared), --update keeps it\n")
             for c in parse():
                 if c["slug"] in plans:
                     f.write("%s\t%s\t%s\n" % (c["slug"], *(("~", "cost-borderline across majors") if pinned.get(c["slug"], ("",))[0] == "~" else plans[c["slug"]])))

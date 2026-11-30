@@ -7,7 +7,7 @@
 #   bench/test/clickbench-smoke.sh [ROWS]       default 20000
 #   CH_IMAGE=clickhouse/clickhouse-server:26.9 DUCKDB_BIN=/path/duckdb bench/test/clickbench-smoke.sh
 set -euo pipefail
-. "$(dirname "$0")/../../scripts/leakcheck.sh"
+. "$(dirname "$0")/../../scripts/mem/leakcheck.sh"
 
 ROWS=${1:-20000}
 STEPS=$(cd "$(dirname "$0")/../steps" && pwd)

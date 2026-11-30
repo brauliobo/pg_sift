@@ -1,4 +1,4 @@
--- The sift_col index of the analytics corpus: the default of `bench/bench analytics --col-index` and of `scripts/coldiff.sh --suite analytics`
+-- The sift_col index of the analytics corpus: the default of `bench/bench analytics --col-index` and of `scripts/run/coldiff.sh --suite analytics`
 -- (a statement or @FILE instead with --col-index). Lines starting with -- are dropped; a build of pg_sift without the sift_col access
 -- method skips the index and measures the baseline plan alone. The paths grammar is in docs/COL-SHRED.md, "Declaring paths".
 -- The index holds every column a query reads (a count(DISTINCT customer_id) or a sum(total) is pushed down only when its column is in the index) and is cut by the

@@ -4,10 +4,10 @@
 #   1 the foreign log of a chain too long for the chain cache (table/f2/col_delta/foreign.c) stopped after its first page (sift-col-delta-foreign-visit): the next update of the backend
 #     finds the writers of its row, so a repeatable read update of a row changed since its snapshot fails to serialize instead of losing the other update
 #   2 the log of the chain cache (table/f2/chain_cache.c) stopped before its pages are read (sift-col-delta-log-load): the next update of the backend reads the chain again
-# Both stop at an injection point (PostgreSQL built with them only: scripts/pg-assert.sh --inject).
+# Both stop at an injection point (PostgreSQL built with them only: scripts/build/pg-assert.sh --inject).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # SKIP PostgreSQL without injection points (scripts/pg-assert.sh --inject)"; exit 0; }
+pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # SKIP PostgreSQL without injection points (scripts/build/pg-assert.sh --inject)"; exit 0; }
 
 plan 6
 node_init cl 1 "autovacuum = off

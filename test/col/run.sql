@@ -1,4 +1,4 @@
--- Differential runner of scripts/coldiff.sh (docs/AGG.md, "Differential suite"): every corpus query is run in one session with the
+-- Differential runner of scripts/run/coldiff.sh (docs/AGG.md, "Differential suite"): every corpus query is run in one session with the
 -- aggregate pushdown off (the reference, the plan PostgreSQL has without sift) and in the variants below, the result of each run is
 -- materialized in a temporary table and the tables are compared in the database.
 --

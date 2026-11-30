@@ -1,4 +1,4 @@
-# PGDG layout (RHEL, Rocky, Alma). Build: rpmbuild -bb --define "pgmajor N" --define "pkg_version X.Y.Z" --define "_sourcedir DIR" (scripts/package.sh).
+# PGDG layout (RHEL, Rocky, Alma). Build: rpmbuild -bb --define "pgmajor N" --define "pkg_version X.Y.Z" --define "_sourcedir DIR" (scripts/package/run.sh).
 %if 0%{?amzn}
 # Amazon Linux: the distribution's own postgresqlN packages (/usr/bin, /usr/lib64/pgsql), one major installed at a time
 %global pgbin   %{_bindir}

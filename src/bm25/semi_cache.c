@@ -4,7 +4,7 @@
  * What a snapshot sees of a table is told by one number when it lists no running transaction: a row is visible when its inserting transaction is below the snapshot's
  * xmax and committed, so two such snapshots of one xmax see the same rows, and a statement that changes the table (an insert, a delete, a rewrite, a TRUNCATE all take a transaction
  * number) moves the next xmax up. A backend that has taken a number itself (its own rows are visible by command), a SERIALIZABLE one (which must lock what it reads), a snapshot of
- * a standby, and one that lists running transactions keep and use nothing. No relcache callback is taken (scripts/check-relcache-slots.sh): the xmax is the whole of the test.
+ * a standby, and one that lists running transactions keep and use nothing. No relcache callback is taken (scripts/check/relcache-slots.sh): the xmax is the whole of the test.
  */
 #include "postgres.h"
 

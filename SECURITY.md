@@ -44,7 +44,7 @@ tables were edited by hand is not a supported input, though a crash on one is st
 | 6.0.x | yes |
 | older | no |
 
-The table names the newest minor line and is kept in step with the release by `scripts/check-release-sync.sh`.
+The table names the newest minor line and is kept in step with the release by `scripts/check/release-sync.sh`.
 
 The MariaDB extension (`sift` for MariaDB, in `mariadb/`) is a UDF library (`libsift_udf.so`) loaded into the `mariadbd` server process, so a
 crash, memory error, data race, wrong result or index corruption reachable from the SQL functions and procedures it registers is in scope, reported

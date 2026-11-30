@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The memory of a key_cut build that reads the heap through a btree on the key, in exact bytes (scope col_build of core/membudget.h, sift._test_mem_highwater()), on the 8-page-superblock
-# flavour (scripts/scaling-gate.sh) so that a budget of a few MB fills on a few tens of thousands of rows:
+# flavour (scripts/run/scaling-gate.sh) so that a budget of a few MB fills on a few tens of thousands of rows:
 #  - the serial build: the rows of a run are held up to the segment budget and the run is written beside them, so the scope holds 2.1 times the budget and the buffers of the writer: bound =
 #    2.1 * budget + 6 MB at every size, and the fitted per-row term over the sizes stays under SLOPE_MAX
 #  - a participant of the parallel build (the leader and the workers, each with a budget of its own): the same bound for the participant that held most, read from the scope line each backend
@@ -11,7 +11,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}
 
-root=$("$REPO/scripts/scaling-gate.sh" build 2>/dev/null)
+root=$("$REPO/scripts/run/scaling-gate.sh" build 2>/dev/null)
 rc=$?
 if ((rc == 77)); then echo '1..0 # SKIP the 8-page flavour needs PostgreSQL 18'; exit 0; fi
 ((rc == 0)) || { echo '1..1'; echo 'not ok 1 - build of the 8-page flavour'; exit 1; }

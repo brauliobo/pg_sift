@@ -4,7 +4,7 @@
 # node is stopped and its directory deleted when the script exits; logs of a
 # failed run are kept. SIFT_PRELOAD (e.g. libasan.so for `make SANITIZE=1`)
 # is preloaded into the servers only. finish runs the leak gate of
-# scripts/leakcheck.sh on every node (cluster invariants, clean shutdown, log
+# scripts/mem/leakcheck.sh on every node (cluster invariants, clean shutdown, log
 # scan: leak warnings, crashes, sanitizer and LeakSanitizer reports) and fails
 # the script on a finding.
 # SIFT_POOLED_CLUSTER=1 (scripts/ci.sh sets it for the scripts that say `# tap: pooled`): a node of one server that does not restart, crash, clone or read its
@@ -92,7 +92,7 @@ not_ok() {
 	return 0
 }
 # wait_for COND SECONDS: 0 as soon as the shell condition COND holds, 1 when it still does not after SECONDS; the first polls come 10, 20 and 50 ms apart, then every 50 ms,
-# and it does not sleep after success. A wait on an observable condition with a large cap, not a fixed budget: a loaded host only makes it longer. A short timeout literal needs a note (scripts/check-tap-timeouts.sh)
+# and it does not sleep after success. A wait on an observable condition with a large cap, not a fixed budget: a loaded host only makes it longer. A short timeout literal needs a note (scripts/check/tap-timeouts.sh)
 wait_for() {
 	local i delay
 	for ((i = 0; i < $2 * 20; i++)); do
@@ -124,11 +124,11 @@ skip() { local n=$1; shift; for _ in $(seq "$n"); do NTEST=$((NTEST + 1)); echo 
 bail() { BAILED=1; NFAIL=$((NFAIL + 1)); echo "Bail out! $*"; exit 1; }   # a bail keeps the node logs
 # sed -i in place on GNU and BSD sed (BSD's takes the next word as the suffix)
 sed_i() { sed -i.bak "$1" "$2" && rm -f "$2.bak"; }
-# build_old REF: sets OLDROOT to the root of the released library REF (scripts/old-lib-check.sh); the test is skipped when the release cannot be built on this host
+# build_old REF: sets OLDROOT to the root of the released library REF (scripts/compat/old-lib.sh); the test is skipped when the release cannot be built on this host
 build_old() {
 	local rc=0
-	OLDROOT=$(SIFT_OLD_REF=$1 "$REPO/scripts/old-lib-check.sh" build) || rc=$?
-	((rc != 77)) || { echo "1..0 # SKIP the release $1 cannot be built on this host (scripts/old-lib-check.sh)"; exit 0; }
+	OLDROOT=$(SIFT_OLD_REF=$1 "$REPO/scripts/compat/old-lib.sh" build) || rc=$?
+	((rc != 77)) || { echo "1..0 # SKIP the release $1 cannot be built on this host (scripts/compat/old-lib.sh)"; exit 0; }
 	((rc == 0)) || bail "cannot build $1"
 }
 
@@ -261,7 +261,7 @@ node_promote() { real_node "$1" node_promote; pg_ctl -D "$(dir "$1")/data" -w pr
 conninfo() { echo "host=$(dir "$1")/sock port=$(port "$1") user=postgres dbname=postgres"; }
 
 node_conf() { real_node "$1" node_conf; printf '%s\n' "$2" >>"$(dir "$1")/data/postgresql.conf"; }
-# use_root NODE ROOT: NODE loads the sift installed under ROOT (a released library built by scripts/old-lib-check.sh, or $newroot, the one of this
+# use_root NODE ROOT: NODE loads the sift installed under ROOT (a released library built by scripts/compat/old-lib.sh, or $newroot, the one of this
 # tree). Only this tree defines the sift. settings scripts/pgtest.sh conf sets: a released library warns that "sift" is a reserved prefix in the first statement of a session, and the test
 # compares what the statements print.
 declare -gA NODE_ROOT
@@ -492,5 +492,5 @@ finish() {
 . "$TAP_LIB/sql.bash"
 . "$TAP_LIB/conc.bash"
 
-# SIFT_NODES=docker: nodes are containers (scripts/replication.sh --container)
+# SIFT_NODES=docker: nodes are containers (scripts/run/replication.sh --container)
 [[ ${SIFT_NODES:-} != docker ]] || . "$TAP_LIB/docker.bash"

@@ -4,7 +4,7 @@
 # copies of the events by tenant kept by triggers, rollups, pg_ivm incremental views, the entity index, the scope index, and ClickHouse with a JOIN, with PROJECTIONs, opt-in with a materialized view:
 # steps/scope_stock_ch.py), every result md5-equal to the plain statement, and the write cost of each arm.
 #   --size        quick (240,000 events, tenants 1, 4 and 8, five arms: minutes; the quick release profile runs it) or standard (2.4 million events, eight tenants, every arm but ch_mv; the release pass)
-#   --docs        standard size only: also write the results file and rewrite the generated blocks of docs/BENCHMARKS.md (scripts/gen-docs.py)
+#   --docs        standard size only: also write the results file and rewrite the generated blocks of docs/BENCHMARKS.md (scripts/gen/docs.py)
 #   --arms LIST   some arms only (stock_default is the oracle of every md5 and must be in the list; ch_join, ch_proj and ch_mv run on clickhouse-server of the PATH, else on STORE_CH_IMAGE
 #                 under docker, and are skipped with a notice when there is neither); with --docs their rows replace those of the arms in the results file (merge)
 #   --remeasure-all  every arm again; --no-cache  neither read nor write the cache of the rival arms; --cache-dir DIR  where it is ($BENCH_STORE/cache/rivals, default under the cache of lanes)
@@ -91,5 +91,5 @@ if [[ -n $DOCS ]]; then
 	else
 		cp "$OUT" "$RESULTS"
 	fi
-	python3 -I "$REPO/scripts/gen-docs.py"
+	python3 -I "$REPO/scripts/gen/docs.py"
 fi

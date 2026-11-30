@@ -401,7 +401,7 @@ engine skeleton (`rnd_init`, `index_read_map`, `ha_*` registration) and nothing 
   another format is refused with "rebuild it with sift_rebuild", and `sift_rebuild` replaces it (`tests/version.sh` damages the
   manifest in four ways). The index files do not depend on the server version: they depend on the page format, which the library
   checks when it opens an index.
-* Release artifact: `sift-mariadb-<version>-linux-x86_64.tar.gz`, built by `scripts/package-mariadb.sh` (and the `mariadb` job of
+* Release artifact: `sift-mariadb-<version>-linux-x86_64.tar.gz`, built by `scripts/package/mariadb.sh` (and the `mariadb` job of
   `.github/workflows/release.yml`): `lib/<series>/libsift_udf.so` for each series above, `sql/functions.sql`, `sql/sift.sql`, LICENSE,
   NOTICE, this document and `BUILD-INFO` (server version and glibc floor of each library). Every library is built in the stock
   `mariadb:<series>` image against `libmariadbd-dev` from MariaDB's own repository (which pins the headers to that server's exact
@@ -459,7 +459,7 @@ its own (`start|stop|sql|destroy`).
 | `tests/stress.sh` | reader, writer, drain and merge threads at once, then index equals table |
 | `tests/regex_check.sh` | the regular expression engine against PostgreSQL's, 227,040 pattern / word pairs |
 | `tests/repl.sh` | primary, replica, rebuild, prune, dump restore |
-| `tests/smoke.sh` | a release library in a stock MariaDB image (`scripts/package-mariadb.sh`): version, queries, DML, merge, restart, detach |
+| `tests/smoke.sh` | a release library in a stock MariaDB image (`scripts/package/mariadb.sh`): version, queries, DML, merge, restart, detach |
 
 Against InnoDB FULLTEXT the match sets differ only where the analyzers differ: InnoDB keeps `_` and an apostrophe between letters
 inside a word and splits at U+00AD; sift (like the PostgreSQL parser the trace comes from) splits at `_` and `'` and keeps U+00AD
@@ -481,7 +481,7 @@ are off by 1 or 2 documents of tens of thousands.
 | `tests/`, `bench/`, `tools/`, `test.sh`, `server.sh` | tests, the benchmark, the comparison tools, the private server |
 
 Compiled from `src/` unmodified: every `.c` file of `src/portable.list`, except that `bm25/bitmap/bitmap.c` is compiled from a copy whose seek limit is
-per thread (`sed`, checked by the build). No PostgreSQL header, library or code is involved: `scripts/check-portable.sh` guarantees that the
+per thread (`sed`, checked by the build). No PostgreSQL header, library or code is involved: `scripts/check/portable.sh` guarantees that the
 files of the list reach their host only through `core/host.h`.
 
 **What is shared, and what is not.** Taken from the core and not copied: the merge policy (`sift_merge_pick`, tiers from 1 MiB), the merge of

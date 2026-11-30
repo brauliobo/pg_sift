@@ -195,6 +195,6 @@ extension are in [../CHANGELOG.md](../CHANGELOG.md).
 - AVX2 and AVX-512 kernels chosen at load from the CPU (`SIFT_SIMD`, `sift_simd()`), identical scores on every path; the baseline build runs on
   any x86-64 (`make isa-check`), `make SIMD=none` links no vector code.
 - Release: `sift-sqlite-<version>-linux-x86_64.tar.gz` (`sift.so`, LICENSE, NOTICE, README) with the release's `SHA256SUMS`, built on Debian 12 for
-  glibc 2.34 and newer and smoke-tested on Debian 12, Ubuntu 24.04 and AlmaLinux 10 (`scripts/package-sqlite.sh`). Needs SQLite 3.38 or newer.
+  glibc 2.34 and newer and smoke-tested on Debian 12, Ubuntu 24.04 and AlmaLinux 10 (`scripts/package/sqlite.sh`). Needs SQLite 3.38 or newer.
 - Fixed before release: the baseline build called libgcc's `__popcountdi2`, which a distribution may build with POPCNT (illegal instruction on a
   CPU without it); it now uses the engine's own bit count.

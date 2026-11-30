@@ -11,10 +11,10 @@
 # plan shape does not depend on the cost model; the last column says whether the default costs would
 # have chosen the parallel plan on their own. Every parallel result is compared with the serial one
 # (md5 of the rows, in the order the plan returns them). Output: TSV with the median of REPS timed
-# runs per cell (one warm-up run first) and the pressure (cpu, io: PSI some avg10; NOISY when the host did not get quiet within SIFT_QUIET_TIMEOUT, scripts/quiet.sh), also kept in bench/out/parallel-<time>/.
+# runs per cell (one warm-up run first) and the pressure (cpu, io: PSI some avg10; NOISY when the host did not get quiet within SIFT_QUIET_TIMEOUT, scripts/bench/quiet.sh), also kept in bench/out/parallel-<time>/.
 set -euo pipefail
 export LC_ALL=C
-. "$(dirname "$0")/../../scripts/quiet.sh"
+. "$(dirname "$0")/../../scripts/bench/quiet.sh"
 
 WORKERS="1 2 4 8" REPS=7 ONLY=
 while getopts w:r:c: opt; do

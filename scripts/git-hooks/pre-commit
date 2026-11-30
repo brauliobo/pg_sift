@@ -4,4 +4,4 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 git diff --cached --name-only --diff-filter=ACMR -- '*.c' '*.h' | grep -q . || exit 0
-scripts/check-complexity.sh --diff HEAD
+scripts/check/complexity.sh --diff HEAD

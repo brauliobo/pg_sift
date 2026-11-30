@@ -6,7 +6,7 @@
  * A parallel operation cannot assign a transaction id at all. CREATE INDEX CONCURRENTLY is not restricted: its xid is in the snapshots, and a build chooses options.
  *
  * sift never writes a catalog row in those contexts. Every write goes through a function below, which raises an error (an assertion with cassert) there, so the rule is the code and
- * not something to remember; scripts/check-catalog-writes.sh fails a file of src/ that calls the PostgreSQL function directly. A decision that a VACUUM reaches and that ends in
+ * not something to remember; scripts/check/catalog-writes.sh fails a file of src/ that calls the PostgreSQL function directly. A decision that a VACUUM reaches and that ends in
  * a catalog write asks sift_catalog_write_ok() and leaves the decision to the maintenance worker. To add a writer: add a function here that calls sift_catalog_write_guard first.
  */
 #ifndef SIFT_RESTRICT_H

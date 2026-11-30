@@ -3,7 +3,7 @@
 # runs SQL inside an UPDATE), the heap-free read counts them on both nodes; both nodes then load this tree. Until the log is re-baselined the reads of both nodes check the heap and answer as
 # the heap (the standby cannot re-baseline, and says so by reading the heap); the next VACUUM of the primary re-baselines it, the standby gets the result by replication and its heap-free
 # reads answer as the heap again; the standby that loads the library of 4.1.0 again reads the marked log (flags 3, which that library takes for incomplete) as the heap.
-# The release is built from its tag by scripts/old-lib-check.sh (PostgreSQL 18).
+# The release is built from its tag by scripts/compat/old-lib.sh (PostgreSQL 18).
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}

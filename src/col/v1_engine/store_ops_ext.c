@@ -1,7 +1,7 @@
 /*
  * col/v1_engine/store_ops_ext.c - SiftPreaggOps of Format 1 (core/store/ops.h): whether the index keeps cubes (col/v1/preagg/preagg.h) and the share of its rows they answer for a
  * statement, and for the tests the first dimension of the stored cube that keeps a measure, as the leaves of the Format 1 layout. The files of col/v1_engine/ are the part of the Format 1 store that reads the engine's headers (agg/), which a file of col/v1/ may not include
- * (scripts/check-format-isolation.sh); they move into col/v1/ once those headers are format-neutral. The order ops are in v1_store_ops_order.c.
+ * (scripts/check/format-isolation.py); they move into col/v1/ once those headers are format-neutral. The order ops are in v1_store_ops_order.c.
  */
 #include "postgres.h"
 

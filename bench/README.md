@@ -7,7 +7,7 @@ pgx-bm25 and Elasticsearch with the same rows, queries, clients and cache state.
 other, and the engines are measured **one at a time**, each with every CPU of the host to itself, interleaved in rounds (below), so host
 load drifts hit all of them alike. The CPUs are left alone: nothing is shared out or capped. Everything runs through one entry point, `bench/bench`; `bench/bench --help` is the full reference.
 One suite serves every engine: `engines.tsv` (the registry) plus `engines/<id>.sh` (the adapter), one runner (`steps/articles.sh`, `steps/places.sh`),
-one result format and one report path (`steps/tables.py`, `scripts/gen-docs.py`); gin, Tantivy and Elasticsearch
+one result format and one report path (`steps/tables.py`, `scripts/gen/docs.py`); gin, Tantivy and Elasticsearch
 run through the same pipeline (Tantivy and Elasticsearch, which are servers or libraries outside Postgres, through `xbench`); gin and Tantivy are charted
 only when the registry says so, Elasticsearch is in the default run.
 
@@ -32,7 +32,7 @@ Scale: the default is the slim tier (50,000 articles, 34,165 places of cities150
 articles and the 236,262 places of cities500 with 2-3 rounds, `--tier ab` the 150,000 article / 34,165 place tier in between. The first run also downloads and converts the datasets (about
 3 minutes, once; the later setups find the stamps of the datasets and the keys of the engines up to date and do nothing). Ratios depend on the size of the corpus.
 
-**One results directory, one renderer.** Every benchmark writes its measured data to `docs/results/` (`bench/bench ... --docs`), and `scripts/gen-docs.py` is the only thing that draws `docs/charts/*.svg` and rewrites the generated blocks of `README.md` and `docs/benchmarks/*.md` from it (`steps/f2/readme.py`, `steps/f2/benchmarks.py`, `steps/readme_charts.py`, `steps/scope_stock_tables.py`); `scripts/gen-docs.py --check` fails when a block or a chart differs from its results. Raw runs stay in `bench/out/` (untracked, in `.gitignore`). A block whose results file is not there says it is not measured yet; the 6.0 tables and charts fall back to the committed baseline of `bench/baselines/v510.tsv` and `steps/readme_charts.py`.
+**One results directory, one renderer.** Every benchmark writes its measured data to `docs/results/` (`bench/bench ... --docs`), and `scripts/gen/docs.py` is the only thing that draws `docs/charts/*.svg` and rewrites the generated blocks of `README.md` and `docs/benchmarks/*.md` from it (`steps/f2/readme.py`, `steps/f2/benchmarks.py`, `steps/readme_charts.py`, `steps/scope_stock_tables.py`); `scripts/gen/docs.py --check` fails when a block or a chart differs from its results. Raw runs stay in `bench/out/` (untracked, in `.gitignore`). A block whose results file is not there says it is not measured yet; the 6.0 tables and charts fall back to the committed baseline of `bench/baselines/v510.tsv` and `steps/readme_charts.py`.
 
 **Keeping the numbers fresh.** `bench/bench refresh` measures the README numbers again at this checkout (`bench final --docs --stages "updates search store"`: the update, delete and VACUUM section, articles and places, the orders dataset; about 75 minutes
 at the published size) and rewrites their blocks. It is resumable (a stage that finished with the same code, settings and host is skipped; `bench resume` continues an interrupted run), holds `SIFT_BENCH_HOST_LOCK` (a lock shared with the
@@ -41,7 +41,7 @@ other benchmarks of the host) for the run, and says in the header of each block 
 user unit and a weekly timer (Sunday 03:00, a random delay of up to an hour) that run `refresh --calm --pr`; the header of the service says what to install (a clone of its own, the environment file); nothing installs them. The cheap gate
 another MAJOR.MINOR than `pg_sift.control` (for results without a version: older than a release tag); `--strict` makes the warnings fail, `release.sh` prints them. `bench/bench refresh --prepare` builds the image and generates the data of the update, delete and VACUUM section first (nice, no host lock), so the measuring run starts at once.
 
-**One command regenerates every published number**: `bench/bench f2-release --docs` runs the six stages of the 6.0 pass (below) and `scripts/gen-docs.py`; `bench/bench all --docs` measures the slim tier of the search benchmark with every engine of `engines.tsv` that is installed (Elasticsearch included), writes `docs/results/articles.tsv` and `places.tsv` and runs `scripts/gen-docs.py`. Nothing in the generated blocks is typed by hand: `steps/f2/readme.py` takes every figure from the results files, the engine list from the registry, and the wall time of the session and the size of the corpus from the `wall_s` and `corpus` rows.
+**One command regenerates every published number**: `bench/bench f2-release --docs` runs the six stages of the 6.0 pass (below) and `scripts/gen/docs.py`; `bench/bench all --docs` measures the slim tier of the search benchmark with every engine of `engines.tsv` that is installed (Elasticsearch included), writes `docs/results/articles.tsv` and `places.tsv` and runs `scripts/gen/docs.py`. Nothing in the generated blocks is typed by hand: `steps/f2/readme.py` takes every figure from the results files, the engine list from the registry, and the wall time of the session and the size of the corpus from the `wall_s` and `corpus` rows.
 rewritten (`check` produces the correctness numbers).
 
 Prerequisites: PostgreSQL 18 with its development packages and contrib (`pg_config`, PGXS, `pgbench`, `psql`, the
@@ -186,11 +186,11 @@ By default the suite leaves the CPUs alone (the published slim tables use the eq
 recorded with every cell, for the older runs. A busy host shows up as wide standard errors and as a drift between rounds; the numbers of a session are for comparing the engines of that
 session with each other, not with another session or machine.
 
-**Quiet host (`scripts/quiet.sh`).** The articles and places runs (`steps/lib.sh`) do not wait for a quiet host: they judge each timed batch by the work of others in its window (`sentinel_*`: NOISY above `SIFT_NOISE_CPU`, 0.25 cores, over the idle host's, listed in `noisy.txt`) and print the pressure for information. The other timed steps (`ab.sh`, `facets.sh`, `parallel.sh`, `col-build.sh`) wait as follows.
+**Quiet host (`scripts/bench/quiet.sh`).** The articles and places runs (`steps/lib.sh`) do not wait for a quiet host: they judge each timed batch by the work of others in its window (`sentinel_*`: NOISY above `SIFT_NOISE_CPU`, 0.25 cores, over the idle host's, listed in `noisy.txt`) and print the pressure for information. The other timed steps (`ab.sh`, `facets.sh`, `parallel.sh`, `col-build.sh`) wait as follows.
 (`/proc/pressure/cpu` and `io`, the `some` line). Before each timed batch (a class of cells, a pgbench round, a timed query, a build) `quiet_wait` blocks until both resources are below 10% in the
 10 s average (`avg10`) for two samples 2 s apart; after `SIFT_QUIET_TIMEOUT` seconds (default 60) the batch runs anyway and is marked **NOISY** (in the log, in `noisy.txt` of the table directory, in the table or the footer of the
 step), never silently. Headers and footers print `pressure cpu=X%/Y% io=X%/Y% (some avg10/avg60)`. Override with the environment:
-`SIFT_QUIET_MAX` (percent, default 10), `SIFT_QUIET_TIMEOUT` (seconds), `SIFT_QUIET_WINDOW` (`avg10` or `avg60`); the same options exist on the command (`scripts/quiet.sh wait --max 20 --timeout 300`, `report`). On a kernel without PSI it says
+`SIFT_QUIET_MAX` (percent, default 10), `SIFT_QUIET_TIMEOUT` (seconds), `SIFT_QUIET_WINDOW` (`avg10` or `avg60`); the same options exist on the command (`scripts/bench/quiet.sh wait --max 20 --timeout 300`, `report`). On a kernel without PSI it says
 that it cannot measure (exit status 3) and every batch is NOISY.
 
 ### Standard error
@@ -221,7 +221,7 @@ Per-tier cluster, port and dump:
 
 ## The 6.0 release pass
 
-`bench/bench f2-release [--docs] [--quick] [--stages LIST] [--remeasure-all] [--budget MIN] [--dry-run]` (`steps/f2/release.sh`) runs six stages and then `scripts/gen-docs.py` and its check: about 20 to 25 minutes when the rivals come from their caches, 45 to 50 when every cache is empty (a plan with the minutes of each stage is printed first, `--dry-run` stops there).
+`bench/bench f2-release [--docs] [--quick] [--stages LIST] [--remeasure-all] [--budget MIN] [--dry-run]` (`steps/f2/release.sh`) runs six stages and then `scripts/gen/docs.py` and its check: about 20 to 25 minutes when the rivals come from their caches, 45 to 50 when every cache is empty (a plan with the minutes of each stage is printed first, `--dry-run` stops there).
 
 | stage | what it measures | command of its own |
 |---|---|---|
@@ -263,9 +263,9 @@ The engines that are not pg_sift are measured once per host, dataset, settings a
 | `lib.sh` | shared settings and helpers: tiers, ports, engine roots, `q` (psql), `load_engine`, `rounds` / `rotated` / `rse_cells` (the rounds and their stopping rule), `cold_table` / `cold_ms` / `cold_cell` (cold cache), `locked` (perf lock) |
 | `machine.sh`, `tables.py` | the machine and engine description; raw run tables to `results.tsv` / `tables.md` (`report`) |
 | `resultfile.py` | the results files of `docs/results/` (`# key: value` lines and a tab separated table), their reader and writer, and the replacement of the generated blocks of the pages |
-| `f2/benchmarks.py` | the `bench:f2-*` tables of docs/benchmarks/*.md: cross-engine tables from `store-scaling.json`, `store.json`, `articles.tsv` and `duckdb-10000000.tsv`, the 6.0 tables from `f2-core.tsv` (5.1 from `baselines/v510.tsv`) and `f2-scaling.tsv`; run by `scripts/gen-docs.py` |
-| `f2/readme.py`, `readme_charts.py` | the tables of README.md and the five charts of `docs/charts` (`analytics-engines`, `search-bm25`, `storage-footprint`, `scaling-parallel-io`, `memory-flatness`), from `docs/results` or the committed baselines; run by `scripts/gen-docs.py` |
-| `f2/release.sh` | `bench/bench f2-release`: the six stages of the 6.0 pass with a plan, a budget and `scripts/gen-docs.py` at the end |
+| `f2/benchmarks.py` | the `bench:f2-*` tables of docs/benchmarks/*.md: cross-engine tables from `store-scaling.json`, `store.json`, `articles.tsv` and `duckdb-10000000.tsv`, the 6.0 tables from `f2-core.tsv` (5.1 from `baselines/v510.tsv`) and `f2-scaling.tsv`; run by `scripts/gen/docs.py` |
+| `f2/readme.py`, `readme_charts.py` | the tables of README.md and the five charts of `docs/charts` (`analytics-engines`, `search-bm25`, `storage-footprint`, `scaling-parallel-io`, `memory-flatness`), from `docs/results` or the committed baselines; run by `scripts/gen/docs.py` |
+| `f2/release.sh` | `bench/bench f2-release`: the six stages of the 6.0 pass with a plan, a budget and `scripts/gen/docs.py` at the end |
 | `f2/cluster.sh`, `scaling_io.py` | the throwaway cluster of `run_round.sh` and `scaling.sh` (built from a checkout, never written into it), and the probes of the scaling suites A, B and C |
 | `rivals.py` | the cache of the rows of the engines that are not pg_sift in the search benchmark (`$RIVAL_CACHE`, default `$BENCH_STORE/cache/rivals`), keyed by host, dataset, tier, settings and adapter |
 | `regress.py` | the regression check of `results.tsv` files (`regress`) |
@@ -380,7 +380,7 @@ bench/bench final --dry-run             # the release pass: stages, budgets, tot
 bench/bench store clean                 # containers, volumes, the image, the CSV
 ```
 
-Needs docker (it pulls the images pinned in `versions.env` and builds the PostgreSQL image from this checkout's tracked files, as `scripts/replication.sh --container`
+Needs docker (it pulls the images pinned in `versions.env` and builds the PostgreSQL image from this checkout's tracked files, as `scripts/run/replication.sh --container`
 does), `psql`, `python3`; nothing is installed on the host and every container and anonymous volume is removed at the end (`store all` removes them on any exit).
 What it does, in order, for each size:
 
@@ -404,7 +404,7 @@ What it does, in order, for each size:
    a query sees them; the revenue-per-month query timed under 0, 1,000 and 10,000 updated rows per second (a second connection, batches of 100 rows); sizes before,
    after the changes and after a maintenance step (`VACUUM`, `OPTIMIZE ... FINAL`, `_forcemerge`). A system that fails is a row of the results, not a gap.
 
-The timed steps take the perf lock (`/tmp/sift-perf.lock`) one at a time; loads do not. A stage starts with one wait for a quiet host (`scripts/quiet.sh`, the containers idle and merged out) and nothing is waited for between cells; every timed window is judged by the work of others in it (`Window` in `steps/store.py`: `/proc/stat` and the docker volume's `/proc/diskstats` less the containers' cgroups, this process tree and the docker daemon, over the idle host's baseline: NOISY above 0.25 core or 2 MiB/s), recorded per cell (`window_s`, `external_cpu`, `external_io`, `cpu_cores` of each engine's own requests) and re-measured once at the end of the stage. `bench/bench store` logs each stage's time against its budget and flags OVER BUDGET beyond 1.3x (`S_BUDGET_STRICT=1` stops). `--warmups N` sets the untimed runs before the timed ones. Options: `--sizes`, `--cpus` (the quota and thread budget of the load and the updates, 3), `--cpus-list` (the budgets timed, 1,3), `--memory`, `--runs`, `--cold-runs`, `--update-sizes`,
+The timed steps take the perf lock (`/tmp/sift-perf.lock`) one at a time; loads do not. A stage starts with one wait for a quiet host (`scripts/bench/quiet.sh`, the containers idle and merged out) and nothing is waited for between cells; every timed window is judged by the work of others in it (`Window` in `steps/store.py`: `/proc/stat` and the docker volume's `/proc/diskstats` less the containers' cgroups, this process tree and the docker daemon, over the idle host's baseline: NOISY above 0.25 core or 2 MiB/s), recorded per cell (`window_s`, `external_cpu`, `external_io`, `cpu_cores` of each engine's own requests) and re-measured once at the end of the stage. `bench/bench store` logs each stage's time against its budget and flags OVER BUDGET beyond 1.3x (`S_BUDGET_STRICT=1` stops). `--warmups N` sets the untimed runs before the timed ones. Options: `--sizes`, `--cpus` (the quota and thread budget of the load and the updates, 3), `--cpus-list` (the budgets timed, 1,3), `--memory`, `--runs`, `--cold-runs`, `--update-sizes`,
 `--engines pg,sift,sift_table,es,es_cached,ch,citus` (for `updates`: `pg,sift,sift_table,es,ch,ch_mut,ch_rmt`: a columnar table has no `UPDATE` or `DELETE`, so Citus is not part of it), `--queries 01,03,search_count`, `--docs`, `--out`;
 `STORE_LOAD_SECONDS` and `STORE_NAME` (container prefix) are environment variables. `steps/store.py` has the individual commands (`gen`, `load`, `verify`, `run`, `cold`, `updates`, `merge`,
 `render`); `store.sh setup|run|cold|updates` keep the containers up for development.
@@ -454,7 +454,7 @@ One engine is timed at a time and the others are idle: one client sends one requ
 another engine). Before each timed batch (a question for all the engines; each engine and question of the cold runs; each engine of the updates) `steps/store.py` waits,
 for at most `SIFT_QUIET_TIMEOUT` seconds (60), until every other container uses less than `SIFT_IDLE_CPU` percent of a CPU (2; `docker stats --no-stream`) and has no merge
 running (ClickHouse `system.merges` and unfinished mutations, Elasticsearch `_nodes/stats/indices/merge` current merges, PostgreSQL autovacuum workers), then for a quiet host
-with `scripts/quiet.sh` (pressure stall information below 10% for CPU and I/O). A batch that runs anyway is marked NOISY in the results. After the load the same wait
+with `scripts/bench/quiet.sh` (pressure stall information below 10% for CPU and I/O). A batch that runs anyway is marked NOISY in the results. After the load the same wait
 runs, so the merges that follow the load (ClickHouse `OPTIMIZE`, Elasticsearch force-merge) are over before anything is timed. The ClickHouse container turns off the logs of
 its own activity (`metric_log`, `trace_log` and the like; `query_log` stays) because an idle server writing them uses 3-7% of a CPU.
 
@@ -466,14 +466,14 @@ The classes are the files of `sql/scope_stock/queries/` (a slug each; `--@ event
 
 pg_ivm is optional. `steps/fetch.sh pg_ivm` builds the release pinned in `versions.env` (`PG_IVM_VERSION`, with the sha256 of its tag tarball) with PGXS into `$BENCH_WORK/engines/pg_ivm/root`, which `scope_stock.sh` fetches when it is missing and puts in the extension path of the cluster; if it cannot be built, the `ivm` arm is skipped with a `NOTICE` on stderr and the results file says `skipped: ivm (pg_ivm not installed)`.
 
-One results file comes out of a run (`collect`, the format of `steps/resultfile.py`: `case`, `arm`, `metric`, `value`), the results file of the standard size for `--docs`. The tally of every rival (cells where the scope index is faster, tied or slower: a rival is faster by more than 0.1 ms **and** more than 10%, within either margin it is a tie; warm and cold), the per-class tables and the write table are functions of that file (`steps/scope_stock_tables.py`); `scripts/gen-docs.py` writes them into the blocks `scope-stock-*` of `docs/benchmarks/scopes.md`, and `scripts/gen-docs.py --check` (part of `scripts/lint.sh`) fails when a block differs from the file. `bench/test/scope_stock.py` runs the classes, the collection, the tally and the blocks without a server.
+One results file comes out of a run (`collect`, the format of `steps/resultfile.py`: `case`, `arm`, `metric`, `value`), the results file of the standard size for `--docs`. The tally of every rival (cells where the scope index is faster, tied or slower: a rival is faster by more than 0.1 ms **and** more than 10%, within either margin it is a tie; warm and cold), the per-class tables and the write table are functions of that file (`steps/scope_stock_tables.py`); `scripts/gen/docs.py` writes them into the blocks `scope-stock-*` of `docs/benchmarks/scopes.md`, and `scripts/gen/docs.py --check` (part of `scripts/lint.sh`) fails when a block differs from the file. `bench/test/scope_stock.py` runs the classes, the collection, the tally and the blocks without a server.
 
 ```sh
 bench/bench scope-stock --size quick            # minutes; prints every table, writes bench/out/scope-stock-quick-DATE.tsv
 bench/bench scope-stock --docs                  # the release size: rewrites the results file and the generated blocks
 bench/bench scope-stock --docs --arms stock_default,sift_entity,sift_scope   # some arms only: their rows replace those of the same arms in the results file (merge; the fixture must be equal)
 bench/bench scope-stock --docs --keep --arms stock_default,sift_entity,sift_scope --resume   # after an interrupted --keep run: the arms already saved are not measured again
-python3 -I bench/steps/scope_stock_tables.py render   # the blocks again from the checked-in results file (no measurement; also scripts/gen-docs.py)
+python3 -I bench/steps/scope_stock_tables.py render   # the blocks again from the checked-in results file (no measurement; also scripts/gen/docs.py)
 ```
 
 ## Focused write and read benches (`bench/focus`)

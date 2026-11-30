@@ -1,4 +1,4 @@
--- The tables of gen.sql as sift_table (scripts/plangate.sh --table): the sift_col indexes dropped, every table and partition rewritten into the table
+-- The tables of gen.sql as sift_table (scripts/run/plangate.sh --table): the sift_col indexes dropped, every table and partition rewritten into the table
 -- access method, the typed jsonb paths of the heap index declared on the table (the segments written before hold none: the table is rewritten), statistics and freeze as after gen.sql.
 \set ON_ERROR_STOP on
 DROP INDEX events_col, facts_col, pings_col, parents_col, events_dirty_col, facts_b_col, sf_events_col;

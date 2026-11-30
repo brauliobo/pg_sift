@@ -325,7 +325,7 @@ class Harness(unittest.TestCase):
                 os.environ.pop(k) if v is None else os.environ.update({k: v})
 
     def test_s117_l5_lint_covers_the_load_harness(self):
-        with open(os.path.join(REPO, 'scripts/check-test-hygiene.py')) as f:
+        with open(os.path.join(REPO, 'scripts/check/test-hygiene.py')) as f:
             self.assertIn("'scripts/load'", f.read())
         with open(os.path.join(REPO, 'scripts/lint.sh')) as f:
             self.assertIn('test/t/lib/*.bash', f.read())
@@ -356,7 +356,7 @@ class Harness(unittest.TestCase):
         self.assertEqual(hooks, ['LOAD_RESTANDBY'])
 
     def test_s118_l3_the_dsm_check_waits_for_a_leaving_session_and_close_counts_wedged_backends(self):
-        out = bash('. scripts/leakcheck.sh; T=$(mktemp); trap "rm -f $T" EXIT; leak_launchers() { echo 0; }; '
+        out = bash('. scripts/mem/leakcheck.sh; T=$(mktemp); trap "rm -f $T" EXIT; leak_launchers() { echo 0; }; '
                    'leak_psql() { case "$*" in *busy*) n=$(($(cat $T 2>/dev/null || echo 0) + 1)); echo $n >$T; ((n < 3)) && echo busy || echo primary ;; '
                    '*format*) echo "shared table t is mapped by 1 backend(s) with no session left" ;; esac; }; LEAK_DSM_FN=x; leak_shared_tables /x')
         self.assertIn('shared table t', out.stdout, out.stdout + out.stderr)

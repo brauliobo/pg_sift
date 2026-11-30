@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs inside a throwaway container of the stock MariaDB image of one series (scripts/package-mariadb.sh):
+# Runs inside a throwaway container of the stock MariaDB image of one series (scripts/package/mariadb.sh):
 #   container.sh build   build /src (mariadb/, src/, sqlite/host/ of a git ref) against the server headers of this image, which the
 #                        MariaDB repository of the image pins to the very version of its server, into /out/lib/$SERIES/
 #   container.sh test    unpack /out/$TARBALL and run the smoke test (/smoke.sh) against the server of this image

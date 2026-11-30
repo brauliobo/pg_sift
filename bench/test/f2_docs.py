@@ -1,5 +1,5 @@
 """The 6.0 docs generators: the README rows and the docs/BENCHMARKS.md blocks come from docs/results/ (the committed baseline without it), the read stream switch of the scaling probes
-exists only in SIFT_TESTING builds, and `scripts/gen-docs.py --check` renders new files of the worktree too. Run: python3 -I bench/test/f2_docs.py"""
+exists only in SIFT_TESTING builds, and `scripts/gen/docs.py --check` renders new files of the worktree too. Run: python3 -I bench/test/f2_docs.py"""
 import importlib.util
 import json
 import os
@@ -264,7 +264,7 @@ class ReadStreamSwitch(unittest.TestCase):
 
 class GenDocsFiles(unittest.TestCase):
     def test_the_worktree_files_are_the_tracked_the_new_and_not_the_ignored(self):
-        spec = importlib.util.spec_from_file_location('gen_docs', os.path.join(ROOT, 'scripts', 'gen-docs.py'))
+        spec = importlib.util.spec_from_file_location('gen_docs', os.path.join(ROOT, 'scripts', 'gen', 'docs.py'))
         gen_docs = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gen_docs)
         with tempfile.TemporaryDirectory() as repo:

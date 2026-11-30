@@ -2,7 +2,7 @@
 
 A throwaway cluster or a temporary directory on a disk wears it all day, so scratch is memory: `scratch(prefix)` makes a directory under /dev/shm (SIFT_SCRATCH names another tmpfs
 directory) and refuses a root that is not tmpfs unless SIFT_ALLOW_DISK=1 is set, which a default run never does. Importing this module points `tempfile` at tmpfs when its default
-directory is a disk, so a plain `tempfile.mkdtemp()` of a test file that imports it is on tmpfs too (scripts/check-scratch.sh requires the import).
+directory is a disk, so a plain `tempfile.mkdtemp()` of a test file that imports it is on tmpfs too (scripts/check/scratch.sh requires the import).
 """
 import os
 import tempfile

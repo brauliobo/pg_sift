@@ -8,7 +8,7 @@
  * sift_extension_lock is for the one section that must exclude the members of a parallel build too (the append of a value store: the extension lock is the only heavyweight lock
  * that lock group members do not share, src/backend/storage/lmgr/README "group locking"); every other write extends through sift_extend_zeroed_to and holds the lock for that extension only.
  * A test gate waits for an advisory lock, which is a heavyweight lock: it never waits under this one (sift_test_wait fails there), a gate of the directory updates waits when the lock is released.
- * scripts/check-extlock.sh fails a file that takes the lock or extends a relation under it any other way.
+ * scripts/check/extlock.sh fails a file that takes the lock or extends a relation under it any other way.
  */
 #ifndef SIFT_EXTLOCK_H
 #define SIFT_EXTLOCK_H

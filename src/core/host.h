@@ -3,7 +3,7 @@
  *
  * The files listed in portable.list (the codec, dictionary, segment reader/writer, evaluator, scoring kernels, analyzer
  * and query language) are compiled by every host: the PostgreSQL extension, the SQLite extension and whatever comes next.
- * They include this header and nothing else of the host: scripts/check-portable.sh enforces it in CI.
+ * They include this header and nothing else of the host: scripts/check/portable.sh enforces it in CI.
  *
  * The contract is the vocabulary below, which every host provides with the semantics of PostgreSQL's:
  *
@@ -79,7 +79,7 @@ typedef struct config_enum_entry SiftEnumEntry;
 /*
  * A condition the code rules out (a cap the caller checked, a table the planner built, a state the previous step left):
  * Assert in an assert build, an ERROR with SQLSTATE XX000 otherwise, so a test that reaches it still fails loud. It is the
- * only XX000 of the extension (scripts/check-errors.sh). A condition a user can reach is an ereport with its own errcode,
+ * only XX000 of the extension (scripts/check/errors.sh). A condition a user can reach is an ereport with its own errcode,
  * 54000 for a limit, 0A000 for an unsupported case, XX001/XX002 for damaged data, and says what to do about it.
  */
 #ifdef USE_ASSERT_CHECKING

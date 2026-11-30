@@ -143,7 +143,7 @@ sift_col_final_name(Relation index)
 	return name;
 }
 
-/* ---- the choices, one function each: id and function in the table at the end of the section (scripts/gen-messages.sh reads the ids) ---- */
+/* ---- the choices, one function each: id and function in the table at the end of the section (scripts/gen/messages.sh reads the ids) ---- */
 
 static void
 d_key_order(Derive *d)

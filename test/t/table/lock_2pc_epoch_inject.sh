@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # A row locker that asked whether a prepared transaction holds rows of a sift_table while a PREPARE TRANSACTION was between its coarse locks and its rows asks again once the rows are in the
 # lock manager: the epoch of the prepares moves after the markers of the rows, not before (a locker that asked in between keeps no answer that the prepare outdates). The PREPARE stops at the injection point sift-rowlock-prepare-rows (PostgreSQL built with
-# --enable-injection-points: scripts/pg-assert.sh --inject) while a session locks a row FOR KEY SHARE; after it, the same session locks another row FOR UPDATE, and its intention is
+# --enable-injection-points: scripts/build/pg-assert.sh --inject) while a session locks a row FOR KEY SHARE; after it, the same session locks another row FOR UPDATE, and its intention is
 # then a page lock of the lock manager, which a restart finds, not a record in shared memory.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # SKIP PostgreSQL without injection points (scripts/pg-assert.sh --inject)"; exit 0; }
+pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # SKIP PostgreSQL without injection points (scripts/build/pg-assert.sh --inject)"; exit 0; }
 ((PG_MAJOR >= 18)) || { echo "1..0 # SKIP the wait of an injection point is named from PostgreSQL 18"; exit 0; }
 
 plan 4

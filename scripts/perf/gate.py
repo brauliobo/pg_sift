@@ -540,8 +540,8 @@ def check_library(cl, allow_testing):
 
 
 def leak_end(cl, home):
-    """The leak gate every cluster of the repository is under (scripts/leakcheck.sh): the cluster checks, the stop, the logs."""
-    script = REPO / 'scripts' / 'leakcheck.sh'
+    """The leak gate every cluster of the repository is under (scripts/mem/leakcheck.sh): the cluster checks, the stop, the logs."""
+    script = REPO / 'scripts' / 'mem' / 'leakcheck.sh'
     r = subprocess.run(['bash', '-c', '. "$1"; leak_end "$2" "$3" pg_ctl -D "$2" -m fast -w stop', '_', str(script), str(cl.data), str(home)],
                        env={**cl.env, 'SIFT_TMP': str(home), 'SIFT_ROOT': str(cl.install.root)}, capture_output=True, text=True)
     return r.returncode, (r.stdout + r.stderr).strip()
@@ -561,12 +561,12 @@ def main(argv):
     home.mkdir()
     run(['cp', '-a', '--reflink=auto', str(tpl / 'data'), str(home / 'data')])
     cl = Cluster(install, home, a.port)
-    leak = not a.no_leakcheck and (REPO / 'scripts' / 'leakcheck.sh').is_file()
+    leak = not a.no_leakcheck and (REPO / 'scripts' / 'mem' / 'leakcheck.sh').is_file()
     results, failed = {}, 0
     try:
         cl.start()
         if leak:
-            run(['bash', '-c', '. "$1"; leak_baseline "$2"', '_', str(REPO / 'scripts' / 'leakcheck.sh'), str(cl.data)])
+            run(['bash', '-c', '. "$1"; leak_baseline "$2"', '_', str(REPO / 'scripts' / 'mem' / 'leakcheck.sh'), str(cl.data)])
         check_library(cl, a.allow_testing_build)
         pmu = not a.no_perf and Perf.available()
         if not pmu:

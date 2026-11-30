@@ -21,12 +21,12 @@ Commands
   run        measure: articles (full-text search on Simple English Wikipedia) and/or places (multi-field
              autocomplete on GeoNames); writes raw tables per dataset and tier into the result directory and
              prints the tables (the report) at the end
-  report     turn result directories into results.tsv, builds.tsv and tables.md; with --docs also docs/results/<dataset>.tsv, then scripts/gen-docs.py draws docs/charts and the generated
+  report     turn result directories into results.tsv, builds.tsv and tables.md; with --docs also docs/results/<dataset>.tsv, then scripts/gen/docs.py draws docs/charts and the generated
              blocks of README.md and docs/BENCHMARKS.md
   refresh    measure the README numbers again at this checkout and rewrite their blocks (`final --docs --stages "search store"`, resumable, under the host lock;
              `--calm` for a timer, `--pr BASE` opens the pull request): `refresh [--stages LIST] [--calm [S]] [--pr BASE] [--dry-run]`
   all        setup, run and report in one go (the clean-checkout reproduction). With --docs it also runs the cold-cache tables (always
-             for the ab and full tiers) and rewrites docs/results and, through scripts/gen-docs.py, docs/charts, README.md and docs/BENCHMARKS.md
+             for the ab and full tiers) and rewrites docs/results and, through scripts/gen/docs.py, docs/charts, README.md and docs/BENCHMARKS.md
   cold       like run, but every query starts with the index and heap evicted from the caches (Postgres engines)
   regress    the regression check: sift against a build of an older git ref (sift_ref, `--ref`, default v1.1.0) and sift
              `positions = off` against sift_ref, per class: new and reference values,
@@ -67,7 +67,7 @@ Commands
   cov-plan   every read query of docs/coverage.tsv (224) and test/plan/shapes.sql (135) on PostgreSQL 18, pg_sift v5.1.0 and this tree (release builds, stock planner costs, sift_col and sift_table, 1 and 4 workers):
              results checked against PostgreSQL's, plan, buffers and instructions, interleaved wall clock, red-flag tables in summary.md: `cov-plan [--rows N] [--suites coverage,plan] [--storage col,table] [--workers 1,4] [--no-v510] [--v510-src PATH] [--filter REGEX] [--reps N] [--plan-only] [--out DIR] [--keep] [--selftest]` (steps/cov_plan.py)
   f2-quick   `f2-release --quick`: f2-core and scaling-io at 500,000 rows on workers 1 and 4, about 90 s
-  f2-release the post-6.0 release pass, six stages (store-analytics, search-bm25, scope-stock, f2-core, scaling-io, f2-cases) from the caches of rival engines, then scripts/gen-docs.py:
+  f2-release the post-6.0 release pass, six stages (store-analytics, search-bm25, scope-stock, f2-core, scaling-io, f2-cases) from the caches of rival engines, then scripts/gen/docs.py:
              `f2-release [--docs] [--quick] [--stages LIST] [--remeasure-all] [--budget MIN] [--dry-run]` (steps/f2/release.sh; about 20 to 25 min cached, 45 to 50 min cold)
   scaling    the aggregates of the store orders by number of partitions (1 to 4096) and parallel workers, pg_sift against the normal plan; `scaling [--docs] [--ref TAG] [--partitions N,N] [--workers N,N] [--rows N]`
   duckdb     pg_duckdb against pg_sift and PostgreSQL on the orders of the orders benchmark, in two containers with equal limits, warm and cold, the heap and a Parquet file
@@ -141,7 +141,7 @@ Options (not every option applies to every command)
   --run             regress: build and measure the engines and their references first
   --out DIR         result directory (default bench/out/run-<UTC time>, gitignored; `bench/out/latest` links
                     to the last one). report: where results.tsv / builds.tsv / tables.md are written
-  --docs            report: also write docs/results/<dataset>.tsv (the committed chart input), then scripts/gen-docs.py redraws docs/charts and rewrites the generated
+  --docs            report: also write docs/results/<dataset>.tsv (the committed chart input), then scripts/gen/docs.py redraws docs/charts and rewrites the generated
                     blocks of README.md and docs/BENCHMARKS.md; all: also measure the cold-cache tables, then report --docs
   --merge           report --docs: replace only the cells of the result directories in docs/results (engine, class, variant, metric); every
                     other row of the tier stays: the way to add the classes of a later run (`run --classes prefix-2,prefix-4,word-prefix-1`) to a published tier
@@ -186,7 +186,7 @@ Environment
                     settings and adapter (--remeasure-all, --remeasure E,E, --no-cache measure it again)
   BENCH_CACHE_MAX   MiB of the cache of lanes kept after a session with --keep (default 4096)
   SIFT_QUIET_MAX    percent of cpu / io pressure (PSI, avg10) under which the host is quiet before a timed batch (default 10); SIFT_QUIET_TIMEOUT: seconds to
-                    wait for that (default 60) before the batch runs marked NOISY; SIFT_QUIET_WINDOW avg10 | avg60 (scripts/quiet.sh)
+                    wait for that (default 60) before the batch runs marked NOISY; SIFT_QUIET_WINDOW avg10 | avg60 (scripts/bench/quiet.sh)
   KEEP_DOWNLOADS=1  keep the raw downloads and engine tarballs after setup (removed by default); REFRESH_DATASETS=1, REBUILD_ENGINES=1: setup
                     converts / builds again what it finds up to date
   SIFT_SRC          head | worktree | ref:REF (a tag or commit, ref:v3.1.0): sift is built from the last commit, the tracked files (default) or that ref
@@ -535,7 +535,7 @@ cmd_report() {
   [[ -z $merge ]] || args+=(--merge)
   python3 -I "$STEPS/tables.py" "${args[@]}" "${specs[@]}"
   echo; echo "written: $out/{results.tsv,builds.tsv,tables.md}${docs:+ and $REPO/docs/results/}"
-  [[ -z $docs ]] || python3 -B -I "$REPO/scripts/gen-docs.py"
+  [[ -z $docs ]] || python3 -B -I "$REPO/scripts/gen/docs.py"
 }
 
 cmd_all() {

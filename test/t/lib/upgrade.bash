@@ -30,12 +30,12 @@ build_old() (
 	local src=$TAPDIR/old-src testing=1 cache= tmp rev abi flag
 	local -a flags
 	[[ -z $OLD_REF ]] || testing=
-	if [[ -n $OLD_REF ]] || [[ -z $(git -C "$REPO" status --porcelain -- src sql Makefile '*.control' 'scripts/*.mk' scripts/{sql-parts,build-id,code-id}.sh) ]]; then
+	if [[ -n $OLD_REF ]] || [[ -z $(git -C "$REPO" status --porcelain -- src sql Makefile '*.control' 'scripts/build/*.mk' scripts/build/{sql-parts,id,code-id}.sh) ]]; then
 		rev=$(git -C "$REPO" rev-parse "${OLD_REF:-HEAD}^{commit}") || return 1
 		flags=(SANITIZE SIFT_LTO SIFT_HARDEN SIFT_UBSAN_SET SIFT_POINTER_OVERFLOW VULKAN SIFT_VULKAN SIFT_SB_SHIFT SIFT_NO_LZ4 SIFT_NO_ZSTD CC CFLAGS CPPFLAGS LDFLAGS PG_LDFLAGS)
 		abi=$({ "$1" --version --configure --pkglibdir --sharedir || return 1
 			for flag in "${flags[@]}"; do printf '%s=%s\n' "$flag" "${!flag-}"; done; } |
-			"$REPO/scripts/sha256.sh" | cut -c1-16) || return 1
+			"$REPO/scripts/build/sha256.sh" | cut -c1-16) || return 1
 		cache=${SIFT_OLD_BUILD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/upgrade}/$rev-pg$OLD_MAJOR-$abi-$([[ -n $testing ]] && echo testing || echo release)
 		mkdir -p "${cache%/*}" || return 1
 		exec 9>"$cache.lock"

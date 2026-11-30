@@ -4,7 +4,7 @@
     python3 -I tools/analyze/gen_tables.py UCD_DIR src/bm25
 
 analyze_tables.h declares the four arrays; their initializers are the files of
-analyze_tables/, split so that no file passes MAX_LINES (scripts/check-file-size.sh).
+analyze_tables/, split so that no file passes MAX_LINES (scripts/check/file-size.sh).
 
 UCD_DIR holds the Unicode 16.0.0 files Scripts.txt, DerivedCoreProperties.txt
 and emoji/emoji-data.txt; Python's unicodedata must be the same version. The
@@ -31,7 +31,7 @@ EXTRA = dict(zip("ØøŁłĐđĦħŦŧƗɨƵƶɃƀÐðıĿŀǤǥȻȼɆɇɈɉɌɍ
                  "OoLlDdHhTtIiZzBbDdiLlGgCcEeJjRrYyLllDd"))
 EXTRA.update({"Æ": "AE", "æ": "ae", "Œ": "OE", "œ": "oe", "Þ": "TH", "þ": "th"})
 APOSTROPHES = {0x02BC}		# modifier letter apostrophe separates like U+0027
-MAX_LINES = 900		# of one file of analyze_tables/, under the 1000 of scripts/check-file-size.sh
+MAX_LINES = 900		# of one file of analyze_tables/, under the 1000 of scripts/check/file-size.sh
 
 
 def prop_set(path, name):

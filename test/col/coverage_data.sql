@@ -1,5 +1,5 @@
 -- Tables and indexes of the coverage proofs on top of test/col/fixture.sql: the conventional indexes and the column indexes of the fixture
--- tables (as scripts/coldiff.sh, plus customer_id), one column of every type PostgreSQL has a common use for, a sift_table with them all,
+-- tables (as scripts/run/coldiff.sh, plus customer_id), one column of every type PostgreSQL has a common use for, a sift_table with them all,
 -- a table in every heap state, and the search objects (keyword index, partitions, autocomplete) of the BM25 rows.
 --   psql [-v n=3000] -f coverage_data.sql           (after fixture.sql; n scales the tables, the default 3000 is the size of the proofs)
 \set ON_ERROR_STOP on

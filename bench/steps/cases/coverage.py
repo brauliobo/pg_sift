@@ -11,9 +11,9 @@ import resultfile
 from .registry import read_registry
 from .runcfg import HERE, REPO
 
-ALLOW = os.path.join('scripts', 'bench-cases.allow')
+ALLOW = os.path.join('scripts', 'bench', 'cases.allow')
 RESULTS = os.path.join('docs', 'results')
-PAGES = ('README.md', os.path.join('docs', 'BENCHMARKS.md'))   # the pages scripts/gen-docs.py renders the blocks of the cases into
+PAGES = ('README.md', os.path.join('docs', 'BENCHMARKS.md'))   # the pages scripts/gen/docs.py renders the blocks of the cases into
 VERSION = re.compile(r'\b\d+\.\d+\.\d+\b')   # a release number (`3.4.0 to 3.7.1`) is no figure of a speed
 CLAIM = re.compile(r'\d[\d,.]* ?(?:ms|us|µs|microseconds?|s)? (?:against|->|to|before|was|vs\.?) \d|\d[\d.]*x (?:faster|less|more|smaller|slower)|instructions|mispredict')
 FOOTER = re.compile(r'`n/a`: (?:a measure )?not measured under')   # steps/triple.py NOT_MEASURED, whatever the version it names

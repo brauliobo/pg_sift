@@ -1,4 +1,4 @@
-# Sourced by scripts/coldiff.sh and scripts/coverage.sh: the format of the indexes a harness database creates (--format).
+# Sourced by scripts/run/coldiff.sh and scripts/run/coverage.sh: the format of the indexes a harness database creates (--format).
 #   f2       Format 2.0 (the default of the release library); the testing build says sift.test_create_format1 = off
 #   f1       Format 1 (the testing build only: sift.test_create_format1 = on)
 #   release  the release build, which defines no test setting: none is read or set

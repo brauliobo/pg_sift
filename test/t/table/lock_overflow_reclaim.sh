@@ -58,7 +58,7 @@ if pg_config --configure | grep -q -- --enable-injection-points; then
 	out=$(stats "in_chunks || ' ' || chunks")
 	check "the chunk of the request cut short goes back to the area" test "$out" == "0 0"
 else
-	skip 2 "PostgreSQL without injection points (scripts/pg-assert.sh --inject)"
+	skip 2 "PostgreSQL without injection points (scripts/build/pg-assert.sh --inject)"
 fi
 out=$(sql lr "SELECT sum(v) FROM a" "SELECT sum(v) FROM b" | paste -sd' ' -)
 check "the rows are exact" test "$out" == "8400 8400"

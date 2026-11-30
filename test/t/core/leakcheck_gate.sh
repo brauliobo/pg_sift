@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# The leak gate (scripts/leakcheck.sh) end to end: sift._test_leak leaves each kind of resource behind on purpose in a
+# The leak gate (scripts/mem/leakcheck.sh) end to end: sift._test_leak leaves each kind of resource behind on purpose in a
 # real server, and the gate must fail on every one of them (and on a crashed backend and a session left in a
 # transaction) while a clean log passes. The deliberate findings of this node are set aside before finish, which runs the
 # gate on the node like on any other and must find it clean. Under SANITIZE=1 the malloc leak must be reported by
-# LeakSanitizer, and nothing else: PostgreSQL's own allocations are suppressed (scripts/lsan.supp).
+# LeakSanitizer, and nothing else: PostgreSQL's own allocations are suppressed (scripts/mem/lsan.supp).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 D=$(dir gate)

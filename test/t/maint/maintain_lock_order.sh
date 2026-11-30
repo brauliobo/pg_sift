@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # sift.maintain of a Format 1.7 BM25 index beside TRUNCATE of its table: the call locks the table before the index, in the order of TRUNCATE, so a TRUNCATE that comes while the call stops
-# at the injection point sift-maint-before-table-lock (PostgreSQL built with --enable-injection-points: scripts/pg-assert.sh --inject) waits for it, and both end with no deadlock.
+# at the injection point sift-maint-before-table-lock (PostgreSQL built with --enable-injection-points: scripts/build/pg-assert.sh --inject) waits for it, and both end with no deadlock.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # SKIP PostgreSQL without injection points (scripts/pg-assert.sh --inject)"; exit 0; }
+pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # SKIP PostgreSQL without injection points (scripts/build/pg-assert.sh --inject)"; exit 0; }
 ((PG_MAJOR >= 18)) || { echo "1..0 # SKIP the wait of an injection point is named from PostgreSQL 18"; exit 0; }
 
 plan 5

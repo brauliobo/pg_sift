@@ -3,7 +3,7 @@
  * values of a band are in no other: its count of each group is a piece of the group's count, and the band's groups fold into the groups of the node (sift_agg_group_absorb) as soon as it is final.
  * The distinct sets then hold the values of the bands in play, not every value of the table. Every other aggregate is one whose states add in any order (counts, integer sums and averages,
  * minimum and maximum), over keys that are integers. When the groups of the node outgrow hash memory, which the sweep does not spill, it is given up and the scan starts over in its plain order;
- * groups the planner expects past hash memory never start it (5,000 groups under work_mem = 64kB held the band of a superblock past the bound of scripts/par-sorts-gate.py, then gave it up).
+ * groups the planner expects past hash memory never start it (5,000 groups under work_mem = 64kB held the band of a superblock past the bound of scripts/run/par-sorts-gate.py, then gave it up).
  */
 #include "postgres.h"
 

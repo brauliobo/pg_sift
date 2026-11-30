@@ -3,7 +3,7 @@
 -- of a mapping, dimension tables of entities (typed), sources and mappings, dates and a soft-delete column. Included by fixture.sql (small) and
 -- usable alone for a larger table:
 --
---   psql -v n=300000 -f workload.sql      then  CREATE INDEX ... (scripts/coldiff.sh col_index t_work, bench/sql/workload/run.sh)
+--   psql -v n=300000 -f workload.sql      then  CREATE INDEX ... (scripts/run/coldiff.sh col_index t_work, bench/sql/workload/run.sh)
 --
 -- Every draw is a hash of (item id, draw number, seed): the same arguments give the same rows on every run.
 \set ON_ERROR_STOP on

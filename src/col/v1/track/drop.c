@@ -165,7 +165,7 @@ orphan_triggers(Oid funcoid)
  * DROP INDEX CONCURRENTLY must find no transaction id yet, and deletes what depends on the index first. The object access hook (sift_object_access) names each sift_col index
  * that is deleted, and the transaction asks the catalog about them just before it commits, once it has an xid (a transaction that deletes has). The library that a session loads
  * while it deletes its first index (the access method handler runs inside the drop) was not there for the hook of that index: the transactions of the statement that loaded it look for the orphans (DROP INDEX CONCURRENTLY deletes in the last of four).
- * No relcache callback does this: a backend has ten slots of them for all its libraries (scripts/check-relcache-slots.sh).
+ * No relcache callback does this: a backend has ten slots of them for all its libraries (scripts/check/relcache-slots.sh).
  */
 static Oid *gone;
 static int	ngone;

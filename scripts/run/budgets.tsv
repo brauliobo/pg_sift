@@ -1,0 +1,100 @@
+# The budget of every entry point of the tests and benchmarks (scripts/run/budget.sh runs under it; scripts/check/budgets.sh fails a runner, a fuzz driver or a stale row without one).
+# Tab separated: name, wall seconds, peak tmpfs MB, what and the measurement it rests on. A single run is at most 1800 s (aim 600-1200), an aggregate gate at most 2700 s, tmpfs at most 3072 MB.
+# name	wall_s	tmpfs_mb	what
+tap:default	1200	2000	any test/t file without its own row; the slowest measured 1-seed/-round passes are 400 s (tbl_twin_fuzz) and 900 s only under 4 parallel loops (col_auto_merge_dirty_reads: 152 s alone)
+tap:agg/viability_gate	180	1800	the production viability gate: 27 cases of the four lifecycle classes at 32,768/65,536/131,072 rows in two lanes, the autovacuum_work_mem isolation, the temp_bytes of every case and 3 churns of disk amplification: 45-80 s; tmpfs peak 1,594 MB measured alone (two lane databases of 550-650 MB, each the fixtures of three scales with three wide heap copies, a sift_table and the indexes, plus the autovacuum node)
+tap:core/load_gate	180	300	the load and contention gate: 17 cases of six classes on one cluster; 51-54 s release (F2), 28 s F1 (the Format 2.0 cases skip), 79 s Assert-PG, about 150 s with --determinism; 115-272 MB of tmpfs measured
+tap:core/load_workloads	360	350	the workloads suite of the load gate: 28 cases (transactions, online DDL, pooled terminations, tight-memory analytics, projections, tiering, the parallel pool, and the Spec 111, 114, 115 and 116 waves: COPY streams, wide values, tenants under RLS, a BM25 storm, a parallel star join, MERGE and deferred keys, column type changes, concurrent index builds, sketches beside every observability surface, a kill -9 with UNLOGGED objects, 80 savepoints beside lock upgrades, rows moved across sift_table and heap leaves while leaves attach and detach, a scope index under churn and an unprivileged role, connection churn beside the shared memory ledger, prepared transactions through a kill -9) on a cluster of 320 sessions; 72 s release (F2), 43 s F1 and 124 s F2 Assert-PG; 227 MB of tmpfs measured
+tap:core/load_stress	240	450	the stress suite of the load gate: 22 cases of Specs 117 to 120 (serializable write skew through the three engines and projections, cursors held across maintenance, high-cardinality spills under cancels, databases cloned from a template, MERGE and COPY ON_ERROR beside hybrid readers, access method, type and tablespace changes under pg_dump, parts dropped and a table re-keyed under writers, drifting shredded JSONB, connected indexes beside an unprivileged role, VACUUM at the least maintenance_work_mem, 64 pooled sessions under row-level security, BM25 over large documents, sketches and skip indexes under churn, materialized views beside bitmap scans, every row-lock mode across 20 sift_tables, a hybrid as-of join, partial indexes under predicate churn, subpartitions under cascading keys and a concurrent detach, BM25 of non-default analyzers, rich types under codec changes and TABLESAMPLE, SECURITY DEFINER calls of pooled unprivileged sessions, temporary and unlogged objects through a kill -9) on a cluster of its own; 71-89 s with Spec 120 (F2, F1, release); 59 s release with testing (F2), 56 s F1, 57 s release library; 97-143 MB of tmpfs measured
+tap:core/load_repl	180	1100	the replication suite of the load gate: a hot standby read, caught up, promoted and cloned again, logical decoding of a sift_table to a subscriber, a standby under recovery conflicts and one promoted while it reads tiered parts and the primary publishes, a REPLICA IDENTITY FULL sift_table and key updates through column changes, VACUUM FULL, CLUSTER and REINDEX CONCURRENTLY replayed under standby readers, a schema of every engine published to a subscriber read while it applies, index-only scans of the standby through VACUUM (FREEZE) and checkpoints, a standby promoted and then written, rewritten and decoded by a logical slot (Spec 120, 92-94 s F2 with it); 85-90 s release (F2), 19 s F1, 104 s Assert-PG before the two Spec 118 and 119 cases (60 s of them the liveness cap of the open S115-36 case); 195-322 MB of tmpfs measured (primary, standby and subscriber)
+tap:mem/slope	600	1800	the memory slope gate: 255 s whole (41 cases at 50,000/100,000/200,000 rows, the maintenance cases doing their work in the measured backend), 1.3 GB of tmpfs
+tap:mem/slope_exact	300	1500	the exact basis of the gate: the merge of the gate's table at its recorded exact slope, an allowance under it and under the clean ceiling, and an update that holds nothing, 30,000 rows, 40 s and 1.1 GB of tmpfs
+tap:mem/slope_order	300	1500	the gate does not depend on order: 7 cases forward, again and in reverse, each size measured once (four of them maintenance steps, two inserting rows first), 50 s and 1.1 GB of tmpfs measured locally, 190-230 s on hosted runs when it measured every size twice
+tap:col/scope/oracle	1200	2500	4 nodes; one 20,000-row seed of 5 steps = 180-260 s (release), 350-490 s (cassert); the 10-seed chunks of 1400-2100 s are gone (scripts/run/stability.sh shards 1 seed a step)
+tap:col/auto_merge/dirty_reads	1200	2000	152 s alone, 760-907 s with three loops beside it
+tap:table/twin_fuzz	900	1500	3 seeds of 80 s = 330-400 s
+tap:col/twin_fuzz	900	1500	12 seeds = 185 s
+tap:col/scope/fuzz	900	1500	24 seeds = 296 s
+tap:col/scope/text_key_fuzz	900	1500	231 s
+tap:col/wbuf/arena_fuzz	600	1000	82 s
+tap:col/scope/kill_writes	600	1000	12 rounds = 92-98 s
+tap:col/crash_matrix	900	1500	170 s hosted
+tap:fault/matrix	1800	1500	quick tier 150 cases and full tier 349: run in two halves with SIFT_FAULT_ONLY (measured before the round-2 operations: quick 80 s + 144 s in two clusters, full 838 s + 883 s)
+tap:fault/matrix_standby	900	1500	15 families of 4 cases and 5 gates of 2 cases, a promotion at the end: 70 s for the gate families, about 250 s in all
+tap:fault/matrix_workers	900	1000	col and BM25 workers, terminate and immediate: 4 cases of 8 checks, 150 s measured
+tap:col/scope/crash	600	1000	60 s hosted
+tap:col/index_crash	900	1500	300-366 s hosted
+tap:col/wbuf/crash	600	1000	150 s hosted
+tap:bm25/store/crash	900	1500	365-391 s hosted
+tap:bm25/index/build_crash	900	1500	225-300 s hosted
+fuzz:diff/cli.py	900	2500	4 seeds x 300 queries x 6,000 rows: 357 s, peak 1.6-1.9 GB (base database 609 MB, the copy of each seed, WAL) (table mode 496 s); cassert 3 seeds x 100 x 3,000 = 553-615 s
+fuzz:txn/cli.py	600	1000	60 seeds = 162 s; --shapes 60 seeds = 122-179 s; cassert 12 seeds = 108-123 s
+fuzz:shapes_matrix.py	600	300	quick tier 4,192 statements 11,505 runs = 36 s; full tier 6,731 statements 20,491 runs = 78 s (one cluster, tiny tables)
+fuzz:surface_sweep.py	600	300	quick tier 165 functions 9,423 calls = 12 s; the option sweep is added to it
+fuzz:bm25.py	300	500	40 seeds = 30 s
+fuzz:col_scope.py	900	1500	run through tap:col_scope_fuzz
+fuzz:col_scope_textkey.py	900	1500	run through tap:col_scope_textkey_fuzz
+fuzz:col_twin.py	900	1500	run through tap:col_twin_fuzz
+fuzz:tbl_twin.py	900	1500	run through tap:tbl_twin_fuzz
+fuzz:scope_oracle.py	1200	2500	run through tap:col_scope_oracle
+gate:stability	2700	3072	scripts/run/stability.sh, 4 lanes; the steps of scripts/run/stability.tsv sum to about 4,400 s of one lane
+gate:release	2700	3072	preflight of the release: 33 steps on one box = 44 min 40 s (4 jobs at a time)
+script:fast-gate.sh	300	600	four lanes with a cluster each: 68 s wall and 172 MB on the Format 1 run, 40 s and 218 MB on the Format 2.0 run (32 cores); the release run is 8 s
+script:ci.sh	2700	3072	quick: about 1 min on 8 free cores (hosted quick lane 15 min); full is a hosted tier
+script:test/ci-build-fail.sh	120	50	a run with a stub build and a sleeping lint: 5 s idle, up to 90 s on a loaded runner, no server, scratch under 1 MB
+script:ci/build.sh	900	1500	one private tree copy and build for each flavor, side by side; hosted build job 4-10 min; --selftest and --check start no server
+script:build/musl.sh	900	1500	build on postgres:18-alpine, the IFUNC check and packaging/smoke.sql on one cluster; hosted musl job 5-10 min; the build is in the container's own filesystem
+script:test/regress-batch.sh	120	100	one cluster, a batch of 20 one-table fixtures and three failing batches; seconds
+script:test/pgtest-bisect.sh	60	10	stub pg_regress and server tools, no cluster: 12 runs of a batch of 4 tests in 1-2 s
+script:pgtest.sh	1800	3072	regress of the whole suite serially: 2,459 s release / 5,556 s cassert: run it sharded (scripts/ci.sh, SIFT_CI_JOBS=installcheck); one test or TAP is bounded by its own row
+script:run/soak.sh	900	1500	600 s of pgbench + setup (default --duration 600); 191-220 s in the quick tier (15 s soak hosted)
+script:run/colsoak.sh	600	1000	300 s default duration; 124 s in the full tier
+script:run/fuzz.sh	1200	1500	scale 10 sanitizer fuzz; hosted 'fuzz' job 514 s (698-1024 s on the deep tier)
+script:run/difftest.sh	900	1500	hosted difftest jobs 392-994 s per shard
+script:run/coldiff.sh	900	1500	hosted difftest-col jobs 497-1115 s per shard
+script:run/plangate.sh	900	1500	hosted plan-gate jobs 66-133 s
+script:run/corpus.sh	600	1000	380 statements on 20,000 events
+script:run/coverage.sh	600	1000	-
+script:run/isolation.sh	600	1000	-
+script:run/replication.sh	600	1000	-
+script:run/hardened.sh	900	2000	hosted hardened job 207 s
+script:run/assert.sh	1800	3000	regression subset + two TAP on the assert build; -
+script:mem/leaks-asan.sh	900	2000	the leak set (scripts/mem/valgrind/leaks.tests) on the ASan and UBSan build, as hardened.sh does the decoders; measured at the end of the lane
+script:mem/valgrind/run.sh	1800	3000	memcheck over a regression subset (--leaks: the curated leak set, 900 s at most: scripts/mem/valgrind/leaks.tests), or massif over the 5 slope cases with --massif (2 sizes of 50000 rows); -
+script:mem/massif-slope.py	1800	3000	the massif half of scripts/mem/valgrind/run.sh --massif: 5 cases x 2 sizes, a native setup and one backend under massif each
+script:release.sh	2700	3072	the release from a green head; the gate is gate:release
+script:run/exec-budget.sh	600	1000	-
+script:run/stability.sh	2700	3072	see gate:stability
+script:bench/bm25-size.sh	600	1000	-
+script:bench/merge-bytes.sh	600	1000	-
+script:compat/old-lib.sh	900	1500	builds an older release; -
+script:release/library.sh	900	1500	hosted release-library-regress 239-276 s
+script:bench/multibuild.sh	900	2000	-
+script:run/tap.sh	1200	2000	the Perl TAP files: each is bounded by tap:default through prove --exec
+script:bench/build.sh	900	2000	-
+script:bench/wait-profile.sh	600	1000	-
+script:bench/pdtm.py	600	1000	the profiler of wait-profile.sh: a profiled test or job runs under its own row too; --selftest: no cluster, 0.4 s
+script:ci/focus-gen.sh	1800	3000	gcov run of the regression tests to cut scripts/focus/NAME.tsv; -
+script:compat/make-fixture.sh	900	1500	-
+script:build/wt-tmpfs.sh	60	10	--selftest: a throwaway repository, two checkouts, a prune of throwaway roots, no cluster: 2 s
+script:build/tmpfs-reap.py	60	10	--selftest: throwaway build, segment and template directories and a few idle children, no cluster: 1.5 s
+script:run/budget.sh	-	-	a helper of the entry points above, no run of its own
+script:build/ccache-env.sh	-	-	a helper of pgtest.sh and wt-tmpfs.sh, no run of its own
+script:ci/stats.sh	-	-	a helper of the entry points above, no run of its own
+script:run/corpus-local.sh	-	-	a helper of the entry points above, no run of its own
+script:bench/cpu-time.py	-	-	a helper of the entry points above, no run of its own
+script:run/fresh-psql.py	-	-	a helper of the entry points above, no run of its own
+script:mem/leakcheck.sh	-	-	a helper of the entry points above, no run of its own
+script:lint.sh	-	-	a helper of the entry points above, no run of its own
+script:run/private-overlay.sh	-	-	a helper of the entry points above, no run of its own
+script:build/simd-level.sh	-	-	a helper of the entry points above, no run of its own
+script:test/ci-ready.sh	-	-	a helper of the entry points above, no run of its own
+script:test/perf-select.py	-	-	a helper of the entry points above, no run of its own
+regress:shard	1800	2000	one of 4 shards of the 1,265 regression tests (every fourth name) on a cluster of its own; serial: 2,459 s release / 5,556 s cassert, so a shard is ~620 s / ~1,400 s
+tap:mem/slope_legacy	1500	3000	the legacy memory slope gate (leakx, cap, evict, pinned): 180 s and 2.0 GB of tmpfs measured, one cluster at shared_buffers 64 MB
+tap:mem/idle_series	900	1500	12000 statements of 25 kinds in one backend at 100,000-row tables, 100 rows inserted a round: 224 s on one host, 210 to 290 s on the hosted fast tier (786 s at 200 rows under 4 parallel lanes), one cluster at shared_buffers 64 MB
+tap:col/build/exact_memory	120	300	the exact bytes of the col_build scope at three steps of 40,000 to 120,000 rows on the 8-page flavour, key_cut at 1, 8 and 16 MB, at 1 MB under a serial floor of 2 MB and plain at 36 and 40 MB, and the same rows under the shipped floor: 32 s with the 8-page flavour built beforehand (scripts/ci/run.sh), 7.5e10 user instructions, one cluster
+tap:col/merge/exact_memory	120	300	the exact bytes of the col_merge scope at five steps of 8,000 to 40,000 rows, plain and key_cut: 4 s, one cluster
+tap:compat/upgrade/basic	1200	600	one zoo cluster of the release, two shutdowns, two copies opened by this tree and one by the release, one fresh cluster for the restore: 9 min on a loaded host, 3000 rows with SIFT_QUICK
+tap:compat/upgrade/standby	900	500	two directions of a primary and a standby on different libraries, 3 stages each: 5 min
+tap:agg/par_sorts	600	1500	the bounded-memory gate of the sorts, the parallel aggregate and the scans that spill (scripts/run/par-sorts-gate.py, test/scaling/par_sorts.tsv): 9 cases at 1x, 2x and 4x rows in fresh backends, one cluster at shared_buffers 64 MB

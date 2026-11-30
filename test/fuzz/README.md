@@ -1,6 +1,6 @@
 # Fuzzing and sanitizers
 
-`scripts/fuzz.sh [--scale N] [--seed N] [TARGET...]` builds every fuzzer and
+`scripts/run/fuzz.sh [--scale N] [--seed N] [TARGET...]` builds every fuzzer and
 randomized harness with AddressSanitizer and UndefinedBehaviorSanitizer and runs
 them. It prints `PASS`/`FAIL` per target and exits 1 on any finding.
 
@@ -8,14 +8,14 @@ them. It prints `PASS`/`FAIL` per target and exits 1 on any finding.
 
     SANITIZE=1 scripts/pgtest.sh install    # make clean + build with -fsanitize=address,undefined
     scripts/pgtest.sh stop; scripts/pgtest.sh start
-    scripts/fuzz.sh                         # all targets
+    scripts/run/fuzz.sh                         # all targets
     scripts/pgtest.sh sanitizer-report      # exit 1 if the server logged a finding
 
 The PostgreSQL server binary is not instrumented, so `pgtest.sh start`
 preloads `libasan`/`libubsan` (`LD_PRELOAD`). It sets
 `ASAN_OPTIONS=detect_leaks=1:exitcode=0:abort_on_error=1`: LeakSanitizer
 reports the malloc leaks of every server process as it exits, minus PostgreSQL's
-own startup allocations (`scripts/lsan.supp`); palloc memory belongs to memory
+own startup allocations (`scripts/mem/lsan.supp`); palloc memory belongs to memory
 contexts and is not a malloc leak. The standalone harnesses (`tools/analyze`,
 `tools/query`, `tools/codec`) run with leak detection too; their palloc stubs
 free the arena at exit (`test/common/pgshim.c`). Reports are written to
@@ -49,7 +49,7 @@ checks then catch in assert-enabled builds. The standalone harnesses below use
 3.5 minutes; `codec` runs 300 iterations and `kernels` 0.2 million per unit).
 `--budget SEC` runs scale-1 passes (about 25 s each) until SEC seconds have
 passed, the seeded targets with a new seed each pass; `scripts/ci.sh quick`
-uses a 20 s budget. Run `scripts/fuzz.sh` with no arguments, at nice 19, for
+uses a 20 s budget. Run `scripts/run/fuzz.sh` with no arguments, at nice 19, for
 long sessions. Every input of the `sql` target is logged as `sift_fuzz input`
 before use, so after a backend crash the script prints the input that killed it.
 
@@ -72,11 +72,11 @@ and without `-fwrapv`: signed overflow is a finding here.
 Environment: `FZ_MODE=n` forces the mode of an input (the first byte otherwise), `FZ_SKIP=a,b` skips checks whose finding is recorded
 (none now; the name is the argument of `fz_skip`), `FZ_NOERR=1` makes any raised error fatal (a seed that does not parse is a bug of the seed), `FZ_STRICT=1` makes a
 wrong SQLSTATE fatal, `FZ_TRACE=1` prints the digest after each step (to see which operation two SIMD levels disagree on),
-`UBSAN_OPTIONS=suppressions=test/fuzz/ubsan.supp` skips the UB findings already recorded. `scripts/fuzz.sh` sets the skips and
+`UBSAN_OPTIONS=suppressions=test/fuzz/ubsan.supp` skips the UB findings already recorded. `scripts/run/fuzz.sh` sets the skips and
 suppressions of the findings that are not fixed yet; delete an entry when its fix lands.
 
 Adding a fuzzer: give it a standalone harness under `tools/<module>/` whose
 Makefile accepts `SANITIZE=1` (or always sanitizes), add a function named after
-the module to `scripts/fuzz.sh`, and add a row here. libFuzzer entry points
+the module to `scripts/run/fuzz.sh`, and add a row here. libFuzzer entry points
 (`LLVMFuzzerTestOneInput`) need clang. gcc is the only compiler on this host, so
 the harnesses of tools/ drive their own generators; the targets of test/fuzz use libFuzzer where clang has it and their own driver else.

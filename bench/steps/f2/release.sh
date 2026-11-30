@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: bench/bench f2-release [--docs] [--quick] [--release-tier] [--gpu] [--stages LIST] [--remeasure-all] [--budget MIN] [--dry-run] [--keep-going | --fail-fast]   (steps/f2/release.sh, called by bench/bench)
-# The post-6.0 release pass in balanced tiers, then scripts/gen-docs.py: about 20 minutes when the rivals come from their caches, 45 when every cache is empty.
+# The post-6.0 release pass in balanced tiers, then scripts/gen/docs.py: about 20 minutes when the rivals come from their caches, 45 when every cache is empty.
 #   store-analytics  the orders benchmark at 100k, 1M and 5M orders at 3 threads (PostgreSQL, pg_sift, Citus, Elasticsearch, ClickHouse and ClickHouse with PROJECTIONs), partition scaling at
 #                    1, 16, 256 and 4096 partitions, pg_duckdb at 5M orders
 #   clickbench       the 43 ClickBench queries at 5M rows (pg, sift_table, sift_col, ClickHouse with and without PROJECTIONs, DuckDB); needs the servers `bench/bench clickbench` names (PG*, --ch-url)
@@ -13,7 +13,7 @@
 #   gpu              only with --gpu: the Vulkan path against the CPU one on 1M and 10M orders (bench/gpu/pg.sh, a server named by PGHOST and PGPORT)
 # The engines that are not pg_sift (Elasticsearch, ClickHouse, Citus, pg_ivm, the stock arms, the other text engines) are measured once per host, dataset, settings and adapter and then read
 # from their caches (STORE cells, RIVAL_CACHE rows); --remeasure-all measures them again.
-#   --docs           also write docs/results and run scripts/gen-docs.py and its check at the end (the stages pass --docs on)
+#   --docs           also write docs/results and run scripts/gen/docs.py and its check at the end (the stages pass --docs on)
 #   --quick          f2-core and scaling-io at 500,000 rows on workers 1 and 4, about 90 s; clickbench at 1M rows; --stages LIST names others (comma separated)
 #   --release-tier   the final release tag: store, duckdb and clickbench at 10M rows as well as the balanced tiers (the rivals come from their caches: the pg_sift arms alone take about 90 s)
 #   --gpu            adds the gpu stage
@@ -102,7 +102,7 @@ for s in $STAGES; do
   c=$(stage_cmds "$s" | head -1 | tr -s ' ')
   printf '%-16s %8s  %s\n' "$s" "$m" "${c//$REPO\//}"
 done
-printf '%-16s %8s  budget %s min%s\n' total "$planned" "$BUDGET" "${DOCS:+, then scripts/gen-docs.py and --check}"
+printf '%-16s %8s  budget %s min%s\n' total "$planned" "$BUDGET" "${DOCS:+, then scripts/gen/docs.py and --check}"
 (( BUDGET == 0 || planned <= BUDGET )) || { echo "f2-release: planned $planned min is over the budget of $BUDGET min" >&2; exit 4; }
 [[ -z $DRY ]] || exit 0
 
@@ -117,8 +117,8 @@ for s in $STAGES; do
   echo "=== f2-release: $s done in $(( (SECONDS - t0 + 30) / 60 )) min"
 done
 if [[ -n $DOCS ]]; then
-  python3 -B -I "$REPO/scripts/gen-docs.py"
-  python3 -B -I "$REPO/scripts/gen-docs.py" --check
+  python3 -B -I "$REPO/scripts/gen/docs.py"
+  python3 -B -I "$REPO/scripts/gen/docs.py" --check
 fi
 echo "f2-release: $(( (SECONDS - t_all + 30) / 60 )) min measured against $planned planned${failed[*]:+; failed stages: ${failed[*]}}"
 [[ ${#failed[@]} == 0 ]] || exit 1

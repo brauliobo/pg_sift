@@ -1,4 +1,4 @@
-# Shared helpers for the sift TAP tests (run through scripts/tap.sh, which
+# Shared helpers for the sift TAP tests (run through scripts/run/tap.sh, which
 # makes sift loadable in every node through TEMP_CONFIG).
 #
 # Every scenario runs for a GIN control index first, so the crash, replica and
@@ -14,7 +14,7 @@ use Test::More;
 
 our @EXPORT = qw(sift_node install_sift install_sift_test check_dump_restore ams sift_am knob load_corpus agree verify_agree crash_during kill_expected kill9_wait wait_for);
 
-my $repo = $ENV{SIFT_REPO} or die "SIFT_REPO not set; run through scripts/tap.sh";
+my $repo = $ENV{SIFT_REPO} or die "SIFT_REPO not set; run through scripts/run/tap.sh";
 
 sub sift_node
 {
@@ -25,12 +25,12 @@ sub sift_node
 	return $node;
 }
 
-# The leak gate (scripts/leakcheck.sh) on every node any test starts, whoever creates it: the sanitizer runtime is
+# The leak gate (scripts/mem/leakcheck.sh) on every node any test starts, whoever creates it: the sanitizer runtime is
 # preloaded into the servers only (SIFT_PRELOAD), the memory of the long-lived processes is recorded at the start, and
 # when the test ends, before the nodes are torn down immediately, each one is checked, stopped cleanly (LeakSanitizer
 # reports as its processes exit) and checked again. The findings go to $SIFT_TMP/leakcheck.findings, which
-# scripts/tap.sh scans with the server logs once prove is done.
-my $leakcheck = "$repo/scripts/leakcheck.sh";
+# scripts/run/tap.sh scans with the server logs once prove is done.
+my $leakcheck = "$repo/scripts/mem/leakcheck.sh";
 my %started;
 for my $method (qw(start restart))
 {

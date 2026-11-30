@@ -1,7 +1,7 @@
-# The quiet-host guard: before every timed block scripts/quiet.sh judges the host by its pressure stall information.
+# The quiet-host guard: before every timed block scripts/bench/quiet.sh judges the host by its pressure stall information.
 # A block timed on a host that did not quiet down is marked noisy and cannot decide a verdict.
 
-QUIET_SCRIPT = ROOT/'scripts/quiet.sh'
+QUIET_SCRIPT = ROOT/'scripts/bench/quiet.sh'
 QUIET_MAX_PERCENT = 10
 QUIET_TIMEOUT_SECONDS = 120
 # after one block timed noisy the host is only checked once more, briefly, before each later block: a busy host must not eat the budget block by block

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The production viability gate (scripts/prod-viability-gate.py): 27 operations of the four lifecycle classes (creations, writes, maintenance and VACUUM, reads, and the cleanup of
+# The production viability gate (scripts/run/prod-viability-gate.py): 27 operations of the four lifecycle classes (creations, writes, maintenance and VACUUM, reads, and the cleanup of
 # errors and cancels) at 32,768, 65,536 and 131,072 rows, tables built at maintenance_work_mem 64 MB and operated at 1 to 4 MB, in 75 s: the memory a case holds stays flat
 # (alpha_mem 1.15, 8 B/row of resident memory and 2 B/row of the memory scopes of sift, 3 budgets + a fixed base), the Format 2.0 operations write no temp file under temp_file_limit
 # 1 MB, the spills stay in a multiple of their input, no case leaves a file in pg_ls_tmpdir(), the time grows at most 5.5 times for 4 times the rows, a real autovacuum worker
@@ -42,7 +42,7 @@ node_start pv || bail "start failed"
 node_start pvav || bail "start failed"
 for n in pv pvav; do sql "$n" "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension failed"; done
 
-gate() { PGHOST=$(dir pv)/sock PGPORT=$(port pv) PGUSER=postgres PGDATABASE=postgres python3 -I "$REPO/scripts/prod-viability-gate.py" "$@" ${PROD_GATE_ONLY:+--only "$PROD_GATE_ONLY"}; }
+gate() { PGHOST=$(dir pv)/sock PGPORT=$(port pv) PGUSER=postgres PGDATABASE=postgres python3 -I "$REPO/scripts/run/prod-viability-gate.py" "$@" ${PROD_GATE_ONLY:+--only "$PROD_GATE_ONLY"}; }
 args=(--dir "$(dir pv)" --summary-tsv "$(dir pv)/summary.tsv" --av-host "$(dir pvav)/sock" --av-port "$(port pvav)" --av-log "$(dir pvav)/postgres.log")
 if [[ $(sql pv "SHOW debug_assertions") == on || -n ${SIFT_PRELOAD:-} ]]; then
 	args+=(--no-rss)

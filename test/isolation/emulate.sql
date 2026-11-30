@@ -1,4 +1,4 @@
--- Stand-in for the sift extension, used by scripts/isolation.sh --emulate to
+-- Stand-in for the sift extension, used by scripts/run/isolation.sh --emulate to
 -- validate the specs and their expected output before the features land:
 -- index DDL is rewritten to GIN over tsvector (same locks, CIC waits), the
 -- operator and checks evaluate through the SQL reference.

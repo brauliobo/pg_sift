@@ -5,7 +5,7 @@
 # and VACUUM FULL (sift_table). The BM25 index stays on its Format 1 minor. Rows are checked against the heap, never against the
 # index under test.
 #
-# The v5.1.0 library comes from scripts/build-v510-fixture.sh (SIFT_V510_LIBDIR, default /tmp/sift-v510-lib;
+# The v5.1.0 library comes from scripts/compat/v510-fixture.sh (SIFT_V510_LIBDIR, default /tmp/sift-v510-lib;
 # SIFT_V510_BUILD=1 builds it here); the library under test from SIFT_V60_LIBDIR or the staged root SIFT_ROOT.
 use strict;
 use warnings FATAL => 'all';
@@ -20,7 +20,7 @@ use Test::More;
 my ($v510, $why) = v510_root();
 plan skip_all => $why unless defined $v510;
 my $v60 = v60_root();
-plan skip_all => 'no 6.0 library: run through scripts/tap.sh (SIFT_ROOT) or set SIFT_V60_LIBDIR' unless defined $v60;
+plan skip_all => 'no 6.0 library: run through scripts/run/tap.sh (SIFT_ROOT) or set SIFT_V60_LIBDIR' unless defined $v60;
 
 my $tree = PostgreSQL::Test::Utils::tempdir('v51tree');
 $ENV{PATH} = make_server_tree($tree) . ":$ENV{PATH}";

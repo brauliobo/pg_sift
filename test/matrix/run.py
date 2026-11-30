@@ -571,7 +571,7 @@ def run(args):
 # ---------- the fixtures ----------
 def fixture_rows(db, slugs):
     """the result rows of the coldiff fixtures of each family: those the proofs of the family's rows in the design notes cite, and the ones of the shapes
-    of those (a trap is a shape of its own: only the cited ones), as run by scripts/coldiff.sh on the 'on' variant into coldiff.results of db"""
+    of those (a trap is a shape of its own: only the cited ones), as run by scripts/run/coldiff.sh on the 'on' variant into coldiff.results of db"""
     shape_of, cited = {}, collections.defaultdict(set)
     for f in os.listdir(f'{REPO}/test/col/fixtures'):
         m = re.search(r'^-- shape: (\S+)', open(f'{REPO}/test/col/fixtures/{f}').read(), re.M)
@@ -635,7 +635,7 @@ if __name__ == '__main__':
     r.add_argument('--rows', type=int, default=24000)
     r.add_argument('--jobs', type=int, default=4, help='the psql sessions that run the variants')
     r.add_argument('--by-design', help='the result file of another run: its by-design flag per variant')
-    r.add_argument('--fixtures', help='the database of a scripts/coldiff.sh --keep run: its fixture results join the variants')
+    r.add_argument('--fixtures', help='the database of a scripts/run/coldiff.sh --keep run: its fixture results join the variants')
     r.add_argument('--save', help='write the types and variants of this run (JSON)')
     r.add_argument('--from', dest='from_', help='run the types and variants of a saved run')
     t = sp.add_parser('tsv')

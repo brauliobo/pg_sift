@@ -8,7 +8,7 @@
 # 14 a stored dictionary, 15 key_columns (a key list or bitmap), 16 point_tid_columns (heap addresses in the point directory), 17 key_cut (units cut by a key), 19 a NULL-heavy integer leaf (the exceptions of its units), 20 hll_columns (a sketch of a column in every unit)), an index created at the defaults with no option, and the sift_table of the calendar cells (8)
 # and of the wide-row write buffer (11; no build writes the sorted runs of 13 and 18 since 5.0); the last release then gets the
 # documented downgrade (docs/UPGRADING.md section 4) of all of it: the setting, the rewrite of what the preflight lists, and the release serves the lot.
-# The older libraries are built from the tags by scripts/old-lib-check.sh (cached; PostgreSQL 18, two library roots).
+# The older libraries are built from the tags by scripts/compat/old-lib.sh (cached; PostgreSQL 18, two library roots).
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 export SIFT_FORMAT=1
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -304,7 +304,7 @@ sift.async_maintenance = off'
 	# ---- the downgrade of everything above, as docs/UPGRADING.md section 4 says: preflight, the setting, the rewrite of what the preflight lists, preflight again,
 	# then the release's library serves the database (its extension stays at the version of this tree: there is no script back)
 	if [[ $ref == v3.2.0 ]]; then
-		uc() { PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres "$REPO/scripts/upgrade-check.sh" "$@"; }
+		uc() { PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres "$REPO/scripts/compat/upgrade.sh" "$@"; }
 		use_root mx "$newroot"
 		node_start mx || bail "cannot restart this tree for the downgrade"
 		q "CREATE TABLE dgb AS SELECT id, body FROM docs" "CREATE INDEX dgb_idx ON dgb USING sift (body)" "INSERT INTO dgb SELECT i, 'alpha' || i % 5 FROM generate_series(30001, 30500) i" \

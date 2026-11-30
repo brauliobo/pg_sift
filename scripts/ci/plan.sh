@@ -30,8 +30,8 @@ fast_gate_jobs() {
 	fi
 	EST_MB[fast-gate-assert]=600 EST_MB[fast-gate-release]=600
 }
-# the black-box canaries of scripts/perf/gate.py on the staged release library, a job for each area of scripts/areas.tsv (a change runs the jobs of the areas it is mapped to, the
-# core and the build run the smoke set). They need PostgreSQL 18 (extension_control_path) and the staged release library: a local run has none and queues none, `scripts/perf-select.py --run gate` runs them there
+# the black-box canaries of scripts/perf/gate.py on the staged release library, a job for each area of scripts/ci/areas.tsv (a change runs the jobs of the areas it is mapped to, the
+# core and the build run the smoke set). They need PostgreSQL 18 (extension_control_path) and the staged release library: a local run has none and queues none, `scripts/perf/selector.py --run gate` runs them there
 perf_gate_jobs() {
 	local area
 	(( PG_MAJOR >= 18 )) && [[ -n ${SIFT_PREBUILT_RELEASE:-} ]] || return 0
@@ -44,9 +44,9 @@ perf_gate_jobs() {
 once_on_18() { (( PG_MAJOR == 18 )); }
 # 2500 documents: past 2200 the corpus crosses a superblock boundary (the drop_sb_boundary mutant survives below it); 12 queries and 2 rounds still
 # visit every stage, the write buffers, the promotion and the merge
-once_on_18 && job difftest difftest 1 "$S/difftest.sh" --jobs "$DIFF_JOBS" --docs 2500 --queries 12 --rounds 2 --minimize 1 --min-trials 10
+once_on_18 && job difftest difftest 1 "$S/run/difftest.sh" --jobs "$DIFF_JOBS" --docs 2500 --queries 12 --rounds 2 --minimize 1 --min-trials 10
 # the regression tests that need no test-only function, against the release library (SIFT_TESTING off). The quick tests only: the slow ones and the ones that need
-# the test-only build (TESTING_REGRESS of scripts/testing-regress.mk; scripts/check-testing-regress.sh keeps a test that calls a sift._test_ function in it) are not run.
+# the test-only build (TESTING_REGRESS of scripts/build/testing-regress.mk; scripts/check/testing-regress.sh keeps a test that calls a sift._test_ function in it) are not run.
 # A test gives the same answers on both builds unless it refers to a test-only name (a sift.test_ setting, a sift._test_ function, pg_sift_test) behind a guard, or forces a
 # parallel build (max_parallel_maintenance_workers above 0): the release library builds some indexes in one process where the test library keeps the participants
 # (build_pays in src/col/v1/build_par.c), so a test that counts the segments of that build says so only on the release library. Those run, with a smoke of STOCK_SMOKE, one test
@@ -55,7 +55,7 @@ once_on_18 && job difftest difftest 1 "$S/difftest.sh" --jobs "$DIFF_JOBS" --doc
 release_library_tests() {
 	local t p f pats globs=()
 	local -A guarded=() named=()   # guarded: the tests that name a test-only object or force a parallel build, found in one grep; named: the names of the Makefile that are no pattern
-	read -ra pats < <(sed -En 's/^TESTING_REGRESS \+?= //p' "$REPO/scripts/testing-regress.mk" | paste -sd' ' -)
+	read -ra pats < <(sed -En 's/^TESTING_REGRESS \+?= //p' "$REPO/scripts/build/testing-regress.mk" | paste -sd' ' -)
 	for p in "${pats[@]}"; do if [[ $p == *%* ]]; then globs+=("${p//%/*}"); else named[$p]=1; fi; done   # one regular expression for all of them is slower to match (4 s of CPU for the plan instead of 0.7)
 	while IFS= read -r f; do f=${f#"$REPO/test/sql/"}; guarded[${f%.sql}]=1; done < <(grep -rlE --include='*.sql' 'sift\.test_|sift\._test_|pg_sift_test|max_parallel_maintenance_workers (=|TO) [1-9]' "$REPO/test/sql")
 	for t in $(rest sql .sql $SLOW_REGRESS); do
@@ -65,17 +65,17 @@ release_library_tests() {
 		echo "$t"
 	done
 }
-# release_library_jobs: on the staged release root (scripts/ci-build.sh, PostgreSQL 18 and later) the tests are installed, not built, so they are cut like the regression batches into
+# release_library_jobs: on the staged release root (scripts/ci/build.sh, PostgreSQL 18 and later) the tests are installed, not built, so they are cut like the regression batches into
 # RELEASE_BATCHES jobs (release-library-regress-1...) of the same measured seconds, which the lanes run side by side, each on a cluster of its own (one job was 270 to 390 lane seconds
 # of a hosted run, the straggler of its shard). Else one job: each batch would copy and build the tree
 RELEASE_BATCHES=6 RELEASE_BATCH_OVERHEAD=6   # the overhead: the install of the staged root, the start and stop of the cluster of the batch
 release_library_jobs() {
 	local i=0 load names tests
 	kept release-library-regress || return 0
-	if (( PG_MAJOR < 18 )) || [[ -z ${SIFT_PREBUILT_RELEASE:-} ]]; then flavor_job release-library-regress release-library-regress "$S/release-library-check.sh" $(release_library_tests); return; fi
+	if (( PG_MAJOR < 18 )) || [[ -z ${SIFT_PREBUILT_RELEASE:-} ]]; then flavor_job release-library-regress release-library-regress "$S/release/library.sh" $(release_library_tests); return; fi
 	tests=$(release_library_tests)
 	while read -r load names; do
-		queue "release-library-regress-$((++i))" release-library-regress 0 "$S/release-library-check.sh" $names
+		queue "release-library-regress-$((++i))" release-library-regress 0 "$S/release/library.sh" $names
 		batch_weight "$load"; W_PLAN["release-library-regress-$i"]=$(( BATCH_W + RELEASE_BATCH_OVERHEAD ))
 	done < <(REGRESS_BATCH_SECS=$(regress_part_secs $RELEASE_BATCHES $tests) regress_pack $tests)
 }
@@ -83,21 +83,21 @@ release_library_jobs
 tap_perl bm25/wal_consistency   # the biggest in scratch: it starts while the budget is free
 installcheck bm25/facets bm25/index/build_postings
 # one pass (--budget 1) of every target: its seeds and the inputs of the fixed findings are the same, the random and exhaustive loops shorter
-once_on_18 && job fuzz fuzz 1 env FZ_SECS=2 FZ_GQUANT_N=10 FZ_KERNELS_MILLIONS=0.05 FZ_GRID_STRIDE=7 FZ_CODEC_ITERS=100 FZ_ANALYZE_ITERS=5000 "$S/fuzz.sh" --budget 1 ${SIFT_FUZZ_TARGETS:-}
-once_on_18 && flavor_job hardened hardened "$S/hardened.sh" --quick
-once_on_18 && job difftest-nopos difftest-nopos 1 env "INDEX_OPTS=WITH (positions = off)" "$S/difftest.sh" --jobs "$DIFF_JOBS" \
+once_on_18 && job fuzz fuzz 1 env FZ_SECS=2 FZ_GQUANT_N=10 FZ_KERNELS_MILLIONS=0.05 FZ_GRID_STRIDE=7 FZ_CODEC_ITERS=100 FZ_ANALYZE_ITERS=5000 "$S/run/fuzz.sh" --budget 1 ${SIFT_FUZZ_TARGETS:-}
+once_on_18 && flavor_job hardened hardened "$S/run/hardened.sh" --quick
+once_on_18 && job difftest-nopos difftest-nopos 1 env "INDEX_OPTS=WITH (positions = off)" "$S/run/difftest.sh" --jobs "$DIFF_JOBS" \
 	--docs 1000 --queries 12 --rounds 2 --minimize 1 --min-trials 10
 # the mutants are checked on the built corpus (round 0): all 8 die there, and the rounds with DML, promotion, merge and REINDEX without a bug are the job difftest
-once_on_18 && job difftest-mutants difftest-mutants 1 "$S/difftest.sh" --jobs "$MUTANT_JOBS" --engine mutants --docs 3000 --queries 10 --rounds 0 --minimize 0 \
+once_on_18 && job difftest-mutants difftest-mutants 1 "$S/run/difftest.sh" --jobs "$MUTANT_JOBS" --engine mutants --docs 3000 --queries 10 --rounds 0 --minimize 0 \
 	--mutants "float8_score idf_df_plus1 count_plus drop_high_offset drop_sb_boundary tie_ctid_desc nofold_query topk_short"
-job difftest-col difftest-col 1 "$S/coldiff.sh" --fixture-rows 1500 --rows 3000 --variants on,on-par --scenarios dml,abort,vacuum,held-lite --scenario-slices 3
-job difftest-col-tbl difftest-col-tbl 1 "$S/coldiff.sh" --table --suite fixtures --fixture-rows 1500 --variants on,on-par --scenarios dml,abort,vacuum --scenario-slices 3
-job difftest-col-selftest difftest-col-selftest 1 "$S/coldiff.sh" --selftest --fixture-rows 1200
+job difftest-col difftest-col 1 "$S/run/coldiff.sh" --fixture-rows 1500 --rows 3000 --variants on,on-par --scenarios dml,abort,vacuum,held-lite --scenario-slices 3
+job difftest-col-tbl difftest-col-tbl 1 "$S/run/coldiff.sh" --table --suite fixtures --fixture-rows 1500 --variants on,on-par --scenarios dml,abort,vacuum --scenario-slices 3
+job difftest-col-selftest difftest-col-selftest 1 "$S/run/coldiff.sh" --selftest --fixture-rows 1200
 # each lane at 30000 rows, the size whose bands the plan and the ratios are recorded at. The second pass at 250000 rows (the bands of the ratio that falls with the rows) and the ranking at 250,000 rows
-# (6 minutes a lane, and a skip without perf) are not run in CI: scripts/plangate.sh --rows 250000 runs them by hand
-job coverage coverage 1 "$S/coverage.sh" --check
-job plan-gate plan-gate 1 "$S/plangate.sh" --lane stock,stock-4t,tuned --runs 0
-job plan-gate-table plan-gate-table 1 "$S/plangate.sh" --table --lane stock,tuned --runs 0
+# (6 minutes a lane, and a skip without perf) are not run in CI: scripts/run/plangate.sh --rows 250000 runs them by hand
+job coverage coverage 1 "$S/run/coverage.sh" --check
+job plan-gate plan-gate 1 "$S/run/plangate.sh" --lane stock,stock-4t,tuned --runs 0
+job plan-gate-table plan-gate-table 1 "$S/run/plangate.sh" --table --lane stock,tuned --runs 0
 perf_gate_jobs
 fast_gate_jobs
 # two seeds of each fuzzer (and the seeds of its fixed findings: 18 of txn_fuzz, 9, 10 and 34 of its shapes); the ASan run (SANITIZE=1, assert.yml) runs one seed of each
@@ -114,8 +114,8 @@ job shapes-surface shapes-surface 1 python3 "$REPO/test/fuzz/surface_sweep.py" -
 tap_shell core/leakcheck_gate
 tap_perl bm25/crash
 installcheck bm25/filter/pushdown
-job soak soak 1 "$S/soak.sh" --duration 15 --rows 20000 --rate 400 --clients 2 --check-every 5
-job soak-col soak-col 1 "$S/colsoak.sh" --duration 18 --clients 6
+job soak soak 1 "$S/run/soak.sh" --duration 15 --rows 20000 --rate 400 --clients 2 --check-every 5
+job soak-col soak-col 1 "$S/run/colsoak.sh" --duration 18 --clients 6
 tap_perl $(named $SLOW_PERL)
 tap_shell $(named $SLOW_SHELL)
 # The viability gate measures wall-clock scaling with two database lanes of its own.
@@ -125,23 +125,23 @@ tap_perl $(rest t .pl $SLOW_PERL)
 # The OLTP latency comparison needs the runner to itself while pgbench samples the tails.
 tap_shell col/auto_merge/oltp_isolation
 [[ ! -v 'J_SUITE[tap-shell-col/auto_merge/oltp_isolation]' ]] || J_AFTER['tap-shell-col/auto_merge/oltp_isolation']=last
-# the scaling gate (a build of the 8-page flavour of the library and 50 s of timings) is a job of the quick tier only when the run was asked for it by the diff: scripts/areas.tsv names its files
+# the scaling gate (a build of the 8-page flavour of the library and 50 s of timings) is a job of the quick tier only when the run was asked for it by the diff: scripts/ci/areas.tsv names its files
 if [[ -n ${SIFT_CI_AFFECTED:-} && tap-shell-core/scaling_slope =~ $SIFT_CI_AFFECTED ]]; then tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby); else tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby core/scaling_slope); fi
 [[ ! -v 'J_SUITE[tap-shell-core/load_gate]' ]] || J_AFTER['tap-shell-core/load_gate']=last
 slope_shards
 fault_smoke
 installcheck_batches $(rest sql .sql $SLOW_REGRESS)
 isolation_slices
-job isolation-emulated isolation-emulated 1 "$S/isolation.sh" --emulate bm25/cic_insert
+job isolation-emulated isolation-emulated 1 "$S/run/isolation.sh" --emulate bm25/cic_insert
 build_checks
-job regress-batch regress-batch 0 "$S/test-regress-batch.sh"
-# opt-in lanes on a PostgreSQL built from source (scripts/pg-assert.sh, cached outside the repo; docs/SAFETY.md): queued only when
+job regress-batch regress-batch 0 "$S/test/regress-batch.sh"
+# opt-in lanes on a PostgreSQL built from source (scripts/build/pg-assert.sh, cached outside the repo; docs/SAFETY.md): queued only when
 # SIFT_CI_JOBS names them, e.g. `SIFT_CI_JOBS=assert scripts/ci.sh quick`
-[[ ${SIFT_CI_JOBS:-} != *assert* ]] || job assert assert 0 "$S/assert.sh"
-[[ ${SIFT_CI_JOBS:-} != *valgrind* ]] || job valgrind valgrind 0 "$S/valgrind.sh"
-[[ ${SIFT_CI_JOBS:-} != *massif* ]] || job massif massif 0 "$S/valgrind.sh" --massif
+[[ ${SIFT_CI_JOBS:-} != *assert* ]] || job assert assert 0 "$S/run/assert.sh"
+[[ ${SIFT_CI_JOBS:-} != *valgrind* ]] || job valgrind valgrind 0 "$S/mem/valgrind/run.sh"
+[[ ${SIFT_CI_JOBS:-} != *massif* ]] || job massif massif 0 "$S/mem/valgrind/run.sh" --massif
 # the leak gate: the curated tests under memcheck with leak checking and the reviewed allow-list, then the same tests on the ASan and UBSan build; SIFT_CI_LEAKS=1 adds it to quick
-[[ ${SIFT_CI_LEAKS:-} != 1 && ${SIFT_CI_JOBS:-} != *valgrind-leaks* ]] || job valgrind-leaks valgrind 0 "$S/valgrind.sh" --leaks
-[[ ${SIFT_CI_LEAKS:-} != 1 && ${SIFT_CI_JOBS:-} != *asan-leaks* ]] || flavor_job asan-leaks asan "$S/leaks-asan.sh"
+[[ ${SIFT_CI_LEAKS:-} != 1 && ${SIFT_CI_JOBS:-} != *valgrind-leaks* ]] || job valgrind-leaks valgrind 0 "$S/mem/valgrind/run.sh" --leaks
+[[ ${SIFT_CI_LEAKS:-} != 1 && ${SIFT_CI_JOBS:-} != *asan-leaks* ]] || flavor_job asan-leaks asan "$S/mem/leaks-asan.sh"
 # the whole fault matrix, the operations and the standby of every family (hundreds of cases): queued only when SIFT_CI_JOBS names it
 [[ ${SIFT_CI_JOBS:-} != *fault/matrix* ]] || tap_shell fault/matrix fault/matrix_standby

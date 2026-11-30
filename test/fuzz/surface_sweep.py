@@ -7,7 +7,7 @@ Every function, procedure, aggregate, window function, ordered-set aggregate and
 sift schema and the objects of the extensions) must be exercised in each of three modes: as a superuser, inside a rolled-back savepoint and as an unprivileged role. "Exercised"
 means the function body ran with the hostile argument: a normal return (not a strict function skipped for a NULL argument), an error whose call stack names the PL/pgSQL or SQL function, or
 an error of a call that analyzes without executing (the same call with WHERE false), so a call that fails to resolve, to cast its arguments or to be allowed does not count; a trigger
-function counts when its call counter moved or a firing statement of the created trigger failed; the unprivileged role is expected to be refused an EXECUTE it was not granted. A function that is not exercised in a mode fails the sweep unless scripts/surface.allow has a row (signature, modes,
+function counts when its call counter moved or a firing statement of the created trigger failed; the unprivileged role is expected to be refused an EXECUTE it was not granted. A function that is not exercised in a mode fails the sweep unless scripts/run/surface.allow has a row (signature, modes,
 reason); a row of a function that is exercised, or that is gone, fails too. Every function is called with all-NULL arguments, with
 each argument in turn set to a hostile value of its type (NULL, empty, huge, NaN, a regclass that is dropped, a heap, a view, a partitioned table, a temp table,
 a table of another schema, a large text (64 kB quick, 1 MB full), a nested array, ...) while the others are valid, and with every argument set to the same kind of hostile value. Each call
@@ -337,7 +337,7 @@ ROLE_GRANTS = ("GRANT USAGE ON SCHEMA fx, fx2, sift TO ps_nobody; GRANT SELECT O
                "GRANT INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON fx.trg TO ps_nobody;")
 INIT = "SET client_min_messages = notice; SET statement_timeout = '15s'; SET lock_timeout = '2s'; SET track_functions = 'all';"
 MODES = ('super', 'rollback', 'role')
-ALLOW = os.path.join(REPO, 'scripts', 'surface.allow')
+ALLOW = os.path.join(REPO, 'scripts', 'run', 'surface.allow')
 
 
 def call_count(sess, oid):
@@ -398,7 +398,7 @@ def parse():
     ap.add_argument('--no-ddl', action='store_true')
     ap.add_argument('--no-calls', action='store_true')
     ap.add_argument('--with-test-extension', action='store_true', help='also sweep the functions of pg_sift_test (needs a SIFT_TESTING build); many take internal pointers and offsets and raise XX000 on purpose')
-    ap.add_argument('--no-coverage', action='store_true', help='do not fail on a function of pg_sift or pg_sift_helpers that is not reached in a mode and has no row in scripts/surface.allow')
+    ap.add_argument('--no-coverage', action='store_true', help='do not fail on a function of pg_sift or pg_sift_helpers that is not reached in a mode and has no row in scripts/run/surface.allow')
     ap.add_argument('--use-cluster', action='store_true', help='use the cluster of SIFT_TMP and SIFT_PORT, not a scratch cluster of its own (the default: it starts one on the install of SIFT_TMP and removes it)')
     return ap.parse_args()
 
@@ -600,7 +600,7 @@ def _sweep(a):
         exercised = sum(1 for o in prod if all(reach.get((o['sig'], m)) for m in MODES))
         print(f'coverage: functions={len(prod)} exercised_in_all_modes={exercised} allow_listed={len(allow)} not_exercised={len(missing)} stale_allow_rows={len(stale)}')
         for sig_, m in missing:
-            print(f'FAIL NOT EXERCISED {sig_} in {m}: call it, or add a row to scripts/surface.allow with the reason it cannot be called')
+            print(f'FAIL NOT EXERCISED {sig_} in {m}: call it, or add a row to scripts/run/surface.allow with the reason it cannot be called')
         for sig_, why in stale:
             print(f'FAIL STALE ALLOW ROW {sig_}: {why}')
         gap = bool(missing or stale)

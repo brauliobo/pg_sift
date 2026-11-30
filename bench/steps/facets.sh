@@ -13,14 +13,14 @@
 # workload, method) runs for SECS seconds with CLIENTS pgbench clients, ROUNDS rounds with the method order
 # rotated, and the median queries per second is reported. ES=auto|0|1 adds Elasticsearch (the system
 # package, one shard, single client). PARALLEL sets max_parallel_workers_per_gather for the GROUP BYs.
-# Results and the pressure (PSI, scripts/quiet.sh) before and after land in $DEST (default bench/out/facets/<time>); a round of a column and
+# Results and the pressure (PSI, scripts/bench/quiet.sh) before and after land in $DEST (default bench/out/facets/<time>); a round of a column and
 # workload that started on a host that did not get quiet within SIFT_QUIET_TIMEOUT is listed as NOISY.
 set -euo pipefail
 export LC_ALL=C
 STEPS=$(cd "$(dirname "$0")" && pwd)
 BENCH=$(dirname "$STEPS")
 REPO=$(dirname "$BENCH")
-. "$REPO/scripts/quiet.sh"
+. "$REPO/scripts/bench/quiet.sh"
 NOISY=()
 ARTICLES=${ARTICLES:-${BENCH_STORE:-${BENCH_WORK:-${SIFT_BENCH_ROOT:-/tmp/sift-bench}}}/data/articles.tsv.gz}
 TMP=${FACET_TMP:-/tmp/sift-facets-bench}

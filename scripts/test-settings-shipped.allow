@@ -1,2 +1,0 @@
-# The sift.test_* settings the release library defines although they are testing settings (scripts/check-test-settings.sh fails for any other one defined outside SIFT_TESTING).
-# NAME, a tab, the reason. A regress test that sets only these runs on the release library too (scripts/check-testing-regress.sh).

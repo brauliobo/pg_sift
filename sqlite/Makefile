@@ -16,7 +16,7 @@
 SRC := ../src
 include $(SRC)/areas.mk
 B ?= build
-# The release version: the repository tag without the "v" (scripts/package-sqlite.sh checks that VERSION matches the tag)
+# The release version: the repository tag without the "v" (scripts/package/sqlite.sh checks that VERSION matches the tag)
 SIFT_VERSION ?= $(shell cat VERSION)
 CC ?= cc
 OPT ?= -O2
@@ -44,7 +44,7 @@ CFLAGS += $(OPT) -g -ffp-contract=off -fwrapv -fno-strict-aliasing -fPIC -Wall -
 	-Wno-unused-function -Wno-declaration-after-statement -MMD -D_GNU_SOURCE '-DSQ_VERSION="$(SIFT_VERSION)"' $(ISA) $(SIFT_FMV_CPPFLAGS) $(EXTRA) -DSIFT_HOST_SQLITE -Ihost $(SIFT_INC) -I.
 LDLIBS := -lm -lpthread
 
-# the portable core, one list for every host and for the check (scripts/check-portable.sh); the vector files only when there are vector kernels
+# the portable core, one list for every host and for the check (scripts/check/portable.sh); the vector files only when there are vector kernels
 PORTABLE := $(filter-out $(if $(filter none,$(SIMD)),$(SIMD_SRC)) $(X86_SIMD_SRC),$(basename $(filter %.c,$(shell grep -v '^[\#]' $(SRC)/portable.list))))
 OWN := host/host host/container host/mb host/spool host/regex host/regex_parse host/regex_exec host/stubs store dir stream stubs build merge vtab content cursor write auxfn auxfn_facets pscan init
 OBJS := $(addprefix $(B)/,$(addsuffix .o,$(PORTABLE) $(OWN)))
@@ -84,9 +84,9 @@ check test: all
 	./test.sh
 
 # The fallback path must run on any x86-64: outside the AVX2 and AVX-512 objects there is no POPCNT or 256/512-bit instruction, and
-# nothing links libgcc's __popcountdi2 (a distribution may build it with POPCNT). Release builds run this (scripts/package-sqlite.sh).
+# nothing links libgcc's __popcountdi2 (a distribution may build it with POPCNT). Release builds run this (scripts/package/sqlite.sh).
 isa-check: all
-	@sh ../scripts/port-isa-check.sh $(B)/sift.so $$(find $(B) -name '*.o')
+	@sh ../scripts/build/port-isa.sh $(B)/sift.so $$(find $(B) -name '*.o')
 
 # The C stress test: N threads, each with a connection, querying while one writes. The extension is linked in and
 # registered with sqlite3_auto_extension.

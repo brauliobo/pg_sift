@@ -4,15 +4,15 @@ What this directory and the repository root hold for each way of installing pg_s
 
 | Target | Files | Built or checked by | State |
 |---|---|---|---|
-| Debian, Ubuntu (PostgreSQL 17, 18, 19) | `debian/` | `scripts/package.sh`, the `release` workflow | released with every tag |
-| RHEL family (PostgreSQL 17, 18, 19) | `pg_sift.spec` | `scripts/package.sh`, the `release` workflow | released with every tag |
+| Debian, Ubuntu (PostgreSQL 17, 18, 19) | `debian/` | `scripts/package/run.sh`, the `release` workflow | released with every tag |
+| RHEL family (PostgreSQL 17, 18, 19) | `pg_sift.spec` | `scripts/package/run.sh`, the `release` workflow | released with every tag |
 | Arch (AUR) | `PKGBUILD` | the maintainer | released with every tag |
 | Homebrew (macOS arm64, HEAD) | `../Formula/pg_sift.rb` | `brew test` | HEAD formula in this repository |
 | Container image, PostgreSQL 17, 18 and 19 | `docker/` | `docker/build.sh`, `bench/bench kit` | recipe; no image is published ([docs/CONTAINERS.md](../docs/CONTAINERS.md)) |
 | CloudNativePG, Kubernetes image volume (PostgreSQL 18) | `docker/Dockerfile`, target `extension` | `docker/build.sh -e` | recipe; layout checked with a docker image mount, not on a cluster |
 | pgxman | `pgxman.yaml` | `pgxman build -f packaging/pgxman.yaml` | buildkit file written to the published format; not built with the tool |
 | PGXN | `../META.json` | `git archive`, then upload to pgxn.org | fields checked against the meta spec; not uploaded |
-| SQLite, MariaDB ports | `sqlite/`, `mariadb/` | `scripts/package-sqlite.sh`, `scripts/package-mariadb.sh` | released with every tag |
+| SQLite, MariaDB ports | `sqlite/`, `mariadb/` | `scripts/package/sqlite.sh`, `scripts/package/mariadb.sh` | released with every tag |
 
 `scripts/release.sh` keeps the version of `pgxman.yaml` and `META.json` in step with the release (its `bump` and version check).
 
@@ -31,14 +31,14 @@ Pick the major of the server (`SHOW server_version`); a package of another major
 
 | Parameter | Default | Effect |
 |---|---|---|
-| `PGS` (environment of `scripts/package.sh`) | `17 18 19` | the majors built, tested, verified and listed in the matrix of the `release` workflow (`scripts/package.sh matrix`: one job for each package); a release publishes only when every package of every major and family is in the set (`scripts/package.sh verify DIR`) |
+| `PGS` (environment of `scripts/package/run.sh`) | `17 18 19` | the majors built, tested, verified and listed in the matrix of the `release` workflow (`scripts/package/run.sh matrix`: one job for each package); a release publishes only when every package of every major and family is in the set (`scripts/package/run.sh verify DIR`) |
 | `FAMILIES` | `deb rpm amzn` | the families built (`amzn`: the Amazon Linux 2023 `.rpm`, one spec with an `%if 0%{?amzn}` block for the distribution's paths and `-server-devel` package) |
 | `AMZN_PGS` | `17 18` | the majors that have an `amzn` package (the distribution has no 19): the matrix and `verify` skip the others |
 | `ARCHES` | `x86_64 aarch64` | the architectures `verify` requires and the matrix lists; a host builds its own, with the native images: the release runs `x86_64` on `ubuntu-24.04` and `aarch64` on the hosted `ubuntu-24.04-arm` runner |
-| `PG` (`scripts/package.sh build`) | none | the major of one build |
+| `PG` (`scripts/package/run.sh build`) | none | the major of one build |
 | `BUILD_DEB`, `BUILD_RPM`, `BUILD_AMZN`, `TEST_DEB`, `TEST_RPM`, `TEST_AMZN` | Ubuntu 22.04, Rocky 9, Amazon Linux 2023; the images above | the images that build and test |
 
-The server and its development files come from PGDG in the build container: apt `<suite>-pgdg` `main` and yum `pgdgN` for 17, 18 and 19; a major PGDG has not released yet would come from the yum repository `pgdgN-updates-testing`, which `container.sh` enables when the stable `pgdgN` does not exist. The build is the same for every major (`src/core/compat.h` holds the differences in the source). `scripts/package.sh --selftest` (in `scripts/ci.sh --selftest`) checks the guard and that no recipe names a literal major.
+The server and its development files come from PGDG in the build container: apt `<suite>-pgdg` `main` and yum `pgdgN` for 17, 18 and 19; a major PGDG has not released yet would come from the yum repository `pgdgN-updates-testing`, which `container.sh` enables when the stable `pgdgN` does not exist. The build is the same for every major (`src/core/compat.h` holds the differences in the source). `scripts/package/run.sh --selftest` (in `scripts/ci.sh --selftest`) checks the guard and that no recipe names a literal major.
 
 ## arm64 (aarch64)
 

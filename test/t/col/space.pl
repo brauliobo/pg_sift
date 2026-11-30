@@ -69,7 +69,7 @@ for my $kind (qw(col tbl))
 			fixture($kind);
 			my $expected = digest($primary);
 			my $offset = -s $primary->logfile;
-			system("$ENV{SIFT_REPO}/scripts/leakcheck.sh", 'expect', 1, 'terminated by signal 9');
+			system("$ENV{SIFT_REPO}/scripts/mem/leakcheck.sh", 'expect', 1, 'terminated by signal 9');
 			my ($out, $err) = ('', '');
 			my $rc = $primary->psql('postgres', "SET sift.test_space_crash = $phase; VACUUM s", stdout => \$out, stderr => \$err);
 			ok($rc != 0, 'the injected boundary killed VACUUM');
@@ -94,7 +94,7 @@ subtest 'col shift crash after a round' => sub {
 	my $expected = digest($primary);
 	my $before = size($primary, 'col');
 	my $offset = -s $primary->logfile;
-	system("$ENV{SIFT_REPO}/scripts/leakcheck.sh", 'expect', 1, 'terminated by signal 9');
+	system("$ENV{SIFT_REPO}/scripts/mem/leakcheck.sh", 'expect', 1, 'terminated by signal 9');
 	my ($out, $err) = ('', '');
 	my $rc = $primary->psql('postgres', "SET sift.vacuum_rewrite_limit = 1; SET sift.test_space_crash = 4; VACUUM s", stdout => \$out, stderr => \$err);
 	ok($rc != 0, 'the injected boundary killed VACUUM');
@@ -117,7 +117,7 @@ subtest 'tbl shift crash after a round' => sub {
 	my $expected = digest($primary);
 	my $before = size($primary, 'tbl');
 	my $offset = -s $primary->logfile;
-	system("$ENV{SIFT_REPO}/scripts/leakcheck.sh", 'expect', 1, 'terminated by signal 9');
+	system("$ENV{SIFT_REPO}/scripts/mem/leakcheck.sh", 'expect', 1, 'terminated by signal 9');
 	my ($out, $err) = ('', '');
 	my $rc = $primary->psql('postgres', "SET sift.vacuum_rewrite_limit = 1; SET sift.test_space_crash = 4; VACUUM s", stdout => \$out, stderr => \$err);
 	ok($rc != 0, 'the injected boundary killed VACUUM');

@@ -1,4 +1,4 @@
--- Runner of the plan-choice gate (scripts/plangate.sh). Needs test/col/run.sql (header(), materialize(), compare(), median()).
+-- Runner of the plan-choice gate (scripts/run/plangate.sh). Needs test/col/run.sql (header(), materialize(), compare(), median()).
 -- Each shape of shapes.sql runs three ways in one session: native (sift.enable_agg off: the plan PostgreSQL has without sift), chosen (the
 -- planner's own choice) and scan (the sequential, index and bitmap scans off, so that a Sift aggregate or ordered scan runs when the query is one it can).
 -- It checks, and records in plangate.results:
@@ -11,7 +11,7 @@
 --     scan), nor a node that a tag `-- forbid: NODE on RELATION` names; EXPLAIN and EXPLAIN (VERBOSE) of each path with a Sift node plan without an error
 --   * a known gap: the band plan `gap:S113-NN` expects the scan and holds the plan, node, forbid, explain and verbose problems of the shape as known (the column known), not as failures; the
 --     shape fails once it has none (gap closed: the band takes the plan, the gap goes). `-- gap: S113-NN` on a shape is the gap --update records for a lane that still has one
---   * the shapes of an area (scripts/plangate.sh --slice): the tag `-- area: A B` of a shape lists the areas it covers (star, clickbench, coexist, jsonb, table, bm25, gpu, bench, smoke)
+--   * the shapes of an area (scripts/run/plangate.sh --slice): the tag `-- area: A B` of a shape lists the areas it covers (star, clickbench, coexist, jsonb, table, bm25, gpu, bench, smoke)
 --   * the times (median of N warm runs): the scan against native. Not a failure of this file: lose is a column the script reads.
 \set ON_ERROR_STOP on
 CREATE SCHEMA plangate;
@@ -159,9 +159,9 @@ BEGIN
 	IF NOT sc.siftagg THEN gp := gp || 'plan: the scan path does not exist'::text; END IF;
 	IF gap IS NOT NULL THEN
 		known := gp;
-		IF known = '{}' THEN problems := problems || format('gap closed: %s no longer holds here (chosen %s): scripts/plangate.sh --update records the plan; remove the gap', gap, chosen); END IF;
+		IF known = '{}' THEN problems := problems || format('gap closed: %s no longer holds here (chosen %s): scripts/run/plangate.sh --update records the plan; remove the gap', gap, chosen); END IF;
 	ELSE
-		IF plan = 'new' THEN problems := problems || format('plan: no expectation yet (chosen %s; scripts/plangate.sh --update records it)', chosen);
+		IF plan = 'new' THEN problems := problems || format('plan: no expectation yet (chosen %s; scripts/run/plangate.sh --update records it)', chosen);
 		ELSIF plan <> 'either' AND plan <> chosen THEN problems := problems || format('plan: chosen %s, expected %s', chosen, plan); END IF;
 		IF plan = 'scan' AND ratio IS NULL THEN problems := problems || 'plan: the scan path does not exist'::text; END IF;
 		-- the nodes of a chosen scan and EXPLAIN (VERBOSE) of every Sift path hold without a gap
@@ -184,7 +184,7 @@ BEGIN
 END $$;
 
 -- every shape of a file whose name matches `pattern` and that has one of the `areas` (comma separated, none: every shape) in its `-- area:` line: a shape starts at its `-- name:` line.
--- Of those, the session `job` of `jobs` runs every jobs-th one from its own (scripts/plangate.sh --jobs: the sessions together run each shape once)
+-- Of those, the session `job` of `jobs` runs every jobs-th one from its own (scripts/run/plangate.sh --jobs: the sessions together run each shape once)
 CREATE FUNCTION plangate.run_all(shapes text, runs int, pattern text DEFAULT '', areas text DEFAULT '', job int DEFAULT 0, jobs int DEFAULT 1) RETURNS void LANGUAGE sql AS $$
 	SELECT plangate.run(s, runs) FROM (
 		SELECT s, row_number() OVER (ORDER BY o) - 1 AS k FROM regexp_split_to_table(shapes, E'\n(?=-- name: )') WITH ORDINALITY t(s, o)

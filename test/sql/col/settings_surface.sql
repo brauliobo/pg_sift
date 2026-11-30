@@ -1,4 +1,4 @@
--- The two settings that the regression tests of the release library set are ordinary settings, not test ones (scripts/check-test-settings.sh keeps every
+-- The two settings that the regression tests of the release library set are ordinary settings, not test ones (scripts/check/test-settings.sh keeps every
 -- other sift.test_ setting out of the release library); the settings that only the background workers read cannot be set by a session; sift_table has no
 -- setting for its per-table key_order.
 CREATE EXTENSION pg_sift;

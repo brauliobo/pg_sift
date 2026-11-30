@@ -23,7 +23,7 @@ def parse_args():
     ap.add_argument("--scales", help="comma separated row counts of the ladder (default 10000,40000,160000)")
     ap.add_argument("--release-scale", nargs="?", const=",".join(map(str, RELEASE_SCALES)),
                     help="the sign-off ladder: 10000,100000,1000000 or the comma separated row counts given")
-    ap.add_argument("--docs", action="store_true", help="also write docs/results/f2-core.tsv (read by scripts/gen-docs.py)")
+    ap.add_argument("--docs", action="store_true", help="also write docs/results/f2-core.tsv (read by scripts/gen/docs.py)")
     ap.add_argument("--verify-diff", action="store_true", help="check the checksum of every Q1-Q8 and F4-F8 answer of the sift plan against the heap scan; a difference fails the run")
     args = ap.parse_args()
     ladder = args.release_scale or args.scales

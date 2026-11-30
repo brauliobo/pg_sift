@@ -1,5 +1,5 @@
 -- The limits a user can reach say what to do: SQLSTATE, message, detail and hint of each, with the test-only setting sift.test_limits lowering
--- the limit so that a few rows reach it (src/core/limits.h). scripts/check-errors.sh proves that no 54000, 0A000 or 55000 lacks a hint or a detail.
+-- the limit so that a few rows reach it (src/core/limits.h). scripts/check/errors.sh proves that no 54000, 0A000 or 55000 lacks a hint or a detail.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 

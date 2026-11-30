@@ -1,6 +1,6 @@
 /*
  * core/limits.h - the registry of the fixed limits of the extension: one table, SIFT_LIMITS, read by the generator of docs/LIMITS.md
- * (scripts/gen-limits.sh), by scripts/check-limits.sh (a *_MAX_* or *_LIMIT* macro of src/ has a row or a reason to have none) and, in a
+ * (scripts/gen/limits.sh), by scripts/check-limits.sh (a *_MAX_* or *_LIMIT* macro of src/ has a row or a reason to have none) and, in a
  * SIFT_TESTING build, by the setting sift.test_limits = 'id=value,...', which lowers a limit so that a test reaches it on a few rows.
  *
  * A row names a limit; it does not define it: value is the macro of its header (core/limits.c includes the headers), or the literal of a

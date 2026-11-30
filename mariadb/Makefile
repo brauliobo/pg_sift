@@ -13,7 +13,7 @@ HERE    := $(abspath .)
 OUT     ?= /tmp/sift-mariadb-build
 MDB_INC ?= $(shell for c in mariadb_config mysql_config; do d=$$($$c --variable=pkgincludedir 2>/dev/null) && [ -f "$$d/server/mysql_version.h" ] && echo "$$d/server" && exit; done; echo /usr/include/mysql/server)
 MDB_CLI ?= $(patsubst %/server,%,$(MDB_INC))
-# The release version: the repository tag without the "v" (scripts/package-mariadb.sh checks that VERSION matches the tag)
+# The release version: the repository tag without the "v" (scripts/package/mariadb.sh checks that VERSION matches the tag)
 SIFT_VERSION ?= $(shell cat $(HERE)/VERSION)
 MDB_VER := $(shell sed -n 's/^\#define MYSQL_SERVER_VERSION[[:space:]]*"\(.*\)"/\1/p' $(MDB_INC)/mysql_version.h)
 CC      ?= gcc
@@ -26,7 +26,7 @@ LIBS    = -lm -lpthread -ldl
 # what the UDFs take from the server process (isa-check: nothing else may stay undefined)
 SERVER_SYMBOLS = my_printf_error mysql_real_data_home sql_service_handler
 
-# the portable core, one list for every host and for scripts/check-portable.sh
+# the portable core, one list for every host and for scripts/check/portable.sh
 PORTABLE := $(basename $(filter %.c,$(shell grep -v '^[\#]' $(SRC)/portable.list)))
 HOSTC    := $(addprefix sqhost/,host container mb spool regex regex_parse regex_exec stubs)
 OWN      := store stubs
@@ -84,9 +84,9 @@ mdb-inc:
 	@echo $(MDB_INC)
 
 # The fallback path must run on any x86-64: outside the AVX2 and AVX-512 objects there is no POPCNT or 256/512-bit instruction, and
-# nothing links libgcc's __popcountdi2 (a distribution may build it with POPCNT). Release builds run this (scripts/package-mariadb.sh).
+# nothing links libgcc's __popcountdi2 (a distribution may build it with POPCNT). Release builds run this (scripts/package/mariadb.sh).
 isa-check: $(OUT)/libsift_udf.so
-	@HOST_SYMBOLS="$(SERVER_SYMBOLS)" sh ../scripts/port-isa-check.sh $(OUT)/libsift_udf.so $$(find $(OUT) -name '*.o')
+	@HOST_SYMBOLS="$(SERVER_SYMBOLS)" sh ../scripts/build/port-isa.sh $(OUT)/libsift_udf.so $$(find $(OUT) -name '*.o')
 
 .PHONY: all mdb-inc isa-check cfg-check-test
 

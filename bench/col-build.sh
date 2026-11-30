@@ -4,11 +4,11 @@
 #
 #   bench/col-build.sh [--rows N] [--workers "0 2 4"] [--runs N] [--mem MB]
 #
-# The workers are interleaved in rounds (--runs of them, default 3) so that host noise hits every cell alike; prints the pressure (PSI, scripts/quiet.sh)
+# The workers are interleaved in rounds (--runs of them, default 3) so that host noise hits every cell alike; prints the pressure (PSI, scripts/bench/quiet.sh)
 # before and after, every time (marked NOISY when the host did not get quiet within SIFT_QUIET_TIMEOUT before it) and the median per cell with the speedup over 0 workers. maintenance_work_mem must give each participant
 # 32 MB for PostgreSQL to plan the workers (--mem, default 1024). The table is dropped at the end.
 set -euo pipefail
-. "$(dirname "$0")/../scripts/quiet.sh"
+. "$(dirname "$0")/../scripts/bench/quiet.sh"
 
 ROWS=3000000 WORKERS="0 2 4" RUNS=3 MEM=1024
 while (( $# )); do

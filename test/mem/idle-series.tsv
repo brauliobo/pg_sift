@@ -1,4 +1,4 @@
-# KIND	STATEMENT	PLAIN -- scripts/mem-slope.py idle: setup rows run once, then the statement rows in turn, one backend, work_mem 4 MB. {f} {d} {m} the tables of the gate at the middle size, {p} a partitioned table of 1,000 partitions. PLAIN is the form without sift (idle --mode off or plain): empty = the statement as it is, - = not run.
+# KIND	STATEMENT	PLAIN -- scripts/mem/slope.py idle: setup rows run once, then the statement rows in turn, one backend, work_mem 4 MB. {f} {d} {m} the tables of the gate at the middle size, {p} a partitioned table of 1,000 partitions. PLAIN is the form without sift (idle --mode off or plain): empty = the statement as it is, - = not run.
 setup	create temp table idle_snap(i int, name text, kb bigint)	
 setup	drop table if exists im cascade	
 setup	create table im as select * from {m} limit 20000	

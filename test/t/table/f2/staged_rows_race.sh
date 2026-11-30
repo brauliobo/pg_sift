@@ -84,7 +84,7 @@ if pg_config --configure | grep -q -- --enable-injection-points; then
 	[[ $out == 1 ]] || { sql sr "SELECT injection_points_detach('sift-pend-del-loaded')" >/dev/null; wake sift-pend-del-loaded; }
 	sess_close b
 else
-	skip 5 "PostgreSQL without injection points (scripts/pg-assert.sh --inject)"
+	skip 5 "PostgreSQL without injection points (scripts/build/pg-assert.sh --inject)"
 fi
 sess_close a
 finish

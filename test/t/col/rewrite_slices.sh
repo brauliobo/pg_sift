@@ -27,7 +27,7 @@ slices_of() { sql mc "DROP INDEX IF EXISTS t_idx" "SET max_parallel_maintenance_
 # the same, the output cut into partitions of $2 kB (1.5 MB of input: 2 slices; 3 MB: 4)
 cut_slices_of() { sql mc "DROP INDEX IF EXISTS t_idx" "SET max_parallel_maintenance_workers = 0" "$SEG" "$CREATE" "SET sift.test_col_partition_kb = $2" "SET max_parallel_maintenance_workers = $1" "SELECT sift.col_merge('t_idx', true)" "SHOW sift.test_col_merge_slices" | tail -n 1; }
 shape() { sql mc "SELECT i.segments, i.rows FROM sift.col_index_info('t_idx') i" | tr '|' ' '; }
-answers() { sql mc "SET enable_seqscan = off" "SET max_parallel_workers_per_gather = 0" "$QUERY" | "$REPO/scripts/sha256.sh"; }
+answers() { sql mc "SET enable_seqscan = off" "SET max_parallel_workers_per_gather = 0" "$QUERY" | "$REPO/scripts/build/sha256.sh"; }
 
 check "the index is over 2 MB of segments" test "$(sql mc "SET max_parallel_maintenance_workers = 0" "$SEG" "$CREATE" "SELECT bytes / 1048576 >= 2 FROM sift.col_index_info('t_idx')" | tail -n 1)" == t
 check "a merge outside a build is made in slices by the backend and its workers (a slice for each)" test "$(slices_of 2)" == 3

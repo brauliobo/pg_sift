@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The signed APT and DNF repositories of a release, as one static tree for GitHub Pages.
 #
-#   packaging/repo/build-apt-dnf-repo.sh build PKGDIR SITEDIR    PKGDIR holds the .deb and .rpm files of the release (scripts/package.sh names)
+#   packaging/repo/build-apt-dnf-repo.sh build PKGDIR SITEDIR    PKGDIR holds the .deb and .rpm files of the release (scripts/package/run.sh names)
 #   packaging/repo/build-apt-dnf-repo.sh verify SITEDIR          every package of PGS x ARCHES (of VERSION when set) is there, listed, hashed, signed and on the page
 #   packaging/repo/build-apt-dnf-repo.sh --selftest              builds and verifies a repository of empty packages with a throwaway key
 #
@@ -13,7 +13,7 @@
 # An .rpm of another family (an older release's) is left out with a note; verify still requires the whole matrix.
 # Environment: GPG_KEY_ID (the signing key, in GNUPGHOME), GPG_PASSPHRASE (empty: no passphrase), BASE_URL (where SITEDIR is served, for the .repo files
 # and the page), GH_REPO (owner/name, for the links of the page), VERSION (verify: the release whose packages must all be there),
-# PGS, ARCHES, AMZN_PGS (the defaults of scripts/package.sh: the majors and architectures a release must carry), SUITE (stable), SOURCE_DATE_EPOCH (the
+# PGS, ARCHES, AMZN_PGS (the defaults of scripts/package/run.sh: the majors and architectures a release must carry), SUITE (stable), SOURCE_DATE_EPOCH (the
 # date of Release, of the repodata revision and of every signature, so that the same packages and key give the same tree, byte for byte).
 set -euo pipefail
 export LC_ALL=C

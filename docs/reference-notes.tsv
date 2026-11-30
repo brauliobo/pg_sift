@@ -1,4 +1,4 @@
-# Notes for scripts/gen-reference.sh (docs/REFERENCE.md is generated from sql/pg_sift--6.0.sql).
+# Notes for scripts/gen/reference.sh (docs/REFERENCE.md is generated from sql/pg_sift--6.0.sql).
 # name<TAB>group<TAB>since<TAB>description. group: empty = by prefix, or search col table maint diag; - = internal.
 @@>	search		Full-text match against a SiftQL query; answered by a sift BM25 index with ranking through sift.score.
 match	search		Function backing @@> with the default analyzer; rebound by the planner to the index analyzer.

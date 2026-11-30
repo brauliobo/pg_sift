@@ -91,7 +91,7 @@ gpu-shaders:
 	$(MAKE) -C $(ROOT) gpu-shaders
 
 check:
-	cd $(ROOT) && python3 scripts/gen-aggvk-min.py --check && scripts/gen-aggvk-spv.sh --check
+	cd $(ROOT) && python3 scripts/gen/aggvk-min.py --check && scripts/gen/aggvk-spv.sh --check
 
 $(OUT)/vk_agg_cost: $(HERE)/tests/cost.c $(ROOT)/src/agg/gpu/cost.c $(ROOT)/src/agg/gpu/cost.h
 	@mkdir -p $(@D)

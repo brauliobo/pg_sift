@@ -5,7 +5,7 @@
 -- it does not know is a blocker. docs/UPGRADING.md has the commands.
 --
 -- It is part of the extension from 5.0. Before the update, the database has the older extension: pg_sift_upgrade_check.sql (installed beside the scripts, built from
--- this part by scripts/sql-parts.sh; scripts/upgrade-check.sh runs it) loads the function in a transaction that it rolls back. The format minors need sift.index_format
+-- this part by scripts/build/sql-parts.sh; scripts/compat/upgrade.sh runs it) loads the function in a transaction that it rolls back. The format minors need sift.index_format
 -- of the loaded library (this release or later; without it those rows say so).
 CREATE OR REPLACE FUNCTION sift.upgrade_check(target text DEFAULT NULL)
 RETURNS TABLE (object text, kind text, detected text, status text, advice text)

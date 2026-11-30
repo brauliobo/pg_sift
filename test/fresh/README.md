@@ -5,7 +5,7 @@ first statement of a backend: a table or a shared structure that is attached laz
 that passes in one long session and fails here (or the other way round) has a statement that depends on what the statements before it left in its backend.
 Both wrong answers and the cold-backend crash of a table slot made in a short-lived context are of this kind.
 
-How: `scripts/fresh-psql.py` stands first in `PATH` as `psql` for `pg_regress` only. It reads the script that `pg_regress` feeds on stdin and puts a silent
+How: `scripts/run/fresh-psql.py` stands first in `PATH` as `psql` for `pg_regress` only. It reads the script that `pg_regress` feeds on stdin and puts a silent
 `\connect` before every statement that is not inside a transaction block, replaying the `SET`/`RESET` of the session first. The output is psql's, so the
 expected files apply unchanged; the first difference is what the cold backend does differently.
 

@@ -16,7 +16,7 @@
 #              dispatched when none exists), upgrade (the previous release's library writes a BM25 index, a sift_col index and a sift_table, this
 #              tree takes them over, ALTER EXTENSION UPDATE, verify, REINDEX; then the previous library reads what this one writes in the previous
 #              column format), package (make install DESTDIR, the files, packaging/smoke.sql from the first and from the last version)
-#   bump       CHANGELOG, sqlite/mariadb CHANGELOG and VERSION, PKGBUILD, README badge, install lines, and the figure waivers of Unreleased in scripts/bench-cases.allow (they go
+#   bump       CHANGELOG, sqlite/mariadb CHANGELOG and VERSION, PKGBUILD, README badge, install lines, and the figure waivers of Unreleased in scripts/bench/cases.allow (they go
 #              with the section): one commit, after a check that every place agrees
 #   lint       scripts/lint.sh on the bumped tree, what the push CI of main runs on the release commit, with the vocabulary required (SIFT_NEUTRAL_REQUIRED=1,
 #              which the push CI cannot do: a name it lets pass stops the release here) and SIFT_PUBLIC_TREE=true, as the hosted run of the public repository
@@ -24,7 +24,7 @@
 #   publish    push main and the tag, watch the workflow `release`, verify the assets (names, SHA256SUMS)
 #   repos      watch the workflow `publish-repos` of the tag, then the GitHub Pages site serves index.html (naming VERSION and the fingerprint of pg_sift.asc),
 #              pg_sift.asc, apt/pg_sift.gpg, apt/dists/stable/InRelease (signed by it) and the rpm/*.repo files (gpgcheck on)
-#   formula    the stable stanza of Formula/pg_sift.rb points at the tag tarball (scripts/formula-sha.sh; its hash exists only once the tag does): one more commit on main
+#   formula    the stable stanza of Formula/pg_sift.rb points at the tag tarball (scripts/release/formula-sha.sh; its hash exists only once the tag does): one more commit on main
 #   aur        packaging/PKGBUILD and pg_sift.install go to the AUR
 # A step that passed is in $RELEASE_STATE/VERSION/manifest (default $XDG_STATE_HOME/pg_sift-release): --resume skips it. --dry-run does it all
 # on a scratch clone and pushes, tags and publishes nothing (the AUR is cloned over https, the diff shown); a failed run says what to run.
@@ -57,9 +57,9 @@ ext_version_ok() {
 	before_42 "$2" && { [[ $1 == "$2" || $1 == "$2".[0-9]* ]]; return; }
 	[[ $1 == "$2.$3" ]]
 }
-# the sections of the notes that read the same in every patch release (Packages, SQLite extension, MariaDB extension): one template (scripts/release-components.tmpl), the version filled in;
+# the sections of the notes that read the same in every patch release (Packages, SQLite extension, MariaDB extension): one template (scripts/release/components.tmpl), the version filled in;
 # --notes appends them to docs/releases/vVERSION.md, which then holds only what is about that release (the sections of a published release stay as they were)
-components() { sed "s/@VERSION@/$1/g" "$REPO/scripts/release-components.tmpl"; }
+components() { sed "s/@VERSION@/$1/g" "$REPO/scripts/release/components.tmpl"; }
 notes_components() {
 	local f=$REPO/docs/releases/v$VERSION.md
 	[[ -f $f ]] || die "write the part of the notes that is about $VERSION first: $f"
@@ -87,12 +87,12 @@ ext_bump() {
 lint_tree() { ( cd "$1" && GITHUB_BASE_REF=main SIFT_NEUTRAL_REQUIRED=1 SIFT_PUBLIC_TREE=true scripts/lint.sh ); }
 # SECURITY.md names the newest minor line (the table of supported versions and the sentence before it): a new minor moves them from OLD_MM.x to NEW_MM.x, a patch release leaves them
 bump_security() { sed_file "s/\([^0-9.]\)${1//./\\.}\.x/\1$2.x/g" "$3"; }   # OLD_MM NEW_MM FILE
-# The waivers of the figure lines of Unreleased (`figure LINE<TAB>reason` in scripts/bench-cases.allow) go with the section: the bump moves those lines into history, which the claims check does not
+# The waivers of the figure lines of Unreleased (`figure LINE<TAB>reason` in scripts/bench/cases.allow) go with the section: the bump moves those lines into history, which the claims check does not
 # read, so a waiver left would fail the lint of the release commit ("matches no line that states a figure"). Other lines of the allow list stay.
 drop_figure_waivers() { awk '!/^figure /' "$1" >"$1.new" && mv "$1.new" "$1"; }   # not sed -i: BSD sed reads the expression as the backup suffix
 # the build inputs of the shipped files: a CI run whose commit differs from HEAD in none of them is evidence for HEAD (notes, versions and docs are not inputs;
 # neither is the allow list of the figure waivers, which the bump itself edits and the lint of the bumped tree reads)
-GUARDED=(src test scripts Makefile pg_sift.control 'sql/pg_sift--*.sql' 'sql/[0-9]*/*.sql' sqlite mariadb ':!*.md' ':!*/VERSION' ':!scripts/release*' ':!scripts/bench-cases.allow')
+GUARDED=(src test scripts Makefile pg_sift.control 'sql/pg_sift--*.sql' 'sql/[0-9]*/*.sql' sqlite mariadb ':!*.md' ':!*/VERSION' ':!scripts/release*' ':!scripts/bench/cases.allow')
 # the files the Pages site serves for the repositories; a query string per tag reads past the Pages cache
 PAGES_FILES=(index.html pg_sift.asc apt/pg_sift.gpg apt/dists/stable/InRelease rpm/pg_sift-el.repo rpm/pg_sift-amzn2023.repo)
 pages_check() { # BASE VERSION DIR: BASE serves the repositories of VERSION (downloaded into DIR)
@@ -174,8 +174,8 @@ selftest() {
 	chk pass "the lint of the release commit requires the vocabulary and checks the public tree" env NEUTRAL_VOCAB_FILE="$t/voc" bash -c "$(declare -f lint_tree); lint_tree '$t/tree'"
 	# the bump edits the figure waivers: a run of the tree before it is still evidence for the tree after it, and a change of a build input is not
 	local r=$t/guarded
-	mkdir -p "$r/src" "$r/scripts" "$r/sql/5.1" && ( cd "$r" && git init -q && echo a >src/a.c && echo a >sql/5.1/00-header.sql && echo a >scripts/bench-cases.allow && git add -A && env "${gid[@]}" git commit -q -m base )
-	chk pass "a change of the figure waivers leaves the build inputs as they were" bash -c 'cd "$1" && echo b >scripts/bench-cases.allow && git diff --quiet HEAD -- "${@:2}"' _ "$r" "${GUARDED[@]}"
+	mkdir -p "$r/src" "$r/scripts/bench" "$r/sql/5.1" && ( cd "$r" && git init -q && echo a >src/a.c && echo a >sql/5.1/00-header.sql && echo a >scripts/bench/cases.allow && git add -A && env "${gid[@]}" git commit -q -m base )
+	chk pass "a change of the figure waivers leaves the build inputs as they were" bash -c 'cd "$1" && echo b >scripts/bench/cases.allow && git diff --quiet HEAD -- "${@:2}"' _ "$r" "${GUARDED[@]}"
 	chk fail "a change of a source file does not" bash -c 'cd "$1" && echo b >src/a.c && git diff --quiet HEAD -- "${@:2}"' _ "$r" "${GUARDED[@]}"
 	chk fail "a change of a part of the update script does not" bash -c 'cd "$1" && echo b >sql/5.1/00-header.sql && git diff --quiet HEAD -- "${@:2}"' _ "$r" "${GUARDED[@]}"
 	printf '# reasons\nfigure A line\twhy\nORDER BY offset\tcase x\nfigure B line\twhy\ncommit abc\tgate\n' >"$t/allow"
@@ -252,7 +252,7 @@ preflight() {
 	local notes=docs/releases/$TAG.md f pm ext
 	[[ -z $(g status --porcelain) ]] || { g status --short; die "the tree is not clean"; }
 	g fetch -q --tags origin main
-	( cd "$R" && scripts/sql-parts.sh build )	# the update script of the release in progress is a build product
+	( cd "$R" && scripts/build/sql-parts.sh build )	# the update script of the release in progress is a build product
 	g rev-parse -q --verify "refs/tags/$TAG" >/dev/null && [[ -z $RESUME ]] && die "$TAG exists"
 	[[ $(g rev-parse --abbrev-ref HEAD) == main ]] || soft "not on main"
 	# HEAD is origin/main; a resumed release may be one commit ahead (the bump) or already pushed
@@ -265,7 +265,7 @@ preflight() {
 	ext=$(control_version)
 	ext_version_ok "$ext" "$MM" "$PATCH" || die "pg_sift.control default_version is $ext, not the extension version of $VERSION (from 4.2 a patch release moves it: scripts/release.sh $VERSION --ext-version)"
 	! grep -q 'fingerprint: `pending provisioning`' "$R/SECURITY.md" || soft "the repository signing key is pending: provision it and name its fingerprint (docs/INSTALL-REPOS.md, Maintainers)"
-	sync_checks || die "the tree is not in step with its release: fix what scripts/check-versions.sh and scripts/check-release-sync.sh name"
+	sync_checks || die "the tree is not in step with its release: fix what scripts/check/versions.sh and scripts/check/release-sync.sh name"
 	[[ -f $R/sql/pg_sift--$ext.sql ]] || compgen -G "$R/sql/pg_sift--*--$ext.sql" >/dev/null || die "sql/pg_sift--$ext.sql is missing, and no update script goes into $ext"
 	PREV=$(g describe --tags --abbrev=0 --match 'v*' --exclude "$TAG" HEAD) || die "no previous release tag"
 	# the upgrade script from the previous release's version to this one (a patch release keeps the version unless it carries SQL)
@@ -367,8 +367,8 @@ check_package() {
 	done
 	( cd "$W/pkg" && SIFT_TMP=$U SIFT_PORT=$port scripts/pgtest.sh stop >/dev/null ) && echo "package ok: the installed files create $ver and update from 1.0"
 }
-# the tree names its release in step: scripts/check-versions.sh (the numbers) and scripts/check-release-sync.sh (what is built for them, SECURITY.md's table of supported versions)
-sync_checks() { "$R/scripts/check-versions.sh" "$R" && "$R/scripts/check-release-sync.sh" "$R"; }
+# the tree names its release in step: scripts/check/versions.sh (the numbers) and scripts/check/release-sync.sh (what is built for them, SECURITY.md's table of supported versions)
+sync_checks() { "$R/scripts/check/versions.sh" "$R" && "$R/scripts/check/release-sync.sh" "$R"; }
 # versions: every place that names the release agrees (VERSION: the check after the bump, where the files carry it)
 check_versions() {
 	local f bad=()
@@ -409,14 +409,14 @@ bump() {
 			inu && /[^[:space:]]/ { has = 1 }
 			{ print } END { if (inu) fill() }' "$R/$f/CHANGELOG.md" >"$W/changelog" && cp "$W/changelog" "$R/$f/CHANGELOG.md"
 	done
-	drop_figure_waivers "$R/scripts/bench-cases.allow"
+	drop_figure_waivers "$R/scripts/bench/cases.allow"
 	sed -i "s/^pkgver=.*/pkgver=$VERSION/; s/^pkgrel=.*/pkgrel=1/" "$R/packaging/PKGBUILD"
 	sed -i "s/release-$oldre-blue/release-$VERSION-blue/" "$R/README.md"
 	sed -i "s/$oldre/$VERSION/g" "$R/packaging/pgxman.yaml" "$R/META.json"
 	bump_security "${old%.*}" "$MM" "$R/SECURITY.md"
 	sed -i "s/^V=$oldre\$/V=$VERSION/" "$R/sqlite/README.md"
 	check_versions && sync_checks || return 1
-	g add CHANGELOG.md README.md SECURITY.md packaging/PKGBUILD packaging/pgxman.yaml META.json sqlite/README.md scripts/bench-cases.allow
+	g add CHANGELOG.md README.md SECURITY.md packaging/PKGBUILD packaging/pgxman.yaml META.json sqlite/README.md scripts/bench/cases.allow
 	for f in sqlite mariadb; do [[ ! -f $R/$f/VERSION ]] || g add "$f/VERSION" "$f/CHANGELOG.md"; done
 	g commit -q -m "release: $VERSION"
 }
@@ -449,8 +449,8 @@ assets() { # the downloads are the files the workflow built: names with the vers
 	local d=$W/assets f n a
 	[[ -z $DRY ]] || { echo "dry run: nothing is published to download"; return 0; }
 	mkdir -p "$d" && gh release download "$TAG" -D "$d" || return 1
-	( cd "$d" && "$REPO/scripts/sha256.sh" -c SHA256SUMS ) || return 1
-	"$REPO/scripts/package.sh" verify "$d" || { ls "$d"; return 1; }
+	( cd "$d" && "$REPO/scripts/build/sha256.sh" -c SHA256SUMS ) || return 1
+	"$REPO/scripts/package/run.sh" verify "$d" || { ls "$d"; return 1; }
 	ls "$d"/*_"$VERSION"-*.deb "$d"/*-"$VERSION"-*.rpm >/dev/null || { echo "the packages are not those of $VERSION"; ls "$d"; return 1; }
 	for f in sqlite mariadb; do
 		for a in x86_64 aarch64; do
@@ -474,15 +474,15 @@ repos() { # the run of publish-repos.yml that follows the release workflow (or a
 }
 formula() {
 	[[ -z $DRY ]] || { echo "dry run: the Formula would point at the tarball of $TAG"; return 0; }
-	"$R/scripts/formula-sha.sh" "$VERSION" "$R/Formula/pg_sift.rb" || return 1
+	"$R/scripts/release/formula-sha.sh" "$VERSION" "$R/Formula/pg_sift.rb" || return 1
 	g diff --quiet -- Formula/pg_sift.rb && return 0
 	g add Formula/pg_sift.rb && g commit -q -m "packaging: formula: pg_sift $VERSION" && g push -q origin HEAD:refs/heads/main
 }
 aur() {
-	[[ -z $DRY ]] && { "$R/scripts/release-aur.sh"; return; }
+	[[ -z $DRY ]] && { "$R/scripts/release/aur.sh"; return; }
 	# no key and a script that knows --dry-run: an older one would push
-	grep -q -- --dry-run "$R/scripts/release-aur.sh" || { echo "dry run: $R/scripts/release-aur.sh has no --dry-run, skipped"; return 0; }
-	env -u SSH_AUTH_SOCK -u AUR_SSH_KEY "$R/scripts/release-aur.sh" --dry-run
+	grep -q -- --dry-run "$R/scripts/release/aur.sh" || { echo "dry run: $R/scripts/release/aur.sh has no --dry-run, skipped"; return 0; }
+	env -u SSH_AUTH_SOCK -u AUR_SSH_KEY "$R/scripts/release/aur.sh" --dry-run
 }
 
 preflight

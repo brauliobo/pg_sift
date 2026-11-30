@@ -444,7 +444,7 @@ SELECT same($$SELECT i.category, count((o.metrics->>'m_total')::float8) AS c, ro
 SELECT same($$SELECT store, count(*) FILTER (WHERE (metrics->>'value')::float8 >= 2) AS good, round(avg((metrics->>'m_total')::float8)::numeric, 9) AS a
 			  FROM o WHERE (metrics->>'m_total')::float8 IS NOT NULL GROUP BY 1$$) AS metric_key_rows;
 -- the outer aggregate over the per-order aggregates (the order is the group; the plan is the planner's choice at this size, the
--- fixtures of scripts/coldiff.sh check it is taken), and a group that is not one order's share
+-- fixtures of scripts/run/coldiff.sh check it is taken), and a group that is not one order's share
 SELECT same($$SELECT category, avg(p) AS a, count(DISTINCT id) AS orders, sum(n) AS items, count(DISTINCT id) FILTER (WHERE p > 5) AS high
 			  FROM (SELECT o.id, i.category, avg(i.price) AS p, count(*) AS n
 					FROM o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty int, price float8) GROUP BY o.id, i.category) x GROUP BY category$$) AS per_order;
@@ -635,7 +635,7 @@ SELECT same($$SELECT i.price, count(*) AS n, count(DISTINCT o.id) AS orders
 SELECT CASE WHEN f8 IS NULL THEN 'null' WHEN f8 = 'NaN' THEN 'nan' WHEN f8 = 0 THEN 'zero' ELSE 'other' END AS kind, count(*) AS groups
 FROM (SELECT f8 FROM o GROUP BY f8) k GROUP BY 1 ORDER BY 1;
 -- the outer WHERE of per-order aggregates: on the group key, on an inner aggregate, over two arms (the plan is the planner's choice at this size, the
--- fixtures of scripts/coldiff.sh check it is taken)
+-- fixtures of scripts/run/coldiff.sh check it is taken)
 SELECT same($$SELECT category, avg(p) AS a, count(DISTINCT id) AS orders, sum(n) AS items
 			  FROM (SELECT o.id, i.category, avg(i.price) AS p, count(*) AS n
 					FROM o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty int, price float8) GROUP BY o.id, i.category) x

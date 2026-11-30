@@ -1,10 +1,10 @@
-# The fuzz targets of scripts/fuzz.sh (colchunk, bm25, shred; test/fuzz/README.md). No backend is linked: test/common/pgshim.c and c/shim.c stand in for it.
+# The fuzz targets of scripts/run/fuzz.sh (colchunk, bm25, shred; test/fuzz/README.md). No backend is linked: test/common/pgshim.c and c/shim.c stand in for it.
 #   nice make -j4 -C test/fuzz OUT=/tmp/x all         build the three targets
 #   make FZ_DRIVER=1 ...                              the portable coverage-guided driver (c/driver.c) instead of libFuzzer
 #
 # With clang (and its libFuzzer runtime) the targets are libFuzzer binaries; with gcc, or FZ_DRIVER=1, c/driver.c is main() and the
 # edges come from -fsanitize-coverage=trace-pc. Both take the libFuzzer command line (-max_total_time=SEC, -runs=N, a corpus
-# directory), so scripts/fuzz.sh does not care. Always ASan + UBSan, any report aborts (-fno-sanitize-recover=all). No -fwrapv: signed
+# directory), so scripts/run/fuzz.sh does not care. Always ASan + UBSan, any report aborts (-fno-sanitize-recover=all). No -fwrapv: signed
 # overflow is a finding here, where the extension itself is built -fwrapv like the server.
 OUT     ?= /tmp/sift-fuzz-build
 include ../common/rules.mk

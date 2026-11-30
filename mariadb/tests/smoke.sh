@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test of the release tarball of sift for MariaDB (scripts/package-mariadb.sh): the library of the tarball, for the series of
+# Smoke test of the release tarball of sift for MariaDB (scripts/package/mariadb.sh): the library of the tarball, for the series of
 # the stock server on this machine, is loaded into a private server (mariadb/server.sh) and answers the quick start of the README.
 # No corpus, no PostgreSQL: it runs inside a container of the stock MariaDB image.
 #

@@ -1,5 +1,5 @@
 -- SQL-level fuzzing of sift.parse_query and sift.tokenize in the server (run
--- it under ASan: see test/fuzz/README.md). Loaded by scripts/fuzz.sh after
+-- it under ASan: see test/fuzz/README.md). Loaded by scripts/run/fuzz.sh after
 -- test/sql/bm25/reference.sql and test/diff/harness.sql (query generator).
 --
 -- Findings (table sift_fuzz.findings):

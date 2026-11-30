@@ -14,7 +14,7 @@
 #   finish    the parts of the pass, the cache and the earlier results into store.json, the cells of the servers measured into the cache, the tables
 #   interference [--target E ...]   do engines that run at the same time on cores of their own change what one of them measures (store.py interference)
 #   clean     remove everything (containers, data volumes, the CSV and the load records, the image); S_CLEAN_CACHE=1 also the cache of cells
-#   report    the generated blocks and charts of the docs from docs/results (scripts/gen-docs.py), without measuring
+#   report    the generated blocks and charts of the docs from docs/results (scripts/gen/docs.py), without measuring
 #   table [FILE], gap [FILE]  the warm medians / the gap tables (pg_sift against ClickHouse and Elasticsearch) of a results file; compare A B  two results files side by side
 # Settings come from bench/bench as S_* variables, the defaults from the preset (bench/presets.env, S_PRESET): S_SIZES (orders, comma separated), S_CPUS (the budget of the load, default
 # the largest point), S_CPUS_LIST (the budgets timed, comma separated; with S_CPUS alone just that one), S_MEMORY, S_RUNS, S_WARMUPS, S_COLD (cold runs, 0 = none), S_RESTARTS (runs of a
@@ -319,7 +319,7 @@ docs() {
   cp "$OUT/store.json" "$REPO/docs/results/store${S_COMPRESSION:+-compression}.json"
   report
 }
-report() { python3 -I "$REPO/scripts/gen-docs.py"; }
+report() { python3 -I "$REPO/scripts/gen/docs.py"; }
 finish() {
   merge
   cache_save

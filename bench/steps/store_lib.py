@@ -15,7 +15,7 @@ NAME = os.environ.get('STORE_NAME', 'sift-store')
 PORT = int(os.environ.get('STORE_PORT', 56280))
 
 
-QUIET = os.path.join(HERE, '..', '..', 'scripts', 'quiet.sh')
+QUIET = os.path.join(HERE, '..', '..', 'scripts', 'bench', 'quiet.sh')
 
 
 NULL = '\\N'
@@ -28,7 +28,7 @@ CH_AUTH = {'X-ClickHouse-User': 'bench', 'X-ClickHouse-Key': 'bench'}
 
 
 def quiet(*args):
-    """scripts/quiet.sh COMMAND: its stdout, stripped; the exit status is the helper's (0 quiet, 1 timeout, 3 no PSI)"""
+    """scripts/bench/quiet.sh COMMAND: its stdout, stripped; the exit status is the helper's (0 quiet, 1 timeout, 3 no PSI)"""
     p = subprocess.run(['bash', QUIET, *args], capture_output=True, text=True)
     return p.returncode, p.stdout.strip() or p.stderr.strip()
 

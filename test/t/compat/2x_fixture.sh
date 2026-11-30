@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Indexes written by the 2.x library stay readable and maintainable: the stored relation files of a small table and of
-# its sift index (test/fixtures/compat2x, made by scripts/make-compat-fixture.sh with pg_sift 2.0.0: two immutable
+# its sift index (test/fixtures/compat2x, made by scripts/compat/make-fixture.sh with pg_sift 2.0.0: two immutable
 # segments, one of them dirty with 150 dead documents, and 100 documents in the write buffer) are put in place of
 # the files of an empty table and index created by the build under test. Then: sift.verify, the results the 2.x build
 # gave (counts, sums, ranked ids, segments), the same counts from the heap, and further DML that works on the 2.x

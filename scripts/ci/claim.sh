@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # How a lane takes a job: tidy after a pass, and the claim of the first job that fits the scratch budget under a lock directory.
-# scripts/test-ci-claim.sh runs claim and claim_locked from this file. Sourced by scripts/ci.sh; not a script of its own.
+# scripts/test/ci-claim.sh runs claim and claim_locked from this file. Sourced by scripts/ci.sh; not a script of its own.
 # tidy ID: the data of a job that passed goes at once, so that the scratch directory holds only what runs: its databases in the
 # lane's cluster, or its directory after the leak gate scanned it (a finding keeps the directory for the scan of the whole run)
 tidy() {
@@ -8,7 +8,7 @@ tidy() {
 	if [[ ${J_CLUSTER[$1]} == 1 ]]; then "$S/pgtest.sh" clean >/dev/null 2>&1
 	else
 		stop_postmasters "$SIFT_TMP/$key" &&
-			"$S/leakcheck.sh" scan "$SIFT_TMP/$key" >/dev/null 2>&1 && rm -rf "${SIFT_TMP:?}/$key"
+			"$S/mem/leakcheck.sh" scan "$SIFT_TMP/$key" >/dev/null 2>&1 && rm -rf "${SIFT_TMP:?}/$key"
 	fi
 }
 

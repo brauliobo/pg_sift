@@ -1,4 +1,4 @@
-# Container nodes for the shell TAP tests (SIFT_NODES=docker, run by scripts/replication.sh --container).
+# Container nodes for the shell TAP tests (SIFT_NODES=docker, run by scripts/run/replication.sh --container).
 # Sourced at the end of common.bash, it replaces the node functions: every node is a throwaway container of
 # $SIFT_IMAGE (PostgreSQL with pg_sift installed) with its own filesystem, on the docker network $SIFT_DOCKER_NET,
 # which also prefixes the container names. Only the functions replication.sh needs are provided.

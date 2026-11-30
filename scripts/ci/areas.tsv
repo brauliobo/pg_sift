@@ -1,0 +1,181 @@
+# What a change can break: the one map of the CI workflow and of `scripts/ci.sh affected`.
+#
+# `=NAME<TAB>ERE` names a group of job names of scripts/ci.sh (`scripts/ci.sh --plan`). Any other row is `PATH<TAB>JOBS`: PATH is an ERE over a changed file,
+# JOBS an ERE over job names in which {NAME} stands for a group and \N for a group of PATH; `-` means no job (the file is mapped, nothing runs), `.` every job. A file
+# takes the union of the rows it matches. A file that no row matches runs every job. The names `gh:sqlite`, `gh:mariadb`, `gh:replication`, `gh:macos` and `gh:musl` are the
+# workflow jobs that are not in scripts/ci.sh, and `gh:f1` the run of the Format 1.0 shards (SIFT_FORMAT=1) of a pull request. `scripts/ci.sh --selftest` fails when a tracked file matches no row or a job is in no group, so a new
+# test or file is never left out silently. A dispatch and the release check run every job: this map only picks what a push runs.
+#
+# A row whose JOBS start with `fast:` is read only by the fast tier of a pull request (`scripts/ci.sh affected --github`, `fastjobs`): a file it matches runs
+# the regression tests of its own area there, not of the whole stack above it; the push to main and a dispatch use the rows below, which run the stack.
+#
+# groups (a job may be in several: the stack col, agg and table is one chain of code, so a change of one runs the groups above it)
+=bm25	^(installcheck-(bm25/.*|maint/.*|quarantine/.*|compat/upgrade/.*|core/roles/.*|agg/hybrid/multimodal_facet|agg/hybrid/tidbridge_bm25|col/segfmt_mixed|core/ddl_hooks|core/errors_hints|core/extlock_errors|core/introspection_shapes|core/limits_registry|core/locks_blocks|core/locks_view|core/radix_sort|core/range|core/ring_wrap|core/scaling_ops_gate|core/shared_memory|core/shm_ledger|core/shm_manifest|core/tidbridge)|tap-(bm25/.*|core/.*)|tap-shell-(bm25/.*|compat/.*|fault/.*|maint/.*|quarantine/.*|agg/viability_gate|core/storage_bpr|core/load_(gate|workloads|repl|stress)|col/auto_merge/efficiency|col/auto_merge/oltp_isolation|core/extension_lifecycle|core/leak_hooks|core/leakcheck_gate|core/library_loaded_twice|core/privilege_escalation|core/definer_acl|core/replication|core/roles_cluster|mem/budget|table/f2/dml_amp|table/f2/select_impact|table/publication_all_tables|table/replica_mixed)|difftest(-nopos|-mutants(-[123])?|-[12])?$|soak(-gin)?$)
+=col	^(installcheck-(col/.*|quarantine/.*|core/roles/.*|table/v1/.*|agg/scope/in5_parity|agg/scope/pair_edit_live|agg/scope/topn_parity|agg/scope/topn_ties|bm25/facet_counts|compat/format_v1_v2|compat/v1/scan_cache|compat/v1/scan_dict_memory|compat/v1/table_rewrite|compat/v1/tomb_work_mem|compat/v1/track_reindex|compat/v1/vacuum_cap|core/cache_budget|core/cache_discard|core/cache_discard_all|core/cache_eviction_safety|core/ddl_hooks|core/extlock_errors|core/introspection_shapes|core/locks_blocks|core/locks_view|core/ring_wrap|core/scaling_ops_gate|core/settings_removed|core/shared_memory|core/shm_ledger|core/shm_manifest|core/shm_vm_uniq_unique|core/shm_vm_uniq_vm|table/f2/autottl_rekey)|tap-(col/f2/minimal_wal|col/f2/pitr_basebackup|col/f2/standby_cascade_delay|col/f2/wal)|tap-shell-(col/.*|fault/.*|mem/.*|quarantine/.*|agg/leaf_stats_shared|agg/viability_gate|core/storage_bpr|core/load_(gate|workloads|repl|stress)|compat/matrix|compat/upgrade/basic|compat/upgrade/standby|core/lock_modes|core/manifest_slab_concurrency|core/monitor_lock_modes|core/oltp_hook_zero_tax|core/sb_mask_small|core/shm_drop_database|core/shm_lease_combiner|core/shm_manifest_faults|core/shm_vm_uniq_lease|core/shm_vm_uniq_manifest|core/shm_vm_uniq_rowlock|core/wal_conflict_cover|core/wal_quarantine_durability|maint/bgw_database_lifecycle|maint/bgw_multidb_fairness|maint/lock_order|table/copy_first_statement|table/f2/dml_amp)|tap-(col/space|col/space_cache)|tap-(compat/.*|table/f2/.*|col/f2/logical_toast_identity|col/f2/minimal_wal|col/f2/wal)|soak-col$|difftest-(col|scope)|tap-(col/f2/connect_journal)$|tap-shell-(col/f2/scope_anykey|col/f2/scope_member_anykey)$|plan-gate(-4t|-tuned|-table(-tuned)?)?$)
+=layout	^tap-shell-(core/scaling_slope)$
+=agg	^(installcheck-(agg/.*|col/agg/.*|col/preagg/.*|col/topn/.*|core/par/.*|core/roles/.*|col/f2/agg_live|col/f2/cache_lifecycle|col/f2/parallel_conc|col/f2/partitioned_agg|col/f2/preagg_table_par|col/f2/scope_live|col/proj/analytics_parity|col/search|col/tags|core/ddl_hooks|core/introspection_shapes|core/locks_blocks|core/locks_view|core/ring_wrap|core/scaling_ops_gate|core/shared_memory|core/shm_ledger|core/shm_manifest)|tap-shell-(agg/.*|core/load_(gate|workloads|repl|stress)|mem/.*|bm25/vacuum/agg_snapshot|bm25/vacuum/agg_stress|col/interrupt_dict_filter|col/topn_vacuum_scan|core/fresh_backend|core/relcache_slots|core/sb_mask_small)|difftest-(col|fuzz|txn(-shapes)?|bm25|scope)|shapes-(matrix|surface)|plan-gate(-4t|-tuned|-table(-tuned)?)?|plan-budget|exec-budget|corpus|tap-(agg/.*)$)
+=tbl	^(installcheck-(table/.*|core/roles/.*|col/f2/delta_chain|col/f2/tier_orphans|col/f2/tier_policy_cache|col/f2/tier_privileges|col/f2/tier_wide|col/f2/vacuum_horizon|col/f2/wide_table|col/segfmt_mixed|core/cache_budget|core/ddl_hooks|core/introspection_shapes|core/locks_blocks|core/locks_view|core/scaling_ops_gate|core/settings_removed|core/shared_memory|core/shm_ledger|core/shm_manifest|core/shm_vm_uniq_unique|core/shm_vm_uniq_vm|core/sql_search_path_pg_temp)|tap-shell-(table/.*|agg/viability_gate|core/storage_bpr|core/load_(gate|workloads|repl|stress)|col/auto_merge/efficiency|col/auto_merge/oltp_isolation|col/f2/aux_reads_scale|col/f2/crash_orphans|col/f2/encoding|col/f2/fsm_orphan_sweep|col/f2/standby|col/f2/tier_cache|col/f2/tier_corrupt|col/f2/tier_s3_faults|col/f2/tier_static|col/f2/tier_ttl_publication|compat/old_lib_refusal|core/shm_vm_uniq_lease|core/shm_vm_uniq_manifest|core/shm_vm_uniq_rowlock|core/privilege_escalation|core/definer_acl|core/table_paths_trigger|core/wal_conflict_cover)|tap-(table/.*|col/space|col/space_cache)|tap-(compat/.*|table/f2/.*|col/f2/logical_toast_identity|col/f2/minimal_wal|col/f2/pitr_basebackup|col/f2/standby_cascade_delay|col/f2/wal)|difftest-col|difftest-fuzz-tbl|tap-shell-(table/assert_contract|table/col_delta_stale_part|table/f2/am_cdc|table/f2/select_impact|table/lock_overflow|table/lock_overflow_shortage|table/parallel_add_pk|table/pdel_probe|table/pending_dead_update|table/vm_lease_exhaustion)$)
+=dec	^(fuzz|hardened|tools-build)$
+=any	^(regress-batch|release-library-regress(-[12])?|installcheck-(core/cache_budget|core/ext_recreate|core/install_preload_hint|core/json_build_object|core/json_build_object_plpgsql|core/leak_planted|core/shm_cache|core/spool|core/sql_security|core/surface_null_args|core/guc_surface)|tap-(compat/dump_restore_tablespace)|tap-shell-(col/f2/zero_preload_workers|core/ext_config_dump|core/ext_lifecycle|core/ext_update_session|core/install_notice|core/pgtest_crashed)|coverage|coverage-pct|reference-live|options-live|isa-baseline|format-isolation|isolation(-[0-9]+|-emulated)?|static|fast-gate-(release|assert))$
+# the format compatibility tiers: Format 1 beside the default Format 2.0, and the upgrade from a v5 cluster (scripts/ci/jobs.sh, format_checks)
+=compat	^(installcheck-(compat/.*|col/f2/index_format_compat|col/removed_options)|tap-(compat/.*|col/f2/minimal_wal|col/f2/wal)|tap-(compat/v51_full)|tap-shell-(compat/pg_upgrade/.*|compat/upgrade/.*|col/dv/upgrade|col/partition/adopt_upgrade|col/removed_options_upgrade|col/track/drop_upgrade|compat/v1_slope)|format-isolation|compat-f1-fast-gate)$
+# the search the other areas call
+=search	^installcheck-(col/search|table/bm25|table/bm25_point_fetch)
+# the lanes of scripts/run/plangate.sh, each at 30000 and 250000 rows
+=plan_gate	^plan-gate(-4t|-tuned|-calibrate(-tuned)?|-table(-tuned)?)?(-250k)?$
+# what the fast tier of a pull request runs besides the tests of the area: the proof of the coverage table and the emulated isolation tests (a few seconds each)
+=cheap	^(coverage|isolation-emulated|tools-build|format-isolation)$
+
+# the areas of scripts/fast-gate.sh the performance ones do not name: the column index (src/col, unless another area owns the file) and the SQL surface
+=fg_col	^fast-gate-col$
+=fg_sql	^fast-gate-sql$
+^src/col/	{fg_col}
+^(sql/|pg_sift[^/]*\.control$|src/core/(guc|sql/)|src/col/am/options)	{fg_sql}
+
+# the whole build and every harness: a change here can break anything
+^(Makefile|BUILD_ID|\.gitattributes|scripts/build/(id|code-id)\.sh|pg_sift[^/]*\.control|sql/pg_sift[^/]*\.sql|src/(core/|compat/|areas\.mk)|scripts/(mem/lsan\.supp|build/(harden|dev-targets|testing-regress)\.mk))	.
+# the CI machinery: it runs every job, and builds nothing the focused performance gate measures
+^(scripts/(ci/(affected|areas|build|claim|config|focus|format1-skip|jobs|lane|needs|plan|procs|run|scratch|selftest|shards|skips|stats|summary|weights)\.|(ci|pgtest)\.sh$|build/(ccache-env|simd-level|sha256)\.sh$|run/(tap\.sh|leftovers\.(sql|allow))$|mem/leakcheck\.sh$|bench/(cpu-time\.py|pressure\.sh)$)|test/t/(lib\.bash|lib_|lib/(common|sql|conc|col|compat|docker|names|twohop|upgrade)\.bash|lib/SiftTest\.pm|SiftTest)|\.github/workflows/ci\.yml|\.github/workflows/ci-pg\.yml)	.|{perf}
+^test/fixtures/	^tap-shell-(compat/2x_fixture)|{ci}
+^test/unit/	-
+^test/bench_on/	^(fuzz|hardened|tools-build)$|{ci}
+^test/common/	^(fuzz|hardened|tools-build)$|{ci}
+^(test/common/sql/agg/.*|test/common/sql/col/scope/multiset\.sql)$	^installcheck-(agg/.*|col/.*|table/agg/.*)|{ci}
+^(test/common/sql/bm25/.*)$	^installcheck-(bm25/filter/.*|bm25/rank/.*|bm25/count_scan)|{ci}
+^(test/common/sql/core/roles\.sql)$	^installcheck-(core/roles/.*)|{ci}
+^(test/common/sql/core/ext_recreate\.sql)$	^installcheck-(core/ext_recreate)$|{ci}
+^test/(sql|expected)/(.+)\.(sql|out)$	^installcheck-\2$|{ci}
+^test/expected/(.+)_[0-9]+\.out$	^installcheck-\1$|{ci}
+^test/t/(.+)\.(pl|sh)$	^tap(-shell)?-\1$|{ci}
+^(test/t/table/vm_iso/.*)$	^tap-shell-(table/vm)$|{ci}
+^(scripts/(mem/slope(-legacy)?\.py|check/(mem-growth|memory-static)\.allow)|test/mem/slope(-legacy)?\.tsv)$	^tap-shell-(mem/.*)$|{ci}
+^scripts/run/prod-viability-gate\.py$	^tap-shell-(agg/viability_gate)$|{ci}
+^scripts/bpr/	^tap-shell-(core/storage_bpr)$|{ci}
+^scripts/load/	^tap-shell-core/load_(gate|workloads|repl|stress)$|{ci}
+^test/t/lib/oltp_hook_cpu\.py$	^tap-shell-core/oltp_hook_zero_tax$|{ci}
+^test/t/lib/load\.bash$	^tap-shell-core/load_(gate|workloads|repl|stress)$|{ci}
+^(test/t/col/f2/aux_reads_scale\.py)$	^tap-shell-(col/f2/aux_reads_scale)$|{ci}
+^(test/t/table/f2/object_store_mock\.py)$	^tap-shell-(col/f2/tier_s3_faults)$|{ci}
+^test/col/	^difftest-col|{plan_gate}|^coverage$|{ci}
+^test/matrix/	^coverage-pct$|{ci}
+^test/plan/	{plan_gate}|{ci}
+^test/diff/	^difftest|{ci}
+^test/fuzz/[^dtbcs]|^(test/fuzz/c/.*|test/fuzz/schema\.sql)$	^(fuzz|hardened|tools-build)$|{ci}
+^(test/fuzz/diff/.*)$	^difftest-fuzz(-tbl|-having)?(-[12])?$|{ci}
+^(test/fuzz/tbl_twin\.py)$	^tap-shell-(table/twin_fuzz)$|{ci}
+^(test/fuzz/col_twin\.py)$	^tap-shell-(col/twin_fuzz)$|{ci}
+^(test/fuzz/txn/.*)$	^difftest-(txn(-shapes)?|scope(-[12])?)$|{ci}
+^(test/common/sql/col/scope/base\.sql|test/fuzz/col_scope\.py)$	^tap-shell-(col/scope/fuzz)$|{ci}
+^(test/common/sql/col/scope/textmember_states\.sql)$	^installcheck-(col/scope/text/member|col/scope/text/member_collide)$|{ci}
+^(test/common/sql/col/scope/texttwohop_states\.sql)$	^installcheck-(col/scope/text/twohop|col/scope/text/twohop_collide)$|{ci}
+^(test/fuzz/col_scope_textkey\.py)$	^tap-shell-(col/scope/text_key_fuzz)$|{ci}
+^test/fuzz/scope_oracle	^tap-shell-(col/scope/oracle)$|{ci}
+^(test/fuzz/bm25\.py)$	^difftest-bm25$|{ci}
+^(test/fuzz/(shapes_matrix|surface_sweep)|scripts/run/surface\.allow)	^shapes-(matrix|surface)$|{ci}
+^test/isolation/	^isolation|{ci}
+# the fast tier: the tests of the area of a source file (the stack above it, and the other versions, run on the push to main)
+^src/bm25/	fast:{bm25}|{search}|{cheap}
+^src/col/	fast:{col}|{agg}|{cheap}
+^src/agg/	fast:{agg}|{cheap}
+^src/table/	fast:{tbl}|{cheap}
+# the cost model: a constant or a scale of the planner's prices moves plans of every area (the unit scale of the scan turned agg_topn_plan_keys red), so a change of these files runs every regression test and the plan gates, in the fast tier too
+^src/(col/v1/amscan/cost|agg/cost/[a-z]+|agg/order/cost|bm25/planner/path)\.[ch]$	fast:^installcheck|{plan_gate}
+^src/(col/v1/amscan/cost|agg/cost/[a-z]+|agg/order/cost|bm25/planner/path)\.[ch]$	^installcheck|{plan_gate}
+# the source areas
+^src/bm25/	{bm25}|{dec}|{any}|{search}|gh:sqlite|gh:mariadb|gh:replication
+^src/col/	{col}|{agg}|{tbl}|{dec}|{any}|gh:sqlite|gh:mariadb|gh:replication|gh:f1
+# the column format constants (the minor a build writes): the upgrade tests state the formats they expect
+^src/col/col\.h$	^tap-shell-(compat/upgrade/check|core/extension_lifecycle)$
+^src/agg/	{agg}|{any}|gh:replication|gh:f1
+^src/agg/	{col}|{tbl}|{ci}
+^src/table/	{tbl}|{any}|gh:replication|gh:f1
+^src/portable[^/]*\.list$	{bm25}|{col}|{dec}|{any}|gh:sqlite|gh:mariadb
+^src/pg-only\.list$	-
+# the harness of one job selects the jobs that run it (`scripts/ci.sh --selftest` fails when it misses one)
+^scripts/run/difftest\.sh$	^difftest(-mutants(-[123])?|-nopos|-[1-4])?$
+^scripts/run/coldiff\.sh$	^(difftest-col|coverage)
+^scripts/run/colsoak\.sh$	^soak-col$
+^scripts/run/soak\.sh$	^soak(-gin)?$
+^scripts/run/fuzz\.sh$	^fuzz$
+^(tools/|scripts/check/tools-build\.sh$)	^tools-build$
+^scripts/run/coverage\.sh$	^(coverage|difftest-col)
+^scripts/run/hardened\.sh$	^hardened$
+^scripts/build/isa\.sh$	^isa-baseline$
+^scripts/release/library\.sh$	^release-library-regress(-[12])?$
+^scripts/run/isolation(\.sh|-weights\.tsv)$	^isolation
+^scripts/run/plangate\.sh$	^plan-gate
+^scripts/fast-gate\.sh$	^(fast-gate-|compat-f1-fast-gate$)
+^(scripts/run/exec-budget\.sh|bench/steps/cases\.sh|bench/steps/cases/.*|test/plan/execution\.tsv)$	^exec-budget$
+^(scripts/run/corpus(-local)?\.sh|test/corpus/)	^corpus$
+^scripts/(run/replication|check/portable)\.sh$	gh:replication|gh:sqlite|gh:mariadb
+^(sqlite/|packaging/sqlite/|scripts/package/sqlite\.sh|scripts/build/docker-cpus\.sh)	gh:sqlite
+^(mariadb/|packaging/mariadb/|scripts/package/mariadb\.sh|scripts/build/docker-cpus\.sh)	gh:mariadb
+^test/matrix/	^coverage
+# nothing the jobs build or run: release, packaging, benchmarks, documentation, tools, the other workflows
+^\.coderabbit\.yaml$	-
+^Formula/	gh:macos|{perf}
+^(bench/|docs/|tools/|packaging/|\.github/|[^/]+\.md$|META\.json|LICENSE|NOTICE|\.(git|docker)ignore)	-
+^(scripts/run/fresh-psql\.py$|test/fresh/|test/t/core/fresh_backend\.sh$)	tap-shell-(core/fresh_backend)
+^scripts/(lint\.sh|release\.sh|land\.sh|check/|gen/|bench/|land/|git-hooks/|package/run\.sh$|release/(aur\.sh|components\.tmpl|formula-sha\.sh|guc-disposition\.psv|options\.tsv|sql\.sha256)$|build/(apt-install|docker-smoke|isa-scan|pg-assert|pgdg-repo|restructure-src|sql-parts|wt-tmpfs)\.sh$|build/tmpfs-reap\.py$|compat/make-fixture\.sh$|mem/(leaks-asan\.sh|massif-slope\.py|report\.py|valgrind/)|run/(assert|par-sorts-gate|private-overlay|stability)\.|test/(affected-untracked|affected-wide|bench|build-id|ci-build-fail|ci-claim|ci-ready|ci-stop|gen-docs-public|gen-docs-skip|land|scaling-gate)\.sh$|test/fast-gate-select\.py$|ci/(times\.py|weights-quick\.tsv|regress-times\.(sh|tsv)|regress-times-cassert\.tsv|focus-gen\.sh|focus-merge\.py|focus-pins\.tsv|moved-sources\.tsv)$)	-
+^(scripts/mem/slope(-legacy)?\.py|test/mem/slope(-legacy)?\.tsv)$	tap-shell-(mem/.*)
+^scripts/mem/rss-peak\.py$	^tap-shell-(col/f2/stream_budget)$
+^test/t/(crash_scenarios\.bash|lib/crash_scenarios\.bash|fault_matrix\.tsv)$|^(test/t/fault/matrix\.tsv)$	^tap-shell-(fault/.*|col/crash_matrix)|{ci}
+^scripts/compat/(old-lib\.sh$|old-lib-patches/)	^tap-shell-(compat/old_lib_refusal)$
+^(bench/scaling/|scripts/run/scaling-gate\.sh$)	^tap-shell-(core/scaling_slope)$
+# the quick tier runs the scaling gate only for a change of what the geometry of a unit or a page depends on (the files that name SIFT_SB_SHIFT, the format and page headers: scripts/check/scaling-triggers.sh keeps this row whole); every col or agg change reaches it in the nightly
+^(Makefile$|src/core/(sift|page|f1/page|limits)\.h$|src/col/api/(format|meta)\.h$|src/(bm25/(count|cscan/exec|iter|planner/path|prefix|rank/search|writer)|col/v1/(build/(run|btree_par)|build_par|seg/(points|verify)|test/query))\.c$)	{layout}
+^src/core/((f1|f2)/inspect\.[ch]|f2/meta_prefix\.h|sql/inspect_ops\.h)$	fast:^installcheck-(core/.*|col/f2/index_format_compat|compat/format_v1_v2|table/f2/plans|maint/.*|quarantine/.*)$|{cheap}
+^src/core/f2/bulk_run\.[ch]$	fast:^installcheck-(col/f2/ext_safety|core/extlock_errors|table/f2/blob.*)$
+^src/core/visibility/visibility\.c$	^tap-shell-(core/sb_mask_small)$
+^scripts/compat/upgrade(\.sh|-(head|tail)\.sql)$	^tap-shell-(compat/upgrade/check)$
+^test/scaling/	-
+^scripts/build/source-snapshot\.sh$	^(hardened|assert|valgrind)$
+^scripts/build/port-isa\.sh$	gh:sqlite|gh:mariadb
+# the focus table and its generator: read by `scripts/ci.sh affected --focus` only (a local shortcut; CI runs the jobs of the map above)
+^scripts/focus/	-
+
+# Focused performance uses the groups above; shared build/SQL cover every group. {perf} marks what cannot change the extension it builds twice
+# (the gate, its selector, the CI machinery): identical builds measure only noise, so they select nothing (the nightly run still measures everything).
+# {ci} marks the jobs a path can break but not slow: the tests are not built into the extension, and the SiftAgg code is not on the path of the storage cases
+# (no grouped query, no table source scan; the aggregate cases read the table through it), so the aggregate stack above it is correctness-only for the gate.
+=perf	^gh:perf$
+=ci	^gh:ci$
+^sql/.*\.sql$	.
+^scripts/(perf/selector|test/perf-select)\.py$	{perf}
+^scripts/perf/	^perf-gate-|{perf}
+^(bench/steps/perf_gate(\.py|/.*)|bench/perf/.*|\.github/workflows/performance\.yml)$	{perf}
+# The areas of scripts/perf/gate.py: `scripts/perf/selector.py` reads this map as `ci.sh affected` does and gives each changed path the canaries and the slice of scripts/run/plangate.sh of the area it can move.
+# An area is a `{perf_AREA}` row; a path that names none (a core file, a path no row maps) runs the smoke canaries, and a row names the group that can change it only: a path that serves two areas names both.
+=perf_star	^perf-gate-star$
+=perf_clickbench	^perf-gate-clickbench$
+=perf_coexist	^perf-gate-coexist$
+=perf_jsonb	^perf-gate-jsonb$
+=perf_table	^perf-gate-table$
+=perf_bm25	^perf-gate-bm25$
+=perf_gpu	^perf-gate-gpu$
+=perf_smoke	^perf-gate-smoke$
+=perf_plan	^perf-gate-plan$
+=perf_scaling_ops	^perf-gate-scaling-ops$
+^src/agg/(star/|sip[._]|inset/|join|lookup/|look[a-z_]*\.|two[/_.]|combo)	{perf_star}
+^src/agg/(distinct/|stream\.|text\.|win/|scan|group|topn|gtopn|gord|gorder|order/[^c]|dist|spill|kern|accum|dense|wide|vnum|window)|^src/col/like/	{perf_clickbench}
+^src/(agg/(cost|order/cost|plan|refuse)|col/v1/amscan/cost|bm25/planner/path)	{perf_coexist}|{perf_smoke}
+^src/(col/(shred|jsonb)|agg/(unnest/|qual/jsonb))	{perf_jsonb}
+^src/table/	{perf_table}
+^src/table/f2/(f2_(dml|lock)|dml\.|lock/)	{perf_scaling_ops}
+^src/(bm25/|agg/hybrid)	{perf_bm25}
+^src/(agg/(vk[/_.]|gpu)|col/gpu)	{perf_gpu}
+^src/(agg/(par/|par[_.]|gather\.)|col/f2/(f2_)?par\.|core/par/)	{perf_star}|{perf_clickbench}
+^(test/plan/|scripts/run/plangate\.sh$)	{perf_plan}
+^test/README\.md$	-
+^scripts/run/(budget\.sh|budgets\.tsv)$	.
+^(scripts/mem/slope(-legacy)?\.py|test/mem/(idle-series|slope-legacy|slope)\.tsv|scripts/check/mem-growth\.allow)$	^tap-shell-(mem/idle_series|mem/slope|mem/slope_legacy)$
+^(scripts/compat/v510-fixture\.sh|test/t/SiftCompat\.pm|test/t/lib/SiftCompat\.pm)$	{compat}|gh:f1
+^(test/common/sql/col/proj/.*)$	^installcheck-(col/proj/analytics_parity|col/proj/live_churn|col/proj/tail_reclaim)|{ci}
+^src/(col/(api|v1|f2|granule|skip)|table/(v1|f2)|core/(f2|f1)|agg)/	fast:{compat}|{cheap}
+^src/(col/(api|v1|f2|granule|skip)|table/(v1|f2)|core/(f2|f1)|agg)/	{compat}|{any}|gh:f1
+^(test/mem/slope-v1\.tsv|test/sql/col/f2/index_format_compat\.sql|test/sql/compat/format_v1_v2\.sql|test/sql/compat/v1/scan_cache\.sql|test/sql/compat/v1/scan_dict_memory\.sql|test/sql/compat/v1/store_ops\.sql|test/sql/compat/v1/store_ops_ext\.sql|test/sql/compat/v1/store_ops_par_zone\.sql|test/sql/compat/v1/table_rewrite\.sql|test/sql/compat/v1/tomb_work_mem\.sql|test/sql/compat/v1/track_reindex\.sql|test/sql/compat/v1/unified_datum_fold\.sql|test/sql/compat/v1/unified_gorder_cursor\.sql|test/sql/compat/v1/unified_jsonb_typeof\.sql|test/sql/compat/v1/unified_preagg_cube\.sql|test/sql/compat/v1/unified_rows_scankey\.sql|test/sql/compat/v1/unified_scan\.sql|test/sql/compat/v1/unified_star_keys\.sql|test/sql/compat/v1/unified_text_rows\.sql|test/sql/compat/v1/unified_topn_rows\.sql|test/sql/compat/v1/vacuum_cap\.sql|test/t/col/f2/minimal_wal\.pl|test/t/col/f2/wal\.pl|test/t/compat/v1_slope\.sh|test/t/compat/v51_full\.pl|test/t/compat/dump_restore_tablespace\.pl)$	{compat}|gh:f1
+# the Alpine (musl) build has no GNU IFUNC: `.` (the build, src/core/) runs it; these are what only it reads
+^(scripts/(check/no-ifunc|build/musl)\.sh|packaging/docker/)	gh:musl
+^scripts/test/(regress-batch|pgtest-bisect)\.sh$	^regress-batch$
+^src/col/((v1|f2)/rel_(ops|cache)\.[ch]|v1/conn/journal_ops\.c)$	^format-isolation
+^scripts/check/format-isolation\.(py|baseline)$	^format-isolation$

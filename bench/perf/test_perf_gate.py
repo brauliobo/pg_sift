@@ -725,7 +725,7 @@ class Methodology(unittest.TestCase):
 
     def test_every_sift_setting_the_harness_sends_is_a_release_guc(self):
         root = Path(gate.__file__).resolve().parents[2]
-        release = {line.split('|')[0] for line in (root/'scripts/guc-disposition.psv').read_text().splitlines() if '|KEEP|' in line}
+        release = {line.split('|')[0] for line in (root/'scripts/release/guc-disposition.psv').read_text().splitlines() if '|KEEP|' in line}
         sent = [gate.MODE_SETTINGS['1T'],gate.MODE_SETTINGS['4T'],(root/'bench/perf/fixture.sql').read_text(),
                 *(c.settings+';'+c.reset+';'+c.sql for c in gate.CASES)]
         used = {m for text in sent for m in re.findall(r'\bSET\s+(sift\.\w+)',text,re.I)}

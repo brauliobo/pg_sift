@@ -1,19 +1,19 @@
 name: assert
 
 # The memory-debugging lanes (docs/SAFETY.md): sift on a PostgreSQL built from source with assertions, memory-context checking, clobbered
-# freed memory and randomized new memory (scripts/assert.sh), and the same server under valgrind memcheck (scripts/valgrind.sh). Weekly
+# freed memory and randomized new memory (scripts/run/assert.sh), and the same server under valgrind memcheck (scripts/mem/valgrind/run.sh). Weekly
 # and on demand, never blocking a pull request: a failure is a finding to read, not a gate.
-# The lean sanitizer lane (asan-build, asan-ubsan) runs what only the ASan+UBSan build sees, about ten minutes: the leak set (scripts/leaks-asan.sh), the fuzz harnesses (scripts/fuzz.sh --budget 1) and one seed
+# The lean sanitizer lane (asan-build, asan-ubsan) runs what only the ASan+UBSan build sees, about ten minutes: the leak set (scripts/mem/leaks-asan.sh), the fuzz harnesses (scripts/run/fuzz.sh --budget 1) and one seed
 # of the differential fuzzers (diff_fuzz.py, txn_fuzz.py), on PostgreSQL 18 with Format 2.0 and with Format 1.0 from one build.
-# The every-test leak check (scripts/leakcheck.sh, run by every driver) catches what the server logs and the shared tables show; the weekly memcheck leak gate (--leaks of
-# scripts/valgrind.sh) is the deep check for what no hook can see (a palloc chunk of a long-lived context nothing points to, a malloc that is never freed).
+# The every-test leak check (scripts/mem/leakcheck.sh, run by every driver) catches what the server logs and the shared tables show; the weekly memcheck leak gate (--leaks of
+# scripts/mem/valgrind/run.sh) is the deep check for what no hook can see (a palloc chunk of a long-lived context nothing points to, a malloc that is never freed).
 on:
   schedule:
     - cron: '17 3 * * 0'
   workflow_dispatch:
     inputs:
       valgrind_tests:
-        description: 'Regression tests for the memcheck job, space separated (empty: the default list of scripts/valgrind.sh)'
+        description: 'Regression tests for the memcheck job, space separated (empty: the default list of scripts/mem/valgrind/run.sh)'
         required: false
         default: ''
       valgrind_full:
@@ -61,19 +61,19 @@ jobs:
       - name: Install build dependencies
         timeout-minutes: 10
         run: |
-          scripts/apt-install.sh --update bison flex libipc-run-perl liblz4-dev libzstd-dev libicu-dev ccache lld
+          scripts/build/apt-install.sh --update bison flex libipc-run-perl liblz4-dev libzstd-dev libicu-dev ccache lld
           echo /usr/lib/ccache >> "$GITHUB_PATH"
 
-      # the build is about five minutes: cached on the recipe (scripts/pg-assert.sh holds the version and flags)
+      # the build is about five minutes: cached on the recipe (scripts/build/pg-assert.sh holds the version and flags)
       - name: Cache the PostgreSQL build
         uses: actions/cache@v5
         with:
           path: ~/.cache/sift/pg
-          key: pg-assert-${{ matrix.pg }}-${{ hashFiles('scripts/pg-assert.sh') }}
+          key: pg-assert-${{ matrix.pg }}-${{ hashFiles('scripts/build/pg-assert.sh') }}
 
       - name: Build PostgreSQL ${{ matrix.pg }} with assertions
         run: |
-          prefix=$(PG_ASSERT_MAJOR=${{ matrix.pg }} scripts/pg-assert.sh)
+          prefix=$(PG_ASSERT_MAJOR=${{ matrix.pg }} scripts/build/pg-assert.sh)
           echo "$prefix/bin" >> "$GITHUB_PATH"
 
       # the compiler cache of pg_sift against this server (the objects are the same on both formats)
@@ -81,7 +81,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-assert-pg${{ matrix.pg }}-${{ hashFiles('src/**', 'Makefile', 'scripts/pg-assert.sh') }}
+          key: ccache-assert-pg${{ matrix.pg }}-${{ hashFiles('src/**', 'Makefile', 'scripts/build/pg-assert.sh') }}
           restore-keys: |
             ccache-assert-pg${{ matrix.pg }}-
 
@@ -107,7 +107,7 @@ jobs:
     timeout-minutes: 120
     continue-on-error: true
     env:
-      # the runner has libc6-dbg: valgrind runs natively (scripts/valgrind.sh uses a container only where the host's glibc has no symbols)
+      # the runner has libc6-dbg: valgrind runs natively (scripts/mem/valgrind/run.sh uses a container only where the host's glibc has no symbols)
       SIFT_VALGRIND_CONTAINER: '0'
     steps:
       - name: Scratch directory
@@ -120,17 +120,17 @@ jobs:
       - name: Install build dependencies and valgrind
         timeout-minutes: 10
         run: |
-          scripts/apt-install.sh --update bison flex libipc-run-perl liblz4-dev libzstd-dev libicu-dev valgrind libc6-dbg
+          scripts/build/apt-install.sh --update bison flex libipc-run-perl liblz4-dev libzstd-dev libicu-dev valgrind libc6-dbg
 
       - name: Cache the PostgreSQL build
         uses: actions/cache@v5
         with:
           path: ~/.cache/sift/pg
-          key: pg-valgrind-18-${{ hashFiles('scripts/pg-assert.sh') }}
+          key: pg-valgrind-18-${{ hashFiles('scripts/build/pg-assert.sh') }}
 
       - name: Build PostgreSQL 18 for valgrind
         run: |
-          prefix=$(PG_ASSERT_MAJOR=18 scripts/pg-assert.sh --valgrind)
+          prefix=$(PG_ASSERT_MAJOR=18 scripts/build/pg-assert.sh --valgrind)
           echo "$prefix/bin" >> "$GITHUB_PATH"
 
       - name: Memcheck over the regression subset
@@ -157,7 +157,7 @@ jobs:
             ${{ runner.temp }}/sift-ci/**/valgrind/cluster/postgres.log
           if-no-files-found: ignore
 
-  # the ASan+UBSan flavor of the library (scripts/ci-build.sh), built once for the two formats of the job below
+  # the ASan+UBSan flavor of the library (scripts/ci/build.sh), built once for the two formats of the job below
   asan-build:
     name: ASan+UBSan build (PostgreSQL 18)
     runs-on: ubuntu-24.04
@@ -182,12 +182,12 @@ jobs:
 
       - name: PGDG repository
         timeout-minutes: 5
-        run: scripts/pgdg-repo.sh
+        run: scripts/build/pgdg-repo.sh
 
       - name: Install PostgreSQL 18
         timeout-minutes: 10
         run: |
-          scripts/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev libicu-dev ccache zstd lld
+          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev libicu-dev ccache zstd lld
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
 
       - name: Cache the compiler
@@ -201,7 +201,7 @@ jobs:
       - name: Build the ASan+UBSan flavor
         env:
           SIFT_SRC_DIR: ${{ runner.temp }}/sift-src
-        run: scripts/ci-build.sh "$RUNNER_TEMP/bin" asan
+        run: scripts/ci/build.sh "$RUNNER_TEMP/bin" asan
 
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
@@ -263,12 +263,12 @@ jobs:
 
       - name: PGDG repository
         timeout-minutes: 5
-        run: scripts/pgdg-repo.sh
+        run: scripts/build/pgdg-repo.sh
 
       - name: Install PostgreSQL 18
         timeout-minutes: 10
         run: |
-          scripts/apt-install.sh postgresql-18 postgresql-server-dev-18 libipc-run-perl zstd liblz4-dev libzstd-dev libicu-dev ccache lld
+          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 libipc-run-perl zstd liblz4-dev libzstd-dev libicu-dev ccache lld
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
           echo /usr/lib/ccache >> "$GITHUB_PATH"
 
