@@ -230,6 +230,10 @@ sift_part_count_visible(Relation rel, const SiftPartDesc *d, uint32 part_id, con
 				continue;
 			count++;
 		}
+		if (vers != NULL)
+			pfree(vers);
+		if (tids != NULL)
+			pfree(tids);
 	}
 	return count;
 }

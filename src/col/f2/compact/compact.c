@@ -676,8 +676,8 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	return read;
 }
 
-/* What one participant of a compaction of several writes: the rows of the granules [lo[i], hi[i]) of the part in[i] as parts of its own, which the leader of the compaction commits with the rest; false: a deletion in them is not settled */
-bool
+/* A share publishes only when all of its outputs fit in its slot. */
+SiftCompactParResult
 sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec, const SiftPartDesc *in, int nin, const uint32 *lo, const uint32 *hi, const SiftCompactCut *cut, bool bounds_hold,
 						 FullTransactionId horizon, int nparticipants, SiftCompactResult *res, SiftPartDesc *out, int out_cap, int *nout)
 {
@@ -689,7 +689,7 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	uint64	   *gens = palloc(nin * sizeof(uint64));
 	CompactIn  *ci;
 	int			nrel = 0;
-	bool		read;
+	SiftCompactParResult result;
 
 	for (int i = 0; i < nin; i++)
 		gens[i] = in[i].part_gen;
@@ -704,21 +704,19 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 		ci[i].g_lo = lo[i];
 		ci[i].g_hi = hi[i];
 	}
-	read = write_outputs(rel, part_id, ci, nin, spec, cut, bounds_hold, false, true, &hc, NULL, SIFT_PAG_BUDGET_SLACK, res, &rel_ext, &nrel, &mem, &written, nout);
-	if (read && *nout > out_cap)
+	result = write_outputs(rel, part_id, ci, nin, spec, cut, bounds_hold, false, true, &hc, NULL, SIFT_PAG_BUDGET_SLACK, res, &rel_ext, &nrel, &mem, &written, nout) ? SIFT_COMPACT_PAR_DONE : SIFT_COMPACT_PAR_UNSETTLED;
+	if (*nout > out_cap)
 	{
 		sift_compact_release_outputs(rel, part_id, written, *nout);
-		ereport(ERROR,
-				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-				 errmsg("sift: a share of a parallel compaction wrote %d parts, its slot holds %d", *nout, out_cap),
-				 errhint("Run VACUUM with PARALLEL 0 to compact this partition without parallel workers.")));
+		*nout = 0;
+		result = SIFT_COMPACT_PAR_OFF;
 	}
-	if (read && *nout > 0)
+	if (*nout > 0)
 		memcpy(out, written, *nout * sizeof(SiftPartDesc));
 	MemoryContextSwitchTo(old);
 	sift_mem_end(&mem);
 	pfree(gens);
-	return read;
+	return result;
 }
 
 /* The rows of now that are not dead in dead */

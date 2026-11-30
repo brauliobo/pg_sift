@@ -21,9 +21,9 @@
 #include "storage/sinval.h"
 #include "utils/hsearch.h"
 #include "utils/inval.h"
+#include "utils/memutils.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
-#include "utils/syscache.h"
 
 #include "col/f2/meta.h"
 #include "col/f2/f2.h"
@@ -37,24 +37,22 @@
 #include "core/visibility/visibility.h"
 #include "core/ring.h"
 
-static struct
+typedef struct TrackCtx
 {
-	Oid			trigger;		/* the trigger now firing: what the rest was made for */
 	Oid			index;
-	uint32		index_hash;		/* of its pg_class row in the RELOID syscache */
 	CommandId	cid;
-	uint64		inval;			/* SharedInvalidMessageCounter when it was made: the relcache entries it points into are as they were */
+	uint64		generation;
 	uint64		epoch;			/* sift_stage_epoch() when the stage was taken */
+	MemoryContext cx;
+	bool		busy;
 	bool		live;
 	bool		journal;		/* the index keeps a key journal: every version a statement ends is told to it, by the column of the table that is its key */
 	AttrNumber	journal_att;
-	bool		hooked;
 	SiftTxnStage *stage;
 	Oid			copy;			/* the copy a REINDEX CONCURRENTLY builds of the index, ready and not valid yet: it hears every version the index hears until the swap gives it the trigger */
 	SiftTxnStage *copy_stage;
 	MemoryContext diff_cx;		/* what the diff of one update copies of its tuples: reset after each */
-	SiftCell   *cells;			/* cells_cap, zero at first: the key leaves are written for each row, the others are never read */
-	int			cells_cap;
+	SiftCell   *cells;			/* the key leaves of the current row */
 	bool		direct;			/* the key is in the key_order columns of the heap tuple: no predicate, no expression */
 	bool		plain;			/* every column of the index is a column of the heap tuple, and there is no predicate: what an update is compared by */
 	AttrNumber	index_att[SIFT_KEY_ORDER_MAX];	/* of each key column the attribute of the index, and of the table */
@@ -69,61 +67,47 @@ static struct
 	CommandId	root_cid;
 	bool		roots_read;
 	OffsetNumber roots[MaxHeapTuplesPerPage];
-} ctx;
-
-#ifdef SIFT_TESTING
-static Oid	muted_trigger;
-#endif
+} TrackCtx;
 
 static void
-ctx_reset(XactEvent event, void *arg)
+ctx_release(void *state)
 {
-#ifdef SIFT_TESTING
-	muted_trigger = InvalidOid;
-#endif
-	ctx.trigger = InvalidOid;
-	ctx.roots_read = false;
-	ctx.cells = NULL;
-	ctx.cells_cap = 0;
-	ctx.diff_cx = NULL;
-}
+	TrackCtx   *ctx = state;
 
-/* REINDEX CONCURRENTLY swaps what the trigger depends on from the old index to the new one, and invalidates both: the next row asks the catalog again */
-static void
-ctx_inval(Datum arg, int cacheid, uint32 hashvalue)
-{
-	if (hashvalue == 0 || hashvalue == ctx.index_hash)
-		ctx.trigger = InvalidOid;
+	if (ctx->slot != NULL)
+		ExecDropSingleTupleTableSlot(ctx->slot);
+	if (ctx->estate != NULL)
+		FreeExecutorState(ctx->estate);
 }
 
 static void
-read_through(Relation index, Relation heap)
+read_through(TrackCtx *ctx, Relation index, Relation heap)
 {
-	MemoryContext old = MemoryContextSwitchTo(TopTransactionContext);
+	MemoryContext old = MemoryContextSwitchTo(ctx->cx);
 
-	ctx.info = BuildIndexInfo(index);
-	ctx.estate = CreateExecutorState();
-	ctx.slot = MakeSingleTupleTableSlot(CreateTupleDescCopy(RelationGetDescr(heap)), &TTSOpsHeapTuple);
-	ctx.pred = ctx.info->ii_Predicate != NIL ? ExecPrepareQual(ctx.info->ii_Predicate, ctx.estate) : NULL;
+	ctx->info = BuildIndexInfo(index);
+	ctx->estate = CreateExecutorState();
+	ctx->slot = MakeSingleTupleTableSlot(CreateTupleDescCopy(RelationGetDescr(heap)), &TTSOpsHeapTuple);
+	ctx->pred = ctx->info->ii_Predicate != NIL ? ExecPrepareQual(ctx->info->ii_Predicate, ctx->estate) : NULL;
 	MemoryContextSwitchTo(old);
 }
 
 static void
-ctx_key_columns(Relation index, const SiftF2Rel *f, Relation heap)
+ctx_key_columns(TrackCtx *ctx, Relation index, const SiftF2Rel *f, Relation heap)
 {
 	const SiftColRel *r;
 
-	ctx.direct = RelationGetIndexPredicate(index) == NIL;
+	ctx->direct = RelationGetIndexPredicate(index) == NIL;
 	r = sift_col_rel(index);
 	for (int k = 0; k < f->nkey; k++)
 	{
-		ctx.index_att[k] = r->schema->cols[f->key_cols[k]].attno;
-		ctx.heap_att[k] = index->rd_index->indkey.values[ctx.index_att[k] - 1];
-		ctx.direct &= ctx.heap_att[k] != InvalidAttrNumber;
+		ctx->index_att[k] = r->schema->cols[f->key_cols[k]].attno;
+		ctx->heap_att[k] = index->rd_index->indkey.values[ctx->index_att[k] - 1];
+		ctx->direct &= ctx->heap_att[k] != InvalidAttrNumber;
 	}
-	ctx.plain = ctx.direct && RelationGetIndexExpressions(index) == NIL;
-	if (!ctx.plain)
-		read_through(index, heap);
+	ctx->plain = ctx->direct && RelationGetIndexExpressions(index) == NIL;
+	if (!ctx->plain)
+		read_through(ctx, index, heap);
 }
 
 /* The copy of the index that a REINDEX CONCURRENTLY has made ready (it takes the rows the writers insert) and not swapped in yet: InvalidOid when there is none */
@@ -146,133 +130,132 @@ concurrent_copy(Relation heap, Oid index)
 	return copy;
 }
 
-static void
-cells_free(void)
+static TrackCtx *
+ctx_new(MemoryContext cx)
 {
-	if (ctx.cells != NULL)
-		pfree(ctx.cells);
-	ctx.cells = NULL;
-	ctx.cells_cap = 0;
+	TrackCtx   *ctx = MemoryContextAllocZero(cx, sizeof(*ctx));
+
+	ctx->cx = cx;
+	return ctx;
 }
 
-/* What the command needs of the index: one lock on it for the transaction, its stage, and where the keys of the rows are; false when it is not in service */
-static bool
-ctx_make(TriggerData *td)
+static void
+ctx_make(TrackCtx *ctx, const SiftColTrackEntry *entry, TriggerData *td)
 {
 	Relation	index;
+	uint64		generation = entry->generation;
 
-	if (!ctx.hooked)
-	{
-		sift_xact_callback(ctx_reset, NULL);
-		CacheRegisterSyscacheCallback(RELOID, ctx_inval, (Datum) 0);
-		ctx.hooked = true;
-	}
-	ctx.trigger = td->tg_trigger->tgoid;
-	ctx.index = sift_col_track_trigger_index(ctx.trigger);
-	ctx.index_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(ctx.index));
-	if (!OidIsValid(ctx.index))
+	ctx->index = entry->index;
+	if (!OidIsValid(ctx->index))
 		sift_col_track_orphan_fired();
-	ctx.live = OidIsValid(ctx.index) && sift_col_track_index_live(ctx.index);
-	if (ctx.live)
+	ctx->live = OidIsValid(ctx->index) && sift_col_track_index_live(ctx->index);
+	if (ctx->live)
 	{
-		index = index_open(ctx.index, RowExclusiveLock);
-		ctx.live = index->rd_index->indisready && !sift_quarantine_skips(index, SIFT_SKIP_WRITE);
-		if (ctx.live)
+		index = index_open(ctx->index, RowExclusiveLock);
+		ctx->live = index->rd_index->indisready && !sift_quarantine_skips(index, SIFT_SKIP_WRITE);
+		if (ctx->live)
 		{
 			const SiftF2Rel *f = sift_f2_rel(index);
 
-			if (ctx.diff_cx == NULL)
-				ctx.diff_cx = sift_mem_allocset_create(TopTransactionContext, "sift_col track diff");
-			ctx.stage = sift_stage_get(index, &f->spec);
-			ctx.journal = sift_f2_journal_on(index);
-			ctx.journal_att = ctx.journal ? sift_f2_journal_key(index) : InvalidAttrNumber;
-			if (ctx.cells_cap < f->ncols)
+			ctx->diff_cx = sift_mem_allocset_create(ctx->cx, "sift_col track diff");
+			ctx->stage = sift_stage_get(index, &f->spec);
+			ctx->journal = sift_f2_journal_on(index);
+			ctx->journal_att = ctx->journal ? sift_f2_journal_key(index) : InvalidAttrNumber;
+			ctx->cells = MemoryContextAllocZero(ctx->cx, f->ncols * sizeof(SiftCell));
+			ctx_key_columns(ctx, index, f, td->tg_relation);
+			ctx->copy = concurrent_copy(td->tg_relation, ctx->index);
+			if (OidIsValid(ctx->copy))
 			{
-				cells_free();
-				ctx.cells = MemoryContextAllocZero(TopTransactionContext, f->ncols * sizeof(SiftCell));
-				ctx.cells_cap = f->ncols;
-			}
-			ctx_key_columns(index, f, td->tg_relation);
-			ctx.copy = concurrent_copy(td->tg_relation, ctx.index);
-			ctx.copy_stage = NULL;
-			if (OidIsValid(ctx.copy))
-			{
-				Relation	copy = index_open(ctx.copy, RowExclusiveLock);
+				Relation	copy = index_open(ctx->copy, RowExclusiveLock);
 
-				ctx.copy_stage = sift_stage_get(copy, &sift_f2_rel(copy)->spec);
+				ctx->copy_stage = sift_stage_get(copy, &sift_f2_rel(copy)->spec);
 				index_close(copy, NoLock);
 			}
 		}
 		index_close(index, NoLock);
 	}
-	ctx.cid = GetCurrentCommandId(false);
-	ctx.epoch = sift_stage_epoch();
-	ctx.inval = SharedInvalidMessageCounter;
-	return ctx.live;
+	ctx->cid = GetCurrentCommandId(false);
+	ctx->epoch = sift_stage_epoch();
+	ctx->generation = generation;
 }
 
-static bool
-ctx_ready(TriggerData *td)
+static TrackCtx *
+ctx_get(SiftColTrackEntry *entry)
 {
-	if (ctx.trigger == td->tg_trigger->tgoid && ctx.cid == GetCurrentCommandId(false) && ctx.inval == SharedInvalidMessageCounter && ctx.epoch == sift_stage_epoch())
-		return ctx.live;
-	return ctx_make(td);
+	TrackCtx   *ctx = entry->state;
+
+	if (ctx != NULL && ctx->busy)
+		return ctx_new(AllocSetContextCreate(CurrentMemoryContext, "sift_col track recursive", ALLOCSET_SMALL_SIZES));
+	if (ctx == NULL || ctx->generation != entry->generation || ctx->cid != GetCurrentCommandId(false) || ctx->epoch != sift_stage_epoch())
+	{
+		if (ctx != NULL)
+		{
+			ctx_release(ctx);
+			entry->state = NULL;
+			entry->release = NULL;
+			MemoryContextReset(entry->cx);
+		}
+		ctx = entry->state = ctx_new(entry->cx);
+		entry->release = ctx_release;
+	}
+	return ctx;
 }
 
 static OffsetNumber
-chain_root(Relation heap, ItemPointer tid)
+chain_root(TrackCtx *ctx, Relation heap, ItemPointer tid)
 {
 	BlockNumber blk = ItemPointerGetBlockNumber(tid);
 	CommandId	cid = GetCurrentCommandId(false);
 	OffsetNumber root;
 
-	if (!ctx.roots_read || ctx.root_rel != RelationGetRelid(heap) || ctx.root_number != heap->rd_locator.relNumber || ctx.root_blk != blk || ctx.root_cid != cid)
+	if (!ctx->roots_read || ctx->root_rel != RelationGetRelid(heap) || ctx->root_number != heap->rd_locator.relNumber || ctx->root_blk != blk || ctx->root_cid != cid)
 	{
 		Buffer		buf = ReadBuffer(heap, blk);
 
 		LockBuffer(buf, BUFFER_LOCK_SHARE);
-		heap_get_root_tuples(BufferGetPage(buf), ctx.roots);
+		heap_get_root_tuples(BufferGetPage(buf), ctx->roots);
 		UnlockReleaseBuffer(buf);
-		ctx.root_rel = RelationGetRelid(heap);
-		ctx.root_number = heap->rd_locator.relNumber;
-		ctx.root_blk = blk;
-		ctx.root_cid = cid;
-		ctx.roots_read = true;
+		ctx->root_rel = RelationGetRelid(heap);
+		ctx->root_number = heap->rd_locator.relNumber;
+		ctx->root_blk = blk;
+		ctx->root_cid = cid;
+		ctx->roots_read = true;
 	}
-	root = ctx.roots[ItemPointerGetOffsetNumber(tid) - 1];
+	root = ctx->roots[ItemPointerGetOffsetNumber(tid) - 1];
 	return OffsetNumberIsValid(root) ? root : ItemPointerGetOffsetNumber(tid);
 }
 
 /* The key of the old tuple from its key_order columns alone: nothing else of it is read, a document or a text is not detoasted */
 static void
-direct_key(Relation index, Relation heap, HeapTuple old, const ItemPointerData *tid, uint8 *key)
+direct_key(TrackCtx *ctx, Relation index, Relation heap, HeapTuple old, const ItemPointerData *tid, uint8 *key)
 {
 	const SiftF2Rel *f = sift_f2_rel(index);
 	Datum		values[INDEX_MAX_KEYS];
 	bool		isnull[INDEX_MAX_KEYS];
 
 	for (int k = 0; k < f->nkey; k++)
-		values[ctx.index_att[k] - 1] = heap_getattr(old, ctx.heap_att[k], RelationGetDescr(heap), &isnull[ctx.index_att[k] - 1]);
-	sift_f2_key_of(sift_col_rel(index), f, ctx.cells, tid, values, isnull, key);
+		values[ctx->index_att[k] - 1] = heap_getattr(old, ctx->heap_att[k], RelationGetDescr(heap), &isnull[ctx->index_att[k] - 1]);
+	sift_f2_key_of(sift_col_rel(index), f, ctx->cells, tid, values, isnull, key);
 }
 
 /* A partial index holds the rows of its predicate only, and an expression is the index's to compute: the old tuple is read as the index reads a row */
 static bool
-read_key(Relation index, HeapTuple old, const ItemPointerData *tid, uint8 *key)
+read_key(TrackCtx *ctx, Relation index, HeapTuple old, const ItemPointerData *tid, uint8 *key)
 {
 	const SiftF2Rel *f = sift_f2_rel(index);
-	ExprContext *econtext = GetPerTupleExprContext(ctx.estate);
+	ExprContext *econtext = GetPerTupleExprContext(ctx->estate);
 	Datum		values[INDEX_MAX_KEYS];
 	bool		isnull[INDEX_MAX_KEYS];
 	bool		held;
 
-	econtext->ecxt_scantuple = ExecStoreHeapTuple(old, ctx.slot, false);
-	held = ctx.pred == NULL || ExecQual(ctx.pred, econtext);
+	econtext->ecxt_scantuple = ExecStoreHeapTuple(old, ctx->slot, false);
+	held = ctx->pred == NULL || ExecQual(ctx->pred, econtext);
 	if (held)
 	{
-		FormIndexDatum(ctx.info, ctx.slot, ctx.estate, values, isnull);
-		sift_f2_key_of(sift_col_rel(index), f, ctx.cells, tid, values, isnull, key);
+		FormIndexDatum(ctx->info, ctx->slot, ctx->estate, values, isnull);
+		sift_f2_key_of(sift_col_rel(index), f, ctx->cells, tid, values, isnull, key);
 	}
+	ExecClearTuple(ctx->slot);
 	ResetExprContext(econtext);
 	return held;
 }
@@ -340,93 +323,116 @@ unchanged_take(Oid index, const ItemPointerData *new_tid)
 
 /* An UPDATE whose index entry stays and only changes its address and a few leaves is a record of the column delta chain (col/f2/col_delta/idx.h), not a tombstone and a new entry */
 static bool
-staged_as_delta(Relation index, SiftTxnStage *stage, TriggerData *td, const ItemPointerData *tid)
+staged_as_delta(TrackCtx *ctx, Relation index, SiftTxnStage *stage, TriggerData *td, const ItemPointerData *tid)
 {
-	SiftF2DiffEnv env = {.heap = td->tg_relation,.index = index,.f = sift_f2_rel(index),.direct = ctx.plain,.info = ctx.info,.estate = ctx.estate,.slot = ctx.slot,.pred = ctx.pred,
-		.cx = ctx.diff_cx};
+	SiftF2DiffEnv env = {.heap = td->tg_relation,.index = index,.f = sift_f2_rel(index),.direct = ctx->plain,.info = ctx->info,.estate = ctx->estate,.slot = ctx->slot,.pred = ctx->pred,
+		.cx = ctx->diff_cx};
 	bool		staged = sift_cdi_stage_update(&env, stage, td->tg_trigtuple, td->tg_newtuple, sift_f2_tid(tid), unchanged_take(RelationGetRelid(index), &td->tg_newtuple->t_self));
 
-	MemoryContextReset(ctx.diff_cx);
+	if (ctx->slot != NULL)
+		ExecClearTuple(ctx->slot);
+	MemoryContextReset(ctx->diff_cx);
 	return staged;
 }
 
 #ifdef SIFT_TESTING
 /* A statement that runs with the trigger muted ends versions the index is not told of: the word of the build that every delete reaches it is withdrawn */
 static void
-mute_channel(TriggerData *td)
+mute_channel(SiftColTrackEntry *entry)
 {
-	Oid			trigger = td->tg_trigger->tgoid;
-	Oid			indexoid = sift_col_track_trigger_index(trigger);
 	Relation	index;
 
-	if (muted_trigger == trigger || !OidIsValid(indexoid))
+	if (entry->muted || !OidIsValid(entry->index))
 		return;
-	index = index_open(indexoid, RowExclusiveLock);
+	index = index_open(entry->index, RowExclusiveLock);
 	if (sift_col_meta_read(index).state_flags & SIFT_META_FLAG_DELETES_HEARD)
 		sift_col_meta_set_heard(index, false, 0, InvalidTransactionId);
 	index_close(index, NoLock);
-	muted_trigger = trigger;
+	entry->muted = true;
 }
 #endif
 
 static void
-stage_tombstone(Relation index, SiftTxnStage *stage, TriggerData *td, const ItemPointerData *tid)
+stage_tombstone(TrackCtx *ctx, Relation index, SiftTxnStage *stage, TriggerData *td, const ItemPointerData *tid)
 {
 	uint8		key[SIFT_BOUND_BYTES];
 
-	if (TRIGGER_FIRED_BY_UPDATE(td->tg_event) && staged_as_delta(index, stage, td, tid))
+	if (TRIGGER_FIRED_BY_UPDATE(td->tg_event) && staged_as_delta(ctx, index, stage, td, tid))
 		return;
-	if (ctx.direct)
-		direct_key(index, td->tg_relation, td->tg_trigtuple, tid, key);
-	else if (!read_key(index, td->tg_trigtuple, tid, key))
+	if (ctx->direct)
+		direct_key(ctx, index, td->tg_relation, td->tg_trigtuple, tid, key);
+	else if (!read_key(ctx, index, td->tg_trigtuple, tid, key))
 		return;
 	sift_stage_delete(stage, key, sift_f2_tid(tid));
 }
 
-/*
- * The row trigger: a tombstone for the address of the version the statement ended, held with the transaction's others. A version made by a HOT update has no entry and its predecessor's
- * entry stays right (the indexed columns are the same), so that update writes nothing; any other update writes the entry of its new version at its aminsert, which this delete ends the old one for.
- */
-Datum
-sift_f2_track_trigger(PG_FUNCTION_ARGS)
+static void
+track_row(TrackCtx *ctx, TriggerData *td)
 {
-	TriggerData *td = (TriggerData *) fcinfo->context;
 	HeapTuple	old = td->tg_trigtuple;
 	ItemPointerData tid;
 	Relation	index;
 
-	if (!TRIGGER_FIRED_FOR_ROW(td->tg_event))
-		return PointerGetDatum(NULL);
-
-#ifdef SIFT_TESTING
-	if (sift_test_no_track)
-	{
-		mute_channel(td);
-		return PointerGetDatum(NULL);
-	}
-#endif
-	if (!ctx_ready(td))
-		return PointerGetDatum(NULL);
-	if (ctx.journal)
-		sift_f2_journal_ended(ctx.index, ctx.journal_att, td->tg_relation, old);
+	if (ctx->journal)
+		sift_f2_journal_ended(ctx->index, ctx->journal_att, td->tg_relation, old);
 	if (TRIGGER_FIRED_BY_UPDATE(td->tg_event) && HeapTupleHeaderIsHeapOnly(td->tg_newtuple->t_data))
-		return PointerGetDatum(NULL);
+		return;
 	tid = old->t_self;
 	if (HeapTupleHeaderIsHeapOnly(old->t_data)
 #ifdef SIFT_TESTING
 		&& !sift_test_no_chain_root
 #endif
 		)
-		ItemPointerSetOffsetNumber(&tid, chain_root(td->tg_relation, &tid));
-	index = index_open(ctx.index, AccessShareLock);
-	stage_tombstone(index, ctx.stage, td, &tid);
+		ItemPointerSetOffsetNumber(&tid, chain_root(ctx, td->tg_relation, &tid));
+	index = index_open(ctx->index, AccessShareLock);
+	stage_tombstone(ctx, index, ctx->stage, td, &tid);
 	index_close(index, AccessShareLock);
-	if (ctx.copy_stage != NULL)
+	if (ctx->copy_stage != NULL)
 	{
-		index = index_open(ctx.copy, AccessShareLock);
-		stage_tombstone(index, ctx.copy_stage, td, &tid);
+		index = index_open(ctx->copy, AccessShareLock);
+		stage_tombstone(ctx, index, ctx->copy_stage, td, &tid);
 		index_close(index, AccessShareLock);
 	}
+}
+
+Datum
+sift_f2_track_trigger(PG_FUNCTION_ARGS)
+{
+	TriggerData *td = (TriggerData *) fcinfo->context;
+	SiftColTrackEntry *entry;
+	TrackCtx   *ctx;
+	MemoryContext old = CurrentMemoryContext;
+
+	if (!TRIGGER_FIRED_FOR_ROW(td->tg_event))
+		return PointerGetDatum(NULL);
+	entry = sift_col_track_entry(td->tg_trigger->tgoid);
+#ifdef SIFT_TESTING
+	if (sift_test_no_track)
+	{
+		mute_channel(entry);
+		return PointerGetDatum(NULL);
+	}
+#endif
+	ctx = ctx_get(entry);
+	ctx->busy = true;
+	PG_TRY();
+	{
+		if (ctx->generation == 0)
+			ctx_make(ctx, entry, td);
+		if (ctx->live)
+			track_row(ctx, td);
+	}
+	PG_FINALLY();
+	{
+		ctx->busy = false;
+		if (ctx != entry->state)
+		{
+			MemoryContextSwitchTo(old);
+			ctx_release(ctx);
+			MemoryContextDelete(ctx->cx);
+		}
+	}
+	PG_END_TRY();
 	return PointerGetDatum(NULL);
 }
 

@@ -665,6 +665,7 @@ TESTING_REGRESS += col/topn/ties
 TESTING_REGRESS += col/topn/trail
 TESTING_REGRESS += col/topn/unit_ends
 TESTING_REGRESS += col/topn/walk_cache
+TESTING_REGRESS += col/track/cache
 TESTING_REGRESS += col/track/ctid
 TESTING_REGRESS += col/track/ctid_chains
 TESTING_REGRESS += col/track/default

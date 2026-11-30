@@ -4,10 +4,14 @@
 #include "postgres.h"
 
 #include "access/htup_details.h"
+#include "access/xact.h"
 #include "catalog/pg_index.h"
 #include "catalog/pg_trigger.h"
 #include "commands/trigger.h"
+#include "storage/sinval.h"
+#include "utils/hsearch.h"
 #include "utils/inval.h"
+#include "utils/memutils.h"
 #include "utils/syscache.h"
 
 #include "col/am.h"
@@ -15,40 +19,86 @@
 
 PG_FUNCTION_INFO_V1(sift_col_track_old_rows);
 
-/* The index a trigger serves, and its format: asked again when the cache of pg_class says the index changed (REINDEX CONCURRENTLY moves the trigger to the new index) */
-static struct
-{
-	Oid			trigger;
-	uint32		index_hash;
-	const SiftColFormatOps *ops;
-	bool		hooked;
-} served;
+static HTAB *served;
+static MemoryContext served_cx;
+static uint64 served_generation = 1;
+static uint64 served_messages;
 
 static void
 served_inval(Datum arg, int cacheid, uint32 hashvalue)
 {
-	if (hashvalue == 0 || hashvalue == served.index_hash)
-		served.trigger = InvalidOid;
+	served_generation++;
 }
 
-static const SiftColFormatOps *
-ops_serving(Trigger *trig)
+static void
+served_subxact(SubXactEvent event, SubTransactionId sub, SubTransactionId parent, void *arg)
 {
-	if (!served.hooked)
+	if (event == SUBXACT_EVENT_ABORT_SUB)
+		served_generation++;
+}
+
+static void
+served_end(XactEvent event, void *arg)
+{
+	HASH_SEQ_STATUS scan;
+	SiftColTrackEntry *entry;
+
+	if (served == NULL || (event != XACT_EVENT_COMMIT && event != XACT_EVENT_ABORT && event != XACT_EVENT_PREPARE &&
+						   event != XACT_EVENT_PARALLEL_COMMIT && event != XACT_EVENT_PARALLEL_ABORT))
+		return;
+	hash_seq_init(&scan, served);
+	while ((entry = hash_seq_search(&scan)) != NULL)
+		if (entry->release != NULL)
+			entry->release(entry->state);
+	MemoryContextDelete(served_cx);
+	served = NULL;
+}
+
+SiftColTrackEntry *
+sift_col_track_entry(Oid trigger)
+{
+	static bool hooked;
+	SiftColTrackEntry *entry;
+	bool		found;
+
+	if (!hooked)
 	{
 		CacheRegisterSyscacheCallback(RELOID, served_inval, (Datum) 0);
-		served.hooked = true;
+		RegisterXactCallback(served_end, NULL);
+		RegisterSubXactCallback(served_subxact, NULL);
+		hooked = true;
 	}
-	if (served.trigger != trig->tgoid)
+	if (served == NULL)
 	{
-		Oid			index = sift_col_track_trigger_index(trig->tgoid);
+		served_cx = AllocSetContextCreate(TopTransactionContext, "sift_col track cache", ALLOCSET_SMALL_SIZES);
+		HASHCTL hc = {.keysize = sizeof(Oid),.entrysize = sizeof(SiftColTrackEntry),.hcxt = served_cx};
+
+		served = hash_create("sift_col track triggers", 8, &hc, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+	if (served_messages != SharedInvalidMessageCounter)
+	{
+		served_messages = SharedInvalidMessageCounter;
+		served_generation++;
+	}
+	entry = hash_search(served, &trigger, HASH_ENTER, &found);
+	if (!found)
+		*entry = (SiftColTrackEntry) {.trigger = trigger};
+	if (entry->generation != served_generation)
+	{
+		uint64		generation = served_generation;
+		Oid			index = sift_col_track_trigger_index(trigger);
 		uint16		major = OidIsValid(index) ? sift_col_index_oid_format(index) : 0;
 
-		served.index_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(index));
-		served.ops = sift_col_ops_of_major(major ? major : SIFT_FORMAT_MAJOR);
-		served.trigger = trig->tgoid;
+		entry->index = index;
+		entry->ops = sift_col_ops_of_major(major ? major : SIFT_FORMAT_MAJOR);
+		entry->generation = generation;
+#ifdef SIFT_TESTING
+		entry->muted = false;
+#endif
+		if (entry->cx == NULL)
+			entry->cx = AllocSetContextCreate(served_cx, "sift_col track trigger", ALLOCSET_SMALL_SIZES);
 	}
-	return served.ops;
+	return entry;
 }
 
 /*
@@ -59,7 +109,7 @@ Datum
 sift_col_track_old_rows(PG_FUNCTION_ARGS)
 {
 	TriggerData *td = (TriggerData *) fcinfo->context;
-	const SiftColFormatOps *ops = CALLED_AS_TRIGGER(fcinfo) ? ops_serving(td->tg_trigger) : &sift_col_v1_ops;
+	const SiftColFormatOps *ops = CALLED_AS_TRIGGER(fcinfo) ? sift_col_track_entry(td->tg_trigger->tgoid)->ops : &sift_col_v1_ops;
 
 	return ops->track_trigger(fcinfo);
 }

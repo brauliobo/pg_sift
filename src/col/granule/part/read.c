@@ -476,16 +476,18 @@ sift_part_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *d
 
 	if (gs == NULL || dir[g].data_off + dir[g].data_len > gs->len || hdrlen > dir[g].data_len)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part is outside its section.", g);
-	rec = palloc(dir[g].data_len);
+	rec = palloc(hdrlen);
 	sift_part_read_bytes(rel, part, gs->off + dir[g].data_off, hdrlen, rec);
 	end = ((SiftGranuleHeader *) rec)->chunks[SIFT_COL_TID_IDX].off + ((SiftGranuleHeader *) rec)->chunks[SIFT_COL_TID_IDX].len;
 	if (end > dir[g].data_len || end < hdrlen)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The _tid chunk of granule %u lies outside it.", g);
+	rec = repalloc(rec, end);
 	sift_part_read_bytes(rel, part, gs->off + dir[g].data_off + hdrlen, end - hdrlen, rec + hdrlen);
 	v = (SiftGranuleView) {.rec = rec,.len = end,.hdr = (const SiftGranuleHeader *) rec};
 	/* check-memory: allow the rows of one granule, at most SIFT_GRANULE_ROWS */
 	out = palloc(dir[g].nrows * sizeof(uint64));
 	sift_granule_tids(&v, out);
+	pfree(rec);
 	return out;
 }
 

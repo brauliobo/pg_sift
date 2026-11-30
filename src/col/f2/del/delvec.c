@@ -84,7 +84,7 @@ merge_rows(SiftDvGran *g, const SiftDvGran *base, const Tup *m, int nm)
 static Tup *
 marks_sorted(const SiftDvMark *marks, int n, uint32 ngranules, const uint16 *granule_rows)
 {
-	Tup		   *t = palloc((n + 1) * sizeof(Tup));
+	Tup		   *t = palloc_extended(mul_size(Max(n, 1), sizeof(Tup)), MCXT_ALLOC_HUGE);
 
 	for (int k = 0; k < n; k++)
 	{

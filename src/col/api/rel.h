@@ -70,6 +70,21 @@ extern void sift_col_track_init(void);
 extern void sift_col_track_dropping(Oid relid);
 extern Oid sift_col_track_lookup(const char *name, bool missing_ok);
 extern Oid sift_col_track_function(bool missing_ok);
+typedef struct SiftColTrackEntry
+{
+	Oid			trigger;
+	Oid			index;
+	uint64		generation;
+	const SiftColFormatOps *ops;
+	MemoryContext cx;
+	void	   *state;
+	void		(*release) (void *);
+#ifdef SIFT_TESTING
+	bool		muted;
+#endif
+} SiftColTrackEntry;
+
+extern SiftColTrackEntry *sift_col_track_entry(Oid trigger);
 extern Oid sift_col_track_trigger_index(Oid trigger);
 extern bool sift_col_track_index_live(Oid indexoid);
 extern void sift_col_track_orphan_fired(void);

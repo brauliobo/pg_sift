@@ -1,7 +1,4 @@
-/*
- * test/unit/col/f2/track_cells.c - the key cells of the command of a track_changes trigger (col/f2/track.c, ctx_make): an allocation of more cells that fails (out of memory, then a
- * ROLLBACK TO SAVEPOINT, which leaves the transaction and its cells) leaves no pointer to the cells it freed, so the next command of the transaction does not free them a second time.
- */
+/* An aborted allocation must leave no usable trigger state for the next command. */
 #include "postgres.h"
 
 #undef printf
@@ -27,18 +24,6 @@ void
 pg_re_throw(void)
 {
 	siglongjmp(*PG_exception_stack, 1);
-}
-
-Oid
-sift_col_track_trigger_index(Oid trigger)
-{
-	return 42;
-}
-
-uint32
-GetSysCacheHashValue(int cacheId, Datum key1, Datum key2, Datum key3, Datum key4)
-{
-	return 1;
 }
 
 bool
@@ -77,21 +62,24 @@ sift_f2_journal_on(Relation index)
 	return false;
 }
 
+MemoryContext
+sift_mem_allocset_create(MemoryContext parent, const char *name)
+{
+	return parent;
+}
+
 int
 main(void)
 {
-	Trigger		trigger = {.tgoid = 7};
-	TriggerData td = {.tg_trigger = &trigger};
+	SiftColTrackEntry entry = {.trigger = 7,.index = 42,.generation = 1,.cx = TopTransactionContext};
+	TriggerData td = {0};
+	TrackCtx   *ctx = ctx_get(&entry);
 	volatile bool failed = false;
 
 	pgshim_error_hook = pg_re_throw;
-	ctx.hooked = true;
-	ctx.diff_cx = TopTransactionContext;
-	ctx.cells = palloc0(sizeof(SiftCell));
-	ctx.cells_cap = 1;
 	PG_TRY();
 	{
-		(void) ctx_make(&td);
+		ctx_make(ctx, &entry, &td);
 	}
 	PG_CATCH();
 	{
@@ -99,6 +87,9 @@ main(void)
 	}
 	PG_END_TRY();
 	SIFT_CHECKF(failed, "the cells of %d columns were allocated", wide.ncols);
-	SIFT_CHECKF(ctx.cells == NULL && ctx.cells_cap == 0, "a failed allocation of the cells left the freed ones as the cells of the command (%d of them)", ctx.cells_cap);
+	SIFT_CHECKF(ctx->generation == 0 && ctx->cells == NULL, "a failed allocation published an incomplete trigger state");
+	entry.generation++;
+	ctx = ctx_get(&entry);
+	SIFT_CHECKF(ctx == entry.state && ctx->generation == 0 && !ctx->live, "the next command reused an incomplete trigger state");
 	return sift_check_summary();
 }

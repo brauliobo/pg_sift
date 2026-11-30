@@ -90,7 +90,6 @@ src/table/am.c	sift_tbl_read_rows	guarded	the catalog OID was looked up by name 
 src/table/v1/seg.c	declared_paths	guarded	reloid is the OID of a table the caller opened, or the relation of the SQL function after sift_rel_must_exist
 src/table/v1/seg.c	sift_table_ddl_check	guarded	the OIDs come from the event trigger's object list of the command and from the open table; the relation is locked by the command
 src/table/v1/seg.c	sift_table_paths_check	fixed	the relation passes sift_rel_must_exist and is open; get_attnum is tested for InvalidAttrNumber; surface_null_args calls it with a dropped relation and NULL
-src/col/f2/track.c	ctx_make	unreachable	the call hashes a pg_class OID for the invalidation callback: it returns a hash and no pointer, whatever the OID
 src/agg/argext/sql.c	meta_of	guarded	lookup_type_cache never returns NULL (a type that does not exist is its own error) and the comparison function of the entry is tested with OidIsValid on the next line
 src/agg/inset/inset.c	sift_agg_inset_of	guarded	the result is assigned and compared with NULL in the same condition: a function or operator that is gone is a plan that is not taken
 src/agg/source_rel.c	sift_agg_source_open	guarded	the OID is the relid (or an index) of a relation of the planned or executing statement: its heap is locked by the parser or the plan locks, DROP INDEX locks the heap first and invalidates the plan through it
@@ -115,7 +114,8 @@ src/col/f2/tier/policy.c	owner_execute	guarded	the table is sift.tier_policies, 
 src/col/f2/tier/sql.c	check_ttl_column	fixed	the attribute number is tested against InvalidAttrNumber before it is used; the relation argument goes through sift_rel_must_exist in open_f2_rel (surface_null_args)
 src/col/f2/l0/href_fetch.c	cursor_open	guarded	the table is the heap of the index the caller holds open: DROP TABLE and DROP INDEX wait for the lock of the index, and the index cannot be dropped before its table is locked
 src/col/f2/l0/stage.c	flush_deletes_chunk	guarded	st->relid is the relation of the transaction stage, which holds a lock on it since the first row it staged: DROP TABLE waits for the transaction
-src/col/f2/track.c	sift_f2_track_trigger	guarded	ctx.index is the index the firing trigger belongs to (ctx_ready tested): the trigger is dropped with its index and the statement that fired it holds the table, and DROP INDEX locks that table first; index_open raises for a missing relation
+src/col/f2/track.c	ctx_make	guarded	checks that the index is live before opening it under the firing statement’s table lock; index_open raises if it is missing
+src/col/f2/track.c	track_row	guarded	the cache resolved the index under the firing statement’s table lock and checked that it is live; index_open raises if the relation is missing
 src/col/scope/decl.c	table_pairs_btree	guarded	roid comes from sift_conn_relation_oid with missing_ok and is tested with OidIsValid before the open; the lookup took the lock
 src/col/scope/decl.c	btree_unique	guarded	btree is the OID recorded_btree found among the indexes of the relation the caller opened and locked
 src/col/scope/decl.c	sift_scope_pairs_multiset	guarded	relid comes from sift_conn_relation_oid, which raises for a relation that does not exist and locks it
@@ -131,7 +131,6 @@ src/agg/dim_cache.c	sift_dimcache_keep	guarded	GetSysCacheHashValue1 only hashes
 src/agg/dim_cache.c	sift_dimcache_try	guarded	the index is the one journal_index found in the relation list of the scanned heap and left locked: DROP INDEX waits for that lock; index_open raises for a missing one
 src/bm25/facet/rls.c	sift_facet_rls_begin	guarded	the heap is open, so its namespace exists and get_namespace_name returns its name
 src/bm25/funcs.c	sift_key_equal	guarded	lookup_type_cache never returns NULL (a type that does not exist is its own error) and eq_opr is tested with OidIsValid on the next line
-src/col/am/track.c	ops_serving	guarded	the hash of the oid of an index is a number for any oid, there is no result to test; a missing index is OidIsValid on the line below
 src/agg/par/qual.c	int_clause	guarded	the name is tested in the same condition: get_opname gives NULL for an operator that is gone and the clause is refused
 src/agg/text_qual.c	sift_text_qual_of	guarded	the name is tested in the same condition: get_opname gives NULL for an operator that is gone and the clause is refused
 src/agg/scope/marker.c	take	guarded	the OID is the index of the scan being planned (the IndexOptInfo the planner built for it): the planner holds the locks of its table and index, so it cannot be dropped before the statement ends

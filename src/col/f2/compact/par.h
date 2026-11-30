@@ -10,7 +10,7 @@
 
 typedef enum SiftCompactParResult
 {
-	SIFT_COMPACT_PAR_OFF,		/* not compacted here: too small a group, no worker to launch, no VACUUM (PARALLEL n) */
+	SIFT_COMPACT_PAR_OFF,		/* write serially */
 	SIFT_COMPACT_PAR_DONE,		/* the outputs are written, none committed */
 	SIFT_COMPACT_PAR_UNSETTLED	/* a deletion of an input is not settled: the outputs are to be given back */
 } SiftCompactParResult;
@@ -19,8 +19,8 @@ typedef enum SiftCompactParResult
 extern SiftCompactParResult sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, const uint32 *granules, int nin, const SiftCompactCut *cut, bool bounds_hold,
 												   FullTransactionId horizon, SiftCompactResult *res, SiftPartDesc **out, int *nout);
 
-/* compact.c: what one participant writes of its share of the inputs, the granules [lo[i], hi[i]) of in[i], into out (room for out_cap parts: more is an error, the parts given back); false: a deletion is not settled */
-extern bool sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec, const SiftPartDesc *in, int nin, const uint32 *lo, const uint32 *hi, const SiftCompactCut *cut, bool bounds_hold,
+/* compact.c: write the granules [lo[i], hi[i]) of in[i]; an output that exceeds out_cap is given back. */
+extern SiftCompactParResult sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec, const SiftPartDesc *in, int nin, const uint32 *lo, const uint32 *hi, const SiftCompactCut *cut, bool bounds_hold,
 									 FullTransactionId horizon, int nparticipants, SiftCompactResult *res, SiftPartDesc *out, int out_cap, int *nout);
 
 #endif							/* SIFT_COMPACT_PAR_H */
