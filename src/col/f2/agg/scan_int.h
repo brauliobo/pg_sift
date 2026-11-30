@@ -114,6 +114,7 @@ struct SiftAggScan
 	SiftAggPreagg *preagg;		/* the cubes of the granules a part keeps (col/v1/preagg/preagg.h) */
 	int			ncols;
 	AggCol	   *cols;
+	const SiftVec *scope_member;
 	SiftVec   **keyvec;
 	SiftVec   **argvec;
 	int			nbins;

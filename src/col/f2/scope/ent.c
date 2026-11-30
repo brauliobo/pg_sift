@@ -157,13 +157,13 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	SiftGranuleView v;
 	RowSel		sel;
 
-	want[sc->member_leaf] = (need & SIFT_F2S_NEED_MEMBER) != 0;
+	want[sc->member_leaf] |= (need & SIFT_F2S_NEED_MEMBER) != 0;
 	if (sc->time_leaf >= 0)
-		want[sc->time_leaf] = (need & SIFT_F2S_NEED_TIME) != 0;
+		want[sc->time_leaf] |= (need & SIFT_F2S_NEED_TIME) != 0;
 	for (int d = 0; d < sc->shape.ndims; d++)
-		want[sc->dim_leaf[d]] = (need & SIFT_F2S_NEED_DIMS) != 0;
+		want[sc->dim_leaf[d]] |= (need & SIFT_F2S_NEED_DIMS) != 0;
 	for (int m = 0; m < sc->shape.nmeas; m++)
-		want[sc->meas_leaf[m]] = (need & SIFT_F2S_NEED_MEAS) != 0;
+		want[sc->meas_leaf[m]] |= (need & SIFT_F2S_NEED_MEAS) != 0;
 	for (int q = 1; q < sc->nrings; q++)
 		want[sc->ring_leaf[q - 1]] |= (want_extra >> (q - 1) & 1) != 0;
 	rec = sift_part_read_granule_cols(p->rel, part, g, want, &gd);

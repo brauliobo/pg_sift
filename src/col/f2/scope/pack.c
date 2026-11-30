@@ -102,6 +102,15 @@ plane_spans(const char *obj, uint64 len, PlaneSpan *spans)
 			case SEC_SCOPE_TOPK:
 				if (dir[i].flags == 0)
 					spans[n++] = (PlaneSpan) {.off = dir[i].off,.nrec = dir[i].len / ring,.width = ring};
+				else if (dir[i].flags == SIFT_SEC_TOPK_BLOCKS && dir[i].len >= sizeof(SiftScopeTopKBlock))
+				{
+					SiftScopeTopKBlock end;
+					const uint64 body = dir[i].len - ((hdr.nkeys + SIFT_SCOPE_KEY_BLOCK - 1) / SIFT_SCOPE_KEY_BLOCK + 1) * sizeof(end);
+
+					memcpy(&end, obj + dir[i].off + dir[i].len - sizeof(end), sizeof(end));
+					if (end.raw_off == body && end.stored_off == body)
+						spans[n++] = (PlaneSpan) {.off = dir[i].off,.nrec = body / ring,.width = ring};
+				}
 				break;
 		}
 		if (!ok)

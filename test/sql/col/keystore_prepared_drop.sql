@@ -18,6 +18,24 @@ ROLLBACK PREPARED 's107_keystore';
 SELECT count(*) AS index_kept FROM pg_class WHERE relname = 'ev_col';
 SELECT count(*) AS rows FROM ev WHERE tenant_id = 1;
 
-DROP TABLE ev;
+CREATE TABLE pairs (member_id int, grp text, PRIMARY KEY (member_id, grp));
+INSERT INTO pairs VALUES (1, 'one'), (2, 'two');
+CREATE INDEX pairs_col ON pairs USING sift_col (member_id, grp) WITH (track_changes = 'ctid');
+CREATE INDEX ev_scope ON ev USING sift_col (tenant_id, v)
+	WITH (scope = 'grp: tenant_id -> pairs(member_id, grp)', track_changes = 'ctid');
+VACUUM ANALYZE ev, pairs;
+
+\c -
+SET sift.test_col_dict_shared = 1;
+SET sift.agg_force = on;
+SELECT count(*) AS rows FROM ev e JOIN pairs p ON p.member_id = e.tenant_id WHERE p.grp = 'one';
+
+\c -
+SET sift.agg_force = on;
+SELECT hits AS hits_before FROM sift.shared_memory() WHERE name = 'sift_col_dict_ring' \gset
+SELECT count(*) AS rows FROM ev e JOIN pairs p ON p.member_id = e.tenant_id WHERE p.grp = 'two';
+SELECT hits > :hits_before AS shared_run_hit FROM sift.shared_memory() WHERE name = 'sift_col_dict_ring';
+
+DROP TABLE ev, pairs;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

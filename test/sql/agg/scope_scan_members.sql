@@ -35,6 +35,11 @@ CREATE FUNCTION matrix() RETURNS TABLE (tenant int, result text) LANGUAGE sql AS
 	SELECT t, probe(format('SELECT kind, count(*), sum(e.amount) FROM events e JOIN links s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = %s AND s.deleted_at IS NULL AND e.region = ''r3'' GROUP BY 1', t))
 	FROM generate_series(1, 10) t ORDER BY t $$;
 
+SELECT probe($$SELECT kind, count(*), sum(e.amount) FROM events e JOIN links s ON s.dim_a_id = e.dim_a_id
+	WHERE s.tenant_id = ANY (ARRAY[3,1,3,NULL,2,1]) AND s.deleted_at IS NULL AND e.region = 'r3' GROUP BY 1$$);
+SELECT probe($$SELECT count(*), sum(e.amount) FROM events e JOIN links s ON s.dim_a_id = e.dim_a_id
+	WHERE s.tenant_id = 1 AND s.deleted_at IS NULL AND e.created_at >= DATE '2026-05-01'$$);
+
 SELECT * FROM matrix();
 -- pairs change
 UPDATE links SET deleted_at = now() WHERE id % 29 = 0;

@@ -272,8 +272,11 @@ typedef struct SiftAggRowOut
  * (agg/plan/tid.c) */
 extern bool sift_agg_tid_bounds(Index relid, const List *clauses, uint64 *lo, uint64 *hi, List **rest);
 
+struct SiftScopeWeights;
+
 typedef struct SiftAggSpec
 {
+	const struct SiftScopeWeights *scope_weights;
 	Oid			relid;			/* what the scan reads: the sift_col index, or the sift_table when is_table */
 	bool		is_table;
 	int			nparts;			/* a partitioned table: the index of each live partition, read into the one set of groups (indexoid is the first); 0 for one index */

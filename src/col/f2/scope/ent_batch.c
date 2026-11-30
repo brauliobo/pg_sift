@@ -6,7 +6,11 @@
 
 #include "utils/memutils.h"
 
-#include "col/f2/scope/int.h"
+#include "col/f2/marks.h"
+#include "col/f2/pred/pred.h"
+#include "col/f2/scope/mem.h"
+#include "col/granule/filter.h"
+#include "col/skip/skip.h"
 
 #define BATCH_MAX 256
 
@@ -33,68 +37,152 @@ zone_meets_span(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const SiftSco
 	return !(z.flags & SIFT_ZONE_NONE) && z.max * p->sc->time_unit >= span->lo && z.min * p->sc->time_unit < span->hi;
 }
 
+static void
+fold_granule(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const int64 *members, const uint16 *ht, SiftScopeSpan span, SiftScopeCubeAcc *out)
+{
+	const uint16 *gone;
+	const uint32 ngone = sift_f2s_granule_excl(p, s, g, &gone);
+	uint16		rows[SIFT_GRANULE_ROWS];
+	uint16		owners[SIFT_GRANULE_ROWS];
+	uint32		n = 0;
+	SiftScopeRows r = {0};
+	MemoryContext old;
+
+	MemoryContextReset(p->gcx);
+	old = MemoryContextSwitchTo(p->gcx);
+	sift_f2s_decode_cols(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER, &r);
+	for (uint32 i = 0; i < r.n; i++)
+	{
+		uint16		slot;
+
+		if (r.member_null[i] || sift_f2s_has_row(gone, ngone, i))
+			continue;
+		slot = ht[member_at(members, ht, r.member[i])];
+		if (slot != 0)
+		{
+			Assert(n < lengthof(rows));
+			rows[n] = i;
+			owners[n++] = slot - 1;
+		}
+	}
+	if (n > 0)
+		sift_f2s_decode_cols(p, s, g, rows, n, SIFT_F2S_NEED_ALL & ~SIFT_F2S_NEED_MEMBER, &r);
+	MemoryContextSwitchTo(old);
+	for (uint32 i = 0; i < n; i++)
+		if (span.all || sift_scope_span_has(&span, r.time[i], r.time_null[i]))
+			sift_scube_add_row(&out[owners[i]], &r, i, NULL);
+}
+
+static void
+fold_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftF2Rel *f, const SiftF2KeySet *keys, const SiftKeyPlan *plan,
+		  SiftColPred pred, SiftPredSet *ps, const int64 *members, const uint16 *ht, SiftScopeSpan span, SiftScopeCubeAcc *out)
+{
+	const SiftColDef *def = &p->store->schema->cols[pred.col];
+	const int	leaf = sift_f2s_slot_phys(p, s, pred.col);
+	SiftPart   *part = sift_f2s_slot_part(p, s);
+	SiftF2Spans spans;
+	int			ns = 1;
+	const bool	coded = p->sc->mem != NULL;
+	const SiftPartDict *dict;
+	const SiftDictPredCache *dc;
+	SiftSkipReader *skip;
+	SiftSkipQuery *query;
+
+	if (leaf < 0)
+		return;
+	spans.items = spans.local;
+	spans.local[0][0] = 0;
+	spans.local[0][1] = s->ng;
+	if (s->map == NULL)
+		ns = sift_f2_granule_spans(p->rel, part, f, keys, plan, &spans, CurrentMemoryContext);
+	if (ns == 0)
+	{
+		sift_f2_spans_release(&spans);
+		return;
+	}
+	pred.col = leaf;
+	dict = coded ? sift_part_dict_load(p->rel, part, leaf, SIFT_DICT_KIND_STR) : NULL;
+	dc = dict != NULL ? sift_dict_pred_prepare(&pred, dict->n, dict->off, dict->bytes) : NULL;
+	if (dc != NULL && dc->n_matches == 0)
+	{
+		sift_f2_spans_release(&spans);
+		return;
+	}
+	skip = sift_skip_open(p->rel, part);
+	query = sift_skip_query(skip, def, &pred, dc, ps);
+	for (int j = 0; j < ns; j++)
+		for (uint32 g = spans.items[j][0]; g < spans.items[j][1]; g++)
+		{
+			const SiftZone z = sift_f2s_slot_zone(p, s, p->sc->member_leaf, g);
+
+			if (!zone_meets_span(p, s, g, &span))
+				continue;
+			if (!coded && sift_f2_zone_verdict(def, &pred, &z, sift_f2s_slot_gdir(p, s)[g].nrows, false, ps) == Z_NONE)
+				continue;
+			if (query != NULL && sift_skip_probe(p->rel, part, skip, query, g, false) == SIFT_SKIP_PRUNE)
+				continue;
+			fold_granule(p, s, g, members, ht, span, out);
+		}
+	sift_f2_spans_release(&spans);
+}
+
 void
 sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *has)
 {
 	SiftF2ScopeParts *p = arg;
 	uint16		ht[2 * BATCH_MAX] = {0};
-	const bool	coded = p->sc->mem != NULL;
+	SiftColValue vals[BATCH_MAX] = {0};
+	SiftF2Mem  *mem = p->sc->mem;
+	const SiftF2Rel f = sift_f2_store_rel(p->store);
+	SiftColPred pred = {.col = p->sc->member_leaf,.op = SIFT_COLOP_IN,.nvals = n,.vals = vals};
+	SiftF2KeySet keys;
+	SiftF2TimeWin time = {0};
+	SiftKeyPlan plan;
+	SiftPredSet ps = {.cx = CurrentMemoryContext};
+	MemoryContext cx;
 
 	SIFT_INVARIANT(n <= BATCH_MAX, "scope entity: a batch of %u members", n);
+	if (n == 0)
+		return;
+	if (mem != NULL)
+		sift_f2s_mem_hold(mem);
 	for (uint32 i = 0; i < n; i++)
 	{
 		sift_scube_init(&out[i], p->sc->shape);
 		ht[member_at(members, ht, members[i])] = (uint16) (i + 1);
+		if (mem != NULL)
+			vals[i].v.s = sift_f2s_mem_bytes(mem, members[i], &vals[i].len);
+		else
+			vals[i].v.i = members[i];
 	}
-	for (int i = 0; n > 0 && i < p->n; i++)
+	if (!span.all)
+		for (int i = 0; i < SIFT_MANIFEST_TIME_COLS; i++)
+			if (p->sc->time_leaf >= 0 && f.spec.time_cols[i] - 1 == p->sc->time_leaf)
+			{
+				time.use[i] = true;
+				time.lo[i] = span.lo == PG_INT64_MIN ? PG_INT64_MIN : span.lo / p->sc->time_unit;
+				time.hi[i] = span.hi == PG_INT64_MAX ? PG_INT64_MAX : span.hi / p->sc->time_unit;
+			}
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope member part");
+	if (sift_f2_key_set(p->rel, &f, &pred, 1, &keys))
 	{
-		SiftF2ScopeSlot *s = &p->s[i];
-
-		if (s->part_gen == 0)
-			continue;
-		for (uint32 g = 0; g < s->ng; g++)
+		sift_f2_key_plan(&f, p->store->schema->cols, &pred, 1, &keys, &plan);
+		for (int i = 0; i < p->n; i++)
 		{
-			const SiftZone z = sift_f2s_slot_zone(p, s, p->sc->member_leaf, g);
-			const uint16 *gone;
-			SiftScopeRows r = {0};
-			uint32		lo = 0,
-						hi = n,
-						ng;
+			SiftF2ScopeSlot *s = &p->s[i];
 			MemoryContext old;
 
-			if ((!coded && (z.flags & SIFT_ZONE_NONE)) || !zone_meets_span(p, s, g, &span))
+			if (s->part_gen == 0 || !sift_f2_part_overlaps(&s->d, &keys) || !sift_f2_part_meets_time(&s->d, &time))
 				continue;
-			while (!coded && lo < hi)
-			{
-				uint32		mid = lo + (hi - lo) / 2;
-
-				if (members[mid] < z.min)
-					lo = mid + 1;
-				else
-					hi = mid;
-			}
-			if (!coded && (lo == n || members[lo] > z.max))
-				continue;
-			ng = sift_f2s_granule_excl(p, s, g, &gone);
-			MemoryContextReset(p->gcx);
-			old = MemoryContextSwitchTo(p->gcx);
-			sift_f2s_decode_cols(p, s, g, NULL, 0, SIFT_F2S_NEED_ALL, &r);
+			old = MemoryContextSwitchTo(cx);
+			fold_part(p, s, &f, &keys, &plan, pred, &ps, members, ht, span, out);
 			MemoryContextSwitchTo(old);
-			for (uint32 row = 0; row < r.n; row++)
-			{
-				uint16		slot;
-
-				if (r.member_null[row] || r.member[row] < members[0] || r.member[row] > members[n - 1])
-					continue;
-				slot = ht[member_at(members, ht, r.member[row])];
-				if (slot == 0 || sift_f2s_has_row(gone, ng, row))
-					continue;
-				if (!span.all && !sift_scope_span_has(&span, r.time[row], r.time_null[row]))
-					continue;
-				sift_scube_add_row(&out[slot - 1], &r, row, NULL);
-			}
+			MemoryContextReset(cx);
 		}
 	}
+	MemoryContextDelete(cx);
+	if (mem != NULL)
+		sift_f2s_mem_release(mem);
 	for (uint32 i = 0; i < n; i++)
 	{
 		has[i] = out[i].row_count > 0;

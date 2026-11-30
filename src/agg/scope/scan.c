@@ -11,17 +11,19 @@
 #include "access/stratnum.h"
 #include "access/table.h"
 #include "catalog/pg_type_d.h"
+#include "catalog/pg_collation_d.h"
 #include "commands/explain.h"
 #include "executor/executor.h"
 #include "executor/nodeIndexscan.h"
 #include "nodes/extensible.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/array.h"
-#include "utils/datum.h"
+#include "utils/typcache.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 
 #include "agg/agg.h"
+#include "agg/datum.h"
 #include "agg/qual/qual.h"
 #include "agg/scan_src.h"
 #include "agg/scope/scope.h"
@@ -79,6 +81,18 @@ scan_begin(CustomScanState *node, EState *estate, int eflags)
 }
 
 /* The keys of the run: the one key, or the distinct elements of the array that are not NULL (none for a NULL key) */
+static int
+scope_cmp(const void *a, const void *b, void *arg)
+{
+	return DatumGetInt32(FunctionCall2Coll(arg, C_COLLATION_OID, *(const Datum *) a, *(const Datum *) b));
+}
+
+static FmgrInfo *
+scope_comparator(Oid type)
+{
+	return &lookup_type_cache(type, TYPECACHE_CMP_PROC_FINFO)->cmp_proc_finfo;
+}
+
 static Datum *
 run_keys(ScopeScanState *st, int *n)
 {
@@ -103,14 +117,16 @@ run_keys(ScopeScanState *st, int *n)
 	get_typlenbyvalalign(st->key_type, &typlen, &typbyval, &typalign);
 	deconstruct_array(DatumGetArrayTypeP(d), st->key_type, typlen, typbyval, typalign, &vals, &nulls, &m);
 	for (int i = 0; i < m; i++)
-	{
-		bool		seen = nulls[i];
-
-		for (int j = 0; j < *n && !seen; j++)
-			seen = datumIsEqual(vals[i], vals[j], typbyval, typlen);
-		if (!seen)
+		if (!nulls[i])
 			vals[(*n)++] = vals[i];
-	}
+	FmgrInfo   *cmp = scope_comparator(st->key_type);
+	int			u = 0;
+
+	qsort_arg(vals, *n, sizeof(Datum), scope_cmp, cmp);
+	for (int i = 0; i < *n; i++)
+		if (u == 0 || scope_cmp(&vals[u - 1], &vals[i], cmp) != 0)
+			vals[u++] = vals[i];
+	*n = u;
 	return vals;
 }
 
@@ -125,34 +141,65 @@ key_members(ScopeScanState *st, EState *estate, const Datum *keys, int nkeys, Si
 	if (nkeys == 0)
 		return;
 	st->ops->scope->key_members(st->heap, st->rel, st->spec->ord, estate->es_snapshot, st->key_type, keys, nkeys, att->atttypid, st->gcx, m, router);
-	sift_budget_check(m->n * (sizeof(Datum) + sizeof(uint32)), work_mem, "the members of the scope keys", "work_mem", NULL);
+	sift_budget_check((Size) m->n * (sizeof(Datum) + sizeof(uint32) + sizeof(SiftScopeMemberWeight)), work_mem, "the members of the scope keys", "work_mem", NULL);
 	for (uint32 i = 0; i < m->n; i++)
 		st->members += m->nkeys[i];
 }
 
-/* The members that have a pair with at least `pass` of the keys, as the array the scan takes as the list of the member column */
-static ArrayType *
-pass_members(ScopeScanState *st, const SiftScopeMembers *m, uint32 pass)
+static int
+weight_cmp(const void *a, const void *b, void *arg)
 {
-	const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(st->rel), st->spec->member_col - 1);
-	Datum	   *vals = palloc(Max(m->n, 1) * sizeof(Datum));
-	int			n = 0;
-
-	for (uint32 i = 0; i < m->n; i++)
-		if (m->nkeys[i] >= pass)
-			vals[n++] = m->member[i];
-	return construct_array(vals, n, att->atttypid, att->attlen, att->attbyval, att->attalign);
+	return scope_cmp(&((const SiftScopeMemberWeight *) a)->member, &((const SiftScopeMemberWeight *) b)->member, arg);
 }
 
-/* The passes of the scan: one when a fact counts once (a semi join), else as many as the most keys a member has a pair with, the pass p reading the facts of the members of at least p of them */
 static uint32
-scan_passes(const ScopeScanState *st, const SiftScopeMembers *m)
+row_weight(const SiftScopeWeights *w, const SiftVec *member, uint16 row)
 {
-	uint32		passes = Min(m->n, 1);
+	bool		isnull;
+	const Datum value = sift_agg_vec_datum(member, row, w->col.typid, 0, &isnull);
+	uint32		lo = 0, hi = w->n;
 
-	for (uint32 i = 0; i < m->n && !st->spec->once; i++)
-		passes = Max(passes, m->nkeys[i]);
-	return passes;
+	while (!isnull && lo < hi)
+	{
+		const uint32 mid = lo + (hi - lo) / 2;
+
+		if (scope_cmp(&w->entries[mid].member, &value, w->cmp) < 0)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	uint32		count = !isnull && lo < w->n && scope_cmp(&w->entries[lo].member, &value, w->cmp) == 0 ? w->entries[lo].count : 0;
+
+	if (!isnull && !w->byval && member->type != SVEC_DATUM)
+		pfree(DatumGetPointer(value));
+	return count;
+}
+
+void
+sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)
+{
+	uint32		count[SIFT_VEC_LEN];
+	SiftBatchSel active = {.n_raw = bs->n_raw};
+	uint32		max_count = 0;
+
+	for (uint16 i = 0; i < bs->n_raw; i++)
+	{
+		count[i] = (bs->mask[i >> 6] >> (i & 63) & 1) ? row_weight(w, member, i) : 0;
+		max_count = Max(max_count, count[i]);
+	}
+	for (uint32 pass = 0; pass < max_count; pass++)
+	{
+		memset(active.mask, 0, sizeof(active.mask));
+		active.n_active = 0;
+		for (uint16 i = 0; i < bs->n_raw; i++)
+			if (count[i] > pass)
+			{
+				active.mask[i >> 6] |= UINT64CONST(1) << (i & 63);
+				active.n_active++;
+			}
+		active.all_active = active.n_active == active.n_raw;
+		sift_agg_group_update(group, &active, keys, args);
+	}
 }
 
 /* The share of the granules a scan of the members of keys reads: those of the keys when the format routes it, else all of them */
@@ -169,27 +216,35 @@ routed_share(ScopeScanState *st, const struct SiftScopeRouter *router)
 }
 
 static void
-scan_members(ScopeScanState *st, EState *estate, ScanKey keys, ArrayType *members, const struct SiftScopeRouter *router)
+scan_members(ScopeScanState *st, EState *estate, ScanKey keys, const SiftScopeMembers *m)
 {
+	const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(st->rel), st->spec->member_col - 1);
+	ArrayType  *members = construct_array(m->member, m->n, att->atttypid, att->attlen, att->attbyval, att->attalign);
+	SiftScopeWeights weights = {.col = {.attno = st->spec->member_col,.typid = att->atttypid},.n = m->n,.byval = att->attbyval};
+	SiftAggSpec *spec = st->scan_spec;
+
+	if (!st->spec->once && st->members > m->n)
+	{
+		weights.cmp = scope_comparator(att->atttypid);
+		weights.entries = palloc((Size) m->n * sizeof(*weights.entries));
+		for (uint32 i = 0; i < m->n; i++)
+			weights.entries[i] = (SiftScopeMemberWeight) {m->member[i], m->nkeys[i]};
+		qsort_arg(weights.entries, m->n, sizeof(*weights.entries), weight_cmp, weights.cmp);
+		spec = palloc(sizeof(*spec));
+		*spec = *st->scan_spec;
+		spec->scope_weights = &weights;
+	}
 	keys[st->nkeys] = (ScanKeyData) {.sk_flags = SK_SEARCHARRAY,.sk_attno = st->spec->member_col,.sk_strategy = BTEqualStrategyNumber,.sk_argument = PointerGetDatum(members)};
-	st->ops->zone->scan_run(st->scan_spec, st->group, st->heap, st->rel, keys, st->nkeys + 1, estate->es_snapshot, NULL, 0, router, &st->stats, NULL, NULL, NULL);
+	st->ops->zone->scan_run(spec, st->group, st->heap, st->rel, keys, st->nkeys + 1, estate->es_snapshot, NULL, 0, st->router, &st->stats, NULL, NULL, NULL);
 }
 
 /* The price of the join, the child: the planner's for the pairs it expected, which grows with the pairs the members of the keys have */
 static Cost
-join_price(const ScopeScanState *st, const SiftScopeMembers *m)
+join_price(const ScopeScanState *st)
 {
-	double		pairs = 0;
-
-	for (uint32 i = 0; i < m->n; i++)
-		pairs += m->nkeys[i];
-	return ((Plan *) linitial(((CustomScan *) st->css.ss.ps.plan)->custom_plans))->total_cost * Max(pairs / st->pairs, 1.0);
+	return ((Plan *) linitial(((CustomScan *) st->css.ss.ps.plan)->custom_plans))->total_cost * Max(st->members / st->pairs, 1.0);
 }
 
-/*
- * The facts of the members of the keys folded into the groups: a semi join counts a fact once whichever keys its member has, a join once for each pair of its member with the keys, which is a fact
- * folded into the same groups by each pass whose members its member is among. The passes cost the plan's price of the granules the keys route to: the join runs when it costs less.
- */
 static void
 scan_run(ScopeScanState *st, EState *estate)
 {
@@ -198,7 +253,6 @@ scan_run(ScopeScanState *st, EState *estate)
 	Datum	   *scope_keys;
 	int			n;
 	SiftScopeMembers m;
-	uint32		passes;
 
 	st->started = true;
 	sift_agg_source_enter(st->rel, false, estate->es_snapshot);
@@ -211,12 +265,10 @@ scan_run(ScopeScanState *st, EState *estate)
 	st->nscope_keys = n;
 	MemoryContextSwitchTo(st->gcx);
 	key_members(st, estate, scope_keys, n, &m, &st->router);
-	passes = scan_passes(st, &m);
-	if (passes > 0 && st->open + passes * routed_share(st, st->router) * st->body + st->out > join_price(st, &m))
+	if (m.n > 0 && st->open + routed_share(st, st->router) * st->body + st->out > join_price(st))
 		st->fallback = psprintf("join is cheaper for %d key%s", n, n == 1 ? "" : "s");
-	else
-		for (uint32 p = 1; p <= passes; p++)
-			scan_members(st, estate, keys, pass_members(st, &m, p), st->router);
+	else if (m.n > 0)
+		scan_members(st, estate, keys, &m);
 	MemoryContextSwitchTo(estate->es_query_cxt);
 	sift_agg_group_finish(st->group);
 	MemoryContextSwitchTo(old);

@@ -1,6 +1,25 @@
 #ifndef SIFT_COL_SCOPE_ACCESS_H
 #define SIFT_COL_SCOPE_ACCESS_H
 
+#define SIFT_SCOPE_KEY_BLOCK		256
+
+/* SEC_SCOPE_TOPK: legacy LZ4 has a uint32 raw length, while the blocks end with a fence per key block and a final end fence. */
+#define SIFT_SEC_LZ4				(1U << 0)
+#define SIFT_SEC_TOPK_BLOCKS		(1U << 1)
+#define SIFT_SCOPE_TOPK_LZ4_MIN_PCT	10
+
+typedef struct SiftScopeTopKBlock
+{
+	uint32		raw_off;
+	uint32		stored_off;
+} SiftScopeTopKBlock;
+
+static inline bool
+sift_scope_inner_lz4(void)
+{
+	return sift_colz_available(SIFT_CC_ALG_LZ4) && !sift_colz_available(SIFT_CC_ALG_ZSTD);
+}
+
 static inline bool
 sift_scope_bytes_fit(const SiftScopeSection *s, uint64 off, uint64 len)
 {

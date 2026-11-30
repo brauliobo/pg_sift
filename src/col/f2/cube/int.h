@@ -269,6 +269,10 @@ extern void sift_bloom_add(char *bits, uint32 nblocks, int64 member);
 extern bool sift_bloom_has(const char *bits, uint32 len, int64 member);
 
 /* Writes a level-2 block into blk (the cubes of the key, then the month directory) and sets the offsets of root; the block is its own run of bytes, offsets from its start */
+extern uint32 sift_scope_topk_write(StringInfo out, uint64 start, SiftKeyRec *recs, uint32 nrecs, uint32 nrings, bool wide);
+extern bool sift_scope_topk_open_blocks(SiftScopeMeta *m);
+extern void sift_scope_topk_read_blocks(void *arg, uint64 off, uint64 len, void *dst);
+extern bool sift_scope_months_cover(const SiftScopeMonthTable *months, uint64 rows);
 extern void sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months);
 extern void sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs);
 extern uint32 sift_block_end(const SiftScopeL1Node *n);

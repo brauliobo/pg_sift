@@ -49,16 +49,6 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SCOPE_RING_RISING_PCT	80			/* an integer leaf is a ring candidate when at least this share of its granule zones start above the zone before */
 #define SIFT_SCOPE_SECTIONS_CAP		16
 
-/* SiftScopeSecEntry.flags of SEC_SCOPE_TOPK: the section is a uint32 raw length and the LZ4 block of the ring bytes, kept when it saves this share */
-#define SIFT_SEC_LZ4				(1U << 0)
-#define SIFT_SCOPE_TOPK_LZ4_MIN_PCT	10
-
-static inline bool
-sift_scope_inner_lz4(void)
-{
-	return sift_colz_available(SIFT_CC_ALG_LZ4) && !sift_colz_available(SIFT_CC_ALG_ZSTD);
-}
-
 /* SiftScopeGranRef.slice_id: a level-0 slice below SIFT_SCOPE_INLINE_SCAN; PURE_GRANULE: the key owns the whole granule; INLINE_SCAN: it owns fewer than SIFT_SCOPE_MIN_SLICE_ROWS rows, no slice is stored and a read of them decodes the rows */
 #define SIFT_SCOPE_PURE_GRANULE		UINT32_MAX
 #define SIFT_SCOPE_INLINE_SCAN		(UINT32_MAX - 1U)
@@ -111,6 +101,8 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_L2_HAS_MONTHMAP		(1U << 2)
 #define SIFT_L2_HAS_MONTHS			(1U << 3)
 #define SIFT_L2_STALE				(1U << 4)
+#define SIFT_L2_NULL_TIME_KNOWN		(1U << 6)
+#define SIFT_L2_HAS_NULL_TIME		(1U << 7)
 #define SIFT_L2_TOPK_PARTIAL		(1U << 5)
 
 #define SIFT_SCOPE_TOPK_CAP			64

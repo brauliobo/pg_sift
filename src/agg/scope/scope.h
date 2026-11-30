@@ -21,6 +21,7 @@
 #define SCOPE_COL_KEY		(-1)
 #define SCOPE_COL_MONTH		(-2)
 
+#define SCOPE_TOPK_MAX	1000
 #define SCOPE_COLS_MAX		(2 * SIFT_AGG_MAX_KEYS)
 
 typedef struct ScopeSpec
@@ -35,6 +36,7 @@ typedef struct ScopeSpec
 	bool		grouped_const;	/* GROUP BY of columns that are constants: no tuple when there is no row */
 	bool		once;			/* a semi join (IN, EXISTS): a fact counts once, not once for each pair of its member with the keys */
 	bool		by_month;		/* GROUP BY date_trunc('month', time leaf) */
+	bool		month_utc;
 	Oid			month_type;		/* timestamptz or timestamp: what date_trunc answers */
 	bool		ranged;			/* a window [lo, hi) of the time leaf, bounds on month starts, is the only other condition on the facts */
 	int			lo_strat;
@@ -55,6 +57,24 @@ typedef struct ScopeSpec
 	int			naggs;
 	SiftAggCall  *agg;
 } ScopeSpec;
+
+typedef struct SiftScopeMemberWeight
+{
+	Datum		member;
+	uint32		count;
+} SiftScopeMemberWeight;
+
+typedef struct SiftScopeWeights
+{
+	SiftAggCol	col;
+	FmgrInfo   *cmp;
+	SiftScopeMemberWeight *entries;
+	uint32		n;
+	bool		byval;
+} SiftScopeWeights;
+
+extern void sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs,
+							   SiftVec *const *keys, SiftVec *const *args);
 
 /* The statement of the scope planner: the relations it joins, the scope that answers them and the spec the plan carries */
 typedef struct ScopePlan

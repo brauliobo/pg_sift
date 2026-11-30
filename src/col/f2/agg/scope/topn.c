@@ -103,6 +103,8 @@ time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key)
 				in_months = 0;
 	bool		exact;
 
+	if (sc->nchanged == 0 && root != NULL && (root->flags & SIFT_L2_NULL_TIME_KNOWN))
+		return !(root->flags & SIFT_L2_HAS_NULL_TIME) && !sift_f2_scope_added_null_time(sc, key);
 	if (root == NULL || !sift_f2_scope_key_cube(sc, key, &q, &c, &exact))
 		return root != NULL;
 	all = c.row_count;

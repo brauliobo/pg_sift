@@ -343,6 +343,8 @@ join_key(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPla
 	rec->root.time_min = all.has_time ? all.time_min : 0;
 	rec->root.time_max = all.has_time ? all.time_max : 0;
 	rec->root.key_epoch = job->spec.meta_epoch;
+	if (job->spec.time_leaf >= 0)
+		rec->root.flags |= SIFT_L2_NULL_TIME_KNOWN | (sift_scope_months_cover(&months, all.row_count) ? 0 : SIFT_L2_HAS_NULL_TIME);
 	if (n == 1)
 	{
 		rec->root.flags |= SIFT_L2_SINGLE_L1;

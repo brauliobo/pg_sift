@@ -35,6 +35,7 @@ extern void sift_dictshm_join(void);
  * is not overwritten until the context made under parent is deleted); NULL when there is none or the table is not there.
  */
 extern SiftCDict *sift_dictshm_read(const DictKey *k, MemoryContext parent);
+extern SiftCDict *sift_dictshm_read_cached(const DictKey *k, MemoryContext parent);
 /* Keeps d for the other backends when it is big enough to be worth it; false when it is not kept */
 extern bool sift_dictshm_write(const DictKey *k, const SiftCDict *d);
 

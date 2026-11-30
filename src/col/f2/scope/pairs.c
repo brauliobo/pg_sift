@@ -35,48 +35,69 @@ typedef struct PairsCache
 	int			pins;
 } PairsCache;
 
-/* A statement reading the map holds it, so that the budget does not drop it under the read; the memory context of the read releases it, an error included */
-typedef struct PairsPin
-{
-	MemoryContextCallback cb;
-} PairsPin;
-
-static PairsCache cache;
+static PairsCache cache[4];
 static bool registered;
 
 static void
-cache_drop(void)
+cache_drop(PairsCache *slot)
 {
-	if (cache.cx != NULL)
-		MemoryContextDelete(cache.cx);
-	cache = (PairsCache) {0};
+	if (slot->cx != NULL)
+		MemoryContextDelete(slot->cx);
+	*slot = (PairsCache) {0};
+}
+
+static PairsCache *
+cache_victim(bool vacant)
+{
+	PairsCache *oldest = NULL;
+
+	for (int i = 0; i < lengthof(cache); i++)
+	{
+		PairsCache *slot = &cache[i];
+
+		if (slot->pm == NULL)
+		{
+			if (vacant)
+				return slot;
+			continue;
+		}
+		if (slot->pins == 0 && (oldest == NULL || slot->used < oldest->used))
+			oldest = slot;
+	}
+	return oldest;
 }
 
 static uint64
 cache_oldest(void)
 {
-	return cache.pm != NULL && cache.pins == 0 ? cache.used : UINT64_MAX;
+	PairsCache *slot = cache_victim(false);
+
+	return slot != NULL ? slot->used : UINT64_MAX;
 }
 
 static bool
 cache_evict_one(void)
 {
-	if (cache.pm == NULL || cache.pins > 0)
+	PairsCache *oldest = cache_victim(false);
+
+	if (oldest == NULL)
 		return false;
-	cache_drop();
+	cache_drop(oldest);
 	return true;
 }
 
 static void
 cache_evict_all(void)
 {
-	cache_evict_one();
+	for (int i = 0; i < lengthof(cache); i++)
+		if (cache[i].pins == 0)
+			cache_drop(&cache[i]);
 }
 
 static void
 pin_release(void *arg)
 {
-	cache.pins--;
+	((PairsCache *) arg)->pins--;
 }
 
 static const SiftCacheKind cache_kind = {"scope_pairs", cache_oldest, cache_evict_one, cache_evict_all};
@@ -107,24 +128,29 @@ map_bytes(const SiftScopePairMap *pm)
 }
 
 static SiftScopePairMap *
-cache_pin(MemoryContext reader)
+cache_pin(PairsCache *slot, MemoryContext reader)
 {
-	PairsPin   *pin = MemoryContextAlloc(reader, sizeof(PairsPin));
+	MemoryContextCallback *pin = MemoryContextAlloc(reader, sizeof(*pin));
 
-	cache.used = sift_cache_tick();
-	pin->cb = (MemoryContextCallback) {pin_release, NULL, NULL};
-	MemoryContextRegisterResetCallback(reader, &pin->cb);
-	cache.pins++;
+	slot->used = sift_cache_tick();
+	*pin = (MemoryContextCallback) {pin_release, slot, NULL};
+	MemoryContextRegisterResetCallback(reader, pin);
+	slot->pins++;
 	(void) sift_cache_commit();
-	return cache.pm;
+	return slot->pm;
 }
 
 SiftScopePairMap *
 sift_f2s_cached_pairs(Relation index, uint64 object_gen, MemoryContext reader)
 {
-	const bool	same = cache.pm != NULL && cache.index == RelationGetRelid(index) && cache.relnumber == index->rd_locator.relNumber && cache.gen == object_gen;
+	for (int i = 0; i < lengthof(cache); i++)
+	{
+		PairsCache *slot = &cache[i];
 
-	return same ? cache_pin(reader) : NULL;
+		if (slot->pm != NULL && slot->index == RelationGetRelid(index) && slot->relnumber == index->rd_locator.relNumber && slot->gen == object_gen)
+			return cache_pin(slot, reader);
+	}
+	return NULL;
 }
 
 /* The pairs read for reader: a read asks for them first wherever it needs them, a context it resets for each granule included */
@@ -142,26 +168,30 @@ SiftScopePairMap *
 sift_f2s_object_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, uint64 object_gen, MemoryContext reader, bool settled)
 {
 	SiftScopePairMap *loaded;
+	PairsCache *slot;
 
 	if (!registered)
 	{
 		sift_cache_register(&cache_kind);
 		registered = true;
 	}
-	if (!settled || cache.pins > 0)
+	if (!settled)
 		return load_for(heap, index, sc, snap, km, reader);
-	cache_drop();
 	loaded = load_for(heap, index, sc, snap, km, reader);
 	/* MEM[MEM-SCOPE-02]: cached pair map charged to the cache budget (room, then commit) */
 	if (sift_f2s_mem_transient(sc->mem) || !sift_cache_room(map_bytes(loaded)))
 		return loaded;
-	cache.cx = sift_cache_create_context("sift cache scope pairs");
-	cache.pm = copy_map(loaded, cache.cx);
-	cache.index = RelationGetRelid(index);
-	cache.relnumber = index->rd_locator.relNumber;
-	cache.gen = object_gen;
+	slot = cache_victim(true);
+	if (slot == NULL)
+		return loaded;
+	cache_drop(slot);
+	slot->cx = sift_cache_create_context("sift cache scope pairs");
+	slot->pm = copy_map(loaded, slot->cx);
+	slot->index = RelationGetRelid(index);
+	slot->relnumber = index->rd_locator.relNumber;
+	slot->gen = object_gen;
 	sift_spm_free(loaded);
-	return cache_pin(reader);
+	return cache_pin(slot, reader);
 }
 
 static int

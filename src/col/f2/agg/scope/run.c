@@ -16,6 +16,7 @@
 #include "access/table.h"
 #include "access/tableam.h"
 #include "commands/explain.h"
+#include "common/int.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
@@ -50,6 +51,7 @@ typedef struct ScopeState
 	SiftKeyMap *km;				/* the codes of a text, varchar or uuid key of the scope (the statement's own map), NULL for an integer key */
 	ExprState  *lo;
 	ExprState  *hi;
+	ExprState  *limit;
 	MemoryContext rcx;
 	bool		started;
 	bool		from_summary;
@@ -89,6 +91,8 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 		st->lo = ExecInitExpr(list_nth(cs->custom_exprs, st->spec->key_given), &node->ss.ps);
 	if (st->spec->hi_strat != 0)
 		st->hi = ExecInitExpr(list_nth(cs->custom_exprs, st->spec->key_given + (st->lo != NULL)), &node->ss.ps);
+	if (st->spec->topk && st->spec->limit == 0)
+		st->limit = ExecInitExpr(llast(cs->custom_exprs), &node->ss.ps);
 	if (st->spec->topk)
 		st->scan_spec = sift_agg_spec_unpack(lsecond(cs->custom_private), estate->es_param_list_info);
 }
@@ -102,11 +106,7 @@ key_value(ScopeState *st, bool *isnull)
 	return *isnull ? 0 : sift_scope_key_code(st->key_type, st->km, d);
 }
 
-/* More keys than this are the join's: each costs a cube */
-#define SCOPE_KEYS_MAX	256
-
-/* The scope keys the statement names, ascending and distinct (those of its array, the one key, or none for a NULL), in *keys; false when they are more than a read is worth */
-static bool
+static void
 key_list(ScopeState *st, int64 **keys, uint32 *nkeys)
 {
 	bool		isnull = true;
@@ -122,17 +122,15 @@ key_list(ScopeState *st, int64 **keys, uint32 *nkeys)
 	*keys = palloc(sizeof(int64));
 	*nkeys = 0;
 	if (isnull)
-		return true;
+		return;
 	if (!st->spec->key_array)
 	{
 		(*keys)[(*nkeys)++] = sift_scope_key_code(st->key_type, st->km, d);
-		return true;
+		return;
 	}
 	get_typlenbyvalalign(st->key_type, &typlen, &typbyval, &typalign);
 	deconstruct_array(DatumGetArrayTypeP(d), st->key_type, typlen, typbyval, typalign, &vals, &nulls, &n);
-	if (n > SCOPE_KEYS_MAX)
-		return false;
-	*keys = palloc(Max(n, 1) * sizeof(int64));
+	*keys = repalloc(*keys, (Size) Max(n, 1) * sizeof(int64));
 	for (int i = 0; i < n; i++)
 		if (!nulls[i])
 			(*keys)[u++] = sift_scope_key_code(st->key_type, st->km, vals[i]);
@@ -140,7 +138,6 @@ key_list(ScopeState *st, int64 **keys, uint32 *nkeys)
 	for (uint32 i = 0; i < u; i++)
 		if (*nkeys == 0 || (*keys)[*nkeys - 1] != (*keys)[i])
 			(*keys)[(*nkeys)++] = (*keys)[i];
-	return true;
 }
 
 static Datum
@@ -256,7 +253,7 @@ needs_minmax(const ScopeSpec *sp)
 }
 
 /* The window [lo, hi) of the statement and the months it touches: those it holds whole are read from the cubes, the (at most two) it cuts from the rows of the key; not more months than a cube read is worth.
- * A bound the statement does not state is open: only a statement that groups by month has one, and it reads the months the key has */
+ * An open bound reads only the months the key has. */
 typedef struct MonthWindow
 {
 	bool		ranged;
@@ -280,8 +277,7 @@ bound_micros(ScopeState *st, ExprState *e, int strat, bool upper, int64 *out)
 
 	if (isnull || (date ? DATE_NOT_FINITE(DatumGetDateADT(d)) : TIMESTAMP_NOT_FINITE(DatumGetInt64(d))))
 		return false;
-	*out = v * unit + (inclusive ? unit : 0);
-	return true;
+	return !pg_mul_s64_overflow(v, unit, out) && !pg_add_s64_overflow(*out, inclusive ? unit : 0, out);
 }
 
 static bool
@@ -297,7 +293,7 @@ month_window(ScopeState *st, MonthWindow *w)
 		w->first = sift_scope_month_of(w->lo);
 	if (st->hi != NULL)
 		w->last = w->lo < w->hi ? sift_scope_month_of(w->hi - 1) : w->first - 1;
-	return st->spec->by_month || (int64) w->last - w->first < MONTH_WINDOW_MAX;
+	return st->spec->by_month || st->hi == NULL || (int64) w->last - w->first < MONTH_WINDOW_MAX;
 }
 
 static bool
@@ -338,11 +334,33 @@ read_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 ke
 
 	if (!w->ranged)
 		return cube_at(st, sc, root, key, &q, out);
-	for (int32 m = w->first; m <= w->last; m++)
+	int32	   *months = NULL;
+	int32		last = w->last;
+	uint32		count;
+
+	if (st->hi == NULL && sc->nchanged > 0)
 	{
+		SiftScopeCubeAcc all;
+
+		if (!cube_at(st, sc, root, key, &(SiftScopeQueryNeeds) {.month = SIFT_SCOPE_NO_MONTH}, &all))
+			return false;
+		last = all.has_time ? sift_scope_month_of(all.time_max) : w->first - 1;
+		sift_scube_free(&all);
+		if ((int64) last - w->first >= MONTH_WINDOW_MAX)
+		{
+			st->inexact = true;
+			return false;
+		}
+	}
+	count = st->hi == NULL && sc->nchanged == 0 ? sift_scope_months_live(&sc->meta, root != NULL ? root : &(SiftScopeL2Root) {.scope_key = key}, &sc->entity, &months) :
+		(uint32) Max((int64) last - w->first + 1, 0);
+
+	for (uint32 i = 0; i < count; i++)
+	{
+		const int32 m = months != NULL ? months[i] : w->first + (int32) i;
 		SiftScopeCubeAcc c;
 
-		if (!window_month_cube(st, sc, root, key, q, w, m, any ? &c : out))
+		if (m < w->first || !window_month_cube(st, sc, root, key, q, w, m, any ? &c : out))
 			continue;
 		if (any)
 		{
@@ -351,6 +369,8 @@ read_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 ke
 		}
 		any = true;
 	}
+	if (months != NULL)
+		pfree(months);
 	return any;
 }
 
@@ -475,7 +495,7 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const MonthWindow *w, const int64 
 static bool
 months_exact(const ScopeState *st)
 {
-	return !st->spec->by_month || sift_scope_monthmap_tz_safe(st->spec->month_type == TIMESTAMPTZOID, zone_is_utc(session_timezone));
+	return !st->spec->by_month || st->spec->month_utc || sift_scope_monthmap_tz_safe(st->spec->month_type == TIMESTAMPTZOID, zone_is_utc(session_timezone));
 }
 
 static Datum
@@ -528,7 +548,7 @@ topk_tuples(ScopeState *st, const SiftF2ScopeCell *cells, int n, const int *leav
 static bool
 topk_read(ScopeState *st, SiftF2Scope *sc)
 {
-	const ScopeSpec *sp = st->spec;
+	ScopeSpec	sp = *st->spec;
 	const int	nk = st->scan_spec->nkeys;
 	int			leaves[SIFT_AGG_MAX_KEYS],
 				n;
@@ -536,9 +556,18 @@ topk_read(ScopeState *st, SiftF2Scope *sc)
 	const int64 key = key_value(st, &no_key);
 	SiftF2ScopeCell *cells;
 
+	if (st->limit != NULL)
+	{
+		bool		isnull;
+		const int64 limit = DatumGetInt64(ExecEvalExprSwitchContext(st->limit, st->css.ss.ps.ps_ExprContext, &isnull));
+
+		if (isnull || limit < 1 || limit > SCOPE_TOPK_MAX)
+			return false;
+		sp.limit = (int) limit;
+	}
 	for (int j = 0; j < nk; j++)
 		leaves[j] = sift_col_rel(st->rel)->first[st->scan_spec->key[j].attno];
-	return sift_agg_scope_topn(sc, sp, key, no_key, sp->tie_col > 0 ? sift_col_rel(st->rel)->first[sp->tie_col] : 0, leaves, nk, &cells, &n) && topk_tuples(st, cells, n, leaves);
+	return sift_agg_scope_topn(sc, &sp, key, no_key, sp.tie_col > 0 ? sift_col_rel(st->rel)->first[sp.tie_col] : 0, leaves, nk, &cells, &n) && topk_tuples(st, cells, n, leaves);
 }
 
 /* The summary for the statement's snapshot: of the keys it names the pairs may have been edited since; a read of every key, of months or of a window or ring answers only from pairs as they were */
@@ -570,10 +599,12 @@ scope_run(ScopeState *st, EState *estate)
 		st->fallback = "the months of the summary are those of UTC, not of the session time zone";
 	else if (!month_window(st, &w))
 		st->fallback = "the time window has a NULL or infinite bound, or spans more months than the cubes are worth";
-	else if (!key_list(st, &keys, &nkeys))
-		st->fallback = psprintf("more than %d keys", SCOPE_KEYS_MAX);
-	else if ((sc = open_summary(st, estate, keys, nkeys)) == NULL)
-		st->fallback = "the summary is not exact for the snapshot";
+	else
+	{
+		key_list(st, &keys, &nkeys);
+		if ((sc = open_summary(st, estate, keys, nkeys)) == NULL)
+			st->fallback = "the summary is not exact for the snapshot";
+	}
 	st->nkeys = st->fallback == NULL ? nkeys : -1;
 	if (sc != NULL)
 	{

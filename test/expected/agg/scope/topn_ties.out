@@ -108,11 +108,11 @@ SELECT phase, tried, ring AS answered_by_ring, bad AS mismatches FROM topn_resul
 ----------------------+-------+------------------+------------
  after delete         |    98 |               98 |          0
  clean                |    98 |               98 |          0
- inserted             |    98 |               56 |          0
+ inserted             |    98 |               98 |          0
  updated              |    98 |               98 |          0
  updated and vacuumed |    98 |               98 |          0
  vacuumed             |    98 |               98 |          0
- vacuumed again       |    98 |               56 |          0
+ vacuumed again       |    98 |               98 |          0
 (7 rows)
 
 DROP TABLE tt_ev, tt_pr, topn_result CASCADE;

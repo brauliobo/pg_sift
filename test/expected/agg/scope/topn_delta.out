@@ -87,15 +87,15 @@ INSERT INTO events SELECT 30000 + i, 1 + (i * 37) % 400, timestamptz '2026-12-01
 SELECT * FROM probe()
  n |            label            | verdict |     route     
 ---+-----------------------------+---------+---------------
- 1 | latest 20                   | same    | Join
- 2 | latest 20, an output        | same    | Join
+ 1 | latest 20                   | same    | Stored Top-N
+ 2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | Join
+ 6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | Join
+ 9 | ties, the time alone        | same    | Stored Top-N
 (9 rows)
 
 SELECT 2 AS n, 'pairs added: ids with the newest rows join the tenant' AS state
@@ -108,12 +108,12 @@ INSERT INTO tenant_scope SELECT m, 3 FROM generate_series(371, 400) m ON CONFLIC
 SELECT * FROM probe()
  n |            label            | verdict |     route     
 ---+-----------------------------+---------+---------------
- 1 | latest 20                   | same    | Join
- 2 | latest 20, an output        | same    | Join
+ 1 | latest 20                   | same    | Stored Top-N
+ 2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | Join
+ 6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
  9 | ties, the time alone        | same    | Stored Top-N
@@ -129,15 +129,15 @@ DELETE FROM tenant_scope WHERE tenant_id = 3 AND dim_a_id % 4 = 1
 SELECT * FROM probe()
  n |            label            | verdict |     route     
 ---+-----------------------------+---------+---------------
- 1 | latest 20                   | same    | Join
- 2 | latest 20, an output        | same    | Join
+ 1 | latest 20                   | same    | Stored Top-N
+ 2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | Join
+ 6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | Join
+ 9 | ties, the time alone        | same    | Stored Top-N
 (9 rows)
 
 SELECT 4 AS n, 'a member moved to another tenant' AS state
@@ -150,15 +150,15 @@ WITH d AS (DELETE FROM tenant_scope WHERE tenant_id = 3 AND dim_a_id % 9 = 2 RET
 SELECT * FROM probe()
  n |            label            | verdict |     route     
 ---+-----------------------------+---------+---------------
- 1 | latest 20                   | same    | Join
- 2 | latest 20, an output        | same    | Join
+ 1 | latest 20                   | same    | Stored Top-N
+ 2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | Join
+ 6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | Join
+ 9 | ties, the time alone        | same    | Stored Top-N
 (9 rows)
 
 SELECT 5 AS n, 'the newest facts deleted, moved in time, moved to other ids' AS state
@@ -176,10 +176,10 @@ SELECT * FROM probe()
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
- 6 | an offset                   | same    | Join
+ 6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | Join
+ 9 | ties, the time alone        | same    | Stored Top-N
 (9 rows)
 
 SELECT 6 AS n, 'promoted: the buffers are in the segments, the pairs that changed still patch' AS state
@@ -226,7 +226,7 @@ SELECT * FROM probe()
  6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
- 9 | ties, the time alone        | same    | Join
+ 9 | ties, the time alone        | same    | Stored Top-N
 (9 rows)
 
 SELECT 8 AS n, 'merged' AS state
