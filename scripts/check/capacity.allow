@@ -68,9 +68,6 @@ blocknumber-sum	src/table/f2/blob.c	BlockNumber blk = ref->ext[e].start + b;	the
 array-append	src/agg/win/datebin.c	dig[nd++] = (char) ('0' + (int) (v % 10));	v is a 128-bit magnitude of at most 39 decimal digits and dig holds 1100
 cast-after-product	src/agg/vexpr/cal.c	d[i] = (int64) (q * per - bias + shift);	q is the floor of u / per, so q * per is at most u, which fits 64 bits
 cast-after-product	src/col/f2/maint.c	v[3] = Int64GetDatum(autovacuum_vac_thresh + (int64) (autovacuum_vac_scale * Max(tab->live_tuples, 0)));	a double: the scale (a GUC of at most 100) times a tuple count, far below 2^63
-array-append	src/col/f2/key/plan.c	k->set[k->nset++] = vs[i];	at most SET_CAP values are taken (n > SET_CAP narrows by range instead) and the set holds SET_CAP
-array-append	src/col/f2/key/plan.c	kept[nk++] = k->set[i];	the kept values are some of the at most SET_CAP of the set and kept holds SET_CAP
-array-append	src/col/f2/key/plan.c	k->set[m++] = v;	the values kept are some of those of the set, which holds at most SET_CAP
 array-append	src/col/f2/proj/spec.c	name[len++] = *ps->p++;	the loop condition stops at len + 1 < sizeof(name)
 array-append	src/col/f2/proj/spec.c	name[len++] = (char) tolower((unsigned char) *ps->p++);	the loop condition stops at len + 1 < sizeof(name)
 array-append	src/col/f2/proj/spec.c	u[len++] = (char) tolower((unsigned char) *ps->p++);	the loop condition stops at len + 1 < sizeof(u)
@@ -86,7 +83,7 @@ array-append	src/col/f2/col_delta/idx.c	cols[n++] = (SiftColDeltaCol) {.attnum =
 array-append	src/col/f2/proj/spec.c	t[len++] = *ps->p++;	the loop condition stops one byte short of sizeof(t), which the terminator takes
 array-append	src/col/granule/promo_prefix.c	tmp[k++] = '0' + (char) (v % 10);	a 64-bit number has at most 20 decimal digits and tmp holds 24
 array-append	src/col/f2/point_dir.c	k.leaf[k.nleaves++] = weak[i].col;	the mask has size bits set, size runs to SIFT_POINT_MAX_COMP, and leaf holds that many
-array-append	src/col/f2/scan/rescan_cache.c	sc->leaf[sc->nleaf++] = leaf;	leaves is a mask over the columns of the schema and the schema has at most RC_MAX_LEAVES (tested before the state is made)
+array-append	src/col/f2/point_dir.c	pc->vals[pc->nvals++] = pred[0]->vals[j];	one value at most per input constant, and vals is allocated for all of them
 array-append	src/col/f2/pack.c	edits[nedits++] = (SiftManifestEdit) {.part_id = groups[g].part_id,.key_lo = mr.entries[0].key_lo,.update_parts = upd + nupd,.expect_parts = expect + nupd,.nupdate = k,	one edit for each group of the batch, which has at most SIFT_PACKED_MAX_SLOTS parts and so as many groups
 array-append	src/agg/cost/card_est.c	w = a->heap[a->nheap++] = palloc(p->nvals * sizeof(uint64)); /* check-memory: allow the values of one IN list of the query */	pred_vals runs once for each of the at most SIFT_CARD_MAX_PREDS predicates of an estimate and heap holds that many
 array-append	src/agg/group/out.c	out[o++] = '-';	out takes the sign, at most 58 digits of the 192-bit magnitude of wide_numeric (39 of a 128-bit one), the point and the NUL: 61 of its 96 (the scale is at most SIFT_COL_MAX_WIDE_SCALE, 38, so it adds no digit beyond those)

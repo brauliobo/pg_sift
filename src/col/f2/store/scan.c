@@ -645,7 +645,7 @@ partition_in_window(const SiftStoreScan *s, const SiftPartitionEntry *e, const b
 		if (!sift_store_time_may_hold(&w, true, e->time_min[k], e->time_max[k], dirty[k]) && e->l0_slab_blk == InvalidBlockNumber)
 			return false;
 	}
-	return true;
+	return sift_f2_entry_overlaps(e, &s->ks);
 }
 
 static void

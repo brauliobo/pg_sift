@@ -33,7 +33,7 @@ extern void *sift_f2_key_marks_build(const SiftRows *rows, int ng, const int *gs
 extern const SiftKeyMarks *sift_part_key_marks(Relation rel, const SiftPart *part, const SiftF2Rel *f);
 
 /* The key ranges the predicates of a scan leave (SIFT_KEY_PLAN_FULL when the key has no byte order or no predicate is on it) */
-extern void sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *preds, int npreds, const SiftF2KeySet *keys, SiftKeyPlan *plan);
+extern void sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *preds, int npreds, SiftF2KeySet *keys, SiftKeyPlan *plan);
 
 /* The sections of a part joined of parts that have them, as they are (the granules follow one another): the marks laid after each other and the statistics added; ext_flags gets what was written */
 extern void sift_f2_marks_join(Relation rel, SiftPart *const *src, int n, SiftSecInput *secs, int *nsec, uint8 *ext_flags);

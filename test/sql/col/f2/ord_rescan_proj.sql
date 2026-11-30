@@ -191,6 +191,19 @@ ROLLBACK;
 REINDEX INDEX rp_a_s_k;
 SELECT * FROM rp_a_all('after reindex', '{1,2,3}');
 
+CREATE TABLE rp_a_w AS SELECT id, k, '{}'::jsonb AS doc FROM rp_a_s;
+SELECT string_agg(format('doc.f%s int', i), ', ') AS paths FROM generate_series(1, 70) i \gset
+CREATE INDEX rp_a_w_k ON rp_a_w USING sift_col (k sift.col_int4_ops) INCLUDE (doc)
+	WITH (key_order = 'k', paths = :'paths');
+VACUUM (ANALYZE) rp_a_w;
+SET sift.backend_cache_kb = 0;
+RESET sift.backend_cache_kb;
+SELECT a.n = h.n AND a.md5 = h.md5 AS same_as_heap, a.inner_ordered
+FROM (VALUES ('SELECT o.id, w.k FROM rp_a_o o JOIN rp_a_w w ON w.k = o.k')) q(sql),
+	LATERAL rp_a_rows(q.sql, true) a, LATERAL rp_a_rows(q.sql, false) h;
+SELECT EXISTS (SELECT 1 FROM pg_backend_memory_contexts WHERE name = 'sift cache f2 rescan granule') AS wide_rescan_cached;
+DROP TABLE rp_a_w;
+
 DROP FUNCTION rp_a_buffers(text, int), rp_a_all(text, int[]), rp_a_cursor(text, text), rp_a_rows(text, bool), rp_a_plan(bool), rp_a_plan_reset();
 DROP TABLE rp_a_q, rp_a_s, rp_a_o, rp_a_d, rp_a_dp, rp_a_c, rp_a_cp, rp_a_u;
 

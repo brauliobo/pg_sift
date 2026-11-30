@@ -11,14 +11,12 @@
  *   - a conjunct that can raise an error (barrier_group >= 1: a division, a cast, a pattern, a function that is not leakproof) never changes place with any other: the free conjuncts keep to the
  *     side of it they were on, so that the errors a query raises are those of the order it was written in;
  *   - every 64th granule the conjunct furthest from the front of its group goes first, to learn its share of all the rows again (a share only seen behind others drifts);
- *   - the state is a fixed struct of at most 8 KB, private to the scan or to the worker, with no lock.
  */
 #ifndef SIFT_FILTER_ADAPT_H
 #define SIFT_FILTER_ADAPT_H
 
 #include "core/host.h"
 
-#define SIFT_AFILT_MAX			64
 #define SIFT_AFILT_WARMUP		4		/* granules before the first change of order */
 #define SIFT_AFILT_EPOCH		16		/* granules between the later ones */
 #define SIFT_AFILT_EXPLORE		64
@@ -70,27 +68,28 @@ typedef struct SiftConjunctState
 
 typedef struct SiftAdaptiveFilter
 {
-	uint16		n;
+	int			n;
 	bool		io_cold;
-	uint16		order[SIFT_AFILT_MAX];	/* the order the conjuncts are in */
-	uint16		cur[SIFT_AFILT_MAX];	/* the order of the granule being scanned: order, with the conjunct being explored first in its group */
-	uint16		seg_start[SIFT_AFILT_MAX];	/* of each position the first and the end of the group of conjuncts that may trade places with it */
-	uint16		seg_end[SIFT_AFILT_MAX];
-	uint16		explore_cursor;
+	int		   *order;	/* the order the conjuncts are in */
+	int		   *cur;	/* the order of the granule being scanned: order, with the conjunct being explored first in its group */
+	int		   *seg_start;	/* of each position the first and the end of the group of conjuncts that may trade places with it */
+	int		   *seg_end;
+	int			explore_cursor;
 	int			explore_slot;	/* -1: none */
 	uint32		granules_seen;
 	uint32		n_reorders;
 	uint32		window;			/* a bit for each of the last SIFT_AFILT_WINDOW granules: 1 where a row survived every conjunct */
-	SiftConjunctState st[SIFT_AFILT_MAX];
+	SiftConjunctState *st;
 } SiftAdaptiveFilter;
 
-StaticAssertDecl(sizeof(SiftAdaptiveFilter) <= 8192, "SiftAdaptiveFilter must stay within 8 KB");
 
-/* n conjuncts (at most SIFT_AFILT_MAX) in the order of the query; they are ranked by their priors, within the groups the barriers leave */
+/* n conjuncts in the order of the query; they are ranked by their priors, within the groups the barriers leave */
 extern void sift_afilt_init(SiftAdaptiveFilter *af, const SiftConjunctInit *init, int n, bool io_cold);
 
+extern void sift_afilt_reset(SiftAdaptiveFilter *af, const SiftConjunctInit *init, bool io_cold);
+
 /* The order to test the conjuncts of the next granule in */
-extern const uint16 *sift_afilt_order(const SiftAdaptiveFilter *af);
+extern const int *sift_afilt_order(const SiftAdaptiveFilter *af);
 
 /* Whether the time of the conjuncts of the granule about to be scanned should be read: the first granules and then every SIFT_AFILT_SAMPLE-th, so that the clock costs under 0.1% */
 extern bool sift_afilt_sample_cpu(const SiftAdaptiveFilter *af);
@@ -108,6 +107,6 @@ extern void sift_afilt_granule_done(SiftAdaptiveFilter *af, bool survived);
 extern bool sift_afilt_dense(const SiftAdaptiveFilter *af);
 
 /* The rank of the conjunct in position pos of the order: what it costs for each row it removes, with the read charged when no conjunct before it reads its column */
-extern double sift_afilt_rank(const SiftAdaptiveFilter *af, const uint16 *order, int pos);
+extern double sift_afilt_rank(const SiftAdaptiveFilter *af, const int *order, int pos);
 
 #endif							/* SIFT_FILTER_ADAPT_H */

@@ -16,6 +16,7 @@
 #include "col/f2/proj/proj.h"
 #include "col/f2/store/store.h"
 #include "col/f2/del/pend.h"
+#include "col/f2/vacuum/vm.h"
 
 typedef struct SiftAggProjHost
 {
@@ -43,8 +44,7 @@ typedef struct SiftAggBaseParts
 	int			n;
 	int		   *seg_start;		/* nseg + 1 entries: the first part of each partition */
 	const SiftPendDelIndex **seg_pdel;	/* of each partition: NULL when the snapshot sees no pending delete in it */
-	BlockNumber *dirty_blk;		/* the not all-visible blocks of every part, one part after the other */
-	uint32	   *dirty_off;		/* n + 1 entries */
+	SiftVmDirtySet dirty;
 	int			nseg;
 } SiftAggBaseParts;
 

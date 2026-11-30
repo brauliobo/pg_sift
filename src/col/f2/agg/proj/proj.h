@@ -108,7 +108,6 @@ typedef struct SiftAggSortUse
 	int			in_key_idx;		/* that column's place in the sort order */
 } SiftAggSortUse;
 
-#define SIFT_PROJ_IN_SEEK_MAX	64
 
 /* Every predicate of the spec's WHERE is implied by a predicate of the query: the projection holds every row the query needs */
 extern bool sift_agg_proj_where_covers(const SiftProjSpec *p, const SiftAggProjQuery *q);

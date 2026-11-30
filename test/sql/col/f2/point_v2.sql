@@ -72,6 +72,11 @@ SELECT n, q, g.parity, g.by_directory FROM (VALUES
 	(21, format('SELECT id FROM pt WHERE ord = %s OR t = %L', :o1, :'t1')),
 	(22, format('SELECT count(*), sum(id), max(ord) FROM pt WHERE ord IN (%s, %s)', :o2, :o3))
 ) v(n, q), granules('pt_i', v.q) g ORDER BY n;
+SELECT kind, g.parity, g.by_directory
+FROM (VALUES
+	('integer', format('SELECT id FROM pt WHERE ord = ANY (%L::bigint[])', ARRAY[:o1, :o2, :o3] || ARRAY(SELECT -i FROM generate_series(1, 80) i))),
+	('text', format('SELECT id FROM pt WHERE t = ANY (%L::text[])', ARRAY[:'t1', :'t2'] || ARRAY(SELECT 'absent-' || i FROM generate_series(1, 80) i)))
+) v(kind, q), LATERAL granules('pt_i', v.q) g ORDER BY kind;
 -- A lookup of one value reads fewer granules than the index has
 SELECT n, (granules('pt_i', q)).fewer FROM (VALUES (1, format('SELECT id FROM pt WHERE ord = %s', :o1)), (2, format('SELECT id FROM pt WHERE t = %L', :'t1')),
 	(3, 'SELECT id FROM pt WHERE tenant = 17 AND seq = 100'), (4, 'SELECT id FROM pt WHERE ord = 1000002')) v(n, q) ORDER BY n;

@@ -46,7 +46,7 @@ static ExecutorStart_hook_type prev_executor_start;
 static bool
 key_pruning(const SiftTblF2Prune *p, const SiftPartitionEntry *e, const SiftPartDesc *d)
 {
-	return p != NULL && p->keys.n_in_vals > 0 && (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 && !sift_f2_slab_desc(d);
+	return p != NULL && (p->plan.state == SIFT_KEY_PLAN_RANGES || p->keys.n_in_vals > 0) && (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 && !sift_f2_slab_desc(d);
 }
 
 bool
@@ -116,17 +116,8 @@ plan_keys(Relation rel, SiftTblF2Prune *p)
 	SiftF2Store *store = sift_f2_store_open(rel);
 
 	p->f = sift_f2_store_rel(store);
-	for (int i = 0; p->f.nkey > 0 && i < p->npreds; i++)
-	{
-		const SiftColPred *pred = &p->preds[i];
-
-		if (pred->col == p->f.key_cols[0] && pred->op == SIFT_COLOP_IN && pred->nvals > SIFT_F2_MAX_RANGES)
-		{
-			if (sift_f2_key_set(rel, &p->f, p->preds, p->npreds, &p->keys) && p->keys.n_in_vals > 0)
-				sift_f2_key_plan(&p->f, store->schema->cols, p->preds, p->npreds, &p->keys, &p->plan);
-			return;
-		}
-	}
+	if (sift_f2_key_set(rel, &p->f, p->preds, p->npreds, &p->keys))
+		sift_f2_key_plan(&p->f, store->schema->cols, p->preds, p->npreds, &p->keys, &p->plan);
 }
 
 /* The predicates of the quals of the scan the store decides, in the statement's memory; NULL when none */

@@ -48,7 +48,6 @@ typedef struct SiftLfResult
 {
 	SiftLfMode	mode;
 	uint32		n_active;
-	uint64		undecided;		/* the slots of the conjuncts the stored form could not test: the rows still need them (a decoded test) */
 	uint64		filter_bytes;	/* what the conjuncts read */
 	bool		dense_read;		/* the granule was read whole */
 } SiftLfResult;
@@ -72,7 +71,6 @@ typedef struct SiftLazyFilter
 	SiftAdaptiveFilter af;
 	const SiftLfOps *ops;
 	void	   *ctx;
-	int			col[SIFT_AFILT_MAX];
 	SiftLfStats stats;
 } SiftLazyFilter;
 

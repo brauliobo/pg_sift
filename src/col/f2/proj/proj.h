@@ -297,7 +297,6 @@ typedef enum SiftProjHostVis
 	SPV_SORT_INS_SETTLED		/* a sift_col SORT part: the inserters are settled; the heap decides every output row */
 } SiftProjHostVis;
 
-#define SIFT_PROJ_MAX_DIRTY_VM_BLKS		64			/* heap blocks of a part that may be not all-visible for an AGG overlay */
 #define SIFT_PROJ_OVERLAY_DEAD_DENOM	16			/* the dead rows of a part an overlay meets: at most 1/16 of its rows */
 #define SIFT_PROJ_SORT_DV_OVERLAY_MAX	4096		/* the dead addresses a SORT overlay of one part holds */
 
@@ -399,6 +398,9 @@ extern void sift_proj_scan_granule(Relation rel, const struct SiftPart *part, ui
 /* The same rows one at a time (f2_proj_scan.c): the row in hand is valid until the next call */
 typedef struct SiftProjCursor SiftProjCursor;
 
+typedef struct SiftProjRead SiftProjRead;
+extern SiftProjRead *sift_proj_read_open(Relation rel, const SiftPartDesc *d, uint32 part_id);
+extern SiftProjCursor *sift_proj_cursor_on(SiftProjRead *read, const SiftPartSpec *spec, bool dead_only);
 extern SiftProjCursor *sift_proj_cursor_open(Relation rel, const SiftPartDesc *d, uint32 part_id, const SiftPartSpec *spec, bool dead_only);
 extern bool sift_proj_cursor_next(SiftProjCursor *c, const SiftRowBuf **rows, int *r);
 extern void sift_proj_cursor_close(SiftProjCursor *c);

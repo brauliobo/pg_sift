@@ -43,7 +43,7 @@ struct SiftSkipQuery
 	uint32 nivals;
 	uint64		tri[MAX_TRIGRAMS];
 	uint32		ntri;
-	SiftDictPredCache *dict;
+	const SiftDictPredCache *dict;
 };
 
 SiftSkipReader *
@@ -124,7 +124,7 @@ trigram_applies(const SiftColDef *def, const SiftColPred *p)
 }
 
 SiftSkipQuery *
-sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPred *p, const SiftPartDict *dict, SiftPredSet *ps)
+sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPred *p, const SiftDictPredCache *dict, SiftPredSet *ps)
 {
 	SiftSkipQuery *q;
 	bool		any = false;
@@ -160,11 +160,11 @@ sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPre
 	{
 		const SiftColValue *v = &p->vals[0];
 
-		if (dict != NULL && p->op != SIFT_COLOP_ICONTAINS && !SIFT_COLOP_IS_EXT(p->op) && !sift_f2_undecided(def, p))
+		if (dict != NULL && (p->op <= SIFT_COLOP_NOTIN || p->op == SIFT_COLOP_IPREFIX || p->op == SIFT_COLOP_IEQ || (SIFT_COLOP_SCANS(p->op) && !SIFT_COLOP_IS_EXT(p->op)) || p->op == SIFT_COLOP_PREFIX) && !sift_f2_undecided(def, p))
 		{
 			q->ent[SIFT_SKIP_DICT_BITSET] = find_entry(r, p->col, SIFT_SKIP_DICT_BITSET);
 			if (q->ent[SIFT_SKIP_DICT_BITSET] >= 0)
-				q->dict = sift_dict_pred_prepare(p, dict->n, dict->off, dict->bytes);
+				q->dict = dict;
 		}
 		if (point && !sift_f2_undecided(def, p))
 		{
@@ -381,8 +381,16 @@ judge(const SiftSkipQuery *q, const SiftSkipColDesc *d, const uint8 *pay, uint32
 				for (uint32 i = 0; i < d->param; i++)
 				{
 					memcpy(&w, pay + (uint64) i * 8, 8);
-					any |= w & (i < q->dict->nwords64 ? q->dict->bits[i] : 0);
-					rest |= w & ~(i < q->dict->nwords64 ? q->dict->bits[i] : 0);
+					if (i < q->dict->nwords64)
+					{
+						const uint64 yes = q->dict->bits[i];
+						const uint64 maybe = q->dict->maybe_bits != NULL ? q->dict->maybe_bits[i] : 0;
+
+						any |= w & (yes | maybe);
+						rest |= w & ~yes;
+					}
+					else
+						rest |= w;
 				}
 				return any == 0 ? SIFT_SKIP_PRUNE : (rest == 0 && no_nulls ? SIFT_SKIP_ALL_MATCH : SIFT_SKIP_MAY_MATCH);
 			}

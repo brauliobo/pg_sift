@@ -203,8 +203,8 @@ SELECT sift._test_f2_dump('t_idx', 1, NULL, :gen4, 70000, 2000000, 0);
 SELECT part_gen > 0 AS ok, level, nrows, key_lo, key_hi, has_xid FROM sift._test_f2_parts('t_idx', 1, NULL) ORDER BY key_lo;
 SELECT sift._test_f2_check('t_idx');
 
--- The time strides of 1 to 4 granules (an even and an odd count) read back exactly
-SELECT n, sift._test_f2_tstride('t_idx', n * 8192 - (n % 3) * 100) FROM generate_series(1, 4) n;
+-- The time strides read back exactly across a range of part sizes.
+SELECT n, sift._test_f2_tstride('t_idx', n * 8192 - (n % 3) * 100) FROM unnest(ARRAY[1, 2, 3, 4, 7]) n;
 
 DROP TABLE t;
 RESET ALL;
@@ -601,6 +601,40 @@ SELECT compressed, late_skipped FROM scan_stats();
 -- A predicate no string of the dictionary of the part passes rules out the part, and a part with rows left reads their other columns only
 SELECT parity, part_pruned, compressed FROM run('SELECT id FROM cp WHERE s_low = ''absent''');
 SELECT parity, late_skipped, compressed FROM run('SELECT id FROM cp WHERE s_low = ''g3'' AND f_for = 100501');
+
+-- More than 64 conjuncts can run on one granule's stored values.
+DO $$
+BEGIN
+	PERFORM sift._test_f2_scan_counters(true);
+	IF f2_same(format('SELECT id FROM cp WHERE id <= 8192 AND %s',
+		(SELECT string_agg(format('f_for <> %s', 100000 + i), ' AND ') FROM generate_series(100, 164) i))) <> 'same'
+		OR (sift._test_f2_scan_counters(true))[9] < 65 THEN
+		RAISE EXCEPTION 'wide filter failed';
+	END IF;
+END $$;
+
+SET max_parallel_maintenance_workers = 0;
+CREATE TABLE ci_skip (id int, label text COLLATE "C", pad bytea, body text);
+INSERT INTO ci_skip SELECT i, CASE WHEN i <= 8192 THEN 'Hi' ELSE 'other-' || (i % 8) END, decode(md5(i::text), 'hex'),
+	CASE WHEN i % 2 = 0 THEN 'common' ELSE 'other' END FROM generate_series(1, 32768) i;
+CREATE INDEX ci_skip_i ON ci_skip USING sift_col (id, label, pad) WITH (key_order = 'id');
+CREATE INDEX ci_skip_text ON ci_skip USING sift (body);
+VACUUM (ANALYZE) ci_skip;
+DO $$
+DECLARE pat text; n bigint;
+BEGIN
+	SET LOCAL effective_cache_size = '8kB';
+	SET LOCAL max_parallel_workers_per_gather = 0;
+	FOREACH pat IN ARRAY ARRAY['label ILIKE ''%hi%''', 'lower(label) LIKE ''hi%''', 'lower(label) = ''hi'''] LOOP
+		PERFORM sift._test_f2_scan_counters(true);
+		EXECUTE 'SELECT count(*) FROM ci_skip WHERE id <= 26000 AND body @@> ''common'' AND ' || pat INTO n;
+		IF n <> 4096 OR (sift._test_f2_scan_counters(true))[7] = 0 THEN
+			RAISE EXCEPTION 'dictionary skip failed for %', pat;
+		END IF;
+	END LOOP;
+END $$;
+RESET max_parallel_maintenance_workers;
+DROP TABLE ci_skip;
 
 -- High cardinality: a point, an IN list and a substring that the zones cannot rule out are ruled out granule by granule by the summaries kept for each granule (within a hundredth of the
 -- bytes of the part: the rows here are wide); the answers are the heap's

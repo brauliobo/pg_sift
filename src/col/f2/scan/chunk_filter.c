@@ -36,25 +36,33 @@ gf_load(GranuleFilter *gf, const int *chunks, int n)
 static uint64
 gf_load_cols(void *ctx, uint32 g, const int *cols, int ncols)
 {
-	int			chunks[SIFT_AFILT_MAX];
+	int			chunk,
+			   *chunks = ncols == 1 ? &chunk : palloc(Max(ncols, 1) * sizeof(int));
+	uint64		bytes;
 
 	for (int i = 0; i < ncols; i++)
 		chunks[i] = cols[i] + 1;
-	return gf_load(ctx, chunks, ncols);
+	bytes = gf_load(ctx, chunks, ncols);
+	if (chunks != &chunk)
+		pfree(chunks);
+	return bytes;
 }
 
 static uint64
 gf_load_whole(void *ctx, uint32 g)
 {
 	GranuleFilter *gf = ctx;
-	int			want[SIFT_AFILT_MAX + 1],
-				nw = 0;
+	int		   *want = palloc((gf->s->lf.af.n + 1) * sizeof(int));
+	int			nw = 0;
+	uint64		bytes;
 
 	want[nw++] = SIFT_COL_TID_IDX;
 	for (int k = 0; k < gf->s->lf.af.n; k++)
 		if (!gf->decided[k])
 			want[nw++] = gf->s->preds[k].col + 1;
-	return gf_load(gf, want, nw);
+	bytes = gf_load(gf, want, nw);
+	pfree(want);
+	return bytes;
 }
 
 static bool

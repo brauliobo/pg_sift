@@ -248,16 +248,56 @@ part_meets_list(const SiftPartDesc *d, const SiftF2KeySet *ks)
 	return memcmp(key, d->key_hi, SIFT_BOUND_BYTES) <= 0;
 }
 
+static void
+key_bound_image(const uint8 *image, const SiftF2KeySet *ks, bool upper, uint8 *out)
+{
+	SiftBound	bound;
+	uint32		len = 0;
+
+	if (sift_bound_unpack(image, &bound))
+		for (int k = 0; k < Min(bound.ncomp, ks->nbound_keys); k++)
+		{
+			SiftKeyVal	v = {0};
+			SiftKeyCol	c = {.kind = SIFT_KK_INT8,.flags = ks->bound_flags[k]};
+
+			v.isnull = sift_bound_comp(&bound, k, &v.i) == SIFT_COMP_NULL;
+			if (c.flags & SIFT_KEYCOL_DESC)
+				v.i = ~v.i;
+			len += sift_key_enc_val(&c, &v, out + len, SIFT_KEY_BYTES_MAX - len, NULL);
+		}
+	memset(out + len, upper ? 0xff : 0, SIFT_KEY_BYTES_MAX - len);
+}
+
+static bool
+key_bounds_overlap(const uint8 *lo, const uint8 *hi, const SiftF2KeySet *ks)
+{
+	uint8		first[SIFT_KEY_BYTES_MAX],
+				last[SIFT_KEY_BYTES_MAX];
+
+	if (ks->bound_plan == NULL)
+		return true;
+	key_bound_image(lo, ks, false, first);
+	key_bound_image(hi, ks, true, last);
+	return sift_key_plan_overlaps(ks->bound_plan, first, last, SIFT_KEY_BYTES_MAX);
+}
+
+bool
+sift_f2_entry_overlaps(const SiftPartitionEntry *e, const SiftF2KeySet *ks)
+{
+	return sift_manifest_overlaps(e->key_lo, e->key_hi, ks->hull.has_lo ? ks->hull.lo : NULL, ks->hull.has_hi ? ks->hull.hi : NULL) &&
+		(ks->trusted_gen != 0 || key_bounds_overlap(e->key_lo, e->key_hi, ks));
+}
+
 bool
 sift_f2_part_overlaps(const SiftPartDesc *d, const SiftF2KeySet *ks)
 {
 	if (d->part_gen < ks->trusted_gen)
 		return true;
 	if (ks->n_in_vals > 0)
-		return part_meets_list(d, ks);
+		return part_meets_list(d, ks) && key_bounds_overlap(d->key_lo, d->key_hi, ks);
 	for (int i = 0; i < ks->n; i++)
 		if (key_range_meets(d, &ks->range[i]))
-			return true;
+			return key_bounds_overlap(d->key_lo, d->key_hi, ks);
 	return false;
 }
 
@@ -377,11 +417,11 @@ sift_f2_granule_spans(Relation rel, const SiftPart *part, const SiftF2Rel *f, co
 	const SiftKeyMarks *km = in_key && plan->state == SIFT_KEY_PLAN_RANGES ? sift_part_key_marks(rel, part, f) : NULL;
 	uint32		ng = part->hdr.ngranules;
 	uint32		(*spans)[2] = out->local;
-	uint32		cap = ng / 2 + ng % 2;
+	uint32		cap = km != NULL ? sift_key_span_capacity(plan, ng) : ks->n_in_vals > 0 ? ng / 2 + ng % 2 : 0;
 	int			n = 0;
 
 	/* check-memory: allow at most one disjoint span per two granules */
-	if (in_key && ks->n_in_vals > 0 && cap > SIFT_F2_MAX_RANGES)
+	if (in_key && cap > SIFT_F2_MAX_RANGES)
 		spans = MemoryContextAlloc(cx, cap * sizeof(*spans));
 	out->items = spans;
 	if (plan->state == SIFT_KEY_PLAN_EMPTY || ng == 0)

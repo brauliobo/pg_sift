@@ -40,30 +40,16 @@ sift_lf_init(SiftLazyFilter *lf, const SiftLfOps *ops, void *ctx, const SiftConj
 {
 	*lf = (SiftLazyFilter) {.ops = ops,.ctx = ctx};
 	sift_afilt_init(&lf->af, init, n, io_cold);
-	for (int i = 0; i < lf->af.n; i++)
-		lf->col[i] = init[i].col;
-}
-
-/* Whether the column was read already in this granule by a conjunct before it: the columns read so far are kept in a short list */
-static bool
-column_loaded(const int *loaded, int nloaded, int col)
-{
-	for (int i = 0; i < nloaded; i++)
-		if (loaded[i] == col)
-			return true;
-	return false;
 }
 
 SiftLfResult
 sift_lf_granule(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active)
 {
 	SiftLfResult r = {0};
-	const uint16 *order = sift_afilt_order(&lf->af);
+	const int *order = sift_afilt_order(&lf->af);
 	bool		dense = sift_afilt_dense(&lf->af) && lf->ops->load_whole != NULL,
 				timed = sift_afilt_sample_cpu(&lf->af) && lf->ops->now_ns != NULL;
 	uint32		live = sift_lf_count(active, nrows);
-	int			loaded[SIFT_AFILT_MAX],
-				nloaded = 0;
 
 	if (dense && live > 0)
 	{
@@ -87,19 +73,15 @@ sift_lf_granule(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active)
 			lf->stats.conjunct_skips++;
 			continue;
 		}
-		if (!dense && !column_loaded(loaded, nloaded, lf->col[slot]))
+		if (!dense)
 		{
-			io = (uint32) lf->ops->load(lf->ctx, g, &lf->col[slot], 1);
-			loaded[nloaded++] = lf->col[slot];
+			io = (uint32) lf->ops->load(lf->ctx, g, &lf->af.st[slot].col, 1);
 			r.filter_bytes += io;
 		}
 		if (timed)
 			t0 = lf->ops->now_ns(lf->ctx);
 		if (!lf->ops->eval(lf->ctx, g, slot, nrows, active))
-		{
-			r.undecided |= UINT64CONST(1) << slot;
 			continue;
-		}
 		t1 = timed ? lf->ops->now_ns(lf->ctx) - t0 : 0.0;
 		live = sift_lf_count(active, nrows);
 		sift_afilt_record(&lf->af, slot, before, live, t1, io, nrows);

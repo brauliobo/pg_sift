@@ -31,7 +31,7 @@
 #define SIFT_POINT_MIN_ROWS		16384
 #define SIFT_POINT_SAMPLE		4096
 #define SIFT_POINT_LOAD			8		/* entries of a bucket, on average */
-#define SIFT_POINT_MAX_VALUES	64
+#define SIFT_POINT_MAX_VALUES	4096
 #define SIFT_POINT_ROW_BITS		13
 #define SIFT_POINT_MAX_PCT		25		/* the section is at most this share of the bytes of the granules of its part: a narrow part is not made twice as large for lookups it serves quickly anyway */
 
@@ -133,6 +133,8 @@ typedef struct SiftPointCands
 	uint32		n;
 	uint32	   *ref;
 	const SiftColPred *pred;	/* the predicate they are for: of a key of several columns, that of the first, and the others are tested on the rows it leaves */
+	SiftColValue *vals;
+	int			nvals;
 	int			pred_idx;		/* and its place among the predicates of the scan */
 	bool		str;			/* its column holds strings, not integers */
 } SiftPointCands;

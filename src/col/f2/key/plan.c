@@ -6,14 +6,11 @@
 #include "col/f2/key/plan.h"
 #include "core/cmp.h"
 
-#define SET_CAP			SIFT_KEY_PLAN_MAX_RANGES
-
 /* What the predicates say of one key column */
 typedef struct ColCon
 {
-	const SiftKeyVal *set[SET_CAP];
+	const SiftKeyVal **set;
 	int			nset;
-	bool		has_set;
 	const SiftKeyVal *lo;
 	const SiftKeyVal *hi;
 	bool		lo_incl;
@@ -98,67 +95,45 @@ tighten_hi(const SiftKeyCol *c, ColCon *k, const SiftKeyVal *v, bool incl)
 }
 
 static int
-set_find(const SiftKeyCol *c, const ColCon *k, const SiftKeyVal *v)
+set_cmp(const void *a, const void *b, void *arg)
 {
-	for (int i = 0; i < k->nset; i++)
-		if (sift_key_val_cmp(c, k->set[i], v) == 0)
-			return i;
-	return -1;
+	return sift_key_val_cmp(arg, *(const SiftKeyVal *const *) a, *(const SiftKeyVal *const *) b);
 }
 
-/* An equality or a short IN list: the values are the set, or those of the set that are in it too; a longer list is the range between its least and greatest value */
 static void
 add_set(const SiftKeyCol *c, ColCon *k, const SiftKeyVal *vals, int n)
 {
-	const SiftKeyVal *vs[SET_CAP];
-	int			m = 0;
-	const SiftKeyVal *least = NULL,
-			   *most = NULL;
+	const SiftKeyVal **vs = palloc(Max(n, 1) * sizeof(*vs));
+	SiftKeyCol	col = *c;
+	int			m = 0,
+				kept = 0;
 
 	for (int i = 0; i < n; i++)
-	{
-		if (vals[i].isnull)
-			continue;
-		if (least == NULL || sift_key_val_cmp(c, &vals[i], least) < 0)
-			least = &vals[i];
-		if (most == NULL || sift_key_val_cmp(c, &vals[i], most) > 0)
-			most = &vals[i];
-		if (m < SET_CAP)
+		if (!vals[i].isnull)
 			vs[m++] = &vals[i];
-	}
-	if (least == NULL)
+	qsort_arg(vs, m, sizeof(*vs), set_cmp, &col);
+	if (k->set == NULL)
 	{
-		k->empty = true;
-		return;
-	}
-	if (n > SET_CAP)
-	{
-		tighten_lo(c, k, least, true);
-		tighten_hi(c, k, most, true);
-		return;
-	}
-	if (!k->has_set)
-	{
+		k->set = vs;
 		for (int i = 0; i < m; i++)
-			if (set_find(c, k, vs[i]) < 0)
-				k->set[k->nset++] = vs[i];
-		k->has_set = true;
+			if (kept == 0 || sift_key_val_cmp(c, vs[kept - 1], vs[i]) != 0)
+				vs[kept++] = vs[i];
 	}
 	else
 	{
-		const SiftKeyVal *kept[SET_CAP];
-		int			nk = 0;
+		int			j = 0;
 
-		for (int i = 0; i < k->nset; i++)
-			for (int j = 0; j < m; j++)
-				if (sift_key_val_cmp(c, k->set[i], vs[j]) == 0)
-				{
-					kept[nk++] = k->set[i];
-					break;
-				}
-		memcpy(k->set, kept, nk * sizeof(kept[0]));
-		k->nset = nk;
+		for (int i = 0; i < k->nset && j < m; i++)
+		{
+			while (j < m && sift_key_val_cmp(c, vs[j], k->set[i]) < 0)
+				j++;
+			if (j < m && sift_key_val_cmp(c, vs[j], k->set[i]) == 0)
+				k->set[kept++] = k->set[i];
+		}
+		pfree(vs);
 	}
+	k->nset = kept;
+	k->empty |= kept == 0;
 }
 
 static void
@@ -222,7 +197,7 @@ starts_with(const SiftKeyVal *v, const SiftKeyVal *pfx)
 static void
 settle(const SiftKeyCol *c, ColCon *k)
 {
-	if (k->is_null && (k->has_set || k->lo != NULL || k->hi != NULL || k->not_null || k->pfx != NULL))
+	if (k->is_null && (k->set != NULL || k->lo != NULL || k->hi != NULL || k->not_null || k->pfx != NULL))
 		k->empty = true;
 	if (k->lo != NULL && k->hi != NULL)
 	{
@@ -231,7 +206,7 @@ settle(const SiftKeyCol *c, ColCon *k)
 		if (r > 0 || (r == 0 && !(k->lo_incl && k->hi_incl)))
 			k->empty = true;
 	}
-	if (k->has_set)
+	if (k->set != NULL)
 	{
 		int			m = 0;
 
@@ -247,14 +222,6 @@ settle(const SiftKeyCol *c, ColCon *k)
 		k->nset = m;
 		if (m == 0)
 			k->empty = true;
-		for (int i = 1; i < m; i++)
-			for (int j = i; j > 0 && sift_key_val_cmp(c, k->set[j], k->set[j - 1]) < 0; j--)
-			{
-				const SiftKeyVal *t = k->set[j];
-
-				k->set[j] = k->set[j - 1];
-				k->set[j - 1] = t;
-			}
 	}
 	else if (k->pfx != NULL && (k->lo != NULL || k->hi != NULL))
 	{
@@ -265,15 +232,35 @@ settle(const SiftKeyCol *c, ColCon *k)
 
 /* ---- the ranges ---- */
 
-typedef struct Point
+static SiftMarkRange *
+plan_ranges(SiftKeyPlan *plan)
 {
-	Bound		p;
-} Point;
+	return plan->extra != NULL ? plan->extra : plan->range;
+}
+
+static const SiftMarkRange *
+plan_range(const SiftKeyPlan *plan, int i)
+{
+	return plan->extra != NULL ? &plan->extra[i] : &plan->range[i];
+}
 
 static void
 emit(const SiftKeySpec *s, SiftKeyPlan *plan, const Bound *lo, const Bound *hi)
 {
-	SiftMarkRange *r = &plan->range[plan->n];
+	SiftMarkRange *r;
+
+	if (plan->n >= SIFT_KEY_PLAN_MAX_RANGES && plan->n == (plan->extra == NULL ? SIFT_KEY_PLAN_MAX_RANGES : plan->cap))
+	{
+		plan->cap = plan->n * 2;
+		if (plan->extra == NULL)
+		{
+			plan->extra = palloc((Size) plan->cap * sizeof(*r));
+			memcpy(plan->extra, plan->range, sizeof(plan->range));
+		}
+		else
+			plan->extra = repalloc(plan->extra, (Size) plan->cap * sizeof(*r));
+	}
+	r = &plan_ranges(plan)[plan->n];
 
 	memset(r, 0, sizeof(*r));
 	if (lo != NULL)
@@ -306,21 +293,21 @@ emit_prefix(const SiftKeySpec *s, SiftKeyPlan *plan, const Bound *p)
 
 /* The keys of the points followed by a value of column col in [lo, hi] (as the column orders its values: a descending column holds them the other way round in bytes) */
 static void
-emit_range(const SiftKeySpec *s, SiftKeyPlan *plan, const Point *pt, int col, const ColCon *k)
+emit_range(const SiftKeySpec *s, SiftKeyPlan *plan, const Bound *prefix, int col, const ColCon *k)
 {
 	const SiftKeyCol *c = &s->cols[col];
 	bool		desc = (c->flags & SIFT_KEYCOL_DESC) != 0;
-	Bound		lo = pt->p,
-				hi = pt->p;
+	Bound		lo = *prefix,
+				hi = *prefix;
 	bool		have_hi = true;
 	const SiftKeyVal *vlow = desc ? k->hi : k->lo,
 			   *vhigh = desc ? k->lo : k->hi;
 	bool		low_incl = desc ? k->hi_incl : k->lo_incl,
 				high_incl = desc ? k->lo_incl : k->hi_incl;
 
-	if (pt->p.trunc)
+	if (prefix->trunc)
 	{
-		emit(s, plan, &pt->p, &pt->p);
+		emit(s, plan, prefix, prefix);
 		return;
 	}
 	if (k->pfx != NULL)
@@ -365,26 +352,43 @@ mark_range_cmp(const void *a, const void *b)
 	return r;
 }
 
+static void
+order_ranges(SiftKeyPlan *plan)
+{
+	SiftMarkRange *ranges = plan_ranges(plan);
+	int			n = 0;
+
+	qsort(ranges, plan->n, sizeof(*ranges), mark_range_cmp);
+	for (int i = 0; i < plan->n; i++)
+	{
+		const SiftMarkRange *cur = &ranges[i];
+		SiftMarkRange *prev = n > 0 ? &ranges[n - 1] : NULL;
+		int			end_cmp;
+
+		if (prev == NULL || (prev->has_hi && cur->has_lo && memcmp(prev->hi, cur->lo, SIFT_KEY_BYTES_MAX) < 0))
+		{
+			ranges[n++] = *cur;
+			continue;
+		}
+		if (!prev->has_hi)
+			continue;
+		end_cmp = memcmp(prev->hi, cur->hi, SIFT_KEY_BYTES_MAX);
+		if (!cur->has_hi || end_cmp < 0)
+		{
+			memcpy(prev->hi, cur->hi, sizeof(prev->hi));
+			prev->has_hi = cur->has_hi;
+			prev->hi_exact = cur->hi_exact;
+		}
+		else if (end_cmp == 0)
+			prev->hi_exact &= cur->hi_exact;
+	}
+	plan->n = n;
+}
+
 static bool
 has_range(const ColCon *k)
 {
 	return k->lo != NULL || k->hi != NULL || k->not_null || k->pfx != NULL;
-}
-
-static bool
-collect_constraints(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, ColCon *con)
-{
-	memset(con, 0, spec->ncols * sizeof(*con));
-	for (int i = 0; i < npreds; i++)
-		if (preds[i].col < spec->ncols)
-			add_pred(spec, &con[preds[i].col], &preds[i]);
-	for (int i = 0; i < spec->ncols; i++)
-	{
-		settle(&spec->cols[i], &con[i]);
-		if (con[i].empty)
-			return false;
-	}
-	return true;
 }
 
 typedef struct SiftKeyLeadPlan
@@ -395,119 +399,117 @@ typedef struct SiftKeyLeadPlan
 	SiftMarkRange row;
 } SiftKeyLeadPlan;
 
+static void
+collect_constraints(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, ColCon *con)
+{
+	for (int i = 0; i < npreds; i++)
+		if (preds[i].col < spec->ncols)
+			add_pred(spec, &con[preds[i].col], &preds[i]);
+	for (int i = 0; i < spec->ncols; i++)
+		settle(&spec->cols[i], &con[i]);
+}
+
+static int
+range_depth(const SiftKeySpec *spec, const ColCon *con, int first)
+{
+	Size		budget = Min(MaxAllocSize, (Size) work_mem * 1024) / (2 * sizeof(SiftMarkRange));
+	Size		count = 1;
+	int			col = first;
+
+	for (; col < spec->ncols; col++)
+	{
+		if (con[col].is_null)
+			continue;
+		if (con[col].nset == 0 || (count > 1 && con[col].nset > budget / count))
+			break;
+		count *= con[col].nset;
+	}
+	return col;
+}
+
+static void
+emit_ranges(const SiftKeySpec *spec, SiftKeyPlan *plan, const ColCon *con, Bound prefix, int col, int depth)
+{
+	const ColCon *k = &con[col];
+
+	if (col == spec->ncols || prefix.trunc)
+		emit_prefix(spec, plan, &prefix);
+	else if (col == depth)
+	{
+		if (k->nset > 0)
+		{
+			ColCon		hull = {.lo = k->set[0],.hi = k->set[k->nset - 1],.lo_incl = true,.hi_incl = true};
+
+			emit_range(spec, plan, &prefix, col, &hull);
+		}
+		else if (has_range(k))
+			emit_range(spec, plan, &prefix, col, k);
+		else
+			emit_prefix(spec, plan, &prefix);
+	}
+	else if (k->is_null)
+	{
+		bound_enc(spec, &prefix, col, &(SiftKeyVal) {.isnull = true});
+		emit_ranges(spec, plan, con, prefix, col + 1, depth);
+	}
+	else
+		for (int i = 0; i < k->nset; i++)
+		{
+			Bound		point = prefix;
+
+			bound_enc(spec, &point, col, k->set[i]);
+			emit_ranges(spec, plan, con, point, col + 1, depth);
+		}
+}
+
+static void
+build_ranges(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, int first, SiftKeyPlan *plan)
+{
+	ColCon		con[SIFT_KEY_COLS_MAX + 1] = {0};
+	int			depth;
+
+	*plan = (SiftKeyPlan) {.state = SIFT_KEY_PLAN_EMPTY};
+	collect_constraints(spec, preds, npreds, con);
+	for (int col = 0; col < spec->ncols; col++)
+		if (con[col].empty)
+			goto done;
+	depth = range_depth(spec, con, first);
+	plan->prefix_cols = depth;
+	plan->range_col = depth < spec->ncols && (con[depth].nset > 0 || has_range(&con[depth]));
+	if (depth == 0 && !plan->range_col)
+		plan->state = SIFT_KEY_PLAN_FULL;
+	else
+	{
+		emit_ranges(spec, plan, con, (Bound) {0}, first, depth);
+		if (plan->n > 0)
+			plan->state = SIFT_KEY_PLAN_RANGES;
+		order_ranges(plan);
+	}
+done:
+	for (int col = 0; col < spec->ncols; col++)
+		if (con[col].set != NULL)
+			pfree(con[col].set);
+}
+
 void
 sift_key_plan_build_in(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, const int64 *vals, uint32 nvals, SiftKeyPlan *plan)
 {
-	ColCon		con[SIFT_KEY_COLS_MAX];
 	SiftKeySpec tail = *spec;
-	SiftKeyVal	nul = {.isnull = true};
 	uint8		prefix[SIFT_KEY_BYTES_MAX];
-	Point		pt = {0};
-	int			col = 1;
 
-	*plan = (SiftKeyPlan) {.state = SIFT_KEY_PLAN_EMPTY};
-	if (!collect_constraints(spec, preds, npreds, con))
-		return;
 	tail.key_bytes -= sift_key_enc_val(&spec->cols[0], &(SiftKeyVal) {0}, prefix, tail.key_bytes, NULL);
-	for (; col < spec->ncols && (con[col].is_null || con[col].nset == 1); col++)
-		bound_enc(&tail, &pt.p, col, con[col].is_null ? &nul : con[col].set[0]);
-	if (col < spec->ncols && con[col].has_set)
+	build_ranges(&tail, preds, npreds, 1, plan);
+	if (plan->state == SIFT_KEY_PLAN_RANGES)
 	{
-		ColCon	   *k = &con[col];
-
-		k->lo = k->set[0];
-		k->hi = k->set[k->nset - 1];
-		k->lo_incl = k->hi_incl = true;
+		plan->lead = palloc0(sizeof(SiftKeyLeadPlan));
+		*plan->lead = (SiftKeyLeadPlan) {.vals = vals,.nvals = nvals,.col = spec->cols[0]};
 	}
-	if (col < spec->ncols && has_range(&con[col]))
-		emit_range(&tail, plan, &pt, col, &con[col]);
-	else
-		emit_prefix(&tail, plan, &pt.p);
-	if (plan->n == 0)
-		return;
-	plan->lead = palloc0(sizeof(SiftKeyLeadPlan));
-	*plan->lead = (SiftKeyLeadPlan) {.vals = vals,.nvals = nvals,.col = spec->cols[0]};
-	plan->state = SIFT_KEY_PLAN_RANGES;
 }
 
 void
 sift_key_plan_build(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, SiftKeyPlan *plan)
 {
-	ColCon		con[SIFT_KEY_COLS_MAX];
-	Point		pt[SIFT_KEY_PLAN_MAX_RANGES];
-	int			np = 1,
-				col;
-	bool		stopped = false;
-
-	*plan = (SiftKeyPlan) {.state = SIFT_KEY_PLAN_RANGES};
-	if (!collect_constraints(spec, preds, npreds, con))
-	{
-		plan->state = SIFT_KEY_PLAN_EMPTY;
-		return;
-	}
-	memset(pt, 0, sizeof(pt));
-	for (col = 0; col < spec->ncols && !stopped; col++)
-	{
-		const ColCon *k = &con[col];
-
-		if (k->has_set && np * k->nset <= SET_CAP)
-		{
-			Point		next[SIFT_KEY_PLAN_MAX_RANGES];
-			int			nn = 0;
-
-			for (int i = 0; i < np; i++)
-				for (int j = 0; j < k->nset; j++)
-				{
-					next[nn] = pt[i];
-					bound_enc(spec, &next[nn].p, col, k->set[j]);
-					nn++;
-				}
-			memcpy(pt, next, nn * sizeof(Point));
-			np = nn;
-		}
-		else if (k->is_null)
-		{
-			SiftKeyVal	nul = {.isnull = true};
-
-			for (int i = 0; i < np; i++)
-				bound_enc(spec, &pt[i].p, col, &nul);
-		}
-		else if (k->has_set || has_range(k))
-		{
-			ColCon		hull = *k;
-
-			if (k->has_set)
-			{
-				hull.lo = k->set[0];
-				hull.hi = k->set[k->nset - 1];
-				hull.lo_incl = hull.hi_incl = true;
-			}
-			for (int i = 0; i < np; i++)
-				emit_range(spec, plan, &pt[i], col, &hull);
-			plan->range_col = true;
-			stopped = true;
-			break;
-		}
-		else
-		{
-			stopped = true;
-			break;
-		}
-		plan->prefix_cols = col + 1;
-	}
-	if (!plan->range_col)
-	{
-		if (plan->prefix_cols == 0)
-		{
-			plan->state = SIFT_KEY_PLAN_FULL;
-			return;
-		}
-		for (int i = 0; i < np; i++)
-			emit_prefix(spec, plan, &pt[i].p);
-	}
-	if (plan->n == 0)
-		plan->state = SIFT_KEY_PLAN_EMPTY;
-	qsort(plan->range, plan->n, sizeof(SiftMarkRange), mark_range_cmp);
+	build_ranges(spec, preds, npreds, 0, plan);
 }
 
 bool
@@ -603,8 +605,8 @@ sift_key_marks_spans(const SiftKeyMarks *km, const SiftKeyPlan *plan, uint32 spa
 	}
 	for (int i = 0; i < plan->n; i++)
 	{
-		uint32		g0 = first_not_below(km, &plan->range[i]),
-					g1 = first_above(km, &plan->range[i]);
+		uint32		g0 = first_not_below(km, plan_range(plan, i)),
+					g1 = first_above(km, plan_range(plan, i));
 
 		if (g0 >= g1)
 			continue;
@@ -622,11 +624,11 @@ sift_key_marks_spans(const SiftKeyMarks *km, const SiftKeyPlan *plan, uint32 spa
 
 /* A lead value followed by the suffix range built once for the scan. */
 static SiftMarkRange
-lead_range(const SiftKeyPlan *plan, uint32 at, uint8 key_bytes)
+lead_range(const SiftKeyPlan *plan, uint64 at, uint8 key_bytes)
 {
 	const SiftKeyLeadPlan *lead = plan->lead;
-	const SiftMarkRange *tail = &plan->range[0];
-	SiftKeyVal	v = {.i = lead->vals[at]};
+	const SiftMarkRange *tail = plan_range(plan, at % plan->n);
+	SiftKeyVal	v = {.i = lead->vals[at / plan->n]};
 	Bound		p = {0};
 	SiftMarkRange r = {.has_lo = true};
 	SiftKeySpec spec = {.key_bytes = key_bytes};
@@ -651,7 +653,7 @@ lead_range(const SiftKeyPlan *plan, uint32 at, uint8 key_bytes)
 }
 
 static bool
-above_lead_range(const SiftKeyMarks *km, uint32 g, const SiftKeyPlan *plan, uint32 at)
+above_lead_range(const SiftKeyMarks *km, uint32 g, const SiftKeyPlan *plan, uint64 at)
 {
 	SiftMarkRange r = lead_range(plan, at, km->key_bytes);
 
@@ -663,16 +665,17 @@ sift_key_marks_list_spans(const SiftKeyMarks *km, const SiftKeyPlan *plan, uint3
 {
 	const SiftKeyLeadPlan *lead = plan->lead;
 	const uint32 end_g = first_above(km, &lead->row);
-	uint32		at = 0;
+	const uint64 total = (uint64) lead->nvals * plan->n;
+	uint64		at = 0;
 	int			n = 0;
 
 	for (uint32 g = first_not_below(km, &lead->row); g < end_g; g++)
 	{
-		uint32		end = lead->nvals;
+		uint64		end = total;
 		SiftMarkRange r;
 
-		SIFT_BISECT(uint32, m, at, end, above_lead_range(km, g, plan, m));
-		if (at == lead->nvals)
+		SIFT_BISECT(uint64, m, at, end, above_lead_range(km, g, plan, m));
+		if (at == total)
 			break;
 		r = lead_range(plan, at, km->key_bytes);
 		if (below_range(km, g, &r))
@@ -682,6 +685,59 @@ sift_key_marks_list_spans(const SiftKeyMarks *km, const SiftKeyPlan *plan, uint3
 		spans[n - 1][1] = g + 1;
 	}
 	return n;
+}
+
+uint32
+sift_key_span_capacity(const SiftKeyPlan *plan, uint32 ngranules)
+{
+	uint32		cap = ngranules / 2 + ngranules % 2;
+
+	return plan->lead != NULL ? cap : Min(cap, (uint32) Max(plan->n, 1));
+}
+
+static bool
+range_ends_before(const SiftMarkRange *r, const uint8 *lo, uint8 key_bytes)
+{
+	int			c = r->has_hi ? memcmp(r->hi, lo, key_bytes) : 1;
+
+	return c < 0 || (c == 0 && r->hi_exact);
+}
+
+static bool
+lead_ends_before(const SiftKeyPlan *plan, uint64 at, const uint8 *lo, uint8 key_bytes)
+{
+	SiftMarkRange r = lead_range(plan, at, key_bytes);
+
+	return range_ends_before(&r, lo, key_bytes);
+}
+
+bool
+sift_key_plan_overlaps(const SiftKeyPlan *plan, const uint8 *lo, const uint8 *hi, uint8 key_bytes)
+{
+	const SiftMarkRange *r;
+	SiftMarkRange from_lead;
+	uint64		at = 0,
+				end = plan->lead != NULL ? (uint64) plan->lead->nvals * plan->n : plan->n;
+	const uint64 count = end;
+
+	if (plan->state != SIFT_KEY_PLAN_RANGES)
+		return plan->state == SIFT_KEY_PLAN_FULL;
+	if (plan->lead != NULL)
+	{
+		SIFT_BISECT(uint64, m, at, end, lead_ends_before(plan, m, lo, key_bytes));
+		if (at == count)
+			return false;
+		from_lead = lead_range(plan, at, key_bytes);
+		r = &from_lead;
+	}
+	else
+	{
+		SIFT_BISECT(uint64, m, at, end, range_ends_before(plan_range(plan, m), lo, key_bytes));
+		if (at == count)
+			return false;
+		r = plan_range(plan, at);
+	}
+	return !r->has_lo || memcmp(r->lo, hi, key_bytes) <= 0;
 }
 
 /* ---- a row comparison ---- */
@@ -755,10 +811,10 @@ sift_key_plan_row_bound(const SiftKeySpec *spec, SiftKeyPlan *plan, int op, cons
 	}
 	for (int i = 0; i < plan->n; i++)
 	{
-		r = &plan->range[i];
+		r = &plan_ranges(plan)[i];
 		range_tighten(spec, r, upper ? NULL : &p, upper ? &p : NULL);
 		if (!(r->has_lo && r->has_hi && r->hi_exact && memcmp(r->lo, r->hi, SIFT_KEY_BYTES_MAX) >= 0))
-			plan->range[kept++] = *r;
+			plan_ranges(plan)[kept++] = *r;
 	}
 	plan->n = kept;
 	plan->state = kept == 0 ? SIFT_KEY_PLAN_EMPTY : SIFT_KEY_PLAN_RANGES;

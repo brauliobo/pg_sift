@@ -335,22 +335,21 @@ eval_string(SiftHybExt *e, Datum d, MemoryContext cx)
 	uint32		len = VARSIZE_ANY_EXHDR(t);
 	char	   *lit = MemoryContextAlloc(cx, Max(len, 1));
 	uint32		litlen = len;
-	bool		eq = e->qual.kind == SHQ_IEQ;
+	SiftLikeShape shape = SIFT_LIKE_EQUAL;
+	SiftColOp	op;
 
 	if (e->qual.fold)
 		lower_ascii(VARDATA_ANY(t), len, lit);
 	else
 		memcpy(lit, VARDATA_ANY(t), len);
-	if (!eq)
+	if (e->qual.kind != SHQ_IEQ)
 	{
-		SiftLikeShape shape = sift_like_parse((const uint8 *) lit, len, (uint8 *) lit, &litlen);
-
-		if (shape != SIFT_LIKE_PREFIX && shape != SIFT_LIKE_EQUAL)
+		shape = sift_like_parse((const uint8 *) lit, len, (uint8 *) lit, &litlen);
+		if (shape != SIFT_LIKE_PREFIX && shape != SIFT_LIKE_EQUAL && !(e->qual.fold && shape == SIFT_LIKE_CONTAINS))
 		{
 			e->to_heap = true;
 			return;
 		}
-		eq = shape == SIFT_LIKE_EQUAL;
 	}
 	for (uint32 i = 0; i < litlen; i++)
 		if ((uint8) lit[i] >= 0x80)
@@ -365,7 +364,8 @@ eval_string(SiftHybExt *e, Datum d, MemoryContext cx)
 	}
 	e->vals[0][0] = (SiftColValue) {.v.s = lit,.len = litlen};
 	e->vals[0][1] = (SiftColValue) {.v.i = 0};
-	e->pred[0] = (SiftColPred) {.col = e->leaf,.op = eq ? SIFT_COLOP_IEQ : SIFT_COLOP_IPREFIX,.nvals = 2,.vals = e->vals[0],.collid = e->collid};
+	op = shape == SIFT_LIKE_EQUAL ? SIFT_COLOP_IEQ : shape == SIFT_LIKE_PREFIX ? SIFT_COLOP_IPREFIX : SIFT_COLOP_ICONTAINS;
+	e->pred[0] = (SiftColPred) {.col = e->leaf,.op = op,.nvals = op == SIFT_COLOP_ICONTAINS ? 1 : 2,.vals = e->vals[0],.collid = e->collid};
 	e->npreds = 1;
 }
 

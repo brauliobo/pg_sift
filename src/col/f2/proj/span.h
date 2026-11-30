@@ -12,6 +12,7 @@
 typedef struct SiftProjSpans
 {
 	uint32		span[SIFT_PROJ_SPANS_MAX][2];
+	uint32		(*extra)[2];
 	int			n;
 	int			at;				/* the span in hand */
 	uint32		next;			/* the next granule of it */
@@ -23,7 +24,10 @@ sift_proj_spans_set(SiftProjSpans *s, const uint32 (*span)[2], int n, uint32 ngr
 {
 	uint32		covered = 0;
 
-	memcpy(s->span, span, n * sizeof(s->span[0]));
+	if (s->extra != NULL)
+		pfree(s->extra);
+	s->extra = n > SIFT_PROJ_SPANS_MAX ? palloc(n * sizeof(s->span[0])) : NULL;
+	memcpy(s->extra != NULL ? s->extra : s->span, span, n * sizeof(s->span[0]));
 	s->n = n;
 	s->at = 0;
 	s->next = n > 0 ? span[0][0] : 0;
@@ -43,9 +47,11 @@ sift_proj_spans_whole(SiftProjSpans *s, uint32 ngranules)
 static inline bool
 sift_proj_spans_next(SiftProjSpans *s, uint32 *g)
 {
-	while (s->at < s->n && s->next >= s->span[s->at][1])
+	const uint32 (*span)[2] = s->extra != NULL ? s->extra : s->span;
+
+	while (s->at < s->n && s->next >= span[s->at][1])
 		if (++s->at < s->n)
-			s->next = s->span[s->at][0];
+			s->next = span[s->at][0];
 	if (s->at >= s->n)
 		return false;
 	*g = s->next++;
