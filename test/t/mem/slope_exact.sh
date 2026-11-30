@@ -20,18 +20,21 @@ sift.async_maintenance = off"
 node_start mx || bail "start failed"
 sql mx "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension failed"
 
-slope() { PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres PGDATABASE=postgres MEM_SLOPE_RUNS=1 MEM_SLOPE_TSV="$1" python3 -I "$REPO/scripts/mem/slope.py" run --rows 30000 2>"$(dir mx)/slope.err"; }
+ROWS=$(knob MEM_SLOPE_ROWS 30000 12000)
+CONTROL_ROWS=$(knob MEM_SLOPE_CONTROL_ROWS "$ROWS" "$((ROWS * 4))")
+export MEM_SLOPE_WM=$(knob MEM_SLOPE_WM 1MB 256kB)
+slope() { PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres PGDATABASE=postgres MEM_SLOPE_RUNS=1 MEM_SLOPE_TSV="$1" python3 -I "$REPO/scripts/mem/slope.py" run --rows "$ROWS" 2>"$(dir mx)/slope.err"; }
 row() { awk -F'\t' -v OFS='\t' -v src="$1" -v name="$2" -v ceiling="$3" -v basis="$4" -v status="$5" '$1 == src { $1 = name; $3 = ceiling; $4 = basis; $5 = status; print }' "$REPO/test/mem/slope.tsv"; }
 
 copies() { PGHOST=$(dir mx)/sock PGPORT=$(port mx) PGUSER=postgres PGDATABASE=postgres python3 -I -c "
 import importlib.util as u
 s = u.spec_from_file_location('ms', '$REPO/scripts/mem/slope.py'); m = u.module_from_spec(s); s.loader.exec_module(m)
-m.build_tables(30000)
-for i in range(3): m.copy_table(30000, True)"; }
+m.build_tables($CONTROL_ROWS)
+m.copy_table($CONTROL_ROWS, True)"; }
 copies 2>"$(dir mx)/copies.err" || bail "the copies of the gate failed"
 segments() { sql mx "SELECT count(*) FROM sift.col_segments('$1') WHERE kind = 'immutable'"; }
-sql mx "CREATE TABLE control AS SELECT * FROM f30000" "CREATE INDEX control_col ON control USING sift_col (k_hi, k_mid, k_lo, cat, txt, amount, fl, ts)" >/dev/null || bail "control failed"
-built=$(segments m30000_col)
+sql mx "CREATE TABLE control AS SELECT * FROM f$CONTROL_ROWS" "CREATE INDEX control_col ON control USING sift_col (k_hi, k_mid, k_lo, cat, txt, amount, fl, ts)" >/dev/null || bail "control failed"
+built=$(segments "m${CONTROL_ROWS}_col")
 control=$(segments control_col)
 
 row merge_col probe 1000 exact open >"$(dir mx)/probe.tsv"

@@ -18,6 +18,7 @@ wal_consistency_checking = 'generic'"
 node_start primary || bail "primary start failed"
 sql primary "CREATE EXTENSION pg_sift" "CREATE TABLE lt (id int, grp int) USING sift_table" >/dev/null || bail "setup failed"
 node_clone primary standby 3 "hot_standby_feedback = on
+wal_retrieve_retry_interval = 100ms
 wal_receiver_status_interval = 1s
 wal_consistency_checking = 'generic'"
 node_start standby || bail "standby start failed"
@@ -27,12 +28,10 @@ LOAD="INSERT INTO lt SELECT g, g % 5 FROM generate_series(1, $ROWS) g"
 # the power goes while the first writer's transaction is open: its WAL was never flushed
 power_loss() { # LABEL
 	sql primary "SELECT pg_switch_wal()" >/dev/null
-	{ echo "BEGIN;"; echo "$LOAD;"; echo "SELECT pg_sleep(600);"; } | sql primary >/dev/null 2>&1 &
-	local loader=$!
-	for _ in $(seq 600); do [[ $(sql primary "SELECT pg_relation_size('lt') >= 16384") == t ]] && break; sleep 0.05; done
+	tap_tx_hold primary loader "BEGIN; $LOAD"
 	check "$1: the first writer laid out the file" test "$(sql primary "SELECT pg_relation_size('lt') >= 16384")" == t
 	crash primary
-	wait "$loader" 2>/dev/null
+	tap_tx_release loader
 	check "$1: the primary recovers" node_start primary
 }
 rows() { sql "$1" "SELECT count(*) FROM lt"; }

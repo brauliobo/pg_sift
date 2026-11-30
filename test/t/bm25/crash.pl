@@ -2,10 +2,7 @@
 # pending-list cleanup / sift promotion and merge) or VACUUM, then crash
 # recovery, verification and result equivalence with the SQL reference.
 #
-# Not shrunk below this size: the kill has to land inside the operation, so each operation runs long enough
-# to be killed part way, and each kill point costs about 4.5 s (the kill, crash recovery, verification and the
-# agreement with the SQL reference). With fewer rows (8,000 where this file takes 18 s) the operation ends
-# before the kill and the file passes without having crashed anything.
+# The testing build pauses the build before the scan and before segment publication. The other kills use workloads sized to reach the operation before it ends.
 use strict;
 use warnings FATAL => 'all';
 use FindBin;
@@ -21,6 +18,33 @@ my $node = sift_node('crash');
 $node->start;
 install_sift($node);
 
+my $build_gate = $node->safe_psql('postgres', q{
+	LOAD 'pg_sift';
+	SELECT current_setting('sift.test_phase_gate', true) IS NOT NULL;
+}) eq 't';
+
+sub crash_build
+{
+	my ($sql, $phase) = @_;
+	my $gate = 7300;
+	my $key = $gate + $phase;
+	my $holder = $node->background_psql('postgres', on_error_stop => 0);
+	$holder->query_safe("SELECT pg_advisory_lock($key)");
+	my $builder = $node->background_psql('postgres', on_error_stop => 0);
+	my $pid = $builder->query_safe("SET sift.test_phase_gate = $gate; SELECT pg_backend_pid()");
+	$builder->query_until(qr/started/, "\\echo started\n$sql;\n");
+
+	wait_for(sub {
+		return $node->safe_psql('postgres', "SELECT count(*) FROM pg_locks WHERE pid = $pid AND objid = $key AND NOT granted") == 1;
+	}, 30) or BAIL_OUT("build did not reach phase $phase");
+	my $offset = -s $node->logfile;
+	kill_expected($pid) or BAIL_OUT("could not kill the build at phase $phase");
+	$node->wait_for_log(qr/database system is ready to accept connections/, $offset);
+	eval { $builder->quit };
+	eval { $holder->quit };
+	return 1;
+}
+
 for my $am (ams())
 {
 	my $n = $am->{name};
@@ -29,9 +53,11 @@ for my $am (ams())
 		my $hits = 0;
 		load_corpus($node, $t, $rows);
 
-		for my $delay (0, 100)
+		my $build = $am->{index}->($t, $idx);
+		for my $phase (2, 5)
 		{
-			$hits += crash_during($node, $am->{index}->($t, $idx), $delay);
+			$hits += $n eq 'sift' && $build_gate ? crash_build($build, $phase)
+				: crash_during($node, $build, $phase == 2 ? 0 : 100);
 			$node->safe_psql('postgres', "DROP INDEX IF EXISTS $idx");
 		}
 		$node->safe_psql('postgres', $am->{index}->($t, $idx));

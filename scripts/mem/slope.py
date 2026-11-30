@@ -45,6 +45,7 @@ NET_CEILING = 6            # bytes a row that sift adds to a heap UPDATE or DELE
 NET_SCOPES = 2             # bytes a row of its memory scopes
 TRIGGER_DML = re.compile(r"\s*(update|delete\s+from)\s+\{m\}(?=[\s;]|$)", re.I)
 RUNS = int(os.environ.get("MEM_SLOPE_RUNS", "1"))
+WORK_MEM = os.environ.get("MEM_SLOPE_WM")
 ASYNC_OFF = "set sift.async_maintenance='off';\n"
 BUILD_SETTINGS = ASYNC_OFF + "set max_parallel_maintenance_workers=0;\n"
 SETTINGS = ASYNC_OFF + f"set maintenance_work_mem='{os.environ.get('MEM_SLOPE_MWM', '1MB')}'; set max_parallel_workers_per_gather=0; set max_parallel_maintenance_workers=0;\n"
@@ -227,7 +228,7 @@ def uses(key, *sql):
     return any(key in s for s in sql)
 
 
-def slope_case(sizes, name, setup, warm, op, first=0, control=False, repeats=RUNS, work_mem="1MB"):
+def slope_case(sizes, name, setup, warm, op, first=0, control=False, repeats=RUNS, work_mem=WORK_MEM or "1MB"):
     settings = SETTINGS + f"set work_mem='{work_mem}';\n"
     peaks, highs, exact, scopes = [], [], [], []
     for n in sizes:
@@ -294,7 +295,7 @@ def run_cases(rows, cases, compact=False):
         t0 = time.time()
         try:
             case_sizes = sizes_of(max(c.min_rows, rows))
-            work_mem = "256kB" if compact and not c.min_rows else "1MB"
+            work_mem = WORK_MEM or ("256kB" if compact and not c.min_rows else "1MB")
             for attempt in range(3 if compact else 1):
                 ok, line, *_, breakdown = run_case(case_sizes, c, work_mem)
                 if ok or not compact or attempt == 2:

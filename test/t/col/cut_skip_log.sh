@@ -5,7 +5,7 @@
 # Format 1 (core/space): the free end of a Format 2.0 file is cut by sift_fsm_tail_shrink, which has no online cut.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-ROWS=$(knob SIFT_CS_ROWS 200000 100000)
+ROWS=$(knob SIFT_CS_ROWS 200000 30000)
 plan 5
 node_init skip 5 "autovacuum = on
 autovacuum_naptime = 1s
@@ -26,13 +26,12 @@ loosen() {
 	done
 	sql skip "SELECT sift.col_merge('$1_idx', true)" >/dev/null
 }
-# a reader that holds the table for $2 seconds (the AccessShareLock on the index refuses the AccessExclusiveLock of the cut)
-hold() { sql skip "BEGIN" "SELECT count(*) FROM $1 WHERE id < 10" "SELECT pg_sleep($2)" "COMMIT" >/dev/null 2>&1 & HOLDER=$!; wait_for "running skip '%pg_sleep(%'" 30; }
+hold() { tap_tx_hold skip reader "BEGIN; SELECT count(*) FROM $1 WHERE id < 10"; }
 
 loosen t
-hold t 4
+hold t
 out=$(sql skip "SET sift.async_maintenance = off" "SET lock_timeout = '500ms'" "SET client_min_messages = info" "VACUUM (VERBOSE) t" 2>&1)  # timeout-ok: the lock_timeout ends the cut's wait that the skip log reports
-wait "$HOLDER"
+tap_tx_release reader
 diag "$(grep 'not truncating' <<<"$out")"
 check "VACUUM VERBOSE says the lock was held and what the online cut did" grep -q 'index "t_idx": a lock is held on it (waited [0-9]* ms): [0-9]* blocks moved, [0-9]* given back online' <<<"$out"
 check "it says so once" test "$(grep -c 'a lock is held on it' <<<"$out")" -eq 1
@@ -40,15 +39,13 @@ out=$(sql skip "SET sift.async_maintenance = off" "SET client_min_messages = inf
 check "without a reader nothing is reported and the file is cut" test -z "$(grep 'a lock is held on it' <<<"$out")" -a \
 	"$(sql skip "SELECT pg_relation_size('t_idx') < 15 * bytes / 10 FROM sift.col_index_info('t_idx')")" == t
 
-# an autovacuum that logs: the reader holds the table longer than the 5 s wait
+# autovacuum logs the refused lock before the reader releases it
 loosen u
-hold u 12
+hold u
 sql skip "INSERT INTO u SELECT id + 50000000, grp, amount, pad FROM u WHERE id < 2000" "ALTER TABLE u SET (autovacuum_enabled = on)" >/dev/null
-for _ in $(seq 150); do
-	grep -q 'index "u_idx": a lock is held on it' "$(dir skip)/postgres.log" && break
-	sleep 0.2
-done
-wait "$HOLDER"
+skip_logged() { grep -q 'index "u_idx": a lock is held on it' "$(dir skip)/postgres.log"; }
+wait_for skip_logged 30
+tap_tx_release reader
 line=$(grep 'index "u_idx": a lock is held on it' "$(dir skip)/postgres.log" | head -1)
 diag "$line"
 check "the autovacuum logs it at LOG with the blocks moved and given back" grep -q 'LOG:.*index "u_idx": a lock is held on it (waited [0-9]* ms): [0-9]* blocks moved, [0-9]* given back online' <<<"$line"

@@ -20,12 +20,14 @@ ROW='g AS id, g % 7 AS k, g % 500 AS k2, (array[$$DE$$, $$FR$$, $$US$$, $$BR$$])
 # table NAME INPUTS KEY_CUT: half of the rows in the build, the rest promoted in INPUTS segments
 table() {
 	local t=$1 k=$2 per=$((ROWS / 2 / $2 + 1)) i
+	local load=()
 	sql mw "CREATE TABLE $t AS SELECT $ROW FROM generate_series(1, $((ROWS / 2))) g" "ALTER TABLE $t ADD PRIMARY KEY (id)" \
 		"CREATE INDEX ${t}_col ON $t USING sift_col (id, k, k2, c, txt, amount) WITH (key_cut = '$3')" "VACUUM ANALYZE $t" >/dev/null || bail "table $t failed"
 	for ((i = 1; i <= k; i++)); do
-		sql mw "INSERT INTO $t SELECT $ROW FROM generate_series($((ROWS / 2 + (i - 1) * per + 1)), $((ROWS / 2 + i * per < ROWS ? ROWS / 2 + i * per : ROWS))) g" \
-			"SELECT sift.col_promote('${t}_col')" >/dev/null || bail "promotion $i of $t failed"
+		load+=("INSERT INTO $t SELECT $ROW FROM generate_series($((ROWS / 2 + (i - 1) * per + 1)), $((ROWS / 2 + i * per < ROWS ? ROWS / 2 + i * per : ROWS))) g"
+			"SELECT sift.col_promote('${t}_col')")
 	done
+	sql mw "${load[@]}" >/dev/null || bail "promotions of $t failed"
 }
 peak() {
 	sql mw "SET maintenance_work_mem = '1MB'" "SET max_parallel_maintenance_workers = 0" "SELECT sift.col_merge('$1', true)" \

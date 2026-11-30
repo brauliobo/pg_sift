@@ -18,7 +18,7 @@ if [[ $(sql ps "SHOW debug_assertions") == on ]]; then echo '1..0 # SKIP an asse
 sql ps "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension failed"
 
 gate() { PGHOST=$(dir ps)/sock PGPORT=$(port ps) PGUSER=postgres PGDATABASE=postgres python3 -I "$REPO/scripts/run/par-sorts-gate.py" "$@"; }
-out=$(gate run --only "${PAR_SORTS_ONLY:-.}" 2>"$(dir ps)/gate.err") || true
+out=$(gate run --row-scale "$(knob PAR_SORTS_ROW_SCALE 1 3)" --only "${PAR_SORTS_ONLY:-.}" 2>"$(dir ps)/gate.err") || true
 lines=$(grep '^CASE ' <<<"$out" || true)
 n=$(grep -c . <<<"$lines")
 plan $((n + 1))

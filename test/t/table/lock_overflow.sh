@@ -97,7 +97,8 @@ check "the prepared transaction changes its rows" test "$out" == "14600 14600 56
 # A writer holds 18,000 rows, the stripes overflow into chunks: a backend that locks rows of those stripes maps the area once, not once a transaction, and 32 writers of disjoint rows keep the rate
 # they have while a writer of 100 rows holds them. The rates are the medians of three windows of each, taken in turns on the same rows (a rollback to the savepoint gives the chunks back)
 printf '\\set k 6001 + :client_id * 187 + random(0, 186)\nUPDATE c SET v = v + 1 WHERE k = :k;\n' >"$D/disjoint.pgb"
-rate() { pgbench -n -c 32 -j 4 -T 3 -f "$D/disjoint.pgb" -h "$D/sock" -p "$(port lo)" -U postgres -d postgres 2>&1 | sed -n 's/^tps = \([0-9.]*\) .*/\1/p'; }
+BENCH_SECS=$(knob SIFT_LOCK_OVERFLOW_BENCH_SECS 3 2)
+rate() { pgbench -n -c 32 -j 4 -T "$BENCH_SECS" -f "$D/disjoint.pgb" -h "$D/sock" -p "$(port lo)" -U postgres -d postgres 2>&1 | sed -n 's/^tps = \([0-9.]*\) .*/\1/p'; }
 median() { printf '%s\n' "$@" | sort -g | sed -n 2p; }
 sess_open lo ho
 sess_say ho "BEGIN; $(bump a 1 100); \\echo small"

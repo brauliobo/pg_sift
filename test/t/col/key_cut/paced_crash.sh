@@ -35,7 +35,7 @@ SIFT_TMP=$(dir cr) leak_expect 1 'PANIC:'
 SIFT_TMP=$(dir cr) leak_expect 1 'terminated by signal 6'
 maintain_panics() { ! sql cr "SET sift.test_col_merge_panic = on" "SELECT sift.col_maintain('kp_idx')" >/dev/null 2>&1; }
 check "the second pass PANICs once its merge wrote its new segment" maintain_panics
-for _ in $(seq 300); do [[ -f $(dir cr)/data/postmaster.pid ]] || break; sleep 0.1; done
+wait_for '[[ ! -f $(dir cr)/data/postmaster.pid ]]' 30
 check "the server restarts through crash recovery" node_start cr
 check "the index verifies and the segments of the passes before are as they were" test "$(sql cr "SELECT sift.col_verify('kp_idx', true)" 2>&1)|$(sql cr "SELECT gen FROM sift.col_segments('kp_idx') WHERE kind = 'immutable' AND gen = ANY('{$(tr '\n' ',' <<<"$AFTER_ONE" | sed 's/,$//')}'::bigint[]) ORDER BY gen")" == "|$AFTER_ONE"
 check "the answers are the heap's" test "$(answer on)" == "$HEAP"

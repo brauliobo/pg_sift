@@ -15,11 +15,12 @@ D=$(dir wk)
 SIFT_TMP=$D leak_expect 20 'terminated by signal 9|terminating connection|terminating background worker'
 sql wk "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
+COL_ROWS=$(knob SIFT_FAULT_WORKER_ROWS 20000 6500)
 setup() { # KIND: a fresh table with an index of the kind
 	sql wk "DROP TABLE IF EXISTS facts, docs CASCADE" >/dev/null
 	case $1 in
 		col) sql wk "SET sift.test_create_format1 = on" "CREATE TABLE facts (id int, key int, amount numeric(10,2), pad text)" \
-			"INSERT INTO facts SELECT g, g % 1000, g % 997, repeat('x', 150) FROM generate_series(1, 20000) g" \
+			"INSERT INTO facts SELECT g, g % 1000, g % 997, repeat('x', 150) FROM generate_series(1, $COL_ROWS) g" \
 			"CREATE INDEX facts_idx ON facts USING sift_col (id, key, amount)" "VACUUM facts" >/dev/null ;;
 		bm25) sql wk "CREATE TABLE docs (id int, body text)" "CREATE INDEX docs_idx ON docs USING sift (body) WITH (write_buffer_limit = 64)" >/dev/null ;;
 	esac
@@ -71,10 +72,7 @@ for kind in ${SIFT_WORKER_KINDS:-col bm25}; do
 		key=KEY_$kind
 		wait_for '[[ $(sql wk "SELECT count(*) FROM pg_stat_activity WHERE backend_type LIKE '"'sift %'"'") == 0 ]]' 60 || bail "$id: a worker of the step before is still alive"
 		setup "$kind"
-		hold=
-		sql wk "SELECT pg_advisory_lock(20983, ${!key}), pg_sleep(600)" >/dev/null 2>&1 &
-		hold=$!
-		wait_for "[[ \$(sql wk \"SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = ${!key} AND granted\") -ge 1 ]]" 30 || bail "$id: the gate was not taken"
+		tap_tx_hold wk worker_gate "SELECT pg_advisory_lock(20983, ${!key})"
 		configure "$kind" on
 		trigger "$kind"
 		check "$id: the worker waits at its gate" wait_for "waiting ${!key}" 60
@@ -82,11 +80,10 @@ for kind in ${SIFT_WORKER_KINDS:-col bm25}; do
 		if [[ $fault == terminate ]]; then
 			sql wk "SELECT pg_terminate_backend($pid)" >/dev/null
 			wait_for "[[ -z \$(sql wk \"SELECT 1 FROM pg_stat_activity WHERE pid = $pid\") ]]" 30
-			sql wk "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objid = ${!key} AND granted" >/dev/null
-			wait "$hold" 2>/dev/null
+			tap_tx_release worker_gate
 		else
 			pg_ctl -D "$D/data" -m immediate -w stop >/dev/null 2>&1
-			wait "$hold" 2>/dev/null
+			tap_tx_release worker_gate
 			node_start wk || bail "$id: restart failed"
 		fi
 		configure "$kind" off

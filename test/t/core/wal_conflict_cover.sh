@@ -37,7 +37,7 @@ sess_say writer "SELECT 'second ' || sift._test_wal_conflict('e', '$held');"
 wait_for "grep -q '^second ' '$P/writer.out'" 30 || bail "the second conflict did not run"
 catchup "$p" "$s" || bail "the standby did not replay the second conflict"
 sess_say reader "SELECT 'after ' || count(*) FROM e; COMMIT; \\echo @@done"
-wait_for "grep -q '@@done' '$S/reader.out'" 30
+wait_for "grep -qE '@@done|conflict with recovery' '$S/reader.out'" 30
 sess_close reader
 sess_close writer
 sess_close holder

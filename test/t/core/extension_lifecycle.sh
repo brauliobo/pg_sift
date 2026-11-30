@@ -332,10 +332,12 @@ if (( PG_MAJOR >= 18 )); then
 	check "an update with nothing to do says so, and that a 3.2 library cannot read what 3.3 writes next" test "$(grep -cF -e "nothing to REINDEX or rewrite" -e "a 3.2 library cannot read the sift_table tables and sift_col indexes written after this update, unless sift.col_format_minor is lowered to 6" <<<"$upd32")" == 2
 	q life lock32 "$PATHSET" "CREATE EXTENSION pg_sift VERSION '3.2'" "CREATE TABLE f (id int, g int)" "INSERT INTO f SELECT i, i % 9 FROM generate_series(1, 500) i" \
 		"SET sift.test_col_format_minor = 6" "CREATE INDEX f_1 ON f USING sift_col (id, g)" "ALTER INDEX f_1 SET (key_columns = 'g')" >/dev/null
-	q life lock32 "BEGIN" "REINDEX INDEX f_1" "SELECT pg_sleep(60)" >/dev/null 2>&1 &
-	wait_for "[[ \$(q life lock32 \"SELECT count(*) FROM pg_locks WHERE locktype = 'relation' AND mode = 'AccessExclusiveLock' AND granted AND relation = 'f_1'::regclass\") != 0 ]]" 10
+	PGAPPNAME=reindex_locker q life lock32 "BEGIN" "REINDEX INDEX f_1" "SELECT pg_sleep(10)" >/dev/null 2>&1 &
+	reindex_lock="SELECT EXISTS (SELECT 1 FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE relation = 'f_1'::regclass
+		AND mode = 'AccessExclusiveLock' AND granted AND application_name = 'reindex_locker')"
+	wait_for '[[ $(q life lock32 "$reindex_lock") == t ]]' 10 || bail "the reindex lock was not acquired"
 	upd=$(LC_ALL=C q life lock32 "$PATHSET" "ALTER EXTENSION pg_sift UPDATE" 2>&1); rc=$?
-	q life lock32 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'lock32' AND pid <> pg_backend_pid() AND query LIKE '%pg_sleep(60)%'" >/dev/null; wait
+	q life lock32 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'lock32' AND application_name = 'reindex_locker'" >/dev/null; wait
 	check "the update with a locked index finishes and says to run the function after reconnecting" test "$rc/$(grep -c 'the check for what to REINDEX or rewrite did not run' <<<"$upd")/$(q life lock32 \
 		"SELECT extversion FROM pg_extension WHERE extname = 'pg_sift'")" == 0/1/$EXT
 	check "the function answers once the lock is gone" test "$(q life lock32 "SELECT command FROM sift.upgrade_commands() WHERE kind <> 'preload'")" == "ALTER INDEX public.f_1 RESET (key_columns);"$'\n'"REINDEX INDEX CONCURRENTLY public.f_1;"

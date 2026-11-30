@@ -6,6 +6,7 @@
 # statement reads, an infinite timestamp, a first key that overflows its elided keys), which raise or answer exactly as the heap does.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+ROWS=$(knob SIFT_PAR_DERIVE_ROWS 300000 160000)
 plan 15
 node_init pd 64 "autovacuum = off"
 node_start pd || bail "start failed"
@@ -18,7 +19,7 @@ URLS="CASE i % 23 WHEN 0 THEN '' WHEN 1 THEN 'http://www.example.com/a/b?x=1' WH
 sql pd "SET sift.test_create_format1 = off" \
 	"CREATE TABLE pd AS SELECT i, $URLS AS u, 'r' || (i % 41) AS r,
 		TIMESTAMP '1969-12-31 23:00:00' + ((i * 977) % 400000) * INTERVAL '1 second' - CASE WHEN i % 7 = 0 THEN INTERVAL '400 years' ELSE INTERVAL '0' END AS ts,
-		(i % 3 - 1)::int AS a, (i % 2)::int AS b, (i % 5)::smallint AS c, (i % 4)::smallint AS e, (i % 9973 - 5000)::int AS x, (i % 100)::int AS k FROM generate_series(1, 300000) i" \
+		(i % 3 - 1)::int AS a, (i % 2)::int AS b, (i % 5)::smallint AS c, (i % 4)::smallint AS e, (i % 9973 - 5000)::int AS x, (i % 100)::int AS k FROM generate_series(1, $ROWS) i" \
 	"CREATE TABLE pm AS SELECT i, CASE WHEN i % 31 = 0 THEN NULL ELSE u END AS u, r, CASE WHEN i % 4001 = 0 THEN 'infinity'::timestamp ELSE ts END AS ts, a, b, c, e, x, k FROM pd" \
 	"CREATE TABLE pe AS SELECT i, u, r, ts, a, b, c, e, CASE WHEN i % 1000 = 0 THEN -2147483648 + (i % 3) ELSE x END AS x, k FROM pd" \
 	"CREATE INDEX pd_col ON pd USING sift_col (u, r, ts, a, b, c, e, x, k)" "CREATE INDEX pm_col ON pm USING sift_col (u, r, ts, a, b, c, e, x, k)" \

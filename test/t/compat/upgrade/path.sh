@@ -17,13 +17,12 @@ q locked "CREATE EXTENSION pg_sift" "CREATE TABLE f (id int, g int)" "INSERT INT
 	"SET sift.test_create_format1 = on" "SET sift.test_col_format_minor = 6" "CREATE INDEX f_1 ON f USING sift_col (id, g)" "CREATE INDEX f_2 ON f USING sift_col (id, g)" \
 	"ALTER INDEX f_1 SET (key_columns = 'g')" "ALTER INDEX f_2 SET (key_columns = 'g')" >/dev/null || bail "setup failed"
 check "both indexes are listed, with a RESET and a REINDEX each, while nothing holds them" test "$(q locked "SELECT string_agg(object::text, ',' ORDER BY object::text, kind) FROM sift.upgrade_commands()")" == f_1,f_1,f_2,f_2
-q locked "BEGIN" "REINDEX INDEX f_1" "SELECT pg_sleep(60)" >/dev/null 2>&1 &
-for _ in $(seq 100); do
-	[[ $(q locked "SELECT count(*) FROM pg_locks WHERE locktype = 'relation' AND mode = 'AccessExclusiveLock' AND granted AND relation = 'f_1'::regclass") != 0 ]] && break
-	sleep 0.1
-done
+PGAPPNAME=reindex_locker q locked "BEGIN" "REINDEX INDEX f_1" "SELECT pg_sleep(10)" >/dev/null 2>&1 &
+reindex_lock="SELECT EXISTS (SELECT 1 FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE relation = 'f_1'::regclass
+	AND mode = 'AccessExclusiveLock' AND granted AND application_name = 'reindex_locker')"
+wait_for '[[ $(q locked "$reindex_lock") == t ]]' 10 || bail "the reindex lock was not acquired"
 out=$(q locked "SELECT kind || ':' || object || ':' || coalesce(command, '') FROM sift.upgrade_commands() ORDER BY object::text" 2>&1)
-q locked "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'locked' AND pid <> pg_backend_pid() AND query LIKE '%pg_sleep(60)%'" >/dev/null; wait
+q locked "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'locked' AND application_name = 'reindex_locker'" >/dev/null; wait
 check "an index that is locked is listed, the call does not wait" test "$(grep -c '^reindex:f_1:REINDEX INDEX CONCURRENTLY public.f_1;$' <<<"$out")" == 1
 check "the index that is not locked is still listed" test "$(grep -c '^reindex:f_2:REINDEX INDEX CONCURRENTLY public.f_2;$' <<<"$out")" == 1
 check "the call does not fail" test "$(grep -c -i 'error' <<<"$out")" == 0
