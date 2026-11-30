@@ -341,7 +341,7 @@ DELETE FROM cch WHERE id % 250 = 7;
 SELECT chk('cc', 'SELECT g, sum(v), sum(n), count(*) FROM @T GROUP BY g') AS declared_dirty_pages;
  declared_dirty_pages 
 ----------------------
- same scan
+ same preagg
 (1 row)
 
 VACUUM cc, cch;
@@ -437,4 +437,69 @@ SELECT 'update, vacuumed' AS churn, * FROM pars();
 DROP TABLE tt, tth, tf, tfh, te, teh, cc, cch, pc, pch;
 DROP PROCEDURE load(text), fill(text, int, int), apply(text, text);
 DROP FUNCTION pars(), par(text), checks(text), chk(text, text), counter(text, text), answer(text);
+SET sift.agg_force = on;
+SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
+CREATE TABLE pa_span (id int, k text COLLATE "C", v int, pad text) WITH (autovacuum_enabled = off);
+ALTER TABLE pa_span ALTER COLUMN pad SET STORAGE PLAIN;
+-- Rows in each group of 8192 consecutive keys are spread across the heap.
+INSERT INTO pa_span
+SELECT (g % 4) * 8192 + g / 4,
+       CASE WHEN g % 29 <> 0 THEN chr(97 + g % 16) END,
+       CASE WHEN g % 7 <> 0 THEN g END,
+       repeat('x', 1500)
+FROM generate_series(0, 32767) g;
+CREATE INDEX pa_span_i ON pa_span USING sift_col (id, k, v, pad)
+WITH (key_order = 'id', preagg = 'cube(k: v)');
+VACUUM (FREEZE, ANALYZE) pa_span;
+SELECT bool_and(span > 4096) AS wide_key_ranges
+FROM (SELECT max(b) - min(b) + 1 AS span
+      FROM (SELECT id, (ctid::text::point)[0] AS b FROM pa_span) r GROUP BY id / 8192) s;
+ wide_key_ranges 
+-----------------
+ t
+(1 row)
+
+SELECT relallvisible = relpages AS all_visible FROM pg_class WHERE oid = 'pa_span'::regclass;
+ all_visible 
+-------------
+ t
+(1 row)
+
+CREATE FUNCTION pa_span_check(q text, OUT parity bool, OUT stored bool, OUT corrected bool)
+LANGUAGE plpgsql AS $$
+DECLARE plan jsonb; pushed jsonb; native jsonb;
+BEGIN
+	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO plan;
+	stored := coalesce(jsonb_path_query_first(plan, '$.**."Answered From Stored Aggregates"')::int, 0) > 0;
+	corrected := coalesce(jsonb_path_query_first(plan, '$.**."Corrected For Dead Rows"')::int, 0) > 0;
+	EXECUTE 'SELECT jsonb_agg(t ORDER BY k) FROM (' || q || ') t' INTO pushed;
+	SET LOCAL sift.enable_agg = off;
+	EXECUTE 'SELECT jsonb_agg(t ORDER BY k) FROM (' || q || ') t' INTO native;
+	SET LOCAL sift.enable_agg = on;
+	parity := pushed = native;
+END $$;
+SELECT * FROM pa_span_check('SELECT k, count(*), sum(v) FROM pa_span GROUP BY k');
+ parity | stored | corrected 
+--------+--------+-----------
+ t      | t      | f
+(1 row)
+
+DELETE FROM pa_span WHERE id % 997 = 0;
+VACUUM (INDEX_CLEANUP ON) pa_span;
+SELECT * FROM pa_span_check('SELECT k, count(*), sum(v) FROM pa_span GROUP BY k');
+ parity | stored | corrected 
+--------+--------+-----------
+ t      | t      | t
+(1 row)
+
+SELECT * FROM pa_span_check($q$SELECT k, count(*), sum(v) FROM pa_span
+WHERE k IN ('a','c','e','g','i','k','m','o','q','r','s','t') GROUP BY k$q$);
+ parity | stored | corrected 
+--------+--------+-----------
+ t      | t      | t
+(1 row)
+
+DROP FUNCTION pa_span_check(text);
+DROP TABLE pa_span;
 DROP EXTENSION pg_sift;

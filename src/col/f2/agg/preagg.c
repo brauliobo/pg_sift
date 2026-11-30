@@ -6,11 +6,11 @@
 
 #include <math.h>
 
-#include "access/visibilitymap.h"
 #include "utils/float.h"
 #include "utils/memutils.h"
 
 #include "agg/agg.h"
+#include "col/f2/agg/colstat.h"
 #include "col/f2/agg/preagg.h"
 #include "agg/group/int.h"
 #include "agg/cube.h"
@@ -19,8 +19,6 @@
 #include "col/f2/preagg/delta.h"
 #include "core/memtrack.h"
 #include "table/f2/col_delta/col_delta.h"
-
-#define PA_VM_SPAN_MAX	4096
 
 typedef enum AggSrc
 {
@@ -73,6 +71,7 @@ struct SiftAggPreagg
 	const SiftAggSpec *spec;
 	SiftAggGroup *group;		/* the cells of a granule fold into it; NULL: a morsel with no group, whose rows all go to the emit of the scan */
 	SiftAggVet  *vet;
+	AggVisMap  *vis;
 	SiftAggScanStats *stats;
 	int			key_leaf[SIFT_AGG_MAX_KEYS];
 	bool		key_text[SIFT_AGG_MAX_KEYS];
@@ -93,7 +92,7 @@ def_plain(const SiftColDef *d)
 }
 
 SiftAggPreagg *
-sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first, SiftAggVet *vet, SiftAggScanStats *stats)
+sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first, SiftAggVet *vet, AggVisMap *vis, SiftAggScanStats *stats)
 {
 	SiftAggPreagg *pa;
 	bool		dist = false;
@@ -104,6 +103,7 @@ sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first
 	pa->spec = spec;
 	pa->group = g;
 	pa->vet = vet;
+	pa->vis = vis;
 	pa->stats = stats;
 	pa->agg_leaf = palloc(spec->naggs * sizeof(int));
 	for (int i = 0; i < spec->nkeys; i++)
@@ -403,46 +403,7 @@ preds_answerable(const PartBind *pb, const SiftF2GranOffer *o)
 }
 
 static bool
-has_substring(const char *s, uint32 len, const char *sub, uint32 sublen)
-{
-	for (uint32 i = 0; i + sublen <= len; i++)
-		if (memcmp(s + i, sub, sublen) == 0)
-			return true;
-	return false;
-}
-
-static bool
-str_pred(const SiftColPred *p, const char *s, uint32 len)
-{
-	const SiftColValue *v = &p->vals[0];
-
-	switch (p->op)
-	{
-		case SIFT_COLOP_EQ:
-		case SIFT_COLOP_NE:
-			return (len == v->len && memcmp(s, v->v.s, len) == 0) == (p->op == SIFT_COLOP_EQ);
-		case SIFT_COLOP_IN:
-		case SIFT_COLOP_NOTIN:
-			{
-				bool		in = false;
-
-				for (int j = 0; !in && j < p->nvals; j++)
-					in = len == p->vals[j].len && memcmp(s, p->vals[j].v.s, len) == 0;
-				return in == (p->op == SIFT_COLOP_IN);
-			}
-		case SIFT_COLOP_PREFIX:
-			return len >= v->len && memcmp(s, v->v.s, v->len) == 0;
-		case SIFT_COLOP_SUFFIX:
-			return len >= v->len && memcmp(s + len - v->len, v->v.s, v->len) == 0;
-		case SIFT_COLOP_CONTAINS:
-			return has_substring(s, len, v->v.s, v->len);
-		default:
-			return !has_substring(s, len, v->v.s, v->len);
-	}
-}
-
-static bool
-int_pred(const SiftColPred *p, int64 x)
+int_pred(SiftPredSet *ps, const SiftColPred *p, int64 x)
 {
 	switch (p->op)
 	{
@@ -459,13 +420,7 @@ int_pred(const SiftColPred *p, int64 x)
 		case SIFT_COLOP_GE:
 			return x >= p->vals[0].v.i;
 		default:
-			{
-				bool		in = false;
-
-				for (int j = 0; !in && j < p->nvals; j++)
-					in = x == p->vals[j].v.i;
-				return in == (p->op == SIFT_COLOP_IN);
-			}
+			return sift_f2_in_i64(ps, p, x) == (p->op == SIFT_COLOP_IN);
 	}
 }
 
@@ -488,8 +443,20 @@ cell_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftF2GranOf
 		}
 		else if (null)
 			return false;
-		else if (cd->dim_kind[d] == SIFT_PDIM_INT64 ? !int_pred(p, grp->keys[d]) : !str_pred(p, pb->dict[d].d.bytes + pb->dict[d].d.off[grp->keys[d]], pb->dict[d].d.off[grp->keys[d] + 1] - pb->dict[d].d.off[grp->keys[d]]))
-			return false;
+		else if (cd->dim_kind[d] == SIFT_PDIM_INT64)
+		{
+			if (!int_pred(&o->psets[k], p, grp->keys[d]))
+				return false;
+		}
+		else
+		{
+			const SiftKeyDict *dict = &pb->dict[d];
+			const uint32 code = (uint32) grp->keys[d];
+			const uint32 off = dict->d.off[code];
+
+			if (!sift_f2_str_pred_in(&o->psets[k], p, dict->d.bytes + off, dict->d.off[code + 1] - off))
+				return false;
+		}
 	}
 	return true;
 }
@@ -497,19 +464,12 @@ cell_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftF2GranOf
 /* ---- the rows of the granule ---- */
 
 bool
-sift_agg_preagg_rows_known(SiftAggVet *vet, const SiftF2GranOffer *o)
+sift_agg_preagg_rows_known(const SiftAggVet *vet, AggVisMap *vis, const SiftF2GranOffer *o)
 {
-	const BlockNumber lo = (BlockNumber) (o->gd->tid_min >> 16),
-				hi = (BlockNumber) (o->gd->tid_max >> 16);
-
 	if (o->vis != SIFT_GVIS_HEAP)
 		return o->vis == SIFT_GVIS_SETTLED;
-	if (o->gd->tid_max == 0 || hi < lo || (uint64) hi - lo + 1 > PA_VM_SPAN_MAX)
-		return false;
-	for (BlockNumber b = lo; b <= hi; b++)
-		if (!VM_ALL_VISIBLE(vet->heap, b, &vet->vmbuf))
-			return false;
-	return true;
+	return sift_agg_vis_part_settled(vet, o->desc) ||
+		sift_agg_vis_range_all_visible(vis, vet->heap, o->gd->tid_min, o->gd->tid_max);
 }
 
 /* ---- cells to states ---- */
@@ -924,7 +884,7 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		return false;
 	if ((!pb->bound || pb->gen != o->desc->part_gen) && !bind_part(pa, o))
 		return false;
-	if (!pb->usable || !preds_answerable(pb, o) || !patch_answerable(pa, pb, o) || !sift_agg_preagg_rows_known(pa->vet, o) || (ndead = sift_preagg_dead_rows(o, dead)) < 0)
+	if (!pb->usable || !preds_answerable(pb, o) || !patch_answerable(pa, pb, o) || !sift_agg_preagg_rows_known(pa->vet, pa->vis, o) || (ndead = sift_preagg_dead_rows(o, dead)) < 0)
 		return false;
 	if (ndead > 0 && (pb->has_dist || pb->reads.float_sum != 0))
 		return false;

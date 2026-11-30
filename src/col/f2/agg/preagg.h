@@ -18,20 +18,21 @@
 #include "col/f2/sink/sink.h"
 #include "col/f2/preagg/v2.h"
 
+typedef struct AggVisMap AggVisMap;
 typedef struct SiftAggPreagg SiftAggPreagg;
 
 /* The generation of the dictionary of a part of host (0: no part), which tells it from the dictionaries of the parts of the other children of a partitioned table */
 extern uint64 sift_agg_dict_gen(Relation host, uint64 part_gen);
 
 /* The state for one scan of the index or table into g (first: the leaf of each attribute; vet: the heap of an index, NULL for a table); NULL when the statement is not one the cubes can answer */
-extern SiftAggPreagg *sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first, SiftAggVet *vet, SiftAggScanStats *stats);
+extern SiftAggPreagg *sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first, SiftAggVet *vet, AggVisMap *vis, SiftAggScanStats *stats);
 /* A SiftF2GranSink: true when the granule was answered and is not to be read */
 extern bool sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *offer);
 /* The groups the cells of the granules go into from now on: a participant of a parallel run folds into the state of the morsel it takes */
 extern void sift_agg_preagg_set_group(SiftAggPreagg *pa, SiftAggGroup *g);
 extern void sift_agg_preagg_end(SiftAggPreagg *pa);
 /* Whether every row of the granule is known to the snapshot without a look at the row: the heap pages of a sift_col index are all-visible, the inserters of a sift_table are settled */
-extern bool sift_agg_preagg_rows_known(SiftAggVet *vet, const SiftF2GranOffer *o);
+extern bool sift_agg_preagg_rows_known(const SiftAggVet *vet, AggVisMap *vis, const SiftF2GranOffer *o);
 /* The state of the aggregate a from the measure of a cell */
 extern void sift_agg_preagg_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out);
 

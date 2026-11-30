@@ -7,7 +7,11 @@
  */
 #include "postgres.h"
 
+#include "access/htup_details.h"
+#include "access/transam.h"
+#include "catalog/pg_constraint.h"
 #include "utils/memutils.h"
+#include "utils/syscache.h"
 
 #include "agg/gpu/scan.h"
 #include "col/am.h"
@@ -40,6 +44,7 @@ typedef struct TopSrc
 	SiftAggTopNSpec spec;
 	int			key_leaf[SIFT_TOURN_MAX_KEYS];
 	int			time_slot[SIFT_TOURN_MAX_KEYS];	/* the time column (0, 1) a key is, -1: none */
+	bool		time_not_null[SIFT_TOURN_MAX_KEYS];
 	SiftAggTopNDevice dev;		/* what the device took; no rows and no parts when it took nothing */
 	bool		lead_key;		/* the leading key of the query is the leading key column of the index, an integer: the keys of a partition or a part bound it */
 	unsigned	lead_flags;
@@ -59,15 +64,14 @@ zone_bound(const SiftZone *z, uint32 nrows)
 }
 
 static SiftTournBound
-time_bound(const TopSrc *s, int key, const int64 *tmin, const int64 *tmax)
+time_bound(const TopSrc *s, int key, uint32 flags, const int64 *tmin, const int64 *tmax)
 {
-	return s->time_slot[key] < 0 ? unknown_bound : sift_f2_range_bound(tmin[s->time_slot[key]], tmax[s->time_slot[key]], true, false);
-}
+	const int	slot = s->time_slot[key];
+	const uint32 has = slot == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1;
 
-static bool
-part_time_known(const SiftPartDesc *d, int t)
-{
-	return d->flags & (t == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1);
+	if (slot < 0 || !(flags & has))
+		return unknown_bound;
+	return sift_f2_range_bound(tmin[slot], tmax[slot], !s->time_not_null[key], tmin[slot] > tmax[slot]);
 }
 
 /* The leading key inside the keys [lo, hi] of a unit; a column delta may move a value, so a unit that has one is unknown */
@@ -260,20 +264,23 @@ top_seed(void *src, SiftTournament *t)
 	for (int i = 0; i < plan->npartitions; i++)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[i];
-		const bool	dirty = f2agg_time_dirty(s->c, e);
-		SiftTournBound k0 = dirty ? unknown_bound : time_bound(s, 0, e->time_min, e->time_max),
-					k1 = s->spec.nkeys > 1 && !dirty ? time_bound(s, 1, e->time_min, e->time_max) : unknown_bound;
+		const SiftPlanPartList *list = &plan->partlists[i];
+		uint32		flags = UINT32_MAX;
+		SiftTournBound k0, k1;
 
 		if (!sift_f2_agg_eval_entry_meets_keys(s->ev, e) || !f2agg_entry_meets_time(s->c, e, sift_f2_agg_eval_window(s->ev)))
 		{
 			skips->partitions++;
 			continue;
 		}
-		for (int j = 0; j < plan->partlists[i].nparts; j++)
-			if (!part_time_known(&plan->partlists[i].parts[j], 0) || !part_time_known(&plan->partlists[i].parts[j], 1))
-				k0 = k1 = unknown_bound;
-		if (!patched(e) && !k0.known)
-			k0 = lead_bound(s, 0, e->key_lo, e->key_hi);
+		if (list->nparts == 0 || f2agg_time_dirty(s->c, e))
+			flags = 0;
+		for (int j = 0; j < list->nparts; j++)
+			flags &= list->parts[j].flags;
+		k0 = patched(e) ? unknown_bound : lead_bound(s, 0, e->key_lo, e->key_hi);
+		if (!k0.known)
+			k0 = time_bound(s, 0, flags, e->time_min, e->time_max);
+		k1 = s->spec.nkeys > 1 ? time_bound(s, 1, flags, e->time_min, e->time_max) : unknown_bound;
 		sift_tourn_push(t, STOK_PARTITION, (uint32) i, 0, 0, &k0, s->spec.nkeys > 1 ? &k1 : NULL);
 	}
 }
@@ -287,12 +294,14 @@ top_expand(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 
 	if (tok->kind == STOK_PARTITION)
 	{
+		const bool	dirty = f2agg_time_dirty(s->c, e);
+
 		for (int j = 0; j < list->nparts; j++)
 		{
 			const SiftPartDesc *d = &list->parts[j];
-			const bool	known = part_time_known(d, 0) && part_time_known(d, 1) && !f2agg_time_dirty(s->c, e);
-			SiftTournBound k0 = known ? time_bound(s, 0, d->time_min, d->time_max) : unknown_bound,
-						k1 = known && s->spec.nkeys > 1 ? time_bound(s, 1, d->time_min, d->time_max) : unknown_bound;
+			const uint32 flags = dirty ? 0 : d->flags;
+			SiftTournBound k0 = patched(e) ? unknown_bound : lead_bound(s, 0, d->key_lo, d->key_hi),
+						k1 = s->spec.nkeys > 1 ? time_bound(s, 1, flags, d->time_min, d->time_max) : unknown_bound;
 
 			if (sift_store_gen_skipped(s->dev.skip, s->dev.nskip, d->part_gen) || !f2agg_part_meets_time(s->c, e, d, sift_f2_agg_eval_window(s->ev)) ||
 				!sift_f2_agg_eval_part_meets_keys(s->ev, d))
@@ -300,8 +309,8 @@ top_expand(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 				sift_f2_agg_eval_skips(s->ev)->parts++;
 				continue;
 			}
-			if (!k0.known && !patched(e))
-				k0 = lead_bound(s, 0, d->key_lo, d->key_hi);
+			if (!k0.known)
+				k0 = time_bound(s, 0, flags, d->time_min, d->time_max);
 			sift_tourn_push(t, STOK_PART, tok->part_slot, 0, (uint32) j, &k0, s->spec.nkeys > 1 ? &k1 : NULL);
 		}
 		return;
@@ -407,6 +416,31 @@ top_close(void *src)
 	MemoryContextDelete(s->cx);
 }
 
+/* A snapshot older than the constraint can still see NULLs that were deleted before validation. */
+static bool
+time_not_null(const F2AggCtx *c, AttrNumber attno)
+{
+	const Oid	heap = RelationGetRelid(c->heap);
+	HeapTuple	tup;
+	bool		valid;
+
+	if (!TupleDescAttr(RelationGetDescr(c->heap), attno - 1)->attnotnull)
+		return false;
+#if PG_VERSION_NUM >= 180000
+	tup = findNotNullConstraintAttnum(heap, attno);
+	if (!HeapTupleIsValid(tup))
+		return false;
+	valid = ((Form_pg_constraint) GETSTRUCT(tup))->convalidated &&
+		TransactionIdPrecedes(HeapTupleHeaderGetXmin(tup->t_data), c->snap->xmin);
+	heap_freetuple(tup);
+#else
+	tup = SearchSysCache2(ATTNUM, ObjectIdGetDatum(heap), Int16GetDatum(attno));
+	valid = TransactionIdPrecedes(HeapTupleHeaderGetXmin(tup->t_data), c->snap->xmin);
+	ReleaseSysCache(tup);
+#endif
+	return valid;
+}
+
 bool
 sift_f2_agg_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst)
 {
@@ -439,6 +473,8 @@ sift_f2_agg_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAgg
 		s->key_leaf[k] = d->id;
 		s->leaves[s->nleaves++] = s->key_leaf[k];
 		s->time_slot[k] = s->c->f->spec.time_cols[0] == s->key_leaf[k] + 1 ? 0 : s->c->f->spec.time_cols[1] == s->key_leaf[k] + 1 ? 1 : -1;
+		if (s->time_slot[k] >= 0 && spec->order[k].nulls_first)
+			s->time_not_null[k] = time_not_null(s->c, sift_agg_input_attno(in, spec->key[k].attno));
 	}
 	s->lead_key = s->c->f->nkey > 0 && s->key_leaf[0] == s->c->f->key_cols[0] && rel->schema->cols[s->key_leaf[0]].store == SIFT_COLS_INT;
 	s->lead_flags = s->c->f->spec.sort_flags[0];

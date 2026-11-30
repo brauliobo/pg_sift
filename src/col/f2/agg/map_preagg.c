@@ -10,6 +10,7 @@
 #include "agg/unnest/cells.h"
 #include "agg/vexpr/str.h"
 #include "col/f2/f2.h"
+#include "col/f2/agg/colstat.h"
 #include "col/f2/agg/map_preagg.h"
 #include "col/f2/agg/preagg.h"
 #include "col/f2/agg/unnest/int.h"
@@ -41,6 +42,7 @@ struct SiftAggMapPreagg
 	AggAcc	   *acc;
 	MemoryContext pcx;			/* what the part in hand is bound to */
 	MemoryContext gcx;			/* what a granule reads */
+	AggVisMap	vis;
 	MapBind		pb;
 };
 
@@ -74,12 +76,14 @@ sift_agg_map_preagg_begin(UnRun *u)
 	m->acc = palloc(SIFT_VEC_LEN * spec->naggs * sizeof(AggAcc));
 	m->pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg map preagg part");
 	m->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg map preagg granule");
+	sift_agg_vis_init(&m->vis, CurrentMemoryContext);
 	return m;
 }
 
 void
 sift_agg_map_preagg_end(SiftAggMapPreagg *m)
 {
+	sift_agg_vis_free(&m->vis);
 	MemoryContextDelete(m->pcx);
 	MemoryContextDelete(m->gcx);
 }
@@ -308,7 +312,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		return false;
 	if (!pb->bound || pb->gen != o->desc->part_gen)
 		bind_part(m, o);
-	if (!pb->usable || !sift_agg_preagg_rows_known(&m->u->vet, o) || sift_preagg_dead_rows(o, dead) != 0)
+	if (!pb->usable || !sift_agg_preagg_rows_known(&m->u->vet, &m->vis, o) || sift_preagg_dead_rows(o, dead) != 0)
 		return false;
 	MemoryContextReset(m->gcx);
 	old = MemoryContextSwitchTo(m->gcx);

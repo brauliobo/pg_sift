@@ -49,12 +49,18 @@ sift_agg_vis_part_settled(const SiftAggVet *v, const SiftPartDesc *d)
 }
 
 bool
-sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d)
+sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, uint64 tid_min, uint64 tid_max)
 {
-	if (d->tid_max == 0)
+	if (tid_max == 0 || tid_max < tid_min)
 		return false;
 	vis_build(m, heap);
-	return !sift_vm_dirty_overlaps(&m->dirty, (BlockNumber) (d->tid_min >> 16), (BlockNumber) (d->tid_max >> 16));
+	return !sift_vm_dirty_overlaps(&m->dirty, (BlockNumber) (tid_min >> 16), (BlockNumber) (tid_max >> 16));
+}
+
+bool
+sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d)
+{
+	return sift_agg_vis_range_all_visible(m, heap, d->tid_min, d->tid_max);
 }
 
 int

@@ -76,6 +76,7 @@ typedef struct SiftF2GranOffer
 	const SiftDvGran *dead;
 	Snapshot	snap;
 	const SiftColPred *preds;
+	struct SiftPredSet *psets;
 	int			npreds;
 	const bool *decided;
 	const SiftZone *const *zones;
