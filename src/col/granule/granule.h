@@ -630,7 +630,9 @@ extern uint64 *sift_part_read_tids(Relation rel, const SiftPart *part, const Sif
 
 /* The same for granules [g0, g0 + n), n at most SIFT_TID_BATCH_GRANULES: the reads of all of them go together, so a stream of the blocks looks ahead over them instead of one read after another */
 #define SIFT_TID_BATCH_GRANULES 64
-extern uint64 **sift_part_read_tids_batch(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g0, uint32 n, SiftIoMode mode);
+typedef void (*SiftGranuleTidsVisit) (void *arg, uint32 granule, const uint64 *tids, uint16 nrows);
+extern void sift_part_visit_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g0, uint32 n,
+								 SiftIoMode mode, SiftGranuleTidsVisit visit, void *arg);
 
 /* The directory of the granules of an opened part (ngranules entries) */
 extern SiftGranuleDesc *sift_part_granule_dir(Relation rel, const SiftPart *part);

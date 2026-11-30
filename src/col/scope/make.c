@@ -22,7 +22,9 @@
 #include "nodes/makefuncs.h"
 #include "parser/parse_node.h"
 #include "parser/parse_utilcmd.h"
+#include "pgstat.h"
 #include "storage/lmgr.h"
+#include "utils/backend_status.h"
 #include "utils/memutils.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
@@ -96,6 +98,41 @@ pending_xact(XactEvent event, void *arg)
 		pending = NIL;
 }
 
+/* DefineIndex replaces the progress slot and validate_index writes into it. Keep the outer command visible across both. */
+typedef struct JournalProgress
+{
+	ProgressCommandType command;
+	Oid			target;
+	int64		params[PGSTAT_NUM_PROGRESS_PARAM];
+} JournalProgress;
+
+static JournalProgress
+journal_progress_save(void)
+{
+	JournalProgress saved = {0};
+
+	if (MyBEEntry != NULL)
+	{
+		saved.command = MyBEEntry->st_progress_command;
+		saved.target = MyBEEntry->st_progress_command_target;
+		memcpy(saved.params, MyBEEntry->st_progress_param, sizeof(saved.params));
+	}
+	return saved;
+}
+
+static void
+journal_progress_restore(const JournalProgress *saved)
+{
+	int			params[PGSTAT_NUM_PROGRESS_PARAM];
+
+	if (saved->command == PROGRESS_COMMAND_INVALID)
+		return;
+	for (int i = 0; i < PGSTAT_NUM_PROGRESS_PARAM; i++)
+		params[i] = i;
+	pgstat_progress_start_command(saved->command, saved->target);
+	pgstat_progress_update_multi_param(PGSTAT_NUM_PROGRESS_PARAM, params, saved->params);
+}
+
 static IndexElem *
 journal_column(const char *name)
 {
@@ -129,6 +166,7 @@ sift_scope_journal_make(const SiftScopeSpec *s, Relation rel, int hop, AttrNumbe
 	char	   *name;
 	IndexStmt  *stmt;
 	ObjectAddress addr;
+	JournalProgress progress;
 
 	if (!object_ownercheck(RelationRelationId, relid, GetUserId()))
 		ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE), errmsg("scope \"%s\": \"%s\" has no sift_col index that journals its changes, and this role cannot make one: it does not own the table",
@@ -157,6 +195,7 @@ sift_scope_journal_make(const SiftScopeSpec *s, Relation rel, int hop, AttrNumbe
 				(errmsg("scope \"%s\": making the journal index \"%s\" of \"%s\" (%s, %s)", s->key_name, name, RelationGetRelationName(rel), mname, kname),
 				 errdetail("The writers of \"%s\" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.", RelationGetRelationName(rel)),
 				 errhint("To build it without blocking the writers, name it, place it or keep it, make it first: %s.", journal_statement(rel, mname, kname, true))));
+	progress = journal_progress_save();
 	sift_col_journal_empty = make == SIFT_JOURNAL_EMPTY;
 	sift_new_format_journal = true;
 	PG_TRY();
@@ -169,6 +208,7 @@ sift_scope_journal_make(const SiftScopeSpec *s, Relation rel, int hop, AttrNumbe
 		sift_new_format_journal = false;
 	}
 	PG_END_TRY();
+	journal_progress_restore(&progress);
 	CommandCounterIncrement();
 	if (make == SIFT_JOURNAL_EMPTY)
 	{
@@ -233,6 +273,8 @@ sift_scope_journal_drop_unused(void)
 static void
 journal_fill(Oid heap, Oid journal, Snapshot snap)
 {
+	JournalProgress progress = journal_progress_save();
+
 	sift_col_journal_validating = true;
 	PG_TRY();
 	{
@@ -243,6 +285,7 @@ journal_fill(Oid heap, Oid journal, Snapshot snap)
 		sift_col_journal_validating = false;
 	}
 	PG_END_TRY();
+	journal_progress_restore(&progress);
 }
 
 /*
