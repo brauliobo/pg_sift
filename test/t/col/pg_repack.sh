@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # pg_repack of a heap table with a sift_col and a sift (BM25) index, with writers running: the copy is built with the index definitions, the log of the
 # writers is applied to it, the swap changes every ctid, and the rebuilt indexes answer as the heap does. The sift_table that pg_repack would destroy is refused.
 # Skipped where the pg_repack binary and extension are not installed (postgresql-NN-repack).
@@ -17,7 +18,7 @@ sql rp "CREATE TABLE facts (id int PRIMARY KEY, grp int, kind text, amount numer
 	"CREATE INDEX facts_bm ON facts USING sift (title)" "VACUUM facts" \
 	"CREATE TABLE st (id int PRIMARY KEY, v int) USING sift_table" "INSERT INTO st SELECT g, g FROM generate_series(1, 1000) g" >/dev/null || bail "setup failed"
 D=$(dir rp)
-repack() { pg_repack -h "$D/sock" -p "$(port rp)" -U postgres -d postgres "$@"; }
+repack() { pg_repack -h "$(node_sock rp)" -p "$(port rp)" -U postgres -d "$(node_db rp)" "$@"; }
 state_of() { sql rp "SELECT concat_ws(',', track_changes, triggers, complete, heap_free) FROM sift.col_tracking('$1')"; }
 # the answers of the column scan (the normal plan priced out) and of the heap, as one string
 SCAN="SELECT kind, grp % 5 g, count(*), sum(amount), sum((doc->>'score')::float8) FROM facts GROUP BY 1, 2"
@@ -63,14 +64,14 @@ check "rows deleted and keys changed after the rewrite are heard by the triggers
 check "after VACUUM the visibility map is set again" test "$(sql rp "SELECT relallvisible = relpages AND relpages > 0 FROM pg_class WHERE oid = 'facts'::regclass")" == t
 # --only-indexes names the copy of the index in the schema of the table (public.index_<oid>), not in repack: the copy takes the triggers of the index by the swap, none of its own
 # (dropping them with the copy needs ACCESS EXCLUSIVE on the table, which the writers queued behind it deadlock with)
-d0=$(grep -c 'deadlock detected' "$D/postgres.log")
+d0=$(node_log rp | grep -c 'deadlock detected')
 : >"$D/writer.err"
 writer 300000 & wp=$!
 repack -t facts --only-indexes >"$D/repack2.log" 2>&1
 check "pg_repack --only-indexes finished beside the writer, and the writer's transactions all committed" test "$?" == 0 -a -z "$(grep -E 'ERROR|WARNING' "$D/repack2.log")" -a ! -s "$D/writer.err"
 wait "$wp"
 check "... no deadlock was detected, no copy is left, and the table has the two triggers of each index" \
-	test "$(($(grep -c 'deadlock detected' "$D/postgres.log") - d0))|$(sql rp "SELECT count(*) FROM pg_class WHERE relname LIKE 'index\_%'")|$(sql rp "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'facts'::regclass AND tgname LIKE 'sift_track_%'")" == "0|0|2"
+	test "$(($(node_log rp | grep -c 'deadlock detected') - d0))|$(sql rp "SELECT count(*) FROM pg_class WHERE relname LIKE 'index\_%'")|$(sql rp "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'facts'::regclass AND tgname LIKE 'sift_track_%'")" == "0|0|2"
 # the copy was built beside the writers, so its log is not complete (flags 0): the reads check the heap and answer as it does until the next VACUUM without parallel workers re-baselines it
 # (one with them cleans the indexes up in parallel mode, where the baseline cannot take a transaction id)
 check "... the index answers as the heap does" test "$(answers on)" == "$(answers off)" -a "$(sql rp "SELECT track_changes FROM sift.col_tracking('facts_col')")" == t
@@ -83,14 +84,14 @@ check "pg_repack --only-indexes of the sift_table is fine" test "$(repack -t st 
 # is the trigger of pg_repack, which logs every change until the extension is dropped (pg_repack says so when it is run again). The copy is held in its index build by an event trigger.
 sql rp "CREATE FUNCTION hold_copy() RETURNS event_trigger LANGUAGE plpgsql AS \$\$ BEGIN IF current_query() ~ '^CREATE INDEX index_[0-9]+ ON repack\\.table_[0-9]+ USING sift_col' THEN PERFORM pg_sleep(3); END IF; END \$\$" \
 	"CREATE EVENT TRIGGER hold_copy ON ddl_command_start EXECUTE FUNCTION hold_copy()" >/dev/null || bail "the event trigger"
-pg_repack -h "$D/sock" -p "$(port rp)" -U postgres -d postgres -t facts >"$D/repack4.log" 2>&1 & rp4=$!
+pg_repack -h "$(node_sock rp)" -p "$(port rp)" -U postgres -d "$(node_db rp)" -t facts >"$D/repack4.log" 2>&1 & rp4=$!
 for _ in $(seq 1 400); do
-	[[ $(sql rp "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'pg_repack' AND wait_event = 'PgSleep'") -gt 0 ]] && break
+	[[ $(sql rp "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'pg_repack' AND wait_event = 'PgSleep'") -gt 0 ]] && break
 	sleep 0.05
 done
 kill -9 "$rp4"; wait "$rp4" 2>/dev/null
 # the statement the backend is in ends and commits (a CREATE INDEX is a transaction of its own), then the backend finds its client gone
-for _ in $(seq 1 200); do [[ $(sql rp "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'pg_repack'") == 0 ]] && break; sleep 0.1; done
+for _ in $(seq 1 200); do [[ $(sql rp "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'pg_repack'") == 0 ]] && break; sleep 0.1; done
 sql rp "DROP EVENT TRIGGER hold_copy" >/dev/null
 trig_on() { sql rp "SELECT count(*) FROM pg_trigger WHERE tgrelid::regclass::text = '$1' AND tgname LIKE '$2'"; }
 ct=$(sql rp "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'repack' AND c.relname ~ '^table_'")

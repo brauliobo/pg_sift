@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # sift.check reads the segments of a column index one at a time, each under the maintenance lock, and the lock is let go between two of them. The index's VACUUM clears the entry of a dead
 # row before the heap reuses its address, so a row that the check read live in a segment before the VACUUM and again, at the address a new row took, in a segment after it is not in the
 # index twice. The check stops at its test gate between the segments (an advisory lock a session holds, so no timing is involved), the VACUUM and the INSERT run, and the check goes on:
@@ -15,7 +16,8 @@ node_start cr || bail "start failed"
 D=$(dir cr)
 sql cr "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "setup failed"
 
-waiting() { sql cr "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"; }
+LOCKS="SELECT count(*) FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+waiting() { sql cr "$LOCKS AND locktype = 'advisory' AND NOT granted"; }
 await() {
 	for _ in $(seq 600); do [[ $(waiting) -ge 1 ]] && return 0; sleep 0.05; done
 	return 1
@@ -57,8 +59,8 @@ store_gated_check() {
 	await || bail "the check did not reach its gate"
 	sql cr "LOAD 'pg_sift'" "$@" >/dev/null &
 	other=$!
-	until ! kill -0 "$other" 2>/dev/null || [[ $(sql cr "SELECT count(*) FROM pg_locks WHERE locktype = 'page' AND NOT granted") -ge 1 ]]; do sleep 0.05; done
-	blocked=$(sql cr "SELECT count(*) FROM pg_locks WHERE locktype = 'page' AND NOT granted")
+	until ! kill -0 "$other" 2>/dev/null || [[ $(sql cr "$LOCKS AND locktype = 'page' AND NOT granted") -ge 1 ]]; do sleep 0.05; done
+	blocked=$(sql cr "$LOCKS AND locktype = 'page' AND NOT granted")
 	touch "$D/release"
 	wait "$holder" "$checker" "$other"
 	rm -f "$D/release"
@@ -102,6 +104,6 @@ out=$found
 check "mutant: and finds a block referenced by a segment and on the free list" grep -q "is referenced twice" <<<"$found"
 out=
 
-check "no lock was released that the backend did not own" test "$(grep -c "don't own a lock" "$D/postgres.log")" -eq 0
-check "no check left a maintenance lock behind" test "$(sql cr "SELECT count(*) FROM pg_locks WHERE locktype = 'page' AND granted")" == 0
+check "no lock was released that the backend did not own" test "$(node_log cr | grep -c "don't own a lock")" -eq 0
+check "no check left a maintenance lock behind" test "$(sql cr "$LOCKS AND locktype = 'page' AND granted")" == 0
 finish

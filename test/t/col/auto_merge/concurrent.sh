@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # The rewrite of a sift_col index (sift.col_maintain, the work of sift.async_maintenance) beside readers, writers and VACUUM: a writer updates, deletes and inserts
 # in small transactions, VACUUM runs, the rewrite runs again and again (it is skipped while VACUUM holds the maintenance lock), and a reader compares in one
 # repeatable read snapshot the answer of the column scan with the heap's. They all go on until the rewrite has run three times (it waits for the snapshots that hold the
@@ -39,7 +40,7 @@ reader() {
 	done
 }
 lines() { [[ -f $1 ]] && wc -l <"$1" | tr -d ' ' || echo 0; }
-rewrites() { grep -a "rewrote (.*) the segments of index\|sift\.maintain(" "$D/postgres.log" | grep -vac "already compact"; }
+rewrites() { node_log cc | grep -a "rewrote (.*) the segments of index\|sift\.maintain(" | grep -vac "already compact"; }
 
 rm -f "$D/stop" "$D/writer.n"
 for f in writer vacuum maintain reader; do : >"$D/$f.err"; done
@@ -54,7 +55,7 @@ for _ in $(seq 1 600); do
 done
 touch "$D/stop"
 wait "$wp" "$vp" "$mp" "$rp"
-diag "rewrites $(rewrites), writer transactions $(lines "$D/writer.n"), reader snapshots $(lines "$D/reader.out"), promotions $(grep -ac "promoted (" "$D/postgres.log")"
+diag "rewrites $(rewrites), writer transactions $(lines "$D/writer.n"), reader snapshots $(lines "$D/reader.out"), promotions $(node_log cc | grep -ac "promoted (")"
 check "the writer's transactions all committed" test ! -s "$D/writer.err" -a "$(lines "$D/writer.n")" -ge 30
 check "the rewrite ran at least three times beside them" test "$(rewrites)" -ge 3
 check "VACUUM and the rewrite ran without an error" test ! -s "$D/vacuum.err" -a ! -s "$D/maintain.err"

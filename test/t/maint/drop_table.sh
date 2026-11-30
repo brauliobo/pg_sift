@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # DROP TABLE while the maintenance worker of a BM25 index is at work does not deadlock with it. The worker used to lock the index and then, in the middle of a merge, the table;
 # DROP TABLE locks the table and then the index, so each waited for the other ("deadlock detected" in the log of the server and in the DROP). The worker now locks the table first.
 # The worker is held at the point it asked for the table by sift.test_worker_gate (a testing build): it waits for advisory lock (0x51F7, 7), which the test holds, and the DROP is
@@ -12,13 +13,14 @@ deadlock_timeout = 200ms"
 node_start dt || bail "start failed"
 D=$(dir dt)
 # per database, which the worker reads as well
-sql dt "CREATE EXTENSION pg_sift_test CASCADE" "ALTER DATABASE postgres SET sift.test_room_segments = 40" \
-	"ALTER DATABASE postgres SET sift.test_worker_gate = on" "CREATE TABLE t (id serial, body text)" \
+sql dt "CREATE EXTENSION pg_sift_test CASCADE" "ALTER DATABASE $(node_db dt) SET sift.test_room_segments = 40" \
+	"ALTER DATABASE $(node_db dt) SET sift.test_worker_gate = on" "CREATE TABLE t (id serial, body text)" \
 	"CREATE INDEX t_idx ON t USING sift (body) WITH (write_buffer_limit = 64)" >/dev/null || bail "setup failed"
 
 DOCS="INSERT INTO t (body) SELECT string_agg(md5(g::text || j::text), ' ') FROM generate_series(1, %s) g, generate_series(1, 30) j GROUP BY g"
-WAITING="SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
-BLOCKED="SELECT count(*) FROM pg_locks WHERE locktype = 'relation' AND NOT granted"
+LOCKS="SELECT count(*) FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+WAITING="$LOCKS AND locktype = 'advisory' AND NOT granted"
+BLOCKED="$LOCKS AND locktype = 'relation' AND NOT granted"
 
 rm -f "$D/locked" "$D/release"
 {
@@ -51,6 +53,6 @@ wait "$hp"
 wait "$dp"
 rc=$?
 check "the DROP TABLE succeeds" test "$rc" == 0
-check "no deadlock in the log" test "$(grep -c 'deadlock detected' "$D/postgres.log")" == 0
+check "no deadlock in the log" test "$(node_log dt | grep -c 'deadlock detected')" == 0
 check "the table is gone" test "$(sql dt "SELECT count(*) FROM pg_class WHERE relname IN ('t', 't_idx')")" == 0
 finish

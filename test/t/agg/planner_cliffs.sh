@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 25

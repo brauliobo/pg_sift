@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # DROP INDEX CONCURRENTLY of a sift_col index that tracks its changes, beside writers (an update, a delete and an insert-on-conflict in each transaction), and when it fails.
 # The index depends on its triggers (Format 1: one for UPDATE and one for DELETE, Format 2: one for both) and the transaction that deletes it removes them
 # (src/col/f1/track/track.c), so the drop needs no ACCESS EXCLUSIVE lock before its last step and
@@ -30,7 +31,7 @@ ans() { sql n "SET max_parallel_workers_per_gather = 0" "SET sift.enable_agg = $
 differential() { [[ $(ans free) == $(ans heap) && $(ans checked) == $(ans heap) ]]; }
 ntrig() { sql n "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'h'::regclass AND tgname LIKE 'sift_track_%'"; }
 orphans() { sql n "SELECT count(*) FROM pg_trigger g WHERE g.tgname LIKE 'sift_track_%' AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.refclassid = 'pg_trigger'::regclass AND d.refobjid = g.oid AND d.classid = 'pg_class'::regclass)"; }
-deadlocks() { grep -c 'deadlock detected' "$D/postgres.log"; }
+deadlocks() { node_log n | grep -c 'deadlock detected'; }
 failed() { sed -n 's/^number of failed transactions: \([0-9]*\).*/\1/p' "$D/pgbench.log" | head -n 1; }
 
 # the triggers of one tracked index, as the build of h_x made them

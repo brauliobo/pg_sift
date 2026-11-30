@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # The memory trackers of the main paths (core/memtrack.h): at the scale 1 every tracker of a search index passes and is recorded by
 # sift._test_mem_highwater(); at sift.test_mem_budget_scale 0.0001 each class (build, merge, search, verify) fails with the tracker, the actual number and the budget.
 # The release build has no scope: the test needs the test build.
@@ -88,5 +89,5 @@ sql mb "CREATE TABLE ct AS SELECT g AS id, g % 7 AS k, g % 500 AS k2, 'n' || g %
 SCOPE=col_build; check "a column build over its lowered budget fails naming the first tracker to pass it, col_build" red "CREATE INDEX ct_col ON ct USING sift_col (id, k, k2, txt, amount)"
 out=$(sql mb "SET sift.test_mem_check = off" "SET sift.test_mem_budget_scale = 0.0001" "SELECT count(*) FROM d WHERE body @@> 'wireless charger'" 2>&1)
 check "sift.test_mem_check = off returns before the measure" test "$out" -gt 0
-check "the server log has one SIFTMEM_SCOPE line for a scope at backend exit" grep -q "SIFTMEM_SCOPE name=bm25_" "$(dir mb)/postgres.log"
+check "the server log has one SIFTMEM_SCOPE line for a scope at backend exit" grep -q "SIFTMEM_SCOPE name=bm25_" <(node_log mb)
 finish

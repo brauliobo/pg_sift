@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # Two sessions that hold ShareLock on one table (what two CREATE INDEX statements, or a parallel pg_restore, hold while they build) each create a sift_col index with a scope on it. A build sets the
 # options it decides (key_columns, key_cut, point_tid_columns, ...) with a catalog update of its index, which must not ask for a stronger lock on the table than the other session's ShareLock allows:
 # the two builds were a deadlock (the restore of two indexes of one table in parallel ran into it). The indexes do not track changes: the triggers that tracking installs ask the table for ShareRowExclusiveLock,
@@ -15,7 +16,7 @@ node_init scb 52 "autovacuum = off
 sift.test_create_format1 = off"
 node_start scb || bail "start failed"
 D=$(dir scb)
-S=(-X -q -h "$D/sock" -p "$(port scb)" -U postgres -v ON_ERROR_STOP=1)
+S=(-X -q -h "$(node_sock scb)" -p "$(port scb)" -U postgres -d "$(node_db scb)" -v ON_ERROR_STOP=1)
 sql scb "CREATE EXTENSION pg_sift_test CASCADE" \
 	"CREATE TABLE tenant_scope (dim_a_id int NOT NULL, tenant_id int NOT NULL, PRIMARY KEY (dim_a_id, tenant_id))" \
 	"INSERT INTO tenant_scope SELECT m, 1 + (m * 31 + j * 13) % 12 FROM generate_series(1, 400) m, generate_series(0, 3) j ON CONFLICT DO NOTHING" \
@@ -28,7 +29,7 @@ sql scb "ALTER EVENT TRIGGER sift_col_build_lock DISABLE" >/dev/null
 build() { # NAME: a session that takes ShareLock on the table, waits for the other one to take it, then builds
 	psql "${S[@]}" -c "BEGIN" -c "LOCK TABLE events IN SHARE MODE" -c "SELECT pg_sleep(1.5)" \
 		-c "CREATE INDEX $1 ON events USING sift_col (id, dim_a_id, created_at, v) WITH (track_changes = 'off', scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)')" \
-		-c "COMMIT" -d postgres >"$D/$1.out" 2>&1
+		-c "COMMIT" >"$D/$1.out" 2>&1
 }
 build events_a &
 A=$!
@@ -48,7 +49,7 @@ sql scb "ALTER EVENT TRIGGER sift_col_build_lock ENABLE" >/dev/null
 # the same without the barrier, with the default change tracking: the log of each index installs two triggers on the table at the end of its build (CREATE TRIGGER takes ShareRowExclusiveLock),
 # so two builds that run at the same time were each waiting for the other's ShareLock. The statement takes the lock first now (an event trigger before CREATE INDEX of a sift_col index).
 race() { # NAME
-	psql "${S[@]}" -d postgres -c "CREATE INDEX $1 ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)')" >"$D/$1.out" 2>&1
+	psql "${S[@]}" -c "CREATE INDEX $1 ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)')" >"$D/$1.out" 2>&1
 }
 race events_c &
 A=$!
@@ -66,7 +67,7 @@ SECS=$(knob SIFT_SCB_SECS 12 6)
 twohop_setup scb || bail "the fixtures of the scope of two paths failed"
 check "two paths: built, the read is from the summary and the reads are the join ($(twohop_read scb))" test "$(twohop_read scb)|$(twohop_joins scb)" == "Stored summary|same"
 FILES=($(twohop_files scb))
-d0=$(grep -c 'deadlock detected' "$D/postgres.log")
+d0=$(node_log scb | grep -c 'deadlock detected')
 pgbench_bg scb 6 "$((SECS + 2))" "${FILES[@]}"
 ROUNDS=0 FAILED=0
 ops=("REINDEX INDEX CONCURRENTLY hop_col" "CREATE INDEX CONCURRENTLY hop_col2 ON hop_events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = '$TWOHOP_SCOPE')" "DROP INDEX hop_col2"
@@ -79,7 +80,7 @@ while ((SECONDS < end)); do
 done
 wait "$PGBENCH_PID"; PRC=$?
 check "two paths: the writers had no failed transaction ($ROUNDS statements of the loop done)" test "$PRC" == 0 -a "$ROUNDS" -ge 12
-check "two paths: no statement of the loop failed and no deadlock was detected" test "$FAILED" == 0 -a "$(($(grep -c 'deadlock detected' "$D/postgres.log") - d0))" == 0
+check "two paths: no statement of the loop failed and no deadlock was detected" test "$FAILED" == 0 -a "$(($(node_log scb | grep -c 'deadlock detected') - d0))" == 0
 sql scb "DROP INDEX IF EXISTS hop_col2" >/dev/null
 check "two paths: no invalid index is left, and the scope index depends on the three btrees and the three journals" \
 	test "$(sql scb "SELECT count(*) FROM pg_index WHERE NOT indisvalid")" == 0 \
