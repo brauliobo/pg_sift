@@ -59,7 +59,7 @@ cut_free_end(const SiftMaintOps *ops, Relation index, bool released)
 {
 	if (!ops->vacuum_truncate || !ops->vacuum_truncate(index) || RecoveryInProgress())
 		return;
-	if (sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P3))
+	if (sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P3, RelationGetRelid(index)))
 		return;
 	sift_maint_lock(index, true);
 	if (released)

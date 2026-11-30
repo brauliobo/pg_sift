@@ -28,6 +28,7 @@ __thread sigjmp_buf *sift_shm_jmp;
 static TimestampTz clock_now = 1000000;
 static int	spawns;
 static int	starved;
+static uint32 woken;
 static bool spawn_ok = true;
 static SiftMaintShmem *m;
 
@@ -51,7 +52,7 @@ static TimestampTz host_now(void) { return clock_now; }
 static int	host_pid(void) { return 4242; }
 static bool host_alive(int pid) { return true; }
 static bool host_spawn(Oid db, SiftMaintTicket t) { spawns++; return spawn_ok; }
-static void host_wake(int procno) { }
+static void host_wake(int procno) { woken |= UINT32_C(1) << (procno % 32); }
 static bool host_defer_cold(void) { return false; }
 static void host_starved(SiftPacerTier tier, TimestampTz now) { starved++; }
 static bool host_yield(SiftPacerTier tier, TimestampTz now) { return false; }
@@ -68,7 +69,7 @@ fresh(uint32 max_workers)
 	free(m);
 	SIFT_CHECK(posix_memalign((void **) &m, PG_CACHE_LINE_SIZE, sizeof(SiftMaintShmem)) == 0);
 	sift_maint_shmem_init(m, 1, max_workers, 1000);
-	spawns = starved = 0;
+	spawns = starved = woken = 0;
 	spawn_ok = true;
 }
 
@@ -206,6 +207,41 @@ test_stepping_rel_waits(void)
 	SIFT_CHECKF(sift_maint_claim(m, &host, 5, true, &b) && b.rel == 2, "a request of another relation is claimed");
 	SIFT_CHECK(sift_maint_complete(m, &host, &a, SIFT_MSTEP_DONE));
 	SIFT_CHECKF(sift_maint_claim(m, &host, 5, true, &a) && a.rel == 1, "the waiting request is claimed once the step of its relation ends");
+}
+
+static void
+test_partition_claims(void)
+{
+	SiftMaintReq r = req(5, 1, SIFT_MK_SLAB_FLUSH);
+	SiftMaintTicket t;
+	SiftMaintClaim a, b, c;
+
+	fresh(2);
+	for (int w = 1; w <= 2; w++)
+	{
+		t = sift_maint_worker_reserve(m, &host, 5);
+		SIFT_CHECK(sift_maint_worker_started(m, t, 5, 4240 + w, w));
+	}
+	r.part_id = 1;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	r.part_id = 2;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	SIFT_CHECK(sift_maint_kick(m, &host) == SIFT_KICK_WOKE);
+	SIFT_CHECK(woken == 6);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &a));
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &b));
+	SIFT_CHECK(a.part_id == 1 && b.part_id == 2);
+	r.kind = SIFT_MK_PEND_DEL_FOLD;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	(void) enq(5, 1, SIFT_MK_COMPACT_PART);
+	SIFT_CHECK(!sift_maint_claim(m, &host, 5, true, &c));
+	SIFT_CHECK(sift_maint_complete(m, &host, &b, SIFT_MSTEP_DONE));
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.kind == SIFT_MK_PEND_DEL_FOLD && c.part_id == 2);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	SIFT_CHECK(!sift_maint_claim(m, &host, 5, true, &c));
+	SIFT_CHECK(sift_maint_complete(m, &host, &a, SIFT_MSTEP_DONE));
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.kind == SIFT_MK_COMPACT_PART);
 }
 
 /* A queued tail shrink (P3) asked for again at P0 is an upgrade the launcher is woken for */
@@ -360,7 +396,7 @@ static void
 probe_while_freed(void *arg, int worker)
 {
 	SiftMaintReq r = req(5, 1, SIFT_MK_SLAB_FLUSH);
-	uint32		h = key_hash(r.db, r.rel, r.kind);
+	uint32		h = key_hash(&r);
 
 	sift_shm_procno = worker;
 	if (worker > 0)
@@ -402,6 +438,7 @@ main(void)
 	test_coalesced_kick();
 	test_busy_keeps_worker();
 	test_stepping_rel_waits();
+	test_partition_claims();
 	test_upgrade();
 	test_capacity_and_drop();
 	test_late_worker_keeps_db();

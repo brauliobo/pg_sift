@@ -209,7 +209,7 @@ sift_f2_pace_pay(void)
 		return;
 	wal_pace();
 	for (; owed > 0; owed--)
-		sift_pacer_pause((SiftPacerTier) sift_worker_tier());
+		sift_pacer_pause((SiftPacerTier) sift_worker_tier(), InvalidOid);
 }
 
 void

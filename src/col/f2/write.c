@@ -8,6 +8,7 @@
 #include "access/transam.h"
 #include "access/xact.h"
 #include "commands/progress.h"
+#include "commands/vacuum.h"
 #include "miscadmin.h"
 #include "pgstat.h"
 #include "storage/lmgr.h"
@@ -31,6 +32,7 @@
 #include "col/f2/l0/slab.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
+#include "core/compat.h"
 #include "core/errctx.h"
 #include "core/horizon.h"
 #include "core/visibility/visibility.h"
@@ -362,6 +364,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 		DeadList	dead = {.max = dead_max,.cx = partition_cx,.rel = rel,.entry = e,.spec = &f->spec,.stats = stats,.vm = &vm,
 			.rm = rm,.probe = info->report_progress ? &probe : NULL,.scanned = info->report_progress ? &scanned : NULL};
 
+		sift_vacuum_delay_point();
 		if (e->l0_slab_blk != InvalidBlockNumber)
 		{
 			uint64		n = offer_slab(rel, e, &f->spec, callback, callback_state, &dead);
@@ -372,6 +375,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 		parts = sift_manifest_read_parts(rel, e, &np);
 		for (int p = 0; p < np; p++)
 		{
+			sift_vacuum_delay_point();
 			MemoryContextSwitchTo(part_cx);
 			stats->num_index_tuples += offer_part(rel, e, &parts[p], callback, callback_state, &dead);
 			MemoryContextSwitchTo(partition_cx);

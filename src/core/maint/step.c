@@ -18,9 +18,10 @@
 #include "core/quarantine/quarantine.h"
 
 static LOCKMODE
-step_lock(SiftMaintKind kind)
+step_lock(const SiftMaintClaim *claim)
 {
-	return kind == SIFT_MK_QUARANTINE_MARK || kind == SIFT_MK_BM25_MERGE ? RowExclusiveLock : ShareUpdateExclusiveLock;
+	return claim->kind == SIFT_MK_QUARANTINE_MARK || claim->kind == SIFT_MK_BM25_MERGE ||
+		sift_maint_part_parallel(claim->kind, claim->part_id) ? RowExclusiveLock : ShareUpdateExclusiveLock;
 }
 
 /* One promotion, else one merge, of the policy of the index: more is asked for while a step did something */
@@ -55,7 +56,7 @@ lock_table(const SiftMaintClaim *claim)
 {
 	Oid			heapoid = IndexGetRelation(claim->rel, true);
 
-	return ConditionalLockRelationOid(OidIsValid(heapoid) ? heapoid : claim->rel, step_lock(claim->kind));
+	return ConditionalLockRelationOid(OidIsValid(heapoid) ? heapoid : claim->rel, step_lock(claim));
 }
 
 SiftMaintStep
@@ -64,15 +65,17 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 	Relation	rel;
 	SiftMaintStep step = SIFT_MSTEP_GONE;
 
+	if (claim->tier >= SIFT_TIER_P2 && sift_pacer_defer(claim->tier, claim->rel))
+		return SIFT_MSTEP_DEFERRED;
 	StartTransactionCommand();
 	if (!lock_table(claim))
 	{
-		sift_pacer_note_lock_yield();
+		sift_pacer_note_lock_yield(claim->rel);
 		CommitTransactionCommand();
 		return SIFT_MSTEP_BUSY;
 	}
 	PushActiveSnapshot(GetTransactionSnapshot());
-	rel = sift_maint_open(claim->rel, step_lock(claim->kind));
+	rel = sift_maint_open(claim->rel, step_lock(claim));
 	if (rel != NULL)
 	{
 		step = step_of(rel, claim);

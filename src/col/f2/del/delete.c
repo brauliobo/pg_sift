@@ -3,7 +3,6 @@
  */
 #include "core/host.h"
 
-#include "commands/vacuum.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
 
@@ -153,160 +152,144 @@ ord_range(const DelOrder *o, uint64 lo, uint64 hi, int *from, int *to)
 	*to = a;
 }
 
-/* The targets of the granule not yet found whose address is in its range and whose block its filter may hold, by address, ties by place in recs */
-static int
-granule_candidates(const DelOrder *o, const SiftTidIndexEntry *ix, const bool *done, uint32 *cand)
-{
-	int			from,
-				to,
-				k = 0;
-
-	ord_range(o, ix->tid_min, ix->tid_max, &from, &to);
-	for (int j = from; j < to; j++)
-		if (!done[o->ord[j]] && (ix->blk_bloom & sift_tid_block_bit(o->recs[o->ord[j]].tid)) != 0)
-			cand[k++] = o->ord[j];
-	return k;
-}
-
-/* More candidates than this are looked up in a table of their addresses; fewer are compared with each row */
-#define DEL_LINEAR_CANDIDATES	16
-
 typedef struct CandSet
 {
-	const SiftPendDelRec *recs;
-	const uint32 *cand;
-	int			n;
-	uint32	   *slots;			/* the place in cand of the first of an address, plus one (NULL: the candidates are compared in turn) */
-	Size		mask;
+	DelOrder	order;
+	uint32	   *slots;
+	size_t		mask;
+	uint64		bloom;
 } CandSet;
 
-static void
-cand_set_init(CandSet *cs, const SiftPendDelRec *recs, const uint32 *cand, int n)
+static size_t
+cand_slot(const CandSet *cs, uint64 tid)
 {
-	*cs = (CandSet) {.recs = recs,.cand = cand,.n = n};
-	if (n <= DEL_LINEAR_CANDIDATES)
-		return;
-	cs->mask = pg_nextpower2_size_t((Size) n * 2) - 1;
-	cs->slots = del_array(cs->mask + 1, sizeof(uint32), MCXT_ALLOC_ZERO);
+	const DelOrder *o = &cs->order;
+	size_t		h = sift_fmix64(tid) & cs->mask;
+
+	while (cs->slots[h] != 0 && o->recs[o->ord[cs->slots[h] - 1]].tid != tid)
+		h = (h + 1) & cs->mask;
+	return h;
+}
+
+static CandSet
+cand_set(const SiftPendDelRec *recs, int n)
+{
+	size_t		size = pg_nextpower2_64(2 * (uint64) Max(n, 1));
+	CandSet		cs = {.order = del_order(recs, n),.slots = del_array(size, sizeof(uint32), MCXT_ALLOC_ZERO),.mask = size - 1};
+
 	for (int i = 0; i < n; i++)
 	{
-		Size		h = sift_fmix64(recs[cand[i]].tid) & cs->mask;
+		uint64		tid = recs[cs.order.ord[i]].tid;
+		size_t		h = cand_slot(&cs, tid);
 
-		while (cs->slots[h] != 0 && recs[cand[cs->slots[h] - 1]].tid != recs[cand[i]].tid)
-			h = (h + 1) & cs->mask;
-		if (cs->slots[h] == 0)
-			cs->slots[h] = i + 1;
+		if (cs.slots[h] == 0)
+			cs.slots[h] = i + 1;
+		cs.bloom |= sift_tid_block_bit(tid);
 	}
+	return cs;
 }
 
-/* The first of the candidates (they ascend by address) that has the address, or -1 */
-static int
-cand_first(const CandSet *cs, uint64 tid)
+typedef struct DelHit
 {
-	if (cs->slots == NULL)
-	{
-		for (int i = 0; i < cs->n; i++)
-			if (cs->recs[cs->cand[i]].tid == tid)
-				return i;
-		return -1;
-	}
-	for (Size h = sift_fmix64(tid) & cs->mask; cs->slots[h] != 0; h = (h + 1) & cs->mask)
-		if (cs->recs[cs->cand[cs->slots[h] - 1]].tid == tid)
-			return cs->slots[h] - 1;
-	return -1;
-}
+	uint32		target;
+	uint16		row;
+} DelHit;
 
 static int
-by_target_cmp(const void *a, const void *b, void *arg)
+by_target_cmp(const void *a, const void *b)
 {
-	const uint32 *cand = arg;
-	uint32		x = cand[*(const int *) a],
-				y = cand[*(const int *) b];
+	uint32		x = ((const DelHit *) a)->target,
+				y = ((const DelHit *) b)->target;
 
 	return x < y ? -1 : x > y;
 }
 
-/* The rows of the granule that the candidates name, marked in the order of the targets; a row that moved to another address has left its raw one, a dead one is an older row the heap gave the address to again */
 static void
-mark_granule(const SiftPart *part, uint32 g, const uint64 *tids, int nrows, const DelOrder *o, const uint32 *cand, int nc, bool *done, Marks *mk, const DeadRows *dead_rows, const SiftCdRemapMap *rm)
+mark_granule(const SiftPart *part, uint32 g, const uint64 *tids, int nrows, const CandSet *cs, bool *done, Marks *mk, const DeadRows *dead_rows,
+			 const SiftCdRemapMap *rm, DelHit *hits)
 {
-	CandSet		cs;
-	int		   *row = del_array(nc, sizeof(int), 0);
-	int		   *emit = del_array(nc, sizeof(int), 0);
-	int			ne = 0;
-	int			ordered;
+	const DelOrder *o = &cs->order;
+	int			nhits = 0;
 
-	cand_set_init(&cs, o->recs, cand, nc);
-	for (int c = 0; c < nc; c++)
-		row[c] = -1;
 	for (int r = 0; r < nrows; r++)
 	{
-		int			c = cand_first(&cs, tids[r]);
+		uint32		first = cs->slots[cand_slot(cs, tids[r])];
 
-		if (c < 0 || (rm != NULL && sift_cd_remap_supersedes(rm, part->hdr.part_gen, g, r, tids[r])) || row_dead(dead_rows, g, r))
+		if (first == 0 || (rm != NULL && sift_cd_remap_supersedes(rm, part->hdr.part_gen, g, r, tids[r])) || row_dead(dead_rows, g, r))
 			continue;
-		while (c < nc && o->recs[cand[c]].tid == tids[r] && row[c] >= 0)
-			c++;
-		if (c < nc && o->recs[cand[c]].tid == tids[r])
-			row[c] = r;
-	}
-	for (int c = 0; c < nc; c++)
-		if (row[c] >= 0)
-			emit[ne++] = c;
-	for (ordered = 1; ordered < ne && cand[emit[ordered - 1]] < cand[emit[ordered]]; ordered++)
-		;
-	if (ordered < ne)
-		qsort_arg(emit, ne, sizeof(int), by_target_cmp, (void *) cand);
-	for (int e = 0; e < ne; e++)
-	{
-		uint32		i = cand[emit[e]];
+		for (int c = first - 1; c < o->n && o->recs[o->ord[c]].tid == tids[r]; c++)
+		{
+			uint32		i = o->ord[c];
 
-		marks_add(mk, (SiftDvMark) {g, (uint16) row[emit[e]], o->recs[i].xmax, o->recs[i].cmax});
-		done[i] = true;
+			if (done[i])
+				continue;
+			done[i] = true;
+			hits[nhits++] = (DelHit) {i, r};
+			break;
+		}
 	}
-	if (cs.slots != NULL)
-		pfree(cs.slots);
-	pfree(row);
-	pfree(emit);
+	qsort(hits, nhits, sizeof(*hits), by_target_cmp);
+	for (int h = 0; h < nhits; h++)
+	{
+		const SiftPendDelRec *rec = &o->recs[hits[h].target];
+
+		marks_add(mk, (SiftDvMark) {g, hits[h].row, rec->xmax, rec->cmax});
+	}
 }
 
 static void
-locate_ordered(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const DelOrder *o, bool *done, Marks *mk, const DeadRows *dead_rows, const SiftCdRemapMap *rm)
+locate_ordered(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const CandSet *cs, bool *done, int remaining, Marks *mk,
+			   const DeadRows *dead_rows, const SiftCdRemapMap *rm)
 {
+	const DelOrder *o = &cs->order;
 	uint64		len;
 	const SiftTidIndexEntry *tix = sift_part_read_section(rel, part, SEC_TID_INDEX, &len);
-	uint32	   *cand = del_array(o->n, sizeof(uint32), 0);
+	DelHit	   *hits = NULL;
+	int			cap = 0;
 
 	if (rm != NULL)
 		locate_remapped(part, rm, o->recs, o->n, done, mk, dead_rows);
 	if (tix == NULL || len != (uint64) part->hdr.ngranules * sizeof(*tix))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The part has no usable TID index.");
-	for (uint32 g = 0; g < part->hdr.ngranules; g++)
+	for (uint32 g = 0; g < part->hdr.ngranules && mk->n < remaining; g++)
 	{
-		int			nc = granule_candidates(o, &tix[g], done, cand);
+		int			from,
+					to;
+		uint64	   *tids;
 
 		CHECK_FOR_INTERRUPTS();
-		if (nc > 0)
+		if ((tix[g].blk_bloom & cs->bloom) == 0)
+			continue;
+		ord_range(o, tix[g].tid_min, tix[g].tid_max, &from, &to);
+		if (from == to)
+			continue;
+		if (dir[g].nrows > cap)
 		{
-			uint64	   *tids = sift_part_read_tids(rel, part, dir, g);
-
-			mark_granule(part, g, tids, dir[g].nrows, o, cand, nc, done, mk, dead_rows, rm);
-			pfree(tids);
+			cap = dir[g].nrows;
+			hits = hits ? repalloc(hits, cap * sizeof(*hits)) : palloc(cap * sizeof(*hits));
 		}
+		tids = sift_part_read_tids(rel, part, dir, g);
+		mark_granule(part, g, tids, dir[g].nrows, cs, done, mk, dead_rows, rm, hits);
+		pfree(tids);
 	}
-	pfree(cand);
+	if (hits != NULL)
+		pfree(hits);
 }
 
 /* Marks the rows of the part that the unresolved TIDs name; the TIDs it marked are set in done. rm: the address changes of the partition's column delta chain, NULL when it has none */
 int
 sift_del_locate(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const SiftPendDelRec *recs, int n, bool *done, SiftDvMark **marks, const SiftDv *base, const SiftCdRemapMap *rm)
 {
-	DelOrder	o = del_order(recs, n);
+	CandSet		cs = cand_set(recs, n);
 	Marks		mk = {.cx = CurrentMemoryContext};
 	const DeadRows dead_rows = {.dv = base};
+	int			remaining = 0;
 
-	locate_ordered(rel, part, dir, &o, done, &mk, &dead_rows, rm);
-	pfree(o.ord);
+	for (int i = 0; i < n; i++)
+		remaining += !done[i];
+	locate_ordered(rel, part, dir, &cs, done, remaining, &mk, &dead_rows, rm);
+	pfree(cs.slots);
+	pfree(cs.order.ord);
 	*marks = mk.v;
 	return mk.n;
 }
@@ -336,16 +319,6 @@ granule_rows(const SiftGranuleDesc *dir, uint32 ng)
 		rows[g] = dir[g].nrows;
 	return rows;
 }
-
-typedef struct PartMarks
-{
-	SiftDvMark *marks;
-	int			nm;
-	SiftDvImage *base;
-	uint16	   *grows;
-	uint32		ngranules;
-	bool		unaborted;
-} PartMarks;
 
 static int
 mark_cmp(const void *a, const void *b)
@@ -384,32 +357,21 @@ one_deleter(const SiftPendDelRec *recs, int n)
 	return n > 0;
 }
 
-/* The marks of the statement appended in place to the vectors that take them; the parts they leave are in taken[] as false */
-static void
-append_deltas(Relation rel, uint64 part_id, SiftPartDesc *parts, PartMarks *pm, int nparts, const SiftPendDelRec *recs, int n, bool *taken)
+static bool
+append_delta(Relation rel, uint32 part_id, SiftPartDesc *desc, Marks *mk, uint32 ngrans, const SiftPendDelRec *rec)
 {
-	SiftDvDeltaPart *dp = palloc(Max(nparts, 1) * sizeof(SiftDvDeltaPart));
-	int		   *at = palloc(Max(nparts, 1) * sizeof(int));
-	bool	   *took = palloc(Max(nparts, 1) * sizeof(bool));
-	int			nd = 0;
+	SiftDvDeltaGran *gran;
+	uint16	   *rows;
+	SiftDvDeltaPart delta;
+	bool		taken;
 
-	if (!one_deleter(recs, n))
-		return;
-	for (int p = 0; p < nparts; p++)
-	{
-		SiftDvDeltaGran *gran;
-		uint16	   *rows;
-
-		if (pm[p].nm == 0 || pm[p].unaborted || !sift_dvd_part_takes(&parts[p]))
-			continue;
-		gran = palloc0((pm[p].ngranules + pm[p].nm / SIFT_DV_DELTA_MAX_MARKS + 1) * sizeof(SiftDvDeltaGran));
-		rows = del_array(pm[p].nm, sizeof(uint16), 0);
-		dp[nd] = (SiftDvDeltaPart) {.desc = &parts[p],.gran = gran,.ngran = delta_grans(pm[p].marks, pm[p].nm, gran, rows)};
-		at[nd++] = p;
-	}
-	sift_dv_append_delta_batch(rel, (uint32) part_id, dp, nd, recs[0].xmax, recs[0].cmax, took);
-	for (int i = 0; i < nd; i++)
-		taken[at[i]] = took[i];
+	if (mk->n > (int) (SIFT_PAGE_PAYLOAD / sizeof(uint16)))
+		return false;
+	gran = palloc(Min(ngrans + mk->n / SIFT_DV_DELTA_MAX_MARKS + 1, mk->n) * sizeof(*gran));
+	rows = del_array(mk->n, sizeof(*rows), 0);
+	delta = (SiftDvDeltaPart) {.desc = desc,.gran = gran,.ngran = delta_grans(mk->v, mk->n, gran, rows)};
+	sift_dv_append_delta_batch(rel, part_id, &delta, 1, rec->xmax, rec->cmax, &taken);
+	return taken;
 }
 
 /* An index that CREATE INDEX CONCURRENTLY has not made valid yet is still given the rows the heap showed its validation: a delete that names a row it has not inserted is kept for it, not dropped as the delete of a row compacted away */
@@ -465,7 +427,7 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	SiftPartDesc *parts;
 	int			nparts,
 				n = n_in,
-				ncow = 0,
+				nupdated = 0,
 				nrel = 0,
 				npend = 0,
 				npend_pages = 0,
@@ -481,12 +443,12 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 			   *waiting = NULL,
 			   *pend = NULL;
 	BlockNumber *pend_pages = NULL;
-	bool	   *done,
-			   *taken;
-	PartMarks  *pm;
-	DelOrder	order;
+	bool	   *done;
+	bool		one_xid;
+	CandSet		cs;
 	SiftU64Set	remapped;
 	int			remaining = 0;
+	uint64		gen = 0;
 	SiftCdRemapMap *rm;
 	SiftPartDesc *updated;
 	SiftExtent *rel_ext;
@@ -523,9 +485,10 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	}
 	rm = sift_cdi_remap_load(rel, &entry);
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
-	pm = palloc0(Max(nparts, 1) * sizeof(PartMarks));
-	taken = palloc0(Max(nparts, 1) * sizeof(bool));
-	order = del_order(recs, n);
+	cs = cand_set(recs, n);
+	one_xid = one_deleter(recs, n);
+	updated = palloc(Max(nparts, 1) * sizeof(*updated));
+	rel_ext = palloc((nparts + npend_pages + 1) * sizeof(*rel_ext));
 	sift_u64_set_init(&remapped, rm != NULL ? rm->n : 0);
 	for (int i = 0; rm != NULL && i < rm->n; i++)
 		sift_u64_set_add(&remapped, rm->slot[i].part_gen);
@@ -533,75 +496,53 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 		remaining += !done[i];
 	for (int p = 0; p < nparts && remaining > 0; p++)
 	{
-		MemoryContext outer = CurrentMemoryContext;
+		MemoryContext outer;
+		SiftPartDesc *d = &parts[p];
 		SiftPart   *part;
 		SiftGranuleDesc *dir;
-		Marks		mk = {.cx = outer};
-		DeadRows	dead_rows;
+		Marks		mk = {.cx = part_cx};
+		DeadRows	dead_rows = {0};
+		uint16	   *grows;
+		bool		unaborted = false;
 
-		if (!sift_u64_set_has(&remapped, parts[p].part_gen) && !part_may_hold(&order, &parts[p], done))
+		CHECK_FOR_INTERRUPTS();
+		if (!sift_u64_set_has(&remapped, d->part_gen) && !part_may_hold(&cs.order, d, done))
 			continue;
-		sift_vacuum_delay_point();
-		MemoryContextSwitchTo(part_cx);
-		part = sift_part_open_desc(rel, &parts[p], (uint32) part_id);
+		outer = MemoryContextSwitchTo(part_cx);
+		part = sift_part_open_desc(rel, d, (uint32) part_id);
 		dir = sift_part_granule_dir(rel, part);
-		MemoryContextSwitchTo(outer);
-		pm[p].ngranules = part->hdr.ngranules;
-		pm[p].grows = granule_rows(dir, part->hdr.ngranules);
-		if (parts[p].dv_blk != InvalidBlockNumber)
-			pm[p].base = sift_dv_image_read(rel, &parts[p], pm[p].grows, &pm[p].unaborted);
-		dead_rows.img = pm[p].base;
-		dead_rows.dv = NULL;
-		MemoryContextSwitchTo(part_cx);
-		locate_ordered(rel, part, dir, &order, done, &mk, &dead_rows, rm);
-		MemoryContextSwitchTo(outer);
-		MemoryContextReset(part_cx);
-		pm[p].marks = mk.v;
-		pm[p].nm = mk.n;
-		if (mk.n == 0)
+		grows = granule_rows(dir, part->hdr.ngranules);
+		if (d->dv_blk != InvalidBlockNumber)
+			dead_rows.img = sift_dv_image_read(rel, d, grows, &unaborted);
+		locate_ordered(rel, part, dir, &cs, done, remaining, &mk, &dead_rows, rm);
+		if (mk.n > 0 && !(one_xid && !unaborted && sift_dvd_part_takes(d) && append_delta(rel, (uint32) part_id, d, &mk, part->hdr.ngranules, recs)))
 		{
-			pfree(pm[p].grows);
-			pm[p].grows = NULL;
-			pm[p].base = NULL;
+			SiftDvStream stream;
+			SiftPartDesc *out = &updated[nupdated++];
+
+			if (gen == 0)
+				gen = sift_manifest_new_gen(rel, nparts - p);
+			stream.dv_gen = gen++;
+			stream.bytes = sift_dv_image_merge(dead_rows.img, mk.v, mk.n, d->part_gen, stream.dv_gen, part->hdr.ngranules, grows, &stream.len);
+			*out = *d;
+			sift_dv_write_streams(rel, (uint32) part_id, &stream, &out, 1);
+			if (d->dv_blk != InvalidBlockNumber)
+				rel_ext[nrel++] = (SiftExtent) {d->dv_blk, d->dv_nblocks};
 		}
-		resolved += pm[p].nm;
-		remaining -= pm[p].nm;
+		resolved += mk.n;
+		remaining -= mk.n;
+		MemoryContextSwitchTo(outer);
+		(void) sift_mem_used(mem);
+		MemoryContextReset(part_cx);
 	}
 	MemoryContextDelete(part_cx);
-	(void) sift_mem_used(mem);
 	sift_u64_set_free(&remapped);
 	sift_cd_remap_free(rm);
-	append_deltas(rel, part_id, parts, pm, nparts, recs, n, taken);
 	nwaiting = unresolved_waiting(rel, recs, n, done, &waiting);
-	for (int p = 0; p < nparts; p++)
-		ncow += pm[p].nm > 0 && !taken[p];
-	updated = palloc(Max(ncow, 1) * sizeof(SiftPartDesc));
-	rel_ext = palloc((ncow + npend_pages + 1) * sizeof(SiftExtent));
-	if (ncow > 0)
-	{
-		uint64		gen = sift_manifest_new_gen(rel, ncow);
-		SiftDvStream *streams = palloc(ncow * sizeof(SiftDvStream));
-		SiftPartDesc **descs = palloc(ncow * sizeof(SiftPartDesc *));
-		int			k = 0;
-
-		for (int p = 0; p < nparts; p++)
-		{
-			if (pm[p].nm == 0 || taken[p])
-				continue;
-			streams[k].dv_gen = gen + k;
-			streams[k].bytes = sift_dv_image_merge(pm[p].base, pm[p].marks, pm[p].nm, parts[p].part_gen, gen + k, pm[p].ngranules, pm[p].grows, &streams[k].len);
-			updated[k] = parts[p];
-			descs[k] = &updated[k];
-			if (parts[p].dv_blk != InvalidBlockNumber)
-				rel_ext[nrel++] = (SiftExtent) {parts[p].dv_blk, parts[p].dv_nblocks};
-			k++;
-		}
-		sift_dv_write_streams(rel, (uint32) part_id, streams, descs, ncow);
-	}
 	for (int i = npin; i < npend_pages; i++)
 		rel_ext[nrel++] = (SiftExtent) {pend_pages[i], 1};
 	e.update_parts = updated;
-	e.nupdate = ncow;
+	e.nupdate = nupdated;
 	e.new_pend_del_blk = fold ? sift_pend_del_settle(rel, part_id, npin > 0 ? pend_pages[npin - 1] : settled, keep + nin_recs, nsettle - nin_recs) : InvalidBlockNumber;
 	e.set_pend_del = fold && e.new_pend_del_blk != entry.pend_del_blk;
 	e.release = rel_ext;

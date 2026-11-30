@@ -152,7 +152,7 @@ host_spawn(Oid db, SiftMaintTicket t)
 static bool
 host_defer_cold(void)
 {
-	return sift_pacer_defer(SIFT_TIER_P2);
+	return sift_pacer_defer(SIFT_TIER_P2, InvalidOid);
 }
 
 static void
@@ -313,12 +313,13 @@ launcher_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused()
 	pg_atomic_write_u32(&table->launcher, 0);
 }
 
-static void
+static bool
 nap(long ms)
 {
-	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, ms, sift_wait_event(SIFT_WAIT_NAP));
-	ResetLatch(MyLatch);
+	int			events = WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, ms, sift_wait_event(SIFT_WAIT_NAP));
+
 	CHECK_FOR_INTERRUPTS();
+	return (events & WL_TIMEOUT) != 0;
 }
 
 /* Until a request, a reload or a signal sets the latch: the launcher of a table with nothing in it has no timer to keep */
@@ -326,7 +327,6 @@ static void
 sleep_until_woken(void)
 {
 	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_EXIT_ON_PM_DEATH, -1, sift_wait_event(SIFT_WAIT_NAP));
-	ResetLatch(MyLatch);
 	CHECK_FOR_INTERRUPTS();
 }
 
@@ -345,6 +345,7 @@ static SiftMaintStep
 paced_step(const SiftMaintClaim *claim, void *arg)
 {
 	sift_worker_queue_tier(claim->tier);
+	sift_pacer_queue_relation(claim->rel);
 	return stepper(claim, arg);
 }
 
@@ -367,6 +368,7 @@ run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
 		sift_maint_release_pid(m, &sift_maint_server_host, MyProcPid, true);
 	}
 	PG_END_TRY();
+	sift_pacer_queue_relation(InvalidOid);
 	return n;
 }
 
@@ -393,13 +395,20 @@ sift_maint_sched_worker_main(Datum main_arg)
 	if (!sift_maint_worker_started(m, worker_ticket, db, MyProcPid, MyProcNumber))
 		proc_exit(0);
 	Assert(stepper != NULL);
-	for (int idle = 0; idle < SIFT_MAINT_IDLE_NAPS && !yielded;)
+	for (int idle = 0; !yielded;)
 	{
+		int			ran;
+
+		ResetLatch(MyLatch);
 		reload_config();
-		idle = run_guarded(m, db, &yielded) > 0 || sift_maint_due_soon(m, &sift_maint_server_host, db) ? 0 : idle + 1;
+		ran = run_guarded(m, db, &yielded);
+		if (ran > 0 || sift_maint_due_soon(m, &sift_maint_server_host, db))
+			idle = 0;
 		sift_maint_reap(m, &sift_maint_server_host);
-		if (idle < SIFT_MAINT_IDLE_NAPS && !yielded)
-			nap(m->naptime_ms);
+		if (idle >= SIFT_MAINT_IDLE_NAPS || yielded)
+			break;
+		if (ran == 0 && nap(m->naptime_ms))
+			idle++;
 	}
 	proc_exit(0);
 }
@@ -438,6 +447,7 @@ sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 	before_shmem_exit(launcher_exit_cb, 0);
 	for (;;)
 	{
+		ResetLatch(MyLatch);
 		reload_config();
 		if (sift_maint_idle(m))
 		{
@@ -446,6 +456,6 @@ sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 		}
 		while (sift_maint_kick(m, &sift_maint_server_host) == SIFT_KICK_SPAWNED)
 			;
-		nap(m->naptime_ms);
+		(void) nap(m->naptime_ms);
 	}
 }

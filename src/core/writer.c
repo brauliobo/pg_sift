@@ -295,7 +295,7 @@ sift_wt_charge(SiftWriteTarget *wt, uint64 pages)
 		return;
 	charged += pages;
 	for (; charged >= THROTTLE_PAGES; charged -= THROTTLE_PAGES)
-		sift_pacer_pause(wt->tier);
+		sift_pacer_pause(wt->tier, RelationGetRelid(wt->index));
 }
 
 /* Writes n complete pages, at most SW_BATCH_PAGES, in one WAL record */

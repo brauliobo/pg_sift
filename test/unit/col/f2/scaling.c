@@ -245,10 +245,13 @@ remap_fix(RemapFix *f, int m, int nparts)
 	f->map.by_new = memcpy(palloc0(k * sizeof(SiftCdRemap)), f->map.slot, k * sizeof(SiftCdRemap));
 	qsort(f->map.by_new, k, sizeof(SiftCdRemap), new_cmp);
 	remap_index(&f->map);
-	f->ds.intervals = palloc0(1000 * sizeof(SiftBlkInterval));
-	for (int i = 0; i < 1000; i++)
-		f->ds.intervals[f->ds.nintervals++] = (SiftBlkInterval) {.lo = i * 4 + 1,.hi = i * 4 + 1};
-	f->ds.nheap_blocks = 4001;
+	sift_vm_dirty_init(&f->ds, 4001);
+	for (BlockNumber b = 0; b < 4001; b += SIFT_VM_BLOCKS_PER_WORD)
+	{
+		const uint64 word = SIFT_VM_ALL_VISIBLE_BITS & ~UINT64CONST(0x0404040404040404);
+
+		sift_vm_dirty_scan_words(&f->ds, b, &word, 1);
+	}
 	pfree(v);
 }
 
@@ -261,7 +264,7 @@ remap_free(RemapFix *f)
 	pfree(f->map.grans);
 	pfree(f->map.slot_ht);
 	pfree(f->map.new_ht);
-	pfree(f->ds.intervals);
+	sift_vm_dirty_free(&f->ds);
 }
 
 static bool
@@ -366,36 +369,43 @@ test_u64_set(void)
 	report("u64 set of generations", u64_set_run, 20000, 20.0);
 }
 
-/* the set of the dirty blocks of a heap holds at most SIFT_VM_DIRTY_MAX_INTERVALS runs: past them it is the set that skips nothing and its runs are freed, whatever the size of the heap */
 static void
-test_vm_dirty_bound(void)
+test_vm_dirty_span(void)
 {
 	SiftVmDirtySet ds;
 	uint64		words[16];
-	const int	nwords = 16 * ((SIFT_VM_DIRTY_MAX_INTERVALS / 16) * 2 + 1);
+	uint64		bloom = sift_vm_blk_bit(1);
+	BlockNumber dirty[2];
 
+	sift_vm_dirty_init(&ds, 10000000);
 	for (int w = 0; w < 16; w++)
 		words[w] = UINT64CONST(0x4444444444444444);
-	sift_vm_dirty_init(&ds, (BlockNumber) nwords * SIFT_VM_BLOCKS_PER_WORD);
-	for (int w = 0; w < nwords; w += 16)
-		sift_vm_dirty_scan_words(&ds, (BlockNumber) w * SIFT_VM_BLOCKS_PER_WORD, words, 16);
-	sift_vm_dirty_finish(&ds);
-	SIFT_CHECKF(ds.all_dirty && ds.intervals == NULL && ds.nintervals == 0, "dirty set past its bound skips nothing and holds no runs");
-	SIFT_CHECKF(sift_vm_dirty_overlaps(&ds, 1, 1), "dirty set that gave up says every block may be dirty");
-	sift_vm_dirty_free(&ds);
-
-	sift_vm_dirty_init(&ds, 1000 * SIFT_VM_BLOCKS_PER_WORD);
-	for (int w = 0; w < 1000; w += 16)
-		sift_vm_dirty_scan_words(&ds, (BlockNumber) w * SIFT_VM_BLOCKS_PER_WORD, words, Min(16, 1000 - w));
-	sift_vm_dirty_finish(&ds);
-	SIFT_CHECKF(!ds.all_dirty && ds.nintervals == 16 * 1000 && sift_vm_dirty_overlaps(&ds, 0, 0) && !sift_vm_dirty_overlaps(&ds, 1, 1), "dirty set under its bound keeps its runs");
+	for (BlockNumber b = 0; b < 262144; b += 16 * SIFT_VM_BLOCKS_PER_WORD)
+		sift_vm_dirty_scan_words(&ds, b, words, 16);
+	for (int w = 0; w < 16; w++)
+	{
+		words[w] = SIFT_VM_ALL_VISIBLE_BITS;
+		for (int b = 0; b < SIFT_VM_BLOCKS_PER_WORD; b++)
+			if (sift_vm_blk_bit(9999360 + w * SIFT_VM_BLOCKS_PER_WORD + b) != bloom)
+				words[w] &= ~(UINT64CONST(1) << (2 * b));
+	}
+	sift_vm_dirty_scan_words(&ds, 9999360, words, 16);
+	SIFT_CHECK(sift_vm_dirty_overlaps(&ds, 0, 0));
+	SIFT_CHECK(sift_vm_dirty_collect(&ds, 4094, 4096, dirty, 2) == 2);
+	SIFT_CHECK(dirty[0] == 4094 && dirty[1] == 4096);
+	SIFT_CHECK(sift_vm_dirty_collect(&ds, 4094, 4098, dirty, 2) == -1);
+	SIFT_CHECK(!sift_vm_dirty_overlaps(&ds, 1, 1));
+	SIFT_CHECK(!sift_vm_dirty_overlaps(&ds, 262144, 9999359));
+	SIFT_CHECK(sift_vm_dirty_overlaps(&ds, 9999360, 9999871));
+	SIFT_CHECK(!sift_vm_dirty_overlaps_bloom(&ds, 9999360, 9999871, bloom));
+	SIFT_CHECK(sift_vm_dirty_overlaps(&ds, 9999999, 10000000));
 	sift_vm_dirty_free(&ds);
 }
 
 int
 main(void)
 {
-	test_vm_dirty_bound();
+	test_vm_dirty_span();
 	test_pred_set();
 	test_pack_ffd();
 	test_cd_remap();
