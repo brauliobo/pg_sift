@@ -1,8 +1,7 @@
 /*
- * test/unit/bm25/rank_budget.c - the hits of a ranked search (bm25/rank/search.c) fit work_mem and one allocation: past 1 GB, which a work_mem of 2 GB allows, the
- * ties, the deferred ties, the sorted hits and the result the emitter of a parallel search merges fail the statement naming the limit ("invalid memory alloc
- * request size" before), and a search without a limit sorts its hits outside memory before its heap of hits reaches 1 GB. The merged result is held to work_mem
- * as one search's hits are (it took every participant's hits whatever their number).
+ * test/unit/bm25/rank_budget.c - the hits of a ranked search (bm25/rank/search.c) fit work_mem (even past 1 GB when work_mem allows, via huge
+ * allocations) or spill to tuplesort when spill_ok is set (including parallel workers and emitter): without spill_ok, ties, deferred ties,
+ * sorted hits, and merged parallel results past work_mem fail naming work_mem; with work_mem = 2 GB they succeed past 1 GB.
  */
 #include "postgres.h"
 
@@ -14,17 +13,22 @@
 #include "test/common/pgshim.h"
 
 static void *test_repalloc(void *p, Size n);
+static void *test_repalloc_huge(void *p, Size n);
 
-#define repalloc	test_repalloc
+#define repalloc		test_repalloc
+#define repalloc_huge	test_repalloc_huge
 #include "bm25/rank/search.c"
 #undef repalloc
+#undef repalloc_huge
 
 #define MERGED		8192
 #define SPILL_HITS	((int64) 1 << 24)
+#define SPILL_MEM_KB ((int) (SPILL_HITS * sizeof(SiftHit) / 1024))
 
 int			work_mem;
 
 static int64 spilled;
+static int64 spill_read;
 
 /* A grown array is not copied: the tests read none of its hits, and a copy of 1 GB would touch it all */
 static void *
@@ -34,6 +38,13 @@ test_repalloc(void *p, Size n)
 		elog(ERROR, "invalid memory alloc request size %zu", n);
 	pfree(p);
 	return palloc(n);
+}
+
+static void *
+test_repalloc_huge(void *p, Size n)
+{
+	pfree(p);
+	return palloc_extended(n, MCXT_ALLOC_HUGE);
 }
 
 SiftHitSpill *
@@ -46,6 +57,27 @@ void
 sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score)
 {
 	spilled++;
+}
+
+void
+sift_hitspill_sort(SiftHitSpill *s)
+{
+}
+
+bool
+sift_hitspill_next_pair(SiftHitSpill *s, SiftKey *key, SiftKey *root, float4 *score)
+{
+	if (spill_read >= MERGED)
+		return false;
+	*key = *root = (SiftKey) (spill_read + 1);
+	*score = (float4) (MERGED - spill_read);
+	spill_read++;
+	return true;
+}
+
+void
+sift_hitspill_end(SiftHitSpill *s)
+{
 }
 
 void
@@ -146,6 +178,18 @@ merge(void *arg)
 	rank_merge_shared(&c->r);
 }
 
+static void
+merge_spill(void *arg)
+{
+	Ctx		   *c = arg;
+
+	c->r.spill_ok = true;
+	c->r.spill = (SiftHitSpill *) 1;
+	c->r.nhit = MERGED;
+	rank_merge_shared(&c->r);
+	SIFT_CHECKF(spilled == c->r.nhit && c->r.spill != NULL, "merged hits past work_mem did not spill");
+}
+
 typedef struct Case
 {
 	const char *what;
@@ -157,13 +201,15 @@ typedef struct Case
 } Case;
 
 static const Case cases[] = {
-	{"ties past 1 GB", grow_ties, MAX_KILOBYTES, PG_INT64_MAX, true, true},
-	{"deferred ties past 1 GB", grow_lazy, MAX_KILOBYTES, PG_INT64_MAX, true, true},
-	{"sorted hits with their ties past 1 GB", append_ties, MAX_KILOBYTES, PG_INT64_MAX, true, true},
-	{"hits without a limit past 512 MB", spill, MAX_KILOBYTES, PG_INT64_MAX, false, false},
+	{"ties past 1 GB within work_mem", grow_ties, MAX_KILOBYTES, PG_INT64_MAX, true, false},
+	{"deferred ties past 1 GB within work_mem", grow_lazy, MAX_KILOBYTES, PG_INT64_MAX, true, false},
+	{"sorted hits with their ties past 1 GB within work_mem", append_ties, MAX_KILOBYTES, PG_INT64_MAX, true, false},
+	{"ties past tight work_mem without spill", grow_ties, 32, PG_INT64_MAX, true, true},
+	{"hits without a limit past work_mem/2 spill", spill, SPILL_MEM_KB, PG_INT64_MAX, false, false},
 	{"a merged result within work_mem", merge, 32, 16, false, false},
-	{"a merged result past work_mem", merge, 32, MERGED, false, true},
-	{"a merged result with ties past work_mem", merge, 32, MERGED / 2, true, true},
+	{"a merged result past work_mem without spill", merge, 32, MERGED, false, true},
+	{"a merged result with ties past work_mem without spill", merge, 32, MERGED / 2, true, true},
+	{"a spilled worker and emitter past work_mem", merge_spill, 32, MERGED, false, false},
 };
 
 int
@@ -182,6 +228,7 @@ main(void)
 		c.r.ties = t->ties;
 		work_mem = t->work_mem_kb;
 		spilled = 0;
+		spill_read = 0;
 		ok = pgshim_try(t->fn, &c);
 		SIFT_CHECKF(ok != t->fails, "%s: %s", t->what, ok ? "did not fail" : pgshim_errmsg);
 		SIFT_CHECKF(ok || pgshim_sqlstate == ERRCODE_PROGRAM_LIMIT_EXCEEDED, "%s: failed without naming the limit: %s", t->what, pgshim_errmsg);

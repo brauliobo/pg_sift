@@ -41,6 +41,12 @@ sift_hitspill_next(SiftHitSpill *s, SiftKey *key, float4 *score)
 	return false;
 }
 
+bool
+sift_hitspill_next_pair(SiftHitSpill *s, SiftKey *key, SiftKey *root, float4 *score)
+{
+	return false;
+}
+
 void
 sift_hitspill_end(SiftHitSpill *s)
 {

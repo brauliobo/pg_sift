@@ -238,14 +238,14 @@ installcheck-bm25/parallel/scan_filter installcheck-bm25/phrase_churn installche
 installcheck-bm25/plan/array installcheck-bm25/plan/coverage installcheck-bm25/plan/estimate
 installcheck-bm25/position_blocks installcheck-bm25/prefix_index installcheck-bm25/prefix_wide installcheck-bm25/prefix_window_amp
 installcheck-bm25/promote_spill installcheck-bm25/query/any_leaves installcheck-bm25/query/dos
-installcheck-bm25/query/errors installcheck-bm25/query/match installcheck-bm25/query/parse
+installcheck-bm25/query/errors installcheck-bm25/query/match installcheck-bm25/query/parse installcheck-bm25/query/regex_long_prefix
 installcheck-bm25/query/roundtrip installcheck-bm25/rank/dummy_rel installcheck-bm25/rank/join
 installcheck-bm25/rank/join_hint installcheck-bm25/rank/late_quals installcheck-bm25/rank/leaves
 installcheck-bm25/rank/limit installcheck-bm25/rank/modes installcheck-bm25/rank/or_union
 installcheck-bm25/rank/overpull installcheck-bm25/rank/page_live installcheck-bm25/rank/partition
 installcheck-bm25/rank/prune installcheck-bm25/rank/rls installcheck-bm25/rank/scan
 installcheck-bm25/rank/score_filter installcheck-bm25/rank/score_shapes installcheck-bm25/rank/semi_join
-installcheck-bm25/rank/sort_key installcheck-bm25/rank/ties_group installcheck-bm25/rank/ties_parallel
+installcheck-bm25/rank/sort_key installcheck-bm25/rank/ties_group installcheck-bm25/rank/ties_parallel installcheck-bm25/rank/ties_parallel_spill
 installcheck-bm25/rank/ties_sort installcheck-bm25/rank/unbounded installcheck-bm25/rank/wide_leaf
 installcheck-bm25/read/alloc installcheck-bm25/read/blob_cache installcheck-bm25/read/corrupt
 installcheck-bm25/read/dict_ids installcheck-bm25/read/docdir installcheck-bm25/read/prefix_budget

@@ -72,7 +72,7 @@ rank_spill_end(SiftRanker *r)
 static bool
 rank_fits(Size bytes)
 {
-	return bytes <= Min((Size) work_mem * 1024, MaxAllocSize) / 2;
+	return bytes <= (Size) work_mem * 1024 / 2;
 }
 
 static void
@@ -82,10 +82,6 @@ rank_budget(const SiftTopK *tk, int64 hits)
 	const char *hint = "add a LIMIT that the search can take (a filter after the search keeps every match)";
 
 	sift_budget_check(bytes, work_mem, "a ranked search of the matches", "work_mem", hint);
-	if (bytes > MaxAllocSize)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-						errmsg("a ranked search of the matches needs %zu kB, more than one allocation holds (%zu kB)", bytes / 1024, MaxAllocSize / 1024),
-						errhint("Use a smaller LIMIT, or %s.", hint)));
 }
 
 static bool
@@ -145,7 +141,7 @@ tie_add(SiftRanker *r, SiftTopK *tk, SiftKey key, SiftKey root, float4 score)
 		{
 			tk->tiecap = cap;
 			rank_budget(tk, tk->cap);
-			SIFT_REGROW_IN(r->plan->mcxt, tk->tie, cap * sizeof(SiftHit));
+			SIFT_REGROW_HUGE_IN(r->plan->mcxt, tk->tie, (Size) cap * sizeof(SiftHit));	/* check-memory: allow bounded by work_mem or spilled */
 		}
 	}
 	if (r->spill)
@@ -171,7 +167,7 @@ tie_defer(SiftRanker *r, SiftTopK *tk, SiftKey key, float4 score, int seg)
 			return false;
 		tk->lazycap = cap;
 		rank_budget(tk, tk->cap);
-		SIFT_REGROW_IN(r->plan->mcxt, tk->lazy, cap * sizeof(SiftLazyHit));
+		SIFT_REGROW_HUGE_IN(r->plan->mcxt, tk->lazy, (Size) cap * sizeof(SiftLazyHit));	/* check-memory: allow bounded by work_mem or spilled */
 	}
 	tk->lazy[tk->nlazy++] = (SiftLazyHit) {.key = key,.score = score,.seg = seg};
 	return true;
@@ -192,16 +188,12 @@ rank_candidate(SiftRanker *r, SiftTopK *tk, SiftKey key, float4 score, int seg)
 	SiftKey		vis;
 	text	   *doc = NULL;
 	MemoryContext old;
-	bool		ok,
-				heap = seg == -1 ? p->recheck || p->nphr > 0 : seg >= 0 && p->nphr > 0 && p->segheap[seg];
+	bool		ok, heap = seg == -1 ? p->recheck || p->nphr > 0 : seg >= 0 && p->nphr > 0 && p->segheap[seg];
 
 	if (!sift_kern_topk_admits(tk, score, (key & ~UINT64CONST(0xFFFF)) | 1) && !tie_hit(r, tk, score))
 		return;
-	if (seg >= 0 && r->posok)
-	{
-		if (!phrases_hold(r->phrpos, seg, sift_key_block(key) & (SIFT_SB_PAGES - 1), (key & 0xFFFF) - 1))
-			return;
-	}
+	if (seg >= 0 && r->posok && !phrases_hold(r->phrpos, seg, sift_key_block(key) & (SIFT_SB_PAGES - 1), (key & 0xFFFF) - 1))
+		return;
 	/*
 	 * A candidate that cannot enter the kept hits but ties with the worst of them is only a tie if the worst score stays: the early
 	 * worst scores of a search are low and their groups large, so it waits (its score is exact when no text decides it) and the
@@ -232,7 +224,7 @@ rank_candidate(SiftRanker *r, SiftTopK *tk, SiftKey key, float4 score, int seg)
 		if (tk->n == tk->cap && tk->n < tk->k && !rank_spill_flush(r, tk))
 		{
 			rank_budget(tk, Min(tk->k, 2 * tk->cap));
-			tk->hit = repalloc(tk->hit, (tk->cap = Min(tk->k, 2 * tk->cap)) * sizeof(SiftHit));
+			tk->hit = repalloc_huge(tk->hit, (Size) (tk->cap = Min(tk->k, 2 * tk->cap)) * sizeof(SiftHit));	/* check-memory: allow bounded by work_mem or spilled */
 		}
 		sift_kern_topk_push(tk, score, vis);
 		/* the hit the new one pushed out ties with the new worst one, or the worst score rose and the ties are behind it */
@@ -271,7 +263,6 @@ sift_rank_dead_tid(SiftRanker *r, ItemPointer tid)
 			return;
 		}
 	}
-
 	for (int s = 0; s < r->plan->nsegs; s++)
 		if (sift_seg_live_rank(r->plan->seg[s], key) >= 0)
 			sift_deadkeys_note(r->plan->seg[s], key);
@@ -326,7 +317,7 @@ rank_append_ties(SiftTopK *tk)
 	if (tk->n + tk->ntie > tk->cap)
 	{
 		rank_budget(tk, tk->n + tk->ntie);
-		tk->hit = repalloc(tk->hit, (tk->cap = tk->n + tk->ntie) * sizeof(SiftHit));
+		tk->hit = repalloc_huge(tk->hit, (Size) (tk->cap = tk->n + tk->ntie) * sizeof(SiftHit));	/* check-memory: allow bounded by work_mem via rank_budget */
 	}
 	qsort(tk->tie, tk->ntie, sizeof(SiftHit), hit_key_cmp);
 	memcpy(tk->hit + tk->n, tk->tie, tk->ntie * sizeof(SiftHit));
@@ -339,8 +330,7 @@ order_blocks(int *order, int n, const float4 *ub)
 {
 	for (int i = 1; i < n; i++)
 	{
-		int			b = order[i],
-					j = i;
+		int			b = order[i], j = i;
 
 		for (; j > 0 && ub[order[j - 1]] < ub[b]; j--)
 			order[j] = order[j - 1];
@@ -359,8 +349,7 @@ term_cursor(RankSeg *rs, RkTerm *t)
 static void
 unit_terms(SiftPlan *p, RankSeg *rs, float4 theta)
 {
-	double		total = 0,
-				slack = sum_ub_slack(p->nleaves);
+	double		total = 0, slack = sum_ub_slack(p->nleaves);
 
 	for (int i = 0; i < p->nleaves; i++)
 		total += (double) rs->lmax[i];
@@ -368,8 +357,7 @@ unit_terms(SiftPlan *p, RankSeg *rs, float4 theta)
 	{
 		RkTerm	   *t = rs->term + rs->first[i];
 		sift_cur   *orc = rs->cs.leafor[i];
-		int			nt = p->leaves[i].nterms[rs->s],
-					nlive = 0;
+		int			nt = p->leaves[i].nterms[rs->s], nlive = 0;
 		double		other = total - (double) rs->lmax[i];
 
 		for (int j = 0; p->leaves[i].scoring && j < nt; j++)
@@ -473,9 +461,7 @@ rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk)
 	const SiftTidBridgeSB *bsb;
 	SiftDocChunk dc;
 	float4		theta = rank_theta(r, tk);
-	int			order[SIFT_BLKS_PER_SB],
-				n = 0,
-				nk;
+	int			order[SIFT_BLKS_PER_SB], n = 0, nk;
 	uint64		pages[4];
 	bool		have;
 
@@ -485,8 +471,7 @@ rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk)
 		sift_rank_stats.zone_drops++;
 #endif
 		p->stats.blocks_skipped += u->nblk;
-		sift_sr_release(&seg->sr);
-		return;
+		goto done;
 	}
 	if ((int64) u->gid < rs->last)
 		seg_rewind(rs);
@@ -527,20 +512,14 @@ rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk)
 #endif
 	}
 	if (!have || !sift_seg_docs(seg, u->gid, &dc))
-	{
-		sift_sr_release(&seg->sr);
-		return;
-	}
+		goto done;
 	fs = p->filter ? sift_filter_sb(p->filter, u->gid) : NULL;
 	Assert(fs || !p->filter);
 	for (int b = 0; b < SIFT_BLKS_PER_SB; b++)
 		if (pages[b / 4] >> ((b % 4) * 16) & 0xffff && (fs == NULL || sift_filter_has_block(fs, b)))
 			order[n++] = b;
 	if (n == 0)
-	{
-		sift_sr_release(&seg->sr);
-		return;
-	}
+		goto done;
 	for (int k = 0; k < p->npleaf; k++)
 		for (int j = 0; j < p->leaves[p->pleaf[k]].nterms[u->seg]; j++)
 			if (rs->term[rs->first[p->pleaf[k]] + j].live && !rs->term[rs->first[p->pleaf[k]] + j].sought)
@@ -551,24 +530,12 @@ rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk)
 	order_blocks(order, n, u->ub);
 	for (int i = 0; i < n; i++)
 	{
-		int			b = order[i],
-					nsel;
+		int			b = order[i], nsel;
 		uint32		live;
 
 		theta = rank_theta(r, tk);
-		if (!(u->ub[b] > theta))
-		{
-			p->stats.blocks_skipped++;
-			continue;
-		}
-		block_seek(p, rs, u->gid, b);
-		if (!block_terms(p, rs, b, theta, r->leafub))
-		{
-			p->stats.blocks_skipped++;
-			continue;
-		}
-		live = theta > -INFINITY ? block_live(p, rs, b, theta) : 0xffff;
-		if (!live)
+		if (!(u->ub[b] > theta) || (block_seek(p, rs, u->gid, b), !block_terms(p, rs, b, theta, r->leafub)) ||
+			!(live = theta > -INFINITY ? block_live(p, rs, b, theta) : 0xffff))
 		{
 			p->stats.blocks_skipped++;
 			continue;
@@ -586,6 +553,7 @@ rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk)
 		if (r->par_active)
 			sift_par_raise_theta(r->par, sift_kern_topk_theta(tk));
 	}
+done:
 	sift_sr_release(&seg->sr);
 }
 
@@ -650,15 +618,13 @@ unit_before(const Unit *a, const Unit *b)
 static void
 rank_units_batched(SiftRanker *r, SiftTopK *tk)
 {
-	int			u = 0,
-				size = RANK_FIRST_BATCH;
+	int64		u = 0, size = RANK_FIRST_BATCH;
 
 	rank_sort_units(r);
 	while (u < r->nunit && r->unit[u].maxub > sift_kern_topk_theta(tk))
 	{
 		const Unit *batch[RANK_BATCH];
-		int			n = 0,
-					end = Min(u + size, r->nunit);
+		int64		n = 0, end = Min(u + size, r->nunit);
 
 		for (; u < end; u++)
 			if (r->unit[u].maxub > sift_kern_topk_theta(tk))
@@ -692,8 +658,7 @@ rank_units_batched(SiftRanker *r, SiftTopK *tk)
 static void
 rank_units_streamed(SiftRanker *r, SiftTopK *tk)
 {
-	Unit		seed[RANK_SEED],
-				u;
+	Unit		seed[RANK_SEED], u;
 	int			nseed = r->k > 0 ? rank_seed_units(r, seed) : 0;
 
 	Assert(!r->by_maxub);
@@ -739,8 +704,7 @@ rank_units(SiftRanker *r, SiftTopK *tk)
 static void
 rank_units_shared(SiftRanker *r, SiftTopK *tk)
 {
-	int64		lo,
-				hi;
+	int64		lo, hi;
 	bool		reachable = true;
 
 	r->par_active = true;
@@ -767,8 +731,7 @@ rank_units_shared(SiftRanker *r, SiftTopK *tk)
 static int
 par_hit_cmp(const void *a, const void *b)
 {
-	const SiftParHit *x = a,
-			   *y = b;
+	const SiftParHit *x = a, *y = b;
 
 	if (x->score != y->score)
 		return x->score > y->score ? -1 : 1;
@@ -776,19 +739,46 @@ par_hit_cmp(const void *a, const void *b)
 }
 
 static void
+free_hits(SiftRanker *r)
+{
+	if (r->hit)
+		pfree(r->hit);
+	r->hit = NULL;
+	r->hitcap = 0;
+}
+
+static void
 rank_merge_shared(SiftRanker *r)
 {
-	SiftParHit *mine = palloc_extended(Max(r->nhit, 1) * sizeof(SiftParHit), MCXT_ALLOC_HUGE),
-			   *all;
-	int64		n;
+	SiftParHit *mine, *all;
+	int64		n, npub = 0;
 
-	for (int64 i = 0; i < r->nhit; i++)
+	if (r->spill)
 	{
-		HotEnt	   *e = r->hot ? hash_search(r->hot, &r->hit[i].key, HASH_FIND, NULL) : NULL;
+		SiftKey		key, root;
+		float4		score, kth = 0;
 
-		mine[i] = (SiftParHit) {r->hit[i].key, e ? e->root : r->hit[i].key, r->hit[i].score};
+		mine = palloc_extended(Max(r->ties ? r->nhit : Min(r->nhit, r->K), 1) * sizeof(SiftParHit), MCXT_ALLOC_HUGE);
+		while (sift_hitspill_next_pair(r->spill, &key, &root, &score) && (npub < r->K || (r->ties && score == kth)))
+		{
+			if (npub == r->K - 1)
+				kth = score;
+			mine[npub++] = (SiftParHit) {key, root, score};
+		}
+		rank_spill_end(r);
 	}
-	sift_par_publish(r->par, mine, r->nhit);
+	else
+	{
+		mine = palloc_extended(Max(r->nhit, 1) * sizeof(SiftParHit), MCXT_ALLOC_HUGE);
+		for (int64 i = 0; i < r->nhit; i++)
+		{
+			HotEnt	   *e = r->hot ? hash_search(r->hot, &r->hit[i].key, HASH_FIND, NULL) : NULL;
+
+			mine[i] = (SiftParHit) {r->hit[i].key, e ? e->root : r->hit[i].key, r->hit[i].score};
+		}
+		npub = r->nhit;
+	}
+	sift_par_publish(r->par, mine, npub);
 	pfree(mine);
 	r->nhit = 0;
 	r->complete = true;
@@ -802,14 +792,28 @@ rank_merge_shared(SiftRanker *r)
 	while (r->ties && r->nhit < n && all[r->nhit].score == all[r->K - 1].score)
 		r->nhit++;
 	r->complete = r->ties || n < r->K;
-	rank_budget(&(SiftTopK) {0}, r->nhit);
-	if (r->nhit > r->hitcap)
-		r->hit = repalloc(r->hit, (r->hitcap = r->nhit) * sizeof(SiftHit));
-	for (int64 i = 0; i < r->nhit; i++)
+	if (r->spill_ok && !rank_fits((Size) r->nhit * sizeof(SiftHit)) &&
+		(r->spill = sift_hitspill_begin(r->plan->mcxt, work_mem / 2)) != NULL)
 	{
-		r->hit[i] = (SiftHit) {all[i].key, all[i].score};
-		if (all[i].root != all[i].key)
-			hot_remember(r, all[i].key, all[i].root);
+		for (int64 i = 0; i < r->nhit; i++)
+			sift_hitspill_put(r->spill, all[i].key, all[i].root, all[i].score);
+		sift_hitspill_sort(r->spill);
+		free_hits(r);
+	}
+	else
+	{
+		rank_budget(&(SiftTopK) {0}, r->nhit);
+		if (r->nhit > r->hitcap)
+		{
+			SIFT_REGROW_HUGE_IN(r->plan->mcxt, r->hit, (Size) r->nhit * sizeof(SiftHit));	/* check-memory: allow bounded by work_mem or spilled */
+			r->hitcap = r->nhit;
+		}
+		for (int64 i = 0; i < r->nhit; i++)
+		{
+			r->hit[i] = (SiftHit) {all[i].key, all[i].score};
+			if (all[i].root != all[i].key)
+				hot_remember(r, all[i].key, all[i].root);
+		}
 	}
 	if (!r->plan->complement)
 		rank_skip_units(r, sift_par_units_claimed(r->par, r->nunit), r->nunit);
@@ -822,17 +826,15 @@ rank_search_once(SiftRanker *r)
 {
 	SiftPlan   *p = r->plan;
 	SiftTopK	tk;
-	int64		cap;
+	int64		cap = Min(r->K, RANK_INITIAL_K);
 	bool		shared = r->par && !r->searched;
 
 	hot_forget(r);
 	rank_spill_end(r);
-	if (r->hit)
-		pfree(r->hit);
-	r->spill_ok = !shared;
+	free_hits(r);
+	r->spill_ok = true;
 	r->nhit = 0;
-	cap = Min(r->K, RANK_INITIAL_K);
-	sift_kern_topk_init(&tk, MemoryContextAlloc(p->mcxt, cap * sizeof(SiftHit)), cap, r->K);
+	sift_kern_topk_init(&tk, MemoryContextAllocHuge(p->mcxt, cap * sizeof(SiftHit)), cap, r->K);	/* check-memory: allow bounded by RANK_INITIAL_K (1024) */
 	tk.floor = r->group_floor && !r->searched ? Max(r->floor, *r->group_floor) : r->floor;
 #ifdef SIFT_TESTING
 	sift_rank_stats.floor_searches += r->group_floor && !r->searched && *r->group_floor > -INFINITY;
@@ -845,7 +847,7 @@ rank_search_once(SiftRanker *r)
 	p->stats.theta = sift_kern_topk_theta(&tk);
 	if (r->group_floor && !r->searched && tk.n == tk.k)
 		*r->group_floor = Max(*r->group_floor, p->stats.theta);
-	r->spill_all = r->spill && tk.k == PG_INT64_MAX;
+	r->spill_all = !shared && r->spill && tk.k == PG_INT64_MAX;
 	r->complete = r->ties || r->spill_all || tk.n < r->K;
 	rank_close_ties(r, &tk);
 	if (!r->spill && tk.ntie && r->spill_ok &&
