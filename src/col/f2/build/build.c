@@ -12,6 +12,7 @@
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
 #include "executor/tuptable.h"
+#include "storage/fd.h"
 #include "utils/timestamp.h"
 #include "miscadmin.h"
 #include "utils/snapmgr.h"
@@ -329,15 +330,20 @@ static void
 build_ranges(BuildState *bs, IndexInfo *info)
 {
 	BlockNumber pages;
-	double		tuples, allvisfrac, runs;
+	double		tuples, allvisfrac, bytes, runs;
 	int			target, capacity, ranges;
 	BuildSample sample;
 
 	if (sift_spec_int_keys(&bs->f->spec) == 0)
 		return;
 	table_relation_estimate_size(bs->heap, NULL, &pages, &tuples, &allvisfrac);
-	runs = Max((double) pages * BLCKSZ, tuples * bs->rb->row_slot_bytes) / bs->budget;
+	bytes = Max((double) pages * BLCKSZ, tuples * bs->rb->row_slot_bytes);
+	runs = bytes / bs->budget;
 	if (runs <= 2 || pages == 0 || tuples < 2)
+		return;
+	/* Allow for the sort tuple and key, and for input and output tapes to coexist during a merge. */
+	if (temp_file_limit >= 0 &&
+		2 * (bytes + tuples * (sizeof(MinimalTupleData) + sizeof(BuildKey))) > temp_file_limit * 1024.0)
 		return;
 	sift_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
 	target = (int) Min(Max(runs / 2, 2), SIFT_BUILD_MAX_PARTS);

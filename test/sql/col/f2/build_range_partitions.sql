@@ -15,9 +15,22 @@ FROM generate_series(1, 80000) i; -- At least eight runs at 1 MB make point prun
 VACUUM (FREEZE, ANALYZE) fact;
 BEGIN;
 SET LOCAL maintenance_work_mem = '1MB';
+SET LOCAL temp_file_limit = '0';
 CREATE INDEX fact_sift_idx ON fact USING sift_col (item_id, ts, value) WITH (key_order = 'item_id, ts', preagg = 'off');
-SELECT count(DISTINCT part_id) >= 2 AS partitioned, sum(nrows) = 80000 AS all_rows
+SELECT count(DISTINCT part_id) = 1 AS direct_build, sum(nrows) = 80000 AS all_rows
 FROM sift.col_granules('fact_sift_idx');
+ROLLBACK;
+BEGIN;
+SET LOCAL maintenance_work_mem = '1MB';
+SET LOCAL temp_file_limit = -1;
+CREATE INDEX fact_sift_idx ON fact USING sift_col (item_id, ts, value) WITH (key_order = 'item_id, ts', preagg = 'off');
+WITH ranges AS (
+    SELECT min(d.key_lo) AS lo, lag(max(d.key_hi)) OVER (ORDER BY p.key_lo NULLS FIRST) AS prev_hi, sum(d.nrows) AS nrows
+    FROM sift._test_f2_partitions('fact_sift_idx') p,
+         LATERAL sift._test_f2_parts('fact_sift_idx', p.part_id, p.key_lo) d
+    GROUP BY p.part_id, p.key_lo
+)
+SELECT count(*) >= 2 AS partitioned, bool_and(prev_hi < lo) AS disjoint, sum(nrows) = 80000 AS all_rows FROM ranges;
 
 CREATE FUNCTION fact_plan(q text) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE plan jsonb;
@@ -64,6 +77,10 @@ CREATE FUNCTION batch_overlap(OUT parts bigint, OUT depth numeric) LANGUAGE sql 
     FROM ranges a
 $$;
 SELECT parts >= 16 AS many_parts, depth >= 4 AS heavy_overlap FROM batch_overlap();
+BEGIN;
+SET LOCAL temp_file_limit = '0';
+SELECT sift.merge('batch_sift_idx', force => true) = 0 AS overlap_repair_skipped;
+ROLLBACK;
 SELECT sift.merge('batch_sift_idx', force => true) > 0 AS merged;
 SELECT depth <= 2 AS narrow_overlap FROM batch_overlap();
 

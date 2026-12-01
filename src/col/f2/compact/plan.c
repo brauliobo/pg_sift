@@ -3,6 +3,8 @@
  */
 #include "core/host.h"
 
+#include "storage/fd.h"
+
 #include "col/f2/compact/compact.h"
 #include "col/f2/part/idx.h"
 #include "core/cmp.h"
@@ -115,13 +117,14 @@ has_key_range(const SiftPartDesc *d)
 }
 
 bool
-sift_compact_heavy_overlap(const SiftPartDesc *const *at, int n)
+sift_compact_should_reorder(const SiftPartDesc *const *at, int n)
 {
 	const SiftPartDesc **starts, **ends;
 	int			expired = 0;
 	uint64		depth = 0;
 
-	if (n < 16)
+	/* Compressed part sizes cannot bound the space needed to sort decoded rows. */
+	if (temp_file_limit >= 0 || n < 16)
 		return false;
 	for (int i = 0; i < n; i++)
 		if (!has_key_range(at[i]))
@@ -244,7 +247,7 @@ plan_overlap(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int
 	for (int i = 0; i < nparts; i++)
 		if (has_key_range(&parts[i]) && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold))
 			at[n++] = &parts[i];
-	if (!sift_compact_heavy_overlap(at, n))
+	if (!sift_compact_should_reorder(at, n))
 		return false;
 	add_group(out, ngroups, at, n, false, NULL);
 	return true;
