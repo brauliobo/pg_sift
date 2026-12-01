@@ -185,7 +185,7 @@ cte_reference(ScanWalk *w, const RangeTblEntry *rte)
 		list_free(with);
 	}
 	w->scannable |= read->scannable;
-	w->shared_dependency |= key.cte->cterefcount > 1 || read->shared_dependency;
+	w->shared_dependency |= (read->scannable && key.cte->cterefcount > 1) || read->shared_dependency;
 }
 
 static bool

@@ -92,6 +92,12 @@ op_phase1(void *vr, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *don
 }
 
 static bool
+op_prepare(void *vr, int t, SiftErr *err)
+{
+	return sift_par_group_ops.prepare(((SiftAggPinRun *) vr)->grp, t, err);
+}
+
+static bool
 op_seal(void *vr, uint32 *nparts, SiftErr *err)
 {
 	return sift_par_group_ops.seal(((SiftAggPinRun *) vr)->grp, nparts, err);
@@ -115,7 +121,7 @@ op_overflow(void *vr, const SiftParRange *left, uint32 nleft)
 	sift_par_group_ops.overflow_drain(((SiftAggPinRun *) vr)->grp, left, nleft);
 }
 
-static const SiftParOps pin_ops = {.feed_slot = op_feed,.release_slot = op_release,.fallback_item = op_fallback,.phase1 = op_phase1,.seal = op_seal,.phase2 = op_phase2,
+static const SiftParOps pin_ops = {.feed_slot = op_feed,.release_slot = op_release,.fallback_item = op_fallback,.phase1 = op_phase1,.prepare = op_prepare,.seal = op_seal,.phase2 = op_phase2,
 	.finish = op_finish,.overflow_drain = op_overflow};
 
 SiftAggPinRun *

@@ -355,7 +355,7 @@ window_finish(WinPlan *p, List *pathkeys, double rows)
 		atts[n++] = in.col[spec.part_slot[i]].attno;
 	for (int i = 0; p->part_mode == WIN_EXACT && i < spec.win.n_ord; i++)
 		atts[n++] = in.col[spec.ord_slot[i]].attno;
-	if (p->part_mode == WIN_REGROUP ? !sift_win_regroup_fits(&in, vars_of_tlist(p->scan_tlist), p->rel->rows, estimate_num_groups(p->root, p->part, p->rel->rows, NULL, NULL), planned_keep(p, &spec), (uint64) work_mem * 1024 / 2) :
+	if (p->part_mode == WIN_REGROUP ? !sift_win_regroup_fits(&in, vars_of_tlist(p->scan_tlist), spec.win.n_part, p->rel->rows, estimate_num_groups(p->root, p->part, p->rel->rows, NULL, NULL), planned_keep(p, &spec), (uint64) work_mem * 1024 / 2) :
 		(n > 0 && !sift_agg_rel_sorted_by(p->src->reloid, p->src->is_table, atts, n)))
 		return false;
 	if (whole && !sift_agg_window_whole_fits(&spec, &in, p->rel->rows))

@@ -154,7 +154,7 @@ s2_topn_multi_order	Sift Ordered Scan	topn:t
 s2_topn_ties	Sift Top-N	topn:t
 s2_topn_group_limit	Sift Aggregate	single:t
 s2_topn_text_order	-	topn:f:cost
-s2_topn_offset_deep	Sift Top-N	topn:t
+s2_topn_offset_deep	Sift Ordered Scan	topn:t
 s2_lateral_count	-	single:f:cost
 s2_lateral_jsonb_each	-	single:f:other
 s2_unnest_array_group	Sift Aggregate	single:t

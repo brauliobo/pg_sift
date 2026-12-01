@@ -120,15 +120,17 @@ cost_col_to_bm25(const SiftHybridEst *e)
 static double
 cost_bm25_to_col(const SiftHybridEst *e)
 {
-	double		matched = e->rows * e->sel_bm25,
-				hits = e->ranked && e->limit > 0 ? Min(matched, 2.0 * e->limit / Max(e->sel_col, 1e-6)) : matched,
+	const double matched = e->rows * e->sel_bm25;
+	/* The point row scan returns heap tuples even when the store covers the columns. */
+	const bool	point = matched <= SIFT_TIDB_POINT_MAX;
+	double		hits = e->ranked && e->limit > 0 ? Min(matched, 2.0 * e->limit / Max(e->sel_col, 1e-6)) : matched,
 				kept = hits * e->sel_col,
-				fetch = !e->covered || e->has_residual || gives_rows(e) ? (e->limit > 0 ? Min(kept, e->limit) : kept) * e->row_fetch : 0.0,
+				fetch = !e->covered || e->has_residual || gives_rows(e) || (point && !e->agg_mode) ? (e->limit > 0 ? Min(kept, e->limit) : kept) * e->row_fetch : 0.0,
 				vis = fetch > 0 || e->host == SIFT_HYB_HOST_TABLE ? 0.0 : vet_cost(e, kept),
 				passes = e->ranked && e->limit > 0 ? HYB_B_PASSES : 1,
 				sort = e->ranked && !e->agg_mode ? kept * log2(Max(kept, 2.0)) * HYB_SORT_CMP : 0.0;
 
-	if (matched <= SIFT_TIDB_POINT_MAX)
+	if (point)
 		return HYB_SETUP + e->bm25_dict_cost + text_cost(e, matched, 1.0, true) + matched * HYB_POINT_TID + fetch;
 	return HYB_SETUP + e->bm25_dict_cost + text_cost(e, hits, hits / matches(e), scores_hits(e)) + bridge_pass(e, hits, kept, passes, e->granules) + kept * HYB_PAYLOAD_ROW + fetch + vis + sort;
 }
