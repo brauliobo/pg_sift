@@ -10,7 +10,7 @@ SET jit = off;
 SET TimeZone = 'UTC';
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
-CREATE TABLE events (id int NOT NULL PRIMARY KEY, dim_a_id int NOT NULL, created_at date NOT NULL, kind text NOT NULL, channel_id int NOT NULL, region text NOT NULL, score int NOT NULL,
+CREATE TABLE events (id int NOT NULL PRIMARY KEY, dim_a_id int NOT NULL, created_at date NOT NULL, kind text NOT NULL, category_id int NOT NULL, region text NOT NULL, score int NOT NULL,
 	amount int NOT NULL) WITH (autovacuum_enabled = false);
 CREATE TABLE grants (id serial PRIMARY KEY, tenant_id int NOT NULL, dim_a_id int, group_id int, deleted_at timestamptz) WITH (autovacuum_enabled = false);
 CREATE TABLE memberships (id serial PRIMARY KEY, group_id int NOT NULL, dim_a_id int NOT NULL, deleted_at timestamptz) WITH (autovacuum_enabled = false);
@@ -39,7 +39,7 @@ INSERT INTO events SELECT i, 1 + (i * 7) % 160, DATE '2022-01-01' + (i * 13) % 1
 CREATE INDEX grants_by_member ON grants USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid');
 CREATE INDEX grants_by_group ON grants USING sift_col (group_id, tenant_id) WITH (track_changes = 'ctid');
 CREATE INDEX memberships_by_member ON memberships USING sift_col (dim_a_id, group_id) WITH (track_changes = 'ctid');
-CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, kind, channel_id, region, score, amount)
+CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, kind, category_id, region, score, amount)
 	WITH (key_order = 'dim_a_id, created_at', scope = 'tenant_id: dim_a_id -> grants(dim_a_id, tenant_id) | grants(group_id, tenant_id) via memberships(group_id, dim_a_id)');
 VACUUM (ANALYZE) events, grants, memberships;
 
@@ -64,7 +64,7 @@ CREATE FUNCTION classes(t int) RETURNS TABLE (class text, q text) LANGUAGE sql A
 	('count_by_score', 'SELECT score, count(*) FROM events WHERE dim_a_id IN (SELECT member FROM tenant_pairs WHERE tenant_id = %s) GROUP BY 1'),
 	('date_range_count', 'SELECT count(*) FROM events WHERE dim_a_id IN (SELECT member FROM tenant_pairs WHERE tenant_id = %s) AND created_at >= ''2023-06-01'' AND created_at < ''2024-01-01'''),
 	('distinct_members_by_month', 'SELECT date_trunc(''month'', created_at) m, count(DISTINCT dim_a_id) FROM events WHERE dim_a_id IN (SELECT member FROM tenant_pairs WHERE tenant_id = %s) AND created_at >= ''2022-01-01'' GROUP BY 1'),
-	('filtered_count', 'SELECT count(*) FROM events WHERE dim_a_id IN (SELECT member FROM tenant_pairs WHERE tenant_id = %s) AND channel_id = 9 AND region = ''DE'''),
+	('filtered_count', 'SELECT count(*) FROM events WHERE dim_a_id IN (SELECT member FROM tenant_pairs WHERE tenant_id = %s) AND category_id = 9 AND region = ''DE'''),
 	('latest_20_rows', 'SELECT id, created_at FROM events WHERE dim_a_id IN (SELECT member FROM tenant_pairs WHERE tenant_id = %s) ORDER BY created_at DESC, id DESC LIMIT 20'),
 	('sum_by_month', 'SELECT date_trunc(''month'', created_at) m, count(*), sum(amount) FROM events WHERE dim_a_id IN (SELECT member FROM tenant_pairs WHERE tenant_id = %s) AND created_at >= ''2023-01-01'' GROUP BY 1'),
 	('top_members', 'SELECT dim_a_id, count(*) c FROM events WHERE dim_a_id IN (SELECT member FROM tenant_pairs WHERE tenant_id = %s) GROUP BY 1 ORDER BY c DESC, 1 LIMIT 20')) v (c, s) $$;

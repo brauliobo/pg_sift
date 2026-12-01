@@ -40,24 +40,24 @@ parent_attno_of(const AppendRelInfo *app, AttrNumber leaf_attno)
 }
 
 /* The attribute of the top partitioned table for an attribute of one of its partitions, 0 for a column that is none of the table's */
-static AttrNumber
-top_attno_of(PlannerInfo *root, const RelOptInfo *leaf, Index top, AttrNumber attno)
+AttrNumber
+sift_agg_top_attno_of(PlannerInfo *root, const RelOptInfo *leaf, Index top, AttrNumber attno)
 {
 	const AppendRelInfo *app = root->append_rel_array[leaf->relid];
 
 	attno = parent_attno_of(app, attno);
-	return attno == InvalidAttrNumber || app->parent_relid == top ? attno : top_attno_of(root, find_base_rel(root, app->parent_relid), top, attno);
+	return attno == InvalidAttrNumber || app->parent_relid == top ? attno : sift_agg_top_attno_of(root, find_base_rel(root, app->parent_relid), top, attno);
 }
 
 /* The attribute of a partition for an attribute of the top partitioned table, 0 for a dropped column of the table */
-static AttrNumber
-leaf_attno_of(PlannerInfo *root, const RelOptInfo *leaf, Index top, AttrNumber attno)
+AttrNumber
+sift_agg_leaf_attno_of(PlannerInfo *root, const RelOptInfo *leaf, Index top, AttrNumber attno)
 {
 	const AppendRelInfo *app = root->append_rel_array[leaf->relid];
 	const Var  *v;
 
 	if (app->parent_relid != top)
-		attno = leaf_attno_of(root, find_base_rel(root, app->parent_relid), top, attno);
+		attno = sift_agg_leaf_attno_of(root, find_base_rel(root, app->parent_relid), top, attno);
 	v = attno == InvalidAttrNumber ? NULL : list_nth_node(Var, app->translated_vars, attno - 1);
 	return v == NULL ? InvalidAttrNumber : v->varattno;
 }
@@ -79,7 +79,7 @@ var_to_top(Node *n, ToTop *t)
 		Var		   *v = (Var *) copyObject(n);
 
 		v->varno = v->varnosyn = t->top;
-		v->varattno = v->varattnosyn = top_attno_of(t->root, t->leaf, t->top, v->varattno);
+		v->varattno = v->varattnosyn = sift_agg_top_attno_of(t->root, t->leaf, t->top, v->varattno);
 		t->ok &= v->varattno != InvalidAttrNumber;
 		return (Node *) v;
 	}
@@ -87,8 +87,8 @@ var_to_top(Node *n, ToTop *t)
 }
 
 /* The index of a leaf as an index of the top table, its keys and predicate the attributes of the table; NULL when either reads a column that is not one of the table's */
-static IndexOptInfo *
-index_as_parent(PlannerInfo *root, const RelOptInfo *leaf, Index top, const IndexOptInfo *ix)
+IndexOptInfo *
+sift_agg_index_as_parent(PlannerInfo *root, const RelOptInfo *leaf, Index top, const IndexOptInfo *ix)
 {
 	IndexOptInfo *as_parent = palloc(sizeof(IndexOptInfo));
 	ToTop		t = {root, leaf, top, true};
@@ -100,7 +100,7 @@ index_as_parent(PlannerInfo *root, const RelOptInfo *leaf, Index top, const Inde
 	as_parent->indexkeys = palloc(sizeof(int) * ix->ncolumns);
 	for (int i = 0; i < ix->ncolumns; i++)
 	{
-		as_parent->indexkeys[i] = top_attno_of(root, leaf, top, ix->indexkeys[i]);
+		as_parent->indexkeys[i] = sift_agg_top_attno_of(root, leaf, top, ix->indexkeys[i]);
 		if (as_parent->indexkeys[i] == InvalidAttrNumber)
 			return NULL;
 	}
@@ -108,15 +108,15 @@ index_as_parent(PlannerInfo *root, const RelOptInfo *leaf, Index top, const Inde
 }
 
 /* A sift_table names the columns of a leaf by its own attributes: the attribute of the leaf for each of the top table's, NULL when they are the same at every level up to it */
-static const AttrNumber *
-table_attnos(PlannerInfo *root, const RelOptInfo *leaf, const RelOptInfo *top)
+const AttrNumber *
+sift_agg_table_attnos(PlannerInfo *root, const RelOptInfo *leaf, const RelOptInfo *top)
 {
 	AttrNumber *att = palloc(Max(top->max_attr, 1) * sizeof(AttrNumber));
 	bool		same = true;
 
 	for (AttrNumber a = 1; a <= top->max_attr; a++)
 	{
-		att[a - 1] = leaf_attno_of(root, leaf, top->relid, a);
+		att[a - 1] = sift_agg_leaf_attno_of(root, leaf, top->relid, a);
 		same &= att[a - 1] == a;
 	}
 	return same ? NULL : att;
@@ -140,8 +140,8 @@ leaf_sources(PlannerInfo *root, RelOptInfo *leaf, const RelOptInfo *top)
 		SiftAggRelSource *s = &ls.src[i];
 
 		if (s->is_table)
-			s->part_att = table_attnos(root, leaf, top);
-		else if (!sift_agg_index_usable(s->ix) || (s->ix = index_as_parent(root, leaf, top->relid, s->ix)) == NULL)
+			s->part_att = sift_agg_table_attnos(root, leaf, top);
+		else if (!sift_agg_index_usable(s->ix) || (s->ix = sift_agg_index_as_parent(root, leaf, top->relid, s->ix)) == NULL)
 			continue;
 		ls.src[kept++] = *s;
 	}
@@ -151,25 +151,31 @@ leaf_sources(PlannerInfo *root, RelOptInfo *leaf, const RelOptInfo *top)
 
 /* The live partitions of the parent that this plan can read, those of its sub-partitioned partitions too: plain tables, no row security; NIL for any other partition */
 static bool
-add_leaves(PlannerInfo *root, const RelOptInfo *parent, List **leaves)
+add_leaves(PlannerInfo *root, const RelOptInfo *parent, List **leaves, bool *range_pruned)
 {
 	int			i = -1;
 
 	if (parent->part_rels == NULL)
 		return false;
+	const bool	range = parent->part_scheme->strategy == PARTITION_STRATEGY_RANGE;
+
+	*range_pruned |= range && bms_num_members(parent->live_parts) < parent->nparts;
 	while ((i = bms_next_member(parent->live_parts, i)) >= 0)
 	{
 		RelOptInfo *leaf = parent->part_rels[i];
 		RangeTblEntry *rte;
 
 		if (leaf == NULL || IS_DUMMY_REL(leaf))
+		{
+			*range_pruned |= range;
 			continue;
+		}
 		rte = planner_rt_fetch(leaf->relid, root);
 		if (agg_rte_has_rls(root, rte) || root->append_rel_array[leaf->relid]->parent_relid != parent->relid)
 			return false;
 		if (rte->relkind == RELKIND_PARTITIONED_TABLE && rte->inh)
 		{
-			if (!add_leaves(root, leaf, leaves))
+			if (!add_leaves(root, leaf, leaves, range_pruned))
 				return false;
 		}
 		else if (rte->relkind == RELKIND_RELATION && !rte->inh)
@@ -180,12 +186,16 @@ add_leaves(PlannerInfo *root, const RelOptInfo *parent, List **leaves)
 	return true;
 }
 
-static List *
-live_leaves(PlannerInfo *root, const RelOptInfo *parent)
+List *
+sift_agg_live_leaves(PlannerInfo *root, const RelOptInfo *parent, bool *range_pruned)
 {
 	List	   *leaves = NIL;
+	bool		removed = false;
+	const bool	ok = add_leaves(root, parent, &leaves, &removed);
 
-	return add_leaves(root, parent, &leaves) ? leaves : NIL;
+	if (range_pruned != NULL)
+		*range_pruned = removed;
+	return ok ? leaves : NIL;
 }
 
 typedef struct PartStmt
@@ -213,7 +223,7 @@ leaf_attnos(PlannerInfo *root, AggPlan *first, const RelOptInfo *parent, List *l
 	first->spec.part_attno = palloc(sizeof(AttrNumber) * first->spec.part_ncols * list_length(leaves));
 	foreach_ptr(RelOptInfo, leaf, leaves)
 		for (AttrNumber attno = 1; attno <= parent->max_attr; attno++)
-			first->spec.part_attno[at++] = leaf_attno_of(root, leaf, parent->relid, attno);
+			first->spec.part_attno[at++] = sift_agg_leaf_attno_of(root, leaf, parent->relid, attno);
 }
 
 typedef struct PartPlan
@@ -397,13 +407,51 @@ groups_end_with_partition(PlannerInfo *root, const RelOptInfo *parent, const Sif
 }
 
 void
+sift_agg_partition_cost(const AggPlan *p, double groups, Cost *startup, Cost *total)
+{
+	/* Charge the per-partition open instead of a standalone scan startup. */
+	const Cost	startup_discount = (SIFT_OPEN_OPS - SIFT_OPEN_PART_OPS) * cpu_operator_cost;
+	int			k = 0;
+
+	*startup = *total = 0;
+	foreach_ptr(RelOptInfo, leaf, p->part_leaves)
+	{
+		SiftAggSpec spec = *sift_agg_spec_of_source(&p->spec, k);
+		IndexOptInfo *index = NULL;
+		Cost		open,
+					run;
+
+		spec.relid = sift_agg_spec_part_oid(&p->spec, k);
+		spec.is_table = sift_agg_spec_part_is_table(&p->spec, k++);
+		if (spec.is_table)
+			sift_agg_table_spec_cost(p->root, leaf, spec.relid, &spec, groups, &open, &run);
+		else
+		{
+			foreach_ptr(IndexOptInfo, ix, leaf->indexlist)
+				if (ix->indexoid == spec.relid)
+				{
+					index = ix;
+					break;
+				}
+			Assert(index != NULL);
+			sift_agg_agg_cost(p->root, leaf, index, &spec, groups, &open, &run);
+		}
+		*startup += open - startup_discount;
+		*total += run - startup_discount;
+	}
+}
+
+void
 sift_agg_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
 {
+	bool		pruned;
+	List	   *leaves = sift_agg_live_leaves(root, input_rel, &pruned);
 	const PartStmt stmt = {.extra = extra,.group_exprs = group_exprs};
 	AggPlan		first;
 
-	if (!sift_agg_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, live_leaves(root, input_rel), &first, NULL))
+	if (!sift_agg_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, leaves, &first, NULL))
 		return;
+	first.part_leaves = pruned && !first.is_table ? leaves : NIL;
 	first.spec.part_finish = groups_end_with_partition(root, input_rel, &first.spec, group_exprs);
 	sift_agg_add_group_path(&first, output_rel, group_exprs, sift_agg_having(extra));
 }
@@ -433,7 +481,7 @@ sift_agg_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftAg
 	{
 		AggPlan		first;
 
-		if (sift_agg_compile_partitions(root, fact, out, compile, stmt, live_leaves(root, fact), &first, NULL))
+		if (sift_agg_compile_partitions(root, fact, out, compile, stmt, sift_agg_live_leaves(root, fact, NULL), &first, NULL))
 			add(&first, stmt);
 		return;
 	}
@@ -461,7 +509,7 @@ sift_agg_add_rows_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelO
 	AggPlan		first;
 	Cost		open,
 				scan;
-	List	   *leaves = live_leaves(root, input_rel);
+	List	   *leaves = sift_agg_live_leaves(root, input_rel, NULL);
 	double		tuples = 0,
 				share;
 

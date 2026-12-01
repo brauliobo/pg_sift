@@ -225,7 +225,7 @@ sublink_type(const Placed *pl, const Plan *p, int plan_id)
 	return -1;
 }
 
-/* Where the scope relation sits when the plan reads it in a sub-plan of its own, a lateral sub-select or the scan of partitions: what the planner of the scope never saw (NULL: elsewhere) */
+/* Where the scope relation sits when the plan reads it in a sub-plan of its own, or a lateral sub-select: what the planner of the scope never saw (NULL: elsewhere) */
 static const char *
 placed_reason(const Placed *pl)
 {
@@ -259,7 +259,6 @@ sift_agg_scope_placed(const PlannedStmt *ps)
 {
 	const Oid	col_am = sift_catalog()->col_am;
 	Placed		pl = {.ps = ps};
-	bool		partition = false;
 
 	if (!OidIsValid(col_am) || stmt_has(ps, sift_is_scope_scan))
 		return NULL;
@@ -273,18 +272,13 @@ sift_agg_scope_placed(const PlannedStmt *ps)
 		foreach_oid(ixoid, sift_scope_read_indexes(heap))
 		{
 			Relation	index = index_open(ixoid, AccessShareLock);
-			const int	before = list_length(pl.rels);
-
 			scope_rels_of(&pl, index);
-			partition |= list_length(pl.rels) > before && heap->rd_rel->relispartition;
 			index_close(index, AccessShareLock);
 		}
 		relation_close(heap, AccessShareLock);
 	}
 	if (pl.rels == NIL)
 		return NULL;
-	if (partition)
-		return "a scan of partitions reads no scope";
 	return placed_reason(&pl);
 }
 

@@ -1,0 +1,163 @@
+#include "postgres.h"
+
+#include "nodes/makefuncs.h"
+#include "optimizer/cost.h"
+#include "optimizer/optimizer.h"
+#include "parser/parsetree.h"
+#include "utils/selfuncs.h"
+
+#include "agg/cost/card.h"
+#include "agg/cost/model.h"
+#include "agg/scope/scope.h"
+#include "agg/source_rel.h"
+
+#define SIFT_SCOPE_PART_META_PAGES 1.0
+
+/*
+ * The scan of the members of the keys reads the granules of its keys: the plan keeps its price over every granule, which the node scales by the share the keys of its run route to (scan.c),
+ * and the pairs the planner expects, by which the node scales the price of the join for the members its keys have
+ */
+void
+sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, double groups, Path *path, const Path *fallback, List **prices)
+{
+	Cost		open,
+				scan;
+
+	RelOptInfo *rel = p->leaf == NULL ? p->fact : p->leaf;
+	IndexOptInfo *ix = p->leaf_index;
+	const double parts = ix == NULL ? 0 : sift_agg_index_parts(ix);
+	const Cost part_cpu = SIFT_OPEN_PART_OPS * cpu_operator_cost;
+	const Cost part_cost = ix == NULL ? 0 : part_cpu + SIFT_SCOPE_PART_META_PAGES * random_page_cost * sift_agg_cold_share(ix->pages);
+	const Cost join = sift_agg_read_cost(input_rel->cheapest_total_path) + fallback->total_cost - input_rel->cheapest_total_path->total_cost;
+
+	if (ix != NULL)
+		sift_agg_scan_price(p->root, rel, ix, 0, &open, &scan);
+	else
+	{
+		sift_agg_table_spec_cost(p->root, rel, p->spec.relid, &p->scan_spec, groups, &open, &scan);
+		open = SIFT_OPEN_OPS * cpu_operator_cost;
+	}
+	scan += cpu_operator_cost * rel->rows - open;
+	open = p->leaf != NULL ? part_cpu : open - parts * part_cpu;
+	if (p->spec.key_array && IsA(p->key_expr, Param) && ((const Param *) p->key_expr)->paramkind == PARAM_EXEC)
+		open += SIFT_OPEN_PART_OPS * cpu_operator_cost;
+	path->startup_cost = open + Max(parts * kept, 1.0) * part_cost;
+	path->total_cost = path->startup_cost + kept * scan + cpu_tuple_cost * groups;
+	*prices = list_make5(makeFloat(psprintf("%.17g", open)), makeFloat(psprintf("%.17g", scan)), makeFloat(psprintf("%.17g", cpu_tuple_cost * groups)),
+						 makeFloat(psprintf("%.17g", clamp_row_est(p->pairs->rows))), makeFloat(psprintf("%.17g", join)));
+	*prices = lappend(lappend(*prices, makeFloat(psprintf("%.17g", parts))), makeFloat(psprintf("%.17g", part_cost)));
+	*prices = lappend(*prices, makeInteger(p->root->glob->parallelModeOK && p->fact->consider_parallel));
+}
+
+bool
+sift_agg_scope_alike(const ScopePlan *a, const ScopePlan *b)
+{
+	ScopeSpec	x = a->spec,
+				y = b->spec;
+	bool		same;
+
+	x.relid = y.relid = InvalidOid;
+	x.is_table = y.is_table = false;
+	x.ord = y.ord = x.excl_col = y.excl_col = x.member_col = y.member_col = 0;
+	x.agg = palloc(Max(x.naggs, 1) * sizeof(*x.agg));
+	y.agg = palloc(Max(y.naggs, 1) * sizeof(*y.agg));
+	for (int i = 0; i < x.naggs; i++)
+	{
+		x.agg[i] = a->spec.agg[i];
+		x.agg[i].arg.attno = 0;
+	}
+	for (int i = 0; i < y.naggs; i++)
+	{
+		y.agg[i] = b->spec.agg[i];
+		y.agg[i].arg.attno = 0;
+	}
+	same = equal(sift_agg_scope_spec_pack(&x), sift_agg_scope_spec_pack(&y));
+	pfree(x.agg);
+	pfree(y.agg);
+	if (!same || a->once != b->once || !equal(sift_agg_scope_exprs(a), sift_agg_scope_exprs(b)))
+		return false;
+	if (x.scan)
+	{
+		SiftAggSpec sa = a->scan_spec, sb = b->scan_spec;
+
+		sa.relid = sb.relid = InvalidOid;
+		sa.is_table = sb.is_table = false;
+		return equal(a->fact_tlist, b->fact_tlist) && equal(sift_agg_spec_pack(&sa), sift_agg_spec_pack(&sb));
+	}
+	return equal(a->scan_tlist, b->scan_tlist);
+}
+
+bool
+sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
+{
+	AggPlan		fact = {.root = p->root,.rel = p->fact,.out = out,.relid = p->spec.relid,.index = p->index};
+
+	if (p->spec.is_table)
+		fact.tab_att = sift_agg_table_attnos(p->root, p->leaf, p->fact);
+	if (!sift_agg_compile_fact_source(&fact, extra, p->irel))
+		return false;
+	p->fact_tlist = fact.scan_tlist;
+	p->scan_spec = fact.spec;
+	if (fact.tab_att != NULL)
+	{
+		bool is_table = true;
+
+		if (!sift_agg_spec_renames(&fact.spec))
+			return false;
+		fact.spec.nparts = 1;
+		fact.spec.part_is_table = &is_table;
+		fact.spec.part_ncols = p->fact->max_attr;
+		fact.spec.part_attno = (AttrNumber *) fact.tab_att;
+		p->scan_spec = *sift_agg_spec_of_source(&fact.spec, 0);
+		p->scan_spec.nparts = 0;
+	}
+	return true;
+}
+
+/* The expressions the node evaluates when it starts, in this order when they are there: the key, the lower bound, the upper bound; then the parameters of the batch quals of a members scan */
+List *
+sift_agg_scope_exprs(const ScopePlan *p)
+{
+	List	   *l = NIL;
+
+	if (p->key_expr != NULL)
+		l = lappend(l, p->key_expr);
+	if (p->lo_expr != NULL)
+		l = lappend(l, p->lo_expr);
+	if (p->hi_expr != NULL)
+		l = lappend(l, p->hi_expr);
+	if (p->spec.topk && p->spec.limit == 0)
+		l = lappend(l, p->root->parse->limitCount);
+	if (p->spec.scan)
+		sift_agg_collect_params((Node *) p->scan_spec.vqual, &l);
+	return l;
+}
+
+/* A read of the summary reads two pages of the relation, as cold as a scan of it finds them (agg/cost/model.h), and a record for each of the rows it leaves (a cube of a key or a month, a row of a ring) */
+void
+sift_agg_scope_summary_price(const ScopePlan *p, double rows, Path *path)
+{
+	const double cold = sift_agg_cold_share(p->index != NULL ? p->index->pages : p->leaf != NULL ? p->leaf->pages : p->fact->pages);
+	const double parts = p->spec.excl_col != 0 && p->index != NULL ? sift_agg_index_parts(p->index) : 0;
+
+	path->startup_cost = parts * (cpu_tuple_cost + random_page_cost * cold);
+	path->total_cost = path->startup_cost + 2 * random_page_cost * cold + cpu_tuple_cost * rows;
+}
+
+double
+sift_agg_scope_summary_groups(const ScopePlan *p)
+{
+	double		keys = 1.0;
+
+	if (p->spec.by_key && !p->spec.key_given)
+		foreach_node(SortGroupClause, group, p->root->processed_groupClause)
+		{
+			Node	   *expr = get_sortgroupclause_expr(group, p->root->parse->targetList);
+
+			if (sift_agg_scope_key_var(p, expr))
+				keys = estimate_num_groups(p->root, list_make1(expr), p->pairs->rows, NULL, NULL);
+		}
+	else if (p->spec.by_key && p->spec.key_array)
+		keys = 10.0;
+	return clamp_row_est(keys * (p->spec.by_month ? 24 : 1));
+}

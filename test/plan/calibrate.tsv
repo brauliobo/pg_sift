@@ -73,7 +73,7 @@ exists_by_parent_month	other
 not_exists_in_table	other
 elements_counted	other
 partitions_group	other
-partition_pruned	known	15.20
+partition_pruned	group
 partitions_join	other
 sum_by_kind_month	other
 distinct_by_kind	other

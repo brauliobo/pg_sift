@@ -84,6 +84,8 @@ typedef struct ScopePlan
 	const SiftStoreOps *ops;	/* the format of the relation that keeps the scope, once a relation of it is found */
 	PlannerInfo *root;
 	RelOptInfo *fact;
+	RelOptInfo *leaf;
+	IndexOptInfo *leaf_index;
 	RelOptInfo *pairs;
 	IndexOptInfo *index;		/* the sift_col index of the facts; NULL when the facts are a sift_table */
 	Relation	irel;			/* the index or the table that keeps the summary */
@@ -139,6 +141,13 @@ extern List *sift_agg_scope_spec_pack(const ScopeSpec *s);
 extern ScopeSpec *sift_agg_scope_spec_unpack(const List *ints);
 
 /* The paths of the scope aggregate over the relations of the format whose scopes are scope, for SiftScopeOps.upper_paths, .topk_paths and .one_key */
+extern List *sift_agg_scope_exprs(const ScopePlan *p);
+extern double sift_agg_scope_summary_groups(const ScopePlan *p);
+extern void sift_agg_scope_summary_price(const ScopePlan *p, double rows, Path *path);
+extern bool sift_agg_scope_alike(const ScopePlan *a, const ScopePlan *b);
+extern bool sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out);
+extern void sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, double groups, Path *path, const Path *fallback, List **prices);
+
 extern void sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 extern void sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 /* The scope of the index ix of the facts that summarizes the pairs relation the statement joins by member (fact column fact_att = pairs column pairs_att) and binds to one key: its ordinal and the expression of the key */
