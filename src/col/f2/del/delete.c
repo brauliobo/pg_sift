@@ -598,7 +598,7 @@ fills_last_page(Relation rel, uint64 part_id, const uint8 *key_lo, int n)
 
 	if (!sift_manifest_find_entry(rel, part_id, key_lo, &e) || e.pend_del_blk == InvalidBlockNumber)
 		return false;
-	st = sift_pend_del_stamp(rel, part_id, e.pend_del_blk);
+	st = sift_pend_del_stamp(rel, part_id, e.pend_del_blk, SIFT_PD_CHAIN_UNSETTLED);
 	return st.pages + 1 >= SIFT_PEND_DEL_FOLD_PAGES && st.count + n > (uint64) st.pages * SIFT_PEND_DEL_CAP;
 }
 
