@@ -8,6 +8,19 @@
 
 static const SiftStoreOps *registered_ops[SIFT_STORE_OPS_MAX];
 static int	nregistered_ops = 0;
+static bool any_am_ops = false;
+
+static void
+refresh_any_am(void)
+{
+	any_am_ops = false;
+	for (int i = 0; i < nregistered_ops; i++)
+		if (registered_ops[i]->any_am)
+		{
+			any_am_ops = true;
+			return;
+		}
+}
 
 void
 sift_store_ops_register(const SiftStoreOps *ops)
@@ -22,6 +35,8 @@ sift_store_ops_register(const SiftStoreOps *ops)
 	SIFT_INVARIANT(nregistered_ops < SIFT_STORE_OPS_MAX,
 				   "sift: too many SiftStoreOps providers");
 	registered_ops[nregistered_ops++] = ops;
+	if (ops->any_am)
+		any_am_ops = true;
 }
 
 void
@@ -34,6 +49,7 @@ sift_store_ops_unregister(const SiftStoreOps *ops)
 			for (int j = i + 1; j < nregistered_ops; j++)
 				registered_ops[j - 1] = registered_ops[j];
 			registered_ops[--nregistered_ops] = NULL;
+			refresh_any_am();
 			return;
 		}
 	}
@@ -73,6 +89,12 @@ bool
 sift_store_ops_any(void)
 {
 	return nregistered_ops > 0;
+}
+
+bool
+sift_store_ops_any_am(void)
+{
+	return any_am_ops;
 }
 
 int

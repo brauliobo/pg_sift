@@ -295,6 +295,7 @@ static void
 catalog_invalidate(Datum arg, int cacheid, uint32 hashvalue)
 {
 	sift_catalog_state = SIFT_CATALOG_UNKNOWN;
+	sift_dispatch_invalidate();
 }
 
 /*

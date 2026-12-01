@@ -73,6 +73,8 @@ extern void sift_agg_arm_refused_by(const char *arm, AggRefusal why, const char 
 extern void sift_agg_arm_refused_by_shape(const char *arm, AggRefusal why, const char *detail);
 extern bool sift_agg_arms_noted(void);
 
+extern bool sift_explain_refusals;
+
 extern void agg_explain_begin(void);
 /* the outermost planning of a statement begins: with sift.explain_refusals or sift.count_refusals its arms are reported when it ends (agg_explain_planned) */
 extern void agg_refusals_begin(void);

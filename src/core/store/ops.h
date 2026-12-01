@@ -433,6 +433,7 @@ sift_store_ops_serves_hybrid(const SiftStoreOps *ops)
 }
 
 extern bool sift_store_ops_any(void);
+extern bool sift_store_ops_any_am(void);
 extern int	sift_store_ops_count(void);
 extern const SiftStoreOps *sift_store_ops_at(int i);
 

@@ -8,16 +8,23 @@
  */
 #include "postgres.h"
 
+#include "access/transam.h"
+#include "catalog/pg_class_d.h"
 #include "datatype/timestamp.h"
 #include "executor/executor.h"
+#include "nodes/nodeFuncs.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/plancat.h"
 #include "optimizer/planner.h"
+#include "utils/inval.h"
+#include "utils/syscache.h"
 
+#include "agg/refuse.h"
 #include "core/catalog.h"
 #include "core/compat.h"
 #include "core/dispatch.h"
+#include "core/store/ops.h"
 
 #ifdef SIFT_TESTING
 #include "fmgr.h"
@@ -78,19 +85,175 @@ sift_xact_touch(void)
 	dirty_xact_mask |= xact_mask | subxact_mask;
 }
 
+#define PLAIN_CACHE_SIZE 256
+
+typedef struct PlainRelSlot
+{
+	Oid			relid;
+	uint64		gen;
+	bool		plain;
+} PlainRelSlot;
+
+static PlainRelSlot plain_rels[PLAIN_CACHE_SIZE];
+static uint64 plain_rel_gen = 1;
+static bool plan_bypass;
+
+void
+sift_dispatch_invalidate(void)
+{
+	plain_rel_gen++;
+}
+
+static void
+plain_rel_inval(Datum arg, int cacheid, uint32 hashvalue)
+{
+	plain_rel_gen++;
+}
+
+static bool
+rel_is_plain(Oid relid)
+{
+	const uint64 gen = plain_rel_gen;
+	PlainRelSlot *slot;
+	Relation	rel;
+	const SiftCatalog *cat;
+	bool		plain;
+
+	if (!OidIsValid(relid))
+		return true;
+	slot = &plain_rels[relid & (PLAIN_CACHE_SIZE - 1)];
+	if (slot->relid == relid && slot->gen == gen)
+		return slot->plain;
+	rel = RelationIdGetRelation(relid);
+	if (!RelationIsValid(rel))
+		return false;
+	cat = sift_catalog();
+	plain = (rel->rd_rel->relkind == RELKIND_RELATION || rel->rd_rel->relkind == RELKIND_MATVIEW) &&
+		!rel->rd_rel->relhassubclass &&
+		rel->rd_rel->relam != cat->tbl_am;
+	if (plain && rel->rd_rel->relhasindex)
+	{
+		List	   *indexes = RelationGetIndexList(rel);
+		ListCell   *lc;
+
+		foreach(lc, indexes)
+		{
+			Oid			relam = sift_relid_relam(lfirst_oid(lc));
+
+			if (relam == cat->am || relam == cat->col_am)
+			{
+				plain = false;
+				break;
+			}
+		}
+		list_free(indexes);
+	}
+	RelationClose(rel);
+	if (plain_rel_gen == gen)
+	{
+		slot->relid = relid;
+		slot->gen = gen;
+		slot->plain = plain;
+	}
+	return plain;
+}
+
+static bool
+plain_walker(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	switch (nodeTag(node))
+	{
+		case T_Var:
+		case T_Const:
+		case T_Param:
+			return false;
+		case T_FuncExpr:
+			if (((const FuncExpr *) node)->funcid >= FirstNormalObjectId)
+				return true;
+			break;
+		case T_OpExpr:
+		case T_DistinctExpr:
+		case T_NullIfExpr:
+			if (((const OpExpr *) node)->opno >= FirstNormalObjectId)
+				return true;
+			break;
+		case T_ScalarArrayOpExpr:
+			if (((const ScalarArrayOpExpr *) node)->opno >= FirstNormalObjectId)
+				return true;
+			break;
+		case T_Aggref:
+			if (((const Aggref *) node)->aggfnoid >= FirstNormalObjectId)
+				return true;
+			break;
+		case T_WindowFunc:
+			if (((const WindowFunc *) node)->winfnoid >= FirstNormalObjectId)
+				return true;
+			break;
+		case T_RowCompareExpr:
+			foreach_oid(opno, ((const RowCompareExpr *) node)->opnos)
+				if (opno >= FirstNormalObjectId)
+					return true;
+			break;
+		case T_RangeTblEntry:
+			{
+				const RangeTblEntry *rte = (const RangeTblEntry *) node;
+
+				if (rte->rtekind == RTE_RELATION)
+					return !rel_is_plain(rte->relid) || rte->tablesample != NULL || rte->securityQuals != NIL;
+				return false;
+			}
+		case T_Query:
+			return query_tree_walker((Query *) node, plain_walker, context, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES);
+		default:
+			break;
+	}
+	return expression_tree_walker(node, plain_walker, context);
+}
+
+static bool
+query_is_plain(Query *parse)
+{
+	if (sift_explain_refusals || sift_store_ops_any_am() || parse->utilityStmt != NULL)
+		return false;
+	return !query_tree_walker(parse, plain_walker, NULL, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES);
+}
+
 static PlannedStmt *
 entry_planner(SIFT_PLANNER_PARAMS)
 {
-	if (sift_db_has_extension())
+	bool		prev_bypass;
+	bool		bypass;
+	PlannedStmt *stmt;
+
+	if (!sift_db_has_extension())
+		return before.planner ? before.planner(SIFT_PLANNER_ARGS(parse)) : standard_planner(SIFT_PLANNER_ARGS(parse));
+	bypass = query_is_plain(parse);
+	if (!bypass && !plan_bypass)
 		return sift.planner(SIFT_PLANNER_ARGS(parse));
-	return before.planner ? before.planner(SIFT_PLANNER_ARGS(parse)) : standard_planner(SIFT_PLANNER_ARGS(parse));
+	prev_bypass = plan_bypass;
+	plan_bypass = bypass;
+	PG_TRY();
+	{
+		if (bypass)
+			stmt = before.planner ? before.planner(SIFT_PLANNER_ARGS(parse)) : standard_planner(SIFT_PLANNER_ARGS(parse));
+		else
+			stmt = sift.planner(SIFT_PLANNER_ARGS(parse));
+	}
+	PG_FINALLY();
+	{
+		plan_bypass = prev_bypass;
+	}
+	PG_END_TRY();
+	return stmt;
 }
 
 #if PG_VERSION_NUM < 190000
 static void
 entry_rel_info(PlannerInfo *root, Oid relid, bool inhparent, RelOptInfo *rel)
 {
-	if (sift_db_has_extension())
+	if (!plan_bypass && sift_db_has_extension())
 		sift.rel_info(root, relid, inhparent, rel);
 	else if (before.rel_info)
 		before.rel_info(root, relid, inhparent, rel);
@@ -99,7 +262,7 @@ entry_rel_info(PlannerInfo *root, Oid relid, bool inhparent, RelOptInfo *rel)
 static void
 entry_simple_rel(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
 {
-	if (sift_db_has_extension())
+	if (!plan_bypass && sift_db_has_extension())
 		sift.simple_rel(root, rel, rte);
 	else if (before.simple_rel)
 		before.simple_rel(root, rel, rte);
@@ -109,7 +272,7 @@ entry_simple_rel(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
 static void
 entry_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 {
-	if (sift_db_has_extension())
+	if (!plan_bypass && sift_db_has_extension())
 		sift.rel_paths(root, rel, rti, rte);
 	else if (before.rel_paths)
 		before.rel_paths(root, rel, rti, rte);
@@ -118,7 +281,7 @@ entry_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rt
 static void
 entry_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
 {
-	if (sift_db_has_extension())
+	if (!plan_bypass && sift_db_has_extension())
 		sift.join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 	else if (before.join_paths)
 		before.join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
@@ -127,7 +290,7 @@ entry_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, R
 static void
 entry_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input, RelOptInfo *output, void *extra)
 {
-	if (sift_db_has_extension())
+	if (!plan_bypass && sift_db_has_extension())
 		sift.upper_paths(root, stage, input, output, extra);
 	else if (before.upper_paths)
 		before.upper_paths(root, stage, input, output, extra);
@@ -287,4 +450,6 @@ sift_dispatch_end(void)
 	TAKE(ExecutorStart_hook, start, entry_start);
 	TAKE(ExecutorRun_hook, run, entry_run);
 	TAKE(ExecutorFinish_hook, finish, entry_finish);
+	CacheRegisterSyscacheCallback(RELOID, plain_rel_inval, (Datum) 0);
+	CacheRegisterSyscacheCallback(INDEXRELID, plain_rel_inval, (Datum) 0);
 }
