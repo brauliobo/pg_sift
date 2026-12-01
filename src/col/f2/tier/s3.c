@@ -109,22 +109,18 @@ amz_now(char *out)
 
 /* One signed request for key (NULL: the bucket itself, outside the prefix of the location) with the canonical query; the headers and the signature are built here and nowhere else */
 static SiftTierStatus
-s3_send(S3Be *b, const char *method, const char *key, const char *query, uint64 range_off, uint64 range_len, const char *payload_hash, SiftCurlReq *r, SiftTierErr *err)
+s3_prepare(S3Be *b, const char *method, const char *key, const char *query, uint64 range_off, uint64 range_len, const char *payload_hash, SiftCurlReq *r, SiftTierErr *err)
 {
 	char		raw[1100],
 				uri[1400],
 				date[17],
-				range[64],
-				auth[800 + 16],
-				extra[4][2200];
+				range[64];
 	SiftSigHdr	hdrs[5];
-	const char *lines[5];
+	const char **lines;
 	int			nh = 0,
 				nl = 0;
 	SiftSigV4In in;
 	SiftSigV4Out sig;
-	SiftTierStatus st;
-	char	   *url;
 	int			n = 0;
 
 	n += snprintf(raw + n, sizeof(raw) - n, "%s%s", b->path_style ? "/" : "", b->path_style ? b->bucket : "");
@@ -147,21 +143,37 @@ s3_send(S3Be *b, const char *method, const char *key, const char *query, uint64 
 		.region = b->region,.service = "s3",.access_key = b->access,.secret_key = b->secret};
 	if (!sift_sigv4_sign(&in, &sig, err))
 		return err->code;
-	snprintf(auth, sizeof(auth), "Authorization: %s", sig.authorization);
-	lines[nl++] = auth;
+	lines = palloc(sizeof(*lines) * nh);
+	lines[nl++] = psprintf("Authorization: %s", sig.authorization);
 	for (int i = 1; i < nh; i++)
-	{
-		snprintf(extra[i - 1], sizeof(extra[i - 1]), "%s: %s", hdrs[i].name, hdrs[i].value);
-		lines[nl++] = extra[i - 1];
-	}
-	url = psprintf("%s://%s%s%s%s", b->scheme, b->host, uri, query[0] ? "?" : "", query);
+		lines[nl++] = psprintf("%s: %s", hdrs[i].name, hdrs[i].value);
 	r->method = method;
-	r->url = url;
+	r->url = psprintf("%s://%s%s%s%s", b->scheme, b->host, uri, query[0] ? "?" : "", query);
 	r->headers = lines;
 	r->nheaders = nl;
-	st = sift_curl_perform(b->curl, r, err);
 	sift_sigv4_out_free(&sig);
-	pfree(url);
+	return SIFT_TIER_OK;
+}
+
+static void
+s3_request_free(SiftCurlReq *r)
+{
+	for (int i = 0; i < r->nheaders; i++)
+		pfree((void *) r->headers[i]);
+	pfree((void *) r->headers);
+	pfree((void *) r->url);
+}
+
+static SiftTierStatus
+s3_send(S3Be *b, const char *method, const char *key, const char *query, uint64 off, uint64 len, const char *hash, SiftCurlReq *r, SiftTierErr *err)
+{
+	SiftTierStatus st = s3_prepare(b, method, key, query, off, len, hash, r, err);
+
+	if (st == SIFT_TIER_OK)
+	{
+		st = sift_curl_perform(b->curl, r, err);
+		s3_request_free(r);
+	}
 	return st;
 }
 
@@ -210,7 +222,7 @@ s3_put(SiftTierBackend *be, const char *key, const SiftTierSrc *src, const char 
 
 	if (!sift_tier_key_ok(key) || strlen(sha256_hex) != 64)
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "%s is not an object name or its digest is not SHA-256", key);
-	if (src->len > SIFT_REMOTE_MAX_BYTES)
+	if (src->len > SIFT_TIER_SINGLE_PUT_MAX)
 		return sift_tier_fail(err, SIFT_TIER_E_TOO_LARGE, "the object is larger than one PUT");
 	st = s3_request((S3Be *) be, "PUT", key, "", 0, 0, sha256_hex, &r, err);
 	if (st != SIFT_TIER_OK)
@@ -256,6 +268,42 @@ s3_get(SiftTierBackend *be, const char *key, uint64 off, uint64 len, void *dst, 
 		return http_fail(&r, err, "the GET", key);
 	if (r.received != len)
 		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "object %s ends before byte %llu", key, (unsigned long long) (off + r.received));
+	return SIFT_TIER_OK;
+}
+
+static SiftTierStatus
+s3_get_batch(SiftTierBackend *be, const SiftTierRangeGet *gets, int n, SiftTierErr *err)
+{
+	S3Be	   *b = (S3Be *) be;
+	SiftCurlReq requests[SIFT_TIER_FETCH_BATCH] = {0};
+	SiftTierStatus st = SIFT_TIER_OK;
+	int			prepared = 0;
+
+	for (; st == SIFT_TIER_OK && prepared < n; prepared++)
+	{
+		const SiftTierRangeGet *g = &gets[prepared];
+		SiftCurlReq *r = &requests[prepared];
+
+		r->dst = g->dst;
+		r->dst_cap = g->len;
+		st = s3_prepare(b, "GET", g->key, "", g->off, g->len, EMPTY_SHA256, r, err);
+	}
+	if (st == SIFT_TIER_OK)
+		st = sift_curl_perform_batch(b->curl, requests, n, err);
+	for (int i = 0; i < prepared; i++)
+		if (requests[i].headers != NULL)
+			s3_request_free(&requests[i]);
+	if (st != SIFT_TIER_OK)
+		return st;
+	for (int i = 0; i < n; i++)
+		if ((requests[i].status != 206 && !(requests[i].status == 200 && gets[i].off == 0)) || requests[i].received != gets[i].len)
+		{
+			const SiftTierRangeGet *g = &gets[i];
+
+			st = s3_get(be, g->key, g->off, g->len, g->dst, err);
+			if (st != SIFT_TIER_OK)
+				return st;
+		}
 	return SIFT_TIER_OK;
 }
 
@@ -339,6 +387,134 @@ query_value(const char *text, SiftTierErr *err)
 	return out;
 }
 
+#define S3_MAX_PARTS 10000
+#define S3_PART_MIN (UINT64CONST(16) << 20)
+
+static void
+read_buffer(void *arg, uint64 off, uint64 n, void *dst)
+{
+	memcpy(dst, (const char *) arg + off, n);
+}
+
+static void
+payload_hash(const void *data, uint64 len, char hex[SIFT_SHA256_HEX])
+{
+	SiftSha256 ctx;
+	uint8		sha[SIFT_SHA256_LEN];
+
+	sift_sha256_init(&ctx);
+	sift_sha256_update(&ctx, data, len);
+	sift_sha256_final(&ctx, sha);
+	sift_hex(sha, sizeof(sha), hex);
+}
+
+static SiftTierStatus
+multipart_complete(S3Be *b, const char *key, const char *query, StringInfo parts, SiftTierObjInfo *info, SiftTierErr *err)
+{
+	char	   *body = NULL;
+	char		hex[SIFT_SHA256_HEX];
+	SiftTierSrc src;
+	SiftCurlReq r = {.upload = &src, .grow = &body};
+	SiftTierStatus st;
+	const char *at;
+	char	   *etag = NULL;
+
+	appendStringInfoString(parts, "</CompleteMultipartUpload>");
+	src = (SiftTierSrc) {parts->len, read_buffer, parts->data};
+	payload_hash(src.arg, src.len, hex);
+	st = s3_request(b, "POST", key, query, 0, 0, hex, &r, err);
+	at = body;
+	if (st == SIFT_TIER_OK)
+	{
+		if (r.status / 100 != 2 || at == NULL || (etag = xml_next(&at, "ETag")) == NULL)
+			st = http_fail(&r, err, "completion of the multipart upload", key);
+		else
+		{
+			const char *value = *etag == '"' ? etag + 1 : etag;
+
+			snprintf(info->etag, sizeof(info->etag), "%.*s", (int) strcspn(value, "\""), value);
+		}
+	}
+	if (etag != NULL)
+		pfree(etag);
+	if (body != NULL)
+		pfree(body);
+	return st;
+}
+
+static SiftTierStatus
+s3_multipart(SiftTierBackend *be, const char *key, const SiftTierSrc *src, uint32 *crc,
+			 uint8 sha[SIFT_SHA256_LEN], SiftTierObjInfo *info, SiftTierErr *err)
+{
+	S3Be	   *b = (S3Be *) be;
+	char	   *body = NULL;
+	const char *at;
+	char	   *id = NULL,
+			   *query;
+	SiftTierSrc empty = {0};
+	SiftCurlReq init = {.upload = &empty, .grow = &body};
+	SiftTierStatus st = s3_request(b, "POST", key, "uploads=", 0, 0, EMPTY_SHA256, &init, err);
+	const uint64 part_size = Max(S3_PART_MIN, (src->len + S3_MAX_PARTS - 1) / S3_MAX_PARTS);
+	StringInfoData parts;
+	SiftSha256 digest;
+	char	   *buf;
+
+	at = body;
+	if (st == SIFT_TIER_OK && (init.status / 100 != 2 || at == NULL || (id = xml_next(&at, "UploadId")) == NULL))
+		st = http_fail(&init, err, "initialization of the multipart upload", key);
+	if (body != NULL)
+		pfree(body);
+	if (st != SIFT_TIER_OK)
+		return st;
+	char *encoded = query_value(id, err);
+	pfree(id);
+	if (encoded == NULL)
+		return err->code;
+	query = psprintf("uploadId=%s", encoded);
+	buf = palloc(part_size);
+	initStringInfo(&parts);
+	appendStringInfoString(&parts, "<CompleteMultipartUpload>");
+	sift_sha256_init(&digest);
+	*crc = 0;
+	for (uint64 off = 0, part = 1; off < src->len && st == SIFT_TIER_OK; off += part_size, part++)
+	{
+		SiftTierSrc piece = {Min(part_size, src->len - off), read_buffer, buf};
+		SiftCurlReq put = {.upload = &piece};
+		char		hex[SIFT_SHA256_HEX];
+		char	   *part_query = psprintf("partNumber=%u&%s", (unsigned) part, query);
+
+		CHECK_FOR_INTERRUPTS();
+		src->read(src->arg, off, piece.len, buf);
+		*crc = sift_tier_crc32c_extend(*crc, buf, piece.len);
+		sift_sha256_update(&digest, buf, piece.len);
+		payload_hash(buf, piece.len, hex);
+		st = s3_request(b, "PUT", key, part_query, 0, 0, hex, &put, err);
+		pfree(part_query);
+		if (st == SIFT_TIER_OK && (put.status / 100 != 2 || put.etag[0] == '\0' ||
+								 strspn(put.etag, "0123456789abcdefABCDEF-") != strlen(put.etag)))
+			st = http_fail(&put, err, "the multipart PUT", key);
+		if (st == SIFT_TIER_OK)
+			appendStringInfo(&parts, "<Part><PartNumber>%u</PartNumber><ETag>\"%s\"</ETag></Part>", (unsigned) part, put.etag);
+	}
+	sift_sha256_final(&digest, sha);
+	if (st == SIFT_TIER_OK)
+		st = multipart_complete(b, key, query, &parts, info, err);
+	if (st == SIFT_TIER_OK)
+		info->len = src->len;
+	else
+	{
+		SiftCurlReq abort = {0};
+		SiftTierErr ignored = {0};
+
+		s3_request(b, "DELETE", key, query, 0, 0, EMPTY_SHA256, &abort, &ignored);
+	}
+	pfree(buf);
+	pfree(parts.data);
+	pfree(query);
+	pfree(encoded);
+	return st;
+}
+
 /* One page of a listing: the keys of it go to fn; *next is the token of the page after it, NULL after the last one */
 static SiftTierStatus
 list_page(S3Be *b, const char *query, const char *prefix, void (*fn) (void *arg, const char *key), void *arg, char **next, SiftTierErr *err)
@@ -417,7 +593,7 @@ s3_close(SiftTierBackend *be)
 	pfree(b);
 }
 
-static const SiftTierBackendOps s3_ops = {s3_put, s3_head, s3_get, s3_del, s3_list, s3_close};
+static const SiftTierBackendOps s3_ops = {s3_put, s3_head, s3_get, s3_del, s3_list, s3_close, s3_multipart, s3_get_batch};
 
 static bool
 set_addressing(S3Be *b, const SiftTierOpen *o, bool r2, SiftTierErr *err)

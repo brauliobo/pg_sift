@@ -1,12 +1,4 @@
-/*
- * col/f2/tier/cache.c - the bounded local cache of the ranges of objects (col/f2/tier/tier.h): a directory of chunk files, each the bytes of one fixed-size piece of an object and a trailer with
- * their CRC32C, named by the content hash of the object and the piece number, so a chunk is valid for every part and every relation that has those bytes. The index is in memory, least recently used
- * last; it is rebuilt from the directory (by modification time) when the cache opens. A chunk that is missing or fails its checksum is fetched again: the cache holds nothing that the object
- * does not. The directory is shared by the backends: a chunk another backend wrote is found by its file and served, and the index is made again from the directory once this backend has
- * fetched a quarter of the budget since it last did, so that the eviction keeps the bytes of the directory, not the ones of this backend, to the budget within a quarter of it per backend (an
- * eviction of a chunk another backend uses is a refetch). One backend at a time makes it, under a lock of the directory it does not wait for: a backend that finds a peer at it, or that holds
- * more than the budget between two, evicts from its own index, so that a miss costs no read of the whole directory and many readers do not list it at once.
- */
+/* Cold chunks are immutable files. A backend verifies peer files before holding them open. */
 #include "core/host.h"
 
 #include <dirent.h>
@@ -25,7 +17,7 @@
 #define CHUNK_MAGIC		0x4B434653U		/* "SFCK" */
 #define MIN_BUCKETS		64
 #define MAX_FIRST_BUCKETS	(UINT32_C(1) << 20)
-#define MAX_RUN_BYTES	(UINT32_C(16) << 20)
+#define CACHE_FDS 8
 
 typedef struct Chunk
 {
@@ -36,6 +28,10 @@ typedef struct Chunk
 	struct Chunk *prev;			/* towards the most recently used */
 	struct Chunk *next;			/* towards the least recently used */
 	struct Chunk *hnext;
+	dev_t		dev;
+	ino_t		ino;
+	struct timespec mtime;
+	bool		verified;
 } Chunk;
 
 typedef struct ChunkTrailer
@@ -43,6 +39,13 @@ typedef struct ChunkTrailer
 	uint32		crc32c;
 	uint32		magic;
 } ChunkTrailer;
+
+typedef struct ChunkFd
+{
+	Chunk	   *chunk;
+	int			fd;
+	uint64		used;
+} ChunkFd;
 
 struct SiftTierCache
 {
@@ -56,7 +59,10 @@ struct SiftTierCache
 	uint32		nbuckets;
 	SiftTierCacheStats st;
 	uint64		store_errors;
-	uint64		unsynced_bytes; /* fetched since the index was last made from the directory */
+	uint64		unsynced_bytes;
+	uint64		fd_clock;
+	ChunkFd		fds[CACHE_FDS];
+	uint8		shard;
 };
 
 static uint32
@@ -106,10 +112,35 @@ lru_push_front(SiftTierCache *c, Chunk *e)
 		c->lru = e;
 }
 
+static uint8
+chunk_shard(const Chunk *e)
+{
+	return hash_of(e->hash_hi, e->hash_lo, e->idx) >> 24;
+}
+
 static void
 chunk_path(const SiftTierCache *c, const Chunk *e, char *out, size_t cap)
 {
-	snprintf(out, cap, "%s/%016llx%016llx-%08x.chk", c->dir, (unsigned long long) e->hash_hi, (unsigned long long) e->hash_lo, e->idx);
+	snprintf(out, cap, "%s/%02x/%016llx%016llx-%08x.chk", c->dir, chunk_shard(e), (unsigned long long) e->hash_hi, (unsigned long long) e->hash_lo, e->idx);
+}
+
+static void
+close_chunk_fd(ChunkFd *slot)
+{
+	if (slot->chunk != NULL)
+	{
+		close(slot->fd);
+		ReleaseExternalFD();
+		*slot = (ChunkFd) {0};
+	}
+}
+
+static void
+close_chunk(SiftTierCache *c, const Chunk *e)
+{
+	for (int i = 0; i < CACHE_FDS; i++)
+		if (c->fds[i].chunk == e)
+			close_chunk_fd(&c->fds[i]);
 }
 
 /* Takes e out of the index and the directory */
@@ -123,6 +154,7 @@ drop(SiftTierCache *c, Chunk *e)
 		pp = &(*pp)->hnext;
 	*pp = e->hnext;
 	lru_unlink(c, e);
+	close_chunk(c, e);
 	chunk_path(c, e, path, sizeof(path));
 	unlink(path);
 	c->st.resident_bytes -= e->bytes + sizeof(ChunkTrailer);
@@ -176,7 +208,7 @@ add(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, uint32 bytes)
 static Chunk *
 adopt_peer(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, uint32 bytes)
 {
-	Chunk		probe = {hi, lo, idx, bytes, NULL, NULL, NULL};
+	Chunk		probe = {.hash_hi = hi, .hash_lo = lo, .idx = idx, .bytes = bytes};
 	char		path[600];
 	struct stat st;
 
@@ -231,14 +263,16 @@ found_cmp(const void *a, const void *b)
 
 /* The chunk files of the directory d, oldest first; the temporary files of backends that are gone are removed */
 static void
-adopt_directory(SiftTierCache *c, DIR *d)
+adopt_shard(SiftTierCache *c, uint8 shard, Found **f, int *nf, int *cap)
 {
 	struct dirent *de;
-	Found	   *f = NULL;
-	int			nf = 0,
-				cap = 0;
+	char		dir[sizeof(c->dir) + 4];
+	DIR		   *d;
 
-	while ((de = ReadDir(d, c->dir)) != NULL)
+	snprintf(dir, sizeof(dir), "%s/%02x", c->dir, shard);
+	if ((d = AllocateDir(dir)) == NULL)
+		return;
+	while ((de = ReadDir(d, dir)) != NULL)
 	{
 		char		path[600];
 		struct stat st;
@@ -248,7 +282,7 @@ adopt_directory(SiftTierCache *c, DIR *d)
 		int			len = 0;
 
 		CHECK_FOR_INTERRUPTS();
-		snprintf(path, sizeof(path), "%s/%s", c->dir, de->d_name);
+		snprintf(path, sizeof(path), "%s/%s", dir, de->d_name);
 		if (strstr(de->d_name, ".tmp.") != NULL)
 		{
 			if (tmp_file_is_dead(de->d_name))
@@ -259,19 +293,57 @@ adopt_directory(SiftTierCache *c, DIR *d)
 		{
 			struct timespec mtime = sift_stat_mtime(&st);
 
-			if (nf == cap)
+			if (find(c, hi, lo, idx) != NULL)
+				continue;
+			if (*nf == *cap)
 			{
-				cap = cap ? cap * 2 : 256;
-				f = f ? repalloc(f, cap * sizeof(Found)) : palloc(cap * sizeof(Found));
+				*cap = *cap ? *cap * 2 : 256;
+				*f = *f ? repalloc(*f, *cap * sizeof(Found)) : palloc(*cap * sizeof(Found));
 			}
-			f[nf++] = (Found) {hi, lo, idx, st.st_size - sizeof(ChunkTrailer), (int64) mtime.tv_sec * 1000000000 + mtime.tv_nsec};
+			(*f)[(*nf)++] = (Found) {hi, lo, idx, st.st_size - sizeof(ChunkTrailer), (int64) mtime.tv_sec * 1000000000 + mtime.tv_nsec};
 		}
 	}
 	FreeDir(d);
+}
+
+static void
+adopt_shards(SiftTierCache *c, DIR *root, bool initial)
+{
+	Found	   *f = NULL;
+	int			nf = 0,
+				cap = 0;
+
+	if (initial)
+	{
+		struct dirent *de;
+
+		while ((de = ReadDir(root, c->dir)) != NULL)
+		{
+			CHECK_FOR_INTERRUPTS();
+			if (strlen(de->d_name) == 2 && strspn(de->d_name, "0123456789abcdef") == 2)
+				adopt_shard(c, strtoul(de->d_name, NULL, 16), &f, &nf, &cap);
+		}
+	}
+	else
+		adopt_shard(c, c->shard++, &f, &nf, &cap);
 	if (nf > 0)
 		qsort(f, nf, sizeof(Found), found_cmp);
-	for (int i = 0; i < nf; i++)
-		add(c, f[i].hi, f[i].lo, f[i].idx, f[i].bytes);
+	for (int i = nf; i > 0; i--)
+	{
+		Found	   *entry = &f[i - 1];
+		Chunk	   *e = add(c, entry->hi, entry->lo, entry->idx, entry->bytes);
+
+		if (c->lru != e)
+		{
+			lru_unlink(c, e);
+			e->prev = c->lru;
+			if (c->lru != NULL)
+				c->lru->next = e;
+			else
+				c->mru = e;
+			c->lru = e;
+		}
+	}
 	if (f != NULL)
 		pfree(f);
 	evict_to_budget(c);
@@ -285,6 +357,7 @@ forget_index(SiftTierCache *c)
 		Chunk	   *e = c->mru;
 
 		lru_unlink(c, e);
+		close_chunk(c, e);
 		pfree(e);
 	}
 	memset(c->buckets, 0, c->nbuckets * sizeof(Chunk *));
@@ -292,32 +365,27 @@ forget_index(SiftTierCache *c)
 	c->st.resident_chunks = 0;
 }
 
-/*
- * The index as the directory is now, within the budget; while a peer makes its own (the lock goes with the descriptor of the directory), or when the directory cannot be opened (gone, or out
- * of descriptors), this one evicts from the index it has
- */
 static void
-sync_directory(SiftTierCache *c)
+sync_directory(SiftTierCache *c, bool initial)
 {
-	DIR		   *d = AllocateDir(c->dir);
+	DIR		   *root = AllocateDir(c->dir);
 
-	if (d == NULL || flock(dirfd(d), LOCK_EX | LOCK_NB) != 0)
+	if (root != NULL && flock(dirfd(root), LOCK_EX | LOCK_NB) == 0)
 	{
-		FreeDir(d);
-		evict_to_budget(c);
-		return;
+		adopt_shards(c, root, initial);
+		c->unsynced_bytes = 0;
 	}
-	forget_index(c);
-	adopt_directory(c, d);
-	c->unsynced_bytes = 0;
+	if (root != NULL)
+		FreeDir(root);
+	evict_to_budget(c);
 }
 
 static void
 fetched(SiftTierCache *c, uint64 bytes)
 {
 	c->unsynced_bytes += bytes;
-	if (c->unsynced_bytes >= c->budget / 4)
-		sync_directory(c);
+	if (c->unsynced_bytes >= Max((uint64) c->chunk_bytes, c->budget / 4))
+		sync_directory(c, false);
 	else
 		evict_to_budget(c);
 }
@@ -328,7 +396,7 @@ sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, S
 	SiftTierCache *c;
 	char		probe[sizeof(c->dir) + 2];
 
-	if (chunk_bytes < 4096 || chunk_bytes % 4096 != 0 || chunk_bytes > MAX_RUN_BYTES || budget_bytes < chunk_bytes || strlen(dir) >= sizeof(c->dir) - 1)
+	if (chunk_bytes < 4096 || chunk_bytes % 4096 != 0 || chunk_bytes > SIFT_TIER_MAX_RUN_BYTES || budget_bytes < chunk_bytes || strlen(dir) >= sizeof(c->dir) - 1)
 	{
 		sift_tier_fail(err, SIFT_TIER_E_ARG, "the cache needs a chunk of a multiple of 4096 bytes up to 16 MiB, a budget of at least one chunk and a directory name that fits");
 		return NULL;
@@ -354,7 +422,7 @@ sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, S
 			}
 			*p = '/';
 		}
-	sync_directory(c);
+	sync_directory(c, true);
 	return c;
 }
 
@@ -372,35 +440,74 @@ sift_tier_cache_stats(const SiftTierCache *c)
 	return &c->st;
 }
 
-/* The slice [from, from + n) of the chunk, from its file, when the file is there and whole */
-static bool
-serve_hit(SiftTierCache *c, Chunk *e, uint32 from, uint32 n, char *dst, char *scratch)
+static ChunkFd *
+chunk_fd(SiftTierCache *c, Chunk *e, char **scratch)
 {
+	ChunkFd    *oldest = &c->fds[0];
 	char		path[600];
+	struct stat st;
 	ChunkTrailer t;
 	int			fd;
-	bool		ok;
 
+	for (int i = 0; i < CACHE_FDS; i++)
+	{
+		ChunkFd    *slot = &c->fds[i];
+
+		if (slot->chunk == e)
+			return slot;
+		if (slot->used < oldest->used)
+			oldest = slot;
+	}
+	close_chunk_fd(oldest);
 	chunk_path(c, e, path, sizeof(path));
-	fd = open(path, O_RDONLY);
+	if (!AcquireExternalFD())
+		return NULL;
+	fd = open(path, O_RDONLY | O_CLOEXEC);
 	if (fd < 0)
+	{
+		ReleaseExternalFD();
+		return NULL;
+	}
+	*oldest = (ChunkFd) {e, fd, ++c->fd_clock};
+	if (fstat(fd, &st) != 0 || st.st_size != (off_t) (e->bytes + sizeof(t)))
+		return NULL;
+	if (!e->verified || e->dev != st.st_dev || e->ino != st.st_ino)
+	{
+		if (*scratch == NULL)
+			*scratch = palloc(c->chunk_bytes);
+		if (pread(fd, *scratch, e->bytes, 0) != (ssize_t) e->bytes ||
+			pread(fd, &t, sizeof(t), e->bytes) != sizeof(t) || t.magic != CHUNK_MAGIC ||
+			t.crc32c != sift_tier_crc32c_extend(0, *scratch, e->bytes))
+			return NULL;
+		e->verified = true;
+		e->dev = st.st_dev;
+		e->ino = st.st_ino;
+	}
+	e->mtime = sift_stat_mtime(&st);
+	return oldest;
+}
+
+static bool
+serve_hit(SiftTierCache *c, Chunk *e, uint32 from, uint32 n, char *dst, char **scratch)
+{
+	ChunkFd    *slot = chunk_fd(c, e, scratch);
+	time_t		now;
+
+	if (slot == NULL || pread(slot->fd, dst, n, from) != n)
 		return false;
-	ok = pread(fd, scratch, e->bytes, 0) == (ssize_t) e->bytes && pread(fd, &t, sizeof(t), e->bytes) == (ssize_t) sizeof(t) && t.magic == CHUNK_MAGIC &&
-		t.crc32c == sift_tier_crc32c_extend(0, scratch, e->bytes);
-	close(fd);
-	if (!ok)
-		return false;
-	memcpy(dst, scratch + from, n);
+	slot->used = ++c->fd_clock;
 	lru_unlink(c, e);
 	lru_push_front(c, e);
-	(void) utimensat(AT_FDCWD, path, NULL, 0);
+	now = time(NULL);
+	if (now - e->mtime.tv_sec > 60 && futimens(slot->fd, NULL) == 0)
+		e->mtime.tv_sec = now;
 	c->st.hits++;
 	return true;
 }
 
 /* The chunk written to tmp and renamed to path; false with errno set when the file system refused */
 static bool
-write_chunk_file(const char *tmp, const char *path, const char *payload, uint32 bytes, const ChunkTrailer *t)
+write_chunk_file(const char *tmp, const char *path, const char *payload, uint32 bytes, const ChunkTrailer *t, struct stat *st)
 {
 	int			fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0600);
 	bool		ok;
@@ -408,7 +515,7 @@ write_chunk_file(const char *tmp, const char *path, const char *payload, uint32 
 
 	if (fd < 0)
 		return false;
-	ok = write(fd, payload, bytes) == (ssize_t) bytes && write(fd, t, sizeof(*t)) == (ssize_t) sizeof(*t);
+	ok = write(fd, payload, bytes) == (ssize_t) bytes && write(fd, t, sizeof(*t)) == (ssize_t) sizeof(*t) && fstat(fd, st) == 0;
 	saved = errno;
 	close(fd);
 	if (ok && rename(tmp, path) != 0)
@@ -425,28 +532,39 @@ write_chunk_file(const char *tmp, const char *path, const char *payload, uint32 
 static void
 store_chunk(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, const char *payload, uint32 bytes)
 {
-	Chunk		probe = {hi, lo, idx, bytes, NULL, NULL, NULL};
-	char		path[600],
+	Chunk		probe = {.hash_hi = hi, .hash_lo = lo, .idx = idx, .bytes = bytes};
+	char		dir[sizeof(c->dir) + 4],
+				path[600],
 				tmp[700];
+	struct stat st;
+	Chunk	   *e;
 	ChunkTrailer t = {sift_tier_crc32c_extend(0, payload, bytes), CHUNK_MAGIC};
 	static uint32 serial;
 	bool		ok;
 
+	snprintf(dir, sizeof(dir), "%s/%02x", c->dir, chunk_shard(&probe));
+	if (mkdir(dir, 0700) != 0 && errno != EEXIST)
+	{
+		c->store_errors++;
+		return;
+	}
 	chunk_path(c, &probe, path, sizeof(path));
 	snprintf(tmp, sizeof(tmp), "%s.tmp.%d.%u", path, (int) getpid(), serial++);
-	ok = write_chunk_file(tmp, path, payload, bytes, &t);
+	ok = write_chunk_file(tmp, path, payload, bytes, &t, &st);
 	if (!ok && (errno == ENOSPC || errno == EDQUOT))
 	{
 		evict_down_to(c, c->st.resident_bytes / 2);
-		ok = write_chunk_file(tmp, path, payload, bytes, &t);
+		ok = write_chunk_file(tmp, path, payload, bytes, &t, &st);
 	}
 	if (!ok)
 	{
 		c->store_errors++;
 		return;
 	}
-	if (find(c, hi, lo, idx) == NULL)
-		add(c, hi, lo, idx, bytes);
+	e = add(c, hi, lo, idx, bytes);
+	e->verified = true;
+	e->dev = st.st_dev;
+	e->ino = st.st_ino;
 }
 
 static uint32
@@ -494,7 +612,7 @@ sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, con
 				lo = ref->obj_hash[1];
 	uint32		first,
 				last;
-	char	   *scratch,
+	char	   *scratch = NULL,
 			   *out = dst;
 	char	   *run = NULL;
 	SiftTierStatus st = SIFT_TIER_OK;
@@ -505,7 +623,6 @@ sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, con
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "the range [%llu, +%llu) is outside the object of %llu bytes", (unsigned long long) off, (unsigned long long) len, (unsigned long long) ref->byte_len);
 	first = off / c->chunk_bytes;
 	last = (off + len - 1) / c->chunk_bytes;
-	scratch = palloc(c->chunk_bytes);
 	for (uint32 i = first; i <= last && st == SIFT_TIER_OK;)
 	{
 		Chunk	   *e;
@@ -521,7 +638,7 @@ sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, con
 						a = Max(off, start),
 						z = Min(off + len, start + e->bytes);
 
-			if (serve_hit(c, e, a - start, z - a, out + (a - off), scratch))
+			if (serve_hit(c, e, a - start, z - a, out + (a - off), &scratch))
 			{
 				i++;
 				continue;
@@ -529,7 +646,7 @@ sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, con
 			drop(c, e);
 		}
 		end = i;
-		while (end < last && lookup(c, ref, end + 1) == NULL && (uint64) (end + 1 - i + 1) * c->chunk_bytes <= MAX_RUN_BYTES)
+		while (end < last && lookup(c, ref, end + 1) == NULL && (uint64) (end + 1 - i + 1) * c->chunk_bytes <= SIFT_TIER_MAX_RUN_BYTES)
 			end++;
 		run_from = (uint64) i * c->chunk_bytes;
 		run_bytes = (uint64) (end - i) * c->chunk_bytes + chunk_bytes_of(c, ref, end);
@@ -550,8 +667,57 @@ sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, con
 		fetched(c, run_bytes);
 		i = end + 1;
 	}
-	pfree(scratch);
+	if (scratch != NULL)
+		pfree(scratch);
 	if (run)
 		pfree(run);
+	return st;
+}
+
+SiftTierStatus
+sift_tier_cache_prime(SiftTierCache *c, SiftTierBackend *be, const char *const *keys, const SiftTierPartRef *refs, int n, SiftTierErr *err)
+{
+	SiftTierRangeGet gets[SIFT_TIER_FETCH_BATCH];
+	int			where[SIFT_TIER_FETCH_BATCH];
+	int			count = 0;
+	uint64		bytes = 0;
+	SiftTierStatus st = SIFT_TIER_OK;
+
+	Assert(n <= lengthof(gets));
+	if (be->ops->get_batch == NULL)
+		return st;
+	for (int i = 0; i < n; i++)
+		if (lookup(c, &refs[i], 0) == NULL)
+		{
+			uint32		len = chunk_bytes_of(c, &refs[i], 0);
+
+			Assert(count < lengthof(gets));
+			where[count] = i;
+			gets[count++] = (SiftTierRangeGet) {keys[i], 0, len, palloc(len)};
+			bytes += len;
+		}
+	if (bytes + count * sizeof(ChunkTrailer) > c->budget)
+	{
+		for (int i = 0; i < count; i++)
+			pfree(gets[i].dst);
+		return SIFT_TIER_OK;
+	}
+	if (count > 0)
+		st = count == 1 ? be->ops->get(be, gets[0].key, 0, gets[0].len, gets[0].dst, err) : be->ops->get_batch(be, gets, count, err);
+	for (int i = 0; i < count; i++)
+	{
+		const SiftTierPartRef *ref = &refs[where[i]];
+
+		if (st == SIFT_TIER_OK)
+			store_chunk(c, ref->obj_hash[0], ref->obj_hash[1], 0, gets[i].dst, gets[i].len);
+		pfree(gets[i].dst);
+	}
+	if (st == SIFT_TIER_OK && count > 0)
+	{
+		c->st.misses += count;
+		c->st.fetches += count;
+		c->st.fetched_bytes += bytes;
+		fetched(c, bytes);
+	}
 	return st;
 }

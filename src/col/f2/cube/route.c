@@ -270,17 +270,16 @@ view_homes(const RouteView *v, uint32 at, int64 *homes, uint32 max)
 	return cnt;
 }
 
-SiftEntRouteKind
-sift_scope_ent_route(const SiftScopeMeta *m, int64 entity_id, int64 *homes, uint32 max, uint32 *nhomes)
+uint32
+sift_ent_route_lookup(const SiftScopeSection *section, int64 entity_id, int64 *homes, uint32 max)
 {
 	RouteView	v;
 	uint32		lo = 0,
 				hi,
 				f;
 
-	*nhomes = 0;
-	if (!view_open(&m->ent_route, &v) || v.h.nentities == 0)
-		return SIFT_ROUTE_NONE;
+	if (!view_open(section, &v) || v.h.nentities == 0)
+		return 0;
 	hi = v.h.nfences;
 	while (lo < hi)
 	{
@@ -292,7 +291,7 @@ sift_scope_ent_route(const SiftScopeMeta *m, int64 entity_id, int64 *homes, uint
 			hi = mid;
 	}
 	if (lo == 0)
-		return SIFT_ROUTE_NONE;
+		return 0;
 	f = lo - 1;
 	lo = f * SIFT_ENT_ROUTE_FENCE;
 	hi = Min(v.h.nentities, lo + SIFT_ENT_ROUTE_FENCE);
@@ -302,16 +301,82 @@ sift_scope_ent_route(const SiftScopeMeta *m, int64 entity_id, int64 *homes, uint
 		int64		id = get_i64(v.s, v.ids, mid);
 
 		if (id == entity_id)
-		{
-			*nhomes = view_homes(&v, mid, homes, max);
-			return *nhomes > 1 ? SIFT_ROUTE_SPILL : SIFT_ROUTE_PURE;
-		}
+			return view_homes(&v, mid, homes, max);
 		if (id < entity_id)
 			lo = mid + 1;
 		else
 			hi = mid;
 	}
-	return SIFT_ROUTE_NONE;
+	return 0;
+}
+
+SiftEntRouteKind
+sift_scope_ent_route(const SiftScopeMeta *m, int64 entity_id, int64 *homes, uint32 max, uint32 *nhomes)
+{
+	*nhomes = sift_ent_route_lookup(&m->ent_route, entity_id, homes, max);
+	return *nhomes == 0 ? SIFT_ROUTE_NONE : *nhomes == 1 ? SIFT_ROUTE_PURE : SIFT_ROUTE_SPILL;
+}
+
+static uint32
+pair_keys(const SiftScopePairMap *pm, uint32 member)
+{
+	uint32		start = pm->offsets[member];
+	uint32		end = pm->offsets[member + 1];
+	uint32		n = 1;
+
+	for (uint32 i = start + 1; i < end; i++)
+		n += pm->key_ordinals[i] != pm->key_ordinals[i - 1];
+	return n;
+}
+
+void
+sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm, uint64 gen)
+{
+	SiftEntRouteHeader h = {.magic = SIFT_ENT_ROUTE_MAGIC, .version = SIFT_ENT_ROUTE_VER, .nentities = pm->nmembers,
+		.nhome_keys = pm->nkeys, .max_part_gen = gen};
+	uint64		words = 0;
+	uint32		overflow = 0;
+
+	h.nfences = (h.nentities + SIFT_ENT_ROUTE_FENCE - 1) / SIFT_ENT_ROUTE_FENCE;
+	for (uint32 m = 0; m < pm->nmembers; m++)
+	{
+		uint32		n = pair_keys(pm, m);
+
+		if (n > 1)
+			words += (uint64) n + 1;
+	}
+	SIFT_INVARIANT(h.nhome_keys < SIFT_ENT_ROUTE_MULTI && words < SIFT_ENT_ROUTE_MULTI, "scope route: more pairs than a reference names");
+	h.noverflow = words;
+	sift_scope_write(out, &h, sizeof(h));
+	sift_scope_write(out, pm->scope_keys, (uint64) pm->nkeys * sizeof(int64));
+	for (uint32 m = 0; m < pm->nmembers; m += SIFT_ENT_ROUTE_FENCE)
+		sift_scope_write(out, &pm->member_ids[m], sizeof(int64));
+	sift_scope_write(out, pm->member_ids, (uint64) pm->nmembers * sizeof(int64));
+	for (uint32 m = 0; m < pm->nmembers; m++)
+	{
+		uint32		n = pair_keys(pm, m);
+		uint32		ref = n == 1 ? pm->key_ordinals[pm->offsets[m]] : overflow | SIFT_ENT_ROUTE_MULTI;
+
+		sift_scope_write(out, &ref, sizeof(ref));
+		if (n > 1)
+			overflow += n + 1;
+	}
+	sift_scope_write_pad(out);
+	for (uint32 m = 0; m < pm->nmembers; m++)
+	{
+		uint32		n = pair_keys(pm, m);
+
+		if (n > 1)
+		{
+			uint32		start = pm->offsets[m];
+
+			sift_scope_write(out, &n, sizeof(n));
+			for (uint32 i = start; i < pm->offsets[m + 1]; i++)
+				if (i == start || pm->key_ordinals[i] != pm->key_ordinals[i - 1])
+					sift_scope_write(out, &pm->key_ordinals[i], sizeof(uint32));
+		}
+	}
+	sift_scope_write_pad(out);
 }
 
 bool
@@ -329,25 +394,54 @@ sift_scope_ent_route_gen(const SiftScopeMeta *m, uint64 *max_part_gen)
 static void
 view_expand(const RouteView *v, SiftEntHome **out, uint32 *n, uint32 *cap)
 {
-	for (uint32 i = 0; i < v->h.nentities; i++)
-	{
-		int64		homes[16],
-				   *hp = homes;
-		uint32		cnt = view_homes(v, i, homes, 0);
+	int64		ids[SIFT_ENT_ROUTE_FENCE];
+	uint32		refs[SIFT_ENT_ROUTE_FENCE];
+	char	   *keys_owned,
+			   *over_owned;
+	const char *keys = sift_scope_bytes_view(v->s, v->keys, (uint64) v->h.nhome_keys * sizeof(int64), &keys_owned);
+	const char *over = sift_scope_bytes_view(v->s, v->over, (uint64) v->h.noverflow * sizeof(uint32), &over_owned);
 
-		if (cnt > lengthof(homes))
-			hp = palloc(sizeof(int64) * cnt);
-		(void) view_homes(v, i, hp, cnt);
-		if (*n + cnt > *cap)
+	for (uint32 base = 0; base < v->h.nentities;)
+	{
+		uint32		count = Min(lengthof(ids), v->h.nentities - base);
+
+		sift_scope_bytes_read(v->s, v->ids + (uint64) base * sizeof(*ids), count * sizeof(*ids), ids);
+		sift_scope_bytes_read(v->s, v->refs + (uint64) base * sizeof(*refs), count * sizeof(*refs), refs);
+		for (uint32 i = 0; i < count; i++)
 		{
-			*cap = Max(*cap * 2, *n + cnt);
-			*out = *out == NULL ? palloc(sizeof(SiftEntHome) * *cap) : repalloc(*out, sizeof(SiftEntHome) * *cap);
+			uint32		ref = refs[i];
+			uint32		cnt = 1, off = 0;
+
+			if (ref & SIFT_ENT_ROUTE_MULTI)
+			{
+				off = ref & ~SIFT_ENT_ROUTE_MULTI;
+				SIFT_INVARIANT(off < v->h.noverflow, "scope route: a reference outside the overflow pool");
+				memcpy(&cnt, over + (uint64) off++ * sizeof(cnt), sizeof(cnt));
+				SIFT_INVARIANT(cnt > 1 && (uint64) off + cnt <= v->h.noverflow, "scope route: an overflow record that does not fit the pool");
+			}
+			if (*n + cnt > *cap)
+			{
+				*cap = Max(*cap * 2, *n + cnt);
+				*out = *out == NULL ? palloc(sizeof(SiftEntHome) * *cap) : repalloc(*out, sizeof(SiftEntHome) * *cap);
+			}
+			for (uint32 q = 0; q < cnt; q++)
+			{
+				uint32		key = ref;
+				int64		home;
+
+				if (ref & SIFT_ENT_ROUTE_MULTI)
+					memcpy(&key, over + (uint64) (off + q) * sizeof(key), sizeof(key));
+				SIFT_INVARIANT(key < v->h.nhome_keys, "scope route: a home that is not among the keys");
+				memcpy(&home, keys + (uint64) key * sizeof(home), sizeof(home));
+				(*out)[(*n)++] = (SiftEntHome) {ids[i], home};
+			}
 		}
-		for (uint32 q = 0; q < cnt; q++)
-			(*out)[(*n)++] = (SiftEntHome) {get_i64(v->s, v->ids, i), hp[q]};
-		if (hp != homes)
-			pfree(hp);
+		base += count;
 	}
+	if (keys_owned != NULL)
+		pfree(keys_owned);
+	if (over_owned != NULL)
+		pfree(over_owned);
 }
 
 void

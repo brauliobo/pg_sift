@@ -163,10 +163,10 @@ typedef struct SiftEmit
 	uint64		l0_pool_len;
 	const SiftScopeL0SliceEntry *l0_entries;
 	uint32		l0_nentries;
-	const char *dict;			/* SEC_SCOPE_DICT body */
-	uint64		dict_len;
+	SiftScopeSection dict;
 	const char *route;			/* SEC_SCOPE_ENT_ROUTE body: none when route_len is 0 */
 	uint64		route_len;
+	const SiftScopePairMap *pairs;
 } SiftEmit;
 
 /* What a build of a clustered scope keeps of the entity runs: those of the granule in hand, and (clustered by primary key) the homes of every entity so far */
@@ -198,6 +198,8 @@ extern uint32 sift_homes_fit(const SiftHomeSet *s, SiftScopePairMap *pm, uint32 
 /* The entity route: the homes of every entity, as the section body; the pairs are sorted in place and repeated pairs count once */
 extern void sift_ent_route_write(StringInfo out, SiftEntHome *homes, uint32 n, uint64 max_part_gen);
 /* The section is what its header says it is (sizes, fences); false for anything else */
+extern uint32 sift_ent_route_lookup(const SiftScopeSection *section, int64 entity, int64 *homes, uint32 cap);
+extern void sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm, uint64 gen);
 extern bool sift_ent_route_check(const SiftScopeSection *s);
 /* The route of an object of earlier parts and the route of the parts added since: the homes of both for every entity, up to max_part_gen */
 extern void sift_ent_route_merge(const SiftScopeSection *a, const SiftScopeSection *b, uint64 max_part_gen, StringInfo out);
@@ -229,6 +231,7 @@ typedef struct SiftRefreshJob
 	const SiftScopeMeta *old;
 	SiftScopeBuildSpec spec;
 	SiftScopePairMap *sub;		/* the pairs of the keys of plans that have any */
+	const SiftScopePairMap *pairs;
 	SiftKeyPlan *plans;			/* ascending by key */
 	uint32		nplans;
 	SiftScopePartMapEntry *parts;	/* the part map of the result: retired parts have part_gen 0, new parts follow */
@@ -270,12 +273,12 @@ extern void sift_bloom_add(char *bits, uint32 nblocks, int64 member);
 extern bool sift_bloom_has(const char *bits, uint32 len, int64 member);
 
 /* Writes a level-2 block into blk (the cubes of the key, then the month directory) and sets the offsets of root; the block is its own run of bytes, offsets from its start */
-extern uint32 sift_scope_topk_write(StringInfo out, uint64 start, SiftKeyRec *recs, uint32 nrecs, uint32 nrings, bool wide);
-extern bool sift_scope_topk_open_blocks(SiftScopeMeta *m);
+extern uint32 sift_scope_topk_write(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs, uint32 nrings, bool wide);
+extern bool sift_scope_topk_open_blocks(SiftScopeMeta *m, bool wide);
 extern void sift_scope_topk_read_blocks(void *arg, uint64 off, uint64 len, void *dst);
 extern bool sift_scope_months_cover(const SiftScopeMonthTable *months, uint64 rows);
 extern void sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months);
-extern void sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs);
+extern void sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs);
 extern uint32 sift_block_end(const SiftScopeL1Node *n);
 
 /* The canonical dictionary of a build: text -> code, in the order of first use */

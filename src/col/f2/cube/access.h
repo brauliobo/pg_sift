@@ -6,6 +6,7 @@
 /* SEC_SCOPE_TOPK: legacy LZ4 has a uint32 raw length, while the blocks end with a fence per key block and a final end fence. */
 #define SIFT_SEC_LZ4				(1U << 0)
 #define SIFT_SEC_TOPK_BLOCKS		(1U << 1)
+#define SIFT_SEC_TOPK_BLOCKS64	(1U << 2)
 #define SIFT_SCOPE_TOPK_LZ4_MIN_PCT	10
 
 typedef struct SiftScopeTopKBlock
@@ -13,6 +14,42 @@ typedef struct SiftScopeTopKBlock
 	uint32		raw_off;
 	uint32		stored_off;
 } SiftScopeTopKBlock;
+
+typedef struct SiftScopeTopKBlock64
+{
+	uint64		raw_off;
+	uint64		stored_off;
+} SiftScopeTopKBlock64;
+
+typedef struct SiftScopeWrite
+{
+	void		(*append) (void *arg, const void *bytes, uint64 n);
+	void	   *arg;
+	uint64		len;
+	void		(*read) (void *arg, uint64 off, uint64 n, void *dst);
+} SiftScopeWrite;
+
+static inline void
+sift_scope_write(SiftScopeWrite *out, const void *bytes, uint64 n)
+{
+	if (n != 0)
+		out->append(out->arg, bytes, n);
+	out->len += n;
+}
+
+static inline void
+sift_scope_write_pad(SiftScopeWrite *out)
+{
+	const uint64 zero = 0;
+
+	sift_scope_write(out, &zero, (8 - (out->len & 7)) & 7);
+}
+
+static inline uint64
+sift_scope_ring_offset(const SiftScopeL2Root *root)
+{
+	return ((uint64) root->reserved0 << 32) | root->topk_off;
+}
 
 static inline bool
 sift_scope_inner_lz4(void)

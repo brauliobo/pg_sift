@@ -128,7 +128,7 @@ sift_scope_topk_get_ring(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint3
 	if (!sift_scope_ring_present(m, r, ring))
 		return 0;
 	n = Min(sift_ring_count(r, ring), SIFT_SCOPE_TOPK_CAP);
-	at = (uint64) r->topk_off + sift_ring_start(r, ring, wide);
+	at = sift_scope_ring_offset(r) + sift_ring_start(r, ring, wide);
 	if (at + (uint64) n * esize > m->topk.len)
 		return 0;
 	if (m->topk.p != NULL)
@@ -379,35 +379,46 @@ static uint32
 bucket_granules(const SiftScopeSection *s, uint64 base, const SiftScopeMonthMapHeader *h, const SiftScopeMonthBucket *b, uint32 *out, uint32 max)
 {
 	uint32		n = 0;
+	char	   *owned;
+	uint64		off = base + b->data_off;
 
 	if (b->flags & SIFT_MMAP_BITSET)
 	{
 		uint32		nbytes = (h->ngranules + 7) / 8;
+		const char *data = sift_scope_bytes_view(s, off, nbytes, &owned);
 
-		for (uint32 w = 0; (Size) w * 8 < nbytes && n < max; w++)
+		for (uint32 pos = 0; pos < nbytes && n < max; pos += 8)
 		{
 			uint64		word = 0;
 
-			sift_scope_bytes_read(s, base + b->data_off + (Size) w * 8, Min(8, nbytes - (Size) w * 8), &word);
+			memcpy(&word, data + pos, Min(8, nbytes - pos));
 #ifdef WORDS_BIGENDIAN
 			word = pg_bswap64(word);
 #endif
 			for (; word != 0 && n < max; word &= word - 1)
-				out[n++] = w * 64 + (uint32) __builtin_ctzll(word);
+				out[n++] = pos * 8 + (uint32) __builtin_ctzll(word);
 		}
+		if (owned != NULL)
+			pfree(owned);
 		return n;
 	}
+	n = Min(b->count, max);
 	if (b->flags & SIFT_MMAP_LIST16)
-		for (uint32 j = 0; j < b->count && n < max; j++)
+	{
+		const char *data = sift_scope_bytes_view(s, off, n * sizeof(uint16), &owned);
+
+		for (uint32 j = 0; j < n; j++)
 		{
 			uint16		v;
 
-			sift_scope_bytes_read(s, base + b->data_off + j * 2, 2, &v);
-			out[n++] = v;
+			memcpy(&v, data + j * sizeof(v), sizeof(v));
+			out[j] = v;
 		}
+		if (owned != NULL)
+			pfree(owned);
+	}
 	else
-		for (uint32 j = 0; j < b->count && n < max; j++)
-			sift_scope_bytes_read(s, base + b->data_off + j * 4, 4, &out[n++]);
+		sift_scope_bytes_read(s, off, n * sizeof(uint32), out);
 	return n;
 }
 

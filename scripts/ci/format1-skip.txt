@@ -261,3 +261,6 @@ tap-shell-bm25/vacuum_bounds tap-shell-bm25/wbuf_stage_wal tap-shell-bm25/write_
 installcheck-agg/preagg/distinct_date installcheck-col/dict/shared_stale installcheck-col/index/relcache_options
 installcheck-col/option_names_bytes installcheck-col/track/partitions_adversarial installcheck-table/f2/fetch_dv
 installcheck-table/f2/truncate_savepoint_dml installcheck-table/rewrite_ddl_staged_rows
+
+# The two-hop scaling fixture exceeds the Format 1 scope multiplicity limit.
+installcheck-col/scope/twohop/scaling

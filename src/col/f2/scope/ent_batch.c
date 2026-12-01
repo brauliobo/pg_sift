@@ -127,6 +127,59 @@ fold_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftF2Rel *f, const Sif
 }
 
 void
+sift_f2s_member_mask(void *arg, const int64 *members, uint32 n, uint32 first, uint32 ng, bool *keep)
+{
+	SiftF2ScopeParts *p = arg;
+	uint32		local;
+	SiftF2ScopeSlot *s = sift_f2s_slot_of(p, first, &local);
+	SiftF2Mem  *mem = p->sc->mem;
+	int			leaf = sift_f2s_slot_phys(p, s, p->sc->member_leaf);
+	const SiftColDef *def = &p->store->schema->cols[p->sc->member_leaf];
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope member filter");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	SiftPart   *part = sift_f2s_slot_part(p, s);
+	const SiftPartDict *dict = leaf >= 0 ? sift_part_dict_load(p->rel, part, leaf, SIFT_DICT_KIND_STR) : NULL;
+	SiftSkipReader *skip = leaf >= 0 ? sift_skip_open(p->rel, part) : NULL;
+
+	Assert(local == 0);
+	if (leaf < 0)
+	{
+		memset(keep, true, ng);
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(cx);
+		return;
+	}
+	sift_f2s_mem_hold(mem);
+	MemoryContext batch = sift_mem_allocset_create(cx, "sift scope filter batch");
+	for (uint32 at = 0; at < n;)
+	{
+		SiftColValue values[BATCH_MAX] = {0};
+		SiftColPred pred = {.col = leaf,.op = SIFT_COLOP_IN,.nvals = Min(n - at, BATCH_MAX),.vals = values};
+		SiftPredSet ps = {.cx = batch};
+		const SiftDictPredCache *dc;
+		SiftSkipQuery *query;
+
+		MemoryContextSwitchTo(batch);
+		for (uint32 i = 0; i < pred.nvals; i++)
+			values[i].v.s = sift_f2s_mem_bytes(mem, members[at + i], &values[i].len);
+		dc = dict != NULL ? sift_dict_pred_prepare(&pred, dict->n, dict->off, dict->bytes) : NULL;
+		if (dc == NULL || dc->n_matches != 0)
+		{
+			query = sift_skip_query(skip, def, &pred, dc, &ps);
+			for (uint32 g = 0; g < ng; g++)
+				if (!keep[g])
+					keep[g] = query == NULL || sift_skip_probe(p->rel, part, skip, query, g, false) != SIFT_SKIP_PRUNE;
+		}
+		at += pred.nvals;
+		MemoryContextSwitchTo(cx);
+		MemoryContextReset(batch);
+	}
+	sift_f2s_mem_release(mem);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+}
+
+void
 sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *has)
 {
 	SiftF2ScopeParts *p = arg;

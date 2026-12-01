@@ -6,15 +6,24 @@
 #include "core/damage.h"
 #include "core/memtrack.h"
 
+#define TOPK_CACHE_SLOTS 8
+
+typedef struct TopKCache
+{
+	uint32		block;
+	uint64		used;
+	char	   *raw;
+	Size		cap;
+} TopKCache;
+
 typedef struct TopKBlocks
 {
 	SiftScopeSection disk;
 	MemoryContext cx;
 	uint32		count;
-	uint32		cached;
-	SiftScopeTopKBlock  *fences;
-	char	   *raw;
-	Size		cap;
+	uint64		clock;
+	SiftScopeTopKBlock64 *fences;
+	TopKCache	cache[TOPK_CACHE_SLOTS];
 } TopKBlocks;
 
 static void
@@ -62,77 +71,108 @@ pack_block(StringInfo out, uint64 start, bool legacy)
 }
 
 static void
-write_block(StringInfo out, uint32 raw_off, SiftKeyRec *recs, uint32 n, uint32 nrings, bool wide)
+write_block(StringInfo out, uint64 raw_off, SiftKeyRec *recs, uint32 n, uint32 nrings, bool wide)
 {
 	for (uint32 i = 0; i < n; i++)
 		if (recs[i].root.flags & SIFT_L2_HAS_TOPK)
 		{
 			uint32		bytes = sift_rings_bytes(&recs[i].root, nrings, wide);
 
-			SIFT_INVARIANT((uint64) raw_off + out->len + bytes <= UINT32_MAX, "scope object: the rings of %u keys do not fit a 32-bit offset", i + 1);
-			uint32		off = raw_off + out->len;
+			uint64		off = raw_off + out->len;
 
 			if (recs[i].topk_wide != wide)
 				put_ring_as(out, &recs[i], wide, nrings);
 			else if (recs[i].from != NULL)
-				sift_scope_bytes_append(out, &recs[i].from->topk, recs[i].root.topk_off, bytes);
+				sift_scope_bytes_append(out, &recs[i].from->topk, sift_scope_ring_offset(&recs[i].root), bytes);
 			else
 				appendBinaryStringInfo(out, recs[i].topk, bytes);
-			recs[i].root.topk_off = off;
+			recs[i].root.topk_off = (uint32) off;
+			recs[i].root.reserved0 = off >> 32;
 		}
 }
 
 uint32
-sift_scope_topk_write(StringInfo out, uint64 start, SiftKeyRec *recs, uint32 nrecs, uint32 nrings, bool wide)
+sift_scope_topk_write(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs, uint32 nrings, bool wide)
 {
 	const uint32 n = (nrecs + SIFT_SCOPE_KEY_BLOCK - 1) / SIFT_SCOPE_KEY_BLOCK;
+	const uint64 start = out->len;
 	StringInfoData block;
-	SiftScopeTopKBlock  *dir;
-	uint32		raw = 0;
+	SiftScopeTopKBlock64 *dir;
+	uint64		raw = 0;
+	uint32		flags;
 
 	initStringInfo(&block);
 	if (n <= 1)
 	{
 		write_block(&block, 0, recs, nrecs, nrings, wide);
-		appendBinaryStringInfo(out, block.data, block.len);
+		flags = pack_block(&block, 0, true) ? SIFT_SEC_LZ4 : 0;
+		sift_scope_write(out, block.data, block.len);
 		pfree(block.data);
-		return pack_block(out, start, true) ? SIFT_SEC_LZ4 : 0;
+		return flags;
 	}
-	dir = palloc((n + 1) * sizeof(*dir));
+	dir = palloc(((Size) n + 1) * sizeof(*dir));
 	for (uint32 i = 0; i < n; i++)
 	{
 		const uint32 first = i * SIFT_SCOPE_KEY_BLOCK;
 
-		dir[i] = (SiftScopeTopKBlock) {raw, out->len - start};
+		dir[i] = (SiftScopeTopKBlock64) {raw, out->len - start};
 		resetStringInfo(&block);
 		write_block(&block, raw, recs + first, Min(nrecs - first, SIFT_SCOPE_KEY_BLOCK), nrings, wide);
 		raw += block.len;
 		pack_block(&block, 0, false);
-		appendBinaryStringInfo(out, block.data, block.len);
+		sift_scope_write(out, block.data, block.len);
 	}
-	dir[n] = (SiftScopeTopKBlock) {raw, out->len - start};
-	appendBinaryStringInfo(out, (char *) dir, (n + 1) * sizeof(*dir));
+	dir[n] = (SiftScopeTopKBlock64) {raw, out->len - start};
+	flags = SIFT_SEC_TOPK_BLOCKS64;
+	if (raw <= UINT32_MAX && dir[n].stored_off <= UINT32_MAX)
+	{
+		SiftScopeTopKBlock *small = palloc(((Size) n + 1) * sizeof(*small));
+
+		for (uint32 i = 0; i <= n; i++)
+			small[i] = (SiftScopeTopKBlock) {dir[i].raw_off, dir[i].stored_off};
+		sift_scope_write(out, small, ((Size) n + 1) * sizeof(*small));
+		pfree(small);
+		flags = SIFT_SEC_TOPK_BLOCKS;
+	}
+	else
+		sift_scope_write(out, dir, ((Size) n + 1) * sizeof(*dir));
 	pfree(dir);
 	pfree(block.data);
-	return SIFT_SEC_TOPK_BLOCKS;
+	return flags;
 }
 
-static void
+static char *
 unpack_block(TopKBlocks *b, uint32 i, uint32 stored, uint32 raw)
 {
+	TopKCache  *victim = &b->cache[0];
 	char	   *owned;
-	const char *packed = sift_scope_bytes_view(&b->disk, b->fences[i].stored_off, stored, &owned);
+	const char *packed;
 
-	if (b->cap < raw)
+	for (int s = 0; s < TOPK_CACHE_SLOTS; s++)
 	{
-		b->raw = b->raw == NULL ? MemoryContextAlloc(b->cx, raw) : repalloc(b->raw, raw);
-		b->cap = raw;
+		TopKCache  *slot = &b->cache[s];
+
+		if (slot->used != 0 && slot->block == i)
+		{
+			slot->used = ++b->clock;
+			return slot->raw;
+		}
+		if (slot->used < victim->used)
+			victim = slot;
 	}
-	if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, packed, stored, b->raw, raw))
+	packed = sift_scope_bytes_view(&b->disk, b->fences[i].stored_off, stored, &owned);
+	if (victim->cap < raw)
+	{
+		victim->raw = victim->raw == NULL ? MemoryContextAlloc(b->cx, raw) : repalloc(victim->raw, raw);
+		victim->cap = raw;
+	}
+	if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, packed, stored, victim->raw, raw))
 		SIFT_DAMAGE_OTHER_DATA(errmsg("invalid compressed scope ring block"));
-	b->cached = i;
+	victim->block = i;
+	victim->used = ++b->clock;
 	if (owned != NULL)
 		pfree(owned);
+	return victim->raw;
 }
 
 void
@@ -150,7 +190,7 @@ sift_scope_topk_read_blocks(void *arg, uint64 off, uint64 len, void *dst)
 		else
 			hi = mid;
 	}
-	const SiftScopeTopKBlock a = b->fences[lo], z = b->fences[lo + 1];
+	const SiftScopeTopKBlock64 a = b->fences[lo], z = b->fences[lo + 1];
 	const uint32 stored = z.stored_off - a.stored_off, raw = z.raw_off - a.raw_off;
 
 	if (off + len > z.raw_off)
@@ -158,39 +198,45 @@ sift_scope_topk_read_blocks(void *arg, uint64 off, uint64 len, void *dst)
 	if (stored == raw)
 		sift_scope_bytes_read(&b->disk, a.stored_off + off - a.raw_off, len, dst);
 	else
-	{
-		if (b->cached != lo)
-			unpack_block(b, lo, stored, raw);
-		memcpy(dst, b->raw + off - a.raw_off, len);
-	}
+		memcpy(dst, unpack_block(b, lo, stored, raw) + (off - a.raw_off), len);
 }
 
 bool
-sift_scope_topk_open_blocks(SiftScopeMeta *m)
+sift_scope_topk_open_blocks(SiftScopeMeta *m, bool wide)
 {
 	const uint32 n = (m->hdr.nkeys + SIFT_SCOPE_KEY_BLOCK - 1) / SIFT_SCOPE_KEY_BLOCK;
-	const Size bytes = (n + 1) * sizeof(SiftScopeTopKBlock);
+	const Size bytes = ((Size) n + 1) * (wide ? sizeof(SiftScopeTopKBlock64) : sizeof(SiftScopeTopKBlock));
 	const uint32 cap = SIFT_SCOPE_KEY_BLOCK * m->ntopk_rings * SIFT_SCOPE_TOPK_CAP * sizeof(SiftScopeTopKEntryWide);
 	MemoryContext cx;
 	TopKBlocks *b;
 
-	if (n < 2 || m->topk.len < bytes || m->topk.len - bytes > UINT32_MAX)
+	if (n < 2 || m->topk.len < bytes)
 		return false;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope ring blocks");
 	b = MemoryContextAlloc(cx, sizeof(*b));
-	*b = (TopKBlocks) {.disk = m->topk,.cx = cx,.count = n,.cached = UINT32_MAX};
-	b->fences = MemoryContextAlloc(cx, bytes);
+	*b = (TopKBlocks) {.disk = m->topk,.cx = cx,.count = n};
+	b->fences = MemoryContextAlloc(cx, ((Size) n + 1) * sizeof(*b->fences));
 	const uint64 dir = m->topk.len - bytes;
 
-	sift_scope_bytes_read(&b->disk, dir, bytes, b->fences);
+	if (wide)
+		sift_scope_bytes_read(&b->disk, dir, bytes, b->fences);
+	else
+	{
+		SiftScopeTopKBlock *small = palloc(bytes);
+
+		sift_scope_bytes_read(&b->disk, dir, bytes, small);
+		for (uint32 i = 0; i <= n; i++)
+			b->fences[i] = (SiftScopeTopKBlock64) {small[i].raw_off, small[i].stored_off};
+		pfree(small);
+	}
 	if (b->fences[0].raw_off != 0 || b->fences[0].stored_off != 0 || b->fences[n].stored_off != dir)
 		goto invalid;
 	for (uint32 i = 0; i < n; i++)
 	{
-		const uint32 raw = b->fences[i + 1].raw_off - b->fences[i].raw_off;
-		const uint32 stored = b->fences[i + 1].stored_off - b->fences[i].stored_off;
+		const uint64 raw = b->fences[i + 1].raw_off - b->fences[i].raw_off;
+		const uint64 stored = b->fences[i + 1].stored_off - b->fences[i].stored_off;
 
-		if (raw > cap || stored > raw || raw > (uint64) stored * 255 || (stored < raw && !sift_colz_available(SIFT_CC_ALG_LZ4)))
+		if (b->fences[i + 1].raw_off < b->fences[i].raw_off || b->fences[i + 1].stored_off < b->fences[i].stored_off || raw > cap || stored > raw || raw > (uint64) stored * 255 || (stored < raw && !sift_colz_available(SIFT_CC_ALG_LZ4)))
 			goto invalid;
 	}
 	m->topk_stored = m->topk.len;

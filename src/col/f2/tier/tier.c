@@ -112,9 +112,14 @@ sift_tier_upload(SiftTierBackend *be, const char *key, const SiftTierPartSrc *pa
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "%s is not an object name", key);
 	if ((st = sift_tier_obj_build(&obj, part, err)) != SIFT_TIER_OK)
 		return st;
-	sift_tier_obj_digest(&obj, &crc, sha);
-	sift_hex(sha, sizeof(sha), hex);
-	st = be->ops->put(be, key, &obj.src, hex, &info, err);
+	if (obj.src.len > SIFT_TIER_SINGLE_PUT_MAX && be->ops->multipart != NULL)
+		st = be->ops->multipart(be, key, &obj.src, &crc, sha, &info, err);
+	else
+	{
+		sift_tier_obj_digest(&obj, &crc, sha);
+		sift_hex(sha, sizeof(sha), hex);
+		st = be->ops->put(be, key, &obj.src, hex, &info, err);
+	}
 	if (st == SIFT_TIER_OK)
 		st = check_stored(be, key, &obj, &info, crc, sha, err);
 	if (st == SIFT_TIER_OK)
@@ -258,22 +263,35 @@ range_verified(const SiftTierRemote *r, uint32 i)
 	return (r->verified[i / 8] & (1 << (i % 8))) != 0;
 }
 
-/* Range i whole from the cache or the store into buf, matched with its checksum: bytes that do not match leave no chunk behind */
 static SiftTierStatus
-range_verify(const SiftTierVia *via, SiftTierRemote *r, uint32 i, void *buf, SiftTierErr *err)
+verify_run(const SiftTierVia *via, SiftTierRemote *r, uint32 first, uint32 last,
+		   uint64 from, uint64 to, char *dst, SiftTierErr *err)
 {
-	const SiftRemoteRange *g = &r->ranges[i];
-	SiftTierStatus st = sift_tier_cache_read(via->cache, via->be, r->key, &r->ref, stream_base(r) + g->off, g->len, buf, err);
+	uint64		start = r->ranges[first].off;
+	uint64		bytes = r->ranges[last].off + r->ranges[last].len - start;
+	char	   *whole = from == start && to - from == bytes ? dst : palloc(bytes);
+	SiftTierStatus st = sift_tier_cache_read(via->cache, via->be, r->key, &r->ref, stream_base(r) + start, bytes, whole, err);
 
-	if (st != SIFT_TIER_OK)
-		return st;
-	if (sift_tier_crc32c_extend(0, buf, g->len) != g->crc32c)
+	for (uint32 i = first; st == SIFT_TIER_OK && i <= last; i++)
 	{
-		sift_tier_cache_forget(via->cache, &r->ref, stream_base(r) + g->off, g->len);
-		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "range %u of object %s has the wrong checksum", i, r->key);
+		const SiftRemoteRange *g = &r->ranges[i];
+
+		if (sift_tier_crc32c_extend(0, whole + (g->off - start), g->len) != g->crc32c)
+		{
+			sift_tier_cache_forget(via->cache, &r->ref, stream_base(r) + start, bytes);
+			st = sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "range %u of object %s has the wrong checksum", i, r->key);
+		}
 	}
-	r->verified[i / 8] |= 1 << (i % 8);
-	return SIFT_TIER_OK;
+	if (st == SIFT_TIER_OK)
+	{
+		for (uint32 i = first; i <= last; i++)
+			r->verified[i / 8] |= 1 << (i % 8);
+		if (whole != dst)
+			memcpy(dst, whole + (from - start), to - from);
+	}
+	if (whole != dst)
+		pfree(whole);
+	return st;
 }
 
 SiftTierStatus
@@ -287,21 +305,27 @@ sift_tier_remote_read(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uin
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "the range [%llu, +%llu) is outside the stream of %llu bytes", (unsigned long long) off, (unsigned long long) len,
 							  (unsigned long long) r->hdr.stream_len);
 	n = sift_tier_ranges_cover(r->ranges, r->hdr.nranges, off, len, &first);
-	for (uint32 i = first; i < first + n && r->ranges[i].off <= at; i++)
+	for (uint32 i = first; i < first + n && at < off + len && r->ranges[i].off <= at;)
 	{
-		const SiftRemoteRange *g = &r->ranges[i];
-		uint64		to = Min(off + len, g->off + g->len);
-		char	   *whole = range_verified(r, i) ? NULL : palloc(g->len);
-		SiftTierStatus st = whole != NULL ? range_verify(via, r, i, whole, err) :
-		sift_tier_cache_read(via->cache, via->be, r->key, &r->ref, stream_base(r) + at, to - at, (char *) dst + (at - off), err);
+		uint32		last = i;
+		uint64		end = r->ranges[i].off + r->ranges[i].len;
+		bool		verified = range_verified(r, i);
+		SiftTierStatus st;
+		uint64		to;
 
-		if (st == SIFT_TIER_OK && whole != NULL)
-			memcpy((char *) dst + (at - off), whole + (at - g->off), to - at);
-		if (whole != NULL)
-			pfree(whole);
+		while (last + 1 < first + n && range_verified(r, last + 1) == verified &&
+			   r->ranges[last + 1].off == end &&
+			   end + r->ranges[last + 1].len - r->ranges[i].off <= SIFT_TIER_MAX_RUN_BYTES)
+			end += r->ranges[++last].len;
+		to = Min(off + len, end);
+		if (verified)
+			st = sift_tier_cache_read(via->cache, via->be, r->key, &r->ref, stream_base(r) + at, to - at, (char *) dst + (at - off), err);
+		else
+			st = verify_run(via, r, i, last, at, to, (char *) dst + (at - off), err);
 		if (st != SIFT_TIER_OK)
 			return st;
 		at = to;
+		i = last + 1;
 	}
 	if (at < off + len)
 		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "bytes %llu to %llu of the stream of object %s are in no range with a checksum", (unsigned long long) at,

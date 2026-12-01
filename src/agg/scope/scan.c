@@ -27,7 +27,9 @@
 #include "agg/scan_src.h"
 #include "agg/scope/scope.h"
 #include "agg/source_rel.h"
+#include "core/hash.h"
 #include "core/memtrack.h"
+#include "port/pg_bitutils.h"
 
 typedef struct ScopeScanSource
 {
@@ -185,16 +187,22 @@ key_members(ScopeScanState *st, ScopeScanSource *src, EState *estate, const Datu
 	if (nkeys == 0)
 		return;
 	src->ops->scope->key_members(src->heap, src->rel, src->spec->ord, estate->es_snapshot, st->key_type, keys, nkeys, att->atttypid, src->keys, src->nkeys, st->gcx, m, &src->router);
-	sift_budget_check((Size) m->n * (sizeof(Datum) + sizeof(uint32) + sizeof(SiftScopeMemberWeight)), work_mem, "the members of the scope keys", "work_mem", NULL);
+	sift_budget_check((Size) m->n * (sizeof(Datum) + sizeof(uint32) + 4 * sizeof(SiftScopeMemberWeight)), work_mem, "the members of the scope keys", "work_mem", NULL);
 	for (uint32 i = 0; i < m->n; i++)
 		src->pairs += m->nkeys[i];
 	st->members += src->pairs;
 }
 
-static int
-weight_cmp(const void *a, const void *b, void *arg)
+static SiftScopeMemberWeight *
+weight_entry(const SiftScopeWeights *w, Datum value)
 {
-	return scope_cmp(&((const SiftScopeMemberWeight *) a)->member, &((const SiftScopeMemberWeight *) b)->member, arg);
+	uint32		hash = w->hash == NULL ? (uint32) sift_fmix64(value) : DatumGetUInt32(FunctionCall1Coll(w->hash, C_COLLATION_OID, value));
+	uint32		i = hash & w->mask;
+
+	while (w->entries[i].count != 0 && (w->hash == NULL ? w->entries[i].member != value :
+									   scope_cmp(&w->entries[i].member, &value, w->cmp) != 0))
+		i = (i + 1) & w->mask;
+	return &w->entries[i];
 }
 
 static uint32
@@ -202,20 +210,12 @@ row_weight(const SiftScopeWeights *w, const SiftVec *member, uint16 row)
 {
 	bool		isnull;
 	const Datum value = sift_agg_vec_datum(member, row, w->col.typid, 0, &isnull);
-	uint32		lo = 0, hi = w->n;
+	uint32		count;
 
-	while (!isnull && lo < hi)
-	{
-		const uint32 mid = lo + (hi - lo) / 2;
-
-		if (scope_cmp(&w->entries[mid].member, &value, w->cmp) < 0)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	uint32		count = !isnull && lo < w->n && scope_cmp(&w->entries[lo].member, &value, w->cmp) == 0 ? w->entries[lo].count : 0;
-
-	if (!isnull && !w->byval && member->type != SVEC_DATUM)
+	if (isnull)
+		return 0;
+	count = weight_entry(w, value)->count;
+	if (!w->byval && member->type != SVEC_DATUM)
 		pfree(DatumGetPointer(value));
 	return count;
 }
@@ -223,27 +223,34 @@ row_weight(const SiftScopeWeights *w, const SiftVec *member, uint16 row)
 void
 sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)
 {
-	uint32		count[SIFT_VEC_LEN];
+	uint32		weight[SIFT_VEC_LEN] = {0};
 	SiftBatchSel active = {.n_raw = bs->n_raw};
-	uint32		max_count = 0;
 
-	for (uint16 i = 0; i < bs->n_raw; i++)
-	{
-		count[i] = (bs->mask[i >> 6] >> (i & 63) & 1) ? row_weight(w, member, i) : 0;
-		max_count = Max(max_count, count[i]);
-	}
-	for (uint32 pass = 0; pass < max_count; pass++)
-	{
-		memset(active.mask, 0, sizeof(active.mask));
-		active.n_active = 0;
-		for (uint16 i = 0; i < bs->n_raw; i++)
-			if (count[i] > pass)
+	for (uint16 row = 0; row < bs->n_raw; row++)
+		if (bs->mask[row >> 6] & (UINT64CONST(1) << (row & 63)))
+		{
+			weight[row] = row_weight(w, member, row);
+			if (weight[row] != 0)
 			{
-				active.mask[i >> 6] |= UINT64CONST(1) << (i & 63);
+				active.mask[row >> 6] |= UINT64CONST(1) << (row & 63);
 				active.n_active++;
 			}
+		}
+	while (active.n_active != 0)
+	{
 		active.all_active = active.n_active == active.n_raw;
 		sift_agg_group_update(group, &active, keys, args);
+		for (uint16 block = 0; block < (bs->n_raw + 63) / 64; block++)
+			for (uint64 remaining = active.mask[block]; remaining != 0; remaining &= remaining - 1)
+			{
+				unsigned bit = pg_rightmost_one_pos64(remaining);
+
+				if (--weight[block * 64 + bit] == 0)
+				{
+					active.mask[block] &= ~(UINT64CONST(1) << bit);
+					active.n_active--;
+				}
+			}
 	}
 }
 
@@ -274,16 +281,24 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 	const SiftScopeMembers *m = &source->members;
 	const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(source->rel), source->spec->member_col - 1);
 
-	SiftScopeWeights weights = {.col = {.attno = source->spec->member_col,.typid = att->atttypid},.n = m->n,.byval = att->attbyval};
+	SiftScopeWeights weights = {.col = {.attno = source->spec->member_col,.typid = att->atttypid},.byval = att->attbyval};
 	SiftAggSpec *spec = source->scan_spec;
 
 	if (source->spec->is_table || (!source->spec->once && source->pairs > m->n))
 	{
-		weights.cmp = scope_comparator(att->atttypid);
-		weights.entries = palloc((Size) m->n * sizeof(*weights.entries));
+		uint32		cap = pg_nextpower2_32(Max(2 * m->n, 2));
+
+		if (!att->attbyval)
+		{
+			TypeCacheEntry *type = lookup_type_cache(att->atttypid, TYPECACHE_CMP_PROC_FINFO | TYPECACHE_HASH_PROC_FINFO);
+
+			weights.cmp = &type->cmp_proc_finfo;
+			weights.hash = &type->hash_proc_finfo;
+		}
+		weights.entries = palloc0((Size) cap * sizeof(*weights.entries));
+		weights.mask = cap - 1;
 		for (uint32 i = 0; i < m->n; i++)
-			weights.entries[i] = (SiftScopeMemberWeight) {m->member[i], source->spec->once ? 1 : m->nkeys[i]};
-		qsort_arg(weights.entries, m->n, sizeof(*weights.entries), weight_cmp, weights.cmp);
+			*weight_entry(&weights, m->member[i]) = (SiftScopeMemberWeight) {m->member[i], source->spec->once ? 1 : m->nkeys[i]};
 		spec = palloc(sizeof(*spec));
 		*spec = *source->scan_spec;
 		spec->scope_weights = &weights;

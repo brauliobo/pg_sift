@@ -82,11 +82,11 @@ check_part(const SiftTierPartSrc *p, SiftTierErr *err)
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "the part to tier has no image, stream reader or generation");
 	for (uint32 i = 0; i < p->nranges; i++)
 	{
-		if (p->ranges[i].len == 0 || p->ranges[i].off < end || p->ranges[i].off + p->ranges[i].len > p->stream_len)
+		if (p->ranges[i].len == 0 || p->ranges[i].off < end || (p->ranges[i].off > p->stream_len || p->ranges[i].len > p->stream_len - p->ranges[i].off))
 			return sift_tier_fail(err, SIFT_TIER_E_ARG, "range %u of the part is empty, overlaps the one before or ends past the stream", i);
 		end = p->ranges[i].off + p->ranges[i].len;
 	}
-	if (p->stream_len > SIFT_REMOTE_MAX_BYTES - p->image_len - p->nranges * sizeof(SiftRemoteRange))
+	if (p->stream_len > SIFT_REMOTE_MAX_BYTES - sizeof(SiftRemotePartHeader) - p->image_len - p->nranges * sizeof(SiftRemoteRange) - sizeof(SiftRemoteFooter))
 		return sift_tier_fail(err, SIFT_TIER_E_TOO_LARGE, "the part is larger than one object (%llu bytes) can hold", (unsigned long long) SIFT_REMOTE_MAX_BYTES);
 	return SIFT_TIER_OK;
 }

@@ -103,7 +103,8 @@ extern int	sift_sigv4_uri_encode(const char *in, bool keep_slash, char *out, siz
 #define SIFT_REMOTE_PART_MAGIC		0x53465032U		/* "SFP2" */
 #define SIFT_REMOTE_FOOTER_MAGIC	0x53465046U		/* "SFPF" */
 #define SIFT_REMOTE_PART_VERSION	1
-#define SIFT_REMOTE_MAX_BYTES		(UINT64CONST(5) << 30)	/* one PUT of S3 */
+#define SIFT_TIER_SINGLE_PUT_MAX	(UINT64CONST(5) << 30)
+#define SIFT_REMOTE_MAX_BYTES		(UINT64CONST(5) << 40)
 
 typedef struct SiftRemotePartHeader
 {
@@ -209,6 +210,16 @@ typedef struct SiftTierObjInfo
 
 typedef struct SiftTierBackend SiftTierBackend;
 
+#define SIFT_TIER_FETCH_BATCH 8
+
+typedef struct SiftTierRangeGet
+{
+	const char *key;
+	uint64		off;
+	uint64		len;
+	void	   *dst;
+} SiftTierRangeGet;
+
 typedef struct SiftTierBackendOps
 {
 	/* the object whole from src, atomically visible once it returns; sha256_hex is its digest, which a store may check */
@@ -221,6 +232,9 @@ typedef struct SiftTierBackendOps
 	/* every object whose key starts with prefix, once each, the key as put */
 	SiftTierStatus (*list) (SiftTierBackend *be, const char *prefix, void (*fn) (void *arg, const char *key), void *arg, SiftTierErr *err);
 	void		(*close) (SiftTierBackend *be);
+	SiftTierStatus (*multipart) (SiftTierBackend *be, const char *key, const SiftTierSrc *src,
+								 uint32 *crc, uint8 sha[SIFT_SHA256_LEN], SiftTierObjInfo *info, SiftTierErr *err);
+	SiftTierStatus (*get_batch) (SiftTierBackend *be, const SiftTierRangeGet *gets, int n, SiftTierErr *err);
 } SiftTierBackendOps;
 
 struct SiftTierBackend
@@ -269,6 +283,8 @@ extern const SiftTierCacheStats *sift_tier_cache_stats(const SiftTierCache *c);
 
 /* [off, off + len) of the object, from the chunks the directory holds and from Range requests for the others; the chunks are kept and the least used evicted past the budget */
 extern SiftTierStatus sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, uint64 off, uint64 len, void *dst, SiftTierErr *err);
+
+extern SiftTierStatus sift_tier_cache_prime(SiftTierCache *c, SiftTierBackend *be, const char *const *keys, const SiftTierPartRef *refs, int n, SiftTierErr *err);
 
 /* Takes the chunks that hold [off, off + len) of the object out of the cache (bytes that were fetched whole and found wrong must not be served again) */
 extern void sift_tier_cache_forget(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off, uint64 len);

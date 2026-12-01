@@ -164,25 +164,28 @@ typedef struct CachedRefs
 {
 	RelFileLocator locator;
 	uint64		gen;
+	uint64		used;
 	int			n;
 	SiftTierPartRef *refs;
 } CachedRefs;
 
-static CachedRefs cached;
+static CachedRefs cached[8];
+static uint64 refs_clock;
 
 static void
-refs_drop(void)
+refs_drop(CachedRefs *slot)
 {
-	if (cached.refs != NULL)
-		pfree(cached.refs);
-	cached = (CachedRefs) {0};
+	if (slot->refs != NULL)
+		pfree(slot->refs);
+	*slot = (CachedRefs) {0};
 }
 
 void
 sift_tier_refs_forget(const RelFileLocator *locator)
 {
-	if (RelFileLocatorEquals(cached.locator, *locator))
-		refs_drop();
+	for (int i = 0; i < lengthof(cached); i++)
+		if (cached[i].refs != NULL && RelFileLocatorEquals(cached[i].locator, *locator))
+			refs_drop(&cached[i]);
 }
 
 static void
@@ -235,7 +238,7 @@ policies_evict_all(void)
 		opened_close(&opened[i]);
 	opened = NULL;
 	nopened = capopened = 0;
-	cached = (CachedRefs) {0};
+	memset(cached, 0, sizeof(cached));
 	if (policy_cx != NULL)
 		MemoryContextReset(policy_cx);
 }
@@ -442,18 +445,35 @@ sift_tier_refs(Relation rel, int *n)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	SiftTierPartRef *refs;
+	CachedRefs *victim = &cached[0];
 
 	*n = (int) meta.ntier_parts;
 	if (meta.ntier_parts == 0)
 		return NULL;
-	if (cached.refs != NULL && RelFileLocatorEquals(cached.locator, rel->rd_locator) && cached.gen == meta.tier_dir_gen && cached.n == *n)
-		return cached.refs;
+	for (int i = 0; i < lengthof(cached); i++)
+	{
+		CachedRefs *slot = &cached[i];
+
+		if (slot->refs != NULL && RelFileLocatorEquals(slot->locator, rel->rd_locator))
+		{
+			if (slot->gen == meta.tier_dir_gen && slot->n == *n)
+			{
+				slot->used = ++refs_clock;
+				return slot->refs;
+			}
+			victim = slot;
+			break;
+		}
+		if (slot->used < victim->used)
+			victim = slot;
+	}
 	refs = sift_manifest_read_tier(rel, &meta, n);
-	refs_drop();
-	cached = (CachedRefs) {.locator = rel->rd_locator,.gen = meta.tier_dir_gen,.n = *n,.refs = MemoryContextAlloc(policy_context(), *n * sizeof(SiftTierPartRef))};
-	memcpy(cached.refs, refs, *n * sizeof(SiftTierPartRef));
+	refs_drop(victim);
+	*victim = (CachedRefs) {.locator = rel->rd_locator, .gen = meta.tier_dir_gen, .used = ++refs_clock,
+		.n = *n, .refs = MemoryContextAlloc(policy_context(), *n * sizeof(*refs))};
+	memcpy(victim->refs, refs, *n * sizeof(*refs));
 	pfree(refs);
-	return cached.refs;
+	return victim->refs;
 }
 
 int

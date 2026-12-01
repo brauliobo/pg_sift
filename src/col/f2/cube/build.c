@@ -102,18 +102,23 @@ sift_scope_dict_map(SiftScopeBuild *b, uint32 n, const char *const *strs)
 void
 sift_scope_build_seed_dict(SiftScopeBuild *b, const SiftScopeMeta *old)
 {
+	char	   *owned;
+	SiftScopeMeta flat = {0};
+
+	flat.dict = old->dict;
+	flat.dict.p = sift_scope_bytes_view(&old->dict, 0, old->dict.len, &owned);
 	for (uint32 code = 0;; code++)
 	{
-		char	   *owned;
+		char	   *str_owned;
 		uint32		len;
-		const char *str = sift_scope_dict_get(old, code, &len, &owned);
+		const char *str = sift_scope_dict_get(&flat, code, &len, &str_owned);
 
 		if (str == NULL)
 			break;
 		SIFT_INVARIANT(sift_sdict_intern(&b->dict, str, len) == code, "scope summary: a damaged dictionary");
-		if (owned != NULL)
-			pfree(owned);
 	}
+	if (owned != NULL)
+		pfree(owned);
 }
 
 void
@@ -867,14 +872,14 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 		em.route_len = route.len;
 	}
 	em.parts = b->parts;
+	em.pairs = b->mask == NULL ? b->pm : NULL;
 	em.l0_pool = b->l0pool.data;
 	em.l0_pool_len = b->l0pool.len;
 	em.l0_entries = b->slices;
 	em.l0_nentries = b->nslices;
-	em.dict = dict.data;
-	em.dict_len = dict.len;
+	em.dict = (SiftScopeSection) {.p = dict.data, .len = dict.len};
 	MemoryContextSwitchTo(old);
-	sift_emit_object(out, &em, recs, nrecs);
+	sift_emit_object(out, b->spec.output, &em, recs, nrecs);
 	if (stats != NULL)
 		*stats = b->stats;
 	MemoryContextDelete(b->mcxt);

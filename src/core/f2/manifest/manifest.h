@@ -181,8 +181,11 @@ typedef struct SiftPartDesc
 	uint32		col_delta_nblocks;
 	uint64		col_delta_gen;
 	uint32		ngranules;		/* 0 in an older manifest */
-	uint32		pad;
+	uint32		section_flags;
 } SiftPartDesc;
+
+#define SIFT_PART_DESC_KNOWN_SECTIONS (UINT32_C(1) << 0)
+#define SIFT_PART_DESC_VARIANT_EXC (UINT32_C(1) << 1)
 
 #define SIFT_PARTDESC_LEGACY_SIZE 224
 #define SIFT_PARTLIST_FLAG_GRANULES (UINT16_C(1) << 1)

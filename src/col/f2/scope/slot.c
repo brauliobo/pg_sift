@@ -117,6 +117,11 @@ sift_f2s_slot_of_gen(SiftF2ScopeParts *p, uint64 gen)
 const struct SiftVariantExcSummary *
 sift_f2s_slot_exc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 *n)
 {
+	if (s->d.section_flags == SIFT_PART_DESC_KNOWN_SECTIONS)
+	{
+		*n = 0;
+		return NULL;
+	}
 	if (!s->exc_read)
 	{
 		uint64		len;
