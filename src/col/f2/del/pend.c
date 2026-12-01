@@ -433,7 +433,7 @@ sift_pend_del_read_unsettled(Relation rel, uint64 part_id, BlockNumber head, Blo
 }
 
 SiftChainStamp
-sift_pend_del_stamp(Relation rel, uint64 part_id, BlockNumber head)
+sift_pend_del_stamp(Relation rel, uint64 part_id, BlockNumber head, SiftPendDelScope scope)
 {
 	SiftChainStamp st = {0};
 
@@ -445,7 +445,7 @@ sift_pend_del_stamp(Relation rel, uint64 part_id, BlockNumber head)
 		CHECK_FOR_INTERRUPTS();
 		buf = lock_pd(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
 		pd = PD(BufferGetPage(buf));
-		if ((pd->flags & SIFT_PEND_DEL_SETTLED) != 0)
+		if (scope == SIFT_PD_CHAIN_UNSETTLED && (pd->flags & SIFT_PEND_DEL_SETTLED) != 0)
 		{
 			UnlockReleaseBuffer(buf);
 			break;

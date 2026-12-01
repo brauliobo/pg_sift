@@ -7,7 +7,7 @@
 # changed (sift._test_pend_del_reads): 30 transactions that each delete a row and add it again read it fewer than 45 times, not the 60 of a read before and after the stamp of its last page.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 8
+plan 9
 node_init cc 0 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off"
@@ -61,4 +61,22 @@ out=$({
 check "30 transactions that each delete a row and add it again read the pending deletes fewer than 45 times, not 60" test "$out" -lt 45
 out=$(sql cc "SELECT count(*) || ' ' || sum(v) FROM p")
 check "and the rows are those they left" test "$out" == "4000 8001535"
+
+sql cc "CREATE TABLE pc (id int PRIMARY KEY, v int, pad text) USING sift_table" \
+	"CREATE INDEX pc_v ON pc (v)" \
+	"INSERT INTO pc SELECT i, i, repeat('x', 240) FROM generate_series(1, 4000) i" \
+	"SELECT sift.table_maintain('pc')" "VACUUM ANALYZE pc" >/dev/null || bail "setup failed"
+out=$(sql cc <<'SQL'
+BEGIN;
+UPDATE pc SET v = v + 1 WHERE id <= 512;
+COPY pc FROM STDIN;
+4001	4001	x
+\.
+SELECT sift._test_pend_del_reads() AS before_reads \gset
+SELECT count(*) FROM (SELECT id FROM pc WHERE id BETWEEN 1001 AND 1016 FOR UPDATE) q;
+SELECT sift._test_pend_del_reads() - :before_reads;
+ROLLBACK;
+SQL
+)
+check "locking 16 rows reads the pending-delete chain with settled pairs once" test "$out" == $'16\n1'
 finish

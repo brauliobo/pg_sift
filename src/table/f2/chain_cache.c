@@ -345,7 +345,7 @@ pd_load(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 	SiftPendDelLog *l = &s->log.pd;
 	BlockNumber *pages;
 	int			npages;
-	bool		settled = false;
+	bool		stable = false;
 
 	for (int tries = 1;; tries++)
 	{
@@ -354,8 +354,8 @@ pd_load(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 		s->stamp = stamp_read(rel, pages[npages - 1]);
 		pfree(pages);
 		SIFT_POINT("sift-pend-del-loaded");
-		settled = sift_pend_del_stamp(rel, entry->part_id, entry->pend_del_blk).count == (uint32) l->n;
-		if (settled || tries == PD_LOAD_TRIES)
+		stable = sift_pend_del_stamp(rel, entry->part_id, entry->pend_del_blk, SIFT_PD_CHAIN_ALL).count == (uint32) l->n;
+		if (stable || tries == PD_LOAD_TRIES)
 			break;
 		pfree(l->recs);
 	}
@@ -365,7 +365,7 @@ pd_load(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 			index_add(&l->ix, i, pd_key(&l->recs[i]));
 		else
 			l->ix.prev[i] = -1;
-	return settled;
+	return stable;
 }
 
 const SiftPendDelLog *
