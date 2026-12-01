@@ -130,11 +130,12 @@ typedef struct HybridState
 	HybridRow  *rows;
 	Datum	   *vals;
 	bool	   *nulls;
-	int			nrows,
+	int64		nrows,
 				rows_cap,
 				vals_cap,
 				pos;
 	MemoryContext chunk_cxt;
+	bool		chunk_full;
 	bool		chunks_done;
 	uint64		granules_seen,
 				granules_skipped;

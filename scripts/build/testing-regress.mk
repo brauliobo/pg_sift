@@ -38,6 +38,7 @@ TESTING_REGRESS += agg/group/nospill_run
 TESTING_REGRESS += agg/group/spill_bounds
 TESTING_REGRESS += agg/group/stream
 TESTING_REGRESS += agg/hybrid/tidbridge_bm25
+TESTING_REGRESS += agg/hybrid/wide_keep_row
 TESTING_REGRESS += agg/hybrid_source_nan
 TESTING_REGRESS += agg/join/asof_filter
 TESTING_REGRESS += agg/join/flip_probe_consolidated
