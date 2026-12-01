@@ -33,77 +33,121 @@ sift_mf_read_tree(Relation rel, const SiftColMetaPageData *meta)
 {
 	Tree	   *t = palloc0(sizeof(Tree));
 	int			total = 0;
+	int			top = (int) meta->partdir_level;
 
 	t->meta = *meta;
-	if (meta->partdir_level == 0)
+	if (top == 0)
 	{
 		t->leaves = palloc(sizeof(SiftPartDirKey));
 		t->leaves[0] = (SiftPartDirKey) {.child_blk = meta->partdir_root_blk,.npartitions = meta->npartitions};
 		t->nleaves = 1;
 		return t;
 	}
-	if (meta->partdir_level == 1)
+	t->nlvl[top] = 1;
+	t->lvl[top] = palloc(sizeof(OldNode));
+	t->lvl[top][0] = sift_mf_read_node(rel, meta->partdir_root_blk, (uint16) top, &t->pages);
+	for (int l = top - 1; l >= 1; l--)
 	{
-		t->nodes = palloc(sizeof(OldNode));
-		t->nodes[t->nnodes++] = sift_mf_read_node(rel, meta->partdir_root_blk, 1, &t->pages);
+		int			cnt = 0;
+
+		for (int i = 0; i < t->nlvl[l + 1]; i++)
+			cnt += t->lvl[l + 1][i].n;
+		t->lvl[l] = palloc((Size) cnt * sizeof(OldNode));
+		for (int i = 0; i < t->nlvl[l + 1]; i++)
+			for (int k = 0; k < t->lvl[l + 1][i].n; k++)
+			{
+				OldNode    *node = &t->lvl[l][t->nlvl[l]++];
+
+				*node = sift_mf_read_node(rel, t->lvl[l + 1][i].keys[k].child_blk, (uint16) l, &t->pages);
+				node->parent_idx = i;
+				node->parent_pos = k;
+			}
 	}
-	else
+	for (int i = 0; i < t->nlvl[1]; i++)
+		total += t->lvl[1][i].n;
+	/* check-memory: allow the leaf references of the directory pages, bounded by the directory */
+	t->leaves = palloc_extended((Size) total * sizeof(SiftPartDirKey), MCXT_ALLOC_HUGE);
+	for (int i = 0; i < t->nlvl[1]; i++)
 	{
-		t->top = sift_mf_read_node(rel, meta->partdir_root_blk, 2, &t->pages);
-		t->has_top = true;
-		t->nodes = palloc(t->top.n * sizeof(OldNode));
-		for (int i = 0; i < t->top.n; i++)
-			t->nodes[t->nnodes++] = sift_mf_read_node(rel, t->top.keys[i].child_blk, 1, &t->pages);
-	}
-	for (int i = 0; i < t->nnodes; i++)
-		total += t->nodes[i].n;
-	/* check-memory: allow the leaf references of the directory pages, at most what three levels hold */
-	t->leaves = palloc(total * sizeof(SiftPartDirKey));
-	for (int i = 0; i < t->nnodes; i++)
-	{
-		memcpy(t->leaves + t->nleaves, t->nodes[i].keys, t->nodes[i].n * sizeof(SiftPartDirKey));
-		t->nleaves += t->nodes[i].n;
+		memcpy(t->leaves + t->nleaves, t->lvl[1][i].keys, t->lvl[1][i].n * sizeof(SiftPartDirKey));
+		t->nleaves += t->lvl[1][i].n;
 	}
 	return t;
 }
 
 /*
- * The tree down the one path to the leaf that holds key_lo: the level 2 page, if there is one, and the interior page under it that the key falls in. A change that keeps the number of leaves
- * (a commit of one partition) rewrites only these two pages, so it reads no other; a level 0 tree has no interior page, and a level 1 tree is its one page, so those are read whole.
+ * The tree along the paths to keys[0..nkeys): the root and only the interior pages below it that hold those keys. A change that keeps the number of leaves (a commit of one partition)
+ * rewrites only these pages, so it reads no others; a level 0 or level 1 tree is read whole.
  */
 Tree *
 sift_mf_read_tree_paths(Relation rel, const SiftColMetaPageData *meta, const uint8 *keys, int nkeys)
 {
-	Tree *t;
-	bool wanted[SIFT_PARTDIR_INT_CAP] = {false};
-	int total = 0;
+	Tree	   *t;
+	int			top = (int) meta->partdir_level;
+	int		   *node_of;
+	int			total = 0;
 
-	if (meta->partdir_level < 2)
+	if (top < 2)
 		return sift_mf_read_tree(rel, meta);
 	t = palloc0(sizeof(Tree));
 	t->meta = *meta;
 	t->sparse = true;
-	t->has_top = true;
-	t->top = sift_mf_read_node(rel, meta->partdir_root_blk, 2, &t->pages);
-	/* check-memory: allow the number of entries in the single root page */
-	t->nodes = palloc(Min(nkeys, t->top.n) * sizeof(OldNode));
-	for (int i = 0; i < nkeys; i++)
-		wanted[sift_mf_int_search(t->top.keys, t->top.n, keys + i * SIFT_BOUND_BYTES)] = true;
-	for (int i = 0; i < t->top.n; i++)
-		if (wanted[i])
-		{
-			OldNode *node = &t->nodes[t->nnodes++];
-
-			*node = sift_mf_read_node(rel, t->top.keys[i].child_blk, 1, &t->pages);
-			node->top_pos = i;
-			total += node->n;
-		}
-	/* check-memory: allow the leaf references selected by the edit paths */
-	t->leaves = palloc(total * sizeof(SiftPartDirKey));
-	for (int i = 0; i < t->nnodes; i++)
+	t->nlvl[top] = 1;
+	t->lvl[top] = palloc(sizeof(OldNode));
+	t->lvl[top][0] = sift_mf_read_node(rel, meta->partdir_root_blk, (uint16) top, &t->pages);
+	/* check-memory: allow bounded by the commit batch nkeys */
+	node_of = palloc0(Max(nkeys, 1) * sizeof(int));
+	for (int l = top - 1; l >= 1; l--)
 	{
-		memcpy(t->leaves + t->nleaves, t->nodes[i].keys, t->nodes[i].n * sizeof(SiftPartDirKey));
-		t->nleaves += t->nodes[i].n;
+		int			np = t->nlvl[l + 1];
+		Size		slots = (Size) np * SIFT_PARTDIR_INT_CAP;
+		bool	   *wanted = palloc0(slots * sizeof(bool));
+		int		   *child_idx = palloc(slots * sizeof(int));
+		int			cnt = 0;
+
+		for (int i = 0; i < nkeys; i++)
+		{
+			int			p = node_of[i];
+			int			pos = sift_mf_int_search(t->lvl[l + 1][p].keys, t->lvl[l + 1][p].n, keys + i * SIFT_BOUND_BYTES);
+			int			slot = p * (int) SIFT_PARTDIR_INT_CAP + pos;
+
+			if (!wanted[slot])
+			{
+				wanted[slot] = true;
+				cnt++;
+			}
+			node_of[i] = slot;
+		}
+		t->lvl[l] = palloc((Size) cnt * sizeof(OldNode));
+		for (int p = 0; p < np; p++)
+			for (int pos = 0; pos < t->lvl[l + 1][p].n; pos++)
+			{
+				int			slot = p * (int) SIFT_PARTDIR_INT_CAP + pos;
+
+				if (wanted[slot])
+				{
+					int			idx = t->nlvl[l]++;
+
+					t->lvl[l][idx] = sift_mf_read_node(rel, t->lvl[l + 1][p].keys[pos].child_blk, (uint16) l, &t->pages);
+					t->lvl[l][idx].parent_idx = p;
+					t->lvl[l][idx].parent_pos = pos;
+					child_idx[slot] = idx;
+				}
+			}
+		for (int i = 0; i < nkeys; i++)
+			node_of[i] = child_idx[node_of[i]];
+		pfree(wanted);
+		pfree(child_idx);
+	}
+	pfree(node_of);
+	for (int i = 0; i < t->nlvl[1]; i++)
+		total += t->lvl[1][i].n;
+	/* check-memory: allow the leaf references selected by the edit paths */
+	t->leaves = palloc((Size) total * sizeof(SiftPartDirKey));
+	for (int i = 0; i < t->nlvl[1]; i++)
+	{
+		memcpy(t->leaves + t->nleaves, t->lvl[1][i].keys, t->lvl[1][i].n * sizeof(SiftPartDirKey));
+		t->nleaves += t->lvl[1][i].n;
 	}
 	return t;
 }
@@ -177,7 +221,7 @@ sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo,
 			if (out->n == *cap)
 			{
 				*cap *= 2;
-				out->entries = repalloc(out->entries, *cap * sizeof(SiftPartitionEntry));
+				out->entries = repalloc_extended(out->entries, (Size) *cap * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE);
 			}
 			out->entries[out->n++] = *e;
 		}

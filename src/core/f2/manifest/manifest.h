@@ -2,7 +2,7 @@
  * core/manifest.h - the manifest of format major 2: two levels of immutable, copy on write pages.
  *
  * Every part belongs to exactly one partition (part_id >= 1); an unkeyed index has the one partition 1, a keyed one tiles the key space with partitions [key_lo, key_hi).
- * Level 1 (SIFT_PT_PARTDIR) is a tree of at most 3 pages deep over SiftPartitionEntry, ordered by key_lo; level 2 (SIFT_PT_PARTLIST) is the chain of SiftPartDesc of one partition.
+ * Level 1 (SIFT_PT_PARTDIR) is a tree of at most 4 pages deep over SiftPartitionEntry, ordered by key_lo; level 2 (SIFT_PT_PARTLIST) is the chain of SiftPartDesc of one partition.
  * A commit writes the new pages of one partition's list and of the path to its entry (all taken from the metadata slabs), then one record of generic WAL switches the
  * root in block 0, bumps the manifest version and queues the replaced pages and the extents the edit releases (P1, P2, P4). No page is changed after it is published, and no state
  * outside the pages exists: a reader that has the root has the manifest.
@@ -23,7 +23,7 @@
 
 #define SIFT_PARTDIR_MAGIC		0x50444952U		/* "PDIR" */
 #define SIFT_PARTLIST_MAGIC		0x504C5354U		/* "PLST" */
-#define SIFT_PARTDIR_MAX_LEVEL	2
+#define SIFT_PARTDIR_MAX_LEVEL	3
 
 /* The time columns of an index (the first two date or timestamp columns, the key's first): every part, partition and directory node keeps the exact least and greatest value of each */
 #define SIFT_MANIFEST_TIME_COLS		2
@@ -127,7 +127,7 @@ StaticAssertDecl(sizeof(SiftPartDirKey) == 64, "SiftPartDirKey must be 64 bytes"
 typedef struct SiftPartDirPageData
 {
 	uint32		magic;
-	uint16		level;			/* 0: leaf (SiftPartitionEntry), 1 and 2: interior (SiftPartDirKey) */
+	uint16		level;			/* 0: leaf (SiftPartitionEntry), 1..3: interior (SiftPartDirKey) */
 	uint16		nentries;
 	uint32		crc32c;
 	uint32		pad;

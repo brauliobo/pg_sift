@@ -134,9 +134,9 @@ sift_fsm_check(Relation rel)
 
 		CHECK_FOR_INTERRUPTS();
 		sift_fsm_walk_list(rel, m->class_head[k], k, &ready, &pages);
-		if ((uint32) ready.n != m->class_free_extents[k])
-			SIFT_CORRUPT(rel, "Class %d lists %d extents, the root counts %u.", k, ready.n, m->class_free_extents[k]);
-		for (int i = 0; i < ready.n; i++)
+		if ((uint64) ready.n != m->class_free_extents[k])
+			SIFT_CORRUPT(rel, "Class %d lists %zu extents, the root counts %u.", k, (size_t) ready.n, m->class_free_extents[k]);
+		for (Size i = 0; i < ready.n; i++)
 		{
 			CHECK_FOR_INTERRUPTS();
 			if (ready.v[i].nblocks != SIFT_FSM_CLASS_BLOCKS(k) || ready.v[i].start < meta->meta_slab_end)
@@ -144,12 +144,12 @@ sift_fsm_check(Relation rel)
 			st.class_blocks[k] += ready.v[i].nblocks;
 			sift_fsm_extvec_add(&all, ready.v[i].start, ready.v[i].nblocks, InvalidFullTransactionId);
 		}
-		st.class_extents[k] = ready.n;
+		st.class_extents[k] = (uint32) ready.n;
 	}
 	sift_fsm_walk_list(rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &queue, &pages);
-	if ((uint32) queue.n != m->quarantine_extents)
-		SIFT_CORRUPT(rel, "The queue lists %d extents, the root counts %u.", queue.n, m->quarantine_extents);
-	for (int i = 0; i < queue.n; i++)
+	if ((uint64) queue.n != m->quarantine_extents)
+		SIFT_CORRUPT(rel, "The queue lists %zu extents, the root counts %u.", (size_t) queue.n, m->quarantine_extents);
+	for (Size i = 0; i < queue.n; i++)
 	{
 		CHECK_FOR_INTERRUPTS();
 		st.quarantine_blocks += queue.v[i].nblocks;
@@ -170,14 +170,14 @@ sift_fsm_check(Relation rel)
 	if (freebits != m->meta_free_count)
 		SIFT_CORRUPT(rel, "The slabs have %llu free blocks, the root counts %u.", (unsigned long long) freebits, m->meta_free_count);
 	qsort(all.v, all.n, sizeof(SiftFsmExtent), sift_fsm_ext_cmp);
-	for (int i = 0; i < all.n; i++)
+	for (Size i = 0; i < all.n; i++)
 	{
 		CHECK_FOR_INTERRUPTS();
 		if ((uint64) all.v[i].start + all.v[i].nblocks > meta->high_water ||
 			(i > 0 && (uint64) all.v[i - 1].start + all.v[i - 1].nblocks > all.v[i].start))
 			SIFT_CORRUPT(rel, "Free or queued extents overlap or pass the high-water mark at block %u.", all.v[i].start);
 	}
-	for (int i = all.n - 1; i >= 0 && (uint64) all.v[i].start + all.v[i].nblocks == tail_end; i--)
+	for (Size i = all.n; i-- > 0 && (uint64) all.v[i].start + all.v[i].nblocks == tail_end;)
 	{
 		st.tail_blocks += all.v[i].nblocks;
 		tail_end = all.v[i].start;
@@ -187,11 +187,11 @@ sift_fsm_check(Relation rel)
 		ExtVec		idle = {0};
 
 		sift_fsm_slabs_idle(rel, SLABS(root), m->meta_free_count, meta->high_water, false, &idle);
-		for (int i = 0; i < idle.n; i++)
+		for (Size i = 0; i < idle.n; i++)
 			st.meta_idle += idle.v[i].nblocks;
 	}
-	st.quarantine_extents = queue.n;
-	st.pages = pages.n + dir.npages - 1;
+	st.quarantine_extents = (uint32) queue.n;
+	st.pages = (uint32) pages.n + dir.npages - 1;
 	sift_fsm_dir_free(&dir);
 	UnlockReleaseBuffer(rootbuf);
 	UnlockReleaseBuffer(buf0);

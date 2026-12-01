@@ -38,8 +38,9 @@ sift_fsm_extvec_add(ExtVec *e, BlockNumber start, uint32 nblocks, FullTransactio
 {
 	if (e->n == e->max)
 	{
-		e->max = Max(64, e->max * 2);
-		e->v = e->v ? repalloc(e->v, e->max * sizeof(SiftFsmExtent)) : palloc(e->max * sizeof(SiftFsmExtent));
+		e->max = Max((Size) 64, e->max * 2);
+		/* check-memory: allow one huge vector of allocator extents per sweep or reclaim pass */
+		e->v = e->v ? repalloc_huge(e->v, e->max * sizeof(SiftFsmExtent)) : MemoryContextAllocHuge(CurrentMemoryContext, e->max * sizeof(SiftFsmExtent));
 	}
 	e->v[e->n++] = (SiftFsmExtent) {.start = start,.nblocks = nblocks,.safexid = safexid};
 }
@@ -798,7 +799,7 @@ sift_fsm_walk_list(Relation rel, BlockNumber head, uint16 size_class, ExtVec *ou
 		sift_fsm_extvec_add(pages, blk, 1, InvalidFullTransactionId);
 		blk = FSMP(page)->next_blk;
 		UnlockReleaseBuffer(buf);
-		if (pages->n > (int) (RelationGetNumberOfBlocks(rel) + 1))
+		if (pages->n > (Size) RelationGetNumberOfBlocks(rel) + 1)
 			SIFT_CORRUPT(rel, "An allocator list loops.");
 	}
 }
@@ -917,7 +918,7 @@ has_shrink_work(Relation rel, bool upper_bound, bool relocated)
 		ExtVec		idle = {0};
 
 		sift_fsm_slabs_idle(rel, SLABS(BufferGetPage(root)), m->meta_free_count, hw, relocated && rel->rd_rel->relkind == RELKIND_INDEX, &idle);
-		for (int i = 0; i < idle.n; i++)
+		for (Size i = 0; i < idle.n; i++)
 			free += idle.v[i].nblocks;
 		if (idle.v != NULL)
 			pfree(idle.v);

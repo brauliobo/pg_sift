@@ -52,12 +52,12 @@ check_unheld(Relation rel, Page root, const SiftExtent *ext, int n)
 	qsort(held.v, held.n, sizeof(SiftFsmExtent), sift_fsm_ext_cmp);
 	for (int i = 0; i < n; i++)
 	{
-		int			lo = 0,
+		Size		lo = 0,
 					hi = held.n;
 
 		while (lo < hi)
 		{
-			int			mid = lo + (hi - lo) / 2;
+			Size		mid = lo + (hi - lo) / 2;
 
 			if ((uint64) held.v[mid].start + held.v[mid].nblocks <= ext[i].start)
 				lo = mid + 1;

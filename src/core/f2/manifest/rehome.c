@@ -44,11 +44,12 @@ sift_manifest_pages_from(Relation rel, BlockNumber lo)
 	int			cap = 0,
 				leaf = 0;
 
-	for (int j = 0; j < Max(t->nnodes, 1); j++)
+	for (int j = 0; j < Max(t->nlvl[1], 1); j++)
 	{
-		bool		node_high = t->nnodes > 0 && t->nodes[j].blk >= lo;
+		bool		node_high = t->nlvl[1] > 0 && (t->lvl[1][j].blk >= lo ||
+													(t->nlvl[2] > 0 && t->lvl[1][j].parent_pos == 0 && t->lvl[2][t->lvl[1][j].parent_idx].blk >= lo));
 
-		for (int k = 0; k < (t->nnodes > 0 ? t->nodes[j].n : 1); k++, leaf++)
+		for (int k = 0; k < (t->nlvl[1] > 0 ? t->lvl[1][j].n : 1); k++, leaf++)
 		{
 			BlockNumber leaf_blk = t->leaves[leaf].child_blk;
 			Page		p = sift_mf_read_dir(rel, leaf_blk, 0, NULL);
@@ -60,12 +61,20 @@ sift_manifest_pages_from(Relation rel, BlockNumber lo)
 			pfree(p);
 		}
 	}
-	if (out.n == 0 && t->has_top && t->top.blk >= lo)
+	if (out.n == 0)
 	{
-		Page		p = sift_mf_read_dir(rel, t->leaves[0].child_blk, 0, NULL);
+		bool		top_high = false;
 
-		add_entry(&out, &cap, &LEAF(p)[0]);
-		pfree(p);
+		for (int l = 2; l <= (int) meta.partdir_level && !top_high; l++)
+			for (int i = 0; i < t->nlvl[l] && !top_high; i++)
+				top_high = t->lvl[l][i].blk >= lo;
+		if (top_high)
+		{
+			Page		p = sift_mf_read_dir(rel, t->leaves[0].child_blk, 0, NULL);
+
+			add_entry(&out, &cap, &LEAF(p)[0]);
+			pfree(p);
+		}
 	}
 	return out;
 }

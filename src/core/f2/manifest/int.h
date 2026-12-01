@@ -24,7 +24,8 @@ typedef struct OldNode
 	int			n;
 	SiftPartDirKey *keys;
 	bool		kept;
-	int			top_pos;
+	int			parent_idx;
+	int			parent_pos;
 } OldNode;
 
 typedef struct Tree
@@ -32,12 +33,10 @@ typedef struct Tree
 	SiftColMetaPageData meta;
 	SiftPartDirKey *leaves;
 	int			nleaves;
-	OldNode    *nodes;			/* the interior pages the leaves hang from */
-	int			nnodes;
-	OldNode		top;			/* the level 2 root, when there is one */
-	bool		has_top;
+	OldNode    *lvl[SIFT_PARTDIR_MAX_LEVEL + 1];	/* interior pages at levels 1..partdir_level */
+	int			nlvl[SIFT_PARTDIR_MAX_LEVEL + 1];
 	int			pages;
-	bool		sparse;		/* only the interior pages whose leaves will be edited */
+	bool		sparse;			/* only the interior pages whose leaves will be edited */
 } Tree;
 
 /* A change of the directory: the leaves [first, first + span) are replaced by the ones that hold ents, and the totals of the metapage move by the deltas */

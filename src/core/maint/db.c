@@ -17,7 +17,8 @@ entry_of(SiftMaintShmem *m, Oid db)
 
 		if (e->db == db)
 			return e;
-		if (e->holds == 0 && (spare == NULL || e->until < spare->until))
+		if (e->holds == 0 && (spare == NULL || (spare->rescan_needed && !e->rescan_needed) ||
+							  (spare->rescan_needed == e->rescan_needed && e->until < spare->until)))
 			spare = e;
 	}
 	if (spare != NULL)
@@ -71,7 +72,7 @@ forget_backoff(SiftMaintDbState *e)
 {
 	e->failures = 0;
 	e->until = 0;
-	if (e->holds == 0)
+	if (e->holds == 0 && !e->rescan_needed)
 		e->db = InvalidOid;
 }
 
@@ -121,4 +122,88 @@ sift_maint_db_workers(SiftMaintShmem *m, Oid db)
 		n += m->worker[w].state != 0 && m->worker[w].db == db;
 	sift_shm_unlock(&m->lock);
 	return n;
+}
+
+void
+sift_maint_db_mark_rescan(SiftMaintShmem *m, Oid db)
+{
+	SiftMaintDbState *e = entry_of(m, db);
+
+	m->rescan_needed = true;
+	if (e != NULL)
+		e->rescan_needed = true;
+}
+
+static bool
+clear_db_rescan(SiftMaintShmem *m, Oid db, bool *found)
+{
+	bool		any = false;
+
+	*found = false;
+	for (int i = 0; i < SIFT_MAINT_DBSTATE; i++)
+	{
+		SiftMaintDbState *e = &m->dbstate[i];
+
+		if (e->db == db && e->rescan_needed)
+		{
+			e->rescan_needed = false;
+			if (e->holds == 0 && e->failures == 0)
+				e->db = InvalidOid;
+			*found = true;
+		}
+		else if (e->rescan_needed)
+			any = true;
+	}
+	return any;
+}
+
+void
+sift_maint_db_clear_rescan(SiftMaintShmem *m, Oid db)
+{
+	bool		found;
+
+	m->rescan_needed = clear_db_rescan(m, db, &found);
+}
+
+bool
+sift_maint_take_rescan(SiftMaintShmem *m, Oid db)
+{
+	bool		take = false;
+
+	if (!m->rescan_needed)
+		return false;
+	sift_maint_begin(m);
+	if (m->rescan_needed && m->nrefused == 0 && m->nqueued + m->nclaimed < SIFT_MAINT_COALESCE_OCCUPANCY)
+	{
+		bool		found;
+		bool		any = clear_db_rescan(m, db, &found);
+
+		if (found || !any)
+		{
+			m->rescan_needed = any;
+			take = true;
+		}
+	}
+	sift_maint_end(m);
+	return take;
+}
+
+Oid
+sift_maint_db_rescan_next(const SiftMaintShmem *m, TimestampTz now)
+{
+	for (int i = 0; i < SIFT_MAINT_DBSTATE; i++)
+	{
+		const SiftMaintDbState *e = &m->dbstate[i];
+
+		if (e->rescan_needed && !sift_maint_db_state_blocks(e, now))
+		{
+			bool		has_worker = false;
+
+			for (int w = 0; w < SIFT_MAINT_MAX_WORKERS && !has_worker; w++)
+				has_worker = m->worker[w].state != 0 && m->worker[w].db == e->db;
+			if (!has_worker)
+				return e->db;
+		}
+	}
+	return InvalidOid;
 }

@@ -58,7 +58,7 @@ sift_maint_table(void)
 	if (table == NULL && !table_tried)
 	{
 		table_tried = true;
-		/* MEM[MEM-SHM-06]: DSM maintenance queue sift_maint (fixed; 8192x128 B slots) */
+		/* MEM[MEM-SHM-06]: DSM maintenance queue sift_maint (fixed; 65536x128 B slots) */
 		if ((table = sift_dsm_try(TABLE_NAME, sift_maint_shmem_size(), table_init)) != NULL)
 		{
 			sift_tranche_register(table->tranche, "SiftMaintShmem");
@@ -402,6 +402,12 @@ sift_maint_sched_worker_main(Datum main_arg)
 		ran = run_guarded(m, db, &yielded);
 		if (ran > 0 || sift_maint_due_soon(m, &sift_maint_server_host, db))
 			idle = 0;
+		else if (sift_maint_take_rescan(m, db))
+		{
+			sift_maint_rescan_db();
+			idle = 0;
+			continue;
+		}
 		sift_maint_reap_due(m, &sift_maint_server_host, GetCurrentTimestamp());
 		if (idle >= SIFT_MAINT_IDLE_NAPS || yielded)
 			break;

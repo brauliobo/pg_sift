@@ -37,5 +37,6 @@ extern bool sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_
  * wanted (NULL: every partition) says which of the entries the caller touched
  */
 extern void sift_f2_maint_note_parts(Relation rel, const struct SiftPartitionEntry *entries, int n, bool (*wanted) (const struct SiftPartitionEntry *e, void *arg), void *arg);
+extern void sift_f2_rescan_rel(Relation rel);
 
 #endif							/* SIFT_COL_F2_VACUUM_RUN_H */

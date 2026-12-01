@@ -25,7 +25,7 @@ typedef struct SiftColMetaPageData
 	uint64		manifest_version;	/* bumped by every commit of the manifest */
 
 	BlockNumber partdir_root_blk;
-	uint32		partdir_level;	/* 0: the root is a leaf, 1: root and leaves, 2: three levels */
+	uint32		partdir_level;	/* 0: the root is a leaf, 1: root and leaves, 2..3: interior levels */
 	BlockNumber fsm_meta_blk;
 	BlockNumber high_water;		/* the blocks allocated: the file is at least this long */
 	BlockNumber meta_slab_end;	/* the first metadata slab is [3, meta_slab_end) */

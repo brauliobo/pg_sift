@@ -101,7 +101,7 @@ find(const SiftMaintShmem *m, uint32 h, const SiftMaintReq *r)
 {
 	for (uint32 p = h & (SIFT_MAINT_HASH_SIZE - 1);; p = (p + 1) & (SIFT_MAINT_HASH_SIZE - 1))
 	{
-		int			i = ((const volatile int16 *) m->hash_idx)[p];
+		int			i = ((const volatile int32 *) m->hash_idx)[p];
 
 		if (i < 0)
 			return -1;
@@ -128,7 +128,7 @@ slot_take(SiftMaintShmem *m, int i, uint32 h)
 
 	while (m->hash_idx[p] >= 0)
 		p = (p + 1) & (SIFT_MAINT_HASH_SIZE - 1);
-	m->hash_idx[p] = (int16) i;
+	m->hash_idx[p] = (int32) i;
 	m->khash[i] = h;
 	m->free_bits[i / 64] &= ~(UINT64CONST(1) << (i % 64));
 }
@@ -166,6 +166,8 @@ static void
 dequeue(SiftMaintShmem *m, SiftMaintSlot *s)
 {
 	m->queued_tier[s->tier]--;
+	if (sift_maint_part_parallel(s->kind, s->part_id))
+		m->npart_queued--;
 	remove_active(m, s, m->queued, &m->nqueued);
 }
 
@@ -215,6 +217,8 @@ sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before)
 	s->active_pos = m->nqueued;
 	m->queued[m->nqueued++] = s - m->slot;
 	m->queued_tier[s->tier]++;
+	if (sift_maint_part_parallel(s->kind, s->part_id))
+		m->npart_queued++;
 }
 
 static SiftPacerTier
@@ -234,10 +238,11 @@ request_score(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier)
 	return sift_maint_score(tier, urgency);
 }
 
-/* A request the full queue refused waits in refused[] once per key (the oldest one gives way to a newer one when that is full too) */
+/* A request the full queue refused waits in refused[] once per key; rescan_needed ensures no relation is stranded */
 static void
 refuse(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 score, TimestampTz now)
 {
+	sift_maint_db_mark_rescan(m, r->db);
 	for (uint32 k = 0; k < m->nrefused; k++)
 		if (m->refused[k].db == r->db && m->refused[k].rel == r->rel && m->refused[k].kind == r->kind && partition_key(r->kind, m->refused[k].part_id) == partition_key(r->kind, r->part_id))
 			return;
@@ -263,14 +268,78 @@ requeue_refused(SiftMaintShmem *m)
 	}
 }
 
+static void
+collapse_parallel(SiftMaintShmem *m)
+{
+	for (int at = (int) m->nqueued - 1; at >= 0; at--)
+	{
+		int			i = m->queued[at];
+		SiftMaintSlot *s = &m->slot[i];
+		SiftMaintReq r0 = {.db = s->db,.rel = s->rel,.kind = s->kind};
+		uint32		h0;
+		int			j;
+
+		if (!sift_maint_part_parallel(s->kind, s->part_id))
+			continue;
+		h0 = key_hash(&r0);
+		j = find(m, h0, &r0);
+		if (j >= 0)
+		{
+			SiftMaintSlot *d = &m->slot[j];
+
+			if (s->score > d->score)
+			{
+				d->score = s->score;
+				if (d->state == SIFT_SLOT_QUEUED)
+				{
+					m->queued_tier[d->tier]--;
+					m->queued_tier[s->tier]++;
+				}
+				d->tier = s->tier;
+				m->stats.upgraded++;
+			}
+			d->enqueued_at = Min(d->enqueued_at, s->enqueued_at);
+			d->not_before = Min(d->not_before, s->not_before);
+			d->rerun |= d->state == SIFT_SLOT_CLAIMED;
+			dequeue(m, s);
+			slot_free(m, i);
+			m->stats.coalesced++;
+		}
+		else
+		{
+			hash_remove(m, i);
+			s->part_id = 0;
+			slot_take(m, i, h0);
+			m->npart_queued--;
+		}
+	}
+}
+
 static SiftMaintEnq
 enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 score, TimestampTz now)
 {
-	uint32		h = key_hash(r);
-	int			i = find(m, h, r);
+	SiftMaintReq eff = *r;
+	uint32		h;
+	int			i;
 	SiftMaintEnq res = SIFT_ENQ_QUEUED;
 	SiftMaintSlot *s;
 
+	if (m->nqueued + m->nclaimed >= SIFT_MAINT_COALESCE_OCCUPANCY)
+	{
+		if (m->npart_queued > 0)
+			collapse_parallel(m);
+		if (sift_maint_part_parallel(eff.kind, eff.part_id))
+			eff.part_id = 0;
+	}
+	h = key_hash(&eff);
+	i = find(m, h, &eff);
+	if (i < 0 && sift_maint_part_parallel(eff.kind, eff.part_id))
+	{
+		SiftMaintReq r0 = {.db = eff.db,.rel = eff.rel,.kind = eff.kind};
+
+		if ((i = find(m, key_hash(&r0), &r0)) >= 0)
+			eff.part_id = 0;
+	}
 	if (i >= 0)
 	{
 		s = &m->slot[i];
@@ -287,7 +356,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 			s->tier = tier;
 			m->stats.upgraded++;
 		}
-		if (s->part_id != r->part_id)
+		if (s->part_id != eff.part_id)
 			s->part_id = 0;
 		s->rerun = s->state == SIFT_SLOT_CLAIMED;
 		return res;
@@ -297,9 +366,10 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		if ((i = eviction_victim(m, score)) < 0)
 		{
 			m->stats.overflowed++;
-			refuse(m, r, tier, score, now);
+			refuse(m, &eff, tier, score, now);
 			return SIFT_ENQ_FULL;
 		}
+		sift_maint_db_mark_rescan(m, m->slot[i].db);
 		dequeue(m, &m->slot[i]);
 		slot_free(m, i);
 		m->stats.evicted++;
@@ -307,12 +377,12 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	}
 	s = &m->slot[i];
 	slot_take(m, i, h);
-	s->db = r->db;
-	s->rel = r->rel;
-	s->kind = r->kind;
+	s->db = eff.db;
+	s->rel = eff.rel;
+	s->kind = eff.kind;
 	s->tier = tier;
 	s->score = score;
-	s->part_id = r->part_id;
+	s->part_id = eff.part_id;
 	s->enqueued_at = now;
 	sift_maint_requeue(m, s, 0);
 	m->stats.enqueued++;
@@ -331,6 +401,12 @@ covered(SiftMaintShmem *m, const SiftMaintReq *r, uint32 score)
 		return false;
 	pg_read_barrier();
 	i = find(m, key_hash(r), r);
+	if (i < 0 && sift_maint_part_parallel(r->kind, r->part_id))
+	{
+		SiftMaintReq r0 = {.db = r->db,.rel = r->rel,.kind = r->kind};
+
+		i = find(m, key_hash(&r0), &r0);
+	}
 	if (i >= 0)
 	{
 		const SiftMaintSlot *s = &m->slot[i];
@@ -775,6 +851,8 @@ purge(SiftMaintShmem *m, Oid db, Oid rel)
 		if (m->refused[k].db != db || (OidIsValid(rel) && m->refused[k].rel != rel))
 			m->refused[kept++] = m->refused[k];
 	m->nrefused = kept;
+	if (!OidIsValid(rel))
+		sift_maint_db_clear_rescan(m, db);
 	requeue_refused(m);
 	sift_maint_end(m);
 }
@@ -800,9 +878,10 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 	SiftPacerTier tier = SIFT_TIER_P0;
 	SiftMaintKick res = SIFT_KICK_WOKE;
 	Oid			db = InvalidOid;
-	bool		busy = false;
+	bool		busy = false,
+				rescan = false;
 	SiftMaintTicket t = {-1};
-	int			i, j, cap;
+	int			i, j = -1, cap;
 	int			wake[SIFT_MAINT_MAX_WORKERS];
 
 	sift_maint_reap_due(m, host, now);
@@ -810,25 +889,37 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 	sift_shm_lock_shared(&m->lock);
 	if ((i = sift_maint_pick(m, InvalidOid, cold_ok, now, PICK_BEST)) < 0)
 	{
-		res = !cold_ok && sift_maint_pick(m, InvalidOid, true, now, PICK_BEST) >= 0 ? SIFT_KICK_DEFERRED : SIFT_KICK_NONE;
-		sift_shm_unlock(&m->lock);
-		return res;
+		if (m->rescan_needed && m->nrefused == 0 && m->nqueued + m->nclaimed < SIFT_MAINT_COALESCE_OCCUPANCY &&
+			OidIsValid(db = sift_maint_db_rescan_next(m, now)))
+		{
+			tier = SIFT_TIER_P3;
+			rescan = true;
+		}
+		else
+		{
+			res = !cold_ok && sift_maint_pick(m, InvalidOid, true, now, PICK_BEST) >= 0 ? SIFT_KICK_DEFERRED : SIFT_KICK_NONE;
+			sift_shm_unlock(&m->lock);
+			return res;
+		}
 	}
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
-		wake[w] = m->worker[w].state == 2 && m->worker[w].db == m->slot[i].db ? m->worker[w].procno : -1;
-	if ((j = sift_maint_pick(m, InvalidOid, cold_ok, now, PICK_UNSERVED)) < 0)
+		wake[w] = !rescan && m->worker[w].state == 2 && m->worker[w].db == m->slot[i].db ? m->worker[w].procno : -1;
+	if (!rescan && (j = sift_maint_pick(m, InvalidOid, cold_ok, now, PICK_UNSERVED)) < 0)
 		j = (busy = sift_maint_needs_worker(m, m->slot[i].db, cold_ok, now)) ? i : -1;
-	if (j >= 0)
+	if (!rescan && j >= 0)
 	{
 		db = m->slot[j].db;
 		tier = (SiftPacerTier) m->slot[j].tier;
 	}
 	sift_shm_unlock(&m->lock);
-	if (j >= 0)
+	if (rescan || j >= 0)
 	{
 		cap = effective_max_of(m, host);
 		sift_maint_begin(m);
-		res = !sift_maint_needs_worker(m, db, cold_ok, now) ? SIFT_KICK_WOKE : (t = reserve_locked(m, db, now, cap)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
+		if (rescan)
+			res = (!m->rescan_needed || worker_for(m, db) >= 0) ? SIFT_KICK_NONE : (t = reserve_locked(m, db, now, cap)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
+		else
+			res = !sift_maint_needs_worker(m, db, cold_ok, now) ? SIFT_KICK_WOKE : (t = reserve_locked(m, db, now, cap)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
 		sift_maint_end(m);
 	}
 	if (res == SIFT_KICK_SPAWNED && reserve_over_shared_limit(m, host, t))
