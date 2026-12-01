@@ -152,7 +152,8 @@ arena_put(SiftStarDim *d, const char *p, uint32 len)
 		d->arena = d->arena == NULL ? palloc(cap) : repalloc(d->arena, cap);
 		d->arena_cap = cap;
 	}
-	memcpy(d->arena + off, p, len);
+	if (len > 0)
+		memcpy(d->arena + off, p, len);
 	d->arena_used = off + len;
 	return off;
 }

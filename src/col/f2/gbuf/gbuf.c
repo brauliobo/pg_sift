@@ -653,7 +653,7 @@ sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const SiftRow
 	gb->col_isnull = palloc0(sizeof(bool *) * gb->ncols);
 
 	for (int c = 0; c < rb->ncols; c++)
-		if (rb->xpay[c] != NULL && rb->xpay[c][r] != NULL)
+		if (!sift_rowbuf_is_child(rb, c) && rb->xpay[c] != NULL && rb->xpay[c][r] != NULL)
 			exc_bytes += sizeof(SiftExcHeader) + 2 * sizeof(SiftVariantExcEntry) + TYPEALIGN(8, rb->xplen[c][r]);
 	rec = palloc0(hdrlen + exc_bytes);
 	hdr = (SiftGranuleHeader *) rec;
@@ -663,6 +663,8 @@ sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const SiftRow
 
 	for (int c = 0; c < rb->ncols; c++)
 	{
+		if (sift_rowbuf_is_child(rb, c))
+			continue;
 		gb->col_decoded[c] = true;
 		gb->col_isnull[c] = palloc(sizeof(bool));
 		gb->col_isnull[c][0] = rb->isnull[c][r];

@@ -708,12 +708,14 @@ static void
 scan_part(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px, Snapshot snap)
 {
 	SiftF2PartPin *pin = sift_f2_scan_pin(rel, d, (uint32) e->part_id);
-	MemoryContext old;
+	MemoryContext old = CurrentMemoryContext;
 
-	if (s->part_cx == NULL)
-		s->part_cx = sift_mem_allocset_create(s->cx, "sift f2 scan part");
-	MemoryContextReset(s->part_cx);
-	old = MemoryContextSwitchTo(s->part_cx);
+	/* pin_win keeps PartPreds pointers across parts until drain/replay */
+	if (s->pinwin == NULL)
+	{
+		MemoryContextSwitchTo(s->part_cx != NULL ? s->part_cx : (s->part_cx = sift_mem_allocset_create(s->cx, "sift f2 scan part")));
+		MemoryContextReset(s->part_cx);
+	}
 	PG_TRY();
 	{
 		if (!sift_f2_zones_answer(rel, s, pin, e, d, px))
@@ -722,7 +724,8 @@ scan_part(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sche
 	PG_FINALLY();
 	{
 		MemoryContextSwitchTo(old);
-		MemoryContextReset(s->part_cx);
+		if (s->pinwin == NULL)
+			MemoryContextReset(s->part_cx);
 		sift_f2_pin_release(pin);
 	}
 	PG_END_TRY();
