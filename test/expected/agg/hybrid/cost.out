@@ -1,7 +1,7 @@
 -- The planner chooses between the hybrid node and PostgreSQL's own plan by cost. A tenant whose ACL names a few items, which a btree probe reads in a fraction of a millisecond, keeps the standard plan; so does a large one, whose ACL a hash join meets as fast (40,000 rows: 4.7 ms against 6.3 ms for the hybrid node). A mid tenant runs about as fast either way (6.1 ms against 6.7 ms) and keeps the standard plan, which the hybrid node must beat by a margin; a generic plan takes the hybrid node. Every result is compared with the standard plan.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE ct_docs (id int PRIMARY KEY, region text NOT NULL, amount numeric(10,2) NOT NULL, body text NOT NULL);
 INSERT INTO ct_docs
 SELECT i, 'r' || (i % 6), ((i * 37) % 100000) / 100.0,

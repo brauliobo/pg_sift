@@ -3,7 +3,7 @@
 -- requires: build col
 SET client_min_messages = warning;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET seq_page_cost = 10000;
 SET random_page_cost = 10000;
 CREATE TABLE po (id int NOT NULL, d date NOT NULL, qty int) PARTITION BY RANGE (d);

@@ -2,7 +2,7 @@
 -- four, returns the same rows. The data is made by arithmetic with NULL keys and values, so that the output does not depend on the version. The plans themselves (a Gather over Sift Aggregate,
 -- Parallel Strategy in EXPLAIN) are asserted in agg/parallel_2stage_robust.sql, which needs the extension.
 CREATE EXTENSION pg_sift;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers = 8;
 SET parallel_setup_cost = 0;

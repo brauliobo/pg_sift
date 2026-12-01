@@ -6,7 +6,7 @@
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET cpu_tuple_cost = 0.5;
 CREATE TABLE th (id int PRIMARY KEY, grp int, a numeric(12,2), b numeric(12,2), c numeric(12,2), w numeric(18,4), d1 date, d2 date, n4 int, i8 bigint, f8 float8, tag text) WITH (autovacuum_enabled = false);
 CREATE TABLE tc (LIKE th INCLUDING ALL) WITH (autovacuum_enabled = false);

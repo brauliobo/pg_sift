@@ -2,7 +2,7 @@
 -- Every result is compared with the same query that the hybrid scan refuses (a volatile qual is added), and the node and its direction are read from EXPLAIN.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE mm_docs (
 	id int PRIMARY KEY, tenant int NOT NULL, region int NOT NULL, amount int NOT NULL, tags text[] NOT NULL,
 	label text COLLATE "C" NOT NULL, body text NOT NULL, active boolean NOT NULL, seen timestamptz NOT NULL, note text, price numeric(12,2));

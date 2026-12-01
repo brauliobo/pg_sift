@@ -4,7 +4,7 @@
 -- they agree, the second that the plan is the node's.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 

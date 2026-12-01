@@ -3,7 +3,7 @@
 -- (a volatile qual is added) and the node is read from EXPLAIN. The statements run on tables with committed, updated, inserted and deleted rows, and again in the transaction that changed them.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE oc_col (id int PRIMARY KEY, tenant int NOT NULL, category int NOT NULL, region text NOT NULL, body text NOT NULL);
 INSERT INTO oc_col
 SELECT i, 1 + i % 400, 1 + i % 20, 'r' || (i % 6),

@@ -2,7 +2,7 @@
 -- parts it does not name; each phase is checked on a new connection) and when a key has fewer rows than the limit; each answer is compared with the heap's (aggregate off), and the statements the ring answered are counted.
 \set ON_ERROR_STOP on
 CREATE EXTENSION pg_sift;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 DROP TABLE IF EXISTS tt_ev, tt_pr CASCADE;
 CREATE TABLE tt_ev (id bigint PRIMARY KEY, entity_id int NOT NULL, event_ts timestamp NOT NULL, amount numeric(12,2) NOT NULL, qty int NOT NULL);

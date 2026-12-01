@@ -3,7 +3,7 @@
 -- and again inside the transaction that changed them.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE ha_docs (
 	id int PRIMARY KEY, tenant int NOT NULL, region int NOT NULL, amount int NOT NULL, active boolean NOT NULL, seen timestamptz NOT NULL, day date NOT NULL, note int, body text NOT NULL) USING sift_table;
 INSERT INTO ha_docs

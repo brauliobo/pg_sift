@@ -1,8 +1,8 @@
 -- Format 2.0 sift_table: the rows a statement reads by address, and the quals it hands to the scan, give the rows a heap gives.
 -- The key order scatters the addresses of the rows over the granules of the part (no granule holds a range of them), as the load of a table in the order of a key does.
--- About 3 s. EXPLAIN (SIFT) needs PostgreSQL 18: table_f2_fetch_1.out is the same test where it says so. Run on a build where new tables take Format 2.0 (sift.test_create_format1 off).
+-- About 3 s. EXPLAIN (SIFT) needs PostgreSQL 18: table_f2_fetch_1.out is the same test where it says so.
 CREATE EXTENSION IF NOT EXISTS pg_sift CASCADE;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET statement_timeout = '240s';

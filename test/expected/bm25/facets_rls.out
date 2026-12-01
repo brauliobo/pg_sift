@@ -3,7 +3,7 @@
 -- Every comparison prints the rows of the two answers that differ: none.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE ROLE fr_alice;
 CREATE ROLE fr_bob;
 CREATE ROLE fr_admin BYPASSRLS;
