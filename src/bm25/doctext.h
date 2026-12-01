@@ -45,6 +45,8 @@ typedef struct DocText
 	MemoryContext wcx;
 	SiftKey    *wkey;
 	text	  **wtext;
+	uint64	   *wukey;
+	bool	   *whas_ukey;
 	uint32		nwin;
 	uint32		wpos;
 	uint32		wmax;			/* the docs of the next window: it doubles while the texts of a window take less than half of what they may, and halves when they take more */
