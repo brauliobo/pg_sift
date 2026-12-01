@@ -247,9 +247,11 @@ typedef struct SiftLivePackedSet
 	SiftLivePackedKey *slots;
 	uint32		mask;
 	uint32		count;
+	uint64		version;
 } SiftLivePackedSet;
 
 extern void sift_live_packed_set_build(Relation rel, SiftLivePackedSet *set);
+extern void sift_live_packed_set_add(SiftLivePackedSet *set, BlockNumber blk, uint64 part_gen);
 extern void sift_live_packed_set_remove(SiftLivePackedSet *set, BlockNumber blk, uint64 part_gen);
 extern void sift_live_packed_set_free(SiftLivePackedSet *set);
 

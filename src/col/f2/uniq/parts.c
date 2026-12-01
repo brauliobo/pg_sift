@@ -23,6 +23,7 @@
 #include "col/f2/uniq/parts.h"
 #include "col/granule/granule.h"
 #include "core/cachebudget.h"
+#include "core/hash.h"
 #include "core/memtrack.h"
 
 #define PART_ROWS_MAX	16384		/* a part of more rows is read by the scan: the keys of a compacted part are not worth the heap reads */
@@ -47,8 +48,11 @@ typedef struct Covered
 {
 	PartId		id;
 	int			partition;		/* in the directory of the manifest the filter has seen */
+	int			part_idx;		/* index in plan->partlists[partition].parts */
 	SiftPartDesc desc;
 	uint64	   *bloom;
+	uint32	   *tags;
+	uint32		ntags;
 	uint32		mask;			/* the filter has mask + 1 bits, a power of two */
 } Covered;
 
@@ -61,11 +65,17 @@ typedef struct Filter
 	uint32		ublocks;
 	uint32		count;			/* the tags put in it */
 	bool		full;
+	bool		tombstone;		/* collapsed to a 128 B tombstone after !sift_cache_commit() */
+	bool		parts_fp_valid;
+	bool		all_covered;
+	int			tomb_budget_kb;
+	int			npartitions;
 	Covered    *covered;		/* ascending by generation */
 	int			ncovered;
-	uint64		version;		/* of the manifest rest was made from */
-	uint64		scope_gen;
-	SiftPlanSnapshot *rest;
+	uint64		parts_fp;
+	uint64		uncov_fp;
+	uint64		tomb_xact_used;
+	SiftPlanPartList *rest_partlists;
 } Filter;
 
 typedef struct FilterEntry
@@ -150,16 +160,16 @@ bloom_bit(uint32 tag, int j, uint32 mask)
 	return (h1 + j * h2) & mask;
 }
 
-/* The filter of n tags, NULL where the budget of the caches has no room for it */
+/* The filter of n tags, NULL where the budget of the caches has no room for it + extra_bytes */
 static uint64 *
-bloom_make(Filter *f, const uint32 *tags, uint32 n, uint32 *mask)
+bloom_make(Filter *f, const uint32 *tags, uint32 n, Size extra_bytes, uint32 *mask)
 {
 	uint64		bits = 64;
 	uint64	   *words;
 
 	while (bits < (uint64) n * BLOOM_BITS_PER_KEY)
 		bits <<= 1;
-	if (!sift_cache_room(bits / 8))
+	if (!sift_cache_room(bits / 8 + extra_bytes))
 		return NULL;
 	words = MemoryContextAllocZero(f->cx, bits / 8);
 	*mask = (uint32) (bits - 1);
@@ -271,25 +281,32 @@ read_part(Relation index, Relation heap, uint64 partition_id, const SiftPartDesc
 
 /* Reads a part not covered yet into c, its tags into the filter of the index and its own filter; false when they have no room (the filter of the index is full from then on) */
 static bool
-cover(Filter *f, Relation index, Relation heap, uint64 partition_id, int partition, const SiftPartDesc *d, SiftUniqSlabKeyFn key_fp, void *arg, Covered *c)
+cover(Filter *f, Relation index, Relation heap, uint64 partition_id, int partition, int part_idx, const SiftPartDesc *d, SiftUniqSlabKeyFn key_fp, void *arg, Covered *c)
 {
 	PartTags	tags = {.cap = d->nrows};
 	bool		ok;
+	Size		tag_bytes;
 
 	tags.tag = palloc(Max(tags.cap, 1) * sizeof(uint32));
 	ok = read_part(index, heap, partition_id, d, key_fp, arg, &tags);
 	ok = ok && f->count + tags.n <= union_capacity(f);
-	c->bloom = ok ? bloom_make(f, tags.tag, tags.n, &c->mask) : NULL;
+	tag_bytes = (Size) Max(tags.n, 1) * sizeof(uint32);
+	c->bloom = ok ? bloom_make(f, tags.tag, tags.n, tag_bytes, &c->mask) : NULL;
 	ok = c->bloom != NULL;
-	for (uint32 i = 0; ok && i < tags.n; i++)
-		union_put(f, tags.tag[i]);
-	f->full |= !ok;
 	if (ok)
 	{
+		c->tags = MemoryContextAlloc(f->cx, tag_bytes);
+		if (tags.n > 0)
+			memcpy(c->tags, tags.tag, tags.n * sizeof(uint32));
+		c->ntags = tags.n;
+		for (uint32 i = 0; i < tags.n; i++)
+			union_put(f, tags.tag[i]);
 		c->id = part_id(d);
 		c->partition = partition;
+		c->part_idx = part_idx;
 		c->desc = *d;
 	}
+	f->full |= !ok;
 	pfree(tags.tag);
 	return ok;
 }
@@ -305,18 +322,20 @@ covered_free_unless(const Covered *old, int nold, const Covered *now, int nnow)
 		while (j < nnow && now[j].id.gen < old[i].id.gen)
 			j++;
 		if (j == nnow || now[j].bloom != old[i].bloom)
+		{
 			pfree(old[i].bloom);
+			if (old[i].tags != NULL)
+				pfree(old[i].tags);
+		}
 	}
 }
 
-/* The filter of the index made again, of blocks blocks, with no part covered */
+/* Rebuilds the index union filter of `blocks` blocks from surviving covered parts without re-reading the heap */
 static void
-union_reset(Filter *f, uint32 blocks)
+union_reset(Filter *f, uint32 blocks, const Covered *keep, int nkeep)
 {
 	const Size	bytes = (Size) blocks * UNION_BLOCK_WORDS * sizeof(uint64);
 
-	covered_free_unless(f->covered, f->ncovered, NULL, 0);
-	f->ncovered = 0;
 	if (f->ubits != NULL)
 	{
 		pfree(f->ubits);
@@ -326,111 +345,204 @@ union_reset(Filter *f, uint32 blocks)
 	f->full = !sift_cache_room(bytes);
 	if (!f->full)
 	{
+		uint32		cap;
+
 		f->ubits = MemoryContextAllocZero(f->cx, bytes);
 		f->ublocks = blocks;
+		cap = union_capacity(f);
+		for (int k = 0; k < nkeep && !f->full; k++)
+		{
+			if (f->count + keep[k].ntags > cap)
+			{
+				f->full = true;
+				break;
+			}
+			for (uint32 i = 0; i < keep[k].ntags; i++)
+				union_put(f, keep[k].tags[i]);
+		}
 	}
 }
 
-/* A copy of plan in cx without the covered parts */
-static SiftPlanSnapshot *
-rest_of(const SiftPlanSnapshot *plan, const Filter *f, MemoryContext cx)
+static uint64
+plan_parts_fp(const SiftPlanSnapshot *plan)
 {
-	SiftPlanSnapshot *rest = MemoryContextAlloc(cx, sizeof(SiftPlanSnapshot));
+	uint64		h = sift_fmix64((uint64) plan->npartitions);
 
-	*rest = *plan;
-	rest->partitions = MemoryContextAlloc(cx, Max(plan->npartitions, 1) * sizeof(SiftPartitionEntry));
-	memcpy(rest->partitions, plan->partitions, plan->npartitions * sizeof(SiftPartitionEntry));
-	rest->partlists = MemoryContextAlloc(cx, Max(plan->npartitions, 1) * sizeof(SiftPlanPartList));
+	for (int i = 0; i < plan->npartitions; i++)
+	{
+		const SiftPlanPartList *l = &plan->partlists[i];
+
+		h = sift_fmix64(h ^ plan->partitions[i].part_id);
+		h = sift_fmix64(h ^ (uint64) l->nparts);
+		for (int p = 0; p < l->nparts; p++)
+		{
+			const SiftPartDesc *d = &l->parts[p];
+
+			h = sift_fmix64(h ^ d->part_gen);
+			h = sift_fmix64(h ^ d->header_blk);
+			h = sift_fmix64(h ^ U64FromFullTransactionId(d->min_xid));
+		}
+	}
+	return h;
+}
+
+static uint64
+uncov_parts_fp(const SiftPlanSnapshot *plan, const Filter *f)
+{
+	uint64		h = 0;
+
+	for (int i = 0; i < plan->npartitions; i++)
+	{
+		const SiftPlanPartList *l = &plan->partlists[i];
+
+		for (int p = 0; p < l->nparts; p++)
+		{
+			const SiftPartDesc *d = &l->parts[p];
+			PartId		id = part_id(d);
+
+			if (covered_find(f, &id) == NULL)
+			{
+				h = sift_fmix64(h ^ d->dv_blk);
+				h = sift_fmix64(h ^ d->dv_gen);
+				h = sift_fmix64(h ^ (((uint64) d->flags << 8) | d->ext_flags));
+			}
+		}
+	}
+	return h;
+}
+
+/* Rebuilds f->rest_partlists in f->rest_cx containing only uncovered parts of plan */
+static void
+build_rest_partlists(Filter *f, const SiftPlanSnapshot *plan)
+{
+	bool		all = true;
+	uint64		uh = 0;
+
+	if (f->rest_cx == NULL)
+		f->rest_cx = sift_cache_create_context_in(f->cx, "sift cache unique part keys rest");
+	else
+		MemoryContextReset(f->rest_cx);
+	f->rest_partlists = MemoryContextAlloc(f->rest_cx, Max(plan->npartitions, 1) * sizeof(SiftPlanPartList));
 	for (int i = 0; i < plan->npartitions; i++)
 	{
 		const SiftPlanPartList *from = &plan->partlists[i];
-		SiftPlanPartList *to = &rest->partlists[i];
+		SiftPlanPartList *to = &f->rest_partlists[i];
 
 		*to = *from;
-		to->parts = MemoryContextAlloc(cx, Max(from->nparts, 1) * sizeof(SiftPartDesc));
+		to->parts = NULL;
 		to->nparts = 0;
 		for (int p = 0; p < from->nparts; p++)
 		{
-			PartId		id = part_id(&from->parts[p]);
+			const SiftPartDesc *d = &from->parts[p];
+			PartId		id = part_id(d);
 
 			if (covered_find(f, &id) == NULL)
-				to->parts[to->nparts++] = from->parts[p];
+			{
+				if (to->parts == NULL)
+					to->parts = MemoryContextAlloc(f->rest_cx, from->nparts * sizeof(SiftPartDesc));
+				to->parts[to->nparts++] = *d;
+				uh = sift_fmix64(uh ^ d->dv_blk);
+				uh = sift_fmix64(uh ^ d->dv_gen);
+				uh = sift_fmix64(uh ^ (((uint64) d->flags << 8) | d->ext_flags));
+				all = false;
+			}
 		}
 	}
-	rest->part_id_ht = NULL;
-	rest->part_id_mask = 0;
-	rest->nscopes = 0;
-	rest->scopes = NULL;
-	rest->card_view = NULL;
-	return rest;
+	f->all_covered = all;
+	f->uncov_fp = uh;
 }
 
 /* The filter of the index is made again when it holds twice the keys of the parts it may take (a compaction replaced the others), or is too small for them: its blocks are 32 bits for each of their rows, at most UNION_BLOCKS_MAX */
 static void
-union_fit(Filter *f, const SiftPlanSnapshot *plan)
+union_fit(Filter *f, uint64 rows, const Covered *keep, int nkeep)
 {
-	uint64		rows = 0;
 	uint32		blocks = UNION_BLOCKS_MIN;
 
-	for (int i = 0; i < plan->npartitions; i++)
-		for (int p = 0; p < plan->partlists[i].nparts; p++)
-			if (eligible(&plan->partlists[i].parts[p]))
-				rows += plan->partlists[i].parts[p].nrows;
 	while (blocks < UNION_BLOCKS_MAX && (uint64) blocks * UNION_BLOCK_WORDS * 64 < rows * 4 * UNION_BITS_PER_KEY)
 		blocks <<= 1;
 	if (f->ubits == NULL || (!f->full && blocks > f->ublocks) || f->count > 2 * rows + STALE_SLACK)
-		union_reset(f, blocks);
+		union_reset(f, blocks, keep, nkeep);
 }
 
-/* Reads the parts of plan the table does not cover, and makes the manifest of the rest */
+/* Reads the parts of plan the table does not cover (when allow_cover), and updates the uncovered partlists */
 static void
-refresh(Filter *f, Relation index, Relation heap, const SiftPlanSnapshot *plan, SiftUniqSlabKeyFn key_fp, void *arg)
+refresh(Filter *f, Relation index, Relation heap, const SiftPlanSnapshot *plan, uint64 pfp, bool allow_cover, SiftUniqSlabKeyFn key_fp, void *arg)
 {
 	Covered    *now;
 	int			n = 0,
 				nparts = 0;
+	uint64		rows = 0;
 
 	for (int i = 0; i < plan->npartitions; i++)
 		nparts += plan->partlists[i].nparts;
 	now = palloc(Max(Min(nparts, COVERED_MAX), 1) * sizeof(Covered));
-	f->rest = NULL;
-	union_fit(f, plan);
 	for (int i = 0; i < plan->npartitions; i++)
-		for (int p = 0; p < plan->partlists[i].nparts && n < COVERED_MAX; p++)
+		for (int p = 0; p < plan->partlists[i].nparts; p++)
+		{
+			const SiftPartDesc *d = &plan->partlists[i].parts[p];
+
+			if (!eligible(d))
+				continue;
+			rows += d->nrows;
+			if (n < COVERED_MAX)
+			{
+				PartId		id = part_id(d);
+				Covered    *known = covered_find(f, &id);
+
+				if (known != NULL)
+				{
+					now[n] = *known;
+					now[n].partition = i;
+					now[n].part_idx = p;
+					now[n++].desc = *d;
+				}
+			}
+		}
+	union_fit(f, rows, now, n);
+	for (int i = 0; i < plan->npartitions && allow_cover && !f->full; i++)
+		for (int p = 0; p < plan->partlists[i].nparts && n < COVERED_MAX && !f->full; p++)
 		{
 			const SiftPartDesc *d = &plan->partlists[i].parts[p];
 			PartId		id = part_id(d);
-			Covered    *known = eligible(d) ? covered_find(f, &id) : NULL;
 
-			if (known != NULL)
-			{
-				now[n] = *known;
-				now[n].partition = i;
-				now[n++].desc = *d;
-			}
-			else if (eligible(d) && !f->full && cover(f, index, heap, plan->partitions[i].part_id, i, d, key_fp, arg, &now[n]))
+			if (eligible(d) && covered_find(f, &id) == NULL &&
+				cover(f, index, heap, plan->partitions[i].part_id, i, p, d, key_fp, arg, &now[n]))
 				n++;
 		}
 	qsort(now, n, sizeof(Covered), covered_cmp);
 	covered_free_unless(f->covered, f->ncovered, now, n);
-	MemoryContextReset(f->rest_cx);
 	if (f->covered != NULL)
 		pfree(f->covered);
 	f->covered = MemoryContextAlloc(f->cx, Max(n, 1) * sizeof(Covered));
 	memcpy(f->covered, now, n * sizeof(Covered));
 	f->ncovered = n;
 	pfree(now);
-	f->rest = rest_of(plan, f, f->rest_cx);
-	f->version = plan->manifest_version;
-	f->scope_gen = plan->scope_dir_gen;
+	build_rest_partlists(f, plan);
+	f->parts_fp = pfp;
+	f->parts_fp_valid = true;
+	f->npartitions = plan->npartitions;
 }
 
-/* The manifest of the rest and the covered parts whose filter holds the tag, a copy in cx */
-static const SiftPlanSnapshot *
-narrowed(const Filter *f, uint32 tag, MemoryContext cx)
+static SiftPlanSnapshot *
+shallow_snapshot(const SiftPlanSnapshot *plan, SiftPlanPartList *partlists, MemoryContext cx)
 {
-	const SiftPlanSnapshot *rest = f->rest;
-	SiftPlanSnapshot *plan;
+	SiftPlanSnapshot *out = MemoryContextAlloc(cx, sizeof(SiftPlanSnapshot));
+
+	*out = *plan;
+	out->partlists = partlists;
+	out->part_id_ht = NULL;
+	out->part_id_mask = 0;
+	out->nscopes = 0;
+	out->scopes = NULL;
+	out->card_view = NULL;
+	return out;
+}
+
+/* The manifest of the rest and the covered parts whose filter holds the tag, a copy in cx using fresh SiftPartDesc from plan */
+static const SiftPlanSnapshot *
+narrowed(const Filter *f, const SiftPlanSnapshot *plan, uint32 tag, MemoryContext cx)
+{
+	SiftPlanPartList *partlists;
 	int		   *pick = palloc(Max(f->ncovered, 1) * sizeof(int));
 	int			npick = 0;
 	int		   *counts;
@@ -441,35 +553,34 @@ narrowed(const Filter *f, uint32 tag, MemoryContext cx)
 	if (npick == 0)
 	{
 		pfree(pick);
-		return rest;
+		return shallow_snapshot(plan, f->rest_partlists, cx);
 	}
-	plan = MemoryContextAlloc(cx, sizeof(SiftPlanSnapshot));
-	*plan = *rest;
-	plan->partlists = MemoryContextAlloc(cx, Max(rest->npartitions, 1) * sizeof(SiftPlanPartList));
-	memcpy(plan->partlists, rest->partlists, rest->npartitions * sizeof(SiftPlanPartList));
-	counts = palloc0(Max(rest->npartitions, 1) * sizeof(int));
+	partlists = MemoryContextAlloc(cx, Max(plan->npartitions, 1) * sizeof(SiftPlanPartList));
+	memcpy(partlists, f->rest_partlists, plan->npartitions * sizeof(SiftPlanPartList));
+	counts = palloc0(Max(plan->npartitions, 1) * sizeof(int));
 	for (int i = 0; i < npick; i++)
 		counts[f->covered[pick[i]].partition]++;
-	for (int i = 0; i < rest->npartitions; i++)
+	for (int i = 0; i < plan->npartitions; i++)
 	{
-		SiftPlanPartList *list = &plan->partlists[i];
+		SiftPlanPartList *list = &partlists[i];
 
 		if (counts[i] > 0)
 		{
 			list->parts = MemoryContextAlloc(cx, (list->nparts + counts[i]) * sizeof(SiftPartDesc));
-			memcpy(list->parts, rest->partlists[i].parts, list->nparts * sizeof(SiftPartDesc));
+			if (f->rest_partlists[i].nparts > 0)
+				memcpy(list->parts, f->rest_partlists[i].parts, list->nparts * sizeof(SiftPartDesc));
 		}
 	}
 	for (int i = 0; i < npick; i++)
 	{
 		const Covered *c = &f->covered[pick[i]];
-		SiftPlanPartList *list = &plan->partlists[c->partition];
+		SiftPlanPartList *list = &partlists[c->partition];
 
-		list->parts[list->nparts++] = c->desc;
+		list->parts[list->nparts++] = plan->partlists[c->partition].parts[c->part_idx];
 	}
 	pfree(counts);
 	pfree(pick);
-	return plan;
+	return shallow_snapshot(plan, partlists, cx);
 }
 
 /* ---- the filters of the backend ---- */
@@ -528,12 +639,11 @@ filter_make(void)
 	Filter	   *f = MemoryContextAllocZero(cx, sizeof(Filter));
 
 	f->cx = cx;
-	f->rest_cx = sift_cache_create_context_in(cx, "sift cache unique part keys rest");
 	return f;
 }
 
 static FilterEntry *
-filter_get(Relation index)
+filter_get(Relation index, bool create)
 {
 	const RelFileLocator *key = &index->rd_locator;
 	FilterEntry *e;
@@ -541,7 +651,7 @@ filter_get(Relation index)
 	e = filters != NULL ? hash_search(filters, key, HASH_FIND, NULL) : NULL;
 	if (e == NULL)
 	{
-		if (!sift_cache_room(8192))
+		if (!create || !sift_cache_room(8192))
 			return NULL;
 		if (filters == NULL)
 		{
@@ -572,23 +682,52 @@ sift_uniq_parts_forget(const RelFileLocator *locator)
 }
 
 const SiftPlanSnapshot *
-sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *plan, uint64 fp64, SiftUniqSlabKeyFn key_fp, void *arg, MemoryContext cx)
+sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *plan, uint64 fp64, SiftUniqSlabKeyFn key_fp, void *arg, bool allow_cover, MemoryContext cx)
 {
-	FilterEntry *e = filter_get(index);
+	FilterEntry *e = filter_get(index, allow_cover);
 	const uint32 tag = tag_of(fp64);
+	uint64		pfp;
 
 	if (e == NULL)
 		return plan;
 	Filter	   *f = e->filter;
 
-	if (f->rest == NULL || plan->manifest_version != f->version || plan->scope_dir_gen != f->scope_gen)
+	pfp = plan_parts_fp(plan);
+	if (f->tombstone)
 	{
-		refresh(f, index, heap, plan, key_fp, arg);
-		if (!sift_cache_commit())
+		if (f->tomb_budget_kb == sift_backend_cache_kb &&
+			(f->parts_fp == pfp || sift_cache_used_in_xact(f->tomb_xact_used)))
+			return plan;
+		f->tombstone = false;
+		f->full = false;
+		f->parts_fp_valid = false;
+	}
+	if (!f->parts_fp_valid || f->parts_fp != pfp)
+	{
+		refresh(f, index, heap, plan, pfp, allow_cover, key_fp, arg);
+		if (allow_cover && !sift_cache_commit())
 		{
-			filter_drop(e);
+			MemoryContext old_cx = f->cx;
+			MemoryContext tomb_cx = sift_cache_create_context("sift cache unique part keys");
+			Filter	   *tomb = MemoryContextAllocZero(tomb_cx, sizeof(Filter));
+
+			tomb->cx = tomb_cx;
+			tomb->used = f->used;
+			tomb->full = true;
+			tomb->tombstone = true;
+			tomb->parts_fp_valid = true;
+			tomb->parts_fp = pfp;
+			tomb->tomb_budget_kb = sift_backend_cache_kb;
+			tomb->tomb_xact_used = f->used;
+			e->filter = tomb;
+			sift_cache_delete_context(old_cx);
+			(void) sift_cache_commit();
 			return plan;
 		}
 	}
-	return f->ubits != NULL && union_has(f, tag) ? narrowed(f, tag, cx) : f->rest;
+	else if (!f->all_covered && uncov_parts_fp(plan, f) != f->uncov_fp)
+		build_rest_partlists(f, plan);
+	if (f->full && f->ncovered == 0)
+		return plan;
+	return f->ubits != NULL && union_has(f, tag) ? narrowed(f, plan, tag, cx) : shallow_snapshot(plan, f->rest_partlists, cx);
 }
