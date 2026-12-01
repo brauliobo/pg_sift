@@ -149,7 +149,7 @@ if [[ $MODE == --selftest ]]; then
 		# the quick tier of every flavour (PostgreSQL 17, 18, 19, arm64) is cut by weight: every job once, the shards within 15% of each other (the jobs after the pool counted on their shard, times the lanes they idle), and each
 		# shard queues its jobs heaviest first
 		for fl in 17 18 19 arm; do
-		for ns in 3 4; do
+		for ns in 3 4 $([[ $fl == 18 ]] && echo 6); do
 			plan_of quick $fl; all=$(awk '{print $1}' <<<"$PLAN_OUT" | sort)
 			got= lo='' hi=0
 			for (( k = 1; k <= ns; k++ )); do
@@ -167,7 +167,7 @@ if [[ $MODE == --selftest ]]; then
 				echo "FAIL: the load gate must run after the pool on shard $ns/$ns of the quick tier on $fl"; bad=1
 			}
 			[[ $all == "$(awk 'NF {print $1}' <<<"$got" | sort)" ]] || { echo "FAIL: the $ns shards of the quick tier on $fl are not the plan, each job once"; bad=1; }
-			(( hi * 100 <= lo * 115 )) || { echo "FAIL: the $ns shards of the quick tier on $fl are unbalanced by the weights (heaviest $hi s, lightest $lo s)"; bad=1; }
+			(( hi * 100 <= lo * 105 )) || { echo "FAIL: the $ns shards of the quick tier on $fl are unbalanced by the weights (heaviest $hi s, lightest $lo s)"; bad=1; }
 		done
 		done
 	fi
@@ -193,7 +193,16 @@ if [[ $MODE == --selftest ]]; then
 				{ echo "FAIL: the previous-major upgrade jobs do not share a shard"; bad=1; }
 			counts=$(awk -v n="$ns" '$2 ~ /^tap-(shell-)?compat\// {count[$1]++} END {for (k=1;k<=n;k++) print count[k]+0}' <<<"$out" | sort -n)
 			lo=$(head -1 <<<"$counts"); hi=$(tail -1 <<<"$counts")
-			(( lo > 0 && hi - lo <= 1 )) || { echo "FAIL: the compatibility jobs are unevenly spread across $ns shards"; bad=1; }
+			if (( ns == 3 )); then
+				(( lo > 0 && hi - lo <= 1 )) || { echo "FAIL: the compatibility jobs are unevenly spread across $ns shards"; bad=1; }
+			else
+				(( lo > 0 )) || { echo "FAIL: a shard of $ns has no compatibility job"; bad=1; }
+				for (( k = 3; k <= ns; k++ )); do
+					[[ $(env SIFT_CI_PG_MAJOR=18 SIFT_CI_SHARD=$k/$ns "$0" --toolchain quick) == no &&
+					   $(env SIFT_CI_PG_MAJOR=18 SIFT_CI_SHARD=$k/$ns "$0" --history quick) == no ]] ||
+						{ echo "FAIL: shard $k/$ns needs toolchain or history (must stay on shards 1-2)"; bad=1; }
+				done
+			fi
 		done
 	fi
 	if st_on shards-quick; then
@@ -242,10 +251,14 @@ if [[ $MODE == --selftest ]]; then
 		for ns in 2 3; do
 			out=$(env SIFT_CI_PG_MAJOR=18 SIFT_CI_ASSERT=1 SIFT_CI_AFFECTED="$ASSERT_JOBS" SIFT_CI_SHARD=all/$ns SIFT_LANES=4 "$0" --plan quick)
 			gate_parts=$(awk '$2 ~ /^fast-gate-assert-/ && $4 == "after" {gsub(/\\/, "", $NF); print $1, $2, $NF}' <<<"$out" | sort)
-			[[ $gate_parts == $'1 fast-gate-assert-a 1,2,3,9\n2 fast-gate-assert-b 4,6,7,8' ]] || {
+			[[ $gate_parts == $'1 fast-gate-assert-a 1,2,3,6,9\n2 fast-gate-assert-b 4,7,8' ]] || {
 				echo "FAIL: assertion all/$ns must isolate fast-gate-assert-a and -b after the pool on shards 1 and 2 (got '$gate_parts')"; bad=1
 			}
 		done
+		[[ $(env SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS='^fuzz$' FZ_PREBUILT=/stage/fuzz "$0" --toolchain quick) == no ]] ||
+			{ echo "FAIL: fuzz with FZ_PREBUILT asks for a toolchain"; bad=1; }
+		[[ $(env SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS='^tap-shell-(core/extension_lifecycle|col/tier_pg_upgrade|table/options_cluster|bm25/store/dirchain_crash|col/auto_merge/oltp_isolation)$' "$0" --toolchain quick) == no ]] ||
+			{ echo "FAIL: non-building tests ask for a toolchain"; bad=1; }
 		out=$(env SIFT_FORMAT=2 SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS="$COMPAT_F1_JOBS" "$0" --plan quick)
 		out=$(awk '$1 == "compat-f1-fast-gate"' <<<"$out")
 		[[ $out == *'--format f1'* && $out != *'--skip-shapes'* && $out != *$'\n'* ]] ||
@@ -439,7 +452,7 @@ if [[ $MODE == --selftest ]]; then
 			echo "$lo $hi $empty"
 		}
 		# the plans below are independent and seconds each: they run side by side, their answers are read in the order of the list
-		spreads=(2:18:6: 2:18:4: 1:18:3: 2:17:3:$COMPAT_JOBS_17 2:19:3:$COMPAT_JOBS 2:arm:3:$COMPAT_JOBS_ARM) pids=()
+		spreads=(2:18:6: 2:18:4: 1:18:4: 1:18:3: 2:17:3:$COMPAT_JOBS_17 2:19:3:$COMPAT_JOBS 2:arm:3:$COMPAT_JOBS_ARM) pids=()
 		for i in "${!spreads[@]}"; do
 			IFS=: read -r fmt fl n re <<<"${spreads[i]}"
 			shard_spread "$fmt" "$fl" "$n" "$re" >"$ST/spread.$i" & pids+=($!)
@@ -449,9 +462,9 @@ if [[ $MODE == --selftest ]]; then
 			IFS=: read -r fmt fl n re <<<"${spreads[i]}"
 			read -r lo hi empty <"$ST/spread.$i" || { echo "FAIL: formats: --plan of Format $fmt on $fl in $n shards"; bad=1; continue; }
 			(( empty == 0 )) || { echo "FAIL: formats: $empty of the $n shards of the quick plan of Format $fmt on $fl have no job"; bad=1; }
-			(( hi * 100 <= lo * 115 )) || { echo "FAIL: formats: the $n shards of the quick plan of Format $fmt on $fl are unbalanced by the weights (heaviest $hi s, lightest $lo s)"; bad=1; }
+			(( hi * 100 <= lo * 105 )) || { echo "FAIL: formats: the $n shards of the quick plan of Format $fmt on $fl are unbalanced by the weights (heaviest $hi s, lightest $lo s)"; bad=1; }
 		done
-		# Assertions F2 (3 shards) and F1 (2 shards) stay balanced within 15% with no empty shard.
+		# Assertions F2 (3 shards) and F1 (2 shards) stay balanced within 5% with no empty shard.
 		for spec in 2:3 1:2; do
 			fmt=${spec%:*} n=${spec#*:}
 			read -r lo hi empty < <(
@@ -459,7 +472,7 @@ if [[ $MODE == --selftest ]]; then
 				(
 					SIFT_CI_ASSERT=1
 					source "$REPO/scripts/ci/weights.sh"
-					W_PLAN[fast-gate-assert-a]=349 W_PLAN[fast-gate-assert-b]=377
+					W_PLAN[fast-gate-assert-a]=256 W_PLAN[fast-gate-assert-b]=262
 					lo='' hi=0 empty=0
 					for (( k = 1; k <= n; k++ )); do
 						l=0 nj=0
@@ -481,20 +494,28 @@ if [[ $MODE == --selftest ]]; then
 				)
 			) || { echo "FAIL: formats: --plan of assertions Format $fmt in $n shards"; bad=1; continue; }
 			(( empty == 0 )) || { echo "FAIL: formats: $empty of the $n shards of assertions Format $fmt have no job"; bad=1; }
-			(( hi * 100 <= lo * 115 )) || { echo "FAIL: formats: the $n shards of assertions Format $fmt are unbalanced by the weights (heaviest $hi s, lightest $lo s)"; bad=1; }
+			(( hi * 100 <= lo * 105 )) || { echo "FAIL: formats: the $n shards of assertions Format $fmt are unbalanced by the weights (heaviest $hi s, lightest $lo s)"; bad=1; }
 		done
 		# Fetch tag history on each shard that builds an older release.
 		# history WANT FAILURE FORMAT FLAVOUR SHARD [MODE JOBS]: `--history` of that shard, side by side with the others, must say WANT
 		history_of() { env SIFT_FORMAT="$1" SIFT_CI_JOBS="${5:-}" SIFT_CI_PG_MAJOR="${2/arm/18}" FLAVOUR="$2" SIFT_CI_SHARD="$3" "$0" --history "${4:-quick}"; }
+		toolchain_of() { env SIFT_FORMAT="$1" SIFT_CI_JOBS="${5:-}" SIFT_CI_PG_MAJOR="${2/arm/18}" FLAVOUR="$2" SIFT_CI_SHARD="$3" "$0" --toolchain "${4:-quick}"; }
 		hists=() pids=()
 		history() { history_of "${@:3}" >"$ST/hist.${#hists[@]}" & pids+=($!) hists+=("$1	$2"); }
+		toolchain() { toolchain_of "${@:3}" >"$ST/hist.${#hists[@]}" & pids+=($!) hists+=("$1	$2"); }
 		for spec in 17:"$COMPAT_JOBS_17" 19:"$COMPAT_JOBS" arm:"$COMPAT_JOBS_ARM"; do
 			history no "the compatibility entry of ${spec%%:*} reads the history of the tags" 2 "${spec%%:*}" 1/1 quick "${spec#*:}"
 		done
 		for k in 1 2 3; do history no "shard $k/3 of the Format 1.0 run reads the history of the tags" 1 18 $k/3; done
+		for k in 1 2 3 4; do history no "shard $k/4 of the Format 1.0 run reads the history of the tags" 1 18 $k/4; done
+		for k in 3 4; do toolchain no "shard $k/4 of the Format 1.0 run asks for a toolchain" 1 18 $k/4; done
 		history no "the untagged upgrade fetches release history" 2 18 1/1 quick '^tap-shell-compat/pg_upgrade/basic$'
 		for k in 1 2 3 4 5 6; do
 			plan_of quick 18 "$k/6"
+			if (( k >= 3 )); then
+				history no "shard $k/6 of PG18 F2 fetches release history" 2 18 "$k/6"
+				toolchain no "shard $k/6 of PG18 F2 asks for a toolchain" 2 18 "$k/6"
+			fi
 			if [[ $PLAN_OUT == *'tap-shell-compat/old_lib_refusal '* || $PLAN_OUT == *'tap-shell-compat/matrix '* ||
 			      $PLAN_OUT == *'tap-shell-compat/pg_upgrade/v3'* ]]; then
 				history yes "shard $k/6 builds a tagged release but does not fetch its history" 2 18 "$k/6"

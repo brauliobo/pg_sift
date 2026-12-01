@@ -411,7 +411,7 @@ agg/point_keys_f2	2.06
 agg/pooler_params	0.27
 agg/preagg/distinct	5.80
 agg/preagg/distinct_date	0.31
-agg/preagg/elem_parallel	2.50
+agg/preagg/elem_parallel	0.80
 agg/preagg/exceptions	6.00
 agg/preagg/linear	8.00
 agg/preagg/minmax	9.65
