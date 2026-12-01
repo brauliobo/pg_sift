@@ -130,3 +130,26 @@ step s1f: FETCH 1 FROM c;
 step s1w: UPDATE iso_mark SET n = 1;
 ERROR:  could not serialize access due to read/write dependencies among transactions
 step s1c: COMMIT;
+
+starting permutation: s1cd1 s2cd2 s1rd2 s1c s2c
+busy
+----
+f   
+(1 row)
+
+step s1cd1: BEGIN; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; UPDATE iso_cdm SET v = 10 WHERE id = 1;
+step s2cd2: BEGIN; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SELECT v FROM iso_cdm WHERE id = 1; UPDATE iso_cdm SET v = 20 WHERE id = 2000;
+v
+-
+0
+(1 row)
+
+step s1rd2: SELECT v FROM iso_cdm WHERE id = 2000;
+v
+-
+0
+(1 row)
+
+step s1c: COMMIT;
+step s2c: COMMIT;
+ERROR:  could not serialize access due to read/write dependencies among transactions

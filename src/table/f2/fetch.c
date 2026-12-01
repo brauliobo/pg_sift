@@ -226,7 +226,6 @@ packed_store(PackedFetch *p, SiftF2PartPin *pin, const SiftPartitionEntry *entry
 	SiftF2GranuleBuf *gb = NULL;
 	const SiftColDeltaGranMap *gm = NULL;
 
-	sift_tbl_f2_predicate_point(rel, p->tid, p->snapshot);
 	if (!packed_visible(f, pin, entry, hit->granule_id, p->tid, p->snapshot))
 		return;
 	if (entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA)
@@ -315,6 +314,8 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 	int			row;
 
 	fetch_snapshot(f, snapshot);
+	/* Acquire the page predicate lock before reading the manifest/slabs so a concurrent writer's conflict-in check cannot slip past before we lock. */
+	sift_tbl_f2_predicate_point(rel, tid, snapshot);
 	row = f->gb != NULL && !f->vis.serializable ? row_in_granule(f->gb, tid) : -1;
 	ExecClearTuple(slot);
 	MemoryContextReset(f->rowcx);
@@ -337,7 +338,7 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 		f->entry = loc.entry;
 		row = loc.row;
 	}
-	sift_tbl_f2_predicate_point(rel, tid, snapshot);
+	SIFT_POINT("sift-fetch-located");
 	if (!sift_tbl_f2_vis_point(&f->vis, f->gb, (uint16) row, sift_tbl_f2_pending_dead(&f->vis, &f->entry, tid)))
 		return false;
 	gm = sift_col_delta_scan_map(f->delta, &f->entry, f->gb);

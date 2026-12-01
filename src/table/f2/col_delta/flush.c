@@ -9,6 +9,7 @@
 #include "fmgr.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
+#include "storage/predicate.h"
 #include "utils/rel.h"
 
 #include "col/f2/meta.h"
@@ -250,6 +251,38 @@ flush_part(Relation rel, SiftF2Store *store, SiftColDeltaStage *cd, const int *o
 	return moved;
 }
 
+static int
+block_cmp(const void *a, const void *b)
+{
+	BlockNumber x = *(const BlockNumber *) a,
+				y = *(const BlockNumber *) b;
+
+	return (x > y) - (x < y);
+}
+
+static BlockNumber *
+staged_delta_pages(const SiftColDeltaStage *cd, const int *ord, int nlive, int *npages)
+{
+	BlockNumber *pages;
+
+	*npages = 0;
+	if (nlive == 0 || !IsolationIsSerializable())
+		return NULL;
+	pages = palloc(nlive * sizeof(BlockNumber));
+	for (int i = 0; i < nlive; i++)
+	{
+		SiftColDeltaEntryHdr h;
+
+		memcpy(&h, cd->items[ord[i]].rec, sizeof(h));
+		pages[i] = h.tid_blk;
+	}
+	qsort(pages, nlive, sizeof(BlockNumber), block_cmp);
+	for (int i = 0; i < nlive; i++)
+		if (*npages == 0 || pages[*npages - 1] != pages[i])
+			pages[(*npages)++] = pages[i];
+	return pages;
+}
+
 static void
 flush_stage(Relation rel, SiftColDeltaStage *cd)
 {
@@ -257,6 +290,8 @@ flush_stage(Relation rel, SiftColDeltaStage *cd)
 	FullTransactionId next = ReadNextFullTransactionId();
 	int			nlive;
 	int		   *ord = sift_col_delta_stage_by_part(cd, &nlive);
+	int			npages;
+	BlockNumber *pages = staged_delta_pages(cd, ord, nlive, &npages);
 	int			regroups = 0;
 
 	for (int lo = 0, hi; lo < nlive; lo = hi)
@@ -277,6 +312,10 @@ flush_stage(Relation rel, SiftColDeltaStage *cd)
 	}
 	pfree(ord);
 	sift_col_delta_stage_clear(cd);
+	for (int i = 0; i < npages; i++)
+		CheckForSerializableConflictIn(rel, NULL, pages[i]);
+	if (pages != NULL)
+		pfree(pages);
 }
 
 void
