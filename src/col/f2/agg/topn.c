@@ -16,9 +16,13 @@
 #include "agg/gpu/scan.h"
 #include "col/am.h"
 #include "core/memtrack.h"
+#include "core/popcount.h"
 #include "col/f2/store/scan.h"
 #include "col/f2/agg/bridge.h"
 #include "col/f2/part/format.h"
+#include "lib/ilist.h"
+
+#define TOPN_MAX_OPEN_PARTS		8
 
 typedef struct TopPart
 {
@@ -26,6 +30,9 @@ typedef struct TopPart
 	SiftZone   *keyz[SIFT_TOURN_MAX_KEYS];
 	SiftZone   *boundz[SIFT_AGG_MAX_BOUNDS];
 	SiftF2OrderMatch match;
+	uint32		active;			/* granules / frontier tokens still pending for this part */
+	bool		queued;			/* linked in TopSrc.open_parts */
+	dlist_node	lru;
 } TopPart;
 
 typedef struct TopPartition
@@ -49,6 +56,8 @@ typedef struct TopSrc
 	bool		lead_key;		/* the leading key of the query is the leading key column of the index, an integer: the keys of a partition or a part bound it */
 	unsigned	lead_flags;
 	TopPartition *partitions;
+	dlist_head	open_parts;
+	int			nopen;
 	int			nleaves;
 	int			leaves[SIFT_AGG_MAX_COLS + SIFT_AGG_MAX_MASKS + 2 * SIFT_KEY_ORDER_MAX + SIFT_TOURN_MAX_KEYS];
 } TopSrc;
@@ -109,13 +118,37 @@ partition_of(TopSrc *s, uint32 pi)
 	return tp;
 }
 
+static void
+part_close(TopSrc *s, TopPart *p)
+{
+	if (p->part == NULL)
+		return;
+	if (p->queued)
+	{
+		dlist_delete(&p->lru);
+		p->queued = false;
+		s->nopen--;
+	}
+	f2agg_part_close(p->part);
+	p->part = NULL;
+	memset(p->keyz, 0, sizeof(p->keyz));
+	memset(p->boundz, 0, sizeof(p->boundz));
+}
+
 static TopPart *
 part_of(TopSrc *s, uint32 pi, uint32 pj)
 {
 	TopPartition *tp = partition_of(s, pi);
 	TopPart    *p = &tp->parts[pj];
 
-	if (p->part == NULL)
+	if (p->part != NULL)
+	{
+		if (p->queued)
+			dlist_move_tail(&s->open_parts, &p->lru);
+		return p;
+	}
+	while (s->nopen >= TOPN_MAX_OPEN_PARTS)
+		part_close(s, dlist_head_element(TopPart, lru, &s->open_parts));
 	{
 		MemoryContext old = MemoryContextSwitchTo(s->cx);
 
@@ -129,13 +162,16 @@ part_of(TopSrc *s, uint32 pi, uint32 pj)
 								s->spec.order[0].desc, s->spec.order[0].nulls_first) : SF2_ORDER_NONE;
 		MemoryContextSwitchTo(old);
 	}
+	dlist_push_tail(&s->open_parts, &p->lru);
+	p->queued = true;
+	s->nopen++;
 	return p;
 }
 
 static void
 push_granule(TopSrc *s, SiftTournament *t, SiftTournKind kind, uint32 pi, uint32 pj, uint32 g)
 {
-	const TopPart *p = &s->partitions[pi].parts[pj];
+	TopPart    *p = &s->partitions[pi].parts[pj];
 	const uint32 nrows = p->part->dir[g].nrows;
 	SiftTournBound k0 = zone_bound(p->keyz[0] != NULL ? &p->keyz[0][g] : NULL, nrows),
 				k1 = s->spec.nkeys > 1 ? zone_bound(p->keyz[1] != NULL ? &p->keyz[1][g] : NULL, nrows) : unknown_bound;
@@ -145,7 +181,8 @@ push_granule(TopSrc *s, SiftTournament *t, SiftTournKind kind, uint32 pi, uint32
 		sift_f2_agg_eval_skips(s->ev)->granules++;
 		return;
 	}
-	sift_tourn_push(t, kind, pi, g, pj, &k0, s->spec.nkeys > 1 ? &k1 : NULL);
+	if (sift_tourn_push(t, kind, pi, g, pj, &k0, s->spec.nkeys > 1 ? &k1 : NULL))
+		p->active++;
 }
 
 typedef struct DevPart
@@ -208,6 +245,7 @@ offer_device(TopSrc *s, SiftTournament *t)
 	const SiftGpuCand *at = NULL;
 	F2AggGran	g;
 	const DevPart *part = NULL;
+	TopPart	   *tp = NULL;
 
 	if (s->dev.ncand == 0)
 		return;
@@ -226,11 +264,14 @@ offer_device(TopSrc *s, SiftTournament *t)
 			const DevPart key = {.gen = c->part_gen};
 			MemoryContext old;
 
+			if (tp != NULL && (at == NULL || at->part_gen != c->part_gen) && tp->active == 0)
+				part_close(s, tp);
 			part = bsearch(&key, parts, nparts, sizeof(DevPart), dev_part_cmp);
 			SIFT_INVARIANT(part != NULL, "the device read part generation %llu of index %u, which the plan of the scan lacks", (unsigned long long) c->part_gen, s->spec.indexoid);
 			MemoryContextReset(s->gcx);
 			old = MemoryContextSwitchTo(s->gcx);
-			f2agg_granule(s->c, part_of(s, part->slot, part->idx)->part, c->granule, NULL, 0, &g);
+			tp = part_of(s, part->slot, part->idx);
+			f2agg_granule(s->c, tp->part, c->granule, NULL, 0, &g);
 			MemoryContextSwitchTo(old);
 			at = c;
 		}
@@ -240,6 +281,8 @@ offer_device(TopSrc *s, SiftTournament *t)
 		row.part_slot = part->slot;
 		sift_tourn_offer(t, &row);
 	}
+	if (tp != NULL && tp->active == 0)
+		part_close(s, tp);
 	pfree(order);
 	pfree(parts);
 }
@@ -316,13 +359,15 @@ top_expand(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 		return;
 	}
 	{
-		const TopPart *p = part_of(s, tok->part_slot, tok->part_idx);
+		TopPart    *p = part_of(s, tok->part_slot, tok->part_idx);
 
 		if (p->match != SF2_ORDER_NONE)
 			push_granule(s, t, STOK_KEY_FRONTIER, tok->part_slot, tok->part_idx, sift_f2_frontier_first(p->match, p->part->ngranules));
 		else
 			for (uint32 g = 0; g < p->part->ngranules; g++)
 				push_granule(s, t, STOK_GRANULE, tok->part_slot, tok->part_idx, g);
+		if (p->active == 0)
+			part_close(s, p);
 	}
 }
 
@@ -330,7 +375,7 @@ static void
 top_frontier_next(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 {
 	TopSrc	   *s = src;
-	const TopPart *p = &s->partitions[tok->part_slot].parts[tok->part_idx];
+	TopPart    *p = part_of(s, tok->part_slot, tok->part_idx);
 	uint32		next;
 
 	if (sift_f2_frontier_next(p->match, tok->local_g, p->part->ngranules, &next))
@@ -380,25 +425,76 @@ offer(TopSrc *s, SiftTournament *t, const F2AggGran *g, const uint64 *pass, uint
 		}
 }
 
+static uint32
+live_rows_collect(const uint64 *live, int n, uint16 *rows)
+{
+	uint32		nlive = 0;
+
+	for (int w = 0; w < (n + 63) / 64; w++)
+		nlive += sift_pc64(live[w]);
+	if (rows != NULL && nlive > 0 && nlive * 4 < (uint32) n && nlive <= SIFT_POINT_ROWS_MAX)
+	{
+		uint32		m = 0;
+
+		for (int w = 0; w < (n + 63) / 64; w++)
+			for (uint64 bits = live[w]; bits != 0; bits &= bits - 1)
+				rows[m++] = (uint16) (w * 64 + pg_rightmost_one_pos64(bits));
+	}
+	return nlive;
+}
+
 static void
 top_scan(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 {
 	TopSrc	   *s = src;
 	MemoryContext old;
 	F2AggGran	g;
+	TopPart    *p = NULL;
 	uint64	   *pass;
 
 	MemoryContextReset(s->gcx);
 	old = MemoryContextSwitchTo(s->gcx);
 	if (tok->kind == STOK_L0_SLAB)
+	{
 		f2agg_slab(s->c, &s->c->plan->partitions[tok->part_slot], partition_of(s, tok->part_slot)->px, false, s->leaves, s->nleaves, &g);
+		drop_worse_than_theta(s, t, &g, g.live);
+	}
 	else
-		f2agg_granule(s->c, part_of(s, tok->part_slot, tok->part_idx)->part, tok->local_g, s->leaves, s->nleaves, &g);
-	pass = palloc((g.n + 63) / 64 * sizeof(uint64));
-	drop_worse_than_theta(s, t, &g, g.live);
-	if (sift_f2_agg_eval_rows(s->ev, &g, g.live, pass) > 0)
-		offer(s, t, &g, pass, tok->part_slot, tok->kind == STOK_L0_SLAB ? 0 : tok->local_g);
+	{
+		F2AggGranState st;
+		uint32		nlive;
+		int64		th;
+		bool		th_null;
+
+		p = part_of(s, tok->part_slot, tok->part_idx);
+		f2agg_granule_begin(s->c, p->part, tok->local_g, &st);
+		nlive = live_rows_collect(st.gran.live, st.gran.n, NULL);
+		if (nlive > 0 && sift_tourn_theta(t, &th, &th_null) && !th_null)
+		{
+			f2agg_granule_cols(s->c, &st, &s->key_leaf[0], 1);
+			drop_worse_than_theta(s, t, &st.gran, st.gran.live);
+			nlive = live_rows_collect(st.gran.live, st.gran.n, NULL);
+		}
+		if (nlive > 0)
+		{
+			uint16		arows[SIFT_POINT_ROWS_MAX];
+			const bool	sparse = nlive * 4 < (uint32) st.gran.n && nlive <= SIFT_POINT_ROWS_MAX;
+
+			if (sparse)
+				live_rows_collect(st.gran.live, st.gran.n, arows);
+			f2agg_granule_cols_rows(s->c, &st, s->leaves, s->nleaves, sparse ? arows : NULL, sparse ? (int) nlive : 0);
+		}
+		g = st.gran;
+	}
+	if (live_rows_collect(g.live, g.n, NULL) > 0)
+	{
+		pass = palloc((g.n + 63) / 64 * sizeof(uint64));
+		if (sift_f2_agg_eval_rows(s->ev, &g, g.live, pass) > 0)
+			offer(s, t, &g, pass, tok->part_slot, tok->kind == STOK_L0_SLAB ? 0 : tok->local_g);
+	}
 	MemoryContextSwitchTo(old);
+	if (p != NULL && p->active > 0 && --p->active == 0)
+		part_close(s, p);
 }
 
 static bool
@@ -452,6 +548,7 @@ sift_f2_agg_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAgg
 
 	s->cx = cx;
 	s->gcx = sift_mem_allocset_create(cx, "sift f2 agg topn granule");
+	dlist_init(&s->open_parts);
 	s->spec = *spec;
 	s->c = f2agg_begin(cx, estate->es_snapshot, spec->indexoid);
 	s->ev = sift_f2_agg_eval_new(cx, s->c, in, quals, false);

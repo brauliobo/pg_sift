@@ -90,6 +90,8 @@ typedef struct F2Run
 {
 	F2AggPart   *part;			/* NULL: the slab */
 	const SiftPartitionEntry *e;
+	const SiftPartDesc *d;		/* NULL: the slab */
+	const SiftPendDelIndex *px;
 	MemoryContext cx;			/* the granule in cur, reset when the next is read */
 	uint32		g;				/* the next granule to read */
 	SiftF2Spans spans;
@@ -98,6 +100,7 @@ typedef struct F2Run
 	F2AggGran	cur;
 	int			pos;
 	bool		live;
+	bool		opened;
 	SiftZone  **zones;			/* per bound, the zones of its leaf over the granules; NULL: the part keeps none */
 } F2Run;
 
@@ -106,6 +109,9 @@ struct F2Src
 	SiftAggSource base;
 	MemoryContext cx;
 	MemoryContext batch_cx;		/* the strings a merged batch holds */
+	MemoryContext part_cx;		/* the runs of the current partition */
+	MemoryContext run_cx;		/* reusable context for one unsorted run at a time */
+	MemoryContext gran_cx;		/* reusable context for one unsorted granule at a time */
 	F2AggCtx    *c;
 	SiftAggInput in;
 	SiftAggVexpr quals;
@@ -123,7 +129,6 @@ struct F2Src
 	bool		possible;		/* false: none */
 	SiftAggSkipStats skips;
 	int			pi;				/* the next partition */
-	MemoryContext part_cx;		/* the runs of the current partition */
 	F2Run	   *runs;			/* the slab and every part of the partition, in part_cx */
 	int			nruns;
 	int		   *heap;			/* the runs that have a row, the one whose row comes first at the top (merged sources) */
@@ -327,20 +332,48 @@ run_next_granule(F2Src *s, F2Run *r)
 	return r->live = false;
 }
 
-static F2Run *
-run_add(F2Src *s, const SiftPartitionEntry *e, F2AggPart *part, const SiftPendDelIndex *px)
+static void
+run_close(F2Src *s, F2Run *r)
 {
-	F2Run	   *r = &s->runs[s->nruns++];
-
-	*r = (F2Run) {.part = part,.e = e,.cx = sift_mem_allocset_create(s->part_cx, "sift f2 run")};
-	if (part != NULL)
+	f2agg_part_close(r->part);
+	r->part = NULL;
+	if (r->spans.items != NULL)
+		sift_f2_spans_release(&r->spans);
+	r->spans.items = NULL;
+	r->nspans = 0;
+	if (r->zones != NULL)
 	{
-		r->zones = MemoryContextAllocZero(s->part_cx, Max(s->quals.nbounds, 1) * sizeof(SiftZone *));
-		for (int b = 0; b < s->quals.nbounds; b++)
-			r->zones[b] = f2agg_zones(s->c, part, s->bound_leaf[b]);
-		r->nspans = sift_f2_granule_spans(s->c->index, part->part, s->c->f, &s->keys, &s->keyplan, &r->spans, s->part_cx);
+		pfree(r->zones);
+		r->zones = NULL;
 	}
-	return r;
+	if (r->cx != NULL)
+	{
+		if (r->cx == s->gran_cx)
+			MemoryContextReset(s->gran_cx);
+		else
+			MemoryContextDelete(r->cx);
+		r->cx = NULL;
+	}
+	r->live = false;
+	r->opened = false;
+}
+
+static void
+run_open(F2Src *s, F2Run *r, MemoryContext owner, MemoryContext gran_cx)
+{
+	MemoryContext old = MemoryContextSwitchTo(owner);
+
+	if (r->d != NULL)
+	{
+		r->part = f2agg_part_open(s->c, r->e, r->d, r->px);
+		r->zones = MemoryContextAllocZero(owner, Max(s->quals.nbounds, 1) * sizeof(SiftZone *));
+		for (int b = 0; b < s->quals.nbounds; b++)
+			r->zones[b] = f2agg_zones(s->c, r->part, s->bound_leaf[b]);
+		r->nspans = sift_f2_granule_spans(s->c->index, r->part->part, s->c->f, &s->keys, &s->keyplan, &r->spans, owner);
+	}
+	r->cx = gran_cx;
+	r->opened = true;
+	MemoryContextSwitchTo(old);
 }
 
 /* The runs of the next partition the bounds leave; false when there is none */
@@ -362,6 +395,10 @@ partition_open(F2Src *s)
 			continue;
 		}
 		MemoryContextReset(s->part_cx);
+		if (s->run_cx != NULL)
+			MemoryContextReset(s->run_cx);
+		if (s->gran_cx != NULL)
+			MemoryContextReset(s->gran_cx);
 		s->nruns = 0;
 		s->heap_ready = false;
 		old = MemoryContextSwitchTo(s->part_cx);
@@ -369,16 +406,23 @@ partition_open(F2Src *s)
 		s->heap = palloc((list->nparts + 1) * sizeof(int));
 		px = f2agg_pending(s->c, e);
 		if (e->l0_slab_blk != InvalidBlockNumber)
-			run_add(s, e, NULL, px);
+			s->runs[s->nruns++] = (F2Run) {.e = e,.px = px};
 		for (int j = 0; j < list->nparts; j++)
 			if (f2agg_part_meets_time(s->c, e, &list->parts[j], &s->win) && sift_f2_agg_eval_part_meets_keys(s, &list->parts[j]))
-				run_add(s, e, f2agg_part_open(s->c, e, &list->parts[j], px), px);
+				s->runs[s->nruns++] = (F2Run) {.e = e,.d = &list->parts[j],.px = px};
 			else
 				s->skips.parts++;
 		MemoryContextSwitchTo(old);
 		s->cur_run = 0;
-		for (int i = 0; i < s->nruns; i++)
-			run_next_granule(s, &s->runs[i]);
+		if (s->sorted && s->nruns > 1)
+		{
+			for (int i = 0; i < s->nruns; i++)
+			{
+				run_open(s, &s->runs[i], s->part_cx, sift_mem_allocset_create(s->part_cx, "sift f2 run"));
+				if (!run_next_granule(s, &s->runs[i]))
+					run_close(s, &s->runs[i]);
+			}
+		}
 		if (s->nruns > 0)
 			return true;
 	}
@@ -560,10 +604,24 @@ slice_next(F2Src *s)
 			return 0;
 		}
 		r = &s->runs[s->cur_run];
+		if (!r->opened)
+		{
+			if (s->run_cx == NULL)
+				s->run_cx = sift_mem_allocset_create(s->cx, "sift f2 agg run");
+			if (s->gran_cx == NULL)
+				s->gran_cx = sift_mem_allocset_create(s->cx, "sift f2 agg granule");
+			MemoryContextReset(s->gran_cx);
+			MemoryContextReset(s->run_cx);
+			run_open(s, r, s->run_cx, s->gran_cx);
+			run_next_granule(s, r);
+		}
 		if (!r->live || r->pos >= r->cur.n)
 		{
 			if (!r->live || !run_next_granule(s, r))
+			{
+				run_close(s, r);
 				s->cur_run++;
+			}
 			continue;
 		}
 		n = Min(SIFT_VEC_LEN, r->cur.n - r->pos);
@@ -664,6 +722,8 @@ heap_build(F2Src *s)
 	for (int i = 0; i < s->nruns; i++)
 		if (run_live_row(s, &s->runs[i]))
 			s->heap[s->nheap++] = i;
+		else
+			run_close(s, &s->runs[i]);
 	for (int i = s->nheap / 2 - 1; i >= 0; i--)
 		heap_down(s, i);
 	s->heap_ready = true;
@@ -686,7 +746,10 @@ merge_next(F2Src *s)
 		fill_rows(s, &best->cur, best->pos++, 1, n, true);
 		set_bit(s->live_mask, n++, true);
 		if (!run_live_row(s, best))
+		{
+			run_close(s, best);
 			s->heap[0] = s->heap[--s->nheap];
+		}
 		heap_down(s, 0);
 	}
 	if (s->nheap == 0)

@@ -16,7 +16,9 @@
 #include "col/f2/l0/stage.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/rowbuf/rowbuf.h"
+#include "col/f2/view.h"
 #include "col/granule/granule.h"
+#include "core/memtrack.h"
 
 F2AggCtx *
 f2agg_begin(MemoryContext cx, Snapshot snap, Oid indexoid)
@@ -85,9 +87,12 @@ f2agg_part_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDe
 F2AggPart *
 f2agg_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px)
 {
-	F2AggPart   *p = palloc0(sizeof(F2AggPart));
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 agg part");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	F2AggPart  *p = palloc0(sizeof(F2AggPart));
 	uint64		tlen;
 
+	p->cx = cx;
 	p->e = e;
 	p->d = d;
 	p->px = px;
@@ -102,6 +107,7 @@ f2agg_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d,
 		for (uint32 g = 0; g < p->ngranules; g++)
 			rows[g] = p->dir[g].nrows;
 		p->dv = sift_dv_read(c->index, d, (uint32) e->part_id, rows);
+		pfree(rows);
 	}
 	if (px != NULL)
 	{
@@ -109,7 +115,15 @@ f2agg_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d,
 		if (p->tix == NULL || tlen != (uint64) p->ngranules * sizeof(*p->tix))
 			SIFT_SEG_CORRUPT(c->index, p->part->hdr.part_gen, "The part has no usable TID index.");
 	}
+	MemoryContextSwitchTo(old);
 	return p;
+}
+
+void
+f2agg_part_close(F2AggPart *p)
+{
+	if (p != NULL)
+		MemoryContextDelete(p->cx);
 }
 
 static ColView
@@ -192,45 +206,85 @@ live_rows(uint64 *live, int n, const uint64 *dead, const SiftPendDelIndex *px, c
 }
 
 void
-f2agg_granule(F2AggCtx *c, const F2AggPart *p, uint32 g, const int *leaves, int nleaves, F2AggGran *out)
+f2agg_granule_begin(F2AggCtx *c, const F2AggPart *p, uint32 g, F2AggGranState *st)
 {
-	SiftLazyGranule lg;
-	SiftGranuleView v;
 	const SiftDvGran *dg = p->dv != NULL ? sift_dv_granule(p->dv, g) : NULL;
 	const SiftColDeltaGranMap *gm = p->cd != NULL ? sift_col_delta_gran_map(p->cd, g) : NULL;
 	const bool	remapped = sift_cdi_gran_remaps(gm);
 	uint64		dead[SIFT_DV_MASK_WORDS];
 	bool		any_dead = false;
-	int		   *chunks = palloc((nleaves + 1) * sizeof(int));
+	const int	tid_chunk = SIFT_COL_TID_IDX;
 
-	sift_lazy_granule_open(c->index, p->part, g, &lg);
-	chunks[0] = 0;
-	for (int i = 0; i < nleaves; i++)
-		chunks[i + 1] = leaves[i] + 1;
-	sift_lazy_granule_load(c->index, &lg, chunks, nleaves + 1);
-	pfree(chunks);
-	v = sift_granule_open_part(c->index, p->part, lg.rec, lg.gd.data_len, &lg.gd);
-	out->n = lg.gd.nrows;
-	out->views = palloc0(c->schema->ncols * sizeof(ColView));
+	st->p = p;
+	st->g = g;
+	st->gm = gm;
+	sift_lazy_granule_open(c->index, p->part, g, &st->lg);
+	sift_lazy_granule_load(c->index, &st->lg, &tid_chunk, 1);
+	st->v = sift_granule_open_part(c->index, p->part, st->lg.rec, st->lg.gd.data_len, &st->lg.gd);
+	st->gran.n = st->lg.gd.nrows;
+	st->gran.views = palloc0(c->schema->ncols * sizeof(ColView));
+	st->gran.tid = palloc(st->gran.n * sizeof(uint64));
+	sift_granule_tids(&st->v, st->gran.tid);
+	if (gm != NULL)
+		sift_cdi_remap_tids(gm, st->gran.tid, st->gran.n);
+	if (dg != NULL)
+		any_dead = sift_dv_mask64(dg, c->snap, dead) > 0;
+	st->gran.live = palloc((st->gran.n + 63) / 64 * sizeof(uint64));
+	live_rows(st->gran.live, st->gran.n, any_dead ? dead : NULL, p->px, st->gran.tid,
+			  p->px != NULL && (remapped || sift_pdel_idx_may_hit_granule(p->px, &p->tix[g])));
+}
+
+void
+f2agg_granule_cols_rows(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves, const uint16 *rows, int nrows)
+{
+	int		   *chunks;
+	int			nc = 0;
+
+	if (nleaves == 0)
+		return;
+	chunks = palloc(nleaves * sizeof(int));
 	for (int i = 0; i < nleaves; i++)
 	{
 		const int	leaf = leaves[i];
 
-		if (out->views[leaf].isnull != NULL || out->views[leaf].keyp != NULL)
+		if (st->gran.views[leaf].isnull != NULL || st->gran.views[leaf].keyp != NULL)
+			continue;
+		chunks[nc++] = leaf + 1;
+	}
+	if (nc > 0)
+		sift_lazy_granule_load(c->index, &st->lg, chunks, nc);
+	pfree(chunks);
+	for (int i = 0; i < nleaves; i++)
+	{
+		const int	leaf = leaves[i];
+
+		if (st->gran.views[leaf].isnull != NULL || st->gran.views[leaf].keyp != NULL)
 			continue;
 		if (c->f->key_leaf[leaf])
-			out->views[leaf].keyp = keyp_of(&v, leaf, out->n);
+			st->gran.views[leaf].keyp = keyp_of(&st->v, leaf, st->gran.n);
+		else if (rows == NULL)
+			st->gran.views[leaf] = view_of(&c->schema->cols[leaf], &st->v, leaf, st->gran.n);
 		else
-			out->views[leaf] = view_of(&c->schema->cols[leaf], &v, leaf, out->n);
+			st->gran.views[leaf] = sift_f2_decode_view(&c->schema->cols[leaf], &st->v, leaf, st->gran.n, false, rows, nrows);
 	}
-	out->tid = palloc(out->n * sizeof(uint64));
-	sift_granule_tids(&v, out->tid);
-	if (gm != NULL)
-		sift_cdi_patch_granule(gm, c->schema->ncols, out->views, out->tid, out->n, CurrentMemoryContext);
-	if (dg != NULL)
-		any_dead = sift_dv_mask64(dg, c->snap, dead) > 0;
-	out->live = palloc((out->n + 63) / 64 * sizeof(uint64));
-	live_rows(out->live, out->n, any_dead ? dead : NULL, p->px, out->tid, p->px != NULL && (remapped || sift_pdel_idx_may_hit_granule(p->px, &p->tix[g])));
+	if (st->gm != NULL)
+		sift_cdi_patch_granule(st->gm, c->schema->ncols, st->gran.views, st->gran.tid, st->gran.n, CurrentMemoryContext);
+}
+
+void
+f2agg_granule_cols(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves)
+{
+	f2agg_granule_cols_rows(c, st, leaves, nleaves, NULL, 0);
+}
+
+void
+f2agg_granule(F2AggCtx *c, const F2AggPart *p, uint32 g, const int *leaves, int nleaves, F2AggGran *out)
+{
+	F2AggGranState st;
+
+	f2agg_granule_begin(c, p, g, &st);
+	f2agg_granule_cols(c, &st, leaves, nleaves);
+	*out = st.gran;
 }
 
 void
@@ -271,10 +325,12 @@ f2agg_zones(F2AggCtx *c, const F2AggPart *p, int leaf)
 {
 	const SiftSecDirEntry *zs = sift_part_section(p->part, SEC_ZONES);
 	const uint32 ng = p->ngranules;
+	MemoryContext old;
 	SiftZone   *z;
 
 	if (zs == NULL || zs->len != (uint64) p->part->hdr.ncols * ng * sizeof(SiftZone))
 		return NULL;
+	old = MemoryContextSwitchTo(p->cx);
 	z = palloc(ng * sizeof(SiftZone));
 	sift_part_read_section_bytes(c->index, p->part, zs, (uint64) leaf * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), z);
 	for (uint32 g = 0; p->cd != NULL && g < ng; g++)
@@ -284,6 +340,7 @@ f2agg_zones(F2AggCtx *c, const F2AggPart *p, int leaf)
 		if (gm != NULL && (gm->attnum_bloom & sift_cd_att_bit((int16) (leaf + 1))) != 0)
 			z[g].flags = SIFT_ZONE_NONE;
 	}
+	MemoryContextSwitchTo(old);
 	return z;
 }
 

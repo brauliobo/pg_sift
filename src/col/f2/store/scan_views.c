@@ -73,7 +73,7 @@ constant_view(SiftStorePart *p, int leaf, const SiftF2ColMap *map)
 
 /* A text leaf the sink takes as the codes of the granule's dictionary: false when the chunk has none or holds a wide value, which is read from its blob */
 static bool
-codes_view(SiftStorePart *p, int phys, ColView *out)
+codes_view(SiftStorePart *p, int phys, ColView *out, const uint64 *mask)
 {
 	SiftF2GranuleBuf *gb = p->r->gb;
 	uint32	   *codes = MemoryContextAlloc(p->r->gcx, sizeof(uint32) * gb->nrows);	/* check-memory: allow the rows of one granule (SIFT_GRANULE_ROWS at most) */
@@ -85,20 +85,20 @@ codes_view(SiftStorePart *p, int phys, ColView *out)
 		return false;
 	sift_granule_tags(&gb->view, phys, tags);
 	for (int r = 0; r < gb->nrows; r++)
-		if (tags[r] == SIFT_COLTAG_WIDE_BLOB)
+		if (tags[r] == SIFT_COLTAG_WIDE_BLOB && (mask == NULL || ((mask[r >> 6] >> (r & 63)) & 1)))
 			return false;
 	*out = (ColView) {.kind = SIFT_CELL_STR,.isnull = nulls,.tag = tags,.dcode = codes,.dict = dict};
 	return true;
 }
 
 static ColView
-decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind)
+decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind, const uint64 *mask)
 {
 	const SiftStoreScan *s = p->s;
 	SiftF2GranuleBuf *gb = p->r->gb;
 	ColView		v = {.kind = kind};
 
-	if (kind == SIFT_CELL_STR && s->o->dict_leaves != NULL && s->o->dict_leaves[leaf] && gb->patch == NULL && codes_view(p, phys, &v))
+	if (kind == SIFT_CELL_STR && s->o->dict_leaves != NULL && s->o->dict_leaves[leaf] && gb->patch == NULL && codes_view(p, phys, &v, mask))
 		return v;
 	if (!gb->col_decoded[phys])
 		sift_f2_gbuf_decode(gb, phys, kind);
@@ -117,7 +117,8 @@ decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind)
 		{
 			const SiftStrCell *c = &gb->col_s[phys][r];
 
-			if (gb->col_tag[phys] != NULL && gb->col_tag[phys][r] == SIFT_COLTAG_WIDE_BLOB)
+			if (gb->col_tag[phys] != NULL && gb->col_tag[phys][r] == SIFT_COLTAG_WIDE_BLOB &&
+				(mask == NULL || ((mask[r >> 6] >> (r & 63)) & 1)))
 			{
 				uint32		len;
 				const char *ref = sift_granule_exc_payload(&gb->view, phys, r, &len);
@@ -142,7 +143,7 @@ decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind)
 
 /* A numeric column that ALTER TABLE .. TYPE left unconstrained or wide keeps the parts written as scaled integers: their values are read as the numerics they hold, a NaN from its exception */
 static ColView
-widened_view(SiftStorePart *p, int leaf, int phys, uint8 scale)
+widened_view(SiftStorePart *p, int leaf, int phys, uint8 scale, const uint64 *mask)
 {
 	SiftF2GranuleBuf *gb = p->r->gb;
 	int			n = gb->nrows;
@@ -154,7 +155,7 @@ widened_view(SiftStorePart *p, int leaf, int phys, uint8 scale)
 
 	if (!gb->col_decoded[phys])
 		sift_f2_gbuf_decode(gb, phys, SIFT_CELL_INT);
-	v = decoded_view(p, leaf, phys, SIFT_CELL_INT);
+	v = decoded_view(p, leaf, phys, SIFT_CELL_INT, mask);
 	old = MemoryContextSwitchTo(p->r->gcx);
 	for (int r = 0; r < n; r++)
 	{
@@ -194,7 +195,7 @@ element_view(SiftStorePart *p, int leaf, int phys)
 }
 
 void
-sift_store_scan_load_views(SiftStorePart *p)
+sift_store_scan_load_views(SiftStorePart *p, const bool *want, const uint64 *mask)
 {
 	const SiftStoreScan *s = p->s;
 	const SiftF2ColMap *map = p->r->gb->pin->col_map;
@@ -203,7 +204,7 @@ sift_store_scan_load_views(SiftStorePart *p)
 	{
 		int			phys = map != NULL ? map->phys_col[leaf] : leaf;
 
-		if (!s->want[leaf])
+		if (!want[leaf] || p->r->views[leaf].isnull != NULL)
 			continue;
 		if (phys < 0 && sift_f2_leaf_is_path(s->store, leaf))
 			unsupported_form(s->store, leaf);
@@ -212,8 +213,68 @@ sift_store_scan_load_views(SiftStorePart *p)
 		else if (s->store->schema->cols[leaf].parent >= 0)
 			p->r->views[leaf] = element_view(p, leaf, phys);
 		else if (map != NULL && map->phys_kind[leaf] == SIFT_CELL_INT && s->store->kinds[leaf] == SIFT_CELL_STR)
-			p->r->views[leaf] = widened_view(p, leaf, phys, map->old_scale[leaf]);
+			p->r->views[leaf] = widened_view(p, leaf, phys, map->old_scale[leaf], mask);
 		else
-			p->r->views[leaf] = decoded_view(p, leaf, phys, s->store->kinds[leaf]);
+			p->r->views[leaf] = decoded_view(p, leaf, phys, s->store->kinds[leaf], mask);
 	}
+}
+
+void
+sift_store_scan_init_phys(SiftStorePart *p)
+{
+	const SiftStoreScan *s = p->s;
+	const SiftF2ColMap *map = p->pin->col_map;
+
+	p->r->phys = sift_f2_store_part_phys(s->store, map, p->cx);
+	if (map == NULL && !s->store->has_groups)
+		p->r->phys_want = s->want;
+	else
+	{
+		bool	   *pw = MemoryContextAllocZero(p->cx, Max(p->pin->part->hdr.ncols, 1));
+
+		for (int leaf = 0; leaf < s->store->ncols; leaf++)
+		{
+			const int	phys = map != NULL ? map->phys_col[leaf] : leaf;
+			const int	par = s->store->schema->cols[leaf].parent;
+
+			if (!s->want[leaf])
+				continue;
+			if (phys >= 0)
+				pw[phys] = true;
+			if (par >= 0)
+			{
+				const int	pphys = map != NULL ? map->phys_col[par] : par;
+
+				if (pphys >= 0)
+					pw[pphys] = true;
+			}
+		}
+		p->r->phys_want = pw;
+	}
+}
+
+void
+sift_store_scan_refuse_unsure(SiftStorePart *p)
+{
+	const SiftStoreScan *s = p->s;
+	const int	n = p->r->gb->nrows;
+
+	p->r->nactive = 0;
+	for (int k = 0; k < s->ncheck; k++)
+		if (p->r->views[s->check_cols[k]].tag != NULL)
+			p->r->active[p->r->nactive++] = s->check_cols[k];
+	for (int w = 0; w * 64 < n; w++)
+		for (uint64 bits = p->r->live[w]; bits != 0; bits &= bits - 1)
+		{
+			const int	r = w * 64 + pg_rightmost_one_pos64(bits);
+
+			for (int k = 0; k < p->r->nactive; k++)
+			{
+				const ColView *v = &p->r->views[p->r->active[k]];
+
+				if (v->isnull[r] && v->tag[r] == SIFT_COLTAG_UNSURE)
+					ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a numeric NaN cannot be aggregated on the stored values"),
+									errhint("Run the statement with sift.enable_agg = off.")));
+			}
+		}
 }

@@ -20,7 +20,8 @@ installcheck-agg/parity_window_first_dual
 installcheck-agg/parity_spill_dual
 
 # the regression tests of Format 2.0 itself, and the ones of Format 1 that set the format by themselves (they run the same on both runs)
-installcheck-agg/lateral_flatten_f2 installcheck-col/f2/2d_prune_aio installcheck-col/f2/agg_live
+installcheck-agg/lateral_flatten_f2 installcheck-col/f2/2d_prune_aio installcheck-col/f2/agg_bridge_topn_mem
+installcheck-col/f2/agg_live
 installcheck-col/f2/am installcheck-col/f2/array_root_key installcheck-col/f2/arrays
 installcheck-col/f2/cache_lifecycle installcheck-col/f2/check_heap installcheck-col/f2/check_heapallindexed
 installcheck-col/f2/compact installcheck-col/f2/connect_journal installcheck-col/f2/decoders
@@ -38,7 +39,8 @@ installcheck-col/f2/opclasses_choices installcheck-col/f2/pack_many_partitions i
 installcheck-col/f2/partitioned_agg installcheck-col/f2/partitioned_only installcheck-col/f2/pend_wal installcheck-col/f2/point_v2
 installcheck-col/f2/preagg_table_par installcheck-col/f2/proj_rebuild installcheck-col/f2/projections
 installcheck-col/f2/prune installcheck-col/f2/pull_prune installcheck-col/f2/quarantine
-installcheck-col/f2/reloptions_deprecated installcheck-col/f2/scope_anykey installcheck-col/f2/scope_live
+installcheck-col/f2/reloptions_deprecated installcheck-col/f2/scan_rescan_mem_leak
+installcheck-col/f2/scope_anykey installcheck-col/f2/scope_live
 installcheck-col/f2/scope_member_anykey installcheck-col/f2/size installcheck-col/f2/status_heapref_slab
 installcheck-col/f2/stor_mem installcheck-col/f2/storage_codec_suite installcheck-col/f2/tiering
 installcheck-col/f2/tiering_ttl installcheck-col/f2/topn_tied_first_key installcheck-col/f2/track_unchanged_cap
@@ -186,7 +188,7 @@ installcheck-table/f2/cic_validate_budget installcheck-table/f2/cluster_big_budg
 installcheck-table/f2/cluster_held_horizon installcheck-table/f2/dml_error_release
 installcheck-table/f2/key_change_reads installcheck-table/f2/owner_sql_search_path
 installcheck-table/f2/promote_open_cursor installcheck-table/f2/seq_row_filter installcheck-table/f2/set_am_tiered
-installcheck-table/f2/stage_budget installcheck-table/f2/ttl_drop_acid
+installcheck-table/f2/stage_budget installcheck-table/f2/store_scan_col_prune installcheck-table/f2/ttl_drop_acid
 installcheck-table/f2/ttl_drop_not_null_constraint installcheck-table/f2/vacuum_full_settled
 tap-col/f2/connect_journal tap-col/f2/hot_slab_flush_storm tap-col/f2/logical_toast_identity tap-shell-col/f2/compact_scope_split_retry
 tap-shell-col/f2/encoding tap-shell-col/f2/fsm_claim_slab_error tap-shell-col/f2/fsm_slab_chain

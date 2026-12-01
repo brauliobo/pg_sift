@@ -46,6 +46,7 @@ typedef struct F2AggCtx
 /* A part opened for its granules */
 typedef struct F2AggPart
 {
+	MemoryContext cx;
 	const SiftPartitionEntry *e;
 	const SiftPartDesc *d;
 	SiftPart   *part;
@@ -79,8 +80,22 @@ extern bool f2agg_entry_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, con
 extern bool f2agg_part_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftF2TimeWin *w);
 
 extern F2AggPart *f2agg_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px);
+extern void f2agg_part_close(F2AggPart *p);
+
+typedef struct F2AggGranState
+{
+	const F2AggPart *p;
+	uint32		g;
+	SiftLazyGranule lg;
+	SiftGranuleView v;
+	const SiftColDeltaGranMap *gm;
+	F2AggGran	gran;
+} F2AggGranState;
 
 /* Granule g of the part decoded for the leaves, in the memory the caller resets for each granule */
+extern void f2agg_granule_begin(F2AggCtx *c, const F2AggPart *p, uint32 g, F2AggGranState *st);
+extern void f2agg_granule_cols(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves);
+extern void f2agg_granule_cols_rows(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves, const uint16 *rows, int nrows);
 extern void f2agg_granule(F2AggCtx *c, const F2AggPart *p, uint32 g, const int *leaves, int nleaves, F2AggGran *out);
 
 /* The rows of the slab of the partition (the rows its inserts staged and no part holds yet), for the leaves, in the order of a part when sorted */

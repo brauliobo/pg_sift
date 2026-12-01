@@ -291,22 +291,25 @@ sched_pop(SiftTournament *t)
 	return top;
 }
 
-void
+bool
 sift_tourn_push(SiftTournament *t, SiftTournKind kind, uint32 part_slot, uint32 local_g, uint32 part_idx, const SiftTournBound *k0, const SiftTournBound *k1)
 {
 	SiftTopNSchedTok tok = {.part_slot = part_slot, .local_g = local_g, .part_idx = part_idx, .kind = (uint8) kind};
 
 	if (t->k == 0)
-		return;
+		return false;
 	best_of(&t->spec.keys[0], k0, &tok.best_val, &tok.null_prio);
 	if (t->spec.nkeys > 1 && k1 && k1->known)
 		best_of(&t->spec.keys[1], k1, &tok.best_tie, &tok.tie_prio);
 	else
 		tok.tie_prio = SIFT_TOURN_NO_TIE;
 	if (tok_verdict(t, &tok) != V_BEAT)
+	{
 		count_pruned(t, &tok);
-	else
-		sched_add(t, &tok);
+		return false;
+	}
+	sched_add(t, &tok);
+	return true;
 }
 
 /* ---- the rows kept ---- */

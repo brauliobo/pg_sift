@@ -3,8 +3,75 @@
  */
 #include "postgres.h"
 
+#include "col/f2/col_delta/idx.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/scan/int.h"
+#include "utils/memutils.h"
+
+void
+sift_f2_call_sink(F2Scan *s, const SiftF2Batch *b)
+{
+	MemoryContext old = s->caller_cx != NULL ? MemoryContextSwitchTo(s->caller_cx) : CurrentMemoryContext;
+
+	s->sink(s->sink_arg, b);
+	if (s->caller_cx != NULL)
+		MemoryContextSwitchTo(old);
+}
+
+bool
+sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean, bool *tids_unneeded)
+{
+	MemoryContext old = s->caller_cx != NULL ? MemoryContextSwitchTo(s->caller_cx) : CurrentMemoryContext;
+	bool		answered = s->part_sink(s->sink_arg, d, clean, tids_unneeded);
+
+	if (s->caller_cx != NULL)
+		MemoryContextSwitchTo(old);
+	return answered;
+}
+
+bool
+sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftColSchema *schema, uint32 g, uint32 g0, const SiftZone *const *zones,
+						const SiftVariantExcSummary *exc, int nexc, const SiftDvGran *dg, Snapshot snap, bool *decided, const SiftZone **offer_zones,
+						bool *offer_exc, bool pend_hit, const SiftPendDelIndex *px)
+{
+	MemoryContext old;
+	bool		ok;
+
+	for (int k = 0; k < s->npreds; k++)
+	{
+		offer_zones[k] = zones[k] != NULL ? &zones[k][g - g0] : NULL;
+		offer_exc[k] = sift_f2_exc_has(exc, nexc, g, s->preds[k].col);
+	}
+	old = s->caller_cx != NULL ? MemoryContextSwitchTo(s->caller_cx) : CurrentMemoryContext;
+	ok = s->gran_sink(s->gran_arg, &(SiftF2GranOffer) {.rel = rel,.part = pin->part,.desc = s->part,.schema = schema,.g = g,.gd = &pin->gdir[g],.dead = dg,.snap = snap,
+					  .preds = s->preds,.psets = s->psets,.npreds = s->npreds,.decided = decided,.zones = offer_zones,.exceptions = offer_exc,.pend_hit = pend_hit,
+					  .patch = sift_cdi_scan_granule_map(s, g),.px = px,.vis = SIFT_GVIS_HEAP});
+	if (s->caller_cx != NULL)
+		MemoryContextSwitchTo(old);
+	return ok;
+}
+
+static bool
+call_part_dict_sink(F2Scan *s, const SiftPartDesc *d, const SiftGranuleDict *dicts)
+{
+	MemoryContext old = s->caller_cx != NULL ? MemoryContextSwitchTo(s->caller_cx) : CurrentMemoryContext;
+	bool		answered = s->part_dict_sink(s->sink_arg, d, dicts);
+
+	if (s->caller_cx != NULL)
+		MemoryContextSwitchTo(old);
+	return answered;
+}
+
+static bool
+call_zone_sink(F2Scan *s, const SiftPartDesc *d, const SiftF2PartZone *zone)
+{
+	MemoryContext old = s->caller_cx != NULL ? MemoryContextSwitchTo(s->caller_cx) : CurrentMemoryContext;
+	bool		answered = s->zone_sink(s->sink_arg, d, zone);
+
+	if (s->caller_cx != NULL)
+		MemoryContextSwitchTo(old);
+	return answered;
+}
 
 /* Whether the sink takes the part from the dictionaries of its leaves: the rows of the part are all of it, and each leaf the sink takes as codes has one */
 bool
@@ -24,7 +91,7 @@ sift_f2_part_dicts_answer(Relation rel, F2Scan *s, const SiftPartitionEntry *e, 
 		if (pd != NULL)
 			dicts[j] = (SiftGranuleDict) {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true};
 	}
-	answered = s->part_dict_sink(s->sink_arg, &pin->desc, dicts);
+	answered = call_part_dict_sink(s, &pin->desc, dicts);
 	pfree(dicts);
 	return answered;
 }
@@ -58,5 +125,5 @@ sift_f2_zones_answer(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftPart
 			zone[j].max = Max(zone[j].max, z[g].max);
 		}
 	}
-	return s->zone_sink(s->sink_arg, d, zone);
+	return call_zone_sink(s, d, zone);
 }

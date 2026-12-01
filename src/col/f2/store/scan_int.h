@@ -43,6 +43,7 @@ struct SiftStoreScan
 	const SiftPendDelIndex *staged_px;	/* the deletes of the transaction not yet in a pending delete, as a set: a sift_col scan reads them from the stage, a parallel table scan is given them */
 	struct MorselPart *morsel;	/* a parallel table scan: the part the last run of granules was of */
 	bool	   *want;
+	bool	   *pred_want;		/* the leaves of o->preds, loaded before row filtering */
 	SiftPredSet *psets;			/* the constants of each IN predicate, hashed when the list is long */
 	int		   *check_cols;		/* the wanted leaves that are not NaN leaves: the ones whose unsure cells a table scan refuses */
 	int			ncheck;
@@ -69,6 +70,7 @@ typedef struct SiftPartRead
 	int			span;
 	uint32		g;				/* the next granule of the span */
 	const int16 *phys;			/* a sift_table with a granule sink: the column of the part that holds each leaf as it is (SiftF2GranOffer.phys) */
+	const bool *phys_want;		/* the physical columns of the part needed by the scan */
 	SiftF2GranuleBuf *gb;
 	const uint64 *tids;
 	int		   *active;			/* the check_cols of the scan that carry tags in the granule loaded */
@@ -99,6 +101,8 @@ struct SiftStorePart
 };
 
 /* The views of the wanted columns of the granule loaded, from the columns the part holds, the column deltas and the cells a part lacks */
-extern void sift_store_scan_load_views(SiftStorePart *p);
+extern void sift_store_scan_load_views(SiftStorePart *p, const bool *want, const uint64 *mask);
+extern void sift_store_scan_init_phys(SiftStorePart *p);
+extern void sift_store_scan_refuse_unsure(SiftStorePart *p);
 
 #endif							/* SIFT_COL_F2_STORE_SCAN_INT_H */

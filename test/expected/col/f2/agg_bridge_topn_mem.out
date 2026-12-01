@@ -1,0 +1,155 @@
+-- Test #28: bridge.c bounded per-run memory on cursor FETCH 5 and topn.c part release + pre-theta key_leaf[0]-first decode.
+CREATE EXTENSION pg_sift;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+SET client_min_messages = warning;
+SET max_parallel_workers_per_gather = 0;
+SET sift.async_maintenance = off;
+CREATE TABLE items (id int, tag text, score int, k1 float8, body text) WITH (autovacuum_enabled = false);
+CREATE INDEX items_idx ON items USING sift_col (id, tag, body, score, k1)
+	WITH (key_order = 'id');
+-- 40 uncompacted parts in one partition:
+-- Batch 0 holds the top-5 scores (21000..21004, so theta = 21000).
+-- Batches 1..39 each hold one score=21001 row (deleted below so zone.max > theta) and 2499 rows with score < 21000.
+CREATE PROCEDURE fill_parts() LANGUAGE plpgsql AS $$
+DECLARE pad text;
+BEGIN
+	SELECT string_agg(md5(k::text), '') INTO pad FROM generate_series(1, 30) k;
+	FOR b IN 0 .. 39 LOOP
+		INSERT INTO items
+		SELECT i,
+			   't' || (i % 10),
+			   CASE
+				   WHEN b = 0 AND i <= 5 THEN 20999 + i
+				   WHEN b > 0 AND i = 1 THEN 21001
+				   ELSE i
+			   END,
+			   (b * 37 + i) * 1.1234567,
+			   md5(b::text || ':' || i::text) || ':' || pad
+		FROM generate_series(1, 2500) i;
+		COMMIT;
+	END LOOP;
+END $$;
+CALL fill_parts();
+DROP PROCEDURE fill_parts();
+DELETE FROM items WHERE score = 21001 AND id = 1;
+CREATE TABLE probe (id int, tag text) WITH (autovacuum_enabled = false);
+INSERT INTO probe SELECT g, CASE WHEN g <= 10 THEN 'hot' ELSE 'cold' END FROM generate_series(1, 200) g;
+ANALYZE items, probe;
+-- 1. Unsorted bridge (Sift Join Filter) cursor FETCH 5 across 40 uncompacted parts must keep bridge memory < 2 MB.
+SET sift.enable_agg = on;
+SET enable_seqscan = off;
+SET enable_nestloop = off;
+SET enable_mergejoin = off;
+BEGIN;
+DECLARE c1 CURSOR FOR
+	SELECT f.id, f.score, f.body
+	FROM items f
+	JOIN probe d ON f.id = d.id
+	WHERE d.tag = 'hot';
+FETCH 5 FROM c1;
+ id | score |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               body                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                
+----+-------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  1 | 21000 | 81c9968003396f59b12b6a5a47add5ac:c4ca4238a0b923820dcc509a6f75849bc81e728d9d4c2f636f067f89cc14862ceccbc87e4b5ce2fe28308fd9f2a7baf3a87ff679a2f3e71d9181a67b7542122ce4da3b7fbbce2345d7772b0674a318d51679091c5a880faf6fb5e6087eb1b2dc8f14e45fceea167a5a36dedd4bea2543c9f0f895fb98ab9159f51fd0297e236d45c48cce2e2d7fbdea1afc51c7c6ad26d3d9446802a44259755d38e6d163e8206512bd43d9caa6e02c990b0a82652dcac20ad4d76fe97759aa27a0c99bff6710c51ce410c124a10e0db5e4b97fc2af39aab3238922bcc25a6f606eb525ffdc569bf31c7ff062936a96d3c8bd1f8f2ff3c74d97b01eae257e44aa9d5bade97baf70efdf2ec9b086079795c442636b55fb6f4922f45568161a8cdf4ad2299f6d231f0e3dad99908345f7439f8ffabdffc498f13708210194c475687be6106a3b843c59dc048e8850243be8079a5c74d079b6d767d2f8ed5d21a44b0e5886680cb937693cfc748049e45d87b8c7d8b9aacd1ff1de774005f8da13f42943881c655f8e296a067a37563370ded05f5a3bf3ec4e732ced3463d06de0ca9a15b615367702e74f10e0327ad868d138f2b4fdd6f033e75ff09dd601bbe69f3510391521896ea9ab1baa0efb9e19094440c317e21b34173cb38f07f89ddbebc2ac9128303f
+  2 |     2 | 2b32a10ff4a884b9d20b96d8fb3dd68e:c4ca4238a0b923820dcc509a6f75849bc81e728d9d4c2f636f067f89cc14862ceccbc87e4b5ce2fe28308fd9f2a7baf3a87ff679a2f3e71d9181a67b7542122ce4da3b7fbbce2345d7772b0674a318d51679091c5a880faf6fb5e6087eb1b2dc8f14e45fceea167a5a36dedd4bea2543c9f0f895fb98ab9159f51fd0297e236d45c48cce2e2d7fbdea1afc51c7c6ad26d3d9446802a44259755d38e6d163e8206512bd43d9caa6e02c990b0a82652dcac20ad4d76fe97759aa27a0c99bff6710c51ce410c124a10e0db5e4b97fc2af39aab3238922bcc25a6f606eb525ffdc569bf31c7ff062936a96d3c8bd1f8f2ff3c74d97b01eae257e44aa9d5bade97baf70efdf2ec9b086079795c442636b55fb6f4922f45568161a8cdf4ad2299f6d231f0e3dad99908345f7439f8ffabdffc498f13708210194c475687be6106a3b843c59dc048e8850243be8079a5c74d079b6d767d2f8ed5d21a44b0e5886680cb937693cfc748049e45d87b8c7d8b9aacd1ff1de774005f8da13f42943881c655f8e296a067a37563370ded05f5a3bf3ec4e732ced3463d06de0ca9a15b615367702e74f10e0327ad868d138f2b4fdd6f033e75ff09dd601bbe69f3510391521896ea9ab1baa0efb9e19094440c317e21b34173cb38f07f89ddbebc2ac9128303f
+  2 |     2 | 6e1b8cfa94f7ba65b19d2e396d5161b6:c4ca4238a0b923820dcc509a6f75849bc81e728d9d4c2f636f067f89cc14862ceccbc87e4b5ce2fe28308fd9f2a7baf3a87ff679a2f3e71d9181a67b7542122ce4da3b7fbbce2345d7772b0674a318d51679091c5a880faf6fb5e6087eb1b2dc8f14e45fceea167a5a36dedd4bea2543c9f0f895fb98ab9159f51fd0297e236d45c48cce2e2d7fbdea1afc51c7c6ad26d3d9446802a44259755d38e6d163e8206512bd43d9caa6e02c990b0a82652dcac20ad4d76fe97759aa27a0c99bff6710c51ce410c124a10e0db5e4b97fc2af39aab3238922bcc25a6f606eb525ffdc569bf31c7ff062936a96d3c8bd1f8f2ff3c74d97b01eae257e44aa9d5bade97baf70efdf2ec9b086079795c442636b55fb6f4922f45568161a8cdf4ad2299f6d231f0e3dad99908345f7439f8ffabdffc498f13708210194c475687be6106a3b843c59dc048e8850243be8079a5c74d079b6d767d2f8ed5d21a44b0e5886680cb937693cfc748049e45d87b8c7d8b9aacd1ff1de774005f8da13f42943881c655f8e296a067a37563370ded05f5a3bf3ec4e732ced3463d06de0ca9a15b615367702e74f10e0327ad868d138f2b4fdd6f033e75ff09dd601bbe69f3510391521896ea9ab1baa0efb9e19094440c317e21b34173cb38f07f89ddbebc2ac9128303f
+  2 |     2 | 2e30defc2c21a32d83fb89717471e182:c4ca4238a0b923820dcc509a6f75849bc81e728d9d4c2f636f067f89cc14862ceccbc87e4b5ce2fe28308fd9f2a7baf3a87ff679a2f3e71d9181a67b7542122ce4da3b7fbbce2345d7772b0674a318d51679091c5a880faf6fb5e6087eb1b2dc8f14e45fceea167a5a36dedd4bea2543c9f0f895fb98ab9159f51fd0297e236d45c48cce2e2d7fbdea1afc51c7c6ad26d3d9446802a44259755d38e6d163e8206512bd43d9caa6e02c990b0a82652dcac20ad4d76fe97759aa27a0c99bff6710c51ce410c124a10e0db5e4b97fc2af39aab3238922bcc25a6f606eb525ffdc569bf31c7ff062936a96d3c8bd1f8f2ff3c74d97b01eae257e44aa9d5bade97baf70efdf2ec9b086079795c442636b55fb6f4922f45568161a8cdf4ad2299f6d231f0e3dad99908345f7439f8ffabdffc498f13708210194c475687be6106a3b843c59dc048e8850243be8079a5c74d079b6d767d2f8ed5d21a44b0e5886680cb937693cfc748049e45d87b8c7d8b9aacd1ff1de774005f8da13f42943881c655f8e296a067a37563370ded05f5a3bf3ec4e732ced3463d06de0ca9a15b615367702e74f10e0327ad868d138f2b4fdd6f033e75ff09dd601bbe69f3510391521896ea9ab1baa0efb9e19094440c317e21b34173cb38f07f89ddbebc2ac9128303f
+  2 |     2 | d7fc2cf69933b4365b97371d5d4ff427:c4ca4238a0b923820dcc509a6f75849bc81e728d9d4c2f636f067f89cc14862ceccbc87e4b5ce2fe28308fd9f2a7baf3a87ff679a2f3e71d9181a67b7542122ce4da3b7fbbce2345d7772b0674a318d51679091c5a880faf6fb5e6087eb1b2dc8f14e45fceea167a5a36dedd4bea2543c9f0f895fb98ab9159f51fd0297e236d45c48cce2e2d7fbdea1afc51c7c6ad26d3d9446802a44259755d38e6d163e8206512bd43d9caa6e02c990b0a82652dcac20ad4d76fe97759aa27a0c99bff6710c51ce410c124a10e0db5e4b97fc2af39aab3238922bcc25a6f606eb525ffdc569bf31c7ff062936a96d3c8bd1f8f2ff3c74d97b01eae257e44aa9d5bade97baf70efdf2ec9b086079795c442636b55fb6f4922f45568161a8cdf4ad2299f6d231f0e3dad99908345f7439f8ffabdffc498f13708210194c475687be6106a3b843c59dc048e8850243be8079a5c74d079b6d767d2f8ed5d21a44b0e5886680cb937693cfc748049e45d87b8c7d8b9aacd1ff1de774005f8da13f42943881c655f8e296a067a37563370ded05f5a3bf3ec4e732ced3463d06de0ca9a15b615367702e74f10e0327ad868d138f2b4fdd6f033e75ff09dd601bbe69f3510391521896ea9ab1baa0efb9e19094440c317e21b34173cb38f07f89ddbebc2ac9128303f
+(5 rows)
+
+SELECT coalesce(sum(used_bytes), 0) < 2 * 1024 * 1024 AS unsorted_bridge_mem_under_2mb
+FROM pg_backend_memory_contexts
+WHERE name LIKE 'sift f2 agg%' OR name = 'sift f2 run';
+ unsorted_bridge_mem_under_2mb 
+-------------------------------
+ t
+(1 row)
+
+CLOSE c1;
+COMMIT;
+RESET enable_nestloop;
+RESET enable_mergejoin;
+-- 2. Sorted bridge (Sift Streaming Aggregate) cursor FETCH 5 across 40 uncompacted parts must keep bridge memory < 2 MB.
+SET sift.agg_force = on;
+BEGIN;
+DECLARE c2 CURSOR FOR
+	SELECT id, count(body), sum(score)
+	FROM items
+	GROUP BY id
+	ORDER BY id;
+FETCH 5 FROM c2;
+ id | count |  sum  
+----+-------+-------
+  1 |     1 | 21000
+  2 |    40 | 21079
+  3 |    40 | 21119
+  4 |    40 | 21159
+  5 |    40 | 21199
+(5 rows)
+
+SELECT coalesce(sum(used_bytes), 0) < 2 * 1024 * 1024 AS sorted_bridge_mem_under_2mb
+FROM pg_backend_memory_contexts
+WHERE name LIKE 'sift f2 agg%' OR name = 'sift f2 run';
+ sorted_bridge_mem_under_2mb 
+-----------------------------
+ t
+(1 row)
+
+CLOSE c2;
+COMMIT;
+-- 3. Top-N ORDER BY score DESC, k1 LIMIT 5 decodes key_leaf[0] first when theta is active and skips non-key decode on pruned rows.
+SET enable_sort = off;
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
+SET enable_indexonlyscan = off;
+CREATE FUNCTION topn_blocks(q text, OUT blocks bigint, OUT is_topn bool)
+LANGUAGE plpgsql AS $$
+DECLARE j jsonb;
+BEGIN
+	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO j;
+	is_topn := j::text ~ '"Custom Plan Provider": "Sift Top-N"';
+	blocks := (
+		SELECT coalesce(sum(coalesce((n->>'Shared Hit Blocks')::bigint, 0) + coalesce((n->>'Shared Read Blocks')::bigint, 0)), -1)
+		FROM jsonb_path_query(j, 'strict $.** ? (@."Custom Plan Provider" == "Sift Top-N")') n
+	);
+END $$;
+SELECT a.is_topn AS key_only_topn,
+	   b.is_topn AS with_tie_key_topn,
+	   b.blocks <= a.blocks + 8 AS topn_skips_nonkey_blocks
+FROM topn_blocks('SELECT id, score FROM items ORDER BY score DESC LIMIT 5') a,
+	 topn_blocks('SELECT id, score, k1 FROM items ORDER BY score DESC, k1 LIMIT 5') b;
+ key_only_topn | with_tie_key_topn | topn_skips_nonkey_blocks 
+---------------+-------------------+--------------------------
+ t             | t                 | t
+(1 row)
+
+SELECT id, score FROM items ORDER BY score DESC, k1 LIMIT 5;
+ id | score 
+----+-------
+  5 | 21004
+  4 | 21003
+  3 | 21002
+  2 | 21001
+  1 | 21000
+(5 rows)
+
+SET sift.enable_agg = off;
+RESET enable_seqscan;
+RESET enable_sort;
+RESET enable_indexscan;
+RESET enable_bitmapscan;
+RESET enable_indexonlyscan;
+SELECT id, score FROM items ORDER BY score DESC, k1 LIMIT 5;
+ id | score 
+----+-------
+  5 | 21004
+  4 | 21003
+  3 | 21002
+  2 | 21001
+  1 | 21000
+(5 rows)
+
+RESET sift.agg_force;
+RESET sift.enable_agg;
+DROP FUNCTION topn_blocks(text);
+DROP TABLE probe, items;
+DROP EXTENSION pg_sift;
