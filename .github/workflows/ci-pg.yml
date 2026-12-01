@@ -111,8 +111,8 @@ jobs:
           SIFT_SKIP_BUILD_CHECKS: ${{ matrix.name == 'prev-pg' && '1' || '' }}
           SIFT_ROOT_NAME: ${{ matrix.name == 'prev-pg' && 'prev-pg' || '' }}
         run: |
-          read -ra flavors <<<"$FLAVORS"
-          scripts/ci/build.sh "$RUNNER_TEMP/bin" "${flavors[@]}"
+          read -ra flavor_list <<<"$FLAVORS"
+          scripts/ci/build.sh "$RUNNER_TEMP/bin" "${flavor_list[@]}"
 
       - name: Stage the fuzz harnesses
         if: matrix.name == 'fuzz'
