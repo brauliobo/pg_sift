@@ -9,38 +9,104 @@
 struct SiftBulkRun
 {
 	BulkWriteState *state;
-	BlockNumber eof;
+	SiftExtent *fresh;
+	int			nfresh;
 	bool		written;
 };
 
-/* The file made long enough for the blocks of the extents, the lock held for that alone: the length it had */
-static BlockNumber
-extend_file_to(Relation rel, BlockNumber nblocks)
+static int
+extent_start_cmp(const void *a, const void *b)
+{
+	BlockNumber x = ((const SiftExtent *) a)->start;
+	BlockNumber y = ((const SiftExtent *) b)->start;
+
+	return x < y ? -1 : x > y;
+}
+
+/*
+ * Extend the file over the extents of the run without pushing any block before them (metadata slabs or concurrent writers' extents)
+ * past EOF via smgrzeroextend: gaps before each extent go through shared buffers (sift_extend_zeroed_to), and only the blocks
+ * actually extended for this run's extents are marked fresh for smgr_bulk_write.
+ */
+static int
+extend_run_extents(Relation rel, const SiftExtent *ext, int next, SiftExtent *fresh)
 {
 	SMgrRelation smgr = RelationGetSmgr(rel);
-	BlockNumber eof;
+	SiftExtent *sorted = palloc(next * sizeof(SiftExtent));
+	BlockNumber max_end = 0;
+	int			nfresh = 0;
 
-	sift_test_check_disk_full(nblocks);
-	sift_extension_lock(rel);
-	eof = smgrnblocks(smgr, MAIN_FORKNUM);
-	if (eof < nblocks)
-		smgrzeroextend(smgr, MAIN_FORKNUM, eof, nblocks - eof, false);
-	sift_extension_unlock(rel);
-	return eof;
+	memcpy(sorted, ext, next * sizeof(SiftExtent));
+	qsort(sorted, next, sizeof(SiftExtent), extent_start_cmp);
+	for (int i = 0; i < next; i++)
+	{
+		uint64		end64 = (uint64) sorted[i].start + sorted[i].nblocks;
+
+		max_end = Max(max_end, (BlockNumber) Min(end64, (uint64) MaxBlockNumber));
+	}
+	sift_test_check_disk_full(max_end);
+
+	for (int i = 0; i < next; i++)
+	{
+		BlockNumber start = sorted[i].start;
+		uint64		end64 = (uint64) start + sorted[i].nblocks;
+		BlockNumber end = (BlockNumber) end64;
+
+		if (end64 > MaxBlockNumber)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(rel), MaxBlockNumber),
+							errhint("Split the table, or partition it, so that each index is smaller.")));
+
+		for (;;)
+		{
+			BlockNumber eof = sift_main_nblocks(rel);
+
+			if (eof >= end)
+				break;
+			if (eof < start)
+			{
+				UnlockReleaseBuffer(sift_extend_zeroed_to(rel, start));
+				continue;
+			}
+			sift_extension_lock(rel);
+			eof = smgrnblocks(smgr, MAIN_FORKNUM);
+			if (eof < start)
+			{
+				sift_extension_unlock(rel);
+				continue;
+			}
+			if (eof < end)
+			{
+				smgrzeroextend(smgr, MAIN_FORKNUM, eof, end - eof, false);
+				fresh[nfresh++] = (SiftExtent) {eof, end - eof};
+			}
+			sift_extension_unlock(rel);
+			break;
+		}
+	}
+	pfree(sorted);
+	return nfresh;
 }
 
 SiftBulkRun *
 sift_bulk_run_begin(Relation rel, const SiftExtent *ext, int next)
 {
 	SiftBulkRun *run;
-	BlockNumber end = 0;
+	SiftExtent *fresh;
+	int			nfresh;
 
-	if (RelationUsesLocalBuffers(rel) || !sift_maint_file_is_new(rel))
+	if (next <= 0 || RelationUsesLocalBuffers(rel) || !sift_maint_file_is_new(rel))
 		return NULL;
-	for (int e = 0; e < next; e++)
-		end = Max(end, ext[e].start + ext[e].nblocks);
+	fresh = palloc(next * sizeof(SiftExtent));
+	nfresh = extend_run_extents(rel, ext, next, fresh);
+	if (nfresh == 0)
+	{
+		pfree(fresh);
+		return NULL;
+	}
 	run = palloc0(sizeof(SiftBulkRun));
-	run->eof = extend_file_to(rel, end);
+	run->fresh = fresh;
+	run->nfresh = nfresh;
 	run->state = smgr_bulk_start_rel(rel, MAIN_FORKNUM);
 	return run;
 }
@@ -48,7 +114,14 @@ sift_bulk_run_begin(Relation rel, const SiftExtent *ext, int next)
 bool
 sift_bulk_run_fresh(const SiftBulkRun *run, BlockNumber blk)
 {
-	return blk >= run->eof;
+	for (int i = 0; i < run->nfresh; i++)
+	{
+		BlockNumber lo = run->fresh[i].start;
+
+		if (blk >= lo && blk - lo < run->fresh[i].nblocks)
+			return true;
+	}
+	return false;
 }
 
 Page
@@ -74,6 +147,7 @@ sift_bulk_run_abort(SiftBulkRun *run)
 {
 	if (run->written)
 		smgr_bulk_finish(run->state);
+	pfree(run->fresh);
 	pfree(run);
 }
 
@@ -81,5 +155,6 @@ void
 sift_bulk_run_end(SiftBulkRun *run)
 {
 	smgr_bulk_finish(run->state);
+	pfree(run->fresh);
 	pfree(run);
 }

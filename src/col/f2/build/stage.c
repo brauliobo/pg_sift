@@ -474,6 +474,23 @@ sift_f2_stage_scan_done(SiftF2Stage *st)
 	}
 	else
 		st->slots[st->worker_id].slices_dp = InvalidDsaPointer;
+	if (st->local != NULL)
+	{
+		pfree(st->local);
+		st->local = NULL;
+		st->nlocal = 0;
+		st->caplocal = 0;
+	}
+	if (st->part_head != NULL)
+	{
+		pfree(st->part_head);
+		st->part_head = NULL;
+	}
+	if (st->in_ram_bytes != NULL)
+	{
+		pfree(st->in_ram_bytes);
+		st->in_ram_bytes = NULL;
+	}
 	if (st->spill_file != NULL)
 	{
 		BufFileExportFileSet(st->spill_file);
