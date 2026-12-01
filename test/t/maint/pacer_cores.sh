@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# tap: pooled
 # Two running queries on a host with at least 16 CPUs leave maintenance at full speed even when max_parallel_workers is two.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
