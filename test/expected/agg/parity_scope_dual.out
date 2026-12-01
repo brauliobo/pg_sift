@@ -121,6 +121,7 @@ whole scope|t
 window|t
 (9 rows)
 VACUUM fact_col;
+VACUUM fact_tbl;
 SELECT name, pg_temp.scope_same(q, ordered) AS refreshed_matching FROM scope_cases ORDER BY name;
 name|refreshed_matching
 exists|t

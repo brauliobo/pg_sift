@@ -94,6 +94,7 @@ UPDATE dim_a SET k1 = 9 WHERE k2 = 3 AND k1 = 10;
 SELECT name, pg_temp.scope_same(q, ordered) AS overlay_matching FROM scope_cases ORDER BY name;
 
 VACUUM fact_col;
+VACUUM fact_tbl;
 SELECT name, pg_temp.scope_same(q, ordered) AS refreshed_matching FROM scope_cases ORDER BY name;
 SELECT name, sift_helpers.plan_text(format(q, 'fact_col'), true) LIKE '%Scope Source: Stored summary%' AS refreshed_summary
 FROM scope_cases WHERE name IN ('whole scope', 'monthly', 'two hops') ORDER BY name;
