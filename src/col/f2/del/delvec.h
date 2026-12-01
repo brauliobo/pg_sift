@@ -120,7 +120,7 @@ extern uint64 sift_dv_ndead(const SiftDv *dv);
 /* The deleter of a dead row: its entry in the granule, or NULL when the row is not dead */
 extern const SiftDvXmaxEntry *sift_dv_find(const SiftDvGran *g, uint16 row, bool *dead);
 
-/* sift_dv_find for the rows of a granule asked in ascending order: the place of the last is kept, so a walk of all rows is one pass over the dead ones (g may be NULL: none is dead) */
+/* The deleter of a row, or NULL for a live row. Lookups in ascending order walk the dead rows once. */
 typedef struct SiftDvCursor
 {
 	const SiftDvGran *gran;
@@ -134,16 +134,14 @@ sift_dv_cursor_init(SiftDvCursor *c, const SiftDvGran *g)
 }
 
 static inline const SiftDvXmaxEntry *
-sift_dv_cursor_find(SiftDvCursor *c, uint16 row, bool *dead)
+sift_dv_cursor_find(SiftDvCursor *c, uint16 row)
 {
-	*dead = false;
 	if (c->gran == NULL)
 		return NULL;
 	while (c->pos < c->gran->ndead && c->gran->rows[c->pos] < row)
 		c->pos++;
 	if (c->pos == c->gran->ndead || c->gran->rows[c->pos] != row)
 		return NULL;
-	*dead = true;
 	return &c->gran->xmax[c->pos];
 }
 

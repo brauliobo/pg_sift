@@ -187,7 +187,7 @@ aborted(SiftXidHorizonCache *hc, TransactionId xid)
 static bool
 settled_delete(const SiftDvXmaxEntry *e, TransactionId oldest)
 {
-	return e == NULL || !TransactionIdIsNormal(e->xmax) || (TransactionIdPrecedes(e->xmax, oldest) && TransactionIdDidCommit(e->xmax));
+	return !TransactionIdIsNormal(e->xmax) || (TransactionIdPrecedes(e->xmax, oldest) && TransactionIdDidCommit(e->xmax));
 }
 
 /* The addresses of the rows of granule g that are dead for every snapshot, in tids (rows is the scratch of the walk); how many. A granule with no row in doubt is not read: one that is frozen and has no delete, or that one transaction wrote and has none either */
@@ -218,10 +218,9 @@ granule_dead(Relation rel, SiftF2PartPin *pin, uint32 g, TransactionId oldest, S
 		sift_dv_cursor_init(&cursor, dvg);
 		for (uint16 r = 0; r < gd->nrows; r++)
 		{
-			bool		del;
-			const SiftDvXmaxEntry *x = sift_dv_cursor_find(&cursor, r, &del);
+			const SiftDvXmaxEntry *x = sift_dv_cursor_find(&cursor, r);
 
-			if (single_aborted || aborted(hc, vers[r].xmin) || (del && settled_delete(x, oldest)))
+			if (single_aborted || aborted(hc, vers[r].xmin) || (x != NULL && settled_delete(x, oldest)))
 				rows[n++] = r;
 		}
 	}

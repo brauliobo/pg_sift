@@ -79,7 +79,7 @@ test_cancel_during_respill(void)
 
 		sift_ht_upsert(&ht, (i * UINT64CONST(0x9E3779B97F4A7C15)) >> 6, &k, &found);
 	}
-	sp = sift_gspill_new(&shape);
+	sp = sift_gspill_new(&shape, UINT64_MAX);
 	sift_gspill_put_ht(sp, &ht);
 	sift_ht_destroy(&ht);
 	iter = sift_gspill_iter_begin(sp, 1, true);

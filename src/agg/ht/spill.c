@@ -8,6 +8,7 @@
 #include "catalog/pg_type_d.h"
 #include "executor/tuptable.h"
 #include "miscadmin.h"
+#include "port/pg_bitutils.h"
 #include "storage/buffile.h"
 #include "utils/tuplesort.h"
 
@@ -16,10 +17,11 @@
 #include "core/hash.h"
 #include "core/memtrack.h"
 
-/* one level of partitions: the files of the records whose hash has the same SIFT_SPILL_PARTS bits at the level's shift */
+/* One level of partitions, selected by the hash bits at the level's shift. */
 typedef struct SpillSet
 {
 	uint8		depth;
+	uint32		nparts;
 	uint64		parent_records;
 	uint64		records[SIFT_SPILL_PARTS];
 	BufFile    *files[SIFT_SPILL_PARTS];
@@ -61,19 +63,22 @@ StaticAssertDecl((1 << PART_BITS) == SIFT_SPILL_PARTS, "the partition bits are t
 static const uint8 LEVEL_SHIFT[] = {64 - PART_BITS, 37, 32, 42};
 
 static inline uint32
-part_of(uint64 hash, uint32 depth)
+part_of(uint64 hash, const SpillSet *ss)
 {
+	const uint32 depth = ss->depth;
 	const uint64 bits = depth < lengthof(LEVEL_SHIFT) ? hash >> LEVEL_SHIFT[depth] : sift_fmix64(hash + depth * SIFT_FIB64);
 
-	return (uint32) bits & (SIFT_SPILL_PARTS - 1);
+	return (uint32) bits & (ss->nparts - 1);
 }
 
-/* MEM[MEM-AGG-11]: SiftGroupSpill per-level stage and BufFiles (SIFT_SPILL_PARTS times 10KB is 320KB a level and 1.3MB at most; a sub-level partition file is closed when its merge is done, the top level stays for the next scan of the node; was held to the end of the scan) */
+/* MEM[MEM-AGG-11]: Top-level stage and BufFile buffers share the grouping sets' budget.
+ * At a deeper level only the partition being read can open another set of spill files. */
 static void
-set_init(SpillSet *ss, uint32 depth)
+set_init(SpillSet *ss, uint32 depth, uint32 nparts)
 {
 	memset(ss, 0, sizeof(*ss));
 	ss->depth = (uint8) depth;
+	ss->nparts = nparts;
 }
 
 static void
@@ -91,7 +96,7 @@ stage_flush(SpillSet *ss, uint32 p, uint64 *bytes)
 static void
 set_put(SpillSet *ss, uint64 hash, const uint8 *rec, uint32 len, uint64 *bytes)
 {
-	const uint32 p = part_of(hash, ss->depth);
+	const uint32 p = part_of(hash, ss);
 
 	Assert(!ss->sealed);
 	ss->records[p]++;
@@ -115,7 +120,7 @@ set_put(SpillSet *ss, uint64 hash, const uint8 *rec, uint32 len, uint64 *bytes)
 static void
 set_flush(SpillSet *ss, uint64 *bytes)
 {
-	for (uint32 p = 0; p < SIFT_SPILL_PARTS; p++)
+	for (uint32 p = 0; p < ss->nparts; p++)
 	{
 		stage_flush(ss, p, bytes);
 		if (ss->stage[p] != NULL)
@@ -136,7 +141,7 @@ set_seal(SpillSet *ss, uint64 *bytes)
 static void
 set_free(SpillSet *ss)
 {
-	for (uint32 p = 0; p < SIFT_SPILL_PARTS; p++)
+	for (uint32 p = 0; p < ss->nparts; p++)
 	{
 		if (ss->files[p] != NULL)
 			BufFileClose(ss->files[p]);
@@ -146,15 +151,17 @@ set_free(SpillSet *ss)
 }
 
 SiftGroupSpill *
-sift_gspill_new(const SiftRadixShape *shape)
+sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget)
 {
+	const uint64 per_partition = SIFT_SPILL_STAGE_BYTES + BLCKSZ;
+	const uint32 nparts = pg_prevpower2_32((uint32) Max(1, Min(SIFT_SPILL_PARTS, buffer_budget / per_partition)));
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "group spill");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
 	SiftGroupSpill *sp = palloc0(sizeof(SiftGroupSpill));
 
 	sp->shape = shape;
 	sp->cxt = cxt;
-	set_init(&sp->top, 0);
+	set_init(&sp->top, 0, nparts);
 	MemoryContextSwitchTo(old);
 	return sp;
 }
@@ -261,7 +268,7 @@ split_table(SiftGroupSpillIter *it, uint32 depth, uint64 records, uint64 *bytes)
 	SpillSet   *sub = palloc(sizeof(SpillSet));
 	PutArg		a = {sub, bytes};
 
-	set_init(sub, depth + 1);
+	set_init(sub, depth + 1, SIFT_SPILL_PARTS);
 	sub->parent_records = records;
 	it->sp->open[depth + 1] = sub;
 	sift_rec_flush_ht(&it->ht, it->sp->shape, &it->rec, put_cb, &a);
@@ -572,9 +579,9 @@ sift_gspill_iter_next(SiftGroupSpillIter *it)
 			continue;
 		}
 
-		while (p < SIFT_SPILL_PARTS && set->files[p] == NULL)
+		while (p < set->nparts && set->files[p] == NULL)
 			p++;
-		if (p == SIFT_SPILL_PARTS)
+		if (p == set->nparts)
 		{
 			if (at > 0)
 			{

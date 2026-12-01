@@ -226,14 +226,13 @@ sift_part_count_visible(Relation rel, const SiftPartDesc *d, uint32 part_id, con
 		sift_dv_cursor_init(&dc, dg);
 		for (int r = 0; r < n; r++)
 		{
-			bool		dead = false;
-			const SiftDvXmaxEntry *x = sift_dv_cursor_find(&dc, r, &dead);
+			const SiftDvXmaxEntry *x = sift_dv_cursor_find(&dc, r);
 
 			if (gc == SIFT_VIS_PER_ROW)
 				st->rows_checked++;
 			if (vers != NULL && !sift_vis_inserted_cached(&xc, vers[r].xmin, vers[r].cmin))
 				continue;
-			if (dead && (dv_outright || sift_vis_deleted_cached(&xc, x->xmax, x->cmax)))
+			if (x != NULL && (dv_outright || sift_vis_deleted_cached(&xc, x->xmax, x->cmax)))
 				continue;
 			if (tids != NULL && sift_pdel_idx_has(px, tids[r]))
 				continue;

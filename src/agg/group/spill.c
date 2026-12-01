@@ -519,9 +519,10 @@ group_spill_set(SiftAggGroup *g, AggSet *set)
 	{
 		if (set->spill == NULL)
 		{
+			const uint64 buffers = Max((g->budget - g->dist_budget) / 2, 2 * 1024 * 1024);
 			MemoryContext old = MemoryContextSwitchTo(g->cx);
 
-			set->spill = sift_gspill_new(&set->shape);
+			set->spill = sift_gspill_new(&set->shape, buffers / g->nsets);
 			MemoryContextSwitchTo(old);
 		}
 		sift_gspill_put_ht(set->spill, &set->ht);
