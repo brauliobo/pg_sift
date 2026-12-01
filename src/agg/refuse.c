@@ -45,7 +45,7 @@ PG_FUNCTION_INFO_V1(sift_agg_explain_why);
 PG_FUNCTION_INFO_V1(sift_agg_refusal_slugs);
 
 /* sift_explain_refusals: the reasons are noted (the notice, sift.count_refusals or sift.explain_why asked for them) */
-static bool sift_explain_refusals = false;
+bool		sift_explain_refusals = false;
 static bool notice_refusals = false;
 static bool count_refusals = false;
 static bool explaining = false;			/* EXPLAIN (SIFT): the statement being explained is planned, its refusals are kept for the plan's report */
