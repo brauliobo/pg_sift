@@ -30,7 +30,7 @@
 
 #include "col/f2/slab_view.h"
 #include "col/f2/store/schema.h"
-#include "core/cachebudget.h"
+#include "core/cmp.h"
 #include "core/dispatch.h"
 #include "core/maint/pacer.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -306,8 +306,8 @@ scan_units_restart(SiftTblF2Scan *s)
 	s->cursor.part = s->cursor.next = 0;
 }
 
-/* The units of the next part that has any; false when the scan has no part left */
-static bool
+/* The units of the next part that has any */
+static void
 scan_open_next_part(SiftTblF2Scan *s)
 {
 	uint64		range[2] = {s->mintid, s->maxtid};
@@ -327,14 +327,13 @@ scan_open_next_part(SiftTblF2Scan *s)
 	for (uint64 i = before; i < l.n; i++)
 		s->prefix[i + 1] = s->prefix[i] + s->units[i].n;
 	s->total = (int64) s->prefix[l.n];
-	return l.n > before;
 }
 
 static void
 scan_complete_units(SiftTblF2Scan *s)
 {
 	while (!s->units_complete)
-		(void) scan_open_next_part(s);
+		scan_open_next_part(s);
 }
 
 TableScanDesc
@@ -433,7 +432,7 @@ part_pin(SiftTblF2Scan *s, const ScanUnit *u)
 	{
 		drop_pin(s);
 		s->pin_part_id = u->entry.part_id;
-		s->pin = sift_f2_pin_hold(sift_f2_pin_open_uncached(s->base.rs_rd, s->store, &u->desc, (uint32) u->entry.part_id));
+		s->pin = sift_f2_pin_hold(sift_f2_pin_open(s->base.rs_rd, s->store, &u->desc, (uint32) u->entry.part_id));
 	}
 	return s->pin;
 }
@@ -497,15 +496,7 @@ unit_of(const SiftTblF2Scan *s, int64 G)
 {
 	int64		lo = 0, hi = (int64) s->nunits - 1;
 
-	while (lo < hi)
-	{
-		int64		mid = (lo + hi + 1) / 2;
-
-		if ((int64) s->prefix[mid] <= G)
-			lo = mid;
-		else
-			hi = mid - 1;
-	}
+	SIFT_BISECT(int64, m, lo, hi, (int64) s->prefix[m + 1] <= G);
 	return lo;
 }
 
@@ -623,7 +614,7 @@ next_granule(SiftTblF2Scan *s, int step)
 		s->G += step;
 		while (step > 0 && s->par == NULL && s->G >= s->span_hi && !s->units_complete)
 		{
-			(void) scan_open_next_part(s);
+			scan_open_next_part(s);
 			s->span_hi = s->total;
 		}
 		if (s->G < s->span_lo || s->G >= s->span_hi)
@@ -664,19 +655,29 @@ scan_next(SiftTblF2Scan *s, ScanDirection dir, TupleTableSlot *slot)
 		if (s->par != NULL)
 			s->span_hi = s->span_lo = 0;
 	}
-	for (;;)
-	{
-		int			r = s->loaded ? next_selected(s, step) : -1;
-
-		if (r >= 0)
-		{
-			s->r = r;
-			sift_f2_slot_store(slot, s->base.rs_rd, s->store, s->gb, (uint16) r, NULL, NULL, s->rowcx, NULL);
-			return true;
-		}
+	while (!s->loaded || (s->r = next_selected(s, step)) < 0)
 		if (!next_granule(s, step))
 			return false;
-	}
+	sift_f2_slot_store(slot, s->base.rs_rd, s->store, s->gb, (uint16) s->r, NULL, NULL, s->rowcx, NULL);
+	TupleDesc	desc = slot->tts_tupleDescriptor;
+	const SiftF2ColMap *map = s->pin->col_map;
+
+	/* ALTER TABLE can clear catalog defaults before it reads the old rows into a slot with the old descriptor. */
+	if (desc != RelationGetDescr(s->base.rs_rd) && map != NULL && map->has_missing)
+		for (int a = 1; a <= Min(desc->natts, s->store->natts); a++)
+		{
+			int			leaf = s->store->att_first[a];
+
+			if (leaf >= 0 && map->phys_col[leaf] < 0 && TupleDescAttr(desc, a - 1)->atthasmissing &&
+				sift_col_delta_find_row(s->gb->patch_arg, a, s->r) == NULL)
+			{
+				bool		isnull;
+
+				(void) sift_f2_slot_getattr_single(slot, a, &isnull);
+				slot->tts_values[a - 1] = getmissingattr(desc, a, &slot->tts_isnull[a - 1]);
+			}
+		}
+	return true;
 }
 SiftF2Loc
 sift_tbl_f2_scan_location(TableScanDesc scan)

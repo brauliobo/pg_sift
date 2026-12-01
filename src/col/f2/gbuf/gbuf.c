@@ -39,7 +39,7 @@ typedef struct PinEntry
 	uint32		relhash;		/* sift_f2_rel_hash of the relation, taken when the pin is made */
 	SiftF2PartPin *pin;
 	dlist_node	lru_node;
-	bool		in_free_lru;
+	Size		idle_bytes;
 	dlist_node	rel_node;
 } PinEntry;
 
@@ -52,6 +52,7 @@ static struct
 	HTAB	   *by_rel;			/* RelList of the pins of each relation */
 	MemoryContext cx;
 	dlist_head	free_lru;
+	Size		idle_bytes;
 } pins;
 
 static PinEntry *
@@ -60,13 +61,28 @@ pin_victim(void)
 	return pins.by_key == NULL || dlist_is_empty(&pins.free_lru) ? NULL : dlist_container(PinEntry, lru_node, dlist_head_node(&pins.free_lru));
 }
 
+static Size
+entry_bytes(MemoryContext cx)
+{
+	return MemoryContextMemAllocated(cx, true);
+}
+
+static void
+pin_leave_idle(PinEntry *e)
+{
+	if (e->idle_bytes == 0)
+		return;
+	dlist_delete(&e->lru_node);
+	pins.idle_bytes -= e->idle_bytes;
+	e->idle_bytes = 0;
+}
+
 static void
 pin_free(PinEntry *e)
 {
 	PinKey		key = e->key;
 
-	if (e->in_free_lru)
-		dlist_delete(&e->lru_node);
+	pin_leave_idle(e);
 	sift_cache_delete_context(e->pin->cx);
 	hash_search(pins.by_key, &key, HASH_REMOVE, NULL);
 }
@@ -95,6 +111,15 @@ pin_evict_one(void)
 		return false;
 	pin_drop(victim);
 	return true;
+}
+
+static void
+pin_trim(void)
+{
+	Size		limit = sift_cache_scan_bytes();
+
+	while (pins.idle_bytes > limit && pin_evict_one())
+		;
 }
 
 /* The pin of an invalidated relation is dropped, or marked to go when its last holder lets go */
@@ -371,22 +396,21 @@ sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32
 		e->pin = pin;
 		e->relid = RelationGetRelid(rel);
 		e->relhash = sift_f2_rel_hash(rel);
-		e->in_free_lru = false;
+		e->idle_bytes = 0;
 		pin->entry = e;
 		MemoryContextSetParent(pin->cx, pins.cx);
 		rel_list_link(pins.by_rel, e->relid, e->relhash, &e->rel_node);
 		built = true;
 	}
-	else if (e->in_free_lru)
-	{
-		dlist_delete(&e->lru_node);
-		e->in_free_lru = false;
-	}
+	else
+		pin_leave_idle(e);
 	e->pin->stale = false;
 	e->pin->refcnt++;
 	e->pin->lru_tick = sift_cache_tick();
 	e->pin->desc = *d;
 	e->pin->dv_current = false;
+	if (built)
+		pin_trim();
 	if (built && !sift_cache_commit())
 	{
 		SiftF2PartPin *pin = e->pin;
@@ -418,7 +442,8 @@ sift_f2_pin_release(SiftF2PartPin *pin)
 	{
 		pin->lru_tick = sift_cache_tick();
 		dlist_push_tail(&pins.free_lru, &e->lru_node);
-		e->in_free_lru = true;
+		e->idle_bytes = entry_bytes(pin->cx);
+		pins.idle_bytes += e->idle_bytes;
 	}
 }
 
@@ -483,7 +508,15 @@ gbuf_make(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, Memory
 		rec = gb->lazy->rec;
 	}
 	else
-		rec = sift_part_read_granule(rel, pin->part, g, &gb->gdesc);
+	{
+		SiftPart part = *pin->part;
+
+		/* Keep the metadata page available across full granule reads. */
+		part.read_page = NULL;
+		gb->gdesc = pin->gdir[g];
+		rec = palloc(gb->gdesc.data_len);
+		sift_part_read_granule_into(rel, &part, g, NULL, &gb->gdesc, rec);
+	}
 	gb->rec = rec;
 	gb->view = sift_granule_open_part(rel, pin->part, rec, gb->gdesc.data_len, &gb->gdesc);
 	gb->nrows = gb->gdesc.nrows;
@@ -815,6 +848,6 @@ sift_f2_gbuf_cell(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kin
 Size
 sift_f2_gbuf_bytes(const SiftF2GranuleBuf *gb)
 {
-	return MemoryContextMemAllocated(gb->cx, true);
+	return entry_bytes(gb->cx);
 }
 
