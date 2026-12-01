@@ -11,7 +11,7 @@
 #define MAINT_MAGIC		0x53464D51
 
 StaticAssertDecl(sizeof(SiftMaintSlot) == 128, "a slot is one 128 B line");
-StaticAssertDecl(offsetof(SiftMaintShmem, horizon) - offsetof(SiftMaintShmem, worker) == 4 * PG_CACHE_LINE_SIZE, "the worker table fills four lines with its pad");
+StaticAssertDecl(offsetof(SiftMaintShmem, horizon) - offsetof(SiftMaintShmem, worker) == sizeof(((SiftMaintShmem *) 0)->worker) + PG_CACHE_LINE_SIZE, "the worker table and pad precede the horizon");
 StaticAssertDecl(offsetof(SiftMaintShmem, stats) == PG_CACHE_LINE_SIZE, "the counters start on line 1");
 StaticAssertDecl(offsetof(SiftMaintShmem, fg_write_ops) % PG_CACHE_LINE_SIZE == 0, "the foreground counters have a line of their own");
 StaticAssertDecl(offsetof(SiftMaintShmem, heat) % PG_CACHE_LINE_SIZE == 0, "the heat counters are line aligned");

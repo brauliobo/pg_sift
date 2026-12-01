@@ -30,6 +30,7 @@ typedef struct FsmCtx
 	Buffer		buf0;
 	bool		exclusive;		/* the caller holds AccessExclusiveLock on the relation: no scan, and so no reader of an older manifest, exists, whatever the safexid of a retired extent (core/f1/freelist/freelist.c, space mode) */
 	FullTransactionId standby_horizon;	/* valid with exclusive: a standby streams, whose queries a scan of this primary does not see, and an extent is reclaimed once its safexid precedes this */
+	bool		reclaimed_batch;
 	bool		in_reclaim;		/* reclaim_locked is under way: it needs pages of the slabs itself and must not be asked to reclaim from inside */
 	bool		keep_empty;		/* the slabs with no page in use are not given back (sift_fsm_recycle_empty_slabs): the caller made them to fill them */
 	bool		shared;			/* block 0 is held shared: an allocation from the lists, which sift_fsm_ctx_exclusive turns into an exclusive hold where it must */
@@ -60,11 +61,13 @@ extern void sift_fsm_ctx_exclusive(FsmCtx *c);
 extern void sift_fsm_root_seal(Page page);
 extern bool sift_fsm_pop_class(FsmCtx *c, int cls, SiftFsmExtent *e);
 extern bool sift_fsm_pop_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, SiftFsmExtent *e, BlockNumber *emptied);
+extern int sift_fsm_push_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, const SiftFsmExtent *ext, int n);
 extern void sift_fsm_push_class(FsmCtx *c, int cls, const SiftFsmExtent *ext, int n);
 extern BlockNumber sift_fsm_high_water(FsmCtx *c);
 extern void sift_fsm_set_high_water(FsmCtx *c, SiftXlog *x, BlockNumber high_water);
 extern void sift_fsm_set_chain_flag(FsmCtx *c, SiftXlog *x, bool on);
 extern void sift_fsm_xlog_done(FsmCtx *c, SiftXlog *x);
+extern void sift_fsm_reclaim_batch(FsmCtx *c);
 extern uint64 sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw);
 
 /* fsm/slab.c: the slabs of the root and the claim of a slab */
@@ -86,12 +89,22 @@ extern void sift_fsm_free_meta_batch(Relation rel, const BlockNumber *blks, int 
 extern int	sift_fsm_dir_find(const SiftFsmSlabDir *d, BlockNumber blk);
 extern bool sift_fsm_dir_fits(const SiftFsmSlabDir *d, BlockNumber blk);
 extern BlockNumber sift_fsm_dir_take(SiftFsmSlabDir *d);
-extern int	sift_fsm_dir_take_window(SiftFsmSlabDir *d, int n, BlockNumber *lo, uint32 *mask);
+extern SiftFsmSlab *sift_fsm_slab_pick(Relation rel, SiftXlog *x, Page root, Page *page);
+extern void sift_fsm_slab_page_seal(Page page);
+extern void sift_fsm_slab_take_window(Relation rel, SiftXlog *x, Page root, int n, BlockNumber *lo, uint32 *mask);
 extern void sift_fsm_dir_claim(SiftFsmSlabDir *d, BlockNumber blk);
 extern void sift_fsm_dir_put(SiftFsmSlabDir *d, BlockNumber blk);
 extern void sift_fsm_dir_add(SiftFsmSlabDir *d, FsmCtx *c, BlockNumber start, uint32 nblocks);
 
 /* The lowest free block of the slabs taken in the record that holds the root, or InvalidBlockNumber when all are full; a block given back in it */
+/* A chain topology stamp occupies the final eight payload bytes, unused by the legacy root. */
+static inline uint64 *
+sift_fsm_chain_stamp(Page root)
+{
+	return (uint64 *) (SiftPageGetData(root) + SIFT_PAGE_PAYLOAD - sizeof(uint64));
+}
+
+extern bool sift_fsm_slab_contains(Relation rel, Page root, BlockNumber blk);
 extern BlockNumber sift_fsm_slab_take(Relation rel, SiftXlog *x, Page root);
 extern void sift_fsm_slab_put(Relation rel, SiftXlog *x, Page root, BlockNumber blk);
 
@@ -109,7 +122,7 @@ extern void sift_fsm_grow_meta(FsmCtx *c);
 extern bool sift_fsm_below_reserve(FsmCtx *c);
 
 /* The slabs past the second whose every block is free go back to the data zone (one record each), a page of the chain with its last slab; the number of blocks returned */
-extern uint32 sift_fsm_recycle_empty_slabs(FsmCtx *c);
+extern uint32 sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit);
 
 /* The slabs with no page in use, as many as leave the reserve free in the others, for the shrink of the file that cuts the tail; dropped from the root with sift_fsm_slabs_drop */
 extern void sift_fsm_slabs_idle(const SiftFsmSlabTable *t, uint32 meta_free, ExtVec *out);

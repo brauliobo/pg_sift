@@ -823,6 +823,7 @@ core/f2/progress.h
 core/f2/fsm/fsm.c
 core/f2/fsm/fsm.h
 core/f2/fsm/check.c
+core/f2/fsm/lists.c
 core/f2/fsm/int.h
 core/f2/fsm/reclaim.c
 core/f2/fsm/release_guard.c
@@ -952,6 +953,8 @@ core/shm/combiner.c
 core/shm/combiner.h
 core/shm/lease.c
 core/shm/lease.h
+core/shm/lease_retired.c
+core/shm/lease_retired.h
 core/shm/lease_test.c
 core/shm/manifest.c
 core/shm/manifest.h

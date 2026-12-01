@@ -139,7 +139,7 @@ refused_level(SiftJob job)
 	uint64		seen;
 	uint64		now = GetCurrentTimestamp();
 
-	/* MEM[MEM-SHM-12]: DSM worker refusal + slots sift_refused_2/sift_workers_2 (208 B fixed) */
+	/* MEM[MEM-SHM-12]: DSM worker refusal + slots sift_refused_2/sift_workers_2 (about 2 kB fixed) */
 	if (last == NULL && (last = sift_dsm_try("sift_refused_2", sizeof(own), refused_init)) == NULL)
 		last = own;
 	seen = pg_atomic_read_u64(&last[job]);
@@ -152,7 +152,6 @@ refused_level(SiftJob job)
  * The registrar takes the slot and the worker gives it back when it ends, whatever the way; a worker that never gets as far (the postmaster could not fork it, the library did not
  * load) would keep it for good, so a slot whose worker is not up SLOT_START_LEASE_US after it was taken is free again for the next request.
  */
-#define WORKER_SLOTS		16
 #define SLOT_STARTED		1
 #define SLOT_START_LEASE_US	(30 * USECS_PER_SEC)
 
@@ -164,7 +163,7 @@ int			sift_test_worker_lease_ms = 0;
 
 typedef struct WorkerSlots
 {
-	pg_atomic_uint64 claim[WORKER_SLOTS];
+	pg_atomic_uint64 claim[SIFT_MAINT_MAX_WORKERS];
 } WorkerSlots;
 
 /* The slot of this worker and the word its registrar took it with, and its kind */
@@ -181,7 +180,7 @@ slots_init(SIFT_DSM_INIT_ARGS)
 {
 	WorkerSlots *w = ptr;
 
-	for (int i = 0; i < WORKER_SLOTS; i++)
+	for (int i = 0; i < SIFT_MAINT_MAX_WORKERS; i++)
 		pg_atomic_init_u64(&w->claim[i], 0);
 }
 
@@ -285,7 +284,7 @@ slots_taken(void)
 {
 	int			n = 0;
 
-	for (int i = 0; i < WORKER_SLOTS; i++)
+	for (int i = 0; i < SIFT_MAINT_MAX_WORKERS; i++)
 		n += pg_atomic_read_u64(&worker_slots()->claim[i]) != 0;
 	return n;
 }
@@ -295,7 +294,7 @@ static struct
 {
 	int			slot;
 	uint64		claim;
-}			held[WORKER_SLOTS];
+}			held[SIFT_MAINT_MAX_WORKERS];
 static int	nheld;
 
 static void
@@ -414,7 +413,7 @@ sift_worker_init(void)
 							"The most background workers of sift (promotion, merge, tracking, rollup, table and quarantine workers) that run at once in the server.",
 							"A request that finds that many running is refused with a LOG line at most once an hour for its job, and its work is left to the inserting sessions, VACUUM and the next request. "
 							"The server's own max_worker_processes still bounds the sum.",
-							&sift_max_maint_workers, 4, 0, WORKER_SLOTS, PGC_SIGHUP, 0, NULL, sift_maint_assign_max_workers, NULL);
+							&sift_max_maint_workers, 4, 0, SIFT_MAINT_MAX_WORKERS, PGC_SIGHUP, 0, NULL, sift_maint_assign_max_workers, NULL);
 }
 
 /* The type of this worker is "sift <job>": the job is what follows, the subject what follows the type in its name */

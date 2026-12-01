@@ -12,7 +12,7 @@
 
 #include "storage/relfilelocator.h"
 
-#define SIFT_QSET_SLOTS			256
+#define SIFT_QSET_SLOTS			8192
 
 extern void sift_qset_add(const RelFileLocator *loc);
 extern void sift_qset_remove(const RelFileLocator *loc);

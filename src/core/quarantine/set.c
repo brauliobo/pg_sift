@@ -32,21 +32,23 @@ qset(void)
 	static SiftQSet *q;
 
 	if (q == NULL)
-		/* MEM[MEM-SHM-08]: DSM quarantine rel set sift_quarantine_set (3096 B fixed; 256 locators) */
+		/* MEM[MEM-SHM-08]: DSM quarantine rel set sift_quarantine_set (about 96 kB fixed) */
 		q = sift_dsm_join("sift_quarantine_set", sizeof(SiftQSet), qset_init);
 	return q;
 }
 
 #define QSET_HASH	(2 * SIFT_QSET_SLOTS)
 
-/* MEM[MEM-CORE-01]: backend BSS quarantine mirror (3088 B; lazy-init when n > 0) */
+StaticAssertDecl(SIFT_QSET_SLOTS <= PG_UINT16_MAX, "the quarantine mirror indexes every shared slot");
+
+/* MEM[MEM-CORE-01]: backend BSS quarantine mirror (about 128 kB; populated when quarantines change) */
 static struct
 {
 	uint64		gen;
 	uint32		n;
 	RelFileLocator rel[SIFT_QSET_SLOTS];
 	uint16		at[QSET_HASH];	/* open addressing over rel: the index plus one, 0 where empty */
-}			mine;
+}			mine = {.gen = 1};
 
 static uint32
 locator_slot(const RelFileLocator *loc)

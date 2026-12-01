@@ -87,7 +87,7 @@ QuarShm *
 sift_quar_table(void)
 {
 	if (shared == NULL && !unavailable)
-		/* MEM[MEM-SHM-07]: DSM quarantine table sift_quarantine_1 (65544 B packed; 256x256 B entries) */
+		/* MEM[MEM-SHM-07]: DSM quarantine table sift_quarantine_1 (about 256 kB fixed) */
 		unavailable = (shared = sift_dsm_try(QUAR_NAME, sizeof(QuarShm), quar_init)) == NULL;
 	return shared;
 }
@@ -573,10 +573,9 @@ sift_damage_report(Relation index)
 }
 
 /*
- * A backend's copy of the files in force: while the generation of the registry is the one it was taken at, the answer is a probe of 512 slots, with no lock (at most 256 files, so
- * a probe is short)
+ * A backend's copy of the files in force: while the generation of the registry is the one it was taken at, the answer is a hash probe with no lock
  */
-#define QUAR_CACHE_SLOTS	512
+#define QUAR_CACHE_SLOTS	(2 * QUAR_ENTRIES)
 
 static struct
 {

@@ -17,6 +17,7 @@
 #include "storage/proc.h"
 #include "storage/smgr.h"
 #include "utils/timestamp.h"
+#include "common/hashfn.h"
 #include "utils/wait_event.h"
 
 #include "col/f2/meta.h"
@@ -53,7 +54,11 @@ sift_fsm_ext_cmp(const void *a, const void *b)
 void
 sift_fsm_root_seal(Page page)
 {
-	SiftPageSetUsed(page, SIFT_FSM_SLABS_OFF + offsetof(SiftFsmSlabTable, slab) + SLABS(page)->nslabs * sizeof(SiftFsmSlab));
+	Size		used = SIFT_FSM_SLABS_OFF + offsetof(SiftFsmSlabTable, slab) + SLABS(page)->nslabs * sizeof(SiftFsmSlab);
+
+	if (*sift_fsm_chain_stamp(page) != 0)
+		used = SIFT_PAGE_PAYLOAD;
+	SiftPageSetUsed(page, used);
 	sift_page_seal(page);
 }
 
@@ -260,7 +265,6 @@ sift_fsm_pop_class(FsmCtx *c, int cls, SiftFsmExtent *e)
 	return true;
 }
 
-/* Puts n extents of the class on its list: onto the head page while it has room, else onto a new head page from the metadata slabs */
 void
 sift_fsm_push_class(FsmCtx *c, int cls, const SiftFsmExtent *ext, int n)
 {
@@ -269,58 +273,15 @@ sift_fsm_push_class(FsmCtx *c, int cls, const SiftFsmExtent *ext, int n)
 		SiftXlog	x = sift_xlog_start(c->rel);
 		Buffer		rootbuf = sift_fsm_lock_root(c->rel);
 		Page		root = sift_xlog_register(&x, rootbuf, 0);
-		SiftFsmMetaPageData *m = FSMM(root);
-		BlockNumber head = m->class_head[cls];
-		Page		page;
-		int			room;
-		int			take;
+		int			take = sift_fsm_push_class_in(c, &x, root, cls, ext, n);
 
-		if (head != InvalidBlockNumber)
+		if (take == 0)
 		{
-			Buffer		hbuf = sift_fsm_lock_list_page(c->rel, head, cls);
-
-			page = sift_xlog_register(&x, hbuf, 0);
-			room = SIFT_FSM_PAGE_CAP - FSMP(page)->nentries;
-			if (room == 0)
-				page = NULL;
+			sift_xlog_abort(&x);
+			UnlockReleaseBuffer(rootbuf);
+			sift_fsm_grow_meta(c);
+			continue;
 		}
-		else
-			page = NULL;
-		if (page == NULL)
-		{
-			BlockNumber blk = sift_fsm_slab_take(c->rel, &x, root);
-			Buffer		nbuf;
-
-			if (blk == InvalidBlockNumber)
-			{
-				sift_xlog_abort(&x);
-				for (int i = 0; i < x.n; i++)
-					UnlockReleaseBuffer(x.buf[i]);
-				sift_fsm_grow_meta(c);
-				continue;
-			}
-			nbuf = sift_blk_new(c->rel, blk);
-			page = sift_xlog_register(&x, nbuf, GENERIC_XLOG_FULL_IMAGE);
-			sift_fsm_init_list_page(page, cls, 0, head);
-			m->class_head[cls] = blk;
-			room = SIFT_FSM_PAGE_CAP;
-		}
-		take = Min(room, n);
-		if (take == 1 && FSMP(page)->nentries > 0)
-		{
-			/* the page is popped from its end: one extent goes in so that the lowest block stays last */
-			uint32		at = 0;
-
-			while (at < FSMP(page)->nentries && FSMP(page)->ext[at].start > ext->start)
-				at++;
-			memmove(&FSMP(page)->ext[at + 1], &FSMP(page)->ext[at], (FSMP(page)->nentries - at) * sizeof(SiftFsmExtent));
-			FSMP(page)->ext[at] = *ext;
-		}
-		else
-			memcpy(&FSMP(page)->ext[FSMP(page)->nentries], ext, take * sizeof(SiftFsmExtent));
-		FSMP(page)->nentries += take;
-		m->class_free_extents[cls] += take;
-		sift_fsm_list_seal(page);
 		sift_fsm_root_seal(root);
 		sift_xlog_done(&x);
 		ext += take;
@@ -381,35 +342,53 @@ find_class(FsmCtx *c, int cls)
 		found = lowest_class(c, cls);
 		if (found < SIFT_FSM_NCLASSES || !queued || round == 1)
 			return found;
-		sift_fsm_reclaim_locked(c, NULL);
+		sift_fsm_reclaim_batch(c);
 	}
 }
 
-/* The free blocks [at, at + n) back on the lists, cut into the largest classes that fit */
 static void
-push_free_run(FsmCtx *c, uint64 at, uint64 n)
+push_free_run(FsmCtx *c, BlockNumber start, uint32 n)
 {
 	while (n > 0)
 	{
-		int			j = sift_fsm_class_floor(n);
-		SiftFsmExtent piece = {.start = (BlockNumber) at,.nblocks = SIFT_FSM_CLASS_BLOCKS(j),.safexid = InvalidFullTransactionId};
+		SiftXlog	x = sift_xlog_start(c->rel);
+		Buffer		rootbuf = sift_fsm_lock_root(c->rel);
+		Page		root = sift_xlog_register(&x, rootbuf, 0);
+		uint32		before = n;
 
-		sift_fsm_push_class(c, j, &piece, 1);
-		at += piece.nblocks;
-		n -= piece.nblocks;
+		while (n > 0 && x.n < MAX_GENERIC_XLOG_PAGES)
+		{
+			int			cls = sift_fsm_class_floor(n);
+			SiftFsmExtent extent = {.start = start,.nblocks = SIFT_FSM_CLASS_BLOCKS(cls)};
+
+			if (sift_fsm_push_class_in(c, &x, root, cls, &extent, 1) == 0)
+				break;
+			start += extent.nblocks;
+			n -= extent.nblocks;
+		}
+		if (n == before)
+		{
+			sift_xlog_abort(&x);
+			UnlockReleaseBuffer(rootbuf);
+			sift_fsm_grow_meta(c);
+		}
+		else
+		{
+			sift_fsm_root_seal(root);
+			sift_xlog_done(&x);
+		}
 	}
 }
 
-/* The first n blocks of a free extent of class k; the rest of it goes back to the lists, cut into the largest classes that fit. InvalidBlockNumber when the class has none left */
 static BlockNumber
-carve_free(FsmCtx *c, int k, uint32 n)
+carve_free(FsmCtx *c, int cls, uint32 n)
 {
-	SiftFsmExtent e;
+	SiftFsmExtent extent;
 
-	if (!sift_fsm_pop_class(c, k, &e))
+	if (!sift_fsm_pop_class(c, cls, &extent))
 		return InvalidBlockNumber;
-	push_free_run(c, (uint64) e.start + n, SIFT_FSM_CLASS_BLOCKS(k) - n);
-	return e.start;
+	push_free_run(c, extent.start + n, SIFT_FSM_CLASS_BLOCKS(cls) - n);
+	return extent.start;
 }
 
 /* n blocks in one extent: off a free extent of class k (SIFT_FSM_NCLASSES: there is none that holds them) or the end of the relation; false when another allocation took the extents of class k first */
@@ -598,8 +577,27 @@ sift_fsm_alloc_stream(Relation rel, uint64 nblocks, SiftExtent *out, int max)
 
 #define META_POOL_RETRY_EVERY	8
 
-static bool meta_batch_dry;
-static int	meta_batch_dry_misses;
+#define META_DRY_SIZE	128
+
+typedef struct MetaPoolMisses
+{
+	RelFileLocator locator;
+	uint32		misses;
+	bool		dry;
+} MetaPoolMisses;
+
+static MetaPoolMisses dry_pools[META_DRY_SIZE];
+
+static MetaPoolMisses *
+meta_pool_entry(Relation rel)
+{
+	uint32		slot = hash_bytes((const unsigned char *) &rel->rd_locator, sizeof(RelFileLocator)) % META_DRY_SIZE;
+	MetaPoolMisses *entry = &dry_pools[slot];
+
+	if (!RelFileLocatorEquals(entry->locator, rel->rd_locator))
+		*entry = (MetaPoolMisses) {.locator = rel->rd_locator};
+	return entry;
+}
 
 /*
  * The empty pool of the file takes the pages of one batch; what it keeps no room for goes back to the slabs. A batch that the slabs cannot give (they hold no more than their reserve) is not asked for
@@ -609,18 +607,26 @@ static bool
 meta_pool_refill(Relation rel)
 {
 	BlockNumber pages[SIFT_LEASE_PAGES];
+	MetaPoolMisses *miss = meta_pool_entry(rel);
 	bool		pool_lost;
 	int			n = 0,
 				kept;
 
 	StaticAssertStmt(SIFT_LEASE_PAGES == SIFT_FSM_POOL_SPAN, "a pool is one window of the root");
-	if (meta_batch_dry && ++meta_batch_dry_misses % META_POOL_RETRY_EVERY != 0)
+	if (miss->dry && ++miss->misses % META_POOL_RETRY_EVERY != 0)
 		return false;
 	if (!sift_lease_page_room(&rel->rd_locator, &pool_lost))
 		return false;
 	PG_TRY();
 	{
-		n = sift_fsm_alloc_meta_batch(rel, pages, pool_lost);
+		int			nretired = pool_lost ? sift_lease_retired_drain(&rel->rd_locator, pages) : -1;
+
+		if (nretired >= 0)
+		{
+			sift_fsm_free_meta_batch(rel, pages, nretired);
+			sift_lease_page_recovered();
+		}
+		n = sift_fsm_alloc_meta_batch(rel, pages, pool_lost && nretired < 0);
 	}
 	PG_CATCH();
 	{
@@ -630,7 +636,7 @@ meta_pool_refill(Relation rel)
 	PG_END_TRY();
 	kept = sift_lease_page_fill(pages, n);
 	sift_fsm_free_meta_batch(rel, pages + kept, n - kept);
-	meta_batch_dry = kept == 0;
+	miss->dry = kept == 0;
 	return kept > 0;
 }
 
@@ -641,6 +647,9 @@ sift_fsm_meta_pool_drain(Relation rel)
 	int			n = sift_lease_page_drain(&rel->rd_locator, pages);
 
 	sift_fsm_free_meta_batch(rel, pages, n);
+	n = sift_lease_retired_drain(&rel->rd_locator, pages);
+	if (n > 0)
+		sift_fsm_free_meta_batch(rel, pages, n);
 }
 
 BlockNumber
@@ -660,7 +669,7 @@ sift_fsm_alloc_meta_page(Relation rel)
 	sift_fsm_ctx_close(&c);
 	if (grew)
 	{
-		meta_batch_dry = false;
+		meta_pool_entry(rel)->dry = false;
 		(void) meta_pool_refill(rel);
 	}
 	return blk;

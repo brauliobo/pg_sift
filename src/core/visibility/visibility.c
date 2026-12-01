@@ -7,6 +7,7 @@
 #include "access/htup_details.h"
 #include "access/tableam.h"
 #include "access/xact.h"
+#include "lib/ilist.h"
 #include "storage/bufmgr.h"
 #include "storage/bufpage.h"
 #include "storage/read_stream.h"
@@ -538,55 +539,126 @@ row_visible(const HeapPage *p, BlockNumber blk, OffsetNumber off)
 	return heap_hot_search_buffer(&tid, p->v->heap, p->buf, p->v->snapshot, &tuple, &all_dead, true);
 }
 
-/*
- * A page the scan asks about again (units cut by a key, not by the heap, take a few rows of each page): the second visit computes the
- * visibility of every row of the page once and the later ones are a mask. A snapshot does not change its mind about a tuple, so the mask
- * holds for the rest of the scan. Entries are capped (4,096 pages, about 230 kB a scan) and never evicted: the read stream skips the pages the cache holds whole, so an entry it saw has to be there when the page is filtered. A page past the cap is read every time.
- */
 #define SIFT_VIS_PAGE_CACHE_MAX	4096
 
 typedef struct PageVis
 {
 	BlockNumber blk;
-	bool		full;			/* vis holds every row of the page; else the page was visited once */
+	bool		full;
+	dlist_node	link;
+	uint64		last_skip;
 	uint64		vis[SIFT_OFFMASK_WORDS];
 } PageVis;
+
+typedef struct SiftVisPageCache
+{
+	HTAB	   *entries;
+	dlist_head	lru;
+	dlist_head	pinned;
+} SiftVisPageCache;
 
 static PageVis *
 page_cache_entry(SiftVis *v, BlockNumber blk, bool *found)
 {
+	PageVis    *e;
+
 	if (v->pagevis == NULL)
 	{
-		HASHCTL		ctl = {.keysize = sizeof(BlockNumber), .entrysize = sizeof(PageVis), .hcxt = v->mcxt};
+		HASHCTL		ctl = {.keysize = sizeof(BlockNumber),.entrysize = sizeof(PageVis),.hcxt = v->mcxt};
 
-		/* MEM[MEM-CORE-04]: query-scoped page visibility HTAB (256 init; capped at 4096 pages) */
-		v->pagevis = hash_create("sift page visibility", 256, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		/* MEM[MEM-CORE-04]: query-scoped visibility cache capped at 4096 pages */
+		SiftVisPageCache *cache = MemoryContextAlloc(v->mcxt, sizeof(SiftVisPageCache));
+
+		cache->entries = hash_create("sift page visibility", 256, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		dlist_init(&cache->lru);
+		dlist_init(&cache->pinned);
+		v->pagevis = cache;
 	}
-	if (hash_get_num_entries(v->pagevis) >= SIFT_VIS_PAGE_CACHE_MAX)
-		return hash_search(v->pagevis, &blk, HASH_FIND, found);
-	return hash_search(v->pagevis, &blk, HASH_ENTER, found);
+	e = hash_search(v->pagevis->entries, &blk, HASH_FIND, found);
+	if (e != NULL)
+	{
+		if (e->last_skip == 0)
+			dlist_move_head(&v->pagevis->lru, &e->link);
+		return e;
+	}
+	if (hash_get_num_entries(v->pagevis->entries) == SIFT_VIS_PAGE_CACHE_MAX)
+	{
+		BlockNumber victim;
+
+		if (dlist_is_empty(&v->pagevis->lru))
+			return NULL;
+		e = dlist_tail_element(PageVis, link, &v->pagevis->lru);
+		victim = e->blk;
+		dlist_delete(&e->link);
+		hash_search(v->pagevis->entries, &victim, HASH_REMOVE, NULL);
+	}
+	e = hash_search(v->pagevis->entries, &blk, HASH_ENTER, NULL);
+	e->full = false;
+	e->last_skip = 0;
+	dlist_push_head(&v->pagevis->lru, &e->link);
+	return e;
 }
 
-/* Whether sift_vis_filter_page reads the page: it is in the heap and its visibility is not cached whole */
-static bool
-page_read_wanted(SiftVis *v, BlockNumber blk)
+static void
+page_cache_unpin(SiftVis *v, PageVis *e)
 {
-	PageVis    *e = v->pagevis ? hash_search(v->pagevis, &blk, HASH_FIND, NULL) : NULL;
-
-	if (blk >= v->heap_nblocks)
-		v->heap_nblocks = sift_vis_nblocks(v->heap);
-	return blk < v->heap_nblocks && (e == NULL || !e->full);
+	e->last_skip = 0;
+	dlist_delete(&e->link);
+	dlist_push_head(&v->pagevis->lru, &e->link);
 }
 
+/* Keep skipped masks until the last request that read-ahead scheduled without a buffer has consumed them. */
 static BlockNumber
 stream_next(ReadStream *stream, void *arg, void *per_buffer)
 {
 	SiftVis    *v = arg;
 
 	for (BlockNumber blk; (blk = v->next(v->next_arg)) != InvalidBlockNumber;)
-		if (page_read_wanted(v, blk))
+	{
+		PageVis    *e = v->pagevis != NULL ? hash_search(v->pagevis->entries, &blk, HASH_FIND, NULL) : NULL;
+		uint64		seq = ++v->stream_offered;
+
+		if (e != NULL && e->full)
+		{
+			if (e->last_skip == 0)
+			{
+				dlist_delete(&e->link);
+				dlist_push_head(&v->pagevis->pinned, &e->link);
+			}
+			e->last_skip = seq;
+			continue;
+		}
+		if (blk >= v->heap_nblocks)
+			v->heap_nblocks = sift_vis_nblocks(v->heap);
+		if (blk < v->heap_nblocks)
+		{
+			*(uint64 *) per_buffer = seq;
 			return blk;
+		}
+	}
 	return InvalidBlockNumber;
+}
+
+static Buffer
+stream_take(SiftVis *v)
+{
+	Buffer		buf;
+
+	v->stream_consumed++;
+	if (!BufferIsValid(v->stream_buffer) && !v->stream_eof)
+	{
+		void	   *seq;
+
+		v->stream_buffer = read_stream_next_buffer(v->stream, &seq);
+		v->stream_eof = !BufferIsValid(v->stream_buffer);
+		if (!v->stream_eof)
+			v->stream_buffer_seq = *(uint64 *) seq;
+	}
+	if (v->stream_eof || v->stream_buffer_seq != v->stream_consumed)
+		return InvalidBuffer;
+	buf = v->stream_buffer;
+	v->stream_buffer = InvalidBuffer;
+	return buf;
 }
 
 void
@@ -597,7 +669,9 @@ sift_vis_stream_begin(SiftVis *v, SiftVisNext next, void *arg, bool whole)
 	v->next = next;
 	v->next_arg = arg;
 	v->whole = whole;
-	v->stream = read_stream_begin_relation(READ_STREAM_DEFAULT, NULL, v->heap, MAIN_FORKNUM, stream_next, v, 0);
+	v->stream_offered = v->stream_consumed = 0;
+	v->stream_eof = false;
+	v->stream = read_stream_begin_relation(READ_STREAM_DEFAULT, NULL, v->heap, MAIN_FORKNUM, stream_next, v, sizeof(uint64));
 }
 
 void
@@ -605,8 +679,13 @@ sift_vis_stream_end(SiftVis *v)
 {
 	if (v->stream == NULL)
 		return;
+	if (BufferIsValid(v->stream_buffer))
+		ReleaseBuffer(v->stream_buffer);
+	v->stream_buffer = InvalidBuffer;
 	read_stream_end(v->stream);
 	v->stream = NULL;
+	while (v->pagevis != NULL && !dlist_is_empty(&v->pagevis->pinned))
+		page_cache_unpin(v, dlist_head_element(PageVis, link, &v->pagevis->pinned));
 }
 
 int
@@ -618,10 +697,13 @@ sift_vis_filter_page(SiftVis *v, BlockNumber blk, uint64 *offmask)
 				full = false;
 	int			left = 0;
 
+	if (v->stream != NULL)
+		page.buf = stream_take(v);
 	if (blk >= v->heap_nblocks)
 		v->heap_nblocks = sift_vis_nblocks(v->heap);
 	if (blk >= v->heap_nblocks)
 	{
+		Assert(!BufferIsValid(page.buf));
 		memset(offmask, 0, SIFT_OFFMASK_WORDS * sizeof(uint64));
 		return 0;
 	}
@@ -630,10 +712,12 @@ sift_vis_filter_page(SiftVis *v, BlockNumber blk, uint64 *offmask)
 	if (sift_vis_page_cache)
 	{
 		e = page_cache_entry(v, blk, &found);
-		if (e != NULL && !found)
-			e->full = false;
-		else if (e != NULL && e->full)
+		if (e != NULL && e->full)
 		{
+			if (e->last_skip != 0 && e->last_skip == v->stream_consumed)
+				page_cache_unpin(v, e);
+			if (BufferIsValid(page.buf))
+				ReleaseBuffer(page.buf);
 			for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
 			{
 				offmask[wd] &= e->vis[wd];
@@ -643,7 +727,8 @@ sift_vis_filter_page(SiftVis *v, BlockNumber blk, uint64 *offmask)
 		}
 		full = e != NULL && (found || v->whole);
 	}
-	page.buf = v->stream ? read_stream_next_buffer(v->stream, NULL) : ReadBuffer(v->heap, blk);
+	if (!BufferIsValid(page.buf))
+		page.buf = ReadBuffer(v->heap, blk);
 	SIFT_INVARIANT(BufferGetBlockNumber(page.buf) == blk, "sift: the heap page stream is out of step (block %u, expected %u)", BufferGetBlockNumber(page.buf), blk);
 	LockBuffer(page.buf, BUFFER_LOCK_SHARE);
 	page.page = BufferGetPage(page.buf);

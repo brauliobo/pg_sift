@@ -1,0 +1,54 @@
+#include "core/host.h"
+
+#include "core/f2/fsm/int.h"
+
+int
+sift_fsm_push_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, const SiftFsmExtent *ext, int n)
+{
+	SiftFsmMetaPageData *m = FSMM(root);
+	BlockNumber head = m->class_head[cls];
+	Page		page = NULL;
+	int			room = 0;
+	int			take;
+
+	if (head != InvalidBlockNumber)
+	{
+		Buffer		hbuf = sift_fsm_lock_list_page(c->rel, head, cls);
+
+		room = SIFT_FSM_PAGE_CAP - FSMP(BufferGetPage(hbuf))->nentries;
+		if (room > 0)
+			page = sift_xlog_register(x, hbuf, 0);
+		else
+			UnlockReleaseBuffer(hbuf);
+	}
+	if (page == NULL)
+	{
+		BlockNumber blk;
+
+		if (x->n == MAX_GENERIC_XLOG_PAGES - 1 && SLABS(root)->chain != 0)
+			return 0;
+		blk = sift_fsm_slab_take(c->rel, x, root);
+		if (blk == InvalidBlockNumber)
+			return 0;
+		page = sift_xlog_register(x, sift_blk_new(c->rel, blk), GENERIC_XLOG_FULL_IMAGE);
+		sift_fsm_init_list_page(page, cls, 0, head);
+		m->class_head[cls] = blk;
+		room = SIFT_FSM_PAGE_CAP;
+	}
+	take = Min(room, n);
+	if (take == 1 && FSMP(page)->nentries > 0)
+	{
+		uint32		at = 0;
+
+		while (at < FSMP(page)->nentries && FSMP(page)->ext[at].start > ext->start)
+			at++;
+		memmove(&FSMP(page)->ext[at + 1], &FSMP(page)->ext[at], (FSMP(page)->nentries - at) * sizeof(SiftFsmExtent));
+		FSMP(page)->ext[at] = *ext;
+	}
+	else
+		memcpy(&FSMP(page)->ext[FSMP(page)->nentries], ext, take * sizeof(SiftFsmExtent));
+	FSMP(page)->nentries += take;
+	m->class_free_extents[cls] += take;
+	sift_fsm_list_seal(page);
+	return take;
+}

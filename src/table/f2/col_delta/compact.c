@@ -12,6 +12,7 @@
 #include "miscadmin.h"
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
+#include "common/hashfn.h"
 
 #include "table/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -312,88 +313,70 @@ sort_unique(uint64 *v, int n)
 
 /* ---- the records a later record of the row writes over ---- */
 
-/*
- * A record every attribute of which a later record of its row writes again is never read: both writers committed before the horizon, so every snapshot sees the later value. The records
- * are walked from the latest to the first, and the attributes the later records of a row write are the ones seen. The rows seen are the slots of a table of a fixed size, a row to a slot:
- * one that another row took the slot of is forgotten, and its earlier records stay (a record that stays is always right, one that goes needs the later record to have been seen).
- */
-#define SEEN_SLOTS	2048
-#define SEEN_ATTS	256
-
-typedef struct Seen
+typedef struct SeenPatch
 {
+	uint64		tid;
 	uint64		part_gen;
 	uint32		granule_id;
 	uint16		row_ordinal;
-	bool		used;
-	uint64		tid;
-	uint64		atts[SEEN_ATTS / 64];
-} Seen;
+	int16		attnum;
+} SeenPatch;
 
-static Seen *
-seen_slot(Seen *seen, const SiftColDeltaEntryHdr *h)
+typedef struct SeenEntry
 {
-	uint64		k = h->part_gen * UINT64CONST(0x9E3779B97F4A7C15) ^ (((uint64) h->granule_id << 16) | h->row_ordinal) * UINT64CONST(0xC2B2AE3D27D4EB4F);
+	SeenPatch	key;
+	uint8		status;
+} SeenEntry;
 
-	return &seen[(uint32) (k ^ (k >> 32)) & (SEEN_SLOTS - 1)];
-}
+#define SH_PREFIX	seen_patches
+#define SH_ELEMENT_TYPE SeenEntry
+#define SH_KEY_TYPE SeenPatch
+#define SH_KEY		key
+#define SH_HASH_KEY(tb, key) hash_bytes((const unsigned char *) &(key), sizeof(SeenPatch))
+#define SH_EQUAL(tb, a, b) (memcmp(&(a), &(b), sizeof(SeenPatch)) == 0)
+#define SH_SCOPE	static inline
+#define SH_DECLARE
+#define SH_DEFINE
+#include "lib/simplehash.h"
 
-/* The attributes of the record as bits; false when it writes one that has no bit */
+/* Drop a settled patch only if every attribute was overwritten by a later settled patch of the same row. */
 static bool
-record_atts(const uint8 *rec, const SiftColDeltaEntryHdr *h, uint64 *atts)
+record_overwritten(seen_patches_hash *seen, const uint8 *rec, const SiftColDeltaEntryHdr *h)
 {
 	const uint8 *p = rec + sizeof(*h),
 			   *end = rec + h->rec_bytes;
+	SeenPatch	key = {.tid = sift_col_delta_hdr_tid(h),.part_gen = h->part_gen,.granule_id = h->granule_id,.row_ordinal = h->row_ordinal};
+	bool		overwritten = true;
 
-	memset(atts, 0, SEEN_ATTS / 8);
 	for (int k = 0; k < h->ncols; k++)
 	{
 		SiftColDeltaPatch col;
+		bool		found;
 
 		p = sift_col_delta_decode_col(p, end, &col);
 		SIFT_INVARIANT(p != NULL, "a column delta page was read before it was checked");
-		if (col.attnum < 0 || col.attnum >= SEEN_ATTS)
-			return false;
-		atts[col.attnum / 64] |= UINT64CONST(1) << (col.attnum % 64);
+		key.attnum = col.attnum;
+		seen_patches_insert(seen, key, &found);
+		overwritten &= found;
 	}
-	return true;
+	return overwritten;
 }
 
-static bool
-atts_within(const uint64 *atts, const uint64 *seen)
-{
-	for (int w = 0; w < SEEN_ATTS / 64; w++)
-		if ((atts[w] & ~seen[w]) != 0)
-			return false;
-	return true;
-}
-
-/* A record that stays and whose every attribute a later one of its row writes again goes; one that moves and stays is the address a row it names is looked for by */
 static void
-walk_record(Seen *seen, SiftColDeltaCompactPlan *plan, Size *want_cap, const uint8 *rec, uint32 seq)
+walk_record(seen_patches_hash *seen, SiftColDeltaCompactPlan *plan, Size *want_cap, const uint8 *rec, uint32 seq)
 {
 	uint8		fate = fate_of(plan, seq);
 	SiftColDeltaEntryHdr h;
-	uint64		atts[SEEN_ATTS / 64];
-	Seen	   *s;
 
 	if ((fate & FATE_MASK) == FATE_GONE)
 		return;
 	memcpy(&h, rec, sizeof(h));
-	s = seen_slot(seen, &h);
-	if (!s->used || s->part_gen != h.part_gen || s->granule_id != h.granule_id || s->row_ordinal != h.row_ordinal || s->tid != sift_col_delta_hdr_tid(&h))
-		*s = (Seen) {.part_gen = h.part_gen,.granule_id = h.granule_id,.row_ordinal = h.row_ordinal,.used = true,.tid = sift_col_delta_hdr_tid(&h)};
-	if ((fate & FATE_SETTLED) != 0 && h.ncols > 0 && (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) == 0 && record_atts(rec, &h, atts))
+	if ((fate & FATE_SETTLED) != 0 && h.ncols > 0 && (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) == 0 && record_overwritten(seen, rec, &h))
 	{
-		if (atts_within(atts, s->atts))
-		{
-			fate_set(plan, seq, FATE_GONE);
-			plan->ndropped++;
-			plan->ncarry--;
-			return;
-		}
-		for (int w = 0; w < SEEN_ATTS / 64; w++)
-			s->atts[w] |= atts[w];
+		fate_set(plan, seq, FATE_GONE);
+		plan->ndropped++;
+		plan->ncarry--;
+		return;
 	}
 	if ((fate & FATE_MASK) == FATE_MOVES)
 		want_add(plan, want_cap, sift_col_delta_hdr_tid(&h));
@@ -403,8 +386,7 @@ walk_record(Seen *seen, SiftColDeltaCompactPlan *plan, Size *want_cap, const uin
 static void
 walk_back(const SiftColDeltaPageSource *src, SiftColDeltaCompactPlan *plan)
 {
-	/* check-memory: allow a table of a fixed number of rows */
-	Seen	   *seen = palloc0(sizeof(Seen) * SEEN_SLOTS);
+	seen_patches_hash *seen = seen_patches_create(CurrentMemoryContext, 256, NULL);
 	uint32		end = plan->nrecords;
 	Size		want_cap = 0;
 
@@ -446,7 +428,7 @@ walk_back(const SiftColDeltaPageSource *src, SiftColDeltaCompactPlan *plan)
 		pfree(recs);
 		pfree(off);
 	}
-	pfree(seen);
+	seen_patches_destroy(seen);
 	plan->nwant = sort_unique(plan->want, plan->nwant);
 }
 

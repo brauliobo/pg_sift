@@ -168,7 +168,7 @@ static void
 reclaim_before_claim(FsmCtx *c)
 {
 	if (!c->in_reclaim && queued(c))
-		(void) sift_fsm_reclaim_locked(c, NULL);
+		sift_fsm_reclaim_batch(c);
 }
 
 /*
@@ -265,6 +265,35 @@ sift_fsm_alloc_meta_locked(FsmCtx *c)
 	}
 }
 
+void
+sift_fsm_slab_take_window(Relation rel, SiftXlog *x, Page root, int n, BlockNumber *lo, uint32 *mask)
+{
+	Page		page;
+	SiftFsmSlab *s = sift_fsm_slab_pick(rel, x, root, &page);
+	int			got = 0;
+
+	*mask = 0;
+	if (s == NULL)
+		return;
+	for (uint32 b = 0; b < s->nblocks && got < n; b++)
+	{
+		uint64		bit = UINT64CONST(1) << (b % 64);
+
+		if ((s->free[b / 64] & bit) == 0)
+			continue;
+		if (got == 0)
+			*lo = s->start + b;
+		if (s->start + b - *lo >= SIFT_FSM_POOL_SPAN)
+			break;
+		s->free[b / 64] &= ~bit;
+		*mask |= UINT32_C(1) << (s->start + b - *lo);
+		got++;
+	}
+	FSMM(root)->meta_free_count -= got;
+	if (page != root)
+		sift_fsm_slab_page_seal(page);
+}
+
 /*
  * The pages of the slabs for a pool (core/shm/lease.h) in one record of the root: block 0 is held shared, which keeps out every step that plans its changes of the lists and the slabs in
  * more than one look at the root (reclaim, the sweep, the rehome), and the root is held exclusively, so that batches of several backends follow each other. The pages are those of a window of
@@ -285,7 +314,6 @@ sift_fsm_alloc_meta_batch(Relation rel, BlockNumber *out, bool pool_lost)
 	BlockNumber lo = 0;
 	uint32		mask;
 	int			got = 0;
-	SiftFsmSlabDir d;
 
 	if (spare <= reserve + 1 || (pool_lost && FSMM(root)->pool_mask != 0 && sift_fsm_names_all_extents(rel)))
 	{
@@ -294,9 +322,7 @@ sift_fsm_alloc_meta_batch(Relation rel, BlockNumber *out, bool pool_lost)
 		UnlockReleaseBuffer(buf0);
 		return 0;
 	}
-	d = sift_fsm_dir_read(rel, root, &x);
-	(void) sift_fsm_dir_take_window(&d, (int) Min((uint32) SIFT_FSM_POOL_SPAN, spare - reserve - 1), &lo, &mask);
-	sift_fsm_dir_free(&d);
+	sift_fsm_slab_take_window(rel, &x, root, (int) Min((uint32) SIFT_FSM_POOL_SPAN, spare - reserve - 1), &lo, &mask);
 	FSMM(root)->pool_lo = lo;
 	FSMM(root)->pool_mask = mask;
 	for (int i = 0; i < SIFT_FSM_POOL_SPAN; i++)

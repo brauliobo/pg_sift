@@ -652,57 +652,6 @@ sift_col_delta_chain_max_xid(const SiftColDeltaChain *c)
 	return hi;
 }
 
-/* ---- the verdict of a modify ---- */
-
-/* MEM[MEM-TBL-07]: backend BSS EPQ ack ring epq_acks (~512 B; COW clean idle) */
-static SiftTblEpqAck epq_acks[SIFT_EPQ_ACK_SLOTS];
-static int	epq_next = 0;
-
-static bool
-ack_is(const SiftTblEpqAck *a, const RelFileLocator *loc, uint64 tid)
-{
-	return a->valid && RelFileLocatorEquals(a->locator, *loc) && a->tid == tid;
-}
-
-void
-sift_epq_ack_record(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *seen)
-{
-	SiftTblEpqAck *slot = NULL;
-
-	for (int i = 0; i < SIFT_EPQ_ACK_SLOTS && slot == NULL; i++)
-		if (ack_is(&epq_acks[i], loc, tid))
-			slot = &epq_acks[i];
-	if (slot == NULL)
-	{
-		slot = &epq_acks[epq_next];
-		epq_next = (epq_next + 1) % SIFT_EPQ_ACK_SLOTS;
-	}
-	*slot = (SiftTblEpqAck) {.locator = *loc,.tid = tid,.cid = cid,.seen_xid = seen->xid,.seen_cid = seen->cid,.valid = true};
-}
-
-void
-sift_epq_ack_clear(void)
-{
-	memset(epq_acks, 0, sizeof(epq_acks));
-	epq_next = 0;
-}
-
-static bool
-ack_consume(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *last)
-{
-	for (int i = 0; i < SIFT_EPQ_ACK_SLOTS; i++)
-	{
-		SiftTblEpqAck *a = &epq_acks[i];
-
-		if (ack_is(a, loc, tid) && a->cid == cid && a->seen_xid == last->xid && a->seen_cid == last->cid)
-		{
-			a->valid = false;
-			return true;
-		}
-	}
-	return false;
-}
-
 SiftColDeltaVerdict
 sift_col_delta_judge(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *last, const SiftColDeltaOps *ops)
 {
@@ -717,7 +666,7 @@ sift_col_delta_judge(const RelFileLocator *loc, uint64 tid, CommandId cid, const
 	}
 	else if (ops->in_progress(ops->ctx, last->xid))
 		v.result = TM_BeingModified;
-	else if (!ops->visible(ops->ctx, last->xid, last->cid) && !ack_consume(loc, tid, cid, last))
+	else if (!ops->visible(ops->ctx, last->xid, last->cid) && !sift_epq_ack_consume(loc, tid, cid, last))
 		v.result = TM_Updated;
 	if (v.result != TM_Ok)
 	{

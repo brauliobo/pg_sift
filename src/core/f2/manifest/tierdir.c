@@ -58,6 +58,19 @@ sift_manifest_read_tier(Relation rel, const SiftColMetaPageData *meta, int *ntie
 	return read_tier_chain(rel, meta, ntier, NULL, NULL);
 }
 
+BlockNumber *
+sift_manifest_tier_blocks(Relation rel, const SiftColMetaPageData *meta, int *nblocks)
+{
+	BlkVec		blocks = {0};
+	int			ntier;
+	SiftTierPartRef *refs = read_tier_chain(rel, meta, &ntier, &blocks, NULL);
+
+	if (refs != NULL)
+		pfree(refs);
+	*nblocks = blocks.n;
+	return blocks.v;
+}
+
 static BlockNumber
 write_tierdir(Relation rel, uint64 gen, uint64 version, const SiftTierPartRef *refs, int n, BlkVec *created)
 {

@@ -833,6 +833,8 @@ publish(SiftLocalLock *t)
 
 	a.cur = GetCurrentTransactionId();
 	t->published = dir_apply(DIR_PUBLISH, &a);
+	if (shm != NULL && !t->published)
+		ereport(ERROR, (errcode(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED), errmsg("sift: too many concurrent coarse row locks in one stripe")));
 }
 
 TM_Result

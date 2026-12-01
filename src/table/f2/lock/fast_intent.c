@@ -24,7 +24,8 @@
 
 #include "table/f2/lock/esc.h"
 
-#define FAST_PER_PROC	64		/* a relation and a partition of each of 32 sift_tables, the fast-path relation locks of a backend at the default max_locks_per_transaction */
+#define FAST_PER_PROC	128
+#define FAST_WORDS		(FAST_PER_PROC / 64)
 
 typedef struct SiftFastIntent
 {
@@ -47,11 +48,11 @@ typedef struct SiftFastSeen
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftFastProc
 {
 	SiftFastIntent slot[FAST_PER_PROC];
-	pg_atomic_uint64 used;		/* a bit for each slot whose mode is not 0, written by its process alone: the barriers of the mode order it */
+	pg_atomic_uint64 used[FAST_WORDS];		/* a bit for each slot whose mode is not 0, written by its process alone: the barriers of the mode order it */
 } SiftFastProc;
 
 StaticAssertDecl(sizeof(SiftFastIntent) == 32, "a slot of a fast intention is 32 bytes");
-StaticAssertDecl(FAST_PER_PROC <= 64, "the used mask of a process has a bit for each of its slots");
+
 
 static int
 nprocs(void)
@@ -59,10 +60,28 @@ nprocs(void)
 	return MaxBackends + NUM_AUXILIARY_PROCS;
 }
 
+static int
+active_words(void)
+{
+	return (nprocs() + 63) / 64;
+}
+
+static SiftFastProc *
+procs_of(SiftRowLockShmLayout *s)
+{
+	return (SiftFastProc *) (s + 1);
+}
+
+static pg_atomic_uint64 *
+active_of(SiftRowLockShmLayout *s)
+{
+	return (pg_atomic_uint64 *) (procs_of(s) + nprocs());
+}
+
 Size
 sift_fast_intent_bytes(void)
 {
-	return (Size) nprocs() * sizeof(SiftFastProc);
+	return (Size) nprocs() * sizeof(SiftFastProc) + (Size) active_words() * sizeof(pg_atomic_uint64);
 }
 
 /* The page lock a partition is held by in the lock manager (SIFT_LOCK_PART_ESC_BLKNO): the partitions that share one are one key here, so that a coarse lock of one meets the intention of the other */
@@ -84,30 +103,41 @@ fast_active(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id)
 	return &s->esc[stripe_of(loc, part_id)].fast_active;
 }
 
-/* The mode of slot j of the process set to mode (0 frees it), and the count of its stripe and the used mask of the process with it */
+static bool
+proc_active(SiftFastProc *p)
+{
+	for (int w = 0; w < FAST_WORDS; w++)
+		if (pg_atomic_read_u64(&p->used[w]) != 0)
+			return true;
+	return false;
+}
+
+/* A coarse reader must see the active bit before it can miss the fast owner's mode. */
 static void
 slot_write(SiftRowLockShmLayout *s, SiftFastProc *p, int j, uint32 mode)
 {
 	SiftFastIntent *i = &p->slot[j];
+	pg_atomic_uint64 *used = &p->used[j / 64];
+	pg_atomic_uint64 *active = &active_of(s)[MyProcNumber / 64];
+	uint64		bit = UINT64CONST(1) << (j % 64);
+	uint64		proc_bit = UINT64CONST(1) << (MyProcNumber % 64);
 	uint32		before = pg_atomic_read_u32(&i->mode);
 
 	if (before == 0 && mode != 0)
 	{
+		if (!proc_active(p))
+			pg_atomic_fetch_or_u64(active, proc_bit);
 		pg_atomic_fetch_add_u32(fast_active(s, &i->locator, i->part_id), 1);
-		pg_atomic_write_u64(&p->used, pg_atomic_read_u64(&p->used) | (UINT64_C(1) << j));
+		pg_atomic_write_u64(used, pg_atomic_read_u64(used) | bit);
 	}
 	pg_atomic_write_membarrier_u32(&i->mode, mode);
 	if (before != 0 && mode == 0)
 	{
-		pg_atomic_write_u64(&p->used, pg_atomic_read_u64(&p->used) & ~(UINT64_C(1) << j));
+		pg_atomic_write_u64(used, pg_atomic_read_u64(used) & ~bit);
 		pg_atomic_fetch_sub_u32(fast_active(s, &i->locator, i->part_id), 1);
+		if (!proc_active(p))
+			pg_atomic_fetch_and_u64(active, ~proc_bit);
 	}
-}
-
-static SiftFastProc *
-procs_of(SiftRowLockShmLayout *s)
-{
-	return (SiftFastProc *) (s + 1);
 }
 
 static SiftFastProc *
@@ -119,18 +149,25 @@ mine(SiftRowLockShmLayout *s)
 static int
 free_slot(SiftFastProc *p)
 {
-	for (int i = 0; i < FAST_PER_PROC; i++)
-		if (pg_atomic_read_u32(&p->slot[i].mode) == 0)
-			return i;
+	for (int w = 0; w < FAST_WORDS; w++)
+	{
+		uint64		free = ~pg_atomic_read_u64(&p->used[w]);
+
+		if (free != 0)
+			return w * 64 + pg_rightmost_one_pos64(free);
+	}
 	return -1;
 }
 
 void
 sift_fast_intent_init(SiftRowLockShmLayout *s)
 {
+	for (int w = 0; w < active_words(); w++)
+		pg_atomic_init_u64(&active_of(s)[w], 0);
 	for (int pn = 0; pn < nprocs(); pn++)
 	{
-		pg_atomic_init_u64(&procs_of(s)[pn].used, 0);
+		for (int w = 0; w < FAST_WORDS; w++)
+			pg_atomic_init_u64(&procs_of(s)[pn].used[w], 0);
 		for (int j = 0; j < FAST_PER_PROC; j++)
 		{
 			pg_atomic_init_u32(&procs_of(s)[pn].slot[j].mode, 0);
@@ -198,26 +235,39 @@ sift_fast_intent_restore(SiftRowLockShmLayout *s, int slot, int mode)
 	slot_write(s, mine(s), slot, mode < 0 ? 0 : mode + 1);
 }
 
-/* The slots of the used masks are read after the full barrier of the read of fast_active, which follows the raise of coarse_active */
-TransactionId
-sift_fast_intent_conflict(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id, SiftEscModes want)
+static TransactionId
+proc_conflict(SiftFastProc *p, const RelFileLocator *loc, uint64 part_id, SiftEscModes want)
 {
-	SiftFastProc *procs = procs_of(s);
-
-	if (pg_atomic_read_membarrier_u32(fast_active(s, loc, part_id)) == 0)
-		return InvalidTransactionId;
-	for (int pn = 0; pn < nprocs(); pn++)
-	{
-		CHECK_FOR_INTERRUPTS();
-		for (uint64 used = pg_atomic_read_u64(&procs[pn].used); used != 0; used &= used - 1)
+	for (int w = 0; w < FAST_WORDS; w++)
+		for (uint64 used = pg_atomic_read_u64(&p->used[w]); used != 0; used &= used - 1)
 		{
-			SiftFastSeen i = slot_read(&procs[pn].slot[pg_rightmost_one_pos64(used)]);
+			SiftFastSeen i = slot_read(&p->slot[w * 64 + pg_rightmost_one_pos64(used)]);
 
 			if (i.mode != 0 && lock_key(i.part_id) == lock_key(part_id) && RelFileLocatorEquals(i.locator, *loc) && !TransactionIdIsCurrentTransactionId(i.xid) &&
 				sift_esc_modes_conflict(want, sift_esc_intent_modes((LockTupleMode) (i.mode - 1))) && TransactionIdIsInProgress(i.xid))
 				return i.xid;
 		}
-	}
+	return InvalidTransactionId;
+}
+
+/* Read the bitmap after the full barrier of fast_active, which follows the raise of coarse_active. */
+TransactionId
+sift_fast_intent_conflict(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id, SiftEscModes want)
+{
+	SiftFastProc *procs = procs_of(s);
+	pg_atomic_uint64 *active = active_of(s);
+
+	if (pg_atomic_read_membarrier_u32(fast_active(s, loc, part_id)) == 0)
+		return InvalidTransactionId;
+	for (int w = 0; w < active_words(); w++)
+		for (uint64 used = pg_atomic_read_u64(&active[w]); used != 0; used &= used - 1)
+		{
+			TransactionId xid = proc_conflict(&procs[w * 64 + pg_rightmost_one_pos64(used)], loc, part_id, want);
+
+			CHECK_FOR_INTERRUPTS();
+			if (TransactionIdIsValid(xid))
+				return xid;
+		}
 	return InvalidTransactionId;
 }
 
@@ -226,8 +276,9 @@ sift_fast_intent_release_all(SiftRowLockShmLayout *s)
 {
 	SiftFastProc *p = mine(s);
 
-	for (int i = 0; p != NULL && i < FAST_PER_PROC; i++)
-		slot_write(s, p, i, 0);
+	for (int w = 0; p != NULL && w < FAST_WORDS; w++)
+		for (uint64 used = pg_atomic_read_u64(&p->used[w]); used != 0; used &= used - 1)
+			slot_write(s, p, w * 64 + pg_rightmost_one_pos64(used), 0);
 }
 
 void

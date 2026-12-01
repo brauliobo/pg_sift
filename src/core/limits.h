@@ -185,7 +185,7 @@
 	X(scope_batch_entries, "SIFT_SCOPE_BATCH_MAX_ENTRIES", "col/scope/scope.h", SIFT_SCOPE_BATCH_MAX_ENTRIES, "entries", \
 	  "entries (a row of the batch and a scope key) that the rows of one batch expand to when a scope index is built, promoted or refilled: each row has an entry for every key of its member, 12 bytes each", \
 	  "ERROR 54000 naming max_multiplicity", "-", 1) \
-	X(quarantine_entries, "QUAR_ENTRIES", "core/quarantine/int.h", 256, "index files", \
+	X(quarantine_entries, "QUAR_ENTRIES", "core/quarantine/int.h", 1024, "index files", \
 	  "index files the registry of the server holds out of service (sift.quarantine); the metapage of an index holds it out as well once a worker has flagged it (persisted)", \
 	  "the entry of the oldest index that is persisted is taken, else the oldest: an index whose entry was taken without a flag is in service again until its damage is read again", "-", 1) \
 	X(shared_tables, "DIR_ENTRIES", "col/dsmreg.c", 1024, "tables", \

@@ -55,7 +55,6 @@ KEYS_DENSE_SLOTS	slots a key needs in a bitmap before a sorted array is used ins
 PEND_SLOTS	indexes whose rows a backend buffers for one commit (col/f1/wbuf/pending.c): the rows of another index are written to its lane at once
 SET_MEMO_SLOTS	entries of the memo of the ranges of one probe, replaced in turn (col/f1/amscan/ranges.c)
 STAGE_SLOTS	indexes whose docs a backend stages for one statement (bm25/wbuf.c): when none is free the first is written and its slot reused
-SWEPT_CLEAN_SLOTS	relations a backend remembers it swept clean, replaced in turn (core/f2/fsm/sweep.c): a relation it forgot is swept once more and found the same
 TOMB_SLOTS	indexes whose tombstones a statement holds back for the page-wise append (col/f1/supersede.c): when none is free every held buffer goes to the log and the first is reused
 SIFT_TOMB_PRESSURE_ENTRIES	the length of the tombstone log of a sift_table at which the maintenance worker is asked for: a scheduling threshold, with no effect on what a statement may do
 SIFT_TOMB_SYNC_ENTRIES	the length of the tombstone log of a sift_table past which a ticking backend leaves the count of its tombstones to the worker: a scheduling threshold, with no effect on what a statement may do
@@ -65,7 +64,6 @@ SIM_MAX_BLOCKS	blocks the cache of the choice between the btree and the key rang
 COST_MIN_US	the range (microseconds) a measured cost of a read of the heap is held to by the choice between a btree on the key and the key ranges (col/f1/build/btree_probe.c): a read of a page in the memory of the system and a seek of a disk that spins; a noise bound of the measurement, not a size a table may reach
 COST_MAX_US	the upper end of that range
 PRICE_BYTES	bytes of rows the pricing of the key ranges' files may take (col/f1/build/spill.c): bounds the memory of the pricing, not what a table may reach
-WORKER_SLOTS	slots of the table of running workers in shared memory (core/worker.c): the maximum of sift.max_maint_workers, which docs/OPTIONS.md lists with the setting
 SIFT_CACHE_MAX_KINDS	the table of the kinds of cache that register with the backend cache budget: one row for each cache of the source tree, fixed when the code is
 SIFT_MEM_MAX_BLOCK	the largest block (256 kB) a transient allocation of a tracked context takes, so that freeing it returns whole blocks to the allocator
 SIFT_PART_LOCK_SLOTS	the virtual page locks of the partitions of a relation (core/part_lock.h): a part id is taken modulo it, so two partitions may share a lock and wait for each other; no count is refused
@@ -118,7 +116,6 @@ SIFT_COMPACT_LOCK_SLOTS	slots of a fixed internal table or shared array: a capac
 SIFT_DISTINCT_MAX_LEVEL	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_DV_DELTA_MAX_MARKS	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_DVG_RLE_MAX_UNIQ	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_EPQ_ACK_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_F2_DIFF_MAX_LEAVES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_F2_PULL_MAX_CHILD	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_F2_PULL_MAX_COLS	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
@@ -240,7 +237,6 @@ MAP_SLOTS	slots (128) of the backend cache of the attribute maps of column delta
 ORACLE_MAX_GROUPS	groups (8192) of the oracle of the cube tests (col/f2/preagg/test.c): a bound of the test, built only in a SIFT_TESTING build
 PAG_AUTO_DIM_MAX_CARD	distinct values (256) up to which a column is made a dimension of an automatic cube (col/f2/preagg/v2.c): a column with more is left out; no count is refused
 PAG_AUTO_DIST_MAX_CARD	distinct values (4096) up to which a column is one whose distinct values an automatic cube counts (col/f2/preagg/v2.c): a column with more is left out; no count is refused
-SEEN_SLOTS	slots (2048) of the table of rows seen while a column delta chain is compacted (table/f2/col_delta/compact.c): a row that loses its slot is forgotten and its earlier records stay; the rows are the same
 SIFT_PIN_MAX_LEAVES	size (1024) of the scratch of the leaves of one granule a window reads (col/f2/pin_win.c): the leaves of an index of format major 2, a limit of the registry (SIFT_F2_MAX_COLS) of the same value
 SIFT_PREAGG_MAX_CUBES	cubes (8) a part builds from the columns of an index (col/f2/preagg/v2.c): the cubes past it are not built and the queries they answer read the columns; no count is refused
 SIFT_PREAGG_MAX_DIST	distinct-count columns (4) a cube of a part keeps (col/f2/preagg/v2.c): the best ranked are kept and the others are read from the columns; no count is refused

@@ -31,7 +31,7 @@ enum { ROUNDS = 200000 };
 #else
 enum { ROUNDS = 2000000 };
 #endif
-enum { XID_T1 = 100, XID_T2 = 200, MANY = 256, HOLDERS = 64, TABLES = 32 };
+enum { XID_T1 = 100, XID_T2 = 200, MANY = 256, HOLDERS = 64, TABLES = FAST_PER_PROC / 2 };
 
 static const RelFileLocator t1 = {.spcOid = 1663,.dbOid = 5,.relNumber = 16384};
 static const RelFileLocator t2 = {.spcOid = 1663,.dbOid = 5,.relNumber = 16385};
@@ -106,7 +106,7 @@ worker(void *arg pg_attribute_unused(), int w)
 			pg_atomic_fetch_add_u32(&torn, 1);
 }
 
-/* HOLDERS of MANY processes hold an intention of t2, the others none: a coarse lock of t1 reads the held slots, and checks for a cancel for each process */
+/* HOLDERS of MANY processes hold an intention of t2, the others none: a coarse lock of t1 reads the held slots, and checks for a cancel for each active process */
 static void
 test_scan_reads_held_slots(void)
 {
@@ -126,7 +126,7 @@ test_scan_reads_held_slots(void)
 	SIFT_CHECK(sift_fast_intent_conflict(shm, &t1, SIFT_ESC_PART_ALL, want) == InvalidTransactionId);
 	InterruptPending = 0;
 	SIFT_CHECKF(slot_reads <= HOLDERS, "a coarse lock read %llu slots for %d held ones of %d processes", (unsigned long long) slot_reads, HOLDERS, nprocs());
-	SIFT_CHECKF(interrupts >= HOLDERS, "a scan of %d processes checked for a cancel %d times", nprocs(), interrupts);
+	SIFT_CHECKF(interrupts == HOLDERS, "a scan of %d processes checked for a cancel %d times for %d holders", nprocs(), interrupts, HOLDERS);
 	for (int h = 0; h < HOLDERS; h++)
 	{
 		MyProcNumber = h * (MANY / HOLDERS);

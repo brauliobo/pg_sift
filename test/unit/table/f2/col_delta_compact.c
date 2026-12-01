@@ -48,12 +48,23 @@ typedef struct Chain
 
 /* A record of row ordinal `row` of the part writing the attributes of the mask */
 static void
+put_cols(Chain *c, uint64 part, uint16 row, TransactionId xmin, const SiftColDeltaCol *cols, int n)
+{
+	SiftColDeltaTarget t = {.part_gen = part,.granule_id = 0,.row_ordinal = row,.tid = ((uint64) 1 << 16) | (row + 1)};
+	uint32		bytes;
+
+	bytes = sift_col_delta_encode((uint8 *) c->page + SIFT_PAGE_DATA_OFFSET + c->used, SIFT_COL_DELTA_MAX_REC_BYTES, &t, xmin, 0, 0, cols, n);
+	SIFT_CHECKF(bytes > 0, "the record encodes");
+	c->used += bytes;
+	c->n++;
+	SiftPageSetUsed(c->page, c->used);
+}
+
+static void
 put_in(Chain *c, uint64 part, uint16 row, TransactionId xmin, uint32 mask)
 {
 	SiftColDeltaCol cols[SIFT_COL_DELTA_MAX_COLS_PER_REC] = {0};
-	SiftColDeltaTarget t = {.part_gen = part,.granule_id = 0,.row_ordinal = row,.tid = ((uint64) 1 << 16) | (row + 1)};
 	int			n = 0;
-	uint32		bytes;
 
 	for (int a = 1; a < 16; a++)
 		if (mask & (1u << a))
@@ -63,11 +74,7 @@ put_in(Chain *c, uint64 part, uint16 row, TransactionId xmin, uint32 mask)
 			cols[n].cell.i = xmin + a;
 			n++;
 		}
-	bytes = sift_col_delta_encode((uint8 *) c->page + SIFT_PAGE_DATA_OFFSET + c->used, SIFT_COL_DELTA_MAX_REC_BYTES, &t, xmin, 0, 0, cols, n);
-	SIFT_CHECKF(bytes > 0, "the record encodes");
-	c->used += bytes;
-	c->n++;
-	SiftPageSetUsed(c->page, c->used);
+	put_cols(c, part, row, xmin, cols, n);
 }
 
 static void
@@ -102,6 +109,31 @@ test_superseded(void)
 	SIFT_CHECKF(plan.ncarry == 6, "the other 6 stay: %d", plan.ncarry);
 	sift_col_delta_compact_plan_free(&plan);
 	pfree(c.page);
+}
+
+static void
+test_wide_superseded(void)
+{
+	enum { PAGES = 32, ROWS = 3000, PER_PAGE = 100 };
+	SiftColDeltaChain chain = {.npages = PAGES * 2,.arena = palloc0(BLCKSZ * PAGES * 2)};
+	SiftColDeltaHorizon hz = {.status = status_of};
+	SiftColDeltaCompactPlan plan;
+	SiftColDeltaCol col = {.attnum = 1600,.kind = SIFT_CELL_INT,.cell.i = 8};
+	uint64		live = PART;
+
+	for (int pass = 0; pass < 2; pass++)
+		for (int p = 0; p < PAGES; p++)
+		{
+			Chain		c = {.page = chain.arena + (pass * PAGES + p) * BLCKSZ,.used = sizeof(SiftColDeltaPageData)};
+
+			SiftPageSetUsed(c.page, c.used);
+			for (int r = p * PER_PAGE; r < Min(ROWS, (p + 1) * PER_PAGE); r++)
+				put_cols(&c, PART, r, 10 + pass, &col, 1);
+		}
+	sift_col_delta_compact_plan(&chain, NULL, 0, &live, 1, &hz, UINT32_MAX, &plan);
+	SIFT_CHECK(plan.ndropped == ROWS && plan.ncarry == ROWS);
+	sift_col_delta_compact_plan_free(&plan);
+	pfree(chain.arena);
 }
 
 enum { REWRITTEN = 7, OTHER = 8, MOVED_TO = 9 };
@@ -252,6 +284,7 @@ main(void)
 {
 	if (unit_wants("compact_superseded"))
 		test_superseded();
+	test_wide_superseded();
 	if (unit_wants("compact_carry"))
 		test_carry();
 	if (unit_wants("compact_carry_tail"))

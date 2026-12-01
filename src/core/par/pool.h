@@ -13,7 +13,7 @@
 
 #include "postgres.h"
 
-#define SIFT_PAR_MAX_THREADS	16	/* the backend's thread and its helpers */
+#define SIFT_PAR_MAX_THREADS	256	/* the backend's thread and its helpers */
 
 /* Runs on helper thread worker (1 .. nthreads - 1) */
 typedef void (*SiftParJobFn) (int worker, void *ctx);

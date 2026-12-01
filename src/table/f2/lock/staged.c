@@ -43,20 +43,39 @@ sift_tbl_rowlock_staged_flushed(Relation rel, uint64 tid)
 
 /* The mark of a row the stage wrote goes, and the entry with it when it holds nothing else (the inserter is this transaction or a subtransaction of it that was released); a speculative insert keeps its token until it completes */
 static void
-forget_written(Relation rel, uint64 tid)
+forget_written(SiftRowLockTable *table, const RelFileLocator *loc, const uint64 *tids, const bool *held, uint32 n)
 {
-	int			si;
-	SiftRowLockEntry *e = sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &si);
+	uint32		head[SIFT_ROWLOCK_PARTITIONS] = {0};
+	uint32	   *next = palloc(n * sizeof(uint32));
 
-	if (e == NULL)
-		return;
-	if ((e->flags & (SIFT_ROWLOCK_STAGED_INSERT | SIFT_ROWLOCK_SPECULATIVE)) == SIFT_ROWLOCK_STAGED_INSERT &&
-		TransactionIdIsCurrentTransactionId(XidFromFullTransactionId(e->updater_fxid)))
-	{
-		sift_spec_flushed(e);
-		sift_tbl_rowlock_drop_idle(si, e);
-	}
-	sift_tbl_rowlock_unlock(si);
+	for (uint32 i = 0; i < n; i++)
+		if (!held[i])
+		{
+			SiftRowLockKey k = {.locator = *loc,.tid = tids[i]};
+			int			si = sift_rowlock_stripe_of(&k);
+
+			next[i] = head[si];
+			head[si] = i + 1;
+		}
+	for (int si = 0; si < SIFT_ROWLOCK_PARTITIONS; si++)
+		if (head[si] != 0)
+		{
+			sift_rowlock_stripe_acquire(table, si, LW_EXCLUSIVE);
+			for (uint32 at = head[si]; at != 0; at = next[at - 1])
+			{
+				SiftRowLockKey k = {.locator = *loc,.tid = tids[at - 1]};
+				SiftRowLockEntry *e = sift_rowlock_find(table, si, &k);
+
+				if (e != NULL && (e->flags & (SIFT_ROWLOCK_STAGED_INSERT | SIFT_ROWLOCK_SPECULATIVE)) == SIFT_ROWLOCK_STAGED_INSERT &&
+					TransactionIdIsCurrentTransactionId(XidFromFullTransactionId(e->updater_fxid)))
+				{
+					sift_spec_flushed(e);
+					sift_tbl_rowlock_drop_idle(si, e);
+				}
+			}
+			sift_tbl_rowlock_unlock(si);
+		}
+	pfree(next);
 }
 
 void
@@ -77,12 +96,15 @@ sift_tbl_rowlock_staged_written(Relation rel)
 		if (t.part_id == SIFT_ESC_PART_ALL && RelFileLocatorEquals(t.key.locator, rel->rd_locator))
 			tids[n++] = t.key.tid;
 	}
-	held = palloc0(sizeof(bool) * Max(n, 1));
-	sift_stage_rows_among(rel, tids, (int) n, held);
-	for (uint32 i = 0; i < n; i++)
-		if (!held[i])
-			forget_written(rel, tids[i]);
-	pfree(held);
+	if (n > 0)
+	{
+		SiftRowLockTable *table = sift_tbl_rowlock_map();
+
+		held = palloc0(sizeof(bool) * n);
+		sift_stage_rows_among(rel, tids, (int) n, held);
+		forget_written(table, &rel->rd_locator, tids, held, n);
+		pfree(held);
+	}
 	pfree(tids);
 }
 

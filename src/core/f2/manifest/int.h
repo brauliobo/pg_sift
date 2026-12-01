@@ -215,6 +215,7 @@ extern void sift_mf_apply_updates(Relation rel, const SiftPartitionEntry *ent, S
 extern void sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestRead *out, int *cap);
 extern void sift_mf_fold_entry(SiftPartitionEntry *e, const SiftPartDesc *parts, int n);
 extern void sift_mf_refresh_hot_active(SiftPartitionEntry *e);
+extern void sift_mf_decode_parts(Relation rel, Page page, SiftPartDesc *out);
 extern Page sift_mf_read_page(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, int *pages);
 extern Page sift_mf_read_dir(Relation rel, BlockNumber blk, uint16 level, int *pages);
 extern OldNode sift_mf_read_node(Relation rel, BlockNumber blk, uint16 level, int *pages);

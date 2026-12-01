@@ -568,20 +568,8 @@ sift_col_delta_writers_add(SiftColDeltaWriters *w, const SiftColDeltaEntryHdr *h
 extern SiftColDeltaLast sift_col_delta_latest_for_row(const SiftColDeltaChain *chain, const SiftColDeltaTarget *t, const SiftColDeltaOps *ops);
 
 /* EvalPlanQual: the transaction acknowledged the latest patch it fetched for a row, so that the retry of the update does not meet the same patch again */
-typedef struct SiftTblEpqAck
-{
-	RelFileLocator locator;
-	uint64		tid;
-	CommandId	cid;
-	TransactionId seen_xid;
-	CommandId	seen_cid;
-	bool		valid;
-} SiftTblEpqAck;
-
-#define SIFT_EPQ_ACK_SLOTS				8
-
+extern bool sift_epq_ack_consume(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *last);
 extern void sift_epq_ack_record(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *seen);
-extern void sift_epq_ack_clear(void);
 
 typedef struct SiftColDeltaVerdict
 {
