@@ -97,7 +97,7 @@ SELECT same(q, w) FROM (VALUES
 	('SELECT attributes[''channel''][''x''] #>> ''{}'', count(*) FROM mk GROUP BY 1', 'normal'),
 	('SELECT (metrics[0])::float8, count(*) FROM mk GROUP BY 1', 'normal'),
 	('SELECT metrics[''m_total''], count(*) FROM mk WHERE g = 1 GROUP BY 1', 'normal'),
-	('SELECT metrics ->> ''m_total'', count(*) FROM mk WHERE g = 1 GROUP BY 1', 'normal'),
+	('SELECT metrics ->> ''m_total'', count(*) FROM mk WHERE g = 1 GROUP BY 1', 'node'),
 	('SELECT g, count(*) FROM mk WHERE metrics[''m_total''] = ''2.5'' GROUP BY 1', 'normal'),
 	('SELECT (metrics -> ''m_total'')::numeric, count(*) FROM mk WHERE g = 1 GROUP BY 1', 'normal'),
 	('SELECT (metrics -> ''m_total'')::float4, count(*) FROM mk WHERE g = 1 GROUP BY 1', 'normal'),

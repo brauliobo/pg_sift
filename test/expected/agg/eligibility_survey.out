@@ -279,8 +279,8 @@ INSERT INTO survey_q (slug, family, q) VALUES
 	('rows_only_columns', 'rows', $q$SELECT status, category_id FROM events WHERE tenant_id = 3 LIMIT 5$q$),
 	('rows_only_keyword', 'rows', $q$SELECT status, count(*) FROM ONLY events GROUP BY 1$q$);
 SELECT slug, family, (survey(q)).* FROM survey_q ORDER BY n;
-                 slug                 |   family    | pushed | differences | order_differs |    why    
---------------------------------------+-------------+--------+-------------+---------------+-----------
+                 slug                 |   family    | pushed | differences | order_differs |  why  
+--------------------------------------+-------------+--------+-------------+---------------+-------
  key_ordinal                          | group-key   | t      |           0 | f             | 
  key_alias                            | group-key   | t      |           0 | f             | 
  key_alias_expr                       | group-key   | t      |           0 | f             | 
@@ -299,7 +299,7 @@ SELECT slug, family, (survey(q)).* FROM survey_q ORDER BY n;
  key_text_fn                          | group-key   | t      |           0 | f             | 
  key_bool                             | group-key   | t      |           0 | f             | 
  key_float                            | group-key   | t      |           0 | f             | 
- key_jsonb_member                     | group-key   | f      |           0 | f             | key
+ key_jsonb_member                     | group-key   | t      |           0 | f             | 
  key_const_plus_col                   | group-key   | t      |           0 | f             | 
  key_func_of_join_col                 | group-key   | t      |           0 | f             | 
  sets_grouping_sets_cols              | sets        | t      |           0 | f             | 
@@ -330,7 +330,7 @@ SELECT slug, family, (survey(q)).* FROM survey_q ORDER BY n;
  agg_corr                             | aggregate   | t      |           0 | f             | 
  agg_regr                             | aggregate   | t      |           0 | f             | 
  agg_jsonb_agg                        | aggregate   | t      |           0 | f             | 
- agg_json_object_agg                  | aggregate   | f      |           0 | f             | aggregate
+ agg_json_object_agg                  | aggregate   | t      |           0 | f             | 
  agg_sum_expr                         | aggregate   | t      |           0 | f             | 
  agg_sum_expr_case                    | aggregate   | t      |           0 | f             | 
  agg_avg_expr_cast                    | aggregate   | t      |           0 | f             | 
@@ -395,9 +395,9 @@ SELECT slug, family, (survey(q)).* FROM survey_q ORDER BY n;
  where_func_col                       | filter      | t      |           0 | f             | 
  where_extract                        | filter      | t      |           0 | f             | 
  where_date_trunc_eq                  | filter      | t      |           0 | f             | 
- where_jsonb_exists                   | filter      | f      |           0 | f             | where
+ where_jsonb_exists                   | filter      | t      |           0 | f             | 
  where_jsonb_member_cmp               | filter      | t      |           0 | f             | 
- where_jsonb_contains                 | filter      | f      |           0 | f             | where
+ where_jsonb_contains                 | filter      | t      |           0 | f             | 
  where_bool_col                       | filter      | t      |           0 | f             | 
  where_not_bool_col                   | filter      | t      |           0 | f             | 
  where_coalesce                       | filter      | t      |           0 | f             | 
@@ -416,7 +416,7 @@ SELECT slug, family, (survey(q)).* FROM survey_q ORDER BY n;
  join_cross_small                     | join        | t      |           0 | f             | 
  join_semi_in                         | join        | t      |           0 | f             | 
  lateral_jsonb_each                   | lateral     | t      |           0 | f             | 
- lateral_jsonb_each_value             | lateral     | f      |           0 | f             | aggregate
+ lateral_jsonb_each_value             | lateral     | t      |           0 | f             | 
  lateral_subselect_limit1             | lateral     | t      |           0 | f             | 
  lateral_generate_series              | lateral     | t      |           0 | f             | 
  cte_plain                            | cte         | t      |           0 | f             | 
@@ -441,10 +441,10 @@ SELECT slug, family, (survey(q)).* FROM survey_q ORDER BY n;
  key_nullif                           | group-key   | t      |           0 | f             | 
  key_greatest                         | group-key   | t      |           0 | f             | 
  key_subquery_scalar                  | group-key   | t      |           0 | f             | 
- key_jsonb_member_text                | group-key   | f      |           0 | f             | key
+ key_jsonb_member_text                | group-key   | t      |           0 | f             | 
  key_jsonb_member_float               | group-key   | t      |           0 | f             | 
- key_jsonb_has_key                    | group-key   | f      |           0 | f             | key
- key_jsonb_typeof                     | group-key   | f      |           0 | f             | key
+ key_jsonb_has_key                    | group-key   | t      |           0 | f             | 
+ key_jsonb_typeof                     | group-key   | t      |           0 | f             | 
  sets_grouping_sets_empty_only        | sets        | t      |           0 | f             | 
  sets_rollup_date_parts               | sets        | t      |           0 | f             | 
  sets_cube_expr_filter                | sets        | t      |           0 | f             | 

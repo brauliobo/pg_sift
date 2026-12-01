@@ -339,7 +339,7 @@ bool
 sift_agg_plan_read_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out)
 {
 	return column_of(p, e, numeric_ok, out) || datum_column_of(p, e, out) ||
-		sift_agg_star_column(p, e, out) || (exprType((Node *) e) != NUMERICOID && sift_agg_unnest_column(p, e, out));
+		sift_agg_star_column(p, e, out) || sift_agg_unnest_column(p, e, out);
 }
 
 /* the jsonb documents of e that are shredded expression columns of the index, as their virtual columns: the reads of their keys are reads of the leaves of the column */
@@ -362,6 +362,7 @@ index_docs_as_columns(AggPlan *p, const Expr *e)
 	return p->colrel == NULL ? e : (const Expr *) index_docs_mutator((Node *) e, p);
 }
 
+static Node *member_value_vars(Node *n, AggPlan *p);
 static int member_vatt(void *arg, const Expr *e, Oid *typid);
 static int map_member_vatt(void *arg, const Expr *e, Oid *typid);
 
@@ -384,6 +385,8 @@ json_vars(AggPlan *p, const Expr *e, bool values, bool truth)
 Expr *
 sift_agg_plan_json_vars(AggPlan *p, const Expr *e, bool values)
 {
+	if (values && p->elem_rel != NULL && p->xseed->elem.fn >= SAGG_E_EACH && exprType((const Node *) e) == NUMERICOID)
+		e = (const Expr *) member_value_vars((Node *) e, p);
 	return json_vars(p, e, values, false);
 }
 
@@ -485,6 +488,9 @@ member_of(AggPlan *p, const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
 	const bool	length = array_length_of(p, rel, e, out, &path);
 
 	if (!length && (!(p->members || (rel->ops != NULL && rel->ops->jsonb != NULL && rel->ops->jsonb->exact_values)) || !sift_agg_json_map_member(rel, e, out, &path)))
+		return false;
+	if (p->xseed != NULL && p->xseed->unnest && out->typid != FLOAT8OID && !out->jsonb_cast &&
+		sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].parent >= 0)
 		return false;
 	if (path == NIL && !length)
 		return true;
@@ -659,7 +665,7 @@ undeclared_doc_walker(Node *n, const AggPlan *p)
 	doc = sift_agg_doc_chain((const Expr *) n, &path);
 	if (doc == NULL || doc->varno != p->rel->relid || doc->varlevelsup != 0)
 		return expression_tree_walker(n, undeclared_doc_walker, (void *) p);
-	if (p->ops->jsonb == NULL || p->ops->jsonb->path_declared == NULL)
+	if (sift_agg_vatt_is_member(doc->varattno) || p->ops->jsonb == NULL || p->ops->jsonb->path_declared == NULL)
 		return false;
 	return path == NIL || !p->ops->jsonb->path_declared(p->relid, p->is_table, store_att(p, doc_attno(p, doc)), path);
 }

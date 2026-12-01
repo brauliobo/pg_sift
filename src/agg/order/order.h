@@ -9,6 +9,9 @@
 #include "nodes/plannodes.h"
 
 /* the sub-selects of q whose window a condition of q cuts, as the groups' arrays when apply; whether there is one */
+extern int32 sift_agg_topk_limit(Query *sub, bool *unique);
+extern Query *sift_agg_grouped_topk(Query *sub, int32 k, bool unique);
+extern bool sift_agg_first_value_distinct(Query *q, bool apply);
 extern bool sift_agg_window_cut(Query *q, bool apply);
 
 /* Sift Sort hands an input of fewer rows to a tuplesort, and the plan keeps a Sort it expects fewer rows of */

@@ -15,17 +15,24 @@
 #include "postgres.h"
 
 #include "catalog/pg_aggregate_d.h"
+#include "catalog/pg_inherits.h"
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
+#include "parser/parse_clause.h"
+#include "parser/parse_oper.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/typcache.h"
 
 #include "agg/order/cut.h"
 #include "agg/order/order.h"
+#include "agg/ht/ht.h"
+#include "agg/plan/flat_rewrite.h"
+#include "agg/unique_key.h"
 
 /* the rows `rn = 1`, `rn <= n` or `rn < n + 1` (or the same with the operands swapped) keep of column attno of the range table entry rti: n, or 0 for another condition */
 static int64
@@ -82,6 +89,30 @@ expr_index(List *list, Node *e)
 		if (equal(x, e))
 			return foreach_current_index(x);
 	return -1;
+}
+
+static bool
+sift_agg_topk_tie_safe(const Expr *expr)
+{
+	switch (exprType((const Node *) expr))
+	{
+		case TEXTOID:
+		case VARCHAROID:
+			return sift_text_bytes_equal(exprCollation((const Node *) expr));
+		case NUMERICOID:
+			return exprTypmod((const Node *) expr) >= VARHDRSZ;
+		case BOOLOID:
+		case INT2OID:
+		case INT4OID:
+		case INT8OID:
+		case DATEOID:
+		case TIMESTAMPOID:
+		case TIMESTAMPTZOID:
+		case UUIDOID:
+			return true;
+		default:
+			return false;
+	}
 }
 
 /* the window node reads columns of the one table of the sub-select: an expression of its PARTITION BY or ORDER BY, or a join, is the arrays' */
@@ -187,6 +218,31 @@ typedef struct Cut
 	List	   *cols;			/* the expressions that have an array, after the keys */
 } Cut;
 
+static bool
+dense_text_cut(const Cut *c)
+{
+	bool		text = false;
+	int			payload = 0;
+
+	foreach_node(SortGroupClause, key, c->w->partitionClause)
+	{
+		Expr	   *expr = (Expr *) get_sortgroupclause_expr(key, c->sub->targetList);
+
+		if (!sift_agg_topk_tie_safe(expr))
+			return false;
+		text |= exprType((Node *) expr) == TEXTOID || exprType((Node *) expr) == VARCHAROID;
+	}
+	foreach_node(SortGroupClause, key, c->w->orderClause)
+		if (!sift_agg_topk_tie_safe((Expr *) get_sortgroupclause_expr(key, c->sub->targetList)))
+			return false;
+	foreach_node(TargetEntry, te, c->sub->targetList)
+		if (te != c->rn && get_sortgroupref_clause_noerr(te->ressortgroupref, c->w->partitionClause) == NULL &&
+			get_sortgroupref_clause_noerr(te->ressortgroupref, c->w->orderClause) == NULL)
+			payload++;
+	return text && payload <= 1;
+}
+
+
 /* the keys and the columns with an array; false when a column cannot be an array element or nothing but the partition and the row number is read */
 static bool
 cut_columns(Cut *c)
@@ -211,7 +267,7 @@ cut_columns(Cut *c)
 			return false;
 		c->cols = lappend(c->cols, te->expr);
 	}
-	return c->cols != NIL;
+	return true;
 }
 
 /* the grouped query: the keys, then the array of each column */
@@ -360,10 +416,10 @@ cut_of(Query *q, Index rti, bool apply)
 		((WindowFunc *) c.rn->expr)->aggfilter != NULL)
 		return false;
 	c.w = linitial_node(WindowClause, c.sub->windowClause);
-	if (c.w->partitionClause == NIL || c.w->orderClause == NIL || !beyond_window_node(c.sub, c.w) || c.sub->commandType != CMD_SELECT || c.sub->setOperations != NULL ||
+	if (c.w->partitionClause == NIL || c.w->orderClause == NIL || !(beyond_window_node(c.sub, c.w) || (c.cut.kind == SIFT_CUT_DENSE && dense_text_cut(&c))) || c.sub->commandType != CMD_SELECT || c.sub->setOperations != NULL ||
 		c.sub->hasAggs || c.sub->hasTargetSRFs || c.sub->hasForUpdate || c.sub->hasSubLinks || c.sub->groupClause != NIL || c.sub->groupingSets != NIL ||
 		c.sub->havingQual != NULL || c.sub->distinctClause != NIL || c.sub->sortClause != NIL || c.sub->limitOffset != NULL || c.sub->limitCount != NULL ||
-		c.sub->rowMarks != NIL || contain_volatile_functions((Node *) c.sub) || !cut_columns(&c))
+		c.sub->rowMarks != NIL || contain_volatile_functions((Node *) c.sub) || !cut_columns(&c) || c.cols == NIL)
 		return false;
 	if (!apply)
 		return true;
@@ -401,4 +457,149 @@ sift_agg_window_cut(Query *q, bool apply)
 	foreach_ptr(Node, item, q->jointree->fromlist)
 		changed |= cut_in(q, item, apply);
 	return changed;
+}
+
+bool
+sift_agg_first_value_distinct(Query *q, bool apply)
+{
+	const WindowClause *w;
+	List	   *outputs = NIL;
+
+	if (q->commandType != CMD_SELECT || q->hasTargetSRFs || !q->hasWindowFuncs || q->hasDistinctOn || q->distinctClause == NIL ||
+		list_length(q->windowClause) != 1)
+		return false;
+	w = linitial_node(WindowClause, q->windowClause);
+	if (w->partitionClause == NIL || w->orderClause == NIL || w->frameOptions != FRAMEOPTION_DEFAULTS ||
+		contain_volatile_functions((Node *) q->targetList))
+		return false;
+	foreach_node(TargetEntry, te, q->targetList)
+	{
+		const WindowFunc *f = (const WindowFunc *) te->expr;
+
+		if (te->resjunk || get_sortgroupref_clause_noerr(te->ressortgroupref, w->partitionClause) != NULL)
+			continue;
+		if (!IsA(f, WindowFunc) || f->winfnoid != F_FIRST_VALUE || f->winref != w->winref || list_length(f->args) != 1 ||
+			!IsA(linitial(f->args), Var))
+			return false;
+		outputs = lappend(outputs, te);
+	}
+	foreach_node(SortGroupClause, key, w->partitionClause)
+		if (get_sortgroupref_clause_noerr(key->tleSortGroupRef, q->distinctClause) == NULL)
+			return false;
+	if (outputs == NIL)
+		return false;
+	foreach_node(SortGroupClause, key, q->sortClause)
+		if (get_sortgroupref_clause_noerr(key->tleSortGroupRef, w->partitionClause) == NULL)
+			return false;
+	if (apply)
+	{
+		foreach_node(TargetEntry, te, outputs)
+		{
+			Expr	   *value = linitial(((WindowFunc *) te->expr)->args);
+			const int32	mod = exprTypmod((Node *) te->expr);
+			const Oid	coll = exprCollation((Node *) te->expr);
+
+			te->expr = exprTypmod((Node *) value) == mod && exprCollation((Node *) value) == coll ? value :
+				(Expr *) makeRelabelType(value, exprType((Node *) te->expr), mod, coll, COERCE_IMPLICIT_CAST);
+		}
+		q->distinctClause = w->partitionClause;
+		foreach_node(SortGroupClause, key, w->partitionClause)
+			if (get_sortgroupref_clause_noerr(key->tleSortGroupRef, q->sortClause) == NULL)
+				q->sortClause = lappend(q->sortClause, key);
+		foreach_node(SortGroupClause, key, w->orderClause)
+			if (get_sortgroupref_clause_noerr(key->tleSortGroupRef, q->sortClause) == NULL)
+				q->sortClause = lappend(q->sortClause, key);
+		q->windowClause = NIL;
+		q->hasWindowFuncs = false;
+		q->hasDistinctOn = true;
+	}
+	return true;
+}
+
+int32
+sift_agg_topk_limit(Query *s, bool *unique)
+{
+	Query		shape = *s;
+	const Const *limit;
+	int64		k;
+	int		   *atts;
+	int			n = 0;
+	Oid			relid;
+	bool		image = true,
+				ordered_unique;
+
+	if (s->limitOption != LIMIT_OPTION_COUNT || s->limitCount == NULL || s->hasAggs || s->groupClause != NIL || s->sortClause == NIL)
+		return 0;
+	limit = (const Const *) eval_const_expressions(NULL, s->limitCount);
+	if (!IsA(limit, Const) || limit->constisnull || limit->consttype != INT8OID)
+		return 0;
+	k = DatumGetInt64(limit->constvalue);
+	shape.limitCount = NULL;
+	if (k < 1 || k > 32 || !sift_agg_one_table(&shape) || rt_fetch(1, s->rtable)->tablesample != NULL)
+		return 0;
+	if (k == 1 && count_nonjunk_tlist_entries(s->targetList) == 1 && !get_sortgroupclause_tle(linitial(s->sortClause), s->targetList)->resjunk)
+		return 0;
+	foreach_node(TargetEntry, te, s->targetList)
+	{
+		const Oid	type = exprType((Node *) te->expr);
+
+		if (!IsA(te->expr, Var) || ((Var *) te->expr)->varlevelsup != 0 || ((Var *) te->expr)->varattno <= 0 ||
+			(!te->resjunk && (!OidIsValid(get_array_type(type)) || type_is_array(type) || type_is_rowtype(type))))
+			return 0;
+		image &= te->resjunk || sift_agg_topk_tie_safe(te->expr);
+	}
+	atts = palloc_array(int, list_length(s->sortClause));
+	foreach_node(SortGroupClause, sc, s->sortClause)
+	{
+		const Var  *v = (const Var *) get_sortgroupclause_expr(sc, s->targetList);
+		const TypeCacheEntry *tc = lookup_type_cache(v->vartype, TYPECACHE_EQ_OPR);
+
+		if (sc->eqop != tc->eq_opr)
+			return 0;
+		if (v->vartype == INT2OID || v->vartype == INT4OID || v->vartype == INT8OID)
+			atts[n++] = v->varattno;
+	}
+	relid = rt_fetch(1, s->rtable)->relid;
+	ordered_unique = n > 0 && !has_subclass(relid) && sift_agg_unique_key(relid, 0, n, atts, NULL);
+	if (unique != NULL)
+		*unique = ordered_unique;
+	if (!image && !ordered_unique)
+		return 0;
+	return (int32) k;
+}
+
+Query *
+sift_agg_grouped_topk(Query *sub, int32 k, bool unique)
+{
+	WindowClause *w = makeNode(WindowClause);
+	Cut			c = {.sub = sub,.w = w,.cut = {SIFT_CUT_ROWS, k}};
+
+	w->partitionClause = sub->groupClause;
+	w->orderClause = sub->sortClause;
+	foreach_node(TargetEntry, te, unique ? NIL : sub->targetList)
+	{
+		SortGroupClause *key;
+		Oid			lt,
+					eq;
+
+		if (te->resjunk || get_sortgroupref_clause_noerr(te->ressortgroupref, w->partitionClause) != NULL)
+			continue;
+		get_sort_group_operators(exprType((Node *) te->expr), true, true, false, &lt, &eq, NULL, NULL);
+		key = get_sortgroupref_clause_noerr(te->ressortgroupref, w->orderClause);
+		if (key != NULL && key->eqop == eq)
+			continue;
+		Assert(key == NULL);
+		key = makeNode(SortGroupClause);
+		key->tleSortGroupRef = assignSortGroupRef(te, sub->targetList);
+		key->sortop = lt;
+		key->eqop = eq;
+		w->orderClause = lappend(w->orderClause, key);
+	}
+	sub->groupClause = sub->sortClause = NIL;
+	sub->limitCount = NULL;
+	if (!cut_columns(&c))
+		return NULL;
+	if (c.cols == NIL)
+		c.cols = list_make1(int4_const(0));
+	return cut_query(&c);
 }

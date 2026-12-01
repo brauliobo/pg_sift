@@ -600,11 +600,15 @@ value_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 	if (read == SAGG_V_NONE || (el->vread != SAGG_V_NONE && el->vread != read))
 		return false;
 	type = exprType((const Node *) e);
-	if (read < SAGG_V_INT2 && type != el->col_type[1])
+	if (el->vread != SAGG_V_NONE && el->col_type[1] != type)
+		return false;
+	if (type == NUMERICOID && read == SAGG_V_TEXT && p->ops->jsonb->exact_values)
+		p->heap_rows = true;
+	else if (read < SAGG_V_INT2 && type != el->col_type[1])
 		return false;
 	el->vread = read;
 	el->col_type[1] = type;
-	*out = (SiftAggCol) {.attno = el->attno,.typid = type,.src = SAGG_SRC_ELEM,.slot = 1};
+	*out = (SiftAggCol) {.attno = el->attno,.typid = type,.scale = type == NUMERICOID ? SIFT_AGG_SCALE_DATUM : 0,.src = SAGG_SRC_ELEM,.slot = 1};
 	return true;
 }
 
@@ -666,7 +670,7 @@ sift_agg_elem_vatt_col(int attno, Oid typid)
 {
 	const bool	elem = attno >= SIFT_AGG_ELEM_VATT && attno < SIFT_AGG_ELEM_VATT + SIFT_AGG_XELEM_COLS;
 
-	return (SiftAggCol) {.attno = attno,.typid = typid,.src = elem ? SAGG_SRC_ELEM : SAGG_SRC_ATTR,.slot = elem ? attno - SIFT_AGG_ELEM_VATT : 0};
+	return (SiftAggCol) {.attno = attno,.typid = typid,.scale = elem && typid == NUMERICOID ? SIFT_AGG_SCALE_DATUM : 0,.src = elem ? SAGG_SRC_ELEM : SAGG_SRC_ATTR,.slot = elem ? attno - SIFT_AGG_ELEM_VATT : 0};
 }
 
 /* ---- the document of a row the leaves cannot hold ---- */
@@ -759,6 +763,9 @@ put_cell(MemoryContext cx, SiftVec *v, Oid type, uint32 k, Datum d, bool isnull)
 				((SiftStrView *) v->data)[k] = sift_vstr_make(copy, len);
 				break;
 			}
+		case NUMERICOID:
+			((Datum *) v->data)[k] = d;
+			break;
 		case FLOAT8OID:
 			((double *) v->data)[k] = DatumGetFloat8(d);
 			break;
@@ -827,7 +834,7 @@ sift_agg_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 	CHECK_FOR_INTERRUPTS();
 	for (int c = 0; c < f->ncols; c++)
 	{
-		ev[c].type = sift_agg_class(f->type[c]) == SAGG_C_F64 ? SVEC_F64 : sift_agg_class(f->type[c]) == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
+		ev[c].type = f->type[c] == NUMERICOID ? SVEC_DATUM : sift_agg_class(f->type[c]) == SAGG_C_F64 ? SVEC_F64 : sift_agg_class(f->type[c]) == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
 		ev[c].data = MemoryContextAllocAligned(cx, (Size) Max(room, 1) * sift_gather_width(ev[c].type) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 		ev[c].valid = MemoryContextAllocZero(cx, ((room + 63) / 64 + 1) * sizeof(uint64));
 		ev[c].all_valid = false;
