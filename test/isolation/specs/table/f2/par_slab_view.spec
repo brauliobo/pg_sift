@@ -1,6 +1,6 @@
 # The workers of a parallel scan of a sift_table read the rows of the micro-slabs that the leader listed: the leader lists the units, and writers append to the slab before any participant
-# opens its unit (they wait on the gate sift.test_phase_gate + 21 of a slab read again); the parallel answer agrees with the serial one. Two inserts that find the lock of the partition
-# taken (a VACUUM that flushes the slab holds it on the gate sift.test_phase_gate + 10 of a commit of the manifest) make it hot: its slab becomes a directory of shards, read shard by shard and newest page first, which an append to one shard reorders.
+# opens its unit (they wait on the gate sift.test_phase_gate + 21 of a slab read again); the parallel answer agrees with the serial one. A VACUUM that flushes a cold slab waits at
+# sift.test_phase_gate + 10 before publishing the shared directory. Both writers blocked on the partition lock there append to the new shards once the lock is released.
 # requires: tam gates
 
 setup
@@ -89,5 +89,5 @@ step s6two	{ INSERT INTO iso_psv VALUES (60002, 5000, 'six'); }
 permutation s1b s2l s1q s3m s3i s2u s1c
 # rows are added to the slab the leader listed
 permutation s1b s2l s1q s3i s2u s1c
-# the partition is made hot, writers append to the shards of its directory, the leader lists it and the writers append again before the participants open their units
-permutation s3one s7l s4v s3two s7u s7l s4v s6one s7u s1hot s5one s5two s6two s1b s2l s1q s3one s5two s6two s2u s1c
+# both writers reach the cold flush before it publishes the shared directory. Their rows go into the new directory, which the parallel scan reads.
+permutation s3one s7l s4v s3two s6one s7u s1hot s5one s5two s6two s1b s2l s1q s3one s5two s6two s2u s1c

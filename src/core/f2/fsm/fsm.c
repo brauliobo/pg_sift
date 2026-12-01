@@ -11,6 +11,7 @@
 #include "catalog/storage.h"
 #include "catalog/storage_xlog.h"
 #include "miscadmin.h"
+#include "port/pg_bitutils.h"
 #include "postmaster/bgworker.h"
 #include "storage/latch.h"
 #include "storage/lmgr.h"
@@ -922,30 +923,41 @@ truncate_main(Relation rel, BlockNumber nblocks)
 	MyProc->delayChkptFlags &= ~(DELAY_CHKPT_START | DELAY_CHKPT_COMPLETE);
 }
 
-static uint64
-shrink_free_blocks(Relation rel, BlockNumber *hw)
+static bool
+has_shrink_work(Relation rel, bool upper_bound)
 {
 	Buffer		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
 	Buffer		root = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
 	const SiftFsmMetaPageData *m = FSMM(BufferGetPage(root));
-	uint64		free = m->quarantine_blocks + m->meta_free_count;
+	uint64		free;
+	BlockNumber hw = SIFT_COL_META(BufferGetPage(buf0))->high_water;
 
 	sift_fsm_check_root(rel, root);
-	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
-		free += (uint64) m->class_free_extents[k] * SIFT_FSM_CLASS_BLOCKS(k);
-	*hw = SIFT_COL_META(BufferGetPage(buf0))->high_water;
+	free = m->quarantine_blocks + sift_fsm_root_reusable(m);
+	if (upper_bound)
+		free += m->meta_free_count + pg_popcount32(m->pool_mask);
+	else
+	{
+		ExtVec		idle = {0};
+
+		sift_fsm_slabs_idle(SLABS(BufferGetPage(root)), m->meta_free_count, &idle);
+		for (int i = 0; i < idle.n; i++)
+			free += idle.v[i].nblocks;
+		if (idle.v != NULL)
+			pfree(idle.v);
+	}
+
 	UnlockReleaseBuffer(root);
 	UnlockReleaseBuffer(buf0);
-	return free;
+	return (free >= SIFT_TAIL_SHRINK_MIN_BLOCKS && free * 100 >= (uint64) hw * SIFT_TAIL_SHRINK_FREE_PCT) ||
+		RelationGetNumberOfBlocks(rel) > hw;
 }
 
 SiftTailShrinkResult
 sift_fsm_tail_shrink(Relation rel)
 {
 	SiftTailShrinkResult res = {0};
-	uint64		free_blocks;
-	BlockNumber hw,
-				new_hw,
+	BlockNumber new_hw,
 				nblocks;
 	FsmCtx		c;
 
@@ -954,10 +966,14 @@ sift_fsm_tail_shrink(Relation rel)
 		return res;
 	if (sift_fsm_sweep_due(rel))
 		(void) sift_fsm_sweep_orphans(rel);
-	free_blocks = shrink_free_blocks(rel, &hw);
-	if ((free_blocks < SIFT_TAIL_SHRINK_MIN_BLOCKS || free_blocks * 100 < (uint64) hw * SIFT_TAIL_SHRINK_FREE_PCT) && RelationGetNumberOfBlocks(rel) <= hw)
+	if (!has_shrink_work(rel, true))
 		return res;
-	if (!try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL))
+	sift_fsm_meta_pool_drain(rel);
+	(void) sift_fsm_reclaim(rel);
+	if (!has_shrink_work(rel, false))
+		return res;
+	if ((sift_standby_conflicts && sift_maint_standby_streams()) ||
+		!try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL))
 	{
 		res.lock_skipped = true;
 		note_shrink(rel, false);

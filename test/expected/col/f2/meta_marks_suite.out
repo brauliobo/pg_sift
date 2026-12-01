@@ -498,7 +498,7 @@ SELECT level, nrows, ndead FROM sift._test_f2_parts('t_idx', 1, NULL);
 SELECT sift._test_f2_check('t_idx');
               _test_f2_check               
 -------------------------------------------
- parts=1 quarantined=11/12 meta_free=18/32
+ parts=1 quarantined=11/12 meta_free=17/32
 (1 row)
 
 DROP TABLE t;

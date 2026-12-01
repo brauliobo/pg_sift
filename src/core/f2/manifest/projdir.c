@@ -280,8 +280,8 @@ base_gen_bit(uint64 gen)
 	return UINT32_C(1) << (sift_fmix64(gen) % 32);
 }
 
-void
-sift_proj_write_parts(Relation rel, SiftManifestProjRef *ref, uint64 gen, uint64 version, const SiftProjParts *p, BlkVec *created)
+static void
+write_parts(Relation rel, SiftManifestProjRef *ref, uint64 gen, uint64 version, const SiftProjParts *p, BlkVec *created)
 {
 	PGAlignedBlock img;
 	SiftPartitionEntry *e;
@@ -311,6 +311,11 @@ sift_proj_write_parts(Relation rel, SiftManifestProjRef *ref, uint64 gen, uint64
 	ref->synced_version = version;
 	ref->total_rows = e->total_rows;
 	ref->total_bytes = e->total_bytes;
+}
+
+static void
+write_links(Relation rel, SiftManifestProjRef *ref, uint64 gen, uint64 version, const SiftProjParts *p, BlkVec *created)
+{
 	ref->link_gen = gen;
 	ref->base_gen_bloom = 0;
 	for (int i = 0; i < p->nlinks; i++)
@@ -388,6 +393,13 @@ sift_proj_delta_applies(const SiftProjParts *cur, const SiftProjDelta *d)
 {
 	uint64	   *drops = sorted_gens(d->drop_proj_gens, d->ndrop_parts);
 	bool		ok = true;
+
+	if (d->move_from != NULL)
+	{
+		const SiftPartDesc *part = bsearch(d->move_from, cur->parts, cur->nparts, sizeof(SiftPartDesc), part_cmp);
+
+		ok = part != NULL && part->header_blk == d->move_from->header_blk;
+	}
 
 	for (int i = 0; i < d->ndrop_parts && ok; i++)
 	{
@@ -584,7 +596,9 @@ write_applied(Relation rel, SiftManifestProjRef ref, const SiftProjParts *cur, c
 	sift_proj_apply_delta(cur, d, &next);
 	if (d->set_state)
 		ref.state = d->state;
-	sift_proj_write_parts(rel, &ref, gen, version, &next, created);
+	write_parts(rel, &ref, gen, version, &next, created);
+	if (d->move_from == NULL)
+		write_links(rel, &ref, gen, version, &next, created);
 	pfree(next.parts);
 	pfree(next.links);
 	return ref;
@@ -652,7 +666,11 @@ sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifest
 			all[nall++] = cur[i];
 			continue;
 		}
-		parts.links = read_proj_links(rel, &cur[i], &ch->old, &t->pages);
+		bool		moving = d != NULL && d->move_from != NULL;
+
+		Assert(!moving || ndrop == 0);
+		parts.links = read_proj_links(rel, &cur[i], moving ? NULL : &ch->old, &t->pages);
+
 		if (d != NULL && d->move_if_present)
 		{
 			parts.parts = read_part_list(rel, &cur[i], &ch->old, &t->pages);
@@ -681,6 +699,13 @@ sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifest
 			ch->old.n = old_parts;
 			all[nall++] = cur[i];
 		}
+		else if (d != NULL && d->set_state && d->nadd_parts == 0 && d->ndrop_parts == 0 && d->nadd_links == 0 && d->ndrop_links == 0)
+		{
+			ch->old.n = old_parts;
+			cur[i].state = d->state;
+			all[nall++] = cur[i];
+			changed++;
+		}
 		else
 		{
 			if (parts.parts == NULL)
@@ -688,7 +713,10 @@ sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifest
 				parts.parts = read_part_list(rel, &cur[i], &ch->old, &t->pages);
 				check_link_parts(rel, &cur[i], &parts);
 			}
-			release_parts(rel, ch, &parts, d != NULL ? d->drop_proj_gens : NULL, d != NULL ? d->ndrop_parts : 0, drop);
+			if (d != NULL && d->move_from != NULL)
+				release_add(ch, d->move_release, d->nmove_release);
+			else
+				release_parts(rel, ch, &parts, d != NULL ? d->drop_proj_gens : NULL, d != NULL ? d->ndrop_parts : 0, drop);
 			if (gen == 0)
 				gen = sift_manifest_new_gen(rel, 1);
 			if (!drop)
@@ -733,6 +761,8 @@ sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifest
 	for (int i = 1; i < nall; i++)
 		if (all[i - 1].proj_id == all[i].proj_id)
 			ereport(ERROR, (errcode(ERRCODE_UNIQUE_VIOLATION), errmsg("sift index \"%s\": projection id %d is in the directory twice", RelationGetRelationName(rel), all[i].proj_id)));
+	if (gen == 0)
+		gen = sift_manifest_new_gen(rel, 1);
 	ch->set_projs = true;
 	ch->nprojs = nall;
 	ch->proj_dir_gen = gen;

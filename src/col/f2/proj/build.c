@@ -670,6 +670,38 @@ sift_proj_move_part(Relation rel, uint16 proj_id, uint64 proj_gen)
 }
 
 bool
+sift_proj_move_tail(Relation rel, uint16 proj_id, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	int			nrefs;
+	const SiftManifestProjRef *refs = sift_manifest_read_projs(rel, &meta, &nrefs);
+	const SiftManifestProjRef *ref = ref_by_id(refs, nrefs, proj_id);
+	SiftProjParts parts = ref != NULL ? sift_manifest_read_proj_parts(rel, ref) : (SiftProjParts) {0};
+
+	for (int i = 0; i < parts.nparts; i++)
+	{
+		const SiftPartDesc *from = &parts.parts[i];
+
+		if (from->part_gen == gen && from->header_blk == header)
+		{
+			SiftPart *part = sift_part_open_desc(rel, from, SIFT_PROJ_PART_ID);
+			SiftPartMove mv = sift_part_move_tail(rel, part, cut, to, nto);
+			SiftPartDesc moved = *from;
+			SiftProjDelta delta = {.proj_id = proj_id,.move_from = from,.move_release = mv.freed,.nmove_release = mv.nfreed,
+				.drop_proj_gens = &gen,.ndrop_parts = 1,.add_parts = &moved,.nadd_parts = 1};
+
+			moved.header_blk = mv.header_blk;
+			if (commit_move(rel, &delta))
+				return true;
+			sift_fsm_release(rel, mv.made, mv.nmade, InvalidFullTransactionId);
+			return false;
+		}
+	}
+	sift_fsm_release(rel, to, nto, InvalidFullTransactionId);
+	return false;
+}
+
+bool
 sift_proj_move_dir(Relation rel, uint16 proj_id)
 {
 	SiftProjDelta delta = {.proj_id = proj_id};

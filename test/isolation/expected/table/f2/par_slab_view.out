@@ -57,7 +57,7 @@ t
 
 step s1c: COMMIT;
 
-starting permutation: s3one s7l s4v s3two s7u s7l s4v s6one s7u s1hot s5one s5two s6two s1b s2l s1q s3one s5two s6two s2u s1c
+starting permutation: s3one s7l s4v s3two s6one s7u s1hot s5one s5two s6two s1b s2l s1q s3one s5two s6two s2u s1c
 step s3one: INSERT INTO iso_psv VALUES (40001, 3000, 'one');
 step s7l: SELECT pg_advisory_lock(7110);
 pg_advisory_lock
@@ -67,21 +67,6 @@ pg_advisory_lock
 
 step s4v: VACUUM (FREEZE) iso_psv; <waiting ...>
 step s3two: INSERT INTO iso_psv VALUES (40002, 3000, 'one'); <waiting ...>
-step s7u: SELECT pg_advisory_unlock(7110);
-pg_advisory_unlock
-------------------
-t                 
-(1 row)
-
-step s4v: <... completed>
-step s3two: <... completed>
-step s7l: SELECT pg_advisory_lock(7110);
-pg_advisory_lock
-----------------
-                
-(1 row)
-
-step s4v: VACUUM (FREEZE) iso_psv; <waiting ...>
 step s6one: INSERT INTO iso_psv VALUES (60001, 5000, 'six'); <waiting ...>
 step s7u: SELECT pg_advisory_unlock(7110);
 pg_advisory_unlock
@@ -90,6 +75,7 @@ t
 (1 row)
 
 step s4v: <... completed>
+step s3two: <... completed>
 step s6one: <... completed>
 step s1hot: SELECT iso_psv_hot('iso_psv') AS hot;
 hot

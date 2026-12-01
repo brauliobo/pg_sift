@@ -1,7 +1,7 @@
 /*
  * core/f2/vm_xlog.c - the changes of the visibility map of a sift_table (core/f2/vm_xlog.h): the page edits shared by the writer and the redo, the records, the replay.
  *
- * Both records register the page of the map as block 0 without the hole of a standard page: the bits sit where a standard page has its hole.
+ * A full-page image can omit the zero suffix of the map, starting after its last nonzero word.
  */
 #include "postgres.h"
 
@@ -84,6 +84,18 @@ page_clear(Page page, BlockNumber vblock, uint8 flags)
 	map_of(page)[in_page / SIFT_VM_BLOCKS_PER_BYTE] &= ~(uint8) (flags << ((in_page % SIFT_VM_BLOCKS_PER_BYTE) * BITS_PER_HEAPBLOCK));
 }
 
+static void
+log_vm_buffer(Buffer buf)
+{
+	Page		page = BufferGetPage(buf);
+	int			words = SIFT_VM_WORDS_PER_PAGE;
+
+	while (words > 0 && sift_vm_page_word(page, words - 1) == 0)
+		words--;
+	((PageHeader) page)->pd_lower = MAXALIGN(SizeOfPageHeaderData) + words * sizeof(uint64);
+	XLogRegisterBuffer(0, buf, REGBUF_STANDARD);
+}
+
 static XLogRecPtr
 log_set(Relation rel, Buffer vmbuf, uint8 flags, TransactionId horizon, const uint16 *word_idx, const uint64 *bit_or, int nwords, bool init)
 {
@@ -93,7 +105,10 @@ log_set(Relation rel, Buffer vmbuf, uint8 flags, TransactionId horizon, const ui
 	XLogRegisterData((char *) &rec, sizeof(rec));
 	XLogRegisterData((char *) word_idx, nwords * sizeof(uint16));
 	XLogRegisterData((char *) bit_or, nwords * sizeof(uint64));
-	XLogRegisterBuffer(0, vmbuf, init ? REGBUF_WILL_INIT : 0);
+	if (init)
+		XLogRegisterBuffer(0, vmbuf, REGBUF_WILL_INIT);
+	else
+		log_vm_buffer(vmbuf);
 	return XLogInsert(SIFT_RMGR_ID, SIFT_XLOG_VM_SET);
 }
 
@@ -151,7 +166,7 @@ sift_vm_apply_clear(Relation rel, Buffer vmbuf, BlockNumber vblock)
 		{
 			XLogBeginInsert();
 			XLogRegisterData((char *) &rec, sizeof(rec));
-			XLogRegisterBuffer(0, vmbuf, 0);
+			log_vm_buffer(vmbuf);
 			PageSetLSN(page, XLogInsert(SIFT_RMGR_ID, SIFT_XLOG_VM_CLEAR));
 		}
 		END_CRIT_SECTION();
@@ -345,6 +360,8 @@ vm_mask(char *page, BlockNumber blkno pg_attribute_unused())
 	mask_page_lsn_and_checksum(page);
 	if (PageGetSpecialSize((Page) page) > 0)
 		mask_unused_space(page);
+	else
+		((PageHeader) page)->pd_lower = MAXALIGN(SizeOfPageHeaderData);
 }
 
 void

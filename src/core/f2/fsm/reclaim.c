@@ -209,6 +209,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 		SiftFsmSlabDir dir = sift_fsm_dir_read(rel, root, NULL);
 		SiftFsmMetaPageData *m = FSMM(root);
 		int			newpages = 0;
+		bool		lists_changed = false;
 		uint32		meta_free = m->meta_free_count;
 		uint64		freed = freed_before;
 		BlockNumber cut = InvalidBlockNumber;
@@ -283,10 +284,19 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 			keep[k] = same_extents(&listed[k], &byclass[k]) && (vacated == NULL || pages_within(vacated, &listed_pages[k]) == 0);
 			if (!keep[k])
 			{
+				lists_changed = true;
 				newpages += pages_for(byclass[k].n);
 				for (int i = 0; i < listed_pages[k].n; i++)
 					sift_fsm_extvec_add(&pages, listed_pages[k].v[i].start, 1, InvalidFullTransactionId);
 			}
+		}
+		if (!lists_changed && queue.n == pending.n && idle.n == 0 && home.nblocks == 0 && tail < 0)
+		{
+			sift_fsm_dir_free(&dir);
+			UnlockReleaseBuffer(rootbuf);
+			if (new_hw != NULL)
+				*new_hw = hw;
+			break;
 		}
 		newpages += pages_for(pending.n);
 		if (newpages > (int) meta_free)
@@ -565,7 +575,6 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 	if (c->in_reclaim || c->reclaimed_batch)
 		return;
 	c->in_reclaim = true;
-	c->reclaimed_batch = true;
 	sift_fsm_ctx_exclusive(c);
 	rootbuf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
 	sift_fsm_check_root(rel, rootbuf);
@@ -578,6 +587,7 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 		c->in_reclaim = false;
 		return;
 	}
+	c->reclaimed_batch = true;
 	head = FSMM(BufferGetPage(rootbuf))->quarantine_head;
 	lag = quarantine_lag(rel, FSMM(BufferGetPage(rootbuf))->quarantine_blocks);
 	UnlockReleaseBuffer(rootbuf);

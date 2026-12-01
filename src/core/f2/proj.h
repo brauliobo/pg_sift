@@ -130,6 +130,9 @@ typedef struct SiftProjDelta
 	bool		set_state;
 	uint8		state;
 	bool		move_if_present;	/* a move of a part to other blocks: when the projection, the part or its link is gone by the commit, the directory is left as it is */
+	const SiftPartDesc *move_from;
+	const SiftExtent *move_release;
+	int			nmove_release;
 	bool	   *move_applied;	/* move_if_present: set by the commit, whether the move was applied */
 	const uint64 *drop_proj_gens;
 	int			ndrop_parts;
@@ -179,12 +182,5 @@ extern BlockNumber *sift_proj_one_dir_blocks(Relation rel, const SiftManifestPro
 
 /* The blocks of the directory chain and of every projection's directory, for the checker and for a drop (palloc'd, *n of them) */
 extern BlockNumber *sift_proj_dir_blocks(Relation rel, const struct SiftColMetaPageData *meta, int *n);
-
-/*
- * Writes the directory of one projection afresh (a leaf of one partition, its part list, its links) with the generation gen and the version of the commit that publishes it, and fills
- * the fields of ref that name it. The blocks come from the metadata slab; they are added to created so that a commit that loses the race returns them.
- */
-struct BlkVec;
-extern void sift_proj_write_parts(Relation rel, SiftManifestProjRef *ref, uint64 gen, uint64 version, const SiftProjParts *p, struct BlkVec *created);
 
 #endif							/* SIFT_PROJ_H */

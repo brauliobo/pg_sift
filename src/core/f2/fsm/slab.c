@@ -9,6 +9,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/int.h"
 #include "core/page_io.h"
+#include "core/shm/lease.h"
 
 void
 sift_fsm_slab_init(SiftFsmSlab *s, BlockNumber start, uint32 nblocks)
@@ -239,7 +240,14 @@ sift_fsm_grow_meta(FsmCtx *c)
 	sift_fsm_ctx_exclusive(c);
 	reclaim_before_claim(c);
 	if (sift_fsm_below_reserve(c))
-		sift_fsm_claim_slab(c);
+	{
+		BlockNumber pages[SIFT_LEASE_PAGES];
+		int			n = sift_lease_page_drain(&c->rel->rd_locator, pages);
+
+		sift_fsm_slab_mark(c->rel, pages, n, true);
+		if (sift_fsm_below_reserve(c))
+			sift_fsm_claim_slab(c);
+	}
 }
 
 BlockNumber

@@ -15,7 +15,8 @@
 
 /* STOR[STOR-F2-03]: FSM small-index meta reserve and multi-extent fallback (cuts EOF growth) */
 #define SIFT_FSM_META_RESERVE	16	/* free metadata blocks kept in the slabs: a step that writes a list page never finds none, and no slab is given back that would leave fewer */
-#define SIFT_FSM_SMALL_META_RESERVE	8	/* the same for a relation of at most SIFT_FSM_KEEP_SLABS slabs: it claims its next slab later and holds half the blocks idle */
+#define SIFT_FSM_SMALL_META_RESERVE	8
+#define SIFT_FSM_SMALL_SLAB_LIMIT	3
 #define SIFT_FSM_REHOME_SLACK	4	/* the free pages the slabs below keep over the pages they take down: the pages one commit writes before the ones it replaces are reclaimed (the list of its partition, the leaf and the two interior pages of the directory) */
 #define SIFT_FSM_KEEP_SLABS		2/* the slabs a quiet relation keeps: the first, and one warm one so that a burst does not claim and give back a slab in turn */
 #define SIFT_FSM_SMALL_CLASS	2	/* the free extents of the classes below (1 and 2 blocks) are what a stream takes last before it extends the file */
@@ -115,7 +116,7 @@ extern void sift_fsm_slab_mark(Relation rel, const BlockNumber *blk, int n, bool
 static inline uint32
 sift_fsm_meta_reserve(uint32 nslabs)
 {
-	return nslabs <= SIFT_FSM_KEEP_SLABS ? SIFT_FSM_SMALL_META_RESERVE : SIFT_FSM_META_RESERVE;
+	return nslabs <= SIFT_FSM_SMALL_SLAB_LIMIT ? SIFT_FSM_SMALL_META_RESERVE : SIFT_FSM_META_RESERVE;
 }
 
 /* Makes metadata blocks available: the matured pages of the queue go back to the bitmaps first, a new slab is claimed only when the free blocks are still under the reserve */
@@ -124,6 +125,8 @@ extern bool sift_fsm_below_reserve(FsmCtx *c);
 
 /* The slabs past the second whose every block is free go back to the data zone (one record each), a page of the chain with its last slab; the number of blocks returned */
 extern uint32 sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit);
+extern uint32 sift_fsm_meta_move_short_below(Relation rel, BlockNumber cut, uint32 pages);
+extern uint64 sift_fsm_root_reusable(const SiftFsmMetaPageData *m);
 
 /* The slabs with no page in use, as many as leave the reserve free in the others, for the shrink of the file that cuts the tail; dropped from the root with sift_fsm_slabs_drop */
 extern void sift_fsm_slabs_idle(const SiftFsmSlabTable *t, uint32 meta_free, ExtVec *out);

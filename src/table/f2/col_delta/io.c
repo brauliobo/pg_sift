@@ -469,17 +469,17 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 }
 
 /* The map is of the part the granule is in; a second granule of the part is a scan's, and reads the whole of it once. The first granule a scan asks of a part reads only the pages of the chain that can name it.
- * A SERIALIZABLE scan looks again for conflicting writes. A point fetch with SnapshotAny revalidates its map because appends and commits can change the latest row. */
+ * A SERIALIZABLE scan looks again for conflicting writes. A point fetch with a non-MVCC snapshot revalidates its map because appends and commits can change the latest row. */
 const SiftColDeltaGranMap *
 sift_col_delta_scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, uint32 granule_id)
 {
 	ScanPart   *sp;
+	const bool	mutable_snapshot = ds->point_lookup && ds->vis->snap->snapshot_type != SNAPSHOT_MVCC;
 
 	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 		return NULL;
 	sp = scan_part_get(ds, entry, pin);
-	if (!sp->valid || ds->vis->serializable || (ds->point_lookup && ds->vis->snap->snapshot_type == SNAPSHOT_ANY) ||
-		(sp->key.one_granule && sp->key.granule != granule_id))
+	if (!sp->valid || mutable_snapshot || ds->vis->serializable || (sp->key.one_granule && sp->key.granule != granule_id))
 	{
 		Size		had = scan_part_bytes(sp);
 

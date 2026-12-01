@@ -9,6 +9,29 @@
 #include "core/f2/fsm/int.h"
 #include "core/page_io.h"
 
+static void
+adopt_below(Relation rel, const SiftExtent *ext, int n)
+{
+	FsmCtx		c = sift_fsm_ctx_open(rel);
+
+	sift_fsm_adopt_slabs(&c, ext, n);
+	sift_fsm_ctx_close(&c);
+}
+
+bool
+sift_fsm_move_meta_below(Relation rel, BlockNumber cut, uint32 pages)
+{
+	uint32		lack = sift_fsm_meta_move_short_below(rel, cut, pages);
+	SiftExtent	ext;
+
+	if (lack == 0)
+		return true;
+	if (lack > SIFT_FSM_META_SLAB || sift_fsm_alloc_below(rel, pg_nextpower2_32(lack), cut, true, &ext, 1) == 0)
+		return false;
+	adopt_below(rel, &ext, 1);
+	return sift_fsm_meta_move_short_below(rel, cut, pages) == 0;
+}
+
 bool
 sift_fsm_slab_room_below(Relation rel, BlockNumber from)
 {
@@ -19,12 +42,7 @@ sift_fsm_slab_room_below(Relation rel, BlockNumber from)
 	for (uint32 want = lack > 0 ? Min(pg_nextpower2_32(lack), SIFT_FSM_META_SLAB) : 0; want > 0 && n == 0; want /= 2)
 		n = sift_fsm_alloc_below(rel, want, from, false, ext, lengthof(ext));
 	if (n > 0)
-	{
-		FsmCtx		c = sift_fsm_ctx_open(rel);
-
-		sift_fsm_adopt_slabs(&c, ext, n);
-		sift_fsm_ctx_close(&c);
-	}
+		adopt_below(rel, ext, n);
 	return sift_fsm_meta_short_below(rel, from, false) == 0;
 }
 

@@ -222,6 +222,7 @@ typedef struct SiftFsmStats
 
 /* Walks every list and checks it (counts, magics, checksums, no block twice); ERROR when the allocator is damaged */
 extern SiftFsmStats sift_fsm_check(Relation rel);
+extern uint64 sift_fsm_reusable_blocks(Relation rel);
 
 /*
  * The free run at the end of the file given back: the matured extents are reclaimed (under the lock of the cut, the quarantined ones too: no reader of an older manifest can be there), and when at least SIFT_TAIL_SHRINK_FREE_PCT of the blocks are free (and at least
@@ -257,6 +258,7 @@ extern bool sift_fsm_is_meta_block(Relation rel, BlockNumber blk);
  * The pages in use of the metadata slabs that start at or above from that the free pages of the slabs below it do not hold (0: all fit): a commit that rewrites a page takes the lowest free one.
  * for_move: the pages that the commits which move them write, and the reserve the slabs must keep free for the ones above to be given back, are asked of the slabs below too.
  */
+extern bool sift_fsm_move_meta_below(Relation rel, BlockNumber cut, uint32 pages);
 extern uint32 sift_fsm_meta_short_below(Relation rel, BlockNumber from, bool for_move);
 
 

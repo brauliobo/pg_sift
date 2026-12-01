@@ -435,6 +435,7 @@ extern int	sift_proj_refresh(Relation rel, const struct SiftF2Store *store);
  * projection's directory and of the refs, into the same preferred blocks (a page of a directory is taken from them first).
  */
 extern bool sift_proj_move_part(Relation rel, uint16 proj_id, uint64 proj_gen);
+extern bool sift_proj_move_tail(Relation rel, uint16 proj_id, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto);
 extern bool sift_proj_move_dir(Relation rel, uint16 proj_id);
 
 /* The projection of the spec created in the relation (the ref BUILDING, then refreshed to READY), and dropped */
