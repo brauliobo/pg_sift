@@ -34,7 +34,7 @@ sift_star_arena_grown(const SiftStarDim *d, uint64 len)
 {
 	const uint64 need = TYPEALIGN(MAXIMUM_ALIGNOF, d->arena_used) + len;
 
-	return need <= d->arena_cap ? d->arena_cap : Max(d->arena_cap * 2, Max(need, 1024));
+	return d->arena_cap > 0 && need <= d->arena_cap ? d->arena_cap : Max(d->arena_cap * 2, Max(need, 1024));
 }
 
 static void

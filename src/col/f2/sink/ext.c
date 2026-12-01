@@ -415,7 +415,7 @@ decode_child_vec(SiftF2Pull *p, int g, int c, SiftVecType type)
 
 	tmp.data = palloc_aligned(SIFT_VEC_LEN * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	tmp.valid = tv;
-	gr->child_data[c] = palloc_extended(Max((Size) gr->n_elems * es, 1) + SIFT_VEC_PAD, gr->every_elem ? 0 : MCXT_ALLOC_ZERO);
+	gr->child_data[c] = palloc_aligned(Max((Size) gr->n_elems * es, 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, gr->every_elem ? 0 : MCXT_ALLOC_ZERO);
 	gr->child_valid[c] = palloc0(((gr->n_elems + 63) / 64 + 1) * sizeof(uint64));
 	gr->child_type[c] = p->spec.group[g].child[c].int_bits > 0 ? SVEC_I64 : type;
 	if (gr->nruns > 0)
@@ -477,7 +477,7 @@ decode_children(SiftF2Pull *p, int g)
 		if (gr->n_elems == 0)
 		{
 			gr->child_type[c] = dict ? SVEC_STRVIEW : sg->child[c].type;
-			gr->child_data[c] = palloc0(SIFT_VEC_PAD);
+			gr->child_data[c] = palloc_aligned(SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 			gr->child_valid[c] = palloc0(sizeof(uint64));
 		}
 		else if (sg->child[c].kind)
