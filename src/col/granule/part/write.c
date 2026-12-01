@@ -246,7 +246,7 @@ put_dicts(const SiftRows *rows, SiftCompressTier tier, SiftDictEnc **dicts, cons
 	hdr[0] = nd;
 	hdr[1] = 0;
 	sift_part_buf_append(sec, hdr, 8);
-	sift_part_buf_spaces(sec, (uint64) nd * sizeof(SiftDictsEntry));
+	sift_part_buf_zero(sec, (uint64) nd * sizeof(SiftDictsEntry));
 	for (int c = 0; c < rows->ncols; c++)
 	{
 		if (dicts != NULL && dicts[c] != NULL)
@@ -415,9 +415,9 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	uint8		kmin[SIFT_BOUND_BYTES],
 				kmax[SIFT_BOUND_BYTES];
 	SiftDictEnc **dicts = NULL;
-	StringInfoData skipsec,
-				pointsec,
+	StringInfoData pointsec,
 				rpacksec;
+	SiftPartBuf skipsec = {0};
 	int64		tmin[SIFT_MANIFEST_TIME_COLS] = {0},
 				tmax[SIFT_MANIFEST_TIME_COLS] = {0};
 	SiftColPromo *promos = NULL;
@@ -458,7 +458,6 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	tstride_off = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) (uint32) ng + 1) * sizeof(uint32));
 	initStringInfo(&vers);
 	initStringInfo(&schema);
-	initStringInfo(&skipsec);
 	if (SIFT_TIER_IS_COLD(tier))
 	{
 		dicts = part_dict_encs(rows);

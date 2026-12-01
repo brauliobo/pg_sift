@@ -219,7 +219,7 @@ extern SiftProjCube *sift_proj_cube_new(const SiftProjSpec *s, const SiftProjCol
 extern bool sift_proj_cube_add(SiftProjCube *c, const SiftCell *row, int sign);
 
 /* The groups the cube holds now, those whose rows were all taken away included */
-extern int	sift_proj_cube_size(const SiftProjCube *c);
+extern uint64 sift_proj_cube_size(const SiftProjCube *c);
 
 /* The group of the key (one cell for each group column of the cube), made with no rows when it is not there: a count(DISTINCT) is added to the groups it is of */
 extern SiftProjGroup *sift_proj_cube_touch(SiftProjCube *c, const SiftCell *key);
@@ -257,11 +257,11 @@ typedef enum SiftProjFilterMode
 extern void sift_proj_cube_absorb(SiftProjCube *c, const SiftProjSpec *src, const SiftProjLayoutCol *layout, int nlayout, const SiftProjRollup *map, const SiftCell *stored);
 
 /* The groups with rows (those whose rows were all taken away are gone); the first call after a change settles the cube */
-extern int	sift_proj_cube_ngroups(SiftProjCube *c);
-extern const SiftProjGroup *sift_proj_cube_group(SiftProjCube *c, int i);
+extern uint64 sift_proj_cube_ngroups(SiftProjCube *c);
+extern const SiftProjGroup *sift_proj_cube_group(SiftProjCube *c, uint64 i);
 
 /* The groups as rows in ascending key order, nulls last. The visitor takes one batch in layout order and returns false to stop. */
-typedef bool (*SiftProjRowsFn) (void *arg, const SiftCell *rows, int first, int n, int ncols);
+typedef bool (*SiftProjRowsFn) (void *arg, const SiftCell *rows, uint64 first, int n, int ncols);
 extern bool sift_proj_cube_rows(SiftProjCube *c, SiftProjRowsFn visit, void *arg);
 
 /* ---- which base parts a projection stands for ---- */

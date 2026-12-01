@@ -5,9 +5,8 @@
 /* check-memory: allow-allocs every array here follows the columns, the granules or the predicates of one part, whose rows are bounded by the build buffer, not the rows of the table */
 #include "core/host.h"
 
-#include "lib/stringinfo.h"
-
 #include "col/skip/int.h"
+#include "core/limits.h"
 #include "core/page_io.h"
 
 typedef struct PartSkip
@@ -81,9 +80,9 @@ find_desc(PartSkip *ps, const JoinKey *k)
 	return NULL;
 }
 
-/* The payloads of the granules of one part for one entry, appended to data: the running total of their bytes into *total, the end of each into ends and the flags */
-static void
-append_entry(Relation rel, const PartSkip *ps, const SiftSkipColDesc *d, StringInfo data, uint32 *total, uint32 *ends, uint8 *flags)
+/* The payloads of the granules of one part for one entry, appended to data: the running total of their bytes into *total, the end of each into ends and the flags; false if limit is exceeded */
+static bool
+append_entry(Relation rel, const PartSkip *ps, const SiftSkipColDesc *d, SiftPartBuf *data, uint64 *total, uint32 *ends, uint8 *flags, uint64 limit)
 {
 	uint32		ng = ps->part->hdr.ngranules;
 	const uint32 *goff = NULL;
@@ -101,24 +100,30 @@ append_entry(Relation rel, const PartSkip *ps, const SiftSkipColDesc *d, StringI
 		flags[g] = d != NULL ? gflags[g] : SIFT_SKIP_GRAN_NONE;
 		if (flags[g] == SIFT_SKIP_GRAN_PRESENT)
 		{
+			uint32		glen;
+
 			if (goff[g + 1] < goff[g] || (uint64) d->data_off + goff[g + 1] > ps->len)
 				SIFT_SEG_CORRUPT(rel, ps->part->hdr.part_gen, "A payload of the skipping indexes lies outside its section.");
-			appendBinaryStringInfo(data, ps->sec + d->data_off + goff[g], goff[g + 1] - goff[g]);
-			*total += goff[g + 1] - goff[g];
+			glen = goff[g + 1] - goff[g];
+			if (*total + glen > limit)
+				return false;
+			sift_part_buf_append(data, ps->sec + d->data_off + goff[g], glen);
+			*total += glen;
 		}
-		ends[g] = *total;
+		ends[g] = (uint32) *total;
 	}
+	return true;
 }
 
 bool
-sift_skip_join(Relation rel, SiftPart *const *src, int n, StringInfo out)
+sift_skip_join(Relation rel, SiftPart *const *src, int n, const SiftAuxBudget *aux, SiftPartBuf *out)
 {
 	PartSkip   *ps = palloc(n * sizeof(PartSkip));
 	JoinKey    *keys;
-	int         nkeys = 0;
-	uint64      ng = 0,
+	int			nkeys = 0;
+	uint64		ng = 0,
 				total_entries = 0;
-	bool        any = false;
+	bool		any = false;
 
 	for (int i = 0; i < n; i++)
 	{
@@ -136,7 +141,7 @@ sift_skip_join(Relation rel, SiftPart *const *src, int n, StringInfo out)
 		}
 	qsort(keys, nkeys, sizeof(JoinKey), cmp_key);
 	{
-		int         m = 0;
+		int			m = 0;
 
 		for (int k = 0; k < nkeys; k++)
 			if (m == 0 || keys[m - 1].col != keys[k].col || keys[m - 1].kind != keys[k].kind)
@@ -146,42 +151,73 @@ sift_skip_join(Relation rel, SiftPart *const *src, int n, StringInfo out)
 	if (!any)
 		return false;
 	{
-		SiftSkipIndexHeader h = {.magic = SIFT_SKIP_MAGIC,.version = SIFT_SKIP_VERSION,.nentries = nkeys,.ngranules = (uint32) ng};
-		uint32		at = sizeof(h) + nkeys * sizeof(SiftSkipColDesc),
+		const uint64 off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
+		const uint64 budget = aux != NULL ? sift_aux_skip_budget(aux) : PG_UINT32_MAX;
+		const uint64 cap = Min(budget, off_max);
+		SiftSkipIndexHeader h = {.magic = SIFT_SKIP_MAGIC,.version = SIFT_SKIP_VERSION,.ngranules = (uint32) ng};
+		uint64		at = sizeof(h) + (uint64) nkeys * sizeof(SiftSkipColDesc),
 					meta = MAXALIGN((ng + 1) * 4 + ng);
-		SiftSkipColDesc *desc = palloc0(nkeys * sizeof(SiftSkipColDesc));
-		StringInfoData body;
+		SiftSkipColDesc *desc = palloc0(Max(nkeys, 1) * sizeof(SiftSkipColDesc));
+		SiftPartBuf body = {0};
 		uint32	   *off = palloc((ng + 1) * sizeof(uint32));
-		uint8	   *flags = palloc(ng);
+		uint8	   *flags = palloc(Max(ng, 1));
+		int			kept = 0;
 
-		initStringInfo(&body);
 		for (int k = 0; k < nkeys; k++)
 		{
-			StringInfoData data;
-			uint32		total = 0;
+			SiftPartBuf data = {0};
+			uint64		total = 0;
 			uint64		g0 = 0;
+			uint64		limit;
+			bool		fit = true;
 
-			initStringInfo(&data);
+			if (at + body.len + meta > cap)
+				break;
+			limit = cap - (at + body.len + meta);
 			off[0] = 0;
-			for (int i = 0; i < n; i++)
+			for (int i = 0; i < n && fit; i++)
 			{
 				const SiftSkipColDesc *d = ps[i].sec != NULL ? find_desc(&ps[i], &keys[k]) : NULL;
 
-				append_entry(rel, &ps[i], d, &data, &total, off + g0 + 1, flags + g0);
+				fit = append_entry(rel, &ps[i], d, &data, &total, off + g0 + 1, flags + g0, limit);
 				g0 += src[i]->hdr.ngranules;
 			}
-			SIFT_INVARIANT((uint64) at + body.len + meta + data.len <= PG_UINT32_MAX, "the skipping indexes of a part fit 32 bit offsets");
-			desc[k] = (SiftSkipColDesc) {.col = keys[k].col,.kind = keys[k].kind,.param = keys[k].param,.meta_off = at + body.len,.data_off = at + body.len + meta};
-			appendBinaryStringInfo(&body, (char *) off, (ng + 1) * 4);
-			appendBinaryStringInfo(&body, (char *) flags, ng);
-			while ((body.len & 7) != 0)
-				appendStringInfoChar(&body, '\0');
-			appendBinaryStringInfo(&body, data.data, data.len);
-			pfree(data.data);
+			if (!fit || at + body.len + meta + data.len > cap)
+			{
+				sift_part_buf_free(&data);
+				continue;
+			}
+			desc[kept++] = (SiftSkipColDesc) {.col = keys[k].col,.kind = keys[k].kind,.param = keys[k].param,.meta_off = (uint32) (at + body.len),.data_off = (uint32) (at + body.len + meta)};
+			sift_part_buf_append(&body, off, (ng + 1) * 4);
+			sift_part_buf_append(&body, flags, ng);
+			sift_part_buf_pad8(&body);
+			sift_part_buf_append(&body, data.data, data.len);
+			sift_part_buf_free(&data);
 		}
-		appendBinaryStringInfo(out, (char *) &h, sizeof(h));
-		appendBinaryStringInfo(out, (char *) desc, nkeys * sizeof(SiftSkipColDesc));
-		appendBinaryStringInfo(out, body.data, body.len);
+		pfree(off);
+		pfree(flags);
+		if (kept == 0)
+		{
+			sift_part_buf_free(&body);
+			pfree(desc);
+			return false;
+		}
+		if (kept < nkeys)
+		{
+			uint32		shift = (uint32) ((nkeys - kept) * sizeof(SiftSkipColDesc));
+
+			for (int i = 0; i < kept; i++)
+			{
+				desc[i].meta_off -= shift;
+				desc[i].data_off -= shift;
+			}
+		}
+		h.nentries = (uint32) kept;
+		sift_part_buf_append(out, &h, sizeof(h));
+		sift_part_buf_append(out, desc, (uint64) kept * sizeof(SiftSkipColDesc));
+		sift_part_buf_append(out, body.data, body.len);
+		sift_part_buf_free(&body);
+		pfree(desc);
 	}
 	return true;
 }

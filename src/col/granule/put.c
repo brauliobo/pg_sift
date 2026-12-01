@@ -114,7 +114,7 @@ sift_granule_assemble_buf(SiftPartBuf *out, const SiftGranuleIn *in, const SiftP
 	bool		nulls = false;
 
 	Assert(start % 8 == 0);
-	sift_part_buf_spaces(out, hdrlen);
+	sift_part_buf_zero(out, hdrlen);
 	for (int c = 0; c < nchunks; c++)
 	{
 		SiftChunkRef ref = refs[c];

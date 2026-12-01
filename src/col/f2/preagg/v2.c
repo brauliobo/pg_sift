@@ -6,12 +6,11 @@
 
 #include "core/host.h"
 
-#include "lib/stringinfo.h"
-
 #include "col/api/leaf.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/v2.h"
 #include "core/hash.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "port/pg_bitutils.h"
 
@@ -68,10 +67,10 @@ struct SiftPreaggBuild
 	uint32		ng;
 	SiftPreaggBudget own;
 	SiftPreaggBudget *budget;
-	StringInfoData cells[SIFT_PREAGG_MAX_CUBES];
+	SiftPartBuf cells[SIFT_PREAGG_MAX_CUBES];
 	uint32	   *first[SIFT_PREAGG_MAX_CUBES];
 	uint32		ncells[SIFT_PREAGG_MAX_CUBES];
-	StringInfoData dist;
+	SiftPartBuf dist;
 	uint32		flags;
 	uint8		cube_flags[SIFT_PREAGG_MAX_CUBES];
 };
@@ -87,13 +86,11 @@ sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBud
 	b->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg v2 granule");
 	b->plan = *plan;
 	b->ng = ngranules;
-	initStringInfo(&b->dist);
 	for (int k = 0; k < plan->ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &plan->cube[k];
 
-		initStringInfo(&b->cells[k]);
-		b->first[k] = palloc0((ngranules + 1) * sizeof(uint32));
+		b->first[k] = palloc0(((Size) ngranules + 1) * sizeof(uint32));
 		b->flags |= (cd->ndims > 1 ? SIFT_PAG_HAS_MULTIKEY : 0) | (cd->ndistinct > 0 ? SIFT_PAG_HAS_DISTINCT : 0);
 		for (int m = 0; m < cd->nmeasures; m++)
 			b->flags |= cd->meas_kind[m] >= SIFT_PMEAS_F4 ? SIFT_PAG_HAS_FLOAT : 0;
@@ -266,7 +263,7 @@ u32_cmp(const void *a, const void *b)
 
 /* The set of distinct values as the bytes it is stored in, appended to the stream of the granule */
 static SiftPreaggDistRef
-put_dist(StringInfo dist, DistAcc *a, const SiftDictEnc *dict)
+put_dist(SiftPartBuf *dist, DistAcc *a, const SiftDictEnc *dict)
 {
 	SiftPreaggDistRef ref = {.off = (uint32) dist->len};
 
@@ -287,12 +284,12 @@ put_dist(StringInfo dist, DistAcc *a, const SiftDictEnc *dict)
 			for (uint32 v = 0; v < dict->n && k < lengthof(codes); v++)
 				if (a->bm[v >> 3] & (1 << (v & 7)))
 					codes[k++] = v;
-			appendBinaryStringInfo(dist, (char *) codes, cnt * sizeof(uint32));
+			sift_part_buf_append(dist, codes, (uint64) cnt * sizeof(uint32));
 			ref.mode = SIFT_PDIST_U32_LIST;
 		}
 		else
 		{
-			appendBinaryStringInfo(dist, (char *) a->bm, bytes);
+			sift_part_buf_append(dist, a->bm, bytes);
 			ref.mode = SIFT_PDIST_DICT_BM;
 		}
 	}
@@ -301,7 +298,7 @@ put_dist(StringInfo dist, DistAcc *a, const SiftDictEnc *dict)
 	else if (a->n > 0)
 	{
 		qsort(a->vals, a->n, sizeof(int64), u32_cmp);
-		appendBinaryStringInfo(dist, (char *) a->vals, a->n * sizeof(int64));
+		sift_part_buf_append(dist, a->vals, (uint64) a->n * sizeof(int64));
 		ref.mode = SIFT_PDIST_I64_LIST;
 	}
 	ref.len = (uint16) (dist->len - ref.off);
@@ -309,7 +306,7 @@ put_dist(StringInfo dist, DistAcc *a, const SiftDictEnc *dict)
 }
 
 static void
-put_group(StringInfo cells, StringInfo dist, const GranCtx *x, Grp *g)
+put_group(SiftPartBuf *cells, SiftPartBuf *dist, const GranCtx *x, Grp *g)
 {
 	const SiftPreaggCubeDesc *cd = x->cd;
 	SiftPreaggGroupHdr gh = {.row_count = g->rows,.dim_null_mask = g->nullmask};
@@ -317,7 +314,7 @@ put_group(StringInfo cells, StringInfo dist, const GranCtx *x, Grp *g)
 	memcpy(gh.keys, g->key, sizeof(gh.keys));
 	for (int d = 0; d < cd->ndistinct; d++)
 		gh.flags |= g->d[d].over ? SIFT_PGRP_DIST_OVERFLOW : 0;
-	appendBinaryStringInfo(cells, (char *) &gh, sizeof(gh));
+	sift_part_buf_append(cells, &gh, sizeof(gh));
 	for (int m = 0; m < cd->nmeasures; m++)
 	{
 		const MeasAcc *a = &g->m[m];
@@ -340,13 +337,13 @@ put_group(StringInfo cells, StringInfo dist, const GranCtx *x, Grp *g)
 			pm.u.i.min_i = a->mn;
 			pm.u.i.max_i = a->mx;
 		}
-		appendBinaryStringInfo(cells, (char *) &pm, sizeof(pm));
+		sift_part_buf_append(cells, &pm, sizeof(pm));
 	}
 	for (int d = 0; d < cd->ndistinct; d++)
 	{
 		const SiftPreaggDistRef ref = put_dist(dist, &g->d[d], x->cols[cd->dist_leaf[d]].kind == SIFT_CELL_STR ? x->dicts[cd->dist_leaf[d]] : NULL);
 
-		appendBinaryStringInfo(cells, (char *) &ref, sizeof(ref));
+		sift_part_buf_append(cells, &ref, sizeof(ref));
 	}
 }
 
@@ -443,7 +440,7 @@ fold_rows(GranCtx *x, const SiftColIn *len, int nrows, bool *full)
 
 /* The cells of the granule in this cube, appended to cells and dist; false when it has more groups than the cube holds or a column it reads is not exact */
 static bool
-cube_granule(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int nrows, const SiftDictEnc *const *dicts, StringInfo cells, StringInfo dist, uint32 *ncells, uint8 *cflags)
+cube_granule(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int nrows, const SiftDictEnc *const *dicts, SiftPartBuf *cells, SiftPartBuf *dist, uint32 *ncells, uint8 *cflags)
 {
 	const SiftColIn *len = (cd->flags & SIFT_PCUBE_ELEMENTS) ? elem_lengths(cd, cols) : NULL;
 	const int	nvals = len != NULL ? (int) (len->eoff[nrows] - len->eoff[0]) : nrows;
@@ -476,22 +473,35 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int
 bool
 sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes)
 {
+	const uint64 off_max = (uint64) sift_limit(preagg_off_max, SIFT_PREAGG_MAX_OFF);
+	const uint64 dir_bytes = MAXALIGN(((uint64) b->ng + 1) * sizeof(uint32));
 	bool		all = true;
 	MemoryContext old = MemoryContextSwitchTo(b->gcx);
 
 	b->budget->data += granule_bytes;
 	for (int k = 0; k < b->plan.ncubes; k++)
 	{
-		StringInfoData cells,
-					dist;
+		SiftPartBuf cells = {0},
+					dist = {0};
 		uint32		ncells = 0;
 		uint8		cflags = 0;
 		const bool	elements = (b->plan.cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
 		bool		ok;
 
-		initStringInfo(&cells);
-		initStringInfo(&dist);
-		ok = cube_granule(&b->plan.cube[k], cols, b->plan.ncols, nrows, dicts, &cells, &dist, &ncells, &cflags) && (((b->plan.exempt >> k) & 1) || sift_preagg_v2_fits(b->budget, elements, cells.len + dist.len));
+		ok = cube_granule(&b->plan.cube[k], cols, b->plan.ncols, nrows, dicts, &cells, &dist, &ncells, &cflags) &&
+			(uint64) b->ncells[k] + ncells <= PG_UINT32_MAX &&
+			b->dist.len + dist.len <= off_max &&
+			(((b->plan.exempt >> k) & 1) || sift_preagg_v2_fits(b->budget, elements, cells.len + dist.len));
+		if (ok)
+		{
+			uint64		dir_off = sizeof(SiftPreaggSecHdr) + (uint64) b->plan.ncubes * sizeof(SiftPreaggCubeDesc);
+
+			for (int j = 0; j < b->plan.ncubes - 1; j++)
+				dir_off += dir_bytes + b->cells[j].len;
+			if (k < b->plan.ncubes - 1)
+				dir_off += cells.len;
+			ok = dir_off <= off_max;
+		}
 		b->first[k][g] = b->ncells[k];
 		if (ok)
 		{
@@ -505,8 +515,10 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 				for (int d = 0; d < cd->ndistinct; d++)
 					((SiftPreaggDistRef *) (cell + sizeof(SiftPreaggGroupHdr) + cd->nmeasures * sizeof(SiftPreaggMeasure)))[d].off += (uint32) b->dist.len;
 			}
-			appendBinaryStringInfo(&b->cells[k], cells.data, cells.len);
-			appendBinaryStringInfo(&b->dist, dist.data, dist.len);
+			MemoryContextSwitchTo(b->cx);
+			sift_part_buf_append(&b->cells[k], cells.data, cells.len);
+			sift_part_buf_append(&b->dist, dist.data, dist.len);
+			MemoryContextSwitchTo(b->gcx);
 			b->ncells[k] += ncells;
 			b->budget->used[elements] += cells.len + dist.len;
 			b->cube_flags[k] |= cflags;
@@ -521,40 +533,40 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 }
 
 static void
-pad8(StringInfo s)
+pad8(SiftPartBuf *s)
 {
-	while (s->len % 8 != 0)
-		appendStringInfoChar(s, '\0');
+	sift_part_buf_pad8(s);
 }
 
 void *
-sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, uint32 flags, uint32 *const *first, const StringInfoData *cells, const StringInfoData *dist, uint64 *len)
+sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, uint32 flags, uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 *len)
 {
-	StringInfoData out;
+	SiftPartBuf out = {0};
 	SiftPreaggSecHdr hdr = {.magic = SIFT_PREAGG_MAGIC,.version = SIFT_PREAGG_VERSION,.ncubes = (uint16) ncubes,.ngranules = ng,.flags = flags};
 	SiftPreaggCubeDesc cd[SIFT_PREAGG_MAX_CUBES];
-	uint64		at = sizeof(hdr) + ncubes * sizeof(SiftPreaggCubeDesc);
+	uint64		at = sizeof(hdr) + (uint64) ncubes * sizeof(SiftPreaggCubeDesc);
 
 	hdr.cubes_off = sizeof(hdr);
 	for (int k = 0; k < ncubes; k++)
 	{
 		cd[k] = cube[k];
+		SIFT_INVARIANT(at <= PG_UINT32_MAX, "preagg granule directory offset fits 32 bits");
 		cd[k].gran_dir_off = (uint32) at;
-		at += MAXALIGN((uint64) (ng + 1) * sizeof(uint32));
+		at += MAXALIGN(((uint64) ng + 1) * sizeof(uint32));
 		cd[k].cells_off = at;
 		at += cells[k].len;
 	}
+	SIFT_INVARIANT(dist->len <= PG_UINT32_MAX, "preagg distinct stream fits 32 bits");
 	hdr.dist_off = dist->len > 0 ? at : 0;
-	initStringInfo(&out);
-	appendBinaryStringInfo(&out, (char *) &hdr, sizeof(hdr));
-	appendBinaryStringInfo(&out, (char *) cd, ncubes * sizeof(SiftPreaggCubeDesc));
+	sift_part_buf_append(&out, &hdr, sizeof(hdr));
+	sift_part_buf_append(&out, cd, (uint64) ncubes * sizeof(SiftPreaggCubeDesc));
 	for (int k = 0; k < ncubes; k++)
 	{
-		appendBinaryStringInfo(&out, (char *) first[k], (ng + 1) * sizeof(uint32));
+		sift_part_buf_append(&out, first[k], ((uint64) ng + 1) * sizeof(uint32));
 		pad8(&out);
-		appendBinaryStringInfo(&out, cells[k].data, cells[k].len);
+		sift_part_buf_append(&out, cells[k].data, cells[k].len);
 	}
-	appendBinaryStringInfo(&out, dist->data, dist->len);
+	sift_part_buf_append(&out, dist->data, dist->len);
 	*len = out.len;
 	return out.data;
 }
@@ -571,6 +583,13 @@ sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len)
 		cube[k].flags |= b->cube_flags[k];
 	}
 	sec = sift_preagg_v2_assemble(b->plan.ncubes, cube, b->ng, b->flags, b->first, b->cells, &b->dist, len);
+	for (int k = 0; k < b->plan.ncubes; k++)
+	{
+		sift_part_buf_free(&b->cells[k]);
+		if (b->first[k] != NULL)
+			pfree(b->first[k]);
+	}
+	sift_part_buf_free(&b->dist);
 	MemoryContextDelete(b->gcx);
 	return sec;
 }

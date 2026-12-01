@@ -387,7 +387,13 @@
 	X(scope_build_mem_min, "SIFT_SCOPE_BUILD_MEM_MIN", "col/f2/cube/meta.h", SIFT_SCOPE_BUILD_MEM_MIN, "bytes", \
 	  "floor of the memory budget for a scope summary build", "larger maintenance_work_mem raises it; smaller values still get this floor", "maintenance_work_mem", 1) \
 	X(scope_pool_inline, "SIFT_SCOPE_POOL_INLINE", "col/f2/cube/int.h", SIFT_SCOPE_POOL_INLINE, "bytes", \
-	  "inline byte cap of a scope build or refresh pool before spilling to a temporary file", "the pool spills to a temporary file", "-", 1)
+	  "inline byte cap of a scope build or refresh pool before spilling to a temporary file", "the pool spills to a temporary file", "-", 1) \
+	X(preagg_off_max, "SIFT_PREAGG_MAX_OFF", "col/f2/preagg/v2.h", SIFT_PREAGG_MAX_OFF, "bytes", \
+	  "granule directory and distinct-value stream offset ceiling in SEC_PREAGG v2", "granules past the ceiling are marked SIFT_GDESC_PREAGG_SKIP and scanned", "-", 1) \
+	X(skip_off_max, "SIFT_SKIP_MAX_OFF", "col/skip/skip.h", SIFT_SKIP_MAX_OFF, "bytes", \
+	  "offset ceiling of SEC_SKIP_INDEX in a part", "excess streams are dropped when building or joining skipping indexes", "-", 1) \
+	X(proj_cube_budget, "-", "col/f2/proj/build.c", MaxAllocSize, "bytes", \
+	  "maintenance memory budget per projection build cube before flushing", "AGG projection parts are flushed and split across parts", "maintenance_work_mem", 1)
 
 typedef enum SiftLimitId
 {

@@ -47,6 +47,7 @@ typedef enum SiftSkipKind
 #define SIFT_SKIP_SATURATED_PCT	85
 #define SIFT_TRIGRAM_MAX_BLOCKS	512
 #define SIFT_TRIGRAM_SATURATE	16384
+#define SIFT_SKIP_MAX_OFF		PG_UINT32_MAX
 
 #define SIFT_SKIP_GRAN_PRESENT	0
 #define SIFT_SKIP_GRAN_EMPTY	1	/* every row of the granule is null in the column: no value can match */
@@ -86,10 +87,10 @@ typedef struct SiftSkipIntBitset64
 } SiftSkipIntBitset64;
 
 /* Writes the section of the rows of a part into out; false when no column has a summary (nothing is written). granule_bytes: the bytes of the granules, which bound the filters */
-extern bool sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictEnc *const *dicts, const SiftColPromo *promos, const SiftAuxBudget *aux, StringInfo out);
+extern bool sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictEnc *const *dicts, const SiftColPromo *promos, const SiftAuxBudget *aux, SiftPartBuf *out);
 
 /* The section of the parts joined as they are (their granules in the order given): the payloads copied, an entry that a part lacks flagged for its granules; false when no part has the section */
-extern bool sift_skip_join(Relation rel, SiftPart *const *src, int n, StringInfo out);
+extern bool sift_skip_join(Relation rel, SiftPart *const *src, int n, const SiftAuxBudget *aux, SiftPartBuf *out);
 
 typedef enum SiftSkipVerdict
 {

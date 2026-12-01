@@ -389,20 +389,29 @@ agg_cost(const SiftAggProjInput *in, const SiftAggProjCand *c, const SiftAggSort
 {
 	const SiftAggProjQuery *q = in->q;
 	SiftAggSortUse pu = sift_agg_sort_use(c->spec, q);
+	const SiftProjLink *end = c->parts->links + c->parts->nlinks;
 	double		cost = 0,
 				base_rows;
 
 	*served = 0;
 	for (int i = 0; i < in->nbase; i++)
 	{
-		const SiftPartDesc *pp = c->serve[i].serve == SPS_BASE ? NULL : proj_part(c->parts, c->serve[i].proj_gen);
-		Stream		s = {.col_frac = 1.0,.prune = pu.prefix_sel,.order_ok = true,.width = q->ngroup + q->nagg};
+		const SiftProjLink *l;
 
-		if (pp == NULL)
+		if (c->serve[i].serve == SPS_BASE)
 			continue;
-		s.rows = (double) pp->nrows;
-		s.bytes = (double) pp->nbytes;
-		cost += stream_cost(in, &s) + in->cost.cpu_operator * s.rows * s.prune * q->ngroup;
+		l = sift_proj_link_of(c->parts, in->base[i].part_gen);
+		for (; l != NULL && l < end && l->src_gen == in->base[i].part_gen; l++)
+		{
+			const SiftPartDesc *pp = proj_part(c->parts, l->proj_gen);
+			Stream		s = {.col_frac = 1.0,.prune = pu.prefix_sel,.order_ok = true,.width = q->ngroup + q->nagg};
+
+			if (pp == NULL)
+				continue;
+			s.rows = (double) pp->nrows;
+			s.bytes = (double) pp->nbytes;
+			cost += stream_cost(in, &s) + in->cost.cpu_operator * s.rows * s.prune * q->ngroup;
+		}
 		if (c->serve[i].serve == SPS_OVERLAY)
 			cost += in->cost.random_page * Min((double) in->base[i].ndead, (double) in->base[i].nbytes / BLCKSZ + 1) + in->cost.cpu_tuple * (double) in->base[i].ndead;
 		(*served)++;

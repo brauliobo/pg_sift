@@ -78,9 +78,9 @@ sift_proj_distinct_ok(const SiftProjDistinct *d)
 void
 sift_proj_distinct_finish(SiftProjDistinct *d, SiftProjCube *cube)
 {
-	int			n = sift_proj_cube_ngroups(d->cube);
+	uint64		n = sift_proj_cube_ngroups(d->cube);
 
-	for (int i = 0; i < n; i++)
+	for (uint64 i = 0; i < n; i++)
 	{
 		const SiftProjGroup *g = sift_proj_cube_group(d->cube, i);
 

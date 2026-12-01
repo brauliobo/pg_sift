@@ -77,12 +77,14 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  pre_census_units     | -                               |                  16 | t         | t
  preagg_dims          | SIFT_PREAGG_MAX_DIMS            |                   4 | t         | f
  preagg_meas          | SIFT_PREAGG_MAX_MEAS            |                   8 | t         | f
+ preagg_off_max       | SIFT_PREAGG_MAX_OFF             |          4294967295 | t         | t
  preagg_rleaves       | SIFT_PREAGG_MAX_RLEAVES         |                  16 | t         | f
  prefetch_blocks      | SIFT_PREFETCH_MAX_BLKS          |                 512 | t         | f
  prefix_index         | SIFT_MAX_PREFIX_INDEX           |                  15 | t         | f
  presence_pct         | SIFT_CSET_PRES_PCT              |                   3 | t         | f
  progress_slots       | PROGRESS_SLOTS                  |                  64 | t         | f
  proj_cols            | SIFT_PROJ_MAX_COLS              |                  32 | t         | f
+ proj_cube_budget     | -                               |          1073741823 | t         | t
  quarantine_entries   | QUAR_ENTRIES                    |                1024 | t         | t
  query_bytes          | SIFT_QUERY_MAX_BYTES            |              262144 | t         | t
  query_depth          | SIFT_MAX_DEPTH                  |                1024 | t         | f
@@ -115,6 +117,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  shred_spec_bytes     | SIFT_SHRED_MAX_SPEC_BYTES       |               65536 | t         | f
  shred_steps          | SIFT_SHRED_MAX_STEPS            |                  16 | t         | f
  shred_text           | SIFT_SHRED_MAX_TEXT             |             1048576 | t         | f
+ skip_off_max         | SIFT_SKIP_MAX_OFF               |          4294967295 | t         | t
  skip_pending         | GORD_PEND_MAX                   |             1048576 | t         | t
  star_join_parts      | STAR_MAX_PARTS                  |               65536 | t         | f
  stream_aggs          | SIFT_AGG_STREAM_MAX_AGGS        |                  16 | t         | f
@@ -146,7 +149,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset          | SIFT_WINX_MAX_OFFSET            |                4096 | t         | f
  write_buffer_kb      | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | f
  zstd_dict_bytes      | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | f
-(142 rows)
+(145 rows)
 
 -- a hooked limit is lowered for the session and comes back with RESET
 SET sift.test_limits = 'query_bytes=64, phrase_terms=3';

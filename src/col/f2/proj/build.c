@@ -25,6 +25,7 @@
 #include "core/crash_point.h"
 #include "core/compat.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/limits.h"
 #include "core/maint/pace.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
@@ -81,15 +82,51 @@ sift_proj_columns_of_store(Relation rel, const SiftF2Store *store)
 	return (SiftProjColumns) {store->ncols, col};
 }
 
+/* The projection parts a refresh built for one projection, and the parts of the projection they replace (candidates: a replaced part goes only when the part that replaces it is committed) */
+typedef struct Built
+{
+	uint64	   *cand_proj;
+	uint64	   *cand_src;
+	int			ncand;
+	uint64	   *drop_proj;
+	uint64	   *drop_src;
+	int			ndrop;
+	SiftPartDesc *parts;
+	SiftProjLink *links;
+	int			n;
+	int			cap;
+	uint16		proj_id;
+} Built;
+
+static void
+built_add(Built *b, SiftPartDesc part, SiftProjLink link)
+{
+	if (b->n == b->cap)
+	{
+		b->cap = Min(Max(b->cap * 2, 16), (int) (MaxAllocSize / sizeof(SiftPartDesc)));
+		/* check-memory: allow the projection parts of one partition refresh */
+		b->parts = b->parts != NULL ? repalloc(b->parts, b->cap * sizeof(SiftPartDesc)) : palloc(b->cap * sizeof(SiftPartDesc));
+		/* check-memory: allow the projection links of one partition refresh */
+		b->links = b->links != NULL ? repalloc(b->links, b->cap * sizeof(SiftProjLink)) : palloc(b->cap * sizeof(SiftProjLink));
+	}
+	b->parts[b->n] = part;
+	b->links[b->n++] = link;
+}
+
 typedef struct BuildRows
 {
+	Relation	rel;
+	const SiftManifestProjRef *ref;
 	const SiftProjSpec *spec;
+	const SiftProjColumns *cols;
 	const SiftProjPartSpec *pps;
+	const SiftPartDesc *base;
 	SiftProjCube *cube;
 	MemoryContext cube_cx;		/* what the cube holds: it is made and fed in it, so that its size is the size of the context */
 	SiftRowBuf *out;
 	SiftCell   *cells;
 	const SiftProjPred *where;
+	Built	   *built;
 	int			ncols;
 	uint64		budget;
 	uint32		added;
@@ -106,20 +143,77 @@ add_out_row(BuildRows *b, uint64 tid, const SiftCell *cells)
 	sift_rowbuf_add(b->out, tid, FrozenTransactionId, 0, 0, key, cells, NULL);
 }
 
+static void
+flush_out_part(BuildRows *b)
+{
+	MemoryContext write_cx;
+	MemoryContext old;
+	SiftColIn  *in;
+	uint64		gen;
+	SiftRows	rowset;
+	SiftCompressTier tier;
+	SiftPartDesc part;
+	SiftProjLink link;
+
+	if (b->out->n == 0)
+		return;
+	write_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift projection write");
+	old = MemoryContextSwitchTo(write_cx);
+	in = palloc(b->pps->nlay * sizeof(SiftColIn));
+	gen = sift_manifest_new_gen(b->rel, 1);
+	sift_rowbuf_sort(b->out, &b->pps->spec);
+	/* STOR[STOR-COL-03]: the projection part inherits the base part level and tier (cold base: cold codecs) */
+	tier = b->base->level >= SIFT_MAX_PART_LEVEL ? SIFT_TIER_COLD_L2 : SIFT_TIER_WARM_L1;
+	(void) sift_rowbuf_cluster(b->out, &b->pps->spec, tier);
+	rowset = sift_rowbuf_rows(b->out, in, &b->pps->spec);
+	rowset.bulk_tail = true;
+	part = sift_part_write_rows(b->rel, SIFT_PROJ_PART_ID, gen, Max(b->base->level, 1), tier, &rowset);
+	link = sift_proj_link_make(b->ref, b->spec, b->base, gen, b->where_exc);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(write_cx);
+	built_add(b->built, part, link);
+	sift_rowbuf_free(b->out);
+	b->out = sift_rowbuf_new(&b->pps->spec);
+	sift_mem_release_os(b->budget);
+}
+
 static bool
-add_cube_rows(void *arg, const SiftCell *rows, int first, int n, int ncols)
+add_cube_rows(void *arg, const SiftCell *rows, uint64 first, int n, int ncols)
 {
 	BuildRows   *b = arg;
 
-	for (int g = 0; g < n && b->out->mem_bytes <= b->budget; g++)
-		add_out_row(b, (uint64) first + g + 1, rows + (Size) g * ncols);
-	return b->out->mem_bytes <= b->budget;
+	for (int g = 0; g < n; g++)
+	{
+		if (b->out->n > 0 && b->out->mem_bytes >= b->budget)
+			flush_out_part(b);
+		add_out_row(b, first + (uint64) g + 1, rows + (Size) g * ncols);
+	}
+	return true;
 }
 
 static bool
 cube_over(const BuildRows *b)
 {
 	return MemoryContextMemAllocated(b->cube_cx, true) > b->budget;
+}
+
+static void
+flush_cube(BuildRows *b)
+{
+	MemoryContext old;
+
+	if (sift_proj_cube_size(b->cube) > 0)
+	{
+		(void) sift_proj_cube_rows(b->cube, add_cube_rows, b);
+		flush_out_part(b);
+	}
+	MemoryContextReset(b->cube_cx);
+	old = MemoryContextSwitchTo(b->cube_cx);
+	b->cube = sift_proj_cube_new(b->spec, b->cols);
+	MemoryContextSwitchTo(old);
+	b->added = 0;
+	b->over = false;
+	sift_mem_release_os(b->budget);
 }
 
 /* A key, a measure or a column of a FILTER of the row holds a value the cells cannot (a numeric NaN): the projection cannot sort, group or sum it */
@@ -158,7 +252,8 @@ build_row(BuildRows *b, const SiftRowBuf *rows, int r)
 
 		(void) sift_proj_cube_add(b->cube, b->cells, 1);
 		MemoryContextSwitchTo(old);
-		b->over = (++b->added & 255) == 0 && cube_over(b);
+		if ((++b->added & 255) == 0 && cube_over(b))
+			flush_cube(b);
 	}
 	else
 	{
@@ -180,23 +275,19 @@ has_schema_of_store(Relation rel, const SiftF2Store *store, const SiftPartDesc *
 }
 
 /*
- * The projection part of one base part, written and its link made, in the memory context the caller resets after it. false when the base part has no row left to project, or when what the
- * projection holds before it is written passes the budget: no projection part is made then, the base part keeps none and a read takes its rows from the base part, until a compaction cuts it
- * to a size the budget holds. The projection of a base part is one part, so that it is not cut.
+ * The projection part(s) of one base part, written and their links made, in the memory context the caller resets after it. An AGG projection flushes and splits into parts when its cube
+ * reaches the budget; a SORT projection returns false when it passes the budget (until a compaction cuts the base part).
  */
-static bool
+static void
 write_part(Relation rel, const SiftF2Store *store, const SiftManifestProjRef *ref, const SiftProjSpec *spec, const SiftProjColumns *cols, const SiftProjPartSpec *pps,
-		   const SiftPartDesc *base, uint32 base_part_id, uint64 budget, SiftPartDesc *out, SiftProjLink *link)
+		   const SiftPartDesc *base, uint32 base_part_id, uint64 budget, Built *built)
 {
-	BuildRows	b = {.spec = spec,.pps = pps,.cube_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift projection cube"),.out = sift_rowbuf_new(&pps->spec),
-		.cells = palloc(Max(store->ncols, 1) * sizeof(SiftCell)),.ncols = store->ncols,.budget = budget};
-	SiftColIn  *in = palloc(pps->nlay * sizeof(SiftColIn));
+	BuildRows	b = {.rel = rel,.ref = ref,.spec = spec,.cols = cols,.pps = pps,.base = base,.cube_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift projection cube"),
+		.out = sift_rowbuf_new(&pps->spec),.cells = palloc(Max(store->ncols, 1) * sizeof(SiftCell)),.built = built,.ncols = store->ncols,.budget = budget};
 	SiftProjCursor *cur = sift_proj_cursor_open(rel, base, base_part_id, &store->spec, false);
 	const SiftRowBuf *rows;
 	int			r;
-	uint64		gen;
-	SiftRows	rowset;
-	SiftCompressTier tier;
+	int			start_n = built->n;
 
 	b.where = sift_proj_compile_preds(CurrentMemoryContext, spec->where, spec->nwhere);
 	if (spec->kind == SIFT_PROJ_AGG)
@@ -209,38 +300,17 @@ write_part(Relation rel, const SiftF2Store *store, const SiftManifestProjRef *re
 	while (!b.over && sift_proj_cursor_next(cur, &rows, &r))
 		build_row(&b, rows, r);
 	sift_proj_cursor_close(cur);
-	if (b.over)
-		return false;
-	if (b.cube != NULL && !sift_proj_cube_rows(b.cube, add_cube_rows, &b))
-		return false;
-	if (b.out->n == 0)
-		return false;
-	gen = sift_manifest_new_gen(rel, 1);
-	sift_rowbuf_sort(b.out, &pps->spec);
-	/* STOR[STOR-COL-03]: the projection part inherits the base part level and tier (cold base: cold codecs) */
-	tier = base->level >= SIFT_MAX_PART_LEVEL ? SIFT_TIER_COLD_L2 : SIFT_TIER_WARM_L1;
-	(void) sift_rowbuf_cluster(b.out, &pps->spec, tier);
-	rowset = sift_rowbuf_rows(b.out, in, &pps->spec);
-	rowset.bulk_tail = true;
-	*out = sift_part_write_rows(rel, SIFT_PROJ_PART_ID, gen, Max(base->level, 1), tier, &rowset);
-	*link = sift_proj_link_make(ref, spec, base, gen, b.where_exc);
-	return true;
+	if (b.cube != NULL)
+	{
+		if (sift_proj_cube_size(b.cube) > 0)
+			flush_cube(&b);
+		if (b.where_exc)
+			for (int i = start_n; i < built->n; i++)
+				built->links[i].flags |= SIFT_PROJLINK_HAS_WHERE_EXC;
+	}
+	else if (!b.over && b.out->n > 0)
+		flush_out_part(&b);
 }
-
-/* The projection parts a refresh built for one projection, and the parts of the projection they replace (candidates: a replaced part goes only when the part that replaces it is committed) */
-typedef struct Built
-{
-	uint64	   *cand_proj;
-	uint64	   *cand_src;
-	int			ncand;
-	uint64	   *drop_proj;
-	uint64	   *drop_src;
-	int			ndrop;
-	SiftPartDesc *parts;
-	SiftProjLink *links;
-	int			n;
-	uint16		proj_id;
-} Built;
 
 static void
 refresh_projection(Relation rel, const SiftF2Store *store, const SiftProjColumns *cols, const SiftManifestProjRef *ref, const SiftProjSpec *spec, const SiftPartDesc *base, int nbase,
@@ -253,24 +323,23 @@ refresh_projection(Relation rel, const SiftF2Store *store, const SiftProjColumns
 	SiftPartGenIndex by_gen;
 
 	sift_proj_part_spec(store, spec, cols, pps);
-	out->parts = palloc(Max(plan.nbuild, 1) * sizeof(SiftPartDesc));
-	out->links = palloc(Max(plan.nbuild, 1) * sizeof(SiftProjLink));
+	out->cap = Max(plan.nbuild, 1);
+	out->parts = palloc(out->cap * sizeof(SiftPartDesc));
+	out->links = palloc(out->cap * sizeof(SiftProjLink));
 	out->proj_id = ref->proj_id;
 	sift_part_gen_idx_init(&by_gen, base, nbase);
 	for (int i = 0; i < plan.nbuild; i++)
 	{
 		MemoryContext old = MemoryContextSwitchTo(part_cx);
 		const SiftPartDesc *base_part = sift_part_gen_idx_find(&by_gen, plan.build_gens[i]);
-		bool		made;
 
 		sift_vacuum_delay_point();
 		sift_f2_pace_pay();
-		made = has_schema_of_store(rel, store, base_part, (uint32) base_part_id) &&
-			write_part(rel, store, ref, spec, cols, pps, base_part, (uint32) base_part_id, budget, &out->parts[out->n], &out->links[out->n]);
+		if (has_schema_of_store(rel, store, base_part, (uint32) base_part_id))
+			write_part(rel, store, ref, spec, cols, pps, base_part, (uint32) base_part_id, budget, out);
 
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(part_cx);
-		out->n += made;
 	}
 	MemoryContextDelete(part_cx);
 	sift_part_gen_idx_free(&by_gen);
@@ -376,7 +445,7 @@ def_of(const SiftProjDef *defs, int ndefs, const SiftManifestProjRef *ref)
 static int
 refresh_partition(Relation rel, const SiftF2Store *store, const SiftProjColumns *cols, const SiftProjDef *defs, int ndefs, const SiftPartitionEntry *entry)
 {
-	uint64		budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
+	uint64		budget = (uint64) sift_limit_or(proj_cube_budget, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2));
 	SiftManifestRead mr = sift_manifest_read_range(rel, entry->key_lo, entry->key_hi);
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	SiftManifestProjRef *refs;
