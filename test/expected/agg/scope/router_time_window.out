@@ -23,9 +23,10 @@ WITH (key_order = 'item_id, ts', paths = 'meta.* float8',
 	scope = 'grp_id: item_id -> grp(item_id, grp_id) using grp_active');
 VACUUM (FREEZE, ANALYZE) fact;
 ANALYZE grp;
-CREATE FUNCTION pg_temp.measure(window_qual text, OUT same boolean, OUT kept bigint, OUT buffers bigint, OUT strides bigint)
+CREATE FUNCTION pg_temp.measure(window_qual text, OUT same boolean, OUT kept bigint, OUT scanned bigint, OUT strides bigint)
 LANGUAGE plpgsql AS $$
 DECLARE
+	counters bigint[];
 	query text := 'SELECT count(*), avg((f.meta -> ''score'')::float8) FROM fact f
 		JOIN grp g ON f.item_id = g.item_id
 		WHERE g.grp_id = 1 AND g.deleted_at IS NULL AND f.deleted_at IS NULL' || window_qual;
@@ -34,11 +35,11 @@ DECLARE
 	plain record;
 BEGIN
 	PERFORM sift._test_f2_scan_counters(true);
-	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON, TIMING OFF, SUMMARY OFF) ' || query INTO plan;
-	strides := (sift._test_f2_scan_counters(true))[13];
-	SELECT (node ->> 'Scope Granules Kept')::bigint,
-		(node ->> 'Shared Hit Blocks')::bigint + (node ->> 'Shared Read Blocks')::bigint
-	INTO kept, buffers
+	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS OFF, FORMAT JSON, TIMING OFF, SUMMARY OFF) ' || query INTO plan;
+	counters := sift._test_f2_scan_counters(true);
+	scanned := counters[4];
+	strides := counters[13];
+	SELECT (node ->> 'Scope Granules Kept')::bigint INTO kept
 	FROM jsonb_path_query(plan, 'lax $.** ? (@."Custom Plan Provider" == "Sift Scope Scan")') node
 	LIMIT 1;
 	EXECUTE query INTO fast;
@@ -54,10 +55,10 @@ WITH
 	open_ended AS MATERIALIZED (SELECT * FROM pg_temp.measure(' AND f.ts >= date ''2025-12-01'''))
 SELECT all_time.same AS all_time_parity, bounded.same AS bounded_parity, open_ended.same AS open_ended_parity,
 	coalesce(bounded.kept * 4 < all_time.kept, false) AS bounded_granule_pass,
-	coalesce(bounded.buffers * 100 < all_time.buffers * 35, false) AS bounded_buffer_pass,
+	coalesce(bounded.scanned * 4 < all_time.scanned, false) AS bounded_scan_pass,
 	coalesce(open_ended.kept * 4 < all_time.kept, false) AS open_ended_granule_pass
 FROM all_time, bounded, open_ended;
-all_time_parity|bounded_parity|open_ended_parity|bounded_granule_pass|bounded_buffer_pass|open_ended_granule_pass
+all_time_parity|bounded_parity|open_ended_parity|bounded_granule_pass|bounded_scan_pass|open_ended_granule_pass
 t|t|t|t|t|t
 (1 row)
 SELECT same AS stride_parity, coalesce(kept > 0 AND strides > 0, false) AS stride_pass

@@ -819,18 +819,20 @@ scan_price(ScopePlan *p, RelOptInfo *input_rel, double groups, Path *path, const
 
 	const double parts = sift_agg_index_parts(p->index);
 	const double kept = scan_kept(p, input_rel);
-	const Cost part_io = SIFT_SCOPE_PART_META_PAGES * random_page_cost * sift_agg_cold_share(p->index->pages);
+	const Cost part_cpu = SIFT_OPEN_PART_OPS * cpu_operator_cost;
+	const Cost part_cost = part_cpu + SIFT_SCOPE_PART_META_PAGES * random_page_cost * sift_agg_cold_share(p->index->pages);
 	const Cost join = sift_agg_read_cost(input_rel->cheapest_total_path) + fallback->total_cost - input_rel->cheapest_total_path->total_cost;
 
 	sift_agg_scan_price(p->root, p->fact, p->index, 0, &open, &scan);
 	scan += cpu_operator_cost * p->fact->rows - open;
+	open -= parts * part_cpu;
 	if (p->spec.key_array && IsA(p->key_expr, Param) && ((const Param *) p->key_expr)->paramkind == PARAM_EXEC)
 		open += SIFT_OPEN_PART_OPS * cpu_operator_cost;
-	path->startup_cost = open + Max(parts * kept, 1.0) * part_io;
+	path->startup_cost = open + Max(parts * kept, 1.0) * part_cost;
 	path->total_cost = path->startup_cost + kept * scan + cpu_tuple_cost * groups;
 	*prices = list_make5(makeFloat(psprintf("%.17g", open)), makeFloat(psprintf("%.17g", scan)), makeFloat(psprintf("%.17g", cpu_tuple_cost * groups)),
 						 makeFloat(psprintf("%.17g", clamp_row_est(p->pairs->rows))), makeFloat(psprintf("%.17g", join)));
-	*prices = lappend(lappend(*prices, makeFloat(psprintf("%.17g", parts))), makeFloat(psprintf("%.17g", part_io)));
+	*prices = lappend(lappend(*prices, makeFloat(psprintf("%.17g", parts))), makeFloat(psprintf("%.17g", part_cost)));
 	*prices = lappend(*prices, makeInteger(p->root->glob->parallelModeOK && p->fact->consider_parallel));
 }
 

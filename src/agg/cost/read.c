@@ -66,6 +66,14 @@ under_wrappers(const Path *p)
 			return p;
 }
 
+static const IndexPath *
+btree_scan_of(const Path *p)
+{
+	if (IsA(p, BitmapHeapPath))
+		p = ((const BitmapHeapPath *) p)->bitmapqual;
+	return IsA(p, IndexPath) && ((const IndexPath *) p)->indexinfo->relam == BTREE_AM_OID ? (const IndexPath *) p : NULL;
+}
+
 /* an index scan keyed by a parameter: of a parameterized path, or of the plan of a sub-select run for each outer row with the outer columns as parameters */
 static bool
 param_keyed(const Path *scan)
@@ -88,7 +96,7 @@ probe_of(const Path *inner)
 {
 	const Path *scan = under_wrappers(inner);
 
-	return inner->param_info != NULL && (IsA(scan, IndexPath) || IsA(scan, BitmapHeapPath)) && param_keyed(scan) ? scan : NULL;
+	return inner->param_info != NULL && btree_scan_of(scan) != NULL && param_keyed(scan) ? scan : NULL;
 }
 
 Cost
@@ -128,22 +136,13 @@ in_list_keys(const IndexPath *ip)
 	return keys;
 }
 
-/* the btree scan a plan reads a relation with for the keys of IN lists: an index scan, or the one of a bitmap scan; NULL for none */
-static const IndexPath *
-keyed_scan_of(const Path *p)
-{
-	if (IsA(p, BitmapHeapPath))
-		p = ((const BitmapHeapPath *) p)->bitmapqual;
-	return IsA(p, IndexPath) && ((const IndexPath *) p)->indexinfo->relam == BTREE_AM_OID && in_list_keys((const IndexPath *) p) > 1 ? (const IndexPath *) p : NULL;
-}
-
 /* the price of a dimension read with child (sift_agg_dim_cost); keyed: a btree read for the keys of IN lists as the cache holds its pages too (sift_agg_read_cost) */
 static Cost
 dim_price(const Path *child, bool keyed)
 {
 	const RelOptInfo *rel = child->parent;
 	const Path *sub = passed_on(child);
-	const IndexPath *ip = keyed && child->param_info == NULL ? keyed_scan_of(child) : NULL;
+	const IndexPath *ip = keyed && child->param_info == NULL ? btree_scan_of(child) : NULL;
 	Cost		spc_seq;
 
 	if (sub != NULL)
@@ -159,7 +158,7 @@ dim_price(const Path *child, bool keyed)
 			return dim_price(outer, keyed) + outer->rows * run + child->rows * cpu_tuple_cost;
 		return dim_price(outer, keyed) + dim_price(inner, keyed) + child->total_cost - outer->total_cost - inner->total_cost;
 	}
-	if (ip != NULL)
+	if (ip != NULL && in_list_keys(ip) > 1)
 		return cached_index_cost(child, child->rows, Min(in_list_keys(ip), Max((double) ip->indexinfo->pages, 1.0)));
 	if (child->pathtype != T_SeqScan)
 		return child->total_cost;
