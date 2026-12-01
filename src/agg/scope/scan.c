@@ -187,7 +187,6 @@ key_members(ScopeScanState *st, ScopeScanSource *src, EState *estate, const Datu
 	if (nkeys == 0)
 		return;
 	src->ops->scope->key_members(src->heap, src->rel, src->spec->ord, estate->es_snapshot, st->key_type, keys, nkeys, att->atttypid, src->keys, src->nkeys, st->gcx, m, &src->router);
-	sift_budget_check((Size) m->n * (sizeof(Datum) + sizeof(uint32) + 4 * sizeof(SiftScopeMemberWeight)), work_mem, "the members of the scope keys", "work_mem", NULL);
 	for (uint32 i = 0; i < m->n; i++)
 		src->pairs += m->nkeys[i];
 	st->members += src->pairs;
@@ -275,6 +274,20 @@ source_price(const ScopeScanSource *source)
 	return source->open + share * source->body + parts * source->part_cost + source->out;
 }
 
+static uint32
+weight_capacity(const ScopeScanSource *source)
+{
+	const uint32 n = source->members.n;
+
+	return n > 0 && (source->spec->is_table || (!source->spec->once && source->pairs > n)) ? pg_nextpower2_32(2 * n) : 0;
+}
+
+static Size
+member_bytes(const ScopeScanSource *source)
+{
+	return (Size) source->members.n * (sizeof(Datum) + sizeof(uint32)) + (Size) weight_capacity(source) * sizeof(SiftScopeMemberWeight);
+}
+
 static void
 scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 {
@@ -283,11 +296,10 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 
 	SiftScopeWeights weights = {.col = {.attno = source->spec->member_col,.typid = att->atttypid},.byval = att->attbyval};
 	SiftAggSpec *spec = source->scan_spec;
+	const uint32 cap = weight_capacity(source);
 
-	if (source->spec->is_table || (!source->spec->once && source->pairs > m->n))
+	if (cap > 0)
 	{
-		uint32		cap = pg_nextpower2_32(Max(2 * m->n, 2));
-
 		if (!att->attbyval)
 		{
 			TypeCacheEntry *type = lookup_type_cache(att->atttypid, TYPECACHE_CMP_PROC_FINFO | TYPECACHE_HASH_PROC_FINFO);
@@ -326,6 +338,7 @@ scan_run(ScopeScanState *st, EState *estate)
 	int			n;
 	Cost		cost = 0;
 	int64		pairs = 0;
+	Size		bytes = 0;
 
 	st->started = true;
 	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg scope groups");
@@ -343,10 +356,13 @@ scan_run(ScopeScanState *st, EState *estate)
 		else if (src->nrt > 0)
 			ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
 		key_members(st, src, estate, scope_keys, n);
+		bytes += member_bytes(src);
 		cost += source_price(src);
 		pairs = Max(pairs, src->pairs);
 	}
-	if (cost > st->join * Max(pairs / st->pairs, 1.0))
+	if (bytes > (Size) work_mem * 1024)
+		st->fallback = "the members of the scope keys exceed work_mem";
+	else if (cost > st->join * Max(pairs / st->pairs, 1.0))
 		st->fallback = psprintf("join is cheaper for %d key%s", n, n == 1 ? "" : "s");
 	else
 		for (int i = 0; i < st->nsources; i++)

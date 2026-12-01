@@ -16,6 +16,7 @@
 typedef struct SiftAggCostIn
 {
 	Cost		open;
+	Cost		qual_row;
 	double		tuples;			/* the rows of the relation */
 	double		rows;			/* the rows that pass its quals */
 	double		pages;			/* of the relation */

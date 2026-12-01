@@ -249,11 +249,17 @@ row_free(SiftGTopK *t, TopRow *r)
 	pfree(r->isnull);
 }
 
+Size
+sift_gtopk_row_bytes(int ncols, Size copied)
+{
+	return sizeof(TopRow) + ncols * (sizeof(Datum) + sizeof(bool)) + (copied > 0 ? slot_cap(copied) : 0);
+}
+
 /* the bytes a row of the ties takes beside its copies: they count against work_mem as the copies do */
 static Size
 tie_bytes(const SiftGTopK *t)
 {
-	return sizeof(TopRow) + t->desc->natts * (sizeof(Datum) + sizeof(bool));
+	return sift_gtopk_row_bytes(t->desc->natts, 0);
 }
 
 static void

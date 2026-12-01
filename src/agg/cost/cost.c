@@ -197,6 +197,7 @@ sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total)
 		.f_join = 1.0,
 		.r_bw_cpu = SIFT_COST_R_BW_CPU,
 		.f_cold = sift_agg_cold_share(in->pages),
+		.qual_row = in->qual_row,
 	};
 
 	sift_agg_estimate_cost(&costs, Min(Max(in->rows, 1.0) / decoded, 1.0), false, false, in->open + rows_kept * SIFT_TABLE_VET_OPS * cpu_operator_cost, 0,

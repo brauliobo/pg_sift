@@ -281,41 +281,52 @@ edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 	Relation	ix = index_open(sift_scope_relation_index(p->heap, p->rel, p->sc->spec, &prel, &a, &b), AccessShareLock);
 	Form_pg_attribute ma = TupleDescAttr(prel->rd_att, a - 1);
 	Form_pg_attribute ka = TupleDescAttr(prel->rd_att, b - 1);
-	const bool	by_member = index_position(ix, a) == 1;
-	Form_pg_attribute lead = by_member ? ma : ka;
+	const int	member_pos = index_position(ix, a);
+	const int	key_pos = index_position(ix, b);
+	const bool	by_member = member_pos == 1;
 	SiftKeyMap *mm = sift_f2s_mem_map(p->sc->mem);
-	SiftKeyMap *lead_map = by_member ? mm : p->km;
-	const int64 *values = by_member ? p->pair_changed : p->fkeys;
-	const uint32 count = by_member ? p->npair_changed : p->nfkeys;
 	TupleTableSlot *slot = table_slot_create(prel, NULL);
-	IndexScanDesc scan = sift_index_beginscan(prel, ix, p->snap, 1);
+	IndexScanDesc scan = sift_index_beginscan(prel, ix, p->snap, by_member ? 1 : 2);
 	SiftScopeMemberKey *now = NULL;
 	uint32		n = 0, cap = 0;
-	ScanKeyData sk;
+	ScanKeyData sk[2];
+	ScanKey		member_sk = &sk[!by_member];
+	ScanKey		key_sk = &sk[by_member];
 
-	sift_scope_key_eq_init(&sk, 1, lead->atttypid, lead->attcollation, 0);
-	for (uint32 i = 0; i < count; i++)
+	sift_scope_key_eq_init(member_sk, member_pos, ma->atttypid, ma->attcollation, 0);
+	sift_scope_key_eq_init(key_sk, key_pos, ka->atttypid, ka->attcollation, 0);
+	for (uint32 i = 0; i < p->npair_changed; i++)
 	{
-		sk.sk_argument = sift_scope_key_datum(lead->atttypid, lead_map, values[i]);
-		index_rescan(scan, &sk, 1, NULL, 0);
-		while (index_getnext_slot(scan, ForwardScanDirection, slot))
+		const int64	member = p->pair_changed[i];
+
+		CHECK_FOR_INTERRUPTS();
+		member_sk->sk_argument = sift_scope_key_datum(ma->atttypid, mm, member);
+		if (by_member)
 		{
-			bool		null_member, null_key;
-			Datum		member = slot_getattr(slot, a, &null_member);
-			Datum		key = slot_getattr(slot, b, &null_key);
-
-			CHECK_FOR_INTERRUPTS();
-			if (!null_member && !null_key)
+			index_rescan(scan, sk, 1, NULL, 0);
+			while (index_getnext_slot(scan, ForwardScanDirection, slot))
 			{
-				int64		m = sift_scope_key_code(ma->atttypid, mm, member);
-				int64		k = sift_scope_key_code(ka->atttypid, p->km, key);
+				bool		isnull;
+				const Datum d = slot_getattr(slot, b, &isnull);
+				const int64 key = isnull ? 0 : sift_scope_key_code(ka->atttypid, p->km, d);
 
-				if (key_asked(p->pair_changed, p->npair_changed, m) && key_asked(p->fkeys, p->nfkeys, k))
-					now_add(&now, &n, &cap, m, k);
+				CHECK_FOR_INTERRUPTS();
+				if (!isnull && key_asked(p->fkeys, p->nfkeys, key))
+					now_add(&now, &n, &cap, member, key);
 			}
 		}
-		if (!lead->attbyval)
-			pfree(DatumGetPointer(sk.sk_argument));
+		else
+			for (uint32 k = 0; k < p->nfkeys; k++)
+			{
+				key_sk->sk_argument = sift_scope_key_datum(ka->atttypid, p->km, p->fkeys[k]);
+				index_rescan(scan, sk, 2, NULL, 0);
+				if (index_getnext_slot(scan, ForwardScanDirection, slot))
+					now_add(&now, &n, &cap, member, p->fkeys[k]);
+				if (!ka->attbyval)
+					pfree(DatumGetPointer(key_sk->sk_argument));
+			}
+		if (!ma->attbyval)
+			pfree(DatumGetPointer(member_sk->sk_argument));
 	}
 	ExecDropSingleTupleTableSlot(slot);
 	index_endscan(scan);
