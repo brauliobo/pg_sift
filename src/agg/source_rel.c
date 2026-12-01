@@ -123,6 +123,8 @@ sift_agg_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const Si
 	.row_frac = sift_agg_rel_row_frac(relid),.ncols_read = sift_agg_spec_ncols_read(spec)};
 
 	in.open = sift_agg_open_cost(root, rel, spec, relid, true);
+	if (spec->ext != NULL && spec->ext->ndims > 0)
+		in.qual_row = sift_agg_in_lists_cost(NULL, rel->baserestrictinfo);
 	sift_agg_scan_cost(&in, startup, total);
 }
 

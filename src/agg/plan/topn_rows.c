@@ -21,6 +21,7 @@
 
 #include "agg/star/cost.h"
 #include "agg/plan/int.h"
+#include "agg/group/topk.h"
 #include "agg/engine.h"
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
@@ -33,6 +34,7 @@
 #include "agg/topn/topn.h"
 #include "agg/settings.h"
 #include "agg/vexpr.h"
+#include "core/compat.h"
 #include "core/store/ops.h"
 
 /* a ready projection of a format serves the row query of the relation: its own path stands among those of the relation */
@@ -238,6 +240,34 @@ offset_rows(const Query *q)
 	return c != NULL && IsA(c, Const) && !c->constisnull ? (double) DatumGetInt64(c->constvalue) : 0.0;
 }
 
+static Cost
+rows_order_cost(const AggPlan *p, double kept, double fed, double page)
+{
+	Path		sort = {0};
+	int			width = sizeof(uint64);
+	Size		copied = 0;
+
+	for (int i = 0; i < p->spec.nkeys; i++)
+	{
+		const Oid type = p->spec.key[i].typid;
+		int16		len;
+		bool		byval;
+		const int	avg = get_typavgwidth(type, -1);
+
+		get_typlenbyval(type, &len, &byval);
+		width += avg;
+		if (!byval)
+			copied += MAXALIGN(avg);
+	}
+	if (kept * sift_gtopk_row_bytes(p->spec.nkeys + 1, copied) > (double) work_mem * 1024)
+	{
+		sift_cost_sort(&sort, p->root, NIL, 0, 0, fed, width, cpu_operator_cost * (p->spec.ntopk - 1),
+					  work_mem, p->spec.topk_ties ? -1 : kept);
+		return sort.startup_cost;
+	}
+	return Max(heap_cost(p, kept, fed), cpu_operator_cost * fed * log2(page + 1.0) + sift_agg_topk_offset_cost(fed, kept, page));
+}
+
 /* the path of the best K of the rows offered (those of the relation, or of its join) the scan of cost scan keeps: the heap of the winners priced at the K rows it holds, or at the rows of
  * the page and what the rows of a deep OFFSET add to the heap when that is more, and the rows that tie the last fetched beside it to be ordered by the keys that follow */
 static Path *
@@ -251,8 +281,7 @@ rows_path(AggPlan *p, uint32 k, double offered, Cost scan, double fed, List *dim
 	CustomPath *path;
 
 	p->spec.topn_desc = sift_agg_topn_desc(root, p->spec.ntopk);
-	scan += Max(heap_cost(p, Min((double) k, offered), fed),
-				cpu_operator_cost * fed * log2(page + 1.0) + sift_agg_topk_offset_cost(fed, Min((double) k, offered), page)) + sort_exprs_cost(root, fed) +
+	scan += rows_order_cost(p, kept, fed, page) + sort_exprs_cost(root, fed) +
 		sift_agg_fetch_cost(p->is_table) * (kept - Min((double) k, offered));
 	price = (Path) {.startup_cost = scan + dims_startup,.total_cost = scan + cpu_tuple_cost * kept + fetch_cost(p, Max(kept - offset_rows(root->parse), 0.0)) + dims_total};
 	path = (CustomPath *) sift_agg_make_path(p->out, sift_agg_group_methods(), price.startup_cost, price.total_cost, kept, order,
@@ -334,6 +363,11 @@ rows_rel_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, uint32 k, boo
 {
 	const Oid	relid = planner_rt_fetch(rel->relid, root)->relid;
 	Cost		scan;
+
+	const double limit = k - offset_rows(root->parse);
+
+	if (k != SIFT_AGG_ROWS_ALL && k > SIFT_TOPK_MAX_K && limit >= rel->rows && !root->parse->hasWindowFuncs)
+		return NULL;
 
 	if (sift_agg_rel_owned(relid, true))
 	{

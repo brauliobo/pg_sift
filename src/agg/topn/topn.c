@@ -384,8 +384,6 @@ index_walk_rows(TopNPlan *p, double k)
 	return order->walk_rows(&walk, 1.0);
 }
 
-static double rows_total(const TopNPlan *p, double k);
-
 static double
 index_total(TopNPlan *p, double k, double page)
 {
@@ -398,8 +396,6 @@ index_total(TopNPlan *p, double k, double page)
 				scan;
 
 	sift_agg_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
-	if (k > SIFT_TOURN_MAX_K)
-		return rows_total(p, k);
 	if (walked >= 0)
 		return open + (sift_agg_fetch_cost(false) + cpu_operator_cost) * Min(walked, p->rel->tuples) + cpu_tuple_cost * k;
 	if (!p->spec.with_ties && !ordered && sift_agg_gpu_topn_forced(&p->spec))
@@ -409,14 +405,14 @@ index_total(TopNPlan *p, double k, double page)
 }
 
 static double
-rows_total(const TopNPlan *p, double k)
+rows_total(const TopNPlan *p, double k, double page)
 {
 	Path		sort = {0};
 	Cost		open,
 				scan;
 	const double fetch = sift_agg_fetch_cost(p->spec.is_table);
 	const double rows = p->rel->rows;
-	int			width = sizeof(uint64);
+	int			width = 0;
 	const bool payload = list_length(p->scan_tlist) > p->spec.nkeys;
 	const Oid relid = planner_rt_fetch(p->rel->relid, p->root)->relid;
 
@@ -428,19 +424,23 @@ rows_total(const TopNPlan *p, double k)
 	}
 	sift_agg_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan);
 	sift_cost_sort(&sort, p->root, NIL, 0, scan + fetch * rows + cpu_operator_cost * p->rel->tuples * list_length(p->quals),
-			  rows, width, cpu_operator_cost * (p->spec.nkeys - 1), work_mem, p->spec.with_ties ? -1 : k);
-	return sort.startup_cost + (cpu_tuple_cost + (payload ? fetch : 0)) * Min(k, rows);
+			  rows, width + (payload ? sizeof(uint64) : 0), 0, work_mem, p->spec.with_ties ? -1 : k);
+	return sort.startup_cost + (sort.total_cost - sort.startup_cost) * Min(k, rows) / rows + (cpu_tuple_cost + (payload ? fetch : 0)) * page;
 }
 
 static void
 topn_add_path(TopNPlan *p)
 {
 	const double k = plan_rows(p->spec.limit, p->spec.offset);
-	const double total = tournament_keys_ok(&p->spec) ? index_total(p, k, plan_rows(p->spec.limit, NULL)) : rows_total(p, k);
+	const double limit = plan_rows(p->spec.limit, NULL);
+	const double page = p->spec.with_ties ? Min(k, p->rel->rows) : Min(limit, Max(p->rel->rows - (k - limit), 0.0));
+	const bool tournament = k <= SIFT_TOURN_MAX_K && tournament_keys_ok(&p->spec);
+	const double total = tournament ? index_total(p, k, limit) : rows_total(p, k, page);
+	const double emit = tournament ? Min(k, p->rel->rows) : page;
 
 	sift_agg_arm_priced("topn", total, sift_agg_normal_cost(p->out, k));
 	sift_agg_arm_refused_by("topn", AGG_REFUSE_COST, "the normal plan with the LIMIT reads fewer rows");
-	sift_agg_add_path(p->out, &sift_agg_topn_path_methods, sift_agg_forced(total - cpu_tuple_cost * Min(k, p->rel->rows)),
+	sift_agg_add_path(p->out, &sift_agg_topn_path_methods, sift_agg_forced(total - cpu_tuple_cost * emit),
 					 sift_agg_forced(total), Min(k, p->rel->rows), p->root->sort_pathkeys,
 					 list_make3(sift_agg_topn_spec_pack(&p->spec), p->scan_tlist, p->quals), NIL);
 }
@@ -679,7 +679,7 @@ static void
 topn_sort_rows(TopNState *st, EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals)
 {
 	const SiftAggTopNSpec *spec = st->spec;
-	TupleDesc	desc = CreateTemplateTupleDesc(spec->nkeys + 1);
+	TupleDesc	desc;
 	AttrNumber	keys[SIFT_TOURN_MAX_KEYS],
 				attnos[SIFT_TOURN_MAX_KEYS];
 	bool		nullsfirst[SIFT_TOURN_MAX_KEYS];
@@ -701,7 +701,6 @@ topn_sort_rows(TopNState *st, EState *estate, const SiftAggInput *in, const Sift
 
 		keys[k] = k + 1;
 		attnos[k] = attno;
-		TupleDescInitEntry(desc, keys[k], NULL, spec->key[k].typid, -1, 0);
 		nullsfirst[k] = spec->order[k].nulls_first;
 		fmgr_info(get_opcode(get_equality_op_for_ordering_op(spec->sortop[k], NULL)), &st->eq[k]);
 	}
@@ -718,7 +717,11 @@ topn_sort_rows(TopNState *st, EState *estate, const SiftAggInput *in, const Sift
 			st->payload_pos[st->npayload++] = i;
 		}
 	}
-	TupleDescInitEntry(desc, spec->nkeys + 1, NULL, INT8OID, -1, 0);
+	desc = CreateTemplateTupleDesc(spec->nkeys + (st->npayload > 0));
+	for (int k = 0; k < spec->nkeys; k++)
+		TupleDescInitEntry(desc, keys[k], NULL, spec->key[k].typid, -1, 0);
+	if (st->npayload > 0)
+		TupleDescInitEntry(desc, spec->nkeys + 1, NULL, INT8OID, -1, 0);
 	sift_tupdesc_finalize(desc);
 	st->sort = tuplesort_begin_heap(desc, spec->nkeys, keys, (Oid *) spec->sortop, (Oid *) spec->collation, nullsfirst,
 									work_mem, NULL, TUPLESORT_ALLOWBOUNDED | TUPLESORT_RANDOMACCESS);
@@ -750,8 +753,11 @@ topn_sort_rows(TopNState *st, EState *estate, const SiftAggInput *in, const Sift
 				ExecClearTuple(input);
 				if (!st->sort_src->fetch(st->sort_src, b.tag[r], attnos, spec->nkeys, input->tts_values, input->tts_isnull))
 					continue;
-				input->tts_values[spec->nkeys] = Int64GetDatum((int64) b.tag[r]);
-				input->tts_isnull[spec->nkeys] = false;
+				if (st->npayload > 0)
+				{
+					input->tts_values[spec->nkeys] = Int64GetDatum((int64) b.tag[r]);
+					input->tts_isnull[spec->nkeys] = false;
+				}
 				tuplesort_puttupleslot(st->sort, ExecStoreVirtualTuple(input));
 			}
 	}
