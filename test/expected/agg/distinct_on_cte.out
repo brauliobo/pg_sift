@@ -125,6 +125,9 @@ DECLARE l text; first boolean := false; store boolean := false;
 BEGIN
 	SET LOCAL seq_page_cost = 10000;
 	SET LOCAL random_page_cost = 10000;
+	SET LOCAL enable_sort = off;
+	SET LOCAL enable_incremental_sort = off;
+	SET LOCAL enable_indexscan = off;
 	SET LOCAL work_mem = '64kB';
 	SET LOCAL hash_mem_multiplier = 1;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP

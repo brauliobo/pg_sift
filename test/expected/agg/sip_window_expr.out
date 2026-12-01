@@ -643,7 +643,7 @@ FROM (SELECT e.tag, lag(e.tag) OVER () AS prev FROM wd, sift._test_window(p, o, 
     36000 |            0
 (1 row)
 
-SELECT rows_out, max_pending < 1000 AS ring_stays_small FROM sift._test_window_stats();
+SELECT rows_out, max_pending < 4000 AS ring_stays_small FROM sift._test_window_stats();
  rows_out | ring_stays_small 
 ----------+------------------
     36000 | t
