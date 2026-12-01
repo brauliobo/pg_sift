@@ -6,23 +6,30 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_class_d.h"
+#include "catalog/pg_inherits.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
 #include "optimizer/planner.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/hsearch.h"
 #include "utils/memutils.h"
+#include "utils/rls.h"
 
 #include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/hybrid/hybrid.h"
 #include "agg/plan/cte_read.h"
+#include "agg/plan/distinct_scope.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/key_push.h"
 #include "agg/plan/lateral_union.h"
 #include "agg/plan/lineage.h"
+#include "agg/plan/pk_strip.h"
 #include "agg/plan/union_partial.h"
+#include "agg/plan/union_rollup.h"
 #include "agg/order/order.h"
 #include "agg/refuse.h"
 #include "agg/safety.h"
@@ -247,6 +254,111 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo 
 		(sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE) || sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_EVALUATE));
 }
 
+typedef struct ScopeCteWalk
+{
+	const Query *owner;
+	const char *name;
+	List	   *stack;
+	int			cur_refs;
+	bool		twice;
+} ScopeCteWalk;
+
+static bool
+scope_cte_refs_walker(Node *n, ScopeCteWalk *w)
+{
+	Query	   *q;
+	int			saved_refs;
+
+	if (n == NULL || w->twice)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, SubLink))
+	{
+		const SubLink *sl = (const SubLink *) n;
+		const Query *sub = IsA(sl->subselect, Query) ? (const Query *) sl->subselect : NULL;
+		bool		own_scan = false;
+
+		if (sub != NULL)
+			foreach_node(RangeTblEntry, rte, sub->rtable)
+				if (rte->rtekind == RTE_RELATION && scannable_rel(rte->relid))
+					own_scan = true;
+		/* A non-scannable IN/EXISTS SubLink (e.g. `IN (SELECT id FROM cte)`) acts as a filter on the enclosing query. */
+		if (sub != NULL && !own_scan && (sl->subLinkType == ANY_SUBLINK || sl->subLinkType == EXISTS_SUBLINK))
+		{
+			w->stack = lcons(n, w->stack);
+			foreach_node(RangeTblEntry, rte, sub->rtable)
+			{
+				if (rte->rtekind == RTE_CTE && !rte->self_reference &&
+					strcmp(rte->ctename, w->name) == 0 && rte->ctelevelsup < (Index) list_length(w->stack) &&
+					list_nth(w->stack, rte->ctelevelsup) == w->owner)
+					w->cur_refs++;
+			}
+			if (w->cur_refs > 1)
+				w->twice = true;
+			w->stack = list_delete_first(w->stack);
+			return w->twice;
+		}
+		return expression_tree_walker(n, scope_cte_refs_walker, w);
+	}
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, scope_cte_refs_walker, w);
+	q = (Query *) n;
+	saved_refs = w->cur_refs;
+	w->cur_refs = 0;
+	w->stack = lcons(q, w->stack);
+	foreach_node(RangeTblEntry, rte, q->rtable)
+	{
+		if (rte->rtekind == RTE_CTE && !rte->self_reference &&
+			strcmp(rte->ctename, w->name) == 0 && rte->ctelevelsup < (Index) list_length(w->stack) &&
+			list_nth(w->stack, rte->ctelevelsup) == w->owner)
+			w->cur_refs++;
+		else if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
+			scope_cte_refs_walker((Node *) rte->subquery, w);
+	}
+	if (w->cur_refs > 1)
+		w->twice = true;
+	foreach_node(CommonTableExpr, cte, q->cteList)
+		scope_cte_refs_walker(cte->ctequery, w);
+	query_tree_walker(q, scope_cte_refs_walker, w, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
+	if (w->cur_refs > 1)
+		w->twice = true;
+	w->stack = list_delete_first(w->stack);
+	w->cur_refs = saved_refs;
+	return w->twice;
+}
+
+/*
+ * Non-recursive, side-effect-free CTE producing a scope-key / entity-group filter set (explicit MATERIALIZED is preserved).
+ * Inlined across separate queries/UNION ALL arms so the downstream scope planner sees the base relation directly.
+ */
+static bool
+scope_key_cte(const CommonTableExpr *cte, const Query *owner, Query *top)
+{
+	const Query *body = castNode(Query, cte->ctequery);
+	ScopeCteWalk rw = {.owner = owner, .name = cte->ctename};
+
+	if (cte->cterecursive || cte->ctematerialized != CTEMaterializeDefault || cte->cterefcount <= 1)
+		return false;
+	if (body->commandType != CMD_SELECT || body->hasModifyingCTE || body->rowMarks != NIL || body->hasRowSecurity ||
+		body->limitCount != NULL || body->limitOffset != NULL || body->hasTargetSRFs || body->hasWindowFuncs ||
+		body->hasDistinctOn || body->distinctClause != NIL || body->hasAggs || body->groupClause != NIL ||
+		body->groupingSets != NIL || body->havingQual != NULL || body->setOperations != NULL || body->cteList != NIL ||
+		body->jointree == NULL || body->rtable == NIL)
+		return false;
+	if (contain_volatile_functions((Node *) body) || agg_node_may_raise((Node *) body) || contain_vars_of_level((Node *) body, 1))
+		return false;
+	foreach_node(RangeTblEntry, rte, body->rtable)
+	{
+		if (rte->rtekind != RTE_RELATION || rte->relkind != RELKIND_RELATION ||
+			(rte->inh && has_subclass(rte->relid)) || rte->tablesample != NULL ||
+			rte->securityQuals != NIL || rte->lateral ||
+			check_enable_rls(rte->relid, InvalidOid, true) != RLS_NONE)
+			return false;
+	}
+	scope_cte_refs_walker((Node *) top, &rw);
+	return !rw.twice;
+}
+
 /* does a node of the sub-select read a level above it (depth is how far the walk went below the sub-select) */
 static bool
 outer_ref_walker(Node *n, int *depth)
@@ -355,14 +467,16 @@ mark_ctes(Query *q, CteWalk *w)
 		Query	   *body = castNode(Query, cte->ctequery);
 
 		const bool	shared = shared_cte(cte, q, w->top, w->memo);
+		const bool	scope_key = !shared && scope_key_cte(cte, q, w->top);
 
-		if (shared)
+		if (shared || scope_key)
 		{
 			w->found++;
 			cte->ctematerialized = CTEMaterializeNever;
-			foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
-				if (IsA(qual, SubLink) && hoistable((SubLink *) qual, body->cteList == NIL && sift_agg_cte_drop_restated((SubLink *) qual, ctes)))
-					ctes = lappend(ctes, hoist((SubLink *) qual, ++w->hoisted));
+			if (shared)
+				foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
+					if (IsA(qual, SubLink) && hoistable((SubLink *) qual, body->cteList == NIL && sift_agg_cte_drop_restated((SubLink *) qual, ctes)))
+						ctes = lappend(ctes, hoist((SubLink *) qual, ++w->hoisted));
 		}
 		ctes = lappend(ctes, cte);
 	}
@@ -496,7 +610,10 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	priced |= sift_agg_window_cut(alt, true);
 	priced |= sift_agg_first_value_distinct(alt, true);
 	keyed = sift_agg_key_push(alt, true);
+	rows |= sift_agg_pk_strip(alt, true);
+	priced |= sift_agg_union_rollup(alt, true);
 	scoped = sift_agg_scope && sift_agg_scope_rewrite(alt, true) && !priced;
+	priced |= sift_agg_distinct_semi_scope(alt, true);
 	priced |= scoped | keyed;
 	MemoryContextSwitchTo(caller);
 	plain = plan_query(SIFT_PLANNER_ARGS(parse));
