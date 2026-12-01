@@ -57,7 +57,8 @@ key_servable(const SiftF2Store *store, const SiftAggCol *k)
 			return store->hints[leaf] == SIFT_CHINT_NUM64;
 		case FLOAT4OID:
 		case FLOAT8OID:
-			return store->kinds[leaf] == SIFT_CELL_F8;
+			/* SIFT_PROJ_AGG refuses float group keys; guard against serving pre-existing ones */
+			return false;
 		case UUIDOID:
 			return store->kinds[leaf] == SIFT_CELL_STR && store->hints[leaf] == SIFT_CHINT_UUID;
 		case TEXTOID:

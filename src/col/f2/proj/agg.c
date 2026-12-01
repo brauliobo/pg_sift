@@ -53,8 +53,14 @@ mix(uint64 h, const void *p, size_t n)
 	return h;
 }
 
+static SiftCellKind
+key_kind(const SiftProjSpec *s, const SiftProjColumns *cols, int i)
+{
+	return s->key[i].fn == SPF_TRUNC ? SIFT_CELL_INT : cols->col[s->key[i].leaf].kind;
+}
+
 static uint64
-hash_key(const SiftProjSpec *s, const SiftCell *key)
+hash_key(const SiftProjSpec *s, const SiftProjColumns *cols, const SiftCell *key)
 {
 	uint64		h = UINT64CONST(14695981039346656037);
 
@@ -65,37 +71,65 @@ hash_key(const SiftProjSpec *s, const SiftCell *key)
 		h = mix(h, &isnull, 1);
 		if (isnull)
 			continue;
-		if (key[i].s != NULL)
+		switch (key_kind(s, cols, i))
 		{
-			h = mix(h, &key[i].slen, sizeof(uint32));
-			h = mix(h, key[i].s, key[i].slen);
+			case SIFT_CELL_STR:
+				h = mix(h, &key[i].slen, sizeof(uint32));
+				if (key[i].slen > 0)
+					h = mix(h, key[i].s, key[i].slen);
+				break;
+			case SIFT_CELL_F8:
+				{
+					uint64		bits;
+
+					if (isnan(key[i].f))
+						bits = UINT64CONST(0x7ff8000000000000);
+					else
+					{
+						double		v = key[i].f == 0.0 ? 0.0 : key[i].f;
+
+						memcpy(&bits, &v, sizeof(bits));
+					}
+					h = mix(h, &bits, sizeof(bits));
+				}
+				break;
+			case SIFT_CELL_INT:
+				h = mix(h, &key[i].i, sizeof(int64));
+				break;
 		}
-		else
-			h = mix(h, &key[i].i, sizeof(int64));
 	}
 	return h;
 }
 
 static int
-cell_cmp(const SiftCell *a, const SiftCell *b)
+cell_cmp(SiftCellKind kind, const SiftCell *a, const SiftCell *b)
 {
-	int			c;
-
 	if (a->isnull || b->isnull)
 		return a->isnull == b->isnull ? 0 : (a->isnull ? 1 : -1);
-	if (a->s != NULL || b->s != NULL)
+	switch (kind)
 	{
-		c = memcmp(a->s, b->s, Min(a->slen, b->slen));
-		return c != 0 ? c : (a->slen < b->slen ? -1 : a->slen > b->slen);
+		case SIFT_CELL_STR:
+			{
+				uint32		n = Min(a->slen, b->slen);
+				int			c = n > 0 ? memcmp(a->s, b->s, n) : 0;
+
+				return c != 0 ? c : (a->slen < b->slen ? -1 : a->slen > b->slen);
+			}
+		case SIFT_CELL_F8:
+			if (isnan(a->f))
+				return isnan(b->f) ? 0 : 1;
+			return isnan(b->f) ? -1 : (a->f < b->f ? -1 : a->f > b->f);
+		case SIFT_CELL_INT:
+			return a->i < b->i ? -1 : a->i > b->i;
 	}
-	return a->i < b->i ? -1 : a->i > b->i;
+	return 0;
 }
 
 static bool
-key_equal(const SiftProjSpec *s, const SiftCell *a, const SiftCell *b)
+key_equal(const SiftProjSpec *s, const SiftProjColumns *cols, const SiftCell *a, const SiftCell *b)
 {
 	for (int i = 0; i < s->nkeys; i++)
-		if (cell_cmp(&a[i], &b[i]) != 0)
+		if (cell_cmp(key_kind(s, cols, i), &a[i], &b[i]) != 0)
 			return false;
 	return true;
 }
@@ -139,7 +173,7 @@ rehash(SiftProjCube *c, int tabcap)
 static SiftProjGroup *
 group_for(SiftProjCube *c, const SiftCell *key)
 {
-	uint64		h = hash_key(&c->spec, key);
+	uint64		h = hash_key(&c->spec, c->cols, key);
 	uint32		at;
 	SiftProjGroup *g;
 
@@ -147,7 +181,7 @@ group_for(SiftProjCube *c, const SiftCell *key)
 		rehash(c, 64);
 	at = (uint32) h & (c->tabcap - 1);
 	for (; c->tab[at] != 0; at = (at + 1) & (c->tabcap - 1))
-		if (c->hash[c->tab[at] - 1] == h && key_equal(&c->spec, c->g[c->tab[at] - 1]->key, key))
+		if (c->hash[c->tab[at] - 1] == h && key_equal(&c->spec, c->cols, c->g[c->tab[at] - 1]->key, key))
 			return c->g[c->tab[at] - 1];
 	if (c->ngroups == c->cap)
 	{
@@ -159,7 +193,7 @@ group_for(SiftProjCube *c, const SiftCell *key)
 	g->key = (SiftCell *) (g + 1);
 	memcpy(g->key, key, c->spec.nkeys * sizeof(SiftCell));
 	for (int i = 0; i < c->spec.nkeys; i++)
-		if (!key[i].isnull && key[i].s != NULL)
+		if (!key[i].isnull && key_kind(&c->spec, c->cols, i) == SIFT_CELL_STR && key[i].s != NULL)
 			g->key[i].s = sift_str_arena_copy(&c->strs, key[i].s, key[i].slen);
 	g->st = (SiftProjMState *) TYPEALIGN(_Alignof(SiftProjMState), (uintptr_t) g + c->key_bytes);
 	c->hash[c->ngroups++] = h;
@@ -457,11 +491,11 @@ group_cmp(const void *a, const void *b, void *arg)
 {
 	const SiftProjGroup *x = *(SiftProjGroup *const *) a,
 			   *y = *(SiftProjGroup *const *) b;
-	const SiftProjSpec *spec = arg;
+	const SiftProjCube *c = arg;
 
-	for (int i = 0; i < spec->nkeys; i++)
+	for (int i = 0; i < c->spec.nkeys; i++)
 	{
-		int			r = cell_cmp(&x->key[i], &y->key[i]);
+		int			r = cell_cmp(key_kind(&c->spec, c->cols, i), &x->key[i], &y->key[i]);
 
 		if (r != 0)
 			return r;
@@ -518,7 +552,7 @@ sift_proj_cube_rows(SiftProjCube *c, SiftProjRowsFn visit, void *arg)
 		return true;
 	batch = Min(c->ngroups, 64);
 	sorted = memcpy(palloc(c->ngroups * sizeof(SiftProjGroup *)), c->g, c->ngroups * sizeof(SiftProjGroup *));
-	qsort_arg(sorted, c->ngroups, sizeof(SiftProjGroup *), group_cmp, &c->spec);
+	qsort_arg(sorted, c->ngroups, sizeof(SiftProjGroup *), group_cmp, c);
 	rows = palloc(batch * nl * sizeof(SiftCell));
 	for (int base = 0; ok && base < c->ngroups; base += batch)
 	{
