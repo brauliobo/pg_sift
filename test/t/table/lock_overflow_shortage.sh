@@ -21,22 +21,38 @@ sql ls "CREATE EXTENSION pg_sift_test CASCADE" \
 
 bump() { echo "UPDATE $1 SET v = v + 1 WHERE k BETWEEN $2 AND $3"; }
 at_gate() { [[ $(sql ls "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted") -ge 1 ]]; }
-rm -f "$D/locked" "$D/release"
-{ echo "SELECT pg_advisory_lock(7001);"; echo "\\! touch '$D/locked'"; echo "\\! while [ ! -e '$D/release' ]; do sleep 0.05; done"; } | sql ls >/dev/null &
-holder=$!
-wait_for "[[ -e $D/locked ]]" 60 || bail "the holder did not take the gate"
+s1= s2=
+cleanup_writers() {
+	local fd=${SESS_FD[ho]:-} p
+	if [[ -n $fd ]]; then
+		exec {fd}>&- 2>/dev/null || true
+		unset 'SESS_FD[ho]'
+	fi
+	for p in "${SESS_PID[ho]:-}" "${s1:-}" "${s2:-}"; do
+		[[ -z $p ]] || kill "$p" 2>/dev/null || true
+	done
+	cleanup
+	for p in "${SESS_PID[ho]:-}" "${s1:-}" "${s2:-}"; do
+		[[ -z $p ]] || wait "$p" 2>/dev/null || true
+	done
+}
+trap cleanup_writers EXIT
+sess_open ls ho
+sess_say ho "SELECT pg_advisory_lock(7001); \\echo locked"
+wait_for "grep -q '^locked\$' $D/ho.out" 60 || bail "the holder did not take the gate"
 SHORT="SET sift.test_dsm_fail = 'sift_rowlock_area'"
-sql ls "$SHORT" "BEGIN" "$(bump a 1 4200)" "$(bump b 1 4200)" "SELECT pg_advisory_lock(7001)" "COMMIT" >"$D/s1.out" 2>&1 &
+(fd=${SESS_FD[ho]}; exec {fd}>&-; sql ls "$SHORT" "BEGIN" "$(bump a 1 4200)" "$(bump b 1 4200)" "SELECT pg_advisory_lock(7001)" "COMMIT") >"$D/s1.out" 2>&1 &
 s1=$!
 wait_for at_gate 60 || bail "the first writer did not reach its gate"
-sql ls "$SHORT" "BEGIN" "$(bump a 6001 10200)" "$(bump b 6001 10200)" "COMMIT" >"$D/s2.out" 2>&1 &
+(fd=${SESS_FD[ho]}; exec {fd}>&-; sql ls "$SHORT" "BEGIN" "$(bump a 6001 10200)" "$(bump b 6001 10200)" "COMMIT") >"$D/s2.out" 2>&1 &
 s2=$!
-second_done() { ! kill -0 "$s2" 2>/dev/null || [[ $(sql ls "SELECT count(*) FROM pg_locks WHERE locktype = 'page' AND NOT granted") -ge 1 ]]; }
+second_done() { ! kill -0 "$s2" 2>/dev/null || [[ $(sql ls "SELECT count(*) FROM pg_locks WHERE locktype IN ('page', 'transactionid') AND NOT granted") -ge 1 ]]; }
 wait_for second_done 60 || bail "the second writer neither finished nor waited"
-touch "$D/release"
-wait "$holder"
-wait "$s1"; r1=$?
-wait "$s2"; r2=$?
+sess_say ho "SELECT pg_advisory_unlock(7001); \\q"
+sess_close ho
+unset 'SESS_FD[ho]' 'SESS_PID[ho]'
+wait "$s1"; r1=$?; s1=
+wait "$s2"; r2=$?; s2=
 check "the first writer commits" test "$r1" -eq 0 -a -z "$(grep ERROR "$D/s1.out")"
 check "the second writer commits" test "$r2" -eq 0 -a -z "$(grep ERROR "$D/s2.out")"
 check "no deadlock" test "$(grep -c 'deadlock detected' "$D/postgres.log")" -eq 0
