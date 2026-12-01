@@ -738,4 +738,15 @@ sift_read_stream_next_block(ReadStream *stream)
 #define sift_deconstruct_float8_array(a, elems, n)	deconstruct_array((a), FLOAT8OID, sizeof(float8), FLOAT8PASSBYVAL, TYPALIGN_DOUBLE, (elems), NULL, (n))
 #endif
 
+/* ExecInsertIndexTuples takes flags and puts estate before slot (19), replacing the three booleans (update, noDupErr, onlySummarizing) */
+#if PG_VERSION_NUM >= 190000
+#define sift_exec_insert_index_tuples(rri, slot, estate, update, no_dup_err, spec_conflict, arbiter_indexes, only_summarizing) \
+	ExecInsertIndexTuples((rri), (estate), \
+						  ((update) ? EIIT_IS_UPDATE : 0U) | ((no_dup_err) ? EIIT_NO_DUPE_ERROR : 0U) | ((only_summarizing) ? EIIT_ONLY_SUMMARIZING : 0U), \
+						  (slot), (arbiter_indexes), (spec_conflict))
+#else
+#define sift_exec_insert_index_tuples(rri, slot, estate, update, no_dup_err, spec_conflict, arbiter_indexes, only_summarizing) \
+	ExecInsertIndexTuples((rri), (slot), (estate), (update), (no_dup_err), (spec_conflict), (arbiter_indexes), (only_summarizing))
+#endif
+
 #endif							/* SIFT_COMPAT_H */
