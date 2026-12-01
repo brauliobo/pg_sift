@@ -17,7 +17,7 @@
  * of LEAD rows that would outgrow max_bytes is an error, 54000 (the planner does not choose this executor for an input that would).
  *
  * Results: counts and ranks are int8; SUM of an integer is a 128-bit integer (the caller makes it int8 or numeric), of a float8 a float8 summed in
- * the order of the rows with the checks of float8pl; AVG is a float8 (an integer sum over the count: the caller's numeric differs in its last digits); MIN
+ * the order of the rows with the checks of float8pl; AVG is a float8 for a float8 input and an exact numeric for integers; MIN
  * and MAX have the type of the argument and the order of float8 (NaN above everything).
  *
  * Top-K of a partition (WHERE rn <= K over ROW_NUMBER, RANK or DENSE_RANK): once a partition has K rows (or ranks) the rest of it is not wanted:
@@ -69,6 +69,8 @@ typedef struct SiftWinNum
 	int32		coef_hi;
 	int32		scale;
 } SiftWinNum;
+
+extern bool sift_win_avg_integer(SiftI128 sum, uint64 count, SiftWinNum *out);
 
 static inline SiftI128
 sift_win_num_coef(const SiftWinNum *n)
@@ -130,15 +132,8 @@ typedef struct SiftWinRow
 {
 	uint64		tag;
 	uint64		part_idx;		/* the row's place in its partition, from 0 */
-	int64		part[SIFT_WIN_MAX_KEYS];
-	int64		ord[SIFT_WIN_MAX_KEYS];
-	uint8		part_nulls;		/* bit k: key column k is NULL */
-	uint8		ord_nulls;
-	uint8		pad[6];
-	uint16		arg_nulls;		/* bit f: the argument of function f is NULL */
-	uint16		res_nulls;		/* bit f: the result of function f is NULL */
-	SiftWinVal	arg[SIFT_WIN_MAX_FUNCS];
-	SiftWinVal	res[SIFT_WIN_MAX_FUNCS];
+	uint16		res_nulls;
+	SiftWinVal	res[FLEXIBLE_ARRAY_MEMBER];
 } SiftWinRow;
 
 /* Fills the next batch (valid until the next call); false at the end of the input */
@@ -161,7 +156,7 @@ typedef struct SiftWindowExec SiftWindowExec;
 /* max_bytes bounds the ring of held rows (work_mem / 4 by the caller) over what the window holds whatever its input (the column buffers and the first ring, which a LEAD sizes by its offset); a frame the ring cannot hold is an error */
 extern SiftWindowExec *sift_window_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_bytes, SiftWinNext next, SiftWinSkip skip, void *src,
 										  SiftWinEmit emit, void *emit_arg);
-/* Takes one batch of the input and emits the rows it makes final; false once the input is at its end, or offset + limit rows are out (the rows of the last step are emitted too) */
+/* Emits one row, pulling input as needed. False when no more rows are wanted or available. */
 extern bool sift_window_step(SiftWindowExec *w);
 /* Steps to the end of the input, or until offset + limit rows are out */
 extern void sift_window_run(SiftWindowExec *w);

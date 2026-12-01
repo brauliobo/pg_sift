@@ -74,7 +74,7 @@ extern Datum sift_agg_window_datum(const SiftAggWindowSpec *spec, int f, const S
 
 typedef struct SiftAggWindowRun SiftAggWindowRun;
 
-/* The engine over the source (which gives the rows that pass the WHERE clauses, sorted by the keys), in the memory context cxt: the rows come out by step, one batch of the input at a time, each to emit; false once the input is out */
+/* The engine over the source (which gives the rows that pass the WHERE clauses, sorted by the keys), in the memory context cxt: each step emits at most one row and returns whether it did */
 extern SiftAggWindowRun *sift_agg_window_open(MemoryContext cxt, const SiftAggWindowSpec *spec, SiftAggSource *src, struct SiftWinCarry *carry, SiftWinEmit emit, void *emit_arg);
 extern bool sift_agg_window_step(SiftAggWindowRun *r);
 extern const SiftWinStats *sift_agg_window_stats(const SiftAggWindowRun *r);

@@ -99,7 +99,8 @@ Inspect refusals with `SET sift.explain_refusals = on`, `EXPLAIN (SIFT)` (PG 18+
 - **Aggregate Source:** `PostgreSQL` indicates that a numeric cast over a shredded integer path needed PostgreSQL evaluation because the stored integer leaf could not represent every input.
 - **Projections:** `Projection Parts Used`, `Projection Parts Sought`, `Projection Parts Subtracted`, `Base Parts Read`, `Base Rows Read`, `Projection Granules Read`, `Projection Granules Skipped`
 - **Fused pipelines, star joins and GPU:** `Aggregates Sharing Scan`, `Shared Scan Keys`, `Shared Scan Role`, `Shared Rows Checked For Visibility`, `Lookup Relation Count`, `Lookup Passes`, `Shared Lookup Relations`, `Join Type`, `Scope Source`, `GPU Storage Parts`
-- **DISTINCT ON (`Sift Distinct On`):** `Distinct On Key Count`, `Order Key Count`, `Rows Read`, `Groups`, `Rows Spilled`, `Spill Passes`
+- **Window (`Sift Window`):** `Window Regroup Spilled` indicates that the partition and window order keys shared an external sort.
+- **DISTINCT ON (`Sift Distinct On`):** `Distinct On Key Count`, `Order Key Count`, `Rows Read`, `Groups`, `Rows Spilled`, `Spill Passes`, `Worker Row Bound`
 - **Parallelism:** `Workers Planned`, `Workers Launched`, `Workers Priced For`, `Parallel Strategy`, `Parallel Restriction`, `Groups Split By`, `Rows Split By`
 - **BM25 Search (`Sift BM25 Search`):** `Query`, `Search Condition`, `Index Searches`, `Ranking Searches`, `Candidate Rows`, `Blocks Scored`, `Blocks Skipped`, `Superblocks Scanned`, `Candidate Limit Hint`, `Included-Column and Join Tests`, `Score Filter`, `Key Passes`, `Filter Mask`, `Filter Mask Match Threshold`, `Filter Mask Match Cap`, `Filter Superblocks`, `Exact Filter Pages`, `Lossy Filter Pages`
 

@@ -7,7 +7,6 @@
 
 #include "agg/kern/int.h"
 #include "agg/par/winpart.h"
-#include "agg/win/datebin.h"
 
 typedef unsigned __int128 u128;
 
@@ -34,8 +33,6 @@ sift_par_win_func_ok(const SiftWinFuncSpec *fn)
 		case SWIN_LAG:
 		case SWIN_LEAD:
 			return fn->offset <= SIFT_WIN_MAX_OFFSET && (flt || fn->arg_type == SVEC_I32 || fn->arg_type == SVEC_I64);
-		case SWIN_AVG:
-			return flt || fn->arg_type == SVEC_I32;
 		default:
 			return flt || fn->arg_type == SVEC_I32 || fn->arg_type == SVEC_I64;
 	}
@@ -318,29 +315,12 @@ fold_row(const Part *p, int f, WinFold *s, uint32 row)
 	return true;
 }
 
-/* the average of integers as numeric_div gives it; false when it needs more than the 95 bits of a SiftWinNum */
-static bool
-avg_of_sum(u128 sum, uint64 count, SiftWinNum *out)
-{
-	const SiftI128 s = {.lo = (uint64) sum,.hi = (int64) (sum >> 64)};
-	SiftNumAvg	a;
-	u128		coef;
-
-	if (!sift_numavg_exact(s, count, 0, &a) || (a.mag >> 95) != 0)
-		return false;
-	coef = a.neg ? (u128) 0 - a.mag : a.mag;
-	*out = (SiftWinNum) {.coef_lo = (uint64) coef,.coef_hi = (int32) (coef >> 64),.scale = a.scale};
-	return true;
-}
-
-/* the value of the function over the rows folded so far; false when it is NULL, and *ok false when the average does not fit */
 static bool
 snapshot(const SiftWinFuncSpec *fn, const WinFold *s, SiftWinVal *v, bool *ok)
 {
 	const bool	flt = fn->arg_type == SVEC_F64;
 
 	memset(v, 0, sizeof(*v));
-	*ok = true;
 	if (fn->kind == SWIN_COUNT_STAR || fn->kind == SWIN_COUNT)
 	{
 		v->i = (int64) s->count;
@@ -363,7 +343,7 @@ snapshot(const SiftWinFuncSpec *fn, const WinFold *s, SiftWinVal *v, bool *ok)
 		if (flt)
 			v->f = s->sum_f / (double) s->count;
 		else
-			*ok = avg_of_sum(s->sum, s->count, &v->num);
+			*ok = sift_win_avg_integer((SiftI128) {.lo = (uint64) s->sum,.hi = (int64) (s->sum >> 64)}, s->count, &v->num);
 	}
 	else
 		*v = s->mm;
@@ -381,8 +361,8 @@ framed(const Part *p, int f, SiftErr *err)
 	{
 		uint32		to = o + 1;
 		SiftWinVal	v;
-		bool		ok;
 		bool		have;
+		bool		ok = true;
 
 		if (fn->range_frame)
 			for (; to < p->hi && !p->it->peer[to]; to++)
@@ -392,7 +372,7 @@ framed(const Part *p, int f, SiftErr *err)
 				return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "a float8 sum overflows: the backend raises it"), false;
 		have = snapshot(fn, &s, &v, &ok);
 		if (!ok)
-			return sift_err_fill(err, SIFT_ERR_CORRUPT, 0, 0, "the average of integers has more than 95 bits"), false;
+			return sift_err_fill(err, SIFT_ERR_CORRUPT, 0, 0, "the average of integers does not fit"), false;
 		for (uint32 r = o; r < to; r++)
 			put(p, r, f, v, !have);
 		o = to;

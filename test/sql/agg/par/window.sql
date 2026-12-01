@@ -103,7 +103,7 @@ INSERT INTO win_q VALUES
 	('a predicate that leaves nothing', 'SELECT id, sum(v) OVER w FROM ws_p WHERE v > 100000 WINDOW w AS (PARTITION BY grp ORDER BY ts, id)', true),
 	('the node is the whole select', 'SELECT sum(s), count(r) FROM (SELECT sum(v) OVER w s, row_number() OVER w r FROM ws_r WINDOW w AS (PARTITION BY grp ORDER BY ts, id)) x', true),
 	('serial: numeric', 'SELECT id, sum(n) OVER w, avg(n) OVER w FROM ws_p WINDOW w AS (PARTITION BY grp ORDER BY ts, id)', false),
-	('serial: avg of an int8', 'SELECT id, avg(w) OVER w, sum(v) OVER w FROM ws_p WINDOW w AS (PARTITION BY grp ORDER BY ts, id)', false),
+	('avg of an int8', 'SELECT id, avg(w) OVER w, sum(v) OVER w FROM ws_p WINDOW w AS (PARTITION BY grp ORDER BY ts, id)', true),
 	('serial: text order key', 'SELECT id, row_number() OVER w, sum(v) OVER w FROM ws_p WINDOW w AS (PARTITION BY grp ORDER BY tag, id)', false),
 	('serial: FILTER', 'SELECT id, count(*) FILTER (WHERE v > 0) OVER w, sum(v) OVER w FROM ws_p WINDOW w AS (PARTITION BY grp ORDER BY ts, id)', false),
 	('serial: parts in the order of the window', 'SELECT id, sum(v) OVER w, row_number() OVER w, lag(v) OVER w FROM ws_e WINDOW w AS (PARTITION BY grp ORDER BY ts, id)', false),

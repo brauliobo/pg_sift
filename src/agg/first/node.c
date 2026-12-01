@@ -24,6 +24,7 @@
 #include "agg/first/first.h"
 #include "agg/first/node.h"
 #include "agg/settings.h"
+#include "agg/topn/topn.h"
 #include "core/memtrack.h"
 
 #define FIRST_ENTRY_OVERHEAD	48
@@ -154,24 +155,24 @@ reads_owned_table(PlannerInfo *root)
 }
 
 /* the node holds the groups in half of work_mem, and sorts them in the other half */
-#define FIRST_HALF_KB	Max(work_mem / 2, 64)
+#define FIRST_HALF_KB	(work_mem / 2)
 
 /* what PostgreSQL's sort of that many rows of that width costs above its input: the comparisons, and the pages written and read when they do not fit its half of work_mem */
 static Cost
-sort_cost(double rows, double width)
+sort_cost(double rows, double width, int bound)
 {
 	const double bytes = Max(rows, 1.0) * width;
 	const double pages = ceil(bytes / BLCKSZ);
-	Cost		c = 2.0 * cpu_operator_cost * Max(rows, 1.0) * log2(Max(rows, 2.0));
+	Cost		c = 2.0 * cpu_operator_cost * Max(rows, 1.0) * log2(bound > 0 ? Max(2.0, Min(rows, 2.0 * bound)) : Max(rows, 2.0));
 
-	if (bytes > (double) FIRST_HALF_KB * 1024.0)
+	if ((bound == 0 ? bytes : Min(bytes, 2.0 * bound * width)) > (double) FIRST_HALF_KB * 1024.0)
 		c += 2.0 * pages * (0.75 * seq_page_cost + 0.25 * random_page_cost);
 	return c;
 }
 
 /* the rows of the input once, a hash probe for each, the groups' first rows written and read back when they outgrow the hash memory, and the sort of the groups into the order of the statement */
 static void
-first_cost(PlannerInfo *root, const Path *child, const SiftAggFirstKeys *k, const List *key_exprs, Cost *total, double *groups)
+first_cost(PlannerInfo *root, const Path *child, const SiftAggFirstKeys *k, const List *key_exprs, int bound, Cost *total, double *groups)
 {
 	const double width = child->pathtarget->width + FIRST_ENTRY_OVERHEAD;
 	const double limit = (double) FIRST_HALF_KB * 1024.0;
@@ -179,7 +180,7 @@ first_cost(PlannerInfo *root, const Path *child, const SiftAggFirstKeys *k, cons
 	const double outside = ndv * width > limit ? 1.0 - limit / (ndv * width) : 0.0;
 
 	*groups = Min(ndv, Max(child->rows, 1.0));
-	*total = child->total_cost + child->rows * cpu_operator_cost * (k->nkey + k->nord + 1) + *groups * cpu_tuple_cost + sort_cost(*groups, width) +
+	*total = child->total_cost + child->rows * cpu_operator_cost * (k->nkey + k->nord + 1) + *groups * cpu_tuple_cost + sort_cost(*groups, width, bound) +
 		outside * (2.0 * seq_page_cost * ceil(child->rows * width / BLCKSZ) + 2.0 * cpu_tuple_cost * child->rows);
 }
 
@@ -187,34 +188,8 @@ static Plan *first_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *bes
 
 const CustomPathMethods sift_agg_first_path_methods = {"Sift Distinct On", first_plan_path, NULL};
 
-/* the inputs the node can take: the cheapest path of the rows, the rows of the cheapest partial path gathered from the workers, and the rows the store of the table decodes (no heap row read) */
-static List *
-first_children(PlannerInfo *root, RelOptInfo *input_rel)
-{
-	List	   *out = input_rel->cheapest_total_path != NULL ? list_make1(input_rel->cheapest_total_path) : NIL;
-	Path	   *partial = input_rel->partial_pathlist != NIL ? linitial(input_rel->partial_pathlist) : NULL;
-	Path	   *store = sift_agg_rows_store_path(root, input_rel);
-
-	if (partial != NULL && input_rel->consider_parallel && partial->param_info == NULL)
-		out = lappend(out, create_gather_path(root, input_rel, partial, partial->pathtarget, NULL, NULL));
-	return store != NULL ? lappend(out, store) : out;
-}
-
-static void first_add_path(PlannerInfo *root, RelOptInfo *output_rel, Path *child);
-
-void
-sift_agg_first_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
-{
-	const Query *q = root->parse;
-
-	if (stage != UPPERREL_DISTINCT || !sift_enable_agg || !q->hasDistinctOn || !reads_owned_table(root))
-		return;
-	foreach_ptr(Path, child, first_children(root, input_rel))
-		first_add_path(root, output_rel, child);
-}
-
-static void
-first_add_path(PlannerInfo *root, RelOptInfo *output_rel, Path *child)
+static CustomPath *
+first_path(PlannerInfo *root, RelOptInfo *rel, Path *child, int bound)
 {
 	SiftAggFirstKeys keys = {0};
 	List	   *key_exprs = NIL;
@@ -223,27 +198,85 @@ first_add_path(PlannerInfo *root, RelOptInfo *output_rel, Path *child)
 	double		groups;
 
 	if (child->param_info != NULL || contain_volatile_functions((Node *) child->pathtarget->exprs) || !first_keys(root->parse, child->pathtarget, &keys))
-		return;
+		return NULL;
 	for (int i = 0; i < keys.nkey; i++)
 		key_exprs = lappend(key_exprs, list_nth(child->pathtarget->exprs, keys.key_att[i] - 1));
-	first_cost(root, child, &keys, key_exprs, &total, &groups);
+	first_cost(root, child, &keys, key_exprs, bound, &total, &groups);
 	cp = makeNode(CustomPath);
 	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = output_rel;
+	cp->path.parent = rel;
 	cp->path.pathtarget = child->pathtarget;
 	cp->path.parallel_safe = child->parallel_safe;
+	cp->path.parallel_workers = bound > 0 ? child->parallel_workers : 0;
 #if PG_VERSION_NUM >= 180000
 	cp->path.disabled_nodes = child->disabled_nodes;
 #endif
 	cp->path.pathkeys = root->sort_pathkeys;
-	cp->path.rows = clamp_row_est(groups);
+	cp->path.rows = clamp_row_est(bound > 0 ? Min(groups, bound) : groups);
 	cp->path.startup_cost = total;
 	cp->path.total_cost = total;
-	cp->custom_paths = list_make1((Path *) child);
-	cp->custom_private = list_make1(keys_pack(&keys));
+	cp->custom_paths = list_make1(child);
+	cp->custom_private = list_make2(keys_pack(&keys), makeInteger(bound));
 	cp->methods = &sift_agg_first_path_methods;
-	sift_agg_force_price(&cp->path);
-	add_path(output_rel, &cp->path);
+	return cp;
+}
+
+static void
+first_add_path(PlannerInfo *root, RelOptInfo *output_rel, Path *child)
+{
+	CustomPath *cp = first_path(root, output_rel, child, 0);
+
+	if (cp != NULL)
+	{
+		sift_agg_force_price(&cp->path);
+		add_path(output_rel, &cp->path);
+	}
+}
+
+static int
+worker_bound(const Query *q)
+{
+	const int64 bound = sift_agg_topn_bound(q->limitCount, q->limitOffset);
+
+	return q->sortClause != NIL && !q->hasTargetSRFs && q->limitOption == LIMIT_OPTION_COUNT && bound > 0 && bound <= INT_MAX / 2 ? (int) bound : 0;
+}
+
+/* A group in the global first K must be in the local first K of every participant that saw it. */
+static void
+first_add_parallel(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, Path *partial)
+{
+	const int	bound = worker_bound(root->parse);
+	CustomPath *local = bound > 0 ? first_path(root, input_rel, partial, bound) : NULL;
+
+	if (local != NULL)
+	{
+		double		rows = local->path.rows * (partial->parallel_workers + (int) parallel_leader_participation);
+
+		first_add_path(root, output_rel, (Path *) create_gather_path(root, input_rel, &local->path, local->path.pathtarget, NULL, &rows));
+	}
+	first_add_path(root, output_rel, (Path *) create_gather_path(root, input_rel, partial, partial->pathtarget, NULL, NULL));
+}
+
+void
+sift_agg_first_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
+{
+	const Query *q = root->parse;
+	Path	   *store;
+
+	if (stage != UPPERREL_DISTINCT || !sift_enable_agg || !q->hasDistinctOn || !reads_owned_table(root))
+		return;
+	if (input_rel->cheapest_total_path != NULL)
+		first_add_path(root, output_rel, input_rel->cheapest_total_path);
+	if (input_rel->consider_parallel && input_rel->partial_pathlist != NIL)
+	{
+		Path	   *partial = linitial(input_rel->partial_pathlist);
+
+		if (partial->param_info == NULL)
+			first_add_parallel(root, input_rel, output_rel, partial);
+	}
+	store = sift_agg_rows_store_path(root, input_rel);
+	if (store != NULL)
+		first_add_path(root, output_rel, store);
 }
 
 static Plan *
@@ -272,6 +305,8 @@ typedef struct FirstState
 	SiftAggFirst *first;
 	Tuplesortstate *sorted;
 	SiftAggFirstStats done;
+	int			bound;
+	int			emitted;
 	bool		ran;			/* the input is read: the groups are in first, or sorted when the statement has an order */
 } FirstState;
 
@@ -282,6 +317,7 @@ first_begin(CustomScanState *node, EState *estate, int eflags)
 	CustomScan *cs = (CustomScan *) node->ss.ps.plan;
 
 	keys_unpack(linitial(cs->custom_private), &st->keys);
+	st->bound = intVal(lsecond(cs->custom_private));
 	st->child = ExecInitNode(linitial(cs->custom_plans), estate, eflags);
 	node->custom_ps = list_make1(st->child);
 }
@@ -299,6 +335,7 @@ first_release(FirstState *st)
 	st->sorted = NULL;
 	st->cx = NULL;
 	st->ran = false;
+	st->emitted = 0;
 }
 
 /* the groups' first rows into a sort in the order of the statement, so that no sort of the rows of the input and none of the groups' is left above the node; the groups are gone before the sort merges */
@@ -309,7 +346,10 @@ first_sort(FirstState *st)
 	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
 	TupleTableSlot *group = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
 
-	st->sorted = tuplesort_begin_heap(desc, k->nsort, (AttrNumber *) k->sort_att, (Oid *) k->sort_op, (Oid *) k->sort_coll, (bool *) k->sort_nulls_first, FIRST_HALF_KB, NULL, TUPLESORT_NONE);
+	st->sorted = tuplesort_begin_heap(desc, k->nsort, (AttrNumber *) k->sort_att, (Oid *) k->sort_op, (Oid *) k->sort_coll, (bool *) k->sort_nulls_first, FIRST_HALF_KB, NULL,
+									 st->bound > 0 ? TUPLESORT_ALLOWBOUNDED : TUPLESORT_NONE);
+	if (st->bound > 0)
+		tuplesort_set_bound(st->sorted, st->bound);
 	while (sift_agg_first_next(st->first, group))
 		tuplesort_puttupleslot(st->sorted, group);
 	ExecDropSingleTupleTableSlot(group);
@@ -370,7 +410,11 @@ first_next(ScanState *ss)
 	ExecClearTuple(slot);
 	if (st->sorted == NULL)
 		return first_group(st, slot) ? slot : NULL;
-	return tuplesort_gettupleslot(st->sorted, true, false, slot, NULL) ? slot : NULL;
+	if ((st->bound > 0 && st->emitted == st->bound) || !tuplesort_gettupleslot(st->sorted, true, false, slot, NULL))
+		return NULL;
+	if (st->bound > 0)
+		st->emitted++;
+	return slot;
 }
 
 static bool
@@ -413,6 +457,8 @@ first_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 
 	ExplainPropertyInteger("Distinct On Key Count", NULL, st->keys.nkey, es);
 	ExplainPropertyInteger("Order Key Count", NULL, st->keys.nord, es);
+	if (st->bound > 0)
+		ExplainPropertyInteger("Worker Row Bound", NULL, st->bound, es);
 	if (es->analyze)
 	{
 		ExplainPropertyInteger("Rows Read", NULL, (int64) s->rows, es);

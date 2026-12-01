@@ -43,6 +43,7 @@ extern Datum sift_agg_native_datum(const SiftVec *v, uint16 r, Oid typid, int sc
 extern Datum sift_agg_dict_text(const SiftVec *v, uint16 r);
 
 /* The numeric NaN */
+extern Datum sift_agg_numeric_from_words(const uint64 *words, int nwords, bool negative, int scale);
 extern Datum sift_agg_numeric_nan(void);
 /* The same (typid a base type) for a row that may be NULL or a NaN (a numeric whose NaN the vector marks and calls invalid): *isnull says NULL, and a NaN is the datum PostgreSQL has for it */
 extern Datum sift_agg_vec_datum(const SiftVec *v, uint16 r, Oid typid, int scale, bool *isnull);

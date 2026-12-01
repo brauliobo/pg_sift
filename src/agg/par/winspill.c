@@ -16,11 +16,11 @@ struct SiftParWinSpill
 	MemoryContext cx;
 	MemoryContext bcx;
 	SiftWinSpill *sp;
+	SiftWindowExec *engine;
 	SiftWindowSpec win;
 	int			ncols;
 	int			arg_col[SIFT_WIN_MAX_FUNCS];
 	SiftVecType type[SIFT_AGG_MAX_COLS];
-	uint64		rows;
 	SiftWinSpillOut out;
 	uint8		state[SIFT_AGG_MAX_COLS][SIFT_VEC_LEN];
 	int64		peer[SIFT_WIN_MAX_KEYS][SIFT_VEC_LEN];
@@ -113,13 +113,6 @@ sift_par_win_spill_put(SiftParWinSpill *s, uint64 tag, const int64 *ord, const u
 	for (c = 0; c < s->ncols; c++)
 		cp[c] = (const char *) &cell[c];
 	sift_win_spill_put(s->sp, tag, state, cp);
-	s->rows++;
-}
-
-uint64
-sift_par_win_spill_rows(const SiftParWinSpill *s)
-{
-	return s->rows;
 }
 
 static void
@@ -166,14 +159,23 @@ spill_next(void *p, SiftWinBatch *out)
 }
 
 void
-sift_par_win_spill_run(SiftParWinSpill *s, uint64 max_bytes, SiftWinEmit emit, void *emit_arg)
+sift_par_win_spill_start(SiftParWinSpill *s, uint64 max_bytes, SiftWinEmit emit, void *emit_arg)
 {
-	SiftWindowExec *e;
-
 	sift_win_spill_sort(s->sp);
-	e = sift_window_create(s->cx, &s->win, max_bytes, spill_next, NULL, s, emit, emit_arg);
-	sift_window_run(e);
-	sift_window_free(e);
+	s->engine = sift_window_create(s->cx, &s->win, max_bytes, spill_next, NULL, s, emit, emit_arg);
+}
+
+bool
+sift_par_win_spill_step(SiftParWinSpill *s)
+{
+	return sift_window_step(s->engine);
+}
+
+void
+sift_par_win_spill_close(SiftParWinSpill *s)
+{
+	if (s->engine)
+		sift_window_free(s->engine);
 	sift_win_spill_end(s->sp);
 	MemoryContextDelete(s->cx);
 	pfree(s);

@@ -43,6 +43,7 @@ typedef struct PartSort
 	uint64	   *tag;
 	uint32		n;
 	uint32		cap;
+	uint64		row_bytes;
 	uint64		bytes;
 	PsChunk    *chunks;
 	SiftWinSpill *sp;			/* the partition read is more than max_bytes: its rows are here, and one (the first) is held */
@@ -339,6 +340,7 @@ retain(PartSort *ps, const uint8 *take)
 	PsChunk    *old = ps->chunks;
 	const uint32 before = ps->n;
 	uint32		o = 0;
+	uint64		strings = 0;
 
 	ps->chunks = NULL;
 	for (uint32 i = 0; i < before; i++)
@@ -351,13 +353,21 @@ retain(PartSort *ps, const uint8 *take)
 
 			memmove(pc->data + o * pc->esz, pc->data + i * pc->esz, pc->esz);
 			pc->valid[o] = pc->valid[i];
-			if (pc->type == SVEC_STRVIEW && pc->valid[o] == SIFT_CELL_STATE_VALUE && ((SiftStrView *) pc->data)[o].len > 12)
-				((SiftStrView *) pc->data)[o].u.ptr = arena_copy(ps, ((SiftStrView *) pc->data)[o].u.ptr, ((SiftStrView *) pc->data)[o].len);
+			if (pc->type == SVEC_STRVIEW && pc->valid[o] == SIFT_CELL_STATE_VALUE)
+			{
+				SiftStrView *sv = &((SiftStrView *) pc->data)[o];
+
+				if (sv->len > 12)
+				{
+					sv->u.ptr = arena_copy(ps, sv->u.ptr, sv->len);
+					strings += sv->len;
+				}
+			}
 		}
 		ps->tag[o++] = ps->tag[i];
 	}
 	free_chunks(old);
-	ps->bytes = ps->bytes / before * o;
+	ps->bytes = ps->row_bytes * o + strings;
 	ps->n = o;
 }
 
@@ -378,13 +388,6 @@ start_spill(PartSort *ps)
 	pfree(take);
 	if (ps->cap > PS_MIN_CAP)
 		resize(ps, PS_MIN_CAP);
-}
-
-/* the rows held are past 2 * keep + 1, which is computed without overflow for any keep a run condition gives */
-static inline bool
-over_keep(const PartSort *ps)
-{
-	return ps->spec.keep > 0 && ps->n / 2 > ps->spec.keep;
 }
 
 static void
@@ -417,13 +420,10 @@ add_row(PartSort *ps, uint32 r)
 				sv->u.ptr = arena_copy(ps, sv->u.ptr, sv->len);
 			ps->bytes += sv->len > 12 ? sv->len : 0;
 		}
-		ps->bytes += pc->esz + 1;
 	}
 	ps->tag[i] = ps->ib.tag != NULL ? ps->ib.tag[r] : 0;
-	ps->bytes += sizeof(uint64) + sizeof(uint32) + sizeof(int64) * ps->spec.n_ord;
+	ps->bytes += ps->row_bytes;
 	ps->n++;
-	if ((ps->bytes > ps->spec.max_bytes || arrays_full(ps)) && !over_keep(ps))
-		start_spill(ps);
 }
 
 static void
@@ -435,7 +435,7 @@ sort_rows(PartSort *ps)
 		qsort_arg(ps->perm, ps->n, sizeof(uint32), row_cmp, ps);
 }
 
-/* more than 2 * keep rows are held: the best keep stay, in row order of the input, so that the ties the sort breaks by that order keep falling the same way */
+/* Keep the best rows in input order so the final sort breaks ties the same way. */
 static void
 compact(PartSort *ps)
 {
@@ -446,6 +446,31 @@ compact(PartSort *ps)
 		take[ps->perm[i]] = 1;
 	retain(ps, take);
 	pfree(take);
+}
+
+static bool
+over_budget(const PartSort *ps)
+{
+	return ps->bytes > ps->spec.max_bytes || arrays_full(ps);
+}
+
+static void
+limit_partition(PartSort *ps)
+{
+	const uint64 keep = ps->spec.keep;
+	bool		pressure;
+
+	if (ps->sp != NULL)
+		return;
+	pressure = over_budget(ps);
+	if (keep > 0 && ps->n > keep && ((ps->n >= 4096 && ps->n / 2 >= keep) || pressure))
+	{
+		compact(ps);
+		if (!pressure || ps->bytes <= ps->spec.max_bytes / 2)
+			return;
+	}
+	if (pressure)
+		start_spill(ps);
 }
 
 /* reads the rows of the next partition; false when the input is at its end */
@@ -481,8 +506,7 @@ fill_partition(PartSort *ps)
 				return true;
 			add_row(ps, r);
 			ps->ipos++;
-			if (over_keep(ps))
-				compact(ps);
+			limit_partition(ps);
 		}
 	}
 	return ps->n > 0;
@@ -691,11 +715,13 @@ sift_win_partsort_open(MemoryContext cx, SiftAggSource *in, const SiftWinPsSpec 
 	ps->in = in;
 	ps->cx = cx;
 	ps->spec = *spec;
+	ps->row_bytes = sizeof(uint64) + sizeof(uint32) + sizeof(int64) * spec->n_ord;
 	ps->bcx = AllocSetContextCreate(cx, "sift window spill batch", ALLOCSET_SMALL_SIZES);
 	for (int c = 0; c < spec->ncols; c++)
 	{
 		SIFT_INVARIANT(sift_win_ps_type_ok(spec->type[c]), "window: a column of a type the partition sort does not hold");
 		ps->col[c] = (PsCol) {.type = spec->type[c],.esz = sift_win_ps_elem_size(spec->type[c])};
+		ps->row_bytes += ps->col[c].esz + 1;
 	}
 	for (int i = 0; i < spec->ncols + 1 + spec->n_ord; i++)
 	{

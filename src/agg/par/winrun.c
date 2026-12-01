@@ -25,7 +25,6 @@ typedef struct WinSlot
 	uint32		ocap;			/* the rows of the output arrays */
 	uint32		n;
 	uint32		nparts;
-	uint64		bytes;			/* what the item counts against the share of work_mem while it is in flight */
 	uint64	   *tag;
 	int64	   *ord[SIFT_WIN_MAX_KEYS];
 	uint8	   *ord_null[SIFT_WIN_MAX_KEYS];
@@ -42,7 +41,7 @@ typedef struct WinSlot
 	SiftParWinItem item;
 } WinSlot;
 
-typedef struct ParWin
+struct SiftAggParWinRun
 {
 	MemoryContext cx;
 	SiftParWinSpec ws;
@@ -56,6 +55,12 @@ typedef struct ParWin
 	int			arg_slot[SIFT_WIN_MAX_FUNCS];
 	WinSlot    *slot;
 	uint32		nslots;
+	int			nthreads;
+	SiftParArenas *arenas;
+	uint32		ready;
+	uint32		out_slot;
+	uint32		out_row;
+	bool		spill_started;
 	SiftAggBatch cur;
 	uint32		cpos;
 	bool		cur_live;
@@ -70,10 +75,11 @@ typedef struct ParWin
 	uint32		target;			/* the rows an item reaches before it ends at the next partition */
 	uint64		budget;
 	uint64		inflight_bytes;
-	uint32		inflight;
-	uint32		nspill;			/* the items that hold a sort: one at a time, each holds up to max_part_bytes */
-	uint64		rows;
-} ParWin;
+	bool		has_spill;			/* one spill at a time, at the end of the wave */
+	SiftWinStats stats;
+};
+
+typedef SiftAggParWinRun ParWin;
 
 static size_t
 elem_size(SiftVecType t)
@@ -125,7 +131,7 @@ grow_array(ParWin *w, void *p, uint32 oldcap, uint32 cap, size_t esz)
 static void
 in_grow(ParWin *w, WinSlot *s, uint32 need)
 {
-	const uint32 cap = Max(Max(need, s->cap * 2), 1024);
+	const uint32 cap = Max(Max(need, s->cap * 2), ITEM_ROWS_MIN);
 
 	s->tag = grow_array(w, s->tag, s->cap, cap, sizeof(uint64));
 	for (int k = 0; k < w->ws.n_ord; k++)
@@ -292,7 +298,7 @@ open_spill(ParWin *w, WinSlot *s)
 	const uint32 from = s->pstart[s->nparts - 1];
 
 	s->spill = sift_par_win_spill_open(w->cx, &w->ws, w->arg_slot, w->max_part_bytes);
-	w->nspill++;
+	w->has_spill = true;
 	for (uint32 i = from; i < s->n; i++)
 		spill_put_item_row(w, s, i);
 	s->n = from;
@@ -304,11 +310,6 @@ add_row(ParWin *w, WinSlot *s, uint32 r)
 {
 	const uint32 i = s->n;
 
-	if (s->spill != NULL)
-	{
-		spill_put_batch_row(w, s, r);
-		return;
-	}
 	if (i == s->cap)
 		in_grow(w, s, i + 1);
 	s->tag[i] = w->cur.tag[r];
@@ -318,6 +319,7 @@ add_row(ParWin *w, WinSlot *s, uint32 r)
 		if (w->arg_slot[f] >= 0)
 			s->arg[f][i] = win_cell(&w->cur.col[w->arg_slot[f]], r, &s->arg_null[f][i]);
 	s->n++;
+	w->stats.rows_in++;
 	w->part_bytes += Max(w->row_bytes, w->serial_row_bytes);
 	if (w->part_bytes > w->max_part_bytes)
 		open_spill(w, s);
@@ -354,11 +356,16 @@ take_rows(ParWin *w, WinSlot *s)
 		if (!batch_row_active(&w->cur, r))
 			continue;
 		start = starts_partition(w, r);
-		if (start && (s->n >= w->target || s->spill != NULL))
+		if (start && s->n >= w->target)
 			return true;
 		if (start)
 			open_partition(w, s, r);
 		add_row(w, s, r);
+		if (s->spill != NULL)
+		{
+			w->cpos++;
+			return true;
+		}
 	}
 	w->cur_live = false;
 	return false;
@@ -381,10 +388,7 @@ seal(ParWin *w, WinSlot *s)
 		s->item.arg[f] = s->arg[f];
 		s->item.arg_null[f] = s->arg_null[f];
 	}
-	s->bytes = (uint64) s->n * w->row_bytes;
-	w->inflight_bytes += s->bytes;
-	w->inflight++;
-	w->rows += s->n;
+	w->inflight_bytes += (uint64) s->n * w->row_bytes;
 }
 
 /* ---- the operator ---- */
@@ -393,8 +397,11 @@ static bool
 win_feed(void *ctx, uint32 item)
 {
 	ParWin	   *w = ctx;
-	WinSlot    *s = &w->slot[item % w->nslots];
+	WinSlot    *s;
 
+	if (item == w->nslots || w->has_spill || (item > 0 && w->inflight_bytes >= w->budget))
+		return false;
+	s = &w->slot[item];
 	s->n = 0;
 	s->nparts = 0;
 	for (;;)
@@ -411,14 +418,6 @@ win_feed(void *ctx, uint32 item)
 		return false;
 	seal(w, s);
 	return true;
-}
-
-static bool
-win_may_feed(void *ctx)
-{
-	const ParWin *w = ctx;
-
-	return w->nspill == 0 && (w->inflight == 0 || w->inflight_bytes < w->budget);
 }
 
 static bool
@@ -445,21 +444,29 @@ static void
 win_release(void *ctx, uint32 item)
 {
 	ParWin	   *w = ctx;
-	WinSlot    *s = &w->slot[item % w->nslots];
 
-	for (uint32 o = 0; o < s->n; o++)
-		w->emit(w->emit_arg, s->otag[o], s->res + (size_t) o * w->ws.nfuncs, s->res_nulls[o]);
-	if (s->spill != NULL)
+	w->ready = item + 1;
+}
+
+/* Input stays at the first unread row of the spilled partition until the preceding output is consumed. */
+static void
+finish_spill(ParWin *w, WinSlot *s)
+{
+	while (w->cur_live || next_batch(w))
 	{
-		w->rows += sift_par_win_spill_rows(s->spill);
-		sift_par_win_spill_run(s->spill, w->max_part_bytes, spill_emit, w);
-		s->spill = NULL;
-		w->nspill--;
+		for (; w->cpos < w->cur.n; w->cpos++)
+		{
+			const uint32 r = w->cpos;
+
+			if (!batch_row_active(&w->cur, r))
+				continue;
+			if (starts_partition(w, r))
+				return;
+			spill_put_batch_row(w, s, r);
+			w->stats.rows_in++;
+		}
+		w->cur_live = false;
 	}
-	w->inflight_bytes -= s->bytes;
-	w->inflight--;
-	if (s->cap > 2 * w->target)
-		slot_free(s);
 }
 
 static void
@@ -468,8 +475,7 @@ win_fallback(void *ctx, uint32 item)
 	float_overflow_error();
 }
 
-static const SiftParOps win_ops = {.feed_slot = win_feed,.release_slot = win_release,.fallback_item = win_fallback,.phase1 = win_phase1,.may_feed = win_may_feed,
-	.release_emits = true};
+static const SiftParOps win_ops = {.feed_slot = win_feed,.release_slot = win_release,.fallback_item = win_fallback,.phase1 = win_phase1};
 
 static void
 win_open(ParWin *w, const SiftAggWindowSpec *spec, const SiftAggInput *in)
@@ -499,25 +505,95 @@ win_open(ParWin *w, const SiftAggWindowSpec *spec, const SiftAggInput *in)
 	w->target = (uint32) Min(ITEM_ROWS_MAX, Max(ITEM_ROWS_MIN, w->budget / (w->nslots * w->row_bytes)));
 }
 
-int
-sift_agg_par_win_run(MemoryContext cx, const SiftAggWindowSpec *spec, const SiftAggInput *in, SiftAggSource *src, SiftWinCarry *carry, SiftAggParWinEmit emit, void *emit_arg,
-					SiftWinStats *stats)
+SiftAggParWinRun *
+sift_agg_par_win_open(MemoryContext cx, const SiftAggWindowSpec *spec, const SiftAggInput *in, SiftAggSource *src, SiftWinCarry *carry, SiftAggParWinEmit emit, void *emit_arg)
 {
 	const int	nthreads = sift_par_pool_threads();
 	MemoryContext pcx = sift_mem_allocset_create(cx, "sift agg window threads");
 	ParWin	   *w = MemoryContextAllocAligned(pcx, sizeof(ParWin), _Alignof(ParWin), MCXT_ALLOC_ZERO);
-	SiftParArenas *ar = sift_par_arenas_create(pcx, nthreads, SIFT_ARENA_ALIGN, SIFT_ARENA_ALIGN, SIFT_ARENA_ALIGN);
 
 	w->cx = pcx;
 	w->src = src;
 	w->carry = carry;
 	w->emit = emit;
 	w->emit_arg = emit_arg;
+	w->nthreads = nthreads;
 	w->nslots = 2 * nthreads;
 	w->slot = MemoryContextAllocZero(pcx, sizeof(WinSlot) * w->nslots);
+	w->arenas = sift_par_arenas_create(pcx, nthreads, SIFT_ARENA_ALIGN, SIFT_ARENA_ALIGN, SIFT_ARENA_ALIGN);
 	win_open(w, spec, in);
-	sift_par_run(&(SiftParCfg) {.mode = SIFT_PAR_RING,.nthreads = nthreads,.ring_slots = w->nslots}, &win_ops, w, ar, NULL);
-	*stats = (SiftWinStats) {.rows_in = w->rows,.rows_looked = w->rows,.rows_out = w->rows};
-	MemoryContextDelete(pcx);
-	return nthreads;
+	return w;
+}
+
+static bool
+next_wave(ParWin *w)
+{
+	if (w->src_done)
+		return false;
+	w->ready = w->out_slot = 0;
+	w->inflight_bytes = 0;
+	w->has_spill = false;
+	sift_par_run(&(SiftParCfg) {.mode = SIFT_PAR_RING,.nthreads = w->nthreads,.ring_slots = w->nslots}, &win_ops, w, w->arenas, NULL);
+	return w->ready > 0;
+}
+
+bool
+sift_agg_par_win_step(ParWin *w)
+{
+	while (w->out_slot < w->ready || next_wave(w))
+	{
+		WinSlot    *s = &w->slot[w->out_slot];
+
+		if (w->out_row < s->n)
+		{
+			const uint32 o = w->out_row++;
+
+			w->emit(w->emit_arg, s->otag[o], s->res + (size_t) o * w->ws.nfuncs, s->res_nulls[o]);
+			w->stats.rows_out++;
+			return true;
+		}
+		if (s->spill != NULL)
+		{
+			if (!w->spill_started)
+			{
+				finish_spill(w, s);
+				sift_par_win_spill_start(s->spill, w->max_part_bytes, spill_emit, w);
+				w->spill_started = true;
+			}
+			if (sift_par_win_spill_step(s->spill))
+			{
+				w->stats.rows_out++;
+				return true;
+			}
+			sift_par_win_spill_close(s->spill);
+			s->spill = NULL;
+			w->spill_started = false;
+		}
+		if (s->cap > 2 * w->target)
+			slot_free(s);
+		w->out_slot++;
+		w->out_row = 0;
+	}
+	return false;
+}
+
+const SiftWinStats *
+sift_agg_par_win_stats(const ParWin *w)
+{
+	return &w->stats;
+}
+
+int
+sift_agg_par_win_threads(const ParWin *w)
+{
+	return w->nthreads;
+}
+
+void
+sift_agg_par_win_close(ParWin *w)
+{
+	for (uint32 i = 0; i < w->ready; i++)
+		if (w->slot[i].spill)
+			sift_par_win_spill_close(w->slot[i].spill);
+	MemoryContextDelete(w->cx);
 }

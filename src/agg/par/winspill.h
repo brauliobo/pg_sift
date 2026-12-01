@@ -18,9 +18,8 @@ extern SiftParWinSpill *sift_par_win_spill_open(MemoryContext cx, const SiftParW
 /* A row: its tag, the value and NULL flag of each order key, and of the argument of each function that has one (the layout of a SiftParWinItem) */
 extern void sift_par_win_spill_put(SiftParWinSpill *s, uint64 tag, const int64 *ord, const uint8 *ord_null, const int64 *arg, const uint8 *arg_null);
 
-extern uint64 sift_par_win_spill_rows(const SiftParWinSpill *s);
-
-/* Sorts the rows, runs the functions over them with at most max_bytes held by the frames, gives each row to emit, and ends the sort */
-extern void sift_par_win_spill_run(SiftParWinSpill *s, uint64 max_bytes, SiftWinEmit emit, void *emit_arg);
+extern void sift_par_win_spill_start(SiftParWinSpill *s, uint64 max_bytes, SiftWinEmit emit, void *emit_arg);
+extern bool sift_par_win_spill_step(SiftParWinSpill *s);
+extern void sift_par_win_spill_close(SiftParWinSpill *s);
 
 #endif							/* SIFT_AGG_PAR_WINSPILL_H */

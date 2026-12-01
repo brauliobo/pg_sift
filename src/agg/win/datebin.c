@@ -3,8 +3,6 @@
  */
 #include "agg/win/datebin.h"
 
-#include <stdio.h>
-
 #include "agg/tseries_fast.h"
 
 /* ---- date_bin ---- */
@@ -189,36 +187,6 @@ sift_numavg_exact(SiftI128 sum, uint64 count, int sum_scale, SiftNumAvg *out)
 	return true;
 }
 
-int
-sift_numavg_text(const SiftNumAvg *a, char *buf, size_t cap)
-{
-	char		dig[1100];
-	int			nd = 0, pos = 0;
-	u128		v = a->mag;
-
-	do
-	{
-		dig[nd++] = (char) ('0' + (int) (v % 10));
-		v /= 10;
-	} while (v != 0);
-	if (a->scale + 1 > (int) sizeof(dig) - 48)
-		return -1;
-	while (nd < a->scale + 1)
-		dig[nd++] = '0';
-	if (nd + 3 > (int) cap)
-		return -1;
-	if (a->neg)
-		buf[pos++] = '-';
-	for (int i = nd - 1; i >= 0; i--)
-	{
-		buf[pos++] = dig[i];
-		if (i == a->scale && a->scale > 0)
-			buf[pos++] = '.';
-	}
-	buf[pos] = '\0';
-	return pos;
-}
-
 /* ---- SiftWinx ---- */
 
 /* A value of the argument of a row, whatever its type: an integer, a date, a timestamp or a numeric of at most 18 digits as an integer, a float8 as its bits, a numeric of more digits as 128 bits */
@@ -255,6 +223,9 @@ struct SiftWinx
 	SiftWinxEmit emit;
 	void	   *emit_arg;
 	SiftWinxStats st;
+	SiftWinxBatch batch;
+	uint32		pos;
+	bool		eof;
 	bool		have_prev;
 	int64		prev_part[SIFT_WINX_MAX_KEYS];
 	uint8		prev_part_null;
@@ -272,6 +243,8 @@ struct SiftWinx
 	uint64	   *pnum;
 	WinxCell   *pcells;
 	uint64		npend;
+	uint64		pnext;
+	bool		spill_rewound;
 	uint64		pcap;
 	BufFile    *pspill;			/* the rows of a peer group past max_pending, (tag, row number, cells) each, in arrival order */
 	uint64		nspilled;
@@ -744,11 +717,12 @@ winx_lead_pop(SiftWinx *w)
 	w->lcount--;
 }
 
-static void
-winx_lead_drain(SiftWinx *w)
+static bool
+winx_lead_drain(SiftWinx *w, uint64 until)
 {
-	while (w->lcount > 0)
+	while (w->lcount > 0 && w->st.rows < until)
 		winx_lead_pop(w);
+	return w->lcount == 0;
 }
 
 static void
@@ -794,38 +768,38 @@ winx_spill_row(SiftWinx *w, uint64 tag, uint64 row_number, const WinxCell *cells
 	w->st.max_pending = Max(w->st.max_pending, w->npend + w->nspilled);
 }
 
-static void
-winx_unspill(SiftWinx *w)
+static bool
+winx_flush(SiftWinx *w, uint64 until)
 {
-	WinxCell	cells[SIFT_WINX_MAX_FUNCS];
-	uint64		head[2];
-
-	SIFT_INVARIANT(BufFileSeek(w->pspill, 0, 0, SEEK_SET) == 0, "window: could not rewind the spill of a peer group");
-	for (uint64 i = 0; i < w->nspilled; i++)
+	while (w->pnext < w->npend && w->st.rows < until)
 	{
+		const uint64 i = w->pnext++;
+
+		winx_emit_row(w, w->ptag[i], w->pnum[i], &w->pcells[i * w->ncells]);
+	}
+	if (w->nspilled && w->st.rows < until && !w->spill_rewound)
+	{
+		SIFT_INVARIANT(BufFileSeek(w->pspill, 0, 0, SEEK_SET) == 0, "window: could not rewind the spill of a peer group");
+		w->spill_rewound = true;
+	}
+	while (w->nspilled && w->st.rows < until)
+	{
+		WinxCell	cells[SIFT_WINX_MAX_FUNCS];
+		uint64		head[2];
+
 		BufFileReadExact(w->pspill, head, sizeof(head));
 		BufFileReadExact(w->pspill, cells, sizeof(WinxCell) * w->ncells);
+		w->nspilled--;
 		winx_emit_row(w, head[0], head[1], cells);
-		if ((i & 1023) == 0)
-			CHECK_FOR_INTERRUPTS();
 	}
-	BufFileClose(w->pspill);
+	if (w->st.rows == until)
+		return false;
+	if (w->pspill != NULL)
+		BufFileClose(w->pspill);
 	w->pspill = NULL;
-	w->nspilled = 0;
-}
-
-static void
-winx_flush(SiftWinx *w)
-{
-	for (uint64 i = 0; i < w->npend; i++)
-	{
-		winx_emit_row(w, w->ptag[i], w->pnum[i], &w->pcells[i * w->ncells]);
-		if ((i & 1023) == 0)
-			CHECK_FOR_INTERRUPTS();
-	}
-	w->npend = 0;
-	if (w->nspilled > 0)
-		winx_unspill(w);
+	w->spill_rewound = false;
+	w->pnext = w->npend = 0;
+	return true;
 }
 
 static void
@@ -868,69 +842,76 @@ winx_new_partition(SiftWinx *w)
 	w->st.partitions++;
 }
 
-static void
-winx_batch(SiftWinx *w, const SiftWinxBatch *b)
+static bool
+winx_row(SiftWinx *w, const SiftWinxBatch *b, uint32 r, uint64 until)
 {
-	for (uint32 r = 0; r < b->n; r++)
-	{
-		int64		part[SIFT_WINX_MAX_KEYS], ord[SIFT_WINX_MAX_KEYS];
-		uint8		part_null = 0, ord_null = 0;
-		bool		new_part, new_peer = false;
-		uint64		tag = b->tag != NULL ? b->tag[r] : w->st.rows + w->npend + w->nspilled + w->lcount;
-		WinxCell	cells[SIFT_WINX_MAX_FUNCS];
+	int64		part[SIFT_WINX_MAX_KEYS], ord[SIFT_WINX_MAX_KEYS];
+	uint8		part_null = 0, ord_null = 0;
+	bool		new_part, new_peer = false;
+	uint64		tag = b->tag != NULL ? b->tag[r] : w->st.rows_in;
+	WinxCell	cells[SIFT_WINX_MAX_FUNCS];
 
-		if (b->mask != NULL && !mask_bit(b->mask, r))
-			continue;
-		for (int k = 0; k < w->spec.n_part; k++)
-			if (!vec_i64(b->part[k], r, &part[k]))
-				part_null |= (uint8) (1 << k), part[k] = 0;
-		for (int k = 0; k < w->spec.n_ord; k++)
-			if (!vec_i64(b->ord[k], r, &ord[k]))
-				ord_null |= (uint8) (1 << k), ord[k] = 0;
-		new_part = !w->have_prev || part_null != w->prev_part_null || memcmp(part, w->prev_part, sizeof(int64) * (size_t) w->spec.n_part) != 0;
-		if (!new_part)
-			new_peer = ord_null != w->prev_ord_null || memcmp(ord, w->prev_ord, sizeof(int64) * (size_t) w->spec.n_ord) != 0;
-		if (new_part || new_peer)
-			winx_flush(w);
-		if (new_part)
-		{
-			winx_lead_drain(w);
-			winx_new_partition(w);
-		}
-		else if (new_peer)
-		{
-			w->rank = w->part_idx + 1;
-			w->dense++;
-		}
-		w->have_prev = true;
-		memcpy(w->prev_part, part, sizeof(int64) * (size_t) w->spec.n_part);
-		memcpy(w->prev_ord, ord, sizeof(int64) * (size_t) w->spec.n_ord);
-		w->prev_part_null = part_null;
-		w->prev_ord_null = ord_null;
-		w->part_idx++;
-		winx_row_cells(w, b, r, cells);
-		winx_row_fold(w, b, r);
-		if (w->spec.range_frame)
-			winx_pend(w, tag, w->part_idx, cells);
-		else
-			winx_emit_row(w, tag, w->part_idx, cells);
+	if (b->mask != NULL && !mask_bit(b->mask, r))
+		return true;
+	for (int k = 0; k < w->spec.n_part; k++)
+		if (!vec_i64(b->part[k], r, &part[k]))
+			part_null |= (uint8) (1 << k), part[k] = 0;
+	for (int k = 0; k < w->spec.n_ord; k++)
+		if (!vec_i64(b->ord[k], r, &ord[k]))
+			ord_null |= (uint8) (1 << k), ord[k] = 0;
+	new_part = !w->have_prev || part_null != w->prev_part_null || memcmp(part, w->prev_part, sizeof(int64) * (size_t) w->spec.n_part) != 0;
+	if (!new_part)
+		new_peer = ord_null != w->prev_ord_null || memcmp(ord, w->prev_ord, sizeof(int64) * (size_t) w->spec.n_ord) != 0;
+	if ((new_part || new_peer) && !winx_flush(w, until))
+		return false;
+	if (new_part)
+	{
+		if (!winx_lead_drain(w, until) || w->st.rows == until)
+			return false;
+		winx_new_partition(w);
 	}
+	else if (new_peer)
+	{
+		w->rank = w->part_idx + 1;
+		w->dense++;
+	}
+	w->have_prev = true;
+	memcpy(w->prev_part, part, sizeof(int64) * (size_t) w->spec.n_part);
+	memcpy(w->prev_ord, ord, sizeof(int64) * (size_t) w->spec.n_ord);
+	w->prev_part_null = part_null;
+	w->prev_ord_null = ord_null;
+	w->part_idx++;
+	w->st.rows_in++;
+	winx_row_cells(w, b, r, cells);
+	winx_row_fold(w, b, r);
+	if (w->spec.range_frame)
+		winx_pend(w, tag, w->part_idx, cells);
+	else
+		winx_emit_row(w, tag, w->part_idx, cells);
+	return true;
 }
 
-void
-sift_winx_run(SiftWinx *w)
+bool
+sift_winx_step(SiftWinx *w)
 {
-	SiftWinxBatch b;
+	const uint64 until = w->st.rows + 1;
 
-	for (;;)
+	while (!w->eof && w->st.rows < until)
 	{
-		memset(&b, 0, sizeof(b));
-		if (!w->next(w->src, &b))
-			break;
-		winx_batch(w, &b);
+		if (w->pos == w->batch.n)
+		{
+			CHECK_FOR_INTERRUPTS();
+			w->batch = (SiftWinxBatch) {0};
+			w->pos = 0;
+			w->eof = !w->next(w->src, &w->batch);
+			continue;
+		}
+		if (winx_row(w, &w->batch, w->pos, until))
+			w->pos++;
 	}
-	winx_flush(w);
-	winx_lead_drain(w);
+	if (w->eof && winx_flush(w, until))
+		winx_lead_drain(w, until);
+	return w->st.rows == until;
 }
 
 const SiftWinxStats *

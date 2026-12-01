@@ -60,7 +60,6 @@ array-append	src/agg/vexpr.c	text[o++] = digits[i];	the text holds the sign, at 
 array-append	src/agg/vexpr.c	text[o++] = '.';	the text holds the sign, at most 39 digits and a point: 64 bytes
 blocknumber-sum	src/col/f2/part/format.c	BlockNumber blk = ext[e].start + b;	the extents are blocks of this relation that sift_bulk_extend has just extended it to, and PostgreSQL refuses a relation past MaxBlockNumber
 blocknumber-sum	src/table/f2/blob.c	BlockNumber blk = ref->ext[e].start + b;	the extents of a blob reference are blocks of this relation written by this file, and sift_blk_read refuses a block past its end
-array-append	src/agg/win/datebin.c	dig[nd++] = (char) ('0' + (int) (v % 10));	v is a 128-bit magnitude of at most 39 decimal digits and dig holds 1100
 cast-after-product	src/agg/vexpr/cal.c	d[i] = (int64) (q * per - bias + shift);	q is the floor of u / per, so q * per is at most u, which fits 64 bits
 cast-after-product	src/col/f2/maint.c	v[3] = Int64GetDatum(autovacuum_vac_thresh + (int64) (autovacuum_vac_scale * Max(tab->live_tuples, 0)));	a double: the scale (a GUC of at most 100) times a tuple count, far below 2^63
 array-append	src/col/f2/proj/spec.c	name[len++] = *ps->p++;	the loop condition stops at len + 1 < sizeof(name)
@@ -84,7 +83,6 @@ array-append	src/agg/cost/card_est.c	w = a->heap[a->nheap++] = palloc(p->nvals *
 array-append	src/agg/group/out.c	out[o++] = '-';	out takes the sign, at most 58 digits of the 192-bit magnitude of wide_numeric (39 of a 128-bit one), the point and the NUL: 61 of its 96 (the scale is at most SIFT_COL_MAX_WIDE_SCALE, 38, so it adds no digit beyond those)
 array-append	src/agg/group/out.c	out[o++] = rev[i];	out takes the sign, at most 58 digits of the 192-bit magnitude of wide_numeric (39 of a 128-bit one), the point and the NUL: 61 of its 96 (the scale is at most SIFT_COL_MAX_WIDE_SCALE, 38, so it adds no digit beyond those)
 array-append	src/agg/group/out.c	out[o++] = '.';	out takes the sign, at most 58 digits of the 192-bit magnitude of wide_numeric (39 of a 128-bit one), the point and the NUL: 61 of its 96 (the scale is at most SIFT_COL_MAX_WIDE_SCALE, 38, so it adds no digit beyond those)
-array-append	src/agg/group/out.c	rev[n++] = '0' + (int) (u % 10);	a 128-bit magnitude has at most 39 digits and the loop adds zeros only up to scale + 1, with the scale at most SIFT_COL_MAX_WIDE_SCALE (38): n stays under the 48 of rev
 array-append	src/agg/group/out.c	rev[n++] = '0' + (int) rem;	a 192-bit magnitude has at most 58 digits and the loop adds zeros only up to scale + 1, with the scale at most SIFT_COL_MAX_WIDE_SCALE (38): n stays under the 72 of rev
 array-append	src/agg/par/group_key.c	w[i++] = r->count;	w holds pgk_word_rec_size / 8 words: nk + nsum, plus the count of a partial record; sift_par_group_spec_holds refuses a spec whose slot layout (pgk_layout, at most CMP_MAX_WORDS) does not take them
 array-append	src/agg/par/group_key.c	w[i++] = r->sum[m];	w holds pgk_word_rec_size / 8 words: nk + nsum, plus the count of a partial record; sift_par_group_spec_holds refuses a spec whose slot layout (pgk_layout, at most CMP_MAX_WORDS) does not take them

@@ -58,24 +58,6 @@ numeric_of_digits(const char *rev, int n, bool neg, int scale)
 	return DirectFunctionCall3(numeric_in, CStringGetDatum(out), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
 }
 
-static Datum
-scaled_numeric_text(SiftI128 v, int scale)
-{
-	char		rev[48];
-	int			n = 0;
-	unsigned __int128 u = ((unsigned __int128) (uint64) v.hi << 64) | v.lo;
-	const bool	neg = v.hi < 0;
-
-	if (neg)
-		u = -u;
-	do
-	{
-		rev[n++] = '0' + (int) (u % 10);
-		u /= 10;
-	} while (u != 0 || n <= scale);
-	return numeric_of_digits(rev, n, neg, scale);
-}
-
 /* the numeric of the 192-bit sum of a AGGA_SUM_WIDE state: the 128-bit path when it fits, else its decimal digits */
 static Datum
 wide_numeric(const AggAcc *acc, int scale)
@@ -122,7 +104,7 @@ wide_sum_datum(const SiftAggCall *a, const AggAcc *acc, bool *isnull)
 	return wide_numeric(acc, a->arg.scale);
 }
 
-/* The digits of PostgreSQL's numeric straight from the 128-bit integer (agg/acc.h), through its wire format: no decimal string is made and parsed; only a value too wide for them takes the text */
+/* The digits of PostgreSQL's numeric straight from the 128-bit integer (agg/acc.h), through its wire format. */
 Datum
 sift_agg_scaled_numeric(SiftI128 v, int scale)
 {
@@ -134,7 +116,13 @@ sift_agg_scaled_numeric(SiftI128 v, int scale)
 				nd = sift_agg_i128_digits(v, scale, &neg, digits, &weight);
 
 	if (nd < 0)
-		return scaled_numeric_text(v, scale);
+	{
+		const unsigned __int128 raw = ((unsigned __int128) (uint64) v.hi << 64) | v.lo;
+		const unsigned __int128 mag = neg ? -raw : raw;
+		const uint64 words[] = {(uint64) mag, (uint64) (mag >> 64)};
+
+		return sift_agg_numeric_from_words(words, lengthof(words), neg, scale);
+	}
 	pq_writeint16(&wire, nd);
 	pq_writeint16(&wire, weight);
 	pq_writeint16(&wire, neg ? AGG_NUMERIC_SIGN_NEG : 0);
