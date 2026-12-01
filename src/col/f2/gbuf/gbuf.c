@@ -31,13 +31,19 @@ typedef struct PinKey
 	uint32		schema_hash;
 } PinKey;
 
-/* The pins nobody holds are on free_lru, the one released longest ago first: the one to drop is its head, and a pin that is held is on no list but that of its relation */
+typedef struct PinLru
+{
+	dlist_head	head;
+	Size		bytes;
+} PinLru;
+
 typedef struct PinEntry
 {
 	PinKey		key;
 	Oid			relid;
 	uint32		relhash;		/* sift_f2_rel_hash of the relation, taken when the pin is made */
 	SiftF2PartPin *pin;
+	PinLru	   *idle;
 	dlist_node	lru_node;
 	Size		idle_bytes;
 	dlist_node	rel_node;
@@ -51,14 +57,25 @@ static struct
 	HTAB	   *by_key;
 	HTAB	   *by_rel;			/* RelList of the pins of each relation */
 	MemoryContext cx;
-	dlist_head	free_lru;
-	Size		idle_bytes;
+	PinLru		lookup;
+	PinLru		scan;
 } pins;
+
+static PinEntry *
+pin_lru_head(PinLru *idle)
+{
+	return dlist_is_empty(&idle->head) ? NULL : dlist_head_element(PinEntry, lru_node, &idle->head);
+}
 
 static PinEntry *
 pin_victim(void)
 {
-	return pins.by_key == NULL || dlist_is_empty(&pins.free_lru) ? NULL : dlist_container(PinEntry, lru_node, dlist_head_node(&pins.free_lru));
+	PinEntry   *lookup = pin_lru_head(&pins.lookup);
+	PinEntry   *scan = pin_lru_head(&pins.scan);
+
+	if (lookup == NULL || (scan != NULL && scan->pin->lru_tick < lookup->pin->lru_tick))
+		return scan;
+	return lookup;
 }
 
 static Size
@@ -73,7 +90,7 @@ pin_leave_idle(PinEntry *e)
 	if (e->idle_bytes == 0)
 		return;
 	dlist_delete(&e->lru_node);
-	pins.idle_bytes -= e->idle_bytes;
+	e->idle->bytes -= e->idle_bytes;
 	e->idle_bytes = 0;
 }
 
@@ -116,12 +133,15 @@ pin_evict_one(void)
 static void
 pin_trim(void)
 {
-	Size		limit = sift_cache_scan_bytes() / 8;
-	Size		before = pins.idle_bytes;
+	Size		limit = (Size) sift_backend_cache_kb * 1024 / 8;
+	Size		scan_limit = sift_cache_scan_bytes() / 8;
+	Size		before = pins.lookup.bytes + pins.scan.bytes;
 
-	while (pins.idle_bytes > limit && pin_evict_one())
+	while (pins.scan.bytes > scan_limit)
+		pin_drop(pin_lru_head(&pins.scan));
+	while (pins.lookup.bytes + pins.scan.bytes > limit && pin_evict_one())
 		;
-	sift_mem_release_os(before - pins.idle_bytes);
+	sift_mem_release_os(before - pins.lookup.bytes - pins.scan.bytes);
 }
 
 /* The pin of an invalidated relation is dropped, or marked to go when its last holder lets go */
@@ -246,7 +266,8 @@ pin_cache_init(void)
 	/* MEM[MEM-IDLE-10]: cachebudget f2 part pins HTAB (32 init entries; grows under the backend cache budget) */
 	pins.by_key = hash_create("sift cache f2 table part pins", PIN_CACHE_INIT, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	pins.by_rel = rel_lists_create("sift cache f2 table part pins by relation", pins.cx);
-	dlist_init(&pins.free_lru);
+	dlist_init(&pins.lookup.head);
+	dlist_init(&pins.scan.head);
 	sift_cache_register(&pin_kind);
 	f2_gbuf_register_invalidation();
 }
@@ -398,6 +419,7 @@ sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32
 		e->pin = pin;
 		e->relid = RelationGetRelid(rel);
 		e->relhash = sift_f2_rel_hash(rel);
+		e->idle = &pins.lookup;
 		e->idle_bytes = 0;
 		pin->entry = e;
 		MemoryContextSetParent(pin->cx, pins.cx);
@@ -441,9 +463,9 @@ sift_f2_pin_release(SiftF2PartPin *pin)
 	else
 	{
 		pin->lru_tick = sift_cache_tick();
-		dlist_push_tail(&pins.free_lru, &e->lru_node);
+		dlist_push_tail(&e->idle->head, &e->lru_node);
 		e->idle_bytes = entry_bytes(pin->cx);
-		pins.idle_bytes += e->idle_bytes;
+		e->idle->bytes += e->idle_bytes;
 		pin_trim();
 	}
 }
@@ -545,6 +567,8 @@ gbuf_make(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, Memory
 SiftF2GranuleBuf *
 sift_f2_gbuf_load(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g)
 {
+	if (!pin->uncached)
+		pin->entry->idle = &pins.scan;
 	return gbuf_make(rel, store, pin, g, TopTransactionContext, false);
 }
 
