@@ -5,6 +5,7 @@
 
 #include "col/f2/meta.h"
 #include "core/f2/fsm/int.h"
+#include "core/memtrack.h"
 #include "core/popcount.h"
 
 bool
@@ -89,6 +90,8 @@ SiftFsmStats
 sift_fsm_check(Relation rel)
 {
 	SiftFsmStats st = {0};
+	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift fsm check");
+	MemoryContext old = MemoryContextSwitchTo(scratch);
 	Buffer		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
 	const SiftColMetaPageData *meta = SIFT_COL_META(BufferGetPage(buf0));
 	Buffer		rootbuf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
@@ -161,5 +164,7 @@ sift_fsm_check(Relation rel)
 	sift_fsm_dir_free(&dir);
 	UnlockReleaseBuffer(rootbuf);
 	UnlockReleaseBuffer(buf0);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(scratch);
 	return st;
 }

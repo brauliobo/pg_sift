@@ -136,6 +136,49 @@ test_wide_superseded(void)
 	pfree(chain.arena);
 }
 
+typedef struct MeasuredChain
+{
+	ChainSource	source;
+	Size		peak;
+} MeasuredChain;
+
+static const char *
+measured_page(void *ctx, int i, uint32 *count)
+{
+	MeasuredChain *m = ctx;
+
+	m->peak = Max(m->peak, pgshim_live_bytes());
+	return chain_page(&m->source, i, count);
+}
+
+static void
+test_superseded_memory(void)
+{
+	enum { PAGES = 60, PER_PAGE = 50 };
+	SiftColDeltaChain chain = {.npages = PAGES,.arena = palloc0(BLCKSZ * PAGES)};
+	MeasuredChain measured = {.source = {&chain}};
+	SiftColDeltaPageSource src = {.ctx = &measured,.npages = PAGES,.page = measured_page};
+	SiftColDeltaHorizon hz = {.status = status_of};
+	SiftColDeltaCompactPlan plan;
+	uint64		live = PART;
+	Size		baseline = pgshim_live_bytes();
+
+	for (int p = 0; p < PAGES; p++)
+	{
+		Chain		c = {.page = chain.arena + p * BLCKSZ,.used = sizeof(SiftColDeltaPageData)};
+
+		SiftPageSetUsed(c.page, c.used);
+		put(&c, p * PER_PAGE, 10, 1u << 1);
+		for (int i = 0; i < PER_PAGE; i++)
+			put(&c, p * PER_PAGE + i, 11, 0x1fe);
+	}
+	sift_col_delta_compact_stream(&src, NULL, 0, &live, 1, &hz, UINT32_MAX, &plan);
+	SIFT_CHECK(plan.ndropped == PAGES && plan.ncarry == PAGES * PER_PAGE);
+	SIFT_CHECKF(measured.peak - baseline <= 384 * 1024, "supersession planning used %zu bytes", measured.peak - baseline);
+	sift_col_delta_compact_plan_free(&plan);
+	pfree(chain.arena);
+}
+
 enum { REWRITTEN = 7, OTHER = 8, MOVED_TO = 9 };
 
 typedef struct Emitted
@@ -285,6 +328,8 @@ main(void)
 	if (unit_wants("compact_superseded"))
 		test_superseded();
 	test_wide_superseded();
+	if (unit_wants("compact_superseded_memory"))
+		test_superseded_memory();
 	if (unit_wants("compact_carry"))
 		test_carry();
 	if (unit_wants("compact_carry_tail"))
