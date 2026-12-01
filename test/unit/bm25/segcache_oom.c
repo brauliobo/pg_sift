@@ -19,7 +19,9 @@ static void test_pfree(void *p);
 #define MemoryContextAlloc			test_alloc
 #define MemoryContextAllocAligned	test_alloc_aligned
 #define pfree						test_pfree
+#define sift_cache_free			test_pfree
 #include "bm25/segcache.c"
+#undef sift_cache_free
 #undef MemoryContextAlloc
 #undef MemoryContextAllocAligned
 #undef pfree

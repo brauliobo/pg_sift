@@ -18,46 +18,29 @@ range_window(uint64 max_bytes)
 }
 
 static void
-grow(void *arg)
-{
-	grow_ring(arg);
-}
-
-/* a ring of cap rows (none held) at a work_mem of 16 GB: grows to twice cap, or spills */
-static bool
-grow_at(uint32 cap, uint32 *cap_after)
-{
-	SiftWindowExec *w = range_window((uint64) 4 << 30);
-	const uint32 cap0 = w->cap;
-	bool		ok;
-
-	w->cap = cap;
-	ok = pgshim_try(grow, w);
-	*cap_after = w->cap;
-	if (w->cap == cap)
-		w->cap = cap0;
-	sift_window_free(w);
-	return ok;
-}
-
-static void
 test_ring_grows(void)
 {
-	uint32		cap;
+	SiftWindowExec *w = range_window(UINT64CONST(4) << 30);
+	const uint32 cap = w->cap;
 
-	SIFT_CHECK(grow_at(64, &cap) && cap == 128);
+	grow_ring(w);
+	SIFT_CHECK(w->cap == 2 * cap && w->spill == NULL);
+	sift_window_free(w);
 }
 
 static void
 test_ring_past_max_alloc_spills(void)
 {
-	uint32		cap;
+	SiftWindowExec *w = range_window(UINT64CONST(4) << 30);
+	const uint32 cap = pg_nextpower2_32(MaxAllocSize / w->row_size + 1) / 2;
 
-	SIFT_CHECK((uint64) 2 * (1U << 22) * sizeof(SiftWinRow) > MaxAllocSize);
-	SIFT_CHECK(grow_at(1U << 22, &cap));
-	SIFT_CHECK(cap == 1U << 22);
-	SIFT_CHECK(grow_at(1U << 31, &cap));
-	SIFT_CHECK(cap == 1U << 31);
+	w->cap = cap;
+	grow_ring(w);
+	SIFT_CHECK(w->cap == cap && w->spill != NULL);
+	w->cap = 1U << 31;
+	grow_ring(w);
+	SIFT_CHECK(w->cap == 1U << 31 && w->spill != NULL);
+	sift_window_free(w);
 }
 
 int

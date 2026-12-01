@@ -13,10 +13,24 @@
 sigjmp_buf *PG_exception_stack;
 ErrorContextCallback *error_context_stack;
 
-static int	unpins,
-			reserved,
+static int	reserved,
 			fail_reserve_at = -1;
 static bool fail_load;
+static PGAlignedBlock dir_page;
+char	   *BufferBlocks = dir_page.data;
+
+Buffer
+sift_blk_read(Relation rel, BlockNumber blk, int lockmode)
+{
+	SIFT_CHECK(blk == 7 && lockmode == BUFFER_LOCK_SHARE);
+	return 1;
+}
+
+void
+UnlockReleaseBuffer(Buffer buf)
+{
+	SIFT_CHECK(buf == 1);
+}
 
 void
 pg_re_throw(void)
@@ -30,10 +44,18 @@ throw_error(void)
 	pg_re_throw();
 }
 
+static const char *
+read_dir(void *ctx, BlockNumber blk, SiftPageType type)
+{
+	SIFT_CHECK(blk == 7 && type == SIFT_PT_L0_SLAB && fail_load);
+	throw_error();
+	return NULL;
+}
+
 void
 sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id)
 {
-	*h = (SiftHrefIo) {.rel = rel,.part_id = part_id};
+	*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.read_lock = read_dir}};
 }
 
 void
@@ -53,19 +75,6 @@ sift_href_io_unreserve(SiftHrefIo *h)
 {
 	reserved -= h->npool;
 	h->npool = 0;
-}
-
-void
-sift_l0_shm_load(const SiftL0PageIO *io, SiftL0ShardShm *shm, BlockNumber dir_blk)
-{
-	if (fail_load)
-		throw_error();
-}
-
-void
-sift_l0_hot_unpin(SiftL0ShardShm *e)
-{
-	unpins++;
 }
 
 FullTransactionId
@@ -89,7 +98,7 @@ fails(void (*fn) (void))
 {
 	volatile bool failed = false;
 
-	unpins = reserved = 0;
+	reserved = 0;
 	PG_TRY();
 	{
 		fn();
@@ -109,6 +118,7 @@ flush(void)
 {
 	HotFlush	hf = {0};
 
+	pg_atomic_init_u32(&entry.active, 1);
 	flush_shared(&hf, NULL, &t, hold(&entry), 7);
 }
 
@@ -124,7 +134,7 @@ test_flush_load_fails(void)
 	pg_atomic_init_u32(&entry.dir_blk, 3);
 	fail_load = true;
 	SIFT_CHECK(fails(flush));
-	SIFT_CHECKF(nheld == 0 && unpins == 1, "a flush whose directory does not load gives its entry back: %d held, %d unpinned", nheld, unpins);
+	SIFT_CHECKF(nheld == 0 && pg_atomic_read_u32(&entry.active) == 0, "a flush whose directory does not load gives its entry back: %d held, %u pins", nheld, pg_atomic_read_u32(&entry.active));
 }
 
 static void
@@ -133,7 +143,7 @@ test_flush_reserve_fails(void)
 	pg_atomic_init_u32(&entry.dir_blk, 7);
 	fail_reserve_at = 3;
 	SIFT_CHECK(fails(flush));
-	SIFT_CHECKF(nheld == 0 && unpins == 1 && reserved == 0, "a flush that cannot reserve its pages gives them and its entry back: %d held, %d reserved", nheld, reserved);
+	SIFT_CHECKF(nheld == 0 && pg_atomic_read_u32(&entry.active) == 0 && reserved == 0, "a flush that cannot reserve its pages gives them and its entry back: %d held, %d reserved", nheld, reserved);
 }
 
 static void
@@ -154,13 +164,14 @@ test_many_errors(void)
 		fail_load = true;
 		SIFT_CHECK(fails(flush));
 	}
-	SIFT_CHECKF(nheld == 0, "no entry stays held: %d", nheld);
+	SIFT_CHECKF(nheld == 0 && pg_atomic_read_u32(&entry.active) == 0, "no entry stays held: %d", nheld);
 }
 
 int
 main(void)
 {
 	pgshim_keep();
+	SIFT_L0_SL(dir_page.data)->flags = SIFT_L0_SLAB_SHARD_DIR;
 #ifndef __SANITIZE_THREAD__
 	/* one thread; ThreadSanitizer does not find the jmp_buf of a PG_TRY that the ERROR goes to */
 	test_flush_load_fails();

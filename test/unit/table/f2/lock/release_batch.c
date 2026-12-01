@@ -61,6 +61,11 @@ sift_cache_room(Size need)
 	return true;
 }
 
+void
+sift_mem_release_os(Size freed_bytes)
+{
+}
+
 TransactionId
 GetCurrentTransactionId(void)
 {

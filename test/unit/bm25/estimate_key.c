@@ -64,6 +64,12 @@ sift_cache_room(Size need)
 	return true;
 }
 
+bool
+sift_cache_commit(void)
+{
+	return true;
+}
+
 uint64
 sift_cache_tick(void)
 {
