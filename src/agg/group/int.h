@@ -305,6 +305,7 @@ extern void group_rows_if_over(SiftAggGroup *g, uint64 arena_cap);
 /* Every group table of the state to its spill, now, and the values its groups pointed to given back (no batch is in hand) */
 extern void group_spill_all(SiftAggGroup *g);
 /* The same with those values kept, for the batch in hand that still holds their codes */
+extern void group_spill_set(SiftAggGroup *g, AggSet *set);
 extern void group_spill_sets(SiftAggGroup *g);
 /* The bytes the groups hold now, as the allocator has them: the tables whole, the text arena, the code slots, the values of the keys, the key bytes of the batch, and the table a batch would grow: old and new at once */
 extern uint64 group_group_bytes(const SiftAggGroup *g);
@@ -369,6 +370,9 @@ extern void group_dist_add_dkey(SiftAggGroup *g, AggSet *set, uint32 slot, const
 /* The distinct sets of the state are emptied for the records of another partition */
 extern void group_dist_recycle(SiftAggGroup *g);
 /* The number of distinct values of aggregate slot k in the set of no keys, final (the partitions that went to files are read back); the set is kept to be recycled */
+extern void group_dist_fold_value(SiftAggGroup *g, uint32 slot, const int64 *key, const struct SiftAggStrIn *str,
+								  uint64 value, const uint8 *text, uint32 len, bool is_text);
+extern uint64 group_dist_key_hash(const uint8 *key);
 extern uint64 group_dist_count(SiftAggGroup *g, uint32 k);
 /* Every string the dictionary path holds, as the key bytes of a row of its set (the key is valid for the call), each once; the path is empty afterwards */
 typedef void (*AggDistKeyFn) (void *arg, uint32 set_idx, uint32 slot, const void *key, uint32 len);

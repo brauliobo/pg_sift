@@ -83,6 +83,7 @@ extern bool sift_agg_genkeys_is(const SiftAggGenKeys *g, int k);
 extern uint32 sift_agg_genkeys_hash(const SiftAggGenKeys *g, int k, int64 code);
 extern void sift_agg_genkeys_put(const SiftAggGenKeys *g, int k, int64 code, StringInfo out);
 extern int64 sift_agg_genkeys_get(SiftAggGenKeys *g, int k, const char **p);
+extern bool sift_agg_genkeys_equal(SiftAggGenKeys *g, int k, const char **a, const char **b);
 extern void sift_agg_genkeys_reset(SiftAggGenKeys *g);
 extern void sift_agg_genkeys_free(SiftAggGenKeys *g);
 

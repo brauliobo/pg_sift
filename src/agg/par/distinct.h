@@ -81,6 +81,10 @@ typedef struct SiftParDistinctRow
 /* After a run that is an answer: every group once (with no key, one group, also with no rows) */
 extern void sift_par_distinct_each(const SiftParDistinct *d, void (*fn) (void *arg, const SiftParDistinctRow *row), void *arg);
 
+typedef void (*SiftParDistinctValue) (void *arg, const uint64 *key, SiftStrRef key_str, uint64 value, SiftStrRef value_str);
+
+extern void sift_par_distinct_each_input(const SiftParDistinct *d, void (*row) (void *arg, const SiftParDistinctRow *row), SiftParDistinctValue value, void *arg);
+
 /* The OR of the nbits bitsets (nwords words each) over the words of thread t of nthreads, into out (when not NULL); returns the bits set in them */
 extern uint64 sift_par_distinct_bits_or(const uint64 *const *bits, int nbits, uint32 nwords, int t, int nthreads, uint64 *out);
 

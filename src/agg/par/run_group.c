@@ -11,12 +11,11 @@
 #include "agg/par/run_int.h"
 #include "agg/expr/str.h"
 #include "agg/fsum.h"
+#include "core/granule_rows.h"
 #include "core/compat.h"
 #include "core/popcount.h"
 
-#define STATE_MIN		(8u << 20)
-/* The groups a statement with no K may have for the threads to give them all to the leader, which folds each one in turn (more are merged by the workers of the plan, in parallel) */
-#define ALL_GROUPS_MAX	(1u << 20)
+#define STATE_MIN		(1u << 20)
 
 static bool
 keys_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
@@ -103,7 +102,7 @@ order_of(const SiftAggSpec *sp, ParShape *sh)
 	if (sp->topk > 0 && !sp->having && rank_of(sp, sh))
 		return true;
 	sh->gs.topk = sh->gs.order = sh->gs.desc = 0;
-	return sp->groups_est > 0 && sp->groups_est <= ALL_GROUPS_MAX;
+	return sp->groups_est > 0;
 }
 
 static bool
@@ -124,11 +123,14 @@ group_sizes(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, Pa
 	const uint32 texts = sift_pc64(sh->gs.strs);
 	const uint64 rec = texts > 0 ? 8 * words + 56 * texts : 8 * (words <= 1 ? 1 : pg_nextpower2_32(words));
 
-	sz->scratch = 8u << 20;
-	sz->work = 8u << 20;
+	const uint64 each = (uint64) work_mem * 1024 / nthreads;
+	const uint64 batch_state = groups_est <= SIFT_PAR_GROUP_LOW ? 6 * rec * (SIFT_GRANULE_ROWS + groups_est) : 0;
+
+	sz->scratch = Min(8u << 20, each / 4);
+	sz->work = Min(8u << 20, each / 4);
 	sz->state_min = STATE_MIN;
-	sz->state_want = STATE_MIN + 4 * rec * (groups_est > SIFT_PAR_GROUP_LOW ? rows / nthreads : Min(rows / nthreads, (uint64) groups_est)) +
-		(sh->gs.topk == 0 ? 2 * rec * Min(groups_est, ALL_GROUPS_MAX) / nthreads : 0);
+	sz->state_want = STATE_MIN + batch_state + 4 * rec * (groups_est > SIFT_PAR_GROUP_LOW ? rows / nthreads : Min(rows / nthreads, (uint64) groups_est)) +
+		(sh->gs.topk == 0 ? 2 * rec * groups_est / nthreads : 0);
 }
 
 static void *
@@ -269,8 +271,6 @@ group_emit(void *arg, int worker, const SiftParGroupRow *row)
 	uint64		nulls = 0;
 	int			m = 0;
 
-	if (p->finishing && p->npending > 0)
-		return;
 	Assert(sp->naggs <= lengthof(acc));
 	for (int i = 0; i < p->sh.nk; i++)
 		if (sift_par_group_is_str(&p->sh.gs, i))

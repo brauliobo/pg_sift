@@ -11,6 +11,7 @@
 #define SIFT_RADIX_BITS		6
 #define SIFT_RADIX_PARTS	(1 << SIFT_RADIX_BITS)
 #define SIFT_RADIX_LINE		64
+#define SIFT_RADIX_BLOCK_FIRST	4096
 #define SIFT_RADIX_BLOCK_MAX	65536
 
 typedef struct SiftRadixBlock
@@ -31,6 +32,7 @@ typedef struct SiftRadixStream
 typedef struct SiftRadixOut
 {
 	SiftArena  *arena;
+	uint32		block_max;
 	SiftRadixStream st[SIFT_RADIX_PARTS];
 	uint8		fill[SIFT_RADIX_PARTS];
 	_Alignas(64) uint8 line[SIFT_RADIX_PARTS][SIFT_RADIX_LINE];
@@ -49,7 +51,7 @@ extern void sift_radix_init(SiftRadixOut *o, SiftArena *a);
 static inline bool
 sift_radix_fits(const SiftRadixOut *o, uint64 bytes)
 {
-	return o->arena->cap - o->arena->used >= bytes + SIFT_RADIX_PARTS * (SIFT_RADIX_BLOCK_MAX + sizeof(SiftRadixBlock) + SIFT_ARENA_ALIGN);
+	return o->arena->cap - o->arena->used >= bytes + SIFT_RADIX_PARTS * (o->block_max + sizeof(SiftRadixBlock) + SIFT_ARENA_ALIGN);
 }
 
 /* Called by a thread that has written streams that others read, before it says it is done: the lines it flushed are then in memory */

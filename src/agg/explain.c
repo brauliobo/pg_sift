@@ -672,6 +672,11 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 	{
 		xl_begin(&l, es, "Granules");
 		xl_int(&l, "Scanned", "scanned", st->grans_scanned, true);
+		if (es->verbose)
+		{
+			xl_int(&l, "Folded By Threads", "folded by threads", st->grans_threaded, false);
+			xl_int(&l, "Replayed After Threading", "replayed after threading", st->grans_replayed, false);
+		}
 		xl_int(&l, "Pruned By Zone Map", "pruned by zone map", st->grans_pruned_zone, true);
 		xl_int(&l, "Pruned By Skip Index", "pruned by skip index", st->grans_pruned_skip, true);
 		xl_int(&l, "Pruned By Search", "pruned by search", st->grans_pruned_search, false);
@@ -907,6 +912,8 @@ sift_agg_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex)
 {
 	ex->heap_vet_rows = s->heap_vet_rows;
 	ex->grans_scanned = s->grans;
+	ex->grans_threaded = s->grans_threaded;
+	ex->grans_replayed = s->grans_replayed;
 	ex->grans_pruned_zone = s->grans_pruned_zone;
 	ex->src_filters = s->src_filters;
 	ex->point_rows = s->point_rows;

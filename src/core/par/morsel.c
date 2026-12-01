@@ -495,6 +495,27 @@ job_phase1(int worker, void *r)
 }
 
 static void
+job_prepare(SiftParRun *r, int worker)
+{
+	while (!halted(r))
+	{
+		const uint32 t = atomic_fetch_add_explicit(&r->next_part, 1, memory_order_relaxed);
+		SiftErr		err = {0};
+
+		if (t >= (uint32) r->nthreads)
+			return;
+		if (!r->ops->prepare(r->ctx, (int) t, &err))
+			fail(r, &err);
+	}
+}
+
+static void
+pool_prepare(int worker, void *arg)
+{
+	job_prepare(arg, worker);
+}
+
+static void
 job_phase2(int worker, void *r)
 {
 	phase2_loop(r, worker);
@@ -547,7 +568,12 @@ run_phases(SiftParRun *r)
 		return;
 	if (r->ops->seal != NULL && !r->ops->seal(r->ctx, &r->nparts, &err))
 		return fail(r, &err);
-	if (r->nparts > 0)
+	if (r->nparts > 0 && r->ops->prepare != NULL)
+	{
+		run_phase(r, pool_prepare, job_prepare);
+		atomic_store_explicit(&r->next_part, 0, memory_order_relaxed);
+	}
+	if (r->nparts > 0 && !halted(r))
 		run_phase(r, job_phase2, phase2_loop);
 }
 

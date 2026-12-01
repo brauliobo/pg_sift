@@ -10,6 +10,8 @@
  */
 #include "postgres.h"
 
+#include "miscadmin.h"
+
 #include "agg/datum.h"
 #include "agg/ext.h"
 #include "agg/gpu/scan.h"
@@ -135,6 +137,8 @@ dist_record_hash(const ParLocal *l, uint32 set_idx, const uint8 *bytes, uint32 l
 
 	if (set->nk == 0)
 		return sift_aggk_hash1(sift_aggk_hash_bytes(bytes, len));
+	if (l->g->gkeys != NULL)
+		return group_dist_key_hash(bytes);
 	memcpy(&plen, bytes, sizeof(plen));
 	memcpy(&nulls, bytes + sizeof(plen), sizeof(nulls));
 	return group_group_hash(set, bytes + sizeof(plen) + sizeof(nulls), plen - (uint32) sizeof(nulls), nulls);
@@ -359,6 +363,17 @@ par_local_load(const void *local)
 	for (int s = 0; s < g->nsets; s++)
 		bytes += g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) + group_compact_bytes(&g->set[s]) : 0;
 	return bytes;
+}
+
+static uint64
+par_local_groups(const void *local)
+{
+	const SiftAggGroup *g = ((const ParLocal *) local)->g;
+	uint64		n = 0;
+
+	for (int s = 0; s < g->nsets; s++)
+		n += g->set[s].ht.count;
+	return n;
 }
 
 /* What an export leaves: the tables at the size a spill leaves them, the text winners gone with the groups that held them, so that the next groups start from nothing and a table that was full is not full again;
@@ -695,6 +710,16 @@ par_local_presize(void *local, uint64 n)
 }
 
 static void
+par_local_bound(void *local)
+{
+	ParLocal   *l = local;
+
+	l->g->budget = get_hash_memory_limit();
+	if (l->g->gen != NULL)
+		l->g->gen->limit = l->g->budget;
+}
+
+static void
 par_local_finish(void *local)
 {
 	ParLocal   *l = local;
@@ -801,8 +826,8 @@ sift_agg_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryC
 		e->has_tail |= group_is_gen(&spec->agg[j]) || group_is_text_slot(&spec->agg[j]);
 	}
 	*eng = (SiftAggParEngine) {.env = e,.local_new = par_local_new,.scan_new = par_scan_new,.local_free = par_local_free,.scan_hook = par_scan_hook,.scan_morsel = par_scan_morsel,
-		.local_load = par_local_load,.local_export = par_local_export,.local_merge = par_local_merge,.local_merge_block = par_local_merge_block,.local_presize = par_local_presize,
-		.local_finish = par_local_finish,.local_next = par_local_next,.local_offer = par_local_offer,.local_dist_count = par_local_dist_count,.local_set_dist = par_local_set_dist,
+		.local_load = par_local_load,.local_groups = par_local_groups,.local_export = par_local_export,.local_merge = par_local_merge,.local_merge_block = par_local_merge_block,.local_presize = par_local_presize,
+		.local_bound = par_local_bound,.local_finish = par_local_finish,.local_next = par_local_next,.local_offer = par_local_offer,.local_dist_count = par_local_dist_count,.local_set_dist = par_local_set_dist,
 		.local_take_sums = par_local_take_sums,.local_reset = par_local_reset};
 	for (int d = 0; spec->ext != NULL && d < spec->ext->ndims; d++)
 		if (sift_star_preserves_dim(spec->ext->dim[d].mode))

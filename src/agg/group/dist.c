@@ -11,6 +11,8 @@
 
 #include "miscadmin.h"
 
+#include "agg/datum.h"
+#include "agg/gpu/scan.h"
 #include "agg/ht/ht.h"
 #include "agg/group/int.h"
 #include "agg/group/compact.h"
@@ -50,6 +52,12 @@ group_state(AggSet *set, const uint8 *prefix, uint32 plen)
 	uint64		nulls;
 
 	memcpy(&nulls, prefix, sizeof(nulls));
+	if (set->owner->gkeys != NULL)
+	{
+		const char *keys = (const char *) prefix + 2 * sizeof(uint64);
+
+		return sift_ht_ext(&set->ht, group_keys_take(set->owner, set, &set->ht, nulls, &keys));
+	}
 	sift_ht_reserve(&set->ht, 1);
 	if (set->wide)
 	{
@@ -142,6 +150,71 @@ value_visit(void *arg, uint32 slot, const void *key, uint32 len)
 	group_spill_if_over(g);
 }
 
+uint64
+group_dist_key_hash(const uint8 *key)
+{
+	uint64		hash;
+
+	memcpy(&hash, key + sizeof(uint32) + sizeof(uint64), sizeof(hash));
+	return hash;
+}
+
+static bool
+group_dist_key_equal(void *arg, const uint8 *a, uint32 alen, const uint8 *b, uint32 blen)
+{
+	const AggSet *set = arg;
+	SiftAggGroup *g = set->owner;
+	uint32		aplen;
+	uint32		bplen;
+	uint64		anulls;
+	uint64		bnulls;
+	const char *pa;
+	const char *pb;
+
+	memcpy(&aplen, a, sizeof(aplen));
+	memcpy(&bplen, b, sizeof(bplen));
+	aplen += sizeof(aplen);
+	bplen += sizeof(bplen);
+	if (alen - aplen != blen - bplen || memcmp(a + aplen, b + bplen, alen - aplen) != 0)
+		return false;
+	memcpy(&anulls, a + sizeof(uint32), sizeof(anulls));
+	memcpy(&bnulls, b + sizeof(uint32), sizeof(bnulls));
+	if (anulls != bnulls)
+		return false;
+	pa = (const char *) a + sizeof(uint32) + 2 * sizeof(uint64);
+	pb = (const char *) b + sizeof(uint32) + 2 * sizeof(uint64);
+	for (int i = 0; i < set->nk; i++)
+	{
+		const int	k = set->kidx[i];
+		uint32		len = sizeof(int64);
+
+		if ((anulls >> i) & 1)
+			continue;
+		if (sift_agg_genkeys_is(g->gkeys, k))
+		{
+			if (!sift_agg_genkeys_equal(g->gkeys, k, &pa, &pb))
+				return false;
+			continue;
+		}
+		if (sift_agg_class(g->spec->key[k].typid) == SAGG_C_TEXT)
+		{
+			uint32		other;
+
+			memcpy(&len, pa, sizeof(len));
+			memcpy(&other, pb, sizeof(other));
+			if (len != other)
+				return false;
+			pa += sizeof(len);
+			pb += sizeof(other);
+		}
+		if (memcmp(pa, pb, len) != 0)
+			return false;
+		pa += len;
+		pb += len;
+	}
+	return true;
+}
+
 static SiftDistinct *
 dist_of(SiftAggGroup *g, AggSet *set)
 {
@@ -150,6 +223,8 @@ dist_of(SiftAggGroup *g, AggSet *set)
 		const uint64 budget = g->dist_budget / (uint64) g->nsets;
 
 		set->dist = set->nk == 0 ? sift_distinct_create(g->cx, budget) : sift_distinct_create_grouped(g->cx, budget, dist_emit, set);
+		if (set->nk > 0 && g->gkeys != NULL)
+			sift_distinct_group_keys(set->dist, group_dist_key_hash, group_dist_key_equal);
 		if (g->dvalued != 0)
 			sift_distinct_visit_values(set->dist, g->dvalued, value_visit, set);
 	}
@@ -470,6 +545,35 @@ put_prefix(SiftDistinctKey *k, const AggRowKey *rk)
 }
 
 static void
+put_slot_prefix(SiftAggGroup *g, AggSet *set, SiftDistinctKey *k, const SiftAggSlot64 *slot)
+{
+	if (g->gkeys != NULL)
+	{
+		int64		keys[SIFT_AGG_MAX_KEYS];
+		SiftAggStrIn str[SIFT_AGG_MAX_KEYS];
+		uint64		nulls;
+		uint64		hash;
+		uint32		plen;
+
+		group_slot_keys(g, set, &set->ht, slot, keys, str, &nulls);
+		resetStringInfo(&g->kbuf);
+		hash = group_keys_put(g, set, keys, str, nulls, &g->kbuf);
+		plen = 2 * sizeof(uint64) + g->kbuf.len;
+		sift_dkey_reset(k);
+		sift_bytes_put(k, &plen, sizeof(plen));
+		sift_bytes_put(k, &nulls, sizeof(nulls));
+		sift_bytes_put(k, &hash, sizeof(hash));
+		sift_bytes_put(k, g->kbuf.data, g->kbuf.len);
+	}
+	else
+	{
+		const AggRowKey rk = slot_key(set, slot);
+
+		put_prefix(k, &rk);
+	}
+}
+
+static void
 add_pair_key(SiftAggGroup *g, AggSet *set, uint32 slot, SiftDistinctKey *k, const AggRowKey *rk, int64 value)
 {
 	put_prefix(k, rk);
@@ -490,19 +594,21 @@ note_group(SiftAggGroup *g, AggSet *set, uint16 k)
 	AggRowKey	rk;
 
 	if (g->gid_direct)
+	{
 		group_compact_rowkey(set, g->gid[k], &rk);
+		put_prefix(&g->dkey, &rk);
+	}
 	else
-		rk = slot_key(set, g->slots[k]);
-	put_prefix(&g->dkey, &rk);
+		put_slot_prefix(g, set, &g->dkey, g->slots[k]);
 	sift_distinct_add_dkey(dist_of(g, set), (uint32) g->ndist, &g->dkey);
 }
 
 static void
 add_pair(SiftAggGroup *g, AggSet *set, uint32 slot, SiftDistinctKey *k, const SiftAggSlot64 *s, int64 value)
 {
-	const AggRowKey rk = slot_key(set, s);
-
-	add_pair_key(g, set, slot, k, &rk, value);
+	put_slot_prefix(g, set, k, s);
+	sift_dkey_i64(k, value);
+	sift_distinct_add_dkey(dist_of(g, set), slot, k);
 }
 
 static void
@@ -582,7 +688,7 @@ gflat_of(SiftAggGroup *g, AggSet *set, uint32 slot)
 		set->gflat = MemoryContextAllocZero(g->cx, g->ndist * sizeof(SiftDu64G *));
 		set->gflat_moved = MemoryContextAllocZero(g->cx, g->ndist * sizeof(bool));
 	}
-	if (set->gflat_moved[slot])
+	if (set->gflat_moved[slot] || (g->dist_done && set->dist != NULL))
 		return NULL;
 	if (set->gflat[slot] == NULL)
 		set->gflat[slot] = sift_du64g_create(g->cx, g->dist_budget / ((uint64) g->nsets * g->ndist));
@@ -593,13 +699,8 @@ static void
 row_to_dist(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 r, const SiftAggSlot64 *s)
 {
 	const SiftAggCall *a = &g->spec->agg[j];
-	const AggRowKey rk = slot_key(set, s);
-	const uint32 plen = (uint32) sizeof(rk.nulls) + rk.len;
 
-	sift_dkey_reset(&g->dkey);
-	sift_bytes_put(&g->dkey, &plen, sizeof(plen));
-	sift_bytes_put(&g->dkey, &rk.nulls, sizeof(rk.nulls));
-	sift_bytes_put(&g->dkey, rk.p, rk.len);
+	put_slot_prefix(g, set, &g->dkey, s);
 	append_row(g, a, j, argvec, r);
 	if (g->dist_put != NULL)
 		g->dist_put(g->dist_arg, (uint32) (set - g->set), (uint32) g->dslot[j], g->dkey.buf, g->dkey.len);
@@ -681,6 +782,50 @@ group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 	gflat_move(g, set, (uint32) g->dslot[j]);
 	for (uint32 i = done; i < m; i++)
 		row_to_dist(g, set, j, argvec, g->sel[b->row[i]], g->slots[b->row[i]]);
+}
+
+void
+group_dist_fold_value(SiftAggGroup *g, uint32 slot, const int64 *key, const SiftAggStrIn *str, uint64 value, const uint8 *text, uint32 len, bool is_text)
+{
+	AggSet	   *set = &g->set[0];
+	SiftDistinctKey *k = &g->dkey;
+
+	if (set->nk == 0 && !is_text)
+	{
+		flat_add(g, set, slot, &value, 1);
+		return;
+	}
+	if (set->nk == 0)
+		dict_slot_of(g, set, slot)->mixed = true;
+	sift_dkey_reset(k);
+	if (set->nk > 0)
+	{
+		const uint64 nulls = 0;
+		SiftInlineKey16 packed;
+		uint32		plen;
+
+		resetStringInfo(&g->kbuf);
+		if (set->packed)
+		{
+			sift_pack_key(&set->pack, key, nulls, &packed);
+			appendBinaryStringInfo(&g->kbuf, (const char *) &packed, sizeof(packed));
+		}
+		else
+			for (int i = 0; i < set->nk; i++)
+				if (str[i].p != NULL)
+					group_append_key_str(g, str[i].p, str[i].len);
+				else
+					appendBinaryStringInfo(&g->kbuf, (const char *) &key[i], sizeof(key[i]));
+		plen = sizeof(nulls) + g->kbuf.len;
+		sift_bytes_put(k, &plen, sizeof(plen));
+		sift_bytes_put(k, &nulls, sizeof(nulls));
+		sift_bytes_put(k, g->kbuf.data, g->kbuf.len);
+	}
+	if (is_text)
+		sift_dkey_bytes(k, text, len);
+	else
+		sift_dkey_i64(k, (int64) value);
+	sift_distinct_add_dkey(dist_of(g, set), slot, k);
 }
 
 void

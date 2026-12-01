@@ -3,15 +3,17 @@
  */
 #include "postgres.h"
 
-#include "miscadmin.h"
+#include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
+#include "lib/stringinfo.h"
+#include "miscadmin.h"
 #include "utils/memutils.h"
-#include "utils/fmgrprotos.h"
-#include "utils/uuid.h"
+#include "utils/tuplesort.h"
 
-#include "agg/dictseen.h"
+#include "agg/distinct/cache.h"
 #include "agg/distinct/distinct.h"
 #include "agg/spill.h"
+#include "core/hash.h"
 
 #define DIST_NO_PART		UINT32_MAX
 #define DIST_MIN_CAP		256
@@ -49,11 +51,14 @@ struct SiftDistinct
 	uint64	   *count;
 	Size		ncount;
 	SiftSpillSet *spill;
+	SiftDistCache *cache;
 	uint32		resident;
 	bool		by_group;		/* the partitions are those of the groups: a grouped set whose table held several groups when it first spilled */
 	uint8	   *scratch;
 	uint32		scratch_cap;
 	bool		finished;
+	SiftDistinctGroupHash group_hash;
+	SiftDistinctKeyEqual equal;
 	SiftDistinctGroupEmit emit;	/* a grouped set: the keys are [plen][prefix][value] and the counts go to emit */
 	void	   *emit_arg;
 	uint32		value_slots;	/* the slots whose keys go to value_visit when the set is finished */
@@ -93,7 +98,18 @@ dist_note_peak(SiftDistinct *d)
 static uint64
 dist_hash(const SiftDistinct *d, uint32 slot, const void *key, uint32 len)
 {
-	uint64		h = hash_bytes_extended((const unsigned char *) key, (int) len, d->level);
+	const uint8 *bytes = key;
+	uint64		seed = d->level;
+	uint32		prefix = 0;
+	uint64		h;
+
+	if (d->group_hash != NULL)
+	{
+		memcpy(&prefix, bytes, sizeof(prefix));
+		prefix += sizeof(prefix);
+		seed ^= d->group_hash(bytes);
+	}
+	h = hash_bytes_extended(bytes + prefix, (int) (len - prefix), seed);
 
 	h ^= ((uint64) slot + 1) * UINT64_C(0x9E3779B97F4A7C15);
 	h *= UINT64_C(0xD6E8FEB86659FD93);
@@ -127,6 +143,13 @@ sift_distinct_create_grouped(MemoryContext cx, uint64 budget_bytes, SiftDistinct
 	d->emit = emit;
 	d->emit_arg = emit_arg;
 	return d;
+}
+
+void
+sift_distinct_group_keys(SiftDistinct *d, SiftDistinctGroupHash hash, SiftDistinctKeyEqual equal)
+{
+	d->group_hash = hash;
+	d->equal = equal;
 }
 
 static void
@@ -283,7 +306,10 @@ dist_group_bytes(const uint8 *key)
 static uint32
 dist_group_part(const SiftDistinct *d, const uint8 *key)
 {
-	return sift_spill_part_of(hash_bytes_extended(key, (int) dist_group_bytes(key), d->level), sift_spill_nparts_of(d->spill));
+	const uint64 h = d->group_hash != NULL ? sift_fmix64(d->group_hash(key) + d->level * SIFT_FIB64) :
+		hash_bytes_extended(key, (int) dist_group_bytes(key), d->level);
+
+	return sift_spill_part_of(h, sift_spill_nparts_of(d->spill));
 }
 
 static uint32
@@ -319,11 +345,13 @@ dist_nparts(const SiftDistinct *d)
 
 /* The record of a key: packed after its plain bytes, or, longer than DIST_PACK_MAX, kept whole after a byte of 255 */
 static void
-dist_put_spill(SiftDistinct *d, uint32 part, uint32 slot, const void *key, uint32 len)
+dist_put_spill(SiftDistinct *d, uint32 part, uint64 hash, uint32 slot, const void *key, uint32 len)
 {
 	const uint32 n = len + (uint32) sizeof(uint32);
 	uint8	   *rec;
 
+	if (sift_dist_cache_seen(d->cache, hash, slot, key, len))
+		return;
 	if ((uint64) n + 1 > MaxAllocSize)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a COUNT(DISTINCT) value is over 1 GB"),
 						errdetail("A spilled value is written as one record."), errhint("Count shorter values.")));
@@ -358,6 +386,8 @@ dist_evict(SiftDistinct *d)
 	if (d->spill == NULL)
 	{
 		d->spill = sift_spill_create(d->cx, dist_nparts(d));
+		if (d->cache == NULL)
+			d->cache = MemoryContextAllocZero(d->cx, SIFT_DIST_CACHE_SLOTS * sizeof(SiftDistCache));
 		d->by_group = d->emit != NULL && dist_groups_spread(d);
 		d->resident = 0;
 	}
@@ -398,7 +428,7 @@ dist_evict(SiftDistinct *d)
 		}
 		else
 		{
-			dist_put_spill(d, dist_part(d, e->hash, e->key), e->slot, e->key, e->len);
+			dist_put_spill(d, dist_part(d, e->hash, e->key), e->hash, e->slot, e->key, e->len);
 			if (d->emit == NULL)
 				d->count[e->slot]--;
 		}
@@ -436,7 +466,7 @@ dist_reserve(SiftDistinct *d, uint64 hash, uint32 slot, const void *key, uint32 
 			part = dist_part(d, hash, key);
 			if (part != d->resident)
 			{
-				dist_put_spill(d, part, slot, key, len);
+				dist_put_spill(d, part, hash, slot, key, len);
 				return false;
 			}
 			continue;
@@ -458,6 +488,13 @@ dist_reserve(SiftDistinct *d, uint64 hash, uint32 slot, const void *key, uint32 
 	}
 }
 
+static bool
+same_key(const SiftDistinct *d, const DistEntry *e, const void *key, uint32 len)
+{
+	return (e->len == len && (len == 0 || memcmp(e->key, key, len) == 0)) ||
+		(d->equal != NULL && d->equal(d->emit_arg, e->key, e->len, key, len));
+}
+
 /* The key with its hash h, which is the same for the same bytes whatever adds them to this set */
 static void
 dist_add_with(SiftDistinct *d, uint64 h, uint32 slot, const void *key, uint32 len)
@@ -473,14 +510,14 @@ dist_add_with(SiftDistinct *d, uint64 h, uint32 slot, const void *key, uint32 le
 
 		if (part != d->resident)
 		{
-			dist_put_spill(d, part, slot, key, len);
+			dist_put_spill(d, part, h, slot, key, len);
 			return;
 		}
 	}
 	if (d->cap > 0)
 	{
 		for (i = h & (d->cap - 1); d->tab[i].key != NULL; i = (i + 1) & (d->cap - 1))
-			if (d->tab[i].hash == h && d->tab[i].slot == slot && d->tab[i].len == len && (len == 0 || memcmp(d->tab[i].key, key, len) == 0))
+			if (d->tab[i].hash == h && d->tab[i].slot == slot && same_key(d, &d->tab[i], key, len))
 				return;
 	}
 	if (!dist_reserve(d, h, slot, key, len))
@@ -547,6 +584,8 @@ sift_distinct_reset(SiftDistinct *d)
 		sift_spill_free(d->spill);
 	d->spill = NULL;
 	d->resident = DIST_NO_PART;
+	if (d->cache != NULL)
+		memset(d->cache, 0, SIFT_DIST_CACHE_SLOTS * sizeof(SiftDistCache));
 	d->finished = false;
 	if (d->tab != NULL && d->cap > DIST_RESET_CAP)
 	{
@@ -683,12 +722,90 @@ dist_visit_values(const SiftDistinct *d)
 			d->value_visit(d->value_arg, d->tab[k].slot, d->tab[k].key, d->tab[k].len);
 }
 
+static void
+dist_emit_sorted(SiftDistinct *d, const uint8 *rec, uint32 prefix, uint64 count)
+{
+	uint32		slot;
+
+	if (count == 0)
+		return;
+	memcpy(&slot, rec, sizeof(slot));
+	if (d->emit != NULL)
+		d->emit(d->emit_arg, slot, rec + 2 * sizeof(uint32), prefix - 2 * sizeof(uint32), count);
+	else
+	{
+		if (slot >= d->ncount)
+			dist_count_grow(d, slot);
+		d->count[slot] += count;
+	}
+}
+
+static void
+dist_sorted_partition(SiftDistinct *d, uint32 p, uint8 **buf, uint32 *bufcap)
+{
+	Tuplesortstate *sort = tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, (int) Max(d->budget / 1024, 64), NULL, TUPLESORT_NONE);
+	StringInfoData rec;
+	SiftBytes	prev;
+	uint32		len;
+	uint64		tag;
+	uint32		prev_prefix = 0;
+	uint64		count = 0;
+	Datum		out;
+	bool		isnull;
+
+	initStringInfo(&rec);
+	sift_bytes_init(&prev, d->cx);
+	while (sift_spill_get(d->spill, p, &tag, buf, bufcap, &len))
+	{
+		uint8		unpacked[DIST_PACK_MAX];
+		uint32		n;
+		const uint8 *key = dist_unpack(*buf, len, unpacked, &n);
+
+		enlargeStringInfo(&rec, VARHDRSZ + n);
+		SET_VARSIZE(rec.data, VARHDRSZ + n);
+		memcpy(VARDATA(rec.data), key, n);
+		tuplesort_putdatum(sort, PointerGetDatum(rec.data), false);
+	}
+	sift_spill_drop(d->spill, p);
+	tuplesort_performsort(sort);
+	while (tuplesort_getdatum(sort, true, false, &out, &isnull, NULL))
+	{
+		const bytea *value = DatumGetByteaPP(out);
+		const uint8 *key = (const uint8 *) VARDATA_ANY(value);
+		const uint32 n = VARSIZE_ANY_EXHDR(value);
+		const uint32 prefix = sizeof(uint32) + (d->emit != NULL ? dist_group_bytes(key + sizeof(uint32)) : 0);
+		uint32		slot;
+
+		CHECK_FOR_INTERRUPTS();
+		if (n == prev.len && memcmp(key, prev.buf, n) == 0)
+			continue;
+		if (prefix != prev_prefix || memcmp(key, prev.buf, prefix) != 0)
+		{
+			dist_emit_sorted(d, prev.buf, prev_prefix, count);
+			count = 0;
+		}
+		memcpy(&slot, key, sizeof(slot));
+		if (slot < 32 && ((d->value_slots >> slot) & 1) != 0)
+			d->value_visit(d->value_arg, slot, key + sizeof(slot), n - sizeof(slot));
+		count++;
+		prev_prefix = prefix;
+		sift_bytes_reset(&prev);
+		sift_bytes_put(&prev, key, n);
+	}
+	dist_emit_sorted(d, prev.buf, prev_prefix, count);
+	sift_bytes_free(&prev);
+	pfree(rec.data);
+	tuplesort_end(sort);
+	d->st.passes++;
+}
+
 void
 sift_distinct_finish(SiftDistinct *d)
 {
 	uint8	   *buf = NULL;
 	uint32		bufcap = 0;
 	uint32		nparts;
+	uint64		total;
 
 	if (d->finished)
 		return;
@@ -701,19 +818,28 @@ sift_distinct_finish(SiftDistinct *d)
 		return;
 	dist_free_table(d);
 	nparts = sift_spill_nparts_of(d->spill);
-	d->st.spilled_records = sift_spill_total_records(d->spill);
+	d->st.spilled_records = total = sift_spill_total_records(d->spill);
 	d->st.spilled_bytes = sift_spill_total_bytes(d->spill);
 	for (uint32 p = 0; p < nparts; p++)
 	{
 		SiftDistinct *c;
 		uint64		tag;
 		uint32		len;
+		const uint64 records = sift_spill_part_records(d->spill, p);
 
 		CHECK_FOR_INTERRUPTS();
-		if (sift_spill_part_records(d->spill, p) == 0)
+		if (records == 0)
 			continue;
 		sift_spill_rewind(d->spill, p);
+		if (d->equal == NULL && (d->level >= SIFT_DISTINCT_MAX_LEVEL - 1 ||
+								(d->by_group && records >= total - total / 4 && sift_spill_part_bytes(d->spill, p) > d->budget)))
+		{
+			dist_sorted_partition(d, p, &buf, &bufcap);
+			continue;
+		}
 		c = dist_new(d->cx, d->level + 1, d->budget);
+		c->group_hash = d->group_hash;
+		c->equal = d->equal;
 		c->emit = d->emit;
 		c->emit_arg = d->emit_arg;
 		c->value_slots = d->value_slots;
@@ -768,6 +894,8 @@ sift_distinct_stats(const SiftDistinct *d)
 void
 sift_distinct_free(SiftDistinct *d)
 {
+	if (d->cache != NULL)
+		pfree(d->cache);
 	dist_free_table(d);
 	if (d->spill != NULL)
 		sift_spill_free(d->spill);
@@ -779,216 +907,7 @@ sift_distinct_free(SiftDistinct *d)
 }
 
 void
-sift_dkey_init(SiftDistinctKey *k, MemoryContext cx)
-{
-	sift_bytes_init(k, cx);
-}
-
-void
-sift_dkey_reset(SiftDistinctKey *k)
-{
-	sift_bytes_reset(k);
-}
-
-void
-sift_dkey_free(SiftDistinctKey *k)
-{
-	sift_bytes_free(k);
-}
-
-void
-sift_dkey_null(SiftDistinctKey *k)
-{
-	sift_bytes_put1(k, 0);
-}
-
-void
-sift_dkey_i64(SiftDistinctKey *k, int64 v)
-{
-	sift_bytes_put1(k, 1);
-	sift_bytes_put(k, &v, sizeof(v));
-}
-
-void
-sift_dkey_f64(SiftDistinctKey *k, double v)
-{
-	int64		bits;
-
-	if (v != v)
-		bits = INT64_C(0x7FF8000000000000);
-	else if (v == 0)
-		bits = 0;
-	else
-		memcpy(&bits, &v, sizeof(bits));
-	sift_dkey_i64(k, bits);
-}
-
-void
-sift_dkey_bytes(SiftDistinctKey *k, const void *p, uint32 len)
-{
-	sift_bytes_put1(k, 2);
-	sift_bytes_put(k, &len, sizeof(len));
-	sift_bytes_put(k, p, len);
-}
-
-void
-sift_dkey_uuid(SiftDistinctKey *k, const SiftUuid16 *u)
-{
-	sift_bytes_put1(k, 1);
-	sift_bytes_put(k, u, sizeof(*u));
-}
-
-bool
-sift_dkey_datum_type(Oid typid)
-{
-	return typid == NUMERICOID || typid == UUIDOID;
-}
-
-void
-sift_dkey_datum(SiftDistinctKey *k, Oid typid, Datum d)
-{
-	bytea	   *wire;
-
-	if (typid == UUIDOID)
-	{
-		sift_dkey_uuid(k, (const SiftUuid16 *) DatumGetUUIDP(d));
-		return;
-	}
-	SIFT_INVARIANT(typid == NUMERICOID, "count distinct: a key from a datum of type %u", typid);
-	wire = DatumGetByteaP(DirectFunctionCall1(numeric_send, d));
-	/* Numeric's wire header has ndigits, weight, sign and display scale. */
-	memset(VARDATA(wire) + 6, 0, sizeof(uint16));
-	sift_dkey_bytes(k, VARDATA(wire), VARSIZE(wire) - VARHDRSZ);
-	pfree(wire);
-}
-
-void
-sift_dkey_group(SiftDistinctKey *k, const void *prefix, uint32 plen)
-{
-	sift_bytes_reset(k);
-	sift_bytes_put(k, &plen, sizeof(plen));
-	sift_bytes_put(k, prefix, plen);
-}
-
-void
-sift_dkey_vec(SiftDistinctKey *k, const SiftVec *v, uint32 row, const char *slab)
-{
-	if (!sift_vec_valid_at(v, row))
-	{
-		sift_dkey_null(k);
-		return;
-	}
-	switch (v->type)
-	{
-		case SVEC_I32:
-			sift_dkey_i64(k, ((const int32 *) v->data)[row]);
-			break;
-		case SVEC_BOOL:
-			sift_dkey_i64(k, ((const uint8 *) v->data)[row]);
-			break;
-		case SVEC_I64:
-		case SVEC_NUM64:
-			sift_dkey_i64(k, ((const int64 *) v->data)[row]);
-			break;
-		case SVEC_F64:
-			sift_dkey_f64(k, ((const double *) v->data)[row]);
-			break;
-		case SVEC_UUID:
-			sift_dkey_uuid(k, &((const SiftUuid16 *) v->data)[row]);
-			break;
-		case SVEC_DICT32:
-			{
-				const SiftDictSrc *ds = v->dict;
-				const uint32 c = ((const uint32 *) v->data)[row];
-
-				sift_dkey_bytes(k, ds->bytes + ds->off[c], ds->off[c + 1] - ds->off[c]);
-			}
-			break;
-		case SVEC_STRVIEW:
-			{
-				const SiftStrView *s = &((const SiftStrView *) v->data)[row];
-
-				sift_dkey_bytes(k, s->len <= 12 ? (const void *) s->prefix : slab != NULL ? (const void *) (slab + s->u.offset) : (const void *) s->u.ptr, s->len);
-			}
-			break;
-		case SVEC_DATUM:
-			sift_dkey_datum(k, v->typid, ((const Datum *) v->data)[row]);
-			break;
-		default:
-			SIFT_INVARIANT(false, "count distinct: a key from a vector of type %d", (int) v->type);
-	}
-}
-
-void
 sift_distinct_add_dkey(SiftDistinct *d, uint32 slot, const SiftDistinctKey *k)
 {
 	dist_add_hashed(d, slot, k->buf, k->len);
-}
-
-static inline uint32
-dist_slot(const uint32 *gid, uint32 base, uint32 r)
-{
-	return base + (gid != NULL ? gid[r] : 0);
-}
-
-void
-sift_distinct_add_i64(SiftDistinct *d, const SiftBatchSel *bs, const uint32 *gid, uint32 slot_base, const SiftVec *v)
-{
-	const int64 *x = v->data;
-	SiftBatchIter it;
-	uint32		r;
-
-	sift_batch_iter_init(&it, bs);
-	while (sift_batch_iter_next(&it, &r))
-		if (sift_vec_valid_at(v, r))
-			sift_distinct_add_u64(d, dist_slot(gid, slot_base, r), (uint64) x[r]);
-}
-
-void
-sift_distinct_add_i32(SiftDistinct *d, const SiftBatchSel *bs, const uint32 *gid, uint32 slot_base, const SiftVec *v)
-{
-	const int32 *x = v->data;
-	SiftBatchIter it;
-	uint32		r;
-
-	sift_batch_iter_init(&it, bs);
-	while (sift_batch_iter_next(&it, &r))
-		if (sift_vec_valid_at(v, r))
-			sift_distinct_add_u64(d, dist_slot(gid, slot_base, r), (uint64) (int64) x[r]);
-}
-
-void
-sift_distinct_add_uuid(SiftDistinct *d, const SiftBatchSel *bs, const uint32 *gid, uint32 slot_base, const SiftVec *v)
-{
-	const SiftUuid16 *x = v->data;
-	SiftBatchIter it;
-	uint32		r;
-
-	sift_batch_iter_init(&it, bs);
-	while (sift_batch_iter_next(&it, &r))
-		if (sift_vec_valid_at(v, r))
-			sift_distinct_add(d, dist_slot(gid, slot_base, r), &x[r], sizeof(SiftUuid16));
-}
-
-void
-sift_distinct_add_str(SiftDistinct *d, const SiftBatchSel *bs, const uint32 *gid, uint32 slot_base, const SiftVec *v, const char *slab)
-{
-	const SiftStrView *x = v->data;
-	SiftBatchIter it;
-	uint32		r;
-
-	sift_batch_iter_init(&it, bs);
-	while (sift_batch_iter_next(&it, &r))
-	{
-		const SiftStrView *s = &x[r];
-		const void *bytes;
-
-		if (!sift_vec_valid_at(v, r))
-			continue;
-		if (s->len <= 12)
-			bytes = s->prefix;
-		else
-			bytes = slab != NULL ? slab + s->u.offset : (const void *) s->u.ptr;
-		sift_distinct_add(d, dist_slot(gid, slot_base, r), bytes, s->len);
-	}
 }

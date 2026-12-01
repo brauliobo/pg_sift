@@ -92,6 +92,7 @@ typedef struct ParKind
 	bool		(*skip) (SiftAggParScan *p, uint32 job);
 	/* The leader, after a run that every row went through: the answer into the groups or rows of the statement (NULL: the operator's finish did it) */
 	void		(*done) (SiftAggParScan *p);
+	void		(*partial) (SiftAggParScan *p);
 	/* The operator hands what it folded to the leader when memory runs out (the rest of the items go to the scan); else the whole window is replayed */
 	bool		drains;
 	/* What the threads find joins what the scan found exactly (the K best rows of both are the K best of all): rows the scan read itself are no reason to replay the granules of the window */

@@ -24,6 +24,7 @@ typedef struct SiftDistSet
 	uint32		chunk_cap;		/* the pointers chunk has room for */
 	uint64		arena_used;		/* in the last chunk */
 	uint64		arena_cap;		/* ... its size */
+	uint64		final_count;
 	uint64		arena_bytes;	/* the size of every chunk */
 	MemoryContext cxt;
 } SiftDistSet;

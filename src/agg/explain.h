@@ -61,6 +61,7 @@ typedef struct SiftAggExplainStats
 	uint64		cfilt_dict, cfilt_rle, cfilt_forbit, cfilt_delta, cfilt_fsst, cfilt_alp;
 	uint64		late_mat_early_exits, late_mat_saved_bytes, sparse_decodes, adapt_reorders;
 	uint64		window_granules, window_parts, window_batches;
+	uint64		grans_threaded, grans_replayed;
 	uint64		aio_batches, aio_blocks;
 	uint64		sip_probes, sip_passed, sip_grans_pruned, sip_bytes;
 	uint64		bm25_hits, hybrid_col_grans;

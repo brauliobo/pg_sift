@@ -91,8 +91,8 @@ value_hash(SiftGenKey *k, Datum value)
 	return DatumGetUInt32(FunctionCall1Coll(&k->hash_fn, k->collid, value));
 }
 
-static bool
-value_equal(SiftGenKey *k, Datum a, Datum b)
+bool
+sift_genkey_equal(SiftGenKey *k, Datum a, Datum b)
 {
 	return DatumGetBool(FunctionCall2Coll(&k->eq_fn, k->collid, a, b));
 }
@@ -152,7 +152,7 @@ sift_genkey_intern(SiftGenKey *k, Datum value)
 
 	for (uint32 c = k->tab[at]; c != 0; c = k->tab[at])
 	{
-		if (k->hashes[c - 1] == hash && value_equal(k, k->vals[c - 1], value))
+		if (k->hashes[c - 1] == hash && sift_genkey_equal(k, k->vals[c - 1], value))
 			return c;
 		at = (at + 1) & (k->slots - 1);
 	}

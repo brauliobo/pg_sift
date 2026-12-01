@@ -11,6 +11,15 @@
  */
 #define SPILL_LONG		127
 #define SPILL_HDR_MAX	(1 + sizeof(uint32) + sizeof(uint64))
+#define SPILL_STAGE_BYTES (32 * 1024)
+#define SPILL_STAGE_SLOTS 16
+
+typedef struct SpillStage
+{
+	uint32		part;
+	uint32		used;
+	uint8		bytes[SPILL_STAGE_BYTES];
+} SpillStage;
 
 struct SiftSpillSet
 {
@@ -18,6 +27,7 @@ struct SiftSpillSet
 	uint32		nparts;
 	uint32		ops;			/* records put or got: a cancel is looked for once in SIFT_SPILL_CHECK_EVERY */
 	BufFile   **file;
+	SpillStage *stage[SPILL_STAGE_SLOTS];
 	uint64	   *nrec;
 	uint64	   *nbytes;
 };
@@ -36,12 +46,10 @@ spill_context(void *arg)
 	errcontext("partition %u of %u of the spill files of an aggregate scan; more work_mem spills less", w->part, w->nparts);
 }
 
-/* the work on a partition: a cancel is seen between its records, and an error of its temporary file names the partition */
+/* An error of a temporary file names its partition. */
 static void
 spill_enter(SiftSpillSet *s, uint32 part, SpillWhere *w, ErrorContextCallback *cb)
 {
-	if (++s->ops % SIFT_SPILL_CHECK_EVERY == 0)
-		CHECK_FOR_INTERRUPTS();
 	*w = (SpillWhere) {.part = part,.nparts = s->nparts};
 	*cb = (ErrorContextCallback) {.callback = spill_context,.arg = w,.previous = error_context_stack};
 	error_context_stack = cb;
@@ -89,14 +97,41 @@ spill_file_create(SiftSpillSet *s)
 	return f;
 }
 
+static void
+spill_write(SiftSpillSet *s, uint32 part, const void *hdr, uint32 hn, const void *bytes, uint32 len)
+{
+	SpillWhere	where;
+	ErrorContextCallback cb;
+
+	spill_enter(s, part, &where, &cb);
+	if (s->file[part] == NULL)
+		s->file[part] = spill_file_create(s);
+	BufFileWrite(s->file[part], (void *) hdr, hn);
+	if (len > 0)
+		BufFileWrite(s->file[part], (void *) bytes, len);
+	error_context_stack = cb.previous;
+}
+
+static void
+stage_flush(SiftSpillSet *s, SpillStage *b)
+{
+	if (b != NULL && b->used > 0)
+	{
+		spill_write(s, b->part, b->bytes, b->used, NULL, 0);
+		b->used = 0;
+	}
+}
+
 void
 sift_spill_put(SiftSpillSet *s, uint32 part, uint64 tag, const void *bytes, uint32 len)
 {
 	uint8		hdr[SPILL_HDR_MAX];
 	uint32		hn = 1;
-	SpillWhere	where;
-	ErrorContextCallback cb;
+	SpillStage **at = &s->stage[part % SPILL_STAGE_SLOTS];
+	SpillStage *b = *at;
 
+	if (++s->ops % SIFT_SPILL_CHECK_EVERY == 0)
+		CHECK_FOR_INTERRUPTS();
 	hdr[0] = (uint8) ((tag != 0) | (Min(len, SPILL_LONG) << 1));
 	if (len >= SPILL_LONG)
 	{
@@ -108,20 +143,35 @@ sift_spill_put(SiftSpillSet *s, uint32 part, uint64 tag, const void *bytes, uint
 		memcpy(hdr + hn, &tag, sizeof(tag));
 		hn += sizeof(tag);
 	}
-	spill_enter(s, part, &where, &cb);
-	if (s->file[part] == NULL)
-		s->file[part] = spill_file_create(s);
-	BufFileWrite(s->file[part], hdr, hn);
-	if (len > 0)
-		BufFileWrite(s->file[part], bytes, len);
+	if (b == NULL)
+		b = *at = MemoryContextAllocZero(s->cx, sizeof(SpillStage));
+	if (b->part != part || len > SPILL_STAGE_BYTES - hn || b->used + hn + len > SPILL_STAGE_BYTES)
+		stage_flush(s, b);
+	b->part = part;
+	if (len > SPILL_STAGE_BYTES - hn)
+		spill_write(s, part, hdr, hn, bytes, len);
+	else
+	{
+		memcpy(b->bytes + b->used, hdr, hn);
+		if (len > 0)
+			memcpy(b->bytes + b->used + hn, bytes, len);
+		b->used += hn + len;
+	}
 	s->nrec[part]++;
 	s->nbytes[part] += hn + len;
-	error_context_stack = cb.previous;
 }
 
 void
 sift_spill_rewind(SiftSpillSet *s, uint32 part)
 {
+	SpillStage *b = s->stage[part % SPILL_STAGE_SLOTS];
+
+	if (b != NULL && b->part == part)
+	{
+		stage_flush(s, b);
+		pfree(b);
+		s->stage[part % SPILL_STAGE_SLOTS] = NULL;
+	}
 	if (s->file[part] != NULL)
 		SIFT_INVARIANT(BufFileSeek(s->file[part], 0, 0, SEEK_SET) == 0, "spill: could not rewind the temporary file of partition %u", part);
 }
@@ -134,6 +184,8 @@ sift_spill_get(SiftSpillSet *s, uint32 part, uint64 *tag, uint8 **buf, uint32 *c
 	SpillWhere	where;
 	ErrorContextCallback cb;
 
+	if (++s->ops % SIFT_SPILL_CHECK_EVERY == 0)
+		CHECK_FOR_INTERRUPTS();
 	if (s->file[part] == NULL)
 		return false;
 	spill_enter(s, part, &where, &cb);
@@ -179,6 +231,13 @@ sift_spill_part_bytes(const SiftSpillSet *s, uint32 part)
 void
 sift_spill_drop(SiftSpillSet *s, uint32 part)
 {
+	SpillStage *b = s->stage[part % SPILL_STAGE_SLOTS];
+
+	if (b != NULL && b->part == part)
+	{
+		pfree(b);
+		s->stage[part % SPILL_STAGE_SLOTS] = NULL;
+	}
 	if (s->file[part] != NULL)
 		BufFileClose(s->file[part]);
 	s->file[part] = NULL;
@@ -209,6 +268,9 @@ sift_spill_free(SiftSpillSet *s)
 {
 	for (uint32 i = 0; i < s->nparts; i++)
 		sift_spill_drop(s, i);
+	for (uint32 i = 0; i < SPILL_STAGE_SLOTS; i++)
+		if (s->stage[i] != NULL)
+			pfree(s->stage[i]);
 	pfree(s->file);
 	pfree(s->nrec);
 	pfree(s->nbytes);

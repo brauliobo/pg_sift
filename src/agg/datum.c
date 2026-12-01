@@ -446,6 +446,24 @@ sift_agg_genkeys_get(SiftAggGenKeys *g, int k, const char **p)
 	return code;
 }
 
+bool
+sift_agg_genkeys_equal(SiftAggGenKeys *g, int k, const char **a, const char **b)
+{
+	MemoryContext old = MemoryContextSwitchTo(g->scratch);
+	char	   *pa = (char *) *a;
+	char	   *pb = (char *) *b;
+	bool		isnull;
+	const Datum da = datumRestore(&pa, &isnull);
+	const Datum db = datumRestore(&pb, &isnull);
+	const bool	equal = sift_genkey_equal(g->gen[k], da, db);
+
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(g->scratch);
+	*a = pa;
+	*b = pb;
+	return equal;
+}
+
 void
 sift_agg_genkeys_reset(SiftAggGenKeys *g)
 {

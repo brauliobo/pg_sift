@@ -21,7 +21,7 @@
 
 #define SIFT_SPILL_PARTS		32
 #define SIFT_SPILL_LOCAL_CAP	4096	/* slots of the table that gathers the groups of the rows while the rest are in the files: 256 KB, in the cache */
-#define SIFT_SPILL_STAGE_BYTES	2048	/* what a partition collects before it writes */
+#define SIFT_SPILL_STAGE_BYTES	(16 * 1024)	/* what a partition collects before it writes */
 #define SIFT_SPILL_MAX_DEPTH	8
 #define sift_spill_arena_limit() ((uint64) sift_limit(max_wide_alloc_bytes, MaxAllocSize) / 2)
 #define SIFT_SPILL_SOFT_PERCENT	80		/* of its memory a table goes to the files */
@@ -32,6 +32,7 @@ typedef struct SiftGroupSpill SiftGroupSpill;
 extern SiftGroupSpill *sift_gspill_new(const SiftRadixShape *shape);
 /* Every group of the table (its states and its values) to the files; the table is not changed */
 extern void sift_gspill_put_ht(SiftGroupSpill *sp, const SiftSaltedHT *ht);
+extern void sift_gspill_flush(SiftGroupSpill *sp);
 /*
  * Every partition merged into a table of its own, as a pull: budget is the bytes a table may take before its partition is split. The next partition is merged into a table (final groups), NULL
  * after the last; the table is the iterator's until the next call, which frees it. A partition that is read is closed and its file gone when consume (the scan is not repeated), whatever the

@@ -23,6 +23,7 @@ extern uint32 sift_genkey_intern(SiftGenKey *k, Datum value);
 /* The value of a code the interner gave */
 extern Datum sift_genkey_datum(const SiftGenKey *k, uint32 code);
 /* The comparison function of the type (-1, 0, 1), for an order over the distinct values */
+extern bool sift_genkey_equal(SiftGenKey *k, Datum a, Datum b);
 extern int	sift_genkey_cmp(SiftGenKey *k, Datum a, Datum b);
 /* How many distinct values and the bytes they take, with the interner's own tables */
 extern uint32 sift_genkey_count(const SiftGenKey *k);

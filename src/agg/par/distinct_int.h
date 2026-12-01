@@ -6,6 +6,7 @@
 
 #include "postgres.h"
 
+#include "agg/distinct/cache.h"
 #include "agg/par/distinct.h"
 #include "agg/par/keytab.h"
 #include "core/par/radix.h"
@@ -24,6 +25,7 @@ typedef struct DistOut
  */
 typedef struct DistWorker
 {
+	SiftDistCache *cache;
 	SiftKeyTab	keys;
 	SiftKeyTab	vals;			/* the texts the thread counts */
 	SiftRadixOut raw;			/* the values: with a key a SiftDuPair of the value (the number of a text) and the number of its key plus one, else the word of the value */

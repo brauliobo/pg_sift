@@ -45,6 +45,10 @@ extern SiftDistinct *sift_distinct_create(MemoryContext cx, uint64 budget_bytes)
 typedef void (*SiftDistinctGroupEmit) (void *arg, uint32 slot, const uint8 *prefix, uint32 plen, uint64 count);
 
 extern SiftDistinct *sift_distinct_create_grouped(MemoryContext cx, uint64 budget_bytes, SiftDistinctGroupEmit emit, void *emit_arg);
+typedef uint64 (*SiftDistinctGroupHash) (const uint8 *key);
+typedef bool (*SiftDistinctKeyEqual) (void *arg, const uint8 *a, uint32 alen, const uint8 *b, uint32 blen);
+
+extern void sift_distinct_group_keys(SiftDistinct *d, SiftDistinctGroupHash hash, SiftDistinctKeyEqual equal);
 extern void sift_distinct_add(SiftDistinct *d, uint32 slot, const void *key, uint32 len);
 /*
  * The same with the hash of the key given by the caller, which must give the same hash to the same bytes in every add to the set (and never mix with sift_distinct_add in one set): the owner of

@@ -12,6 +12,7 @@
 #include <stdalign.h>
 
 #include "miscadmin.h"
+#include "port/pg_bitutils.h"
 #include "utils/memutils.h"
 
 #include "agg/gpu/scan.h"
@@ -471,7 +472,7 @@ group_spill_own(SiftAggGroup *g)
 
 	for (int j = 0; j < spec->naggs; j++)
 		values |= group_is_text_slot(&spec->agg[j]);
-	if (!values || (g->ndist > 0 && g->gkeys != NULL) || (g->gen != NULL && !gen_spills(g)))
+	if (!values || (g->gen != NULL && !gen_spills(g)))
 		return;
 	g->own_recs = true;
 	for (int s = 0; s < g->nsets; s++)
@@ -483,32 +484,63 @@ group_spill_own(SiftAggGroup *g)
 	}
 }
 
+static uint32
+spill_local_cap(const SiftAggGroup *g)
+{
+	const uint64 per_slot = sizeof(SiftAggSlot64) + 1 + g->stride;
+	const uint64 bytes = (g->budget - g->dist_budget) / g->nsets / 4;
+
+	return pg_prevpower2_32((uint32) Max(SIFT_HT_MIN_SLOTS, Min(bytes / per_slot, SIFT_SPILL_LOCAL_CAP)));
+}
+
+static void
+release_set_text(SiftAggGroup *g, const SiftSaltedHT *ht)
+{
+	for (int j = 0; j < g->spec->naggs; j++)
+	{
+		if (!group_is_text_slot(&g->spec->agg[j]))
+			continue;
+		for (uint32 i = sift_ht_next_occupied(ht, 0); i < ht->capacity; i = sift_ht_next_occupied(ht, i + 1))
+		{
+			const SiftTextSlot *slot = (const SiftTextSlot *) (sift_ht_ext(ht, &ht->slots[i]) + g->off[j]);
+
+			if (slot->n > 0 && !(slot->pad & SIFT_TSLOT_INLINE))
+				sift_tarena_resize(&g->tx, (void *) (uintptr_t) slot->v0, (Size) slot->pad >> 8, 0);
+		}
+	}
+}
+
+void
+group_spill_set(SiftAggGroup *g, AggSet *set)
+{
+	if (set->nk == 0 || set->ht.count == 0 || set->ht.lock_at != 0)
+		return;
+	if (!group_dist_groups_in_pairs(g, set))
+	{
+		if (set->spill == NULL)
+		{
+			MemoryContext old = MemoryContextSwitchTo(g->cx);
+
+			set->spill = sift_gspill_new(&set->shape);
+			MemoryContextSwitchTo(old);
+		}
+		sift_gspill_put_ht(set->spill, &set->ht);
+	}
+	group_dist_gflat_flush(g, set);
+	release_set_text(g, &set->ht);
+	sift_ht_clear(&set->ht);
+	sift_ht_shrink_to(&set->ht, spill_local_cap(g));
+	g->spilled = true;
+}
+
 void
 group_spill_sets(SiftAggGroup *g)
 {
-	group_sets_settle(g);
-	for (int s = 0; s < g->nsets; s++)
-	{
-		AggSet	   *set = &g->set[s];
-
-		if (set->nk == 0 || set->ht.count == 0 || set->ht.lock_at != 0)
-			continue;
-		if (!group_dist_groups_in_pairs(g, set))
-		{
-			if (set->spill == NULL)
-			{
-				MemoryContext old = MemoryContextSwitchTo(g->cx);
-
-				set->spill = sift_gspill_new(&set->shape);
-				MemoryContextSwitchTo(old);
-			}
-			sift_gspill_put_ht(set->spill, &set->ht);
-		}
-		group_dist_gflat_flush(g, set);
-		sift_ht_clear(&set->ht);
-		sift_ht_shrink_to(&set->ht, SIFT_SPILL_LOCAL_CAP);
-	}
-	g->spilled = true;
+	if (g->fold_owed && !g->fold_off)
+		group_spill_set(g, &g->set[g->fold]);
+	else
+		for (int s = 0; s < g->nsets; s++)
+			group_spill_set(g, &g->set[s]);
 }
 
 void
@@ -555,7 +587,7 @@ in_local_tables(const SiftAggGroup *g)
 	{
 		const SiftSaltedHT *ht = &g->set[s].ht;
 
-		if (g->set[s].nk > 0 && (ht->capacity > SIFT_SPILL_LOCAL_CAP || ht->count + SIFT_VEC_LEN > ht->grow_at))
+		if (g->set[s].nk > 0 && (ht->capacity > spill_local_cap(g) || ht->count + SIFT_VEC_LEN > ht->grow_at))
 			return false;
 	}
 	return group_payload(g) <= (g->budget - g->dist_budget) / 2 && !arena_full(g);
@@ -572,7 +604,7 @@ void
 group_spill_if_over(SiftAggGroup *g)
 {
 	group_mem_check(g, false);
-	if (g->frozen || !over_budget(g) || (g->spilled && in_local_tables(g)))
+	if (g->frozen || group_rows_sorting(g) || !over_budget(g) || (g->spilled && in_local_tables(g)))
 		return;
 	if (g->gen != NULL && !gen_spills(g))
 	{
@@ -600,7 +632,7 @@ group_rows_if_over(SiftAggGroup *g, uint64 arena_cap)
 	bytes = group_group_bytes(g);
 	growth = g->tx.cap - Min(g->tx.cap, arena_cap);
 	/* Freezing stops new groups; an overage from growing values needs a state spill. */
-	if (bytes - growth > lim && bytes <= lim + lim / 2 && !arena_full(g) && group_rows_cheaper(g))
+	if (!group_rows_sorting(g) && bytes - growth > lim && bytes <= lim + lim / 2 && !arena_full(g) && group_rows_cheaper(g))
 		group_freeze(g);
 	else
 		group_spill_if_over(g);

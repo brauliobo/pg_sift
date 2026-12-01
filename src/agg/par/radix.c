@@ -627,7 +627,7 @@ sift_radix_scan_part(SiftParCoord *c, uint32 part, SiftRadixBlockFn fn, void *ar
 
 /* ---- the output of a participant ---- */
 
-#define SINK_BUF	8192
+#define SINK_BUF	(64 * 1024)
 
 struct SiftRadixSink
 {
