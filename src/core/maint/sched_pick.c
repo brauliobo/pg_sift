@@ -5,11 +5,12 @@
 
 #include "core/hash.h"
 
-#define CLAIM_SLOTS (4 * SIFT_MAINT_SLOTS)
+#define CLAIM_SLOTS (4 * SIFT_MAINT_MAX_WORKERS)
 #define DB_SLOTS (2 * SIFT_MAINT_DBSTATE)
 #define CLAIM_RELATION 0x4000U
 #define CLAIM_INDEX_MASK (CLAIM_RELATION - 1)
 
+StaticAssertDecl((SIFT_MAINT_MAX_WORKERS & (SIFT_MAINT_MAX_WORKERS - 1)) == 0, "max workers is a power of two");
 StaticAssertDecl(SIFT_MAINT_SLOTS <= CLAIM_INDEX_MASK, "claim indexes fit in the low bits");
 StaticAssertDecl(SIFT_MAINT_MAX_WORKERS + SIFT_MAINT_DBSTATE < DB_SLOTS, "database probe table has an empty slot");
 
@@ -46,8 +47,12 @@ claim_index(const SiftMaintShmem *m, const uint16 *claims, uint32 mask, const Si
 static uint32
 index_claims(const SiftMaintShmem *m, uint16 *claims)
 {
-	uint32 size = pg_nextpower2_32(Max(1U, 4 * m->nclaimed));
-	uint32 mask = size - 1;
+	uint32 size;
+	uint32 mask;
+
+	Assert(m->nclaimed <= SIFT_MAINT_MAX_WORKERS);
+	size = pg_nextpower2_32(Max(1U, 4 * m->nclaimed));
+	mask = size - 1;
 
 	memset(claims, 0, size * sizeof(*claims));
 	for (uint32 k = 0; k < m->nclaimed; k++)

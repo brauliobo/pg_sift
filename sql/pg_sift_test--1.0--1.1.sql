@@ -212,8 +212,11 @@ CREATE FUNCTION sift._test_agg_card(query text, OUT npreds int4, OUT nrest int4,
 -- The queue of the background maintenance (src/core/maint/step_test.c): _test_maint_enqueue requests a step of an index of format major 2 as a trigger does (kind 3 is the compaction of a part),
 -- _test_maint_stats reads the counters of the queue and how many requests it holds.
 CREATE FUNCTION sift._test_maint_enqueue(index regclass, kind int4) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_maint_enqueue' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_maint_enqueue_part(index regclass, kind int4, part_id int8) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_maint_enqueue_part' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_maint_stats(OUT enqueued int8, OUT coalesced int8, OUT completed int8, OUT spawned int8, OUT pending int4)
 	RETURNS record AS 'MODULE_PATHNAME', 'sift_test_maint_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_maint_queue_diag(OUT locked_coalesced int8, OUT fast_coalesced int8, OUT seq int8)
+	RETURNS record AS 'MODULE_PATHNAME', 'sift_test_maint_queue_diag' LANGUAGE C STRICT;
 
 -- The workers sift.max_maint_workers allows are those of the queue and those of the other kinds (src/core/worker.c): _test_worker_slots(n) and _test_maint_workers_hold(n) hold n of each as running ones
 -- of this backend (0 gives them back) and say how many they got, _test_maint_workers says how many of each run.

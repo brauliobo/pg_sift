@@ -12,6 +12,7 @@
 
 #include "col/pg.h"
 #include "core/check.h"
+#include "core/memtrack.h"
 
 /* The errors that are the index's state and not the call's: a corruption, or options and a layout that are not those it was built with */
 static bool
@@ -38,6 +39,7 @@ sift_check_step(SiftCheck *ck, uint64 segment, SiftCheckStep step, void *arg)
 	ResourceOwner owner = CurrentResourceOwner;
 	bool		sound = true;
 
+	CHECK_FOR_INTERRUPTS();
 	if (ck == NULL)
 	{
 		step(arg);
@@ -118,7 +120,20 @@ Datum
 sift_check_one(PG_FUNCTION_ARGS)
 {
 	Oid			relid = PG_GETARG_OID(0);
+	SiftCheck  *ck = sift_check_begin(fcinfo, relid, PG_GETARG_INT32(2));
+	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift check");
+	MemoryContext old = MemoryContextSwitchTo(scratch);
 
-	sift_check_relation(sift_check_begin(fcinfo, relid, PG_GETARG_INT32(2)), relid, PG_GETARG_BOOL(1));
+	CHECK_FOR_INTERRUPTS();
+	PG_TRY();
+	{
+		sift_check_relation(ck, relid, PG_GETARG_BOOL(1));
+	}
+	PG_FINALLY();
+	{
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(scratch);
+	}
+	PG_END_TRY();
 	return (Datum) 0;
 }

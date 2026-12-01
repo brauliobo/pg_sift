@@ -331,7 +331,15 @@ covered(SiftMaintShmem *m, const SiftMaintReq *r, uint32 score)
 		return false;
 	pg_read_barrier();
 	i = find(m, key_hash(r), r);
-	hit = i >= 0 && m->slot[i].state == SIFT_SLOT_QUEUED && m->slot[i].score >= score && m->slot[i].part_id == r->part_id;
+	if (i >= 0)
+	{
+		const SiftMaintSlot *s = &m->slot[i];
+
+		hit = (s->state == SIFT_SLOT_QUEUED || (s->state == SIFT_SLOT_CLAIMED && s->rerun)) &&
+			s->score >= score && (s->part_id == 0 || s->part_id == r->part_id);
+	}
+	else
+		hit = false;
 	pg_read_barrier();
 	if (!hit || pg_atomic_read_u32(&m->seq) != seq)
 		return false;
@@ -799,11 +807,11 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 
 	sift_maint_reap_due(m, host, now);
 	cold_ok = cold_allowed(m, host, InvalidOid, now);
-	sift_maint_begin(m);
+	sift_shm_lock_shared(&m->lock);
 	if ((i = sift_maint_pick(m, InvalidOid, cold_ok, now, PICK_BEST)) < 0)
 	{
 		res = !cold_ok && sift_maint_pick(m, InvalidOid, true, now, PICK_BEST) >= 0 ? SIFT_KICK_DEFERRED : SIFT_KICK_NONE;
-		sift_maint_end(m);
+		sift_shm_unlock(&m->lock);
 		return res;
 	}
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
@@ -815,7 +823,7 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 		db = m->slot[j].db;
 		tier = (SiftPacerTier) m->slot[j].tier;
 	}
-	sift_maint_end(m);
+	sift_shm_unlock(&m->lock);
 	if (j >= 0)
 	{
 		cap = effective_max_of(m, host);

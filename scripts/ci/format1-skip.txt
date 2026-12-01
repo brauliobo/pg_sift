@@ -200,7 +200,8 @@ tap-shell-table/f2/foreign_log tap-shell-table/f2/key_change_restore tap-shell-t
 tap-shell-table/f2/returning_old_concurrent tap-shell-table/f2/rowlock_raise tap-shell-table/f2/staged_rows_race
 tap-shell-table/f2/tier_col_delta tap-shell-table/f2/tier_commit_col_delta tap-shell-table/f2/tier_rebind_s3
 tap-shell-table/f2/ttl_drop_standby tap-shell-table/f2/ttl_drop_vm tap-shell-table/f2/vacuum_chunk
-tap-table/f2/dur_unlogged_wal_cdc tap-table/f2/vm_col_delta_xid tap-table/f2/vm_frozen_standby
+installcheck-core/maint_covered_fastpath
+tap-table/f2/dur_unlogged_wal_cdc tap-table/f2/standby_horizon_vacuum tap-table/f2/vm_col_delta_xid tap-table/f2/vm_frozen_standby
 
 # Differential tests and fixtures whose indexes are independent of the format setting.
 difftest difftest-bm25 difftest-mutants difftest-nopos installcheck-bm25/analyze/encoding

@@ -15,7 +15,9 @@
 #include "core/worker.h"
 
 PG_FUNCTION_INFO_V1(sift_test_maint_enqueue);
+PG_FUNCTION_INFO_V1(sift_test_maint_enqueue_part);
 PG_FUNCTION_INFO_V1(sift_test_maint_stats);
+PG_FUNCTION_INFO_V1(sift_test_maint_queue_diag);
 PG_FUNCTION_INFO_V1(sift_test_worker_slots);
 PG_FUNCTION_INFO_V1(sift_test_maint_workers_hold);
 PG_FUNCTION_INFO_V1(sift_test_maint_workers);
@@ -37,6 +39,40 @@ sift_test_maint_enqueue(PG_FUNCTION_ARGS)
 	if (req.kind < 0 || req.kind >= SIFT_MK_N)
 		elog(ERROR, "invalid kind of maintenance");
 	PG_RETURN_TEXT_P(cstring_to_text(enq_names[sift_maint_enqueue_here(&req)]));
+}
+
+Datum
+sift_test_maint_enqueue_part(PG_FUNCTION_ARGS)
+{
+	SiftMaintReq req = {
+		.db = MyDatabaseId,.rel = PG_GETARG_OID(0),.kind = PG_GETARG_INT32(1),
+		.tier = SIFT_MAINT_TIER_DEFAULT,.part_id = (uint64) PG_GETARG_INT64(2)
+	};
+
+	if (req.kind < 0 || req.kind >= SIFT_MK_N)
+		elog(ERROR, "invalid kind of maintenance");
+	PG_RETURN_TEXT_P(cstring_to_text(enq_names[sift_maint_enqueue_here(&req)]));
+}
+
+Datum
+sift_test_maint_queue_diag(PG_FUNCTION_ARGS)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	uint64		fast = 0;
+	Datum		v[3] = {0};
+	bool		n[3] = {0};
+
+	if (m != NULL)
+	{
+		sift_shm_lock(&m->lock);
+		v[0] = Int64GetDatum((int64) m->stats.coalesced);
+		sift_shm_unlock(&m->lock);
+		for (int i = 0; i < SIFT_MAINT_COALESCED_SHARDS; i++)
+			fast += pg_atomic_read_u64(&m->coalesced[i].n);
+		v[1] = Int64GetDatum((int64) fast);
+		v[2] = Int64GetDatum((int64) pg_atomic_read_u32(&m->seq));
+	}
+	return sift_result_row(fcinfo, v, n);
 }
 
 Datum

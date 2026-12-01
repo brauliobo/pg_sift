@@ -66,6 +66,8 @@ extern void sift_standby_horizon_attach(SiftStandbyHorizon *shared);
  * protect (XLogStandbyInfoActive) and sift.standby_conflicts is on, and not held back for urgent_freeze (an explicit sift.col_maintain, VACUUM FREEZE) or a table near wraparound.
  */
 extern FullTransactionId sift_standby_safe_horizon(Relation index, bool urgent_freeze);
+extern bool sift_standby_horizon_streaming(void);
+extern void sift_standby_horizon_heartbeat(void);
 
 /*
  * Pages of a write of a paced maintenance worker: its pacer sleeps for each SIFT_F2_PACE_UNIT_PAGES and the WAL it wrote is kept to sift.maintenance_wal_rate; any other process is left alone.

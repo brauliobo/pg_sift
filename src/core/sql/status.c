@@ -24,6 +24,7 @@
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
 #include "funcapi.h"
+#include "miscadmin.h"
 #include "storage/lmgr.h"
 #include "utils/builtins.h"
 #include "utils/rel.h"
@@ -31,6 +32,7 @@
 #include "utils/syscache.h"
 
 #include "core/inspect.h"
+#include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
 #include "core/sql/inspect_ops.h"
 #include "table/dispatch.h"
@@ -248,14 +250,14 @@ row_unreadable(StatusRow *row, const Candidate *c, const char *message)
 
 /* One relation in a subtransaction of its own: an error rolls back what it took and is the row; a cancel goes on */
 static bool
-status_guarded(const Candidate *c, StatusRow *row)
+status_guarded(const Candidate *c, StatusRow *row, MemoryContext scratch)
 {
 	MemoryContext oldcontext = CurrentMemoryContext;
 	ResourceOwner oldowner = CurrentResourceOwner;
 	volatile bool emit = false;
 
 	BeginInternalSubTransaction(NULL);
-	MemoryContextSwitchTo(oldcontext);
+	MemoryContextSwitchTo(scratch);
 	PG_TRY();
 	{
 		emit = status_one(c, row);
@@ -271,11 +273,15 @@ status_guarded(const Candidate *c, StatusRow *row)
 		edata = CopyErrorData();
 		FlushErrorState();
 		RollbackAndReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(oldcontext);
+		MemoryContextSwitchTo(scratch);
 		CurrentResourceOwner = oldowner;
 		if (edata->sqlerrcode == ERRCODE_QUERY_CANCELED)
+		{
+			MemoryContextSwitchTo(oldcontext);
 			ReThrowError(edata);
+		}
 		row_unreadable(row, c, edata->message);
+		MemoryContextSwitchTo(oldcontext);
 		FreeErrorData(edata);
 		emit = true;
 	}
@@ -340,8 +346,10 @@ all_candidates(void)
 
 	while ((tup = heap_getnext(scan, ForwardScanDirection)) != NULL)
 	{
-		Candidate  *c = candidate_of((Form_pg_class) GETSTRUCT(tup));
+		Candidate  *c;
 
+		CHECK_FOR_INTERRUPTS();
+		c = candidate_of((Form_pg_class) GETSTRUCT(tup));
 		if (c != NULL)
 			found = lappend(found, c);
 	}
@@ -354,17 +362,22 @@ Datum
 sift_status(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
+	MemoryContext scratch;
 	List	   *found;
 
 	InitMaterializedSRF(fcinfo, 0);
 	sift_api_check_desc(rsi->setDesc, status_types, ST_NCOLS);
 	found = PG_ARGISNULL(0) ? all_candidates() : one_candidate(PG_GETARG_OID(0));
+	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift status");
 	foreach_ptr(Candidate, c, found)
 	{
 		StatusRow	row;
 
-		if (status_guarded(c, &row))
+		CHECK_FOR_INTERRUPTS();
+		if (status_guarded(c, &row, scratch))
 			tuplestore_putvalues(rsi->setResult, rsi->setDesc, row.v, row.nulls);
+		MemoryContextReset(scratch);
 	}
+	MemoryContextDelete(scratch);
 	return (Datum) 0;
 }
