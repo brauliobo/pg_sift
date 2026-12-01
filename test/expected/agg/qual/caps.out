@@ -6,28 +6,11 @@ SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
 \ir test/common/sql/agg/base.sql
 \set ECHO none
-CREATE TABLE qcap AS
-SELECT g AS k, g % 7 AS v FROM generate_series(1, 2000) g;
-SELECT format('ALTER TABLE qcap ADD COLUMN c%s int GENERATED ALWAYS AS (k %% %s) STORED', i, i + 13)
-FROM generate_series(1, 17) i \gexec
-ALTER TABLE qcap ADD COLUMN c1 int GENERATED ALWAYS AS (k % 14) STORED
-ALTER TABLE qcap ADD COLUMN c2 int GENERATED ALWAYS AS (k % 15) STORED
-ALTER TABLE qcap ADD COLUMN c3 int GENERATED ALWAYS AS (k % 16) STORED
-ALTER TABLE qcap ADD COLUMN c4 int GENERATED ALWAYS AS (k % 17) STORED
-ALTER TABLE qcap ADD COLUMN c5 int GENERATED ALWAYS AS (k % 18) STORED
-ALTER TABLE qcap ADD COLUMN c6 int GENERATED ALWAYS AS (k % 19) STORED
-ALTER TABLE qcap ADD COLUMN c7 int GENERATED ALWAYS AS (k % 20) STORED
-ALTER TABLE qcap ADD COLUMN c8 int GENERATED ALWAYS AS (k % 21) STORED
-ALTER TABLE qcap ADD COLUMN c9 int GENERATED ALWAYS AS (k % 22) STORED
-ALTER TABLE qcap ADD COLUMN c10 int GENERATED ALWAYS AS (k % 23) STORED
-ALTER TABLE qcap ADD COLUMN c11 int GENERATED ALWAYS AS (k % 24) STORED
-ALTER TABLE qcap ADD COLUMN c12 int GENERATED ALWAYS AS (k % 25) STORED
-ALTER TABLE qcap ADD COLUMN c13 int GENERATED ALWAYS AS (k % 26) STORED
-ALTER TABLE qcap ADD COLUMN c14 int GENERATED ALWAYS AS (k % 27) STORED
-ALTER TABLE qcap ADD COLUMN c15 int GENERATED ALWAYS AS (k % 28) STORED
-ALTER TABLE qcap ADD COLUMN c16 int GENERATED ALWAYS AS (k % 29) STORED
-ALTER TABLE qcap ADD COLUMN c17 int GENERATED ALWAYS AS (k % 30) STORED
-CREATE INDEX qcap_idx ON qcap USING sift_col (k, v, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17);
+SELECT format(
+  'CREATE TABLE qcap USING sift_table AS SELECT g AS k, g %% 7 AS v, %s FROM generate_series(1, 2000) g',
+  string_agg(format('(g %% %s)::int AS c%s', i + 13, i), ', ' ORDER BY i)
+) FROM generate_series(1, 65) i \gexec
+CREATE TABLE qcap USING sift_table AS SELECT g AS k, g % 7 AS v, (g % 14)::int AS c1, (g % 15)::int AS c2, (g % 16)::int AS c3, (g % 17)::int AS c4, (g % 18)::int AS c5, (g % 19)::int AS c6, (g % 20)::int AS c7, (g % 21)::int AS c8, (g % 22)::int AS c9, (g % 23)::int AS c10, (g % 24)::int AS c11, (g % 25)::int AS c12, (g % 26)::int AS c13, (g % 27)::int AS c14, (g % 28)::int AS c15, (g % 29)::int AS c16, (g % 30)::int AS c17, (g % 31)::int AS c18, (g % 32)::int AS c19, (g % 33)::int AS c20, (g % 34)::int AS c21, (g % 35)::int AS c22, (g % 36)::int AS c23, (g % 37)::int AS c24, (g % 38)::int AS c25, (g % 39)::int AS c26, (g % 40)::int AS c27, (g % 41)::int AS c28, (g % 42)::int AS c29, (g % 43)::int AS c30, (g % 44)::int AS c31, (g % 45)::int AS c32, (g % 46)::int AS c33, (g % 47)::int AS c34, (g % 48)::int AS c35, (g % 49)::int AS c36, (g % 50)::int AS c37, (g % 51)::int AS c38, (g % 52)::int AS c39, (g % 53)::int AS c40, (g % 54)::int AS c41, (g % 55)::int AS c42, (g % 56)::int AS c43, (g % 57)::int AS c44, (g % 58)::int AS c45, (g % 59)::int AS c46, (g % 60)::int AS c47, (g % 61)::int AS c48, (g % 62)::int AS c49, (g % 63)::int AS c50, (g % 64)::int AS c51, (g % 65)::int AS c52, (g % 66)::int AS c53, (g % 67)::int AS c54, (g % 68)::int AS c55, (g % 69)::int AS c56, (g % 70)::int AS c57, (g % 71)::int AS c58, (g % 72)::int AS c59, (g % 73)::int AS c60, (g % 74)::int AS c61, (g % 75)::int AS c62, (g % 76)::int AS c63, (g % 77)::int AS c64, (g % 78)::int AS c65 FROM generate_series(1, 2000) g
 VACUUM (FREEZE, ANALYZE) qcap;
 WITH cases AS (
   SELECT 'insets' AS name, 'SELECT count(*) FROM qcap WHERE ' ||
@@ -40,7 +23,7 @@ WITH cases AS (
     string_agg(format('c%s >= v', i), ' AND ' ORDER BY i) FROM generate_series(1, 14) i
   UNION ALL
   SELECT 'columns', 'SELECT count(*) FROM qcap WHERE ' ||
-    string_agg(format('c%s >= v', i), ' AND ' ORDER BY i) FROM generate_series(1, 17) i
+    string_agg(format('c%s >= v', i), ' AND ' ORDER BY i) FROM generate_series(1, 65) i
 )
 SELECT name, pushed(q) AS scan, outcome(q, true) = outcome(q, false) AS parity
 FROM cases ORDER BY name;
