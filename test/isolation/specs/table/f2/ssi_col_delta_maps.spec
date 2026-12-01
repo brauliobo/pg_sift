@@ -44,6 +44,8 @@ step s1loop	{ BEGIN; SET LOCAL enable_indexscan = off; SET LOCAL enable_hashjoin
 			  DECLARE c CURSOR FOR SELECT o.k, t.v FROM (VALUES (1), (2000)) o(k) JOIN iso_cdm t ON t.id = o.k; }
 step s1f	{ FETCH 1 FROM c; }
 step s1w	{ UPDATE iso_mark SET n = 1; }
+step s1cd1	{ BEGIN; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; UPDATE iso_cdm SET v = 10 WHERE id = 1; }
+step s1rd2	{ SELECT v FROM iso_cdm WHERE id = 2000; }
 step s1c	{ COMMIT; }
 
 session s2
@@ -52,9 +54,11 @@ step s2b	{ BEGIN; SELECT n FROM iso_mark; }
 step s2flag	{ UPDATE iso_cdm_flag SET v = 2 WHERE id = 2000; }
 step s2one	{ UPDATE iso_cdm SET v = 2 WHERE id = 2000; }
 step s2whole	{ UPDATE iso_cdm SET v = 2 WHERE id = 17000; }
+step s2cd2	{ BEGIN; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SELECT v FROM iso_cdm WHERE id = 1; UPDATE iso_cdm SET v = 20 WHERE id = 2000; }
 step s2c	{ COMMIT; }
 
 permutation s1flag s1f s2b s2flag s2c s1f s1w s1c
 permutation s1one s1f s2b s2one s2c s1f s1w s1c
 permutation s1whole s1f s1f s2b s2whole s2c s1f s1w s1c
 permutation s1loop s1f s2b s2one s2c s1f s1w s1c
+permutation s1cd1 s2cd2 s1rd2 s1c s2c

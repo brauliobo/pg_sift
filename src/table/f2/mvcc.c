@@ -458,12 +458,11 @@ sift_tbl_f2_tuple_satisfies_snapshot(Relation rel, TupleTableSlot *slot, Snapsho
 	bool		waiting;
 
 	sift_stage_flush(rel);
+	sift_tbl_f2_predicate_point(rel, tid, snapshot);
 	if (!sift_tbl_f2_locate_or_wait(rel, store, tid, snapshot, &loc, &waiting))
 		return waiting;
 	sift_tbl_f2_vis_begin(&v, rel, snapshot);
 	ok = sift_tbl_f2_vis_point(&v, loc.gb, loc.row, sift_tbl_f2_pending_dead(&v, &loc.entry, tid));
 	sift_f2_gbuf_unref(loc.gb);
-	if (ok)
-		sift_tbl_f2_predicate_point(rel, tid, snapshot);
 	return ok;
 }

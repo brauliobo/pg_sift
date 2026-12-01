@@ -6,10 +6,11 @@
 #   2 the check of a unique index that missed a staged row on disk and finds its inserter gone looks on disk again: the row the inserter wrote is a duplicate
 #   3 a lock taken after the row was read reads it again: a foreign key check and an update do not take a row whose delete committed in between
 #   4 the load of the pending deletes of a partition that writers keep appending to gives up its cache after a few tries instead of spinning
-# 2-4 stop a backend at an injection point (PostgreSQL built with them only).
+#   5 a SERIALIZABLE index fetch holds its page predicate lock before locating the row, so a concurrent delete that commits before visibility runs cannot miss it
+# 2-5 stop a backend at an injection point (PostgreSQL built with them only).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 7
+plan 8
 node_init sr 2 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off"
@@ -82,9 +83,17 @@ if pg_config --configure | grep -q -- --enable-injection-points; then
 	out=$(grep -c '^loaded$' "$D/b.out")
 	check "a reader of pending deletes that grow under every load goes on" test "$out" == 1
 	[[ $out == 1 ]] || { sql sr "SELECT injection_points_detach('sift-pend-del-loaded')" >/dev/null; wake sift-pend-del-loaded; }
+	arm b sift-fetch-located
+	sess_say b "BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexonlyscan = off; DELETE FROM q WHERE id = 400 AND (SELECT count(*) FROM q WHERE id IN (2, 400)) >= 2; COMMIT; \echo ssi_done"
+	waits sift-fetch-located || bail "the fetch did not stop after locating"
+	sql sr "BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexonlyscan = off; DELETE FROM q WHERE id = 2 AND (SELECT count(*) FROM q WHERE id IN (2, 400)) >= 2; COMMIT;" >/dev/null || bail "the concurrent delete failed"
+	sql sr "SELECT injection_points_detach('sift-fetch-located')" >/dev/null
+	wake sift-fetch-located
+	said b ssi_done
+	check "a concurrent delete between locate and visibility raises 40001 and leaves row 400" test "$(sql sr "SELECT count(*) FROM q WHERE id IN (2, 400)")" == 1
 	sess_close b
 else
-	skip 5 "PostgreSQL without injection points (scripts/build/pg-assert.sh --inject)"
+	skip 6 "PostgreSQL without injection points (scripts/build/pg-assert.sh --inject)"
 fi
 sess_close a
 finish
