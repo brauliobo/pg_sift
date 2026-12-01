@@ -36,7 +36,11 @@ unit_emit(SiftColBatch *dst, SiftCDict *const *dicts, UnitLeaf *lf, int col, uin
 		if (!isnull && !leaf_fits(dst, col, lf->vb + lf->voff[slot], (uint32) key))
 			isnull = ovf = true, tag = SIFT_COLTAG_UNKNOWN;
 		if (lf->inl)
+		{
 			vals_put(dst->mcxt, &dst->col[col], isnull ? 0 : sift_cdict_intern(dst->dict[col], lf->vb + lf->voff[slot], (uint32) key), isnull, ovf, tag);
+			if (!isnull)
+				str_record(dst, col, (uint32) key);
+		}
 		else
 			vals_put_var(dst->mcxt, &dst->col[col], &dst->schema->cols[col], lf->vb + lf->voff[slot], (uint32) key, isnull, ovf, tag);
 		return;
@@ -48,6 +52,12 @@ unit_emit(SiftColBatch *dst, SiftCDict *const *dicts, UnitLeaf *lf, int col, uin
 		if (key < 0 || key >= dicts[col]->n)
 			SIFT_DAMAGE_DATA(NULL, errmsg("invalid column unit: dictionary code %lld is outside the dictionary of %u values", (long long) key, dicts[col]->n));
 		to = &lf->remap[key];
+		if (*to != PG_UINT32_MAX && (dst->col[col].str_long || dst->dict[col]->nbytes > SIFT_COL_DICT_MAX_BYTES) &&
+			!leaf_fits(dst, col, NULL, cdict_len(dst->dict[col], *to)))
+		{
+			vals_put(dst->mcxt, &dst->col[col], 0, true, true, SIFT_COLTAG_UNKNOWN);
+			return;
+		}
 		if (*to == PG_UINT32_MAX)
 		{
 			uint32		len;
@@ -61,6 +71,7 @@ unit_emit(SiftColBatch *dst, SiftCDict *const *dicts, UnitLeaf *lf, int col, uin
 			*to = sift_cdict_intern(dst->dict[col], str, len);
 		}
 		key = *to;
+		str_record(dst, col, cdict_len(dst->dict[col], (uint32) key));
 	}
 	vals_put(dst->mcxt, &dst->col[col], key, isnull, ovf, tag);
 }

@@ -40,6 +40,33 @@ put_bytes(StringInfo out, const void *p, Size n)
 
 #define put_val(out, v)	put_bytes(out, &(v), sizeof(v))
 
+/* Headroom below MaxAllocSize for unit directory, chunk headers, prefix keys, lengths node and SIFT_COL_PAD */
+static inline bool
+inline_fits(const SiftColBatch *b, int id, uint32 len)
+{
+	const uint64 cap = (uint64) SIFT_COL_UNIT_MAX_BYTES - (32 << 20);
+	uint64		total = len;
+
+	for (int c = 0; c < b->schema->ncols; c++)
+	{
+		const SiftCVals *cv = &b->col[c];
+
+		if (b->schema->cols[c].store == SIFT_COLS_VAR)
+			total += cv->n == 0 ? 0 : cv->voff[cv->n];
+		else if (b->dict[c] != NULL && (cv->str_long || c == id || b->dict[c]->nbytes > SIFT_COL_DICT_MAX_BYTES))
+			total += cv->str_bytes;
+	}
+	return total <= cap;
+}
+
+static inline void
+str_record(SiftColBatch *b, int id, uint32 len)
+{
+	b->col[id].str_bytes += len;
+	if (len > SIFT_COL_DICT_MAX_ENTRY)
+		b->col[id].str_long = true;
+}
+
 static inline bool
 leaf_is_str(const SiftColDef *d)
 {
