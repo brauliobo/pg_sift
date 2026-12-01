@@ -234,10 +234,11 @@ pool_used_add(SiftF2Stage *st, int64 delta)
 }
 
 static bool
-evict_largest_partition(SiftF2Stage *st)
+evict_largest_partition(SiftF2Stage *st, Size need)
 {
 	int			victim = -1;
 	Size		best = 0;
+	Size		freed = 0;
 
 	for (int p = 0; p < st->nparts; p++)
 	{
@@ -250,7 +251,7 @@ evict_largest_partition(SiftF2Stage *st)
 	if (victim < 0)
 		return false;
 
-	for (int idx = st->part_head[victim]; idx >= 0; idx = st->local[idx].next_in_part)
+	for (int idx = st->part_head[victim]; idx >= 0 && (need == 0 || freed < need); idx = st->local[idx].next_in_part)
 	{
 		SiftF2StageSlice *s = &st->local[idx].s;
 
@@ -270,10 +271,11 @@ evict_largest_partition(SiftF2Stage *st)
 			pfree(s->local_ptr);
 			s->local_ptr = NULL;
 		}
+		st->in_ram_bytes[victim] = st->in_ram_bytes[victim] > s->comp_len ? st->in_ram_bytes[victim] - s->comp_len : 0;
 		pool_used_add(st, -(int64) s->comp_len);
+		freed += s->comp_len;
 	}
-	st->in_ram_bytes[victim] = 0;
-	return true;
+	return freed > 0;
 }
 
 static void
@@ -291,7 +293,9 @@ store_slice(SiftF2Stage *st, int part_idx, uint32 nrows, uint32 ndels, uint32 ra
 
 	while (pool_used_now(st) + comp_len > st->pool_cap)
 	{
-		if (!evict_largest_partition(st))
+		Size		need = pool_used_now(st) + comp_len - st->pool_cap;
+
+		if (!evict_largest_partition(st, need))
 			break;
 	}
 	if (pool_used_now(st) + comp_len <= st->pool_cap)
@@ -300,7 +304,7 @@ store_slice(SiftF2Stage *st, int part_idx, uint32 nrows, uint32 ndels, uint32 ra
 		{
 			dsa_pointer dp = dsa_allocate_extended(st->dsa, comp_len, DSA_ALLOC_NO_OOM);
 
-			while (dp == InvalidDsaPointer && evict_largest_partition(st))
+			while (dp == InvalidDsaPointer && evict_largest_partition(st, comp_len))
 				dp = dsa_allocate_extended(st->dsa, comp_len, DSA_ALLOC_NO_OOM);
 			if (dp != InvalidDsaPointer)
 			{
@@ -452,13 +456,6 @@ sift_f2_stage_scan_done(SiftF2Stage *st)
 {
 	if (!st->parallel)
 		return;
-	if (st->spill_file != NULL)
-	{
-		BufFileExportFileSet(st->spill_file);
-		BufFileClose(st->spill_file);
-		st->spill_file = NULL;
-		st->slots[st->worker_id].spilled = true;
-	}
 	st->slots[st->worker_id].nslices = (uint32) st->nlocal;
 	if (st->nlocal > 0)
 	{
@@ -466,7 +463,7 @@ sift_f2_stage_scan_done(SiftF2Stage *st)
 		dsa_pointer dp = dsa_allocate_extended(st->dsa, bytes, DSA_ALLOC_NO_OOM);
 		SiftF2StageSlice *dst;
 
-		while (dp == InvalidDsaPointer && evict_largest_partition(st))
+		while (dp == InvalidDsaPointer && evict_largest_partition(st, bytes))
 			dp = dsa_allocate_extended(st->dsa, bytes, DSA_ALLOC_NO_OOM);
 		if (dp == InvalidDsaPointer)
 			dp = dsa_allocate(st->dsa, bytes);
@@ -477,6 +474,13 @@ sift_f2_stage_scan_done(SiftF2Stage *st)
 	}
 	else
 		st->slots[st->worker_id].slices_dp = InvalidDsaPointer;
+	if (st->spill_file != NULL)
+	{
+		BufFileExportFileSet(st->spill_file);
+		BufFileClose(st->spill_file);
+		st->spill_file = NULL;
+		st->slots[st->worker_id].spilled = true;
+	}
 }
 
 /* ---- Phase 2: per-partition k-way min-heap merge ---- */
