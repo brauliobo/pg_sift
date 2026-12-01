@@ -904,6 +904,10 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 		image_ops(root, rel, ix, bms_union(filter, measure), true) * cpu_operator_cost;
 	price.selectivity = Min(b.surv / (price.in.g_eff * sift_f2_granule_rows()), 1.0);
 	price.in.qual_row += derive_row * price.selectivity + pg_qual_rows_cost(root, rel, ix, spec->vqual, price.selectivity);
+	/* Generic keys are hashed, probed and compared in an interner before the group lookup. */
+	for (int i = 0; i < spec->nkeys; i++)
+		if (sift_agg_col_class(&spec->key[i]) == SAGG_C_DATUM)
+			price.in.qual_row += 3 * cpu_operator_cost * price.selectivity;
 	price.open = open_cost(base, b.f_prune * (stats_parts(b.view) - (rel->baserestrictinfo == NIL && spec->indexqual == NIL && spec->jsonqual == NIL && spec->ext == NULL)));
 	price.granule_rows = b.table_rows / b.granules;
 	return price;

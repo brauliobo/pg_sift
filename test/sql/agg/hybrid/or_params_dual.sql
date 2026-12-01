@@ -18,7 +18,8 @@ SET statement_timeout = '2s';
 
 PREPARE docs_rows(numeric, float8) AS SELECT id FROM docs
 WHERE body @@> 'alpha' OR (value_num > $1 AND counter_a >= $2);
-SELECT sift_helpers.plan_text('EXECUTE docs_rows(10, 2)') LIKE '%Custom Scan (Sift Hybrid Scan)%' AS hybrid;
+SELECT (sift_helpers.plan_text('EXECUTE docs_rows(10, 2)') LIKE '%Custom Scan (Sift Hybrid Scan)%')
+	= (current_setting('sift.test_create_format1', true) IS DISTINCT FROM 'on') AS expected_plan;
 CREATE TEMP TABLE facts AS EXECUTE docs_rows(10, 2);
 WITH reference AS (
 	SELECT id FROM docs WHERE to_tsvector('simple', body) @@ 'alpha'::tsquery OR (value_num > 10 AND counter_a >= 2)

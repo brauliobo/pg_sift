@@ -94,7 +94,7 @@ extern void sift_tie_node(PlannedStmt *stmt, Plan *plan);
 
 /* bm25/planner/path.c */
 extern double sift_dict_cost(IndexOptInfo *index, List *queries);
-extern double sift_query_postings(IndexOptInfo *index, List *queries);
+extern bool sift_query_estimate(IndexOptInfo *index, List *queries, double *docs, double *postings, Cost *dict);
 extern bool any_list_too_long(PlannerInfo *root, ScanCand *c, const ScanCost *sc);
 extern void scan_est(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, SiftScanMode mode, BitmapHeapPath *filter,
 					 ScanEst *est);

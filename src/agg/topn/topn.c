@@ -505,6 +505,9 @@ sift_agg_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo
 		push_offsets(output_rel);
 	if (stage != UPPERREL_ORDERED || !sift_agg_base_rel_ok(root, input_rel) || !shape_ok(root, &shape))
 		return;
+	if (root->glob->boundParams != NULL && IsA(shape.limit, Const) && plan_rows(shape.limit, NULL) >= input_rel->rows &&
+		plan_rows(shape.limit, shape.offset) > SIFT_TOURN_MAX_K)
+		return;
 	sift_agg_stage_target(root, stage, output_rel);
 	src = sift_agg_rel_sources_alloc(root, input_rel, &nsrc);
 	if (nsrc == 0)

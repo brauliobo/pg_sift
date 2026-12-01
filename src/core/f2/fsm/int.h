@@ -129,7 +129,7 @@ extern uint32 sift_fsm_meta_move_short_below(Relation rel, BlockNumber cut, uint
 extern uint64 sift_fsm_root_reusable(const SiftFsmMetaPageData *m);
 
 /* The slabs with no page in use, as many as leave the reserve free in the others, for the shrink of the file that cuts the tail; dropped from the root with sift_fsm_slabs_drop */
-extern void sift_fsm_slabs_idle(const SiftFsmSlabTable *t, uint32 meta_free, ExtVec *out);
+extern void sift_fsm_slabs_idle(Relation rel, const SiftFsmSlabTable *t, uint32 meta_free, BlockNumber end, ExtVec *out);
 extern void sift_fsm_slabs_drop(Page root, const ExtVec *idle);
 
 /* fsm/release_guard.c: a release that names a block twice, or one that is no data or metadata block, is an error at the caller that made it */

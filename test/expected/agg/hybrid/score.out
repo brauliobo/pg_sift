@@ -3,7 +3,6 @@
 -- Every result is compared with the same query that the hybrid node refuses (a volatile qual is added), and the node is read from EXPLAIN.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
-DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE sc_docs (id int PRIMARY KEY, tenant int NOT NULL, category int NOT NULL, region text NOT NULL, amount numeric(10,2) NOT NULL, created date NOT NULL, body text NOT NULL, payload text NOT NULL);
 INSERT INTO sc_docs
 SELECT i, 1 + i % 400, 1 + i % 20, 'r' || (i % 6), ((i * 37) % 100000) / 100.0, DATE '2024-01-01' + (i % 500),
