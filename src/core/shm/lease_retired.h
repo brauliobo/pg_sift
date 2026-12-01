@@ -3,28 +3,33 @@
 
 #include "postgres.h"
 
-#include "lib/dshash.h"
+#include "port/atomics.h"
+#include "storage/lwlock.h"
 
 #include "core/shm/lease.h"
+
+#define SIFT_RETIRED_SLOTS		1024
+#define SIFT_RETIRED_PROBES		32
 
 typedef struct SiftRetiredPool
 {
 	RelFileLocator locator;
-	int			n;
+	int			n;				/* -1: empty, 0..SIFT_LEASE_PAGES: live */
+	uint32		stamp;
 	BlockNumber pages[SIFT_LEASE_PAGES];
 } SiftRetiredPool;
 
 typedef struct SiftRetiredPools
 {
-	dshash_table_handle handle;
+	LWLock		lock;
 	pg_atomic_uint32 count;
-	char		arena[128 * 1024] pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	uint32		seq;
+	SiftRetiredPool slot[SIFT_RETIRED_SLOTS];
 } SiftRetiredPools;
 
 extern void sift_retired_pool_init(SiftRetiredPools *pools, int tranche);
-extern SiftRetiredPool *sift_retired_pool_reserve(SiftRetiredPools *pools, const RelFileLocator *loc);
-extern void sift_retired_pool_publish(SiftRetiredPool *entry);
-extern int sift_retired_pool_take(SiftRetiredPools *pools, const RelFileLocator *loc, BlockNumber *pages);
+extern bool sift_retired_pool_put(SiftRetiredPools *pools, const RelFileLocator *loc, const BlockNumber *pages, int n, RelFileLocator *discarded);
+extern int	sift_retired_pool_take(SiftRetiredPools *pools, const RelFileLocator *loc, BlockNumber *pages);
 extern void sift_retired_pool_forget(SiftRetiredPools *pools, const RelFileLocator *loc);
 extern void sift_retired_pool_forget_db(SiftRetiredPools *pools, Oid db);
 

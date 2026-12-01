@@ -297,6 +297,9 @@ installcheck-col/topn/func installcheck-agg/topn/offset_skip
 installcheck-agg/join/pricing_suite installcheck-agg/mem_spill
 tap-shell-agg/oom_hotpath
 
+# Format 2.0 core SHM/lease tests (Batch 12A).
+installcheck-core/lease_retired_eviction installcheck-core/shm_manifest_leak_ddl
+
 # These fixtures select their format explicitly and run in the Format 2 plan.
 difftest-col difftest-col-tbl installcheck-agg/hybrid/partial_preds installcheck-agg/topn/plan_keys
 installcheck-col/scope/groupkey installcheck-col/text/tsig

@@ -12,6 +12,7 @@
 
 #include "col/dsmreg.h"
 #include "core/cachebudget.h"
+#include "core/dispatch.h"
 #include "core/shm/budget.h"
 #include "core/shm/lease.h"
 #include "core/shm/manifest_int.h"
@@ -160,7 +161,7 @@ slot_put(Table *t, SiftShmIndexSlot *s, const SiftShmIndexMeta *meta, SnapWrite 
 	else if (write != SNAP_BUILD && RelFileLocatorEquals(s->meta.locator, m.locator) &&
 			 (s->meta.state_flags & SIFT_SHM_SLOT_REUSABLE))
 		m.state_flags |= SIFT_SHM_SLOT_REUSABLE;
-	else if (write != SNAP_HOLD)
+	else if (write != SNAP_HOLD || !RelFileLocatorEquals(s->meta.locator, m.locator))
 		*old = sift_shm_slot_set_snap(s, dp);
 	sift_shm_meta_write(s, &m);
 	pg_atomic_write_u64(&s->last_used_tick, sift_shm_tick(t));
@@ -239,27 +240,6 @@ write_steady(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite write, 
 	return steady;
 }
 
-void
-sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version)
-{
-	Table	   *t;
-	SiftShmIndexSlot *s;
-	dsa_pointer old;
-	SiftShmIndexMeta m = {.locator = *locator,.manifest_version = version,.state_flags = SIFT_SHM_SLOT_HELD};
-
-	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL || write_steady(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer) != STEADY_NO)
-		return;
-	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
-	s = slot_claim(t, locator);
-	if (s != NULL)
-	{
-		LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
-		(void) slot_put(t, s, &m, SNAP_HOLD, InvalidDsaPointer, &old);
-		LWLockRelease(&s->build_lock);
-	}
-	LWLockRelease(&t->claim_lock);
-}
-
 /* The slot of the index is chosen under claim_lock; the snapshot it had is retired after the lock is let go */
 static Steady
 publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite write, dsa_pointer dp)
@@ -302,6 +282,19 @@ publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite writ
 	LWLockRelease(&t->claim_lock);
 	retire_if_any(t, drop_area != NULL ? drop_area : a, old);
 	return steady;
+}
+
+void
+sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version)
+{
+	Table	   *t;
+	SiftShmIndexMeta m = {.locator = *locator,.manifest_version = version,.state_flags = SIFT_SHM_SLOT_HELD};
+
+	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
+		return;
+	sift_xact_track_file(locator);
+	if (write_steady(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer) == STEADY_NO)
+		(void) publish_claimed(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer);
 }
 
 /* The reader that is to make the snapshot of the version: the first one to claim it since the slot lost its snapshot. An index with no slot yet has none to claim: claim_lock gives it one */
@@ -433,6 +426,7 @@ sift_shm_manifest_publish(const SiftShmIndexMeta *meta, const SiftShmSnapSpec *s
 
 	if ((meta->state_flags & SIFT_SHM_SLOT_PRIVATE) != 0 || !sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
 		return false;
+	sift_xact_track_file(&meta->locator);
 	if (spec != NULL && !build_claimed(t, meta))
 		return false;
 	if (spec != NULL)

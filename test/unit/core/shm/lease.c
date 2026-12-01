@@ -53,6 +53,7 @@ hooked_read_u64(volatile pg_atomic_uint64 *p)
 #define pg_atomic_read_u64 hooked_read_u64
 
 #include "core/shm/lease.c"
+#include "core/shm/lease_retired.c"
 
 #include "test/unit/core/shm/stub_lwlock.h"
 
@@ -61,55 +62,19 @@ StaticAssertDecl(offsetof(SiftMetaLeaseTable, slot) == PG_CACHE_LINE_SIZE, "the 
 sigjmp_buf *PG_exception_stack;
 ErrorContextCallback *error_context_stack;
 
+static int orphan_notes;
+static RelFileLocator last_orphan_loc;
+
 void
-sift_retired_pool_init(SiftRetiredPools *pools, int tranche)
+sift_fsm_note_orphans(const RelFileLocator *loc)
 {
-	memset(pools, 0, sizeof(*pools));
-}
-
-SiftRetiredPool *
-sift_retired_pool_reserve(SiftRetiredPools *pools, const RelFileLocator *loc)
-{
-	SiftRetiredPool *pool = (SiftRetiredPool *) pools->arena;
-
-	SIFT_CHECK(pool->locator.relNumber == 0);
-	pool->locator = *loc;
-	return pool;
+	orphan_notes++;
+	last_orphan_loc = *loc;
 }
 
 void
-sift_retired_pool_publish(SiftRetiredPool *entry)
+sift_xact_track_file(const RelFileLocator *loc)
 {
-}
-
-int
-sift_retired_pool_take(SiftRetiredPools *pools, const RelFileLocator *loc, BlockNumber *pages)
-{
-	SiftRetiredPool *pool = (SiftRetiredPool *) pools->arena;
-
-	if (!RelFileLocatorEquals(pool->locator, *loc))
-		return -1;
-	memcpy(pages, pool->pages, pool->n * sizeof(BlockNumber));
-	pool->locator.relNumber = 0;
-	return pool->n;
-}
-
-void
-sift_retired_pool_forget(SiftRetiredPools *pools, const RelFileLocator *loc)
-{
-	SiftRetiredPool *pool = (SiftRetiredPool *) pools->arena;
-
-	if (RelFileLocatorEquals(pool->locator, *loc))
-		pool->locator.relNumber = 0;
-}
-
-void
-sift_retired_pool_forget_db(SiftRetiredPools *pools, Oid db)
-{
-	SiftRetiredPool *pool = (SiftRetiredPool *) pools->arena;
-
-	if (pool->locator.dbOid == db)
-		pool->locator.relNumber = 0;
 }
 
 static bool claim_inside_clock;
@@ -403,6 +368,66 @@ test_floor_reads_cursor_first(void)
 	tid_table = NULL;
 }
 
+static void
+test_retired_pool_eviction(void)
+{
+	RelFileLocator loc = {.spcOid = 1663,.dbOid = 5,.relNumber = 10000};
+	BlockNumber pages[SIFT_LEASE_PAGES] = {55, 56};
+	BlockNumber got[SIFT_LEASE_PAGES];
+	RelFileLocator zero_victim = {.spcOid = 1663,.dbOid = 5,.relNumber = 1};
+	RelFileLocator full_loc = {.spcOid = 1663,.dbOid = 5,.relNumber = 2};
+	RelFileLocator discarded;
+	uint32		base_h;
+
+	fresh_table();
+	orphan_notes = 0;
+	base_h = retired_hash(&loc) & (SIFT_RETIRED_SLOTS - 1);
+
+	/* Fill the probe window of `loc`: slot 0 has n == 0, slots 1..31 have n == 1 */
+	for (int p = 0; p < SIFT_RETIRED_PROBES; p++)
+	{
+		SiftRetiredPool *s = &lease_table->retired.slot[(base_h + p) & (SIFT_RETIRED_SLOTS - 1)];
+
+		s->locator = (RelFileLocator) {.spcOid = 1663,.dbOid = 5,.relNumber = (Oid) (50000 + p)};
+		s->n = p == 0 ? 0 : 1;
+		s->stamp = (uint32) (p + 1);
+		s->pages[0] = (BlockNumber) (100 + p);
+		if (p == 0)
+			zero_victim = s->locator;
+		pg_atomic_fetch_add_u32(&lease_table->retired.count, 1);
+	}
+	lease_table->retired.seq = SIFT_RETIRED_PROBES;
+
+	/* Inserting `loc` with n=2 must evict the n=0 slot, preserving all n>0 slots */
+	SIFT_CHECK(sift_retired_pool_put(&lease_table->retired, &loc, pages, 2, &discarded));
+	SIFT_CHECK(RelFileLocatorEquals(discarded, zero_victim));
+	SIFT_CHECK(sift_retired_pool_take(&lease_table->retired, &zero_victim, got) == -1);
+
+	/* Find a distinct locator with the same bucket so it shares the full probe window */
+	while ((retired_hash(&full_loc) & (SIFT_RETIRED_SLOTS - 1)) != base_h)
+		full_loc.relNumber++;
+
+	/* Now all SIFT_RETIRED_PROBES slots have n>0; next put discards without OOM */
+	SIFT_CHECK(sift_retired_pool_put(&lease_table->retired, &full_loc, pages, 2, &discarded));
+	SIFT_CHECK(RelFileLocatorEquals(discarded, full_loc));
+	SIFT_CHECK(sift_retired_pool_take(&lease_table->retired, &loc, got) == 2 && got[0] == 55 && got[1] == 56);
+
+	/* Stress > SIFT_RETIRED_SLOTS * 2 evictions through slot_claim: never OOMs, notes orphans when probe windows fill */
+	fresh_table();
+	orphan_notes = 0;
+	for (uint32 i = 1; i <= SIFT_LEASE_SLOTS + 2500; i++)
+	{
+		RelFileLocator cur = {.spcOid = 1663,.dbOid = 5,.relNumber = 200000 + i};
+		uint64		seq;
+		SiftMetaLeaseSlot *s = slot_get(lease_table, &cur, &seq);
+
+		SIFT_CHECK(s != NULL);
+		pg_atomic_write_u64(&s->pool.word, POOL_WORD(SEQ_CLAIM(seq), 1, 1));
+		pg_atomic_write_u32(&s->pool.page[0], i);
+	}
+	SIFT_CHECKF(orphan_notes > 0, "stressing beyond SIFT_RETIRED_SLOTS notes orphans on fallback discard");
+}
+
 int
 main(void)
 {
@@ -415,5 +440,6 @@ main(void)
 	test_fills_wrap();
 	test_floor_reads_cursor_first();
 	test_room_rechecks();
+	test_retired_pool_eviction();
 	return sift_check_summary();
 }

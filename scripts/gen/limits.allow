@@ -79,6 +79,7 @@ SIFT_PART_LOCK_SLOTS	the virtual page locks of the partitions of a relation (cor
 SIFT_PART_APPEND_SLOTS	the counters of the in-place writes of the newest pages of the column delta chains (core/part_lock.h): a partition takes one by its hash, so partitions that share one read their chain again for each other's writes; no count is refused
 SIFT_UNIQUE_LOCK_SLOTS	the virtual page locks of the keys of a unique index (core/part_lock.h): the hash of a key is taken modulo it, so two keys may share a lock and wait for each other; no count is refused
 SIFT_SHM_MANIFEST_SLOTS	the slots of the manifest registry (core/shm/manifest.h): an index the registry has no slot for is read from its pages, and the least used slot is given up; no count is refused
+SIFT_RETIRED_SLOTS	the slots of the retired lease pool table (core/shm/lease_retired.h): evicts empty (n=0) entries first and falls back to orphan notes when full; no write is refused
 SIFT_F2_MAX_RANGES	key ranges of one predicate that the zones of a part prune: a speed threshold, the rows are the same
 SIFT_FUSE_MAX_SPANS	disjoint lead-key spans of a shared scan: arms beyond the capacity take another scan
 SIFT_FSM_CLASS_QUEUE	the tag of the queue of released extents among the lists of the allocator (a list is told by it), not a bound

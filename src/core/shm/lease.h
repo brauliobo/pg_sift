@@ -62,6 +62,7 @@ extern int	sift_lease_retired_drain(const RelFileLocator *loc, BlockNumber *page
 /* The file is gone (DROP, TRUNCATE, a rewrite), or every file of the database is: their slots are given up with what is left of their chunks and pools, for the next file to take */
 extern void sift_lease_invalidate(const RelFileLocator *loc);
 extern void sift_lease_invalidate_db(Oid db);
+extern void sift_fsm_note_orphans(const RelFileLocator *loc);
 
 /* Where a writer locks Block 0 exclusively (counted by the testing library: sift._test_lease_block0_x) */
 typedef enum SiftBlock0Site
