@@ -252,7 +252,7 @@ jobs:
             for j in "${hist_jobs[@]}"; do
               f="test/t/${j#tap-shell-}.sh"
               [[ -f $f ]] || f="test/t/${j#tap-}.pl"
-              [[ -f $f ]] && grep -E 'SIFT_.*OLD_REF|OLD_REF=|build_old|tag -l' "$f" || true
+              if [[ -f $f ]]; then grep -E 'SIFT_.*OLD_REF|OLD_REF=|build_old|tag -l' "$f" || true; fi
             done | sha256sum | cut -c1-12
           )
           echo "history-refs=$refs_hash" >> "$GITHUB_OUTPUT"

@@ -5,6 +5,7 @@
 #ifndef SIFT_F2_BUILD_STAGE_H
 #define SIFT_F2_BUILD_STAGE_H
 
+#include "lib/stringinfo.h"
 #include "port/atomics.h"
 #include "storage/buffile.h"
 #include "storage/sharedfileset.h"
