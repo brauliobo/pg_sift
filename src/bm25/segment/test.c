@@ -408,16 +408,14 @@ sift_test_posblk(PG_FUNCTION_ARGS)
 					off[SIFT_POS_EVERY + 1],
 				   *exp = palloc(sizeof(uint32) * 4096 * 2);
 		Size		lend[SIFT_POS_EVERY];
-		StringInfoData rec,
-					blk,
-					back;
+		StringInfoData rec;
+		SiftPosBytes blk = {.mcxt = CurrentMemoryContext},
+					back = {.mcxt = CurrentMemoryContext};
 		uint8	   *buf;
 		SiftPosBlk	bk;
 		bool		same = true;
 
 		initStringInfo(&rec);
-		initStringInfo(&blk);
-		initStringInfo(&back);
 		enlargeStringInfo(&rec, 4096 * 2 * 5 + 64);
 		off[0] = 0;
 		for (uint32 i = 0; i < k; i++)
@@ -464,7 +462,7 @@ sift_test_posblk(PG_FUNCTION_ARGS)
 
 			memcpy(dmg, blk.data, blk.len);
 			dmg[pg_prng_uint64_range(&rng, 0, blk.len - 1)] = pg_prng_uint32(&rng);
-			resetStringInfo(&back);
+			back.len = 0;
 			if (sift_posblk_leb(dmg, blk.len, k, &back, lend))
 				(void) 0;
 			if (sift_posblk_open(&bk, dmg, blk.len, k))
@@ -480,8 +478,10 @@ sift_test_posblk(PG_FUNCTION_ARGS)
 		}
 		pfree(exp);
 		pfree(rec.data);
-		pfree(blk.data);
-		pfree(back.data);
+		if (blk.data)
+			pfree(blk.data);
+		if (back.data)
+			pfree(back.data);
 		pfree(buf);
 		CHECK_FOR_INTERRUPTS();
 	}

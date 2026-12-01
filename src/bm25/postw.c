@@ -75,7 +75,7 @@ struct SiftPostingWriter
 	uint32	   *ckpt;			/* offset in pos of every SIFT_POS_EVERY-th posting (not with sp) */
 	bool		haspos;
 	bool		posblk;			/* the position stream of a term is written in blocks (segment format 4) */
-	StringInfoData blk;
+	SiftPosBytes blk;
 	uint8	   *bound1;			/* bound for tf 1 by dl, for the dls up to nbound1; 0 = not computed */
 	uint32		nbound1;
 	float4		avgdl;
@@ -360,7 +360,7 @@ pos_blocks(SiftPostingWriter *w, Size base)
 		const Size	from = w->ckpt[b],
 					to = b + 1 < nck ? w->ckpt[b + 1] : w->poslen;
 
-		resetStringInfo(&w->blk);
+		w->blk.len = 0;
 		sift_posblk_put(w->pos + from, to - from, Min(SIFT_POS_EVERY, w->n - b * SIFT_POS_EVERY), &w->blk);
 		check_blob_size((uint64) at + w->blk.len);
 		w->ckpt[b] = at - base;
@@ -506,11 +506,8 @@ postw_encode(SiftPostingWriter *w, SiftTermInfo *info)
 void
 sift_postw_posblk(SiftPostingWriter *w)
 {
-	MemoryContext old = MemoryContextSwitchTo(w->mcxt);
-
 	w->posblk = true;
-	initStringInfo(&w->blk);
-	MemoryContextSwitchTo(old);
+	w->blk.mcxt = w->mcxt;
 }
 
 /* The containers of the GROUPED terms may be PACKED (segment format 3) */
@@ -678,9 +675,8 @@ spool_blocks(SiftPostingWriter *w)
 	uint8	   *raw = NULL;
 	Size		rawcap = 0,
 				rawlen = w->poslen;
-	StringInfoData out;
+	SiftPosBytes out = {.mcxt = w->mcxt};
 
-	initStringInfo(&out);
 	BufFileSeek(sp->ckpt, 0, 0, SEEK_SET);
 	BufFileReadExact(sp->ckpt, &from, sizeof(from));
 	w->poslen = 0;
@@ -697,7 +693,7 @@ spool_blocks(SiftPostingWriter *w)
 			raw = grow(w->mcxt, raw, rawcap = to - from);
 		BufFileSeek(sp->pos, 0, from, SEEK_SET);
 		BufFileReadExact(sp->pos, raw, to - from);
-		resetStringInfo(&out);
+		out.len = 0;
 		sift_posblk_put(raw, to - from, Min(SIFT_POS_EVERY, sp->nstaged - (uint64) b * SIFT_POS_EVERY), &out);
 		check_blob_size((uint64) w->poslen + out.len);
 		at = w->poslen;
@@ -710,7 +706,8 @@ spool_blocks(SiftPostingWriter *w)
 	BufFileClose(sp->ckpt);
 	sp->pos = blocks;
 	sp->ckpt = ckpt;
-	pfree(out.data);
+	if (out.data)
+		pfree(out.data);
 	if (raw)
 		pfree(raw);
 }
@@ -835,6 +832,13 @@ term_done(SiftPostingWriter *w)
 		w->out = NULL;
 		w->outcap = 0;
 	}
+	if (w->blk.cap > POSTW_KEEP * 4 && w->blk.data)
+	{
+		pfree(w->blk.data);
+		w->blk.data = NULL;
+		w->blk.cap = 0;
+	}
+	w->blk.len = 0;
 	w->n = 0;
 	w->poslen = 0;
 	w->expected = 0;

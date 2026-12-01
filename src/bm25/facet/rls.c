@@ -46,6 +46,7 @@ struct SiftFacetRls
 	int			pagecap;
 	int			nbits;			/* the matches queued */
 	int64		passed;
+	bool		stopped;
 };
 
 static inline uint64
@@ -167,7 +168,11 @@ decide_batch(SiftFacetRls *r)
 		if (any > 0)
 		{
 			r->passed += any;
-			r->out(r->arg, r->pages[i].blk, kept);
+			if (!r->out(r->arg, r->pages[i].blk, kept))
+			{
+				r->stopped = true;
+				break;
+			}
 		}
 	}
 	if (readable != NULL)
@@ -177,9 +182,11 @@ decide_batch(SiftFacetRls *r)
 	r->nbits = 0;
 }
 
-void
+bool
 sift_facet_rls_page(SiftFacetRls *r, BlockNumber blk, const uint64 *offmask)
 {
+	if (r->stopped)
+		return false;
 	if (r->npages == r->pagecap)
 	{
 		r->pagecap = Max(64, 2 * r->pagecap);
@@ -192,6 +199,7 @@ sift_facet_rls_page(SiftFacetRls *r, BlockNumber blk, const uint64 *offmask)
 		r->nbits += pg_popcount64(offmask[w]);
 	if (r->nbits >= SIFT_FACET_RLS_BATCH)
 		decide_batch(r);
+	return !r->stopped;
 }
 
 int64
@@ -199,7 +207,8 @@ sift_facet_rls_finish(SiftFacetRls *r)
 {
 	int64		passed;
 
-	decide_batch(r);
+	if (!r->stopped)
+		decide_batch(r);
 	passed = r->passed;
 	sift_vis_end(&r->vis);
 	ExecDropSingleTupleTableSlot(r->slot);

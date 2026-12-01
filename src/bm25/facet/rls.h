@@ -12,8 +12,8 @@
 
 #include "core/visibility/visibility.h"
 
-/* A page of matches that the policies let through: its offsets (bit i is offset i + 1) */
-typedef void (*SiftFacetRlsFn) (void *arg, BlockNumber blk, const uint64 *offmask);
+/* A page of matches that the policies let through: its offsets (bit i is offset i + 1); false stops the scan */
+typedef bool (*SiftFacetRlsFn) (void *arg, BlockNumber blk, const uint64 *offmask);
 
 typedef struct SiftFacetRls SiftFacetRls;
 
@@ -21,7 +21,7 @@ typedef struct SiftFacetRls SiftFacetRls;
 extern SiftFacetRls *sift_facet_rls_begin(Relation heap, Snapshot snapshot, MemoryContext mcxt, SiftFacetRlsFn out, void *arg);
 
 /* The matches of one page, in the order of the pages; out gets them once the batch they are in is decided */
-extern void sift_facet_rls_page(SiftFacetRls *r, BlockNumber blk, const uint64 *offmask);
+extern bool sift_facet_rls_page(SiftFacetRls *r, BlockNumber blk, const uint64 *offmask);
 
 /* Decides the last batch; the matches that passed; frees r */
 extern int64 sift_facet_rls_finish(SiftFacetRls *r);

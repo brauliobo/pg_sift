@@ -288,9 +288,12 @@ extern int64 sift_eval_count_ranges(SiftPlan *plan, SiftVis *vis, SiftVerifyFn v
  * total.
  */
 typedef void (*SiftPageFn) (void *arg, BlockNumber blk, const uint64 *offmask);
+typedef bool (*SiftPageStepFn) (void *arg, BlockNumber blk, const uint64 *offmask);
 
 extern int64 sift_eval_pages(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg,
 							 SiftPageFn fn, void *fnarg);
+extern int64 sift_eval_pages_ranges(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg,
+									SiftPageStepFn fn, void *fnarg, SiftNextRangeFn next, void *next_arg);
 
 /*
  * Planner estimate from term statistics only: matching documents under

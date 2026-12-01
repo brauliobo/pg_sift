@@ -214,13 +214,13 @@ installcheck-bm25/analyze/stem installcheck-bm25/analyze/tokenize installcheck-b
 installcheck-bm25/and_many_terms installcheck-bm25/array_any_score installcheck-bm25/bitmap_recheck
 installcheck-bm25/budgets installcheck-bm25/buffer_share installcheck-bm25/build/large_docs
 installcheck-bm25/build/limits installcheck-bm25/build/memory installcheck-bm25/build/page_text
-installcheck-bm25/build/parallel installcheck-bm25/build/pool installcheck-bm25/build/ranges
-installcheck-bm25/build/runs installcheck-bm25/build/unique_budget installcheck-bm25/call_context
+installcheck-bm25/build/parallel installcheck-bm25/build/pool installcheck-bm25/build/pool_single_doc installcheck-bm25/build/ranges
+installcheck-bm25/build/runs installcheck-bm25/build/unique_budget installcheck-bm25/build/wide_dir installcheck-bm25/call_context
 installcheck-bm25/conflict installcheck-bm25/count_scan installcheck-bm25/dead/counts installcheck-bm25/dead/docs_kept
 installcheck-bm25/dead/rewrite_pct installcheck-bm25/dead/stale installcheck-bm25/dead/terms
 installcheck-bm25/dead_windows installcheck-bm25/dict_block_limit installcheck-bm25/dirty_query
 installcheck-bm25/edge_ddl installcheck-bm25/edge_documents installcheck-bm25/edge_queries
-installcheck-bm25/facet_view_budget installcheck-bm25/facets installcheck-bm25/facets_selective_hc installcheck-bm25/field_dl_bm25f
+installcheck-bm25/facet_chunked installcheck-bm25/facet_view_budget installcheck-bm25/facets installcheck-bm25/facets_selective_hc installcheck-bm25/field_dl_bm25f
 installcheck-bm25/field_phrase installcheck-bm25/field_weights installcheck-bm25/fields
 installcheck-bm25/filter/pushdown installcheck-bm25/filter/pushdown_clustered installcheck-bm25/filter/pushdown_cost
 installcheck-bm25/filter/pushdown_gate installcheck-bm25/filter/pushdown_prepared installcheck-bm25/fuzzy_seek

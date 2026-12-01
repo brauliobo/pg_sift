@@ -3,6 +3,7 @@
  * and the documents of a page (sort, order check, analysis, flush).
  */
 #include "bm25/build/int.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 
 /* Reserves the next directory entry; its generation is the entry's 1-based position */
@@ -196,7 +197,9 @@ end_segment(BuildState *bs)
 	SiftSegEntry *entry;
 	SegLimits	lim = seg_limits(bs->budget);
 	/* the entries the segments still to come (one per forced boundary, and the last) leave */
-	int			room = SIFT_DIR_POLICY_MAX - bs->nsegs - (bs->nbounds - bs->nextbound);
+	int			policy_max = Max(1, (int) sift_limit(max_segments, SIFT_DIR_POLICY_MAX));
+	int			room = policy_max - bs->nsegs - (bs->nbounds - bs->nextbound);
+	int			wide_room = SIFT_DIR_WIDE_MAX - bs->nsegs - (bs->nbounds - bs->nextbound);
 
 	int			phase = bs->phase;
 
@@ -224,10 +227,15 @@ end_segment(BuildState *bs)
 	while (count_groups(bs->runs, bs->nruns, &lim) > room)
 	{
 		if (lim.df >= runs_df(bs->runs, bs->nruns))
+		{
+			/* lim.blob or lim.dict requires more segments than policy_max: spill into a wide chained directory */
+			if (count_groups(bs->runs, bs->nruns, &lim) <= wide_room)
+				break;
 			ereport(ERROR,
 					(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-					 errmsg("index \"%s\" would need more than %d segments", RelationGetRelationName(bs->index), SIFT_DIR_POLICY_MAX),
+					 errmsg("index \"%s\" would need more than %d segments", RelationGetRelationName(bs->index), SIFT_DIR_WIDE_MAX),
 					 errhint("Index the table in parts, such as its partitions.")));
+		}
 		lim.df *= 2;
 	}
 	while (first < bs->nruns)

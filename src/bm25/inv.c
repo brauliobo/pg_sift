@@ -10,25 +10,25 @@
 
 #define POOL_SHIFT		16
 #define POOL_BLOCK		(1 << POOL_SHIFT)
-#define POOL_MAX_BLOCKS	60000		/* addresses stay below 2^32 */
+#define POOL_MAX_BLOCKS	60000		/* pool blocks before spilling (single large doc on empty buffer may exceed) */
 #define INV_MAX_BUDGET	((Size) 2 << 30)
 #define POOL(b, a)		((b)->blocks[(a) >> POOL_SHIFT] + ((a) & (POOL_BLOCK - 1)))
-#define NLEVELS			9
+#define NLEVELS			8
 #define DOC_KEY(d)		((d) >> 16)
 #define DOC_DL(d)		((uint16) (d))
 
-static const uint16 slice_size[NLEVELS] = {8, 16, 32, 64, 128, 256, 512, 1024, 2048};
+static const uint16 slice_size[NLEVELS] = {16, 32, 64, 128, 256, 512, 1024, 2048};
 
 /* A term's postings: varint(delta << 1 | tf > 1) [tf] [position record] over doc ordinals, in pool slices */
 typedef struct InvTerm
 {
+	uint64		head;
+	uint64		cur;
+	uint64		end;			/* link field of the current slice */
 	uint32		hash;
 	uint32		term_off;
 	uint32		df;
 	uint32		last;			/* ordinal of the last doc */
-	uint32		head;
-	uint32		cur;
-	uint32		end;			/* link field of the current slice */
 	uint16		len;
 	uint8		level;
 	bool		haspos;			/* a position record follows each posting's tf */
@@ -54,9 +54,9 @@ struct SiftInvBuf
 	Size		tlen;
 	Size		tcap;
 	uint8	  **blocks;
-	uint32		nblocks;
-	uint32		maxblocks;
-	uint32		pool_next;
+	uint64		nblocks;
+	uint64		maxblocks;
+	uint64		pool_next;
 	bool		term_full;		/* a term has maxdf_full postings */
 	uint32		maxdf_full;		/* the buffer is full when a term has this many postings */
 	uint32		pool_room;		/* blocks of the pool the buffer leaves free for the doc it is about to take */
@@ -79,8 +79,8 @@ pool_max(void)
 #define SMALL_DOC_BYTES	1100
 typedef struct SliceReader
 {
-	uint32		cur;
-	uint32		end;
+	uint64		cur;
+	uint64		end;
 	uint8		level;
 } SliceReader;
 
@@ -208,18 +208,22 @@ sift_inv_empty(const SiftInvBuf *b)
 	return b->ndocs == 0;
 }
 
-static uint32
+static uint64
 pool_alloc(SiftInvBuf *b, uint32 size)
 {
-	uint32		a;
+	uint64		a;
 
 	if ((b->pool_next >> POOL_SHIFT) >= b->nblocks || (b->pool_next & (POOL_BLOCK - 1)) + size > POOL_BLOCK)
 	{
-		SIFT_INVARIANT(b->nblocks != pool_max(), "sift: inverted buffer pool exhausted");
+		SIFT_INVARIANT(b->nblocks < pool_max() || b->ndocs <= 1, "sift: inverted buffer pool exhausted");
 		if (b->nblocks == b->maxblocks)
-			b->blocks = repalloc(b->blocks, (b->maxblocks *= 2) * sizeof(uint8 *));
+		{
+			b->maxblocks *= 2;
+			/* check-memory: allow pool blocks spill at budget or immediately after a single large doc. */
+			b->blocks = repalloc_huge(b->blocks, (Size) b->maxblocks * sizeof(uint8 *));
+		}
 		b->blocks[b->nblocks++] = MemoryContextAlloc(b->mcxt, POOL_BLOCK);
-		b->pool_next = (b->nblocks - 1) << POOL_SHIFT;
+		b->pool_next = (uint64) (b->nblocks - 1) << POOL_SHIFT;
 	}
 	a = b->pool_next;
 	b->pool_next += size;
@@ -232,11 +236,11 @@ slice_put(SiftInvBuf *b, InvTerm *t, uint8 v)
 	if (t->cur == t->end)
 	{
 		int			lvl = Min(t->level + 1, NLEVELS - 1);
-		uint32		a = pool_alloc(b, slice_size[lvl]);
+		uint64		a = pool_alloc(b, slice_size[lvl]);
 
-		memcpy(POOL(b, t->end), &a, sizeof(uint32));
+		memcpy(POOL(b, t->end), &a, sizeof(uint64));
 		t->cur = a;
-		t->end = a + slice_size[lvl] - sizeof(uint32);
+		t->end = a + slice_size[lvl] - sizeof(uint64);
 		t->level = lvl;
 	}
 	*POOL(b, t->cur) = v;
@@ -251,8 +255,8 @@ slice_get(const SiftInvBuf *b, SliceReader *r)
 	if (r->cur == r->end)
 	{
 		r->level = Min(r->level + 1, NLEVELS - 1);
-		memcpy(&r->cur, POOL(b, r->end), sizeof(uint32));
-		r->end = r->cur + slice_size[r->level] - sizeof(uint32);
+		memcpy(&r->cur, POOL(b, r->end), sizeof(uint64));
+		r->end = r->cur + slice_size[r->level] - sizeof(uint64);
 	}
 	v = *POOL(b, r->cur);
 	r->cur++;
@@ -370,7 +374,7 @@ term_get(SiftInvBuf *b, const SiftTermFreq *tf)
 	memcpy(b->tbytes + b->tlen, tf->term, tf->len);
 	b->tlen += tf->len;
 	t->head = t->cur = pool_alloc(b, slice_size[0]);
-	t->end = t->head + slice_size[0] - sizeof(uint32);
+	t->end = t->head + slice_size[0] - sizeof(uint64);
 	b->slots[h] = (uint64) tf->hash << 32 | ++b->nterms;
 	if (b->nterms * 2 > b->mask)
 		grow_slots(b);
@@ -471,7 +475,7 @@ typedef struct TermIter
 static void
 term_iter(const SiftInvBuf *b, const InvTerm *t, TermIter *it)
 {
-	it->r = (SliceReader) {t->head, t->head + slice_size[0] - sizeof(uint32), 0};
+	it->r = (SliceReader) {t->head, t->head + slice_size[0] - sizeof(uint64), 0};
 	it->ord = 0;
 	it->left = t->df;
 	it->haspos = t->haspos;
