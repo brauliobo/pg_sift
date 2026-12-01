@@ -1,5 +1,5 @@
 /*
- * col/f2/preagg/v2.c - the cubes of SEC_PREAGG version 2 (col/f2/preagg/v2.h): which cubes a part gets, and the cells of each granule.
+ * col/f2/preagg/v2.c - building the cells of SEC_PREAGG version 2 (col/f2/preagg/v2.h).
  */
 /* check-memory: allow-allocs the groups of a granule: at most the rows of one granule, 8192 */
 #include <math.h>
@@ -10,412 +10,10 @@
 
 #include "col/api/leaf.h"
 #include "col/f2/part/format.h"
-#include "col/f2/preagg/elem.h"
+#include "col/f2/preagg/v2.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 #include "port/pg_bitutils.h"
-
-#define PAG_AUTO_DIM_MAX_CARD	256		/* a column of at most this many distinct values is a dimension */
-#define PAG_AUTO_DIST_MAX_CARD	4096	/* ... and of at most this many is one whose distinct values a cube counts */
-#define PAG_AUTO_GROUPS			512		/* the most cells a cube of a granule has: a dimension and its NULL group, or the product of the dimensions of the joint cube */
-#define PAG_AUTO_CELL_BYTES		65536	/* ... and the most bytes of them: the budget of SIFT_PAG_BUDGET_PERCENT would leave the cube out of most granules otherwise */
-#define PAG_SPARSE_PERCENT		2		/* a column that has a value in at most this share of its rows (a soft-delete stamp) is a dimension of whether it has one, whatever the distinct values a part samples */
-#define PAG_SAMPLE_ROWS			16384
-
-/* ---- which cubes ---- */
-
-typedef struct ColInfo
-{
-	bool		numeric;		/* a measure */
-	bool		dim;
-	bool		dist;
-	bool		chosen;			/* a dimension of the cubes: a column that is not is the better one to count the distinct values of */
-	SiftPreaggDimKind dkind;
-	SiftPreaggMeasKind mkind;
-	uint32		card;
-} ColInfo;
-
-static bool
-col_plain(const SiftColIn *c)
-{
-	return c->group1 == 0 && !c->astext && c->hint != SIFT_CHINT_LIST && c->hint != SIFT_CHINT_KEY_PRESENT;
-}
-
-/* The rows of the sample of the column (every step-th) and those of them that are not NULL */
-static uint32
-sample_nonnull(const SiftColIn *col, int n, uint32 *sampled)
-{
-	const int	step = Max(1, n / PAG_SAMPLE_ROWS);
-	uint32		nonnull = 0;
-
-	*sampled = 0;
-	for (int r = 0; r < n; r += step)
-	{
-		*sampled += 1;
-		nonnull += col->isnull == NULL || !col->isnull[r];
-	}
-	return nonnull;
-}
-
-/* The distinct values of a sample of the column, at most cap + 1 */
-uint32
-sift_pag_sample_distinct(const SiftColIn *col, int n, uint32 cap)
-{
-	const uint32 size = pg_nextpower2_32(cap * 4);
-	const int	step = Max(1, n / PAG_SAMPLE_ROWS);
-	int64	   *vals = palloc(size * sizeof(int64));
-	bool	   *used = palloc0(size);
-	uint32		nd = 0;
-
-	for (int r = 0; r < n && nd <= cap; r += step)
-	{
-		uint32		h;
-
-		if (col->isnull != NULL && col->isnull[r])
-			continue;
-		h = (uint32) sift_fmix64((uint64) col->i[r]) & (size - 1);
-		while (used[h] && vals[h] != col->i[r])
-			h = (h + 1) & (size - 1);
-		if (!used[h])
-		{
-			used[h] = true;
-			vals[h] = col->i[r];
-			nd++;
-		}
-	}
-	pfree(vals);
-	pfree(used);
-	return nd;
-}
-
-bool
-sift_pag_dict_codes_kept(const SiftColIn *c, const SiftDictEnc *d)
-{
-	return d != NULL && (c->pdict != NULL || d->row_codes != NULL);
-}
-
-static void
-col_info(const SiftRows *rows, const SiftDictEnc *const *dicts, int c, ColInfo *ci)
-{
-	const SiftColIn *col = &rows->cols[c];
-
-	*ci = (ColInfo) {0};
-	if (!col_plain(col))
-		return;
-	if (col->kind == SIFT_CELL_INT && col->hint != SIFT_CHINT_NUM128 && !(col->key_leaf && col->hint == SIFT_CHINT_BOOL))
-	{
-		const bool	num = col->hint == SIFT_CHINT_NUM64;
-		uint32		nd, sampled, nonnull;
-		bool		sparse;
-
-		ci->numeric = true;
-		ci->mkind   = num ? SIFT_PMEAS_NUM64 : SIFT_PMEAS_INT64;
-		if (col->key_leaf)
-			return;
-		nd      = sift_pag_sample_distinct(col, rows->nrows, PAG_AUTO_DIST_MAX_CARD);
-		nonnull = sample_nonnull(col, rows->nrows, &sampled);
-		sparse  = nonnull > 0 && (uint64) nonnull * 100 <= (uint64) sampled * PAG_SPARSE_PERCENT;
-		ci->card = nd;
-		ci->dkind = SIFT_PDIM_INT64;
-		ci->dim = !num && nd > 0 && nd <= PAG_AUTO_DIM_MAX_CARD;
-		if (!num && sparse)
-		{
-			ci->dkind = SIFT_PDIM_NULLFLAG;
-			ci->card = 2;
-			ci->dim = true;
-		}
-		ci->dist = !num && nd > 0 && nd <= PAG_AUTO_DIST_MAX_CARD;
-	}
-	else if (col->kind == SIFT_CELL_F8)
-	{
-		ci->numeric = true;
-		ci->mkind = SIFT_PMEAS_F8;
-	}
-	else if (col->kind == SIFT_CELL_STR && !col->key_leaf && col->hint == SIFT_CHINT_AUTO && dicts != NULL && sift_pag_dict_codes_kept(col, dicts[c]))
-	{
-		ci->card = dicts[c]->n;
-		ci->dkind = SIFT_PDIM_DICT32;
-		ci->dim = ci->card > 0 && ci->card <= PAG_AUTO_DIM_MAX_CARD;
-		ci->dist = ci->card > 0 && ci->card <= SIFT_PAG_DIST_BM_BITS;
-	}
-}
-
-/* The row r of a column as a group key: the code of the dictionary of a string, NULL as -1, whether it has a value for a NULL flag */
-static int64
-plan_key(const SiftColIn *col, const SiftDictEnc *dict, SiftPreaggDimKind kind, int r)
-{
-	if (kind == SIFT_PDIM_NULLFLAG)
-		return col->isnull == NULL || !col->isnull[r];
-	if (col->isnull != NULL && col->isnull[r])
-		return -1;
-	return col->kind == SIFT_CELL_STR ? (int64) (col->dcode != NULL ? col->dcode[r] : dict->row_codes[r]) : col->i[r];
-}
-
-static bool
-groups_fit(const SiftRows *rows, const SiftDictEnc *const *dicts, const ColInfo *ci, const int *cols, int n,
-           const int *gstart, int ng, uint32 limit)
-{
-	const uint32 size = pg_nextpower2_32((limit + 1) * 2);
-	uint64	   *seen = palloc(size * sizeof(uint64));
-	const int	nsample = Min(ng, 4);
-	bool		fits = true;
-
-	for (int i = 0; i < nsample && fits; i++)
-	{
-		int			g = (int64) i * (ng - 1) / Max(nsample - 1, 1);
-		uint32		groups = 0;
-
-		memset(seen, 0, size * sizeof(uint64));
-		for (int r = gstart[g]; r < gstart[g + 1] && groups <= limit; r++)
-		{
-			uint64		h = 0;
-			uint32		at;
-
-			for (int k = 0; k < n; k++)
-				h = sift_fmix64(h ^ (uint64) plan_key(&rows->cols[cols[k]], dicts != NULL ? dicts[cols[k]] : NULL, ci[cols[k]].dkind, r)) + k;
-			h |= 1;
-			for (at = (uint32) h & (size - 1); seen[at] != 0 && seen[at] != h; at = (at + 1) & (size - 1))
-				;
-			groups += seen[at] == 0;
-			seen[at] = h;
-		}
-		fits = groups <= limit;
-	}
-	pfree(seen);
-	return fits;
-}
-
-static void
-cube_measures(SiftPreaggCubeDesc *cd, const ColInfo *ci, int nc, const int *dims, int ndims)
-{
-	for (int pass = 0; pass < 2; pass++)
-		for (int c = 0; c < nc && cd->nmeasures < SIFT_PREAGG_MAX_MEAS; c++)
-		{
-			bool		is_dim = false;
-
-			for (int i = 0; i < ndims; i++)
-				is_dim |= dims[i] == c;
-			if (!ci[c].numeric || is_dim != (pass == 1))
-				continue;
-			cd->meas_leaf[cd->nmeasures] = (uint16) c;
-			cd->meas_kind[cd->nmeasures++] = (uint8) ci[c].mkind;
-		}
-}
-
-static SiftPreaggCubeDesc
-cube_desc(const ColInfo *ci, int nc, const int *dims, int ndims, const int *dist, int ndist)
-{
-	SiftPreaggCubeDesc cd = {.ndims = (uint8) ndims};
-
-	for (int i = 0; i < ndims; i++)
-	{
-		cd.dim_leaf[i] = (uint16) dims[i];
-		cd.dim_kind[i] = (uint8) ci[dims[i]].dkind;
-	}
-	cube_measures(&cd, ci, nc, dims, ndims);
-	for (int i = 0; i < ndist; i++)
-		cd.dist_leaf[cd.ndistinct++] = (uint16) dist[i];
-	return cd;
-}
-
-static uint32
-cell_bytes_bound(const SiftPreaggCubeDesc *cd)
-{
-	return sizeof(SiftPreaggGroupHdr) + cd->nmeasures * sizeof(SiftPreaggMeasure) + cd->ndistinct * sizeof(SiftPreaggDistRef);
-}
-
-static uint32
-auto_groups(const SiftPreaggCubeDesc *cd)
-{
-	return cd->ndims == 0 ? 1 : Min(PAG_AUTO_GROUPS, PAG_AUTO_CELL_BYTES / cell_bytes_bound(cd));
-}
-
-static void
-add_cube(SiftPreaggPlan *plan, const ColInfo *ci, int nc, const int *dims, int ndims, const int *dist, int ndist, bool automatic)
-{
-	SiftPreaggCubeDesc cd = cube_desc(ci, nc, dims, ndims, dist, ndist);
-
-	Assert(plan->ncubes < lengthof(plan->cube));
-	cd.max_groups_per_gran = automatic ? auto_groups(&cd) : SIFT_PAG_DECLARED_GROUPS;
-	plan->cube[plan->ncubes++] = cd;
-}
-
-static int
-card_cmp(const void *a, const void *b, void *arg)
-{
-	const ColInfo *ci = arg;
-	const int	x = *(const int *) a,
-				y = *(const int *) b;
-
-	if (ci[x].chosen != ci[y].chosen)
-		return ci[x].chosen ? 1 : -1;
-	return ci[x].card != ci[y].card ? (ci[x].card < ci[y].card ? -1 : 1) : x - y;
-}
-
-/* The columns of ci that are flagged by pick, the least card first, at most max */
-static int
-ranked(const ColInfo *ci, int nc, bool dims, int max, int *out)
-{
-	int			n = 0;
-
-	for (int c = 0; c < nc; c++)
-		if (dims ? ci[c].dim : ci[c].dist)
-			out[n++] = c;
-	qsort_arg(out, n, sizeof(int), card_cmp, (void *) ci);
-	return Min(n, max);
-}
-
-static bool
-listed(const int *v, int n, int leaf)
-{
-	for (int i = 0; i < n; i++)
-		if (v[i] == leaf)
-			return true;
-	return false;
-}
-
-/* The declared dimensions this part can hold (an integer, or a string it keeps a dictionary of: not a scaled numeric) */
-static int
-declared_dims(const SiftPreaggDecl *dc, const ColInfo *ci, int nc, int *dims)
-{
-	int			n = 0;
-
-	for (int i = 0; i < dc->ndims; i++)
-		if (dc->dim[i] < nc && ci[dc->dim[i]].dkind != 0 && ci[dc->dim[i]].mkind != SIFT_PMEAS_NUM64)
-			dims[n++] = dc->dim[i];
-	return n;
-}
-
-/* The cubes of a declaration: all the rows, each declared dimension, and the dimensions together when the groups of the sampled granules fit */
-static void
-plan_declared(const SiftRows *rows, const SiftDictEnc *const *dicts, ColInfo *ci, int *dims, const int *gstart, int ng, SiftPreaggPlan *plan)
-{
-	const SiftPreaggDecl *dc = rows->preagg_decl;
-	const int	nc = rows->ncols;
-	int			nd;
-
-	for (int c = 0; c < nc && dc->nmeas > 0; c++)
-		ci[c].numeric &= listed(dc->meas, dc->nmeas, c);
-	nd = declared_dims(dc, ci, nc, dims);
-	add_cube(plan, ci, nc, dims, 0, NULL, 0, false);
-	for (int i = 0; i < nd; i++)
-		add_cube(plan, ci, nc, &dims[i], 1, NULL, 0, false);
-	if (nd > 1 && groups_fit(rows, dicts, ci, dims, nd, gstart, ng, SIFT_PAG_DECLARED_GROUPS))
-		add_cube(plan, ci, nc, dims, nd, NULL, 0, false);
-}
-
-static bool
-plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gstart, int ng, SiftPreaggPlan *plan)
-{
-	const int	nc = rows->ncols;
-	ColInfo    *ci = palloc0(Max(nc, 1) * sizeof(ColInfo));
-	int		   *dims = palloc(Max(nc, 1) * sizeof(int)),
-			   *dist = palloc(Max(nc, 1) * sizeof(int));
-	int			nd,
-				ndist;
-
-	*plan = (SiftPreaggPlan) {.ncols = nc};
-	for (int c = 0; c < nc; c++)
-		col_info(rows, dicts, c, &ci[c]);
-	if (rows->preagg_decl != NULL && rows->preagg_decl->ndims > 0)
-		plan_declared(rows, dicts, ci, dims, gstart, ng, plan);
-	else
-	{
-		int			kept = 0;
-
-		nd = ranked(ci, nc, true, nc, dims);
-		ndist = ranked(ci, nc, false, SIFT_PREAGG_MAX_DIST, dist);
-
-		for (int i = 0; i < nd && kept < SIFT_PREAGG_MAX_DIMS; i++)
-		{
-			int			c = dims[i];
-			SiftPreaggCubeDesc cd = cube_desc(ci, nc, &c, 1, dist, ndist);
-			uint32		groups = auto_groups(&cd);
-
-			if (ci[c].card + 1 > groups && !groups_fit(rows, dicts, ci, &c, 1, gstart, ng, groups))
-				continue;
-			ci[c].chosen = true;
-			dims[kept++] = c;
-		}
-		nd = kept;
-		ndist = ranked(ci, nc, false, SIFT_PREAGG_MAX_DIST, dist);
-		add_cube(plan, ci, nc, dims, 0, dist, ndist, true);
-		for (int i = 0; i < nd; i++)
-			add_cube(plan, ci, nc, &dims[i], 1, dist, ndist, true);
-		for (int njoint = nd; njoint > 1; njoint--)
-		{
-			SiftPreaggCubeDesc cd = cube_desc(ci, nc, dims, njoint, NULL, 0);
-
-			cd.max_groups_per_gran = auto_groups(&cd);
-
-			if (groups_fit(rows, dicts, ci, dims, njoint, gstart, ng, cd.max_groups_per_gran))
-			{
-				Assert(plan->ncubes < lengthof(plan->cube));
-				plan->cube[plan->ncubes++] = cd;
-				break;
-			}
-		}
-	}
-	sift_pag_add_elem_cubes(rows, dicts, plan);
-	for (int k = 0; k < plan->ncubes; k++)
-		plan->exempt |= (uint32) sift_preagg_cube_declared(rows->preagg_decl, &plan->cube[k]) << k;
-	pfree(ci);
-	pfree(dims);
-	pfree(dist);
-	return plan->ncubes > 1 || plan->cube[0].nmeasures > 0 || plan->cube[0].ndistinct > 0;
-}
-
-/* The column holds what a cube reads of it as this kind: the codes of a string in the dictionary of the part, an integer, or a float */
-static bool
-leaf_holds(const SiftRows *rows, const SiftDictEnc *const *dicts, int leaf, bool str, bool flt)
-{
-	const SiftColIn *c = leaf < rows->ncols ? &rows->cols[leaf] : NULL;
-
-	if (c == NULL)
-		return false;
-	if (str)
-		return c->kind == SIFT_CELL_STR && dicts != NULL && sift_pag_dict_codes_kept(c, dicts[leaf]);
-	return c->kind == (flt ? SIFT_CELL_F8 : SIFT_CELL_INT);
-}
-
-/* Every cube of the plan reads columns these rows hold as it reads them: the plan made from the rows of another part can be this part's */
-static bool
-plan_holds(const SiftRows *rows, const SiftDictEnc *const *dicts, const SiftPreaggPlan *plan)
-{
-	for (int k = 0; k < plan->ncubes; k++)
-	{
-		const SiftPreaggCubeDesc *cd = &plan->cube[k];
-
-		for (int d = 0; d < cd->ndims; d++)
-			if (cd->dim_kind[d] != SIFT_PDIM_NULLFLAG && !leaf_holds(rows, dicts, cd->dim_leaf[d], cd->dim_kind[d] == SIFT_PDIM_DICT32, false))
-				return false;
-		for (int m = 0; m < cd->nmeasures; m++)
-			if (!leaf_holds(rows, dicts, cd->meas_leaf[m], false, cd->meas_kind[m] >= SIFT_PMEAS_F4))
-				return false;
-		for (int d = 0; d < cd->ndistinct; d++)
-			if (cd->dist_leaf[d] >= rows->ncols || !leaf_holds(rows, dicts, cd->dist_leaf[d], rows->cols[cd->dist_leaf[d]].kind == SIFT_CELL_STR, false))
-				return false;
-	}
-	return true;
-}
-
-bool
-sift_preagg_v2_plan(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gstart, int ng, SiftPreaggPlan *plan)
-{
-	SiftPreaggShare *share = rows->preagg_share;
-
-	if (share == NULL)
-		return plan_rows(rows, dicts, gstart, ng, plan);
-	if (!share->planned)
-	{
-		share->has_plan = plan_rows(rows, dicts, gstart, ng, &share->plan);
-		share->planned = true;
-	}
-	if (!share->has_plan || !plan_holds(rows, dicts, &share->plan))
-		return plan_rows(rows, dicts, gstart, ng, plan);
-	*plan = share->plan;
-	return true;
-}
 
 /* ---- the cells of a granule ---- */
 
@@ -456,7 +54,6 @@ typedef struct GranCtx
 	const SiftPreaggCubeDesc *cd;
 	const SiftColIn *cols;
 	const SiftDictEnc *const *dicts;
-	int			nrows;
 	Grp		   *grp;
 	int			ngrp;
 	int		   *slot;
@@ -755,14 +352,15 @@ put_group(StringInfo cells, StringInfo dist, const GranCtx *x, Grp *g)
 
 /* A column the cube reads that holds a value the column cannot keep leaves the granule out */
 static bool
-cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows)
+cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows, int nvals)
 {
 	for (int i = 0; i < cd->ndims + cd->nmeasures + cd->ndistinct; i++)
 	{
 		const int	leaf = i < cd->ndims ? cd->dim_leaf[i] : i < cd->ndims + cd->nmeasures ? cd->meas_leaf[i - cd->ndims] : cd->dist_leaf[i - cd->ndims - cd->nmeasures];
 		const SiftColIn *c = &cols[leaf];
+		const int	n = c->group1 == 0 ? nrows : nvals;
 
-		for (int r = 0; c->tag != NULL && r < nrows; r++)
+		for (int r = 0; c->tag != NULL && r < n; r++)
 			if (c->tag[r] != 0 && c->tag[r] != SIFT_COLTAG_JNULL)
 				return false;
 	}
@@ -773,16 +371,7 @@ cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows)
 static const SiftColIn *
 elem_lengths(const SiftPreaggCubeDesc *cd, const SiftColIn *cols)
 {
-	return &cols[cols[cd->dim_leaf[0]].group1 - 1];
-}
-
-/* The values the cube folds: the rows of the granule, or the elements of the arrays of its rows */
-static int
-cube_values(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows)
-{
-	const SiftColIn *len = (cd->flags & SIFT_PCUBE_ELEMENTS) ? elem_lengths(cd, cols) : NULL;
-
-	return len != NULL ? (int) (len->eoff[nrows] - len->eoff[0]) : nrows;
+	return &cols[cols[cd->dim_leaf[cd->ndims - 1]].group1 - 1];
 }
 
 /* The arrays of every row are ones the leaves hold: a row whose document they cannot (a tag on its lengths) sends its elements to the heap */
@@ -816,39 +405,62 @@ cube_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int n
 {
 	if (cd->flags & SIFT_PCUBE_LIST)
 		return list_exact(cd, cols, ncols, nvals) && lengths_exact(cd, cols, nrows);
-	return cols_exact(cd, cols, nvals) && (!(cd->flags & SIFT_PCUBE_ELEMENTS) || lengths_exact(cd, cols, nrows));
+	return cols_exact(cd, cols, nrows, nvals) && (!(cd->flags & SIFT_PCUBE_ELEMENTS) || lengths_exact(cd, cols, nrows));
+}
+
+static void
+fold_rows(GranCtx *x, const SiftColIn *len, int nrows, bool *full)
+{
+	const SiftPreaggCubeDesc *cd = x->cd;
+	const bool	row_dim = len != NULL && x->cols[cd->dim_leaf[0]].group1 == 0;
+
+	for (int r = 0; r < nrows && !*full; r++)
+	{
+		const int	first = len != NULL ? (int) (len->eoff[r] - len->eoff[0]) : r;
+		const int	end = len != NULL ? (int) (len->eoff[r + 1] - len->eoff[0]) : r + 1;
+
+		for (int e = first - row_dim; e < end && !*full; e++)
+		{
+			int64		key[SIFT_PREAGG_MAX_DIMS] = {0};
+			uint8		nullmask = 0;
+			Grp		   *g;
+
+			for (int d = 0; d < cd->ndims; d++)
+			{
+				const SiftColIn *c = &x->cols[cd->dim_leaf[d]];
+
+				if ((c->group1 != 0 && e < first) || !col_value(c, cd->dim_kind[d], c->group1 == 0 ? r : e, &key[d]))
+					nullmask |= (uint8) (1 << d);
+			}
+			g = group_of(x, nullmask, key, full);
+			if (g != NULL && e < first)
+				g->rows++;
+			else if (g != NULL)
+				fold_row(x, e, g);
+		}
+	}
 }
 
 /* The cells of the granule in this cube, appended to cells and dist; false when it has more groups than the cube holds or a column it reads is not exact */
 static bool
 cube_granule(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int nrows, const SiftDictEnc *const *dicts, StringInfo cells, StringInfo dist, uint32 *ncells, uint8 *cflags)
 {
-	const int	nvals = cube_values(cd, cols, nrows);
-	GranCtx		x = {.cd = cd,.cols = cols,.dicts = dicts,.nrows = nvals};
+	const SiftColIn *len = (cd->flags & SIFT_PCUBE_ELEMENTS) ? elem_lengths(cd, cols) : NULL;
+	const int	nvals = len != NULL ? (int) (len->eoff[nrows] - len->eoff[0]) : nrows;
+	const bool	row_dim = len != NULL && cols[cd->dim_leaf[0]].group1 == 0;
+	GranCtx		x = {.cd = cd,.cols = cols,.dicts = dicts};
 	const uint32 size = pg_nextpower2_32(Max(cd->max_groups_per_gran, 4) * 2);
 	bool		full = false;
 
 	if (!cube_exact(cd, cols, ncols, nrows, nvals))
 		return false;
-	x.grp = palloc(Min(cd->max_groups_per_gran, (uint32) nvals) * sizeof(Grp) + sizeof(Grp));
+	x.grp = palloc(Min(cd->max_groups_per_gran, (uint32) (nvals + (row_dim ? nrows : 0))) * sizeof(Grp) + sizeof(Grp));
 	x.slot = palloc(size * sizeof(int));
 	memset(x.slot, 0xFF, size * sizeof(int));
 	x.mask = size - 1;
-	if (nvals == 0)
+	if (nvals == 0 && !row_dim)
 		(void) group_of(&x, 1, (int64[SIFT_PREAGG_MAX_DIMS]) {0}, &full);
-	for (int r = 0; r < nvals && !full; r++)
-	{
-		int64		key[SIFT_PREAGG_MAX_DIMS] = {0};
-		uint8		nullmask = 0;
-		Grp		   *g;
-
-		for (int d = 0; d < cd->ndims; d++)
-			if (!col_value(&cols[cd->dim_leaf[d]], (SiftPreaggDimKind) cd->dim_kind[d], r, &key[d]))
-				nullmask |= (uint8) (1 << d);
-		g = group_of(&x, nullmask, key, &full);
-		if (g != NULL)
-			fold_row(&x, r, g);
-	}
+	fold_rows(&x, len, nrows, &full);
 	if (full)
 		return false;
 	qsort(x.grp, x.ngrp, sizeof(Grp), grp_cmp);

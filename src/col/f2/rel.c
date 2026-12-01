@@ -27,7 +27,7 @@ sift_f2_def_hint(const SiftColDef *d)
 	if (d->store == SIFT_COLS_INT && d->type == SIFT_COLT_NUMERIC && d->lanes < 2)
 		return SIFT_CHINT_NUM64;
 	if (d->store == SIFT_COLS_INT && d->type == SIFT_COLT_BOOL)
-		return SIFT_CHINT_BOOL;
+		return sift_col_def_has_kinds(d) && sift_col_def_is_present(d) ? SIFT_CHINT_DOC_PRESENT : SIFT_CHINT_BOOL;
 	if (d->store == SIFT_COLS_STR && d->type == SIFT_COLT_UUID)
 		return SIFT_CHINT_UUID;
 	if (d->store == SIFT_COLS_STR && (d->flags & SIFT_COLD_ASTEXT))

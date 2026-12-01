@@ -142,7 +142,7 @@ bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 {
 	const uint8 kind = elem_fn_map(m->spec->ext->elem.fn) ? SIFT_PCUBE_ELEMENTS : SIFT_PCUBE_KIND;
 
-	if ((cd->flags & SIFT_PCUBE_KIND) != kind)
+	if ((cd->flags & SIFT_PCUBE_KIND) != kind || (kind == SIFT_PCUBE_ELEMENTS && cd->ndims != 1))
 		return false;
 	for (int c = 0; c < m->u->nel; c++)
 		if ((m->dims >> c) & 1)
