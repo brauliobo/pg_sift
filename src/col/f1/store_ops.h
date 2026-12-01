@@ -199,6 +199,7 @@ extern const SiftSrcLeaf *sift_f1_heap_att_leaf(Relation index, const SiftSrcLay
 
 /* The JSON type tests and the text equalities of the scan keys of an index scan (the keys but the JSON tests are also the quals sift_srcfold_scankey_quals gives) */
 extern SiftF1Scan sift_f1_key_scan(Relation index, ScanKey keys, int nkeys, const List *quals);
+extern void sift_f1_star_prunes(Relation index, const struct SiftAggStarRun *star, SiftF1Scan *scan);
 
 /* The batches of the columns of in over the snapshot, only the rows that pass quals (NULL: all) and scan (NULL: no more); the source and what it holds open live in parent */
 extern SiftAggSource *sift_f1_source_open(MemoryContext parent, Snapshot snap, const SiftAggInput *in, const SiftAggVexpr *quals, const SiftF1Scan *scan);

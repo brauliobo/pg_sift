@@ -11,6 +11,7 @@
 
 #include "postgres.h"
 
+#include "agg/cost/card_est.h"
 #include "agg/engine.h"
 
 typedef struct SiftAggCostIn
@@ -27,6 +28,7 @@ typedef struct SiftAggCostIn
 } SiftAggCostIn;
 
 extern double sift_agg_range_prune(Oid indexoid, const List *quals);
+extern double sift_agg_range_join_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, const SiftCardStatsView *view, double granules);
 extern Cost sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, Oid relid, bool is_table);
 extern void sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total);
 /* What the OFFSET adds to the heap of the best k of n rows that come in no order, over the heap of the page rows it gives: the rows that enter the heap and come out of it in order

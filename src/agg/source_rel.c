@@ -124,7 +124,13 @@ sift_agg_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const Si
 
 	in.open = sift_agg_open_cost(root, rel, spec, relid, true);
 	if (spec->ext != NULL && spec->ext->ndims > 0)
+	{
+		const double granules = Max(1.0, ceil(Max(in.tuples, 1.0) / sift_f2_granule_rows()));
+		const double jshare = sift_agg_range_join_prune(root, rel, NULL, spec, NULL, granules);
+
+		in.f_prune = Min(in.f_prune, jshare);
 		in.qual_row = sift_agg_in_lists_cost(NULL, rel->baserestrictinfo);
+	}
 	sift_agg_scan_cost(&in, startup, total);
 }
 

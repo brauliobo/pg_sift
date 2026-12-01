@@ -2,6 +2,7 @@
  * col/f2/agg/zones.c - the OR quals of the aggregate scan of an index of format major 2 (SiftAggSpec.vqual), and its equalities of a periodic calendar step, as zone tests of its granules
  * (sift_f2_scan_set_zones): a granule that lies outside every range of one holds no row that passes it and is not read. The quals still test every row of the granules that are.
  */
+/* check-memory: allow-allocs the zone tests follow the quals and dimensions of one statement */
 #include "postgres.h"
 
 #include "nodes/nodeFuncs.h"
@@ -9,6 +10,7 @@
 
 #include "agg/pg_exec.h"
 #include "agg/qual/bqual.h"
+#include "agg/star/run.h"
 #include "col/am.h"
 #include "col/am/preds.h"
 #include "col/f2/agg/scan_int.h"
@@ -118,10 +120,64 @@ net_test(Relation index, const SiftColRel *cr, const SiftAggInput *in, const Nod
 	return true;
 }
 
-const SiftColPrune *
-sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, int *n, SiftAggScanStats *stats)
+static void
+star_zone_tests(const SiftAggStarRun *star, const SiftColSchema *schema, const int *first, bool table, SiftColPrune *zones, int *n)
 {
-	SiftColPrune *zones = palloc(SIFT_AGG_MAX_SETS * sizeof(SiftColPrune));
+	int			att[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS],
+				key[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	const SiftAggXDim *xdim[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	const SiftStarDim *dim[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	SiftStarPush push[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	const int	np = star != NULL ? sift_agg_star_attr_pushes(star, att, xdim, dim, key, push) : 0;
+
+	for (int i = 0; i < np; i++)
+	{
+		const int	leaf = att[i] > 0 ? first[att[i]] : -1;
+
+		if (leaf < 0 || leaf >= schema->ncols || schema->cols[leaf].store != SIFT_COLS_INT || sift_col_def_is_wide(&schema->cols[leaf]))
+			continue;
+		if (push[i].empty)
+		{
+			SiftColPred *p = palloc_object(SiftColPred);
+
+			*p = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_IN,.nvals = 0};
+			zones[(*n)++] = (SiftColPrune) {.preds = p,.npreds = 1};
+		}
+		else if (push[i].kind == SSP_RANGE_LIST)
+		{
+			SiftColPrune *kids = palloc(push[i].nranges * sizeof(SiftColPrune));
+
+			for (int j = 0; j < push[i].nranges; j++)
+			{
+				SiftColPred *preds = palloc(2 * sizeof(SiftColPred));
+				SiftColValue *vals = palloc0(2 * sizeof(SiftColValue));
+
+				vals[0].v.i = push[i].ranges[j].lo;
+				vals[1].v.i = push[i].ranges[j].hi;
+				preds[0] = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_GE,.nvals = 1,.vals = &vals[0]};
+				preds[1] = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_LE,.nvals = 1,.vals = &vals[1]};
+				kids[j] = (SiftColPrune) {.preds = preds,.npreds = 2};
+			}
+			zones[(*n)++] = (SiftColPrune) {.any = true,.nkids = push[i].nranges,.kids = kids};
+		}
+		else if (table && push[i].kind == SSP_RANGE)
+		{
+			SiftColPred *preds = palloc(2 * sizeof(SiftColPred));
+			SiftColValue *vals = palloc0(2 * sizeof(SiftColValue));
+
+			vals[0].v.i = push[i].lo;
+			vals[1].v.i = push[i].hi;
+			preds[0] = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_GE,.nvals = 1,.vals = &vals[0]};
+			preds[1] = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_LE,.nvals = 1,.vals = &vals[1]};
+			zones[(*n)++] = (SiftColPrune) {.preds = preds,.npreds = 2};
+		}
+	}
+}
+
+const SiftColPrune *
+sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, const SiftAggStarRun *star, int *n, SiftAggScanStats *stats)
+{
+	SiftColPrune *zones = palloc((SIFT_AGG_MAX_SETS + SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS) * sizeof(SiftColPrune));
 	const bool	table = host->rd_rel->relkind != RELKIND_INDEX;
 	const SiftColRel *cr = table ? NULL : sift_col_rel_private(host, CurrentMemoryContext);
 	const SiftF2Store *store = table ? sift_f2_store_open(host) : NULL;
@@ -159,5 +215,6 @@ sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, int *n, SiftAggSc
 			zones[(*n)++] = (SiftColPrune) {.any = true,.nkids = set.nranges,.kids = kids};
 		stats->src_filters += ok && set.periodic;
 	}
+	star_zone_tests(star, schema, first, table, zones, n);
 	return zones;
 }

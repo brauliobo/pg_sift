@@ -48,6 +48,8 @@ par_begin(const struct SiftAggSpec *spec, Relation heap, Relation index, ScanKey
 	SIFT_INVARIANT((index == NULL) == (quals != NULL), "a parallel scan of Format 1 reads a sift_col index by its scan keys or a sift_table by its quals");
 	*s = (F1ParScan) {.spec = spec,.heap = heap,.index = index,.keys = keys,.nkeys = nkeys,.quals = quals,.snap = snap,.stats = stats,.star = star,.emit = emit,.emit_arg = emit_arg,.cx = cx,
 	.key_scan = index != NULL ? sift_f1_key_scan(index, keys, nkeys, spec->vqual) : (SiftF1Scan) {0}};
+	if (index != NULL)
+		sift_f1_star_prunes(index, star, &s->key_scan);
 	return (struct SiftAggScan *) s;
 }
 

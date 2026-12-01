@@ -299,7 +299,7 @@ installcheck-agg/opt_partition_pruned_scope_dual installcheck-agg/opt_window_top
 # Format 2 planner assertions for parallel row scans, WITH TIES, joins and ordered-set spills.
 installcheck-col/topn/func installcheck-agg/topn/offset_skip
 installcheck-agg/join/pricing_suite installcheck-agg/mem_spill
-installcheck-agg/scope/member_array_limit
+installcheck-agg/scope/member_array_limit installcheck-agg/star/range_join_zone_prune
 tap-shell-agg/oom_hotpath
 
 # Format 2.0 core SHM/lease tests (Batch 12A).

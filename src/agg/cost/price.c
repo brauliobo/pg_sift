@@ -872,15 +872,19 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 	Cost		base;
 	const double *keep;
 	double		answered,
-				range_share;
+				range_share,
+				join_range_share;
 
 	scan_bytes(root, rel, ix, sift_agg_lead_heap_att(ix), &b);
 	base = sift_agg_open_cost(root, rel, spec, ix->indexoid, false);
 	range_share = spec->nparts == 0 ? sift_agg_range_prune(ix->indexoid, spec->vqual) : 1.0;
+	join_range_share = sift_agg_range_join_prune(root, rel, ix, spec, b.view, b.granules);
 
-	b.f_prune = Min(b.f_prune, range_share);
+	b.f_prune = Min(b.f_prune, Min(range_share, join_range_share));
 	keep = sift_agg_card_undecided(root, rel, ix, b.view);
 	b.surv = Min(Max(clauselist_selectivity(root, rel->baserestrictinfo, rel->relid, JOIN_INNER, NULL) * b.table_rows, 1.0), b.table_rows);
+	if (join_range_share < 1.0)
+		b.surv = Min(b.surv, Max(b.f_prune * b.table_rows, 1.0));
 	if (spec->key_runs > 0)
 	{
 		b.f_prune = Min(b.f_prune, Min(spec->key_share + spec->key_runs / b.granules, 1.0));
