@@ -12,27 +12,7 @@ sigjmp_buf *PG_exception_stack;
 ErrorContextCallback *error_context_stack;
 
 static PGAlignedBlock dir_page;
-char	   *BufferBlocks = dir_page.data;
-
-Buffer
-sift_blk_read(Relation rel, BlockNumber blk, int lockmode)
-{
-	SIFT_CHECK(blk == 7 && lockmode == BUFFER_LOCK_SHARE);
-	return 1;
-}
-
-void
-UnlockReleaseBuffer(Buffer buf)
-{
-	SIFT_CHECK(buf == 1);
-}
-
-bool
-sift_l0_slab_is_href(Relation rel, uint64 part_id, BlockNumber blk)
-{
-	SIFT_CHECK(blk == 7);
-	return false;
-}
+static bool fail_read;
 
 void
 pg_re_throw(void)
@@ -44,8 +24,15 @@ static const char *
 read_dir(void *ctx, BlockNumber blk, SiftPageType type)
 {
 	SIFT_CHECK(blk == 7 && type == SIFT_PT_L0_SLAB);
-	pg_re_throw();
-	return NULL;
+	if (fail_read)
+		pg_re_throw();
+	return dir_page.data;
+}
+
+static void
+unlock_dir(void *ctx, BlockNumber blk)
+{
+	SIFT_CHECK(blk == 7);
 }
 
 static BlockNumber
@@ -58,7 +45,7 @@ alloc_page(void *ctx)
 void
 sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id)
 {
-	*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.alloc = alloc_page,.read_lock = read_dir}};
+	*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.alloc = alloc_page,.read_lock = read_dir,.read_unlock = unlock_dir}};
 }
 
 FullTransactionId
@@ -78,12 +65,14 @@ static SiftL0Table t;
 static SiftL0ShardShm entry;
 
 static void
-test_failed_flush(uint16 flags)
+test_failed_flush(bool read_error)
 {
 	HotFlush	hf = {0};
 	volatile bool failed = false;
 
-	SIFT_L0_SL(dir_page.data)->flags = flags;
+	fail_read = read_error;
+	SIFT_L0_DIR(dir_page.data)->dir_magic = SIFT_L0_SHARD_DIR_MAGIC;
+	SIFT_L0_DIR(dir_page.data)->nshards = 1;
 	pg_atomic_init_u32(&entry.dir_blk, 3);
 	pg_atomic_init_u32(&entry.active, 1);
 	PG_TRY();
@@ -109,8 +98,8 @@ main(void)
 #ifndef __SANITIZE_THREAD__
 	/* ThreadSanitizer does not find the jmp_buf of a PG_TRY that the ERROR goes to */
 	for (int i = 0; i <= HELD_MAX; i++)
-		test_failed_flush(SIFT_L0_SLAB_SHARD_DIR);
-	test_failed_flush(0);
+		test_failed_flush(true);
+	test_failed_flush(false);
 #endif
 	return sift_check_summary();
 }

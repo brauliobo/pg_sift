@@ -421,21 +421,9 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 		const BlockNumber lock = SIFT_PART_LOCK_BLKNO(hf->part_id);
 
 		f = (SiftL0Flush) {.io = &h.io,.gc = &t->gc,.shm = shm,.floor = xid_floor()};
-		if (sift_l0_slab_is_dir(hf->rel, hf->part_id, anchor))
-		{
-			if (pg_atomic_read_u32(&shm->dir_blk) != anchor)
-				sift_l0_shm_load(&h.io, shm, anchor);
-			sift_l0_flush_seal(&f, flush_anchor, hf);
-		}
-		else
-		{
-			uint16		flags = sift_l0_slab_is_href(hf->rel, hf->part_id, anchor) ? SIFT_L0_DIR_HEAPREF : 0;
-
-			f.old_dir = anchor;
-			f.active_dir = sift_l0_dir_create(&h.io, SIFT_L0_SHARD_ABS_MAX, anchor, 1, flags, f.floor);
-			flush_anchor(hf, f.active_dir);
-			sift_l0_shm_load(&h.io, shm, f.active_dir);
-		}
+		if (pg_atomic_read_u32(&shm->dir_blk) != anchor)
+			sift_l0_shm_load(&h.io, shm, anchor);
+		sift_l0_flush_seal(&f, flush_anchor, hf);
 		UnlockPage(hf->rel, lock, ExclusiveLock);
 		/* check-memory: allow bounded to one micro-slab: the rows the directory held when it was sealed */
 		rb = sift_rowbuf_new(spec);
@@ -455,16 +443,16 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 bool
 sift_l0_hot_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber anchor)
 {
-	SiftL0Table *t = table_try();
-	SiftL0ShardShm *shm = t != NULL ? claim_held(t, rel, part_id) : NULL;
-	HotFlush	hf = {.rel = rel,.part_id = part_id,.key_lo = key_lo,.key_sig = sift_f2_spec_key_sig(spec)};
+	SiftL0Table *t;
+	SiftL0ShardShm *shm;
+	HotFlush hf = {.rel = rel,.part_id = part_id,.key_lo = key_lo,.key_sig = sift_f2_spec_key_sig(spec)};
 
+	if (!sift_l0_slab_is_dir(rel, part_id, anchor))
+		return false;
+	t = table_try();
+	shm = t != NULL ? claim_held(t, rel, part_id) : NULL;
 	if (shm == NULL)
-	{
-		if (!sift_l0_slab_is_dir(rel, part_id, anchor))
-			return false;
 		flush_unshared(&hf, spec, anchor);
-	}
 	else
 		flush_shared(&hf, spec, t, shm, anchor);
 	sift_comb_queue_cool(&sift_part_stripes()[sift_part_shard_stripe(&rel->rd_locator, part_id, 0)]);

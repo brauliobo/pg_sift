@@ -14,7 +14,15 @@ sift_compact_bits_dead(const DeadBits bits, uint32 g, uint16 row)
 	return bits != NULL && bits[g] != NULL && ((bits[g][row >> 6] >> (row & 63)) & 1) != 0;
 }
 
-extern DeadBits sift_compact_bits_of(Relation rel, const SiftPartDesc *d, uint32 ngranules, const uint16 *grows, bool settle,
-									 SiftXidHorizonCache *hc, FullTransactionId *stripped, bool *unsettled, SiftMemTracker *mem);
+typedef struct SiftCompactDead
+{
+	DeadBits all;
+	DeadBits settled;
+	FullTransactionId stripped;
+	uint32 stream_len;
+	bool unsettled;
+} SiftCompactDead;
+
+extern SiftCompactDead sift_compact_bits_of(Relation rel, const SiftPartDesc *d, uint32 ngranules, const uint16 *grows, SiftXidHorizonCache *hc);
 
 #endif
