@@ -307,6 +307,58 @@ check_damage(void)
 	}
 }
 
+static void
+check_delta_wrap(void)
+{
+	enum { DN = 4096 };
+	static const int64 cyc[3] = {INT64CONST(-6148914691236517205), 0, INT64CONST(6148914691236517205)};
+	static const int64 q[][2] = {
+		{INT64_MIN, INT64_MIN}, {0, 0}, {INT64_MIN, -1}, {1, INT64_MAX},
+		{INT64CONST(-6148914691236517205), INT64CONST(-6148914691236517205)},
+		{INT64CONST(6148914691236517205), INT64CONST(6148914691236517205)},
+		{INT64_MIN, INT64_MAX},
+	};
+	int64	   *keys = malloc((DN + SIFT_COL_PAD / sizeof(int64)) * sizeof(int64));
+	uint64		bits[SIFT_COL_NWORDS(DN)];
+
+	for (int mode = 0; mode < 5; mode++)
+	{
+		uint32		n = mode == 2 ? 3072 : DN;
+		StringInfoData out;
+		SiftCc	   *cc;
+
+		for (uint32 i = 0; i < n; i++)
+		{
+			if (mode == 0)
+				keys[i] = (i & 1) ? INT64_MIN : 0;
+			else if (mode <= 2)
+				keys[i] = cyc[i % 3];
+			else if (mode == 3)
+				keys[i] = i == 0 ? 0 : (int64) ((uint64) keys[i - 1] + (uint64) INT64_MIN + (i % 2 ? 0 : UINT64CONST(0xFFFFFFFF)));
+			else
+				keys[i] = i == 0 ? 0 : (int64) ((uint64) keys[i - 1] + (uint64) (INT64_MAX - INT64CONST(0xFFFFFFFF)) + (i % 2 ? 0 : UINT64CONST(0xFFFFFFFF)));
+		}
+		initStringInfo(&out);
+		encode(&out, SIFT_CC_INT, keys, n, NULL, "delta");
+		cc = open_chunk(&out);
+		SIFT_CHECK(sift_cc_tag(cc) == SIFT_CCN_DELTA);
+		for (size_t r = 0; r < lengthof(q); r++)
+		{
+			memset(bits, 0, sizeof(bits));
+			sift_cc_filter(cc, q[r][0], q[r][1], bits);
+			for (uint32 i = 0; i < n; i++)
+			{
+				bool		want = keys[i] >= q[r][0] && keys[i] <= q[r][1];
+
+				SIFT_CHECK(((bits[i / 64] >> (i % 64)) & 1) == want);
+			}
+		}
+		sift_cc_close(cc);
+		pfree(out.data);
+	}
+	free(keys);
+}
+
 int
 main(void)
 {
@@ -316,5 +368,6 @@ main(void)
 	check_odd_widths();
 	check_policy();
 	check_damage();
+	check_delta_wrap();
 	return sift_check_summary();
 }

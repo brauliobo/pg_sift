@@ -231,15 +231,17 @@ filter_scale(const CcNode *nd, int64 lo, int64 hi, bool off32, uint64 *bits)
 
 /*
  * A DELTA node whose steps never fall (or never rise): a block of 1024 rows lies between the value it starts from and the one the next block starts from, both of them kept in the checkpoints, so
- * a block that the range misses or holds whole is not unpacked; at most the blocks the range ends in are. The last block has no checkpoint after it: it is bounded by the steps the width allows,
- * and decoded when that bound wraps. false for a node whose checkpoints do not run in one direction: the caller decodes it.
+ * a block that the range misses or holds whole is not unpacked; at most the blocks the range ends in are. Every block is checked against its step range so that any block whose bound wraps 64 bits
+ * is decoded rather than pruned or accepted via [first[b], first[b+1]]. false for a node whose checkpoints do not run in one direction: the caller decodes it.
  */
 static bool
 filter_delta(const CcNode *nd, int64 lo, int64 hi, uint64 *bits)
 {
 	uint32		nblks = (nd->n + 1023) / 1024;
-	bool		asc = nd->mind >= 0,
-				desc = !asc && nd->W < 32 && nd->mind + (int64) ((UINT64CONST(1) << nd->W) - 1) <= 0;
+	__int128	min_step = (__int128) nd->mind,
+				max_step = min_step + (__int128) ((UINT64CONST(1) << nd->W) - 1);
+	bool		asc = min_step >= 0,
+				desc = max_step <= 0;
 	int64	   *first = sift_alloc(sizeof(int64) * nblks);
 
 	if (!asc && !desc)
@@ -262,11 +264,10 @@ filter_delta(const CcNode *nd, int64 lo, int64 hi, uint64 *bits)
 		uint32		from = b * 1024,
 					cnt = Min(1024, nd->n - from);
 		bool		last = b + 1 == nblks;
-		__int128	reach = (__int128) (cnt - 1) * (asc ? nd->mind + (int64) ((UINT64CONST(1) << nd->W) - 1) : nd->mind);
-		__int128	end = (__int128) first[b] + reach;
-		bool		bounded = !last || (end >= PG_INT64_MIN && end <= PG_INT64_MAX);
-		int64		bmin = asc ? first[b] : (last ? (int64) end : first[b + 1]),
-					bmax = asc ? (last ? (int64) end : first[b + 1]) : first[b];
+		__int128	end = (__int128) first[b] + (__int128) (last ? cnt - 1 : cnt) * (asc ? max_step : min_step);
+		bool		bounded = end >= PG_INT64_MIN && end <= PG_INT64_MAX;
+		int64		bmin = bounded ? (asc ? first[b] : (last ? (int64) end : first[b + 1])) : 0,
+					bmax = bounded ? (asc ? (last ? (int64) end : first[b + 1]) : first[b]) : 0;
 
 		if (bounded && (hi < bmin || lo > bmax))
 			memset(bits + from / 64, 0, sizeof(uint64) * ((cnt + 63) / 64));
