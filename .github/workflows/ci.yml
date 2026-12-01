@@ -699,21 +699,18 @@ jobs:
             -e "CACHE_OWNER=$(id -u):$(id -g)" \
             postgres:18-alpine sh /src/scripts/build/musl.sh
 
-  # Homebrew on macOS arm64, the one place that is not Linux: the formula of this checkout builds and passes its own test on PostgreSQL 17 and 18 (Homebrew has no postgresql@19 formula yet), and the
-  # test harness runs on brew's bash 5 (a few regression tests and the TAP tests that failed on the BSD tools; the stages that need GNU tools or /proc stay on Linux) while `make check` under the stock
-  # /bin/bash 3.2 must stop with a message instead of exiting 0. It runs where scripts/ci/areas.tsv says (gh:macos: the build, the harness and Formula/ are
-  # `.`, so a core or harness change and a dispatch), never on a pull request that touches only sources or docs. Hosted macOS minutes are
-  # free for a public repository (10x the Linux rate for a private one), hence the time limit.
+  # Homebrew on macOS arm64, the one place that is not Linux: the test harness runs on brew's bash 5 (a few regression tests and the TAP tests that failed on the BSD tools; the stages that
+  # need GNU tools or /proc stay on Linux) while `make check` under the stock /bin/bash 3.2 must stop with a message instead of exiting 0, and then the formula of this checkout builds and passes
+  # its own test on PostgreSQL 17 and 18 (Homebrew has no postgresql@19 formula yet). Running tests first and cleaning PG 17's staged files before `brew install` avoids polluting the formula
+  # build and lets both share one runner and warm ccache (a 2-job matrix queues a second macos-15 runner that GitHub cancels). It runs where scripts/ci/areas.tsv says (gh:macos: the build, the
+  # harness and Formula/ are `.`, so a core or harness change and a dispatch), never on a pull request that touches only sources or docs. Hosted macOS minutes are free for a public repository
+  # (10x the Linux rate for a private one), hence the time limit.
   macos:
-    name: macOS arm64 (Homebrew / ${{ matrix.target }})
+    name: macOS arm64 (Homebrew)
     needs: changes
     if: ${{ needs.changes.outputs.macos == 'true' }}
     runs-on: macos-15
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [formula, tests]
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
@@ -725,12 +722,12 @@ jobs:
       CCACHE_SLOPPINESS: time_macros,include_file_mtime
       CCACHE_MAXSIZE: 1G
     steps:
-      # formula never builds old git tags; tests needs the whole history and the tags to build older releases (v3.2.x)
+      # needs the whole history and the tags to build older releases (v3.2.x)
       - uses: actions/checkout@v6
         with:
-          fetch-depth: ${{ matrix.target == 'formula' && 1 || 0 }}
+          fetch-depth: 0
 
-      - name: Install bash 5 and PostgreSQL (${{ matrix.target }})
+      - name: Install bash 5 and PostgreSQL
         run: |
           brew install bash postgresql@17 postgresql@18 lz4 zstd coreutils gnu-tar ccache
           mkdir -p "$RUNNER_TEMP/gnu-timeout"
@@ -744,25 +741,67 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-macos-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('src/**', 'Makefile', 'Formula/pg_sift.rb', 'scripts/ci/build.sh', '.github/workflows/ci.yml') }}
+          key: ccache-macos-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'Formula/pg_sift.rb', 'scripts/ci/build.sh', '.github/workflows/ci.yml') }}
           restore-keys: |
-            ccache-macos-${{ runner.arch }}-${{ matrix.target }}-
+            ccache-macos-${{ runner.arch }}-
 
       - name: Cache the older releases
-        if: matrix.target != 'formula'
         uses: actions/cache@v5
         with:
           path: |
             ~/.cache/sift/old-lib/*/*/root
             ~/.cache/sift/old-lib/pg-upgrade
-          key: old-lib-macos-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('pg_sift.control', 'scripts/compat/old-lib.sh') }}
-          restore-keys: old-lib-macos-${{ runner.arch }}-${{ matrix.target }}-
+          key: old-lib-macos-${{ runner.arch }}-${{ hashFiles('pg_sift.control', 'scripts/compat/old-lib.sh') }}
+          restore-keys: old-lib-macos-${{ runner.arch }}-
+
+      # the report this job answers: no brew bash on PATH, so `env bash` is /bin/bash 3.2
+      - name: make check under the stock bash 3.2 fails with a message
+        run: |
+          /bin/bash --version | head -1
+          if out=$(env PATH=/usr/bin:/bin:/usr/sbin:/sbin PG_CONFIG="$(brew --prefix postgresql@18)/bin/pg_config" make check 2>&1); then
+            echo "$out"; echo "make check exited 0 under bash 3.2"; exit 1
+          fi
+          echo "$out"
+          grep -q 'needs bash 4+' <<<"$out"
+
+      # the BSD tools and the clang of macOS: the portability reports of `make check` were these (paste, stat, wc, seq, the module suffix). The checks that give the same answer on every system run in the
+      # `lint` job of Linux (scripts/lint.sh --macos is the subset that does not)
+      - name: lint (--macos)
+        run: |
+          PATH="$(brew --prefix)/bin:$(brew --prefix postgresql@18)/bin:$PATH"; export PATH
+          scripts/lint.sh --macos
+
+      - name: make check (regression tests, the tests that tripped on macOS) under brew bash 5
+        env:
+          SIFT_CI_TMP: /tmp/sc18
+          SIFT_CI_JOBS: '^(installcheck-(agg/star_jsonb_unnest|bm25/facets|bm25/filter/pushdown|col/f2/am|table/f2/parity)|tap-shell-(col/auto_merge/concurrent|col/refresh_crash|col/wbuf/batch|compat/pg_upgrade/basic|compat/pg_upgrade/v32|core/leakcheck_gate|table/replica_mixed))$'
+          SIFT_CI_NO_HARNESS: 1
+        run: |
+          PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@18)/bin:$PATH"
+          export PATH
+          export SIFT_OLD_CACHE="$HOME/.cache/sift/old-lib/pg18"
+          SIFT_SKIP_BUILD_CHECKS=1 nice scripts/ci/build.sh --stage "$RUNNER_TEMP/bin-pg18" testing
+          SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg18/root-testing" make check
+
+      # PostgreSQL 17 installs the staged testing library into the runner's server directories; remove those files afterwards so `brew install` links cleanly.
+      - name: make check (the same tests) on PostgreSQL 17
+        env:
+          SIFT_CI_TMP: /tmp/sc17
+          SIFT_CI_JOBS: '^(installcheck-(agg/star_jsonb_unnest|bm25/facets|bm25/filter/pushdown|col/f2/am|table/f2/parity)|tap-shell-(col/auto_merge/concurrent|col/refresh_crash|col/wbuf/batch|compat/pg_upgrade/basic|compat/pg_upgrade/v32|core/leakcheck_gate|table/replica_mixed))$'
+          SIFT_CI_NO_HARNESS: 1
+        run: |
+          PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@17)/bin:$PATH"
+          export PATH
+          export SIFT_OLD_CACHE="$HOME/.cache/sift/old-lib/pg17"
+          SIFT_SKIP_BUILD_CHECKS=1 nice scripts/ci/build.sh --stage "$RUNNER_TEMP/bin-pg17" testing
+          SIFT_SUDO="env PATH=$(brew --prefix gnu-tar)/libexec/gnubin:$PATH" \
+            SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg17/root-testing" make check
+          (cd "$RUNNER_TEMP/bin-pg17/root-testing" && find . -path ./.checks -prune -o \( -type f -o -type l \) ! -path ./.flavor -print) | while IFS= read -r f; do rm -f "/${f#./}"; done
 
       # the README install (a tap, brew install, brew test) on this checkout: the formula is copied into a tap of its own, in the runner's prefix. The stable formula is
       # installed from the real archive of its tag (the url and sha256 of the file are what a user gets) only when the diff changes Formula/pg_sift.rb: the compile of an archive that is not
       # the tree under test checks nothing else. The HEAD one is installed from this checkout every time; style and audit read the formula as it is in the file
       - name: Formula (brew style, brew audit, brew install, brew test)
-        if: matrix.target == 'formula'
         env:
           FORMULA_CHANGED: ${{ needs.changes.outputs.formula_file_changed }}
         run: |
@@ -801,62 +840,15 @@ jobs:
           nice brew install --HEAD local/ci/pg_sift
           brew test local/ci/pg_sift
 
-      # the report this job answers: no brew bash on PATH, so `env bash` is /bin/bash 3.2
-      - name: make check under the stock bash 3.2 fails with a message
-        if: matrix.target == 'tests'
-        run: |
-          /bin/bash --version | head -1
-          if out=$(env PATH=/usr/bin:/bin:/usr/sbin:/sbin PG_CONFIG="$(brew --prefix postgresql@18)/bin/pg_config" make check 2>&1); then
-            echo "$out"; echo "make check exited 0 under bash 3.2"; exit 1
-          fi
-          echo "$out"
-          grep -q 'needs bash 4+' <<<"$out"
-
-      # the BSD tools and the clang of macOS: the portability reports of `make check` were these (paste, stat, wc, seq, the module suffix). The checks that give the same answer on every system run in the
-      # `lint` job of Linux (scripts/lint.sh --macos is the subset that does not)
-      - name: lint (--macos)
-        if: matrix.target == 'tests'
-        run: |
-          PATH="$(brew --prefix)/bin:$(brew --prefix postgresql@18)/bin:$PATH"; export PATH
-          scripts/lint.sh --macos
-
-      - name: make check (regression tests, the tests that tripped on macOS) under brew bash 5
-        if: matrix.target == 'tests'
-        env:
-          SIFT_CI_TMP: /tmp/sc18
-          SIFT_CI_JOBS: '^(installcheck-(agg/star_jsonb_unnest|bm25/facets|bm25/filter/pushdown|col/f2/am|table/f2/parity)|tap-shell-(col/auto_merge/concurrent|col/refresh_crash|col/wbuf/batch|compat/pg_upgrade/basic|compat/pg_upgrade/v32|core/leakcheck_gate|table/replica_mixed))$'
-          SIFT_CI_NO_HARNESS: 1
-        run: |
-          PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@18)/bin:$PATH"
-          export PATH
-          export SIFT_OLD_CACHE="$HOME/.cache/sift/old-lib/pg18"
-          SIFT_SKIP_BUILD_CHECKS=1 nice scripts/ci/build.sh --stage "$RUNNER_TEMP/bin-pg18" testing
-          SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg18/root-testing" make check
-
-      # PostgreSQL 17 installs the staged testing library into the runner's server directories.
-      - name: make check (the same tests) on PostgreSQL 17
-        if: matrix.target == 'tests'
-        env:
-          SIFT_CI_TMP: /tmp/sc17
-          SIFT_CI_JOBS: '^(installcheck-(agg/star_jsonb_unnest|bm25/facets|bm25/filter/pushdown|col/f2/am|table/f2/parity)|tap-shell-(col/auto_merge/concurrent|col/refresh_crash|col/wbuf/batch|compat/pg_upgrade/basic|compat/pg_upgrade/v32|core/leakcheck_gate|table/replica_mixed))$'
-          SIFT_CI_NO_HARNESS: 1
-        run: |
-          PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@17)/bin:$PATH"
-          export PATH
-          export SIFT_OLD_CACHE="$HOME/.cache/sift/old-lib/pg17"
-          SIFT_SKIP_BUILD_CHECKS=1 nice scripts/ci/build.sh --stage "$RUNNER_TEMP/bin-pg17" testing
-          SIFT_SUDO="env PATH=$(brew --prefix gnu-tar)/libexec/gnubin:$PATH" \
-            SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg17/root-testing" make check
-
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
         run: ccache -s
 
       - name: Keep the logs of a failed run
-        if: failure() && matrix.target != 'formula'
+        if: failure()
         uses: actions/upload-artifact@v6
         with:
-          name: pg_sift-test-logs-macos-${{ matrix.target }}
+          name: pg_sift-test-logs-macos
           path: |
             /tmp/sc1*/logs
             /tmp/sc1*/lane*/**/postgres.log
