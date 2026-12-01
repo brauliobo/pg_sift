@@ -10,13 +10,13 @@ import re, sys, os, collections
 
 R = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FAMILIES = {
-    'col': dict(header='src/core/simd_kern.h', struct='SiftColKernels', test='src/col/f1/kern/test.c',
+    'col': dict(header='src/core/simd_kern.h', struct='SiftColKernels', test='test/unit/col/kernels_simd.c',
                 tables={'avx2': ('src/col/f1/kern/avx2.c', 'sift_col_kernels_avx2'), 'avx512': ('src/col/f1/kern/avx512.c', 'sift_col_kernels_avx512'),
                         'neon': ('src/col/f1/kern/kern.c', 'sift_col_kernels_neon')}),
-    'bm25': dict(header='src/bm25/kernels/kernels.h', struct='SiftKernels', test='src/bm25/kernels/test.c',
+    'bm25': dict(header='src/bm25/kernels/kernels.h', struct='SiftKernels', test='test/unit/bm25/kernels/simd.c',
                  tables={'avx2': ('src/bm25/kernels/avx2.c', 'sift_kernels_avx2'), 'avx512': ('src/bm25/kernels/avx512.c', 'sift_kernels_avx512'),
                          'neon': ('src/bm25/kernels/neon.c', 'sift_kernels_neon')}),
-    'shred': dict(header='src/col/shred/shred.h', struct='SiftShredKernels', test='src/col/shred/test.c',
+    'shred': dict(header='src/col/shred/shred.h', struct='SiftShredKernels', test='test/unit/col/shred/kernels.c',
                   tables={'avx2': ('src/col/shred/avx2.c', 'sift_shred_kernels_avx2'), 'avx512': ('src/col/shred/avx512.c', 'sift_shred_kernels_avx512'),
                           'neon': ('src/col/shred/kern.c', 'sift_shred_kernels_neon')}),
 }

@@ -13,3 +13,7 @@ LIB_col/f2/rowbuf_grow = col/f2/batch.c
 LIB_table/f2/lock/kept_end = table/f2/lock/ovf.c
 LIB_table/f2/lock/release_batch = table/f2/lock/ovf.c table/f2/lock/touched.c
 LIB_col/f2/scope/twohop = col/f2/cube/pairmap.c
+
+TESTS += col/f2/scope/pack
+AUTOSTUB += col/f2/scope/pack
+LIB_col/f2/scope/pack = col/compress.c

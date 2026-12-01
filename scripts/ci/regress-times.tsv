@@ -671,7 +671,6 @@ bm25/index/build_thresholds	3.22
 bm25/index/parts	0.27
 bm25/insert_backpressure	2.93
 bm25/kernels/filter	0.30
-bm25/kernels/simd	1.77
 bm25/lang_chain	0.18
 bm25/lang_config	5.79
 bm25/lang_memo	0.86
@@ -817,7 +816,6 @@ col/array/elems	22.75
 col/array/lengths	2.29
 col/auto_merge/basic	1.23
 col/auto_merge/partition	3.83
-col/batch_bits_bounds	0.15
 col/build/choose	5.56
 col/build/memory	11.43
 col/build/merge_ends	2.22
@@ -838,8 +836,6 @@ col/caps	0.45
 col/census_sample	0.25
 col/check	9.95
 col/clustering	1.22
-col/codec/basic	0.27
-col/codec/simd	2.16
 col/conn/auto	0.15
 col/conn/declare	0.32
 col/conn/fill	0.29
@@ -894,7 +890,6 @@ col/dv/memory	0.71
 col/dv/oracle	0.99
 col/dv/reads_paid	0.67
 col/dv/switch	0.72
-col/enc	9.85
 col/extent_map	0.72
 col/f2/2d_prune_aio	2.17
 col/f2/agg_live	7.08
@@ -1044,7 +1039,6 @@ col/gorder/truncate	0.25
 col/granule/elem_bytes	4.44
 col/granule/point	1.01
 col/heapfree/pending	0.62
-col/heapfree/stamp_words	0.12
 col/heapfree/xmin	1.12
 col/holes_fuzz	9.00
 col/index/basic	5.66
@@ -1068,7 +1062,6 @@ col/join_is_probe	0.42
 col/join_probe_keyed	0.61
 col/join_probe_price	2.31
 col/json_null_scan	0.45
-col/kernels_simd	2.46
 col/key/columns_auto	2.48
 col/key/order	5.25
 col/key/presence	16.49
@@ -1286,14 +1279,12 @@ col/seg_mirror	0.23
 col/segfmt_mixed	3.89
 col/set_hash	1.48
 col/set_list_span	0.81
-col/set_pres_budget	0.16
 col/set_summary	5.24
 col/settings_surface	0.16
 col/shred/diff	7.09
 col/shred/jsonb_contains_numeric	0.44
 col/shred/kernels	0.33
 col/shred/retain	0.44
-col/shred/spec	0.14
 col/shred/values	0.28
 col/skip_index_option	0.35
 col/skip_map	6.23
@@ -1467,8 +1458,6 @@ core/locks_blocks	0.23
 core/locks_view	0.27
 core/par/pool	1.34
 core/par/pool_limits	0.33
-core/radix_sort	2.70
-core/range	0.17
 core/ring_wrap	0.34
 core/roles/ddl	0.28
 core/roles/dml_query	0.22
@@ -1489,7 +1478,6 @@ core/spool	0.21
 core/sql_search_path_pg_temp	0.18
 core/sql_security	0.27
 core/surface_null_args	0.18
-core/tidbridge	0.30
 maint/extents	1.00
 maint/failure	3.30
 maint/merge_cap	0.24
@@ -1633,7 +1621,6 @@ table/nonowner_ddl_lock	0.15
 table/nonsuper_ddl	0.25
 table/options	0.39
 table/options_unapplied	0.28
-table/page_corrupt	0.24
 table/page_limits	0.36
 table/page_tombstones	0.32
 table/par_build_scan_end	0.41

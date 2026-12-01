@@ -9,17 +9,6 @@ SET TimeZone = 'Etc/GMT-3';
 -- Top-N tournament: the key tuples of ORDER BY .. LIMIT .. OFFSET are PostgreSQL's, for every order of the keys, with ties, over partitions of parts of
 -- granules, a slab of rows no zone describes, and 1 or 4 participants that share the bound
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------
--- float8 keys are an int64 in PostgreSQL's order: -Infinity < numbers < +Infinity < NaN, -0 = 0
-CREATE TABLE ff (x float8);
-INSERT INTO ff VALUES (0), ('-0'), (1.5), (-2.5), ('Infinity'), ('-Infinity'), ('NaN'), (1e308), (-1e308), (5e-324), (-5e-324), (1), (2);
-SELECT count(*) AS float_pairs, count(*) FILTER (WHERE (a.x < b.x) IS DISTINCT FROM (sift._test_f64_order(a.x) < sift._test_f64_order(b.x))
-                                                 OR (a.x = b.x) IS DISTINCT FROM (sift._test_f64_order(a.x) = sift._test_f64_order(b.x))) AS wrong
-FROM ff a, ff b;
- float_pairs | wrong 
--------------+-------
-         169 |     0
-(1 row)
-
 -- tn: NULLs in every key, many ties; tt: 500-row blocks of one value (ties across granules)
 CREATE TABLE tn AS
 SELECT g AS id, CASE WHEN g % 13 = 0 THEN NULL ELSE (g * 7919) % 40 END::int8 AS k0, CASE WHEN g % 11 = 0 THEN NULL ELSE (g * 104729) % 25 END::int8 AS k1,
@@ -414,47 +403,6 @@ FROM unnest(ARRAY['(mul x x)', '(add (div i j) (mul k k))', '(add (mul k k) (div
  (trunc year t)            | timestamp out of range
 (4 rows)
 
--- the programs the machine does not run (a numeric divided, a product or a sum that may pass 38 digits, a numeric of two scales in one CASE, a numeric above 15
--- digits as float8, the value of an EXTRACT of year or epoch or its comparison at another scale) and the ones it does
-SELECT prog, sift._test_vexpr_compiles(prog) AS runs
-FROM unnest(ARRAY['(div n n)', '(mul w w)', '(mul w n)', '(mul w 3i4)', '(coalesce k n)', '(cast_f8 w)', '(coalesce n k)', '(coalesce n 0n2)', '(case (when m n) (else w))', '(add n w)', '(trunc day dt)', '(extract hour dt)',
-                  '(extract year t)', '(extract epoch dt)', '(add (extract year dt) 1n0)', '(gt (extract year t) 1n2)',
-                  '(add n m)', '(cast_n2 x)', '(trunctz day t)', '(coalesce m i)', '(case (when i m))', '(isnull (coalesce m m))']) AS prog
-ORDER BY prog;
-            prog             | runs 
------------------------------+------
- (add (extract year dt) 1n0) | f
- (add n m)                   | f
- (add n w)                   | t
- (case (when i m))           | f
- (case (when m n) (else w))  | f
- (cast_f8 w)                 | f
- (cast_n2 x)                 | f
- (coalesce k n)              | f
- (coalesce m i)              | f
- (coalesce n 0n2)            | t
- (coalesce n k)              | f
- (div n n)                   | f
- (extract epoch dt)          | f
- (extract hour dt)           | f
- (extract year t)            | f
- (gt (extract year t) 1n2)   | f
- (isnull (coalesce m m))     | t
- (mul w 3i4)                 | f
- (mul w n)                   | f
- (mul w w)                   | f
- (trunc day dt)              | t
- (trunctz day t)             | t
-(22 rows)
-
--- a tree as deep as the registers: refused, not a crash
-SELECT sift._test_vexpr_compiles(repeat('(add ', 40) || 'i' || repeat(' 1i8)', 40)) AS deep_ok,
-       sift._test_vexpr_compiles(repeat('(add ', 70) || 'i' || repeat(' 1i8)', 70)) AS too_deep;
- deep_ok | too_deep 
----------+----------
- t       | f
-(1 row)
-
 -- 2048 rows of the batch: the same answers over a full batch, and over rows the mask leaves out
 CREATE TABLE vbig AS
 SELECT g AS id, (g * 7919 % 100003 - 50000)::int8 AS i, (g % 97 - 48)::int8 AS j, (g % 5 - 2)::int4 AS k, ((g * 31) % 20001 - 10000)::int8 AS n,
@@ -469,7 +417,7 @@ FROM (SELECT array_agg(i ORDER BY id) AS i, array_agg(j ORDER BY id) AS j, array
  2048 |      0
 (1 row)
 
-DROP TABLE ff, tn, tt, tm, ev, ev_cols, cc, cc_cols, sc, sc_cols, sk, sk_cols, vd, vda, vprog, vbig;
+DROP TABLE tn, tt, tm, ev, ev_cols, cc, cc_cols, sc, sc_cols, sk, sk_cols, vd, vda, vprog, vbig;
 DROP FUNCTION topn_diff(text, int, bool, bool, bool, bool, bool, bool, int, int, bool, int, int, int, int, int), tm_top(text, bool, int, int8, int8), pg_rows(text),
               vexpr_run(text, int[]), vdiff(text, text), vexpr_error(text), pg_error(text);
 DROP EXTENSION pg_sift_test;

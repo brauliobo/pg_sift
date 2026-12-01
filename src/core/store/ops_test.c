@@ -4,6 +4,7 @@
  */
 #include "core/f1/store/test_int.h"
 #include "core/maint/dir_maint.h"
+#include "core/spool_cases.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_namespace.h"
 #include "commands/defrem.h"
@@ -542,36 +543,10 @@ sift_test_live2_clear(PG_FUNCTION_ARGS)
 	PG_RETURN_DATUM(sift_result_row(fcinfo, values, nulls));
 }
 
-/*
- * sift._test_spool(nbytes): a spool of nbytes of a counting pattern, written in chunks of 1 to 777 bytes and read back in chunks of 513: whether it reads back
- * the same (a spool beyond its share of maintenance_work_mem is a temporary file, one within it takes none)
- */
 Datum
 sift_test_spool(PG_FUNCTION_ARGS)
 {
-	uint64		total = PG_GETARG_INT64(0);
-	SiftSpool  *sp = sift_spool_begin();
-	uint8		buf[777];
-	bool		same;
-
-	for (uint64 at = 0, n; at < total; at += n)
-	{
-		n = Min(total - at, 1 + at % sizeof(buf));
-		for (uint64 i = 0; i < n; i++)
-			buf[i] = (at + i) * 31 + 7;
-		sift_spool_write(sp, buf, n);
-	}
-	same = sift_spool_len(sp) == total;
-	sift_spool_rewind(sp);
-	for (uint64 at = 0, n; at < total; at += n)
-	{
-		n = Min(total - at, 513);
-		sift_spool_read(sp, buf, n);
-		for (uint64 i = 0; i < n; i++)
-			same &= buf[i] == (uint8) ((at + i) * 31 + 7);
-	}
-	sift_spool_close(sp);
-	PG_RETURN_BOOL(same);
+	PG_RETURN_BOOL(spool_roundtrip(PG_GETARG_INT64(0)));
 }
 
 /*

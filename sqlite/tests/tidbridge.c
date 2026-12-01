@@ -1,5 +1,5 @@
 /*
- * tidbridge.c - the checks of src/core/tidbridge_test.c (the TID bridge of src/core/tidbridge.h against an oracle of sorted keys) on the SQLite host, in a program of its
+ * tidbridge.c - the checks of test/common/tidbridge_cases.h (the TID bridge of src/core/tidbridge.h against an oracle of sorted keys) on the SQLite host, in a program of its
  * own: no database, so the same build runs under ASan and UBSan. Every failure count must be 0 and every check count not.
  *   make tidbridge-test            make tidbridge-test-asan
  */
@@ -8,13 +8,13 @@
 
 #include "core/host.h"
 
-#include "core/tidbridge_test.c"
+#include "../../test/common/tidbridge_cases.h"
 
 static const char *const names[] = {
 	"layout", "kinds", "nomiss", "exact", "masks", "filter", "budget", "order", "scores", "rowloc", "docids", "point", "reset", "intersect"
 };
 
-_Static_assert(lengthof(names) == T_N, "a name for every check of src/core/tidbridge_test.c");
+_Static_assert(lengthof(names) == T_N, "a name for every check of test/common/tidbridge_cases.h");
 
 int
 main(int argc, char **argv)

@@ -489,10 +489,8 @@ sift_f2_scope_open_ref(Relation rel, const SiftManifestScopeRef *ref, SiftScopeM
 
 #ifdef SIFT_TESTING
 
-PG_FUNCTION_INFO_V1(sift_test_scope_pack_legacy);
-
-Datum
-sift_test_scope_pack_legacy(PG_FUNCTION_ARGS)
+static bool
+check_legacy_pack(void)
 {
 	typedef struct LegacyObject
 	{
@@ -519,22 +517,29 @@ sift_test_scope_pack_legacy(PG_FUNCTION_ARGS)
 	memcpy(bytes + sizeof(hdr), &raw, sizeof(raw));
 	decoded = unpack_legacy(bytes, sizeof(hdr) + sizeof(raw), &len);
 	if (decoded == NULL || len != sizeof(raw) || memcmp(decoded, &raw, len) != 0)
-		PG_RETURN_BOOL(false);
+		return false;
 	if (cap == 0)
-		PG_RETURN_BOOL(true);
+		return true;
 
 	hdr.alg = SCOPE_PACK_ZSTD;
 	memcpy(bytes, &hdr, sizeof(hdr));
 	cap = sift_colz_compress(SIFT_CC_ALG_ZSTD, SCOPE_PACK_LEVEL, &raw, sizeof(raw), bytes + sizeof(hdr), cap);
 	decoded = unpack_legacy(bytes, sizeof(hdr) + cap, &len);
 	if (decoded == NULL || len != sizeof(raw) || memcmp(decoded, &raw, len) != 0)
-		PG_RETURN_BOOL(false);
+		return false;
 
 	pack_small(&(StringInfoData) {.data = (char *) &raw,.len = sizeof(raw)}, &packed);
 	if ((uint8) packed.data[0] != SCOPE_PACK_PLANES)
-		PG_RETURN_BOOL(false);
+		return false;
 	decoded = unpack_legacy(packed.data, packed.len, &len);
-	PG_RETURN_BOOL(decoded != NULL && len == sizeof(raw) && memcmp(decoded, &raw, len) == 0);
+	return decoded != NULL && len == sizeof(raw) && memcmp(decoded, &raw, len) == 0;
+}
+PG_FUNCTION_INFO_V1(sift_test_scope_pack_legacy);
+
+Datum
+sift_test_scope_pack_legacy(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_BOOL(check_legacy_pack());
 }
 
 #endif

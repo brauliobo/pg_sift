@@ -15,6 +15,7 @@
 /* The SQLSTATE (0: an elog(ERROR) has none), message and source line of the last error */
 extern int	pgshim_sqlstate;
 extern char pgshim_errmsg[512];
+extern char pgshim_errhint[512];
 extern char pgshim_errloc[128];
 /* What GetDatabaseEncoding() answers (PG_UTF8) */
 extern int	pgshim_encoding;

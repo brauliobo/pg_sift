@@ -209,7 +209,7 @@ installcheck-bm25/filter/pushdown_gate installcheck-bm25/filter/pushdown_prepare
 installcheck-bm25/include/filter installcheck-bm25/include/store installcheck-bm25/include/zone
 installcheck-bm25/index/build_basic installcheck-bm25/index/build_postings installcheck-bm25/index/build_thresholds
 installcheck-bm25/index/parts installcheck-bm25/insert_backpressure installcheck-bm25/kernels/filter
-installcheck-bm25/kernels/simd installcheck-bm25/lang_chain installcheck-bm25/lang_config installcheck-bm25/lang_memo
+installcheck-bm25/lang_chain installcheck-bm25/lang_config installcheck-bm25/lang_memo
 installcheck-bm25/lazy_tail_maxscore installcheck-bm25/list_slice_seek installcheck-bm25/live_stats
 installcheck-bm25/merge/fanin installcheck-bm25/merge/heal installcheck-bm25/merge/parts
 installcheck-bm25/merge/ranges installcheck-bm25/merge/slope installcheck-bm25/multicol

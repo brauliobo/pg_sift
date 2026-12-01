@@ -1,2 +1,15 @@
 # The header-only structures of core/ (core/u64set.h): no source of src/ is linked.
 TESTS += core/u64set
+
+TESTS += col/batch_bits col/heapfree/stamp_words
+AUTOSTUB += col/heapfree/stamp_words
+LIB_col/heapfree/stamp_words = col/f1/xstamp.c
+TESTS += core/radix_sort core/range
+LIB_core/range = core/range.c
+TESTS += table/f1/page_rec
+LIB_table/f1/page_rec = table/f1/page_rec.c
+TESTS += core/tidbridge
+AUTOSTUB += core/tidbridge
+LIB_core/tidbridge = core/tidbridge.c core/filter.c
+TESTS += core/spool
+LIB_core/spool = core/spool.c

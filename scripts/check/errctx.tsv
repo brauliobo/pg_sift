@@ -18,6 +18,7 @@ src/col/types.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/mai
 src/col/f1/unit.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
 src/core/span.c	src/col/f1/amscan/amscan.c src/bm25/amscan.c
 src/table/f1/wbuf.c	src/table/f1/analyze.c src/table/f1/fetch.c src/table/f1/scan.c
+src/table/f1/page_rec.c	src/table/f1/analyze.c src/table/f1/fetch.c src/table/f1/scan.c
 src/col/granule/granule.c	src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/granule/dec.c	src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/granule/point_decode.c	src/col/f2/scan/fetch.c src/col/f2/write.c

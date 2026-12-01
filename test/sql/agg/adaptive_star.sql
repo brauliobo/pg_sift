@@ -9,10 +9,6 @@ SET max_parallel_workers_per_gather = 8;
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------
 -- the order of the conjuncts
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------
--- the cheap and selective conjunct leads its group, no conjunct is ever behind one of a higher group of errors, two near ranks keep their places, a drift is followed,
--- a conjunct that was last is run first now and then to be measured again, and a scan whose granules are all empty reads the rows it keeps and not whole chunks
-SELECT * FROM sift._test_apipe();
-
 CREATE TABLE ap AS SELECT g AS id, CASE WHEN g % 50 = 0 THEN 1 ELSE 2 + g % 5 END::int8 AS a, CASE WHEN g % 50 <> 0 THEN 0 WHEN g % 100 = 0 THEN 1 + g % 9 ELSE 300 END::int8 AS b FROM generate_series(1, 4000) AS g;
 -- b is zero for the rows that a = 1 rejects, and the division passes half of the rows that a = 1 keeps: the measures make it the better rank, and the group of errors keeps it last
 SELECT r.matched = (SELECT count(*) FROM ap WHERE a = 1 AND 1000 / b > 5) AS same_as_server, r.reorders >= 0 AS ran, NOT r.division_first AS division_not_first
@@ -21,20 +17,6 @@ FROM (SELECT array_agg(a ORDER BY id) AS a, array_agg(b ORDER BY id) AS b FROM a
 \set VERBOSITY terse
 SELECT r.matched FROM (SELECT array_agg(a ORDER BY id) AS a, array_agg(b ORDER BY id) AS b FROM ap) AS t, LATERAL sift._test_apipe_filter(a, b, false) AS r;
 \set VERBOSITY default
-
--- ---------------------------------------------------------------------------------------------------------------------------------------------------
--- the circuit breaker of the join filter
--- ---------------------------------------------------------------------------------------------------------------------------------------------------
--- 90% of the rows match: the probe stops after the 8 batches of the warmup and looks at one granule in 64 (<= 3% of the rows probed), the zone test is not stopped, no match is lost
-SELECT r.rows_probed <= 32768 AS probed_the_warmup, r.rows_probed * 100 / r.rows_total AS probed_pct, r.auto_disables, r.auto_reenables, r.disabled_at_end, r.level2_prunes, r.missed
-FROM sift._test_sip_adapt(100, 100, 90, 90) AS r;
--- 5% match: the probe is never stopped
-SELECT r.rows_probed = r.rows_total AS all_probed, r.auto_disables, r.disabled_at_end, r.missed FROM sift._test_sip_adapt(100, 100, 5, 5) AS r;
--- the first 16 granules match 95%, the 200 after 2%: stopped, then started again by the granule it looks at, and the rows that miss are rejected from then on
-SELECT r.auto_disables, r.auto_reenables >= 1 AS reenabled, r.disabled_at_end, r.reject_after_reenable_pct >= 85 AS rejects_after, r.missed
-FROM sift._test_sip_adapt(216, 16, 95, 2) AS r;
--- a stream that stays above the rate keeps the probe stopped after each look
-SELECT r.auto_disables, r.auto_reenables, r.disabled_at_end, r.rows_probed * 100 / r.rows_total < 10 AS few_probed FROM sift._test_sip_adapt(300, 300, 80, 80) AS r;
 
 -- the guided queue cut into lanes: the leader and 8 workers (more participants than the 8 lanes) take every granule once, and the ends of the lists are one granule
 SELECT w AS workers, p AS parts, r.launched = w AS launched_all, r.total, r.wrong AS granules_not_once, r.bad_claims, r.tail_run

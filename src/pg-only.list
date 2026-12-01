@@ -3,6 +3,7 @@
 # A line is a file, or a folder (ends with /) with every file below it. A portable file that calls into a file of this list gets the callee in the portable core or a function in sqlite/host
 # (check-portable.sh links the SQLite build without undefined symbols).
 agg/adaptive_test.c
+agg/adaptive_cases.h
 agg/agg.h
 agg/sweep.c
 agg/sweep.h
@@ -48,6 +49,7 @@ agg/refuse.h
 agg/sip.c
 agg/sip.h
 agg/sip_test.c
+agg/sip_cases.h
 agg/stats.c
 agg/stats.h
 agg/stream_exec.c
@@ -177,6 +179,7 @@ agg/vexpr/cal.h
 agg/vexpr/compile.c
 agg/vexpr/kern.c
 agg/vexpr/test.c
+agg/vexpr/test_parse.h
 agg/vk/vk.h
 agg/vk/
 agg/vk/min.h
@@ -210,7 +213,6 @@ bm25/facet/rls.c
 bm25/facet/rls.h
 bm25/funcs.c
 bm25/hitspill.c
-bm25/kernels/test.c
 bm25/maint.c
 bm25/merge/ranges.c
 bm25/planner/planner.c
@@ -245,7 +247,6 @@ col/am/
 col/api/journal.h
 col/api/rel.h
 col/codec/gen.h
-col/codec/test.c
 col/dictcache.c
 col/dictshm/dictshm.c
 col/dictshm/dictshm.h
@@ -655,11 +656,9 @@ col/f1/am.c
 col/f1/am.h
 col/f1/amscan/
 col/f1/batch/dead.c
-col/f1/batch/test.c
 col/f1/build.h
 col/f1/build/
 col/f1/build_par.c
-col/f1/chunk_test.c
 col/f1/cluster.c
 col/f1/colspool.c
 col/f1/colspool.h
@@ -672,9 +671,6 @@ col/f1/conn/journal_ops.c
 col/f1/conn/keys.c
 col/f1/conn/probe.c
 col/f1/delta.c
-col/f1/enc/test.c
-col/f1/enc/test_int.h
-col/f1/gen_test.c
 col/f1/kern/test.c
 col/f1/keycols/
 col/f1/maint/
@@ -716,7 +712,6 @@ col/f1/src_wide.c
 col/f1/src_wide.h
 col/f1/src_zone.c
 col/f1/src_zone.h
-col/f1/schema_test.c
 col/f1/supersede.c
 col/f1/test/
 col/f1/tomblog.c
@@ -725,7 +720,6 @@ col/f1/track/drop.c
 col/f1/track/dv.c
 col/f1/track/made.c
 col/f1/track/rows.c
-col/f1/unit_test.c
 col/f1/ops.c
 col/f1/reader.c
 col/f1/reader.h
@@ -795,7 +789,6 @@ core/catalog.h
 core/catname.h
 core/check.c
 core/check.h
-core/cmp_test.c
 core/compat.h
 core/crash_point.h
 core/crash_point_test.c
@@ -947,7 +940,6 @@ core/quarantine/plan.c
 core/quarantine/set.c
 core/quarantine/set.h
 core/quarantine/sql.c
-core/range_test.c
 core/reader.c
 core/reads.c
 core/reads.h
@@ -993,12 +985,12 @@ core/f1/store/int.h
 core/store/ops.c
 core/store/ops.h
 core/store/ops_test.c
+core/spool_cases.h
 core/store/table_qual.c
 core/store/table_qual.h
 core/f1/store/test.c
 core/f1/store/test_am.c
 core/f1/store/test_int.h
-core/tidbridge_test.c
 core/u64set.h
 core/f1/tomb/tomb.c
 core/f1/tomb/tomb.h

@@ -1,6 +1,5 @@
 /*
- * core/maint/pacer_test.c - test-only SQL functions of core/maint/pacer.h, compiled only with SIFT_TESTING and registered by the pg_sift_test extension: sift._test_pacer_decide runs the law
- * on a load, sift._test_pacer_starve and sift._test_pacer_yield run the priority of the tiers at a time of the caller's choosing, sift._test_pacer_foreground feeds the averages of the foreground,
+ * core/maint/pacer_test.c - test-only SQL functions of core/maint/pacer.h, compiled only with SIFT_TESTING and registered by the pg_sift_test extension: sift._test_pacer_starve and sift._test_pacer_yield run the priority of the tiers at a time of the caller's choosing, sift._test_pacer_foreground feeds the averages of the foreground,
  * sift._test_pacer_snapshot reads what a worker last sampled and sift._test_pacer_reset empties the telemetry. No clock and no sleep: a test names the times.
  */
 #include "postgres.h"
@@ -12,7 +11,6 @@
 
 #include "core/maint/pacer.h"
 
-PG_FUNCTION_INFO_V1(sift_test_pacer_decide);
 PG_FUNCTION_INFO_V1(sift_test_pacer_starve);
 PG_FUNCTION_INFO_V1(sift_test_pacer_yield);
 PG_FUNCTION_INFO_V1(sift_test_pacer_foreground);
@@ -20,20 +18,6 @@ PG_FUNCTION_INFO_V1(sift_test_pacer_reset);
 PG_FUNCTION_INFO_V1(sift_test_pacer_snapshot);
 
 static const char *const mode_names[] = {"FULL", "MODERATE", "THROTTLED", "DEFERRED"};
-
-/* sift._test_pacer_decide(active, slots, ewma_us, base_us, yields, base_delay_ms): "MODE share=pm delays=P0/P1/P2/P3" (-1: the tier does not start) */
-Datum
-sift_test_pacer_decide(PG_FUNCTION_ARGS)
-{
-	SiftPaceLoad load = {.active_oltp = PG_GETARG_INT32(0),.cpu_slots = PG_GETARG_INT32(1),.lat_ewma_us = PG_GETARG_INT64(2),
-		.lat_base_us = PG_GETARG_INT64(3),.lock_yields = PG_GETARG_INT32(4)};
-	int			base = PG_GETARG_INT32(5);
-	SiftPaceDecision d = sift_pacer_decide(&load);
-
-	PG_RETURN_TEXT_P(cstring_to_text(psprintf("%s share=%d delays=%d/%d/%d/%d", mode_names[d.mode], d.share_pm,
-											  sift_pacer_delay_ms(&d, SIFT_TIER_P0, base), sift_pacer_delay_ms(&d, SIFT_TIER_P1, base),
-											  sift_pacer_delay_ms(&d, SIFT_TIER_P2, base), sift_pacer_delay_ms(&d, SIFT_TIER_P3, base))));
-}
 
 /* sift._test_pacer_starve(tier, at_us): a request of tier found no free worker at at_us */
 Datum

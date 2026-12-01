@@ -10,3 +10,30 @@ TESTS += col/codec/chunk col/codec/decoders
 LIB_col/codec/chunk    = core/par/arena.c $(CODEC_SRC)
 FX_col/codec/chunk     = $(CPU)
 LIB_col/codec/decoders = core/par/arena.c col/fsst.c col/compress.c
+
+TESTS += col/codec/basic
+LIB_col/codec/basic = $(CODEC_SRC) core/par/arena.c
+FX_col/codec/basic  = $(CPU)
+TESTS += col/codec/simd
+LIB_col/codec/simd  = $(LIB_col/codec/basic)
+FX_col/codec/simd   = $(CPU)
+
+ENC_SRC = col/f1/enc/enc.c col/f1/chunk.c col/f1/unit.c col/f1/ver.c col/f1/ctest.c col/f1/unit_find.c col/schema.c \
+          $(wildcard $(SRC)/col/f1/batch/*.c $(SRC)/col/f1/dict/*.c)
+ENC_LIB = $(LIB_col/codec/basic) $(patsubst $(SRC)/%,%,$(ENC_SRC))
+ENC_TEST = $(B)/col/codec/enc/gen.o
+
+TESTS += col/codec/enc/roundtrip col/codec/enc/sizes
+AUTOSTUB += col/codec/enc/roundtrip col/codec/enc/sizes
+LIB_col/codec/enc/roundtrip = $(ENC_LIB)
+LIB_col/codec/enc/sizes     = $(ENC_LIB)
+FX_col/codec/enc/roundtrip  = $(CPU) $(ENC_TEST) $(addprefix $(B)/col/codec/enc/,schema.o batch.o chunk.o record.o)
+FX_col/codec/enc/sizes      = $(CPU) $(ENC_TEST)
+TESTS += col/codec/enc/wide
+AUTOSTUB += col/codec/enc/wide
+LIB_col/codec/enc/wide = $(ENC_LIB)
+FX_col/codec/enc/wide  = $(CPU)
+
+TESTS    += col/f1/setsum
+AUTOSTUB += col/f1/setsum
+LIB_col/f1/setsum = col/f1/setsum.c

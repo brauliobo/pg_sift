@@ -4,26 +4,6 @@ CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SELECT sift._test_pacer_reset();
 
--- the regimes, from 8 slots of CPU (max_parallel_workers, at least 2) and the average of the scans against their usual: the sleeps of P0 / P1 / P2 / P3 in ms per 16 pages, -1 for a step that does not start
-SELECT v.load, sift._test_pacer_decide(v.active, v.slots, v.ewma_us, v.base_us, v.yields, v.base_delay) AS decision
-FROM (VALUES
- ('idle',                      0,  8, 1000, 1000, 0,   0),
- ('one backend, an operator floor of 5 ms', 1, 8, 1000, 1000, 0, 5),
- ('one backend on four slots', 1,  4, 1000, 1000, 0,   0),
- ('a quarter of the CPU',      2,  8, 1000, 1000, 0,   0),
- ('half of the CPU',           4,  8, 1000, 1000, 0,   0),
- ('scans twice as slow as usual', 0, 8, 2000, 1000, 0, 0),
- ('scans 2.4 times slower than a base under 1 ms', 0, 8, 2400, 100, 0, 0),
- ('three quarters of the CPU', 6,  8, 1000, 1000, 0,   0),
- ('all of the CPU',            8,  8, 1000, 1000, 0,   0),
- ('twice the CPU',            16,  8, 1000, 1000, 0,   0),
- ('scans three times slower',  0,  8, 3000, 1000, 0,   0),
- ('a step gave way for a lock', 0, 8, 1000, 1000, 1,   0),
- ('an operator floor of 100 ms', 0, 8, 1000, 1000, 0, 100),
- ('an operator floor of 100 ms at half the CPU', 4, 8, 1000, 1000, 0, 100),
- ('one slot of CPU counts as two', 2, 1, 1000, 1000, 0, 0)
-) AS v(load, active, slots, ewma_us, base_us, yields, base_delay);
-
 -- the priority: a request of a tier that found no free worker makes the workers of the tiers after it leave, for as long as sift.maintenance_naptime (2 s), and no worker leaves for a lower tier
 SHOW sift.maintenance_naptime;
 SELECT sift._test_pacer_reset();
