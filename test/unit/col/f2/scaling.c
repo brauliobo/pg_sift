@@ -20,6 +20,7 @@
 #include "col/f2/col_delta/idx.c"
 #include "col/f2/vacuum/vm.c"
 #include "col/f2/part/idx.h"
+#include "col/f2/tail_plan.h"
 
 /* ---- [ON-F2-02] the constants of an IN list in a table ---- */
 
@@ -402,9 +403,23 @@ test_vm_dirty_span(void)
 	sift_vm_dirty_free(&ds);
 }
 
+static void
+test_tail_cut(void)
+{
+	const SiftExtent ext = {.start = 900,.nblocks = 100};
+	const SiftTailSpan span = {.lo = 900,.hi = 1000,.blocks = 100};
+	const SiftTailPart part = {.stream = &ext,.nstream = 1};
+	BlockNumber cut;
+
+	SIFT_CHECK(!sift_tail_pick_cut(&span, &part, 1, 1000, false, 4, 4, 996, &cut));
+	SIFT_CHECK(sift_tail_pick_cut(&span, &part, 1, 1000, false, 60, 4, 940, &cut));
+	SIFT_CHECK(cut == 940 && sift_tail_blocks_from(&ext, 1, cut) == 60);
+}
+
 int
 main(void)
 {
+	test_tail_cut();
 	test_vm_dirty_span();
 	test_pred_set();
 	test_pack_ffd();

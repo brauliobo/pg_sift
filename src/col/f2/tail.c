@@ -469,9 +469,10 @@ static bool
 relocate_pieces(Relation rel, const Tail *t, BlockNumber hw, uint64 free_blocks)
 {
 	BlockNumber cut,
-				from = 0;
+				from = hw - Min(free_blocks, hw);
+	const BlockNumber min_gap = Min(SIFT_TAIL_SHRINK_MIN_BLOCKS, free_blocks);
 
-	while (sift_tail_pick_cut(t->span, t->part, t->n, hw, t->slab_pins, free_blocks, 1, from, &cut))
+	while (sift_tail_pick_cut(t->span, t->part, t->n, hw, t->slab_pins, free_blocks, min_gap, from, &cut))
 	{
 		int			top = top_above(t, cut);
 		PiecesMove	moved = top < 0 ? PIECES_SKIPPED : move_pieces(rel, &t->item[top], &t->part[top], cut, NULL);
@@ -503,15 +504,11 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 		uint64		free_blocks = sift_fsm_reusable_blocks(rel);
 		SiftTailPick pick;
 		bool		moved;
-		bool		whole;
 
-		whole = sift_tail_pick(t.span, t.n, meta.high_water, free_blocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, &pick);
-		if (!whole)
-		{
-			if (left < 0)
-				pieces = relocate_pieces(rel, &t, meta.high_water, free_blocks);
+		if (left < 0 && (pieces = relocate_pieces(rel, &t, meta.high_water, free_blocks)))
 			break;
-		}
+		if (!sift_tail_pick(t.span, t.n, meta.high_water, free_blocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, &pick))
+			break;
 		if (left < 0)
 			left = pick.run;
 		const SiftTailPart *part = &t.part[pick.top];
@@ -521,10 +518,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 			move_pieces(rel, it, part, 0, &pick) == PIECES_MOVED :
 			move_below(rel, store, &t.span[pick.top], it, &pick, horizon, hot_cut);
 		if (!moved)
-		{
-			pieces = relocate_pieces(rel, &t, meta.high_water, free_blocks);
 			break;
-		}
 		changed = true;
 		t.span[pick.top].hi = 0;
 		t.part[pick.top].nstream = 0;

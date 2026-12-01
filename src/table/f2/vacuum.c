@@ -25,6 +25,7 @@
 #include "utils/timestamp.h"
 
 #include "core/compat.h"
+#include "core/maint/maint.h"
 #include "core/maint/pace.h"
 #include "core/f2/progress.h"
 #include "col/f2/del/delvec_delta.h"
@@ -449,13 +450,11 @@ compact_group(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, con
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift table vacuum compaction");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftCompactResult res;
-	Size		freed;
 
 	(void) (join ? sift_partition_join_online : sift_partition_compact_online) (rel, e->part_id, e->key_lo, gens, ngens, &store->spec, PG_INT64_MIN, oldest_fx, &res);
 	MemoryContextSwitchTo(old);
-	freed = MemoryContextMemAllocated(cx, true);
 	MemoryContextDelete(cx);
-	sift_mem_release_os(freed);
+	sift_mem_trim_os();
 	return res.bytes_out;
 }
 
@@ -900,6 +899,12 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	if (aggressive)
 		sift_tbl_rowlock_clear_lockers(rel);
 	cutoffs.OldestMxact = sift_tbl_rowlock_vacuum_mxid(rel, cutoffs.OldestMxact);
+	if (truncate && !sift_maint_standby_streams() && !sift_fsm_scanned_here(rel) &&
+		ConditionalLockRelation(rel, AccessExclusiveLock))
+	{
+		(void) sift_fsm_reclaim_exclusive(rel);
+		UnlockRelation(rel, AccessExclusiveLock);
+	}
 	settle_all(rel, store, &mr, &cutoffs, oldest_fx, target_fx, aggressive, vc.nblocks, elevel);
 	sift_f2_tier_maintain(rel, store, oldest_fx);
 	sift_tbl_vm_vacuum(rel, oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy);

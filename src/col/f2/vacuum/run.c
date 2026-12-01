@@ -505,7 +505,10 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		sift_mem_release_os(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
 		within = written < budget;
 		if (within)
+		{
 			(void) sift_compact_merge_neighbours(rel);
+			relocate_tail(rel, horizon, hot_cut);
+		}
 		else
 			sift_vacuum_say_deferred(info->message_level, written);
 		if (sift_f2_scoped(rel))
@@ -514,10 +517,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			(void) sift_f2_scope_refresh(rel);
 		}
 		if (within)
-		{
 			(void) sift_compact_pack_tails(rel);
-			relocate_tail(rel, horizon, hot_cut);
-		}
 	}
 	sift_horizon_vacuum_read_end(rel);
 	if (here && !sift_vacuum_owes(info, owed_tail, NULL))

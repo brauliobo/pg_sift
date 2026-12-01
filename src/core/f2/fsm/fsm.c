@@ -273,30 +273,6 @@ sift_fsm_pop_class(FsmCtx *c, int cls, SiftFsmExtent *e)
 	return true;
 }
 
-void
-sift_fsm_push_class(FsmCtx *c, int cls, const SiftFsmExtent *ext, int n)
-{
-	while (n > 0)
-	{
-		SiftXlog	x = sift_xlog_start(c->rel);
-		Buffer		rootbuf = sift_fsm_lock_root(c->rel);
-		Page		root = sift_xlog_register(&x, rootbuf, 0);
-		int			take = sift_fsm_push_class_in(c, &x, root, cls, ext, n);
-
-		if (take == 0)
-		{
-			sift_xlog_abort(&x);
-			UnlockReleaseBuffer(rootbuf);
-			sift_fsm_grow_meta(c);
-			continue;
-		}
-		sift_fsm_root_seal(root);
-		sift_xlog_done(&x);
-		ext += take;
-		n -= take;
-	}
-}
-
 /* The block of the lowest free extent of class cls (the head page of its list is popped from its end), false when there is none; the caller holds the root */
 static bool
 peek_lowest(FsmCtx *c, const SiftFsmMetaPageData *m, int cls, BlockNumber *start)
@@ -358,8 +334,8 @@ find_class(FsmCtx *c, int cls)
 	}
 }
 
-static void
-push_free_run(FsmCtx *c, BlockNumber start, uint32 n)
+void
+sift_fsm_push_free_run(FsmCtx *c, BlockNumber start, uint32 n)
 {
 	while (n > 0)
 	{
@@ -399,7 +375,7 @@ carve_free(FsmCtx *c, int cls, uint32 n)
 
 	if (!sift_fsm_pop_class(c, cls, &extent))
 		return InvalidBlockNumber;
-	push_free_run(c, extent.start + n, SIFT_FSM_CLASS_BLOCKS(cls) - n);
+	sift_fsm_push_free_run(c, extent.start + n, SIFT_FSM_CLASS_BLOCKS(cls) - n);
 	return extent.start;
 }
 
@@ -519,7 +495,7 @@ sift_fsm_alloc_below(Relation rel, uint64 npages, BlockNumber max_blk, bool one_
 		if (n == max || !find_below(&c, npages, max_blk, one_run, &take, &from))
 		{
 			for (int i = 0; i < n; i++)
-				push_free_run(&c, out[i].start, out[i].nblocks);
+				sift_fsm_push_free_run(&c, out[i].start, out[i].nblocks);
 			n = 0;
 			break;
 		}
@@ -940,7 +916,7 @@ has_shrink_work(Relation rel, bool upper_bound, bool relocated)
 	{
 		ExtVec		idle = {0};
 
-		sift_fsm_slabs_idle(rel, SLABS(BufferGetPage(root)), m->meta_free_count, hw, &idle);
+		sift_fsm_slabs_idle(rel, SLABS(BufferGetPage(root)), m->meta_free_count, hw, relocated && rel->rd_rel->relkind == RELKIND_INDEX, &idle);
 		for (int i = 0; i < idle.n; i++)
 			free += idle.v[i].nblocks;
 		if (idle.v != NULL)
@@ -983,6 +959,7 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 	sift_fsm_meta_pool_drain(rel);
 	c = sift_fsm_ctx_open(rel);
 	c.exclusive = true;
+	c.trim_inner_slabs = relocated && rel->rd_rel->relkind == RELKIND_INDEX;
 	c.standby_horizon = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
 	(void) sift_fsm_reclaim_locked(&c, &new_hw);
 	sift_fsm_ctx_close(&c);

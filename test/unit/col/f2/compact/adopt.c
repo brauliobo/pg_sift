@@ -113,7 +113,7 @@ delta_of_inputs(void)
 {
 	CompactIn	in = {.d = {.part_gen = 7}};
 	SiftCompactDeletes del = {0};
-	SiftDv	   *now = all_dead(&in.dead);
+	SiftDv	   *now = all_dead(&in.dead.all);
 
 	interrupts = 0;
 	dv_delta(NULL, 1, &in, now, NULL, &del);

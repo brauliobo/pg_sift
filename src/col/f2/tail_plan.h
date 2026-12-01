@@ -11,6 +11,7 @@
 
 /* STOR[STOR-F2-04]: the tail is relocated once 10% of the file trails the holder (was 20%: up to 19.9% of trailing bloat survived every VACUUM) */
 #define SIFT_TAIL_RELOCATE_PCT	10
+#define SIFT_TAIL_PIECES_PCT	(SIFT_TAIL_RELOCATE_PCT / 2)
 
 typedef enum SiftTailKind
 {
@@ -201,7 +202,7 @@ sift_tail_pick_cut(const SiftTailSpan *span, const SiftTailPart *part, int n, Bl
 			}
 	}
 	*cut = c;
-	return c < hw && hw - c >= min_gap;
+	return c < hw && hw - c >= min_gap && (uint64) (hw - c) * 100 >= (uint64) hw * SIFT_TAIL_PIECES_PCT;
 }
 
 #endif							/* SIFT_F2_TAIL_PLAN_H */
