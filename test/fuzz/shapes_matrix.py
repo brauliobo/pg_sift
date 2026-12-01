@@ -45,7 +45,8 @@ BAD = re.compile(r'cache lookup failed|unrecognized|could not find|must be compu
 FACTS = ['none', 'btree', 'partial', 'expr', 'cover', 'scope', 'connect', 'proj', 'bm25', 'inh', 'part', 'tbl', 'tbl_bm25']
 FACT_TABLE = {f: f'ps_events_{f}' for f in FACTS}
 BM25_FACTS = {'bm25', 'tbl_bm25'}
-PAR = ['max_parallel_workers_per_gather=2', 'parallel_setup_cost=0', 'parallel_tuple_cost=0', 'min_parallel_table_scan_size=0',
+# A one-page heap cannot amortize a worker launch on each rescan of a lateral inner path.
+PAR = ['max_parallel_workers_per_gather=2', 'parallel_setup_cost=0', 'parallel_tuple_cost=0', 'min_parallel_table_scan_size=2',
        'min_parallel_index_scan_size=0']
 ENABLES = ['nestloop', 'hashjoin', 'mergejoin', 'indexscan', 'bitmapscan', 'seqscan', 'indexonlyscan', 'sort', 'hashagg', 'material', 'memoize',
            'gathermerge', 'incremental_sort', 'tidscan', 'partitionwise_join', 'partitionwise_aggregate', 'parallel_hash', 'async_append',
