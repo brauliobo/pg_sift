@@ -132,6 +132,17 @@ class Numbers(unittest.TestCase):
         self.assertEqual(gate.write_failures(cn, {'rel': 64000 * 100, 'wal': 64000 * 100}, {'wal': 64000 * 100}, 64000), [])
         self.assertEqual(len(gate.write_failures(cn, {'rel': 64000 * 130, 'wal': 64000 * 200}, {'wal': 64000 * 100}, 64000)), 3)
 
+    def test_build_limits(self):
+        cn = replace(AGG, kind='build', mode='4T', workers=4, baseline=False,
+                     extra=(('temp_per_row', 0), ('wal_per_row', 45), ('bytes_per_row', 45)))
+        ok = {'rel': 64000 * 30, 'wal': 64000 * 30, 'temp_bytes': 0, 'workers_launched': 4}
+        self.assertEqual(gate.write_failures(cn, ok, {}, 64000), [])
+        bad = {'rel': 64000 * 50, 'wal': 64000 * 60, 'temp_bytes': 1024, 'workers_launched': 2}
+        fails = gate.write_failures(cn, bad, {}, 64000)
+        self.assertEqual(len(fails), 4, fails)
+        self.assertIn('temp bytes per row', fails[2])
+        self.assertIn('2 workers launched, 4 expected', fails[3])
+
     def test_gpu_arbitration(self):
         cases = [('not used (build)', False), ('shared worker', True), ("backend's own device", True)]
         for note, want in cases:
@@ -155,14 +166,19 @@ class Settings(unittest.TestCase):
         self.assertLess(with_pmu.index('enable'), with_pmu.index('SELECT 1;\n\\! echo disable'))
         self.assertIn('EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) SELECT 1;', with_pmu)
         self.assertIn('FORMAT JSON, VERBOSE) SELECT 1;', gate.session_script(Path('/w'), 'SET x = 1', '', 'SELECT 1', gate.EXPLAIN_VERBOSE, True))
+        b = gate.session_script(Path('/w'), 'SET x = 1', 'DROP INDEX IF EXISTS i', 'CREATE INDEX i ON t(a)', '', False, build=True)
+        self.assertIn('pg_stat_database', b)
+        self.assertIn('measure.start', b)
+        self.assertIn('measure.stop', b)
+        self.assertIn('/w/temp.txt', b)
 
 
 class Catalog(unittest.TestCase):
     def test_shape(self):
         by_area = {a: [c.id for c in canaries.CANARIES if c.area == a] for a in canaries.AREAS}
-        self.assertEqual({a: len(v) for a, v in by_area.items()}, {'star': 3, 'clickbench': 5, 'coexist': 3, 'jsonb': 4, 'table': 4, 'bm25': 2, 'gpu': 1})
-        self.assertEqual(len(canaries.CANARIES), 22)
-        self.assertEqual(len({c.id for c in canaries.CANARIES}), 22)
+        self.assertEqual({a: len(v) for a, v in by_area.items()}, {'star': 3, 'clickbench': 5, 'coexist': 3, 'jsonb': 7, 'table': 4, 'bm25': 2, 'gpu': 1})
+        self.assertEqual(len(canaries.CANARIES), 25)
+        self.assertEqual(len({c.id for c in canaries.CANARIES}), 25)
         for a in canaries.AREAS:
             self.assertEqual(len([c for c in canaries.CANARIES if c.area == a and c.smoke]), 1, a)
 
@@ -173,7 +189,7 @@ class Catalog(unittest.TestCase):
                 self.assertTrue(c.blocks is not None or c.ratio or c.total or c.extra, 'no limit')
 
     def test_selection(self):
-        self.assertEqual(len(canaries.select()), 22)
+        self.assertEqual(len(canaries.select()), 25)
         self.assertEqual([c.id for c in canaries.select(['bm25'])], ['bm25_topk_common_1t', 'bm25_hybrid_facet_4t'])
         self.assertEqual(len(canaries.select(smoke=True)), 7)
         self.assertEqual([c.id for c in canaries.select(['jsonb'], smoke=True)], ['jsonb_shred_agg_1t'])

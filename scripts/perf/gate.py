@@ -8,6 +8,7 @@ workers launched, the balance of the workers, and instructions:u of the postmast
 Without a usable PMU the instructions are not asserted and everything else is.
 """
 import argparse
+import glob
 import hashlib
 import json
 import math
@@ -18,6 +19,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -193,12 +195,16 @@ def number_failures(cn, sift, base, rows):
 
 def write_failures(cn, sift, base, rows):
     out = []
-    if (cap := canaries.limit(cn, 'bytes_per_row')) and sift['rel'] / rows > cap:
+    if (cap := canaries.limit(cn, 'bytes_per_row')) is not None and sift['rel'] / rows > cap:
         out.append(f'{sift["rel"] / rows:.0f} bytes per row on disk, at most {cap}')
-    if (cap := canaries.limit(cn, 'wal_per_row')) and sift['wal'] / rows > cap:
+    if (cap := canaries.limit(cn, 'wal_per_row')) is not None and sift['wal'] / rows > cap:
         out.append(f'{sift["wal"] / rows:.0f} WAL bytes per row, at most {cap}')
-    if (cap := canaries.limit(cn, 'wal_ratio')) and base['wal'] and sift['wal'] / base['wal'] > cap:
+    if (cap := canaries.limit(cn, 'temp_per_row')) is not None and sift.get('temp_bytes', 0) / rows > cap:
+        out.append(f'{sift.get("temp_bytes", 0) / rows:.1f} temp bytes per row, at most {cap}')
+    if (cap := canaries.limit(cn, 'wal_ratio')) is not None and base.get('wal') and sift['wal'] / base['wal'] > cap:
         out.append(f'WAL {sift["wal"] / base["wal"]:.2f}x of the untracked table, at most {cap}')
+    if cn.kind == 'build' and cn.workers and sift.get('workers_launched', 0) != cn.workers:
+        out.append(f'{sift.get("workers_launched", 0)} workers launched, {cn.workers} expected')
     return out
 
 
@@ -418,37 +424,92 @@ class Perf:
         return parse_perf(self.out.read_text()) if self.out.exists() else None
 
 
-def session_script(home, sets, pre, sql, explain, window):
+class WorkerMonitor(threading.Thread):
+    """Count distinct parallel worker processes launched under the postmaster during the measured window."""
+    def __init__(self, pm, start_flag, stop_flag):
+        super().__init__(daemon=True)
+        self.pm, self.start_flag, self.stop_flag = pm, start_flag, stop_flag
+        self.done = threading.Event()
+        self.pids = set()
+
+    def run(self):
+        while not self.done.is_set() and not self.start_flag.exists():
+            time.sleep(0.002)
+        while not self.done.is_set() and not self.stop_flag.exists():
+            for path in glob.glob(f'/proc/{self.pm}/task/*/children'):
+                try:
+                    kids = Path(path).read_text().split()
+                except OSError:
+                    continue
+                for pid in kids:
+                    if pid in self.pids:
+                        continue
+                    try:
+                        if b'parallel worker' in Path(f'/proc/{pid}/cmdline').read_bytes():
+                            self.pids.add(pid)
+                    except OSError:
+                        pass
+            time.sleep(0.002)
+
+    def stop(self):
+        self.done.set()
+        self.join()
+        return len(self.pids)
+
+
+def session_script(home, sets, pre, sql, explain, window, build=False):
     """explain: the EXPLAIN options of the plan pass ('' for none)."""
     ctl = lambda cmd: f'\\! echo {cmd} > "$GATE_CTL" && read -r ack < "$GATE_ACK"'
     pre, sql = (x.rstrip(';') + ';' if x else '' for x in (pre, sql))
     lines = ['\\set ON_ERROR_STOP on', sets + ';', f'\\o {home}/rows.txt', pre, sql]
     if explain:
         lines += [f'\\o {home}/explain.json', f'EXPLAIN ({explain}) {sql}']
-    lines += ['\\o /dev/null', pre, 'SELECT pg_current_wal_insert_lsn() AS l0 \\gset']
+    lines += ['\\o /dev/null', pre]
+    if build:
+        lines += ['SELECT pg_stat_force_next_flush();', 'SELECT pg_stat_clear_snapshot();',
+                  "SELECT temp_bytes AS tb0 FROM pg_stat_database WHERE datname = current_database() \\gset"]
+    lines += ['SELECT pg_current_wal_insert_lsn() AS l0 \\gset']
+    if build:
+        lines += [f'\\! touch {home}/measure.start']
     lines += [ctl('enable')] if window else []
     lines += [sql] + ([ctl('disable')] if window else [])
-    lines += [f'\\o {home}/wal.txt', "SELECT (pg_current_wal_insert_lsn() - :'l0'::pg_lsn)::bigint;", '\\o']
+    if build:
+        lines += [f'\\! touch {home}/measure.stop']
+    lines += [f'\\o {home}/wal.txt', "SELECT (pg_current_wal_insert_lsn() - :'l0'::pg_lsn)::bigint;"]
+    if build:
+        lines += ['\\o /dev/null', 'SELECT pg_stat_force_next_flush();', 'SELECT pg_stat_clear_snapshot();',
+                  f'\\o {home}/temp.txt', "SELECT (temp_bytes - :'tb0'::bigint)::bigint FROM pg_stat_database WHERE datname = current_database();"]
+    lines += ['\\o']
     return '\n'.join(x for x in lines if x) + '\n'
 
 
-def measure(cl, home, mode, sql, pre='', rel='', sift_on=True, explain=False, extra='', pmu=True, verbose=False):
+def measure(cl, home, mode, sql, pre='', rel='', sift_on=True, explain=False, extra='', pmu=True, verbose=False, build=False):
     """One statement of a fresh session: a warm-up that gives the rows, the plan, then the statement inside the perf window. Returns instr (None without a PMU), wal, rel, rows, explain."""
     for f in home.glob('*.txt'):
         f.unlink()
+    start_flag, stop_flag = home / 'measure.start', home / 'measure.stop'
+    for f in (start_flag, stop_flag):
+        f.unlink(missing_ok=True)
     script = home / 'session.sql'
-    script.write_text(session_script(home, settings(mode, sift_on, extra), pre, sql, EXPLAIN_VERBOSE if verbose else EXPLAIN if explain else '', pmu))
+    script.write_text(session_script(home, settings(mode, sift_on, extra), pre, sql, EXPLAIN_VERBOSE if verbose else EXPLAIN if explain else '', pmu, build=build))
     perf = Perf(home) if pmu else None
+    wmon = WorkerMonitor(cl.pm, start_flag, stop_flag) if build else None
     try:
         env = cl.env
         if perf:
             perf.attach(cl.pm)
             env = {**env, 'GATE_CTL': str(perf.ctl), 'GATE_ACK': str(perf.ack)}
+        if wmon:
+            wmon.start()
         run(['psql', '-X', '-q', '-A', '-t', '-F', '\x1f', '-v', 'ON_ERROR_STOP=1', '-d', DB, '-f', str(script)], env=env)
     finally:
+        workers_launched = wmon.stop() if wmon else 0
         instr = perf.detach() if perf else None
     rows = [line.split('\x1f') for line in (home / 'rows.txt').read_text().splitlines()]
     out = {'instr': instr, 'rows': rows, 'wal': int((home / 'wal.txt').read_text().strip()), 'rel': int(cl.query(f"SELECT pg_relation_size('{rel}')") or 0) if rel else 0}
+    if build:
+        out['temp_bytes'] = int((home / 'temp.txt').read_text().strip())
+        out['workers_launched'] = workers_launched
     if explain:
         out['explain'] = json.loads((home / 'explain.json').read_text())
     return out
@@ -482,7 +543,17 @@ def run_canary(cl, home, tpl, cn, pmu, inject):
     if cn.kind == 'gpu':
         return run_gpu(cl, home, cn, pmu)
     sql, pre = tpl_sql(cn.sql, tpl), tpl_sql(cn.pre, tpl)
-    sift = measure(cl, home, cn.mode, sql, pre, cn.rel, explain=cn.kind == 'read', extra=inject, pmu=pmu, verbose=cn.balance)
+    extra = inject
+    if cn.kind == 'build':
+        parts = [f'SET max_parallel_maintenance_workers = {WORKERS[cn.mode]}']
+        if mwm := canaries.limit(cn, 'mwm'):
+            parts.append(f"SET maintenance_work_mem = '{mwm}'")
+        if inject:
+            parts.append(inject)
+        extra = '; '.join(parts)
+    sift = measure(cl, home, cn.mode, sql, pre, cn.rel, explain=cn.kind == 'read', extra=extra, pmu=pmu, verbose=cn.balance, build=cn.kind == 'build')
+    if cn.kind == 'build' and cn.rel:
+        cl.psql('-c', f'DROP INDEX IF EXISTS {cn.rel}')
     base = measure(cl, home, cn.mode, tpl_sql(cn.native, tpl) if cn.native else sql, tpl_sql(cn.native_pre, tpl) if cn.native_pre else pre, cn.native_rel, sift_on=False, pmu=pmu) if cn.baseline else {}
     fails = plan_failures(cn, sift['explain']) if 'explain' in sift else []
     fails += number_failures(cn, sift, base, canaries.ROWS) + write_failures(cn, sift, base, canaries.ROWS)
@@ -502,6 +573,8 @@ def describe(cn, r):
         parts.append(f'wal={s["wal"]}' + (f' native_wal={b["wal"]}' if b else ''))
     if s.get('rel'):
         parts.append(f'rel={s["rel"]}')
+    if cn.kind == 'build':
+        parts.append(f'temp={s.get("temp_bytes", 0)} workers={s.get("workers_launched", 0)}/{cn.workers}')
     return ' '.join(parts)
 
 
@@ -510,7 +583,7 @@ def parse_args(argv):
     p.add_argument('--area', action='append', default=[], help='one area (repeatable)')
     p.add_argument('--areas', '--groups', default='', help='csv of areas: ' + ', '.join(canaries.AREAS))
     p.add_argument('--smoke', action='store_true', help='one fast canary per subsystem (of the areas given, else of all)')
-    p.add_argument('--all', action='store_true', help='all 22 canaries')
+    p.add_argument('--all', action='store_true', help='all 25 canaries')
     p.add_argument('--no-perf', action='store_true', help='EXPLAIN, buffer, worker and result invariants only')
     p.add_argument('--port', type=int, default=int(os.environ.get('SIFT_PORT', 56100)))
     p.add_argument('--root', default=os.environ.get('SIFT_ROOT') or f'{os.environ.get("SIFT_TMP", "/tmp/sift-arch")}/root', help='the staged install (scripts/pgtest.sh install)')

@@ -47,7 +47,8 @@ extern int	sift_f2_build_ranges(const SiftF2Build *bs, const SiftF2BuildRange **
 extern void sift_f2_build_use_ranges(SiftF2Build *bs, const SiftF2BuildRange *ranges, int n);
 extern void sift_f2_build_refresh_budget(SiftF2Build *bs, int nparticipants, bool is_unique);
 extern void sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, int worker_id, int nparticipants,
-									  dsa_area *dsa, SharedFileSet *fileset, struct SiftF2StageWorkerSlot *slots
+									  dsa_area *dsa, SharedFileSet *fileset, struct SiftF2StageWorkerSlot *slots,
+									  pg_atomic_uint64 *shared_pool_used
 #ifdef SIFT_TESTING
 									  ,struct SiftF2StageStats *stats
 #endif

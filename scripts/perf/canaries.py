@@ -1,4 +1,4 @@
-"""The 22 black-box canaries of the PR gate (scripts/perf/gate.py) over the fixture of scripts/perf/fixture.sql.
+"""The 25 black-box canaries of the PR gate (scripts/perf/gate.py) over the fixture of scripts/perf/fixture.sql.
 
 A canary is SQL and what a user can see of it: the plan family of EXPLAIN, the blocks and the rows it reads, the workers it launches, the instructions it retires
 against the same statement with sift off (the native plan). Nothing here names a C symbol, a storage format or an executor version.
@@ -29,7 +29,7 @@ class Canary:
     sql: str
     plan: tuple = ('agg',)          # one of these families must be in the plan: agg, bm25, idx:<index>, none
     smoke: bool = False
-    kind: str = 'read'              # read | copy | dml | gpu
+    kind: str = 'read'              # read | copy | dml | build | gpu
     pre: str = ''                   # statements run before the measured one, outside the window (TRUNCATE of the table a COPY loads)
     native: str | None = None       # the baseline statement when it is not `sql` with the sift planner switches off
     native_pre: str = ''
@@ -85,6 +85,24 @@ CANARIES = (
     c('jsonb_unnest_agg_1t', 'jsonb', '1T', "SELECT elem->>'kind' AS k, count(*), sum((elem->>'score')::float8) FROM sf_events, LATERAL jsonb_array_elements(doc->'items') AS elem "
       "WHERE doc IS NOT NULL GROUP BY 1 ORDER BY 1", plan=('none',), blocks=4300, ratio=1.30, per_row=11400),
     c('jsonb_null_presence_1t', 'jsonb', '1T', "SELECT count(*) FROM sf_events WHERE doc ? 'flag'", blocks=100, heap_zero=True, ratio=0.15, per_row=180),
+    c('col_build_wide_jsonb_4t', 'jsonb', '4T',
+      "CREATE INDEX sf_build_wide_idx ON sf_events USING sift_col (id, prod_id, reg_id, event_ts, status, amount, qty, doc) "
+      "WITH (key_order = 'reg_id, event_ts', paths = 'doc.channel text, doc.score float8, doc.flag text, doc.items[]{kind astext, score float8}')",
+      plan=('none',), kind='build', pre='DROP INDEX IF EXISTS sf_build_wide_idx; ALTER TABLE sf_events SET (parallel_workers = 4)',
+      rel='sf_build_wide_idx', baseline=False, workers=4, per_row=60000,
+      extra=(('mwm', '16MB'), ('temp_per_row', 0), ('wal_per_row', 45), ('bytes_per_row', 45)), parity=False),
+    c('col_build_cic_wide_jsonb_4t', 'jsonb', '4T',
+      "CREATE INDEX CONCURRENTLY sf_build_cic_idx ON sf_events USING sift_col (id, prod_id, reg_id, event_ts, status, amount, qty, doc) "
+      "WITH (key_order = 'reg_id, event_ts', paths = 'doc.channel text, doc.score float8, doc.flag text, doc.items[]{kind astext, score float8}')",
+      plan=('none',), kind='build', pre='DROP INDEX IF EXISTS sf_build_cic_idx; ALTER TABLE sf_events SET (parallel_workers = 4)',
+      rel='sf_build_cic_idx', baseline=False, workers=4, per_row=60000,
+      extra=(('mwm', '16MB'), ('temp_per_row', 0), ('wal_per_row', 45), ('bytes_per_row', 45)), parity=False),
+    c('col_build_overflow_4t', 'jsonb', '4T',
+      "CREATE INDEX sf_build_ovf_idx ON sf_events USING sift_col (id, prod_id, reg_id, event_ts, day, status, url, user_agent, amount, qty, metric_num, doc) "
+      "WITH (key_order = 'reg_id, event_ts', paths = 'doc.channel text, doc.score float8, doc.flag text, doc.items[]{kind astext, score float8}')",
+      plan=('none',), kind='build', pre='DROP INDEX IF EXISTS sf_build_ovf_idx; ALTER TABLE sf_events SET (parallel_workers = 4)',
+      rel='sf_build_ovf_idx', baseline=False, workers=4, per_row=200000,
+      extra=(('mwm', '1MB'), ('temp_per_row', 300), ('wal_per_row', 55), ('bytes_per_row', 55)), parity=False),
     c('tbl_bulk_copy_64k', 'table', '1T', "COPY tbl_copy_stage FROM '{copy_tsv}'", plan=('none',), smoke=True, kind='copy', pre='TRUNCATE tbl_copy_stage', rel='tbl_copy_stage',
       native="COPY tbl_copy_heap FROM '{copy_tsv}'", native_pre='TRUNCATE tbl_copy_heap', native_rel='tbl_copy_heap', ratio=2.05, per_row=69300,
       extra=(('bytes_per_row', 25), ('wal_per_row', 25)), parity=False),

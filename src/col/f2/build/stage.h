@@ -75,7 +75,8 @@ extern void sift_f2_stage_encode_slice(const SiftRowBuf *rb, int lo, int hi, con
 /* Serial and parallel lifecycle. */
 extern SiftF2Stage *sift_f2_stage_begin(const SiftF2Rel *f, const SiftF2BuildRange *splits, int nparts,
 										Size budget, bool parallel, int worker_id, int nparticipants,
-										dsa_area *dsa, SharedFileSet *fileset, SiftF2StageWorkerSlot *slots
+										dsa_area *dsa, SharedFileSet *fileset, SiftF2StageWorkerSlot *slots,
+										pg_atomic_uint64 *shared_pool_used
 #ifdef SIFT_TESTING
 										,SiftF2StageStats *stats
 #endif
