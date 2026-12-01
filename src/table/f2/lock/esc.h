@@ -63,35 +63,32 @@ typedef struct pg_attribute_aligned(64) SiftPartEscEntry
 
 StaticAssertDecl(sizeof(SiftPartEscEntry) == 64, "SiftPartEscEntry must occupy one cache line");
 
-typedef struct SiftEscStripe
-{
-	SiftPartEscEntry entries[SIFT_ESC_BUCKETS];
-} SiftEscStripe;
-
 /* The lock of a stripe of the directory, the entries in use and the coarse locks held or asked for of the keys that hash to it, in one cache line */
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftEscStripeHdr
 {
 	LWLock		lock;
 	pg_atomic_uint32 coarse_active;
-	uint16		n;
+	uint32		n;
 } SiftEscStripeHdr;
 
 StaticAssertDecl(sizeof(SiftEscStripeHdr) == PG_CACHE_LINE_SIZE, "the header of a stripe of the directory is one cache line");
 
-/* The one named segment of the table: both tiers and their locks, 2.1 MiB, and the slots of the fast intentions of every process after it (fast_intent.c) */
+/* The one named segment of the table: both tiers and their locks, and after it the fast intentions and the dynamically sized coarse directory stripes */
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftFastCounts
 {
 	pg_atomic_uint32 active[SIFT_ESC_STRIPES];
 } SiftFastCounts;
 
-typedef struct SiftRowLockShmLayout
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftRowLockShmLayout
 {
 	SiftRowLockTable rows;
-	SiftEscStripe esc_stripes[SIFT_ESC_STRIPES];
 	SiftEscStripeHdr esc[SIFT_ESC_STRIPES];
 	SiftFastCounts fast[SIFT_FAST_SHARDS];
 	pg_atomic_uint32 prepared_epoch;	/* the PREPAREs of transactions that held row locks: a backend that found no prepared one asks again when it moved */
+	uint32		esc_buckets;
 } SiftRowLockShmLayout;
+
+StaticAssertDecl(sizeof(SiftRowLockShmLayout) % PG_CACHE_LINE_SIZE == 0, "SiftRowLockShmLayout must end on a cache line");
 
 /*
  * What a row lock of the mode takes of the relation and partition locks, in two page locks: the row block holds the intention and coarse modes that arbitrate Share, NoKeyExclusive and
@@ -241,6 +238,13 @@ extern void sift_esc_dir_reap(SiftRowLockShmLayout *s, uint32 si);
 extern void sift_fast_intent_release_all(SiftRowLockShmLayout *s);
 extern Size sift_fast_intent_bytes(void);
 extern void sift_fast_intent_init(SiftRowLockShmLayout *s);
+extern void sift_esc_init(void);
+extern uint32 sift_esc_buckets(const SiftRowLockShmLayout *s);
+extern uint32 sift_esc_dir_cap(const SiftRowLockShmLayout *s);
+extern SiftPartEscEntry *sift_esc_entries(SiftRowLockShmLayout *s, uint32 si);
+#ifdef SIFT_TESTING
+extern int	sift_test_esc_buckets;
+#endif
 
 /* A coarse lock of the key is held or asked for by this transaction: row lockers of other transactions take the page lock until it ends */
 extern void sift_esc_coarse_enter(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id);

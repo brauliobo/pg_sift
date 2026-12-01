@@ -112,9 +112,11 @@ space_f2(const SiftApiRel *r, SiftApiSpace *s)
 	s->shrink_blocked_by = sift_api_shrink_blocked_by(sift_f2_shrink_block(meta.shrink_blocked, st.quarantine_blocks));
 	if (r->am == SIFT_API_TABLE)
 	{
+		uint64		used = Min(meta.next_vblock, sift_lease_vblock_cursor(&r->rel->rd_locator));
+
 		s->has_vblocks = true;
 		/* the blocks the lease slot of the file handed out, not the chunk Block 0 gave the slot */
-		s->vblocks_left = (int64) MaxBlockNumber - (int64) Min(meta.next_vblock, sift_lease_vblock_cursor(&r->rel->rd_locator));
+		s->vblocks_left = (int64) MaxBlockNumber - (int64) Min(used, (uint64) MaxBlockNumber);
 	}
 	sift_inspect_set_busy(s, maintenance_busy(r->rel, false));
 }

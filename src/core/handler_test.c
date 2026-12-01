@@ -22,6 +22,7 @@
 #include "core/visibility/visibility.h"
 #include "core/parbuild.h"
 #include "col/am.h"
+#include "table/f2/lock/esc.h"
 #include "table/f2/tbl.h"
 #include "table/f1/table.h"
 
@@ -241,6 +242,9 @@ sift_handler_test_gucs(void)
 	DefineCustomIntVariable("sift.test_build_peak",
 							"Testing: kB of memory the CREATE INDEX of this session allocated at most (set 0 before).",
 							NULL, &sift_test_build_peak, 0, 0, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE | GUC_UNIT_KB, NULL, NULL, NULL);
+	DefineCustomIntVariable("sift.test_esc_buckets",
+							"Testing: coarse row-lock directory entries per stripe before heavyweight fallback (0 = dynamic size).",
+							NULL, &sift_test_esc_buckets, 0, 0, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
 }
 
 PG_FUNCTION_INFO_V1(sift_test_index_format);

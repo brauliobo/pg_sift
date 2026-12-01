@@ -28,11 +28,12 @@
 
 /* ---- the table in shared memory ---- */
 
-/* MEM[MEM-SHM-05]: DSM row lock table sift_rowlock (2169088 B packed; 256x64x128 B ABI entries, one cache line of header and a grow lock for each stripe, and 2112 B of fast intention slots and their used mask for each process of the server) */
+/* MEM[MEM-SHM-05]: DSM row lock table sift_rowlock (256x64x128 B ABI entries, dynamic coarse directory scaled to MaxBackends + max_prepared_xacts, fast intention slots per process) */
 static Size
 table_bytes(void)
 {
-	return sizeof(SiftRowLockShmLayout) + sift_fast_intent_bytes() + PG_CACHE_LINE_SIZE;
+	return sizeof(SiftRowLockShmLayout) + sift_fast_intent_bytes() +
+		(Size) SIFT_ESC_STRIPES * sift_esc_buckets(NULL) * sizeof(SiftPartEscEntry) + PG_CACHE_LINE_SIZE;
 }
 
 SIFT_BACKEND_LOCAL SiftRowLockShmLayout *shm = NULL;
@@ -47,6 +48,7 @@ shm_init(SIFT_DSM_INIT_ARGS)
 	int			escs = sift_tranche_new(SIFT_ESC_TRANCHE);
 
 	memset(s, 0, table_bytes() - PG_CACHE_LINE_SIZE);
+	s->esc_buckets = sift_esc_buckets(NULL);
 	sift_rowlock_table_init(&s->rows, rows);
 	for (int i = 0; i < SIFT_ESC_STRIPES; i++)
 	{
@@ -124,31 +126,33 @@ static bool
 dir_apply(DirOp op, const DirArg *a)
 {
 	uint32		si = sift_esc_stripe_of(a->loc, a->part_id);
-	SiftEscStripe *s;
-	uint16	   *n;
+	SiftPartEscEntry *entries;
+	uint32	   *n,
+				cap;
 	SiftPartEscEntry *e = NULL;
 	bool		ok = true;
 
 	if (shm == NULL)
 		return false;
-	s = &shm->esc_stripes[si];
+	entries = sift_esc_entries(shm, si);
 	n = &shm->esc[si].n;
-	if (op == DIR_PUBLISH && *n == SIFT_ESC_BUCKETS)
+	cap = sift_esc_dir_cap(shm);
+	if (op == DIR_PUBLISH && *n >= cap)
 		sift_esc_dir_reap(shm, si);
 	LWLockAcquire(&shm->esc[si].lock, LW_EXCLUSIVE);
-	for (int i = 0; i < *n && e == NULL; i++)
-		if (dir_match(&s->entries[i], a->loc, a->part_id, a->top))
-			e = &s->entries[i];
+	for (uint32 i = 0; i < *n && e == NULL; i++)
+		if (dir_match(&entries[i], a->loc, a->part_id, a->top))
+			e = &entries[i];
 	if (op == DIR_PUBLISH && e == NULL)
 	{
-		ok = *n < SIFT_ESC_BUCKETS;
-		e = ok ? &s->entries[(*n)++] : NULL;
+		ok = *n < cap;
+		e = ok ? &entries[(*n)++] : NULL;
 		if (ok)
 			*e = (SiftPartEscEntry) {.locator = *a->loc,.part_id = a->part_id,.top_xid = a->top,.flags = SIFT_ESC_FLAG_ACTIVE};
 	}
 	ok = ok && e != NULL;
 	if (ok && op == DIR_REMOVE)
-		*e = s->entries[--*n];
+		*e = entries[--*n];
 	else if (ok)
 	{
 		e->mode = op == DIR_MODE || op == DIR_PUBLISH ? a->mode : e->mode;
@@ -196,13 +200,13 @@ sift_esc_drop_rel(const RelFileLocator *loc)
 		return;
 	for (int si = 0; si < SIFT_ESC_STRIPES; si++)
 	{
-		SiftEscStripe *s = &shm->esc_stripes[si];
-		uint16	   *n = &shm->esc[si].n;
+		SiftPartEscEntry *entries = sift_esc_entries(shm, si);
+		uint32	   *n = &shm->esc[si].n;
 
 		LWLockAcquire(&shm->esc[si].lock, LW_EXCLUSIVE);
-		for (int i = 0; i < *n;)
-			if (RelFileLocatorEquals(s->entries[i].locator, *loc))
-				s->entries[i] = s->entries[--*n];
+		for (uint32 i = 0; i < *n;)
+			if (RelFileLocatorEquals(entries[i].locator, *loc))
+				entries[i] = entries[--*n];
 			else
 				i++;
 		LWLockRelease(&shm->esc[si].lock);
@@ -829,9 +833,8 @@ publish(SiftLocalLock *t)
 	DirArg		a = dir_arg(t);
 
 	a.cur = GetCurrentTransactionId();
+	/* If the directory stripe is full, take_coarse already holds PG heavyweight LOCKTAG_PAGE locks and coarse_active > 0. */
 	t->published = dir_apply(DIR_PUBLISH, &a);
-	if (shm != NULL && !t->published)
-		ereport(ERROR, (errcode(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED), errmsg("sift: too many concurrent coarse row locks in one stripe")));
 }
 
 TM_Result
