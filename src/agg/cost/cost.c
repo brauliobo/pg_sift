@@ -117,6 +117,39 @@ sift_agg_distinct_sort_cost(PlannerInfo *root, double group_rows)
 	return cost;
 }
 
+double
+sift_agg_range_prune(Oid indexoid, const List *quals)
+{
+	const SiftStoreOps *ops = quals != NIL ? sift_store_ops_for_oid(indexoid, false) : NULL;
+
+	return ops != NULL && ops->range_prune != NULL ? ops->range_prune(indexoid, quals) : 1.0;
+}
+
+static bool
+cheap_native_lookup(const RelOptInfo *rel, bool is_table)
+{
+	const Path *path = rel->cheapest_total_path;
+
+	while (path != NULL && IsA(path, ProjectionPath))
+		path = ((const ProjectionPath *) path)->subpath;
+	if (path != NULL && IsA(path, BitmapHeapPath))
+		return is_table || rel->allvisfrac >= 1.0;
+	return path != NULL && IsA(path, IndexPath) && !sift_store_ops_may_own(((const IndexPath *) path)->indexinfo->relam, false) &&
+		(is_table || path->pathtype != T_IndexOnlyScan || rel->allvisfrac >= 1.0);
+}
+
+Cost
+sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, Oid relid, bool is_table)
+{
+	const bool	direct = root->query_level == 1 && root->glob->boundParams == NULL &&
+		bms_membership(root->all_baserels) == BMS_SINGLETON && spec->nparts == 0 &&
+		!root->parse->hasSubLinks && root->init_plans == NIL && spec->marker == NULL && spec->ext == NULL &&
+		!agg_node_has_param((const Node *) spec->indexqual) && !agg_node_has_param((const Node *) spec->vqual) && !cheap_native_lookup(rel, is_table);
+	const SiftStoreOps *ops = direct ? sift_store_ops_for_oid(relid, is_table) : NULL;
+
+	return (ops != NULL && ops->cached_open != NULL && ops->cached_open(relid) ? SIFT_CACHED_OPEN_OPS : SIFT_OPEN_OPS) * cpu_operator_cost;
+}
+
 void
 sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total)
 {
@@ -134,6 +167,6 @@ sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total)
 		.f_cold = sift_agg_cold_share(in->pages),
 	};
 
-	sift_agg_estimate_cost(&costs, Min(Max(in->rows, 1.0) / decoded, 1.0), false, false, (SIFT_OPEN_OPS + rows_kept * SIFT_TABLE_VET_OPS) * cpu_operator_cost, 0,
+	sift_agg_estimate_cost(&costs, Min(Max(in->rows, 1.0) / decoded, 1.0), false, false, in->open + rows_kept * SIFT_TABLE_VET_OPS * cpu_operator_cost, 0,
 						   startup, total);
 }

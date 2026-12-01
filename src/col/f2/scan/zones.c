@@ -6,6 +6,7 @@
 
 #include "col/f2/scan/int.h"
 #include "col/f2/store/scan.h"
+#include "col/granule/part/range_zone.h"
 
 void
 sift_f2_scan_set_zones(IndexScanDesc scan, const SiftColPrune *zones, int nzones)
@@ -16,16 +17,51 @@ sift_f2_scan_set_zones(IndexScanDesc scan, const SiftColPrune *zones, int nzones
 	s->nzones = nzones;
 }
 
+static bool
+table_range_admits(Relation rel, SiftF2PartPin *pin, const SiftColPrune *z, uint32 g, uint32 nrows, const int16 *phys)
+{
+	const int	head = z->range_head - 1;
+	const int	leaf = phys != NULL ? phys[head] : head;
+	const SiftRangeZone *range = leaf >= 0 ? sift_f2_pin_range_zone(rel, pin, g, leaf, z->range_type) : NULL;
+	const SiftColDef d = {.store = SIFT_COLS_INT,.parent = -1};
+
+	if (range == NULL)
+		return true;
+	if (range->nvalues == 0)
+		return false;
+	for (int k = 0; k < z->npreds; k++)
+	{
+		const int	b = z->preds[k].col - z->range_head;
+		const SiftZone zone = {.min = range->min[b],.max = range->max[b],.nnull = nrows - range->nvalues};
+
+		if (sift_f2_zone_verdict(&d, &z->preds[k], &zone, nrows, false, NULL) == Z_NONE)
+			return false;
+	}
+	return true;
+}
+
 bool
 sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, SiftF2PartPin *pin, const SiftColPrune *z, uint32 g, uint32 nrows, const SiftVariantExcSummary *exc, int nexc,
 					const int16 *phys)
 {
+	if (z->range_head > 0)
+		return table_range_admits(rel, pin, z, g, nrows, phys);
 	for (int k = 0; k < z->npreds; k++)
 	{
 		const SiftColPred *p = &z->preds[k];
 		const int	leaf = phys != NULL ? phys[p->col] : p->col;
 		const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(rel, pin, leaf) : NULL;
 
+		const SiftColDef *def = &schema->cols[p->col];
+
+		if (zones != NULL && sift_col_def_range_lane(def) && zones[g].nnull > 0)
+		{
+			const int	head = phys != NULL ? phys[p->col - def->lane] : leaf - def->lane;
+			const SiftZone *heads = head >= 0 ? sift_f2_pin_zones(rel, pin, head) : NULL;
+
+			if (heads == NULL || zones[g].nnull > heads[g].nnull)
+				continue;
+		}
 		if (zones != NULL && sift_f2_zone_verdict(&schema->cols[p->col], p, &zones[g], nrows, sift_f2_exc_has(exc, nexc, g, leaf), NULL) == Z_NONE)
 			return false;
 	}
@@ -38,8 +74,11 @@ sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, SiftF2Part
 static void
 tree_leaves(const SiftColPrune *z, bool *leaves)
 {
-	for (int k = 0; k < z->npreds; k++)
-		leaves[z->preds[k].col] = true;
+	if (z->range_head > 0)
+		leaves[z->range_head - 1] = true;
+	else
+		for (int k = 0; k < z->npreds; k++)
+			leaves[z->preds[k].col] = true;
 	for (int i = 0; i < z->nkids; i++)
 		tree_leaves(&z->kids[i], leaves);
 }

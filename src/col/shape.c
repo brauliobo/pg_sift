@@ -96,11 +96,10 @@ element_key(Oid sub, Datum d)
 
 /* the positions of a range's first and last element; false when a bound does not fit. A column of ranges asks for each of its values: the entry of the last range type is kept (an entry of the type cache is never freed) */
 static bool
-range_span(Datum d, int64 *first, int64 *last)
+range_span(const RangeType *r, int64 *first, int64 *last)
 {
 	static Oid	tc_type = InvalidOid;
 	static TypeCacheEntry *tc;
-	RangeType  *r = DatumGetRangeTypeP(d);
 	RangeBound	lo,
 				hi;
 	bool		empty;
@@ -134,6 +133,12 @@ range_span(Datum d, int64 *first, int64 *last)
 		*last = 2 * v - !hi.inclusive;
 	}
 	return true;
+}
+
+bool
+sift_col_range_span(Datum d, int64 *first, int64 *last)
+{
+	return range_span(DatumGetRangeTypeP(d), first, last);
 }
 
 /* the bits of an address the prefix tree of a family holds */
@@ -179,7 +184,7 @@ sift_col_shape_values(const SiftColDef *def, Datum d, SiftColValue *v)
 {
 	if (sift_col_def_shape(def) == SIFT_COL_SHAPE_RANGE)
 	{
-		if (range_span(d, &v[1].v.i, &v[2].v.i))
+		if (range_span(DatumGetRangeTypeP(d), &v[1].v.i, &v[2].v.i))
 			return;
 		v[1].isnull = v[1].overflow = v[2].isnull = v[2].overflow = true;
 	}
@@ -247,7 +252,7 @@ range_test(SiftColShape *sh, int col, int op, int64 lc, int64 uc)
 			add(sh, 0, s, SIFT_COLOP_LE, uc);
 			add(sh, 0, e, SIFT_COLOP_GE, lc);
 			if (uc == PG_INT64_MAX && lc == PG_INT64_MIN)
-				add(sh, 0, s, SIFT_COLOP_LT, SPAN_NONE);	/* the empty range overlaps nothing */
+				add(sh, 0, e, SIFT_COLOP_GT, SPAN_NEVER);	/* the empty range overlaps nothing */
 			break;
 		case SIFT_COLW_R_BEFORE:
 			add(sh, 0, e, SIFT_COLOP_GT, SPAN_NEVER);
@@ -497,12 +502,15 @@ sift_col_shape_test(const SiftColDef *def, Oid typid, int op, Datum operand, Mem
 		int64		v = element_key(tc->rngelemtype->type_id, operand);
 
 		fits = v > -SPAN_FIT && v < SPAN_FIT;
-		first = last = 2 * v;
+		if (fits)
+			first = last = 2 * v;
 	}
 	else
 	{
-		fits = range_span(operand, &first, &last);
-		empty = first == SPAN_NONE;
+		const RangeType *r = DatumGetRangeTypeP(operand);
+
+		fits = range_span(r, &first, &last);
+		empty = RangeIsEmpty(r);
 	}
 	if (!fits)
 		sh->decide_all = true;

@@ -237,6 +237,7 @@ extern uint32 sift_f2_agg_eval_rows(F2Eval *e, const F2AggGran *g, const uint64 
 extern bool sift_f2_agg_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst);
 
 /* The statistics of the index or the sift_table folded when its parts were written, cached with the plan snapshot of the relation; NULL when it has none (col/f2/agg/card.c) */
+extern double sift_f2_agg_range_prune(Oid indexoid, const List *quals);
 extern const SiftCardStatsView *sift_f2_agg_card_view(Oid relid, bool is_table);
 
 /*

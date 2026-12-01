@@ -123,7 +123,9 @@ sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, int *n, SiftAggSc
 	SiftColPrune *zones = palloc(SIFT_AGG_MAX_SETS * sizeof(SiftColPrune));
 	const bool	table = host->rd_rel->relkind != RELKIND_INDEX;
 	const SiftColRel *cr = table ? NULL : sift_col_rel_private(host, CurrentMemoryContext);
-	const int  *first = table ? sift_f2_store_open(host)->att_first : cr->first;
+	const SiftF2Store *store = table ? sift_f2_store_open(host) : NULL;
+	const SiftColSchema *schema = table ? store->schema : cr->schema;
+	const int  *first = table ? store->att_first : cr->first;
 	SiftAggInput in;
 
 	if (table)
@@ -137,7 +139,7 @@ sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, int *n, SiftAggSc
 		SiftColPrune *kids;
 		bool		ok;
 
-		if (*n < SIFT_AGG_MAX_SETS && !table && net_test(host, cr, &in, clause, &zones[*n]))
+		if (*n < SIFT_AGG_MAX_SETS && (sift_f2_agg_range_test(&in, schema, first, clause, &zones[*n]) || (!table && net_test(host, cr, &in, clause, &zones[*n]))))
 		{
 			(*n)++;
 			continue;

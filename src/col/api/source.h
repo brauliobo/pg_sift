@@ -277,6 +277,8 @@ typedef struct SiftColPrune
 	bool		any;
 	int			nkids;
 	const struct SiftColPrune *kids;
+	int			range_head;		/* 1 + leaf of a table range, or 0 for ordinary leaf predicates */
+	Oid			range_type;
 } SiftColPrune;
 
 /*
@@ -468,6 +470,7 @@ extern SiftColSel *sift_colw_sel_copy(const SiftColUnit *unit, const SiftColSel 
 
 extern int	sift_col_shape_of(Oid typid);
 extern void sift_col_shape_values(const SiftColDef *def, Datum d, SiftColValue *v);
+extern bool sift_col_range_span(Datum d, int64 *first, int64 *last);
 extern void sift_col_shape_test(const SiftColDef *def, Oid typid, int op, Datum operand, MemoryContext mcxt, SiftColWTest *t);
 extern bool sift_col_shape_apply(const SiftColUnit *unit, const SiftColWTest *t, SiftColSel *sel);
 

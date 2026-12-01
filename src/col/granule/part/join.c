@@ -7,6 +7,7 @@
 #include "lib/stringinfo.h"
 
 #include "col/granule/part/int.h"
+#include "col/granule/part/range_zone.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/marks.h"
 #include "col/f2/tid/hash.h"
@@ -241,7 +242,8 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 				has_preagg = sift_part_section(src[0], SEC_PREAGG) != NULL;
 	FullTransactionId pmin = InvalidFullTransactionId,
 				pmax = InvalidFullTransactionId;
-	SiftSecInput secs[20];
+	SiftSecInput secs[21];
+	StringInfoData range_zones;
 	int			nsec = 0;
 	SiftPartIn in = {0};
 	SiftPartDesc d;
@@ -263,6 +265,7 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	tstride_off = palloc((ng + 1) * sizeof(uint32));
 	first = palloc((n + 1) * sizeof(uint32));
 	initStringInfo(&excs);
+	initStringInfo(&range_zones);
 	initStringInfo(&tstrides);
 	initStringInfo(&skipsec);
 	for (int i = 0; i < n; i++)
@@ -279,6 +282,7 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 			SIFT_SEG_CORRUPT(rel, p->hdr.part_gen, "The part lacks a section a join of parts copies.");
 		const SiftGranuleDesc *pdir = sift_part_granule_dir(rel, src[i]);
 
+		sift_range_zone_join(&range_zones, rel, p, goff);
 		first[i] = goff;
 		for (uint32 g = 0; g < pg; g++)
 		{
@@ -367,6 +371,8 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 		ext_flags |= SIFT_PART_EXT_TID_HASH;
 		sift_part_add_section(secs, &nsec, SEC_TID_HASH, 0, hash, hash_len, false);
 	}
+	if (range_zones.len > 0)
+		sift_part_add_section(secs, &nsec, SEC_RANGE_ZONES, 0, range_zones.data, range_zones.len, false);
 	if (excs.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_VARIANT_EXC, 0, excs.data, excs.len, false);
 	if (n == 1 && (point = sift_part_read_section(rel, src[0], SEC_POINT, &len)) != NULL)

@@ -177,6 +177,12 @@ sift_col_def_net_lane(const SiftColDef *d)
 	return d->lane > 0 && (d->flags & SIFT_COLD_SHAPE) && sift_col_def_shape(d - d->lane) == SIFT_COL_SHAPE_INET;
 }
 
+static inline bool
+sift_col_def_range_lane(const SiftColDef *d)
+{
+	return d->lane > 0 && (d->flags & SIFT_COLD_SHAPE) && sift_col_def_shape(d - d->lane) == SIFT_COL_SHAPE_RANGE;
+}
+
 /* the first lane of the head def[i - 1] of a range or a network: the start of the set, an integer key the units can be cut by */
 static inline bool
 sift_col_def_shape_start(const SiftColDef *defs, int i)

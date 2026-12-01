@@ -15,6 +15,7 @@
 
 typedef struct SiftAggCostIn
 {
+	Cost		open;
 	double		tuples;			/* the rows of the relation */
 	double		rows;			/* the rows that pass its quals */
 	double		pages;			/* of the relation */
@@ -24,6 +25,8 @@ typedef struct SiftAggCostIn
 	int			ncols_read;		/* the attributes of the host the statement reads: keys, aggregate arguments, quals */
 } SiftAggCostIn;
 
+extern double sift_agg_range_prune(Oid indexoid, const List *quals);
+extern Cost sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, Oid relid, bool is_table);
 extern void sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total);
 /* What the OFFSET adds to the heap of the best k of n rows that come in no order, over the heap of the page rows it gives: the rows that enter the heap and come out of it in order
  * (a page is priced by the scan's own terms) */

@@ -19,6 +19,8 @@
 #define SIFT_PAR_MIN_GAIN		0.15
 /* the operators the scan spends before its first row: the source opened and its first unit decoded (0.1 ms measured warm), and for each partition it reads, the open of its own index (40 us) */
 #define SIFT_OPEN_OPS			40000.0
+/* 0.6M warm instructions out of 4.6M on the dirty-pages scan, including its first part. */
+#define SIFT_CACHED_OPEN_OPS	7000.0
 #define SIFT_OPEN_PART_OPS		7000.0
 /* the operators of the fetch of one row of a sift_table by its tag: its locate in the row index, the pin of its part and the decode of its cells (1.3 us warm, six rows of its sequential scan) */
 #define SIFT_TABLE_FETCH_OPS	32.0
@@ -38,6 +40,8 @@
 /* the operators of a row a qual PostgreSQL evaluates reads an array of: the image of the row looked up in the batch and its entry resolved to the array (about 170 instructions); a scan of
  * 100,000 rows that tests `tags @> ARRAY[5]` so runs at 0.7 times a sequential scan of the heap with the test, and with a date range before it at 0.8 times the scan the test is beside */
 #define SIFT_ARRAY_IMAGE_ROW_OPS	3.0
+/* Range reconstruction allocates and assembles a PostgreSQL datum for each decoded row. */
+#define SIFT_RANGE_IMAGE_ROW_OPS	6.0
 /* per row an aggregate folds beyond its transition function: a generic one whose state grows with its values (internal, of no declared size: array_agg, string_agg; the value copied into the
  * state, the state grown) and a distinct value looked up in the values of its group, against a count of the same scan: 4.4 and 2 to 3.2 operators a row (array_agg of an int, warm,
  * 30,000 and 500 groups); a state of a fixed size (sum and avg of a numeric) folds for its transition function alone */
