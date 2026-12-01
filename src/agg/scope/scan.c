@@ -55,7 +55,7 @@ typedef struct ScopeScanState
 	Cost		body;
 	Cost		out;
 	Cost		join;
-	Cost		part_io;
+	Cost		part_cost;
 	double		parts;
 	double		pairs;			/* the pairs the planner expected the join to read */
 	const char *fallback;		/* why the run took the join (NULL: it scanned the members) */
@@ -77,7 +77,7 @@ scan_begin(CustomScanState *node, EState *estate, int eflags)
 	st->pairs = floatVal(lfourth(prices));
 	st->join = floatVal(list_nth(prices, 4));
 	st->parts = floatVal(list_nth(prices, 5));
-	st->part_io = floatVal(list_nth(prices, 6));
+	st->part_cost = floatVal(list_nth(prices, 6));
 	st->parallel_safe = intVal(list_nth(prices, 7));
 	foreach_ptr(Plan, child, cs->custom_plans)
 		node->custom_ps = lappend(node->custom_ps, ExecInitNode(child, estate, eflags));
@@ -279,7 +279,7 @@ scan_run(ScopeScanState *st, EState *estate)
 	MemoryContextSwitchTo(st->gcx);
 	key_members(st, estate, scope_keys, n, &m, &st->router);
 	parts = st->router != NULL ? st->ops->scope->router_nparts(st->router) : st->parts;
-	if (m.n > 0 && st->open + routed_share(st, st->router) * st->body + parts * st->part_io + st->out > join_price(st))
+	if (m.n > 0 && st->open + routed_share(st, st->router) * st->body + parts * st->part_cost + st->out > join_price(st))
 		st->fallback = psprintf("join is cheaper for %d key%s", n, n == 1 ? "" : "s");
 	else if (m.n > 0)
 		scan_members(st, estate, &m);

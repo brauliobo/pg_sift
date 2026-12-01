@@ -130,39 +130,6 @@ time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, bool st
 }
 
 /* The ties of the value the ring was cut at, in place of the rows with it: the rows to order by the tie leaf; the rows kept, or -1 when the ring holds fewer than it should */
-static int
-excluded_ring(SiftF2Scope *sc, const SiftScopeL2Root *root, int ring, int limit, bool check_ties, SiftScopeNewest *rows, bool *ties)
-{
-	SiftScopeNewest slot[SIFT_SCOPE_TOPK_CAP];
-	const uint32 k = sift_scope_topk_get_ring(&sc->meta, root, ring, slot);
-	uint32		at = 0;
-	int			n = 0;
-	const SiftScopeNewest *row;
-
-	while ((row = sift_scope_ring_next_live(&sc->entity, slot, k, &at)) != NULL)
-	{
-		if (sc->nchanged > 0)
-		{
-			SiftF2ScopeCell member;
-
-			sift_f2_scope_cells(sc, row, 1, &sc->member_leaf, 1, &member);
-			if (!sift_f2_scope_owns_cell(sc, &member, root->scope_key))
-				continue;
-		}
-		if (n == limit)
-		{
-			*ties = row->time == rows[n - 1].time;
-			return n;
-		}
-		rows[n++] = *row;
-		if (n == limit && !check_ties)
-			return n;
-	}
-	if (n == limit && (k == SIFT_SCOPE_TOPK_CAP || sift_scope_ring_partial(root, ring)))
-		*ties = slot[k - 1].time == rows[n - 1].time;
-	return n;
-}
-
 static SiftScopeNewest *
 ring_with_ties(SiftF2Scope *sc, const SiftScopeL2Root *root, int ring, SiftScopeNewest *rows, int n, int *total)
 {
@@ -241,18 +208,12 @@ sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key
 		return false;
 	if (ring != 0 && sift_f2_scope_added_rank(sc, key, ring, sp->limit, NULL))
 		return false;
-	if (root != NULL && excluded)
-	{
-		n = excluded_ring(sc, root, ring, sp->limit, sp->tie_col > 0, rows, &tie_at_cut);
-		if (n < sp->limit)
-			return false;
-	}
-	else if (root != NULL)
+	if (root != NULL)
 		n = (int) sift_scope_latest_ring(&sc->meta, root, ring, want, false, &sc->entity, rows, &from_ring, sp->tie_col > 0 ? &tie_at_cut : NULL);
 	total = n;
 	if (sp->tie_col > 0 && n > 0 && tie_at_cut && (flat = ring_with_ties(sc, root, ring, rows, n, &total)) == NULL)
 		return false;
-	if (edited && total > 0 && (!excluded || tie_at_cut))
+	if (edited && total > 0)
 		total = owned_rows(sc, key, flat, total);
 	if (edited && n == want && total < sp->limit)
 		return false;

@@ -23,7 +23,7 @@ set -euo pipefail
 
 declare -A VERSION=([19]=19.0 [18]=18.6 [17]=17.11)
 declare -A SHA256=([18.6]=555610c24d53e4316da5b7d3fc25c279d96856d5e0e23ee308c328c5fa881d9f [17.11]=dd27f2b3c59e73ed14aa3324901242bf69a032a6347805f274e6260322d42979 [19.0]=a89fd70efbad6a08c7dbed8d4872e3af30170d9e5ca9dc7906523be95b4e692d)
-CONTRIB="amcheck pg_walinspect pg_buffercache dblink"
+CONTRIB="amcheck pg_walinspect pg_buffercache dblink pg_visibility"
 
 VALGRIND=${PG_ASSERT_VALGRIND:-}
 INJECT=${PG_ASSERT_INJECT:-}
