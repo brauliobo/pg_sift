@@ -8,6 +8,7 @@
  */
 #include "postgres.h"
 
+#include "datatype/timestamp.h"
 #include "executor/executor.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
@@ -56,6 +57,8 @@ static int	nlisteners;
 static uint64 xact_mask;
 static uint64 subxact_mask;
 static uint64 dirty_xact_mask;
+static uint64 statement_xact_mask;
+static TimestampTz statement_start;
 
 #ifdef SIFT_TESTING
 static uint64 dispatches;
@@ -170,6 +173,13 @@ xact_entry(XactEvent event, void *arg)
 	uint64 pending = dirty_xact_mask & xact_mask;
 	bool ending;
 
+	if (statement_xact_mask != 0)
+	{
+		if (statement_start == GetCurrentStatementStartTimestamp())
+			pending |= statement_xact_mask;
+		else
+			statement_xact_mask = 0;
+	}
 	if (pending == 0)
 		return;
 	ending = event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT || event == XACT_EVENT_PREPARE ||
@@ -216,6 +226,19 @@ void
 sift_xact_callback(XactCallback fn, void *arg)
 {
 	listen((Listener) {.xact = fn,.arg = arg});
+}
+
+void
+sift_xact_keep_for_statement(XactCallback fn)
+{
+	TimestampTz start = GetCurrentStatementStartTimestamp();
+
+	if (statement_start != start)
+		statement_xact_mask = 0;
+	statement_start = start;
+	for (int i = 0; i < nlisteners; i++)
+		if (listeners[i].xact == fn)
+			statement_xact_mask |= UINT64CONST(1) << i;
 }
 
 void

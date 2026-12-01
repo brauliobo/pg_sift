@@ -10,7 +10,6 @@
 #include "datatype/timestamp.h"
 #include "utils/timestamp.h"
 #include "miscadmin.h"
-#include "pgstat.h"
 #include "postmaster/bgworker.h"
 #include "postmaster/interrupt.h"
 #include "storage/ipc.h"
@@ -19,7 +18,6 @@
 #include "storage/proc.h"
 #include "storage/procarray.h"
 #include "tcop/tcopprot.h"
-#include "utils/backend_status.h"
 #include "utils/guc.h"
 
 #include "col/dsmreg.h"
@@ -385,8 +383,6 @@ sift_maint_sched_worker_main(Datum main_arg)
 	pqsignal(SIGTERM, worker_term);
 	pqsignal(SIGHUP, SignalHandlerForConfigReload);
 	BackgroundWorkerUnblockSignals();
-	if (MyBEEntry == NULL)
-		pgstat_beinit();
 	if ((m = sift_maint_table()) == NULL)
 		proc_exit(0);
 	before_shmem_exit(worker_exit_cb, (Datum) 0);
