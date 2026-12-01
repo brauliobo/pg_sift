@@ -478,7 +478,7 @@ seal_if_full(Relation rel, uint64 part_id, BlockNumber tail)
 }
 
 SiftL0Append
-sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n)
+sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftPartSpec *spec, bool flush_cold)
 {
 	SiftPartitionEntry e;
 	SiftHrefIo	h;
@@ -522,6 +522,12 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 		}
 		if (head == InvalidBlockNumber || chain_takes(rel, part_id, head, n))
 			break;
+		if (flush_cold && n < SIFT_L0_MICRO_MIN && !sift_l0_slab_is_dir(rel, part_id, head) && sift_l0_slab_is_href(rel, part_id, head))
+		{
+			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+			(void) sift_l0_slab_flush_at(rel, part_id, key_lo, spec, head);
+			continue;
+		}
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 		return SIFT_L0_NO_ROOM;
 	}
