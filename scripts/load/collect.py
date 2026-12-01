@@ -1,6 +1,6 @@
 """The observations of the load gate (scripts/load/run.py): a sampler of the sessions under load, the memory of a backend, the hygiene of the cluster after a case.
 
-The sampler reads pg_stat_activity every 10 ms for the sessions named load_w*: how many of them were active, waited for a heavyweight lock or for an LWLock (by name), the peak
+The sampler reads pg_stat_activity every 10 ms for the sessions named load_w*: how many of them were active, waited for a heavyweight lock or for an LWLock other than WALWrite (by name), the peak
 of the coarse (relation) row locks in sift.locks, the pacer of the maintenance (sift.activity) and an optional peak of a case. Nothing is timed: a share of samples and a peak are
 the same on a fast host and a slow one. The hygiene after a case is what no load may leave: problems of sift.check, quarantined or failing relations, temporary files, the crashes
 and leaks of the server log. The ledger helpers check that the rows a worker committed are the rows a table holds, and the oracle that an index path answers what the heap does.
@@ -23,8 +23,10 @@ N = 8192
 META = 'XX002'
 AGG = 'SELECT grp, count(*), sum(v) FROM {t} GROUP BY grp ORDER BY grp'
 BM = "SELECT count(*), sum(id) FROM {t} WHERE body @@> 'wire'"
-WAITS = """SELECT count(*), count(*) FILTER (WHERE wait_event_type = 'Lock'), count(*) FILTER (WHERE wait_event_type = 'LWLock'),
-  coalesce(string_agg(wait_event, ',') FILTER (WHERE wait_event_type = 'LWLock'), '')
+# Exclude PostgreSQL's global WALWrite commit-flush lock (XLogFlush/pwrite serialization under tight-loop autocommit on few vCPUs); BufferContent, LockManager, WALInsert and sift LWLocks stay gated.
+WAITS = """SELECT count(*), count(*) FILTER (WHERE wait_event_type = 'Lock'),
+  count(*) FILTER (WHERE wait_event_type = 'LWLock' AND wait_event IS DISTINCT FROM 'WALWrite'),
+  coalesce(string_agg(wait_event, ',') FILTER (WHERE wait_event_type = 'LWLock' AND wait_event IS DISTINCT FROM 'WALWrite'), '')
   FROM pg_stat_activity WHERE application_name LIKE 'load_w%' AND state = 'active' AND pid <> pg_backend_pid()"""
 COARSE = "SELECT count(*) FROM sift.locks WHERE kind IN ('row lock', 'row key') AND detail = 'relation' AND granted"
 PACER = "SELECT workers_active, pacer_mode, pacer_delay_ms FROM sift.activity() WHERE kind = 'summary'"
