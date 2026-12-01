@@ -248,6 +248,7 @@ publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite writ
 	dsa_pointer old;
 	dsa_area   *drop_area;
 	Steady		steady;
+	bool		may_drop;
 
 	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
 	s = slot_claim(t, &m->locator);
@@ -256,14 +257,16 @@ publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite writ
 		LWLockRelease(&t->claim_lock);
 		return STEADY_REFUSED;
 	}
+	/* SNAP_HOLD on the index's own slot keeps its snapshot in place, so only a write that may replace or evict a snapshot needs the area attached before build_lock */
+	may_drop = write != SNAP_HOLD || !RelFileLocatorEquals(s->meta.locator, m->locator);
 	/* the build_lock is taken with the area attached wherever the slot has a snapshot to drop: a writer that holds only a build_lock may publish one after area_for_drop looked */
 	PG_TRY();
 	{
-		drop_area = area_for_drop(t, s);
+		drop_area = may_drop ? area_for_drop(t, s) : NULL;
 		for (;;)
 		{
 			LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
-			if (drop_area != NULL || a != NULL || pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
+			if (!may_drop || drop_area != NULL || a != NULL || pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
 				break;
 			LWLockRelease(&s->build_lock);
 			drop_area = area_for_drop(t, s);
