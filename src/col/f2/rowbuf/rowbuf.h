@@ -11,6 +11,7 @@
 
 #include "col/f2/batch.h"
 #include "col/granule/granule.h"
+#include "core/limits.h"
 #include "core/range.h"
 
 typedef struct SiftCell
@@ -211,6 +212,37 @@ extern bool sift_rowbuf_cluster(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCo
 
 /* The rows as the view a part is written from (the arrays are the buffer's) */
 extern SiftRows sift_rowbuf_rows(SiftRowBuf *rb, SiftColIn *cols, const SiftPartSpec *spec);
+
+/* The rows and elements one allocation of each array holds: the key of a row (40 bytes) and a value or address of an element (8) are the widest */
+#define ROWBUF_MAX_ROWS		(MaxAllocSize / SIFT_BOUND_BYTES)
+#define ROWBUF_MAX_ELEMS	(MaxAllocSize / 8)
+
+static inline int
+sift_rowbuf_row_cap(void)
+{
+	return (int) sift_limit(rowbuf_rows, ROWBUF_MAX_ROWS);
+}
+
+static inline uint32
+sift_rowbuf_elem_cap(void)
+{
+	return (uint32) sift_limit(rowbuf_elems, ROWBUF_MAX_ELEMS);
+}
+
+static inline bool
+sift_rowbuf_at_cap(const SiftRowBuf *rb, int extra_rows)
+{
+	int			max_rows = sift_rowbuf_row_cap();
+	uint32		max_elems = sift_rowbuf_elem_cap();
+	uint32		headroom = Min(max_elems / 16, (uint32) (1 << 20));
+
+	if ((int64) rb->n + extra_rows >= max_rows)
+		return true;
+	for (int gi = 0; gi < rb->ngroups; gi++)
+		if (rb->nelem[rb->groups[gi]] >= max_elems - headroom)
+			return true;
+	return false;
+}
 
 extern void sift_rowbuf_free(SiftRowBuf *rb);
 

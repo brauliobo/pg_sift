@@ -54,7 +54,7 @@
 /* The rows of a build are cold, immutable data: each run is written as the part a compaction of the level below would write, so the cold codecs (zstd, part dictionaries) apply at once */
 #define SIFT_BUILD_LEVEL		SIFT_MAX_PART_LEVEL
 #define SIFT_BUILD_TIER			SIFT_TIER_COLD_L2
-#define SIFT_BUILD_MAX_PARTS	1024
+#define SIFT_BUILD_MAX_PARTS	65536
 #define SIFT_BUILD_SAMPLE_ROWS	8192
 #define SIFT_BUILD_SAMPLE_RANGES 32
 #define SIFT_BUILD_TARGET_PART_BYTES ((double) (128u << 20))
@@ -118,13 +118,13 @@ struct SiftF2Build
 };
 typedef struct SiftF2Build BuildState;
 
-/* STOR[STOR-COL-02]: a run ends at its share of memory or at the whole granule that would overshoot it (a run holds at least one granule; no 4 MiB floor) */
+/* STOR[STOR-COL-02]: a run ends at its share of memory, at the whole granule that would overshoot it, or before rowbuf hits its row/element cap */
 static bool
 run_full(const BuildState *bs)
 {
 	const SiftRowBuf *rb = bs->rb;
 
-	return rb->mem_bytes >= bs->budget || (rb->n % sift_f2_granule_rows() == 0 && (double) rb->mem_bytes * (rb->n + sift_f2_granule_rows()) / rb->n > (double) bs->budget);
+	return sift_rowbuf_at_cap(rb, 0) || rb->mem_bytes >= bs->budget || (rb->n % sift_f2_granule_rows() == 0 && (double) rb->mem_bytes * (rb->n + sift_f2_granule_rows()) / rb->n > (double) bs->budget);
 }
 
 static void
@@ -343,7 +343,7 @@ sample_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool ali
 	if (sample->n >= sample->limit)
 		return;
 	range_cap = (uint64) sample->rb_cap * (uint64) (sample->cur_range + 1) / (uint64) sample->nranges;
-	if (sample->rb->mem_bytes < range_cap)
+	if (sample->rb->mem_bytes < range_cap && !sift_rowbuf_at_cap(sample->rb, 0))
 	{
 		sift_f2_row(index, bs->f, bs->rowcxt, tid, values, isnull, bs->cells, bs->elem, full_key);
 		sift_rowbuf_add(sample->rb, sift_f2_tid(tid), FrozenTransactionId, 0, 0, full_key,
@@ -392,6 +392,25 @@ sample_is_monotonic(const BuildSample *sample)
 	return boundary_inversions == 0 && inversions * 200 <= sample->n;
 }
 
+static int
+build_target_parts(double est_comp_bytes, double est_mem_bytes, double tuples, Size budget, int nparticipants, double mem_bpr, int capacity)
+{
+	double		part_target = Min(SIFT_BUILD_TARGET_PART_BYTES, Max(SIFT_BUILD_PART_FLOOR_BYTES, (double) budget / 2.0));
+	int			max_parts = (int) Min((Size) SIFT_BUILD_MAX_PARTS, Min((Size) (capacity / 2), MaxAllocSize / sizeof(SiftF2BuildRange)));
+	int			target;
+
+	if (max_parts < 2)
+		return 1;
+	target = (int) Min((double) max_parts, Max(2.0, ceil(est_comp_bytes / part_target)));
+	if (nparticipants > 1 && tuples >= (double) nparticipants * sift_f2_granule_rows())
+		target = Max(target, Min(nparticipants * 2, (int) Min((double) max_parts, tuples / sift_f2_granule_rows())));
+	if (nparticipants > 1 && (double) budget < 2.0 * mem_bpr * sift_f2_granule_rows() &&
+		tuples >= 2.0 * sift_f2_granule_rows())
+		target = Max(target, Min((int) Min((double) max_parts, ceil(est_mem_bytes / ((double) budget * 0.9))),
+								 (int) Min((double) max_parts, tuples / (sift_f2_granule_rows() / 2))));
+	return Min(target, max_parts);
+}
+
 static void
 build_ranges(BuildState *bs, IndexInfo *info)
 {
@@ -412,8 +431,7 @@ build_ranges(BuildState *bs, IndexInfo *info)
 				est_comp_bytes,
 				total_work_budget,
 				total_pool_cap,
-				est_spill,
-				part_target;
+				est_spill;
 	Size		pool_cap;
 	SiftF2BuildRange *splits;
 
@@ -425,7 +443,7 @@ build_ranges(BuildState *bs, IndexInfo *info)
 		return;
 	sift_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
 
-	capacity = Min(SIFT_BUILD_SAMPLE_ROWS, Max(64, (int) (bs->budget / (4 * sizeof(BuildKey)))));
+	capacity = (int) Min((uint64) SIFT_BUILD_SAMPLE_ROWS, Max((uint64) 64, bs->budget / (4 * sizeof(BuildKey))));
 	ranges = Min(pages, SIFT_BUILD_SAMPLE_RANGES);
 	sample_cx = sift_mem_allocset_create(bs->cx, "sift f2 build sample");
 	old = MemoryContextSwitchTo(sample_cx);
@@ -503,15 +521,7 @@ build_ranges(BuildState *bs, IndexInfo *info)
 		return;
 	}
 
-	part_target = Min(SIFT_BUILD_TARGET_PART_BYTES, Max(SIFT_BUILD_PART_FLOOR_BYTES, (double) bs->budget / 2.0));
-	target = (int) Max(2.0, ceil(est_comp_bytes / part_target));
-	if (bs->nparticipants > 1 && tuples >= (double) bs->nparticipants * sift_f2_granule_rows())
-		target = Max(target, Min(bs->nparticipants * 2, (int) (tuples / sift_f2_granule_rows())));
-	if (bs->nparticipants > 1 && (double) bs->budget < 2.0 * mem_bpr * sift_f2_granule_rows() &&
-		tuples >= 2.0 * sift_f2_granule_rows())
-		target = Max(target, Min((int) ceil(est_mem_bytes / ((double) bs->budget * 0.9)),
-								 (int) (tuples / (sift_f2_granule_rows() / 2))));
-	target = Min(target, Min(SIFT_BUILD_MAX_PARTS, capacity / 2));
+	target = build_target_parts(est_comp_bytes, est_mem_bytes, tuples, bs->budget, bs->nparticipants, mem_bpr, capacity);
 	if (target < 2)
 	{
 		MemoryContextSwitchTo(old);
@@ -520,12 +530,12 @@ build_ranges(BuildState *bs, IndexInfo *info)
 	}
 
 	MemoryContextSwitchTo(old);
-	splits = repalloc0((void *) bs->splits, sizeof(*splits), target * sizeof(*splits));
+	splits = repalloc0((void *) bs->splits, sizeof(*splits), (Size) target * sizeof(*splits));
 	bs->splits = splits;
 	qsort(sample.split_keys, sample.n, sizeof(BuildKey), build_key_cmp);
 	for (int i = 1; i < target; i++)
 	{
-		const BuildKey *key = &sample.split_keys[i * sample.n / target];
+		const BuildKey *key = &sample.split_keys[(int) ((int64) i * sample.n / target)];
 
 		if (build_key_cmp(key, &sample.split_keys[0]) > 0 && build_key_cmp(key, splits[bs->ranges - 1].lo) > 0)
 			memcpy(splits[bs->ranges++].lo, key->bytes, SIFT_BOUND_BYTES);
@@ -631,9 +641,9 @@ void
 sift_f2_build_emit_row(SiftF2Build *bs, uint64 tid, uint32 xmin, uint32 cmin, const uint8 *key,
 					   const SiftCell *cells, const SiftCell *const *elem, const SiftPendDelRec *del)
 {
-	if (bs->rb->n > 0 && run_full(bs) &&
-		(!bs->presorted || bs->rb->n % sift_f2_granule_rows() == 0 ||
-		 bs->rb->mem_bytes >= 2 * bs->budget || !same_lead_key(bs->rb, &bs->f->spec, cells)))
+	if (bs->rb->n > 0 && (sift_rowbuf_at_cap(bs->rb, 0) ||
+						  (run_full(bs) && (!bs->presorted || bs->rb->n % sift_f2_granule_rows() == 0 ||
+											bs->rb->mem_bytes >= 2 * bs->budget || !same_lead_key(bs->rb, &bs->f->spec, cells)))))
 		write_run(bs);
 	if (del != NULL)
 		add_ended(bs, *del);

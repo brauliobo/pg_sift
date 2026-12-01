@@ -180,16 +180,40 @@ sink_held(const Sink *s)
 	return s->rb[0]->mem_bytes + (s->split ? s->rb[1]->mem_bytes : 0);
 }
 
+static bool
+side_at_cap(const SiftRowBuf *rb, int extra_rows)
+{
+	return rb != NULL && rb->n > 0 && sift_rowbuf_at_cap(rb, extra_rows);
+}
+
+static bool
+row_fits_elems(const SiftRowBuf *dst, const SiftRowBuf *src, int r, uint32 max_elems)
+{
+	for (int gi = 0; gi < dst->ngroups; gi++)
+	{
+		int			g = dst->groups[gi];
+		uint32		cnt = src->estart[g][r + 1] - src->estart[g][r];
+
+		if ((uint64) dst->nelem[g] + cnt > max_elems)
+			return false;
+	}
+	return true;
+}
+
 /*
  * An overlapping cut can wait between granules, where the merge can switch inputs.
- * Before decoding a granule, leave room in the full budget for its rows and their copy into the output buffer.
+ * Before decoding a granule, leave room in the full budget for its rows and their copy into the output buffer,
+ * and flush before any side exceeds the row buffer's row or element cap.
  */
 static void
-sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge, Size incoming)
+sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge, Size incoming, int incoming_rows)
 {
 	s->cut_deferred = false;
 	if (s->reorder != NULL)
 		return;
+	for (int side = 0; side < (s->split ? 2 : 1); side++)
+		if (side_at_cap(s->rb[side], incoming_rows))
+			sink_flush(s, side, true);
 	for (Size used; ((used = sift_mem_used(s->mem)) >= s->flush_bytes ||
 					 used + 2 * incoming >= s->mem->budget) && sink_held(s) >= least_held;)
 	{
@@ -253,8 +277,20 @@ sink_take(Sink *sink, SiftRowBuf *one)
 		return;
 	}
 	else
+	{
+		int			max_rows = sift_rowbuf_row_cap();
+		uint32		max_elems = sift_rowbuf_elem_cap();
+
 		for (int r = 0; r < one->n; r++)
-			sift_rowbuf_copy_row(sink->rb[row_side(sink->spec, one, r, sink->cut)], one, r, one->xmin[r], one->cmin[r], 0);
+		{
+			int			side = row_side(sink->spec, one, r, sink->cut);
+			SiftRowBuf *dst = sink->rb[side];
+
+			if (dst->n > 0 && (dst->n >= max_rows || !row_fits_elems(dst, one, r, max_elems)))
+				sink_flush(sink, side, true);
+			sift_rowbuf_copy_row(sink->rb[side], one, r, one->xmin[r], one->cmin[r], 0);
+		}
+	}
 	sift_rowbuf_free(one);
 }
 
@@ -289,14 +325,15 @@ static int
 slice_rows(Sink *s, int nrows, int left)
 {
 	Size		held = sink_held(s);
+	int			row_cap = sift_rowbuf_row_cap();
 
 	if (!s->cut_deferred && held == 0 && !granule_sliced(s, nrows))
-		return left;
+		return Min(left, row_cap);
 	Size		used = sift_mem_used(s->mem);
 	Size		limit = s->cut_deferred ? s->mem->budget : s->flush_bytes;
 	Size		room = used < limit ? limit - used : 0;
 	room = s->cut_deferred ? room / 2 : Max(room, held < s->flush_bytes / 2 ? s->flush_bytes / 2 - held : 0);
-	return (int) Min((Size) left, Max(room / s->row_bytes, 1));
+	return Min(row_cap, (int) Min((Size) left, Max(room / s->row_bytes, 1)));
 }
 
 static void
@@ -347,8 +384,9 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 
 		sift_vacuum_delay_point();
 		sift_f2_pace_pay();
-		if (incoming > 0 && incoming <= sink->flush_bytes)
-			sink_flush_due(sink, 1, merge, incoming);
+		if ((incoming > 0 && incoming <= sink->flush_bytes) ||
+			side_at_cap(sink->rb[0], gd->nrows) || side_at_cap(sink->rb[1], gd->nrows))
+			sink_flush_due(sink, 1, merge, incoming, gd->nrows);
 		char	   *rec = palloc(gd->data_len);
 
 		sift_part_read_granule_into(rel, part, g, NULL, gd, rec);
@@ -363,7 +401,7 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 			add_slice(sink, &v, vers, r0, r1, code_map, in->remap, in->d.part_gen, fold, &gr, merge, input, rel_ext, nrel);
 			least_held = granule_sliced(sink, v.hdr->nrows) ? sink->flush_bytes / 2 : 0;
 			if (r1 < v.hdr->nrows)
-				sink_flush_due(sink, least_held, NULL, 0);
+				sink_flush_due(sink, least_held, NULL, 0, 0);
 		}
 		MemoryContextSwitchTo(old);
 		Size freed = granule_cx->mem_allocated - SIFT_MEM_INIT_BLOCK;
@@ -371,7 +409,7 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 		MemoryContextReset(granule_cx);
 		sift_mem_release_os(freed);
 		merge->done[input] = g + 1 == in->g_hi;
-		sink_flush_due(sink, least_held, merge, 0);
+		sink_flush_due(sink, least_held, merge, 0, 0);
 	}
 	merge->done[input] = in->g_lo == in->g_hi;
 	if (merge->done[input])
@@ -583,8 +621,13 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	{
 		sift_compact_reorder_sort(sink.reorder);
 		while (sift_compact_reorder_next(sink.reorder, sink.rb, cut))
+		{
 			if (sink_held(&sink) >= sink.flush_bytes)
 				sink_flush(&sink, split && sink.rb[1]->mem_bytes > sink.rb[0]->mem_bytes, true);
+			for (int side = 0; side < (split ? 2 : 1); side++)
+				if (side_at_cap(sink.rb[side], 0))
+					sink_flush(&sink, side, true);
+		}
 		sift_compact_reorder_end(sink.reorder);
 	}
 	for (int side = 0; side < (split ? 2 : 1); side++)

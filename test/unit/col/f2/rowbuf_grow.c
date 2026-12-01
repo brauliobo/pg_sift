@@ -18,6 +18,8 @@
 #define ROWS_PAST_1GB	((int) (MaxAllocSize / SIFT_BOUND_BYTES + 1))
 #define LIMIT_MESSAGE	"sift: a row buffer holds at most"
 
+int64_t		sift_limit_eff[SIFT_LIM_COUNT];
+
 MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)
 {
@@ -47,7 +49,11 @@ main(void)
 	int16		parent[2] = {-1, 0};
 	SiftPartSpec rows = {.ncols = 1,.kinds = kinds};
 	SiftPartSpec groups = {.ncols = 2,.kinds = kinds,.parent = parent};
-	SiftRowBuf *rb = sift_rowbuf_new(&rows);
+	SiftRowBuf *rb;
+
+	sift_limit_eff[SIFT_LIM_rowbuf_rows] = ROWBUF_MAX_ROWS;
+	sift_limit_eff[SIFT_LIM_rowbuf_elems] = ROWBUF_MAX_ELEMS;
+	rb = sift_rowbuf_new(&rows);
 
 	SIFT_CHECKF(!pgshim_try(reserve_rows, rb) && strncmp(pgshim_errmsg, LIMIT_MESSAGE, strlen(LIMIT_MESSAGE)) == 0, "%d rows, past 1 GB of keys, are refused by the limit of the buffer, not by an allocation: %s", ROWS_PAST_1GB, pgshim_errmsg);
 	pgshim_reset();

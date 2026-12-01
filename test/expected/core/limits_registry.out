@@ -95,8 +95,8 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  rollup_tuples        | SIFT_PAGG_ROLLUP_TUPLES         |                4096 | t         | f
  rollup_workers       | ROLLUP_WORKERS                  |                   8 | t         | f
  rollups              | SIFT_PAGG_MAX_ROLLUPS           |                   8 | t         | f
- rowbuf_elems         | ROWBUF_MAX_ELEMS                |           134217727 | t         | f
- rowbuf_rows          | ROWBUF_MAX_ROWS                 |            26843545 | t         | f
+ rowbuf_elems         | ROWBUF_MAX_ELEMS                |           134217727 | t         | t
+ rowbuf_rows          | ROWBUF_MAX_ROWS                 |            26843545 | t         | t
  rowlock_escalate_at  | SIFT_ROWLOCK_ESCALATE_AT        |               32768 | t         | t
  s3_part_min          | S3_PART_MIN                     |            16777216 | t         | t
  scan_filters         | SIFT_COLSRC_MAX_FILTERS         |                  64 | t         | f
