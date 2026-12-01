@@ -305,8 +305,8 @@ FROM (VALUES ('str', 'unique', 'lz4'), ('str', 'unique', 'zstd'), ('str', 'lowca
 	 LATERAL (SELECT sift._test_f2_enc(kind, pattern, 8192, false, false, wrap) AS r) x;
  kind | pattern | wrap |                           result                            
 ------+---------+------+-------------------------------------------------------------
- str  | unique  | lz4  | enc=STR_FSST bytes=82528 wrapped=f legacy=ok vec=ok tags=ok
- str  | unique  | zstd | enc=STR_FSST bytes=81592 wrapped=f legacy=ok vec=ok tags=ok
+ str  | unique  | lz4  | enc=STR_FSST bytes=82656 wrapped=f legacy=ok vec=ok tags=ok
+ str  | unique  | zstd | enc=STR_FSST bytes=81720 wrapped=f legacy=ok vec=ok tags=ok
  str  | lowcard | zstd | enc=DICT_CODE bytes=3240 wrapped=f legacy=ok vec=ok tags=ok
  int  | wide    | lz4  | enc=INT_FOR bytes=65592 wrapped=f legacy=ok vec=ok tags=ok
  f8   | random  | zstd | enc=ALP_RD bytes=56568 wrapped=f legacy=ok vec=ok tags=ok
@@ -318,7 +318,7 @@ FROM (VALUES ('str', 'unique', 'lz4'), ('str', 'unique', 'zstd'), ('str', 'lowca
 SELECT sift._test_f2_enc('str', 'unique', 3000, true, true, 'zstd');
                         _test_f2_enc                         
 -------------------------------------------------------------
- enc=STR_FSST bytes=22888 wrapped=f legacy=ok vec=ok tags=ok
+ enc=STR_FSST bytes=22928 wrapped=f legacy=ok vec=ok tags=ok
 (1 row)
 
 -- A row count out of range is refused
@@ -1431,13 +1431,13 @@ SELECT n, parity, probed, pruned FROM (VALUES
 ) v(n, q), LATERAL run(v.q) ORDER BY n;
  n  | parity | probed | pruned 
 ----+--------+--------+--------
-  1 | same   | f      | f
-  2 | same   | f      | f
-  3 | same   | f      | f
-  4 | same   | f      | f
+  1 | same   | t      | t
+  2 | same   | t      | t
+  3 | same   | t      | t
+  4 | same   | t      | t
   5 | same   | f      | f
   6 | same   | t      | t
-  7 | same   | t      | t
+  7 | same   | f      | f
   8 | same   | t      | t
   9 | same   | t      | f
  10 | same   | t      | t

@@ -19,6 +19,7 @@
 #include "col/f2/tail_plan.h"
 #include "col/f2/part/format.h"
 #include "core/compat.h"
+#include "core/f2/extent.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
 #include "core/horizon.h"
@@ -33,6 +34,9 @@ typedef struct TailItem
 	uint64		gen;			/* TAIL_PART, TAIL_PROJ_PART */
 	int			scope_ord;		/* TAIL_SCOPE */
 	uint16		proj_id;		/* TAIL_PROJ_PART, TAIL_PROJ_DIR */
+	BlockNumber proj_header;	/* TAIL_PROJ_PART */
+	uint32		proj_dir_pages;
+	uint32		inline_extents;
 } TailItem;
 
 /* The holders found: the spans and the items are kept in cx; what one holder is read with (its opened part, its extents) lives in scan until the next holder, so that the parts of the relation are not open together */
@@ -157,16 +161,21 @@ add_projections(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 	{
 		SiftProjParts parts = sift_manifest_read_proj_parts(rel, &refs[i]);
 		int			nb;
+		int			link_pages = (refs[i].nlinks + SIFT_PROJDIR_LINK_CAP - 1) / SIFT_PROJDIR_LINK_CAP;
 		BlockNumber *blk = sift_proj_one_dir_blocks(rel, &refs[i], &nb);
 
 		for (int k = 0; k < parts.nparts; k++)
 		{
 			int			n;
 			MemoryContext old = MemoryContextSwitchTo(t->scan);
-			SiftExtent *ext = sift_proj_part_extents(rel, &parts.parts[k], &n);
+			const SiftPartDesc *d = &parts.parts[k];
+			SiftPart   *part = sift_part_open_desc(rel, d, SIFT_PROJ_PART_ID);
+			SiftExtent *ext = sift_part_blocks(part, &n);
+			TailItem	item = {.proj_id = refs[i].proj_id,.gen = d->part_gen,.proj_header = d->header_blk,.proj_dir_pages = nb + nref_blocks - link_pages,
+				.inline_extents = (SIFT_PAGE_PAYLOAD - part->hdr.extents_off - part->hdr.inline_meta_len) / sizeof(SiftExtent)};
 
 			MemoryContextSwitchTo(old);
-			tail_add(rel, t, TAIL_PROJ_PART, (TailItem) {.proj_id = refs[i].proj_id,.gen = parts.parts[k].part_gen}, ext, n, 0, (SiftTailPart) {0});
+			tail_add(rel, t, TAIL_PROJ_PART, item, ext, n, 0, movable_part(t, part, d));
 		}
 		add_dir(rel, t, refs[i].proj_id, blk, nb, nref_blocks);
 	}
@@ -310,6 +319,16 @@ typedef enum PiecesMove
 	PIECES_SKIPPED				/* the part is busy, gone or not one to move */
 } PiecesMove;
 
+static int
+alloc_pieces(Relation rel, uint64 want, BlockNumber cut, const SiftTailPick *whole, SiftExtent *to, int max)
+{
+	int			n = sift_fsm_alloc_below(rel, want, whole != NULL ? whole->below_part : cut, whole == NULL, to, max);
+
+	if (n == 0 && whole != NULL && whole->below_cut > whole->below_part)
+		n = sift_fsm_alloc_below(rel, want, whole->below_cut, false, to, max);
+	return n;
+}
+
 /* Under the lock of the compaction of the partition, which would free the blocks of the part meanwhile */
 static PiecesMove
 move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const SiftTailPick *whole)
@@ -336,11 +355,8 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const Sift
 	{
 		const int	max = (int) Min(want, (uint64) SIFT_TAIL_MAX_PIECES);
 
-		/* A whole move uses the rewrite's placement so it leaves room for slab rehoming. */
 		to = palloc(max * sizeof(SiftExtent));
-		nto = sift_fsm_alloc_below(rel, want, whole != NULL ? whole->below_part : cut, whole == NULL, to, max);
-		if (nto == 0 && whole != NULL && whole->below_cut > whole->below_part)
-			nto = sift_fsm_alloc_below(rel, want, whole->below_cut, false, to, max);
+		nto = alloc_pieces(rel, want, cut, whole, to, max);
 		if (nto == 0)
 			return PIECES_NO_ROOM;
 	}
@@ -348,15 +364,44 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const Sift
 	return publish_move(rel, it, &planned, &mv) ? PIECES_MOVED : PIECES_SKIPPED;
 }
 
+static PiecesMove
+move_projection(Relation rel, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
+{
+	const uint64 want = sift_tail_blocks_from(part->stream, part->nstream, cut);
+	const int	max = (int) Min(want, (uint64) SIFT_TAIL_MAX_PIECES);
+	SiftExtent *to = want > 0 ? palloc(max * sizeof(SiftExtent)) : NULL;
+	int			n = want > 0 ? alloc_pieces(rel, want, cut, whole, to, max) : 0;
+
+	if (n == 0 && cut != HEADER_ONLY)
+		return want > 0 ? PIECES_NO_ROOM : PIECES_SKIPPED;
+	if (cut != HEADER_ONLY)
+	{
+		BlockNumber below = whole != NULL ? whole->below_cut : cut;
+		uint32		extents = 2 * part->nstream + n;
+		uint32		extra = extents > it->inline_extents ? extents - it->inline_extents : 0;
+		uint32		pages = 1 + it->proj_dir_pages + (extra + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP;
+
+		if (!sift_fsm_move_meta_below(rel, below, pages))
+		{
+			sift_fsm_release(rel, to, n, InvalidFullTransactionId);
+			return PIECES_NO_ROOM;
+		}
+	}
+	return sift_proj_move_tail(rel, it->proj_id, it->gen, it->proj_header, cut, to, n) ? PIECES_MOVED : PIECES_SKIPPED;
+}
+
 /*
  * The pieces of the stream of a part that lie at or above the cut are copied into the free blocks below it, as they are, under the generation they have (no page is decoded or encoded, the
  * descriptor keeps its generation and takes a new header): the part is not rewritten whole, which a part larger than the free space below it, or a free space in many pieces, could not be.
  */
 static PiecesMove
-move_pieces(Relation rel, const TailItem *it, BlockNumber cut, const SiftTailPick *whole)
+move_pieces(Relation rel, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
 {
-	uint64		part_id = it->entry->part_id;
 	PiecesMove	moved;
+
+	if (it->proj_id != 0)
+		return move_projection(rel, it, part, cut, whole);
+	uint64		part_id = it->entry->part_id;
 
 	if (!ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock))
 		return PIECES_SKIPPED;
@@ -391,7 +436,7 @@ relocate_pieces(Relation rel, const Tail *t, BlockNumber hw, uint64 free_blocks)
 	while (sift_tail_pick_cut(t->span, t->part, t->n, hw, t->slab_pins, free_blocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, from, &cut))
 	{
 		int			top = top_above(t, cut);
-		PiecesMove	moved = top < 0 ? PIECES_SKIPPED : move_pieces(rel, &t->item[top], cut, NULL);
+		PiecesMove	moved = top < 0 ? PIECES_SKIPPED : move_pieces(rel, &t->item[top], &t->part[top], cut, NULL);
 
 		if (moved != PIECES_NO_ROOM)
 			return moved == PIECES_MOVED;
@@ -415,14 +460,11 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	MemoryContextSwitchTo(move);
 	for (;;)
 	{
-		SiftFsmStats st = sift_fsm_check(rel);
-		uint64		free_blocks = 0;
+		uint64		free_blocks = sift_fsm_reusable_blocks(rel);
 		SiftTailPick pick;
 		bool		moved;
 		bool		whole;
 
-		for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
-			free_blocks += st.class_blocks[k];
 		whole = sift_tail_pick(t.span, t.n, meta.high_water, free_blocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, &pick);
 		if (!whole)
 		{
@@ -436,7 +478,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 		const TailItem *it = &t.item[pick.top];
 
 		moved = part->nstream > 0 && part->dv_hi == 0 ?
-			move_pieces(rel, it, 0, &pick) == PIECES_MOVED :
+			move_pieces(rel, it, part, 0, &pick) == PIECES_MOVED :
 			move_below(rel, store, &t.span[pick.top], it, &pick, horizon, hot_cut);
 		if (!moved)
 		{
@@ -468,8 +510,8 @@ rehome_headers(Relation rel, const Tail *t)
 
 	for (int i = 0; i < t->n; i++)
 	{
-		if (t->span[i].kind == TAIL_PART && t->part[i].meta_hi == t->high_water &&
-			move_pieces(rel, &t->item[i], HEADER_ONLY, NULL) == PIECES_MOVED)
+		if (t->part[i].meta_hi == t->high_water &&
+			move_pieces(rel, &t->item[i], &t->part[i], HEADER_ONLY, NULL) == PIECES_MOVED)
 			(void) sift_fsm_reclaim_exclusive(rel);
 		MemoryContextReset(move);
 	}
@@ -525,17 +567,20 @@ rehome_run(Relation rel)
 	UnlockRelation(rel, AccessExclusiveLock);
 }
 
-/* The slabs that end the file emptied and then the holders of its end moved, as the move of the one frees what pins the other: whether the file ended shorter */
+/* Reclamation can make another move possible even when the high-water mark stays put. */
 static bool
 tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass)
 {
 	BlockNumber high_water = sift_col_meta_read(rel).high_water;
+	uint64		reusable = sift_fsm_reusable_blocks(rel);
+	BlockNumber after;
 
 	CHECK_FOR_INTERRUPTS();
 	rehome_run(rel);
 	MemoryContextReset(pass);
 	relocate_run(rel, store, horizon, hot_cut, pass);
-	return sift_col_meta_read(rel).high_water < high_water;
+	after = sift_col_meta_read(rel).high_water;
+	return after < high_water || (after == high_water && sift_fsm_reusable_blocks(rel) > reusable);
 }
 
 void

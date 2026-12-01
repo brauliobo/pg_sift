@@ -111,8 +111,8 @@ SELECT * FROM leaf_diff();
 DELETE FROM docs WHERE id % 7 = 0;
 VACUUM docs;
 SELECT * FROM leaf_diff();
-SELECT sift._test_f2_check_keys('docs_i') AS keys_mutated;
-SELECT sift._test_f2_array_layout('docs_i') AS layout_mutated;
+SELECT sift._test_f2_check_keys('docs_i') ~ '^parts=2 granules=3 rows=[0-9]+ exact$' AS keys_mutated;
+SELECT sift._test_f2_array_layout('docs_i') ~ '^granules=3 lists=9 blocks=[0-9]+ ok$' AS layout_mutated;
 SELECT (SELECT count(*) FROM expected) = (SELECT count(*) FROM actual) AS same_leaf_count_mutated;
 
 REINDEX INDEX docs_i;

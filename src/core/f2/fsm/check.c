@@ -86,6 +86,16 @@ sift_fsm_meta_short_below(Relation rel, BlockNumber from, bool for_move)
 	return want > s.room ? want - s.room : 0;
 }
 
+uint32
+sift_fsm_meta_move_short_below(Relation rel, BlockNumber cut, uint32 pages)
+{
+	SlabSplit	s = split_slabs(rel, cut);
+
+	if (s.room >= pages + sift_fsm_meta_reserve(s.below))
+		return 0;
+	return pages + SIFT_FSM_META_RESERVE - s.room;
+}
+
 SiftFsmStats
 sift_fsm_check(Relation rel)
 {
@@ -167,4 +177,26 @@ sift_fsm_check(Relation rel)
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	return st;
+}
+
+uint64
+sift_fsm_root_reusable(const SiftFsmMetaPageData *m)
+{
+	uint64		reusable = 0;
+
+	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+		reusable += (uint64) m->class_free_extents[k] * SIFT_FSM_CLASS_BLOCKS(k);
+	return reusable;
+}
+
+uint64
+sift_fsm_reusable_blocks(Relation rel)
+{
+	Buffer		root = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	uint64		reusable;
+
+	sift_fsm_check_root(rel, root);
+	reusable = sift_fsm_root_reusable(FSMM(BufferGetPage(root)));
+	UnlockReleaseBuffer(root);
+	return reusable;
 }
