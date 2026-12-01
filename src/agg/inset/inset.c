@@ -4,12 +4,22 @@
 #include "postgres.h"
 
 #include "catalog/pg_type_d.h"
+#include "executor/executor.h"
+#include "executor/nodeSubplan.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/primnodes.h"
 #include "utils/array.h"
 #include "utils/lsyscache.h"
 
 #include "agg/vexpr.h"
+
+typedef enum ArrayRes
+{
+	ARR_BAD,
+	ARR_UNBOUND,
+	ARR_NULL,
+	ARR_VAL
+} ArrayRes;
 
 static bool
 int_class(Oid t)
@@ -38,18 +48,46 @@ cmp_int64(const void *a, const void *b)
 	return x < y ? -1 : x > y;
 }
 
-/* the array a constant or this execution's parameter holds; false for any other node, or a NULL array */
-static bool
-array_of(const Node *e, ParamListInfo params, Datum *value)
+/* the array a constant or this execution's parameter holds */
+static ArrayRes
+array_of(const Node *e, ParamListInfo params, EState *estate, Datum *value)
 {
 	bool		isnull;
 
 	if (IsA(e, Const))
 	{
 		*value = ((const Const *) e)->constvalue;
-		return !((const Const *) e)->constisnull;
+		return ((const Const *) e)->constisnull ? ARR_NULL : ARR_VAL;
 	}
-	return IsA(e, Param) && sift_agg_param_value(params, (const Param *) e, value, &isnull) && !isnull;
+	if (!IsA(e, Param))
+		return ARR_BAD;
+	{
+		const Param *p = (const Param *) e;
+
+		if (p->paramkind == PARAM_EXTERN)
+		{
+			if (params == NULL)
+				return ARR_UNBOUND;
+			if (!sift_agg_param_value(params, p, value, &isnull))
+				return ARR_BAD;
+			return isnull ? ARR_NULL : ARR_VAL;
+		}
+		if (p->paramkind == PARAM_EXEC)
+		{
+			ParamExecData *prm;
+
+			if (estate == NULL)
+				return ARR_UNBOUND;
+			if (estate->es_param_exec_vals == NULL)
+				return ARR_BAD;
+			prm = &estate->es_param_exec_vals[p->paramid];
+			if (prm->execPlan != NULL)
+				ExecSetParamPlan(prm->execPlan, GetPerTupleExprContext(estate));
+			*value = prm->value;
+			return prm->isnull ? ARR_NULL : ARR_VAL;
+		}
+		return ARR_BAD;
+	}
 }
 
 void
@@ -64,7 +102,8 @@ sift_agg_array_elems(ArrayType *a, Datum **elems, bool **nulls, int *n)
 }
 
 bool
-sift_agg_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListInfo params, const int64 **vals, int *n)
+sift_agg_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListInfo params, EState *estate, bool allow_unbound,
+					const int64 **vals, int *n)
 {
 	Datum		d;
 	ArrayType  *a;
@@ -75,17 +114,19 @@ sift_agg_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListI
 				out = 0;
 	int64	   *v;
 	MemoryContext old;
+	ArrayRes	res;
 
 	if (!OidIsValid(get_element_type(exprType(arr))) || !column_type(vartype))
 		return false;
 	t = get_element_type(exprType(arr));
 	if (!column_type(t) || (t != vartype && !(int_class(t) && int_class(vartype))))
 		return false;
-	if (!array_of(arr, params, &d))
+	res = array_of(arr, params, estate, &d);
+	if (res != ARR_VAL)
 	{
 		*vals = NULL;
 		*n = 0;
-		return IsA(arr, Param) && params == NULL;
+		return res == ARR_NULL || (res == ARR_UNBOUND && allow_unbound);
 	}
 	a = DatumGetArrayTypeP(d);
 	sift_agg_array_elems(a, &el, &nulls, &cnt);
@@ -124,7 +165,7 @@ sift_agg_inset_of(MemoryContext keep, const Node *clause, Index relid, ParamList
 		return false;
 	var = linitial(sa->args);
 	if (!IsA(var, Var) || var->varno != relid || var->varlevelsup != 0 || var->varattno <= 0 ||
-		!sift_agg_array_ints(keep, lsecond(sa->args), var->vartype, params, &vals, &n))
+		!sift_agg_array_ints(keep, lsecond(sa->args), var->vartype, params, in->estate, true, &vals, &n))
 		return false;
 	if ((out->slot = sift_agg_input_add_var(in, var)) < 0)
 		return false;

@@ -94,6 +94,7 @@ step_of(const Node *e, Index relid, Step *s, const Var **var)
 	const Const *k;
 	int			x;
 
+	*s = (Step) {0};
 	if (!IsA(e, FuncExpr) || list_length(fe->args) != 2)
 		return false;
 	switch (fe->funcid)
@@ -308,13 +309,13 @@ window_range(const Step *s, int slot, Timestamp ws, Timestamp we, Timestamp min,
 static bool
 windows_ranges(const Step *s, int slot, Timestamp min, Timestamp max, SiftAggRangeSet *out)
 {
-	MemoryContext calls = AllocSetContextCreate(CurrentMemoryContext, "sift periodic calendar", ALLOCSET_SMALL_SIZES),
-				old = MemoryContextSwitchTo(calls);
-	Timestamp  *cuts = NULL,
-				ws = s->win == 0 ? min : window_start(s->ttype, s->win, min);
+	Timestamp  *cuts = NULL;
 	int			ncut = s->ttype == TIMESTAMPTZOID ? clock_cuts(min, max, &cuts) : 0,
 				ci = 0,
 				nwin = 0;
+	MemoryContext calls = AllocSetContextCreate(CurrentMemoryContext, "sift periodic calendar", ALLOCSET_SMALL_SIZES),
+				old = MemoryContextSwitchTo(calls);
+	Timestamp	ws = s->win == 0 ? min : window_start(s->ttype, s->win, min);
 	double		covered = 0;
 	bool		ok = ncut >= 0;
 
@@ -334,6 +335,8 @@ windows_ranges(const Step *s, int slot, Timestamp min, Timestamp max, SiftAggRan
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(calls);
+	if (cuts != NULL)
+		pfree(cuts);
 	return ok && covered * PERIODIC_SHARE <= (double) max - (double) min + 1;
 }
 

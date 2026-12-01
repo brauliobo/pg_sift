@@ -387,6 +387,15 @@ const_node(Comp *c, Oid typid, int32 typmod, Datum value, bool isnull)
 	return n;
 }
 
+/* numeric parameters (both external $n and InitPlan/LATERAL PARAM_EXEC) may hold NaN, Infinity, or any scale at execution time: always SVEC_DATUM for plan/exec invariance */
+static SiftVexprNode *
+param_const(Comp *c, const Param *p, Datum value, bool isnull)
+{
+	if (getBaseType(p->paramtype) == NUMERICOID)
+		return numeric_datum(c, value, isnull);
+	return const_node(c, p->paramtype, p->paramtypmod, value, isnull);
+}
+
 /* the value of a PARAM_EXEC of this execution (a sub-select that has not run yet runs now); before it a NULL of its type stands for it */
 static SiftVexprNode *
 exec_param_node(Comp *c, const Param *p)
@@ -394,12 +403,12 @@ exec_param_node(Comp *c, const Param *p)
 	EState	   *estate = c->in->estate;
 	ParamExecData *prm;
 
-	if (estate == NULL)
-		return const_node(c, p->paramtype, p->paramtypmod, (Datum) 0, true);
+	if (estate == NULL || estate->es_param_exec_vals == NULL)
+		return param_const(c, p, (Datum) 0, true);
 	prm = &estate->es_param_exec_vals[p->paramid];
 	if (prm->execPlan != NULL)
 		ExecSetParamPlan(prm->execPlan, GetPerTupleExprContext(estate));
-	return const_node(c, p->paramtype, p->paramtypmod, prm->value, prm->isnull);
+	return param_const(c, p, prm->value, prm->isnull);
 }
 
 /* the value this execution gives $n; before it (the path being made) a NULL of its type stands for it */
@@ -414,10 +423,10 @@ param_node(Comp *c, const Param *p)
 	if (p->paramkind != PARAM_EXTERN)
 		return NULL;
 	if (c->params == NULL)
-		return const_node(c, p->paramtype, p->paramtypmod, (Datum) 0, true);
+		return param_const(c, p, (Datum) 0, true);
 	if (!sift_agg_param_value(c->params, p, &value, &isnull))
 		return NULL;
-	return const_node(c, p->paramtype, p->paramtypmod, value, isnull);
+	return param_const(c, p, value, isnull);
 }
 
 static SiftVexprNode *
@@ -505,10 +514,17 @@ binary_node(Comp *c, const char *name, const Node *l, const Node *r, bool distin
 	{
 		if (dl == DOM_NUM && (a->type == SVEC_DATUM || b->type == SVEC_DATUM))
 		{
-			if (IsA(l, Const))
-				a = numeric_datum(c, ((const Const *) l)->constvalue, ((const Const *) l)->constisnull);
-			if (IsA(r, Const))
-				b = numeric_datum(c, ((const Const *) r)->constvalue, ((const Const *) r)->constisnull);
+			const Node *la = l;
+			const Node *ra = r;
+
+			while (IsA(la, RelabelType))
+				la = (const Node *) ((const RelabelType *) la)->arg;
+			while (IsA(ra, RelabelType))
+				ra = (const Node *) ((const RelabelType *) ra)->arg;
+			if (IsA(la, Const))
+				a = numeric_datum(c, ((const Const *) la)->constvalue, ((const Const *) la)->constisnull);
+			if (IsA(ra, Const))
+				b = numeric_datum(c, ((const Const *) ra)->constvalue, ((const Const *) ra)->constisnull);
 		}
 		if (is_bool(a) != is_bool(b) || (is_bool(a) && cmp != SCMP_EQ && cmp != SCMP_NE))
 			return NULL;
