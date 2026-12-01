@@ -8,6 +8,8 @@
 #include "postgres.h"
 
 #include "access/htup_details.h"
+#include "lib/ilist.h"
+#include "storage/ipc.h"
 #include "catalog/pg_type.h"
 #include "utils/jsonb.h"
 #include "utils/lsyscache.h"
@@ -335,6 +337,49 @@ sift_col_shred_leaf(const SiftColShredAdapter *a, int attno, int i, SiftColDef *
 		def->parent += a->attr[attno].base;
 }
 
+typedef struct ShredKeysCleanup
+{
+	dlist_node	link;
+	MemoryContextCallback reset;
+	SiftShred  *shred;
+} ShredKeysCleanup;
+
+static dlist_head live_shred_keys = DLIST_STATIC_INIT(live_shred_keys);
+
+static void
+shred_keys_unlink(void *arg)
+{
+	ShredKeysCleanup *entry = arg;
+
+	dlist_delete(&entry->link);
+}
+
+static void
+shred_keys_at_exit(int code, Datum arg)
+{
+	dlist_iter	it;
+
+	dlist_foreach(it, &live_shred_keys)
+		sift_shred_reset_keys(dlist_container(ShredKeysCleanup, link, it.cur)->shred);
+}
+
+static void
+track_shred_keys(SiftShred *sh)
+{
+	static bool hooked;
+	ShredKeysCleanup *entry = MemoryContextAlloc(sh->mcxt, sizeof(*entry));
+
+	if (!hooked)
+	{
+		before_shmem_exit(shred_keys_at_exit, 0);
+		hooked = true;
+	}
+	entry->shred = sh;
+	entry->reset = (MemoryContextCallback) {.func = shred_keys_unlink,.arg = entry};
+	dlist_push_head(&live_shred_keys, &entry->link);
+	MemoryContextRegisterResetCallback(sh->mcxt, &entry->reset);
+}
+
 /* MEM[MEM-IDLE-16]: lazy shredder ctx + frames + cdict (0 B for an index that is only read; ~5 KB on the first row shredded; lives as long as its owner) */
 static SiftShred *
 shred_of(SiftColShredAdapter *a)
@@ -345,6 +390,12 @@ shred_of(SiftColShredAdapter *a)
 
 		a->sh = sift_shred_create(a->spec, NULL, true);
 		MemoryContextSwitchTo(old);
+		for (int g = 1; g < a->spec->ngroups; g++)
+			if (a->spec->groups[g].kind == SIFT_SHRED_MAP)
+			{
+				track_shred_keys(a->sh);
+				break;
+			}
 		if (a->keep_payloads)
 			a->sh->pay_fn = sift_shred_pay_jsonb;
 	}

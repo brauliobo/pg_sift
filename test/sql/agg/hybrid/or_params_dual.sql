@@ -2,7 +2,6 @@
 \pset format unaligned
 SET client_min_messages = warning;
 SET work_mem = '64kB';
-SET statement_timeout = '2s';
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE TABLE docs (id int, value_num numeric(8, 2), counter_a float8, body text);
@@ -15,6 +14,7 @@ SET enable_seqscan = off;
 SET enable_bitmapscan = off;
 SET effective_cache_size = '8kB';
 SET plan_cache_mode = force_generic_plan;
+SET statement_timeout = '2s';
 
 PREPARE docs_rows(numeric, float8) AS SELECT id FROM docs
 WHERE body @@> 'alpha' OR (value_num > $1 AND counter_a >= $2);

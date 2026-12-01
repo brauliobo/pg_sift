@@ -24,7 +24,7 @@ extern bool sift_win_regroup_type_ok(SiftVecType t);
 
 /* Whether rows of the columns of the input (and of these Vars of the table, which join them) in that many partitions are held within max_bytes, keeping the first keep rows of each
  * (0: all of them): the planner's estimate */
-extern bool sift_win_regroup_fits(const SiftAggInput *input, const List *vars, double rows, double groups, uint64 keep, uint64 max_bytes);
+extern bool sift_win_regroup_fits(const SiftAggInput *input, const List *vars, int n_part, double rows, double groups, uint64 keep, uint64 max_bytes);
 
 /* Regroup the source. A spill sorts both keys in one pass and replaces the order columns with peer counters. */
 extern SiftAggSource *sift_win_regroup_over(MemoryContext cx, SiftAggSource *src, const SiftAggInput *in, SiftAggWindowSpec *spec, uint64 max_bytes);

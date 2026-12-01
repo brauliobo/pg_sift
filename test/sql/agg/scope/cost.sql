@@ -75,9 +75,10 @@ SELECT result_rows, vs_normal_plan FROM same(in_scope('d.settings ->> ''tier'' =
 -- a filter PostgreSQL has statistics for (the primary key and its values): its estimate stands and the btree plan reads the few parents
 SELECT * FROM same(in_scope('d.id IN (3, 4)', 1));
 SELECT * FROM same(join_scope('d.id IN (3, 4)', 1));
--- the literal CTE bounds the scan to a few parents, so the aggregate's part opens are cheap
-SELECT * FROM same(cte_scope('d.id IN (3, 4)', 1)) \gset
-\echo :plan :result_rows :vs_normal_plan
+-- the literal CTE bounds the scan to a few parents in the ordered Format 2 index. The unclustered Format 1 index keeps the btree plan.
+SELECT plan = CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 'normal' ELSE 'SiftAgg' END AS expected_plan,
+	result_rows, vs_normal_plan FROM same(cte_scope('d.id IN (3, 4)', 1)) \gset
+\echo :expected_plan :result_rows :vs_normal_plan
 DROP FUNCTION in_scope(text, int), cte_scope(text, int), join_scope(text, int), plan_of(text), same(text);
 DROP TABLE sc_facts, sc_dims, sc_kinds;
 DROP EXTENSION pg_sift;

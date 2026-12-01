@@ -213,8 +213,9 @@ sift_shred_reset_keys(SiftShred *sh)
 {
 	if (sh->dict_cx != NULL)
 	{
-		MemoryContextReset(sh->dict_cx);
-		sh->dict = sift_cdict_create(sh->dict_cx);
+		MemoryContextDelete(sh->dict_cx);
+		sh->dict_cx = NULL;
+		sh->dict = NULL;
 	}
 }
 

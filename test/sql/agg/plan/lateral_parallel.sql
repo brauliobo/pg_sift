@@ -13,10 +13,12 @@ INSERT INTO lat_keys
 SELECT i, i % 12, CASE WHEN i % 3 <> 0 THEN i % 40 END FROM generate_series(1, 60) i;
 INSERT INTO lat_dim
 SELECT i % 12, CASE WHEN i % 7 <> 0 THEN i * 7 % 40 END FROM generate_series(1, 30) i;
+SET LOCAL client_min_messages = warning;
 CREATE INDEX ON lat_fact (dim_a_id);
 CREATE INDEX ON lat_fact USING sift_col (dim_a_id, flag);
 CREATE INDEX ON lat_keys (grp);
 CREATE INDEX ON lat_keys USING sift_col (id, grp, prop);
+RESET client_min_messages;
 ANALYZE lat_fact, lat_keys, lat_dim;
 
 SET LOCAL max_parallel_workers_per_gather = 2;

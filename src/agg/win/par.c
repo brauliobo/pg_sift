@@ -14,8 +14,6 @@
 #define RG_FIRST_SLOTS		1024
 #define RG_MAX_ROWS			(MaxAllocSize / sizeof(SiftI128))
 #define RG_MAX_GROUPS		(MaxAllocSize / (sizeof(int64) * SIFT_WIN_MAX_KEYS))
-#define RG_GROUP_BYTE		(sizeof(int64) * SIFT_WIN_MAX_KEYS + 2 * sizeof(uint32) + sizeof(uint8))
-#define RG_GROUP_BYTES(np)	((uint64) (np) * RG_GROUP_BYTE)
 #define RG_NO_GROUP			UINT32_MAX
 
 typedef struct SiftWinRegroupSpec
@@ -96,8 +94,14 @@ row_bytes_of(const SiftVecType *type, int ncols)
 	return b;
 }
 
+static uint64
+regroup_group_bytes(int n_part)
+{
+	return n_part * sizeof(int64) + 2 * sizeof(uint32) + sizeof(uint8);
+}
+
 bool
-sift_win_regroup_fits(const SiftAggInput *input, const List *vars, double rows, double groups, uint64 keep, uint64 max_bytes)
+sift_win_regroup_fits(const SiftAggInput *input, const List *vars, int n_part, double rows, double groups, uint64 keep, uint64 max_bytes)
 {
 	SiftAggInput in = *input;
 	SiftVecType type[SIFT_AGG_MAX_COLS];
@@ -113,13 +117,14 @@ sift_win_regroup_fits(const SiftAggInput *input, const List *vars, double rows, 
 	/* keep_best leaves the first keep rows of each partition whenever the rows fill the memory: twice that is what the plan counts on */
 	if (keep > 0)
 		rows = Min(rows, 2.0 * keep * groups);
-	return rows * row_bytes_of(type, in.ncols) + groups * RG_GROUP_BYTE <= max_bytes * 0.9;
+	return rows * row_bytes_of(type, in.ncols) + groups * regroup_group_bytes(n_part) <= max_bytes * 0.9;
 }
 
 static bool
 grow_rows(Regroup *g)
 {
-	const uint64 room = g->spec.max_bytes > RG_GROUP_BYTES(g->gcap) ? (g->spec.max_bytes - RG_GROUP_BYTES(g->gcap)) / g->row_bytes : 0;
+	const uint64 used = g->gcap * regroup_group_bytes(g->spec.n_part);
+	const uint64 room = g->spec.max_bytes > used ? (g->spec.max_bytes - used) / g->row_bytes : 0;
 	const uint32 cap = (uint32) Min(Min(room, RG_MAX_ROWS), g->cap == 0 ? RG_FIRST_ROWS : (uint64) g->cap * 2);
 
 	if (cap <= g->cap)
@@ -174,7 +179,7 @@ static bool
 grow_groups(Regroup *g)
 {
 	const uint64 used = (uint64) g->cap * g->row_bytes;
-	const uint64 room = g->spec.max_bytes > used ? (g->spec.max_bytes - used) / RG_GROUP_BYTE : 0;
+	const uint64 room = g->spec.max_bytes > used ? (g->spec.max_bytes - used) / regroup_group_bytes(g->spec.n_part) : 0;
 	const uint32 gcap = (uint32) Min(Min(room, RG_MAX_GROUPS), g->gcap == 0 ? RG_FIRST_SLOTS : (uint64) g->gcap * 2);
 
 	if (gcap <= g->gcap)
