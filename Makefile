@@ -27,12 +27,13 @@ regress-results-dirs: ; @mkdir -p $(sort $(addprefix test/results/,$(dir $(REGRE
 # SIFT_FAST_DEBUG=1 builds with -g1 (line tables, enough for backtraces) instead of -g: smaller objects, a faster link; the optimization is the same.
 # SIFT_CCACHE=auto (default): compile through ccache when it is installed; SIFT_CCACHE=0 runs the compiler itself. The checkout and the build directory are always mapped
 # to fixed prefixes, so that the debug info and __FILE__ do not tell the checkouts apart or hold the path of the machine that built the library.
-PG_CPPFLAGS = $(addprefix -I$(srcdir)/,$(SIFT_INCDIRS)) $(SIFT_FMV_CPPFLAGS)
+SIFT_SRCDIR = $(patsubst %/,%,$(or $(srcdir),.))
+PG_CPPFLAGS = $(addprefix -I$(SIFT_SRCDIR)/,$(SIFT_INCDIRS)) $(SIFT_FMV_CPPFLAGS)
 # an implicit declaration is an error: gcc 13 only warns, and a function taken to return int cuts a pointer to 32 bits (an include dropped from a file whose code is built only with assertions did that)
 SIFT_CCACHE ?= auto
 SIFT_USE_CCACHE := $(and $(filter-out 0,$(SIFT_CCACHE)),$(shell command -v ccache 2>/dev/null))
 export CCACHE_BASEDIR ?= $(CURDIR)
-SIFT_PREFIX_MAP = -ffile-prefix-map=$(abspath $(or $(srcdir),.))=.
+SIFT_PREFIX_MAP = -ffile-prefix-map=$(abspath $(SIFT_SRCDIR))=.
 PG_CFLAGS = -O2 $(if $(filter-out 0,$(SIFT_FAST_DEBUG)),-g1,-g) $(SIFT_PREFIX_MAP) -ffp-contract=off -MMD -Wno-declaration-after-statement -Werror=implicit-function-declaration -pthread $(SIFT_BASE_ISA)
 SHLIB_LINK += -pthread
 # PGXS inherits -flto=auto from some distributions' pg_config: a link step that starts one job per core.
@@ -147,13 +148,13 @@ all: update-sql
 -include $(wildcard $(OBJS:.o=.d))
 
 # The module version the library reports (scripts/build/id.sh); build_id.h is rewritten only when the id changes, so that handler.o is rebuilt then and no other file.
-SIFT_BUILD_ID ?= $(shell $(srcdir)/scripts/build/id.sh $(or $(srcdir),.))
+SIFT_BUILD_ID ?= $(shell $(SIFT_SRCDIR)/scripts/build/id.sh $(SIFT_SRCDIR))
 SIFT_GEN := $(if $(SIFT_OUT),$(SIFT_OUT)/gen,$(SRC))
 $(SIFT_GEN)/core/build_id.h: FORCE
 	@mkdir -p $(@D); echo '#define SIFT_BUILD_ID "$(SIFT_BUILD_ID)"' >$@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
 $(SIFT_OBJ)$(SRC)/core/handler.o: $(SIFT_GEN)/core/build_id.h
 # The identity of the sources and of the options that change them (scripts/build/code-id.sh): the shared tables of a server are told apart by it (col/dsmreg.c); rewritten only when it changes, so that only dsmreg.o is rebuilt then.
-SIFT_CODE_ID = $(shell $(srcdir)/scripts/build/code-id.sh $(or $(srcdir),.) '$(filter -DSIFT_%,$(CPPFLAGS))')
+SIFT_CODE_ID = $(shell $(SIFT_SRCDIR)/scripts/build/code-id.sh $(SIFT_SRCDIR) '$(filter -DSIFT_%,$(CPPFLAGS))')
 $(SIFT_GEN)/core/code_id.h: FORCE
 	@mkdir -p $(@D); echo '#define SIFT_CODE_ID "$(SIFT_CODE_ID)"' >$@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
 $(SIFT_OBJ)$(SRC)/col/dsmreg.o: $(SIFT_GEN)/core/code_id.h
