@@ -338,26 +338,46 @@ sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 	for (;;)
 	{
 		const SiftL0BatchHeader *rec = (const SiftL0BatchHeader *) recs[0]->data;
-		uint32		applied;
+		uint32		applied,
+					hot;
 		bool		busy;
 
 		CHECK_FOR_INTERRUPTS();
-		if (hot_ok && sift_l0_hot_batches(rel, part_id, key_lo, &rec, 1, &applied) == SIFT_L0_GC_APPLIED)
+		hot = hot_ok ? sift_l0_hot_batches(rel, part_id, key_lo, &rec, 1, &applied) : SIFT_L0_NOT_HOT;
+		if (hot == SIFT_L0_GC_APPLIED)
 			return SIFT_L0_APPENDED;
+		if (hot == SIFT_L0_OTHER_KIND)
+			return SIFT_L0_NO_ROOM;
 		busy = sift_l0_lock_busy(rel, part_id);
 		if (!sift_l0_lock_range(rel, part_id, key_lo, key_hi, &e))
 			return SIFT_L0_MOVED;
-		if (hot_ok && sift_l0_settle(rel, part_id, key_lo, &e, false, busy) == SIFT_L0_HOT)
+		if (hot_ok)
+		{
+			SiftL0Route route = sift_l0_settle(rel, part_id, key_lo, &e, false, busy);
+
+			if (route == SIFT_L0_HOT)
+			{
+				UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+				continue;
+			}
+			if (route == SIFT_L0_REFUSED)
+			{
+				UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+				return SIFT_L0_NO_ROOM;
+			}
+		}
+		if (e.l0_slab_blk != InvalidBlockNumber && sift_l0_slab_is_dir(rel, part_id, e.l0_slab_blk))
 		{
 			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-			continue;
+			return SIFT_L0_NO_ROOM;
 		}
 		c = chain_to_append(rel, part_id, e.l0_slab_blk);
 		if (!c.live && chain_has_room(&c, nrecs))
 			break;
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-		if (e.l0_slab_blk == InvalidBlockNumber || !sift_l0_slab_flush(rel, part_id, key_lo, spec))
+		if (e.l0_slab_blk == InvalidBlockNumber)
 			return SIFT_L0_NO_ROOM;
+		(void) sift_l0_slab_flush_at(rel, part_id, key_lo, spec, e.l0_slab_blk);
 	}
 	first = c.tail == InvalidBlockNumber;
 	anchor = c.tail;
@@ -741,11 +761,11 @@ sift_l0_slab_flush_cold(Relation rel, uint64 part_id, const uint8 *key_lo, const
 }
 
 bool
-sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec)
+sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber expect_head)
 {
 	SiftPartitionEntry entry;
 	BlockNumber head;
-	BlockNumber first_seen = InvalidBlockNumber;
+	BlockNumber first_seen = expect_head;
 	BlockNumber flush_lock;
 	LOCKTAG		tag;
 	bool		nested;
@@ -780,4 +800,10 @@ sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sift
 	UnlockPage(rel, flush_lock, ExclusiveLock);
 	sift_f2_maint_note_parts(rel, &entry, 1, NULL, NULL);
 	return true;
+}
+
+bool
+sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec)
+{
+	return sift_l0_slab_flush_at(rel, part_id, key_lo, spec, InvalidBlockNumber);
 }

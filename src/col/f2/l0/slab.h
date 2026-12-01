@@ -112,7 +112,8 @@ extern void sift_l0_slab_flush_cold(Relation rel, uint64 part_id, const uint8 *k
 /* The rows of rb (in any order) as a sorted L0 part, written and not committed; false, with no part, when rb is empty */
 extern bool sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, SiftRowBuf *rb, SiftPartDesc *d);
 
-/* Sorts the slab of the partition into an L0 part and commits it, the chain released; false when the partition has no slab */
+/* Sorts the slab of the partition into an L0 part and commits it, the chain released; false when the partition has no slab (or, for _at, when its anchor is no longer expect_head) */
 extern bool sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec);
+extern bool sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber expect_head);
 
 #endif							/* SIFT_L0_SLAB_H */

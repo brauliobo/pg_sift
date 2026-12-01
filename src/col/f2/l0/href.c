@@ -472,7 +472,7 @@ seal_if_full(Relation rel, uint64 part_id, BlockNumber tail)
 }
 
 SiftL0Append
-sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n)
+sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftPartSpec *spec)
 {
 	SiftPartitionEntry e;
 	SiftHrefIo	h;
@@ -481,6 +481,8 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 	bool		first,
 				hot_ok = n <= SIFT_L0_HOT_MAX_REFS;
 
+	if (n > SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP)
+		return SIFT_L0_NO_ROOM;
 	for (;;)
 	{
 		uint32		applied,
@@ -512,15 +514,18 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 				return SIFT_L0_NO_ROOM;
 			}
 		}
-		break;
+		if (head == InvalidBlockNumber || chain_takes(rel, part_id, head, n))
+			break;
+		if (sift_l0_slab_is_dir(rel, part_id, head) || !sift_l0_slab_is_href(rel, part_id, head))
+		{
+			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+			return SIFT_L0_NO_ROOM;
+		}
+		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		(void) sift_l0_slab_flush_at(rel, part_id, key_lo, spec, head);
 	}
 	sift_href_io_init(&h, rel, (uint32) part_id);
 	first = head == InvalidBlockNumber;
-	if (head != InvalidBlockNumber && !chain_takes(rel, part_id, head, n))
-	{
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-		return SIFT_L0_NO_ROOM;
-	}
 	if (head == InvalidBlockNumber)
 	{
 		uint32		k = Min(n, (uint32) SIFT_L0_HEAPREF_CAP);

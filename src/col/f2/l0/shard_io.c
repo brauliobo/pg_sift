@@ -152,17 +152,20 @@ sift_l0_hot_active(Relation rel, uint64 part_id)
 static void
 flush_if_wanted(Relation rel, uint64 part_id, const uint8 *key_lo, SiftL0ShardShm *shm)
 {
-	uint32		want = pg_atomic_read_u32(&shm->flush_wanted);
+	BlockNumber dir = pg_atomic_read_u32(&shm->dir_blk);
+	uint32		want;
 
+	pg_read_barrier();
+	want = pg_atomic_read_u32(&shm->flush_wanted);
 	if (want == SIFT_L0_FLUSH_ASYNC && pg_atomic_compare_exchange_u32(&shm->flush_wanted, &want, SIFT_L0_FLUSH_QUEUED))
 		sift_l0_slab_request_flush(rel, part_id);
-	else if (want == SIFT_L0_FLUSH_NOW && pg_atomic_compare_exchange_u32(&shm->flush_wanted, &want, SIFT_L0_FLUSH_RUNNING))
+	else if (want == SIFT_L0_FLUSH_NOW && dir != NO_BLOCK && pg_atomic_compare_exchange_u32(&shm->flush_wanted, &want, SIFT_L0_FLUSH_RUNNING))
 	{
 		bool		flushed = false;
 
 		PG_TRY();
 		{
-			flushed = sift_l0_slab_flush(rel, part_id, key_lo, &sift_f2_store_open(rel)->spec);
+			flushed = sift_l0_slab_flush_at(rel, part_id, key_lo, &sift_f2_store_open(rel)->spec, dir);
 		}
 		PG_FINALLY();
 		{
@@ -220,7 +223,7 @@ sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 
 	*applied = 0;
 	if (shm == NULL)
-		return SIFT_L0_NOT_HOT;
+		return other ? SIFT_L0_OTHER_KIND : SIFT_L0_NOT_HOT;
 	sift_href_io_init(&h, rel, (uint32) part_id);
 	c = (SiftL0ShardCtx) {.io = &h.io,.shm = shm};
 	PG_TRY();
@@ -330,6 +333,7 @@ promote(Relation rel, SiftL0ShardShm *shm, uint64 part_id, const uint8 *key_lo, 
 	dir = anchor == NO_BLOCK ? sift_l0_dir_create(&h.io, SIFT_L0_SHARD_ABS_MAX, NO_BLOCK, 1, flags, xid_floor()) :
 		sift_l0_dir_promote(&h.io, anchor, SIFT_L0_SHARD_ABS_MAX, xid_floor());
 	commit_anchor(rel, part_id, key_lo, dir);
+	pg_atomic_write_u32(&shm->flush_wanted, SIFT_L0_FLUSH_NONE);
 	sift_l0_shm_load(&h.io, shm, dir);
 }
 

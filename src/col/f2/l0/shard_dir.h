@@ -214,8 +214,8 @@ typedef enum SiftL0Route
 
 /*
  * Places the references, or the batch records, through the group commit of the partition's directory, with no lock of the partition: *applied of them are placed on return. SIFT_L0_GC_APPLIED when all
- * are, SIFT_L0_GC_STALE when a flush changed the directory (the caller goes on past *applied), SIFT_L0_NOT_HOT when the partition has none. sift_l0_hot_refs gives SIFT_L0_OTHER_KIND
- * when the directory takes batch records: the references go there as rows, and the lock of the partition would only say so.
+ * are, SIFT_L0_GC_STALE when a flush changed the directory (the caller goes on past *applied), SIFT_L0_NOT_HOT when the partition has none, and SIFT_L0_OTHER_KIND when the directory
+ * takes the other kind (references vs batch records).
  */
 extern bool sift_l0_hot_active(Relation rel, uint64 part_id);
 extern uint32 sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0HeapRef *refs, uint32 n, uint32 *applied);
