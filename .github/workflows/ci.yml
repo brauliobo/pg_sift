@@ -22,10 +22,10 @@ name: ci
 # The `cassert` job is PostgreSQL 18 built with assertions, on the regression tests that run workers (`ASSERT_JOBS` of scripts/ci/affected.sh), for a pull request that
 # changes a source that starts workers or handles snapshots (`ASSERT_MARK`) or carries the label `assertions`; a push and a dispatch run the family in two shards on Format 2.0 and two on Format 1.0.
 # The shards share the server cache and the extension artifact from `cassert-build`.
-# Build once, test thin: each (PostgreSQL major, architecture) calls ci-pg.yml (`pg-build` then `pg` on x86_64 so pg18/pg19 can reuse pg17/pg18 testing, `pg-arm` on AArch64), whose build stage compiles the flavors of the entry once (scripts/ci/build.sh: the test library and the release library,
+# Build once, test thin: each PostgreSQL major on x86_64 calls ci-pg-build.yml then ci-pg-test.yml (`pg17-build`/`pg17`, `pg18-build`/`pg18`+`pg18-upgrade`, `pg19-build`/`pg19`) so each major builds and fails independently while pg18-upgrade/pg19 can reuse pg17/pg18 testing, and `pg-arm` calls ci-pg.yml on AArch64; each build stage compiles the flavors of the entry once (scripts/ci/build.sh: the test library and the release library,
 # each on a runner of its own, on every core, through ccache and lld) into one archive each, and whose test shards install them without compiling (a shallow checkout; the compiler, the tag history and the compiler
 # caches only where a job of the shard needs them, `scripts/ci.sh --toolchain`, `--history`). The shards of an entry wait for the build of that entry, not for the slowest one of the run.
-# A push runs the PostgreSQL 18 x86 entry in six shards of Format 2.0 and three of Format 1.0, and three shards each of the compatibility entries (17, 19, AArch64: `COMPAT_JOBS` of scripts/ci/affected.sh: the regression
+# A push runs the PostgreSQL 18 x86 entry in six shards of Format 2.0 and four of Format 1.0, and three shards each of the compatibility entries (17, 19, AArch64: `COMPAT_JOBS` of scripts/ci/affected.sh: the regression
 # tests, isolation, the crash and standby tests, the corpus and the plan bands; pg_upgrade only on the entry of 19, so that 17 and AArch64 compile and fetch nothing).
 # The shards keep their scratch in RAM (/dev/shm) when the runner has the room for it, else on their disk.
 # No scheduled run is enabled in this repository: dispatch the workflow to run it.
@@ -78,9 +78,17 @@ jobs:
       replication: ${{ steps.scope.outputs.replication }}
       macos: ${{ steps.scope.outputs.macos }}
       formula: ${{ steps.scope.outputs.formula }}
+      formula_file_changed: ${{ steps.scope.outputs.formula_file_changed }}
       musl: ${{ steps.scope.outputs.musl }}
       hardened: ${{ steps.scope.outputs.hardened }}
-      pg_x86: ${{ steps.matrix.outputs.pg_x86 }}
+      pg17_builds: ${{ steps.matrix.outputs.pg17_builds }}
+      pg17_tests: ${{ steps.matrix.outputs.pg17_tests }}
+      pg18_builds: ${{ steps.matrix.outputs.pg18_builds }}
+      pg18_tests: ${{ steps.matrix.outputs.pg18_tests }}
+      pg18_upgrade: ${{ steps.matrix.outputs.pg18_upgrade }}
+      pg19_builds: ${{ steps.matrix.outputs.pg19_builds }}
+      pg19_tests: ${{ steps.matrix.outputs.pg19_tests }}
+      pg19_prev: ${{ steps.matrix.outputs.pg19_prev }}
       pg_arm: ${{ steps.matrix.outputs.pg_arm }}
       cassert: ${{ steps.matrix.outputs.cassert }}
     steps:
@@ -96,6 +104,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CIPR: ${{ startsWith(github.head_ref, 'integration/') || contains(github.event.pull_request.labels.*.name, 'ci-full') }}
           ONLY: ${{ inputs.only }}
+          BEFORE: ${{ github.event.before }}
         run: |
           base=all
           case "$GITHUB_EVENT_NAME" in
@@ -108,6 +117,16 @@ jobs:
           esac
           echo "base: $base"
           scripts/ci.sh affected --list "$base" | tee -a "$GITHUB_STEP_SUMMARY"
+          formula_file_changed=false
+          if [ "$base" != all ]; then
+            mb=$(git merge-base "$base" HEAD)
+            [ -z "$(git diff --name-only "$mb" HEAD -- Formula/pg_sift.rb)" ] || formula_file_changed=true
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] && git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null; then
+            [ -z "$(git diff --name-only "$BEFORE" HEAD -- Formula/pg_sift.rb)" ] || formula_file_changed=true
+          elif git rev-parse --verify -q HEAD^ >/dev/null; then
+            [ -z "$(git diff --name-only HEAD^ HEAD -- Formula/pg_sift.rb)" ] || formula_file_changed=true
+          fi
+          echo "formula_file_changed=$formula_file_changed" >> "$GITHUB_OUTPUT"
           # a pull request that is neither from an integration branch nor labeled `ci-full` runs the fast tier on x86 and the assertions family (below), not the other platforms
           if { [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$CIPR" != true ]; } || [ -n "$ONLY" ]; then
             scripts/ci.sh affected --github "$base" | grep -vE '^(sqlite|mariadb|replication|macos)=' | tee -a "$GITHUB_OUTPUT"
@@ -142,10 +161,9 @@ jobs:
           LABEL_ASSERTIONS: ${{ contains(github.event.pull_request.labels.*.name, 'assertions') }}
         run: |
           # The entries of `postgresql` (`tests`) and of `cassert`, one per runner. A pull request: one PostgreSQL 18 job, the regression tests of the areas the diff touches (`jobs`, narrower than the push's: scripts/ci/areas.tsv
-          # `fast:` rows) and the tests it touches (`only`, SIFT_CI_JOBS), and the same on Format 1.0 when the diff touches a format (`f1`). A push: PostgreSQL 18 in four shards of Format 2.0 and three of Format 1.0
+          # `fast:` rows) and the tests it touches (`only`, SIFT_CI_JOBS), and the same on Format 1.0 when the diff touches a format (`f1`). A push: PostgreSQL 18 in six shards of Format 2.0 and four of Format 1.0
           # (the jobs of 17 that install a library flavor run one after the other, apart from the pool, scripts/ci.sh, and the 4 cores of a hosted x86 runner take 16 to 18 minutes for a third of the 18 quick tier,
-          # hosted run 42152410447), three shards of each compatibility entry (17, 19, AArch64: 511 to 520 jobs, two shards ran into the limit of 40 minutes), and the assertions family in two shards of each
-          # format (one shard of Format 1.0, 404 jobs, ran into it in every push). Format 1.0 installs the build of Format 2.0
+          # hosted run 42152410447), three shards of each compatibility entry (17, 19, AArch64: 511 to 520 jobs, two shards ran into the limit of 40 minutes), and the assertions family in three shards of Format 2.0 and two of Format 1.0. Format 1.0 installs the build of Format 2.0
           set -o pipefail   # a jq error must fail the step: an empty matrix skips every test job and the gate passes
           m=$(jq -nc --arg compat "$COMPAT" --arg compat17 "$COMPAT17" --arg compatarm "$COMPATARM" --argjson n "${NSHARDS:-1}" --arg cipr "$CIPR" --arg cassert "$CASSERT" --arg cassertjobs "$CASSERTJOBS" --arg label "$LABEL_ASSERTIONS" --arg pg "$PG" --arg fastpg "$FASTPG" --arg f1 "${F1:-false}" --arg jobs "$JOBS" --arg fast "$FAST" --arg fastjobs "$FASTJOBS" --arg event "$EVENT" --arg versions "$VERSIONS" --arg formats "${FORMATS:-2 1}" --arg only "$ONLY" '
             def runs($pgs; $m; $rest): [range(1; $m + 1) as $s | ({pg: $pgs, shard: $s, n: $m, tier: "quick"} + $rest)];
@@ -158,7 +176,7 @@ jobs:
             else
               {tests: (if $pg == "true" then
                     runs(18; (if $n > 1 then 6 else $n end); {jobs: $jobs, format: 2})
-                    + (if $f1 == "true" then runs(18; (if $n > 1 then 3 else 1 end); {jobs: $jobs, format: 1}) else [] end)
+                    + (if $f1 == "true" then runs(18; (if $n > 1 then 4 else 1 end); {jobs: $jobs, format: 1}) else [] end)
                     + runs(17; 3; {jobs: $jobs, only: $compat17, format: 2})
                     + runs(19; 3; {jobs: $jobs, only: $compat, format: 2})
                     + runs(18; 3; {jobs: $jobs, only: $compatarm, arm: true, format: 2}) else [] end),
@@ -198,8 +216,22 @@ jobs:
                  + (if $release | split(" ") | index($bin) then [{name: "release", flavors: "release"}] else [] end)
                  + (if $sb8 and $bin == "pg18-x86_64" then [{name: "sb8", flavors: "sb8"}] else [] end)
                  + (if $need_prev and ($reuse_prev | not) then [{name: "prev-pg", flavors: "testing", pg: ($pg - 1)}] else [] end))}]' <<<"$m")
-          jq -r '"pg_x86=" + (map(select(.arm | not)) | tojson)' <<<"$pg_entries" | tee -a "$GITHUB_OUTPUT"
-          jq -r '"pg_arm=" + (map(select(.arm)) | tojson)' <<<"$pg_entries" | tee -a "$GITHUB_OUTPUT"
+          jq -r '
+            def by_bin($b): (map(select(.bin == $b)) | .[0]) // {builds: [], tests: [], prev_bin: ""};
+            by_bin("pg17-x86_64") as $p17 |
+            by_bin("pg18-x86_64") as $p18 |
+            by_bin("pg19-x86_64") as $p19 |
+            ($p18.prev_bin != "") as $u18 |
+            "pg17_builds=" + ($p17.builds | tojson),
+            "pg17_tests=" + ($p17.tests | tojson),
+            "pg18_builds=" + ($p18.builds | tojson),
+            "pg18_tests=" + (if $u18 then [$p18.tests[] | select(.format != 2 or .shard != 1)] else $p18.tests end | tojson),
+            "pg18_upgrade=" + (if $u18 then [$p18.tests[] | select(.format == 2 and .shard == 1)] else [] end | tojson),
+            "pg19_builds=" + ($p19.builds | tojson),
+            "pg19_tests=" + ($p19.tests | tojson),
+            "pg19_prev=" + $p19.prev_bin,
+            "pg_arm=" + (map(select(.arm)) | tojson)
+          ' <<<"$pg_entries" | tee -a "$GITHUB_OUTPUT"
 
   # no PostgreSQL: the syntax of every script, the portable core, the map of areas against the tests, the workflows
   lint:
@@ -217,43 +249,89 @@ jobs:
       - name: actionlint
         run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 && ./actionlint
 
-  # each (PostgreSQL major, x86_64): build legs first (so pg18/pg19 reuse pg17/pg18 testing), then test shards (ci-pg.yml)
-  pg-build:
-    name: Build ${{ matrix.bin }}
+  # each PostgreSQL major on x86_64 builds and tests independently via ci-pg-build.yml and ci-pg-test.yml; pg18-upgrade and pg19 reuse pg17/pg18 testing when present
+  pg17-build:
+    name: Build pg17-x86_64
     needs: changes
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg_x86 != '[]' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.changes.outputs.pg_x86) }}
-    uses: ./.github/workflows/ci-pg.yml
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg17_builds != '[]' }}
+    uses: ./.github/workflows/ci-pg-build.yml
     with:
-      pg: ${{ matrix.pg }}
-      arm: ${{ matrix.arm }}
-      bin: ${{ matrix.bin }}
-      builds: ${{ toJSON(matrix.builds) }}
-      tests: '[]'
-      run_build: true
-      run_tests: false
+      pg: 17
+      arm: false
+      bin: pg17-x86_64
+      builds: ${{ needs.changes.outputs.pg17_builds }}
 
-  pg:
-    name: ${{ matrix.bin }}
-    needs: [changes, pg-build]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg-build.result == 'success' && needs.changes.outputs.pg_x86 != '[]' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.changes.outputs.pg_x86) }}
-    uses: ./.github/workflows/ci-pg.yml
+  pg17:
+    name: pg17-x86_64
+    needs: [changes, pg17-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg17-build.result == 'success' && needs.changes.outputs.pg17_tests != '[]' }}
+    uses: ./.github/workflows/ci-pg-test.yml
     with:
-      pg: ${{ matrix.pg }}
-      arm: ${{ matrix.arm }}
-      bin: ${{ matrix.bin }}
-      builds: ${{ toJSON(matrix.builds) }}
-      tests: ${{ toJSON(matrix.tests) }}
-      prev_bin: ${{ matrix.prev_bin }}
-      run_build: false
-      run_tests: true
+      pg: 17
+      arm: false
+      bin: pg17-x86_64
+      builds: ${{ needs.changes.outputs.pg17_builds }}
+      tests: ${{ needs.changes.outputs.pg17_tests }}
+
+  pg18-build:
+    name: Build pg18-x86_64
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg18_builds != '[]' }}
+    uses: ./.github/workflows/ci-pg-build.yml
+    with:
+      pg: 18
+      arm: false
+      bin: pg18-x86_64
+      builds: ${{ needs.changes.outputs.pg18_builds }}
+
+  pg18:
+    name: pg18-x86_64
+    needs: [changes, pg18-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg18-build.result == 'success' && needs.changes.outputs.pg18_tests != '[]' }}
+    uses: ./.github/workflows/ci-pg-test.yml
+    with:
+      pg: 18
+      arm: false
+      bin: pg18-x86_64
+      builds: ${{ needs.changes.outputs.pg18_builds }}
+      tests: ${{ needs.changes.outputs.pg18_tests }}
+
+  pg18-upgrade:
+    name: pg18-x86_64 (upgrade)
+    needs: [changes, pg18-build, pg17-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg18-build.result == 'success' && needs.pg17-build.result == 'success' && needs.changes.outputs.pg18_upgrade != '[]' }}
+    uses: ./.github/workflows/ci-pg-test.yml
+    with:
+      pg: 18
+      arm: false
+      bin: pg18-x86_64
+      builds: ${{ needs.changes.outputs.pg18_builds }}
+      tests: ${{ needs.changes.outputs.pg18_upgrade }}
+      prev_bin: pg17-x86_64
+
+  pg19-build:
+    name: Build pg19-x86_64
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg19_builds != '[]' }}
+    uses: ./.github/workflows/ci-pg-build.yml
+    with:
+      pg: 19
+      arm: false
+      bin: pg19-x86_64
+      builds: ${{ needs.changes.outputs.pg19_builds }}
+
+  pg19:
+    name: pg19-x86_64
+    needs: [changes, pg19-build, pg18-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg19-build.result == 'success' && needs.changes.outputs.pg19_tests != '[]' && (needs.changes.outputs.pg19_prev == '' || needs.pg18-build.result == 'success') }}
+    uses: ./.github/workflows/ci-pg-test.yml
+    with:
+      pg: 19
+      arm: false
+      bin: pg19-x86_64
+      builds: ${{ needs.changes.outputs.pg19_builds }}
+      tests: ${{ needs.changes.outputs.pg19_tests }}
+      prev_bin: ${{ needs.changes.outputs.pg19_prev }}
 
   pg-arm:
     name: ${{ matrix.bin }}
@@ -271,8 +349,6 @@ jobs:
       builds: ${{ toJSON(matrix.builds) }}
       tests: ${{ toJSON(matrix.tests) }}
       prev_bin: ${{ matrix.prev_bin }}
-      run_build: true
-      run_tests: true
 
   cassert-build:
     name: Build PostgreSQL 18 assertions flavor
@@ -367,16 +443,16 @@ jobs:
 
       - uses: ./.github/actions/apt-limits
 
-      - id: week
+      - id: day
         run: |
-          echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
           echo "APT_ARCHIVES=$HOME/apt-debs" >> "$GITHUB_ENV"
 
       - name: Cache the apt packages
         uses: actions/cache@v5
         with:
           path: ~/apt-debs
-          key: apt-pg${{ matrix.pg }}-assert-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}
+          key: apt-pg${{ matrix.pg }}-assert-${{ runner.os }}-${{ runner.arch }}-${{ steps.day.outputs.day }}
           restore-keys: |
             apt-pg${{ matrix.pg }}-assert-${{ runner.os }}-${{ runner.arch }}-
 
@@ -434,16 +510,16 @@ jobs:
 
       - uses: ./.github/actions/apt-limits
 
-      - id: week
+      - id: day
         run: |
-          echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
           echo "APT_ARCHIVES=$HOME/apt-debs" >> "$GITHUB_ENV"
 
       - name: Cache the apt packages
         uses: actions/cache@v5
         with:
           path: ~/apt-debs
-          key: apt-pg18-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}
+          key: apt-pg18-${{ runner.os }}-${{ runner.arch }}-${{ steps.day.outputs.day }}
           restore-keys: |
             apt-pg18-${{ runner.os }}-${{ runner.arch }}-
 
@@ -566,6 +642,20 @@ jobs:
 
       - run: scripts/check/portable.sh
 
+      - id: day
+        run: |
+          echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+          mkdir -p "$HOME/apt-mariadb"
+          echo "APT_CACHE_DIR=$HOME/apt-mariadb" >> "$GITHUB_ENV"
+
+      - name: Cache the apt packages
+        uses: actions/cache@v5
+        with:
+          path: ~/apt-mariadb
+          key: apt-mariadb-${{ matrix.series }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.day.outputs.day }}
+          restore-keys: |
+            apt-mariadb-${{ matrix.series }}-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Build and smoke-test the library of the series
         run: SERIES=${{ matrix.series }} scripts/package/mariadb.sh all HEAD dist-mariadb
 
@@ -609,7 +699,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [formula, pg18, pg17]
+        target: [formula, tests]
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
@@ -619,21 +709,16 @@ jobs:
       CCACHE_COMPRESS: 1
       CCACHE_COMPRESSLEVEL: 1
       CCACHE_SLOPPINESS: time_macros,include_file_mtime
-      CCACHE_MAXSIZE: 512M
+      CCACHE_MAXSIZE: 1G
     steps:
-      # the whole history and the tags: the tests that build an older release (git archive of v3.2.x) skip without them
+      # formula never builds old git tags; tests needs the whole history and the tags to build older releases (v3.2.x)
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ matrix.target == 'formula' && 1 || 0 }}
 
       - name: Install bash 5 and PostgreSQL (${{ matrix.target }})
         run: |
-          case "${{ matrix.target }}" in
-            pg17) pgs=(postgresql@17) ;;
-            pg18) pgs=(postgresql@18) ;;
-            *) pgs=(postgresql@17 postgresql@18) ;;
-          esac
-          brew install bash "${pgs[@]}" lz4 zstd coreutils gnu-tar ccache
+          brew install bash postgresql@17 postgresql@18 lz4 zstd coreutils gnu-tar ccache
           mkdir -p "$RUNNER_TEMP/gnu-timeout"
           ln -s "$(brew --prefix coreutils)/bin/gtimeout" "$RUNNER_TEMP/gnu-timeout/timeout"
 
@@ -654,7 +739,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: |
-            ~/.cache/sift/old-lib/*/root
+            ~/.cache/sift/old-lib/*/*/root
             ~/.cache/sift/old-lib/pg-upgrade
           key: old-lib-macos-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('pg_sift.control', 'scripts/compat/old-lib.sh') }}
           restore-keys: old-lib-macos-${{ runner.arch }}-${{ matrix.target }}-
@@ -665,7 +750,7 @@ jobs:
       - name: Formula (brew style, brew audit, brew install, brew test)
         if: matrix.target == 'formula'
         env:
-          FORMULA_CHANGED: ${{ needs.changes.outputs.formula }}
+          FORMULA_CHANGED: ${{ needs.changes.outputs.formula_file_changed }}
         run: |
           git branch -f macos-ci HEAD
           brew tap-new --no-git local/ci
@@ -704,7 +789,7 @@ jobs:
 
       # the report this job answers: no brew bash on PATH, so `env bash` is /bin/bash 3.2
       - name: make check under the stock bash 3.2 fails with a message
-        if: matrix.target == 'pg18'
+        if: matrix.target == 'tests'
         run: |
           /bin/bash --version | head -1
           if out=$(env PATH=/usr/bin:/bin:/usr/sbin:/sbin PG_CONFIG="$(brew --prefix postgresql@18)/bin/pg_config" make check 2>&1); then
@@ -716,13 +801,13 @@ jobs:
       # the BSD tools and the clang of macOS: the portability reports of `make check` were these (paste, stat, wc, seq, the module suffix). The checks that give the same answer on every system run in the
       # `lint` job of Linux (scripts/lint.sh --macos is the subset that does not)
       - name: lint (--macos)
-        if: matrix.target == 'pg18'
+        if: matrix.target == 'tests'
         run: |
           PATH="$(brew --prefix)/bin:$(brew --prefix postgresql@18)/bin:$PATH"; export PATH
           scripts/lint.sh --macos
 
       - name: make check (regression tests, the tests that tripped on macOS) under brew bash 5
-        if: matrix.target == 'pg18'
+        if: matrix.target == 'tests'
         env:
           SIFT_CI_TMP: /tmp/sc18
           SIFT_CI_JOBS: '^(installcheck-(agg/star_jsonb_unnest|bm25/facets|bm25/filter/pushdown|col/f2/am|table/f2/parity)|tap-shell-(col/auto_merge/concurrent|col/refresh_crash|col/wbuf/batch|compat/pg_upgrade/basic|compat/pg_upgrade/v32|core/leakcheck_gate|table/replica_mixed))$'
@@ -730,12 +815,13 @@ jobs:
         run: |
           PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@18)/bin:$PATH"
           export PATH
+          export SIFT_OLD_CACHE="$HOME/.cache/sift/old-lib/pg18"
           SIFT_SKIP_BUILD_CHECKS=1 nice scripts/ci/build.sh --stage "$RUNNER_TEMP/bin-pg18" testing
           SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg18/root-testing" make check
 
       # PostgreSQL 17 installs the staged testing library into the runner's server directories.
       - name: make check (the same tests) on PostgreSQL 17
-        if: matrix.target == 'pg17'
+        if: matrix.target == 'tests'
         env:
           SIFT_CI_TMP: /tmp/sc17
           SIFT_CI_JOBS: '^(installcheck-(agg/star_jsonb_unnest|bm25/facets|bm25/filter/pushdown|col/f2/am|table/f2/parity)|tap-shell-(col/auto_merge/concurrent|col/refresh_crash|col/wbuf/batch|compat/pg_upgrade/basic|compat/pg_upgrade/v32|core/leakcheck_gate|table/replica_mixed))$'
@@ -743,6 +829,7 @@ jobs:
         run: |
           PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@17)/bin:$PATH"
           export PATH
+          export SIFT_OLD_CACHE="$HOME/.cache/sift/old-lib/pg17"
           SIFT_SKIP_BUILD_CHECKS=1 nice scripts/ci/build.sh --stage "$RUNNER_TEMP/bin-pg17" testing
           SIFT_SUDO="env PATH=$(brew --prefix gnu-tar)/libexec/gnubin:$PATH" \
             SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg17/root-testing" make check
@@ -765,7 +852,7 @@ jobs:
   # the one name for a branch ruleset to require: the shard names of the jobs above change with the diff and the event, this one does not.
   # A job that did not run (skipped) passes; a failed or cancelled one fails the gate
   gate:
-    needs: [changes, lint, pg-build, pg, pg-arm, cassert-build, cassert, hardened, replication, sqlite, mariadb, macos, musl]
+    needs: [changes, lint, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm, cassert-build, cassert, hardened, replication, sqlite, mariadb, macos, musl]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2

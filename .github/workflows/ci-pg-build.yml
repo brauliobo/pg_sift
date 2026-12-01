@@ -1,0 +1,166 @@
+name: ci-pg-build
+
+# Build stage for one (PostgreSQL major, architecture) entry of ci.yml: compiles each flavor once into a staged archive for test shards to download.
+on:
+  workflow_call:
+    inputs:
+      pg:
+        type: number
+        required: true
+      arm:
+        type: boolean
+        required: true
+      bin:
+        type: string
+        required: true
+      builds:
+        description: 'The legs of the build stage, a JSON array of {name, flavors} (scripts/ci/build.sh FLAVOR...)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # The build stage: the library flavors the test shards of this entry use, compiled once (scripts/ci/build.sh) into one archive for each leg. The shards
+  # install the staged roots so a push builds each flavor once for all shards of the entry.
+  build:
+    name: Build ${{ inputs.bin }} ${{ matrix.name }}
+    if: ${{ inputs.builds != '[]' }}
+    runs-on: ${{ inputs.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.builds) }}
+    env:
+      BUILD_PG: ${{ matrix.pg || inputs.pg }}
+      CACHE_FLAVOR: ${{ matrix.name == 'prev-pg' && format('prev-pg{0}', matrix.pg) || matrix.name }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ./.github/actions/apt-limits
+
+      - id: day
+        run: |
+          echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+          echo "APT_ARCHIVES=$HOME/apt-debs" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
+
+      - name: Cache the apt packages
+        uses: actions/cache@v5
+        with:
+          path: ~/apt-debs
+          key: apt-pg${{ env.BUILD_PG }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.day.outputs.day }}
+          restore-keys: |
+            apt-pg${{ env.BUILD_PG }}-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: PGDG repository
+        timeout-minutes: 5
+        run: scripts/build/pgdg-repo.sh
+
+      - name: Install PostgreSQL ${{ env.BUILD_PG }}
+        id: postgres
+        timeout-minutes: 10
+        run: |
+          if ! scripts/build/apt-install.sh "postgresql-$BUILD_PG" "postgresql-server-dev-$BUILD_PG" liblz4-dev libzstd-dev libicu-dev ccache zstd lld; then
+            [[ "${{ matrix.name }}" == prev-pg ]] || exit 1
+            echo "::warning::PostgreSQL $BUILD_PG is not available for pg_upgrade"
+            exit 0
+          fi
+          echo "/usr/lib/postgresql/$BUILD_PG/bin" >> "$GITHUB_PATH"
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          if [[ "${{ matrix.name }}" != prev-pg ]]; then
+            extra=(libipc-run-perl)
+            [[ "$BUILD_PG" != 18 ]] || extra+=(postgresql-18-squeeze postgresql-18-repack)
+            # shellcheck disable=SC1091
+            . scripts/build/apt-install.sh
+            apt_archives_ready
+            apt_get 3 "$APT_UNIT" install -y --no-install-recommends --download-only "${extra[@]}" || true
+            apt_archives_done
+          fi
+
+      # a build whose lz4 or zstd header is missing stops with the error that names the switch (SIFT_NO_LZ4=1, SIFT_NO_ZSTD=1) and does not drop the codec
+      - name: Codec probe
+        if: ${{ steps.postgres.outputs.available == 'true' && inputs.pg == 18 && matrix.name == 'testing' }}
+        run: scripts/check/codec-probe.sh
+
+      # the compiler cache of the flavors of the leg. The key is the leg, the compiler and the sources the objects come from, so a commit that changes none of them (tests, docs, workflows) finds its cache
+      # and saves nothing new, and any other restores the newest cache of the leg on the branch or on main and saves its own. Only this job saves it: the test shards never write a cache
+      - name: Key of the compiler cache
+        id: ccache
+        if: ${{ steps.postgres.outputs.available == 'true' }}
+        run: |
+          prefix="ccache-pg$BUILD_PG-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-$CACHE_FLAVOR-"
+          version=$(pg_config --version | cut -d' ' -f2)
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          if [[ "${{ matrix.name }}" == prev-pg ]]; then
+            echo "fallback=ccache-pg$BUILD_PG-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-testing-" >> "$GITHUB_OUTPUT"
+          else
+            echo "fallback=$prefix" >> "$GITHUB_OUTPUT"
+          fi
+          echo "key=$prefix$version-${{ hashFiles('src/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}${{ matrix.name == 'fuzz' && hashFiles('scripts/run/fuzz.sh', 'test/common/**', 'test/bench_on/**', 'test/fuzz/Makefile', 'test/fuzz/c/**', 'tools/**') || '' }}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the compiler
+        id: ccache-cache
+        if: ${{ steps.postgres.outputs.available == 'true' }}
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.ccache.outputs.key }}
+          restore-keys: |
+            ${{ steps.ccache.outputs.prefix }}
+            ${{ steps.ccache.outputs.fallback }}
+
+      # the flavors of the leg one after the other, each on every core, in one copy of the tree at a path that is the same in every run (the objects are keyed by content: scripts/ci/build.sh)
+      - name: Build the flavors (${{ matrix.flavors }})
+        if: ${{ matrix.name != 'fuzz' && steps.postgres.outputs.available == 'true' }}
+        env:
+          FLAVORS: ${{ matrix.flavors }}
+          SIFT_SRC_DIR: ${{ runner.temp }}/sift-src
+          SIFT_SKIP_BUILD_CHECKS: ${{ (matrix.name == 'prev-pg' || inputs.bin != 'pg18-x86_64') && '1' || '' }}
+          SIFT_ROOT_NAME: ${{ matrix.name == 'prev-pg' && 'prev-pg' || '' }}
+        run: |
+          read -ra flavor_list <<<"$FLAVORS"
+          scripts/ci/build.sh "$RUNNER_TEMP/bin" "${flavor_list[@]}"
+
+      - name: Stage the fuzz harnesses
+        if: matrix.name == 'fuzz'
+        env:
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: 1
+        run: |
+          out="$RUNNER_TEMP/bin"
+          scripts/run/fuzz.sh --build-only "$out/root-fuzz"
+          tar -C "$out" -cf - root-fuzz | zstd -T4 -3 -q -o "$out/sift-bin.tar.zst"
+
+      - name: Compiler cache statistics
+        if: ${{ !cancelled() && steps.postgres.outputs.available == 'true' }}
+        run: ccache -s
+
+      - name: Keep the compiler cache
+        if: ${{ steps.ccache-cache.outcome == 'success' && steps.ccache-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.ccache.outputs.key }}
+
+      # compression-level 0: the archive is zstd already
+      - name: Keep the staged flavors
+        if: ${{ steps.postgres.outputs.available == 'true' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: sift-bin-${{ inputs.bin }}-${{ matrix.name }}
+          path: ${{ runner.temp }}/bin/sift-bin.tar.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Keep the build logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: pg_sift-build-logs-${{ inputs.bin }}-${{ matrix.name }}
+          path: ${{ runner.temp }}/bin/build-*.log
+          if-no-files-found: ignore

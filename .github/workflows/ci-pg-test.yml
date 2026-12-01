@@ -1,0 +1,312 @@
+name: ci-pg-test
+
+# Test shards for one (PostgreSQL major, architecture) entry of ci.yml: installs the staged archives from ci-pg-build.yml and runs the shards.
+on:
+  workflow_call:
+    inputs:
+      pg:
+        type: number
+        required: true
+      arm:
+        type: boolean
+        required: true
+      bin:
+        type: string
+        required: true
+      builds:
+        description: 'The legs of the build stage, a JSON array of {name, flavors} (scripts/ci/build.sh FLAVOR...)'
+        type: string
+        required: true
+      tests:
+        description: 'The test shards, a JSON array of the matrix entries of `changes` (ci.yml)'
+        type: string
+        required: true
+      prev_bin:
+        description: 'Sibling build bin whose testing artifact supplies SIFT_PREBUILT_OLD_ROOT when prev-pg is reused'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # The test shards. One that installs the staged roots has a shallow checkout and the packages of the server (the server's development
+  # package ships pg_config, pg_regress and pg_isolation_regress, not only headers) and compiles nothing; the compiler, the headers of the codecs, the history of the tags and the
+  # caches of the compiler and of the older releases are there only when a job of the shard needs them (`scripts/ci.sh --toolchain`: the fuzz harnesses, the analyzers, pg_upgrade's
+  # target, the 8-page flavour; `scripts/ci.sh --history`: the tests that build an older release from its tag). The shards of Format 1.0 (`format: 1`) install the archive of the Format 2.0 shards
+  # of the same major, and have no job that builds an older release. The entries with assertions are the `cassert` job, and the hardened flavor is the `hardened` job (ci.yml).
+  postgresql:
+    name: PostgreSQL ${{ matrix.pg }}${{ matrix.arm && ' arm64' || '' }}${{ matrix.format == 1 && ' Format 1' || '' }}${{ matrix.tier == 'fast' && ' (fast)' || '' }}${{ matrix.n > 1 && format(' ({0}/{1})', matrix.shard, matrix.n) || '' }}
+    if: ${{ inputs.tests != '[]' }}
+    runs-on: ${{ matrix.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ matrix.long && 90 || 40 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.tests) }}
+    env:
+      SIFT_CI_AFFECTED: ${{ matrix.jobs }}
+      SIFT_CI_JOBS: ${{ matrix.only }}
+      SIFT_CI_SHARD: ${{ matrix.shard }}/${{ matrix.n }}
+      SIFT_CI_PG_MAJOR: ${{ matrix.pg }}
+      SIFT_FORMAT: ${{ matrix.format }}
+      SIFT_CI_SKIP: ${{ inputs.bin != 'pg18-x86_64' && '^(hardened|isa-baseline|tools-build)$' || '^hardened$' }}
+      # the scratch the running jobs may need together and the cap of the run (scripts/ci/config.sh): a hosted runner has 16 GB of RAM and 7.8 GB of /dev/shm, the jobs of a lane peak at 2.4 GB
+      CI_BUDGET_MB: 3600
+      CI_MAX_MB: 5120
+    steps:
+      # a shallow checkout; the history of the tags comes below, for the shards that build an older release
+      - uses: actions/checkout@v6
+
+      # what the shard installs instead of compiling (scripts/ci/build.sh): the pointers every later step reads
+      - name: Staged roots
+        run: |
+          echo "SIFT_PREBUILT_ROOT=$RUNNER_TEMP/bin/root-testing" >> "$GITHUB_ENV"
+          if [[ "${{ contains(fromJSON(inputs.builds).*.name, 'release') }}" == true ]]; then
+            echo "SIFT_PREBUILT_RELEASE=$RUNNER_TEMP/bin/root-release" >> "$GITHUB_ENV"
+          fi
+          if [[ "${{ contains(fromJSON(inputs.builds).*.name, 'sb8') }}" == true ]]; then
+            echo "SIFT_SB_DIR=$RUNNER_TEMP/bin/root-sb8" >> "$GITHUB_ENV"
+          fi
+          if [[ -n "${{ inputs.prev_bin }}" ]]; then
+            echo "SIFT_PREBUILT_OLD_ROOT=$RUNNER_TEMP/bin-prev/root-testing" >> "$GITHUB_ENV"
+          elif [[ "${{ contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}" == true ]]; then
+            echo "SIFT_PREBUILT_OLD_ROOT=$RUNNER_TEMP/bin/root-prev-pg" >> "$GITHUB_ENV"
+          fi
+
+      # The scratch directory of the run (SIFT_CI_TMP): in RAM, which the 4 cores of a hosted runner use for the initdb, WAL and pg_regress files (a run is capped at CI_MAX_MB),
+      # when /dev/shm has the room for it; a runner with less room uses the disk
+      - name: Scratch directory
+        run: |
+          dir=$RUNNER_TEMP/sift-ci
+          if [ "$(df -Pm /dev/shm 2>/dev/null | awk 'NR == 2 { print $4 }')" -ge 6000 ] 2>/dev/null; then dir=/dev/shm/sift-ci; fi
+          echo "SIFT_CI_TMP=$dir" >> "$GITHUB_ENV"
+          echo "scratch: $dir"
+
+      # whether a job of this shard compiles, and whether one reads the tags of the releases
+      - name: What does the shard need?
+        id: needs
+        run: |
+          echo "toolchain=$(scripts/ci.sh --toolchain)" >> "$GITHUB_OUTPUT"
+          echo "history=$(scripts/ci.sh --history)" >> "$GITHUB_OUTPUT"
+          plan=$(scripts/ci.sh --plan)
+          pg=${{ matrix.pg }}
+          if (( pg > 17 )) && grep -qE '^tap-shell-(compat/pg_upgrade/[^ ]+|col/f2/pg_upgrade|col/track/revouch) ' <<<"$plan"; then
+            echo "previous=$((pg - 1))" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -qE '^tap-shell-(compat/pg_upgrade/basic|col/f2/pg_upgrade) ' <<<"$plan"; then
+            echo "previous-testing=yes" >> "$GITHUB_OUTPUT"
+          fi
+          hist_files=$(grep -rlE --include='*.sh' --include='*.pl' 'build_old|old-lib\.sh|old-lib-check|git -C' test/t | sed -E 's#^test/t/(.*)\.sh$#tap-shell-\1#; s#^test/t/(.*)\.pl$#tap-\1#' | sort -u | paste -sd '|')
+          mapfile -t hist_jobs < <(awk '{print $1}' <<<"$plan" | { grep -E "^($hist_files)$" || true; } | LC_ALL=C sort)
+          echo "history-jobs=$(printf '%s\n' "${hist_jobs[@]}" | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+          refs_hash=$(
+            for j in "${hist_jobs[@]}"; do
+              f="test/t/${j#tap-shell-}.sh"
+              [[ -f $f ]] || f="test/t/${j#tap-}.pl"
+              if [[ -f $f ]]; then grep -E 'SIFT_.*OLD_REF|OLD_REF=|build_old|tag -l' "$f" || true; fi
+            done | sha256sum | cut -c1-12
+          )
+          echo "history-refs=$refs_hash" >> "$GITHUB_OUTPUT"
+
+      # The compatibility tests build released libraries from their tags
+      - name: History and tags
+        if: ${{ steps.needs.outputs.history == 'yes' }}
+        run: git fetch --quiet --tags --unshallow
+
+      - uses: ./.github/actions/apt-limits
+
+      # one cache for each major and flavour of the entry, renewed every day (a package that left the mirror is no longer asked for); the build job populates it first
+      # the packages apt downloads (scripts/build/apt-install.sh) are kept there: a mirror that stalls holds an install for minutes, and the server with its development files is 90 MB of it
+      - id: day
+        run: |
+          echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+          echo "APT_ARCHIVES=$HOME/apt-debs" >> "$GITHUB_ENV"
+
+      - name: Cache the apt packages
+        uses: actions/cache@v5
+        with:
+          path: ~/apt-debs
+          key: apt-pg${{ matrix.pg }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.day.outputs.day }}
+          restore-keys: |
+            apt-pg${{ matrix.pg }}-${{ runner.os }}-${{ runner.arch }}-
+
+      # PGDG also serves the previous major of the pg_upgrade test (below)
+      - name: PGDG repository
+        timeout-minutes: 5
+        run: |
+          scripts/build/pgdg-repo.sh
+
+      - name: Install PostgreSQL ${{ matrix.pg }}
+        timeout-minutes: 10
+        run: |
+          scripts/build/apt-install.sh postgresql-${{ matrix.pg }} postgresql-server-dev-${{ matrix.pg }} libipc-run-perl zstd ${{ steps.needs.outputs.toolchain == 'yes' && 'liblz4-dev libzstd-dev libicu-dev ccache lld' || '' }} ${{ matrix.pg == 18 && 'postgresql-18-squeeze postgresql-18-repack' || '' }}
+          echo /usr/lib/postgresql/${{ matrix.pg }}/bin >> "$GITHUB_PATH"
+          ${{ steps.needs.outputs.toolchain == 'yes' && 'echo /usr/lib/ccache >> "$GITHUB_PATH"' || '' }}
+
+      # the compiler cache for the jobs that compile (restored, never saved here: the build job keeps it)
+      - name: Key of the compiler cache
+        id: ccache
+        if: ${{ steps.needs.outputs.toolchain == 'yes' }}
+        run: |
+          prefix="ccache-pg${{ matrix.pg }}-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-testing-"
+          version=$(pg_config --version | cut -d' ' -f2)
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$version-${{ hashFiles('src/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the compiler
+        if: ${{ steps.needs.outputs.toolchain == 'yes' }}
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.ccache.outputs.key }}
+          restore-keys: |
+            ${{ steps.ccache.outputs.prefix }}
+            ccache-pg${{ matrix.pg }}-${{ runner.os }}-${{ runner.arch }}-
+
+      # the staged flavors of the legs of the build job, one archive each: nothing below compiles them
+      - name: Download the staged flavors
+        uses: actions/download-artifact@v7
+        with:
+          pattern: sift-bin-${{ inputs.bin }}-*
+          path: ${{ runner.temp }}/bin-archive
+
+      - name: Download the previous-major staged testing flavor
+        if: ${{ inputs.prev_bin != '' && steps.needs.outputs.previous-testing == 'yes' }}
+        uses: actions/download-artifact@v7
+        with:
+          name: sift-bin-${{ inputs.prev_bin }}-testing
+          path: ${{ runner.temp }}/bin-prev-archive
+
+      - name: Unpack the staged flavors
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          shopt -s nullglob
+          archives=()
+          [[ ! -f "$RUNNER_TEMP/bin-archive/sift-bin.tar.zst" ]] || archives+=("$RUNNER_TEMP/bin-archive/sift-bin.tar.zst")
+          archives+=("$RUNNER_TEMP"/bin-archive/*/sift-bin.tar.zst)
+          (( ${#archives[@]} > 0 )) || { echo "no staged archives in $RUNNER_TEMP/bin-archive" >&2; exit 1; }
+          for a in "${archives[@]}"; do zstd -dc "$a" | tar -C "$RUNNER_TEMP/bin" -xf -; done
+          if [[ -f "$RUNNER_TEMP/bin-prev-archive/sift-bin.tar.zst" ]]; then
+            mkdir -p "$RUNNER_TEMP/bin-prev"
+            zstd -dc "$RUNNER_TEMP/bin-prev-archive/sift-bin.tar.zst" | tar -C "$RUNNER_TEMP/bin-prev" -xf -
+          fi
+          ls "$RUNNER_TEMP/bin"
+
+      - name: Install the previous PostgreSQL major (pg_upgrade)
+        id: previous
+        if: ${{ steps.needs.outputs.previous != '' }}
+        timeout-minutes: 10
+        env:
+          PREVIOUS: ${{ steps.needs.outputs.previous }}
+        run: |
+          if scripts/build/apt-install.sh "postgresql-$PREVIOUS" "postgresql-server-dev-$PREVIOUS"; then
+            bin=/usr/lib/postgresql/$PREVIOUS/bin
+            echo "SIFT_PG_OLD_BIN=$bin" >> "$GITHUB_ENV"
+            echo "abi=$("$bin/pg_config" --version --configure | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::PostgreSQL $PREVIOUS is unavailable: pg_upgrade runs within one major"
+          fi
+
+      - name: Cache the previous-major testing build
+        if: ${{ steps.previous.outputs.abi != '' && steps.needs.outputs.previous-testing == 'yes' && inputs.prev_bin == '' && !contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/sift/upgrade/*-testing
+          key: upgrade-testing-${{ runner.os }}-${{ runner.arch }}-pg${{ matrix.pg }}-${{ steps.previous.outputs.abi }}-${{ github.sha }}
+
+      - name: Key of the previous major compiler cache
+        id: prev-cache
+        if: ${{ steps.previous.outputs.abi != '' && steps.needs.outputs.previous-testing == 'yes' && inputs.prev_bin == '' && !contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}
+        env:
+          PREVIOUS: ${{ steps.needs.outputs.previous }}
+        run: |
+          prefix="ccache-pg$PREVIOUS-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-testing-"
+          version=$("$SIFT_PG_OLD_BIN/pg_config" --version | cut -d' ' -f2)
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$version-${{ hashFiles('src/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}" >> "$GITHUB_OUTPUT"
+          {
+            echo "CCACHE_DIR=$HOME/.cache/ccache"
+            echo "CCACHE_NOHASHDIR=1"
+            echo "SIFT_FAST_DEBUG=1"
+          } >> "$GITHUB_ENV"
+
+      - name: Restore the previous major compiler cache
+        if: ${{ steps.prev-cache.outcome == 'success' }}
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.prev-cache.outputs.key }}
+          restore-keys: ${{ steps.prev-cache.outputs.prefix }}
+
+      # PostgreSQL 17 has no extension_control_path: the tests install sift into the server's own directories
+      - name: Install into the server (PostgreSQL 17)
+        if: ${{ matrix.pg == 17 }}
+        run: echo "SIFT_SUDO=sudo env PATH=$PATH" >> "$GITHUB_ENV"
+
+      # Each shard saves the released roots it used, keyed by its compat/history job set so shard shifts never hit a stale key.
+      # A changed shard assignment can still restore a seed from any shard of the same server and compiler.
+      - name: Key of the older releases
+        id: oldlib
+        if: ${{ steps.needs.outputs.history == 'yes' }}
+        run: |
+          prefix="old-lib-$RUNNER_OS-$RUNNER_ARCH-pg${{ matrix.pg }}-gcc$(gcc -dumpfullversion)-"
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "key=${prefix}${{ steps.needs.outputs.history-jobs }}-${{ steps.needs.outputs.history-refs }}-$(git tag --list 'v*' | sha256sum | cut -c1-12)-${{ hashFiles('scripts/compat/old-lib.sh', 'scripts/compat/old-lib-patches/**') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the older releases
+        id: oldlib-cache
+        if: ${{ steps.needs.outputs.history == 'yes' }}
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cache/sift/old-lib/*/root
+            ~/.cache/sift/upgrade/*-release
+          key: ${{ steps.oldlib.outputs.key }}
+          restore-keys: |
+            ${{ steps.oldlib.outputs.prefix }}${{ steps.needs.outputs.history-jobs }}-
+            ${{ steps.oldlib.outputs.prefix }}
+
+      # the last stage of make check is the leak gate (scripts/mem/leakcheck.sh): leak warnings, crashes and sanitizer
+      # reports in the server logs of every suite, and the cluster checks recorded at each shutdown
+      # includes the regression tests against the release library (SIFT_TESTING off, stage release-library-regress, Format 2.0 only), with its own leak gate
+      # the jobs: the ones scripts/ci/areas.tsv picks for the diff (all of them in a dispatch), and this runner's share of them (shard k of n)
+      # the checks of the harness (lint's scripts, the selftests) run in `lint`, once for every run, not in a shard
+      - name: Quick test tier (make check, with the leak gate)
+        run: make check
+        env:
+          SIFT_CI_NO_HARNESS: 1
+          SIFT_CI_STATS: 1
+          FZ_PREBUILT: ${{ contains(fromJSON(inputs.builds).*.name, 'fuzz') && format('{0}/bin/root-fuzz', runner.temp) || '' }}
+          # a job that hangs is stopped with the end of its log after 15 minutes (scripts/ci/config.sh): the limit of the workflow ends the whole shard, and its logs are lost; the exhaustive fault matrix (`only`) takes longer
+          CI_JOB_TIMEOUT: ${{ matrix.long && '3600' || '' }}
+
+      - name: Keep the older releases
+        if: ${{ !cancelled() && steps.needs.outputs.history == 'yes' && steps.oldlib-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.cache/sift/old-lib/*/root
+            ~/.cache/sift/upgrade/*-release
+          key: ${{ steps.oldlib.outputs.key }}
+
+      - name: Keep the logs of a failed run
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v6
+        with:
+          name: pg_sift-test-logs-pg${{ matrix.pg }}${{ matrix.arm && '-arm64' || '' }}-f${{ matrix.format }}-${{ matrix.tier }}-${{ matrix.shard }}
+          path: |
+            ${{ env.SIFT_CI_TMP }}/logs
+            ${{ env.SIFT_CI_TMP }}/lane*/**/tap/**/*.log
+            ${{ env.SIFT_CI_TMP }}/lane*/**/postgres.log
+            ${{ env.SIFT_CI_TMP }}/lane*/**/sanitizer
+            ${{ env.SIFT_CI_TMP }}/lane*/**/leakcheck.*
+            ${{ env.SIFT_CI_TMP }}/main/tap-shell-*/**/*.log
+            ${{ env.SIFT_CI_TMP }}/main/tap-shell-*/**/sanitizer
+            ${{ env.SIFT_CI_TMP }}/main/tap-shell-*/**/leakcheck.*
+            ${{ env.SIFT_CI_TMP }}/lane*/regress/*/regression.diffs
+            ${{ env.SIFT_CI_TMP }}/lane*/regress/*.report
+            test/regression.diffs
+          if-no-files-found: ignore
