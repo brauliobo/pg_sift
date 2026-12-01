@@ -56,9 +56,16 @@ collected_key(const Collected *x)
 	return (int64) ((uint64) x->granule << 32 | cell) ^ PG_INT64_MIN;
 }
 
+static inline void *
+collected_alloc(size_t bytes)
+{
+	/* check-memory: allow overlay sort scratch sized by collected patches, freed when sort finishes */
+	return MemoryContextAllocHuge(CurrentMemoryContext, bytes);
+}
+
 #define COLLECTED_ZERO(x) ((int64) 0)
 #define COLLECTED_SEQ(x) ((x)->seq)
-SIFT_DEFINE_RADIX_SORT(collected_sort, Collected, collected_key, COLLECTED_ZERO, COLLECTED_SEQ, palloc, pfree, collected_sort_cmp)
+SIFT_DEFINE_RADIX_SORT(collected_sort, Collected, collected_key, COLLECTED_ZERO, COLLECTED_SEQ, collected_alloc, pfree, collected_sort_cmp)
 
 static bool
 same_cell(const Collected *a, const Collected *b)
@@ -78,8 +85,8 @@ typedef struct StrChunk
 struct SiftColDeltaCollector
 {
 	Collected  *v;
-	int			n;
-	int			cap;
+	uint64		n;
+	uint64		cap;
 	uint32		seq;
 	uint64		tid_bloom;
 	StrChunk   *strs;			/* the strings of the patches, copied off the page they were read from */
@@ -106,7 +113,7 @@ sift_col_delta_collector_free(SiftColDeltaCollector *c)
 	pfree(c);
 }
 
-int
+uint64
 sift_col_delta_collected(const SiftColDeltaCollector *c)
 {
 	return c->n;
@@ -145,8 +152,9 @@ collect_slot(SiftColDeltaCollector *c, const SiftColDeltaEntryHdr *h)
 
 	if (c->n == c->cap)
 	{
-		c->cap = Max(64, c->cap * 2);
-		c->v = c->v != NULL ? repalloc(c->v, sizeof(Collected) * c->cap) : palloc(sizeof(Collected) * c->cap);
+		c->cap = Max((uint64) 64, c->cap * 2);
+		/* check-memory: allow collector buffer for a partition's patches, freed once the part map takes or drops it */
+		c->v = c->v != NULL ? repalloc_huge(c->v, sizeof(Collected) * (Size) c->cap) : MemoryContextAllocHuge(CurrentMemoryContext, sizeof(Collected) * (Size) c->cap);
 	}
 	e = &c->v[c->n++];
 	e->granule = h->granule_id;
@@ -255,23 +263,23 @@ sift_col_delta_collect_page(SiftColDeltaCollector *c, const char *page, uint32 f
 }
 
 static bool
-collected_sorted(const Collected *v, int n)
+collected_sorted(const Collected *v, uint64 n)
 {
-	for (int i = 1; i < n; i++)
+	for (uint64 i = 1; i < n; i++)
 		if (collected_cmp(&v[i - 1], &v[i]) > 0)
 			return false;
 	return true;
 }
 
 /* The patches sorted and each (granule, attribute, row) once, the newest: the records of one statement come in the order of the rows it read, which is the order of the map */
-static int
-latest_only(Collected *v, int n)
+static uint64
+latest_only(Collected *v, uint64 n)
 {
-	int			kept = 0;
+	uint64		kept = 0;
 
 	if (!collected_sorted(v, n))
 		collected_sort(v, n);
-	for (int i = 0; i < n; i++)
+	for (uint64 i = 0; i < n; i++)
 	{
 		if (kept > 0 && same_cell(&v[kept - 1], &v[i]))
 			v[kept - 1] = v[i];
@@ -288,12 +296,13 @@ own_strings(SiftColDeltaPartMap *m)
 	Size		total = 0,
 				at = 0;
 
-	for (uint32 i = 0; i < m->npatches; i++)
+	for (uint64 i = 0; i < m->npatches; i++)
 		total += is_string(&m->patch_pool[i]) ? m->patch_pool[i].vlen : 0;
 	if (total == 0)
 		return;
-	m->strpool = palloc(total);
-	for (uint32 i = 0; i < m->npatches; i++)
+	/* check-memory: allow string pool for a partition's delta map under the mapcache budget */
+	m->strpool = MemoryContextAllocHuge(CurrentMemoryContext, total);
+	for (uint64 i = 0; i < m->npatches; i++)
 	{
 		SiftColDeltaPatch *p = &m->patch_pool[i];
 
@@ -309,9 +318,10 @@ own_strings(SiftColDeltaPartMap *m)
 static void
 shrink_pool(SiftColDeltaPartMap *m)
 {
-	uint32		at = 0;
+	uint64		at = 0;
 
-	m->patch_pool = repalloc(m->patch_pool, sizeof(SiftColDeltaPatch) * m->npatches);
+	/* check-memory: allow shrinking collected array to exact patch count */
+	m->patch_pool = repalloc_huge(m->patch_pool, sizeof(SiftColDeltaPatch) * (Size) m->npatches);
 	for (uint32 g = 0; g < m->ndirty_granules; at += m->grans[g++].npatches)
 		m->grans[g].patches = m->patch_pool + at;
 }
@@ -403,10 +413,10 @@ put_old_before(SiftColDeltaPartMap *m, OldCells *o, const Collected *next)
 }
 
 /* The own patches of the newest nlayers layers of the map */
-static uint32
+static uint64
 top_patches(const SiftColDeltaPartMap *m, int nlayers)
 {
-	uint32		n = 0;
+	uint64		n = 0;
 
 	for (; m != NULL && nlayers-- > 0; m = m->under)
 		n += m->npatches;
@@ -418,15 +428,15 @@ top_patches(const SiftColDeltaPartMap *m, int nlayers)
  * itself, front to back (a patch is no longer than the Collected it is read from), and the map keeps that array, cut to them
  */
 static SiftColDeltaPartMap *
-map_of(const SiftColDeltaPartMap *old, int nlayers, Collected *v, int nv, uint64 part_gen, uint32 ngranules, uint64 tid_bloom, bool in_place, bool strings)
+map_of(const SiftColDeltaPartMap *old, int nlayers, Collected *v, uint64 nv, uint64 part_gen, uint32 ngranules, uint64 tid_bloom, bool in_place, bool strings)
 {
 	SiftColDeltaPartMap *m = palloc0(sizeof(SiftColDeltaPartMap));
 	OldCells	o;
-	uint32		nold = top_patches(old, nlayers);
-	int			ni = 0,
-				ngran_max = nv > 0;
+	uint64		nold = top_patches(old, nlayers);
+	uint64		ni = 0;
+	uint32		ngran_max = nv > 0;
 
-	for (int i = 1; i < nv; i++)
+	for (uint64 i = 1; i < nv; i++)
 		ngran_max += v[i].granule != v[i - 1].granule;
 	if (nold > 0)
 		ngran_max += old->ndirty_granules;
@@ -435,7 +445,8 @@ map_of(const SiftColDeltaPartMap *old, int nlayers, Collected *v, int nv, uint64
 	m->ngranules = ngranules;
 	m->dirty_tid_bloom = tid_bloom | (old != NULL ? old->dirty_tid_bloom : 0);
 	m->granule_dirty_bits = palloc0(sizeof(uint64) * ((ngranules + 63) / 64));
-	m->patch_pool = in_place ? (SiftColDeltaPatch *) v : palloc(sizeof(SiftColDeltaPatch) * Max(nold + nv, 1));
+	/* check-memory: allow patch pool for a partition's delta map under the mapcache budget */
+	m->patch_pool = in_place ? (SiftColDeltaPatch *) v : MemoryContextAllocHuge(CurrentMemoryContext, sizeof(SiftColDeltaPatch) * (Size) Max(nold + nv, 1));
 	m->grans = palloc(sizeof(SiftColDeltaGranMap) * Max(ngran_max, 1));
 	for (old_begin(&o, old, nlayers); o.p != NULL || ni < nv;)
 	{
@@ -502,9 +513,9 @@ lay_over(SiftColDeltaPartMap *m, SiftColDeltaPartMap *under)
 SiftColDeltaPartMap *
 sift_col_delta_part_map_merge(SiftColDeltaPartMap *old, bool old_goes, SiftColDeltaCollector *c, uint64 part_gen, uint32 ngranules)
 {
-	int			n = latest_only(c->v, c->n);
+	uint64		n = latest_only(c->v, c->n);
 	SiftColDeltaPartMap *under = old;
-	uint32		size = n;
+	uint64		size = n;
 	int			taken = 0;
 	bool		strings = c->strs != NULL;
 	SiftColDeltaPartMap *m;

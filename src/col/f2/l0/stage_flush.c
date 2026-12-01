@@ -631,7 +631,18 @@ sift_stage_flush_rows(Relation rel, SiftTxnStage *st, bool at_end)
 	MemoryContextSwitchTo(caller);
 	end_scratch(scratch);
 	if (st->host_stage != NULL)
+	{
 		st->host_event(rel, st, at_end ? SIFT_STAGE_FLUSH_AT_END : SIFT_STAGE_FLUSH, 0, 0);
+		if (st->nparts > 0)
+		{
+			scratch = sift_mem_allocset_create(TopTransactionContext, "sift stage flush");
+			caller = MemoryContextSwitchTo(scratch);
+			write_stage(rel, st, at_end);
+			sift_cdi_cache_staged_changed(st);
+			MemoryContextSwitchTo(caller);
+			end_scratch(scratch);
+		}
+	}
 	if (sift_f2_store_open(rel)->host->on_stage_written != NULL)
 		sift_f2_store_open(rel)->host->on_stage_written(rel);
 }

@@ -27,6 +27,7 @@
 #include "col/f2/meta.h"
 #include "core/cachebudget.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/limits.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
 #include "core/worker.h"
@@ -723,11 +724,21 @@ sift_col_delta_plan(Relation rel, SiftF2Store *store, const SiftF2Loc *loc, Tupl
 	in.hits_index = d.hits_index;
 	in.hits_protected = d.hits_protected;
 	in.payload_bytes = d.oversize || d.nchanged > SIFT_COL_DELTA_MAX_COLS_PER_REC ? UINT32_MAX : sift_col_delta_payload_bytes(plan->cols, d.nchanged);
-	if (in.row_in_part && (loc->entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
-		in.chain_pages = sift_manifest_read_col_delta(rel, &loc->entry).npages;
+	if (in.row_in_part)
+	{
+		SiftPartitionEntry cur;
+
+		if (sift_manifest_find_entry(rel, loc->entry.part_id, loc->entry.key_lo, &cur) &&
+			(cur.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+			in.chain_pages = sift_manifest_read_col_delta(rel, &cur).npages;
+		else if ((loc->entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+			in.chain_pages = sift_manifest_read_col_delta(rel, &loc->entry).npages;
+	}
 	if (staged != NULL)
 		in.staged_pages = (uint32) ((sift_col_delta_stage_part_bytes(staged, loc->entry.part_id) + SIFT_COL_DELTA_PAGE_ROOM - 1) / SIFT_COL_DELTA_PAGE_ROOM);
 	plan->reason = sift_col_delta_admit(&in);
+	if (plan->reason == SIFT_CD_OK && in.chain_pages + in.staged_pages >= (uint32) sift_limit(col_delta_max_pages, SIFT_COL_DELTA_MAX_PAGES))
+		plan->reason = SIFT_CD_CHAIN_FULL;
 	if (plan->reason != SIFT_CD_OK)
 		return;
 	plan->nchanged = d.nchanged;

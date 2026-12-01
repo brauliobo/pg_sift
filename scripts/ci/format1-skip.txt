@@ -198,7 +198,7 @@ tap-shell-col/f2/encoding tap-shell-col/f2/fsm_claim_slab_error tap-shell-col/f2
 tap-shell-col/f2/index_vacuum_writers tap-shell-col/f2/l0_hot_promote tap-shell-col/f2/l0_hot_vacuum_reuse
 tap-shell-col/f2/many_runs tap-shell-col/f2/shrink_blocked_status tap-shell-col/f2/tiering_and_scope
 tap-shell-col/f2/topn_slab_writers tap-shell-col/f2/vacuum_parallel_xid tap-shell-col/f2/vacuum_writers
-tap-shell-table/f2/am_cdc tap-shell-table/f2/chain_log_error tap-shell-table/f2/cic_validate_race tap-shell-table/f2/esc_scale
+tap-shell-table/f2/am_cdc tap-shell-table/f2/chain_log_error tap-shell-table/f2/cic_validate_race tap-shell-table/f2/col_delta_chain_cap tap-shell-table/f2/esc_scale
 tap-shell-table/f2/foreign_log tap-shell-table/f2/key_change_restore tap-shell-table/f2/multitenant_scale
 tap-shell-table/f2/returning_old_concurrent tap-shell-table/f2/rowlock_raise tap-shell-table/f2/staged_rows_race
 tap-shell-table/f2/tier_col_delta tap-shell-table/f2/tier_commit_col_delta tap-shell-table/f2/tier_rebind_s3

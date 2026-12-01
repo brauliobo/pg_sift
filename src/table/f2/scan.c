@@ -42,33 +42,27 @@
 #include "core/memtrack.h"
 #include "core/par/morsel.h"
 
-typedef struct ScanUnit
-{
-	SiftPartitionEntry entry;
-	SiftPartDesc desc;
-	uint32		first;
-	uint32		n;
-} ScanUnit;
+#define SIFT_TBL_PAR_MAX_UNITS	65536
+
+typedef struct ScanPartRef { SiftPartitionEntry entry; SiftPartDesc desc; } ScanPartRef;
+typedef struct ScanUnit { uint32 part_idx, first, n; } ScanUnit;
+StaticAssertDecl(sizeof(ScanUnit) == 12, "ScanUnit must be 12 bytes");
 
 typedef struct SiftTblF2Parallel
 {
 	ParallelTableScanDescData base;
-	uint64		nunits;
+	uint64		nparts, nunits, parts_off, queue_off;
 	ScanUnit	units[FLEXIBLE_ARRAY_MEMBER];
-	/* then, at the next SIFT_PAR_SHM_ALIGN, the SiftMorselQueue of the granules of the units */
 } SiftTblF2Parallel;
 
-static SiftMorselQueue *
-par_queue(SiftTblF2Parallel *par)
-{
-	return (SiftMorselQueue *) TYPEALIGN(SIFT_PAR_SHM_ALIGN, par->units + par->nunits);
-}
+static inline ScanPartRef *par_parts(SiftTblF2Parallel *p) { return (ScanPartRef *) ((char *) p + p->parts_off); }
+static inline SiftMorselQueue *par_queue(SiftTblF2Parallel *p) { return (SiftMorselQueue *) ((char *) p + p->queue_off); }
 
 static void
 par_queue_init(SiftTblF2Parallel *par)
 {
 	/* check-memory: allow the units are those the leader listed in shared memory, one 4-byte count each */
-	uint32	   *granules = palloc(Max(par->nunits, 1) * sizeof(uint32));
+	uint32	   *granules = MemoryContextAllocHuge(CurrentMemoryContext, Max(par->nunits, 1) * sizeof(uint32));
 
 	for (uint64 i = 0; i < par->nunits; i++)
 		granules[i] = par->units[i].n;
@@ -76,24 +70,30 @@ par_queue_init(SiftTblF2Parallel *par)
 	pfree(granules);
 }
 
-/* The parts of a view in the order of a scan, taken one at a time: the units of a part are known once its header is read */
-typedef struct UnitCursor
-{
-	const SiftPlanSnapshot *view;
-	int			part;
-	int			next;
-} UnitCursor;
+typedef struct UnitCursor { const SiftPlanSnapshot *view; int part, next; } UnitCursor;
+typedef struct UnitList { ScanPartRef *parts; uint64 nparts, parts_cap; ScanUnit *units; uint64 n, cap; } UnitList;
 
-typedef struct UnitList
+static uint32
+par_unit_granules(const SiftPlanSnapshot *v, const SiftTblF2Prune *prune)
 {
-	ScanUnit   *units;
-	uint64		n;
-	uint64		cap;
-} UnitList;
+	uint64		gran_rows = (uint64) Max(sift_f2_granule_rows(), 1), est = 0;
+
+	for (int p = 0; p < v->npartitions; p++)
+		for (int i = 0; i < v->partlists[p].nparts; i++)
+		{
+			const SiftPartDesc *d = &v->partlists[p].parts[i];
+
+			if (!sift_tbl_f2_prune_part(prune, &v->partitions[p], d))
+				est += Max((d->nrows + gran_rows - 1) / gran_rows, 1);
+		}
+	if (est <= (uint64) SIFT_TBL_PAR_MAX_UNITS * SIFT_TBL_SCAN_UNIT_GRANULES)
+		return SIFT_TBL_SCAN_UNIT_GRANULES;
+	return (uint32) Min(Max((est + SIFT_TBL_PAR_MAX_UNITS - 1) / SIFT_TBL_PAR_MAX_UNITS, SIFT_TBL_SCAN_UNIT_GRANULES), PG_UINT32_MAX);
+}
 
 /* Appends the units of the next part the range does not leave out (none with a part its address envelope excludes: that part is not even opened); false when the view has no part left */
 static bool
-cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, const uint64 *tid_range, const SiftTblF2Prune *prune)
+cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, const uint64 *tid_range, const SiftTblF2Prune *prune, uint32 unit_gran)
 {
 	const SiftPlanSnapshot *v = c->view;
 	SiftF2Spans spans;
@@ -101,11 +101,7 @@ cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, cons
 	const SiftPartDesc *d;
 	int			nspans;
 
-	while (c->part < v->npartitions && c->next >= v->partlists[c->part].nparts)
-	{
-		c->part++;
-		c->next = 0;
-	}
+	while (c->part < v->npartitions && c->next >= v->partlists[c->part].nparts) { c->part++; c->next = 0; }
 	if (c->part >= v->npartitions)
 		return false;
 	e = &v->partitions[c->part];
@@ -113,58 +109,51 @@ cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, cons
 	if ((tid_range != NULL && sift_part_tid_excludes(d, tid_range[0], tid_range[1])) || sift_tbl_f2_prune_part(prune, e, d))
 		return true;
 	nspans = sift_tbl_f2_prune_spans(prune, rel, store, e, d, &spans);
-	for (int i = 0; i < nspans; i++)
-		for (uint32 g = spans.items[i][0]; g < spans.items[i][1]; g += SIFT_TBL_SCAN_UNIT_GRANULES)
-		{
-			if (out->n == out->cap)
-				out->units = repalloc(out->units, sizeof(ScanUnit) * (out->cap *= 2));
-			out->units[out->n++] = (ScanUnit) {*e, *d, g, Min(SIFT_TBL_SCAN_UNIT_GRANULES, spans.items[i][1] - g)};
-		}
+	if (nspans > 0)
+	{
+		uint32		part_idx = (uint32) out->nparts;
+
+		if (out->nparts == out->parts_cap)
+			/* check-memory: allow deduplicated part descriptors for the scan */
+			out->parts = repalloc_huge(out->parts, sizeof(ScanPartRef) * (Size) (out->parts_cap *= 2));
+		out->parts[out->nparts++] = (ScanPartRef) {*e, *d};
+		for (int i = 0; i < nspans; i++)
+			for (uint32 g = spans.items[i][0]; g < spans.items[i][1]; g += unit_gran)
+			{
+				if (out->n == out->cap)
+					/* check-memory: allow 12-byte scan units for the scan */
+					out->units = repalloc_huge(out->units, sizeof(ScanUnit) * (Size) (out->cap *= 2));
+				out->units[out->n++] = (ScanUnit) {part_idx, g, Min(unit_gran, spans.items[i][1] - g)};
+			}
+	}
 	sift_f2_spans_release(&spans);
 	return true;
 }
 
-static ScanUnit *
-list_units(Relation rel, SiftF2Store *store, uint64 *nunits, const SiftTblF2Prune *prune)
+static UnitList
+list_units(Relation rel, SiftF2Store *store, const SiftTblF2Prune *prune)
 {
 	UnitCursor	c = {.view = sift_f2_parallel_view(rel, store, CurrentMemoryContext)};
-	UnitList	l = {.units = palloc(sizeof(ScanUnit) * 16),.cap = 16};
+	UnitList	l = {.parts = palloc(sizeof(ScanPartRef) * 16),.parts_cap = 16,.units = palloc(sizeof(ScanUnit) * 16),.cap = 16};
+	uint32		unit_gran = par_unit_granules(c.view, prune);
 
-	while (cursor_take(rel, store, &c, &l, NULL, prune))
+	while (cursor_take(rel, store, &c, &l, NULL, prune, unit_gran))
 		;
-	*nunits = l.n;
-	return l.units;
+	return l;
 }
 
-typedef struct ParImage
-{
-	Oid			relid;
-	uint64		nunits;
-	ScanUnit   *units;
-	MemoryContext cx;			/* the image and everything its listing took: deleted when the scan is set up */
-} ParImage;
+typedef struct ParImage { Oid relid; UnitList list; MemoryContext cx; } ParImage;
 
 static List *par_images = NIL;
 static bool par_hooked;
 
-static void
-par_xact_end(XactEvent event pg_attribute_unused(), void *arg pg_attribute_unused())
-{
-	par_images = NIL;
-}
-
-static void
-par_subxact_end(SubXactEvent event, SubTransactionId mySubid pg_attribute_unused(), SubTransactionId parentSubid pg_attribute_unused(), void *arg pg_attribute_unused())
-{
-	if (event == SUBXACT_EVENT_ABORT_SUB)
-		par_images = NIL;
-}
+static void par_xact_end(XactEvent ev pg_attribute_unused(), void *a pg_attribute_unused()) { par_images = NIL; }
+static void par_subxact_end(SubXactEvent ev, SubTransactionId s pg_attribute_unused(), SubTransactionId p pg_attribute_unused(), void *a pg_attribute_unused()) { if (ev == SUBXACT_EVENT_ABORT_SUB) par_images = NIL; }
 
 Size
 sift_tbl_f2_parallelscan_estimate(Relation rel)
 {
-	MemoryContext cx = sift_mem_allocset_create(TopTransactionContext, "sift table parallel scan units");
-	MemoryContext old;
+	MemoryContext cx = sift_mem_allocset_create(TopTransactionContext, "sift table parallel scan units"), old;
 	ParImage   *im;
 
 	sift_stage_flush_with_deletes(rel);
@@ -172,18 +161,14 @@ sift_tbl_f2_parallelscan_estimate(Relation rel)
 	im = palloc(sizeof(ParImage));
 	im->relid = RelationGetRelid(rel);
 	im->cx = cx;
-	im->units = list_units(rel, sift_f2_store_open(rel), &im->nunits, sift_tbl_f2_prune_take_parallel(RelationGetRelid(rel)));
+	im->list = list_units(rel, sift_f2_store_open(rel), sift_tbl_f2_prune_take_parallel(RelationGetRelid(rel)));
 	MemoryContextSwitchTo(TopTransactionContext);
 	sift_xact_touch();
-	if (!par_hooked)
-	{
-		sift_xact_callback(par_xact_end, NULL);
-		sift_subxact_callback(par_subxact_end, NULL);
-		par_hooked = true;
-	}
+	if (!par_hooked) { sift_xact_callback(par_xact_end, NULL); sift_subxact_callback(par_subxact_end, NULL); par_hooked = true; }
 	par_images = lappend(par_images, im);
 	MemoryContextSwitchTo(old);
-	return offsetof(SiftTblF2Parallel, units) + im->nunits * sizeof(ScanUnit) + SIFT_PAR_SHM_ALIGN + sift_morsel_size((uint32) im->nunits);
+	return offsetof(SiftTblF2Parallel, units) + (Size) im->list.n * sizeof(ScanUnit) + MAXIMUM_ALIGNOF +
+		(Size) im->list.nparts * sizeof(ScanPartRef) + SIFT_PAR_SHM_ALIGN + sift_morsel_size((uint32) im->list.n);
 }
 
 Size
@@ -195,12 +180,7 @@ sift_tbl_f2_parallelscan_initialize(Relation rel, ParallelTableScanDesc pscan)
 	Size		len;
 
 	foreach(lc, par_images)
-		if (((ParImage *) lfirst(lc))->relid == RelationGetRelid(rel))
-		{
-			im = lfirst(lc);
-			par_images = foreach_delete_current(par_images, lc);
-			break;
-		}
+		if (((ParImage *) lfirst(lc))->relid == RelationGetRelid(rel)) { im = lfirst(lc); par_images = foreach_delete_current(par_images, lc); break; }
 	SIFT_INVARIANT(im != NULL, "sift_table: a parallel scan is initialized without the units its size was taken from");
 #if PG_VERSION_NUM >= 180000
 	par->base.phs_locator = rel->rd_locator;
@@ -208,10 +188,16 @@ sift_tbl_f2_parallelscan_initialize(Relation rel, ParallelTableScanDesc pscan)
 	par->base.phs_relid = RelationGetRelid(rel);
 #endif
 	par->base.phs_syncscan = false;
-	par->nunits = im->nunits;
-	memcpy(par->units, im->units, im->nunits * sizeof(ScanUnit));
+	par->nparts = im->list.nparts;
+	par->nunits = im->list.n;
+	if (im->list.n > 0)
+		memcpy(par->units, im->list.units, (Size) im->list.n * sizeof(ScanUnit));
+	par->parts_off = (uint64) (TYPEALIGN(MAXIMUM_ALIGNOF, (uintptr_t) (par->units + im->list.n)) - (uintptr_t) par);
+	if (im->list.nparts > 0)
+		memcpy(par_parts(par), im->list.parts, (Size) im->list.nparts * sizeof(ScanPartRef));
+	par->queue_off = (uint64) (TYPEALIGN(SIFT_PAR_SHM_ALIGN, (uintptr_t) par + par->parts_off + (Size) im->list.nparts * sizeof(ScanPartRef)) - (uintptr_t) par);
 	par_queue_init(par);
-	len = offsetof(SiftTblF2Parallel, units) + im->nunits * sizeof(ScanUnit) + SIFT_PAR_SHM_ALIGN + sift_morsel_size((uint32) im->nunits);
+	len = (Size) par->queue_off + sift_morsel_size((uint32) im->list.n);
 	MemoryContextDelete(im->cx);
 	return len;
 }
@@ -234,6 +220,9 @@ typedef struct SiftTblF2Scan
 	MemoryContext cx;
 	MemoryContext rowcx;
 
+	ScanPartRef *parts;
+	uint64		nparts;
+	uint64		parts_cap;
 	ScanUnit   *units;
 	int64		unit;
 	uint64		nunits;
@@ -284,12 +273,15 @@ typedef struct SiftTblF2Scan
 StaticAssertDecl(offsetof(SiftTblF2Scan, ops) == offsetof(SiftTblScanHeader, ops), "a scan starts with SiftTblScanHeader");
 
 static void
-scan_set_units(SiftTblF2Scan *s, ScanUnit *units, uint64 n)
+scan_set_units(SiftTblF2Scan *s, ScanPartRef *parts, uint64 nparts, ScanUnit *units, uint64 n)
 {
+	s->parts = parts;
+	s->nparts = s->parts_cap = nparts;
 	s->units = units;
 	s->nunits = n;
 	s->units_cap = n;
-	s->prefix = MemoryContextAlloc(s->cx, sizeof(uint64) * (n + 1));
+	/* check-memory: allow one uint64 prefix offset per unit */
+	s->prefix = MemoryContextAllocHuge(s->cx, sizeof(uint64) * (Size) (n + 1));
 	s->prefix[0] = 0;
 	for (uint64 i = 0; i < n; i++)
 		s->prefix[i + 1] = s->prefix[i] + units[i].n;
@@ -301,7 +293,7 @@ scan_set_units(SiftTblF2Scan *s, ScanUnit *units, uint64 n)
 static void
 scan_units_restart(SiftTblF2Scan *s)
 {
-	s->nunits = s->total = s->prefix[0] = 0;
+	s->nparts = s->nunits = s->total = s->prefix[0] = 0;
 	s->units_complete = false;
 	s->cursor.part = s->cursor.next = 0;
 }
@@ -311,18 +303,22 @@ static void
 scan_open_next_part(SiftTblF2Scan *s)
 {
 	uint64		range[2] = {s->mintid, s->maxtid};
-	UnitList	l = {s->units, s->nunits, s->units_cap};
+	UnitList	l = {s->parts, s->nparts, s->parts_cap, s->units, s->nunits, s->units_cap};
 	uint64		before = s->nunits;
 
 	while (!s->units_complete && l.n == before)
-		if (!cursor_take(s->base.rs_rd, s->store, &s->cursor, &l, s->has_range ? range : NULL, s->prune))
+		if (!cursor_take(s->base.rs_rd, s->store, &s->cursor, &l, s->has_range ? range : NULL, s->prune, SIFT_TBL_SCAN_UNIT_GRANULES))
 			s->units_complete = true;
+	s->parts = l.parts;
+	s->nparts = l.nparts;
+	s->parts_cap = l.parts_cap;
 	s->units = l.units;
 	s->nunits = l.n;
 	if (l.cap > s->units_cap)
 	{
 		s->units_cap = l.cap;
-		s->prefix = repalloc(s->prefix, sizeof(uint64) * (l.cap + 1));
+		/* check-memory: allow one uint64 prefix offset per unit */
+		s->prefix = repalloc_huge(s->prefix, sizeof(uint64) * (Size) (l.cap + 1));
 	}
 	for (uint64 i = before; i < l.n; i++)
 		s->prefix[i + 1] = s->prefix[i] + s->units[i].n;
@@ -368,11 +364,13 @@ sift_tbl_f2_scan_begin(Relation rel, Snapshot snapshot, int nkeys, struct ScanKe
 	if (pscan != NULL)
 	{
 		s->par = (SiftTblF2Parallel *) pscan;
-		scan_set_units(s, s->par->units, s->par->nunits);
+		scan_set_units(s, par_parts(s->par), s->par->nparts, s->par->units, s->par->nunits);
 	}
 	else if (by_ordinal)
 	{
 		s->cursor.view = sift_f2_view(rel, s->store, s->cx);
+		s->parts_cap = 16;
+		s->parts = MemoryContextAlloc(s->cx, sizeof(ScanPartRef) * s->parts_cap);
 		s->units_cap = 16;
 		s->units = MemoryContextAlloc(s->cx, sizeof(ScanUnit) * s->units_cap);
 		s->prefix = MemoryContextAlloc(s->cx, sizeof(uint64) * (s->units_cap + 1));
@@ -427,11 +425,13 @@ drop_pin(SiftTblF2Scan *s)
 static SiftF2PartPin *
 part_pin(SiftTblF2Scan *s, const ScanUnit *u)
 {
-	if (s->pin == NULL || s->pin_part_id != u->entry.part_id || s->pin->desc.part_gen != u->desc.part_gen || s->pin->desc.header_blk != u->desc.header_blk)
+	const ScanPartRef *p = &s->parts[u->part_idx];
+
+	if (s->pin == NULL || s->pin_part_id != p->entry.part_id || s->pin->desc.part_gen != p->desc.part_gen || s->pin->desc.header_blk != p->desc.header_blk)
 	{
 		drop_pin(s);
-		s->pin_part_id = u->entry.part_id;
-		s->pin = sift_f2_pin_hold(sift_f2_pin_open(s->base.rs_rd, s->store, &u->desc, (uint32) u->entry.part_id));
+		s->pin_part_id = p->entry.part_id;
+		s->pin = sift_f2_pin_hold(sift_f2_pin_open(s->base.rs_rd, s->store, &p->desc, (uint32) p->entry.part_id));
 	}
 	return s->pin;
 }
@@ -532,6 +532,7 @@ load_granule(SiftTblF2Scan *s, int64 G)
 {
 	int64		i = unit_of(s, G);
 	const ScanUnit *u = &s->units[i];
+	const ScanPartRef *p = &s->parts[u->part_idx];
 	uint32		g = u->first + (uint32) (G - (int64) s->prefix[i]);
 	SiftF2PartPin *pin;
 	uint16		n;
@@ -541,12 +542,12 @@ load_granule(SiftTblF2Scan *s, int64 G)
 	pin = part_pin(s, u);
 	if (s->has_range && (pin->gdir[g].tid_max < s->mintid || pin->gdir[g].tid_min > s->maxtid))
 		return false;
-	if (s->prune != NULL && sift_tbl_f2_prune_granule(s->prune, s->base.rs_rd, s->store, pin, g, sift_col_delta_scan_granule(s->delta, &u->entry, pin, g)))
+	if (s->prune != NULL && sift_tbl_f2_prune_granule(s->prune, s->base.rs_rd, s->store, pin, g, sift_col_delta_scan_granule(s->delta, &p->entry, pin, g)))
 		return false;
 	s->unit = i;
 	s->gb = sift_f2_gbuf_hold(sift_f2_gbuf_load(s->base.rs_rd, s->store, pin, g));
-	sift_col_delta_scan_attach(s->delta, &u->entry, s->gb);
-	select_pending(s, &u->entry);
+	sift_col_delta_scan_attach(s->delta, &p->entry, s->gb);
+	select_pending(s, &p->entry);
 	n = sift_tbl_f2_vis_granule(&s->vis, s->gb, s->pdel, s->sel);
 	if (s->alive_snap != NULL)
 		(void) sift_tbl_f2_vis_granule(&s->alive_vis, s->gb, s->alive_pdel, s->alive);
@@ -684,7 +685,7 @@ sift_tbl_f2_scan_location(TableScanDesc scan)
 {
 	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
 
-	return (SiftF2Loc) {.entry = s->units[s->unit].entry,.gb = s->gb,.row = s->r};
+	return (SiftF2Loc) {.entry = s->parts[s->units[s->unit].part_idx].entry,.gb = s->gb,.row = s->r};
 }
 
 bool

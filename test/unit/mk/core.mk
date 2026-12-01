@@ -12,4 +12,3 @@ TESTS += core/tidbridge
 AUTOSTUB += core/tidbridge
 LIB_core/tidbridge = core/tidbridge.c core/filter.c
 TESTS += core/spool
-LIB_core/spool = core/spool.c

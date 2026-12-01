@@ -526,6 +526,8 @@ sift_col_delta_chain_append(const SiftColDeltaWriter *w, SiftColDeltaAnchor *a, 
 		a->max_xid = sift_fxid_max(a->max_xid, bmax);
 	/* STOR[STOR-TBL-06]: batched col_delta page gen + single commit_anchor (1 vs N manifest/Block-0 WAL recs) */
 	npages = sift_col_delta_batch_pages(b);
+	SIFT_INVARIANT((uint32) a->npages + npages <= PG_UINT16_MAX,
+				   "column delta chain page count %u + %u overflows uint16", a->npages, npages);
 	if (npages > 0)
 	{
 		gen = w->reserve_gens(w->ctx, npages);
@@ -769,7 +771,7 @@ sift_col_delta_stage_holds_in(const void *stage, uint64 lo, uint64 hi)
 {
 	const SiftColDeltaStage *st = stage;
 
-	if (st->tids_n == 0 || lo > hi)
+	if (st->flushing || st->tids_n == 0 || lo > hi)
 		return false;
 	if (hi - lo >= st->tids_n)
 	{

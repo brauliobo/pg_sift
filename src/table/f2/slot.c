@@ -88,8 +88,8 @@ str_image_datum(const char *bytes, uint32 len, MemoryContext cx)
 	return PointerGetDatum(memcpy(MemoryContextAlloc(cx, len), bytes, len));
 }
 
-static Datum
-patch_datum(const SiftF2Store *store, Form_pg_attribute att, SiftCellKind kind, uint8 scale, const SiftColDeltaPatch *p, MemoryContext cx)
+Datum
+sift_f2_slot_patch_datum(const SiftF2Store *store, Form_pg_attribute att, SiftCellKind kind, uint8 scale, const SiftColDeltaPatch *p, MemoryContext cx)
 {
 	if (kind == SIFT_CELL_INT)
 		return int_datum(att, p->val.i, scale);
@@ -182,7 +182,7 @@ fill_att(Relation rel, SiftF2Store *store, const CellSource *src, const SiftColD
 	if (p != NULL)
 	{
 		slot->tts_isnull[a - 1] = (p->flags & SIFT_CDCOL_IS_NULL) != 0;
-		slot->tts_values[a - 1] = slot->tts_isnull[a - 1] ? (Datum) 0 : patch_datum(store, att, SIFT_CDCOL_KIND(p->flags), map != NULL ? map->old_scale[leaf] : store->scales[leaf], p, cx);
+		slot->tts_values[a - 1] = slot->tts_isnull[a - 1] ? (Datum) 0 : sift_f2_slot_patch_datum(store, att, SIFT_CDCOL_KIND(p->flags), map != NULL ? map->old_scale[leaf] : store->scales[leaf], p, cx);
 		return false;
 	}
 	if (phys < 0)

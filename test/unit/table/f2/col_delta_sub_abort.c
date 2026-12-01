@@ -14,6 +14,13 @@
 #include "test/common/bench.h"
 
 bool		sift_test_col_delta = true;
+sigjmp_buf *PG_exception_stack = NULL;
+
+void
+pg_re_throw(void)
+{
+	siglongjmp(*PG_exception_stack, 1);
+}
 MemoryContext TopTransactionContext = (MemoryContext) 1;
 
 #include "table/f2/col_delta/col_delta.c"

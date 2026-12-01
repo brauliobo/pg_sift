@@ -39,6 +39,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/sched.h"
 #include "core/sift.h"
+#include "table/f2/col_delta/col_delta.h"
 #include "table/f2/gcache.h"
 
 const int64_t sift_limit_default[SIFT_LIM_COUNT] = {

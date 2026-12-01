@@ -46,7 +46,7 @@ static void
 test_sized_set_takes_its_keys_in_one_table(void)
 {
 	SiftU64Set	s;
-	uint32		mask;
+	uint64		mask;
 
 	sift_u64set_init(&s, 5000);
 	mask = s.mask;
@@ -56,11 +56,31 @@ test_sized_set_takes_its_keys_in_one_table(void)
 	sift_u64set_free(&s);
 }
 
+static void
+test_huge_sizing(void)
+{
+	SiftU64Set	s = {0};
+
+	SIFT_CHECK(SIFT_U64SET_MAX_SLOTS > ((uint64) 1 << 26));
+	SIFT_CHECK(SIFT_U64SET_MAX_KEYS > ((uint64) 1 << 25));
+	SIFT_CHECK(sizeof(s.mask) == sizeof(uint64));
+	SIFT_CHECK(sizeof(s.n) == sizeof(uint64));
+	s.mask = ((uint64) 1 << 34) - 1;
+	SIFT_CHECK((sift_u64set_slot(&s, 12345) >> 32) != 0 || (sift_u64set_slot(&s, 67890) >> 32) != 0);
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+	s.cxt = CurrentMemoryContext;
+	sift_u64set_alloc(&s, (uint64) 1 << 27);
+	SIFT_CHECK(s.mask == (((uint64) 1 << 27) - 1));
+	sift_u64set_free(&s);
+#endif
+}
+
 int
 main(void)
 {
 	test_stack_set_grows();
 	test_sized_set_takes_its_keys_in_one_table();
+	test_huge_sizing();
 	puts("test_u64set: ok");
 	return 0;
 }

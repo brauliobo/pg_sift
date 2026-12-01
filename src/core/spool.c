@@ -26,7 +26,7 @@ sift_spool_begin(void)
 	SiftSpool  *sp = palloc0(sizeof(SiftSpool));
 
 	sp->mcxt = CurrentMemoryContext;
-	sp->max = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / SPOOL_SHARES;
+	sp->max = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / SPOOL_SHARES, MaxAllocSize);
 	return sp;
 }
 
