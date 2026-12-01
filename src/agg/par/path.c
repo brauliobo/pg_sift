@@ -34,6 +34,8 @@
 #include "agg/plan/rewrite.h"
 #include "agg/settings.h"
 #include "agg/source_rel.h"
+#include "agg/star/run.h"
+#include "agg/topn/rows.h"
 #include "core/par/pool.h"
 #include "core/sift.h"
 
@@ -180,6 +182,8 @@ granule_worker_budget(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spe
 	const double rows = read_rows(root, rel, spec, groups, &per_granule);
 	const bool coarse_pruning = per_granule > GRANULE_ROWS * SIFT_PAR_MIN_GRANULES_PER_W && rows + per_granule <= rel->tuples;
 
+	if (rel->rel_parallel_workers >= 0)
+		return rel->rel_parallel_workers;
 	if (parallel_setup_cost == 0 && !coarse_pruning)
 		return ceil(rows / Max(Min(per_granule, GRANULE_ROWS), 1.0)) / SIFT_PAR_MIN_GRANULES_PER_W;
 	return ceil(rows / Max(per_granule, 1.0)) / SIFT_PAR_MIN_GRANULES_PER_W - parallel_leader_participation;
@@ -425,20 +429,6 @@ sift_agg_par_rows_serial_why(PlannerInfo *root, const RelOptInfo *rel, bool join
 	return joins ? LOOKUP_LOADED : "a Top-N of rows reads its units in one process";
 }
 
-/* An aggregate reads a column of a lookup table, or an expression of the joined rows */
-static bool
-reads_lookup_column(const SiftAggSpec *spec)
-{
-	for (int v = 0; v < sift_agg_spec_nvec(spec); v++)
-	{
-		const SiftAggCol *c = sift_agg_vec_col(spec, v);
-
-		if (c != NULL && c->src == SAGG_SRC_DIM)
-			return true;
-	}
-	return false;
-}
-
 /*
  * The plans the leader reads the lookup tables with: of each dimension, its plan when it is parallel safe, else the cheapest one of its relation that is, projected to the columns of the plan it
  * replaces (the pipe reads the lookup rows by their position); NIL when a dimension has none
@@ -450,8 +440,10 @@ parallel_safe_children(PlannerInfo *root, List *child_paths)
 
 	foreach_ptr(Path, child, child_paths)
 	{
-		Path	   *best = child->parallel_safe ? child : NULL;
+		Path	   *best = child->parallel_safe && child->param_info == NULL ? child : NULL;
 
+		if (child->parent->lateral_relids != NULL)
+			return NIL;
 		foreach_ptr(Path, p, best == NULL ? child->parent->pathlist : NIL)
 			if (p->parallel_safe && p->param_info == NULL && (best == NULL || p->total_cost < best->total_cost))
 				best = p;
@@ -472,7 +464,6 @@ static const char *
 lookup_serial_why(PlannerInfo *root, const SiftAggSpec *spec, List *child_paths, double passes)
 {
 	const SiftAggExt *x = spec->ext;
-	bool		preserves = false;
 
 	if (child_paths == NIL)
 		return "the plan of a lookup table is not parallel safe";
@@ -482,12 +473,73 @@ lookup_serial_why(PlannerInfo *root, const SiftAggSpec *spec, List *child_paths,
 	{
 		if (!is_parallel_safe(root, (Node *) x->on[d]))
 			return "an expression of its joins is not parallel safe";
-		preserves |= sift_star_preserves_dim(x->dim[d].mode);
+		if (spec->rows && sift_star_preserves_dim(x->dim[d].mode))
+			return "the join emits unmatched lookup rows";
 	}
 	if (passes > 1)
 		return "a lookup table past its share of work_mem is joined in passes of the scan";
-	if (!preserves && reads_lookup_column(spec) && sift_agg_spec_fold_set(spec) < 0)
-		return LOOKUP_LOADED;
+	return NULL;
+}
+
+const char *
+sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *serial, const CustomPath *path, List *scan_tlist, Cost scan, Cost once)
+{
+	RelOptInfo *out = path->path.parent;
+	SiftAggSpec spec = *serial;
+	List	   *children = path->custom_paths;
+	const char *why;
+	int			workers;
+	double		rows;
+	CustomPath *local;
+	GatherMergePath *gather;
+
+	if (max_parallel_workers_per_gather <= 0)
+		return NULL;
+	if ((why = statement_serial_why(root, rel)) != NULL)
+		return why;
+	if (!sift_parallel_scan || agg_query_has_rls(root) || unsafe_for_workers(root, &spec, out, NIL))
+		return "a condition, an output or the scan is not parallel safe";
+	if (spec.naggs > 0 || spec.topk == SIFT_AGG_ROWS_ALL || spec.topk_count != NIL || OidIsValid(spec.text_indexoid) || path->path.pathkeys == NIL)
+		return "the row scan has no fixed sorted bound or computes totals or a text search";
+	why = sift_agg_spec_expr_serial_why(root, &spec);
+	if (why != NULL)
+		return why;
+	if (spec.ext != NULL)
+	{
+		double		passes = 1;
+
+		if (spec.ext->unnest || spec.ext->series.lo > 0)
+			return "the join expands rows outside the scan";
+		children = parallel_safe_children(root, children);
+		for (int d = 0; d < list_length(children); d++)
+		{
+			const Path *child = list_nth(children, d);
+			double parts;
+
+			(void) sift_agg_star_reads(spec.ext, d, child->rows, child->pathtarget->width, &parts);
+			passes *= parts;
+		}
+		if ((why = lookup_serial_why(root, &spec, children, passes)) != NULL)
+			return why;
+	}
+	workers = (int) Min(max_parallel_workers_per_gather, granule_worker_budget(root, rel, &spec, 0));
+	if (workers < 1)
+		return "it reads too few granules to share with workers";
+	local = makeNode(CustomPath);
+	*local = *path;
+	spec.par_strategy = SAGG_P_ROWS;
+	spec.par_workers = workers;
+	local->path.parallel_aware = true;
+	local->path.parallel_safe = true;
+	local->path.parallel_workers = workers;
+	local->path.startup_cost = once + scan / participants(workers);
+	local->path.total_cost = local->path.startup_cost + path->path.total_cost - path->path.startup_cost;
+	local->custom_paths = children;
+	local->custom_private = list_make3(sift_agg_spec_pack(&spec), scan_tlist, NIL);
+	rows = local->path.rows * participants(workers);
+	gather = create_gather_merge_path(root, out, &local->path, out->reltarget, local->path.pathkeys, NULL, &rows);
+	sift_agg_force_price(&gather->path);
+	add_path(out, &gather->path);
 	return NULL;
 }
 

@@ -285,6 +285,7 @@ sift_agg_par_next(SiftAggParRun *r, Datum *values, bool *isnull)
 			return sift_agg_par_radix_next(r, values, isnull);
 		case SAGG_P_RADIX_UNGROUPED_DIST:
 			return sift_agg_par_dist_next(r, values, isnull);
+		case SAGG_P_ROWS:
 		case SAGG_P_SERIAL:
 			break;
 	}

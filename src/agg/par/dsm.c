@@ -45,7 +45,8 @@ lay_out(const SiftAggParShape *sh, SiftAggParDsmHdr *h)
 	h->morsel_off = at;
 	at = LINE(at + sift_morsel_size(sh->n_parts));
 	h->coord_off = at;
-	at = LINE(at + sift_par_coord_size_custom(sh->max_chunks));
+	if (sh->strategy != SAGG_P_ROWS)
+		at = LINE(at + sift_par_coord_size_custom(sh->max_chunks));
 	h->plain_off = at;
 	at = LINE(at + mul_size(participants, sh->plain_slot_bytes));
 	h->stats_off = at;
@@ -109,7 +110,8 @@ sift_agg_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, co
 	h->ring.max_chunks = sh->max_chunks;
 	init_shared_words(h);
 	sift_morsel_init(sift_agg_par_morsels(h), sh->n_parts, granules, (uint32) sh->nworkers + 1);
-	sift_par_coord_init_custom((char *) h + h->coord_off, seg, sh->radix_nparts, sh->max_chunks, sh->nworkers, SIFT_PAR_LOCAL_GROUPS);
+	if (sh->strategy != SAGG_P_ROWS)
+		sift_par_coord_init_custom((char *) h + h->coord_off, seg, sh->radix_nparts, sh->max_chunks, sh->nworkers, SIFT_PAR_LOCAL_GROUPS);
 	return h;
 }
 
@@ -120,6 +122,9 @@ sift_agg_par_dsm_reinit(SiftAggParDsmHdr *h, const uint32 *granules)
 	memset((char *) h + h->plain_off, 0, h->lookup_off - h->plain_off);
 	init_shared_words(h);
 	sift_morsel_init(sift_agg_par_morsels(h), h->n_parts, granules, (uint32) h->nworkers_planned + 1);
-	sift_par_coord_reset(sift_agg_par_coord(h));
-	h->rescan_gen = sift_agg_par_coord(h)->rescan_gen;
+	if (h->strategy != SAGG_P_ROWS)
+	{
+		sift_par_coord_reset(sift_agg_par_coord(h));
+		h->rescan_gen = sift_agg_par_coord(h)->rescan_gen;
+	}
 }

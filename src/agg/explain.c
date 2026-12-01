@@ -643,6 +643,8 @@ sift_agg_explain_parallel_strategy(int strategy)
 			return "Repartition groups by hash";
 		case SAGG_P_RADIX_UNGROUPED_DIST:
 			return "Repartition distinct values by hash";
+		case SAGG_P_ROWS:
+			return "Local Top-N and merge";
 		case SAGG_P_SERIAL:
 			return "Serial execution";
 	}

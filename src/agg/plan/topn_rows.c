@@ -66,6 +66,7 @@ rows_keys(AggPlan *p)
 		}
 		p->spec.topk_item[p->spec.ntopk++] = (SiftAggTopKItem) {.pos = p->spec.nkeys++,.sortop = sgc->sortop,.collid = exprCollation((const Node *) e),.nulls_first = sgc->nulls_first};
 	}
+	p->spec.topk_ties = q->limitOption == LIMIT_OPTION_WITH_TIES;
 	return true;
 }
 
@@ -244,18 +245,24 @@ rows_path(AggPlan *p, uint32 k, double offered, Cost scan, double fed, List *dim
 	PlannerInfo *root = p->root;
 	const double kept = rows_kept(p, k, offered),
 				page = Min(Max(k - offset_rows(root->parse), 1.0), offered);
-	List	   *order = p->spec.topk_ties ? make_pathkeys_for_sortclauses(root, list_copy_head(root->parse->sortClause, p->spec.ntopk), root->parse->targetList) : root->sort_pathkeys;
+	List	   *order = p->spec.ntopk < list_length(root->parse->sortClause) ? make_pathkeys_for_sortclauses(root, list_copy_head(root->parse->sortClause, p->spec.ntopk), root->parse->targetList) : root->sort_pathkeys;
 	Path		price;
+	CustomPath *path;
 
 	p->spec.topn_desc = sift_agg_topn_desc(root, p->spec.ntopk);
-	p->spec.serial_because = sift_agg_par_rows_serial_why(root, p->rel, dims != NIL);
 	scan += Max(heap_cost(p, Min((double) k, offered), fed),
 				cpu_operator_cost * fed * log2(page + 1.0) + sift_agg_topk_offset_cost(fed, Min((double) k, offered), page)) + sort_exprs_cost(root, fed) +
 		sift_agg_fetch_cost(p->is_table) * (kept - Min((double) k, offered));
 	price = (Path) {.startup_cost = scan + dims_startup,.total_cost = scan + cpu_tuple_cost * kept + fetch_cost(p, Max(kept - offset_rows(root->parse), 0.0)) + dims_total};
-	sift_agg_force_price(&price);
-	return rows_sorted(root, p->out, sift_agg_make_path(p->out, sift_agg_group_methods(), price.startup_cost, price.total_cost, kept, order,
-														list_make3(sift_agg_spec_pack(&p->spec), p->scan_tlist, NIL), dims));
+	path = (CustomPath *) sift_agg_make_path(p->out, sift_agg_group_methods(), price.startup_cost, price.total_cost, kept, order,
+												 NIL, dims);
+	if (k != SIFT_AGG_ROWS_ALL && (p->ops->order->rows_serves & SIFT_ROWS_MORSELS) && order == root->sort_pathkeys)
+		p->spec.serial_because = sift_agg_par_add_rows(root, p->rel, &p->spec, path, p->scan_tlist, scan, dims_startup);
+	else
+		p->spec.serial_because = sift_agg_par_rows_serial_why(root, p->rel, dims != NIL);
+	sift_agg_force_price(&path->path);
+	path->custom_private = list_make3(sift_agg_spec_pack(&p->spec), p->scan_tlist, NIL);
+	return rows_sorted(root, p->out, &path->path);
 }
 
 void

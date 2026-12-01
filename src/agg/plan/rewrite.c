@@ -629,13 +629,13 @@ sift_agg_derive_unpack(SiftAggSpec *s, const List *ints, int at)
 
 /* LIMIT + OFFSET of constants of a query that has no DISTINCT or set-returning function, at most max_k (0: the query has no such limit, or one the node cannot take) */
 static uint32
-limit_plus_offset(const Query *q, int64 max_k)
+limit_plus_offset(const Query *q, int64 max_k, bool with_ties)
 {
 	int64		limit,
 				offset = 0,
 				sum;
 
-	if (q->distinctClause != NIL || q->hasTargetSRFs || q->limitOption != LIMIT_OPTION_COUNT || q->limitCount == NULL || !IsA(q->limitCount, Const))
+	if (q->distinctClause != NIL || q->hasTargetSRFs || (!with_ties && q->limitOption != LIMIT_OPTION_COUNT) || q->limitCount == NULL || !IsA(q->limitCount, Const))
 		return 0;
 	if (((const Const *) q->limitCount)->constisnull)
 		return 0;
@@ -655,7 +655,7 @@ sift_agg_topk_of(const Query *q)
 {
 	if (q->sortClause == NIL || q->hasWindowFuncs)
 		return 0;
-	const uint32 k = limit_plus_offset(q, SIFT_TOPK_MAX_K);
+	const uint32 k = limit_plus_offset(q, SIFT_TOPK_MAX_K, false);
 
 	return k == 0 && sift_agg_rows_count_of(q) != NIL ? SIFT_AGG_PARAM_ROWS : k;
 }
@@ -694,7 +694,7 @@ sift_agg_rows_count_of(const Query *q)
 uint32
 sift_agg_rows_k_of(const Query *q)
 {
-	const uint32 k = q->sortClause == NIL ? 0 : limit_plus_offset(q, q->hasWindowFuncs ? SIFT_AGG_ROWS_ALL - 1 : SIFT_TOPK_MAX_K);
+	const uint32 k = q->sortClause == NIL ? 0 : limit_plus_offset(q, q->hasWindowFuncs ? SIFT_AGG_ROWS_ALL - 1 : SIFT_TOPK_MAX_K, true);
 
 	return k == 0 && sift_agg_rows_count_of(q) != NIL ? SIFT_AGG_PARAM_ROWS : k;
 }
@@ -704,7 +704,7 @@ sift_agg_limit_of(const Query *q)
 {
 	if (q->sortClause != NIL || q->hasWindowFuncs || q->groupClause == NIL || q->groupingSets != NIL || q->havingQual != NULL || q->hasDistinctOn || q->setOperations != NULL || q->rowMarks != NIL)
 		return 0;
-	return limit_plus_offset(q, SIFT_LOCK_MAX_K);
+	return limit_plus_offset(q, SIFT_LOCK_MAX_K, false);
 }
 
 /* the expression a COLLATE clause sorts in another collation (the sort item keeps the clause's collation), or e itself */

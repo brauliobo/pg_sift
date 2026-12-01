@@ -106,6 +106,7 @@ typedef struct SiftStoreStats
 #define SIFT_ROWS_DERIVED	0x02	/* sorts by keys the scan computes from columns */
 #define SIFT_ROWS_STAR		0x04	/* reads the dimensions of a join (star) */
 #define SIFT_ROWS_TEXT		0x08	/* takes the chunks of a text match */
+#define SIFT_ROWS_MORSELS	0x10
 #define SIFT_ROWS_ALL		(SIFT_ROWS_TOTALS | SIFT_ROWS_DERIVED | SIFT_ROWS_STAR | SIFT_ROWS_TEXT)
 
 /* What a store keeps of one source from one run of a node to the next (a LATERAL probe runs it again with other parameters): made in cx at the first run that keeps something, given back by rows_end */
@@ -326,7 +327,7 @@ typedef struct SiftDictOps
 typedef struct SiftStoreParOps
 {
 	struct SiftAggScan *(*begin) (const struct SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap,
-								 struct SiftAggScanStats *stats, struct SiftAggStarRun *star, void (*emit) (void *arg, const struct SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec),
+								 struct SiftAggScanStats *stats, struct SiftAggStarRun *star, struct SiftAggRows *rows, void (*emit) (void *arg, const struct SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec),
 								 void *emit_arg);
 	/* plan gives the byte stride of its pointer-free refs, whose payloads use at most MAXALIGN alignment */
 	void		(*plan) (struct SiftAggScan *s, const struct SiftScopeRouter *router, SiftParPlan *out);

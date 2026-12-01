@@ -229,6 +229,74 @@ own_pcts(const SiftAggGroup *g, SiftPctPut *pp, StringInfo out)
 	return any;
 }
 
+uint64
+group_keys_put(const SiftAggGroup *g, const AggSet *set, const int64 *key, const SiftAggStrIn *str, uint64 nulls, StringInfo out)
+{
+	uint64		hash = sift_aggk_hash1(nulls);
+
+	for (int i = 0; i < set->nk; i++)
+	{
+		const int	k = set->kidx[i];
+		uint64		kh;
+
+		if ((nulls >> i) & 1)
+			continue;
+		if (is_generic(g, k))
+		{
+			kh = sift_agg_genkeys_hash(g->gkeys, k, key[k]);
+			sift_agg_genkeys_put(g->gkeys, k, key[k], out);
+		}
+		else if (str[k].p != NULL)
+		{
+			kh = sift_aggk_hash_bytes(str[k].p, str[k].len);
+			appendBinaryStringInfo(out, (const char *) &str[k].len, sizeof(uint32));
+			appendBinaryStringInfo(out, str[k].p, str[k].len);
+		}
+		else
+		{
+			kh = sift_aggk_hash1((uint64) key[k]);
+			appendBinaryStringInfo(out, (const char *) &key[k], sizeof(int64));
+		}
+		hash = sift_aggk_hash1(hash ^ kh);
+	}
+	return hash;
+}
+
+SiftAggSlot64 *
+group_keys_take(SiftAggGroup *g, AggSet *set, SiftSaltedHT *ht, uint64 nulls, const char **p)
+{
+	const char *at = *p;
+	int64		key[SIFT_AGG_MAX_KEYS];
+	SiftAggStrIn str[SIFT_AGG_MAX_KEYS];
+
+	for (int i = 0; i < set->nk; i++)
+	{
+		const int	k = set->kidx[i];
+
+		str[k] = (SiftAggStrIn) {0};
+		key[k] = 0;
+		if ((nulls >> i) & 1)
+			continue;
+		if (is_generic(g, k))
+			key[k] = sift_agg_genkeys_get(g->gkeys, k, &at);
+		else if (sift_agg_class(g->spec->key[k].typid) == SAGG_C_TEXT)
+		{
+			uint32		n;
+
+			memcpy(&n, at, sizeof(n));
+			str[k] = (SiftAggStrIn) {at + sizeof(n), n};
+			at += sizeof(n) + n;
+		}
+		else
+		{
+			memcpy(&key[k], at, sizeof(int64));
+			at += sizeof(int64);
+		}
+	}
+	*p = at;
+	return group_slot_of(g, set, ht, key, str, nulls);
+}
+
 /*
  * The records of every group of ht: the values of its keys and of its text winners with its states, hashed by those values. The values of a percentile_cont of more than a record holds
  * follow in records of the same keys whose other states are empty.
@@ -260,32 +328,7 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 		out.len = OWN_HDR;
 		memset(out.data, 0, OWN_HDR);
 		appendBinaryStringInfo(&out, (const char *) ext, g->stride);
-		hash = sift_aggk_hash1(nulls);
-		for (int i = 0; i < set->nk; i++)
-		{
-			const int	k = set->kidx[i];
-			uint64		kh;
-
-			if ((nulls >> i) & 1)
-				continue;
-			if (is_generic(g, k))
-			{
-				kh = sift_agg_genkeys_hash(g->gkeys, k, key[k]);
-				sift_agg_genkeys_put(g->gkeys, k, key[k], &out);
-			}
-			else if (str[k].p != NULL)
-			{
-				kh = sift_aggk_hash_bytes(str[k].p, str[k].len);
-				appendBinaryStringInfo(&out, (const char *) &str[k].len, sizeof(uint32));
-				appendBinaryStringInfo(&out, str[k].p, str[k].len);
-			}
-			else
-			{
-				kh = sift_aggk_hash1((uint64) key[k]);
-				appendBinaryStringInfo(&out, (const char *) &key[k], sizeof(int64));
-			}
-			hash = sift_aggk_hash1(hash ^ kh);
-		}
+		hash = group_keys_put(g, set, key, str, nulls, &out);
 		keys_end = out.len;
 		for (int j = 0; j < spec->naggs; j++)
 		{
@@ -331,8 +374,6 @@ own_merge(const SiftRadixShape *sh, SiftRecMerge *m, const uint8 *rec)
 	uint64		nulls;
 	const char *at = (const char *) rec + OWN_HDR + g->stride;
 	const char *first;
-	int64		key[SIFT_AGG_MAX_KEYS];
-	SiftAggStrIn str[SIFT_AGG_MAX_KEYS];
 	AggAcc	   *src;
 	uint8	   *dst;
 
@@ -341,32 +382,8 @@ own_merge(const SiftRadixShape *sh, SiftRecMerge *m, const uint8 *rec)
 		m->ext_copy = MemoryContextAllocAligned(m->ht->cxt, g->stride, alignof(SiftI128), 0);
 	src = (AggAcc *) m->ext_copy;
 	memcpy(src, rec + OWN_HDR, g->stride);
-	for (int i = 0; i < set->nk; i++)
-	{
-		const int	k = set->kidx[i];
-
-		str[k] = (SiftAggStrIn) {0};
-		key[k] = 0;
-		if ((nulls >> i) & 1)
-			continue;
-		if (is_generic(g, k))
-			key[k] = sift_agg_genkeys_get(g->gkeys, k, &at);
-		else if (sift_agg_class(g->spec->key[k].typid) == SAGG_C_TEXT)
-		{
-			uint32		n;
-
-			memcpy(&n, at, sizeof(n));
-			str[k] = (SiftAggStrIn) {at + sizeof(n), n};
-			at += sizeof(n) + n;
-		}
-		else
-		{
-			memcpy(&key[k], at, sizeof(int64));
-			at += sizeof(int64);
-		}
-	}
+	dst = sift_ht_ext(m->ht, group_keys_take(g, set, m->ht, nulls, &at));
 	first = at;
-	dst = sift_ht_ext(m->ht, group_slot_of(g, set, m->ht, key, str, nulls));
 	for (int j = 0; j < spec->naggs; j++)
 		if (group_is_text_slot(&spec->agg[j]) && src[j].n > 0)
 		{

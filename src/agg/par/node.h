@@ -53,6 +53,7 @@ extern void sift_agg_par_node_reinitialize(SiftAggParNode *pn, ParallelContext *
 extern void sift_agg_par_node_worker(SiftAggParNode *pn, void *chunk);
 extern void sift_agg_par_node_shutdown(SiftAggParNode *pn);
 extern bool sift_agg_par_node_next(SiftAggParNode *pn, Datum *values, bool *isnull);
+extern void sift_agg_par_node_rows(SiftAggParNode *pn, struct SiftAggRows *rows, SiftAggScanStats *stats);
 extern void sift_agg_par_node_end(SiftAggParNode *pn);
 extern void sift_agg_par_node_summary(const SiftAggParNode *pn, SiftAggParSummary *out);
 /* The rows of the lookup tables the leader shared with the workers through the block */

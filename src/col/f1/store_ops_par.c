@@ -40,7 +40,7 @@ typedef struct F1ParScan
 
 static struct SiftAggScan *
 par_begin(const struct SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap, struct SiftAggScanStats *stats,
-		  struct SiftAggStarRun *star, void (*emit) (void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec), void *emit_arg)
+		  struct SiftAggStarRun *star, struct SiftAggRows *rows, void (*emit) (void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec), void *emit_arg)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f1 parallel scan");
 	F1ParScan  *s = MemoryContextAllocZero(cx, sizeof(F1ParScan));

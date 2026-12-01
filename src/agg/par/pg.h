@@ -65,6 +65,8 @@ extern const char *sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, Rel
 										List *having, double groups, Cost serial_total, Cost once_total, List *child_paths, double passes, bool as_written);
 /* The rule that keeps a Top-N of the rows of rel in one process (NULL: the session allows no workers); joins: it reads the plans of lookup tables */
 extern const char *sift_agg_par_rows_serial_why(PlannerInfo *root, const RelOptInfo *rel, bool joins);
+extern const char *sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, const CustomPath *path,
+										 List *scan_tlist, Cost scan, Cost once);
 /* Prices the serial path by the compute threads of the backend that run its scan, when the spec is one they take (agg/par/run.h, agg/par/pinrun.h) */
 /* the rows of the granules the scan of the spec reads: those the zone maps leave to its quals */
 extern double sift_agg_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups);

@@ -408,6 +408,8 @@ agg_totals(SiftAggState *st)
 	SIFT_INVARIANT(sift_agg_group_next(st->group, st->totals, st->totals_null), "the aggregates of the whole set of a row Top-N have no row");
 }
 
+static bool agg_parallel(const SiftAggState *st);
+
 static void
 agg_run_rows(SiftAggState *st, EState *estate)
 {
@@ -419,13 +421,16 @@ agg_run_rows(SiftAggState *st, EState *estate)
 	st->rows = sift_agg_rows_new(st->gcx, st->spec);
 	if (st->spec->naggs > 0)
 		st->group = sift_agg_rows_totals_new(st->gcx, st->spec);
+	if (agg_parallel(st))
+		sift_agg_par_node_rows(st->par, st->rows, &st->stats);
 	for (int k = 0; k < st->nsources; k++)
 	{
 		SiftAggScanSrc   *src = &st->sources[k];
 
 		sift_agg_rows_source(st->rows, k);
 		src->keep.cx = estate->es_query_cxt;
-		agg_scan_rows(st, src, estate->es_snapshot);
+		if (!agg_parallel(st))
+			agg_scan_rows(st, src, estate->es_snapshot);
 		if (!sift_agg_spec_rows_fetch(st->spec))
 			continue;
 		src->fetch = sift_table_index_fetch_begin(src->heap);
@@ -570,7 +575,7 @@ agg_next(ScanState *ss)
 	SiftAggState    *st = (SiftAggState *) ss;
 	TupleTableSlot *slot = ss->ss_ScanTupleSlot;
 
-	if (!agg_parallel(st) && !st->ran)
+	if (!st->ran && (st->spec->rows || !agg_parallel(st)))
 		agg_run(st, ss->ps.state);
 	/* the groups of an arm are filled by the pass of the cohort's leader, and sorted when the node is first asked for one */
 	if (st->spec->nord > 0 && st->order == NULL)

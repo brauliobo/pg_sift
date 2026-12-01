@@ -334,8 +334,9 @@ sift_gtopk_put(SiftGTopK *t, const Datum *values, const bool *isnull)
 {
 	const uint64 total = row_bytes(t, values, isnull);
 	const uint32 vcap = t->sort == NULL && t->n == t->k && !t->ties ? t->rows[0].vcap : 0;
+	const uint64 extra = (total > vcap ? slot_cap(total) - vcap : 0) + (t->ties && t->n == t->k ? tie_bytes(t) : 0);
 
-	if (t->sort == NULL && total > vcap && (t->vbytes + slot_cap(total) - vcap) / 1024 > (Size) work_mem)
+	if (t->sort == NULL && extra > 0 && (t->vbytes + extra) / 1024 > (Size) work_mem)
 		spill(t);
 	if (t->sort != NULL)
 	{
@@ -414,6 +415,13 @@ sift_gtopk_next(SiftGTopK *t, const Datum **values, const bool **isnull)
 	}
 	tuplesort_gettupleslot(t->sort, true, false, t->slot, NULL);
 	slot_getallattrs(t->slot);
+	if (t->ties && t->at == t->k)
+		fill_row(t, &t->bar, t->slot->tts_values, t->slot->tts_isnull, row_bytes(t, t->slot->tts_values, t->slot->tts_isnull));
+	else if (t->ties && t->at > t->k && rows_cmp(t, &(TopRow) {.values = t->slot->tts_values,.isnull = t->slot->tts_isnull}, &t->bar) > 0)
+	{
+		t->sorted = t->at - 1;
+		return false;
+	}
 	*values = t->slot->tts_values;
 	*isnull = t->slot->tts_isnull;
 	return true;
