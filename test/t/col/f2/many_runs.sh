@@ -8,6 +8,7 @@
 plan 3
 [[ -n ${SIFT_TESTING:-} ]] || { skip 3 "needs the part listing of the testing flavour"; finish; }
 BATCHES=70
+BATCH_ROWS=4200
 node_init mr 98 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off"
@@ -19,7 +20,7 @@ sql mr "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" \
 	"CREATE TABLE w (g int, a int, b bigint, v int) WITH (autovacuum_enabled = false)" \
 	"CREATE INDEX w_idx ON w USING sift_col (g, a, b, v) WITH (key_order = 'g, a')" >/dev/null || bail "setup failed"
 for ((b = 0; b < BATCHES; b++)); do
-	sql mr "INSERT INTO w SELECT 0, $b * 2100 + i, i % 10, i % 100 FROM generate_series(1, 2100) i" >/dev/null || bail "insert $b failed"
+	sql mr "INSERT INTO w SELECT 0, $b * $BATCH_ROWS + i, i % 10, i % 100 FROM generate_series(1, $BATCH_ROWS) i" >/dev/null || bail "insert $b failed"
 done
 sql mr "ANALYZE w" >/dev/null || bail "analyze failed"
 
