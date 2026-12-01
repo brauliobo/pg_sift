@@ -72,6 +72,9 @@ sift_star_dim_init(SiftStarDim *d, const SiftStarShape *shape)
 	memset(d, 0, sizeof(*d));
 	d->shape = *shape;
 	d->dense = sift_star_dense_shape(shape);
+	for (int c = 0; d->dense && c < shape->npay; c++)
+		if (shape->pcls[c] == SSC_INT)
+			d->shape.pwidth[c] = 1;
 	d->hull_min = PG_INT64_MAX;
 	d->hull_max = PG_INT64_MIN;
 }
@@ -485,6 +488,7 @@ sift_star_dim_view(SiftStarDim *view, const SiftStarDim *table, const SiftStarSh
 		view->col[sh->nkeys + c] = table->col[from];
 		view->len[sh->nkeys + c] = table->len[from];
 		view->null[sh->nkeys + c] = table->null[from];
+		view->shape.pwidth[c] = table->shape.pwidth[pay_of[c]];
 		view->dpay[c] = table->dpay[pay_of[c]];
 		view->dnull[c] = table->dnull[pay_of[c]];
 		view->dlen[c] = table->dlen[pay_of[c]];

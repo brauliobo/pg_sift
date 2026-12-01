@@ -163,35 +163,40 @@ static uint16
 put_block(StringInfo s, const char *const *p, const uint32 *len, const bool *isnull, int n, int nn, const SiftChunkOpts *opt)
 {
 	uint32	   *off = sift_alloc((nn + 1) * sizeof(uint32));
-	StringInfoData bytes,
-				blob;
+	StringInfoData blob;
+	uint64		total = 0;
+	char	   *bytes;
 	SiftCcPolicy pol;
 	uint16		mods = 0;
 
-	sift_sb_init(&bytes);
 	off[0] = 0;
 	for (int i = 0, k = 0; i < n; i++)
 		if (isnull == NULL || !isnull[i])
 		{
-			sift_sb_append(&bytes, p[i], len[i]);
-			off[++k] = bytes.len;
+			total += len[i];
+			off[++k] = (uint32) total;
 		}
+	SIFT_INVARIANT(total < MaxAllocSize, "string block has %llu bytes", (unsigned long long) total);
+	bytes = sift_alloc(Max(total, 1));
+	for (int i = 0, k = 0; i < n; i++)
+		if (isnull == NULL || !isnull[i])
+			memcpy(bytes + off[k++], p[i], len[i]);
 	sift_cc_policy_tier(&pol, opt->tier, opt->alg);
 	if (opt->framed)
 	{
-		sift_frames_put(s, nn, put_block_frame, &(BlockFrames) {off, bytes.data, &pol});
+		sift_frames_put(s, nn, put_block_frame, &(BlockFrames) {off, bytes, &pol});
 		sift_free(off);
-		sift_free(bytes.data);
+		sift_free(bytes);
 		return SIFT_ENC_FRAMED;
 	}
 	sift_sb_init(&blob);
-	sift_cc_encode_strs(&blob, off, bytes.data, nn, &pol, NULL);
+	sift_cc_encode_strs(&blob, off, bytes, nn, &pol, NULL);
 	if (opt->cdict != NULL)
 	{
 		StringInfoData zblob;
 
 		sift_sb_init(&zblob);
-		if (sift_cc_encode_strs_dict(&zblob, off, bytes.data, nn, &pol, opt->cdict) && zblob.len < blob.len)
+		if (sift_cc_encode_strs_dict(&zblob, off, bytes, nn, &pol, opt->cdict) && zblob.len < blob.len)
 		{
 			sift_free(blob.data);
 			blob = zblob;
@@ -202,7 +207,7 @@ put_block(StringInfo s, const char *const *p, const uint32 *len, const bool *isn
 	}
 	sift_cc_blob_put(s, &blob);
 	sift_free(off);
-	sift_free(bytes.data);
+	sift_free(bytes);
 	sift_free(blob.data);
 	return mods;
 }

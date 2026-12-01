@@ -8,7 +8,7 @@
 
 #include "utils/memutils.h"
 
-#include "agg/star/star.h"
+#include "agg/star/dense.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
@@ -56,10 +56,40 @@ test_arena_past_one_allocation_is_refused(void)
 	pgshim_reset();
 }
 
+static void
+test_dense_payload_widens(void)
+{
+	const SiftStarShape shape = {.mode = SAGG_J_INNER_EQUI,.nkeys = 1,.kcls = {SSC_INT},.npay = 1,.pcls = {SSC_INT},.pwidth = {8},.budget = 65536};
+	const int64 keys[] = {1, 12, 65, -35};
+	const int64 values[] = {-128, 128, -32769, PG_INT64_MAX};
+	const int pay[] = {0};
+	SiftStarDim dim, view;
+
+	sift_star_dim_init(&dim, &shape);
+	for (int i = 0; i < lengthof(keys); i++)
+	{
+		SiftStarRow row = {.key_i = {keys[i]},.pay_i = {values[i]}};
+
+		SIFT_CHECK(sift_star_dim_add(&dim, &row));
+		SIFT_CHECK(dim.dense);
+		SIFT_CHECK(sift_star_pay_width(&dim.shape, 0) == (1U << i));
+		sift_star_dim_view(&view, &dim, &shape, pay);
+		for (int k = 0; k <= i; k++)
+		{
+			uint32 at = sift_star_dense_row(&view, keys[k]);
+
+			SIFT_CHECK(at > 0);
+			SIFT_CHECK((int64) sift_star_pay_bits(&view, 0, at - 1) == values[k]);
+		}
+	}
+	sift_star_dim_free(&dim);
+}
+
 int
 main(void)
 {
 	pgshim_keep();
+	test_dense_payload_widens();
 	test_arena_past_one_allocation_is_refused();
 	return sift_check_summary();
 }

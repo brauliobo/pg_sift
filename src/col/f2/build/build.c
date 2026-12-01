@@ -743,7 +743,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_f2_say_build(heap, index, start, res->index_tuples, choices);
 	if (tiny || sift_f2_scoped(index))
 		(void) sift_compact_pack_tails(index);
-	(void) sift_fsm_tail_shrink(index);
+	(void) sift_fsm_tail_shrink(index, false);
 	return res;
 }
 

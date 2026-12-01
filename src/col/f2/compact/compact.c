@@ -163,17 +163,17 @@ sink_flush(Sink *s, int side, bool whole)
 	uint32		flags = (!s->split || !s->cut->tier ? 0 : side ? SIFT_PART_FLAG_TIME_COLD : SIFT_PART_FLAG_TIME_HOT) |
 		(whole && s->level + 1 >= SIFT_MAX_PART_LEVEL ? SIFT_PART_FLAG_BUILT : 0);
 	SiftPartDesc d = write_side(s->rel, s->part_id, s->level, s->rb[side], s->spec, s->dm, flags, s->adopt, &s->preagg[side], s->res);
-	Size		freed = s->rb[side]->mem_bytes;
+	Size		freed = MemoryContextMemAllocated(s->rb[side]->cx, true) + MemoryContextMemAllocated(scratch, true);
 
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	s->res->rows_out += s->rb[side]->n;
-	sink_output(s, side, d);
 	sift_rowbuf_free(s->rb[side]);
+	sift_mem_release_os(freed);
+	sink_output(s, side, d);
 	old = MemoryContextSwitchTo(s->cx);
 	s->rb[side] = sift_rowbuf_new(s->spec);
 	MemoryContextSwitchTo(old);
-	sift_mem_release_os(freed);
 }
 
 static Size
@@ -182,14 +182,18 @@ sink_held(const Sink *s)
 	return s->rb[0]->mem_bytes + (s->split ? s->rb[1]->mem_bytes : 0);
 }
 
-/* An overlapping cut can wait between granules, where the merge can switch inputs. */
+/*
+ * An overlapping cut can wait between granules, where the merge can switch inputs.
+ * Before decoding a granule, leave room in the full budget for its rows and their copy into the output buffer.
+ */
 static void
-sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge)
+sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge, Size incoming)
 {
 	s->cut_deferred = false;
 	if (s->reorder != NULL)
 		return;
-	for (Size used; (used = sift_mem_used(s->mem)) >= s->flush_bytes && sink_held(s) >= least_held;)
+	for (Size used; ((used = sift_mem_used(s->mem)) >= s->flush_bytes ||
+					 used + 2 * incoming >= s->mem->budget) && sink_held(s) >= least_held;)
 	{
 		int			side = s->split && s->rb[1]->mem_bytes > s->rb[0]->mem_bytes ? 1 : 0;
 
@@ -266,13 +270,19 @@ granule_sliced(const Sink *s, int nrows)
 	return (Size) nrows * s->row_bytes > s->flush_bytes;
 }
 
+static Size
+buffer_row_bytes(const SiftRowBuf *rb)
+{
+	return rb->row_slot_bytes + (rb->mem_bytes - (Size) rb->max * rb->row_slot_bytes) / Max(rb->n, 1);
+}
+
 static void
 measure_row(Sink *s, const SiftGranuleView *v, const SiftRowVer *vers, const SiftCodeMap *code_map, const SiftColRemap *remap)
 {
 	SiftRowBuf *probe = sift_rowbuf_new(s->spec);
 
 	sift_rowbuf_add_granule_mapped(probe, v, vers, s->spec, code_map, remap, 0, Min(v->hdr->nrows, SIFT_COMPACT_PROBE_ROWS));
-	s->row_bytes = Max(probe->mem_bytes / (Size) probe->n, 1);
+	s->row_bytes = buffer_row_bytes(probe);
 	sift_rowbuf_free(probe);
 }
 
@@ -280,10 +290,11 @@ measure_row(Sink *s, const SiftGranuleView *v, const SiftRowVer *vers, const Sif
 static int
 slice_rows(Sink *s, int nrows, int left)
 {
-	if (!s->cut_deferred && !granule_sliced(s, nrows))
+	Size		held = sink_held(s);
+
+	if (!s->cut_deferred && held == 0 && !granule_sliced(s, nrows))
 		return left;
 	Size		used = sift_mem_used(s->mem);
-	Size		held = sink_held(s);
 	Size		limit = s->cut_deferred ? s->mem->budget : s->flush_bytes;
 	Size		room = used < limit ? limit - used : 0;
 	room = s->cut_deferred ? room / 2 : Max(room, held < s->flush_bytes / 2 ? s->flush_bytes / 2 - held : 0);
@@ -301,7 +312,7 @@ add_slice(Sink *sink, const SiftGranuleView *v, const SiftRowVer *vers, int r0, 
 	sift_rowbuf_add_granule_mapped(one, v, vers, sink->spec, code_map, remap, r0, r1);
 	if (fold != NULL)
 		sift_compact_fold->apply(fold, part_gen, gr->granule, (uint32) r0, one, rel_ext, nrel);
-	sink->row_bytes = Max(one->mem_bytes / (Size) Max(one->n, 1), 1);
+	sink->row_bytes = buffer_row_bytes(one);
 	gr->row0 = (uint32) r0;
 	(void) sift_rowbuf_drop_if(one, row_goes, gr);
 	sift_compact_merge_read(merge, input, one);
@@ -332,11 +343,14 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 	{
 		MemoryContext old = MemoryContextSwitchTo(granule_cx);
 		const SiftGranuleDesc *gd = &in->dir[g];
+		const Size incoming = (Size) gd->nrows * sink->row_bytes;
 		GranuleRows gr = {.dead = in->dead.settled,.granule = g,.hc = hc,.res = sink->res};
 		Size		least_held = 0;
 
 		sift_vacuum_delay_point();
 		sift_f2_pace_pay();
+		if (incoming > 0 && incoming <= sink->flush_bytes)
+			sink_flush_due(sink, 1, merge, incoming);
 		char	   *rec = palloc(gd->data_len);
 
 		sift_part_read_granule_into(rel, part, g, NULL, gd, rec);
@@ -351,12 +365,15 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 			add_slice(sink, &v, vers, r0, r1, code_map, in->remap, in->d.part_gen, fold, &gr, merge, input, rel_ext, nrel);
 			least_held = granule_sliced(sink, v.hdr->nrows) ? sink->flush_bytes / 2 : 0;
 			if (r1 < v.hdr->nrows)
-				sink_flush_due(sink, least_held, NULL);
+				sink_flush_due(sink, least_held, NULL, 0);
 		}
 		MemoryContextSwitchTo(old);
+		Size freed = granule_cx->mem_allocated - SIFT_MEM_INIT_BLOCK;
+
 		MemoryContextReset(granule_cx);
+		sift_mem_release_os(freed);
 		merge->done[input] = g + 1 == in->g_hi;
-		sink_flush_due(sink, least_held, merge);
+		sink_flush_due(sink, least_held, merge, 0);
 	}
 	merge->done[input] = in->g_lo == in->g_hi;
 	if (merge->done[input])

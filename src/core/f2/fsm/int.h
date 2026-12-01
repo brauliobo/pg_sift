@@ -125,7 +125,8 @@ extern bool sift_fsm_below_reserve(FsmCtx *c);
 
 /* The slabs past the second whose every block is free go back to the data zone (one record each), a page of the chain with its last slab; the number of blocks returned */
 extern uint32 sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit);
-extern uint32 sift_fsm_meta_move_short_below(Relation rel, BlockNumber cut, uint32 pages);
+extern bool sift_fsm_meta_move_active(Relation rel);
+extern uint32 sift_fsm_meta_move_short_below(Relation rel, BlockNumber cut, uint32 pages, bool exclusive);
 extern uint64 sift_fsm_root_reusable(const SiftFsmMetaPageData *m);
 
 /* The slabs with no page in use, as many as leave the reserve free in the others, for the shrink of the file that cuts the tail; dropped from the root with sift_fsm_slabs_drop */
