@@ -116,10 +116,12 @@ pin_evict_one(void)
 static void
 pin_trim(void)
 {
-	Size		limit = sift_cache_scan_bytes();
+	Size		limit = sift_cache_scan_bytes() / 8;
+	Size		before = pins.idle_bytes;
 
 	while (pins.idle_bytes > limit && pin_evict_one())
 		;
+	sift_mem_release_os(before - pins.idle_bytes);
 }
 
 /* The pin of an invalidated relation is dropped, or marked to go when its last holder lets go */
@@ -409,8 +411,6 @@ sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32
 	e->pin->lru_tick = sift_cache_tick();
 	e->pin->desc = *d;
 	e->pin->dv_current = false;
-	if (built)
-		pin_trim();
 	if (built && !sift_cache_commit())
 	{
 		SiftF2PartPin *pin = e->pin;
@@ -444,6 +444,7 @@ sift_f2_pin_release(SiftF2PartPin *pin)
 		dlist_push_tail(&pins.free_lru, &e->lru_node);
 		e->idle_bytes = entry_bytes(pin->cx);
 		pins.idle_bytes += e->idle_bytes;
+		pin_trim();
 	}
 }
 

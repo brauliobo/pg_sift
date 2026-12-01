@@ -21,7 +21,7 @@ typedef struct SiftTouched
 } SiftTouched;
 
 /* The bytes of the backend a row of tier 1 takes in the table of the transaction, its index aside */
-#define SIFT_TOUCHED_ROW_BYTES	32
+#define SIFT_TOUCHED_ROW_BYTES	24
 /* The rows of a chunk of that table, which the first row of the transaction allocates */
 #define SIFT_TOUCHED_CHUNK_ROWS	512
 
