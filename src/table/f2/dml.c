@@ -570,6 +570,7 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	uint64		old_packed = sift_tbl_tid_pack(otid),
 				new_packed;
 	SiftF2Loc	loc;
+	SiftF2GranuleBuf *init_gb;
 	TupleTableSlot *old;
 	TM_Result	res;
 	bool		waited;
@@ -578,12 +579,13 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 
 	if (!sift_f2_locate_cached_read(rel, store, old_packed, &loc))
 		return TM_Deleted;
+	init_gb = sift_f2_gbuf_hold(loc.gb);
 	old = MakeSingleTupleTableSlot(RelationGetDescr(rel), sift_f2_slot_ops());
 	/* A change to an index key always makes a new TID. */
 	sift_f2_slot_store(old, rel, store, loc.gb, loc.row, NULL, NULL, CurrentMemoryContext, NULL);
-	sift_f2_gbuf_unref(loc.gb);
 	*lockmode = key_intact(rel, store, old, slot) ? LockTupleNoKeyExclusive : LockTupleExclusive;
 	res = sift_tbl_f2_lock_for_modify(rel, old_packed, *lockmode, wait, snapshot, cid, tmfd, &loc, &waited, &loc);
+	sift_f2_gbuf_unhold(init_gb);
 	if (res != TM_Ok)
 	{
 		ExecDropSingleTupleTableSlot(old);
@@ -600,7 +602,7 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	{
 		sift_f2_gbuf_unhold(loc.gb);
 		sift_l0_slab_flush(rel, loc.entry.part_id, loc.entry.key_lo, &store->spec);
-		if (!sift_f2_locate_published(rel, store, old_packed, &loc))
+		if (!sift_f2_locate_cached_read(rel, store, old_packed, &loc))
 		{
 			ExecDropSingleTupleTableSlot(old);
 			return TM_Deleted;
