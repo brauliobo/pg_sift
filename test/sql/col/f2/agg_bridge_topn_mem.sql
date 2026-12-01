@@ -51,8 +51,25 @@ DECLARE c1 CURSOR FOR
 	FROM items f
 	JOIN probe d ON f.id = d.id
 	WHERE d.tag = 'hot';
-FETCH 5 FROM c1;
-SELECT coalesce(sum(used_bytes), 0) < 2 * 1024 * 1024 AS unsorted_bridge_mem_under_2mb
+DO $$
+DECLARE
+	c refcursor := 'c1';
+	r record;
+	n int := 0;
+BEGIN
+	FOR i IN 1..5 LOOP
+		FETCH c INTO r;
+		EXIT WHEN NOT FOUND;
+		IF r.id < 1 OR r.id > 10 OR r.score <= 0 OR octet_length(r.body) <> 993 THEN
+			RAISE EXCEPTION 'unexpected row from c1: id=%, score=%, len=%', r.id, r.score, octet_length(r.body);
+		END IF;
+		n := n + 1;
+	END LOOP;
+	IF n <> 5 THEN
+		RAISE EXCEPTION 'expected 5 rows from c1, got %', n;
+	END IF;
+END $$;
+SELECT count(*) > 0 AND coalesce(sum(used_bytes), 0) < 2 * 1024 * 1024 AS unsorted_bridge_mem_under_2mb
 FROM pg_backend_memory_contexts
 WHERE name LIKE 'sift f2 agg%' OR name = 'sift f2 run';
 CLOSE c1;
