@@ -26,7 +26,7 @@ sql sg "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension fai
 
 args=(--reps 5)
 if [[ $(knob SIFT_SCALING_GRID full quick) == quick ]]; then
-	args+=(--quick --sizes arrival=1562,3125,6250 --sizes keyparts=6250,12500,25000
+	args+=(--quick --sizes arrival=1562,3125,6250 --sizes keyparts=6250,17500,50000
 		--sizes partitions=416,832,1664 --sizes pointkeys=1024,2048,4096 --sizes units=512,1024,2048)
 fi
 out=$(PGHOST=$(dir sg)/sock PGPORT=$(port sg) PGUSER=postgres PGDATABASE=postgres SCALING_UNIT_PAGES=8 \
