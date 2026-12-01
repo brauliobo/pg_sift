@@ -26,6 +26,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -43,14 +44,17 @@ MANAGED = {'sift-wt', 'sift-pg', 'sift-build', 'sift-ccache', 'sift-ccache-bin',
 class Procs:
     """The paths every readable process uses: working directory, command line, open files, mappings. blind: a postgres process of the user could not be read."""
 
-    def __init__(self):
+    def __init__(self, pids=None):
         self.cwds, self.args, self.files, self.blind = set(), [], set(), False
-        uid, pids = os.getuid(), [p for p in Path('/proc').iterdir() if p.name.isdigit()]
+        uid = os.getuid()
+        if pids is None:
+            pids = [p for p in Path('/proc').iterdir() if p.name.isdigit()]
         self.count = len(pids)
         for p in pids:
             self.read(p, uid)
 
     def read(self, p, uid):
+        mine = False
         try:
             mine = p.stat().st_uid == uid
             self.cwds.add(os.readlink(p / 'cwd'))
@@ -60,13 +64,27 @@ class Procs:
         except (FileNotFoundError, ProcessLookupError):
             pass
         except PermissionError:
-            if mine and self.postgres(p):
+            if mine and not self.dead(p) and self.postgres(p):
                 self.blind = True
+
+    @staticmethod
+    def dead(p):
+        try:
+            p.stat()
+            s = (p / 'stat').read_text(errors='replace')
+        except (FileNotFoundError, ProcessLookupError):
+            return True
+        except OSError:
+            return False
+        i = s.rfind(')')
+        return i != -1 and s[i + 1:].lstrip()[:1] in ('Z', 'X', 'x')
 
     @staticmethod
     def postgres(p):
         try:
-            return (p / 'comm').read_text().startswith(('postgres', 'postmaster'))
+            return (p / 'comm').read_text(errors='replace').startswith(('postgres', 'postmaster'))
+        except (FileNotFoundError, ProcessLookupError):
+            return False
         except OSError:
             return True
 
@@ -312,6 +330,77 @@ class Selftest(unittest.TestCase):
         self.assertEqual(len(list(p.iterdir())), 2)
         self.assertEqual(main(['--perf', str(p)]), 0)
         self.assertEqual([d.name for d in p.iterdir()], ['tpl-new'])
+
+    def test_proc_permission_races(self):
+        vanished = self.t / 'vanished'
+        self.assertFalse(Procs.postgres(vanished))
+
+        non_pg = self.t / 'non_pg'
+        non_pg.mkdir()
+        (non_pg / 'comm').write_text('sh\n')
+        (non_pg / 'stat').write_text('100 (sh) S 1 1 1\n')
+        self.assertFalse(Procs.postgres(non_pg))
+
+        pg = self.t / 'pg'
+        pg.mkdir()
+        (pg / 'comm').write_text('postgres\n')
+        (pg / 'stat').write_text('101 (postgres) S 1 1 1\n')
+        self.assertTrue(Procs.postgres(pg))
+
+        zombies = []
+        for idx, state in enumerate(('Z', 'X', 'x')):
+            z = self.t / f'dead_{state}_{idx}'
+            z.mkdir()
+            (z / 'comm').write_text('postgres\n')
+            (z / 'stat').write_text(f'{200 + idx} (pg ) worker) {state} 1 1 1\n')
+            zombies.append(z)
+
+        vanishing_maps = self.t / 'vanishing_maps'
+        vanishing_maps.mkdir()
+        (vanishing_maps / 'comm').write_text('postgres\n')
+        (vanishing_maps / 'stat').write_text('300 (postgres) S 1 1 1\n')
+
+        vanishing_cwd = self.t / 'vanishing_cwd'
+        vanishing_cwd.mkdir()
+        (vanishing_cwd / 'comm').write_text('sh\n')
+        (vanishing_cwd / 'stat').write_text('301 (sh) S 1 1 1\n')
+
+        for p in [non_pg, pg, *zombies, vanishing_maps, vanishing_cwd]:
+            (p / 'cmdline').write_bytes(b'cmd\0')
+
+        orig_read_text = Path.read_text
+        orig_readlink = os.readlink
+
+        def deny_maps(path, *args, **kwargs):
+            if path == vanishing_maps / 'maps':
+                shutil.rmtree(vanishing_maps)
+                raise PermissionError('vanished')
+            if path.name == 'maps':
+                raise PermissionError('denied')
+            return orig_read_text(path, *args, **kwargs)
+
+        def allow_cwd(path, *args, **kwargs):
+            p = Path(path)
+            if p == vanishing_cwd / 'cwd':
+                shutil.rmtree(vanishing_cwd)
+                raise PermissionError('vanished')
+            if p.name == 'cwd' and p.parent.parent == self.t:
+                return str(self.t)
+            return orig_readlink(path, *args, **kwargs)
+
+        with unittest.mock.patch.object(Path, 'read_text', deny_maps), \
+             unittest.mock.patch('os.readlink', allow_cwd):
+            self.assertFalse(Procs(pids=[non_pg, *zombies, vanishing_maps, vanishing_cwd]).blind)
+            self.assertTrue(Procs(pids=[pg]).blind)
+
+        def deny_comm_and_maps(path, *args, **kwargs):
+            if path.name in ('maps', 'comm'):
+                raise PermissionError('denied')
+            return orig_read_text(path, *args, **kwargs)
+
+        with unittest.mock.patch.object(Path, 'read_text', deny_comm_and_maps), \
+             unittest.mock.patch('os.readlink', allow_cwd):
+            self.assertTrue(Procs(pids=[pg]).blind)
 
 
 if __name__ == '__main__':
