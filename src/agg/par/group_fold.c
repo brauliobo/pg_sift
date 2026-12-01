@@ -783,7 +783,7 @@ par_local_set_dist(void *local, uint32 slot, uint64 total)
 {
 	SiftAggGroup *g = ((ParLocal *) local)->g;
 
-	if (!((g->dvalued >> slot) & 1))
+	if (!group_dist_valued(g, slot))
 		g->set[0].plain[g->dagg[slot]].v0 = total;
 }
 
@@ -794,7 +794,7 @@ par_local_take_sums(void *into, const void *from)
 	SiftAggGroup *t = ((ParLocal *) into)->g;
 
 	for (int k = 0; k < f->g->ndist; k++)
-		if ((f->g->dvalued >> k) & 1)
+		if (group_dist_valued(f->g, (uint32) k))
 			sift_agg_acc_combine(f->env->op[f->g->dagg[k]], &t->set[0].plain[f->g->dagg[k]], &f->g->set[0].plain[f->g->dagg[k]]);
 }
 

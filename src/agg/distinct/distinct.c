@@ -61,7 +61,8 @@ struct SiftDistinct
 	SiftDistinctKeyEqual equal;
 	SiftDistinctGroupEmit emit;	/* a grouped set: the keys are [plen][prefix][value] and the counts go to emit */
 	void	   *emit_arg;
-	uint32		value_slots;	/* the slots whose keys go to value_visit when the set is finished */
+	uint64	   *value_slots;	/* bitset of the slots whose keys go to value_visit when the set is finished */
+	uint32		value_nwords;
 	SiftDistinctVisit value_visit;
 	void	   *value_arg;
 	SiftDistinctStats st;
@@ -561,10 +562,27 @@ sift_distinct_foreach(const SiftDistinct *d, SiftDistinctVisit visit, void *arg)
 			visit(arg, d->tab[i].slot, d->tab[i].key, d->tab[i].len);
 }
 
-void
-sift_distinct_visit_values(SiftDistinct *d, uint32 slots, SiftDistinctVisit visit, void *arg)
+static inline bool
+slot_is_valued(const SiftDistinct *d, uint32 slot)
 {
-	d->value_slots = slots;
+	return (slot >> 6) < d->value_nwords && ((d->value_slots[slot >> 6] >> (slot & 63)) & 1) != 0;
+}
+
+void
+sift_distinct_visit_values(SiftDistinct *d, const uint64 *slots, uint32 nwords, SiftDistinctVisit visit, void *arg)
+{
+	if (d->value_slots != NULL)
+	{
+		pfree(d->value_slots);
+		d->value_slots = NULL;
+		d->value_nwords = 0;
+	}
+	if (slots != NULL && nwords > 0)
+	{
+		d->value_slots = MemoryContextAlloc(d->cx, nwords * sizeof(uint64));
+		memcpy(d->value_slots, slots, nwords * sizeof(uint64));
+		d->value_nwords = nwords;
+	}
 	d->value_visit = visit;
 	d->value_arg = arg;
 }
@@ -718,7 +736,7 @@ static void
 dist_visit_values(const SiftDistinct *d)
 {
 	for (Size k = 0; k < d->cap; k++)
-		if (d->tab[k].key != NULL && (d->value_slots >> d->tab[k].slot) & 1)
+		if (d->tab[k].key != NULL && slot_is_valued(d, d->tab[k].slot))
 			d->value_visit(d->value_arg, d->tab[k].slot, d->tab[k].key, d->tab[k].len);
 }
 
@@ -785,7 +803,7 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint8 **buf, uint32 *bufcap)
 			count = 0;
 		}
 		memcpy(&slot, key, sizeof(slot));
-		if (slot < 32 && ((d->value_slots >> slot) & 1) != 0)
+		if (slot_is_valued(d, slot))
 			d->value_visit(d->value_arg, slot, key + sizeof(slot), n - sizeof(slot));
 		count++;
 		prev_prefix = prefix;
@@ -812,7 +830,7 @@ sift_distinct_finish(SiftDistinct *d)
 	d->finished = true;
 	if (d->emit != NULL)
 		dist_group_emit(d);
-	if (d->value_slots != 0)
+	if (d->value_slots != NULL)
 		dist_visit_values(d);
 	if (d->spill == NULL)
 		return;
@@ -842,9 +860,8 @@ sift_distinct_finish(SiftDistinct *d)
 		c->equal = d->equal;
 		c->emit = d->emit;
 		c->emit_arg = d->emit_arg;
-		c->value_slots = d->value_slots;
-		c->value_visit = d->value_visit;
-		c->value_arg = d->value_arg;
+		if (d->value_slots != NULL)
+			sift_distinct_visit_values(c, d->value_slots, d->value_nwords, d->value_visit, d->value_arg);
 		while (sift_spill_get(d->spill, p, &tag, &buf, &bufcap, &len))
 		{
 			uint8		rec[DIST_PACK_MAX];
@@ -901,6 +918,8 @@ sift_distinct_free(SiftDistinct *d)
 		sift_spill_free(d->spill);
 	if (d->count != NULL)
 		pfree(d->count);
+	if (d->value_slots != NULL)
+		pfree(d->value_slots);
 	if (d->scratch != NULL)
 		pfree(d->scratch);
 	pfree(d);
