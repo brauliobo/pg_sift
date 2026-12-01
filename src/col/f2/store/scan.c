@@ -306,7 +306,7 @@ part_open_pin(SiftStorePart *p)
 	SiftStoreScan *s = p->s;
 
 	part_read_begin(p);
-	p->pin = sift_f2_pin_open(s->o->rel, s->store, p->d, (uint32) p->e->part_id);
+	p->pin = sift_f2_pin_open_uncached(s->o->rel, s->store, p->d, (uint32) p->e->part_id);
 	p->r->nspans = sift_f2_granule_spans(s->o->rel, p->pin->part, &s->f, &s->ks, &s->plan, &p->r->spans, p->cx);
 	p->r->g = p->r->nspans > 0 ? p->r->spans.items[0][0] : 0;
 	p->r->phys = sift_f2_store_part_phys(s->store, p->pin->col_map, p->cx);

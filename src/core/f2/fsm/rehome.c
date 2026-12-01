@@ -18,10 +18,25 @@ adopt_below(Relation rel, const SiftExtent *ext, int n)
 	sift_fsm_ctx_close(&c);
 }
 
+static Relation moving_meta;
+
+void
+sift_fsm_meta_move_set(Relation rel)
+{
+	moving_meta = rel;
+}
+
+bool
+sift_fsm_meta_move_active(Relation rel)
+{
+	return rel == moving_meta;
+}
+
 bool
 sift_fsm_move_meta_below(Relation rel, BlockNumber cut, uint32 pages)
 {
-	uint32		lack = sift_fsm_meta_move_short_below(rel, cut, pages);
+	const bool exclusive = sift_fsm_meta_move_active(rel);
+	uint32		lack = sift_fsm_meta_move_short_below(rel, cut, pages, exclusive);
 	SiftExtent	ext;
 
 	if (lack == 0)
@@ -29,7 +44,7 @@ sift_fsm_move_meta_below(Relation rel, BlockNumber cut, uint32 pages)
 	if (lack > SIFT_FSM_META_SLAB || sift_fsm_alloc_below(rel, pg_nextpower2_32(lack), cut, true, &ext, 1) == 0)
 		return false;
 	adopt_below(rel, &ext, 1);
-	return sift_fsm_meta_move_short_below(rel, cut, pages) == 0;
+	return sift_fsm_meta_move_short_below(rel, cut, pages, exclusive) == 0;
 }
 
 bool

@@ -691,28 +691,41 @@ folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int 
 		pfree(streams);
 	}
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-	MemoryContextReset(held);
+	MemoryContextResetOnly(held);
 	return out;
 }
 
 static void
-fold_prepare(Relation rel, uint64 part_id, const SiftPartDesc *d, Fold *fold, MemoryContext cx)
+fold_prepare(Relation rel, uint64 part_id, const SiftPartDesc *d, Fold *fold, MemoryContext held, MemoryContext scratch)
 {
-	MemoryContext old = MemoryContextSwitchTo(cx);
+	MemoryContext old = MemoryContextSwitchTo(scratch);
 	SiftPart   *part = sift_part_open_desc(rel, d, (uint32) part_id);
 	SiftGranuleDesc *dir = sift_part_granule_dir(rel, part);
-	uint16	   *grows = palloc(Max(part->hdr.ngranules, 1) * sizeof(uint16));
-	SiftDv	   *dv;
+	const uint32 ngranules = part->hdr.ngranules;
+	uint16	   *grows = palloc(Max(ngranules, 1) * sizeof(uint16));
 	SiftDvHorizon hz;
+	SiftDvWalk	w;
+	SiftDvGran	g;
+	SiftDvBuilder *builder;
 
-	for (uint32 g = 0; g < part->hdr.ngranules; g++)
-		grows[g] = dir[g].nrows;
-	dv = sift_dv_read(rel, d, (uint32) part_id, grows);
-	dv->dv_gen = sift_manifest_new_gen(rel, 1);
+	for (uint32 i = 0; i < ngranules; i++)
+		grows[i] = dir[i].nrows;
+	sift_dv_walk_begin(&w, rel, d, grows);
 	sift_dvd_horizon_open(&hz);
 	fold->part = *d;
-	fold->stream.dv_gen = dv->dv_gen;
-	fold->stream.bytes = sift_dvd_serialize(dv, &hz.ops, &fold->stream.len);
+	fold->stream.dv_gen = sift_manifest_new_gen(rel, 1);
+	builder = sift_dvb_new(&hz.ops, ngranules, d->part_gen, fold->stream.dv_gen);
+	while (sift_dv_walk_next(&w, &g))
+	{
+		if (w.patched)
+			sift_dvb_gran(builder, &g);
+		else
+			sift_dvb_raw(builder, w.ent, w.bytes);
+		sift_dv_gran_free(&g);
+	}
+	sift_dv_walk_end(&w);
+	MemoryContextSwitchTo(held);
+	fold->stream.bytes = sift_dvb_finish(builder, &fold->stream.len);
 	MemoryContextSwitchTo(old);
 }
 
@@ -722,6 +735,7 @@ sift_dv_consolidate(Relation rel, uint64 part_id, const uint8 *key_lo)
 	SiftPartitionEntry entry;
 	SiftPartDesc *parts;
 	SiftMemTracker mem;
+	MemoryContext scratch;
 	Fold	   *folds;
 	int			np,
 				n = 0,
@@ -736,12 +750,17 @@ sift_dv_consolidate(Relation rel, uint64 part_id, const uint8 *key_lo)
 	parts = sift_manifest_read_parts(rel, &entry, &np);
 	folds = palloc(Max(np, 1) * sizeof(*folds));
 	sift_mem_init(&mem, "f2_dv_consolidate", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
+	scratch = AllocSetContextCreate(mem.root_cx, "sift deletion vector fold", ALLOCSET_SMALL_SIZES);
 	for (int p = 0; p < np; p++)
 	{
+		bool flush;
+
 		if (!tail_stamp(rel, &parts[p], &folds[n].stamp))
 			continue;
-		fold_prepare(rel, part_id, &parts[p], &folds[n++], mem.root_cx);
-		if (sift_mem_pressure(&mem, true) != SIFT_MEM_OK)
+		fold_prepare(rel, part_id, &parts[p], &folds[n++], mem.root_cx, scratch);
+		flush = sift_mem_pressure(&mem, true) != SIFT_MEM_OK;
+		MemoryContextReset(scratch);
+		if (flush)
 		{
 			total += folds_flush(rel, part_id, key_lo, folds, n, mem.root_cx);
 			n = 0;
@@ -749,6 +768,8 @@ sift_dv_consolidate(Relation rel, uint64 part_id, const uint8 *key_lo)
 	}
 	total += folds_flush(rel, part_id, key_lo, folds, n, mem.root_cx);
 	sift_mem_end(&mem);
+	pfree(folds);
+	pfree(parts);
 	sift_horizon_vacuum_read_end(rel);
 	return total;
 }

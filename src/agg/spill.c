@@ -11,8 +11,8 @@
  */
 #define SPILL_LONG		127
 #define SPILL_HDR_MAX	(1 + sizeof(uint32) + sizeof(uint64))
-#define SPILL_STAGE_BYTES (32 * 1024)
-#define SPILL_STAGE_SLOTS 16
+#define SPILL_STAGE_BYTES (8 * 1024)
+#define SPILL_STAGE_SLOTS 4
 
 typedef struct SpillStage
 {

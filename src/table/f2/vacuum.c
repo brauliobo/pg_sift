@@ -927,7 +927,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	if (truncate)
 	{
 		sift_f2_tail_relocate(rel, sift_f2_store_open(rel), oldest_fx, PG_INT64_MIN);
-		(void) sift_fsm_tail_shrink(rel);
+		(void) sift_fsm_tail_shrink(rel, false);
 	}
 	meta = sift_col_meta_read(rel);
 	sift_f2_say_table_vacuum(&trace, rel, elevel, vc.total_dead, vc.batches, (double) (meta.total_rows - meta.total_dead), (double) meta.total_dead);

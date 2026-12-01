@@ -28,6 +28,8 @@
 #define VEC_BYTES		(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD + SIFT_VEC_ALIGN)
 #define ROW_VALID		1
 #define ROW_NAN			2
+#define ROW_FLAGS		(ROW_VALID | ROW_NAN)
+#define ROW_TAG_SHIFT	2
 #define ROW_HASH		5
 #define ROW_FIXED		(ROW_HASH + sizeof(uint64))
 
@@ -200,8 +202,9 @@ put_slot(StringInfo b, const SiftVec *v, uint16 r)
 	const uint8 tag = (uint8) ((v->type == SVEC_DICT32 ? SVEC_STRVIEW : v->type) + 1);
 	const uint8 flags = (valid ? ROW_VALID : 0) | (v->nan != NULL && ((v->nan[r >> 6] >> (r & 63)) & 1) ? ROW_NAN : 0);
 
-	put_bytes(b, &tag, 1);
-	put_bytes(b, &flags, 1);
+	const uint8 header = (tag << ROW_TAG_SHIFT) | flags;
+
+	put_bytes(b, &header, 1);
 	put_bytes(b, &v->scale, sizeof(v->scale));
 	if (v->type == SVEC_DATUM)
 	{
@@ -402,11 +405,11 @@ get_bytes(const uint8 *p, void *out, uint32 len)
 static const uint8 *
 head_read(const uint8 *p, RowHead *h)
 {
-	*h = (RowHead) {0};
-	p = get_bytes(p, &h->tag, 1);
+	const uint8 header = *p++;
+
+	*h = (RowHead) {.tag = header >> ROW_TAG_SHIFT,.flags = header & ROW_FLAGS};
 	if (h->tag == 0)
 		return p;
-	p = get_bytes(p, &h->flags, 1);
 	p = get_bytes(p, &h->scale, sizeof(h->scale));
 	if (h->tag - 1 == SVEC_DATUM)
 	{

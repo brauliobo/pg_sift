@@ -244,7 +244,7 @@ typedef struct SiftTailShrinkResult
 	bool		lock_skipped;
 } SiftTailShrinkResult;
 
-extern SiftTailShrinkResult sift_fsm_tail_shrink(Relation rel);
+extern SiftTailShrinkResult sift_fsm_tail_shrink(Relation rel, bool relocated);
 /* A scan or cursor of this backend has the relation open besides its caller: the AccessExclusiveLock of an exclusive cut, which never conflicts with the backend's own locks, keeps no reader of an older manifest out then */
 extern bool sift_fsm_scanned_here(Relation rel);
 
@@ -258,12 +258,13 @@ extern bool sift_fsm_is_meta_block(Relation rel, BlockNumber blk);
  * The pages in use of the metadata slabs that start at or above from that the free pages of the slabs below it do not hold (0: all fit): a commit that rewrites a page takes the lowest free one.
  * for_move: the pages that the commits which move them write, and the reserve the slabs must keep free for the ones above to be given back, are asked of the slabs below too.
  */
+extern void sift_fsm_meta_move_set(Relation rel);
 extern bool sift_fsm_move_meta_below(Relation rel, BlockNumber cut, uint32 pages);
 extern uint32 sift_fsm_meta_short_below(Relation rel, BlockNumber from, bool for_move);
 
 
-/* The first block of the metadata slab (not the first one) that ends at block end, InvalidBlockNumber when none does */
-extern BlockNumber sift_fsm_slab_start_ending_at(Relation rel, BlockNumber end);
+/* The start of the highest metadata slab if it pins the tail or can be freed with room already below it. */
+extern BlockNumber sift_fsm_slab_rehome_start(Relation rel, BlockNumber end);
 
 /* The pages in use of the metadata slabs that start at or above from */
 extern uint32 sift_fsm_meta_used_from(Relation rel, BlockNumber from);

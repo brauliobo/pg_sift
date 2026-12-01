@@ -360,6 +360,21 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const Sift
 		if (nto == 0)
 			return PIECES_NO_ROOM;
 	}
+	if (cut != HEADER_ONLY)
+	{
+		const BlockNumber below = whole != NULL ? Max(whole->below_part, whole->below_cut) : cut;
+		const uint32 extents = 2 * part->hdr.total_extents + nto;
+		const uint32 inline_extents = (SIFT_PAGE_PAYLOAD - part->hdr.extents_off - part->hdr.inline_meta_len) / sizeof(SiftExtent);
+		const uint32 extra = extents > inline_extents ? extents - inline_extents : 0;
+		const uint32 pages = 3 + sift_col_meta_read(rel).partdir_level +
+			(mr.entries[0].nparts + SIFT_PARTLIST_CAP - 1) / SIFT_PARTLIST_CAP + (extra + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP;
+
+		if (!sift_fsm_move_meta_below(rel, below, pages))
+		{
+			sift_fsm_release(rel, to, nto, InvalidFullTransactionId);
+			return PIECES_NO_ROOM;
+		}
+	}
 	mv = sift_part_move_tail(rel, part, cut, to, nto);
 	return publish_move(rel, it, &planned, &mv) ? PIECES_MOVED : PIECES_SKIPPED;
 }
@@ -405,7 +420,30 @@ move_pieces(Relation rel, const TailItem *it, const SiftTailPart *part, BlockNum
 
 	if (!ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock))
 		return PIECES_SKIPPED;
-	moved = move_pieces_locked(rel, it, cut, whole);
+	const bool exclusive = cut != HEADER_ONLY && !sift_maint_standby_streams() && !sift_fsm_scanned_here(rel) &&
+		ConditionalLockRelation(rel, AccessExclusiveLock);
+
+	PG_TRY();
+	{
+		if (exclusive)
+		{
+			sift_fsm_meta_pool_drain(rel);
+			(void) sift_fsm_reclaim_exclusive(rel);
+			sift_fsm_meta_move_set(rel);
+		}
+		moved = move_pieces_locked(rel, it, cut, whole);
+		if (exclusive && moved == PIECES_MOVED)
+			(void) sift_fsm_reclaim_exclusive(rel);
+	}
+	PG_FINALLY();
+	{
+		if (exclusive)
+		{
+			sift_fsm_meta_move_set(NULL);
+			UnlockRelation(rel, AccessExclusiveLock);
+		}
+	}
+	PG_END_TRY();
 	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
 	return moved;
 }
@@ -433,7 +471,7 @@ relocate_pieces(Relation rel, const Tail *t, BlockNumber hw, uint64 free_blocks)
 	BlockNumber cut,
 				from = 0;
 
-	while (sift_tail_pick_cut(t->span, t->part, t->n, hw, t->slab_pins, free_blocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, from, &cut))
+	while (sift_tail_pick_cut(t->span, t->part, t->n, hw, t->slab_pins, free_blocks, 1, from, &cut))
 	{
 		int			top = top_above(t, cut);
 		PiecesMove	moved = top < 0 ? PIECES_SKIPPED : move_pieces(rel, &t->item[top], &t->part[top], cut, NULL);
@@ -445,7 +483,7 @@ relocate_pieces(Relation rel, const Tail *t, BlockNumber hw, uint64 free_blocks)
 	return false;
 }
 
-static void
+static bool
 relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
@@ -453,6 +491,8 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	MemoryContext move = sift_mem_allocset_create(pass, "sift tail move");
 	MemoryContext old = MemoryContextSwitchTo(move);
 	int			left = -1;
+	bool		pieces = false;
+	bool		changed = false;
 
 	sift_horizon_vacuum_read_begin(rel);
 	MemoryContextSwitchTo(pass);
@@ -469,7 +509,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 		if (!whole)
 		{
 			if (left < 0)
-				(void) relocate_pieces(rel, &t, meta.high_water, free_blocks);
+				pieces = relocate_pieces(rel, &t, meta.high_water, free_blocks);
 			break;
 		}
 		if (left < 0)
@@ -482,9 +522,10 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 			move_below(rel, store, &t.span[pick.top], it, &pick, horizon, hot_cut);
 		if (!moved)
 		{
-			(void) relocate_pieces(rel, &t, meta.high_water, free_blocks);
+			pieces = relocate_pieces(rel, &t, meta.high_water, free_blocks);
 			break;
 		}
+		changed = true;
 		t.span[pick.top].hi = 0;
 		t.part[pick.top].nstream = 0;
 		MemoryContextReset(move);
@@ -498,7 +539,8 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(move);
 	sift_horizon_vacuum_read_end(rel);
-	(void) sift_fsm_tail_shrink(rel);
+	(void) sift_fsm_tail_shrink(rel, changed || pieces);
+	return pieces;
 }
 
 /* The parts whose header or extent list lies in the slabs that end the file are given new ones, which the commit puts in the lowest free pages of the slabs; the pages it replaced are reclaimed at once, so that the next commit finds them free */
@@ -532,8 +574,8 @@ rehome_manifest(Relation rel, BlockNumber lo)
 }
 
 /*
- * The pages in use of the slab that ends the file are written below it, in room that the free extents under it give when the slabs there are full: the part headers, the manifest and the
- * lists of the allocator. A slab with no page in use that the slabs below cannot spare the reserve for is given that room too. The relation is held, so that no reader keeps the pages replaced.
+ * The highest slab can hold the tail up directly or leave a hole pinned by metadata below the tail. Move the part headers, manifest and
+ * allocator lists down. When the slab ends the file, free extents below it can also supply room for metadata and the reserve. The relation is held, so that no reader keeps the pages replaced.
  */
 static void
 rehome_run(Relation rel)
@@ -545,26 +587,34 @@ rehome_run(Relation rel)
 	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel))
 		return;
 	meta = sift_col_meta_read(rel);
-	top = sift_fsm_slab_start_ending_at(rel, meta.high_water);
-	if (top == InvalidBlockNumber || (sift_fsm_meta_used_from(rel, top) == 0 && sift_fsm_meta_short_below(rel, top, true) == 0) ||
-		!sift_fsm_slab_room_below(rel, top))
+	top = sift_fsm_slab_rehome_start(rel, meta.high_water);
+	if (top == InvalidBlockNumber || !ConditionalLockRelation(rel, AccessExclusiveLock))
 		return;
-	sift_horizon_vacuum_read_begin(rel);
-	t = collect(rel, &meta, top);
-	sift_horizon_vacuum_read_end(rel);
-	if (!ConditionalLockRelation(rel, AccessExclusiveLock))
-		return;
-	SiftColMetaPageData now = sift_col_meta_read(rel);
-
-	if (now.high_water == meta.high_water && now.manifest_version == meta.manifest_version && sift_fsm_slab_room_below(rel, top))
+	PG_TRY();
 	{
-		rehome_headers(rel, &t);
-		rehome_manifest(rel, top);
-		(void) sift_fsm_rehome_lists(rel, top);
-		(void) sift_fsm_tail_shrink(rel);
-		(void) sift_fsm_tail_shrink(rel);
+		sift_fsm_meta_pool_drain(rel);
+		(void) sift_fsm_reclaim_exclusive(rel);
+		meta = sift_col_meta_read(rel);
+		top = sift_fsm_slab_rehome_start(rel, meta.high_water);
+		if (top != InvalidBlockNumber && (sift_fsm_meta_used_from(rel, top) > 0 || sift_fsm_meta_short_below(rel, top, true) > 0) &&
+			sift_fsm_slab_room_below(rel, top))
+		{
+			t = collect(rel, &meta, top);
+			sift_fsm_meta_move_set(rel);
+			rehome_headers(rel, &t);
+			rehome_manifest(rel, top);
+			(void) sift_fsm_rehome_lists(rel, top);
+			sift_fsm_meta_move_set(NULL);
+			(void) sift_fsm_tail_shrink(rel, false);
+			(void) sift_fsm_tail_shrink(rel, false);
+		}
 	}
-	UnlockRelation(rel, AccessExclusiveLock);
+	PG_FINALLY();
+	{
+		sift_fsm_meta_move_set(NULL);
+		UnlockRelation(rel, AccessExclusiveLock);
+	}
+	PG_END_TRY();
 }
 
 /* Reclamation can make another move possible even when the high-water mark stays put. */
@@ -573,14 +623,17 @@ tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int
 {
 	BlockNumber high_water = sift_col_meta_read(rel).high_water;
 	uint64		reusable = sift_fsm_reusable_blocks(rel);
+	BlockNumber top = sift_fsm_slab_rehome_start(rel, high_water);
+	uint32		pinned = top != InvalidBlockNumber ? sift_fsm_meta_used_from(rel, top) : 0;
 	BlockNumber after;
 
 	CHECK_FOR_INTERRUPTS();
 	rehome_run(rel);
 	MemoryContextReset(pass);
-	relocate_run(rel, store, horizon, hot_cut, pass);
+	bool pieces = relocate_run(rel, store, horizon, hot_cut, pass);
 	after = sift_col_meta_read(rel).high_water;
-	return after < high_water || (after == high_water && sift_fsm_reusable_blocks(rel) > reusable);
+	return after < high_water || (after == high_water &&
+		(pieces || sift_fsm_reusable_blocks(rel) > reusable || (pinned > 0 && sift_fsm_meta_used_from(rel, top) < pinned)));
 }
 
 void
@@ -594,10 +647,12 @@ sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId 
 		return;
 	pass = sift_mem_allocset_create(CurrentMemoryContext, "sift tail relocate");
 	old = MemoryContextSwitchTo(pass);
-	(void) sift_fsm_tail_shrink(rel);
+	(void) sift_fsm_tail_shrink(rel, false);
 	while (tail_pass(rel, store, horizon, hot_cut, pass))
 		;
+	Size freed = MemoryContextMemAllocated(pass, true);
+
 	MemoryContextSwitchTo(old);
-	sift_mem_release_os(MemoryContextMemAllocated(pass, true));
 	MemoryContextDelete(pass);
+	sift_mem_release_os(freed);
 }

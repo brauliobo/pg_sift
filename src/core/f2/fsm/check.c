@@ -53,19 +53,31 @@ split_slabs(Relation rel, BlockNumber from)
 	return s;
 }
 
-/* The first slab, which holds the root of the partition directory, is never the one */
+/* A sparse slab can pin the tail even when data lies above it. Rehome it if the lower slabs already have room. */
 BlockNumber
-sift_fsm_slab_start_ending_at(Relation rel, BlockNumber end)
+sift_fsm_slab_rehome_start(Relation rel, BlockNumber end)
 {
 	Buffer		buf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	Page		root = BufferGetPage(buf);
 	SiftFsmSlabDir d;
 	BlockNumber start = InvalidBlockNumber;
+	uint32		top = 0;
 
 	sift_fsm_check_root(rel, buf);
-	d = sift_fsm_dir_read(rel, BufferGetPage(buf), NULL);
+	d = sift_fsm_dir_read(rel, root, NULL);
 	for (uint32 k = 1; k < d.n; k++)
-		if (d.slab[k]->start + d.slab[k]->nblocks == end)
-			start = d.slab[k]->start;
+		if (d.slab[k]->start > d.slab[top]->start)
+			top = k;
+	if (top > 0)
+	{
+		const SiftFsmSlab *slab = d.slab[top];
+		uint32		used = sift_fsm_slab_used(slab);
+
+		if (slab->start + slab->nblocks == end ||
+			(d.on[top] == 0 && used > 0 && slab->nblocks >= used + SIFT_TAIL_SHRINK_MIN_BLOCKS &&
+			 FSMM(root)->meta_free_count >= slab->nblocks + sift_fsm_meta_reserve(d.n - 1)))
+			start = slab->start;
+	}
 	sift_fsm_dir_free(&d);
 	UnlockReleaseBuffer(buf);
 	return start;
@@ -81,16 +93,18 @@ uint32
 sift_fsm_meta_short_below(Relation rel, BlockNumber from, bool for_move)
 {
 	SlabSplit	s = split_slabs(rel, from);
-	uint32		want = s.used + (for_move ? (s.used > 0 ? SIFT_FSM_REHOME_SLACK : 0) + sift_fsm_meta_reserve(s.below) : 0);
+	uint32		want = s.used + (for_move ? Max(SIFT_FSM_REHOME_SLACK, sift_fsm_meta_reserve(s.below)) : 0);
 
 	return want > s.room ? want - s.room : 0;
 }
 
 uint32
-sift_fsm_meta_move_short_below(Relation rel, BlockNumber cut, uint32 pages)
+sift_fsm_meta_move_short_below(Relation rel, BlockNumber cut, uint32 pages, bool exclusive)
 {
 	SlabSplit	s = split_slabs(rel, cut);
 
+	if (exclusive)
+		return pages > s.room ? pages - s.room : 0;
 	if (s.room >= pages + sift_fsm_meta_reserve(s.below))
 		return 0;
 	return pages + SIFT_FSM_META_RESERVE - s.room;

@@ -572,7 +572,7 @@ static MemoryContext pm_root = NULL;
 MemoryContext
 sift_col_delta_part_map_context(MemoryContext cx)
 {
-	return sift_mem_allocset_create(cx, "sift cache f2 column delta part map");
+	return sift_cache_create_context_in(cx, "sift cache f2 column delta part map");
 }
 
 /* The map is built in its context under cx, so that an error frees it; it moves under the cache when it is complete and takes its first reference */
@@ -604,7 +604,7 @@ sift_col_delta_part_map_unref(SiftColDeltaPartMap *map)
 		SiftColDeltaPartMap *under = map->under;
 		Size		freed = map->bytes - (under != NULL ? under->bytes : 0);
 
-		MemoryContextDelete(map->cx);
+		sift_cache_delete_context(map->cx);
 		sift_mem_release_os(freed);
 		sift_col_delta_part_map_unref(under);
 	}

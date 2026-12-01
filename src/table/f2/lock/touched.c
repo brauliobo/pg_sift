@@ -26,6 +26,7 @@ StaticAssertDecl(TOUCHED_CHUNK == SIFT_TOUCHED_CHUNK_ROWS, "SIFT_TOUCHED_CHUNK_R
 typedef struct Owner
 {
 	RelFileLocator locator;
+	TransactionId xid;
 	uint64		part_id;		/* 0 for the entries of speculative inserts, whose partition is not known */
 } Owner;
 
@@ -33,7 +34,6 @@ typedef struct Row
 {
 	uint64		tid;
 	uint32		owner;
-	TransactionId xid;
 	SubTransactionId subxid;
 	int32		sub_prev;		/* the neighbours in the list of the subtransaction, -1 at its ends */
 	int32		sub_next;
@@ -100,17 +100,23 @@ same_row(const Row *r, const SiftRowLockKey *k)
 static bool
 same(const Row *r, const SiftRowLockKey *k, TransactionId xid)
 {
-	return r->xid == xid && same_row(r, k);
+	return owners[r->owner].xid == xid && same_row(r, k);
+}
+
+static bool
+owner_matches(const Owner *owner, const RelFileLocator *loc, uint64 part_id, TransactionId xid)
+{
+	return owner->part_id == part_id && owner->xid == xid && RelFileLocatorEquals(owner->locator, *loc);
 }
 
 /* The slot of the owner of rows of the relation and partition, made when there is none */
 static uint32
-owner_of(const RelFileLocator *loc, uint64 part_id)
+owner_of(const RelFileLocator *loc, uint64 part_id, TransactionId xid)
 {
-	if (nowners > 0 && owners[last_owner].part_id == part_id && RelFileLocatorEquals(owners[last_owner].locator, *loc))
+	if (nowners > 0 && owner_matches(&owners[last_owner], loc, part_id, xid))
 		return last_owner;
 	for (uint32 o = 0; o < nowners; o++)
-		if (owners[o].part_id == part_id && RelFileLocatorEquals(owners[o].locator, *loc))
+		if (owner_matches(&owners[o], loc, part_id, xid))
 			return last_owner = o;
 	if (nowners == capowners)
 	{
@@ -120,7 +126,7 @@ owner_of(const RelFileLocator *loc, uint64 part_id)
 		owners = owners == NULL ? MemoryContextAlloc(sift_rowlock_txn_cx(), sizeof(Owner) * cap) : repalloc(owners, sizeof(Owner) * cap);
 		capowners = cap;
 	}
-	owners[nowners] = (Owner) {.locator = *loc,.part_id = part_id};
+	owners[nowners] = (Owner) {.locator = *loc,.xid = xid,.part_id = part_id};
 	return last_owner = nowners++;
 }
 
@@ -307,11 +313,11 @@ sift_touched_add(const SiftRowLockKey *k, uint64 part_id)
 
 	if (is_touched(k, xid))
 		return false;
-	owner = owner_of(&k->locator, part_id);
+	owner = owner_of(&k->locator, part_id, xid);
 	reserve_row();
 	if ((ixcap == 0 && n >= TOUCHED_INDEXED_AT) || (ixcap != 0 && n * 4 > ixcap * 3))
 		reindex(n);
-	*row_at(ntouched) = (Row) {.tid = k->tid,.owner = owner,.xid = xid,.subxid = sub};
+	*row_at(ntouched) = (Row) {.tid = k->tid,.owner = owner,.subxid = sub};
 	link_front(sub_list_for_add(sub), ntouched);
 	if (ixcap != 0)
 		ix_put(ntouched);
@@ -397,7 +403,7 @@ sift_touched_at(uint32 i)
 {
 	const Row  *r = row_at(i);
 
-	return (SiftTouched) {.key = key_of(r),.part_id = owners[r->owner].part_id,.xid = r->xid,.subxid = r->subxid};
+	return (SiftTouched) {.key = key_of(r),.part_id = owners[r->owner].part_id,.xid = owners[r->owner].xid,.subxid = r->subxid};
 }
 
 SiftRowLockKey

@@ -90,9 +90,6 @@ sift_tail_pick(const SiftTailSpan *span, int n, BlockNumber hw, uint64 free_bloc
 	return found;
 }
 
-/* A move of the pieces above a cut copies about as many blocks as the file gets shorter by, so it is made at half the share the rewrite of a whole part waits for */
-#define SIFT_TAIL_PIECES_PCT	(SIFT_TAIL_RELOCATE_PCT / 2)
-
 /* The most extents the free space below a cut may be cut into for a move that copies the blocks above it: a free space in more pieces would give the part more extents than the file gains */
 #define SIFT_TAIL_MAX_PIECES	4096
 
@@ -141,13 +138,6 @@ sift_tail_cut_for(const SiftExtent *ext, int n, uint64 want, BlockNumber floor)
 	}
 	pfree(ord);
 	return Max(cut, floor);
-}
-
-/* Whether the file ends the share SIFT_TAIL_PIECES_PCT shorter (and by min_gap blocks) when nothing of the parts stays at or above cut */
-static inline bool
-sift_tail_cut_saves(BlockNumber hw, BlockNumber cut, BlockNumber min_gap)
-{
-	return cut < hw && hw - cut >= min_gap && (uint64) (hw - cut) * 100 >= (uint64) hw * SIFT_TAIL_PIECES_PCT;
 }
 
 /* What a holder is for the pieces of its stream to be moved: the extents of the stream (none: the holder is not moved piece by piece), the end of its header and extent-list pages and of its deletion vector */
@@ -211,7 +201,7 @@ sift_tail_pick_cut(const SiftTailSpan *span, const SiftTailPart *part, int n, Bl
 			}
 	}
 	*cut = c;
-	return sift_tail_cut_saves(hw, c, min_gap);
+	return c < hw && hw - c >= min_gap;
 }
 
 #endif							/* SIFT_F2_TAIL_PLAN_H */

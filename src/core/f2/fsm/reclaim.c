@@ -120,7 +120,7 @@ pages_within(const SiftFsmSlab *s, const ExtVec *pages)
 
 /*
  * The slab that ends the file once the cut is made, when only pages of the lists are in use in it: it was claimed at the end of the file while the blocks below were in the quarantine, and with
- * the reserve the others must keep free it stays, pinning the high-water mark above the free space under it. Its place is the lowest free run below it that holds it, taken out of data and
+ * the reserve the others must keep free it stays, pinning the high-water mark above the free space under it. Its place is the lowest free run below it that holds its pages in use and the reserve, taken out of data and
  * returned in home; the lists with a page in the old slab are written again, so that the next pass finds the old slab idle and cuts it off with the free run behind it.
  */
 static const SiftFsmSlab *
@@ -128,7 +128,7 @@ plan_slab_move(Page root, BlockNumber end, ExtVec *data, const ExtVec *queue_pag
 {
 	const SiftFsmSlabTable *t = SLABS(root);
 	const SiftFsmSlab *old = sift_fsm_slab_ending_at(t, end);
-	uint32		held;
+	uint32		held, need;
 
 	if (old == NULL || t->nslabs >= sift_limit(fsm_root_slabs, SIFT_FSM_ROOT_SLABS))
 		return NULL;
@@ -137,12 +137,13 @@ plan_slab_move(Page root, BlockNumber end, ExtVec *data, const ExtVec *queue_pag
 		held += pages_within(old, &listed_pages[k]);
 	if (held == 0 || held != sift_fsm_slab_used(old))
 		return NULL;
+	need = Min(old->nblocks, pg_nextpower2_32(held + sift_fsm_meta_reserve(t->nslabs)));
 	for (int i = 0; i < data->n && data->v[i].start < old->start; i++)
-		if (data->v[i].nblocks >= old->nblocks)
+		if (data->v[i].nblocks >= need)
 		{
-			*home = (SiftFsmExtent) {.start = data->v[i].start,.nblocks = old->nblocks};
-			data->v[i].start += old->nblocks;
-			data->v[i].nblocks -= old->nblocks;
+			*home = (SiftFsmExtent) {.start = data->v[i].start,.nblocks = need};
+			data->v[i].start += need;
+			data->v[i].nblocks -= need;
 			return old;
 		}
 	return NULL;
@@ -261,7 +262,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 		for (int i = 0; i < ready.n; i++)
 			sift_fsm_extvec_add(&data, ready.v[i].start, ready.v[i].nblocks, InvalidFullTransactionId);
 		coalesce(rel, &data);
-		if (new_hw != NULL && !claimed)
+		if (new_hw != NULL && !meta_only && !claimed)
 		{
 			sift_fsm_slabs_idle(rel, SLABS(root), meta_free, hw, &idle);
 			for (int i = 0; i < idle.n; i++)
@@ -271,7 +272,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 			}
 			coalesce(rel, &data);
 		}
-		tail = new_hw != NULL ? tail_run(&data, hw) : -1;
+		tail = new_hw != NULL && !meta_only ? tail_run(&data, hw) : -1;
 		if (tail >= 0)
 			cut = data.v[tail].start;
 		if (new_hw != NULL && !meta_only && !claimed && !slab_moved)
@@ -303,7 +304,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 		{
 			sift_fsm_dir_free(&dir);
 			UnlockReleaseBuffer(rootbuf);
-			if (!meta_only && new_hw == NULL && metafree.n > 0)
+			if (!meta_only && metafree.n > 0)
 				meta_only = true;
 			else
 			{
@@ -447,8 +448,11 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 		freed_before = freed;
 		break;
 	}
+	Size freed = MemoryContextMemAllocated(scratch, true);
+
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
+	sift_mem_release_os(freed);
 	return freed_before;
 }
 

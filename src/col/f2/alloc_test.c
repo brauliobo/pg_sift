@@ -170,7 +170,7 @@ Datum
 sift_test_f2_tail_shrink(PG_FUNCTION_ARGS)
 {
 	Relation	rel = f2t_open_index(fcinfo, RowExclusiveLock);
-	SiftTailShrinkResult r = sift_fsm_tail_shrink(rel);
+	SiftTailShrinkResult r = sift_fsm_tail_shrink(rel, false);
 	SiftColMetaPageData m = sift_col_meta_read(rel);
 	Datum		v[4] = {Int64GetDatum(r.blocks_truncated), BoolGetDatum(r.lock_skipped), Int64GetDatum(m.high_water), Int64GetDatum(RelationGetNumberOfBlocks(rel))};
 	bool		n[4] = {0};

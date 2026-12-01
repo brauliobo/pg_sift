@@ -552,7 +552,7 @@ sift_f2_gbuf_unref(SiftF2GranuleBuf *gb)
 	{
 		Size		freed = sift_f2_gbuf_bytes(gb);
 
-		MemoryContextDelete(gb->cx);
+		sift_cache_delete_context(gb->cx);
 		sift_mem_release_os(freed);
 	}
 }

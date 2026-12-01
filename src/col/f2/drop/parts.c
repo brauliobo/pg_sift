@@ -285,7 +285,7 @@ sift_f2_drop_parts_before(Relation rel, SiftF2Store *store, int slot, int64 cuto
 		(void) sift_f2_scope_refresh(rel);
 	sift_fsm_reclaim(rel);
 	if (store->opts.vacuum_truncate)
-		(void) sift_fsm_tail_shrink(rel);
+		(void) sift_fsm_tail_shrink(rel, false);
 	meta = sift_col_meta_read(rel);
 	sift_pgstat_report_vacuum(rel, (PgStat_Counter) (meta.total_rows - meta.total_dead), (PgStat_Counter) meta.total_dead, GetCurrentTimestamp());
 	return d.res;

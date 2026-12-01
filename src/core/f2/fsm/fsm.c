@@ -681,7 +681,7 @@ sift_fsm_alloc_meta_page(Relation rel)
 		return blk;
 	c = sift_fsm_ctx_open(rel);
 	blk = sift_fsm_alloc_meta_locked(&c);
-	grew = sift_fsm_below_reserve(&c);
+	grew = !sift_fsm_meta_move_active(rel) && sift_fsm_below_reserve(&c);
 	if (grew)
 		sift_fsm_grow_meta(&c);
 	sift_fsm_ctx_close(&c);
@@ -924,7 +924,7 @@ truncate_main(Relation rel, BlockNumber nblocks)
 }
 
 static bool
-has_shrink_work(Relation rel, bool upper_bound)
+has_shrink_work(Relation rel, bool upper_bound, bool relocated)
 {
 	Buffer		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
 	Buffer		root = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
@@ -949,12 +949,13 @@ has_shrink_work(Relation rel, bool upper_bound)
 
 	UnlockReleaseBuffer(root);
 	UnlockReleaseBuffer(buf0);
-	return (free >= SIFT_TAIL_SHRINK_MIN_BLOCKS && free * 100 >= (uint64) hw * SIFT_TAIL_SHRINK_FREE_PCT) ||
+	return (relocated && free > 0) ||
+		(free >= SIFT_TAIL_SHRINK_MIN_BLOCKS && free * 100 >= (uint64) hw * SIFT_TAIL_SHRINK_FREE_PCT) ||
 		RelationGetNumberOfBlocks(rel) > hw;
 }
 
 SiftTailShrinkResult
-sift_fsm_tail_shrink(Relation rel)
+sift_fsm_tail_shrink(Relation rel, bool relocated)
 {
 	SiftTailShrinkResult res = {0};
 	BlockNumber new_hw,
@@ -966,11 +967,11 @@ sift_fsm_tail_shrink(Relation rel)
 		return res;
 	if (sift_fsm_sweep_due(rel))
 		(void) sift_fsm_sweep_orphans(rel);
-	if (!has_shrink_work(rel, true))
+	if (!has_shrink_work(rel, true, relocated))
 		return res;
 	sift_fsm_meta_pool_drain(rel);
 	(void) sift_fsm_reclaim(rel);
-	if (!has_shrink_work(rel, false))
+	if (!has_shrink_work(rel, false, relocated))
 		return res;
 	if ((sift_standby_conflicts && sift_maint_standby_streams()) ||
 		!try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL))
