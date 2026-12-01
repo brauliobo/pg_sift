@@ -297,8 +297,11 @@ sift_agg_group_absorb(SiftAggGroup *into, SiftAggGroup *from)
 	else
 	{
 		group_table_only(into, is);
-		for (const SiftSaltedHT *ht = fs->it != NULL ? group_spill_next(fs) : &fs->ht; ht != NULL; ht = fs->it != NULL ? group_spill_next(fs) : NULL)
-			absorb_table(into, is, from, fs, ht);
+		if (fs->cmp != NULL)
+			group_compact_absorb(is, fs);
+		else
+			for (const SiftSaltedHT *ht = fs->it != NULL ? group_spill_next(fs) : &fs->ht; ht != NULL; ht = fs->it != NULL ? group_spill_next(fs) : NULL)
+				absorb_table(into, is, from, fs, ht);
 	}
 	group_spill_if_over(into);
 	MemoryContextSwitchTo(old);

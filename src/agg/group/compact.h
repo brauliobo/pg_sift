@@ -18,6 +18,7 @@ extern bool group_compact_eligible(const SiftAggGroup *g, const AggSet *set);
 extern bool group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
 /* The groups of the table into the group table of the set, and no compact table again */
 extern void group_compact_flush(SiftAggGroup *g, AggSet *set);
+extern void group_compact_absorb(AggSet *into, const AggSet *from);
 /* The count of the distinct values of the COUNT(DISTINCT) number dk (AggSet.dict, SiftAggGroup.dagg) of the group gid, when the scan ends */
 extern void group_compact_dist(AggSet *set, int dk, uint32 gid, uint64 count);
 /* The key of group gid as the bytes its COUNT(DISTINCT) pairs name it by (valid until the next call), and the flush the table is to have when the batch in hand is done */
@@ -29,6 +30,7 @@ extern void group_compact_free(AggSet *set);
 /* A group of the table: its slot, in words */
 typedef void (*AggCompactFn) (void *arg, const uint64 *slot);
 extern void group_compact_each(const AggSet *set, AggCompactFn fn, void *arg);
+extern const AggAcc *group_compact_next(SiftAggGroup *g, AggSet *set, Datum *values, bool *isnull);
 /* The rows of the group of a slot */
 extern uint64 group_compact_count(const AggSet *set, const uint64 *slot);
 /* The state of each aggregate (g->spec->naggs of them) of the group of a slot, as the group table would hold it */

@@ -54,7 +54,7 @@ typedef struct AggSet
 	SiftSaltedHT ht;
 	AggAcc	   *plain;
 	bool		plain_row;		/* the set of no keys has a row to emit: a state of one partition of a parallel run has it only when records of the set were merged into it */
-	uint32		emit_at;
+	uint64		emit_at;
 	bool		emitted;
 	SiftRadixShape shape;
 	SiftGroupSpill *spill;

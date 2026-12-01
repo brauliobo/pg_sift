@@ -69,6 +69,7 @@ typedef struct SiftCompact
 	uint64		mask;
 	uint64		count;
 	uint64		rows;
+	AggAcc	   *emit_acc;
 	uint64		null_group[CMP_MAX_WORDS];	/* kw 1: the group of the rows whose key is NULL */
 	bool		has_gid;		/* the statement has COUNT(DISTINCT): each group has a number, the word gidw of its slot, in the order the groups came */
 	int			gidw;

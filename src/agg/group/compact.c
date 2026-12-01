@@ -399,16 +399,47 @@ group_compact_count(const AggSet *set, const uint64 *slot)
 	return cmp_count(set->cmp, slot);
 }
 
+static const uint64 *
+compact_next_slot(const SiftCompact *c, uint64 *at)
+{
+	while (*at < c->cap)
+	{
+		const uint64 *slot = c->tab + (*at)++ * c->sw;
+
+		if (cmp_count(c, slot) != 0)
+			return slot;
+	}
+	if (*at == c->cap && c->kw == 1 && cmp_count(c, c->null_group) != 0)
+	{
+		(*at)++;
+		return c->null_group;
+	}
+	return NULL;
+}
+
 void
 group_compact_each(const AggSet *set, AggCompactFn fn, void *arg)
 {
-	const SiftCompact *c = set->cmp;
+	uint64		at = 0;
+	const uint64 *slot;
 
-	for (uint64 i = 0; i < c->cap; i++)
-		if (cmp_count(c, c->tab + i * c->sw) != 0)
-			fn(arg, c->tab + i * c->sw);
-	if (c->kw == 1 && cmp_count(c, c->null_group) != 0)
-		fn(arg, c->null_group);
+	while ((slot = compact_next_slot(set->cmp, &at)) != NULL)
+		fn(arg, slot);
+}
+
+const AggAcc *
+group_compact_next(SiftAggGroup *g, AggSet *set, Datum *values, bool *isnull)
+{
+	SiftCompact *c = set->cmp;
+	const uint64 *slot = compact_next_slot(c, &set->emit_at);
+
+	if (slot == NULL)
+		return NULL;
+	if (c->emit_acc == NULL)
+		c->emit_acc = MemoryContextAlloc(g->cx, Max(g->spec->naggs, 1) * sizeof(AggAcc));
+	group_compact_key_datums(g, set, slot, values, isnull, AGG_KEYS_ALL);
+	group_compact_acc(g, set, slot, c->emit_acc);
+	return c->emit_acc;
 }
 
 void
@@ -577,9 +608,8 @@ group_compact_rowkey(AggSet *set, uint32 gid, AggRowKey *rk)
 
 /* The slot of a group in the group table, made with its key: an integer, a packed key, or the bytes of its columns */
 static SiftAggSlot64 *
-flush_upsert(SiftAggGroup *g, AggSet *set, const uint64 *slot)
+compact_upsert(SiftAggGroup *g, AggSet *set, const SiftCompact *c, const uint64 *slot)
 {
-	const SiftCompact *c = set->cmp;
 	SiftAggSlot64 *s;
 
 	sift_ht_reserve(&set->ht, 1);
@@ -611,6 +641,26 @@ flush_upsert(SiftAggGroup *g, AggSet *set, const uint64 *slot)
 	}
 }
 
+void
+group_compact_absorb(AggSet *into, const AggSet *from)
+{
+	SiftAggGroup *g = into->owner;
+	const SiftCompact *c = from->cmp;
+	AggAcc	   *acc = palloc(Max(g->spec->naggs, 1) * sizeof(*acc));
+	const uint64 *slot;
+	uint64		at = 0;
+
+	while ((slot = compact_next_slot(c, &at)) != NULL)
+	{
+		AggAcc	   *dst = (AggAcc *) sift_ht_ext(&into->ht, compact_upsert(g, into, c, slot));
+
+		group_compact_acc(from->owner, from, slot, acc);
+		for (int j = 0; j < g->spec->naggs; j++)
+			group_merge_acc(g, &g->spec->agg[j], &dst[j], &acc[j]);
+	}
+	pfree(acc);
+}
+
 typedef struct Flush
 {
 	AggSet	   *set;
@@ -624,7 +674,7 @@ flush_group(void *arg, const uint64 *slot)
 	Flush	   *f = arg;
 	AggSet	   *set = f->set;
 
-	group_compact_acc(set->owner, set, slot, (AggAcc *) sift_ht_ext(&set->ht, flush_upsert(set->owner, set, slot)));
+	group_compact_acc(set->owner, set, slot, (AggAcc *) sift_ht_ext(&set->ht, compact_upsert(set->owner, set, set->cmp, slot)));
 	if (f->spill && group_group_bytes(set->owner) >= f->spill_at)
 		group_spill_sets(set->owner);
 }
@@ -676,6 +726,8 @@ group_compact_free(AggSet *set)
 	if (c == NULL)
 		return;
 	cmp_free_all(c);
+	if (c->emit_acc != NULL)
+		pfree(c->emit_acc);
 	if (c->dv != NULL)
 		pfree(c->dv);
 	if (c->by_gid != NULL)
