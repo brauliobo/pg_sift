@@ -90,7 +90,7 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 	o.nleaves = s->ncols;
 	o.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols);
 	o.dict_leaves = s->rows != NULL ? table_dict_leaves(s, store->ncols) : NULL;
-	s->preagg = quals->possible && !s->spec->tid_range && s->rows == NULL && s->group != NULL ? sift_agg_preagg_begin(s->spec, s->group, store->att_first, NULL, NULL, s->stats) : NULL;
+	s->preagg = s->scope_member == NULL && quals->possible && !s->spec->tid_range && s->rows == NULL && s->group != NULL ? sift_agg_preagg_begin(s->spec, s->group, store->att_first, NULL, NULL, s->stats) : NULL;
 	if (s->rows != NULL && s->group == NULL && sift_agg_rows_bound(s->rows) != NULL && sift_f2_agg_rows_bound_leaf(s) >= 0)
 	{
 		o.bound = sift_agg_rows_bound(s->rows);
@@ -98,7 +98,7 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 	}
 	o.gran_sink = s->preagg != NULL ? sift_agg_preagg_try_granule : NULL;
 	o.gran_arg = s->preagg;
-	if (quals->possible && !s->spec->tid_range && next_chunk == NULL && s->pipe == NULL && (s->group != NULL) != (s->rows != NULL))
+	if (s->scope_member == NULL && quals->possible && !s->spec->tid_range && next_chunk == NULL && s->pipe == NULL && (s->group != NULL) != (s->rows != NULL))
 		s->par = sift_agg_par_begin(s->spec, s->group, s->rows, s->stats, store->att_first, rel, snap, NULL, NULL);
 	if (s->par != NULL)
 	{

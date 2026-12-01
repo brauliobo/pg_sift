@@ -116,6 +116,7 @@ agg/scope/keys.c
 agg/scope/marker.c
 agg/scope/marker.h
 agg/scope/match.c
+agg/scope/path.c
 agg/scope/plan.c
 agg/scope/rewrite.c
 agg/scope/scan.c
@@ -1086,6 +1087,7 @@ col/f2/agg/proj/sort_plan.h
 col/f2/agg/scan.c
 col/f2/agg/scan_int.h
 col/f2/agg/scope/int.h
+col/f2/agg/scope/merge.c
 col/f2/agg/scope/run.c
 col/f2/agg/scope/topn.c
 col/f2/agg/unnest/arms.c

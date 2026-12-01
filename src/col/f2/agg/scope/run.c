@@ -45,6 +45,8 @@ typedef struct ScopeState
 {
 	CustomScanState css;
 	ScopeSpec  *spec;
+	List	   *scopes;
+	SiftScopeMerge *merge;
 	Relation	rel;			/* the index that keeps the summary, or the sift_table */
 	ExprState  *key;
 	Oid			key_type;
@@ -55,6 +57,7 @@ typedef struct ScopeState
 	MemoryContext rcx;
 	bool		started;
 	bool		from_summary;
+	bool		emit_key;
 	Datum	  **vals;
 	bool	  **nulls;
 	int			nrows;
@@ -74,7 +77,11 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 	ScopeState *st = (ScopeState *) node;
 	CustomScan *cs = (CustomScan *) node->ss.ps.plan;
 
-	st->spec = sift_agg_scope_spec_unpack(linitial(cs->custom_private));
+	foreach_ptr(List, packed, (List *) linitial(cs->custom_private))
+		st->scopes = lappend(st->scopes, sift_agg_scope_spec_unpack(packed));
+	st->spec = linitial(st->scopes);
+	for (int i = 0; i < st->spec->ncols; i++)
+		st->emit_key |= st->spec->col[i] == SCOPE_COL_KEY;
 	st->rel = st->spec->is_table ? table_open(st->spec->relid, AccessShareLock) : index_open(st->spec->relid, AccessShareLock);
 	st->rcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg scope rows");
 	st->nkeys = -1;
@@ -217,15 +224,16 @@ key_datum(const ScopeState *st, int64 key)
 
 /* A tuple: the key, the month and the aggregates of the cube, in the order of the scan tlist */
 static void
-add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
+emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 {
+	ScopeState *st = arg;
 	const ScopeSpec *sp = st->spec;
 	/* MEM[MEM-SCOPE-11]: scope scan materialized rows (2 pallocs/row in st->rcx) */
 	Datum	   *v = palloc(Max(sp->ncols, 1) * sizeof(Datum));
 	bool	   *n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
 
 	for (int i = 0; i < sp->ncols; i++)
-		v[i] = sp->col[i] == SCOPE_COL_KEY ? key_datum(st, key) : sp->col[i] == SCOPE_COL_MONTH ? TimestampTzGetDatum(sift_scope_month_start(month)) : agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
+		v[i] = sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? TimestampTzGetDatum(sift_scope_month_start(month)) : agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
 	if (st->nrows == st->cap_rows)
 	{
 		st->cap_rows = st->cap_rows == 0 ? 64 : st->cap_rows * 2;
@@ -234,6 +242,17 @@ add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 	}
 	st->vals[st->nrows] = v;
 	st->nulls[st->nrows++] = n;
+}
+
+static void
+add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
+{
+	const Datum datum = st->emit_key ? key_datum(st, key) : (Datum) 0;
+
+	if (st->merge != NULL)
+		sift_scope_merge_add(st->merge, datum, month, st->spec, c);
+	else
+		emit_row(st, datum, month, c);
 }
 
 static bool
@@ -595,14 +614,66 @@ open_summary(ScopeState *st, EState *estate, const int64 *keys, uint32 nkeys)
 	return sc;
 }
 
+static bool
+read_source(ScopeState *st, EState *estate, const MonthWindow *w)
+{
+	int64	   *keys = NULL;
+	uint32		nkeys = 0;
+	SiftF2Scope *sc;
+	bool		ok;
+
+	key_list(st, &keys, &nkeys);
+	sc = open_summary(st, estate, keys, nkeys);
+	if (sc == NULL)
+		return false;
+	st->mode = Max(st->mode, sift_f2_scope_mode(sc));
+	st->nkeys = st->spec->key_given || st->spec->topk ? nkeys : sc->meta.hdr.nkeys;
+	ok = st->spec->topk ? topk_read(st, sc) : read_summary(st, sc, w, keys, nkeys);
+	sift_f2_scope_close(sc);
+	return ok;
+}
+
+static bool
+read_sources(ScopeState *st, EState *estate, const MonthWindow *w)
+{
+	Relation	first = st->rel;
+	SiftKeyMap *km = st->km;
+	bool		ok = true;
+
+	if (list_length(st->scopes) > 1)
+		st->merge = sift_scope_merge_begin(st->spec);
+	foreach_ptr(ScopeSpec, spec, st->scopes)
+	{
+		st->spec = spec;
+		if (foreach_current_index(spec) > 0)
+		{
+			st->rel = spec->is_table ? table_open(spec->relid, AccessShareLock) : index_open(spec->relid, AccessShareLock);
+			st->km = km == NULL ? NULL : sift_f2_scope_keymap(st->rel, spec->ord);
+		}
+		ok = read_source(st, estate, w);
+		if (st->rel != first)
+			relation_close(st->rel, AccessShareLock);
+		if (!ok)
+			break;
+	}
+	st->spec = linitial(st->scopes);
+	st->rel = first;
+	st->km = km;
+	if (ok && st->merge != NULL)
+	{
+		sift_scope_merge_emit(st->merge, emit_row, st);
+		if (st->nrows == 0 && !st->spec->by_key && !st->spec->by_month && !st->spec->grouped_const)
+			emit_row(st, 0, 0, &(SiftScopeCubeAcc) {0});
+	}
+	st->merge = NULL;
+	return ok;
+}
+
 static void
 scope_run(ScopeState *st, EState *estate)
 {
 	MemoryContext old = MemoryContextSwitchTo(st->rcx);
-	SiftF2Scope *sc = NULL;
 	MonthWindow w;
-	int64	   *keys = NULL;
-	uint32		nkeys = 0;
 
 	st->started = true;
 	if (!months_exact(st))
@@ -611,26 +682,9 @@ scope_run(ScopeState *st, EState *estate)
 		st->fallback = "the time window has a NULL or infinite bound, or spans more months than the cubes are worth";
 	else
 	{
-		key_list(st, &keys, &nkeys);
-		if ((sc = open_summary(st, estate, keys, nkeys)) == NULL)
-			st->fallback = "the summary is not exact for the snapshot";
-	}
-	st->nkeys = st->fallback == NULL ? nkeys : -1;
-	if (sc != NULL)
-	{
-		st->mode = sift_f2_scope_mode(sc);
-		if (!st->spec->key_given && !st->spec->topk)
-			st->nkeys = sc->meta.hdr.nkeys;
-		st->from_summary = st->spec->topk ? topk_read(st, sc) : read_summary(st, sc, &w, keys, nkeys);
-		sift_f2_scope_close(sc);
-		if (!st->from_summary)
-		{
-			if (st->fallback == NULL)
-				st->fallback = st->inexact ? "a minimum or a maximum of the cubes cannot be kept after the pair edits" : "the summary is not exact for the snapshot";
-			st->nrows = st->cap_rows = st->at = 0;
-			st->vals = NULL;
-			st->nulls = NULL;
-		}
+		st->from_summary = read_sources(st, estate, &w);
+		if (!st->from_summary && st->fallback == NULL)
+			st->fallback = st->inexact ? "a minimum or a maximum of the cubes cannot be kept after the pair edits" : "the summary is not exact for the snapshot";
 	}
 	MemoryContextSwitchTo(old);
 }
@@ -690,6 +744,7 @@ scope_reset(ScopeState *st)
 	st->keys_read = 0;
 	st->nkeys = -1;
 	st->fallback = NULL;
+	st->mode = 0;
 }
 
 static void
@@ -723,6 +778,8 @@ scope_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	const ScopeShow show = {st->rel, st->spec, st->spec->key_given ? linitial(((CustomScan *) node->ss.ps.plan)->custom_exprs) : NULL, st->started ? st->nkeys : -1, st->fallback};
 
 	ExplainPropertyText(st->spec->is_table ? "Table" : "Index", RelationGetRelationName(st->rel), es);
+	if (list_length(st->scopes) > 1)
+		ExplainPropertyInteger("Partitions Considered", NULL, list_length(st->scopes), es);
 	sift_agg_scope_show(&show, &node->ss.ps, ancestors, es);
 	ExplainPropertyText("Scope Source", !st->started ? "Summary or join" : st->from_summary ? (st->spec->topk ? "Stored Top-N" : "Stored summary") : "Join", es);
 	if (st->started && st->from_summary && !st->spec->topk)

@@ -82,7 +82,9 @@ const CustomPathMethods sift_agg_group_path_methods = {"Sift Aggregate", sift_ag
 static void
 scan_cost(const AggPlan *p, double groups, Cost *startup, Cost *total)
 {
-	if (!p->is_table)
+	if (p->part_leaves != NIL)
+		sift_agg_partition_cost(p, groups, startup, total);
+	else if (!p->is_table)
 		sift_agg_agg_cost(p->root, p->rel, p->index, &p->spec, groups, startup, total);
 	else
 		sift_agg_table_spec_cost(p->root, p->rel, p->relid, &p->spec, groups, startup, total);
@@ -925,28 +927,31 @@ sift_agg_group_exprs_of(PlannerInfo *root)
 }
 
 bool
+sift_agg_compile_fact_source(AggPlan *p, GroupPathExtraData *extra, Relation rel)
+{
+	List	   *groups = sift_agg_group_exprs_of(p->root);
+
+	if (p->index != NULL)
+		sift_agg_plan_index(p, rel);
+	else if (!sift_agg_plan_table(p, p->relid))
+		return false;
+	if (sift_agg_compile_on(p, extra, groups))
+		return true;
+	if (p->why != AGG_REFUSE_WHERE)
+		return false;
+	p->batch_ok = true;
+	return sift_agg_compile_on(p, extra, groups);
+}
+
+bool
 sift_agg_compile_fact(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, IndexOptInfo *ix, GroupPathExtraData *extra, SiftAggSpec *spec, List **scan_tlist)
 {
 	const Oid	relid = ix != NULL ? ix->indexoid : planner_rt_fetch(fact->relid, root)->relid;
 	AggPlan		p = {.root = root,.rel = fact,.out = out,.relid = relid,.index = ix};
-	Relation	rel = ix != NULL ? index_open(relid, AccessShareLock) : table_open(relid, AccessShareLock);
-	bool		ok;
+	Relation	rel = sift_agg_source_open(relid, ix == NULL, AccessShareLock, NULL);
+	const bool	ok = sift_agg_compile_fact_source(&p, extra, rel);
 
-	if (ix != NULL)
-		sift_agg_plan_index(&p, rel);
-	else
-		sift_agg_plan_table(&p, relid);
-	ok = (ix != NULL || p.is_table) && sift_agg_compile_on(&p, extra, sift_agg_group_exprs_of(root));
-	/* a condition no scan key or leaf test says is a qual over the batches of the scan, which only this node reads (the leaf tests read the exceptions of a document without the heap) */
-	if (!ok && p.why == AGG_REFUSE_WHERE)
-	{
-		p.batch_ok = true;
-		ok = sift_agg_compile_on(&p, extra, sift_agg_group_exprs_of(root));
-	}
-	if (ix != NULL)
-		index_close(rel, NoLock);
-	else
-		table_close(rel, NoLock);
+	sift_agg_source_close(rel, ix == NULL, NoLock);
 	*spec = p.spec;
 	*scan_tlist = p.scan_tlist;
 	return ok;

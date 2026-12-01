@@ -14,6 +14,13 @@
 /* The cells of the leaves (leaves[0 .. nleaves - 1]) of the newest rows of a key under the order of the statement, from its ring and the rows the summary lacks; false: the join answers */
 extern bool sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key, int tie_leaf, const int *leaves, int nleaves, SiftF2ScopeCell **out, int *nout);
 
+typedef struct SiftScopeMerge SiftScopeMerge;
+typedef void (*SiftScopeEmit)(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *cube);
+
+extern SiftScopeMerge *sift_scope_merge_begin(const ScopeSpec *spec);
+extern void sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeSpec *spec, const SiftScopeCubeAcc *cube);
+extern void sift_scope_merge_emit(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg);
+
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_plan_methods;
 
 #endif							/* SIFT_COL_F2_AGG_SCOPE_INT_H */

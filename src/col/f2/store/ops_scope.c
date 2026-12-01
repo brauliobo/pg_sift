@@ -113,7 +113,7 @@ scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_t
 	const int64 *codes = key_codes_of(key_type, km, keys, nkeys, &n);
 
 	sift_f2s_key_members(heap, rel, ord, snap, km, codes, n, member_type, out);
-	if (out->n > 0)
+	if (out->n > 0 && heap != rel)
 	{
 		const SiftScopeSpan span = scope_time_span(rel, quals, nquals);
 
