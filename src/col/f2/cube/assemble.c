@@ -15,6 +15,7 @@
 #include "core/host.h"
 
 #include "core/cmp.h"
+#include "core/limits.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/wire.h"
 
@@ -442,8 +443,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	const SiftKeyPlan **by_ord = palloc0(sizeof(*by_ord) * Max(job->sub->nkeys, 1));
 	SiftScopeBuildSpec bs = job->spec;
 	SiftScopeBuild *b;
-	StringInfoData part,
-				pool;
+	StringInfoData part;
+	SiftScopePool pool;
 	SiftScopeMeta fresh;
 	const SiftScopeSection no_route = {0};
 	SiftScopeGranMask mask;
@@ -535,7 +536,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 				if (recs[r].nodes[j].node.flags & SIFT_L1_HAS_IMPURE)
 					renumber_node(&recs[r].nodes[j], rank, base, live_old);
 
-	initStringInfo(&pool);
+	sift_scpool_init(&pool, CurrentMemoryContext, (uint64) sift_limit(scope_pool_inline, SIFT_SCOPE_POOL_INLINE));
 	entries = palloc(sizeof(*entries) * Max(base + fresh.hdr.nl0_slices, 1));
 	for (uint32 i = 0; i < base; i++)
 	{
@@ -546,16 +547,18 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		if (dead[i])
 			e = (SiftScopeL0SliceEntry) {0};
 		else
-			sift_scope_bytes_append(&pool, &old->l0, e.cube_off, e.cube_len);
-		e.cube_off = (uint32) pool.len - e.cube_len;
+			sift_scpool_append_section(&pool, &old->l0, e.cube_off, e.cube_len);
+		SIFT_INVARIANT(pool.len - e.cube_len <= UINT32_MAX, "scope refresh: level-0 slice offset does not fit");
+		e.cube_off = (uint32) (pool.len - e.cube_len);
 		entries[nentries++] = e;
 	}
 	for (uint32 i = 0; i < fresh.hdr.nl0_slices; i++)
 	{
 		SiftScopeL0SliceEntry e = *sift_scope_slice_at(&fresh, i, &(SiftScopeL0SliceEntry) {0});
 
-		sift_scope_bytes_append(&pool, &fresh.l0, e.cube_off, e.cube_len);
-		e.cube_off = (uint32) pool.len - e.cube_len;
+		sift_scpool_append_section(&pool, &fresh.l0, e.cube_off, e.cube_len);
+		SIFT_INVARIANT(pool.len - e.cube_len <= UINT32_MAX, "scope refresh: level-0 slice offset does not fit");
+		e.cube_off = (uint32) (pool.len - e.cube_len);
 		entries[nentries++] = e;
 	}
 
@@ -570,8 +573,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	em.hdr.max_part_gen = job->max_part_gen;
 	memcpy(em.hdr.stamps, job->spec.stamps, sizeof(em.hdr.stamps));
 	em.parts = job->parts;
-	em.l0_pool = pool.data;
-	em.l0_pool_len = pool.len;
+	em.l0 = sift_scpool_section(&pool);
 	em.l0_entries = entries;
 	em.l0_nentries = nentries;
 	em.dict = fresh.dict;
@@ -585,5 +587,6 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		em.route_len = route.len;
 	}
 	sift_emit_object(out, job->spec.output, &em, recs, nrecs);
+	sift_scpool_close(&pool);
 	sift_scope_meta_close(&fresh);
 }

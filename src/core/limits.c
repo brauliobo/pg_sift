@@ -17,6 +17,8 @@
 #include "bm25/query/query.h"
 #include "col/col.h"
 #include "col/compress.h"
+#include "col/f2/cube/int.h"
+#include "col/f2/cube/meta.h"
 #include "col/f2/defaults.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/point_dir.h"

@@ -56,6 +56,7 @@ typedef struct NodeRec
 	SiftScopeL1Node d;			/* key_ordinal: the ordinal in the pair map until the end */
 	uint32		pm_ord;
 	uint32		block_len;
+	uint64		block_off;
 	uint32		first_arrival;
 } NodeRec;
 
@@ -68,19 +69,21 @@ struct SiftScopeBuild
 	KeyAcc	  **acc;
 	uint32		nactive;
 	Size		live;
+	Size		open_live;		/* of live, what the open level-1 nodes hold */
 	Size		l2m_live;		/* of live, what the month cubes of level 2 hold */
 	Size		budget;
 	Size	   *open_size;		/* the bytes of the open node of each key: what a flush of it gives back */
-	SiftMaxHeap open;			/* the keys with an open node, the largest on top */
+	SiftMaxHeap open;			/* keys with >= SIFT_SCOPE_L1_MIN refs in their open node, largest on top */
+	SiftMaxHeap open_small;		/* keys with < SIFT_SCOPE_L1_MIN refs in their open node, largest on top */
 	KeyAcc	   *lru_head;
 	KeyAcc	   *lru_tail;
 	BufFile    *spills;			/* the month cubes of level 2 that went out of memory */
 	const SiftScopeGranMask *mask;
-	StringInfoData l0pool;
+	SiftScopePool l0pool;
 	SiftScopeL0SliceEntry *slices;
 	uint32		nslices;
 	uint32		capslices;
-	StringInfoData l1pool;
+	SiftScopePool l1pool;
 	NodeRec    *nodes;
 	uint32		nnodes;
 	uint32		capnodes;

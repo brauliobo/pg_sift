@@ -216,15 +216,15 @@ emit_section(SiftScopeWrite *out, const SiftScopeSection *section)
 }
 
 static void
-emit_block(SiftScopeWrite *out, const char *p, const SiftScopeSection *section, uint32 lo, uint32 len,
-		   uint32 cells, uint32 nmonths, int64 delta)
+emit_block(SiftScopeWrite *out, const char *p, const SiftScopeSection *section, uint64 lo, uint32 len,
+		   uint32 base_off, uint32 cells, uint32 nmonths, int64 delta)
 {
 	char	   *owned = NULL;
 	const char *bytes = p != NULL ? p : sift_scope_bytes_view(section, lo, len, &owned);
 
 	if (nmonths != 0 && delta != 0)
 	{
-		uint32		at = cells - lo;
+		uint32		at = cells - base_off;
 		uint32		size = nmonths * sizeof(SiftScopeMonthCell);
 		char	   *rebased = memcpy(palloc(size), bytes + at, size);
 
@@ -279,7 +279,7 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 	descs = palloc(sizeof(*descs) * Max(nnodes, 1));
 
 	s = begin_section(out, dir, &nsec, SEC_SCOPE_L0_SLICE);
-	sift_scope_write(out, em->l0_pool, em->l0_pool_len);
+	emit_section(out, &em->l0);
 	sift_scope_write_pad(out);
 	if (em->l0_nentries > 0)
 		sift_scope_write(out, (char *) em->l0_entries, em->l0_nentries * sizeof(SiftScopeL0SliceEntry));
@@ -287,7 +287,7 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 		uint32		f[2] = {em->l0_nentries, 0};
 
 		sift_scope_write(out, (char *) f, sizeof(f));
-		sift_scope_write(out, (char *) &em->l0_pool_len, sizeof(uint64));
+		sift_scope_write(out, (char *) &em->l0.len, sizeof(uint64));
 	}
 	end_section(out, dir, &nsec, s);
 
@@ -303,15 +303,16 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 		{
 			SiftKeyNodeRec *nr = &r->nodes[j];
 			SiftScopeL1Node d = nr->node;
+			const SiftScopeSection *sec = nr->sec != NULL ? nr->sec : (nr->from != NULL ? &nr->from->l1 : NULL);
 			int64		delta;
 			uint64		at;
 
 			sift_scope_write_pad(out);
 			at = out->len - s;
 			SIFT_INVARIANT(at + nr->block_len <= UINT32_MAX, "scope object: level-1 offset does not fit");
-			delta = (int64) at - (int64) nr->block_off;
-			emit_block(out, nr->block, nr->from != NULL ? &nr->from->l1 : NULL, nr->block_off, nr->block_len,
-					   d.month_dir_off, d.nmonths, delta);
+			delta = (int64) at - (int64) d.ref_off;
+			emit_block(out, nr->block, sec, nr->block_off, nr->block_len,
+					   d.ref_off, d.month_dir_off, d.nmonths, delta);
 			d.node_id = nnodes;
 			d.key_ordinal = i;
 			d.ref_off = (uint32) ((int64) d.ref_off + delta);
@@ -351,7 +352,7 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 			uint32		off = out->len - s;
 
 			if (recs[i].from != NULL)
-				emit_block(out, NULL, &recs[i].from->monthmap, recs[i].root.monthmap_off, recs[i].root.monthmap_len, 0, 0, 0);
+				emit_block(out, NULL, &recs[i].from->monthmap, recs[i].root.monthmap_off, recs[i].root.monthmap_len, 0, 0, 0, 0);
 			else
 				sift_scope_write(out, recs[i].monthmap, recs[i].root.monthmap_len);
 			recs[i].root.monthmap_off = off;
@@ -375,7 +376,7 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 			SIFT_INVARIANT(at + r->l2block_len <= UINT32_MAX, "scope object: level-2 offset does not fit");
 			delta = (int64) at - (int64) r->l2block_off;
 			emit_block(out, r->from == NULL ? r->l2block : NULL, r->from != NULL ? &r->from->l2 : NULL, r->l2block_off, r->l2block_len,
-					   r->root.month_dir_off, r->root.nmonths, delta);
+					   r->l2block_off, r->root.month_dir_off, r->root.nmonths, delta);
 			r->root.all_cube_off = (uint32) ((int64) r->root.all_cube_off + delta);
 			if (r->root.nmonths > 0)
 				r->root.month_dir_off = (uint32) ((int64) r->root.month_dir_off + delta);

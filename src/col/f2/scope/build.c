@@ -23,6 +23,7 @@
 #include "core/f2/gate.h"
 #include "core/maint/pace.h"
 #include "core/cmp.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -169,7 +170,7 @@ static void
 spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, Snapshot snap, uint64 gen, SiftScopeBuildSpec *spec)
 {
 	*spec = (SiftScopeBuildSpec) {.shape = sc->shape,.map_meas = sc->map_meas,.scope_ord = sc->ord,.member_leaf = sc->member_leaf,.time_leaf = sc->time_leaf,.ntopk_rings = sc->nrings,
-	.schema_hash = store->schema->hash,.mem_budget = Max((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4), SIFT_SCOPE_BUILD_MEM_MIN),.meta_epoch = gen};
+	.schema_hash = store->schema->hash,.mem_budget = Max((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1), (uint64) sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN)),.meta_epoch = gen};
 	memset(spec->extra_leaf, 0xFF, sizeof(spec->extra_leaf));
 	for (int q = 1; q < sc->nrings; q++)
 		spec->extra_leaf[q - 1] = (int16) sc->ring_leaf[q - 1];

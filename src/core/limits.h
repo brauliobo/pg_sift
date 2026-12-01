@@ -383,7 +383,11 @@
 	X(tier_single_put_max, "SIFT_TIER_SINGLE_PUT_MAX", "col/f2/tier/tier.h", SIFT_TIER_SINGLE_PUT_MAX, "bytes", \
 	  "largest object sent in one PUT before multipart upload is used", "the object is uploaded in parts", "-", 1) \
 	X(s3_part_min, "S3_PART_MIN", "col/f2/tier/s3.c", 16777216, "bytes", \
-	  "smallest part of an S3 or R2 multipart upload", "larger parts are used when needed to stay within S3_MAX_PARTS", "-", 1)
+	  "smallest part of an S3 or R2 multipart upload", "larger parts are used when needed to stay within S3_MAX_PARTS", "-", 1) \
+	X(scope_build_mem_min, "SIFT_SCOPE_BUILD_MEM_MIN", "col/f2/cube/meta.h", SIFT_SCOPE_BUILD_MEM_MIN, "bytes", \
+	  "floor of the memory budget for a scope summary build", "larger maintenance_work_mem raises it; smaller values still get this floor", "maintenance_work_mem", 1) \
+	X(scope_pool_inline, "SIFT_SCOPE_POOL_INLINE", "col/f2/cube/int.h", SIFT_SCOPE_POOL_INLINE, "bytes", \
+	  "inline byte cap of a scope build or refresh pool before spilling to a temporary file", "the pool spills to a temporary file", "-", 1)
 
 typedef enum SiftLimitId
 {
