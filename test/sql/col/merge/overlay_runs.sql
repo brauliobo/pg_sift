@@ -25,9 +25,10 @@ CREATE TEMP TABLE kr_before AS SELECT count(*) AS partitions FROM sift.col_segme
 SELECT partitions > 16 AS many_partitions, kr_disjoint() AS partitions_disjoint FROM kr_before;
 
 -- all of them are overlays of the size in effect after the setting is raised; the VACUUM of a delete merges them in runs of the key
+-- FREEZE waits for any checkpointer or background writer buffer pin so no deleted page is skipped.
 DELETE FROM kr WHERE id % 10 = 0;
 SET sift.test_col_partition_kb = 6144;
-VACUUM kr;
+VACUUM (FREEZE, DISABLE_PAGE_SKIPPING) kr;
 -- A tier merge may leave tombstones in segments it did not take.
 SELECT count(*) < (SELECT partitions FROM kr_before) AS fewer_segments,
        sum(rows - dead_rows) = (SELECT count(*) FROM kr) AS rows_kept,
