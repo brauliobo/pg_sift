@@ -3,6 +3,10 @@
  */
 #include "postgres.h"
 
+#include <math.h>
+
+#include "catalog/pg_type_d.h"
+
 #include "agg/exec/int.h"
 #include "agg/open_scan.h"
 #include "agg/qual/qual.h"
@@ -89,6 +93,56 @@ agg_scan_source(SiftAggState *st, const SiftAggScanSrc *src, Snapshot snap)
 		scan_with_text(st, &pass, snap, st->star);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
+}
+
+/* Even before dividing each squared deviation by N * (N - 1), inputs bounded
+ * by 2^400 and a count bounded by 2^63 leave room for every square and their
+ * sum in float8. The store can read the bounds from the same summaries. */
+bool
+exec_agg_path_avg_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs)
+{
+	const SiftAggSpec *spec = src->spec;
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift avg bounds");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	SiftAggSpec *probe = palloc(sizeof(*probe));
+	SiftAggCall *aggs = palloc(2 * path_avgs * sizeof(*aggs));
+	SiftAggScanStats stats = {0};
+	SiftAggGroup *group;
+	Datum	   *values;
+	bool	   *nulls;
+	bool		safe = true;
+	int			n = 0;
+
+	for (int j = 0; j < spec->naggs; j++)
+		if (sift_agg_path_avg_needs_check(&spec->agg[j]))
+		{
+			const SiftAggCall *a = &spec->agg[j];
+
+			aggs[n++] = (SiftAggCall) {.kind = SAGG_MIN,.arg = a->arg,.restype = FLOAT8OID,.fclause = a->fclause};
+			aggs[n++] = (SiftAggCall) {.kind = SAGG_MAX,.arg = a->arg,.restype = FLOAT8OID,.fclause = a->fclause};
+		}
+	*probe = *spec;
+	probe->agg = aggs;
+	probe->naggs = n;
+	probe->nkeys = probe->nbins = probe->ntopk = probe->nord = probe->topk = probe->lock_k = 0;
+	probe->constant_groups = probe->affine = false;
+	probe->genref = NIL;
+	values = palloc(n * sizeof(*values));
+	nulls = palloc(n * sizeof(*nulls));
+	group = sift_agg_group_new(probe, cx, NULL);
+	if (src->index == NULL)
+		src->ops->zone->scan_table(probe, group, src->heap, src->quals, snap, NULL, 0, &stats, NULL, NULL, NULL);
+	else
+		src->ops->zone->scan_run(probe, group, src->heap, src->index, src->keys, src->nkeys, snap, NULL, 0,
+							 sift_agg_marker_router(probe), &stats, NULL, NULL, NULL);
+	sift_agg_group_finish(group);
+	SIFT_INVARIANT(sift_agg_group_next(group, values, nulls), "the average bounds have no row");
+	for (int j = 0; j < n; j++)
+		safe &= nulls[j] || fabs(DatumGetFloat8(values[j])) <= 0x1p400;
+	sift_agg_group_free(group);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+	return safe;
 }
 
 /* The scans of the fact table of a join or an unnest: once for each pass of the dimensions of a star join (one when they all fit work_mem), each pass reading every source */

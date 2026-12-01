@@ -2,5 +2,6 @@
 -- shape: trap
 -- expect: any
 -- error: yes
+-- scenario: yes
 -- key: -
 SELECT avg((metrics->>'huge')::float8) AS a FROM orders_odd WHERE metrics ? 'huge'

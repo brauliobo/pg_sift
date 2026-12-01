@@ -148,13 +148,11 @@ sift_agg_kind_takes(SiftAggKind kind, Oid typid)
 }
 
 bool
-sift_agg_kind_takes_col(SiftAggKind kind, const SiftAggCol *col)
+sift_agg_kind_takes_col(const SiftAggCall *a, bool check_path_avg)
 {
-	if (col->jleaf > 0 && col->typid == NUMERICOID)
-		return kind >= SAGG_COUNT && kind <= SAGG_MAX;
-	if (col->jleaf > 0 && col->typid == FLOAT4OID && kind == SAGG_SUM)
+	if (a->arg.jleaf > 0 && a->arg.typid == NUMERICOID)
+		return a->kind >= SAGG_COUNT && a->kind <= SAGG_MAX;
+	if (a->arg.jleaf > 0 && a->arg.typid == FLOAT4OID && a->kind == SAGG_SUM)
 		return !sift_agg_exact_float;
-	/* PostgreSQL's average transition can overflow its sum of squared deviations. */
-	return !(col->jleaf > 0 && sift_agg_class(col->typid) == SAGG_C_F64 && sift_agg_kind_base(kind) == SAGG_AVG) &&
-		sift_agg_kind_takes(kind, col->typid);
+	return (check_path_avg || !sift_agg_path_avg_needs_check(a)) && sift_agg_kind_takes(a->kind, a->arg.typid);
 }

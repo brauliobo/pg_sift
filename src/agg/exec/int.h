@@ -24,6 +24,8 @@ typedef struct SiftAggState
 	CustomScanState css;
 	SiftAggSpec *spec;
 	PlanState *fallback;
+	int			eflags;
+	int			path_avgs;
 	int			nsources;
 	SiftAggScanSrc *sources;		/* the index of the plan, or the index of each live partition of a partitioned table */
 	MemoryContext gcx;
@@ -58,6 +60,7 @@ extern void exec_text_end(SiftAggText *text);
 extern void exec_star_finish(SiftAggState *st);
 /* The scan of the node's sources into its groups */
 extern void exec_agg_scan(SiftAggState *st, Snapshot snap);
+extern bool exec_agg_path_avg_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs);
 /* The groups of the next partition once those of the last were given (SiftAggSpec.part_finish); false after the last */
 extern bool exec_next_part(SiftAggState *st);
 

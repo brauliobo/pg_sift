@@ -758,7 +758,7 @@ ordered_group_path(PlannerInfo *root, Path *path, RelOptInfo *out, PathTarget *t
 	if (!IsA(path, CustomPath) || cp->methods != sift_agg_group_methods() || !equal(path->pathtarget->exprs, target->exprs))
 		return NULL;
 	s = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
-	if (s->nsets > 0 || s->topk > 0 || s->nord > 0 || s->nparts > 0 || path->parallel_aware)
+	if (s->nsets > 0 || s->topk > 0 || s->nord > 0 || s->nparts > 0 || path->parallel_aware || sift_agg_spec_path_avgs(s) > 0)
 		return NULL;
 	s->topk = k;
 	s->topk_count = sift_agg_rows_count_of(root->parse);
