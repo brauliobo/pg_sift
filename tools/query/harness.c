@@ -81,6 +81,18 @@ pg_mb2wchar_with_len(const char *from, pg_wchar *to, int len)
 	return pg_wchar_table[PG_UTF8].mb2wchar_with_len((const unsigned char *) from, to, len);
 }
 
+int
+pg_wchar2mb_with_len(const pg_wchar *from, char *to, int len)
+{
+	return pg_wchar_table[PG_UTF8].wchar2mb_with_len(from, (unsigned char *) to, len);
+}
+
+int
+pg_database_encoding_max_length(void)
+{
+	return 4;
+}
+
 /* ------------------------------------------------ List and regex */
 
 List *
@@ -117,6 +129,14 @@ int
 pg_regexec(regex_t *re, const pg_wchar *string, size_t len, size_t search_start,
 		   rm_detail_t *details, size_t nmatch, regmatch_t pmatch[], int flags)
 {
+	return REG_NOMATCH;
+}
+
+int
+pg_regprefix(regex_t *re, pg_wchar **string, size_t *slength)
+{
+	*string = NULL;
+	*slength = 0;
 	return REG_NOMATCH;
 }
 

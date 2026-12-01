@@ -36,6 +36,12 @@ MemoryContextAllocZero(MemoryContext context, Size size)
 }
 
 void *
+MemoryContextAllocHuge(MemoryContext context, Size size)
+{
+	return malloc(size);
+}
+
+void *
 repalloc(void *p, Size size)
 {
 	return realloc(p, size);
