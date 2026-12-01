@@ -12,7 +12,6 @@
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
-#include "storage/spin.h"
 #include "utils/hsearch.h"
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
@@ -38,7 +37,7 @@
 #include "core/sql/sql.h"
 #include "core/worker.h"
 
-#define QUAR_NAME		"sift_quarantine_1"
+#define QUAR_NAME		"sift_quarantine_2"
 
 /* The worker that flags a metapage is asked for again, by the next plan or write that meets the index, when this long has passed and the flag is still not there (no slot was free) */
 #define QUAR_ASK_RETRY_US		(10 * USECS_PER_SEC)
@@ -78,7 +77,7 @@ quar_init(SIFT_DSM_INIT_ARGS)
 	QuarShm    *q = ptr;
 
 	memset(q, 0, sizeof(*q));
-	SpinLockInit(&q->mutex);
+	LWLockInitialize(&q->lock, sift_tranche_new(QUAR_NAME));
 	pg_atomic_init_u32(&q->active_count, 0);
 	pg_atomic_init_u64(&q->gen, 1);
 }
@@ -87,8 +86,12 @@ QuarShm *
 sift_quar_table(void)
 {
 	if (shared == NULL && !unavailable)
+	{
 		/* MEM[MEM-SHM-07]: DSM quarantine table sift_quarantine_1 (about 256 kB fixed) */
 		unavailable = (shared = sift_dsm_try(QUAR_NAME, sizeof(QuarShm), quar_init)) == NULL;
+		if (shared != NULL)
+			sift_tranche_register(shared->lock.tranche, QUAR_NAME);
+	}
 	return shared;
 }
 
@@ -116,7 +119,58 @@ sift_quar_entries(void)
 	return (int) sift_limit(quarantine_entries, QUAR_ENTRIES);
 }
 
-/* The entry of the file in the n entries of list, or the one to take: a free one, else the oldest persisted, else the oldest. No allocation and no error: it runs under a spinlock and inside an error */
+static uint32
+quar_hash(const QuarKey *key)
+{
+	uint64		x = (uint64) key->db * UINT64CONST(0x9E3779B97F4A7C15) ^ (uint64) key->spc * UINT64CONST(0xC2B2AE3D27D4EB4F) ^ (uint64) key->rel * UINT64CONST(0x165667B19E3779F9);
+
+	return (uint32) (x >> 40) & (QUAR_HASH_SLOTS - 1);
+}
+
+static uint32
+quar_next(uint32 p)
+{
+	return (p + 1) & (QUAR_HASH_SLOTS - 1);
+}
+
+static uint32
+quar_probe(const QuarShm *q, const QuarKey *key)
+{
+	uint32 p = quar_hash(key);
+
+	while (q->index[p] != 0 && !same_file(&q->entry[q->index[p] - 1], key))
+		p = quar_next(p);
+	return p;
+}
+
+static QuarEntry *
+quar_find(QuarShm *q, const QuarKey *key)
+{
+	int i = q->index[quar_probe(q, key)] - 1;
+
+	return i >= 0 && i < sift_quar_entries() ? &q->entry[i] : NULL;
+}
+
+static void
+quar_unindex(QuarShm *q, QuarEntry *e)
+{
+	uint32 hole = quar_probe(q, &e->file);
+	uint32 mask = QUAR_HASH_SLOTS - 1;
+
+	for (uint32 p = quar_next(hole); q->index[p] != 0; p = quar_next(p))
+	{
+		uint32 home = quar_hash(&q->entry[q->index[p] - 1].file);
+
+		if (((hole - home) & mask) < ((p - home) & mask))
+		{
+			q->index[hole] = q->index[p];
+			hole = p;
+		}
+	}
+	q->index[hole] = 0;
+}
+
+/* The entry of the file in the n entries of list, or the one to take: a free one, else the oldest persisted, else the oldest. No allocation and no error: it also runs inside an error */
 static QuarEntry *
 slot(QuarEntry *list, int n, const QuarKey *key)
 {
@@ -141,9 +195,8 @@ slot(QuarEntry *list, int n, const QuarKey *key)
 /* Takes what src holds into the list: a first sighting, another one of the same file, or the counters of the skips since the last hand-over (src's are left zero); true if the file is in force.
  * A replay applies a record of several pages one page at a time, so damage seen during recovery is not taken for damage: only a flag the primary wrote puts an index out of service on a standby */
 static bool
-take(QuarEntry *list, int n, QuarEntry *src, bool recovery, bool *changed)
+take(QuarEntry *e, QuarEntry *src, bool recovery, bool *changed)
 {
-	QuarEntry  *e = slot(list, n, &src->file);
 	bool		was = e->used && e->confirmed;
 	bool		replaced = !same_file(e, &src->file);
 
@@ -172,15 +225,24 @@ has_counts(const QuarEntry *e)
 	return e->used && (e->detections > 0 || e->skipped_writes > 0 || e->skipped_vacuums > 0 || e->refused_scans > 0);
 }
 
-/* The files in force changed: the count is what the entries say now, and the generation tells every backend its copy of the set is old. The mutex is held */
-static void
-set_changed(QuarShm *q)
+static QuarEntry *
+quar_slot(QuarShm *q, const QuarKey *key)
 {
-	uint32		n = 0;
+	QuarEntry *e = quar_find(q, key);
 
-	for (int i = 0; i < sift_quar_entries(); i++)
-		n += q->entry[i].used && q->entry[i].confirmed;
-	pg_atomic_write_u32(&q->active_count, n);
+	if (e != NULL)
+		return e;
+	e = q->nused < sift_quar_entries() ? &q->entry[q->nused++] : slot(q->entry, sift_quar_entries(), key);
+	if (e->used)
+		quar_unindex(q, e);
+	q->index[quar_probe(q, key)] = e - q->entry + 1;
+	return e;
+}
+
+static void
+set_changed(QuarShm *q, int delta)
+{
+	pg_atomic_fetch_add_u32(&q->active_count, delta);
 	pg_write_barrier();
 	pg_atomic_fetch_add_u64(&q->gen, 1);
 }
@@ -191,22 +253,25 @@ sift_quar_publish(QuarShm *q)
 {
 	bool		recovery = RecoveryInProgress();
 	bool		changed = false;
+	int			delta = 0;
 
 	if (q == NULL || !unpublished)
 		return;
-	SpinLockAcquire(&q->mutex);
+	LWLockAcquire(&q->lock, LW_EXCLUSIVE);
 	for (int i = 0; i < QUAR_LOCAL; i++)
 		if (has_counts(&sift_quar_local[i]))
 		{
 			QuarEntry	copy = sift_quar_local[i];
+			QuarEntry  *e = quar_slot(q, &copy.file);
+			bool		before = e->confirmed;
 
-			take(q->entry, sift_quar_entries(), &copy, recovery, &changed);
+			delta += (int) take(e, &copy, recovery, &changed) - before;
 			sift_quar_local[i].detections = 0;
 			sift_quar_local[i].skipped_writes = sift_quar_local[i].skipped_vacuums = sift_quar_local[i].refused_scans = 0;
 		}
 	if (changed)
-		set_changed(q);
-	SpinLockRelease(&q->mutex);
+		set_changed(q, delta);
+	LWLockRelease(&q->lock);
 	unpublished = false;
 }
 
@@ -247,12 +312,12 @@ ask_due(const QuarKey *key)
 
 	if (q == NULL)
 		return true;
-	SpinLockAcquire(&q->mutex);
-	e = slot(q->entry, sift_quar_entries(), key);
-	due = same_file(e, key) && e->confirmed && !e->persisted && !e->unflaggable && now - e->asked_at >= QUAR_ASK_RETRY_US;
+	LWLockAcquire(&q->lock, LW_EXCLUSIVE);
+	e = quar_find(q, key);
+	due = e != NULL && e->confirmed && !e->persisted && !e->unflaggable && now - e->asked_at >= QUAR_ASK_RETRY_US;
 	if (due)
 		e->asked_at = now;
-	SpinLockRelease(&q->mutex);
+	LWLockRelease(&q->lock);
 	return due;
 }
 
@@ -272,6 +337,7 @@ quarantine_xact(XactEvent event, void *arg)
 static void
 hook_xact(void)
 {
+	sift_xact_touch();
 	if (!xact_hooked)
 	{
 		sift_xact_callback(quarantine_xact, NULL);
@@ -307,10 +373,10 @@ shared_persisted(const QuarKey *key)
 
 	if (q == NULL)
 		return false;
-	SpinLockAcquire(&q->mutex);
-	e = slot(q->entry, sift_quar_entries(), key);
-	done = same_file(e, key) && e->persisted;
-	SpinLockRelease(&q->mutex);
+	LWLockAcquire(&q->lock, LW_SHARED);
+	e = quar_find(q, key);
+	done = e != NULL && e->persisted;
+	LWLockRelease(&q->lock);
 	return done;
 }
 
@@ -323,10 +389,10 @@ shared_unflaggable(const QuarKey *key)
 
 	if (q == NULL)
 		return false;
-	SpinLockAcquire(&q->mutex);
-	e = slot(q->entry, sift_quar_entries(), key);
-	unflaggable = same_file(e, key) && e->unflaggable;
-	SpinLockRelease(&q->mutex);
+	LWLockAcquire(&q->lock, LW_SHARED);
+	e = quar_find(q, key);
+	unflaggable = e != NULL && e->unflaggable;
+	LWLockRelease(&q->lock);
 	return unflaggable;
 }
 
@@ -349,15 +415,17 @@ mark_persisted(Relation index)
 	if (q == NULL)
 		return;
 	key_of(index, &key);
-	SpinLockAcquire(&q->mutex);
-	e = slot(q->entry, sift_quar_entries(), &key);
+	LWLockAcquire(&q->lock, LW_EXCLUSIVE);
+	e = quar_slot(q, &key);
 	if (!same_file(e, &key))
 	{
+		int delta = !e->confirmed;
+
 		*e = (QuarEntry) {.used = true,.confirmed = true,.file = key,.indexoid = RelationGetRelid(index),.detected_at = GetCurrentTimestamp()};
-		set_changed(q);
+		set_changed(q, delta);
 	}
 	e->persisted = true;
-	SpinLockRelease(&q->mutex);
+	LWLockRelease(&q->lock);
 }
 
 static void
@@ -368,11 +436,11 @@ mark_unflaggable(const QuarKey *key)
 
 	if (q == NULL)
 		return;
-	SpinLockAcquire(&q->mutex);
-	e = slot(q->entry, sift_quar_entries(), key);
-	if (same_file(e, key))
+	LWLockAcquire(&q->lock, LW_EXCLUSIVE);
+	e = quar_find(q, key);
+	if (e != NULL)
 		e->unflaggable = true;
-	SpinLockRelease(&q->mutex);
+	LWLockRelease(&q->lock);
 }
 
 static void
@@ -542,7 +610,7 @@ record(Relation index)
 	if (persisting)
 		return;
 	was_out = overlay_has(index);
-	take(sift_quar_local, QUAR_LOCAL, &rec, RecoveryInProgress(), &(bool) {false});
+	take(slot(sift_quar_local, QUAR_LOCAL, &rec.file), &rec, RecoveryInProgress(), &(bool) {false});
 	unpublished = true;
 	sift_quar_publish(sift_quar_table());
 	if (!was_out && overlay_has(index))
@@ -575,30 +643,20 @@ sift_damage_report(Relation index)
 /*
  * A backend's copy of the files in force: while the generation of the registry is the one it was taken at, the answer is a hash probe with no lock
  */
-#define QUAR_CACHE_SLOTS	(2 * QUAR_ENTRIES)
-
 static struct
 {
 	uint64		gen;
-	QuarKey		key[QUAR_CACHE_SLOTS];
-	bool		used[QUAR_CACHE_SLOTS];
+	QuarKey		key[QUAR_HASH_SLOTS];
+	bool		used[QUAR_HASH_SLOTS];
 }			confirmed_set;
-
-static uint32
-cache_slot(const QuarKey *key)
-{
-	uint64		x = (uint64) key->db * UINT64CONST(0x9E3779B97F4A7C15) ^ (uint64) key->spc * UINT64CONST(0xC2B2AE3D27D4EB4F) ^ (uint64) key->rel * UINT64CONST(0x165667B19E3779F9);
-
-	return (uint32) (x >> 40) & (QUAR_CACHE_SLOTS - 1);
-}
 
 static void
 cache_add(const QuarKey *key)
 {
-	uint32		p = cache_slot(key);
+	uint32		p = quar_hash(key);
 
 	while (confirmed_set.used[p])
-		p = (p + 1) & (QUAR_CACHE_SLOTS - 1);
+		p = (p + 1) & (QUAR_HASH_SLOTS - 1);
 	confirmed_set.used[p] = true;
 	confirmed_set.key[p] = *key;
 }
@@ -606,7 +664,7 @@ cache_add(const QuarKey *key)
 static bool
 cache_has(const QuarKey *key)
 {
-	for (uint32 p = cache_slot(key); confirmed_set.used[p]; p = (p + 1) & (QUAR_CACHE_SLOTS - 1))
+	for (uint32 p = quar_hash(key); confirmed_set.used[p]; p = (p + 1) & (QUAR_HASH_SLOTS - 1))
 		if (confirmed_set.key[p].rel == key->rel && confirmed_set.key[p].db == key->db && confirmed_set.key[p].spc == key->spc)
 			return true;
 	return false;
@@ -615,13 +673,18 @@ cache_has(const QuarKey *key)
 static void
 cache_refresh(QuarShm *q)
 {
-	memset(confirmed_set.used, 0, sizeof(confirmed_set.used));
-	SpinLockAcquire(&q->mutex);
+	QuarKey keys[QUAR_ENTRIES];
+	int n = 0;
+
+	LWLockAcquire(&q->lock, LW_SHARED);
 	confirmed_set.gen = pg_atomic_read_u64(&q->gen);
-	for (int i = 0; i < sift_quar_entries(); i++)
-		if (q->entry[i].used && q->entry[i].confirmed)
-			cache_add(&q->entry[i].file);
-	SpinLockRelease(&q->mutex);
+	for (int i = 0; i < Min(q->nused, sift_quar_entries()); i++)
+		if (q->entry[i].confirmed)
+			keys[n++] = q->entry[i].file;
+	LWLockRelease(&q->lock);
+	memset(confirmed_set.used, 0, sizeof(confirmed_set.used));
+	for (int i = 0; i < n; i++)
+		cache_add(&keys[i]);
 }
 
 static bool
@@ -656,11 +719,11 @@ sift_quarantine_reason(Relation index)
 	{
 		QuarEntry  *e;
 
-		SpinLockAcquire(&q->mutex);
-		e = slot(q->entry, sift_quar_entries(), &key);
-		if (same_file(e, &key))
+		LWLockAcquire(&q->lock, LW_SHARED);
+		e = quar_find(q, &key);
+		if (e != NULL)
 			strlcpy(reason, e->reason, sizeof(reason));
-		SpinLockRelease(&q->mutex);
+		LWLockRelease(&q->lock);
 	}
 	return reason[0] != '\0' ? pstrdup(reason) : NULL;
 }
@@ -677,10 +740,10 @@ sift_quarantine_planned(Relation index)
 	if (q == NULL || pg_atomic_read_u32(&q->active_count) == 0)
 		return;
 	key_of(index, &key);
-	SpinLockAcquire(&q->mutex);
-	e = slot(q->entry, sift_quar_entries(), &key);
-	unflagged = same_file(e, &key) && e->confirmed && !e->persisted && !e->unflaggable;
-	SpinLockRelease(&q->mutex);
+	LWLockAcquire(&q->lock, LW_SHARED);
+	e = quar_find(q, &key);
+	unflagged = e != NULL && e->confirmed && !e->persisted && !e->unflaggable;
+	LWLockRelease(&q->lock);
 	if (unflagged)
 		ask_persist(index);
 }

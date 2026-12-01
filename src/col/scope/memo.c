@@ -1,6 +1,7 @@
 /*
  * col/scope/memo.c - see memo.h
  */
+#include "core/cachebudget.h"
 #include "postgres.h"
 
 #include "col/scope/memo.h"
@@ -45,7 +46,7 @@ sift_scope_memo_evict_oldest(void *ring, Size stride, int n)
 
 	if (s == NULL)
 		return false;
-	MemoryContextDelete(s->cx);
+	sift_cache_delete_context(s->cx);
 	memset(s, 0, stride);
 	return true;
 }

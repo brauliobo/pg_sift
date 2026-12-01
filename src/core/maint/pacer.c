@@ -59,7 +59,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftPacerWorker
 	pg_atomic_uint32 eff_delay_ms;		/* the delay of a P1 step now */
 } SiftPacerWorker;
 
-typedef struct SiftPacerLockYield
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftPacerLockYield
 {
 	slock_t		lock;
 	Oid			db;
@@ -176,19 +176,34 @@ sift_backends_visit(SiftBackendVisit visit, void *arg)
 {
 	int			n = 0;
 
-	pgstat_clear_backend_activity_snapshot();
-	for (int i = 1, max = pgstat_fetch_stat_numbackends(); i <= max; i++)
-		n += visit(&pgstat_get_local_beentry_by_index(i)->backendStatus, arg);
-	pgstat_clear_backend_activity_snapshot();
+	if (MyBEEntry == NULL)
+		return 0;
+	/* pgstat_beinit indexes the shared status array by MyProcNumber. */
+	for (int i = 0; i < MaxBackends; i++)
+	{
+		const PgBackendStatus *s = &MyBEEntry[i - MyProcNumber];
+		SiftBackendActivity activity;
+		int before, after;
+
+		do
+		{
+			pgstat_begin_read_activity(s, before);
+			activity = (SiftBackendActivity) {s->st_backendType, s->st_state, s->st_databaseid, s->st_procpid};
+			pgstat_end_read_activity(s, after);
+			CHECK_FOR_INTERRUPTS();
+		} while (!pgstat_read_activity_complete(before, after));
+		if (activity.pid > 0)
+			n += visit(&activity, arg);
+	}
 	return n;
 }
 
 static bool
-running_in(const PgBackendStatus *s, void *arg)
+running_in(const SiftBackendActivity *s, void *arg)
 {
 	Oid			db = *(const Oid *) arg;
 
-	return s->st_backendType == B_BACKEND && (!OidIsValid(db) || s->st_databaseid == db) && s->st_state == STATE_RUNNING;
+	return s->type == B_BACKEND && (!OidIsValid(db) || s->db == db) && s->state == STATE_RUNNING;
 }
 
 int

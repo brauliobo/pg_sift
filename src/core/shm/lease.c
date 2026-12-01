@@ -37,13 +37,13 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMetaLeaseSlot
 	pg_atomic_uint64 seq;		/* even: the slot is of the relation file of locator; odd: it is being claimed */
 	RelFileLocator locator;
 	uint32		live;
-	pg_atomic_uint64 tick;		/* when the slot last asked Block 0 for a chunk or took a page: the one the claim of a full probe window gives up is the oldest */
 	LWLock		lock;
 	pg_atomic_uint64 gen_cur pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	pg_atomic_uint64 gen_end;
 	pg_atomic_uint64 vb_cur pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	pg_atomic_uint64 vb_end;
 	SiftMetaPagePool pool;
+	pg_atomic_uint64 tick pg_attribute_aligned(PG_CACHE_LINE_SIZE);		/* when the slot last asked Block 0 for a chunk or took a page: the one the claim of a full probe window gives up is the oldest */
 } SiftMetaLeaseSlot;
 
 typedef struct SiftMetaLeaseTable
@@ -333,6 +333,15 @@ chunk_take(pg_atomic_uint64 *cur, pg_atomic_uint64 *end, uint64 n, uint64 min, u
 }
 
 /* The chunk after the one that is used up, asked of the owner under the lock of the slot; false where the slot was given to another relation meanwhile (the caller starts again) */
+static void
+tick_sample(SiftMetaLeaseSlot *s)
+{
+	static uint32 uses;
+
+	if ((++uses & 63) == 0)
+		pg_atomic_write_u64(&s->tick, (uint64) GetCurrentTimestamp());
+}
+
 static bool
 chunk_grow(SiftMetaLeaseSlot *s, uint64 seq, pg_atomic_uint64 *cur, pg_atomic_uint64 *end, uint64 n, uint64 min, uint64 chunk, SiftLeaseGrow grow, void *arg)
 {
@@ -386,7 +395,7 @@ sift_lease_take(SiftLeaseKind kind, const RelFileLocator *loc, uint64 n, uint64 
 		{
 			if (pg_atomic_read_u64(&s->seq) == seq)
 			{
-				pg_atomic_write_u64(&s->tick, (uint64) GetCurrentTimestamp());
+				tick_sample(s);
 				return first;
 			}
 			continue;
@@ -453,7 +462,7 @@ sift_lease_page_pop(const RelFileLocator *loc, BlockNumber *blk)
 		if (pg_atomic_compare_exchange_u64(&s->pool.word, &w, (w & ~(uint64) 0xFFFFFFFF) | (mask & ~(UINT32_C(1) << i))))
 		{
 			*blk = page;
-			pg_atomic_write_u64(&s->tick, (uint64) GetCurrentTimestamp());
+			tick_sample(s);
 			return true;
 		}
 	}
@@ -593,17 +602,10 @@ sift_shm_tid_lease_acquire(const RelFileLocator *locator, uint64 *seq)
 
 	for (int i = 0; t != NULL && i < SIFT_SHM_TID_LEASES; i++)
 	{
-		int			at = (start + i) & (SIFT_SHM_TID_LEASES - 1);
+		int at = (start + i) & (SIFT_SHM_TID_LEASES - 1);
+		uint32 owner = pg_atomic_read_u32(&t->lease[at].owner);
 
-		if (lease_claim(&t->lease[at], 0, locator, seq))
-			return at;
-	}
-	for (int i = 0; t != NULL && i < SIFT_SHM_TID_LEASES; i++)
-	{
-		int			at = (start + i) & (SIFT_SHM_TID_LEASES - 1);
-		uint32		owner = pg_atomic_read_u32(&t->lease[at].owner);
-
-		if (lease_is_idle(owner) && lease_claim(&t->lease[at], owner, locator, seq))
+		if ((owner == 0 || lease_is_idle(owner)) && lease_claim(&t->lease[at], owner, locator, seq))
 			return at;
 	}
 	return -1;
@@ -665,7 +667,7 @@ sift_shm_tid_vm_changes(const RelFileLocator *locator, bool record)
 
 	if (t == NULL)
 		return UINT64_MAX;
-	changes = &t->vm_changes[slot_hash(locator) % lengthof(t->vm_changes)];
+	changes = &t->vm_changes[slot_hash(locator) % lengthof(t->vm_changes)].n;
 	return record ? pg_atomic_add_fetch_u64(changes, 1) : pg_atomic_read_u64(changes);
 }
 

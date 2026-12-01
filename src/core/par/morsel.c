@@ -184,7 +184,8 @@ enum
 typedef struct SiftRing
 {
 	pthread_mutex_t mu;
-	pthread_cond_t cv;
+	pthread_cond_t cv_work;
+	pthread_cond_t cv_reclaim;
 	uint32		slots;
 	uint32		published;		/* the items made */
 	uint32		claimed;		/* the items a thread has taken */
@@ -204,8 +205,8 @@ typedef struct SiftParRun
 	bool		completed;		/* run_phases returned: the error, if any, is one of the latch */
 	int			nthreads;
 	SiftErrLatch lt;
-	atomic_bool halt;
-	atomic_uint next_part;
+	atomic_bool halt pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	atomic_uint next_part pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	uint32		nparts;
 	SiftParRange left[SIFT_PAR_MAX_THREADS];
 } SiftParRun;
@@ -223,7 +224,8 @@ run_halt(SiftParRun *r)
 	if (r->mode == SIFT_PAR_RING && r->nthreads > 1)
 	{
 		pthread_mutex_lock(&r->ring.mu);
-		pthread_cond_broadcast(&r->ring.cv);
+		pthread_cond_broadcast(&r->ring.cv_work);
+		pthread_cond_signal(&r->ring.cv_reclaim);
 		pthread_mutex_unlock(&r->ring.mu);
 	}
 }
@@ -304,12 +306,12 @@ ring_helper(SiftParRun *r, int t)
 			st = ring_item(r, t, item);
 			pthread_mutex_lock(&g->mu);
 			g->state[item % g->slots] = st;
-			pthread_cond_broadcast(&g->cv);
+			pthread_cond_signal(&g->cv_reclaim);
 		}
 		else if (g->eof)
 			break;
 		else
-			pthread_cond_wait(&g->cv, &g->mu);
+			pthread_cond_wait(&g->cv_work, &g->mu);
 	}
 	pthread_mutex_unlock(&g->mu);
 }
@@ -351,13 +353,19 @@ ring_may_feed(SiftParRun *r)
 static void
 ring_wait(SiftRing *g)
 {
+	#ifdef __APPLE__
+	struct timespec delay = {.tv_nsec = RING_POLL_NS};
+
+	pthread_cond_timedwait_relative_np(&g->cv_reclaim, &g->mu, &delay);
+#else
 	struct timespec until;
 
-	clock_gettime(CLOCK_REALTIME, &until);
+	clock_gettime(CLOCK_MONOTONIC, &until);
 	until.tv_nsec += RING_POLL_NS;
 	until.tv_sec += until.tv_nsec / 1000000000;
 	until.tv_nsec %= 1000000000;
-	pthread_cond_timedwait(&g->cv, &g->mu, &until);
+	pthread_cond_timedwait(&g->cv_reclaim, &g->mu, &until);
+#endif
 	if (InterruptPending)
 	{
 		pthread_mutex_unlock(&g->mu);
@@ -387,7 +395,10 @@ ring_leader(SiftParRun *r)
 			g->state[g->published % g->slots] = RING_RUN;
 			g->published += made;
 			g->eof = !made;
-			pthread_cond_broadcast(&g->cv);
+			if (made)
+				pthread_cond_signal(&g->cv_work);
+			else
+				pthread_cond_broadcast(&g->cv_work);
 		}
 		else if (g->claimed < g->published)
 		{
@@ -562,7 +573,17 @@ sift_par_run(const SiftParCfg *cfg, const SiftParOps *ops, void *ctx, SiftParAre
 		Assert(ops->feed_slot != NULL && ops->release_slot != NULL && cfg->ring_slots <= SIFT_PAR_RING_MAX);
 		r.ring.slots = cfg->ring_slots > 0 ? cfg->ring_slots : Min(2 * cfg->nthreads, SIFT_PAR_RING_MAX);
 		pthread_mutex_init(&r.ring.mu, NULL);
-		pthread_cond_init(&r.ring.cv, NULL);
+		pthread_cond_init(&r.ring.cv_work, NULL);
+#ifdef __APPLE__
+		pthread_cond_init(&r.ring.cv_reclaim, NULL);
+#else
+		pthread_condattr_t attr;
+
+		pthread_condattr_init(&attr);
+		pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+		pthread_cond_init(&r.ring.cv_reclaim, &attr);
+		pthread_condattr_destroy(&attr);
+#endif
 	}
 	else
 	{
@@ -585,7 +606,8 @@ sift_par_run(const SiftParCfg *cfg, const SiftParOps *ops, void *ctx, SiftParAre
 			ring_close(&r, false);
 		if (r.mode == SIFT_PAR_RING)
 		{
-			pthread_cond_destroy(&r.ring.cv);
+			pthread_cond_destroy(&r.ring.cv_work);
+			pthread_cond_destroy(&r.ring.cv_reclaim);
 			pthread_mutex_destroy(&r.ring.mu);
 		}
 	}

@@ -7,6 +7,7 @@
 
 #include "access/xact.h"
 #include "utils/guc.h"
+#include "utils/hsearch.h"
 #include "utils/memutils.h"
 
 #include "col/compress.h"
@@ -17,7 +18,7 @@
 
 #define CACHE_BLOCK_MAX		(64 * 1024)
 #define CACHE_TRIM_BYTES	((Size) 256 * 1024)
-#define CACHE_IDLE_TRIM_FREE_BYTES	((Size) 128 * 1024)
+#define CACHE_IDLE_TRIM_FREE_BYTES	((Size) 2 * 1024 * 1024)
 
 int			sift_backend_cache_kb = 32 * 1024;
 
@@ -30,6 +31,8 @@ static const SiftCacheKind *kinds[SIFT_CACHE_MAX_KINDS];
 static int	nkinds;
 static uint64 clock_now;
 static Size reclaimed;
+static Size total_bytes;
+static bool evicting;
 static uint64 xact_floor;
 static MemoryContext charged;
 static MemoryContextCallback charged_cb;
@@ -77,10 +80,61 @@ sift_cache_charge(MemoryContext cx)
 	MemoryContextRegisterResetCallback(cx, &charged_cb);
 }
 
+static Size
+cache_bytes(void)
+{
+	return (cache_root ? MemoryContextMemAllocated(cache_root, true) : 0) + (charged ? MemoryContextMemAllocated(charged, true) : 0);
+}
+
 Size
 sift_cache_total_bytes(void)
 {
-	return (cache_root ? MemoryContextMemAllocated(cache_root, true) : 0) + (charged ? MemoryContextMemAllocated(charged, true) : 0);
+	return cache_bytes();
+}
+
+static bool
+in_budget(MemoryContext cx)
+{
+	for (; cx != NULL; cx = cx->parent)
+		if (cx == cache_root || cx == charged)
+			return true;
+	return false;
+}
+
+void
+sift_cache_delete_context(MemoryContext cx)
+{
+	if (evicting && in_budget(cx))
+	{
+		total_bytes -= MemoryContextMemAllocated(cx, true);
+		evicting = false;
+		MemoryContextDelete(cx);
+		evicting = true;
+		return;
+	}
+	MemoryContextDelete(cx);
+}
+
+void
+sift_cache_free(void *ptr)
+{
+	MemoryContext cx = evicting ? GetMemoryChunkContext(ptr) : NULL;
+	bool tracked = cx != NULL && in_budget(cx);
+	Size before = tracked ? MemoryContextMemAllocated(cx, false) : 0;
+
+	pfree(ptr);
+	if (tracked)
+		total_bytes -= before - MemoryContextMemAllocated(cx, false);
+}
+
+void
+sift_cache_destroy_hash(HTAB *hash)
+{
+	MemoryContext cx = evicting ? GetMemoryChunkContext(hash) : NULL;
+
+	if (cx != NULL && in_budget(cx))
+		total_bytes -= MemoryContextMemAllocated(cx, true);
+	hash_destroy(hash);
 }
 
 Size
@@ -92,6 +146,7 @@ sift_cache_scan_bytes(void)
 uint64
 sift_cache_tick(void)
 {
+	sift_xact_touch();
 	return ++clock_now;
 }
 
@@ -112,7 +167,6 @@ sift_cache_register(const SiftCacheKind *kind)
 typedef struct EvictRun
 {
 	uint64		oldest[SIFT_CACHE_MAX_KINDS];
-	Size		total;			/* sift_cache_total_bytes() after the last eviction */
 } EvictRun;
 
 static void
@@ -120,7 +174,15 @@ evict_begin(EvictRun *run)
 {
 	for (int i = 0; i < nkinds; i++)
 		run->oldest[i] = kinds[i]->oldest();
-	run->total = sift_cache_total_bytes();
+}
+
+static void
+note_reclaimed(Size before, Size after)
+{
+	Size freed = before - Min(before, after);
+
+	reclaimed += freed;
+	sift_mem_note_freed(freed);
 }
 
 static bool
@@ -128,7 +190,7 @@ evict_oldest(EvictRun *run, uint64 keep_from)
 {
 	int			victim = -1;
 	uint64		best = UINT64_MAX;
-	Size		after;
+	Size		before = total_bytes;
 
 	for (int i = 0; i < nkinds; i++)
 		if (run->oldest[i] < best)
@@ -139,9 +201,7 @@ evict_oldest(EvictRun *run, uint64 keep_from)
 	if (victim < 0 || best >= keep_from || !kinds[victim]->evict_one())
 		return false;
 	run->oldest[victim] = kinds[victim]->oldest();
-	after = sift_cache_total_bytes();
-	reclaimed += run->total - Min(run->total, after);
-	run->total = after;
+	note_reclaimed(before, total_bytes);
 	return true;
 }
 
@@ -150,32 +210,50 @@ trim_reclaimed(void)
 {
 	if (reclaimed < CACHE_TRIM_BYTES)
 		return;
-	sift_mem_trim_os();
+	sift_mem_release_os(reclaimed);
 	reclaimed = 0;
+}
+
+static bool
+evict_to(Size limit, uint64 keep_from)
+{
+	EvictRun run;
+	bool fits = true;
+
+	evict_begin(&run);
+	evicting = true;
+	PG_TRY();
+	{
+#ifdef SIFT_TESTING
+		if (sift_cache_stress)
+			while (evict_oldest(&run, keep_from))
+				;
+#endif
+		while (fits && total_bytes > limit)
+			fits = evict_oldest(&run, keep_from);
+	}
+	PG_FINALLY();
+	{
+		evicting = false;
+	}
+	PG_END_TRY();
+	return fits;
 }
 
 /* Drops the oldest unpinned entries used before keep_from until need more bytes fit the limit */
 static bool
 make_room(Size need, uint64 keep_from)
 {
-	Size		limit = (Size) sift_backend_cache_kb * 1024;
-	bool		fits = need <= limit;
-	EvictRun	run;
+	Size limit = (Size) sift_backend_cache_kb * 1024;
+	bool fits = need <= limit;
 
+	total_bytes = cache_bytes();
 #ifdef SIFT_TESTING
 	if (sift_cache_stress)
-	{
-		evict_begin(&run);
-		while (evict_oldest(&run, keep_from))
-			;
-	}
+		(void) evict_to(fits ? limit - need : 0, keep_from);
 #endif
-	if (fits && sift_cache_total_bytes() + need > limit)
-	{
-		evict_begin(&run);
-		while (fits && run.total + need > limit)
-			fits = evict_oldest(&run, keep_from);
-	}
+	if (fits && total_bytes > limit - need)
+		fits = evict_to(limit - need, keep_from);
 	trim_reclaimed();
 	return fits;
 }
@@ -192,21 +270,30 @@ sift_cache_commit(void)
 	return make_room(0, clock_now);
 }
 
-/* MEM[MEM-IDLE-15]: xact-end cache commit, the zstd contexts freed (their workspace is sized by the largest frame they saw) + idle malloc_trim hook (reclaims >= 128 KB) */
+/* MEM[MEM-IDLE-15]: xact-end eviction for an over-budget cache and idle trim after a measured release */
 static void
 cache_xact_event(XactEvent event, void *arg)
 {
-	bool		used;
+	bool used;
+	Size limit = (Size) sift_backend_cache_kb * 1024;
 
-	if (event != XACT_EVENT_COMMIT && event != XACT_EVENT_ABORT && event != XACT_EVENT_PREPARE)
+	if (event != XACT_EVENT_COMMIT && event != XACT_EVENT_ABORT && event != XACT_EVENT_PREPARE &&
+		event != XACT_EVENT_PARALLEL_COMMIT && event != XACT_EVENT_PARALLEL_ABORT)
 		return;
-	sift_colz_thread_fini();
 	used = clock_now != xact_floor;
 	xact_floor = clock_now;
-	if (cache_root == NULL || !used)
-		return;
-	sift_cache_room(0);
-	sift_mem_trim_if_free(CACHE_IDLE_TRIM_FREE_BYTES);
+	if (used && cache_root != NULL)
+	{
+		total_bytes = cache_bytes();
+		if (total_bytes > limit)
+			(void) evict_to(limit, UINT64_MAX);
+	}
+	reclaimed = 0;
+	if (sift_mem_idle_trim_due())
+	{
+		sift_colz_thread_fini();
+		sift_mem_trim_if_free(CACHE_IDLE_TRIM_FREE_BYTES);
+	}
 }
 
 static void
@@ -216,7 +303,7 @@ evict_all_kinds(void)
 
 	for (int i = 0; i < nkinds; i++)
 		kinds[i]->evict_all();
-	reclaimed += before - Min(before, sift_cache_total_bytes());
+	note_reclaimed(before, sift_cache_total_bytes());
 }
 
 void
@@ -232,17 +319,14 @@ sift_cache_discard_all(void)
 static void
 backend_cache_assign(int newval, void *extra)
 {
-	EvictRun	run;
-
 	if (cache_root == NULL)
 		return;
 	if (newval == 0)
 		evict_all_kinds();
 	else
 	{
-		evict_begin(&run);
-		while (run.total > (Size) newval * 1024 && evict_oldest(&run, UINT64_MAX))
-			;
+		total_bytes = cache_bytes();
+		(void) evict_to((Size) newval * 1024, UINT64_MAX);
 	}
 	trim_reclaimed();
 }

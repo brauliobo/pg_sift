@@ -393,6 +393,7 @@ owned_ensure(void)
 {
 	static bool registered;
 
+	sift_xact_touch();
 	if (!registered)
 	{
 		before_shmem_exit(uniq_exit, 0);

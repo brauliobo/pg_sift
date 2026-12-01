@@ -140,6 +140,7 @@ track_row(TriggerData *td)
 #endif
 		)
 		ItemPointerSetOffsetNumber(&tid, chain_root(td->tg_relation, &tid));
+	sift_xact_touch();
 	if (!rowmemo.hooked)
 	{
 		sift_xact_callback(rowmemo_reset, NULL);

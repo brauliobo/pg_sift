@@ -136,6 +136,7 @@ sift_progress_begin(Relation index, SiftJob job)
 		sift_subxact_callback(progress_subxact, NULL);
 		hooked = true;
 	}
+	sift_xact_touch();
 	now = GetCurrentTimestamp();
 	SpinLockAcquire(&p->mutex);
 	for (int i = 0; i < PROGRESS_SLOTS && mine == NULL; i++)

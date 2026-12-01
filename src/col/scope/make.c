@@ -214,6 +214,7 @@ sift_scope_journal_make(const SiftScopeSpec *s, Relation rel, int hop, AttrNumbe
 	{
 		sift_index_set_state(addr.objectId, INDEX_DROP_CLEAR_VALID);
 		CommandCounterIncrement();
+		sift_xact_touch();
 		if (!pending_hooked)
 			sift_xact_callback(pending_xact, NULL);
 		pending_hooked = true;

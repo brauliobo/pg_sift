@@ -467,7 +467,7 @@ static void
 filter_drop(FilterEntry *e)
 {
 	dlist_delete(&e->node);
-	MemoryContextDelete(e->filter->cx);
+	sift_cache_delete_context(e->filter->cx);
 	(void) hash_search(filters, &e->key, HASH_REMOVE, NULL);
 }
 

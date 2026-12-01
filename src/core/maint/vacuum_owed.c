@@ -92,6 +92,7 @@ sift_vacuum_owes(IndexVacuumInfo *info, SiftVacuumSpace space, const void *arg)
 	if (!sift_xid_unassignable())
 		return false;
 	old = MemoryContextSwitchTo(TopTransactionContext);
+	sift_xact_touch();
 	owed = lappend(owed, memcpy(palloc(sizeof(Owed)), &(Owed) {RelationGetRelid(info->index), RelationGetRelid(info->heaprel), info->message_level, space, arg}, sizeof(Owed)));
 	MemoryContextSwitchTo(old);
 	if (!hooked)

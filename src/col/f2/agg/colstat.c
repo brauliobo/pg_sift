@@ -164,7 +164,7 @@ stat_evict_one(void)
 {
 	if (stat_slots == NULL)
 		return false;
-	MemoryContextDelete(stat_cx);
+	sift_cache_delete_context(stat_cx);
 	stat_slots = NULL;
 	return true;
 }

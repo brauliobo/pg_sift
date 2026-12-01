@@ -50,7 +50,7 @@ cache_snapshot(Snapshot snap, uint64 *xmax)
 static void
 ent_drop(SemiEnt *e)
 {
-	MemoryContextDelete(e->cx);
+	sift_cache_delete_context(e->cx);
 	e->cx = NULL;
 }
 

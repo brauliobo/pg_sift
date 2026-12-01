@@ -24,6 +24,7 @@ typedef struct OldNode
 	int			n;
 	SiftPartDirKey *keys;
 	bool		kept;
+	int			top_pos;
 } OldNode;
 
 typedef struct Tree
@@ -36,8 +37,7 @@ typedef struct Tree
 	OldNode		top;			/* the level 2 root, when there is one */
 	bool		has_top;
 	int			pages;
-	bool		partial;		/* read down one path (sift_mf_read_tree_path): leaves are those of the one interior page nodes[0], which top.keys[top_pos] refers to */
-	int			top_pos;
+	bool		sparse;		/* only the interior pages whose leaves will be edited */
 } Tree;
 
 /* A change of the directory: the leaves [first, first + span) are replaced by the ones that hold ents, and the totals of the metapage move by the deltas */
@@ -220,6 +220,7 @@ extern Page sift_mf_read_page(Relation rel, BlockNumber blk, SiftPageType type, 
 extern Page sift_mf_read_dir(Relation rel, BlockNumber blk, uint16 level, int *pages);
 extern OldNode sift_mf_read_node(Relation rel, BlockNumber blk, uint16 level, int *pages);
 extern Tree *sift_mf_read_tree(Relation rel, const SiftColMetaPageData *meta);
+extern Tree *sift_mf_read_tree_paths(Relation rel, const SiftColMetaPageData *meta, const uint8 *keys, int nkeys);
 extern Tree *sift_mf_read_tree_path(Relation rel, const SiftColMetaPageData *meta, const uint8 *key_lo);
 extern int	sift_mf_find_leaf(const Tree *t, const uint8 *key_lo);
 extern bool sift_mf_find_entry_at(Relation rel, const SiftColMetaPageData *meta, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out, int *pages);

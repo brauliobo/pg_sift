@@ -72,24 +72,46 @@ sift_mf_read_tree(Relation rel, const SiftColMetaPageData *meta)
  * (a commit of one partition) rewrites only these two pages, so it reads no other; a level 0 tree has no interior page, and a level 1 tree is its one page, so those are read whole.
  */
 Tree *
-sift_mf_read_tree_path(Relation rel, const SiftColMetaPageData *meta, const uint8 *key_lo)
+sift_mf_read_tree_paths(Relation rel, const SiftColMetaPageData *meta, const uint8 *keys, int nkeys)
 {
-	Tree	   *t;
+	Tree *t;
+	bool wanted[SIFT_PARTDIR_INT_CAP] = {false};
+	int total = 0;
 
 	if (meta->partdir_level < 2)
 		return sift_mf_read_tree(rel, meta);
 	t = palloc0(sizeof(Tree));
 	t->meta = *meta;
-	t->partial = true;
-	t->top = sift_mf_read_node(rel, meta->partdir_root_blk, 2, &t->pages);
+	t->sparse = true;
 	t->has_top = true;
-	t->top_pos = sift_mf_int_search(t->top.keys, t->top.n, key_lo);
-	t->nodes = palloc(sizeof(OldNode));
-	t->nodes[t->nnodes++] = sift_mf_read_node(rel, t->top.keys[t->top_pos].child_blk, 1, &t->pages);
-	t->leaves = palloc(t->nodes[0].n * sizeof(SiftPartDirKey));
-	memcpy(t->leaves, t->nodes[0].keys, t->nodes[0].n * sizeof(SiftPartDirKey));
-	t->nleaves = t->nodes[0].n;
+	t->top = sift_mf_read_node(rel, meta->partdir_root_blk, 2, &t->pages);
+	/* check-memory: allow the number of entries in the single root page */
+	t->nodes = palloc(Min(nkeys, t->top.n) * sizeof(OldNode));
+	for (int i = 0; i < nkeys; i++)
+		wanted[sift_mf_int_search(t->top.keys, t->top.n, keys + i * SIFT_BOUND_BYTES)] = true;
+	for (int i = 0; i < t->top.n; i++)
+		if (wanted[i])
+		{
+			OldNode *node = &t->nodes[t->nnodes++];
+
+			*node = sift_mf_read_node(rel, t->top.keys[i].child_blk, 1, &t->pages);
+			node->top_pos = i;
+			total += node->n;
+		}
+	/* check-memory: allow the leaf references selected by the edit paths */
+	t->leaves = palloc(total * sizeof(SiftPartDirKey));
+	for (int i = 0; i < t->nnodes; i++)
+	{
+		memcpy(t->leaves + t->nleaves, t->nodes[i].keys, t->nodes[i].n * sizeof(SiftPartDirKey));
+		t->nleaves += t->nodes[i].n;
+	}
 	return t;
+}
+
+Tree *
+sift_mf_read_tree_path(Relation rel, const SiftColMetaPageData *meta, const uint8 *key_lo)
+{
+	return sift_mf_read_tree_paths(rel, meta, key_lo, 1);
 }
 
 /* The leaf whose range holds the key: the last leaf whose first key is not above it */

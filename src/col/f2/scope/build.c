@@ -65,6 +65,7 @@ unnamed_written(Relation rel)
 		sift_subxact_callback(unnamed_subxact_end, NULL);
 		registered = true;
 	}
+	sift_xact_touch();
 	unnamed = rel->rd_locator;
 }
 

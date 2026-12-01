@@ -95,8 +95,8 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftShmIndexSlot
  * inserts with no slot (all are taken) is counted instead, in the bucket of its table, and while there is one VACUUM sets no bit of the tables of that bucket: the vblocks it fills are in no slot to be found.
  * A backend that wakes its lease checks the seq it claimed it with and takes it back from idle in one step, so that a lease taken in between is never used. A reader of a slot reads its seq before its owner and again after its locator and lo: a slot that was claimed in between is retried.
  */
-#define SIFT_SHM_TID_LEASES			2048
-#define SIFT_SHM_TID_UNLEASED		64	/* the buckets of the tables that runs of vblocks with no slot are counted in */
+#define SIFT_SHM_TID_LEASES			4096
+#define SIFT_SHM_TID_UNLEASED		4096	/* the buckets of the tables that runs of vblocks with no slot are counted in */
 #define SIFT_TID_LEASE_CLAIMING		UINT32_MAX
 #define SIFT_TID_LEASE_IDLE			(1U << 30)	/* a flag of the owner: its backend is between transactions and its lease may be taken by another backend, or by VACUUM, which then no longer waits for it */
 
@@ -194,6 +194,7 @@ extern bool sift_shm_manifest_pin_stat(const RelFileLocator *locator, uint64 *hi
 
 /* Pins the snapshot of the index until sift_shm_snap_unpin (or the end of the transaction, which warns of a pin left); NULL: there is none (or the slot went to another index meanwhile) */
 extern const SiftShmManifestSnap *sift_shm_snap_pin(const RelFileLocator *locator);
+extern const SiftShmManifestSnap *sift_shm_snap_pin_version(const RelFileLocator *locator, uint64 version);
 extern void sift_shm_snap_unpin(const SiftShmManifestSnap *snap);
 
 /* The partition entries, the scope entries and the lists of a pinned snapshot, as addresses of this backend */

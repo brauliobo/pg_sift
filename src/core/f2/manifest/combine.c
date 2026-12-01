@@ -124,16 +124,19 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	Relation	rel = ctx;
 	SiftExtent	freed[SIFT_MC_MAX_BATCH * SIFT_MC_MAX_RELEASE];
 	int			leaves[SIFT_MC_MAX_BATCH];
+	uint8		keys[SIFT_MC_MAX_BATCH][SIFT_BOUND_BYTES];
 	MemoryContext old = CurrentMemoryContext;
 	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest batch");
 	uint64		version;
 
+	for (uint32 i = 0; i < n; i++)
+		memcpy(keys[i], deltas[i]->entry + offsetof(SiftPartitionEntry, key_lo), SIFT_BOUND_BYTES);
 	MemoryContextSwitchTo(scratch);
 
 	for (;;)
 	{
 		SiftColMetaPageData meta = sift_col_meta_read(rel);
-		Tree	   *t = sift_mf_read_tree(rel, &meta);
+		Tree	   *t = sift_mf_read_tree_paths(rel, &meta, keys[0], n);
 		Change		ch = {0};
 		BlkVec		created = {0};
 		int			nfreed = 0;

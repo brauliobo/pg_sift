@@ -45,7 +45,7 @@ sift_mf_anchor_evict(void)
 	hash_search(anchors, &m->key, HASH_REMOVE, NULL);
 	if (dlist_is_empty(&anchor_lru))
 	{
-		hash_destroy(anchors);
+		sift_cache_destroy_hash(anchors);
 		anchors = NULL;
 	}
 	return true;

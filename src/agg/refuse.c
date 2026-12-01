@@ -180,6 +180,7 @@ arm_of(const char *name)
 	foreach_ptr(ArmPrice, x, arms)
 		if (strcmp(x->name, name) == 0)
 			return x;
+	sift_xact_touch();
 	old = MemoryContextSwitchTo(arms_cx);
 	a = palloc(sizeof(ArmPrice));
 	*a = (ArmPrice) {name, get_float8_infinity(), -1, false, AGG_REFUSE_NONE, NULL, 0, NULL, false, false};

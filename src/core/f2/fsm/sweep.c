@@ -594,7 +594,7 @@ swept_evict(void)
 {
 	if (swept_clean == NULL)
 		return false;
-	MemoryContextDelete(swept_context);
+	sift_cache_delete_context(swept_context);
 	swept_clean = NULL;
 	return true;
 }

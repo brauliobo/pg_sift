@@ -538,6 +538,7 @@ stage_for(Relation index)
 {
 	WbufStage  *s = NULL;
 
+	sift_xact_touch();
 	for (int i = 0; i < nstages && s == NULL; i++)
 		if (stages[i]->relid == RelationGetRelid(index))
 			s = stages[i];

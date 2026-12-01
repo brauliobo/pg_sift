@@ -94,7 +94,7 @@ log_drop(ForeignLog *l)
 	if (flog == l)
 		flog = NULL;
 	if (l->cx != NULL)
-		MemoryContextDelete(l->cx);
+		sift_cache_delete_context(l->cx);
 	dlist_delete(&l->lru);
 	hash_search(logs, &l->key, HASH_REMOVE, NULL);
 }

@@ -341,7 +341,7 @@ memo_evict(void)
 {
 	if (chain_memos == NULL)
 		return false;
-	MemoryContextDelete(chain_memo_context);
+	sift_cache_delete_context(chain_memo_context);
 	chain_memos = NULL;
 	return true;
 }

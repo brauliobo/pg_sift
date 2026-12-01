@@ -5,6 +5,7 @@
 
 #include "col/dsmreg.h"
 #include "core/part_lock.h"
+#include "core/hash.h"
 
 #define TABLE_NAME		"sift_part_lock"
 #define TRANCHE_NAME	"sift_part_lock"
@@ -49,12 +50,10 @@ sift_part_stripes(void)
 static uint64
 part_shard_hash(const RelFileLocator *locator, uint64 part_id, uint32 shard)
 {
-	uint64		h = ((uint64) locator->relNumber << 32) ^ (part_id * UINT64CONST(0x9e3779b97f4a7c15)) ^ shard;
+	uint64 h = ((uint64) locator->dbOid << 32) | locator->spcOid;
 
-	h ^= h >> 33;
-	h *= UINT64CONST(0xff51afd7ed558ccd);
-	h ^= h >> 33;
-	return h;
+	h = sift_fold64(h, ((uint64) locator->relNumber << 32) | shard);
+	return sift_fmix64(sift_fold64(h, part_id));
 }
 
 uint32

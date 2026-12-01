@@ -175,6 +175,16 @@ sift_maint_reap(SiftMaintShmem *m, const SiftMaintHost *host)
 }
 
 void
+sift_maint_reap_due(SiftMaintShmem *m, const SiftMaintHost *host, TimestampTz now)
+{
+	uint64 last = pg_atomic_read_u64(&m->last_reap_us);
+
+	if ((last == 0 || now - (TimestampTz) last >= SIFT_MAINT_YIELD_CHECK_US) &&
+		pg_atomic_compare_exchange_u64(&m->last_reap_us, &last, (uint64) now))
+		(void) sift_maint_reap(m, host);
+}
+
+void
 sift_maint_heat_note(SiftMaintShmem *m, Oid rel)
 {
 	SIFT_SHM_BACKEND_LOCAL uint32 reads;

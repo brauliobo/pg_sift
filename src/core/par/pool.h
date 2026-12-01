@@ -20,7 +20,6 @@ typedef void (*SiftParJobFn) (int worker, void *ctx);
 /* Makes every fn of the job return, at its next unit of work: the backend calls it, and waits for the job, when it exits in the middle of one */
 typedef void (*SiftParStopFn) (void *ctx);
 /* Runs on a helper thread when it ends, for what the thread holds that only it can free (the decompression contexts of its thread) */
-typedef void (*SiftParThreadFini) (void);
 
 /* Whether this process may have pool threads: a backend, not a parallel worker (a thread of the pool and a fork of the postmaster never meet) */
 extern bool sift_par_pool_usable(void);
@@ -30,10 +29,8 @@ extern bool sift_par_pool_usable(void);
  */
 extern int	sift_par_pool_threads(void);
 
-extern void sift_par_pool_on_thread_exit(SiftParThreadFini fn);
-
 /*
- * Wakes up to nthreads - 1 helpers (made now, once) to run fn(worker, ctx): as many as max_parallel_workers leaves to the server and the system lets the process make, maybe none (the job is then
+ * Wakes up to nthreads - 1 helpers (created as needed) to run fn(worker, ctx): as many as max_parallel_workers leaves to the server and the system lets the process make, maybe none (the job is then
  * the backend's alone); a job is started only when the one before it was waited for
  */
 extern void sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx);

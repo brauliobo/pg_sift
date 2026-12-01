@@ -15,7 +15,9 @@
 #include "storage/buffile.h"
 
 #include "bm25/analyze/analyze.h"
+#include "core/cachebudget.h"
 #include "core/damage.h"
+#include "core/dispatch.h"
 #include "core/sift.h"
 #include "pgshim.h"
 
@@ -27,6 +29,23 @@ __attribute__((weak)) volatile sig_atomic_t InterruptPending = false;
 __attribute__((weak)) void
 ProcessInterrupts(void)
 {
+}
+
+void
+sift_xact_touch(void)
+{
+}
+
+void
+sift_cache_delete_context(MemoryContext cx)
+{
+	MemoryContextDelete(cx);
+}
+
+void
+sift_cache_free(void *ptr)
+{
+	pfree(ptr);
 }
 
 typedef struct Chunk

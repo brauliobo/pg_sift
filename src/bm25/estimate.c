@@ -63,7 +63,7 @@ memo_evict_one(void)
 	if (m == NULL)
 		return false;
 	dlist_delete(&m->lru);
-	MemoryContextDelete(m->cx);
+	sift_cache_delete_context(m->cx);
 	return true;
 }
 

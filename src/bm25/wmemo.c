@@ -84,7 +84,7 @@ memo_drop(MemoEnt *e)
 {
 	memo_unlink(e);
 	hash_search(memo_tab, &e->hash, HASH_REMOVE, NULL);
-	pfree(e);
+	sift_cache_free(e);
 }
 
 static bool

@@ -291,6 +291,7 @@ sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id)
 
 	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || RecoveryInProgress() || IsParallelWorker() || !sift_maint_here_available())
 		return false;
+	sift_xact_touch();
 	if (!registered)
 	{
 		sift_xact_callback(ask_queue, NULL);

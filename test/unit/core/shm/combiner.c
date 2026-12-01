@@ -20,6 +20,7 @@
 #include "test/common/bench.h"
 
 #include "core/shm/combiner.c"
+#include "core/manifest_combiner.h"
 
 enum { T0 = 1, F = 2, HOLD_MS = 300 };
 
@@ -518,6 +519,29 @@ test_fresh_backend_exits(void)
 		SIFT_CHECKF(slot_free(i), "slot %d of the pool changed at the exit of a backend that never led", i);
 }
 
+static void
+test_manifest_queue_routing(void)
+{
+	bool seen[SIFT_MC_QUEUES] = {false};
+	int queues = 0;
+
+	for (Oid tenant_id = 1; tenant_id <= 128; tenant_id++)
+	{
+		RelFileLocator locator = {.dbOid = tenant_id,.spcOid = 1,.relNumber = 1};
+
+		for (Oid set_id = 1; set_id <= 2; set_id++)
+		{
+			uint32 queue;
+
+			locator.spcOid = set_id;
+			queue = sift_mc_queue_index(&locator);
+			queues += !seen[queue];
+			seen[queue] = true;
+		}
+	}
+	SIFT_CHECK(queues >= 160);
+}
+
 int
 main(void)
 {
@@ -531,6 +555,7 @@ main(void)
 	test_leftover_groups();
 	test_two_groups_stress();
 	test_pool_lines();
+	test_manifest_queue_routing();
 	test_parked_leader_exits();
 	test_exit_wakes_handoff();
 	test_fresh_backend_exits();

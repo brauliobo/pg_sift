@@ -73,7 +73,7 @@ static void
 ent_drop(DimEnt *e)
 {
 	entries = list_delete_ptr(entries, e);
-	MemoryContextDelete(e->cx);
+	sift_cache_delete_context(e->cx);
 }
 
 typedef bool (*EntMatch) (const DimEnt *e, const void *arg);

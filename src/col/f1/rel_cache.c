@@ -68,7 +68,7 @@ leaf_entry_free(LeafEntry *e)
 {
 	Oid			key = e->index;
 
-	MemoryContextDelete(e->cx);
+	sift_cache_delete_context(e->cx);
 	dlist_delete(&e->lru);
 	hash_search(leaf_cache, &key, HASH_REMOVE, NULL);
 }

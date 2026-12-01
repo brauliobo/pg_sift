@@ -24,6 +24,8 @@
 
 #include "postgres.h"
 
+#include "utils/backend_status.h"
+
 #include "datatype/timestamp.h"
 #include "storage/bufmgr.h"
 #include "utils/timestamp.h"
@@ -111,9 +113,15 @@ extern void sift_wt_pace_worker(struct SiftWriteTarget *wt);
 /* The client backends that run a statement, in the database db or in all of them (InvalidOid) */
 extern int	sift_pacer_running_backends(Oid db);
 
-/* The backends visit counts, called with the status of each: the copy of the status of every backend it reads is freed before it returns, so that a worker step keeps none of it */
-struct PgBackendStatus;
-typedef bool (*SiftBackendVisit) (const struct PgBackendStatus *s, void *arg);
+typedef struct SiftBackendActivity
+{
+	BackendType type;
+	BackendState state;
+	Oid db;
+	int pid;
+} SiftBackendActivity;
+
+typedef bool (*SiftBackendVisit) (const SiftBackendActivity *s, void *arg);
 extern int	sift_backends_visit(SiftBackendVisit visit, void *arg);
 
 /* What a maintenance worker last saw (sift_internal.maint_pacer): the running backends it counted, the mode it decided and the delay of a P1 step under it; FULL, 0 and 0 before the first look */

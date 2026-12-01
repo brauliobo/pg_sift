@@ -514,7 +514,7 @@ test_pinned_reader_error(void)
 	uint32		before = pg_atomic_read_u32(&snap->refcount);
 	bool		raised;
 
-	MyProcNumber = SIFT_SHM_EPOCH_SLOTS + 1;
+	MyProcNumber = MaxBackends;
 	raised = raises(run_throwing, &m);
 	MyProcNumber = 0;
 	SIFT_CHECK(raised);

@@ -50,7 +50,7 @@ StaticAssertDecl(sizeof(SiftL0GcSlotHdr) <= PG_CACHE_LINE_SIZE, "SiftL0GcSlot he
 StaticAssertDecl(sizeof(SiftL0GcSlot) == 4096, "SiftL0GcSlot must be exactly 4 KB");
 StaticAssertDecl(offsetof(SiftL0GcSlot, payload) == PG_CACHE_LINE_SIZE, "the payload starts on the second cache line");
 StaticAssertDecl(SIFT_L0_GC_MAX_BYTES + 0 <= 4096 - PG_CACHE_LINE_SIZE, "a request must fit the payload");
-StaticAssertDecl(SIFT_L0_GC_MAX_BATCH <= SIFT_L0_GC_SLOTS, "a batch cannot exceed the pool");
+StaticAssertDecl(SIFT_L0_GC_MAX_BATCH <= SIFT_COMB_BATCH_MAX, "a batch cannot exceed the pool");
 
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0GroupCommit
 {

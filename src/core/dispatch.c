@@ -18,6 +18,10 @@
 #include "core/compat.h"
 #include "core/dispatch.h"
 
+#ifdef SIFT_TESTING
+#include "fmgr.h"
+#endif
+
 typedef struct Hooks
 {
 	planner_hook_type planner;
@@ -49,6 +53,27 @@ typedef struct Listener
 #define SIFT_XACT_LISTENERS	64
 static Listener listeners[SIFT_XACT_LISTENERS];
 static int	nlisteners;
+static uint64 xact_mask;
+static uint64 subxact_mask;
+static uint64 dirty_xact_mask;
+
+#ifdef SIFT_TESTING
+static uint64 dispatches;
+
+PG_FUNCTION_INFO_V1(sift_test_xact_dispatches);
+
+Datum
+sift_test_xact_dispatches(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT64(dispatches);
+}
+#endif
+
+void
+sift_xact_touch(void)
+{
+	dirty_xact_mask |= xact_mask | subxact_mask;
+}
 
 static PlannedStmt *
 entry_planner(SIFT_PLANNER_PARAMS)
@@ -142,20 +167,35 @@ entry_finish(QueryDesc *qd)
 static void
 xact_entry(XactEvent event, void *arg)
 {
-	if (sift_catalog_absent())
+	uint64 pending = dirty_xact_mask & xact_mask;
+	bool ending;
+
+	if (pending == 0)
 		return;
-	for (int i = nlisteners - 1; i >= 0; i--)
-		if (listeners[i].xact)
-			listeners[i].xact(event, listeners[i].arg);
+	ending = event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT || event == XACT_EVENT_PREPARE ||
+		event == XACT_EVENT_PARALLEL_COMMIT || event == XACT_EVENT_PARALLEL_ABORT;
+	if (!sift_catalog_absent())
+	{
+#ifdef SIFT_TESTING
+		dispatches++;
+#endif
+		for (int i = nlisteners - 1; i >= 0; i--)
+			if ((pending & (UINT64CONST(1) << i)) != 0)
+				listeners[i].xact(event, listeners[i].arg);
+	}
+	if (ending)
+		dirty_xact_mask = 0;
 }
 
 static void
 subxact_entry(SubXactEvent event, SubTransactionId sub, SubTransactionId parent, void *arg)
 {
-	if (sift_catalog_absent())
+	uint64 pending = dirty_xact_mask & subxact_mask;
+
+	if (pending == 0 || sift_catalog_absent())
 		return;
 	for (int i = nlisteners - 1; i >= 0; i--)
-		if (listeners[i].sub)
+		if ((pending & (UINT64CONST(1) << i)) != 0)
 			listeners[i].sub(event, sub, parent, listeners[i].arg);
 }
 
@@ -163,6 +203,12 @@ static void
 listen(Listener l)
 {
 	SIFT_INVARIANT(nlisteners < SIFT_XACT_LISTENERS, "more callbacks of the ends of transactions than the %d sites of the library", SIFT_XACT_LISTENERS);
+	if (l.xact != NULL)
+		xact_mask |= UINT64CONST(1) << nlisteners;
+	else
+		subxact_mask |= UINT64CONST(1) << nlisteners;
+	if (IsTransactionState())
+		dirty_xact_mask |= UINT64CONST(1) << nlisteners;
 	listeners[nlisteners++] = l;
 }
 

@@ -255,7 +255,7 @@ tid_index_free(TidIndex *ix)
 	RelFileLocator locator = ix->locator;
 
 	dlist_delete(&ix->lru_node);
-	MemoryContextDelete(ix->cx);
+	sift_cache_delete_context(ix->cx);
 	hash_search(tids.by_locator, &locator, HASH_REMOVE, NULL);
 }
 

@@ -366,6 +366,7 @@ hold(Oid index, uint32 kind, int64 key)
 	SubTransactionId subid = GetCurrentSubTransactionId();
 	Held	   *last = held.n > 0 ? &held.recs[held.n - 1] : NULL;
 
+	sift_xact_touch();
 	if (!held.hooked)
 	{
 		sift_xact_callback(journal_xact, NULL);

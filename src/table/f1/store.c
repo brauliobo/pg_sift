@@ -100,7 +100,7 @@ cache_evict_one(void)
 
 	if (e == NULL)
 		return false;
-	MemoryContextDelete(e->st->cxt);
+	sift_cache_delete_context(e->st->cxt);
 	hash_search(cache_tab, &e->relid, HASH_REMOVE, NULL);
 	return true;
 }

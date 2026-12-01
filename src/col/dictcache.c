@@ -101,7 +101,7 @@ dict_drop(DictEnt *e)
 	dlist_delete(&e->rnode);
 	if (dlist_is_empty(&r->ents))
 		hash_search(by_rel, &r->rel, HASH_REMOVE, NULL);
-	MemoryContextDelete(e->cx);
+	sift_cache_delete_context(e->cx);
 	hash_search(cache, &e->key, HASH_REMOVE, NULL);
 }
 
@@ -319,12 +319,12 @@ dict_evict_all(void)
 			dict_drop(e);
 	}
 	if (asks != NULL)
-		hash_destroy(asks);
+		sift_cache_destroy_hash(asks);
 	asks = NULL;
 	if (cache == NULL || hash_get_num_entries(cache) > 0)
 		return;
-	hash_destroy(cache);
-	hash_destroy(by_rel);
+	sift_cache_destroy_hash(cache);
+	sift_cache_destroy_hash(by_rel);
 	cache = by_rel = NULL;
 }
 

@@ -22,6 +22,7 @@
 #include "core/memtrack.h"
 #include "core/part_lock.h"
 #include "table/f2/lock/2pc.h"
+#include "core/dispatch.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/lock/int.h"
 
@@ -51,7 +52,6 @@ shm_init(SIFT_DSM_INIT_ARGS)
 	{
 		LWLockInitialize(&s->esc[i].lock, escs);
 		pg_atomic_init_u32(&s->esc[i].coarse_active, 0);
-		pg_atomic_init_u32(&s->esc[i].fast_active, 0);
 	}
 	pg_atomic_init_u32(&s->prepared_epoch, 0);
 	sift_fast_intent_init(s);
@@ -747,6 +747,7 @@ sift_esc_before_row_lock(Relation rel, uint64 part_id, LockTupleMode mode, LockW
 	SiftLocalLock *pl = lock_of(rel, part_id);
 	TM_Result	r;
 
+	sift_xact_touch();
 	*covered = rl->esc_mode >= (int) mode || pl->esc_mode >= (int) mode;
 	*reread = false;
 	if (*covered)

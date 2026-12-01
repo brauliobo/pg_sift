@@ -469,21 +469,23 @@ write_interior(Relation rel, Tree *t, const SiftPartDirKey *r, int n, uint64 ver
 		sift_mf_blk_add(dead, t->top.blk);
 }
 
-/* The interior pages when the commit changed one leaf of the page nodes[0] and no other: that page and the one above it are written again, with the reference to the new leaf in place of the old */
 static void
-write_path(Relation rel, Tree *t, const SiftPartDirKey *leaf, int at, uint64 version, BlkVec *created, BlockNumber *root, int *level, BlkVec *dead)
+write_sparse(Relation rel, Tree *t, const SiftPartDirKey *leaves, uint64 version, BlkVec *created, BlockNumber *root, int *level, BlkVec *dead)
 {
-	const OldNode *node = &t->nodes[0];
-	SiftPartDirKey keys[SIFT_PARTDIR_INT_CAP];
 	SiftPartDirKey upper[SIFT_PARTDIR_INT_CAP];
-	BlockNumber blk;
+	int first = 0;
 
-	memcpy(keys, node->keys, node->n * sizeof(SiftPartDirKey));
-	keys[at] = *leaf;
-	blk = write_node(rel, keys, node->n, 1, version, created);
-	sift_mf_blk_add(dead, node->blk);
 	memcpy(upper, t->top.keys, t->top.n * sizeof(SiftPartDirKey));
-	upper[t->top_pos] = node_ref(blk, keys, node->n);
+	for (int i = 0; i < t->nnodes; i++)
+	{
+		const OldNode *node = &t->nodes[i];
+		const SiftPartDirKey *keys = leaves + first;
+		BlockNumber blk = write_node(rel, keys, node->n, 1, version, created);
+
+		upper[node->top_pos] = node_ref(blk, keys, node->n);
+		sift_mf_blk_add(dead, node->blk);
+		first += node->n;
+	}
 	*root = write_node(rel, upper, t->top.n, 2, version, created);
 	*level = 2;
 	sift_mf_blk_add(dead, t->top.blk);
@@ -529,7 +531,6 @@ sift_mf_account(Change *ch, const SiftPartitionEntry *before, const SiftPartitio
 	ch->d_bytes += (int64) after->total_bytes - (int64) before->total_bytes;
 }
 
-/* P2: the one record that makes the change the manifest; false when another commit moved the version since the tree was read */
 bool
 sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *version)
 {
@@ -555,17 +556,23 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 		memcpy(refs, t->leaves, t->nleaves * sizeof(SiftPartDirKey));
 		for (int i = 0; i < ch->span; i++)
 			write_leaves(rel, ch->ents + ch->offsets[i], ch->offsets[i + 1] - ch->offsets[i], new_version, created, &refs[ch->leaves[i]]);
-		write_interior(rel, t, refs, t->nleaves, new_version, created, &root, &level, &dead);
+		if (t->sparse)
+			write_sparse(rel, t, refs, new_version, created, &root, &level, &dead);
+		else
+			write_interior(rel, t, refs, t->nleaves, new_version, created, &root, &level, &dead);
 	}
 	else
 	{
 		SiftPartDirKey *out = palloc(Max(leaves_for(ch->nents), 1) * sizeof(SiftPartDirKey));
 		int			nout = write_leaves(rel, ch->ents, ch->nents, new_version, created, out);
 
-		if (t->partial)
+		if (t->sparse)
 		{
 			SIFT_INVARIANT(nout == ch->span && ch->span == 1, "a change that read one path of the partition directory changed the number of its leaves");
-			write_path(rel, t, out, ch->first, new_version, created, &root, &level, &dead);
+			SiftPartDirKey *refs = palloc(t->nleaves * sizeof(SiftPartDirKey));
+			memcpy(refs, t->leaves, t->nleaves * sizeof(SiftPartDirKey));
+			refs[ch->first] = out[0];
+			write_sparse(rel, t, refs, new_version, created, &root, &level, &dead);
 		}
 		else
 		{
@@ -619,7 +626,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	m->partdir_root_blk = root;
 	m->partdir_level = level;
 	m->npartitions += ch->d_partitions;
-	sift_col_meta_set_inline(p0, ch->ents, !t->partial && ch->first == 0 && ch->span == t->nleaves && ch->nents <= SIFT_META_INLINE_MAX_PARTS ? ch->nents : -1);
+	sift_col_meta_set_inline(p0, ch->ents, !t->sparse && ch->first == 0 && ch->span == t->nleaves && ch->nents <= SIFT_META_INLINE_MAX_PARTS ? ch->nents : -1);
 	m->total_rows += ch->d_rows;
 	m->total_dead += ch->d_dead;
 	m->total_bytes += ch->d_bytes;

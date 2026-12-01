@@ -60,10 +60,15 @@ nprocs(void)
 	return MaxBackends + NUM_AUXILIARY_PROCS;
 }
 
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftFastBitmap
+{
+	pg_atomic_uint64 bits;
+} SiftFastBitmap;
+
 static int
 active_words(void)
 {
-	return (nprocs() + 63) / 64;
+	return (nprocs() + 64 * SIFT_FAST_SHARDS - 1) / (64 * SIFT_FAST_SHARDS) * SIFT_FAST_SHARDS;
 }
 
 static SiftFastProc *
@@ -72,16 +77,16 @@ procs_of(SiftRowLockShmLayout *s)
 	return (SiftFastProc *) (s + 1);
 }
 
-static pg_atomic_uint64 *
+static SiftFastBitmap *
 active_of(SiftRowLockShmLayout *s)
 {
-	return (pg_atomic_uint64 *) (procs_of(s) + nprocs());
+	return (SiftFastBitmap *) (procs_of(s) + nprocs());
 }
 
 Size
 sift_fast_intent_bytes(void)
 {
-	return (Size) nprocs() * sizeof(SiftFastProc) + (Size) active_words() * sizeof(pg_atomic_uint64);
+	return (Size) nprocs() * sizeof(SiftFastProc) + (Size) active_words() * sizeof(SiftFastBitmap);
 }
 
 /* The page lock a partition is held by in the lock manager (SIFT_LOCK_PART_ESC_BLKNO): the partitions that share one are one key here, so that a coarse lock of one meets the intention of the other */
@@ -100,7 +105,7 @@ stripe_of(const RelFileLocator *loc, uint64 part_id)
 static pg_atomic_uint32 *
 fast_active(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id)
 {
-	return &s->esc[stripe_of(loc, part_id)].fast_active;
+	return &s->fast[MyProcNumber % SIFT_FAST_SHARDS].active[stripe_of(loc, part_id)];
 }
 
 static bool
@@ -118,9 +123,11 @@ slot_write(SiftRowLockShmLayout *s, SiftFastProc *p, int j, uint32 mode)
 {
 	SiftFastIntent *i = &p->slot[j];
 	pg_atomic_uint64 *used = &p->used[j / 64];
-	pg_atomic_uint64 *active = &active_of(s)[MyProcNumber / 64];
+	int shard = MyProcNumber % SIFT_FAST_SHARDS;
+	int batch = MyProcNumber / (64 * SIFT_FAST_SHARDS);
+	pg_atomic_uint64 *active = &active_of(s)[batch * SIFT_FAST_SHARDS + shard].bits;
 	uint64		bit = UINT64CONST(1) << (j % 64);
-	uint64		proc_bit = UINT64CONST(1) << (MyProcNumber % 64);
+	uint64		proc_bit = UINT64CONST(1) << (MyProcNumber / SIFT_FAST_SHARDS % 64);
 	uint32		before = pg_atomic_read_u32(&i->mode);
 
 	if (before == 0 && mode != 0)
@@ -162,8 +169,11 @@ free_slot(SiftFastProc *p)
 void
 sift_fast_intent_init(SiftRowLockShmLayout *s)
 {
+	for (int shard = 0; shard < SIFT_FAST_SHARDS; shard++)
+		for (int stripe = 0; stripe < SIFT_ESC_STRIPES; stripe++)
+			pg_atomic_init_u32(&s->fast[shard].active[stripe], 0);
 	for (int w = 0; w < active_words(); w++)
-		pg_atomic_init_u64(&active_of(s)[w], 0);
+		pg_atomic_init_u64(&active_of(s)[w].bits, 0);
 	for (int pn = 0; pn < nprocs(); pn++)
 	{
 		for (int w = 0; w < FAST_WORDS; w++)
@@ -255,19 +265,30 @@ TransactionId
 sift_fast_intent_conflict(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id, SiftEscModes want)
 {
 	SiftFastProc *procs = procs_of(s);
-	pg_atomic_uint64 *active = active_of(s);
+	SiftFastBitmap *active = active_of(s);
+	uint32 stripe = stripe_of(loc, part_id);
+	uint32 any = 0;
 
-	if (pg_atomic_read_membarrier_u32(fast_active(s, loc, part_id)) == 0)
+	pg_memory_barrier();
+	for (int i = 0; i < SIFT_FAST_SHARDS; i++)
+		any |= pg_atomic_read_u32(&s->fast[i].active[stripe]);
+	if (any == 0)
 		return InvalidTransactionId;
+	pg_memory_barrier();
 	for (int w = 0; w < active_words(); w++)
-		for (uint64 used = pg_atomic_read_u64(&active[w]); used != 0; used &= used - 1)
+	{
+		int base = w / SIFT_FAST_SHARDS * 64 * SIFT_FAST_SHARDS + w % SIFT_FAST_SHARDS;
+
+		for (uint64 used = pg_atomic_read_u64(&active[w].bits); used != 0; used &= used - 1)
 		{
-			TransactionId xid = proc_conflict(&procs[w * 64 + pg_rightmost_one_pos64(used)], loc, part_id, want);
+			int procno = base + pg_rightmost_one_pos64(used) * SIFT_FAST_SHARDS;
+			TransactionId xid = proc_conflict(&procs[procno], loc, part_id, want);
 
 			CHECK_FOR_INTERRUPTS();
 			if (TransactionIdIsValid(xid))
 				return xid;
 		}
+	}
 	return InvalidTransactionId;
 }
 

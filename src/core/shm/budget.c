@@ -52,6 +52,7 @@ typedef struct SiftShmLedger
 StaticAssertDecl(sizeof(SiftShmLedger) == (SIFT_SHM_NPOOL + 1) * PG_CACHE_LINE_SIZE, "the ledger is one cache line per pool and one for the limit");
 
 static SiftShmLedger *ledger;
+static bool ledger_tried;
 static int64 local_credit[SIFT_SHM_NPOOL];
 static bool exit_registered;
 
@@ -101,11 +102,12 @@ ledger_init(SIFT_DSM_INIT_ARGS)
 static SiftShmLedger *
 ledger_get(void)
 {
-	if (ledger == NULL)
+	if (!ledger_tried)
 	{
 		/* MEM[MEM-SHM-02]: DSM ledger sift_shm_ledger (fixed; a line a pool and one for the limit) */
 		void	   *raw = sift_dsm_try(LEDGER_NAME, sizeof(SiftShmLedger) + PG_CACHE_LINE_SIZE, ledger_init);
 
+		ledger_tried = true;
 		if (raw != NULL)
 			ledger = ledger_base(raw);
 	}

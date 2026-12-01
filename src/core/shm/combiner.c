@@ -84,17 +84,23 @@ push(SiftCombQueue *q, SiftCombHdr *slot, uint32 idx)
 static void
 detach(const SiftCombArena *a, SiftCombQueue *q, CombLead *ld)
 {
-	uint32		lifo[SIFT_COMB_MAX_SLOTS];
-	uint32		n = 0;
+	uint32 n = 0;
 
+	Assert(ld->n == 0);
 	if (pg_atomic_read_u32(&q->wait_head) == SIFT_COMB_NONE)
 		return;
 	for (uint32 i = pg_atomic_exchange_u32(&q->wait_head, SIFT_COMB_NONE); i != SIFT_COMB_NONE; i = slot_at(a, i)->next)
-		lifo[n++] = i;
-	while (n > 0)
 	{
-		ld->idx[ld->n] = lifo[--n];
-		ld->fin[ld->n++] = SIFT_COMB_RETRY;
+		ld->idx[n] = i;
+		ld->fin[n++] = SIFT_COMB_RETRY;
+	}
+	ld->n = n;
+	for (uint32 i = 0; i < n / 2; i++)
+	{
+		uint32 first = ld->idx[i];
+
+		ld->idx[i] = ld->idx[n - 1 - i];
+		ld->idx[n - 1 - i] = first;
 	}
 }
 
@@ -195,8 +201,8 @@ static void
 leader_round(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, void *ctx, SiftCombHdr *key, bool key_local)
 {
 	CombLead   *ld = &lead_state;
-	SiftCombHdr *batch[SIFT_COMB_MAX_SLOTS + 1] = {key};
-	uint32		sel[SIFT_COMB_MAX_SLOTS + 1];
+	SiftCombHdr *batch[SIFT_COMB_BATCH_MAX] = {key};
+	uint32		sel[SIFT_COMB_BATCH_MAX];
 	uint32		nb;
 
 	gather(q, ops);
@@ -257,7 +263,7 @@ run_leader(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, voi
 	CombLead   *ld = &lead_state;
 	bool		key_local = key_idx == SIFT_COMB_NONE;
 
-	Assert(ops->max_batch >= 1 && ops->max_batch <= SIFT_COMB_MAX_SLOTS);
+	Assert(ops->max_batch >= 1 && ops->max_batch <= SIFT_COMB_BATCH_MAX);
 	ld->n = 0;
 	ld->handoff = -1;
 	ld->arena = *a;

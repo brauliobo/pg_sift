@@ -69,7 +69,7 @@ static void
 deadkeys_drop(DeadSeg *s)
 {
 	deadkeys_unlink(s);
-	MemoryContextDelete(s->cx);
+	sift_cache_delete_context(s->cx);
 	hash_search(segments, &s->key, HASH_REMOVE, NULL);
 }
 

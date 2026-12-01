@@ -64,7 +64,7 @@ ent_drop(CacheEnt *e)
 {
 	cache_bytes -= e->key.size;
 	dlist_delete(&e->node);
-	pfree(e->obj);
+	sift_cache_free(e->obj);
 	hash_search(cache, &e->key, HASH_REMOVE, NULL);
 }
 

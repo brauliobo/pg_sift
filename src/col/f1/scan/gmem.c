@@ -157,7 +157,7 @@ gkept_drop(GOrdKept *k)
 	k->kept = false;
 	GKEPT_STAT(3);
 	if (k->refs == 0)
-		MemoryContextDelete(k->cx);
+		sift_cache_delete_context(k->cx);
 }
 
 static GOrdKept *

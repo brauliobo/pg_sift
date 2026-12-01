@@ -34,11 +34,11 @@ sift_quarantine_names(void)
 
 	if (q == NULL || pg_atomic_read_u32(&q->active_count) == 0 || !IsTransactionState())
 		return NULL;
-	SpinLockAcquire(&q->mutex);
-	for (int i = 0; i < sift_quar_entries(); i++)
+	LWLockAcquire(&q->lock, LW_SHARED);
+	for (int i = 0; i < Min(q->nused, sift_quar_entries()); i++)
 		if (q->entry[i].used && q->entry[i].confirmed && q->entry[i].file.db == MyDatabaseId)
 			ids[n++] = q->entry[i].indexoid;
-	SpinLockRelease(&q->mutex);
+	LWLockRelease(&q->lock);
 	initStringInfo(&names);
 	for (int i = 0; i < n; i++)
 	{
@@ -64,11 +64,11 @@ sift_quarantine_rows(PG_FUNCTION_ARGS)
 	sift_quar_publish(sift_quar_table());
 	if ((q = sift_quar_table()) != NULL)
 	{
-		SpinLockAcquire(&q->mutex);
-		for (int i = 0; i < sift_quar_entries(); i++)
+		LWLockAcquire(&q->lock, LW_SHARED);
+		for (int i = 0; i < Min(q->nused, sift_quar_entries()); i++)
 			if (q->entry[i].used && q->entry[i].file.db == MyDatabaseId)
 				copy[n++] = q->entry[i];
-		SpinLockRelease(&q->mutex);
+		LWLockRelease(&q->lock);
 	}
 	else
 		for (int i = 0; i < QUAR_LOCAL; i++)
