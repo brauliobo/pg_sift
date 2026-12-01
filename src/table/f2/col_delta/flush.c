@@ -274,7 +274,7 @@ fallback_delete_reinsert(Relation rel, SiftF2Store *store, const SiftColDeltaSta
 		vslot->tts_tid = new_ip;
 		vslot->tts_tableOid = RelationGetRelid(rel);
 		if (rri->ri_NumIndices > 0)
-			list_free(ExecInsertIndexTuples(rri, vslot, estate, false, false, NULL, NIL, false));
+			list_free(sift_exec_insert_index_tuples(rri, vslot, estate, false, false, NULL, NIL, false));
 		MemoryContextSwitchTo(old);
 		fallback_set_tid(&remapped, &nremapped, &capremapped, orig_tid, new_tid);
 		ExecClearTuple(f2slot);
