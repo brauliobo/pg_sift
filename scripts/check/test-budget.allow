@@ -110,7 +110,6 @@ sql	agg/wide/numeric_cost.sql	1	predates the budget of test/README.md
 sql	agg/wide/sum_dict.sql	2	predates the budget of test/README.md
 sql	agg/wide/sum_records.sql	1	predates the budget of test/README.md
 sql	agg/wildcard_key_cost.sql	1	predates the budget of test/README.md
-sql	agg/zone/cost.sql	1	predates the budget of test/README.md
 sql	agg/zone/or.sql	1	predates the budget of test/README.md
 sql	agg/zone/sets.sql	1	predates the budget of test/README.md
 sql	bm25/and_many_terms.sql	1	predates the budget of test/README.md

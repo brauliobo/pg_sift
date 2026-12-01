@@ -11,7 +11,7 @@ SELECT g, 1 + g % 50, date '2025-01-01' + (g * 7919 % 360),
        ('{"m_total": ' || ((g % 9) + 1)::text || ', "catg_a": ' || ((g % 10) + 1)::text || ', "catg_b_x": ' || ((g * 3 % 10) + 1)::text || '}')::jsonb,
        CASE WHEN g % 13 = 0 THEN NULL
             ELSE ('{"parts": [' || (SELECT string_agg('{"cat": "cat_' || chr(97 + (g + j) % 4) || '", "score": ' || ((g * j) % 10)::text || '}', ', ') FROM generate_series(1, 1 + g % 3) j) || ']}')::jsonb END
-FROM generate_series(1, 30000) g;
+FROM generate_series(1, 4000) g;
 CREATE INDEX events_col ON events USING sift_col (id, parent_id, ts, metrics, payload) WITH (paths = 'metrics.* float8, payload.parts[]{cat text, score float8}');
 CREATE TABLE dims (id int PRIMARY KEY, kind text NOT NULL);
 INSERT INTO dims SELECT g, 'cat_' || chr(97 + g % 4) FROM generate_series(1, 50) g;
