@@ -292,6 +292,7 @@ typedef struct Fold
 	SiftColDeltaChainOut *out;
 	SiftColDeltaAnchor new_anchor;
 	FullTransactionId stripped;
+	Size		caprelease;
 } Fold;
 
 /* The leaf a patch is of: a sift_col index names it (its attribute is the leaf plus one), a table by the number of its column; -1 for the address of the row */
@@ -417,14 +418,9 @@ fold_open(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *par
 	return f;
 }
 
-static const bool *
-fold_folded_leaves(void *fold)
-{
-	return ((Fold *) fold)->folded_leaf;
-}
+static const bool *fold_folded_leaves(void *fold) { return ((Fold *) fold)->folded_leaf; }
 
-static bool
-fold_folds_part(void *fold, uint64 part_gen)
+static bool fold_folds_part(void *fold, uint64 part_gen)
 {
 	Fold	   *f = fold;
 
@@ -432,12 +428,17 @@ fold_folds_part(void *fold, uint64 part_gen)
 }
 
 static void
-release_wide(Relation rel, const char *ref, uint32 len, SiftExtent **release, int *nrelease)
+release_wide(Fold *f, const char *ref, uint32 len, SiftExtent **release, int *nrelease)
 {
 	SiftExtVec	v = {0};
 
-	sift_tbl_blob_release_ref(rel, ref, len, &v);
-	*release = repalloc(*release, sizeof(SiftExtent) * pg_nextpower2_32(Max(16, *nrelease + v.n + 1)));
+	sift_tbl_blob_release_ref(f->rel, ref, len, &v);
+	if ((Size) *nrelease + v.n > f->caprelease)
+	{
+		f->caprelease = pg_nextpower2_size_t(Max((Size) 16, (Size) *nrelease + v.n + 1));
+		/* check-memory: allow released blob extents of a partition fold */
+		*release = *release != NULL ? repalloc_huge(*release, sizeof(SiftExtent) * f->caprelease) : MemoryContextAllocHuge(CurrentMemoryContext, sizeof(SiftExtent) * f->caprelease);
+	}
 	memcpy(*release + *nrelease, v.ext, sizeof(SiftExtent) * v.n);
 	*nrelease += v.n;
 	pfree(v.ext);
@@ -495,7 +496,7 @@ fold_apply(void *fold, uint64 part_gen, uint32 granule_id, uint32 row0, SiftRowB
 		if (pt.attnum == SIFT_CD_ATT_TID_REMAP)
 			sift_rowbuf_set_tid(rows, pt.row_ordinal, (uint64) pt.val.i);
 		else if (leaf >= 0 && sift_col_delta_fold_apply(rows, leaf, patch_as_now(f, part_gen, rows, leaf, &pt), &old, &oldlen))
-			release_wide(f->rel, old, oldlen, release, nrelease);
+			release_wide(f, old, oldlen, release, nrelease);
 	}
 }
 
@@ -831,7 +832,8 @@ fold_commit(void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *par
 	edit->new_col_delta = f->new_anchor;
 	SIFT_CRASH_POINT(f2_col_delta_fold_pre_p2);
 	freed = trail_extents(&t, &nfreed);
-	*release = repalloc(*release, sizeof(SiftExtent) * (*nrelease + nfreed + 1));
+	/* check-memory: allow released col_delta chain extents of a partition fold */
+	*release = repalloc_huge(*release, sizeof(SiftExtent) * ((Size) *nrelease + nfreed + 1));
 	memcpy(*release + *nrelease, freed, sizeof(SiftExtent) * nfreed);
 	*nrelease += nfreed;
 	pfree(freed);

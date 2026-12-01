@@ -400,7 +400,7 @@ typedef struct SiftColDeltaPartMap
 	uint64	   *granule_dirty_bits;
 	SiftColDeltaGranMap *grans;	/* ascending by granule_id */
 	SiftColDeltaPatch *patch_pool;	/* the own patches of every granule, which the maps of the granules point into */
-	uint32		npatches;		/* of patch_pool */
+	uint64		npatches;		/* of patch_pool */
 	char	   *strpool;		/* the bytes of the strings of the patches */
 	MemoryContext cx;			/* of a shared map: the context that holds all of it, under the cache of core/cachebudget.h; NULL for a map one owner frees */
 	uint32		refcnt;			/* of a shared map: its holders */
@@ -420,7 +420,7 @@ extern void sift_col_delta_collector_free(SiftColDeltaCollector *c);
 extern bool sift_col_delta_collect_page(SiftColDeltaCollector *c, const char *page, uint32 from_used, uint32 to_used, uint64 part_gen, uint32 ngranules, uint32 granule, const SiftColDeltaOps *ops, const char **why);
 /* The byte of the page's data where the first record of part_gen from byte from_used on (a batch whole) starts whose writer keep refuses; the page's used bytes when keep takes them all */
 extern uint32 sift_col_delta_page_cut(const char *page, uint32 from_used, uint64 part_gen, bool (*keep) (void *ctx, TransactionId xmin), void *ctx);
-extern int	sift_col_delta_collected(const SiftColDeltaCollector *c);
+extern uint64 sift_col_delta_collected(const SiftColDeltaCollector *c);
 /* The map of the shared map old (NULL: none) with the collected patches over it: their layer lies over old, and takes in the layers of old it is no smaller than and that the merge frees (old_goes: the
  * caller gives up its reference to old once it has the map, and nothing else holds them), or that would pass SIFT_COL_DELTA_MAP_LAYERS */
 extern SiftColDeltaPartMap *sift_col_delta_part_map_merge(SiftColDeltaPartMap *old, bool old_goes, SiftColDeltaCollector *c, uint64 part_gen, uint32 ngranules);
@@ -617,6 +617,7 @@ typedef struct SiftColDeltaStage
 	uint64	   *tids;			/* the address of every row a record was staged for, plus one (open addressing); a released record leaves its row in until the stage is cleared */
 	uint32		tids_cap;
 	uint32		tids_n;
+	bool		flushing;
 } SiftColDeltaStage;
 
 /* The record of the changes of two records of one transaction at one row: the columns of both, the later value of a column where both hold it; 0 when it does not fit a record */

@@ -4,17 +4,22 @@
  */
 #include "postgres.h"
 
+#include "access/htup_details.h"
 #include "access/transam.h"
 #include "access/xact.h"
+#include "executor/executor.h"
 #include "fmgr.h"
 #include "miscadmin.h"
+#include "nodes/execnodes.h"
 #include "storage/lmgr.h"
 #include "storage/predicate.h"
+#include "utils/memutils.h"
 #include "utils/rel.h"
 
 #include "col/f2/meta.h"
 #include "core/crash_point.h"
 #include "core/f2/gate.h"
+#include "core/limits.h"
 #include "core/part_lock.h"
 #include "col/f2/vacuum/run.h"
 #include "core/u64set.h"
@@ -22,6 +27,10 @@
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/col_delta/io.h"
+#include "table/f2/gcache.h"
+#include "table/f2/lock/rowlock.h"
+#include "table/f2/slot.h"
+#include "table/f2/tbl.h"
 
 static void
 gens_of(SiftU64Set *gens, const SiftPartDesc *parts, int nparts)
@@ -90,16 +99,201 @@ relocate_stale(Relation rel, SiftF2Store *store, SiftColDeltaStage *cd, const in
 	return moved;
 }
 
-/* Everything of the batch into the chain of the partition, under its lock; the pages the chain has after */
-static uint32
-append_locked(Relation rel, const SiftPartitionEntry *e, SiftColDeltaBatch *b, FullTransactionId next)
+/* Everything of the batch into the chain of the partition, under its lock; false without writing if appending would exceed the chain page cap */
+static bool
+append_locked(Relation rel, const SiftPartitionEntry *e, SiftColDeltaBatch *b, FullTransactionId next, uint32 *npages)
 {
 	SiftColDeltaAnchor a = sift_manifest_read_col_delta(rel, e);
 	SiftColDeltaDiskChain d = {.rel = rel,.entry = e};
 	SiftColDeltaWriter w = sift_col_delta_disk_writer(&d);
+	uint32		need = sift_col_delta_batch_pages(b);
+	uint32		max_pages = (uint32) sift_limit(col_delta_max_pages, SIFT_COL_DELTA_MAX_PAGES);
 
+	if ((uint32) a.npages + need > max_pages || (uint32) a.npages + need > PG_UINT16_MAX)
+		return false;
 	sift_col_delta_chain_append(&w, &a, b, next);
-	return a.npages;
+	SIFT_INVARIANT(a.npages <= max_pages && a.npages <= PG_UINT16_MAX,
+				   "column delta chain page count %u exceeded limit %u", a.npages, max_pages);
+	*npages = a.npages;
+	return true;
+}
+
+typedef struct FallbackTid
+{
+	uint64		orig;
+	uint64		cur;
+} FallbackTid;
+
+static uint64
+fallback_cur_tid(const FallbackTid *map, int n, uint64 orig, bool *moved)
+{
+	for (int i = 0; i < n; i++)
+		if (map[i].orig == orig)
+		{
+			*moved = true;
+			return map[i].cur;
+		}
+	*moved = false;
+	return orig;
+}
+
+static void
+fallback_set_tid(FallbackTid **map, int *n, int *cap, uint64 orig, uint64 cur)
+{
+	for (int i = 0; i < *n; i++)
+		if ((*map)[i].orig == orig)
+		{
+			(*map)[i].cur = cur;
+			return;
+		}
+	if (*n == *cap)
+	{
+		*cap = Max(16, *cap * 2);
+		*map = *map != NULL ? repalloc(*map, sizeof(FallbackTid) * *cap) : palloc(sizeof(FallbackTid) * *cap);
+	}
+	(*map)[(*n)++] = (FallbackTid) {orig, cur};
+}
+
+static void
+fallback_key(SiftF2Store *store, TupleTableSlot *slot, uint64 tid, uint8 *key)
+{
+	const SiftPartSpec *spec = &store->spec;
+	int			nkeys = Min(sift_spec_int_keys(spec), SIFT_BOUND_COMPS);
+
+	if (nkeys == 0)
+	{
+		sift_row_key(spec, NULL, tid, key);
+		return;
+	}
+	SiftCell   *cells = palloc(Max(store->ncols, 1) * sizeof(SiftCell));
+
+	for (int k = 0; k < nkeys; k++)
+	{
+		int			leaf = spec->sort_cols[k];
+		int			a = store->leaf_attno[leaf];
+
+		cells[leaf].isnull = slot->tts_isnull[a - 1];
+		if (!cells[leaf].isnull)
+			sift_f2_cell_of_datum(store, TupleDescAttr(slot->tts_tupleDescriptor, a - 1),
+								  slot->tts_values[a - 1], CurrentMemoryContext, false, &cells[leaf]);
+	}
+	sift_row_key(spec, cells, tid, key);
+	pfree(cells);
+}
+
+/* Replays staged col_delta records as regular delete+reinsert when the chain reached SIFT_COL_DELTA_MAX_PAGES concurrently */
+static void
+fallback_delete_reinsert(Relation rel, SiftF2Store *store, const SiftColDeltaStage *cd, const int *ord, int lo, int hi)
+{
+	SiftTxnStage *st = sift_stage_get(rel, &store->spec);
+	TupleDesc	desc = RelationGetDescr(rel);
+	TupleTableSlot *f2slot = MakeSingleTupleTableSlot(desc, sift_f2_slot_ops());
+	TupleTableSlot *vslot = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
+	EState	   *estate = CreateExecutorState();
+	ResultRelInfo *rri = makeNode(ResultRelInfo);
+	MemoryContext rowcx = AllocSetContextCreate(CurrentMemoryContext, "sift col_delta fallback row", ALLOCSET_SMALL_SIZES);
+	SiftCell   *cells = palloc(sizeof(SiftCell) * Max(store->ncols, 1));
+	SiftCell  **elem = store->has_groups ? palloc(sizeof(SiftCell *) * store->ncols) : NULL;
+	FallbackTid *remapped = NULL;
+	int			nremapped = 0,
+				capremapped = 0;
+
+	InitResultRelInfo(rri, rel, 1, NULL, 0);
+	ExecOpenIndices(rri, false);
+	for (int k = lo; k < hi; k++)
+	{
+		const SiftStageColDelta *it = &cd->items[ord[k]];
+		SiftColDeltaEntryHdr h;
+		uint64		orig_tid,
+					cur_tid,
+					new_tid;
+		bool		moved = false;
+		SiftF2Loc	loc;
+		MemoryContext old;
+		const uint8 *p,
+				   *end;
+		uint8		old_key[SIFT_BOUND_BYTES],
+					new_key[SIFT_BOUND_BYTES];
+		ItemPointerData new_ip;
+
+		if (it->rec == NULL)
+			continue;
+		CHECK_FOR_INTERRUPTS();
+		memcpy(&h, it->rec, sizeof(h));
+		orig_tid = sift_col_delta_hdr_tid(&h);
+		cur_tid = fallback_cur_tid(remapped, nremapped, orig_tid, &moved);
+		if (moved)
+			sift_stage_flush(rel);
+		if (!sift_f2_locate_published(rel, store, cur_tid, &loc))
+			continue;
+		old = MemoryContextSwitchTo(rowcx);
+		sift_tbl_f2_store_locked_row(rel, store, &loc, f2slot);
+		slot_getallattrs(f2slot);
+		sift_f2_gbuf_unref(loc.gb);
+		ExecClearTuple(vslot);
+		memcpy(vslot->tts_values, f2slot->tts_values, sizeof(Datum) * desc->natts);
+		memcpy(vslot->tts_isnull, f2slot->tts_isnull, sizeof(bool) * desc->natts);
+		ExecStoreVirtualTuple(vslot);
+		fallback_key(store, vslot, cur_tid, old_key);
+		p = it->rec + sizeof(h);
+		end = it->rec + h.rec_bytes;
+		for (int c = 0; c < h.ncols; c++)
+		{
+			SiftColDeltaPatch patch;
+			int			a;
+
+			p = sift_col_delta_decode_col(p, end, &patch);
+			SIFT_INVARIANT(p != NULL, "invalid staged column delta record in fallback");
+			a = patch.attnum;
+			if (a >= 1 && a <= desc->natts)
+			{
+				if ((patch.flags & SIFT_CDCOL_IS_NULL) != 0)
+				{
+					vslot->tts_isnull[a - 1] = true;
+					vslot->tts_values[a - 1] = (Datum) 0;
+				}
+				else
+				{
+					int			leaf = store->att_first[a];
+					uint8		scale = leaf >= 0 ? store->scales[leaf] : 0;
+
+					vslot->tts_isnull[a - 1] = false;
+					vslot->tts_values[a - 1] = sift_f2_slot_patch_datum(store, TupleDescAttr(desc, a - 1),
+																		SIFT_CDCOL_KIND(patch.flags), scale, &patch, rowcx);
+				}
+			}
+		}
+		sift_tbl_f2_tid_next(rel, store, &new_ip);
+		new_tid = sift_tbl_tid_pack(&new_ip);
+		sift_f2_store_pack_row(rel, store, rowcx, &new_ip, vslot->tts_values, vslot->tts_isnull, true, cells, elem, new_key);
+		sift_stage_add(rel, st, new_key, new_tid, h.xmin, h.cid, cells, (const SiftCell *const *) elem);
+		sift_stage_delete_update(st, old_key, cur_tid, new_tid);
+		sift_tbl_f2_record_update(rel, cur_tid, new_tid, h.cid);
+		if (sift_tbl_extra(store)->has_unique && !sift_tbl_rowlock_set_staged_range(rel, new_tid, new_tid))
+			sift_stage_flush(rel);
+		vslot->tts_tid = new_ip;
+		vslot->tts_tableOid = RelationGetRelid(rel);
+		if (rri->ri_NumIndices > 0)
+			list_free(ExecInsertIndexTuples(rri, vslot, estate, false, false, NULL, NIL, false));
+		MemoryContextSwitchTo(old);
+		fallback_set_tid(&remapped, &nremapped, &capremapped, orig_tid, new_tid);
+		ExecClearTuple(f2slot);
+		ExecClearTuple(vslot);
+		MemoryContextReset(rowcx);
+	}
+	for (int i = 0; i < rri->ri_NumIndices; i++)
+		if (sift_stage_has_pending(rri->ri_IndexRelationDescs[i]))
+			sift_stage_flush_with_deletes(rri->ri_IndexRelationDescs[i]);
+	ExecCloseIndices(rri);
+	FreeExecutorState(estate);
+	ExecDropSingleTupleTableSlot(f2slot);
+	ExecDropSingleTupleTableSlot(vslot);
+	MemoryContextDelete(rowcx);
+	pfree(cells);
+	if (elem != NULL)
+		pfree(elem);
+	if (remapped != NULL)
+		pfree(remapped);
 }
 
 static SiftColDeltaBatch
@@ -231,8 +425,17 @@ flush_part(Relation rel, SiftF2Store *store, SiftColDeltaStage *cd, const int *o
 		stable = run_stable(rel, &e, cd, ord, lo, hi, &locked);
 		if (stable)
 		{
-			if (b.nentries > 0)
-				npages = append_locked(rel, &locked, &b, next);
+			bool		appended = b.nentries == 0 || append_locked(rel, &locked, &b, next, &npages);
+
+			if (!appended)
+			{
+				UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+				sift_col_delta_batch_free(&b);
+				pfree(parts);
+				fallback_delete_reinsert(rel, store, cd, ord, lo, hi);
+				release_run(cd, ord, lo, hi);
+				return 0;
+			}
 			release_run(cd, ord, lo, hi);
 			SIFT_CRASH_POINT(f2_col_delta_post_append_pre_commit);
 			SIFT_F2_GATE(SIFT_F2_GATE_COL_DELTA);
@@ -294,22 +497,31 @@ flush_stage(Relation rel, SiftColDeltaStage *cd)
 	BlockNumber *pages = staged_delta_pages(cd, ord, nlive, &npages);
 	int			regroups = 0;
 
-	for (int lo = 0, hi; lo < nlive; lo = hi)
+	cd->flushing = true;
+	PG_TRY();
 	{
-		uint64		part_id = cd->items[ord[lo]].part_id;
+		for (int lo = 0, hi; lo < nlive; lo = hi)
+		{
+			uint64		part_id = cd->items[ord[lo]].part_id;
 
-		CHECK_FOR_INTERRUPTS();
-		for (hi = lo; hi < nlive && cd->items[ord[hi]].part_id == part_id; hi++)
-			;
-		if (flush_part(rel, store, cd, ord, lo, hi, next) == 0)
-			continue;
-		if (++regroups > SIFT_COL_DELTA_REGROUPS)
-			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE), errmsg("sift: the partitions of \"%s\" were merged %d times while a transaction flushed its column deltas",
-																			  RelationGetRelationName(rel), regroups)));
-		pfree(ord);
-		ord = sift_col_delta_stage_by_part(cd, &nlive);
-		hi = 0;
+			CHECK_FOR_INTERRUPTS();
+			for (hi = lo; hi < nlive && cd->items[ord[hi]].part_id == part_id; hi++)
+				;
+			if (flush_part(rel, store, cd, ord, lo, hi, next) == 0)
+				continue;
+			if (++regroups > SIFT_COL_DELTA_REGROUPS)
+				ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE), errmsg("sift: the partitions of \"%s\" were merged %d times while a transaction flushed its column deltas",
+																				  RelationGetRelationName(rel), regroups)));
+			pfree(ord);
+			ord = sift_col_delta_stage_by_part(cd, &nlive);
+			hi = 0;
+		}
 	}
+	PG_FINALLY();
+	{
+		cd->flushing = false;
+	}
+	PG_END_TRY();
 	pfree(ord);
 	sift_col_delta_stage_clear(cd);
 	for (int i = 0; i < npages; i++)
@@ -339,6 +551,8 @@ sift_col_delta_stage_event(Relation rel, SiftTxnStage *st, SiftStageEvent ev, Su
 			st->host_stage = NULL;
 			break;
 		case SIFT_STAGE_FLUSH_AT_END:
+			if (cd->flushing)
+				break;
 			sift_col_delta_stage_normalize_top(cd, GetTopTransactionId());
 			(void) sift_col_delta_stage_coalesce(cd);
 			flush_stage(rel, cd);
@@ -346,6 +560,8 @@ sift_col_delta_stage_event(Relation rel, SiftTxnStage *st, SiftStageEvent ev, Su
 			break;
 		/* STOR[STOR-TBL-07]: mid-txn col_delta stage coalesce (eliminates dup >=40B recs before 32-page cap) */
 		case SIFT_STAGE_FLUSH:
+			if (cd->flushing)
+				break;
 			flush_stage(rel, cd);
 			st->host_pending = 0;
 			break;

@@ -100,16 +100,16 @@ span_add(VmPlan *plan, Spans *s, uint64 lo, uint64 hi, TransactionId xid, uint32
 {
 	if (s->n == s->cap)
 	{
-		const int	cap = s->cap ? s->cap * 2 : 64;
+		const Size	cap = s->cap ? (Size) s->cap * 2 : 64;
 
-		plan->bytes += sizeof(Span) * (Size) (cap - s->cap);
-		if (plan->bytes > plan->budget)
+		if (cap > PG_INT32_MAX || (plan->bytes += sizeof(Span) * (cap - (Size) s->cap)) > plan->budget)
 		{
 			plan->incomplete = true;
 			return;
 		}
-		s->cap = cap;
-		s->v = s->v == NULL ? palloc(sizeof(Span) * (Size) cap) : repalloc(s->v, sizeof(Span) * (Size) cap);
+		s->cap = (int) cap;
+		/* check-memory: allow bounded by plan->budget */
+		s->v = s->v == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, sizeof(Span) * cap) : repalloc_huge(s->v, sizeof(Span) * cap);
 	}
 	s->v[s->n++] = (Span) {lo, hi, xid, part_id, part};
 }
@@ -740,7 +740,7 @@ sift_tbl_vm_orphan_prep(Relation rel, FullTransactionId oldest, uint32 *seen_orp
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vm orphan prep");
 	plan_cx = sift_mem_allocset_create(cx, "sift vm orphan plan");
 	old = MemoryContextSwitchTo(plan_cx);
-	plan.budget = budget - budget / 4;
+	plan.budget = Min(budget - budget / 4, MaxAllocSize);
 	win = window_make(budget, plan.limit);
 	plan_relation(rel, store, oldest, oldest, &plan, true);
 	if (!plan.incomplete)
@@ -818,7 +818,7 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 	store = sift_f2_store_open(rel);
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vm plan");
 	old = MemoryContextSwitchTo(cx);
-	plan.budget = budget - budget / 4;
+	plan.budget = Min(budget - budget / 4, MaxAllocSize);
 	win = window_make(budget, plan.limit);
 	plan_relation(rel, store, oldest, freeze, &plan, false);
 	MemoryContextSwitchTo(old);

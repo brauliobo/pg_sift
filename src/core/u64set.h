@@ -13,34 +13,36 @@
 #include "core/host.h"
 
 #define SIFT_U64SET_STACK	64
-/* the most slots one palloc holds, and so the most keys: half of them */
-#define SIFT_U64SET_MAX_SLOTS	((uint64) 1 << 26)
+/* the most slots one huge allocation holds, and so the most keys: half of them */
+#define SIFT_U64SET_MAX_SLOTS	(sizeof(Size) >= 8 ? ((uint64) 1 << 40) : ((uint64) 1 << 26))
 #define SIFT_U64SET_MAX_KEYS	(SIFT_U64SET_MAX_SLOTS / 2)
 
 typedef struct SiftU64Set
 {
 	uint64	   *key;
 	uint64	   *used;			/* a bit for each slot: a key may be any value, 0 included */
-	uint32		mask;
-	uint32		n;
+	uint64		mask;
+	uint64		n;
 	MemoryContext cxt;
 	uint64		stack_key[2 * SIFT_U64SET_STACK];
 	uint64		stack_used[2 * SIFT_U64SET_STACK / 64];
 } SiftU64Set;
 
-StaticAssertDecl(SIFT_U64SET_MAX_SLOTS * sizeof(uint64) <= MaxAllocSize, "a u64set table is one palloc");
+StaticAssertDecl(SIFT_U64SET_MAX_SLOTS <= SIZE_MAX / sizeof(uint64), "a u64set table fits in Size");
 
-static inline uint32
+static inline uint64
 sift_u64set_slot(const SiftU64Set *s, uint64 k)
 {
-	return (uint32) ((k * UINT64CONST(0x9E3779B97F4A7C15)) >> 32) & s->mask;
+	uint64		h = k * UINT64CONST(0x9E3779B97F4A7C15);
+
+	return (h ^ (h >> 32)) & s->mask;
 }
 
 static inline void
 sift_u64set_alloc(SiftU64Set *s, uint64 cap)
 {
 	SIFT_INVARIANT(cap <= SIFT_U64SET_MAX_SLOTS, "sift: a set of ids holds at most " UINT64_FORMAT " keys, which its callers bound", SIFT_U64SET_MAX_KEYS);
-	s->mask = (uint32) (cap - 1);
+	s->mask = cap - 1;
 	if (cap == 2 * SIFT_U64SET_STACK)
 	{
 		s->key = s->stack_key;
@@ -49,29 +51,30 @@ sift_u64set_alloc(SiftU64Set *s, uint64 cap)
 	else
 	{
 		/* check-memory: allow a table of twice the keys one pass holds, which the callers bound (ids of one directory or partition, a share of work_mem) */
-		s->key = MemoryContextAlloc(s->cxt, cap * sizeof(uint64));
-		s->used = MemoryContextAlloc(s->cxt, cap / 64 * sizeof(uint64));
+		s->key = MemoryContextAllocHuge(s->cxt, (Size) cap * sizeof(uint64));
+		/* check-memory: allow bitmask of used slots for the key table above */
+		s->used = MemoryContextAllocHuge(s->cxt, (Size) (cap / 64) * sizeof(uint64));
 	}
-	memset(s->used, 0, cap / 64 * sizeof(uint64));
+	memset(s->used, 0, (Size) (cap / 64) * sizeof(uint64));
 }
 
 /* Room for n keys before the first growth */
 static inline void
-sift_u64set_init(SiftU64Set *s, uint32 n)
+sift_u64set_init(SiftU64Set *s, uint64 n)
 {
 	uint64		cap = 2 * SIFT_U64SET_STACK;
 
-	while (cap < 2 * (uint64) n)
+	while (cap < SIFT_U64SET_MAX_SLOTS && cap / 2 < n)
 		cap *= 2;
 	s->n = 0;
 	s->cxt = CurrentMemoryContext;
 	sift_u64set_alloc(s, cap);
 }
 
-static inline uint32
+static inline uint64
 sift_u64set_probe(const SiftU64Set *s, uint64 k, bool *found)
 {
-	uint32		p = sift_u64set_slot(s, k);
+	uint64		p = sift_u64set_slot(s, k);
 
 	for (; (s->used[p / 64] >> (p % 64)) & 1; p = (p + 1) & s->mask)
 		if (s->key[p] == k)
@@ -84,7 +87,7 @@ sift_u64set_probe(const SiftU64Set *s, uint64 k, bool *found)
 }
 
 static inline void
-sift_u64set_put(SiftU64Set *s, uint32 p, uint64 k)
+sift_u64set_put(SiftU64Set *s, uint64 p, uint64 k)
 {
 	s->used[p / 64] |= UINT64CONST(1) << (p % 64);
 	s->key[p] = k;
@@ -105,7 +108,7 @@ static inline void
 sift_u64set_grow(SiftU64Set *s)
 {
 	SiftU64Set	old = *s;
-	uint64		cap = (uint64) s->mask + 1;
+	uint64		cap = s->mask + 1;
 	bool		found;
 
 	if (old.key == s->stack_key)
@@ -126,11 +129,11 @@ static inline bool
 sift_u64set_add(SiftU64Set *s, uint64 k)
 {
 	bool		found;
-	uint32		p = sift_u64set_probe(s, k, &found);
+	uint64		p = sift_u64set_probe(s, k, &found);
 
 	if (found)
 		return false;
-	if (2 * ((uint64) s->n + 1) > (uint64) s->mask + 1)
+	if (2 * (s->n + 1) > s->mask + 1)
 	{
 		sift_u64set_grow(s);
 		p = sift_u64set_probe(s, k, &found);

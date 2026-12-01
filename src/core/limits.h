@@ -393,7 +393,9 @@
 	X(skip_off_max, "SIFT_SKIP_MAX_OFF", "col/skip/skip.h", SIFT_SKIP_MAX_OFF, "bytes", \
 	  "offset ceiling of SEC_SKIP_INDEX in a part", "excess streams are dropped when building or joining skipping indexes", "-", 1) \
 	X(proj_cube_budget, "-", "col/f2/proj/build.c", MaxAllocSize, "bytes", \
-	  "maintenance memory budget per projection build cube before flushing", "AGG projection parts are flushed and split across parts", "maintenance_work_mem", 1)
+	  "maintenance memory budget per projection build cube before flushing", "AGG projection parts are flushed and split across parts", "maintenance_work_mem", 1) \
+	X(col_delta_max_pages, "SIFT_COL_DELTA_MAX_PAGES", "table/f2/col_delta/col_delta.h", 60000, "pages", \
+	  "pages of one partition's column delta chain before updates fall back to delete and insert", "updates fall back to regular delete and insert", "-", 1)
 
 typedef enum SiftLimitId
 {
