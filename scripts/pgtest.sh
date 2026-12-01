@@ -85,7 +85,10 @@ DLSUFFIX=.so; [[ $(uname) != Darwin ]] || DLSUFFIX=.dylib   # the suffix of a Po
 stage_prebuilt() {
 	[[ -f $ROOT/.flavor ]] || { echo "pgtest: SIFT_PREBUILT_ROOT=$ROOT holds no staged build (.flavor is missing)" >&2; return 1; }
 	echo "pgtest: install: prebuilt root (flavor $(<"$ROOT/.flavor"))" >&2
-	(( PG_MAJOR >= 18 )) || tar -C "$ROOT" --exclude=./.flavor --exclude=./.checks -cf - . | ${SIFT_SUDO:-} tar -C / --no-overwrite-dir -xf -
+	(( PG_MAJOR < 18 )) || return 0
+	local files
+	files=$(cd "$ROOT" && find . -path ./.checks -prune -o \( -type f -o -type l \) ! -path ./.flavor -print)
+	[[ -z $files ]] || (cd "$ROOT" && printf '%s\n' "$files" | tar -cf - -T -) | ${SIFT_SUDO:-} tar -C / -xf -
 }
 
 checkout_key() { echo "$(basename "$REPO")-$(printf %s "$REPO" | cksum | awk '{ printf "%08x", $1 }')"; }

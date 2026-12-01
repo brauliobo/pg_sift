@@ -329,7 +329,12 @@ jobs:
       - name: Unpack the staged flavors
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
-          for a in "$RUNNER_TEMP"/bin-archive/*/sift-bin.tar.zst; do zstd -dc "$a" | tar -C "$RUNNER_TEMP/bin" -xf -; done
+          shopt -s nullglob
+          archives=()
+          [[ ! -f "$RUNNER_TEMP/bin-archive/sift-bin.tar.zst" ]] || archives+=("$RUNNER_TEMP/bin-archive/sift-bin.tar.zst")
+          archives+=("$RUNNER_TEMP"/bin-archive/*/sift-bin.tar.zst)
+          (( ${#archives[@]} > 0 )) || { echo "no staged archives in $RUNNER_TEMP/bin-archive" >&2; exit 1; }
+          for a in "${archives[@]}"; do zstd -dc "$a" | tar -C "$RUNNER_TEMP/bin" -xf -; done
           if [[ -f "$RUNNER_TEMP/bin-prev-archive/sift-bin.tar.zst" ]]; then
             mkdir -p "$RUNNER_TEMP/bin-prev"
             zstd -dc "$RUNNER_TEMP/bin-prev-archive/sift-bin.tar.zst" | tar -C "$RUNNER_TEMP/bin-prev" -xf -
