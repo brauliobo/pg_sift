@@ -338,14 +338,14 @@
 	X(zstd_dict_bytes, "SIFT_ZSTD_DICT_MAX_BYTES", "col/compress.h", SIFT_ZSTD_DICT_MAX_BYTES, "bytes", \
 	  "the dictionary of the zstd compression of a part", \
 	  "a larger dictionary is not written; the part is compressed without it", "-", 0) \
-	X(par_dist, "SIFT_PAR_MAX_DIST", "agg/par/par.h", 32, "aggregates", \
+	X(par_dist, "SIFT_PAR_MAX_DIST", "agg/par/par.h", PG_UINT16_MAX, "aggregates", \
 	  "count(DISTINCT), sum(DISTINCT) and avg(DISTINCT) aggregates of one scan a parallel plan runs", \
 	  "the scan runs without parallel workers", "-", 0) \
 	X(par_group_keys, "SIFT_PAR_GROUP_MAX_KEYS", "agg/par/group.h", 5, "keys", \
 	  "GROUP BY keys of a scan that a parallel plan groups", \
 	  "the scan runs without parallel workers", "-", 0) \
-	X(par_group_sums, "SIFT_PAR_GROUP_MAX_SUM", "agg/par/group.h", 6, "aggregates", \
-	  "sum and avg aggregates of int2 and int4 columns of one scan that a parallel plan groups", \
+	X(par_group_sums, "SIFT_PAR_GROUP_MAX_SUM", "agg/par/group.h", 16, "aggregates", \
+	  "sum and avg aggregates of int2, int4, int8 and float8 columns of one scan that a parallel plan groups", \
 	  "the scan runs without parallel workers", "-", 0) \
 	X(par_rows_keys, "SIFT_PAR_ROWS_MAX_KEYS", "agg/par/rows.h", 3, "columns", \
 	  "ORDER BY columns of a Top-N of rows that a parallel plan sorts", \

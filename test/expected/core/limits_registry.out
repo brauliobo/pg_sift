@@ -66,9 +66,9 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  num_factors          | SIFT_VN_MAX_FACTORS             |                   3 | t         | f
  par_build_rows       | PAR_BUILD_ROWS                  |              150000 | t         | t
  par_build_workers    | MAX_WORKERS                     |                  15 | t         | f
- par_dist             | SIFT_PAR_MAX_DIST               |                  32 | t         | f
+ par_dist             | SIFT_PAR_MAX_DIST               |               65535 | t         | f
  par_group_keys       | SIFT_PAR_GROUP_MAX_KEYS         |                   5 | t         | f
- par_group_sums       | SIFT_PAR_GROUP_MAX_SUM          |                   6 | t         | f
+ par_group_sums       | SIFT_PAR_GROUP_MAX_SUM          |                  16 | t         | f
  par_rows_keys        | SIFT_PAR_ROWS_MAX_KEYS          |                   3 | t         | f
  phrase_terms         | SIFT_MAX_PHRASE                 |                4096 | t         | t
  pivot_filters        | SIFT_PIVOT_MAX_FILTERS          |                  64 | t         | f

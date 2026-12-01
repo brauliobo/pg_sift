@@ -49,6 +49,7 @@ typedef struct ParEnv
 	AggAccOp    *op;
 	struct ParLocal *cur;
 	void		(*relief) (void *arg);	/* what the scan runs after a batch: the participant hands over what it holds over its share */
+	SiftAggRecPut dist_put;
 	void	   *relief_arg;
 	bool		lean;			/* the COUNT(DISTINCT) aggregates are those of agg/par/dist.h */
 	bool		has_tail;		/* a record of a group may have bytes after its accumulators (tail_build) */
@@ -226,7 +227,7 @@ static void
 park_dist(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len)
 {
 	ParLocal   *l = arg;
-	const uint32 id = set_idx * SIFT_PAR_MAX_DIST + slot;
+	const uint32 id = (set_idx << 16) | slot;
 
 	if (l->g->set[set_idx].nk == 0)
 		sift_distinct_add_prehashed(l->seen, id, bytes, len, dist_record_hash(l, set_idx, bytes, len));
@@ -245,9 +246,9 @@ static void
 export_seen(void *arg, uint32 id, const void *bytes, uint32 len, uint64 hash)
 {
 	const ExportArg *x = arg;
-	const uint32 set_idx = id / SIFT_PAR_MAX_DIST;
+	const uint32 set_idx = id >> 16;
 
-	put_dist_record(x->l, set_idx, id % SIFT_PAR_MAX_DIST, bytes, len, x->l->g->set[set_idx].nk == 0 ? hash : dist_record_hash(x->l, set_idx, bytes, len), x->put, x->arg);
+	put_dist_record(x->l, set_idx, id & 0xFFFFU, bytes, len, x->l->g->set[set_idx].nk == 0 ? hash : dist_record_hash(x->l, set_idx, bytes, len), x->put, x->arg);
 }
 
 static SiftDistinct *
@@ -329,12 +330,24 @@ par_local_free(void *local)
 }
 
 static void
-par_scan_hook(void *env, void (*fn) (void *arg), void *arg)
+par_scan_hook(void *env, void (*fn) (void *arg), SiftAggRecPut put, void *arg)
 {
 	ParEnv	   *e = env;
 
 	e->relief = fn;
+	e->dist_put = put;
 	e->relief_arg = arg;
+}
+
+static void
+dist_flush_put(void *arg, const uint8 *rec, uint32 len)
+{
+	ParLocal   *l = arg;
+	ParEnv	   *e = l->env;
+	MemoryContext old = MemoryContextSwitchTo(e->cx);
+
+	e->dist_put(e->relief_arg, rec, len);
+	MemoryContextSwitchTo(old);
 }
 
 static void
@@ -348,7 +361,7 @@ scan_into(ParLocal *l)
 
 		l->scanning = true;
 		if (e->lean)
-			l->dist_out = sift_agg_par_dist_out_new(l->g, sift_agg_par_share(e->hdr));
+			l->dist_out = sift_agg_par_dist_out_new(l->g, sift_agg_par_share(e->hdr), e->dist_put != NULL ? dist_flush_put : NULL, l);
 		else
 		{
 			l->seen = seen_new(l);

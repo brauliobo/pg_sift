@@ -24,10 +24,11 @@
 #include "core/par/morsel.h"
 
 #define SIFT_PAR_GROUP_MAX_KEYS	5
-#define SIFT_PAR_GROUP_MAX_SUM	6
+#define SIFT_PAR_GROUP_MAX_SUM	16
 #define SIFT_PAR_GROUP_LOW		4096
 #define SIFT_PAR_GROUP_TOPK_MAX	1024
 #define SIFT_PAR_GROUP_BY_KEY	UINT8_MAX
+#define SIFT_PAR_GROUP_ARENA_MAX	((size_t) (UINT32_MAX - 8) & ~(size_t) (SIFT_ARENA_ALIGN - 1))
 #define SIFT_STR_NULL			UINT32_MAX
 
 typedef struct SiftParGroupSpec
@@ -35,7 +36,8 @@ typedef struct SiftParGroupSpec
 	uint8		nk;				/* the key columns */
 	uint8		strs;			/* bit j: key j is a text, else a word */
 	uint8		nsum;			/* the accumulator words after the count */
-	uint8		float_sums;		/* bit m: an AggAcc for a float sum starts at word m */
+	uint16		float_sums;		/* bit m: an AggAcc for a float sum starts at word m */
+	uint16		wide_sums;		/* bit m: a 128-bit integer sum (lo, hi) starts at word m */
 	bool		key1_u32;		/* two words, and the second has no bit above 31 (a text is one): the count takes its upper half (16 or 32 byte slots) */
 	uint16		topk;			/* 0: every group goes to the consumer; else the K best are kept */
 	uint8		order;			/* 0: by count, 1 + i: by sum i (as int64), SIFT_PAR_GROUP_BY_KEY: by the keys alone */
@@ -85,7 +87,7 @@ typedef struct SiftParGroupHooks
 
 typedef struct SiftParGroup SiftParGroup;
 
-/* Whether the spec is one a run can have: its columns, sums and K, and a slot of its table that is at most 8 words */
+/* Whether the spec is one a run can have: its columns, sums and K, and a slot of its table that fits CMP_MAX_WORDS */
 extern bool sift_par_group_spec_holds(const SiftParGroupSpec *spec);
 
 /*

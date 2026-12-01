@@ -15,6 +15,7 @@
 
 #define DIST_BATCH			512
 #define DIST_PREFIX_MAX		((uint32) 1 << 20)	/* the bytes of the groups of the records a batch holds: a batch of wide groups is handed over before it is full */
+#define DIST_OUT_FLUSH_BYTES	(32u << 20)
 #define DIST_MORSEL_BYTES	((uint64) SIFT_MORSEL_MAX * 8192 * sizeof(uint64) * 2)	/* what the values of one morsel add to a flat set of a participant: a flat set has room for its share and for them, whatever the batches in which the hand over runs */
 
 static inline bool
@@ -58,6 +59,8 @@ struct SiftAggParDistOut
 	SiftAggGroup *g;
 	SiftDistCache *cache;
 	SiftBytes	recs;			/* a GROUP BY: the records of its rows, as they will go to the partitions */
+	SiftAggRecPut put;
+	void	   *put_arg;
 };
 
 /* The routing hash of the group of a prefix (its nulls, then its key): the one the group has in its table, so that the value reaches the partition of the group's accumulators */
@@ -85,7 +88,7 @@ value_head(uint32 plen)
 static void
 fill_head(uint8 *rec, uint32 rlen, uint32 slot, uint64 hash, uint64 value, uint32 plen)
 {
-	const SiftAggDistRec h = {.len = rlen,.plen = (uint16) Min(plen, PLEN_BIG),.flags = (uint16) (AGGREC_DIST_INT | (slot << 8)),.hash64 = hash,.value = (int64) value};
+	const SiftAggDistRec h = {.len = rlen,.plen = (uint16) Min(plen, PLEN_BIG),.flags = AGGREC_DIST_INT,.hash64 = hash,.value = (int64) value,.slot = (uint16) slot};
 
 	memcpy(rec, &h, sizeof(h));
 	if (plen >= PLEN_BIG)
@@ -119,16 +122,22 @@ row_sink(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len)
 	memcpy(&value, b + len - sizeof(value), sizeof(value));
 	rlen = (uint32) MAXALIGN(value_head(plen) + plen);
 	sift_agg_par_check_record_size(rlen);
+	if (o->put != NULL && o->recs.len > 0 && (uint64) o->recs.len + rlen > DIST_OUT_FLUSH_BYTES)
+		sift_agg_par_dist_export(o, o->put, o->put_arg);
 	fill_value(sift_bytes_room(&o->recs, rlen), rlen, slot, prefix_hash(&o->g->set[set_idx], b + sizeof(plen), plen), (uint64) value, b + sizeof(plen), plen);
 	o->recs.len += rlen;
+	if (o->put != NULL && o->recs.len >= DIST_OUT_FLUSH_BYTES)
+		sift_agg_par_dist_export(o, o->put, o->put_arg);
 }
 
 SiftAggParDistOut *
-sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share)
+sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share, SiftAggRecPut put, void *put_arg)
 {
 	SiftAggParDistOut *o = MemoryContextAllocZero(g->cx, sizeof(SiftAggParDistOut));
 
 	o->g = g;
+	o->put = put;
+	o->put_arg = put_arg;
 	if (g->set[0].nk > 0)
 	{
 		o->cache = MemoryContextAllocZero(g->cx, SIFT_DIST_CACHE_SLOTS * sizeof(SiftDistCache));
@@ -385,7 +394,7 @@ void
 sift_agg_par_dist_add(SiftAggParDist *d, const uint8 *rec)
 {
 	const SiftAggDistRec *h = (const SiftAggDistRec *) rec;
-	const uint32 slot = AGGREC_DIST_SLOT(h->flags);
+	const uint32 slot = h->slot;
 	DistIn	   *in = &d->in[slot];
 	uint32		plen = h->plen;
 	const uint8 *prefix = rec + value_head(plen);

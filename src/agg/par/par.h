@@ -40,7 +40,7 @@
 #define SIFT_PAR_LOCAL_GROUPS		65536U			/* the slots the coordinator of the partitions is told for a local table (agg/par/radix.h): a participant of this node makes its own */
 #define SIFT_PAR_LOCAL_BYTES		((uint64) 32 << 20)	/* the table of a participant: it is handed over at this many bytes, or at its share of the hash memory when that is less; the groups of a query that fit it are exported once, at the end of the scan */
 #define SIFT_PAR_MIN_SHARE_BYTES	((uint64) 256 << 10)	/* the least a participant folds before it hands over, whatever the hash memory */
-#define SIFT_PAR_MAX_DIST			32
+#define SIFT_PAR_MAX_DIST			PG_UINT16_MAX
 #define SIFT_PAR_DIST_FLAT_SHARE	0.3			/* the share of the rows whose values a participant of a query of no keys hands over: it dedups them first */
 
 typedef enum SiftAggParStrategy
@@ -103,9 +103,8 @@ StaticAssertDecl(offsetof(SiftAggRecHdr, hash64) == 8 && sizeof(SiftAggRecHdr) =
 
 #define AGGREC_DIST_INT		0x0008		/* a value of an integer COUNT(DISTINCT), see SiftAggDistRec */
 #define AGGREC_DATUM_KEYS	0x0010
-#define AGGREC_DIST_SLOT(f)	((uint32) (f) >> 8)
 
-/* A value of an integer COUNT(DISTINCT) (agg/par/dist.h): the slot of its aggregate is in the bits of flags above AGGREC_DIST_INT, the plen bytes of its group (its nulls and its key) follow it */
+/* A value of an integer COUNT(DISTINCT) (agg/par/dist.h): slot is the aggregate index, the plen bytes of its group (its nulls and its key) follow it */
 typedef struct SiftAggDistRec
 {
 	uint32		len;
@@ -113,9 +112,11 @@ typedef struct SiftAggDistRec
 	uint16		flags;
 	uint64		hash64;
 	int64		value;
+	uint16		slot;
+	uint16		pad;
 } SiftAggDistRec;
 
-StaticAssertDecl(offsetof(SiftAggDistRec, hash64) == offsetof(SiftAggRecHdr, hash64) && offsetof(SiftAggDistRec, flags) == offsetof(SiftAggRecHdr, flags), "a record of a value has the head of every record");
+StaticAssertDecl(sizeof(SiftAggDistRec) % 8 == 0 && offsetof(SiftAggDistRec, hash64) == offsetof(SiftAggRecHdr, hash64) && offsetof(SiftAggDistRec, flags) == offsetof(SiftAggRecHdr, flags), "a record of a value has the head of every record");
 
 typedef void (*SiftAggRecPut) (void *arg, const uint8 *rec, uint32 len);
 /* The room for a record of len bytes of the hash that the transport gives, for the engine to build the record in it at once, or NULL when it has none that size (the engine then puts the record) */
@@ -182,8 +183,8 @@ typedef struct SiftAggParEngine
 	/* The state a participant folds its rows into: presized for the groups it holds before it hands them over, where the state of a partition is for the groups of one partition */
 	void	   *(*scan_new) (void *env);
 	void		(*local_free) (void *local);
-	/* fn(arg) is called after every batch the scan folds into a state, so that a participant that holds too much hands it over between two batches of a morsel, not after the whole of it */
-	void		(*scan_hook) (void *env, void (*fn) (void *arg), void *arg);
+	/* fn(arg) is called after every batch the scan folds into a state, so that a participant that holds too much hands it over between two batches of a morsel, not after the whole of it; put(arg, rec, len) flushes oversized per-batch distinct buffers mid-batch */
+	void		(*scan_hook) (void *env, void (*fn) (void *arg), SiftAggRecPut put, void *arg);
 	/* Folds the rows of the morsel (the part is an index into the parts of the shared block) */
 	void		(*scan_morsel) (void *local, const SiftMorsel *m, SiftAggParWorkerStats *stats);
 	void		(*scan_unmatched) (void *local);
@@ -249,6 +250,7 @@ typedef struct SiftAggParDsmHdr
 	Size		morsel_off;
 	Size		coord_off;
 	Size		plain_off;
+	Size		dist_off;
 	Size		stats_off;
 	Size		lookup_off;			/* the lookup tables of the joins, which the leader read (agg/star/run.h: sift_agg_star_flat_write) */
 	Size		lookup_bytes;
@@ -260,7 +262,6 @@ typedef struct SiftAggParDsmHdr
 	pg_atomic_uint32 final_emitter pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* the one that emits the single row (distinct) */
 	pg_atomic_uint32 escalated pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* the two-stage run turned into a radix one */
 	SiftParPartialRing ring;
-	pg_atomic_uint64 dist_total[SIFT_PAR_MAX_DIST] pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftAggParDsmHdr;
 
 /* What the block holds, for its size and its offsets */
@@ -321,6 +322,12 @@ static inline SiftAggParWorkerStats *
 sift_agg_par_stats(SiftAggParDsmHdr *h, int pid)
 {
 	return (SiftAggParWorkerStats *) ((char *) h + h->stats_off) + pid;
+}
+
+static inline pg_atomic_uint64 *
+sift_agg_par_dist_total(SiftAggParDsmHdr *h)
+{
+	return (pg_atomic_uint64 *) ((char *) h + h->dist_off);
 }
 
 /* ---- the run of one participant ---- */

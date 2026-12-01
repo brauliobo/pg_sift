@@ -14,7 +14,7 @@
 #include "agg/vec.h"
 #include "agg/vexpr/vexpr.h"
 
-#define SIFT_AGG_MAX_COLS	SIFT_VEXPR_MAX_REGS
+#define SIFT_AGG_MAX_COLS	64
 #define SIFT_AGG_MAX_MASKS	SIFT_VEXPR_MAX_MASKS
 
 /* A column the scan decodes for the operator: the attribute of the index and how it decodes */
