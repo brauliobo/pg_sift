@@ -622,10 +622,11 @@ fact_in_order(AggAsof *st, TupleTableSlot *slot)
 
 /* the input over dim: the columns of its table, or of its index */
 static void
-dim_input(const AggAsof *st, SiftAggInput *in)
+dim_input(const AggAsof *st, Snapshot snap, SiftAggInput *in)
 {
 	Relation	rel = st->is_table ? table_open(st->indexoid, AccessShareLock) : index_open(st->indexoid, AccessShareLock);
 
+	sift_agg_source_enter(rel, st->is_table, snap);
 	if (st->is_table)
 		sift_agg_input_init_table(in, rel);
 	else
@@ -642,7 +643,7 @@ merge_open(AggAsof *st, EState *estate)
 	Var		   *tvar = makeVar(1, st->dim_ts, st->tstyp, -1, InvalidOid, 0);
 	Merge		m = {.feed = MemoryContextAllocZero(st->cx, sizeof(DimFeed))};
 
-	dim_input(st, &in);
+	dim_input(st, estate->es_snapshot, &in);
 	m.feed->kslot = sift_agg_input_add_var(&in, kvar);
 	m.feed->tslot = sift_agg_input_add_var(&in, tvar);
 	SIFT_INVARIANT(m.feed->kslot >= 0 && m.feed->tslot >= 0, "the asof join of relation %u does not read its keys", st->indexoid);
