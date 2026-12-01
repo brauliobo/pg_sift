@@ -263,8 +263,7 @@ fill_tids(AggScan *s, const uint64 *tid, int n)
 {
 	memcpy(s->tidvec.data, tid, n * sizeof(uint64));
 	s->tidvec.len = (uint16) n;
-	s->tidvec.all_valid = true;
-	s->tidvec.dense = true;
+	s->tidvec.all_valid = s->tidvec.dense = true;
 	s->tidvec.type = SVEC_I64;
 }
 
@@ -640,12 +639,10 @@ sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 void
 sift_f2_agg_flush_grans(AggScan *s)
 {
-	s->stats->grans += s->grans.scanned;
-	s->stats->grans_pruned_zone += s->grans.pruned_zone;
-	s->stats->grans_pruned_skip += s->grans.pruned_skip;
-	s->stats->grans_pruned_search += s->grans.pruned_search;
-	s->stats->bridge_rows += s->grans.bridge_rows;
-	s->stats->point_rows += s->grans.point_rows;
+	s->stats->grans += s->grans.scanned; s->stats->grans_pruned_zone += s->grans.pruned_zone;
+	s->stats->grans_pruned_skip += s->grans.pruned_skip; s->stats->grans_pruned_search += s->grans.pruned_search;
+	s->stats->bridge_rows += s->grans.bridge_rows; s->stats->point_rows += s->grans.point_rows;
+	s->stats->aio_batches += s->grans.aio_batches; s->stats->aio_blocks += s->grans.aio_blocks;
 	s->grans = (SiftF2GranCounts) {0};
 }
 

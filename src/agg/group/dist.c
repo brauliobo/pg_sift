@@ -263,6 +263,7 @@ flat_move(SiftAggGroup *g, AggSet *set, uint32 slot)
 	}			to = {dist_of(g, set), slot};
 
 	sift_du64_each(set->flat[slot], move_value, &to);
+	group_dist_note_peak(g);
 	sift_du64_free(set->flat[slot]);
 	set->flat[slot] = NULL;
 	set->flat_moved[slot] = true;
@@ -640,6 +641,7 @@ gflat_move(SiftAggGroup *g, AggSet *set, uint32 slot)
 	sift_du64g_pairs(set->gflat[slot], move_pair, &to);
 	sift_dkey_free(&k);
 	pfree(to.by_gid);
+	group_dist_note_peak(g);
 	sift_du64g_free(set->gflat[slot]);
 	set->gflat[slot] = NULL;
 	set->gflat_moved[slot] = true;
@@ -675,6 +677,7 @@ compact_move(SiftAggGroup *g, AggSet *set, uint32 slot, const AggDistBatch *b, u
 	for (uint32 i = done; i < m; i++)
 		compact_pair(&to, b->gid[i], b->val[i]);
 	sift_dkey_free(&k);
+	group_dist_note_peak(g);
 	sift_du64g_free(set->gflat[slot]);
 	set->gflat[slot] = NULL;
 	set->gflat_moved[slot] = true;
@@ -873,6 +876,7 @@ group_dist_count(SiftAggGroup *g, uint32 k)
 static void
 group_dist_free_set(AggSet *set)
 {
+	group_dist_note_peak(set->owner);
 	if (set->dist != NULL)
 	{
 		const SiftDistinctStats *st = sift_distinct_stats(set->dist);
@@ -919,6 +923,7 @@ emit_group(void *arg, uint32 gid, uint64 count)
 void
 group_dist_finish(SiftAggGroup *g)
 {
+	group_dist_note_peak(g);
 	g->dist_done = true;
 	dict_exact(g);
 	group_dist_dict_drain(g, dist_finish_add, g);
@@ -937,6 +942,7 @@ group_dist_finish(SiftAggGroup *g)
 					by_gid = slots_by_gid(&set->ht);
 				at.by_gid = by_gid;
 				sift_du64g_groups(set->gflat[k], emit_group, &at);
+				group_dist_note_peak(g);
 				sift_du64g_free(set->gflat[k]);
 				set->gflat[k] = NULL;
 			}

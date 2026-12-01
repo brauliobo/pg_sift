@@ -135,6 +135,8 @@ typedef struct SiftF2GranCounts
 	uint64		pruned_search;	/* the granules none of whose rows is in the match set of a bridge: not read, or only their TIDs */
 	uint64		bridge_rows;	/* the rows of the granules read that the bridge keeps */
 	uint64		point_rows;		/* the rows of the granules read that the point directory named for a predicate: the others were not looked at */
+	uint64		aio_batches;	/* async prefetch read batches and blocks */
+	uint64		aio_blocks;
 } SiftF2GranCounts;
 /* The scan adds its granules to counts (which must outlive it); call it before the scan runs */
 extern void sift_f2_scan_count_granules(IndexScanDesc scan, SiftF2GranCounts *counts);

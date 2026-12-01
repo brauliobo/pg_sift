@@ -66,7 +66,7 @@ typedef struct SiftAggExplainStats
 	uint64		sip_probes, sip_passed, sip_grans_pruned, sip_bytes;
 	uint64		bm25_hits, hybrid_col_grans;
 	uint64		peak_mem_bytes, budget_mem_bytes, spill_count, spill_bytes;
-	uint64		scope_l2_hits, scope_topk_ring_rows, scope_topk_spill_rows, heap_vet_rows;
+	uint64		scope_l2_hits, scope_topk_ring_rows, scope_topk_spill_rows, heap_vet_rows, log_vet_rows;
 	const char *group_mode;		/* Grouping method measured during execution */
 	const char *par_strategy;	/* a parallel node: the strategy the planner chose; the counters are those of the participants once the node has shut down (par_ran) */
 	uint64		par_morsels_stolen, par_radix_parts, par_partial_recs, par_partial_bytes;

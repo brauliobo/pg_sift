@@ -51,6 +51,66 @@ sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftCo
 	return ok;
 }
 
+/* Offer surviving granules of the window to gran_sink (SEC_PREAGG) before prefetching SEC_GRANULES for the ones left */
+void
+sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftColSchema *schema, const SiftGranuleDesc *dir,
+						const SiftZone *const *zones, const SiftZone *bound_zones, uint32 g0, GranuleWindow *w,
+						const SiftVariantExcSummary *exc, int nexc, const SiftTidIndexEntry *tix, Snapshot snap,
+						const SiftZone **offer_zones, bool *offer_exc, const SiftPendDelIndex *px)
+{
+	const uint32 wn = w->end - w->base;
+	const size_t np = Max(s->npreds, 1);
+	uint32		spans[SIFT_PF_WINDOW_SPANS][2];
+	int			ns;
+
+	for (uint32 i = 0; i < wn; i++)
+	{
+		const uint32 g = w->base + i;
+		const uint64 *mask;
+
+		if (w->skipped[i])
+			continue;
+		if (bound_zones != NULL && sift_f2_bound_excludes(s->bound, &bound_zones[g], sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf])))
+		{
+			w->skipped[i] = true;
+			continue;
+		}
+		if (s->survey)
+			continue;
+		mask = s->row_mask != NULL ? s->row_mask->rows(s->row_mask->arg, s->part->part_gen, g) : NULL;
+		if (mask != NULL && sift_scan_mask_empty(mask, dir[g].nrows))
+		{
+			w->skipped[i] = true;
+			continue;
+		}
+		if (mask == NULL && s->gran_sink != NULL && s->bridge == NULL && s->cands == NULL)
+		{
+			const SiftDvGran *dg = sift_f2_pin_dv_granule(rel, pin, g);
+			const bool	pend_hit = px != NULL && sift_pdel_idx_may_hit_granule(px, &tix[g]);
+
+			if (sift_f2_call_gran_sink(s, rel, pin, schema, g, g0, zones, exc, nexc, dg, snap, w->decided + (Size) i * np, offer_zones, offer_exc, pend_hit, px))
+				w->skipped[i] = true;
+		}
+	}
+	if (s->survey || dir == NULL || !sift_pf_window_wanted(w->base - g0, sift_afilt_dense(&s->lf.af)))
+		return;
+	ns = sift_pf_survivor_spans(w->skipped, w->base, wn, spans);
+	if (ns > 0)
+	{
+		const uint64 pf = sift_f2_prefetch_spans(rel, pin->part, dir, (const uint32 (*)[2]) spans, ns);
+
+		if (pf > 0)
+		{
+			F2_STAT_ADD(prefetched, pf);
+			if (s->grans != NULL)
+			{
+				s->grans->aio_batches++;
+				s->grans->aio_blocks += pf;
+			}
+		}
+	}
+}
+
 static bool
 call_part_dict_sink(F2Scan *s, const SiftPartDesc *d, const SiftGranuleDict *dicts)
 {

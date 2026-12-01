@@ -338,30 +338,18 @@ granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2Pa
 	return skip;
 }
 
-typedef struct GranuleWindow
-{
-	bool		skipped[SIFT_PF_WINDOW_GRANULES];
-	bool	   *decided;		/* SIFT_PF_WINDOW_GRANULES rows of npreds */
-	uint32		base, end;
-} GranuleWindow;
-
 static void
 prune_window(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const PartPreds *pp, const SiftGranuleDesc *dir, const SiftZone *const *zones,
 			 uint32 g0, uint32 wb, uint32 g1, const SiftVariantExcSummary *exc, int nexc, const SiftTidIndexEntry *tix, GranuleWindow *w)
 {
-	uint32		spans[SIFT_PF_WINDOW_SPANS][2];
 	size_t		np = Max(s->npreds, 1);
 	uint32		wn = Min(wb == g0 ? SIFT_PF_FIRST_GRANULES : SIFT_PF_WINDOW_GRANULES, g1 - wb);
-	int			ns;
 
 	w->base = wb;
 	w->end = wb + wn;
 	memset(w->decided, 0, SIFT_PF_WINDOW_GRANULES * np);
 	for (uint32 i = 0; i < wn; i++)
 		w->skipped[i] = granule_ruled_out(rel, s, schema, pin, pp, dir, zones, g0, wb + i, exc, nexc, tix, w->decided + i * np);
-	ns = sift_pf_survivor_spans(w->skipped, wb, wn, spans);
-	if (dir != NULL && ns > 0 && sift_pf_window_wanted(wb - g0, sift_afilt_dense(&s->lf.af)))
-		F2_STAT_ADD(prefetched, sift_f2_prefetch_spans(rel, pin->part, dir, (const uint32 (*)[2]) spans, ns));
 }
 
 static int
@@ -458,9 +446,10 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 			prune_window(rel, s, schema, pin, pp, dir, zones, g0, g, g1, exc, nexc, tix, &win);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(gcx);
+			sift_f2_prefetch_window(rel, s, pin, schema, dir, zones, bound_zones, g0, &win, exc, nexc, tix, snap, offer_zones, offer_exc, px);
 		}
 		uint32		wi = s->preloaded == NULL ? g - win.base : 0;
-		if (win.skipped[wi] || (bound_zones != NULL && sift_f2_bound_excludes(s->bound, &bound_zones[g], sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf]))))
+		if (win.skipped[wi] || (s->preloaded != NULL && bound_zones != NULL && sift_f2_bound_excludes(s->bound, &bound_zones[g], sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf]))))
 			continue;
 		if (s->survey)
 		{
@@ -470,9 +459,6 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		if (mask != NULL && sift_scan_mask_empty(mask, dir[g].nrows))
 			continue;
 		dg = sift_f2_pin_dv_granule(rel, pin, g);
-		if (mask == NULL && s->gran_sink != NULL && s->bridge == NULL && s->cands == NULL && s->preloaded == NULL &&
-			sift_f2_call_gran_sink(s, rel, pin, schema, g, g0, zones, exc, nexc, dg, snap, win.decided + (Size) wi * np, offer_zones, offer_exc, pend_hit, px))
-			continue;
 		if (mask == NULL && s->pinwin != NULL && sift_pin_win_take(s->pinwin, rel, s, schema, pin, pp, g, win.decided + (Size) wi * np, px, snap))
 		{
 			F2_GRANS(s, scanned);

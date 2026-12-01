@@ -250,6 +250,8 @@ col/am/
 col/api/journal.h
 col/api/rel.h
 col/codec/gen.h
+col/cluster.c
+col/cluster.h
 col/dictcache.c
 col/dictshm/dictshm.c
 col/dictshm/dictshm.h
@@ -304,6 +306,7 @@ col/f2/build/stage_slice.c
 col/f2/cache.c
 col/f2/cache.h
 col/f2/check.c
+col/f2/cluster.c
 col/f2/col_delta/idx.c
 col/f2/col_delta/idx.h
 col/f2/col_delta/srv.c

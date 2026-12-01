@@ -279,8 +279,6 @@ void
 sift_ht_presize(SiftSaltedHT *ht, uint32 n)
 {
 	sift_ht_reserve(ht, n);
-	if (!ht->inline_ext && ht->ext_stride != 0 && n > ht->ext_cap)
-		ext_resize(ht, n);
 }
 
 /* A zeroed state block for a new group */

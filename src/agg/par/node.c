@@ -115,7 +115,8 @@ sift_agg_par_node_summary(const SiftAggParNode *pn, SiftAggParSummary *out)
 		.morsels_stolen = pn->total.morsels_stolen,.radix_parts = pn->radix_parts,.partial_recs = pn->ring_recs,.partial_bytes = pn->ring_bytes,
 		.rows_scanned = pn->total.rows_scanned,.grans_scanned = pn->total.grans_scanned,.grans_pruned_zone = pn->total.grans_pruned_zone,.grans_pruned_skip = pn->total.grans_pruned_skip,.grans_pruned_dict = pn->total.grans_pruned_dict,.grans_preagg = pn->total.grans_preagg,.grans_preagg_delta = pn->total.grans_preagg_delta,
 		.grans_preagg_super = pn->total.grans_preagg_super,.grans_preagg_net = pn->total.grans_preagg_net,.grans_except_read = pn->total.grans_except_read,
-		.point_rows = pn->total.point_rows,.heap_vet_rows = pn->total.heap_vet_rows,
+		.point_rows = pn->total.point_rows,.heap_vet_rows = pn->total.heap_vet_rows,.log_vet_rows = pn->total.log_vet_rows,
+		.aio_batches = pn->total.aio_batches,.aio_blocks = pn->total.aio_blocks,
 		.topk_dropped = pn->total.topk_dropped,.workers = pn->total.workers};
 }
 
@@ -385,6 +386,9 @@ sift_agg_par_node_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *
 		work->grans_pruned_skip = stats->grans_pruned_skip;
 		work->grans_pruned_dict = stats->grans_pruned_dict;
 		work->heap_vet_rows = stats->heap_vet_rows;
+		work->log_vet_rows = stats->log_vet_rows;
+		work->aio_batches = stats->aio_batches;
+		work->aio_blocks = stats->aio_blocks;
 		work->workers = 1;
 	}
 	pfree(scan);
@@ -456,6 +460,9 @@ sift_agg_par_node_explain(const SiftAggParNode *par, SiftAggExplainStats *ex)
 	ex->grans_except_read += ps.grans_except_read;
 	ex->point_rows += ps.point_rows;
 	ex->heap_vet_rows += ps.heap_vet_rows;
+	ex->log_vet_rows += ps.log_vet_rows;
+	ex->aio_batches += ps.aio_batches;
+	ex->aio_blocks += ps.aio_blocks;
 	ex->par_morsels_stolen = ps.morsels_stolen;
 	ex->par_radix_parts = ps.radix_parts;
 	ex->par_partial_recs = ps.partial_recs;

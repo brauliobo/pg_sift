@@ -656,7 +656,7 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 {
 	XLine		l;
 	const bool	hybrid = st->bm25_hits > 0 || st->hybrid_col_grans > 0,
-				scope = st->scope_l2_hits > 0 || st->scope_topk_ring_rows > 0 || st->heap_vet_rows > 0;
+				scope = st->scope_l2_hits > 0 || st->scope_topk_ring_rows > 0 || st->heap_vet_rows > 0 || st->log_vet_rows > 0;
 
 	ExplainOpenGroup("Sift", "Sift", true, es);
 	if (st->parts_scanned + st->parts_pruned_key + st->parts_pruned_time + st->l0_slabs_read > 0)
@@ -728,6 +728,8 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 		xl_int(&l, "Stored Summary Hits", (st->scope_l2_hits == 1 ? "stored summary hit" : "stored summary hits"), st->scope_l2_hits, true);
 		xl_int(&l, "Rows From Stored Top-N", "rows from stored Top-N", st->scope_topk_ring_rows, true);
 		xl_int(&l, "Top-N Rows Spilled", "Top-N rows spilled", st->scope_topk_spill_rows, true);
+		if (st->log_vet_rows > 0)
+			xl_int(&l, "Rows Checked Against Log", "rows checked against log", st->log_vet_rows, false);
 		xl_int(&l, "Rows Checked Against Heap", "rows checked against heap", st->heap_vet_rows, true);
 		xl_end(&l);
 	}
@@ -911,6 +913,9 @@ void
 sift_agg_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex)
 {
 	ex->heap_vet_rows = s->heap_vet_rows;
+	ex->log_vet_rows = s->log_vet_rows;
+	ex->aio_batches = s->aio_batches;
+	ex->aio_blocks = s->aio_blocks;
 	ex->grans_scanned = s->grans;
 	ex->grans_threaded = s->grans_threaded;
 	ex->grans_replayed = s->grans_replayed;

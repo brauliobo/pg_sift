@@ -277,6 +277,13 @@ sift_dictseen_count(const SiftDictSeen *d)
 	return d->ht_used;
 }
 
+uint64
+sift_dictseen_bytes(const SiftDictSeen *d)
+{
+	return (uint64) d->part.off_cap * sizeof(uint32) + (uint64) d->part.bytes_cap +
+		(uint64) d->bits_cap * sizeof(uint64) + (uint64) d->ht_cap * sizeof(DictSlot) + (uint64) d->arena_cap;
+}
+
 void
 sift_dictseen_free(SiftDictSeen *d)
 {

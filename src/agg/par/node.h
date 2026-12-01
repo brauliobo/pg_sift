@@ -38,6 +38,9 @@ typedef struct SiftAggParSummary
 	uint64		grans_except_read;
 	uint64		point_rows;
 	uint64		heap_vet_rows;
+	uint64		log_vet_rows;
+	uint64		aio_batches;
+	uint64		aio_blocks;
 	uint64		topk_dropped;
 	uint64		workers;
 } SiftAggParSummary;

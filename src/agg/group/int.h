@@ -125,6 +125,7 @@ struct SiftAggGroup
 	bool		dist_done;		/* the sets of pairs are finished and have handed their counts to the groups */
 	int		   *dslot;			/* the slot of each aggregate in a distinct set (-1 for the others) */
 	uint64		dist_budget;	/* of budget: what the distinct sets of all the sets of keys may hold; the groups have the rest */
+	uint64		dist_peak_bytes;	/* peak distinct state bytes held across live and freed distinct structures */
 	uint64		dist_spill_puts;	/* the records and bytes the distinct sets wrote to temporary files, kept when the sets are freed */
 	uint64		dist_spill_bytes;
 	uint64		budget;
@@ -393,6 +394,8 @@ extern bool group_dist_dict_fits(const SiftDictSrc *src);
 extern void group_dist_dict_part(SiftAggGroup *g, int attno, const SiftDictSrc *src);
 /* The sets resolve their partitions: the counts of the groups reach their accumulators */
 extern void group_dist_finish(SiftAggGroup *g);
+extern uint64 group_dist_bytes(const SiftAggGroup *g);
+extern void group_dist_note_peak(SiftAggGroup *g);
 extern void group_dist_free(SiftAggGroup *g);
 
 /* group_rec.c: the bulk records of sift_agg_group_bulk_begin. settle: when the group table holds groups too (or K best are asked), the records go to the table; else they are the groups */

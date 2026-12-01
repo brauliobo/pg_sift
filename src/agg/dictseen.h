@@ -48,6 +48,7 @@ extern void sift_dictseen_drain(SiftDictSeen *d, SiftDictSeenEmit emit, void *ar
 
 /* The strings of the parts folded so far (the part being read holds at most the codes of its dictionary more) */
 extern uint64 sift_dictseen_count(const SiftDictSeen *d);
+extern uint64 sift_dictseen_bytes(const SiftDictSeen *d);
 extern void sift_dictseen_free(SiftDictSeen *d);
 
 #endif							/* SIFT_AGG_DICTSEEN_H */

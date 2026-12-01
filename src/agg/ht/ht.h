@@ -167,7 +167,7 @@ extern void sift_ht_shrink_to(SiftSaltedHT *ht, uint32 min_slots);
 /* Room for n more groups without growing: the slots a batch of upserts returns stay valid */
 extern void sift_ht_reserve(SiftSaltedHT *ht, uint32 n);
 extern void sift_ht_reserve_batch(SiftSaltedHT *ht, uint32 n);
-/* Room for n groups in the slots and in the state blocks at once, so that a scan that meets about n groups grows nothing */
+/* Room for n groups in the slots at once, so that a scan that meets about n groups does not rehash slots early; ext_slab grows lazily on demand */
 extern void sift_ht_presize(SiftSaltedHT *ht, uint32 n);
 /* The slot of the key (found = true), or a new one with the hash and key set, flags 0, ext_idx SIFT_HT_NO_EXT (a zeroed state block if the table has them) and the aggregates zero; grows when full. Inline-key tables only */
 extern SiftAggSlot64 *sift_ht_upsert(SiftSaltedHT *ht, uint64 hash, const SiftInlineKey16 *key, bool *found);
