@@ -143,7 +143,7 @@ keep(const DictKey *k)
 	uint32		off[3] = {0, 3, 6};
 	SiftCDict	d = {.n = 2,.off = off,.bytes = "abcdef",.nbytes = 6};
 
-	SIFT_CHECK(sift_dictshm_write(k, &d));
+	SIFT_CHECK(sift_dictshm_write(k, &d) == SIFT_DICTSHM_KEPT);
 }
 
 /* Whether the read raised an ERROR, caught as the caller of the code under test would catch it */
@@ -203,10 +203,10 @@ test_bucket_admission(void)
 
 	keep(&facts);
 	dshm->head = 0;
-	SIFT_CHECK(!sift_dictshm_write(&events, &d));
-	SIFT_CHECK(!sift_dictshm_write(&orders, &d));
-	SIFT_CHECK(sift_dictshm_write(&events, &d));
-	SIFT_CHECK(sift_dictshm_write(&orders, &d));
+	SIFT_CHECK(sift_dictshm_write(&events, &d) == SIFT_DICTSHM_DEFERRED);
+	SIFT_CHECK(sift_dictshm_write(&orders, &d) == SIFT_DICTSHM_DEFERRED);
+	SIFT_CHECK(sift_dictshm_write(&events, &d) == SIFT_DICTSHM_KEPT);
+	SIFT_CHECK(sift_dictshm_write(&orders, &d) == SIFT_DICTSHM_KEPT);
 }
 
 int

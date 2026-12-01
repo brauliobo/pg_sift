@@ -178,7 +178,7 @@ load_run(SiftKeyStore *ks, const SiftSegEntry *e)
 		sift_sr_release(&sr);
 		if (run == NULL || run->n != head.n)
 			ks_corrupt(ks->rel, "a run does not parse");
-		if (sift_dictshm_write(&key, run) && (shared = sift_dictshm_read_cached(&key, v->cx)) != NULL)
+		if (sift_dictshm_write(&key, run) == SIFT_DICTSHM_KEPT && (shared = sift_dictshm_read_cached(&key, v->cx)) != NULL)
 		{
 			MemoryContextDelete(cx);
 			run = shared;

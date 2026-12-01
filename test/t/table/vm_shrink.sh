@@ -14,9 +14,16 @@ sql vs "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_walinspect" "CREATE TABLE
 
 blocks() { sql vs "SELECT pg_relation_size('v') / current_setting('block_size')::int"; }
 vm_records() { # the records of the map that a VACUUM writes
-	sql vs "SELECT pg_current_wal_insert_lsn()" >"$(dir vs)/lsn"
-	sql vs "VACUUM v" >/dev/null
-	sql vs "SELECT count(*) FROM pg_get_wal_records_info('$(cat "$(dir vs)/lsn")', pg_current_wal_insert_lsn()) WHERE resource_manager = 'pg_sift_table_vm'"
+	local before after
+	before=$(sql vs "SELECT pg_current_wal_insert_lsn()") || return
+	sql vs "VACUUM v" >/dev/null || return
+	after=$(sql vs "SELECT pg_current_wal_insert_lsn()") || return
+	if [[ $before == "$after" ]]; then
+		echo 0
+	else
+		sql vs "SELECT pg_switch_wal()" >/dev/null || return
+		sql vs "SELECT count(*) FROM pg_get_wal_records_info('$before', '$after') WHERE resource_manager = 'pg_sift_table_vm'"
+	fi
 }
 
 before=$(blocks)

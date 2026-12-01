@@ -673,7 +673,7 @@ ent_enter(Dshm *s, const DictKey *k, uint32 flags, Size off, Size total, int *ev
 	return slot;
 }
 
-bool
+SiftDictShmWrite
 sift_dictshm_write(const DictKey *k, const SiftCDict *d)
 {
 	Dshm	   *s;
@@ -688,24 +688,24 @@ sift_dictshm_write(const DictKey *k, const SiftCDict *d)
 				evicted = 0;
 
 	if (l.total < (TEST_MODE(1) ? 0 : DSHM_MIN_BYTES) || d->n == 0 || (s = dshm_get()) == NULL || l.total > s->size / 2 || !ring_get(s))
-		return false;
+		return SIFT_DICTSHM_SKIPPED;
 	sift_stat_add(SIFT_STAT_DICT_SHARED_MISSES, 1);
 	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
 	if (ent_with(s, k, flags) != NULL)
 	{
 		LWLockRelease(&s->ring_lock.lock);
-		return true;
+		return SIFT_DICTSHM_KEPT;
 	}
 	if (in_flight(s, k, flags))
 	{
 		LWLockRelease(&s->ring_lock.lock);
-		return false;
+		return SIFT_DICTSHM_DEFERRED;
 	}
 	if (!admit(s, k, l.total) || !ring_take(s, l.total, &off, &flight, &evicted))
 	{
 		LWLockRelease(&s->ring_lock.lock);
 		sift_stat_add(SIFT_STAT_DICT_SHARED_HELD, 1);
-		return false;
+		return SIFT_DICTSHM_DEFERRED;
 	}
 	s->flight[flight].key = *k;
 	s->flight[flight].flags = flags;
@@ -728,7 +728,7 @@ sift_dictshm_write(const DictKey *k, const SiftCDict *d)
 	LWLockRelease(bucket_lock_of(s, (int) (bucket(s, k) - s->dir)));
 	LWLockRelease(&s->ring_lock.lock);
 	sift_shm_note_eviction(SIFT_SHM_COL_DICT, evicted);
-	return slot >= 0;
+	return slot >= 0 ? SIFT_DICTSHM_KEPT : SIFT_DICTSHM_DEFERRED;
 }
 
 

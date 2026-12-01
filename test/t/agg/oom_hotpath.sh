@@ -26,7 +26,8 @@ pair() {
 			"VACUUM (FREEZE, ANALYZE) $t" >/dev/null || bail "table $t failed"
 	done
 }
-pair wn 20000 100000 "id int, g int, x numeric(10,2)" "i, i % 4, (i % 997) / 8.0" "CREATE INDEX ON {T} USING sift_col (g, id, x)"
+pair wn 20000 100000 "id int, tenant_id int, value_num numeric(10,2)" "i, i % 4, (i % 997) / 8.0" \
+	"CREATE INDEX ON {T} USING sift_col (tenant_id, id, value_num) WITH (key_order = 'tenant_id, id')"
 pair um 20000 100000 "id int, d date, items jsonb" "i, date '2000-01-01' + i % 10000, jsonb_build_array(jsonb_build_object('kind', 'k' || i % 5, 'qty', i % 7))" \
 	"CREATE INDEX ON {T} USING sift_col (id, d, items) WITH (paths = 'items[]{kind text, qty int4}')"
 pair ue 20000 100000 "id int, m jsonb" "i, jsonb_build_object('a' || i % 3, to_jsonb((i % 7)::text), 'b', i % 5)" "CREATE INDEX ON {T} USING sift_col (id, m) WITH (paths = 'm.* float8')"
@@ -62,7 +63,7 @@ flat() {
 	check "$1 holds the same memory over ${ROWS[$2_l]} rows as over ${ROWS[$2_s]} (+${s:+$((l - s))} kB, at most $max)" test "${l:-999999}" -le "$((${s:-0} + max))"
 }
 
-flat "numeric window functions" wn 4096 'Sift Window' "SELECT id, sum(x) OVER w, avg(x) OVER w, var_pop(x) OVER w, stddev_samp(x) OVER w FROM {T} WINDOW w AS (PARTITION BY g ORDER BY id)"
+flat "numeric window functions" wn 4096 'Sift Window' "SELECT id, sum(value_num) OVER w, avg(value_num) OVER w, var_pop(value_num) OVER w, stddev_samp(value_num) OVER w FROM {T} WINDOW w AS (PARTITION BY tenant_id ORDER BY id)"
 flat "date_trunc('month', date) of an unnest over 10,000 distinct days" um 64 "Expansion: Lateral" \
 	"SELECT date_trunc('month', d)::date, r.kind, sum(r.qty) FROM {T}, jsonb_to_recordset(items) r(kind text, qty int) GROUP BY 1, 2"
 UM="SELECT date_trunc('month', d)::date, r.kind, sum(r.qty) FROM um_l, jsonb_to_recordset(items) r(kind text, qty int) GROUP BY 1, 2"

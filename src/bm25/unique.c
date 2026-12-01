@@ -78,14 +78,16 @@ prober_open(Prober *p, Relation heap, Relation index)
 	p->estate = CreateExecutorState();
 	p->slot = p->segcx ? MakeSingleTupleTableSlot(CreateTupleDescCopyConstr(RelationGetDescr(heap)), table_slot_callbacks(heap)) :
 		table_slot_create(heap, NULL);
-	p->fetch = sift_table_index_fetch_begin(heap);
+	if (p->segcx == NULL)
+		p->fetch = sift_table_index_fetch_begin(heap);
 	p->predicate = p->info->ii_Predicate ? ExecPrepareQual(p->info->ii_Predicate, p->estate) : NULL;
 }
 
 static void
 prober_close(Prober *p)
 {
-	table_index_fetch_end(p->fetch);
+	if (p->fetch != NULL)
+		table_index_fetch_end(p->fetch);
 	ExecDropSingleTupleTableSlot(p->slot);
 	FreeExecutorState(p->estate);
 }
@@ -439,6 +441,7 @@ sift_bm25_unique_check(SiftUniqueProbe *p, const Datum *values, const bool *isnu
 	ItemPointerData lock = key_lock(key);
 	bool		duplicated;
 
+	p->fetch = sift_table_index_fetch_begin(p->heap);
 	PG_TRY();
 	{
 		duplicated = probe_locked(p, values, isnull, tid, &lock, key, layout);
@@ -446,7 +449,8 @@ sift_bm25_unique_check(SiftUniqueProbe *p, const Datum *values, const bool *isnu
 	PG_FINALLY();
 	{
 		ExecClearTuple(p->slot);
-		table_index_fetch_reset(p->fetch);
+		table_index_fetch_end(p->fetch);
+		p->fetch = NULL;
 	}
 	PG_END_TRY();
 	if (check == UNIQUE_CHECK_EXISTING)

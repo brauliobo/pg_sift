@@ -36,8 +36,14 @@ extern void sift_dictshm_join(void);
  */
 extern SiftCDict *sift_dictshm_read(const DictKey *k, MemoryContext parent);
 extern SiftCDict *sift_dictshm_read_cached(const DictKey *k, MemoryContext parent);
-/* Keeps d for the other backends when it is big enough to be worth it; false when it is not kept */
-extern bool sift_dictshm_write(const DictKey *k, const SiftCDict *d);
+typedef enum SiftDictShmWrite
+{
+	SIFT_DICTSHM_SKIPPED,
+	SIFT_DICTSHM_DEFERRED,
+	SIFT_DICTSHM_KEPT
+} SiftDictShmWrite;
+
+extern SiftDictShmWrite sift_dictshm_write(const DictKey *k, const SiftCDict *d);
 
 #ifdef SIFT_TESTING
 /* sift.test_col_dict_shared: 1 = every dictionary is shared, 2 = the table fails */
