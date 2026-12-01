@@ -114,7 +114,6 @@ sql	agg/zone/cost.sql	1	predates the budget of test/README.md
 sql	agg/zone/or.sql	1	predates the budget of test/README.md
 sql	agg/zone/sets.sql	1	predates the budget of test/README.md
 sql	bm25/and_many_terms.sql	1	predates the budget of test/README.md
-sql	bm25/dead_windows.sql	1	predates the budget of test/README.md
 sql	bm25/negation_dml_score.sql	1	predates the budget of test/README.md
 sql	bm25/build/memory.sql	1	predates the budget of test/README.md
 sql	col/advice_connect_keycut.sql	1	predates the budget of test/README.md

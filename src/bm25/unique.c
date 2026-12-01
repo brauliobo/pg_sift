@@ -76,7 +76,8 @@ prober_open(Prober *p, Relation heap, Relation index)
 	p->heap = heap;
 	p->info = BuildIndexInfo(index);
 	p->estate = CreateExecutorState();
-	p->slot = table_slot_create(heap, NULL);
+	p->slot = p->segcx ? MakeSingleTupleTableSlot(CreateTupleDescCopyConstr(RelationGetDescr(heap)), table_slot_callbacks(heap)) :
+		table_slot_create(heap, NULL);
 	p->fetch = sift_table_index_fetch_begin(heap);
 	p->predicate = p->info->ii_Predicate ? ExecPrepareQual(p->info->ii_Predicate, p->estate) : NULL;
 }
@@ -101,8 +102,8 @@ sift_bm25_unique_probe(Relation heap, Relation index, MemoryContext cx)
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	Prober	   *p = palloc0(sizeof(*p));
 
-	prober_open(p, heap, index);
 	p->segcx = sift_mem_allocset_create(cx, "sift unique segments");
+	prober_open(p, heap, index);
 	p->cleanup = (MemoryContextCallback) {.func = prober_cleanup,.arg = p};
 	MemoryContextRegisterResetCallback(AllocSetContextCreate(cx, "sift unique probe cleanup", ALLOCSET_SMALL_SIZES), &p->cleanup);
 	MemoryContextSwitchTo(old);
@@ -399,14 +400,11 @@ find_duplicate(Prober *p, uint64 key, SegFilter *f, const Datum *values, const b
  * The immutable segments are probed before the key lock is taken: a row enters them only from a write buffer, where the probe under the lock finds it, or by a promotion or a
  * merge that writes a segment the first probe did not see, which the probe under the lock reads too. The key lock is held over the write buffers only.
  */
-bool
-sift_bm25_unique_check(SiftUniqueProbe *p, const Datum *values, const bool *isnull,
-					   ItemPointer tid, IndexUniqueCheck check, uint64 key, uint32 layout)
+static bool
+probe_locked(Prober *p, const Datum *values, const bool *isnull, ItemPointer tid, ItemPointer lock, uint64 key, uint32 layout)
 {
 	Relation	index = p->index;
-	Relation	heap = p->heap;
 	bool		duplicated;
-	ItemPointerData lock = key_lock(key);
 
 	for (;;)
 	{
@@ -419,26 +417,42 @@ sift_bm25_unique_check(SiftUniqueProbe *p, const Datum *values, const bool *isnu
 		duplicated = find_duplicate(p, key, &immutable, values, isnull, tid, &xwait, &at, &token);
 		if (!TransactionIdIsValid(xwait))
 		{
-			LockTuple(index, &lock, ExclusiveLock);
+			LockTuple(index, lock, ExclusiveLock);
 			if (!duplicated)
 				duplicated = find_duplicate(p, key, &(SegFilter) {.seen = immutable.read,.layout = layout}, values, isnull, tid, &xwait, &at, &token);
 			if (!TransactionIdIsValid(xwait))
 				break;
-			UnlockTuple(index, &lock, ExclusiveLock);
+			UnlockTuple(index, lock, ExclusiveLock);
 		}
 		if (token != 0)
 			SpeculativeInsertionWait(xwait, token);
 		else
-			XactLockTableWait(xwait, heap, &at, XLTW_InsertIndex);
+			XactLockTableWait(xwait, p->heap, &at, XLTW_InsertIndex);
 	}
-	ExecClearTuple(p->slot);
-	table_index_fetch_reset(p->fetch);
+	return duplicated;
+}
+
+bool
+sift_bm25_unique_check(SiftUniqueProbe *p, const Datum *values, const bool *isnull,
+					   ItemPointer tid, IndexUniqueCheck check, uint64 key, uint32 layout)
+{
+	ItemPointerData lock = key_lock(key);
+	bool		duplicated;
+
+	PG_TRY();
+	{
+		duplicated = probe_locked(p, values, isnull, tid, &lock, key, layout);
+	}
+	PG_FINALLY();
+	{
+		ExecClearTuple(p->slot);
+		table_index_fetch_reset(p->fetch);
+	}
+	PG_END_TRY();
 	if (check == UNIQUE_CHECK_EXISTING)
-		UnlockTuple(index, &lock, ExclusiveLock);
-	if (duplicated && check == UNIQUE_CHECK_YES)
-		duplicate(heap, index, values, isnull, false);
-	if (duplicated && check == UNIQUE_CHECK_EXISTING)
-		duplicate(heap, index, values, isnull, false);
+		UnlockTuple(p->index, &lock, ExclusiveLock);
+	if (duplicated && (check == UNIQUE_CHECK_YES || check == UNIQUE_CHECK_EXISTING))
+		duplicate(p->heap, p->index, values, isnull, false);
 	return !duplicated;
 }
 

@@ -279,12 +279,10 @@ SELECT sift._test_poke('t_idx', 0, 30, 10, 2);
  
 (1 row)
 
-SELECT expect($$ SELECT sift._test_check('t_idx') $$);
-                                                                                              expect                                                                                              
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- 55000: sift index "t_idx" uses on-disk format 1.10, newer than this pg_sift supports (up to 1.9) | Upgrade the pg_sift library to the release that wrote this index, on every node that reads it.
+SELECT expect($$ SELECT sift._test_check('t_idx') $$) \g (format=unaligned)
+expect
+55000: sift index "t_idx" uses on-disk format 1.10, newer than this pg_sift supports (up to 1.9) | Upgrade the pg_sift library to the release that wrote this index, on every node that reads it.
 (1 row)
-
 SELECT fresh();
  fresh 
 -------
