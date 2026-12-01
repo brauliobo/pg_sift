@@ -73,8 +73,4 @@ extern bool sift_winvar_int_add(SiftWinVarInt *s, int64 x);
 /* false: num does not fit 256 bits (cannot happen below 2^64 rows of int8) */
 extern bool sift_winvar_int_final(const SiftWinVarInt *s, SiftWinVarKind kind, SiftWinVarExact *out);
 
-/* The digits of v with a decimal point scale digits from the right ("12345" scale 2 is "123.45"; "5" scale 3 is "0.005"); false when cap is too small */
-extern bool sift_u256_to_dec(const SiftU256 *v, int scale, char *buf, size_t cap);
-extern bool sift_u128_to_dec(unsigned __int128 v, char *buf, size_t cap);
-
 #endif							/* SIFT_AGG_WIN_X_VAR_H */

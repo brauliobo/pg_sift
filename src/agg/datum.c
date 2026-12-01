@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_type_d.h"
+#include "libpq/pqformat.h"
 #include "utils/builtins.h"
 #include "utils/datum.h"
 #include "utils/date.h"
@@ -167,10 +168,64 @@ sift_agg_native_datum(const SiftVec *v, uint16 r, Oid typid, int scale)
 	return (Datum) 0;
 }
 
+static Datum
+numeric_wire(const uint16 *digits, int n, int weight, uint16 sign, int scale)
+{
+	char		data[(4 + 21) * sizeof(uint16)];
+	StringInfoData wire = {.data = data,.maxlen = sizeof(data)};
+
+	pq_writeint16(&wire, n);
+	pq_writeint16(&wire, weight);
+	pq_writeint16(&wire, sign);
+	pq_writeint16(&wire, scale);
+	for (int i = n - 1; i >= 0; i--)
+		pq_writeint16(&wire, digits[i]);
+	return DirectFunctionCall3(numeric_recv, PointerGetDatum(&wire), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
+}
+
+Datum
+sift_agg_numeric_from_words(const uint64 *words, int nwords, bool negative, int scale)
+{
+	static const uint32 powers[] = {1, 10, 100, 1000};
+	const int	pad = (4 - scale % 4) % 4;
+	uint64		limbs[4];
+	uint16		digits[21];
+	uint32		carry = 0;
+	int			n = 0;
+
+	Assert(nwords > 0 && nwords <= lengthof(limbs) && scale >= 0);
+	memcpy(limbs, words, nwords * sizeof(uint64));
+	while (nwords > 0)
+	{
+		unsigned __int128 rem = 0;
+		uint32		group;
+
+		for (int i = nwords - 1; i >= 0; i--)
+		{
+			const unsigned __int128 part = (rem << 64) | limbs[i];
+
+			limbs[i] = (uint64) (part / 10000);
+			rem = part % 10000;
+		}
+		group = (uint32) rem * powers[pad] + carry;
+		Assert(n < lengthof(digits));
+		digits[n++] = group % 10000;
+		carry = group / 10000;
+		while (nwords > 0 && limbs[nwords - 1] == 0)
+			nwords--;
+	}
+	if (carry)
+	{
+		Assert(n < lengthof(digits));
+		digits[n++] = carry;
+	}
+	return numeric_wire(digits, n, n - 1 - (scale + pad) / 4, negative ? 0x4000 : 0, scale);
+}
+
 Datum
 sift_agg_numeric_nan(void)
 {
-	return DirectFunctionCall3(numeric_in, CStringGetDatum("NaN"), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
+	return numeric_wire(NULL, 0, 0, 0xC000, 0);
 }
 
 Datum

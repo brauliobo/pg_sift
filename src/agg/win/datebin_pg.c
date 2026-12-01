@@ -3,9 +3,7 @@
  */
 #include "agg/win/datebin_pg.h"
 
-#include "fmgr.h"
-#include "utils/builtins.h"
-#include "utils/numeric.h"
+#include "agg/datum.h"
 
 void
 sift_datebin_raise(SiftDateBinStatus s)
@@ -29,8 +27,8 @@ sift_datebin_raise(SiftDateBinStatus s)
 Datum
 sift_numavg_datum(const SiftNumAvg *a)
 {
-	char		txt[1100];
+	const uint64 words[] = {(uint64) a->mag, (uint64) (a->mag >> 64)};
 
-	SIFT_INVARIANT(a->ok && sift_numavg_text(a, txt, sizeof(txt)) > 0, "numeric average: no value to convert");
-	return DirectFunctionCall3(numeric_in, CStringGetDatum(txt), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
+	Assert(a->ok);
+	return sift_agg_numeric_from_words(words, lengthof(words), a->neg, a->scale);
 }

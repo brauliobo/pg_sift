@@ -12,11 +12,10 @@
 #include "miscadmin.h"
 #include "storage/buffile.h"
 #include "utils/float.h"
-#include "utils/fmgrprotos.h"
-#include "utils/numeric.h"
 
 #include "agg/kern/int.h"
 #include "agg/window.h"
+#include "agg/win/datebin.h"
 
 typedef struct FuncState
 {
@@ -55,14 +54,20 @@ struct SiftWindowExec
 	uint64		group_first;	/* the index of the first row of the open peer group */
 	BufFile    *spill;			/* the rows of the open peer group that left the ring, in order: they are the rows before pend_first */
 	uint64		n_spilled;
+	bool		spill_rewound;
+	SiftWinVal	range_val[SIFT_WIN_MAX_FUNCS];
+	uint16		range_nulls;
 	bool		skipping;
 	uint32		max_lead;
 	bool		has_range;
-	SiftWinRow *ring;
+	char	   *ring;
+	SiftWinRow *replay;
+	Size		row_size;
 	uint32		cap;
 	FuncState	fs[SIFT_WIN_MAX_FUNCS];
-	SiftWinRow	cand;			/* SWIN_MODE_DISTINCT_LAST: the last row of the partition so far */
+	uint64		cand_tag;			/* SWIN_MODE_DISTINCT_LAST: the last row of the partition so far */
 	bool		has_cand;
+	uint64		yield_at;
 	uint64		seen;			/* rows that reached the offset and limit gate */
 	bool		done;
 	SiftWinStats st;
@@ -75,7 +80,9 @@ struct SiftWindowExec
 	uint64		ochg[SIFT_VEC_WORDS];
 	uint64		tmp[SIFT_VEC_WORDS];
 	uint16		cn;
-	const SiftWinBatch *batch;
+	SiftWinBatch batch;
+	uint16		pos;
+	bool		eof;
 };
 
 #define COL(w, c)	((w)->col + (size_t) (c) * SIFT_VEC_LEN)
@@ -175,8 +182,9 @@ sift_window_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_byt
 	w->cap = 64;
 	while (w->cap < w->max_lead + 2)
 		w->cap *= 2;
-	w->max_bytes = Max(max_bytes, w->fixed_bytes + (uint64) w->cap * sizeof(SiftWinRow));
-	w->ring = alloc_i128(cxt, (Size) w->cap * sizeof(SiftWinRow));
+	w->row_size = offsetof(SiftWinRow, res) + spec->n_funcs * sizeof(SiftWinVal);
+	w->max_bytes = Max(max_bytes, w->fixed_bytes + (uint64) w->cap * w->row_size);
+	w->ring = alloc_i128(cxt, (Size) w->cap * w->row_size);
 	return w;
 }
 
@@ -192,6 +200,8 @@ sift_window_free(SiftWindowExec *w)
 	}
 	if (w->spill)
 		BufFileClose(w->spill);
+	if (w->replay)
+		pfree(w->replay);
 	pfree(w->ring);
 	pfree(w->col);
 	pfree(w->colv);
@@ -221,7 +231,7 @@ emit_row(SiftWindowExec *w, const SiftWinRow *row)
 static SiftWinRow *
 slot_of(SiftWindowExec *w, uint64 idx)
 {
-	return &w->ring[idx & (w->cap - 1)];
+	return (SiftWinRow *) (w->ring + (idx & (w->cap - 1)) * w->row_size);
 }
 
 static void
@@ -240,7 +250,7 @@ default_of(const SiftWinFuncSpec *fn, SiftWinRow *r, int f)
 	set_res(r, f, fn->has_default ? fn->default_val : z, !fn->has_default);
 }
 
-/* the LEAD values of the row at idx, from the rows ahead that have arrived (idx + offset < n_recv), or their default */
+/* The result cell of a LEAD holds its argument until the row is emitted. Its target is still pending. */
 static void
 resolve_lead(SiftWindowExec *w, SiftWinRow *r, uint64 idx)
 {
@@ -251,10 +261,8 @@ resolve_lead(SiftWindowExec *w, SiftWinRow *r, uint64 idx)
 
 		if (fn->kind != SWIN_LEAD)
 			continue;
-		if (fn->offset == 0)
-			set_res(r, f, r->arg[f], (r->arg_nulls >> f) & 1);
-		else if (target < w->n_recv)
-			set_res(r, f, slot_of(w, target)->arg[f], (slot_of(w, target)->arg_nulls >> f) & 1);
+		if (target < w->n_recv)
+			set_res(r, f, slot_of(w, target)->res[f], (slot_of(w, target)->res_nulls >> f) & 1);
 		else
 			default_of(fn, r, f);
 	}
@@ -267,13 +275,20 @@ spill_ring(SiftWindowExec *w)
 	const uint64 upto = w->n_recv - w->max_lead;
 
 	if (!w->spill)
+	{
+		MemoryContext old = MemoryContextSwitchTo(w->cxt);
+
 		w->spill = BufFileCreateTemp(false);
+		MemoryContextSwitchTo(old);
+		if (!w->replay)
+			w->replay = alloc_i128(w->cxt, w->row_size);
+	}
 	for (uint64 i = w->pend_first; i < upto; i++)
 	{
 		SiftWinRow *r = slot_of(w, i);
 
 		resolve_lead(w, r, i);
-		BufFileWrite(w->spill, r, sizeof(SiftWinRow));
+		BufFileWrite(w->spill, r, w->row_size);
 		if ((i & 1023) == 0)
 			CHECK_FOR_INTERRUPTS();
 	}
@@ -285,74 +300,32 @@ static void
 grow_ring(SiftWindowExec *w)
 {
 	const uint64 ncap = (uint64) w->cap * 2;
-	SiftWinRow *nr;
+	char	   *nr;
 
-	if (w->fixed_bytes + ncap * sizeof(SiftWinRow) > w->max_bytes || ncap * sizeof(SiftWinRow) > MaxAllocSize)
+	if (w->fixed_bytes + ncap * w->row_size > w->max_bytes || ncap * w->row_size > MaxAllocSize)
 	{
 		spill_ring(w);
 		return;
 	}
-	nr = alloc_i128(w->cxt, (Size) ncap * sizeof(SiftWinRow));
+	nr = alloc_i128(w->cxt, (Size) ncap * w->row_size);
 	for (uint64 i = w->pend_first; i < w->n_recv; i++)
-		nr[i & (ncap - 1)] = w->ring[i & (w->cap - 1)];
+		memcpy(nr + (i & (ncap - 1)) * w->row_size, slot_of(w, i), w->row_size);
 	pfree(w->ring);
 	w->ring = nr;
 	w->cap = ncap;
 }
 
-/* sum as a numeric: sum = (hi * 2^32 + lo >> 32) * 2^32 + (lo & 0xFFFFFFFF), each step PostgreSQL's own numeric arithmetic */
-static Numeric
-numeric_of_i128(SiftI128 sum)
+bool
+sift_win_avg_integer(SiftI128 sum, uint64 count, SiftWinNum *out)
 {
-	const Datum two32 = NumericGetDatum(int64_to_numeric(INT64CONST(1) << 32));
-	Datum		n = NumericGetDatum(int64_to_numeric(sum.hi));
-	const uint64 parts[2] = {sum.lo >> 32, sum.lo & UINT32_MAX};
+	SiftNumAvg	a;
+	unsigned __int128 coef;
 
-	for (int i = 0; i < 2; i++)
-	{
-		const Datum shifted = DirectFunctionCall2(numeric_mul, n, two32),
-					part = NumericGetDatum(int64_to_numeric((int64) parts[i]));
-
-		pfree(DatumGetPointer(n));
-		n = DirectFunctionCall2(numeric_add, shifted, part);
-		pfree(DatumGetPointer(shifted));
-		pfree(DatumGetPointer(part));
-	}
-	pfree(DatumGetPointer(two32));
-	return DatumGetNumeric(n);
-}
-
-/* avg of an int4 or int8 as PostgreSQL gives it: the exact sum over the count by numeric_div, at the scale it picks */
-static SiftWinNum
-avg_numeric(SiftI128 sum, uint64 count)
-{
-	Numeric		total = numeric_of_i128(sum),
-				rows = int64_to_numeric((int64) count),
-				avg = DatumGetNumeric(DirectFunctionCall2(numeric_div, NumericGetDatum(total), NumericGetDatum(rows)));
-	char	   *text = DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum(avg)));
-	const char *point = strchr(text, '.');
-	unsigned __int128 coef = 0;
-	SiftWinNum	r;
-
-	for (const char *c = text + (text[0] == '-'); *c; c++)
-		if (*c != '.')
-			coef = coef * 10 + (unsigned) (*c - '0');
-	r.scale = point ? (int32) strlen(point + 1) : 0;
-	SIFT_INVARIANT(coef >> 95 == 0, "sift: the average of integers has more than 95 bits");
-	r.coef_lo = (uint64) coef;
-	r.coef_hi = (int32) (coef >> 64);
-	if (text[0] == '-')
-	{
-		const unsigned __int128 neg = -coef;
-
-		r.coef_lo = (uint64) neg;
-		r.coef_hi = (int32) (neg >> 64);
-	}
-	pfree(total);
-	pfree(rows);
-	pfree(avg);
-	pfree(text);
-	return r;
+	if (!sift_numavg_exact(sum, count, 0, &a) || a.mag >> 95 != 0)
+		return false;
+	coef = a.neg ? -a.mag : a.mag;
+	*out = (SiftWinNum) {.coef_lo = (uint64) coef,.coef_hi = (int32) (coef >> 64),.scale = a.scale};
+	return true;
 }
 
 /* the value of a function over its frame so far; false when it is NULL */
@@ -384,7 +357,7 @@ snapshot(const SiftWindowExec *w, int f, SiftWinVal *v)
 			if (flt)
 				v->f = s->sum_f / (double) s->count;
 			else
-				v->num = avg_numeric(s->sum_i, s->count);
+				SIFT_INVARIANT(sift_win_avg_integer(s->sum_i, s->count, &v->num), "window: the average of integers does not fit");
 			return true;
 		default:
 			if (!s->count)
@@ -434,46 +407,60 @@ accumulate(SiftWindowExec *w, int f, SiftWinVal arg, bool null)
 	s->count++;
 }
 
-/* the rows of the group that left the ring come back first, in order, with the value of the group */
-static void
-replay_spill(SiftWindowExec *w, const SiftWinVal *v, const bool *ok)
+static bool
+wants_row(const SiftWindowExec *w)
 {
-	SiftWinRow	r;
+	return !w->done && w->st.rows_out < w->yield_at;
+}
 
-	BufFileSeek(w->spill, 0, 0, SEEK_SET);
-	for (; w->n_spilled && !w->done; w->n_spilled--)
+static void
+replay_spill(SiftWindowExec *w)
+{
+	SiftWinRow *r = w->replay;
+
+	while (w->n_spilled && wants_row(w))
 	{
 		CHECK_FOR_INTERRUPTS();
-		BufFileReadExact(w->spill, &r, sizeof(r));
+		BufFileReadExact(w->spill, r, w->row_size);
 		for (int f = 0; f < w->spec.n_funcs; f++)
 			if (is_range_func(&w->spec.funcs[f]))
-				set_res(&r, f, v[f], !ok[f]);
-		emit_row(w, &r);
+				set_res(r, f, w->range_val[f], (w->range_nulls >> f) & 1);
+		w->n_spilled--;
+		emit_row(w, r);
 	}
-	BufFileClose(w->spill);
-	w->spill = NULL;
-	w->n_spilled = 0;
+	if (w->n_spilled == 0)
+	{
+		BufFileClose(w->spill);
+		w->spill = NULL;
+		w->spill_rewound = false;
+	}
 }
 
-/* the rows [from, to) of the group, in the file and in the ring, are one peer group that has ended: the RANGE functions give them their value */
 static void
-stamp_range(SiftWindowExec *w, uint64 from, uint64 to)
+finish_peer(SiftWindowExec *w)
 {
-	SiftWinVal	v[SIFT_WIN_MAX_FUNCS];
-	bool		ok[SIFT_WIN_MAX_FUNCS];
+	if (w->group_first == w->n_recv)
+		return;
+	w->range_nulls = 0;
+	for (int f = 0; f < w->spec.n_funcs; f++)
+		if (is_range_func(&w->spec.funcs[f]))
+		{
+			const bool	null = !snapshot(w, f, &w->range_val[f]);
 
-	for (int f = 0; f < w->spec.n_funcs; f++)
-		if (is_range_func(&w->spec.funcs[f]))
-			ok[f] = snapshot(w, f, &v[f]);
-	if (w->n_spilled)
-		replay_spill(w, v, ok);
-	for (int f = 0; f < w->spec.n_funcs; f++)
-		if (is_range_func(&w->spec.funcs[f]))
-			for (uint64 i = Max(from, w->pend_first); i < to; i++)
-				set_res(slot_of(w, i), f, v[f], !ok[f]);
+			w->range_nulls |= (uint16) (null << f);
+			for (uint64 i = Max(w->group_first, w->pend_first); i < w->n_recv; i++)
+				set_res(slot_of(w, i), f, w->range_val[f], null);
+		}
+	w->group_first = w->n_recv;
+	if (w->spill)
+	{
+		SIFT_INVARIANT(BufFileSeek(w->spill, 0, 0, SEEK_SET) == 0, "window: could not rewind the spill of a peer group");
+		w->spill_rewound = true;
+		replay_spill(w);
+	}
 }
 
-/* emits the rows that are ready: LEAD gets its value from the row ahead, or its default */
+/* LEAD gets its value from the row ahead, or its default at the end of the partition. */
 static void
 drain(SiftWindowExec *w, bool closing)
 {
@@ -485,7 +472,7 @@ drain(SiftWindowExec *w, bool closing)
 		if (w->has_range)
 			upto = Min(upto, w->group_first);
 	}
-	for (; w->pend_first < upto && !w->done; w->pend_first++)
+	for (; w->pend_first < upto && wants_row(w); w->pend_first++)
 	{
 		SiftWinRow *r = slot_of(w, w->pend_first);
 
@@ -502,17 +489,22 @@ close_partition(SiftWindowExec *w)
 	if (!w->has_cur)
 		return;
 	if (w->spec.mode == SWIN_MODE_DISTINCT_LAST && w->has_cand)
-		emit_row(w, &w->cand);
-	w->has_cand = false;
+	{
+		SiftWinRow row = {.tag = w->cand_tag,.part_idx = w->n_recv - 1};
+
+		w->has_cand = false;
+		emit_row(w, &row);
+	}
 	if (w->spec.mode == SWIN_MODE_WINDOW)
 	{
-		if (w->has_range && w->n_recv > w->group_first)
-			stamp_range(w, w->group_first, w->n_recv);
+		if (w->has_range)
+			finish_peer(w);
 		drain(w, true);
+		if (w->pend_first < w->n_recv)
+			return;
 	}
-	w->n_recv = 0;
-	w->pend_first = 0;
-	w->group_first = 0;
+	w->has_cur = false;
+	w->n_recv = w->pend_first = w->group_first = 0;
 }
 
 /* ---- the batch ---- */
@@ -526,7 +518,7 @@ norm_col(SiftWindowExec *w, int c, const SiftVec *v)
 	memset(dv, 0, SIFT_VEC_WORDS * sizeof(uint64));
 	for (uint16 j = 0; j < w->cn; j++)
 	{
-		const uint32 r = w->batch->mask ? w->sel[j] : j;
+		const uint32 r = w->batch.mask ? w->sel[j] : j;
 		const bool	valid = v->all_valid || BIT(v->valid, r);
 		int64		x = 0;
 
@@ -596,28 +588,11 @@ skip_partition(SiftWindowExec *w)
 }
 
 static void
-fill_row(SiftWindowExec *w, uint16 i, SiftWinRow *r)
+fill_row(const SiftWindowExec *w, uint16 i, SiftWinRow *row)
 {
-	memset(r, 0, sizeof(*r));
-	r->tag = w->batch->tag ? w->batch->tag[w->batch->mask ? w->sel[i] : i] : 0;
-	r->part_idx = w->n_recv;
-	for (int k = 0; k < w->spec.n_part; k++)
-		r->part[k] = COL(w, PCOL(k))[i];
-	for (int k = 0; k < w->spec.n_part; k++)
-		r->part_nulls |= (uint8) (!BIT(COLV(w, PCOL(k)), i) << k);
-	for (int k = 0; k < w->spec.n_ord; k++)
-	{
-		r->ord[k] = COL(w, OCOL(w, k))[i];
-		r->ord_nulls |= (uint8) (!BIT(COLV(w, OCOL(w, k)), i) << k);
-	}
-	for (int f = 0; f < w->spec.n_funcs; f++)
-	{
-		bool		null = true;
-
-		if (w->batch->arg[f])
-			r->arg[f] = val_at(w, f, i, &null);
-		r->arg_nulls |= (uint16) (null << f);
-	}
+	row->tag = w->batch.tag ? w->batch.tag[w->batch.mask ? w->sel[i] : i] : 0;
+	row->part_idx = w->n_recv;
+	row->res_nulls = 0;
 }
 
 /* the rank-like value the top-K of a partition tests for the row that is about to be taken */
@@ -646,12 +621,14 @@ take_row(SiftWindowExec *w, uint16 i, bool peer_start)
 	if (w->n_recv - w->pend_first >= w->cap)
 		grow_ring(w);
 	r = slot_of(w, w->n_recv);
+	memset(r, 0, w->row_size);
 	fill_row(w, i, r);
 	for (int f = 0; f < w->spec.n_funcs; f++)
 	{
 		const SiftWinFuncSpec *fn = &w->spec.funcs[f];
 		FuncState  *s = &w->fs[f];
-		const bool	null = (r->arg_nulls >> f) & 1;
+		bool		null = true;
+		const SiftWinVal arg = w->batch.arg[f] ? val_at(w, f, i, &null) : (SiftWinVal) {0};
 		SiftWinVal	v;
 
 		memset(&v, 0, sizeof(v));
@@ -674,7 +651,7 @@ take_row(SiftWindowExec *w, uint16 i, bool peer_start)
 				break;
 			case SWIN_LAG:
 				if (fn->offset == 0)
-					set_res(r, f, r->arg[f], null);
+					set_res(r, f, arg, null);
 				else
 				{
 					const uint32 at = (uint32) (w->n_recv % fn->offset);
@@ -683,22 +660,23 @@ take_row(SiftWindowExec *w, uint16 i, bool peer_start)
 						set_res(r, f, s->hist[at], s->hist_null[at]);
 					else
 						default_of(fn, r, f);
-					s->hist[at] = r->arg[f];
+					s->hist[at] = arg;
 					s->hist_null[at] = null;
 				}
 				break;
 			case SWIN_LEAD:
+				set_res(r, f, arg, null);
 				break;
 			case SWIN_FIRST_VALUE:
 				if (!w->n_recv)
 				{
-					s->first = r->arg[f];
+					s->first = arg;
 					s->first_null = null;
 				}
 				set_res(r, f, s->first, s->first_null);
 				break;
 			default:
-				accumulate(w, f, r->arg[f], null);
+				accumulate(w, f, arg, null);
 				if (!fn->range_frame)
 				{
 					const bool	ok = snapshot(w, f, &v);
@@ -734,67 +712,70 @@ reset_partition(SiftWindowExec *w, uint16 i)
 	}
 }
 
-static void
+static bool
 row_step(SiftWindowExec *w, uint16 i, bool pstart, bool ostart)
 {
-	bool		peer_start = ostart;
+	const bool	peer_start = pstart || ostart;
 
 	if (pstart)
 	{
 		close_partition(w);
-		if (w->done)
-			return;
+		if (!wants_row(w))
+			return false;
 		reset_partition(w, i);
-		peer_start = true;
 	}
-	else if (ostart && w->spec.mode == SWIN_MODE_WINDOW && w->has_range)
-		stamp_range(w, w->group_first, w->n_recv);
+	else if (ostart && w->has_range)
+	{
+		finish_peer(w);
+		drain(w, false);
+		if (!wants_row(w))
+			return false;
+	}
 	if (peer_start)
 	{
-		for (int k = 0; k < w->spec.n_ord; k++)
-			w->cur_ord[k] = COL(w, OCOL(w, k))[i];
 		w->cur_onull = 0;
 		for (int k = 0; k < w->spec.n_ord; k++)
+		{
+			w->cur_ord[k] = COL(w, OCOL(w, k))[i];
 			w->cur_onull |= (uint8) (!BIT(COLV(w, OCOL(w, k)), i) << k);
-		w->group_first = w->n_recv;
-		if (w->spec.mode == SWIN_MODE_WINDOW)
-			drain(w, false);
+		}
 	}
 	w->st.rows_looked++;
-	if (w->spec.mode == SWIN_MODE_DISTINCT_FIRST)
+	if (w->spec.mode != SWIN_MODE_WINDOW)
 	{
-		SiftWinRow	r;
+		SiftWinRow	row;
 
-		fill_row(w, i, &r);
-		emit_row(w, &r);
-		skip_partition(w);
-		return;
+		fill_row(w, i, &row);
+		if (w->spec.mode == SWIN_MODE_DISTINCT_FIRST)
+		{
+			emit_row(w, &row);
+			skip_partition(w);
+		}
+		else
+		{
+			w->cand_tag = row.tag;
+			w->has_cand = true;
+			w->n_recv++;
+		}
 	}
-	if (w->spec.mode == SWIN_MODE_DISTINCT_LAST)
+	else if (w->spec.topk.active && topk_value(w, peer_start) > w->spec.topk.k)
+		skip_partition(w);
+	else
 	{
-		fill_row(w, i, &w->cand);
-		w->has_cand = true;
-		w->n_recv++;
-		return;
+		take_row(w, i, peer_start);
+		if (w->spec.topk.active && w->spec.funcs[w->spec.topk.func].kind == SWIN_ROW_NUMBER && (int64) w->n_recv >= w->spec.topk.k)
+			skip_partition(w);
 	}
-	if (w->spec.topk.active && topk_value(w, peer_start) > w->spec.topk.k)
-	{
-		skip_partition(w);
-		return;
-	}
-	take_row(w, i, peer_start);
-	drain(w, false);
-	if (w->spec.topk.active && w->spec.funcs[w->spec.topk.func].kind == SWIN_ROW_NUMBER && (int64) w->n_recv >= w->spec.topk.k)
-		skip_partition(w);
+	return true;
 }
 
 static void
-consume_batch(SiftWindowExec *w, const SiftWinBatch *b)
+prepare_batch(SiftWindowExec *w)
 {
+	const SiftWinBatch *b = &w->batch;
 	const int	nk = w->spec.n_part,
 				no = w->spec.n_ord;
 
-	w->batch = b;
 	w->cn = b->mask ? sift_aggk->mask_to_sel16(w->sel, b->mask, b->n) : b->n;
 	w->st.rows_in += w->cn;
 	if (!w->cn)
@@ -816,35 +797,51 @@ consume_batch(SiftWindowExec *w, const SiftWinBatch *b)
 		for (int x = 0; x < AK_NW(w->cn); x++)
 			dst[x] |= w->tmp[x];
 	}
-	for (uint16 i = 0; i < w->cn && !w->done; i++)
-	{
-		const bool	pstart = i == 0 ? (!w->has_cur || key_differs(w, 0, nk, 0, w->cur_part, w->cur_pnull)) : BIT(w->pchg, i);
+}
 
-		if (w->skipping && !pstart)
-		{
-			i = next_set(w->pchg, i + 1, w->cn) - 1;
-			continue;
-		}
-		row_step(w, i, pstart, i == 0 ? key_differs(w, nk, no, 0, w->cur_ord, w->cur_onull) : (bool) BIT(w->ochg, i));
-	}
+static void
+consume_row(SiftWindowExec *w)
+{
+	const uint16 i = w->pos;
+	const int	nk = w->spec.n_part;
+	const bool	pstart = i == 0 ? (!w->has_cur || key_differs(w, 0, nk, 0, w->cur_part, w->cur_pnull)) : BIT(w->pchg, i);
+	const bool	ostart = i == 0 ? key_differs(w, nk, w->spec.n_ord, 0, w->cur_ord, w->cur_onull) : (bool) BIT(w->ochg, i);
+
+	if (w->skipping && !pstart)
+		w->pos = next_set(w->pchg, i + 1, w->cn);
+	else if (row_step(w, i, pstart, ostart))
+		w->pos++;
 }
 
 bool
 sift_window_step(SiftWindowExec *w)
 {
-	SiftWinBatch b;
-
-	memset(&b, 0, sizeof(b));
-	if (!w->done && w->next(w->src, &b))
+	w->yield_at = w->st.rows_out + 1;
+	while (wants_row(w))
 	{
-		consume_batch(w, &b);
-		return true;
+		if (w->spill_rewound)
+			replay_spill(w);
+		if (w->spec.mode == SWIN_MODE_WINDOW)
+			drain(w, false);
+		if (!wants_row(w))
+			break;
+		if (w->pos < w->cn)
+			consume_row(w);
+		else if (w->eof)
+		{
+			close_partition(w);
+			break;
+		}
+		else
+		{
+			CHECK_FOR_INTERRUPTS();
+			w->batch = (SiftWinBatch) {0};
+			w->pos = 0;
+			w->eof = !w->next(w->src, &w->batch);
+			prepare_batch(w);
+		}
 	}
-	if (!w->done)
-		close_partition(w);
-	w->done = true;
-	w->has_cur = false;
-	return false;
+	return w->st.rows_out == w->yield_at;
 }
 
 void

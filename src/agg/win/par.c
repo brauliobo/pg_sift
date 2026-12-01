@@ -18,6 +18,19 @@
 #define RG_GROUP_BYTES(np)	((uint64) (np) * RG_GROUP_BYTE)
 #define RG_NO_GROUP			UINT32_MAX
 
+typedef struct SiftWinRegroupSpec
+{
+	int			ncols;
+	SiftVecType type[SIFT_AGG_MAX_COLS];
+	int16		scale[SIFT_AGG_MAX_COLS];
+	int			n_part;
+	int			part_slot[SIFT_WIN_MAX_KEYS];
+	int			n_ord;
+	SiftWinPsKey ord[SIFT_WIN_MAX_KEYS];
+	uint64		keep;
+	uint64		max_bytes;
+} SiftWinRegroupSpec;
+
 typedef struct Regroup
 {
 	SiftAggSource src;			/* first: the source handed out */
@@ -26,7 +39,6 @@ typedef struct Regroup
 	SiftWinRegroupSpec spec;
 	size_t		esz[SIFT_AGG_MAX_COLS];
 	uint64		row_bytes;
-	bool		drained;
 	uint32		n;
 	uint32		cap;
 	char	   *data[SIFT_AGG_MAX_COLS];
@@ -47,7 +59,7 @@ typedef struct Regroup
 	char	   *obuf[SIFT_AGG_MAX_COLS];
 	uint64		ovalid[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];
 	uint64		onan[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];
-	SiftVec		ovec[SIFT_AGG_MAX_COLS];
+	SiftVec		ovec[SIFT_AGG_MAX_COLS + SIFT_WIN_MAX_KEYS];
 	uint64	   *otag;
 } Regroup;
 
@@ -228,16 +240,17 @@ free_rows(Regroup *g)
 	g->slot = NULL;
 }
 
-/* the rows do not fit: they go to a sort by the partition keys, which puts the partitions together as it puts the rows of each in the order they came */
+/* The spill gives each partition in its window order. */
 static void
 start_spill(Regroup *g)
 {
-	SiftWinPsSpec ps = {.ncols = g->spec.ncols,.n_ord = g->spec.n_part,.max_bytes = g->spec.max_bytes};
+	SiftWinPsSpec ps = {.ncols = g->spec.ncols,.n_ord = g->spec.n_part + g->spec.n_ord};
 
 	memcpy(ps.type, g->spec.type, sizeof(ps.type));
 	memcpy(ps.scale, g->spec.scale, sizeof(ps.scale));
 	for (int k = 0; k < g->spec.n_part; k++)
 		ps.ord[k] = (SiftWinPsKey) {.slot = g->spec.part_slot[k]};
+	memcpy(ps.ord + g->spec.n_part, g->spec.ord, g->spec.n_ord * sizeof(SiftWinPsKey));
 	g->sp = sift_win_spill_begin(g->cx, &ps, g->spec.max_bytes);
 	for (uint32 i = 0; i < g->n; i++)
 	{
@@ -455,7 +468,6 @@ drain(Regroup *g)
 		sift_win_spill_sort(g->sp);
 	else
 		sort_rows(g);
-	g->drained = true;
 }
 
 static uint32
@@ -487,8 +499,8 @@ spill_batch(Regroup *g)
 		o.col[c] = g->obuf[c];
 		o.state[c] = g->ostate[c];
 	}
-	for (int k = 0; k < g->spec.n_part; k++)
-		o.peer[k] = g->opeer[k];
+	for (int k = 0; k < g->spec.n_ord; k++)
+		o.peer[g->spec.n_part + k] = g->opeer[k];
 	return sift_win_spill_read(g->sp, SIFT_VEC_LEN, &o);
 }
 
@@ -498,8 +510,6 @@ rg_next(SiftAggSource *s, SiftAggBatch *out)
 	Regroup    *g = (Regroup *) s;
 	uint32		m;
 
-	if (!g->drained)
-		drain(g);
 	m = g->sp != NULL ? spill_batch(g) : g->pos < g->n ? memory_batch(g) : 0;
 	if (m == 0)
 		return false;
@@ -520,6 +530,9 @@ rg_next(SiftAggSource *s, SiftAggBatch *out)
 		g->ovec[c] = (SiftVec) {.data = g->obuf[c],.valid = all_valid ? NULL : words,.nan = has_nan ? g->onan[c] : NULL,.len = (uint16) m,.all_valid = all_valid,.dense = true,
 								.type = g->spec.type[c],.scale = g->spec.scale[c]};
 	}
+	if (g->sp != NULL)
+		for (int k = 0; k < g->spec.n_ord; k++)
+			g->ovec[g->spec.ncols + k] = (SiftVec) {.data = g->opeer[k],.len = m,.all_valid = true,.dense = true,.type = SVEC_I64};
 	*out = (SiftAggBatch) {.n = (uint16) m,.col = g->ovec,.tag = g->otag};
 	return true;
 }
@@ -546,8 +559,8 @@ rg_close(SiftAggSource *s)
 	g->order = NULL;
 }
 
-SiftAggSource *
-sift_win_regroup_open(MemoryContext cx, SiftAggSource *in, const SiftWinRegroupSpec *spec)
+static Regroup *
+regroup_open(MemoryContext cx, SiftAggSource *in, const SiftWinRegroupSpec *spec)
 {
 	Regroup    *g = MemoryContextAllocZero(cx, sizeof(Regroup));
 
@@ -565,20 +578,30 @@ sift_win_regroup_open(MemoryContext cx, SiftAggSource *in, const SiftWinRegroupS
 	g->otag = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint64));
 	rehash(g, RG_FIRST_SLOTS);
 	g->src = (SiftAggSource) {.next = rg_next,.skip = NULL,.fetch = rg_fetch,.close = rg_close};
-	return &g->src;
+	return g;
 }
 
 SiftAggSource *
-sift_win_regroup_over(MemoryContext cx, SiftAggSource *src, const SiftAggInput *in, const SiftAggWindowSpec *spec, uint64 max_bytes)
+sift_win_regroup_over(MemoryContext cx, SiftAggSource *src, const SiftAggInput *in, SiftAggWindowSpec *spec, uint64 max_bytes)
 {
 	SiftWinRegroupSpec rg = {.ncols = in->ncols,.n_part = spec->win.n_part,.n_ord = spec->win.n_ord,.keep = sift_agg_window_keep(spec),.max_bytes = max_bytes};
 
+	Regroup    *g;
+
 	memcpy(rg.part_slot, spec->part_slot, sizeof(rg.part_slot));
-	memcpy(rg.ord, spec->ps.ord, sizeof(rg.ord));
+	memcpy(rg.ord, spec->ps.ord, rg.n_ord * sizeof(SiftWinPsKey));
 	for (int i = 0; i < in->ncols; i++)
 	{
 		rg.type[i] = in->col[i].type;
 		rg.scale[i] = in->col[i].scale;
 	}
-	return sift_win_regroup_open(cx, src, &rg);
+	g = regroup_open(cx, src, &rg);
+	drain(g);
+	if (g->sp != NULL)
+	{
+		spec->partsort = false;
+		for (int k = 0; k < rg.n_ord; k++)
+			spec->ord_slot[k] = rg.ncols + k;
+	}
+	return &g->src;
 }

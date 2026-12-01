@@ -252,7 +252,7 @@ spill_row(SiftAggFirst *f, FirstPass *p, TupleTableSlot *slot, uint32 hash)
 	MemoryContext old = MemoryContextSwitchTo(f->cx);
 
 	if (p->part[part] == NULL)
-		p->part[part] = tuplestore_begin_heap(false, false, FIRST_PART_KB);
+		p->part[part] = tuplestore_begin_heap(false, false, (int) Min(FIRST_PART_KB, Max(1, f->budget / (1024 * FIRST_PARTS))));
 	tuplestore_puttupleslot(p->part[part], slot);
 	MemoryContextSwitchTo(old);
 	f->st.spilled_rows++;

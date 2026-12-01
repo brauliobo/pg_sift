@@ -15,6 +15,7 @@
 #include "nodes/pg_list.h"
 #include "nodes/params.h"
 
+#include "agg/window.h"
 #include "agg/win/datebin.h"
 #include "agg/vexpr.h"
 
@@ -36,8 +37,11 @@ extern bool sift_agg_winx_spec(const List *funcs, bool range, SiftAggInput *in, 
 extern bool sift_agg_winx_filters(MemoryContext cx, const List *funcs, Index rti, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out);
 extern Datum sift_agg_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v);
 
-/* Runs SiftWinx over the source: every row it emits goes to emit */
-extern void sift_agg_winx_run(MemoryContext cx, const SiftAggWinx *w, const int *part_slot, const int *ord_slot, SiftAggSource *src, const SiftAggVexpr *filters,
-							 SiftWinxEmit emit, void *emit_arg, SiftWinxStats *stats);
+typedef struct SiftAggWinxRun SiftAggWinxRun;
+
+extern SiftAggWinxRun *sift_agg_winx_open(MemoryContext cx, const SiftAggWinx *w, const int *part_slot, const int *ord_slot, SiftAggSource *src, const SiftAggVexpr *filters,
+										SiftWinxEmit emit, void *emit_arg);
+extern bool sift_agg_winx_step(SiftAggWinxRun *fd, SiftWinStats *stats);
+extern void sift_agg_winx_close(SiftAggWinxRun *fd);
 
 #endif							/* SIFT_AGG_WIN_X_GLUE_H */

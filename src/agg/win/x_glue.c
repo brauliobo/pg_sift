@@ -13,6 +13,7 @@
 
 #include "agg/win/datebin_pg.h"
 #include "agg/datum.h"
+#include "agg/engine.h"
 #include "agg/plan/shape.h"
 #include "agg/win/x_glue.h"
 
@@ -267,15 +268,13 @@ sift_agg_winx_filters(MemoryContext cx, const List *funcs, Index rti, ParamListI
 static Datum
 var_numeric(const SiftWinxFunc *fn, const SiftWinxVal *v)
 {
-	char		num[200],
-				den[48];
+	const uint64 den[] = {(uint64) v->var.den, (uint64) (v->var.den >> 64)};
 	Datum		quotient;
 
 	if ((v->var.num.w[0] | v->var.num.w[1] | v->var.num.w[2] | v->var.num.w[3]) == 0)
 		return NumericGetDatum(int64_to_numeric(0));
-	SIFT_INVARIANT(sift_u256_to_dec(&v->var.num, 2 * fn->scale, num, sizeof(num)) && sift_u128_to_dec(v->var.den, den, sizeof(den)), "window: the variance of a numeric does not fit its text");
-	quotient = DirectFunctionCall2(numeric_div, DirectFunctionCall3(numeric_in, CStringGetDatum(num), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1)),
-								   DirectFunctionCall3(numeric_in, CStringGetDatum(den), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1)));
+	quotient = DirectFunctionCall2(numeric_div, sift_agg_numeric_from_words(v->var.num.w, lengthof(v->var.num.w), false, 2 * fn->scale),
+								   sift_agg_numeric_from_words(den, lengthof(den), false, 0));
 	if (!sift_winvar_is_stddev(sift_winx_var_kind(fn->kind)))
 		return quotient;
 	return DirectFunctionCall2(numeric_round, DirectFunctionCall1(numeric_sqrt, quotient), DirectFunctionCall1(numeric_scale, quotient));
@@ -304,7 +303,7 @@ sift_agg_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v)
 			if (fs->arg_type == SVEC_F64)
 				return Float8GetDatum(v->f);
 			if (w->res_typid[f] == NUMERICOID)
-				return sift_agg_numeric_from_i128(v->w, fs->scale);
+				return sift_agg_scaled_numeric(v->w, fs->scale);
 			if (v->w.hi != ((int64) v->w.lo < 0 ? -1 : 0))
 				ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
 			return Int64GetDatum((int64) v->w.lo);
@@ -313,7 +312,7 @@ sift_agg_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v)
 				return Float8GetDatum(v->f);
 			if (v->avg.ok)
 				return sift_numavg_datum(&v->avg);
-			return DirectFunctionCall2(numeric_div, sift_agg_numeric_from_i128(v->w, fs->scale), NumericGetDatum(int64_to_numeric((int64) v->n)));
+			return DirectFunctionCall2(numeric_div, sift_agg_scaled_numeric(v->w, fs->scale), NumericGetDatum(int64_to_numeric((int64) v->n)));
 		case SWX_VAR_POP:
 		case SWX_VAR_SAMP:
 		case SWX_STDDEV_POP:
@@ -327,17 +326,18 @@ sift_agg_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v)
 			if (fs->arg_type == SVEC_F64)
 				return Float8GetDatum(v->f);
 			if (fs->arg_type == SVEC_NUM128)
-				return sift_agg_numeric_from_i128(v->w, fs->scale);
+				return sift_agg_scaled_numeric(v->w, fs->scale);
 			if (numeric_arg)
-				return sift_agg_numeric_from_i128((SiftI128) {.lo = (uint64) v->i,.hi = v->i < 0 ? -1 : 0}, fs->scale);
+				return sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) v->i,.hi = v->i < 0 ? -1 : 0}, fs->scale);
 			return int_datum(w->arg_typid[f], v->i);
 		default:
 			return Int64GetDatum(v->i);
 	}
 }
 
-typedef struct Feed
+struct SiftAggWinxRun
 {
+	SiftWinx   *engine;
 	SiftAggSource *src;
 	const SiftAggWinx *w;
 	const int  *part_slot;
@@ -346,12 +346,12 @@ typedef struct Feed
 	SiftVexprCtx *vctx;
 	SiftAggBatch b;
 	uint64		bits[SIFT_WINX_MAX_FILTERS][SIFT_VEC_WORDS];
-} Feed;
+};
 
 static bool
 feed_next(void *p, SiftWinxBatch *out)
 {
-	Feed	   *fd = p;
+	SiftAggWinxRun *fd = p;
 	const SiftWinxSpec *s = &fd->w->spec;
 
 	if (!fd->src->next(fd->src, &fd->b))
@@ -373,12 +373,10 @@ feed_next(void *p, SiftWinxBatch *out)
 	return true;
 }
 
-void
-sift_agg_winx_run(MemoryContext cx, const SiftAggWinx *w, const int *part_slot, const int *ord_slot, SiftAggSource *src, const SiftAggVexpr *filters, SiftWinxEmit emit, void *emit_arg,
-				 SiftWinxStats *stats)
+SiftAggWinxRun *
+sift_agg_winx_open(MemoryContext cx, const SiftAggWinx *w, const int *part_slot, const int *ord_slot, SiftAggSource *src, const SiftAggVexpr *filters, SiftWinxEmit emit, void *emit_arg)
 {
-	Feed	   *fd = MemoryContextAllocAligned(cx, sizeof(Feed), _Alignof(Feed), MCXT_ALLOC_ZERO);
-	SiftWinx   *wx;
+	SiftAggWinxRun *fd = MemoryContextAllocAligned(cx, sizeof(SiftAggWinxRun), _Alignof(SiftAggWinxRun), MCXT_ALLOC_ZERO);
 
 	fd->src = src;
 	fd->w = w;
@@ -386,11 +384,24 @@ sift_agg_winx_run(MemoryContext cx, const SiftAggWinx *w, const int *part_slot, 
 	fd->ord_slot = ord_slot;
 	fd->filters = filters;
 	fd->vctx = sift_vexpr_ctx_new(cx);
-	wx = sift_winx_create(cx, &w->spec, feed_next, fd, emit, emit_arg);
-	sift_winx_run(wx);
-	if (stats != NULL)
-		*stats = *sift_winx_stats(wx);
-	sift_winx_free(wx);
+	fd->engine = sift_winx_create(cx, &w->spec, feed_next, fd, emit, emit_arg);
+	return fd;
+}
+
+bool
+sift_agg_winx_step(SiftAggWinxRun *fd, SiftWinStats *stats)
+{
+	const bool	more = sift_winx_step(fd->engine);
+	const SiftWinxStats *s = sift_winx_stats(fd->engine);
+
+	*stats = (SiftWinStats) {.rows_in = s->rows_in,.rows_out = s->rows,.max_pending = s->max_pending};
+	return more;
+}
+
+void
+sift_agg_winx_close(SiftAggWinxRun *fd)
+{
+	sift_winx_free(fd->engine);
 	sift_vexpr_ctx_free(fd->vctx);
 	pfree(fd);
 }

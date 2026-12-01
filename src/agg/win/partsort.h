@@ -7,14 +7,15 @@
  * ncols + 1 + j counts the changes of the value of order key j in the sorted partition. Every column of the input is given as it was, so the arguments of the functions and the tags
  * (what the source fetches a row by) are the input's. A partition that does not fit max_bytes is sorted by agg/win/spill.h, which spills to files.
  *
- * keep: the engine wants no more than the first keep rows of each partition (ROW_NUMBER <= K): the rows past the best keep are dropped as the partition is read, so the partition costs
- * O(rows log keep) and keep rows of memory. 0 keeps every row.
+ * keep: the engine wants no more than the first keep rows of each partition (ROW_NUMBER <= K): the rows past the best keep are dropped as the partition is read, so the sort periodically compacts to the best K in memory. 0 keeps every row.
  */
 #ifndef SIFT_AGG_WIN_PARTSORT_H
 #define SIFT_AGG_WIN_PARTSORT_H
 
 #include "agg/window.h"
 #include "agg/vexpr.h"
+
+#define SIFT_WIN_SORT_KEYS (2 * SIFT_WIN_MAX_KEYS)
 
 typedef struct SiftWinPsKey
 {
@@ -31,7 +32,7 @@ typedef struct SiftWinPsSpec
 	int			n_part;			/* 0: the whole input is one partition */
 	int			part_slot[SIFT_WIN_MAX_KEYS];
 	int			n_ord;
-	SiftWinPsKey ord[SIFT_WIN_MAX_KEYS];
+	SiftWinPsKey ord[SIFT_WIN_SORT_KEYS];
 	uint64		max_bytes;
 	uint64		keep;
 } SiftWinPsSpec;

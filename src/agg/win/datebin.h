@@ -70,7 +70,6 @@ typedef struct SiftNumAvg
 /* sum: the scaled integer of the numeric values (sum_scale digits after the point); count > 0 */
 extern bool sift_numavg_exact(SiftI128 sum, uint64 count, int sum_scale, SiftNumAvg *out);
 /* The decimal text of the value ("-12.3400", "0.50", "7"): what numeric_in reads back */
-extern int sift_numavg_text(const SiftNumAvg *a, char *buf, size_t cap);
 
 /* ---- SiftWinx ---- */
 
@@ -166,6 +165,7 @@ typedef void (*SiftWinxEmit) (void *arg, uint64 tag, const SiftWinxVal *res);
 typedef struct SiftWinxStats
 {
 	uint64		rows;
+	uint64		rows_in;
 	uint64		max_pending;
 	uint64		partitions;
 } SiftWinxStats;
@@ -177,7 +177,7 @@ extern uint64 sift_winx_max_pending(const SiftWinxSpec *spec, uint64 max_bytes);
 /* The rows that wait for a LEAD fit the bytes of max_pending rows: the planner leaves the window to PostgreSQL when they do not */
 extern bool sift_winx_lead_fits(const SiftWinxSpec *spec);
 extern SiftWinx *sift_winx_create(MemoryContext cx, const SiftWinxSpec *spec, SiftWinxNext next, void *src, SiftWinxEmit emit, void *emit_arg);
-extern void sift_winx_run(SiftWinx *w);
+extern bool sift_winx_step(SiftWinx *w);
 extern const SiftWinxStats *sift_winx_stats(const SiftWinx *w);
 extern void sift_winx_free(SiftWinx *w);
 

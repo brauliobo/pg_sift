@@ -11,6 +11,9 @@ perf-gate-*
 # Native table paths and scopes are unavailable in Format 1.
 installcheck-agg/parity_jsonb_dual installcheck-agg/parity_scope_dual
 
+# Format 1 has no Sift Window path for these window cases.
+installcheck-agg/parity_window_first_dual
+
 # the regression tests of Format 2.0 itself, and the ones of Format 1 that set the format by themselves (they run the same on both runs)
 installcheck-agg/lateral_flatten_f2 installcheck-col/f2/2d_prune_aio installcheck-col/f2/agg_live
 installcheck-col/f2/am installcheck-col/f2/array_root_key installcheck-col/f2/arrays

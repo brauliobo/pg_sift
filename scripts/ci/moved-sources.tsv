@@ -318,6 +318,7 @@ src/agg/win/partsort.h	src/agg/v6/v6_win_partsort.h
 src/agg/win/spill.c	src/agg/v6/v6_win_spill.c	
 src/agg/win/spill.h	src/agg/v6/v6_win_spill.h	
 src/agg/win/window.c	src/agg/v6/v6_window.c	
+src/agg/win/runner.c	src/agg/win/window.c	sift_agg_window_
 src/agg/win/window.h	src/agg/v6/v6_window.h	
 src/agg/win/x_glue.c	src/agg/v6/v6_winx_glue.c	
 src/agg/win/x_glue.h	src/agg/v6/v6_winx_glue.h	

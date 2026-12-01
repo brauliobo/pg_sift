@@ -68,14 +68,14 @@ SiftWinCarry *
 sift_win_carry_create(MemoryContext cx, const SiftWinCarrySpec *spec)
 {
 	SiftWinCarry *c = MemoryContextAllocZero(cx, sizeof(SiftWinCarry));
-	uint64		max_slots = CARRY_FIRST_SLOTS;
+	uint64		max_slots = 2;
 
 	c->cx = cx;
 	c->spec = *spec;
 	while ((max_slots << 1) * slot_bytes(spec->nvars) <= spec->max_bytes && (max_slots << 1) * spec->nvars * sizeof(Datum) <= MaxAllocSize)
 		max_slots <<= 1;
 	c->max_slots = max_slots;
-	table_alloc(c, CARRY_FIRST_SLOTS);
+	table_alloc(c, Min(CARRY_FIRST_SLOTS, max_slots));
 	return c;
 }
 
@@ -83,6 +83,7 @@ SiftWinCarry *
 sift_win_carry_open(MemoryContext cx, SiftAggInput *in, const Var *const *vars, int nvars, uint64 max_bytes)
 {
 	SiftWinCarrySpec cs = {.nvars = nvars,.max_bytes = max_bytes};
+	SiftAggInput candidate = *in;
 
 	if (nvars == 0 || nvars > SIFT_WIN_CARRY_MAX_VARS)
 		return NULL;
@@ -92,14 +93,12 @@ sift_win_carry_open(MemoryContext cx, SiftAggInput *in, const Var *const *vars, 
 
 		if (!sift_agg_vec_type(vars[i]->vartype, vars[i]->vartypmod, &col) || !sift_win_carry_type_ok(vars[i]->vartype, col.type))
 			return NULL;
-	}
-	for (int i = 0; i < nvars; i++)
-	{
-		cs.slot[i] = sift_agg_input_add_var(in, vars[i]);
+		cs.slot[i] = sift_agg_input_add_var(&candidate, vars[i]);
 		cs.typid[i] = vars[i]->vartype;
 		if (cs.slot[i] < 0)
 			return NULL;
 	}
+	*in = candidate;
 	return sift_win_carry_create(cx, &cs);
 }
 

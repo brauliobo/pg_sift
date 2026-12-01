@@ -50,9 +50,9 @@ struct SiftWinSpill
 	int64		seq;
 	size_t		esz[SIFT_AGG_MAX_COLS];
 	bool		have_prev;
-	int16		prev_code[SIFT_WIN_MAX_KEYS];
-	Datum		prev_val[SIFT_WIN_MAX_KEYS];
-	int64		changes[SIFT_WIN_MAX_KEYS];
+	int16		prev_code[SIFT_WIN_SORT_KEYS];
+	Datum		prev_val[SIFT_WIN_SORT_KEYS];
+	int64		changes[SIFT_WIN_SORT_KEYS];
 };
 
 static KeyKind
@@ -226,10 +226,10 @@ sift_win_spill_begin(MemoryContext parent, const SiftWinPsSpec *spec, uint64 byt
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftWinSpill *sp = palloc0(sizeof(SiftWinSpill));
 	const int	nkeys = 2 * spec->n_ord + 1;
-	AttrNumber	att[2 * SIFT_WIN_MAX_KEYS + 1];
-	Oid			op[2 * SIFT_WIN_MAX_KEYS + 1];
-	Oid			coll[2 * SIFT_WIN_MAX_KEYS + 1] = {InvalidOid};
-	bool		nulls_first[2 * SIFT_WIN_MAX_KEYS + 1] = {false};
+	AttrNumber	att[2 * SIFT_WIN_SORT_KEYS + 1];
+	Oid			op[2 * SIFT_WIN_SORT_KEYS + 1];
+	Oid			coll[2 * SIFT_WIN_SORT_KEYS + 1] = {InvalidOid};
+	bool		nulls_first[2 * SIFT_WIN_SORT_KEYS + 1] = {false};
 
 	sp->cx = cx;
 	sp->spec = *spec;
@@ -247,7 +247,7 @@ sift_win_spill_begin(MemoryContext parent, const SiftWinPsSpec *spec, uint64 byt
 	}
 	att[nkeys - 1] = 2 * spec->n_ord + 1;
 	op[nkeys - 1] = Int8LessOperator;
-	sp->ts = tuplesort_begin_heap(sp->desc, nkeys, att, op, coll, nulls_first, (int) Max(64, bytes / 1024), NULL,
+	sp->ts = tuplesort_begin_heap(sp->desc, nkeys, att, op, coll, nulls_first, (int) Max(1, bytes / 1024), NULL,
 								  spec->keep > 0 ? TUPLESORT_ALLOWBOUNDED : TUPLESORT_NONE);
 	if (spec->keep > 0)
 		tuplesort_set_bound(sp->ts, (int64) spec->keep);
@@ -368,14 +368,16 @@ static void
 count_changes(SiftWinSpill *sp, uint16 i, SiftWinSpillOut *out)
 {
 	const int	n = sp->spec.n_ord;
-	int16		code[SIFT_WIN_MAX_KEYS];
-	Datum		val[SIFT_WIN_MAX_KEYS];
+	int16		code[SIFT_WIN_SORT_KEYS];
+	Datum		val[SIFT_WIN_SORT_KEYS];
 	MemoryContext old;
 
 	for (int k = 0; k < n; k++)
 	{
 		const KeyKind kind = ord_kind(sp, k);
 
+		if (out->peer[k] == NULL)
+			continue;
 		code[k] = DatumGetInt16(sp->out->tts_values[2 * k]);
 		val[k] = sp->out->tts_values[2 * k + 1];
 		if (sp->have_prev && (code[k] != sp->prev_code[k] || (code[k] == value_code(&sp->spec.ord[k]) && !key_same(kind, val[k], sp->prev_val[k]))))
@@ -386,6 +388,8 @@ count_changes(SiftWinSpill *sp, uint16 i, SiftWinSpillOut *out)
 	old = MemoryContextSwitchTo(sp->prev_cx);
 	for (int k = 0; k < n; k++)
 	{
+		if (out->peer[k] == NULL)
+			continue;
 		sp->prev_code[k] = code[k];
 		sp->prev_val[k] = ord_kind(sp, k) == KEY_BYTEA ? datumCopy(val[k], false, -1) : val[k];
 	}
