@@ -436,6 +436,8 @@ col/f2/ttl.c
 col/f2/ttl.h
 col/f2/uniq/unique.c
 col/f2/uniq/unique.h
+col/f2/vac_sparse.c
+col/f2/vac_sparse.h
 col/f2/agg/bridge.c
 col/f2/agg/bridge.h
 col/f2/agg/card.c

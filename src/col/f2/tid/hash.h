@@ -110,6 +110,12 @@ sift_tid_hash_restore_offsets(uint32 *start, uint32 nb)
 extern char *sift_tid_hash_build(const SiftRows *rows, uint16 level, const int *gstart, int ng, bool rpack, uint64 *len);
 
 /* The rows of the part that may hold the address, ascending: *hits is a palloc'd array of them (n), from the two pages of the section the address names. A version 2 section names the rows whose tag is the address's; a version 1 section names the granules of a bucket (no row) */
+/* The bytes of one entry of a directory of that version */
+extern uint64 sift_tid_hash_slot_bytes(uint16 version);
+
+/* The header of the directory of the part, checked against the part's rows and the section's length */
+extern SiftTidHashHdr sift_tid_hash_read_header(Relation rel, const SiftPart *part, const SiftSecDirEntry *se, uint64 nrows);
+
 extern int	sift_tid_hash_find(Relation rel, const SiftPart *part, uint64 nrows, uint64 tid, SiftTidHashHdr *cached, SiftTidHashHit **hits);
 
 typedef struct SiftTidHashProbe

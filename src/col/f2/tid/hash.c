@@ -89,21 +89,21 @@ sift_tid_hash_build(const SiftRows *rows, uint16 level, const int *gstart, int n
 	return (char *) hdr;
 }
 
-static uint64
-slot_bytes_for(uint16 version)
+uint64
+sift_tid_hash_slot_bytes(uint16 version)
 {
 	return version == SIFT_TID_HASH_VER_V3 ? sizeof(SiftTidHashSlotV3) :
 		version == SIFT_TID_HASH_VER_V2 ? sizeof(SiftTidHashSlotV2) : sizeof(uint32);
 }
 
-static SiftTidHashHdr
-read_header(Relation rel, const SiftPart *part, const SiftSecDirEntry *se, uint64 nrows)
+SiftTidHashHdr
+sift_tid_hash_read_header(Relation rel, const SiftPart *part, const SiftSecDirEntry *se, uint64 nrows)
 {
 	SiftTidHashHdr hdr;
 	uint64		slot_bytes;
 
 	sift_part_read_section_bytes(rel, part, se, 0, sizeof(hdr), &hdr);
-	slot_bytes = slot_bytes_for(hdr.version);
+	slot_bytes = sift_tid_hash_slot_bytes(hdr.version);
 	if (hdr.magic != SIFT_TID_HASH_MAGIC ||
 		(hdr.version != SIFT_TID_HASH_VER_V1 && hdr.version != SIFT_TID_HASH_VER_V2 && hdr.version != SIFT_TID_HASH_VER_V3) ||
 		hdr.nrows != nrows || hdr.log2_buckets == 0 || hdr.log2_buckets > 30 ||
@@ -152,8 +152,8 @@ void
 sift_tid_hash_check(Relation rel, const SiftPart *part, uint64 nrows)
 {
 	const SiftSecDirEntry *se = sift_part_section(part, SEC_TID_HASH);
-	const SiftTidHashHdr hdr = read_header(rel, part, se, nrows);
-	const uint64 slot_bytes = slot_bytes_for(hdr.version);
+	const SiftTidHashHdr hdr = sift_tid_hash_read_header(rel, part, se, nrows);
+	const uint64 slot_bytes = sift_tid_hash_slot_bytes(hdr.version);
 	const uint64 nb = UINT64_C(1) << hdr.log2_buckets,
 				entries_at = sizeof(hdr) + (nb + 1) * sizeof(uint32);
 	uint32		starts[CHECK_CHUNK],
@@ -199,8 +199,8 @@ int
 sift_tid_hash_find(Relation rel, const SiftPart *part, uint64 nrows, uint64 tid, SiftTidHashHdr *cached, SiftTidHashHit **hits)
 {
 	const SiftSecDirEntry *se = sift_part_section(part, SEC_TID_HASH);
-	const SiftTidHashHdr hdr = cached != NULL && cached->magic == SIFT_TID_HASH_MAGIC ? *cached : read_header(rel, part, se, nrows);
-	const uint64 slot_bytes = slot_bytes_for(hdr.version),
+	const SiftTidHashHdr hdr = cached != NULL && cached->magic == SIFT_TID_HASH_MAGIC ? *cached : sift_tid_hash_read_header(rel, part, se, nrows);
+	const uint64 slot_bytes = sift_tid_hash_slot_bytes(hdr.version),
 				entries_at = sizeof(hdr) + ((UINT64_C(1) << hdr.log2_buckets) + 1) * sizeof(uint32);
 	uint32		span[2];
 	void	   *raw;

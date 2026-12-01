@@ -240,8 +240,6 @@ LOCK_YIELD_SLOTS	fixed direct-mapped table of recent maintenance contention; col
 SIFT_MAINT_CONNECT_BACKOFF_MAX_US	the pause after a worker could not connect to its database: 60 s at most, a state of the queue that no setting names
 SIFT_PAR_MAX_THREADS	the threads of the pool of a statement, the backend included (core/par/pool.h): the use is capped at max_parallel_workers_per_gather + 1; the rows are the same
 SIFT_ROWLOCK_CHUNK_ENTRIES	the row lock entries of one chunk of dynamic shared memory (table/f2/lock/ovf.h): a full stripe takes another chunk; no count is refused
-PROBE_BATCH_MAX_BYTES	validation TID batch and sort workspace: a full batch drains in heap block order
-PROBE_VM_MAX_BYTES	validation visibility bitset: VM pages beyond the cached range are read in heap block order
 FIRST_MAX_LEVEL	levels (4) of repartitioning of the groups of a DISTINCT ON first-row scan that outgrew its memory (agg/first/first.c): at the last level the pass stays in memory; the rows are the same
 KEYED_MAX_FRACTION	share (0.5) of the distinct keys a list of keys may be for the planner to take it as selective (agg/dim_keys.c): a cost heuristic, no count is refused
 KEYED_SAMPLE_ENTRIES	bound on B-tree entries inspected to price an unanalyzed lookup

@@ -126,6 +126,8 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | granule directory and distinct-value stream offset ceiling in SEC_PREAGG v2 | `4,294,967,295 (~4 GiB) bytes` | granules past the ceiling are marked SIFT_GDESC_PREAGG_SKIP and scanned | — | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_OFF` |
 | offset ceiling of SEC_SKIP_INDEX in a part | `4,294,967,295 (~4 GiB) bytes` | excess streams are dropped when building or joining skipping indexes | — | `col/skip/skip.h` `SIFT_SKIP_MAX_OFF` |
 | maintenance memory budget per projection build cube before flushing | `1,073,741,823 (~1024 MiB) bytes` | AGG projection parts are flushed and split across parts | `maintenance_work_mem` | `col/f2/proj/build.c` |
+| validation TID batch and sort workspace before flushing in heap block order | `1,073,741,823 (~1024 MiB) bytes` | a full batch flushes in heap block order and continues | `maintenance_work_mem` | `col/f2/heap_probe.c` |
+| validation visibility bitset cache before falling back to per-block VM reads | `1,073,741,823 (~1024 MiB) bytes` | VM pages beyond the cached range are checked in heap block order | `maintenance_work_mem` | `col/f2/heap_probe.c` |
 
 ## Search index, storage and queries (`src/core`, `src/bm25`)
 

@@ -88,7 +88,11 @@ survey(Relation rel, int *n)
 	for (int i = 0; i < mr.n; i++)
 	{
 		int			np;
-		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[i], &np);
+		SiftPartDesc *parts;
+
+		if (mr.entries[i].nparts == 0)
+			continue;
+		parts = sift_manifest_read_parts(rel, &mr.entries[i], &np);
 
 		for (int p = 0; p < np; p++)
 		{
@@ -400,6 +404,12 @@ sift_compact_pack_tails(Relation rel)
 
 	sift_horizon_vacuum_read_begin(rel);
 	cands = survey(rel, &n);
+	if (n < SIFT_PACKED_MIN_BATCH)
+	{
+		pfree(cands);
+		sift_horizon_vacuum_read_end(rel);
+		return 0;
+	}
 	bins = palloc(Max(n, 1) * sizeof(PackBin));
 	nbins = assign_bins(cands, n, bins);
 	packed = pack_batch(rel, cands, bins, nbins);

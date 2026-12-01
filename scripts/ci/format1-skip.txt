@@ -25,7 +25,7 @@ installcheck-agg/lateral_flatten_f2 installcheck-col/f2/2d_prune_aio installchec
 installcheck-col/f2/agg_live
 installcheck-col/f2/am installcheck-col/f2/array_root_key installcheck-col/f2/arrays
 installcheck-col/f2/cache_lifecycle installcheck-col/f2/check_heap installcheck-col/f2/check_heap_large_mwm installcheck-col/f2/check_heapallindexed
-installcheck-col/f2/compact installcheck-col/f2/connect_journal installcheck-col/f2/decoders
+installcheck-col/f2/cic_probe_and_sparse_vac installcheck-col/f2/compact installcheck-col/f2/connect_journal installcheck-col/f2/decoders
 installcheck-col/f2/delete_wal
 installcheck-col/f2/deep_compress installcheck-col/f2/default_nan_scan installcheck-col/f2/delta_chain
 installcheck-col/f2/delta_key_presence installcheck-col/f2/delta_pred_prune installcheck-col/f2/delta_pull_sink

@@ -5,12 +5,17 @@
 
 #include "access/transam.h"
 #include "lib/stringinfo.h"
+#include "storage/bufmgr.h"
+#include "storage/read_stream.h"
 
 #include "col/compress.h"
 #include "col/fsst.h"
 #include "col/granule/part/int.h"
 #include "col/f2/preagg/delta.h"
 #include "core/cachebudget.h"
+#include "core/compat.h"
+#include "core/f2/io_stream.h"
+#include "core/maint/pacer.h"
 #include "core/page_io.h"
 #include "core/ring.h"
 
@@ -495,6 +500,7 @@ typedef struct PartAux
 	uint32	   *tstride_off;
 	uint32		tstride_ng;
 	uint64		tstride_data;
+	uint32		tid_est_bytes;
 } PartAux;
 
 static PartAux *
@@ -589,63 +595,283 @@ sift_part_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *d
 	return out;
 }
 
-/* The _tid column of granules [g0, g0 + n): the headers of all of them in one read, then the chunks, each read through one stream of the blocks they share */
+#define SIFT_TID_VISIT_BATCH_GRANULES	1024
+#define SIFT_TID_VISIT_BATCH_BYTES		(16u << 20)
+#define SIFT_TID_VISIT_INIT_EST			12288u
+#define SIFT_TID_VISIT_EST_LO			4096u
+#define SIFT_TID_VISIT_EST_HI			65536u
+#define SIFT_TID_VISIT_RING_KB			2048
+
+typedef struct VisitStreamCtx
+{
+	const SiftBlockReq *reqs;
+	uint32		nreqs;
+	uint32		cursor;
+} VisitStreamCtx;
+
+static BlockNumber
+visit_stream_cb(ReadStream *stream, void *cb_data, void *per_buf_data)
+{
+	VisitStreamCtx *st = cb_data;
+	SiftIoBufMeta *meta = per_buf_data;
+
+	if (st->cursor >= st->nreqs)
+		return InvalidBlockNumber;
+	meta->req_idx = st->cursor;
+	meta->blkno = st->reqs[st->cursor++].blkno;
+	return meta->blkno;
+}
+
+static void
+visit_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *ranges, int n, char *dst_base, SiftIoMode mode)
+{
+	SiftByteRange *sorted;
+	uint64		cap = 0;
+	SiftBlockReq *reqs;
+	SiftCopySlice *slices;
+	uint32		nreqs = 0,
+				nslices = 0;
+	BufferAccessStrategy bas;
+	ReadStream *rs;
+	VisitStreamCtx st;
+#ifdef SIFT_TESTING
+	const bool	use_stream = sift_test_io_read_stream;
+#else
+	const bool	use_stream = true;
+#endif
+
+	if (n <= 0)
+		return;
+	if (mode != SIFT_IOS_FULL_SEQ || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 || part->remote != NULL || n == 1)
+	{
+		sift_part_read_ranges(rel, part, ranges, n, dst_base, mode);
+		return;
+	}
+	/* check-memory: allow bounded to one TID visit window (at most SIFT_TID_VISIT_BATCH_GRANULES) */
+	sorted = palloc((Size) n * sizeof(SiftByteRange));
+	memcpy(sorted, ranges, (Size) n * sizeof(SiftByteRange));
+	qsort(sorted, n, sizeof(SiftByteRange), granule_range_cmp);
+	for (int i = 0; i < n; i++)
+		if (sorted[i].len > 0)
+			cap += SIFT_PAYLOAD_PAGE(sorted[i].off + sorted[i].len - 1) - SIFT_PAYLOAD_PAGE(sorted[i].off) + 1;
+	if (cap == 0)
+	{
+		pfree(sorted);
+		return;
+	}
+	/* check-memory: allow bounded to one TID visit window (at most 16 MiB) */
+	reqs = palloc((Size) cap * sizeof(SiftBlockReq));
+	/* check-memory: allow bounded to one TID visit window (at most 16 MiB) */
+	slices = palloc((Size) cap * sizeof(SiftCopySlice));
+	for (int i = 0; i < n; i++)
+	{
+		uint64		off = sorted[i].off,
+					len = sorted[i].len;
+		uint32		done = 0;
+
+		while (len > 0)
+		{
+			uint64		page = SIFT_PAYLOAD_PAGE(off),
+						in_page = SIFT_PAYLOAD_OFF(off),
+						k = Min(len, SIFT_PAGE_PAYLOAD - in_page);
+
+			if (nreqs == 0 || reqs[nreqs - 1].logical_page != page)
+				reqs[nreqs++] = (SiftBlockReq) {.blkno = sift_part_page_block(part, page),.logical_page = (uint32) page,.slice_first = nslices};
+			reqs[nreqs - 1].slice_count++;
+			slices[nslices++] = (SiftCopySlice) {.page_off = (uint16) in_page,.len = (uint16) k,.dst_off = sorted[i].dst_off + done};
+			off += k;
+			len -= k;
+			done += k;
+		}
+	}
+	if (nreqs <= 1)
+	{
+		pfree(sorted);
+		pfree(reqs);
+		pfree(slices);
+		sift_part_read_ranges(rel, part, ranges, n, dst_base, mode);
+		return;
+	}
+	bas = sift_maint_ring != NULL ? sift_maint_ring : GetAccessStrategyWithSize(BAS_BULKREAD, SIFT_TID_VISIT_RING_KB);
+	st = (VisitStreamCtx) {.reqs = reqs,.nreqs = nreqs,.cursor = 0};
+	rs = use_stream
+		? read_stream_begin_relation(READ_STREAM_FULL | READ_STREAM_MAINTENANCE | READ_STREAM_SEQUENTIAL | SIFT_READ_STREAM_BATCHING,
+									 bas, rel, MAIN_FORKNUM, visit_stream_cb, &st, sizeof(SiftIoBufMeta))
+		: NULL;
+	for (;;)
+	{
+		Buffer		buf;
+		SiftIoBufMeta meta;
+		const SiftBlockReq *r;
+
+		if (rs != NULL)
+		{
+			void	   *per_buf = NULL;
+
+			buf = read_stream_next_buffer(rs, &per_buf);
+			if (!BufferIsValid(buf))
+				break;
+			meta = *(SiftIoBufMeta *) per_buf;
+		}
+		else
+		{
+			if (st.cursor >= st.nreqs)
+				break;
+			meta = (SiftIoBufMeta) {.req_idx = st.cursor,.blkno = st.reqs[st.cursor].blkno};
+			st.cursor++;
+			buf = ReadBufferExtended(rel, MAIN_FORKNUM, meta.blkno, RBM_NORMAL, bas);
+		}
+		LockBuffer(buf, BUFFER_LOCK_SHARE);
+		sift_page_expect(rel, BufferGetPage(buf), meta.blkno, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id);
+		r = &reqs[meta.req_idx];
+		for (uint32 s = r->slice_first; s < r->slice_first + r->slice_count; s++)
+			memcpy(dst_base + slices[s].dst_off, SiftPageGetData(BufferGetPage(buf)) + slices[s].page_off, slices[s].len);
+		UnlockReleaseBuffer(buf);
+	}
+	if (rs != NULL)
+		read_stream_end(rs);
+	if (bas != NULL && bas != sift_maint_ring)
+		FreeAccessStrategy(bas);
+	pfree(sorted);
+	pfree(reqs);
+	pfree(slices);
+}
+
+/*
+ * The _tid column of granules [g0, g0 + n): adaptive single-pass prefix read capturing header + _tid chunk 0 in one pin/stream pass (~98%+),
+ * with a minimal suffix fixup pass only for rare overflow tails.
+ */
 void
 sift_part_visit_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g0, uint32 n,
 					 SiftIoMode mode, SiftGranuleTidsVisit visit, void *arg)
 {
 	const SiftSecDirEntry *gs = sift_part_section(part, SEC_GRANULES);
-	uint32		hdrlen = offsetof(SiftGranuleHeader, chunks) + (part->hdr.ncols + 1) * sizeof(SiftChunkRef),
-				total = 0;
-	char	   *hdrs = palloc(Max(n, 1) * hdrlen),
-			   *recs;
-	SiftByteRange *ranges = palloc(Max(n, 1) * sizeof(SiftByteRange));
-	uint32	   *recoff = palloc(Max(n, 1) * sizeof(uint32)),
-			   *end = palloc(Max(n, 1) * sizeof(uint32));
+	uint32		hdrlen = offsetof(SiftGranuleHeader, chunks) + (part->hdr.ncols + 1) * sizeof(SiftChunkRef);
+	PartAux    *aux = part_aux(part);
+	uint32		est = aux->tid_est_bytes != 0 ? aux->tid_est_bytes : SIFT_TID_VISIT_INIT_EST;
 	uint64		tids[SIFT_GRANULE_ROWS];
 
-	for (uint32 i = 0; i < n; i++)
+	if (n == 0)
+		return;
+	for (uint32 w0 = 0; w0 < n;)
 	{
-		const SiftGranuleDesc *gd = &dir[g0 + i];
+		uint32		wn = 0;
+		Size		total_pref = 0;
+		uint32	   *pref,
+				   *pref_off,
+				   *end,
+				   *fix_idx,
+				   *fix_off;
+		SiftByteRange *ranges;
+		char	   *buf,
+				   *fix_buf = NULL;
+		uint32		nfix = 0;
+		Size		total_fix = 0;
+		uint64		sum_tid = 0;
 
-		if (gs == NULL || gd->data_off + gd->data_len > gs->len || hdrlen > gd->data_len)
-			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part is outside its section.", g0 + i);
-		ranges[i] = (SiftByteRange) {gs->off + gd->data_off, hdrlen, i * hdrlen};
-	}
-	sift_part_read_ranges(rel, part, ranges, n, hdrs, mode);
-	for (uint32 i = 0; i < n; i++)
-	{
-		const SiftGranuleHeader *hdr = (const SiftGranuleHeader *) (hdrs + i * hdrlen);
-		const SiftChunkRef *tid = &hdr->chunks[SIFT_COL_TID_IDX];
+		while (w0 + wn < n && wn < SIFT_TID_VISIT_BATCH_GRANULES)
+		{
+			const SiftGranuleDesc *gd = &dir[g0 + w0 + wn];
+			uint32		p;
 
-		if (hdr->nrows == 0 || hdr->nrows > SIFT_GRANULE_ROWS || hdr->nrows != dir[g0 + i].nrows)
-			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The row count of granule %u is invalid.", g0 + i);
-		end[i] = tid->off + tid->len;
-		if (end[i] > dir[g0 + i].data_len || end[i] < hdrlen)
-			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The _tid chunk of granule %u lies outside it.", g0 + i);
-		recoff[i] = total;
-		total += end[i];
-	}
-	/* check-memory: allow n granules (at most SIFT_TID_BATCH_GRANULES), the _tid chunk of each */
-	recs = palloc(Max(total, 1));
-	for (uint32 i = 0; i < n; i++)
-	{
-		memcpy(recs + recoff[i], hdrs + i * hdrlen, hdrlen);
-		ranges[i] = (SiftByteRange) {gs->off + dir[g0 + i].data_off + hdrlen, end[i] - hdrlen, recoff[i] + hdrlen};
-	}
-	sift_part_read_ranges(rel, part, ranges, n, recs, mode);
-	for (uint32 i = 0; i < n; i++)
-	{
-		SiftGranuleView v = {.rec = recs + recoff[i],.len = end[i],.hdr = (const SiftGranuleHeader *) (recs + recoff[i])};
+			if (gs == NULL || gd->data_off + gd->data_len > gs->len || hdrlen > gd->data_len)
+				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part is outside its section.", g0 + w0 + wn);
+			p = Min(gd->data_len, hdrlen + est);
+			if (wn > 0 && total_pref + p > SIFT_TID_VISIT_BATCH_BYTES)
+				break;
+			total_pref += p;
+			wn++;
+		}
+		/* check-memory: allow bounded to SIFT_TID_VISIT_BATCH_GRANULES */
+		pref = palloc((Size) wn * sizeof(uint32));
+		/* check-memory: allow bounded to SIFT_TID_VISIT_BATCH_GRANULES */
+		pref_off = palloc((Size) wn * sizeof(uint32));
+		/* check-memory: allow bounded to SIFT_TID_VISIT_BATCH_GRANULES */
+		end = palloc((Size) wn * sizeof(uint32));
+		/* check-memory: allow bounded to SIFT_TID_VISIT_BATCH_GRANULES */
+		ranges = palloc((Size) wn * sizeof(SiftByteRange));
+		/* check-memory: allow bounded to SIFT_TID_VISIT_BATCH_BYTES */
+		buf = palloc(Max(total_pref, 1));
+		total_pref = 0;
+		for (uint32 i = 0; i < wn; i++)
+		{
+			const SiftGranuleDesc *gd = &dir[g0 + w0 + i];
 
-		sift_granule_tids(&v, tids);
-		visit(arg, g0 + i, tids, dir[g0 + i].nrows);
+			pref[i] = Min(gd->data_len, hdrlen + est);
+			pref_off[i] = (uint32) total_pref;
+			ranges[i] = (SiftByteRange) {gs->off + gd->data_off, pref[i], pref_off[i]};
+			total_pref += pref[i];
+		}
+		visit_read_ranges(rel, part, ranges, (int) wn, buf, mode);
+		/* check-memory: allow bounded to SIFT_TID_VISIT_BATCH_GRANULES */
+		fix_idx = palloc((Size) wn * sizeof(uint32));
+		/* check-memory: allow bounded to SIFT_TID_VISIT_BATCH_GRANULES */
+		fix_off = palloc((Size) wn * sizeof(uint32));
+		for (uint32 i = 0; i < wn; i++)
+		{
+			const SiftGranuleHeader *hdr = (const SiftGranuleHeader *) (buf + pref_off[i]);
+			const SiftChunkRef *tid = &hdr->chunks[SIFT_COL_TID_IDX];
+			uint64		end64;
+
+			if (hdr->magic != SIFT_GRANULE_MAGIC || hdr->nchunks != part->hdr.ncols + 1 ||
+				hdr->nrows == 0 || hdr->nrows > SIFT_GRANULE_ROWS || hdr->nrows != dir[g0 + w0 + i].nrows)
+				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The row count of granule %u is invalid.", g0 + w0 + i);
+			end64 = (uint64) tid->off + tid->len;
+			if (tid->off < hdrlen || end64 > dir[g0 + w0 + i].data_len)
+				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The _tid chunk of granule %u lies outside it.", g0 + w0 + i);
+			end[i] = (uint32) end64;
+			sum_tid += (uint64) (end[i] - hdrlen);
+			if (end[i] > pref[i])
+			{
+				fix_idx[nfix] = i;
+				fix_off[nfix] = (uint32) total_fix;
+				total_fix += end[i];
+				nfix++;
+			}
+		}
+		if (nfix > 0)
+		{
+			/* check-memory: allow bounded to overflow _tid granules in window */
+			fix_buf = palloc(Max(total_fix, 1));
+			for (uint32 k = 0; k < nfix; k++)
+			{
+				uint32		i = fix_idx[k];
+
+				memcpy(fix_buf + fix_off[k], buf + pref_off[i], pref[i]);
+				ranges[k] = (SiftByteRange) {
+					gs->off + dir[g0 + w0 + i].data_off + pref[i],
+					end[i] - pref[i],
+					fix_off[k] + pref[i],
+				};
+			}
+			visit_read_ranges(rel, part, ranges, (int) nfix, fix_buf, mode);
+		}
+		for (uint32 i = 0, k = 0; i < wn; i++)
+		{
+			char	   *rec = end[i] <= pref[i] ? buf + pref_off[i] : fix_buf + fix_off[k++];
+			SiftGranuleView v = {.rec = rec,.len = end[i],.hdr = (const SiftGranuleHeader *) rec};
+
+			sift_granule_tids(&v, tids);
+			visit(arg, g0 + w0 + i, tids, dir[g0 + w0 + i].nrows);
+		}
+		{
+			uint32		avg = (uint32) (sum_tid / wn);
+			uint32		next_est = avg + avg / 4;
+
+			est = Max(SIFT_TID_VISIT_EST_LO, Min(SIFT_TID_VISIT_EST_HI, next_est));
+			aux->tid_est_bytes = est;
+		}
+		if (fix_buf != NULL)
+			pfree(fix_buf);
+		pfree(fix_off);
+		pfree(fix_idx);
+		pfree(buf);
+		pfree(ranges);
+		pfree(end);
+		pfree(pref_off);
+		pfree(pref);
+		w0 += wn;
 	}
-	pfree(hdrs);
-	pfree(ranges);
-	pfree(recoff);
-	pfree(end);
-	pfree(recs);
 }
 
 static const PartAux *
