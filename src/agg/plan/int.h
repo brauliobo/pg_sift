@@ -51,7 +51,9 @@ typedef struct AggPlan
 	int			cap_aggs;		/* the room of spec.agg and spec.func */
 	int			cap_funcs;
 	List	   *scan_tlist;
-	Bitmapset  *scan_vars;		/* the entries of scan_tlist that are plain columns (a Var), by varno */
+	struct HTAB *scan_lookup;
+	List	   *generated;
+	bool		generated_loaded;
 	SiftFilterReg *freg;		/* the distinct FILTER clauses of the statement */
 	bool		in_filter;		/* compiling a FILTER clause: its operands are constants, which the clause folds into its bitmaps at plan time */
 	bool		pg_derive;		/* a key or argument that PostgreSQL's evaluator computes is not computed by the native derivations: the partitions of one table compile to one plan whichever kinds of relation they are */

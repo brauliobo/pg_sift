@@ -10,6 +10,7 @@ perf-gate-*
 
 # Native table paths and scopes are unavailable in Format 1.
 installcheck-agg/parity_jsonb_dual installcheck-agg/parity_scope_dual
+installcheck-agg/parity_planner_join_dual
 
 # Format 1 has no Sift Window path for these window cases.
 installcheck-agg/parity_window_first_dual

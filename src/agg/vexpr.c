@@ -697,7 +697,7 @@ any_node(Comp *c, const ScalarArrayOpExpr *sa)
 	bool	   *nulls;
 	int			n = 0;
 
-	if (d != domain_of(elt))
+	if (d != domain_of(elt) || (d == DOM_NUM && x->type != SVEC_NUM64 && x->type != SVEC_NUM128 && x->type != SVEC_DATUM))
 		return NULL;
 	if (!arr->constisnull)
 	{
@@ -709,7 +709,9 @@ any_node(Comp *c, const ScalarArrayOpExpr *sa)
 	}
 	set = MemoryContextAllocZero(c->keep, sizeof(*set));
 	set->has_null = arr->constisnull;
-	set->kind = d == DOM_F64 ? SPK_F64 : d == DOM_NUM ? SPK_NUM : SPK_INT;
+	set->empty = !arr->constisnull && n == 0;
+	set->kind = d == DOM_F64 ? SPK_F64 :
+		d != DOM_NUM || x->type == SVEC_NUM64 ? SPK_INT : x->type == SVEC_NUM128 ? SPK_WIDE : SPK_NUM;
 	set->values = MemoryContextAlloc(c->keep, Max(n, 1) * sizeof(*set->values));
 	for (int i = 0; i < n; i++)
 	{
@@ -718,14 +720,32 @@ any_node(Comp *c, const ScalarArrayOpExpr *sa)
 			set->has_null = true;
 			continue;
 		}
+		if (d == DOM_NUM && set->kind != SPK_NUM)
+		{
+			sift_w128	value;
+			char	   *text;
+
+			if (numeric_is_nan(DatumGetNumeric(el[i])))
+			{
+				set->has_nan = true;
+				continue;
+			}
+			text = DatumGetCString(DirectFunctionCall1(numeric_out, el[i]));
+			const SiftW128Status status = sift_col_decimal_to_w128(text, x->scale, &value);
+
+			pfree(text);
+			if (status != SIFT_W128_OK || (set->kind == SPK_INT && (value < PG_INT64_MIN || value > PG_INT64_MAX)))
+				continue;
+			set->values[set->n++] = set->kind == SPK_INT ? (SiftPredValue) {.i = (int64) value} : (SiftPredValue) {.wide = value};
+			continue;
+		}
 		const SiftVexprNode *k = d == DOM_NUM ? numeric_datum(c, el[i], false) : const_node(c, elt, -1, el[i], false);
 
 		set->has_nan |= d == DOM_NUM && numeric_is_nan(DatumGetNumeric(k->value));
-
 		set->values[set->n++] = d == DOM_F64 ? (SiftPredValue) {.f = k->f64} :
 			d == DOM_NUM ? (SiftPredValue) {.num = k->value} : (SiftPredValue) {.i = k->i64};
 	}
-	sift_in_set_sort(set);
+	sift_in_set_build(set, c->keep);
 	out = node_args(c, SVX_IN, SVEC_BOOL, 1, &x);
 	out->set = set;
 	out->flag = !sa->useOr;

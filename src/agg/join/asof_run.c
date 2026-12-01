@@ -4,7 +4,7 @@
  *   FROM fact f LEFT | INNER JOIN LATERAL (SELECT .. FROM dim d WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) x ON true
  *
  * (and the mirror with >= and ASC; < and > for the strict forms) and the node that runs it as one merge (agg/join/asof.h) instead of an index probe of dim for each fact row. dim must be a table with an
- * index of format major 2 (or be a sift_table) whose parts are sorted by (k, ts): its batches come from the format in that order, and what the sub-select returns of the row that matches is fetched by the row's tag. The
+ * index of format major 2 (or be a sift_table) whose parts are sorted by (k, ts): its batches come from the format in that order, and what the sub-select returns of the row that matches comes from the dimension batch. The
  * fact rows come from the plan PostgreSQL makes for the fact side and are sorted by (k, ts) by the node (a tuplesort, which spills past work_mem), so that the merge reads dim once and the fact rows once.
  * The sub-select must be exactly the idiom: a clause of dim that is none of the two, a column that is an expression, an ON clause or another sort leaves the join to PostgreSQL (agg/plan/shape.h).
  */
@@ -17,6 +17,7 @@
 #include "access/htup_details.h"
 #include "access/relation.h"
 #include "access/table.h"
+#include "catalog/index.h"
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_type_d.h"
 #include "commands/explain.h"
@@ -31,6 +32,7 @@
 #include "optimizer/paths.h"
 #include "parser/parsetree.h"
 #include "utils/builtins.h"
+#include "utils/datum.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/tuplesort.h"
@@ -41,6 +43,7 @@
 #include "agg/safety.h"
 #include "agg/join/asof.h"
 #include "agg/batch.h"
+#include "agg/datum.h"
 #include "agg/join/join.h"
 #include "agg/plan/shape.h"
 #include "agg/source_rel.h"
@@ -54,6 +57,8 @@ typedef struct Idiom
 	Var		   *dim_ts;
 	Var		   *fact_k;
 	Var		   *fact_ts;
+	List	   *payload;
+	List	   *projected;
 	List	   *sub_attno;		/* of each column of the sub-select, the attribute of dim it is (0: a column the join does not give) */
 } Idiom;
 
@@ -161,6 +166,7 @@ describe(const RelOptInfo *outerrel, const Query *sub, Idiom *id)
 	{
 		if (!te->resjunk && !is_dim_var((Node *) te->expr))
 			return false;
+		id->payload = lappend(id->payload, te->resjunk ? NULL : te->expr);
 		id->sub_attno = lappend_int(id->sub_attno, te->resjunk ? 0 : ((Var *) te->expr)->varattno);
 	}
 	return true;
@@ -185,7 +191,12 @@ sorted_input(SiftAggInput *in, const Idiom *id)
 		return false;
 	atts[0] = in->col[ks].attno;
 	atts[1] = in->col[ts].attno;
-	return sift_agg_rel_sorted_by(in->indexoid, in->is_table, atts, 2);
+	if (!sift_agg_rel_sorted_by(in->indexoid, in->is_table, atts, 2))
+		return false;
+	foreach_node(Var, v, id->projected)
+		if (sift_agg_input_add_value(in, v) < 0)
+			return false;
+	return true;
 }
 
 static bool
@@ -235,7 +246,7 @@ sorted_host(PlannerInfo *subroot, const Idiom *id, DimHost *host)
 
 /* every column the join gives is a column of the fact child or of the sub-select (one of its columns that is a column of dim) */
 static bool
-resolvable(const RelOptInfo *joinrel, const RelOptInfo *innerrel, const Path *fact, const Idiom *id)
+resolvable(const RelOptInfo *joinrel, const RelOptInfo *innerrel, const Path *fact, Idiom *id)
 {
 	foreach_ptr(Expr, e, joinrel->reltarget->exprs)
 	{
@@ -247,6 +258,7 @@ resolvable(const RelOptInfo *joinrel, const RelOptInfo *innerrel, const Path *fa
 		{
 			if (v->varattno < 1 || v->varattno > list_length(id->sub_attno) || list_nth_int(id->sub_attno, v->varattno - 1) == 0)
 				return false;
+			id->projected = list_append_unique_ptr(id->projected, list_nth(id->payload, v->varattno - 1));
 		}
 		else if (!sift_agg_target_has(fact->pathtarget, v))
 			return false;
@@ -281,7 +293,7 @@ sift_agg_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	id.shape.on_true = extra->restrictlist == NIL && innerrel->baserestrictinfo == NIL;
 	if (!describe(outerrel, rte->subquery, &id) || sift_shape_asof(&id.shape, &spec) != SSV_OK)
 		return;
-	if (agg_rte_has_rls(innerrel->subroot, planner_rt_fetch(1, innerrel->subroot)) || !sorted_host(innerrel->subroot, &id, &host) || !resolvable(joinrel, innerrel, fact, &id) ||
+	if (agg_rte_has_rls(innerrel->subroot, planner_rt_fetch(1, innerrel->subroot)) || !resolvable(joinrel, innerrel, fact, &id) || !sorted_host(innerrel->subroot, &id, &host) ||
 		!sift_agg_target_has(fact->pathtarget, id.fact_k) || !sift_agg_target_has(fact->pathtarget, id.fact_ts))
 		return;
 
@@ -296,8 +308,11 @@ sift_agg_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	cp->path.startup_cost = startup;
 	cp->path.total_cost = startup + cpu_tuple_cost * 0.05 * Max(m, 1.0) + (cpu_tuple_cost + cpu_index_tuple_cost) * n + cpu_tuple_cost * joinrel->rows;
 	cp->custom_paths = list_make1((Path *) fact);
-	cp->custom_private = list_make3(lappend_int(list_make5_int((int) spec.dir, spec.strict, jointype == JOIN_LEFT, (int) host.oid, (int) innerrel->relid), host.is_table),
-									list_make4(id.dim_k, id.dim_ts, id.fact_k, id.fact_ts), id.sub_attno);
+	const bool lookahead = outerrel->reloptkind == RELOPT_BASEREL && outerrel->baserestrictinfo == NIL &&
+		sift_agg_rte_stored(planner_rt_fetch(outerrel->relid, root)) && !agg_rte_has_rls(root, planner_rt_fetch(outerrel->relid, root));
+
+	cp->custom_private = list_make4(lappend_int(list_make5_int((int) spec.dir, spec.strict, jointype == JOIN_LEFT, (int) host.oid, (int) innerrel->relid), host.is_table),
+									list_make4(id.dim_k, id.dim_ts, id.fact_k, id.fact_ts), id.sub_attno, makeInteger(lookahead));
 	cp->methods = &sift_agg_asof_path_methods;
 	sift_agg_force_price(&cp->path);
 	add_path(joinrel, &cp->path);
@@ -334,6 +349,7 @@ asof_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 		else
 			ints = list_concat(ints, list_make2_int(0, sift_agg_child_resno(fact->targetlist, v)));
 	}
+	ints = lappend_int(ints, intVal(lfourth(best->custom_private)));
 	cs->scan.plan.targetlist = tlist;
 	cs->scan.scanrelid = 0;
 	cs->flags = best->flags;
@@ -354,6 +370,13 @@ typedef struct DimFeed
 	int			kslot;
 	int			tslot;
 	SiftAggBatch b;
+	MemoryContext retained;
+	uint64		generation;
+	int			nvalues;
+	int			at[SIFT_AGG_MAX_COLS];
+	SiftAggInCol col[SIFT_AGG_MAX_COLS];
+	Datum		saved[SIFT_AGG_MAX_COLS];
+	bool		saved_null[SIFT_AGG_MAX_COLS];
 	int64		key[SIFT_VEC_LEN];
 	int64		ts[SIFT_VEC_LEN];
 	uint64		tag[SIFT_VEC_LEN];
@@ -384,6 +407,8 @@ typedef struct AggAsof
 	bool		left;
 	Oid			indexoid;		/* the table of dim when is_table */
 	bool		is_table;
+	bool		lookahead;
+	bool		fact_eof;
 	AttrNumber	dim_k,
 				dim_ts;
 	AttrNumber	fact_k,
@@ -398,6 +423,8 @@ typedef struct AggAsof
 	int		   *fetch_at;		/* of each column of the scan tuple that is one of dim: its place among fetch */
 	PlanState  *fps;
 	TupleTableSlot *fslot;
+	TupleTableSlot *first;
+	TupleTableSlot *pending;
 	bool		have_prev;		/* the last fact row of the run that arrived in order: its key and time */
 	int64		prev_k,
 				prev_ts;
@@ -409,9 +436,7 @@ typedef struct AggAsof
 	Merge		merge;
 	Tuplesortstate *rest;		/* the fact rows that did not arrive in order */
 	SiftAsofStats stats;
-	Datum	   *vals;
-	bool	   *nulls;
-	Datum	   *dvals;
+		Datum	   *dvals;
 	bool	   *dnulls;
 } AggAsof;
 
@@ -457,9 +482,9 @@ asof_begin(CustomScanState *node, EState *estate, int eflags)
 			st->fetch_at[i] = st->nfetch++;
 		}
 	}
+	st->lookahead = list_nth_int(ints, at) != 0;
 	st->fslot = MakeSingleTupleTableSlot(ExecGetResultType(st->fps), &TTSOpsMinimalTuple);
-	st->vals = palloc(Max(st->nout, 1) * sizeof(Datum));
-	st->nulls = palloc(Max(st->nout, 1) * sizeof(bool));
+	st->first = MakeSingleTupleTableSlot(ExecGetResultType(st->fps), &TTSOpsMinimalTuple);
 	st->dvals = palloc(Max(st->nfetch, 1) * sizeof(Datum));
 	st->dnulls = palloc(Max(st->nfetch, 1) * sizeof(bool));
 }
@@ -482,7 +507,7 @@ dim_next(void *ctx, SiftAsofBatch *out)
 		const SiftVec *tv = &f->b.col[f->tslot];
 		uint32		n = 0;
 
-		SIFT_INVARIANT(f->b.tag != NULL, "the rows of dim in the asof join have no tag");
+		f->generation++;
 		memset(f->kvalid, 0, sizeof(f->kvalid));
 		memset(f->tvalid, 0, sizeof(f->tvalid));
 		for (uint32 r = 0; r < f->b.n; r++)
@@ -491,7 +516,7 @@ dim_next(void *ctx, SiftAsofBatch *out)
 				continue;
 			f->key[n] = int_of(kv, r);
 			f->ts[n] = int_of(tv, r);
-			f->tag[n] = f->b.tag[r];
+			f->tag[n] = (f->generation << 32) | r;
 			f->kvalid[n >> 6] |= (uint64) sift_vec_valid_at(kv, r) << (n & 63);
 			f->tvalid[n >> 6] |= (uint64) sift_vec_valid_at(tv, r) << (n & 63);
 			n++;
@@ -502,6 +527,40 @@ dim_next(void *ctx, SiftAsofBatch *out)
 		return true;
 	}
 	return false;
+}
+
+static void
+dim_values(DimFeed *f, uint32 row, Datum *values, bool *nulls, bool retain)
+{
+	for (int i = 0; i < f->nvalues; i++)
+	{
+		const SiftVec *v = &f->b.col[f->at[i]];
+		const SiftAggInCol *col = &f->col[i];
+
+		values[i] = sift_agg_vec_datum(v, row, col->typid, col->scale, &nulls[i]);
+		if (retain && !nulls[i] && v->type == SVEC_DATUM)
+		{
+			int16		len;
+			bool		byval;
+
+			get_typlenbyval(col->typid, &len, &byval);
+			values[i] = datumCopy(values[i], byval, len);
+		}
+	}
+}
+
+static void
+dim_retain(void *ctx, uint64 tag)
+{
+	DimFeed	   *f = ctx;
+	MemoryContext old;
+
+	if (f->nvalues == 0)
+		return;
+	MemoryContextReset(f->retained);
+	old = MemoryContextSwitchTo(f->retained);
+	dim_values(f, (uint32) tag, f->saved, f->saved_null, true);
+	MemoryContextSwitchTo(old);
 }
 
 static int64
@@ -587,8 +646,28 @@ merge_open(AggAsof *st, EState *estate)
 	m.feed->kslot = sift_agg_input_add_var(&in, kvar);
 	m.feed->tslot = sift_agg_input_add_var(&in, tvar);
 	SIFT_INVARIANT(m.feed->kslot >= 0 && m.feed->tslot >= 0, "the asof join of relation %u does not read its keys", st->indexoid);
+	m.feed->nvalues = st->nfetch;
+	if (st->nfetch > 0)
+	{
+		const Oid dim_oid = st->is_table ? st->indexoid : IndexGetRelation(st->indexoid, false);
+		Relation dim = table_open(dim_oid, AccessShareLock);
+		TupleDesc desc = RelationGetDescr(dim);
+
+		for (int i = 0; i < st->nfetch; i++)
+		{
+			const Form_pg_attribute a = TupleDescAttr(desc, st->fetch[i] - 1);
+			Var *v = makeVar(1, st->fetch[i], a->atttypid, a->atttypmod, a->attcollation, 0);
+			const int slot = sift_agg_input_add_value(&in, v);
+
+			SIFT_INVARIANT(slot >= 0, "the asof join of relation %u does not read attribute %d", dim_oid, st->fetch[i]);
+			m.feed->at[i] = slot;
+			m.feed->col[i] = in.col[slot];
+		}
+		table_close(dim, NoLock);
+		m.feed->retained = AllocSetContextCreate(st->cx, "sift asof candidate", ALLOCSET_SMALL_SIZES);
+	}
 	m.feed->src = sift_agg_rel_open(estate, &in, NULL, true);
-	m.stream = sift_asof_open(st->cx, st->spec, dim_next, m.feed);
+	m.stream = sift_asof_open(st->cx, st->spec, dim_next, dim_retain, m.feed);
 	return m;
 }
 
@@ -603,6 +682,9 @@ merge_close(AggAsof *st, Merge *m)
 	st->stats.matched += s->matched;
 	sift_asof_close(m->stream);
 	m->feed->src->close(m->feed->src);
+	if (m->feed->retained != NULL)
+		MemoryContextDelete(m->feed->retained);
+	pfree(m->feed);
 }
 
 /* The join row of one fact row, in the scan slot: the match in dim and the columns it gives; false when an inner join has none */
@@ -611,7 +693,8 @@ merge_row(AggAsof *st, Merge *m, TupleTableSlot *slot)
 {
 	TupleTableSlot *out = st->css.ss.ss_ScanTupleSlot;
 	MemoryContext old;
-	bool		fetched = false;
+	Datum	   *values = st->dvals;
+	bool	   *nulls = st->dnulls;
 	SiftAsofHit hit;
 
 	slot_getallattrs(slot);
@@ -623,7 +706,17 @@ merge_row(AggAsof *st, Merge *m, TupleTableSlot *slot)
 	MemoryContextReset(st->row_cx);
 	old = MemoryContextSwitchTo(st->row_cx);
 	if (hit.found && st->nfetch > 0)
-		fetched = m->feed->src->fetch(m->feed->src, hit.tag, st->fetch, st->nfetch, st->dvals, st->dnulls);
+	{
+		DimFeed *f = m->feed;
+
+		if ((hit.tag >> 32) == f->generation)
+			dim_values(f, (uint32) hit.tag, values, nulls, false);
+		else
+		{
+			values = f->saved;
+			nulls = f->saved_null;
+		}
+	}
 	MemoryContextSwitchTo(old);
 	ExecClearTuple(out);
 	for (int i = 0; i < st->nout; i++)
@@ -635,8 +728,8 @@ merge_row(AggAsof *st, Merge *m, TupleTableSlot *slot)
 		}
 		else
 		{
-			out->tts_isnull[i] = !fetched || st->dnulls[st->fetch_at[i]];
-			out->tts_values[i] = out->tts_isnull[i] ? (Datum) 0 : st->dvals[st->fetch_at[i]];
+			out->tts_isnull[i] = !hit.found || nulls[st->fetch_at[i]];
+			out->tts_values[i] = out->tts_isnull[i] ? (Datum) 0 : values[st->fetch_at[i]];
 		}
 	}
 	return ExecStoreVirtualTuple(out) != NULL;
@@ -645,11 +738,32 @@ merge_row(AggAsof *st, Merge *m, TupleTableSlot *slot)
 static void
 asof_start(AggAsof *st, EState *estate)
 {
+	TupleTableSlot *slot = ExecProcNode(st->fps);
+
+	if (TupIsNull(slot))
+	{
+		st->phase = ASOF_DONE;
+		return;
+	}
 	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg run");
 	st->row_cx = AllocSetContextCreate(st->cx, "sift agg tuple", ALLOCSET_SMALL_SIZES);
 	st->stats = (SiftAsofStats) {0};
 	st->have_prev = false;
-	st->merge = merge_open(st, estate);
+	ExecCopySlot(st->first, slot);
+	slot_getallattrs(st->first);
+	fact_in_order(st, st->first);
+	st->pending = st->lookahead ? ExecProcNode(st->fps) : NULL;
+	st->fact_eof = st->lookahead && TupIsNull(st->pending);
+	if (!TupIsNull(st->pending))
+	{
+		slot_getallattrs(st->pending);
+		if (!fact_in_order(st, st->pending))
+		{
+			st->rest = sort_begin(st);
+			tuplesort_puttupleslot(st->rest, st->first);
+			ExecClearTuple(st->first);
+		}
+	}
 	st->phase = ASOF_IN_ORDER;
 }
 
@@ -657,7 +771,8 @@ asof_start(AggAsof *st, EState *estate)
 static void
 asof_sorted(AggAsof *st, EState *estate)
 {
-	merge_close(st, &st->merge);
+	if (st->merge.stream != NULL)
+		merge_close(st, &st->merge);
 	st->merge = (Merge) {0};
 	if (st->rest == NULL)
 	{
@@ -680,11 +795,21 @@ asof_next(ScanState *ss)
 	EState	   *estate = ss->ps.state;
 
 	if (st->phase == ASOF_IDLE)
+	{
 		asof_start(st, estate);
+		if (st->phase == ASOF_IN_ORDER && st->rest == NULL)
+		{
+			st->merge = merge_open(st, estate);
+			if (merge_row(st, &st->merge, st->first))
+				return ss->ss_ScanTupleSlot;
+		}
+	}
 	while (st->phase == ASOF_IN_ORDER)
 	{
-		TupleTableSlot *slot = ExecProcNode(st->fps);
+		TupleTableSlot *slot = st->pending != NULL || st->fact_eof ? st->pending : ExecProcNode(st->fps);
 
+		st->pending = NULL;
+		ExecClearTuple(st->first);
 		if (TupIsNull(slot))
 		{
 			asof_sorted(st, estate);
@@ -694,6 +819,8 @@ asof_next(ScanState *ss)
 		slot_getallattrs(slot);
 		if (st->rest == NULL && fact_in_order(st, slot))
 		{
+			if (st->merge.stream == NULL)
+				st->merge = merge_open(st, estate);
 			if (merge_row(st, &st->merge, slot))
 				return ss->ss_ScanTupleSlot;
 			continue;
@@ -740,6 +867,8 @@ asof_release(AggAsof *st)
 		MemoryContextDelete(st->cx);
 	st->merge = (Merge) {0};
 	st->rest = NULL;
+	st->pending = NULL;
+	ExecClearTuple(st->first);
 	st->cx = st->row_cx = NULL;
 	st->phase = ASOF_IDLE;
 }
@@ -750,6 +879,7 @@ asof_end(CustomScanState *node)
 	AggAsof	   *st = (AggAsof *) node;
 
 	asof_release(st);
+	ExecDropSingleTupleTableSlot(st->first);
 	ExecDropSingleTupleTableSlot(st->fslot);
 	ExecEndNode(st->fps);
 }

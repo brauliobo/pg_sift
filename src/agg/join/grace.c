@@ -86,6 +86,19 @@ typedef struct GjFrame
 	bool		beof;
 } GjFrame;
 
+typedef struct GjCursor
+{
+	const GjTab *tab;
+	const uint8 *key;
+	uint32		klen;
+	uint64		hash;
+	uint32		next;
+	bool		unmatched;
+	SiftGjBits *bits;
+	uint64		ord;
+	SiftJoinPair pair;
+} GjCursor;
+
 struct SiftGraceJoin
 {
 	MemoryContext cx;
@@ -93,8 +106,7 @@ struct SiftGraceJoin
 	uint64		budget;			/* the build side's: half of work_mem */
 	uint64		expect;
 	uint32		level;
-	SiftJoinEmit emit;
-	void	   *emit_arg;
+	GjCursor cursor;
 	GjTab		tab;
 	SiftSpillSet *bset;
 	SiftSpillSet *pset;
@@ -156,7 +168,7 @@ gj_hash(uint32 level, const void *key, uint32 klen)
 }
 
 static SiftGraceJoin *
-gj_new(MemoryContext cx, SiftJoinType type, uint64 work_mem, uint64 expect, uint32 level, SiftJoinEmit emit, void *arg)
+gj_new(MemoryContext cx, SiftJoinType type, uint64 work_mem, uint64 expect, uint32 level)
 {
 	SiftGraceJoin *j = MemoryContextAllocZero(cx, sizeof(SiftGraceJoin));
 
@@ -165,8 +177,6 @@ gj_new(MemoryContext cx, SiftJoinType type, uint64 work_mem, uint64 expect, uint
 	j->budget = Max(Min(work_mem / 2, MaxAllocSize / 2), GJ_MIN_BUDGET);
 	j->expect = expect;
 	j->level = level;
-	j->emit = emit;
-	j->emit_arg = arg;
 	j->resident = GJ_NO_PART;
 	gj_tab_init(&j->tab, j->budget);
 	sift_bytes_init(&j->rec, cx);
@@ -174,9 +184,9 @@ gj_new(MemoryContext cx, SiftJoinType type, uint64 work_mem, uint64 expect, uint
 }
 
 SiftGraceJoin *
-sift_gjoin_create(MemoryContext cx, SiftJoinType type, uint64 work_mem_bytes, uint64 est_build_bytes, SiftJoinEmit emit, void *emit_arg)
+sift_gjoin_create(MemoryContext cx, SiftJoinType type, uint64 work_mem_bytes, uint64 est_build_bytes)
 {
-	return gj_new(cx, type, work_mem_bytes, est_build_bytes, 0, emit, emit_arg);
+	return gj_new(cx, type, work_mem_bytes, est_build_bytes, 0);
 }
 
 /* the bytes a row of klen + plen takes in a table, and the growth the table needs to hold it */
@@ -265,39 +275,55 @@ gj_check_row(uint32 klen, uint32 plen)
 						errhint("Join on a shorter key or select fewer columns.")));
 }
 
-/* the pairs of one probe row: every match for inner and left, the row once for semi, none for anti; true when it matched */
-static bool
-gj_pairs(SiftGraceJoin *j, const GjTab *t, uint64 h, const void *key, uint32 klen, const uint8 *probe, uint32 plen, bool semi_done)
+static void
+gj_cursor_start(SiftGraceJoin *j, const GjTab *t, uint64 hash, const void *key, uint32 klen,
+				const uint8 *probe, uint32 plen, SiftGjBits *bits, uint64 ord)
 {
-	bool		matched = false;
+	GjCursor *c = &j->cursor;
 
-	if (t->hcap == 0)
-		return false;
-	for (uint32 i = t->head[(uint32) h & (t->hcap - 1)]; i != 0; i = t->rows[i - 1].next)
-	{
-		const GjRow *r = &t->rows[i - 1];
-
-		CHECK_FOR_INTERRUPTS();
-		if (r->hash != h || r->klen != klen || (klen > 0 && memcmp(r->data, key, klen) != 0))
-			continue;
-		matched = true;
-		if (j->type == SGJ_INNER || j->type == SGJ_LEFT)
-			j->emit(j->emit_arg, probe, plen, r->data + klen, r->plen);
-		else
-		{
-			if (j->type == SGJ_SEMI && !semi_done)
-				j->emit(j->emit_arg, probe, plen, NULL, 0);
-			break;
-		}
-	}
-	return matched;
+	*c = (GjCursor) {.tab = t, .key = key, .klen = klen, .hash = hash, .bits = bits, .ord = ord,
+		.unmatched = bits == NULL && (j->type == SGJ_LEFT || j->type == SGJ_ANTI),
+		.pair = {.probe = probe, .plen = plen}};
+	if (t != NULL && t->hcap != 0 && !(j->type == SGJ_SEMI && bits != NULL && sift_gj_bits_get(bits, ord)))
+		c->next = t->head[(uint32) hash & (t->hcap - 1)];
 }
 
-static void
-gj_unmatched(SiftGraceJoin *j, const uint8 *probe, uint32 plen)
+bool
+sift_gjoin_probe_next(SiftGraceJoin *j, SiftJoinPair *pair)
 {
-	if (j->type == SGJ_LEFT || j->type == SGJ_ANTI)
-		j->emit(j->emit_arg, probe, plen, NULL, 0);
+	GjCursor *c = &j->cursor;
+
+	while (c->next != 0)
+	{
+		const GjRow *r = &c->tab->rows[c->next - 1];
+
+		CHECK_FOR_INTERRUPTS();
+		c->next = r->next;
+		if (r->hash != c->hash || r->klen != c->klen || (c->klen > 0 && memcmp(r->data, c->key, c->klen) != 0))
+			continue;
+		c->unmatched = false;
+		if (c->bits != NULL)
+		{
+			sift_gj_bits_set(c->bits, c->ord);
+			c->bits = NULL;
+		}
+		if (j->type == SGJ_SEMI || j->type == SGJ_ANTI)
+			c->next = 0;
+		if (j->type == SGJ_ANTI)
+			return false;
+		*pair = c->pair;
+		if (j->type != SGJ_SEMI)
+		{
+			pair->build = r->data + c->klen;
+			pair->blen = r->plen;
+		}
+		return true;
+	}
+	if (!c->unmatched)
+		return false;
+	c->unmatched = false;
+	*pair = c->pair;
+	return true;
 }
 
 static void
@@ -399,7 +425,7 @@ sift_gjoin_probe(SiftGraceJoin *j, const void *key, uint32 klen, bool key_null, 
 	j->st.probe_rows++;
 	if (key_null)
 	{
-		gj_unmatched(j, payload, plen);
+		gj_cursor_start(j, NULL, 0, NULL, 0, payload, plen, NULL, 0);
 		return;
 	}
 	gj_check_row(klen, plen);
@@ -414,8 +440,7 @@ sift_gjoin_probe(SiftGraceJoin *j, const void *key, uint32 klen, bool key_null, 
 			return;
 		}
 	}
-	if (!gj_pairs(j, &j->tab, h, key, klen, payload, plen, false))
-		gj_unmatched(j, payload, plen);
+	gj_cursor_start(j, &j->tab, h, key, klen, payload, plen, NULL, 0);
 }
 
 /* ---- the partitions that went to files ---- */
@@ -631,8 +656,8 @@ gj_probe_row(SiftGraceJoin *j, GjFrame *f)
 
 	if (!gj_next(f->pset, f->part, &f->psc, &hash, &key, &h, &payload))
 		gj_part_done(f);
-	else if (!gj_pairs(j, &f->t, hash, key, h.klen, payload, h.plen, false))
-		gj_unmatched(j, payload, h.plen);
+	else
+		gj_cursor_start(j, &f->t, hash, key, h.klen, payload, h.plen, NULL, 0);
 }
 
 static void
@@ -645,13 +670,7 @@ gj_chunk_probe_row(SiftGraceJoin *j, GjFrame *f)
 	if (!gj_next(f->pset, f->part, &f->psc, &hash, &key, &h, &payload))
 		gj_chunk_probed(j, f);
 	else
-	{
-		const bool	seen = f->bits != NULL && sift_gj_bits_get(f->bits, f->ord);
-
-		if (gj_pairs(j, &f->t, hash, key, h.klen, payload, h.plen, seen) && f->bits != NULL)
-			sift_gj_bits_set(f->bits, f->ord);
-		f->ord++;
-	}
+		gj_cursor_start(j, &f->t, hash, key, h.klen, payload, h.plen, f->bits, f->ord++);
 }
 
 static void
@@ -666,14 +685,14 @@ gj_tail_row(SiftGraceJoin *j, GjFrame *f)
 	else
 	{
 		if (!sift_gj_bits_get(f->bits, f->ord))
-			gj_unmatched(j, payload, h.plen);
+			gj_cursor_start(j, NULL, 0, NULL, 0, payload, h.plen, NULL, 0);
 		f->ord++;
 	}
 }
 
 /* what the join gives from one step of the partitions in files: false when there is no more */
 bool
-sift_gjoin_next(SiftGraceJoin *j)
+sift_gjoin_next(SiftGraceJoin *j, SiftJoinPair *pair)
 {
 	SIFT_INVARIANT(j->probing, "hash join: finished before the build side was done");
 	if (!j->joining)
@@ -689,6 +708,9 @@ sift_gjoin_next(SiftGraceJoin *j)
 	{
 		GjFrame    *f = gj_top(j);
 
+		if (sift_gjoin_probe_next(j, pair))
+			return true;
+
 		CHECK_FOR_INTERRUPTS();
 		switch (f->step)
 		{
@@ -700,16 +722,16 @@ sift_gjoin_next(SiftGraceJoin *j)
 				break;
 			case GS_PROBE:
 				gj_probe_row(j, f);
-				return true;
+				break;
 			case GS_CHUNK_LOAD:
 				gj_chunk_load(j, f);
 				break;
 			case GS_CHUNK_PROBE:
 				gj_chunk_probe_row(j, f);
-				return true;
+				break;
 			case GS_TAIL:
 				gj_tail_row(j, f);
-				return true;
+				break;
 		}
 	}
 	return false;

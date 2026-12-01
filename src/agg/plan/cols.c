@@ -430,28 +430,46 @@ index_exprs_as_columns(AggPlan *p, Expr *e)
 	return p->index == NULL || p->index->indexprs == NIL ? e : (Expr *) index_exprs_mutator((Node *) e, p);
 }
 
-/* An expression of the query that is the generation expression of a stored generated column of the table: the scan reads the column, which holds what the expression gives */
-static bool
-generated_expr_of(AggPlan *p, const Expr *e, SiftAggCol *out)
+typedef struct GeneratedColumn
 {
-	Relation	rel = p->is_table && !IsA(e, Var) ? table_open(p->relid, NoLock) : NULL;
-	bool		found = false;
+	Node	   *expr;
+	Var		   *var;
+} GeneratedColumn;
 
-	for (int a = 1; rel != NULL && a <= RelationGetNumberOfAttributes(rel) && !found; a++)
+static void
+load_generated(AggPlan *p)
+{
+	Relation rel = table_open(p->relid, NoLock);
+	TupleDesc desc = RelationGetDescr(rel);
+
+	for (int a = 1; a <= desc->natts; a++)
 	{
-		const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(rel), a - 1);
-		Node	   *gen;
+		const Form_pg_attribute att = TupleDescAttr(desc, a - 1);
+		GeneratedColumn *g;
 
 		if (att->attgenerated != ATTRIBUTE_GENERATED_STORED || att->attisdropped)
 			continue;
-		gen = (Node *) expression_planner((Expr *) build_column_default(rel, a));
-		ChangeVarNodes(gen, 1, p->rel->relid, 0);
-		found = equal(e, gen) &&
-			column_of(p, (Expr *) makeVar(p->rel->relid, a, att->atttypid, att->atttypmod, att->attcollation, 0), false, out);
+		g = palloc(sizeof(*g));
+		g->expr = (Node *) expression_planner((Expr *) build_column_default(rel, a));
+		ChangeVarNodes(g->expr, 1, p->rel->relid, 0);
+		g->var = makeVar(p->rel->relid, a, att->atttypid, att->atttypmod, att->attcollation, 0);
+		p->generated = lappend(p->generated, g);
 	}
-	if (rel != NULL)
-		table_close(rel, NoLock);
-	return found;
+	p->generated_loaded = true;
+	table_close(rel, NoLock);
+}
+
+static bool
+generated_expr_of(AggPlan *p, const Expr *e, SiftAggCol *out)
+{
+	if (!p->is_table || IsA(e, Var))
+		return false;
+	if (!p->generated_loaded)
+		load_generated(p);
+	foreach_ptr(GeneratedColumn, g, p->generated)
+		if (equal(e, g->expr) && column_of(p, (Expr *) g->var, false, out))
+			return true;
+	return false;
 }
 
 /* An expression of the query that is a column of the host: an index expression or a stored generated column */

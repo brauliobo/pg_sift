@@ -32,9 +32,12 @@ typedef struct SiftAggPgIn
 typedef struct SiftAggPgExpr
 {
 	MemoryContext cx;
+	MemoryContext result_cx;
 	Oid			restype;		/* the base type of the result of a derivation (sift_agg_pgexpr_bind) */
 	Oid			res_of;			/* the restype the next three were resolved for, the first time a derivation ran (the length of a type no native vector holds) */
 	bool		res_native;
+	int16		eval_typlen;
+	bool		eval_byval;
 	int16		res_typlen;
 	bool		res_typbyval;
 	ExprState  *state;

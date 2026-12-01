@@ -15,6 +15,7 @@
 #include "rewrite/rewriteManip.h"
 #include "utils/fmgroids.h"
 
+#include "agg/agg.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/int.h"
 #include "agg/safety.h"
@@ -463,24 +464,34 @@ inline_mapping(Query *q, bool apply)
 	return true;
 }
 
+typedef struct MappingWalk
+{
+	bool apply;
+	bool found;
+} MappingWalk;
+
 static bool
-mapping_walker(Node *n, bool *apply)
+mapping_walker(Node *n, MappingWalk *w)
 {
 	if (n == NULL)
 		return false;
-	if (IsA(n, Query))
-	{
-		Query	   *q = (Query *) n;
-
-		return query_tree_walker(q, mapping_walker, apply, QTW_IGNORE_JOINALIASES) || (inline_mapping(q, *apply) && !*apply);
-	}
-	return expression_tree_walker(n, mapping_walker, apply);
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, mapping_walker, w);
+	if (query_tree_walker((Query *) n, mapping_walker, w, QTW_IGNORE_JOINALIASES))
+		return true;
+	w->found |= inline_mapping((Query *) n, w->apply);
+	return w->found && !w->apply;
 }
 
 bool
 sift_agg_inline_mappings(Query *q, bool apply)
 {
-	return q->commandType == CMD_SELECT && q->rowMarks == NIL && query_tree_walker(q, mapping_walker, &apply, QTW_IGNORE_JOINALIASES);
+	MappingWalk w = {.apply = apply};
+
+	if (q->commandType == CMD_SELECT && q->rowMarks == NIL)
+		query_tree_walker(q, mapping_walker, &w, QTW_IGNORE_JOINALIASES);
+	return w.found;
 }
 
 static Node **

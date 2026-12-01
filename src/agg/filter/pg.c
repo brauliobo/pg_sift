@@ -399,7 +399,7 @@ pred_in(Build *b, const ScalarArrayOpExpr *sa, SiftPred *p)
 	if (k == 0)
 		p->kind = sift_agg_class(v->vartype) == SAGG_C_F64 ? SPK_F64 : sift_agg_class(v->vartype) == SAGG_C_TEXT ? SPK_STR : SPK_INT;
 	p->set.kind = p->kind;
-	sift_in_set_sort(&p->set);
+	sift_in_set_build(&p->set, b->cx);
 	return true;
 }
 

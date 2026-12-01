@@ -5,6 +5,7 @@
 /* check-memory: allow-allocs every array here follows the keys and aggregates of one statement, not the rows of the table */
 #include "postgres.h"
 
+#include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/pg_list.h"
@@ -127,8 +128,6 @@ sift_agg_spec_pack(const SiftAggSpec *s)
 	for (int k = 0; k < s->nparts; k++)
 		ints = lappend_int(lappend_int(ints, (int) s->part_index[k]), s->part_is_table[k]);
 	ints = lappend_int(ints, s->part_ncols);
-	for (int i = 0; i < s->nparts * s->part_ncols; i++)
-		ints = lappend_int(ints, s->part_attno[i]);
 	ints = list_concat(ints, list_make5_int(s->par_strategy, s->par_workers, (int) s->text_indexoid, s->constant_groups, s->part_finish));
 	ints = put_int64(put_int64(lappend_int(ints, s->tid_range), (int64) s->tid_lo), (int64) s->tid_hi);
 	ints = sift_agg_derive_pack(ints, s);
@@ -138,7 +137,16 @@ sift_agg_spec_pack(const SiftAggSpec *s)
 	l = lappend(l, s->topk_count);
 	l = lappend(l, s->prune != NULL ? list_make3(s->prune, s->prune_rels, s->prune_array) : NIL);
 	l = lappend(lappend(lappend(l, s->skip), sift_agg_marker_pack(s->marker)), s->ord_expr);
-	return lappend(l, pack_delimiters(s));
+	l = lappend(l, pack_delimiters(s));
+	const Size attno_bytes = (Size) s->nparts * s->part_ncols * sizeof(AttrNumber);
+	bytea *map = attno_bytes > 0 ? palloc(VARHDRSZ + attno_bytes) : NULL;
+
+	if (map != NULL)
+	{
+		SET_VARSIZE(map, VARHDRSZ + attno_bytes);
+		memcpy(VARDATA(map), s->part_attno, attno_bytes);
+	}
+	return lappend(l, map != NULL ? makeConst(BYTEAOID, -1, InvalidOid, -1, PointerGetDatum(map), false, false) : NULL);
 }
 
 SiftAggSpec *
@@ -209,9 +217,17 @@ sift_agg_spec_unpack(const List *l, ParamListInfo params)
 		s->part_is_table[k] = list_nth_int(ints, at++);
 	}
 	s->part_ncols = list_nth_int(ints, at++);
-	s->part_attno = palloc(Max(s->nparts * s->part_ncols, 1) * sizeof(AttrNumber));
-	for (int i = 0; i < s->nparts * s->part_ncols; i++)
-		s->part_attno[i] = (AttrNumber) list_nth_int(ints, at++);
+	const Const *map = list_nth(l, 19);
+	const Size attno_bytes = (Size) s->nparts * s->part_ncols * sizeof(AttrNumber);
+
+	if (map != NULL)
+	{
+		const bytea *data = DatumGetByteaPP(map->constvalue);
+
+		SIFT_INVARIANT(VARSIZE_ANY_EXHDR(data) == attno_bytes, "invalid Sift partition attribute map length");
+		s->part_attno = palloc(attno_bytes);
+		memcpy(s->part_attno, VARDATA_ANY(data), attno_bytes);
+	}
 	s->par_strategy = list_nth_int(ints, at++);
 	s->par_workers = list_nth_int(ints, at++);
 	s->text_indexoid = (Oid) list_nth_int(ints, at++);

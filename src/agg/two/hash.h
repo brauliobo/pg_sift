@@ -14,6 +14,7 @@ typedef struct TwoHash TwoHash;
 
 /* the hash of the rows of spine (PlanState) under cx, of the plan's equalities (the spine list of agg/two/int.h); econtext evaluates the keys, cell over the scan tuple and spine over the outer one */
 extern TwoHash *sift_two_hash_new(List *spine, PlanState *ps, ExprContext *econtext, MemoryContext cx);
+extern void sift_two_hash_close(TwoHash *h);
 extern bool sift_two_hash_left(const TwoHash *h);
 /* the rows the cell equals and the other conditions of the join hold for, one at a time into the spine's slot (NULL after the last) */
 extern void sift_two_hash_probe(TwoHash *h, TupleTableSlot *cell);

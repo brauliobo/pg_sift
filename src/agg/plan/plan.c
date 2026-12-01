@@ -30,7 +30,10 @@
 #include "utils/selfuncs.h"
 #include "utils/timestamp.h"
 
+#include "utils/hsearch.h"
+
 #include "agg/plan_id.h"
+#include "agg/node_hash.h"
 #include "agg/safety.h"
 #include "agg/agg.h"
 #include "agg/ht/ht.h"
@@ -46,6 +49,7 @@
 #include "agg/argext/sql.h"
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
+#include "agg/star/cost.h"
 #include "agg/star/run.h"
 #include "agg/filter/pg.h"
 #include "agg/gen/gen.h"
@@ -98,38 +102,47 @@ scan_cost(const AggPlan *p, double groups, Cost *startup, Cost *total)
 	}
 }
 
-/* A column of the scan's own relation as the member of scan_vars it is (-1: e is not one: the other entries are told apart by equal()) */
-static int
-scan_var_bit(const Expr *e)
+typedef struct ScanExprs
 {
-	const Var  *v = (const Var *) e;
-
-	return IsA(e, Var) && v->varlevelsup == 0 && bms_is_empty(v->varnullingrels) && v->varno < 1024 ? (int) v->varno * 2048 + v->varattno - FirstLowInvalidHeapAttributeNumber : -1;
-}
+	uint64		hash;
+	List	   *exprs;
+} ScanExprs;
 
 static bool
 scan_tlist_has(const AggPlan *p, const Expr *e)
 {
-	const int	bit = scan_var_bit(e);
+	const uint64 hash = sift_node_hash((const Node *) e);
+	const ScanExprs *entry = p->scan_lookup == NULL ? NULL : hash_search(p->scan_lookup, &hash, HASH_FIND, NULL);
 
-	if (bit >= 0)
-		return bms_is_member(bit, p->scan_vars);
-	foreach_node(TargetEntry, te, p->scan_tlist)
-		if (equal(te->expr, e))
-			return true;
+	if (entry != NULL)
+		foreach_ptr(Expr, candidate, entry->exprs)
+			if (equal(candidate, e))
+				return true;
 	return false;
 }
 
 static void
 add_scan_var(AggPlan *p, Expr *e)
 {
-	const int	bit = scan_var_bit(e);
+	const uint64 hash = sift_node_hash((Node *) e);
+	bool		found;
+	ScanExprs  *entry;
+	Expr	   *copy;
 
 	if (scan_tlist_has(p, e))
 		return;
-	if (bit >= 0)
-		p->scan_vars = bms_add_member(p->scan_vars, bit);
-	p->scan_tlist = lappend(p->scan_tlist, makeTargetEntry(copyObject(e), list_length(p->scan_tlist) + 1, NULL, false));
+	if (p->scan_lookup == NULL)
+	{
+		HASHCTL ctl = {.keysize = sizeof(uint64), .entrysize = sizeof(ScanExprs), .hcxt = CurrentMemoryContext};
+
+		p->scan_lookup = hash_create("sift scan expressions", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+	entry = hash_search(p->scan_lookup, &hash, HASH_ENTER, &found);
+	if (!found)
+		entry->exprs = NIL;
+	copy = copyObject(e);
+	entry->exprs = lappend(entry->exprs, copy);
+	p->scan_tlist = lappend(p->scan_tlist, makeTargetEntry(copy, list_length(p->scan_tlist) + 1, NULL, false));
 }
 
 /* Room for one more aggregate and function in the spec: the arrays double */
@@ -631,7 +644,7 @@ sift_agg_compile_head(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 	p->freg = sift_freg_create(CurrentMemoryContext);
 	p->cap_aggs = p->cap_funcs = 0;
 	p->scan_tlist = NIL;
-	p->scan_vars = NULL;
+	p->scan_lookup = NULL;
 	p->gen_vars = NIL;
 	p->text = NULL;
 	p->text_quals = p->text_queries = NIL;
@@ -697,25 +710,6 @@ format_lacks(const AggPlan *p)
 	return NULL;
 }
 
-/* What the node pays again when a dimension is over its share of work_mem: the reads of the dimensions for each part or chunk, and a scan of the fact table for each of the *passes (agg/star/run.h) */
-static Cost
-passes_cost(const AggPlan *p, List *child_paths, Cost scan, double *passes)
-{
-	Cost		cost = 0;
-
-	*passes = 1;
-	for (int d = list_length(child_paths) - 1; d >= 0; d--)
-	{
-		const Path *child = list_nth(child_paths, d);
-		double		parts;
-		const double reads = sift_agg_star_reads(p->spec.ext, d, child->rows, child->pathtarget->width, &parts);
-
-		cost += (reads * *passes - 1) * sift_agg_dim_cost(child);
-		*passes *= parts;
-	}
-	return cost + (*passes - 1) * scan;
-}
-
 void
 sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_paths, Cost extra_startup, Cost extra_total, double pg_rows)
 {
@@ -755,7 +749,9 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	cp->path.rows = clamp_row_est(sift_agg_reported_groups(p, group_exprs, groups) * (having == NIL ? 1.0 : sift_agg_quals_sel(p->root, having, 0)));
 	scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
 	cp->path.total_cost += sift_agg_aggs_row_cost(p->root, &p->spec) * input_rows;
-	passes_extra = child_paths == NIL ? 0 : passes_cost(p, child_paths, cp->path.total_cost, &passes);
+	passes_extra = sift_agg_star_pass_cost(p->spec.ext, child_paths, cp->path.total_cost, &passes);
+	if (passes_extra < 0)
+		return;
 	spill = sift_agg_group_spill_cost(&p->spec, groups, input_rows, &need);
 	cp->path.startup_cost += extra_startup + passes_extra + spill;
 	cp->path.total_cost += extra_total + passes_extra + spill;

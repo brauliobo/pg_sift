@@ -121,7 +121,7 @@ cap_limit(const SiftStarDim *d)
 	return Min(slots, (uint64) sift_limit_or(lookup_dense_max, slots));
 }
 
-/* slots for key k too: twice the span of the keys (within the budget), the room on the side the keys grow to, so that the slots are moved a few times only (the rows of a
+/* slots for key k too: twice the span of the keys (within the budget), with slack at both ends, so that the slots are moved a few times only (the rows of a
  * table come in the order of their keys more often than not); false when the span itself passes the budget */
 static bool
 widen(SiftStarDim *d, int64 k)
@@ -129,11 +129,14 @@ widen(SiftStarDim *d, int64 k)
 	const int64 lo = d->nrows > 0 ? Min(d->hull_min, k) : k;
 	const int64 hi = d->nrows > 0 ? Max(d->hull_max, k) : k;
 	const uint64 span = (uint64) (hi - lo) + 1;
-	const uint64 cap = Min(Max(2 * span, DENSE_MIN_CAP), Min(cap_limit(d), PG_UINT32_MAX / 2));
+	const uint64 cap = Min(Max(Max(2 * span, (uint64) d->dcap * 2), DENSE_MIN_CAP), Min(cap_limit(d), PG_UINT32_MAX / 2));
 
-	if (cap < span)
+	if (cap < span || cap <= d->dcap)
 		return false;
-	regrid(d, d->nrows == 0 ? k - (int64) (cap / 2) : k < d->hull_min ? hi - (int64) cap + 1 : lo, cap);
+	const uint64 slack = cap - span;
+	const uint64 below = d->nrows == 0 ? slack / 2 : k < d->hull_min ? slack - slack / 4 : slack / 4;
+
+	regrid(d, lo - (int64) below, cap);
 	return true;
 }
 

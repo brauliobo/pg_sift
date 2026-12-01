@@ -10,6 +10,7 @@
 #define SIFT_AGG_FILTER_EVAL_H
 
 #include "core/host.h"
+#include "core/wide_datum.h"
 
 #include "agg/vec.h"
 #include "col/like/simd.h"
@@ -36,7 +37,8 @@ typedef enum SiftPredKind
 	SPK_INT,
 	SPK_F64,
 	SPK_STR,
-	SPK_NUM
+	SPK_NUM,
+	SPK_WIDE
 } SiftPredKind;
 
 typedef struct SiftPredStr
@@ -51,6 +53,7 @@ typedef union SiftPredValue
 	double		f;
 	SiftPredStr s;
 	Datum		num;
+	sift_w128	wide;
 } SiftPredValue;
 
 typedef struct SiftInSet
@@ -58,11 +61,14 @@ typedef struct SiftInSet
 	SiftPredKind kind;
 	uint32		n;
 	SiftPredValue *values;
+	uint32	   *lookup;
+	uint32		mask;
+	bool		empty;
 	bool		has_null;
 	bool		has_nan;
 } SiftInSet;
 
-extern void sift_in_set_sort(SiftInSet *set);
+extern void sift_in_set_build(SiftInSet *set, MemoryContext cx);
 extern bool sift_in_set_has(const SiftInSet *set, SiftPredValue value);
 extern bool sift_in_set_has_row(const SiftInSet *set, const SiftVec *v, uint32 r);
 

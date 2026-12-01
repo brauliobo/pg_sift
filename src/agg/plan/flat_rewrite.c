@@ -261,20 +261,23 @@ where_to_having(Query *q, bool apply)
 	return true;
 }
 
-/* at every level of the statement; with apply false the walk stops at the first */
-static bool
-having_walker(Node *n, bool *apply)
+typedef struct HavingWalk
 {
-	bool		found;
+	bool apply;
+	bool found;
+} HavingWalk;
 
+static bool
+having_walker(Node *n, HavingWalk *w)
+{
 	if (n == NULL)
 		return false;
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (!IsA(n, Query))
-		return expression_tree_walker(n, having_walker, apply);
-	found = having_to_where((Query *) n, *apply);
-	found |= where_to_having((Query *) n, *apply);
-	return query_tree_walker((Query *) n, having_walker, apply, 0) || (found && !*apply);
+		return expression_tree_walker(n, having_walker, w);
+	w->found |= having_to_where((Query *) n, w->apply);
+	w->found |= where_to_having((Query *) n, w->apply);
+	return (w->found && !w->apply) || query_tree_walker((Query *) n, having_walker, w, 0);
 }
 
 typedef struct Reads
@@ -948,7 +951,11 @@ decorrelate_from(Query *q, bool apply)
 bool
 sift_agg_having_to_where(Query *q, bool apply)
 {
-	return q->commandType == CMD_SELECT && q->rowMarks == NIL && having_walker((Node *) q, &apply);
+	HavingWalk w = {.apply = apply};
+
+	if (q->commandType == CMD_SELECT && q->rowMarks == NIL)
+		having_walker((Node *) q, &w);
+	return w.found;
 }
 
 bool

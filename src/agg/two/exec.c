@@ -104,11 +104,16 @@ fold_arms(TwoState *st, TwoFold *fold, EState *estate)
 			while ((sp = sift_two_hash_next(hash)) != NULL)
 				fold_pair(st, fold, cell, sp);
 		}
-	if (hash == NULL || !sift_two_hash_left(hash))
+	if (hash == NULL)
 		return;
-	none = ExecStoreAllNullTuple(MakeSingleTupleTableSlot(ExecGetResultType(linitial(st->arms)), &TTSOpsVirtual));
-	while ((sp = sift_two_hash_unmatched(hash)) != NULL)
-		fold_pair(st, fold, none, sp);
+	if (sift_two_hash_left(hash))
+	{
+		none = ExecStoreAllNullTuple(MakeSingleTupleTableSlot(ExecGetResultType(linitial(st->arms)), &TTSOpsVirtual));
+		while ((sp = sift_two_hash_unmatched(hash)) != NULL)
+			fold_pair(st, fold, none, sp);
+		ExecDropSingleTupleTableSlot(none);
+	}
+	sift_two_hash_close(hash);
 }
 
 /* every group into a sort by the keys of the GROUP BY, read back in order */

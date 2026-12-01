@@ -7,7 +7,7 @@
  * key); a join clause that is anything else is no join for this node and the path is not offered. Each child tuple is the payload of its row, a minimal tuple the node stores in the join's files and
  * reads back, so the join holds no more than its share of work_mem whatever the rows. The rows it makes are the tuple of the scan the planner asked for: the columns of the outer child and then those of
  * the inner one, the inner ones NULL for a probe row of a left join that matched nothing. They are given as they are made: the node reads the probe side a row at a time and hands out the rows of each
- * row before it reads the next (what the partitions that went to files join is given after the last probe row), so a join of many rows holds a batch of them, not all.
+ * row before it reads the next (what the partitions that went to files join is given after the last probe row), holding one output row at a time.
  */
 /* check-memory: allow-allocs every array here follows the columns of one statement, not the rows of the tables */
 #include "postgres.h"
@@ -25,13 +25,13 @@
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "parser/parsetree.h"
-#include "utils/tuplestore.h"
 
 #include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "core/catalog.h"
 #include "agg/distinct/pg.h"
 #include "agg/join/grace.h"
+#include "agg/spill.h"
 #include "agg/join/join.h"
 #include "agg/plan/int.h"
 #include "agg/plan/shape.h"
@@ -281,7 +281,9 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	CustomPath *cp;
 	double		build_bytes,
 				spilled,
-				startup;
+				startup,
+				spill_build,
+				spill_probe;
 
 	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL || outerrel->lateral_relids != NULL || innerrel->lateral_relids != NULL ||
 		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL || !sift_agg_rels_have_index(root, joinrel->relids))
@@ -293,8 +295,11 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 		return;
 
 	build_bytes = (double) sift_shape_build_bytes(ip->rows, ip->pathtarget->width);
-	spilled = Max(0.0, 1.0 - (double) (shape.work_mem_bytes / 2) / Max(build_bytes, 1.0));
-	startup = ip->total_cost + (cpu_tuple_cost + cpu_operator_cost * shape.nequi) * ip->rows + 2.0 * seq_page_cost * spilled * (build_bytes / BLCKSZ);
+	spilled = build_bytes > shape.work_mem_bytes / 2
+		? 1.0 - 1.0 / sift_spill_nparts(build_bytes, shape.work_mem_bytes / 2) : 0.0;
+	spill_build = seq_page_cost * spilled * (build_bytes / BLCKSZ);
+	spill_probe = seq_page_cost * spilled * ((double) sift_shape_build_bytes(op->rows, op->pathtarget->width) / BLCKSZ);
+	startup = ip->total_cost + (cpu_tuple_cost + cpu_operator_cost * shape.nequi) * ip->rows + spill_build;
 	cp = makeNode(CustomPath);
 	cp->path.pathtype = T_CustomScan;
 	cp->path.parent = joinrel;
@@ -302,7 +307,7 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	cp->path.rows = joinrel->rows;
 	cp->path.startup_cost = startup;
 	cp->path.total_cost = startup + op->total_cost + (cpu_tuple_cost + cpu_operator_cost * shape.nequi) * op->rows + cpu_tuple_cost * joinrel->rows +
-		2.0 * seq_page_cost * spilled * ((double) sift_shape_build_bytes(op->rows, op->pathtarget->width) / BLCKSZ);
+		spill_build + 2.0 * spill_probe;
 	cp->custom_paths = list_make2((Path *) op, (Path *) ip);
 	cp->custom_private = list_make3(list_make3_int((int) type, (int) (uint32) (uint64) build_bytes, (int) (uint32) ((uint64) build_bytes >> 32)), okeys, ikeys);
 	cp->methods = &sift_agg_join_path_methods;
@@ -370,13 +375,10 @@ typedef struct AggJoin
 	TupleTableSlot *oslot;
 	TupleTableSlot *islot;
 	MemoryContext cx;			/* one run of the join: its table, its keys and its queue */
-	MemoryContext row_cx;		/* what one output tuple takes to be built */
-	Tuplestorestate *wr;		/* the rows made, filling */
-	Tuplestorestate *rd;		/* the rows being given: the batch that was full before it */
-	uint64		nwr;
 	bool		started;		/* the build side is in */
 	bool		probe_read;		/* the probe side is read */
-	bool		probed;			/* and the partitions that went to files are joined */
+	TupleTableSlot *probe_slot;
+	bool		probed;
 	MinimalTuple pbuf;			/* the probe and build tuples of an output row, rebuilt in place for each row */
 	MinimalTuple bbuf;
 	Size		pcap;
@@ -384,8 +386,6 @@ typedef struct AggJoin
 	SiftDistinctKey kb;
 	SiftGraceJoin *gj;
 	SiftGraceStats stats;
-	Datum	   *vals;
-	bool	   *nulls;
 } AggJoin;
 
 static void
@@ -418,8 +418,6 @@ join_begin(CustomScanState *node, EState *estate, int eflags)
 	}
 	st->oslot = MakeSingleTupleTableSlot(ExecGetResultType(st->ops), &TTSOpsMinimalTuple);
 	st->islot = MakeSingleTupleTableSlot(ExecGetResultType(st->ips), &TTSOpsMinimalTuple);
-	st->vals = palloc(Max(st->nout, 1) * sizeof(Datum));
-	st->nulls = palloc(Max(st->nout, 1) * sizeof(bool));
 }
 
 /* the tuple of a side of an output row, copied to the buffer (aligned, grown when a tuple is longer) the slot reads it from */
@@ -433,29 +431,35 @@ load_side(MemoryContext cx, TupleTableSlot *slot, MinimalTuple *buf, Size *cap, 
 	}
 	memcpy(*buf, bytes, len);
 	ExecStoreMinimalTuple(*buf, slot, false);
-	slot_getallattrs(slot);
 }
 
-static void
-join_emit(void *arg, const uint8 *probe, uint32 plen, const uint8 *build, uint32 blen)
+static TupleTableSlot *
+join_project(AggJoin *st, const SiftJoinPair *pair)
 {
-	AggJoin	   *st = arg;
-	MemoryContext old = MemoryContextSwitchTo(st->row_cx);
+	TupleTableSlot *out = st->css.ss.ss_ScanTupleSlot;
+	TupleTableSlot *outer = st->probe_slot;
 
-	load_side(st->cx, st->oslot, &st->pbuf, &st->pcap, probe, plen);
-	if (build != NULL)
-		load_side(st->cx, st->islot, &st->bbuf, &st->bcap, build, blen);
+	if (outer == NULL)
+	{
+		load_side(st->cx, st->oslot, &st->pbuf, &st->pcap, pair->probe, pair->plen);
+		outer = st->oslot;
+	}
+	if (pair->build != NULL)
+		load_side(st->cx, st->islot, &st->bbuf, &st->bcap, pair->build, pair->blen);
+	ExecClearTuple(out);
 	for (int i = 0; i < st->nout; i++)
 	{
-		const TupleTableSlot *s = st->inner[i] ? st->islot : st->oslot;
+		TupleTableSlot *side = st->inner[i] ? st->islot : outer;
 
-		st->nulls[i] = (st->inner[i] && build == NULL) || s->tts_isnull[st->resno[i] - 1];
-		st->vals[i] = st->nulls[i] ? (Datum) 0 : s->tts_values[st->resno[i] - 1];
+		if (st->inner[i] && pair->build == NULL)
+		{
+			out->tts_isnull[i] = true;
+			out->tts_values[i] = (Datum) 0;
+		}
+		else
+			out->tts_values[i] = slot_getattr(side, st->resno[i], &out->tts_isnull[i]);
 	}
-	MemoryContextSwitchTo(old);
-	tuplestore_putvalues(st->wr, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, st->vals, st->nulls);
-	MemoryContextReset(st->row_cx);
-	st->nwr++;
+	return ExecStoreVirtualTuple(out);
 }
 
 /* the key of the tuple in the slot as bytes: true when a column of it is NULL, which no key equals */
@@ -481,7 +485,7 @@ key_of(AggJoin *st, TupleTableSlot *slot, int side)
 	return any_null;
 }
 
-/* the tuple of the child as a row of the join: the build side into the table, the probe side joined to it (what it matches is made into rows by join_emit); the key and the copy of the tuple die with the row, what the join allocates (the files of its partitions) lives with the join */
+/* the tuple of the child as a row of the join: the build side into the table, the probe side positioned for one cursor; the key and the copy of the tuple die with the row, what the join allocates (the files of its partitions) lives with the join */
 static void
 take_row(AggJoin *st, TupleTableSlot *slot, bool build)
 {
@@ -496,17 +500,8 @@ take_row(AggJoin *st, TupleTableSlot *slot, bool build)
 	else
 		sift_gjoin_probe(st->gj, st->kb.buf, st->kb.len, key_null, mt, mt->t_len);
 	MemoryContextSwitchTo(old);
-	ResetExprContext(st->css.ss.ps.ps_ExprContext);
-}
-
-static Tuplestorestate *
-queue_begin(EState *estate)
-{
-	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
-	Tuplestorestate *q = tuplestore_begin_heap(false, false, work_mem);
-
-	MemoryContextSwitchTo(old);
-	return q;
+	if (build)
+		ResetExprContext(st->css.ss.ps.ps_ExprContext);
 }
 
 static void
@@ -515,10 +510,8 @@ join_start(AggJoin *st, EState *estate)
 	TupleTableSlot *slot = NULL;
 
 	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg join");
-	st->row_cx = AllocSetContextCreate(st->cx, "sift agg join tuple", ALLOCSET_SMALL_SIZES);
-	st->wr = queue_begin(estate);
 	sift_dkey_init(&st->kb, st->cx);
-	st->gj = sift_gjoin_create(st->cx, st->type, (uint64) work_mem * 1024, st->est_build_bytes, join_emit, st);
+	st->gj = sift_gjoin_create(st->cx, st->type, (uint64) work_mem * 1024, st->est_build_bytes);
 	for (slot = ExecProcNode(st->ips); !TupIsNull(slot); slot = ExecProcNode(st->ips))
 	{
 		CHECK_FOR_INTERRUPTS();
@@ -538,52 +531,36 @@ join_probe_done(AggJoin *st)
 	st->probed = true;
 }
 
-/* the rows of probe rows until JOIN_BATCH of them are made (or the probe side and the partitions in files end) are the next batch to give */
-#define JOIN_BATCH	1024
-
-static void
-join_fill(AggJoin *st)
-{
-	while (st->nwr < JOIN_BATCH && !st->probed)
-	{
-		TupleTableSlot *slot = st->probe_read ? NULL : ExecProcNode(st->ops);
-
-		if (st->probe_read)
-		{
-			if (!sift_gjoin_next(st->gj))
-				join_probe_done(st);
-		}
-		else if (TupIsNull(slot))
-			st->probe_read = true;
-		else
-		{
-			CHECK_FOR_INTERRUPTS();
-			take_row(st, slot, false);
-		}
-	}
-	st->rd = st->wr;
-	st->wr = st->probed ? NULL : queue_begin(st->css.ss.ps.state);
-	st->nwr = 0;
-}
-
 static TupleTableSlot *
 join_next(ScanState *ss)
 {
 	AggJoin	   *st = (AggJoin *) ss;
+	SiftJoinPair pair;
 
 	if (!st->started)
 		join_start(st, ss->ps.state);
-	for (;;)
+	while (!st->probe_read)
 	{
-		if (st->rd != NULL && tuplestore_gettupleslot(st->rd, true, false, ss->ss_ScanTupleSlot))
-			return ss->ss_ScanTupleSlot;
-		if (st->rd != NULL)
-			tuplestore_end(st->rd);
-		st->rd = NULL;
-		if (st->wr == NULL)
-			return NULL;
-		join_fill(st);
+		if (sift_gjoin_probe_next(st->gj, &pair))
+			return join_project(st, &pair);
+		ResetExprContext(ss->ps.ps_ExprContext);
+		st->probe_slot = ExecProcNode(st->ops);
+		if (TupIsNull(st->probe_slot))
+		{
+			st->probe_slot = NULL;
+			st->probe_read = true;
+			break;
+		}
+		CHECK_FOR_INTERRUPTS();
+		take_row(st, st->probe_slot, false);
 	}
+	if (!st->probed)
+	{
+		if (sift_gjoin_next(st->gj, &pair))
+			return join_project(st, &pair);
+		join_probe_done(st);
+	}
+	return NULL;
 }
 
 static bool
@@ -601,20 +578,18 @@ join_exec(CustomScanState *node)
 static void
 join_reset(AggJoin *st)
 {
-	if (st->rd != NULL)
-		tuplestore_end(st->rd);
-	if (st->wr != NULL)
-		tuplestore_end(st->wr);
 	if (st->gj != NULL)
 		sift_gjoin_free(st->gj);
 	if (st->cx != NULL)
 		MemoryContextDelete(st->cx);
-	st->rd = st->wr = NULL;
+	st->probe_slot = NULL;
+	ExecClearTuple(st->oslot);
+	ExecClearTuple(st->islot);
+	ResetExprContext(st->css.ss.ps.ps_ExprContext);
 	st->gj = NULL;
-	st->cx = st->row_cx = NULL;
+	st->cx = NULL;
 	st->pbuf = st->bbuf = NULL;
 	st->pcap = st->bcap = 0;
-	st->nwr = 0;
 	st->started = st->probe_read = st->probed = false;
 }
 
@@ -680,7 +655,7 @@ join_create_state(CustomScan *cscan)
 	AggJoin	   *st = (AggJoin *) newNode(sizeof(AggJoin), T_CustomScanState);
 
 	st->css.methods = &join_exec_methods;
-	st->css.slotOps = &TTSOpsMinimalTuple;
+	st->css.slotOps = &TTSOpsVirtual;
 	return (Node *) st;
 }
 
