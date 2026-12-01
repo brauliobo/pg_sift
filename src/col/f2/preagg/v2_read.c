@@ -4,10 +4,9 @@
  */
 #include "core/host.h"
 
-#include "lib/stringinfo.h"
-
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/v2.h"
+#include "core/limits.h"
 #include "core/page_io.h"
 
 #define PREAGG_SPAN_BYTES (2 * BLCKSZ)
@@ -178,17 +177,17 @@ same_cube(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b)
 
 /* The cells of granule g of a cube with the sets of distinct values they name, appended to cells and dist: the bytes they take in the section */
 static uint64
-copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, const SiftPreaggCubeDesc *cd, const uint32 *pf, uint32 g, StringInfo cells, StringInfo dist)
+copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, const SiftPreaggCubeDesc *cd, const uint32 *pf, uint32 g, SiftPartBuf *cells, SiftPartBuf *dist)
 {
 	const SiftPreaggSecHdr *hdr = (const SiftPreaggSecHdr *) sec;
 	const uint32 size = sift_pag_cell_size(cd);
-	const uint64 before = (uint64) cells->len + dist->len;
+	const uint64 before = cells->len + dist->len;
 
 	for (uint32 i = pf[g]; i < pf[g + 1]; i++)
 	{
 		SiftPreaggDistRef *ref;
 
-		appendBinaryStringInfo(cells, sec + cd->cells_off + (uint64) i * size, size);
+		sift_part_buf_append(cells, sec + cd->cells_off + (uint64) i * size, size);
 		ref = (SiftPreaggDistRef *) (cells->data + cells->len - cd->ndistinct * sizeof(SiftPreaggDistRef));
 		for (int d = 0; d < cd->ndistinct; d++)
 		{
@@ -197,10 +196,10 @@ copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, con
 			if (ref[d].len > 0 && (hdr->dist_off == 0 || hdr->dist_off + off + ref[d].len > slen))
 				CORRUPT(rel, part, "a set of distinct values");
 			ref[d].off = (uint32) dist->len;
-			appendBinaryStringInfo(dist, sec + hdr->dist_off + off, ref[d].len);
+			sift_part_buf_append(dist, sec + hdr->dist_off + off, ref[d].len);
 		}
 	}
-	return (uint64) cells->len + dist->len - before;
+	return cells->len + dist->len - before;
 }
 
 /*
@@ -210,20 +209,22 @@ copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, con
 void *
 sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *dir, const SiftPreaggDecl *decl, uint64 *len)
 {
+	const uint64 off_max = (uint64) sift_limit(preagg_off_max, SIFT_PREAGG_MAX_OFF);
 	SiftPreaggSecHdr h0 = {0};
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
-	StringInfoData cells[SIFT_PREAGG_MAX_CUBES],
-				dist;
-	uint32	   *first[SIFT_PREAGG_MAX_CUBES];
+	SiftPartBuf cells[SIFT_PREAGG_MAX_CUBES] = {{0}},
+				dist = {0};
+	uint32	   *first[SIFT_PREAGG_MAX_CUBES] = {0};
 	uint32		ng = 0,
 				goff = 0,
 				flags = 0;
+	uint64		dir_bytes;
 	SiftPreaggBudget budget = {.slack = SIFT_PAG_BUDGET_SLACK};
 	void	   *out = NULL;
 
 	for (int i = 0; i < n; i++)
 		ng += src[i]->hdr.ngranules;
-	initStringInfo(&dist);
+	dir_bytes = MAXALIGN(((uint64) ng + 1) * sizeof(uint32));
 	for (int i = 0; i < n; i++)
 	{
 		uint64		slen;
@@ -241,20 +242,23 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 			h0 = *hdr;
 			memcpy(cube, cd, hdr->ncubes * sizeof(*cd));
 			for (int k = 0; k < hdr->ncubes; k++)
-			{
-				initStringInfo(&cells[k]);
-				first[k] = palloc0((ng + 1) * sizeof(uint32));
-			}
+				first[k] = palloc0(((Size) ng + 1) * sizeof(uint32));
 		}
 		else if (hdr->ncubes != h0.ncubes)
+		{
+			pfree(sec);
 			goto done;
+		}
 		flags |= hdr->flags;
 		for (int k = 0; k < h0.ncubes; k++)
 		{
 			const uint32 *pf = (const uint32 *) (sec + cd[k].gran_dir_off);
 
 			if (!same_cube(&cd[k], &cube[k]))
+			{
+				pfree(sec);
 				goto done;
+			}
 			if (cd[k].cells_off + (uint64) pf[hdr->ngranules] * sift_pag_cell_size(&cd[k]) > slen)
 				CORRUPT(rel, src[i], "the cells of a cube");
 			cube[k].flags |= cd[k].flags;
@@ -266,15 +270,22 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 			{
 				const uint32 *pf = (const uint32 *) (sec + cd[k].gran_dir_off);
 				const bool	elements = (cd[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
-				const uint32 at = cells[k].len,
+				const uint32 csize = sift_pag_cell_size(&cd[k]);
+				const uint64 at = cells[k].len,
 							dat = dist.len;
-				uint64		bytes;
+				uint64		bytes,
+							dir_off;
+				bool		fits_u32;
 
-				first[k][goff + g] = at / sift_pag_cell_size(&cd[k]);
+				first[k][goff + g] = (uint32) (at / csize);
 				if (pf[g] == pf[g + 1])
 					continue;
 				bytes = copy_cells(rel, src[i], sec, slen, &cd[k], pf, g, &cells[k], &dist);
-				if (i > 0 && !sift_preagg_cube_declared(decl, &cd[k]) && !sift_preagg_v2_fits(&budget, elements, bytes))
+				dir_off = sizeof(SiftPreaggSecHdr) + (uint64) h0.ncubes * sizeof(SiftPreaggCubeDesc);
+				for (int j = 0; j < h0.ncubes - 1; j++)
+					dir_off += dir_bytes + cells[j].len;
+				fits_u32 = at / csize + (pf[g + 1] - pf[g]) <= PG_UINT32_MAX && dist.len <= off_max && dir_off <= off_max;
+				if (!fits_u32 || (i > 0 && !sift_preagg_cube_declared(decl, &cd[k]) && !sift_preagg_v2_fits(&budget, elements, bytes)))
 				{
 					cells[k].len = at;
 					dist.len = dat;
@@ -288,8 +299,15 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 		pfree(sec);
 	}
 	for (int k = 0; k < h0.ncubes; k++)
-		first[k][ng] = cells[k].len / sift_pag_cell_size(&cube[k]);
+		first[k][ng] = (uint32) (cells[k].len / sift_pag_cell_size(&cube[k]));
 	out = sift_preagg_v2_assemble(h0.ncubes, cube, ng, flags, first, cells, &dist, len);
 done:
+	for (int k = 0; k < h0.ncubes; k++)
+	{
+		sift_part_buf_free(&cells[k]);
+		if (first[k] != NULL)
+			pfree(first[k]);
+	}
+	sift_part_buf_free(&dist);
 	return out;
 }

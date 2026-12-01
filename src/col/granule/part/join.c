@@ -234,8 +234,8 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 {
 	SiftPartBuf excs = {0},
 				tstrides = {0},
-				range_zones = {0};
-	StringInfoData skipsec;
+				range_zones = {0},
+				skipsec = {0};
 	uint32	   *first;
 	uint64		gtotal = 0;
 	JoinFill	fill;
@@ -257,6 +257,7 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	SiftPartIn in = {0};
 	SiftPartDesc d;
 	uint64		len,
+				dict_len = 0,
 				deflen;
 	uint8		ext_flags;
 	void	   *schema,
@@ -277,7 +278,6 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	/* check-memory: allow one entry per granule of the joined part */
 	tstride_off = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) ng + 1) * sizeof(uint32));
 	first = palloc((n + 1) * sizeof(uint32));
-	initStringInfo(&skipsec);
 	for (int i = 0; i < n; i++)
 	{
 		const SiftPart *p = src[i];
@@ -346,9 +346,9 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	first[n] = ng;
 	fill = (JoinFill) {.rel = rel,.src = (SiftPart **) src,.first = first,.dir = dir,.ng = ng};
 	secs[nsec++] = (SiftSecInput) {.tag = SEC_GRANULES,.flags = SIFT_SEC_FLAG_REQUIRED,.len = gtotal,.fill = join_fill,.fill_arg = &fill};
-	dicts = sift_part_read_section(rel, src[0], SEC_DICTS, &len);
+	dicts = sift_part_read_section(rel, src[0], SEC_DICTS, &dict_len);
 	if (dicts != NULL)
-		sift_part_add_section(secs, &nsec, SEC_DICTS, SIFT_SEC_FLAG_REQUIRED, dicts, len, false);
+		sift_part_add_section(secs, &nsec, SEC_DICTS, SIFT_SEC_FLAG_REQUIRED, dicts, dict_len, false);
 	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, (uint64) ng * sizeof(SiftTidIndexEntry), false);
 	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones, (uint64) nc * ng * sizeof(SiftZone), false);
 	if (has_preagg)
@@ -386,11 +386,29 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 		sift_part_add_section(secs, &nsec, SEC_VARIANT_EXC, 0, excs.data, excs.len, false);
 	if (n == 1 && (point = sift_part_read_section(rel, src[0], SEC_POINT, &len)) != NULL)
 		sift_part_add_section(secs, &nsec, SEC_POINT, 0, point, len, false);
-	if (sift_skip_join(rel, src, n, &skipsec))
-		sift_part_add_section(secs, &nsec, SEC_SKIP_INDEX, 0, skipsec.data, skipsec.len, false);
+	{
+		SiftAuxBudget aux;
+		uint64		fixed = 0;
+		int			before;
+
+		for (int i = 0; i < nsec; i++)
+			fixed += secs[i].tag == SEC_GRANULES || secs[i].tag == SEC_DICTS ? 0 : secs[i].len;
+		sift_aux_begin(&aux, gtotal + dict_len, gtotal + dict_len, fixed, (uint32) Min(nrows, PG_UINT32_MAX), ng, level);
+		before = nsec;
+		sift_f2_marks_join(rel, src, n, secs, &nsec, &ext_flags);
+		for (int i = before; i < nsec; i++)
+			if (secs[i].tag == SEC_KEY_MARKS)
+				(void) sift_aux_marks(&aux, secs[i].len);
+			else if (secs[i].tag == SEC_COL_STATS)
+				(void) sift_aux_charge(&aux, secs[i].len);
+		if (sift_skip_join(rel, src, n, &aux, &skipsec))
+		{
+			sift_aux_charge(&aux, skipsec.len);
+			sift_part_add_section(secs, &nsec, SEC_SKIP_INDEX, 0, skipsec.data, skipsec.len, false);
+		}
+	}
 	if (kll != NULL)
 		sift_f2_kll_add_section(kll, secs, &nsec);
-	sift_f2_marks_join(rel, src, n, secs, &nsec, &ext_flags);
 	in.part_id = part_id;
 	in.part_gen = part_gen;
 	in.level = level;

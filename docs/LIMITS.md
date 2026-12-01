@@ -122,6 +122,9 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | smallest part of an S3 or R2 multipart upload | `16,777,216 (16 MiB) bytes` | larger parts are used when needed to stay within S3_MAX_PARTS | — | `col/f2/tier/s3.c` `S3_PART_MIN` |
 | floor of the memory budget for a scope summary build | `16,777,216 (16 MiB) bytes` | larger maintenance_work_mem raises it; smaller values still get this floor | `maintenance_work_mem` | `col/f2/cube/meta.h` `SIFT_SCOPE_BUILD_MEM_MIN` |
 | inline byte cap of a scope build or refresh pool before spilling to a temporary file | `16,777,216 (16 MiB) bytes` | the pool spills to a temporary file | — | `col/f2/cube/int.h` `SIFT_SCOPE_POOL_INLINE` |
+| granule directory and distinct-value stream offset ceiling in SEC_PREAGG v2 | `4,294,967,295 (~4 GiB) bytes` | granules past the ceiling are marked SIFT_GDESC_PREAGG_SKIP and scanned | — | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_OFF` |
+| offset ceiling of SEC_SKIP_INDEX in a part | `4,294,967,295 (~4 GiB) bytes` | excess streams are dropped when building or joining skipping indexes | — | `col/skip/skip.h` `SIFT_SKIP_MAX_OFF` |
+| maintenance memory budget per projection build cube before flushing | `1,073,741,823 (~1024 MiB) bytes` | AGG projection parts are flushed and split across parts | `maintenance_work_mem` | `col/f2/proj/build.c` |
 
 ## Search index, storage and queries (`src/core`, `src/bm25`)
 

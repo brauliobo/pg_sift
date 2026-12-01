@@ -23,6 +23,7 @@
 #define SIFT_PREAGG_MAX_DIMS	4
 #define SIFT_PREAGG_MAX_MEAS	8
 #define SIFT_PREAGG_MAX_DIST	4
+#define SIFT_PREAGG_MAX_OFF		PG_UINT32_MAX
 
 #define SIFT_PAG_HAS_FLOAT		(UINT32_C(1) << 0)
 #define SIFT_PAG_HAS_DISTINCT	(UINT32_C(1) << 1)
@@ -270,8 +271,7 @@ extern bool sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftC
 extern void *sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len);
 
 /* The bytes of a section from its parts: the cubes (their offsets are made here), first[k] the cell_first of cube k, the cells of each cube and the stream of the sets of distinct values */
-struct StringInfoData;
-extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, uint32 flags, uint32 *const *first, const struct StringInfoData *cells, const struct StringInfoData *dist,
+extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, uint32 flags, uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist,
 									 uint64 *len);
 
 /* ---- joining ---- */

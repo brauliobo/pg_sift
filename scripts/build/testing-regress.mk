@@ -388,6 +388,7 @@ TESTING_REGRESS += col/f2/pack_one_commit
 TESTING_REGRESS += col/f2/parallel_conc
 TESTING_REGRESS += col/f2/partitioned_agg
 TESTING_REGRESS += col/f2/point_v2
+TESTING_REGRESS += col/f2/preagg_skip_proj_limits
 TESTING_REGRESS += col/f2/preagg_table_par
 TESTING_REGRESS += col/f2/prepare_inval
 TESTING_REGRESS += col/f2/proj_bytea_key

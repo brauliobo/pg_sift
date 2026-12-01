@@ -38,20 +38,24 @@ const SiftProjLink *
 sift_proj_link_of(const SiftProjParts *p, uint64 src_gen)
 {
 	int			lo = 0,
-				hi = p->nlinks - 1;
+				hi = p->nlinks - 1,
+				first = -1;
 
 	while (lo <= hi)
 	{
 		int			mid = lo + (hi - lo) / 2;
 
 		if (p->links[mid].src_gen == src_gen)
-			return &p->links[mid];
-		if (p->links[mid].src_gen < src_gen)
+		{
+			first = mid;
+			hi = mid - 1;
+		}
+		else if (p->links[mid].src_gen < src_gen)
 			lo = mid + 1;
 		else
 			hi = mid - 1;
 	}
-	return NULL;
+	return first >= 0 ? &p->links[first] : NULL;
 }
 
 static bool
@@ -68,10 +72,11 @@ SiftProjRefreshPlan
 sift_proj_refresh_plan(const SiftManifestProjRef *ref, const SiftPartDesc *base, int nbase, const SiftProjParts *p)
 {
 	SiftProjRefreshPlan plan = {0};
+	const SiftProjLink *end = p->links + p->nlinks;
 
 	plan.build_gens = palloc(Max(nbase, 1) * sizeof(uint64));
-	plan.drop_proj_gens = palloc(Max(nbase, 1) * sizeof(uint64));
-	plan.drop_src_gens = palloc(Max(nbase, 1) * sizeof(uint64));
+	plan.drop_proj_gens = palloc(Max(p->nlinks, 1) * sizeof(uint64));
+	plan.drop_src_gens = palloc(Max(p->nlinks, 1) * sizeof(uint64));
 	for (int i = 0; i < nbase; i++)
 	{
 		const SiftProjLink *l = sift_proj_link_of(p, base[i].part_gen);
@@ -79,7 +84,7 @@ sift_proj_refresh_plan(const SiftManifestProjRef *ref, const SiftPartDesc *base,
 		if (!sift_proj_part_projectable(&base[i]) || (l != NULL && !rebuild_needed(ref, &base[i], l)))
 			continue;
 		plan.build_gens[plan.nbuild++] = base[i].part_gen;
-		if (l != NULL)
+		for (; l != NULL && l < end && l->src_gen == base[i].part_gen; l++)
 		{
 			plan.drop_proj_gens[plan.ndrop] = l->proj_gen;
 			plan.drop_src_gens[plan.ndrop++] = l->src_gen;
@@ -99,18 +104,20 @@ sift_proj_refresh_plan_free(SiftProjRefreshPlan *plan)
 void
 sift_proj_delta_for_dropped_parts(const SiftProjParts *p, const uint64 *dropped_src_gens, int ndropped, SiftProjDelta *out)
 {
-	uint64	   *proj = palloc(Max(ndropped, 1) * sizeof(uint64)),
-			   *src = palloc(Max(ndropped, 1) * sizeof(uint64));
+	uint64	   *proj = palloc(Max(p->nlinks, 1) * sizeof(uint64)),
+			   *src = palloc(Max(p->nlinks, 1) * sizeof(uint64));
+	const SiftProjLink *end = p->links + p->nlinks;
 	int			n = 0;
 
 	for (int i = 0; i < ndropped; i++)
 	{
 		const SiftProjLink *l = sift_proj_link_of(p, dropped_src_gens[i]);
 
-		if (l == NULL)
-			continue;
-		proj[n] = l->proj_gen;
-		src[n++] = l->src_gen;
+		for (; l != NULL && l < end && l->src_gen == dropped_src_gens[i]; l++)
+		{
+			proj[n] = l->proj_gen;
+			src[n++] = l->src_gen;
+		}
 	}
 	*out = (SiftProjDelta) {.drop_proj_gens = proj,.ndrop_parts = n,.drop_src_gens = src,.ndrop_links = n};
 }

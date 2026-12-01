@@ -279,60 +279,6 @@ extern FullTransactionId sift_xid_to_fxid(TransactionId xid);
 /* Rows [from, ...) of a column */
 extern SiftColIn sift_colin_slice(const SiftColIn *c, int from);
 
-/* A huge-allocation byte buffer for sections and wide granules that can exceed the 1 GiB StringInfo limit */
-typedef struct SiftPartBuf
-{
-	char	   *data;
-	uint64		len;
-	uint64		cap;
-} SiftPartBuf;
-
-static inline void
-sift_part_buf_reset(SiftPartBuf *b)
-{
-	b->len = 0;
-}
-
-static inline void
-sift_part_buf_reserve(SiftPartBuf *b, uint64 extra)
-{
-	if (b->len + extra > b->cap)
-	{
-		b->cap = Max(b->cap + b->cap / 2, b->len + extra);
-		/* check-memory: allow a part section or wide granule built across 1 GiB */
-		b->data = b->data != NULL ? repalloc_huge(b->data, b->cap) : MemoryContextAllocHuge(CurrentMemoryContext, b->cap);
-	}
-}
-
-static inline void
-sift_part_buf_append(SiftPartBuf *b, const void *src, uint64 n)
-{
-	if (n == 0)
-		return;
-	sift_part_buf_reserve(b, n);
-	memcpy(b->data + b->len, src, n);
-	b->len += n;
-}
-
-static inline void
-sift_part_buf_spaces(SiftPartBuf *b, uint64 n)
-{
-	if (n == 0)
-		return;
-	sift_part_buf_reserve(b, n);
-	memset(b->data + b->len, 0, n);
-	b->len += n;
-}
-
-static inline void
-sift_part_buf_pad8(SiftPartBuf *b)
-{
-	uint32		pad = (8 - (uint32) (b->len & 7)) & 7;
-
-	if (pad != 0)
-		sift_part_buf_spaces(b, pad);
-}
-
 /* Appends the record of a granule to out (which holds a multiple of 8 bytes) and returns its directory entry */
 extern SiftGranuleDesc sift_granule_encode(StringInfo out, const SiftGranuleIn *in);
 extern SiftGranuleDesc sift_granule_encode_buf(SiftPartBuf *out, const SiftGranuleIn *in);

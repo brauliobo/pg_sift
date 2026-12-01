@@ -9,6 +9,7 @@
 
 #include "col/skip/int.h"
 #include "core/cmp.h"
+#include "core/limits.h"
 #include "core/popcount.h"
 #include "core/sbbf.h"
 
@@ -17,7 +18,7 @@ typedef struct Stream
 	uint16		col;
 	uint8		kind;
 	uint16		param;
-	StringInfoData data;
+	SiftPartBuf data;
 	uint32	   *plen;
 	uint8	   *flags;
 } Stream;
@@ -48,7 +49,6 @@ stream_new(Builder *b, int col, SiftSkipKind kind, int param)
 	s->col = col;
 	s->kind = kind;
 	s->param = param;
-	initStringInfo(&s->data);
 	s->plen = palloc0(b->ng * sizeof(uint32));
 	s->flags = palloc(b->ng);
 	memset(s->flags, SIFT_SKIP_GRAN_NONE, b->ng);
@@ -85,7 +85,7 @@ put(Stream *s, int g, const void *payload, uint32 len)
 {
 	s->flags[g] = SIFT_SKIP_GRAN_PRESENT;
 	s->plen[g] = len;
-	appendBinaryStringInfo(&s->data, payload, len);
+	sift_part_buf_append(&s->data, payload, len);
 }
 
 static bool
@@ -403,7 +403,7 @@ typedef struct Candidate
 static void
 stream_drop(Stream *s)
 {
-	pfree(s->data.data);
+	sift_part_buf_free(&s->data);
 	pfree(s->plen);
 	pfree(s->flags);
 	pfree(s);
@@ -436,17 +436,23 @@ filter_build(Builder *b, const SiftRows *rows, const int *gstart, const Candidat
 static void
 filter_stream(Builder *b, const SiftRows *rows, const int *gstart, const Candidate *cd, uint64 budget)
 {
-	Stream	   *s = filter_build(b, rows, gstart, cd, SIFT_SBBF_BPK);
+	uint64		overhead = sizeof(SiftSkipColDesc) + MAXALIGN(((uint64) b->ng + 1) * sizeof(uint32) + b->ng);
+	uint64		payload_budget = budget > overhead ? budget - overhead : 0;
+	Stream	   *s;
+
+	if (payload_budget == 0)
+		return;
+	s = filter_build(b, rows, gstart, cd, SIFT_SBBF_BPK);
 
 	/* STOR[STOR-COL-05]: adaptive 8 BPK SBBF sizing under aux budget (20% smaller filters) */
-	if ((uint64) s->data.len > budget)
+	if (s->data.len > payload_budget)
 	{
 		stream_drop(s);
 		s = filter_build(b, rows, gstart, cd, SIFT_SBBF_BPK_LEAN);
 	}
-	if ((uint64) s->data.len <= budget && s->data.len > 0)
+	if (s->data.len <= payload_budget && s->data.len > 0)
 	{
-		b->bytes += s->data.len;
+		b->bytes += overhead + s->data.len;
 		stream_keep(b, s);
 	}
 	else
@@ -462,43 +468,63 @@ cmp_stream(const void *a, const void *b)
 	return x->col != y->col ? (x->col > y->col) - (x->col < y->col) : (x->kind > y->kind) - (x->kind < y->kind);
 }
 
-static void
-write_section(Builder *b, const bool *const *empty, StringInfo out)
+static bool
+write_section(Builder *b, const bool *const *empty, SiftPartBuf *out)
 {
-	SiftSkipIndexHeader h = {.magic = SIFT_SKIP_MAGIC,.version = SIFT_SKIP_VERSION,.nentries = b->ns,.ngranules = b->ng};
-	uint32		at = sizeof(h) + b->ns * sizeof(SiftSkipColDesc);
+	SiftSkipIndexHeader h = {.magic = SIFT_SKIP_MAGIC,.version = SIFT_SKIP_VERSION,.ngranules = b->ng};
+	const uint64 off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
+	const uint64 cap = Min(b->budget, off_max);
+	uint64		at = sizeof(h) + (uint64) b->ns * sizeof(SiftSkipColDesc);
+	uint64		meta = MAXALIGN(((uint64) b->ng + 1) * sizeof(uint32) + b->ng);
 	SiftSkipColDesc *desc = palloc0(b->ns * sizeof(SiftSkipColDesc));
+	SiftPartBuf body = {0};
+	int			kept = 0;
 
 	qsort(b->s, b->ns, sizeof(Stream *), cmp_stream);
 	for (int i = 0; i < b->ns; i++)
 	{
 		Stream	   *s = b->s[i];
-		uint32		meta = MAXALIGN((uint64) (b->ng + 1) * 4 + b->ng);
+		uint32		off = 0;
 
+		if (at + body.len + meta + s->data.len > cap)
+			continue;
 		for (int g = 0; g < b->ng; g++)
 			if (empty[s->col] != NULL && empty[s->col][g])
 				s->flags[g] = SIFT_SKIP_GRAN_EMPTY;
-		desc[i] = (SiftSkipColDesc) {.col = s->col,.kind = s->kind,.param = s->param,.meta_off = at,.data_off = at + meta};
-		at += meta + s->data.len;
-	}
-	appendBinaryStringInfo(out, (char *) &h, sizeof(h));
-	appendBinaryStringInfo(out, (char *) desc, b->ns * sizeof(SiftSkipColDesc));
-	for (int i = 0; i < b->ns; i++)
-	{
-		Stream	   *s = b->s[i];
-		uint32		off = 0;
-
+		desc[kept++] = (SiftSkipColDesc) {.col = s->col,.kind = s->kind,.param = s->param,.meta_off = (uint32) (at + body.len),.data_off = (uint32) (at + body.len + meta)};
 		for (int g = 0; g <= b->ng; g++)
 		{
-			appendBinaryStringInfo(out, (char *) &off, 4);
+			sift_part_buf_append(&body, &off, 4);
 			if (g < b->ng)
 				off += s->flags[g] == SIFT_SKIP_GRAN_PRESENT ? s->plen[g] : 0;
 		}
-		appendBinaryStringInfo(out, (char *) s->flags, b->ng);
-		while ((out->len & 7) != 0)
-			appendStringInfoChar(out, '\0');
-		appendBinaryStringInfo(out, s->data.data, s->data.len);
+		sift_part_buf_append(&body, s->flags, b->ng);
+		sift_part_buf_pad8(&body);
+		sift_part_buf_append(&body, s->data.data, s->data.len);
 	}
+	if (kept == 0)
+	{
+		sift_part_buf_free(&body);
+		pfree(desc);
+		return false;
+	}
+	if (kept < b->ns)
+	{
+		uint32		shift = (uint32) ((b->ns - kept) * sizeof(SiftSkipColDesc));
+
+		for (int i = 0; i < kept; i++)
+		{
+			desc[i].meta_off -= shift;
+			desc[i].data_off -= shift;
+		}
+	}
+	h.nentries = (uint32) kept;
+	sift_part_buf_append(out, &h, sizeof(h));
+	sift_part_buf_append(out, desc, (uint64) kept * sizeof(SiftSkipColDesc));
+	sift_part_buf_append(out, body.data, body.len);
+	sift_part_buf_free(&body);
+	pfree(desc);
+	return true;
 }
 
 /* The average length of the strings of a column, from the first of its nrows rows */
@@ -518,7 +544,7 @@ avg_len(const SiftColIn *col, int nrows)
 }
 
 bool
-sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictEnc *const *dicts, const SiftColPromo *promos, const SiftAuxBudget *aux, StringInfo out)
+sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictEnc *const *dicts, const SiftColPromo *promos, const SiftAuxBudget *aux, SiftPartBuf *out)
 {
 	Builder		b = {.ng = ng,.budget = sift_aux_skip_budget(aux)};
 	bool	  **empty = palloc0(Max(rows->ncols, 1) * sizeof(bool *));
@@ -571,22 +597,29 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 			cand[i].weight += cand[i].want[g] && gstart[g + 1] - gstart[g] >= SIFT_SKIP_FILTER_MIN_ROWS;
 		weight += cand[i].weight;
 	}
+	{
+		uint64		meta = MAXALIGN(((uint64) ng + 1) * sizeof(uint32) + ng);
+
+		b.bytes = sizeof(SiftSkipIndexHeader);
+		for (int i = 0; i < b.ns; i++)
+			b.bytes += sizeof(SiftSkipColDesc) + meta + b.s[i]->data.len;
+	}
 	for (int pass = 0; pass < 3; pass++)
 		for (int i = 0; i < ncand; i++)
 		{
 			bool		str = rows->cols[cand[i].col].kind == SIFT_CELL_STR;
 
 			if (pass == 0 ? (str && cand[i].kind == SIFT_SKIP_BLOOM_SB) : pass == 1 ? (str && cand[i].kind == SIFT_SKIP_TRIGRAM_SB) : !str)
-				{
+			{
 				if (cand[i].weight == 0)
 					continue;
-				filter_stream(&b, rows, gstart, &cand[i], (b.budget - b.bytes) * cand[i].weight / weight);
+				if (b.bytes < b.budget)
+					filter_stream(&b, rows, gstart, &cand[i], (b.budget - b.bytes) * cand[i].weight / weight);
 				weight -= cand[i].weight;
 			}
 		}
 	pfree(b.sidx);
 	if (b.ns == 0)
 		return false;
-	write_section(&b, (const bool *const *) empty, out);
-	return true;
+	return write_section(&b, (const bool *const *) empty, out);
 }

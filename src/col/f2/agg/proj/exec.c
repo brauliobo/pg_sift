@@ -215,17 +215,17 @@ static void
 fill_result(const SiftF2Store *store, const SiftAggSpec *spec, SiftProjCube *cube, MemoryContext cx, SiftProjResult *out)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
-	const int	ngroups = sift_proj_cube_ngroups(cube);
-	const int	n = Max(ngroups, spec->nkeys == 0);
+	const uint64 ngroups = sift_proj_cube_ngroups(cube);
+	const uint64 n = Max(ngroups, (uint64) (spec->nkeys == 0));
 	SiftProjGroup empty = {.st = palloc0(Max(spec->naggs, 1) * sizeof(SiftProjMState))};
 	Size		cells;
 
 	out->natts = spec->nkeys + spec->naggs;
-	out->nrows = n;
+	out->nrows = (int) n;
 	cells = Max((Size) n * out->natts, 1);
 	out->values = palloc(cells * sizeof(Datum));
 	out->isnull = palloc(cells * sizeof(bool));
-	for (int i = 0; i < n; i++)
+	for (uint64 i = 0; i < n; i++)
 	{
 		const SiftProjGroup *g = i < ngroups ? sift_proj_cube_group(cube, i) : &empty;
 		Datum	   *v = out->values + (size_t) i * out->natts;
@@ -292,13 +292,19 @@ fold_sources(const SiftAggProjCtx *c, const SiftAggProjSource *src, const SiftPr
 	for (int i = 0; i < c->base.n && f->ok; i++)
 	{
 		MemoryContext old;
+		const SiftProjLink *l;
+		const SiftProjLink *end = src->parts.links + src->parts.nlinks;
 
 		if (src->serve[i].serve == SPS_BASE)
 			continue;
 		CHECK_FOR_INTERRUPTS();
 		old = MemoryContextSwitchTo(pcx);
-		sift_proj_scan_part(h->rel, sift_agg_proj_part_of(src, src->serve[i].proj_gen), SIFT_PROJ_PART_ID, &pps->spec, false, stored_row, &io);
-		res->nparts++;
+		l = sift_proj_link_of(&src->parts, c->base.part[i].part_gen);
+		for (; l != NULL && l < end && l->src_gen == c->base.part[i].part_gen; l++)
+		{
+			sift_proj_scan_part(h->rel, sift_agg_proj_part_of(src, l->proj_gen), SIFT_PROJ_PART_ID, &pps->spec, false, stored_row, &io);
+			res->nparts++;
+		}
 		if (src->serve[i].serve == SPS_OVERLAY)
 		{
 			sift_agg_host_overlay_rows(h, &c->base, i, sift_proj_link_of(&src->parts, c->base.part[i].part_gen), dead_row, &io);

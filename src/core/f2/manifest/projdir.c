@@ -157,7 +157,8 @@ read_proj_links(Relation rel, const SiftManifestProjRef *ref, BlkVec *blocks, in
 		return NULL;
 	links = (SiftProjLink *) read_chain(rel, ref->link_blk, ref->nlinks, ref->link_gen, ref->proj_id, sizeof(SiftProjLink), SIFT_PROJDIR_LINK_CAP, blocks, pages);
 	for (int i = 1; i < ref->nlinks; i++)
-		if (links[i - 1].src_gen >= links[i].src_gen)
+		if (links[i - 1].src_gen > links[i].src_gen ||
+			(links[i - 1].src_gen == links[i].src_gen && links[i - 1].proj_gen >= links[i].proj_gen))
 			SIFT_CORRUPT(rel, "The links of projection \"%s\" are not in ascending base generation at part %llu.", ref->name, (unsigned long long) links[i].src_gen);
 	return links;
 }
@@ -345,10 +346,12 @@ part_cmp(const void *a, const void *b)
 static int
 link_cmp(const void *a, const void *b)
 {
-	uint64		x = ((const SiftProjLink *) a)->src_gen,
-				y = ((const SiftProjLink *) b)->src_gen;
+	const SiftProjLink *x = (const SiftProjLink *) a,
+			   *y = (const SiftProjLink *) b;
 
-	return x < y ? -1 : x > y;
+	if (x->src_gen != y->src_gen)
+		return x->src_gen < y->src_gen ? -1 : 1;
+	return x->proj_gen < y->proj_gen ? -1 : x->proj_gen > y->proj_gen;
 }
 
 static int
@@ -379,13 +382,29 @@ sorted_has(const uint64 *v, int n, uint64 g)
 	return bsearch(&g, v, n, sizeof(uint64), gen_cmp) != NULL;
 }
 
-/* The links and parts of cur are in ascending order (read_proj_parts checks it, and every apply keeps it) */
+/* The first link in cur with src_gen (cur->links is ascending by (src_gen, proj_gen)) */
 static const SiftProjLink *
 find_link(const SiftProjParts *cur, uint64 src_gen)
 {
-	SiftProjLink key = {.src_gen = src_gen};
+	int			lo = 0,
+				hi = cur->nlinks - 1,
+				first = -1;
 
-	return bsearch(&key, cur->links, cur->nlinks, sizeof(SiftProjLink), link_cmp);
+	while (lo <= hi)
+	{
+		int			mid = lo + (hi - lo) / 2;
+
+		if (cur->links[mid].src_gen == src_gen)
+		{
+			first = mid;
+			hi = mid - 1;
+		}
+		else if (cur->links[mid].src_gen < src_gen)
+			lo = mid + 1;
+		else
+			hi = mid - 1;
+	}
+	return first >= 0 ? &cur->links[first] : NULL;
 }
 
 bool
@@ -410,8 +429,11 @@ sift_proj_delta_applies(const SiftProjParts *cur, const SiftProjDelta *d)
 	for (int i = 0; i < d->nadd_links && ok; i++)
 	{
 		const SiftProjLink *l = find_link(cur, d->add_links[i].src_gen);
+		bool		found = false;
 
-		ok = l != NULL && sorted_has(drops, d->ndrop_parts, l->proj_gen);
+		for (; l != NULL && l < cur->links + cur->nlinks && l->src_gen == d->add_links[i].src_gen && !found; l++)
+			found = sorted_has(drops, d->ndrop_parts, l->proj_gen);
+		ok = found;
 	}
 	pfree(drops);
 	return ok;
@@ -441,24 +463,12 @@ keep_parts(const SiftProjParts *cur, const uint64 *drops, int ndrops, SiftPartDe
 }
 
 static void
-keep_links(const SiftProjParts *cur, const SiftProjLink *adds, int nadds, const uint64 *drop_src, int ndrop_src, SiftProjLink *out, int *nout)
+keep_links(const SiftProjParts *cur, const uint64 *drops, int ndrops, SiftProjLink *out, int *nout)
 {
-	int			ai = 0,
-				di = 0;
-
 	*nout = 0;
 	for (int i = 0; i < cur->nlinks; i++)
-	{
-		uint64		src = cur->links[i].src_gen;
-
-		while (ai < nadds && adds[ai].src_gen < src)
-			ai++;
-		while (di < ndrop_src && drop_src[di] < src)
-			di++;
-		if ((ai < nadds && adds[ai].src_gen == src) || (di < ndrop_src && drop_src[di] == src))
-			continue;
-		out[(*nout)++] = cur->links[i];
-	}
+		if (!sorted_has(drops, ndrops, cur->links[i].proj_gen))
+			out[(*nout)++] = cur->links[i];
 }
 
 void
@@ -470,8 +480,7 @@ sift_proj_apply_delta(const SiftProjParts *cur, const SiftProjDelta *d, SiftProj
 	SiftProjLink *kept_links = palloc((cur->nlinks + 1) * sizeof(SiftProjLink)),
 			   *add_links = palloc((d->nadd_links + 1) * sizeof(SiftProjLink)),
 			   *links = palloc((cur->nlinks + d->nadd_links + 1) * sizeof(SiftProjLink));
-	uint64	   *drops = sorted_gens(d->drop_proj_gens, d->ndrop_parts),
-			   *drop_src = sorted_gens(d->drop_src_gens, d->ndrop_links);
+	uint64	   *drops = sorted_gens(d->drop_proj_gens, d->ndrop_parts);
 	int			np = 0,
 				nl = 0,
 				nk,
@@ -496,14 +505,15 @@ sift_proj_apply_delta(const SiftProjParts *cur, const SiftProjDelta *d, SiftProj
 	if (d->nadd_links > 0)
 		memcpy(add_links, d->add_links, d->nadd_links * sizeof(SiftProjLink));
 	qsort(add_links, d->nadd_links, sizeof(SiftProjLink), link_cmp);
-	keep_links(cur, add_links, d->nadd_links, drop_src, d->ndrop_links, kept_links, &nkl);
+	keep_links(cur, drops, d->move_from != NULL ? 0 : d->ndrop_parts, kept_links, &nkl);
 	for (int k = 0, a = 0; k < nkl || a < d->nadd_links;)
 	{
-		bool		from_kept = a == d->nadd_links || (k < nkl && kept_links[k].src_gen < add_links[a].src_gen);
+		bool		from_kept = a == d->nadd_links || (k < nkl && link_cmp(&kept_links[k], &add_links[a]) < 0);
 
 		links[nl++] = from_kept ? kept_links[k++] : add_links[a++];
-		if (nl > 1 && links[nl - 2].src_gen == links[nl - 1].src_gen)
-			ereport(ERROR, (errcode(ERRCODE_UNIQUE_VIOLATION), errmsg("projection %u has two links of the base part %llu", d->proj_id, (unsigned long long) links[nl - 1].src_gen)));
+		if (nl > 1 && link_cmp(&links[nl - 2], &links[nl - 1]) == 0)
+			ereport(ERROR, (errcode(ERRCODE_UNIQUE_VIOLATION), errmsg("projection %u has two links of base part %llu and part %llu", d->proj_id, (unsigned long long) links[nl - 1].src_gen,
+																	 (unsigned long long) links[nl - 1].proj_gen)));
 	}
 	used = palloc0((np + 1) * sizeof(bool));
 	for (int i = 0; i < nl; i++)
@@ -524,7 +534,6 @@ sift_proj_apply_delta(const SiftProjParts *cur, const SiftProjDelta *d, SiftProj
 	pfree(kept_links);
 	pfree(add_links);
 	pfree(drops);
-	pfree(drop_src);
 	*out = (SiftProjParts) {.parts = parts,.nparts = np,.links = links,.nlinks = nl};
 }
 

@@ -27,16 +27,16 @@ struct SiftProjCube
 	MemoryContext cx;			/* everything of the cube, whatever context its caller is in */
 	SiftProjSpec spec;
 	const SiftProjColumns *cols;
-	int			ngroups;		/* in g, dead ones (rows 0) included until settle */
-	int			cap;
+	uint64		ngroups;		/* in g, dead ones (rows 0) included until settle */
+	uint64		cap;
 	SiftProjGroup **g;
 	MemoryContext groups;
 	Size		group_bytes,
 				key_bytes;
 	const SiftProjPred *filters[SIFT_PROJ_MAX_COLS];
 	uint64	   *hash;
-	int32	   *tab;			/* index into g + 1, 0: empty */
-	int			tabcap;
+	uint64	   *tab;			/* index into g + 1, 0: empty */
+	uint64		tabcap;
 	SiftStrArena strs;			/* the bytes of the strings of the keys */
 	bool		settled;		/* no group has lost its last row since settle ran */
 	StoredCols	stored_cols;
@@ -154,15 +154,17 @@ sift_proj_cube_new(const SiftProjSpec *s, const SiftProjColumns *cols)
 }
 
 static void
-rehash(SiftProjCube *c, int tabcap)
+rehash(SiftProjCube *c, uint64 tabcap)
 {
 	if (c->tab != NULL)
 		pfree(c->tab);
 	c->tabcap = tabcap;
-	c->tab = MemoryContextAllocZero(c->cx, (Size) tabcap * sizeof(int32));
-	for (int i = 0; i < c->ngroups; i++)
+	/* check-memory: allow bounded by caller work_mem or maintenance_work_mem budget */
+	c->tab = MemoryContextAllocHuge(c->cx, (Size) tabcap * sizeof(*c->tab));
+	memset(c->tab, 0, (Size) tabcap * sizeof(*c->tab));
+	for (uint64 i = 0; i < c->ngroups; i++)
 	{
-		uint32		at = (uint32) c->hash[i] & (tabcap - 1);
+		uint64		at = c->hash[i] & (tabcap - 1);
 
 		while (c->tab[at] != 0)
 			at = (at + 1) & (tabcap - 1);
@@ -174,20 +176,22 @@ static SiftProjGroup *
 group_for(SiftProjCube *c, const SiftCell *key)
 {
 	uint64		h = hash_key(&c->spec, c->cols, key);
-	uint32		at;
+	uint64		at;
 	SiftProjGroup *g;
 
 	if (c->tab == NULL)
 		rehash(c, 64);
-	at = (uint32) h & (c->tabcap - 1);
+	at = h & (c->tabcap - 1);
 	for (; c->tab[at] != 0; at = (at + 1) & (c->tabcap - 1))
 		if (c->hash[c->tab[at] - 1] == h && key_equal(&c->spec, c->cols, c->g[c->tab[at] - 1]->key, key))
 			return c->g[c->tab[at] - 1];
 	if (c->ngroups == c->cap)
 	{
 		c->cap = c->cap == 0 ? 64 : c->cap * 2;
-		c->g = c->g == NULL ? MemoryContextAlloc(c->cx, (Size) c->cap * sizeof(SiftProjGroup *)) : repalloc(c->g, (Size) c->cap * sizeof(SiftProjGroup *));
-		c->hash = c->hash == NULL ? MemoryContextAlloc(c->cx, (Size) c->cap * sizeof(uint64)) : repalloc(c->hash, (Size) c->cap * sizeof(uint64));
+		/* check-memory: allow bounded by caller work_mem or maintenance_work_mem budget */
+		c->g = c->g == NULL ? MemoryContextAllocHuge(c->cx, (Size) c->cap * sizeof(SiftProjGroup *)) : repalloc_huge(c->g, (Size) c->cap * sizeof(SiftProjGroup *));
+		/* check-memory: allow bounded by caller work_mem or maintenance_work_mem budget */
+		c->hash = c->hash == NULL ? MemoryContextAllocHuge(c->cx, (Size) c->cap * sizeof(uint64)) : repalloc_huge(c->hash, (Size) c->cap * sizeof(uint64));
 	}
 	g = c->g[c->ngroups] = MemoryContextAllocZero(c->groups, c->group_bytes);
 	g->key = (SiftCell *) (g + 1);
@@ -432,7 +436,7 @@ sift_proj_cube_absorb(SiftProjCube *c, const SiftProjSpec *src, const SiftProjLa
 	}
 }
 
-int
+uint64
 sift_proj_cube_size(const SiftProjCube *c)
 {
 	return c->ngroups;
@@ -449,12 +453,12 @@ sift_proj_cube_touch(SiftProjCube *c, const SiftCell *key)
 static void
 settle(SiftProjCube *c)
 {
-	int			n = 0;
+	uint64		n = 0;
 
 	if (c->settled)
 		return;
 	c->settled = true;
-	for (int i = 0; i < c->ngroups; i++)
+	for (uint64 i = 0; i < c->ngroups; i++)
 	{
 		if (c->g[i]->rows == 0)
 		{
@@ -472,7 +476,7 @@ settle(SiftProjCube *c)
 	}
 }
 
-int
+uint64
 sift_proj_cube_ngroups(SiftProjCube *c)
 {
 	settle(c);
@@ -480,7 +484,7 @@ sift_proj_cube_ngroups(SiftProjCube *c)
 }
 
 const SiftProjGroup *
-sift_proj_cube_group(SiftProjCube *c, int i)
+sift_proj_cube_group(SiftProjCube *c, uint64 i)
 {
 	settle(c);
 	return c->g[i];
@@ -550,13 +554,14 @@ sift_proj_cube_rows(SiftProjCube *c, SiftProjRowsFn visit, void *arg)
 	settle(c);
 	if (c->ngroups == 0)
 		return true;
-	batch = Min(c->ngroups, 64);
-	sorted = memcpy(palloc(c->ngroups * sizeof(SiftProjGroup *)), c->g, c->ngroups * sizeof(SiftProjGroup *));
+	batch = (int) Min(c->ngroups, (uint64) 64);
+	/* check-memory: allow bounded by caller work_mem or maintenance_work_mem budget */
+	sorted = memcpy(MemoryContextAllocHuge(CurrentMemoryContext, (Size) c->ngroups * sizeof(SiftProjGroup *)), c->g, (Size) c->ngroups * sizeof(SiftProjGroup *));
 	qsort_arg(sorted, c->ngroups, sizeof(SiftProjGroup *), group_cmp, c);
 	rows = palloc(batch * nl * sizeof(SiftCell));
-	for (int base = 0; ok && base < c->ngroups; base += batch)
+	for (uint64 base = 0; ok && base < c->ngroups; base += batch)
 	{
-		int			n = Min(batch, c->ngroups - base);
+		int			n = (int) Min((uint64) batch, c->ngroups - base);
 
 		for (int r = 0; r < n; r++)
 		{
