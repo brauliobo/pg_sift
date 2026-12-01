@@ -556,6 +556,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 
 	memset(&em, 0, sizeof(em));
 	em.hdr = old->hdr;
+	em.map_meas = &old->map_meas;
 	em.hdr.meta_epoch = job->spec.meta_epoch;
 	em.hdr.schema_hash = job->spec.schema_hash;
 	em.hdr.nparts = job->nparts;

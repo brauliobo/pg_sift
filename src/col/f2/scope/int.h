@@ -30,8 +30,15 @@ typedef struct SiftF2ScopeCfg
 	int64		ring_unit[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
 	int			meas_leaf[SIFT_SCOPE_MEAS_CAP];
 	uint32		path_meas;
+	const SiftScopeMapMeasures *map_meas;
 	int			dim_leaf[SIFT_SCOPE_DIMS_CAP];
 } SiftF2ScopeCfg;
+
+static inline int
+sift_f2s_base_measures(const SiftF2ScopeCfg *cfg)
+{
+	return cfg->shape.nmeas - (cfg->map_meas == NULL ? 0 : cfg->map_meas->n);
+}
 
 /* The granules of the entity parts: where each part's granules sit in the global numbering of a summary, and what is read of them */
 typedef struct SiftF2ScopeSlot
@@ -56,6 +63,8 @@ typedef struct SiftF2ScopeSlot
 	bool		px_lazy;		/* its partition has pending deletes that px does not hold yet: the first read of the rows of a granule builds it (sift_f2s_slot_px) */
 	struct SiftColDeltaPartMap *cd;	/* the address changes the snapshot sees in the column delta chain of its partition, NULL: none */
 	bool		cd_read;
+	uint32		map_code_known;
+	int32		map_code[SIFT_SCOPE_MEAS_CAP];
 	bool		exc_read;
 	uint32		nexc;
 	const struct SiftVariantExcSummary *exc;	/* the leaves the part keeps exceptions of (SEC_VARIANT_EXC), read once */
@@ -119,7 +128,8 @@ typedef struct SiftF2ScopeParts
 	SiftScopeCubeAcc all;
 	SiftScopeMonthTable months;
 	bool		cube_live;
-	uint32		path_meas;	/* the shredded measures this statement reads */
+	uint32		path_meas;
+	uint32		map_meas;
 	int			excl_leaf;		/* a query for the rows whose leaf is NULL: the leaf whose non-NULL rows leave the cubes; -1 for none */
 	SiftF2ScopeExcl xcache[SIFT_F2S_EXCL_SLOTS];
 	uint16	   *xscratch;		/* the dead and the non-NULL rows of a granule while the rows that leave are made: 3 * SIFT_GRANULE_ROWS */

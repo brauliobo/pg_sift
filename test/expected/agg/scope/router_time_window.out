@@ -29,7 +29,7 @@ DECLARE
 	counters bigint[];
 	query text := 'SELECT count(*), avg((f.meta -> ''score'')::float8) FROM fact f
 		JOIN grp g ON f.item_id = g.item_id
-		WHERE g.grp_id = 1 AND g.deleted_at IS NULL AND f.deleted_at IS NULL' || window_qual;
+		WHERE g.grp_id = 1 AND g.deleted_at IS NULL AND f.deleted_at IS NULL AND f.val < 16' || window_qual;
 	plan jsonb;
 	fast record;
 	plain record;

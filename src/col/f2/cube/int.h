@@ -157,6 +157,7 @@ typedef struct SiftKeyRec
 typedef struct SiftEmit
 {
 	SiftScopeMetaHeader hdr;
+	const SiftScopeMapMeasures *map_meas;
 	const SiftScopePartMapEntry *parts;
 	const char *l0_pool;		/* the level-0 blob pool and the entries, as the builder or the old object hold them */
 	uint64		l0_pool_len;

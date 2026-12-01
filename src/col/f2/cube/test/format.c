@@ -36,11 +36,15 @@ section_tags(TCheck *t, const StringInfoData *obj)
 		SiftScopeSecEntry e;
 
 		memcpy(&e, obj->data + tr.dir_off + (Size) i * sizeof(e), sizeof(e));
-		TCHK(t, e.tag >= SEC_SCOPE_HDR && e.tag <= SEC_SCOPE_KEYDIR, "section tag 0x%04x is outside 0x0401..0x0408", e.tag);
-		if (e.tag >= SEC_SCOPE_HDR && e.tag <= SEC_SCOPE_KEYDIR)
-			seen |= 1U << (e.tag - SEC_SCOPE_HDR);
+		TCHK(t, e.tag >= SEC_SCOPE_HDR && e.tag <= SEC_SCOPE_MAP_MEAS, "section tag 0x%04x is outside 0x0401..0x040A", e.tag);
+		if (e.tag >= SEC_SCOPE_HDR && e.tag <= SEC_SCOPE_MAP_MEAS)
+		{
+			const uint32 bit = 1U << (e.tag - SEC_SCOPE_HDR);
+
+			TCHK(t, !(seen & bit), "section tag 0x%04x occurs twice", e.tag);
+			seen |= bit;
+		}
 	}
-	TCHK(t, tr.nsec == 8, "the object has %u sections, not 8", tr.nsec);
 	return seen;
 }
 
@@ -278,6 +282,31 @@ refresh_wide(TCheck *t, TWorld *w, SiftScopePairMap *pm, const StringInfoData *w
 		*entries += mr.roots[k].topk_count;
 }
 
+static void
+check_map_meas(TCheck *t, TWorld *w, SiftScopeBuildSpec spec)
+{
+	const SiftScopeMapMeasures maps = {.n = 2,.entry = {{0, 5, 4, ""}, {1, 5, 4, "k2"}}};
+	SiftScopeMeta m;
+	StringInfoData obj;
+	StringInfoData section;
+
+	spec.map_meas = &maps;
+	initStringInfo(&obj);
+	tw_build(w, &spec, tw_pm(w), false, &obj, NULL);
+	tw_open(t, &obj, &m);
+	TCHK(t, (section_tags(t, &obj) & (1U << (SEC_SCOPE_MAP_MEAS - SEC_SCOPE_HDR))) != 0, "the map measure section is present");
+	TCHK(t, (m.hdr.flags & SIFT_SMETA_MAP_MEAS) != 0 && m.map_meas.n == 2 &&
+		 m.map_meas.entry[0].slot == 0 && m.map_meas.entry[0].key[0] == 0 && m.map_meas.entry[1].slot == 1 &&
+		 m.map_meas.entry[1].val_leaf == 5 && m.map_meas.entry[1].key_leaf == 4 && strcmp(m.map_meas.entry[1].key, "k2") == 0,
+		 "map measure slots, leaves and names round trip");
+
+	initStringInfo(&section);
+	sift_scope_map_meas_write(&section, &maps);
+	TCHK(t, !sift_scope_map_meas_read(&m.map_meas, &(SiftScopeSection) {.p = section.data,.len = section.len - 1}),
+		 "a truncated map measure key fails to open");
+	sift_scope_meta_close(&m);
+}
+
 void
 scope_scenario_format(TCheck *t)
 {
@@ -306,6 +335,7 @@ scope_scenario_format(TCheck *t)
 	tw_build(&w, &spec, tw_pm(&w), false, &obj, NULL);
 	tw_open(t, &obj, &m);
 	seen = section_tags(t, &obj);
+	TCHK(t, m.map_meas.n == 0 && !(m.hdr.flags & SIFT_SMETA_MAP_MEAS), "a summary without the section has zero map measures");
 	TCHK(t, seen == 0xFF, "the tags 0x0401..0x0408 are not each in the directory once: mask 0x%02x", seen);
 	TCHK(t, SEC_GRANULE_TSTRIDE == 0x0110, "the stride section is 0x0110");
 	TCHK(t, sizeof(SiftScopeMetaHeader) == 160 && sizeof(SiftScopeL2Root) == 104, "header and root sizes");
@@ -313,6 +343,7 @@ scope_scenario_format(TCheck *t)
 	for (uint32 k = 0; k < m.hdr.nkeys; k++)
 		TCHK(t, m.roots[k].reserved0 == 0 && m.roots[k].reserved1[0] == 0 && m.roots[k].reserved1[1] == 0, "the reserved bytes of root %u are zero", k);
 	TCHK(t, !(m.hdr.flags & SIFT_SMETA_TOPK_WIDE), "a small object has the compact ring");
+	check_map_meas(t, &w, spec);
 
 	initStringInfo(&compact);
 	initStringInfo(&edge);

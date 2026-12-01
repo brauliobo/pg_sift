@@ -76,9 +76,10 @@ sift_agg_scope_opfamily(const ScopePlan *p, int col)
 }
 
 static int
-measure_of(const ScopePlan *p, const Expr *arg)
+measure_of(ScopePlan *p, const Expr *arg)
 {
 	int			col, path = 0;
+	const char *key = NULL;
 
 	if (IsA(arg, Var))
 		col = sift_agg_scope_index_col(p, (const Var *) arg);
@@ -86,7 +87,7 @@ measure_of(const ScopePlan *p, const Expr *arg)
 	{
 		SiftStoreSchema sch;
 		SiftAggCol	measure;
-		List	   *keys;
+		List	   *keys = NIL;
 		SiftAggRel	rel = {.relid = p->fact->relid,.reloid = p->spec.relid,.index = p->index,.ops = p->ops,.numeric_paths = true};
 
 		if (p->ops->jsonb == NULL || !p->ops->jsonb->exact_values)
@@ -106,11 +107,17 @@ measure_of(const ScopePlan *p, const Expr *arg)
 			return -1;
 		col  = measure.attno;
 		path = measure.jleaf;
+		if (keys != NIL && sift_agg_rel_leaves(&rel)->cols[path - 1].parent >= 0)
+			key = strVal(llast(keys));
 	}
 
 	for (int m = 0; col > 0 && m < p->layout.nmeas; m++)
-		if (p->layout.meas_col[m] == col && p->layout.meas_path[m] == path)
+		if (p->layout.meas_col[m] == col && p->layout.meas_path[m] == path && strcmp(p->layout.meas_key[m], key != NULL ? key : "") == 0)
+		{
+			if (key != NULL)
+				p->spec.map_meas = lappend(p->spec.map_meas, list_make3(makeInteger(m), makeInteger(path), makeString(pstrdup(key))));
 			return m;
+		}
 	return -1;
 }
 
@@ -728,15 +735,17 @@ sift_agg_scope_spec_pack(const ScopeSpec *s)
 		ints = lappend_int(ints, s->col[i]);
 	for (int j = 0; j < s->naggs; j++)
 		ints = list_concat(ints, list_make5_int(s->agg[j].kind, s->agg[j].arg.attno, (int) s->agg[j].arg.typid, (int) s->agg[j].restype, s->agg[j].arg.scale));
-	return ints;
+	return list_make2(ints, s->map_meas);
 }
 
 ScopeSpec *
-sift_agg_scope_spec_unpack(const List *ints)
+sift_agg_scope_spec_unpack(const List *packed)
 {
+	const List *ints = linitial(packed);
 	ScopeSpec  *s = palloc0(sizeof(ScopeSpec));
 	int			at = 28;
 
+	s->map_meas = lsecond(packed);
 	s->relid = (Oid) list_nth_int(ints, 0);
 	s->ord = list_nth_int(ints, 1);
 	s->by_key = list_nth_int(ints, 2);

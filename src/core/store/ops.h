@@ -179,6 +179,7 @@ typedef struct SiftScopeLayout
 	int			nmeas;
 	int			meas_col[SIFT_SCOPE_LAYOUT_MEAS];
 	int			meas_path[SIFT_SCOPE_LAYOUT_MEAS];	/* 1 + the leaf of a shredded measure, 0 for an attribute */
+	char		meas_key[SIFT_SCOPE_LAYOUT_MEAS][64];
 	uint8		meas_scale[SIFT_SCOPE_LAYOUT_MEAS];	/* a numeric measure: the digits after the point of its scaled integer */
 } SiftScopeLayout;
 

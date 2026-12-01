@@ -836,6 +836,7 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	sift_sdict_write(&b->dict, &dict);
 	memset(&em, 0, sizeof(em));
 	em.hdr.scope_ord = b->spec.scope_ord;
+	em.map_meas = b->spec.map_meas;
 	em.hdr.njournals = (b->spec.flags & SIFT_SMETA_TWO_HOP) ? 3 : 1;
 	em.hdr.flags = b->spec.flags;
 	em.hdr.member_leaf = b->spec.member_leaf;

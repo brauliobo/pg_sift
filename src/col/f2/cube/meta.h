@@ -16,6 +16,7 @@
 #include "core/host.h"
 
 #include "col/f2/part/tags.h"
+#include "col/f2/cube/map_meas.h"
 #include "col/codec/codec.h"
 #include "col/compress.h"
 #include "col/granule/tstride.h"
@@ -38,6 +39,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_MULTI_TOPK		(1U << 8)	/* the ring of a key is followed by the rings of the extra order leaves */
 #define SIFT_SMETA_VAR_TOPK			(1U << 9)	/* a ring holds only its set entries: SEC_SCOPE_TOPK has no zero slots (every object this code writes) */
 #define SIFT_SMETA_TOPK_DELTA		(1U << 10)	/* a ring stores its first time raw and each next as the step down from the one before: the steps are small, the objects compress (every object this code writes) */
+#define SIFT_SMETA_MAP_MEAS		(1U << 11)
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
@@ -68,7 +70,6 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_SCOPE_EXACT_MEMBERS	32
 #define SIFT_SCOPE_BUILD_MEM_MIN	(16 * 1024 * 1024)
 #define SIFT_SCOPE_BUILD_MEM_DEF	(64 * 1024 * 1024)
-#define SIFT_SCOPE_MEAS_CAP			16
 #define SIFT_SCOPE_DIMS_CAP			8
 #define SIFT_SCOPE_DIM_GROUPS		4096
 #define SIFT_SCOPE_ROLLUPS_CAP		4
@@ -665,6 +666,7 @@ typedef struct SiftScopeBuildStats
 typedef struct SiftScopeBuildSpec
 {
 	SiftScopeShape shape;
+	const SiftScopeMapMeasures *map_meas;
 	uint8		scope_ord;
 	uint32		flags;
 	int16		member_leaf;
@@ -722,6 +724,7 @@ typedef struct SiftScopeSection
 struct SiftScopeMeta
 {
 	SiftScopeMetaHeader hdr;
+	SiftScopeMapMeasures map_meas;
 	uint64		len;
 	MemoryContext owner;
 	SiftScopeSection partmap;

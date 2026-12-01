@@ -23,6 +23,7 @@
 
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/scope/map_meas.h"
 
 /* The pairs are read when a granule that mixes members of other keys asks for them: a whole-key read of a clean summary never does */
 SiftF2ScopeParts *
@@ -131,7 +132,7 @@ phys_cfg(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 		c.ring_leaf[q - 1] = sift_f2s_slot_phys(p, s, c.ring_leaf[q - 1]);
 	for (int d = 0; d < c.shape.ndims; d++)
 		c.dim_leaf[d] = sift_f2s_slot_phys(p, s, c.dim_leaf[d]);
-	for (int m = 0; m < c.shape.nmeas; m++)
+	for (int m = 0; m < sift_f2s_base_measures(&c); m++)
 		c.meas_leaf[m] = sift_f2s_slot_phys(p, s, c.meas_leaf[m]);
 	return c;
 }
@@ -154,8 +155,12 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 		want[sc->time_leaf] |= (need & SIFT_F2S_NEED_TIME) != 0;
 	for (int d = 0; d < sc->shape.ndims; d++)
 		want[sc->dim_leaf[d]] |= (need & SIFT_F2S_NEED_DIMS) != 0;
-	for (int m = 0; m < sc->shape.nmeas; m++)
-		want[sc->meas_leaf[m]] |= (need & SIFT_F2S_NEED_MEAS) != 0;
+	if (need & SIFT_F2S_NEED_MEAS)
+	{
+		for (int m = 0; m < sift_f2s_base_measures(sc); m++)
+			want[sc->meas_leaf[m]] = true;
+		sift_f2s_maps_want(p, s, want);
+	}
 	for (int q = 1; q < sc->nrings; q++)
 		want[sc->ring_leaf[q - 1]] |= (want_extra >> (q - 1) & 1) != 0;
 	rec = sift_part_read_granule_cols(p->rel, part, g, want, &gd);
@@ -178,12 +183,14 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 			c[i] = nl[i] ? -1 : c[i];
 		r->dim[d] = c;
 	}
-	for (int m = 0; m < sc->shape.nmeas && (need & SIFT_F2S_NEED_MEAS); m++)
+	for (int m = 0; m < sift_f2s_base_measures(sc) && (need & SIFT_F2S_NEED_MEAS); m++)
 	{
 		const int	phys = sc->meas_leaf[m];
 
 		r->meas[m] = (sc->shape.float_meas >> m & 1) ? col_f8(&v, phys, sel, &r->meas_null[m]) : col_ints(&v, phys, sel, &r->meas_null[m]);
 	}
+	if (need & SIFT_F2S_NEED_MEAS)
+		sift_f2s_maps_decode(p, s, &v, at, r);
 }
 
 static void
@@ -447,7 +454,7 @@ sift_f2s_parts_exact(SiftF2ScopeParts *p)
 	for (int d = 0; d < sc->shape.ndims; d++)
 		if (!sift_f2s_leaf_direct(p, sc->dim_leaf[d]))
 			return false;
-	for (int m = 0; m < sc->shape.nmeas; m++)
+	for (int m = 0; m < sift_f2s_base_measures(sc); m++)
 		if (!sift_f2s_leaf_direct(p, sc->meas_leaf[m]))
 			return false;
 	return true;
