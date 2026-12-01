@@ -116,6 +116,7 @@ route_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const
 		   const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, SiftScopeReadMask *mask)
 {
 	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
+	const SiftScopeSpan all = SIFT_SPAN_ALL;
 	SiftF2ScopeCfg cfg;
 	int64	   *changed;
 	uint32		nchanged;
@@ -123,7 +124,7 @@ route_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const
 	if (!sift_f2s_deltas_clear(rel, store, ord, &mr) || !sift_f2s_pair_edits(rel, ord, m, snap, keys, nkeys, km, &changed, &nchanged))
 		return false;
 	if (!span->all && !route_time_safe(rel, plan))
-		span = &SIFT_SPAN_ALL;
+		span = &all;
 	if (nchanged == 0)
 		sift_scope_rmask_build(m, keys, nkeys, NULL, 0, NULL, span, mask);
 	else

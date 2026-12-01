@@ -533,16 +533,16 @@ granule_load(SiftStorePart *p, uint32 g)
 {
 	const SiftStoreScan *s = p->s;
 	bool		pruned;
-
 	const SiftScanRowMask *filter = s->o->row_mask;
 	const uint64 *mask = filter != NULL ? filter->rows(filter->arg, p->d->part_gen, g) : NULL;
-
 	p->r->row_mask = mask;
 	if (mask != NULL && sift_scan_mask_empty(mask, p->pin->gdir[g].nrows))
 		return false;
-	if ((mask == NULL && granule_answered(p, g)) || bound_excludes(p, g))
+	if (bound_excludes(p, g))
 		return false;
 	pruned = zones_exclude(p, g);
+	if (!pruned && mask == NULL && granule_answered(p, g))
+		return false;
 	count_granule(s, pruned);
 	if (pruned)
 		return false;

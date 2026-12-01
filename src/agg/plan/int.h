@@ -254,7 +254,7 @@ extern bool sift_agg_plan_fact_ok(PlannerInfo *root, RelOptInfo *rel);
 /* The base relations of a join relation: its relids without the joins of the query */
 extern Relids sift_agg_plan_base_relids(PlannerInfo *root, RelOptInfo *rel);
 /* The path of a join: child_paths are the plans of the dimensions, whose cost and that of the join come on top of the scan's */
-extern void sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_paths, Cost extra_startup, Cost extra_total, double input_rows);
+extern void sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_paths, Cost extra_startup, Cost extra_total, double pg_rows);
 /*
  * The groups the path reports to the plan above. Where PostgreSQL's count of a lookup is a default guess (lift_rows), a plan above that takes one group for one nests loops on a
  * null-safe key and runs the aggregate under it again for each row: the groups are those of the lifted rows, at least the plan's own and at most a thousand more, where more only multiplies in the join
@@ -300,7 +300,7 @@ extern bool sift_agg_unnest_test_ri(const AggPlan *p, const RestrictInfo *ri);
  */
 extern List *sift_agg_tests_contains_quals(AggPlan *p, const Expr *clause, Expr **rest);
 /* the rows of the join of the fact rows with their elements, from the lengths of the arrays the index holds (PostgreSQL's own when it has none) */
-extern double sift_agg_unnest_rows(const AggPlan *p, const RelOptInfo *input_rel);
+extern double sift_agg_unnest_rows(const AggPlan *p, double input_rows);
 
 /*
  * The groups of an unnest whose input PostgreSQL takes at the floor it gives a function over a lookup it has no statistics for (at most 100 rows, where the elements of the table are many): the

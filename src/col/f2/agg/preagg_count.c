@@ -10,7 +10,7 @@ sift_agg_preagg_count(const SiftAggSpec *spec, SiftAggGroup *group, const SiftF2
 	const uint32 total = o->gd->nrows;
 	uint32		count = total;
 
-	if (spec->nkeys != 0 || spec->naggs != 1 || spec->agg[0].kind != SAGG_COUNT_STAR ||
+	if (spec->nkeys != 0 || spec->naggs != 1 || spec->agg[0].kind != SAGG_COUNT_STAR || spec->vqual != NIL ||
 		o->vis != SIFT_GVIS_SETTLED || o->dead != NULL || o->pend_hit || o->patch != NULL)
 		return false;
 	if (o->npreds > 1)

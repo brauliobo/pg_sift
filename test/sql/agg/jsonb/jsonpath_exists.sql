@@ -17,7 +17,7 @@ CREATE FUNCTION jp_doc(i int) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
 		WHEN 3 THEN '{"items": "k_1"}'::jsonb
 		WHEN 4 THEN '{"other": 1}'::jsonb
 		WHEN 5 THEN '{"items": [{"kind": "k_1"}, {"n": 9}, {"kind": null, "n": null}]}'::jsonb
-		ELSE jsonb_build_object('k', i % 50, 'items', jsonb_build_array(jsonb_build_object('kind', 'k_' || i % 3, 'n', i % 11, 'score', i % 10), jsonb_build_object('kind', 'k_' || (i + 1) % 3, 'n', i % 7)))
+		ELSE jsonb_build_object('k', i % 50, 'items', jsonb_build_array(jsonb_build_object('kind', 'k_' || i % 3, 'n', i % 11, 'score', CASE WHEN i % 10 = 9 THEN 7.99999999999999999999 ELSE i % 10 END), jsonb_build_object('kind', 'k_' || (i + 1) % 3, 'n', i % 7)))
 	END
 $$;
 CREATE FUNCTION jp_make(tbl text, f1 bool) RETURNS void LANGUAGE plpgsql AS $$

@@ -341,13 +341,13 @@ elems_per_row(const AggPlan *p)
 }
 
 double
-sift_agg_unnest_rows(const AggPlan *p, const RelOptInfo *input_rel)
+sift_agg_unnest_rows(const AggPlan *p, double input_rows)
 {
-	const double per_row = elems_per_row(p);
+	const double per_row = p->elem_rel != NULL && p->series_rel == NULL ? elems_per_row(p) : -1;
 
 	if (per_row < 0 || p->elem_rel->tuples <= 0)
-		return input_rel->rows;
-	return clamp_row_est(input_rel->rows / p->elem_rel->tuples * per_row);
+		return input_rows;
+	return clamp_row_est(input_rows / p->elem_rel->tuples * per_row);
 }
 
 /* the leaf of the statistics a key reads: the leaf of a key of a document, the column of an element, the first leaf of an attribute of the index; -1: none */
@@ -441,7 +441,7 @@ sift_agg_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
 				read = Min(sift_agg_granule_rows(p->root, p->rel, &p->spec, 1.0) / Max(p->rel->tuples, 1.0), 1.0),
 				guess = clauselist_selectivity(p->root, quals_of(quals, true), 0, JOIN_INNER, NULL),
 				keys = Max(clauselist_selectivity(p->root, quals_of(p->key_quals, false), 0, JOIN_INNER, NULL), sel),
-				pairs = sift_agg_unnest_rows(p, input_rel) / sel;
+				pairs = sift_agg_unnest_rows(p, input_rel->rows) / sel;
 	int			heavy = 0;
 
 	for (int j = 0; p->spec.nkeys > 0 && j < p->spec.naggs; j++)
@@ -469,7 +469,7 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, RelOp
 		{
 			sift_agg_unnest_tests_beside(&p, &rte, output_rel, extra, NIL);
 			if (sift_agg_compile_on(&p, extra, group_exprs) && sift_agg_unnest_ready(&p))
-				sift_agg_add_join_path(&p, group_exprs, (List *) extra->havingQual, NIL, 0, sift_agg_unnest_pairs_cost(&p, input_rel), sift_agg_unnest_rows(&p, input_rel));
+				sift_agg_add_join_path(&p, group_exprs, (List *) extra->havingQual, NIL, 0, sift_agg_unnest_pairs_cost(&p, input_rel), input_rel->rows);
 		}
 		sift_agg_source_close(rel, src[i].is_table, NoLock);
 	}

@@ -4,7 +4,8 @@
 -- elements: within a factor of two of the groups it returns, where PostgreSQL's rows are a tenth of them.
 CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
-SET sift.agg_force = on;
+SET seq_page_cost = 10000;
+SET random_page_cost = 10000;
 CREATE TABLE ug_rows (id int PRIMARY KEY, prop_id int NOT NULL, items jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO ug_rows SELECT i, 1 + i % 40,
 	jsonb_build_array(jsonb_build_object('name', 'n' || (hashint4(i) & 8191)), jsonb_build_object('name', 'n' || (hashint4(i + 7) & 8191)),
