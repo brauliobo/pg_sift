@@ -129,6 +129,8 @@ typedef struct SiftCVals
 	uint32	   *voff;			/* n + 1 entries once a value was added */
 	char	   *vb;
 	Size		vcap;
+	uint64		str_bytes;		/* STR leaves: total non-null string bytes in this batch */
+	bool		str_long;		/* STR leaves: some value exceeds SIFT_COL_DICT_MAX_ENTRY (encoded inline) */
 	bool		noted;			/* the leaf went past the unit's byte budget and the NOTICE was raised for this batch */
 } SiftCVals;
 

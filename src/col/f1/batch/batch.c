@@ -59,6 +59,8 @@ sift_cbatch_reset(SiftColBatch *b, uint32 sb)
 		if (v->otag)
 			memset(v->otag, 0, v->n);
 		v->n = 0;
+		v->str_bytes = 0;
+		v->str_long = false;
 		if (v->eoff)
 			v->eoff[0] = 0;
 		if (v->voff)
@@ -131,6 +133,8 @@ sift_cfound_view(SiftColFoundView *c, const SiftColBatch *src)
 		if (v->otag)
 			memset(v->otag, 0, v->cap);
 		v->n = 0;
+		v->str_bytes = 0;
+		v->str_long = false;
 		v->noted = false;
 		if (v->voff)
 			v->voff[0] = 0;
@@ -465,7 +469,8 @@ batch_group_end(SiftColBatch *b, int group, uint32 count)
 }
 
 /*
- * Whether a string of len bytes still fits the byte budget of leaf id in this unit (a value the leaf's dictionary holds costs nothing).
+ * Whether a string of len bytes still fits the byte budget of leaf id in this unit (a value the leaf's dictionary holds costs nothing
+ * unless the leaf is stored inline, where every row's bytes are concatenated into a StringInfoData capped at MaxAllocSize).
  * Past it the value is stored as an overflow, as a value the leaf cannot store is, and the first one of the batch (of a statement) is announced.
  */
 bool
@@ -474,8 +479,10 @@ leaf_fits(SiftColBatch *b, int id, const char *s, uint32 len)
 	SiftCVals  *v = &b->col[id];
 	int64		budget = sift_limit(unit_bytes, SIFT_COL_UNIT_MAX_BYTES);
 	uint64		used = b->dict[id] ? b->dict[id]->nbytes : v->n == 0 ? 0 : v->voff[v->n];
+	bool		in_dict = b->dict[id] && (s == NULL || sift_cdict_find(b->dict[id], s, len) >= 0);
+	bool		be_inline = !b->dict[id] || v->str_long || len > SIFT_COL_DICT_MAX_ENTRY || (!in_dict && used + len > SIFT_COL_DICT_MAX_BYTES);
 
-	if (used + len <= (uint64) budget || (b->dict[id] && sift_cdict_find(b->dict[id], s, len) >= 0))
+	if ((in_dict || used + len <= (uint64) budget) && (!be_inline || inline_fits(b, id, len)))
 		return true;
 	if (!v->noted)
 	{
@@ -516,6 +523,7 @@ put_value(SiftColBatch *b, int id, const SiftColValue *v)
 				break;
 			case SIFT_COLS_STR:
 				key = sift_cdict_intern(b->dict[id], v->v.s, v->len);
+				str_record(b, id, v->len);
 				break;
 			default:
 				key = sift_col_f8_key(v->v.f);
@@ -733,12 +741,17 @@ copy_str_rows(SiftColBatch *dst, const SiftColRowRef *ref, Size stride, uint32 n
 				if (leaf_fits(dst, id, str, len))
 					key = to[sv->key[r]] = sift_cdict_intern(dst->dict[id], str, len);
 			}
+			else if ((dst->col[id].str_long || dst->dict[id]->nbytes > SIFT_COL_DICT_MAX_BYTES) &&
+					 !leaf_fits(dst, id, NULL, cdict_len(dst->dict[id], (uint32) key)))
+				key = -1;
 			if (key < 0)
 			{
 				key = 0;
 				isnull = ovf = true;
 				tag = SIFT_COLTAG_UNKNOWN;
 			}
+			else
+				str_record(dst, id, cdict_len(dst->dict[id], (uint32) key));
 		}
 		if (isnull || ovf || tag != SIFT_COLTAG_UNKNOWN)
 			vals_put(dst->mcxt, &dst->col[id], key, isnull, ovf, tag);

@@ -11,12 +11,14 @@ SET sift.test_agg_par_min_rows = 0;
 SET sift.test_limits = 'f2_granule_rows=2048';
 SET work_mem = '256MB';
 
-CREATE TABLE events AS
+CREATE TABLE events (i int, k text, v int, pad text);
+ALTER TABLE events ALTER COLUMN pad SET STORAGE PLAIN;
+INSERT INTO events
 WITH base AS (
-	SELECT g, repeat('x', 600000) || lpad(g::text, 4, '0') AS k
+	SELECT g, repeat('x', 600000) || lpad(g::text, 4, '0') AS k, repeat('p', 2500) AS pad
 	FROM generate_series(0, 7) AS g
 )
-SELECT i, base.k, (i * 31) % 5003 AS v
+SELECT i, base.k, (i * 31) % 5003 AS v, base.pad
 FROM generate_series(1, 2048) AS i
 JOIN base ON base.g = i % 8;
 
