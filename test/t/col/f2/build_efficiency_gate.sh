@@ -380,9 +380,14 @@ rm -f "$D/churn.stop" "$D/churn_writer.err" "$D/churn_cic.out" "$D/churn_mon.out
 WRITER_PID=$!
 
 # Monitor pg_stat_progress_create_index and ShareLock stalls in a single persistent psql session (no fork lag).
+# Duplicate the pipe FDs immediately and close MON's copies so reaping an exited coproc never unsets or closes them.
 coproc MON { psqlf; }
 # shellcheck disable=SC2153
 mon_pid=$MON_PID
+mon_orig_in=${MON[1]}
+mon_orig_out=${MON[0]}
+exec {mon_in}>&"$mon_orig_in" {mon_out}<&"$mon_orig_out"
+exec {mon_orig_in}>&- {mon_orig_out}<&-
 
 wal0_c=$(sql beg "SELECT pg_current_wal_lsn()")
 PGAPPNAME=churn_cic psqlf -c "SET maintenance_work_mem = '4MB';" -c "SET max_parallel_maintenance_workers = 4;" \
@@ -397,10 +402,10 @@ CIC_PID=$!
 		sleep 0.005
 	done
 	echo "\\q"
-} >&"${MON[1]}"
-mon_fd=${MON[1]}
-exec {mon_fd}>&-
-cat <&"${MON[0]}" >"$D/churn_mon.out"
+} >&"$mon_in"
+exec {mon_in}>&-
+cat <&"$mon_out" >"$D/churn_mon.out"
+exec {mon_out}<&-
 wait "$mon_pid" || true
 
 cic_rc=0
