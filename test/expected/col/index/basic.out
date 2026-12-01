@@ -49,12 +49,12 @@ DETAIL:  Valid values are between "64" and "1048576".
 CREATE INDEX o_empty ON orders USING sift_col (tenant_id, status, amount, discount, placed, paid_at, express, qty);
 SELECT relation_blocks, high_water, free_blocks, segments, max_segments, rows, bytes, units, buffers, leaves, maintenance_busy
 FROM sift.col_index_info('o_empty') \gx
--[ RECORD 1 ]----+----
+-[ RECORD 1 ]----+-----
 relation_blocks  | 2
 high_water       | 2
 free_blocks      | 0
 segments         | 0
-max_segments     | 128
+max_segments     | 1024
 rows             | 0
 bytes            | 0
 units            | 0

@@ -180,7 +180,7 @@ SELECT n, label, lookup_plan(q) AS plan, lookup_rows(q, false, 0) <> '' AS has_r
   2 | a tenant without events            | index lookups | f        | t    | t
   3 | a range of names                   | scan x1       | t        | t    | t
   4 | a fifth of the tenants             | scan x1       | t        | t    | t
-  5 | a key that repeats in the table    | scan x1       | t        | t    | t
+  5 | a key that repeats in the table    | index lookups | t        | t    | t
   6 | NULL keys, equal groups            | normal        | t        | t    | t
   7 | a key that is an expression        | scan x1       | t        | t    | t
   8 | two tables filtered                | scan x1       | t        | t    | t
