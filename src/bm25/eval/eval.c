@@ -707,12 +707,13 @@ phrase_prepare(SiftPlan *p)
 }
 
 static SiftPlan *
-plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, const void *shared)
+plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, const void *shared, const SiftTidBridge *bridge)
 {
 	SiftPlan   *p = MemoryContextAllocZero(st->mcxt, sizeof(SiftPlan));
 	EvalNode  **roots = MemoryContextAlloc(st->mcxt, nqueries * sizeof(EvalNode *));
 
 	p->st = st;
+	sift_plan_set_tidbridge(p, bridge);
 	p->queries = queries;
 	p->nqueries = nqueries;
 	p->mcxt = st->mcxt;
@@ -776,13 +777,19 @@ plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, cons
 SiftPlan *
 sift_plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags)
 {
-	return plan_bind(st, queries, nqueries, flags, NULL);
+	return plan_bind(st, queries, nqueries, flags, NULL, NULL);
+}
+
+SiftPlan *
+sift_plan_bind_bridge(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, const SiftTidBridge *bridge)
+{
+	return plan_bind(st, queries, nqueries, flags, NULL, bridge);
 }
 
 SiftPlan *
 sift_plan_bind_shared(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, const void *shared)
 {
-	return plan_bind(st, queries, nqueries, flags, shared);
+	return plan_bind(st, queries, nqueries, flags, shared, NULL);
 }
 
 /*

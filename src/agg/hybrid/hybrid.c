@@ -52,8 +52,7 @@ score_cost(const SiftHybridEst *e, double hits)
 	return blocks * (1.0 - exp(-hits / blocks)) * HYB_SCORE_BLOCK + hits * HYB_SCORE;
 }
 
-/* The hits of direction B and of the standard plan come from the ranker when the query orders by the score or reads it; else from the unordered evaluation, which scores nothing.
- * Direction A and a point bridge always take theirs from the ranker */
+/* The hits of direction B and of the standard plan come from the ranker when the query orders by the score or reads it; else from the unordered evaluation, which scores nothing. */
 static bool
 scores_hits(const SiftHybridEst *e)
 {
@@ -99,8 +98,7 @@ bridge_pass(const SiftHybridEst *e, double hits, double kept, double passes, dou
 	return hits * HYB_BRIDGE_ADD + kept * HYB_B_HIT + passes * (e->granules * HYB_TIX_GRANULE + read * ((e->host == SIFT_HYB_HOST_TABLE ? HYB_TABLE_BATCH_ROW : HYB_TID_DECODE) + (e->has_col_quals ? HYB_F2_ROW : 0.0)));
 }
 
-/* The ranked search walks the postings of the superblocks the bridge of the quals reaches; an aggregate of this direction folds its rows by a second pass of the store over the hits it keeps
- * (agg/hybrid/core.c, sift_hybrid_agg_a), a heap check of each when a qual stays for the heap, or reads the heap rows of a point bridge */
+/* The bridge limits posting evaluation to pages with candidates. Score only their matches; an aggregate folds the hits in a second columnar pass. */
 static double
 cost_col_to_bm25(const SiftHybridEst *e)
 {
@@ -109,11 +107,13 @@ cost_col_to_bm25(const SiftHybridEst *e)
 				matched = kept * e->sel_bm25,
 				wanted = e->limit > 0 ? Min(matched, e->limit) : matched,
 				scan = e->col_granules * rpg * HYB_F2_ROW,
-				rank = kept <= SIFT_TIDB_POINT_MAX ? kept * HYB_POINT_TID : text_cost(e, matched, e->col_granules / Max(e->granules, 1.0), true),
+				pages = Max(e->heap_blocks * SIFT_BLK_PAGES, 1.0),
+				posting_share = Min(kept / pages, 1.0),
+				search = text_cost(e, matched, posting_share, scores_hits(e)),
 				fold = kept <= SIFT_TIDB_POINT_MAX ? 0.0 : bridge_pass(e, matched, matched, 1, e->col_granules) + matched * HYB_PAYLOAD_ROW + (e->has_residual ? matched * e->row_fetch : 0.0),
 				verify = !e->agg_mode ? wanted * e->row_fetch : fold;
 
-	return HYB_SETUP + e->bm25_dict_cost + scan + kept * HYB_A_KEPT + rank + verify;
+	return HYB_SETUP + e->bm25_dict_cost + scan + kept * HYB_A_KEPT + search + verify + (e->agg_mode && kept <= SIFT_TIDB_POINT_MAX ? matched * HYB_POINT_TID : 0.0);
 }
 
 /* The rows of the bridge that the store keeps; only these are fetched when the heap has a column or a qual the store does not */
@@ -159,7 +159,7 @@ sift_hybrid_choose(const SiftHybridEst *e, SiftHybridCosts *costs)
 	bool		bounded = e->limit > 0 || e->hit_budget <= 0,
 				quals = e->has_col_quals || e->sel_acl < 1.0;
 
-	if (quals && (bounded || e->rows * e->sel_col * e->sel_bm25 * HYB_HIT_BYTES <= e->hit_budget))
+	if (quals && (!scores_hits(e) || bounded || e->rows * e->sel_col * e->sel_bm25 * HYB_HIT_BYTES <= e->hit_budget))
 		c.col_to_bm25 = cost_col_to_bm25(e);
 	if ((quals ? e->covered || e->host == SIFT_HYB_HOST_COL : e->agg_mode && e->covered) && (bounded || e->rows * e->sel_bm25 * HYB_HIT_BYTES <= e->hit_budget))
 		c.bm25_to_col = cost_bm25_to_col(e);

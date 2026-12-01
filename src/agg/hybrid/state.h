@@ -160,6 +160,9 @@ extern void sift_hybrid_close(HybridState *st);
 
 /* The scan starts: the right hand sides of the quals and the query are bound, the text plan made, the key sets taken; false when a value leaves no row (st->empty) */
 extern bool sift_hybrid_bind(HybridState *st);
+extern void sift_hybrid_bind_candidates(HybridState *st, const SiftTidBridge *bridge, bool scored);
+extern void sift_hybrid_open_visibility(HybridState *st);
+extern bool sift_hybrid_next_candidate(void *arg, SiftKey *key, float4 *score);
 
 /* The direction the bound query makes cheaper; agg: the rows are folded, no score is read */
 extern SiftHybridDir sift_hybrid_pick_direction(HybridState *st, bool agg);

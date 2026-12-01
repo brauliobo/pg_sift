@@ -102,42 +102,42 @@ INSERT INTO hy_q VALUES
 \echo -- what the planner chooses, and the same rows as the standard plans
 -- what the planner chooses, and the same rows as the standard plans
 SELECT name, hy_dir(q) AS direction, (hy_same(q)).* FROM hy_q ORDER BY name;
-     name      | direction | rows | diff 
----------------+-----------+------+------
- arr_contains  | none      |   92 |    0
- arr_empty     | none      |    0 |    0
- arr_miss      | none      |    0 |    0
- arr_overlap   | none      | 1568 |    0
- bool_ts       | none      | 2304 |    0
- card          | none      |  600 |    0
- card_zero     | none      |    0 |    0
- const_point   | none      |   40 |    0
- const_range   | none      |  200 |    0
- empty_text    | none      |    0 |    0
- ilike         | none      | 1439 |    0
- ilike_dotted  | none      |    0 |    0
- ilike_kelvin  | none      |    0 |    0
- in_list       | none      |   80 |    0
- lower_eq      | none      |  718 |    0
- lower_like    | none      | 1198 |    0
- ne_and_eq     | none      |  143 |    0
- ne_bool       | none      | 1200 |    0
- ne_int8       | none      |  200 |    0
- ne_null_rhs   | none      |    0 |    0
- ne_text       | none      |  200 |    0
- ne_ts         | none      |  200 |    0
- not_equal     | none      |  172 |    0
- null_test     | none      |   18 |    0
- num_eq        | none      |  111 |    0
- num_eq_digits | none      |    0 |    0
- num_gt        | none      |  111 |    0
- num_ne        | none      | 5428 |    0
- num_notnull   | none      | 5539 |    0
- num_null      | none      |  461 |    0
- num_output    | none      |  913 |    0
- num_range     | none      |  111 |    0
- residual      | none      |   68 |    0
- residual_arr  | none      |  300 |    0
+     name      |       direction       | rows | diff 
+---------------+-----------------------+------+------
+ arr_contains  | Columnar filter first |   92 |    0
+ arr_empty     | Columnar filter first |    0 |    0
+ arr_miss      | Columnar filter first |    0 |    0
+ arr_overlap   | Columnar filter first | 1568 |    0
+ bool_ts       | Columnar filter first | 2304 |    0
+ card          | Columnar filter first |  600 |    0
+ card_zero     | Columnar filter first |    0 |    0
+ const_point   | Columnar filter first |   40 |    0
+ const_range   | Columnar filter first |  200 |    0
+ empty_text    | none                  |    0 |    0
+ ilike         | Columnar filter first | 1439 |    0
+ ilike_dotted  | Columnar filter first |    0 |    0
+ ilike_kelvin  | Columnar filter first |    0 |    0
+ in_list       | Columnar filter first |   80 |    0
+ lower_eq      | Columnar filter first |  718 |    0
+ lower_like    | Columnar filter first | 1198 |    0
+ ne_and_eq     | Columnar filter first |  143 |    0
+ ne_bool       | Columnar filter first | 1200 |    0
+ ne_int8       | Columnar filter first |  200 |    0
+ ne_null_rhs   | none                  |    0 |    0
+ ne_text       | Columnar filter first |  200 |    0
+ ne_ts         | Columnar filter first |  200 |    0
+ not_equal     | Columnar filter first |  172 |    0
+ null_test     | Columnar filter first |   18 |    0
+ num_eq        | Columnar filter first |  111 |    0
+ num_eq_digits | Columnar filter first |    0 |    0
+ num_gt        | Columnar filter first |  111 |    0
+ num_ne        | none                  | 5428 |    0
+ num_notnull   | none                  | 5539 |    0
+ num_null      | Columnar filter first |  461 |    0
+ num_output    | Columnar filter first |  913 |    0
+ num_range     | Columnar filter first |  111 |    0
+ residual      | Columnar filter first |   68 |    0
+ residual_arr  | Columnar filter first |  300 |    0
 (34 rows)
 
 \echo -- ranked: the top rows and their scores are those of the standard plans
@@ -148,11 +148,11 @@ INSERT INTO hy_top VALUES
 	('top_arr',		'SELECT id, round(sift.score(ctid)::numeric, 5) AS s FROM mm_docs WHERE tags && ARRAY[''t3''] AND tenant < 300 AND body @@> ''common tok3'' ORDER BY sift.score(ctid) DESC, id LIMIT 10'),
 	('top_residual','SELECT id, round(sift.score(ctid)::numeric, 5) AS s FROM mm_docs WHERE tenant < 300 AND (amount + region) % 2 = 0 AND body @@> ''common'' ORDER BY sift.score(ctid) DESC, id LIMIT 10');
 SELECT name, hy_dir(q) AS direction, (hy_same(q)).* FROM hy_top ORDER BY name;
-     name     | direction | rows | diff 
---------------+-----------+------+------
- top_arr      | none      |   10 |    0
- top_point    | none      |    5 |    0
- top_residual | none      |   10 |    0
+     name     |       direction       | rows | diff 
+--------------+-----------------------+------+------
+ top_arr      | Columnar filter first |   10 |    0
+ top_point    | Columnar filter first |    5 |    0
+ top_residual | Columnar filter first |   10 |    0
 (3 rows)
 
 \echo -- runtime Params: custom plans, then generic plans (the adaptive direction, chosen when the query is bound)
@@ -164,9 +164,9 @@ PREPARE p_range_std(int, text) AS SELECT id FROM mm_docs WHERE random() < 2 AND 
 PREPARE p_arr(text[], text, text) AS SELECT id FROM mm_docs WHERE tags && $1 AND lower(label) LIKE $2 AND body @@> $3;
 PREPARE p_arr_std(text[], text, text) AS SELECT id FROM mm_docs WHERE random() < 2 AND tags && $1 AND lower(label) LIKE $2 AND body @@> $3;
 SELECT hy_dir('EXECUTE p_point(8, ''common'')') AS custom_point, hy_dir('EXECUTE p_range(100, ''mid'')') AS custom_range, hy_dir('EXECUTE p_arr(ARRAY[''t3''], ''name1%'', ''common'')') AS custom_arr;
- custom_point | custom_range | custom_arr 
---------------+--------------+------------
- none         | none         | none
+     custom_point      |     custom_range      |      custom_arr       
+-----------------------+-----------------------+-----------------------
+ Columnar filter first | Columnar filter first | Columnar filter first
 (1 row)
 
 SET plan_cache_mode = force_generic_plan;
@@ -273,15 +273,15 @@ INSERT INTO hy_acl VALUES
 	('acl_notexists','SELECT c.id FROM mm_docs c WHERE c.body @@> ''mid'' AND c.tenant < 200 AND NOT EXISTS (SELECT 1 FROM mm_acl tl WHERE tl.tenant_id = 1 AND tl.item_id = c.id)'),
 	('acl_two',		'SELECT c.id FROM mm_docs c WHERE c.body @@> ''common'' AND EXISTS (SELECT 1 FROM mm_acl a WHERE a.tenant_id = 4 AND a.item_id = c.id) AND EXISTS (SELECT 1 FROM mm_acl b WHERE b.tenant_id = 2 AND b.item_id = c.id)');
 SELECT name, hy_dir(q) AS direction, (hy_same(q)).* FROM hy_acl ORDER BY name;
-     name      | direction | rows | diff 
----------------+-----------+------+------
- acl_arr       | none      |    5 |    0
- acl_empty     | none      |    0 |    0
- acl_large     | none      | 2000 |    0
- acl_mid       | none      |  151 |    0
- acl_notexists | none      |  399 |    0
- acl_small     | none      |   12 |    0
- acl_two       | none      |   51 |    0
+     name      |       direction       | rows | diff 
+---------------+-----------------------+------+------
+ acl_arr       | Columnar filter first |    5 |    0
+ acl_empty     | Columnar filter first |    0 |    0
+ acl_large     | none                  | 2000 |    0
+ acl_mid       | Columnar filter first |  151 |    0
+ acl_notexists | none                  |  399 |    0
+ acl_small     | Columnar filter first |   12 |    0
+ acl_two       | Columnar filter first |   51 |    0
 (7 rows)
 
 SELECT hy_run(q) AS acl_small_bound FROM hy_acl WHERE name = 'acl_small';
@@ -337,9 +337,9 @@ PREPARE p_acl(int, text) AS SELECT c.id, round(sift.score(c.ctid)::numeric, 5) A
 PREPARE p_acl_std(int, text) AS SELECT c.id, round(sift.score(c.ctid)::numeric, 5) AS s FROM mm_docs c WHERE random() < 2 AND c.body @@> $2 AND c.tags && ARRAY['t3', 't4'] AND lower(c.label) LIKE 'name1%'
 	AND EXISTS (SELECT 1 FROM mm_acl tl WHERE tl.tenant_id = $1 AND tl.deleted_at IS NULL AND tl.item_id = c.id) ORDER BY sift.score(c.ctid) DESC, c.id LIMIT 25;
 SELECT hy_dir('EXECUTE p_acl(4, ''common'')') AS custom_direction;
- custom_direction 
-------------------
- none
+   custom_direction    
+-----------------------
+ Columnar filter first
 (1 row)
 
 SELECT a.args, (hy_cmp(format('EXECUTE p_acl%s', a.args), format('EXECUTE p_acl_std%s', a.args))).*
@@ -408,9 +408,9 @@ SELECT name, (hy_same(q)).* FROM hy_q WHERE name IN ('const_point', 'arr_overlap
 -- a read-only transaction, a cursor, and a rescan of it
 BEGIN READ ONLY;
 SELECT hy_dir('SELECT id FROM mm_docs WHERE tenant = 8 AND body @@> ''common''') AS read_only_direction;
- read_only_direction 
----------------------
- none
+  read_only_direction  
+-----------------------
+ Columnar filter first
 (1 row)
 
 DECLARE hy_cur SCROLL CURSOR FOR SELECT id FROM mm_docs WHERE tenant = 8 AND tags && ARRAY['t3', 't4'] AND body @@> 'common' ORDER BY id;
@@ -497,9 +497,9 @@ ANALYZE mm_part;
 RESET client_min_messages;
 SELECT hy_dir('SELECT id FROM mm_part WHERE live AND tenant = 8 AND body @@> ''common''') AS implied,
 	hy_dir('SELECT id FROM mm_part WHERE tenant = 8 AND body @@> ''common''') AS not_implied;
- implied | not_implied 
----------+-------------
- none    | none
+        implied        | not_implied 
+-----------------------+-------------
+ Columnar filter first | none
 (1 row)
 
 SELECT (hy_cmp('SELECT id FROM mm_part WHERE live AND tenant = 8 AND body @@> ''common''', 'SELECT id FROM mm_part WHERE random() < 2 AND live AND tenant = 8 AND body @@> ''common''')).*;

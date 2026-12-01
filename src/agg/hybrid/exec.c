@@ -311,7 +311,6 @@ start_or(HybridState *st)
 static void
 start_directed(HybridState *st)
 {
-	EState	   *estate = st->css.ss.ps.state;
 	MemoryContext old = MemoryContextSwitchTo(st->cxt);
 	bool		a;
 
@@ -333,22 +332,25 @@ start_directed(HybridState *st)
 	st->store.exact_quals = st->exact_quals;
 	if (!a && !st->point && !st->ranked && !st->scored)
 		sift_hybrid_unscored_plan(st);
-	sift_vis_begin(&st->vis, st->heap, estate->es_snapshot, st->text_index, sift_plan_dir_version(st->plan));
-	st->vis_open = true;
 	st->run = sift_hybrid_begin(st->cxt, st->dir, &st->store, (Size) work_mem * 1024 / 2, a ? sift_hybrid_heap_check : sift_hybrid_visible_only, st);
 	if (a)
 	{
-		st->bridge = sift_hybrid_a_bridge(st->run, false, sift_plan_recheck_needed(st->plan));
+		st->bridge = sift_hybrid_a_bridge(st->run, false, false);
 		if (!st->run->stats.empty)
 		{
-			sift_plan_set_tidbridge(st->plan, st->bridge);
-			st->rank = sift_rank_begin(st->plan, st->k, sift_hybrid_verify_a, st);
-			if (st->ties)
-				sift_rank_ties(st->rank);
+			sift_hybrid_bind_candidates(st, st->bridge, st->ranked || st->scored);
+			sift_hybrid_open_visibility(st);
+			if (st->ranked || st->scored)
+			{
+				st->rank = sift_rank_begin(st->plan, st->k, sift_hybrid_verify_a, st);
+				if (st->ties)
+					sift_rank_ties(st->rank);
+			}
 		}
 	}
 	else
 	{
+		sift_hybrid_open_visibility(st);
 		sift_hybrid_set_limit(st->run, st->ranked ? st->k : 0);
 		sift_hybrid_set_batch_check(st->run, sift_hybrid_visible_batch);
 		if (st->point || st->ranked || st->scored || sift_plan_recheck_needed(st->plan))
@@ -405,6 +407,26 @@ next_a(HybridState *st, TupleTableSlot *slot)
 	SIFT_INVARIANT(visible, "sift: a hit of the hybrid scan is no longer visible");
 	store_row(st, slot, NULL, &tid, score);
 	return slot;
+}
+
+static TupleTableSlot *
+next_a_unscored(HybridState *st, TupleTableSlot *slot)
+{
+	SiftKey		key;
+	float4		score;
+
+	while (sift_hybrid_next_candidate(st, &key, &score))
+	{
+		ItemPointerData tid = sift_hybrid_tid_of(key);
+
+		if (sift_hybrid_verify_a(st, &tid, false, NULL) &&
+			(st->fetched || sift_vis_fetch(&st->vis, &tid, st->heapslot)))
+		{
+			store_row(st, slot, NULL, &tid, 0);
+			return slot;
+		}
+	}
+	return NULL;
 }
 
 static TupleTableSlot *
@@ -492,6 +514,8 @@ hybrid_next(ScanState *ss)
 		return NULL;
 	if (st->dir == SIFT_HYB_OR)
 		return next_or(st, slot);
+	if (st->dir == SIFT_HYB_COL_TO_BM25 && st->matches.it)
+		return next_a_unscored(st, slot);
 	return st->dir == SIFT_HYB_COL_TO_BM25 || st->point ? next_a(st, slot) : next_b(st, slot);
 }
 

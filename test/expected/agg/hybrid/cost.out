@@ -40,14 +40,14 @@ CREATE FUNCTION ct_sql(tenant int, term text, std boolean) RETURNS text LANGUAGE
 $$ SELECT format('SELECT region, count(*), sum(amount), avg(amount), max(amount) FROM ct_docs c WHERE %s EXISTS (SELECT 1 FROM ct_acl a WHERE a.tenant_id = %s AND a.item_id = c.id) AND body @@> %L GROUP BY region',
 	CASE WHEN std THEN 'random() < 2 AND' ELSE '' END, tenant, term) $$;
 SELECT name, ct_node(ct_sql(tenant, term, false)) AS custom_plan, (ct_cmp(ct_sql(tenant, term, false), ct_sql(tenant, term, true))).* FROM ct_q ORDER BY name;
-     name     | custom_plan | rows | diff 
---------------+-------------+------+------
- large_common | standard    |    1 |    0
- large_rare   | standard    |    1 |    0
- mid_common   | standard    |    3 |    0
- mid_rare     | standard    |    3 |    0
- small_common | standard    |    3 |    0
- small_rare   | standard    |    1 |    0
+     name     |   custom_plan    | rows | diff 
+--------------+------------------+------+------
+ large_common | standard         |    1 |    0
+ large_rare   | standard         |    1 |    0
+ mid_common   | Sift Hybrid Scan |    3 |    0
+ mid_rare     | standard         |    3 |    0
+ small_common | standard         |    3 |    0
+ small_rare   | standard         |    1 |    0
 (6 rows)
 
 SET enable_nestloop = off;
@@ -58,7 +58,7 @@ SELECT name, ct_node(ct_sql(tenant, term, false)) AS without_nested_loop FROM ct
  large_rare   | standard
  mid_common   | Sift Hybrid Aggregate
  mid_rare     | standard
- small_common | Sift Hybrid Aggregate
+ small_common | Sift Hybrid Scan
  small_rare   | standard
 (6 rows)
 
@@ -71,7 +71,7 @@ SELECT name, ct_node(ct_sql(tenant, term, false)) AS without_index_scan FROM ct_
  large_rare   | standard
  mid_common   | Sift Hybrid Aggregate
  mid_rare     | standard
- small_common | Sift Hybrid Aggregate
+ small_common | Sift Hybrid Scan
  small_rare   | standard
 (6 rows)
 

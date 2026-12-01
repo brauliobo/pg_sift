@@ -77,6 +77,8 @@ typedef struct SiftPlan SiftPlan;
  * sift.max_expansions a leaf is wide (one term, see bm25/prefix.h).
  */
 extern SiftPlan *sift_plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags);
+/* Bind with candidate TIDs in place before accumulating write buffer matches. */
+extern SiftPlan *sift_plan_bind_bridge(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, const SiftTidBridge *bridge);
 
 /*
  * A ranked plan reads a wide leaf as the few terms with the largest bounds until a search finds that the others could change a result
@@ -102,8 +104,8 @@ extern void sift_plan_set_filter(SiftPlan *plan, const SiftFilter *filter);
 
 /*
  * The same for the TIDs a structured scan kept (core/tidbridge.h), a finalized bridge that must outlive the ranker. Only its superblocks are units; a segment
- * superblock whose docmap pages the bridge has none of is not read, and the offsets of a block are cut to the bridge's before the documents are scored. A lossy page
- * of the bridge keeps every offset of the page: the caller's own verification stays the judge of a tuple.
+ * superblock whose docmap pages the bridge has none of is not read, and the offsets of a block are cut to the bridge's before the documents are scored. The match
+ * iterator also restricts matches to the bridge. A lossy page keeps every offset of the page: the caller's own verification stays the judge of a tuple.
  */
 extern void sift_plan_set_tidbridge(SiftPlan *plan, const SiftTidBridge *bridge);
 /* Reads the term blobs of the plan's leaves in all its segments as one batch of reads, before the searches open them */

@@ -235,6 +235,7 @@ struct SiftMatchIter
 	const sift_grp **grp;		/* scratch: current group per segment */
 	int64		mpos;			/* next write buffer match */
 	uint32		next_sb;
+	uint32		bridge_pos;	/* the bridge superblock being visited */
 	int64		flt_pos;		/* the filter's superblock at or after next_sb */
 	uint32		sb_end;			/* the visited range ends before this superblock */
 	SiftNextRangeFn next_range;	/* parallel: where the next range comes from */

@@ -359,6 +359,9 @@ bind_wbuf(SiftPlan *p)
 
 		while (sift_wbuf_next(r, &doc))
 		{
+			SiftKey		key = sift_key_from_tid(&doc.tid);
+			bool		candidate;
+
 			if ((++seen & 1023) == 0)
 				CHECK_FOR_INTERRUPTS();
 			if (doc.deleted)
@@ -373,15 +376,18 @@ bind_wbuf(SiftPlan *p)
 				for (int f = 0; f < doc.nfields; f++)
 					p->wbuf_fsum[f] += doc.field_dl[f];
 			}
-			doc_hits(p, &tab, &doc, &h);
-			if (!doc_matches(p, p->root, h.hit))
+			candidate = p->bridge == NULL || sift_tidbridge_probe_tid(p->bridge, key, NULL) != SIFT_TIDPROBE_NO;
+
+			if (candidate || p->scoring)
+				doc_hits(p, &tab, &doc, &h);
+			if (!candidate || !doc_matches(p, p->root, h.hit))
 				continue;
 			if (p->nmhit == cap)
 			{
 				cap = Max(64, 2 * cap);
 				SIFT_REGROW_HUGE_IN(p->mcxt, p->mhit, cap * sizeof(WbufHit));
 			}
-			p->mhit[p->nmhit++] = (WbufHit) {sift_key_from_tid(&doc.tid), 0, p->scoring ? wbuf_tfs(p->mcxt, &doc, &h) : NULL};
+			p->mhit[p->nmhit++] = (WbufHit) {key, 0, p->scoring ? wbuf_tfs(p->mcxt, &doc, &h) : NULL};
 		}
 		if (!p->no_reads)
 			sift_wbuf_note_walked(r);

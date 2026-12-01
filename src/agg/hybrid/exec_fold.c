@@ -50,7 +50,6 @@ typedef struct HybridAggState
 	bool		point_rows;			/* B with a few hits: the rows were read from the heap */
 	ColView    *point_views;		/* by leaf: the columns of the batch of heap rows */
 	bool		recheck_all;		/* a qual is the heap's: every row of the store is decided by it */
-	SiftHybridRun *a_run;
 	SiftHybridStats a_stats;
 	SiftMatchIter *it;				/* B: the unscored hits of a text query the index decides alone */
 	SiftPageMatch pm;
@@ -104,18 +103,6 @@ iter_hit(void *arg, SiftKey *key, float4 *score)
 	*key = sift_f2_tid(&tid);
 	*score = 0;
 	return true;
-}
-
-/* A: the text scan restricted to the bridge of the candidates */
-static SiftHybridHitFn
-candidate_hits(void *arg, const SiftTidBridge *cand, void **hits_arg)
-{
-	HybridState *h = &((HybridAggState *) arg)->h;
-
-	sift_plan_set_tidbridge(h->plan, cand);
-	h->rank = sift_rank_begin(h->plan, 0, sift_hybrid_verify_b, h);
-	*hits_arg = h;
-	return sift_hybrid_next_hit;
 }
 
 /* The fold vets the rows of a chunk (the visibility map, or the heap's version): the run need not vet them as well */
@@ -291,22 +278,37 @@ fold_point(HybridAggState *st, const SiftAggFoldCol *cols, int ncols, PointCol *
 	int			n = 0;
 
 	point_views(st, cols, ncols, pc);
-	if (h->rank == NULL)
+	if (h->rank == NULL && h->matches.it == NULL)
 		h->rank = sift_rank_begin(h->plan, 0, sift_hybrid_verify_point, h);
-	while (sift_rank_next(h->rank, &hit, &score))
+	for (;;)
 	{
 		CHECK_FOR_INTERRUPTS();
-		tid = hit;
-		if (!sift_vis_fetch(&h->vis, &tid, h->heapslot))
-			continue;
-		point_row(st, pc, ncols, n);
-		scores[n] = score;
-		keys[n++] = sift_f2_tid(&hit);
+		if (h->matches.it)
+		{
+			SiftKey		key;
+
+			if (!sift_hybrid_next_candidate(h, &key, &score))
+				break;
+			hit = sift_hybrid_tid_of(key);
+			if (!sift_hybrid_heap_check(h, key, true))
+				continue;
+		}
+		else
+		{
+			if (!sift_rank_next(h->rank, &hit, &score))
+				break;
+			tid = hit;
+			if (!sift_vis_fetch(&h->vis, &tid, h->heapslot))
+				continue;
+		}
 		if (n == POINT_BATCH)
 		{
 			point_flush(st, keys, scores, n);
 			n = 0;
 		}
+		point_row(st, pc, ncols, n);
+		scores[n] = score;
+		keys[n++] = sift_f2_tid(&hit);
 	}
 	if (n > 0)
 		point_flush(st, keys, scores, n);
@@ -318,21 +320,28 @@ static void
 fold_a(HybridAggState *st, PointCol *pc, const SiftAggFoldCol *cols, int ncols, Size budget)
 {
 	HybridState *h = &st->h;
-	const SiftTidBridge *cand;
+	SiftHybridRun *a_run = sift_hybrid_begin(h->cxt, SIFT_HYB_COL_TO_BM25, &h->store, budget, sift_hybrid_heap_check, h);
+	const SiftTidBridge *cand = sift_hybrid_a_bridge(a_run, false, false);
 
-	st->a_run = sift_hybrid_begin(h->cxt, SIFT_HYB_COL_TO_BM25, &h->store, budget, sift_hybrid_heap_check, h);
-	cand = sift_hybrid_a_bridge(st->a_run, false, false);
-	if (!st->a_run->stats.empty && pc != NULL && st->a_run->stats.point)
+	if (!a_run->stats.empty)
 	{
-		sift_plan_set_tidbridge(h->plan, cand);
-		h->rank = sift_rank_begin(h->plan, 0, sift_hybrid_verify_point, h);
-		fold_point(st, cols, ncols, pc);
+		bool		point = pc != NULL && a_run->stats.point;
+
+		sift_hybrid_bind_candidates(h, cand, st->reads_score);
+		sift_hybrid_open_visibility(h);
+		if (point)
+			fold_point(st, cols, ncols, pc);
+		else if (st->reads_score)
+		{
+			h->rank = sift_rank_begin(h->plan, 0, sift_hybrid_verify_b, h);
+			sift_hybrid_agg_b(h->run, sift_hybrid_next_hit, h, true, fold_sink, st);
+		}
+		else
+			sift_hybrid_agg_b(h->run, sift_hybrid_next_candidate, h, false, fold_sink, st);
 	}
-	else if (!st->a_run->stats.empty)
-		sift_hybrid_agg_a_from(h->run, cand, candidate_hits, st, fold_sink, st);
-	st->a_stats = st->a_run->stats;
-	sift_hybrid_end(st->a_run);
-	st->a_run = NULL;
+	st->a_stats = a_run->stats;
+	sift_hybrid_finish(h);
+	sift_hybrid_end(a_run);
 }
 
 /* OR: the store's rows are folded, and those it is sure of are remembered */
@@ -425,7 +434,6 @@ static void
 fold_rows(HybridAggState *st, const SiftAggFoldCol *cols, int ncols)
 {
 	HybridState *h = &st->h;
-	EState	   *estate = h->css.ss.ps.state;
 	const Size	budget = (Size) work_mem * 1024 / 2;
 	PointCol   *pc;
 
@@ -434,12 +442,7 @@ fold_rows(HybridAggState *st, const SiftAggFoldCol *cols, int ncols)
 		fold_or(st, cols, ncols);
 		return;
 	}
-	if (st->reads_score)
-	{
-		h->dir = SIFT_HYB_BM25_TO_COL;
-		h->resolved = h->adaptive;
-	}
-	else if (h->adaptive)
+	if (h->adaptive)
 	{
 		h->dir = sift_hybrid_pick_direction(h, true);
 		h->resolved = true;
@@ -448,13 +451,15 @@ fold_rows(HybridAggState *st, const SiftAggFoldCol *cols, int ncols)
 		h->dir = SIFT_HYB_BM25_TO_COL;
 	st->recheck_all = !sift_hybrid_rows_exact(h);
 	h->store.exact_quals = h->exact_quals;
-	sift_vis_begin(&h->vis, h->heap, estate->es_snapshot, h->text_index, sift_plan_dir_version(h->plan));
-	h->vis_open = true;
 	h->run = sift_hybrid_begin(h->cxt, SIFT_HYB_BM25_TO_COL, &h->store, budget, vetted_later, h);
 	pc = point_cols(st, cols, ncols);
 	if (h->dir == SIFT_HYB_COL_TO_BM25)
+	{
 		fold_a(st, pc, cols, ncols, budget);
-	else if (pc != NULL && sift_plan_docs(h->plan) <= SIFT_TIDB_POINT_MAX)
+		return;
+	}
+	sift_hybrid_open_visibility(h);
+	if (pc != NULL && sift_plan_docs(h->plan) <= SIFT_TIDB_POINT_MAX)
 		fold_point(st, cols, ncols, pc);
 	else
 		fold_b(st);
@@ -476,6 +481,7 @@ agg_run(HybridAggState *st)
 	st->group = sift_agg_group_new(st->spec, st->gcx, st->group_desc);
 	st->fold = st->h.ops->hybrid->fold_begin(st->spec, st->group, h->heap, h->store_index, estate->es_snapshot, &st->fstats, agg_recheck, st);
 	st->reads_score = sift_agg_spec_reads_score(st->spec);
+	h->scored = st->reads_score;
 	cols = st->h.ops->hybrid->fold_cols(st->fold, &ncols);
 	h->leaves = palloc(Max(ncols, 1) * sizeof(int));
 	for (int c = 0; c < ncols; c++)
