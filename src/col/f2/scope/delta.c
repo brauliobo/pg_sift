@@ -69,10 +69,10 @@ sift_f2_scope_key_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q,
 
 /* The rows of the key in [lo, hi), read from the rows of the key */
 static bool
-slice_cube(SiftF2Scope *sc, int64 key, int64 lo, int64 hi, SiftScopeCubeAcc *out)
+slice_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q, int64 lo, int64 hi, SiftScopeCubeAcc *out)
 {
 	sift_scube_init(out, ((const SiftF2ScopeParts *) sc->entity.arg)->sc->shape);
-	(void) sift_scope_overlay_slice(&sc->meta, sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0}), key, &sc->entity, sc->changed, sc->nchanged, (SiftScopeSpan) {.lo = lo,.hi = hi}, out);
+	(void) sift_scope_overlay_slice(&sc->meta, sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0}), key, q, &sc->entity, sc->changed, sc->nchanged, (SiftScopeSpan) {.lo = lo,.hi = hi}, out);
 	if (out->row_count > 0)
 		return true;
 	sift_scube_free(out);
@@ -95,7 +95,7 @@ month_less_rest(SiftF2Scope *sc, int64 key, SiftScopeQueryNeeds q, int64 lo, int
 	{
 		SiftScopeCubeAcc c;
 
-		if (rest[i][0] >= rest[i][1] || !slice_cube(sc, key, rest[i][0], rest[i][1], &c))
+		if (rest[i][0] >= rest[i][1] || !slice_cube(sc, key, &q, rest[i][0], rest[i][1], &c))
 			continue;
 		*served = sift_scope_cube_take_out(out, &c, &q);
 		sift_scube_free(&c);
@@ -123,7 +123,7 @@ sift_f2_scope_window_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds 
 
 	if (rest * SIFT_SCOPE_REST_RATIO <= hi - lo)
 		has = month_less_rest(sc, key, *q, lo, hi, out, &served);
-	return served ? has : slice_cube(sc, key, lo, hi, out);
+	return served ? has : slice_cube(sc, key, q, lo, hi, out);
 }
 
 bool

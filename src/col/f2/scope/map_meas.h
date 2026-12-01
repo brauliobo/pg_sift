@@ -8,8 +8,8 @@ extern bool sift_f2s_map_reads(const SiftF2Store *store, const SiftF2ScopeCfg *c
 extern bool sift_f2s_maps_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta);
 extern bool sift_f2s_maps_match(const SiftF2ScopeCfg *cfg, const List *maps);
 extern void sift_f2s_maps_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps);
-extern void sift_f2s_maps_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, bool *want);
-extern void sift_f2s_maps_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, SiftScopeRows *r);
+extern void sift_f2s_maps_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 map_mask, bool *want);
+extern void sift_f2s_maps_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, uint32 map_mask, SiftScopeRows *r);
 extern bool sift_f2s_map_part_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasure *m);
 extern bool sift_f2s_maps_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb);
 extern void sift_f2s_map_slab(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int row, int m, int64 *value, uint8 *isnull);

@@ -30,15 +30,18 @@ typedef enum RowMode
  * the rows it leaves out belong to no cube, whatever the mode. This is also how a ref of SIFT_SCOPE_INLINE_SCAN is read: its rows are its key's.
  */
 static void
-rows_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranRef *ref, int32 month, const SiftScopeEntity *e, RowMode mode, SiftScopeShape shape, SiftScopeCubeAcc *out)
+rows_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranRef *ref, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, RowMode mode, SiftScopeShape shape, SiftScopeCubeAcc *out)
 {
 	SiftScopeRows rows;
 	const uint8 *dead = NULL;
 	const SiftScopeDictMap *map = NULL;
+	const int32 month = q->month;
 	bool		impure = ref->slice_id != SIFT_SCOPE_PURE_GRANULE;
 
 	memset(&rows, 0, sizeof(rows));
 	rows.want_filter = (m->hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
+	rows.has_need = q->has_need;
+	rows.need = q->need;
 	if (mode == ROWS_DEAD)
 		e->dead_rows(e->arg, ref->global_granule_idx, &rows, &map);
 	else
@@ -70,15 +73,18 @@ sub_ok(uint32 mask, const SiftScopeQueryNeeds *q)
 bool
 sift_scope_cube_take_out(SiftScopeCubeAcc *acc, const SiftScopeCubeAcc *sub, const SiftScopeQueryNeeds *q)
 {
-	return sub_ok(sift_scube_sub(acc, sub), q);
+	const uint32 meas_mask = q->has_need ? (q->need.meas_mask | q->need.map_mask) : UINT32_MAX;
+
+	return sub_ok(sift_scube_sub_masked(acc, sub, meas_mask), q);
 }
 
 /* The contribution of one granule to the key's cube as the object holds it: its pre-aggregate cube, or the key's slice of it, else its rows */
 static void
-granule_gross(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranRef *ref, int32 month, const SiftScopeEntity *e, SiftScopeShape shape, SiftScopeCubeAcc *out)
+granule_gross(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranRef *ref, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeShape shape, SiftScopeCubeAcc *out)
 {
 	SiftScopeCubeAcc c;
 	const SiftScopeDictMap *map = NULL;
+	const int32 month = q->month;
 
 	if (ref->slice_id == SIFT_SCOPE_PURE_GRANULE)
 	{
@@ -92,7 +98,7 @@ granule_gross(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeG
 	else if (month == SIFT_SCOPE_NO_MONTH && SIFT_SCOPE_REF_SLICED(ref->slice_id) && sift_scope_slice_cube(m, ref->slice_id, &c))
 		*out = c;
 	else
-		rows_cube(m, r, ref, month, e, ROWS_ALL, shape, out);
+		rows_cube(m, r, ref, q, e, ROWS_ALL, shape, out);
 }
 
 /* Branch B: the granule alone is replaced in acc, its cube taken out and its live rows put in; false when what is left cannot serve the query */
@@ -103,8 +109,8 @@ replace_granule(SiftScopeCubeAcc *acc, const SiftScopeMeta *m, const SiftScopeL2
 				live;
 	bool		ok;
 
-	granule_gross(m, r, ref, q->month, e, acc->shape, &gross);
-	rows_cube(m, r, ref, q->month, e, ROWS_LIVE, acc->shape, &live);
+	granule_gross(m, r, ref, q, e, acc->shape, &gross);
+	rows_cube(m, r, ref, q, e, ROWS_LIVE, acc->shape, &live);
 	ok = sift_scope_cube_take_out(acc, &gross, q);
 	sift_scube_merge(acc, &live, NULL);
 	sift_scube_free(&gross);
@@ -128,7 +134,7 @@ apply_dead(SiftScopeCubeAcc *acc, const SiftScopeMeta *m, const SiftScopeL2Root 
 
 	if (heavy_granule(ndead, nrows))
 		return replace_granule(acc, m, r, ref, q, e, st);
-	rows_cube(m, r, ref, q->month, e, ROWS_DEAD, acc->shape, &dead);
+	rows_cube(m, r, ref, q, e, ROWS_DEAD, acc->shape, &dead);
 	ok = dead.row_count == 0 || sift_scope_cube_take_out(acc, &dead, q);
 	sift_scube_free(&dead);
 	st->subtracted++;
@@ -137,10 +143,11 @@ apply_dead(SiftScopeCubeAcc *acc, const SiftScopeMeta *m, const SiftScopeL2Root 
 
 /* The contribution of one granule to the key's cube, from the object when nothing is dead and it can be read there, else from the live rows */
 static void
-granule_contribution(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranRef *ref, uint32 ndead, int32 month, const SiftScopeEntity *e, SiftScopeShape shape, SiftScopeCubeAcc *acc, SiftScopeDeltaStats *st)
+granule_contribution(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranRef *ref, uint32 ndead, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeShape shape, SiftScopeCubeAcc *acc, SiftScopeDeltaStats *st)
 {
 	SiftScopeCubeAcc c;
 	const SiftScopeDictMap *map = NULL;
+	const int32 month = q->month;
 	bool		pure = ref->slice_id == SIFT_SCOPE_PURE_GRANULE;
 
 	if (ndead == 0 && pure && e->granule_cube(e->arg, ref->global_granule_idx, month, &c, &map))
@@ -155,7 +162,7 @@ granule_contribution(const SiftScopeMeta *m, const SiftScopeL2Root *r, const Sif
 		sift_scube_free(&c);
 		return;
 	}
-	rows_cube(m, r, ref, month, e, ROWS_LIVE, shape, &c);
+	rows_cube(m, r, ref, q, e, ROWS_LIVE, shape, &c);
 	st->granule_scans++;
 	sift_scube_merge(acc, &c, NULL);
 	sift_scube_free(&c);
@@ -163,7 +170,7 @@ granule_contribution(const SiftScopeMeta *m, const SiftScopeL2Root *r, const Sif
 
 /* The level-1 node of a key with its dead rows out: from its cube when few, else rebuilt from its granules. false: the node has no row in the month */
 static bool
-node_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Node *nd, const SiftScopeGranRef *refs, const uint32 *dc, const uint32 *nr, uint64 ndead, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeCubeAcc *out, SiftScopeDeltaStats *st)
+node_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Node *nd, const SiftScopeGranRef *refs, const uint8 *want, const uint32 *dc, const uint32 *nr, uint64 ndead, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeCubeAcc *out, SiftScopeDeltaStats *st)
 {
 	bool		ok = ndead <= SIFT_SCOPE_DELTA_NODE_MAX;
 
@@ -178,7 +185,8 @@ node_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Nod
 
 		sift_scube_init(&rebuilt, out->shape);
 		for (uint32 i = 0; i < nd->nrefs; i++)
-			granule_contribution(m, r, &refs[i], dc[i], q->month, e, out->shape, &rebuilt, st);
+			if (want == NULL || want[i])
+				granule_contribution(m, r, &refs[i], dc[i], q, e, out->shape, &rebuilt, st);
 		sift_scube_free(out);
 		*out = rebuilt;
 	}
@@ -190,7 +198,7 @@ node_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Nod
 
 /* The sum of the key's level-1 nodes, each with its dead rows out: the nodes that have none are read as they are */
 static void
-sum_nodes(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranRef *refs, const uint32 *dc, const uint32 *nr, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeCubeAcc *sum, SiftScopeDeltaStats *st)
+sum_nodes(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranRef *refs, const uint8 *want, const uint32 *dc, const uint32 *nr, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeCubeAcc *sum, SiftScopeDeltaStats *st)
 {
 	uint32		at = 0;
 
@@ -202,7 +210,7 @@ sum_nodes(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranR
 
 		for (uint32 i = 0; i < nd->nrefs; i++)
 			nd_dead += dc[at + i];
-		if (nd_dead == 0 ? sift_scope_node_cube(m, nd, q->month, &nc) : node_live(m, r, nd, refs + at, dc + at, nr + at, nd_dead, q, e, &nc, st))
+		if (nd_dead == 0 ? sift_scope_node_cube(m, nd, q->month, &nc) : node_live(m, r, nd, refs + at, want != NULL ? want + at : NULL, dc + at, nr + at, nd_dead, q, e, &nc, st))
 		{
 			sift_scube_merge(sum, &nc, NULL);
 			sift_scube_free(&nc);
@@ -270,12 +278,24 @@ object_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftSco
 	dc = palloc0(sizeof(uint32) * Max(nrefs, 1));
 	nr = palloc0(sizeof(uint32) * Max(nrefs, 1));
 	sift_scope_key_refs(m, r, refs);
+	uint32	   *ords = NULL;
+	uint8	   *want = NULL;
+	uint32		nwant = nrefs;
 	uint64		prev = 0;
 	bool		dirty = false;
 
-	st->clean = true;
-	for (uint32 i = 0; i < nrefs; i++)
+	if (q->month != SIFT_SCOPE_NO_MONTH && nrefs > 0 && sift_scope_monthmap_nmonths(m, r) > 0)
 	{
+		ords = palloc(sizeof(uint32) * nrefs);
+		nwant = sift_scope_monthmap_granules(m, r, q->month, ords, nrefs);
+		want = palloc0(nrefs);
+		for (uint32 w = 0; w < nwant; w++)
+			want[ords[w]] = 1;
+	}
+	st->clean = true;
+	for (uint32 w = 0; w < nwant; w++)
+	{
+		const uint32 i = ords != NULL ? ords[w] : w;
 		uint64		gen;
 		uint32		id;
 
@@ -292,9 +312,13 @@ object_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftSco
 	}
 	st->dead_total = total;
 	if (total > 0 && total <= SIFT_SCOPE_DELTA_ROOT_MAX)
-		for (uint32 i = 0; ok && i < nrefs; i++)
+		for (uint32 w = 0; ok && w < nwant; w++)
+		{
+			const uint32 i = ords != NULL ? ords[w] : w;
+
 			if (dc[i] > 0)
 				ok = apply_dead(out, m, r, &refs[i], dc[i], nr[i], q, e, st);
+		}
 	if (total > SIFT_SCOPE_DELTA_ROOT_MAX || !ok)
 	{
 		SiftScopeCubeAcc sum;
@@ -303,9 +327,13 @@ object_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftSco
 		sift_scube_free(out);
 		memset(st, 0, sizeof(*st));
 		st->dead_total = total;
-		sum_nodes(m, r, refs, dc, nr, q, e, &sum, st);
+		sum_nodes(m, r, refs, want, dc, nr, q, e, &sum, st);
 		*out = sum;
 	}
+	if (ords != NULL)
+		pfree(ords);
+	if (want != NULL)
+		pfree(want);
 	pfree(refs);
 	pfree(dc);
 	pfree(nr);

@@ -32,11 +32,7 @@ floor_div(int64 a, int64 b)
 static void
 civil_from_days(int64 z, int64 *y, int *m)
 {
-	int64		era,
-				yoe,
-				doy,
-				mp,
-				doe;
+	int64		era, yoe, doy, mp, doe;
 
 	z += 719468;
 	era = floor_div(z, 146097);
@@ -51,10 +47,7 @@ civil_from_days(int64 z, int64 *y, int *m)
 static int64
 days_from_civil(int64 y, int m)
 {
-	int64		era,
-				yoe,
-				doy,
-				doe;
+	int64		era, yoe, doy, doe;
 
 	y -= m <= 2;
 	era = floor_div(y, 400);
@@ -86,12 +79,7 @@ sift_scope_month_start(int32 month_id)
 int64
 sift_scope_month_end(int32 month_id)
 {
-	int64		next;
-
-	if (month_id >= sift_scope_month_of(PG_INT64_MAX))
-		return PG_INT64_MAX;
-	next = sift_scope_month_start(month_id + 1);
-	return next;
+	return month_id >= sift_scope_month_of(PG_INT64_MAX) ? PG_INT64_MAX : sift_scope_month_start(month_id + 1);
 }
 
 /*
@@ -438,6 +426,12 @@ sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, cons
 	{
 		SiftScopeLeafAgg *l = &a->leaf[m];
 
+		if (r->meas[m] == NULL)
+		{
+			valid[m] = false;
+			l->zflags |= SIFT_SLA_SKIP;
+			continue;
+		}
 		valid[m] = r->meas_null[m] == NULL || !r->meas_null[m][row];
 		if (!valid[m])
 		{
@@ -479,14 +473,11 @@ sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, cons
 		SiftScopeDim *d = dim_at(a, i);
 		int64		key[SIFT_SCOPE_RDIMS_CAP];
 		char	   *rec;
+		uint32		j;
 
-		for (uint32 j = 0; j < d->nk; j++)
-		{
-			uint32		cd = comp_dim(a, i, j);
-
-			key[j] = mapped_key(map, cd, r->dim[cd][row]);
-		}
-		if ((rec = sift_sdim_group_for(&a->shape, d, key)) != NULL)
+		for (j = 0; j < d->nk && r->dim[comp_dim(a, i, j)] != NULL; j++)
+			key[j] = mapped_key(map, comp_dim(a, i, j), r->dim[comp_dim(a, i, j)][row]);
+		if (j == d->nk && (rec = sift_sdim_group_for(&a->shape, d, key)) != NULL)
 			group_note(a, rec, d->nk, r, row, valid);
 	}
 	for (uint32 d = 0; d < s.ndsets; d++)
@@ -547,8 +538,15 @@ sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftS
 	{
 		SiftScopeLeafAgg *l = &dst->leaf[m];
 		const SiftScopeLeafAgg *o = &src->leaf[m];
-		bool		dst_has = dst->row_count > l->nnull,
-					src_has = src->row_count > o->nnull;
+		bool		dst_has, src_has;
+
+		if (o->zflags & SIFT_SLA_SKIP)
+		{
+			l->zflags |= SIFT_SLA_SKIP;
+			continue;
+		}
+		dst_has = dst->row_count > l->nnull;
+		src_has = src->row_count > o->nnull;
 
 		if (src_has && (!dst_has || meas_less(dst, m, o->min, l->min)))
 			l->min = o->min;
@@ -640,7 +638,7 @@ group_sub(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 }
 
 uint32
-sift_scube_sub(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
+sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask)
 {
 	SiftScopeShape s = dst->shape;
 	uint32		mask = 0;
@@ -652,7 +650,11 @@ sift_scube_sub(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 		SiftScopeLeafAgg *l = &dst->leaf[m];
 		const SiftScopeLeafAgg *o = &src->leaf[m];
 		double		gross = l->sum_f;
-		bool		has = src->row_count > o->nnull;
+		bool		has;
+
+		if (!(meas_mask >> m & 1) || (o->zflags & SIFT_SLA_SKIP))
+			continue;
+		has = src->row_count > o->nnull;
 
 		if (has && (meas_cmp(dst, m, o->min, l->min) == 0 || meas_cmp(dst, m, o->max, l->max) == 0))
 			mask |= SIFT_SUB_BOUNDS;
@@ -683,6 +685,12 @@ sift_scube_sub(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 		if (src->dset[d] != NULL && src->dset[d]->n > 0)
 			mask |= SIFT_SUB_DSETS;
 	return mask;
+}
+
+uint32
+sift_scube_sub(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
+{
+	return sift_scube_sub_masked(dst, src, UINT32_MAX);
 }
 
 /* ---------------------------------------------------------------------------

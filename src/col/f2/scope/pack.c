@@ -19,7 +19,8 @@
 #define SCOPE_PACK_CHUNKED64	4
 #define SCOPE_CHUNK_PLANES	(UINT32_C(1) << 31)
 #define SCOPE_CHUNK_BYTES	(64U * 1024)
-#define SCOPE_CHUNK_SLOTS	8
+#define SCOPE_CHUNK_SLOTS	64
+#define SCOPE_PIN_SLOTS		16
 #define SCOPE_INDEX_SLOTS	128
 #define SCOPE_PACK_LEVEL	19
 /* the footer of a section of records: their count, a zero, the length of the pool before them (col/f2/cube/object.c) */
@@ -247,6 +248,8 @@ typedef struct ScopeReader
 	uint64		tick;
 	ScopeChunk64 index[SCOPE_INDEX_SLOTS];
 	ScopeChunkSlot slot[SCOPE_CHUNK_SLOTS];
+	ScopeChunkSlot pinned[SCOPE_PIN_SLOTS];
+	int			npinned;
 	char	   *packed;
 } ScopeReader;
 
@@ -433,6 +436,9 @@ chunk_get(ScopeReader *r, uint32 number)
 	uint64		data_start = reader_index_offset(r) + (uint64) r->nchunks * (r->wide ? sizeof(ScopeChunk64) : sizeof(ScopeChunk));
 	bool		transposed;
 
+	for (int i = 0; i < r->npinned; i++)
+		if (r->pinned[i].bytes != NULL && r->pinned[i].number == number)
+			return r->pinned[i].bytes;
 	for (int i = 0; i < SCOPE_CHUNK_SLOTS; i++)
 	{
 		ScopeChunkSlot *at = &r->slot[i];
@@ -544,6 +550,40 @@ open_object(Relation rel, const SiftPart *part, SiftScopeSection *obj)
 	return true;
 }
 
+static void
+pin_chunk(ScopeReader *r, uint32 number)
+{
+	const char *bytes;
+
+	for (int i = 0; i < r->npinned; i++)
+		if (r->pinned[i].number == number)
+			return;
+	if (r->npinned == SCOPE_PIN_SLOTS)
+		return;
+	bytes = chunk_get(r, number);
+	for (int i = 0; i < SCOPE_CHUNK_SLOTS; i++)
+		if (r->slot[i].bytes == bytes)
+		{
+			r->pinned[r->npinned++] = (ScopeChunkSlot) {.number = number,.bytes = r->slot[i].bytes};
+			r->slot[i] = (ScopeChunkSlot) {0};
+			return;
+		}
+}
+
+static void
+pin_range(ScopeReader *r, uint64 off, uint64 len)
+{
+	uint32		first,
+				last;
+
+	if (len == 0 || off >= r->rawlen)
+		return;
+	first = (uint32) (off / SCOPE_CHUNK_BYTES);
+	last = (uint32) (Min(off + len, r->rawlen) - 1) / SCOPE_CHUNK_BYTES;
+	for (uint32 c = first; c <= last && r->npinned < SCOPE_PIN_SLOTS; c++)
+		pin_chunk(r, c);
+}
+
 bool
 sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags)
 {
@@ -553,6 +593,14 @@ sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, ui
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	bool		ok = open_object(rel, part, &obj) && sift_scope_meta_open_range(m, &obj, flags);
 
+	if (ok && obj.read == scope_read)
+	{
+		ScopeReader *r = obj.arg;
+
+		pin_range(r, m->keydir.off, m->keydir.len);
+		pin_range(r, 0, sizeof(m->hdr));
+		pin_range(r, m->partmap.off, m->partmap.len);
+	}
 	MemoryContextSwitchTo(old);
 	if (ok)
 		m->owner = cx;

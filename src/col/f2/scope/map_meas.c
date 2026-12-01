@@ -314,7 +314,7 @@ map_phys(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasure *m, 
 }
 
 void
-sift_f2s_maps_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, bool *want)
+sift_f2s_maps_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 map_mask, bool *want)
 {
 	const SiftScopeMapMeasures *maps = p->sc->map_meas;
 
@@ -322,6 +322,8 @@ sift_f2s_maps_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, bool *want)
 	{
 		int			parent, key, val;
 
+		if (!(map_mask >> maps->entry[i].slot & 1))
+			continue;
 		if (map_phys(p, s, &maps->entry[i], &parent, &key, &val))
 			want[parent] = want[key] = want[val] = true;
 	}
@@ -486,7 +488,7 @@ decode_group(const SiftF2ScopeParts *p, const SiftGranuleView *v, int parent, in
 }
 
 void
-sift_f2s_maps_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, SiftScopeRows *r)
+sift_f2s_maps_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, uint32 map_mask, SiftScopeRows *r)
 {
 	const SiftScopeMapMeasures *maps = p->sc->map_meas;
 	uint32		done = 0;
@@ -497,7 +499,7 @@ sift_f2s_maps_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleV
 		MapProjection proj[SIFT_SCOPE_MEAS_CAP];
 		int			nproj = 0, parent = -1, key = -1;
 
-		if (done >> i & 1)
+		if ((done >> i & 1) || !(map_mask >> maps->entry[i].slot & 1))
 			continue;
 		for (int j = i; j < maps->n; j++)
 		{
@@ -507,7 +509,7 @@ sift_f2s_maps_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleV
 			int			g, k, val;
 			int32		code = -1;
 
-			if (parent_leaf(p, m) != group)
+			if (parent_leaf(p, m) != group || !(map_mask >> m->slot & 1))
 				continue;
 			done |= 1U << j;
 			r->meas[m->slot] = out = palloc0(Max(r->n, 1) * sizeof(*out));
@@ -552,11 +554,17 @@ sift_f2s_maps_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb)
 		if (!sift_rowbuf_is_group(rb, parent))
 			return false;
 		for (int r = 0; r < rb->n; r++)
+		{
+			if (!p->added_span.all && p->sc->time_leaf >= 0 &&
+				(rb->isnull[p->sc->time_leaf][r] ||
+				 !sift_scope_span_has(&p->added_span, rb->i[p->sc->time_leaf][r] * p->sc->time_unit, false)))
+				continue;
 			if (!slab_tag_exact(rb->tag[parent][r]))
 				return false;
-		for (uint32 e = 0; e < rb->estart[parent][rb->n]; e++)
-			if (!slab_tag_exact(rb->tag[m->key_leaf][e]) || !slab_tag_exact(rb->tag[m->val_leaf][e]))
-				return false;
+			for (uint32 e = rb->estart[parent][r]; e < rb->estart[parent][r + 1]; e++)
+				if (!slab_tag_exact(rb->tag[m->key_leaf][e]) || !slab_tag_exact(rb->tag[m->val_leaf][e]))
+					return false;
+		}
 	}
 	return true;
 }

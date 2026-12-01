@@ -95,7 +95,7 @@ gained_rank(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, int64 cut)
 static bool
 time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, bool stored)
 {
-	SiftScopeQueryNeeds q = {.month = SIFT_SCOPE_NO_MONTH};
+	SiftScopeQueryNeeds q = {.month = SIFT_SCOPE_NO_MONTH,.has_need = true,.need = sift_f2_scope_need(sc)};
 	SiftScopeCubeAcc c;
 	int32	   *months;
 	uint32		nm;

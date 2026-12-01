@@ -156,6 +156,16 @@ typedef struct SiftScopeShape
 
 #define SIFT_SLA_FLOAT				1
 #define SIFT_SLA_SUMSQ_OVF			2
+#define SIFT_SLA_SKIP				4
+
+typedef struct SiftScopeNeedMask
+{
+	uint32		meas_mask;
+	uint32		dim_mask;
+	uint32		map_mask;
+} SiftScopeNeedMask;
+
+#define SIFT_SCOPE_NEED_ALL ((SiftScopeNeedMask) {.meas_mask = UINT32_MAX,.dim_mask = UINT32_MAX,.map_mask = UINT32_MAX})
 
 typedef struct SiftScopeLeafAgg
 {
@@ -262,6 +272,8 @@ typedef struct SiftScopeRows
 	const uint8 *extra_null[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
 	bool		want_filter;	/* in: a scope with SIFT_SMETA_NULL_FILTERED asks for excluded */
 	const uint8 *excluded;		/* out, when asked: 1 for a row whose null_filter leaf is not NULL: no cube or ring of the scope holds it, so every SiftScopeEntity call treats it as absent (NULL: no row is) */
+	bool		has_need;		/* in: when true, decode only the measures/dims/maps in need; else decode all */
+	SiftScopeNeedMask need;
 } SiftScopeRows;
 
 extern int32 sift_scope_month_of(int64 pg_timestamp);
@@ -281,6 +293,7 @@ extern void sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint
 extern void sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map);
 /* Subtracts src (a cube of rows dst holds); returns the SIFT_SUB_* bits of what dst can no longer say exactly (0: all of it) */
 extern uint32 sift_scube_sub(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src);
+extern uint32 sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask);
 /* The distinct ids of declared set d, and the cells of rollup r (and the rows of one of them) */
 extern uint32 sift_scube_distinct(const SiftScopeCubeAcc *a, uint32 d);
 extern uint32 sift_scube_rollup_cells(const SiftScopeCubeAcc *a, uint32 r);
@@ -720,6 +733,8 @@ typedef struct SiftScopeQueryNeeds
 	bool		minmax;			/* the query reads a MIN or MAX */
 	int32		month;			/* SIFT_SCOPE_NO_MONTH: all time */
 	bool		distinct;		/* the query reads a COUNT(DISTINCT) of a declared set */
+	bool		has_need;		/* when true, only measures/dims/maps in need are read */
+	SiftScopeNeedMask need;
 } SiftScopeQueryNeeds;
 
 typedef struct SiftScopeDeltaStats

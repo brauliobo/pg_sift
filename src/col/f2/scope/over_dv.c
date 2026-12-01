@@ -1,0 +1,281 @@
+/*
+ * col/f2/scope/over_dv.c - the rows a summary names that the snapshot does not see (deletion vectors, pending deletes, unsettled inserters, and non-NULL exclusion rows), cached by (key, span).
+ */
+/* check-memory: allow-allocs the rows kept are the overlay of one snapshot, which gone_open bounds */
+#include "postgres.h"
+
+#include "access/xact.h"
+
+#include "col/f2/cube/mask.h"
+#include "col/f2/scope/int.h"
+#include "col/f2/scope/mem.h"
+#include "col/f2/tier/host.h"
+
+struct GoneGranule
+{
+	SiftF2ScopeSlot *s;
+	uint32		g;
+	uint32		n;
+	uint16	   *rows;
+};
+
+static void
+append_gone_granule(struct GoneGranule **gran, uint32 *ngran, uint32 *cap, uint32 *total, SiftF2ScopeSlot *s, uint32 g, const uint16 *rows, uint32 n)
+{
+	if (*ngran == *cap)
+	{
+		*cap = Max(*cap * 2, 16);
+		*gran = *gran == NULL ? palloc(*cap * sizeof(struct GoneGranule)) : repalloc(*gran, *cap * sizeof(struct GoneGranule));
+	}
+	(*gran)[(*ngran)++] = (struct GoneGranule) {s, g, n, memcpy(palloc(n * sizeof(uint16)), rows, n * sizeof(uint16))};
+	*total += n;
+}
+
+static bool
+collect_granule(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, struct GoneGranule **gran, uint32 *ngran, uint32 *cap, uint64 max, uint32 *total)
+{
+	const uint16 *rows;
+	uint32		n = sift_f2s_granule_excl(p, s, g, &rows);
+
+	if (n == 0)
+		return true;
+	if (*total + n > max)
+		return false;
+	append_gone_granule(gran, ngran, cap, total, s, g, rows, n);
+	return true;
+}
+
+/* The granules of the parts the summary names that hold rows the snapshot does not see, each with those rows; false when they are more than max */
+static bool
+gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint64 max, uint32 *total)
+{
+	uint32		cap = 0;
+	struct GoneGranule *gran = NULL;
+	SiftScopeReadMask mask = {0};
+	bool		ok = true;
+
+	*total = 0;
+	*ngran = 0;
+	if (p->meta != NULL && (p->nfkeys > 0 || !p->gone_span.all))
+		sift_f2s_read_mask(p, p->meta, p->fkeys, p->nfkeys, p->changed, p->nchanged, &p->gone_span, &mask);
+	for (int i = 0; ok && i < p->n; i++)
+	{
+		SiftF2ScopeSlot *s = &p->s[i];
+
+		if (i % SIFT_TIER_FETCH_BATCH == 0)
+			sift_f2s_prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), &mask, true);
+
+		if (s->part_gen == 0 || !sift_rmask_want_span(&mask, s->base, s->ng) || !sift_f2s_slot_dirty(p, s))
+			continue;
+		if (!s->unseen && (p->excl_leaf < 0 || !sift_f2s_slot_excl(p, s)))
+		{
+			const SiftDv *dv;
+
+			(void) sift_f2s_slot_dv(p, s, 0);
+			dv = s->dv;
+			if (dv == NULL)
+				continue;
+			for (int d = 0; ok && d < dv->ndirty; d++)
+			{
+				const uint32 g = dv->gran[d].granule_id;
+
+				if (!sift_rmask_want(&mask, s->base + g))
+					continue;
+				ok = collect_granule(p, s, g, &gran, ngran, &cap, max, total);
+			}
+			continue;
+		}
+		if (!s->unseen)
+		{
+			const SiftDv *dv;
+			const SiftGranuleDesc *dir = sift_f2s_slot_gdir(p, s);
+			int			d = 0;
+
+			(void) sift_f2s_slot_dv(p, s, 0);
+			dv = s->dv;
+			for (uint32 g = 0; ok && g < s->ng; g++)
+			{
+				bool		has_dv;
+
+				if (!sift_rmask_want(&mask, s->base + g))
+					continue;
+				while (dv != NULL && d < dv->ndirty && dv->gran[d].granule_id < g)
+					d++;
+				has_dv = dv != NULL && d < dv->ndirty && dv->gran[d].granule_id == g;
+				if (!has_dv && s->excl_zones[g].nnull == dir[g].nrows)
+					continue;
+				ok = collect_granule(p, s, g, &gran, ngran, &cap, max, total);
+			}
+			continue;
+		}
+		for (uint32 g = 0; ok && g < s->ng; g++)
+		{
+			if (!sift_rmask_want(&mask, s->base + g))
+				continue;
+			ok = collect_granule(p, s, g, &gran, ngran, &cap, max, total);
+		}
+	}
+	if (mask.want != NULL)
+		pfree(mask.want);
+	*out = gran;
+	return ok;
+}
+
+/* The rows of every granule of gran, decoded once: which keys they count for is told by the pairs of each read */
+static struct SiftF2ScopeRowSet *
+gone_rows(SiftF2ScopeParts *p, const struct GoneGranule *gran, uint32 ngran, uint32 total)
+{
+	struct SiftF2ScopeRowSet *a = sift_f2s_rowset_new(p, false);
+	SiftPartReadPage *page = ngran > 0 ? palloc0(sizeof(*page)) : NULL;
+
+	sift_f2s_rowset_room(a, total);
+	for (uint32 k = 0; k < ngran; k++)
+	{
+		SiftScopeRows r = {0};
+		MemoryContext old;
+
+		MemoryContextReset(p->gcx);
+		old = MemoryContextSwitchTo(p->gcx);
+		sift_f2s_slot_part(p, gran[k].s)->read_page = page;
+		sift_f2s_decode_rows(p, gran[k].s, gran[k].g, gran[k].rows, gran[k].n, false, &r);
+		MemoryContextSwitchTo(old);
+		sift_f2s_rowset_room(a, gran[k].n);
+		for (uint32 i = 0; i < gran[k].n; i++)
+			sift_f2s_rowset_append(a, &r, i, gran[k].rows[i]);
+	}
+	sift_f2s_rowset_finish(p, a);
+	return a;
+}
+
+static void
+gone_open(SiftF2ScopeParts *p)
+{
+	struct GoneGranule *gran = NULL;
+	uint32		ngran,
+				total;
+
+	if (gone_granules(p, &gran, &ngran, sift_f2s_overlay_cap(p), &total))
+	{
+		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
+
+		if (ngran > 0)
+			p->gone = gone_rows(p, gran, ngran, total);
+		MemoryContextSwitchTo(old);
+	}
+	else
+		p->gone_many = true;
+	for (uint32 i = 0; i < ngran; i++)
+		pfree(gran[i].rows);
+	if (gran != NULL)
+		pfree(gran);
+	p->gone_read = true;
+}
+
+static bool
+gone_cacheable(const SiftF2ScopeParts *p)
+{
+	return p->pair_gen != 0 && p->nchanged == 0 && !sift_f2s_mem_transient(p->sc->mem) &&
+		!p->snap->takenDuringRecovery && !TransactionIdIsValid(GetTopTransactionIdIfAny());
+}
+
+static bool
+cache_has_key_span(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span)
+{
+	int32		lo_m,
+				hi_m;
+	SiftScopeL2Root scratch;
+	const SiftScopeL2Root *r;
+	uint32		nm;
+	SiftScopeMonthBucket *bk;
+	bool		ok = true;
+
+	if (span.all)
+		return sift_f2s_gone_cache_has(p, key, SIFT_SPAN_ALL);
+	lo_m = sift_scope_month_of(span.lo);
+	hi_m = sift_scope_month_of(span.hi - 1);
+	if (span.lo == sift_scope_month_start(lo_m) && span.hi == sift_scope_month_end(hi_m) && (int64) hi_m - lo_m < 64)
+	{
+		for (int32 m = lo_m; m <= hi_m; m++)
+			if (!sift_f2s_gone_cache_has(p, key, sift_scope_span_month(m)))
+				return false;
+		return true;
+	}
+	if (p->meta == NULL)
+		return false;
+	r = sift_scope_l2_find(p->meta, key, &scratch);
+	if (r == NULL)
+		return true;
+	nm = sift_scope_monthmap_nmonths(p->meta, r);
+	if (nm == 0)
+		return false;
+	bk = palloc(nm * sizeof(*bk));
+	(void) sift_scope_monthmap_buckets(p->meta, r, bk, nm);
+	for (uint32 b = 0; ok && b < nm; b++)
+		if (bk[b].month_id >= lo_m && bk[b].month_id <= hi_m)
+			ok = sift_f2s_gone_cache_has(p, key, sift_scope_span_month(bk[b].month_id));
+	pfree(bk);
+	return ok;
+}
+
+static bool
+cache_covers_exclusions(const SiftF2ScopeParts *p, SiftScopeSpan span)
+{
+	if (!gone_cacheable(p))
+		return false;
+	if (!span.all && span.lo >= span.hi)
+		return true;
+	if (p->nfkeys > 0)
+	{
+		for (uint32 k = 0; k < p->nfkeys; k++)
+			if (!cache_has_key_span(p, p->fkeys[k], span))
+				return false;
+		return true;
+	}
+	if (p->meta == NULL || p->meta->hdr.nkeys > 256)
+		return false;
+	for (uint32 i = 0; i < p->meta->hdr.nkeys; i++)
+	{
+		SiftScopeL2Root scratch;
+		const SiftScopeL2Root *r = sift_scope_root_at(p->meta, i, &scratch);
+
+		if (!cache_has_key_span(p, r->scope_key, span))
+			return false;
+	}
+	return true;
+}
+
+bool
+sift_f2_scope_prepare_exclusions(SiftF2Scope *sc, SiftScopeSpan span)
+{
+	SiftF2ScopeParts *p = sc->entity.arg;
+
+	p->gone_span = span;
+	if (p->excl_leaf < 0)
+		return true;
+	if (cache_covers_exclusions(p, span))
+		return true;
+	gone_open(p);
+	return !p->gone_many;
+}
+
+SiftScopeGone
+sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *out)
+{
+	SiftF2ScopeParts *p = arg;
+	const SiftScopeSpan req_span = sift_scope_span_month(month);
+	const bool	span_ok = p->gone_span.all || (!req_span.all && p->gone_span.lo <= req_span.lo && req_span.hi <= p->gone_span.hi);
+	const bool	cacheable = span_ok && gone_cacheable(p);
+	SiftScopeGone cached;
+	bool		have;
+
+	if (cacheable && sift_f2s_gone_cache_get(p, scope_key, req_span, out, &cached))
+		return cached;
+	if (!p->gone_read)
+		gone_open(p);
+	if (p->gone_many)
+		return p->excl_leaf >= 0 ? SIFT_GONE_ABORT : SIFT_GONE_MANY;
+	have = p->gone != NULL && sift_f2s_rowset_cube(p, p->gone, scope_key, req_span, out);
+	if (cacheable)
+		sift_f2s_gone_cache_put(p, scope_key, req_span, have ? out : NULL);
+	return have ? SIFT_GONE_ROWS : SIFT_GONE_NONE;
+}

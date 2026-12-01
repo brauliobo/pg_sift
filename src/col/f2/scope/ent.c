@@ -33,6 +33,8 @@ sift_f2s_parts_new(Relation rel, SiftF2Store *store, Relation heap, const SiftF2
 
 	p->excl_leaf = -1;
 	p->gone_span = SIFT_SPAN_ALL;
+	p->added_span = SIFT_SPAN_ALL;
+	p->need = SIFT_SCOPE_NEED_ALL;
 	p->s = palloc(Max(nparts, 1) * sizeof(SiftF2ScopeSlot));
 	p->cap = nparts;
 	p->rel = rel;
@@ -145,6 +147,7 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	SiftPart   *part = sift_f2s_slot_part(p, s);
 	bool	   *want = palloc0(part->hdr.ncols);
 	const uint8 want_extra = r->want_extra;
+	const SiftScopeNeedMask mask = r->has_need ? r->need : p->need;
 	SiftGranuleDesc gd;
 	char	   *rec;
 	SiftGranuleView v;
@@ -154,12 +157,14 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	if (sc->time_leaf >= 0)
 		want[sc->time_leaf] |= (need & SIFT_F2S_NEED_TIME) != 0;
 	for (int d = 0; d < sc->shape.ndims; d++)
-		want[sc->dim_leaf[d]] |= (need & SIFT_F2S_NEED_DIMS) != 0;
+		if ((need & SIFT_F2S_NEED_DIMS) && (mask.dim_mask >> d & 1))
+			want[sc->dim_leaf[d]] = true;
 	if (need & SIFT_F2S_NEED_MEAS)
 	{
 		for (int m = 0; m < sift_f2s_base_measures(sc); m++)
-			want[sc->meas_leaf[m]] = true;
-		sift_f2s_maps_want(p, s, want);
+			if (mask.meas_mask >> m & 1)
+				want[sc->meas_leaf[m]] = true;
+		sift_f2s_maps_want(p, s, mask.map_mask, want);
 	}
 	for (int q = 1; q < sc->nrings; q++)
 		want[sc->ring_leaf[q - 1]] |= (want_extra >> (q - 1) & 1) != 0;
@@ -177,8 +182,11 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	for (int d = 0; d < sc->shape.ndims && (need & SIFT_F2S_NEED_DIMS); d++)
 	{
 		const uint8 *nl;
-		int64	   *c = (int64 *) col_ints(&v, sc->dim_leaf[d], sel, &nl);
+		int64	   *c;
 
+		if (!(mask.dim_mask >> d & 1))
+			continue;
+		c = (int64 *) col_ints(&v, sc->dim_leaf[d], sel, &nl);
 		for (uint32 i = 0; i < sel.n; i++)
 			c[i] = nl[i] ? -1 : c[i];
 		r->dim[d] = c;
@@ -187,10 +195,12 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	{
 		const int	phys = sc->meas_leaf[m];
 
+		if (!(mask.meas_mask >> m & 1))
+			continue;
 		r->meas[m] = (sc->shape.float_meas >> m & 1) ? col_f8(&v, phys, sel, &r->meas_null[m]) : col_ints(&v, phys, sel, &r->meas_null[m]);
 	}
-	if (need & SIFT_F2S_NEED_MEAS)
-		sift_f2s_maps_decode(p, s, &v, at, r);
+	if ((need & SIFT_F2S_NEED_MEAS) && mask.map_mask != 0)
+		sift_f2s_maps_decode(p, s, &v, at, mask.map_mask, r);
 }
 
 static void
@@ -748,12 +758,14 @@ dead_rows_of(SiftF2ScopeParts *p, uint32 gidx)
 		PICK(time_null, uint8);
 	}
 	for (int d = 0; d < p->sc->shape.ndims; d++)
-		PICK(dim[d], int64);
+		if (all.dim[d] != NULL)
+			PICK(dim[d], int64);
 	for (int m = 0; m < p->sc->shape.nmeas; m++)
-	{
-		PICK(meas[m], int64);
-		PICK(meas_null[m], uint8);
-	}
+		if (all.meas[m] != NULL)
+		{
+			PICK(meas[m], int64);
+			PICK(meas_null[m], uint8);
+		}
 #undef PICK
 	MemoryContextSwitchTo(old);
 	return r;
