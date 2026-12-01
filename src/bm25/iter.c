@@ -273,13 +273,36 @@ filter_page_mask(const SiftFilter *f, const SiftFilterSB *fs, int page, uint64 *
 	return true;
 }
 
+typedef struct IterBridgeMask
+{
+	const SiftTidBridge *bridge;
+	const SiftTidBridgeSB *sb;
+	int			block;
+	uint64		offsets[SIFT_BLK_PAGES][SIFT_OFFMASK_WORDS];
+} IterBridgeMask;
+
+static void
+bridge_page_mask(IterBridgeMask *b, int page, uint64 *mask)
+{
+	int			block = page / SIFT_BLK_PAGES,
+				in_block = page % SIFT_BLK_PAGES;
+
+	if (b->block != block)
+	{
+		b->block = block;
+		sift_tidbridge_block_mask(b->bridge, b->sb, block, b->offsets, NULL);
+	}
+	for (int w = 0; w < SIFT_OFFMASK_WORDS; w++)
+		mask[w] &= b->offsets[in_block][w];
+}
+
 /*
  * ORs the live part of one segment's group into the SB buffer, minus the docs the positions refute. The sure
  * group (the sure tree's) goes to the buffer of the matches that need no recheck instead. So do the matches
  * of a segment whose positions decide every phrase.
  */
 static void
-iter_merge(SiftMatchIter *it, int s, const sift_grp *g, bool sure)
+iter_merge(SiftMatchIter *it, int s, const sift_grp *g, bool sure, IterBridgeMask *bridge)
 {
 	const SiftPlan *p = it->plan;
 	SiftSegment *seg = p->seg[s];
@@ -306,14 +329,24 @@ iter_merge(SiftMatchIter *it, int s, const sift_grp *g, bool sure)
 		iter_phrase_groups(it, s, g->gid);
 
 	for (int wd = 0; wd < SIFT_PAGEMASK_WORDS; wd++)
-		for (uint64 m = g->pages[wd]; m; m &= m - 1, off += g->w)
+	{
+		uint64		pages = g->pages[wd],
+					selected = bridge ? pages & bridge->sb->page_mask[wd] : pages;
+		const uint8 *page_data = off;
+
+		for (uint64 m = selected; m; m &= m - 1, page_data += g->w)
 		{
-			int			page = wd * 64 + pg_rightmost_one_pos64(m);
+			int			bit = pg_rightmost_one_pos64(m),
+						page = wd * 64 + bit;
 			uint64		mask[SIFT_OFFMASK_WORDS] = {0},
 						unknown[SIFT_OFFMASK_WORDS] = {0};
 			bool		any = false;
 
-			memcpy(mask, off, g->w);
+			if (bridge)
+				page_data = off + pg_popcount64(pages & ((UINT64CONST(1) << bit) - 1)) * g->w;
+			memcpy(mask, page_data, g->w);
+			if (bridge)
+				bridge_page_mask(bridge, page, mask);
 			if (fs && !filter_page_mask(p->filter, fs, page, mask))
 				continue;
 			if (dirty)
@@ -361,6 +394,8 @@ iter_merge(SiftMatchIter *it, int s, const sift_grp *g, bool sure)
 				mask_or(it->apages, it->aom, page, mask);
 			}
 		}
+		off = bridge ? off + pg_popcount64(pages) * g->w : page_data;
+	}
 	sift_sr_release(&seg->sr);
 }
 
@@ -376,6 +411,8 @@ iter_merge_wbuf(SiftMatchIter *it, uint32 sb)
 		int			page = sift_key_block(key) & (SIFT_SB_PAGES - 1),
 					off = (key & 0xFFFF) - 1;
 
+		if (p->bridge && sift_tidbridge_probe_tid(p->bridge, key, NULL) == SIFT_TIDPROBE_NO)
+			continue;
 		if (!(it->pages[page / 64] & (UINT64CONST(1) << (page & 63))))
 		{
 			memset(it->om[page], 0, SIFT_OFFMASK_WORDS * sizeof(uint64));
@@ -423,7 +460,7 @@ iter_filter_seek(SiftMatchIter *it, uint32 sb)
 /*
  * Seeks the segments' cursors to the next SB with matches in any of them or in the write buffers
  * (it->grp[s] are their groups there); false at the end. With a filter, only the superblocks it keeps are visited:
- * the segments and the filter take turns seeking to each other's position.
+ * the segments and the filter take turns seeking to each other's position. A candidate bridge also limits the superblocks visited.
  */
 bool
 iter_find_sb(SiftMatchIter *it, uint32 *sbp)
@@ -442,6 +479,21 @@ iter_find_sb(SiftMatchIter *it, uint32 *sbp)
 			iter_start_at(it, lo);
 			it->sb_end = hi;
 		}
+		const SiftTidBridge *bridge = it->plan->bridge;
+
+		if (bridge)
+		{
+			while (it->bridge_pos < bridge->nsbs && bridge->sbs[it->bridge_pos].sb < it->next_sb)
+				it->bridge_pos++;
+			if (it->bridge_pos == bridge->nsbs)
+				return false;
+			if (bridge->sbs[it->bridge_pos].sb >= it->sb_end)
+			{
+				it->next_sb = it->sb_end;
+				continue;
+			}
+			iter_start_at(it, bridge->sbs[it->bridge_pos].sb);
+		}
 		for (int s = 0; s < it->plan->nsegs; s++)
 		{
 			it->grp[s] = it->root[s] ? sift_seek(it->root[s], it->next_sb) : NULL;
@@ -455,6 +507,11 @@ iter_find_sb(SiftMatchIter *it, uint32 *sbp)
 			if (!it->next_range)
 				return false;
 			it->next_sb = it->sb_end;
+			continue;
+		}
+		if (bridge && bridge->sbs[it->bridge_pos].sb != sb)
+		{
+			it->next_sb = sb;
 			continue;
 		}
 		if (it->plan->filter)
@@ -481,6 +538,15 @@ iter_load_sb(SiftMatchIter *it)
 
 	while (iter_find_sb(it, &sb))
 	{
+		const SiftTidBridge *bridge = it->plan->bridge;
+		IterBridgeMask mask;
+
+		if (bridge)
+		{
+			mask.bridge = bridge;
+			mask.sb = &bridge->sbs[it->bridge_pos];
+			mask.block = -1;
+		}
 		memset(it->pages, 0, sizeof(it->pages));
 		memset(it->heap, 0, sizeof(it->heap));
 		memset(it->spages, 0, sizeof(it->spages));
@@ -490,9 +556,9 @@ iter_load_sb(SiftMatchIter *it)
 			{
 				const sift_grp *sg = it->sure && it->sure[s] ? sift_seek_eq(it->sure[s], sb) : NULL;
 
-				iter_merge(it, s, it->grp[s], false);
+				iter_merge(it, s, it->grp[s], false, bridge ? &mask : NULL);
 				if (sg)
-					iter_merge(it, s, sg, true);
+					iter_merge(it, s, sg, true, bridge ? &mask : NULL);
 			}
 		iter_merge_wbuf(it, sb);
 		it->next_sb = sb + 1;

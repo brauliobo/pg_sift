@@ -582,7 +582,7 @@ add_choice_paths(HybridPlan *h)
 	if (h->params && sift_hybrid_both_apply(&e))
 		add_path_of(h, &e, SIFT_HYB_ADAPTIVE, Min(Min(costs.col_to_bm25, costs.bm25_to_col), cheapest_total(h->rel) * SIFT_HYB_WIN));
 	else if (dir != SIFT_HYB_NONE)
-		add_path_of(h, &e, !h->store.is_table && sift_hybrid_both_apply(&e) ? SIFT_HYB_ADAPTIVE : dir, dir == SIFT_HYB_COL_TO_BM25 ? costs.col_to_bm25 : costs.bm25_to_col);
+		add_path_of(h, &e, !h->store.is_table && dir == SIFT_HYB_BM25_TO_COL && sift_hybrid_both_apply(&e) ? SIFT_HYB_ADAPTIVE : dir, dir == SIFT_HYB_COL_TO_BM25 ? costs.col_to_bm25 : costs.bm25_to_col);
 }
 
 static void
@@ -785,7 +785,7 @@ sift_hybrid_agg_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, void 
 		if (h.params && sift_hybrid_both_apply(&e))
 			add_agg_path(&h, &e, SIFT_HYB_ADAPTIVE, Min(Min(costs.col_to_bm25, costs.bm25_to_col), cheapest_total(out) * SIFT_HYB_WIN), out, &spec, scan_tlist, group_exprs, having);
 		else if (dir != SIFT_HYB_NONE)
-			add_agg_path(&h, &e, !h.store.is_table && sift_hybrid_both_apply(&e) ? SIFT_HYB_ADAPTIVE : dir, dir == SIFT_HYB_COL_TO_BM25 ? costs.col_to_bm25 : costs.bm25_to_col, out, &spec, scan_tlist, group_exprs, having);
+			add_agg_path(&h, &e, !h.store.is_table && dir == SIFT_HYB_BM25_TO_COL && sift_hybrid_both_apply(&e) ? SIFT_HYB_ADAPTIVE : dir, dir == SIFT_HYB_COL_TO_BM25 ? costs.col_to_bm25 : costs.bm25_to_col, out, &spec, scan_tlist, group_exprs, having);
 	}
 	close_store(&h);
 }

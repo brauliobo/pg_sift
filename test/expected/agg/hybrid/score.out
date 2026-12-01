@@ -54,15 +54,15 @@ INSERT INTO sc_q VALUES
 ('range',     'SELECT category, round(avg(sift.score(ctid))::numeric, 4), max(amount) FROM sc_docs WHERE amount > 500 AND category < 6 AND body @@> ''w3 w4'' GROUP BY category'),
 ('no_hits',   'SELECT category, round(avg(sift.score(ctid))::numeric, 4) FROM sc_docs WHERE body @@> ''nosuchword'' GROUP BY category');
 SELECT name, sc_node(q) AS node, (sc_same(q)).* FROM sc_q ORDER BY name;
-    name    |                  node                   | rows | diff 
-------------+-----------------------------------------+------+------
- avg        | Sift Hybrid Aggregate BM25 search first |   30 |    0
- minmax     | Sift Hybrid Aggregate BM25 search first |    6 |    0
- no_hits    | none                                    |    0 |    0
- or_terms   | Sift Hybrid Aggregate BM25 search first |   20 |    0
- range      | Sift Hybrid Aggregate BM25 search first |    5 |    0
- structured | none                                    |    3 |    0
- ungrouped  | Sift Hybrid Aggregate BM25 search first |    1 |    0
+    name    |                    node                     | rows | diff 
+------------+---------------------------------------------+------+------
+ avg        | Sift Hybrid Aggregate BM25 search first     |   30 |    0
+ minmax     | Sift Hybrid Aggregate BM25 search first     |    6 |    0
+ no_hits    | none                                        |    0 |    0
+ or_terms   | Sift Hybrid Aggregate BM25 search first     |   20 |    0
+ range      | Sift Hybrid Aggregate BM25 search first     |    5 |    0
+ structured | Sift Hybrid Aggregate Columnar filter first |    3 |    0
+ ungrouped  | Sift Hybrid Aggregate BM25 search first     |    1 |    0
 (7 rows)
 
 SELECT name, sc_prop(q, 'Rows Checked Against Heap') AS heap_vet_rows FROM sc_q WHERE name IN ('avg', 'minmax', 'ungrouped', 'or_terms') ORDER BY name;
@@ -137,9 +137,9 @@ PREPARE sc_p_std(int, text) AS SELECT region, count(*), sum(amount), avg(amount)
 SET plan_cache_mode = force_generic_plan;
 SELECT sc_node('EXECUTE sc_p(9, ''common'')') AS generic_node, sc_node('EXECUTE sc_p(201, ''rareterm'')') AS generic_few_hits,
 	sc_prop('EXECUTE sc_p(201, ''rareterm'')', 'Rows Checked Against Heap') AS few_hits_vet_rows;
-              generic_node               |            generic_few_hits             | few_hits_vet_rows 
------------------------------------------+-----------------------------------------+-------------------
- Sift Hybrid Aggregate BM25 search first | Sift Hybrid Aggregate BM25 search first | 4
+                generic_node                 |            generic_few_hits             | few_hits_vet_rows 
+---------------------------------------------+-----------------------------------------+-------------------
+ Sift Hybrid Aggregate Columnar filter first | Sift Hybrid Aggregate BM25 search first | 4
 (1 row)
 
 SELECT a.args, (sc_cmp(format('EXECUTE sc_p%s', a.args), format('EXECUTE sc_p_std%s', a.args))).*

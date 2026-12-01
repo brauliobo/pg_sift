@@ -157,6 +157,31 @@ sift_hybrid_verify_b(void *arg, ItemPointer tid, bool want_doc, text **doc)
 	return with_text(arg, tid, want_doc, doc);
 }
 
+bool
+sift_hybrid_next_candidate(void *arg, SiftKey *key, float4 *score)
+{
+	HybridState *st = arg;
+
+	while (sift_match_keys_next(&st->matches, key, score))
+	{
+		ItemPointerData tid = sift_hybrid_tid_of(*key);
+		MemoryContext old;
+		text	   *doc;
+		bool		match;
+
+		CHECK_FOR_INTERRUPTS();
+		if (!st->matches.pm.recheck || sift_page_sure(&st->matches.pm, ItemPointerGetOffsetNumber(&tid)))
+			return true;
+		old = MemoryContextSwitchTo(st->chunk_cxt);
+		match = with_text(st, &tid, true, &doc) && sift_plan_recheck(st->plan, doc);
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(st->chunk_cxt);
+		if (match)
+			return true;
+	}
+	return false;
+}
+
 static SiftHybridScan
 scan_of(HybridState *st, const SiftTidBridge *br)
 {
@@ -314,12 +339,13 @@ key_set_scale(const HybridState *st, int n, int cap)
 static void
 take_hints(HybridState *st)
 {
-	bool		pays = sift_plan_docs(st->plan) > SIFT_TIDB_POINT_MAX || (!st->adaptive && st->dir == SIFT_HYB_COL_TO_BM25);
+	bool		pays;
 
 	st->hints_taken = 0;
 	st->hints_exact = false;
 	if (st->nhint == 0)
 		return;
+	pays = (!st->adaptive && st->dir == SIFT_HYB_COL_TO_BM25) || sift_plan_docs(st->plan) > SIFT_TIDB_POINT_MAX;
 	if (pays && st->nhrt > 0)
 		ExecIndexEvalRuntimeKeys(st->rt_econtext, st->hint_rtkeys, st->nhrt);
 	foreach_int(cap, st->hint_caps)
@@ -469,7 +495,7 @@ sift_hybrid_pick_direction(HybridState *st, bool agg)
 		.host = st->host,.rows = st->est[0],.granules = st->est[1],.col_granules = Min(st->est[1], surviving_granules(st)),.heap_fetch = st->est[3],.row_fetch = st->est[3],.sel_col = Min(1.0, sel_col * st->key_scale),
 		.sel_bm25 = Min(1.0, sift_plan_docs(st->plan) / Max(st->est[0], 1.0)),.postings = Max(sift_plan_est_postings(st->plan), sift_plan_docs(st->plan)),.limit = st->est[5],.hit_budget = work_mem * 1024.0,
 		.ranked = list_nth_int(linitial(((CustomScan *) st->css.ss.ps.plan)->custom_private), SIFT_HYBP_RANKED) != 0,.has_col_quals = sift_hybrid_has_store_quals(st),
-		.covered = st->covered,.sel_acl = 1.0,.has_residual = st->residual,.agg_mode = agg,.reads_score = !agg && st->scored,.allvisfrac = st->est[6],.heap_blocks = st->est[7]
+		.covered = st->covered,.sel_acl = 1.0,.has_residual = st->residual,.agg_mode = agg,.reads_score = st->scored,.allvisfrac = st->est[6],.heap_blocks = st->est[7]
 	};
 
 	return sift_hybrid_pick(&e);
@@ -563,10 +589,31 @@ sift_hybrid_bind(HybridState *st)
 	st->chunk_cxt = sift_mem_allocset_create(st->cxt, "sift hybrid chunk");
 	st->ist = sift_state_open(st->text_index, st->cxt);
 	st->bound_query = sift_state_query(st->ist, VARDATA_ANY(q), VARSIZE_ANY_EXHDR(q));
-	st->plan = sift_plan_bind(st->ist, &st->bound_query, 1, SIFT_BIND_SCORE);
+	if (st->adaptive || st->dir != SIFT_HYB_COL_TO_BM25)
+		st->plan = sift_plan_bind(st->ist, &st->bound_query, 1, SIFT_BIND_SCORE);
 	take_hints(st);
+	if (st->plan == NULL && !sift_hybrid_has_store_quals(st))
+		st->plan = sift_plan_bind(st->ist, &st->bound_query, 1, SIFT_BIND_SCORE);
 	MemoryContextSwitchTo(old);
 	return true;
+}
+
+void
+sift_hybrid_bind_candidates(HybridState *st, const SiftTidBridge *bridge, bool scored)
+{
+	if (st->plan == NULL)
+		st->plan = sift_plan_bind_bridge(st->ist, &st->bound_query, 1, scored ? SIFT_BIND_SCORE : 0, bridge);
+	else
+		sift_plan_set_tidbridge(st->plan, bridge);
+	if (!scored)
+		st->matches.it = sift_iter_begin(st->plan);
+}
+
+void
+sift_hybrid_open_visibility(HybridState *st)
+{
+	sift_vis_begin(&st->vis, st->heap, st->css.ss.ps.state->es_snapshot, st->text_index, sift_plan_dir_version(st->plan));
+	st->vis_open = true;
 }
 
 void
@@ -596,6 +643,7 @@ sift_hybrid_finish(HybridState *st)
 		ReleaseBuffer(st->vmbuf);
 	st->vmbuf = InvalidBuffer;
 	st->rank = NULL;
+	st->plan = NULL;
 	st->run = NULL;
 	st->ist = NULL;
 	st->vis_open = false;

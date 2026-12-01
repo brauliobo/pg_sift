@@ -63,7 +63,7 @@ SELECT name, hy_dir(q) AS direction FROM hy_q WHERE name IN ('a_point_ids', 'a_p
     name     |       direction       
 -------------+-----------------------
  a_point_ids | Columnar filter first
- a_point_top | none
+ a_point_top | Columnar filter first
 (2 rows)
 
 -- the same rows as the standard plans, whatever the direction

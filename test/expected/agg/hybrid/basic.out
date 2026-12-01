@@ -89,7 +89,7 @@ INSERT INTO hy_q VALUES
 SELECT name, hy_node(q) AS node, (hy_same(q)).* FROM hy_q ORDER BY name;
      name     |                    node                     | rows | diff 
 --------------+---------------------------------------------+------+------
- arr_contains | Sift Hybrid Aggregate BM25 search first     |    7 |    0
+ arr_contains | Sift Hybrid Aggregate Columnar filter first |    7 |    0
  arr_overlap  | Sift Hybrid Aggregate Columnar filter first |    7 |    0
  card         | Sift Hybrid Aggregate Columnar filter first |    7 |    0
  count_all    | Sift Hybrid Aggregate Columnar filter first |    1 |    0
@@ -104,7 +104,7 @@ SELECT name, hy_node(q) AS node, (hy_same(q)).* FROM hy_q ORDER BY name;
  ne_bool      | Sift Hybrid Aggregate BM25 search first     |    1 |    0
  ne_int8      | Sift Hybrid Aggregate BM25 search first     |    7 |    0
  ne_text      | Sift Hybrid Aggregate BM25 search first     |    7 |    0
- negated      | Sift Hybrid Aggregate Columnar filter first |    7 |    0
+ negated      | none                                        |    7 |    0
  num_eq       | Sift Hybrid Aggregate Columnar filter first |    7 |    0
  num_gt       | Sift Hybrid Aggregate BM25 search first     |    7 |    0
  num_null     | Sift Hybrid Aggregate Columnar filter first |    1 |    0
@@ -140,9 +140,9 @@ PREPARE g_point_std(int, text) AS SELECT region, count(*), sum(amount) FROM mm_d
 PREPARE g_range(int, text) AS SELECT count(*), sum(amount), min(amount), max(amount) FROM mm_docs WHERE tenant < $1 AND body @@> $2;
 PREPARE g_range_std(int, text) AS SELECT count(*), sum(amount), min(amount), max(amount) FROM mm_docs WHERE random() < 2 AND tenant < $1 AND body @@> $2;
 SELECT hy_node('EXECUTE g_point(8, ''common'')') AS custom_point, hy_node('EXECUTE g_range(100, ''mid'')') AS custom_range;
-                custom_point                 | custom_range 
----------------------------------------------+--------------
- Sift Hybrid Aggregate Columnar filter first | none
+                custom_point                 |                custom_range                 
+---------------------------------------------+---------------------------------------------
+ Sift Hybrid Aggregate Columnar filter first | Sift Hybrid Aggregate Columnar filter first
 (1 row)
 
 SET plan_cache_mode = force_generic_plan;
