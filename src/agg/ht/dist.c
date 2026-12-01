@@ -10,7 +10,7 @@
 #define DIST_MIN_CELLS	16
 /* MEM[MEM-AGG-07]: DSet distinct string arena (a set starts at DIST_MIN_ARENA=128B and doubles to a chunk of DIST_CHUNK_MAX=512MiB, then adds a chunk; no huge allocation; was 4096B for every group and one huge array) */
 #define DIST_MIN_ARENA	128
-#define DIST_CHUNK_BITS	30
+#define DIST_CHUNK_BITS	32
 #define DIST_CHUNK_MAX	((uint64) 512 << 20)
 
 typedef struct DistEntry
@@ -139,7 +139,8 @@ arena_room(SiftDistSet *s, uint64 size)
 		while (cap < s->arena_used + size)
 			cap <<= 1;
 		cap = Min(cap, Max(DIST_CHUNK_MAX, s->arena_used + size));
-		s->chunk[s->nchunk - 1] = repalloc(s->chunk[s->nchunk - 1], cap);
+		/* check-memory: allow arena chunk capped at DIST_CHUNK_MAX (512 MiB) */
+		s->chunk[s->nchunk - 1] = repalloc_huge(s->chunk[s->nchunk - 1], cap);
 		s->arena_bytes += cap - s->arena_cap;
 		s->arena_cap = cap;
 		return;
@@ -150,7 +151,8 @@ arena_room(SiftDistSet *s, uint64 size)
 		s->chunk_cap = s->chunk_cap ? s->chunk_cap * 2 : 8;
 		SIFT_REGROW_IN(s->cxt, s->chunk, s->chunk_cap * sizeof(uint8 *));
 	}
-	s->chunk[s->nchunk++] = MemoryContextAlloc(s->cxt, cap);
+	/* check-memory: allow single distinct value larger than DIST_CHUNK_MAX starts its own chunk */
+	s->chunk[s->nchunk++] = MemoryContextAllocHuge(s->cxt, cap);
 	s->arena_used = 0;
 	s->arena_cap = cap;
 	s->arena_bytes += cap;

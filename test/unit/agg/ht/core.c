@@ -68,6 +68,25 @@ test_blocks_past_max_alloc(void)
 	sift_ht_destroy(&ht);
 }
 
+static void
+init_past_half_u32(void *arg)
+{
+	sift_ht_init_ex(&ht, ((uint32) 1 << 31) + 1, false, 0, SIFT_HT_NO_EXT);
+}
+
+static void
+test_min_slots_cap(void)
+{
+	SIFT_CHECK(!pgshim_try(init_past_half_u32, NULL));
+	SIFT_CHECK(pgshim_sqlstate == ERRCODE_OUT_OF_MEMORY && ht.capacity == ((uint32) 1 << 31));
+	pgshim_reset();
+
+	sift_ht_init(&ht, 64);
+	sift_ht_shrink_to(&ht, ((uint32) 1 << 31) + 1);
+	SIFT_CHECK(ht.capacity == 64);
+	sift_ht_destroy(&ht);
+}
+
 int
 main(void)
 {
@@ -75,6 +94,8 @@ main(void)
 		test_slots_past_max_alloc();
 	if (unit_wants("ht_blocks_past_max_alloc"))
 		test_blocks_past_max_alloc();
+	if (unit_wants("ht_min_slots_cap"))
+		test_min_slots_cap();
 	puts("core: ok");
 	return 0;
 }

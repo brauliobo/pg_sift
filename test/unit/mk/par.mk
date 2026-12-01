@@ -57,9 +57,11 @@ AUTOSTUB += agg/star/exec agg/ht/rec agg/group/fast agg/dictseen agg/par/scan
 LIB_agg/star/exec = agg/star/exec.c agg/star/dense.c
 FX_agg/par/scan   = $(HOST)
 
-TESTS    += agg/ht/core agg/ht/spill
-AUTOSTUB += agg/ht/core agg/ht/spill
+TESTS    += agg/ht/core agg/ht/dist agg/ht/spill
+AUTOSTUB += agg/ht/core agg/ht/dist agg/ht/spill
 LIB_agg/ht/core  = agg/ht/ht.c agg/kern/hash.c
+XFLAGS_agg/ht/dist = -Wno-unused-function
+LIB_agg/ht/dist  = agg/kern/hash.c
 LIB_agg/ht/spill = agg/ht/spill.c agg/ht/rec.c agg/ht/ht.c agg/kern/hash.c
 
 TESTS += core/par/group
