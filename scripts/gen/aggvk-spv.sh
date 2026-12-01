@@ -11,7 +11,7 @@ cd "$(dirname "$0")/../.."
 
 SHDIR=src/agg/vk/shaders
 OUT=src/agg/vk/spv.h
-NAMES="lz4 decode agg_ungrouped agg_dense agg_hash ht_compact ht_topk topn agg_fast_ungrouped agg_fast_dense agg_fast_hash"
+NAMES="lz4 decode ungrouped dense hash ht_compact ht_topk topn fast_ungrouped fast_dense fast_hash"
 for t in glslc spirv-opt; do
 	command -v "$t" >/dev/null || { echo "gen-aggvk-spv: $t is not installed" >&2; exit 2; }
 done
@@ -19,7 +19,7 @@ done
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/sift-vk-spv.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 for n in $NAMES; do
-	glslc -I "$SHDIR" --target-env=vulkan1.2 -O -Werror -o "$tmp/$n.raw" "$SHDIR/vk_$n.comp" 2> "$tmp/$n.log" || { cat "$tmp/$n.log" >&2; exit 1; }
+	glslc -I "$SHDIR" --target-env=vulkan1.2 -O -Werror -o "$tmp/$n.raw" "$SHDIR/$n.comp" 2> "$tmp/$n.log" || { cat "$tmp/$n.log" >&2; exit 1; }
 	[ ! -s "$tmp/$n.log" ] || { cat "$tmp/$n.log" >&2; exit 1; }
 	spirv-opt --target-env=vulkan1.2 -O --strip-debug -o "$tmp/$n.spv" "$tmp/$n.raw" 2> "$tmp/$n.opt.log"
 	[ ! -s "$tmp/$n.opt.log" ] || { cat "$tmp/$n.opt.log" >&2; exit 1; }
@@ -29,6 +29,7 @@ for n in $NAMES; do
 done
 
 python3 - "$tmp" "$tmp/out.h" $NAMES <<'EOF'
+from pathlib import Path
 import struct, sys
 tmp, out, names = sys.argv[1], sys.argv[2], sys.argv[3:]
 lines = ["/*",
@@ -43,19 +44,24 @@ lines = ["/*",
 for n in names:
     data = open("%s/%s.spv" % (tmp, n), "rb").read()
     words = struct.unpack("<%dI" % (len(data) // 4), data)
-    lines.append("static const uint32_t sift_vk_spv_%s[%d] = {" % (n, len(words)))
-    for i in range(0, len(words), 8):
-        lines.append("\t" + ", ".join("0x%08x" % w for w in words[i:i + 8]) + ",")
-    lines += ["};", ""]
+    payload = "spv_%s.inc" % n
+    rows = ("\t" + ", ".join("0x%08x" % w for w in words[i:i + 8]) + ",\n" for i in range(0, len(words), 8))
+    Path(tmp, payload).write_text("".join(rows))
+    lines += ["static const uint32_t sift_vk_spv_%s[%d] = {" % (n, len(words)),
+              '#include "shaders/%s"' % payload, "};", ""]
 lines += ["#endif\t\t\t\t\t\t\t/* SIFT_AGGVK_SPV_H */", ""]
 open(out, "w").write("\n".join(lines))
 EOF
 
 if [ "${1:-}" = "--check" ]; then
 	cmp -s "$tmp/out.h" "$OUT" || { echo "gen-aggvk-spv: $OUT differs from the shaders (run scripts/gen/aggvk-spv.sh)" >&2; exit 1; }
+	for n in $NAMES; do
+		cmp -s "$tmp/spv_$n.inc" "$SHDIR/spv_$n.inc" || { echo "gen-aggvk-spv: $n differs from the shader" >&2; exit 1; }
+	done
 	echo "gen-aggvk-spv: ok"
 else
 	cp "$tmp/out.h" "$OUT"
+	for n in $NAMES; do cp "$tmp/spv_$n.inc" "$SHDIR/spv_$n.inc"; done
 	echo "gen-aggvk-spv: wrote $OUT"
 	for n in $NAMES; do printf '  %-14s %7d bytes\n' "$n" "$(wc -c <"$tmp/$n.spv" | tr -d " ")"; done
 fi

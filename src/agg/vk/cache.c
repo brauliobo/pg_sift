@@ -40,25 +40,25 @@ key_eq(const SiftVkKey *a, const SiftVkKey *b)
 	return memcmp(a, b, sizeof(*a)) == 0;
 }
 
+#define ARENA_USAGE (VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT)
+
+static uint32_t
+cache_slabs(const SiftVk *vk, uint64_t bytes)
+{
+	const uint64_t limit = Min(vk->props.limits.maxStorageBufferRange, ((uint64_t) 4 << 30) - SLAB_BYTES);
+	const uint64_t room = vk->envelope > SIFT_VK_VRAM_FIXED ? vk->envelope - SIFT_VK_VRAM_FIXED : SIFT_VK_CACHE_MIN;
+
+	return (uint32_t) (Min(Min(bytes, limit), room) / SLAB_BYTES);
+}
+
 bool
 make_cache(SiftVk *vk, uint64_t bytes)
 {
-	uint64_t	budget = heap_budget_free(vk) / 4 * 3,
-				lim = vk->props.limits.maxStorageBufferRange;
-	uint64_t	want = bytes;
-	uint32_t	n;
+	uint32_t	n = cache_slabs(vk, Min(bytes, heap_budget_free(vk) / 4 * 3));
 
-	if (lim > ((uint64_t) 4 << 30) - SLAB_BYTES)
-		lim = ((uint64_t) 4 << 30) - SLAB_BYTES;
-	if (want > budget)
-		want = budget;
-	if (want > lim)
-		want = lim;
-	n = (uint32_t) (want / SLAB_BYTES);
 	while (n >= MIN_SLABS)
 	{
-		if (buf_new(vk, &vk->arena, (uint64_t) n * SLAB_BYTES,
-					VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, K_DEVICE))
+		if (buf_new(vk, &vk->arena, (uint64_t) n * SLAB_BYTES, ARENA_USAGE, K_DEVICE))
 			break;
 		n /= 2;
 	}
@@ -67,7 +67,7 @@ make_cache(SiftVk *vk, uint64_t bytes)
 		snprintf(vk->err, sizeof(vk->err), "\"%.100s\" has no room for a cache of %u MiB", vk->props.deviceName, (unsigned) (bytes >> 20));
 		return false;
 	}
-	vk->nslab = n;
+	vk->nslab = vk->slab_cap = n;
 	vk->slab = calloc(n, sizeof(Slab));
 	for (uint32_t i = 0; vk->slab && i < n; i++)
 		vk->slab[i].ent_head = VK_ENT_NONE;
@@ -393,82 +393,99 @@ static void
 release_cache(SiftVk *vk)
 {
 	if (vk->slab || vk->ent)
-		account(vk, -((int64_t) vk->nslab * (int64_t) sizeof(Slab) + (int64_t) vk->nent * (int64_t) sizeof(Ent)));
+		account(vk, -((int64_t) vk->slab_cap * (int64_t) sizeof(Slab) + (int64_t) vk->nent * (int64_t) sizeof(Ent)));
 	buf_free(vk, &vk->arena);
 	free(vk->slab);
 	free(vk->ent);
 	vk->slab = NULL;
 	vk->ent = NULL;
-	vk->nslab = vk->nent = vk->used = 0;
+	vk->slab_cap = vk->nslab = vk->nent = vk->used = 0;
 	vk->cur = -1;
 	vk->caps.cache_bytes = 0;
 }
 
-/* the cache made again at bytes, empty: no batch is in flight when this is called */
+/* Slab offsets are device addresses in the descriptors. Retain the prefix at the same offsets and invalidate the removed slab generations. */
 static bool
-resize_cache(SiftVk *vk, uint64_t bytes)
+resize_cache(SiftVk *vk, uint32_t n)
 {
-	free_tabs(vk);
-	vk->evict_gen++;
-	release_cache(vk);
-	return make_cache(vk, bytes) && bind_buffers(vk);
+	const uint32_t keep = Min(n, vk->nslab);
+	VkBufferCopy *copy;
+	uint32_t ncopy = 0;
+	Buf arena;
+
+	if (n == vk->nslab)
+		return true;
+	if (n < MIN_SLABS || (vk->inflight && !settle_all(vk)))
+		return false;
+	copy = malloc(keep * sizeof(*copy));
+	if (copy == NULL)
+		return false;
+	if (n > vk->slab_cap)
+	{
+		Slab *slab = realloc(vk->slab, n * sizeof(*slab));
+
+		if (slab == NULL)
+		{
+			free(copy);
+			return false;
+		}
+		account(vk, (int64_t) (n - vk->slab_cap) * sizeof(*slab));
+		memset(slab + vk->slab_cap, 0, (n - vk->slab_cap) * sizeof(*slab));
+		for (uint32_t i = vk->slab_cap; i < n; i++)
+			slab[i].ent_head = VK_ENT_NONE;
+		vk->slab = slab;
+		vk->slab_cap = n;
+	}
+	if (!buf_new(vk, &arena, (uint64_t) n * SLAB_BYTES, ARENA_USAGE, K_DEVICE))
+	{
+		free(copy);
+		return false;
+	}
+	for (uint32_t i = 0; i < keep; i++)
+		if (vk->slab[i].used)
+			copy[ncopy++] = (VkBufferCopy) {i * SLAB_BYTES, i * SLAB_BYTES, (uint64_t) vk->slab[i].used * 4};
+	if (ncopy && !copy_buffer(vk, &vk->arena, &arena, copy, ncopy, NULL))
+	{
+		if (vk->inflight)
+			vk->vkDeviceWaitIdle(vk->dev);
+		buf_free(vk, &arena);
+		free(copy);
+		return false;
+	}
+	free(copy);
+	for (uint32_t i = n; i < vk->nslab; i++)
+		slab_evict(vk, i);
+	if (vk->cur >= (int64_t) n)
+		vk->cur = -1;
+	vk->nslab = n;
+	while ((uint64_t) vk->nent_max < (uint64_t) n * ENT_PER_SLAB * 2)
+		vk->nent_max <<= 1;
+	reap_tabs(vk);
+	buf_free(vk, &vk->arena);
+	vk->arena = arena;
+	return bind_buffers(vk);
 }
 
-/* MEM[MEM-VK-07]: sift_vk_set_cache resize (the old arena is freed before the new one is sized and made: one arena of VRAM at a time, was old + new) */
 bool
 sift_vk_set_cache(SiftVk *vk, uint64_t bytes)
 {
-	const uint64_t was = vk->cache_want;
+	const uint32_t n = cache_slabs(vk, bytes);
 
-	vk->cache_want = bytes;
-	if (vk->released)
-		return true;
-	if (vk->inflight && !settle_all(vk))
+	if (!vk->released && !resize_cache(vk, n))
 		return false;
-	if (resize_cache(vk, bytes))
-		return true;
-	release_cache(vk);
-	vk->cache_want = was;
-	if (!make_cache(vk, was) || !bind_buffers(vk))
-		vk->released = true;
-	return false;
+	vk->cache_want = bytes;
+	vk->caps.cache_bytes = (uint64_t) n * SLAB_BYTES;
+	return true;
 }
 
-void
-sift_vk_set_envelope(SiftVk *vk, uint64_t envelope, uint64_t fixed)
-{
-	vk->envelope = envelope;
-	vk->fixed = fixed;
-}
-
-/*
- * The cache sized for a job whose hash table and result take `tables` bytes: the ceiling the device was asked for (caps.cache_bytes), or what the envelope leaves of it, never less than SIFT_VK_CACHE_MIN.
- * The arena is one buffer, so the cache that stays is its whole content least the slabs given back: the chunks of the job are sent again, and the next job whose table is smaller makes the cache the ceiling again.
- */
 bool
 sift_vk_fit_cache(SiftVk *vk, uint64_t tables)
 {
 	const uint64_t ceiling = vk->caps.cache_bytes,
-				room = vk->envelope > vk->fixed + tables ? vk->envelope - vk->fixed - tables : 0;
-	uint64_t	want = room < ceiling ? room : ceiling;
-	uint32_t	n;
+		room = tables < vk->caps.table_bytes ? vk->caps.table_bytes - tables + SIFT_VK_CACHE_MIN : SIFT_VK_CACHE_MIN;
+	const uint32_t n = (uint32_t) (Min(ceiling, room) / SLAB_BYTES);
 
-	if (vk->envelope == 0 || vk->released)
-		return true;
-	if (want < SIFT_VK_CACHE_MIN)
-		want = Min(SIFT_VK_CACHE_MIN, ceiling);
-	n = (uint32_t) (want / SLAB_BYTES);
-	if (n == vk->nslab)
-		return true;
-	if (resize_cache(vk, (uint64_t) n * SLAB_BYTES))
-	{
-		vk->caps.cache_bytes = ceiling;
-		return true;
-	}
-	release_cache(vk);
-	if (!make_cache(vk, vk->cache_want) || !bind_buffers(vk))
-		vk->released = true;
-	return false;
+	return vk->envelope == 0 || vk->released || resize_cache(vk, n);
 }
 
 /* the buffers of a device that has had no job for a while given back, and with cache its cache too, the pipelines and the device kept: the next job makes them again */

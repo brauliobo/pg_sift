@@ -572,6 +572,83 @@ covered_gens(const SiftGpuPlan *plan, MemoryContext cx, int *n)
 	return gens;
 }
 
+typedef struct CpuGranule
+{
+	uint64		gen;
+	uint32		granule;
+	const uint64 *mask;
+} CpuGranule;
+
+typedef struct CpuRows
+{
+	SiftScanRowMask filter;
+	uint32		n;
+	CpuGranule	gran[];
+} CpuRows;
+
+static int
+cpu_gran_cmp(const void *a, const void *b)
+{
+	const CpuGranule *x = a, *y = b;
+
+	return x->gen != y->gen ? (x->gen > y->gen) - (x->gen < y->gen) :
+		(x->granule > y->granule) - (x->granule < y->granule);
+}
+
+static const uint64 *
+cpu_rows(const void *arg, uint64 gen, uint32 granule)
+{
+	static const uint64 empty[SIFT_VK_RETRY_WORDS];
+	const CpuRows *r = arg;
+	const CpuGranule key = {.gen = gen,.granule = granule};
+	const CpuGranule *match = bsearch(&key, r->gran, r->n, sizeof(key), cpu_gran_cmp);
+
+	return match == NULL ? NULL : match->mask ? match->mask : empty;
+}
+
+static void
+covered_rows(SiftAggGpu *gpu, MemoryContext cx)
+{
+	const SiftGpuPlan *p = gpu->run->plan;
+	const uint64 **retry = gpu->run->retry;
+	CpuRows *r;
+	int nskip = 0;
+
+	gpu->skip = covered_gens(p, cx, &gpu->nskip);
+	if (retry == NULL)
+		return;
+	r = MemoryContextAlloc(cx, offsetof(CpuRows, gran) + (Size) p->ngran * sizeof(CpuGranule));
+	r->filter = (SiftScanRowMask) {.rows = cpu_rows,.arg = r};
+	r->n = 0;
+	for (uint32 i = 0; i < p->ngran; i++)
+	{
+		uint32 part;
+		CpuGranule *g = &r->gran[i];
+
+		p->ops->locate(p, i, &part, &g->gen, &g->granule);
+		g->mask = retry[i];
+	}
+	qsort(r->gran, p->ngran, sizeof(CpuGranule), cpu_gran_cmp);
+	for (uint32 i = 0; i < p->ngran;)
+	{
+		uint32 j = i;
+		bool partial = false;
+
+		while (j < p->ngran && r->gran[j].gen == r->gran[i].gen)
+			partial |= r->gran[j++].mask != NULL;
+		if (partial)
+		{
+			for (uint32 g = i; g < j; g++)
+				r->gran[r->n++] = r->gran[g];
+		}
+		else
+			gpu->skip[nskip++] = r->gran[i].gen;
+		i = j;
+	}
+	gpu->nskip = nskip;
+	gpu->cpu_rows = &r->filter;
+}
+
 /*
  * The first one or two sort columns of ORDER BY .. LIMIT K of the groups, as the device orders them: a group key of whole numbers or the count of a COUNT aggregate. A group worse than K others in these is not
  * among the best K whatever the columns after them say, so the device may leave it out; a HAVING can leave K better groups out first.
@@ -592,7 +669,10 @@ device_topk(const SiftAggSpec *s, bool having)
 		SiftCmpStrategy cmptype;
 		bool		is_agg = agg >= 0;
 
-		if (is_agg ? agg >= s->naggs || (s->agg[agg].kind != SAGG_COUNT_STAR && s->agg[agg].kind != SAGG_COUNT) : it->pos < 0 || sift_agg_class(s->key[it->pos].typid) == SAGG_C_TEXT)
+		if (is_agg ? agg >= s->naggs || (s->agg[agg].kind != SAGG_COUNT_STAR && s->agg[agg].kind != SAGG_COUNT) : it->pos < 0)
+			break;
+		if (!is_agg && sift_agg_class(s->key[it->pos].typid) == SAGG_C_TEXT &&
+			(!OidIsValid(it->collid) || !sift_collate_is_c(it->collid)))
 			break;
 		if (!get_ordering_op_properties(it->sortop, &opfamily, &opcintype, &cmptype))
 			break;
@@ -624,7 +704,7 @@ sift_agg_gpu_agg(const SiftAggSpec *spec, Relation heap, Relation index, Snapsho
 	g->q.dict = g->dict.n > 0 ? &g->dict : NULL;
 	groups = sift_gpu_agg(&g->q, gcx, desc, &gpu->run);
 	if (groups != NULL)
-		gpu->skip = covered_gens(gpu->run->plan, gcx, &gpu->nskip);
+		covered_rows(gpu, gcx);
 	return groups;
 }
 

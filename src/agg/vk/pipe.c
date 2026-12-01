@@ -21,15 +21,15 @@ static const struct
 }			shaders[PL_N] = {
 	{sift_vk_spv_lz4, sizeof(sift_vk_spv_lz4)},
 	{sift_vk_spv_decode, sizeof(sift_vk_spv_decode)},
-	{sift_vk_spv_agg_ungrouped, sizeof(sift_vk_spv_agg_ungrouped)},
-	{sift_vk_spv_agg_dense, sizeof(sift_vk_spv_agg_dense)},
-	{sift_vk_spv_agg_hash, sizeof(sift_vk_spv_agg_hash)},
+	{sift_vk_spv_ungrouped, sizeof(sift_vk_spv_ungrouped)},
+	{sift_vk_spv_dense, sizeof(sift_vk_spv_dense)},
+	{sift_vk_spv_hash, sizeof(sift_vk_spv_hash)},
 	{sift_vk_spv_ht_compact, sizeof(sift_vk_spv_ht_compact)},
 	{sift_vk_spv_ht_topk, sizeof(sift_vk_spv_ht_topk)},
 	{sift_vk_spv_topn, sizeof(sift_vk_spv_topn)},
-	{sift_vk_spv_agg_fast_ungrouped, sizeof(sift_vk_spv_agg_fast_ungrouped)},
-	{sift_vk_spv_agg_fast_dense, sizeof(sift_vk_spv_agg_fast_dense)},
-	{sift_vk_spv_agg_fast_hash, sizeof(sift_vk_spv_agg_fast_hash)},
+	{sift_vk_spv_fast_ungrouped, sizeof(sift_vk_spv_fast_ungrouped)},
+	{sift_vk_spv_fast_dense, sizeof(sift_vk_spv_fast_dense)},
+	{sift_vk_spv_fast_hash, sizeof(sift_vk_spv_fast_hash)},
 };
 
 bool
@@ -42,6 +42,9 @@ make_pipelines(SiftVk *vk)
 	VkDescriptorPoolSize ps = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, NBIND * NSLOT};
 	VkDescriptorPoolCreateInfo dpi = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = NSLOT, .poolSizeCount = 1, .pPoolSizes = &ps};
 
+	VkPipelineCacheCreateInfo pci = {.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+
+	CK(vk->vkCreatePipelineCache(vk->dev, &pci, NULL, &vk->pipeline_cache));
 	for (int i = 0; i < NBIND; i++)
 		bind[i] = (VkDescriptorSetLayoutBinding) {(uint32_t) i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
 	CK(vk->vkCreateDescriptorSetLayout(vk->dev, &dli, NULL, &vk->dsl));
@@ -57,7 +60,7 @@ make_pipelines(SiftVk *vk)
 		cpi.stage = (VkPipelineShaderStageCreateInfo) {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT,
 			.module = vk->mod[i], .pName = "main"};
 		if (i < PL_FIXED)
-			CK(vk->vkCreateComputePipelines(vk->dev, VK_NULL_HANDLE, 1, &cpi, NULL, &vk->pipe[i]));
+			CK(vk->vkCreateComputePipelines(vk->dev, vk->pipeline_cache, 1, &cpi, NULL, &vk->pipe[i]));
 	}
 	return true;
 }
@@ -73,6 +76,8 @@ free_pipelines(SiftVk *vk)
 		if (vk->mod[i])
 			vk->vkDestroyShaderModule(vk->dev, vk->mod[i], NULL);
 	}
+	if (vk->pipeline_cache)
+		vk->vkDestroyPipelineCache(vk->dev, vk->pipeline_cache, NULL);
 	if (vk->dpool)
 		vk->vkDestroyDescriptorPool(vk->dev, vk->dpool, NULL);
 	if (vk->pl)

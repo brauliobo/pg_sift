@@ -137,6 +137,22 @@ sift_gpu_units_to_run(const SiftGpuUnits *us)
 	return us != NULL ? n : 1;
 }
 
+/* A global winner has fewer than K better keys in every unit. Keep prefix ties so each winner receives all its partial aggregates. */
+bool
+sift_gpu_units_rank(const SiftGpuUnits *us, SiftVkTopk *topk)
+{
+	if (sift_gpu_units_to_run(us) <= 1)
+		return true;
+	for (uint32 i = 0; i < topk->ncomp; i++)
+		if (topk->comp[i] & 1u)
+		{
+			topk->ncomp = i;
+			break;
+		}
+	topk->cover = 0;
+	return topk->ncomp != 0;
+}
+
 const SiftAggStrIn *
 sift_gpu_key_strings(const SiftGpuQuery *q, const SiftGpuPlan *p, const SiftGpuUnits *us, const SiftGpuUnit *u, uint32 nkeys, const int *key_slot, const int64 *key, uint64 nulls,
 					 SiftAggStrIn *str)

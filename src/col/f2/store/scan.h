@@ -36,6 +36,7 @@ typedef struct SiftStoreScanOpts
 	int			nleaves;
 	const uint64 *skip_gens;	/* the parts (by generation, ascending) a projection or the GPU stands for: they are not read */
 	int			nskip_gens;
+	const struct SiftScanRowMask *row_mask;
 	const struct SiftTidBridge *bridge;	/* a hybrid scan: the granules it misses are skipped and the rows not in it dropped */
 	uint64	   *bridge_seen;
 	uint64	   *bridge_skipped;

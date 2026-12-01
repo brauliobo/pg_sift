@@ -10,6 +10,7 @@
 #include "agg/gpu/shm.h"
 #include "agg/gpu/scan.h"
 #include "core/cachebudget.h"
+#include "core/dispatch.h"
 #include "test/common/check.h"
 
 #define RETRY_MS 30000.0
@@ -88,12 +89,7 @@ sift_vk_set_cache(SiftVk *vk, uint64_t bytes)
 }
 
 void
-sift_vk_set_envelope(SiftVk *vk, uint64_t envelope, uint64_t fixed)
-{
-}
-
-void
-RegisterXactCallback(XactCallback callback, void *arg)
+sift_xact_callback(XactCallback callback, void *arg)
 {
 }
 

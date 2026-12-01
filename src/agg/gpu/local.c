@@ -80,10 +80,7 @@ sift_gpu_local_open(const char **why)
 		return NULL;
 	}
 	if (local.seat.opens != opens)
-	{
-		sift_vk_set_envelope(vk, SIFT_VK_VRAM_ENVELOPE, SIFT_VK_VRAM_FIXED);
 		local_hooks();
-	}
 	local.tick = sift_cache_tick();
 	return vk;
 }

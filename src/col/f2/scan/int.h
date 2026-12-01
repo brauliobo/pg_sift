@@ -131,6 +131,7 @@ typedef struct F2Scan
 	struct SiftCdiScan *cd;		/* the column delta chain of the partition being read (col/f2/col_delta/idx.h), NULL until a part with one is */
 	const uint64 *skip_gens;	/* a scan of the rest of a relation: the parts (by generation, ascending) a projection stands for and the scan leaves out */
 	int			nskip_gens;
+	const struct SiftScanRowMask *row_mask;
 	const struct SiftPlanSnapshot *pinned_plan;	/* a scan of the rest of a relation a projection executor pins: the manifest it read, so that the served parts and the rest are one partition of one version */
 	struct MorselCx *morsel;	/* a participant of a parallel scan: what it keeps between the runs of granules it takes (f2_par.c) */
 	SiftRowBound rowcmp[SIFT_ROW_BOUNDS_MAX];	/* the row comparisons of the keys: an ordered scan gives only the rows they accept */

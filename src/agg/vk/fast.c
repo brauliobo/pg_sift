@@ -319,7 +319,7 @@ make_fast_pipeline(SiftVk *vk, int pl, const uint32_t *sc)
 		map[i] = (VkSpecializationMapEntry) {i, i * 4, 4};
 	cpi.stage = (VkPipelineShaderStageCreateInfo) {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT,
 		.module = vk->mod[pl], .pName = "main", .pSpecializationInfo = &si};
-	r = vk->vkCreateComputePipelines(vk->dev, VK_NULL_HANDLE, 1, &cpi, NULL, &p);
+	r = vk->vkCreateComputePipelines(vk->dev, vk->pipeline_cache, 1, &cpi, NULL, &p);
 	if (r != VK_SUCCESS)
 	{
 		fail(vk, "vkCreateComputePipelines", r);

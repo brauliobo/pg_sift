@@ -1,6 +1,5 @@
 /*
- * agg/scan.c - the rows of the scan of an index of format major 2 or of a sift_table as batches of up to 2048 rows: the columns of the keys and the aggregates as vectors, and every batch folded
- * into the groups. The rows of an index the heap does not show to the snapshot are left out (a page the visibility map has all-visible needs no look); a table's rows are visible by its own versions.
+ * Scans an index or sift_table in batches of vectors and folds the visible rows into aggregate groups.
  */
 /* check-memory: allow-allocs every array here follows the keys and aggregates of one statement, not the rows of the table */
 #include "postgres.h"
@@ -524,7 +523,7 @@ part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unneeded
 	AggScan	   *s = arg;
 
 	s->visible_part = sift_agg_vis_part_settled(&s->vet, d) || sift_agg_vis_part_all_visible(&s->vis, s->vet.heap, d) ? d : NULL;
-	if (s->visible_part == NULL || s->spec->tid_range)
+	if (s->visible_part == NULL || s->spec->tid_range || s->spec->cpu_rows != NULL)
 		return false;
 	if (countable && s->count_only)
 	{
@@ -547,7 +546,7 @@ zone_offer(void *arg, const SiftPartDesc *d, const SiftF2PartZone *zone)
 	AggScan	   *s = arg;
 	SiftBatchSel *bs = &s->bs;
 
-	if (!s->minmax_only || s->visible_part != d || s->spec->tid_range)
+	if (!s->minmax_only || s->visible_part != d || s->spec->tid_range || s->spec->cpu_rows != NULL)
 		return false;
 	for (int i = 0; i < s->ncols; i++)
 	{
@@ -727,6 +726,7 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 		s->emit == NULL && s->gate == NULL && bridge == NULL ? sift_pin_win_json(index, snap, leaves, s->ncols, s->defs, par_part_ok, s) : NULL;
 	index_rescan(scan, keys, nkeys, NULL, 0);
 	sift_f2_scan_skip_parts(scan, skip, nskip);
+	sift_f2_scan_set_row_mask(scan, s->spec->cpu_rows);
 	sift_f2_scan_set_scope_router(scan, s->router);
 	sift_f2_scan_set_bridge(scan, bridge, NULL, NULL);
 	if (s->spec->tid_range)
@@ -783,9 +783,9 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 		s->preagg = sift_agg_preagg_begin(s->spec, s->group, sift_col_rel(index)->first, &s->vet, &s->vis, s->stats);
 	if (next_chunk == NULL)
 	{
-		if (s->scope_member == NULL && s->pipe == NULL && s->emit == NULL && s->gate == NULL && !s->spec->tid_range && (s->group != NULL) != (s->rows != NULL))
+		if (s->spec->cpu_rows == NULL && s->scope_member == NULL && s->pipe == NULL && s->emit == NULL && s->gate == NULL && !s->spec->tid_range && (s->group != NULL) != (s->rows != NULL))
 			s->par = sift_agg_par_begin(s->spec, s->group, s->rows, s->stats, sift_col_rel(index)->first, index, snap, par_part_ok, s);
-		if (s->scope_member == NULL && s->par == NULL && s->rows == NULL && s->emit == NULL && s->gate == NULL && s->group != NULL && !s->spec->tid_range)
+		if (s->spec->cpu_rows == NULL && s->scope_member == NULL && s->par == NULL && s->rows == NULL && s->emit == NULL && s->gate == NULL && s->group != NULL && !s->spec->tid_range)
 			s->pin = pin_begin(s, index, snap);
 		if (reads)
 			scan_pass(s, heap, index, keys, nkeys, snap, skip, nskip, NULL);

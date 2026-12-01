@@ -187,7 +187,7 @@ record_batch(RunCtx *rc, Batch *b, bool first, bool last)
 				scr_stride = (uint32_t) (SIFT_VK_DEC_SCR_BYTES / 8),
 				ndec = b->njobs < DEC_WGS ? b->njobs : DEC_WGS;
 	uint32_t	pc_dec[4] = {b->njobs, scr_u64, scr_stride, 0},
-				pc_agg[4] = {0, 0, 0, 0};
+				pc_agg[4] = {p->retry_words != 0, b->g0, 0, 0};
 	uint32_t	nagg = b->ng < AGG_WGS_MAX ? b->ng : AGG_WGS_MAX;
 	VkBufferCopy cp;
 	VkCommandBuffer cb = s->ccb;
@@ -220,6 +220,8 @@ record_batch(RunCtx *rc, Batch *b, bool first, bool last)
 		vk->vkCmdCopyBuffer(cb, vk->rinit.b, vk->res.b, 1, &cp);
 		if (job->mode == SIFT_VK_HASH)
 			vk->vkCmdFillBuffer(cb, vk->ht.b, 0, p->ht_bytes, 0);
+		if (p->retry_words)
+			vk->vkCmdFillBuffer(cb, vk->res.b, (uint64_t) SIFT_VK_RES_ACC_OFF * 8, (uint64_t) p->retry_words * 8, 0);
 		barrier(vk, cb, TR, VK_ACCESS_TRANSFER_WRITE_BIT, TR, VK_ACCESS_TRANSFER_WRITE_BIT);
 	}
 	else
@@ -318,7 +320,7 @@ ensure_buffers(SiftVk *vk, const Plan *p)
 	const uint64_t hout = p->out_bytes < HOUT_CHUNK ? p->out_bytes : HOUT_CHUNK;
 
 	if (!ensure_buf(vk, &vk->ht, p->ht_bytes, u, K_DEVICE) || !ensure_buf(vk, &vk->out, p->out_bytes, u, K_DEVICE) ||
-		!ensure_buf(vk, &vk->hout, hout, VK_BUFFER_USAGE_TRANSFER_DST_BIT, K_READBACK) || !ensure_res(vk, (uint64_t) SIFT_VK_RES_ACC_OFF + p->acc_words))
+		!ensure_buf(vk, &vk->hout, hout, VK_BUFFER_USAGE_TRANSFER_DST_BIT, K_READBACK) || !ensure_res(vk, (uint64_t) SIFT_VK_RES_ACC_OFF + p->acc_words + p->retry_words))
 		return false;
 	if (vk->unbound)
 		bind_buffers(vk);
@@ -421,21 +423,19 @@ run_scan(RunCtx *rc, uint32_t g0, uint32_t g1)
 	return SIFT_VK_OK;
 }
 
-/* the second read back: the bytes of the groups or candidates the first one counted at from, from the device buffer of the job, into hout */
-static bool
-read_out(RunCtx *rc, uint64_t from, uint64_t bytes, bool (*cancelled) (void))
+bool
+copy_buffer(SiftVk *vk, const Buf *src, const Buf *dst, const VkBufferCopy *regions, uint32_t n, bool (*cancelled) (void))
 {
-	SiftVk	   *vk = rc->vk;
 	Slot	   *s = &vk->slot[0];
 	VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
 	VkSubmitInfo cs = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &s->ccb};
-	VkBufferCopy cp = {from, 0, (bytes + 7) & ~7ull};
 	sigset_t	old;
 	VkResult	r;
 
 	CK(vk->vkResetCommandBuffer(s->ccb, 0));
 	CK(vk->vkBeginCommandBuffer(s->ccb, &bi));
-	vk->vkCmdCopyBuffer(s->ccb, vk->out.b, vk->hout.b, 1, &cp);
+	barrier(vk, s->ccb, CS | TR, SRW | VK_ACCESS_TRANSFER_WRITE_BIT, TR, VK_ACCESS_TRANSFER_READ_BIT);
+	vk->vkCmdCopyBuffer(s->ccb, src->b, dst->b, n, regions);
 	CK(vk->vkEndCommandBuffer(s->ccb));
 	sigs_block(&old);
 	r = vk->vkQueueSubmit(vk->cq, 1, &cs, s->fence);
@@ -447,6 +447,14 @@ read_out(RunCtx *rc, uint64_t from, uint64_t bytes, bool (*cancelled) (void))
 	return wait_slot(vk, s, cancelled);
 }
 
+static bool
+read_out(RunCtx *rc, uint64_t from, uint64_t bytes)
+{
+	const VkBufferCopy cp = {from, 0, bytes};
+
+	return copy_buffer(rc->vk, &rc->vk->out, &rc->vk->hout, &cp, 1, rc->cancelled);
+}
+
 /* the first bytes of the result in the buffer of the device as host memory: hout when it holds them, else the chunks of hout gathered in a buffer of the host */
 static const void *
 read_result(RunCtx *rc, uint64_t bytes)
@@ -455,7 +463,7 @@ read_result(RunCtx *rc, uint64_t bytes)
 	uint64_t	off = 0;
 
 	if (bytes <= vk->hout.size)
-		return read_out(rc, 0, bytes, rc->cancelled) ? vk->hout.map : NULL;
+		return read_out(rc, 0, bytes) ? vk->hout.map : NULL;
 	if (vk->rbuf_cap < bytes)
 	{
 		void	   *b = realloc(vk->rbuf, bytes);
@@ -469,7 +477,7 @@ read_result(RunCtx *rc, uint64_t bytes)
 	{
 		const uint64_t n = bytes - off < vk->hout.size ? bytes - off : vk->hout.size;
 
-		if (!read_out(rc, off, n, rc->cancelled))
+		if (!read_out(rc, off, n))
 			return NULL;
 		memcpy((char *) vk->rbuf + off, vk->hout.map, n);
 		off += n;
@@ -583,6 +591,63 @@ finish_topk(RunCtx *rc, SiftVkResult *res)
 	return SIFT_VK_OK;
 }
 
+static bool
+compact_result(RunCtx *rc)
+{
+	SiftVk *vk = rc->vk;
+	Plan full = rc->plan;
+	Slot *s = rc->last;
+	VkCommandBuffer cb = s->ccb;
+	VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+	VkBufferCopy cp = {0, 0, 64};
+
+	full.out_bytes = (uint64_t) full.ht_maxload * (full.stride - 1) * 8;
+	if (!ensure_buffers(vk, &full))
+		return false;
+	CK(vk->vkResetCommandBuffer(cb, 0));
+	CK(vk->vkBeginCommandBuffer(cb, &bi));
+	vk->vkCmdFillBuffer(cb, vk->res.b, SIFT_VK_RES_NCOMP * 8, 8, 0);
+	barrier(vk, cb, CS | TR, SRW | VK_ACCESS_TRANSFER_WRITE_BIT, CS, SRW);
+	vk->vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, vk->pl, 0, 1, &s->ds, 0, NULL);
+	dispatch(vk, cb, vk->pipe[PL_COMPACT], AGG_WGS_MAX, (uint32_t[4]) {FINISH_COMPACT, 0, 0, 0});
+	barrier(vk, cb, CS, SRW, TR, VK_ACCESS_TRANSFER_READ_BIT);
+	vk->vkCmdCopyBuffer(cb, vk->res.b, vk->rhost.b, 1, &cp);
+	CK(vk->vkEndCommandBuffer(cb));
+	return submit(vk, s, false) && wait_slot(vk, s, rc->cancelled);
+}
+
+static SiftVkStatus
+hash_groups(RunCtx *rc, SiftVkResult *res, bool overflow)
+{
+	SiftVk *vk = rc->vk;
+	const Plan *p = &rc->plan;
+	const int64_t *h = vk->rhost.map;
+	uint64_t n;
+
+	if (overflow && !p->retry_words)
+		return SIFT_VK_OVERFLOW;
+	if (rc->job->finish == SIFT_VK_FIN_TOPK && !compact_result(rc))
+		return SIFT_VK_FAIL;
+	n = h[SIFT_VK_RES_NCOMP];
+	res->rec_words = p->stride - 1;
+	res->ngroups = (uint32_t) n;
+	res->acc_words = (uint32_t) (n * res->rec_words);
+	if (n && !(res->acc = read_result(rc, (uint64_t) res->acc_words * 8)))
+		return SIFT_VK_FAIL;
+	if (overflow)
+	{
+		const uint64_t off = (uint64_t) SIFT_VK_RES_ACC_OFF * 8;
+		const VkBufferCopy cp = {off, off, (uint64_t) p->retry_words * 8};
+
+		if (!copy_buffer(vk, &vk->res, &vk->rhost, &cp, 1, rc->cancelled))
+			return SIFT_VK_FAIL;
+		res->retry = (const uint64_t *) vk->rhost.map + SIFT_VK_RES_ACC_OFF;
+		res->retry_words = p->retry_words;
+		return SIFT_VK_PARTIAL;
+	}
+	return SIFT_VK_OK;
+}
+
 static SiftVkStatus
 finish_result(RunCtx *rc, SiftVkResult *res)
 {
@@ -611,7 +676,16 @@ finish_result(RunCtx *rc, SiftVkResult *res)
 		return SIFT_VK_OK;
 	}
 	if (job->mode == SIFT_VK_HASH && job->finish == SIFT_VK_FIN_TOPK)
-		return finish_topk(rc, res);
+	{
+		if (!h[SIFT_VK_RES_OVF])
+		{
+			SiftVkStatus st = finish_topk(rc, res);
+
+			if (st != SIFT_VK_OVERFLOW)
+				return st;
+		}
+		return hash_groups(rc, res, h[SIFT_VK_RES_OVF] != 0);
+	}
 	if (job->mode == SIFT_VK_HASH && job->finish != SIFT_VK_FIN_GROUPS)
 	{
 		if (h[SIFT_VK_RES_OVF] != 0 || (uint64_t) h[SIFT_VK_RES_HTUSED] > (uint64_t) p->ht_maxload + 1024)
@@ -626,17 +700,7 @@ finish_result(RunCtx *rc, SiftVkResult *res)
 		return (res->acc = read_result(rc, (uint64_t) p->groups * 8)) ? SIFT_VK_OK : SIFT_VK_FAIL;
 	}
 	if (job->mode == SIFT_VK_HASH)
-	{
-		n = (uint64_t) h[SIFT_VK_RES_NCOMP];
-		if (h[SIFT_VK_RES_OVF] != 0 || n > p->ht_maxload + 1024)
-			return SIFT_VK_OVERFLOW;
-		res->rec_words = p->stride - 1;
-		res->ngroups = (uint32_t) n;
-		if (n && !(res->acc = read_result(rc, n * (p->stride - 1) * 8)))
-			return SIFT_VK_FAIL;
-		res->acc_words = (uint32_t) (n * (p->stride - 1));
-		return SIFT_VK_OK;
-	}
+		return hash_groups(rc, res, h[SIFT_VK_RES_OVF] != 0);
 	n = (uint64_t) h[SIFT_VK_RES_NCAND];
 	if (n > p->cand_cap)
 		return SIFT_VK_OVERFLOW;
@@ -674,8 +738,24 @@ stash_cands(SiftVk *vk, uint32_t keep, const Cand *c, uint32_t n)
 	return vk->topn_buf;
 }
 
+static SiftVkGranule *
+sample_granules(const SiftVkJob *job, uint32_t sample)
+{
+	SiftVkGranule *gran = malloc((size_t) job->ngran * sizeof(*gran));
+	uint32_t next = 0, other = sample;
+
+	if (gran == NULL)
+		return NULL;
+	for (uint32_t g = 0; g < job->ngran; g++)
+		if (next < sample && g == (uint64_t) next * job->ngran / sample)
+			gran[next++] = job->gran[g];
+		else
+			gran[other++] = job->gran[g];
+	return gran;
+}
+
 /*
- * The top N in two passes that scan each granule once: the first granules give the k best candidates, whose k-th key bounds every row of the others that can be among the k best (the
+ * The top N in two passes that scan each granule once: a strided sample gives the k best candidates, whose k-th key bounds every row of the others that can be among the k best (the
  * device drops the rows of the second pass that are worse), and the k best of the candidates of both passes are the answer.
  */
 static SiftVkStatus
@@ -759,15 +839,33 @@ sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkRe
 	rc->job = job;
 	rc->cancelled = cancelled;
 	rc->res = res;
+	SiftVkJob ordered;
+	SiftVkGranule *sample = NULL;
+
+	if (job->mode == SIFT_VK_TOPN && job->ngran > 8)
+	{
+		sample = sample_granules(job, 8);
+		if (sample == NULL)
+		{
+			free(rc);
+			return SIFT_VK_FAIL;
+		}
+		ordered = *job;
+		ordered.gran = sample;
+		ordered.tab.strided = 1;
+		rc->job = job = &ordered;
+	}
 	if (!plan_job(vk, job, &rc->plan))
 	{
 		plan_free(&rc->plan);
+		free(sample);
 		free(rc);
 		return SIFT_VK_FAIL;
 	}
 	if (!job_resident(vk, job))
 	{
 		plan_free(&rc->plan);
+		free(sample);
 		free(rc);
 		return SIFT_VK_NEED_BYTES;
 	}
@@ -781,7 +879,7 @@ sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkRe
 		if (st == SIFT_VK_OK)
 			st = publish_tab(rc);
 	}
-	if (st == SIFT_VK_OK && !sift_vk_sums_finite(job, res))
+	if ((st == SIFT_VK_OK || st == SIFT_VK_PARTIAL) && !sift_vk_sums_finite(job, res))
 	{
 		snprintf(vk->err, sizeof(vk->err), "a sum of floats is not finite");
 		st = SIFT_VK_NONFINITE;
@@ -804,10 +902,12 @@ sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkRe
 		snprintf(vk->err, sizeof(vk->err), "the query was cancelled");
 		st = SIFT_VK_CANCELLED;
 	}
-	if (st != SIFT_VK_OK && st != SIFT_VK_PROG_ERROR)
+	if (st != SIFT_VK_OK && st != SIFT_VK_PARTIAL && st != SIFT_VK_PROG_ERROR)
 	{
 		res->acc = NULL;
 		res->cand = NULL;
+		res->retry = NULL;
+		res->retry_words = 0;
 	}
 	res->fast = rc->plan.fast;
 	res->tab_hit = rc->plan.tab != NULL;
@@ -816,6 +916,7 @@ sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkRe
 	trim_job_buffers(vk);
 	res->times.compile_ms = rc->plan.compile_ms;
 	res->times.wall_ms = now_ms() - t0;
+	free(sample);
 	free(rc);
 	return st;
 }

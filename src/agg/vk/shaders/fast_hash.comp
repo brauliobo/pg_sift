@@ -80,6 +80,7 @@ void main()
 				while (any_pending(pending))
 					if (pending)
 						probe_step(pending, slot, probes, spins, base, h, kw, SC_NKEYS, nm, SC_NAGG);
+				mark_retry(live, base, gi, r + i);
 				bool todo = live && base != 0xFFFFFFFFu, m, lead;
 				uint singles = 0u;
 				int64_t n;

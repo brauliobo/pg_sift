@@ -276,6 +276,7 @@ struct SiftScopeWeights;
 
 typedef struct SiftAggSpec
 {
+	const struct SiftScanRowMask *cpu_rows;
 	const struct SiftScopeWeights *scope_weights;
 	Oid			relid;			/* what the scan reads: the sift_col index, or the sift_table when is_table */
 	bool		is_table;

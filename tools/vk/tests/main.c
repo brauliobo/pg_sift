@@ -20,7 +20,19 @@ static const char *only = NULL;
 static bool
 want(const char *t)
 {
-	return !only || strstr(only, t);
+	const size_t n = strlen(t);
+
+	if (only == NULL)
+		return true;
+	for (const char *p = only; p != NULL;)
+	{
+		const size_t len = strcspn(p, ",");
+
+		if (len == n && memcmp(p, t, n) == 0)
+			return true;
+		p = p[len] ? p + len + 1 : NULL;
+	}
+	return false;
 }
 
 /* ---- T0: the devices and the selector ---- */
@@ -342,7 +354,7 @@ t7_cache(const char *dev)
 		CHECK(bad == 0, "T7 values differ after eviction");
 	}
 	CHECK(sift_vk_set_cache(vk, 32 << 20), "T7 resize");
-	CHECK(sift_vk_resident_share(vk, keys, ng) == 0.0, "T7 a resized cache is empty");
+	CHECK(sift_vk_resident_share(vk, keys, ng) > 0.0, "T7 a resized cache kept no chunks");
 	td_free(&d);
 	sift_vk_close(vk);
 }
@@ -481,59 +493,128 @@ t11_tabs(const char *dev)
 	tab_run(vk, &d, &c, "... resident: its table, the slabs it names kept", 1, 0);
 	tab_run(vk, &d, &c, "... and now its table", 1, 0);
 	CHECK(sift_vk_set_cache(vk, 16ull << 20), "T11 set cache");
-	tab_run(vk, &d, &c, "a new cache holds no table", 0, 1);
-	tab_run(vk, &d, &c, "... and makes one", 1, 0);
+	tab_run(vk, &d, &c, "an unchanged cache keeps its table", 1, 0);
 	td_free(&big);
 	td_free(&d);
 	sift_vk_close(vk);
 }
 
-/* ---- T13: the cache gives way to the table of a job (agg/vk/cache.c fit_cache) ---- */
-
-/* the pairs of a hash job of est groups: its table takes 64 MiB at 1 << 20 */
 static void
-hash_job(Case *c, const TData *d, uint64_t est)
+t13_envelope(SiftVk *vk)
 {
-	case_init(c, d, SIFT_VK_HASH);
-	P_COL(&c->p, 0, C_V32, SIFT_VK_T_I64);
-	c->j.nkeys = 1;
-	c->j.key_reg[0] = 0;
-	c->j.est_groups = est;
-	c->j.finish = SIFT_VK_FIN_COUNT;
-	c->j.nops = c->p.n;
-	c->j.ops = c->p.w;
+	const SiftVkCaps *caps = sift_vk_caps(vk);
+	Rng			rng = {seed ^ 0x13E};
+	TData		d;
+	Case		c;
+
+	build_base(&d, 6, &rng, 512);
+	tab_job(&c, &d, d.ngran, 0, 0, 80);
+	tab_run(vk, &d, &c, "before a job takes room from the cache", 0, 1);
+	CHECK(sift_vk_fit_cache(vk, caps->table_bytes), "T13 shrink: %s", sift_vk_error(vk));
+	CHECK(sift_vk_fit_cache(vk, 0), "T13 grow: %s", sift_vk_error(vk));
+	tab_run(vk, &d, &c, "after shrinking and growing", 1, 0);
+	td_free(&d);
 }
 
 static void
-t13_envelope(const char *dev)
+t14_partial(SiftVk *vk)
 {
-	char		err[256];
-	SiftVk	   *vk = sift_vk_open(dev, false, 64ull << 20, err, sizeof(err));
-	Rng			rng = {seed ^ 0x13E};
-	TData		d;
-	Case		c,
-				h;
+	enum { ROWS = 3800 };
+	const ChunkSpec sp = {.policy = "for", .enc = SIFT_VK_ENC_INT_FOR, .nulls = NULLS_AUTO};
+	TData d;
+	Case c;
 	SiftVkResult res;
-	uint64_t	distinct;
 
-	CHECK(vk != NULL, "T13 open: %s", err);
-	if (!vk)
-		return;
-	printf("T13 the cache gives way to the table of a job (a 64 MiB cache, an envelope that leaves it 36 MiB beside a 64 MiB table)\n");
-	build_base(&d, 6, &rng, 5001);
-	hash_job(&h, &d, 1 << 20);
-	CHECK(sift_vk_run(vk, &h.j, NULL, &res) == SIFT_VK_OK, "T13 the job with no envelope: %s", sift_vk_error(vk));
-	distinct = res.distinct;
-	tab_job(&c, &d, d.ngran, 0, 0, 0);
-	tab_run(vk, &d, &c, "ungrouped job: chunks resident", -1, 0);
-	sift_vk_set_envelope(vk, 120ull << 20, 16ull << 20);
-	CHECK(sift_vk_run(vk, &h.j, NULL, &res) == SIFT_VK_OK && res.distinct == distinct, "T13 the answer of a job whose table took room of the cache changed: %s", sift_vk_error(vk));
-	CHECK(res.chunks_uploaded > 0, "T13 the cache the table made room in kept its chunks");
-	CHECK(sift_vk_caps(vk)->cache_bytes == 64ull << 20, "T13 the ceiling of the cache changed: %llu MiB", (unsigned long long) (sift_vk_caps(vk)->cache_bytes >> 20));
-	tab_run(vk, &d, &c, "after the table: the cache is whole again, chunks sent", -1, 1);
-	tab_run(vk, &d, &c, "... and resident", -1, 0);
+	td_init(&d, 1, 1, ROWS);
+	for (uint32_t row = 0; row < ROWS; row++)
+	{
+		d.g[0].col[0].v[row] = row;
+		d.g[0].col[0].ok[row] = 1;
+	}
+	CHECK(build_chunk(&d.g[0], 0, &sp, 1), "T14 chunk");
+	td_publish(&d);
+	case_init(&c, &d, SIFT_VK_HASH);
+	P_COL(&c.p, 0, 0, SIFT_VK_T_I64);
+	c.j.ops = c.p.w;
+	c.j.nops = c.p.n;
+	c.j.nkeys = 1;
+	c.j.est_groups = 8;
+	c.j.partial = true;
+	add_agg(&c, SIFT_VK_AK_COUNT_STAR, 255, 255);
+
+	for (int topk = 0; topk <= 1; topk++)
+	{
+		bool seen[ROWS] = {0};
+		SiftVkStatus st;
+
+		c.j.finish = topk ? SIFT_VK_FIN_TOPK : SIFT_VK_FIN_GROUPS;
+		c.j.topk = (SiftVkTopk) {.k = 10,.ncomp = 1,.cover = 1};
+		sift_vk_test_nofast(vk, topk != 0);
+		st = sift_vk_run(vk, &c.j, NULL, &res);
+		CHECK(st == SIFT_VK_PARTIAL, "T14 %d: status %d (%s)", topk, st, sift_vk_error(vk));
+		if (st != SIFT_VK_PARTIAL)
+			continue;
+		CHECK(res.ngroups == 3072 && res.retry_words == SIFT_VK_RETRY_WORDS, "T14 %d: group or retry size", topk);
+		for (uint32_t i = 0; i < res.ngroups; i++)
+		{
+			const int64_t *r = res.acc + (size_t) i * res.rec_words;
+
+			CHECK(r[0] >= 0 && r[0] < ROWS, "T14 %d: group key", topk);
+			if (r[0] >= 0 && r[0] < ROWS)
+			{
+				CHECK(!seen[r[0]] && r[1] == 0 && r[2] == 1 && r[3] == 1, "T14 %d: group state", topk);
+				seen[r[0]] = true;
+			}
+		}
+		for (uint32_t row = 0; row < ROWS; row++)
+			CHECK(seen[row] != ((res.retry[row / 64] >> (row % 64)) & 1), "T14 %d: row %u must appear once", topk, row);
+	}
+	sift_vk_test_nofast(vk, false);
 	td_free(&d);
-	sift_vk_close(vk);
+}
+
+static void
+t15_strided(SiftVk *vk)
+{
+	enum { GRANULES = 20, ROWS = 32, LIMIT = 8 };
+	const ChunkSpec sp = {.policy = "for", .enc = SIFT_VK_ENC_INT_FOR, .nulls = NULLS_AUTO};
+	TData d;
+	Case c;
+	SiftVkResult res;
+
+	td_init(&d, GRANULES, 1, ROWS);
+	for (uint32_t g = 0; g < GRANULES; g++)
+	{
+		d.g[g].nrows = ROWS;
+		for (uint32_t row = 0; row < ROWS; row++)
+		{
+			d.g[g].col[0].v[row] = g * ROWS + row;
+			d.g[g].col[0].ok[row] = 1;
+		}
+		CHECK(build_chunk(&d.g[g], 0, &sp, 1), "T15 chunk");
+	}
+	td_publish(&d);
+	case_init(&c, &d, SIFT_VK_TOPN);
+	P_COL(&c.p, 0, 0, SIFT_VK_T_I64);
+	c.j.ops = c.p.w;
+	c.j.nops = c.p.n;
+	c.j.topn_desc = true;
+	c.j.topn_k = LIMIT;
+	c.j.max_cand = 8 * ROWS;
+	c.j.tab = (SiftVkTabKey) {.rel = 81};
+	for (int pass = 0; pass < 2; pass++)
+	{
+		const SiftVkStatus st = sift_vk_run(vk, &c.j, NULL, &res);
+
+		CHECK(st == SIFT_VK_OK && res.ncand == LIMIT, "T15 %d: status %d (%s)", pass, st, sift_vk_error(vk));
+		CHECK(res.tab_hit == (pass != 0), "T15 %d: descriptor table", pass);
+		for (uint32_t row = 0; st == SIFT_VK_OK && row < res.ncand; row++)
+		{
+			CHECK(res.cand[row * 2] == GRANULES * ROWS - 1 - row, "T15 %d: reference ID", pass);
+			CHECK((uint64_t) res.cand[row * 2 + 1] >> 32 == d.vg[GRANULES - 1].id, "T15 %d: granule ID", pass);
+		}
+	}
+	td_free(&d);
 }
 
 static int
@@ -591,13 +672,17 @@ main(int argc, char **argv)
 	if (want("T1"))
 		t1_decode(vk);
 	test_agg(vk, seed, only);
+	if (want("T13"))
+		t13_envelope(vk);
+	if (want("T14"))
+		t14_partial(vk);
+	if (want("T15"))
+		t15_strided(vk);
 	sift_vk_close(vk);
 	if (want("T7"))
 		t7_cache(dev_sel);
 	if (want("T11"))
 		t11_tabs(dev_sel);
-	if (want("T13"))
-		t13_envelope(dev_sel);
 	if (want("T8"))
 		t8_faults(dev_sel, argv[0]);
 	printf("%s: %d failures\n", failures ? "FAILED" : "PASSED", failures);

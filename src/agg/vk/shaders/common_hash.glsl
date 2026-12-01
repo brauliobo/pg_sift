@@ -43,9 +43,15 @@ void probe_step(inout bool pending, inout uint slot, inout uint probes, inout ui
 {
 	uint mask = ctl[J_HT_MASK], base = slot * ctl[J_HT_STRIDE];
 	int64_t ready = h | READY_BIT;
-	int64_t s = ht[base];
+	int64_t s;
 
 	found = 0xFFFFFFFFu;
+	if (atomicAdd(res[RES_OVF], 0l) != 0l)
+	{
+		pending = false;
+		return;
+	}
+	s = atomicAdd(ht[base], 0l);
 	if (s == 0l)
 	{
 		if (atomicCompSwap(ht[base], 0l, 1l) != 0l)
@@ -53,7 +59,12 @@ void probe_step(inout bool pending, inout uint slot, inout uint probes, inout ui
 		int64_t used = atomicAdd(res[RES_HTUSED], 1l);
 
 		if (uint(used) >= ctl[J_HT_MAXLOAD])
-			res[RES_OVF] = 1l;
+		{
+			atomicExchange(res[RES_OVF], 1l);
+			atomicExchange(ht[base], 0l);
+			pending = false;
+			return;
+		}
 		for (uint j = 0u; j < nk; j++)
 			ht[base + 1u + j] = kw[j];
 		ht[base + 1u + nk] = nm;
@@ -75,7 +86,7 @@ void probe_step(inout bool pending, inout uint slot, inout uint probes, inout ui
 	{
 		if (++spins > SPIN_MAX)
 		{
-			res[RES_OVF] = 1l;
+			atomicExchange(res[RES_OVF], 1l);
 			pending = false;
 		}
 	}
@@ -97,12 +108,18 @@ void probe_step(inout bool pending, inout uint slot, inout uint probes, inout ui
 		}
 		else if (++probes > mask)
 		{
-			res[RES_OVF] = 1l;
+			atomicExchange(res[RES_OVF], 1l);
 			pending = false;
 		}
 		else
-			slot = (slot + 1u) & mask;
+			slot = (slot + probes) & mask;
 	}
+}
+
+void mark_retry(bool live, uint base, uint gi, uint row)
+{
+	if (pc0 != 0u && live && base == 0xFFFFFFFFu)
+		atomicOr(res[RES_ACC_OFF + (pc1 + gi) * 128u + (row >> 6)], int64_t(1ul << (row & 63u)));
 }
 
 /* One aggregate of a row added into its slot with atomics: v is its value (the bits of a double for SUM_F, the key for MIN and MAX), count_it that the rows the aggregate took are counted in the slot */

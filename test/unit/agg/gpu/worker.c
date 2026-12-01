@@ -40,6 +40,8 @@ char	   *sift_gpu_device = "";
 static SiftGpuShm *shm;
 static uint64 waited_ms;
 static int	answer_slot = -1;
+static uint64 answer_bytes = MaxAllocSize + 1;
+static uint32 answer_pages;
 static void (*kill_hook) (void);
 static void (*done_hook) (void);
 static Latch *woken;
@@ -105,11 +107,25 @@ int
 WaitLatch(Latch *l, int events, long timeout, uint32 wait_event_info)
 {
 	waited_ms += (uint64) timeout;
-	if (answer_slot >= 0 && slot_state(answer_slot) == SIFT_GPU_S_SUBMITTED)
+	if (answer_slot >= 0 && (slot_state(answer_slot) == SIFT_GPU_S_SUBMITTED || slot_state(answer_slot) == SIFT_GPU_S_RUNNING))
 	{
 		shm->slot[answer_slot].status = SIFT_VK_OK;
-		shm->slot[answer_slot].acc_bytes = MaxAllocSize + 1;
-		sift_gpu_slot_finish(&shm->slot[answer_slot], slot_gen(answer_slot), SIFT_GPU_S_SUBMITTED);
+		SiftGpuSlot *s = &shm->slot[answer_slot];
+
+		s->acc_bytes = answer_bytes;
+		if (answer_bytes <= MaxAllocSize)
+		{
+			uint64 offset = (uint64) answer_pages++ * SIFT_GPU_STAGE_BYTES;
+			uint64 bytes = Min(answer_bytes - offset, SIFT_GPU_STAGE_BYTES);
+
+			memset(sift_gpu_stage(shm, answer_slot), answer_pages, bytes);
+			if (offset + bytes < answer_bytes)
+			{
+				sift_gpu_slot_set(s, slot_gen(answer_slot), SIFT_GPU_S_PAGE);
+				return WL_TIMEOUT;
+			}
+		}
+		sift_gpu_slot_finish(s, slot_gen(answer_slot), slot_state(answer_slot));
 	}
 	return WL_TIMEOUT;
 }
@@ -197,6 +213,28 @@ test_result_alloc_fails(void)
 	SIFT_CHECK(failed);
 	SIFT_CHECK(slot_state(0) == SIFT_GPU_S_FREE);
 	SIFT_CHECK(sift_gpu_slot_claim(shm, &gen) == 0);
+}
+
+static void
+test_result_spans_pages(void)
+{
+	uint32 ops[SIFT_VK_OP_WORDS] = {0};
+	SiftVkJob job = {.ops = ops,.nops = 1};
+	SiftGpuConn conn = {.shm = shm,.rcx = CurrentMemoryContext};
+	SiftVkResult res;
+	const unsigned char *bytes;
+
+	fresh_shm();
+	answer_slot = 0;
+	answer_bytes = SIFT_GPU_STAGE_BYTES + 8;
+	answer_pages = 0;
+	SIFT_CHECK(remote_run(&conn, &job, &res) == SIFT_VK_OK);
+	bytes = (const unsigned char *) res.acc;
+	SIFT_CHECK(bytes[0] == 1 && bytes[SIFT_GPU_STAGE_BYTES - 1] == 1);
+	SIFT_CHECK(bytes[SIFT_GPU_STAGE_BYTES] == 2 && bytes[answer_bytes - 1] == 2);
+	SIFT_CHECK(slot_state(0) == SIFT_GPU_S_FREE);
+	answer_slot = -1;
+	answer_bytes = MaxAllocSize + 1;
 }
 
 /* The worker takes the job of slot i, as worker_loop does: a job whose backend left is dropped */
@@ -515,6 +553,8 @@ main(void)
 	if (unit_wants("gpu_result_alloc"))
 		test_result_alloc_fails();
 #endif
+	if (unit_wants("gpu_result_pages"))
+		test_result_spans_pages();
 	if (unit_wants("gpu_abandon_aba"))
 		test_abandon_aba();
 	if (unit_wants("gpu_claim_theft"))

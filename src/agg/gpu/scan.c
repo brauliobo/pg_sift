@@ -59,7 +59,6 @@ sift_gpu_agg_init_gucs(void)
 
 #define ROUTER_UNKNOWN_GROUPS		100000	/* modelled: the groups assumed when the planner has no estimate */
 
-#define DENSE_RESULT_WORDS		Min(SIFT_GPU_STAGE_BYTES / sizeof(uint64), SIFT_VK_MAX_DENSE_WORDS)
 #define HASH_EST_FACTOR				1.5
 #define CACHE_USE					0.75	/* of the device cache one job's decoded chunks may take: none of them is then evicted by the job itself */
 #define GRANULES_PER_JOB_SHARED		1024
@@ -188,7 +187,7 @@ choose_kernel(Exec *x)
 		return;
 	j->mode = j->nkeys == 0 ? SIFT_VK_UNGROUPED : SIFT_VK_HASH;
 	x->groups = 1;
-	if ((total = dense_groups(x, j, DENSE_RESULT_WORDS / (1 + 3 * j->naggs))) > 0)
+	if ((total = dense_groups(x, j, SIFT_VK_MAX_DENSE_WORDS / (1 + 3 * j->naggs))) > 0)
 	{
 		j->mode = SIFT_VK_DENSE;
 		x->groups = (double) total;
@@ -252,7 +251,7 @@ choose_finish(Exec *x)
 	}
 	make_prime(x);
 	*d = *j;
-	x->dgroups = j->nkeys == 0 ? 1 : dense_groups(x, d, DENSE_RESULT_WORDS);
+	x->dgroups = j->nkeys == 0 ? 1 : dense_groups(x, d, SIFT_VK_MAX_DENSE_WORDS);
 	if (x->dgroups == 0)
 		return "COUNT(DISTINCT) of the groups of keys that are not dense numbers";
 	d->mode = SIFT_VK_HASH;
@@ -316,22 +315,22 @@ resident_share(Exec *x)
 
 /* The room the tables of the jobs have in the memory of the worker: its peak less the fixed part and the least cache a job runs with; the cache the sift.gpu_cache_mb asks for is a ceiling that gives way to a table */
 static uint64
-table_room(void)
+table_room(const Exec *x)
 {
-	return SIFT_VK_VRAM_ENVELOPE - SIFT_VK_VRAM_FIXED - SIFT_VK_CACHE_MIN;
+	return sift_gpu_conn_caps(x->conn)->table_bytes;
 }
 
 static bool
-in_envelope(const SiftVkJob *j)
+in_envelope(const Exec *x, const SiftVkJob *j)
 {
-	return table_bytes(j) <= table_room();
+	return sift_vk_job_tables(j) <= table_room(x);
 }
 
 /* The cache the device runs the jobs with: its ceiling, or what the envelope leaves of it besides the largest table (agg/vk/cache.c sift_vk_fit_cache) */
 static uint64
 job_cache_bytes(const Exec *x)
 {
-	const uint64 room = SIFT_VK_VRAM_ENVELOPE - SIFT_VK_VRAM_FIXED - Min(x->tables, table_room());
+	const uint64 room = SIFT_VK_CACHE_MIN + table_room(x) - Min(x->tables, table_room(x));
 
 	return Min(x->cache_bytes, room / SIFT_VK_SLAB_BYTES * SIFT_VK_SLAB_BYTES);
 }
@@ -395,24 +394,13 @@ confirm_finish(Exec *x)
 	{
 		if (!whole)
 			return decline(x->run, "COUNT(DISTINCT) needs every granule in one job and none of the rows left to the CPU");
-		if (!in_envelope(&x->djob))
+		if (!in_envelope(x, &x->djob))
 			return decline(x->run, "the %llu MiB of pairs of COUNT(DISTINCT) would not fit the %llu MiB that the device memory leaves besides its least cache",
-						   (unsigned long long) (table_bytes(&x->djob) >> 20), (unsigned long long) (table_room() >> 20));
-		x->run->kernel = x->main_job ? j->mode : SIFT_VK_HASH;
-		return true;
+						   (unsigned long long) (table_bytes(&x->djob) >> 20), (unsigned long long) (table_room(x) >> 20));
 	}
-	if (j->finish == SIFT_VK_FIN_TOPK && !(whole && in_envelope(j)))
-	{
+	else if (j->finish == SIFT_VK_FIN_TOPK && !(whole && in_envelope(x, j)))
 		j->finish = SIFT_VK_FIN_GROUPS;
-		if (j->est_groups * 1.34 * (j->nkeys + 3 + 3 * j->naggs) * 8 > sift_gpu_conn_result_bytes(x->conn))
-			return decline(x->run, "the groups would not fit the result area of the worker, and the best %u of them cannot be had on the device: %s (table %llu MiB of the %llu MiB the device memory leaves)",
-						   x->q->topk.k, whole ? "the table would not fit its memory" : "the chunks do not all fit one job", (unsigned long long) (table_bytes(j) >> 20),
-						   (unsigned long long) (table_room() >> 20));
-	}
-	if (j->mode == SIFT_VK_HASH && j->finish == SIFT_VK_FIN_GROUPS &&
-		j->est_groups * 1.34 * (j->nkeys + 3 + 3 * j->naggs) * 8 > sift_gpu_conn_result_bytes(x->conn))
-		return decline(x->run, "the groups would not fit the result area of the worker");
-	x->run->kernel = j->mode;
+	x->run->kernel = x->dist && !x->main_job ? SIFT_VK_HASH : j->mode;
 	return true;
 }
 
@@ -448,12 +436,13 @@ setup(Exec *x, const char *why)
 		return decline(run, "%s", range);
 	if (x->units != NULL && x->units->n > 1 && x->dist)
 		return decline(run, "COUNT(DISTINCT) over the pieces the dictionaries of the parts cut the scan in");
-	if (x->units != NULL && x->units->n > 1 && x->job.finish == SIFT_VK_FIN_TOPK)
+	if (x->job.finish == SIFT_VK_FIN_TOPK && !sift_gpu_units_rank(x->units, &x->job.topk))
 		x->job.finish = SIFT_VK_FIN_GROUPS;
+	x->job.partial = x->job.mode == SIFT_VK_HASH && !x->dist;
 	set_tables(x);
 	if (!route(x))
 		return false;
-	return q->spec == NULL || confirm_finish(x);
+	return q->spec == NULL || (x->units != NULL && !x->dist) || confirm_finish(x);
 }
 
 static void
@@ -515,7 +504,7 @@ run_range(Exec *x, SiftVkJob *job, uint32 g0, uint32 gmax, uint32 *g1, SiftVkRes
 		larger.est_groups = Min(job->est_groups * 8, Max(p->rows, (uint64) 1024));
 		if (st == SIFT_GPU_NEED_BYTES && elide)
 			elide = false;
-		else if (st == SIFT_VK_OVERFLOW && job->mode == SIFT_VK_HASH && !grown && (job->finish == SIFT_VK_FIN_GROUPS || in_envelope(&larger)))
+		else if (st == SIFT_VK_OVERFLOW && job->mode == SIFT_VK_HASH && !grown && (job->finish == SIFT_VK_FIN_GROUPS || in_envelope(x, &larger)))
 		{
 			job->est_groups = larger.est_groups;
 			job->tables = sift_vk_job_tables(job);
@@ -535,6 +524,26 @@ status_why(Exec *x, SiftVkStatus st)
 	return (uint32) st < lengthof(why) && why[st] != NULL ? why[st] : sift_gpu_conn_error(x->conn);
 }
 
+static void
+take_retry(Exec *x, uint32 g0, const SiftVkResult *res)
+{
+	x->run->partial_jobs++;
+	if (x->run->retry == NULL)
+		x->run->retry = palloc0((Size) x->plan->ngran * sizeof(*x->run->retry));
+	for (uint32 off = 0; off < res->retry_words; off += SIFT_VK_RETRY_WORDS, g0++)
+	{
+		const uint64 *mask = res->retry + off;
+
+		for (uint32 w = 0; w < SIFT_VK_RETRY_WORDS; w++)
+			if (mask[w])
+			{
+				x->run->retry[g0] = memcpy(palloc(SIFT_VK_RETRY_WORDS * sizeof(uint64)), mask,
+										  SIFT_VK_RETRY_WORDS * sizeof(uint64));
+				break;
+			}
+	}
+}
+
 /* Runs every granule of the plan as job; NULL when done, else why the CPU must take over (an error of the program is raised) */
 static const char *
 run_all(Exec *x, SiftVkJob *job, void (*take) (Exec *, const SiftVkResult *, void *), void *arg)
@@ -550,7 +559,9 @@ run_all(Exec *x, SiftVkJob *job, void (*take) (Exec *, const SiftVkResult *, voi
 
 		if (st == SIFT_VK_PROG_ERROR && res.has_err)
 			raise_program_error(&res);
-		if (st != SIFT_VK_OK)
+		if (st == SIFT_VK_PARTIAL)
+			take_retry(x, g0, &res);
+		else if (st != SIFT_VK_OK)
 			return why != NULL ? why : status_why(x, st);
 		count_run(x->run, &res);
 		take(x, &res, arg);
@@ -596,12 +607,23 @@ run_whole(Exec *x, SiftVkJob *job, void (*take) (Exec *, const SiftVkResult *, v
 	st = run_range(x, job, x->glo, x->ghi, &g1, &res, &why);
 	if (st == SIFT_VK_PROG_ERROR && res.has_err)
 		raise_program_error(&res);
-	if (st != SIFT_VK_OK)
+	if (st == SIFT_VK_PARTIAL)
+		take_retry(x, x->glo, &res);
+	else if (st != SIFT_VK_OK)
 		return why != NULL ? why : status_why(x, st);
 	count_run(x->run, &res);
-	if (g1 < x->ghi)
+	if (g1 < x->ghi && st != SIFT_VK_PARTIAL)
 		return "the chunks of the scan did not all stay on the device";
 	take(x, &res, arg);
+	if (g1 < x->ghi)
+	{
+		Exec tail = *x;
+		SiftVkJob remaining = *job;
+
+		tail.glo = g1;
+		remaining.finish = SIFT_VK_FIN_GROUPS;
+		return run_all(&tail, &remaining, take, arg);
+	}
 	return NULL;
 }
 
@@ -745,6 +767,8 @@ run_aggs(Exec *x, void *arg)
 static const char *
 run_units(Exec *x, void *arg)
 {
+	const SiftVkFinish finish = x->job.finish;
+
 	for (uint32 i = 0; x->units != NULL && i < x->units->n; i++)
 	{
 		SiftGpuQuery qu = *x->q;
@@ -758,7 +782,14 @@ run_units(Exec *x, void *arg)
 		if (x->q->dict != NULL && x->q->dict->where != NULL)
 			qu.where = &x->unit->where;
 		sift_gpu_emit_init(x->em);
-		if ((why = sift_gpu_emit_agg(x->em, &qu, &x->job)) != NULL || (why = run_aggs(x, arg)) != NULL)
+		if ((why = sift_gpu_emit_agg(x->em, &qu, &x->job)) != NULL)
+			return why;
+		x->job.finish = finish;
+		if (!confirm_finish(x))
+			return x->run->why;
+		if (x->job.finish == SIFT_VK_FIN_TOPK)
+			make_prime(x);
+		if ((why = run_aggs(x, arg)) != NULL)
 			return why;
 	}
 	return x->units != NULL ? NULL : run_aggs(x, arg);
@@ -781,7 +812,9 @@ drive(Exec *x, const char *translated, const char *(*run) (Exec *, void *), void
 
 	if (ok && (why = run(x, arg)) != NULL)
 	{
-		ok = decline(x->run, "%s", why);
+		ok = false;
+		if (why != x->run->why)
+			decline(x->run, "%s", why);
 		if (sift_gpu_mode == SIFT_GPU_ON)
 			ereport(WARNING, (errmsg("sift.gpu: %s; the scan runs on the CPU", why)));
 	}
@@ -932,6 +965,8 @@ sift_gpu_agg_explain(const SiftGpuRun *run, ExplainState *es)
 	ExplainPropertyText("GPU Storage Parts", psprintf("%u of %u parts, %u granules, %llu deleted rows masked", run->parts, run->parts_all, run->granules, (unsigned long long) run->dead_rows), es);
 	ExplainPropertyText("GPU Transfers", psprintf("%u on the device, %u sent (%.1f MB, %.1f MB of them LZ4), %u batches", run->resident, run->uploaded, run->bytes_up / 1048576.0,
 											   run->bytes_lz4 / 1048576.0, run->batches), es);
+	if (es->analyze && run->partial_jobs)
+		ExplainPropertyInteger("GPU Partial Hash Jobs", NULL, run->partial_jobs, es);
 	if (es->analyze)
 		ExplainPropertyText("GPU Timing", psprintf("stage %.3f ms, decode %.3f ms, kernel %.3f ms, readback %.3f ms (wall %.3f ms, of it %.3f ms making kernels)", run->times.stage_ms, run->times.decode_ms,
 												 run->times.kernel_ms, run->times.readback_ms, run->times.wall_ms, run->times.compile_ms), es);

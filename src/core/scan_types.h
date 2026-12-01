@@ -172,4 +172,27 @@ sift_f2_tid_set(ItemPointer tid, uint64 addr)
 	ItemPointerSet(tid, (BlockNumber) (addr >> 16), (OffsetNumber) (addr & 0xFFFF));
 }
 
+typedef struct SiftScanRowMask
+{
+	const uint64 *(*rows) (const void *arg, uint64 generation, uint32 granule);
+	const void *arg;
+} SiftScanRowMask;
+
+static inline bool
+sift_scan_mask_empty(const uint64 *mask, uint32 rows)
+{
+	for (uint32 w = 0; w < (rows + 63) / 64; w++)
+		if (mask[w])
+			return false;
+	return true;
+}
+
+static inline void
+sift_scan_mask_intersect(const uint64 *mask, uint64 *active, uint32 rows)
+{
+	if (mask != NULL)
+		for (uint32 w = 0; w < (rows + 63) / 64; w++)
+			active[w] &= mask[w];
+}
+
 #endif							/* SIFT_CORE_SCAN_TYPES_H */

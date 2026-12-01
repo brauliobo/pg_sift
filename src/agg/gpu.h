@@ -18,6 +18,7 @@ typedef struct SiftAggGpu
 	struct SiftGpuRun *run;
 	uint64	   *skip;
 	int			nskip;
+	const struct SiftScanRowMask *cpu_rows;
 } SiftAggGpu;
 
 /*

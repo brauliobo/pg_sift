@@ -70,22 +70,33 @@ plan_finish(const SiftVkJob *job, Plan *p)
 	return job->nkeys >= 1;
 }
 
-/* the table of groups and the result of a hash job, the slots as many as the groups it expects ask for but for the largest table that room bytes of memory allow */
+static uint64_t
+hash_bytes(const SiftVkJob *job, const Plan *p)
+{
+	const uint64_t out = job->finish == SIFT_VK_FIN_TOPK ?
+		(uint64_t) p->ht_maxload * (p->stride - 1) * 8 : p->out_bytes;
+
+	return p->ht_bytes + out + (uint64_t) p->retry_words * 8;
+}
+
 static bool
 size_hash(const SiftVkJob *job, uint64_t room, Plan *p)
 {
-	uint64_t	est = job->est_groups ? job->est_groups : 4096,
-				slots;
+	const uint64_t est = job->est_groups ? job->est_groups : 4096;
 
 	p->stride = job->nkeys + 3 + 3 * job->naggs;
-	slots = pow2_ge(est * 2);
-	while (slots > 4096 && (slots * p->stride * 8 > room || slots * p->stride * 8 > ((uint64_t) 3 << 30)))
-		slots >>= 1;
-	p->ht_mask = (uint32_t) slots - 1;
-	p->ht_maxload = (uint32_t) (slots / 4 * 3);
-	p->ht_bytes = slots * p->stride * 8;
-	p->out_bytes = (uint64_t) p->ht_maxload * (p->stride - 1) * 8;
-	return plan_finish(job, p);
+	for (uint64_t slots = pow2_ge(est * 2); slots >= 4096; slots >>= 1)
+	{
+		p->ht_mask = (uint32_t) slots - 1;
+		p->ht_maxload = (uint32_t) (slots / 4 * 3);
+		p->ht_bytes = slots * p->stride * 8;
+		p->out_bytes = (uint64_t) p->ht_maxload * (p->stride - 1) * 8;
+		if (!plan_finish(job, p))
+			return false;
+		if (hash_bytes(job, p) <= room)
+			return true;
+	}
+	return false;
 }
 
 uint64_t
@@ -93,7 +104,7 @@ sift_vk_job_tables(const SiftVkJob *job)
 {
 	Plan		p = {0};
 
-	return job->mode == SIFT_VK_HASH && size_hash(job, UINT64_MAX, &p) ? p.ht_bytes + p.out_bytes : 0;
+	return job->mode == SIFT_VK_HASH && size_hash(job, UINT64_MAX, &p) ? hash_bytes(job, &p) : 0;
 }
 
 bool
@@ -136,9 +147,17 @@ plan_job(SiftVk *vk, const SiftVkJob *job, Plan *p)
 			snprintf(vk->err, sizeof(vk->err), "a hash job has a key");
 			return false;
 		}
-		if (!size_hash(job, vk->caps.vram_budget_free / 4, p))
+		uint64_t room = vk->caps.vram_budget_free / 4;
+
+		if (vk->envelope && room > vk->caps.table_bytes)
+			room = vk->caps.table_bytes;
+		if (room > vk->props.limits.maxStorageBufferRange)
+			room = vk->props.limits.maxStorageBufferRange;
+		if (job->partial)
+			p->retry_words = job->ngran * SIFT_VK_RETRY_WORDS;
+		if (!size_hash(job, room, p))
 		{
-			snprintf(vk->err, sizeof(vk->err), "the finish of a hash job does not fit the dense groups or the candidates");
+			snprintf(vk->err, sizeof(vk->err), "the hash job does not fit the device memory or the finish limits");
 			return false;
 		}
 	}
@@ -148,7 +167,9 @@ plan_job(SiftVk *vk, const SiftVkJob *job, Plan *p)
 		p->out_bytes = (uint64_t) p->cand_cap * 16;
 		p->flags = (job->sort_float ? SIFT_VK_FL_SORT_FLOAT : 0) | (job->topn_nulls ? SIFT_VK_FL_NULLS : 0);
 	}
-	if (!sift_vk_fit_cache(vk, job->tables ? job->tables : p->ht_bytes + p->out_bytes))
+	const uint64_t tables = job->mode == SIFT_VK_HASH ? hash_bytes(job, p) : p->out_bytes;
+
+	if (!sift_vk_fit_cache(vk, job->tables > tables ? job->tables : tables))
 	{
 		snprintf(vk->err, sizeof(vk->err), "no room for the cache the job leaves it");
 		return false;

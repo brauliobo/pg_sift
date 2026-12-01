@@ -62,6 +62,7 @@ struct SiftStoreScan
 /* What a part holds while it is read: the run holds a SiftStorePart for every part of its partitions, only the one being read holds this */
 typedef struct SiftPartRead
 {
+	const uint64 *row_mask;
 	MemoryContext gcx;
 	SiftF2Spans spans;
 	int			nspans;

@@ -67,7 +67,14 @@ agg_scan_source(SiftAggState *st, const SiftAggScanSrc *src, Snapshot snap)
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	const bool	unnest = st->spec->ext != NULL && st->spec->ext->unnest;
 	SiftAggScanSrc pass = *src;
+	SiftAggSpec spec;
 
+	if (st->gpu.cpu_rows != NULL)
+	{
+		spec = *src->spec;
+		spec.cpu_rows = st->gpu.cpu_rows;
+		pass.spec = &spec;
+	}
 	if (st->star != NULL && src->index != NULL)
 		pass.keys = sift_agg_star_scan_keys(st->star, src->index, src->keys, unnest ? 0 : src->nkeys, src->ops->zone->in_keys_max, &pass.nkeys);
 	else if (unnest)
@@ -77,7 +84,7 @@ agg_scan_source(SiftAggState *st, const SiftAggScanSrc *src, Snapshot snap)
 	else if (src->ops->zone == NULL)
 		sift_agg_open_scan_run(src->spec, st->group, src->ops, st->css.ss.ps.state, src->heap, src->index, &st->stats);
 	else if (src->index == NULL)
-		scan_table_with_text(st, src, snap, st->star);
+		scan_table_with_text(st, &pass, snap, st->star);
 	else
 		scan_with_text(st, &pass, snap, st->star);
 	MemoryContextSwitchTo(old);
@@ -115,7 +122,7 @@ exec_agg_scan(SiftAggState *st, Snapshot snap)
 		st->group = sift_agg_group_new(st->spec, st->spec->part_finish ? st->pcx : st->gcx, desc);
 	if (st->spec->ext != NULL)
 		agg_scan_ext(st, snap);
-	else if (st->spec->part_finish || st->gpu.nskip > 0 || !sift_agg_dist_sweep(&st->group, st->gcx, st->spec, st->sources, st->nsources, snap, &st->stats, desc))
+	else if (st->spec->part_finish || st->gpu.nskip > 0 || st->gpu.cpu_rows != NULL || !sift_agg_dist_sweep(&st->group, st->gcx, st->spec, st->sources, st->nsources, snap, &st->stats, desc))
 		for (int k = 0; k < (st->spec->part_finish ? 1 : st->nsources); k++)
 			agg_scan_source(st, &st->sources[k], snap);
 	sift_agg_group_finish(st->group);
