@@ -767,6 +767,7 @@ TESTING_REGRESS += table/f2/promote_open_cursor
 TESTING_REGRESS += table/f2/row_pack
 TESTING_REGRESS += table/f2/scan_pacer
 TESTING_REGRESS += table/f2/set_am_tiered
+TESTING_REGRESS += table/f2/staged_rowlock_bound
 TESTING_REGRESS += table/f2/temp_shm
 TESTING_REGRESS += table/f2/tid_range
 TESTING_REGRESS += table/f2/ttl_drop_acid

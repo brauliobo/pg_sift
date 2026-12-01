@@ -120,9 +120,8 @@ unique_indexes(Relation rel, SiftTblF2Extra *x)
 		if (!HeapTupleIsValid(tup))
 			continue;
 		ix = (Form_pg_index) GETSTRUCT(tup);
-		x->has_unique = x->has_unique || ix->indisunique;
-		x->has_partial_or_expr_unique = x->has_partial_or_expr_unique ||
-			(ix->indisunique && (!heap_attisnull(tup, Anum_pg_index_indpred, NULL) || !heap_attisnull(tup, Anum_pg_index_indexprs, NULL)));
+		x->has_unique = x->has_unique || ix->indisunique || ix->indisexclusion;
+		x->has_exclusion = x->has_exclusion || ix->indisexclusion;
 		ReleaseSysCache(tup);
 	}
 	list_free(indexes);

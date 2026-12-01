@@ -227,8 +227,10 @@ track_oldest_committed(SiftRowLockEntry *e, void *arg)
  * memory for a chunk (o->no_memory). A stripe without room frees the shells and the updates that no snapshot can still wait on, then reuses the slot of the oldest committed update (its successor is on
  * disk), and only then takes a chunk: what is not a lock in flight does not make the stripe grow.
  */
+#define SIFT_ROWLOCK_STAGED_CAP	4096
+
 static SiftRowLockEntry *
-slot_for_write(int si, const SiftRowLockKey *k, Outside *o)
+slot_for_write(int si, const SiftRowLockKey *k, Outside *o, bool allow_chunk)
 {
 	SiftRowLockEntry *oldest = NULL;
 
@@ -253,20 +255,14 @@ slot_for_write(int si, const SiftRowLockKey *k, Outside *o)
 		sift_rowlock_reset(rows, si, oldest, k);
 		return oldest;
 	}
-	if (!sift_rowlock_has_room(rows, si) && !sift_rowlock_has_spare())
+	if (!sift_rowlock_has_room(rows, si))
 	{
-		o->wants_chunk = !o->no_memory;
-		return NULL;
+		if (!allow_chunk)
+			return NULL;
+		if (!sift_rowlock_has_spare())
+			return (o->wants_chunk = !o->no_memory), NULL;
 	}
 	return sift_rowlock_add(rows, si, k);
-}
-
-static SiftRowLockEntry *
-entry_for_write(int si, const SiftRowLockKey *k, Outside *o)
-{
-	SiftRowLockEntry *e = sift_rowlock_find(rows, si, k);
-
-	return e != NULL ? e : slot_for_write(si, k, o);
 }
 
 /* ---- what this transaction touched, to settle at its end (f2_lock_touched.c) ---- */
@@ -298,15 +294,16 @@ static void
 clear_overflow(const SiftRowLockKey *k, MultiXactId mx)
 {
 	int			si = sift_rowlock_stripe_of(k);
+	uint8	   *tag = NULL;
 	SiftRowLockEntry *e;
 
 	sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-	e = sift_rowlock_find(rows, si, k);
+	e = sift_rowlock_find_tagged(rows, si, k, &tag);
 	if (e != NULL && e->overflow_mxid == mx)
 	{
 		e->overflow_mxid = InvalidMultiXactId;
 		if (idle(e))
-			sift_rowlock_remove(rows, si, e);
+			sift_rowlock_remove_tagged(rows, si, e, tag);
 	}
 	stripe_unlock(si);
 }
@@ -327,11 +324,11 @@ retire_overflow(const SiftRowLockKey *k, MultiXactId mx)
 static bool
 settle_locked(const SiftTouched *t, int si, bool commit, bool keep_speculative, MultiXactId *overflow)
 {
-	SiftRowLockEntry *e;
+	uint8	   *tag = NULL;
+	SiftRowLockEntry *e = sift_rowlock_find_tagged(rows, si, &t->key, &tag);
 	bool		settled;
 	int			nholders;
 
-	e = sift_rowlock_find(rows, si, &t->key);
 	settled = e == NULL || !keep_speculative || (e->flags & SIFT_ROWLOCK_SPECULATIVE) == 0;
 	if (e != NULL && settled)
 	{
@@ -352,7 +349,7 @@ settle_locked(const SiftTouched *t, int si, bool commit, bool keep_speculative, 
 			e->updater_fxid = FullTransactionIdFromU64(t->xid);
 		}
 		else if (idle(e))
-			sift_rowlock_remove(rows, si, e);
+			sift_rowlock_remove_tagged(rows, si, e, tag);
 		else if ((e->flags & ~SIFT_ROWLOCK_LAST_LOCKER) == 0 && e->nholders == 0)
 			*overflow = e->overflow_mxid;
 	}
@@ -637,7 +634,8 @@ static SiftRowLockResult
 try_acquire(Relation rel, const SiftRowLockKey *k, int si, uint64 part_id, LockTupleMode mode, SiftHoldOutside *o, Outside *out)
 {
 	SiftRowLockResult r = {.result = TM_Ok,.prev_mode = (int) mode};
-	SiftRowLockEntry *e = sift_rowlock_find(rows, si, k);
+	uint8	   *tag = NULL;
+	SiftRowLockEntry *e = sift_rowlock_find_tagged(rows, si, k, &tag);
 
 	if (e != NULL && MultiXactIdIsValid(e->overflow_mxid) && !sift_mx_has(&o->seen, e->overflow_mxid))
 	{
@@ -652,13 +650,13 @@ try_acquire(Relation rel, const SiftRowLockKey *k, int si, uint64 part_id, LockT
 		reap_prepared(e, &o->seen, &o->ask);
 	if (e != NULL && removable(e, &o->ask))
 	{
-		sift_rowlock_remove(rows, si, e);
+		sift_rowlock_remove_tagged(rows, si, e, tag);
 		e = NULL;
 	}
 	if (e != NULL)
 		judge_entry(e, mode, &r, &o->seen, &o->ask);
 	if (r.result == TM_Ok && e == NULL)
-		e = slot_for_write(si, k, out);
+		e = slot_for_write(si, k, out, true);
 	r.stripe_full = r.result == TM_Ok && e == NULL;
 	if (r.result == TM_Ok && e != NULL)
 		r.prev_mode = own_mode(e, &o->seen);
@@ -794,6 +792,20 @@ range_bounds(uint64 lo, uint64 hi)
 }
 
 static bool
+stage_range(SiftRowLockEntry *e, FullTransactionId xid, uint64 bounds)
+{
+	uint16		lo = (uint16) (bounds >> 16), hi = (uint16) (bounds & PG_UINT16_MAX);
+	uint16		old_lo = (uint16) (e->updated_tid >> 16), old_hi = (uint16) (e->updated_tid & PG_UINT16_MAX);
+
+	if ((e->flags & SIFT_ROWLOCK_STAGED_INSERT) == 0)
+		return (e->updated_tid = bounds), true;
+	if (!FullTransactionIdEquals(e->updater_fxid, xid) || (e->flags & SIFT_ROWLOCK_NEED_FLUSH) != 0 || lo < old_lo || lo > old_hi + 1)
+		return false;
+	e->updated_tid = range_bounds(old_lo, Max(old_hi, hi));
+	return true;
+}
+
+static bool
 set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds)
 {
 	SiftRowLockKey k = key_of(&rel->rd_locator, tid);
@@ -801,7 +813,6 @@ set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds)
 	SiftRowLockEntry *e;
 	SiftXidAsk	ask = {.rel = rel};
 	Outside		out = OUTSIDE_INIT(&ask);
-
 	FullTransactionId xid = GetCurrentFullTransactionId();
 
 	if (!tier1_ready())
@@ -809,22 +820,17 @@ set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds)
 	for (;;)
 	{
 		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-		e = entry_for_write(si, &k, &out);
-		if (e != NULL)
+		e = sift_rowlock_find(rows, si, &k);
+		if (e == NULL && sift_touched_staged_count() < SIFT_ROWLOCK_STAGED_CAP)
+			e = slot_for_write(si, &k, &out, false);
+		if (e != NULL && (bounds == 0 || stage_range(e, xid, bounds)))
 		{
-			if (bounds != 0 && (e->flags & SIFT_ROWLOCK_STAGED_INSERT) != 0 &&
-				(!FullTransactionIdEquals(e->updater_fxid, xid) || (bounds >> 16) > (e->updated_tid & PG_UINT16_MAX) + 1))
-				e = NULL;
-			else
-			{
-				if (bounds != 0)
-					e->updated_tid = (e->flags & SIFT_ROWLOCK_STAGED_INSERT) != 0 ?
-						(e->updated_tid & ~UINT64CONST(0xffff)) | (bounds & PG_UINT16_MAX) : bounds;
-				sift_xact_touch();
-				sift_spec_stage(e, xid, token);
-				(void) sift_touched_add(&k, SIFT_ESC_PART_ALL);
-			}
+			sift_xact_touch();
+			sift_spec_stage(e, xid, token);
+			(void) sift_touched_add(&k, SIFT_ESC_PART_ALL);
 		}
+		else
+			e = NULL;
 		stripe_unlock(si);
 		if (!needs_outside(&out))
 			break;
@@ -835,19 +841,13 @@ set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds)
 }
 
 bool
-sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token)
-{
-	return set_staged(rel, tid, token, 0);
-}
+sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token) { return set_staged(rel, tid, token, 0); }
 
 bool
-sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi)
-{
-	return set_staged(rel, sift_spec_range_key(lo), 0, range_bounds(lo, hi));
-}
+sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi) { return set_staged(rel, sift_spec_range_key(lo), 0, range_bounds(lo, hi)); }
 
 SiftRowLockEntry *
-sift_tbl_rowlock_find_locked(Relation rel, uint64 tid, LWLockMode mode, int *si)
+sift_tbl_rowlock_find_locked(Relation rel, uint64 tid, LWLockMode mode, int *si, uint8 **tag)
 {
 	SiftRowLockKey k = key_of(&rel->rd_locator, tid);
 	SiftRowLockEntry *e;
@@ -856,7 +856,7 @@ sift_tbl_rowlock_find_locked(Relation rel, uint64 tid, LWLockMode mode, int *si)
 	if (!tier1_ready() || sift_rowlock_stripe_empty(rows, *si))
 		return NULL;
 	sift_rowlock_stripe_acquire(rows, *si, mode);
-	e = sift_rowlock_find(rows, *si, &k);
+	e = sift_rowlock_find_tagged(rows, *si, &k, tag);
 	if (e == NULL)
 		stripe_unlock(*si);
 	return e;
@@ -875,13 +875,13 @@ sift_tbl_rowlock_unlock(int si)
 }
 
 void
-sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e)
+sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e, uint8 *tag)
 {
 	SiftRowLockKey k = e->key;
 
 	if (!idle(e))
 		return;
-	sift_rowlock_remove(rows, si, e);
+	sift_rowlock_remove_tagged(rows, si, e, tag);
 	sift_touched_forget(&k);
 }
 

@@ -188,7 +188,12 @@ stage_row(Relation rel, SiftF2Store *store, TupleTableSlot *slot, CommandId cid,
 static void
 publish_staged(Relation rel, SiftF2Store *store, uint64 tid, uint32 token)
 {
-	if ((token != 0 || sift_tbl_extra(store)->has_unique) && !sift_tbl_rowlock_set_staged(rel, tid, token))
+	bool		ok;
+
+	if (token == 0 && !sift_tbl_extra(store)->has_unique)
+		return;
+	ok = token == 0 ? sift_tbl_rowlock_set_staged_range(rel, tid, tid) : sift_tbl_rowlock_set_staged(rel, tid, token);
+	if (!ok)
 		sift_stage_flush(rel);
 }
 
@@ -308,7 +313,7 @@ sift_tbl_f2_tuple_insert_speculative(Relation rel, TupleTableSlot *slot, Command
 	CheckForSerializableConflictIn(rel, NULL, InvalidBlockNumber);
 	tid = stage_row(rel, store, slot, cid, false);
 	publish_staged(rel, store, tid, specToken);
-	if (sift_tbl_extra(store)->has_partial_or_expr_unique)
+	if (sift_tbl_extra(store)->has_exclusion)
 		sift_stage_flush(rel);
 	pgstat_count_heap_insert(rel, 1);
 }

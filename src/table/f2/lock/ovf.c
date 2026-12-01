@@ -177,7 +177,7 @@ chunk_at(dsa_area *a, dsa_pointer p)
 
 /* The entry of the n whose tag is the key's, eight tags to a compare: every byte of the word that is zero after the xor shows its high bit, and a byte that only looks like it is told apart by the key */
 static SiftRowLockEntry *
-find_tagged(const uint8 *tags, uint32 n, SiftRowLockEntry *entries, const SiftRowLockKey *k)
+find_tagged(uint8 *tags, uint32 n, SiftRowLockEntry *entries, const SiftRowLockKey *k, uint8 **tag)
 {
 	uint64		want = sift_rowlock_tag(k) * TAG_ONES;
 
@@ -192,26 +192,36 @@ find_tagged(const uint8 *tags, uint32 n, SiftRowLockEntry *entries, const SiftRo
 			uint32		i = w + pg_rightmost_one_pos64(hit) / 8;
 
 			if (i < n && memcmp(&entries[i].key, k, sizeof(*k)) == 0)
+			{
+				if (tag != NULL)
+					*tag = &tags[i];
 				return &entries[i];
+			}
 		}
 	}
 	return NULL;
 }
 
 SiftRowLockEntry *
-sift_rowlock_find(SiftRowLockTable *t, int si, const SiftRowLockKey *k)
+sift_rowlock_find_tagged(SiftRowLockTable *t, int si, const SiftRowLockKey *k, uint8 **tag)
 {
-	SiftRowLockEntry *e = find_tagged(t->hdr[si].tags, t->hdr[si].table_n, t->stripes[si].entries, k);
+	SiftRowLockEntry *e = find_tagged(t->hdr[si].tags, t->hdr[si].table_n, t->stripes[si].entries, k, tag);
 	dsa_area   *a = t->hdr[si].overflow != InvalidDsaPointer ? area : NULL;
 
 	for (dsa_pointer p = t->hdr[si].overflow; e == NULL && a != NULL && p != InvalidDsaPointer;)
 	{
 		SiftRowLockChunk *c = chunk_at(a, p);
 
-		e = find_tagged(c->tags, c->n, c->entries, k);
+		e = find_tagged(c->tags, c->n, c->entries, k, tag);
 		p = c->next;
 	}
 	return e;
+}
+
+SiftRowLockEntry *
+sift_rowlock_find(SiftRowLockTable *t, int si, const SiftRowLockKey *k)
+{
+	return sift_rowlock_find_tagged(t, si, k, NULL);
 }
 
 bool
@@ -279,12 +289,18 @@ tag_of(SiftRowLockTable *t, int si, const SiftRowLockEntry *e)
 	}
 }
 
-void
-sift_rowlock_reset(SiftRowLockTable *t, int si, SiftRowLockEntry *e, const SiftRowLockKey *k)
+static void
+reset_tagged(SiftRowLockEntry *e, uint8 *tag, const SiftRowLockKey *k)
 {
 	memset(e, 0, sizeof(*e));
 	e->key = *k;
-	*tag_of(t, si, e) = sift_rowlock_tag(k);
+	*tag = sift_rowlock_tag(k);
+}
+
+void
+sift_rowlock_reset(SiftRowLockTable *t, int si, SiftRowLockEntry *e, const SiftRowLockKey *k)
+{
+	reset_tagged(e, tag_of(t, si, e), k);
 }
 
 SiftRowLockEntry *
@@ -293,9 +309,15 @@ sift_rowlock_add(SiftRowLockTable *t, int si, const SiftRowLockKey *k)
 	SiftRowLockStripeHdr *h = &t->hdr[si];
 	SiftRowLockChunk *c;
 	SiftRowLockEntry *e;
+	uint8	   *tag;
 
 	if (h->table_n < SIFT_ROWLOCK_BUCKETS)
-		e = &t->stripes[si].entries[h->table_n++];
+	{
+		uint16		idx = h->table_n++;
+
+		e = &t->stripes[si].entries[idx];
+		tag = &h->tags[idx];
+	}
 	else
 	{
 		if (!sift_rowlock_has_room(t, si))
@@ -309,9 +331,10 @@ sift_rowlock_add(SiftRowLockTable *t, int si, const SiftRowLockKey *k)
 			spare = InvalidDsaPointer;
 		}
 		c = chunk_at(area, h->overflow);
-		e = &c->entries[c->n++];
+		e = &c->entries[c->n];
+		tag = &c->tags[c->n++];
 	}
-	sift_rowlock_reset(t, si, e, k);
+	reset_tagged(e, tag, k);
 	count_entry(t, si, 1);
 	return e;
 }
@@ -340,6 +363,12 @@ remove_tagged(SiftRowLockTable *t, int si, SiftRowLockEntry *e, uint8 *tag)
 		c->next = emptied;
 		emptied = head;
 	}
+}
+
+void
+sift_rowlock_remove_tagged(SiftRowLockTable *t, int si, SiftRowLockEntry *e, uint8 *tag)
+{
+	remove_tagged(t, si, e, tag);
 }
 
 void

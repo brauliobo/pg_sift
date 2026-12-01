@@ -852,10 +852,25 @@ sift_stage_rows_among(Relation rel, const uint64 *tids, int n, bool *held)
 
 	if (st == NULL || n == 0 || st->total_rows == 0)
 		return;
-	tid_htab_ensure(st);
 	for (int i = 0; i < n; i++)
-		if (tid_htab_has(st, tids[i]))
-			held[i] = true;
+		if ((tids[i] & PG_UINT16_MAX) == PG_UINT16_MAX)
+		{
+			uint64		lo = tids[i] & ~UINT64CONST(0xFFFF);
+
+			if (st->tid_min <= tids[i] && st->tid_max >= lo)
+				for (int j = 0; j < st->nparts; j++)
+					if (part_holds_in(&st->parts[j], lo, tids[i]))
+					{
+						held[i] = true;
+						break;
+					}
+		}
+		else
+		{
+			tid_htab_ensure(st);
+			if (tid_htab_has(st, tids[i]))
+				held[i] = true;
+		}
 }
 
 const SiftTxnStage *

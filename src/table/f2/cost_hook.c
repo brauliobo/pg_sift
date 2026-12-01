@@ -102,10 +102,21 @@ f2_index_costestimate(PlannerInfo *root, IndexPath *path, double loop_count, Cos
 static void
 price_fetches(Oid relid, RelOptInfo *rel)
 {
-	if (!sift_relid_is_sift_table(relid) || !sift_tbl_is_f2_oid(relid))
+	ListCell   *lc;
+	bool		is_f2;
+
+	if (!sift_relid_is_sift_table(relid))
 		return;
-	foreach_node(IndexOptInfo, index, rel->indexlist)
-		index->amcostestimate = f2_index_costestimate;
+	is_f2 = sift_tbl_is_f2_oid(relid);
+	foreach(lc, rel->indexlist)
+	{
+		IndexOptInfo *index = lfirst_node(IndexOptInfo, lc);
+
+		if (index->relam == BRIN_AM_OID)
+			rel->indexlist = foreach_delete_current(rel->indexlist, lc);
+		else if (is_f2)
+			index->amcostestimate = f2_index_costestimate;
+	}
 }
 
 #if PG_VERSION_NUM < 190000

@@ -68,6 +68,9 @@ typedef struct SiftF2HostOps
 	/* The wide values of the rows of a stage written to their own extents, just before the rows are encoded as a part or a slab batch (col/f2/l0/stage.c); NULL on sift_col */
 	void		(*spill_wide_blobs) (Relation rel, SiftRowBuf *rb);
 
+	/* The staged rows of the relation were written out (col/f2/l0/stage_flush.c); NULL on sift_col */
+	void		(*on_stage_written) (Relation rel);
+
 	/* The options of the relation: reloptions for an index, sift.table_option_values for a table */
 	void		(*load_options) (Relation rel, struct SiftF2Store *store, MemoryContext cx);
 
