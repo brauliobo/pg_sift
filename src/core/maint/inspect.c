@@ -111,7 +111,6 @@ Datum
 sift_maint_pacer(PG_FUNCTION_ARGS)
 {
 	TupleDesc	desc;
-	SiftMaintRow *rows = palloc(SIFT_MAINT_SLOTS * sizeof(SiftMaintRow));
 	SiftMaintStatus status;
 	SiftPacerSnapshot pace;
 	Datum		v[MP_NCOLS] = {0};
@@ -126,7 +125,7 @@ sift_maint_pacer(PG_FUNCTION_ARGS)
 		memset(nulls, true, sizeof(nulls));
 		return sift_result_row(fcinfo, v, nulls);
 	}
-	(void) queue_copy(rows, &status);
+	(void) queue_copy(NULL, &status);
 	sift_pacer_snapshot(&pace);
 	others = Max(0, sift_maint_server_host.bgworkers_in_use() - (int) status.workers_active);
 	v[MP_WORKERS_ACTIVE] = Int32GetDatum((int32) status.workers_active);

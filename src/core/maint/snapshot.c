@@ -16,28 +16,49 @@ row_order(const void *a, const void *b)
 }
 
 static int
-copy_rows(SiftMaintShmem *m, TimestampTz now, SiftMaintRow rows[SIFT_MAINT_SLOTS], SiftMaintStatus *st)
+copy_slot(const SiftMaintShmem *m, int i, TimestampTz now, SiftMaintRow *rows, SiftMaintStatus *st, int *n)
 {
-	int			n = 0;
+	const SiftMaintSlot *s = &m->slot[i];
 
-	memset(st, 0, sizeof(*st));
-	for (int i = 0; i < SIFT_MAINT_SLOTS; i++)
+	if (m->khash[i] == 0 || s->state == SIFT_SLOT_FREE)
+		return 0;
+	if (s->tier >= SIFT_TIERS)
+		return -1;
+	if (rows != NULL)
 	{
-		const SiftMaintSlot *s = &m->slot[i];
-
-		if (m->khash[i] == 0 || s->state == SIFT_SLOT_FREE)
-			continue;
-		rows[n++] = (SiftMaintRow) {
+		if (*n >= SIFT_MAINT_SLOTS)
+			return -1;
+		rows[(*n)++] = (SiftMaintRow) {
 			.pid = s->pid, .db = s->db, .rel = s->rel, .part_id = s->part_id, .kind = (SiftMaintKind) s->kind,
 			.tier = (SiftPacerTier) s->tier, .phase = (SiftMaintPhase) s->phase, .done = s->done, .total = s->total,
 			.bytes_written = s->bytes_written, .queued = s->state == SIFT_SLOT_QUEUED,
 			.priority = s->state == SIFT_SLOT_QUEUED ? sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, now) : s->score,
 			.started_at = s->state == SIFT_SLOT_QUEUED ? s->enqueued_at : s->claimed_at};
-		if (s->state == SIFT_SLOT_QUEUED)
-			st->queued[s->tier]++;
-		else
-			st->claimed++;
 	}
+	if (s->state == SIFT_SLOT_QUEUED)
+		st->queued[s->tier]++;
+	else
+		st->claimed++;
+	return 0;
+}
+
+static int
+copy_rows(SiftMaintShmem *m, TimestampTz now, SiftMaintRow *rows, SiftMaintStatus *st)
+{
+	uint32		nq = m->nqueued,
+				nc = m->nclaimed;
+	int			n = 0;
+
+	memset(st, 0, sizeof(*st));
+	if (nq > SIFT_MAINT_SLOTS || nc > SIFT_MAINT_SLOTS)
+		return -1;
+	StaticAssertDecl(SIFT_MAINT_SLOTS <= PG_UINT16_MAX + 1, "queued/claimed slot indexes fit in uint16");
+	for (uint32 at = 0; at < nq; at++)
+		if (copy_slot(m, m->queued[at], now, rows, st, &n) < 0)
+			return -1;
+	for (uint32 at = 0; at < nc; at++)
+		if (copy_slot(m, m->claimed[at], now, rows, st, &n) < 0)
+			return -1;
 	st->stats = m->stats;
 	for (int i = 0; i < SIFT_MAINT_COALESCED_SHARDS; i++)
 		st->stats.coalesced += pg_atomic_read_u64(&m->coalesced[i].n);
@@ -45,7 +66,7 @@ copy_rows(SiftMaintShmem *m, TimestampTz now, SiftMaintRow rows[SIFT_MAINT_SLOTS
 }
 
 int
-sift_maint_snapshot(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintRow rows[SIFT_MAINT_SLOTS], SiftMaintStatus *status)
+sift_maint_snapshot(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintRow *rows, SiftMaintStatus *status)
 {
 	TimestampTz now = host->now();
 	int			n = -1;
@@ -60,7 +81,7 @@ sift_maint_snapshot(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintRow r
 		pg_read_barrier();
 		got = copy_rows(m, now, rows, status);
 		pg_read_barrier();
-		if (pg_atomic_read_u32(&m->seq) == seq)
+		if (got >= 0 && pg_atomic_read_u32(&m->seq) == seq)
 			n = got;
 	}
 	if (n < 0)
@@ -71,6 +92,7 @@ sift_maint_snapshot(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintRow r
 	}
 	status->workers_active = pg_atomic_read_u32(&m->active_workers);
 	status->workers_max = pg_atomic_read_u32(&m->max_workers);
-	qsort(rows, n, sizeof(SiftMaintRow), row_order);
+	if (rows != NULL)
+		qsort(rows, n, sizeof(SiftMaintRow), row_order);
 	return n;
 }

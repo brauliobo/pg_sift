@@ -456,7 +456,7 @@ extern void sift_maint_fg_note(SiftMaintShmem *m, bool write);
 
 /* A coherent copy of the table without the lock of the writers (a seqlock, the lock after SIFT_MAINT_SNAP_TRIES misses): the rows sorted by priority, the running ones first */
 #define SIFT_MAINT_SNAP_TRIES	8
-extern int	sift_maint_snapshot(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintRow rows[SIFT_MAINT_SLOTS], SiftMaintStatus *status);
+extern int	sift_maint_snapshot(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintRow *rows, SiftMaintStatus *status);
 
 #ifndef SIFT_SHM_STANDALONE
 #include "storage/lockdefs.h"

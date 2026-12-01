@@ -15,11 +15,12 @@ sift.async_maintenance = on
 sift.maintenance_naptime = 200
 sift.backend_cache_kb = 2MB
 maintenance_work_mem = 4MB
+max_wal_size = 256MB
 temp_file_limit = 1MB
 log_temp_files = 0"
 node_start ae || bail "start failed"
 LOG=$(dir ae)/postgres.log
-CAP_MS=${SIFT_AE_CAP_MS:-1000}   # a healthy merge of 65536 rows needs far less; a run that does not converge gives up here (12 waits)
+CAP_MS=${SIFT_AE_CAP_MS:-10000}  # a healthy merge of 65536 rows needs far less, but loaded runners can cross 1 s; alpha_merge_time gates scaling, and a stalled run gives up here (12 waits)
 declare -A V                                # V[case.metric.scale]
 NOT_MEASURED=n/a                             # a value a gate fails on
 SCALES=("1x:16384" "2x:32768" "4x:65536")
