@@ -206,7 +206,6 @@ read_by_code_only(const SiftAggSpec *spec, int attno)
 	return distinct;
 }
 
-/* the slot of a lane after the head of a datum: the head's vector carries the value, so the join gathers nothing for it */
 static SiftVec no_vec;
 
 static void
@@ -879,7 +878,7 @@ sift_agg_fold_end(SiftAggFold *s)
 
 SiftAggScan *
 sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const SiftStoreQuals *quals, Snapshot snap, SiftAggScanStats *stats,
-				   SiftAggStarRun *star, SiftAggBatchFn emit, void *emit_arg)
+				   SiftAggStarRun *star, struct SiftAggRows *rows, SiftAggBatchFn emit, void *emit_arg)
 {
 	AggScan	   *s = sift_palloc0_aligned(AggScan, 1);
 	const SiftColPrune *zones;
@@ -887,6 +886,7 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 
 	s->spec = spec;
 	s->stats = stats;
+	s->rows = rows;
 	s->emit = emit;
 	s->emit_arg = emit_arg;
 	if (index == NULL)

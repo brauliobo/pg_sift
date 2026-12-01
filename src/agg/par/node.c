@@ -20,6 +20,7 @@
 #include "agg/par/dist.h"
 #include "agg/par/pg.h"
 #include "agg/star/run.h"
+#include "agg/topn/rows.h"
 
 #define SIFT_PAR_MIN_POOL_BYTES	(4 << 20)
 #define SIFT_PAR_POOL_BIG_GROUPS	400000	/* from this many expected groups a run fills its pool, and the estimate is the low one (it leaves out part of the key bytes) */
@@ -37,6 +38,8 @@ sift_agg_par_strategy_name(int strategy)
 			return "radix";
 		case SAGG_P_RADIX_UNGROUPED_DIST:
 			return "radix distinct";
+		case SAGG_P_ROWS:
+			return "row Top-N";
 		case SAGG_P_SERIAL:
 			break;
 	}
@@ -185,7 +188,7 @@ list_units(SiftAggParNode *pn)
 	{
 		const SiftAggScanSrc *src = &pn->sources[k];
 
-		scan[k] = sift_agg_src_par(src)->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, pn->snap, &stats, pn->star, NULL, NULL);
+		scan[k] = sift_agg_src_par(src)->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, pn->snap, &stats, pn->star, NULL, NULL, NULL);
 		sift_agg_src_par(src)->plan(scan[k], src->router, &each[k]);
 		ref_bytes = Max(ref_bytes, each[k].ref_bytes);
 		nrefs += each[k].nrefs;
@@ -231,6 +234,12 @@ static Size
 estimate_shape(SiftAggParNode *pn, ParallelContext *pcxt, Size lookup_bytes)
 {
 	const SiftAggSpec *spec = pn->spec;
+	if (spec->rows)
+	{
+		pn->shape = (SiftAggParShape) {.strategy = SAGG_P_ROWS,.nworkers = pcxt->nworkers,.n_parts = pn->plan.nrefs,.part_ref_bytes = pn->plan.ref_bytes,
+			.n_children = pn->nsources,.n_staged_dead = pn->plan.nstaged,.lookup_bytes = lookup_bytes};
+		return sift_agg_par_dsm_size(&pn->shape);
+	}
 	const uint32 radix_nparts = sift_agg_par_radix_parts((SiftAggParStrategy) spec->par_strategy, pcxt->nworkers);
 
 	pn->shape = (SiftAggParShape) {.strategy = (SiftAggParStrategy) spec->par_strategy,.nworkers = pcxt->nworkers,.n_parts = pn->plan.nrefs,.part_ref_bytes = pn->plan.ref_bytes,
@@ -307,7 +316,8 @@ sift_agg_par_node_worker(SiftAggParNode *pn, void *chunk)
 	SiftAggParDsmHdr *h = sift_agg_par_dsm_block(chunk);
 
 	SIFT_INVARIANT(h->magic == SIFT_AGG_PAR_DSM_MAGIC, "the leader initialized the shared block of the parallel aggregate");
-	sift_par_worker_attach_custom(sift_agg_par_coord(h), dsm_find_mapping(h->seg_handle));
+	if (h->strategy != SAGG_P_ROWS)
+		sift_par_worker_attach_custom(sift_agg_par_coord(h), dsm_find_mapping(h->seg_handle));
 	pn->hdr = h;
 	if (pn->star != NULL && !h->alone)
 	{
@@ -335,6 +345,51 @@ sift_agg_par_node_next(SiftAggParNode *pn, Datum *values, bool *isnull)
 	got = pn->topk != NULL ? sift_agg_par_topk_next(pn->topk, pn->run, values, isnull) : sift_agg_par_next(pn->run, values, isnull);
 	MemoryContextSwitchTo(old);
 	return got;
+}
+
+void
+sift_agg_par_node_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *stats)
+{
+	SiftAggParDsmHdr *h = pn->hdr;
+	const uint32 pid = pg_atomic_fetch_add_u32(&h->next_pid, 1);
+	SiftAggScan **scan = palloc0(pn->nsources * sizeof(*scan));
+	SiftAggParWorkerStats *work = sift_agg_par_stats(h, (int) pid);
+	SiftMorsel m;
+
+	while (sift_morsel_claim(sift_agg_par_morsels(h), pid, &m))
+	{
+		const SiftParPartHdr *ref = sift_par_ref((const char *) h + h->parts_off, h->part_ref_bytes, m.part);
+		const uint32 k = ref->child_idx;
+		const SiftAggScanSrc *src = &pn->sources[k];
+		const SiftStoreParOps *ops = sift_agg_src_par(src);
+
+		CHECK_FOR_INTERRUPTS();
+		if (scan[k] == NULL)
+		{
+			uint32 nstaged;
+			const uint64 *staged = sift_agg_par_staged_dead(h, k, &nstaged);
+
+			scan[k] = ops->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, pn->snap, stats, pn->star, rows, NULL, NULL);
+			ops->morsel_begin(scan[k], staged, nstaged);
+		}
+		sift_agg_rows_source(rows, k);
+		ops->morsel(scan[k], NULL, ref, m.first, m.n);
+		work->morsels_stolen++;
+	}
+	for (int k = 0; k < pn->nsources; k++)
+		if (scan[k] != NULL)
+			sift_agg_src_par(&pn->sources[k])->end(scan[k]);
+	if (IsParallelWorker())
+	{
+		work->rows_scanned = stats->rows;
+		work->grans_scanned = stats->grans;
+		work->grans_pruned_zone = stats->grans_pruned_zone;
+		work->grans_pruned_skip = stats->grans_pruned_skip;
+		work->grans_pruned_dict = stats->grans_pruned_dict;
+		work->heap_vet_rows = stats->heap_vet_rows;
+		work->workers = 1;
+	}
+	pfree(scan);
 }
 
 /* This process is done with the run: it leaves the barrier and publishes its counters before the segment goes away */
@@ -376,7 +431,7 @@ sift_agg_par_node_shutdown(SiftAggParNode *pn)
 	pn->ring_recs = pg_atomic_read_u64(&h->ring.total_recs);
 	pn->ring_bytes = pg_atomic_read_u64(&h->ring.total_bytes);
 	pn->radix_parts = h->radix_nparts;
-	if (!IsParallelWorker())
+	if (!IsParallelWorker() && h->strategy != SAGG_P_ROWS)
 		elog(DEBUG1, "sift agg %s: %u of %u radix partitions spilled", sift_agg_par_strategy_name(h->strategy), sift_par_coord_parts_spilled(sift_agg_par_coord(h)), h->radix_nparts);
 	pn->escalated = pg_atomic_read_u32(&h->escalated) != 0;
 	pn->have_total = true;

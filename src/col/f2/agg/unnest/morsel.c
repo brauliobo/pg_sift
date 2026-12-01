@@ -20,7 +20,7 @@ typedef struct UnPar
 
 static struct SiftAggScan *
 par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap, SiftAggScanStats *stats,
-		  struct SiftAggStarRun *star, SiftAggBatchFn emit, void *emit_arg)
+		  struct SiftAggStarRun *star, struct SiftAggRows *rows, SiftAggBatchFn emit, void *emit_arg)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 unnest parallel scan");
 	MemoryContext old = MemoryContextSwitchTo(cx);

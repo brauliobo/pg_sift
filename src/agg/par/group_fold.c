@@ -10,7 +10,9 @@
  */
 #include "postgres.h"
 
+#include "agg/datum.h"
 #include "agg/ext.h"
+#include "agg/gpu/scan.h"
 #include "agg/group/int.h"
 #include "agg/gen/gen.h"
 #include "agg/par/dist.h"
@@ -60,6 +62,7 @@ typedef struct ParLocal
 	Size		rec_cap;
 	SiftAggParDistOut *dist_out;	/* a participant that scans: its COUNT(DISTINCT) rows (agg/par/dist.h) */
 	SiftAggParDist *dist;		/* the owner of a partition: the values of its COUNT(DISTINCT) aggregates (agg/par/dist.h) */
+	StringInfoData keys;
 	StringInfoData tail;		/* the bytes after the accumulators of the record in hand */
 } ParLocal;
 
@@ -210,7 +213,7 @@ open_scan(ParEnv *e, uint32 child)
 	const uint64 *staged = sift_agg_par_staged_dead(e->hdr, child, &nstaged);
 	MemoryContext old = MemoryContextSwitchTo(e->cx);
 
-	e->scan[child] = sift_agg_src_par(src)->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, e->snap, &e->stats, e->star, batch_to_local, e);
+	e->scan[child] = sift_agg_src_par(src)->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, e->snap, &e->stats, e->star, NULL, batch_to_local, e);
 	sift_agg_src_par(src)->morsel_begin(e->scan[child], staged, nstaged);
 	MemoryContextSwitchTo(old);
 	return e->scan[child];
@@ -226,6 +229,8 @@ local_make(ParEnv *e, const SiftAggSpec *spec, bool whole)
 	l->cx = sift_mem_allocset_create(e->cx, "sift agg parallel state");
 	l->g = sift_agg_group_new(spec, l->cx, e->desc);
 	MemoryContextSwitchTo(l->cx);
+	if (l->g->gkeys != NULL)
+		initStringInfo(&l->keys);
 	initStringInfo(&l->tail);
 	MemoryContextSwitchTo(old);
 	if (!whole)
@@ -335,7 +340,10 @@ par_local_load(const void *local)
 {
 	const ParLocal *l = local;
 	const SiftAggGroup *g = l->g;
-	uint64		bytes = g->tx.cap + (g->slab != NULL ? sift_strslab_bytes(g->slab) : 0) + (g->gen != NULL ? agg_gen_bytes(g->gen) : 0) + l->rec_cap + l->tail.maxlen;
+	uint64		bytes = g->tx.cap + (g->slab != NULL ? sift_strslab_bytes(g->slab) : 0) + (g->gen != NULL ? agg_gen_bytes(g->gen) : 0) + l->rec_cap + l->tail.maxlen + l->keys.maxlen;
+
+	if (g->gkeys != NULL)
+		bytes += sift_agg_genkeys_bytes(g->gkeys);
 
 	if (l->scanning)
 		bytes += l->env->lean ? sift_agg_par_dist_load(l->dist_out) : sift_distinct_bytes(l->seen) + group_dist_dict_load(g) * SEEN_ENTRY_BYTES;
@@ -356,6 +364,12 @@ release_exported(ParLocal *l)
 		pfree(l->rec);
 	l->rec = NULL;
 	l->rec_cap = 0;
+	if (g->gkeys != NULL)
+	{
+		sift_agg_genkeys_reset(g->gkeys);
+		pfree(l->keys.data);
+		initStringInfo(&l->keys);
+	}
 	pfree(l->tail.data);
 	initStringInfo(&l->tail);
 	MemoryContextSwitchTo(old);
@@ -420,7 +434,8 @@ export_groups(ParLocal *l, int s, const SiftAggRecSink *sink)
 	AggSet	   *set = &l->g->set[s];
 	const Size	accs = (Size) l->env->spec->naggs * sizeof(AggAcc),
 				base = sizeof(SiftAggRecHdr) + accs;
-	const bool	fixed = !set->wide && !l->env->has_tail && sink->room != NULL;
+	const bool	datum_keys = l->g->gkeys != NULL;
+	const bool	fixed = !datum_keys && !set->wide && !l->env->has_tail && sink->room != NULL;
 	const SiftAggSlot64 *slot;
 
 	SIFT_HT_FOREACH(&set->ht, slot)
@@ -434,7 +449,22 @@ export_groups(ParLocal *l, int s, const SiftAggRecSink *sink)
 
 		if (fixed && export_fixed(l, sink, set, s, slot))
 			continue;
-		kbytes = set->wide ? sift_ht_wide_key(&set->ht, slot, &klen) : NULL;
+		if (datum_keys)
+		{
+			int64		key[SIFT_AGG_MAX_KEYS];
+			SiftAggStrIn str[SIFT_AGG_MAX_KEYS];
+			uint64		nulls;
+
+			group_slot_keys(l->g, set, &set->ht, slot, key, str, &nulls);
+			resetStringInfo(&l->keys);
+			h.hash64 = group_keys_put(l->g, set, key, str, nulls, &l->keys);
+			h.flags = AGGREC_DATUM_KEYS;
+			h.key.i64[0] = (int64) nulls;
+			kbytes = (const uint8 *) l->keys.data;
+			klen = (uint32) l->keys.len;
+		}
+		else
+			kbytes = set->wide ? sift_ht_wide_key(&set->ht, slot, &klen) : NULL;
 		acc = (const AggAcc *) sift_ht_ext(&set->ht, slot);
 		if (l->env->has_tail)
 			tail_build(l, acc, &l->tail);
@@ -443,12 +473,13 @@ export_groups(ParLocal *l, int s, const SiftAggRecSink *sink)
 		sift_agg_par_check_record_size(rlen);
 		rec = record_room(l, rlen);
 		memset(rec + base + klen, 0, rlen - base - klen);
-		if (set->wide)
+		if (h.flags & AGGREC_WIDE)
 		{
 			h.key.i64[0] = (int64) slot->key.wide.key_nulls;
 			h.key.i64[1] = klen;
-			memcpy(rec + base, kbytes, klen);
 		}
+		if (klen > 0)
+			memcpy(rec + base, kbytes, klen);
 		memcpy(rec + base + klen, l->tail.data, l->tail.len);
 		memcpy(rec, &h, sizeof(h));
 		memcpy(rec + sizeof(h), acc, accs);
@@ -494,6 +525,7 @@ merge_record(ParLocal *l, const uint8 *rec)
 	AggSet	   *set;
 	const AggAcc *accs = (const AggAcc *) (rec + sizeof(*h));
 	const uint8 *key_bytes = rec + sizeof(*h) + (Size) l->env->spec->naggs * sizeof(AggAcc);
+	const char *tail = (const char *) key_bytes;
 	SiftAggSlot64 *slot;
 	bool		found;
 
@@ -519,11 +551,16 @@ merge_record(ParLocal *l, const uint8 *rec)
 		set->plain_row = true;
 		return false;
 	}
-	if (h->flags & AGGREC_WIDE)
+	if (h->flags & AGGREC_DATUM_KEYS)
+		slot = group_keys_take(g, set, &set->ht, (uint64) h->key.i64[0], &tail);
+	else if (h->flags & AGGREC_WIDE)
+	{
+		tail += (uint32) h->key.i64[1];
 		slot = sift_ht_upsert_wide(&set->ht, h->hash64, key_bytes, (uint32) h->key.i64[1], (uint64) h->key.i64[0], &found);
+	}
 	else
 		slot = sift_ht_upsert(&set->ht, h->hash64, &h->key, &found);
-	combine_accs(l, (AggAcc *) sift_ht_ext(&set->ht, slot), accs, (const char *) key_bytes + ((h->flags & AGGREC_WIDE) ? (uint32) h->key.i64[1] : 0));
+	combine_accs(l, (AggAcc *) sift_ht_ext(&set->ht, slot), accs, tail);
 	return true;
 }
 
@@ -569,7 +606,7 @@ batch_flush(ParLocal *l, MergeBatch *b)
 static inline bool
 batchable(const ParLocal *l, const SiftAggRecHdr *h)
 {
-	return !(h->flags & (AGGREC_WIDE | AGGREC_DIST | AGGREC_PLAIN | AGGREC_DIST_INT)) && l->g->set[h->set_idx].ht.lock_at == 0;
+	return !(h->flags & (AGGREC_WIDE | AGGREC_DIST | AGGREC_PLAIN | AGGREC_DIST_INT | AGGREC_DATUM_KEYS)) && l->g->set[h->set_idx].ht.lock_at == 0;
 }
 
 static void
@@ -677,6 +714,8 @@ par_local_reset(void *local)
 	if (l->dist != NULL)
 		sift_agg_par_dist_reset(l->dist);
 	sift_agg_group_recycle(l->g);
+	if (l->g->gkeys != NULL)
+		sift_agg_genkeys_reset(l->g->gkeys);
 	if (l->g->gen != NULL)
 		agg_gen_restart(l->g->gen);
 	return true;

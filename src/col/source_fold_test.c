@@ -246,7 +246,7 @@ participate(Shared *s, int slot)
 	ScanKeyData key;
 	const int	nkeys = index_keys(&s->q, &key);
 	SiftAggSpec *spec = make_spec(&s->q);
-	SiftAggScan *scan = par->begin(spec, heap, index, &key, nkeys, NULL, GetActiveSnapshot(), &stats, NULL, count_rows, p);
+	SiftAggScan *scan = par->begin(spec, heap, index, &key, nkeys, NULL, GetActiveSnapshot(), &stats, NULL, NULL, count_rows, p);
 	const SiftParPartHdr *ref = (const SiftParPartHdr *) (staged_of(s) + s->nstaged);
 	uint32		run;
 
@@ -283,7 +283,7 @@ sift_test_store_par(PG_FUNCTION_ARGS)
 	SiftAggScanStats stats = {0};
 	ScanKeyData key;
 	const int	nkeys = index_keys(&q, &key);
-	SiftAggScan *scan = par->begin(make_spec(&q), heap, index, &key, nkeys, NULL, GetActiveSnapshot(), &stats, NULL, NULL, NULL);
+	SiftAggScan *scan = par->begin(make_spec(&q), heap, index, &key, nkeys, NULL, GetActiveSnapshot(), &stats, NULL, NULL, NULL, NULL);
 	SiftParPlan plan;
 	ParallelContext *pcxt;
 	Shared	   *s;

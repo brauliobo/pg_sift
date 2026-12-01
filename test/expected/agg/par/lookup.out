@@ -68,8 +68,8 @@ INSERT INTO p_q (q, par) VALUES
 	('SELECT v.n AS a, NULL::text AS b, count(*) AS c, sum(e.price) AS s FROM ev e JOIN (VALUES (0, ''zero''), (1, ''one'')) v(i, n) ON v.i = e.qty GROUP BY v.n
 	  UNION ALL SELECT v.n, e.kind, count(*), sum(e.price) FROM ev e JOIN (VALUES (0, ''zero''), (1, ''one'')) v(i, n) ON v.i = e.qty GROUP BY v.n, e.kind
 	  UNION ALL SELECT NULL, NULL, count(*), sum(e.price) FROM ev e JOIN (VALUES (0, ''zero''), (1, ''one'')) v(i, n) ON v.i = e.qty', true),
-	('SELECT e.kind, sum(e.qty), sum(z.w) FROM ev e JOIN zones z ON z.id = e.zone_id GROUP BY 1', false),
-	('SELECT e.kind, count(z.w), min(z.tag), max(z.tier) FROM ev e JOIN zones z ON z.id = e.zone_id GROUP BY 1', false),
+	('SELECT e.kind, sum(e.qty), sum(z.w) FROM ev e JOIN zones z ON z.id = e.zone_id GROUP BY 1', true),
+	('SELECT e.kind, count(z.w), min(z.tag), max(z.tier) FROM ev e JOIN zones z ON z.id = e.zone_id GROUP BY 1', true),
 	('SELECT count(*) FROM ev e WHERE e.qty NOT IN (SELECT i FROM (VALUES (1), (2), (7)) v(i))', true),
 	-- a hashed sub-plan in a key (each worker starts it and hashes the small table), one that holds a function unsafe in a worker, and the output of an ARRAY sub-select (a parameter the leader sets)
 	('SELECT e.kind IN (SELECT kind FROM labels) AS known, count(*), sum(e.price) FROM ev e GROUP BY 1', true),

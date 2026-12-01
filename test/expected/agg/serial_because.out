@@ -1,6 +1,4 @@
--- Why a pushed scan has no workers, one statement for each rule that decides it (EXPLAIN VERBOSE: Parallel Restriction): the aggregate kinds whose partial states the
--- leader cannot merge, a group key that shows a spelling of equal values, the joins whose lookup tables the process of the scan loads, a statement or sort
--- expression that is not parallel safe. 'workers' when the scan is the parallel node under a Gather; 'none given' when the scan has none and no rule is named.
+-- Parallel Sift plans and the restrictions reported by EXPLAIN VERBOSE.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 -- Format 2: a Top-N of the rows joined to a lookup table is a scan of the index there (Format 1 plans a join of two scans)
@@ -18,6 +16,7 @@ VACUUM (FREEZE, ANALYZE) f;
 ANALYZE d;
 CREATE FUNCTION unsafe_k(i int) RETURNS int LANGUAGE sql IMMUTABLE PARALLEL UNSAFE AS 'SELECT i';
 CREATE FUNCTION restricted_k(i int) RETURNS int LANGUAGE sql IMMUTABLE PARALLEL RESTRICTED AS 'SELECT i';
+CREATE FUNCTION restricted_dim(i int) RETURNS int LANGUAGE plpgsql IMMUTABLE PARALLEL RESTRICTED AS 'BEGIN RETURN i; END';
 CREATE FUNCTION scan_workers(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := 'no scan';
 BEGIN
@@ -49,7 +48,8 @@ INSERT INTO shapes (name, q) VALUES
 	('top-n',              'SELECT id FROM f ORDER BY y DESC LIMIT 10'),
 	('top-n unsafe key',   'SELECT id FROM f ORDER BY unsafe_k(k), id LIMIT 10'),
 	('top-n joined',       'SELECT f.id FROM f JOIN d ON d.id = f.d_id ORDER BY f.y DESC LIMIT 10'),
-	('top-n with a total', 'SELECT g, count(*) FROM f GROUP BY g ORDER BY 2 DESC LIMIT 3');
+	('top-n with a total', 'SELECT g, count(*) FROM f GROUP BY g ORDER BY 2 DESC LIMIT 3'),
+	('restricted lookup', 'SELECT g, sum(d.w) FROM f JOIN d ON d.id = f.d_id WHERE restricted_dim(d.id) >= 0 GROUP BY g');
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
@@ -59,23 +59,24 @@ SELECT n, name, scan_workers(q) FROM shapes ORDER BY n;
 ----+--------------------+---------------------------------------------------------------------------------------------------------------------------------------------
   1 | plain              | workers
   2 | generic and float  | Parallel Restriction: string_agg((f.k)::text, f.t): its state grows with the rows of a group, and a record of the workers carries one state
-  3 | spelling of a key  | Parallel Restriction: a group key of a type the scan does not group by its bytes is held by codes of the process that read it
-  4 | joined sum         | Parallel Restriction: the lookup tables of its joins are loaded by the process that runs the scan
-  5 | joined min         | Parallel Restriction: the lookup tables of its joins are loaded by the process that runs the scan
-  6 | expression sum     | Parallel Restriction: the lookup tables of its joins are loaded by the process that runs the scan
-  7 | expression min     | Parallel Restriction: the lookup tables of its joins are loaded by the process that runs the scan
-  8 | expression float   | Parallel Restriction: the lookup tables of its joins are loaded by the process that runs the scan
-  9 | expression count   | Parallel Restriction: the lookup tables of its joins are loaded by the process that runs the scan
+  3 | spelling of a key  | workers
+  4 | joined sum         | workers
+  5 | joined min         | workers
+  6 | expression sum     | workers
+  7 | expression min     | workers
+  8 | expression float   | workers
+  9 | expression count   | workers
  10 | outer join         | workers
  11 | unsafe in a sum    | Parallel Restriction: PostgreSQL plans no workers for the statement or its table: a function that is not parallel safe, a write, a cursor
  12 | unsafe in a filter | Parallel Restriction: PostgreSQL plans no workers for the statement or its table: a function that is not parallel safe, a write, a cursor
  13 | unsafe in a key    | Parallel Restriction: PostgreSQL plans no workers for the statement or its table: a function that is not parallel safe, a write, a cursor
  14 | restricted filter  | workers
- 15 | top-n              | Parallel Restriction: a Top-N of rows reads its units in one process
+ 15 | top-n              | workers
  16 | top-n unsafe key   | Parallel Restriction: PostgreSQL plans no workers for the statement or its table: a function that is not parallel safe, a write, a cursor
- 17 | top-n joined       | Parallel Restriction: the lookup tables of its joins are loaded by the process that runs the scan
+ 17 | top-n joined       | workers
  18 | top-n with a total | workers
-(18 rows)
+ 19 | restricted lookup  | Parallel Restriction: the plan of a lookup table is not parallel safe
+(19 rows)
 
 -- no workers asked for: no reason is printed
 SET max_parallel_workers_per_gather = 0;
@@ -88,6 +89,6 @@ SELECT n, name, scan_workers(q) FROM shapes WHERE n <= 4 ORDER BY n;
  4 | joined sum        | none given
 (4 rows)
 
-DROP FUNCTION scan_workers(text), unsafe_k(int), restricted_k(int);
+DROP FUNCTION scan_workers(text), unsafe_k(int), restricted_k(int), restricted_dim(int);
 DROP TABLE shapes, f, d;
 DROP EXTENSION pg_sift;

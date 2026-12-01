@@ -305,14 +305,25 @@ leader_only(PlannerInfo *root, Node *e)
 const char *
 sift_agg_spec_serial_why(PlannerInfo *root, const SiftAggSpec *s)
 {
+	bool		distinct = false;
+
 	if (s->constant_groups)
 		return "its group keys read no column: the one group is a row of the process that read some";
 	for (int j = 0; j < s->naggs; j++)
+	{
 		if (s->agg[j].kind == SAGG_PCT_CONT)
 			return "percentile_cont keeps the values of a group in the memory of the process that read them";
+		distinct |= sift_agg_kind_distinct(s->agg[j].kind);
+	}
 	for (int i = 0; i < s->nkeys; i++)
-		if (sift_agg_key_generic(s, &s->key[i]))
+		if (sift_agg_key_generic(s, &s->key[i]) && (getBaseType(s->key[i].typid) != NUMERICOID || distinct))
 			return "a group key of a type the scan does not group by its bytes is held by codes of the process that read it";
+	return sift_agg_spec_expr_serial_why(root, s);
+}
+
+const char *
+sift_agg_spec_expr_serial_why(PlannerInfo *root, const SiftAggSpec *s)
+{
 	foreach_ptr(List, item, s->pgexpr)
 		if (leader_only(root, linitial(item)))
 			return "an expression it computes reads a value the leader sets or runs a function that is not parallel safe";

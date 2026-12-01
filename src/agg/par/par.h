@@ -50,7 +50,8 @@ typedef enum SiftAggParStrategy
 	SAGG_P_SERIAL = 0,
 	SAGG_P_TWO_STAGE = 1,
 	SAGG_P_RADIX_GROUPED = 2,
-	SAGG_P_RADIX_UNGROUPED_DIST = 3
+	SAGG_P_RADIX_UNGROUPED_DIST = 3,
+	SAGG_P_ROWS = 4
 } SiftAggParStrategy;
 
 /* ---- the planner's decision: numbers in, a strategy out (agg/par/plan.c) ---- */
@@ -103,6 +104,7 @@ typedef struct SiftAggRecHdr
 StaticAssertDecl(offsetof(SiftAggRecHdr, hash64) == 8 && sizeof(SiftAggRecHdr) == 32, "the hash is where the partitions read it");
 
 #define AGGREC_DIST_INT		0x0008		/* a value of an integer COUNT(DISTINCT), see SiftAggDistRec */
+#define AGGREC_DATUM_KEYS	0x0010
 #define AGGREC_DIST_SLOT(f)	((uint32) (f) >> 8)
 
 /* A value of an integer COUNT(DISTINCT) (agg/par/dist.h): the slot of its aggregate is in the bits of flags above AGGREC_DIST_INT, the plen bytes of its group (its nulls and its key) follow it */

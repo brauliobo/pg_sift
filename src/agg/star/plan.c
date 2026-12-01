@@ -285,6 +285,8 @@ reads_volatile(PlannerInfo *root, const RelOptInfo *b, bool *limited)
 {
 	const Query *q;
 
+	if (contain_volatile_functions((Node *) b->baserestrictinfo) || contain_volatile_functions((Node *) b->reltarget->exprs))
+		return true;
 	switch (b->rtekind)
 	{
 		case RTE_FUNCTION:

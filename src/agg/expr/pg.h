@@ -103,6 +103,7 @@ extern bool sift_agg_derive_vec_typed(const SiftAggDerive *d);
 extern void sift_agg_pgexpr_item_at(const SiftAggSpec *s, int at, SiftAggPgItem *out);
 /* Why the workers of a parallel scan cannot run the statement (NULL: they can): its PostgreSQL expressions are parallel safe, and its groups are bytes the leader merges (a generic key's codes are the state of one backend, a constant group is a row of the one that read some, a percentile_cont's values are offsets into the arena of one backend) */
 extern const char *sift_agg_spec_serial_why(PlannerInfo *root, const SiftAggSpec *s);
+extern const char *sift_agg_spec_expr_serial_why(PlannerInfo *root, const SiftAggSpec *s);
 /* The spec has derivations or batch quals PostgreSQL evaluates: the text columns they read are given as strings, never as the codes of a dictionary */
 extern bool sift_agg_spec_pg_reads(const SiftAggSpec *s);
 /* The columns the derivations of the spec read, the room the scan's column array needs for them */
