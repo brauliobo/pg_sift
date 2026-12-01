@@ -114,13 +114,17 @@ copy_map(const SiftScopePairMap *pm, MemoryContext cx)
 
 	*c = *pm;
 	/* MEM[MEM-SCOPE-01]: cached member_ids nmembers * 8 B (was npairs * 8 B: 20x at 20 keys/member) */
-	c->member_ids = MemoryContextAlloc(cx, sizeof(int64) * Max(pm->nmembers, 1));
-	c->offsets = MemoryContextAlloc(cx, sizeof(uint32) * (pm->nmembers + 1));
-	c->key_ordinals = MemoryContextAlloc(cx, sizeof(uint32) * Max(pm->npairs, 1));
-	c->scope_keys = MemoryContextAlloc(cx, sizeof(int64) * Max(pm->nkeys, 1));
+	/* check-memory: allow bytes admitted by sift_cache_room above; huge allocation supports 134M+ members / 268M+ pairs */
+	c->member_ids = MemoryContextAllocHuge(cx, sizeof(int64) * Max(pm->nmembers, 1));
+	/* check-memory: allow bytes admitted by sift_cache_room above */
+	c->offsets = MemoryContextAllocHuge(cx, sizeof(uint64) * ((Size) pm->nmembers + 1));
+	/* check-memory: allow bytes admitted by sift_cache_room above */
+	c->key_ordinals = MemoryContextAllocHuge(cx, sizeof(uint32) * Max((Size) pm->npairs, 1));
+	/* check-memory: allow bytes admitted by sift_cache_room above */
+	c->scope_keys = MemoryContextAllocHuge(cx, sizeof(int64) * Max(pm->nkeys, 1));
 	memcpy(c->member_ids, pm->member_ids, sizeof(int64) * pm->nmembers);
-	memcpy(c->offsets, pm->offsets, sizeof(uint32) * (pm->nmembers + 1));
-	memcpy(c->key_ordinals, pm->key_ordinals, sizeof(uint32) * pm->npairs);
+	memcpy(c->offsets, pm->offsets, sizeof(uint64) * ((Size) pm->nmembers + 1));
+	memcpy(c->key_ordinals, pm->key_ordinals, sizeof(uint32) * (Size) pm->npairs);
 	memcpy(c->scope_keys, pm->scope_keys, sizeof(int64) * pm->nkeys);
 	c->cursor = 0;
 	return c;
@@ -129,7 +133,8 @@ copy_map(const SiftScopePairMap *pm, MemoryContext cx)
 static Size
 map_bytes(const SiftScopePairMap *pm)
 {
-	return sizeof(*pm) + sizeof(int64) * (Max(pm->nmembers, 1) + Max(pm->nkeys, 1)) + sizeof(uint32) * (pm->nmembers + 1 + Max(pm->npairs, 1));
+	return sizeof(*pm) + sizeof(int64) * (Max((Size) pm->nmembers, 1) + Max((Size) pm->nkeys, 1)) +
+		sizeof(uint64) * ((Size) pm->nmembers + 1) + sizeof(uint32) * Max((Size) pm->npairs, 1);
 }
 
 static SiftScopePairMap *
@@ -358,10 +363,10 @@ edited_two_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 	for (uint32 i = 0; i < p->npair_changed; i++)
 	{
 		int64		member = p->pair_changed[i];
-		uint32		lo, hi;
+		uint64		lo, hi;
 
 		if (sift_spm_find(live, member, &lo, &hi))
-			for (uint32 q = lo; q < hi; q++)
+			for (uint64 q = lo; q < hi; q++)
 			{
 				int64		key = live->scope_keys[live->key_ordinals[q]];
 

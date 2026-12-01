@@ -40,6 +40,8 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_VAR_TOPK			(1U << 9)	/* a ring holds only its set entries: SEC_SCOPE_TOPK has no zero slots (every object this code writes) */
 #define SIFT_SMETA_TOPK_DELTA		(1U << 10)	/* a ring stores its first time raw and each next as the step down from the one before: the steps are small, the objects compress (every object this code writes) */
 #define SIFT_SMETA_MAP_MEAS		(1U << 11)
+#define SIFT_SMETA_OFF64		(1U << 12)	/* monthmap_off high 32 bits in SiftScopeL2Root.reserved1[1] */
+#define SIFT_SMETA_DICT64		(1U << 13)	/* SEC_SCOPE_DICT uses uint64 offsets */
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
@@ -128,223 +130,7 @@ sift_scope_min_slice_rows(uint32 nrows)
 /* ---------------------------------------------------------------------------
  * 1. On-disk records
  * ------------------------------------------------------------------------- */
-
-typedef struct SiftScopeStampImage
-{
-	uint8		raw[24];		/* the byte image of the SiftConnStamp of one journal */
-} SiftScopeStampImage;
-
-typedef struct SiftScopePartMapEntry
-{
-	uint64		part_gen;
-	uint32		base_granule_idx;
-	uint32		ngranules;
-} SiftScopePartMapEntry;
-
-typedef struct SiftScopeMetaHeader
-{
-	uint32		magic;
-	uint16		version;
-	uint8		scope_ord;
-	uint8		njournals;
-	uint32		flags;
-	int16		member_leaf;
-	int16		time_leaf;
-	uint32		nkeys;
-	uint32		nl1_nodes;
-	uint32		nl0_slices;
-	uint32		nparts;
-	uint64		total_granules;
-	uint64		max_part_gen;
-	uint64		schema_hash;
-	uint64		meta_epoch;
-	SiftScopeStampImage stamps[3];
-	uint64		reserved[3];	/* zero: room for the fields of a later minor, 160 bytes in all */
-} SiftScopeMetaHeader;
-
-typedef struct SiftScopeGranRef
-{
-	uint32		global_granule_idx;
-	uint32		slice_id;
-} SiftScopeGranRef;
-
-typedef struct SiftScopeL0SliceEntry
-{
-	uint32		global_granule_idx;
-	uint32		row_count;
-	uint32		cube_off;
-	uint32		cube_len;
-	int64		time_min;
-	int64		time_max;
-} SiftScopeL0SliceEntry;
-
-typedef struct SiftScopeCubeHeader
-{
-	uint16		flags;
-	uint16		nleaf_aggs;
-	uint16		ndims;
-	uint16		nrollups;
-	uint32		raw_len;
-	uint32		comp_len;
-	uint64		row_count;
-} SiftScopeCubeHeader;
-
-typedef struct SiftScopeMonthCell
-{
-	int32		month_id;
-	uint32		cube_off;
-	uint32		cube_len;
-} SiftScopeMonthCell;
-
-typedef struct SiftScopeL1Node
-{
-	uint32		node_id;
-	uint32		key_ordinal;
-	uint16		nrefs;
-	uint16		nmonths;
-	uint32		flags;
-	int64		member_lo;
-	int64		member_hi;
-	int64		time_min;
-	int64		time_max;
-	uint64		row_count;
-	uint32		ref_off;
-	uint32		ref_len;
-	uint32		bloom_off;
-	uint32		bloom_len;
-	uint32		all_cube_off;
-	uint32		all_cube_len;
-	uint32		month_dir_off;
-	uint32		member_count;
-} SiftScopeL1Node;
-
-typedef struct SiftScopeL2Root
-{
-	int64		scope_key;
-	uint64		row_count;
-	uint32		member_count;
-	uint32		l1_first;
-	uint32		l1_count;
-	uint32		flags;
-	int64		time_min;
-	int64		time_max;
-	uint32		all_cube_off;
-	uint32		all_cube_len;
-	uint32		month_dir_off;
-	uint16		nmonths;
-	uint16		topk_count;		/* the entries of the ring that are set: all it stores */
-	uint32		topk_off;
-	uint32		monthmap_off;
-	uint32		monthmap_len;
-	uint32		reserved0;
-	uint64		key_epoch;
-	uint64		reserved1[2];	/* zero: 104 bytes in all */
-} SiftScopeL2Root;
-
-typedef struct __attribute__((packed)) SiftScopeTopKEntry
-{
-	int64		time_key;
-	uint32		loc;			/* (global_granule_idx << SIFT_GRANULE_ROW_BITS) | row_ord */
-} SiftScopeTopKEntry;
-
-/* The ring entry of an object of more than SIFT_TOPK_COMPACT_GRANS granules (SIFT_SMETA_TOPK_WIDE) */
-typedef struct SiftScopeTopKEntryWide
-{
-	int64		time_key;
-	uint32		global_granule_idx;
-	uint16		row_ord;
-	uint16		pad;
-} SiftScopeTopKEntryWide;
-
-/* Rings 1..3 (SIFT_SMETA_MULTI_TOPK): the order leaves of the extra rings, in SiftScopeMetaHeader.reserved[0] */
-typedef struct SiftScopeTopKDesc
-{
-	uint8		ntopk_rings;	/* 1..SIFT_SCOPE_TOPK_RINGS_CAP; 0 reads as 1 */
-	uint8		nulls_last_mask;	/* bit r: ring r is ORDER BY leaf DESC NULLS LAST: it keeps the non-NULL rows only (every ring is; see sift_scope_ring_serves) */
-	int16		extra_leaf[3];	/* the order leaf of ring 1..3, -1 for a ring that is not there */
-} SiftScopeTopKDesc;
-
-/* The rings of a key beyond the first, in SiftScopeL2Root.reserved1[0] */
-typedef struct SiftScopeL2ExtraTopK
-{
-	uint16		extra_count[3];	/* the entries of ring 1..3 that are set */
-	uint16		extra_flags;	/* SIFT_L2X_* */
-} SiftScopeL2ExtraTopK;
-
-#define SIFT_L2X_PRESENT(ring)		(1U << ((ring) - 1))
-#define SIFT_L2X_PARTIAL(ring)		(1U << (3 + (ring)))
-
-#define SIFT_ENT_ROUTE_MAGIC		0x45525436U
-#define SIFT_ENT_ROUTE_VER			1
-#define SIFT_ENT_ROUTE_MULTI		(UINT32_C(1) << 31)		/* part_ref: an index into the overflow pool, the entity has several keys */
-#define SIFT_ENT_ROUTE_FENCE		256
-
-/* SEC_SCOPE_ENT_ROUTE: for each entity with rows in the entity parts up to max_part_gen, the key its rows are stored under; sorted by entity with a fence every SIFT_ENT_ROUTE_FENCE; an entity stored under several keys points into the overflow pool */
-typedef struct SiftEntRouteHeader
-{
-	uint32		magic;
-	uint16		version;
-	uint16		flags;
-	uint32		nentities;
-	uint32		noverflow;		/* uint32 words in the overflow pool */
-	uint32		nhome_keys;
-	uint32		nfences;
-	uint64		max_part_gen;
-} SiftEntRouteHeader;
-
-typedef struct SiftScopeMonthMapHeader
-{
-	uint32		ngranules;
-	uint16		nmonths;
-	uint16		pad;
-} SiftScopeMonthMapHeader;
-
-typedef struct SiftScopeMonthBucket
-{
-	int32		month_id;
-	uint16		flags;
-	uint16		count;
-	uint32		data_off;
-} SiftScopeMonthBucket;
-
-#define SIFT_GRANULE_STRIDES	((1U << SIFT_GRANULE_ROW_BITS) / SIFT_TSTRIDE_ROWS)
-
-typedef struct SiftScopeSecEntry
-{
-	uint16		tag;
-	uint16		flags;
-	uint32		pad;
-	uint64		off;
-	uint64		len;
-} SiftScopeSecEntry;
-
-typedef struct SiftScopeTrailer
-{
-	uint32		magic;
-	uint32		nsec;
-	uint64		dir_off;
-} SiftScopeTrailer;
-
-StaticAssertDecl(sizeof(SiftScopePartMapEntry) == 16, "SiftScopePartMapEntry size");
-StaticAssertDecl(sizeof(SiftScopeStampImage) * 3 == 72, "stamps size");
-StaticAssertDecl(sizeof(SiftScopeMetaHeader) == 160, "SiftScopeMetaHeader size");
-StaticAssertDecl(sizeof(SiftScopeGranRef) == 8, "SiftScopeGranRef size");
-StaticAssertDecl(sizeof(SiftScopeL0SliceEntry) == 32, "SiftScopeL0SliceEntry size");
-StaticAssertDecl(sizeof(SiftScopeCubeHeader) == 24, "SiftScopeCubeHeader size");
-StaticAssertDecl(sizeof(SiftScopeMonthCell) == 12, "SiftScopeMonthCell size");
-StaticAssertDecl(sizeof(SiftScopeL1Node) == 88, "SiftScopeL1Node size");
-StaticAssertDecl(sizeof(SiftScopeL2Root) == 104, "SiftScopeL2Root size");
-StaticAssertDecl(sizeof(SiftScopeTopKEntry) == 12, "SiftScopeTopKEntry size");
-StaticAssertDecl(sizeof(SiftScopeTopKEntry) * SIFT_SCOPE_TOPK_CAP == 768, "the ring is 768 bytes");
-StaticAssertDecl(sizeof(SiftScopeTopKEntryWide) == 16, "SiftScopeTopKEntryWide size");
-StaticAssertDecl(sizeof(SiftScopeTopKEntryWide) * SIFT_SCOPE_TOPK_CAP == 1024, "the wide ring is 1024 bytes");
-StaticAssertDecl(SEC_SCOPE_KEYDIR - SEC_SCOPE_HDR == 7 && SEC_SCOPE_HDR == 0x0401, "the scope sections are 0x0401..0x0408");
-StaticAssertDecl(sizeof(SiftScopeTopKDesc) == sizeof(((SiftScopeMetaHeader *) 0)->reserved[0]), "SiftScopeTopKDesc fills reserved[0]");
-StaticAssertDecl(sizeof(SiftScopeL2ExtraTopK) == sizeof(((SiftScopeL2Root *) 0)->reserved1[0]), "SiftScopeL2ExtraTopK fills reserved1[0]");
-StaticAssertDecl(sizeof(SiftEntRouteHeader) == 32, "SiftEntRouteHeader size");
-StaticAssertDecl(SEC_SCOPE_ENT_ROUTE == SEC_SCOPE_KEYDIR + 1, "the route follows the key directory");
-StaticAssertDecl(sizeof(SiftScopeMonthMapHeader) == 8, "SiftScopeMonthMapHeader size");
-StaticAssertDecl(sizeof(SiftScopeMonthBucket) == 12, "SiftScopeMonthBucket size");
+#include "col/f2/cube/record.h"
 
 /* ---------------------------------------------------------------------------
  * 2. Cubes
@@ -537,10 +323,10 @@ typedef struct SiftScopePairProbe SiftScopePairProbe;
 typedef struct SiftScopePairMap
 {
 	uint32		nmembers;
-	uint32		npairs;
+	uint64		npairs;
 	uint32		nkeys;
 	int64	   *member_ids;
-	uint32	   *offsets;
+	uint64	   *offsets;
 	uint32	   *key_ordinals;
 	int64	   *scope_keys;
 	uint32		cursor;
@@ -555,12 +341,12 @@ typedef struct SiftScopePairMap
 } SiftScopePairMap;
 
 /* pairs is sorted in place; multiset keeps the repeated pairs (a member of the relation twice counts twice) */
-extern SiftScopePairMap *sift_spm_build(SiftScopeMemberKey *pairs, uint32 n, bool multiset);
+extern SiftScopePairMap *sift_spm_build(SiftScopeMemberKey *pairs, uint64 n, bool multiset);
 extern void sift_spm_free(SiftScopePairMap *pm);
 /* A patch of pm (borrowed, never copied) with the pairs of members (ascending, distinct) replaced by now (by member, then key), for the reads of one statement only, never for a build or refresh */
 extern SiftScopePairMap *sift_spm_patched(const SiftScopePairMap *pm, const int64 *members, uint32 nm, const SiftScopeMemberKey *now, uint32 nnow);
 /* The keys of a member: the range [*lo, *hi) of key_ordinals; the cursor advances by galloping when members arrive ascending */
-extern bool sift_spm_find(SiftScopePairMap *pm, int64 member, uint32 *lo, uint32 *hi);
+extern bool sift_spm_find(SiftScopePairMap *pm, int64 member, uint64 *lo, uint64 *hi);
 /* The same for a map that may be a patch: the key ordinals of a member (ascending by key), and the key an ordinal stands for */
 extern bool sift_spm_slice(const SiftScopePairMap *pm, int64 member, const uint32 **ords, uint32 *n);
 extern int64 sift_spm_key_of(const SiftScopePairMap *pm, uint32 ord);

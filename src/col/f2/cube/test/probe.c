@@ -73,7 +73,7 @@ probed_of(const SiftScopePairMap *held, SiftScopeMemberKey *pairs, uint32 n)
 	*probe = (SiftScopePairProbe) {.arg = src,.member_keys = probe_src_keys,.range_hits = probe_src_range,.close = probe_src_close};
 	for (uint32 i = 0; i < held->nmembers; i++)
 	{
-		uint32		deg = held->offsets[i + 1] - held->offsets[i];
+		uint64		deg = held->offsets[i + 1] - held->offsets[i];
 
 		probe->nsingle += deg == 1;
 		if (deg > 1 && !probe->has_multi)
@@ -100,16 +100,16 @@ scope_scenario_probed(TCheck *t)
 	probed = probed_of(held, pairs, n);
 	for (int64 member = -5; member < 2200; member++)
 	{
-		uint32		lo = 0,
+		uint64		lo = 0,
 					hi = 0,
 					plo = 0,
 					phi = 0;
 		bool		has = sift_spm_find(held, member, &lo, &hi),
 					phas = sift_spm_find(probed, member, &plo, &phi);
 
-		TCHK(t, has == phas && hi - lo == phi - plo, "member %lld: the held map has %u keys, the probed one %u", (long long) member, hi - lo, phi - plo);
-		for (uint32 q = 0; has && phas && q < hi - lo; q++)
-			TCHK(t, sift_spm_key_of(held, held->key_ordinals[lo + q]) == sift_spm_key_of(probed, probed->key_ordinals[plo + q]), "member %lld: key %u differs", (long long) member, q);
+		TCHK(t, has == phas && hi - lo == phi - plo, "member %lld: the held map has %llu keys, the probed one %llu", (long long) member, (unsigned long long) (hi - lo), (unsigned long long) (phi - plo));
+		for (uint64 q = 0; has && phas && q < hi - lo; q++)
+			TCHK(t, sift_spm_key_of(held, held->key_ordinals[lo + q]) == sift_spm_key_of(probed, probed->key_ordinals[plo + q]), "member %lld: key %llu differs", (long long) member, (unsigned long long) q);
 		TCHK(t, sift_spm_primary_key(held, member, NULL) == sift_spm_primary_key(probed, member, NULL), "member %lld: the primary key differs", (long long) member);
 	}
 	for (int64 lo = -10; lo < 2300; lo += 37)
@@ -117,7 +117,7 @@ scope_scenario_probed(TCheck *t)
 			TCHK(t, sift_spm_range_hits(held, lo, lo + width) == sift_spm_range_hits(probed, lo, lo + width), "range [%lld, %lld] differs", (long long) lo, (long long) (lo + width));
 	TCHK(t, sift_spm_single_pct(held) == sift_spm_single_pct(probed) && sift_spm_cluster_auto(held) == sift_spm_cluster_auto(probed), "the clustering of the probed map differs");
 	TCHK(t, sift_spm_first_multi(held, &first) == sift_spm_first_multi(probed, &first), "the first member of two keys differs");
-	OUTL(t, "probed members=%u pairs=%u", held->nmembers, held->npairs);
+	OUTL(t, "probed members=%u pairs=%llu", held->nmembers, (unsigned long long) held->npairs);
 	sift_spm_free(probed);
 	sift_spm_free(held);
 }

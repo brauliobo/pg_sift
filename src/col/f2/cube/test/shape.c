@@ -29,12 +29,12 @@ owned_rows(const TWorld *w, SiftScopePairMap *pm, uint32 gi, int64 key)
 
 	for (uint32 i = 0; i < g->n; i++)
 	{
-		uint32		lo,
+		uint64		lo,
 					hi;
 
 		if (g->mnull[i] || !TW_IN_SCOPE(w, g, i) || !sift_spm_find(pm, g->member[i], &lo, &hi))
 			continue;
-		for (uint32 q = lo; q < hi; q++)
+		for (uint64 q = lo; q < hi; q++)
 			n += pm->scope_keys[pm->key_ordinals[q]] == key;
 	}
 	return n;

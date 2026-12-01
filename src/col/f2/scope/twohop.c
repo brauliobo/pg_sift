@@ -146,11 +146,12 @@ scan_hops(Relation heap, Relation index, const SiftScopeSpec *spec, SiftKeyMap *
 	table_close(joined, NoLock);
 }
 
-/* An array of n of width bytes for the map: exactly what it holds (palloc of 0 for none), the statement failing with the name of what needs more than one allocation */
+/* An array of n of width bytes for the map: huge allocation so 134M+ members / 268M+ pairs do not hit the 1 GiB palloc limit */
 static void *
-map_array(uint32 n, Size width)
+map_array(uint64 n, Size width)
 {
-	return palloc(sift_alloc_grow(0, (Size) n * width, "the pair map of a scope"));
+	/* check-memory: allow pairmap arrays follow the scope pairs and need > 1 GiB past 134M members / 268M pairs */
+	return MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(n, (uint64) 1) * width);
 }
 
 /* The distinct keys of the sorted (key, 0) rows */
@@ -185,8 +186,8 @@ sorted_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset)
 {
 	SiftScopePairMap *pm = palloc0(sizeof(*pm));
 	SiftScopeSpool *keys = sift_scope_spool_new(mem);
-	uint32		nmem = 0,
-				n = 0;
+	uint32		nmem = 0;
+	uint64		n = 0;
 	int64		a,
 				b,
 				pa = 0,
@@ -206,7 +207,7 @@ sorted_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset)
 	pm->scope_keys = distinct_keys(keys, &pm->nkeys);
 	sift_scope_spool_free(keys);
 	pm->member_ids = map_array(nmem, sizeof(int64));
-	pm->offsets = map_array(nmem + 1, sizeof(uint32));
+	pm->offsets = map_array((uint64) nmem + 1, sizeof(uint64));
 	pm->key_ordinals = map_array(n, sizeof(uint32));
 	sift_scope_spool_rewind(pairs);
 	for (; sift_scope_spool_next(pairs, &a, &b); pa = a, pb = b)
@@ -583,7 +584,7 @@ owned_keys(const SiftScopePairMap *pm, uint32 member, const int64 *keys, uint32 
 	uint32		c = 0,
 				prev = UINT32_MAX;
 
-	for (uint32 i = pm->offsets[member]; i < pm->offsets[member + 1]; i++)
+	for (uint64 i = pm->offsets[member]; i < pm->offsets[member + 1]; i++)
 	{
 		const uint32 ord = pm->key_ordinals[i];
 

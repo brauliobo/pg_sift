@@ -99,7 +99,7 @@ object_append(void *arg, const void *bytes, uint64 len)
 {
 	ScopeObjectOutput *obj = arg;
 
-	if (obj->file == NULL && obj->bytes.len + len > obj->limit)
+	if (obj->file == NULL && (len > obj->limit || (uint64) obj->bytes.len > obj->limit - len))
 	{
 		obj->file = BufFileCreateTemp(false);
 		BufFileWrite(obj->file, obj->bytes.data, obj->bytes.len);

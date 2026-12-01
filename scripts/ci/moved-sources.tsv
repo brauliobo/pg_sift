@@ -1140,3 +1140,4 @@ src/col/f2/del/delvec_append.c	src/col/f2/del/delete.c	sift_dv_
 src/col/f2/compact/outputs.c	src/col/f2/compact/compact.c	sift_compact_
 src/table/f2/vm/clear.c	src/table/f2/vm/vm.c	
 src/table/f2/sample.c	src/table/f2/scan.c	
+src/col/f2/cube/emit.c	src/col/f2/cube/object.c	

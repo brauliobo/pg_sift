@@ -105,20 +105,26 @@ sift_scope_dict_map(SiftScopeBuild *b, uint32 n, const char *const *strs)
 void
 sift_scope_build_seed_dict(SiftScopeBuild *b, const SiftScopeMeta *old)
 {
-	char	   *owned;
-	SiftScopeMeta flat = {0};
+	char	   *owned = NULL;
+	SiftScopeMeta flat = *old;
+	const SiftScopeMeta *src = old;
 
-	flat.dict = old->dict;
-	flat.dict.p = sift_scope_bytes_view(&old->dict, 0, old->dict.len, &owned);
+	if (old->dict.p == NULL && old->dict.len <= SIFT_SCOPE_POOL_INLINE)
+	{
+		flat.dict.p = sift_scope_bytes_view(&old->dict, 0, old->dict.len, &owned);
+		src = &flat;
+	}
 	for (uint32 code = 0;; code++)
 	{
-		char	   *str_owned;
+		char	   *str_owned = NULL;
 		uint32		len;
-		const char *str = sift_scope_dict_get(&flat, code, &len, &str_owned);
+		const char *str = sift_scope_dict_get(src, code, &len, &str_owned);
 
 		if (str == NULL)
 			break;
 		SIFT_INVARIANT(sift_sdict_intern(&b->dict, str, len) == code, "scope summary: a damaged dictionary");
+		if (str_owned != NULL)
+			pfree(str_owned);
 	}
 	if (owned != NULL)
 		pfree(owned);
@@ -488,7 +494,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	uint32		ns = 0,
 				capslots = 0;
 	int64		prev = 0;
-	uint32		lo = 0,
+	uint64		lo = 0,
 				hi = 0;
 	bool		have = false,
 				coded = (b->spec.flags & SIFT_SMETA_CODED_MEM) != 0;
@@ -514,7 +520,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 			if (!sift_spm_find(b->pm, m, &lo, &hi))
 				lo = hi = 0;
 		}
-		for (uint32 i = lo; i < hi; i++)
+		for (uint64 i = lo; i < hi; i++)
 		{
 			uint32		ord = b->pm->key_ordinals[i];
 			Slot	   *s;
@@ -562,7 +568,10 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 			uint64		off = b->l0pool.len;
 			SiftScopeL0SliceEntry e = {gidx, s->n, 0, 0, thin.has_time ? thin.time_min : 0, thin.has_time ? thin.time_max : 0};
 
-			SIFT_INVARIANT(off <= UINT32_MAX, "scope build: level-0 slice offset does not fit");
+			if (off > UINT32_MAX)
+				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+								errmsg("scope summary level-0 slice pool exceeds 4 GiB offset limit"),
+								errhint("Use fewer keys per member or cluster the scope.")));
 			initStringInfo(&sb);
 			sift_scube_write(&sb, &thin);
 			e.cube_off = (uint32) off;
@@ -572,7 +581,8 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 			if (b->nslices == b->capslices)
 			{
 				b->capslices = b->capslices == 0 ? 64 : b->capslices * 2;
-				b->slices = b->slices == NULL ? palloc(b->capslices * sizeof(*b->slices)) : repalloc(b->slices, b->capslices * sizeof(*b->slices));
+				/* check-memory: allow slice directory may exceed 1 GiB when level-0 slices exceed 33M */
+				b->slices = b->slices == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) b->capslices * sizeof(*b->slices)) : repalloc_huge(b->slices, (Size) b->capslices * sizeof(*b->slices));
 			}
 			b->slices[b->nslices++] = e;
 			slice = b->spec.slice_base + b->nslices - 1;
@@ -626,7 +636,7 @@ void
 sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx)
 {
 	SiftScopeGranHead h;
-	uint32		lo,
+	uint64		lo,
 				hi;
 	IN_BUILD(b);
 
@@ -648,7 +658,7 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 		if (sift_spm_find(b->pm, h.member.min, &lo, &hi))
 		{
 			b->stats.pure++;
-			granule_whole(b, src, gidx, &h, b->pm->key_ordinals + lo, hi - lo);
+			granule_whole(b, src, gidx, &h, b->pm->key_ordinals + lo, (uint32) (hi - lo));
 		}
 		else
 			b->stats.skipped++;
@@ -749,7 +759,6 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 				n = 0;
 	SiftKeyRec *recs;
 	SiftEmit	em;
-	StringInfoData dict;
 	SiftScopeSection l1_sec;
 	bool		wide = b->total_granules > SIFT_TOPK_COMPACT_GRANS;
 	MemoryContext old = MemoryContextSwitchTo(b->mcxt);
@@ -854,8 +863,6 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	}
 	if (b->spills != NULL)
 		BufFileClose(b->spills);
-	initStringInfo(&dict);
-	sift_sdict_write(&b->dict, &dict);
 	memset(&em, 0, sizeof(em));
 	em.hdr.scope_ord = b->spec.scope_ord;
 	em.map_meas = b->spec.map_meas;
@@ -881,19 +888,15 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	}
 	if (b->homes.nhomes > 0)
 	{
-		StringInfoData route;
-
-		initStringInfo(&route);
-		sift_ent_route_write(&route, b->homes.homes, b->homes.nhomes, em.hdr.max_part_gen);
-		em.route = route.data;
-		em.route_len = route.len;
+		em.route_homes = b->homes.homes;
+		em.route_nhomes = b->homes.nhomes;
 	}
 	em.parts = b->parts;
 	em.pairs = b->mask == NULL ? b->pm : NULL;
 	em.l0 = sift_scpool_section(&b->l0pool);
 	em.l0_entries = b->slices;
 	em.l0_nentries = b->nslices;
-	em.dict = (SiftScopeSection) {.p = dict.data, .len = dict.len};
+	em.dict_src = &b->dict;
 	MemoryContextSwitchTo(old);
 	sift_emit_object(out, b->spec.output, &em, recs, nrecs);
 	sift_scpool_close(&b->l0pool);

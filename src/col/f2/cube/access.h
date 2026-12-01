@@ -51,6 +51,14 @@ sift_scope_ring_offset(const SiftScopeL2Root *root)
 	return ((uint64) root->reserved0 << 32) | root->topk_off;
 }
 
+static inline uint64
+sift_scope_monthmap_offset(const SiftScopeMeta *m, const SiftScopeL2Root *r)
+{
+	return (m->hdr.flags & SIFT_SMETA_OFF64)
+		? (((uint64) ((uint32) r->reserved1[1]) << 32) | r->monthmap_off)
+		: (uint64) r->monthmap_off;
+}
+
 static inline bool
 sift_scope_inner_lz4(void)
 {

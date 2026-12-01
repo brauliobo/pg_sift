@@ -41,7 +41,7 @@ installcheck-col/f2/partitioned_agg installcheck-col/f2/partitioned_only install
 installcheck-col/f2/preagg_skip_proj_limits installcheck-col/f2/preagg_table_par installcheck-col/f2/proj_rebuild installcheck-col/f2/projections
 installcheck-col/f2/prune installcheck-col/f2/pull_prune installcheck-col/f2/quarantine
 installcheck-col/f2/reloptions_deprecated installcheck-col/f2/rowbuf_flush_cap installcheck-col/f2/scan_rescan_mem_leak
-installcheck-col/f2/scope_anykey installcheck-col/f2/scope_build_evict_l1pool installcheck-col/f2/scope_coded_refresh_and_edit installcheck-col/f2/scope_live
+installcheck-col/f2/scope_anykey installcheck-col/f2/scope_assemble_stream installcheck-col/f2/scope_build_evict_l1pool installcheck-col/f2/scope_coded_refresh_and_edit installcheck-col/f2/scope_live
 installcheck-col/f2/scope_live_new_key installcheck-col/f2/scope_member_anykey installcheck-col/f2/size
 installcheck-col/f2/status_heapref_slab
 installcheck-col/f2/stor_mem installcheck-col/f2/storage_codec_suite installcheck-col/f2/tiering

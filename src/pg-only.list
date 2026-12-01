@@ -617,6 +617,7 @@ col/f2/cube/cube.c
 col/f2/cube/dim.c
 col/f2/cube/cubewire.c
 col/f2/cube/delta.c
+col/f2/cube/emit.c
 col/f2/cube/evict.c
 col/f2/cube/heap.c
 col/f2/cube/inspect.c
@@ -631,9 +632,11 @@ col/f2/cube/overlay.c
 col/f2/cube/overlay.h
 col/f2/cube/pairmap.c
 col/f2/cube/pool.c
+col/f2/cube/record.h
 col/f2/cube/refresh.c
 col/f2/cube/ring_io.c
 col/f2/cube/route.c
+col/f2/cube/test/ceilings.c
 col/f2/cube/test/core.c
 col/f2/cube/test/delta.c
 col/f2/cube/test/edit.c
