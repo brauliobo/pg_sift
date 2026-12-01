@@ -1,0 +1,9 @@
+#ifndef SIFT_L0_BATCH_CODEC_H
+#define SIFT_L0_BATCH_CODEC_H
+
+#include "col/f2/l0/slab.h"
+
+extern void sift_l0_encode_batches(const SiftRowBuf *rb, StringInfo *recs, int *nrecs);
+extern void sift_l0_decode_batch(Relation rel, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *b, uint64 tid);
+
+#endif

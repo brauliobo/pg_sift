@@ -15,9 +15,7 @@ hash-seq-hot	src/col/keystore/view.c	1	a bounded table walked once per call
 hash-seq-hot	src/core/f1/tomb/tomb.c	1	a bounded table walked once per call
 hash-seq-hot	src/table/f1/store.c	3	a bounded table walked once per call
 manifest-unbounded	src/col/f2/check_blocks.c	1	sift.check proves the ownership of every block of the relation: it reads every partition by definition
-manifest-unbounded	src/col/f2/compact/compact.c	2	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/compact/neighbours.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/del/delete.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/cache.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/check.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/choices.c	1	maintenance or inspection of a whole relation
@@ -35,12 +33,8 @@ manifest-unbounded	src/col/f2/tier/check.c	1	maintenance or inspection of a whol
 manifest-unbounded	src/col/f2/tier/maint.c	2	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/vacuum/run.c	5	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/write.c	3	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/l0/slab.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/l0/stage.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/l0/stage_flush.c	3	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/part/format.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/core/f2/inspect.c	1	whole-relation inspection counts and visits every partition once
-manifest-unbounded	src/core/f2/manifest/manifest.c	1	retry fallback locating a merged partition by id
 manifest-unbounded	src/core/f2/progress.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/core/f2/fsm/sweep.c	1	the orphan sweep names everything the relation holds
 manifest-unbounded	src/table/f2/ddl.c	1	maintenance or inspection of a whole relation

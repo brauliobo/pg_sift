@@ -163,84 +163,6 @@ sift_mf_fold_entry(SiftPartitionEntry *e, const SiftPartDesc *parts, int n)
 	}
 }
 
-/* The anchor the first page of a list keeps behind its parts: none when the page does not say it has one */
-static SiftColDeltaAnchor
-partlist_anchor(Relation rel, const SiftPartListPageData *l, const char *page)
-{
-	SiftColDeltaAnchor a = sift_col_delta_anchor_none();
-	uint32		at = offsetof(SiftPartListPageData, parts) + l->nparts * sift_partlist_stride(l);
-
-	if ((l->flags & SIFT_PARTLIST_FLAG_COL_DELTA) == 0)
-		return a;
-	if (SiftPageGetUsed(page) < at + sizeof(a))
-		SIFT_CORRUPT(rel, "The part list of partition %llu says it has a column delta anchor and is too short to hold it.", (unsigned long long) l->part_id);
-	memcpy(&a, SiftPageGetData(page) + at, sizeof(a));
-	if (!sift_col_delta_anchor_sane(&a))
-		SIFT_CORRUPT(rel, "The column delta anchor of partition %llu is not one of this format.", (unsigned long long) l->part_id);
-	return a;
-}
-
-static SiftPartDesc *
-read_parts_chain(Relation rel, const SiftPartitionEntry *entry, int *nparts, BlkVec *blocks, int *pages, SiftColDeltaAnchor *anchor)
-{
-	SiftPartDesc *out = palloc(Max(entry->nparts, 1) * sizeof(SiftPartDesc));
-	int			n = 0;
-
-	if (anchor != NULL)
-		*anchor = sift_col_delta_anchor_none();
-
-	for (BlockNumber blk = entry->manifest_blk; blk != InvalidBlockNumber;)
-	{
-		Page		p = sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, entry->manifest_gen, (uint32) entry->part_id, pages);
-		SiftPartListPageData *l = PLIST(p);
-
-		if (l->part_id != entry->part_id || l->manifest_gen != entry->manifest_gen || l->nparts == 0 || n + l->nparts > entry->nparts)
-			SIFT_CORRUPT(rel, "Block %u: the part list of partition %llu holds %u parts, the directory says %u in all.", blk, (unsigned long long) entry->part_id, l->nparts, entry->nparts);
-		sift_mf_decode_parts(rel, p, out + n);
-		if (n == 0 && anchor != NULL)
-			*anchor = partlist_anchor(rel, l, p);
-		n += l->nparts;
-		if (blocks != NULL)
-			sift_mf_blk_add(blocks, blk);
-		blk = l->next_blk;
-		pfree(p);
-	}
-	if (n != (int) entry->nparts)
-		SIFT_CORRUPT(rel, "The part list of partition %llu holds %d parts, the directory says %u.", (unsigned long long) entry->part_id, n, entry->nparts);
-	*nparts = n;
-	return out;
-}
-
-SiftPartDesc *
-sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *entry, int *nparts)
-{
-	return read_parts_chain(rel, entry, nparts, NULL, NULL, NULL);
-}
-
-void
-sift_manifest_anchor_forget(void)
-{
-	while (sift_mf_anchor_evict())
-		;
-}
-
-SiftColDeltaAnchor
-sift_manifest_read_col_delta(Relation rel, const SiftPartitionEntry *entry)
-{
-	Page		p;
-	SiftColDeltaAnchor a;
-
-	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
-		return sift_col_delta_anchor_none();
-	if (sift_mf_anchor_get(&rel->rd_locator, entry, &a))
-		return a;
-	p = sift_mf_read_page(rel, entry->manifest_blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, entry->manifest_gen, (uint32) entry->part_id, NULL);
-	a = partlist_anchor(rel, PLIST(p), p);
-	pfree(p);
-	sift_mf_anchor_put(&rel->rd_locator, entry, a);
-	return a;
-}
-
 bool
 sift_manifest_overlaps(const uint8 *lo, const uint8 *hi, const uint8 *qlo, const uint8 *qhi)
 {
@@ -267,7 +189,10 @@ sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
 	int			cap = Max(ninl, 16);
 
 	if (inl != NULL)
+	{
 		collect_inline(inl, ninl, lo, hi, &out);
+		pfree(inl);
+	}
 	else
 		sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, lo, hi, &out, &cap);
 	return out;
@@ -282,48 +207,6 @@ sift_manifest_same_topology(const SiftManifestRead *a, const SiftManifestRead *b
 		if (a->entries[i].part_id != b->entries[i].part_id || memcmp(a->entries[i].key_lo, b->entries[i].key_lo, SIFT_BOUND_BYTES) != 0)
 			return false;
 	return true;
-}
-
-static BlockNumber
-write_partlist(Relation rel, uint64 part_id, uint64 gen, const SiftPartDesc *parts, int n, BlkVec *created, const SiftColDeltaAnchor *anchor)
-{
-	int			npages = (n + SIFT_PARTLIST_CAP - 1) / SIFT_PARTLIST_CAP;
-	BlockNumber *blks;
-	PGAlignedBlock img;
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
-
-	if (n == 0)
-		return InvalidBlockNumber;
-	blks = palloc(npages * sizeof(BlockNumber));
-	for (int p = 0; p < npages; p++)
-		blks[p] = sift_mf_new_page_blk(rel, created);
-	for (int p = npages - 1; p >= 0; p--)
-	{
-		int			from = p * SIFT_PARTLIST_CAP,
-					cnt = Min(n - from, (int) SIFT_PARTLIST_CAP);
-		SiftPartListPageData *l;
-
-		sift_page_init_part(img.data, SIFT_PT_PARTLIST, gen, (uint32) part_id);
-		l = PLIST(img.data);
-		l->magic = SIFT_PARTLIST_MAGIC;
-		l->nparts = cnt;
-		l->flags = SIFT_PARTLIST_FLAG_GRANULES;
-		l->next_blk = p + 1 < npages ? blks[p + 1] : InvalidBlockNumber;
-		l->part_id = part_id;
-		l->manifest_gen = gen;
-		memcpy(l->parts, parts + from, cnt * sizeof(SiftPartDesc));
-		SiftPageSetUsed(img.data, offsetof(SiftPartListPageData, parts) + cnt * sizeof(SiftPartDesc));
-		if (p == 0 && sift_col_delta_anchor_has_chain(anchor))
-		{
-			l->flags |= SIFT_PARTLIST_FLAG_COL_DELTA;
-			memcpy((char *) l->parts + cnt * sizeof(SiftPartDesc), anchor, sizeof(*anchor));
-			SiftPageSetUsed(img.data, SiftPageGetUsed(img.data) + sizeof(*anchor));
-		}
-		sift_page_seal(img.data);
-		sift_mf_log_image(&log, blks[p], img.data);
-	}
-	sift_newlog_end(&log);
-	return blks[0];
 }
 
 static void
@@ -739,23 +622,6 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 	return version;
 }
 
-const SiftPartitionEntry *
-sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, SiftManifestRead *mr)
-{
-	for (;;)
-	{
-		LockPage(rel, SIFT_PART_LOCK_BLKNO(*part_id), ExclusiveLock);
-		*mr = sift_manifest_read_range(rel, *key_lo, NULL);
-		if (mr->n == 0)
-			ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("sift: partition %llu is not in the manifest", (unsigned long long) *part_id)));
-		if (mr->entries[0].part_id == *part_id && bound_cmp(mr->entries[0].key_lo, *key_lo) == 0)
-			return &mr->entries[0];
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(*part_id), ExclusiveLock);
-		*part_id = mr->entries[0].part_id;
-		*key_lo = mr->entries[0].key_lo;
-	}
-}
-
 /* The list of a partition is written for the parts the edit changes; a commit that only moves a buffer of the entry (its slab of rows, its chain of pending deletes) keeps the list, which no commit rewrites in place */
 static bool
 edits_parts(const SiftManifestEdit *e)
@@ -777,7 +643,7 @@ edit_parts(Relation rel, Tree *t, Change *ch, const SiftPartitionEntry *ent, con
 {
 	SiftGenMap	map;
 
-	ep->parts = read_parts_chain(rel, ent, &ep->n, &ch->old, &t->pages, &ep->anchor);
+	ep->parts = sift_mf_read_parts_chain(rel, ent, &ep->n, &ch->old, &t->pages, &ep->anchor);
 	ep->parts = repalloc(ep->parts, (ep->n + e->nadd) * sizeof(SiftPartDesc));
 	ep->n = sift_mf_drop_parts(rel, ep->parts, ep->n, e, &ep->expire, &ep->nexpire);
 	sift_gen_map_init(&map, ep->parts, ep->n, e->nadd);
@@ -819,7 +685,7 @@ write_edited_parts(Relation rel, Change *ch, BlkVec *created, SiftPartitionEntry
 	else
 		ent->flags &= ~SIFT_PARTENTRY_HAS_COL_DELTA;
 	ent->manifest_gen = sift_manifest_new_gen(rel, 1);
-	ent->manifest_blk = write_partlist(rel, ent->part_id, ent->manifest_gen, ep->parts, ep->n, created, &ep->anchor);
+	ent->manifest_blk = sift_mf_write_partlist(rel, ent->part_id, ent->manifest_gen, ep->parts, ep->n, created, &ep->anchor);
 }
 
 void
@@ -887,7 +753,7 @@ build_split(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 	if (bound_cmp(a->split_key, ent->key_lo) <= 0 || (!bound_inf(ent->key_hi) && bound_cmp(a->split_key, ent->key_hi) >= 0))
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift index \"%s\": the split key is not inside partition %llu", RelationGetRelationName(rel),
 																		 (unsigned long long) a->part_id)));
-	parts = read_parts_chain(rel, ent, &n, NULL, &t->pages, NULL);
+	parts = sift_mf_read_parts_chain(rel, ent, &n, NULL, &t->pages, NULL);
 	for (int i = 0; i < n; i++)
 		if (bound_cmp(parts[i].key_hi, a->split_key) >= 0)
 			ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("sift index \"%s\": part %llu of partition %llu reaches the split key", RelationGetRelationName(rel),
@@ -936,8 +802,8 @@ merge_parts(Relation rel, Tree *t, Change *ch, BlkVec *created, SiftPartitionEnt
 			   *second = keep < drop ? drop : keep;
 	int			nf,
 				ns;
-	SiftPartDesc *pf = read_parts_chain(rel, first, &nf, &ch->old, &t->pages, NULL),
-			   *ps = read_parts_chain(rel, second, &ns, &ch->old, &t->pages, NULL);
+	SiftPartDesc *pf = sift_mf_read_parts_chain(rel, first, &nf, &ch->old, &t->pages, NULL),
+			   *ps = sift_mf_read_parts_chain(rel, second, &ns, &ch->old, &t->pages, NULL);
 	SiftPartDesc *parts = repalloc(pf, (nf + ns) * sizeof(SiftPartDesc));
 	SiftPartitionEntry before = *keep;
 
@@ -945,7 +811,7 @@ merge_parts(Relation rel, Tree *t, Change *ch, BlkVec *created, SiftPartitionEnt
 	sift_mf_account(ch, drop, &zero);
 	sift_mf_fold_entry(keep, parts, nf + ns);
 	keep->manifest_gen = sift_manifest_new_gen(rel, 1);
-	keep->manifest_blk = nf + ns > 0 ? write_partlist(rel, keep->part_id, keep->manifest_gen, parts, nf + ns, created, &(SiftColDeltaAnchor) {.delta_head_blkno = InvalidBlockNumber}) : InvalidBlockNumber;
+	keep->manifest_blk = nf + ns > 0 ? sift_mf_write_partlist(rel, keep->part_id, keep->manifest_gen, parts, nf + ns, created, &(SiftColDeltaAnchor) {.delta_head_blkno = InvalidBlockNumber}) : InvalidBlockNumber;
 	sift_mf_account(ch, &before, keep);
 }
 

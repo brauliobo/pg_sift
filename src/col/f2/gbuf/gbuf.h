@@ -200,10 +200,7 @@ typedef struct SiftF2TidScan SiftF2TidScan;
 extern SiftF2TidScan *sift_f2_tid_scan_open(Relation rel, SiftF2Store *store, MemoryContext cx);
 extern void sift_f2_tid_scan_visit(const SiftF2TidScan *scan, uint64 tid_lo, uint64 tid_hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg);
 
-/* The row at an address, each granule made by load (a reference in loc->gb); false when no part or slab holds it */
-extern bool sift_f2_locate_via(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2Loc *loc);
-
-/* The same for a read of the row: the micro-slabs are read where they are, never written out as parts */
+/* The row of a TID, with a reference in loc->gb, whether published or still in a micro-slab. */
 extern bool sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2Loc *loc);
 
 /* Where the row at an address lies in the parts as published, as a key whose high bits tell its part and whose low bits its granule (UINT64_MAX: in no part, a row of a slab): sorting addresses by it puts those of one granule together */

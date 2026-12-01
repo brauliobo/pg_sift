@@ -2,6 +2,12 @@
 
 #include "core/f2/fsm/int.h"
 
+static int
+descending_extent(const void *a, const void *b)
+{
+	return sift_fsm_ext_cmp(b, a);
+}
+
 int
 sift_fsm_push_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, const SiftFsmExtent *ext, int n)
 {
@@ -46,7 +52,11 @@ sift_fsm_push_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, const SiftFsm
 		FSMP(page)->ext[at] = *ext;
 	}
 	else
+	{
 		memcpy(&FSMP(page)->ext[FSMP(page)->nentries], ext, take * sizeof(SiftFsmExtent));
+		if (take > 1)
+			qsort(FSMP(page)->ext, FSMP(page)->nentries + take, sizeof(SiftFsmExtent), descending_extent);
+	}
 	FSMP(page)->nentries += take;
 	m->class_free_extents[cls] += take;
 	sift_fsm_list_seal(page);

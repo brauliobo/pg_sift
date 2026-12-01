@@ -18,6 +18,8 @@ sift_f2_slab_desc(const SiftPartDesc *d)
 }
 
 /* snap with the slab of each partition that has one added to the parts of its list (snap itself when none has): valid until mcxt is reset */
+extern bool sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, SiftPartDesc *d, MemoryContext mcxt, uint64 tid);
+
 extern const SiftPlanSnapshot *sift_f2_slab_view(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *snap, MemoryContext mcxt);
 
 /*

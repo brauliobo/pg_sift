@@ -290,6 +290,7 @@ disk_commit_anchor(void *ctx, const SiftColDeltaAnchor *a)
 	SiftColDeltaDiskChain  *d = ctx;
 	SiftManifestEdit edit = {.part_id = d->entry->part_id,.key_lo = d->entry->key_lo,.set_col_delta = true,.new_col_delta = *a};
 
+	sift_newlog_end(&d->new_pages);
 	if (d->capture != NULL)
 		*d->capture = *a;
 	else
@@ -368,6 +369,7 @@ disk_dir_promote(void *ctx, BlockNumber data_head, int npages)
 {
 	SiftColDeltaDiskChain  *d = ctx;
 
+	sift_newlog_end(&d->new_pages);
 	return sift_cddir_io_promote(d->rel, (uint32) d->entry->part_id, data_head, npages);
 }
 
@@ -376,6 +378,7 @@ disk_dir_add(void *ctx, BlockNumber dir_head, const BlockNumber *blks, const Sif
 {
 	SiftColDeltaDiskChain  *d = ctx;
 
+	sift_newlog_end(&d->new_pages);
 	return sift_cddir_io_add(d->rel, (uint32) d->entry->part_id, dir_head, blks, parts, n);
 }
 
@@ -400,18 +403,17 @@ disk_new_page(void *ctx, const SiftColDeltaBatch *b, BlockNumber prev, uint16 de
 	Relation	rel = d->rel;
 	uint32		part_id = (uint32) d->entry->part_id;
 	BlockNumber blk = sift_fsm_alloc_meta_page(rel);
-	SiftXlog	x = sift_xlog_start(rel);
-	Page		page = sift_xlog_register(&x, sift_blk_new(rel, blk), GENERIC_XLOG_FULL_IMAGE);
+	Page		page = sift_newlog_page(&d->new_pages, blk);
 
 	sift_col_delta_page_init(page, gen, part_id, prev, depth);
 	SIFT_INVARIANT(sift_col_delta_page_append(page, b), "a column delta batch of one page did not fit an empty page");
-	sift_xlog_done(&x);
 	return blk;
 }
 
 SiftColDeltaWriter
 sift_col_delta_disk_writer(SiftColDeltaDiskChain *d)
 {
+	d->new_pages = SIFT_NEWLOG_BEGIN(d->rel);
 	return (SiftColDeltaWriter) {.ctx = d,.append_head = disk_append_head,.dir_data_head = disk_dir_data_head,.dir_promote = disk_dir_promote,.dir_add = disk_dir_add,
 								 .reserve_gens = disk_reserve_gens,.new_page = disk_new_page,.commit_anchor = disk_commit_anchor};
 }

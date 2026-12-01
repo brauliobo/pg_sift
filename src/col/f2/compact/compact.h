@@ -132,6 +132,9 @@ extern uint64 sift_compact_preagg_slack(const SiftPartDesc *parts, int nparts, c
 extern bool sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
 									SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out);
 
+extern void sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const int *slots, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
+									   FullTransactionId horizon, SiftCompactResult *res);
+
 /* The parts of a partition whose dead rows are at least sift.dead_rewrite_pct of their rows: their generations, in the order of the list */
 extern uint64 *sift_compact_candidates(const SiftPartDesc *parts, int nparts, int *n);
 

@@ -289,12 +289,12 @@ typedef struct BaseSnap
 } BaseSnap;
 
 static BaseSnap
-base_snap(Relation rel, const SiftPartDesc *parts, int nparts)
+base_snap(Relation rel, SiftPartDesc *parts, int nparts)
 {
 	BaseSnap	s = {.parts = parts,.nparts = nparts,.dv_len = palloc0(Max(nparts, 1) * sizeof(uint32))};
 
 	for (int i = 0; i < nparts; i++)
-		s.dv_len[i] = parts[i].dv_blk == InvalidBlockNumber ? 0 : sift_dv_stream_len(rel, parts[i].dv_blk);
+		s.dv_len[i] = sift_dv_refresh_desc(rel, &parts[i]);
 	return s;
 }
 

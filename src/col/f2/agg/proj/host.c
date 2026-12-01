@@ -21,6 +21,7 @@
 #include "col/f2/agg/proj/host.h"
 #include "col/am.h"
 #include "col/f2/f2.h"
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/proj/overlay.h"
 #include "col/f2/sink/sink.h"
@@ -104,9 +105,10 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, SiftP
 		for (int k = 0; k < list->nparts; k++)
 		{
 			b.part[b.n] = list->parts[k];
+			sift_dv_refresh_desc(h->rel, &b.part[b.n]);
 			b.part_id[b.n] = (uint32) e->part_id;
 			b.part_seg[b.n] = i;
-			b.vis[b.n] = part_vis(h, &list->parts[k], kind, xmin, &vm);
+			b.vis[b.n] = part_vis(h, &b.part[b.n], kind, xmin, &vm);
 			b.cd_bloom[b.n] = part_patched_attrs(h, &vis, e, &list->parts[k]);
 			b.n++;
 		}
@@ -225,13 +227,14 @@ sift_agg_host_dv_dead(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i
 	SiftGranuleDesc *dir = sift_part_granule_dir(h->rel, part);
 	uint16	   *grows = palloc(Max(part->hdr.ngranules, 1) * sizeof(uint16));
 	uint16		rows[SIFT_GRANULE_ROWS];
-	uint64	   *dead = palloc(Max(d->ndead, 1) * sizeof(uint64));
+	uint64	   *dead;
 	SiftDv	   *dv;
 	int			n = 0;
 
 	for (uint32 g = 0; g < part->hdr.ngranules; g++)
 		grows[g] = dir[g].nrows;
 	dv = sift_dv_read(h->rel, d, b->part_id[i], grows);
+	dead = palloc(Max(sift_dv_ndead(dv), 1) * sizeof(uint64));
 	for (int k = 0; k < dv->ndirty; k++)
 	{
 		uint16		nr = sift_dv_visible_rows(&dv->gran[k], h->snap, rows, SIFT_GRANULE_ROWS);

@@ -10,6 +10,7 @@
 #include "col/granule/granule.h"
 #include "col/f2/del/pend.h"
 #include "core/page_io.h"
+#include "core/wal_conflict.h"
 
 #define PD(p)	((SiftPendDelPageData *) SiftPageGetData(p))
 #define PD_MAX_RECS	(PG_UINT16_MAX - 1)
@@ -366,36 +367,13 @@ sift_pend_del_read_live(Relation rel, uint64 part_id, BlockNumber head, int *n)
 }
 
 static BlockNumber
-copy_settled(Relation rel, uint32 part_id, const BlockNumber *blocks, int n)
-{
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
-	BlockNumber head = InvalidBlockNumber;
-
-	for (int i = n - 1; i >= 0; i--)
-	{
-		SiftMetaNew page = sift_meta_new(rel);
-		Buffer		buf = lock_pd(rel, blocks[i], part_id, BUFFER_LOCK_SHARE);
-		PGAlignedBlock image;
-
-		memcpy(image.data, BufferGetPage(buf), BLCKSZ);
-		UnlockReleaseBuffer(buf);
-		SiftPageGetOpaque(image.data)->gen = page.gen;
-		PD(image.data)->prev_blk = head;
-		sift_page_seal(image.data);
-		memcpy(sift_newlog_page(&log, page.blk), image.data, BLCKSZ);
-		head = page.blk;
-	}
-	sift_newlog_end(&log);
-	return head;
-}
-
-static BlockNumber
 trim_settled(Relation rel, uint32 part_id, BlockNumber head, BlockNumber **released, int *nreleased)
 {
 	int			n = 0,
 				keep = 0;
 	Size		cap = 8;
 	BlockNumber *blocks = palloc(cap * sizeof(BlockNumber));
+	FullTransactionId removed = InvalidFullTransactionId;
 
 	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
 	{
@@ -404,7 +382,12 @@ trim_settled(Relation rel, uint32 part_id, BlockNumber head, BlockNumber **relea
 
 		blocks[n++] = blk;
 		if (!GlobalVisCheckRemovableFullXid(NULL, pd->max_xid))
+		{
 			keep = n;
+			removed = InvalidFullTransactionId;
+		}
+		else if (FullTransactionIdFollows(pd->max_xid, removed))
+			removed = pd->max_xid;
 		blk = pd->prev_blk;
 		UnlockReleaseBuffer(buf);
 		CHECK_FOR_INTERRUPTS();
@@ -416,9 +399,19 @@ trim_settled(Relation rel, uint32 part_id, BlockNumber head, BlockNumber **relea
 		pfree(blocks);
 		return head;
 	}
-	*released = blocks;
-	*nreleased = n;
-	return copy_settled(rel, part_id, blocks, keep);
+	*released = blocks + keep;
+	*nreleased = n - keep;
+	if (keep == 0)
+		return InvalidBlockNumber;
+
+	SiftXlog	x = sift_xlog_start(rel);
+	Page		pg = sift_xlog_register(&x, lock_pd(rel, blocks[keep - 1], part_id, BUFFER_LOCK_EXCLUSIVE), 0);
+
+	(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, removed);
+	PD(pg)->prev_blk = InvalidBlockNumber;
+	pd_seal(pg, pd_held(pg));
+	sift_xlog_done(&x);
+	return head;
 }
 
 SiftPendDelRec *
@@ -722,11 +715,12 @@ sift_pend_del_settle_pages(Relation rel, uint64 part_id, const BlockNumber *page
 int
 sift_pend_del_append(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n)
 {
-	SiftManifestRead mr;
+	SiftPartitionEntry entry;
 	BlockNumber head;
 	int			pages = 0;
 
-	head = sift_manifest_lock_part(rel, &part_id, &key_lo, &mr)->pend_del_blk;
+	sift_manifest_lock_part(rel, &part_id, &key_lo, &entry);
+	head = entry.pend_del_blk;
 	while (n > 0)
 	{
 		int			take;

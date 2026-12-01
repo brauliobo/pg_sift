@@ -486,6 +486,30 @@ copy_page(const SiftL0PageIO *io, BlockNumber blk, SiftPageType type, char *out)
 	io->read_unlock(io->ctx, blk);
 }
 
+static bool
+fits_round(const SiftL0ShardCtx *c, SiftL0GcSlot *const *items, uint32 n, uint32 shard, BlockNumber pd)
+{
+	const SiftL0PageIO *io = c->io;
+	BlockNumber tail = pg_atomic_read_u32(&c->shm->tail[shard]);
+	uint32 bytes = 0, ndels = 0;
+	bool fits;
+
+	for (uint32 i = 0; i < n; i++)
+	{
+		bytes += items[i]->h.slab_bytes;
+		ndels += items[i]->h.ndels;
+	}
+	fits = sift_l0_slab_fits(io->read_lock(io->ctx, tail, SIFT_PT_L0_SLAB), bytes);
+	io->read_unlock(io->ctx, tail);
+	if (!fits || ndels == 0)
+		return fits;
+	if (pd == NO_BLOCK)
+		return false;
+	fits = sift_l0_pd_fits(io->read_lock(io->ctx, pd, SIFT_PT_PEND_DEL), ndels);
+	io->read_unlock(io->ctx, pd);
+	return fits;
+}
+
 /*
  * The successor pages the batch takes: the rounds run on copies of the tails first. They are taken from the allocator before any record, so that an error of the allocator leaves no
  * request placed that the combiner would give a retry to
@@ -499,6 +523,8 @@ count_successors(const SiftL0ShardCtx *c, SiftL0GcSlot *const *items, uint32 n, 
 	bool		has_pd = pdb != NO_BLOCK;
 	uint32		need = 0;
 
+	if (fits_round(c, items, n, s, pdb))
+		return 0;
 	copy_page(c->io, pg_atomic_read_u32(&c->shm->tail[s]), SIFT_PT_L0_SLAB, slab.data);
 	if (has_pd)
 		copy_page(c->io, pdb, SIFT_PT_PEND_DEL, pd.data);
@@ -644,6 +670,14 @@ sift_l0_shard_apply(void *ctx, SiftL0GcSlot *const *items, uint32 n)
 /* ---- the readers ---- */
 
 static void
+scan_unlock(const SiftL0PageIO *io, const SiftL0ScanVisitor *v, BlockNumber blk)
+{
+	io->read_unlock(io->ctx, blk);
+	if (v->after_page)
+		v->after_page(v->ctx, blk);
+}
+
+static void
 scan_slab_chain(const SiftL0PageIO *io, BlockNumber tail, const SiftL0ScanVisitor *v)
 {
 	for (BlockNumber blk = tail; blk != NO_BLOCK;)
@@ -659,7 +693,7 @@ scan_slab_chain(const SiftL0PageIO *io, BlockNumber tail, const SiftL0ScanVisito
 		{
 			if (v->refs)
 				v->refs(v->ctx, SIFT_L0_HREF_PTR(pg), sl->page_rows);
-			io->read_unlock(io->ctx, blk);
+			scan_unlock(io, v, blk);
 			blk = prev;
 			continue;
 		}
@@ -671,7 +705,7 @@ scan_slab_chain(const SiftL0PageIO *io, BlockNumber tail, const SiftL0ScanVisito
 				v->batch(v->ctx, rec);
 			off += rec->bytes;
 		}
-		io->read_unlock(io->ctx, blk);
+		scan_unlock(io, v, blk);
 		blk = prev;
 	}
 }
@@ -689,7 +723,7 @@ scan_pd_chain(const SiftL0PageIO *io, BlockNumber tail, const SiftL0ScanVisitor 
 			v->page(v->ctx, blk, pg);
 		if (v->dels)
 			v->dels(v->ctx, pd->recs, pd->nrecs);
-		io->read_unlock(io->ctx, blk);
+		scan_unlock(io, v, blk);
 		blk = prev;
 	}
 }
@@ -707,12 +741,13 @@ sift_l0_scan(const SiftL0PageIO *io, BlockNumber anchor, const SiftL0ScanVisitor
 		if (v->page)
 			v->page(v->ctx, anchor, pg);
 	}
-	io->read_unlock(io->ctx, anchor);
 	if (!is_dir)
 	{
+		io->read_unlock(io->ctx, anchor);
 		scan_slab_chain(io, anchor, v);
 		return;
 	}
+	scan_unlock(io, v, anchor);
 	for (uint32 s = 0; s < d.nshards; s++)
 	{
 		scan_slab_chain(io, d.slab_tail[s], v);
@@ -798,12 +833,25 @@ sift_l0_flush_seal(SiftL0Flush *f, SiftL0AnchorFn commit_anchor, void *cctx)
 	seal_all(f->io, targets, n);
 }
 
-static void
-release_page(void *ctx, BlockNumber blk, const char *pg)
+typedef struct ReleasePages
 {
-	const SiftL0PageIO *io = ctx;
+	const SiftL0PageIO *io;
+	BlockNumber blocks[128];
+	int			n;
+} ReleasePages;
 
-	io->release(io->ctx, blk);
+static void
+release_page(void *ctx, BlockNumber blk)
+{
+	ReleasePages *r = ctx;
+
+	Assert(r->n < lengthof(r->blocks));
+	r->blocks[r->n++] = blk;
+	if (r->n == lengthof(r->blocks))
+	{
+		r->io->release(r->io->ctx, r->blocks, r->n);
+		r->n = 0;
+	}
 }
 
 static bool
@@ -828,9 +876,12 @@ dir_empty(const SiftL0PageIO *io, const SiftL0ShardDirData *d)
 void
 sift_l0_dir_release(const SiftL0PageIO *io, BlockNumber anchor, bool follow_draining)
 {
-	SiftL0ScanVisitor drained = {.page = release_page,.ctx = (void *) io};
+	ReleasePages pages = {.io = io};
+	SiftL0ScanVisitor drained = {.after_page = release_page,.ctx = &pages};
 
 	sift_l0_scan(io, anchor, &drained, follow_draining);
+	if (pages.n > 0)
+		io->release(io->ctx, pages.blocks, pages.n);
 }
 
 void
@@ -861,5 +912,5 @@ sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
 	if (cold)
 		sift_l0_dir_release(f->io, f->active_dir, false);
 	else
-		f->io->release(f->io->ctx, f->active_dir);
+		f->io->release(f->io->ctx, &f->active_dir, 1);
 }

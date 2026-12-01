@@ -57,7 +57,7 @@ sift_proj_link_of(const SiftProjParts *p, uint64 src_gen)
 static bool
 rebuild_needed(const SiftManifestProjRef *ref, const SiftPartDesc *b, const SiftProjLink *l)
 {
-	if (l->src_dv_gen == dv_gen_of(b))
+	if (sift_proj_dv_unchanged(b, l))
 		return false;
 	if (ref->kind == SIFT_PROJ_SORT)
 		return !sift_proj_sort_sparse(b);

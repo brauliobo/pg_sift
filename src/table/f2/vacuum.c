@@ -338,8 +338,11 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 		{
 			if (!sift_u64set_has(&want, parts[i].part_gen))
 				continue;
-			if (settle_due(&parts[i], oldest_fx))
-				settle_dv(rel, &e, &parts[i], oldest_fx, &update[nupdate], &release[nrelease++]);
+			SiftPartDesc current = parts[i];
+
+			sift_dv_refresh_desc(rel, &current);
+			if (settle_due(&current, oldest_fx))
+				settle_dv(rel, &e, &current, oldest_fx, &update[nupdate], &release[nrelease++]);
 			else
 			{
 				update[nupdate] = parts[i];
@@ -665,7 +668,10 @@ dv_oldest(Relation rel, const SiftPartDesc *d, FullTransactionId lowest)
 {
 	Buffer		buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_SHARE);
 
-	lowest = older_normal(lowest, ((const SiftDvHeaderData *) SiftPageGetData(BufferGetPage(buf)))->xid_min);
+	const SiftDvHeaderData *h = (const SiftDvHeaderData *) SiftPageGetData(BufferGetPage(buf));
+
+	if (!(h->flags & SIFT_DV_FLAG_ALL_SETTLED))
+		lowest = older_normal(lowest, h->xid_min);
 	UnlockReleaseBuffer(buf);
 	return lowest;
 }
@@ -685,7 +691,7 @@ partition_oldest(Relation rel, const SiftPartitionEntry *e, FullTransactionId lo
 	{
 		if ((parts[j].flags & SIFT_PART_FLAG_UNFROZEN) != 0)
 			lowest = older_normal(lowest, parts[j].min_xid);
-		if (parts[j].dv_blk != InvalidBlockNumber && (parts[j].flags & SIFT_PART_FLAG_DV_SETTLED) == 0)
+		if (parts[j].dv_blk != InvalidBlockNumber)
 			lowest = dv_oldest(rel, &parts[j], lowest);
 	}
 	pfree(parts);

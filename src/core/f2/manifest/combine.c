@@ -17,6 +17,7 @@
 
 #include "col/dsmreg.h"
 #include "core/catname.h"
+#include "core/f2/extent.h"
 #include "core/f2/manifest/int.h"
 #include "core/manifest_combiner.h"
 #include "core/memtrack.h"
@@ -73,8 +74,7 @@ mc_get(void)
 static bool
 entry_only(const Change *ch)
 {
-	return !ch->set_scopes && !ch->set_projs && !ch->set_tier && !ch->set_cd_dir && ch->nproj_release == 0 && ch->d_partitions == 0 &&
-		ch->old.n + ch->nrelease <= SIFT_MC_MAX_RELEASE;
+	return !ch->set_scopes && !ch->set_projs && !ch->set_tier && !ch->set_cd_dir && ch->nproj_release == 0 && ch->d_partitions == 0;
 }
 
 static int
@@ -117,12 +117,35 @@ read_dirty_leaves(Relation rel, Tree *t, const int *leaves, int n, Change *ch)
 	ch->offsets[n] = ch->nents;
 }
 
+static void
+collect_release(Relation rel, const SiftManifestEntryDelta *d, Change *ch, SiftExtent *freed)
+{
+	if (d->nrelease <= SIFT_MC_MAX_RELEASE)
+	{
+		for (uint32 j = 0; j < d->nrelease; j++)
+			freed[ch->nrelease++] = (SiftExtent) {d->release[j].start, d->release[j].nblocks};
+	}
+	else
+	{
+		BlockNumber *pages;
+		int			npages;
+		SiftExtent *ext = sift_extlist_read(rel, d->release_blk, 0, (uint32) d->part_id, d->nrelease, &pages, &npages);
+
+		memcpy(freed + ch->nrelease, ext, d->nrelease * sizeof(SiftExtent));
+		ch->nrelease += d->nrelease;
+		for (int j = 0; j < npages; j++)
+			sift_mf_blk_add(&ch->old, pages[j]);
+		pfree(ext);
+		pfree(pages);
+	}
+}
+
 /* Under the queue lock, once for the batch: the directory read, the entries put in their leaves, the record made; the version it made */
 static uint64
 publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 {
 	Relation	rel = ctx;
-	SiftExtent	freed[SIFT_MC_MAX_BATCH * SIFT_MC_MAX_RELEASE];
+	Size		nrelease = 0;
 	int			leaves[SIFT_MC_MAX_BATCH];
 	uint8		keys[SIFT_MC_MAX_BATCH][SIFT_BOUND_BYTES];
 	MemoryContext old = CurrentMemoryContext;
@@ -130,7 +153,10 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	uint64		version;
 
 	for (uint32 i = 0; i < n; i++)
+	{
 		memcpy(keys[i], deltas[i]->entry + offsetof(SiftPartitionEntry, key_lo), SIFT_BOUND_BYTES);
+		nrelease += deltas[i]->nrelease;
+	}
 	MemoryContextSwitchTo(scratch);
 
 	for (;;)
@@ -139,7 +165,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 		Tree	   *t = sift_mf_read_tree_paths(rel, &meta, keys[0], n);
 		Change		ch = {0};
 		BlkVec		created = {0};
-		int			nfreed = 0;
+		SiftExtent *freed = palloc(Max(nrelease, 1) * sizeof(SiftExtent));
 		int			nleaves = dirty_leaves(t, deltas, n, leaves);
 
 		read_dirty_leaves(rel, t, leaves, nleaves, &ch);
@@ -158,11 +184,9 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 			ch.new_min_xid = sift_mf_older_active(ch.new_min_xid, min_xid);
 			sift_mf_note_key_sig(&ch, deltas[i]->key_sig);
 			sift_mf_note_list(&ch, deltas[i]->key_least_gen);
-			for (uint32 j = 0; j < deltas[i]->nrelease; j++)
-				freed[nfreed++] = (SiftExtent) {deltas[i]->release[j].start, deltas[i]->release[j].nblocks};
+			collect_release(rel, deltas[i], &ch, freed);
 		}
 		ch.release = freed;
-		ch.nrelease = nfreed;
 		if (sift_mf_publish(rel, t, &ch, &created, &version))
 			break;
 		sift_mf_free_created(rel, &created);
@@ -182,10 +206,25 @@ sift_mf_commit_combined(Relation rel, Change *ch, uint64 part_id, const uint8 *k
 	if (t == NULL)
 		return false;
 	memcpy(d.entry, &ch->ents[sift_mf_find_entry_idx(ch, part_id, key_lo)], sizeof(SiftPartitionEntry));
-	for (int i = 0; i < ch->old.n; i++)
-		d.release[d.nrelease++] = (SiftManifestExtent) {ch->old.v[i], 1};
-	for (int i = 0; i < ch->nrelease; i++)
-		d.release[d.nrelease++] = (SiftManifestExtent) {ch->release[i].start, ch->release[i].nblocks};
+	d.nrelease = ch->old.n + ch->nrelease;
+	if (d.nrelease <= SIFT_MC_MAX_RELEASE)
+	{
+		for (int i = 0; i < ch->old.n; i++)
+			d.release[i] = (SiftManifestExtent) {ch->old.v[i], 1};
+		for (int i = 0; i < ch->nrelease; i++)
+			d.release[ch->old.n + i] = (SiftManifestExtent) {ch->release[i].start, ch->release[i].nblocks};
+	}
+	else
+	{
+		SiftExtent *ext = palloc(d.nrelease * sizeof(SiftExtent));
+
+		for (int i = 0; i < ch->old.n; i++)
+			ext[i] = (SiftExtent) {ch->old.v[i], 1};
+		if (ch->nrelease > 0)
+			memcpy(ext + ch->old.n, ch->release, ch->nrelease * sizeof(SiftExtent));
+		d.release_blk = sift_extlist_write(rel, 0, (uint32) part_id, ext, d.nrelease);
+		pfree(ext);
+	}
 	*version = sift_mc_commit(&t->mc, &rel->rd_locator, &d, publish_batch, rel);
 	return true;
 }

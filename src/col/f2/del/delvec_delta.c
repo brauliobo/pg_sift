@@ -427,6 +427,8 @@ sift_dvd_deserialize(const char *bytes, uint32 len, uint64 part_gen, uint64 dv_g
 	dv->part_gen = part_gen;
 	dv->dv_gen = dv_gen;
 	dv->ngranules = h->ngranules;
+	dv->stream_flags = h->flags;
+	dv->stream_xid_max = h->xid_max;
 	dv->gran = palloc0(Max(h->ndirty_granules, 1) * sizeof(SiftDvGran));
 	for (uint32 i = 0; i < h->ndirty_granules && *why == NULL; i++)
 	{
@@ -447,76 +449,6 @@ sift_dvd_deserialize(const char *bytes, uint32 len, uint64 part_gen, uint64 dv_g
 		return NULL;
 	}
 	return dv;
-}
-
-/* ---- the delta tail of a page ---- */
-
-uint32
-sift_dvd_chunks_bytes(const SiftDvDeltaGran *g, int ng)
-{
-	uint32		n = 0;
-
-	for (int i = 0; i < ng; i++)
-	{
-		if (g[i].granule_id > UINT16_MAX)
-			return 0;
-		for (uint32 left = g[i].nrows; left > 0; left -= Min(left, SIFT_DV_DELTA_MAX_MARKS))
-			n += SIFT_DV_CHUNK_BYTES(Min(left, SIFT_DV_DELTA_MAX_MARKS));
-	}
-	return n;
-}
-
-bool
-sift_dvd_page_takes(const char *pg, uint32 chunk_bytes)
-{
-	const SiftDvHeaderData *h = (const SiftDvHeaderData *) SiftPageGetData(pg);
-
-	return sift_page_layout_ok(pg) && h->magic == SIFT_DV_MAGIC && h->stream_len == SiftPageGetUsed(pg) &&
-		(h->flags & SIFT_DV_FLAG_ALL_SETTLED) == 0 && h->stream_len % 4 == 0 && h->stream_len + chunk_bytes <= SIFT_PAGE_PAYLOAD;
-}
-
-void
-sift_dvd_page_append(char *pg, const SiftDvDeltaGran *g, int ng, TransactionId xmax, CommandId cmax, FullTransactionId fxid)
-{
-	SiftDvHeaderData *h = DV_HDR(pg);
-	bool		first = (h->flags & SIFT_DV_FLAG_DELTA_TAIL) == 0;
-	uint32		base_len = h->stream_len,
-				pos = h->stream_len;
-	uint64		nmarks = 0;
-
-	Assert(sift_dvd_page_takes(pg, sift_dvd_chunks_bytes(g, ng)));
-	for (int i = 0; i < ng; i++)
-	{
-		Assert(g[i].nrows > 0 && g[i].granule_id <= UINT16_MAX);
-		for (uint32 from = 0, n; from < g[i].nrows; from += n)
-		{
-			SiftDvDeltaChunkHdr c = {.magic = SIFT_DV_DELTA_MAGIC,.granule_id = g[i].granule_id,
-				.chunk_flags = TransactionIdIsValid(xmax) ? 0 : SIFT_DV_DELTA_SETTLED,.xmax = xmax,.cmax = cmax};
-
-			c.nmarks = n = Min(g[i].nrows - from, SIFT_DV_DELTA_MAX_MARKS);
-			memcpy(SiftPageGetData(pg) + pos, &c, sizeof(c));
-			memcpy(SiftPageGetData(pg) + pos + sizeof(c), g[i].rows + from, n * sizeof(uint16));
-			pos += SIFT_DV_CHUNK_BYTES(n);
-		}
-		nmarks += g[i].nrows;
-	}
-	h->ndead_total += nmarks;
-	if (TransactionIdIsValid(xmax))
-	{
-		if (!FullTransactionIdIsValid(h->xid_min) || FullTransactionIdPrecedes(fxid, h->xid_min))
-			h->xid_min = fxid;
-		if (!FullTransactionIdIsValid(h->xid_max) || FullTransactionIdFollows(fxid, h->xid_max))
-			h->xid_max = fxid;
-		h->flags |= SIFT_DV_FLAG_HAS_XMAX;
-	}
-	h->stream_len = pos;
-	SiftPageSetUsed(pg, pos);
-	if (first)
-	{
-		h->pad = base_len;
-		h->flags |= SIFT_DV_FLAG_DELTA_TAIL;
-		h->crc32c = sift_dvd_base_crc(SiftPageGetData(pg), base_len);
-	}
 }
 
 #ifndef SIFT_HREF_STANDALONE
@@ -544,45 +476,6 @@ sift_dvd_horizon_open(SiftDvHorizon *h)
 	h->ops = (SiftDvOps) {.ctx = h,.committed = horizon_committed,.fxid = horizon_fxid};
 }
 
-void
-sift_dv_append_delta_batch(Relation rel, uint32 part_id, const SiftDvDeltaPart *parts, int n, TransactionId xmax, CommandId cmax, bool *taken)
-{
-	FullTransactionId fxid = TransactionIdIsValid(xmax) ? sift_xid_fxid_at(ReadNextFullTransactionId(), xmax) : InvalidFullTransactionId;
-
-	for (int i = 0; i < n;)
-	{
-		SiftXlog	x = sift_xlog_start(rel);
-		int			in = 0,
-					j;
-
-		for (j = i; j < n && in < MAX_GENERIC_XLOG_PAGES; j++)
-		{
-			const SiftPartDesc *d = parts[j].desc;
-			uint32		bytes = sift_dvd_chunks_bytes(parts[j].gran, parts[j].ngran);
-			Buffer		buf;
-
-			taken[j] = false;
-			if (bytes == 0 || !sift_dvd_part_takes(d))
-				continue;
-			buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_EXCLUSIVE);
-			sift_page_expect(rel, BufferGetPage(buf), d->dv_blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
-			if (!sift_dvd_page_takes(BufferGetPage(buf), bytes))
-			{
-				UnlockReleaseBuffer(buf);
-				continue;
-			}
-			sift_dvd_page_append(sift_xlog_register(&x, buf, 0), parts[j].gran, parts[j].ngran, xmax, cmax, fxid);
-			taken[j] = true;
-			in++;
-		}
-		if (in > 0)
-			sift_xlog_done(&x);
-		else
-			sift_xlog_abort(&x);
-		i = j;
-	}
-}
-
 typedef struct QPage
 {
 	BlockNumber blk;
@@ -602,7 +495,8 @@ write_queued(Relation rel, const QPage *q, int nq)
 		Page		pg = sift_xlog_register(&x, sift_blk_new(rel, q[i].blk), GENERIC_XLOG_FULL_IMAGE);
 
 		sift_page_init_part(pg, SIFT_PT_DELVEC, q[i].gen, q[i].part_id);
-		memcpy(SiftPageGetData(pg), q[i].bytes, q[i].n);
+		if (q[i].n > 0)
+			memcpy(SiftPageGetData(pg), q[i].bytes, q[i].n);
 		SiftPageSetUsed(pg, q[i].n);
 	}
 	sift_xlog_done(&x);
@@ -620,11 +514,12 @@ sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStream *streams,
 		const uint32 len = streams[i].len;
 		const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
 		uint32		npages = SIFT_PAYLOAD_PAGES(len);
-		SiftExtent	ext = npages == 1 ? (SiftExtent) {sift_fsm_alloc_meta_page(rel), 1} : sift_fsm_alloc(rel, npages);
+		uint32		capacity = npages + (npages > 1 && npages < SIFT_FSM_MAX_EXTENT);
+		SiftExtent	ext = capacity == 1 ? (SiftExtent) {sift_fsm_alloc_meta_page(rel), 1} : sift_fsm_alloc(rel, capacity);
 
-		for (uint32 p = 0; p < npages; p++)
+		for (uint32 p = 0; p < capacity; p++)
 		{
-			uint32		from = SIFT_PAYLOAD_BYTES(p);
+			uint32		from = Min(len, SIFT_PAYLOAD_BYTES(p));
 
 			if (nq == MAX_GENERIC_XLOG_PAGES)
 			{
@@ -687,7 +582,27 @@ sift_dv_stamp(Relation rel, BlockNumber dv_blk)
 uint64
 sift_dv_part_ndead(Relation rel, const SiftPartDesc *d)
 {
-	return d->dv_blk != InvalidBlockNumber && d->dv_nblocks == 1 ? sift_dv_stamp(rel, d->dv_blk).count : d->ndead;
+	return d->dv_blk != InvalidBlockNumber ? sift_dv_stamp(rel, d->dv_blk).count : d->ndead;
+}
+
+uint32
+sift_dv_refresh_desc(Relation rel, SiftPartDesc *d)
+{
+	Buffer		buf;
+	const SiftDvHeaderData *h;
+	uint32		len;
+
+	if (d->dv_blk == InvalidBlockNumber)
+		return 0;
+	buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_SHARE);
+	h = DV_HDR(BufferGetPage(buf));
+	len = h->stream_len;
+	d->ndead = h->ndead_total;
+	d->dv_max_xid = h->xid_max;
+	d->flags = (d->flags & ~SIFT_PART_FLAG_DV_SETTLED) |
+		((h->flags & SIFT_DV_FLAG_ALL_SETTLED) ? SIFT_PART_FLAG_DV_SETTLED : 0);
+	UnlockReleaseBuffer(buf);
+	return len;
 }
 
 #define SIFT_DV_CONSOLIDATE_TAIL_BYTES	1024
@@ -699,13 +614,13 @@ tail_stamp(Relation rel, const SiftPartDesc *d, SiftChainStamp *stamp)
 	const SiftDvHeaderData *h;
 	bool		tail;
 
-	if (d->dv_blk == InvalidBlockNumber || d->dv_nblocks != 1 || (d->flags & SIFT_PART_FLAG_DV_SETTLED) != 0 ||
+	if (d->dv_blk == InvalidBlockNumber || (d->flags & SIFT_PART_FLAG_DV_SETTLED) != 0 ||
 		(d->flags & (SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL)) == SIFT_PART_FLAG_DV_TAIL_KNOWN)
 		return false;
 	buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_SHARE);
 	h = DV_HDR(BufferGetPage(buf));
 	/* STOR[STOR-F2-06]: consolidate a delvec once its delta tail holds 1024 B or the page is 3/4 full (no page rewrite for a 16 B delta) */
-	tail = (h->flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 && (h->stream_len - h->pad >= SIFT_DV_CONSOLIDATE_TAIL_BYTES || h->stream_len > SIFT_PAGE_PAYLOAD / 4 * 3);
+	tail = (h->flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 && (h->stream_len - h->pad >= SIFT_DV_CONSOLIDATE_TAIL_BYTES || h->stream_len > SIFT_PAYLOAD_BYTES(d->dv_nblocks) / 4 * 3);
 	*stamp = (SiftChainStamp) {.lsn = PageGetLSN(BufferGetPage(buf)),.count = h->ndead_total,.pages = h->stream_len,.max_xid = h->xid_max};
 	UnlockReleaseBuffer(buf);
 	return tail;

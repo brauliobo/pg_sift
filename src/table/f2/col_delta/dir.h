@@ -113,6 +113,7 @@ typedef struct SiftColDeltaDiskChain
 	SiftColDeltaAnchor *capture;	/* the anchor is the caller's to publish */
 	uint64		gen_next;		/* generations reserved ahead for the pages of all the batches of a chain */
 	uint32		gen_left;
+	SiftNewPageLog new_pages;
 } SiftColDeltaDiskChain;
 
 /* The protocol's host for a chain on disk, under the partition lock; the pages are written with generic WAL and the anchor is the manifest's, or the caller's to publish (capture) */

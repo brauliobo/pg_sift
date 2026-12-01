@@ -1,0 +1,167 @@
+#include "core/host.h"
+
+#include "access/transam.h"
+#include "lib/stringinfo.h"
+
+#include "col/f2/del/delvec_delta.h"
+#include "core/page_io.h"
+
+static int
+mark_cmp(const void *a, const void *b)
+{
+	const SiftDvMark *x = a,
+			   *y = b;
+
+	if (x->granule != y->granule)
+		return x->granule < y->granule ? -1 : 1;
+	if (x->xmax != y->xmax)
+		return x->xmax < y->xmax ? -1 : 1;
+	if (x->cmax != y->cmax)
+		return x->cmax < y->cmax ? -1 : 1;
+	return (int) x->row - (int) y->row;
+}
+
+static void
+note_xid(SiftDvHeaderData *h, TransactionId xid, FullTransactionId next)
+{
+	if (TransactionIdIsValid(xid))
+	{
+		FullTransactionId f = sift_xid_fxid_at(next, xid);
+
+		if (!FullTransactionIdIsValid(h->xid_min) || FullTransactionIdPrecedes(f, h->xid_min))
+			h->xid_min = f;
+		if (FullTransactionIdFollows(f, h->xid_max))
+			h->xid_max = f;
+		h->flags = (h->flags | SIFT_DV_FLAG_HAS_XMAX) & ~SIFT_DV_FLAG_ALL_SETTLED;
+	}
+}
+
+static bool
+encode_chunks(StringInfo out, SiftDvHeaderData *h, SiftDvMark *marks, int n, uint32 room)
+{
+	FullTransactionId next = ReadNextFullTransactionId();
+	uint16 rows[SIFT_DV_DELTA_MAX_MARKS];
+	uint8 seen[SIFT_DV_BITMAP_BYTES];
+	uint32 granule = UINT32_MAX;
+
+	if ((uint64) n * sizeof(uint16) > room)
+		return false;
+	qsort(marks, n, sizeof(*marks), mark_cmp);
+	for (int from = 0; from < n;)
+	{
+		SiftDvMark m = marks[from];
+		int count = 0;
+		uint32 bytes;
+
+		if (m.granule > UINT16_MAX)
+			return false;
+		if (m.granule != granule)
+		{
+			granule = m.granule;
+			memset(seen, 0, sizeof(seen));
+		}
+		while (from < n && count < SIFT_DV_DELTA_MAX_MARKS && marks[from].granule == m.granule &&
+			   marks[from].xmax == m.xmax && marks[from].cmax == m.cmax)
+		{
+			uint16 row = marks[from++].row;
+			uint8 bit = UINT8_C(1) << (row & 7);
+
+			Assert(row < SIFT_GRANULE_ROWS);
+			if ((seen[row >> 3] & bit) != 0)
+				return false;
+			seen[row >> 3] |= bit;
+			rows[count++] = row;
+		}
+		bytes = SIFT_DV_CHUNK_BYTES(count);
+		if (out->len + bytes > room)
+			return false;
+		SiftDvDeltaChunkHdr c = {.magic = SIFT_DV_DELTA_MAGIC,.granule_id = m.granule,.nmarks = count,
+			.xmax = m.xmax,.cmax = TransactionIdIsValid(m.xmax) ? m.cmax : 0,
+			.chunk_flags = TransactionIdIsValid(m.xmax) ? 0 : SIFT_DV_DELTA_SETTLED};
+
+		appendBinaryStringInfo(out, (const char *) &c, sizeof(c));
+		appendBinaryStringInfo(out, (const char *) rows, count * sizeof(uint16));
+		if (count & 1)
+			appendBinaryStringInfo(out, "\0\0", 2);
+		note_xid(h, m.xmax, next);
+	}
+	return true;
+}
+
+static void
+append_pages(Relation rel, const SiftPartDesc *d, const SiftDvHeaderData *h, uint32 oldlen, const StringInfoData *tail)
+{
+	SiftXlog x = sift_xlog_start(rel);
+	Buffer root = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_EXCLUSIVE);
+	Page page = BufferGetPage(root);
+
+	sift_page_expect(rel, page, d->dv_blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
+	Assert(((const SiftDvHeaderData *) SiftPageGetData(page))->stream_len == oldlen);
+	page = sift_xlog_register(&x, root, 0);
+	memcpy(SiftPageGetData(page), h, sizeof(*h));
+	for (uint32 pos = oldlen; pos < h->stream_len;)
+	{
+		uint32 p = SIFT_PAYLOAD_PAGE(pos);
+		uint32 off = SIFT_PAYLOAD_OFF(pos);
+		uint32 n = Min(h->stream_len - pos, SIFT_PAGE_PAYLOAD - off);
+		Page at = page;
+
+		if (p > 0)
+		{
+			BlockNumber blk = (BlockNumber) ((uint64) d->dv_blk + p);
+
+			Buffer buf = sift_blk_read(rel, blk, BUFFER_LOCK_EXCLUSIVE);
+
+			sift_page_expect(rel, BufferGetPage(buf), blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
+			at = sift_xlog_register(&x, buf, 0);
+		}
+		memcpy(SiftPageGetData(at) + off, tail->data + pos - oldlen, n);
+		SiftPageSetUsed(at, off + n);
+		pos += n;
+	}
+	sift_xlog_done(&x);
+}
+
+bool
+sift_dv_append_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img, const SiftDvMark *marks, int n)
+{
+	const SiftDvHeaderData *base = sift_dv_image_header(img);
+	SiftDvHeaderData h = *base;
+	const uint32 oldlen = h.stream_len;
+	const uint32 first = Max(1, SIFT_PAYLOAD_PAGE(oldlen));
+	const uint32 limit = SIFT_PAYLOAD_BYTES(Min(d->dv_nblocks, first + MAX_GENERIC_XLOG_PAGES - 1));
+	const uint32 pad = INTALIGN(oldlen) - oldlen;
+	StringInfoData tail;
+	SiftDvMark *sorted;
+	bool fits;
+
+	if ((uint64) d->dv_blk + d->dv_nblocks > InvalidBlockNumber)
+		SIFT_SEG_CORRUPT(rel, d->part_gen, "The deletion vector extent at block %u is outside the relation.", d->dv_blk);
+	if ((uint64) oldlen + pad + n * sizeof(uint16) > limit)
+		return false;
+	initStringInfo(&tail);
+	appendBinaryStringInfo(&tail, "\0\0\0", pad);
+	sorted = memcpy(palloc(n * sizeof(*sorted)), marks, n * sizeof(*sorted));
+	fits = encode_chunks(&tail, &h, sorted, n, limit - oldlen);
+	pfree(sorted);
+	if (!fits)
+	{
+		pfree(tail.data);
+		return false;
+	}
+	h.ndead_total += n;
+	h.stream_len += tail.len;
+	if ((h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0)
+	{
+		char *bytes = palloc0(oldlen + pad);
+
+		h.flags |= SIFT_DV_FLAG_DELTA_TAIL;
+		h.pad = oldlen + pad;
+		memcpy(bytes, base, oldlen);
+		h.crc32c = sift_dvd_base_crc(bytes, h.pad);
+		pfree(bytes);
+	}
+	append_pages(rel, d, &h, oldlen, &tail);
+	pfree(tail.data);
+	return true;
+}

@@ -55,6 +55,7 @@ typedef struct SiftPlanSnapshot
  * The snapshot of the index as of Block 0 now, valid until mcxt is reset: the newest entry of the cache, shared with the backend's later statements (the budget drops the oldest others for
  * it), or private to mcxt when it alone passes the budget. A snapshot a statement still pins when the manifest moves leaves the cache to it, and a new one takes its place.
  */
+extern SiftManifestRead sift_plan_cache_directory(Relation rel);
 extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
 
 /* The statistics of the snapshot's version of the manifest, kept with it: a view allocated in snap->cx (one block) is accounted to the snapshot; NULL stands for an index that has none to give */

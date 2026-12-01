@@ -106,7 +106,7 @@ m_alloc(void *ctx)
 }
 
 static void
-m_release(void *ctx, BlockNumber blk)
+m_release(void *ctx, const BlockNumber *blocks, int n)
 {
 }
 

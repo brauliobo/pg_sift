@@ -320,60 +320,6 @@ granule_rows(const SiftGranuleDesc *dir, uint32 ng)
 	return rows;
 }
 
-static int
-mark_cmp(const void *a, const void *b)
-{
-	const SiftDvMark *x = a,
-			   *y = b;
-
-	if (x->granule != y->granule)
-		return x->granule < y->granule ? -1 : 1;
-	return (int) x->row - (int) y->row;
-}
-
-/* The marks, ascending, as the chunks of a delta, a granule in as many chunks as SIFT_DV_DELTA_MAX_MARKS asks: rows is the array they point into */
-static int
-delta_grans(SiftDvMark *marks, int nm, SiftDvDeltaGran *gran, uint16 *rows)
-{
-	int			ng = 0;
-
-	qsort(marks, nm, sizeof(SiftDvMark), mark_cmp);
-	for (int i = 0; i < nm; i++)
-	{
-		rows[i] = marks[i].row;
-		if (i == 0 || marks[i].granule != marks[i - 1].granule || gran[ng - 1].nrows == SIFT_DV_DELTA_MAX_MARKS)
-			gran[ng++] = (SiftDvDeltaGran) {.granule_id = marks[i].granule,.rows = rows + i};
-		gran[ng - 1].nrows++;
-	}
-	return ng;
-}
-
-static bool
-one_deleter(const SiftPendDelRec *recs, int n)
-{
-	for (int i = 1; i < n; i++)
-		if (recs[i].xmax != recs[0].xmax || recs[i].cmax != recs[0].cmax)
-			return false;
-	return n > 0;
-}
-
-static bool
-append_delta(Relation rel, uint32 part_id, SiftPartDesc *desc, Marks *mk, uint32 ngrans, const SiftPendDelRec *rec)
-{
-	SiftDvDeltaGran *gran;
-	uint16	   *rows;
-	SiftDvDeltaPart delta;
-	bool		taken;
-
-	if (mk->n > (int) (SIFT_PAGE_PAYLOAD / sizeof(uint16)))
-		return false;
-	gran = palloc(Min(ngrans + mk->n / SIFT_DV_DELTA_MAX_MARKS + 1, mk->n) * sizeof(*gran));
-	rows = del_array(mk->n, sizeof(*rows), 0);
-	delta = (SiftDvDeltaPart) {.desc = desc,.gran = gran,.ngran = delta_grans(mk->v, mk->n, gran, rows)};
-	sift_dv_append_delta_batch(rel, part_id, &delta, 1, rec->xmax, rec->cmax, &taken);
-	return taken;
-}
-
 /* An index that CREATE INDEX CONCURRENTLY has not made valid yet is still given the rows the heap showed its validation: a delete that names a row it has not inserted is kept for it, not dropped as the delete of a row compacted away */
 static bool
 index_unbuilt(Relation rel)
@@ -422,8 +368,8 @@ unresolved_waiting(Relation rel, const SiftPendDelRec *recs, int n, const bool *
 static int
 del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem)
 {
-	SiftManifestRead mr;
-	SiftPartitionEntry entry;
+	SiftPartitionEntry entry,
+				locked;
 	SiftPartDesc *parts;
 	int			nparts,
 				n = n_in,
@@ -446,7 +392,6 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	BlockNumber *pend_pages = NULL,
 			   *settled_pages = NULL;
 	bool	   *done;
-	bool		one_xid;
 	CandSet		cs;
 	SiftU64Set	remapped;
 	int			remaining = 0;
@@ -457,7 +402,8 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo};
 	MemoryContext part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift del bulk part");
 
-	entry = *sift_manifest_lock_part(rel, &part_id, &key_lo, &mr);
+	sift_manifest_lock_part(rel, &part_id, &key_lo, &locked);
+	entry = locked;
 	e.part_id = part_id;
 	e.key_lo = key_lo;
 	if (fold && entry.pend_del_blk != InvalidBlockNumber)
@@ -481,14 +427,12 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 		if (absorbed >= 0)
 		{
 			resolved += absorbed;
-			mr = sift_manifest_read_range(rel, key_lo, NULL);
-			entry = mr.entries[0];
+			sift_manifest_find_key(rel, key_lo, &entry);
 		}
 	}
 	rm = sift_cdi_remap_load(rel, &entry);
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
 	cs = cand_set(recs, n);
-	one_xid = one_deleter(recs, n);
 	updated = palloc(Max(nparts, 1) * sizeof(*updated));
 	rel_ext = palloc((nparts + npend_pages + nsettled_pages + 1) * sizeof(*rel_ext));
 	sift_u64_set_init(&remapped, rm != NULL ? rm->n : 0);
@@ -517,7 +461,7 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 		if (d->dv_blk != InvalidBlockNumber)
 			dead_rows.img = sift_dv_image_read(rel, d, grows, &unaborted);
 		locate_ordered(rel, part, dir, &cs, done, remaining, &mk, &dead_rows, rm);
-		if (mk.n > 0 && one_xid && !unaborted && sift_dvd_part_takes(d) && append_delta(rel, (uint32) part_id, d, &mk, part->hdr.ngranules, recs))
+		if (mk.n > 0 && !unaborted && sift_dvd_part_takes(d) && dead_rows.img != NULL && sift_dv_append_delta(rel, d, dead_rows.img, mk.v, mk.n))
 		{
 			const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
 
@@ -561,7 +505,7 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	e.set_pend_del = fold && e.new_pend_del_blk != entry.pend_del_blk;
 	e.release = rel_ext;
 	e.nrelease = nrel;
-	if (e.nupdate > 0 || e.set_pend_del)
+	if (e.nupdate > 0 || e.set_pend_del || e.nrelease > 0)
 		sift_manifest_commit(rel, &e);
 	sift_pend_del_settle_pages(rel, part_id, pend_pages, npin);
 	if (nkeep > nsettle)
