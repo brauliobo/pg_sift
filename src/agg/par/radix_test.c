@@ -237,7 +237,7 @@ merge_part(SiftParCoord *c, uint32 part, const SiftRadixShape *sh, SiftSaltedHT 
 {
 	SiftRecMerge m = {.shape = sh,.ht = ht};
 
-	sift_ht_init_ex(ht, SIFT_HT_MIN_SLOTS, sh->wide_key, sh->ext_stride, sh->ext_dist_off);
+	sift_rec_table_init(ht, SIFT_HT_MIN_SLOTS, sh);
 	sift_radix_scan_part(c, part, merge_block, &m);
 }
 

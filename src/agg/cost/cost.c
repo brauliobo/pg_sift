@@ -147,8 +147,7 @@ cheap_native_lookup(const RelOptInfo *rel, bool is_table)
 	foreach_node(IndexClause, ic, ip->indexclauses)
 	{
 		const Node *clause = (const Node *) ic->rinfo->clause;
-		const Oid op = IsA(clause, OpExpr) ? ((const OpExpr *) clause)->opno :
-			IsA(clause, ScalarArrayOpExpr) ? ((const ScalarArrayOpExpr *) clause)->opno : InvalidOid;
+		const Oid op = IsA(clause, OpExpr) ? ((const OpExpr *) clause)->opno : InvalidOid;
 
 		if (OidIsValid(op) && get_op_opfamily_strategy(op, ip->indexinfo->opfamily[ic->indexcol]) == BTEqualStrategyNumber)
 			return true;
@@ -176,7 +175,7 @@ sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *
 	const bool	direct = root->query_level == 1 && root->glob->boundParams == NULL &&
 		bms_membership(root->all_baserels) == BMS_SINGLETON && spec->nparts == 0 &&
 		!root->parse->hasSubLinks && root->init_plans == NIL && spec->marker == NULL && spec->ext == NULL &&
-		spec->pgexpr == NIL && !OidIsValid(spec->text_indexoid) && !row_search((Node *) spec->vqual, unconstify(SiftCatalog *, sift_catalog())) &&
+		!OidIsValid(spec->text_indexoid) && !row_search((Node *) spec->vqual, unconstify(SiftCatalog *, sift_catalog())) &&
 		!agg_node_has_param((const Node *) spec->indexqual) && !agg_node_has_param((const Node *) spec->vqual) && !cheap_native_lookup(rel, is_table);
 	const SiftStoreOps *ops = direct ? sift_store_ops_for_oid(relid, is_table) : NULL;
 

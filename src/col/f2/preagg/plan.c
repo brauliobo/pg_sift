@@ -297,6 +297,38 @@ plan_declared(const SiftRows *rows, const SiftDictEnc *const *dicts, ColInfo *ci
 		add_cube(plan, ci, nc, dims, nd, NULL, 0, false);
 }
 
+/* Limit the additional cells of an automatic joint cube with path dimensions to one page per granule. */
+static void
+plan_joint(const SiftRows *rows, const SiftDictEnc *const *dicts, const ColInfo *ci, const int *dims, int nd, const int *gstart, int ng, SiftPreaggPlan *plan)
+{
+	int			joint[SIFT_PREAGG_MAX_DIMS];
+	int			nplain = 0,
+				plain = 0;
+
+	for (int i = 0; i < nd; i++)
+		nplain += !rows->cols[dims[i]].key_leaf;
+	for (int i = 0, path = nplain; i < nd; i++)
+	{
+		const int at = rows->cols[dims[i]].key_leaf ? path++ : plain++;
+
+		joint[at] = dims[i];
+	}
+	for (int n = nd; n > 1; n--)
+	{
+		SiftPreaggCubeDesc cd = cube_desc(ci, rows->ncols, joint, n, NULL, 0);
+
+		cd.max_groups_per_gran = auto_groups(&cd);
+		if (n > nplain)
+			cd.max_groups_per_gran = Min(cd.max_groups_per_gran, BLCKSZ / cell_bytes_bound(&cd));
+		if (groups_fit(rows, dicts, ci, joint, n, gstart, ng, cd.max_groups_per_gran))
+		{
+			Assert(plan->ncubes < lengthof(plan->cube));
+			plan->cube[plan->ncubes++] = cd;
+			return;
+		}
+	}
+}
+
 static bool
 plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gstart, int ng, SiftPreaggPlan *plan)
 {
@@ -315,8 +347,7 @@ plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gsta
 		plan_declared(rows, dicts, ci, dims, gstart, ng, plan);
 	else
 	{
-		int			kept = 0,
-					njoint = 0;
+		int			kept = 0;
 
 		nd = ranked(ci, nc, true, nc, dims);
 		ndist = ranked(ci, nc, false, SIFT_PREAGG_MAX_DIST, dist);
@@ -337,22 +368,7 @@ plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gsta
 		add_cube(plan, ci, nc, dims, 0, dist, ndist, true);
 		for (int i = 0; i < nd; i++)
 			add_cube(plan, ci, nc, &dims[i], 1, dist, ndist, true);
-		for (int i = 0; i < nd; i++)
-			if (!rows->cols[dims[i]].key_leaf)
-				dims[njoint++] = dims[i];
-		for (; njoint > 1; njoint--)
-		{
-			SiftPreaggCubeDesc cd = cube_desc(ci, nc, dims, njoint, NULL, 0);
-
-			cd.max_groups_per_gran = auto_groups(&cd);
-
-			if (groups_fit(rows, dicts, ci, dims, njoint, gstart, ng, cd.max_groups_per_gran))
-			{
-				Assert(plan->ncubes < lengthof(plan->cube));
-				plan->cube[plan->ncubes++] = cd;
-				break;
-			}
-		}
+		plan_joint(rows, dicts, ci, dims, nd, gstart, ng, plan);
 	}
 	for (int k = 0; k < plan->ncubes; k++)
 	{

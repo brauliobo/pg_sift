@@ -262,7 +262,7 @@ sift_radix_local_new(SiftParCoord *c, const SiftRadixShape *shape)
 	l->coord = c;
 	l->shape = shape;
 	l->has_ht = true;
-	sift_ht_init_ex(&l->ht, c->local_cap, shape->wide_key, shape->ext_stride, shape->ext_dist_off);
+	sift_rec_table_init(&l->ht, c->local_cap, shape);
 	l->stage = palloc(sizeof(uint8) * SIFT_RADIX_STAGE * c->n_parts);
 	l->stage_used = palloc0(sizeof(uint32) * c->n_parts);
 	l->stage_items = palloc0(sizeof(uint32) * c->n_parts);

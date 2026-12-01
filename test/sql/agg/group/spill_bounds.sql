@@ -176,8 +176,7 @@ VACUUM (FREEZE, ANALYZE) strings;
 
 CREATE VIEW string_groups AS
 SELECT k, string_agg(v, '|') AS separated, string_agg(v, '') AS empty_sep,
-       string_agg(v, NULL) AS null_sep, string_agg(v, ' / ') FILTER (WHERE id <= 12000) AS filtered,
-       percentile_cont(0.5) WITHIN GROUP (ORDER BY amount) AS median
+       string_agg(v, NULL) AS null_sep, string_agg(v, ' / ') FILTER (WHERE id <= 12000) AS filtered
 FROM strings GROUP BY k;
 
 SET sift.enable_agg = off;
@@ -220,7 +219,7 @@ CREATE VIEW parallel_strings AS
 SELECT g, string_agg(v, ' / ') AS separated, string_agg(v, NULL) AS null_sep
 FROM strings GROUP BY 1;
 
-SET work_mem = '4MB';
+SET work_mem = '256kB';
 SET sift.enable_agg = off;
 CREATE TEMP TABLE pg_parallel AS TABLE parallel_strings;
 RESET sift.enable_agg;

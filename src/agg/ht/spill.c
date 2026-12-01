@@ -251,7 +251,7 @@ table_init(SiftGroupSpillIter *it)
 
 	if (sh->part_begin != NULL)
 		sh->part_begin(sh);
-	sift_ht_init_ex(&it->ht, SIFT_HT_MIN_SLOTS, sh->wide_key, sh->ext_stride, sh->ext_dist_off);
+	sift_rec_table_init(&it->ht, SIFT_HT_MIN_SLOTS, sh);
 }
 
 /* The table into the next level: its groups leave it, and the records that follow go there */

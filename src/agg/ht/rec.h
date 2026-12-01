@@ -43,6 +43,7 @@ struct SiftRecMerge;
 typedef struct SiftRadixShape
 {
 	bool		wide_key;
+	bool		inline_ext;
 	uint32		ext_stride;
 	uint32		ext_dist_off;
 	const void *ctx;
@@ -53,6 +54,13 @@ typedef struct SiftRadixShape
 	void		(*part_begin) (const struct SiftRadixShape *sh);
 	uint64		(*held) (const struct SiftRadixShape *sh);
 } SiftRadixShape;
+
+static inline void
+sift_rec_table_init(SiftSaltedHT *ht, uint32 slots, const SiftRadixShape *shape)
+{
+	sift_ht_init_ex(ht, slots, shape->wide_key, shape->ext_stride, shape->ext_dist_off);
+	ht->inline_ext = shape->inline_ext;
+}
 
 /* The hash of the group of a record, and its length */
 static inline uint64

@@ -7,7 +7,7 @@ setup
 {
 	CREATE TABLE iso_tp (id int PRIMARY KEY, k int, pad text DEFAULT repeat('x', 1500)) WITH (autovacuum_enabled = off);
 	ALTER TABLE iso_tp ALTER COLUMN pad SET STORAGE PLAIN;
-	INSERT INTO iso_tp (id, k) SELECT i, (hashint4(i) & 2147483647) % 100000 FROM generate_series(1, 6000) i;
+	INSERT INTO iso_tp (id, k) SELECT i, (hashint4(i) & 2147483647) % 100000 FROM generate_series(1, 18000) i;
 	UPDATE iso_tp SET k = 900000 + id WHERE id <= 20;
 	CREATE INDEX iso_tp_col ON iso_tp USING sift_col (id, k);
 

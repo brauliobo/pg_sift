@@ -35,6 +35,9 @@ FROM (VALUES ('bool', '(meta->>''b'')::bool', 'true'),
              ('int', '(meta->>''n'')::int4', '1'),
              ('text', 'meta->>''t''', '''c''')) AS p(path, expr, val) ORDER BY path;
 
+SELECT check_cube($q$SELECT (meta->>'b')::bool, (meta->>'n')::int4, count(*) FROM fact
+                    GROUP BY 1, 2$q$) AS joint_paths;
+
 DROP INDEX fact_paths;
 UPDATE fact SET meta = '{"b":"true","n":"1","t":2}' WHERE id = 3;
 CREATE INDEX fact_paths ON fact USING sift_col (id, meta)

@@ -85,7 +85,7 @@ INSERT INTO gs_sub VALUES
 	(2, 'SELECT k, g, GROUPING(k, g) AS gr, count(*) AS n FROM (SELECT coalesce(kind, ''none'') AS k, dim_a_id % 3 AS g FROM gs_facts) p GROUP BY ROLLUP (k, g) ORDER BY 3, 1 NULLS FIRST, 2 NULLS FIRST'),
 	(3, 'SELECT k, g, GROUPING(k) AS gk, GROUPING(g) AS gg, sum(v) FROM (SELECT upper(kind) AS k, dim_a_id % 3 AS g, id AS v FROM gs_facts) p GROUP BY CUBE (k, g) ORDER BY 3, 4, 1 NULLS FIRST, 2 NULLS FIRST'),
 	(4, 'SELECT k, d, count(*) AS n FROM (SELECT left(kind, 1) AS k, day + 1 AS d FROM gs_facts) p GROUP BY GROUPING SETS ((k, d), (d), (k)) ORDER BY 1 NULLS FIRST, 2 NULLS FIRST, 3'),
-	(5, 'SELECT k, count(*) AS n, count(DISTINCT id) FILTER (WHERE id % 2 = 0) AS n_even FROM (SELECT id, kind || ''_'' || dim_a_id AS k FROM gs_facts) p GROUP BY ROLLUP (k) ORDER BY 1 NULLS FIRST'),
+	(5, 'SELECT k, count(*) AS n, count(DISTINCT id) FILTER (WHERE id % 2 = 0) AS n_even FROM (SELECT id, kind || ''_'' || dim_a_id AS k FROM gs_facts) p GROUP BY ROLLUP (k) ORDER BY 1 NULLS FIRST, 2'),
 	(6, 'SELECT k, count(*) AS n FROM (SELECT split_part(e.key, ''_'', 1) AS k FROM gs_facts f CROSS JOIN LATERAL jsonb_each(f.metrics_a) e) p GROUP BY GROUPING SETS ((k), ()) ORDER BY 1 NULLS FIRST, 2'),
 	(7, 'SELECT k, count(*) AS n, sum(c) AS total FROM (SELECT lower(kind) AS k, id % 10 AS c FROM gs_facts) p GROUP BY GROUPING SETS ((k), ()) HAVING GROUPING(k) = 1 OR count(*) > 100 ORDER BY 1 NULLS FIRST, 2');
 SELECT n, (check_query(q)).*, same_order(q) AS same_order FROM gs_sub ORDER BY n;
