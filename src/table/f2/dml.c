@@ -21,6 +21,9 @@
 #include "utils/snapmgr.h"
 
 #include "col/f2/l0/slab.h"
+#include "core/dispatch.h"
+#include "core/f2/vm_xlog.h"
+#include "core/shm/manifest.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/gcache.h"
 #include "table/f2/slot.h"
@@ -31,6 +34,87 @@
 /* ---- addresses ---- */
 
 StaticAssertDecl(SIFT_BATCH_VBLOCK_ROWS == SIFT_TBL_ROWS_PER_VBLOCK, "the batch policy counts the rows of a virtual block as the table does");
+
+typedef struct TidTouched
+{
+	RelFileLocator loc;
+	SubTransactionId subid;
+} TidTouched;
+
+static TidTouched *tid_touched;
+static int tid_ntouched;
+static int tid_captouched;
+static uint64 tid_xact_epoch = 1;
+static uint64 tid_last_epoch;
+static RelFileLocator tid_last_loc;
+static SubTransactionId tid_last_sub = InvalidSubTransactionId;
+static bool tid_cb_registered;
+
+static void
+tid_xact_end(XactEvent event, void *arg pg_attribute_unused())
+{
+	if (event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT)
+	{
+		for (int i = 0; i < tid_ntouched; i++)
+			sift_shm_tid_vm_orphan_note(&tid_touched[i].loc);
+	}
+	else if (event != XACT_EVENT_COMMIT && event != XACT_EVENT_PREPARE && event != XACT_EVENT_PARALLEL_COMMIT)
+		return;
+	tid_touched = NULL;
+	tid_ntouched = 0;
+	tid_captouched = 0;
+	tid_xact_epoch++;
+	tid_last_sub = InvalidSubTransactionId;
+}
+
+static void
+tid_subxact_end(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg pg_attribute_unused())
+{
+	if (event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB)
+		return;
+	for (int i = 0; i < tid_ntouched; i++)
+		if (tid_touched[i].subid >= mySubid)
+		{
+			if (event == SUBXACT_EVENT_ABORT_SUB)
+				sift_shm_tid_vm_orphan_note(&tid_touched[i].loc);
+			tid_touched[i].subid = parentSubid;
+		}
+	tid_last_sub = InvalidSubTransactionId;
+}
+
+static void
+tid_touch(Relation rel)
+{
+	SubTransactionId sub = GetCurrentSubTransactionId();
+
+	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || !sift_vm_rmgr_active())
+		return;
+	if (tid_last_epoch == tid_xact_epoch && tid_last_sub == sub && RelFileLocatorEquals(tid_last_loc, rel->rd_locator))
+		return;
+	if (!tid_cb_registered)
+	{
+		sift_xact_callback(tid_xact_end, NULL);
+		sift_subxact_callback(tid_subxact_end, NULL);
+		tid_cb_registered = true;
+	}
+	tid_last_epoch = tid_xact_epoch;
+	tid_last_loc = rel->rd_locator;
+	tid_last_sub = sub;
+	for (int i = 0; i < tid_ntouched; i++)
+		if (RelFileLocatorEquals(tid_touched[i].loc, rel->rd_locator))
+		{
+			if (sub > tid_touched[i].subid)
+				tid_touched[i].subid = sub;
+			return;
+		}
+	if (tid_ntouched == tid_captouched)
+	{
+		tid_captouched = Max(tid_captouched * 2, 16);
+		tid_touched = tid_touched != NULL ? repalloc(tid_touched, sizeof(TidTouched) * tid_captouched) :
+			MemoryContextAlloc(TopTransactionContext, sizeof(TidTouched) * tid_captouched);
+	}
+	tid_touched[tid_ntouched++] = (TidTouched) {.loc = rel->rd_locator,.subid = sub};
+}
 
 static uint64
 vblock_chunk(void *arg, uint64 want, uint64 *got)
@@ -78,6 +162,7 @@ sift_tbl_f2_tid_next(Relation rel, SiftF2Store *store, ItemPointer tid)
 {
 	SiftTblTidPool *p = &sift_tbl_extra(store)->pool;
 
+	tid_touch(rel);
 	if (sift_tbl_vm_idle_leases > 0)
 		sift_tbl_vm_lease_wake(rel, store);
 	if (p->next_vblock >= p->end_vblock)
@@ -101,6 +186,7 @@ sift_tbl_f2_tid_ensure(Relation rel, SiftF2Store *store, uint64 nrows)
 	SiftTblTidPool *p = &sift_tbl_extra(store)->pool;
 	uint64		left;
 
+	tid_touch(rel);
 	if (sift_tbl_vm_idle_leases > 0)
 		sift_tbl_vm_lease_wake(rel, store);
 	left = p->end_vblock > p->next_vblock ? (p->end_vblock - p->next_vblock) * SIFT_TBL_ROWS_PER_VBLOCK - (p->next_off - FirstOffsetNumber) : 0;
@@ -331,6 +417,8 @@ sift_tbl_f2_tuple_complete_speculative(Relation rel, TupleTableSlot *slot, uint3
 	{
 		SiftTxnStage *st = sift_stage_get(rel, &store->spec);
 
+		if (rel->rd_rel->relpersistence != RELPERSISTENCE_TEMP && sift_vm_rmgr_active())
+			sift_shm_tid_vm_orphan_note(&rel->rd_locator);
 		if (!sift_stage_cancel_insert(st, tid))
 		{
 			key_of_slot(store, slot, tid, key);

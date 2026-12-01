@@ -684,6 +684,12 @@ sift_f2_tid_scan_open(Relation rel, SiftF2Store *store, MemoryContext cx)
 	return scan;
 }
 
+const struct SiftPlanSnapshot *
+sift_f2_tid_scan_view(const SiftF2TidScan *scan)
+{
+	return scan->view;
+}
+
 void
 sift_f2_tid_scan_visit(const SiftF2TidScan *scan, uint64 lo, uint64 hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg)
 {

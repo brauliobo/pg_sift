@@ -668,6 +668,38 @@ sift_shm_tid_vm_changes(const RelFileLocator *locator, uint32 stripe, bool recor
 	return record ? pg_atomic_add_fetch_u64(changes, 1) : pg_atomic_read_u64(changes);
 }
 
+static pg_atomic_uint32 *
+vm_orphan_of(Table *t, const RelFileLocator *locator)
+{
+	return &t->vm_orphans[slot_hash(locator) % SIFT_SHM_TID_UNLEASED];
+}
+
+void
+sift_shm_tid_vm_orphan_note(const RelFileLocator *locator)
+{
+	Table	   *t = sift_shm_registry();
+
+	if (t != NULL)
+		pg_atomic_fetch_add_u32(vm_orphan_of(t, locator), 1);
+}
+
+uint32
+sift_shm_tid_vm_orphan_read(const RelFileLocator *locator)
+{
+	Table	   *t = sift_shm_registry();
+
+	return t != NULL ? pg_atomic_read_u32(vm_orphan_of(t, locator)) : 0;
+}
+
+void
+sift_shm_tid_vm_orphan_clear(const RelFileLocator *locator, uint32 seen)
+{
+	Table	   *t = sift_shm_registry();
+
+	if (t != NULL && seen != 0)
+		(void) pg_atomic_compare_exchange_u32(vm_orphan_of(t, locator), &seen, 0);
+}
+
 bool
 sift_shm_tid_lease_floor(const RelFileLocator *locator, uint64 next_vblock, uint64 *floor)
 {

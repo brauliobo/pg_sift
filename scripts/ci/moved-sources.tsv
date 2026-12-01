@@ -1138,3 +1138,5 @@ src/core/f2/manifest/part_edit.c	src/core/f2/manifest/manifest.c	sift_manifest_
 src/col/f2/l0/batch_codec.c	src/col/f2/l0/slab.c	sift_l0_
 src/col/f2/del/delvec_append.c	src/col/f2/del/delete.c	sift_dv_
 src/col/f2/compact/outputs.c	src/col/f2/compact/compact.c	sift_compact_
+src/table/f2/vm/clear.c	src/table/f2/vm/vm.c	
+src/table/f2/sample.c	src/table/f2/scan.c	

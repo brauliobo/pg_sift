@@ -380,8 +380,6 @@
 	  "single allocation for wide aggregation keys", "groups spill before exceeding the cap", "-", 1) \
 	X(lookup_dense_max, "-", "agg/star/dense.c", 524288, "slots", \
 	  "reference test ceiling for a lookup whose dense capacity depends on memory", "keys outside the dense span use a hash table", "-", 1) \
-	X(cic_val_window_blocks, "-", "table/f2/am.c", 225, "blocks", \
-	  "validation window at the minimum maintenance budget on standard blocks", "validation scans further windows", "-", 1) \
 	X(tier_single_put_max, "SIFT_TIER_SINGLE_PUT_MAX", "col/f2/tier/tier.h", SIFT_TIER_SINGLE_PUT_MAX, "bytes", \
 	  "largest object sent in one PUT before multipart upload is used", "the object is uploaded in parts", "-", 1) \
 	X(s3_part_min, "S3_PART_MIN", "col/f2/tier/s3.c", 16777216, "bytes", \

@@ -9,8 +9,12 @@
  */
 #include "postgres.h"
 
+#include "access/parallel.h"
 #include "executor/executor.h"
+#include "lib/ilist.h"
+#include "nodes/execnodes.h"
 #include "nodes/nodeFuncs.h"
+#include "utils/memutils.h"
 #include "utils/rel.h"
 
 #include "col/f2/f2.h"
@@ -165,15 +169,205 @@ prune_of(Relation rel, const List *qual)
 	return p;
 }
 
+typedef struct ParPruneHook
+{
+	dlist_node	node;
+	PlanState  *ps;
+	const SiftTblF2Prune *prune;
+	ExecProcNodeMtd orig;
+	bool		is_real;
+	bool		linked;
+	MemoryContextCallback cb;
+} ParPruneHook;
+
+typedef struct ParEstItem
+{
+	dlist_node	node;
+	Oid			relid;
+	const SiftTblF2Prune *prune;
+} ParEstItem;
+
+static dlist_head par_seqscans = DLIST_STATIC_INIT(par_seqscans);
+static dlist_head par_gathers = DLIST_STATIC_INIT(par_gathers);
+static dlist_head *par_est_queue;
+
+static void
+par_hook_gone(void *arg)
+{
+	ParPruneHook *h = arg;
+
+	if (h->linked)
+	{
+		dlist_delete(&h->node);
+		h->linked = false;
+	}
+}
+
+static void
+wrap_exec_node(dlist_head *head, PlanState *ps, const SiftTblF2Prune *prune, ExecProcNodeMtd shim)
+{
+	ParPruneHook *h = palloc(sizeof(*h));
+
+	h->ps = ps;
+	h->prune = prune;
+	h->linked = true;
+	if (ps->ExecProcNodeReal != NULL)
+	{
+		h->is_real = true;
+		h->orig = ps->ExecProcNodeReal;
+		ps->ExecProcNodeReal = shim;
+	}
+	else
+	{
+		h->is_real = false;
+		h->orig = ps->ExecProcNode;
+		ps->ExecProcNode = shim;
+	}
+	dlist_push_tail(head, &h->node);
+	h->cb = (MemoryContextCallback) {.func = par_hook_gone,.arg = h};
+	MemoryContextRegisterResetCallback(CurrentMemoryContext, &h->cb);
+}
+
+static ParPruneHook *
+find_hook(dlist_head *head, const PlanState *ps)
+{
+	dlist_iter	it;
+
+	dlist_foreach(it, head)
+	{
+		ParPruneHook *h = dlist_container(ParPruneHook, node, it.cur);
+
+		if (h->ps == ps)
+			return h;
+	}
+	return NULL;
+}
+
+static ParPruneHook *
+take_hook(dlist_head *head, PlanState *ps, ExecProcNodeMtd shim)
+{
+	ParPruneHook *h = find_hook(head, ps);
+
+	Assert(h != NULL);
+	if (h->linked)
+	{
+		dlist_delete(&h->node);
+		h->linked = false;
+	}
+	if (h->is_real)
+	{
+		ps->ExecProcNodeReal = h->orig;
+		if (ps->ExecProcNode == shim)
+			ps->ExecProcNode = h->orig;
+	}
+	else
+		ps->ExecProcNode = h->orig;
+	return h;
+}
+
+static TupleTableSlot *
+par_seqscan_first(PlanState *ps)
+{
+	SeqScanState *node = (SeqScanState *) ps;
+	ParPruneHook *h = take_hook(&par_seqscans, ps, par_seqscan_first);
+
+	if (node->ss.ss_currentScanDesc == NULL)
+		node->ss.ss_currentScanDesc = sift_table_beginscan(node->ss.ss_currentRelation, ps->state->es_snapshot, 0, NULL);
+	sift_tbl_f2_scan_set_prune(node->ss.ss_currentScanDesc, h->prune);
+	return h->orig(ps);
+}
+
+static bool
+collect_par_scans(PlanState *ps, void *arg)
+{
+	dlist_head *q = arg;
+
+	if (ps == NULL)
+		return false;
+	if (IsA(ps, SeqScanState) && ps->plan->parallel_aware)
+	{
+		SeqScanState *node = (SeqScanState *) ps;
+
+		if (sift_tbl_is_table(node->ss.ss_currentRelation))
+		{
+			ParPruneHook *h = find_hook(&par_seqscans, ps);
+			ParEstItem *item = palloc(sizeof(*item));
+
+			item->relid = RelationGetRelid(node->ss.ss_currentRelation);
+			item->prune = h != NULL ? h->prune : NULL;
+			dlist_push_tail(q, &item->node);
+		}
+	}
+	return planstate_tree_walker(ps, collect_par_scans, q);
+}
+
+static TupleTableSlot *
+par_gather_first(PlanState *ps)
+{
+	ParPruneHook *h = take_hook(&par_gathers, ps, par_gather_first);
+	dlist_head	q = DLIST_STATIC_INIT(q);
+	dlist_head *prev = par_est_queue;
+	TupleTableSlot *slot = NULL;
+	dlist_mutable_iter it;
+
+	(void) collect_par_scans(ps->lefttree, &q);
+	par_est_queue = &q;
+	PG_TRY();
+	{
+		slot = h->orig(ps);
+	}
+	PG_FINALLY();
+	{
+		par_est_queue = prev;
+		dlist_foreach_modify(it, &q)
+		{
+			ParEstItem *item = dlist_container(ParEstItem, node, it.cur);
+
+			dlist_delete(&item->node);
+			pfree(item);
+		}
+	}
+	PG_END_TRY();
+	return slot;
+}
+
+const SiftTblF2Prune *
+sift_tbl_f2_prune_take_parallel(Oid relid)
+{
+	dlist_mutable_iter it;
+
+	if (par_est_queue == NULL)
+		return NULL;
+	dlist_foreach_modify(it, par_est_queue)
+	{
+		ParEstItem *item = dlist_container(ParEstItem, node, it.cur);
+
+		if (item->relid == relid)
+		{
+			const SiftTblF2Prune *p = item->prune;
+
+			dlist_delete(&item->node);
+			pfree(item);
+			return p;
+		}
+	}
+	return NULL;
+}
+
 static void
 begin_pruned(SeqScanState *node, EState *estate)
 {
 	Relation	rel = node->ss.ss_currentRelation;
 	SiftTblF2Prune *p;
 
-	if (node->ss.ps.plan->parallel_aware || node->ss.ps.plan->qual == NIL || node->ss.ss_currentScanDesc != NULL || !sift_tbl_is_table(rel) ||
+	if (node->ss.ps.plan->qual == NIL || node->ss.ss_currentScanDesc != NULL || !sift_tbl_is_table(rel) ||
 		sift_meta_resolve_major(rel) != SIFT_FORMAT2_MAJOR || (p = prune_of(rel, node->ss.ps.plan->qual)) == NULL)
 		return;
+	if (node->ss.ps.plan->parallel_aware)
+	{
+		wrap_exec_node(&par_seqscans, &node->ss.ps, p, par_seqscan_first);
+		return;
+	}
 	node->ss.ss_currentScanDesc = sift_table_beginscan(rel, estate->es_snapshot, 0, NULL);
 	sift_tbl_f2_scan_set_prune(node->ss.ss_currentScanDesc, p);
 }
@@ -185,6 +379,8 @@ begin_pruned_scans(PlanState *ps, void *estate)
 		return false;
 	if (IsA(ps, SeqScanState))
 		begin_pruned((SeqScanState *) ps, estate);
+	else if ((IsA(ps, GatherState) || IsA(ps, GatherMergeState)) && !IsParallelWorker() && ps->lefttree != NULL)
+		wrap_exec_node(&par_gathers, ps, NULL, par_gather_first);
 	return planstate_tree_walker(ps, begin_pruned_scans, estate);
 }
 

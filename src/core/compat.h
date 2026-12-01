@@ -703,8 +703,27 @@ sift_pruneinfo_at(PlannerInfo *root, int at)
  */
 #if PG_VERSION_NUM >= 180000
 #define SIFT_READ_STREAM_BATCHING	READ_STREAM_USE_BATCHING
+static inline BlockNumber
+sift_read_stream_next_block(ReadStream *stream)
+{
+	BufferAccessStrategy strategy = NULL;
+
+	return read_stream_next_block(stream, &strategy);
+}
 #else
 #define SIFT_READ_STREAM_BATCHING	0
+static inline BlockNumber
+sift_read_stream_next_block(ReadStream *stream)
+{
+	Buffer		buf = read_stream_next_buffer(stream, NULL);
+	BlockNumber blk;
+
+	if (!BufferIsValid(buf))
+		return InvalidBlockNumber;
+	blk = BufferGetBlockNumber(buf);
+	ReleaseBuffer(buf);
+	return blk;
+}
 #endif
 
 /* The executor builds the scan keys of a row comparison (a, b) > ($1, $2) for any access method that orders from 18 on; before it, for btree only ("bogus RowCompare index qualification") */

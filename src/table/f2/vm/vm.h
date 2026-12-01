@@ -51,8 +51,19 @@ typedef struct SiftVmClearRange
 
 extern void sift_tbl_vm_clear_ranges(Relation rel, SiftVmClearRange *ranges, int n);
 
-/* Sweeps orphan index entries before marking clean, closed vblocks visible and frozen. */
-extern void sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy);
+typedef struct SiftVmOrphanPrep SiftVmOrphanPrep;
+
+/*
+ * Prepares live-row bitmaps of clean partial vblocks before VACUUM's final dead-TID index_bulk_delete pass when an orphan/abort may exist, so dead TIDs and orphan index entries
+ * are deleted in one index pass. Returns NULL when no orphan sweep is needed or possible.
+ */
+extern SiftVmOrphanPrep *sift_tbl_vm_orphan_prep(Relation rel, FullTransactionId oldest, uint32 *seen_orphans);
+extern bool sift_tbl_vm_orphan_prep_reaped(ItemPointer itemptr, const SiftVmOrphanPrep *prep);
+extern bool sift_tbl_vm_orphan_prep_complete(const SiftVmOrphanPrep *prep);
+extern void sift_tbl_vm_orphan_prep_free(SiftVmOrphanPrep *prep);
+
+/* Sweeps orphan index entries (when needed and not already swept) before marking clean, closed vblocks visible and frozen. */
+extern void sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, uint32 seen_orphans);
 
 /* The all visible and all frozen vblocks, of the vblocks that hold a row, as of the last VACUUM (as pg_class holds them in blocks, scaled to the size of the file) */
 extern void sift_tbl_vm_fractions(Relation rel, BlockNumber nblocks, BlockNumber *allvisible, BlockNumber *allfrozen, double *allvisfrac);
