@@ -6,6 +6,8 @@
 #include "access/tupdesc.h"
 #include "catalog/pg_type_d.h"
 #include "utils/builtins.h"
+#include "utils/fmgroids.h"
+#include "utils/varlena.h"
 #include "utils/lsyscache.h"
 #include "common/int.h"
 #include "executor/executor.h"
@@ -25,7 +27,7 @@ struct SiftAggRows
 {
 	const SiftAggSpec *spec;
 	SiftAggTopKRun *run;
-	Tuplesortstate *sort;		/* instead of run, for a K past SIFT_TOPK_MAX_K: every row the scan keeps, sorted, bounded by K */
+	Tuplesortstate *sort;		/* instead of run when the limit is unbounded */
 	TupleTableSlot *in;			/* the row offered to the sort */
 	TupleTableSlot *out;		/* the row it gives back */
 	MemoryContext tmp;
@@ -36,6 +38,7 @@ struct SiftAggRows
 	SiftF2Bound bound;
 	bool		bounded;		/* the first sort column is an integer: the heap's worst row bounds what a granule must hold */
 	bool		by_code;		/* the first sort column is a text in byte order: a dictionary lists its strings in that order, so the codes bound the rows as the strings do */
+	uint32		text_items;
 	bool		desc;
 	uint64		source;			/* the partition being scanned, in the bits of its rows' addresses above SIFT_AGG_ROWS_ADDR_BITS */
 	uint64		coded_out;		/* the rows by_code left out by their codes, without a look at their strings */
@@ -108,13 +111,32 @@ key_datum(const SiftAggRows *r, int k, const SiftVec *v, uint16 row, bool *isnul
 	return sift_agg_vec_datum(v, row, r->base_typid[k], c->scale, isnull);
 }
 
-static Datum
-cand_value(void *ctx, int item, bool *isnull)
+static int
+cand_compare(void *ctx, int item, Datum worst, bool worst_null, SortSupport order)
 {
 	RowCand    *c = ctx;
 	const int	pos = c->r->spec->topk_item[item].pos;
+	const SiftVec *v = c->keyvec[pos];
+	bool		isnull;
+	Datum		a;
 
-	return key_datum(c->r, pos, c->keyvec[pos], c->row, isnull, c->sbuf);
+	if (((c->r->text_items >> item) & 1) && (v->type == SVEC_STRVIEW || v->type == SVEC_DICT32))
+	{
+		uint32		len;
+		const uint8 *bytes;
+		const text *other;
+		int			result;
+
+		isnull = !is_valid(v, c->row);
+		if (isnull || worst_null)
+			return ApplySortComparator(0, isnull, worst, worst_null, order);
+		bytes = text_at(v, c->row, &len);
+		other = DatumGetTextPP(worst);
+		result = varstr_cmp((const char *) bytes, len, VARDATA_ANY(other), VARSIZE_ANY_EXHDR(other), order->ssup_collation);
+		return order->ssup_reverse ? INVERT_COMPARE_RESULT(result) : result;
+	}
+	a = key_datum(c->r, pos, v, c->row, &isnull, c->sbuf);
+	return ApplySortComparator(a, isnull, worst, worst_null, order);
 }
 
 typedef struct DatumCand
@@ -304,7 +326,15 @@ sift_agg_rows_new(MemoryContext cx, const SiftAggSpec *spec)
 	TupleDescInitEntry(desc, spec->nkeys + 1, NULL, INT8OID, -1, 0);
 	sift_tupdesc_finalize(desc);
 	r->spec = spec;
-	if (spec->topk > SIFT_TOPK_MAX_K)
+	for (int i = 0; i < spec->ntopk; i++)
+	{
+		const SiftAggTopKItem *item = &spec->topk_item[i];
+		const Oid	cmp = get_opcode(item->sortop);
+
+		if (text_type(spec->key[item->pos].typid) && (cmp == F_TEXT_LT || cmp == F_TEXT_GT))
+			r->text_items |= UINT32_C(1) << i;
+	}
+	if (spec->topk == SIFT_AGG_ROWS_ALL)
 		rows_sort_begin(r, desc);
 	else
 		r->run = sift_agg_topk_run_new(cx, spec, desc);
@@ -391,7 +421,7 @@ sift_agg_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *key
 				r->coded_out++;
 				continue;
 			}
-			if (!rows_wants(r, cand_value, &c))
+			if (r->run != NULL && !sift_agg_topk_run_wants_compare(r->run, cand_compare, &c))
 				continue;
 			for (int i = 0; i < spec->nkeys; i++)
 				r->values[i] = key_datum(r, i, keyvec[i], c.row, &r->isnull[i], r->sbuf[i]);

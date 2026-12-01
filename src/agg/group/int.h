@@ -127,7 +127,6 @@ struct SiftAggGroup
 	uint64		dist_spill_bytes;
 	uint64		budget;
 	SiftMemTracker mt;			/* the memory of cx, held to the budget the groups spill against (group_mem_begin) */
-	int			pct_kb;			/* the sort of each percentile_cont of a set of no keys: work_mem shared by them (agg/pct.h) */
 	TupleDesc	desc;
 	bool		spilled;
 	bool		own_recs;		/* the groups go to the spill as records of their values: they point to codes and an arena that the spill gives back (agg/group/spill.c) */
@@ -213,7 +212,7 @@ group_is_text_slot(const SiftAggCall *a)
 static inline bool
 group_is_ext(const SiftAggCall *a)
 {
-	return (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_PCT_CONT) || a->kind == SAGG_COUNT_ROWS || group_is_text_slot(a);
+	return (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_BOOL_AND) || a->kind == SAGG_COUNT_ROWS || group_is_text_slot(a);
 }
 
 extern PGDLLIMPORT bool sift_agg_exact_float;
@@ -287,7 +286,6 @@ group_acc_op(const SiftAggCall *a)
 		case SAGG_BOOL_OR:
 		case SAGG_BOOL_AND:
 		case SAGG_STRING_AGG:
-		case SAGG_PCT_CONT:
 		case SAGG_GEN_PG:
 		case SAGG_OSA:
 		case SAGG_COUNT_ROWS:

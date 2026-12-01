@@ -42,7 +42,7 @@ struct SiftTournament
 	uint32		tie_cap;
 	BufFile    *tie_spill;		/* the rows that tie theta past max_tie_rows, in the order they came */
 	uint64		tie_spilled;
-	SiftTopNWinRow *res;
+	uint64		result_at;
 
 	SiftTournStats st;
 };
@@ -77,8 +77,6 @@ sift_tourn_free(SiftTournament *t)
 		pfree(t->win);
 	if (t->tie)
 		pfree(t->tie);
-	if (t->res)
-		pfree(t->res);
 	if (t->tie_spill)
 		BufFileClose(t->tie_spill);
 	pfree(t);
@@ -220,6 +218,8 @@ tok_verdict(const SiftTournament *t, const SiftTopNSchedTok *tok)
 {
 	const uint64 shared = t->queue ? sift_morsel_theta_load(t->queue) : 0;
 
+	if (t->k == 0)
+		return V_CANNOT;
 	if (shared && goodness(&t->spec.keys[0], tok->null_prio, tok->best_val) < shared)
 		return V_CANNOT_KEY0;
 	return t->win_len < t->k ? V_BEAT : local_verdict(t, tok);
@@ -357,7 +357,12 @@ tie_add(SiftTournament *t, const SiftTopNWinRow *row)
 	if (t->tie_len >= t->max_tie_rows)
 	{
 		if (t->tie_spill == NULL)
+		{
+			MemoryContext old = MemoryContextSwitchTo(t->cxt);
+
 			t->tie_spill = BufFileCreateTemp(false);
+			MemoryContextSwitchTo(old);
+		}
 		BufFileWrite(t->tie_spill, row, sizeof(*row));
 		t->tie_spilled++;
 		return;
@@ -470,46 +475,37 @@ sift_tourn_merge(SiftTournament *dst, const SiftTournament *src)
 	tie_spilled_each(src, offer_cb, dst);
 }
 
-typedef struct ResultFill
+void
+sift_tourn_rewind(SiftTournament *t, uint64 skip)
 {
-	SiftTopNWinRow *at;
-} ResultFill;
-
-static void
-fill_cb(void *arg, const SiftTopNWinRow *row)
-{
-	ResultFill *f = arg;
-
-	*f->at++ = *row;
+	t->result_at = Min((uint64) t->win_len, t->spec.offset + skip);
+	if (t->tie_spill != NULL && BufFileSeek(t->tie_spill, 0, 0, SEEK_SET) != 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind the Top-N ties file")));
 }
 
-const SiftTopNWinRow *
-sift_tourn_result(SiftTournament *t, uint32 *n)
+void
+sift_tourn_finish(SiftTournament *t)
 {
-	const uint64 all = (uint64) t->win_len + t->tie_len + t->tie_spilled;
-	ResultFill	fill;
-	uint32		end,
-				start;
+	if (t->win_len > 1)
+		qsort_arg(t->win, t->win_len, sizeof(*t->win), row_cmp_arg, t);
+	sift_tourn_rewind(t, 0);
+}
 
-	if (all > MaxAllocSize / sizeof(*t->res))
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a Top-N WITH TIES of %llu rows is not run by the tournament", (unsigned long long) all),
-						errdetail("At most %zu rows are output at once.", MaxAllocSize / sizeof(*t->res)), errhint("Use a sort key that ties fewer rows.")));
-	if (t->res)
-		pfree(t->res);
-	t->res = MemoryContextAlloc(t->cxt, Max(1, all) * sizeof(*t->res));
-	fill.at = t->res;
-	if (t->win_len)
-		memcpy(fill.at, t->win, t->win_len * sizeof(*t->res));
-	fill.at += t->win_len;
-	if (t->tie_len)
-		memcpy(fill.at, t->tie, t->tie_len * sizeof(*t->res));
-	fill.at += t->tie_len;
-	tie_spilled_each(t, fill_cb, &fill);
-	qsort_arg(t->res, all, sizeof(*t->res), row_cmp_arg, t);
-	end = t->spec.with_ties ? (uint32) all : (uint32) Min(all, t->k);
-	start = (uint32) Min(t->spec.offset, end);
-	*n = end - start;
-	return t->res + start;
+bool
+sift_tourn_next(SiftTournament *t, SiftTopNWinRow *row)
+{
+	uint64		at = t->result_at;
+
+	if (at < t->win_len)
+		*row = t->win[at];
+	else if ((at -= t->win_len) < t->tie_len)
+		*row = t->tie[at];
+	else if (at - t->tie_len < t->tie_spilled)
+		BufFileReadExact(t->tie_spill, row, sizeof(*row));
+	else
+		return false;
+	t->result_at++;
+	return true;
 }
 
 /* ---- the tournament ---- */

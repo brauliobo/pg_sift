@@ -139,6 +139,8 @@ typedef struct SiftAggRecFn
 	bool		present[SIFT_AGG_XELEM_COLS];	/* a kind column of a recordset (sift_agg_unnest_column of SIFT_AGG_ELEM_PRESENT): 1 for each element, which the function gives */
 	SiftAggElemFn fn;
 	SiftAggValueRead vread;		/* jsonb_each, jsonb_each_text: the members come with the value as the function gives it, which values() reads as the statement does */
+	Datum		empty_path;
+	Oid			vtype;
 	FmgrInfo	vfn;			/* the cast of jsonb_each's jsonb to the type of the value, or its #>> '{}' */
 	FmgrInfo	vin[SIFT_AGG_XELEM_COLS];	/* the input function of the type of a column computed late: the value of jsonb_each, the cast of a member of SAGG_E_MEMBERS */
 	Oid			vio[SIFT_AGG_XELEM_COLS];

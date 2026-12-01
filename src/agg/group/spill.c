@@ -21,7 +21,6 @@
 #include "agg/datum.h"
 #include "agg/gen/gen.h"
 #include "agg/group/rows.h"
-#include "agg/pct.h"
 
 #define OWN_REC		SIFT_REC_OWN
 #define OWN_HDR		24			/* len and kind, the hash, the nulls of the keys */
@@ -207,28 +206,6 @@ own_put(StringInfo out, uint64 hash, uint64 nulls, SiftRecPut put, void *arg)
 	put(arg, hash, (const uint8 *) out->data, (uint32) out->len);
 }
 
-/* the next values of percentile_cont j of a record into out, their number into its state */
-static int64
-own_pct(const SiftAggGroup *g, SiftPctPut *pp, int j, StringInfo out)
-{
-	const int64 n = sift_agg_pct_put(&pp[j], out);
-
-	memcpy(out->data + OWN_HDR + g->off[j] + offsetof(AggAcc, n), &n, sizeof(n));
-	return n;
-}
-
-/* the same for each percentile_cont; false when none had values left */
-static bool
-own_pcts(const SiftAggGroup *g, SiftPctPut *pp, StringInfo out)
-{
-	bool		any = false;
-
-	for (int j = 0; j < g->spec->naggs; j++)
-		if (g->spec->agg[j].kind == SAGG_PCT_CONT)
-			any |= own_pct(g, pp, j, out) > 0;
-	return any;
-}
-
 uint64
 group_keys_put(const SiftAggGroup *g, const AggSet *set, const int64 *key, const SiftAggStrIn *str, uint64 nulls, StringInfo out)
 {
@@ -297,10 +274,7 @@ group_keys_take(SiftAggGroup *g, AggSet *set, SiftSaltedHT *ht, uint64 nulls, co
 	return group_slot_of(g, set, ht, key, str, nulls);
 }
 
-/*
- * The records of every group of ht: the values of its keys and of its text winners with its states, hashed by those values. The values of a percentile_cont of more than a record holds
- * follow in records of the same keys whose other states are empty.
- */
+/* The records of every group, hashed by its keys. */
 static void
 own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, SiftRecPut put, void *arg)
 {
@@ -311,7 +285,6 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 	const SiftAggSlot64 *s;
 	int64		key[SIFT_AGG_MAX_KEYS];
 	SiftAggStrIn str[SIFT_AGG_MAX_KEYS];
-	SiftPctPut *pp = palloc0(Max(spec->naggs, 1) * sizeof(SiftPctPut));
 
 	initStringInfo(&out);
 	SIFT_HT_FOREACH(ht, s)
@@ -319,7 +292,6 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 		const uint8 *ext = sift_ht_ext(ht, s);
 		uint64		nulls,
 					hash;
-		int			keys_end;
 
 		CHECK_FOR_INTERRUPTS();
 		group_slot_keys(g, set, ht, s, key, str, &nulls);
@@ -329,7 +301,6 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 		memset(out.data, 0, OWN_HDR);
 		appendBinaryStringInfo(&out, (const char *) ext, g->stride);
 		hash = group_keys_put(g, set, key, str, nulls, &out);
-		keys_end = out.len;
 		for (int j = 0; j < spec->naggs; j++)
 		{
 			const AggAcc *acc = (const AggAcc *) (ext + g->off[j]);
@@ -344,24 +315,10 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 				appendBinaryStringInfo(&out, (const char *) (uintptr_t) acc->v0, (int) acc->v1);
 		}
 		for (int j = 0; j < spec->naggs; j++)
-			if (spec->agg[j].kind == SAGG_PCT_CONT)
-				sift_agg_pct_put_begin(&pp[j], (const AggAcc *) (ext + g->off[j]));
-		for (int j = 0; j < spec->naggs; j++)
-			if (spec->agg[j].kind == SAGG_PCT_CONT)
-				own_pct(g, pp, j, &out);
-			else if (g->gen != NULL && g->gen->agg[j] != NULL)
+			if (g->gen != NULL && g->gen->agg[j] != NULL)
 				agg_gen_state_put(g->gen, j, (const AggAcc *) (ext + g->off[j]), &out);
 		own_put(&out, hash, nulls, put, arg);
-		for (;;)
-		{
-			out.len = keys_end;
-			memset(out.data + OWN_HDR, 0, g->stride);
-			if (!own_pcts(g, pp, &out))
-				break;
-			own_put(&out, hash, nulls, put, arg);
-		}
 	}
-	pfree(pp);
 	pfree(out.data);
 }
 
@@ -398,16 +355,14 @@ own_merge(const SiftRadixShape *sh, SiftRecMerge *m, const uint8 *rec)
 				at += (uint32) t->v1;
 		}
 	for (int j = 0; j < spec->naggs; j++)
-		if (spec->agg[j].kind == SAGG_PCT_CONT)
-			at = sift_agg_pct_take(&g->tx, (AggAcc *) (dst + g->off[j]), &src[j], at, true);
-		else if (g->gen != NULL && g->gen->agg[j] != NULL)
+		if (g->gen != NULL && g->gen->agg[j] != NULL)
 			at = agg_gen_state_take(g->gen, j, (AggAcc *) (dst + g->off[j]), &src[j], at);
 		else if (!group_is_text_slot(&spec->agg[j]))
 			group_merge_acc(g, &spec->agg[j], (AggAcc *) (dst + g->off[j]), &src[j]);
 	group_mem_check(g, false);
 }
 
-/* Text states of ungrouped aggregates outlive the arena. Copy their values before clearing it and move their percentile_cont values to tuplesort. */
+/* Text states of ungrouped aggregates outlive the arena. Copy their values before clearing it. */
 static void
 tx_reset(SiftAggGroup *g)
 {
@@ -420,9 +375,7 @@ tx_reset(SiftAggGroup *g)
 		{
 			AggAcc	   *acc = &g->set[s].plain[j];
 
-			if (spec->agg[j].kind == SAGG_PCT_CONT)
-				sift_agg_pct_sort(acc, g->pct_kb);
-			else if (tx_external(&spec->agg[j], acc))
+			if (tx_external(&spec->agg[j], acc))
 				keep[s * spec->naggs + j] = memcpy(MemoryContextAlloc(tmp, (uint32) acc->v1), (const void *) (uintptr_t) acc->v0, (uint32) acc->v1);
 		}
 	sift_tarena_reset(&g->tx);
@@ -517,7 +470,7 @@ group_spill_own(SiftAggGroup *g)
 	bool		values = g->gkeys != NULL || g->gen != NULL;
 
 	for (int j = 0; j < spec->naggs; j++)
-		values |= group_is_text_slot(&spec->agg[j]) || spec->agg[j].kind == SAGG_PCT_CONT;
+		values |= group_is_text_slot(&spec->agg[j]);
 	if (!values || (g->ndist > 0 && g->gkeys != NULL) || (g->gen != NULL && !gen_spills(g)))
 		return;
 	g->own_recs = true;

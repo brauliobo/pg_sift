@@ -688,13 +688,12 @@ sift_agg_rows_count_of(const Query *q)
 }
 
 /*
- * the K of the best rows of the query: the same, window functions over the whole set (the node of the rows computes them) allowed; a K that parameters give is planned as a typical page. Past the
- * heap the node keeps the rows by a sort bounded by K (sift_agg_rows_new): only for the window functions, which the top-N scan (agg/topn/topn.c), that sorts the plain rows past its own, does not compute
+ * The row heap sizes itself at execution and spills to a bounded sort when it reaches work_mem.
  */
 uint32
 sift_agg_rows_k_of(const Query *q)
 {
-	const uint32 k = q->sortClause == NIL ? 0 : limit_plus_offset(q, q->hasWindowFuncs ? SIFT_AGG_ROWS_ALL - 1 : SIFT_TOPK_MAX_K, true);
+	const uint32 k = q->sortClause == NIL ? 0 : limit_plus_offset(q, SIFT_AGG_ROWS_ALL - 1, true);
 
 	return k == 0 && sift_agg_rows_count_of(q) != NIL ? SIFT_AGG_PARAM_ROWS : k;
 }

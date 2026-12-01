@@ -91,6 +91,5 @@ extern List *sift_agg_topn_spec_pack(const SiftAggTopNSpec *s);
 extern SiftAggTopNSpec *sift_agg_topn_spec_unpack(const List *l);
 
 /* The tournament over the source: the winners in order (valid until sift_tourn_free of *tp) */
-extern const SiftTopNWinRow *sift_agg_topn_run(MemoryContext cxt, const SiftAggTopNSpec *spec, SiftAggTopNSource *src, SiftTournament **tp, uint32 *n);
 
 #endif							/* SIFT_AGG_TOPN_TOPN_H */

@@ -445,7 +445,7 @@ sift_agg_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
 	int			heavy = 0;
 
 	for (int j = 0; p->spec.nkeys > 0 && j < p->spec.naggs; j++)
-		heavy += sift_agg_kind_distinct(p->spec.agg[j].kind) || p->spec.agg[j].kind == SAGG_PCT_CONT;
+		heavy += sift_agg_kind_distinct(p->spec.agg[j].kind) || p->spec.agg[j].kind == SAGG_OSA;
 	return (pairs * Min(keys, read) * (1 + HEAVY_AGG_PAIR_FACTOR * heavy) + read * guess * p->rel->tuples * PULL_ROW_OPS) * cpu_operator_cost + reread_cost(p);
 }
 

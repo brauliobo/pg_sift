@@ -189,9 +189,18 @@ array_column(Expr *e, const WindowClause *w, List *tlist, SiftCut cut)
 	return (Expr *) s;
 }
 
-/* unnest of column col of the grouped query, the array of e */
+static void
+function_column(RangeTblFunction *rf, const Expr *e, char *name)
+{
+	rf->funccolcount++;
+	rf->funccolnames = lappend(rf->funccolnames, makeString(name));
+	rf->funccoltypes = lappend_oid(rf->funccoltypes, exprType((const Node *) e));
+	rf->funccoltypmods = lappend_int(rf->funccoltypmods, exprTypmod((const Node *) e));
+	rf->funccolcollations = lappend_oid(rf->funccolcollations, exprCollation((const Node *) e));
+}
+
 static RangeTblFunction *
-unnest_of(Expr *e, int col, const char *name)
+unnest_of(Expr *e, int col, int field)
 {
 	RangeTblFunction *rf = makeNode(RangeTblFunction);
 	const Oid	t = exprType((Node *) e);
@@ -200,12 +209,23 @@ unnest_of(Expr *e, int col, const char *name)
 
 	f->funcretset = true;
 	rf->funcexpr = (Node *) f;
-	rf->funccolcount = 1;
-	rf->funccolnames = list_make1(makeString(pstrdup(name)));
-	rf->funccoltypes = list_make1_oid(t);
-	rf->funccoltypmods = list_make1_int(-1);
-	rf->funccolcollations = list_make1_oid(coll);
+	if (IsA(e, RowExpr))
+	{
+		foreach_ptr(Expr, arg, ((RowExpr *) e)->args)
+			function_column(rf, arg, psprintf("c%d", field++));
+	}
+	else
+	{
+		function_column(rf, e, psprintf("c%d", field));
+		rf->funccoltypmods = list_make1_int(-1);
+	}
 	return rf;
+}
+
+static int
+field_count(const Expr *e)
+{
+	return IsA(e, RowExpr) ? list_length(((const RowExpr *) e)->args) : 1;
 }
 
 typedef struct Cut
@@ -216,6 +236,7 @@ typedef struct Cut
 	SiftCut		cut;
 	List	   *keys;			/* the expressions of the partition: columns 1.. of the grouped query */
 	List	   *cols;			/* the expressions that have an array, after the keys */
+	int			nfields;
 } Cut;
 
 static bool
@@ -243,6 +264,22 @@ dense_text_cut(const Cut *c)
 }
 
 
+static bool
+cut_add_column(Cut *c, Expr *expr)
+{
+	const Oid	t = exprType((Node *) expr);
+
+	if (expr_index(c->keys, (Node *) expr) >= 0 || expr_index(c->cols, (Node *) expr) >= 0)
+		return true;
+	if (!OidIsValid(get_array_type(t)) || type_is_array(t))
+		return false;
+	if (type_is_rowtype(t) && (t != RECORDOID || !IsA(expr, RowExpr) || field_count(expr) == 0))
+		return false;
+	c->cols = lappend(c->cols, expr);
+	c->nfields += field_count(expr);
+	return true;
+}
+
 /* the keys and the columns with an array; false when a column cannot be an array element or nothing but the partition and the row number is read */
 static bool
 cut_columns(Cut *c)
@@ -253,19 +290,14 @@ cut_columns(Cut *c)
 		c->keys = lappend(c->keys, get_sortgroupclause_expr(k, c->sub->targetList));
 	foreach_node(TargetEntry, te, c->sub->targetList)
 	{
-		const Oid	t = exprType((Node *) te->expr);
-
 		if (te->resjunk)
 			junk = true;
 		else if (junk)
 			return false;
 		if (te == c->rn || (te->resjunk && c->cut.kind == SIFT_CUT_ROWS))
 			continue;
-		if (expr_index(c->keys, (Node *) te->expr) >= 0 || expr_index(c->cols, (Node *) te->expr) >= 0)
-			continue;
-		if (!OidIsValid(get_array_type(t)) || type_is_array(t) || type_is_rowtype(t))
+		if (!cut_add_column(c, te->expr))
 			return false;
-		c->cols = lappend(c->cols, te->expr);
 	}
 	return true;
 }
@@ -316,10 +348,11 @@ unnested(const Cut *c)
 
 	foreach_ptr(Expr, e, c->cols)
 	{
-		char	   *name = psprintf("c%d", foreach_current_index(e) + 1);
+		const int	array = list_length(c->keys) + foreach_current_index(e) + 1;
+		RangeTblFunction *rf = unnest_of(e, array, list_length(names) + 1);
 
-		rte->functions = lappend(rte->functions, unnest_of(e, list_length(c->keys) + foreach_current_index(e) + 1, name));
-		names = lappend(names, makeString(name));
+		rte->functions = lappend(rte->functions, rf);
+		names = list_concat_copy(names, rf->funccolnames);
 	}
 	if (c->cut.kind == SIFT_CUT_ROWS)
 		names = lappend(names, makeString(pstrdup("rn")));
@@ -331,19 +364,28 @@ unnested(const Cut *c)
 	return rte;
 }
 
-/* column te of the sub-select read from the rewrite: rn the ordinal (or the window over the rows left), a key of the groups, an element of the arrays (with its own modifier) */
 static Expr *
-column_of(const Cut *c, const TargetEntry *te)
+column_of(const Cut *c, const Expr *e)
 {
-	const Expr *e = te->expr;
 	const int	key = expr_index(c->keys, (Node *) e);
+	const int	col = expr_index(c->cols, (Node *) e);
+	int			field = 1;
 	Expr	   *v;
 
-	if (te == c->rn)
-		return c->cut.kind == SIFT_CUT_ROWS ? (Expr *) makeVar(2, list_length(c->cols) + 1, INT8OID, -1, InvalidOid, 0) : copyObject(te->expr);
 	if (key >= 0)
 		return (Expr *) makeVar(1, key + 1, exprType((Node *) e), exprTypmod((Node *) e), exprCollation((Node *) e), 0);
-	v = (Expr *) makeVar(2, expr_index(c->cols, (Node *) e) + 1, exprType((Node *) e), -1, exprCollation((Node *) e), 0);
+	for (int i = 0; i < col; i++)
+		field += field_count(list_nth(c->cols, i));
+	if (IsA(e, RowExpr))
+	{
+		RowExpr    *row = copyObject((RowExpr *) e);
+
+		row->args = NIL;
+		foreach_ptr(Expr, arg, ((const RowExpr *) e)->args)
+			row->args = lappend(row->args, makeVar(2, field++, exprType((Node *) arg), exprTypmod((Node *) arg), exprCollation((Node *) arg), 0));
+		return (Expr *) row;
+	}
+	v = (Expr *) makeVar(2, field, exprType((Node *) e), -1, exprCollation((Node *) e), 0);
 	return exprTypmod((Node *) e) == -1 ? v : (Expr *) makeRelabelType(v, exprType((Node *) e), exprTypmod((Node *) e), exprCollation((Node *) e), COERCE_IMPLICIT_CAST);
 }
 
@@ -358,10 +400,13 @@ cut_query(const Cut *c)
 	foreach_node(TargetEntry, te, c->sub->targetList)
 	{
 		TargetEntry *t;
+		Expr	   *expr;
 
 		if (te->resjunk && c->cut.kind == SIFT_CUT_ROWS)
 			continue;
-		t = makeTargetEntry(column_of(c, te), te->resno, te->resname, te->resjunk);
+		expr = te != c->rn ? column_of(c, te->expr) : c->cut.kind != SIFT_CUT_ROWS ? copyObject(te->expr) :
+			(Expr *) makeVar(2, c->nfields + 1, INT8OID, -1, InvalidOid, 0);
+		t = makeTargetEntry(expr, te->resno, te->resname, te->resjunk);
 		t->ressortgroupref = c->cut.kind == SIFT_CUT_ROWS ? 0 : te->ressortgroupref;
 		top->targetList = lappend(top->targetList, t);
 	}
@@ -600,6 +645,6 @@ sift_agg_grouped_topk(Query *sub, int32 k, bool unique)
 	if (!cut_columns(&c))
 		return NULL;
 	if (c.cols == NIL)
-		c.cols = list_make1(int4_const(0));
+		cut_add_column(&c, (Expr *) int4_const(0));
 	return cut_query(&c);
 }

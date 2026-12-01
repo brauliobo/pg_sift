@@ -68,17 +68,24 @@ typedef struct ParLocal
 } ParLocal;
 
 /* The bytes after the accumulators of a record that its states need: the winner of a text state when it does not fit the 8 bytes of the state itself (the offsets of an arena mean nothing to another participant), and the partial state of a generic aggregate */
-static void
-tail_build(const ParLocal *l, const AggAcc *acc, StringInfo buf)
+static bool
+tail_build(const ParLocal *l, const AggAcc *acc, AggAcc *out, StringInfo buf, bool first)
 {
+	const Size	bytes = (Size) l->env->spec->naggs * sizeof(AggAcc);
+	bool		more = false;
+
+	if (first)
+		memcpy(out, acc, bytes);
+	else
+		memset(out, 0, bytes);
 	resetStringInfo(buf);
 	for (int j = 0; j < l->env->spec->naggs; j++)
 	{
 		const SiftAggCall *a = &l->env->spec->agg[j];
 
 		if (group_is_gen(a))
-			agg_gen_state_put(l->g->gen, j, &acc[j], buf);
-		else if (group_is_text_slot(a) && acc[j].n > 0 && !(((const SiftTextSlot *) &acc[j])->pad & SIFT_TSLOT_INLINE))
+			more |= agg_gen_state_stream(l->g->gen, j, &acc[j], &out[j], buf, first);
+		else if (first && group_is_text_slot(a) && acc[j].n > 0 && !(((const SiftTextSlot *) &acc[j])->pad & SIFT_TSLOT_INLINE))
 		{
 			uint32		len;
 			const char *w = sift_tslot_bytes((const SiftTextSlot *) &acc[j], &len);
@@ -86,6 +93,7 @@ tail_build(const ParLocal *l, const AggAcc *acc, StringInfo buf)
 			appendBinaryStringInfo(buf, w, len);
 		}
 	}
+	return more;
 }
 
 static void
@@ -390,21 +398,29 @@ export_plain(ParLocal *l, int s, SiftAggRecPut put, void *arg)
 {
 	AggSet	   *set = &l->g->set[s];
 	const Size	accs = (Size) l->env->spec->naggs * sizeof(AggAcc);
-	Size		len;
-	uint8	   *rec;
+	AggAcc	   *out = palloc(accs);
+	bool		first = true,
+				more;
 	SiftAggRecHdr h = {.set_idx = (uint16) s,.flags = AGGREC_PLAIN};
 
-	if (l->env->has_tail)
-		tail_build(l, set->plain, &l->tail);
-	len = MAXALIGN(sizeof(SiftAggRecHdr) + accs + l->tail.len);
-	sift_agg_par_check_record_size((uint32) len);
-	h.len = (uint32) len;
-	rec = record_room(l, len);
-	memcpy(rec, &h, sizeof(h));
-	memcpy(rec + sizeof(h), set->plain, accs);
-	memset(rec + sizeof(h) + accs, 0, len - sizeof(h) - accs);
-	memcpy(rec + sizeof(h) + accs, l->tail.data, l->tail.len);
-	put(arg, rec, h.len);
+	do
+	{
+		uint8	   *rec;
+		Size		len;
+
+		more = l->env->has_tail && tail_build(l, set->plain, out, &l->tail, first);
+		len = MAXALIGN(sizeof(SiftAggRecHdr) + accs + l->tail.len);
+		sift_agg_par_check_record_size((uint32) len);
+		h.len = (uint32) len;
+		rec = record_room(l, len);
+		memcpy(rec, &h, sizeof(h));
+		memcpy(rec + sizeof(h), l->env->has_tail ? out : set->plain, accs);
+		memset(rec + sizeof(h) + accs, 0, len - sizeof(h) - accs);
+		memcpy(rec + sizeof(h) + accs, l->tail.data, l->tail.len);
+		put(arg, rec, h.len);
+		first = false;
+	} while (more);
+	pfree(out);
 	memset(set->plain, 0, accs);
 }
 
@@ -433,6 +449,7 @@ export_groups(ParLocal *l, int s, const SiftAggRecSink *sink)
 	const Size	accs = (Size) l->env->spec->naggs * sizeof(AggAcc),
 				base = sizeof(SiftAggRecHdr) + accs;
 	const bool	datum_keys = l->g->gkeys != NULL;
+	AggAcc	   *out = l->env->has_tail ? palloc(accs) : NULL;
 	const bool	fixed = !datum_keys && !set->wide && !l->env->has_tail && sink->room != NULL;
 	const SiftAggSlot64 *slot;
 	const bool	compact = set->cmp != NULL;
@@ -443,8 +460,8 @@ export_groups(ParLocal *l, int s, const SiftAggRecSink *sink)
 		uint32		klen = 0;
 		const uint8 *kbytes;
 		const AggAcc *acc;
-		uint32		rlen;
-		uint8	   *rec;
+		bool		first = true,
+					more;
 		SiftAggRecHdr h = {.set_idx = (uint16) s,.flags = set->wide ? AGGREC_WIDE : 0,.hash64 = slot->hash64,.key = slot->key};
 
 		if (fixed && export_fixed(l, sink, set, s, slot))
@@ -466,25 +483,33 @@ export_groups(ParLocal *l, int s, const SiftAggRecSink *sink)
 		else
 			kbytes = set->wide ? sift_ht_wide_key(&set->ht, slot, &klen) : NULL;
 		acc = (const AggAcc *) sift_ht_ext(&set->ht, slot);
-		if (l->env->has_tail)
-			tail_build(l, acc, &l->tail);
-		rlen = (uint32) MAXALIGN(base + klen + l->tail.len);
-		h.len = rlen;
-		sift_agg_par_check_record_size(rlen);
-		rec = record_room(l, rlen);
-		memset(rec + base + klen, 0, rlen - base - klen);
 		if (h.flags & AGGREC_WIDE)
 		{
 			h.key.i64[0] = (int64) slot->key.wide.key_nulls;
 			h.key.i64[1] = klen;
 		}
-		if (klen > 0)
-			memcpy(rec + base, kbytes, klen);
-		memcpy(rec + base + klen, l->tail.data, l->tail.len);
-		memcpy(rec, &h, sizeof(h));
-		memcpy(rec + sizeof(h), acc, accs);
-		sink->put(sink->arg, rec, rlen);
+		do
+		{
+			uint8	   *rec;
+			uint32		rlen;
+
+			more = l->env->has_tail && tail_build(l, acc, out, &l->tail, first);
+			rlen = (uint32) MAXALIGN(base + klen + l->tail.len);
+			h.len = rlen;
+			sift_agg_par_check_record_size(rlen);
+			rec = record_room(l, rlen);
+			memset(rec + base + klen, 0, rlen - base - klen);
+			if (klen > 0)
+				memcpy(rec + base, kbytes, klen);
+			memcpy(rec + base + klen, l->tail.data, l->tail.len);
+			memcpy(rec, &h, sizeof(h));
+			memcpy(rec + sizeof(h), out == NULL ? acc : out, accs);
+			sink->put(sink->arg, rec, rlen);
+			first = false;
+		} while (more);
 	}
+	if (out != NULL)
+		pfree(out);
 	sift_ht_clear(&set->ht);
 	if (compact)
 		set->cmp_off = false;

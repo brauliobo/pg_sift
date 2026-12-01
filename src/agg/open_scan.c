@@ -35,7 +35,7 @@ class_ok(const SiftAggCol *c)
 static bool
 agg_ok(const SiftAggCall *a)
 {
-	if (a->kind == SAGG_GEN_PG || a->kind == SAGG_OSA || a->kind == SAGG_PCT_CONT || a->kind == SAGG_STRING_AGG || a->fclause != 0)
+	if (a->kind == SAGG_GEN_PG || a->kind == SAGG_OSA || a->kind == SAGG_STRING_AGG || a->fclause != 0)
 		return false;
 	return (!sift_agg_kind_reads_column(a->kind) || class_ok(&a->arg)) && (a->arg2.attno == 0 || class_ok(&a->arg2)) && a->nxcols == 0;
 }

@@ -1,11 +1,11 @@
 /*
- * agg/osa/ship.c - the inputs of a WITHIN GROUP aggregate between the participants of a parallel run (agg/osa/ship.h). A group's pairs are [npairs uint32] then, for each, [count int64][len uint32]
- * and the value as datumSerialize writes it.
+ * agg/osa/ship.c - bounded records of ordered-set inputs between parallel participants.
  */
 #include "postgres.h"
 
 #include "catalog/pg_aggregate.h"
 #include "miscadmin.h"
+#include "storage/buffile.h"
 #include "utils/datum.h"
 #include "utils/lsyscache.h"
 
@@ -13,17 +13,26 @@
 #include "agg/osa/mode.h"
 #include "agg/osa/osa.h"
 #include "agg/osa/ship.h"
+#include "core/compat.h"
 #include "core/memtrack.h"
 
-/* the pairs of each group of an aggregate, between the hold of a participant's inputs and the records of its groups */
+#define OSA_RECORD_BYTES (64 * 1024)
+
+typedef struct OsaPosition
+{
+	int			file;
+	off_t		offset;
+	uint64		left;
+} OsaPosition;
+
 typedef struct AggOsaHeld
 {
 	MemoryContext cx;
-	uint32		nsid;
-	int16		typlen;			/* of the argument */
+	BufFile    *pairs;
+	OsaPosition *pos;
+	StringInfoData scratch;
+	int16		typlen;
 	bool		typbyval;
-	uint32	   *npairs;
-	StringInfoData *bytes;
 } AggOsaHeld;
 
 bool
@@ -35,48 +44,82 @@ sift_agg_osa_shippable(const Aggref *a)
 static void
 hold_pair(void *arg, uint32 sid, Datum value, int64 count)
 {
-	AggGenAgg   *ga = arg;
-	AggOsaHeld  *h = ga->held;
-	StringInfo	b = &h->bytes[sid];
-	const Size	sz = datumEstimateSpace(value, false, h->typbyval, h->typlen);
-	const uint32 len = (uint32) sz;
+	AggOsaHeld  *h = arg;
+	OsaPosition *pos = &h->pos[sid];
+	const uint32 len = datumEstimateSpace(value, false, h->typbyval, h->typlen);
 	char	   *at;
 
-	if (b->data == NULL)
-		initStringInfo(b);
-	appendBinaryStringInfo(b, (const char *) &count, sizeof(count));
-	appendBinaryStringInfo(b, (const char *) &len, sizeof(len));
-	enlargeStringInfo(b, len);
-	at = b->data + b->len;
+	if (pos->left++ == 0)
+		BufFileTell(h->pairs, &pos->file, &pos->offset);
+	resetStringInfo(&h->scratch);
+	enlargeStringInfo(&h->scratch, len);
+	at = h->scratch.data;
 	datumSerialize(value, false, h->typbyval, h->typlen, &at);
-	b->len += len;
-	h->npairs[sid]++;
+	BufFileWrite(h->pairs, &count, sizeof(count));
+	BufFileWrite(h->pairs, &len, sizeof(len));
+	BufFileWrite(h->pairs, h->scratch.data, len);
 }
 
 void
 agg_osa_hold(AggGen *gen, AggGenAgg *ga)
 {
-	MemoryContext cx = sift_mem_allocset_create(gen->cx, "sift agg ordered-set inputs held");
-	MemoryContext old = MemoryContextSwitchTo(cx);
+	MemoryContext cx;
+	MemoryContext old;
+	AggOsaHeld  *h;
 
-	ga->held = palloc0(sizeof(AggOsaHeld));
-	*ga->held = (AggOsaHeld) {.cx = cx,.nsid = ga->nsid,.npairs = palloc0(Max(ga->nsid, 1) * sizeof(uint32)),.bytes = palloc0(Max(ga->nsid, 1) * sizeof(StringInfoData))};
-	get_typlenbyval(ga->arg[0].typid, &ga->held->typlen, &ga->held->typbyval);
+	if (ga->nsid == 0)
+		return;
+	cx = sift_mem_allocset_create(gen->cx, "sift agg ordered-set inputs held");
+	old = MemoryContextSwitchTo(cx);
+	h = palloc0(sizeof(AggOsaHeld));
+	ga->held = h;
+	*h = (AggOsaHeld) {.cx = cx,.pairs = BufFileCreateTemp(false),.pos = palloc0_array(OsaPosition, ga->nsid)};
+	initStringInfo(&h->scratch);
+	get_typlenbyval(ga->arg[0].typid, &h->typlen, &h->typbyval);
 	if (ga->mode != NULL)
-		agg_mode_each(ga->mode, hold_pair, ga);
-	agg_gen_sort_each(ga->sort, hold_pair, ga);
+		agg_mode_spill(ga);
+	agg_gen_sort_each(ga->sort, hold_pair, h);
+	pfree(h->scratch.data);
 	MemoryContextSwitchTo(old);
 }
 
-void
-agg_osa_put(AggGenAgg *ga, uint32 sid, StringInfo buf)
+bool
+agg_osa_put(AggGenAgg *ga, uint32 sid, AggAcc *out, StringInfo buf)
 {
-	const AggOsaHeld *h = ga->held;
+	AggOsaHeld  *h = ga->held;
+	OsaPosition *pos = &h->pos[sid];
+	const int	header = buf->len;
+	uint32		npairs = 0;
 
-	Assert(h != NULL && sid < h->nsid);
-	appendBinaryStringInfo(buf, (const char *) &h->npairs[sid], sizeof(uint32));
-	if (h->npairs[sid] > 0)
-		appendBinaryStringInfo(buf, h->bytes[sid].data, h->bytes[sid].len);
+	if (pos->left == 0)
+	{
+		out->v1 = 0;
+		return false;
+	}
+	if (BufFileSeek(h->pairs, pos->file, pos->offset, SEEK_SET) != 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in the ordered-set inputs file")));
+	appendBinaryStringInfo(buf, (const char *) &npairs, sizeof(npairs));
+	do
+	{
+		int64		count;
+		uint32		len;
+
+		CHECK_FOR_INTERRUPTS();
+		BufFileReadExact(h->pairs, &count, sizeof(count));
+		BufFileReadExact(h->pairs, &len, sizeof(len));
+		appendBinaryStringInfo(buf, (const char *) &count, sizeof(count));
+		appendBinaryStringInfo(buf, (const char *) &len, sizeof(len));
+		enlargeStringInfo(buf, len);
+		BufFileReadExact(h->pairs, buf->data + buf->len, len);
+		buf->len += len;
+		buf->data[buf->len] = '\0';
+		npairs++;
+		pos->left--;
+	} while (pos->left > 0 && buf->len - header < OSA_RECORD_BYTES);
+	BufFileTell(h->pairs, &pos->file, &pos->offset);
+	memcpy(buf->data + header, &npairs, sizeof(npairs));
+	out->v1 = 1;
+	return pos->left > 0;
 }
 
 const char *
@@ -97,18 +140,16 @@ agg_osa_take(AggGen *gen, AggGenAgg *ga, AggAcc *dst, const char *tail)
 		bool		n;
 		MemoryContext old = MemoryContextSwitchTo(gen->tmp->ecxt_per_tuple_memory);
 		Datum		value;
+		const uint32 sid = (uint32) dst->v1 - 1;
 
+		CHECK_FOR_INTERRUPTS();
 		memcpy(&count, tail, sizeof(count));
 		memcpy(&len, tail + sizeof(count), sizeof(len));
 		at = tail + sizeof(count) + sizeof(len);
 		value = datumRestore((char **) &at, &n);
 		dst->aux += count;
-		for (int64 c = 0; c < count; c++)
-		{
-			CHECK_FOR_INTERRUPTS();
-			if (ga->mode == NULL || !agg_mode_take(ga, (uint32) dst->v1 - 1, value))
-				agg_gen_sort_put(ga->sort, (uint32) dst->v1 - 1, &value, &isnull);
-		}
+		if (ga->mode == NULL || !agg_mode_take_count(ga, sid, value, count))
+			agg_gen_sort_put_weighted(ga->sort, sid, &value, &isnull, count);
 		MemoryContextSwitchTo(old);
 		ResetExprContext(gen->tmp);
 		tail += sizeof(count) + sizeof(len) + len;
@@ -121,6 +162,7 @@ agg_osa_release(AggGenAgg *ga)
 {
 	if (ga->held == NULL)
 		return;
+	BufFileClose(ga->held->pairs);
 	MemoryContextDelete(ga->held->cx);
 	ga->held = NULL;
 }

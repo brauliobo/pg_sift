@@ -12,7 +12,6 @@
 #include "agg/group/ext.h"
 #include "agg/group/int.h"
 #include "agg/osa/round.h"
-#include "agg/pct.h"
 
 static const struct
 {
@@ -220,9 +219,6 @@ group_ext_fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const Sif
 		case SAGG_BOOL_AND:
 			sift_bool_offer((SiftBoolAcc *) acc, a->kind == SAGG_BOOL_OR, int_at(v, r) != 0);
 			break;
-		case SAGG_PCT_CONT:
-			sift_agg_pct_add(&g->tx, acc, ((const double *) v->data)[r]);
-			break;
 		case SAGG_COUNT_ROWS:
 			count_row(acc, int_at(v, r));
 			break;
@@ -245,16 +241,9 @@ group_ext_fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const Sif
 void
 group_ext_plain(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, const uint64 *take, uint16 n_raw)
 {
-	const bool	sorted = a->kind == SAGG_PCT_CONT && g->budget != UINT64_MAX;
-
 	for (uint16 r = 0; r < n_raw; r++)
 		if (((take[r >> 6] >> (r & 63)) & 1) && is_valid(v, r))
-		{
-			if (sorted)
-				sift_agg_pct_add_sorted(&g->tx, acc, ((const double *) v->data)[r], g->pct_kb);
-			else
-				group_ext_fold_row(g, a, acc, v, r);
-		}
+			group_ext_fold_row(g, a, acc, v, r);
 }
 
 void
@@ -285,9 +274,6 @@ group_ext_merge(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *
 		case SAGG_BOOL_OR:
 		case SAGG_BOOL_AND:
 			sift_bool_merge((SiftBoolAcc *) d, (const SiftBoolAcc *) s, a->kind == SAGG_BOOL_OR);
-			break;
-		case SAGG_PCT_CONT:
-			sift_agg_pct_merge(d, s);
 			break;
 		case SAGG_COUNT_ROWS:
 			merge_rows(d, s);
@@ -340,8 +326,6 @@ group_ext_datum(const SiftAggGroup *g, const SiftAggCall *a, const AggAcc *acc, 
 		case SAGG_BOOL_OR:
 		case SAGG_BOOL_AND:
 			return BoolGetDatum(((const SiftBoolAcc *) acc)->v != 0);
-		case SAGG_PCT_CONT:
-			return Float8GetDatum(sift_agg_pct_final((AggAcc *) acc, a->frac));
 		default:
 			{
 				uint32		len = 0;

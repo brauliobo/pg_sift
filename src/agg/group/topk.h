@@ -9,10 +9,12 @@
 #include "postgres.h"
 
 #include "agg/engine.h"
+#include "utils/sortsupport.h"
 
 #define SIFT_TOPK_MAX_K		65536
 /* the value of the sort column item of the row being offered */
 typedef Datum (*SiftTopKValue) (void *ctx, int item, bool *isnull);
+typedef int (*SiftTopKCompare) (void *ctx, int item, Datum worst, bool isnull, SortSupport order);
 
 typedef struct SiftGTopK SiftGTopK;
 
@@ -20,6 +22,7 @@ typedef struct SiftGTopK SiftGTopK;
 extern SiftGTopK *sift_gtopk_new(MemoryContext cx, uint32 k, TupleDesc desc, int nitems, const SiftAggTopKItem *items, bool ties);
 /* whether a row with these sort values would stay: the heap is not full, or the row sorts before (with ties: or with) the worst row held */
 extern bool sift_gtopk_wants(SiftGTopK *t, SiftTopKValue value, void *ctx);
+extern bool sift_gtopk_wants_compare(SiftGTopK *t, SiftTopKCompare compare, void *ctx);
 /* the row (copied) in place of the worst row, or added; only after sift_gtopk_wants said true for it */
 extern void sift_gtopk_put(SiftGTopK *t, const Datum *values, const bool *isnull);
 /* the rows best first */

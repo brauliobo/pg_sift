@@ -199,10 +199,18 @@ sift_agg_late_keep(SiftAggLateProbe *lp, SiftAggElemEval *ee, SiftAggRecFn *rec,
 	*late = rec != NULL ? palloc0_array(ErrorData *, Max(nel, 1)) : NULL;
 	if (where)
 		sift_agg_recfn_values(rec, NULL, cx, ev, nel, *late);
-	if (ee != NULL && nel > 0)
+	if ((ee != NULL || where) && nel > 0)
 	{
-		keep = palloc0(((nel + 63) / 64 + 1) * sizeof(uint64));
-		sift_agg_elem_eval(ee, ev, 0, nel, NULL, keep);
+		keep = palloc0((((Size) nel + 63) / 64 + 1) * sizeof(uint64));
+		if (ee != NULL)
+			sift_agg_elem_eval(ee, ev, 0, nel, NULL, keep);
+		else
+			for (uint32 k = 0; k < nel; k++)
+			{
+				econtext->ecxt_innertuple = member_slot(lp, k);
+				if (ExecQual(lp->where, econtext))
+					keep[k >> 6] |= UINT64CONST(1) << (k & 63);
+			}
 	}
 	if (!where)
 	{
@@ -211,7 +219,7 @@ sift_agg_late_keep(SiftAggLateProbe *lp, SiftAggElemEval *ee, SiftAggRecFn *rec,
 		return keep;
 	}
 	for (uint32 k = 0; k < nel; k++)
-		if ((*late)[k] != NULL)
+		if (ee != NULL && (*late)[k] != NULL)
 		{
 			econtext->ecxt_innertuple = member_slot(lp, k);
 			if (ExecQual(lp->where, econtext))

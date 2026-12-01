@@ -30,7 +30,6 @@
 #include "agg/settings.h"
 #include "agg/group/compact.h"
 #include "agg/group/rows.h"
-#include "agg/pct.h"
 #include "core/memtrack.h"
 
 /* NaN rows a numeric aggregate folds: counted in aux, but the sum of a derived numeric is NaN for good (agg/acc_wide.h) */
@@ -699,18 +698,6 @@ group_presize_set(SiftAggGroup *g, AggSet *set)
 		sift_ht_presize(&set->ht, (uint32) Min(est, room));
 }
 
-/* the sorts of the percentile_cont of the sets of no keys: their answers (finish), or their end (the state is dropped) */
-static void
-plain_pcts(SiftAggGroup *g, bool finish)
-{
-	for (int s = 0; s < g->nsets; s++)
-		for (int j = 0; g->set[s].nk == 0 && j < g->spec->naggs; j++)
-			if (g->spec->agg[j].kind == SAGG_PCT_CONT && finish)
-				sift_agg_pct_finish(&g->set[s].plain[j], g->spec->agg[j].frac);
-			else if (g->spec->agg[j].kind == SAGG_PCT_CONT)
-				sift_agg_pct_release(&g->set[s].plain[j]);
-}
-
 /* The state of a participant of a parallel run: its rows of a COUNT(DISTINCT) go to put, and its table holds what a participant may hold before it hands its groups over, whatever work_mem says */
 void
 sift_agg_group_scan_sink(SiftAggGroup *g, SiftAggDistPut put, void *arg)
@@ -729,7 +716,6 @@ sift_agg_group_recycle(SiftAggGroup *g)
 {
 	SIFT_INVARIANT(!g->spilled, "a state whose tables went to the spill was recycled");
 	SIFT_INVARIANT(!g->fold_owed, "a state was recycled before its grouping sets were summed");
-	plain_pcts(g, false);
 	for (int s = 0; s < g->nsets; s++)
 	{
 		AggSet	   *set = &g->set[s];
@@ -770,7 +756,6 @@ sift_agg_group_new_within(const SiftAggSpec *spec, MemoryContext cx, TupleDesc d
 	SiftAggGroup *g = MemoryContextAllocZero(cx, sizeof(SiftAggGroup));
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	const uint32 all = spec->nkeys >= 32 ? UINT32_MAX : (((uint32) 1) << spec->nkeys) - 1;
-	int			npct = 0;
 
 	g->gkeys = sift_agg_genkeys_new(cx, spec);
 	g->spec = g->gkeys != NULL ? sift_agg_genkeys_spec(g->gkeys) : spec;
@@ -797,9 +782,6 @@ sift_agg_group_new_within(const SiftAggSpec *spec, MemoryContext cx, TupleDesc d
 	for (int j = 0; j < spec->naggs; j++)
 		if (group_is_text_mm(&spec->agg[j]) && g->slab == NULL)
 			g->slab = sift_strslab_new(cx);
-	for (int j = 0; j < spec->naggs; j++)
-		npct += spec->agg[j].kind == SAGG_PCT_CONT;
-	g->pct_kb = Max(work_mem / Max(npct, 1), 64);
 	if (sift_agg_spec_has_gen(spec))
 		g->gen = agg_gen_new(spec, cx, g->budget);
 	group_spill_own(g);
@@ -819,7 +801,6 @@ sift_agg_group_finish(SiftAggGroup *g)
 	group_rows_drain(g);
 	group_dist_finish(g);
 	group_bulk_settle(g);
-	plain_pcts(g, true);
 	for (int s = 0; s < g->nsets && g->spec->topk == 0; s++)
 		group_compact_flush(g, &g->set[s]);
 	group_sets_settle(g);
@@ -939,7 +920,6 @@ sift_agg_group_spill_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes)
 void
 sift_agg_group_free(SiftAggGroup *g)
 {
-	plain_pcts(g, false);
 	group_rows_free(g);
 	for (int s = 0; s < g->nsets; s++)
 		group_compact_free(&g->set[s]);

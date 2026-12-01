@@ -658,50 +658,14 @@ batch_keep(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *ev)
 	return keep;
 }
 
-/* The same for the elements of the slot of the batch: bit i for the element offsets[0] + i, none set past the last */
 static const uint64 *
 par_elem_keep(void *arg, const SiftF2ExtBatch *b)
 {
 	UnRun	   *u = arg;
-	const SiftF2ElemStream *es = b->elem;
-	const uint32 first = es->layout.offsets[0],
-				nelems = es->layout.offsets[b->n] - first,
-				shift = first & 63;
-	const uint64 *keep;
-	uint64	   *out;
 	SiftVec		ev[SIFT_AGG_XELEM_COLS];
 
-	elem_vecs(u, 0, es, ev);
-	if ((keep = batch_keep(u, b, ev)) == NULL)
-		return NULL;
-	out = MemoryContextAllocZero(u->bcx, ((nelems + 63) / 64 + 1) * sizeof(uint64));
-	for (uint32 w = 0; w < (nelems + 63) / 64; w++)
-		out[w] = keep[first / 64 + w] >> shift | (shift == 0 ? 0 : keep[first / 64 + w + 1] << (64 - shift));
-	if (nelems & 63)
-		out[nelems / 64] &= (UINT64CONST(1) << (nelems & 63)) - 1;
-	return out;
-}
-
-/* The pairs of the rows of mask, read from the columns of the index */
-static void
-par_fold_pairs(void *arg, const SiftF2ExtBatch *b, const uint64 *mask)
-{
-	UnRun	   *u = arg;
-	const SiftF2ElemStream *es = b->elem;
-	SiftUnnestIn in = {.lay = &es->layout,.parent_mask = mask,.doc_valid = es->doc_valid,.left = u->x->elem.left};
-	SiftUnnestCursor cur = {0};
-	SiftVec		ev[SIFT_AGG_XELEM_COLS];
-	uint64		none[SIFT_VEC_WORDS];
-
-	elem_vecs(u, 0, es, ev);
-	in.elem_mask = batch_keep(u, b, ev);
-	while (!sift_unnest_done(&in, &cur))
-	{
-		const uint32 m = sift_unnest_expand(&in, &cur, sift_un_pairs_pidx(u->pairs), sift_un_pairs_eidx(u->pairs), SIFT_VEC_LEN, none);
-
-		if (m > 0)
-			sift_un_pairs_emit(u->pairs, b->col, ev, m);
-	}
+	elem_vecs(u, 0, b->elem, ev);
+	return batch_keep(u, b, ev);
 }
 
 static void
@@ -727,7 +691,7 @@ unnest_par(UnRun *u, SiftAggGroup *g)
 	for (int c = 0; c < u->nel; c++)
 		eused |= (uint32) u->eused[c] << c;
 	u->pairs = sift_un_pairs_new(CurrentMemoryContext, u->pipe, u->ncols, u->nel, eused);
-	src = (SiftAggUnnestSrc) {.next = par_next_batch,.fold = par_fold_pairs,.redo = par_redo,.elem_keep = par_elem_keep,.pairs = u->pairs,.pipe = u->pipe,.nel = u->nel,.eused = eused,
+	src = (SiftAggUnnestSrc) {.next = par_next_batch,.redo = par_redo,.elem_keep = par_elem_keep,.pairs = u->pairs,.pipe = u->pipe,.nel = u->nel,.eused = eused,
 		.left = u->x->elem.left,.arg = u};
 	return sift_agg_unnest_par(u->spec, g, u->host, &src);
 }

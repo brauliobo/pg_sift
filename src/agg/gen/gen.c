@@ -50,7 +50,6 @@ static Datum
 int_vec_datum(const AggGenArg *a, int scale, const SiftVec *v, uint16 r)
 {
 	const int64 x = v->type == SVEC_I32 ? ((const int32 *) v->data)[r] : v->type == SVEC_BOOL ? ((const uint8 *) v->data)[r] : ((const int64 *) v->data)[r];
-
 	if (a->typid == NUMERICOID)
 		return sift_agg_scaled_numeric(sift_i128_of_i64(x), scale);
 	return group_int_datum(a->typid, x);
@@ -91,7 +90,6 @@ static Datum
 col_datum(const AggGen *gen, const AggGenAgg *ga, int c, SiftVec *const *argvec, uint16 r, bool *isnull)
 {
 	const AggGenCol *col = &ga->col[c];
-
 	return vec_datum(&(AggGenArg) {.typid = col->typid}, col->scale, argvec[col->vec], r, isnull);
 }
 
@@ -183,7 +181,6 @@ agg_gen_advance(AggGen *gen, AggGenAgg *ga, AggAcc *acc, const Datum *args, cons
 	Datum		nv,
 				ov;
 	MemoryContext old;
-
 	if (!(acc->n & AGGGEN_INIT))
 		state_init(ga, acc);
 	f = acc->n;
@@ -229,7 +226,6 @@ agg_gen_combine(AggGen *gen, int j, AggAcc *d, const AggAcc *s)
 	Datum		ov,
 				res;
 	MemoryContext old;
-
 	if (!(s->n & AGGGEN_INIT))
 		return;
 	if (!(d->n & AGGGEN_INIT))
@@ -265,7 +261,6 @@ final_value(AggGen *gen, AggGenAgg *ga, AggAcc *acc, bool *isnull)
 {
 	const int64 f = acc->n;
 	Datum		res;
-
 	if (!ga->has_final)
 	{
 		*isnull = (f & AGGGEN_NULL) != 0;
@@ -303,7 +298,6 @@ result_put(AggGen *gen, Datum d, int16 len)
 	const Size	n = datumGetSize(d, false, len);
 	int			fileno;
 	off_t		off;
-
 	if (gen->results == NULL)
 	{
 		MemoryContext old = MemoryContextSwitchTo(gen->cx);
@@ -361,6 +355,19 @@ agg_gen_final(AggGen *gen, AggGenAgg *ga, AggAcc *acc)
 		ResetExprContext(gen->tmp);
 	acc->v0 = (uint64) res;
 	acc->n = (acc->n & AGGGEN_INIT) | AGGGEN_DONE | (isnull ? AGGGEN_RNULL : 0) | (!isnull && to_file ? AGGGEN_FILE : 0);
+}
+
+void
+agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull)
+{
+	const bool	to_file = !isnull && !ga->rbyval && MemoryContextMemAllocated(gen->res, true) >= gen->limit;
+	MemoryContext old = MemoryContextSwitchTo(to_file ? gen->tmp->ecxt_per_tuple_memory : gen->res);
+
+	if (!isnull && !ga->rbyval)
+		value = to_file ? (Datum) result_put(gen, value, ga->rlen) : datumCopy(value, ga->rbyval, ga->rlen);
+	MemoryContextSwitchTo(old);
+	acc->v0 = (uint64) value;
+	acc->n = AGGGEN_DONE | (isnull ? AGGGEN_RNULL : 0) | (to_file ? AGGGEN_FILE : 0);
 }
 
 Datum

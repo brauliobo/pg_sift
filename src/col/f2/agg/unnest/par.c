@@ -22,6 +22,25 @@
 #define WORK_BYTES		(1u << 20)
 #define SINK_BYTES		(1u << 20)
 #define INLINE_BYTES	12
+#define CHUNK_STR_BYTES	(1u << 20)
+#define STRING_BLOCK	(64u << 10)
+
+typedef struct UnChunk
+{
+	uint32		first;
+	uint32		end;
+	uint64		mask[SIFT_VEC_WORDS];
+} UnChunk;
+
+typedef struct UnCursor
+{
+	const SiftF2ExtBatch *batch;
+	const uint64 *keep;
+	uint64		mask[SIFT_VEC_WORDS];
+	uint32		parent;
+	uint32		elem;
+	bool		hit;
+} UnCursor;
 
 typedef struct UnPar
 {
@@ -35,12 +54,13 @@ typedef struct UnPar
 	MemoryContext cx;
 	int			ncols;
 	int			nel;
+	uint64		estr;
 	SiftVecType type[SIFT_UN_COLS_MAX + SIFT_UN_ELEMS_MAX];
 	uint32		nslots;
 	SiftUnSlot **slot;
 	uint32	   *seq;			/* the batch of each slot */
 	uint32		nbatch;			/* the batches read, the ones the leader folded itself too */
-	uint32		nleft;			/* the slots a thread left to the leader */
+	UnCursor	cursor;
 	uint8	   *folded;			/* bit of a batch: the threads folded it */
 	uint32		folded_cap;
 	size_t		state_bytes;	/* the state arena and the stream of groups of each thread */
@@ -56,42 +76,20 @@ slot_new(UnPar *r)
 
 	sl->ncols = r->ncols;
 	sl->nel = r->nel;
+	sl->strings = sift_mem_allocset_create(r->cx, "sift unnest slot strings");
 	for (int i = 0; i < r->ncols; i++)
 	{
 		sl->data[i] = MemoryContextAllocAligned(r->cx, SIFT_VEC_LEN * sift_gather_width(r->type[i]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 		sl->valid[i] = MemoryContextAllocZero(r->cx, (SIFT_VEC_WORDS + 1) * sizeof(uint64));
 	}
-	return sl;
-}
-
-static void
-free_elems(SiftUnSlot *sl)
-{
-	for (int c = 0; c < sl->nel; c++)
-		if (sl->edata[c] != NULL)
-		{
-			pfree(sl->edata[c]);
-			pfree(sl->evalid[c]);
-			sl->edata[c] = NULL;
-		}
-	if (sl->ebits != NULL)
-		pfree(sl->ebits);
-}
-
-static void
-grow_elems(UnPar *r, SiftUnSlot *sl, uint32 need)
-{
-	if (need <= sl->ecap && sl->ebits != NULL)
-		return;
-	free_elems(sl);
-	sl->ecap = Max(need, 4 * SIFT_VEC_LEN);
-	sl->ebits = MemoryContextAllocZero(r->cx, ((sl->ecap + 63) / 64 + 1) * sizeof(uint64));
+	sl->ebits = MemoryContextAllocZero(r->cx, ((SIFT_UN_CHUNK_ELEMS + 63) / 64 + 1) * sizeof(uint64));
 	for (int c = 0; c < r->nel; c++)
 		if ((r->src->eused >> c) & 1)
 		{
-			sl->edata[c] = MemoryContextAllocAligned(r->cx, (size_t) sl->ecap * sift_gather_width(r->type[r->ncols + c]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_HUGE);
-			sl->evalid[c] = MemoryContextAllocZero(r->cx, ((sl->ecap + 63) / 64 + 1) * sizeof(uint64));
+			sl->edata[c] = MemoryContextAllocAligned(r->cx, (size_t) SIFT_UN_CHUNK_ELEMS * sift_gather_width(r->type[r->ncols + c]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+			sl->evalid[c] = MemoryContextAllocZero(r->cx, ((SIFT_UN_CHUNK_ELEMS + 63) / 64 + 1) * sizeof(uint64));
 		}
+	return sl;
 }
 
 static bool
@@ -100,42 +98,116 @@ bit_at(const uint64 *m, uint32 i)
 	return m == NULL || ((m[i >> 6] >> (i & 63)) & 1);
 }
 
-/* The bytes of the strings of v that its views do not hold */
 static size_t
-long_bytes(const SiftVec *v, uint32 n)
+string_bytes(const SiftVec *v, uint32 row)
 {
-	size_t		total = 0;
+	uint32		len;
 
-	if (v->type != SVEC_STRVIEW)
+	if (v->type != SVEC_STRVIEW || (!v->all_valid && !bit_at(v->valid, row)))
 		return 0;
-	for (uint32 i = 0; i < n; i++)
-	{
-		const SiftStrView *sv = &((const SiftStrView *) v->data)[i];
-
-		if (sv->len > INLINE_BYTES && bit_at(v->valid, i))
-			total += sv->len;
-	}
-	return total;
+	len = ((const SiftStrView *) v->data)[row].len;
+	return len > INLINE_BYTES ? len : 0;
 }
 
-/* The strings that the views of v point to, copied to at and the views made to point to the copies: the batch they came from goes with the next one */
-static char *
-own_strings(SiftVec *v, uint32 n, char *at)
+typedef struct UnStrings
+{
+	MemoryContext cx;
+	char	   *at;
+	size_t		left;
+} UnStrings;
+
+static void
+own_strings(UnStrings *dst, SiftVec *v, uint32 n, const uint64 *mask)
 {
 	if (v->type != SVEC_STRVIEW)
-		return at;
+		return;
 	for (uint32 i = 0; i < n; i++)
-	{
-		SiftStrView *sv = &((SiftStrView *) v->data)[i];
-
-		if (sv->len > INLINE_BYTES && bit_at(v->valid, i))
+		if (bit_at(mask, i))
 		{
-			memcpy(at, sift_vstr_bytes(sv), sv->len);
-			*sv = sift_vstr_make(at, sv->len);
-			at += sv->len;
+			const size_t len = string_bytes(v, i);
+			SiftStrView *sv;
+
+			if (len == 0)
+				continue;
+			if (len > dst->left)
+			{
+				dst->left = Max(len, STRING_BLOCK);
+				dst->at = MemoryContextAlloc(dst->cx, dst->left);
+			}
+			sv = &((SiftStrView *) v->data)[i];
+			memcpy(dst->at, sift_vstr_bytes(sv), len);
+			*sv = sift_vstr_make(dst->at, len);
+			dst->at += len;
+			dst->left -= len;
 		}
+}
+
+static bool
+doc_valid(const SiftF2ElemStream *es, uint32 row)
+{
+	return bit_at(es->doc_valid, row);
+}
+
+static size_t
+element_bytes(const UnPar *r, const SiftF2ElemStream *es, uint32 elem)
+{
+	size_t		bytes = 0;
+
+	for (uint64 bits = r->estr; bits != 0; bits &= bits - 1)
+	{
+		const int c = __builtin_ctzll(bits);
+		const SiftVec v = {.type = r->type[r->ncols + c],.data = (void *) es->child_data[c],.valid = (uint64 *) es->child_valid[c]};
+
+		bytes += string_bytes(&v, elem);
 	}
-	return at;
+	return bytes;
+}
+
+static bool
+next_chunk(UnPar *r, UnCursor *cur, UnChunk *chunk)
+{
+	const SiftF2ExtBatch *b = cur->batch;
+	const SiftF2ElemStream *es = b->elem;
+	size_t		bytes = 0;
+	bool		progress = false;
+
+	*chunk = (UnChunk) {.first = cur->elem};
+	for (; cur->parent < (uint32) b->n; cur->parent++)
+	{
+		const uint32 row = cur->parent;
+		const uint32 end = es->layout.offsets[row + 1];
+		const bool	selected = bit_at(cur->mask, row);
+		const bool	valid = doc_valid(es, row);
+		size_t		row_bytes = 0;
+		bool		hit = false;
+
+		if (selected)
+			for (int c = 0; c < r->ncols; c++)
+				row_bytes += string_bytes(&b->col[c], row);
+		if (progress && bytes + row_bytes > CHUNK_STR_BYTES)
+			break;
+		bytes += row_bytes;
+		while (cur->elem < end && cur->elem - chunk->first < SIFT_UN_CHUNK_ELEMS)
+		{
+			const size_t len = element_bytes(r, es, cur->elem);
+
+			if (progress && bytes + len > CHUNK_STR_BYTES)
+				break;
+			bytes += len;
+			hit |= selected && valid && bit_at(cur->keep, cur->elem);
+			cur->elem++;
+			progress = true;
+		}
+		cur->hit |= hit;
+		if (hit || (selected && r->src->left && cur->elem == end && !cur->hit))
+			chunk->mask[row / 64] |= UINT64CONST(1) << (row % 64);
+		if (cur->elem != end)
+			break;
+		cur->hit = false;
+		progress = true;
+	}
+	chunk->end = cur->elem;
+	return progress;
 }
 
 /* The n bits of src from bit `from` as the first n bits of dst (and no bit past them): one word at a time */
@@ -172,33 +244,33 @@ copy_valid(uint64 *dst, const SiftVec *src, uint32 from, uint32 n)
 
 /* The batch b with the rows of mask and the elements of keep (NULL: all), made the slot's own: nothing of it points into the memory of the scan */
 static void
-slot_fill(UnPar *r, SiftUnSlot *sl, const SiftF2ExtBatch *b, const uint64 *mask, const uint64 *keep)
+slot_fill(UnPar *r, SiftUnSlot *sl, const UnCursor *cur, const UnChunk *chunk)
 {
+	const SiftF2ExtBatch *b = cur->batch;
 	const SiftF2ElemStream *es = b->elem;
 	const uint32 n = b->n,
 				words = (n + 63) / 64,
-				first = es->layout.offsets[0],
-				nelems = es->layout.offsets[n] - first;
-	size_t		bytes = 0;
-	char	   *at;
+				first = chunk->first,
+				nelems = chunk->end - first;
+	UnStrings	strings = {.cx = sl->strings};
 
+	MemoryContextReset(sl->strings);
 	sl->n = n;
 	sl->nelems = nelems;
-	grow_elems(r, sl, nelems);
-	for (uint32 i = 0; i < n; i++)
-		sl->lengths[i] = es->layout.lengths[i];
 	for (uint32 i = 0; i <= n; i++)
-		sl->offsets[i] = es->layout.offsets[i] - first;
+		sl->offsets[i] = Min(Max(es->layout.offsets[i], first), chunk->end) - first;
+	for (uint32 i = 0; i < n; i++)
+		sl->lengths[i] = sl->offsets[i + 1] - sl->offsets[i];
 	for (uint32 k = 0; k <= words; k++)
-		sl->block_off[k] = es->layout.block_elem_off[k] - first;
-	memcpy(sl->mask, mask, words * sizeof(uint64));
+		sl->block_off[k] = sl->offsets[Min(k * 64, n)];
+	memcpy(sl->mask, chunk->mask, words * sizeof(uint64));
 	memcpy(sl->doc_valid, es->doc_valid, words * sizeof(uint64));
 	for (int i = 0; i < r->ncols; i++)
 	{
 		memcpy(sl->data[i], b->col[i].data, n * sift_gather_width(r->type[i]));
 		copy_valid(sl->valid[i], &b->col[i], 0, n);
 		sl->col[i] = (SiftVec) {.data = sl->data[i],.valid = sl->valid[i],.len = (uint16) n,.dense = true,.type = r->type[i]};
-		bytes += long_bytes(&sl->col[i], n);
+		own_strings(&strings, &sl->col[i], n, sl->mask);
 	}
 	for (int c = 0; c < r->nel; c++)
 	{
@@ -208,25 +280,33 @@ slot_fill(UnPar *r, SiftUnSlot *sl, const SiftF2ExtBatch *b, const uint64 *mask,
 		sl->elem[c] = (SiftVec) {.type = type};
 		if (!((r->src->eused >> c) & 1))
 			continue;
-		memcpy(sl->edata[c], (const char *) es->child_data[c] + first * ew, nelems * ew);
+		if (nelems > 0)
+			memcpy(sl->edata[c], (const char *) es->child_data[c] + first * ew, nelems * ew);
 		copy_valid(sl->evalid[c], &(SiftVec) {.valid = (uint64 *) es->child_valid[c]}, first, nelems);
-		sl->elem[c] = (SiftVec) {.data = sl->edata[c],.valid = sl->evalid[c],.len = 0,.dense = true,.type = type};
-		bytes += long_bytes(&sl->elem[c], nelems);
+		sl->elem[c] = (SiftVec) {.data = sl->edata[c],.valid = sl->evalid[c],.dense = true,.type = type};
+		own_strings(&strings, &sl->elem[c], nelems, NULL);
 	}
-	sl->emask = keep == NULL ? NULL : memcpy(sl->ebits, keep, (nelems + 63) / 64 * sizeof(uint64));
-	if (bytes > sl->strcap)
+	sl->emask = cur->keep == NULL ? NULL : sl->ebits;
+	if (cur->keep != NULL && nelems > 0)
+		copy_bits(sl->ebits, cur->keep, first, nelems);
+}
+
+static bool
+read_chunk(UnPar *r, UnChunk *chunk)
+{
+	UnCursor   *cur = &r->cursor;
+	const SiftAggUnnestSrc *src = r->src;
+
+	while (cur->batch == NULL || !next_chunk(r, cur, chunk))
 	{
-		if (sl->str != NULL)
-			pfree(sl->str);
-		sl->strcap = Max(bytes, 64 * 1024);
-		sl->str = MemoryContextAlloc(r->cx, sl->strcap);
+		if (!src->next(src->arg, &cur->batch, cur->mask))
+			return false;
+		cur->keep = src->elem_keep(src->arg, cur->batch);
+		cur->parent = 0;
+		cur->elem = cur->batch->elem->layout.offsets[0];
+		cur->hit = false;
 	}
-	at = sl->str;
-	for (int i = 0; i < r->ncols; i++)
-		at = own_strings(&sl->col[i], n, at);
-	for (int c = 0; c < r->nel; c++)
-		if ((r->src->eused >> c) & 1)
-			at = own_strings(&sl->elem[c], nelems, at);
+	return true;
 }
 
 /* ---- the batches the threads folded ---- */
@@ -269,36 +349,19 @@ un_emit(void *arg, int worker, const SiftParGroupRow *row)
 	sift_agg_gsink_emit(((UnPar *) arg)->sink, worker, row);
 }
 
-/* The leader folds the rest itself when the threads leave it most of the slots (a NULL in a counted column of every batch) */
-static bool
-leader_folds(const UnPar *r)
-{
-	return r->nleft >= 8 && r->nleft * 2 > r->nbatch;
-}
-
 static bool
 op_feed(void *vr, uint32 item)
 {
 	UnPar	   *r = vr;
-	const SiftAggUnnestSrc *src = r->src;
-	const SiftF2ExtBatch *b;
-	uint64		mask[SIFT_VEC_WORDS];
+	const uint32 at = item % r->nslots;
+	UnChunk		chunk;
 
-	while (src->next(src->arg, &b, mask))
-	{
-		const uint32 seq = r->nbatch++;
-
-		if (leader_folds(r))
-		{
-			src->fold(src->arg, b, mask);
-			continue;
-		}
-		slot_fill(r, r->slot[item % r->nslots], b, mask, src->elem_keep(src->arg, b));
-		r->seq[item % r->nslots] = seq;
-		mark_folded(r, seq, true);
-		return true;
-	}
-	return false;
+	if (!read_chunk(r, &chunk))
+		return false;
+	slot_fill(r, r->slot[at], &r->cursor, &chunk);
+	r->seq[at] = r->nbatch++;
+	mark_folded(r, r->seq[at], true);
+	return true;
 }
 
 static void
@@ -312,7 +375,6 @@ op_fallback(void *vr, uint32 item)
 	UnPar	   *r = vr;
 	const uint32 at = item % r->nslots;
 
-	r->nleft++;
 	mark_folded(r, r->seq[at], false);
 	sift_un_slot_pairs(r->src->pairs, r->slot[at], r->src->left, NULL);
 }
@@ -362,14 +424,18 @@ static void
 redo_serial(UnPar *r)
 {
 	const SiftAggUnnestSrc *src = r->src;
-	const SiftF2ExtBatch *b;
-	uint64		mask[SIFT_VEC_WORDS];
+	SiftUnSlot *slot = r->slot[0];
+	UnChunk		chunk;
 	uint32		seq = 0;
 
 	src->redo(src->arg);
-	while (src->next(src->arg, &b, mask))
+	r->cursor = (UnCursor) {0};
+	while (read_chunk(r, &chunk))
 		if (was_folded(r, seq++))
-			src->fold(src->arg, b, mask);
+		{
+			slot_fill(r, slot, &r->cursor, &chunk);
+			sift_un_slot_pairs(src->pairs, slot, src->left, NULL);
+		}
 }
 
 /*
@@ -381,10 +447,17 @@ threads_fit(UnPar *r, int nthreads)
 {
 	const SiftParWordShape *sh = &r->sh;
 	const uint64 words = (uint64) SIFT_UN_PAIRS_MAX * 8 * (sh->gs.nk + sh->nsum) + (uint64) sift_pc64(sh->gs.strs) * SIFT_UN_PAIRS_MAX * 28;
-	const uint64 fixed = SCRATCH_BYTES + WORK_BYTES + words + 2 * sizeof(SiftUnSlot);
+	uint64		slot = sizeof(SiftUnSlot) + CHUNK_STR_BYTES + SIFT_UN_CHUNK_ELEMS / 8;
+	uint64		fixed;
 	const uint64 budget = (uint64) work_mem * 1024 * 3 / 4;
 	uint64		share;
 
+	for (int i = 0; i < r->ncols; i++)
+		slot += SIFT_VEC_LEN * sift_gather_width(r->type[i]) + SIFT_VEC_LEN / 8 + SIFT_VEC_PAD;
+	for (int i = 0; i < r->nel; i++)
+		if ((r->src->eused >> i) & 1)
+			slot += SIFT_UN_CHUNK_ELEMS * sift_gather_width(r->type[r->ncols + i]) + SIFT_UN_CHUNK_ELEMS / 8 + SIFT_VEC_PAD;
+	fixed = SCRATCH_BYTES + WORK_BYTES + words + 2 * slot;
 	nthreads = (int) Min((uint64) nthreads, budget / (fixed + STATE_BYTES + SINK_BYTES));
 	if (nthreads < 2)
 		return 0;
@@ -409,13 +482,16 @@ sift_agg_unnest_par(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, co
 
 	if (nthreads < 2 || src->pipe->nfact - src->nel > SIFT_UN_COLS_MAX || !sift_par_unnest_shape(spec, &r->sh))
 		return false;
+	r->nel = src->nel;
+	r->ncols = src->pipe->nfact - src->nel;
+	memcpy(r->type, src->pipe->type, src->pipe->nfact * sizeof(SiftVecType));
+	for (int c = 0; c < r->nel; c++)
+		if (((src->eused >> c) & 1) && r->type[r->ncols + c] == SVEC_STRVIEW)
+			r->estr |= UINT64CONST(1) << c;
 	if ((nthreads = threads_fit(r, nthreads)) < 2)
 		return false;
 	r->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg unnest run");
 	old = MemoryContextSwitchTo(r->cx);
-	r->nel = src->nel;
-	r->ncols = src->pipe->nfact - src->nel;
-	memcpy(r->type, src->pipe->type, src->pipe->nfact * sizeof(SiftVecType));
 	r->nslots = 2 * nthreads;
 	r->slot = palloc(r->nslots * sizeof(SiftUnSlot *));
 	r->seq = palloc0(r->nslots * sizeof(uint32));

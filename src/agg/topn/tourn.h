@@ -8,7 +8,7 @@
  *
  * The rows are those of the keys as int64 whose order is the order of the key (sift_f64_order_i64 for a float8; a scaled numeric, a date, a timestamp as they
  * are), a NULL a flag. ASC and DESC, NULLS FIRST and NULLS LAST are per key, up to SIFT_TOURN_MAX_KEYS keys. Rows are compared on all the keys, then by the tid
- * the source gives them, so the result does not depend on the order the granules were read in. A row that ties theta on every key may be left out (SQL
+ * the source gives them while selecting winners. A row that ties theta on every key may be left out (SQL
  * leaves the choice among ties to the executor); WITH TIES keeps every row that ties the last of the n + m rows. The rows are not decoded here: a winner is
  * (part, granule, row in the granule), and the caller reads the rest of its columns for the rows it outputs.
  *
@@ -122,7 +122,9 @@ extern void sift_tourn_run(SiftTournament *t, const SiftTournOps *ops, void *src
 extern void sift_tourn_merge(SiftTournament *dst, const SiftTournament *src);
 
 /* The rows to output, in ORDER BY order, past the offset: at most limit of them, and with WITH TIES every row that ties the last (valid until the next call) */
-extern const SiftTopNWinRow *sift_tourn_result(SiftTournament *t, uint32 *n);
+extern void sift_tourn_finish(SiftTournament *t);
+extern void sift_tourn_rewind(SiftTournament *t, uint64 skip);
+extern bool sift_tourn_next(SiftTournament *t, SiftTopNWinRow *row);
 
 typedef struct SiftTournStats
 {

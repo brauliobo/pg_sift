@@ -27,6 +27,7 @@ extern void sift_agg_topk_run_offer_groups(SiftAggTopKRun *r, SiftAggGroup *g, E
 extern void sift_agg_topk_run_stream(SiftAggTopKRun *r, bool (*next) (void *arg, Datum *values, bool *isnull), void *arg, ExprState *qual, ExprContext *ec, TupleTableSlot *slot);
 /* A row of a stream the caller builds (agg/topn/rows.h): offered by its sort values, then copied in when wants says so */
 extern bool sift_agg_topk_run_wants(SiftAggTopKRun *r, SiftTopKValue value, void *ctx);
+extern bool sift_agg_topk_run_wants_compare(SiftAggTopKRun *r, SiftTopKCompare compare, void *ctx);
 extern void sift_agg_topk_run_put(SiftAggTopKRun *r, const Datum *values, const bool *isnull);
 /* The value of sort column item in the worst row held, when the heap is full */
 extern bool sift_agg_topk_run_worst(const SiftAggTopKRun *r, int item, Datum *value, bool *isnull);
