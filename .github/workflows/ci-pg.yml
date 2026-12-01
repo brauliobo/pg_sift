@@ -1,6 +1,6 @@
 name: ci-pg
 
-# One (PostgreSQL major, architecture) entry of ci.yml, called once for each of them (`pg-build`, `pg`, `pg-arm` there): its build stage and the test shards that install what it staged.
+# One (PostgreSQL major, architecture) entry of ci.yml, called for `pg-arm`: its build stage and the test shards that install what it staged.
 # Testing, release, standalone fuzzers, the 8-page library and the previous major's cache have separate legs when the plan needs them.
 on:
   workflow_call:
@@ -27,16 +27,6 @@ on:
         type: string
         required: false
         default: ''
-      run_build:
-        description: 'Run the build stage'
-        type: boolean
-        required: false
-        default: true
-      run_tests:
-        description: 'Run the test shards'
-        type: boolean
-        required: false
-        default: true
 
 permissions:
   contents: read
@@ -47,7 +37,7 @@ jobs:
   # install the staged roots so a push builds each flavor once for all shards of the entry.
   build:
     name: Build ${{ inputs.bin }} ${{ matrix.name }}
-    if: ${{ inputs.run_build && inputs.builds != '[]' }}
+    if: ${{ inputs.builds != '[]' }}
     runs-on: ${{ inputs.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
@@ -62,9 +52,9 @@ jobs:
 
       - uses: ./.github/actions/apt-limits
 
-      - id: week
+      - id: day
         run: |
-          echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
           echo "APT_ARCHIVES=$HOME/apt-debs" >> "$GITHUB_ENV"
           echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
 
@@ -72,7 +62,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/apt-debs
-          key: apt-pg${{ env.BUILD_PG }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}
+          key: apt-pg${{ env.BUILD_PG }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.day.outputs.day }}
           restore-keys: |
             apt-pg${{ env.BUILD_PG }}-${{ runner.os }}-${{ runner.arch }}-
 
@@ -91,6 +81,15 @@ jobs:
           fi
           echo "/usr/lib/postgresql/$BUILD_PG/bin" >> "$GITHUB_PATH"
           echo "available=true" >> "$GITHUB_OUTPUT"
+          if [[ "${{ matrix.name }}" != prev-pg ]]; then
+            extra=(libipc-run-perl)
+            [[ "$BUILD_PG" != 18 ]] || extra+=(postgresql-18-squeeze postgresql-18-repack)
+            # shellcheck disable=SC1091
+            . scripts/build/apt-install.sh
+            apt_archives_ready
+            apt_get 3 "$APT_UNIT" install -y --no-install-recommends --download-only "${extra[@]}" || true
+            apt_archives_done
+          fi
 
       # a build whose lz4 or zstd header is missing stops with the error that names the switch (SIFT_NO_LZ4=1, SIFT_NO_ZSTD=1) and does not drop the codec
       - name: Codec probe
@@ -185,7 +184,7 @@ jobs:
   postgresql:
     name: PostgreSQL ${{ matrix.pg }}${{ matrix.arm && ' arm64' || '' }}${{ matrix.format == 1 && ' Format 1' || '' }}${{ matrix.tier == 'fast' && ' (fast)' || '' }}${{ matrix.n > 1 && format(' ({0}/{1})', matrix.shard, matrix.n) || '' }}
     needs: build
-    if: ${{ !cancelled() && inputs.run_tests && inputs.tests != '[]' && ((inputs.run_build && needs.build.result == 'success') || !inputs.run_build) }}
+    if: ${{ !cancelled() && inputs.tests != '[]' && needs.build.result == 'success' }}
     runs-on: ${{ matrix.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ matrix.long && 90 || 40 }}
     strategy:
@@ -264,18 +263,18 @@ jobs:
 
       - uses: ./.github/actions/apt-limits
 
-      # one cache for each major and flavour of the entry, renewed every week (a package that left the mirror is no longer asked for); the first job of the entry to finish saves it
+      # one cache for each major and flavour of the entry, renewed every day (a package that left the mirror is no longer asked for); the build job populates it first
       # the packages apt downloads (scripts/build/apt-install.sh) are kept there: a mirror that stalls holds an install for minutes, and the server with its development files is 90 MB of it
-      - id: week
+      - id: day
         run: |
-          echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
           echo "APT_ARCHIVES=$HOME/apt-debs" >> "$GITHUB_ENV"
 
       - name: Cache the apt packages
         uses: actions/cache@v5
         with:
           path: ~/apt-debs
-          key: apt-pg${{ matrix.pg }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}
+          key: apt-pg${{ matrix.pg }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.day.outputs.day }}
           restore-keys: |
             apt-pg${{ matrix.pg }}-${{ runner.os }}-${{ runner.arch }}-
 
