@@ -554,6 +554,8 @@ load_chunk(StageSliceCursor *cur)
 		cur->raw_buf = MemoryContextAlloc(cur->chunk_cx, hdr.raw_len);
 		decompressed = sift_colz_decompress(hdr.alg, comp_src, hdr.comp_len, cur->raw_buf, hdr.raw_len);
 		SIFT_INVARIANT(decompressed, "sift: staged build chunk decompression failed");
+		if (cur->mem_base == NULL)
+			pfree(comp_src);
 	}
 
 	p = cur->raw_buf;
