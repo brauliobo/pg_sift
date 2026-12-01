@@ -596,7 +596,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		mapped |= remap[i] != NULL;
 	}
 	res->nparts_in = ngens;
-	reorder = !slice && !join_only && sift_compact_heavy_overlap(at, ngens);
+	reorder = !slice && !join_only && sift_compact_should_reorder(at, ngens);
 	if (!reorder && !slice && !mapped && !folds_any(fold, at, ngens) && sift_compact_join_parts(rel, part_id, at, ngens, spec, cut, bounds_hold, hc->horizon, rel_ext, nrel, res, &joined))
 	{
 		*out = memcpy(palloc(sizeof(SiftPartDesc)), &joined, sizeof(SiftPartDesc));
