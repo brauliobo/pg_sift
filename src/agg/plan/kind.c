@@ -152,9 +152,8 @@ sift_agg_kind_takes_col(SiftAggKind kind, const SiftAggCol *col)
 {
 	if (col->jleaf > 0 && col->typid == NUMERICOID)
 		return kind >= SAGG_COUNT && kind <= SAGG_MAX;
-	/* avg's PostgreSQL transition also accumulates squared deviations, which can overflow before the sum does. */
-	if (col->jleaf > 0 && sift_agg_kind_base(kind) == SAGG_AVG && sift_agg_class(col->typid) == SAGG_C_F64)
-		return false;
+	if (col->jleaf > 0 && col->typid == FLOAT8OID && sift_agg_kind_base(kind) == SAGG_AVG)
+		return !sift_agg_exact_float;
 	if (col->jleaf > 0 && col->typid == FLOAT4OID && kind == SAGG_SUM)
 		return !sift_agg_exact_float;
 	return sift_agg_kind_takes(kind, col->typid);

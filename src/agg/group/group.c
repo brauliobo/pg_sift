@@ -675,15 +675,15 @@ set_init(SiftAggGroup *g, AggSet *set, uint32 mask)
 	set->packed = pack_plan(spec, set);
 	set->wide = !set->packed && (set->nk > 1 || (set->nk == 1 && sift_agg_class(spec->key[set->kidx[0]].typid) == SAGG_C_TEXT));
 	set->plain_row = !spec->constant_groups;
+	set->shape = (SiftRadixShape) {.wide_key = set->wide,.inline_ext = spec->naggs <= 1,.ext_stride = g->stride,.ext_dist_off = g->dist_off,
+		.ctx = g,.init = shape_init,.merge = shape_merge};
 	if (set->nk == 0)
 		set->plain = palloc0(Max(spec->naggs, 1) * sizeof(AggAcc));
 	else
 		/* MEM[MEM-AGG-03]: SiftAggGroup set_init table (SET_INIT_SLOTS=64 slots * 65B = 4KB per grouping set, grown with the groups; was 1024 slots = 66.5KB, 1MB for CUBE of 4) */
-		sift_ht_init_ex(&set->ht, SET_INIT_SLOTS, set->wide, g->stride, g->dist_off);
+		sift_rec_table_init(&set->ht, SET_INIT_SLOTS, &set->shape);
 	if (spec->nsets == 0 && g->ndist == 0 && set->nk > 0)
 		set->ht.lock_at = spec->lock_k;
-	set->ht.inline_ext = spec->naggs <= 1;
-	set->shape = (SiftRadixShape) {.wide_key = set->wide,.ext_stride = g->stride,.ext_dist_off = g->dist_off,.ctx = g,.init = shape_init,.merge = shape_merge};
 }
 
 /* the group table of a set for the groups the planner expects, when that many (a quarter of the memory the groups may take at most) */
