@@ -29,6 +29,7 @@ extern bool sift_f2_ops_sorted_by(Oid relid, bool is_table, const int *atts, int
 extern bool sift_f2_ops_leaf_holds(Oid relid, bool is_table, int att, int cls);
 /* jsonb_member.c: SiftJsonbOps.member_leaf and path_declared, and the scalar leaf the paths option declares at a path (-1: none) */
 extern bool sift_f2_jsonb_paths_exact(Relation rel, bool is_table, const Bitmapset *paths);
+extern bool sift_f2_jsonb_float8_paths_bounded(Relation rel, bool is_table, const Bitmapset *paths, double limit);
 extern int	sift_f2_jsonb_member_leaf(Oid relid, int att, const List *path);
 extern int	sift_f2_jsonb_path_leaf(Oid relid, int att, const List *path);
 extern bool sift_f2_jsonb_path_declared(Oid relid, bool is_table, int att, const List *path);

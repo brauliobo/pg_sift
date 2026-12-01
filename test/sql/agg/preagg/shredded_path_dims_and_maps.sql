@@ -104,6 +104,13 @@ EXECUTE path_avg(1);
 SET sift.enable_agg = off;
 EXECUTE path_avg(1);
 
+SET sift.enable_agg = on;
+SET sift.agg_exact_float = off;
+UPDATE facts SET metrics = '{"value_num":"invalid"}' WHERE counter_a = 1;
+VACUUM (ANALYZE) facts;
+EXECUTE path_avg(0);
+EXECUTE path_avg(1);
+
 DEALLOCATE path_avg;
 DROP TABLE facts;
 DROP EXTENSION pg_sift;

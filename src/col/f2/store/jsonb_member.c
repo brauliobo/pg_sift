@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "lib/stringinfo.h"
+#include "miscadmin.h"
 #include "nodes/value.h"
 #include "utils/memutils.h"
 
@@ -12,6 +13,7 @@
 #include "col/f2/cache.h"
 #include "col/f2/f2.h"
 #include "col/f2/l0/stage.h"
+#include "col/f2/part/pin_scan.h"
 #include "col/f2/store/jsonb_path.h"
 #include "col/f2/store/store.h"
 
@@ -156,28 +158,91 @@ part_paths_exact(Relation rel, const SiftF2Store *store, const SiftPartDesc *d, 
 	return true;
 }
 
-bool
-sift_f2_jsonb_paths_exact(Relation rel, bool is_table, const Bitmapset *paths)
+static bool
+float8_zones_bounded(Relation rel, const SiftF2Store *store, SiftF2PartPin *pin, const Bitmapset *paths, double limit)
 {
-	const SiftF2Store *store = is_table ? sift_f2_store_open(rel) : NULL;
-	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift exact paths", ALLOCSET_SMALL_SIZES);
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
-	bool exact = !sift_stage_has_pending(rel);
+	const int16 *phys = sift_f2_store_part_phys(store, pin->col_map, CurrentMemoryContext);
+	int			nexc;
+	const SiftVariantExcSummary *exc = sift_f2_pin_exc(rel, pin, &nexc);
+	bool		bounded = true;
 
-	for (int p = 0; exact && p < plan->npartitions; p++)
+	for (int leaf = bms_next_member(paths, -1); bounded && leaf >= 0; leaf = bms_next_member(paths, leaf))
 	{
-		exact = !BlockNumberIsValid(plan->partitions[p].l0_slab_blk);
-		for (int j = 0; exact && j < plan->partlists[p].nparts; j++)
+		const int	col = phys == NULL ? leaf : phys[leaf];
+		const bool	scalar = store->schema->cols[leaf].parent < 0;
+		const SiftZone *zones = col >= 0 && col < pin->part->hdr.ncols ? sift_f2_pin_zones(rel, pin, col) : NULL;
+
+		bounded = zones != NULL;
+		for (int i = 0; bounded && i < nexc; i++)
+			bounded = exc[i].col != col;
+		for (uint32 g = 0; bounded && g < pin->part->hdr.ngranules; g++)
+		{
+			const SiftZone *z = &zones[g];
+
+			bounded = !(z->flags & SIFT_ZONE_HAS_NAN) &&
+				((z->flags & SIFT_ZONE_FLOAT) ? z->fmin >= -limit && z->fmax <= limit : scalar && z->nnull == pin->gdir[g].nrows);
+		}
+	}
+	return bounded;
+}
+
+static bool
+part_float8_paths_bounded(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id,
+						  const Bitmapset *paths, double limit)
+{
+	SiftF2PartPin *pin = sift_f2_pin_open(rel, store, d, part_id);
+	bool		bounded;
+
+	PG_TRY();
+	{
+		bounded = float8_zones_bounded(rel, store, pin, paths, limit);
+	}
+	PG_FINALLY();
+	{
+		sift_f2_pin_release(pin);
+	}
+	PG_END_TRY();
+	return bounded;
+}
+
+static bool
+sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *limit)
+{
+	SiftF2Store *store = is_table || limit != NULL ? sift_f2_store_open(rel) : NULL;
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift sealed paths", ALLOCSET_SMALL_SIZES);
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	bool		covered = !sift_stage_has_pending(rel);
+
+	for (int p = 0; covered && p < plan->npartitions; p++)
+	{
+		const SiftPartitionEntry *e = &plan->partitions[p];
+
+		CHECK_FOR_INTERRUPTS();
+		covered = !BlockNumberIsValid(e->l0_slab_blk) && (limit == NULL || !(e->flags & SIFT_PARTENTRY_HAS_COL_DELTA));
+		for (int j = 0; covered && j < plan->partlists[p].nparts; j++)
 		{
 			const SiftPartDesc *d = &plan->partlists[p].parts[j];
 			MemoryContext old = MemoryContextSwitchTo(cx);
 
-			exact = !BlockNumberIsValid(d->col_delta_blk) &&
-				part_paths_exact(rel, store, d, (uint32) plan->partitions[p].part_id, paths);
+			covered = !BlockNumberIsValid(d->col_delta_blk) && (limit == NULL ?
+				part_paths_exact(rel, is_table ? store : NULL, d, (uint32) e->part_id, paths) :
+				part_float8_paths_bounded(rel, store, d, (uint32) e->part_id, paths, *limit));
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(cx);
 		}
 	}
 	MemoryContextDelete(cx);
-	return exact;
+	return covered;
+}
+
+bool
+sift_f2_jsonb_paths_exact(Relation rel, bool is_table, const Bitmapset *paths)
+{
+	return sealed_paths(rel, is_table, paths, NULL);
+}
+
+bool
+sift_f2_jsonb_float8_paths_bounded(Relation rel, bool is_table, const Bitmapset *paths, double limit)
+{
+	return sealed_paths(rel, is_table, paths, &limit);
 }
