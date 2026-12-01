@@ -156,8 +156,25 @@ flush_if_wanted(Relation rel, uint64 part_id, const uint8 *key_lo, SiftL0ShardSh
 
 	if (want == SIFT_L0_FLUSH_ASYNC && pg_atomic_compare_exchange_u32(&shm->flush_wanted, &want, SIFT_L0_FLUSH_QUEUED))
 		sift_l0_slab_request_flush(rel, part_id);
-	else if (want == SIFT_L0_FLUSH_NOW)
-		(void) sift_l0_slab_flush(rel, part_id, key_lo, &sift_f2_store_open(rel)->spec);
+	else if (want == SIFT_L0_FLUSH_NOW && pg_atomic_compare_exchange_u32(&shm->flush_wanted, &want, SIFT_L0_FLUSH_RUNNING))
+	{
+		bool		flushed = false;
+
+		PG_TRY();
+		{
+			flushed = sift_l0_slab_flush(rel, part_id, key_lo, &sift_f2_store_open(rel)->spec);
+		}
+		PG_FINALLY();
+		{
+			if (!flushed)
+			{
+				uint32		cur = SIFT_L0_FLUSH_RUNNING;
+
+				pg_atomic_compare_exchange_u32(&shm->flush_wanted, &cur, SIFT_L0_FLUSH_NOW);
+			}
+		}
+		PG_END_TRY();
+	}
 }
 
 uint32

@@ -15,6 +15,7 @@
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/cache.h"
 #include "col/f2/gbuf/int.h"
+#include "col/f2/rowbuf/rowbuf.h"
 #include "col/f2/slab_view.h"
 #include "core/cachebudget.h"
 #include "core/hash.h"
@@ -593,6 +594,123 @@ sift_f2_gbuf_load_lazy(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uin
 
 	sift_lazy_granule_load(rel, gb->lazy, &tid_chunk, 1);
 	(void) sift_f2_gbuf_tids(gb);
+	return gb;
+}
+
+SiftF2GranuleBuf *
+sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const SiftRowBuf *rb, int r)
+{
+	MemoryContext pin_cx = AllocSetContextCreateInternal(TopTransactionContext, "sift cache f2 part pin", ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, PIN_CX_MAX_BLOCK);
+	SiftF2PartPin *pin = MemoryContextAllocZero(pin_cx, sizeof(SiftF2PartPin));
+	MemoryContext cx = sift_mem_allocset_create(TopTransactionContext, "sift f2 granule");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	SiftF2GranuleBuf *gb = palloc0(sizeof(SiftF2GranuleBuf));
+	MemoryContextCallback *gone = palloc(sizeof(MemoryContextCallback));
+	uint32		hdrlen = offsetof(SiftGranuleHeader, chunks) + (uint32) (rb->ncols + 1) * sizeof(SiftChunkRef);
+	uint32		exc_bytes = 0;
+	uint32		off = hdrlen;
+	char	   *rec;
+	SiftGranuleHeader *hdr;
+
+	pin->locator = rel->rd_locator;
+	pin->part_id = (uint32) e->part_id;
+	pin->refcnt = 1;
+	pin->uncached = true;
+	pin->lru_tick = sift_cache_tick();
+	pin->cx = pin_cx;
+	pin->desc.header_blk = e->l0_slab_blk;
+	pin->desc.ext_flags = SIFT_PART_EXT_SLAB;
+	pin->desc.dv_blk = InvalidBlockNumber;
+	pin->dv_blk = InvalidBlockNumber;
+	pin->dv_current = true;
+	pin->tid_min = pin->tid_max = rb->tid[r];
+
+	gb->refcnt = 1;
+	gb->cx = cx;
+	gb->pin = pin;
+	*gone = (MemoryContextCallback) {gbuf_gone, gb, NULL};
+	MemoryContextRegisterResetCallback(cx, gone);
+	gb->granule_id = 0;
+	gb->nrows = 1;
+	gb->ncols = (uint16) rb->ncols;
+	gb->tids = palloc(sizeof(uint64));
+	gb->tids[0] = rb->tid[r];
+	gb->tids_sorted = true;
+	gb->is_all_frozen = rb->xmin[r] == FrozenTransactionId;
+	if (!gb->is_all_frozen)
+	{
+		gb->is_single_xact = true;
+		gb->single_xmin = rb->xmin[r];
+		gb->single_cmin = rb->cmin[r];
+	}
+	gb->col_decoded = palloc0(sizeof(bool) * gb->ncols);
+	gb->col_i = palloc0(sizeof(int64 *) * gb->ncols);
+	gb->col_f = palloc0(sizeof(double *) * gb->ncols);
+	gb->col_s = palloc0(sizeof(SiftStrCell *) * gb->ncols);
+	gb->col_tag = palloc0(sizeof(uint8 *) * gb->ncols);
+	gb->col_isnull = palloc0(sizeof(bool *) * gb->ncols);
+
+	for (int c = 0; c < rb->ncols; c++)
+		if (rb->xpay[c] != NULL && rb->xpay[c][r] != NULL)
+			exc_bytes += sizeof(SiftExcHeader) + 2 * sizeof(SiftVariantExcEntry) + TYPEALIGN(8, rb->xplen[c][r]);
+	rec = palloc0(hdrlen + exc_bytes);
+	hdr = (SiftGranuleHeader *) rec;
+	hdr->magic = SIFT_GRANULE_MAGIC;
+	hdr->nrows = 1;
+	hdr->nchunks = gb->ncols + 1;
+
+	for (int c = 0; c < rb->ncols; c++)
+	{
+		gb->col_decoded[c] = true;
+		gb->col_isnull[c] = palloc(sizeof(bool));
+		gb->col_isnull[c][0] = rb->isnull[c][r];
+		if (rb->tag[c] != NULL && rb->tag[c][r] != 0)
+		{
+			gb->col_tag[c] = palloc(1);
+			gb->col_tag[c][0] = rb->tag[c][r];
+		}
+		if (rb->kinds[c] == SIFT_CELL_INT)
+		{
+			gb->col_i[c] = palloc(sizeof(int64));
+			gb->col_i[c][0] = rb->i[c][r];
+		}
+		else if (rb->kinds[c] == SIFT_CELL_F8)
+		{
+			gb->col_f[c] = palloc(sizeof(double));
+			gb->col_f[c][0] = rb->f[c][r];
+		}
+		else
+		{
+			gb->col_s[c] = palloc(sizeof(SiftStrCell));
+			if (!rb->isnull[c][r] && rb->slen[c][r] > 0)
+			{
+				char	   *copy = palloc(rb->slen[c][r]);
+
+				memcpy(copy, rb->s[c][r], rb->slen[c][r]);
+				gb->col_s[c][0] = (SiftStrCell) {.p = copy,.len = rb->slen[c][r],.isnull = false};
+			}
+			else
+				gb->col_s[c][0] = (SiftStrCell) {.p = "",.len = 0,.isnull = rb->isnull[c][r]};
+		}
+		if (rb->xpay[c] != NULL && rb->xpay[c][r] != NULL)
+		{
+			uint32		xlen = rb->xplen[c][r];
+			uint32		block_len = sizeof(SiftExcHeader) + 2 * sizeof(SiftVariantExcEntry) + TYPEALIGN(8, xlen);
+			SiftExcHeader *eh = (SiftExcHeader *) (rec + off);
+			SiftVariantExcEntry *ee = (SiftVariantExcEntry *) (eh + 1);
+
+			eh->n_entries = 1;
+			eh->payload_bytes = xlen;
+			ee[1] = (SiftVariantExcEntry) {.row_idx = 0,.payload_off = xlen};
+			if (xlen > 0)
+				memcpy(ee + 2, rb->xpay[c][r], xlen);
+			hdr->chunks[c + 1] = (SiftChunkRef) {.off = off,.len = block_len,.flags = SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_ALL_NULL};
+			off += block_len;
+		}
+	}
+	gb->rec = rec;
+	gb->view = (SiftGranuleView) {.rec = rec,.len = off,.hdr = hdr};
+	MemoryContextSwitchTo(old);
 	return gb;
 }
 

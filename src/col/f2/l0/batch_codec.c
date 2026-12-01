@@ -270,7 +270,11 @@ read_compact(SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *
 			return;
 	}
 	for (int r = 0; r < b->nrows; r++)
+	{
 		p = get_row_compact(p, end, rb, spec, b, &tid, r == 0, want);
+		if (want != 0 && tid == want)
+			break;
+	}
 }
 
 /* The batches of rows [0, n) of rb, one for each run of the same (xmin, cmin) */
@@ -351,18 +355,62 @@ sift_l0_decode_batch(Relation rel, SiftRowBuf *rb, const SiftPartSpec *spec, con
 	v = sift_granule_open(rel, (const char *) b + sizeof(SiftL0BatchHeader), b->bytes - sizeof(SiftL0BatchHeader), NULL);
 	if (tid != 0)
 	{
-		uint64 tids[SIFT_GRANULE_ROWS];
-		int r = 0;
+		uint64		tids[SIFT_GRANULE_ROWS];
+		int			r = 0;
 
 		sift_granule_tids(&v, tids);
 		while (r < v.hdr->nrows && tids[r] != tid)
 			r++;
 		if (r == v.hdr->nrows)
 			return;
+		vers = palloc((r + 1) * sizeof(SiftRowVer));
+		vers[r] = (SiftRowVer) {b->xmin, b->cmin};
+		sift_rowbuf_add_granule_mapped(rb, &v, vers, spec, NULL, NULL, r, r + 1);
+		pfree(vers);
+		return;
 	}
 	/* check-memory: allow the rows of one granule, at most SIFT_GRANULE_ROWS */
 	vers = palloc(b->nrows * sizeof(SiftRowVer));
 	for (int r = 0; r < b->nrows; r++)
 		vers[r] = (SiftRowVer) {b->xmin, b->cmin};
 	sift_rowbuf_add_granule(rb, &v, vers, spec, NULL);
+}
+
+void
+sift_l0_batch_tid_bounds(Relation rel, const SiftL0BatchHeader *b, const SiftPartSpec *spec, SiftRowBuf **scratch, uint64 *tid_min, uint64 *tid_max)
+{
+	if ((b->flags & SIFT_L0_BATCH_ROW_COMPACT) != 0)
+	{
+		const char *p = (const char *) b + SIFT_L0_COMPACT_HDR;
+		const char *end = (const char *) b + b->bytes;
+		uint64		tid = 0;
+
+		if (b->nrows == 1 && end - p >= (ptrdiff_t) sizeof(uint64))
+		{
+			memcpy(&tid, p, sizeof(tid));
+			*tid_min = Min(*tid_min, tid);
+			*tid_max = Max(*tid_max, tid);
+			return;
+		}
+		if (*scratch == NULL)
+			*scratch = sift_rowbuf_new(spec);
+		for (int r = 0; r < b->nrows; r++)
+		{
+			p = get_row_compact(p, end, *scratch, spec, b, &tid, r == 0, UINT64_MAX);
+			*tid_min = Min(*tid_min, tid);
+			*tid_max = Max(*tid_max, tid);
+		}
+		return;
+	}
+	{
+		SiftGranuleView v = sift_granule_open(rel, (const char *) b + sizeof(SiftL0BatchHeader), b->bytes - sizeof(SiftL0BatchHeader), NULL);
+		uint64		tids[SIFT_GRANULE_ROWS];
+
+		sift_granule_tids(&v, tids);
+		for (int r = 0; r < v.hdr->nrows; r++)
+		{
+			*tid_min = Min(*tid_min, tids[r]);
+			*tid_max = Max(*tid_max, tids[r]);
+		}
+	}
 }

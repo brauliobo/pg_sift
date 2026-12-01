@@ -175,7 +175,7 @@ installcheck-col/f2/json_leaf_tail_batch installcheck-col/f2/map_cubes installch
 installcheck-col/f2/ord_rescan_proj installcheck-col/f2/ordered_scan installcheck-col/f2/prepare_inval
 installcheck-col/f2/proj_bytea_key installcheck-col/f2/proj_ddl_acid installcheck-col/f2/proj_sort_param
 installcheck-col/f2/proj_tiered installcheck-col/f2/relcache_uaf_closure installcheck-col/f2/rowcmp_cross_type
-installcheck-col/f2/scope_ddl installcheck-col/f2/scope_delta_leaf installcheck-col/f2/stage_spec_abort
+installcheck-col/f2/scope_ddl installcheck-col/f2/scope_delta_leaf installcheck-col/f2/stage_multiflush_partitions installcheck-col/f2/stage_spec_abort
 installcheck-col/f2/stage_subxact installcheck-col/f2/storage_swap_staged installcheck-col/f2/tier_drop_remote
 installcheck-col/f2/tier_orphans installcheck-col/f2/tier_policy_cache installcheck-col/f2/tier_privileges
 installcheck-col/f2/tier_reindex_concurrently installcheck-col/f2/tier_template_db installcheck-col/f2/tier_wide
@@ -187,7 +187,7 @@ installcheck-table/f2/key_change_reads installcheck-table/f2/owner_sql_search_pa
 installcheck-table/f2/promote_open_cursor installcheck-table/f2/seq_row_filter installcheck-table/f2/set_am_tiered
 installcheck-table/f2/stage_budget installcheck-table/f2/ttl_drop_acid
 installcheck-table/f2/ttl_drop_not_null_constraint installcheck-table/f2/vacuum_full_settled
-tap-col/f2/connect_journal tap-col/f2/logical_toast_identity tap-shell-col/f2/compact_scope_split_retry
+tap-col/f2/connect_journal tap-col/f2/hot_slab_flush_storm tap-col/f2/logical_toast_identity tap-shell-col/f2/compact_scope_split_retry
 tap-shell-col/f2/encoding tap-shell-col/f2/fsm_claim_slab_error tap-shell-col/f2/fsm_slab_chain
 tap-shell-col/f2/index_vacuum_writers tap-shell-col/f2/l0_hot_promote tap-shell-col/f2/l0_hot_vacuum_reuse
 tap-shell-col/f2/many_runs tap-shell-col/f2/shrink_blocked_status tap-shell-col/f2/tiering_and_scope
@@ -267,6 +267,7 @@ tap-shell-bm25/vacuum_bounds tap-shell-bm25/wbuf_stage_wal tap-shell-bm25/write_
 # Tests previously matched by an existing SQL name prefix.
 installcheck-agg/preagg/distinct_date installcheck-col/dict/shared_stale installcheck-col/index/relcache_options
 installcheck-col/option_names_bytes installcheck-col/track/partitions_adversarial installcheck-table/f2/fetch_dv
+installcheck-table/f2/index_fetch_l0_slabs
 installcheck-table/f2/truncate_savepoint_dml installcheck-table/rewrite_ddl_staged_rows
 
 # The two-hop scaling fixture exceeds the Format 1 scope multiplicity limit.

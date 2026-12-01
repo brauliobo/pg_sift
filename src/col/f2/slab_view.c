@@ -168,6 +168,29 @@ sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartiti
 	return true;
 }
 
+bool
+sift_f2_slab_locate_tid(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, uint64 tid, SiftF2Loc *loc)
+{
+	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
+	SiftRowBuf *rb = sift_rowbuf_new(&store->spec);
+	int			r = 0;
+
+	Assert(tid != 0);
+	sift_l0_slab_read_tid(rel, e->part_id, e->l0_slab_blk, rb, &store->spec, statement_snapshot(), tid);
+	while (r < rb->n && rb->tid[r] != tid)
+		r++;
+	if (r == rb->n)
+	{
+		sift_rowbuf_free(rb);
+		return false;
+	}
+	loc->entry = *e;
+	loc->gb = sift_f2_gbuf_single_row(rel, e, rb, r);
+	loc->row = 0;
+	sift_rowbuf_free(rb);
+	return true;
+}
+
 const SiftPlanSnapshot *
 sift_f2_slab_view(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *snap, MemoryContext mcxt)
 {

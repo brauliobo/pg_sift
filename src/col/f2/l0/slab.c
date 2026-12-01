@@ -135,15 +135,23 @@ SiftChainStamp
 sift_l0_slab_stamp(Relation rel, uint64 part_id, BlockNumber head)
 {
 	SiftChainStamp st = {0};
+	Buffer		first = sift_blk_read(rel, head, BUFFER_LOCK_SHARE);
 
-	if (sift_l0_slab_is_dir(rel, part_id, head))
+	if (sift_l0_page_is_dir((const char *) BufferGetPage(first)))
+	{
+		UnlockReleaseBuffer(first);
 		return sift_l0_dir_stamp(rel, part_id, head);
+	}
 	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
 	{
-		Buffer		buf = lock_slab(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
-		const SiftL0SlabPageData *sl = SL(BufferGetPage(buf));
+		Buffer		buf = blk == head ? first : sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
+		Page		pg = BufferGetPage(buf);
+		const SiftL0SlabPageData *sl = SL(pg);
 
-		st.lsn += PageGetLSN(BufferGetPage(buf));
+		sift_page_expect(rel, pg, blk, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
+		if (sl->magic != SIFT_L0_SLAB_MAGIC || ((sl->flags & SIFT_L0_SLAB_NOCRC_OPEN) == 0 && !sift_page_sum_ok(pg)))
+			SIFT_CORRUPT(rel, "Block %u: the slab of partition %u is damaged.", blk, (uint32) part_id);
+		st.lsn += PageGetLSN(pg);
 		st.count += sl->page_rows;
 		st.pages++;
 		if (!FullTransactionIdIsValid(st.max_xid) || FullTransactionIdFollows(sl->max_xid, st.max_xid))
@@ -433,6 +441,7 @@ typedef struct DirDecode
 	const SiftPartSpec *spec;
 	BlockNumber *pages;
 	uint64		tid;
+	int			start_n;
 	int			np;
 	int			cap;
 } DirDecode;
@@ -449,11 +458,21 @@ dir_page(void *ctx, BlockNumber blk, const char *pg)
 	d->pages[d->np++] = blk;
 }
 
+static bool
+dir_stop(void *ctx)
+{
+	const DirDecode *d = ctx;
+
+	return d->tid != 0 && d->rb->n > d->start_n;
+}
+
 static void
 dir_batch(void *ctx, const SiftL0BatchHeader *b)
 {
 	DirDecode  *d = ctx;
 
+	if (dir_stop(d))
+		return;
 	sift_l0_decode_batch(d->rel, d->rb, d->spec, b, d->tid);
 }
 
@@ -461,8 +480,8 @@ static void
 read_dir_batches(Relation rel, uint64 part_id, BlockNumber anchor, SiftRowBuf *rb, const SiftPartSpec *spec, uint64 tid, BlockNumber **pages, int *npages)
 {
 	SiftHrefIo	h;
-	DirDecode	d = {.rel = rel,.rb = rb,.spec = spec,.tid = tid,.pages = pages != NULL ? palloc(SIFT_L0_SHARD_ABS_MAX * sizeof(BlockNumber)) : NULL,.cap = SIFT_L0_SHARD_ABS_MAX};
-	SiftL0ScanVisitor v = {.batch = dir_batch,.page = dir_page,.ctx = &d};
+	DirDecode	d = {.rel = rel,.rb = rb,.spec = spec,.tid = tid,.start_n = rb->n,.pages = pages != NULL ? palloc(SIFT_L0_SHARD_ABS_MAX * sizeof(BlockNumber)) : NULL,.cap = SIFT_L0_SHARD_ABS_MAX};
+	SiftL0ScanVisitor v = {.batch = dir_batch,.page = dir_page,.stop = dir_stop,.ctx = &d};
 
 	sift_href_io_init(&h, rel, (uint32) part_id);
 	sift_l0_scan(&h.io, anchor, &v, true);
@@ -472,11 +491,27 @@ read_dir_batches(Relation rel, uint64 part_id, BlockNumber anchor, SiftRowBuf *r
 		*npages = d.np;
 }
 
+static const SiftL0BatchHeader *
+page_batch_at(Relation rel, BlockNumber blk, int i, const char *data, uint32 used, uint32 off)
+{
+	const SiftL0BatchHeader *b = (const SiftL0BatchHeader *) (data + off);
+	bool		compact;
+
+	if (off + SIFT_L0_COMPACT_HDR > used)
+		SIFT_CORRUPT(rel, "Block %u: batch %d of the slab is outside the page.", blk, i);
+	compact = (b->flags & SIFT_L0_BATCH_ROW_COMPACT) != 0;
+	if (b->bytes % 8 != 0 || off + b->bytes > used || b->bytes <= (compact ? SIFT_L0_COMPACT_HDR : sizeof(SiftL0BatchHeader)))
+		SIFT_CORRUPT(rel, "Block %u: batch %d of the slab is outside the page.", blk, i);
+	return b;
+}
+
 static void
 read_batches(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, uint64 tid, Buffer first, BlockNumber **pages, int *npages)
 {
 	int			np = 0,
 				cap = SIFT_L0_SLAB_MAX_PAGES;
+	int			start_n = rb->n;
+	bool		found = false;
 
 	if (sift_l0_page_is_dir(BufferGetPage(first)))
 	{
@@ -496,16 +531,15 @@ read_batches(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, con
 
 		for (int i = 0; i < SL(pg)->nbatches; i++)
 		{
-			const SiftL0BatchHeader *b = (const SiftL0BatchHeader *) (SiftPageGetData(pg) + off);
-			bool		compact;
+			const SiftL0BatchHeader *b = page_batch_at(rel, blk, i, SiftPageGetData(pg), used, off);
 
-			if (off + SIFT_L0_COMPACT_HDR > used)
-				SIFT_CORRUPT(rel, "Block %u: batch %d of the slab is outside the page.", blk, i);
-			compact = (b->flags & SIFT_L0_BATCH_ROW_COMPACT) != 0;
-			if (b->bytes % 8 != 0 || off + b->bytes > used || b->bytes <= (compact ? SIFT_L0_COMPACT_HDR : sizeof(SiftL0BatchHeader)))
-				SIFT_CORRUPT(rel, "Block %u: batch %d of the slab is outside the page.", blk, i);
 			sift_l0_decode_batch(rel, rb, spec, b, tid);
 			off += b->bytes;
+			if (tid != 0 && rb->n > start_n)
+			{
+				found = true;
+				break;
+			}
 		}
 		if (pages != NULL)
 		{
@@ -516,9 +550,119 @@ read_batches(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, con
 		np++;
 		blk = SL(pg)->next_blk;
 		UnlockReleaseBuffer(buf);
+		if (found)
+			break;
 	}
 	if (npages != NULL)
 		*npages = np;
+}
+
+typedef struct SlabTidBounds
+{
+	Relation	rel;
+	const SiftPartSpec *spec;
+	SiftRowBuf *scratch;
+	SiftChainStamp stamp;
+	uint64		tid_min;
+	uint64		tid_max;
+} SlabTidBounds;
+
+static void
+bounds_page(void *ctx, BlockNumber blk, const char *pg)
+{
+	SlabTidBounds *st = ctx;
+	const SiftL0SlabPageData *sl = SL(pg);
+
+	st->stamp.lsn += PageGetLSN((Page) pg);
+	st->stamp.pages++;
+	if (SiftPageGetOpaque((Page) pg)->type != SIFT_PT_L0_SLAB || sift_l0_page_is_dir(pg))
+		return;
+	st->stamp.count += sl->page_rows;
+	if (!FullTransactionIdIsValid(st->stamp.max_xid) || FullTransactionIdFollows(sl->max_xid, st->stamp.max_xid))
+		st->stamp.max_xid = sl->max_xid;
+}
+
+static void
+bounds_batch(void *ctx, const SiftL0BatchHeader *b)
+{
+	SlabTidBounds *st = ctx;
+
+	sift_l0_batch_tid_bounds(st->rel, b, st->spec, &st->scratch, &st->tid_min, &st->tid_max);
+}
+
+static void
+bounds_refs(void *ctx, const SiftL0HeapRef *refs, uint32 n)
+{
+	SlabTidBounds *st = ctx;
+
+	for (uint32 i = 0; i < n; i++)
+	{
+		uint64		tid = sift_f2_tid(&refs[i].ctid);
+
+		st->tid_min = Min(st->tid_min, tid);
+		st->tid_max = Max(st->tid_max, tid);
+	}
+}
+
+void
+sift_l0_slab_tid_bounds(Relation rel, uint64 part_id, BlockNumber head, const SiftPartSpec *spec, SiftChainStamp *stamp, uint64 *tid_min, uint64 *tid_max)
+{
+	Buffer		first = sift_blk_read(rel, head, BUFFER_LOCK_SHARE);
+	Page		page = BufferGetPage(first);
+	SlabTidBounds st = {.rel = rel,.spec = spec,.tid_min = UINT64_MAX,.tid_max = 0};
+
+	if (sift_l0_page_is_dir(page))
+	{
+		SiftHrefIo	h;
+		SiftL0ScanVisitor v = {.batch = bounds_batch,.refs = bounds_refs,.page = bounds_page,.ctx = &st};
+
+		UnlockReleaseBuffer(first);
+		sift_href_io_init(&h, rel, (uint32) part_id);
+		sift_l0_scan(&h.io, head, &v, true);
+	}
+	else if (sift_l0_href_is(page))
+	{
+		for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+		{
+			Buffer		buf = blk == head ? first : sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
+			const char *pg = (const char *) BufferGetPage(buf);
+			const SiftL0SlabPageData *sl = SL(pg);
+
+			sift_page_expect(rel, (Page) pg, blk, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
+			bounds_page(&st, blk, pg);
+			bounds_refs(&st, SIFT_L0_HREF_PTR(pg), sl->page_rows);
+			blk = sl->next_blk;
+			UnlockReleaseBuffer(buf);
+		}
+	}
+	else
+	{
+		check_slab(rel, first, (uint32) part_id);
+		for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+		{
+			Buffer		buf = blk == head ? first : lock_slab(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
+			Page		pg = BufferGetPage(buf);
+			uint32		used = SiftPageGetUsed(pg),
+						off = sizeof(SiftL0SlabPageData);
+
+			bounds_page(&st, blk, (const char *) pg);
+			for (int i = 0; i < SL(pg)->nbatches; i++)
+			{
+				const SiftL0BatchHeader *b = page_batch_at(rel, blk, i, SiftPageGetData(pg), used, off);
+
+				sift_l0_batch_tid_bounds(rel, b, spec, &st.scratch, &st.tid_min, &st.tid_max);
+				off += b->bytes;
+			}
+			blk = SL(pg)->next_blk;
+			UnlockReleaseBuffer(buf);
+		}
+	}
+	if (st.scratch != NULL)
+		sift_rowbuf_free(st.scratch);
+	if (stamp != NULL)
+		*stamp = st.stamp;
+	*tid_min = st.tid_min;
+	*tid_max = st.tid_max;
 }
 
 static void
@@ -601,6 +745,7 @@ sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sift
 {
 	SiftPartitionEntry entry;
 	BlockNumber head;
+	BlockNumber first_seen = InvalidBlockNumber;
 	BlockNumber flush_lock;
 	LOCKTAG		tag;
 	bool		nested;
@@ -616,11 +761,13 @@ sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sift
 		sift_manifest_lock_part(rel, &part_id, &key_lo, &entry);
 		head = entry.l0_slab_blk;
 		flush_lock = SIFT_SLAB_FLUSH_LOCK_BLKNO(part_id);
-		if (head != InvalidBlockNumber && ConditionalLockPage(rel, flush_lock, ExclusiveLock))
+		if (head != InvalidBlockNumber && (first_seen == InvalidBlockNumber || head == first_seen) &&
+			ConditionalLockPage(rel, flush_lock, ExclusiveLock))
 			break;
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-		if (head == InvalidBlockNumber || nested)
+		if (head == InvalidBlockNumber || (first_seen != InvalidBlockNumber && head != first_seen) || nested)
 			return false;
+		first_seen = head;
 		LockPage(rel, flush_lock, ExclusiveLock);
 		UnlockPage(rel, flush_lock, ExclusiveLock);
 		key_lo = start;

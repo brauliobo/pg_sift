@@ -558,7 +558,7 @@ note_flush(const SiftL0ShardDirData *d, SiftL0ShardShm *shm)
 	want = pages >= 2 * SIFT_L0_SLAB_MAX_PAGES ? SIFT_L0_FLUSH_NOW :
 		(rows >= 2 * sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) || pages >= SIFT_L0_SLAB_MAX_PAGES) ? SIFT_L0_FLUSH_ASYNC : SIFT_L0_FLUSH_NONE;
 	cur = pg_atomic_read_u32(&shm->flush_wanted);
-	while (want > cur && !pg_atomic_compare_exchange_u32(&shm->flush_wanted, &cur, want))
+	while (cur < SIFT_L0_FLUSH_RUNNING && want > cur && !pg_atomic_compare_exchange_u32(&shm->flush_wanted, &cur, want))
 		;
 }
 
@@ -703,6 +703,11 @@ scan_slab_chain(const SiftL0PageIO *io, BlockNumber tail, const SiftL0ScanVisito
 
 			if (v->batch)
 				v->batch(v->ctx, rec);
+			if (v->stop && v->stop(v->ctx))
+			{
+				scan_unlock(io, v, blk);
+				return;
+			}
 			off += rec->bytes;
 		}
 		scan_unlock(io, v, blk);
@@ -751,9 +756,11 @@ sift_l0_scan(const SiftL0PageIO *io, BlockNumber anchor, const SiftL0ScanVisitor
 	for (uint32 s = 0; s < d.nshards; s++)
 	{
 		scan_slab_chain(io, d.slab_tail[s], v);
+		if (v->stop && v->stop(v->ctx))
+			return;
 		scan_pd_chain(io, d.pd_tail[s], v);
 	}
-	if (follow_draining && d.draining_slab_blk != NO_BLOCK)
+	if (follow_draining && d.draining_slab_blk != NO_BLOCK && !(v->stop && v->stop(v->ctx)))
 		sift_l0_scan(io, d.draining_slab_blk, v, true);
 }
 
