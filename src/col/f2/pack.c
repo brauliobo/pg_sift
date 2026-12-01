@@ -10,6 +10,7 @@
 #include "storage/lmgr.h"
 
 #include "col/f2/compact/compact.h"
+#include "col/f2/meta.h"
 #include "col/f2/part/format.h"
 #include "core/cmp.h"
 #include "core/f2/fsm/fsm.h"
@@ -111,6 +112,7 @@ survey(Relation rel, int *n)
 				cands[keep++] = cands[k];
 	}
 	MemoryContextDelete(tmp);
+	pfree(mr.entries);
 	*n = keep;
 	return cands;
 }
@@ -258,9 +260,10 @@ group_slots(const PackCand *c, int n, PackGroup *groups)
 
 /* The slots of a batch leave their pages in one commit of the manifest for all their partitions (those whose compaction is not running): the parts swapped */
 static int
-swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLivePackedSet *live)
+swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLivePackedSet *live, bool *live_valid, MemoryContext live_cx)
 {
 	PackGroup	groups[SIFT_PACKED_MAX_SLOTS];
+	SiftPartitionEntry entries[SIFT_PACKED_MAX_SLOTS];
 	SiftManifestEdit edits[SIFT_PACKED_MAX_SLOTS];
 	SiftPartDesc upd[SIFT_PACKED_MAX_SLOTS],
 				expect[SIFT_PACKED_MAX_SLOTS];
@@ -277,7 +280,6 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLiveP
 			LockPage(rel, SIFT_PART_LOCK_BLKNO(groups[g].part_id), ExclusiveLock);
 	for (int g = 0; g < ng; g++)
 	{
-		SiftManifestRead mr;
 		SiftPartDesc *parts;
 		int			np,
 					k,
@@ -285,18 +287,35 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLiveP
 
 		if (!groups[g].locked)
 			continue;
-		mr = sift_manifest_read_range(rel, c[groups[g].slots[0]].key_lo, NULL);
-		if (mr.n == 0 || mr.entries[0].part_id != groups[g].part_id)
+		if (!sift_manifest_find_entry(rel, groups[g].part_id, c[groups[g].slots[0]].key_lo, &entries[g]))
 			continue;
-		parts = sift_manifest_read_parts(rel, &mr.entries[0], &np);
+		parts = sift_manifest_read_parts(rel, &entries[g], &np);
 		k = swap_prepare(rel, c, groups[g].slots, groups[g].n, parts, np, blk, live, upd + nupd, expect + nupd, rel_ext, &nrel);
+		pfree(parts);
 		if (k > 0)
-			edits[nedits++] = (SiftManifestEdit) {.part_id = groups[g].part_id,.key_lo = mr.entries[0].key_lo,.update_parts = upd + nupd,.expect_parts = expect + nupd,.nupdate = k,
+			edits[nedits++] = (SiftManifestEdit) {.part_id = groups[g].part_id,.key_lo = entries[g].key_lo,.update_parts = upd + nupd,.expect_parts = expect + nupd,.nupdate = k,
 			.release = rel_ext + r0,.nrelease = nrel - r0};
 		nupd += k;
 	}
 	if (nedits > 0)
-		sift_manifest_commit_many(rel, edits, nedits);
+	{
+		uint64		committed_ver = sift_manifest_commit_many(rel, edits, nedits);
+
+		if (*live_valid)
+		{
+			if (committed_ver == live->version + 1)
+			{
+				MemoryContext prev = MemoryContextSwitchTo(live_cx);
+
+				for (int i = 0; i < nupd; i++)
+					sift_live_packed_set_add(live, blk, upd[i].part_gen);
+				MemoryContextSwitchTo(prev);
+				live->version = committed_ver;
+			}
+			else
+				*live_valid = false;
+		}
+	}
 	for (int g = ng - 1; g >= 0; g--)
 		if (groups[g].locked)
 			unlock_swap(rel, groups[g].part_id);
@@ -304,13 +323,12 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLiveP
 }
 
 static int
-pack_bin(Relation rel, const PackCand *c, int n)
+pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live, bool *live_valid, MemoryContext live_cx)
 {
 	SiftPackItem items[SIFT_PACKED_MAX_SLOTS] = {0};
 	BlockNumber blk;
 	int			swapped;
 	bool		from_packed = false;
-	SiftLivePackedSet live = {0};
 
 	for (int i = 0; i < n; i++)
 	{
@@ -318,20 +336,29 @@ pack_bin(Relation rel, const PackCand *c, int n)
 		char	   *image = sift_part_inline_image(rel, &c[i].d, (uint32) c[i].part_id, &len);
 
 		from_packed |= c[i].from != InvalidBlockNumber;
-		items[i] = (SiftPackItem) {.part_gen = c[i].d.part_gen,.part_id = (uint32) c[i].part_id,.image = image,.len = (uint16) len};
+		items[i] = (SiftPackItem) {.part_gen = c[i].d.part_gen,.part_id = ((const SiftPartHeaderData *) image)->part_id,.image = image,.len = (uint16) len};
 	}
 	blk = sift_pack_write(rel, items, n);
 	if (from_packed)
 	{
+		uint64		cur_ver;
+
 		LockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
-		sift_live_packed_set_build(rel, &live);
+		cur_ver = sift_col_meta_read(rel).manifest_version;
+		if (!*live_valid || live->version != cur_ver)
+		{
+			MemoryContext prev = MemoryContextSwitchTo(live_cx);
+
+			if (*live_valid)
+				sift_live_packed_set_free(live);
+			sift_live_packed_set_build(rel, live);
+			MemoryContextSwitchTo(prev);
+			*live_valid = true;
+		}
 	}
-	swapped = swap_to_slots(rel, c, n, blk, &live);
+	swapped = swap_to_slots(rel, c, n, blk, live, live_valid, live_cx);
 	if (from_packed)
-	{
-		sift_live_packed_set_free(&live);
 		UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
-	}
 	if (swapped == 0)
 		sift_fsm_release(rel, &(SiftExtent) {blk, 1}, 1, InvalidFullTransactionId);
 	return swapped;
@@ -341,7 +368,10 @@ static int
 pack_batch(Relation rel, PackCand *cands, const PackBin *bins, int nbins)
 {
 	int			packed = 0;
-	MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift pack batch");
+	MemoryContext live_cx = CurrentMemoryContext;
+	MemoryContext tmp = sift_mem_allocset_create(live_cx, "sift pack batch");
+	SiftLivePackedSet live = {0};
+	bool		live_valid = false;
 
 	for (int b = 0, at = 0; b < nbins; at += bins[b++].n)
 		if (bins[b].n >= SIFT_PACKED_MIN_BATCH && source_pages(cands + at, bins[b].n) >= 2)
@@ -349,10 +379,12 @@ pack_batch(Relation rel, PackCand *cands, const PackBin *bins, int nbins)
 			MemoryContext old;
 
 			old = MemoryContextSwitchTo(tmp);
-			packed += pack_bin(rel, cands + at, bins[b].n);
+			packed += pack_bin(rel, cands + at, bins[b].n, &live, &live_valid, live_cx);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(tmp);
 		}
+	if (live_valid)
+		sift_live_packed_set_free(&live);
 	MemoryContextDelete(tmp);
 	return packed;
 }
@@ -371,6 +403,8 @@ sift_compact_pack_tails(Relation rel)
 	bins = palloc(Max(n, 1) * sizeof(PackBin));
 	nbins = assign_bins(cands, n, bins);
 	packed = pack_batch(rel, cands, bins, nbins);
+	pfree(bins);
+	pfree(cands);
 	sift_horizon_vacuum_read_end(rel);
 	return packed;
 }

@@ -34,7 +34,7 @@ installcheck-col/f2/index_stats installcheck-col/f2/inspect_sql installcheck-col
 installcheck-col/f2/key_order installcheck-col/f2/lazy_granule_buffer_amp installcheck-col/f2/limits installcheck-col/f2/limits_ios
 installcheck-col/f2/marks_prewhere installcheck-col/f2/merge_force installcheck-col/f2/meta_marks_suite
 installcheck-col/f2/mutation installcheck-col/f2/mvcc_churn installcheck-col/f2/on63c_parity
-installcheck-col/f2/opclasses_choices installcheck-col/f2/pack_one_commit installcheck-col/f2/parallel_conc
+installcheck-col/f2/opclasses_choices installcheck-col/f2/pack_many_partitions installcheck-col/f2/pack_one_commit installcheck-col/f2/parallel_conc
 installcheck-col/f2/partitioned_agg installcheck-col/f2/partitioned_only installcheck-col/f2/pend_wal installcheck-col/f2/point_v2
 installcheck-col/f2/preagg_table_par installcheck-col/f2/proj_rebuild installcheck-col/f2/projections
 installcheck-col/f2/prune installcheck-col/f2/pull_prune installcheck-col/f2/quarantine
@@ -42,7 +42,7 @@ installcheck-col/f2/reloptions_deprecated installcheck-col/f2/scope_anykey insta
 installcheck-col/f2/scope_member_anykey installcheck-col/f2/size installcheck-col/f2/status_heapref_slab
 installcheck-col/f2/stor_mem installcheck-col/f2/storage_codec_suite installcheck-col/f2/tiering
 installcheck-col/f2/tiering_ttl installcheck-col/f2/topn_tied_first_key installcheck-col/f2/track_unchanged_cap
-installcheck-col/f2/ux_progress installcheck-col/f2/vacuum_horizon installcheck-col/f2/wide_table
+installcheck-col/f2/ux_progress installcheck-col/f2/unique_parts_cache_thrash installcheck-col/f2/unique_slab_turnover installcheck-col/f2/vacuum_horizon installcheck-col/f2/wide_table
 installcheck-col/f2/zero_unsupported installcheck-col/f2/zero_unsupported_nan installcheck-compat/format_f1_f2
 installcheck-compat/f1/scan_cache installcheck-compat/f1/scan_dict_memory installcheck-compat/f1/table_rewrite
 installcheck-compat/f1/tomb_work_mem installcheck-compat/f1/track_reindex installcheck-compat/f1/vacuum_cap
@@ -50,7 +50,7 @@ installcheck-table/f2/blob_inline installcheck-table/f2/bulk_batch_release insta
 installcheck-table/f2/col_delta_dir installcheck-table/f2/col_delta_hot installcheck-table/f2/col_delta_layers
 installcheck-table/f2/col_delta_summ installcheck-table/f2/col_delta_trigger installcheck-table/f2/col_delta_widen
 installcheck-table/f2/copy_schema_evol installcheck-table/f2/delete_chunks installcheck-table/f2/dml_cache_budget
-installcheck-table/f2/drop_in_txn installcheck-table/f2/drop_parts_before installcheck-table/f2/fast_fetch
+installcheck-table/f2/drop_in_txn installcheck-table/f2/drop_parts_before installcheck-table/f2/drop_parts_manifest_scaling installcheck-table/f2/fast_fetch
 installcheck-table/f2/fetch installcheck-table/f2/join_parts installcheck-table/f2/jsonb_paths
 installcheck-table/f2/key_order_check installcheck-table/f2/lock_escalation installcheck-table/f2/narrow_delta
 installcheck-table/f2/native_strings installcheck-table/f2/native_strings_legacy installcheck-table/f2/onconflict_partial_unique_stage installcheck-table/f2/param_quals

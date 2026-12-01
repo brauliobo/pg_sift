@@ -726,16 +726,22 @@ live_grow(SiftLivePackedSet *set)
 		set->slots[i].header_blk = InvalidBlockNumber;
 	set->count = 0;
 	for (uint32 i = 0; i < n; i++)
-		if (old[i].header_blk != InvalidBlockNumber)
+		if (old[i].header_blk != InvalidBlockNumber && old[i].part_gen != 0)
 			live_add(set, old[i].header_blk, old[i].part_gen);
 	pfree(old);
 }
-
+void
+sift_live_packed_set_add(SiftLivePackedSet *set, BlockNumber blk, uint64 part_gen)
+{
+	if ((uint64) (set->count + 1) * 2 > (uint64) set->mask + 1)
+		live_grow(set);
+	live_add(set, blk, part_gen);
+}
 void
 sift_live_packed_set_build(Relation rel, SiftLivePackedSet *set)
 {
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-
+	set->version = mr.version;
 	set->mask = 63;
 	set->slots = palloc((set->mask + 1) * sizeof(SiftLivePackedKey));
 	for (uint32 i = 0; i <= set->mask; i++)
@@ -745,15 +751,9 @@ sift_live_packed_set_build(Relation rel, SiftLivePackedSet *set)
 	{
 		int			np;
 		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[k], &np);
-
 		for (int j = 0; j < np; j++)
-		{
-			if (!(parts[j].flags & SIFT_PART_FLAG_PACKED_SLOT))
-				continue;
-			if ((uint64) (set->count + 1) * 2 > (uint64) set->mask + 1)
-				live_grow(set);
-			live_add(set, parts[j].header_blk, parts[j].part_gen);
-		}
+			if ((parts[j].flags & SIFT_PART_FLAG_PACKED_SLOT) != 0)
+				sift_live_packed_set_add(set, parts[j].header_blk, parts[j].part_gen);
 		pfree(parts);
 	}
 	pfree(mr.entries);

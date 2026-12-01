@@ -24,6 +24,7 @@
 #include "utils/builtins.h"
 #include "utils/fmgrprotos.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/timestamp.h"
 
@@ -37,6 +38,7 @@
 #include "core/compat.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/inspect.h"
+#include "core/memtrack.h"
 #include "core/meta_peek.h"
 #include "core/wal_conflict.h"
 #include "core/xid_cache.h"
@@ -73,13 +75,15 @@ static uint32 *
 exception_granules(Relation rel, const SiftPart *part, int *n)
 {
 	uint64		len;
-	const SiftVariantExcSummary *ex = sift_part_read_section(rel, part, SEC_VARIANT_EXC, &len);
+	SiftVariantExcSummary *ex = sift_part_read_section(rel, part, SEC_VARIANT_EXC, &len);
 	int			ne = ex == NULL ? 0 : (int) (len / sizeof(SiftVariantExcSummary)),
 				k = 0;
 	uint32	   *g = palloc(sizeof(uint32) * Max(ne, 1));
 
 	for (int i = 0; i < ne; i++)
 		g[i] = ex[i].granule;
+	if (ex != NULL)
+		pfree(ex);
 	qsort(g, ne, sizeof(uint32), cmp_u32);
 	for (int i = 0; i < ne; i++)
 		if (k == 0 || g[k - 1] != g[i])
@@ -144,6 +148,7 @@ count_expired(Drop *d, const SiftPartitionEntry *e)
 
 	for (int i = 0; i < np; i++)
 		n += sift_ttl_classify(&parts[i], d->slot, d->cutoff) == SIFT_TTL_EXPIRED;
+	pfree(parts);
 	return n;
 }
 
@@ -210,7 +215,6 @@ commit_partition(Drop *d, const SiftPartitionEntry *e)
 	SiftDropResult tally = {0};
 	SiftTtlPlan *plan;
 	SiftPartDesc *upd;
-	SiftExtent *rel_ext;
 	SiftPartGenIndex by_gen;
 
 	for (int i = 0; i < np; i++)
@@ -224,6 +228,8 @@ commit_partition(Drop *d, const SiftPartitionEntry *e)
 	sift_part_gen_idx_free(&by_gen);
 	if (plan->ndrop + plan->nmark + plan->nunmark > 0)
 	{
+		SiftExtent *rel_ext = NULL;
+
 		nrel = sift_tier_release_extents(d->rel, e->part_id, parts, np, plan->drop_gens, plan->ndrop, true, &rel_ext);
 		nrel = sift_drop_wide_extents(d->rel, d->store, (uint32) e->part_id, parts, np, plan->drop_gens, plan->ndrop, &rel_ext, nrel);
 		if (plan->ndrop > 0)
@@ -233,6 +239,8 @@ commit_partition(Drop *d, const SiftPartitionEntry *e)
 		}
 		sift_manifest_commit(d->rel, &(SiftManifestEdit) {.part_id = e->part_id,.key_lo = e->key_lo,.drop_gens = plan->drop_gens,.ndrop = plan->ndrop,
 		.update_parts = upd,.nupdate = plan->nmark + plan->nunmark,.release = rel_ext,.nrelease = nrel});
+		if (rel_ext != NULL)
+			pfree(rel_ext);
 	}
 	d->res.parts_dropped += tally.parts_dropped;
 	d->res.rows_dropped += tally.rows_dropped;
@@ -247,7 +255,7 @@ commit_partition(Drop *d, const SiftPartitionEntry *e)
 static void
 drop_partition(Drop *d, const SiftPartitionEntry *listed)
 {
-	SiftManifestRead mr;
+	SiftPartitionEntry entry;
 
 	if (sift_drop_partition_skippable(listed, d->slot, d->cutoff))
 		return;
@@ -257,9 +265,8 @@ drop_partition(Drop *d, const SiftPartitionEntry *listed)
 		return;
 	}
 	sift_tier_lock_part(d->rel, listed->part_id);
-	mr = sift_manifest_read_range(d->rel, listed->key_lo, NULL);
-	if (mr.n > 0 && mr.entries[0].part_id == listed->part_id)
-		commit_partition(d, &mr.entries[0]);
+	if (sift_manifest_find_entry(d->rel, listed->part_id, listed->key_lo, &entry))
+		commit_partition(d, &entry);
 	sift_tier_unlock_part(d->rel, listed->part_id);
 	sift_tier_unlock_compaction(d->rel, listed->part_id);
 }
@@ -270,15 +277,24 @@ sift_f2_drop_parts_before(Relation rel, SiftF2Store *store, int slot, int64 cuto
 	Drop		d = {.rel = rel,.store = store,.slot = slot,.cutoff = cutoff,.horizon = horizon};
 	SiftManifestRead all;
 	SiftColMetaPageData meta;
+	MemoryContext part_cx,
+				old_cx;
 
 	if (sift_stage_has_pending(rel))
 		sift_stage_flush(rel);
 	all = sift_manifest_read_range(rel, NULL, NULL);
+	part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift drop partition");
+	old_cx = CurrentMemoryContext;
 	for (int i = 0; i < all.n; i++)
 	{
+		MemoryContextSwitchTo(part_cx);
 		drop_partition(&d, &all.entries[i]);
+		MemoryContextSwitchTo(old_cx);
+		MemoryContextReset(part_cx);
 		sift_vacuum_delay_point();
 	}
+	MemoryContextDelete(part_cx);
+	pfree(all.entries);
 	if (d.res.parts_dropped == 0)
 		return d.res;
 	if (store->nscopes > 0)

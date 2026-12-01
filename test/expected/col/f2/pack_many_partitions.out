@@ -1,0 +1,204 @@
+-- Packing underfilled packed tails across P=128 partitions stays O(P) without O(P^2) manifest scans.
+CREATE EXTENSION pg_sift_test CASCADE;
+NOTICE:  installing required extension "pg_sift"
+SET sift.test_create_format1 = off;
+SET sift.async_maintenance = off;
+SET client_min_messages = warning;
+\set VERBOSITY terse
+CREATE TABLE items (id bigint, label text, value_num bigint, set_id bigint);
+CREATE INDEX items_idx ON items USING sift_col (id, label, value_num, set_id) WITH (key_order = 'id');
+SELECT sift._test_f2_split_many('items_idx', 1, NULL, 127, 1000) = 127 AS split_128;
+ split_128 
+-----------
+ t
+(1 row)
+
+\o /dev/null
+SELECT sift._test_f2_add_part('items_idx', part_id, key_lo, 40, coalesce(key_lo, 0) + 10, part_id * 1000, 0, 1)
+FROM sift._test_f2_partitions('items_idx');
+SELECT sift._test_f2_add_part('items_idx', part_id, key_lo, 40, coalesce(key_lo, 0) + 100, part_id * 1000 + 200, 0, 1)
+FROM sift._test_f2_partitions('items_idx');
+SELECT sift._test_f2_add_part('items_idx', part_id, key_lo, 40, coalesce(key_lo, 0) + 200, part_id * 1000 + 400, 0, 1)
+FROM sift._test_f2_partitions('items_idx');
+\o
+SELECT sift._test_f2_pack_tails('items_idx') = 384 AS initially_packed;
+ initially_packed 
+------------------
+ t
+(1 row)
+
+\o /dev/null
+SELECT format('SELECT done FROM sift._test_f2_compact(''items_idx'', %s, %s, ARRAY[%s, %s]::int8[])', p.part_id, coalesce(p.key_lo::text, 'NULL'), g1, g2)
+FROM sift._test_f2_partitions('items_idx') p,
+LATERAL (SELECT (array_agg(part_gen ORDER BY part_gen))[1] AS g1, (array_agg(part_gen ORDER BY part_gen))[2] AS g2
+		 FROM sift._test_f2_parts('items_idx', p.part_id, p.key_lo)) x \gexec
+SELECT done FROM sift._test_f2_compact('items_idx', 1, NULL, ARRAY[1, 257]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 2, 1000, ARRAY[3, 259]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 3, 2000, ARRAY[5, 261]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 4, 3000, ARRAY[7, 263]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 5, 4000, ARRAY[9, 265]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 6, 5000, ARRAY[11, 267]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 7, 6000, ARRAY[13, 269]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 8, 7000, ARRAY[15, 271]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 9, 8000, ARRAY[17, 273]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 10, 9000, ARRAY[19, 275]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 11, 10000, ARRAY[21, 277]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 12, 11000, ARRAY[23, 279]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 13, 12000, ARRAY[25, 281]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 14, 13000, ARRAY[27, 283]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 15, 14000, ARRAY[29, 285]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 16, 15000, ARRAY[31, 287]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 17, 16000, ARRAY[33, 289]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 18, 17000, ARRAY[35, 291]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 19, 18000, ARRAY[37, 293]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 20, 19000, ARRAY[39, 295]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 21, 20000, ARRAY[41, 297]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 22, 21000, ARRAY[43, 299]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 23, 22000, ARRAY[45, 301]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 24, 23000, ARRAY[47, 303]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 25, 24000, ARRAY[49, 305]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 26, 25000, ARRAY[51, 307]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 27, 26000, ARRAY[53, 309]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 28, 27000, ARRAY[55, 311]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 29, 28000, ARRAY[57, 313]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 30, 29000, ARRAY[59, 315]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 31, 30000, ARRAY[61, 317]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 32, 31000, ARRAY[63, 319]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 33, 32000, ARRAY[65, 321]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 34, 33000, ARRAY[67, 323]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 35, 34000, ARRAY[69, 325]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 36, 35000, ARRAY[71, 327]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 37, 36000, ARRAY[73, 329]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 38, 37000, ARRAY[75, 331]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 39, 38000, ARRAY[77, 333]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 40, 39000, ARRAY[79, 335]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 41, 40000, ARRAY[81, 337]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 42, 41000, ARRAY[83, 339]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 43, 42000, ARRAY[85, 341]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 44, 43000, ARRAY[87, 343]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 45, 44000, ARRAY[89, 345]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 46, 45000, ARRAY[91, 347]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 47, 46000, ARRAY[93, 349]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 48, 47000, ARRAY[95, 351]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 49, 48000, ARRAY[97, 353]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 50, 49000, ARRAY[99, 355]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 51, 50000, ARRAY[101, 357]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 52, 51000, ARRAY[103, 359]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 53, 52000, ARRAY[105, 361]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 54, 53000, ARRAY[107, 363]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 55, 54000, ARRAY[109, 365]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 56, 55000, ARRAY[111, 367]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 57, 56000, ARRAY[113, 369]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 58, 57000, ARRAY[115, 371]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 59, 58000, ARRAY[117, 373]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 60, 59000, ARRAY[119, 375]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 61, 60000, ARRAY[121, 377]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 62, 61000, ARRAY[123, 379]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 63, 62000, ARRAY[125, 381]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 64, 63000, ARRAY[127, 383]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 65, 64000, ARRAY[129, 385]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 66, 65000, ARRAY[131, 387]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 67, 66000, ARRAY[133, 389]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 68, 67000, ARRAY[135, 391]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 69, 68000, ARRAY[137, 393]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 70, 69000, ARRAY[139, 395]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 71, 70000, ARRAY[141, 397]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 72, 71000, ARRAY[143, 399]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 73, 72000, ARRAY[145, 401]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 74, 73000, ARRAY[147, 403]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 75, 74000, ARRAY[149, 405]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 76, 75000, ARRAY[151, 407]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 77, 76000, ARRAY[153, 409]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 78, 77000, ARRAY[155, 411]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 79, 78000, ARRAY[157, 413]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 80, 79000, ARRAY[159, 415]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 81, 80000, ARRAY[161, 417]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 82, 81000, ARRAY[163, 419]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 83, 82000, ARRAY[165, 421]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 84, 83000, ARRAY[167, 423]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 85, 84000, ARRAY[169, 425]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 86, 85000, ARRAY[171, 427]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 87, 86000, ARRAY[173, 429]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 88, 87000, ARRAY[175, 431]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 89, 88000, ARRAY[177, 433]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 90, 89000, ARRAY[179, 435]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 91, 90000, ARRAY[181, 437]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 92, 91000, ARRAY[183, 439]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 93, 92000, ARRAY[185, 441]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 94, 93000, ARRAY[187, 443]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 95, 94000, ARRAY[189, 445]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 96, 95000, ARRAY[191, 447]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 97, 96000, ARRAY[193, 449]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 98, 97000, ARRAY[195, 451]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 99, 98000, ARRAY[197, 453]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 100, 99000, ARRAY[199, 455]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 101, 100000, ARRAY[201, 457]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 102, 101000, ARRAY[203, 459]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 103, 102000, ARRAY[205, 461]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 104, 103000, ARRAY[207, 463]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 105, 104000, ARRAY[209, 465]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 106, 105000, ARRAY[211, 467]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 107, 106000, ARRAY[213, 469]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 108, 107000, ARRAY[215, 471]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 109, 108000, ARRAY[217, 473]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 110, 109000, ARRAY[219, 475]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 111, 110000, ARRAY[221, 477]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 112, 111000, ARRAY[223, 479]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 113, 112000, ARRAY[225, 481]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 114, 113000, ARRAY[227, 483]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 115, 114000, ARRAY[229, 485]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 116, 115000, ARRAY[231, 487]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 117, 116000, ARRAY[233, 489]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 118, 117000, ARRAY[235, 491]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 119, 118000, ARRAY[237, 493]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 120, 119000, ARRAY[239, 495]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 121, 120000, ARRAY[241, 497]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 122, 121000, ARRAY[243, 499]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 123, 122000, ARRAY[245, 501]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 124, 123000, ARRAY[247, 503]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 125, 124000, ARRAY[249, 505]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 126, 125000, ARRAY[251, 507]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 127, 126000, ARRAY[253, 509]::int8[])
+SELECT done FROM sift._test_f2_compact('items_idx', 128, 127000, ARRAY[255, 511]::int8[])
+\o
+SELECT pg_stat_force_next_flush();
+ pg_stat_force_next_flush 
+--------------------------
+ 
+(1 row)
+
+SELECT coalesce(idx_blks_hit + idx_blks_read, 0) AS idx_before
+FROM pg_statio_user_indexes WHERE indexrelname = 'items_idx' \gset
+SELECT sift._test_f2_pack_tails('items_idx') > 0 AS repacked;
+ repacked 
+----------
+ t
+(1 row)
+
+SELECT pg_stat_force_next_flush();
+ pg_stat_force_next_flush 
+--------------------------
+ 
+(1 row)
+
+SELECT (idx_blks_hit + idx_blks_read) - :idx_before < 40 * 128 AS index_hits_linear
+FROM pg_statio_user_indexes WHERE indexrelname = 'items_idx';
+ index_hits_linear 
+-------------------
+ t
+(1 row)
+
+SELECT sift.col_maintain('items_idx') IS NOT NULL AS maintained;
+ maintained 
+------------
+ t
+(1 row)
+
+SELECT 'verified' AS status FROM (SELECT sift.col_verify('items_idx')) v;
+  status  
+----------
+ verified
+(1 row)
+
+DROP TABLE items;
+DROP EXTENSION pg_sift_test, pg_sift;

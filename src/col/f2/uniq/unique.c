@@ -346,7 +346,7 @@ typedef struct PublishedProbe
 } PublishedProbe;
 
 static PublishedProbe
-warm_published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const Datum *values, const bool *isnull, MemoryContext cx)
+warm_published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const Datum *values, const bool *isnull, bool allow_cover, MemoryContext cx)
 {
 	SlabKey		sk = {.k = k,.row = row};
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(row->index, cx);
@@ -361,7 +361,7 @@ warm_published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqK
 		probe.range = sift_f2_scan_lead_range(row->index, keys, k->n);
 		MemoryContextSwitchTo(old);
 	}
-	probe.parts = sift_uniq_parts_prune(row->index, heap, plan, rk->fp64, slab_key_fp, &sk, cx);
+	probe.parts = sift_uniq_parts_prune(row->index, heap, plan, rk->fp64, slab_key_fp, &sk, allow_cover, cx);
 	return probe;
 }
 
@@ -436,7 +436,7 @@ find_conflict(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk
 		const SiftPlanSnapshot *plan;
 
 		if (meta.manifest_version != warm->version || meta.scope_dir_gen != warm->scope_gen)
-			*warm = warm_published_plan(k, row, heap, rk, values, isnull, cx);
+			*warm = warm_published_plan(k, row, heap, rk, values, isnull, false, cx);
 		plan = published_plan(k, row, heap, rk, warm, cx);
 		if (!plan_reads_nothing(plan))
 			scan_published(k, row, heap, plan, values, isnull, self, c);
@@ -472,7 +472,7 @@ sift_f2_unique_lookup(IndexScanDesc scan, MemoryContext cx, SiftUniqLookup *out)
 	probe_staged(index, &rk, &out->hits);
 	row = (Row) {.index = index,.info = BuildIndexInfo(index)};
 	row.estate = row.info->ii_Expressions != NIL ? CreateExecutorState() : NULL;
-	PublishedProbe warm = warm_published_plan(&k, &row, scan->heapRelation, &rk, values, isnull, cx);
+	PublishedProbe warm = warm_published_plan(&k, &row, scan->heapRelation, &rk, values, isnull, true, cx);
 
 	out->plan = published_plan(&k, &row, scan->heapRelation, &rk, &warm, cx);
 	if (row.estate != NULL)
@@ -531,7 +531,7 @@ sift_f2_unique_insert(Relation index, Relation heap, Datum *values, bool *isnull
 	{
 		Conflict	c;
 		bool		deferred;
-		PublishedProbe warm = warm_published_plan(k, &u->row, heap, &rk, values, isnull, cx);
+		PublishedProbe warm = warm_published_plan(k, &u->row, heap, &rk, values, isnull, true, cx);
 
 		LockPage(index, lock, ExclusiveLock);
 		find_conflict(k, &u->row, heap, &rk, values, isnull, heap_tid, &c, &warm, cx);
