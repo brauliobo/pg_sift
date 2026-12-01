@@ -35,60 +35,107 @@ leafcur_cmp(const void *a, const void *b)
 	return x->leaf < y->leaf ? -1 : x->leaf > y->leaf;
 }
 
-static int
-gid_ub_cmp(const void *a, const void *b)
-{
-	uint32		x = ((const GidUB *) a)->gid,
-				y = ((const GidUB *) b)->gid;
-
-	return x < y ? -1 : x > y;
-}
-
 /* The bounds of one leaf in segment s: the max over its terms per SB */
 static void
 leaf_bounds(SiftPlan *p, RankSeg *rs, int leaf, MemoryContext cx)
 {
 	const EvalLeaf *l = &p->leaves[leaf];
 	LeafUB	   *out = &rs->lub[leaf];
-	int			nt = l->nterms[rs->s],
-				total = 0;
-	GidUB	   *all;
+	int			nt = l->nterms[rs->s];
+	GidEnt	   *heap;
+	int		   *hit,
+			   *cnt,
+			   *pos;
+	const SiftGroupBounds **gb;
+	float4	   *w;
+	int			nh = 0;
+	Size		cap = 64,
+				nout = 0;
+	GidUB	   *list;
 
-	for (int i = 0; i < nt; i++)
+	if (nt == 0)
 	{
-		int			n;
-
-		sift_post_bounds(rs->cs.leafpc[leaf][i], &n);
-		total += n;
+		out->n = 0;
+		out->list = NULL;
+		return;
 	}
-	/* MEM[MEM-BM25-11]: bounds/rank_search scratch (2.1x leaf_bounds + 2x tie append + undercounted spill) */
-	/* check-memory: allow total counts the superblocks of the leaf's terms in one segment: at most nterms * nsb entries */
-	all = MemoryContextAlloc(cx, Max(total, 1) * sizeof(GidUB));
-	total = 0;
-	for (int i = 0; i < nt; i++)
+	if (nt == 1)
 	{
 		int			n;
-		const SiftGroupBounds *gb = sift_post_bounds(rs->cs.leafpc[leaf][i], &n);
-		float4		w = sift_leaf_ub_weight(p, l, rs->s, l->terms[rs->s][i].w);
+		const SiftGroupBounds *g = sift_post_bounds(rs->cs.leafpc[leaf][0], &n);
+		float4		wt = sift_leaf_ub_weight(p, l, rs->s, l->terms[rs->s][0].w);
 
-		for (int j = 0; j < n; j++, total++)
+		/* check-memory: allow at most one GidUB per superblock of the leaf in one segment */
+		list = MemoryContextAllocHuge(cx, Max((Size) n, 1) * sizeof(GidUB));
+		for (int j = 0; j < n; j++)
 		{
-			all[total].gid = gb[j].gid;
-			memset(all[total].ub, 0, sizeof(all[total].ub));
-			sift_kern->ub_accum(all[total].ub, gb[j].blk_bound, w, SIFT_BLKS_PER_SB);
+			list[j].gid = g[j].gid;
+			memset(list[j].ub, 0, sizeof(list[j].ub));
+			sift_kern->ub_accum(list[j].ub, g[j].blk_bound, wt, SIFT_BLKS_PER_SB);
+		}
+		out->n = n;
+		out->list = list;
+		return;
+	}
+	heap = palloc(nt * sizeof(GidEnt));
+	hit = palloc(nt * sizeof(int));
+	gb = palloc(nt * sizeof(SiftGroupBounds *));
+	cnt = palloc(nt * sizeof(int));
+	pos = palloc0(nt * sizeof(int));
+	w = palloc(nt * sizeof(float4));
+	for (int i = 0; i < nt; i++)
+	{
+		gb[i] = sift_post_bounds(rs->cs.leafpc[leaf][i], &cnt[i]);
+		w[i] = sift_leaf_ub_weight(p, l, rs->s, l->terms[rs->s][i].w);
+		if (cnt[i] > 0)
+		{
+			heap[nh++] = (GidEnt) {gb[i][0].gid, i};
+			cap = Max(cap, (Size) cnt[i]);
 		}
 	}
-	if (nt > 1)
-		qsort(all, total, sizeof(GidUB), gid_ub_cmp);
-	for (int i = 0; i < total; i++)
+	/* check-memory: allow at most one GidUB per distinct superblock of the leaf in one segment */
+	list = MemoryContextAllocHuge(cx, cap * sizeof(GidUB));
+	gidheap_build(heap, nh);
+	while (nh > 0)
 	{
-		if (out->n > 0 && all[out->n - 1].gid == all[i].gid)
+		uint32		gid = heap[0].gid;
+		int			nhit = 0;
+		GidUB		u = {.gid = gid};
+
+		for (; nh > 0 && heap[0].gid == gid; nhit++)
+		{
+			int			i = hit[nhit] = heap[0].idx;
+			float4		v[SIFT_BLKS_PER_SB] = {0};
+
+			sift_kern->ub_accum(v, gb[i][pos[i]].blk_bound, w[i], SIFT_BLKS_PER_SB);
 			for (int k = 0; k < SIFT_BLKS_PER_SB; k++)
-				all[out->n - 1].ub[k] = Max(all[out->n - 1].ub[k], all[i].ub[k]);
-		else
-			all[out->n++] = all[i];
+				u.ub[k] = Max(u.ub[k], v[k]);
+			gidheap_top_to(heap, &nh, UINT32_MAX);
+		}
+		if (nout == cap)
+		{
+			cap *= 2;
+			/* check-memory: allow at most one GidUB per distinct superblock of the leaf in one segment */
+			list = repalloc_huge(list, cap * sizeof(GidUB));
+		}
+		list[nout++] = u;
+		for (int k = 0; k < nhit; k++)
+		{
+			int			i = hit[k];
+
+			if (++pos[i] < cnt[i])
+				gidheap_push(heap, &nh, (GidEnt) {gb[i][pos[i]].gid, i});
+		}
 	}
-	out->list = all;
+	pfree(heap);
+	pfree(hit);
+	pfree(gb);
+	pfree(cnt);
+	pfree(pos);
+	pfree(w);
+	SIFT_INVARIANT(nout <= PG_INT32_MAX, "sift: leaf bounds count %zu exceeds int32", nout);
+	out->n = (int) nout;
+	out->list = list;
 }
 
 /* Does the bounded tree have a possible match in the SB whose leaf bounds are ubp (NULL: no posting of the leaf there)? Leaves that do not score have none: they may match anywhere */
@@ -149,7 +196,7 @@ unit_make(const SiftRanker *r, int s, uint32 gid, const float4 *const *ubp, Unit
 }
 
 static void
-unit_add(SiftRanker *r, int s, uint32 gid, const float4 *const *ubp, Unit **units, int *nunits, int *cap)
+unit_add(SiftRanker *r, int s, uint32 gid, const float4 *const *ubp, Unit **units, int64 *nunits, int64 *cap)
 {
 	Unit		u;
 
@@ -158,7 +205,8 @@ unit_add(SiftRanker *r, int s, uint32 gid, const float4 *const *ubp, Unit **unit
 	if (*nunits == *cap)
 	{
 		*cap = Max(64, 2 * *cap);
-		SIFT_REGROW_IN(r->plan->mcxt, *units, *cap * sizeof(Unit));
+		/* check-memory: allow at most one Unit per active superblock across segments */
+		SIFT_REGROW_HUGE_IN(r->plan->mcxt, *units, (Size) *cap * sizeof(Unit));
 	}
 	(*units)[(*nunits)++] = u;
 }
@@ -218,7 +266,7 @@ bridge_first_sb(const SiftTidBridge *br, uint32 sb)
 
 /* Units of one segment, ascending gid: the superblocks of the bridge, the bounds of the leaves read from the terms' lists there */
 static void
-seg_units_bridge(SiftRanker *r, RankSeg *rs, Unit **units, int *nunits, int *cap)
+seg_units_bridge(SiftRanker *r, RankSeg *rs, Unit **units, int64 *nunits, int64 *cap)
 {
 	SiftPlan   *p = r->plan;
 	const SiftTidBridge *br = p->bridge;
@@ -238,7 +286,7 @@ seg_units_bridge(SiftRanker *r, RankSeg *rs, Unit **units, int *nunits, int *cap
 
 /* Units of one segment, ascending gid: the leaf lists merged (a heap of them by the gid they stand on) and the tree evaluated per SB */
 static void
-seg_units(SiftRanker *r, RankSeg *rs, Unit **units, int *nunits, int *cap)
+seg_units(SiftRanker *r, RankSeg *rs, Unit **units, int64 *nunits, int64 *cap)
 {
 	SiftPlan   *p = r->plan;
 	int			nl = Max(p->nleaves, 1),
@@ -542,7 +590,7 @@ rank_materialize_units(SiftRanker *r)
 {
 	SiftPlan   *p = r->plan;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift bounds");
-	int			cap = 0;
+	int64		cap = 0;
 
 	for (int s = 0; s < p->nsegs; s++)
 	{
@@ -643,7 +691,7 @@ sift_rank_parallel(SiftRanker *r, SiftPar *par)
 		rank_widen(r, -INFINITY);
 	if (!r->units_built)
 		rank_materialize_units(r);
-	for (int i = 0; i < r->nunit; i++)
+	for (int64 i = 0; i < r->nunit; i++)
 	{
 		uint32		ub;
 

@@ -407,6 +407,8 @@ sift_dict_iter(SiftDict *d, const char *lo, int lolen, MemoryContext mcxt)
 	{
 		SiftDictIdx e = read_idx(d, lo ? Max(find_block(d, lo, lolen), 0) : 0);
 
+		SIFT_INVARIANT(lolen >= 0 && lolen <= (int) sizeof(it->lo),
+					   "sift: dictionary iterator lower bound %d exceeds %d bytes", lolen, (int) sizeof(it->lo));
 		if (lo)
 			memcpy(it->lo, lo, lolen);
 		it->lolen = lolen;
@@ -446,6 +448,8 @@ sift_dict_iter_next_skipping(SiftDictIter *it, const char *hi, int hilen, SiftDi
 			{
 				if (nextlen == 0)
 					return false;
+				SIFT_INVARIANT(nextlen > 0 && nextlen <= (int) sizeof(it->lo),
+							   "sift: dictionary iterator skip bound %d exceeds %d bytes", nextlen, (int) sizeof(it->lo));
 				memcpy(it->lo, next, nextlen);
 				it->lolen = nextlen;
 				sought = true;
@@ -603,6 +607,8 @@ sift_matcher_create(const SiftQNode *leaf)
 			break;
 		case SQ_REGEX:
 			m->lolen = regex_prefix(leaf, &m->lo);
+			if (m->lolen > SIFT_MAX_TERM_BYTES)
+				m->lolen = pg_mbcliplen(m->lo, m->lolen, SIFT_MAX_TERM_BYTES);
 			break;
 		default:
 			SIFT_INVARIANT(false, "sift: query node kind %d has no term matcher", leaf->kind);

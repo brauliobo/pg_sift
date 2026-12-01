@@ -19,6 +19,7 @@ extern void sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4
 extern void sift_hitspill_sort(SiftHitSpill *s);
 /* The next hit, best first; false at the end */
 extern bool sift_hitspill_next(SiftHitSpill *s, SiftKey *key, float4 *score);
+extern bool sift_hitspill_next_pair(SiftHitSpill *s, SiftKey *key, SiftKey *root, float4 *score);
 extern void sift_hitspill_end(SiftHitSpill *s);
 
 #endif

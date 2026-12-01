@@ -67,24 +67,35 @@ sift_hitspill_sort(SiftHitSpill *s)
 }
 
 bool
-sift_hitspill_next(SiftHitSpill *s, SiftKey *key, float4 *score)
+sift_hitspill_next_pair(SiftHitSpill *s, SiftKey *key, SiftKey *root, float4 *score)
 {
 	Datum		val;
 	bool		isnull;
 	const char *p;
 	uint32		order;
-	uint64		k;
+	uint64		k,
+				r;
 
 	if (!tuplesort_getdatum(s->sort, true, false, &val, &isnull, NULL))
 		return false;
 	p = VARDATA_ANY(DatumGetPointer(val));
 	memcpy(&order, p, sizeof(order));
-	memcpy(&k, p + sizeof(order) + sizeof(k), sizeof(k));
+	memcpy(&k, p + sizeof(order), sizeof(k));
+	memcpy(&r, p + sizeof(order) + sizeof(k), sizeof(r));
 	order = ~pg_ntoh32(order);
 	order = (order & 0x80000000) ? order & 0x7FFFFFFF : ~order;
 	memcpy(score, &order, sizeof(*score));
-	*key = pg_ntoh64(k);
+	if (key)
+		*key = pg_ntoh64(k);
+	if (root)
+		*root = pg_ntoh64(r);
 	return true;
+}
+
+bool
+sift_hitspill_next(SiftHitSpill *s, SiftKey *key, float4 *score)
+{
+	return sift_hitspill_next_pair(s, NULL, key, score);
 }
 
 void

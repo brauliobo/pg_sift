@@ -415,7 +415,8 @@ sift_post_bounds(SiftPostingCursor *c, int *n)
 			*n = c->nbounds = c->ng;
 			return c->bounds;
 		}
-		c->bounds = kept ? obj : MemoryContextAlloc(c->mcxt, bytes);
+		/* check-memory: allow at most one SiftGroupBounds per superblock of the term */
+		c->bounds = kept ? obj : MemoryContextAllocHuge(c->mcxt, bytes);
 		if (c->stream && c->stream->blkrows < c->stream->l1)
 		{
 			Size		len = c->stream->l1 - c->stream->blkrows;
@@ -446,30 +447,48 @@ sift_post_bounds(SiftPostingCursor *c, int *n)
 	}
 	else if (c->bounds == NULL)
 	{
-		uint32	   *gid = palloc(Max(c->info.df, 1) * sizeof(uint32));
 		uint32		lo = 0,
 					hi = 0;
 
 		sift_post_rewind(c);
 		if (c->blob && c->info.df > SIFT_SPAN_MIN_DF)
+		{
 			sift_cur_gid_span(&c->cur, &lo, &hi);
-		if (c->info.df > hi - lo && c->info.df > SIFT_SPAN_MIN_DF)
+			if (hi < lo)
+				corrupt_blob(&c->info);
+		}
+		if (c->blob && c->info.df > SIFT_SPAN_MIN_DF && c->info.df > hi - lo)
 		{
 			/* at least a posting per SB on average: every SB between the first and the last, decoding nothing */
-			c->nbounds = hi - lo + 1;
-			for (uint32 i = 0; i < c->nbounds; i++)
-				gid[i] = lo + i;
+			c->nbounds = (int) (hi - lo + 1);
+			/* check-memory: allow at most one SiftGroupBounds per superblock in [lo, hi] */
+			c->bounds = MemoryContextAllocHuge(c->mcxt, (Size) Max(c->nbounds, 1) * sizeof(SiftGroupBounds));
+			for (uint32 i = 0; i < (uint32) c->nbounds; i++)
+			{
+				c->bounds[i].gid = lo + i;
+				c->bounds[i].bound = c->info.max_bound;
+				memset(c->bounds[i].blk_bound, c->info.max_bound, SIFT_BLKS_PER_SB);
+			}
 		}
 		else
-			c->nbounds = sift_cur_gids(&c->cur, gid);
-		c->bounds = MemoryContextAlloc(c->mcxt, Max(c->nbounds, 1) * sizeof(SiftGroupBounds));
-		for (uint32 i = 0; i < c->nbounds; i++)
 		{
-			c->bounds[i].gid = gid[i];
-			c->bounds[i].bound = c->info.max_bound;
-			memset(c->bounds[i].blk_bound, c->info.max_bound, SIFT_BLKS_PER_SB);
+			Size		cap = c->blob && c->info.df > SIFT_SPAN_MIN_DF ?
+				Min((Size) c->info.df, (Size) hi - lo + 1) :
+				Max((Size) c->info.df, 1);
+			/* check-memory: allow bounded by Min(df, superblock span) */
+			uint32	   *gid = MemoryContextAllocHuge(CurrentMemoryContext, cap * sizeof(uint32));
+
+			c->nbounds = (int) sift_cur_gids(&c->cur, gid);
+			/* check-memory: allow bounded by Min(df, superblock span) */
+			c->bounds = MemoryContextAllocHuge(c->mcxt, (Size) Max(c->nbounds, 1) * sizeof(SiftGroupBounds));
+			for (uint32 i = 0; i < (uint32) c->nbounds; i++)
+			{
+				c->bounds[i].gid = gid[i];
+				c->bounds[i].bound = c->info.max_bound;
+				memset(c->bounds[i].blk_bound, c->info.max_bound, SIFT_BLKS_PER_SB);
+			}
+			pfree(gid);
 		}
-		pfree(gid);
 		sift_post_rewind(c);
 	}
 	*n = c->nbounds;

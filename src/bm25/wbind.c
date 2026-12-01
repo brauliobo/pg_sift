@@ -423,22 +423,35 @@ bind_wbuf(SiftPlan *p)
 void *
 sift_plan_export(const SiftPlan *p, Size *len)
 {
-	StringInfoData buf;
 	SharedBind	h = {.dir_len = sift_dir_bytes(p->st->dir),.seg_ndocs = p->seg_ndocs,.seg_sum_dl = p->seg_sum_dl,
 					 .wbuf_ndocs = p->wbuf_ndocs,.wbuf_sum_dl = p->wbuf_sum_dl,.seg_fdocs = p->seg_fdocs,.wbuf_fdocs = p->wbuf_fdocs,
-					 .nmhit = p->nmhit, .nleaves = p->nleaves};
+					 .nmhit = p->nmhit,.nleaves = p->nleaves};
+	Size		total = sizeof(h) + h.dir_len + (Size) p->nmhit * sizeof(SharedHit);
+	char	   *buf,
+			   *at;
 
 	memcpy(h.seg_fsum, p->seg_fsum, sizeof(h.seg_fsum));
 	memcpy(h.wbuf_fsum, p->wbuf_fsum, sizeof(h.wbuf_fsum));
 
-	initStringInfo(&buf);
-	appendBinaryStringInfo(&buf, &h, sizeof(h));
-	appendBinaryStringInfo(&buf, p->st->dir, h.dir_len);
+	for (int i = 0; i < p->nleaves; i++)
+	{
+		const EvalLeaf *l = &p->leaves[i];
+		int32		n = l->mtab ? hash_get_num_entries(l->mtab) : 0;
+
+		total += sizeof(n) + (Size) n * sizeof(WbufTermEnt);
+	}
+	/* check-memory: allow parallel bind snapshot sized to write buffer hits and leaf terms */
+	at = buf = MemoryContextAllocHuge(CurrentMemoryContext, total);
+	memcpy(at, &h, sizeof(h));
+	at += sizeof(h);
+	memcpy(at, p->st->dir, h.dir_len);
+	at += h.dir_len;
 	for (int64 i = 0; i < p->nmhit; i++)
 	{
 		SharedHit	sh = {p->mhit[i].key, p->mhit[i].score};
 
-		appendBinaryStringInfo(&buf, &sh, sizeof(sh));
+		memcpy(at, &sh, sizeof(sh));
+		at += sizeof(sh);
 	}
 	for (int i = 0; i < p->nleaves; i++)
 	{
@@ -447,16 +460,22 @@ sift_plan_export(const SiftPlan *p, Size *len)
 		HASH_SEQ_STATUS seq;
 		WbufTermEnt *e;
 
-		appendBinaryStringInfo(&buf, &n, sizeof(n));
+		memcpy(at, &n, sizeof(n));
+		at += sizeof(n);
 		if (n > 0)
 		{
 			hash_seq_init(&seq, l->mtab);
 			while ((e = hash_seq_search(&seq)) != NULL)
-				appendBinaryStringInfo(&buf, e, sizeof(WbufTermEnt));
+			{
+				memcpy(at, e, sizeof(WbufTermEnt));
+				at += sizeof(WbufTermEnt);
+			}
 		}
 	}
-	*len = buf.len;
-	return buf.data;
+	SIFT_INVARIANT((Size) (at - buf) == total, "sift: plan export size mismatch (%zu vs %zu)",
+				   (Size) (at - buf), total);
+	*len = total;
+	return buf;
 }
 
 const SiftDirSnapshot *

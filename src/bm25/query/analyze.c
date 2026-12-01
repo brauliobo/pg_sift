@@ -258,6 +258,9 @@ analyze_regex(const SiftQNode *raw, float4 boost)
 	regex_t    *re = palloc(sizeof(regex_t));
 	MemoryContextCallback *cb = palloc(sizeof(*cb));
 	bool		backref;
+	pg_wchar   *w;
+	size_t		plen;
+	int			rc;
 
 	compile_regex(&raw_re, n->text, n->textlen, n->loc);
 	backref = (raw_re.re_info & REG_UBACKREF) != 0;
@@ -269,6 +272,22 @@ analyze_regex(const SiftQNode *raw, float4 boost)
 	anchored = psprintf("%.*s^(?:%s)$", opt, n->text, n->text + opt);
 
 	compile_regex(re, anchored, strlen(anchored), n->loc);
+	rc = pg_regprefix(re, &w, &plen);
+	if (rc == REG_PREFIX || rc == REG_EXACT)
+	{
+		char	   *mb = palloc((Size) plen * pg_database_encoding_max_length() + 1);
+		int			len = pg_wchar2mb_with_len(w, mb, plen);
+
+		pfree(w);
+		pfree(mb);
+		if (len > SIFT_MAX_TERM_BYTES)
+		{
+			pg_regfree(re);
+			pfree(re);
+			pfree(cb);
+			return sift_query_new_node(SQ_NOTHING, raw->loc);
+		}
+	}
 	*cb = (MemoryContextCallback) {.func = regex_free,.arg = re};
 	MemoryContextRegisterResetCallback(CurrentMemoryContext, cb);
 	n->re = re;
