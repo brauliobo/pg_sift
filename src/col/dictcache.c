@@ -54,6 +54,7 @@ typedef struct DictEnt
 	void	   *obj;			/* a SiftCDict, or a SiftCLens */
 	Size		size;
 	int			pins;
+	bool		share_pending;
 	uint64		used;			/* sift_cache_tick() of the last pin */
 	dlist_node	node;			/* in lru: least recently used first */
 	dlist_node	rnode;			/* in the entries of its index */
@@ -653,7 +654,7 @@ sift_cseg_dict_heavy(SiftColSegment *seg, int col, uint64 spent)
 
 /* Keeps d, made in cx (a child of the scan's context), under k as the cache has room for it, and pins it for the scan */
 static SiftCDict *
-dict_keep(SiftColSegment *seg, int col, const DictKey *k, MemoryContext cx, SiftCDict *d)
+dict_keep(SiftColSegment *seg, int col, const DictKey *k, MemoryContext cx, SiftCDict *d, bool share_pending)
 {
 	DictEnt    *e;
 	Size		size = MemoryContextMemAllocated(cx, true) + (Size) d->n * CDICT_SLOT_BYTES;
@@ -669,6 +670,7 @@ dict_keep(SiftColSegment *seg, int col, const DictKey *k, MemoryContext cx, Sift
 	e->obj = d;
 	e->size = size;
 	e->pins = 0;
+	e->share_pending = share_pending;
 	dict_add(e);
 	cache_bytes += size;
 	dict_pin(e, seg->mcxt);
@@ -709,55 +711,63 @@ dict_cx(SiftColSegment *seg)
 	return AllocSetContextCreate(seg->mcxt, "sift cache segment dictionary", ALLOCSET_SMALL_SIZES);
 }
 
-/* The dictionary in the cache, else the one another backend parsed, read in the shared memory it lies in: it was found worth its parse, and reading it costs a lookup */
+static SiftCDict *
+dict_lookup(SiftColSegment *seg, const DictKey *k)
+{
+	DictEnt    *e = cache == NULL ? NULL : hash_search(cache, k, HASH_FIND, NULL);
+
+	if (e == NULL)
+		return dict_shared(sift_dictshm_read(k, seg->mcxt), k);
+	if (e->share_pending && e->pins == 0)
+	{
+		SiftDictShmWrite result = sift_dictshm_write(k, e->obj);
+		SiftCDict  *shared;
+
+		if (result == SIFT_DICTSHM_KEPT && (shared = sift_dictshm_read(k, seg->mcxt)) != NULL)
+		{
+			dict_drop(e);
+			return dict_hook(shared, k);
+		}
+		e->share_pending = result != SIFT_DICTSHM_SKIPPED;
+	}
+	CDICT_STAT(hits);
+	dict_pin(e, seg->mcxt);
+	return e->obj;
+}
+
 SiftCDict *
 sift_cseg_dict_peek(SiftColSegment *seg, int col)
 {
 	DictKey		k;
-	DictEnt    *e;
 
 	dict_key(&k, seg, col, UINT32_MAX);
-	if (cache != NULL && (e = hash_search(cache, &k, HASH_FIND, NULL)) != NULL)
-	{
-		CDICT_STAT(hits);
-		dict_pin(e, seg->mcxt);
-		return e->obj;
-	}
-	return dict_shared(sift_dictshm_read(&k, seg->mcxt), &k);
+	return dict_lookup(seg, &k);
 }
 
 SiftCDict *
 sift_cseg_dict_cached(SiftColSegment *seg, int col, SiftCDictLoad load)
 {
 	DictKey		k;
-	DictEnt    *e;
 	MemoryContext cx;
 	SiftCDict  *d,
 			   *shared;
+	SiftDictShmWrite result;
 
 	dict_key(&k, seg, col, UINT32_MAX);
+	if ((d = dict_lookup(seg, &k)) != NULL)
+		return d;
 	if (cache == NULL)
 		cache_init();
-	if ((e = hash_search(cache, &k, HASH_FIND, NULL)) != NULL)
-	{
-		CDICT_STAT(hits);
-		dict_pin(e, seg->mcxt);
-		return e->obj;
-	}
-	if ((d = sift_dictshm_read(&k, seg->mcxt)) != NULL)
-		return dict_shared(d, &k);
-	/* under the scan until it is kept: a dictionary that does not parse leaves nothing behind */
 	cx = dict_cx(seg);
 	d = load(seg, col, cx);
-	/* counted here, not where it is kept: a dictionary that goes to the ring is read in place and never kept */
 	CDICT_STAT(loads);
-	/* the copy in the ring is the one the backends read, this one included */
-	if (sift_dictshm_write(&k, d) && (shared = sift_dictshm_read(&k, seg->mcxt)) != NULL)
+	result = sift_dictshm_write(&k, d);
+	if (result == SIFT_DICTSHM_KEPT && (shared = sift_dictshm_read(&k, seg->mcxt)) != NULL)
 	{
 		MemoryContextDelete(cx);
 		return dict_hook(shared, &k);
 	}
-	return dict_keep(seg, col, &k, cx, d);
+	return dict_keep(seg, col, &k, cx, d, result != SIFT_DICTSHM_SKIPPED);
 }
 
 SiftCBisect *

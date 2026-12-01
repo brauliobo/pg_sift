@@ -148,7 +148,7 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 		s->dir[i].state = E_FREE;
 	s->head = TYPEALIGN(DSHM_ALIGN, len * 3);
 	LWLockRelease(&s->ring_lock.lock);
-	wrote = sift_dictshm_write(&kb, dc);
+	wrote = sift_dictshm_write(&kb, dc) == SIFT_DICTSHM_KEPT;
 	SIFT_INVARIANT(wrote, "the record of a place past the small ring was not written");
 	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
 	size = s->size;
@@ -164,7 +164,7 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 	LWLockRelease(&s->ring_lock.lock);
 	SIFT_INVARIANT(!third && off[0] != off[1], "a place being copied into was given to another writer: %zu, %zu", off[0], off[1]);
 
-	wrote = sift_dictshm_write(&kc, dc);
+	wrote = sift_dictshm_write(&kc, dc) == SIFT_DICTSHM_KEPT;
 	SIFT_INVARIANT(wrote, "the record of the test was not written");
 	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
 	for (int i = 0; i < dshm_entries(s); i++)
@@ -270,7 +270,7 @@ hammer_op(const char *kind, uint64 i, int nkeys, SiftCDict *d, MemoryContext cx)
 	if (strcmp(kind, "dict_write") == 0)
 	{
 		hammer_key(&k, key, 1 + (i / nkeys) % 4);
-		return sift_dictshm_write(&k, d);
+		return sift_dictshm_write(&k, d) == SIFT_DICTSHM_KEPT;
 	}
 	if (strcmp(kind, "stats") == 0)
 	{

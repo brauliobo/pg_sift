@@ -59,7 +59,13 @@ LWLockRelease(LWLock *lock)
 	pg_atomic_write_u32(&lock->state, 0);
 }
 
-#if PG_VERSION_NUM < 190000
+#if PG_VERSION_NUM >= 190000
+int
+LWLockNewTrancheId(const char *tranche_name)
+{
+	return 100;
+}
+#else
 int
 LWLockNewTrancheId(void)
 {
