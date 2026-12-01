@@ -15,6 +15,11 @@ BEGIN
 		FROM gr GROUP BY gr.k;
 END $$;
 CREATE TEMP TABLE want AS SELECT * FROM results(false);
+SET sift.enable_agg = off;
+CREATE TEMP TABLE want_single AS
+SELECT md5(string_agg(payload, ',' ORDER BY id)) AS s, md5(array_agg(payload ORDER BY id DESC)::text) AS a
+FROM gr;
+RESET sift.enable_agg;
 -- the bytes of the results of the scan now: read with every row it returns
 CREATE FUNCTION results_kb() RETURNS bigint LANGUAGE sql VOLATILE AS $$
 	SELECT coalesce(sum(total_bytes), 0) / 1024 FROM pg_backend_memory_contexts WHERE name = 'sift agg generic results'
@@ -43,6 +48,15 @@ SELECT max(kb) > 0 AS seen, max(kb) < 1024 AS held FROM (SELECT n, results_kb() 
  seen | held 
 ------+------
  t    | t
+(1 row)
+
+SELECT md5(string_agg(payload, ',' ORDER BY id)) = (SELECT s FROM want_single)
+   AND md5(array_agg(payload ORDER BY id DESC)::text) = (SELECT a FROM want_single) AS single_ok,
+       results_kb() < 1024 AS single_held
+FROM gr;
+ single_ok | single_held 
+-----------+-------------
+ t         | t
 (1 row)
 
 RESET work_mem;

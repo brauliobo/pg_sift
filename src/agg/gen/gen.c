@@ -178,8 +178,7 @@ agg_gen_advance(AggGen *gen, AggGenAgg *ga, AggAcc *acc, const Datum *args, cons
 {
 	FunctionCallInfo fc = ga->tfc;
 	int64		f;
-	Datum		nv,
-				ov;
+	Datum		nv, ov;
 	MemoryContext old;
 	if (!(acc->n & AGGGEN_INIT))
 		state_init(ga, acc);
@@ -223,8 +222,7 @@ agg_gen_combine(AggGen *gen, int j, AggAcc *d, const AggAcc *s)
 	AggGenAgg   *ga = gen->agg[j];
 	FunctionCallInfo fc = ga->cfc;
 	int64		f;
-	Datum		ov,
-				res;
+	Datum		ov, res;
 	MemoryContext old;
 	if (!(s->n & AGGGEN_INIT))
 		return;
@@ -260,34 +258,32 @@ static Datum
 final_value(AggGen *gen, AggGenAgg *ga, AggAcc *acc, bool *isnull)
 {
 	const int64 f = acc->n;
+	FunctionCallInfo fc = ga->ffc;
+	bool		anynull = (f & AGGGEN_NULL) != 0;
 	Datum		res;
+
 	if (!ga->has_final)
 	{
-		*isnull = (f & AGGGEN_NULL) != 0;
+		*isnull = anynull;
 		return (Datum) acc->v0;
 	}
+	agg_gen_call_context(gen, ga, true);
+	fc->args[0].value = MakeExpandedObjectReadOnly((Datum) acc->v0, anynull, ga->tlen);
+	fc->args[0].isnull = anynull;
+	for (int i = 1; i < ga->nfinal; i++)
 	{
-		FunctionCallInfo fc = ga->ffc;
-		bool		anynull = (f & AGGGEN_NULL) != 0;
-
-		agg_gen_call_context(gen, ga, true);
-		fc->args[0].value = MakeExpandedObjectReadOnly((Datum) acc->v0, anynull, ga->tlen);
-		fc->args[0].isnull = anynull;
-		for (int i = 1; i < ga->nfinal; i++)
-		{
-			fc->args[i].value = i <= ga->ndirect ? ga->dir[i - 1] : (Datum) 0;
-			fc->args[i].isnull = i <= ga->ndirect ? ga->dirnull[i - 1] : true;
-			anynull |= fc->args[i].isnull;
-		}
-		if (ga->finalfn.fn_strict && anynull)
-		{
-			*isnull = true;
-			return (Datum) 0;
-		}
-		fc->isnull = false;
-		res = FunctionCallInvoke(fc);
-		*isnull = fc->isnull;
+		fc->args[i].value = i <= ga->ndirect ? ga->dir[i - 1] : (Datum) 0;
+		fc->args[i].isnull = i <= ga->ndirect ? ga->dirnull[i - 1] : true;
+		anynull |= fc->args[i].isnull;
 	}
+	if (ga->finalfn.fn_strict && anynull)
+	{
+		*isnull = true;
+		return (Datum) 0;
+	}
+	fc->isnull = false;
+	res = FunctionCallInvoke(fc);
+	*isnull = fc->isnull;
 	return res;
 }
 
@@ -295,9 +291,12 @@ final_value(AggGen *gen, AggGenAgg *ga, AggAcc *acc, bool *isnull)
 static uint64
 result_put(AggGen *gen, Datum d, int16 len)
 {
-	const Size	n = datumGetSize(d, false, len);
+	const bool	exp = len == -1 && VARATT_IS_EXTERNAL_EXPANDED(DatumGetPointer(d));
+	const Datum flat = exp ? datumCopy(d, false, len) : d;
+	const Size	n = datumGetSize(flat, false, len);
 	int			fileno;
 	off_t		off;
+
 	if (gen->results == NULL)
 	{
 		MemoryContext old = MemoryContextSwitchTo(gen->cx);
@@ -307,7 +306,9 @@ result_put(AggGen *gen, Datum d, int16 len)
 	}
 	BufFileTell(gen->results, &fileno, &off);
 	BufFileWrite(gen->results, &n, sizeof(n));
-	BufFileWrite(gen->results, DatumGetPointer(d), n);
+	BufFileWrite(gen->results, DatumGetPointer(flat), n);
+	if (exp)
+		pfree(DatumGetPointer(flat));
 	return (uint64) fileno << 32 | (uint64) off;
 }
 
@@ -334,40 +335,42 @@ results_close(AggGen *gen)
 	gen->results = NULL;
 }
 
-/* the result of a group whose inputs went through the transition function (or none did): made once, kept in the results' memory until it holds limit, then in the results file */
+/* keep a group's finalized result in gen->res while it fits gen->limit, or in the results file */
+void
+agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull)
+{
+	bool		to_file = false;
+
+	if (!isnull && !ga->rbyval)
+	{
+		const Size	sz = datumGetSize(value, false, ga->rlen),
+					used = MemoryContextMemAllocated(gen->res, true);
+		MemoryContext old;
+
+		to_file = gen->limit != UINT64_MAX && (used >= gen->limit || sz > gen->limit - used);
+		old = MemoryContextSwitchTo(to_file ? gen->tmp->ecxt_per_tuple_memory : gen->res);
+		value = to_file ? (Datum) result_put(gen, value, ga->rlen) : datumCopy(value, ga->rbyval, ga->rlen);
+		MemoryContextSwitchTo(old);
+	}
+	acc->v0 = (uint64) value;
+	acc->n = AGGGEN_DONE | (isnull ? AGGGEN_RNULL : 0) | (to_file ? AGGGEN_FILE : 0);
+}
+
+/* the result of a group whose inputs went through the transition function (or none did): made in tmp, then kept in gen->res or the results file */
 void
 agg_gen_final(AggGen *gen, AggGenAgg *ga, AggAcc *acc)
 {
-	const bool	to_file = !ga->rbyval && MemoryContextMemAllocated(gen->res, true) >= gen->limit;
-	MemoryContext old = MemoryContextSwitchTo(to_file ? gen->tmp->ecxt_per_tuple_memory : gen->res);
+	MemoryContext old = MemoryContextSwitchTo(gen->tmp->ecxt_per_tuple_memory);
 	bool		isnull;
 	Datum		res;
 
 	if (!(acc->n & AGGGEN_INIT))
 		state_init(ga, acc);
 	res = final_value(gen, ga, acc, &isnull);
-	if (!isnull && !ga->rbyval)
-		res = datumCopy(res, ga->rbyval, ga->rlen);
-	if (!isnull && to_file)
-		res = (Datum) result_put(gen, res, ga->rlen);
+	agg_gen_keep_result(gen, ga, acc, res, isnull);
+	acc->n |= AGGGEN_INIT;
 	MemoryContextSwitchTo(old);
-	if (to_file)
-		ResetExprContext(gen->tmp);
-	acc->v0 = (uint64) res;
-	acc->n = (acc->n & AGGGEN_INIT) | AGGGEN_DONE | (isnull ? AGGGEN_RNULL : 0) | (!isnull && to_file ? AGGGEN_FILE : 0);
-}
-
-void
-agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull)
-{
-	const bool	to_file = !isnull && !ga->rbyval && MemoryContextMemAllocated(gen->res, true) >= gen->limit;
-	MemoryContext old = MemoryContextSwitchTo(to_file ? gen->tmp->ecxt_per_tuple_memory : gen->res);
-
-	if (!isnull && !ga->rbyval)
-		value = to_file ? (Datum) result_put(gen, value, ga->rlen) : datumCopy(value, ga->rbyval, ga->rlen);
-	MemoryContextSwitchTo(old);
-	acc->v0 = (uint64) value;
-	acc->n = AGGGEN_DONE | (isnull ? AGGGEN_RNULL : 0) | (to_file ? AGGGEN_FILE : 0);
+	ResetExprContext(gen->tmp);
 }
 
 Datum
@@ -384,9 +387,7 @@ agg_gen_datum(AggGen *gen, int j, AggAcc *acc, bool *isnull)
 	if (!(acc->n & AGGGEN_INIT))
 		state_init(ga, acc);
 	res = final_value(gen, ga, acc, isnull);
-	if (!*isnull && !ga->rbyval)
-		res = datumCopy(res, ga->rbyval, ga->rlen);
-	return res;
+	return !*isnull && !ga->rbyval ? datumCopy(res, ga->rbyval, ga->rlen) : res;
 }
 
 /* aggregate j of a group takes row r of the batch */
@@ -660,6 +661,7 @@ agg_new(AggGen *gen, int j, Aggref *ref, int sort_kb)
 	Oid			inputTypes[FUNC_MAX_ARGS];
 	int			numArguments = get_aggregate_argtypes(ref, inputTypes);
 	Form_pg_aggregate ag;
+	Datum		txt;
 
 	SIFT_INVARIANT(HeapTupleIsValid(tup) && HeapTupleIsValid(proc), "cache lookup failed for aggregate %u", ref->aggfnoid);
 	ag = (Form_pg_aggregate) GETSTRUCT(tup);
@@ -679,17 +681,14 @@ agg_new(AggGen *gen, int j, Aggref *ref, int sort_kb)
 	get_typlenbyval(ga->transtype, &ga->tlen, &ga->tbyval);
 	get_typlenbyval(ref->aggtype, &ga->rlen, &ga->rbyval);
 	open_functions(gen, ga, ag, inputTypes, numArguments);
+	txt = SysCacheGetAttr(AGGFNOID, tup, Anum_pg_aggregate_agginitval, &ga->initnull);
+	if (!ga->initnull)
 	{
-		Datum		txt = SysCacheGetAttr(AGGFNOID, tup, Anum_pg_aggregate_agginitval, &ga->initnull);
+		Oid			infn,
+					ioparam;
 
-		if (!ga->initnull)
-		{
-			Oid			infn,
-						ioparam;
-
-			getTypeInputInfo(ga->transtype, &infn, &ioparam);
-			ga->initval = OidInputFunctionCall(infn, TextDatumGetCString(txt), ioparam, -1);
-		}
+		getTypeInputInfo(ga->transtype, &infn, &ioparam);
+		ga->initval = OidInputFunctionCall(infn, TextDatumGetCString(txt), ioparam, -1);
 	}
 	ReleaseSysCache(proc);
 	ReleaseSysCache(tup);
@@ -740,12 +739,11 @@ make_slot(AggGen *gen)
 AggGen *
 agg_gen_new(const SiftAggSpec *spec, MemoryContext cx, uint64 limit)
 {
-	AggGen	   *gen;
 	MemoryContext old = MemoryContextSwitchTo(cx);
+	AggGen	   *gen = palloc0(sizeof(AggGen));
 	const int	sort_kb = sort_share_kb(spec);
 	int			at = 0;
 
-	gen = palloc0(sizeof(AggGen));
 	gen->spec = spec;
 	gen->cx = cx;
 	gen->limit = limit;
