@@ -12,27 +12,30 @@
 #include "test/common/pgshim.h"
 
 static SiftAggSpec spec;
-static SiftAggCall agg;
+static SiftAggCall agg[2];
 static ParEnv env;
 static SiftAggGroup group;
 static AggSet set;
-static AggAcc plain[1];
+static AggAcc plain[2];
 static ParLocal local;
 static uint64 put_bytes;
+static uint32 put_count;
 
 static void
 put(void *arg, const uint8 *rec, uint32 len)
 {
 	put_bytes += len;
+	put_count++;
 }
 
 /* the winner of the text MIN: len bytes in the arena */
 static void
-set_winner(uint32 len)
+set_winner(int idx, uint32 len)
 {
-	SiftTextSlot *slot = (SiftTextSlot *) &plain[0];
+	SiftTextSlot *slot = (SiftTextSlot *) &plain[idx];
 
-	group.tx = (SiftTextArena) {.cx = CurrentMemoryContext};
+	if (group.tx.cx == NULL)
+		group.tx = (SiftTextArena) {.cx = CurrentMemoryContext};
 	*slot = (SiftTextSlot) {.n = 1,.v0 = (uintptr_t) sift_tarena_resize(&group.tx, NULL, 0, len),.v1 = len};
 }
 
@@ -40,16 +43,37 @@ set_winner(uint32 len)
 static void
 local_with_winner(uint32 len)
 {
-	agg = (SiftAggCall) {.kind = SAGG_MIN,.arg = {.typid = TEXTOID}};
+	agg[0] = (SiftAggCall) {.kind = SAGG_MIN,.arg = {.typid = TEXTOID}};
 	spec.naggs = 1;
-	spec.agg = &agg;
+	spec.agg = agg;
 	env = (ParEnv) {.spec = &spec,.has_tail = true};
 	group = (SiftAggGroup) {.spec = &spec,.cx = CurrentMemoryContext,.nsets = 1,.set = &set};
 	set = (AggSet) {.owner = &group,.plain = plain};
-	set_winner(len);
+	group.tx = (SiftTextArena) {.cx = CurrentMemoryContext};
+	set_winner(0, len);
 	local = (ParLocal) {.env = &env,.g = &group,.cx = CurrentMemoryContext};
-	initStringInfo(&local.tail);
+	sift_hbytes_init(&local.tail, CurrentMemoryContext);
 	put_bytes = 0;
+	put_count = 0;
+}
+
+static void
+local_with_two_winners(uint32 len0, uint32 len1)
+{
+	agg[0] = (SiftAggCall) {.kind = SAGG_MIN,.arg = {.typid = TEXTOID}};
+	agg[1] = (SiftAggCall) {.kind = SAGG_MAX,.arg = {.typid = TEXTOID}};
+	spec.naggs = 2;
+	spec.agg = agg;
+	env = (ParEnv) {.spec = &spec,.has_tail = true};
+	group = (SiftAggGroup) {.spec = &spec,.cx = CurrentMemoryContext,.nsets = 1,.set = &set};
+	set = (AggSet) {.owner = &group,.plain = plain};
+	group.tx = (SiftTextArena) {.cx = CurrentMemoryContext};
+	set_winner(0, len0);
+	set_winner(1, len1);
+	local = (ParLocal) {.env = &env,.g = &group,.cx = CurrentMemoryContext};
+	sift_hbytes_init(&local.tail, CurrentMemoryContext);
+	put_bytes = 0;
+	put_count = 0;
 }
 
 static void
@@ -78,14 +102,27 @@ test_export_gives_back_its_buffers(void)
 	local_with_winner(wide);
 	before = par_local_load(&local);
 	record_room(&local, wide);
-	enlargeStringInfo(&local.tail, wide);
+	sift_hbytes_room(&local.tail, wide);
 	SIFT_CHECKF(par_local_load(&local) >= before + 2 * (uint64) wide, "the load counts the record and the tail: %llu after %llu", (unsigned long long) par_local_load(&local),
 				(unsigned long long) before);
 	par_local_export(&local, &sink);
 	SIFT_CHECKF(put_bytes > wide, "the record went: %llu", (unsigned long long) put_bytes);
 	SIFT_CHECKF(local.rec_cap == 0 && local.rec == NULL, "the record buffer is given back: %zu", local.rec_cap);
-	SIFT_CHECKF(local.tail.maxlen < wide, "the tail is given back: %d", local.tail.maxlen);
+	SIFT_CHECKF(local.tail.cap < wide, "the tail is given back: %zu", local.tail.cap);
 	SIFT_CHECKF(par_local_load(&local) < wide, "the load after the export: %llu", (unsigned long long) par_local_load(&local));
+	pgshim_reset();
+}
+
+static void
+test_multi_text_winners_stream_over_1gb(void)
+{
+	const uint32 half = 600U << 20;
+	SiftAggRecSink sink = {.put = put};
+
+	local_with_two_winners(half, half);
+	par_local_export(&local, &sink);
+	SIFT_CHECKF(put_count == 2, "two >64 MiB winners stream as 2 records: %u", put_count);
+	SIFT_CHECKF(put_bytes > (uint64) half * 2, "both winners streamed: %llu", (unsigned long long) put_bytes);
 	pgshim_reset();
 }
 
@@ -95,5 +132,6 @@ main(void)
 	pgshim_keep();
 	test_export_gives_back_its_buffers();
 	test_record_over_1gb_fails_before_it_grows();
+	test_multi_text_winners_stream_over_1gb();
 	return sift_check_summary();
 }

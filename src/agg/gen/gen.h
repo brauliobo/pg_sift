@@ -147,8 +147,8 @@ extern void agg_gen_finish(AggGen *gen, SiftAggGroup *g);
 /* the group table of a statement that cannot spill holds more than its memory: the statement stops */
 extern void agg_gen_no_spill(const AggGen *gen);
 /* the partial state of group j as the bytes that follow the accumulators of its record in a parallel run (none when it has no value), and a state that came that way joining dst */
-extern bool agg_gen_state_stream(AggGen *gen, int j, const AggAcc *acc, AggAcc *out, StringInfo buf, bool first);
-extern void agg_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf);
+extern bool agg_gen_state_stream(AggGen *gen, int j, const AggAcc *acc, AggAcc *out, SiftHugeBytes *buf, bool first);
+extern void agg_gen_state_put(AggGen *gen, int j, const AggAcc *acc, SiftHugeBytes *buf);
 extern const char *agg_gen_state_take(AggGen *gen, int j, AggAcc *dst, const AggAcc *src, const char *tail);
 /* the inputs of the sorted aggregates of a participant leave with the records of its groups: held as their pairs, the inputs start over */
 extern void agg_gen_hold(AggGen *gen);

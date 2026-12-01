@@ -309,8 +309,8 @@ group_group_hash(const AggSet *set, const void *key, uint32 klen, uint64 nulls)
 void
 group_append_key_str(SiftAggGroup *g, const char *p, uint32 len)
 {
-	appendBinaryStringInfo(&g->kbuf, (const char *) &len, sizeof(len));
-	appendBinaryStringInfo(&g->kbuf, p, len);
+	sift_hbytes_put(&g->kbuf, &len, sizeof(len));
+	sift_hbytes_put(&g->kbuf, p, len);
 }
 
 /* The group of each distinct code of a dictionary, found once for the batch and not for each row: set->ht holds a slot of every group the batch makes, with the bytes sift_wide_batch_build gives a string */
@@ -321,11 +321,11 @@ code_slot(SiftAggGroup *g, AggSet *set, const SiftGranuleDict *d, uint32 code)
 	uint64		hash;
 	bool		found;
 
-	resetStringInfo(&g->kbuf);
+	sift_hbytes_reset(&g->kbuf);
 	if (!null)
 		group_append_key_str(g, d->bytes + d->off[code], d->off[code + 1] - d->off[code]);
-	hash = sift_aggk_hash1(sift_aggk_hash_bytes(g->kbuf.data, g->kbuf.len) ^ null);
-	return (AggCodeSlot) {.slot = sift_ht_upsert_wide_lazy(&set->ht, hash, g->kbuf.data, g->kbuf.len, null, &found), .hash = hash};
+	hash = sift_aggk_hash1(sift_aggk_hash_bytes(sift_hbytes_data(&g->kbuf), (uint32) g->kbuf.len) ^ null);
+	return (AggCodeSlot) {.slot = sift_ht_upsert_wide_lazy(&set->ht, hash, sift_hbytes_data(&g->kbuf), (uint32) g->kbuf.len, null, &found), .hash = hash};
 }
 
 /* A new epoch of code_slots: every code is then unresolved, with no pass over the codes (the epochs are zeroed only when the counter wraps) */
@@ -777,7 +777,7 @@ sift_agg_group_new_within(const SiftAggSpec *spec, MemoryContext cx, TupleDesc d
 	g->nsets = Max(spec->nsets, 1);
 	g->set = palloc0(g->nsets * sizeof(AggSet));
 	g->fold = sift_agg_spec_fold_set(spec);
-	initStringInfo(&g->kbuf);
+	sift_hbytes_init(&g->kbuf, cx);
 	for (int s = 0; s < g->nsets; s++)
 		set_init(g, &g->set[s], spec->nsets == 0 ? all : spec->set_mask[s]);
 	for (int j = 0; j < spec->naggs; j++)

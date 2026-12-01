@@ -13,6 +13,7 @@
 
 #include "lib/stringinfo.h"
 
+#include "agg/bytes.h"
 #include "agg/ht/generic.h"
 #include "agg/engine.h"
 #include "agg/vec.h"
@@ -81,7 +82,7 @@ extern uint64 sift_agg_genkeys_bytes(const SiftAggGenKeys *g);
  */
 extern bool sift_agg_genkeys_is(const SiftAggGenKeys *g, int k);
 extern uint32 sift_agg_genkeys_hash(const SiftAggGenKeys *g, int k, int64 code);
-extern void sift_agg_genkeys_put(const SiftAggGenKeys *g, int k, int64 code, StringInfo out);
+extern void sift_agg_genkeys_put(const SiftAggGenKeys *g, int k, int64 code, SiftHugeBytes *out);
 extern int64 sift_agg_genkeys_get(SiftAggGenKeys *g, int k, const char **p);
 extern bool sift_agg_genkeys_equal(SiftAggGenKeys *g, int k, const char **a, const char **b);
 extern void sift_agg_genkeys_reset(SiftAggGenKeys *g);

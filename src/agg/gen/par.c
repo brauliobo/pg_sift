@@ -28,7 +28,7 @@ carries_value(const AggAcc *acc)
 }
 
 void
-agg_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf)
+agg_gen_state_put(AggGen *gen, int j, const AggAcc *acc, SiftHugeBytes *buf)
 {
 	AggGenAgg   *ga = gen->agg[j];
 	MemoryContext old;
@@ -48,8 +48,8 @@ agg_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf)
 		agg_gen_call_context(gen, ga, false);
 		r = DatumGetByteaPP(FunctionCallInvoke(ga->sfc));
 		len = VARSIZE_ANY(r);
-		appendBinaryStringInfo(buf, (char *) &len, sizeof(len));
-		appendBinaryStringInfo(buf, (char *) r, len);
+		sift_hbytes_put(buf, &len, sizeof(len));
+		sift_hbytes_put(buf, r, len);
 	}
 	else
 	{
@@ -57,9 +57,8 @@ agg_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf)
 		const Size	sz = datumEstimateSpace((Datum) acc->v0, false, ga->tbyval, ga->tlen);
 
 		len = (uint32) sz;
-		appendBinaryStringInfo(buf, (char *) &len, sizeof(len));
-		enlargeStringInfo(buf, sz);
-		at = buf->data + buf->len;
+		sift_hbytes_put(buf, &len, sizeof(len));
+		at = (char *) sift_hbytes_room(buf, sz);
 		datumSerialize((Datum) acc->v0, false, ga->tbyval, ga->tlen, &at);
 		buf->len += sz;
 	}
@@ -68,7 +67,7 @@ agg_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf)
 }
 
 bool
-agg_gen_state_stream(AggGen *gen, int j, const AggAcc *acc, AggAcc *out, StringInfo buf, bool first)
+agg_gen_state_stream(AggGen *gen, int j, const AggAcc *acc, AggAcc *out, SiftHugeBytes *buf, bool first)
 {
 	AggGenAgg   *ga = gen->agg[j];
 

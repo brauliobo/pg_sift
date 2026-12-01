@@ -65,37 +65,85 @@ typedef struct ParLocal
 	Size		rec_cap;
 	SiftAggParDistOut *dist_out;	/* a participant that scans: its COUNT(DISTINCT) rows (agg/par/dist.h) */
 	SiftAggParDist *dist;		/* the owner of a partition: the values of its COUNT(DISTINCT) aggregates (agg/par/dist.h) */
-	StringInfoData keys;
-	StringInfoData tail;		/* the bytes after the accumulators of the record in hand */
+	SiftHugeBytes keys;
+	SiftHugeBytes tail;			/* the bytes after the accumulators of the record in hand */
 } ParLocal;
+
+#define PAR_TAIL_CHUNK	((Size) 64 << 20)
+
+typedef struct TailCursor
+{
+	int			j;
+	bool		first;
+} TailCursor;
 
 /* The bytes after the accumulators of a record that its states need: the winner of a text state when it does not fit the 8 bytes of the state itself (the offsets of an arena mean nothing to another participant), and the partial state of a generic aggregate */
 static bool
-tail_build(const ParLocal *l, const AggAcc *acc, AggAcc *out, StringInfo buf, bool first)
+tail_build(const ParLocal *l, const AggAcc *acc, AggAcc *out, SiftHugeBytes *buf, TailCursor *tc)
 {
 	const Size	bytes = (Size) l->env->spec->naggs * sizeof(AggAcc);
-	bool		more = false;
 
-	if (first)
-		memcpy(out, acc, bytes);
-	else
-		memset(out, 0, bytes);
-	resetStringInfo(buf);
-	for (int j = 0; j < l->env->spec->naggs; j++)
+	memset(out, 0, bytes);
+	if (tc->first)
 	{
+		for (int k = 0; k < l->env->spec->naggs; k++)
+		{
+			const SiftAggCall *a = &l->env->spec->agg[k];
+			const bool	gen_tail = group_is_gen(a) && (l->g->gen->agg[k]->sorted ? acc[k].v1 != 0 : ((acc[k].n & AGGGEN_INIT) && !(acc[k].n & AGGGEN_NULL)));
+			const bool	txt_tail = group_is_text_slot(a) && acc[k].n > 0 && !(((const SiftTextSlot *) &acc[k])->pad & SIFT_TSLOT_INLINE);
+
+			if (!gen_tail && !txt_tail)
+				out[k] = acc[k];
+		}
+		tc->first = false;
+	}
+	sift_hbytes_reset(buf);
+	for (; tc->j < l->env->spec->naggs; tc->j++)
+	{
+		const int	j = tc->j;
 		const SiftAggCall *a = &l->env->spec->agg[j];
 
 		if (group_is_gen(a))
-			more |= agg_gen_state_stream(l->g->gen, j, &acc[j], &out[j], buf, first);
-		else if (first && group_is_text_slot(a) && acc[j].n > 0 && !(((const SiftTextSlot *) &acc[j])->pad & SIFT_TSLOT_INLINE))
+		{
+			const AggGenAgg *ga = l->g->gen->agg[j];
+
+			if (ga->sorted)
+			{
+				if (acc[j].v1 == 0)
+					continue;
+				if (buf->len >= PAR_TAIL_CHUNK)
+					return true;
+				if (agg_gen_state_stream(l->g->gen, j, &acc[j], &out[j], buf, true))
+					return true;
+			}
+			else if ((acc[j].n & AGGGEN_INIT) && !(acc[j].n & AGGGEN_NULL))
+			{
+				const Size	prev = buf->len;
+
+				if (prev >= PAR_TAIL_CHUNK)
+					return true;
+				out[j] = acc[j];
+				agg_gen_state_put(l->g->gen, j, &acc[j], buf);
+				if (prev > 0 && buf->len > PAR_TAIL_CHUNK)
+				{
+					buf->len = prev;
+					out[j] = (AggAcc) {0};
+					return true;
+				}
+			}
+		}
+		else if (group_is_text_slot(a) && acc[j].n > 0 && !(((const SiftTextSlot *) &acc[j])->pad & SIFT_TSLOT_INLINE))
 		{
 			uint32		len;
 			const char *w = sift_tslot_bytes((const SiftTextSlot *) &acc[j], &len);
 
-			appendBinaryStringInfo(buf, w, len);
+			if (buf->len > 0 && buf->len + len > PAR_TAIL_CHUNK)
+				return true;
+			out[j] = acc[j];
+			sift_hbytes_put(buf, w, len);
 		}
 	}
-	return more;
+	return false;
 }
 
 static void
@@ -243,8 +291,8 @@ local_make(ParEnv *e, const SiftAggSpec *spec, bool whole)
 	l->g = sift_agg_group_new(spec, l->cx, e->desc);
 	MemoryContextSwitchTo(l->cx);
 	if (l->g->gkeys != NULL)
-		initStringInfo(&l->keys);
-	initStringInfo(&l->tail);
+		sift_hbytes_init(&l->keys, l->cx);
+	sift_hbytes_init(&l->tail, l->cx);
 	MemoryContextSwitchTo(old);
 	if (!whole)
 		for (int s = 0; s < l->g->nsets; s++)
@@ -353,7 +401,7 @@ par_local_load(const void *local)
 {
 	const ParLocal *l = local;
 	const SiftAggGroup *g = l->g;
-	uint64		bytes = g->tx.cap + (g->slab != NULL ? sift_strslab_bytes(g->slab) : 0) + (g->gen != NULL ? agg_gen_bytes(g->gen) : 0) + l->rec_cap + l->tail.maxlen + l->keys.maxlen;
+	uint64		bytes = g->tx.cap + (g->slab != NULL ? sift_strslab_bytes(g->slab) : 0) + (g->gen != NULL ? agg_gen_bytes(g->gen) : 0) + l->rec_cap + l->tail.cap + l->keys.cap;
 
 	if (g->gkeys != NULL)
 		bytes += sift_agg_genkeys_bytes(g->gkeys);
@@ -391,11 +439,11 @@ release_exported(ParLocal *l)
 	if (g->gkeys != NULL)
 	{
 		sift_agg_genkeys_reset(g->gkeys);
-		pfree(l->keys.data);
-		initStringInfo(&l->keys);
+		sift_hbytes_free(&l->keys);
+		sift_hbytes_init(&l->keys, l->cx);
 	}
-	pfree(l->tail.data);
-	initStringInfo(&l->tail);
+	sift_hbytes_free(&l->tail);
+	sift_hbytes_init(&l->tail, l->cx);
 	MemoryContextSwitchTo(old);
 	for (int s = 0; s < g->nsets; s++)
 		if (g->set[s].nk > 0)
@@ -414,8 +462,8 @@ export_plain(ParLocal *l, int s, SiftAggRecPut put, void *arg)
 	AggSet	   *set = &l->g->set[s];
 	const Size	accs = (Size) l->env->spec->naggs * sizeof(AggAcc);
 	AggAcc	   *out = palloc(accs);
-	bool		first = true,
-				more;
+	TailCursor	tc = {0, true};
+	bool		more;
 	SiftAggRecHdr h = {.set_idx = (uint16) s,.flags = AGGREC_PLAIN};
 
 	do
@@ -423,17 +471,17 @@ export_plain(ParLocal *l, int s, SiftAggRecPut put, void *arg)
 		uint8	   *rec;
 		Size		len;
 
-		more = l->env->has_tail && tail_build(l, set->plain, out, &l->tail, first);
+		more = l->env->has_tail && tail_build(l, set->plain, out, &l->tail, &tc);
 		len = MAXALIGN(sizeof(SiftAggRecHdr) + accs + l->tail.len);
-		sift_agg_par_check_record_size((uint32) len);
+		sift_agg_par_check_record_size(len);
 		h.len = (uint32) len;
 		rec = record_room(l, len);
 		memcpy(rec, &h, sizeof(h));
 		memcpy(rec + sizeof(h), l->env->has_tail ? out : set->plain, accs);
 		memset(rec + sizeof(h) + accs, 0, len - sizeof(h) - accs);
-		memcpy(rec + sizeof(h) + accs, l->tail.data, l->tail.len);
+		if (l->tail.len > 0)
+			memcpy(rec + sizeof(h) + accs, l->tail.buf, l->tail.len);
 		put(arg, rec, h.len);
-		first = false;
 	} while (more);
 	pfree(out);
 	memset(set->plain, 0, accs);
@@ -472,11 +520,11 @@ export_groups(ParLocal *l, int s, const SiftAggRecSink *sink)
 	group_compact_flush(l->g, set);
 	SIFT_HT_FOREACH(&set->ht, slot)
 	{
-		uint32		klen = 0;
+		Size		klen = 0;
 		const uint8 *kbytes;
 		const AggAcc *acc;
-		bool		first = true,
-					more;
+		TailCursor	tc = {0, true};
+		bool		more;
 		SiftAggRecHdr h = {.set_idx = (uint16) s,.flags = set->wide ? AGGREC_WIDE : 0,.hash64 = slot->hash64,.key = slot->key};
 
 		if (fixed && export_fixed(l, sink, set, s, slot))
@@ -488,39 +536,44 @@ export_groups(ParLocal *l, int s, const SiftAggRecSink *sink)
 			uint64		nulls;
 
 			group_slot_keys(l->g, set, &set->ht, slot, key, str, &nulls);
-			resetStringInfo(&l->keys);
+			sift_hbytes_reset(&l->keys);
 			h.hash64 = group_keys_put(l->g, set, key, str, nulls, &l->keys);
 			h.flags = AGGREC_DATUM_KEYS;
 			h.key.i64[0] = (int64) nulls;
-			kbytes = (const uint8 *) l->keys.data;
-			klen = (uint32) l->keys.len;
+			kbytes = l->keys.buf;
+			klen = l->keys.len;
 		}
 		else
-			kbytes = set->wide ? sift_ht_wide_key(&set->ht, slot, &klen) : NULL;
+		{
+			uint32		wklen = 0;
+
+			kbytes = set->wide ? sift_ht_wide_key(&set->ht, slot, &wklen) : NULL;
+			klen = wklen;
+		}
 		acc = (const AggAcc *) sift_ht_ext(&set->ht, slot);
 		if (h.flags & AGGREC_WIDE)
 		{
 			h.key.i64[0] = (int64) slot->key.wide.key_nulls;
-			h.key.i64[1] = klen;
+			h.key.i64[1] = (int64) klen;
 		}
 		do
 		{
 			uint8	   *rec;
-			uint32		rlen;
+			Size		rlen;
 
-			more = l->env->has_tail && tail_build(l, acc, out, &l->tail, first);
-			rlen = (uint32) MAXALIGN(base + klen + l->tail.len);
-			h.len = rlen;
+			more = l->env->has_tail && tail_build(l, acc, out, &l->tail, &tc);
+			rlen = MAXALIGN(base + klen + l->tail.len);
 			sift_agg_par_check_record_size(rlen);
+			h.len = (uint32) rlen;
 			rec = record_room(l, rlen);
 			memset(rec + base + klen, 0, rlen - base - klen);
 			if (klen > 0)
 				memcpy(rec + base, kbytes, klen);
-			memcpy(rec + base + klen, l->tail.data, l->tail.len);
+			if (l->tail.len > 0)
+				memcpy(rec + base + klen, l->tail.buf, l->tail.len);
 			memcpy(rec, &h, sizeof(h));
 			memcpy(rec + sizeof(h), out == NULL ? acc : out, accs);
-			sink->put(sink->arg, rec, rlen);
-			first = false;
+			sink->put(sink->arg, rec, h.len);
 		} while (more);
 	}
 	if (out != NULL)

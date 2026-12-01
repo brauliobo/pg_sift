@@ -1,6 +1,12 @@
-# The limits of the operators of src/agg at one allocation: a hash join row, a parallel record of a set of no keys.
-TESTS    += agg/join/grace agg/par/group_fold
-AUTOSTUB += agg/join/grace agg/par/group_fold
+# The limits of the operators of src/agg at one allocation: a hash join row, a parallel record of a set of no keys, spill/sink/OSA limits.
+TESTS    += agg/join/grace agg/par/group_fold agg/spill agg/par/sink_limit agg/osa/ship agg/ht/spill_limit
+AUTOSTUB += agg/join/grace agg/par/group_fold agg/par/sink_limit agg/osa/ship agg/ht/spill_limit
 XFLAGS_agg/join/grace     = -Wno-unused-function
 XFLAGS_agg/par/group_fold = -Wno-unused-function
-LIB_agg/par/group_fold  = agg/par/dist.c agg/group/ext.c agg/group/sets.c
+XFLAGS_agg/par/sink_limit = -Wno-unused-function
+XFLAGS_agg/osa/ship       = -Wno-unused-function
+XFLAGS_agg/ht/spill_limit = -Wno-unused-function
+LIB_agg/par/group_fold    = agg/par/dist.c agg/group/ext.c agg/group/sets.c
+LIB_agg/spill             = agg/spill.c
+LIB_agg/par/sink_limit    = agg/ht/ht.c agg/ht/rec.c agg/kern/hash.c
+LIB_agg/ht/spill_limit    = agg/ht/rec.c agg/ht/ht.c agg/kern/hash.c

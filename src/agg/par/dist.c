@@ -44,7 +44,7 @@ sift_agg_par_dist_lean(const SiftAggSpec *spec)
 }
 
 void
-sift_agg_par_check_record_size(uint32 rlen)
+sift_agg_par_check_record_size(Size rlen)
 {
 	if (rlen > MaxAllocSize)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a group key or a COUNT(DISTINCT) value is over 1 GB"),

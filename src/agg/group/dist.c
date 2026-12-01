@@ -566,14 +566,14 @@ put_slot_prefix(SiftAggGroup *g, AggSet *set, SiftDistinctKey *k, const SiftAggS
 		uint32		plen;
 
 		group_slot_keys(g, set, &set->ht, slot, keys, str, &nulls);
-		resetStringInfo(&g->kbuf);
+		sift_hbytes_reset(&g->kbuf);
 		hash = group_keys_put(g, set, keys, str, nulls, &g->kbuf);
-		plen = 2 * sizeof(uint64) + g->kbuf.len;
+		plen = 2 * sizeof(uint64) + (uint32) g->kbuf.len;
 		sift_dkey_reset(k);
 		sift_bytes_put(k, &plen, sizeof(plen));
 		sift_bytes_put(k, &nulls, sizeof(nulls));
 		sift_bytes_put(k, &hash, sizeof(hash));
-		sift_bytes_put(k, g->kbuf.data, g->kbuf.len);
+		sift_bytes_put(k, sift_hbytes_data(&g->kbuf), (uint32) g->kbuf.len);
 	}
 	else
 	{
@@ -814,22 +814,22 @@ group_dist_fold_value(SiftAggGroup *g, uint32 slot, const int64 *key, const Sift
 		SiftInlineKey16 packed;
 		uint32		plen;
 
-		resetStringInfo(&g->kbuf);
+		sift_hbytes_reset(&g->kbuf);
 		if (set->packed)
 		{
 			sift_pack_key(&set->pack, key, nulls, &packed);
-			appendBinaryStringInfo(&g->kbuf, (const char *) &packed, sizeof(packed));
+			sift_hbytes_put(&g->kbuf, &packed, sizeof(packed));
 		}
 		else
 			for (int i = 0; i < set->nk; i++)
 				if (str[i].p != NULL)
 					group_append_key_str(g, str[i].p, str[i].len);
 				else
-					appendBinaryStringInfo(&g->kbuf, (const char *) &key[i], sizeof(key[i]));
-		plen = sizeof(nulls) + g->kbuf.len;
+					sift_hbytes_put(&g->kbuf, &key[i], sizeof(key[i]));
+		plen = sizeof(nulls) + (uint32) g->kbuf.len;
 		sift_bytes_put(k, &plen, sizeof(plen));
 		sift_bytes_put(k, &nulls, sizeof(nulls));
-		sift_bytes_put(k, g->kbuf.data, g->kbuf.len);
+		sift_bytes_put(k, sift_hbytes_data(&g->kbuf), (uint32) g->kbuf.len);
 	}
 	if (is_text)
 		sift_dkey_bytes(k, text, len);
