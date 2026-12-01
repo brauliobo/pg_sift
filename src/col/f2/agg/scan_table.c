@@ -52,7 +52,7 @@ sift_f2_agg_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *q
 	s->leaves = sift_f2_agg_scan_leaves(s);
 	*o = (SiftStoreScanOpts) {.rel = rel,.store = store,.snap = snap,.preds = quals->preds,.npreds = quals->npreds,.leaves = s->leaves,.nleaves = s->ncols,
 		.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols),.grans = &s->grans};
-	o->zones = sift_f2_agg_zone_tests(s->spec, rel, &o->nzones, s->stats);
+	o->zones = sift_f2_agg_zone_tests(s->spec, rel, star, &o->nzones, s->stats);
 	s->preagg = s->emit != NULL && !s->spec->tid_range && !sift_agg_spec_distinct(s->spec) ? sift_agg_preagg_begin(s->spec, NULL, store->att_first, NULL, NULL, s->stats) : NULL;
 	o->gran_sink = s->preagg != NULL ? sift_agg_preagg_try_granule : NULL;
 	o->gran_arg = s->preagg;
@@ -86,7 +86,7 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 	sift_f2_agg_scan_setup(s, store->schema->cols, store->att_first, star);
 	reads = quals->possible && (s->pipe == NULL || !sift_agg_star_joins_none(star));
 	o.leaves = sift_f2_agg_scan_leaves(s);
-	o.zones = sift_f2_agg_zone_tests(s->spec, rel, &o.nzones, s->stats);
+	o.zones = sift_f2_agg_zone_tests(s->spec, rel, star, &o.nzones, s->stats);
 	o.nleaves = s->ncols;
 	o.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols);
 	o.dict_leaves = s->rows != NULL ? table_dict_leaves(s, store->ncols) : NULL;

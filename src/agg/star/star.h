@@ -21,6 +21,7 @@
 #define SIFT_STAR_MAX_KEYS		4
 #define SIFT_STAR_MAX_PAY		16
 #define SIFT_STAR_EXACT_MAX		1024	/* the keys a dimension tells the scan as a list; above it only the range of them and a filter do */
+#define SIFT_STAR_RANGE_LIST_MAX 16		/* the disjoint sorted intervals a period dimension pushes before falling back to its envelope */
 
 typedef enum SiftAggJoinMode
 {
@@ -256,11 +257,18 @@ extern uint32 sift_star_expand(const SiftStarDim *d, const SiftStarProbe *p, con
 extern bool sift_star_cursor_done(const SiftStarCursor *cur, uint16 n);
 
 /* What a key column of the dimension tells the scan of the fact table, from the keys it holds */
+typedef struct SiftStarRange
+{
+	int64		lo;
+	int64		hi;
+} SiftStarRange;
+
 typedef enum SiftStarPushKind
 {
 	SSP_NONE,					/* nothing (an anti join, a left join, a float key, more distinct strings than SIFT_STAR_EXACT_MAX) */
 	SSP_EXACT,					/* the key is one of nkeys values (none: the join keeps no fact row): an IN list the marks of a part answer exactly */
-	SSP_RANGE					/* an integer key is in [lo, hi]: the zones and marks of the parts and granules; a filter on the keys (agg/sip_scan.h) on top when there are many */
+	SSP_RANGE,					/* an integer key is in [lo, hi]: the zones and marks of the parts and granules; a filter on the keys (agg/sip_scan.h) on top when there are many */
+	SSP_RANGE_LIST				/* an integer key is in one of nranges disjoint sorted intervals within [lo, hi] (at most SIFT_STAR_RANGE_LIST_MAX) */
 } SiftStarPushKind;
 
 typedef struct SiftStarPush
@@ -271,6 +279,8 @@ typedef struct SiftStarPush
 	uint32		nkeys;
 	int64		lo;				/* an integer key: the least and the greatest of its values */
 	int64		hi;
+	int			nranges;		/* SSP_RANGE_LIST: disjoint sorted inclusive intervals [lo, hi] */
+	SiftStarRange ranges[SIFT_STAR_RANGE_LIST_MAX];
 	bool		empty;			/* the join keeps no fact row: the scan need not run */
 } SiftStarPush;
 

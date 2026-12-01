@@ -167,6 +167,8 @@ rows_fold(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, stru
 	SiftSrcFold *f;
 	const struct SiftTidBridge *bridge;
 
+	if (!is_table)
+		sift_f1_star_prunes(index, star, &o.scan);
 	if (star != NULL)
 	{
 		a.group = totals;

@@ -13,6 +13,7 @@
 
 #include "agg/datum.h"
 #include "agg/star/keys.h"
+#include "agg/star/run.h"
 
 /* A column the zones of the index order by the int64 of its value */
 static bool
@@ -71,6 +72,26 @@ fit_int_push(const SiftStarDim *d, int k, Oid typid, SiftStarPush *push)
 	}
 	push->keys = keys;
 	push->nkeys = m;
+	if (push->kind == SSP_RANGE_LIST)
+	{
+		int			nr = 0;
+
+		for (int i = 0; i < push->nranges; i++)
+		{
+			const int64 lo = Max(push->ranges[i].lo, tlo),
+						hi = Min(push->ranges[i].hi, thi);
+
+			if (lo <= hi)
+				push->ranges[nr++] = (SiftStarRange) {lo, hi};
+		}
+		push->nranges = nr;
+		push->empty |= nr == 0;
+		if (nr == 1)
+			push->kind = SSP_RANGE;
+		push->lo = nr > 0 ? push->ranges[0].lo : 1;
+		push->hi = nr > 0 ? push->ranges[nr - 1].hi : 0;
+		return;
+	}
 	push->lo = Max(push->lo, tlo);
 	push->hi = Min(push->hi, thi);
 	push->empty |= push->kind != SSP_NONE && push->lo > push->hi;
@@ -111,34 +132,73 @@ empty_push(SiftStarPush push, bool is_int)
 }
 
 bool
-sift_agg_star_push_keys(const SiftAggXDim *xd, const SiftStarDim *d, int k, Relation index, uint32 in_max, ScanKey out, int *n)
+sift_agg_star_fit_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush *out)
+{
+	const Oid	typid = xd->ftype[k];
+	const Oid	ktype = sift_star_period(xd->mode) ? get_range_subtype(xd->ktype[k]) : xd->ktype[k];
+	const bool	is_int = d->shape.kcls[k] == SSC_INT;
+	SiftStarPush push;
+
+	if (!OidIsValid(ktype) || (typid != ktype && !(int_key_type(typid) && int_key_type(ktype))) || !pushable_type(d, k, typid))
+		return false;
+	push = sift_star_push(d, k);
+	if (is_int)
+		fit_int_push(d, k, typid, &push);
+	*out = empty_push(push, is_int);
+	return out->kind != SSP_NONE;
+}
+
+bool
+sift_agg_star_emit_push_keys(const SiftAggXDim *xd, const SiftStarDim *d, int k, const SiftStarPush *push, Relation index, uint32 in_max, ScanKey out, int *n)
 {
 	const AttrNumber att = (AttrNumber) xd->fatt[k];
 	const Oid	typid = xd->ftype[k];
 	const bool	is_int = d->shape.kcls[k] == SSC_INT;
-	SiftStarPush push = sift_star_push(d, k);
 	const Oid	family = att >= 1 && att <= index->rd_index->indnatts ? index->rd_opfamily[att - 1] : InvalidOid;
 	const Oid	eq = OidIsValid(family) ? get_opfamily_member(family, typid, typid, BTEqualStrategyNumber) : InvalidOid,
 				ge = OidIsValid(family) ? get_opfamily_member(family, typid, typid, BTGreaterEqualStrategyNumber) : InvalidOid,
 				le = OidIsValid(family) ? get_opfamily_member(family, typid, typid, BTLessEqualStrategyNumber) : InvalidOid;
-	bool		bounds,
-				in;
+	const bool	bounds = is_int && push->kind != SSP_NONE && OidIsValid(ge) && OidIsValid(le),
+				in = push->kind == SSP_EXACT && (!is_int || push->nkeys <= in_max) && OidIsValid(eq);
 
-	if ((typid != xd->ktype[k] && !(int_key_type(typid) && int_key_type(xd->ktype[k]))) || !pushable_type(d, k, typid))
-		return false;
-	if (is_int)
-		fit_int_push(d, k, typid, &push);
-	push = empty_push(push, is_int);
-	bounds = is_int && push.kind != SSP_NONE && OidIsValid(ge) && OidIsValid(le);
-	in = push.kind == SSP_EXACT && (!is_int || push.nkeys <= in_max) && OidIsValid(eq);
 	if (!(bounds || in))
 		return false;
 	if (bounds)
 	{
-		bound_key(index, att, typid, BTGreaterEqualStrategyNumber, ge, push.lo, &out[(*n)++]);
-		bound_key(index, att, typid, BTLessEqualStrategyNumber, le, push.hi, &out[(*n)++]);
+		bound_key(index, att, typid, BTGreaterEqualStrategyNumber, ge, push->lo, &out[(*n)++]);
+		bound_key(index, att, typid, BTLessEqualStrategyNumber, le, push->hi, &out[(*n)++]);
 	}
 	if (in)
-		in_key(index, att, typid, eq, d, k, &push, &out[(*n)++]);
+		in_key(index, att, typid, eq, d, k, push, &out[(*n)++]);
 	return true;
+}
+
+bool
+sift_agg_star_push_keys(const SiftAggXDim *xd, const SiftStarDim *d, int k, Relation index, uint32 in_max, ScanKey out, int *n)
+{
+	SiftStarPush push;
+
+	return sift_agg_star_fit_push(xd, d, k, &push) && sift_agg_star_emit_push_keys(xd, d, k, &push, index, in_max, out, n);
+}
+
+ScanKey
+sift_agg_star_scan_keys(SiftAggStarRun *r, Relation index, ScanKey keys, int nkeys, uint32 in_max, int *n)
+{
+	int			att[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS],
+				key[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	const SiftAggXDim *xdim[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	const SiftStarDim *dim[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	SiftStarPush push[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	const int	np = sift_agg_star_attr_pushes(r, att, xdim, dim, key, push);
+	ScanKey		out = palloc(Max((Size) nkeys + 3 * (Size) np, 1) * sizeof(ScanKeyData));
+	Bitmapset  *filtered = NULL;
+
+	if (nkeys > 0)
+		memcpy(out, keys, nkeys * sizeof(ScanKeyData));
+	*n = nkeys;
+	for (int i = 0; i < np; i++)
+		if (sift_agg_star_emit_push_keys(xdim[i], dim[i], key[i], &push[i], index, in_max, out, n))
+			filtered = bms_add_member(filtered, att[i]);
+	sift_agg_star_set_key_filters(r, (uint32) bms_num_members(filtered));
+	return out;
 }

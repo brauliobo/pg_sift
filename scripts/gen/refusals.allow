@@ -8,7 +8,7 @@ cost/card.c: compare_pred in_pred leaf_value op_pred sift_agg_card_rel # helpers
 cost/card_est.c: mcv_find vals_ordered zone_decides # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 cost/cost.c: cheap_native_lookup row_search # predicates for the cached scan open cost
 cost/price.c: match_walker zone_answers # a qual walker and a zone capability test for pricing: false gives up no arm of the planner
-cost/range_join.c: range_conds # shape test of a selectivity estimate: false keeps the estimate of PostgreSQL, no arm of the planner is given up
+cost/range_join.c: const_range_qual dim_range_consts interval_from_const list_column_vals merge_const_ranges range_conds # shape tests of range-join selectivity and pruning estimates: false keeps the fallback estimate, no arm of the planner is given up
 cost/read.c: param_keyed # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 cube.c: agg_cubeable linear_of sift_agg_agg_linear key_cubeable sift_agg_linear_sum spec_cube_aggs sift_agg_spec_cubeable # shape tests of the statements a stored cube can answer: false is not this shape, and the scan reads the units as it always did
 dictseen.c: sift_dictseen_batch # a dictionary above the limits is not taken and the caller reads its rows as strings
@@ -113,7 +113,7 @@ source_rel.c: sift_agg_base_rel_ok sift_agg_plan_bind sift_agg_rel_has_source # 
 spill.c: sift_spill_get # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 star/dense.c: reserve_payload sift_star_dense_reserve widen # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 star/exec.c: hash_add key_matches leave_dense rows_equal sift_star_dim_add sift_star_dim_splits # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
-star/keys.c: sift_agg_star_push_keys # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
+star/keys.c: sift_agg_star_emit_push_keys sift_agg_star_fit_push # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 star/plan.c: add_key clause_key equivalence_keys joins_ok seed_dims seen_add sift_agg_star_column sift_agg_star_joined_col # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 star/plan.c: dim_rel_readable image_key_type outer_nullable placeholders_ok reads_volatile sift_agg_in_target # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 star/leaves.c: dim_scan index_holds next_batch pick_index # the reader of a lookup table from the leaves of its index (agg/star/leaves.h): false is a plan it does not read, or the end of the rows, and the table is read through its plan

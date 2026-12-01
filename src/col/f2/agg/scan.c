@@ -405,7 +405,7 @@ sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, Sif
 
 	s->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg scan");
 	old = MemoryContextSwitchTo(s->cx);
-	s->defs = defs;
+	s->defs = defs; s->star = star;
 	s->first = first;
 	s->cols = palloc0((spec->nkeys + nvec + (spec->scope_weights != NULL) + spec->nderive * (1 + SIFT_AGG_MAX_CASE) + sift_agg_spec_pg_inputs(spec) + (x != NULL ? x->ndims * SIFT_STAR_MAX_KEYS + x->nrcol : 0) + (spec->vqual != NIL ? SIFT_AGG_MAX_COLS : 0)) * SIFT_COL_MAX_LANES * sizeof(AggCol));
 	s->keyvec = palloc(Max(spec->nkeys, 1) * sizeof(SiftVec *));
@@ -720,7 +720,7 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 {
 	IndexScanDesc scan = sift_index_beginscan(heap, index, snap, nkeys);
 	int			nzones;
-	const SiftColPrune *zones = sift_f2_agg_zone_tests(s->spec, index, &nzones, s->stats);
+	const SiftColPrune *zones = sift_f2_agg_zone_tests(s->spec, index, s->star, &nzones, s->stats);
 	const int  *leaves = sift_f2_agg_scan_leaves(s);
 	SiftPinWin *window = s->par == NULL && s->pin == NULL && s->group != NULL && s->rows == NULL && s->pipe == NULL &&
 		s->emit == NULL && s->gate == NULL && bridge == NULL ? sift_pin_win_json(index, snap, leaves, s->ncols, s->defs, par_part_ok, s) : NULL;
@@ -904,7 +904,7 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 	index_rescan(s->scan, keys, nkeys, NULL, 0);
 	sift_f2_scan_set_dict_leaves(s->scan, sift_f2_agg_dict_leaves(s));
 	sift_f2_scan_count_granules(s->scan, &s->grans);
-	zones = sift_f2_agg_zone_tests(spec, index, &nzones, stats);
+	zones = sift_f2_agg_zone_tests(spec, index, star, &nzones, stats);
 	sift_f2_scan_set_zones(s->scan, zones, nzones);
 	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
 	s->preagg = s->emit != NULL && !spec->tid_range && !sift_agg_spec_distinct(spec) ? sift_agg_preagg_begin(spec, NULL, sift_col_rel(index)->first, &s->vet, &s->vis, stats) : NULL;

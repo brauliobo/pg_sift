@@ -137,6 +137,7 @@ struct SiftAggScan
 	AggVisMap	vis;
 	AggColStat  *stat;			/* an ungrouped aggregate of integer columns: the totals of the parts it has read whole */
 	const SiftColDef *defs;		/* the leaves of the index or table, by id */
+	struct SiftAggStarRun *star;	/* the dimensions of a star join (NULL: none) */
 	SiftAggPipe *pipe;			/* the dimensions of a star join (agg/pipe.h) */
 	const int  *first;			/* the first leaf of each attribute of the host */
 	SiftVec   **fact;			/* the vectors of the columns, for the pipe, and for a row Top-N the heap addresses of the rows (tidvec) after them */
@@ -183,7 +184,7 @@ extern bool *sift_f2_agg_dict_leaves(const AggScan *s);
 extern void sift_f2_agg_sink(void *arg, const SiftF2Batch *b);
 /* zones.c: the OR quals of the spec, and its equalities of a periodic calendar step, as zone tests of the granules of the index (*n of them; the second kind counted in stats) */
 extern bool sift_f2_agg_range_test(const SiftAggInput *in, const SiftColSchema *schema, const int *first, const Node *q, SiftColPrune *out);
-extern const SiftColPrune *sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, int *n, SiftAggScanStats *stats);
+extern const SiftColPrune *sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, const struct SiftAggStarRun *star, int *n, SiftAggScanStats *stats);
 /* The granules the scan counted since the last call, added to its stats */
 extern void sift_f2_agg_flush_grans(AggScan *s);
 extern int	sift_f2_agg_slot_of(AggScan *s, const int *first, const SiftAggCol *c, bool takes_nan);

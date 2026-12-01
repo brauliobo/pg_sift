@@ -18,6 +18,7 @@
 
 #include "agg/engine.h"
 #include "agg/ext.h"
+#include "agg/star/run.h"
 #include "col/am.h"
 #include "col/am/preds.h"
 #include "col/pg.h"
@@ -280,7 +281,7 @@ SiftF1Scan
 sift_f1_key_scan(Relation index, ScanKey keys, int nkeys, const List *quals)
 {
 	/* check-memory: allow the scan keys and quals of one statement */
-	SiftF1Scan	scan = {.prunes = palloc((nkeys + list_length(quals) + 1) * sizeof(SiftSrcPrune))};
+	SiftF1Scan	scan = {.prunes = palloc((nkeys + list_length(quals) + SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS + 1) * sizeof(SiftSrcPrune))};
 	const SiftSrcLayout *lay = sift_f1_reader_of(false)->layout(index);
 
 	for (int i = 0; i < nkeys; i++)
@@ -309,6 +310,34 @@ sift_f1_key_scan(Relation index, ScanKey keys, int nkeys, const List *quals)
 	return scan;
 }
 
+void
+sift_f1_star_prunes(Relation index, const SiftAggStarRun *star, SiftF1Scan *scan)
+{
+	const SiftSrcLayout *lay;
+	int			att[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS],
+				key[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	const SiftAggXDim *xdim[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	const SiftStarDim *dim[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	SiftStarPush push[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+	const int	np = index != NULL && star != NULL ? sift_agg_star_attr_pushes(star, att, xdim, dim, key, push) : 0;
+
+	if (np == 0)
+		return;
+	lay = sift_f1_reader_of(false)->layout(index);
+	for (int i = 0; i < np; i++)
+	{
+		const SiftSrcLeaf *l = att[i] > 0 ? sift_f1_att_leaf(lay, att[i]) : NULL;
+
+		if (l == NULL || l->wide || (l->vtype != SCV_I32 && l->vtype != SCV_I64) || push[i].kind != SSP_RANGE_LIST)
+			continue;
+		SiftSrcPrune *kids = palloc(push[i].nranges * sizeof(SiftSrcPrune));
+
+		for (int j = 0; j < push[i].nranges; j++)
+			kids[j] = (SiftSrcPrune) {.leaf = l->id,.lo = push[i].ranges[j].lo,.hi = push[i].ranges[j].hi};
+		scan->prunes[scan->nprunes++] = (SiftSrcPrune) {.any = true,.nkids = push[i].nranges,.kids = kids};
+	}
+}
+
 static void
 zone_scan_run(const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip,
 			  const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, struct SiftAggStarRun *star, bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge),
@@ -317,6 +346,7 @@ zone_scan_run(const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation h
 	SiftSrcFoldArgs a = {.spec = spec,.group = g,.stats = stats,.star = star,.host = index,.quals = sift_srcfold_scankey_quals(index, keys, nkeys)};
 	SiftF1Scan	scan = sift_f1_key_scan(index, keys, nkeys, spec->vqual);
 
+	sift_f1_star_prunes(index, star, &scan);
 	SIFT_INVARIANT(nskip == 0 && router == NULL, "Format 1 has no device parts or scope summaries to scan index %u by", RelationGetRelid(index));
 	fold_run(&a, snap, &scan, next_chunk, chunk_arg);
 }

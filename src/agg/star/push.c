@@ -66,6 +66,62 @@ push_of_column(const SiftStarDim *d, int k)
 	return push;
 }
 
+static SiftStarPush
+period_push(const SiftStarDim *d)
+{
+	const SiftStarShape *sh = &d->shape;
+	SiftStarRange ranges[SIFT_STAR_RANGE_LIST_MAX];
+	int			nr = 0;
+	int64		env_lo = PG_INT64_MAX,
+				env_hi = PG_INT64_MIN;
+	bool		overflow = false;
+
+	if (d->nrng == 0 || d->hull_min > d->hull_max)
+		return (SiftStarPush) {.kind = SSP_NONE,.empty = true};
+	for (uint32 i = 0; i < d->nrng; i++)
+	{
+		int64		lo = d->rng_lo[i],
+					hi = d->rng_hi[i];
+
+		if (!sh->lo_inc)
+		{
+			if (lo == PG_INT64_MAX)
+				continue;
+			lo++;
+		}
+		if (!sh->hi_inc)
+		{
+			if (hi == PG_INT64_MIN)
+				continue;
+			hi--;
+		}
+		if (lo > hi)
+			continue;
+		env_lo = Min(env_lo, lo);
+		env_hi = Max(env_hi, hi);
+		if (overflow)
+			continue;
+		if (nr == 0)
+			ranges[nr++] = (SiftStarRange) {lo, hi};
+		else if (lo <= ranges[nr - 1].hi || (ranges[nr - 1].hi < PG_INT64_MAX && lo == ranges[nr - 1].hi + 1))
+			ranges[nr - 1].hi = Max(ranges[nr - 1].hi, hi);
+		else if (nr < SIFT_STAR_RANGE_LIST_MAX)
+			ranges[nr++] = (SiftStarRange) {lo, hi};
+		else
+			overflow = true;
+	}
+	if (nr == 0)
+		return (SiftStarPush) {.kind = SSP_NONE,.empty = true};
+	if (overflow || nr == 1)
+		return (SiftStarPush) {.kind = SSP_RANGE,.lo = env_lo,.hi = env_hi};
+	{
+		SiftStarPush push = {.kind = SSP_RANGE_LIST,.lo = ranges[0].lo,.hi = ranges[nr - 1].hi,.nranges = nr};
+
+		memcpy(push.ranges, ranges, (size_t) nr * sizeof(SiftStarRange));
+		return push;
+	}
+}
+
 SiftStarPush
 sift_star_push(const SiftStarDim *d, int k)
 {
@@ -75,12 +131,7 @@ sift_star_push(const SiftStarDim *d, int k)
 	if (sift_star_keeps_fact(sh->mode) || sift_star_anti(sh->mode) || sh->nkeys <= k || (sift_star_period(sh->mode) && (sh->left || k > 0)))
 		return push;
 	if (sift_star_period(sh->mode))
-	{
-		push.empty = d->hull_min > d->hull_max;
-		if (!push.empty)
-			push = (SiftStarPush) {.kind = SSP_RANGE,.lo = d->hull_min,.hi = d->hull_max};
-		return push;
-	}
+		return period_push(d);
 	push.empty = d->ndistinct == 0;
 	if (push.empty)
 		push.kind = SSP_EXACT;

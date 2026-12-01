@@ -14,22 +14,29 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/restrictinfo.h"
 #include "parser/parsetree.h"
+#include "utils/array.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/rangetypes.h"
+#include "utils/selfuncs.h"
 #include "utils/typcache.h"
 
 #include "agg/cost/card.h"
+#include "agg/cost/cost.h"
+#include "agg/engine.h"
+#include "agg/ext.h"
+#include "agg/safety.h"
 #include "agg/settings.h"
 
-/* the constants of column `resno` of the VALUES list a CTE or a VALUES entry reads, NIL when it is anything else (a filter, a join, an expression that is not a constant) */
-static List *
-list_column(PlannerInfo *root, RangeTblEntry *rte, int resno)
+/* the constants of column `resno` of the VALUES list a CTE or a VALUES entry reads, false when it is anything else; skips NULLs only when allow_null */
+static bool
+list_column_vals(PlannerInfo *root, RangeTblEntry *rte, int resno, bool allow_null, List **out)
 {
 	RangeTblEntry *values = rte;
-	List	   *out = NIL;
 
+	*out = NIL;
 	if (rte->rtekind == RTE_CTE)
 	{
 		PlannerInfo *body = sift_agg_cte_root(root, rte);
@@ -38,31 +45,45 @@ list_column(PlannerInfo *root, RangeTblEntry *rte, int resno)
 		Var		   *v;
 
 		if (body == NULL)
-			return NIL;
+			return false;
 		q = body->parse;
 		if (q->hasAggs || q->hasWindowFuncs || q->hasTargetSRFs || q->setOperations || q->limitCount ||
 			q->jointree == NULL || q->jointree->quals != NULL || list_length(q->jointree->fromlist) != 1)
-			return NIL;
+			return false;
 		foreach_node(TargetEntry, t, q->targetList)
 			if (t->resno == resno && !t->resjunk)
 				te = t;
 		if (te == NULL || !IsA(te->expr, Var))
-			return NIL;
+			return false;
 		v = (Var *) te->expr;
 		values = rt_fetch(v->varno, q->rtable);
 		resno = v->varattno;
 	}
 	if (values->rtekind != RTE_VALUES || values->values_lists == NIL)
-		return NIL;
+		return false;
 	foreach_ptr(List, row, values->values_lists)
 	{
 		Node	   *e = list_nth(row, resno - 1);
 
-		if (!IsA(e, Const) || ((Const *) e)->constisnull)
-			return NIL;
-		out = lappend(out, e);
+		if (!IsA(e, Const))
+			return false;
+		if (((Const *) e)->constisnull)
+		{
+			if (!allow_null)
+				return false;
+			continue;
+		}
+		*out = lappend(*out, e);
 	}
-	return out;
+	return true;
+}
+
+static List *
+list_column(PlannerInfo *root, RangeTblEntry *rte, int resno)
+{
+	List	   *out;
+
+	return list_column_vals(root, rte, resno, false, &out) ? out : NIL;
 }
 
 /* the btree operator of the strategy for the type, 0 when it has none */
@@ -201,4 +222,392 @@ sift_agg_range_join_rows(PlannerInfo *root, RelOptInfo *rel)
 		return;
 	foreach_node(RestrictInfo, rinfo, rel->joininfo)
 		range_join_clause(root, rel, rinfo);
+}
+
+static const Var *
+strip_var(const Node *n)
+{
+	while (n != NULL && IsA(n, RelabelType))
+		n = (const Node *) ((const RelabelType *) n)->arg;
+	return n != NULL && IsA(n, Var) && ((const Var *) n)->varlevelsup == 0 ? (const Var *) n : NULL;
+}
+
+static bool
+dim_range_consts(PlannerInfo *root, const Var *rng, List **out)
+{
+	RangeTblEntry *rte = planner_rt_fetch(rng->varno, root);
+	RelOptInfo *dim = rng->varno < (Index) root->simple_rel_array_size ? root->simple_rel_array[rng->varno] : NULL;
+
+	if (list_column_vals(root, rte, rng->varattno, true, out))
+		return true;
+	if (dim != NULL && dim->rtekind == RTE_SUBQUERY && dim->subroot != NULL)
+	{
+		const Query *q = dim->subroot->parse;
+		const TargetEntry *te = NULL;
+		const Var  *v;
+
+		if (!q->hasAggs && !q->hasWindowFuncs && !q->hasTargetSRFs && !q->setOperations && !q->limitCount &&
+			q->jointree != NULL && q->jointree->quals == NULL && list_length(q->jointree->fromlist) == 1)
+		{
+			foreach_node(TargetEntry, t, q->targetList)
+				if (t->resno == rng->varattno && !t->resjunk)
+					te = t;
+			v = te != NULL ? strip_var((const Node *) te->expr) : NULL;
+			if (v != NULL && list_column_vals(dim->subroot, rt_fetch(v->varno, q->rtable), v->varattno, true, out))
+				return true;
+		}
+	}
+	if (dim != NULL && dim->rtekind == RTE_RELATION)
+	{
+		foreach_node(RestrictInfo, ri, dim->baserestrictinfo)
+		{
+			const Node *cl = (const Node *) ri->clause;
+
+			if (IsA(cl, OpExpr) && list_length(((const OpExpr *) cl)->args) == 2)
+			{
+				const OpExpr *op = (const OpExpr *) cl;
+				const Node *a = linitial(op->args),
+						   *b = lsecond(op->args);
+				const Var  *v = strip_var(a);
+				const Const *c = IsA(b, Const) ? (const Const *) b : NULL;
+				const bool	eq = get_oprrest(op->opno) == F_EQSEL;
+				bool		sub = op->opfuncid == F_RANGE_CONTAINED_BY;
+
+				if (v == NULL && IsA(a, Const))
+				{
+					v = strip_var(b);
+					c = (const Const *) a;
+					sub = op->opfuncid == F_RANGE_CONTAINS;
+				}
+				if (v != NULL && c != NULL && v->varno == rng->varno && v->varattno == rng->varattno && (eq || sub))
+				{
+					*out = c->constisnull ? NIL : list_make1((Const *) c);
+					return true;
+				}
+			}
+			else if (IsA(cl, ScalarArrayOpExpr))
+			{
+				const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) cl;
+				const Var  *v = list_length(sa->args) == 2 ? strip_var(linitial(sa->args)) : NULL;
+				const Node *arr = list_length(sa->args) == 2 ? lsecond(sa->args) : NULL;
+
+				if (sa->useOr && v != NULL && v->varno == rng->varno && v->varattno == rng->varattno &&
+					get_oprrest(sa->opno) == F_EQSEL && IsA(arr, Const) && !((const Const *) arr)->constisnull)
+				{
+					ArrayType  *a = DatumGetArrayTypeP(((const Const *) arr)->constvalue);
+					Oid			et = ARR_ELEMTYPE(a);
+					int16		len;
+					bool		byval;
+					char		align;
+					Datum	   *el;
+					bool	   *nl;
+					int			n;
+
+					*out = NIL;
+					get_typlenbyvalalign(et, &len, &byval, &align);
+					deconstruct_array(a, et, len, byval, align, &el, &nl, &n);
+					for (int i = 0; i < n; i++)
+						if (!nl[i])
+							*out = lappend(*out, makeConst(et, -1, InvalidOid, len, el[i], false, byval));
+					return true;
+				}
+			}
+		}
+	}
+	foreach_node(EquivalenceClass, ec, root->eq_classes)
+	{
+		bool		has_rng = false;
+		Const	   *c = NULL;
+
+		if (!ec->ec_has_const || ec->ec_broken)
+			continue;
+		foreach_node(EquivalenceMember, em, ec->ec_members)
+		{
+			const Var  *v = strip_var((const Node *) em->em_expr);
+
+			if (v != NULL && v->varno == rng->varno && v->varattno == rng->varattno)
+				has_rng = true;
+			else if (em->em_is_const && IsA(em->em_expr, Const))
+				c = (Const *) em->em_expr;
+		}
+		if (has_rng && c != NULL)
+		{
+			*out = c->constisnull ? NIL : list_make1(c);
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool
+interval_from_const(const Const *r, Oid ftype, int64 *lo_out, int64 *hi_out, bool *empty_out)
+{
+	TypeCacheEntry *rt = lookup_type_cache(r->consttype, TYPECACHE_RANGE_INFO);
+	RangeBound	lower,
+				upper;
+	bool		empty = r->constisnull;
+	int64		lo,
+				hi;
+
+	if (rt->rngelemtype == NULL || rt->rngelemtype->type_id != ftype)
+		return false;
+	if (!empty)
+		range_deserialize(rt, DatumGetRangeTypeP(r->constvalue), &lower, &upper, &empty);
+	if (empty)
+	{
+		*empty_out = true;
+		return true;
+	}
+	lo = lower.infinite ? PG_INT64_MIN : ftype == INT2OID ? DatumGetInt16(lower.val) : (ftype == INT4OID || ftype == DATEOID) ? DatumGetInt32(lower.val) : DatumGetInt64(lower.val);
+	hi = upper.infinite ? PG_INT64_MAX : ftype == INT2OID ? DatumGetInt16(upper.val) : (ftype == INT4OID || ftype == DATEOID) ? DatumGetInt32(upper.val) : DatumGetInt64(upper.val);
+	if ((!lower.infinite && !lower.inclusive && lo == PG_INT64_MAX) || (!upper.infinite && !upper.inclusive && hi == PG_INT64_MIN))
+	{
+		*empty_out = true;
+		return true;
+	}
+	lo += !lower.infinite && !lower.inclusive;
+	hi -= !upper.infinite && !upper.inclusive;
+	*empty_out = lo > hi;
+	*lo_out = lo;
+	*hi_out = hi;
+	return true;
+}
+
+static int
+star_range_cmp(const void *a, const void *b)
+{
+	const SiftStarRange *x = a,
+			   *y = b;
+
+	if (x->lo != y->lo)
+		return x->lo < y->lo ? -1 : 1;
+	return (x->hi > y->hi) - (x->hi < y->hi);
+}
+
+static bool
+merge_const_ranges(const List *ranges, Oid ftype, SiftStarRange *out, int *nr_out, bool *all_empty)
+{
+	const int	cap = Max(list_length(ranges), 1);
+	SiftStarRange *raw = palloc(cap * sizeof(SiftStarRange));
+	int			n = 0,
+				nr = 0;
+	int64		env_lo = PG_INT64_MAX,
+				env_hi = PG_INT64_MIN;
+	bool		overflow = false;
+
+	foreach_node(Const, r, ranges)
+	{
+		int64		lo,
+					hi;
+		bool		empty = false;
+
+		if (!interval_from_const(r, ftype, &lo, &hi, &empty))
+			return false;
+		if (!empty)
+			raw[n++] = (SiftStarRange) {lo, hi};
+	}
+	if (n == 0)
+	{
+		*all_empty = true;
+		*nr_out = 0;
+		return true;
+	}
+	qsort(raw, n, sizeof(SiftStarRange), star_range_cmp);
+	for (int i = 0; i < n; i++)
+	{
+		env_lo = Min(env_lo, raw[i].lo);
+		env_hi = Max(env_hi, raw[i].hi);
+		if (overflow)
+			continue;
+		if (nr == 0)
+			out[nr++] = raw[i];
+		else if (raw[i].lo <= out[nr - 1].hi || (out[nr - 1].hi < PG_INT64_MAX && raw[i].lo == out[nr - 1].hi + 1))
+			out[nr - 1].hi = Max(out[nr - 1].hi, raw[i].hi);
+		else if (nr < SIFT_STAR_RANGE_LIST_MAX)
+			out[nr++] = raw[i];
+		else
+			overflow = true;
+	}
+	if (overflow)
+	{
+		out[0] = (SiftStarRange) {env_lo, env_hi};
+		nr = 1;
+	}
+	*all_empty = false;
+	*nr_out = nr;
+	return true;
+}
+
+static double
+prune_ranges_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, double granules, Var *col, const List *ranges)
+{
+	SiftStarRange merged[SIFT_STAR_RANGE_LIST_MAX];
+	int			nr = 0,
+				leaf = -1;
+	bool		all_empty = false;
+	const double floor_share = 1.0 / Max(granules, 1.0);
+
+	if (!merge_const_ranges(ranges, col->vartype, merged, &nr, &all_empty))
+		return 1.0;
+	if (all_empty)
+		return floor_share;
+	if (ix != NULL && view != NULL && view->n_sample > 0)
+	{
+		const int	icol = agg_index_col(ix, col->varattno);
+
+		if (icol >= 0)
+			leaf = sift_agg_card_leaf(ix, icol);
+		if (leaf >= 0 && (uint32) leaf < view->ncols)
+		{
+			uint32		keep = 0;
+
+			for (uint32 g = 0; g < view->n_sample; g++)
+			{
+				const SiftCardZone *z = &view->sample_zones[(Size) leaf * view->n_sample + g];
+				const uint32 nonnull = view->sample[g].nrows > z->nnull ? view->sample[g].nrows - z->nnull : 0;
+				bool		hit = false;
+
+				if (nonnull > 0)
+					for (int i = 0; i < nr && !hit; i++)
+						hit = z->max >= merged[i].lo && z->min <= merged[i].hi;
+				keep += hit;
+			}
+			return Min(Max((double) Max(keep, 1) / view->n_sample, floor_share), 1.0);
+		}
+	}
+	{
+		List	   *union_conds = NIL;
+		const Oid	ge = elem_operator(col->vartype, BTGreaterEqualStrategyNumber),
+					le = elem_operator(col->vartype, BTLessEqualStrategyNumber);
+		int16		len;
+		bool		byval;
+
+		if (!OidIsValid(ge) || !OidIsValid(le))
+			return 1.0;
+		get_typlenbyval(col->vartype, &len, &byval);
+		for (int i = 0; i < nr; i++)
+		{
+			List	   *conds = NIL;
+			const Datum lo_d = col->vartype == INT2OID ? Int16GetDatum((int16) merged[i].lo) : (col->vartype == INT4OID || col->vartype == DATEOID) ? Int32GetDatum((int32) merged[i].lo) : Int64GetDatum(merged[i].lo),
+						hi_d = col->vartype == INT2OID ? Int16GetDatum((int16) merged[i].hi) : (col->vartype == INT4OID || col->vartype == DATEOID) ? Int32GetDatum((int32) merged[i].hi) : Int64GetDatum(merged[i].hi);
+
+			if (merged[i].lo > PG_INT64_MIN)
+				conds = lappend(conds, make_opclause(ge, BOOLOID, false, (Expr *) copyObject(col), (Expr *) makeConst(col->vartype, col->vartypmod, col->varcollid, len, lo_d, false, byval), InvalidOid, col->varcollid));
+			if (merged[i].hi < PG_INT64_MAX)
+				conds = lappend(conds, make_opclause(le, BOOLOID, false, (Expr *) copyObject(col), (Expr *) makeConst(col->vartype, col->vartypmod, col->varcollid, len, hi_d, false, byval), InvalidOid, col->varcollid));
+			union_conds = lappend(union_conds, conds == NIL ? (Node *) makeBoolConst(true, false) : list_length(conds) == 1 ? linitial(conds) : (Node *) make_andclause(conds));
+		}
+		if (union_conds != NIL)
+		{
+			Node	   *expr = list_length(union_conds) == 1 ? linitial(union_conds) : (Node *) make_orclause(union_conds);
+			RestrictInfo *ri = make_simple_restrictinfo(root, (Expr *) expr);
+			const double share = sift_agg_clause_prune(root, list_make1(ri), ix != NULL ? sift_agg_lead_heap_att(ix) : 0);
+
+			return Min(Max(share, floor_share), 1.0);
+		}
+	}
+	return 1.0;
+}
+
+static bool
+const_range_qual(const Node *q, Index relid, Var **col_out, List **ranges_out)
+{
+	if (IsA(q, OpExpr) && list_length(((const OpExpr *) q)->args) == 2)
+	{
+		const OpExpr *op = (const OpExpr *) q;
+		const Node *a = linitial(op->args),
+				   *b = lsecond(op->args);
+
+		if (op->opfuncid == F_RANGE_CONTAINS_ELEM)
+		{
+			const Node *t = a;
+
+			a = b;
+			b = t;
+		}
+		else if (op->opfuncid != F_ELEM_CONTAINED_BY_RANGE)
+			return false;
+		if (strip_var(a) != NULL && strip_var(a)->varno == relid && strip_var(a)->varattno > 0 && IsA(b, Const))
+		{
+			*col_out = (Var *) strip_var(a);
+			*ranges_out = ((const Const *) b)->constisnull ? NIL : list_make1((Const *) b);
+			return true;
+		}
+		return false;
+	}
+	if (is_orclause(q))
+	{
+		Var		   *col = NULL;
+		List	   *all = NIL;
+
+		foreach_ptr(Node, arm, ((const BoolExpr *) q)->args)
+		{
+			Var		   *ac = NULL;
+			List	   *ar = NIL;
+
+			if (!const_range_qual(arm, relid, &ac, &ar) || (col != NULL && ac->varattno != col->varattno))
+				return false;
+			col = ac;
+			all = list_concat(all, ar);
+		}
+		if (col != NULL)
+		{
+			*col_out = col;
+			*ranges_out = all;
+			return true;
+		}
+	}
+	return false;
+}
+
+double
+sift_agg_range_join_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, const SiftCardStatsView *view, double granules)
+{
+	double		share = 1.0;
+
+	if (root == NULL || rel == NULL || spec == NULL)
+		return 1.0;
+	for (int d = 0; spec->ext != NULL && d < spec->ext->ndims; d++)
+	{
+		const SiftAggXDim *xd = &spec->ext->dim[d];
+		AttrNumber	att;
+
+		if (sift_star_preserves_dim(xd->mode))
+			break;
+		if ((xd->mode != SAGG_J_RANGE_SMALL && xd->mode != SAGG_J_RANGE_SEMI) || xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0 || xd->fatt[0] <= 0)
+			continue;
+		att = ix != NULL ? (xd->fatt[0] <= ix->ncolumns ? ix->indexkeys[xd->fatt[0] - 1] : 0) : (AttrNumber) xd->fatt[0];
+		if (att <= 0)
+			continue;
+		foreach_node(RestrictInfo, rinfo, rel->joininfo)
+		{
+			const OpExpr *op = (const OpExpr *) rinfo->clause;
+			const Node *a,
+					   *b;
+			const Var  *col,
+					   *rng;
+			List	   *ranges = NIL;
+
+			if (!IsA(rinfo->clause, OpExpr) || list_length(op->args) != 2 ||
+				(op->opfuncid != F_ELEM_CONTAINED_BY_RANGE && op->opfuncid != F_RANGE_CONTAINS_ELEM))
+				continue;
+			a = op->opfuncid == F_RANGE_CONTAINS_ELEM ? lsecond(op->args) : linitial(op->args);
+			b = op->opfuncid == F_RANGE_CONTAINS_ELEM ? linitial(op->args) : lsecond(op->args);
+			col = strip_var(a);
+			rng = strip_var(b);
+			if (col == NULL || rng == NULL || col->varno != rel->relid || col->varattno != att || rng->varno == rel->relid || rng->varattno <= 0)
+				continue;
+			if (dim_range_consts(root, rng, &ranges))
+				share = Min(share, prune_ranges_share(root, rel, ix, view, granules, (Var *) col, ranges));
+		}
+	}
+	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
+	{
+		Var		   *col = NULL;
+		List	   *ranges = NIL;
+
+		if (const_range_qual((const Node *) ri->clause, rel->relid, &col, &ranges) && (ix == NULL || agg_index_col(ix, col->varattno) >= 0))
+			share = Min(share, prune_ranges_share(root, rel, ix, view, granules, col, ranges));
+	}
+	return share;
 }

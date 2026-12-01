@@ -44,11 +44,17 @@ extern void sift_agg_star_scan_end(SiftAggStarRun *r, SiftAggPipe *p);
  */
 extern ScanKey sift_agg_star_scan_keys(SiftAggStarRun *r, Relation index, ScanKey keys, int nkeys, uint32 in_max, int *n);
 /*
+ * The keys a fact scan can test its columns by: of each inner or semi dimension ahead of the first RIGHT or FULL one keyed by a fact column (SAGG_SRC_ATTR), the attribute (att[i]),
+ * the table and its key (dim[i], key[i]), the dimension description (xdim[i]), and the fitted push (push[i]).
+ */
+extern int	sift_agg_star_attr_pushes(const SiftAggStarRun *r, int *att, const SiftAggXDim **xdim, const SiftStarDim **dim, int *key, SiftStarPush *push);
+/*
  * The keys an unnest scan of the pass can test the elements by: of each inner or semi dimension ahead of the first RIGHT or FULL one keyed by a column of the element (SAGG_SRC_ELEM), the column
  * (elem[i]), the table and its key (dim[i], key[i]) and what its keys prove (push[i]), at most SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS of them; the scan adds the columns it filtered.
  */
 extern int	sift_agg_star_elem_pushes(const SiftAggStarRun *r, int *elem, const SiftStarDim **dim, int *key, SiftStarPush *push);
 extern void sift_agg_star_add_key_filters(SiftAggStarRun *r, uint32 columns);
+extern void sift_agg_star_set_key_filters(SiftAggStarRun *r, uint32 columns);
 /* The dimensions of the pass for a pipe */
 extern void sift_agg_star_attach(const SiftAggStarRun *r, SiftAggPipe *p);
 /* After pass 0: every dimension fits in one pass (no class of keys or chunk is left for another) */

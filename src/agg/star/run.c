@@ -922,26 +922,47 @@ sift_agg_star_cache(const SiftAggStarRun *r, uint32 *hits, uint32 *built)
 static bool
 filters_fact(const SiftAggStarRun *r, int d)
 {
+	const SiftAggJoinMode mode = r->x->dim[d].mode;
+
 	for (int e = 0; e <= d; e++)
 		if (sift_star_preserves_dim(r->x->dim[e].mode))
 			return false;
-	return r->found[d] == NULL && (r->x->dim[d].mode == SAGG_J_INNER_EQUI || r->x->dim[d].mode == SAGG_J_SEMI_EQUI);
+	return r->found[d] == NULL && (mode == SAGG_J_INNER_EQUI || mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_RANGE_SMALL || mode == SAGG_J_RANGE_SEMI);
+}
+
+static int
+collect_pushes(const SiftAggStarRun *r, SiftAggSrc src, bool fit, int *slot, const SiftAggXDim **xdim, const SiftStarDim **dim, int *key, SiftStarPush *push)
+{
+	int			n = 0;
+
+	for (int d = 0; d < r->x->ndims; d++)
+	{
+		const SiftAggXDim *xd = &r->x->dim[d];
+
+		for (int k = 0; filters_fact(r, d) && k < xd->nkeys; k++)
+			if (xd->fsrc[k] == src && xd->kx[k] == 0 &&
+				(fit ? sift_agg_star_fit_push(xd, &r->dim[d], k, &push[n]) : (push[n] = sift_star_push(&r->dim[d], k)).kind != SSP_NONE))
+			{
+				slot[n] = src == SAGG_SRC_ATTR ? xd->fatt[k] : xd->fslot[k];
+				if (xdim != NULL)
+					xdim[n] = xd;
+				dim[n] = &r->dim[d];
+				key[n++] = k;
+			}
+	}
+	return n;
+}
+
+int
+sift_agg_star_attr_pushes(const SiftAggStarRun *r, int *att, const SiftAggXDim **xdim, const SiftStarDim **dim, int *key, SiftStarPush *push)
+{
+	return collect_pushes(r, SAGG_SRC_ATTR, true, att, xdim, dim, key, push);
 }
 
 int
 sift_agg_star_elem_pushes(const SiftAggStarRun *r, int *elem, const SiftStarDim **dim, int *key, SiftStarPush *push)
 {
-	int			n = 0;
-
-	for (int d = 0; d < r->x->ndims; d++)
-		for (int k = 0; filters_fact(r, d) && k < r->x->dim[d].nkeys; k++)
-			if (r->x->dim[d].fsrc[k] == SAGG_SRC_ELEM && r->x->dim[d].kx[k] == 0 && (push[n] = sift_star_push(&r->dim[d], k)).kind != SSP_NONE)
-			{
-				elem[n] = r->x->dim[d].fslot[k];
-				dim[n] = &r->dim[d];
-				key[n++] = k;
-			}
-	return n;
+	return collect_pushes(r, SAGG_SRC_ELEM, false, elem, NULL, dim, key, push);
 }
 
 void
@@ -950,25 +971,10 @@ sift_agg_star_add_key_filters(SiftAggStarRun *r, uint32 columns)
 	r->key_filters += columns;
 }
 
-ScanKey
-sift_agg_star_scan_keys(SiftAggStarRun *r, Relation index, ScanKey keys, int nkeys, uint32 in_max, int *n)
+void
+sift_agg_star_set_key_filters(SiftAggStarRun *r, uint32 columns)
 {
-	ScanKey		out = palloc(((Size) nkeys + 3 * SIFT_STAR_MAX_KEYS * r->x->ndims) * sizeof(ScanKeyData));
-	Bitmapset  *filtered = NULL;
-
-	if (nkeys > 0)
-		memcpy(out, keys, nkeys * sizeof(ScanKeyData));
-	*n = nkeys;
-	for (int d = 0; d < r->x->ndims; d++)
-	{
-		const SiftAggXDim *xd = &r->x->dim[d];
-
-		for (int k = 0; filters_fact(r, d) && k < xd->nkeys; k++)
-			if (xd->fsrc[k] == SAGG_SRC_ATTR && xd->kx[k] == 0 && sift_agg_star_push_keys(xd, &r->dim[d], k, index, in_max, out, n))
-				filtered = bms_add_member(filtered, xd->fatt[k]);
-	}
-	r->key_filters = (uint32) bms_num_members(filtered);
-	return out;
+	r->key_filters = columns;
 }
 
 void
