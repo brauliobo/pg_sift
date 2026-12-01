@@ -502,7 +502,8 @@ build_ranges(BuildState *bs, IndexInfo *info)
 	target = (int) Max(2.0, ceil(est_comp_bytes / part_target));
 	if (bs->nparticipants > 1 && tuples >= (double) bs->nparticipants * sift_f2_granule_rows())
 		target = Max(target, Min(bs->nparticipants * 2, (int) (tuples / sift_f2_granule_rows())));
-	if (tuples >= 2.0 * sift_f2_granule_rows())
+	if (bs->nparticipants > 1 && (double) bs->budget < 2.0 * mem_bpr * sift_f2_granule_rows() &&
+		tuples >= 2.0 * sift_f2_granule_rows())
 		target = Max(target, Min((int) ceil(est_mem_bytes / ((double) bs->budget * 0.9)),
 								 (int) (tuples / (sift_f2_granule_rows() / 2))));
 	target = Min(target, Min(SIFT_BUILD_MAX_PARTS, capacity / 2));
@@ -626,7 +627,8 @@ sift_f2_build_emit_row(SiftF2Build *bs, uint64 tid, uint32 xmin, uint32 cmin, co
 					   const SiftCell *cells, const SiftCell *const *elem, const SiftPendDelRec *del)
 {
 	if (bs->rb->n > 0 && run_full(bs) &&
-		(!bs->presorted || bs->rb->mem_bytes >= 2 * bs->budget || !same_lead_key(bs->rb, &bs->f->spec, cells)))
+		(!bs->presorted || bs->rb->n % sift_f2_granule_rows() == 0 ||
+		 bs->rb->mem_bytes >= 2 * bs->budget || !same_lead_key(bs->rb, &bs->f->spec, cells)))
 		write_run(bs);
 	if (del != NULL)
 		add_ended(bs, *del);
