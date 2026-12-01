@@ -3,7 +3,6 @@
 -- same query that the hybrid node refuses (a volatile qual is added), and the node is read from EXPLAIN.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
-DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE pp_text (id int PRIMARY KEY, tenant int NOT NULL, category int NOT NULL, body text NOT NULL);
 INSERT INTO pp_text SELECT i, i % 3, i % 20, concat_ws(' ', CASE WHEN i % 500 = 0 THEN 'rareterm' END, 'tok' || i % 11) FROM generate_series(1, 20000) i;
 CREATE INDEX pp_text_body ON pp_text USING sift (body) WHERE tenant = 1;

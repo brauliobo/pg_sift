@@ -3,7 +3,6 @@
 -- The statements run on a sift_col of a heap and on a sift_table, with committed, updated, inserted and deleted rows, and again in the transaction that changed them.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
-DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE da_col (id int PRIMARY KEY, tenant int NOT NULL, category int NOT NULL, region text NOT NULL, price float8 NOT NULL, amt numeric(10, 2) NOT NULL, body text NOT NULL);
 INSERT INTO da_col
 SELECT i, 1 + i % 400, 1 + i % 20, 'r' || (i % 6), (i % 97) * 1.5, (i % 53) * 2.25,

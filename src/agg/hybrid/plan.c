@@ -58,6 +58,7 @@ typedef struct SiftHybridStoreRef
 {
 	IndexOptInfo *index;
 	bool		is_table;
+	bool		numeric_keys;
 	Oid			relid;			/* a sift_table: the table */
 	SiftStoreSchema tsch;		/* and the schema of its store */
 } SiftHybridStoreRef;
@@ -139,6 +140,7 @@ pick_store(HybridPlan *h, RangeTblEntry *rte)
 
 		h->store.relid = rte->relid;
 		h->store.is_table = sift_store_ops_serves_hybrid(ops) && ops->zone != NULL && ops->schema(rte->relid, true, &h->store.tsch);
+		h->store.numeric_keys = h->store.is_table && ops->hybrid->numeric_keys;
 	}
 	else
 		h->store.index = col_index(h->rel);
@@ -212,6 +214,19 @@ is_key_set(Expr *clause)
 	return IsA(clause, BooleanTest) && ((BooleanTest *) clause)->booltesttype == IS_NOT_UNKNOWN && IsA(((BooleanTest *) clause)->arg, ScalarArrayOpExpr);
 }
 
+static Expr *
+table_qual(const SiftHybridStoreRef *store, Expr *clause)
+{
+	Expr	   *q = sift_store_table_qual(&store->tsch, clause);
+	List	   *args;
+
+	if (q == NULL || store->numeric_keys)
+		return q;
+	args = IsA(q, OpExpr) ? ((OpExpr *) q)->args :
+		IsA(q, ScalarArrayOpExpr) ? ((ScalarArrayOpExpr *) q)->args : NIL;
+	return args != NIL && exprType(linitial(args)) == NUMERICOID ? NULL : q;
+}
+
 /* A sift_table decides the comparisons with a constant and the NULL tests, all of them: no residual, no parameter, no key set */
 static bool
 classify_table_quals(HybridPlan *h)
@@ -222,7 +237,7 @@ classify_table_quals(HybridPlan *h)
 
 		if (ri == h->match)
 			continue;
-		if (ri->pseudoconstant || contain_volatile_functions((Node *) ri->clause) || !no_score(h, ri->clause) || (q = sift_store_table_qual(&h->store.tsch, ri->clause)) == NULL)
+		if (ri->pseudoconstant || contain_volatile_functions((Node *) ri->clause) || !no_score(h, ri->clause) || (q = table_qual(&h->store, ri->clause)) == NULL)
 			return false;
 		h->quals = lappend(h->quals, q);
 		h->qinfo = lappend_int(lappend_int(lappend_int(h->qinfo, SHQ_STD), 0), 0);
@@ -323,7 +338,7 @@ or_branch(HybridPlan *h, Expr *branch, List **quals, List **qinfo)
 		if (contain_mutable_functions((Node *) c) || !no_score(h, c))
 			return false;
 		if (h->store.is_table)
-			norm = sift_store_table_qual(&h->store.tsch, c);
+			norm = table_qual(&h->store, c);
 		else if (!sift_hybrid_qual_pushable(h->store.index, h->colrel, c, &q, &norm))
 			norm = NULL;
 		if (norm == NULL)
@@ -476,16 +491,19 @@ estimate(HybridPlan *h, SiftHybridEst *e)
 				sel_col = h->quals == NIL ? 1.0 : Min(1.0, clauselist_selectivity(h->root, h->quals, rel->relid, JOIN_INNER, NULL) * key_scale),
 				cold = 1.0 - Min(1.0, (double) effective_cache_size / Max((double) rel->pages, 1.0)),
 				sel_bm25 = clause_selectivity(h->root, (Node *) h->match_expr, rel->relid, JOIN_INNER, NULL),
-				postings = sift_query_postings(h->text, list_make1(h->query));
+				docs = rows * sel_bm25, postings = docs;
+	Cost		dict = 0;
 
+	if (sift_query_estimate(h->text, list_make1(h->query), &docs, &postings, &dict) && h->text->indpred != NIL)
+		sel_bm25 = Min(docs / rows, 1.0);
 	*e = (SiftHybridEst) {
 		.host = h->store.is_table ? SIFT_HYB_HOST_TABLE : SIFT_HYB_HOST_COL,.rows = rows,.granules = granules,
 		.col_granules = granules * (h->disjunct ? sift_hybrid_granule_hit(sel_col, rows / granules) : store_prune(h)),
 		.heap_fetch = h->store.is_table ? SIFT_TABLE_VET_OPS * cpu_operator_cost : SIFT_HYB_HEAP_ROW + random_page_cost * cold,
 		.row_fetch = (h->store.is_table ? SIFT_HYB_TABLE_ROW : SIFT_HYB_HEAP_ROW) + random_page_cost * cold,.sel_col = sel_col,
-		.sel_bm25 = sel_bm25,.postings = postings > 0 ? postings : rows * sel_bm25,
+		.sel_bm25 = sel_bm25,.postings = postings,
 		.limit = h->k,.hit_budget = work_mem * 1024.0,.ranked = h->ranked,.has_col_quals = h->quals != NIL,.covered = store_covers(h),
-		.sel_acl = 1.0,.has_residual = heap_checks(h),.bm25_dict_cost = sift_dict_cost(h->text, list_make1(h->query)),.allvisfrac = rel->allvisfrac,
+		.sel_acl = 1.0,.has_residual = heap_checks(h),.bm25_dict_cost = dict,.allvisfrac = rel->allvisfrac,
 		.reads_score = score_exprs(h->root, rel) != NIL,.heap_blocks = ceil(Max((double) rel->pages, 1.0) / SIFT_BLK_PAGES)
 	};
 	e->probe_rows = probe_rows(h);

@@ -87,7 +87,7 @@ slab_start_desc(const void *a, const void *b)
  * directory and stays whole. A slab claimed in a burst is as big as the burst needed, so one that the burst left with a few pages, or with nothing but the reserve, is cut down to what they take.
  */
 void
-sift_fsm_slabs_idle(const SiftFsmSlabTable *t, uint32 meta_free, ExtVec *out)
+sift_fsm_slabs_idle(Relation rel, const SiftFsmSlabTable *t, uint32 meta_free, BlockNumber end, ExtVec *out)
 {
 	const SiftFsmSlab *order[SIFT_FSM_ROOT_SLABS];
 	int			n = 0;
@@ -111,7 +111,10 @@ sift_fsm_slabs_idle(const SiftFsmSlabTable *t, uint32 meta_free, ExtVec *out)
 			left--;
 			continue;
 		}
-		keep = Min(s->nblocks, pg_nextpower2_32(Max(SIFT_FSM_SLAB_FIRST, Max(used_prefix(s), used + need))));
+		/* A reserve-only tail slab can return its suffix directly to the file. */
+		keep = pg_nextpower2_32(Max(used_prefix(s), used + need));
+		if (used > 0 || s->start + s->nblocks != end || rel->rd_rel->relkind != RELKIND_RELATION)
+			keep = Max(keep, SIFT_FSM_SLAB_FIRST);
 		if (keep < s->nblocks)
 		{
 			sift_fsm_extvec_add(out, s->start + keep, s->nblocks - keep, InvalidFullTransactionId);

@@ -169,14 +169,19 @@ sift_dict_cost(IndexOptInfo *index, List *queries)
 	return w.dict_cost;
 }
 
-/* The postings of the queries' terms on the index, which a scan of all of their matches walks; 0 when the queries are not known */
-double
-sift_query_postings(IndexOptInfo *index, List *queries)
+/* The estimated matches and posting work of a known query on this index, including its predicate. */
+bool
+sift_query_estimate(IndexOptInfo *index, List *queries, double *docs, double *postings, Cost *dict)
 {
 	IndexWork	w;
 
 	index_work(index->indexoid, index->reltablespace, queries, &w);
-	return w.known ? w.est.postings : 0;
+	if (!w.known)
+		return false;
+	*docs = w.est.docs;
+	*postings = w.est.postings;
+	*dict = w.dict_cost;
+	return true;
 }
 
 /*

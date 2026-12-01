@@ -877,6 +877,7 @@ Cost
 sift_agg_unnest_exists_cost(const AggPlan *p)
 {
 	double		ops = 0;
+	double		predicates = 0;
 
 	foreach_ptr(TestBuilt, b, p->tests)
 	{
@@ -885,8 +886,9 @@ sift_agg_unnest_exists_cost(const AggPlan *p)
 			b->parts != NIL && !p->heap_rows ? VECTOR_TEST_ROW_OPERATORS : EXISTS_ROW_OPERATORS;
 
 		ops = Max(ops, test_ops);
+		predicates += list_length(b->parts);
 	}
-	return p->rel->tuples * cpu_operator_cost * ops;
+	return p->rel->tuples * cpu_operator_cost * (ops + Max(predicates - 1, 0));
 }
 
 bool

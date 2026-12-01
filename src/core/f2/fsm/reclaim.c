@@ -263,7 +263,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 		coalesce(rel, &data);
 		if (new_hw != NULL && !claimed)
 		{
-			sift_fsm_slabs_idle(SLABS(root), meta_free, &idle);
+			sift_fsm_slabs_idle(rel, SLABS(root), meta_free, hw, &idle);
 			for (int i = 0; i < idle.n; i++)
 			{
 				sift_fsm_extvec_add(&data, idle.v[i].start, idle.v[i].nblocks, InvalidFullTransactionId);

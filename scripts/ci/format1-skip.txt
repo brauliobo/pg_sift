@@ -19,9 +19,6 @@ installcheck-agg/parity_window_first_dual
 # Format 1 does not use the frozen row and compute-thread plans asserted by this test.
 installcheck-agg/parity_spill_dual
 
-# The prepared numeric hybrid query needs the native scaled numeric path.
-installcheck-agg/hybrid/or_params_dual
-
 # the regression tests of Format 2.0 itself, and the ones of Format 1 that set the format by themselves (they run the same on both runs)
 installcheck-agg/lateral_flatten_f2 installcheck-col/f2/2d_prune_aio installcheck-col/f2/agg_live
 installcheck-col/f2/am installcheck-col/f2/array_root_key installcheck-col/f2/arrays

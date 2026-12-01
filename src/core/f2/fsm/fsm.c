@@ -940,7 +940,7 @@ has_shrink_work(Relation rel, bool upper_bound)
 	{
 		ExtVec		idle = {0};
 
-		sift_fsm_slabs_idle(SLABS(BufferGetPage(root)), m->meta_free_count, &idle);
+		sift_fsm_slabs_idle(rel, SLABS(BufferGetPage(root)), m->meta_free_count, hw, &idle);
 		for (int i = 0; i < idle.n; i++)
 			free += idle.v[i].nblocks;
 		if (idle.v != NULL)
