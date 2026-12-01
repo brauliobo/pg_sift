@@ -413,7 +413,8 @@ sift_pin_win_tid(SiftPinWin *w, uint32 jobno, uint32 row)
 		const SiftPinPart *pt = &w->parts[job->part];
 		const SiftGranuleDesc *gd = &pt->pin->gdir[job->granule];
 		bool	   *none = palloc0(Max(pt->pin->part->hdr.ncols, 1));
-		char	   *rec = palloc(gd->data_len);
+		/* check-memory: allow one granule record, bounded by its rows */
+		char	   *rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);
 		SiftGranuleView v;
 
 		sift_part_read_granule_into(w->rel, pt->pin->part, job->granule, none, gd, rec);
@@ -496,8 +497,8 @@ next_batch(const SiftPinWin *w, uint32 from, uint32 *granules)
 	{
 		const uint32 g = w->jobs[from].granule;
 
-		bytes += MAXALIGN(dir[g].data_len);
-		if (bytes > PIN_WIN_RECORD_MAX)
+		bytes += MAXALIGN((Size) dir[g].data_len);
+		if (n > 0 && bytes > PIN_WIN_RECORD_MAX)
 			break;
 		granules[n++] = g;
 	}

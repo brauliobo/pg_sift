@@ -223,7 +223,8 @@ sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *l
 
 	if (s == NULL)
 		return NULL;
-	out = palloc(Max(s->len, 1));
+	/* check-memory: allow one whole section, bounded by the part */
+	out = MemoryContextAllocHuge(CurrentMemoryContext, Max(s->len, 1));
 	if (s->flags & SIFT_SEC_FLAG_INLINE)
 		memcpy(out, part->inline_payload + s->off, s->len);
 	else

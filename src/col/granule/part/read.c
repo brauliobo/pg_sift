@@ -20,14 +20,16 @@ read_str_dict(Relation rel, const SiftPart *part, MemoryContext cx, const char *
 {
 	uint64		at = 0;
 	uint32		total = 0;
-	char	   *bytes = palloc(Max(e->len, 1) * 4);
-	uint64		cap = Max(e->len, 1) * 4,
+	uint64		cap = e->len > MaxAllocSize / 4 ? MaxAllocSize : Max(e->len, 1) * 4,
 				used = 0;
+	/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
+	char	   *bytes = MemoryContextAllocHuge(CurrentMemoryContext, (Size) cap);
 
 	if (e->n == 0)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A dictionary of the part lies outside its section.");
 	d->n = e->n;
-	d->off = palloc((e->n + 1) * sizeof(uint32));
+	/* check-memory: allow one entry per string in the part dictionary */
+	d->off = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) e->n + 1) * sizeof(uint32));
 	d->off[0] = 0;
 	for (uint32 ch = 0; ch < SIFT_DICT_ENTRY_NCHUNKS(e->nchunks); ch++)
 	{
@@ -45,11 +47,12 @@ read_str_dict(Relation rel, const SiftPart *part, MemoryContext cx, const char *
 		{
 			uint64 need = used + coff[hdr[1]];
 
-			if (need > MaxAllocSize)
+			if (need > PG_UINT32_MAX)
 				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A dictionary of the part exceeds the maximum allocation size.");
 			while (cap < need)
-				cap = cap > MaxAllocSize / 2 ? MaxAllocSize : cap * 2;
-			bytes = repalloc(bytes, (Size) cap);
+				cap = cap > PG_UINT32_MAX / 2 ? PG_UINT32_MAX : cap * 2;
+			/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
+			bytes = repalloc_huge(bytes, (Size) cap);
 		}
 		memcpy(bytes + used, cbytes, coff[hdr[1]]);
 		for (uint32 j = 1; j <= hdr[1]; j++)
@@ -151,7 +154,8 @@ sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind ki
 		sec = sift_part_section(part, SEC_DICTS);
 		cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache f2 part dictionary");
 		old = MemoryContextSwitchTo(cx);
-		bytes = palloc(Max(e->len, 1));
+		/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
+		bytes = MemoryContextAllocHuge(CurrentMemoryContext, Max(e->len, 1));
 		sift_part_read_section_bytes(rel, part, sec, e->off, e->len, bytes);
 		decoded = *d;
 		switch (kind)
@@ -299,7 +303,7 @@ sift_part_read_granule_cols(Relation rel, const SiftPart *part, uint32 g, const 
 {
 	SiftGranuleDesc d = sift_part_read_gdesc(rel, part, g);
 	/* check-memory: allow one granule record, bounded by its rows */
-	char	   *rec = palloc(d.data_len);
+	char	   *rec = MemoryContextAllocHuge(CurrentMemoryContext, d.data_len);
 
 	sift_part_read_granule_into(rel, part, g, want, &d, rec);
 	*desc = d;
@@ -336,35 +340,65 @@ sift_lazy_granule_open_desc(Relation rel, const SiftPart *part, uint32 g, const 
 {
 	lazy_granule_init(rel, part, sift_part_section(part, SEC_GRANULES), g, gd, lg);
 	/* check-memory: allow one granule record, bounded by its rows */
-	lg->rec = palloc(gd->data_len);
+	lg->rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);
 	sift_part_read_bytes(rel, part, lg->base, lg->prefix_len, lg->rec);
 	lazy_granule_check(rel, lg, g);
 }
+
+#define SIFT_GRANULE_BATCH_BYTES ((Size) 64 << 20)
 
 void
 sift_lazy_granule_open_batch(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 *granules, int n, SiftLazyGranule *batch)
 {
 	const SiftSecDirEntry *gs = sift_part_section(part, SEC_GRANULES);
 	SiftByteRange prefixes[SIFT_GRANULE_READ_BATCH];
-	uint32		total = 0;
-	char	   *records;
 
 	Assert(n >= 1 && n <= lengthof(prefixes));
 	for (int i = 0; i < n; i++)
+		lazy_granule_init(rel, part, gs, granules[i], &dir[granules[i]], &batch[i]);
+	for (int from = 0; from < n;)
 	{
-		const uint32 g = granules[i];
+		const uint32 g0 = granules[from];
+		Size		first_sz = MAXALIGN((Size) dir[g0].data_len);
 
-		lazy_granule_init(rel, part, gs, g, &dir[g], &batch[i]);
-		prefixes[i] = (SiftByteRange) {batch[i].base, batch[i].prefix_len, total};
-		total += MAXALIGN(dir[g].data_len);
-	}
-	/* check-memory: allow one bounded window of granule records */
-	records = palloc(total);
-	sift_part_read_ranges(rel, part, prefixes, n, records, SIFT_IOS_SELECTIVE);
-	for (int i = 0; i < n; i++)
-	{
-		batch[i].rec = records + prefixes[i].dst_off;
-		lazy_granule_check(rel, &batch[i], granules[i]);
+		if (first_sz > SIFT_GRANULE_BATCH_BYTES)
+		{
+			SiftByteRange r = {batch[from].base, batch[from].prefix_len, 0};
+
+			/* check-memory: allow one granule record, bounded by its rows */
+			batch[from].rec = MemoryContextAllocHuge(CurrentMemoryContext, dir[g0].data_len);
+			sift_part_read_ranges(rel, part, &r, 1, batch[from].rec, SIFT_IOS_SELECTIVE);
+			lazy_granule_check(rel, &batch[from], g0);
+			from++;
+		}
+		else
+		{
+			Size		total = 0;
+			int			to = from;
+			char	   *records;
+
+			for (; to < n; to++)
+			{
+				const uint32 g = granules[to];
+				Size		sz = MAXALIGN((Size) dir[g].data_len);
+
+				if (to > from && total + sz > SIFT_GRANULE_BATCH_BYTES)
+					break;
+				if (sz > SIFT_GRANULE_BATCH_BYTES)
+					break;
+				prefixes[to - from] = (SiftByteRange) {batch[to].base, batch[to].prefix_len, (uint32) total};
+				total += sz;
+			}
+			/* check-memory: allow one bounded window of granule records */
+			records = palloc(total);
+			sift_part_read_ranges(rel, part, prefixes, to - from, records, SIFT_IOS_SELECTIVE);
+			for (int j = from; j < to; j++)
+			{
+				batch[j].rec = records + prefixes[j - from].dst_off;
+				lazy_granule_check(rel, &batch[j], granules[j]);
+			}
+			from = to;
+		}
 	}
 }
 
@@ -442,7 +476,7 @@ sift_part_read_nonnull_rows(Relation rel, const SiftPart *part, const SiftGranul
 	if (ref.flags & SIFT_CHUNK_COMPRESSED)
 	{
 		/* check-memory: allow one granule record, bounded by its rows */
-		char	   *rec = palloc(gdesc->data_len);
+		char	   *rec = MemoryContextAllocHuge(CurrentMemoryContext, gdesc->data_len);
 
 		memcpy(rec, hdr, hdrlen);
 		sift_part_read_bytes(rel, part, gs->off + gdesc->data_off + ref.off, ref.len, rec + ref.off);

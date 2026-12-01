@@ -232,9 +232,10 @@ SiftPartDesc
 sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftPart *const *src, const SiftPartDesc *sdesc, int n, bool freeze, const struct SiftPreaggDecl *preagg_decl, SiftF2KllBuild *kll, uint64 *granules,
 					   uint64 *writer_bytes)
 {
-	StringInfoData excs,
-				tstrides,
-				skipsec;
+	SiftPartBuf excs = {0},
+				tstrides = {0},
+				range_zones = {0};
+	StringInfoData skipsec;
 	uint32	   *first;
 	uint64		gtotal = 0;
 	JoinFill	fill;
@@ -252,7 +253,6 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	FullTransactionId pmin = InvalidFullTransactionId,
 				pmax = InvalidFullTransactionId;
 	SiftSecInput secs[21];
-	StringInfoData range_zones;
 	int			nsec = 0;
 	SiftPartIn in = {0};
 	SiftPartDesc d;
@@ -268,14 +268,15 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 
 	for (int i = 0; i < n; i++)
 		ng += src[i]->hdr.ngranules;
-	dir = palloc(ng * sizeof(SiftGranuleDesc));
-	tix = palloc(ng * sizeof(SiftTidIndexEntry));
-	zones = palloc0(Max(nc, 1) * ng * sizeof(SiftZone));
-	tstride_off = palloc((ng + 1) * sizeof(uint32));
+	/* check-memory: allow one entry per granule of the joined part */
+	dir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftGranuleDesc));
+	/* check-memory: allow one entry per granule of the joined part */
+	tix = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftTidIndexEntry));
+	/* check-memory: allow per-(column, granule) zones of one joined part */
+	zones = MemoryContextAllocExtended(CurrentMemoryContext, sift_part_zones_bytes((int) nc, ng), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	/* check-memory: allow one entry per granule of the joined part */
+	tstride_off = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) ng + 1) * sizeof(uint32));
 	first = palloc((n + 1) * sizeof(uint32));
-	initStringInfo(&excs);
-	initStringInfo(&range_zones);
-	initStringInfo(&tstrides);
 	initStringInfo(&skipsec);
 	for (int i = 0; i < n; i++)
 	{
@@ -317,17 +318,17 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 			SiftVariantExcSummary es = pe[e];
 
 			es.granule += goff;
-			appendBinaryStringInfo(&excs, (char *) &es, sizeof(es));
+			sift_part_buf_append(&excs, &es, sizeof(es));
 		}
 		if (has_tstride)
 		{
 			const SiftTStrideHeader *h = (const SiftTStrideHeader *) pts;
 			const uint32 *off = (const uint32 *) (pts + sizeof(*h));
-			uint64		first = MAXALIGN(sizeof(*h) + (h->ngranules + 1) * sizeof(uint32));
+			uint64		first = MAXALIGN(sizeof(*h) + ((uint64) h->ngranules + 1) * sizeof(uint32));
 
 			for (uint32 g = 0; g < pg; g++)
 				tstride_off[goff + g] = tstride_total + off[g];
-			appendBinaryStringInfo(&tstrides, pts + first, (uint64) h->total_strides * sizeof(SiftTimeStride));
+			sift_part_buf_append(&tstrides, pts + first, (uint64) h->total_strides * sizeof(SiftTimeStride));
 			tstride_total += h->total_strides;
 		}
 		if (!FullTransactionIdIsValid(pmin) || FullTransactionIdPrecedes(p->hdr.min_xid, pmin))
@@ -341,15 +342,15 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	defaults = sift_part_read_section(rel, src[0], SEC_SCHEMA_DEFAULTS, &deflen);
 	if (defaults != NULL)
 		sift_part_add_section(secs, &nsec, SEC_SCHEMA_DEFAULTS, 0, defaults, deflen, false);
-	sift_part_add_section(secs, &nsec, SEC_GRANULE_DIR, SIFT_SEC_FLAG_REQUIRED, dir, ng * sizeof(SiftGranuleDesc), false);
+	sift_part_add_section(secs, &nsec, SEC_GRANULE_DIR, SIFT_SEC_FLAG_REQUIRED, dir, (uint64) ng * sizeof(SiftGranuleDesc), false);
 	first[n] = ng;
 	fill = (JoinFill) {.rel = rel,.src = (SiftPart **) src,.first = first,.dir = dir,.ng = ng};
 	secs[nsec++] = (SiftSecInput) {.tag = SEC_GRANULES,.flags = SIFT_SEC_FLAG_REQUIRED,.len = gtotal,.fill = join_fill,.fill_arg = &fill};
 	dicts = sift_part_read_section(rel, src[0], SEC_DICTS, &len);
 	if (dicts != NULL)
 		sift_part_add_section(secs, &nsec, SEC_DICTS, SIFT_SEC_FLAG_REQUIRED, dicts, len, false);
-	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, ng * sizeof(SiftTidIndexEntry), false);
-	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones, nc * ng * sizeof(SiftZone), false);
+	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, (uint64) ng * sizeof(SiftTidIndexEntry), false);
+	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones, (uint64) nc * ng * sizeof(SiftZone), false);
 	if (has_preagg)
 	{
 		uint64		pa_len;
@@ -361,15 +362,14 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	}
 	if (has_tstride)
 	{
-		StringInfoData ts;
+		SiftPartBuf ts = {0};
 		SiftTStrideHeader th = {.ngranules = ng,.total_strides = tstride_total};
 
 		tstride_off[ng] = tstride_total;
-		initStringInfo(&ts);
-		appendBinaryStringInfo(&ts, (char *) &th, sizeof(th));
-		appendBinaryStringInfo(&ts, (char *) tstride_off, (ng + 1) * sizeof(uint32));
-		pad8(&ts);
-		appendBinaryStringInfo(&ts, tstrides.data, tstrides.len);
+		sift_part_buf_append(&ts, &th, sizeof(th));
+		sift_part_buf_append(&ts, tstride_off, ((Size) ng + 1) * sizeof(uint32));
+		sift_part_buf_pad8(&ts);
+		sift_part_buf_append(&ts, tstrides.data, tstrides.len);
 		sift_part_add_section(secs, &nsec, SEC_GRANULE_TSTRIDE, 0, ts.data, ts.len, false);
 	}
 	if (nrows <= UINT32_MAX && any_tid_hash(src, n))

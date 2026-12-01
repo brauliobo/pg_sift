@@ -184,8 +184,10 @@ extern void sift_frames_f8(const SiftChunk *c, int k0, int k1, double *out);
 
 extern int	sift_put_cc_ints(StringInfo s, const int64 *vals, int n, const SiftChunkOpts *opt);
 extern uint8 sift_granule_sample_f8(const SiftColIn *col, int n, SiftCompressTier tier, int alg);
+extern int	sift_chunk_put_prefix(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
+extern bool sift_chunk_put_wide_str_buf(SiftPartBuf *body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put_int(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 

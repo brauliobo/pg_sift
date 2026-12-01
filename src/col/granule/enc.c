@@ -956,43 +956,38 @@ wrap_alg(const SiftChunkOpts *opt)
 	return sift_colz_available(SIFT_CC_ALG_ZSTD) ? SIFT_CC_ALG_ZSTD : sift_colz_available(SIFT_CC_ALG_LZ4) ? SIFT_CC_ALG_LZ4 : 0;
 }
 
+int
+sift_chunk_put_prefix(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
+{
+	int			nn = put_validity(s, col->isnull, n, ref);
+
+	if (has_tags(col, n))
+		put_exceptions(s, col, n, ref, opt);
+	if (col->key_leaf || col->hint == SIFT_CHINT_KEY_PRESENT)
+		put_key_present(s, col, n, ref);
+	return nn;
+}
+
 void
 sift_chunk_put(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
 {
-	StringInfoData val,
-				keys,
-				data,
-				out;
-	bool		tags = has_tags(col, n);
+	StringInfoData out;
 	int			nn;
 
-	sift_sb_init(&val);
-	sift_sb_init(&keys);
-	sift_sb_init(&data);
-	nn = put_validity(&val, col->isnull, n, ref);
-	if (col->key_leaf || col->hint == SIFT_CHINT_KEY_PRESENT)
-		put_key_present(&keys, col, n, ref);
+	sift_sb_init(&out);
+	nn = sift_chunk_put_prefix(&out, col, n, ref, opt);
 	if (nn == 0)
 		ref->enc |= SIFT_CENC_ALL_NULL;
 	else if (col->hint == SIFT_CHINT_KEY_PRESENT)
 		ref->enc |= SIFT_CENC_KEY_PRESENT;
 	else if (col->kind == SIFT_CELL_INT)
-		sift_chunk_put_int(&data, col, n, nn, ref, opt);
+		sift_chunk_put_int(&out, col, n, nn, ref, opt);
 	else if (col->kind == SIFT_CELL_F8)
-		put_f8(&data, col, n, nn, ref, opt);
-	else if (col->promo == NULL || !sift_chunk_put_promo(&data, col, n, nn, ref, opt))
-		sift_chunk_put_str(&data, col, n, nn, ref, opt);
-	sift_sb_init(&out);
-	sift_sb_append(&out, val.data, val.len);
-	if (tags)
-		put_exceptions(&out, col, n, ref, opt);
-	sift_sb_append(&out, keys.data, keys.len);
-	sift_sb_append(&out, data.data, data.len);
-		if (wrappable(ref->enc) && !(col->hint == SIFT_CHINT_UUID && SIFT_TIER_IS_COLD(opt->tier)))
+		put_f8(&out, col, n, nn, ref, opt);
+	else if (col->promo == NULL || !sift_chunk_put_promo(&out, col, n, nn, ref, opt))
+		sift_chunk_put_str(&out, col, n, nn, ref, opt);
+	if (wrappable(ref->enc) && !(col->hint == SIFT_CHINT_UUID && SIFT_TIER_IS_COLD(opt->tier)))
 		wrap_chunk(&out, wrap_alg(opt), ref, !SIFT_TIER_IS_COLD(opt->tier), opt->tier == SIFT_TIER_COLD_L2);
 	sift_sb_append(body, out.data, out.len);
-	sift_free(val.data);
-	sift_free(keys.data);
-	sift_free(data.data);
 	sift_free(out.data);
 }

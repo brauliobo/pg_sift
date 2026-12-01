@@ -65,6 +65,8 @@ extern bool sift_f2_holds_rows(Relation rel);
 
 /* The cell of a value the shredder made for a leaf of the kind */
 extern SiftCell sift_f2_value_cell(SiftCellKind kind, const SiftColValue *v);
+/* Marks any shredded group (JSONB array or map) exceeding SIFT_GRANULE_ROWS elements as overflow for heap recheck */
+extern void sift_f2_overflow_large_groups(const SiftColSchema *schema, int ncols, SiftCell *cells);
 
 /* The cells of a row, the cells of the elements of its arrays (elem[c] for a leaf of elements, made in rowcxt) and its key (the 40 bytes of core/range.h that route it to its partition and order it) */
 extern void sift_f2_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointerData *tid, const Datum *values, const bool *isnull, SiftCell *cells, SiftCell **elem, uint8 *key);
