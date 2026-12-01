@@ -63,7 +63,6 @@ row_verdict(const SiftStorePart *p, int r)
 	return all;
 }
 
-
 /* ---- the rows of a granule: what each host shows to the snapshot ---- */
 
 static bool
@@ -199,8 +198,6 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 	return any > 0;
 }
 
-/* ---- the parts ---- */
-
 /* no row of the addresses [tid_min, tid_max] of a part of the partition is on a block of the ctid range of the scan; a column delta may give its rows other addresses */
 static bool
 tid_excludes(const SiftStoreScan *s, const SiftPartitionEntry *e, uint64 tid_min, uint64 tid_max)
@@ -306,7 +303,9 @@ part_open_pin(SiftStorePart *p)
 	SiftStoreScan *s = p->s;
 
 	part_read_begin(p);
-	p->pin = sift_f2_pin_open_uncached(s->o->rel, s->store, p->d, (uint32) p->e->part_id);
+	p->pin = sift_f2_pin_open(s->o->rel, s->store, p->d, (uint32) p->e->part_id);
+	if (s->o->gran_sink != NULL && p->pin->part->read_page == NULL)
+		p->pin->part->read_page = MemoryContextAllocZero(p->pin->cx, sizeof(SiftPartReadPage));
 	p->r->nspans = sift_f2_granule_spans(s->o->rel, p->pin->part, &s->f, &s->ks, &s->plan, &p->r->spans, p->cx);
 	p->r->g = p->r->nspans > 0 ? p->r->spans.items[0][0] : 0;
 	p->r->phys = sift_f2_store_part_phys(s->store, p->pin->col_map, p->cx);
