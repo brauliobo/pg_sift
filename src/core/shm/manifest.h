@@ -226,7 +226,7 @@ extern void sift_shm_tid_lease_release(int slot, uint64 seq);
 /* A backend takes up (delta 1) or lets go of (-1) a run of vblocks of the table with no slot of the registry; the count is taken before the run is, so that VACUUM that sees the run sees the count. False, and nothing counted, where the registry cannot be had: VACUUM sets no bit there */
 extern bool sift_shm_tid_unleased(const RelFileLocator *locator, int delta);
 /* The vblock below which no backend may still put a row (the least lo of the leases of the table, at most next_vblock; the idle leases of the table are taken away); false where the registry cannot be had */
-extern uint64 sift_shm_tid_vm_changes(const RelFileLocator *locator, bool record);
+extern uint64 sift_shm_tid_vm_changes(const RelFileLocator *locator, uint32 stripe, bool record);
 extern bool sift_shm_tid_lease_floor(const RelFileLocator *locator, uint64 next_vblock, uint64 *floor);
 
 #ifdef SIFT_TESTING

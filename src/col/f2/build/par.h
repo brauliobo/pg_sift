@@ -33,10 +33,18 @@ extern void sift_f2_build_share(SiftF2Build *bs, SiftF2BuildHand *hand, SiftF2Bu
 
 /* The leader: the parts of the hands[0 .. n) and its own are committed together; whether any of them is tiny is the answer of sift_f2_build_tiny */
 extern void sift_f2_build_commit_hands(SiftF2Build *leader, const SiftF2BuildHand *hands, int n);
-extern bool sift_f2_build_ranged(const SiftF2Build *bs);
-extern void sift_f2_build_sort(SiftF2Build *bs, SortCoordinate coordinate, int sort_kb);
-extern void sift_f2_build_finish_sort(SiftF2Build *bs);
+typedef struct SiftF2BuildRange
+{
+	uint8		lo[SIFT_BOUND_BYTES];
+	uint64		id;
+} SiftF2BuildRange;
+
+extern int sift_f2_build_ranges(const SiftF2Build *bs, const SiftF2BuildRange **ranges);
+extern void sift_f2_build_use_ranges(SiftF2Build *bs, const SiftF2BuildRange *ranges, int n);
+extern void sift_f2_build_sort_scan(SiftF2Build *bs, void *shared, Size stride, int buckets, int sort_kb);
+extern void sift_f2_build_sort_merge(SiftF2Build *bs, Sharedsort *shared, int participants, int bucket, int buckets, int sort_kb);
 
 extern bool sift_f2_build_tiny(const SiftF2Build *bs);
+extern void sift_f2_build_note_tiny(SiftF2Build *bs, bool tiny);
 
 #endif							/* SIFT_F2_BUILD_PAR_H */

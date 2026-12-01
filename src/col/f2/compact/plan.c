@@ -240,7 +240,7 @@ add_group(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *const *at, in
 }
 
 static bool
-plan_overlap(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int nparts, bool cold, const SiftPartDesc **at)
+plan_overlap(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int nparts, bool cold, const SiftPartDesc **at, uint64 budget)
 {
 	int			n = 0;
 
@@ -249,8 +249,21 @@ plan_overlap(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int
 			at[n++] = &parts[i];
 	if (!sift_compact_should_reorder(at, n))
 		return false;
-	add_group(out, ngroups, at, n, false, NULL);
-	return true;
+	qsort(at, n, sizeof(*at), by_key_lo);
+	for (int i = 0; i + 1 < n; i++)
+	{
+		int			fit;
+
+		if (!sift_compact_parts_overlap(at[i], at[i + 1]))
+			continue;
+		fit = fit_budget(at + i, n - i, budget, 1);
+		if (fit >= 2)
+		{
+			add_group(out, ngroups, at + i, fit, false, NULL);
+			return true;
+		}
+	}
+	return false;
 }
 
 /* The first of the parts that fit the budget (at least one) as the next group of out; how many it took */
@@ -361,7 +374,7 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut,
 		uint64		level_bytes = 0;
 		bool		all;
 
-		if (!rewrites && level == SIFT_MAX_PART_LEVEL && plan_overlap(out, ngroups, parts, nparts, cold, at))
+		if (!rewrites && level == SIFT_MAX_PART_LEVEL && plan_overlap(out, ngroups, parts, nparts, cold, at, budget))
 			continue;
 		for (int i = 0; i < nparts; i++)
 			if (plannable(&parts[i], level, cold))
@@ -459,7 +472,7 @@ sift_compact_plan_all(const SiftPartDesc *parts, int nparts, uint64 budget, int 
 		int			k = 0,
 					taken;
 
-		if (plan_overlap(out, ngroups, parts, nparts, cold, at))
+		if (plan_overlap(out, ngroups, parts, nparts, cold, at, budget))
 			continue;
 		for (int i = 0; i < n; i++)
 			if (part_is_cold(all[i]) == cold)

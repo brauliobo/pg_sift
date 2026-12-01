@@ -87,73 +87,12 @@ static SiftTxnStage *stage_of(Relation rel);
 
 /* ---- the deletes in memory: found by address, and written as they pass half of work_mem ---- */
 
-#define DEL_HTAB_MIN	64
-
 static uint32
 del_flush_cap(void)
 {
 	const Size bytes = 2 * sizeof(SiftStageDel);
 
 	return Min(Max(((uint64) work_mem * 1024) / bytes, 4096), MaxAllocSize / bytes);
-}
-
-static uint32
-del_slot(const SiftTxnStage *st, uint64 tid)
-{
-	return (uint32) ((tid * UINT64CONST(0x9E3779B97F4A7C15)) >> 32) & (st->del_htab_cap - 1);
-}
-
-static void
-del_htab_put(SiftTxnStage *st, int i)
-{
-	uint32		p = del_slot(st, st->dels[i].tid);
-
-	while (st->del_htab[p] != 0)
-		p = (p + 1) & (st->del_htab_cap - 1);
-	st->del_htab[p] = i + 1;
-}
-
-/* The table again for the deletes of dels: after a subtransaction dropped some, a flush emptied them, or the table is over three quarters full */
-static void
-del_htab_rebuild(SiftTxnStage *st)
-{
-	uint32		cap = pg_nextpower2_32(Max((uint32) st->ndels * 2, DEL_HTAB_MIN));
-	MemoryContext old = MemoryContextSwitchTo(st->cx);
-
-	if (st->del_htab != NULL && st->del_htab_cap != cap)
-	{
-		pfree(st->del_htab);
-		st->del_htab = NULL;
-	}
-	if (st->del_htab == NULL)
-		st->del_htab = palloc(cap * sizeof(uint32));
-	MemoryContextSwitchTo(old);
-	st->del_htab_cap = cap;
-	memset(st->del_htab, 0, cap * sizeof(uint32));
-	for (int i = 0; i < st->ndels; i++)
-		del_htab_put(st, i);
-}
-
-bool
-sift_stage_find_delete(Relation rel, uint64 tid, TransactionId *xmax, CommandId *cmax, bool *has_succ, uint64 *succ)
-{
-	const SiftTxnStage *st = stage_of(rel);
-
-	if (st == NULL || st->ndels == 0)
-		return false;
-	for (uint32 p = del_slot(st, tid); st->del_htab[p] != 0; p = (p + 1) & (st->del_htab_cap - 1))
-	{
-		const SiftStageDel *d = &st->dels[st->del_htab[p] - 1];
-
-		if (d->tid != tid)
-			continue;
-		*xmax = d->xmax;
-		*cmax = d->cmax;
-		*has_succ = d->is_update;
-		*succ = d->succ_tid;
-		return true;
-	}
-	return false;
 }
 
 /* The rows of the stage go to the partitions, and the keys of a UNIQUE index that the registry held for them with them: they are in the manifest now, and a stage that flushes at each full buffer must not fill the registry */
@@ -214,7 +153,7 @@ flush_rows_and_deletes(Relation rel, SiftTxnStage *st, bool at_end)
 	flush_stage_rows(rel, st, at_end);
 	sift_stage_flush_deletes(rel, st, at_end);
 	sift_stage_conflict_in(rel, pages, npages);
-	del_htab_rebuild(st);
+	sift_stage_del_index_reset(st);
 }
 
 static void
@@ -371,28 +310,23 @@ uint64		sift_stage_sub_scans = 0;
 static void
 end_sub(SiftTxnStage *st, bool commit, SubTransactionId mySubid, SubTransactionId parentSubid)
 {
-	int			kept = 0;
+	const SubTransactionId parent = commit ? parentSubid : InvalidSubTransactionId;
 
 #ifdef SIFT_TESTING
 	sift_stage_sub_scans++;
 #endif
 	stage_compact(st);
 	for (int i = 0; i < st->nparts; i++)
-		if (sift_rowbuf_drop_sub(st->parts[i].rb, mySubid, commit ? parentSubid : 0) > 0)
+	{
+		SiftStagePart *p = &st->parts[i];
+
+		if (sift_rowbuf_drop_sub(p->rb, mySubid, parent, !p->sub_disordered) > 0)
 		{
-			sift_stage_part_changed(st, &st->parts[i]);
+			sift_stage_part_changed(st, p);
 			sift_stage_tid_invalidate(st);
 		}
-	for (int i = 0; i < st->ndels; i++)
-	{
-		if (st->dels[i].subxid == mySubid && !commit)
-			continue;
-		if (st->dels[i].subxid == mySubid)
-			st->dels[i].subxid = parentSubid;
-		st->dels[kept++] = st->dels[i];
 	}
-	st->ndels = kept;
-	del_htab_rebuild(st);
+	sift_stage_del_end_sub(st, mySubid, parent);
 	st->sub_max = parentSubid;
 }
 
@@ -515,6 +449,7 @@ sift_stage_renew_part(SiftTxnStage *st, SiftStagePart *p)
 	bms_free(p->dropped);
 	p->dropped = NULL;
 	p->ndropped = 0;
+	p->sub_disordered = false;
 	sift_stage_part_changed(st, p);
 	sift_stage_tid_invalidate(st);
 }
@@ -614,6 +549,9 @@ tid_htab_has(const SiftTxnStage *st, uint64 tid)
 void
 sift_stage_row_added(SiftTxnStage *st, SiftStagePart *p, uint64 tid)
 {
+	int			row = p->rb->n - 1;
+
+	p->sub_disordered |= row > 0 && p->rb->subxid[row] < p->rb->subxid[row - 1];
 	sift_stage_part_changed(st, p);
 	st->tid_min = Min(st->tid_min, tid);
 	st->tid_max = Max(st->tid_max, tid);
@@ -749,9 +687,9 @@ add_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, uint64 succ_tid, Tran
 	st->sub_max = Max(st->sub_max, st->dels[st->ndels].subxid);
 	memcpy(st->dels[st->ndels++].key, key, SIFT_BOUND_BYTES);
 	if (st->del_htab == NULL || (uint32) st->ndels * 4 > st->del_htab_cap * 3)
-		del_htab_rebuild(st);
+		sift_stage_del_index_reset(st);
 	else
-		del_htab_put(st, st->ndels - 1);
+		sift_stage_del_index_add(st, st->ndels - 1);
 	if ((uint32) st->ndels >= del_flush_cap())
 		flush_deletes_chunk(st);
 }
@@ -786,7 +724,7 @@ drop_row(SiftTxnStage *st, uint32 part_idx, uint32 row_idx)
 
 	gone->part_idx = SIFT_STG_TID_TOMB;
 	st->tid_htab_live--;
-	if (!sift_rowbuf_drops_move_last(rb))
+	if (!sift_rowbuf_drops_move_last(rb) || (!p->sub_disordered && rb->subxid[row_idx] != rb->subxid[last]))
 	{
 		MemoryContext old = MemoryContextSwitchTo(st->cx);
 

@@ -48,7 +48,7 @@
 /* The rows of a build are cold, immutable data: each run is written as the part a compaction of the level below would write, so the cold codecs (zstd, part dictionaries) apply at once */
 #define SIFT_BUILD_LEVEL	SIFT_MAX_PART_LEVEL
 #define SIFT_BUILD_TIER		SIFT_TIER_COLD_L2
-#define SIFT_BUILD_MAX_PARTS 64
+#define SIFT_BUILD_MAX_PARTS 1024
 #define SIFT_BUILD_SAMPLE_ROWS 8192
 #define SIFT_BUILD_SAMPLE_RANGES 32
 
@@ -67,12 +67,6 @@ typedef struct BuildKey
 {
 	uint8		bytes[SIFT_BOUND_BYTES];
 } BuildKey;
-
-typedef struct BuildRange
-{
-	BuildKey	lo;
-	uint64		id;
-} BuildRange;
 
 struct SiftF2Build
 {
@@ -100,11 +94,13 @@ struct SiftF2Build
 	SiftF2BuildGens *gens;		/* the generations the leader reserved for the runs of the participants */
 	int			ranges;
 	int			range;
-	BuildRange	splits[SIFT_BUILD_MAX_PARTS];
-	Tuplesortstate *sort;
+	const SiftF2BuildRange *splits;
+	Tuplesortstate **sorts;
+	int			nsorts;
 	TupleTableSlot *sort_slot;
 	TupleDesc	sort_desc;
 	bool		sort_worker;
+	bool		keys_cover_order;
 	bool		tiny;			/* a part of the build is small enough for sift_compact_pack_tails */
 };
 typedef struct SiftF2Build BuildState;
@@ -122,14 +118,14 @@ static void
 write_ended(BuildState *bs)
 {
 	if (bs->nended > 0)
-		sift_del_route(bs->index, bs->splits[bs->range].id, bs->splits[bs->range].lo.bytes, bs->ended, bs->nended, &bs->f->spec);
+		sift_del_route(bs->index, bs->splits[bs->range].id, bs->splits[bs->range].lo, bs->ended, bs->nended, &bs->f->spec);
 	bs->nended = 0;
 }
 
 static void
 commit_parts(BuildState *bs, const SiftPartDesc *parts, int n)
 {
-	SiftManifestEdit e = {.part_id = bs->splits[bs->range].id,.key_lo = bs->splits[bs->range].lo.bytes,.add_parts = parts,.nadd = n};
+	SiftManifestEdit e = {.part_id = bs->splits[bs->range].id,.key_lo = bs->splits[bs->range].lo,.add_parts = parts,.nadd = n};
 
 	if (n > 0)
 		sift_manifest_commit(bs->index, &e);
@@ -178,7 +174,8 @@ write_run(BuildState *bs)
 	SIFT_F2_GATE(SIFT_F2_GATE_BUILD_WRITE);
 	old = MemoryContextSwitchTo(bs->runcx);
 	cols = palloc(bs->f->ncols * sizeof(SiftColIn));
-	sift_rowbuf_sort(bs->rb, &bs->f->spec);
+	if (!bs->keys_cover_order || bs->sorts == NULL)
+		sift_rowbuf_sort(bs->rb, &bs->f->spec);
 	sift_rowbuf_cluster(bs->rb, &bs->f->spec, SIFT_BUILD_TIER);
 	rows = sift_rowbuf_rows(bs->rb, cols, &bs->f->spec);
 	rows.part_flags = SIFT_PART_FLAG_BUILT;
@@ -247,6 +244,30 @@ add_row(BuildState *bs, ItemPointer tid, Datum *values, bool *isnull, Transactio
 	sift_rowbuf_add(bs->rb, tid64, xmin, cmin, 0, key, bs->cells, (const SiftCell *const *) bs->elem);
 }
 
+static int
+range_start(const BuildState *bs, int bucket, int buckets)
+{
+	return (bucket * bs->ranges + buckets - 1) / buckets;
+}
+
+static int
+sort_bucket(const BuildState *bs, const uint8 *key)
+{
+	int			lo = 0,
+				hi = bs->nsorts;
+
+	while (lo + 1 < hi)
+	{
+		int			mid = lo + (hi - lo) / 2;
+
+		if (memcmp(key, bs->splits[range_start(bs, mid, bs->nsorts)].lo, SIFT_BOUND_BYTES) < 0)
+			hi = mid;
+		else
+			lo = mid;
+	}
+	return lo;
+}
+
 static void
 sort_row(BuildState *bs, ItemPointer tid, Datum *values, bool *isnull, TransactionId xmin, CommandId cmin, SiftPendDelRec del)
 {
@@ -270,7 +291,7 @@ sort_row(BuildState *bs, ItemPointer tid, Datum *values, bool *isnull, Transacti
 	memcpy(slot->tts_values + BUILD_VALUES, values, natts * sizeof(Datum));
 	memcpy(slot->tts_isnull + BUILD_VALUES, isnull, natts * sizeof(bool));
 	ExecStoreVirtualTuple(slot);
-	tuplesort_puttupleslot(bs->sort, slot);
+	tuplesort_puttupleslot(bs->sorts[sort_bucket(bs, key.bytes)], slot);
 }
 
 static void
@@ -285,14 +306,14 @@ build_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool tupl
 		sift_f2_unique_build_add(bs->unique, values, isnull);
 	if (!tupleIsAlive)
 		del = read_ended(bs, tid, &xmin, &cmin);
-	if (bs->sort != NULL)
+	if (bs->sorts != NULL)
 		sort_row(bs, tid, values, isnull, xmin, cmin, del);
 	else
 		add_row(bs, tid, values, isnull, xmin, cmin, del);
 	MemoryContextReset(bs->rowcxt);
 	bs->rows++;
 	sift_f2_progress_row(&bs->tick);
-	if (bs->sort == NULL && run_full(bs))
+	if (bs->sorts == NULL && run_full(bs))
 	{
 		write_run(bs);
 		sift_f2_progress_phase(SIFT_F2_PHASE_SCAN);
@@ -335,6 +356,7 @@ build_ranges(BuildState *bs, IndexInfo *info)
 	double		tuples, allvisfrac, bytes, runs;
 	int			target, capacity, ranges;
 	BuildSample sample;
+	SiftF2BuildRange *splits;
 
 	if (sift_spec_int_keys(&bs->f->spec) == 0)
 		return;
@@ -348,8 +370,10 @@ build_ranges(BuildState *bs, IndexInfo *info)
 		2 * (bytes + tuples * (sizeof(MinimalTupleData) + sizeof(BuildKey))) > temp_file_limit * 1024.0)
 		return;
 	sift_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
-	target = (int) Min(Max(runs / 2, 2), SIFT_BUILD_MAX_PARTS);
 	capacity = Min(SIFT_BUILD_SAMPLE_ROWS, bs->budget / (4 * sizeof(BuildKey)));
+	target = (int) Min(Max(runs / 2, 2), Min(SIFT_BUILD_MAX_PARTS, capacity / 2));
+	splits = repalloc0((void *) bs->splits, sizeof(*splits), target * sizeof(*splits));
+	bs->splits = splits;
 	ranges = Min(pages, SIFT_BUILD_SAMPLE_RANGES);
 	sample = (BuildSample) {.bs = bs,.keys = palloc(capacity * sizeof(BuildKey))};
 	for (int i = 0; i < ranges; i++)
@@ -366,29 +390,37 @@ build_ranges(BuildState *bs, IndexInfo *info)
 	{
 		const BuildKey *key = &sample.keys[i * sample.n / target];
 
-		if (build_key_cmp(key, &sample.keys[0]) > 0 && build_key_cmp(key, &bs->splits[bs->ranges - 1].lo) > 0)
-			bs->splits[bs->ranges++].lo = *key;
+		if (build_key_cmp(key, &sample.keys[0]) > 0 && build_key_cmp(key, splits[bs->ranges - 1].lo) > 0)
+			memcpy(splits[bs->ranges++].lo, key->bytes, SIFT_BOUND_BYTES);
 	}
 	pfree(sample.keys);
 	for (int i = 1; i < bs->ranges; i++)
-		bs->splits[i].id = sift_manifest_split(bs->index, bs->splits[i - 1].id, bs->splits[i - 1].lo.bytes, bs->splits[i].lo.bytes);
+		splits[i].id = sift_manifest_split(bs->index, splits[i - 1].id, splits[i - 1].lo, splits[i].lo);
 }
 
-bool
-sift_f2_build_ranged(const SiftF2Build *bs)
+int
+sift_f2_build_ranges(const SiftF2Build *bs, const SiftF2BuildRange **ranges)
 {
-	return bs->ranges > 1;
+	*ranges = bs->splits;
+	return bs->ranges;
 }
 
 void
-sift_f2_build_sort(SiftF2Build *bs, SortCoordinate coordinate, int sort_kb)
+sift_f2_build_use_ranges(SiftF2Build *bs, const SiftF2BuildRange *ranges, int n)
+{
+	pfree((void *) bs->splits);
+	bs->splits = ranges;
+	bs->ranges = n;
+}
+
+static Tuplesortstate *
+build_sort(BuildState *bs, SortCoordinate coordinate, int sort_kb)
 {
 	AttrNumber	keys[] = {BUILD_KEY + 1};
 	Oid			ops[] = {ByteaLessOperator};
 	Oid			colls[] = {InvalidOid};
 	bool		nulls[] = {false};
 	TupleDesc	src = RelationGetDescr(bs->index);
-	bool		worker = coordinate != NULL && coordinate->isWorker;
 
 	if (bs->sort_desc == NULL)
 	{
@@ -403,26 +435,33 @@ sift_f2_build_sort(SiftF2Build *bs, SortCoordinate coordinate, int sort_kb)
 			TupleDescCopyEntry(bs->sort_desc, BUILD_VALUES + a + 1, src, a + 1);
 		sift_tupdesc_finalize(bs->sort_desc);
 	}
-	bs->sort_worker = worker;
-	if (!worker)
+	return tuplesort_begin_heap(bs->sort_desc, 1, keys, ops, colls, nulls, sort_kb, coordinate, TUPLESORT_NONE);
+}
+
+void
+sift_f2_build_sort_scan(SiftF2Build *bs, void *shared, Size stride, int buckets, int sort_kb)
+{
+	bs->nsorts = buckets;
+	bs->sorts = palloc(buckets * sizeof(Tuplesortstate *));
+	bs->sort_worker = shared != NULL;
+	for (int b = 0; b < buckets; b++)
 	{
-		bs->budget = sift_f2_build_budget(1, 1);
-		sort_kb = sift_mem_maint_kb() / 4;
+		SortCoordinateData coordinate = {.isWorker = true,.nParticipants = -1};
+
+		if (shared != NULL)
+			coordinate.sharedsort = (Sharedsort *) ((char *) shared + b * stride);
+		bs->sorts[b] = build_sort(bs, shared != NULL ? &coordinate : NULL, sort_kb);
 	}
-	bs->sort = tuplesort_begin_heap(bs->sort_desc, 1, keys, ops, colls, nulls, sort_kb, coordinate, TUPLESORT_NONE);
-	if (coordinate == NULL || worker)
-	{
-		bs->sort_slot = MakeSingleTupleTableSlot(bs->sort_desc, &TTSOpsVirtual);
-		memset(bs->sort_slot->tts_isnull, 0, BUILD_VALUES * sizeof(bool));
-	}
+	bs->sort_slot = MakeSingleTupleTableSlot(bs->sort_desc, &TTSOpsVirtual);
+	memset(bs->sort_slot->tts_isnull, 0, BUILD_VALUES * sizeof(bool));
 }
 
 static void
-write_sorted(BuildState *bs)
+write_sorted(BuildState *bs, Tuplesortstate *sort)
 {
 	TupleTableSlot *slot = MakeSingleTupleTableSlot(bs->sort_desc, &TTSOpsMinimalTuple);
 
-	while (tuplesort_gettupleslot(bs->sort, true, false, slot, NULL))
+	while (tuplesort_gettupleslot(sort, true, false, slot, NULL))
 	{
 		Datum	   *values = slot->tts_values;
 		ItemPointer tid;
@@ -431,7 +470,7 @@ write_sorted(BuildState *bs)
 
 		slot_getallattrs(slot);
 		key = (const uint8 *) VARDATA_ANY(DatumGetPointer(values[BUILD_KEY]));
-		while (bs->range + 1 < bs->ranges && memcmp(key, bs->splits[bs->range + 1].lo.bytes, SIFT_BOUND_BYTES) >= 0)
+		while (bs->range + 1 < bs->ranges && memcmp(key, bs->splits[bs->range + 1].lo, SIFT_BOUND_BYTES) >= 0)
 		{
 			write_run(bs);
 			commit_written(bs);
@@ -449,19 +488,37 @@ write_sorted(BuildState *bs)
 	commit_written(bs);
 }
 
-void
-sift_f2_build_finish_sort(SiftF2Build *bs)
+static void
+finish_sort_scan(BuildState *bs)
 {
-	tuplesort_performsort(bs->sort);
-	if (bs->sort_slot != NULL)
+	ExecDropSingleTupleTableSlot(bs->sort_slot);
+	bs->sort_slot = NULL;
+	for (int b = 0; b < bs->nsorts; b++)
 	{
-		ExecDropSingleTupleTableSlot(bs->sort_slot);
-		bs->sort_slot = NULL;
+		Tuplesortstate *sort = bs->sorts[b];
+
+		tuplesort_performsort(sort);
+		if (!bs->sort_worker)
+			write_sorted(bs, sort);
+		tuplesort_end(sort);
 	}
-	if (!bs->sort_worker)
-		write_sorted(bs);
-	tuplesort_end(bs->sort);
-	bs->sort = NULL;
+	pfree(bs->sorts);
+	bs->sorts = NULL;
+}
+
+void
+sift_f2_build_sort_merge(SiftF2Build *bs, Sharedsort *shared, int participants, int bucket, int buckets, int sort_kb)
+{
+	SortCoordinateData coordinate = {.nParticipants = participants,.sharedsort = shared};
+	Tuplesortstate *sort = build_sort(bs, &coordinate, sort_kb);
+
+	bs->range = range_start(bs, bucket, buckets);
+	bs->budget = Min(bs->budget, sift_f2_build_budget(participants, 2));
+	bs->sorts = &sort;
+	tuplesort_performsort(sort);
+	write_sorted(bs, sort);
+	tuplesort_end(sort);
+	bs->sorts = NULL;
 }
 
 uint64
@@ -476,11 +533,16 @@ sift_f2_build_begin(Relation heap, Relation index, int nparticipants)
 {
 	SiftF2Build *bs = palloc0(sizeof(SiftF2Build));
 
-	bs->ranges = bs->splits[0].id = 1;
+	SiftF2BuildRange *initial = palloc0(sizeof(*initial));
+
+	initial->id = 1;
+	bs->ranges = 1;
+	bs->splits = initial;
 	bs->heap = heap;
 	bs->index = index;
 	bs->cx = CurrentMemoryContext;
 	bs->f = sift_f2_rel(index);
+	bs->keys_cover_order = bs->f->spec.nsort <= SIFT_BOUND_COMPS && sift_spec_int_keys(&bs->f->spec) == bs->f->spec.nsort;
 	bs->rowcxt = AllocSetContextCreate(bs->cx, "sift f2 build row", ALLOCSET_SMALL_SIZES);
 	bs->cells = palloc0(bs->f->ncols * sizeof(SiftCell));
 	bs->elem = palloc0(bs->f->ncols * sizeof(SiftCell *));
@@ -503,9 +565,9 @@ sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool pr
 		sift_f2_unique_build_end(bs->unique, sort != NULL);
 	bs->unique = NULL;
 	sift_f2_progress_rows_flush(&bs->tick);
-	if (bs->sort != NULL)
+	if (bs->sorts != NULL)
 	{
-		sift_f2_build_finish_sort(bs);
+		finish_sort_scan(bs);
 		return reltuples;
 	}
 	write_run(bs);
@@ -543,6 +605,12 @@ bool
 sift_f2_build_tiny(const SiftF2Build *bs)
 {
 	return bs->tiny;
+}
+
+void
+sift_f2_build_note_tiny(SiftF2Build *bs, bool tiny)
+{
+	bs->tiny |= tiny;
 }
 
 uint64
@@ -639,8 +707,8 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 		sift_f2_progress_phase(SIFT_F2_PHASE_SCAN);
 		if (!sift_f2_build_par(heap, index, info, bs, res))
 		{
-			if (sift_f2_build_ranged(bs))
-				sift_f2_build_sort(bs, NULL, 0);
+			if (bs->ranges > 1)
+				sift_f2_build_sort_scan(bs, NULL, 0, 1, sift_mem_maint_kb() / 4);
 			SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);
 			res->heap_tuples = sift_f2_build_scan(bs, info, NULL, true, NULL);
 		}

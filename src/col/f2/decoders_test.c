@@ -388,7 +388,7 @@ tid_hash_case(Case *c)
 	secs[0] = sec(SEC_SCHEMA, "SSSSSSSSSSSSSSSS", 16);
 	secs[1] = sec(SEC_TID_HASH, s.data, s.len);
 	part = write_part(c->rel, 1, 1, 1, secs, 2);
-	(void) sift_tid_hash_find(c->rel, part, 1, tid, &hits);
+	(void) sift_tid_hash_find(c->rel, part, 1, tid, NULL, &hits);
 }
 
 Datum

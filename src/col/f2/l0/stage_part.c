@@ -35,15 +35,23 @@ part_htab_rebuild(SiftTxnStage *st)
 }
 
 SiftStagePart *
+sift_stage_part_find(const SiftTxnStage *st, uint64 part_id)
+{
+	if (st->part_htab != NULL)
+		for (uint32 h = part_home(st, part_id); st->part_htab[h] != 0; h = (h + 1) & st->part_htab_mask)
+			if (st->parts[st->part_htab[h] - 1].part_id == part_id)
+				return &st->parts[st->part_htab[h] - 1];
+	return NULL;
+}
+
+SiftStagePart *
 sift_stage_part_get(SiftTxnStage *st, const SiftPartitionEntry *e)
 {
 	MemoryContext old;
-	SiftStagePart *p;
+	SiftStagePart *p = sift_stage_part_find(st, e->part_id);
 
-	if (st->part_htab != NULL)
-		for (uint32 h = part_home(st, e->part_id); st->part_htab[h] != 0; h = (h + 1) & st->part_htab_mask)
-			if (st->parts[st->part_htab[h] - 1].part_id == e->part_id)
-				return &st->parts[st->part_htab[h] - 1];
+	if (p != NULL)
+		return p;
 	old = MemoryContextSwitchTo(st->cx);
 	if (st->nparts == st->cap_parts)
 	{

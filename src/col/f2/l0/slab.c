@@ -506,28 +506,14 @@ chain_has_room(const SlabChain *c, int nbatches)
 	return !c->sealed && c->pages + nbatches <= SIFT_L0_SLAB_MAX_PAGES;
 }
 
-/*
- * A chain that holds as many rows or pages as it may is written out as an L0 part before the rows go on, so that the micro-slab turns over every SIFT_L0_SLAB_FLUSH_ROWS rows and the
- * commits that follow land in the fresh slab, where a transaction that found the chain full wrote a part and a manifest commit of its own. A chain of references is no chain of batches:
- * batches go behind none, so it is written out whatever it holds. The chain an append of nbatches batches finds behind head, none after a write, or none with live set when the write left a
- * directory that its writers had put rows into; the caller holds the lock of the partition.
- */
 static SlabChain
-chain_to_append(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber head, int nbatches)
+chain_to_append(Relation rel, uint64 part_id, BlockNumber head)
 {
-	SlabChain	c = {.tail = InvalidBlockNumber};
-	SiftPartitionEntry after;
-
 	if (head == InvalidBlockNumber)
-		return c;
-	if (!sift_l0_slab_is_dir(rel, part_id, head) && !sift_l0_slab_is_href(rel, part_id, head))
-	{
-		c = chain_of(rel, (uint32) part_id, head);
-		if (chain_has_room(&c, nbatches))
-			return c;
-	}
-	(void) sift_l0_slab_flush(rel, part_id, key_lo, spec);
-	return (SlabChain) {.tail = InvalidBlockNumber,.live = sift_manifest_find_entry(rel, part_id, key_lo, &after) && after.l0_slab_blk != InvalidBlockNumber};
+		return (SlabChain) {.tail = InvalidBlockNumber};
+	if (sift_l0_slab_is_dir(rel, part_id, head) || sift_l0_slab_is_href(rel, part_id, head))
+		return (SlabChain) {.tail = InvalidBlockNumber,.live = true};
+	return chain_of(rel, (uint32) part_id, head);
 }
 
 bool
@@ -662,15 +648,14 @@ sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 			continue;
 		}
-		c = chain_to_append(rel, part_id, key_lo, spec, e.l0_slab_blk, nrecs);
-		break;
+		c = chain_to_append(rel, part_id, e.l0_slab_blk);
+		if (!c.live && chain_has_room(&c, nrecs))
+			break;
+		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		if (e.l0_slab_blk == InvalidBlockNumber || !sift_l0_slab_flush(rel, part_id, key_lo, spec))
+			return SIFT_L0_NO_ROOM;
 	}
 	first = c.tail == InvalidBlockNumber;
-	if (c.live || c.pages + nrecs > SIFT_L0_SLAB_MAX_PAGES)
-	{
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-		return SIFT_L0_NO_ROOM;
-	}
 	for (int i = 0; i < nrecs; i++)
 		place_or_add(rel, part_id, key_lo, &c, recs[i]->data);
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
@@ -680,8 +665,7 @@ sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 }
 
 SiftL0Append
-sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPendDelRec *dels, int ndel,
-							 const SiftPartSpec *spec)
+sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPendDelRec *dels, int ndel)
 {
 	SiftPartitionEntry e;
 	BlockNumber lock = SIFT_PART_LOCK_BLKNO(part_id);
@@ -695,13 +679,13 @@ sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 
 	if (!sift_l0_lock_range(rel, part_id, key_lo, key_hi, &e))
 		return SIFT_L0_MOVED;
-	if (e.l0_slab_blk != InvalidBlockNumber && sift_l0_slab_is_dir(rel, part_id, e.l0_slab_blk))
+	SlabChain	c = chain_to_append(rel, part_id, e.l0_slab_blk);
+
+	if (c.live || !chain_has_room(&c, 1))
 	{
 		UnlockPage(rel, lock, ExclusiveLock);
 		return SIFT_L0_NO_ROOM;
 	}
-	if (chain_to_append(rel, part_id, key_lo, spec, e.l0_slab_blk, 1).tail == InvalidBlockNumber && e.l0_slab_blk != InvalidBlockNumber)
-		e = sift_manifest_read_range(rel, key_lo, NULL).entries[0];
 	if (e.l0_slab_blk == InvalidBlockNumber)
 		slab_page = sift_meta_new(rel);
 	if (e.pend_del_blk == InvalidBlockNumber)
@@ -915,23 +899,40 @@ sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sift
 {
 	SiftManifestRead mr;
 	BlockNumber head;
+	BlockNumber flush_lock;
+	LOCKTAG		tag;
+	bool		nested;
+	const uint8 *start = key_lo;
+	const uint64 requested = part_id;
 
 	SIFT_INVARIANT(!RecoveryInProgress(), "sift: a micro-slab is flushed on a primary, a standby reads it in memory (col/f2/f2_slab_view.h)");
 	SIFT_F2_GATE(SIFT_F2_GATE_SLAB_FLUSH);
-	head = sift_manifest_lock_part(rel, &part_id, &key_lo, &mr)->l0_slab_blk;
-	if (head == InvalidBlockNumber)
+	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_PART_LOCK_BLKNO(part_id));
+	nested = LockHeldByMe(&tag, ExclusiveLock, false);
+	for (;;)
 	{
+		head = sift_manifest_lock_part(rel, &part_id, &key_lo, &mr)->l0_slab_blk;
+		flush_lock = SIFT_SLAB_FLUSH_LOCK_BLKNO(part_id);
+		if (head != InvalidBlockNumber && ConditionalLockPage(rel, flush_lock, ExclusiveLock))
+			break;
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-		return false;
+		if (head == InvalidBlockNumber || nested)
+			return false;
+		LockPage(rel, flush_lock, ExclusiveLock);
+		UnlockPage(rel, flush_lock, ExclusiveLock);
+		key_lo = start;
+		part_id = requested;
 	}
-	if (sift_l0_slab_is_dir(rel, part_id, head))
-		sift_l0_hot_flush(rel, part_id, key_lo, head);
-	else if (sift_l0_slab_is_href(rel, part_id, head))
-		sift_l0_href_flush_chain(rel, part_id, key_lo, spec, head);
-	else
-		flush_batches(rel, part_id, key_lo, spec, head);
+	if (!sift_l0_hot_flush(rel, part_id, key_lo, spec, head))
+	{
+		if (sift_l0_slab_is_href(rel, part_id, head))
+			sift_l0_href_flush_chain(rel, part_id, key_lo, spec, head);
+		else
+			flush_batches(rel, part_id, key_lo, spec, head);
+	}
 	mr = sift_manifest_read_range(rel, key_lo, NULL);
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	UnlockPage(rel, flush_lock, ExclusiveLock);
 	sift_f2_maint_note_parts(rel, mr.entries, 1, NULL, NULL);
 	return true;
 }

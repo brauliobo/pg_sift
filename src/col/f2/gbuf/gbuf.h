@@ -14,6 +14,7 @@
 #include "col/f2/del/delvec.h"
 #include "col/f2/store/store.h"
 #include "col/f2/part/format.h"
+#include "col/f2/tid/hash.h"
 #include "col/granule/granule.h"
 
 typedef struct SiftF2PartPin
@@ -34,6 +35,7 @@ typedef struct SiftF2PartPin
 	SiftPartDesc desc;
 	SiftGranuleDesc *gdir;
 	SiftTidIndexEntry *tidx;
+	SiftTidHashHdr tid_hash;
 	struct SiftF2ColMap *col_map;	/* NULL when the part has the schema of the store */
 	uint64		tid_min;
 	uint64		tid_max;

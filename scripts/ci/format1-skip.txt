@@ -8,8 +8,9 @@ fast-gate-release fast-gate-assert*
 # the canaries of the release library, which only creates Format 2.0
 perf-gate-*
 
-# Native table paths and scopes are unavailable in Format 1.
+# Native table paths, scopes, unique column indexes and virtual visibility maps are unavailable in Format 1.
 installcheck-agg/parity_jsonb_dual installcheck-agg/parity_scope_dual
+installcheck-agg/parity_maintenance_dual tap-shell-table/f2/vacuum_sparse_vm
 installcheck-agg/parity_planner_join_dual
 
 # Format 1 has no Sift Window path for these window cases.

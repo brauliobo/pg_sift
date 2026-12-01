@@ -175,7 +175,7 @@ sift_rowbuf_values(const SiftRowBuf *rb, int c)
 }
 
 /* Removes the rows whose subxid is `sub` (an aborted subtransaction), or moves them to `to` when to != 0 (a released one); returns the rows removed */
-extern int	sift_rowbuf_drop_sub(SiftRowBuf *rb, SubTransactionId sub, SubTransactionId to);
+extern int	sift_rowbuf_drop_sub(SiftRowBuf *rb, SubTransactionId sub, SubTransactionId to, bool ordered);
 
 /* Removes the rows for which drop(rb, r, arg) says so (it may change the rows it keeps); returns the rows removed */
 typedef bool (*SiftRowDrop) (SiftRowBuf *rb, int r, void *arg);

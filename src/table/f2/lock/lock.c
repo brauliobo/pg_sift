@@ -787,14 +787,22 @@ sift_tbl_rowlock_mark_col_delta(Relation rel, uint64 tid, CommandId cid)
 	stripe_unlock(si);
 }
 
-bool
-sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token)
+static uint64
+range_bounds(uint64 lo, uint64 hi)
+{
+	return (lo & PG_UINT16_MAX) << 16 | (hi & PG_UINT16_MAX);
+}
+
+static bool
+set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds)
 {
 	SiftRowLockKey k = key_of(&rel->rd_locator, tid);
 	int			si = sift_rowlock_stripe_of(&k);
 	SiftRowLockEntry *e;
 	SiftXidAsk	ask = {.rel = rel};
 	Outside		out = OUTSIDE_INIT(&ask);
+
+	FullTransactionId xid = GetCurrentFullTransactionId();
 
 	if (!tier1_ready())
 		return false;
@@ -804,9 +812,18 @@ sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token)
 		e = entry_for_write(si, &k, &out);
 		if (e != NULL)
 		{
-			sift_xact_touch();
-			sift_spec_stage(e, GetCurrentFullTransactionId(), token);
-			(void) sift_touched_add(&k, SIFT_ESC_PART_ALL);
+			if (bounds != 0 && (e->flags & SIFT_ROWLOCK_STAGED_INSERT) != 0 &&
+				(!FullTransactionIdEquals(e->updater_fxid, xid) || (bounds >> 16) > (e->updated_tid & PG_UINT16_MAX) + 1))
+				e = NULL;
+			else
+			{
+				if (bounds != 0)
+					e->updated_tid = (e->flags & SIFT_ROWLOCK_STAGED_INSERT) != 0 ?
+						(e->updated_tid & ~UINT64CONST(0xffff)) | (bounds & PG_UINT16_MAX) : bounds;
+				sift_xact_touch();
+				sift_spec_stage(e, xid, token);
+				(void) sift_touched_add(&k, SIFT_ESC_PART_ALL);
+			}
 		}
 		stripe_unlock(si);
 		if (!needs_outside(&out))
@@ -815,6 +832,18 @@ sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token)
 	}
 	sift_rowlock_chunks_release();
 	return e != NULL;
+}
+
+bool
+sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token)
+{
+	return set_staged(rel, tid, token, 0);
+}
+
+bool
+sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi)
+{
+	return set_staged(rel, sift_spec_range_key(lo), 0, range_bounds(lo, hi));
 }
 
 SiftRowLockEntry *
@@ -854,37 +883,6 @@ sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e)
 		return;
 	sift_rowlock_remove(rows, si, e);
 	sift_touched_forget(&k);
-}
-
-SiftSpecProbe
-sift_tbl_rowlock_probe_staged(Relation rel, uint64 tid, TransactionId *xmin, uint32 *token)
-{
-	SiftRowLockKey k = key_of(&rel->rd_locator, tid);
-	int			si = sift_rowlock_stripe_of(&k);
-	SiftRowLockEntry *e;
-	SiftSpecProbe r = SIFT_SPEC_NONE;
-	FullTransactionId inserter = InvalidFullTransactionId,
-				now;
-	bool		running = false;
-
-	if (!tier1_ready() || sift_rowlock_stripe_empty(rows, si))
-		return r;
-	for (;;)
-	{
-		sift_rowlock_stripe_acquire(rows, si, running ? LW_EXCLUSIVE : LW_SHARED);
-		e = sift_rowlock_find(rows, si, &k);
-		now = e != NULL && (e->flags & SIFT_ROWLOCK_STAGED_INSERT) != 0 ? e->updater_fxid : InvalidFullTransactionId;
-		if (FullTransactionIdEquals(now, inserter))
-			break;
-		stripe_unlock(si);
-		CHECK_FOR_INTERRUPTS();
-		inserter = now;
-		running = FullTransactionIdIsValid(inserter) && TransactionIdIsInProgress(XidFromFullTransactionId(inserter));
-	}
-	if (e != NULL)
-		r = sift_spec_probe(e, running, xmin, token);
-	stripe_unlock(si);
-	return r;
 }
 
 static bool

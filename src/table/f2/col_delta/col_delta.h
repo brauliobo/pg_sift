@@ -727,7 +727,6 @@ typedef struct SiftColDeltaCompactPlan
 	int			nmoved;			/* of them, those that give a row a new address */
 	int			nfolded;
 	int			ndropped;
-	int			nremap;			/* the records that move to another row, when the plan keeps none */
 	int			nrecords;
 	FullTransactionId stripped;	/* the greatest writer folded: what the standbys' snapshots must be told (core/wal_conflict.h) */
 } SiftColDeltaCompactPlan;
@@ -747,7 +746,6 @@ extern void sift_col_delta_compact_stream(const SiftColDeltaPageSource *src, con
 										  SiftColDeltaCompactPlan *plan);
 
 /* Whether a plan would fold, drop or move a record, without keeping any */
-extern bool sift_col_delta_compact_changes(const SiftColDeltaPageSource *src, const uint64 *gens, int ngens, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, uint32 fold_limit);
 
 /* The same for a chain that is in memory */
 extern void sift_col_delta_compact_plan(const SiftColDeltaChain *chain, const uint64 *gens, int ngens, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, uint32 fold_limit,

@@ -425,32 +425,35 @@ walk_back(const SiftColDeltaPageSource *src, SiftColDeltaCompactPlan *plan)
 	{
 		PageRecs	r;
 		uint32		n = 0,
-					bytes = 0,
-				   *off;
+					off_cap;
+		Size		bytes = 0,
+					cap = BLCKSZ;
+		uint32	   *off;
 		uint8	   *recs;
 
 		CHECK_FOR_INTERRUPTS();
 		page_recs(&r, src, i);
+		/* check-memory: allow one decoded page of records and their offsets */
+		off_cap = Max(Min(r.left, 256), 1);
+		off = palloc(off_cap * sizeof(uint32));
+		recs = palloc(cap);
 		while (recs_more(&r))
-		{
-			const uint8 *rec;
-
-			bytes += recs_take(&r, &rec).rec_bytes;
-			n++;
-		}
-		/* check-memory: allow the records of a page, which are as many as its bytes allow */
-		recs = palloc(Max(bytes, 1));
-		/* check-memory: allow an offset for each record of a page */
-		off = palloc(sizeof(uint32) * Max(n, 1));
-		page_recs(&r, src, i);
-		bytes = 0;
-		for (uint32 k = 0; k < n; k++)
 		{
 			const uint8 *rec;
 			SiftColDeltaEntryHdr h = recs_take(&r, &rec);
 
+			if (n == off_cap)
+			{
+				off_cap *= 2;
+				off = repalloc(off, off_cap * sizeof(uint32));
+			}
+			if (bytes + h.rec_bytes > cap)
+			{
+				cap = Max(2 * cap, bytes + h.rec_bytes);
+				recs = repalloc(recs, cap);
+			}
+			off[n++] = bytes;
 			memcpy(recs + bytes, rec, h.rec_bytes);
-			off[k] = bytes;
 			bytes += h.rec_bytes;
 		}
 		end -= n;
@@ -465,12 +468,11 @@ walk_back(const SiftColDeltaPageSource *src, SiftColDeltaCompactPlan *plan)
 }
 
 /*
- * Classifies every record of the chain as its pages come, oldest first: what is read of a page is dropped when the next is taken, so what is held is the fate of each record, and with keep
- * false not even that (nfolded, ndropped and nremap say what a plan would do). gens: the parts being rewritten, live: every part the partition has, both ascending. Only the first
+ * Classifies every record of the chain as its pages come, oldest first: what is read of a page is dropped when the next is taken, so what is held is the fate of each record, and the records that changed. gens: the parts being rewritten, live: every part the partition has, both ascending. Only the first
  * fold_limit records may fold (the ones a pass saw before it wrote its parts: the others came while it wrote).
  */
 static void
-stream_records(const SiftColDeltaPageSource *src, const uint64 *gens, int ngens, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, uint32 fold_limit, bool keep,
+stream_records(const SiftColDeltaPageSource *src, const uint64 *gens, int ngens, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, uint32 fold_limit,
 			   SiftColDeltaCompactPlan *plan)
 {
 	SiftColDeltaPass *pass = sift_col_delta_pass_begin(gens, ngens, live, nlive, hz, fold_limit);
@@ -499,8 +501,6 @@ stream_records(const SiftColDeltaPageSource *src, const uint64 *gens, int ngens,
 				plan->nfolded++;
 				plan->stripped = sift_fxid_max(plan->stripped, fxid);
 			}
-			else if (!keep)
-				plan->nremap += cls == SIFT_CDC_CARRY_REMAP;
 			else
 			{
 				fate_set(plan, seq, (cls == SIFT_CDC_CARRY_REMAP ? FATE_MOVES : FATE_STAYS) | (settled ? FATE_SETTLED : 0));
@@ -512,8 +512,7 @@ stream_records(const SiftColDeltaPageSource *src, const uint64 *gens, int ngens,
 	}
 	plan->nrecords = (int) seq;
 	sift_col_delta_pass_end(pass);
-	if (keep)
-		walk_back(src, plan);
+	walk_back(src, plan);
 }
 
 /* The records that stay are what the plan says of each: written by sift_col_delta_compact_carry */
@@ -521,17 +520,7 @@ void
 sift_col_delta_compact_stream(const SiftColDeltaPageSource *src, const uint64 *gens, int ngens, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, uint32 fold_limit,
 							  SiftColDeltaCompactPlan *plan)
 {
-	stream_records(src, gens, ngens, live, nlive, hz, fold_limit, true, plan);
-}
-
-/* Whether the chain would change at all: a record folds, goes or moves to another row. Nothing of the chain is kept, so what it takes does not grow with it */
-bool
-sift_col_delta_compact_changes(const SiftColDeltaPageSource *src, const uint64 *gens, int ngens, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, uint32 fold_limit)
-{
-	SiftColDeltaCompactPlan plan;
-
-	stream_records(src, gens, ngens, live, nlive, hz, fold_limit, false, &plan);
-	return plan.nfolded > 0 || plan.ndropped > 0 || plan.nremap > 0;
+	stream_records(src, gens, ngens, live, nlive, hz, fold_limit, plan);
 }
 
 typedef struct ChainSource

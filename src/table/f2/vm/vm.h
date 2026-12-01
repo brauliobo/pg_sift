@@ -6,7 +6,7 @@
  * or pending delete may still stand for a row of it whose address an index has (a vector settled and cleaned out of the indexes is fine); (V5) no column delta chain touches it. Rows go
  * to a vblock only once, so the bit is never made untrue by an insert, and a delete or an update clears it first (sift_tbl_vm_clear).
  *
- * VACUUM sets the bits under a share lock on the table, which no writer holds: the state it reads is the state of the table, nothing is staged in a backend that it cannot see.
+ * VACUUM validates each range against the writers that could have staged changes to it before setting its bits.
  */
 #ifndef SIFT_TBL_F2_VM_H
 #define SIFT_TBL_F2_VM_H
@@ -52,17 +52,8 @@ typedef struct SiftVmClearRange
 
 extern void sift_tbl_vm_clear_ranges(Relation rel, SiftVmClearRange *ranges, int n);
 
-typedef struct SiftTblVmSwept SiftTblVmSwept;
-
-/* Sweeps orphan index entries (aborted staged inserts or compacted holes) in clean partial vblocks below the lease floor so VACUUM can mark them all visible */
-extern SiftTblVmSwept *sift_tbl_vm_sweep_orphans(Relation rel, FullTransactionId oldest, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy);
-extern void sift_tbl_vm_swept_free(SiftTblVmSwept *swept);
-
-/*
- * VACUUM's pass, after the indexes were cleaned of the rows that are dead for everyone and the parts were compacted: sets the bits of the vblocks that are all visible (and all frozen)
- * and stores the counts in the metapage. Where a writer holds the table it sets nothing and keeps the counts it had.
- */
-extern void sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId freeze, const SiftTblVmSwept *swept);
+/* Sweeps orphan index entries before marking clean, closed vblocks visible and frozen. */
+extern void sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy);
 
 /* The all visible and all frozen vblocks, of the vblocks that hold a row, as of the last VACUUM (as pg_class holds them in blocks, scaled to the size of the file) */
 extern void sift_tbl_vm_fractions(Relation rel, BlockNumber nblocks, BlockNumber *allvisible, BlockNumber *allfrozen, double *allvisfrac);

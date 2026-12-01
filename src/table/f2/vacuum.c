@@ -205,19 +205,25 @@ granule_dead(Relation rel, SiftF2PartPin *pin, uint32 g, TransactionId oldest, S
 	if (dvg == NULL && (frozen || (single && !single_aborted)))
 		return 0;
 	vers = frozen || single ? NULL : sift_part_read_vers(rel, pin->part, pin->gdir, g);
-	for (uint16 r = 0; r < gd->nrows; r++)
+	if (frozen || (single && !single_aborted))
 	{
-		bool		isdead = !frozen && (single ? single_aborted : aborted(hc, vers[r].xmin));
+		for (int i = 0; i < dvg->ndead; i++)
+			if (settled_delete(&dvg->xmax[i], oldest))
+				rows[n++] = dvg->rows[i];
+	}
+	else
+	{
+		SiftDvCursor cursor;
 
-		if (!isdead && dvg != NULL)
+		sift_dv_cursor_init(&cursor, dvg);
+		for (uint16 r = 0; r < gd->nrows; r++)
 		{
 			bool		del;
-			const SiftDvXmaxEntry *x = sift_dv_find(dvg, r, &del);
+			const SiftDvXmaxEntry *x = sift_dv_cursor_find(&cursor, r, &del);
 
-			isdead = del && settled_delete(x, oldest);
+			if (single_aborted || aborted(hc, vers[r].xmin) || (del && settled_delete(x, oldest)))
+				rows[n++] = r;
 		}
-		if (isdead)
-			rows[n++] = r;
 	}
 	if (n > 0)
 	{
@@ -792,7 +798,7 @@ oldest_held(Relation rel, const SiftPartitionEntry *cand, FullTransactionId lowe
 }
 
 /*
- * The partitions are settled the one that holds the oldest transaction first, each in a context of its own, with the budget of rewriting of the pass shared: after each, the oldest of what
+ * The partitions are settled the one that holds the oldest transaction first, each in a context of its own, with the budget of rewriting of the pass shared: after each batch, the oldest of what
  * the partitions still hold (the settled ones as they are now, the others as they were) is relfrozenxid, if that is newer than it was.
  */
 static void
@@ -827,7 +833,7 @@ settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const s
 		after = oldest_held(rel, cand, oldest_fx);
 		settled = FullTransactionIdPrecedes(after, settled) ? after : settled;
 		MemoryContextReset(cx);
-		if (FullTransactionIdPrecedes(published, FullTransactionIdPrecedes(settled, rest) ? settled : rest))
+		if ((k + 1) % 64 == 0 && FullTransactionIdPrecedes(published, FullTransactionIdPrecedes(settled, rest) ? settled : rest))
 		{
 			published = FullTransactionIdPrecedes(settled, rest) ? settled : rest;
 			advance_frozenxid(rel, published, oldest_fx, cutoffs);
@@ -865,7 +871,6 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	int			elevel = (params->options & VACOPT_VERBOSE) != 0 ? INFO : DEBUG2;
 	SiftF2TableTrace trace = {0};
 	SiftColMetaPageData meta;
-	SiftTblVmSwept *vm_swept;
 	/* STOR[STOR-TBL-01]: vacuum_rel resolves UNSPECIFIED to ENABLED/DISABLED before the AM runs, so the gate is the resolved value (tail shrink of the free trailing extents) */
 	const bool	truncate = params->truncate == VACOPTVALUE_ENABLED && store->opts.vacuum_truncate;
 
@@ -892,7 +897,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	cutoffs.OldestMxact = sift_tbl_rowlock_vacuum_mxid(rel, cutoffs.OldestMxact);
 	settle_all(rel, store, &mr, &cutoffs, oldest_fx, target_fx, aggressive, vc.nblocks, elevel);
 	sift_f2_tier_maintain(rel, store, oldest_fx);
-	vm_swept = sift_tbl_vm_sweep_orphans(rel, oldest_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy);
+	sift_tbl_vm_vacuum(rel, oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy);
 	sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_INDEX_CLEANUP);
 	sift_f2_vacuum_progress_indexes(vc.nindexes, 0);
 	for (int i = 0; i < vc.nindexes; i++)
@@ -910,8 +915,6 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_FINAL_CLEANUP);
 	new_oldest = recompute_oldest(rel, oldest_fx);
 	store_oldest_active(rel, new_oldest, oldest_fx);
-	sift_tbl_vm_vacuum(rel, oldest_fx, freeze_fx, vm_swept);
-	sift_tbl_vm_swept_free(vm_swept);
 	update_relstats(rel, new_oldest, &cutoffs);
 	sift_horizon_vacuum_read_end(rel);
 	sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_TRUNCATE);

@@ -55,6 +55,8 @@ StaticAssertDecl(sizeof(SiftSecDirEntry) == 24, "SiftSecDirEntry must be 24 byte
 #define SIFT_PART_PACK_FLAGS(slot) (SIFT_PART_FLAG_PACKED_SLOT | (((uint32) (slot) & 0xF) << SIFT_PART_PACK_SLOT_SHIFT))
 /* Of the header only: every section is inline and the part has no data page, its bytes are those of the header page (or of a slot of a packed page) */
 #define SIFT_PART_FLAG_INLINE_STREAM (UINT32_C(1) << 16)
+#define SIFT_PART_FLAG_DV_TAIL_KNOWN (UINT32_C(1) << 17)
+#define SIFT_PART_FLAG_HAS_DELTA_TAIL (UINT32_C(1) << 18)
 
 typedef struct SiftPartHeaderData
 {

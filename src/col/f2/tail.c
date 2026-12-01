@@ -21,6 +21,7 @@
 #include "core/compat.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
+#include "core/horizon.h"
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -399,51 +400,63 @@ relocate_pieces(Relation rel, const Tail *t, BlockNumber hw, uint64 free_blocks)
 	return false;
 }
 
-static bool
-relocate_top(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, int *left)
-{
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	Tail		t = collect(rel, &meta, slab_run_start(rel, meta.high_water));
-	SiftFsmStats st = sift_fsm_check(rel);
-	uint64		free_blocks = 0;
-	SiftTailPick pick;
-
-	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
-		free_blocks += st.class_blocks[k];
-	if (sift_tail_pick(t.span, t.n, meta.high_water, free_blocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, &pick))
-	{
-		const SiftTailPart *part = &t.part[pick.top];
-		const TailItem *it = &t.item[pick.top];
-		const bool	copy = part->nstream > 0 && part->dv_hi == 0;
-
-		*left = *left < 0 ? pick.run : *left;
-		if (*left == 0)
-			return false;
-		if (copy ? move_pieces(rel, it, 0, &pick) == PIECES_MOVED : move_below(rel, store, &t.span[pick.top], it, &pick, horizon, hot_cut))
-		{
-			(*left)--;
-			return true;
-		}
-	}
-	return relocate_pieces(rel, &t, meta.high_water, free_blocks);
-}
-
-/* The holders of one plan are moved one after the other, the plan asked again after each; whether the file ended shorter */
-static bool
+static void
 relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass)
 {
-	BlockNumber high_water = sift_col_meta_read(rel).high_water;
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	Tail		t;
+	MemoryContext move = sift_mem_allocset_create(pass, "sift tail move");
+	MemoryContext old = MemoryContextSwitchTo(move);
 	int			left = -1;
 
-	while (relocate_top(rel, store, horizon, hot_cut, &left))
+	sift_horizon_vacuum_read_begin(rel);
+	MemoryContextSwitchTo(pass);
+	t = collect(rel, &meta, slab_run_start(rel, meta.high_water));
+	MemoryContextSwitchTo(move);
+	for (;;)
 	{
-		(void) sift_fsm_tail_shrink(rel);
-		MemoryContextReset(pass);
+		SiftFsmStats st = sift_fsm_check(rel);
+		uint64		free_blocks = 0;
+		SiftTailPick pick;
+		bool		moved;
+		bool		whole;
+
+		for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+			free_blocks += st.class_blocks[k];
+		whole = sift_tail_pick(t.span, t.n, meta.high_water, free_blocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, &pick);
+		if (!whole)
+		{
+			if (left < 0)
+				(void) relocate_pieces(rel, &t, meta.high_water, free_blocks);
+			break;
+		}
+		if (left < 0)
+			left = pick.run;
+		const SiftTailPart *part = &t.part[pick.top];
+		const TailItem *it = &t.item[pick.top];
+
+		moved = part->nstream > 0 && part->dv_hi == 0 ?
+			move_pieces(rel, it, 0, &pick) == PIECES_MOVED :
+			move_below(rel, store, &t.span[pick.top], it, &pick, horizon, hot_cut);
+		if (!moved)
+		{
+			(void) relocate_pieces(rel, &t, meta.high_water, free_blocks);
+			break;
+		}
+		t.span[pick.top].hi = 0;
+		t.part[pick.top].nstream = 0;
+		MemoryContextReset(move);
+		if (--left == 0)
+			break;
+		for (int i = 0; i < t.n; i++)
+			meta.high_water = i == 0 ? t.span[i].hi : Max(meta.high_water, t.span[i].hi);
 		sift_vacuum_delay_point();
 		sift_f2_pace_pay();
 	}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(move);
+	sift_horizon_vacuum_read_end(rel);
 	(void) sift_fsm_tail_shrink(rel);
-	return sift_col_meta_read(rel).high_water < high_water;
 }
 
 /* The parts whose header or extent list lies in the slabs that end the file are given new ones, which the commit puts in the lowest free pages of the slabs; the pages it replaced are reclaimed at once, so that the next commit finds them free */
@@ -480,32 +493,32 @@ rehome_manifest(Relation rel, BlockNumber lo)
  * The pages in use of the slab that ends the file are written below it, in room that the free extents under it give when the slabs there are full: the part headers, the manifest and the
  * lists of the allocator. A slab with no page in use that the slabs below cannot spare the reserve for is given that room too. The relation is held, so that no reader keeps the pages replaced.
  */
-static bool
-rehome_slabs(Relation rel)
-{
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	BlockNumber top = sift_fsm_slab_start_ending_at(rel, meta.high_water);
-	Tail		t;
-
-	if (top == InvalidBlockNumber || (sift_fsm_meta_used_from(rel, top) == 0 && sift_fsm_meta_short_below(rel, top, true) == 0))
-		return false;
-	t = collect(rel, &meta, top);
-	if (!sift_fsm_slab_room_below(rel, top))
-		return false;
-	rehome_headers(rel, &t);
-	rehome_manifest(rel, top);
-	(void) sift_fsm_rehome_lists(rel, top);
-	return true;
-}
-
-/* The slabs are emptied, and the ones left with no page in use are cut off with the free run behind them */
 static void
 rehome_run(Relation rel)
 {
-	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel) || !ConditionalLockRelation(rel, AccessExclusiveLock))
+	SiftColMetaPageData meta;
+	BlockNumber	top;
+	Tail		t;
+
+	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel))
 		return;
-	if (rehome_slabs(rel))
+	meta = sift_col_meta_read(rel);
+	top = sift_fsm_slab_start_ending_at(rel, meta.high_water);
+	if (top == InvalidBlockNumber || (sift_fsm_meta_used_from(rel, top) == 0 && sift_fsm_meta_short_below(rel, top, true) == 0) ||
+		!sift_fsm_slab_room_below(rel, top))
+		return;
+	sift_horizon_vacuum_read_begin(rel);
+	t = collect(rel, &meta, top);
+	sift_horizon_vacuum_read_end(rel);
+	if (!ConditionalLockRelation(rel, AccessExclusiveLock))
+		return;
+	SiftColMetaPageData now = sift_col_meta_read(rel);
+
+	if (now.high_water == meta.high_water && now.manifest_version == meta.manifest_version && sift_fsm_slab_room_below(rel, top))
 	{
+		rehome_headers(rel, &t);
+		rehome_manifest(rel, top);
+		(void) sift_fsm_rehome_lists(rel, top);
 		(void) sift_fsm_tail_shrink(rel);
 		(void) sift_fsm_tail_shrink(rel);
 	}
@@ -521,7 +534,7 @@ tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int
 	CHECK_FOR_INTERRUPTS();
 	rehome_run(rel);
 	MemoryContextReset(pass);
-	(void) relocate_run(rel, store, horizon, hot_cut, pass);
+	relocate_run(rel, store, horizon, hot_cut, pass);
 	return sift_col_meta_read(rel).high_water < high_water;
 }
 

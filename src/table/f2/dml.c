@@ -235,23 +235,26 @@ has_row_triggers(Relation rel)
 
 /* The rows of a bulk insert that the stage holds are announced; those it wrote are in a part already, and so are the rows announced before that it wrote since */
 static void
-publish_batch(Relation rel, SiftF2Store *store, TupleTableSlot **slots, int nslots, uint64 staged_before)
+publish_batch(Relation rel, TupleTableSlot **slots, int nslots)
 {
-	/* check-memory: allow nslots is one batch of the executor's multi insert (at most MAX_BUFFERED_TUPLES rows of COPY) */
-	uint64	   *tids = palloc(sizeof(uint64) * nslots);
-	/* check-memory: allow the same batch, one flag for each of its rows */
-	bool	   *held = palloc0(sizeof(bool) * nslots);
-
-	if (sift_stage_rows(rel) < staged_before + nslots)
+	if (sift_stage_rows(rel) == 0)
+	{
 		sift_tbl_rowlock_staged_written(rel);
-	for (int i = 0; i < nslots; i++)
-		tids[i] = sift_tbl_tid_pack(&slots[i]->tts_tid);
-	sift_stage_rows_among(rel, tids, nslots, held);
-	for (int i = 0; i < nslots; i++)
-		if (held[i])
-			publish_staged(rel, store, tids[i], 0);
-	pfree(held);
-	pfree(tids);
+		return;
+	}
+	for (int from = 0, to; from < nslots; from = to)
+	{
+		BlockNumber blk = ItemPointerGetBlockNumber(&slots[from]->tts_tid);
+
+		for (to = from + 1; to < nslots && ItemPointerGetBlockNumber(&slots[to]->tts_tid) == blk; to++)
+			;
+		if (!sift_tbl_rowlock_set_staged_range(rel, sift_tbl_tid_pack(&slots[from]->tts_tid), sift_tbl_tid_pack(&slots[to - 1]->tts_tid)))
+		{
+			sift_stage_flush(rel);
+			sift_tbl_rowlock_staged_written(rel);
+			break;
+		}
+	}
 }
 
 void
@@ -264,11 +267,9 @@ sift_tbl_f2_multi_insert(Relation rel, TupleTableSlot **slots, int nslots, Comma
 	CheckForSerializableConflictIn(rel, NULL, InvalidBlockNumber);
 	if (sift_batch_route(nslots, published, has_row_triggers(rel)) == SIFT_BATCH_DIRECT)
 	{
-		uint64		staged = sift_stage_rows(rel);
-
 		sift_tbl_f2_bulk_insert(rel, store, slots, nslots, cid, frozen);
 		if (sift_tbl_extra(store)->has_unique)
-			publish_batch(rel, store, slots, nslots, staged);
+			publish_batch(rel, slots, nslots);
 	}
 	else
 		for (int i = 0; i < nslots; i++)
@@ -389,7 +390,7 @@ delete_row(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot, Snap
 	uint64		packed = sift_tbl_tid_pack(tid);
 	SiftF2Loc	loc;
 	bool		waited;
-	TM_Result	res = sift_tbl_f2_lock_for_modify(rel, packed, LockTupleExclusive, wait, snapshot, cid, tmfd, &waited, &loc);
+	TM_Result	res = sift_tbl_f2_lock_for_modify(rel, packed, LockTupleExclusive, wait, snapshot, cid, tmfd, NULL, &waited, &loc);
 	TupleTableSlot *old = NULL;
 	bool		published;
 	uint8		key[SIFT_BOUND_BYTES];
@@ -489,7 +490,7 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	sift_f2_slot_store(old, rel, store, loc.gb, loc.row, NULL, NULL, CurrentMemoryContext, NULL);
 	sift_f2_gbuf_unref(loc.gb);
 	*lockmode = key_intact(rel, store, old, slot) ? LockTupleNoKeyExclusive : LockTupleExclusive;
-	res = sift_tbl_f2_lock_for_modify(rel, old_packed, *lockmode, wait, snapshot, cid, tmfd, &waited, &loc);
+	res = sift_tbl_f2_lock_for_modify(rel, old_packed, *lockmode, wait, snapshot, cid, tmfd, &loc, &waited, &loc);
 	if (res != TM_Ok)
 	{
 		ExecDropSingleTupleTableSlot(old);

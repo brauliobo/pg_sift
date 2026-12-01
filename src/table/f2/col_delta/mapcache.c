@@ -33,7 +33,6 @@
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/tbl.h"
 
-#define MAP_SLOTS		128
 #define ALL_ATTRS		(~UINT64CONST(0))
 
 typedef struct MapWriter
@@ -50,15 +49,22 @@ typedef struct MapWriters
 	MemoryContext cx;
 } MapWriters;
 
-typedef struct MapSlot
+typedef struct MapKey
 {
-	RelFileLocator loc;
-	Oid			relid;			/* InvalidOid: free */
-	uint32		relhash;
 	uint64		part_id;
 	uint64		part_gen;
+	RelFileLocator loc;
 	uint32		granule;
-	bool		mvcc;			/* the slot of the MVCC snapshots, or of those that take any row: each settles its writers by its own rule */
+	uint32		mvcc;
+	uint32		pad;
+} MapKey;
+
+typedef struct MapSlot
+{
+	MapKey		key;
+	dlist_node	lru;
+	dlist_node	own_node;
+	uint32		relhash;
 	bool		own;			/* the map holds records of the backend's transaction, which its abort (or a subtransaction's, or a PREPARE) takes back */
 	SiftColDeltaPartMap *map;	/* the slot's reference; NULL: the part has no patch the records show */
 	SiftColDeltaWatch watch;	/* the pages of the chain the map covers, the newest as far as its copy says */
@@ -71,8 +77,9 @@ typedef struct MapSlot
 	uint64		tick;
 } MapSlot;
 
-static bool mapcache_ready;
-static MapSlot slots[MAP_SLOTS];
+static HTAB *slots;
+static dlist_head slot_lru = DLIST_STATIC_INIT(slot_lru);
+static dlist_head own_slots = DLIST_STATIC_INIT(own_slots);
 
 /* ---- which writers the cache can answer for ---- */
 
@@ -218,63 +225,93 @@ slot_settled_for(const MapSlot *s, const SiftTblVis *vis)
 /* ---- the slots ---- */
 
 static void
-slot_drop(MapSlot *s)
+slot_own(MapSlot *s, bool own)
 {
-	sift_col_delta_part_map_unref(s->map);
-	writers_clear(&s->writers);
-	memset(s, 0, sizeof(*s));
+	if (s->own == own)
+		return;
+	if (own)
+		dlist_push_tail(&own_slots, &s->own_node);
+	else
+		dlist_delete(&s->own_node);
+	s->own = own;
 }
 
-static bool
-slot_evictable(const MapSlot *s)
+static void
+slot_drop(MapSlot *s)
 {
-	return OidIsValid(s->relid) && (s->map == NULL || s->map->refcnt == 1);
+	MapKey		key = s->key;
+
+	sift_col_delta_part_map_unref(s->map);
+	writers_clear(&s->writers);
+	slot_own(s, false);
+	dlist_delete(&s->lru);
+	hash_search(slots, &key, HASH_REMOVE, NULL);
+}
+
+static MapSlot *
+oldest_evictable(void)
+{
+	dlist_iter	it;
+
+	dlist_foreach(it, &slot_lru)
+	{
+		MapSlot    *s = dlist_container(MapSlot, lru, it.cur);
+
+		if (s->map == NULL || s->map->refcnt == 1)
+			return s;
+	}
+	return NULL;
 }
 
 static uint64
 mapcache_oldest(void)
 {
-	uint64		oldest = UINT64_MAX;
+	const MapSlot *s = oldest_evictable();
 
-	for (int i = 0; i < MAP_SLOTS; i++)
-		if (slot_evictable(&slots[i]))
-			oldest = Min(oldest, slots[i].tick);
-	return oldest;
+	return s == NULL ? UINT64_MAX : s->tick;
 }
 
 static bool
 mapcache_evict_one(void)
 {
-	MapSlot    *lru = NULL;
+	MapSlot    *s = oldest_evictable();
 
-	for (int i = 0; i < MAP_SLOTS; i++)
-		if (slot_evictable(&slots[i]) && (lru == NULL || slots[i].tick < lru->tick))
-			lru = &slots[i];
-	if (lru == NULL)
+	if (s == NULL)
 		return false;
-	slot_drop(lru);
+	slot_drop(s);
 	return true;
 }
 
 static void
 mapcache_evict_all(void)
 {
-	for (int i = 0; i < MAP_SLOTS; i++)
-		if (slot_evictable(&slots[i]))
-			slot_drop(&slots[i]);
+	dlist_mutable_iter it;
+
+	dlist_foreach_modify(it, &slot_lru)
+	{
+		MapSlot    *s = dlist_container(MapSlot, lru, it.cur);
+
+		if (s->map == NULL || s->map->refcnt == 1)
+			slot_drop(s);
+	}
 }
 
 static const SiftCacheKind mapcache_kind = {"table_f2_col_delta_map_cache", mapcache_oldest, mapcache_evict_one, mapcache_evict_all};
 
-/* The slots that took records of the backend's transaction: kept when it commits, dropped when it (or a subtransaction) aborts or is prepared, as their writers turn invisible */
 static void
 own_end(bool commit)
 {
-	for (int i = 0; i < MAP_SLOTS; i++)
-		if (slots[i].own && !commit)
-			slot_drop(&slots[i]);
+	dlist_mutable_iter it;
+
+	dlist_foreach_modify(it, &own_slots)
+	{
+		MapSlot    *s = dlist_container(MapSlot, own_node, it.cur);
+
+		if (commit)
+			slot_own(s, false);
 		else
-			slots[i].own = false;
+			slot_drop(s);
+	}
 }
 
 static void
@@ -294,55 +331,43 @@ mapcache_subxact_end(SubXactEvent event, SubTransactionId mySubid pg_attribute_u
 static void
 mapcache_invalidate(uint32 hashvalue)
 {
-	for (int i = 0; i < MAP_SLOTS; i++)
-		if (OidIsValid(slots[i].relid) && sift_f2_inval_hits(slots[i].relhash, hashvalue))
-			slot_drop(&slots[i]);
+	dlist_mutable_iter it;
+
+	dlist_foreach_modify(it, &slot_lru)
+	{
+		MapSlot    *s = dlist_container(MapSlot, lru, it.cur);
+
+		if (sift_f2_inval_hits(s->relhash, hashvalue))
+			slot_drop(s);
+	}
 }
 
 static void
 mapcache_init(void)
 {
+	HASHCTL		ctl = {.keysize = sizeof(MapKey),.entrysize = sizeof(MapSlot),
+		.hcxt = sift_cache_create_context("sift cache f2 column delta maps")};
+
+	slots = hash_create("sift cache f2 column delta maps", 32, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	sift_cache_register(&mapcache_kind);
 	sift_f2_invalidator_register(mapcache_invalidate);
 	sift_xact_callback(mapcache_xact_end, NULL);
 	sift_subxact_callback(mapcache_subxact_end, NULL);
-	mapcache_ready = true;
 }
 
 static MapSlot *
-slot_find(Relation rel, uint64 part_id, uint64 part_gen, uint32 granule, bool mvcc)
+slot_find(const MapKey *key)
 {
-	for (int i = 0; i < MAP_SLOTS; i++)
-		if (OidIsValid(slots[i].relid) && slots[i].part_id == part_id && slots[i].part_gen == part_gen && slots[i].granule == granule &&
-			slots[i].mvcc == mvcc && RelFileLocatorEquals(slots[i].loc, rel->rd_locator))
-			return &slots[i];
-	return NULL;
+	return hash_search(slots, key, HASH_FIND, NULL);
 }
 
 static MapSlot *
-slot_open(Relation rel, uint64 part_id, uint64 part_gen, uint32 granule, bool mvcc, uint64 want)
+slot_open(Relation rel, const MapKey *key, uint64 want)
 {
-	MapSlot    *s = &slots[0];
+	MapSlot    *s = hash_search(slots, key, HASH_ENTER, NULL);
 
-	for (int i = 0; i < MAP_SLOTS; i++)
-	{
-		if (!OidIsValid(slots[i].relid))
-		{
-			s = &slots[i];
-			break;
-		}
-		if (slots[i].tick < s->tick)
-			s = &slots[i];
-	}
-	slot_drop(s);
-	s->loc = rel->rd_locator;
-	s->relid = RelationGetRelid(rel);
-	s->relhash = sift_f2_rel_hash(rel);
-	s->part_id = part_id;
-	s->part_gen = part_gen;
-	s->granule = granule;
-	s->mvcc = mvcc;
-	s->built_bloom = want;
+	*s = (MapSlot) {.key = *key,.relhash = sift_f2_rel_hash(rel),.built_bloom = want};
+	dlist_push_tail(&slot_lru, &s->lru);
 	return s;
 }
 
@@ -370,7 +395,7 @@ slot_catch_up(MapSlot *s, const MapSlot *from, const SiftTblVis *vis, const Sift
 	slist_head	list;
 	slist_iter	it;
 
-	if (from == NULL || (from->own && s->mvcc) || ((s->built_bloom | want) & ~from->built_bloom) != 0 || (want & from->skipped_bloom) != 0 || !watch_ahead(&from->watch, &s->watch) ||
+	if (from == NULL || (from->own && s->key.mvcc) || ((s->built_bloom | want) & ~from->built_bloom) != 0 || (want & from->skipped_bloom) != 0 || !watch_ahead(&from->watch, &s->watch) ||
 		!slot_answers(from, vis, a))
 		return;
 	sift_col_delta_part_map_unref(s->map);
@@ -383,7 +408,7 @@ slot_catch_up(MapSlot *s, const MapSlot *from, const SiftTblVis *vis, const Sift
 	list = from->writers.list;
 	slist_foreach(it, &list)
 		writers_settled_through(&s->writers, slist_container(MapWriter, node, it.cur)->xid);
-	s->own = from->own;
+	slot_own(s, from->own);
 	s->cut = from->cut;
 	s->appends = from->appends;
 	s->counted = from->counted;
@@ -403,7 +428,7 @@ slot_widen(MapSlot *s, uint64 want)
 	sift_col_delta_watch_reset(&s->watch);
 	s->built_bloom |= want;
 	s->skipped_bloom = 0;
-	s->own = false;
+	slot_own(s, false);
 	writers_clear(&s->writers);
 	s->cut = false;
 	s->counted = false;
@@ -463,7 +488,7 @@ slot_cover(MapSlot *s, const SiftColDeltaAnchor *a, const SiftColDeltaWatchRead 
 	s->writers = n->st.writers;
 	if (s->writers.cx != NULL)
 		sift_cache_adopt(s->writers.cx);
-	s->own |= n->st.own;
+	slot_own(s, s->own || n->st.own);
 	s->cut = n->cut_page != NULL;
 }
 
@@ -489,22 +514,22 @@ map_with(SiftColDeltaPartMap *base, bool base_goes, SiftColDeltaCollector *c, ui
 static bool
 slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 ngranules, uint32 granule, const SiftColDeltaAnchor *a, SiftTblVis *vis, SiftColDeltaPartMap **map)
 {
-	News		n = {.st = {.vis = vis,.writers = {.settled_through = s->writers.settled_through}},.c = sift_col_delta_collector_new(),.tail = sift_col_delta_collector_new(),.part_gen = s->part_gen,.ngranules = ngranules,
-		.granule = granule,.settled_granule = s->granule};
-	SiftColDeltaPrune prune = {.part_gen = s->part_gen,.attnum_bloom = s->built_bloom == ALL_ATTRS ? 0 : s->built_bloom | sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP),
-		.by_granule = s->granule != PG_UINT32_MAX,.granule_lo = s->granule,.granule_hi = s->granule};
+	News		n = {.st = {.vis = vis,.writers = {.settled_through = s->writers.settled_through}},.c = sift_col_delta_collector_new(),.tail = sift_col_delta_collector_new(),.part_gen = s->key.part_gen,.ngranules = ngranules,
+		.granule = granule,.settled_granule = s->key.granule};
+	SiftColDeltaPrune prune = {.part_gen = s->key.part_gen,.attnum_bloom = s->built_bloom == ALL_ATTRS ? 0 : s->built_bloom | sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP),
+		.by_granule = s->key.granule != PG_UINT32_MAX,.granule_lo = s->key.granule,.granule_hi = s->key.granule};
 	SiftColDeltaWatchRead r;
 	bool		advanced;
 
-	if (s->mvcc)
+	if (s->key.mvcc)
 		n.st.writers = writers_advance(&s->writers, vis->snap->xmin);
 	sift_col_delta_ops_make(&n.ops, &n.st, settled_visible);
 	sift_col_delta_ops_init(&n.tail_ops, vis);
 	advanced = sift_col_delta_watch_read(rel, entry, a, &s->watch, &prune, collect_news, &n, &r);
 	if (advanced)
 	{
-		slot_cover(s, a, &r, map_with(s->map, true, n.c, s->part_gen, ngranules), &n);
-		*map = map_with(s->map, false, n.tail, s->part_gen, ngranules);
+		slot_cover(s, a, &r, map_with(s->map, true, n.c, s->key.part_gen, ngranules), &n);
+		*map = map_with(s->map, false, n.tail, s->key.part_gen, ngranules);
 		sift_col_delta_watch_release(&r);
 	}
 	else
@@ -525,7 +550,8 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 	SiftColDeltaAnchor a;
 	MapSlot    *s;
 	uint64		want = attnum_bloom == 0 ? ALL_ATTRS : attnum_bloom;
-	bool		mvcc = vis->snap->snapshot_type == SNAPSHOT_MVCC;
+	MapKey		key = {.part_id = entry->part_id,.part_gen = part_gen,.loc = rel->rd_locator,.granule = scope,.mvcc = vis->snap->snapshot_type == SNAPSHOT_MVCC};
+	MapKey		other = key;
 	uint64		appends;
 	bool		hit;
 	bool		advanced = true;
@@ -536,9 +562,9 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 	a = sift_manifest_read_col_delta(rel, entry);
 	if (!sift_col_delta_anchor_sane(&a))
 		return false;
-	if (!mapcache_ready)
+	if (slots == NULL)
 		mapcache_init();
-	s = slot_find(rel, entry->part_id, part_gen, scope, mvcc);
+	s = slot_find(&key);
 	if (s != NULL && s->watch.npages > a.npages)
 	{
 		slot_drop(s);
@@ -549,8 +575,9 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 	if (s != NULL)
 		slot_widen(s, want);
 	if (s == NULL)
-		s = slot_open(rel, entry->part_id, part_gen, scope, mvcc, want);
-	slot_catch_up(s, slot_find(rel, entry->part_id, part_gen, scope, !mvcc), vis, &a, want);
+		s = slot_open(rel, &key, want);
+	other.mvcc = !key.mvcc;
+	slot_catch_up(s, slot_find(&other), vis, &a, want);
 	hit = s->counted && !s->cut && s->appends == appends && sift_col_delta_watch_matches(&s->watch, entry, &a);
 	if (hit)
 		*map = sift_col_delta_part_map_ref(s->map);
@@ -560,7 +587,7 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 	{
 		want = s->built_bloom;
 		slot_drop(s);
-		s = slot_open(rel, entry->part_id, part_gen, scope, mvcc, want);
+		s = slot_open(rel, &key, want);
 		advanced = slot_advance(rel, entry, s, ngranules, granule, &a, vis, map);
 	}
 	if (!advanced)
@@ -574,8 +601,11 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 		s->counted = true;
 	}
 	s->tick = sift_cache_tick();
+	dlist_move_tail(&slot_lru, &s->lru);
 	*settled = !s->cut;
-	if ((s->map != NULL && s->map->bytes > (Size) sift_backend_cache_kb * 1024 / 2) || !sift_cache_commit())
+	if ((s->map != NULL && s->map->bytes > (Size) sift_backend_cache_kb * 1024 / 2)  )
+		slot_drop(s);
+	else if (!sift_cache_commit())
 		slot_drop(s);
 	return true;
 }

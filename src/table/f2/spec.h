@@ -39,4 +39,11 @@ extern SiftSpecProbe sift_tbl_rowlock_probe_staged(Relation rel, uint64 tid, Tra
 /* The (sub)transaction of xid ends: the staged mark of its rows goes with the transaction */
 extern void sift_spec_end(SiftRowLockEntry *e, TransactionId xid);
 
+/* The reserved offset above every row offset identifies a staged range of a vblock. */
+static inline uint64
+sift_spec_range_key(uint64 tid)
+{
+	return tid | PG_UINT16_MAX;
+}
+
 #endif							/* SIFT_TBL_F2_SPEC_H */

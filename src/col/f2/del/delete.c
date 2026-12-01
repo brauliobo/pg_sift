@@ -517,7 +517,17 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 		if (d->dv_blk != InvalidBlockNumber)
 			dead_rows.img = sift_dv_image_read(rel, d, grows, &unaborted);
 		locate_ordered(rel, part, dir, &cs, done, remaining, &mk, &dead_rows, rm);
-		if (mk.n > 0 && !(one_xid && !unaborted && sift_dvd_part_takes(d) && append_delta(rel, (uint32) part_id, d, &mk, part->hdr.ngranules, recs)))
+		if (mk.n > 0 && one_xid && !unaborted && sift_dvd_part_takes(d) && append_delta(rel, (uint32) part_id, d, &mk, part->hdr.ngranules, recs))
+		{
+			const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
+
+			if ((d->flags & flags) != flags)
+			{
+				updated[nupdated] = *d;
+				updated[nupdated++].flags |= flags;
+			}
+		}
+		else if (mk.n > 0)
 		{
 			SiftDvStream stream;
 			SiftPartDesc *out = &updated[nupdated++];
@@ -571,6 +581,13 @@ sift_del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendD
 	MemoryContext old;
 	int			resolved;
 
+	if (n_in == 0)
+	{
+		SiftPartitionEntry entry;
+
+		if (sift_manifest_find_entry(rel, part_id, key_lo, &entry) && entry.pend_del_blk == InvalidBlockNumber)
+			return 0;
+	}
 	sift_mem_init(&mem, "f2_bulkdelete", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	old = MemoryContextSwitchTo(mem.root_cx);
 	resolved = del_bulk(rel, part_id, key_lo, recs_in, n_in, fold, spec, &mem);
