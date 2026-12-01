@@ -59,13 +59,13 @@ SELECT p.probes, p.global_order, p.extra <= 2 AS few_buffers FROM probe_extra('S
     200 | t            | t
 (1 row)
 
-SELECT p.probes, p.global_order, p.extra <= 2 AS few_buffers FROM probe_extra('SELECT v.i, (SELECT id FROM @ WHERE g = v.g ORDER BY ts DESC LIMIT 1) FROM @_o v') p;
+SELECT p.probes, p.global_order, p.extra <= 2 AS few_buffers FROM probe_extra('SELECT v.i, (SELECT id FROM @ WHERE g = v.g ORDER BY ts DESC LIMIT 1 OFFSET 0) FROM @_o v') p;
  probes | global_order | few_buffers 
 --------+--------------+-------------
     200 | t            | t
 (1 row)
 
-SELECT p.probes, p.global_order, p.extra <= 2 AS few_buffers FROM probe_extra('SELECT v.i, x.ts FROM @_o v, LATERAL (SELECT ts FROM @ WHERE g = v.g ORDER BY ts LIMIT 3) x') p;
+SELECT p.probes, p.global_order, p.extra <= 2 AS few_buffers FROM probe_extra('SELECT v.i, x.ts FROM @_o v, LATERAL (SELECT ts FROM @ WHERE g = v.g ORDER BY ts LIMIT 3 OFFSET 0) x') p;
  probes | global_order | few_buffers 
 --------+--------------+-------------
     200 | t            | t

@@ -8,6 +8,7 @@ INSERT INTO fc_docs SELECT i, (i - 1) / 100, CASE (i / 2) % 4 WHEN 0 THEN U&'\21
 	concat_ws(' ', CASE WHEN i % 2 = 0 THEN 'common' END, 'tok' || i % 13) FROM generate_series(1, 100000) i; -- the 20 tenants of the queries in one granule of 13: the hybrid node beats the scan (0.3 to 0.7 against 0.8 to 1.6 ms)
 CREATE INDEX fc_text ON fc_docs USING sift (body);
 CREATE INDEX fc_col ON fc_docs USING sift_col (id, tenant, label);
+ALTER TABLE fc_docs ALTER COLUMN label SET STATISTICS 400;
 ANALYZE fc_docs;
 VACUUM fc_docs;
 RESET client_min_messages;

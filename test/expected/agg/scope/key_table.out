@@ -130,46 +130,46 @@ BEGIN
 	RETURN CASE WHEN r <> '' THEN rtrim(r, '; ') WHEN read THEN 'units' ELSE 'join' END;
 END $$;
 SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name COLLATE "C";
-                          name                           |                                                        plan                                                         | same_rows 
----------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------+-----------
- EXISTS, nested IN                                       | join, the normal plan is estimated cheaper than the scan                                                            | t
- IN, nested IN                                           | join, the normal plan is estimated cheaper than the scan                                                            | t
- IN, nested IN, NULL keys                                | join, the normal plan is estimated cheaper than the scan                                                            | t
- IN, nested IN, a CTE of keys                            | join, the normal plan is estimated cheaper than the scan                                                            | t
- IN, nested IN, a NULL key only                          | join, the normal plan is estimated cheaper than the scan                                                            | t
- IN, nested IN, a key repeated                           | join, the normal plan is estimated cheaper than the scan                                                            | t
- IN, nested IN, bigint keys                              | join, the normal plan is estimated cheaper than the scan                                                            | t
- IN, nested IN, conditions of the table                  | join, the normal plan is estimated cheaper than the scan                                                            | t
- IN, nested IN, every row                                | join, the normal plan is estimated cheaper than the scan                                                            | t
- IN, nested IN, no keys                                  | join, the normal plan is estimated cheaper than the scan                                                            | t
- IN, nested IN, one key                                  | join, the normal plan is estimated cheaper than the scan                                                            | t
- IN, nested IN, partitioned table                        | join, the normal plan is estimated cheaper than the scan                                                            | t
- join, a semi join of one key                            | join, the normal plan is estimated cheaper than the scan                                                            | t
- join, one key a user                                    | join, the table of keys may hold a key more than once, and the join counts a row for each of them                   | t
- join, one key a user, the table in the middle           | join, the table of keys may hold a key more than once, and the join counts a row for each of them                   | t
- join, one key, a NULL key                               | join, the table of keys may hold a key more than once, and the join counts a row for each of them                   | t
- join, one key, no row                                   | join, the table of keys may hold a key more than once, and the join counts a row for each of them                   | t
- join, several keys                                      | join, the table of keys may hold a key more than once, and the join counts a row for each of them                   | t
- latest 5, nested IN                                     | join, the newest rows are read from the ring of one scope key: a list of keys runs the join                         | t
- miss: condition on the facts                            | join, a lateral (correlated) sub-select reads the scope relation                                                    | t
- miss: condition that may raise                          | join, the normal plan is estimated cheaper than the scan                                                            | t
- miss: inheritance parent                                | join, the normal plan is estimated cheaper than the scan                                                            | t
- miss: join, a key repeated                              | join, the table of keys may hold a key more than once, and the join counts a row for each of them                   | t
- miss: join, no condition on the table                   | join, the table of keys may hold a key more than once, and the join counts a row for each of them                   | t
- miss: key of an enclosing query level                   | scope read, k.k, Once per matching key and member                                                                   | t
- miss: key of an expression                              | join, the normal plan is estimated cheaper than the scan                                                            | t
- miss: materialized CTE                                  | join, the normal plan is estimated cheaper than the scan                                                            | t
- miss: materialized view                                 | join, the normal plan is estimated cheaper than the scan                                                            | t
- miss: row-level security, join                          | join, no SiftAgg scan is planned: row-level security is enabled on a relation of the statement                      | t
- miss: row-level security, nested IN                     | join, no SiftAgg scan is planned: row-level security is enabled on a relation of the statement                      | t
- miss: sub-select of the table of keys and a third table | join, the normal plan is estimated cheaper than the scan                                                            | t
- miss: sub-select with an aggregate                      | join, the table of keys is a sub-select, a function or a CTE                                                        | t
- miss: table joined to a third table, join               | join, the table of keys is joined to another table                                                                  | t
- miss: the key bound twice                               | join, the scope key is bound more than once                                                                         | t
- miss: view                                              | join, the normal plan is estimated cheaper than the scan                                                            | t
- miss: volatile condition                                | join, the SiftAgg scan of "events" does not take its join to the scope relation of index events_col as a scope read | t
- semi join of several keys, a row for each pair          | join, the normal plan is estimated cheaper than the scan                                                            | t
- top 5 ids, nested IN                                    | join, the normal plan is estimated cheaper than the scan                                                            | t
+                          name                           |                                                                            plan                                                                             | same_rows 
+---------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------
+ EXISTS, nested IN                                       | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ IN, nested IN                                           | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ IN, nested IN, NULL keys                                | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ IN, nested IN, a CTE of keys                            | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ IN, nested IN, a NULL key only                          | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ IN, nested IN, a key repeated                           | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ IN, nested IN, bigint keys                              | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ IN, nested IN, conditions of the table                  | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ IN, nested IN, every row                                | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ IN, nested IN, no keys                                  | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ IN, nested IN, one key                                  | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ IN, nested IN, partitioned table                        | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ join, a semi join of one key                            | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ join, one key a user                                    | join, the table of keys may hold a key more than once, and the join counts a row for each of them                                                           | t
+ join, one key a user, the table in the middle           | join, the table of keys may hold a key more than once, and the join counts a row for each of them                                                           | t
+ join, one key, a NULL key                               | join, the table of keys may hold a key more than once, and the join counts a row for each of them                                                           | t
+ join, one key, no row                                   | join, the table of keys may hold a key more than once, and the join counts a row for each of them                                                           | t
+ join, several keys                                      | join, the table of keys may hold a key more than once, and the join counts a row for each of them                                                           | t
+ latest 5, nested IN                                     | join, the newest rows are read from the ring of one scope key: a list of keys runs the join                                                                 | t
+ miss: condition on the facts                            | join, a lateral (correlated) sub-select reads the scope relation                                                                                            | t
+ miss: condition that may raise                          | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ miss: inheritance parent                                | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ miss: join, a key repeated                              | join, the table of keys may hold a key more than once, and the join counts a row for each of them                                                           | t
+ miss: join, no condition on the table                   | join, the table of keys may hold a key more than once, and the join counts a row for each of them                                                           | t
+ miss: key of an enclosing query level                   | scope read, k.k, Once per matching key and member                                                                                                           | t
+ miss: key of an expression                              | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ miss: materialized CTE                                  | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ miss: materialized view                                 | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ miss: row-level security, join                          | join, no SiftAgg scan is planned: row-level security is enabled on a relation of the statement                                                              | t
+ miss: row-level security, nested IN                     | join, no SiftAgg scan is planned: row-level security is enabled on a relation of the statement                                                              | t
+ miss: sub-select of the table of keys and a third table | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ miss: sub-select with an aggregate                      | join, the table of keys is a sub-select, a function or a CTE                                                                                                | t
+ miss: table joined to a third table, join               | join, the table of keys is joined to another table                                                                                                          | t
+ miss: the key bound twice                               | join, the scope key is bound more than once                                                                                                                 | t
+ miss: view                                              | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ miss: volatile condition                                | join, no SiftAgg scan of "events" is planned, so its join to the scope relation runs as written (the arms index and single say why the scan is not planned) | t
+ semi join of several keys, a row for each pair          | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ top 5 ids, nested IN                                    | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
 (38 rows)
 
 -- the switch: with sift.agg_scope off nothing is taken out

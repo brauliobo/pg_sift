@@ -108,7 +108,7 @@ acc_prepared_generic	-	n/a(prepared)
 acc_prepared_custom	-	n/a(prepared)
 acc_prepared_auto	-	n/a(prepared)
 acc_prepared_generic_set	-	n/a(prepared)
-acc_partition_prune	-	single:f:cost
+acc_partition_prune	Sift Aggregate	single:t
 acc_partition_entity	-	single:f:cost
 acc_partition_all	Sift Aggregate	single:t
 acc_wide_toast	-	single:f:aggregate
@@ -264,7 +264,7 @@ c3_range_contained	-	single:f:cost
 c3_range_adjacent	-	single:f:cost
 c3_range_self_overlap	Sift Aggregate	single:t
 c3_range_agg_tenant	-	single:f:cost
-c3_range_lower_month	Sift Aggregate	single:t
+c3_range_lower_month	-	single:f:cost
 c3_range_not_empty	-	single:f:cost
 c3_range_upper_inf_false	-	single:f:cost
 c3_range_lower_inc	-	single:f:cost

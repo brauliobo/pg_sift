@@ -311,7 +311,7 @@ SELECT n, scan_workers(q) FROM ushapes ORDER BY n;
  3 | Parallel Restriction: a group key of a type the scan does not group by its bytes is held by codes of the process that read it
  4 | workers
  5 | workers
- 6 | Parallel Restriction: a group key of a type the scan does not group by its bytes is held by codes of the process that read it
+ 6 | workers
  7 | workers
  8 | Parallel Restriction: array_agg(wu.n): its state grows with the rows of a group, and a record of the workers carries one state
  9 | Parallel Restriction: array_agg(wu.u): its state grows with the rows of a group, and a record of the workers carries one state

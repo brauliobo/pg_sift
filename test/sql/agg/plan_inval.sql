@@ -21,15 +21,16 @@ CREATE TABLE it (id int, g int, v int, tag text, at timestamptz, n numeric(12,2)
 INSERT INTO it SELECT id, g, v, tag, at, n FROM ih;
 ANALYZE ih; ANALYZE ic; ANALYZE it;
 
-CREATE FUNCTION same(q text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE a text; b text; plan text; engine text := 'native';
+CREATE FUNCTION same(q text, expect_reread boolean DEFAULT false) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE a text; b text; plan text; engine text := 'native'; reread boolean := false;
 BEGIN
-	FOR plan IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+	FOR plan IN EXECUTE CASE WHEN expect_reread THEN 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' ELSE 'EXPLAIN (COSTS OFF) ' END || q LOOP
 		IF plan ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN engine := 'agg'; END IF;
+		reread := reread OR plan ~ 'Rows Reread From Heap: [1-9][0-9]*';
 	END LOOP;
 	EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || q || ') x' INTO a;
 	EXECUTE 'SELECT coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''') FROM (' || regexp_replace(regexp_replace(q, '\mic\M', 'ih', 'g'), '\mit\M', 'ih', 'g') || ') x' INTO b;
-	RETURN engine || ' ' || CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT' END;
+	RETURN engine || CASE WHEN expect_reread THEN CASE WHEN reread THEN ' reread' ELSE ' missing reread' END ELSE '' END || ' ' || CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT' END;
 END $$;
 
 CREATE FUNCTION checks(rel text, with_json boolean) RETURNS TABLE (shape text, answer text) LANGUAGE plpgsql AS $$
@@ -42,7 +43,7 @@ BEGIN
 	IF with_json THEN
 		RETURN QUERY SELECT 'json path', same(format('SELECT attributes->>''channel'', count(*), sum(v) FROM %s GROUP BY 1', rel));
 		RETURN QUERY SELECT 'json path filter', same(format('SELECT g, count(*) FROM %s WHERE attributes->>''channel'' = ''web'' GROUP BY g', rel));
-		RETURN QUERY SELECT 'json map', same(format('SELECT g, sum((metrics->>''m_total'')::float8), count(metrics->>''quality'') FROM %s GROUP BY g', rel));
+		RETURN QUERY SELECT 'json map', same(format('SELECT g, sum((metrics->>''m_total'')::float8), count(metrics->>''quality'') FROM %s GROUP BY g', rel), true);
 		RETURN QUERY SELECT 'json map key', same(format('SELECT g, max((metrics->''quality'')::float8) FROM %s WHERE (metrics->>''m_total'')::float8 > 100 GROUP BY g', rel));
 	END IF;
 	RETURN QUERY SELECT 'total', same(format('SELECT count(*), sum(v), max(at) FROM %s', rel));
@@ -56,5 +57,5 @@ SELECT * FROM checks('ic', true);
 SELECT * FROM checks('it', false);
 RESET sift.test_col_rel_inval;
 DROP TABLE ih, ic, it;
-DROP FUNCTION checks(text, boolean), same(text);
+DROP FUNCTION checks(text, boolean), same(text, boolean);
 DROP EXTENSION pg_sift;

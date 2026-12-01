@@ -48,8 +48,8 @@ SET enable_sort = off;
 SELECT count(*) FROM rk_o v LEFT JOIN LATERAL (SELECT ts FROM rk WHERE g = v.g ORDER BY ts DESC LIMIT 1) x ON true;
 SELECT count(*) FROM rk2_o v LEFT JOIN LATERAL (SELECT ts FROM rk2 WHERE g = v.g ORDER BY ts DESC LIMIT 1) x ON true;
 SELECT p.probes, p.global_order, p.extra <= 2 AS few_buffers FROM probe_extra('SELECT v.i, x.ts FROM @_o v LEFT JOIN LATERAL (SELECT ts FROM @ WHERE g = v.g ORDER BY ts DESC LIMIT 1) x ON true') p;
-SELECT p.probes, p.global_order, p.extra <= 2 AS few_buffers FROM probe_extra('SELECT v.i, (SELECT id FROM @ WHERE g = v.g ORDER BY ts DESC LIMIT 1) FROM @_o v') p;
-SELECT p.probes, p.global_order, p.extra <= 2 AS few_buffers FROM probe_extra('SELECT v.i, x.ts FROM @_o v, LATERAL (SELECT ts FROM @ WHERE g = v.g ORDER BY ts LIMIT 3) x') p;
+SELECT p.probes, p.global_order, p.extra <= 2 AS few_buffers FROM probe_extra('SELECT v.i, (SELECT id FROM @ WHERE g = v.g ORDER BY ts DESC LIMIT 1 OFFSET 0) FROM @_o v') p;
+SELECT p.probes, p.global_order, p.extra <= 2 AS few_buffers FROM probe_extra('SELECT v.i, x.ts FROM @_o v, LATERAL (SELECT ts FROM @ WHERE g = v.g ORDER BY ts LIMIT 3 OFFSET 0) x') p;
 RESET enable_sort; RESET enable_seqscan; RESET sift.agg_force;
 
 -- the rows are the heap's: the same statements with the engine off, before and after each change between probes
