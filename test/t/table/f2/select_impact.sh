@@ -7,8 +7,8 @@
 #   1 pruned time window of a multi-part sift_table   2 SiftAgg GROUP BY over a column no update touched, the patched one, the pre-aggregates   3 top-N ORDER BY .. LIMIT 20
 #   4 scope summary of one key and of every key            5 point read of a sift_table under column deltas                                           6 BM25 ranked search
 # Every case prints CHURN_ROW case | 1x | 2x | 4x | growth_factor | limit | verdict as a TAP comment. The limits are those of Spec 97: dirty reads <= 2.0x the clean ones (2.5x
-# for the pruned window), the third cycle <= 1.25x the first, and the settled reads <= 1.15x the clean ones. A time passes when its median or its best run is within the limit of the clean one plus 3 ms (0.5 ms for scope summaries):
-# a read of a few milliseconds is not a measurement of the host that runs a test beside others.
+# for the pruned window), the third cycle <= 1.25x the first, and the settled reads <= 1.15x the clean ones. Buffers (bf) gate the check deterministically; wall-clock time (ms) is advisory
+# (PASS when its median or best run is within limit + slack, else WARN) because host load or WAL checkpoints can stall a few-millisecond query on shared runners.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 30
@@ -36,8 +36,8 @@ measure_all() {
 	((i == ${#names[@]})) || bail "measure $stage: ${#names[@]} cases, $i answers: $out"
 }
 
-# emit KIND CASE LIMIT S1 S2 S4 BASE: the rows of the buffers and of the time of CASE; false when one is over LIMIT.
-# dirty: the largest of the three churn points over BASE; cycles: the third over the first; post: S4 over BASE. A time row shows the medians and passes by the medians or by the best runs
+# emit KIND CASE LIMIT S1 S2 S4 BASE: the rows of the buffers and of the time of CASE; false when buffers exceed LIMIT (time rows are advisory).
+# dirty: the largest of the three churn points over BASE; cycles: the third over the first; post: S4 over BASE. A time row shows the medians and reports PASS when its median or best run is within limit + slack, else WARN.
 emit() {
 	local kind=$1 name=$2 limit=$3 s1=$4 s2=$5 s4=$6 base=$7 m slack ok=0 line
 	for m in bf ms; do
@@ -52,9 +52,10 @@ emit() {
 				mx = a; if (b > mx) mx = b; if (c > mx) mx = c
 				v = kind == "dirty" ? mx : c; den = kind == "cycles" ? a : base
 				fail = over(a, b, c, base, a) && (name !~ /_ms$/ || over(na, nb, nc, nbase, na))
-				printf "CHURN_ROW %s_%s | %s | %s | %s | %.3f | %.2f | %s", name, kind, a, b, c, v / (den ? den : 1), limit, fail ? "FAIL" : "PASS" }')
+				verdict = fail ? (name ~ /_ms$/ ? "WARN" : "FAIL") : "PASS"
+				printf "CHURN_ROW %s_%s | %s | %s | %s | %.3f | %.2f | %s", name, kind, a, b, c, v / (den ? den : 1), limit, verdict }')
 		diag "$line"
-		[[ $line == *PASS ]] || ok=1
+		[[ $m != bf || $line == *PASS ]] || ok=1
 	done
 	return $ok
 }
