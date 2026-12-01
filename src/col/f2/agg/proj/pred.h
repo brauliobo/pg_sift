@@ -30,6 +30,7 @@ extern bool sift_proj_pred_pass(const SiftProjPred *p, const SiftCell *row);
 extern bool sift_proj_preds_pass(const SiftProjPred *p, int n, const SiftCell *row);
 
 /* The predicate of a spec (its constants inline) as the cells are tested for it; buf holds its constants (SIFT_PROJ_PRED_VALS of them) */
+extern SiftProjPred *sift_proj_compile_preds(MemoryContext cx, const SiftProjSpecPred *spec, int n);
 extern void sift_proj_pred_of_spec(const SiftProjSpecPred *sp, SiftProjConst *buf, SiftProjPred *out);
 
 /* The reverse: false when the constants do not fit a spec's inline room (more than SIFT_PROJ_PRED_VALS of them, a string longer than SIFT_PROJ_PRED_BYTES) */

@@ -27,7 +27,14 @@ StaticAssertDecl(SIFT_SHRED_MAX_KEY_BYTES <= SIFT_COL_DICT_MAX_ENTRY, "a wildcar
 static uint32
 intern_key(SiftShred *sh, const char *key, uint32 len)
 {
-	int64		id = sift_cdict_find(sh->dict, key, len);
+	int64		id;
+
+	if (sh->dict_cx == NULL)
+	{
+		sh->dict_cx = AllocSetContextCreate(sh->mcxt, "sift shred keys", ALLOCSET_SMALL_SIZES);
+		sh->dict = sift_cdict_create(sh->dict_cx);
+	}
+	id = sift_cdict_find(sh->dict, key, len);
 
 	if (id >= 0)
 		return (uint32) id;
@@ -197,9 +204,18 @@ sift_shred_create(const SiftShredSpec *spec, const SiftShredLimits *limits, bool
 	sh->doc.grp = palloc0(spec->ngroups * sizeof(SiftShredGroup));
 	sh->frames = palloc(MAX_FRAMES * sizeof(SiftShredFrame));
 	sh->maxframes = MAX_FRAMES;
-	sh->dict = sift_cdict_create(cx);
 	MemoryContextSwitchTo(old);
 	return sh;
+}
+
+void
+sift_shred_reset_keys(SiftShred *sh)
+{
+	if (sh->dict_cx != NULL)
+	{
+		MemoryContextReset(sh->dict_cx);
+		sh->dict = sift_cdict_create(sh->dict_cx);
+	}
 }
 
 void
@@ -707,14 +723,6 @@ sift_shred_wants_number(const SiftShred *sh)
 	return t && t->kind == N_LEAF && IS_NUMERIC(t->type);
 }
 
-bool
-sift_shred_wants_number_text(const SiftShred *sh)
-{
-	NodeP		t = peek_target(sh);
-
-	return t && t->kind == N_LEAF && t->type == SIFT_SHRED_ASTEXT;
-}
-
 SiftShredTarget
 sift_shred_target(const SiftShred *sh, int *id)
 {
@@ -741,6 +749,8 @@ sift_shred_value_i64(SiftShred *sh, int64 v)
 {
 	NodeP		t = take_target(sh);
 
+	if (t == NULL)
+		return;
 	sh->doc.col[t->col].val[sh->doc.grp[t->group].n - 1].i = v;
 	leaf_set(sh, t, SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
 }
@@ -750,6 +760,8 @@ sift_shred_value_f64(SiftShred *sh, double v)
 {
 	NodeP		t = take_target(sh);
 
+	if (t == NULL)
+		return;
 	sh->doc.col[t->col].val[sh->doc.grp[t->group].n - 1].f = v;
 	leaf_set(sh, t, SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
 }
@@ -919,6 +931,39 @@ leaf_number(SiftShred *sh, NodeP t, const char *text, int len)
 		leaf_overflow(sh, t, SIFT_SHRED_OVF_RANGE, sh->evtag);
 	else
 		leaf_set(sh, t, SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
+}
+
+void
+sift_shred_number_i64(SiftShred *sh, int64 v)
+{
+	NodeP		t = peek_target(sh);
+
+	sh->evtag = SIFT_COLTAG_NUMBER;
+	if (t == NULL || t->kind != N_LEAF)
+		sift_shred_number(sh, NULL, 0);
+	else if (t->type >= SIFT_SHRED_INT2 && t->type <= SIFT_SHRED_INT8)
+	{
+		uint64		mag = v < 0 ? (uint64) (-(v + 1)) + 1 : (uint64) v;
+
+		if (int_fits(t->type, v < 0, mag, &v))
+			sift_shred_value_i64(sh, v);
+		else
+			sift_shred_number_range(sh);
+	}
+	else if (t->type == SIFT_SHRED_FLOAT4 || t->type == SIFT_SHRED_FLOAT8)
+		sift_shred_value_f64(sh, t->type == SIFT_SHRED_FLOAT4 ? (double) (float) v : (double) v);
+	else
+		sift_shred_number(sh, NULL, 0);
+}
+
+void
+sift_shred_number_range(SiftShred *sh)
+{
+	NodeP		t;
+
+	sh->evtag = SIFT_COLTAG_NUMBER;
+	if ((t = take_target(sh)) != NULL)
+		leaf_overflow(sh, t, SIFT_SHRED_OVF_RANGE, sh->evtag);
 }
 
 void

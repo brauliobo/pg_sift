@@ -11,6 +11,36 @@
 
 #include <immintrin.h>
 
+static int64
+find_sse2(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen)
+{
+	const size_t m = nd->len;
+	const __m128i vf = _mm_set1_epi8((char) nd->first),
+				vl = _mm_set1_epi8((char) nd->last),
+				of = _mm_set1_epi8((char) nd->first_or),
+				ol = _mm_set1_epi8((char) nd->last_or);
+	uint32		mask;
+
+	if (hlen < m + 15)
+		return sift_like_find_scalar(nd, hay, hlen);
+	mask = (uint32) _mm_movemask_epi8(_mm_and_si128(
+		_mm_cmpeq_epi8(_mm_or_si128(_mm_loadu_si128((const __m128i *) hay), of), vf),
+		_mm_cmpeq_epi8(_mm_or_si128(_mm_loadu_si128((const __m128i *) (hay + m - 1)), ol), vl)));
+	while (mask != 0)
+	{
+		uint32		p = (uint32) __builtin_ctz(mask);
+
+		if (sift_like_verify(nd, hay + p))
+			return p;
+		mask &= mask - 1;
+	}
+	{
+		int64		r = sift_like_find_scalar(nd, hay + 16, hlen - 16);
+
+		return r < 0 ? -1 : 16 + r;
+	}
+}
+
 SIFT_TARGET_AVX2 int64
 sift_like_find_avx2(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen)
 {
@@ -46,7 +76,7 @@ sift_like_find_avx2(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen)
 		i += 32;
 	}
 	{
-		int64		r = sift_like_find_scalar(nd, hay + i, hlen - i);
+		int64		r = find_sse2(nd, hay + i, hlen - i);
 
 		return r < 0 ? -1 : (int64) i + r;
 	}

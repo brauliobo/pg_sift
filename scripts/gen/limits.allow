@@ -4,6 +4,7 @@
 ARR_MAX_CANDS	array columns whose elements the default of paths samples: a memory bound of the sample (128 MB of sets), the others keep their image
 BLOOM_MAX_PROBES	point probes after which a Bloom filter has little chance of rejecting the whole list; exact indexes and zones still apply
 CHUNK_MAX_N	sanity bound on the row count a decoder reads from a chunk: a corruption check
+DSHM_MAX_BUCKETS	maximum directory size for the shared dictionary ring, without changing the ring size or the dictionaries it can read
 ESTIMATE_MEMO_MAX_KEY	size of the key of a planner memo: an internal cache bound with no visible effect
 MERGE_MAX_BYTES	no caller left: delete it in a cleanup
 ORDER_MAX_ROWS	the most rows of a key-cut unit, the maximum of sift.col_unit_rows (the directory of a unit is read with the head of its record)
@@ -13,6 +14,7 @@ PERIODIC_MAX_CUTS	the clock changes of the span of a periodic calendar equality 
 PERIODIC_MAX_WINDOWS	the windows of the span of a periodic calendar equality (agg/periodic.c): a span with more is not narrowed and the quals test every row, the rows are the same
 POOL_MAX_BLOCKS	size of the CREATE INDEX buffer pool, kept so that addresses stay below 2^32 (sift.test_pool_blocks lowers it)
 S3_MAX_PARTS	S3 API maximum number of parts per multipart upload
+SKIP_SPAN_SLOTS	number of cached skip-index read spans, independent of the number of indexed columns
 SIFT_ALLOC_MAX_LOCKED	invariant of the block allocator, not reachable by valid input
 SIFT_BUILD_MAX_PARTS	maximum range fanout and size of the build split array; the rows are the same at any fanout
 SIFT_COL_FORMAT_MAX_READ	the newest column format minor this build reads: a version, not a size

@@ -8,6 +8,7 @@
 
 #include "col/fsst.h"
 #include "col/granule/part/int.h"
+#include "col/granule/int.h"
 #include "col/granule/part/range_zone.h"
 #include "col/f2/aux_budget.h"
 #include "col/f2/kll/kll.h"
@@ -375,6 +376,30 @@ indexed_table(Relation rel, const SiftRows *rows)
 	return rows->ncol_ids > 0 && rel->rd_rel->relkind != RELKIND_INDEX && rel->rd_rel->relhasindex;
 }
 
+static uint8 *
+sample_f8_codecs(const SiftRows *rows, const int *gstart, int ng, SiftCompressTier tier)
+{
+	uint8	   *codec;
+
+	if (ng < 3)
+		return NULL;
+	codec = palloc0(Max(rows->ncols, 1));
+	for (int c = 0; c < rows->ncols; c++)
+	{
+		const SiftColIn *col = &rows->cols[c];
+		SiftColIn	last;
+		uint8		first;
+
+		if (col->kind != SIFT_CELL_F8 || col->group1 > 0)
+			continue;
+		first = sift_granule_sample_f8(col, gstart[1], tier, rows->compress_alg);
+		last = sift_colin_slice(col, gstart[ng - 1]);
+		if (first != 0 && first == sift_granule_sample_f8(&last, gstart[ng] - gstart[ng - 1], tier, rows->compress_alg))
+			codec[c] = first;
+	}
+	return codec;
+}
+
 /* The part of rows, written; with memory, kept in memory instead and written nowhere */
 static SiftPartDesc
 write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier, const SiftRows *rows, SiftPart **memory)
@@ -430,6 +455,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	int			npromo = 0;
 	SiftPartCodecs *codecs = NULL;
 	MemoryContext granule_cx;
+	const uint8 *f8_codec;
 
 	if (n < 1)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: a part holds at least one row")));
@@ -440,6 +466,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		from += sift_rows_granule_len(rows, from);
 	}
 	gstart[ng] = n;
+	f8_codec = sample_f8_codecs(rows, gstart, ng, tier);
 	dir = palloc(ng * sizeof(SiftGranuleDesc));
 	tix = palloc0(ng * sizeof(SiftTidIndexEntry));
 	zones = palloc0(Max(nc, 1) * ng * sizeof(SiftZone));
@@ -469,7 +496,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	{
 		int			from = gstart[g],
 					cnt = gstart[g + 1] - from;
-		SiftGranuleIn gi = {.nrows = cnt,.ncols = nc,.tid = rows->tid + from,.cols = gcols,.row_base = from,.compress_alg = rows->compress_alg,.tier = tier,
+		SiftGranuleIn gi = {.nrows = cnt,.ncols = nc,.tid = rows->tid + from,.cols = gcols,.f8_codec = f8_codec,.row_base = from,.compress_alg = rows->compress_alg,.tier = tier,
 			.dicts = (const SiftDictEnc *const *) dicts,.part_fsst = codecs != NULL ? (const SiftFsst *const *) codecs->fsst : NULL,.part_cdict = codecs != NULL ? codecs->cdict : NULL,
 			.framed = rows->ncol_ids > 0 && SIFT_TIER_IS_COLD(tier)};
 		TransactionId lo = InvalidTransactionId,

@@ -120,7 +120,6 @@ static void
 decode_strs(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes,
 			uint32 **off, char **bytes, const void *ddict, bool into)
 {
-	MemoryContext cx = cc_cx_open(NULL);
 	uint32		ll,
 				total = strs_size(blob, len, n, &ll),
 				form,
@@ -135,7 +134,7 @@ decode_strs(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 mi
 
 	if (into && (Size) total + 1 > min_bytes)
 		CC_CORRUPT("string list exceeds its output buffer");
-	nd = parse_node(cx, SIFT_CC_INT, blob + 16, ll, n, 0, &u);
+	nd = parse_node(NULL, SIFT_CC_INT, blob + 16, ll, n, 0, &u);
 	if (u != ll)
 		CC_CORRUPT("string lengths node does not match");
 	pos = 16 + (size_t) ll;
@@ -178,7 +177,8 @@ decode_strs(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 mi
 	*off = o;
 	*bytes = b;
 	sift_free(lens);
-	cc_cx_close(cx);
+	if (!sift_arena_scoped())
+		cc_node_free(nd);
 }
 
 void
@@ -288,8 +288,7 @@ sift_cc_decode_bits(const uint8 *blob, Size len, uint32 nbits, uint64 *words)
 		case CCB_SET:
 		case CCB_CLEAR:
 			{
-				MemoryContext cx = cc_cx_open(NULL);
-				uint32		npos,
+							uint32		npos,
 							nl;
 				CcNode	   *nd;
 				int64	   *pos;
@@ -300,7 +299,7 @@ sift_cc_decode_bits(const uint8 *blob, Size len, uint32 nbits, uint64 *words)
 				nl = get32(blob + 12);
 				if (npos > nbits || (nl & 7) || (uint64) nl + 16 != len)
 					CC_CORRUPT("bit vector positions do not match");
-				nd = parse_node(cx, SIFT_CC_INT, blob + 16, nl, npos, 0, &u);
+				nd = parse_node(NULL, SIFT_CC_INT, blob + 16, nl, npos, 0, &u);
 				if (u != nl)
 					CC_CORRUPT("bit vector node does not match");
 				pos = sift_alloc(sizeof(int64) * ((size_t) npos + SIFT_COL_PAD / 8));
@@ -317,7 +316,8 @@ sift_cc_decode_bits(const uint8 *blob, Size len, uint32 nbits, uint64 *words)
 						words[pos[i] / 64] &= ~(UINT64CONST(1) << (pos[i] % 64));
 				}
 				sift_free(pos);
-				cc_cx_close(cx);
+				if (!sift_arena_scoped())
+					cc_node_free(nd);
 				break;
 			}
 		default:

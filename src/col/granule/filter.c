@@ -325,6 +325,25 @@ cascade_has_nan(const SiftCc *cc)
 }
 
 static SiftCfiltResult
+float_dense(const SiftChunk *c, const SiftCTest *test, uint64 *dense)
+{
+	uint32		nn = c->nnonnull;
+
+	for (uint32 base = 0; base < nn; base += 64)
+	{
+		double		f[64];
+		uint32		n = Min(64, nn - base);
+		uint64		bits = 0;
+
+		sift_chunk_f8(c, base, base + n, f);
+		for (uint32 i = 0; i < n; i++)
+			bits |= (uint64) sift_ctest_key(test, sift_col_f8_key(f[i])) << i;
+		dense[base / 64] = bits;
+	}
+	return dense_result(dense, nn);
+}
+
+static SiftCfiltResult
 numeric_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
 {
 	uint32		nn = c->nnonnull;
@@ -362,6 +381,8 @@ numeric_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
 				return SIFT_CFILT_UNSUPPORTED;
 			cc = sift_cc_blob_open(c->body + 8, c->body_len - 8, nn, NULL);
 			break;
+		case SIFT_CENC_ALP_RD:
+			return float_dense(c, &cp->ct, dense);
 		case SIFT_CENC_ALP:
 			if (cp->def->store == SIFT_COLS_INT)
 				return SIFT_CFILT_UNSUPPORTED;
@@ -404,7 +425,7 @@ dict_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
 		cc = sift_cc_blob_open(codes, codes_len, nn, NULL);
 		if (dc->is_contiguous)
 			sift_cc_filter(cc, dc->min_match, dc->max_match, dense);
-		else
+		else if (!sift_cf_cc_filter(cc, &(SiftCfTest) {.kind = SIFT_CFT_MEMBER,.member = dc->bits,.nmember = dc->dict_n}, dense))
 			sift_cc_filter_member(cc, dc->bits, dc->dict_n, dense);
 		sift_cc_close(cc);
 		res = dense_result(dense, nn);
@@ -434,74 +455,6 @@ free_if(void *p)
 }
 
 /* The chunk's table: the part's (the chunk keeps none) or the one it holds ahead of its strings */
-bool
-sift_fsst_chunk_open(const SiftChunk *c, SiftFsstChunk *f)
-{
-	const uint8 *body = (const uint8 *) c->body;
-	uint32		avail = c->body_len,
-				at = 0,
-				hdr[2],
-				whole_raw;
-	uint64		whole;
-
-	*f = (SiftFsstChunk) {0};
-	if (c->ref->enc & SIFT_ENC_PART_DICT)
-	{
-		const SiftPartDict *pd = sift_granule_part_dict(c->view, c->idx - 1, SIFT_DICT_KIND_FSST);
-
-		if (pd == NULL)
-			return false;
-		f->t = pd->fsst;
-	}
-	else
-	{
-		f->t = f->own = sift_alloc(sizeof(SiftFsst));
-		at = sift_fsst_read_table(f->own, body, avail);
-		if (at == 0)
-			return false;
-	}
-	if (avail - at < 16)
-		return false;
-	memcpy(hdr, body + at, 8);
-	memcpy(&whole_raw, body + at + 8, 4);
-	whole = 8 + MAXALIGN((uint64) whole_raw);
-	at += 8;
-	if (whole > avail - at || hdr[1] >= avail - at - whole)
-		return false;
-	f->lens = sift_cc_blob_open((const char *) body + at, avail - at, c->nnonnull, NULL);
-	f->coded = body + at + whole;
-	f->coded_bytes = hdr[1];
-	f->raw_bytes = hdr[0];
-	return true;
-}
-
-/* The coded length of each string and where it starts: decoded once for the chunk */
-void
-sift_fsst_chunk_offsets(SiftFsstChunk *f, uint32 nn)
-{
-	if (f->off != NULL)
-		return;
-	f->clen = sift_alloc(sizeof(int64) * ((size_t) nn + SIFT_COL_PAD / 8));
-	f->off = sift_alloc(sizeof(uint32) * ((size_t) nn + 1));
-	sift_cc_decode(f->lens, f->clen);
-	f->off[0] = 0;
-	for (uint32 k = 0; k < nn; k++)
-	{
-		if (f->clen[k] < 0 || (uint64) f->clen[k] > f->coded_bytes - f->off[k])
-			SIFT_FAIL_CORRUPT("sift: a coded string is past the end of its chunk");
-		f->off[k + 1] = f->off[k] + (uint32) f->clen[k];
-	}
-}
-
-void
-sift_fsst_chunk_close(SiftFsstChunk *f)
-{
-	sift_cc_close(f->lens);
-	free_if(f->own);
-	free_if(f->clen);
-	free_if(f->off);
-}
-
 static void
 fsst_needle(const SiftFsst *t, const SiftColPred *p, int j, SiftFsstNeedle *nd)
 {

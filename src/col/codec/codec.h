@@ -182,6 +182,7 @@ extern void sift_cc_decode_u32(const SiftCc *c, uint32 *dst);
 /* dst[i] = the double whose key (sift_col_f8_key) is key i, of a F4 or F8 chunk; an ALP chunk never forms the keys; dst needs n + SIFT_COL_PAD/8 slots */
 extern void sift_cc_decode_f8(const SiftCc *c, double *dst);
 /* dst[k] = key of row idx[k], k < m (idx ascending or not, all < n) */
+extern void sift_cc_decode_range(const SiftCc *c, uint32 start, uint32 n, int64 *dst);
 extern void sift_cc_decode_sel(const SiftCc *c, const uint32 *idx, uint32 m, int64 *dst);
 extern int64 sift_cc_get(const SiftCc *c, uint32 row);
 /*

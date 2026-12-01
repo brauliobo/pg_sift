@@ -338,7 +338,6 @@ typedef struct F8Plan
 	uint64		raw_cap;
 } F8Plan;
 
-/* The bytes of the decimal cascade for a sample of doubles: how many of them a power of ten holds exactly, and the width of the integers they become */
 static uint64
 f8_est_alp(const double *samp, uint32 sn, uint32 nn)
 {
@@ -459,7 +458,6 @@ f8_est_alprd(const uint64 *ubits, uint32 sn, uint32 nn, uint8 tz)
 	return best;
 }
 
-/* The bytes of the byte-split doubles of a sample under the algorithm that wraps the chunk */
 static uint64
 f8_est_bss(const double *vals, uint32 nn, int alg)
 {
@@ -483,10 +481,6 @@ f8_est_bss(const double *vals, uint32 nn, int alg)
 	return zlen > 0 ? (uint64) (zlen - Min(zlen, (Size) SIFT_F8_BSS_FRAME)) * nn / sn + SIFT_F8_BSS_FRAME : UINT64_MAX;
 }
 
-/*
- * Which encoding holds the doubles of a chunk in the fewest bytes, from 64 of them spread over the chunk: the cascade of the codec for decimals, the split of the bits for doubles
- * that share their top bits, the byte planes wrapped in LZ4 or zstd for the rest. The first two decode several times faster than a wrapped chunk, so they win within 5% of it.
- */
 static void
 f8_select_plan(F8Plan *plan, const double *vals, uint32 nn, const SiftChunkOpts *opt)
 {
@@ -501,11 +495,6 @@ f8_select_plan(F8Plan *plan, const double *vals, uint32 nn, const SiftChunkOpts 
 	int			walg = SIFT_TIER_IS_COLD(opt->tier) ? wrap_alg(opt) : 0;
 	uint8		tz;
 
-	for (uint32 i = 0; i < sn; i++)
-	{
-		samp[i] = vals[(uint64) i * nn / sn];
-		memcpy(&ubits[i], &samp[i], 8);
-	}
 	for (uint32 i = 0; i < nn; i++)
 	{
 		uint64		u;
@@ -516,6 +505,17 @@ f8_select_plan(F8Plan *plan, const double *vals, uint32 nn, const SiftChunkOpts 
 	tz = all_or == 0 ? 0 : (uint8) Min(SIFT_ALPRD_MAX_TZ, __builtin_ctzll(all_or));
 	plan->tz = tz;
 	plan->raw_cap = (uint64) nn * 8 * 95 / 100;
+	if (opt->f8_codec != 0)
+	{
+		plan->primary = opt->f8_codec;
+		plan->fallback = walg != 0 && plan->primary != F8_PICK_BSS ? F8_PICK_BSS : F8_PICK_RAW;
+		return;
+	}
+	for (uint32 i = 0; i < sn; i++)
+	{
+		samp[i] = vals[(uint64) i * nn / sn];
+		memcpy(&ubits[i], &samp[i], 8);
+	}
 	est_alp = f8_est_alp(samp, sn, nn);
 	est_rd = f8_est_alprd(ubits, sn, nn, tz);
 	est_bss = f8_est_bss(vals, nn, walg);
@@ -529,6 +529,26 @@ f8_select_plan(F8Plan *plan, const double *vals, uint32 nn, const SiftChunkOpts 
 	if (Min(fam, est_bss) >= plan->raw_cap)
 		plan->primary = F8_PICK_RAW;
 	plan->fallback = walg != 0 && plan->primary != F8_PICK_BSS && plan->primary != F8_PICK_RAW ? F8_PICK_BSS : F8_PICK_RAW;
+}
+
+uint8
+sift_granule_sample_f8(const SiftColIn *col, int n, SiftCompressTier tier, int alg)
+{
+	double		sample[SIFT_F8_BSS_SAMPLE];
+	int			count = 0, probes = Min(n, SIFT_F8_BSS_SAMPLE);
+	SiftChunkOpts opt = {.tier = tier,.alg = alg};
+	F8Plan		plan = {0};
+
+	for (int i = 0; i < probes; i++)
+	{
+		int r = (uint64) i * n / probes;
+
+		if (col->isnull == NULL || !col->isnull[r])
+			sample[count++] = col->f[r];
+	}
+	if (count >= 8)
+		f8_select_plan(&plan, sample, count, &opt);
+	return plan.primary;
 }
 
 static void
@@ -708,7 +728,6 @@ put_alp_rd(StringInfo s, const double *vals, int nn, int tz, uint64 raw_cap)
 	return ok;
 }
 
-/* The decimals as the cascade of the codec on their order-preserving keys; false when the blob is not 5% smaller than the raw doubles */
 static bool
 put_alp(StringInfo s, const double *vals, int nn, const SiftChunkOpts *opt, uint64 raw_cap)
 {
@@ -756,7 +775,6 @@ put_bss_frame(StringInfo frame, int first, int cnt, void *arg)
 	sift_frame_f8_put(frame, bf->vals + first, cnt, bf->alg);
 }
 
-/* One encoding of the plan; false when the chunk did not shrink under it (nothing is appended then) */
 static bool
 put_f8_pick(StringInfo s, F8Pick pick, const double *vals, int nn, const F8Plan *plan, SiftChunkRef *ref, const SiftChunkOpts *opt)
 {
@@ -810,7 +828,6 @@ put_f8(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, con
 	sift_free(vals);
 }
 
-/* The chunk wrapped: algorithm and raw length in the first 8 bytes, then the compressed bytes; only when it is at least an eighth smaller (deep, the cold level: two twenty-fifths) */
 static void
 wrap_chunk(StringInfo body, int alg, SiftChunkRef *ref, bool probe, bool deep)
 {
@@ -971,8 +988,7 @@ sift_chunk_put(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, 
 		put_exceptions(&out, col, n, ref, opt);
 	sift_sb_append(&out, keys.data, keys.len);
 	sift_sb_append(&out, data.data, data.len);
-	/* STOR[STOR-CODEC-05]: a cold uuid chunk that is still raw is random ids, which no wrapper shrinks (no zstd pass over 128 KB) */
-	if (wrappable(ref->enc) && !(col->hint == SIFT_CHINT_UUID && SIFT_TIER_IS_COLD(opt->tier)))
+		if (wrappable(ref->enc) && !(col->hint == SIFT_CHINT_UUID && SIFT_TIER_IS_COLD(opt->tier)))
 		wrap_chunk(&out, wrap_alg(opt), ref, !SIFT_TIER_IS_COLD(opt->tier), opt->tier == SIFT_TIER_COLD_L2);
 	sift_sb_append(body, out.data, out.len);
 	sift_free(val.data);

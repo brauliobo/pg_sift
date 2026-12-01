@@ -838,16 +838,16 @@ enc_node(const CcW *w, StringInfo out, const int64 *v, uint32 n, int depth, CcRo
 	/* the cascades: children are nodes chosen the same way one level down */
 	if (depth > 0 && n >= 8)
 	{
-		if (enc_allowed(w, SIFT_CCN_RLE) && (uint64) st.nruns * 2 <= n)
+		if (best.size > 3 * CC_NHDR && enc_allowed(w, SIFT_CCN_RLE) && (uint64) st.nruns * 2 <= n)
 		{
 			rle_build(w, &cand, v, n, st.nruns, depth, role);
 			offer(&best, &cand);
 		}
-		if (enc_allowed(w, SIFT_CCN_DICT) && dict_build(w, &cand, v, n, &st, depth, role))
+		if (best.size > 3 * CC_NHDR && enc_allowed(w, SIFT_CCN_DICT) && dict_build(w, &cand, v, n, &st, depth, role))
 			offer(&best, &cand);
-		if (w->kind != SIFT_CC_INT && enc_allowed(w, SIFT_CCN_ALP) && alp_build(w, &cand, v, n, depth, role))
+		if (best.size > 2 * CC_NHDR + 16 && w->kind != SIFT_CC_INT && enc_allowed(w, SIFT_CCN_ALP) && alp_build(w, &cand, v, n, depth, role))
 			offer(&best, &cand);
-		if (enc_allowed(w, SIFT_CCN_SCALE) && scale_build(w, &cand, v, n, &st, depth, role))
+		if (best.size > CC_NHDR + 24 && enc_allowed(w, SIFT_CCN_SCALE) && scale_build(w, &cand, v, n, &st, depth, role))
 			offer(&best, &cand);
 	}
 	if (best.node.data)

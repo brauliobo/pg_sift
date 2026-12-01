@@ -284,12 +284,20 @@ extern bool sift_preagg_cube_declared(const SiftPreaggDecl *decl, const SiftPrea
 
 /* ---- reading ---- */
 
+typedef struct SiftPreaggRead
+{
+	uint32	   *dir;
+	uint64		from, to;
+	char	   *cells;
+} SiftPreaggRead;
+
 typedef struct SiftPreaggPart
 {
 	const struct SiftPart *part;
 	SiftPreaggSecHdr hdr;
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
 	uint64		sec_len;
+	SiftPreaggRead *read;
 } SiftPreaggPart;
 
 /* The header and the cubes of the section of the part, validated against its size; NULL when the part has none */

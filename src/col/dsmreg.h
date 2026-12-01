@@ -69,6 +69,9 @@ extern bool sift_shm_first(const char *name, const char *reason);
 /* NULL (and *failed set, so that the backend does not try again) where the table could not be had; `what` names what is not shared, `guc` the setting that turns it off (NULL: none) */
 extern void *sift_dsm_attach(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail);
 
+/* The first backend to create the table chooses the size for this library. */
+extern void *sift_dsm_attach_first(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail);
+
 #ifdef SIFT_TESTING
 /* sift.test_dsm_fail: parts of table names whose segment cannot be made, as when /dev/shm is full ("bgworker:" before a part: for background workers only) */
 extern PGDLLIMPORT char *sift_test_dsm_fail;

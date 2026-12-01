@@ -40,6 +40,7 @@
 #define MAX_COLS		256		/* limits of the spec (docs/COL-SHRED.md) */
 #define MAX_GROUPS		64
 #define MAX_KEY_BYTES	256		/* a key longer is never a path of a shredded column: it counts in the node that no path names */
+#define MAX_PREFIX_KEYS	256
 #define MAX_NODES		4096	/* the paths kept: the keys past it count in one node that no path names, so a document of endless keys cannot exhaust memory */
 
 typedef struct SNode
@@ -116,7 +117,7 @@ kid_find(Ctx *cx, SNode *n, const char *key, int len)
 		else
 			hi = mid;
 	}
-	if (tree_full(cx, len))
+	if (n->nkids >= MAX_PREFIX_KEYS || tree_full(cx, len))
 		return cx->sink;
 	if (n->nkids == n->capkids)
 	{

@@ -265,3 +265,6 @@ installcheck-table/f2/truncate_savepoint_dml installcheck-table/rewrite_ddl_stag
 
 # The two-hop scaling fixture exceeds the Format 1 scope multiplicity limit.
 installcheck-col/scope/twohop/scaling
+
+# The storage parity test uses sketches and projections, which require Format 2.
+installcheck-agg/parity_storage_dual

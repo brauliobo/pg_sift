@@ -16,6 +16,7 @@
 #include "test/unit/core/shm/stub_lwlock.h"
 
 char	   *sift_test_dsm_fail;
+uint32		sift_ring_test_start;
 int			dynamic_shared_memory_type = DSM_IMPL_MMAP;
 int64		sift_stat_v[SIFT_STAT_COUNT];
 volatile uint32 InterruptHoldoffCount;
@@ -55,6 +56,17 @@ sift_dsm_attach(const char *name, Size size, SiftDsmInit init, bool *failed, con
 	if (ring_seg == NULL)
 		ring_seg = stub_segment(size, init);
 	return ring_seg;
+}
+
+void *
+sift_dsm_attach_first(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *setting, bool fail)
+{
+	return sift_dsm_attach(name, size, init, failed, what, setting, fail);
+}
+
+void
+sift_ring_test_note(const char *site, uint32 at)
+{
 }
 
 void
@@ -119,7 +131,7 @@ pins_of(const DictKey *k)
 {
 	uint32		n = 0;
 
-	for (int i = 0; i < lengthof(dshm->dir); i++)
+	for (int i = 0; i < dshm_entries(dshm); i++)
 		if (dshm->dir[i].state != E_FREE && memcmp(&dshm->dir[i].key, k, sizeof(*k)) == 0)
 			n += pg_atomic_read_u32(&dshm->dir[i].pins);
 	return n;
@@ -180,6 +192,23 @@ test_failed_attach_leaves_no_pin(void)
 	SIFT_CHECKF(pins_of(&k) == 0, "the context of the scan gives the pin back");
 }
 
+static void
+test_bucket_admission(void)
+{
+	DictKey		facts = key_of(3),
+				events = key_of(4),
+				orders = key_of(5);
+	uint32		off[] = {0, 3, 6};
+	SiftCDict	d = {.n = 2,.off = off,.bytes = "abcdef",.nbytes = 6};
+
+	keep(&facts);
+	dshm->head = 0;
+	SIFT_CHECK(!sift_dictshm_write(&events, &d));
+	SIFT_CHECK(!sift_dictshm_write(&orders, &d));
+	SIFT_CHECK(sift_dictshm_write(&events, &d));
+	SIFT_CHECK(sift_dictshm_write(&orders, &d));
+}
+
 int
 main(void)
 {
@@ -190,5 +219,6 @@ main(void)
 	/* one thread; ThreadSanitizer does not find the jmp_buf the ERROR goes to */
 	test_failed_attach_leaves_no_pin();
 #endif
+	test_bucket_admission();
 	return sift_check_summary();
 }

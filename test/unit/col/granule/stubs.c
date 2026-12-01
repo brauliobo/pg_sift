@@ -52,10 +52,16 @@ palloc_aligned(Size size, Size alignto, int flags)
 	return MemoryContextAllocAligned(CurrentMemoryContext, size, alignto, flags);
 }
 
-const SiftPartDicts *
-sift_part_dicts(Relation rel, const SiftPart *part)
+const SiftPartDict *
+sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind kind)
 {
-	pgshim_unreached("sift_part_dicts");
+	pgshim_unreached("sift_part_dict_load");
+}
+
+MemoryContext
+GetMemoryChunkContext(void *pointer)
+{
+	pgshim_unreached("GetMemoryChunkContext");
 }
 
 FullTransactionId

@@ -45,8 +45,8 @@ typedef enum SiftSkipKind
 #define SIFT_SKIP_SPAN			64
 #define SIFT_SKIP_FILTER_MIN_ROWS	2048
 #define SIFT_SKIP_SATURATED_PCT	85
-#define SIFT_TRIGRAM_MAX_BLOCKS	128
-#define SIFT_TRIGRAM_SATURATE	3276
+#define SIFT_TRIGRAM_MAX_BLOCKS	512
+#define SIFT_TRIGRAM_SATURATE	16384
 
 #define SIFT_SKIP_GRAN_PRESENT	0
 #define SIFT_SKIP_GRAN_EMPTY	1	/* every row of the granule is null in the column: no value can match */

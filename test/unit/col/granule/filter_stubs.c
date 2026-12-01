@@ -1,26 +1,19 @@
 /*
- * col/granule/filter_stubs.c - the symbols that the filters of a granule and the predicate code under them reach and test_filter does not run: the string memo of the leader (the workers keep theirs in the
- * arena), the dictionaries and chunks of the retired f1 reader that ctest.c serves for the units of a segment, and the collations of the catalog (the fixture's columns have none).
+ * col/granule/filter_stubs.c - the symbols that the filters of a granule and the predicate code under them reach and test_filter does not run: the dictionaries and chunks of the retired f1 reader that ctest.c serves for the units of a segment, and the collations of the catalog (the fixture's columns have none).
  */
 #include "postgres.h"
 
-#include "utils/memutils.h"
+#include "col/f2/pred/pred.h"
 
 #include "test/common/pgshim.h"
 
 #define UNREACHED(name) \
 	void name(void) { pgshim_unreached(#name); }
 
-MemoryContext
-GetMemoryChunkContext(void *pointer)
+int
+sift_colw_alts(const SiftColWTest *t, const SiftColPred *alt[2], int npred[2])
 {
-	pgshim_unreached("GetMemoryChunkContext");
-}
-
-void
-MemoryContextRegisterResetCallback(MemoryContext context, MemoryContextCallback *cb)
-{
-	pgshim_unreached("MemoryContextRegisterResetCallback");
+	pgshim_unreached("sift_colw_alts");
 }
 
 UNREACHED(cc_open)
@@ -32,8 +25,22 @@ UNREACHED(sift_cdict_find)
 UNREACHED(sift_cdict_match)
 UNREACHED(sift_cstr_matches)
 UNREACHED(sift_cstrs_contains)
-UNREACHED(get_collation_isdeterministic)
-UNREACHED(pg_newlocale_from_collation)
+bool
+get_collation_isdeterministic(Oid collid)
+{
+	pgshim_unreached("get_collation_isdeterministic");
+}
+
+pg_locale_t
+pg_newlocale_from_collation(Oid collid)
+{
+	pgshim_unreached("pg_newlocale_from_collation");
+}
+
 #if PG_VERSION_NUM < 180000
-UNREACHED(lc_collate_is_c)
+bool
+lc_collate_is_c(Oid collid)
+{
+	pgshim_unreached("lc_collate_is_c");
+}
 #endif

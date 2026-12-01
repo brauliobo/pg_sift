@@ -18,6 +18,15 @@ typedef struct EntryMeta
 	uint8	   *flags;
 } EntryMeta;
 
+#define SKIP_SPAN_SLOTS 4
+#define SKIP_SPAN_BYTES (4 * BLCKSZ)
+
+typedef struct SkipSpan
+{
+	uint64		from, to;
+	uint8	   *bytes;
+} SkipSpan;
+
 struct SiftSkipReader
 {
 	MemoryContext cx;			/* what the reader keeps between granules lives here, whatever context a probe runs in */
@@ -27,6 +36,7 @@ struct SiftSkipReader
 	EntryMeta  *meta;
 	uint8	   *buf;
 	uint64		buf_cap;
+	SkipSpan	span[SKIP_SPAN_SLOTS];
 };
 
 #define MAX_TRIGRAMS	32
@@ -169,7 +179,8 @@ sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPre
 		if (point && !sift_f2_undecided(def, p))
 		{
 			q->ent[SIFT_SKIP_EXACT_SET] = find_entry(r, p->col, SIFT_SKIP_EXACT_SET);
-			q->ent[SIFT_SKIP_BLOOM_SB] = find_entry(r, p->col, SIFT_SKIP_BLOOM_SB);
+			if (p->nvals <= BLOOM_MAX_PROBES)
+				q->ent[SIFT_SKIP_BLOOM_SB] = find_entry(r, p->col, SIFT_SKIP_BLOOM_SB);
 			q->hashes = palloc(Max(p->nvals, 1) * sizeof(uint64));
 			for (int j = 0; j < p->nvals; j++)
 				q->hashes[q->nhashes++] = sift_skip_hash_bytes(p->vals[j].v.s, p->vals[j].len);
@@ -199,10 +210,11 @@ load_meta(Relation rel, const SiftPart *part, SiftSkipReader *r, int e)
 
 	if (m->off == NULL)
 	{
-		m->off = MemoryContextAlloc(r->cx, (ng + 1) * sizeof(uint32));
-		m->flags = MemoryContextAlloc(r->cx, Max(ng, 1));
-		sift_part_read_section_bytes(rel, part, &r->sec, at, (uint64) (ng + 1) * sizeof(uint32), m->off);
-		sift_part_read_section_bytes(rel, part, &r->sec, at + (uint64) (ng + 1) * sizeof(uint32), ng, m->flags);
+		Size		bytes = (ng + 1) * sizeof(uint32) + ng;
+
+		m->off = MemoryContextAlloc(r->cx, bytes);
+		m->flags = (uint8 *) (m->off + ng + 1);
+		sift_part_read_section_bytes(rel, part, &r->sec, at, bytes, m->off);
 	}
 	return m;
 }
@@ -406,6 +418,49 @@ judge(const SiftSkipQuery *q, const SiftSkipColDesc *d, const uint8 *pay, uint32
 	}
 }
 
+static const uint8 *
+read_payload(Relation rel, const SiftPart *part, SiftSkipReader *r, int e, uint32 g)
+{
+	const EntryMeta *m = &r->meta[e];
+	uint64		data = r->desc[e].data_off,
+				from = data + m->off[g],
+				to = data + m->off[g + 1],
+				len = to - from;
+	SkipSpan   *s = &r->span[e % SKIP_SPAN_SLOTS];
+
+	if (to <= from || to > r->sec.len)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A payload of the skipping indexes of the part lies outside it.");
+	if (len > SKIP_SPAN_BYTES)
+	{
+		if (len > r->buf_cap)
+		{
+			r->buf = r->buf ? repalloc(r->buf, len) : MemoryContextAlloc(r->cx, len);
+			r->buf_cap = len;
+		}
+		sift_part_read_section_bytes(rel, part, &r->sec, from, len, r->buf);
+		return r->buf;
+	}
+	if (s->bytes == NULL)
+		s->bytes = MemoryContextAlloc(r->cx, SKIP_SPAN_BYTES);
+	if (from < s->from || to > s->to)
+	{
+		uint64		end = to;
+
+		for (uint32 j = g + 2; j <= Min(g + 4, r->h.ngranules); j++)
+		{
+			uint64		next = data + m->off[j];
+
+			if (next < end || next - from > SKIP_SPAN_BYTES || next > r->sec.len)
+				break;
+			end = next;
+		}
+		sift_part_read_section_bytes(rel, part, &r->sec, from, end - from, s->bytes);
+		s->from = from;
+		s->to = end;
+	}
+	return s->bytes + from - s->from;
+}
+
 SiftSkipVerdict
 sift_skip_probe(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls)
 {
@@ -427,16 +482,8 @@ sift_skip_probe(Relation rel, const SiftPart *part, SiftSkipReader *r, const Sif
 			return SIFT_SKIP_PRUNE;
 		if (m->flags[g] != SIFT_SKIP_GRAN_PRESENT)
 			continue;
-		if (m->off[g + 1] < m->off[g] || (uint64) d->data_off + m->off[g + 1] > r->sec.len)
-			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A payload of the skipping indexes of the part lies outside it.");
 		len = m->off[g + 1] - m->off[g];
-		if (len > r->buf_cap)
-		{
-			r->buf = r->buf ? repalloc(r->buf, len) : MemoryContextAlloc(r->cx, len);
-			r->buf_cap = len;
-		}
-		sift_part_read_section_bytes(rel, part, &r->sec, d->data_off + m->off[g], len, r->buf);
-		v = judge(q, d, r->buf, len, no_nulls);
+		v = judge(q, d, read_payload(rel, part, r, e, g), len, no_nulls);
 		if (v == SIFT_SKIP_PRUNE)
 			return v;
 		if (v == SIFT_SKIP_ALL_MATCH)

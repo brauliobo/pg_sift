@@ -144,8 +144,8 @@ nd_get(const CcNode *nd, uint32 i)
 }
 
 /* The values of rows [s, s + len) of a node: a run costs a few instructions a value, where nd_get descends the tree for each row */
-static void
-nd_range(const CcNode *nd, uint32 s, uint32 len, int64 *dst)
+void
+cc_node_range(const CcNode *nd, uint32 s, uint32 len, int64 *dst)
 {
 	switch (nd->tag)
 	{
@@ -212,7 +212,7 @@ nd_range(const CcNode *nd, uint32 s, uint32 len, int64 *dst)
 				for (r1 = r0; r1 + 1 < nd->nruns && nd->rstart[r1 + 1] < s + len; r1++)
 					;
 				rv = sift_alloc(sizeof(int64) * (r1 - r0 + 1 + SIFT_COL_PAD / 8));
-				nd_range(nd->a, r0, r1 - r0 + 1, rv);
+				cc_node_range(nd->a, r0, r1 - r0 + 1, rv);
 				for (uint32 i = 0, r = r0; i < len; i++)
 				{
 					while (nd->rstart[r + 1] <= s + i)
@@ -230,7 +230,7 @@ nd_range(const CcNode *nd, uint32 s, uint32 len, int64 *dst)
 				{
 					uint32		w = Min(64, len - off);
 
-					nd_range(nd->b, s + off, w, codes);
+					cc_node_range(nd->b, s + off, w, codes);
 					for (uint32 i = 0; i < w; i++)
 					{
 						if (codes[i] < 0 || codes[i] >= (int64) nd->d)
@@ -240,18 +240,39 @@ nd_range(const CcNode *nd, uint32 s, uint32 len, int64 *dst)
 				}
 				return;
 			}
+		case SIFT_CCN_ALP:
+			{
+				uint32		lo = 0,
+							hi = nd->nexc;
+
+				cc_node_range(nd->a, s, len, dst);
+				SIFT_BISECT(uint32, m, lo, hi, nd->pos[m] < s);
+				for (uint32 i = 0; i < len; i++)
+					dst[i] = lo < nd->nexc && nd->pos[lo] == s + i ?
+						get64(nd->ekeys + 8 * (Size) lo++) : cc_alp_key(nd, dst[i]);
+			}
+			return;
 		case SIFT_CCN_SCALE:
-			nd_range(nd->a, s, len, dst);
+			cc_node_range(nd->a, s, len, dst);
 			for (uint32 i = 0; i < len; i++)
 				dst[i] = (int64) ((uint64) nd->base + (uint64) nd->mind * (uint64) dst[i]);
 			return;
 		case SIFT_CCN_WRAP:
-			nd_range(nd->a, s, len, dst);
+			cc_node_range(nd->a, s, len, dst);
 			return;
 		default:
 			for (uint32 i = 0; i < len; i++)
 				dst[i] = nd_get(nd, s + i);
 	}
+}
+
+void
+sift_cc_decode_range(const SiftCc *c, uint32 start, uint32 n, int64 *dst)
+{
+	if (start > c->n || n > c->n - start)
+		CC_CORRUPT("range of rows out of bounds");
+	if (n > 0)
+		cc_node_range(c->root, start, n, dst);
 }
 
 static inline void
@@ -401,7 +422,7 @@ sift_cc_decode_sel(const SiftCc *c, const uint32 *idx, uint32 m, int64 *dst)
 		{
 			check_row(c, idx[0]);
 			check_row(c, idx[m - 1]);
-			nd_range(c->root, idx[0], m, dst);
+			cc_node_range(c->root, idx[0], m, dst);
 			return;
 		}
 	}
@@ -443,7 +464,7 @@ sift_cc_decode_sel(const SiftCc *c, const uint32 *idx, uint32 m, int64 *dst)
 			e++;
 		check_row(c, idx[e - 1]);
 		if (e - k > 1)
-			nd_range(c->root, idx[k], e - k, dst + k);
+			cc_node_range(c->root, idx[k], e - k, dst + k);
 		else
 			dst[k] = nd_get(c->root, idx[k]);
 		k = e;

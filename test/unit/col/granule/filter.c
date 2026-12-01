@@ -13,6 +13,7 @@
 #include "col/granule/cfilt/cc.h"
 #include "col/granule/cfilt/str_simd.h"
 #include "col/granule/filter.h"
+#include "col/granule/int.h"
 #include "core/par/arena.h"
 #include "core/cpu.h"
 #include "core/testrng.h"
@@ -290,21 +291,27 @@ chunk_enc(const GranuleFixture *fx, const Job *j)
 	return enc;
 }
 
-/* The chunks of strings that a filter decodes whole keep them for the view: a block for <>, LIKE and NOT LIKE, a FSST chunk for LIKE and NOT LIKE */
+/* A filter keeps decoded strings for the view. Sparse reads of framed blocks decode and release each selected frame. */
 static int
 expect_memo(const GranuleFixture *fx, const Job *j)
 {
 	const FxRef *ref = &fx->g[j->g].ref[j->col];
 	SiftColOp	op = j->pred.op;
-	uint16		enc = chunk_enc(fx, j);
+	SiftChunk	chunk;
+	uint16		enc;
+	bool		framed_sparse;
 	int			live_nn = 0;
 
 	if (j->want == SIFT_CFILT_UNSUPPORTED)
 		return 0;
-	encs_filtered |= ENC_BIT(enc);
 	for (int r = 0; r < FX_ROWS; r++)
 		live_nn += row_live(j, r) && !ref->isnull[r];
-	if (live_nn == 0)
+	sift_chunk_open(&fx->g[j->g].view, j->col + 1, &chunk);
+	enc = chunk.enc;
+	framed_sparse = enc == SIFT_CENC_STR_BLOCK && live_nn * 8 < chunk.nnonnull && sift_chunk_framed(&chunk);
+	sift_chunk_close(&chunk);
+	encs_filtered |= ENC_BIT(enc);
+	if (live_nn == 0 || framed_sparse)
 		return 0;
 	if (enc == SIFT_CENC_STR_BLOCK)
 		return op == SIFT_COLOP_CONTAINS || op == SIFT_COLOP_NOTCONTAINS || op == SIFT_COLOP_NE;
@@ -592,7 +599,7 @@ test_arena_full(const Suite *s)
 			if (t->ok[w])
 				check_same_mask(t->job, t->res[w], t->mask[w], t->job->want, t->job->mask);
 			else
-				SIFT_CHECK(t->err[w].code == SIFT_ERR_ARENA_FULL && t->err[w].arg0 > t->err[w].arg1);
+				SIFT_CHECK(t->err[w].code == SIFT_ERR_ARENA_FULL && t->err[w].arg0 > (t->err[w].arg1 & ~(SIFT_ARENA_ALIGN - 1)));
 		}
 		full += !t->ok[0];
 	}

@@ -32,6 +32,8 @@ pad8(StringInfo s)
 #define SIFT_ALP_RD_MAX_LEFT	16
 #define SIFT_ALPRD_HAS_EXC		UINT8_C(1)
 #define SIFT_ALPRD_MAX_TZ		48
+#define SIFT_FSST_CHECKPOINT_ROWS 256
+#define SIFT_FSST_CHECKPOINT_MAGIC UINT32_C(0x46534350)
 
 static inline SiftVariantKind
 sift_exc_kind(uint8 tag)
@@ -97,6 +99,8 @@ extern void sift_chunk_ints_sel(const SiftChunk *c, const uint32 *idx, int m, in
 extern void sift_chunk_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out);
 
 /* The strings of a string-class chunk: the nonnull indexes [k0, k1) as pointers into the chunk and lengths */
+extern void sift_fsst_chunk_select(const SiftChunk *c, const uint32 *idx, int n, const char **out, uint32 *len, void **own);
+extern void sift_fsst_chunk_range(const SiftChunk *c, int k0, int k1, const char **out, uint32 *len, void **own);
 extern void sift_chunk_strs(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len);
 
 /* The same, keeping what it allocated for the strings in own, which sift_str_own_free frees */
@@ -104,6 +108,7 @@ extern void sift_chunk_strs_own(const SiftChunk *c, int k0, int k1, const char *
 extern void sift_str_own_free(SiftStrOwn *own);
 
 /* The one string of nonnull index k, decoded without the others */
+extern void sift_chunk_fixed16_sel(const SiftChunk *c, const uint32 *idx, int n, const char **p, uint32 *len);
 extern void sift_chunk_str_one(const SiftChunk *c, int k, const char **p, uint32 *len);
 
 /* The offsets and bytes of every string of a STR_BLOCK chunk, palloc'd */
@@ -151,6 +156,7 @@ typedef struct SiftChunkOpts
 {
 	SiftCompressTier tier;
 	int			alg;
+	uint8		f8_codec;
 	const SiftDictEnc *dict;	/* the part's dictionary of the column, or NULL */
 	const struct SiftFsst *fsst;	/* the table of symbols of the column over the whole part, or NULL */
 	const void *cdict;			/* the zstd dictionary of the column over the whole part, or NULL */
@@ -170,12 +176,14 @@ extern int	sift_frame_strs(const SiftChunk *c, uint32 f, uint32 **off, char **by
 extern void sift_frames_strs(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len, void **bytes_out);
 
 /* The offsets and bytes of every string of a framed block chunk, palloc'd (as sift_chunk_block_strs_own gives those of an unframed one) */
+extern void sift_frames_strs_sel(const SiftChunk *c, const uint32 *idx, int n, const char **p, uint32 *len);
 extern void sift_frames_block_strs(const SiftChunk *c, uint32 **offs, char **bytes);
 
 /* The doubles [k0, k1) of a framed split-bits chunk, from the frames they lie in only */
 extern void sift_frames_f8(const SiftChunk *c, int k0, int k1, double *out);
 
 extern int	sift_put_cc_ints(StringInfo s, const int64 *vals, int n, const SiftChunkOpts *opt);
+extern uint8 sift_granule_sample_f8(const SiftColIn *col, int n, SiftCompressTier tier, int alg);
 extern void sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put_int(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);

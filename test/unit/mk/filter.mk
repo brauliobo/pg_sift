@@ -1,5 +1,6 @@
 # The filters of a granule on pool threads, over the granules of the fixture of granule.mk.
-FILTER_LIB = col/granule/filter_a.c col/f2/pred/pred.c col/f2/pred/ext.c col/f1/ctest.c core/f2/bitscatter.c
+FILTER_LIB = col/granule/filter.c col/granule/filter_a.c col/granule/cfilt/cc.c col/granule/cfilt/kern.c \
+             col/f2/pred/pred.c col/f2/pred/ext.c col/arr_img.c col/f1/ctest.c core/f2/bitscatter.c
 
 TESTS   += col/granule/filter
 BENCHES += col/granule/filter_bench

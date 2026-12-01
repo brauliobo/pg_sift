@@ -45,7 +45,7 @@ sift_shred_recheck_create(MemoryContext mcxt, const SiftShredSpec *spec)
 	SiftShredRecheck *rc = palloc0(sizeof(SiftShredRecheck));
 
 	rc->spec = spec;
-	rc->mcxt = mcxt;
+	rc->err_cx = AllocSetContextCreate(mcxt, "sift shred recheck errors", ALLOCSET_SMALL_SIZES);
 	rc->col = palloc0(Max(spec->ncols, 1));
 	rc->grp = palloc0(Max(spec->ngroups, 1));
 	rc->in = palloc0(Max(spec->ncols, 1) * sizeof(FmgrInfo));
@@ -59,6 +59,7 @@ sift_shred_recheck_create(MemoryContext mcxt, const SiftShredSpec *spec)
 void
 sift_shred_recheck_begin(SiftShredRecheck *rc)
 {
+	MemoryContextReset(rc->err_cx);
 	rc->err = NULL;
 	rc->poison_grp = -1;
 }
@@ -76,7 +77,7 @@ static void
 function_error(SiftShredRecheck *rc, int sqlstate, const char *fmt, const char *fn)
 {
 	ErrorSaveContext esc = {T_ErrorSaveContext};
-	MemoryContext old = MemoryContextSwitchTo(rc->mcxt);
+	MemoryContext old = MemoryContextSwitchTo(rc->err_cx);
 
 	esc.details_wanted = true;
 	errsave((Node *) &esc, (errcode(sqlstate), errmsg(fmt, fn)));
@@ -105,17 +106,18 @@ value_text(const JsonbValue *v)
 
 /* the value of the leaf's type the text gives; false when the input function raises (kept) */
 static bool
-convert(SiftShred *sh, SiftShredRecheck *rc, int col, const char *text)
+convert(SiftShred *sh, SiftShredRecheck *rc, int col, char *text)
 {
 	SiftShredType type = rc->spec->cols[col].type;
 	ErrorSaveContext esc = {T_ErrorSaveContext};
-	MemoryContext old = MemoryContextSwitchTo(rc->mcxt);
+	MemoryContext old = MemoryContextSwitchTo(rc->err_cx);
 	bool		ok;
 	Datum		d;
 
 	esc.details_wanted = true;
-	ok = InputFunctionCallSafe(&rc->in[col], (char *) text, InvalidOid, -1, (Node *) &esc, &d);
+	ok = InputFunctionCallSafe(&rc->in[col], text, InvalidOid, -1, (Node *) &esc, &d);
 	MemoryContextSwitchTo(old);
+	pfree(text);
 	if (!ok)
 	{
 		keep_error(rc, esc.error_data);
@@ -153,11 +155,14 @@ convert(SiftShred *sh, SiftShredRecheck *rc, int col, const char *text)
 void
 sift_shred_recheck_member(SiftShredRecheck *rc, int col, const char *key, Oid cast)
 {
-	/* the context the recheck was made in, not rc->mcxt, which the source resets for every batch of rows */
 	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(rc->col));
 	SiftRecheckMember *m;
 
-	SIFT_REGROW(rc->mem, (rc->nmem + 1) * sizeof(SiftRecheckMember));
+	if (rc->nmem == rc->memcap)
+	{
+		rc->memcap = Max(8, rc->memcap * 2);
+		SIFT_REGROW(rc->mem, rc->memcap * sizeof(SiftRecheckMember));
+	}
 	m = &rc->mem[rc->nmem++];
 	m->col = col;
 	m->key = pstrdup(key);
@@ -173,7 +178,11 @@ sift_shred_recheck_haskey(SiftShredRecheck *rc, int col, const char *key)
 	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(rc->col));
 	SiftRecheckMember *m;
 
-	SIFT_REGROW(rc->mem, (rc->nmem + 1) * sizeof(SiftRecheckMember));
+	if (rc->nmem == rc->memcap)
+	{
+		rc->memcap = Max(8, rc->memcap * 2);
+		SIFT_REGROW(rc->mem, rc->memcap * sizeof(SiftRecheckMember));
+	}
 	m = &rc->mem[rc->nmem++];
 	m->col = col;
 	m->key = pstrdup(key);
@@ -218,7 +227,7 @@ cast_error(SiftShredRecheck *rc, const JsonbValue *v, Oid to)
 	const char *type = v->type == jbvString ? "string" : v->type == jbvBool ? "boolean" : v->type == jbvNull ? "null" :
 		JsonContainerIsArray(v->val.binary.data) ? "array" : "object";
 	ErrorSaveContext esc = {T_ErrorSaveContext};
-	MemoryContext old = MemoryContextSwitchTo(rc->mcxt);
+	MemoryContext old = MemoryContextSwitchTo(rc->err_cx);
 
 	esc.details_wanted = true;
 	errsave((Node *) &esc, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("cannot cast jsonb %s to type %s", type, to == INT4OID ? "integer" : to == INT8OID ? "bigint" : "double precision")));
@@ -260,6 +269,7 @@ recheck_leaf(SiftShred *sh, const JsonbValue *v, SiftShredRecheck *rc, int col)
 		return convert(sh, rc, col, text);
 	sh->any_length = true;
 	sift_shred_string(sh, text, strlen(text));
+	pfree(text);
 	sh->any_length = false;
 	return true;
 }

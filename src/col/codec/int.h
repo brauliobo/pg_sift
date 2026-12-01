@@ -66,13 +66,6 @@ extern const float sift_cc_p10f[11];
 #define CC_UPGRADE_HINT \
 	"Install, on every node that reads the index, the pg_sift release that wrote it (built with lz4 and zstd when a compression algorithm is missing)."
 
-/*
- * The memory of what a read builds (the nodes of a chunk, the arrays of a string list) is a MemoryContext on a backend and the arena of the scope
- * in a worker, which is the NULL context: cc_cx_open gives NULL in a scope, cc_alloc of NULL is sift_alloc, and the entrypoints *_a pass NULL where
- * a read takes the context of its result. A parent of NULL is the current context.
- */
-extern MemoryContext cc_cx_open(MemoryContext parent);
-extern void cc_cx_close(MemoryContext cx);
 extern void *cc_alloc(MemoryContext cx, size_t n);
 extern void *cc_alloc0(MemoryContext cx, size_t n);
 
@@ -155,12 +148,13 @@ typedef struct CcNode
 			   *b;
 	uint32	   *rstart;			/* RLE: nruns + 1 */
 	int64	   *dict;			/* DICT: d, ascending */
+	uint8	   *wrap;
 	uint32	   *pos;			/* ALP: nexc, ascending */
 } CcNode;
 
 struct SiftCc
 {
-	MemoryContext mcxt;			/* NULL: the nodes are in the arena of the scope it was opened in */
+	bool		arena;
 	SiftCcKind	kind;
 	uint32		n;
 	int64		min,
@@ -202,6 +196,7 @@ extern int64 cc_bss_get(const CcNode *nd, uint32 i);
 
 /* The parser of a chunk (codec_parse.c) the blobs use */
 extern void need(size_t have, size_t want);
+extern void cc_node_free(CcNode *n);
 extern CcNode *parse_node(MemoryContext cx, SiftCcKind kind, const uint8 *p, size_t avail, uint32 n, int depth, size_t *used);
 
 /* Decoding and the bit helpers (codec.c) the parser and the blobs use */

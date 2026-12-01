@@ -331,8 +331,10 @@ sift_like_parse(const uint8 *pat, uint32 len, uint8 *lit, uint32 *litlen)
 {
 	uint32		i = 0,
 				end = len,
-				n = 0;
-	bool		lead = false,
+				n = 0,
+				best = 0;
+	bool		other = false,
+				lead = false,
 				trail = false;
 
 	while (i < end && pat[i] == '%')
@@ -353,14 +355,36 @@ sift_like_parse(const uint8 *pat, uint32 len, uint8 *lit, uint32 *litlen)
 	}
 	for (; i < end; i++)
 	{
-		if (pat[i] == '\\' && i + 1 < end)
-			lit[n++] = pat[++i];
-		else if (pat[i] == '%' || pat[i] == '_' || pat[i] == '\\')
-			return SIFT_LIKE_OTHER;
+		if (pat[i] == '\\')
+		{
+			if (i + 1 == end)
+			{
+				*litlen = 0;
+				return SIFT_LIKE_OTHER;
+			}
+			lit[best + n++] = pat[++i];
+		}
+		else if (pat[i] == '%' || pat[i] == '_')
+		{
+			other = true;
+			if (n > best)
+			{
+				memmove(lit, lit + best, n);
+				best = n;
+			}
+			n = 0;
+		}
 		else
-			lit[n++] = pat[i];
+			lit[best + n++] = pat[i];
 	}
-	*litlen = n;
+	if (n > best)
+	{
+		memmove(lit, lit + best, n);
+		best = n;
+	}
+	*litlen = best;
+	if (other)
+		return SIFT_LIKE_OTHER;
 	if (lead && trail)
 		return n > 0 ? SIFT_LIKE_CONTAINS : SIFT_LIKE_OTHER;
 	if (lead)

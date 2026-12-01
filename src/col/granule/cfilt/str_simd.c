@@ -267,6 +267,32 @@ fsst_bits(SiftStrMemo *m, const StrOp *o, const SiftChunk *c, const uint64 *dens
 	sift_fsst_chunk_close(&f);
 }
 
+static void
+framed_live(const StrOp *o, const SiftChunk *c, const uint64 *live, uint64 *dense)
+{
+	for (uint32 k = 0; k < c->nnonnull; k += SIFT_FRAME_ROWS)
+	{
+		uint32		word = k >> 6;
+		uint32		next = (Min(k + SIFT_FRAME_ROWS, c->nnonnull) + 63) / 64;
+		uint64		any = 0;
+		uint32	   *offs;
+		char	   *bytes;
+		int			n;
+
+		for (uint32 w = word; w < next; w++)
+		{
+			dense[w] = 0;
+			any |= live[w];
+		}
+		if (any == 0)
+			continue;
+		n = sift_frame_strs(c, k / SIFT_FRAME_ROWS, &offs, &bytes);
+		src_bits(o, &(StrSrc) {.offs = offs,.bytes = (const uint8 *) bytes}, n, live + word, dense + word);
+		sift_free(offs);
+		sift_free(bytes);
+	}
+}
+
 bool
 sift_cfstr_bits_live_in(SiftStrMemo *m, const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *dense_live, uint32 live_nn, uint64 *dense)
 {
@@ -294,6 +320,9 @@ sift_cfstr_bits_live_in(SiftStrMemo *m, const SiftCfiltPred *cp, const SiftChunk
 			src_bits(&o, &src, nn, live, dense);
 			break;
 		case SIFT_CENC_STR_BLOCK:
+			if (live != NULL && sift_chunk_framed(c))
+				framed_live(&o, c, live, dense);
+			else
 			{
 				uint32	   *offs;
 				char	   *bytes;

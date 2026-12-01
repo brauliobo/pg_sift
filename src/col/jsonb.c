@@ -353,6 +353,13 @@ shred_of(SiftColShredAdapter *a)
 
 /* A value a leaf cannot hold is kept as the payload of its slot (SiftColValue.xp), as a jsonb datum: what a part of format major 2 keeps in the exceptions of its granules */
 void
+sift_col_shred_reset_keys(SiftColShredAdapter *a)
+{
+	if (a != NULL && a->sh != NULL)
+		sift_shred_reset_keys(a->sh);
+}
+
+void
 sift_col_shred_keep_payloads(SiftColShredAdapter *a)
 {
 	a->keep_payloads = true;

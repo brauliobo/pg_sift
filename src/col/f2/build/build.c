@@ -18,6 +18,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/f2/f2.h"
+#include "col/pg.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/build/par.h"
 #include "col/f2/col_delta/idx.h"
@@ -193,6 +194,7 @@ write_run(BuildState *bs)
 	MemoryContextReset(bs->runcx);
 	freed = bs->rb->mem_bytes;
 	sift_rowbuf_free(bs->rb);
+	sift_col_shred_reset_keys(sift_col_rel(bs->index)->shred);
 	sift_mem_release_os(freed);
 	old = MemoryContextSwitchTo(bs->cx);
 	bs->rb = sift_rowbuf_new(&bs->f->spec);

@@ -337,35 +337,32 @@ granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2Pa
 	return skip;
 }
 
-/* What a window of SIFT_PF_WINDOW_GRANULES granules of a span holds before it is read: which are ruled out, and the predicates the zones and the skipping indexes decided in the others */
 typedef struct GranuleWindow
 {
 	bool		skipped[SIFT_PF_WINDOW_GRANULES];
 	bool	   *decided;		/* SIFT_PF_WINDOW_GRANULES rows of npreds */
+	uint32		base, end;
 } GranuleWindow;
 
-/* The granules of the window that stay are found first, and their pages are asked of the storage together (key range or not); a scan whose filter leaves most granules nothing reads no further ahead than the first window */
 static void
-prune_window(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const PartPreds *pp, const SiftGranuleDesc *dir, const SiftGranuleDesc *pf_dir, const SiftZone *const *zones,
-			 uint32 g0, uint32 wb, uint32 wn, uint32 widx, const SiftVariantExcSummary *exc, int nexc, const SiftTidIndexEntry *tix, GranuleWindow *w)
+prune_window(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const PartPreds *pp, const SiftGranuleDesc *dir, const SiftZone *const *zones,
+			 uint32 g0, uint32 wb, uint32 g1, const SiftVariantExcSummary *exc, int nexc, const SiftTidIndexEntry *tix, GranuleWindow *w)
 {
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 window");
-	MemoryContext old = MemoryContextSwitchTo(cx);
 	uint32		spans[SIFT_PF_WINDOW_SPANS][2];
 	size_t		np = Max(s->npreds, 1);
+	uint32		wn = Min(wb == g0 ? SIFT_PF_FIRST_GRANULES : SIFT_PF_WINDOW_GRANULES, g1 - wb);
 	int			ns;
 
+	w->base = wb;
+	w->end = wb + wn;
 	memset(w->decided, 0, SIFT_PF_WINDOW_GRANULES * np);
 	for (uint32 i = 0; i < wn; i++)
 		w->skipped[i] = granule_ruled_out(rel, s, schema, pin, pp, dir, zones, g0, wb + i, exc, nexc, tix, w->decided + i * np);
 	ns = sift_pf_survivor_spans(w->skipped, wb, wn, spans);
-	if (pf_dir != NULL && ns > 0 && sift_pf_window_wanted(widx, sift_afilt_dense(&s->lf.af)))
-		F2_STAT_ADD(prefetched, sift_f2_prefetch_spans(rel, pin->part, pf_dir, (const uint32 (*)[2]) spans, ns));
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(cx);
+	if (dir != NULL && ns > 0 && sift_pf_window_wanted(wb - g0, sift_afilt_dense(&s->lf.af)))
+		F2_STAT_ADD(prefetched, sift_f2_prefetch_spans(rel, pin->part, dir, (const uint32 (*)[2]) spans, ns));
 }
 
-/* The rows set in the bitmap, into rows (SIFT_POINT_ROWS_MAX of them): their number, or 0 when there are more or when they are a quarter of the n rows or more, which the dense decode reads faster */
 static int
 active_rows(const uint64 *active, uint32 live, int n, uint16 *rows)
 {
@@ -411,7 +408,6 @@ sink_bitmap(F2Scan *s, const SiftColSchema *schema, const SiftDvGran *dg, Snapsh
 	s->sink(s->sink_arg, &(SiftF2Batch) {.views = palloc0(schema->ncols * sizeof(ColView)),.live = live,.maybe = maybe,.scores = s->bscores,.part = s->part,.n = n});
 }
 
-/* The granules [g0, g1) of a pinned part, filtered on their chunks for the predicates that can be and decoded for the leaves of the others */
 static void
 scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const PartPreds *pp, uint32 g0, uint32 g1, const SiftPendDelIndex *px, Snapshot snap)
 {
@@ -424,14 +420,13 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 	const SiftZone *bound_zones = s->bound != NULL ? sift_f2_pin_zones(rel, pin, s->sink_leaves[s->bound_sink_leaf]) : NULL;
 	MemoryContext gcx = sift_mem_allocset_create(s->cx, "sift f2 granule");
 	size_t		np = Max(s->npreds, 1);
-	GranuleWindow win = {.decided = palloc0((Size) SIFT_PF_WINDOW_GRANULES * np)};
+	GranuleWindow win = {.base = g0,.end = g0,.decided = palloc0((Size) SIFT_PF_WINDOW_GRANULES * np)};
 	uint16		cand[SIFT_GRANULE_ROWS / SIFT_NULL_SPARSE_MAX_DIV + 1];
 	const SiftZone **offer_zones = palloc0(np * sizeof(SiftZone *));
 	bool	   *offer_exc = palloc0(np);
 
 	for (uint32 g = g0; g < g1; g++)
 	{
-		uint32		wi = (g - g0) % SIFT_PF_WINDOW_GRANULES;
 		MemoryContext old;
 		bool	   *decided,
 				   *exceptions;
@@ -456,8 +451,14 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		const uint64 *mask = s->row_mask != NULL ? s->row_mask->rows(s->row_mask->arg, s->part->part_gen, g) : NULL;
 
 		CHECK_FOR_INTERRUPTS();
-		if (wi == 0 && s->preloaded == NULL)
-			prune_window(rel, s, schema, pin, pp, dir, dir, zones, g0, g, Min(SIFT_PF_WINDOW_GRANULES, g1 - g), (g - g0) / SIFT_PF_WINDOW_GRANULES, exc, nexc, tix, &win);
+		if (g == win.end && s->preloaded == NULL)
+		{
+			old = MemoryContextSwitchTo(gcx);
+			prune_window(rel, s, schema, pin, pp, dir, zones, g0, g, g1, exc, nexc, tix, &win);
+			MemoryContextSwitchTo(old);
+			MemoryContextReset(gcx);
+		}
+		uint32		wi = s->preloaded == NULL ? g - win.base : 0;
 		if (win.skipped[wi] || (bound_zones != NULL && sift_f2_bound_excludes(s->bound, &bound_zones[g], sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf]))))
 			continue;
 		if (s->survey)
@@ -814,7 +815,6 @@ part_skipped(const F2Scan *s, uint64 gen)
 	return s->nskip_gens > 0 && bsearch(&gen, s->skip_gens, s->nskip_gens, sizeof(uint64), tid_cmp) != NULL;
 }
 
-/* The first partition that reaches the lower bound: the partitions tile the key space in order, so those whose range ends before it are one prefix */
 int
 sift_f2_first_reaching(const SiftPlanSnapshot *plan, const uint8 *lo)
 {
