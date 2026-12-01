@@ -315,12 +315,14 @@ sift_fsm_alloc_meta_batch(Relation rel, BlockNumber *out, bool pool_lost)
 	uint32		mask;
 	int			got = 0;
 
-	if (spare <= reserve + 1 || (pool_lost && FSMM(root)->pool_mask != 0 && sift_fsm_names_all_extents(rel)))
+	bool blocked = pool_lost && FSMM(root)->pool_mask != 0 && sift_fsm_names_all_extents(rel);
+
+	if (spare <= reserve + 1 || blocked)
 	{
 		sift_xlog_abort(&x);
 		UnlockReleaseBuffer(rootbuf);
 		UnlockReleaseBuffer(buf0);
-		return 0;
+		return blocked ? -1 : 0;
 	}
 	sift_fsm_slab_take_window(rel, &x, root, (int) Min((uint32) SIFT_FSM_POOL_SPAN, spare - reserve - 1), &lo, &mask);
 	FSMM(root)->pool_lo = lo;

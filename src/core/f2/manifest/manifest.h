@@ -280,7 +280,8 @@ extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, 
  * moved the partition (a merge drops one of two and may move the lower bound of the other): the lock is then let go and taken for the partition that holds key_lo now, and *part_id and *key_lo name it.
  * The caller unlocks SIFT_PART_LOCK_BLKNO(*part_id).
  */
-extern const SiftPartitionEntry *sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, SiftManifestRead *mr);
+extern void sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, SiftPartitionEntry *entry);
+extern void sift_manifest_find_key(Relation rel, const uint8 *key, SiftPartitionEntry *out);
 
 /* Whether two reads hold the same partitions over the same key ranges: only a split or a merge changes that, a flush, a fold or a compaction never does, so rows routed by one are routed by the other */
 extern bool sift_manifest_same_topology(const SiftManifestRead *a, const SiftManifestRead *b);

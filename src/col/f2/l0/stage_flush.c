@@ -10,6 +10,7 @@
 #include "storage/predicate.h"
 
 #include "col/f2/compact/compact.h"
+#include "col/f2/cache.h"
 #include "col/f2/del/delete.h"
 #include "col/f2/f2.h"
 #include "col/f2/key_sig.h"
@@ -129,7 +130,7 @@ write_deletes(Relation rel, SiftTxnStage *st, bool at_end)
 {
 	for (int tries = 0; st->ndels > 0; tries++)
 	{
-		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+		SiftManifestRead mr = tries == 0 ? st->routing : sift_plan_cache_directory(rel);
 		int			nruns;
 		DelRun	   *runs = del_runs(st, &mr, &nruns);
 		int			i = 0;
@@ -361,8 +362,7 @@ sift_stage_bulk_check(Relation rel, SiftTxnStage *st, SiftStagePart *p)
 	SiftStagePart *victim;
 	MemoryContext scratch;
 	MemoryContext caller;
-	SiftManifestRead now;
-	bool		same;
+	bool		written;
 	int			at;
 
 	if (p->rb->n == (int) st->bulk_rows)
@@ -372,12 +372,11 @@ sift_stage_bulk_check(Relation rel, SiftTxnStage *st, SiftStagePart *p)
 	victim = p->rb->n >= (int) st->bulk_rows ? p : largest_buffer(st);
 	scratch = sift_mem_allocset_create(TopTransactionContext, "sift stage bulk flush");
 	caller = MemoryContextSwitchTo(scratch);
-	now = sift_manifest_read_range(rel, NULL, NULL);
-	at = sift_stage_route(&now, victim->key_lo);
-	same = sift_manifest_same_topology(&now, &st->routing) && flush_part(rel, st, victim, NULL, key_hi_of(&now, at)) != SIFT_L0_MOVED;
+	at = sift_stage_route(&st->routing, victim->key_lo);
+	written = flush_part(rel, st, victim, NULL, key_hi_of(&st->routing, at)) != SIFT_L0_MOVED;
 	MemoryContextSwitchTo(caller);
 	end_scratch(scratch);
-	if (same)
+	if (written)
 		sift_stage_renew_part(st, victim);
 	else
 		sift_stage_flush_rows(rel, st, false);
@@ -490,7 +489,7 @@ reroute(SiftTxnStage *st, const SiftManifestRead *now)
 	st->nparts = 0;
 	st->cap_parts = 0;
 	sift_stage_reset_parts(st);
-	prev = MemoryContextSwitchTo(TopTransactionContext);
+	prev = MemoryContextSwitchTo(st->cx);
 	pfree(st->routing.entries);
 	st->routing = *now;
 	st->routing.entries = memcpy(palloc(now->n * sizeof(SiftPartitionEntry)), now->entries, now->n * sizeof(SiftPartitionEntry));
@@ -517,12 +516,6 @@ reroute(SiftTxnStage *st, const SiftManifestRead *now)
  * aborted one dropped its rows): they are written under the top transaction id, which is one version of a batch where the subtransactions are one each, and which no reader asks
  * pg_subtrans about. The deletes go with the rows of their partition when few of both are written.
  */
-static bool
-staged_part(const SiftPartitionEntry *e, void *arg)
-{
-	return sift_stage_part_find(arg, e->part_id) != NULL;
-}
-
 /*
  * Each buffer for its partition, which the writes lock themselves for as long as they change it: the writers of a hot partition go to its directory without the lock. False when a split or a merge
  * took a partition since the manifest was read, with the buffers of the partitions before it written and renewed
@@ -559,8 +552,8 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 	}
 	for (int tries = 0;; tries++)
 	{
-		now = sift_manifest_read_range(rel, NULL, NULL);
-		if (!sift_manifest_same_topology(&now, &st->routing))
+		now = tries == 0 ? st->routing : sift_plan_cache_directory(rel);
+		if (now.version != st->routing.version && !sift_manifest_same_topology(&now, &st->routing))
 			reroute(st, &now);
 		nruns = 0;
 		runs = at_end ? del_runs(st, &now, &nruns) : NULL;
@@ -571,7 +564,14 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 		if (at_end)
 			drop_done_deletes(st, runs, nruns);
 	}
-	sift_f2_maint_note_parts(rel, now.entries, now.n, staged_part, st);
+	for (int i = 0; i < st->nparts; i++)
+	{
+		const SiftStagePart *p = &st->parts[i];
+		SiftPartitionEntry entry;
+
+		if (sift_manifest_find_entry(rel, p->part_id, p->key_lo, &entry))
+			sift_f2_maint_note_parts(rel, &entry, 1, NULL, NULL);
+	}
 	if (at_end)
 		drop_done_deletes(st, runs, nruns);
 }

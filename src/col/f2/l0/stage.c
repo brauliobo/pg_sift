@@ -14,6 +14,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/f2/compact/compact.h"
+#include "col/f2/cache.h"
 #include "col/f2/batch.h"
 #include "col/f2/del/delete.h"
 #include "col/f2/batch.h"
@@ -389,7 +390,7 @@ sift_stage_get(Relation rel, const SiftPartSpec *spec)
 	st->spec.parent = spec->parent ? memcpy(palloc(spec->ncols * sizeof(int16)), spec->parent, spec->ncols * sizeof(int16)) : NULL;
 	st->spec.col_ids = spec->col_ids ? memcpy(palloc(spec->ncol_ids * sizeof(SiftPartColIdentity)), spec->col_ids, spec->ncol_ids * sizeof(SiftPartColIdentity)) : NULL;
 	st->spec.defaults = spec->defaults ? memcpy(palloc(spec->defaults_len), spec->defaults, spec->defaults_len) : NULL;
-	st->routing = sift_manifest_read_range(rel, NULL, NULL);
+	st->routing = sift_plan_cache_directory(rel);
 	st->tid_min = UINT64_MAX;
 	MemoryContextSwitchTo(TopTransactionContext);
 	stages = lappend(stages, st);

@@ -22,7 +22,7 @@ sift_proj_dv_unchanged(const SiftPartDesc *base, const SiftProjLink *link)
 {
 	bool		open_to_tail = base->dv_blk != InvalidBlockNumber && !(base->flags & SIFT_PART_FLAG_DV_SETTLED);
 
-	return link->src_dv_gen == dv_gen_of(base) && !open_to_tail;
+	return link->src_dv_gen == dv_gen_of(base) && link->src_ndead == base->ndead && !open_to_tail;
 }
 
 SiftProjHostVis

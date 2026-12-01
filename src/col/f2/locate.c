@@ -23,7 +23,6 @@
 #include "col/f2/slab_view.h"
 #include "col/f2/tid/dir.h"
 #include "col/f2/tid/hash.h"
-#include "col/f2/l0/slab.h"
 #include "col/f2/l0/stage.h"
 #include "core/cachebudget.h"
 #include "core/memtrack.h"
@@ -481,33 +480,6 @@ tid_index_visit(const TidIndex *ix, uint64 lo, uint64 hi, TidSlotVisit visit, vo
 
 /* ---- the manifest ---- */
 
-/* The slabs of the partitions written out as parts, for the visit of the addresses of a statement that changes rows (a standby and a parallel worker write nothing, so their view lists them as parts made in memory) */
-static const SiftPlanSnapshot *
-slabs_flushed(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *snap, MemoryContext mcxt)
-{
-	bool		flushed = false;
-
-	for (int i = 0; i < snap->npartitions; i++)
-		if (snap->partitions[i].l0_slab_blk != InvalidBlockNumber)
-		{
-			sift_l0_slab_flush(rel, snap->partitions[i].part_id, snap->partitions[i].key_lo, &store->spec);
-			flushed = true;
-		}
-	return flushed ? sift_plan_cache_get(rel, mcxt) : snap;
-}
-
-/* The view and what writing the slabs takes are mcxt's: a statement that locates a row for each of its rows does not keep them in its executor context */
-static const SiftPlanSnapshot *
-view_slabs_flushed(Relation rel, SiftF2Store *store, MemoryContext mcxt)
-{
-	MemoryContext caller = MemoryContextSwitchTo(mcxt);
-	const SiftPlanSnapshot *snap = sift_plan_cache_get(rel, mcxt);
-
-	snap = RecoveryInProgress() || IsParallelWorker() ? sift_f2_slab_view(rel, store, snap, mcxt) : slabs_flushed(rel, store, snap, mcxt);
-	MemoryContextSwitchTo(caller);
-	return snap;
-}
-
 /* The view of a scan: the slabs of the partitions are read where they are, as parts made in memory (col/f2/slab_view.h), so that a reader writes nothing and takes no lock of a partition */
 static const SiftPlanSnapshot *
 view_with_slabs(Relation rel, SiftF2Store *store, MemoryContext mcxt)
@@ -611,11 +583,8 @@ point_granule(Relation rel, SiftF2PartPin *pin, uint64 tid)
 }
 
 static bool
-visit_part(const TidSlot *slot, void *arg)
+visit_desc(VisitPart *vp, const SiftPartitionEntry *entry, const SiftPartDesc *desc)
 {
-	VisitPart  *vp = arg;
-	const SiftPartitionEntry *entry = &vp->view->partitions[slot->partition];
-	const SiftPartDesc *desc = &vp->view->partlists[slot->partition].parts[slot->part];
 	bool		packed = vp->packed != NULL && (desc->ext_flags & SIFT_PART_EXT_ROW_PACK) != 0;
 	SiftF2PartPin *pin;
 	bool		stop = false;
@@ -659,12 +628,11 @@ visit_part(const TidSlot *slot, void *arg)
 }
 
 static bool
-has_slab(const SiftPlanSnapshot *snap)
+visit_part(const TidSlot *slot, void *arg)
 {
-	for (int i = 0; i < snap->npartitions; i++)
-		if (snap->partitions[i].l0_slab_blk != InvalidBlockNumber)
-			return true;
-	return false;
+	VisitPart *vp = arg;
+
+	return visit_desc(vp, &vp->view->partitions[slot->partition], &vp->view->partlists[slot->partition].parts[slot->part]);
 }
 
 static void
@@ -682,32 +650,6 @@ tid_visit_begin(MemoryContext visit)
 	*done = (MemoryContextCallback) {tid_visit_done, NULL, NULL};
 	MemoryContextRegisterResetCallback(visit, done);
 	tids.visits++;
-}
-
-/* Visits the granules that may hold the addresses lo..hi, each made by load; false when it left the micro-slabs of the partitions unflushed (flush false) and some partition has one */
-static bool
-visit_view(Relation rel, SiftF2Store *store, uint64 lo, uint64 hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg, bool flush)
-{
-	MemoryContext pins = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
-	const SiftPlanSnapshot *v;
-	bool		slabs_left;
-	VisitPart	vp;
-
-	tid_visit_begin(pins);
-	v = flush ? view_slabs_flushed(rel, store, pins) : sift_plan_cache_get(rel, pins);
-	slabs_left = !flush && has_slab(v);
-	vp = (VisitPart) {rel, store, v, lo, hi, (lo >> 16) == (hi >> 16), load, cb, arg};
-	tid_index_visit(tid_index_of(rel, v, pins), lo, hi, visit_part, &vp);
-	MemoryContextDelete(pins);
-	return slabs_left;
-}
-
-static bool
-visit_granules(Relation rel, SiftF2Store *store, uint64 lo, uint64 hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg, bool flush)
-{
-	if (sift_stage_holds_in(rel, lo, hi))
-		sift_stage_flush(rel);
-	return visit_view(rel, store, lo, hi, load, cb, arg, flush);
 }
 
 struct SiftF2TidScan
@@ -880,33 +822,37 @@ sift_f2_locate_order(Relation rel, SiftF2Store *store, uint64 tid)
 	return key;
 }
 
-/* The granule of an address, each granule made by load: the parts are searched as they are, and the micro-slabs are flushed into parts only when the address is in none (it is a row of a slab), so that a point lookup of a row in a part writes nothing */
-bool
-sift_f2_locate_via(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2Loc *loc)
-{
-	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = rel->rd_rel->relkind == RELKIND_INDEX};
-
-	if (visit_granules(rel, store, tid, tid, load, locate_cb, &a, false) && !a.found)
-		(void) visit_granules(rel, store, tid, tid, load, locate_cb, &a, true);
-	return a.found;
-}
-
-/* The same for a read of the row (a fetch, a check of a snapshot): a row of a micro-slab is read where it is, as a scan reads it, so that a read writes no part */
 bool
 sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2Loc *loc)
 {
 	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = rel->rd_rel->relkind == RELKIND_INDEX};
 	MemoryContext pins;
+	MemoryContext slab = NULL;
 	const SiftPlanSnapshot *v;
 	VisitPart	vp;
 
-	if (!visit_granules(rel, store, tid, tid, load, locate_cb, &a, false) || a.found)
-		return a.found;
+	if (sift_stage_holds_in(rel, tid, tid))
+		sift_stage_flush(rel);
 	pins = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
 	tid_visit_begin(pins);
-	v = view_with_slabs(rel, store, pins);
+	v = sift_plan_cache_get(rel, pins);
 	vp = (VisitPart) {rel, store, v, tid, tid, true, load, locate_cb, &a};
 	tid_index_visit(tid_index_of(rel, v, pins), tid, tid, visit_part, &vp);
+
+	for (int i = 0; i < v->npartitions && !a.found; i++)
+	{
+		const SiftPartitionEntry *entry = &v->partitions[i];
+		SiftPartDesc desc;
+
+		CHECK_FOR_INTERRUPTS();
+		if (entry->l0_slab_blk == InvalidBlockNumber)
+			continue;
+		if (slab == NULL)
+			slab = sift_mem_allocset_create(pins, "sift f2 point slab");
+		if (sift_f2_slab_desc_read(rel, store, entry, &desc, slab, tid))
+			(void) visit_desc(&vp, entry, &desc);
+		MemoryContextReset(slab);
+	}
 	MemoryContextDelete(pins);
 	return a.found;
 }

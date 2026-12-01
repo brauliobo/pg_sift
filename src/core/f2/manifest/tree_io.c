@@ -133,31 +133,22 @@ sift_mf_find_leaf(const Tree *t, const uint8 *key_lo)
 	return lo;
 }
 
-/* The partition entry the point key_lo falls in, read down one page at each level (no page of the directory is held, none of another branch is read); false where that partition is not part_id */
-bool
-sift_mf_find_entry_at(Relation rel, const SiftColMetaPageData *meta, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out, int *pages)
+void
+sift_mf_find_key_at(Relation rel, const SiftColMetaPageData *meta, const uint8 *key, SiftPartitionEntry *out)
 {
 	BlockNumber blk = meta->partdir_root_blk;
 
-	for (int level = meta->partdir_level;; level--)
+	for (int level = meta->partdir_level; level > 0; level--)
 	{
-		Page		p = sift_mf_read_dir(rel, blk, level, pages);
-		const SiftPartitionEntry *e;
-		bool		found;
+		Page		p = sift_mf_read_dir(rel, blk, level, NULL);
 
-		if (level > 0)
-		{
-			blk = INTK(p)[sift_mf_int_search(INTK(p), PDIR(p)->nentries, key_lo)].child_blk;
-			pfree(p);
-			continue;
-		}
-		e = &LEAF(p)[sift_mf_leaf_search(LEAF(p), PDIR(p)->nentries, key_lo)];
-		found = e->part_id == part_id;
-		if (found)
-			*out = *e;
+		blk = INTK(p)[key == NULL ? 0 : sift_mf_int_search(INTK(p), PDIR(p)->nentries, key)].child_blk;
 		pfree(p);
-		return found;
 	}
+	Page p = sift_mf_read_dir(rel, blk, 0, NULL);
+
+	*out = LEAF(p)[key == NULL ? 0 : sift_mf_leaf_search(LEAF(p), PDIR(p)->nentries, key)];
+	pfree(p);
 }
 
 /* The first leaf entry whose range ends above lo (NULL: the first): the entries tile the key space, so that is the one that holds lo */
@@ -190,6 +181,7 @@ sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo,
 			}
 			out->entries[out->n++] = *e;
 		}
+		pfree(p);
 		return;
 	}
 	for (int i = lo == NULL ? 0 : sift_mf_int_search(INTK(p), n, lo); i < n; i++)
@@ -200,4 +192,5 @@ sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo,
 			break;
 		sift_mf_collect_range(rel, k->child_blk, level - 1, lo, hi, out, cap);
 	}
+	pfree(p);
 }

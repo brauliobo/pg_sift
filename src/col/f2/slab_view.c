@@ -87,13 +87,13 @@ copy_rows(const SiftRowBuf *rb, const SiftPartSpec *spec, int n)
 
 /* The rows of the slab at head; limit >= 0: the first limit of them, in the order they were added, as a process that kept none reads what the slab held when the leader of a scan listed it */
 static SiftRowBuf *
-slab_rows(Relation rel, const SiftPartSpec *spec, uint64 part_id, BlockNumber head, int limit)
+slab_rows(Relation rel, const SiftPartSpec *spec, uint64 part_id, BlockNumber head, int limit, uint64 tid)
 {
 	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	SiftRowBuf *rb = sift_rowbuf_new(spec);
 	SiftRowBuf *kept;
 
-	sift_l0_slab_read(rel, part_id, head, rb, spec, statement_snapshot(), NULL, NULL);
+	sift_l0_slab_read_tid(rel, part_id, head, rb, spec, statement_snapshot(), tid);
 	if (limit >= 0 && rb->n < limit)
 		ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE), errmsg("the micro-slab of partition %llu of \"%s\" changed while the statement read it", (unsigned long long) part_id,
 																		   RelationGetRelationName(rel)),
@@ -131,7 +131,7 @@ sift_f2_slab_part(Relation rel, const SiftF2Store *store, const SiftPartDesc *d,
 
 	if (kept == NULL)
 		SIFT_F2_GATE(SLAB_REREAD_GATE);
-	rb = kept != NULL ? copy_rows(kept, &store->spec, kept->n) : slab_rows(rel, &store->spec, part_id, d->header_blk, (int) d->nrows);
+	rb = kept != NULL ? copy_rows(kept, &store->spec, kept->n) : slab_rows(rel, &store->spec, part_id, d->header_blk, (int) d->nrows, 0);
 	part = rows_part(rel, &store->spec, part_id, rb, &made);
 
 	if (part == NULL)
@@ -141,23 +141,27 @@ sift_f2_slab_part(Relation rel, const SiftF2Store *store, const SiftPartDesc *d,
 }
 
 /* The descriptor the part of the slab of e has, or false when the statement sees no row in it; the rows are kept in mcxt for the parts made again from it */
-static bool
-slab_desc(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, SiftPartDesc *d, MemoryContext mcxt)
+bool
+sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, SiftPartDesc *d, MemoryContext mcxt, uint64 tid)
 {
 	MemoryContext caller = MemoryContextSwitchTo(mcxt);
-	SiftRowBuf *rb = slab_rows(rel, &store->spec, e->part_id, e->l0_slab_blk, -1);
-	MemoryContext scratch = sift_mem_allocset_create(caller, "sift f2 slab view");
-	bool		found;
+	SiftRowBuf *rb = slab_rows(rel, &store->spec, e->part_id, e->l0_slab_blk, -1, tid);
+	MemoryContext scratch;
+	int			row = 0;
 
-	MemoryContextSwitchTo(scratch);
-	found = rows_part(rel, &store->spec, e->part_id, copy_rows(rb, &store->spec, rb->n), d) != NULL;
-	MemoryContextSwitchTo(caller);
-	MemoryContextDelete(scratch);
-	if (!found)
+	while (tid != 0 && row < rb->n && rb->tid[row] != tid)
+		row++;
+	if (row == rb->n)
 	{
+		MemoryContextSwitchTo(caller);
 		sift_rowbuf_free(rb);
 		return false;
 	}
+	scratch = sift_mem_allocset_create(caller, "sift f2 slab view");
+	MemoryContextSwitchTo(scratch);
+	(void) rows_part(rel, &store->spec, e->part_id, copy_rows(rb, &store->spec, rb->n), d);
+	MemoryContextSwitchTo(caller);
+	MemoryContextDelete(scratch);
 	keep_rows(rel, e->part_id, e->l0_slab_blk, rb, mcxt);
 	d->header_blk = e->l0_slab_blk;
 	d->ext_flags |= SIFT_PART_EXT_SLAB;
@@ -175,7 +179,7 @@ sift_f2_slab_view(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *snap
 		SiftPlanPartList *list;
 		SiftPartDesc *parts;
 
-		if (snap->partitions[i].l0_slab_blk == InvalidBlockNumber || !slab_desc(rel, store, &snap->partitions[i], &d, mcxt))
+		if (snap->partitions[i].l0_slab_blk == InvalidBlockNumber || !sift_f2_slab_desc_read(rel, store, &snap->partitions[i], &d, mcxt, 0))
 			continue;
 		if (view == NULL)
 		{

@@ -614,6 +614,14 @@ slab_set(Relation rel, SiftXlog *x, Page root, BlockNumber owner, BlockNumber bl
 		sift_fsm_slab_page_seal(page);
 }
 
+bool
+sift_fsm_slab_can_put(Relation rel, Page root, SiftXlog *x, BlockNumber blk)
+{
+	BlockNumber owner = slab_owner(rel, root, x, blk);
+
+	return owner == SIFT_FSM_BLKNO || registered(x, owner) != NULL || x->n < MAX_GENERIC_XLOG_PAGES;
+}
+
 void
 sift_fsm_slab_put(Relation rel, SiftXlog *x, Page root, BlockNumber blk)
 {

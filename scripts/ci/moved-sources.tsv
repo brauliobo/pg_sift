@@ -1133,3 +1133,8 @@ src/col/f2/compact/dead.c	src/col/f2/compact/compact.c	sift_compact_
 src/col/f2/compact/dead.h	src/col/f2/compact/compact.c	sift_compact_
 src/col/f2/l0/stage_del.c	src/col/f2/l0/stage.c	sift_stage_
 src/table/f2/lock/staged.c	src/table/f2/lock/lock.c	sift_tbl_rowlock_
+src/core/f2/manifest/partlist.c	src/core/f2/manifest/manifest.c	sift_mf_
+src/core/f2/manifest/part_edit.c	src/core/f2/manifest/manifest.c	sift_manifest_
+src/col/f2/l0/batch_codec.c	src/col/f2/l0/slab.c	sift_l0_
+src/col/f2/del/delvec_append.c	src/col/f2/del/delete.c	sift_dv_
+src/col/f2/compact/outputs.c	src/col/f2/compact/compact.c	sift_compact_

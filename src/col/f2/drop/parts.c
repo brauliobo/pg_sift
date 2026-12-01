@@ -27,6 +27,7 @@
 #include "utils/rel.h"
 #include "utils/timestamp.h"
 
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/drop/parts.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/part/idx.h"
@@ -207,11 +208,16 @@ commit_partition(Drop *d, const SiftPartitionEntry *e)
 	SiftColDeltaAnchor anchor = (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) ? sift_manifest_read_col_delta(d->rel, e) : sift_col_delta_anchor_none();
 	SiftPartDesc *parts = sift_manifest_read_parts(d->rel, e, &np);
 	SiftDropResult tally = {0};
-	SiftTtlPlan *plan = sift_drop_plan(parts, np, d->slot, d->cutoff, d->horizon, sift_drop_time_dirty(&anchor, d->slot), &tally);
-	SiftPartDesc *upd = palloc(sizeof(SiftPartDesc) * Max(plan->nmark + plan->nunmark, 1));
+	SiftTtlPlan *plan;
+	SiftPartDesc *upd;
 	SiftExtent *rel_ext;
 	SiftPartGenIndex by_gen;
 
+	for (int i = 0; i < np; i++)
+		if (sift_ttl_classify(&parts[i], d->slot, d->cutoff) == SIFT_TTL_EXPIRED)
+			sift_dv_refresh_desc(d->rel, &parts[i]);
+	plan = sift_drop_plan(parts, np, d->slot, d->cutoff, d->horizon, sift_drop_time_dirty(&anchor, d->slot), &tally);
+	upd = palloc(sizeof(SiftPartDesc) * Max(plan->nmark + plan->nunmark, 1));
 	sift_part_gen_idx_init(&by_gen, parts, np);
 	flagged(&by_gen, plan->mark_gens, plan->nmark, true, upd);
 	flagged(&by_gen, plan->unmark_gens, plan->nunmark, false, upd + plan->nmark);

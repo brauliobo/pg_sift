@@ -21,6 +21,7 @@
 #include "utils/wait_event.h"
 
 #include "col/f2/meta.h"
+#include "col/f2/vacuum/run.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
 #include "core/f2/fsm/int.h"
@@ -132,16 +133,22 @@ sift_fsm_lock_root(Relation rel)
 	return buf;
 }
 
-Buffer
-sift_fsm_lock_list_page(Relation rel, BlockNumber blk, uint16 size_class)
+static Buffer
+read_list_page(Relation rel, BlockNumber blk, uint16 size_class, int mode)
 {
-	Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_EXCLUSIVE);
+	Buffer		buf = sift_blk_read(rel, blk, mode);
 	Page		page = BufferGetPage(buf);
 
 	sift_page_expect(rel, page, blk, SIFT_PT_FSM_PAGE, 0, 0);
 	if (FSMP(page)->magic != SIFT_FSM_MAGIC || FSMP(page)->size_class != size_class || !sift_page_sum_ok(page) || FSMP(page)->nentries > SIFT_FSM_PAGE_CAP)
 		SIFT_CORRUPT(rel, "The allocator page at block %u is damaged.", blk);
 	return buf;
+}
+
+Buffer
+sift_fsm_lock_list_page(Relation rel, BlockNumber blk, uint16 size_class)
+{
+	return read_list_page(rel, blk, size_class, BUFFER_LOCK_EXCLUSIVE);
 }
 
 void
@@ -298,7 +305,7 @@ peek_lowest(FsmCtx *c, const SiftFsmMetaPageData *m, int cls, BlockNumber *start
 
 	if (m->class_head[cls] == InvalidBlockNumber || m->class_free_extents[cls] == 0)
 		return false;
-	hbuf = sift_fsm_lock_list_page(c->rel, m->class_head[cls], cls);
+	hbuf = read_list_page(c->rel, m->class_head[cls], cls, BUFFER_LOCK_SHARE);
 	hp = BufferGetPage(hbuf);
 	*start = FSMP(hp)->ext[FSMP(hp)->nentries - 1].start;
 	UnlockReleaseBuffer(hbuf);
@@ -306,21 +313,29 @@ peek_lowest(FsmCtx *c, const SiftFsmMetaPageData *m, int cls, BlockNumber *start
 }
 
 /* The class, from `cls` up, of the free extent that starts lowest, in one look at the root; SIFT_FSM_NCLASSES when there is none */
-static int
+typedef struct FsmBestClass
+{
+	int			id;
+	bool		queued;
+} FsmBestClass;
+
+static FsmBestClass
 lowest_class(FsmCtx *c, int cls)
 {
-	Buffer		rootbuf = sift_fsm_lock_root(c->rel);
+	Buffer		rootbuf = sift_blk_read(c->rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
 	const SiftFsmMetaPageData *m = FSMM(BufferGetPage(rootbuf));
-	int			found = SIFT_FSM_NCLASSES;
+	FsmBestClass found = {.id = SIFT_FSM_NCLASSES};
 	BlockNumber lowest = InvalidBlockNumber;
 
+	sift_fsm_check_root(c->rel, rootbuf);
+	found.queued = m->quarantine_extents > 0;
 	for (int k = cls; k < SIFT_FSM_NCLASSES; k++)
 	{
 		BlockNumber start;
 
-		if (peek_lowest(c, m, k, &start) && (found == SIFT_FSM_NCLASSES || start < lowest))
+		if (peek_lowest(c, m, k, &start) && (found.id == SIFT_FSM_NCLASSES || start < lowest))
 		{
-			found = k;
+			found.id = k;
 			lowest = start;
 		}
 	}
@@ -334,14 +349,10 @@ find_class(FsmCtx *c, int cls)
 {
 	for (int round = 0;; round++)
 	{
-		Buffer		rootbuf = sift_fsm_lock_root(c->rel);
-		bool		queued = FSMM(BufferGetPage(rootbuf))->quarantine_extents > 0;
-		int			found;
+		FsmBestClass found = lowest_class(c, cls);
 
-		UnlockReleaseBuffer(rootbuf);
-		found = lowest_class(c, cls);
-		if (found < SIFT_FSM_NCLASSES || !queued || round == 1)
-			return found;
+		if (found.id < SIFT_FSM_NCLASSES || !found.queued || round == 1)
+			return found.id;
 		sift_fsm_reclaim_batch(c);
 	}
 }
@@ -529,7 +540,7 @@ reuse_class(FsmCtx *c, uint64 nblocks, int cls, int room, int *from)
 
 		if (pieces > (j < SIFT_FSM_SMALL_CLASS ? SIFT_FSM_SMALL_PIECES : SIFT_FSM_REUSE_PIECES))
 			break;
-		if (pieces <= (uint64) room && (*from = lowest_class(c, j)) < SIFT_FSM_NCLASSES)
+		if (pieces <= (uint64) room && (*from = lowest_class(c, j).id) < SIFT_FSM_NCLASSES)
 			return j;
 	}
 	return -1;
@@ -627,6 +638,12 @@ meta_pool_refill(Relation rel)
 			sift_lease_page_recovered();
 		}
 		n = sift_fsm_alloc_meta_batch(rel, pages, pool_lost && nretired < 0);
+		if (n < 0)
+		{
+			sift_fsm_note_orphans(&rel->rd_locator);
+			(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
+			n = 0;
+		}
 	}
 	PG_CATCH();
 	{
@@ -905,12 +922,28 @@ truncate_main(Relation rel, BlockNumber nblocks)
 	MyProc->delayChkptFlags &= ~(DELAY_CHKPT_START | DELAY_CHKPT_COMPLETE);
 }
 
+static uint64
+shrink_free_blocks(Relation rel, BlockNumber *hw)
+{
+	Buffer		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
+	Buffer		root = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	const SiftFsmMetaPageData *m = FSMM(BufferGetPage(root));
+	uint64		free = m->quarantine_blocks + m->meta_free_count;
+
+	sift_fsm_check_root(rel, root);
+	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+		free += (uint64) m->class_free_extents[k] * SIFT_FSM_CLASS_BLOCKS(k);
+	*hw = SIFT_COL_META(BufferGetPage(buf0))->high_water;
+	UnlockReleaseBuffer(root);
+	UnlockReleaseBuffer(buf0);
+	return free;
+}
+
 SiftTailShrinkResult
 sift_fsm_tail_shrink(Relation rel)
 {
 	SiftTailShrinkResult res = {0};
-	SiftFsmStats st;
-	uint64		free_blocks = 0;
+	uint64		free_blocks;
 	BlockNumber hw,
 				new_hw,
 				nblocks;
@@ -919,23 +952,18 @@ sift_fsm_tail_shrink(Relation rel)
 	/* The locks of the sweep and of the cut are WAL-logged for a standby, which takes a transaction id */
 	if (sift_xid_unassignable())
 		return res;
-	sift_fsm_meta_pool_drain(rel);
 	if (sift_fsm_sweep_due(rel))
 		(void) sift_fsm_sweep_orphans(rel);
-	(void) sift_fsm_reclaim(rel);
-	st = sift_fsm_check(rel);
-	hw = sift_col_meta_read(rel).high_water;
-	free_blocks = st.quarantine_blocks + st.meta_idle;
-	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
-		free_blocks += st.class_blocks[k];
+	free_blocks = shrink_free_blocks(rel, &hw);
 	if ((free_blocks < SIFT_TAIL_SHRINK_MIN_BLOCKS || free_blocks * 100 < (uint64) hw * SIFT_TAIL_SHRINK_FREE_PCT) && RelationGetNumberOfBlocks(rel) <= hw)
 		return res;
-	if ((sift_standby_conflicts && sift_maint_standby_streams()) || !try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL))
+	if (!try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL))
 	{
 		res.lock_skipped = true;
 		note_shrink(rel, false);
 		return res;
 	}
+	sift_fsm_meta_pool_drain(rel);
 	c = sift_fsm_ctx_open(rel);
 	c.exclusive = true;
 	c.standby_horizon = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;

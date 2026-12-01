@@ -106,6 +106,7 @@ sift_fsm_chain_stamp(Page root)
 
 extern bool sift_fsm_slab_contains(Relation rel, Page root, BlockNumber blk);
 extern BlockNumber sift_fsm_slab_take(Relation rel, SiftXlog *x, Page root);
+extern bool sift_fsm_slab_can_put(Relation rel, Page root, SiftXlog *x, BlockNumber blk);
 extern void sift_fsm_slab_put(Relation rel, SiftXlog *x, Page root, BlockNumber blk);
 
 /* The blocks taken (free false) or given back in records of their own, as many to each as the pages of the chain fit; the caller holds block 0 */

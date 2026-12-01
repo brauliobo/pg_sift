@@ -78,30 +78,6 @@ extern void sift_dvd_gran_union(SiftDvGran *g, const SiftDvGran *t);
 /* The checksum a stream with a delta tail keeps: the base, the words that appends change read as zero */
 extern uint32 sift_dvd_base_crc(const char *bytes, uint32 base_len);
 
-/* The marks of one statement for one part: the rows of each granule, ascending, the deleter the same */
-typedef struct SiftDvDeltaGran
-{
-	uint32		granule_id;
-	uint16		nrows;
-	const uint16 *rows;
-} SiftDvDeltaGran;
-
-/* The bytes of the chunks the granules make */
-extern uint32 sift_dvd_chunks_bytes(const SiftDvDeltaGran *g, int ng);
-
-/* Does the vector in the page take the chunks past its end, and is it one a delta may be appended to (the flags and the room of the page, not the descriptor of its part) */
-extern bool sift_dvd_page_takes(const char *pg, uint32 chunk_bytes);
-
-/* Appends the chunks past the end of the vector in the page (changing only the bytes past pd_lower and the header words above); the deleter is xmax and cmax */
-extern void sift_dvd_page_append(char *pg, const SiftDvDeltaGran *g, int ng, TransactionId xmax, CommandId cmax, FullTransactionId fxid);
-
-/* The descriptor of a part allows the append: one block, deleters not settled */
-static inline bool
-sift_dvd_part_takes(const SiftPartDesc *d)
-{
-	return d->dv_blk != InvalidBlockNumber && d->dv_nblocks == 1 && (d->flags & SIFT_PART_FLAG_DV_SETTLED) == 0 && d->ndead > 0;
-}
-
 #ifndef SIFT_HREF_STANDALONE
 
 /* The ops over the transaction status of the backend: committed as the horizon cache tells (hc), the epoch of the cache for the full ids */
@@ -113,18 +89,13 @@ typedef struct SiftDvHorizon
 
 extern void sift_dvd_horizon_open(SiftDvHorizon *h);
 
-typedef struct SiftDvDeltaPart
+static inline bool
+sift_dvd_part_takes(const SiftPartDesc *d)
 {
-	SiftPartDesc *desc;			/* updated in place by a copy on write, unchanged by a delta */
-	const SiftDvDeltaGran *gran;
-	int			ngran;
-} SiftDvDeltaPart;
+	return d->dv_blk != InvalidBlockNumber && (d->flags & SIFT_PART_FLAG_DV_SETTLED) == 0 && d->ndead > 0;
+}
 
-/*
- * Appends the chunks of each part to the page of its vector, up to MAX_GENERIC_XLOG_PAGES parts to a record, under the lock of the partition. A part whose page does not take them (the
- * descriptor, the room) is left alone and false is its entry in taken; the caller writes its vector whole.
- */
-extern void sift_dv_append_delta_batch(Relation rel, uint32 part_id, const SiftDvDeltaPart *parts, int n, TransactionId xmax, CommandId cmax, bool *taken);
+extern bool sift_dv_append_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img, const SiftDvMark *marks, int n);
 
 /* A vector as its stream (sift_dvd_serialize, sift_dvb_finish) and the generation its pages carry */
 typedef struct SiftDvStream
@@ -148,6 +119,7 @@ extern SiftChainStamp sift_dv_stamp(Relation rel, BlockNumber dv_blk);
 
 /* The dead rows of a part: its vector's count, which the marks of a delta tail are in and the descriptor does not hold until the vector is rewritten */
 extern uint64 sift_dv_part_ndead(Relation rel, const SiftPartDesc *d);
+extern uint32 sift_dv_refresh_desc(Relation rel, SiftPartDesc *d);
 
 /* Folds the delta tails of the parts of the partition into whole vectors (one manifest commit) before a compaction counts the dead rows: how many were folded */
 extern int	sift_dv_consolidate(Relation rel, uint64 part_id, const uint8 *key_lo);

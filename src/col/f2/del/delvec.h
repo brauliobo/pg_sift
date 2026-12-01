@@ -32,7 +32,7 @@ typedef enum SiftDvKind
 #define SIFT_DV_FLAG_HAS_XMAX	(UINT16_C(1) << 0)
 #define SIFT_DV_FLAG_ALL_SETTLED (UINT16_C(1) << 1)	/* every deleter the vector keeps committed (or it keeps none): its rows are dead for every snapshot past the greatest of them */
 #define SIFT_DV_FLAG_SINGLE_XMAX (UINT16_C(1) << 2)	/* some granule keeps one (xmax, cmax) for all its dead rows: SIFT_DVG_SINGLE_XMAX in its entry */
-#define SIFT_DV_FLAG_DELTA_TAIL	(UINT16_C(1) << 3)	/* the vector of one page has chunks past its base: h->pad is the length of the base (col/f2/del/delvec_delta.h) */
+#define SIFT_DV_FLAG_DELTA_TAIL	(UINT16_C(1) << 3)	/* the vector has chunks past its base: h->pad is the length of the base (col/f2/del/delvec_delta.h) */
 #define SIFT_DV_FLAG_RLE_XMAX	(UINT16_C(1) << 4)	/* some granule keeps its deleters as a palette: SIFT_DVG_RLE_XMAX in its entry */
 
 /* In SiftDvGranuleEntry.kind above the kind: every dead row of the granule has the deleter that xmax_off holds once */
@@ -106,6 +106,8 @@ typedef struct SiftDv
 	uint64		dv_gen;
 	uint32		ngranules;
 	int			ndirty;
+	uint16		stream_flags;
+	FullTransactionId stream_xid_max;
 	SiftDvGran *gran;			/* ascending granule_id */
 } SiftDv;
 
@@ -201,6 +203,7 @@ extern void sift_dv_gran_free(SiftDvGran *g);
  * is all dead or has one deleter) and not the rows it stands for. The rows of an aborted delete are alive in it (a delete that follows marks them again): *unaborted says whether there were any.
  */
 typedef struct SiftDvImage SiftDvImage;
+extern const SiftDvHeaderData *sift_dv_image_header(const SiftDvImage *image);
 
 extern SiftDvImage *sift_dv_image_read(Relation rel, const SiftPartDesc *desc, const uint16 *granule_rows, bool *unaborted);
 extern bool sift_dv_image_dead(const SiftDvImage *img, uint32 granule, uint16 row);

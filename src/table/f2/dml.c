@@ -20,6 +20,7 @@
 #include "utils/reltrigger.h"
 #include "utils/snapmgr.h"
 
+#include "col/f2/l0/slab.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/gcache.h"
 #include "table/f2/slot.h"
@@ -506,7 +507,8 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	if ((loc.gb->pin->desc.ext_flags & SIFT_PART_EXT_SLAB) != 0)
 	{
 		sift_f2_gbuf_unhold(loc.gb);
-		if (!sift_f2_locate_cached(rel, store, old_packed, &loc))
+		sift_l0_slab_flush(rel, loc.entry.part_id, loc.entry.key_lo, &store->spec);
+		if (!sift_f2_locate_published(rel, store, old_packed, &loc))
 		{
 			ExecDropSingleTupleTableSlot(old);
 			return TM_Deleted;

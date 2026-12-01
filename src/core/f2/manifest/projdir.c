@@ -7,6 +7,7 @@
 #include "col/f2/meta.h"
 #include "core/f2/manifest/int.h"
 #include "core/f2/proj.h"
+#include "core/hash.h"
 #include "core/page_io.h"
 
 #define PDIRP(p)	((SiftProjDirPageData *) SiftPageGetData(p))
@@ -147,26 +148,40 @@ read_part_list(Relation rel, const SiftManifestProjRef *ref, BlkVec *blocks, int
 	return out;
 }
 
+static SiftProjLink *
+read_proj_links(Relation rel, const SiftManifestProjRef *ref, BlkVec *blocks, int *pages)
+{
+	SiftProjLink *links;
+
+	if (ref->nlinks == 0)
+		return NULL;
+	links = (SiftProjLink *) read_chain(rel, ref->link_blk, ref->nlinks, ref->link_gen, ref->proj_id, sizeof(SiftProjLink), SIFT_PROJDIR_LINK_CAP, blocks, pages);
+	for (int i = 1; i < ref->nlinks; i++)
+		if (links[i - 1].src_gen >= links[i].src_gen)
+			SIFT_CORRUPT(rel, "The links of projection \"%s\" are not in ascending base generation at part %llu.", ref->name, (unsigned long long) links[i].src_gen);
+	return links;
+}
+
+static void
+check_link_parts(Relation rel, const SiftManifestProjRef *ref, const SiftProjParts *r)
+{
+	for (int i = 0; i < r->nlinks; i++)
+	{
+		SiftPartDesc key = {.part_gen = r->links[i].proj_gen};
+
+		if (bsearch(&key, r->parts, r->nparts, sizeof(SiftPartDesc), part_cmp) == NULL)
+			SIFT_CORRUPT(rel, "A link of projection \"%s\" names the part %llu it does not have.", ref->name, (unsigned long long) r->links[i].proj_gen);
+	}
+}
+
 static SiftProjParts
 read_proj_parts(Relation rel, const SiftManifestProjRef *ref, BlkVec *blocks, int *pages)
 {
-	SiftProjParts r = {0};
+	SiftProjParts r = {.nparts = (int) ref->nparts,.nlinks = (int) ref->nlinks};
 
-	r.nparts = (int) ref->nparts;
 	r.parts = read_part_list(rel, ref, blocks, pages);
-	r.nlinks = (int) ref->nlinks;
-	if (ref->nlinks > 0)
-		r.links = (SiftProjLink *) read_chain(rel, ref->link_blk, ref->nlinks, ref->link_gen, ref->proj_id, sizeof(SiftProjLink), SIFT_PROJDIR_LINK_CAP, blocks, pages);
-	for (int i = 1; i < r.nlinks; i++)
-		if (r.links[i - 1].src_gen >= r.links[i].src_gen)
-			SIFT_CORRUPT(rel, "The links of projection \"%s\" are not in ascending base generation at part %llu.", ref->name, (unsigned long long) r.links[i].src_gen);
-	for (int i = 0; i < r.nlinks; i++)
-	{
-		SiftPartDesc key = {.part_gen = r.links[i].proj_gen};
-
-		if (bsearch(&key, r.parts, r.nparts, sizeof(SiftPartDesc), part_cmp) == NULL)
-			SIFT_CORRUPT(rel, "A link of projection \"%s\" names the part %llu it does not have.", ref->name, (unsigned long long) r.links[i].proj_gen);
-	}
+	r.links = read_proj_links(rel, ref, blocks, pages);
+	check_link_parts(rel, ref, &r);
 	return r;
 }
 
@@ -249,45 +264,6 @@ write_chain(Relation rel, uint64 gen, uint64 version, uint32 proj_id, const char
 	return head;
 }
 
-static BlockNumber
-write_part_list(Relation rel, uint64 gen, const SiftPartDesc *parts, int n, BlkVec *created)
-{
-	int			npages = (n + (int) SIFT_PARTLIST_CAP - 1) / (int) SIFT_PARTLIST_CAP;
-	BlockNumber *blks;
-	PGAlignedBlock img;
-	BlockNumber head;
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
-
-	if (n == 0)
-		return InvalidBlockNumber;
-	blks = palloc(npages * sizeof(BlockNumber));
-	for (int p = 0; p < npages; p++)
-		blks[p] = sift_mf_new_page_blk(rel, created);
-	for (int p = npages - 1; p >= 0; p--)
-	{
-		int			from = p * (int) SIFT_PARTLIST_CAP,
-					cnt = Min(n - from, (int) SIFT_PARTLIST_CAP);
-		SiftPartListPageData *l;
-
-		sift_page_init_part(img.data, SIFT_PT_PARTLIST, gen, 1);
-		l = PLIST(img.data);
-		l->magic = SIFT_PARTLIST_MAGIC;
-		l->nparts = cnt;
-		l->flags = SIFT_PARTLIST_FLAG_GRANULES;
-		l->next_blk = p + 1 < npages ? blks[p + 1] : InvalidBlockNumber;
-		l->part_id = 1;
-		l->manifest_gen = gen;
-		memcpy(l->parts, parts + from, cnt * sizeof(SiftPartDesc));
-		SiftPageSetUsed(img.data, offsetof(SiftPartListPageData, parts) + cnt * sizeof(SiftPartDesc));
-		sift_page_seal(img.data);
-		sift_mf_log_image(&log, blks[p], img.data);
-	}
-	sift_newlog_end(&log);
-	head = blks[0];
-	pfree(blks);
-	return head;
-}
-
 static uint64
 sum_rows(const SiftPartDesc *parts, int n, bool bytes)
 {
@@ -296,6 +272,12 @@ sum_rows(const SiftPartDesc *parts, int n, bool bytes)
 	for (int i = 0; i < n; i++)
 		s += bytes ? parts[i].nbytes : parts[i].nrows - parts[i].ndead;
 	return s;
+}
+
+static uint32
+base_gen_bit(uint64 gen)
+{
+	return UINT32_C(1) << (sift_fmix64(gen) % 32);
 }
 
 void
@@ -312,7 +294,7 @@ sift_proj_write_parts(Relation rel, SiftManifestProjRef *ref, uint64 gen, uint64
 	e = (SiftPartitionEntry *) (SiftPageGetData(img.data) + sizeof(SiftPartDirPageData));
 	memset(e, 0, sizeof(SiftPartitionEntry));
 	e->part_id = 1;
-	e->manifest_blk = write_part_list(rel, gen, p->parts, p->nparts, created);
+	e->manifest_blk = sift_mf_write_partlist(rel, 1, gen, p->parts, p->nparts, created, NULL);
 	e->nparts = p->nparts;
 	e->manifest_gen = gen;
 	e->l0_slab_blk = e->pend_del_blk = InvalidBlockNumber;
@@ -330,6 +312,9 @@ sift_proj_write_parts(Relation rel, SiftManifestProjRef *ref, uint64 gen, uint64
 	ref->total_rows = e->total_rows;
 	ref->total_bytes = e->total_bytes;
 	ref->link_gen = gen;
+	ref->base_gen_bloom = 0;
+	for (int i = 0; i < p->nlinks; i++)
+		ref->base_gen_bloom |= base_gen_bit(p->links[i].src_gen);
 	ref->nlinks = p->nlinks;
 	ref->link_blk = write_chain(rel, gen, version, ref->proj_id, (const char *) p->links, sizeof(SiftProjLink), SIFT_PROJDIR_LINK_CAP, p->nlinks, created);
 }
@@ -626,7 +611,7 @@ void
 sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifestProjUpdate *u, const uint64 *drop_gens, int ndrop, BlkVec *created)
 {
 	const SiftManifestProjUpdate empty = {0};
-	const bool derive = ndrop > 0 && t->meta.nprojs > 0;
+	uint32		dropped_bloom = 0;
 	const int old_start = ch->old.n;
 	int			n,
 				nall = 0,
@@ -638,10 +623,12 @@ sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifest
 	SiftManifestProjRef *cur,
 					   *all;
 
-	if (u == NULL && !derive)
+	if (u == NULL && (ndrop == 0 || t->meta.nprojs == 0))
 		return;
 	if (u == NULL)
 		u = &empty;
+	for (int i = 0; i < ndrop; i++)
+		dropped_bloom |= base_gen_bit(drop_gens[i]);
 	cur = read_ref_chain(rel, &t->meta, &n, &ch->old, &t->pages);
 	all = palloc((n + u->ndeltas + 1) * sizeof(SiftManifestProjRef));
 
@@ -649,8 +636,10 @@ sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifest
 	{
 		const SiftProjDelta *d = find_delta(u, cur[i].proj_id);
 		const bool drop = dropped(u, cur[i].proj_id);
+		const bool derive = cur[i].nlinks > 0 && dropped_bloom != 0 &&
+			(cur[i].base_gen_bloom == 0 || (cur[i].base_gen_bloom & dropped_bloom) != 0);
 		const int old_parts = ch->old.n;
-		SiftProjParts parts;
+		SiftProjParts parts = {.nparts = cur[i].nparts,.nlinks = cur[i].nlinks};
 		SiftProjDelta merged;
 
 		if (drop && d != NULL)
@@ -663,9 +652,11 @@ sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifest
 			all[nall++] = cur[i];
 			continue;
 		}
-		parts = read_proj_parts(rel, &cur[i], &ch->old, &t->pages);
+		parts.links = read_proj_links(rel, &cur[i], &ch->old, &t->pages);
 		if (d != NULL && d->move_if_present)
 		{
+			parts.parts = read_part_list(rel, &cur[i], &ch->old, &t->pages);
+			check_link_parts(rel, &cur[i], &parts);
 			*d->move_applied = sift_proj_delta_applies(&parts, d);
 			if (!*d->move_applied)
 				d = NULL;
@@ -692,6 +683,11 @@ sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifest
 		}
 		else
 		{
+			if (parts.parts == NULL)
+			{
+				parts.parts = read_part_list(rel, &cur[i], &ch->old, &t->pages);
+				check_link_parts(rel, &cur[i], &parts);
+			}
 			release_parts(rel, ch, &parts, d != NULL ? d->drop_proj_gens : NULL, d != NULL ? d->ndrop_parts : 0, drop);
 			if (gen == 0)
 				gen = sift_manifest_new_gen(rel, 1);
@@ -699,7 +695,8 @@ sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifest
 				all[nall++] = write_applied(rel, cur[i], &parts, d, gen, version, created);
 			changed++;
 		}
-		pfree(parts.parts);
+		if (parts.parts != NULL)
+			pfree(parts.parts);
 		if (parts.links != NULL)
 			pfree(parts.links);
 	}

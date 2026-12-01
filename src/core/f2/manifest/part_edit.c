@@ -3,21 +3,55 @@
  */
 #include "core/host.h"
 
+#include "storage/lmgr.h"
+
 #include "col/f2/part/format.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/manifest/int.h"
+#include "core/part_lock.h"
 
-bool
-sift_manifest_find_entry(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out)
+void
+sift_manifest_find_key(Relation rel, const uint8 *key, SiftPartitionEntry *out)
 {
 	SiftPartitionEntry *inl;
 	int			ninl;
 	SiftColMetaPageData meta = sift_col_meta_read_inline(rel, &inl, &ninl);
 
 	if (inl == NULL)
-		return sift_mf_find_entry_at(rel, &meta, part_id, key_lo, out, NULL);
-	*out = inl[sift_mf_leaf_search(inl, ninl, key_lo)];
+		sift_mf_find_key_at(rel, &meta, key, out);
+	else
+	{
+		*out = inl[key == NULL ? 0 : sift_mf_leaf_search(inl, ninl, key)];
+		pfree(inl);
+	}
+}
+
+bool
+sift_manifest_find_entry(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out)
+{
+	sift_manifest_find_key(rel, key_lo, out);
 	return out->part_id == part_id;
+}
+
+void
+sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, SiftPartitionEntry *entry)
+{
+	uint8		key[SIFT_BOUND_BYTES];
+
+	memcpy(key, *key_lo, sizeof(key));
+	for (;;)
+	{
+		LockPage(rel, SIFT_PART_LOCK_BLKNO(*part_id), ExclusiveLock);
+		sift_manifest_find_key(rel, key, entry);
+		if (entry->part_id == *part_id && bound_cmp(entry->key_lo, key) == 0)
+		{
+			*key_lo = entry->key_lo;
+			return;
+		}
+		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(*part_id), ExclusiveLock);
+		*part_id = entry->part_id;
+		memcpy(key, entry->key_lo, sizeof(key));
+	}
 }
 
 /* An update replaces a descriptor as the caller prepared it: it must have been prepared from the descriptor the manifest holds now, or the blocks it frees were freed already */

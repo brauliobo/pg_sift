@@ -5,6 +5,19 @@
 
 #include "col/f2/compact/compact.h"
 #include "col/f2/preagg/v2.h"
+#include "core/memtrack.h"
+
+/* The blocks of a part, added to those a commit releases: its deletion vector is not among them, the commit releases the one the manifest holds when it is made */
+void
+sift_compact_release_part(const SiftPart *part, SiftExtent **rel_ext, int *nrel)
+{
+	int			nb;
+	SiftExtent *blocks = sift_part_blocks(part, &nb);
+
+	*rel_ext = repalloc(*rel_ext, sizeof(SiftExtent) * pg_nextpower2_32(Max(16, *nrel + nb + 1)));
+	memcpy(*rel_ext + *nrel, blocks, nb * sizeof(SiftExtent));
+	*nrel += nb;
+}
 
 static uint64
 live_rows(const SiftPartDesc *d)
@@ -44,5 +57,36 @@ sift_compact_release_outputs(Relation rel, uint64 part_id, const SiftPartDesc *o
 
 		sift_fsm_release(rel, blocks, nb, InvalidFullTransactionId);
 		sift_compact_release_outputs_dv(rel, &out[k]);
+	}
+}
+
+
+void
+sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const int *slots, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
+						  FullTransactionId horizon, SiftCompactResult *res)
+{
+	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift compact output join");
+	MemoryContext old = MemoryContextSwitchTo(scratch);
+	const SiftPartDesc **at = palloc(n * sizeof(*at));
+	SiftExtent *given = palloc(sizeof(SiftExtent));
+	SiftCompactResult result = {0};
+	SiftPartDesc joined;
+	int ngiven = 0;
+	bool done;
+
+	for (int i = 0; i < n; i++)
+		at[i] = &out[slots[i]];
+	done = sift_compact_join_parts(rel, part_id, at, n, spec, cut, bounds_hold, horizon, &given, &ngiven, &result, &joined);
+	if (done)
+		sift_fsm_release(rel, given, ngiven, InvalidFullTransactionId);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(scratch);
+	if (done)
+	{
+		res->bytes_out += joined.nbytes;
+		res->granules_written += result.granules_written;
+		out[slots[0]] = joined;
+		for (int i = 1; i < n; i++)
+			out[slots[i]].nrows = 0;
 	}
 }

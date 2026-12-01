@@ -497,6 +497,28 @@ sift_f2_manifest_meta(Relation rel)
 	return meta;
 }
 
+SiftManifestRead
+sift_plan_cache_directory(Relation rel)
+{
+	SiftShmIndexMeta meta = sift_f2_manifest_meta(rel);
+	const SiftPlanSnapshot *s = cached(&rel->rd_locator);
+	SiftManifestScopeRef *scopes;
+	int nscopes;
+	bool shared;
+	SiftManifestRead mr;
+
+	if (s != NULL && s->manifest_version == meta.manifest_version)
+	{
+		Size bytes = s->npartitions * sizeof(SiftPartitionEntry);
+
+		return (SiftManifestRead) {.entries = memcpy(palloc(bytes), s->partitions, bytes),.n = s->npartitions,.version = s->manifest_version};
+	}
+	mr = read_directory_of(rel, &meta, &shared, &scopes, &nscopes);
+	if (scopes != NULL)
+		pfree(scopes);
+	return mr;
+}
+
 const SiftPlanSnapshot *
 sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 {

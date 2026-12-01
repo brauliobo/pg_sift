@@ -24,6 +24,7 @@
 #include "col/f2/meta.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/tier/host.h"
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/rowbuf/rowbuf.h"
@@ -296,7 +297,9 @@ plan_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, Fu
 	unfit_unsettled(rel, store, e, plan);
 	for (int i = 0; i < np; i++)
 	{
-		const SiftPartDesc *d = &parts[i];
+		SiftPartDesc *d = &parts[i];
+
+		sift_dv_refresh_desc(rel, d);
 		uint64		lo = d->tid_max != 0 ? d->tid_min >> 16 : 0,
 					hi = d->tid_max != 0 ? d->tid_max >> 16 : UINT64_MAX;
 		TransactionId xid = sift_vm_horizon_xid(d->max_xid, plan->next),

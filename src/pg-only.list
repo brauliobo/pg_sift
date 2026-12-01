@@ -283,6 +283,7 @@ col/f2/decoders_test.c
 col/f2/del/delete.c
 col/f2/del/delete.h
 col/f2/del/delvec.c
+col/f2/del/delvec_append.c
 col/f2/del/delvec.h
 col/f2/del/delvec_delta.c
 col/f2/del/delvec_delta.h
@@ -459,6 +460,8 @@ col/f2/write.c
 col/f2/zone_verdict.c
 col/f2/heap_probe.c
 col/f2/heap_probe.h
+col/f2/l0/batch_codec.c
+col/f2/l0/batch_codec.h
 col/f2/l0/group_commit.c
 col/f2/l0/group_commit.h
 col/f2/l0/href.c
@@ -856,6 +859,7 @@ core/f2/manifest/counters.c
 core/f2/manifest/int.h
 core/f2/manifest/pages.c
 core/f2/manifest/part_edit.c
+core/f2/manifest/partlist.c
 core/f2/manifest/projdir.c
 core/f2/manifest/release.c
 core/f2/manifest/scopedir.c

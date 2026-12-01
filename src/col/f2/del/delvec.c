@@ -352,30 +352,11 @@ sift_dv_write(Relation rel, const SiftDv *dv, uint32 part_id, SiftPartDesc *desc
 {
 	uint32		len;
 	char	   *bytes = sift_dv_serialize(dv, &len);
-	const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
-	uint32		npages = SIFT_PAYLOAD_PAGES(len);
-	SiftExtent	ext = sift_fsm_alloc(rel, npages);
+	SiftDvStream stream = {.bytes = bytes,.len = len,.dv_gen = dv->dv_gen};
 
-	for (uint32 p = 0; p < npages; p++)
-	{
-		SiftXlog	x = sift_xlog_start(rel);
-		Page		pg = sift_xlog_register(&x, sift_blk_new(rel, ext.start + p), GENERIC_XLOG_FULL_IMAGE);
-		uint32		from = SIFT_PAYLOAD_BYTES(p),
-					n = Min(len - from, (uint32) SIFT_PAGE_PAYLOAD);
-
-		sift_page_init_part(pg, SIFT_PT_DELVEC, dv->dv_gen, part_id);
-		memcpy(SiftPageGetData(pg), bytes + from, n);
-		SiftPageSetUsed(pg, n);
-		sift_xlog_done(&x);
-	}
-	desc->dv_blk = ext.start;
-	desc->dv_nblocks = ext.nblocks;
-	desc->dv_gen = dv->dv_gen;
-	desc->dv_max_xid = h->xid_max;
-	desc->ndead = h->ndead_total;
-	desc->flags = (desc->flags & ~(SIFT_PART_FLAG_DV_SETTLED | SIFT_PART_FLAG_HAS_DELTA_TAIL)) |
-		SIFT_PART_FLAG_DV_TAIL_KNOWN | ((h->flags & SIFT_DV_FLAG_ALL_SETTLED) ? SIFT_PART_FLAG_DV_SETTLED : 0);
-	return ext;
+	sift_dv_write_streams(rel, part_id, &stream, &desc, 1);
+	pfree(bytes);
+	return (SiftExtent) {desc->dv_blk, desc->dv_nblocks};
 }
 
 static char *
@@ -433,6 +414,12 @@ struct SiftDvImage
 	uint32		n;
 	ImageGran  *g;				/* the granules that have dead rows, ascending */
 };
+
+const SiftDvHeaderData *
+sift_dv_image_header(const SiftDvImage *image)
+{
+	return (const SiftDvHeaderData *) image->bytes;
+}
 
 /* The rows of g whose deleter aborted are alive again: dropped; whether there were any */
 static bool

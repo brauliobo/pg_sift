@@ -370,11 +370,14 @@ href_gen_of(SiftHrefIo *h, BlockNumber blk)
 }
 
 static void
-href_release(void *ctx, BlockNumber blk)
+href_release(void *ctx, const BlockNumber *blocks, int n)
 {
-	SiftExtent	ext = {blk, 1};
+	SiftExtent *ext = palloc(n * sizeof(SiftExtent));
 
-	sift_fsm_release(((SiftHrefIo *) ctx)->rel, &ext, 1, ReadNextFullTransactionId());
+	for (int i = 0; i < n; i++)
+		ext[i] = (SiftExtent) {blocks[i], 1};
+	sift_fsm_release(((SiftHrefIo *) ctx)->rel, ext, n, ReadNextFullTransactionId());
+	pfree(ext);
 }
 
 static void

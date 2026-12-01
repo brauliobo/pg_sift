@@ -66,7 +66,7 @@ typedef struct SiftL0PageIO
 {
 	void	   *ctx;
 	BlockNumber (*alloc) (void *ctx);	/* a block from the local metadata batch (no Block-0 lock); its page is not formatted */
-	void		(*release) (void *ctx, BlockNumber blk);	/* to the FSM quarantine: readers of an older manifest may still hold it */
+	void		(*release) (void *ctx, const BlockNumber *blocks, int n);	/* to the FSM quarantine: readers of an older manifest may still hold it */
 	void		(*record_begin) (void *ctx);
 	char	   *(*record_page) (void *ctx, BlockNumber blk, SiftPageType type, bool full_image);	/* exclusively locked working copy (a full image is a page of type); at most SIFT_L0_REC_PAGES per record */
 	void		(*record_done) (void *ctx);	/* one WAL record for every page of the record; unlocks them */
@@ -122,13 +122,14 @@ typedef struct SiftL0ShardCtx
 	SiftL0ShardShm *shm;
 } SiftL0ShardCtx;
 
-/* Called with the page share-locked: page for every page the scan reaches (the directories, the slab and pending delete pages), then what the page holds */
+/* page and the payload callbacks run under the shared page lock. after_page runs after unlocking. */
 typedef struct SiftL0ScanVisitor
 {
 	void		(*batch) (void *ctx, const SiftL0BatchHeader *rec);
 	void		(*dels) (void *ctx, const SiftL0GcDel *dels, uint32 n);
 	void		(*refs) (void *ctx, const SiftL0HeapRef *refs, uint32 n);	/* the references of a SIFT_L0_SLAB_HEAPREF page, oldest page last */
 	void		(*page) (void *ctx, BlockNumber blk, const char *pg);
+	void		(*after_page) (void *ctx, BlockNumber blk);
 	void	   *ctx;
 } SiftL0ScanVisitor;
 

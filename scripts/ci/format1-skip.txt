@@ -27,6 +27,7 @@ installcheck-agg/lateral_flatten_f2 installcheck-col/f2/2d_prune_aio installchec
 installcheck-col/f2/am installcheck-col/f2/array_root_key installcheck-col/f2/arrays
 installcheck-col/f2/cache_lifecycle installcheck-col/f2/check_heap installcheck-col/f2/check_heapallindexed
 installcheck-col/f2/compact installcheck-col/f2/connect_journal installcheck-col/f2/decoders
+installcheck-col/f2/delete_wal
 installcheck-col/f2/deep_compress installcheck-col/f2/default_nan_scan installcheck-col/f2/delta_chain
 installcheck-col/f2/delta_key_presence installcheck-col/f2/delta_pred_prune installcheck-col/f2/delta_pull_sink
 installcheck-col/f2/delta_unnest_pull installcheck-col/f2/dv_delta_chunks installcheck-col/f2/ext_safety
@@ -37,7 +38,7 @@ installcheck-col/f2/key_order installcheck-col/f2/lazy_granule_buffer_amp instal
 installcheck-col/f2/marks_prewhere installcheck-col/f2/merge_force installcheck-col/f2/meta_marks_suite
 installcheck-col/f2/mutation installcheck-col/f2/mvcc_churn installcheck-col/f2/on63c_parity
 installcheck-col/f2/opclasses_choices installcheck-col/f2/pack_one_commit installcheck-col/f2/parallel_conc
-installcheck-col/f2/partitioned_agg installcheck-col/f2/partitioned_only installcheck-col/f2/point_v2
+installcheck-col/f2/partitioned_agg installcheck-col/f2/partitioned_only installcheck-col/f2/pend_wal installcheck-col/f2/point_v2
 installcheck-col/f2/preagg_table_par installcheck-col/f2/proj_rebuild installcheck-col/f2/projections
 installcheck-col/f2/prune installcheck-col/f2/pull_prune installcheck-col/f2/quarantine
 installcheck-col/f2/reloptions_deprecated installcheck-col/f2/scope_anykey installcheck-col/f2/scope_live
@@ -56,6 +57,7 @@ installcheck-table/f2/drop_in_txn installcheck-table/f2/drop_parts_before instal
 installcheck-table/f2/fetch installcheck-table/f2/join_parts installcheck-table/f2/jsonb_paths
 installcheck-table/f2/key_order_check installcheck-table/f2/lock_escalation installcheck-table/f2/narrow_delta
 installcheck-table/f2/native_strings installcheck-table/f2/native_strings_legacy installcheck-table/f2/param_quals
+installcheck-table/f2/partition_point
 installcheck-table/f2/parity installcheck-table/f2/pgstat installcheck-table/f2/plans
 installcheck-table/f2/rename_column_options installcheck-table/f2/row_pack installcheck-table/f2/scan_pacer
 installcheck-table/f2/temp installcheck-table/f2/temp_shm installcheck-table/f2/tid_range

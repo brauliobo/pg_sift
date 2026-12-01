@@ -60,7 +60,7 @@ typedef struct SiftManifestProjRef
 	uint32		spec_hash;		/* CRC32C of the canonical spec in sift.projection_defs */
 	BlockNumber link_blk;		/* the head of the chain of links, or InvalidBlockNumber */
 	uint32		nlinks;
-	uint32		pad;
+	uint32		base_gen_bloom;
 	uint64		link_gen;		/* generation of the pages of the chain of links */
 } SiftManifestProjRef;
 

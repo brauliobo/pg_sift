@@ -161,6 +161,7 @@ sift_part_count_visible(Relation rel, const SiftPartDesc *d, uint32 part_id, con
 {
 	FullTransactionId sx = sift_vis_snap_xmin(snap);
 	SiftVisClass pc = sift_vis_part_class(d, npend > 0, sx);
+	SiftPartDesc current;
 	SiftXidCache xc;
 	SiftPendDelIndex *px;
 	SiftTidIndexEntry *tix = NULL;
@@ -191,7 +192,15 @@ sift_part_count_visible(Relation rel, const SiftPartDesc *d, uint32 part_id, con
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The part has no usable TID index.");
 	}
 	if (d->dv_blk != InvalidBlockNumber)
+	{
 		dv = sift_dv_read(rel, d, part_id, grows);
+		current = *d;
+		current.dv_max_xid = dv->stream_xid_max;
+		current.flags = (current.flags & ~SIFT_PART_FLAG_DV_SETTLED) |
+			((dv->stream_flags & SIFT_DV_FLAG_ALL_SETTLED) ? SIFT_PART_FLAG_DV_SETTLED : 0);
+		d = &current;
+		pc = sift_vis_part_class(d, npend > 0, sx);
+	}
 	if (pc == SIFT_VIS_PART_SETTLED_DV)
 		st->parts_settled_dv++;
 	for (uint32 g = 0; g < part->hdr.ngranules; g++)
