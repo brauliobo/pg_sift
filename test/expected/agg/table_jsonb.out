@@ -38,15 +38,15 @@ SELECT same(q) FROM unnest(ARRAY[
 	'SELECT count(DISTINCT doc -> ''o'') FROM tj',
 	'SELECT g, max(doc ->> ''k''), min(doc ->> ''k'') FROM tj GROUP BY g'
 ]) AS q;
-                                                      same                                                       
------------------------------------------------------------------------------------------------------------------
+                                                     same                                                      
+---------------------------------------------------------------------------------------------------------------
  same node SELECT doc ->> 'k', count(*) FROM tj GROUP BY 1
  same node SELECT sum((doc ->> 'v')::int) FROM tj
  same node SELECT g, sum((doc ->> 'v')::int), count(doc ->> 'k') FROM tj GROUP BY g
- same normal SELECT count(*) FROM tj WHERE doc ->> 'k' = 'k3'
- same normal SELECT doc ->> 'k', sum((doc ->> 'f')::float8) FROM tj WHERE doc ->> 'k' IN ('k1', 'k2') GROUP BY 1
+ same node SELECT count(*) FROM tj WHERE doc ->> 'k' = 'k3'
+ same node SELECT doc ->> 'k', sum((doc ->> 'f')::float8) FROM tj WHERE doc ->> 'k' IN ('k1', 'k2') GROUP BY 1
  same node SELECT doc ->> 'o', count(*) FROM tj WHERE g = 2 GROUP BY 1
- same normal SELECT count(*) FROM tj WHERE doc ? 'o'
+ same node SELECT count(*) FROM tj WHERE doc ? 'o'
  same node SELECT g, count(DISTINCT doc ->> 'k') FROM tj GROUP BY g
  same normal SELECT count(DISTINCT doc -> 'o') FROM tj
  same node SELECT g, max(doc ->> 'k'), min(doc ->> 'k') FROM tj GROUP BY g

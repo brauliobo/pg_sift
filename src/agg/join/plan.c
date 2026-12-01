@@ -787,9 +787,7 @@ join_add(AggPlan *p, const void *arg)
 		return;
 	}
 	p->lift_rows = js->lift_rows;
-	const double rows = js->sh->elem != NULL && js->sh->series == NULL ? sift_agg_unnest_rows(p, js->input_rel) : js->input_rel->rows;
-
-	sift_agg_add_join_path(p, js->group_exprs, sift_agg_having(js->extra), children, xs, xt, rows);
+	sift_agg_add_join_path(p, js->group_exprs, sift_agg_having(js->extra), children, xs, xt, js->input_rel->rows);
 }
 
 static void

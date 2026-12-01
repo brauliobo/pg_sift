@@ -5,19 +5,23 @@
 
 #include <math.h>
 
+#include "access/stratnum.h"
 #include "access/sysattr.h"
 #include "catalog/pg_aggregate.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/bitmapset.h"
+#include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/plancat.h"
+#include "utils/lsyscache.h"
 #include "utils/syscache.h"
 
 #include "agg/cost/model.h"
 #include "agg/cost/cost.h"
 #include "agg/safety.h"
 #include "agg/stats.h"
+#include "core/sift.h"
 
 static void
 add_col(Bitmapset **cols, SiftAggCol c)
@@ -134,8 +138,36 @@ cheap_native_lookup(const RelOptInfo *rel, bool is_table)
 		path = ((const ProjectionPath *) path)->subpath;
 	if (path != NULL && IsA(path, BitmapHeapPath))
 		return is_table || rel->allvisfrac >= 1.0;
-	return path != NULL && IsA(path, IndexPath) && !sift_store_ops_may_own(((const IndexPath *) path)->indexinfo->relam, false) &&
-		(is_table || path->pathtype != T_IndexOnlyScan || rel->allvisfrac >= 1.0);
+	if (path == NULL || !IsA(path, IndexPath) || (!is_table && path->pathtype == T_IndexOnlyScan && rel->allvisfrac < 1.0))
+		return false;
+	const IndexPath *ip = (const IndexPath *) path;
+
+	if (!sift_store_ops_may_own(ip->indexinfo->relam, false))
+		return true;
+	foreach_node(IndexClause, ic, ip->indexclauses)
+	{
+		const Node *clause = (const Node *) ic->rinfo->clause;
+		const Oid op = IsA(clause, OpExpr) ? ((const OpExpr *) clause)->opno :
+			IsA(clause, ScalarArrayOpExpr) ? ((const ScalarArrayOpExpr *) clause)->opno : InvalidOid;
+
+		if (OidIsValid(op) && get_op_opfamily_strategy(op, ip->indexinfo->opfamily[ic->indexcol]) == BTEqualStrategyNumber)
+			return true;
+	}
+	return false;
+}
+
+static bool
+row_search(Node *n, void *context)
+{
+	const SiftCatalog *cat = context;
+
+	if (n == NULL)
+		return false;
+	if (IsA(n, OpExpr) && ((OpExpr *) n)->opno == cat->match_op)
+		return true;
+	if (IsA(n, FuncExpr) && (((FuncExpr *) n)->funcid == cat->match_func || ((FuncExpr *) n)->funcid == cat->match_idx_func))
+		return true;
+	return expression_tree_walker(n, row_search, context);
 }
 
 Cost
@@ -144,6 +176,7 @@ sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *
 	const bool	direct = root->query_level == 1 && root->glob->boundParams == NULL &&
 		bms_membership(root->all_baserels) == BMS_SINGLETON && spec->nparts == 0 &&
 		!root->parse->hasSubLinks && root->init_plans == NIL && spec->marker == NULL && spec->ext == NULL &&
+		spec->pgexpr == NIL && !OidIsValid(spec->text_indexoid) && !row_search((Node *) spec->vqual, unconstify(SiftCatalog *, sift_catalog())) &&
 		!agg_node_has_param((const Node *) spec->indexqual) && !agg_node_has_param((const Node *) spec->vqual) && !cheap_native_lookup(rel, is_table);
 	const SiftStoreOps *ops = direct ? sift_store_ops_for_oid(relid, is_table) : NULL;
 

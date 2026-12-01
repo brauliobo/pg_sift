@@ -28,6 +28,8 @@
 #include "agg/ht/state.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
+#include "agg/cost/cost.h"
+#include "agg/cost/model.h"
 #include "agg/cost/card.h"
 #include "agg/win/datebin_pg.h"
 #include "agg/explain.h"
@@ -559,7 +561,11 @@ stream_try(StreamPlan *p)
 	if (groups < 0)
 		groups = estimate_num_groups(p->root, p->keys, p->rel->rows, NULL, NULL);
 	sift_agg_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan);
-	scan += cpu_tuple_cost * groups;
+	const Cost cached = sift_agg_open_cost(p->root, p->rel, &(SiftAggSpec) {.vqual = p->quals}, p->src->reloid, p->src->is_table);
+	const Cost saving = SIFT_OPEN_OPS * cpu_operator_cost - cached;
+
+	open -= saving;
+	scan += cpu_tuple_cost * groups - saving;
 	sift_agg_add_path(p->out, &sift_agg_stream_path_methods, sift_agg_forced(open + (scan - open) / Max(groups, 1.0)), sift_agg_forced(scan), groups, p->root->group_pathkeys, priv, NIL);
 	return true;
 }

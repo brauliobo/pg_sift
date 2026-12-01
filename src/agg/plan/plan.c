@@ -717,7 +717,7 @@ passes_cost(const AggPlan *p, List *child_paths, Cost scan, double *passes)
 }
 
 void
-sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_paths, Cost extra_startup, Cost extra_total, double input_rows)
+sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_paths, Cost extra_startup, Cost extra_total, double pg_rows)
 {
 	CustomPath *cp = makeNode(CustomPath);
 	Cost		serial_total,
@@ -725,7 +725,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 				spill;
 	double		passes = 1,
 				need;
-	const double floor_groups = sift_agg_unnest_floor_groups(p, input_rows),
+	const double floor_groups = sift_agg_unnest_floor_groups(p, pg_rows),
+				input_rows = sift_agg_unnest_rows(p, pg_rows),
 				groups = (p->spec.nkeys == 0 ? 1.0 : floor_groups > 0 ? floor_groups : sift_agg_card_group_estimate(p->root, p->rel, p->index, group_exprs, input_rows)) *
 		Max(p->spec.nsets, 1);
 	const char *lack = format_lacks(p);

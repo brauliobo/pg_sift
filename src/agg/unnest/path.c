@@ -32,6 +32,7 @@ typedef struct PathCtx
 	SiftAggElemRte *rte;
 	const Jsonb *vars;
 	bool		strict;
+	bool		keyed;
 	bool		ok;
 } PathCtx;
 
@@ -307,7 +308,7 @@ lit_fits(const PathCtx *c, Oid type, bool astext, const Lit *lit, int op, bool n
 		case 'b':
 			return type == BOOLOID && eq_only;
 		case 'n':
-			if (type == FLOAT8OID && c->p->ops->jsonb->exact_values)
+			if (type == FLOAT8OID && c->keyed && c->p->ops->jsonb->exact_values)
 				return numeric_int(lit->num, iv) && *iv >= -(INT64CONST(1) << 53) && *iv <= (INT64CONST(1) << 53);
 			return (type == INT2OID || type == INT4OID || type == INT8OID) && numeric_int(lit->num, iv) &&
 				(type == INT8OID || (*iv >= (type == INT4OID ? PG_INT32_MIN : PG_INT16_MIN) && *iv <= (type == INT4OID ? PG_INT32_MAX : PG_INT16_MAX)));
@@ -515,6 +516,7 @@ path_clauses(PathCtx *c, const Node *e)
 	c->strict = !(jp->header & JSONPATH_LAX);
 	if (!path_head(jp, &any, &key) || (c->strict && key != NULL && !silent) || !jspGetNext(&any, &filt) || filt.type != jpiFilter || jspHasNext(&filt))
 		return NIL;
+	c->keyed = key != NULL;
 	jspGetArg(&filt, &expr);
 	return filter_cnf(c, &expr, false);
 }
