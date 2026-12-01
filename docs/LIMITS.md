@@ -118,6 +118,8 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | leaves of the elements of lists a rollup of the option preagg of format major 2 names, dimensions or measures | `16 leaves` | option rejected at CREATE or ALTER INDEX | `rollup option` | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_RLEAVES` |
 | rows that seal a write slab | `4,096 rows` | the slab is flushed to a sorted part | — | `col/f2/l0/slab.h` `SIFT_L0_SLAB_FLUSH_ROWS` |
 | minimum of the host-dependent dictionary ring cap | `4,096 (4 MiB) kB` | the ring is limited to the calculated cap | — | `col/dictshm/dictshm.c` |
+| largest object sent in one PUT before multipart upload is used | `5,368,709,120 (5 GiB) bytes` | the object is uploaded in parts | — | `col/f2/tier/tier.h` `SIFT_TIER_SINGLE_PUT_MAX` |
+| smallest part of an S3 or R2 multipart upload | `16,777,216 (16 MiB) bytes` | larger parts are used when needed to stay within S3_MAX_PARTS | — | `col/f2/tier/s3.c` `S3_PART_MIN` |
 
 ## Search index, storage and queries (`src/core`, `src/bm25`)
 

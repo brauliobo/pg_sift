@@ -21,6 +21,7 @@
 #include "col/f2/kll/kll.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/proj/proj.h"
+#include "col/f2/tier/tier.h"
 #include "col/f1/gorder/gorder.h"
 #include "col/f1/preagg/preagg.h"
 #include "col/f1/src_exec.h"
@@ -116,7 +117,8 @@ limits_check(char **newval, void **extra, GucSource source)
 		}
 		if (v == 0 && (i == SIFT_LIM_f2_granule_rows || i == SIFT_LIM_cic_val_window_blocks ||
 					   i == SIFT_LIM_fsm_root_slabs || i == SIFT_LIM_fsm_chain_slabs ||
-					   i == SIFT_LIM_tbl_wbuf_min_kb || i == SIFT_LIM_max_wide_alloc_bytes))
+					   i == SIFT_LIM_tbl_wbuf_min_kb || i == SIFT_LIM_max_wide_alloc_bytes ||
+					   i == SIFT_LIM_s3_part_min))
 		{
 			GUC_check_errmsg("limit \"%s\" must be positive", item);
 			goto bad;
