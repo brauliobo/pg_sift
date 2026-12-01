@@ -82,18 +82,18 @@ $$;
 SELECT * FROM stream_cases('gs');
            shape           | mem_set | sorted | streamed | spilled | same 
 ---------------------------+---------+--------+----------+---------+------
- h, k                      | 64kB    | f      | t        | f       | t
- h, k                      | 1MB     | f      | t        | f       | t
+ h, k                      | 64kB    | f      | t        | t       | t
+ h, k                      | 1MB     | f      | t        | t       | t
  h, k                      | 4GB     | f      | f        | f       | t
- h DESC NULLS LAST, k DESC | 64kB    | f      | t        | f       | t
- h DESC NULLS LAST, k      | 64kB    | f      | t        | f       | t
- h, k                      | 64kB    | f      | t        | f       | t
- h                         | 64kB    | f      | t        | f       | t
+ h DESC NULLS LAST, k DESC | 64kB    | f      | t        | t       | t
+ h DESC NULLS LAST, k      | 64kB    | f      | t        | t       | t
+ h, k                      | 64kB    | f      | t        | t       | t
+ h                         | 64kB    | f      | t        | t       | t
  h, k                      | 64kB    | t      | f        | f       | t
- h DESC, k                 | 1MB     | f      | t        | f       | t
- h NULLS FIRST, k          | 64kB    | f      | t        | f       | t
- d, k, v                   | 64kB    | f      | t        | f       | t
- d DESC, k, v              | 64kB    | f      | t        | f       | t
+ h DESC, k                 | 1MB     | f      | t        | t       | t
+ h NULLS FIRST, k          | 64kB    | f      | t        | t       | t
+ d, k, v                   | 64kB    | f      | t        | t       | t
+ d DESC, k, v              | 64kB    | f      | t        | t       | t
  ts, k                     | 64kB    | f      | f        | t       | t
  ts DESC, k                | 1MB     | f      | f        | t       | t
 (14 rows)
@@ -105,18 +105,18 @@ FROM generate_series(1, 3000) i;
 SELECT * FROM stream_cases('gs');
            shape           | mem_set | sorted | streamed | spilled | same 
 ---------------------------+---------+--------+----------+---------+------
- h, k                      | 64kB    | f      | t        | f       | t
- h, k                      | 1MB     | f      | t        | f       | t
+ h, k                      | 64kB    | f      | t        | t       | t
+ h, k                      | 1MB     | f      | t        | t       | t
  h, k                      | 4GB     | f      | f        | f       | t
- h DESC NULLS LAST, k DESC | 64kB    | f      | t        | f       | t
- h DESC NULLS LAST, k      | 64kB    | f      | t        | f       | t
- h, k                      | 64kB    | f      | t        | f       | t
- h                         | 64kB    | f      | t        | f       | t
+ h DESC NULLS LAST, k DESC | 64kB    | f      | t        | t       | t
+ h DESC NULLS LAST, k      | 64kB    | f      | t        | t       | t
+ h, k                      | 64kB    | f      | t        | t       | t
+ h                         | 64kB    | f      | t        | t       | t
  h, k                      | 64kB    | t      | f        | f       | t
- h DESC, k                 | 1MB     | f      | t        | f       | t
- h NULLS FIRST, k          | 64kB    | f      | t        | f       | t
- d, k, v                   | 64kB    | f      | t        | f       | t
- d DESC, k, v              | 64kB    | f      | t        | f       | t
+ h DESC, k                 | 1MB     | f      | t        | t       | t
+ h NULLS FIRST, k          | 64kB    | f      | t        | t       | t
+ d, k, v                   | 64kB    | f      | t        | t       | t
+ d DESC, k, v              | 64kB    | f      | t        | t       | t
  ts, k                     | 64kB    | f      | f        | t       | t
  ts DESC, k                | 1MB     | f      | f        | t       | t
 (14 rows)
@@ -176,13 +176,13 @@ SELECT sift.col_verify('gs_col', true);
 SELECT * FROM stream_case('gr', 'date_trunc(''hour'', ts) AS h, k', 'date_trunc(''hour'', ts), k', 'h, k', '64kB');
  shape | mem_set | sorted | streamed | spilled | same 
 -------+---------+--------+----------+---------+------
- h, k  | 64kB    | f      | t        | f       | t
+ h, k  | 64kB    | f      | t        | t       | t
 (1 row)
 
 SELECT * FROM stream_case('gr', 'd, k, v', 'd, k, v', 'd DESC, k, v', '1MB');
     shape     | mem_set | sorted | streamed | spilled | same 
 --------------+---------+--------+----------+---------+------
- d DESC, k, v | 1MB     | f      | t        | f       | t
+ d DESC, k, v | 1MB     | f      | t        | t       | t
 (1 row)
 
 -- the batches of the first superblocks, then the spill

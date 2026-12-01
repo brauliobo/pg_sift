@@ -27,6 +27,8 @@ par_add_leaf(ParShape *sh, int leaf, bool codes)
 			sh->codes[i] &= codes;
 			return i;
 		}
+	if (sh->nleaves >= PAR_LEAVES_MAX)
+		return -1;
 	sh->leaf[sh->nleaves] = leaf;
 	sh->codes[sh->nleaves] = codes;
 	return sh->nleaves++;
@@ -38,13 +40,18 @@ par_plain_col(const SiftAggCol *c)
 	return c->src == SAGG_SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->scale == 0 && c->attno > 0;
 }
 
-static void
+static bool
 par_check_leaf(ParShape *sh, int at)
 {
+	if (at < 0)
+		return false;
 	for (int i = 0; i < sh->nchk; i++)
 		if (sh->chk[i] == at)
-			return;
+			return true;
+	if (sh->nchk >= PAR_LEAVES_MAX)
+		return false;
 	sh->chk[sh->nchk++] = at;
+	return true;
 }
 
 bool
@@ -59,7 +66,7 @@ par_count_sum_of(const SiftAggCall *a, const SiftAggSpec *sp, const int *first, 
 	if (a->kind == SAGG_COUNT_STAR)
 		return true;
 	if (a->kind == SAGG_COUNT && par_plain_col(&a->arg))
-		par_check_leaf(sh, par_add_leaf(sh, par_leaf_of(first, &a->arg), false));
+		return par_check_leaf(sh, par_add_leaf(sh, par_leaf_of(first, &a->arg), false));
 	else if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && (a->arg.typid == INT2OID || a->arg.typid == INT4OID || bigint || floating) && sh->nsum + words <= SIFT_PAR_GROUP_MAX_SUM &&
 			 par_src_of(sh, sp, first, &a->arg, &sh->sum_src[sh->nsum]))
 	{
@@ -105,20 +112,20 @@ par_src_of(ParShape *sh, const SiftAggSpec *sp, const int *first, const SiftAggC
 	if (d == NULL)
 	{
 		s->at = par_plain_col(c) ? par_add_leaf(sh, par_leaf_of(first, c), text) : -1;
-		if (s->at >= 0)
-			par_check_leaf(sh, s->at);
-		return s->at >= 0;
+		return par_check_leaf(sh, s->at);
 	}
 	if (c->src != SAGG_SRC_ATTR || c->jleaf != 0 || c->scale != 0 || text != text_result(d->kind) || !par_plain_col(&d->src))
 		return false;
 	s->at = par_add_leaf(sh, par_leaf_of(first, &d->src), true);
-	par_check_leaf(sh, s->at);
+	if (!par_check_leaf(sh, s->at))
+		return false;
 	for (int i = 0; i < d->ncond; i++)
 	{
 		if (!par_plain_col(&d->cond[i]))
 			return false;
 		s->cond[i] = par_add_leaf(sh, par_leaf_of(first, &d->cond[i]), false);
-		par_check_leaf(sh, s->cond[i]);
+		if (!par_check_leaf(sh, s->cond[i]))
+			return false;
 	}
 	return true;
 }
