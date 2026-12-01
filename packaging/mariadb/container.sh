@@ -12,6 +12,8 @@ set -euo pipefail
 FMT=deb . /net.sh
 # the library binds to the glibc of its build image; the floor of each series is printed and goes into the tarball (BUILD-INFO)
 build() {
+	rm -f /etc/apt/apt.conf.d/docker-clean /var/lib/man-db/auto-update
+	mkdir -p /var/cache/apt/archives/partial
 	apt_install build-essential libmariadbd-dev libmariadb-dev >/dev/null
 	cp -r /src /build && cd /build/mariadb
 	nice make -j4 OUT=/build/out SIFT_VERSION="$VER" /build/out/libsift_udf.so
