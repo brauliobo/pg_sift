@@ -3,6 +3,7 @@
 -- Every check prints one row (name, ok).
 CREATE EXTENSION IF NOT EXISTS pg_sift_test CASCADE;
 SET sift.test_create_format1 = off;
+SET sift.async_maintenance = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -44,9 +45,9 @@ INSERT INTO hz SELECT g, md5(g::text) FROM generate_series(1, 30000) g;
 VACUUM hz;
 DELETE FROM hz WHERE id % 3 = 0;
 VACUUM hz;
-SELECT pg_current_wal_lsn() AS lsn \gset
+SELECT pg_current_wal_insert_lsn() AS lsn \gset
 VACUUM hz;
-SELECT 'a second VACUUM writes little', pg_wal_lsn_diff(pg_current_wal_lsn(), :'lsn') < 20000 AS ok;
+SELECT 'a second VACUUM writes little', pg_wal_lsn_diff(pg_current_wal_insert_lsn(), :'lsn') < 20000 AS ok;
 SELECT 'the rows left', count(*) = 20000 AS ok FROM hz;
 
 DROP TABLE tr_plain, tr_off, tr_opt, hz;
