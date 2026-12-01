@@ -39,6 +39,7 @@
 #include "bm25/facet/rls.h"
 #include "bm25/wbuf.h"
 #include "bm25/segment/segment.h"
+#include "core/f1/live/live.h"
 #include "core/f1/store/store.h"
 #include "core/quarantine/quarantine.h"
 #include "core/sql/sql.h"
@@ -438,14 +439,133 @@ put_result(Tuplesortstate *sort, TupleTableSlot *slot, const char *term, int len
 		pfree(value);
 }
 
+/* Total dictionary terms across immutable segments, stopping once it exceeds cap. */
+static uint64
+findex_dict_terms(const Facets *f, const SiftIndexState *st, uint64 cap)
+{
+	uint64		n = 0;
+
+	for (int i = 0; i < st->dir->nsegs; i++)
+		if (st->dir->segs[i].kind == SIFT_SEG_IMMUTABLE)
+		{
+			SiftSegHeaderData *h = sift_seg_read_header(f->findex, &st->dir->segs[i]);
+
+			n += h->nterms;
+			pfree(h);
+			if (n > cap)
+				break;
+		}
+	return n;
+}
+
+/*
+ * Selective fast path: when matching rows are few compared to the keyword
+ * dictionary, fetch those heap rows directly and analyze their facet values
+ * instead of walking the entire dictionary and all posting blobs.
+ */
+static void
+count_forward(Facets *f, SiftIndexState *st, Tuplesortstate *out, TupleTableSlot *slot, bool nulls)
+{
+	Snapshot	snapshot = GetActiveSnapshot();
+	EState	   *estate = CreateExecutorState();
+	IndexInfo  *fiinfo = BuildIndexInfo(f->findex);
+	TupleTableSlot *hslot = table_slot_create(f->heap, NULL);
+	Tuplesortstate *vals = tuplesort_begin_datum(TEXTOID, TextLessOperator, C_COLLATION_OID, false,
+												 work_mem, NULL, TUPLESORT_NONE);
+	SiftVis		vis;
+	int64		counted = 0;
+	text	   *cur;
+
+	sift_vis_begin(&vis, f->heap, snapshot, NULL, 0);
+	for (int qi = 0; qi < f->nqsb; qi++)
+	{
+		const QSb  *q = &f->qsb[qi];
+		int			idx = 0;
+
+		for (int wd = 0; wd < SIFT_PAGEMASK_WORDS; wd++)
+			for (uint64 pm = q->pages[wd]; pm; pm &= pm - 1, idx++)
+			{
+				BlockNumber blk = (BlockNumber) ((uint64) q->sb * SIFT_SB_PAGES + wd * 64 + pg_rightmost_one_pos64(pm));
+				const uint64 *offmask = f->rows[q->row + idx];
+
+				for (int w = 0; w < SIFT_OFFMASK_WORDS; w++)
+					for (uint64 om = offmask[w]; om; om &= om - 1)
+					{
+						ItemPointerData tid;
+						MemoryContext old;
+						text	   *doc;
+						SiftTermFreq *terms;
+						uint32		dl;
+						int			nterms;
+
+						CHECK_FOR_INTERRUPTS();
+						ItemPointerSet(&tid, blk, (OffsetNumber) (w * 64 + pg_rightmost_one_pos64(om) + 1));
+						if (!sift_vis_fetch(&vis, &tid, hslot))
+							continue;
+						old = MemoryContextSwitchTo(f->tmpcx);
+						ResetPerTupleExprContext(estate);
+						doc = sift_bm25_slot_doc(f->heap, f->findex, fiinfo, hslot, estate);
+						if (doc != NULL)
+						{
+							nterms = sift_analyze_doc(st->analyzer, VARDATA_ANY(doc), VARSIZE_ANY_EXHDR(doc), &terms, &dl);
+							if (nterms > 0)
+							{
+								text	   *term = cstring_to_text_with_len(terms[0].term, terms[0].len);
+
+								Assert(nterms == 1);
+								tuplesort_putdatum(vals, PointerGetDatum(term), false);
+							}
+						}
+						MemoryContextSwitchTo(old);
+						MemoryContextReset(f->tmpcx);
+					}
+			}
+	}
+	sift_vis_end(&vis);
+	ExecDropSingleTupleTableSlot(hslot);
+	FreeExecutorState(estate);
+	tuplesort_performsort(vals);
+	cur = wbuf_next(vals);
+	while (cur != NULL)
+	{
+		char		term[SIFT_MAX_TERM_BYTES];
+		int			len = VARSIZE_ANY_EXHDR(cur);
+		int64		n = 0;
+
+		Assert(len <= SIFT_MAX_TERM_BYTES);
+		memcpy(term, VARDATA_ANY(cur), len);
+		while (cur != NULL && sift_term_cmp(term, len, VARDATA_ANY(cur), VARSIZE_ANY_EXHDR(cur)) == 0)
+		{
+			pfree(cur);
+			cur = wbuf_next(vals);
+			n++;
+			CHECK_FOR_INTERRUPTS();
+		}
+		counted += n;
+		put_result(out, slot, term, len, n);
+	}
+	if (nulls && f->total > counted)
+		put_result(out, slot, NULL, 0, f->total - counted);
+	tuplesort_end(vals);
+}
+
 static void
 count_values(Facets *f, SiftIndexState *st, Tuplesortstate *out, TupleTableSlot *slot, bool nulls)
 {
-	binaryheap *heap = binaryheap_allocate(st->dir->nsegs, facet_first, NULL);
-	Tuplesortstate *wbuf = tuplesort_begin_datum(TEXTOID, TextLessOperator, C_COLLATION_OID, false,
-											   work_mem, NULL, TUPLESORT_NONE);
+	binaryheap *heap;
+	Tuplesortstate *wbuf;
 	text	   *wb;
 	int64		counted = 0;
+
+	if (f->total > 0 && f->total <= 4096 &&
+		(uint64) f->total * 32 < findex_dict_terms(f, st, (uint64) f->total * 32))
+	{
+		count_forward(f, st, out, slot, nulls);
+		return;
+	}
+	heap = binaryheap_allocate(st->dir->nsegs, facet_first, NULL);
+	wbuf = tuplesort_begin_datum(TEXTOID, TextLessOperator, C_COLLATION_OID, false,
+								 work_mem, NULL, TUPLESORT_NONE);
 
 	open_streams(f, st, heap, wbuf);
 	wb = wbuf_next(wbuf);

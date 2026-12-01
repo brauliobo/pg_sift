@@ -31,13 +31,23 @@
 /* A superblock with at most this many postings is merged by sorting them; a denser one in the table of slots */
 #define UNION_SPARSE_MAX	2048
 
-/* A term the pass found: later windows read its postings without the scan of the dictionary and the matcher (from spill once they are more than half the budget) */
-typedef struct CapTerm
+/* Superblock-range BufFile partitions used when gathered postings exceed the budget */
+#define SPILL_PARTS			16
+#define SPILL_IO_CAP		1024
+
+typedef struct SpillRec
 {
-	SiftTermInfo info;
-	uint32		sb_lo;			/* the first and last superblock it has postings in */
-	uint32		sb_hi;
-} CapTerm;
+	uint32		gid;
+	uint32		val;			/* SLOT(key) << 8 | tf */
+} SpillRec;
+
+typedef struct SpillPart
+{
+	uint32		lo;
+	uint32		hi;
+	uint64		n;
+	BufFile    *file;
+} SpillPart;
 
 /* The postings gathered for one superblock, slot << 8 | tf, in arrival order */
 typedef struct SbPostings
@@ -48,10 +58,10 @@ typedef struct SbPostings
 } SbPostings;
 
 /*
- * One pass over the expansion's terms builds the superblocks [from, to]. A pass over the whole segment
- * gathers what it finds until it holds sift_prefix_gather_kb, then counts the postings of every superblock
- * instead, and the superblocks are built in windows that fit the budget; a window of one superblock
- * (a dense one) keeps the best tf of its postings as they come, so a pass holds the budget at most.
+ * One dictionary scan over the expansion's terms gathers what fits the budget in u->sb; past the
+ * budget it spills into superblock-range BufFile partitions so each matching term's posting blob
+ * is opened strictly once. Each partition is then emitted directly (single dense SB via acc) or
+ * gathered in u->sb (or re-partitioned if still over budget).
  */
 typedef struct Union
 {
@@ -71,14 +81,12 @@ typedef struct Union
 	uint64		budget;			/* postings a pass may gather */
 	uint32		from;			/* the superblocks of the pass */
 	uint32		to;
-	uint64	   *count;			/* counting: postings of every superblock of the segment, else NULL */
 	uint8	   *acc;			/* tf of every slot of the superblock being merged (a dense one), made by the first */
 	uint64		dirty[(1 << SLOT_BITS) / 64 / 64];	/* the blocks of 64 slots of acc that hold a tf */
-	CapTerm    *terms;			/* the terms of the pass over the segment not yet in spill, at most half the budget */
-	uint32		nterms;
-	uint32		termcap;
-	BufFile    *spill;			/* the terms that did not fit, NULL while they fit */
-	bool		replay;			/* the passes of windows read terms, not the dictionary */
+	bool		spilled;		/* over budget: postings go to parts */
+	SpillPart  *parts;
+	int			nparts;
+	uint32		width;			/* superblocks per partition */
 	sift_tid   *tids;
 	uint8	   *tf;
 	SiftKey    *keys;			/* the merged superblock: allocated by the first */
@@ -188,64 +196,102 @@ union_max(Union *u, uint32 slot, uint8 tf)
 	u->dirty[slot >> 12] |= UINT64CONST(1) << ((slot >> 6) & 63);
 }
 
-/* Gathers a posting of the window (its tf is merged on the spot in a window of one superblock) */
 static void
-union_add(Union *u, uint32 gid, SiftKey key, uint8 tf)
+union_gather(Union *u, uint32 gid, uint32 val)
 {
-	SbPostings *b;
+	SbPostings *b = union_sb_make(u, gid);
 
-	union_check(u, gid, key);
-	if (gid < u->from || gid > u->to)
-		return;
 	u->total++;
-	if (union_direct(u))
-		return union_max(u, SLOT(key), tf);
-	b = union_sb_make(u, gid);
 	if (b->n == b->cap)
 	{
 		b->cap = Max(64, 2 * b->cap);
 		b->e = union_regrow(u, b->e, b->cap * sizeof(uint32));
 	}
-	b->e[b->n++] = SLOT(key) << 8 | tf;
+	b->e[b->n++] = val;
 }
 
-/* Over budget: forgets what was gathered and counts the postings of every superblock from here on */
+/* Gathers a posting of the window (its tf is merged on the spot in a window of one superblock) */
 static void
-union_count_from_here(Union *u)
+union_add(Union *u, uint32 gid, SiftKey key, uint8 tf)
 {
-	uint32		nsb = u->seg->hdr->sb_hi - u->seg->hdr->sb_lo + 1;
+	union_check(u, gid, key);
+	if (gid < u->from || gid > u->to)
+		return;
+	if (union_direct(u))
+	{
+		u->total++;
+		union_max(u, SLOT(key), tf);
+		return;
+	}
+	union_gather(u, gid, SLOT(key) << 8 | tf);
+}
 
-	u->count = MemoryContextAllocZero(u->cx, nsb * sizeof(uint64));
+static void
+spill_init(uint32 lo, uint32 hi, SpillPart **out, int *nparts, uint32 *width)
+{
+	uint32		span = hi - lo + 1,
+				w = (span + SPILL_PARTS - 1) / SPILL_PARTS;
+	int			n = (int) ((span + w - 1) / w);
+	SpillPart  *p = palloc0(n * sizeof(SpillPart));
+
+	for (int i = 0; i < n; i++)
+	{
+		p[i].lo = lo + (uint32) i * w;
+		p[i].hi = Min(hi, p[i].lo + w - 1);
+	}
+	*out = p;
+	*nparts = n;
+	*width = w;
+}
+
+static void
+spill_write(SpillPart *p, const SpillRec *recs, uint32 n)
+{
+	if (n == 0)
+		return;
+	if (p->file == NULL)
+		p->file = BufFileCreateTemp(false);
+	BufFileWrite(p->file, recs, (Size) n * sizeof(SpillRec));
+	p->n += n;
+}
+
+/* Over budget: spills gathered postings into superblock-range BufFile partitions and frees u->sb. */
+static void
+union_spill_start(Union *u)
+{
+	const SiftSegHeaderData *h = u->seg->hdr;
+	uint32		nsb = h->sb_hi - h->sb_lo + 1;
+	SpillRec	buf[SPILL_IO_CAP];
+
+	UNION_STAT(u->total > sift_prefix_stats.peak, peak, u->total);
+	spill_init(h->sb_lo, h->sb_hi, &u->parts, &u->nparts, &u->width);
 	for (uint32 c = 0; c < (nsb + SB_CHUNK - 1) / SB_CHUNK; c++)
 	{
 		if (u->sb[c] == NULL)
 			continue;
 		for (uint32 i = c * SB_CHUNK; i < Min(nsb, (c + 1) * SB_CHUNK); i++)
 		{
-			u->count[i] = u->sb[c][i % SB_CHUNK].n;
-			if (u->sb[c][i % SB_CHUNK].e)
-				pfree(u->sb[c][i % SB_CHUNK].e);
+			SbPostings *b = &u->sb[c][i % SB_CHUNK];
+			uint32		gid = h->sb_lo + i;
+			SpillPart  *sp = &u->parts[(gid - h->sb_lo) / u->width];
+
+			for (uint32 j = 0; j < b->n;)
+			{
+				uint32		k = Min(b->n - j, SPILL_IO_CAP);
+
+				for (uint32 r = 0; r < k; r++)
+					buf[r] = (SpillRec) {.gid = gid, .val = b->e[j + r]};
+				spill_write(sp, buf, k);
+				j += k;
+			}
+			if (b->e)
+				pfree(b->e);
 		}
 		pfree(u->sb[c]);
 		u->sb[c] = NULL;
 	}
-	UNION_STAT(u->total > sift_prefix_stats.peak, peak, u->total);
 	u->total = 0;
-}
-
-/* A window of several superblocks holds what fits the budget; the pass over all of them counts what exceeds it */
-static void
-union_over_budget(Union *u, uint64 more)
-{
-	if (u->count == NULL && !union_direct(u) && (u->total + more) * sizeof(uint32) > u->budget)
-		union_count_from_here(u);
-}
-
-static void
-union_count(Union *u, uint32 gid, uint64 n)
-{
-	union_check(u, gid, 1);
-	u->count[gid - u->seg->hdr->sb_lo] += n;
+	u->spilled = true;
 }
 
 static bool
@@ -254,34 +300,34 @@ union_skip(void *arg, const char *term, int len, const char **next, int *nextlen
 	return sift_matcher_skip(((Union *) arg)->m, term, len, next, nextlen);
 }
 
-static inline void
-cap_note(CapTerm *ct, uint32 gid)
-{
-	ct->sb_lo = Min(ct->sb_lo, gid);
-	ct->sb_hi = Max(ct->sb_hi, gid);
-}
-
-/* The postings of a term in the superblocks [from, to] of the pass; ct (a term of the capture) learns the superblocks it lies in */
+/* The postings of one matching term, opened strictly once and spilled by superblock range past budget. */
 static void
-union_postings(Union *u, const SiftTermInfo *info, CapTerm *ct)
+union_postings(Union *u, const SiftTermInfo *info)
 {
 	SiftPostingCursor *c;
 	sift_cur   *cur;
+	SpillRec	buf[SPILL_IO_CAP];
 
 	if (info->flags & SIFT_TERM_INLINE)
 	{
+		if (!u->spilled && !union_direct(u) && (u->total + info->df) * sizeof(uint32) > u->budget)
+			union_spill_start(u);
 		for (uint32 i = 0; i < info->df; i++)
 		{
 			SiftKey		key = info->inline_keys[i];
+			uint32		gid = SIFT_GID(key);
+			uint8		tf = u->scoring ? info->inline_tf[i] : 1;
 
-			if (ct)
-				cap_note(ct, SIFT_GID(key));
-			if (u->count)
-				union_count(u, SIFT_GID(key), 1);
+			if (u->spilled)
+			{
+				SpillRec	rec = {.gid = gid, .val = SLOT(key) << 8 | tf};
+
+				union_check(u, gid, key);
+				spill_write(&u->parts[(gid - u->seg->hdr->sb_lo) / u->width], &rec, 1);
+			}
 			else
-				union_add(u, SIFT_GID(key), key, info->inline_tf[i]);
+				union_add(u, gid, key, tf);
 		}
-		union_over_budget(u, 0);
 		return;
 	}
 	c = sift_post_open(&u->seg->sr, info, u->tcxt);
@@ -293,53 +339,41 @@ union_postings(Union *u, const SiftTermInfo *info, CapTerm *ct)
 		uint32		k;
 
 		CHECK_FOR_INTERRUPTS();
-		if (ct)
-			cap_note(ct, g->gid);
-		union_over_budget(u, n);
-		if (u->count)
-		{
-			union_count(u, g->gid, n);
-			continue;
-		}
+		if (!u->spilled && !union_direct(u) && (u->total + n) * sizeof(uint32) > u->budget)
+			union_spill_start(u);
 		union_group_scratch(u, n);
 		k = sift_grp_tids(g, NULL, u->tids);
 		if (u->scoring)
 			sift_post_group_tf(c, u->tf);
-		for (uint32 j = 0; j < k; j++)
-			union_add(u, g->gid, u->tids[j], u->scoring ? u->tf[j] : 1);
+		if (u->spilled)
+		{
+			SpillPart  *sp;
+
+			union_check(u, g->gid, 1);
+			sp = &u->parts[(g->gid - u->seg->hdr->sb_lo) / u->width];
+			for (uint32 j = 0; j < k;)
+			{
+				uint32		m = Min(k - j, SPILL_IO_CAP);
+
+				for (uint32 r = 0; r < m; r++)
+				{
+					SiftKey		key = u->tids[j + r];
+					uint8		tf = u->scoring ? u->tf[j + r] : 1;
+
+					union_check(u, g->gid, key);
+					buf[r] = (SpillRec) {.gid = g->gid, .val = SLOT(key) << 8 | tf};
+				}
+				spill_write(sp, buf, m);
+				j += m;
+			}
+		}
+		else
+		{
+			for (uint32 j = 0; j < k; j++)
+				union_add(u, g->gid, u->tids[j], u->scoring ? u->tf[j] : 1);
+		}
 	}
 	MemoryContextReset(u->tcxt);
-}
-
-/* The terms kept in memory go to spill, which the windows read back in arrays of termcap */
-static void
-union_spill_terms(Union *u)
-{
-	if (u->spill == NULL)
-		u->spill = BufFileCreateTemp(false);
-	BufFileWrite(u->spill, u->terms, (Size) u->nterms * sizeof(CapTerm));
-	u->nterms = 0;
-}
-
-/* Keeps the term for the later windows: in memory while the terms take at most half the budget, then in spill */
-static CapTerm *
-union_capture(Union *u, const SiftTermInfo *info)
-{
-	uint32		limit = (uint32) Max(u->budget / 2 / sizeof(CapTerm), 1);
-	CapTerm    *ct;
-
-	if (u->nterms == limit)
-		union_spill_terms(u);
-	if (u->nterms == u->termcap)
-	{
-		u->termcap = Min(Max(256, 2 * u->termcap), limit);
-		u->terms = union_regrow(u, u->terms, (Size) u->termcap * sizeof(CapTerm));
-	}
-	ct = &u->terms[u->nterms++];
-	ct->info = *info;
-	ct->sb_lo = UINT32_MAX;
-	ct->sb_hi = 0;
-	return ct;
 }
 
 static bool
@@ -354,32 +388,8 @@ union_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 		u->left_out = Max(u->left_out, info->max_bound);
 		return true;
 	}
-	union_postings(u, info, union_capture(u, info));
+	union_postings(u, info);
 	return true;
-}
-
-/* The next array of the kept terms: all of them when they are in memory, else the next termcap of spill */
-static uint32
-union_next_terms(Union *u, bool first)
-{
-	if (u->spill == NULL)
-		return first ? u->nterms : 0;
-	if (first)
-		BufFileSeek(u->spill, 0, 0, SEEK_SET);
-	return (uint32) (BufFileRead(u->spill, u->terms, (Size) u->termcap * sizeof(CapTerm)) / sizeof(CapTerm));
-}
-
-/* The postings of the kept terms that have some in the superblocks [from, to] */
-static void
-union_replay(Union *u, uint32 from, uint32 to)
-{
-	for (uint32 n = union_next_terms(u, true); n > 0; n = union_next_terms(u, false))
-		for (uint32 i = 0; i < n; i++)
-		{
-			CHECK_FOR_INTERRUPTS();
-			if (u->terms[i].sb_hi >= from && u->terms[i].sb_lo <= to)
-				union_postings(u, &u->terms[i].info, NULL);
-		}
 }
 
 /* The dl of every key (ascending, all in superblock gid) from the docmap */
@@ -544,60 +554,127 @@ union_scan(Union *u, uint32 from, uint32 to)
 	u->to = to;
 	u->total = 0;
 	UNION_STAT(true, passes, sift_prefix_stats.passes + 1);
-	UNION_STAT(from != u->seg->hdr->sb_lo || to != u->seg->hdr->sb_hi, windows, sift_prefix_stats.windows + 1);
-	UNION_STAT(from == to && u->count == NULL && u->seg->hdr->sb_lo != u->seg->hdr->sb_hi, direct, sift_prefix_stats.direct + 1);
-	if (u->replay)
-		union_replay(u, from, to);
-	else
-	{
-		UNION_STAT(true, dict_scans, sift_prefix_stats.dict_scans + 1);
-		sift_matcher_bounds(u->m, &lo, &lolen, &hi, &hilen);
-		sift_dict_scan_skipping(u->seg->dict, lo, lolen, hi, hilen, sift_matcher_skips(u->m) ? union_skip : NULL, union_term, u);
-	}
+	UNION_STAT(true, dict_scans, sift_prefix_stats.dict_scans + 1);
+	sift_matcher_bounds(u->m, &lo, &lolen, &hi, &hilen);
+	sift_dict_scan_skipping(u->seg->dict, lo, lolen, hi, hilen, sift_matcher_skips(u->m) ? union_skip : NULL, union_term, u);
 	sift_sr_release(&u->seg->sr);
-	UNION_STAT(!union_direct(u) && u->total > sift_prefix_stats.peak, peak, u->total);
+	UNION_STAT(!union_direct(u) && !u->spilled && u->total > sift_prefix_stats.peak, peak, u->total);
 }
 
-/* The windows [from, to] of consecutive superblocks, each gathering at most the budget (a dense superblock alone is one) */
-static uint32
-union_window_end(const Union *u, uint32 from)
-{
-	uint64		sum = 0;
-	uint32		to = from;
-
-	for (uint32 sb = from; sb <= u->seg->hdr->sb_hi; sb++)
-	{
-		sum += u->count[sb - u->seg->hdr->sb_lo];
-		if (sb > from && sum * sizeof(uint32) > u->budget)
-			break;
-		to = sb;
-	}
-	return to;
-}
-
-/* The superblocks of the segment, in windows, once a pass found that all of them do not fit the budget */
 static void
-union_windows(Union *u)
+union_emit_range(Union *u, uint32 lo, uint32 hi)
 {
-	const SiftSegHeaderData *h = u->seg->hdr;
-	uint64	   *count = u->count;
+	uint32		sb_lo = u->seg->hdr->sb_lo;
+	uint32		c0 = (lo - sb_lo) / SB_CHUNK,
+				c1 = (hi - sb_lo) / SB_CHUNK;
 
-	for (uint32 sb = h->sb_lo; sb <= h->sb_hi;)
-	{
-		uint32		to;
-
-		if (count[sb - h->sb_lo] == 0)
+	for (uint32 gid = lo; gid <= hi; gid++)
+		union_emit(u, gid);
+	for (uint32 c = c0; c <= c1; c++)
+		if (u->sb[c] != NULL)
 		{
-			sb++;
+			pfree(u->sb[c]);
+			u->sb[c] = NULL;
+		}
+}
+
+static void
+spill_repart(SpillPart *sp, SpillPart **sub, int *nsub)
+{
+	SpillRec	buf[SPILL_IO_CAP];
+	SpillRec	out[SPILL_PARTS][64];
+	uint32		nout[SPILL_PARTS] = {0};
+	uint32		subw;
+	uint64		rem = sp->n;
+
+	spill_init(sp->lo, sp->hi, sub, nsub, &subw);
+	while (rem > 0)
+	{
+		uint32		n = (uint32) Min(rem, SPILL_IO_CAP);
+
+		BufFileReadExact(sp->file, buf, (Size) n * sizeof(SpillRec));
+		for (uint32 i = 0; i < n; i++)
+		{
+			int			idx = (int) ((buf[i].gid - sp->lo) / subw);
+
+			out[idx][nout[idx]++] = buf[i];
+			if (nout[idx] == lengthof(out[0]))
+			{
+				spill_write(&(*sub)[idx], out[idx], nout[idx]);
+				nout[idx] = 0;
+			}
+		}
+		rem -= n;
+	}
+	for (int i = 0; i < *nsub; i++)
+		if (nout[i] > 0)
+			spill_write(&(*sub)[i], out[i], nout[i]);
+	BufFileClose(sp->file);
+	sp->file = NULL;
+}
+
+static void
+union_emit_parts(Union *u, SpillPart *parts, int nparts)
+{
+	SpillRec	buf[SPILL_IO_CAP];
+
+	check_stack_depth();
+	for (int p = 0; p < nparts; p++)
+	{
+		SpillPart  *sp = &parts[p];
+		uint64		rem = sp->n;
+
+		CHECK_FOR_INTERRUPTS();
+		if (rem == 0)
+			continue;
+		SIFT_INVARIANT(BufFileSeek(sp->file, 0, 0, SEEK_SET) == 0, "sift: could not rewind prefix spill");
+		if (sp->lo < sp->hi && rem * sizeof(uint32) > u->budget)
+		{
+			SpillPart  *sub;
+			int			nsub;
+
+			spill_repart(sp, &sub, &nsub);
+			union_emit_parts(u, sub, nsub);
+			pfree(sub);
 			continue;
 		}
-		to = union_window_end(u, sb);
-		u->count = NULL;
-		union_scan(u, sb, to);
-		for (uint32 i = sb; i <= to; i++)
-			union_emit(u, i);
-		u->count = count;
-		sb = to + 1;
+		u->from = sp->lo;
+		u->to = sp->hi;
+		u->total = 0;
+		UNION_STAT(true, passes, sift_prefix_stats.passes + 1);
+		UNION_STAT(true, windows, sift_prefix_stats.windows + 1);
+		if (sp->lo == sp->hi && rem * sizeof(uint32) > u->budget)
+		{
+			UNION_STAT(u->seg->hdr->sb_lo != u->seg->hdr->sb_hi, direct, sift_prefix_stats.direct + 1);
+			while (rem > 0)
+			{
+				uint32		n = (uint32) Min(rem, SPILL_IO_CAP);
+
+				BufFileReadExact(sp->file, buf, (Size) n * sizeof(SpillRec));
+				for (uint32 i = 0; i < n; i++)
+					union_max(u, buf[i].val >> 8, buf[i].val & 0xFF);
+				rem -= n;
+			}
+			BufFileClose(sp->file);
+			sp->file = NULL;
+			union_emit(u, sp->lo);
+		}
+		else
+		{
+			while (rem > 0)
+			{
+				uint32		n = (uint32) Min(rem, SPILL_IO_CAP);
+
+				BufFileReadExact(sp->file, buf, (Size) n * sizeof(SpillRec));
+				for (uint32 i = 0; i < n; i++)
+					union_gather(u, buf[i].gid, buf[i].val);
+				rem -= n;
+			}
+			BufFileClose(sp->file);
+			sp->file = NULL;
+			UNION_STAT(u->total > sift_prefix_stats.peak, peak, u->total);
+			union_emit_range(u, sp->lo, sp->hi);
+		}
 	}
 }
 
@@ -625,25 +702,18 @@ union_build(SiftSegment *seg, SiftTermMatcher *m, const SiftScoreRef *ref, bool 
 		u.field = lolen > 0 && SIFT_FIELD_TERM(lo[0], sift_seg_nfields(seg)) ? (unsigned char) lo[0] - SIFT_FIELD_BASE + 1 : 0;
 	}
 	union_scan(&u, h->sb_lo, h->sb_hi);
-	if (u.spill != NULL && u.nterms > 0)
-		union_spill_terms(&u);
-	u.replay = true;
-	if (u.count)
-		union_windows(&u);
+	if (u.spilled)
+		union_emit_parts(&u, u.parts, u.nparts);
 	else if (union_direct(&u))
 		union_emit(&u, h->sb_lo);
 	else
-		for (uint32 c = 0; c * SB_CHUNK <= h->sb_hi - h->sb_lo; c++)
-			for (uint32 i = c * SB_CHUNK; u.sb[c] && i < Min(h->sb_hi - h->sb_lo + 1, (c + 1) * SB_CHUNK); i++)
-				union_emit(&u, h->sb_lo + i);
+		union_emit_range(&u, h->sb_lo, h->sb_hi);
 	if (u.any)
 		blob = sift_postw_end_term_mem(u.w, info, mcxt);
 	info->ldf = info->df;		/* the union holds live docs only */
 	info->slot = -1;
 	if (left_out)
 		*left_out = u.left_out;
-	if (u.spill != NULL)
-		BufFileClose(u.spill);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return blob;
