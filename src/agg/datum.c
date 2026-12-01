@@ -419,16 +419,15 @@ sift_agg_genkeys_hash(const SiftAggGenKeys *g, int k, int64 code)
 }
 
 void
-sift_agg_genkeys_put(const SiftAggGenKeys *g, int k, int64 code, StringInfo out)
+sift_agg_genkeys_put(const SiftAggGenKeys *g, int k, int64 code, SiftHugeBytes *out)
 {
 	const Datum d = sift_genkey_datum(g->gen[k], (uint32) code);
 	const Size	room = datumEstimateSpace(d, false, g->typbyval[k], g->typlen[k]);
 	char	   *at;
 
-	enlargeStringInfo(out, room);
-	at = out->data + out->len;
+	at = (char *) sift_hbytes_room(out, room);
 	datumSerialize(d, false, g->typbyval[k], g->typlen[k], &at);
-	out->len = (int) (at - out->data);
+	out->len = (Size) (at - (char *) out->buf);
 }
 
 int64

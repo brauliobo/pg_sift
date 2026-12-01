@@ -63,7 +63,7 @@ rec_state(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key
 	{
 		bool		found;
 
-		resetStringInfo(&g->kbuf);
+		sift_hbytes_reset(&g->kbuf);
 		for (int i = 0; i < set->nk; i++)
 			if (!((key_nulls >> i) & 1))
 			{
@@ -72,9 +72,10 @@ rec_state(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key
 				if (s != NULL && s->p != NULL)
 					group_append_key_str(g, s->p, s->len);
 				else
-					appendBinaryStringInfo(&g->kbuf, (const char *) &key[set->kidx[i]], sizeof(int64));
+					sift_hbytes_put(&g->kbuf, &key[set->kidx[i]], sizeof(int64));
 			}
-		slot = sift_ht_upsert_wide(&set->ht, sift_aggk_hash1(sift_aggk_hash_bytes(g->kbuf.data, g->kbuf.len) ^ key_nulls), g->kbuf.data, g->kbuf.len, key_nulls, &found);
+		slot = sift_ht_upsert_wide(&set->ht, sift_aggk_hash1(sift_aggk_hash_bytes(sift_hbytes_data(&g->kbuf), (uint32) g->kbuf.len) ^ key_nulls),
+								   sift_hbytes_data(&g->kbuf), (uint32) g->kbuf.len, key_nulls, &found);
 	}
 	else
 	{

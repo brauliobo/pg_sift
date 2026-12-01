@@ -45,6 +45,6 @@ extern uint64 sift_agg_par_dist_count(SiftAggParDist *d, uint32 slot);
 extern void sift_agg_par_dist_reset(SiftAggParDist *d);
 
 /* a record that does not fit a chunk of the partitions is an error that names the way out */
-extern void sift_agg_par_check_record_size(uint32 rlen);
+extern void sift_agg_par_check_record_size(Size rlen);
 
 #endif							/* SIFT_AGG_PAR_DIST_H */

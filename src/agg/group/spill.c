@@ -118,7 +118,7 @@ group_slot_of(SiftAggGroup *g, AggSet *set, SiftSaltedHT *ht, const int64 *key, 
 	{
 		bool		found;
 
-		resetStringInfo(&g->kbuf);
+		sift_hbytes_reset(&g->kbuf);
 		for (int i = 0; i < set->nk; i++)
 			if (!((nulls >> i) & 1))
 			{
@@ -127,9 +127,10 @@ group_slot_of(SiftAggGroup *g, AggSet *set, SiftSaltedHT *ht, const int64 *key, 
 				if (s != NULL && s->p != NULL)
 					group_append_key_str(g, s->p, s->len);
 				else
-					appendBinaryStringInfo(&g->kbuf, (const char *) &key[set->kidx[i]], sizeof(int64));
+					sift_hbytes_put(&g->kbuf, &key[set->kidx[i]], sizeof(int64));
 			}
-		return sift_ht_upsert_wide(ht, sift_aggk_hash1(sift_aggk_hash_bytes(g->kbuf.data, g->kbuf.len) ^ nulls), g->kbuf.data, g->kbuf.len, nulls, &found);
+		return sift_ht_upsert_wide(ht, sift_aggk_hash1(sift_aggk_hash_bytes(sift_hbytes_data(&g->kbuf), (uint32) g->kbuf.len) ^ nulls),
+								   sift_hbytes_data(&g->kbuf), (uint32) g->kbuf.len, nulls, &found);
 	}
 	{
 		const int64 x = (nulls & 1) ? 0 : key[set->kidx[0]];
@@ -192,23 +193,26 @@ record_text(const SiftAggGroup *g, const uint8 *states, const char *base, int i)
 
 /* The record in out, padded, with its length, kind, hash and nulls, to put */
 static void
-own_put(StringInfo out, uint64 hash, uint64 nulls, SiftRecPut put, void *arg)
+own_put(SiftHugeBytes *out, uint64 hash, uint64 nulls, SiftRecPut put, void *arg)
 {
 	uint32		len;
 
 	while (out->len % 8 != 0)
-		appendStringInfoChar(out, '\0');
+		sift_hbytes_put1(out, 0);
+	if (out->len > UINT32_MAX)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a group record of %zu bytes is over 4 GB", (size_t) out->len),
+						errhint("Use shorter or fewer key and aggregate columns.")));
 	len = (uint32) out->len;
-	memcpy(out->data, &len, sizeof(len));
+	memcpy(out->buf, &len, sizeof(len));
 	len = OWN_REC;
-	memcpy(out->data + sizeof(uint32), &len, sizeof(len));
-	memcpy(out->data + 8, &hash, sizeof(hash));
-	memcpy(out->data + 16, &nulls, sizeof(nulls));
-	put(arg, hash, (const uint8 *) out->data, (uint32) out->len);
+	memcpy(out->buf + sizeof(uint32), &len, sizeof(len));
+	memcpy(out->buf + 8, &hash, sizeof(hash));
+	memcpy(out->buf + 16, &nulls, sizeof(nulls));
+	put(arg, hash, out->buf, (uint32) out->len);
 }
 
 uint64
-group_keys_put(const SiftAggGroup *g, const AggSet *set, const int64 *key, const SiftAggStrIn *str, uint64 nulls, StringInfo out)
+group_keys_put(const SiftAggGroup *g, const AggSet *set, const int64 *key, const SiftAggStrIn *str, uint64 nulls, SiftHugeBytes *out)
 {
 	uint64		hash = sift_aggk_hash1(nulls);
 
@@ -227,13 +231,13 @@ group_keys_put(const SiftAggGroup *g, const AggSet *set, const int64 *key, const
 		else if (str[k].p != NULL)
 		{
 			kh = sift_aggk_hash_bytes(str[k].p, str[k].len);
-			appendBinaryStringInfo(out, (const char *) &str[k].len, sizeof(uint32));
-			appendBinaryStringInfo(out, str[k].p, str[k].len);
+			sift_hbytes_put(out, &str[k].len, sizeof(uint32));
+			sift_hbytes_put(out, str[k].p, str[k].len);
 		}
 		else
 		{
 			kh = sift_aggk_hash1((uint64) key[k]);
-			appendBinaryStringInfo(out, (const char *) &key[k], sizeof(int64));
+			sift_hbytes_put(out, &key[k], sizeof(int64));
 		}
 		hash = sift_aggk_hash1(hash ^ kh);
 	}
@@ -282,12 +286,12 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 	AggSet	   *set = SET_OF(sh);
 	SiftAggGroup *g = set->owner;
 	const SiftAggSpec *spec = g->spec;
-	StringInfoData out;
+	SiftHugeBytes out;
 	const SiftAggSlot64 *s;
 	int64		key[SIFT_AGG_MAX_KEYS];
 	SiftAggStrIn str[SIFT_AGG_MAX_KEYS];
 
-	initStringInfo(&out);
+	sift_hbytes_init(&out, CurrentMemoryContext);
 	SIFT_HT_FOREACH(ht, s)
 	{
 		const uint8 *ext = sift_ht_ext(ht, s);
@@ -296,11 +300,10 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 
 		CHECK_FOR_INTERRUPTS();
 		group_slot_keys(g, set, ht, s, key, str, &nulls);
-		resetStringInfo(&out);
-		enlargeStringInfo(&out, OWN_HDR + g->stride);
+		sift_hbytes_reset(&out);
+		memset(sift_hbytes_room(&out, OWN_HDR), 0, OWN_HDR);
 		out.len = OWN_HDR;
-		memset(out.data, 0, OWN_HDR);
-		appendBinaryStringInfo(&out, (const char *) ext, g->stride);
+		sift_hbytes_put(&out, ext, g->stride);
 		hash = group_keys_put(g, set, key, str, nulls, &out);
 		for (int j = 0; j < spec->naggs; j++)
 		{
@@ -310,17 +313,17 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 			if (!tx_external(&spec->agg[j], acc))
 				continue;
 			same = same_text(g, ext, j);
-			((SiftTextSlot *) (out.data + OWN_HDR + g->off[j]))->pad = (int64) (same + 1) << TSLOT_SAME_SHIFT;
-			((SiftTextSlot *) (out.data + OWN_HDR + g->off[j]))->v0 = 0;
+			((SiftTextSlot *) (out.buf + OWN_HDR + g->off[j]))->pad = (int64) (same + 1) << TSLOT_SAME_SHIFT;
+			((SiftTextSlot *) (out.buf + OWN_HDR + g->off[j]))->v0 = 0;
 			if (same < 0)
-				appendBinaryStringInfo(&out, (const char *) (uintptr_t) acc->v0, (int) acc->v1);
+				sift_hbytes_put(&out, (const void *) (uintptr_t) acc->v0, (uint32) acc->v1);
 		}
 		for (int j = 0; j < spec->naggs; j++)
 			if (g->gen != NULL && g->gen->agg[j] != NULL)
 				agg_gen_state_put(g->gen, j, (const AggAcc *) (ext + g->off[j]), &out);
 		own_put(&out, hash, nulls, put, arg);
 	}
-	pfree(out.data);
+	sift_hbytes_free(&out);
 }
 
 /* A record of own_flush merged into the table of m: its keys are interned in the codes of the partition, its text winners are in the arena of the partition */

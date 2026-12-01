@@ -597,7 +597,11 @@ scan_spill(SiftParCoord *c, uint32 part, SiftRadixBlockFn fn, void *arg)
 			spill_seek(f, head - 1);
 			BufFileReadExact(f, &hdr, sizeof(hdr));
 			if (hdr.len > cap)
-				buf = repalloc(buf, cap = hdr.len);
+			{
+				cap = hdr.len;
+				/* check-memory: allow single spill block read buffer bounded by uint32 block length */
+				buf = repalloc_huge(buf, cap);
+			}
 			BufFileReadExact(f, buf, hdr.len);
 			fn(arg, buf, hdr.len);
 			head = hdr.prev;
@@ -667,18 +671,19 @@ sink_flush(SiftRadixSink *s)
 void
 sift_radix_sink_put(SiftRadixSink *s, const void *rec, uint32 len)
 {
-	const uint32 padded = TYPEALIGN(8, len) + sizeof(uint32) * 2;
+	const Size	padded = (Size) TYPEALIGN(8, (Size) len) + sizeof(uint32) * 2;
 
 	if (s->mqh == NULL)
 	{
 		s->consume(s->arg, rec, len);
 		return;
 	}
-	if (s->used + padded > SINK_BUF)
+	if ((Size) s->used + padded > SINK_BUF)
 		sink_flush(s);
 	if (padded > SINK_BUF)
 	{
-		uint8	   *one = palloc0(padded);
+		/* check-memory: allow single record staging buffer for shm_mq_send */
+		uint8	   *one = MemoryContextAllocExtended(CurrentMemoryContext, padded, MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 
 		memcpy(one, &len, sizeof(len));
 		memcpy(one + 8, rec, len);
@@ -689,7 +694,7 @@ sift_radix_sink_put(SiftRadixSink *s, const void *rec, uint32 len)
 	memset(s->buf + s->used, 0, padded);
 	memcpy(s->buf + s->used, &len, sizeof(len));
 	memcpy(s->buf + s->used + 8, rec, len);
-	s->used += padded;
+	s->used += (uint32) padded;
 }
 
 void

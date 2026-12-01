@@ -13,7 +13,7 @@ extern bool sift_agg_osa_shippable(const Aggref *a);
 /* The values of every group of ga taken out of its count and its sort, as the pairs of each group; its inputs start over empty */
 extern void agg_osa_hold(AggGen *gen, AggGenAgg *ga);
 /* The pairs of group sid (held) as bytes of its record */
-extern bool agg_osa_put(AggGenAgg *ga, uint32 sid, AggAcc *out, StringInfo buf);
+extern bool agg_osa_put(AggGenAgg *ga, uint32 sid, AggAcc *out, SiftHugeBytes *buf);
 /* The pairs of a record into the group of state dst; the tail after them */
 extern const char *agg_osa_take(AggGen *gen, AggGenAgg *ga, AggAcc *dst, const char *tail);
 /* The held pairs are gone: the records went out */

@@ -30,7 +30,7 @@
 #define ROW_NAN			2
 #define ROW_FLAGS		(ROW_VALID | ROW_NAN)
 #define ROW_TAG_SHIFT	2
-#define ROW_HASH		5
+#define ROW_HASH		6
 #define ROW_FIXED		(ROW_HASH + sizeof(uint64))
 
 /* a vector of the rows read back: what the vector says and the bytes its rows add up to */
@@ -44,7 +44,7 @@ typedef struct RowSlot
 	uint8	   *data;
 	uint64		valid[SIFT_VEC_WORDS];
 	uint64		nan[SIFT_VEC_WORDS];
-	StringInfoData bytes;
+	SiftHugeBytes bytes;
 	bool		all_valid;
 	bool		any_nan;
 } RowSlot;
@@ -89,7 +89,7 @@ struct AggRows
 	RowFile    *pending;
 	int			npending;
 	int			cap;
-	StringInfoData rec;
+	SiftHugeBytes rec;
 	uint64		puts;			/* the rows sent to a partition, and their bytes */
 	uint64		bytes;
 	uint64		frozen_text_cap;
@@ -100,7 +100,7 @@ struct AggRows
 	RowInput   *input;
 	SiftVec   **keyvec;
 	SiftVec   **argvec;
-	StringInfoData in;
+	SiftHugeBytes in;
 };
 
 static inline int
@@ -136,6 +136,7 @@ rows_of(SiftAggGroup *g)
 
 	if (g->rows != NULL)
 		return g->rows;
+	SIFT_INVARIANT(g->nsets <= UINT16_MAX, "agg group rows: %d grouping sets exceeds uint16", g->nsets);
 	cx = AllocSetContextCreate(g->cx, "sift agg group rows", ALLOCSET_SMALL_SIZES);
 	old = MemoryContextSwitchTo(cx);
 	rs = g->rows = palloc0(sizeof(AggRows));
@@ -149,12 +150,12 @@ rows_of(SiftAggGroup *g)
 	rs->keyvec = palloc0(Max(g->spec->nkeys, 1) * sizeof(SiftVec *));
 	/* check-memory: allow the vectors of the statement's aggregates, not its rows */
 	rs->argvec = palloc0(Max(sift_agg_spec_nvec(g->spec), 1) * sizeof(SiftVec *));
-	initStringInfo(&rs->rec);
-	initStringInfo(&rs->in);
+	sift_hbytes_init(&rs->rec, cx);
+	sift_hbytes_init(&rs->in, cx);
 	for (int i = 0; i < rs->nslots; i++)
 	{
 		rs->slot[i].data = (uint8 *) TYPEALIGN(SIFT_VEC_ALIGN, palloc0(VEC_BYTES));
-		initStringInfo(&rs->slot[i].bytes);
+		sift_hbytes_init(&rs->slot[i].bytes, cx);
 	}
 	MemoryContextSwitchTo(old);
 	return rs;
@@ -181,22 +182,19 @@ string_of(const SiftVec *v, uint16 r, uint32 *len)
 }
 
 static inline void
-put_bytes(StringInfo b, const void *p, uint32 len)
+put_bytes(SiftHugeBytes *b, const void *p, uint32 len)
 {
-	if (unlikely(len >= (uint32) (b->maxlen - b->len)))
-		enlargeStringInfo(b, (int) len);
-	memcpy(b->data + b->len, p, len);
-	b->len += (int) len;
+	sift_hbytes_put(b, p, len);
 }
 
 static void
-put_u32(StringInfo b, uint32 x)
+put_u32(SiftHugeBytes *b, uint32 x)
 {
 	put_bytes(b, &x, sizeof(x));
 }
 
 static void
-put_slot(StringInfo b, const SiftVec *v, uint16 r)
+put_slot(SiftHugeBytes *b, const SiftVec *v, uint16 r)
 {
 	const bool	valid = is_valid(v, r);
 	const uint8 tag = (uint8) ((v->type == SVEC_DICT32 ? SVEC_STRVIEW : v->type) + 1);
@@ -277,13 +275,13 @@ row_write(AggRows *rs, uint32 part, const char *rec, uint32 len)
 static void
 put_row(SiftAggGroup *g, AggRows *rs, AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, uint64 hash, uint16 r)
 {
-	const uint8 s = (uint8) (set - g->set);
+	const uint16 s = (uint16) (set - g->set);
 	const uint32 part = part_of(hash, rs->level);
 	uint32		len;
 
-	resetStringInfo(&rs->rec);
+	sift_hbytes_reset(&rs->rec);
 	put_u32(&rs->rec, 0);
-	put_bytes(&rs->rec, &s, 1);
+	put_bytes(&rs->rec, &s, sizeof(s));
 	put_bytes(&rs->rec, &hash, sizeof(hash));
 	for (int i = 0; i < rs->nslots; i++)
 	{
@@ -294,9 +292,12 @@ put_row(SiftAggGroup *g, AggRows *rs, AggSet *set, SiftVec *const *keyvec, SiftV
 		else
 			put_slot(&rs->rec, v, r);
 	}
+	if (rs->rec.len > UINT32_MAX)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a spilled row of %zu bytes is over 4 GB", (size_t) rs->rec.len),
+						errhint("Use shorter or fewer key and value columns.")));
 	len = (uint32) rs->rec.len;
-	memcpy(rs->rec.data, &len, sizeof(len));
-	row_write(rs, part, rs->rec.data, len);
+	memcpy(rs->rec.buf, &len, sizeof(len));
+	row_write(rs, part, (const char *) rs->rec.buf, len);
 	rs->puts++;
 	rs->bytes += len;
 }
@@ -456,7 +457,7 @@ slot_begin(RowSlot *sl, const RowHead *h)
 	sl->vec = (SiftVec) {.data = sl->data,.dense = true,.type = (SiftVecType) (h->tag - 1),.scale = h->scale,.typid = h->typid,.typlen = h->typlen,.typbyval = h->typbyval};
 	memset(sl->valid, 0, sizeof(sl->valid));
 	memset(sl->nan, 0, sizeof(sl->nan));
-	resetStringInfo(&sl->bytes);
+	sift_hbytes_reset(&sl->bytes);
 	sl->all_valid = true;
 	sl->any_nan = false;
 }
@@ -527,9 +528,9 @@ slot_end(RowSlot *sl, uint16 n)
 		if (!is_valid(v, r))
 			continue;
 		if (v->type == SVEC_STRVIEW && ((SiftStrView *) v->data)[r].len > 12)
-			((SiftStrView *) v->data)[r].u.ptr = sl->bytes.data + ((SiftStrView *) v->data)[r].u.offset;
+			((SiftStrView *) v->data)[r].u.ptr = (const char *) sl->bytes.buf + ((SiftStrView *) v->data)[r].u.offset;
 		else if (v->type == SVEC_DATUM && !v->typbyval)
-			((Datum *) v->data)[r] = PointerGetDatum(sl->bytes.data + ((Datum *) v->data)[r]);
+			((Datum *) v->data)[r] = PointerGetDatum(sl->bytes.buf + ((Datum *) v->data)[r]);
 	}
 }
 
@@ -562,7 +563,7 @@ batch_run(SiftAggGroup *g, AggRows *rs)
 }
 
 static void
-batch_start(AggRows *rs, uint8 set)
+batch_start(AggRows *rs, uint16 set)
 {
 	rs->set = set;
 	for (int i = 0; i < rs->nslots; i++)
@@ -573,8 +574,11 @@ static void
 batch_add(SiftAggGroup *g, AggRows *rs, const uint8 *row, uint32 len)
 {
 	const uint8 *p = row + ROW_FIXED;
-	bool		same = row[4] == rs->set;
+	uint16		set;
+	bool		same;
 
+	memcpy(&set, row + sizeof(uint32), sizeof(set));
+	same = set == rs->set;
 	for (int i = 0; i < rs->nslots; i++)
 	{
 		RowInput   *in = &rs->input[i];
@@ -588,7 +592,7 @@ batch_add(SiftAggGroup *g, AggRows *rs, const uint8 *row, uint32 len)
 		rs->batch_bytes = 0;
 	}
 	if (rs->n == 0)
-		batch_start(rs, row[4]);
+		batch_start(rs, set);
 	for (int i = 0; i < rs->nslots; i++)
 	{
 		RowInput   *in = &rs->input[i];
@@ -605,9 +609,11 @@ row_read(AggRows *rs, BufFile *f, uint32 *len)
 {
 	if (BufFileReadMaybeEOF(f, len, sizeof(*len), true) == 0)
 		return false;
-	enlargeStringInfo(&rs->in, (int) *len);
-	memcpy(rs->in.data, len, sizeof(*len));
-	BufFileReadExact(f, rs->in.data + sizeof(*len), *len - sizeof(*len));
+	sift_hbytes_reset(&rs->in);
+	sift_hbytes_room(&rs->in, *len);
+	memcpy(rs->in.buf, len, sizeof(*len));
+	BufFileReadExact(f, rs->in.buf + sizeof(*len), *len - sizeof(*len));
+	rs->in.len = *len;
 	return true;
 }
 
@@ -627,7 +633,7 @@ file_replay(SiftAggGroup *g, AggRows *rs, BufFile *f)
 	file_rewind(f);
 	while (row_read(rs, f, &len))
 	{
-		batch_add(g, rs, (const uint8 *) rs->in.data, len);
+		batch_add(g, rs, rs->in.buf, len);
 		CHECK_FOR_INTERRUPTS();
 	}
 	batch_run(g, rs);
@@ -650,15 +656,18 @@ row_sort_begin(SiftAggGroup *g, AggRows *rs, BufFile *f)
 		uint64		hash;
 		uint64		header[2];
 
-		memcpy(&hash, rs->in.data + ROW_HASH, sizeof(hash));
+		memcpy(&hash, rs->in.buf + ROW_HASH, sizeof(hash));
 		header[0] = pg_hton64(hash);
 		header[1] = pg_hton64(ord++);
-		resetStringInfo(&rs->rec);
+		sift_hbytes_reset(&rs->rec);
 		put_u32(&rs->rec, 0);
 		put_bytes(&rs->rec, header, sizeof(header));
-		put_bytes(&rs->rec, rs->in.data, len);
-		SET_VARSIZE(rs->rec.data, rs->rec.len);
-		tuplesort_putdatum(rs->sort, PointerGetDatum(rs->rec.data), false);
+		put_bytes(&rs->rec, rs->in.buf, len);
+		if (rs->rec.len > MaxAllocSize)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a spilled row of %zu bytes is over 1 GB", (size_t) rs->rec.len),
+							errhint("Use shorter or fewer key and value columns.")));
+		SET_VARSIZE(rs->rec.buf, (uint32) rs->rec.len);
+		tuplesort_putdatum(rs->sort, PointerGetDatum(rs->rec.buf), false);
 		CHECK_FOR_INTERRUPTS();
 	}
 	tuplesort_performsort(rs->sort);

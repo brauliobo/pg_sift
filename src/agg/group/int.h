@@ -9,6 +9,7 @@
 #include "executor/executor.h"
 #include "utils/tuplestore.h"
 
+#include "agg/bytes.h"
 #include "agg/ht/ht.h"
 #include "agg/ht/spill.h"
 #include "agg/ht/state.h"
@@ -131,7 +132,7 @@ struct SiftAggGroup
 	TupleDesc	desc;
 	bool		spilled;
 	bool		own_recs;		/* the groups go to the spill as records of their values: they point to codes and an arena that the spill gives back (agg/group/spill.c) */
-	StringInfoData kbuf;
+	SiftHugeBytes kbuf;
 	SiftWideBatch wb;
 	SiftStrSlab *slab;			/* the strings of the minimum and maximum of text columns */
 	SiftDistinctKey dkey;
@@ -330,7 +331,7 @@ extern void group_sets_settle(SiftAggGroup *g);
 /* sets.c: the state takes the groups of every set from elsewhere: its owed sums are made, and its rows update every set until it is recycled */
 extern void group_sets_unfold(SiftAggGroup *g);
 /* The slot in ht of the group of these keys (the integer or code of each, the strings of the text ones, bit i of nulls the i-th key of the set): what sift_agg_group_fold_rec folds a record into */
-extern uint64 group_keys_put(const SiftAggGroup *g, const AggSet *set, const int64 *key, const struct SiftAggStrIn *str, uint64 nulls, StringInfo out);
+extern uint64 group_keys_put(const SiftAggGroup *g, const AggSet *set, const int64 *key, const struct SiftAggStrIn *str, uint64 nulls, SiftHugeBytes *out);
 extern SiftAggSlot64 *group_keys_take(SiftAggGroup *g, AggSet *set, SiftSaltedHT *ht, uint64 nulls, const char **p);
 extern SiftAggSlot64 *group_slot_of(SiftAggGroup *g, AggSet *set, SiftSaltedHT *ht, const int64 *key, const struct SiftAggStrIn *str, uint64 nulls);
 

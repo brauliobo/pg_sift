@@ -563,7 +563,7 @@ by_gid_make(SiftCompact *c, const AggSet *set)
 }
 
 static void
-key_bytes(const SiftCompact *c, const AggSet *set, const uint64 *slot, StringInfo buf, uint64 *nulls)
+key_bytes(const SiftCompact *c, const AggSet *set, const uint64 *slot, SiftHugeBytes *buf, uint64 *nulls)
 {
 	*nulls = 0;
 	for (int i = 0; i < set->nk; i++)
@@ -578,11 +578,11 @@ key_bytes(const SiftCompact *c, const AggSet *set, const uint64 *slot, StringInf
 			uint32		len;
 
 			slot_text(c, slot, x, &p, &len);
-			appendBinaryStringInfo(buf, (const char *) &len, sizeof(uint32));
-			appendBinaryStringInfo(buf, p, len);
+			sift_hbytes_put(buf, &len, sizeof(uint32));
+			sift_hbytes_put(buf, p, len);
 		}
 		else
-			appendBinaryStringInfo(buf, (const char *) &x, sizeof(x));
+			sift_hbytes_put(buf, &x, sizeof(x));
 	}
 }
 
@@ -596,10 +596,10 @@ group_compact_rowkey(AggSet *set, uint32 gid, AggRowKey *rk)
 	slot = c->by_gid[gid];
 	if (c->strk >= 0)
 	{
-		resetStringInfo(&set->owner->kbuf);
+		sift_hbytes_reset(&set->owner->kbuf);
 		key_bytes(c, set, slot, &set->owner->kbuf, &rk->nulls);
-		rk->p = set->owner->kbuf.data;
-		rk->len = set->owner->kbuf.len;
+		rk->p = sift_hbytes_data(&set->owner->kbuf);
+		rk->len = (uint32) set->owner->kbuf.len;
 	}
 	else if (c->kw == 1)
 		*rk = (AggRowKey) {slot, sizeof(int64), slot == c->null_group};
@@ -638,9 +638,10 @@ compact_upsert(SiftAggGroup *g, AggSet *set, const SiftCompact *c, const uint64 
 		uint64		nulls;
 		bool		found;
 
-		resetStringInfo(&g->kbuf);
+		sift_hbytes_reset(&g->kbuf);
 		key_bytes(c, set, slot, &g->kbuf, &nulls);
-		return sift_ht_upsert_wide(&set->ht, sift_aggk_hash1(sift_aggk_hash_bytes(g->kbuf.data, g->kbuf.len) ^ nulls), g->kbuf.data, g->kbuf.len, nulls, &found);
+		return sift_ht_upsert_wide(&set->ht, sift_aggk_hash1(sift_aggk_hash_bytes(sift_hbytes_data(&g->kbuf), (uint32) g->kbuf.len) ^ nulls),
+								   sift_hbytes_data(&g->kbuf), (uint32) g->kbuf.len, nulls, &found);
 	}
 }
 

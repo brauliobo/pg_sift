@@ -206,7 +206,8 @@ buf_fit(SiftRecBuf *buf, uint32 len)
 	if (len <= buf->cap)
 		return;
 	buf->cap = Max(len, 1024);
-	buf->p = buf->p ? repalloc(buf->p, buf->cap) : palloc(buf->cap);
+	/* check-memory: allow single spill record buffer bounded by uint32 record length */
+	buf->p = buf->p ? repalloc_huge(buf->p, buf->cap) : MemoryContextAllocHuge(CurrentMemoryContext, buf->cap);
 }
 
 /* The next record of the file into buf (grown), false at the end */
@@ -280,8 +281,14 @@ split_table(SiftGroupSpillIter *it, uint32 depth, uint64 records, uint64 *bytes)
 static Datum
 sort_bytes(SiftRecBuf *b, const void *prefix, uint32 plen, const void *bytes, uint32 len)
 {
-	buf_fit(b, VARHDRSZ + plen + len);
-	SET_VARSIZE(b->p, VARHDRSZ + plen + len);
+	const Size	total = (Size) VARHDRSZ + plen + len;
+
+	if (total > MaxAllocSize)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("a spilled group record of %zu bytes is over 1 GB", (size_t) total),
+						errhint("Use shorter or fewer key and aggregate columns, or raise work_mem.")));
+	buf_fit(b, (uint32) total);
+	SET_VARSIZE(b->p, (uint32) total);
 	if (plen > 0)
 		memcpy(VARDATA(b->p), prefix, plen);
 	if (len > 0)

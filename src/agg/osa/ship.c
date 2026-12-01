@@ -73,7 +73,9 @@ agg_osa_hold(AggGen *gen, AggGenAgg *ga)
 	old = MemoryContextSwitchTo(cx);
 	h = palloc0(sizeof(AggOsaHeld));
 	ga->held = h;
-	*h = (AggOsaHeld) {.cx = cx,.pairs = BufFileCreateTemp(false),.pos = palloc0_array(OsaPosition, ga->nsid)};
+	/* check-memory: allow one position entry per group already held by the sort */
+	*h = (AggOsaHeld) {.cx = cx,.pairs = BufFileCreateTemp(false),
+		.pos = MemoryContextAllocExtended(cx, mul_size(ga->nsid, sizeof(OsaPosition)), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO)};
 	initStringInfo(&h->scratch);
 	get_typlenbyval(ga->arg[0].typid, &h->typlen, &h->typbyval);
 	if (ga->mode != NULL)
@@ -84,11 +86,11 @@ agg_osa_hold(AggGen *gen, AggGenAgg *ga)
 }
 
 bool
-agg_osa_put(AggGenAgg *ga, uint32 sid, AggAcc *out, StringInfo buf)
+agg_osa_put(AggGenAgg *ga, uint32 sid, AggAcc *out, SiftHugeBytes *buf)
 {
 	AggOsaHeld  *h = ga->held;
 	OsaPosition *pos = &h->pos[sid];
-	const int	header = buf->len;
+	const Size	header = buf->len;
 	uint32		npairs = 0;
 
 	if (pos->left == 0)
@@ -98,7 +100,7 @@ agg_osa_put(AggGenAgg *ga, uint32 sid, AggAcc *out, StringInfo buf)
 	}
 	if (BufFileSeek(h->pairs, pos->file, pos->offset, SEEK_SET) != 0)
 		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in the ordered-set inputs file")));
-	appendBinaryStringInfo(buf, (const char *) &npairs, sizeof(npairs));
+	sift_hbytes_put(buf, &npairs, sizeof(npairs));
 	do
 	{
 		int64		count;
@@ -107,17 +109,15 @@ agg_osa_put(AggGenAgg *ga, uint32 sid, AggAcc *out, StringInfo buf)
 		CHECK_FOR_INTERRUPTS();
 		BufFileReadExact(h->pairs, &count, sizeof(count));
 		BufFileReadExact(h->pairs, &len, sizeof(len));
-		appendBinaryStringInfo(buf, (const char *) &count, sizeof(count));
-		appendBinaryStringInfo(buf, (const char *) &len, sizeof(len));
-		enlargeStringInfo(buf, len);
-		BufFileReadExact(h->pairs, buf->data + buf->len, len);
+		sift_hbytes_put(buf, &count, sizeof(count));
+		sift_hbytes_put(buf, &len, sizeof(len));
+		BufFileReadExact(h->pairs, sift_hbytes_room(buf, len), len);
 		buf->len += len;
-		buf->data[buf->len] = '\0';
 		npairs++;
 		pos->left--;
 	} while (pos->left > 0 && buf->len - header < OSA_RECORD_BYTES);
 	BufFileTell(h->pairs, &pos->file, &pos->offset);
-	memcpy(buf->data + header, &npairs, sizeof(npairs));
+	memcpy(buf->buf + header, &npairs, sizeof(npairs));
 	out->v1 = 1;
 	return pos->left > 0;
 }

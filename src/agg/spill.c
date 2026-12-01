@@ -202,12 +202,13 @@ sift_spill_get(SiftSpillSet *s, uint32 part, uint64 *tag, uint8 **buf, uint32 *c
 		BufFileReadExact(s->file[part], tag, sizeof(*tag));
 	if (n > *cap)
 	{
-		uint32		ncap = Max(n, *cap * 2);
+		const uint64 ncap = Min(Max((uint64) n, (uint64) *cap * 2), (uint64) UINT32_MAX);
 
 		if (*buf != NULL)
 			pfree(*buf);
-		*buf = MemoryContextAlloc(s->cx, ncap);
-		*cap = ncap;
+		/* check-memory: allow single spill record buffer bounded by uint32 record length */
+		*buf = MemoryContextAllocHuge(s->cx, ncap);
+		*cap = (uint32) ncap;
 	}
 	if (n > 0)
 		BufFileReadExact(s->file[part], *buf, n);
