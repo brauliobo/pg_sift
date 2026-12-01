@@ -7,11 +7,6 @@ SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.agg_force = on;
-DO $$ BEGIN
-	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
-		PERFORM set_config('sift.test_create_format1', 'off', false);
-	END IF;
-END $$;
 
 CREATE TABLE win (g int, k int, d int, n numeric(10,2)) USING sift_table;
 INSERT INTO win SELECT g % 5, g, g % 20 + 1, (g % 100)::numeric FROM generate_series(1, 500) g;
@@ -56,7 +51,7 @@ SET plan_cache_mode = force_generic_plan;
 PREPARE win_lt(int) AS SELECT count(*) FROM (SELECT row_number() OVER (PARTITION BY g ORDER BY k) rn FROM win) s WHERE rn < $1;
 PREPARE win_le(int) AS SELECT count(*) FROM (SELECT row_number() OVER (PARTITION BY g ORDER BY k) rn FROM win) s WHERE rn <= $1;
 PREPARE tn(int, int) AS SELECT k FROM win ORDER BY k DESC LIMIT $1 OFFSET $2;
-PREPARE push(int) AS SELECT kind, count(*), sum(amount) FROM (SELECT amount, qty AS kind FROM jev WHERE qty < $1 AND entity IN (SELECT entity FROM jdim WHERE parent IN (3, 4))) s GROUP BY kind;
+PREPARE push(int) AS SELECT kind, count(*), sum(amount) FROM (SELECT amount, qty AS kind FROM jev WHERE qty < $1 AND entity IN (SELECT entity FROM jdim WHERE parent IN (3, 4))) s GROUP BY kind ORDER BY kind;
 PREPARE num(numeric) AS SELECT count(*), sum(k) FROM win WHERE n > $1;
 
 SELECT stmt, args, engine(format('EXECUTE %s(%s)', stmt, args)) AS engine, same(format('EXECUTE %s(%s)', stmt, args)) AS same
