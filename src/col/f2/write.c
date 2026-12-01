@@ -232,13 +232,8 @@ offer_granule(void *arg, uint32 g, const uint64 *tids, uint16 nrows)
 		sift_dv_cursor_init(&dc, dg);
 		sift_cd_remap_cursor_init(&moves, dead->rm, offer->gen, g);
 		for (int r = 0; r < nrows; r++)
-		{
-			bool		gone = false;
-
-			(void) sift_dv_cursor_find(&dc, r, &gone);
-			if (!gone)
+			if (sift_dv_cursor_find(&dc, r) == NULL)
 				offer_tid(offered_tid(&moves, r, tids[r]), offer->callback, offer->state, dead);
-		}
 	}
 	offer->live += live;
 	validation_progress(dead, live);

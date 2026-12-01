@@ -129,13 +129,12 @@ static void
 test_cursor_miss(const SiftDvGran *dv)
 {
 	SiftDvCursor cursor;
-	bool		dead = true;
 
 	sift_dv_cursor_init(&cursor, NULL);
-	SIFT_CHECK(sift_dv_cursor_find(&cursor, 0, &dead) == NULL && !dead);
+	SIFT_CHECK(sift_dv_cursor_find(&cursor, 0) == NULL);
 	sift_dv_cursor_init(&cursor, dv);
-	SIFT_CHECK(sift_dv_cursor_find(&cursor, dv->rows[0], &dead) == dv->xmax && dead);
-	SIFT_CHECK(sift_dv_cursor_find(&cursor, dv->rows[0] + 1, &dead) == NULL && !dead);
+	SIFT_CHECK(sift_dv_cursor_find(&cursor, dv->rows[0]) == dv->xmax);
+	SIFT_CHECK(sift_dv_cursor_find(&cursor, dv->rows[0] + 1) == NULL);
 }
 
 int

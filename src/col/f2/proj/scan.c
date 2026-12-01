@@ -365,9 +365,8 @@ sift_proj_cursor_next(SiftProjCursor *c, const SiftRowBuf **rows, int *r)
 		while (c->one != NULL && c->r < c->one->n)
 		{
 			int			at = c->r++;
-			bool		dead = false;
+			bool		dead = sift_dv_cursor_find(&c->dgc, (uint16) (c->r0 + at)) != NULL;
 
-			(void) sift_dv_cursor_find(&c->dgc, (uint16) (c->r0 + at), &dead);
 			if (dead == c->dead_only)
 			{
 				*rows = c->one;

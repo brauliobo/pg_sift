@@ -12,6 +12,7 @@
 
 #include "access/detoast.h"
 #include "access/htup_details.h"
+#include "access/transam.h"
 #include "access/xact.h"
 #include "access/xlog.h"
 #include "catalog/pg_type.h"
@@ -361,11 +362,12 @@ static bool
 map_key_now(const SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, MapKey *k)
 {
 	Snapshot	snap = ds->vis->snap;
+	const bool	latest = snap->snapshot_type == SNAPSHOT_ANY;
 
-	if (snap->snapshot_type != SNAPSHOT_ANY && (snap->snapshot_type != SNAPSHOT_MVCC || snap->snapXactCompletionCount == 0))
+	if (!latest && (snap->snapshot_type != SNAPSHOT_MVCC || snap->snapXactCompletionCount == 0))
 		return false;
 	*k = (MapKey) {.part_id = entry->part_id,.part_gen = pin->part_gen,.anchor = sift_manifest_read_col_delta(ds->rel, entry),.recovery = RecoveryInProgress(),
-		.snap_xcc = snap->snapXactCompletionCount,.snap_xmin = snap->xmin,.snap_xmax = snap->xmax,.curcid = snap->curcid,.subxid = GetCurrentSubTransactionId()};
+		.snap_xcc = latest ? TransamVariables->xactCompletionCount : snap->snapXactCompletionCount,.snap_xmin = snap->xmin,.snap_xmax = snap->xmax,.curcid = snap->curcid,.subxid = GetCurrentSubTransactionId()};
 	if (k->recovery)
 	{
 		const SiftColDeltaAnchor *a = &k->anchor;
@@ -425,9 +427,10 @@ scan_part_get(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF
 static void
 scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, uint32 granule_id)
 {
-	bool		held = sp->retained && (!sp->key.one_granule || sp->key.granule == granule_id);
-	bool		point = ds->point_lookup && ds->vis->snap->snapshot_type == SNAPSHOT_ANY && pin->part->hdr.ngranules > 1;
-	bool		whole = !point && (sp->valid || (held && !sp->key.one_granule));
+	const bool	latest = ds->point_lookup && ds->vis->snap->snapshot_type == SNAPSHOT_ANY;
+	const bool	point = latest && pin->part->hdr.ngranules > 1;
+	const bool	held = (sp->retained || (latest && sp->valid)) && (!sp->key.one_granule || sp->key.granule == granule_id);
+	const bool	whole = !point && (sp->valid || (latest && pin->part->hdr.ngranules == 1) || (held && !sp->key.one_granule));
 	MapKey		now = {.part_id = entry->part_id,.part_gen = pin->part_gen};
 	bool		keyed = map_key_now(ds, entry, pin, &now);
 	MemoryContext map_cx;
@@ -466,7 +469,7 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 }
 
 /* The map is of the part the granule is in; a second granule of the part is a scan's, and reads the whole of it once. The first granule a scan asks of a part reads only the pages of the chain that can name it.
- * A SERIALIZABLE scan looks at the chain again at each ask: a record written since its last look is a conflict out of the reader */
+ * A SERIALIZABLE scan looks again for conflicting writes. A point fetch with SnapshotAny revalidates its map because appends and commits can change the latest row. */
 const SiftColDeltaGranMap *
 sift_col_delta_scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, uint32 granule_id)
 {
@@ -475,7 +478,8 @@ sift_col_delta_scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entr
 	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 		return NULL;
 	sp = scan_part_get(ds, entry, pin);
-	if (!sp->valid || ds->vis->serializable || (sp->key.one_granule && sp->key.granule != granule_id))
+	if (!sp->valid || ds->vis->serializable || (ds->point_lookup && ds->vis->snap->snapshot_type == SNAPSHOT_ANY) ||
+		(sp->key.one_granule && sp->key.granule != granule_id))
 	{
 		Size		had = scan_part_bytes(sp);
 

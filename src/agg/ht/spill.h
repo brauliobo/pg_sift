@@ -1,6 +1,6 @@
 /*
  * agg/ht/spill.h - the groups of a table (agg/ht/ht.h) that outgrew its memory, on disk: its records (agg/ht/rec.h, the ones of the parallel
- * merge of agg/par/radix.h) in temporary files, a file for each of SIFT_SPILL_PARTS partitions of the top bits of the hash kept in every slot, so that a table
+ * merge of agg/par/radix.h) in temporary files, a file for each partition of the top bits of the hash kept in every slot, so that a table
  * that is spilled is scattered with no key hashed again. The same group always goes to the same partition, from whichever table it comes: a table that is
  * spilled and filled again with the groups of the rows that follow, and spilled again, writes the partial states of a group to one file.
  *
@@ -29,7 +29,7 @@
 typedef struct SiftGroupSpill SiftGroupSpill;
 
 /* An empty spill for the records of tables of shape (the shape lives as long as the spill) */
-extern SiftGroupSpill *sift_gspill_new(const SiftRadixShape *shape);
+extern SiftGroupSpill *sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget);
 /* Every group of the table (its states and its values) to the files; the table is not changed */
 extern void sift_gspill_put_ht(SiftGroupSpill *sp, const SiftSaltedHT *ht);
 extern void sift_gspill_flush(SiftGroupSpill *sp);
