@@ -6,6 +6,7 @@
 #define SIFT_BM25_DOC_H
 
 #include "access/genam.h"
+#include "nodes/execnodes.h"
 #include "utils/rel.h"
 
 #include "bm25/analyze/analyze.h"
@@ -15,6 +16,7 @@
  * SIFT_FIELD_SEP, a NULL column an empty section. NULL for a row that has no document: every key column is NULL, unless the index is
  * UNIQUE NULLS NOT DISTINCT, whose NULL key is a key.
  */
+extern text *sift_bm25_slot_doc(Relation heap, Relation index, IndexInfo *info, TupleTableSlot *slot, EState *estate);
 extern text *sift_bm25_assemble_doc(Relation index, const Datum *values, const bool *isnull, MemoryContext cx);
 
 /* The functions the docs of the index read their key columns with, looked up once in cx for the docs of a pass (sift_bm25_assemble_doc looks them up for each doc) */

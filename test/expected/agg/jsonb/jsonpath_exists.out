@@ -1,6 +1,6 @@
 -- doc @? '$.items[*] ? (..)' and jsonb_path_exists(doc, '$.items[*] ? (..)') on an index of format major 2 that keeps the members of the elements of doc.items: Sift Aggregate tests the elements as
 -- it tests those of the array doc -> 'items', and a row the leaves do not hold (a document that is no object, items that is no array, a member of another JSON type) is decided by the call itself, lax
--- mode, strict mode and errors included. A comparison with a float leaf (the leaf rounds), a filter on a scalar path and Format 1 keep the normal plan. Each statement runs with the scan and without
+-- mode, strict mode and errors included. Float comparisons recheck values that round to the boundary. A filter on a scalar path and Format 1 keep the normal plan. Each statement runs with the scan and without
 -- it: `scan` or `plain`, then whether the rows are the same; `why`: an arm the plan uses. NOT of the call is NULL for a NULL document only (the presence leaf of the column tells it from one
 -- without items), and a strict path that is not silent raises for a document without items, so it keeps the normal plan. NOT of a test of doc -> 'items' is NULL where
 -- that array is: a document without items too.
@@ -74,7 +74,7 @@ SELECT tbl, n, label, jp_check(replace(q, '$T', tbl)) AS outcome FROM (VALUES (1
  jp    |  7 | strict             | scan same why
  jp    |  8 | variables          | scan same why
  jp    |  9 | beside a filter    | scan same why
- jp    | 10 | float member       | plain same
+ jp    | 10 | float member       | scan same why
  jp    | 11 | scalar path        | plain same
  jp    | 12 | undeclared member  | plain same
  jp    | 13 | undeclared array   | plain same

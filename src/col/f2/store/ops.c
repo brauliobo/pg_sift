@@ -55,7 +55,7 @@ datum_leaf(const SiftF2Store *st, int att)
 {
 	const int	n = att < 1 || att > st->natts ? 0 : sift_f2_store_attr_leaves(st, att);
 
-	return st->host->host_kind != SIFT_F2_HOST_INDEX ? n == 1 : n > 0 && sift_col_def_datum_ok(&st->schema->cols[st->att_first[att]], n);
+	return st->host->host_kind != SIFT_F2_HOST_INDEX ? n > 0 : n > 0 && sift_col_def_datum_ok(&st->schema->cols[st->att_first[att]], n);
 }
 
 bool

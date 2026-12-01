@@ -85,7 +85,7 @@ qual_operand(const Node *clause)
 static void
 fill_preds(Relation rel, const SiftF2Store *store, SiftStoreQuals *q)
 {
-	ColKeys		ck = {.defs = store->schema->cols,.ndefs = store->schema->ncols,.first = store->att_first,.idesc = RelationGetDescr(rel)};
+	ColKeys		ck = {.defs = store->schema->cols,.ndefs = store->schema->ncols,.first = store->att_first,.idesc = RelationGetDescr(rel),.whole_jsonb = true};
 
 	/* check-memory: allow the scan keys of one statement, which the planner passed, and the lanes of their network tests */
 	q->preds = palloc(Max(q->nkeys * (1 + SIFT_COL_SHAPE_PREDS), 1) * sizeof(SiftColPred));

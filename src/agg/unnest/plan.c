@@ -98,9 +98,11 @@ table_datum(const SiftAggCol *c)
 
 /* a sift_table's rows reach the pairs as the vectors of its scan, which hold the native classes: no datum and no binning */
 static bool
-table_rows_ok(const SiftAggSpec *s)
+table_rows_ok(const AggPlan *p)
 {
-	if (s->nbins > 0)
+	const SiftAggSpec *s = &p->spec;
+
+	if (s->nbins > 0 && !p->ops->jsonb->exact_values)
 		return false;
 	for (int i = 0; i < s->nkeys; i++)
 		if (table_datum(&s->key[i]))
@@ -247,7 +249,7 @@ vquals_native(const AggPlan *p)
 static bool
 unnest_computes(const AggPlan *p)
 {
-	return (!p->is_table || table_rows_ok(&p->spec)) && computes_only_months(&p->spec) && p->spec.jsonqual == NIL && store_reads_cols(p) && vquals_native(p);
+	return (!p->is_table || table_rows_ok(p)) && computes_only_months(&p->spec) && p->spec.jsonqual == NIL && store_reads_cols(p) && vquals_native(p);
 }
 
 /* the statement compiled on the index to what the scan of an unnest computes */
@@ -439,7 +441,7 @@ sift_agg_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
 				read = Min(sift_agg_granule_rows(p->root, p->rel, &p->spec, 1.0) / Max(p->rel->tuples, 1.0), 1.0),
 				guess = clauselist_selectivity(p->root, quals_of(quals, true), 0, JOIN_INNER, NULL),
 				keys = Max(clauselist_selectivity(p->root, quals_of(p->key_quals, false), 0, JOIN_INNER, NULL), sel),
-				pairs = input_rel->rows / sel;
+				pairs = sift_agg_unnest_rows(p, input_rel) / sel;
 	int			heavy = 0;
 
 	for (int j = 0; p->spec.nkeys > 0 && j < p->spec.naggs; j++)

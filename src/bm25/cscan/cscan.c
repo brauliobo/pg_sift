@@ -32,6 +32,7 @@
 #include "bm25/cscan/int.h"
 #include "core/f1/store/store.h"
 #include "core/quarantine/quarantine.h"
+#include "table/dispatch.h"
 
 /* The rows a keyed scan keeps in its first round when it has no hint */
 #define KEYED_INITIAL_ROWS	1024
@@ -75,7 +76,7 @@ fill_scan_slot(SiftScanState *ss, float4 score)
 		{
 			case COL_VAR:
 				if (c->attno > 0)
-					slot->tts_values[i] = slot_getattr(ss->heapslot, c->attno, &slot->tts_isnull[i]);
+					slot->tts_values[i] = sift_tbl_slot_getattr(ss->heap, ss->heapslot, c->attno, &slot->tts_isnull[i]);
 				else if (c->attno == 0)
 					slot->tts_values[i] = ExecFetchSlotHeapTupleDatum(ss->heapslot);
 				else
@@ -99,13 +100,9 @@ static text *
 index_text(SiftScanState *ss)
 {
 	EState	   *estate = ss->css.ss.ps.state;
-	Datum		values[INDEX_MAX_KEYS];	/* the key and the INCLUDE columns */
-	bool		isnull[INDEX_MAX_KEYS];
 
 	ResetPerTupleExprContext(estate);
-	GetPerTupleExprContext(estate)->ecxt_scantuple = ss->heapslot;
-	FormIndexDatum(ss->iinfo, ss->heapslot, estate, values, isnull);
-	return sift_bm25_assemble_doc(ss->index, values, isnull, CurrentMemoryContext);
+	return sift_bm25_slot_doc(ss->heap, ss->index, ss->iinfo, ss->heapslot, estate);
 }
 
 /*

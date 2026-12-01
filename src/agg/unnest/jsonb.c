@@ -58,11 +58,11 @@ sift_agg_leaf_holds(Oid typid, int32 typmod, const SiftColDef *d)
 	}
 }
 
-/* the type of the column of the statement that holds the leaf as it is stored: text, an integer or a boolean (InvalidOid for any other leaf) */
+/* The scalar SQL type that holds the values of a leaf as stored. */
 static Oid
 leaf_type(const SiftColDef *d)
 {
-	Oid			typ[] = {TEXTOID, INT2OID, INT4OID, INT8OID, BOOLOID};
+	Oid			typ[] = {TEXTOID, INT2OID, INT4OID, INT8OID, BOOLOID, FLOAT8OID};
 
 	for (int i = 0; i < lengthof(typ); i++)
 		if (sift_agg_leaf_holds(typ[i], -1, d))
@@ -418,16 +418,19 @@ rte_column(const AggPlan *p, const SiftAggElemRte *rte, const char **key)
 	return i;
 }
 
+static int table_column(const AggPlan *p, const SiftAggElemRte *rte, const char **key);
+
 Oid
 sift_agg_unnest_member_type(const AggPlan *p, const SiftAggElemRte *rte, const char *name, bool *astext)
 {
 	const SiftAggLeaves *r = &p->leaves;
 	const char *key;
-	const int	i = p->is_table ? -1 : rte_column(p, rte, &key);
+	const int	att = p->is_table ? table_column(p, rte, &key) : rte_column(p, rte, &key) + 1;
 	int			group,
 				leaf;
 
-	if (i < 0 || !r->json[i + 1] || (group = sift_agg_unnest_group_of(r, i + 1, key)) < 0 || (leaf = name != NULL ? sift_agg_unnest_member_leaf(r, i + 1, group, name) : sift_agg_elems_leaf(r, i + 1, group)) < 0)
+	if (att <= 0 || !r->json[att] || (group = sift_agg_unnest_group_of(r, att, key)) < 0 ||
+		(leaf = name != NULL ? sift_agg_unnest_member_leaf(r, att, group, name) : sift_agg_elems_leaf(r, att, group)) < 0)
 		return InvalidOid;
 	*astext = (r->schema->cols[leaf].flags & SIFT_COLD_ASTEXT) != 0;
 	return leaf_type(&r->schema->cols[leaf]);
@@ -437,7 +440,7 @@ bool
 sift_agg_unnest_doc_leaf(const AggPlan *p, const SiftAggElemRte *rte, int *leaf)
 {
 	const char *key = NULL;
-	const int	att = rte->key != NULL ? rte_column(p, rte, &key) + 1 : 0;
+	const int	att = rte->key != NULL && !p->is_table ? rte_column(p, rte, &key) + 1 : 0;
 
 	*leaf = -1;
 	if (key != NULL)

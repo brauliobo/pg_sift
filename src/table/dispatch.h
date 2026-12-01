@@ -17,6 +17,7 @@ typedef struct SiftTableFormatOps
 	const char *name;
 	const TableAmRoutine *tam;
 	bool		stages_rows;
+	Datum		(*slot_getattr_single) (TupleTableSlot *slot, int attnum, bool *isnull);
 	/* the per-table options of sift.table_set_option, table_reset_option and table_option_names; check_set and known are NULL for a format whose options table/f1/options.c keeps */
 	bool		(*option_check_set) (Relation rel, const char *name, const char *value, const char **why);
 	bool		(*options_unapplied) (Relation rel);
@@ -87,6 +88,14 @@ extern const SiftTableFormatOps *sift_tbl_ops_for_new(void);
 
 extern const TableAmRoutine *sift_tbl_routine(void);
 extern bool sift_tbl_is_table(Relation rel);
+
+static inline Datum
+sift_tbl_slot_getattr(Relation rel, TupleTableSlot *slot, int attnum, bool *isnull)
+{
+	const SiftTableFormatOps *ops = sift_tbl_is_table(rel) ? sift_tbl_ops(rel) : NULL;
+
+	return ops != NULL && ops->slot_getattr_single != NULL ? ops->slot_getattr_single(slot, attnum, isnull) : slot_getattr(slot, attnum, isnull);
+}
 /* A relation of the planner is a sift_table of Format 2.0 (the lock of the statement is held): its aggregates are the engine of Format 2.0's, never that of Format 1 */
 extern bool sift_tbl_is_f2_oid(Oid relid);
 /* An error unless rel is a sift_table */

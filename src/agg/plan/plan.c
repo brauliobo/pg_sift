@@ -463,7 +463,9 @@ key_of(AggPlan *p, Expr *source, SiftAggCol *k)
 	Expr	   *e = sift_agg_plan_json_vars(p, value, true);
 	const Oid	typid = getBaseType(exprType((Node *) e));
 
-	if (sift_agg_read_of(p, e, false, k) || compile_bin(p, e, k) || sift_agg_derived_col(p, e, true, k) || sift_agg_pg_derived_col(p, e, true, k) ||
+	const SiftAggRel rel = sift_agg_plan_rel(p);
+
+	if ((p->xseed == NULL && sift_agg_json_group(&rel, e, k)) || sift_agg_read_of(p, e, false, k) || compile_bin(p, e, k) || sift_agg_derived_col(p, e, true, k) || sift_agg_pg_derived_col(p, e, true, k) ||
 		(typid == NUMERICOID && sift_agg_plan_column(p, e, true, k)))
 	{
 		k->collid = exprCollation((Node *) (value != source ? source : e));

@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include "table/f2/slot.h"
+
 #include "access/tableam.h"
 
 #include "core/compat.h"
@@ -103,6 +105,7 @@ const SiftTableFormatOps sift_tbl_v2_ops = {
 	.ddl_rename_column = sift_tbl_f2_ddl_rename_column,
 	.paths_changed = sift_tbl_f2_paths_changed,
 	.filter_page = sift_tbl_f2_fetch_filter_page,
+	.slot_getattr_single = sift_f2_slot_getattr_single,
 	.fetch_order = sift_tbl_f2_fetch_order,
 	.nvblocks = sift_tbl_f2_nvblocks,
 	.check = sift_f2_check_relation,

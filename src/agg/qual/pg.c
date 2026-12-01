@@ -54,8 +54,15 @@ add_column(SiftAggInput *in, const Var *v)
 
 	if (sift_agg_vatt_is_json(v->varattno))
 		return add_json_column(in, v);
-	if (pos < 0 || v->vartype == JSONBOID)
+	if (pos < 0)
 		return -1;
+	if (v->vartype == JSONBOID)
+	{
+		const SiftStoreOps *ops = in->is_table ? sift_store_ops_for_oid(in->indexoid, true) : NULL;
+
+		if (ops == NULL || ops->jsonb == NULL || !ops->jsonb->exact_values)
+			return -1;
+	}
 	col.attno = pos + 1;
 	for (int k = 0; k < in->ncols; k++)
 		if (in->col[k].attno == col.attno)

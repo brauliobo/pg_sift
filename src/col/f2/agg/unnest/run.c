@@ -437,6 +437,7 @@ decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 	}
 	for (uint32 w = 0; w < words; w++)
 		u->held[w] = u->bs.mask[w] & ~b->elem->poison[w];
+	sift_f2_unnest_path_recheck(u, b);
 	sift_agg_row_tests_eval(u->tests, in, b->col, u->outer_slot, u->held, u->yes, u->known);
 	for (int k = 0; k < u->ntests; k++)
 	{
@@ -762,6 +763,7 @@ setup_clauses(UnRun *u, const UnLeaves *r)
 	if (u->ntests == 0)
 		return;
 	u->tests = sift_agg_row_tests_open(CurrentMemoryContext, u->x);
+	u->path_bounds = sift_f2_unnest_path_bounds(u->x);
 	foreach_ptr(List, tq, u->x->test_quals)
 	{
 		for (int c = 0; c < u->x->test[k].ncmps; c++)

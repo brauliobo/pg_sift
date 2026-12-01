@@ -15,6 +15,7 @@
 #include "utils/fmgrprotos.h"
 #include "utils/lsyscache.h"
 #include "utils/numeric.h"
+#include "utils/typcache.h"
 
 #include "agg/kern/kern.h"
 #include "agg/ext.h"
@@ -293,7 +294,7 @@ numeric_int(Numeric num, int64 *out)
  * numbers and booleans too, whose comparison with a string is unknown: only a string that none of them prints as is equal to the value of the leaf exactly when the member is that string.
  */
 static bool
-lit_fits(Oid type, bool astext, const Lit *lit, int op, bool neg, int64 *iv)
+lit_fits(const PathCtx *c, Oid type, bool astext, const Lit *lit, int op, bool neg, int64 *iv)
 {
 	const bool	eq_only = op == SCMP_EQ || op == SCMP_NE;
 
@@ -306,6 +307,8 @@ lit_fits(Oid type, bool astext, const Lit *lit, int op, bool neg, int64 *iv)
 		case 'b':
 			return type == BOOLOID && eq_only;
 		case 'n':
+			if (type == FLOAT8OID && c->p->ops->jsonb->exact_values)
+				return numeric_int(lit->num, iv) && *iv >= -(INT64CONST(1) << 53) && *iv <= (INT64CONST(1) << 53);
 			return (type == INT2OID || type == INT4OID || type == INT8OID) && numeric_int(lit->num, iv) &&
 				(type == INT8OID || (*iv >= (type == INT4OID ? PG_INT32_MIN : PG_INT16_MIN) && *iv <= (type == INT4OID ? PG_INT32_MAX : PG_INT16_MAX)));
 		default:
@@ -326,6 +329,8 @@ lit_datum(Oid type, const Lit *lit, int64 iv)
 			return Int16GetDatum((int16) iv);
 		case INT4OID:
 			return Int32GetDatum((int32) iv);
+		case FLOAT8OID:
+			return Float8GetDatum((double) iv);
 		default:
 			return Int64GetDatum(iv);
 	}
@@ -341,7 +346,7 @@ Expr *
 sift_agg_unnest_cmp_pred(int col, Oid type, int op, Datum value)
 {
 	static const int strategy[] = {BTEqualStrategyNumber, 0, BTLessStrategyNumber, BTLessEqualStrategyNumber, BTGreaterStrategyNumber, BTGreaterEqualStrategyNumber};
-	const Oid	family = cmp_family(type);
+	const Oid	family = type == FLOAT8OID ? lookup_type_cache(type, TYPECACHE_BTREE_OPFAMILY)->btree_opf : cmp_family(type);
 	const Oid	coll = type == TEXTOID ? DEFAULT_COLLATION_OID : InvalidOid;
 	const Oid	eq = get_opfamily_member(family, type, type, BTEqualStrategyNumber);
 	const Oid	opno = op == SCMP_NE ? get_negator(eq) : get_opfamily_member(family, type, type, strategy[op]);
@@ -391,7 +396,7 @@ atom_clause(PathCtx *c, const char *key, int op, const Lit *lit, bool neg)
 				kcol;
 	Datum		value;
 
-	if (!OidIsValid(type) || !lit_fits(type, astext, lit, op, neg, &iv) || (vcol = sift_agg_unnest_rte_col(c->rte, key, type, false)) < 0 || (kcol = sift_agg_unnest_rte_col(c->rte, key, INT8OID, true)) < 0)
+	if (!OidIsValid(type) || !lit_fits(c, type, astext, lit, op, neg, &iv) || (vcol = sift_agg_unnest_rte_col(c->rte, key, type, false)) < 0 || (kcol = sift_agg_unnest_rte_col(c->rte, key, INT8OID, true)) < 0)
 	{
 		c->ok = false;
 		return NIL;

@@ -30,6 +30,7 @@
 /* the cost the scan of the table has for each row of it, in operators, for a test of a document: the leaves of the elements are read for every granule of the index (the pull prunes none by the
  * quals of the table); a test of an array column compares the elements of the row with the values of its constant (sift_agg_array_test_ops) */
 #define EXISTS_ROW_OPERATORS	50
+#define VECTOR_TEST_ROW_OPERATORS	8
 
 /* a test of the statement: the sub-plan of an EXISTS or the jsonpath call, as the statement has it, and the WHERE clause it is the whole of (NULL: a conjunct of a FILTER) */
 typedef struct TestCand
@@ -548,8 +549,24 @@ build_path(AggPlan *p, SiftAggTestStreams *st, TestBuilt *b)
 	}
 	b->test.nullable = true;
 	b->heap = copyObject(unconstify(Expr *, (const Expr *) e));
-	p->heap_rows |= p->is_table;
-	return p->is_table || (sift_agg_unnest_path_quals(p, rte, e, &b->parts) && (!sift_agg_unnest_path_keyed(e) || sift_agg_unnest_doc_leaf(p, rte, &b->test.doc_leaf) || b->test.need == 1));
+	if (!p->is_table)
+		return sift_agg_unnest_path_quals(p, rte, e, &b->parts) &&
+			(!sift_agg_unnest_path_keyed(e) || sift_agg_unnest_doc_leaf(p, rte, &b->test.doc_leaf) || b->test.need == 1);
+	if (p->ops->jsonb->exact_values && b->test.need == 1 && sift_agg_unnest_path_keyed(e))
+	{
+		SiftAggElemRte typed = *rte;
+
+		typed.names = list_copy(rte->names);
+		typed.types = list_copy(rte->types);
+		typed.kinds = list_copy(rte->kinds);
+		if (sift_agg_unnest_path_quals(p, &typed, e, &b->parts))
+		{
+			*rte = typed;
+			return true;
+		}
+	}
+	p->heap_rows = true;
+	return true;
 }
 
 /* the leaves of the index hold the elements of the array of the array test e: one they do not hold (an array kept as its image alone too) stays a qual of the table, which the scan decides on its image or refuses */
@@ -862,7 +879,13 @@ sift_agg_unnest_exists_cost(const AggPlan *p)
 	double		ops = 0;
 
 	foreach_ptr(TestBuilt, b, p->tests)
-		ops = Max(ops, b->cand->sp == NULL && sift_agg_array_test_call(b->cand->node) ? sift_agg_array_test_ops(p->root, b->cand->node) : EXISTS_ROW_OPERATORS);
+	{
+		const bool array_test = b->cand->sp == NULL && sift_agg_array_test_call(b->cand->node);
+		const double test_ops = array_test ? sift_agg_array_test_ops(p->root, b->cand->node) :
+			b->parts != NIL && !p->heap_rows ? VECTOR_TEST_ROW_OPERATORS : EXISTS_ROW_OPERATORS;
+
+		ops = Max(ops, test_ops);
+	}
 	return p->rel->tuples * cpu_operator_cost * ops;
 }
 
