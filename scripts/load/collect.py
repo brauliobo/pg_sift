@@ -1,6 +1,6 @@
 """The observations of the load gate (scripts/load/run.py): a sampler of the sessions under load, the memory of a backend, the hygiene of the cluster after a case.
 
-The sampler reads pg_stat_activity every 50 ms for the sessions named load_w*: how many of them were active, waited for a heavyweight lock or for an LWLock (by name), the peak
+The sampler reads pg_stat_activity every 10 ms for the sessions named load_w*: how many of them were active, waited for a heavyweight lock or for an LWLock (by name), the peak
 of the coarse (relation) row locks in sift.locks, the pacer of the maintenance (sift.activity) and an optional peak of a case. Nothing is timed: a share of samples and a peak are
 the same on a fast host and a slow one. The hygiene after a case is what no load may leave: problems of sift.check, quarantined or failing relations, temporary files, the crashes
 and leaks of the server log. The ledger helpers check that the rows a worker committed are the rows a table holds, and the oracle that an index path answers what the heap does.
@@ -18,7 +18,7 @@ import time
 
 sys.dont_write_bytecode = True
 
-SAMPLE_S = 0.05
+SAMPLE_S = 0.01
 N = 8192
 META = 'XX002'
 AGG = 'SELECT grp, count(*), sum(v) FROM {t} GROUP BY grp ORDER BY grp'
