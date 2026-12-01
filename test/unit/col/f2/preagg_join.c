@@ -52,7 +52,7 @@ sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDi
 }
 
 void *
-sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, uint32 flags, uint32 *const *first, const struct StringInfoData *cells, const struct StringInfoData *dist, uint64 *len)
+sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, uint32 flags, uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 *len)
 {
 	pgshim_unreached("sift_preagg_v2_assemble");
 }

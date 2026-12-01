@@ -52,10 +52,11 @@ build(int nrows, const char *const *s, const uint32 *slen)
 	SiftColIn	col = {.kind = SIFT_CELL_STR,.s = s,.slen = slen,.hint = SIFT_CHINT_AUTO};
 	SiftRows	rows = {.nrows = nrows,.ncols = 1,.cols = &col};
 	int			gstart[2] = {0, nrows};
-	StringInfoData out;
+	SiftPartBuf out = {0};
+	bool		ok = sift_skip_build(&rows, gstart, 1, NULL, NULL, &aux, &out);
 
-	initStringInfo(&out);
-	return sift_skip_build(&rows, gstart, 1, NULL, NULL, &aux, &out);
+	sift_part_buf_free(&out);
+	return ok;
 }
 
 /* A part of 16 rows: the average length of its strings is taken from those 16, in arrays of their size (AddressSanitizer reports a read past them) */
