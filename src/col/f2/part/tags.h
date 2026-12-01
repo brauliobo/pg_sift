@@ -32,6 +32,8 @@ typedef enum SiftSectionTag
 	SEC_KEY_MARKS = 0x020D,		/* the first and the last key of each granule, as the order preserving image of the key (col/f2/key/marks.h, "KMRK"); optional */
 	SEC_COL_STATS = 0x020E,		/* the bytes, the distinct estimate and the dominant encoding of each column, which seed the order of the filters ("CSTA"); optional */
 
+	SEC_RANGE_ZONES = 0x020F,	/* optional bound zones for sift_table range columns */
+
 	SEC_LEAF_STATS = 0x0300,
 	SEC_INLINE_META = 0x0301,
 	SEC_CONN_META = 0x0303,

@@ -83,7 +83,7 @@ table_scan_price(PlannerInfo *root, RelOptInfo *rel, Oid relid, const Bitmapset 
 	Cost		startup;
 
 	in.ncols_read = bms_num_members(cols);
-	*open = SIFT_OPEN_OPS * cpu_operator_cost;
+	*open = in.open = SIFT_OPEN_OPS * cpu_operator_cost;
 	sift_agg_scan_cost(&in, &startup, total);
 }
 
@@ -119,9 +119,10 @@ sift_agg_table_lead(Oid relid)
 void
 sift_agg_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total)
 {
-	const SiftAggCostIn in = {.tuples = rel->tuples,.pages = rel->pages,.rows = rel->rows,.f_prune = sift_agg_table_prune(root, rel->relid, rel->baserestrictinfo, sift_agg_table_lead(relid)),.groups = groups,
+	SiftAggCostIn in = {.tuples = rel->tuples,.pages = rel->pages,.rows = rel->rows,.f_prune = sift_agg_table_prune(root, rel->relid, rel->baserestrictinfo, sift_agg_table_lead(relid)),.groups = groups,
 	.row_frac = sift_agg_rel_row_frac(relid),.ncols_read = sift_agg_spec_ncols_read(spec)};
 
+	in.open = sift_agg_open_cost(root, rel, spec, relid, true);
 	sift_agg_scan_cost(&in, startup, total);
 }
 

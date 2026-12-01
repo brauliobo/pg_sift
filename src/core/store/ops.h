@@ -400,6 +400,8 @@ typedef struct SiftStoreOps
 	bool		(*leaf_holds) (Oid relid, bool is_table, int att, int cls);
 
 	const struct SiftCardStatsView *(*card_view) (Oid relid, bool is_table);
+	bool		(*cached_open) (Oid relid);
+	double		(*range_prune) (Oid indexoid, const List *quals);
 	int			(*card_leaf) (Oid indexoid, int col);
 
 	/* --- 11 independent optional capability sub-vtables (NULL = unsupported) --- */

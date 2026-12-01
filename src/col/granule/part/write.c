@@ -8,6 +8,7 @@
 
 #include "col/fsst.h"
 #include "col/granule/part/int.h"
+#include "col/granule/part/range_zone.h"
 #include "col/f2/aux_budget.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/point_dir.h"
@@ -396,7 +397,9 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	bool		want_preagg = rows->preagg && level > 0;
 	SiftPreaggPlan pa_plan;
 	SiftPreaggBuild *pa = NULL;
-	SiftSecInput secs[20];
+	SiftSecInput secs[21];
+	const Oid  *range_types = sift_range_zone_types(rel, rows);
+	StringInfoData range_zones = {0};
 	StringInfoData tstride,
 				excs;
 	uint32	   *tstride_off;
@@ -446,6 +449,8 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	initStringInfo(&schema);
 	initStringInfo(&tstride);
 	initStringInfo(&excs);
+	if (range_types != NULL)
+		initStringInfo(&range_zones);
 	initStringInfo(&dictsec);
 	initStringInfo(&skipsec);
 	if (SIFT_TIER_IS_COLD(tier))
@@ -528,6 +533,8 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 				z->flags |= SIFT_ZONE_KEY_ALL_PRESENT;
 			sift_f2_col_stats_granule(stats, c, &gcols[c], nv, z->nnull, ref, dicts != NULL ? dicts[c] : NULL);
 		}
+		if (range_types != NULL)
+			sift_range_zone_build(&range_zones, g, cnt, gcols, nc, range_types);
 		tstride_off[g] = tstride.len / sizeof(SiftTimeStride);
 		if (rows->time_col > 0)
 			put_strides(&tstride, &gcols[rows->time_col - 1], cnt);
@@ -636,6 +643,8 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		sift_part_add_section(secs, &nsec, SEC_PREAGG, 0, pa_sec, pa_len, false);
 	}
 	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones, nc * ng * sizeof(SiftZone), false);
+	if (range_zones.len > 0)
+		sift_part_add_section(secs, &nsec, SEC_RANGE_ZONES, 0, range_zones.data, range_zones.len, false);
 	if (rows->time_col > 0)
 	{
 		StringInfoData ts;

@@ -48,6 +48,9 @@ typedef struct SiftF2PartPin
 	SiftVariantExcSummary *exc;
 	int			nexc;
 	bool		exc_read;
+	const struct SiftRangeZone *range_zones;
+	int			nrange_zones;
+	bool		range_zones_read;
 	SiftZone  **zones;			/* per leaf of the part, the zones of its granules; NULL: not read */
 	struct SiftPointDir *point;	/* SEC_POINT: the header of the point directory, NULL when the part has none */
 	bool		point_read;

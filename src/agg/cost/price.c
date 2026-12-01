@@ -21,6 +21,7 @@
 
 #include "agg/acc_type.h"
 #include "agg/cost/model.h"
+#include "agg/cost/cost.h"
 #include "agg/ht/ht.h"
 #include "agg/safety.h"
 #include "agg/engine.h"
@@ -521,7 +522,7 @@ scan_heap_att(const IndexOptInfo *ix, int col, bool index_cols)
  * distinct values those of the statistics of PostgreSQL
  */
 static double
-arrays_intern_ops(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const Bitmapset *cols, bool index_cols)
+image_ops(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const Bitmapset *cols, bool index_cols)
 {
 	const Oid	relid = planner_rt_fetch(rel->relid, root)->relid;
 	double		ops = 0;
@@ -532,7 +533,9 @@ arrays_intern_ops(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *
 		const AttrNumber att = scan_heap_att(ix, a + FirstLowInvalidHeapAttributeNumber, index_cols);
 		const Oid	type = att > 0 ? get_atttype(relid, att) : InvalidOid;
 
-		if (type_is_array(type))
+		if (type_is_range(type))
+			ops += SIFT_RANGE_IMAGE_ROW_OPS;
+		else if (type_is_array(type))
 			ops += granule_new_share(heap_ndistinct(root, rel, relid, att, type)) * get_attavgwidth(relid, att) / 64.0 * SIFT_ARRAY_INTERN_OPS;
 	}
 	return ops;
@@ -620,9 +623,9 @@ spec_keys(const SiftAggSpec *spec)
 
 /* The source opens its first part as part of a streaming scan. Scan keys and lookups prepare the parts before scanning rows. */
 static double
-open_cost(double parts)
+open_cost(Cost base, double parts)
 {
-	return (SIFT_OPEN_OPS + SIFT_OPEN_PART_OPS * parts) * cpu_operator_cost;
+	return base + SIFT_OPEN_PART_OPS * parts * cpu_operator_cost;
 }
 
 typedef struct ScanBytes
@@ -866,9 +869,16 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 			   *measure,
 			   *keys = spec_keys(spec);
 	const Cost	derive_row = pg_derive_cost(root, spec, &read);
+	Cost		base;
 	const double *keep;
-	double		answered;
+	double		answered,
+				range_share;
+
 	scan_bytes(root, rel, ix, sift_agg_lead_heap_att(ix), &b);
+	base = sift_agg_open_cost(root, rel, spec, ix->indexoid, false);
+	range_share = spec->nparts == 0 ? sift_agg_range_prune(ix->indexoid, spec->vqual) : 1.0;
+
+	b.f_prune = Min(b.f_prune, range_share);
 	keep = sift_agg_card_undecided(root, rel, ix, b.view);
 	b.surv = Min(Max(clauselist_selectivity(root, rel->baserestrictinfo, rel->relid, JOIN_INNER, NULL) * b.table_rows, 1.0), b.table_rows);
 	if (spec->key_runs > 0)
@@ -891,10 +901,10 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 	price.in = scan_inputs(&b);
 	price.in.n_groups = Max(groups, 1.0);
 	price.in.qual_row = pg_qual_cost(root, ix, spec->vqual) + in_lists_cost(b.view, ix, true, spec->indexqual) +
-		arrays_intern_ops(root, rel, ix, bms_union(filter, measure), true) * cpu_operator_cost;
+		image_ops(root, rel, ix, bms_union(filter, measure), true) * cpu_operator_cost;
 	price.selectivity = Min(b.surv / (price.in.g_eff * sift_f2_granule_rows()), 1.0);
 	price.in.qual_row += derive_row * price.selectivity + pg_qual_rows_cost(root, rel, ix, spec->vqual, price.selectivity);
-	price.open = open_cost(b.f_prune * (stats_parts(b.view) - (rel->baserestrictinfo == NIL && spec->indexqual == NIL && spec->jsonqual == NIL && spec->ext == NULL)));
+	price.open = open_cost(base, b.f_prune * (stats_parts(b.view) - (rel->baserestrictinfo == NIL && spec->indexqual == NIL && spec->jsonqual == NIL && spec->ext == NULL)));
 	price.granule_rows = b.table_rows / b.granules;
 	return price;
 }
@@ -930,8 +940,8 @@ sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	b.measure_io_row = cols_bytes(b.view, measure, ix, false, NULL, NULL, true, b.io_col_row);
 	price_addresses(&b, ix);
 	in = scan_inputs(&b);
-	in.qual_row = in_lists_cost(b.view, ix, false, rel->baserestrictinfo) + arrays_intern_ops(root, rel, ix, bms_union(filter, measure), false) * cpu_operator_cost;
-	*open = open_cost(stats_parts(b.view) - 1.0);
+	in.qual_row = in_lists_cost(b.view, ix, false, rel->baserestrictinfo) + image_ops(root, rel, ix, bms_union(filter, measure), false) * cpu_operator_cost;
+	*open = open_cost(SIFT_OPEN_OPS * cpu_operator_cost, stats_parts(b.view) - 1.0);
 	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * sift_f2_granule_rows()), 1.0), false, false, *open, 0, &startup, total);
 }
 

@@ -220,11 +220,23 @@ sift_f2_ops_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *qua
 	return f2_open(estate, in, quals, sorted);
 }
 
+static bool
+f2_cached_open(Oid relid)
+{
+	Relation	rel = relation_open(relid, AccessShareLock);
+	SiftShmIndexMeta meta;
+	const bool	cached = sift_shm_manifest_peek(&rel->rd_locator, &meta) && (meta.state_flags & SIFT_SHM_SLOT_HAS_SNAP);
+	relation_close(rel, AccessShareLock);
+	return cached;
+}
+
 const SiftStoreOps sift_f2_store_ops = {
 	.name = "f2",
 	.owns_rel = f2_owns_rel,
 	.schema = f2_schema,
 	.stats = f2_stats,
+	.cached_open = f2_cached_open,
+	.range_prune = sift_f2_agg_range_prune,
 	.card_view = sift_f2_agg_card_view,
 	.card_leaf = f2_card_leaf,
 	.open = f2_open,

@@ -256,7 +256,7 @@ c2_eav_pivot_two	Sift Aggregate	single:t
 c2_cross_kinds_regions	Sift Aggregate	single:t
 c2_cross_kinds_regions_sums	Sift Aggregate	single:t
 c3_range_overlap_count	-	single:f:cost
-c3_range_bounds_plain	-	single:f:cost
+c3_range_bounds_plain	Sift Aggregate	single:t
 c3_range_group_by_range	-	single:f:cost
 c3_range_contains_by_tenant	-	single:f:cost
 c3_range_seen_overlap	-	single:f:cost
@@ -297,9 +297,9 @@ c3_wide_minmax	Sift Aggregate	single:t
 c3_wide_count_cols	Sift Aggregate	single:t
 c3_wide_filter_each	Sift Aggregate	single:t
 c3_wide_expr_sums	-	single:f:cost
-c3_span_length_max	-	single:f:cost
-c3_span_length_expr	-	single:f:cost
-c3_span_length_avg_max	-	single:f:cost
+c3_span_length_max	Sift Aggregate	single:t
+c3_span_length_expr	Sift Aggregate	single:t
+c3_span_length_avg_max	Sift Aggregate	single:t
 c3_wide_three_keys	Sift Aggregate	single:t
 c3_wide_ungrouped_many	Sift Aggregate	single:t
 c3_wide_stddev	Sift Aggregate	single:t

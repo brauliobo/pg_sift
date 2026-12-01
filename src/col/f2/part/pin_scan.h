@@ -17,6 +17,7 @@ extern const SiftVariantExcSummary *sift_f2_pin_exc(Relation rel, SiftF2PartPin 
 extern bool sift_f2_exc_has(const SiftVariantExcSummary *ex, int nex, uint32 g, int col);
 
 /* The zones of every granule of a leaf (SEC_ZONES), NULL when the part has none */
+extern const struct SiftRangeZone *sift_f2_pin_range_zone(Relation rel, SiftF2PartPin *pin, uint32 g, int col, Oid type);
 extern const SiftZone *sift_f2_pin_zones(Relation rel, SiftF2PartPin *pin, int leaf);
 
 /* The point directory of the part (SEC_POINT), NULL when it has none */

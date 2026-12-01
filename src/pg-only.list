@@ -570,6 +570,8 @@ col/granule/part/codecs.c
 col/granule/part/int.h
 col/granule/part/join.c
 col/granule/part/read.c
+col/granule/part/range_zone.c
+col/granule/part/range_zone.h
 col/granule/part/write.c
 col/granule/point_decode.c
 col/granule/point_test.c
@@ -1027,6 +1029,7 @@ table/f1/reader.c
 table/f1/reader.h
 table/f1/reader_meta.c
 table/f1/reader_read.c
+col/f2/agg/range_qual.c
 col/f2/agg/scan.h
 col/f2/agg/scan_arms.c
 col/f2/agg/scan_fill.c
