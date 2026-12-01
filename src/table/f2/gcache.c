@@ -155,12 +155,41 @@ sift_f2_gcache_has(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	return e != NULL && e->gb->pin == pin;
 }
 
+/* The bytes a cached granule holds: its compressed record buffer, row versions, TIDs and decoded column arrays */
+static Size
+granule_bytes(const SiftF2GranuleBuf *gb)
+{
+	Size		n = sizeof(SiftF2GranuleBuf) + gb->gdesc.data_len +
+		(gb->tids != NULL ? (Size) gb->nrows * sizeof(uint64) : 0) +
+		(gb->vers != NULL ? (Size) gb->nrows * sizeof(SiftRowVer) : 0);
+
+	for (uint16 c = 0; c < gb->ncols; c++)
+		if (gb->col_decoded[c])
+			n += (Size) gb->nrows * (sizeof(bool) + (gb->col_i[c] != NULL ? sizeof(int64) :
+													 gb->col_f[c] != NULL ? sizeof(double) : sizeof(SiftStrCell)) +
+									(gb->col_tag[c] != NULL ? 1 : 0));
+	return n;
+}
+
+static Size
+gcache_bytes(void)
+{
+	Size		n = 0;
+	dlist_iter	it;
+
+	dlist_foreach(it, &gcache_lru)
+		n += granule_bytes(dlist_container(GEntry, lru, it.cur)->gb);
+	return n;
+}
+
 SiftF2GranuleBuf *
 sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g)
 {
 	GKey		key;
 	GEntry	   *e;
 	SiftF2GranuleBuf *gb;
+	Size		limit = (Size) sift_backend_cache_kb * 1024 / 2;
+	Size		bytes;
 
 	if (gcache == NULL)
 		gcache_init();
@@ -176,9 +205,19 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	if (e != NULL)
 		drop_entry(e);
 	gb = sift_f2_gbuf_load_lazy(rel, store, pin, g, CurrentMemoryContext);
-	while (sift_backend_cache_kb != 0 && hash_get_num_entries(gcache) >= SIFT_F2_GCACHE_MAX_GRANULES && gcache_evict_one())
-		;
-	if (sift_backend_cache_kb == 0 || pin->uncached || hash_get_num_entries(gcache) >= SIFT_F2_GCACHE_MAX_GRANULES)
+	bytes = gcache_bytes();
+	while (sift_backend_cache_kb != 0 && (hash_get_num_entries(gcache) >= SIFT_F2_GCACHE_MAX_GRANULES || bytes > limit))
+	{
+		GEntry	   *v = victim();
+		Size		vb;
+
+		if (v == NULL)
+			break;
+		vb = granule_bytes(v->gb);
+		drop_entry(v);
+		bytes -= Min(bytes, vb);
+	}
+	if (sift_backend_cache_kb == 0 || pin->uncached || hash_get_num_entries(gcache) >= SIFT_F2_GCACHE_MAX_GRANULES || bytes > limit)
 	{
 		MemoryContextSetParent(gb->cx, TopTransactionContext);
 		return gb;
