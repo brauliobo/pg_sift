@@ -13,7 +13,7 @@
 #include "agg/group/cmp.h"
 #include "core/par/radix.h"
 
-/* The layout of the slots of the tables of the spec in proto; false when a slot would pass 8 words */
+/* The layout of the slots of the tables of the spec in proto; false when a slot would pass CMP_MAX_WORDS */
 extern bool pgk_layout(SiftCompact *proto, const SiftParGroupSpec *sp, uint64 rows_bound);
 
 /* The group of a slot of the table, with the bytes of its texts in the table */

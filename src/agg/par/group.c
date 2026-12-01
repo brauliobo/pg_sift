@@ -477,8 +477,28 @@ fold_words_n(const Fold *f, const uint8 *b, uint32 len, const uint32 nk, const u
 			uint64	   *s = find_words(c, h[i], w, nk);
 
 			s[cw] += (partial ? w[nk] : 1) << cshift;
-			for (uint32 q = 0; q < nsum; q++)
-				s[sum0 + q] += w[nk + partial + q];
+			if (f->sp->wide_sums == 0)
+			{
+				for (uint32 q = 0; q < nsum; q++)
+					s[sum0 + q] += w[nk + partial + q];
+			}
+			else
+			{
+				for (uint32 q = 0; q < nsum;)
+					if ((f->sp->wide_sums >> q) & 1)
+					{
+						const uint64 lo = s[sum0 + q] + w[nk + partial + q];
+
+						s[sum0 + q + 1] += w[nk + partial + q + 1] + (lo < s[sum0 + q]);
+						s[sum0 + q] = lo;
+						q += 2;
+					}
+					else
+					{
+						s[sum0 + q] += w[nk + partial + q];
+						q++;
+					}
+			}
 		}
 	}
 	return true;
@@ -700,7 +720,7 @@ sift_par_group_create(SiftParArenas *ar, const SiftParGroupSpec *spec, bool high
 	SiftParGroup *g;
 
 	if (!sift_par_group_spec_holds(spec))
-		return sift_err_fill(err, SIFT_ERR_INVALID_PARAM, spec->nk, spec->nsum, "parallel aggregation: the keys, the sums, K or a slot of more than 8 words"), NULL;
+		return sift_err_fill(err, SIFT_ERR_INVALID_PARAM, spec->nk, spec->nsum, "parallel aggregation: the keys, the sums, K or a slot of more than 32 words"), NULL;
 	g = sift_arena_alloc0(boot, sizeof(SiftParGroup), SIFT_ARENA_ALIGN);
 	if (g != NULL)
 		g->w = sift_arena_alloc0(boot, sizeof(GroupWorker) * ar->n, SIFT_ARENA_ALIGN);
@@ -711,7 +731,7 @@ sift_par_group_create(SiftParArenas *ar, const SiftParGroupSpec *spec, bool high
 	g->ar = ar;
 	g->nw = ar->n;
 	if (!pgk_layout(&g->proto, spec, rows_bound))
-		return sift_err_fill(err, SIFT_ERR_UNSUPPORTED, spec->nk, spec->nsum, "parallel aggregation: a slot of more than 8 words"), NULL;
+		return sift_err_fill(err, SIFT_ERR_UNSUPPORTED, spec->nk, spec->nsum, "parallel aggregation: a slot of more than 32 words"), NULL;
 	atomic_init(&g->radix, high_card);
 	for (int p = 0; p < SIFT_RADIX_PARTS; p++)
 		atomic_init(&g->done[p], false);

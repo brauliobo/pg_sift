@@ -466,7 +466,7 @@ limit_partition(PartSort *ps)
 	if (keep > 0 && ps->n > keep && ((ps->n >= 4096 && ps->n / 2 >= keep) || pressure))
 	{
 		compact(ps);
-		if (!pressure || ps->bytes <= ps->spec.max_bytes / 2)
+		if (!pressure || (ps->bytes <= ps->spec.max_bytes / 2 && !arrays_full(ps) && ps->n <= ps->cap / 2))
 			return;
 	}
 	if (pressure)

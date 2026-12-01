@@ -176,7 +176,7 @@ arenas_fit(const SiftAggPinRun *r, int nthreads, size_t *state, size_t *sink)
 	if (per_thread < fixed + STATE_MIN + SINK_MIN_BYTES)
 		return false;
 	share = per_thread - fixed;
-	*state = Max((uint64) STATE_MIN, Min(4 * rec * rows / nthreads, share * 5 / 6));
+	*state = Max((uint64) STATE_MIN, Min(Min(4 * rec * rows / nthreads, share * 5 / 6), (uint64) SIFT_PAR_GROUP_ARENA_MAX));
 	*sink = Max((uint64) SINK_MIN_BYTES, Min(2 * out_rec * rows / nthreads, share / 6));
 	return true;
 }

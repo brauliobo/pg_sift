@@ -71,7 +71,8 @@ par_count_sum_of(const SiftAggCall *a, const SiftAggSpec *sp, const int *first, 
 			 par_src_of(sh, sp, first, &a->arg, &sh->sum_src[sh->nsum]))
 	{
 		sh->wide_sums |= (unsigned) bigint << sh->nsum;
-		sh->gs.float_sums |= (unsigned) floating << sh->nsum;
+		sh->gs.wide_sums |= (uint16) bigint << sh->nsum;
+		sh->gs.float_sums |= (uint16) floating << sh->nsum;
 		sh->nsum += words;
 	}
 	else
@@ -151,9 +152,9 @@ arenas_size(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, Pa
 	const uint64 each = (uint64) work_mem * 1024 * 3 / 4 / nthreads;
 
 	sh->kind->sizes(sh, groups_est, rows, nthreads, sz);
-	if ((sh->wide_sums != 0 && rows > PG_INT32_MAX) || each < (uint64) sz->scratch + sz->work + sz->state_min)
+	if (each < (uint64) sz->scratch + sz->work + sz->state_min)
 		return false;
-	*state = Min(sz->state_want, each - sz->scratch - sz->work);
+	*state = Min(Min(sz->state_want, each - sz->scratch - sz->work), SIFT_PAR_GROUP_ARENA_MAX);
 	return true;
 }
 

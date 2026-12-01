@@ -7,10 +7,13 @@ SINK_LIB     = $(POOL_LIB) agg/par/wordsink.c $(GROUP_LIB) agg/pipe.c agg/join/s
 WINDOW_LIB   = agg/win/datebin.c agg/tseries_fast.c agg/win/x_var.c
 
 TESTS   += core/par/arena core/par/pool core/par/ring agg/inset agg/gather agg/pct agg/jsonb_order agg/par/rows agg/par/radix agg/par/distinct \
-           agg/par/derive agg/par/tseries agg/par/star agg/par/unnest agg/par/win
+           agg/par/derive agg/par/tseries agg/par/star agg/par/unnest agg/par/win agg/par/group agg/par/run agg/par/dist
 BENCHES += core/par/arena_bench agg/par/radix_bench
-AUTOSTUB += agg/pct agg/jsonb_order agg/par/star agg/par/unnest agg/par/win
+AUTOSTUB += agg/pct agg/jsonb_order agg/par/star agg/par/unnest agg/par/win agg/par/group agg/par/run agg/par/dist
 XFLAGS_agg/jsonb_order = -Wno-unused-function
+XFLAGS_agg/par/group = -Wno-unused-function
+XFLAGS_agg/par/run = -Wno-unused-function
+XFLAGS_agg/par/dist = -Wno-unused-function
 
 LIB_core/par/arena        = core/par/arena.c col/compress.c
 LIB_core/par/arena_bench  = core/par/arena.c
@@ -62,3 +65,8 @@ LIB_agg/ht/spill = agg/ht/spill.c agg/ht/rec.c agg/ht/ht.c agg/kern/hash.c
 TESTS += core/par/group
 LIB_core/par/group = $(POOL_LIB) $(GROUP_LIB)
 FX_core/par/group  = $(HOST)
+LIB_agg/par/group  = $(POOL_LIB) agg/par/group_key.c agg/group/cmp.c agg/kern/hash.c
+FX_agg/par/group   = $(HOST)
+LIB_agg/par/run    = $(POOL_LIB) agg/par/run_group.c agg/par/run_distinct.c agg/par/run_rows.c agg/par/group.c agg/par/group_key.c agg/group/cmp.c agg/par/distinct.c agg/par/distinct_p2.c agg/par/keytab.c agg/distinct/u64.c agg/kern/hash.c agg/par/qual.c agg/par/derive.c agg/expr/str.c agg/par/rows.c
+FX_agg/par/run     = $(HOST)
+LIB_agg/par/dist   = agg/kern/hash.c agg/distinct/u64.c

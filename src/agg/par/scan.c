@@ -121,13 +121,15 @@ sift_agg_par_guarded(SiftAggParRun *r, void (*body) (SiftAggParRun *r))
 	guarded = g.outer;
 }
 
+static void put_record(void *arg, const uint8 *rec, uint32 len);
+
 void
 sift_agg_par_scan(SiftAggParRun *r, void (*relief) (void *r))
 {
 	SiftMorselQueue *mq = sift_agg_par_morsels(r->hdr);
 	SiftMorsel	m;
 
-	r->eng->scan_hook(r->eng->env, relief, r);
+	r->eng->scan_hook(r->eng->env, relief, put_record, r);
 	while (sift_morsel_claim(mq, (uint32) r->pid, &m))
 	{
 		CHECK_FOR_INTERRUPTS();

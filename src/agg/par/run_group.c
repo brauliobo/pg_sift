@@ -250,10 +250,7 @@ group_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, Sift
 			if (high == NULL)
 				return false;
 			for (uint32 i = 0; i < ld.nact; i++)
-			{
-				high[i] = (int64) sum[i] >> 32;
-				sum[i] = (uint32) sum[i];
-			}
+				high[i] = (uint64) ((int64) sum[i] >> 63);
 			out->arg[++m] = high;
 		}
 	}
@@ -298,11 +295,8 @@ group_emit(void *arg, int worker, const SiftParGroupRow *row)
 			}
 			else if ((p->sh.wide_sums >> m) & 1)
 			{
-				const uint64 low = row->sum[m++];
-				const int64 high = (int64) row->sum[m++] + (int64) (low >> 32);
-
-				acc[j].v0 = ((uint64) high << 32) | (uint32) low;
-				acc[j].v1 = high >> 32;
+				acc[j].v0 = row->sum[m++];
+				acc[j].v1 = (int64) row->sum[m++];
 			}
 			else
 			{

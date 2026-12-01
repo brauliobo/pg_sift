@@ -49,6 +49,9 @@ lay_out(const SiftAggParShape *sh, SiftAggParDsmHdr *h)
 		at = LINE(at + sift_par_coord_size_custom(sh->max_chunks));
 	h->plain_off = at;
 	at = LINE(at + mul_size(participants, sh->plain_slot_bytes));
+	h->dist_off = at;
+	if (sh->strategy == SAGG_P_RADIX_UNGROUPED_DIST)
+		at = LINE(at + mul_size(sh->n_dist, sizeof(pg_atomic_uint64)));
 	h->stats_off = at;
 	at = LINE(at + mul_size(participants, sizeof(SiftAggParWorkerStats)));
 	h->lookup_off = at;
@@ -75,8 +78,13 @@ init_shared_words(SiftAggParDsmHdr *h)
 	pg_atomic_init_u32(&h->escalated, 0);
 	pg_atomic_init_u64(&h->ring.total_recs, 0);
 	pg_atomic_init_u64(&h->ring.total_bytes, 0);
-	for (int i = 0; i < SIFT_PAR_MAX_DIST; i++)
-		pg_atomic_init_u64(&h->dist_total[i], 0);
+	if (h->strategy == SAGG_P_RADIX_UNGROUPED_DIST)
+	{
+		pg_atomic_uint64 *dt = sift_agg_par_dist_total(h);
+
+		for (uint32 i = 0; i < h->n_dist; i++)
+			pg_atomic_init_u64(&dt[i], 0);
+	}
 }
 
 /* The block a worker finds in the chunk the leader initialized */

@@ -24,7 +24,7 @@ typedef struct SiftAggParDistOut SiftAggParDistOut;
  * a record of each row at once (a set of pairs is as large as the rows and the owner of a partition, which holds a share of it, counts them in its cache). It is bounded by the share the caller hands it over at.
  */
 /* share: the bytes the participant holds before it hands them over (sift_agg_par_share); the flat sets of a query of no keys have room for that and the values of one more morsel */
-extern SiftAggParDistOut *sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share);
+extern SiftAggParDistOut *sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share, SiftAggRecPut put, void *put_arg);
 /* The bytes it holds, and those of the next table a flat set grows into while it takes one more batch: the caller hands the values over before that table passes its share */
 extern uint64 sift_agg_par_dist_load(const SiftAggParDistOut *o);
 /* Everything it holds as records, which are then gone from it */

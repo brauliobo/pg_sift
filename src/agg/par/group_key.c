@@ -17,11 +17,11 @@ pad8(uint32 len)
 bool
 pgk_layout(SiftCompact *proto, const SiftParGroupSpec *sp, uint64 rows_bound)
 {
-	const bool	alone = sp->nk == 1 && sp->strs == 1 && sp->nsum == 0;
+	const bool	alone = sp->nk == 1 && sp->strs == 1 && sp->nsum == 0 && rows_bound < ROWS_HALF_SLOT_MAX;
 	const bool	key1_u32 = sp->key1_u32 || (sp->nk == 2 && sift_par_group_is_str(sp, 1));
 
 	*proto = (SiftCompact) {.kw = sp->nk,.strk = alone ? 0 : -1,.nsum = sp->nsum};
-	return cmp_layout(proto, key1_u32 && rows_bound < ROWS_HALF_SLOT_MAX) && proto->sw <= 8;
+	return cmp_layout(proto, key1_u32 && rows_bound < ROWS_HALF_SLOT_MAX);
 }
 
 bool
@@ -29,7 +29,8 @@ sift_par_group_spec_holds(const SiftParGroupSpec *sp)
 {
 	SiftCompact proto;
 
-	return sp->nk >= 1 && sp->nk <= SIFT_PAR_GROUP_MAX_KEYS && (sp->strs >> sp->nk) == 0 && sp->nsum <= SIFT_PAR_GROUP_MAX_SUM && sp->topk <= SIFT_PAR_GROUP_TOPK_MAX &&
+	return sp->nk >= 1 && sp->nk <= SIFT_PAR_GROUP_MAX_KEYS && (sp->strs >> sp->nk) == 0 && sp->nsum <= SIFT_PAR_GROUP_MAX_SUM &&
+		(sp->float_sums & sp->wide_sums) == 0 && sp->topk <= SIFT_PAR_GROUP_TOPK_MAX &&
 		(sp->order <= sp->nsum || sp->order == SIFT_PAR_GROUP_BY_KEY) && pgk_layout(&proto, sp, 0);
 }
 
@@ -110,7 +111,7 @@ pgk_add(SiftCompact *c, const SiftParGroupSpec *sp, const SiftParGroupRow *r, co
 
 	if (s == NULL)
 		return false;
-	if (sp->float_sums == 0)
+	if (sp->float_sums == 0 && sp->wide_sums == 0)
 		cmp_fold(c, s, r->count, r->sum);
 	else
 	{
@@ -126,6 +127,14 @@ pgk_add(SiftCompact *c, const SiftParGroupSpec *sp, const SiftParGroupRow *r, co
 				fsum_combine(&dst, &src);
 				memcpy(s + c->sum0 + m, &dst, sizeof(dst));
 				m += 4;
+			}
+			else if ((sp->wide_sums >> m) & 1)
+			{
+				const uint64 lo = s[c->sum0 + m] + r->sum[m];
+
+				s[c->sum0 + m + 1] += r->sum[m + 1] + (lo < s[c->sum0 + m]);
+				s[c->sum0 + m] = lo;
+				m += 2;
 			}
 			else
 			{

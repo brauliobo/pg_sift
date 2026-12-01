@@ -339,7 +339,7 @@ dict_has_dict32(Oid relid, bool is_table, int att)
 }
 
 const SiftZoneOps sift_f1_zone_ops = {
-	.batch_cols = SIFT_AGG_MAX_COLS,
+	.batch_cols = SIFT_VEXPR_MAX_REGS,
 	.in_keys_max = SIFT_CPOINT_MAX_KEYS,
 	.table_star = true,
 	.table_text = true,
