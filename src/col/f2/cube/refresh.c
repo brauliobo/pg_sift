@@ -386,6 +386,8 @@ merge_zones(int64 *zone, uint32 n)
 	return n == 0 ? 0 : w + 1;
 }
 
+#define KEYS_TOUCHED_SCAN_GRANS 64
+
 /* The keys that may have rows in the granules [lo, hi), ascending: those with a member inside the zone of one of them, every key of the pairs when a granule has no zone */
 static int64 *
 keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 lo, uint32 hi, uint32 *n)
@@ -393,7 +395,9 @@ keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 
 	int64	   *zone = palloc(sizeof(int64) * 2 * Max(hi - lo, 1));
 	int64	   *keys = palloc(sizeof(int64) * Max(pm->nkeys, 1));
 	bool	   *hit = palloc0(sizeof(bool) * Max(pm->nkeys, 1));
-	uint32		nzone = 0;
+	uint32		nozone_g[KEYS_TOUCHED_SCAN_GRANS];
+	uint32		nzone = 0,
+				nozone = 0;
 
 	*n = 0;
 	for (uint32 g = lo; g < hi; g++)
@@ -404,9 +408,14 @@ keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 
 		src->head(src->arg, g, &h);
 		if (!h.member.has_min_max)
 		{
-			memset(hit, true, sizeof(bool) * pm->nkeys);
-			nzone = UINT32_MAX;
-			break;
+			if (src->runs == NULL || hi - lo > KEYS_TOUCHED_SCAN_GRANS || nozone == KEYS_TOUCHED_SCAN_GRANS)
+			{
+				memset(hit, true, sizeof(bool) * pm->nkeys);
+				nzone = UINT32_MAX;
+				break;
+			}
+			nozone_g[nozone++] = g;
+			continue;
 		}
 		zone[2 * nzone] = h.member.min;
 		zone[2 * nzone + 1] = h.member.max;
@@ -414,15 +423,38 @@ keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 
 	}
 	if (nzone != UINT32_MAX)
 	{
-		qsort(zone, nzone, sizeof(int64) * 2, zone_cmp);
-		nzone = merge_zones(zone, nzone);
-		for (uint32 i = 0, z = 0; i < pm->nmembers; i++)
+		if (nzone > 0)
 		{
-			while (z < nzone && zone[2 * z + 1] < pm->member_ids[i])
-				z++;
-			if (z < nzone && zone[2 * z] <= pm->member_ids[i])
-				for (uint32 j = pm->offsets[i]; j < pm->offsets[i + 1]; j++)
-					hit[pm->key_ordinals[j]] = true;
+			qsort(zone, nzone, sizeof(int64) * 2, zone_cmp);
+			nzone = merge_zones(zone, nzone);
+			for (uint32 i = 0, z = 0; i < pm->nmembers; i++)
+			{
+				while (z < nzone && zone[2 * z + 1] < pm->member_ids[i])
+					z++;
+				if (z < nzone && zone[2 * z] <= pm->member_ids[i])
+					for (uint32 j = pm->offsets[i]; j < pm->offsets[i + 1]; j++)
+						hit[pm->key_ordinals[j]] = true;
+			}
+		}
+		if (nozone > 0)
+		{
+			SiftEntHome *runs = palloc(sizeof(SiftEntHome) << SIFT_GRANULE_ROW_BITS);
+
+			for (uint32 k = 0; k < nozone; k++)
+			{
+				const uint32 nr = src->runs(src->arg, nozone_g[k], runs);
+
+				for (uint32 i = 0; i < nr; i++)
+				{
+					const uint32 *ords;
+					uint32		no;
+
+					if (sift_spm_slice(pm, runs[i].entity_id, &ords, &no))
+						for (uint32 j = 0; j < no; j++)
+							hit[ords[j]] = true;
+				}
+			}
+			pfree(runs);
 		}
 	}
 	for (uint32 o = 0; o < pm->nkeys; o++)
@@ -445,7 +477,7 @@ plan_key(const SiftScopeMeta *old, const SiftScopeL2Root *r, int64 key, bool tak
 		p->old_root = *r;
 	p->old = r != NULL ? &p->old_root : NULL;
 	p->dirty_node = palloc0(sizeof(bool) * Max(r == NULL ? 0 : r->l1_count, 1));
-	for (uint32 i = 0; r != NULL && i < r->l1_count; i++)
+	for (uint32 i = 0; r != NULL && nretired > 0 && i < r->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(old, r->l1_first + i, &(SiftScopeL1Node) {0});
 		SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
@@ -586,15 +618,18 @@ plan_combined_key(const SiftScopeMeta *old, const SiftScopeL2Root *r, int64 key,
 		p->old_root = *r;
 	p->old = r != NULL ? &p->old_root : NULL;
 	p->dirty_node = palloc0(sizeof(bool) * Max(r == NULL ? 0 : r->l1_count, 1));
-	for (uint32 i = 0; r != NULL && i < r->l1_count; i++)
+	for (uint32 i = 0; r != NULL && (nretired > 0 || d != NULL) && i < r->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(old, r->l1_first + i, &(SiftScopeL1Node) {0});
 		SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
 
-		SIFT_INVARIANT(nd->nrefs <= SIFT_SCOPE_L1_CAP, "scope refresh: a node of %u refs", nd->nrefs);
-		sift_scope_node_refs(old, nd, refs);
-		for (uint32 q = 0; q < nd->nrefs && !p->dirty_node[i]; q++)
-			p->dirty_node[i] = in_ranges(retired, nretired, refs[q].global_granule_idx) || (d != NULL && in_sorted(h->g, h->n, refs[q].global_granule_idx));
+		if (nretired > 0 || (d != NULL && h->n > 0))
+		{
+			SIFT_INVARIANT(nd->nrefs <= SIFT_SCOPE_L1_CAP, "scope refresh: a node of %u refs", nd->nrefs);
+			sift_scope_node_refs(old, nd, refs);
+			for (uint32 q = 0; q < nd->nrefs && !p->dirty_node[i]; q++)
+				p->dirty_node[i] = in_ranges(retired, nretired, refs[q].global_granule_idx) || (d != NULL && in_sorted(h->g, h->n, refs[q].global_granule_idx));
+		}
 		if (d != NULL && !p->dirty_node[i])
 			p->dirty_node[i] = sift_scope_node_hits_any(old, nd, d->members, d->nmembers);
 		any |= p->dirty_node[i];

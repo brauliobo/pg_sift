@@ -121,6 +121,7 @@ typedef struct SiftF2ScopeAdded
 
 /* The rows of the key the summary lacks with the n newest values of the time leaf (all that share the n-th), newest first; how many, UINT32_MAX when they are more than a read keeps */
 extern bool sift_f2_scope_added_null_time(SiftF2Scope *sc, int64 key);
+extern uint32 sift_f2_scope_added_keys(const SiftF2Scope *sc, int64 **keys);
 extern uint32 sift_f2_scope_added_top(const SiftF2Scope *sc, int64 key, uint32 n, SiftF2ScopeAdded **out);
 
 /* The leaves[0 .. nleaves - 1] of the rows of the entity parts that rows (gidx, row_ord of a ring) name, as cells[k * nleaves + j]; a string is made in the current memory context */

@@ -324,7 +324,9 @@ cube_at(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
 
 	if (sc->nchanged == 0)
 	{
-		has = root != NULL && sift_scope_cube_live(&sc->meta, root, q, &sc->entity, out, &stats);
+		if (root == NULL)
+			return sc->entity.added_cube != NULL && sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_month(q->month), out);
+		has = sift_scope_cube_live(&sc->meta, root, q, &sc->entity, out, &stats);
 		st->inexact |= stats.aborted;
 		return has;
 	}
@@ -392,11 +394,11 @@ read_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 ke
 
 /* A tuple for each month the key has rows in: false when rows of it are in no month (their time is NULL: the groups would need a month that is NULL) */
 static bool
-read_months(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, SiftScopeQueryNeeds q, const MonthWindow *w)
+read_months(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, SiftScopeQueryNeeds q, const MonthWindow *w)
 {
+	const SiftScopeL2Root zero = {.scope_key = key};
 	int32	   *months;
-	const uint32 nm = sift_scope_months_live(&sc->meta, root, &sc->entity, &months);
-	SiftScopeDeltaStats stats = {0};
+	const uint32 nm = sift_scope_months_live(&sc->meta, root != NULL ? root : &zero, &sc->entity, &months);
 	uint64		in_months = 0;
 	SiftScopeCubeAcc all;
 
@@ -407,17 +409,17 @@ read_months(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, SiftSc
 
 		if (w->ranged && (months[i] < w->first || months[i] > w->last))
 			continue;
-		if (!window_month_cube(st, sc, root, root->scope_key, q, w, months[i], &c))
+		if (!window_month_cube(st, sc, root, key, q, w, months[i], &c))
 			continue;
 		in_months += c.row_count;
-		add_row(st, &c, root->scope_key, months[i]);
+		add_row(st, &c, key, months[i]);
 		sift_scube_free(&c);
 	}
 	pfree(months);
 	if (w->ranged)
 		return true;
 	q.month = SIFT_SCOPE_NO_MONTH;
-	if (!sift_scope_cube_live(&sc->meta, root, &q, &sc->entity, &all, &stats))
+	if (!cube_at(st, sc, root, key, &q, &all))
 		return in_months == 0;
 	in_months = all.row_count == in_months;
 	sift_scube_free(&all);
@@ -449,14 +451,36 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 {
 	SiftScopeCubeAcc all;
 	bool		any = false;
+	int64	   *ak = NULL;
+	uint32		na = keys == NULL ? sift_f2_scope_added_keys(sc, &ak) : 0;
 
-	for (uint32 i = 0; i < nkeys; i++)
+	for (uint32 i = 0, j = 0; i < nkeys || j < na;)
 	{
 		SiftScopeL2Root scratch;
-		const SiftScopeL2Root *root = keys == NULL ? sift_scope_root_at(&sc->meta, i, &scratch) : sift_scope_l2_find(&sc->meta, keys[i], &scratch);
-		int64		key = keys == NULL ? root->scope_key : keys[i];
+		const SiftScopeL2Root *r = keys == NULL ? (i < nkeys ? sift_scope_root_at(&sc->meta, i, &scratch) : NULL) :
+			sift_scope_l2_find(&sc->meta, keys[i], &scratch);
+		int64		key;
+		const SiftScopeL2Root *root;
 		SiftScopeCubeAcc c;
 
+		if (keys != NULL)
+		{
+			key = keys[i++];
+			root = r;
+		}
+		else if (r != NULL && (j == na || r->scope_key <= ak[j]))
+		{
+			key = r->scope_key;
+			root = r;
+			i++;
+			if (j < na && ak[j] == key)
+				j++;
+		}
+		else
+		{
+			key = ak[j++];
+			root = NULL;
+		}
 		st->keys_read++;
 		if (!read_cube(st, sc, root, key, *q, w, &c))
 			continue;
@@ -469,6 +493,8 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 			all = c;
 		any = true;
 	}
+	if (ak != NULL)
+		pfree(ak);
 	if (any)
 	{
 		add_row(st, &all, 0, 0);
@@ -499,17 +525,56 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const MonthWindow *w, const int64 
 		return read_merged(st, sc, NULL, sc->meta.hdr.nkeys, &q, w);
 	if (st->spec->key_array && !st->spec->by_key)
 		return read_merged(st, sc, keys, nkeys, &q, w);
-	for (uint32 i = 0; i < (st->spec->key_given ? Max(nkeys, 1) : sc->meta.hdr.nkeys); i++)
+	if (st->spec->key_given)
 	{
-		const int64 key = st->spec->key_given && i < nkeys ? keys[i] : 0;
-		const SiftScopeL2Root *root = !st->spec->key_given ? sift_scope_root_at(&sc->meta, i, &(SiftScopeL2Root) {0}) : i < nkeys ? sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0}) : NULL;
+		if (nkeys == 0)
+		{
+			if (!st->spec->by_month && !st->spec->by_key && !st->spec->grouped_const)
+				add_row(st, &(SiftScopeCubeAcc) {0}, 0, 0);
+			return !st->inexact;
+		}
+		for (uint32 i = 0; i < nkeys; i++)
+		{
+			const int64 key = keys[i];
+			const SiftScopeL2Root *root = sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0});
 
-		if (st->spec->by_month && st->spec->key_given && root == NULL)
-			continue;
-		if (st->spec->by_month)
-			ok = ok && read_months(st, sc, root, q, w);
-		else
-			read_key(st, sc, root, st->spec->key_given ? key : root->scope_key, &q, w);
+			if (st->spec->by_month)
+				ok = ok && read_months(st, sc, root, key, q, w);
+			else
+				read_key(st, sc, root, key, &q, w);
+		}
+		return ok && !st->inexact;
+	}
+	{
+		int64	   *ak = NULL;
+		const uint32 na = sift_f2_scope_added_keys(sc, &ak);
+
+		for (uint32 i = 0, j = 0; i < sc->meta.hdr.nkeys || j < na;)
+		{
+			const SiftScopeL2Root *r = i < sc->meta.hdr.nkeys ? sift_scope_root_at(&sc->meta, i, &(SiftScopeL2Root) {0}) : NULL;
+			const SiftScopeL2Root *root;
+			int64		key;
+
+			if (r != NULL && (j == na || r->scope_key <= ak[j]))
+			{
+				key = r->scope_key;
+				root = r;
+				i++;
+				if (j < na && ak[j] == key)
+					j++;
+			}
+			else
+			{
+				key = ak[j++];
+				root = NULL;
+			}
+			if (st->spec->by_month)
+				ok = ok && read_months(st, sc, root, key, q, w);
+			else
+				read_key(st, sc, root, key, &q, w);
+		}
+		if (ak != NULL)
+			pfree(ak);
 	}
 	return ok && !st->inexact;
 }

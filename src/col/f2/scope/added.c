@@ -77,6 +77,30 @@ sift_f2_scope_added_null_time(SiftF2Scope *sc, int64 key)
 }
 
 uint32
+sift_f2_scope_added_keys(const SiftF2Scope *sc, int64 **keys)
+{
+	const SiftF2ScopeParts *p = sc->entity.arg;
+	const struct SiftF2ScopeRowSet *a = p->added;
+	int64	   *out;
+	uint32		n = 0;
+
+	*keys = NULL;
+	if (a == NULL || a->nkeys == 0)
+		return 0;
+	out = palloc(a->nkeys * sizeof(int64));
+	for (uint32 k = 0; k < a->nkeys; k++)
+		if (a->key_off[k + 1] > a->key_off[k])
+			out[n++] = a->key_val[k];
+	if (n == 0)
+	{
+		pfree(out);
+		return 0;
+	}
+	*keys = out;
+	return n;
+}
+
+uint32
 sift_f2_scope_added_top(const SiftF2Scope *sc, int64 key, uint32 n, SiftF2ScopeAdded **out)
 {
 	SiftF2ScopeParts *p = sc->entity.arg;

@@ -27,6 +27,7 @@
 #include "utils/rel.h"
 #include "utils/syscache.h"
 
+#include "col/api/journal.h"
 #include "col/codec/codec.h"
 #include "col/dictshm/dictshm.h"
 #include "col/f1/enc/enc.h"
@@ -540,6 +541,119 @@ int64
 sift_keystore_find_code(SiftKeyStore *ks, const char *s, uint32 len)
 {
 	return view_find(ks->view, s, len, sift_cdict_mem_hash(s, len));
+}
+
+static inline uint32
+word_mix(int64 w)
+{
+	uint64		u = (uint64) w * UINT64CONST(0x9E3779B97F4A7C15);
+
+	return (uint32) (u ^ (u >> 32));
+}
+
+static void
+word_slot_put(uint32 *slots, uint32 nslots, int64 w, uint32 code)
+{
+	uint32		i = word_mix(w) & (nslots - 1);
+
+	while (slots[i] != 0)
+		i = (i + 1) & (nslots - 1);
+	slots[i] = code + 1;
+}
+
+static void
+word_index(SiftKeyStore *ks)
+{
+	KeyStoreView *v = ks->view;
+	int			pi;
+	int			bits = 0;
+
+#ifdef SIFT_TESTING
+	bits = sift_test_member_hash_bits;
+	if (v->word_slots != NULL && v->word_bits != bits)
+	{
+		v->word_indexed = 0;
+		memset(v->word_slots, 0, (Size) v->word_nslots * sizeof(uint32));
+	}
+#endif
+	if (v->total == 0 || (v->word_slots != NULL && v->word_indexed == v->total))
+		return;
+	if (v->word_slots == NULL || v->word_nslots < v->total * 2)
+	{
+		uint32		nslots = pg_nextpower2_32(Max(1024, v->total * 2));
+		uint32		cap = nslots / 2;
+		uint32	   *slots;
+		int64	   *vals;
+
+		(void) sift_cache_room((Size) nslots * sizeof(uint32) + (Size) cap * sizeof(int64));
+		slots = MemoryContextAllocExtended(v->cx, (Size) nslots * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+		vals = MemoryContextAllocExtended(v->cx, (Size) cap * sizeof(int64), MCXT_ALLOC_HUGE);
+		if (v->word_indexed > 0)
+			memcpy(vals, v->word_vals, (Size) v->word_indexed * sizeof(int64));
+		for (uint64 c = 0; c < v->word_indexed; c++)
+			word_slot_put(slots, nslots, vals[c], (uint32) c);
+		if (v->word_slots != NULL)
+			pfree(v->word_slots);
+		if (v->word_vals != NULL)
+			pfree(v->word_vals);
+		v->word_slots = slots;
+		v->word_nslots = nslots;
+		v->word_vals = vals;
+	}
+	pi = v->word_indexed < v->total ? view_piece_at(v, v->word_indexed) : 0;
+	for (uint64 c = v->word_indexed; c < v->total; c++)
+	{
+		uint32		len;
+		const char *s;
+		int64		w;
+
+		while (pi + 1 < v->npiece && v->piece[pi + 1].lo <= c)
+			pi++;
+		s = sift_cdict_str(v->piece[pi].d, (uint32) (c - v->piece[pi].dbase), &len);
+		w = (int64) sift_member_hash_bytes(s, len);
+		v->word_vals[c] = w;
+		word_slot_put(v->word_slots, v->word_nslots, w, (uint32) c);
+	}
+	v->word_indexed = v->total;
+	v->word_bits = bits;
+	(void) sift_cache_commit();
+}
+
+bool
+sift_keystore_word_codes(SiftKeyStore *ks, const int64 *words, uint32 nwords, int64 **out, uint32 *nout, uint32 *cap, bool *all_matched, uint32 limit)
+{
+	KeyStoreView *v = ks->view;
+
+	*all_matched = nwords == 0;
+	if (nwords == 0)
+		return true;
+	word_index(ks);
+	if (v->word_slots == NULL)
+		return true;
+	*all_matched = true;
+	for (uint32 i = 0; i < nwords; i++)
+	{
+		const int64 w = words[i];
+		const uint32 mask = v->word_nslots - 1;
+		bool		hit = false;
+
+		for (uint32 slot = word_mix(w) & mask; v->word_slots[slot] != 0; slot = (slot + 1) & mask)
+		{
+			const uint32 c = v->word_slots[slot] - 1;
+
+			if (v->word_vals[c] == w)
+			{
+				if (*nout >= limit)
+					return false;
+				if (*nout == *cap)
+					*out = repalloc(*out, (*cap *= 2) * sizeof(int64));
+				(*out)[(*nout)++] = (int64) c;
+				hit = true;
+			}
+		}
+		*all_matched &= hit;
+	}
+	return true;
 }
 
 /*

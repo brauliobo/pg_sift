@@ -52,10 +52,13 @@ sift_f2_scope_key_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q,
 	*exact = true;
 	if (sc->nchanged == 0)
 	{
-		SiftScopeDeltaStats stats;
-		const bool have = r != NULL && sift_scope_cube_live(&sc->meta, r, q, &sc->entity, out, &stats);
+		SiftScopeDeltaStats stats = {0};
+		bool		have;
 
-		*exact = r == NULL || !stats.aborted;
+		if (r == NULL)
+			return sc->entity.added_cube != NULL && sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_month(q->month), out);
+		have = sift_scope_cube_live(&sc->meta, r, q, &sc->entity, out, &stats);
+		*exact = !stats.aborted;
 		return have;
 	}
 	sift_scope_overlay_classify(&sc->meta, r, key, &sc->entity, sc->changed, NULL, sc->nchanged, &ed);

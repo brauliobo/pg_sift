@@ -517,11 +517,14 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		else
 		{
 			const SiftScopeL2Root *f = sift_scope_l2_find(&fresh, pl->key, &(SiftScopeL2Root) {0});
+			const bool	same = o != NULL && o->scope_key == pl->key;
 
-			if (o != NULL && o->scope_key == pl->key)
+			if (same)
 				ik++;
 			ip++;
-			if (join_key(job, &fresh, pl, f, wide, &recs[nrecs]))
+			if (same && f == NULL && pl->ndrop == 0)
+				rec_from_meta(old, o, &recs[nrecs++]);
+			else if (join_key(job, &fresh, pl, f, wide, &recs[nrecs]))
 				nrecs++;
 		}
 	}
