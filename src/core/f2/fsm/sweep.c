@@ -102,6 +102,26 @@ give_up(Sweep *s, const char *why)
 static void
 hold(Sweep *s, int kind, BlockNumber start, uint32 nblocks)
 {
+	if (nblocks > 0 && s->held.n > 0)
+	{
+		SiftFsmExtent *last = &s->held.v[s->held.n - 1];
+
+		if ((uint64) last->start + last->nblocks == start &&
+			last->nblocks <= PG_UINT32_MAX - nblocks)
+		{
+			last->nblocks += nblocks;
+			s->named[kind] += nblocks;
+			return;
+		}
+		if ((uint64) start + nblocks == last->start &&
+			last->nblocks <= PG_UINT32_MAX - nblocks)
+		{
+			last->start = start;
+			last->nblocks += nblocks;
+			s->named[kind] += nblocks;
+			return;
+		}
+	}
 	sift_fsm_extvec_add(&s->held, start, nblocks, InvalidFullTransactionId);
 	s->named[kind] += nblocks;
 }
@@ -483,7 +503,7 @@ hold_allocator(Sweep *s)
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 		sift_fsm_walk_list(s->rel, m->class_head[k], k, &s->held, &pages);
 	sift_fsm_walk_list(s->rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &s->held, &pages);
-	for (int i = 0; i < pages.n; i++)
+	for (Size i = 0; i < pages.n; i++)
 		hold(s, NAMED_LIST, pages.v[i].start, 1);
 	for (int p = 1; p < s->slabs.npages; p++)
 		hold(s, NAMED_LIST, s->slabs.blk[p], 1);
@@ -509,14 +529,14 @@ hold_allocator(Sweep *s)
 static void
 sort_unique_packed(Sweep *s)
 {
-	int			n = 0;
+	Size		n = 0;
 
 	if (s->packed.n > 1)
 		qsort(s->packed.v, s->packed.n, sizeof(SiftFsmExtent), sift_fsm_ext_cmp);
-	for (int i = 0; i < s->packed.n; i++)
+	for (Size i = 0; i < s->packed.n; i++)
 		if (n == 0 || s->packed.v[n - 1].start != s->packed.v[i].start)
 			s->packed.v[n++] = s->packed.v[i];
-	for (int i = 0; i < n; i++)
+	for (Size i = 0; i < n; i++)
 		hold(s, NAMED_PART, s->packed.v[i].start, 1);
 }
 
@@ -552,7 +572,7 @@ orphan_runs(Sweep *s, ExtVec *out, uint64 *blocks)
 	sort_unique_packed(s);
 	if (s->held.n > 1)
 		qsort(s->held.v, s->held.n, sizeof(SiftFsmExtent), sift_fsm_ext_cmp);
-	for (int i = 0; i < s->held.n; i++)
+	for (Size i = 0; i < s->held.n; i++)
 	{
 		const SiftFsmExtent *e = &s->held.v[i];
 
@@ -567,7 +587,7 @@ orphan_runs(Sweep *s, ExtVec *out, uint64 *blocks)
 	if (cur < s->meta.high_water)
 		add_orphans(s, out, cur, s->meta.high_water);
 	*blocks = 0;
-	for (int i = 0; i < out->n; i++)
+	for (Size i = 0; i < out->n; i++)
 		*blocks += out->v[i].nblocks;
 	return true;
 }
@@ -749,15 +769,23 @@ orphans_safe(Sweep *s, uint64 blocks)
 static uint64
 release_orphans(Sweep *s, const ExtVec *orphans)
 {
-	SiftExtent *ext = palloc(Max(orphans->n, 1) * sizeof(SiftExtent));
+	/* check-memory: allow one huge extent array for orphan release */
+	SiftExtent *ext = palloc_extended(Max(orphans->n, (Size) 1) * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
 	uint64		blocks = 0;
+	FullTransactionId safexid = sift_maint_standby_streams() ? ReadNextFullTransactionId() : InvalidFullTransactionId;
 
-	for (int i = 0; i < orphans->n; i++)
+	for (Size i = 0; i < orphans->n; i++)
 	{
 		ext[i] = (SiftExtent) {.start = orphans->v[i].start,.nblocks = orphans->v[i].nblocks};
 		blocks += ext[i].nblocks;
 	}
-	sift_fsm_release(s->rel, ext, orphans->n, sift_maint_standby_streams() ? ReadNextFullTransactionId() : InvalidFullTransactionId);
+	for (Size off = 0; off < orphans->n; )
+	{
+		int			chunk = (int) Min(orphans->n - off, (Size) PG_INT32_MAX);
+
+		sift_fsm_release(s->rel, ext + off, chunk, safexid);
+		off += (Size) chunk;
+	}
 	(void) sift_fsm_reclaim(s->rel);
 	pfree(ext);
 	return blocks;
@@ -771,7 +799,7 @@ say_named(const Sweep *s, uint64 orphans)
 	initStringInfo(&buf);
 	for (int k = 0; k < NNAMED; k++)
 		appendStringInfo(&buf, "%s%s %u", k > 0 ? ", " : "", NAMED_LABEL[k], s->named[k]);
-	ereport(DEBUG1, (errmsg("sift index \"%s\": the orphan sweep named %s; free and queued extents %d; orphans %llu", RelationGetRelationName(s->rel), buf.data, s->held.n, (unsigned long long) orphans)));
+	ereport(DEBUG1, (errmsg("sift index \"%s\": the orphan sweep named %s; free and queued extents %zu; orphans %llu", RelationGetRelationName(s->rel), buf.data, (size_t) s->held.n, (unsigned long long) orphans)));
 	pfree(buf.data);
 }
 

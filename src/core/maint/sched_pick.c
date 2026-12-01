@@ -7,7 +7,7 @@
 
 #define CLAIM_SLOTS (4 * SIFT_MAINT_MAX_WORKERS)
 #define DB_SLOTS (2 * SIFT_MAINT_DBSTATE)
-#define CLAIM_RELATION 0x4000U
+#define CLAIM_RELATION 0x80000000U
 #define CLAIM_INDEX_MASK (CLAIM_RELATION - 1)
 
 StaticAssertDecl((SIFT_MAINT_MAX_WORKERS & (SIFT_MAINT_MAX_WORKERS - 1)) == 0, "max workers is a power of two");
@@ -28,14 +28,14 @@ part_key(const SiftMaintSlot *s)
 }
 
 static int
-claim_index(const SiftMaintShmem *m, const uint16 *claims, uint32 mask, const SiftMaintSlot *s, uint64 part, bool whole)
+claim_index(const SiftMaintShmem *m, const uint32 *claims, uint32 mask, const SiftMaintSlot *s, uint64 part, bool whole)
 {
 	uint64 rel = ((uint64) s->db << 32) | s->rel;
 	uint32 i = sift_fmix64(sift_fold64(rel, part) ^ whole) & mask;
 
 	for (; claims[i] != 0; i = (i + 1) & mask)
 	{
-		uint16 entry = claims[i];
+		uint32 entry = claims[i];
 		const SiftMaintSlot *c = &m->slot[(entry & CLAIM_INDEX_MASK) - 1];
 
 		if (c->db == s->db && c->rel == s->rel && ((entry & CLAIM_RELATION) != 0) == whole && (whole || part_key(c) == part))
@@ -45,7 +45,7 @@ claim_index(const SiftMaintShmem *m, const uint16 *claims, uint32 mask, const Si
 }
 
 static uint32
-index_claims(const SiftMaintShmem *m, uint16 *claims)
+index_claims(const SiftMaintShmem *m, uint32 *claims)
 {
 	uint32 size;
 	uint32 mask;
@@ -67,7 +67,7 @@ index_claims(const SiftMaintShmem *m, uint16 *claims)
 }
 
 static bool
-stepped(const SiftMaintShmem *m, const uint16 *claims, uint32 mask, const SiftMaintSlot *s)
+stepped(const SiftMaintShmem *m, const uint32 *claims, uint32 mask, const SiftMaintSlot *s)
 {
 	uint64 part = part_key(s);
 
@@ -110,7 +110,7 @@ older(const SiftMaintShmem *m, int i, int best)
 int
 sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now, PickMode mode)
 {
-	uint16 claims[CLAIM_SLOTS];
+	uint32 claims[CLAIM_SLOTS];
 	Oid dbs[DB_SLOTS];
 	bool spawn = mode == PICK_UNSERVED || mode == PICK_STARVED;
 	int best = -1, aged = -1;
@@ -149,7 +149,7 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz no
 bool
 sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now)
 {
-	uint16 claims[CLAIM_SLOTS];
+	uint32 claims[CLAIM_SLOTS];
 	int runnable = 0, workers = 0;
 	uint32 mask;
 

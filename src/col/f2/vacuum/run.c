@@ -330,6 +330,21 @@ sift_f2_maint_note_parts(Relation rel, const SiftPartitionEntry *entries, int n,
 			(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, entries[i].part_id);
 }
 
+void
+sift_f2_rescan_rel(Relation rel)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+
+	if (meta.manifest_version <= 1 && meta.total_rows == 0 && meta.total_dead == 0)
+		return;
+	(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_SLAB_FLUSH,.tier = SIFT_MAINT_TIER_DEFAULT});
+	if (meta.total_rows > 0 || meta.total_dead > 0)
+	{
+		(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_PEND_DEL_FOLD,.tier = SIFT_MAINT_TIER_DEFAULT});
+		(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_COMPACT_PART,.tier = SIFT_MAINT_TIER_DEFAULT});
+	}
+}
+
 /* Requests what the rewriting of the index needs; false when the queue is not there (nothing is left half asked: the caller does it) */
 static bool
 hand_off(Relation rel, const SiftF2Rel *f, const SiftManifestRead *mr, FullTransactionId horizon, int64 hot_cut)

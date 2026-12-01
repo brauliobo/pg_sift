@@ -125,8 +125,11 @@ fold_time(SiftPartitionEntry *e, const SiftPartDesc *parts, int n)
 			e->time_max[s] = PG_INT64_MAX;
 		}
 	}
+	uint32		hot = 0;
+
 	for (int i = 0; i < n; i++)
-		e->hot_parts += (parts[i].flags & SIFT_PART_FLAG_TIME_HOT) != 0;
+		hot += (parts[i].flags & SIFT_PART_FLAG_TIME_HOT) != 0;
+	e->hot_parts = (uint16) Min(hot, (uint32) PG_UINT16_MAX);
 }
 
 void
@@ -141,6 +144,8 @@ sift_mf_refresh_hot_active(SiftPartitionEntry *e)
 void
 sift_mf_fold_entry(SiftPartitionEntry *e, const SiftPartDesc *parts, int n)
 {
+	uint32		l0 = 0;
+
 	e->nparts = n;
 	e->total_rows = e->total_dead = e->total_bytes = 0;
 	e->l0_count = 0;
@@ -155,12 +160,13 @@ sift_mf_fold_entry(SiftPartitionEntry *e, const SiftPartDesc *parts, int n)
 		e->total_rows += parts[i].nrows;
 		e->total_dead += parts[i].ndead;
 		e->total_bytes += parts[i].nbytes;
-		e->l0_count += parts[i].level == 0;
+		l0 += parts[i].level == 0;
 		if (FullTransactionIdIsValid(parts[i].min_xid) && (!FullTransactionIdIsValid(e->min_xid) || FullTransactionIdPrecedes(parts[i].min_xid, e->min_xid)))
 			e->min_xid = parts[i].min_xid;
 		if (FullTransactionIdIsValid(hi) && (!FullTransactionIdIsValid(e->max_xid) || FullTransactionIdFollows(hi, e->max_xid)))
 			e->max_xid = hi;
 	}
+	e->l0_count = (uint16) Min(l0, (uint32) PG_UINT16_MAX);
 }
 
 bool
@@ -185,7 +191,7 @@ sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
 	int			ninl;
 	SiftColMetaPageData meta = sift_col_meta_read_inline(rel, &inl, &ninl);
 	/* MEM[MEM-CORE-13]: caller-scoped SiftManifestRead partition array (n * 192 B) */
-	SiftManifestRead out = {.entries = palloc(Max(ninl, 16) * sizeof(SiftPartitionEntry)),.version = meta.manifest_version};
+	SiftManifestRead out = {.entries = palloc_extended((Size) Max(ninl, 16) * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE),.version = meta.manifest_version};
 	int			cap = Max(ninl, 16);
 
 	if (inl != NULL)
@@ -300,78 +306,92 @@ same_node(const OldNode *old, const SiftPartDirKey *keys, int n)
 static void
 write_interior(Relation rel, Tree *t, const SiftPartDirKey *r, int n, uint64 version, BlkVec *created, BlockNumber *root, int *level, BlkVec *dead)
 {
-	int			nn = (n + SIFT_PARTDIR_INT_CAP - 1) / SIFT_PARTDIR_INT_CAP;
-	SiftPartDirKey *refs;
-
 	if (n == 1)
-		nn = 0;
-	refs = palloc(Max(nn, 1) * sizeof(SiftPartDirKey));
-	for (int j = 0; j < nn; j++)
-	{
-		int			from = j * SIFT_PARTDIR_INT_CAP,
-					cnt = Min(SIFT_PARTDIR_INT_CAP, n - from);
-		BlockNumber blk;
-
-		if (j < t->nnodes && same_node(&t->nodes[j], r + from, cnt))
-		{
-			blk = t->nodes[j].blk;
-			t->nodes[j].kept = true;
-		}
-		else
-			blk = write_node(rel, r + from, cnt, 1, version, created);
-		refs[j] = node_ref(blk, r + from, cnt);
-	}
-	if (nn == 0)
 	{
 		*root = r[0].child_blk;
 		*level = 0;
 	}
-	else if (nn == 1)
-	{
-		*root = refs[0].child_blk;
-		*level = 1;
-	}
 	else
 	{
-		if (nn > (int) SIFT_PARTDIR_INT_CAP)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift index \"%s\" has more partitions than three levels of the directory hold", RelationGetRelationName(rel)),
-						errhint("Merge empty partitions, or REINDEX the index.")));
-		if (t->has_top && same_node(&t->top, refs, nn))
+		const SiftPartDirKey *cur = r;
+		int			cn = n;
+
+		for (int l = 1; l <= SIFT_PARTDIR_MAX_LEVEL; l++)
 		{
-			*root = t->top.blk;
-			t->top.kept = true;
+			int			nn = (cn + SIFT_PARTDIR_INT_CAP - 1) / SIFT_PARTDIR_INT_CAP;
+			SiftPartDirKey *refs;
+
+			if (l == SIFT_PARTDIR_MAX_LEVEL && nn > 1)
+				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift index \"%s\" has more partitions than four levels of the directory hold", RelationGetRelationName(rel)),
+								errhint("Merge empty partitions, or REINDEX the index.")));
+			refs = palloc((Size) nn * sizeof(SiftPartDirKey));
+			for (int j = 0; j < nn; j++)
+			{
+				int			from = j * SIFT_PARTDIR_INT_CAP,
+							cnt = Min(SIFT_PARTDIR_INT_CAP, cn - from);
+				BlockNumber blk;
+
+				if (j < t->nlvl[l] && same_node(&t->lvl[l][j], cur + from, cnt))
+				{
+					blk = t->lvl[l][j].blk;
+					t->lvl[l][j].kept = true;
+				}
+				else
+					blk = write_node(rel, cur + from, cnt, (uint16) l, version, created);
+				refs[j] = node_ref(blk, cur + from, cnt);
+			}
+			if (nn == 1)
+			{
+				*root = refs[0].child_blk;
+				*level = l;
+				break;
+			}
+			cur = refs;
+			cn = nn;
 		}
-		else
-			*root = write_node(rel, refs, nn, 2, version, created);
-		*level = 2;
 	}
-	for (int i = 0; i < t->nnodes; i++)
-		if (!t->nodes[i].kept)
-			sift_mf_blk_add(dead, t->nodes[i].blk);
-	if (t->has_top && !t->top.kept)
-		sift_mf_blk_add(dead, t->top.blk);
+	for (int l = 1; l <= SIFT_PARTDIR_MAX_LEVEL; l++)
+		for (int i = 0; i < t->nlvl[l]; i++)
+			if (!t->lvl[l][i].kept)
+				sift_mf_blk_add(dead, t->lvl[l][i].blk);
 }
 
 static void
 write_sparse(Relation rel, Tree *t, const SiftPartDirKey *leaves, uint64 version, BlkVec *created, BlockNumber *root, int *level, BlkVec *dead)
 {
-	SiftPartDirKey upper[SIFT_PARTDIR_INT_CAP];
-	int first = 0;
+	int			top = (int) t->meta.partdir_level;
+	SiftPartDirKey *up[SIFT_PARTDIR_MAX_LEVEL + 1];
+	int			first = 0;
 
-	memcpy(upper, t->top.keys, t->top.n * sizeof(SiftPartDirKey));
-	for (int i = 0; i < t->nnodes; i++)
+	for (int l = 2; l <= top; l++)
 	{
-		const OldNode *node = &t->nodes[i];
+		up[l] = palloc((Size) t->nlvl[l] * SIFT_PARTDIR_INT_CAP * sizeof(SiftPartDirKey));
+		for (int i = 0; i < t->nlvl[l]; i++)
+			memcpy(up[l] + i * SIFT_PARTDIR_INT_CAP, t->lvl[l][i].keys, t->lvl[l][i].n * sizeof(SiftPartDirKey));
+	}
+	for (int i = 0; i < t->nlvl[1]; i++)
+	{
+		const OldNode *node = &t->lvl[1][i];
 		const SiftPartDirKey *keys = leaves + first;
 		BlockNumber blk = write_node(rel, keys, node->n, 1, version, created);
 
-		upper[node->top_pos] = node_ref(blk, keys, node->n);
+		up[2][node->parent_idx * SIFT_PARTDIR_INT_CAP + node->parent_pos] = node_ref(blk, keys, node->n);
 		sift_mf_blk_add(dead, node->blk);
 		first += node->n;
 	}
-	*root = write_node(rel, upper, t->top.n, 2, version, created);
-	*level = 2;
-	sift_mf_blk_add(dead, t->top.blk);
+	for (int l = 2; l < top; l++)
+		for (int i = 0; i < t->nlvl[l]; i++)
+		{
+			const OldNode *node = &t->lvl[l][i];
+			const SiftPartDirKey *keys = up[l] + i * SIFT_PARTDIR_INT_CAP;
+			BlockNumber blk = write_node(rel, keys, node->n, (uint16) l, version, created);
+
+			up[l + 1][node->parent_idx * SIFT_PARTDIR_INT_CAP + node->parent_pos] = node_ref(blk, keys, node->n);
+			sift_mf_blk_add(dead, node->blk);
+		}
+	*root = write_node(rel, up[top], t->lvl[top][0].n, (uint16) top, version, created);
+	*level = top;
+	sift_mf_blk_add(dead, t->lvl[top][0].blk);
 }
 
 void
@@ -470,7 +490,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 		}
 	}
 
-	rel_ext = palloc((ch->old.n + dead.n + ch->span + ch->nrelease + ch->nproj_release) * sizeof(SiftExtent));
+	rel_ext = palloc_extended(((Size) ch->old.n + dead.n + ch->span + ch->nrelease + ch->nproj_release) * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
 	for (int i = 0; i < ch->old.n; i++)
 		rel_ext[nrel++] = (SiftExtent) {ch->old.v[i], 1};
 	for (int i = 0; i < dead.n; i++)
@@ -550,7 +570,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 void
 sift_mf_free_created(Relation rel, BlkVec *created)
 {
-	SiftExtent *e = palloc(Max(created->n, 1) * sizeof(SiftExtent));
+	SiftExtent *e = palloc_extended(Max((Size) created->n, (Size) 1) * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
 
 	for (int i = 0; i < created->n; i++)
 		e[i] = (SiftExtent) {created->v[i], 1};
@@ -644,7 +664,7 @@ edit_parts(Relation rel, Tree *t, Change *ch, const SiftPartitionEntry *ent, con
 	SiftGenMap	map;
 
 	ep->parts = sift_mf_read_parts_chain(rel, ent, &ep->n, &ch->old, &t->pages, &ep->anchor);
-	ep->parts = repalloc(ep->parts, (ep->n + e->nadd) * sizeof(SiftPartDesc));
+	ep->parts = repalloc_extended(ep->parts, Max((Size) ep->n + e->nadd, (Size) 1) * sizeof(SiftPartDesc), MCXT_ALLOC_HUGE);
 	ep->n = sift_mf_drop_parts(rel, ep->parts, ep->n, e, &ep->expire, &ep->nexpire);
 	sift_gen_map_init(&map, ep->parts, ep->n, e->nadd);
 	sift_mf_apply_updates(rel, ent, ep->parts, &map, e);
@@ -804,7 +824,7 @@ merge_parts(Relation rel, Tree *t, Change *ch, BlkVec *created, SiftPartitionEnt
 				ns;
 	SiftPartDesc *pf = sift_mf_read_parts_chain(rel, first, &nf, &ch->old, &t->pages, NULL),
 			   *ps = sift_mf_read_parts_chain(rel, second, &ns, &ch->old, &t->pages, NULL);
-	SiftPartDesc *parts = repalloc(pf, (nf + ns) * sizeof(SiftPartDesc));
+	SiftPartDesc *parts = repalloc_extended(pf, Max((Size) nf + ns, (Size) 1) * sizeof(SiftPartDesc), MCXT_ALLOC_HUGE);
 	SiftPartitionEntry before = *keep;
 
 	memcpy(parts + nf, ps, ns * sizeof(SiftPartDesc));

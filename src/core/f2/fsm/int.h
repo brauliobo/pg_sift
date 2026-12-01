@@ -43,8 +43,8 @@ typedef struct FsmCtx
 typedef struct ExtVec
 {
 	SiftFsmExtent *v;
-	int			n;
-	int			max;
+	Size		n;
+	Size		max;
 } ExtVec;
 
 extern void sift_fsm_extvec_add(ExtVec *e, BlockNumber start, uint32 nblocks, FullTransactionId safexid);

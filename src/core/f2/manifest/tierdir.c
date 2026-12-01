@@ -28,7 +28,8 @@ read_tier_chain(Relation rel, const SiftColMetaPageData *meta, int *ntier, BlkVe
 	}
 	if (meta->ntier_parts == 0 || meta->ntier_parts > SIFT_TIER_MAX_REFS)
 		SIFT_CORRUPT(rel, "The metapage counts %u parts in object storage.", meta->ntier_parts);
-	out = palloc(meta->ntier_parts * sizeof(SiftTierPartRef));
+	/* check-memory: allow one huge array of tier refs bounded by SIFT_TIER_MAX_REFS */
+	out = palloc_extended((Size) meta->ntier_parts * sizeof(SiftTierPartRef), MCXT_ALLOC_HUGE);
 	for (BlockNumber blk = meta->tier_dir_blk; blk != InvalidBlockNumber;)
 	{
 		Page		p = sift_mf_read_page(rel, blk, SIFT_PT_TIERDIR, SIFT_TIERDIR_MAGIC, meta->tier_dir_gen, 0, pages);
@@ -122,8 +123,8 @@ build_tier_edit(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *e, co
 	const int old_start = ch->old.n;
 	int			n;
 	SiftTierPartRef *cur = read_tier_chain(rel, &t->meta, &n, &ch->old, &t->pages);
-	SiftTierPartRef *set = palloc((e->nset_tier + nexpire + 1) * sizeof(SiftTierPartRef));
-	SiftTierPartRef *all = palloc((n + e->nset_tier + nexpire + 1) * sizeof(SiftTierPartRef));
+	SiftTierPartRef *set = palloc_extended(((Size) e->nset_tier + (Size) nexpire + 1) * sizeof(SiftTierPartRef), MCXT_ALLOC_HUGE);
+	SiftTierPartRef *all = palloc_extended(((Size) n + (Size) e->nset_tier + (Size) nexpire + 1) * sizeof(SiftTierPartRef), MCXT_ALLOC_HUGE);
 	TimestampTz now = GetCurrentTimestamp();
 	int			nset = e->nset_tier;
 	int			nall;
@@ -143,7 +144,7 @@ build_tier_edit(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *e, co
 	why = nall < 0 ? "a ref is added twice or a ref that is dropped is not there" : nall > (int) SIFT_TIER_MAX_REFS ? "the directory would hold too many refs" : sift_tier_refs_check(all, nall);
 	if (why != NULL)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift index \"%s\": the edit of the tier directory is not valid", RelationGetRelationName(rel)), errdetail("%s.", why)));
-	if (nall == n && (n == 0 || memcmp(cur, all, n * sizeof(SiftTierPartRef)) == 0))
+	if (nall == n && (n == 0 || memcmp(cur, all, (Size) n * sizeof(SiftTierPartRef)) == 0))
 		ch->old.n = old_start;
 	else
 	{

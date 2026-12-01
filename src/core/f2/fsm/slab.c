@@ -140,7 +140,7 @@ sift_fsm_slabs_drop(Page root, const ExtVec *idle)
 		SiftFsmSlab *s = &t->slab[i];
 		const SiftFsmExtent *cut = NULL;
 
-		for (int k = 0; k < idle->n && cut == NULL; k++)
+		for (Size k = 0; k < idle->n && cut == NULL; k++)
 			if (idle->v[k].start >= s->start && idle->v[k].start < s->start + s->nblocks)
 				cut = &idle->v[k];
 		if (cut == NULL)

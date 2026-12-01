@@ -524,6 +524,97 @@ test_covered_fastpath_and_kick_seq(void)
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 }
 
+static void
+test_slots_65536_and_coalesce_75pct(void)
+{
+	SiftMaintClaim c;
+	SiftMaintReq r;
+	uint32		occ75 = (SIFT_MAINT_SLOTS * 3) / 4;
+
+	SIFT_CHECKF(SIFT_MAINT_SLOTS == 65536, "SIFT_MAINT_SLOTS must be 65536 (got %d)", SIFT_MAINT_SLOTS);
+	fresh(4);
+	/* Cross int16 boundary (32768) with 40000 distinct relations */
+	for (Oid rel = 1; rel <= 40000; rel++)
+		SIFT_CHECK(enq(7, rel, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	for (Oid rel = 32768; rel <= 40000; rel++)
+		SIFT_CHECK(enq(7, rel, SIFT_MK_COMPACT_PART) == SIFT_ENQ_COALESCED);
+	for (int i = 0; i < 100; i++)
+	{
+		SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c));
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	}
+
+	/* Fill past 75% occupancy with per-partition SLAB_FLUSH requests */
+	fresh(4);
+	r = req(7, 1, SIFT_MK_SLAB_FLUSH);
+	for (uint64 p = 1; p <= 1000; p++)
+	{
+		r.part_id = p;
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	}
+	for (Oid rel = 2; m->nqueued < occ75; rel++)
+	{
+		r = req(7, rel, SIFT_MK_SLAB_FLUSH);
+		r.part_id = 1;
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	}
+	SIFT_CHECK(m->nqueued == occ75);
+
+	/* Next request past 75% occupancy collapses queued parallel slots and coalesces to part_id = 0 */
+	r = req(7, 1, SIFT_MK_SLAB_FLUSH);
+	r.part_id = 1001;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	SIFT_CHECKF(m->nqueued == occ75 - 999, "1000 partitions of rel 1 must collapse to 1 slot: nqueued=%u", m->nqueued);
+	for (Oid rel = occ75; m->nqueued < occ75; rel++)
+	{
+		r = req(7, rel, SIFT_MK_COMPACT_PART);
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	}
+	SIFT_CHECK(m->nqueued == occ75);
+	r = req(7, 1, SIFT_MK_SLAB_FLUSH);
+	r.part_id = 1002;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	r = req(7, 2, SIFT_MK_PEND_DEL_FOLD);
+	r.part_id = 99;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	r.part_id = 100;
+	SIFT_CHECKF(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED,
+				"PEND_DEL_FOLD past 75%% must coalesce to relation-level part_id=0");
+
+	/* Overflow all 65536 slots + refused[64], verify rescan_needed is set and cleared only after drain */
+	fresh(4);
+	for (Oid rel = 1; rel <= SIFT_MAINT_SLOTS; rel++)
+		SIFT_CHECK(enq(7, rel, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	for (Oid rel = SIFT_MAINT_SLOTS + 1; rel <= SIFT_MAINT_SLOTS + SIFT_MAINT_REFUSED + 8; rel++)
+		SIFT_CHECK(enq(7, rel, SIFT_MK_COMPACT_PART) == SIFT_ENQ_FULL);
+	SIFT_CHECKF(m->rescan_needed && !sift_maint_idle(m), "refuse must set rescan_needed and keep queue non-idle");
+	SIFT_CHECKF(!sift_maint_take_rescan(m, 7), "rescan must wait while queue is full and refused[] is non-empty");
+
+	/* Drain first 64 slots via claim+complete (requeues refused[64]), then purge db 8 / remaining rels */
+	for (int k = 0; k < SIFT_MAINT_REFUSED; k++)
+	{
+		SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c));
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	}
+	SIFT_CHECK(m->nrefused == 0);
+	/* Keep rescan_needed blocked while occupancy >= 75% */
+	SIFT_CHECKF(!sift_maint_take_rescan(m, 7), "rescan must wait while occupancy >= 75%%");
+	/* Drain whole db quickly by dequeuing remaining slots */
+	while (m->nqueued > 0)
+	{
+		int			i = m->queued[m->nqueued - 1];
+
+		dequeue(m, &m->slot[i]);
+		slot_free(m, i);
+	}
+	SIFT_CHECK(m->nqueued == 0 && m->nrefused == 0);
+	SIFT_CHECKF(!sift_maint_idle(m), "queue with rescan_needed still pending must not be idle");
+	SIFT_CHECKF(sift_maint_kick(m, &host) == SIFT_KICK_SPAWNED, "kick spawns worker for rescan_needed db");
+	SIFT_CHECKF(sift_maint_take_rescan(m, 7) && !m->rescan_needed, "take_rescan clears rescan_needed once drained");
+	sift_maint_worker_free(m, 0);
+	SIFT_CHECK(sift_maint_idle(m));
+}
+
 int
 main(void)
 {
@@ -539,6 +630,7 @@ main(void)
 	test_partition_claims();
 	test_upgrade();
 	test_capacity_and_drop();
+	test_slots_65536_and_coalesce_75pct();
 	test_late_worker_keeps_db();
 	test_late_worker_no_hijack();
 	test_reaped_ticket_not_freed();

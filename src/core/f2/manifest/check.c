@@ -65,7 +65,7 @@ sift_manifest_check(Relation rel)
 	SiftPartitionEntry *inl;
 	int			ninl;
 	SiftColMetaPageData meta = sift_col_meta_read_inline(rel, &inl, &ninl);
-	SiftManifestRead all = {.entries = palloc(16 * sizeof(SiftPartitionEntry)),.version = meta.manifest_version};
+	SiftManifestRead all = {.entries = palloc_extended(16 * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE),.version = meta.manifest_version};
 	int			cap = 16;
 	uint64		rows = 0, dead = 0, bytes = 0, nparts = 0;
 	int			nscopes;

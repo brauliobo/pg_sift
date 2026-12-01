@@ -54,15 +54,15 @@ cut_into_classes(ExtVec *byclass, BlockNumber start, uint64 n)
 static void
 coalesce(Relation rel, ExtVec *v)
 {
-	int			n = 0;
+	Size		n = 0;
 
-	for (int i = 0; i < v->n; i++)
+	for (Size i = 0; i < v->n; i++)
 		if (v->v[i].nblocks > 0)
 			v->v[n++] = v->v[i];
 	v->n = n;
 	qsort(v->v, v->n, sizeof(SiftFsmExtent), sift_fsm_ext_cmp);
 	n = 0;
-	for (int i = 0; i < v->n;)
+	for (Size i = 0; i < v->n;)
 	{
 		SiftFsmExtent run = v->v[i];
 		uint64		end = (uint64) run.start + run.nblocks;
@@ -80,9 +80,9 @@ coalesce(Relation rel, ExtVec *v)
 }
 
 static int
-pages_for(int n)
+pages_for(Size n)
 {
-	return (n + SIFT_FSM_PAGE_CAP - 1) / SIFT_FSM_PAGE_CAP;
+	return (int) ((n + SIFT_FSM_PAGE_CAP - 1) / SIFT_FSM_PAGE_CAP);
 }
 
 /* Whether the free list of a class holds what the pass would write for it: the same extents, whatever the order of its pages. Such a list keeps its pages, and the record does not name its class */
@@ -92,19 +92,19 @@ same_extents(ExtVec *listed, const ExtVec *written)
 	if (listed->n != written->n)
 		return false;
 	qsort(listed->v, listed->n, sizeof(SiftFsmExtent), sift_fsm_ext_cmp);
-	for (int i = 0; i < listed->n; i++)
+	for (Size i = 0; i < listed->n; i++)
 		if (listed->v[i].start != written->v[i].start || listed->v[i].nblocks != written->v[i].nblocks)
 			return false;
 	return true;
 }
 
 /* The run of free blocks that ends at the high-water mark and is cut off the file, or -1 */
-static int
+static int64
 tail_run(const ExtVec *data, BlockNumber hw)
 {
-	for (int i = 0; i < data->n; i++)
+	for (Size i = 0; i < data->n; i++)
 		if ((uint64) data->v[i].start + data->v[i].nblocks == hw)
-			return i;
+			return (int64) i;
 	return -1;
 }
 
@@ -113,7 +113,7 @@ pages_within(const SiftFsmSlab *s, const ExtVec *pages)
 {
 	uint32		n = 0;
 
-	for (int i = 0; i < pages->n; i++)
+	for (Size i = 0; i < pages->n; i++)
 		n += pages->v[i].start >= s->start && pages->v[i].start < s->start + s->nblocks;
 	return n;
 }
@@ -138,7 +138,7 @@ plan_slab_move(Page root, BlockNumber end, ExtVec *data, const ExtVec *queue_pag
 	if (held == 0 || held != sift_fsm_slab_used(old))
 		return NULL;
 	need = Min(old->nblocks, pg_nextpower2_32(held + sift_fsm_meta_reserve(t->nslabs)));
-	for (int i = 0; i < data->n && data->v[i].start < old->start; i++)
+	for (Size i = 0; i < data->n && data->v[i].start < old->start; i++)
 		if (data->v[i].nblocks >= need)
 		{
 			*home = (SiftFsmExtent) {.start = data->v[i].start,.nblocks = need};
@@ -198,7 +198,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 		BlockNumber hw = new_hw != NULL ? sift_fsm_high_water(c) : 0;
 		SiftFsmExtent home = {0};
 		const SiftFsmSlab *vacated = NULL;
-		int			tail;
+		int64		tail;
 		ExtVec		ready = {0}, queue = {0}, pages = {0}, data = {0}, pending = {0}, metafree = {0}, idle = {0};
 		ExtVec		byclass[SIFT_FSM_NCLASSES] = {{0}},
 					listed[SIFT_FSM_NCLASSES] = {{0}},
@@ -223,7 +223,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 		lag = quarantine_lag(rel, m->quarantine_blocks);
 		horizon = queue.n == 0 || FullTransactionIdIsValid(c->horizon) ? c->horizon : sift_horizon(rel);
 		vacuum_reading = !c->exclusive && queue.n > 0 && sift_horizon_vacuum_reading(rel);
-		for (int i = 0; i < queue.n; i++)
+		for (Size i = 0; i < queue.n; i++)
 		{
 			const SiftFsmExtent *q = &queue.v[i];
 			bool		meta = sift_fsm_dir_find(&dir, q->start) >= 0;
@@ -256,16 +256,16 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 			old_head[k] = m->class_head[k];
 			if (!meta_only)
 				sift_fsm_walk_list(rel, old_head[k], k, &listed[k], &listed_pages[k]);
-			for (int i = 0; i < listed[k].n; i++)
+			for (Size i = 0; i < listed[k].n; i++)
 				sift_fsm_extvec_add(&ready, listed[k].v[i].start, listed[k].v[i].nblocks, InvalidFullTransactionId);
 		}
-		for (int i = 0; i < ready.n; i++)
+		for (Size i = 0; i < ready.n; i++)
 			sift_fsm_extvec_add(&data, ready.v[i].start, ready.v[i].nblocks, InvalidFullTransactionId);
 		coalesce(rel, &data);
 		if (new_hw != NULL && !meta_only && !claimed)
 		{
 			sift_fsm_slabs_idle(rel, SLABS(root), meta_free, hw, c->trim_inner_slabs, &idle);
-			for (int i = 0; i < idle.n; i++)
+			for (Size i = 0; i < idle.n; i++)
 			{
 				sift_fsm_extvec_add(&data, idle.v[i].start, idle.v[i].nblocks, InvalidFullTransactionId);
 				meta_free -= idle.v[i].nblocks;
@@ -277,8 +277,8 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 			cut = data.v[tail].start;
 		if (new_hw != NULL && !meta_only && !claimed && !slab_moved)
 			vacated = plan_slab_move(root, tail >= 0 ? cut : hw, &data, &pages, listed_pages, &home);
-		for (int i = 0; i < data.n; i++)
-			if (i != tail)
+		for (Size i = 0; i < data.n; i++)
+			if ((int64) i != tail)
 				cut_into_classes(byclass, data.v[i].start, data.v[i].nblocks);
 		for (int k = 0; k < SIFT_FSM_NCLASSES && !meta_only; k++)
 		{
@@ -287,7 +287,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 			{
 				lists_changed = true;
 				newpages += pages_for(byclass[k].n);
-				for (int i = 0; i < listed_pages[k].n; i++)
+				for (Size i = 0; i < listed_pages[k].n; i++)
 					sift_fsm_extvec_add(&pages, listed_pages[k].v[i].start, 1, InvalidFullTransactionId);
 			}
 		}
@@ -323,8 +323,8 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 			BlockNumber heads[SIFT_FSM_NCLASSES];
 			BlockNumber qhead = InvalidBlockNumber, qtail = InvalidBlockNumber;
 			BlockNumber *taken = palloc(Max(newpages, 1) * sizeof(BlockNumber));
-			int			ntaken = 0,
-						nput = pages.n;
+			int			ntaken = 0;
+			Size		nput = pages.n;
 			PGAlignedBlock scratch;
 			SlabBlocks	take,
 						put;
@@ -336,18 +336,18 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 				sift_fsm_slab_add(scratch.data, home.start, home.nblocks);
 			sift_fsm_dir_free(&dir);
 			dir = sift_fsm_dir_read(rel, scratch.data, NULL);
-			for (int i = 0; i < metafree.n; i++)
+			for (Size i = 0; i < metafree.n; i++)
 				nput += metafree.v[i].nblocks;
 			take = slab_blocks(newpages);
-			put = slab_blocks(nput);
+			put = slab_blocks((int) nput);
 			for (int i = 0; i < newpages; i++)
 			{
 				taken[i] = sift_fsm_dir_take(&dir);
 				slab_blocks_add(&take, &dir, taken[i]);
 			}
-			for (int i = 0; i < pages.n; i++)
+			for (Size i = 0; i < pages.n; i++)
 				slab_blocks_add(&put, &dir, pages.v[i].start);
-			for (int i = 0; i < metafree.n; i++)
+			for (Size i = 0; i < metafree.n; i++)
 				for (uint32 b = 0; b < metafree.v[i].nblocks; b++)
 					slab_blocks_add(&put, &dir, metafree.v[i].start + b);
 			sift_fsm_dir_free(&dir);
@@ -362,8 +362,8 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 					continue;
 				for (int p = pages_for(byclass[k].n) - 1; p >= 0; p--)
 				{
-					int			from = p * SIFT_FSM_PAGE_CAP,
-								cnt = Min(byclass[k].n - from, (int) SIFT_FSM_PAGE_CAP);
+					Size		from = (Size) p * SIFT_FSM_PAGE_CAP;
+					int			cnt = (int) Min(byclass[k].n - from, (Size) SIFT_FSM_PAGE_CAP);
 					BlockNumber blk = taken[ntaken++];
 					Page		pg = sift_newlog_page(&lists, blk);
 
@@ -381,8 +381,8 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 
 				for (int p = pages_for(pending.n) - 1; p >= 0; p--)
 				{
-					int			from = p * SIFT_FSM_PAGE_CAP,
-								cnt = Min(pending.n - from, (int) SIFT_FSM_PAGE_CAP);
+					Size		from = (Size) p * SIFT_FSM_PAGE_CAP;
+					int			cnt = (int) Min(pending.n - from, (Size) SIFT_FSM_PAGE_CAP);
 					BlockNumber blk = taken[ntaken++];
 					Page		pg = sift_newlog_page(&lists, blk);
 
@@ -415,13 +415,13 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 				if (!keep[k])
 				{
 					m->class_head[k] = heads[k];
-					m->class_free_extents[k] = byclass[k].n;
+					m->class_free_extents[k] = (uint32) byclass[k].n;
 				}
 			m->quarantine_head = qhead;
 			m->quarantine_tail = qtail;
-			m->quarantine_extents = pending.n;
+			m->quarantine_extents = (uint32) pending.n;
 			m->quarantine_blocks = 0;
-			for (int i = 0; i < pending.n; i++)
+			for (Size i = 0; i < pending.n; i++)
 				m->quarantine_blocks += pending.v[i].nblocks;
 			sift_fsm_root_seal(wroot);
 			if (new_hw != NULL && cut != InvalidBlockNumber)
@@ -429,7 +429,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 			sift_fsm_xlog_done(c, &x);
 			sift_fsm_slab_mark(rel, put.chain, put.nchain, true);
 		}
-		for (int i = 0; i < metafree.n; i++)
+		for (Size i = 0; i < metafree.n; i++)
 			freed += metafree.v[i].nblocks;
 		if (home.nblocks > 0)
 		{

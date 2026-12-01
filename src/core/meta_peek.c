@@ -3,12 +3,25 @@
  */
 #include "postgres.h"
 
+#include "access/heapam.h"
+#include "access/htup_details.h"
+#include "access/relation.h"
+#include "access/table.h"
+#include "access/xact.h"
+#include "catalog/pg_class.h"
+#include "catalog/pg_index.h"
 #include "storage/bufmgr.h"
+#include "storage/lmgr.h"
 #include "utils/rel.h"
+#include "utils/snapmgr.h"
+#include "utils/syscache.h"
 
 #include "col/f2/vacuum/run.h"
 #include "core/f2/meta_prefix.h"
 #include "core/f1/page.h"
+#include "core/maint/maint.h"
+#include "core/maint/sched.h"
+#include "core/quarantine/quarantine.h"
 #include "core/sql/inspect_ops.h"
 #include "core/meta_peek.h"
 #include "core/ops.h"
@@ -83,6 +96,81 @@ sift_maint_storage_step(Relation rel, const SiftMaintClaim *claim)
 	if (!index && !table)
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not an index of format major 2 or a sift_table of format major 2", RelationGetRelationName(rel))));
 	return sift_f2_maint_step(rel, claim);
+}
+
+void
+sift_maint_rescan_db(void)
+{
+	int			n = 0,
+				cap = 64;
+	Oid		   *oids = palloc((Size) cap * sizeof(Oid));
+	Relation	pg_class;
+	TableScanDesc scan;
+	HeapTuple	tup;
+
+	StartTransactionCommand();
+	PushActiveSnapshot(GetTransactionSnapshot());
+	pg_class = table_open(RelationRelationId, AccessShareLock);
+	scan = table_beginscan_catalog(pg_class, 0, NULL);
+	while ((tup = heap_getnext(scan, ForwardScanDirection)) != NULL)
+	{
+		Form_pg_class cls = (Form_pg_class) GETSTRUCT(tup);
+		SiftApiAm	am;
+		bool		valid = true;
+
+		if (cls->relpersistence == RELPERSISTENCE_TEMP ||
+			!(cls->relkind == RELKIND_INDEX || cls->relkind == RELKIND_RELATION || cls->relkind == RELKIND_MATVIEW) ||
+			!sift_api_am_by_oid(cls->relam, &am))
+			continue;
+		if ((cls->relkind == RELKIND_INDEX) == (am == SIFT_API_TABLE))
+			continue;
+		if (cls->relkind == RELKIND_INDEX)
+		{
+			HeapTuple	itup = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(cls->oid));
+
+			valid = HeapTupleIsValid(itup) && ((Form_pg_index) GETSTRUCT(itup))->indisvalid && ((Form_pg_index) GETSTRUCT(itup))->indisready;
+			if (HeapTupleIsValid(itup))
+				ReleaseSysCache(itup);
+		}
+		if (valid)
+		{
+			if (n == cap)
+			{
+				cap *= 2;
+				oids = repalloc_extended(oids, (Size) cap * sizeof(Oid), MCXT_ALLOC_HUGE);
+			}
+			oids[n++] = cls->oid;
+		}
+	}
+	table_endscan(scan);
+	table_close(pg_class, AccessShareLock);
+	for (int i = 0; i < n; i++)
+	{
+		Oid			relid = oids[i];
+		Relation	rel;
+
+		CHECK_FOR_INTERRUPTS();
+		if (!ConditionalLockRelationOid(relid, AccessShareLock))
+			continue;
+		rel = try_relation_open(relid, NoLock);
+		if (rel != NULL)
+		{
+			if (!sift_index_quarantined(rel))
+			{
+				if ((rel->rd_rel->relkind == RELKIND_INDEX && sift_meta_is_f2(rel)) ||
+					(rel->rd_rel->relkind == RELKIND_RELATION && sift_tbl_is_table(rel) && sift_meta_resolve_major(rel) == SIFT_FORMAT2_MAJOR))
+					sift_f2_rescan_rel(rel);
+				else if (sift_mops_of(rel) != NULL)
+					(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = relid,.kind = SIFT_MK_BM25_MERGE,.tier = SIFT_MAINT_TIER_DEFAULT});
+			}
+			relation_close(rel, AccessShareLock);
+		}
+		else
+			UnlockRelationOid(relid, AccessShareLock);
+	}
+	pfree(oids);
+	PopActiveSnapshot();
+	CommitTransactionCommand();
 }
 
 const SiftInspectOps *

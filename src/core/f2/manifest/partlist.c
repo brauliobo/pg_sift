@@ -24,7 +24,8 @@ partlist_anchor(Relation rel, const SiftPartListPageData *l, const char *page)
 SiftPartDesc *
 sift_mf_read_parts_chain(Relation rel, const SiftPartitionEntry *entry, int *nparts, BlkVec *blocks, int *pages, SiftColDeltaAnchor *anchor)
 {
-	SiftPartDesc *out = palloc(Max(entry->nparts, 1) * sizeof(SiftPartDesc));
+	/* check-memory: allow one huge array of part descriptors for one partition */
+	SiftPartDesc *out = palloc_extended(Max((Size) entry->nparts, (Size) 1) * sizeof(SiftPartDesc), MCXT_ALLOC_HUGE);
 	int			n = 0;
 
 	if (anchor != NULL)

@@ -223,5 +223,5 @@ sift_maint_fg_note(SiftMaintShmem *m, bool write)
 bool
 sift_maint_idle(SiftMaintShmem *m)
 {
-	return m->nqueued == 0 && m->nclaimed == 0 && pg_atomic_read_u32(&m->active_workers) == 0;
+	return m->nqueued == 0 && m->nclaimed == 0 && pg_atomic_read_u32(&m->active_workers) == 0 && !m->rescan_needed;
 }
