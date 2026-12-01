@@ -3,8 +3,11 @@
 
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
+#include "optimizer/paths.h"
+#include "optimizer/prep.h"
 #include "optimizer/tlist.h"
 #include "utils/lsyscache.h"
 
@@ -103,4 +106,19 @@ sift_agg_scan_tlist(const List *exprs, Index relid, NodeTag extra)
 		tlist = lappend(tlist, makeTargetEntry((Expr *) copyObject(n), list_length(tlist) + 1, NULL, false));
 	}
 	return tlist;
+}
+
+Path *
+sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, double groups)
+{
+	AggClauseCosts costs = {0};
+	const bool	hashed = root->processed_groupClause != NIL && root->numOrderedAggs == 0 && grouping_is_hashable(root->processed_groupClause);
+	AggStrategy strategy = hashed ? AGG_HASHED : root->parse->groupClause != NIL ? AGG_SORTED : AGG_PLAIN;
+	Path	   *in = input_rel->cheapest_total_path;
+
+	if (!hashed && !pathkeys_contained_in(root->group_pathkeys, in->pathkeys))
+		in = (Path *) create_sort_path(root, input_rel, in, root->group_pathkeys, -1.0);
+	get_agg_clause_costs(root, AGGSPLIT_SIMPLE, &costs);
+	set_pathtarget_cost_width(root, target);
+	return (Path *) create_agg_path(root, out, in, target, strategy, AGGSPLIT_SIMPLE, root->processed_groupClause, having, &costs, groups);
 }

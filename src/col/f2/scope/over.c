@@ -20,6 +20,7 @@
 
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/store/jsonb_path.h"
 
 struct GoneGranule
 {
@@ -632,18 +633,12 @@ added_parts_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p)
 }
 
 static bool
-path_tag_exact(uint8 tag)
-{
-	return tag == 0 || tag == SIFT_COLTAG_JNULL || tag == SIFT_COLTAG_ROOTKEY;
-}
-
-static bool
 slab_paths_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb)
 {
 	for (int m = 0; p->path_meas >> m; m++)
 		if ((p->path_meas >> m) & 1)
 			for (int r = 0; r < rb->n; r++)
-				if (!path_tag_exact(rb->tag[p->sc->meas_leaf[m]][r]))
+				if (!sift_f2_path_tag_exact(rb->tag[p->sc->meas_leaf[m]][r]))
 					return false;
 	return true;
 }
@@ -720,25 +715,8 @@ part_path_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf)
 		return false;
 	exc = sift_f2s_slot_exc(p, s, &nexc);
 	for (uint32 e = 0; e < nexc; e++)
-		if (exc[e].col == phys)
-		{
-			const SiftPart *part = sift_f2s_slot_part(p, s);
-			bool	   *want = palloc0(part->hdr.ncols * sizeof(bool));
-			const SiftGranuleDesc *gd = &sift_f2s_slot_gdir(p, s)[exc[e].granule];
-			char	   *rec = palloc(gd->data_len);
-			SiftGranuleView v;
-			uint8		tags[SIFT_GRANULE_ROWS];
-
-			want[phys] = true;
-			sift_part_read_granule_into(p->rel, part, exc[e].granule, want, gd, rec);
-			v = sift_granule_open_part(p->rel, part, rec, gd->data_len, gd);
-			sift_granule_tags(&v, phys, tags);
-			pfree(rec);
-			pfree(want);
-			for (int r = 0; r < gd->nrows; r++)
-				if (!path_tag_exact(tags[r]))
-					return false;
-		}
+		if (exc[e].col == phys && !sift_f2_path_granule_exact(p->rel, sift_f2s_slot_part(p, s), sift_f2s_slot_gdir(p, s), &exc[e]))
+			return false;
 	return true;
 }
 

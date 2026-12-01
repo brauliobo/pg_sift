@@ -159,10 +159,12 @@ begin_par(SiftAggState *st, CustomScanState *node, EState *estate)
 static void
 agg_begin(CustomScanState *node, EState *estate, int eflags)
 {
-	SiftAggState    *st = (SiftAggState *) node;
+	SiftAggState *st = (SiftAggState *) node;
+	const CustomScan *plan = (const CustomScan *) node->ss.ps.plan;
+	const Bitmapset *paths;
 
 	SIFT_TEST_GATE(sift_test_par_gate && IsParallelWorker(), 10);
-	st->spec = sift_agg_spec_unpack(((CustomScan *) node->ss.ps.plan)->custom_private, estate->es_param_list_info);
+	st->spec = sift_agg_spec_unpack(plan->custom_private, estate->es_param_list_info);
 	sift_agg_exec_begin(st->spec, &node->ss.ps);
 	sift_agg_marker_begin(st->spec, estate, eflags);
 	sift_agg_part_prune_exec(st->spec, &node->ss.ps, eflags);
@@ -183,6 +185,18 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 		for (int k = 0; k < st->nsources; k++)
 			sift_agg_source_enter(st->sources[k].index != NULL ? st->sources[k].index : st->sources[k].heap, st->sources[k].index == NULL, estate->es_snapshot);
 	require_formats(st);
+	paths = st->spec->ext == NULL && plan->custom_plans != NIL ? sift_agg_numeric_paths(st->spec) : NULL;
+	if (paths != NULL)
+	{
+		const SiftAggScanSrc *src = &st->sources[0];
+
+		if ((eflags & EXEC_FLAG_EXPLAIN_ONLY) || !src->ops->jsonb->paths_exact(source_host(src), src->index == NULL, paths))
+		{
+			st->fallback = ExecInitNode(linitial(plan->custom_plans), estate, eflags);
+			node->custom_ps = list_make1(st->fallback);
+		}
+		return;
+	}
 	if (st->star != NULL && st->nsources == 1)
 		sift_agg_star_fact(st->star, st->spec, &(SiftAggFoundFact) {st->sources[0].ops, st->sources[0].heap, st->sources[0].index, estate->es_snapshot});
 	begin_arm(st, node, estate, eflags);
@@ -580,7 +594,8 @@ static TupleTableSlot *
 agg_exec(CustomScanState *node)
 {
 	MemoryContext old = CurrentMemoryContext;
-	TupleTableSlot *slot = ExecScan(&node->ss, agg_next, agg_recheck);
+	SiftAggState *st = (SiftAggState *) node;
+	TupleTableSlot *slot = st->fallback != NULL ? ExecProcNode(st->fallback) : ExecScan(&node->ss, agg_next, agg_recheck);
 
 	MemoryContextSwitchTo(old);
 	return slot;
@@ -695,6 +710,8 @@ agg_rescan(CustomScanState *node)
 {
 	SiftAggState    *st = (SiftAggState *) node;
 
+	if (st->fallback != NULL && node->ss.ps.chgParam == NULL)
+		ExecReScan(st->fallback);
 	(void) agg_run_end(st);
 	st->rows = NULL;
 	st->gpu = (SiftAggGpu) {0};
@@ -733,6 +750,12 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	SiftAggExplainStats ex = {0};
 	uint32		dim_hits,
 				dim_built;
+
+	if (st->fallback != NULL && es->analyze)
+	{
+		ExplainPropertyText("Aggregate Source", "PostgreSQL", es);
+		return;
+	}
 
 	sift_agg_explain_index(es, RelationGetRelid(st->sources[0].index == NULL ? st->sources[0].heap : st->sources[0].index), st->sources[0].index == NULL);
 	sift_agg_explain_parts(st->spec, es);

@@ -531,6 +531,17 @@ member_vatt(void *arg, const Expr *e, Oid *typid)
 	return flag;
 }
 
+bool
+sift_agg_read_numeric_path(AggPlan *p, const Expr *e, SiftAggCol *out)
+{
+	SiftAggRel rel = sift_agg_plan_rel(p);
+	List *path;
+
+	rel.numeric_paths = p->numeric_paths && rel.ops != NULL && rel.ops->jsonb != NULL && rel.ops->jsonb->paths_exact != NULL;
+	return rel.numeric_paths && e != NULL && exprType((const Node *) e) == NUMERICOID &&
+		(sift_agg_json_read(&rel, index_docs_as_columns(p, e), out) || sift_agg_json_map_member(&rel, e, out, &path));
+}
+
 /* A column the scan reads as a value: a column of the index, the text or the float8 of a key of a jsonb document, a payload column of a dimension or the element of the unnest */
 bool
 sift_agg_read_of(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out)

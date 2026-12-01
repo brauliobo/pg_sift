@@ -18,6 +18,7 @@
 #include "agg/ext.h"
 #include "agg/pct.h"
 #include "agg/plan/int.h"
+#include "agg/settings.h"
 #include "agg/argext/argext.h"
 #include "agg/argext/sql.h"
 #include "agg/distinct/distinct.h"
@@ -152,4 +153,14 @@ sift_agg_kind_takes(SiftAggKind kind, Oid typid)
 		default:
 			return true;
 	}
+}
+
+bool
+sift_agg_kind_takes_col(SiftAggKind kind, const SiftAggCol *col)
+{
+	if (col->jleaf > 0 && col->typid == NUMERICOID)
+		return kind >= SAGG_COUNT && kind <= SAGG_MAX;
+	if (col->jleaf > 0 && col->typid == FLOAT4OID && kind == SAGG_SUM)
+		return !sift_agg_exact_float;
+	return sift_agg_kind_takes(kind, col->typid);
 }

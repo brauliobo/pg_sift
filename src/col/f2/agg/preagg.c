@@ -158,10 +158,10 @@ find_dim(const SiftPreaggCubeDesc *cd, int leaf, SiftPreaggDimKind kind)
 }
 
 static int
-find_meas(const SiftPreaggCubeDesc *cd, int leaf, bool is_float, bool numeric)
+find_meas(const SiftPreaggCubeDesc *cd, int leaf, bool is_float, bool scaled)
 {
 	for (int m = 0; m < cd->nmeasures; m++)
-		if (cd->meas_leaf[m] == leaf && (cd->meas_kind[m] >= SIFT_PMEAS_F4) == is_float && (cd->meas_kind[m] == SIFT_PMEAS_NUM64) == numeric)
+		if (cd->meas_leaf[m] == leaf && (cd->meas_kind[m] >= SIFT_PMEAS_F4) == is_float && (cd->meas_kind[m] == SIFT_PMEAS_NUM64) == scaled)
 			return m;
 	return -1;
 }
@@ -215,9 +215,9 @@ static bool
 path_measure(const SiftAggCol *arg, const SiftColDef *d)
 {
 	return !arg->jtype && d->kind == SIFT_COLK_SCALAR && d->lane == 0 && d->path[0] != '\0' &&
-		((arg->typid == FLOAT8OID && d->store == SIFT_COLS_F8) ||
+		((arg->typid == FLOAT8OID && d->store == SIFT_COLS_F8) || (arg->typid == FLOAT4OID && d->store == SIFT_COLS_F4) ||
 		 (d->store == SIFT_COLS_INT && d->type >= SIFT_COLT_INT2 && d->type <= SIFT_COLT_INT8 &&
-		  (arg->typid == INT2OID || arg->typid == INT4OID || arg->typid == INT8OID)));
+		  (arg->typid == INT2OID || arg->typid == INT4OID || arg->typid == INT8OID || (arg->typid == NUMERICOID && arg->scale == 0))));
 }
 
 /* Where the aggregate is in the cube: false when it is not */
@@ -250,7 +250,7 @@ bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 	}
 	else if (sift_agg_exact_float && is_float && (a->kind == SAGG_SUM || a->kind == SAGG_AVG))
 		return false;
-	else if ((m = find_meas(cd, leaf, is_float, numeric)) >= 0)
+	else if ((m = find_meas(cd, leaf, is_float, numeric && a->arg.jleaf == 0)) >= 0)
 	{
 		if (numeric && cd->meas_kind[m] == SIFT_PMEAS_NUM64 && schema->cols[today].scale != a->arg.scale)
 			return false;

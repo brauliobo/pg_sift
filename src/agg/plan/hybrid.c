@@ -85,7 +85,7 @@ sift_agg_source_group_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo 
 
 	for (bool members = true;; members = false)
 	{
-		AggPlan		p = {.root = root,.rel = input_rel,.out = output_rel,.batch_ok = true,.members = members};
+		AggPlan		p = {.root = root,.rel = input_rel,.out = output_rel,.batch_ok = true,.members = members,.numeric_paths = true};
 		bool		ok;
 
 		if (!sift_agg_plan_bind(&p, s, rel))

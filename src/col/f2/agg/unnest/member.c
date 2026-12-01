@@ -62,7 +62,7 @@ put(UnRun *u, int i, uint32 r, bool number, double f, const char *pay, uint32 le
 	SiftAggJsonValue val = {.value = Float8GetDatum(f)};
 	SiftAggJsonExc res = SAGG_JX_VALUE;
 
-	if (number && c->typid != FLOAT8OID && sift_agg_json_float_int(c->typid, f, &val.value) != SAGG_JX_VALUE)
+	if (number && c->cls != SAGG_C_F64 && sift_agg_json_float_int(c->typid, f, &val.value) != SAGG_JX_VALUE)
 		return false;
 	if (!number)
 		res = sift_agg_json_exception_read(c->typid, c->jsonb_cast, pay, len, u->bcx, &val);
@@ -70,8 +70,8 @@ put(UnRun *u, int i, uint32 r, bool number, double f, const char *pay, uint32 le
 		return false;
 	if (res != SAGG_JX_VALUE)
 		return true;
-	if (c->typid == FLOAT8OID)
-		((double *) u->jdata[i])[r] = DatumGetFloat8(val.value);
+	if (c->cls == SAGG_C_F64)
+		((double *) u->jdata[i])[r] = number ? f : sift_agg_json_float(c->typid, val.value);
 	else
 		((int64 *) u->jdata[i])[r] = sift_agg_json_int(c->typid, val.value);
 	u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
@@ -137,7 +137,7 @@ number_member(UnRun *u, int i, uint64 tid, uint32 r, double f)
 {
 	Datum		ignored;
 
-	if (u->cols[i].typid != FLOAT8OID && sift_agg_json_float_int(u->cols[i].typid, f, &ignored) == SAGG_JX_INEXACT)
+	if (u->cols[i].cls != SAGG_C_F64 && sift_agg_json_float_int(u->cols[i].typid, f, &ignored) == SAGG_JX_INEXACT)
 		heap_member(u, i, tid, r);
 	else if (!put(u, i, r, true, f, NULL, 0))
 		raised(u, r);
@@ -196,7 +196,7 @@ sift_f2_unnest_member_column(UnRun *u, int i, const SiftF2ExtBatch *b, const Sif
 			else
 				heap_member(u, i, b->tid[r], r);
 		}
-	u->fv[i] = (SiftVec) {.data = u->jdata[i],.valid = u->jvalid[i],.len = b->n,.all_valid = false,.dense = true,.type = u->cols[i].typid == FLOAT8OID ? SVEC_F64 : SVEC_I64};
+	u->fv[i] = (SiftVec) {.data = u->jdata[i],.valid = u->jvalid[i],.len = b->n,.all_valid = false,.dense = true,.type = u->cols[i].cls == SAGG_C_F64 ? SVEC_F64 : SVEC_I64};
 }
 
 void
