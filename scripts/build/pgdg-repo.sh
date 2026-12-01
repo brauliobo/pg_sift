@@ -4,7 +4,7 @@
 set -euo pipefail
 . "$(dirname "$0")/apt-install.sh"
 sudo install -d /usr/share/postgresql-common/pgdg
-apt_bounded $((APT_UNIT * 5 / 2)) curl -fsSL --max-time 30 --retry 3 -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+apt_bounded $((APT_UNIT * 3)) curl -fsSL --max-time 25 --retry 5 --retry-all-errors --retry-delay 2 -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
 . /etc/os-release
 echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" |
 	sudo tee /etc/apt/sources.list.d/pgdg.list

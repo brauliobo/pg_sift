@@ -133,6 +133,8 @@ tap_shell col/auto_merge/oltp_isolation
 [[ ! -v 'J_SUITE[tap-shell-col/auto_merge/oltp_isolation]' ]] || J_AFTER['tap-shell-col/auto_merge/oltp_isolation']=last
 # the scaling gate (a build of the 8-page flavour of the library and 50 s of timings) is a job of the quick tier only when the run was asked for it by the diff: scripts/ci/areas.tsv names its files
 if [[ -n ${SIFT_CI_AFFECTED:-} && tap-shell-core/scaling_slope =~ $SIFT_CI_AFFECTED ]]; then tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby); else tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby core/scaling_slope); fi
+# The scaling gate checks wall-clock slopes across table sizes and needs the runner to itself.
+[[ ! -v 'J_SUITE[tap-shell-core/scaling_slope]' ]] || J_AFTER['tap-shell-core/scaling_slope']=2/4
 [[ ! -v 'J_SUITE[tap-shell-core/load_gate]' ]] || J_AFTER['tap-shell-core/load_gate']=last
 slope_shards
 fault_smoke

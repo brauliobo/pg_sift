@@ -204,7 +204,7 @@ if [[ $MODE == --selftest ]]; then
 	if st_on spread; then
 		# the CPU-bound jobs (HEAVY_JOBS of scripts/ci/shards.sh) are spread: no shard has two more of them than another, in every tier and layout
 		for lay in quick:3 quick:4; do
-			counts=$(for k in $(seq 1 "${lay#*:}"); do plan_of "${lay%:*}" 18 $k/${lay#*:}; awk '$1 ~ /^(difftest|hardened|fuzz|release-library-regress|tap-shell-core\/scaling_slope)/ && $3 == "pool" {n++} END {print n + 0}' <<<"$PLAN_OUT"; done | sort -n)
+			counts=$(for k in $(seq 1 "${lay#*:}"); do plan_of "${lay%:*}" 18 $k/${lay#*:}; awk '$1 ~ /^(difftest|hardened|fuzz|release-library-regress)/ && $3 == "pool" {n++} END {print n + 0}' <<<"$PLAN_OUT"; done | sort -n)
 			lo=$(head -1 <<<"$counts"); hi=$(tail -1 <<<"$counts")
 			(( hi - lo <= 1 )) || { echo "FAIL: the ${lay%:*} tier cut in ${lay#*:} shards has $lo to $hi CPU-bound jobs in a shard (at most one apart)"; bad=1; }
 		done
@@ -215,6 +215,10 @@ if [[ $MODE == --selftest ]]; then
 		out=$(env SIFT_FORMAT=2 SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_SHARD=3/4 "$0" --plan quick)
 		[[ $(awk '$1 == "tap-shell-agg/viability_gate" { print $3 }' <<<"$out") == after ]] || {
 			echo "FAIL: the viability gate must run after the pool on shard 3/4"; bad=1
+		}
+		out=$(env SIFT_FORMAT=2 SIFT_CI_AFFECTED=. SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_SHARD=2/4 "$0" --plan quick)
+		[[ $(awk '$1 == "tap-shell-core/scaling_slope" { print $3 }' <<<"$out") == after ]] || {
+			echo "FAIL: the scaling slope gate must run after the pool on shard 2/4"; bad=1
 		}
 		# The combined and individual plans agree for a pool-only shard and shards with jobs after the pool.
 		for k in 1/3 3/3 3/4; do
