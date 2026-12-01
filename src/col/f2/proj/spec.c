@@ -482,6 +482,11 @@ distinct_key(Parser *ps, SiftProjSpec *s, int leaf)
 {
 	bool		keyed = false;
 
+	if (ps->cols->col[leaf].kind == SIFT_CELL_F8)
+	{
+		fail(ps, "distinct column \"%s\" is a floating point column, whose groups the projection cannot keep exactly", ps->cols->col[leaf].name);
+		return;
+	}
 	if (s->distinct_leaf >= 0 && s->distinct_leaf != leaf)
 		fail(ps, "%s", "one count(DISTINCT) column per projection: list the others in GROUP BY");
 	for (int i = 0; i < s->nkeys; i++)
