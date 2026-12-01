@@ -720,6 +720,7 @@ sift_agg_group_recycle(SiftAggGroup *g)
 	{
 		AggSet	   *set = &g->set[s];
 
+		group_compact_free(set);
 		if (set->nk == 0)
 			memset(set->plain, 0, Max(g->spec->naggs, 1) * sizeof(AggAcc));
 		else
@@ -801,8 +802,6 @@ sift_agg_group_finish(SiftAggGroup *g)
 	group_rows_drain(g);
 	group_dist_finish(g);
 	group_bulk_settle(g);
-	for (int s = 0; s < g->nsets && g->spec->topk == 0; s++)
-		group_compact_flush(g, &g->set[s]);
 	group_sets_settle(g);
 	group_spill_if_over(g);
 	group_mem_check(g, true);
@@ -818,8 +817,11 @@ finish_in_cx(SiftAggGroup *g)
 	g->cur = 0;
 	for (int s = 0; s < g->nsets; s++)
 	{
-		g->set[s].emit_at = 0;
-		g->set[s].emitted = false;
+		AggSet	   *set = &g->set[s];
+
+		Assert(set->cmp == NULL || (set->ht.count == 0 && !g->spilled && !g->frozen));
+		set->emit_at = 0;
+		set->emitted = false;
 	}
 	if (!g->spilled)
 		return;
@@ -835,6 +837,8 @@ next_group(SiftAggGroup *g, AggSet *set, Datum *values, bool *isnull)
 	const SiftAggSlot64 *s;
 	uint32		ahead;
 
+	if (set->cmp != NULL)
+		return group_compact_next(g, set, values, isnull);
 	if (set->nk == 0)
 	{
 		if (set->emitted || !set->plain_row)
@@ -873,8 +877,6 @@ sift_agg_group_next(SiftAggGroup *g, Datum *values, bool *isnull)
 
 	if (g->bulk != NULL)
 		return group_bulk_next(g, values, isnull);
-	for (int s = 0; s < g->nsets; s++)
-		group_compact_flush(g, &g->set[s]);
 	do
 		for (; g->cur < g->nsets; g->cur++)
 		{

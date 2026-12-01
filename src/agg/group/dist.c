@@ -51,6 +51,7 @@ group_state(AggSet *set, const uint8 *prefix, uint32 plen)
 	SiftAggSlot64 *s;
 	uint64		nulls;
 
+	Assert(set->cmp == NULL);
 	memcpy(&nulls, prefix, sizeof(nulls));
 	if (set->owner->gkeys != NULL)
 	{
@@ -927,11 +928,16 @@ group_dist_finish(SiftAggGroup *g)
 					by_gid = slots_by_gid(&set->ht);
 				at.by_gid = by_gid;
 				sift_du64g_groups(set->gflat[k], emit_group, &at);
+				sift_du64g_free(set->gflat[k]);
+				set->gflat[k] = NULL;
 			}
 		if (by_gid != NULL)
 			pfree(by_gid);
 		if (set->dist != NULL)
+		{
+			group_compact_flush(g, set);
 			sift_distinct_finish(set->dist);
+		}
 		if (set->nk == 0)
 			for (int k = 0; k < g->ndist; k++)
 			{
