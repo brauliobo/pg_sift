@@ -394,6 +394,7 @@ TESTING_REGRESS += col/f2/quarantine
 TESTING_REGRESS += col/f2/relcache_scan_delta
 TESTING_REGRESS += col/f2/relcache_uaf_closure
 TESTING_REGRESS += col/f2/reloptions_deprecated
+TESTING_REGRESS += col/f2/scope_build_evict_l1pool
 TESTING_REGRESS += col/f2/scope_ddl
 TESTING_REGRESS += col/f2/scope_live
 TESTING_REGRESS += col/f2/size

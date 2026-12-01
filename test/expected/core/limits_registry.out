@@ -101,6 +101,8 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  s3_part_min          | S3_PART_MIN                     |            16777216 | t         | t
  scan_filters         | SIFT_COLSRC_MAX_FILTERS         |                  64 | t         | f
  scope_batch_entries  | SIFT_SCOPE_BATCH_MAX_ENTRIES    |          2147483648 | t         | t
+ scope_build_mem_min  | SIFT_SCOPE_BUILD_MEM_MIN        |            16777216 | t         | t
+ scope_pool_inline    | SIFT_SCOPE_POOL_INLINE          |            16777216 | t         | t
  semi_set             | SIFT_SEMI_MAX_SET               |               65536 | t         | f
  set_keys             | SIFT_CSET_LIMIT                 |                  32 | t         | f
  set_keys_max         | SIFT_CSET_LIMIT_MAX             |                1024 | t         | f
@@ -144,7 +146,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset          | SIFT_WINX_MAX_OFFSET            |                4096 | t         | f
  write_buffer_kb      | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | f
  zstd_dict_bytes      | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | f
-(140 rows)
+(142 rows)
 
 -- a hooked limit is lowered for the session and comes back with RESET
 SET sift.test_limits = 'query_bytes=64, phrase_terms=3';

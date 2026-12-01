@@ -914,7 +914,7 @@ sift_smonth_get(SiftScopeMonthTable *t, int32 month_id, SiftScopeShape shape)
 	t->n++;
 	t->e[at].month_id = month_id;
 	sift_scube_init(&t->e[at].cube, shape);
-	t->bytes += sift_scube_bytes(&t->e[at].cube);
+	t->bytes += sift_scube_bytes(&t->e[at].cube) - sizeof(t->e[at].cube);
 	if (t->unsorted && t->n * 2 > t->ht_cap)
 		sift_idix_rebuild(&t->ht, &t->ht_cap, t->e, sizeof(*t->e), t->n);
 	else if (t->unsorted)
@@ -984,6 +984,6 @@ sift_smonth_bytes_sum(const SiftScopeMonthTable *t)
 	Size		n = (Size) t->cap * sizeof(*t->e) + (Size) t->ht_cap * sizeof(uint16);
 
 	for (uint32 i = 0; i < t->n; i++)
-		n += sift_scube_bytes(&t->e[i].cube);
+		n += sift_scube_bytes(&t->e[i].cube) - sizeof(t->e[i].cube);
 	return n;
 }

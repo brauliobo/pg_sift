@@ -630,6 +630,7 @@ col/f2/cube/object.c
 col/f2/cube/overlay.c
 col/f2/cube/overlay.h
 col/f2/cube/pairmap.c
+col/f2/cube/pool.c
 col/f2/cube/refresh.c
 col/f2/cube/ring_io.c
 col/f2/cube/route.c

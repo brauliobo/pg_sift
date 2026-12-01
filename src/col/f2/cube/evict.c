@@ -51,24 +51,36 @@ ring_bytes(const SiftScopeBuild *b, const KeyAcc *k)
 	return n;
 }
 
-/* Brings the bytes the build counts for a key, the heap of open nodes and the list of keys with month cubes in memory up to what the key holds now */
+/* Brings the bytes the build counts for a key, the heaps of open nodes and the list of keys with month cubes in memory up to what the key holds now */
 void
 sift_sbld_account(SiftScopeBuild *b, KeyAcc *k)
 {
-	Size		base = sizeof(*k) + ring_bytes(b, k) + sift_scube_bytes(&k->l2_all),
-				open = sift_scube_bytes(&k->l1_all) + sift_smonth_bytes(&k->l1_months) + (Size) k->capmembers * sizeof(int64),
+	Size		base = sizeof(*k) + ring_bytes(b, k) + sift_scube_bytes(&k->l2_all) - sizeof(k->l2_all),
+				open = (sift_scube_bytes(&k->l1_all) - sizeof(k->l1_all)) + sift_smonth_bytes(&k->l1_months) + (Size) k->capmembers * sizeof(int64),
 				l2m = sift_smonth_bytes(&k->l2_months);
 
 	b->live = b->live + base + open + l2m - k->est_base - k->est_open - k->est_l2m;
+	b->open_live = b->open_live + open - k->est_open;
 	b->l2m_live = b->l2m_live + l2m - k->est_l2m;
 	k->est_base = base;
 	k->est_open = open;
 	k->est_l2m = l2m;
 	b->open_size[k->ord] = open;
-	if (k->nrefs > 0)
+	if (k->nrefs >= SIFT_SCOPE_L1_MIN)
+	{
+		sift_mheap_remove(&b->open_small, k->ord);
 		sift_mheap_set(&b->open, k->ord);
-	else
+	}
+	else if (k->nrefs > 0)
+	{
 		sift_mheap_remove(&b->open, k->ord);
+		sift_mheap_set(&b->open_small, k->ord);
+	}
+	else
+	{
+		sift_mheap_remove(&b->open, k->ord);
+		sift_mheap_remove(&b->open_small, k->ord);
+	}
 	if (k->l2_months.n > 0 && !k->in_lru)
 		sift_sbld_lru_front(b, k);
 	else if (k->l2_months.n == 0)
@@ -154,26 +166,29 @@ spill_l2(SiftScopeBuild *b, KeyAcc *k)
 }
 
 /*
- * Brings the accumulators back under the budget: while what they hold besides the month cubes of level 2 is over three quarters of it, the key with
- * the largest open node is flushed (a flush moves the months of the node into those cubes, which a spill gives back, not a flush), then the keys
- * touched longest ago write their month cubes of level 2 to the spill file until the accumulators hold 85 hundredths. What is left is what each
- * active key holds at least: its cubes, its ring and its level-2 all-time cube. The pools, the nodes, the slices and the dictionary are the bytes
- * of the object, which no eviction gives back, so they are not counted.
+ * Brings the open-node and level-2 month accumulators under their own shares of the budget, independent of un-evictable base state (KeyAcc,
+ * rings, month map, level-2 all-time cube): evicts open nodes (preferring mature nodes with >= SIFT_SCOPE_L1_MIN refs before smaller ones)
+ * when open_live exceeds 1/2 of budget, and spills least-recently-touched level-2 month cubes when l2m_live exceeds 1/4 of budget.
  */
 void
 sift_sbld_evict_if_over(SiftScopeBuild *b)
 {
-	while (b->live - b->l2m_live > b->budget / 4 * 3)
+	Size		open_budget = b->budget / 2;
+	Size		l2m_budget = b->budget / 4;
+
+	while (b->open_live > open_budget)
 	{
 		uint32		ord = sift_mheap_top(&b->open);
 
+		if (ord == UINT32_MAX)
+			ord = sift_mheap_top(&b->open_small);
 		if (ord == UINT32_MAX)
 			break;
 		sift_sbld_flush_l1(b, b->acc[ord], true);
 		sift_sbld_account(b, b->acc[ord]);
 		b->stats.evictions++;
 	}
-	while (b->live > b->budget / 100 * 85 && b->lru_tail != NULL)
+	while (b->l2m_live > l2m_budget && b->lru_tail != NULL)
 		spill_l2(b, b->lru_tail);
 	b->stats.peak_live = Max(b->stats.peak_live, b->live);
 }

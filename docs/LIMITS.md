@@ -120,6 +120,8 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | minimum of the host-dependent dictionary ring cap | `4,096 (4 MiB) kB` | the ring is limited to the calculated cap | — | `col/dictshm/dictshm.c` |
 | largest object sent in one PUT before multipart upload is used | `5,368,709,120 (5 GiB) bytes` | the object is uploaded in parts | — | `col/f2/tier/tier.h` `SIFT_TIER_SINGLE_PUT_MAX` |
 | smallest part of an S3 or R2 multipart upload | `16,777,216 (16 MiB) bytes` | larger parts are used when needed to stay within S3_MAX_PARTS | — | `col/f2/tier/s3.c` `S3_PART_MIN` |
+| floor of the memory budget for a scope summary build | `16,777,216 (16 MiB) bytes` | larger maintenance_work_mem raises it; smaller values still get this floor | `maintenance_work_mem` | `col/f2/cube/meta.h` `SIFT_SCOPE_BUILD_MEM_MIN` |
+| inline byte cap of a scope build or refresh pool before spilling to a temporary file | `16,777,216 (16 MiB) bytes` | the pool spills to a temporary file | — | `col/f2/cube/int.h` `SIFT_SCOPE_POOL_INLINE` |
 
 ## Search index, storage and queries (`src/core`, `src/bm25`)
 

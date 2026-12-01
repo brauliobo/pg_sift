@@ -5,6 +5,8 @@
 #ifndef SIFT_COL_SCOPE_INT_H
 #define SIFT_COL_SCOPE_INT_H
 
+#include "storage/buffile.h"
+
 #include "col/f2/cube/meta.h"
 
 /* The records of a dim or a rollup: nk keys, the row count, then one SiftScopeGroupM for each measure (nk 1 is a SiftScopeGroup) */
@@ -136,8 +138,9 @@ typedef struct SiftKeyNodeRec
 	SiftScopeL1Node node;
 	const char *block;			/* ref_off .. the end of the month directory, one run of the source pool */
 	uint32		block_len;
-	uint32		block_off;		/* node.ref_off in the source pool */
+	uint64		block_off;		/* offset in the source pool or section */
 	const SiftScopeMeta *from;	/* the object the block is in, when it came from one (a refresh): its refs are read there */
+	const SiftScopeSection *sec;	/* non-NULL when block bytes are read from a spilled pool section */
 } SiftKeyNodeRec;
 
 typedef struct SiftKeyRec
@@ -154,13 +157,30 @@ typedef struct SiftKeyRec
 	uint32		l2block_off;
 } SiftKeyRec;
 
+#define SIFT_SCOPE_POOL_INLINE	(16 * 1024 * 1024)
+
+typedef struct SiftScopePool
+{
+	MemoryContext mcxt;
+	StringInfoData bytes;
+	BufFile    *file;
+	uint64		len;
+	uint64		limit;
+} SiftScopePool;
+
+extern void sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit);
+extern void sift_scpool_append(SiftScopePool *p, const void *data, uint64 len);
+extern void sift_scpool_append_section(SiftScopePool *p, const SiftScopeSection *s, uint64 off, uint64 len);
+extern void sift_scpool_read(void *arg, uint64 off, uint64 len, void *dst);
+extern SiftScopeSection sift_scpool_section(const SiftScopePool *p);
+extern void sift_scpool_close(SiftScopePool *p);
+
 typedef struct SiftEmit
 {
 	SiftScopeMetaHeader hdr;
 	const SiftScopeMapMeasures *map_meas;
 	const SiftScopePartMapEntry *parts;
-	const char *l0_pool;		/* the level-0 blob pool and the entries, as the builder or the old object hold them */
-	uint64		l0_pool_len;
+	SiftScopeSection l0;		/* the level-0 blob pool and the entries, as the builder or the old object hold them */
 	const SiftScopeL0SliceEntry *l0_entries;
 	uint32		l0_nentries;
 	SiftScopeSection dict;

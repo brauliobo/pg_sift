@@ -15,6 +15,7 @@
 #include "core/host.h"
 
 #include "core/cmp.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/build_int.h"
 
@@ -62,10 +63,12 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	b->open_size = MemoryContextAllocZero(cx, sizeof(Size) * Max(pm->nkeys, 1));
 	{
 		MemoryContext old = MemoryContextSwitchTo(cx);
+		uint64		pool_limit = (uint64) sift_limit(scope_pool_inline, SIFT_SCOPE_POOL_INLINE);
 
-		initStringInfo(&b->l0pool);
-		initStringInfo(&b->l1pool);
+		sift_scpool_init(&b->l0pool, cx, pool_limit);
+		sift_scpool_init(&b->l1pool, cx, pool_limit);
 		sift_mheap_init(&b->open, pm->nkeys, b->open_size);
+		sift_mheap_init(&b->open_small, pm->nkeys, b->open_size);
 		MemoryContextSwitchTo(old);
 	}
 	sift_sdict_init(&b->dict, cx);
@@ -221,10 +224,11 @@ write_l1_node(SiftScopeBuild *b, KeyAcc *k)
 {
 	NodeRec		n;
 	SiftScopeL1Node *d = &n.d;
-	StringInfo	p = &b->l1pool;
+	StringInfoData blk;
 	bool		coded = (b->spec.flags & SIFT_SMETA_CODED_MEM) && !k->members_unknown;
 
 	memset(&n, 0, sizeof(n));
+	initStringInfo(&blk);
 	d->nrefs = k->nrefs;
 	d->flags = k->impure ? SIFT_L1_HAS_IMPURE : SIFT_L1_ALL_PURE;
 	d->member_lo = k->mlo;
@@ -233,9 +237,9 @@ write_l1_node(SiftScopeBuild *b, KeyAcc *k)
 	d->time_min = k->l1_all.has_time ? k->l1_all.time_min : 0;
 	d->time_max = k->l1_all.has_time ? k->l1_all.time_max : 0;
 	d->member_count = k->mcount;
-	d->ref_off = p->len;
-	sift_put_refs(p, k->refs, k->nrefs);
-	d->ref_len = p->len - d->ref_off;
+	d->ref_off = blk.len;
+	sift_put_refs(&blk, k->refs, k->nrefs);
+	d->ref_len = blk.len - d->ref_off;
 	if (coded && k->nmembers > 0)
 	{
 		qsort(k->members, k->nmembers, sizeof(int64), sift_cmp_i64);
@@ -248,10 +252,10 @@ write_l1_node(SiftScopeBuild *b, KeyAcc *k)
 			k->nmembers = u;
 			d->member_count = u;
 		}
-		d->bloom_off = p->len;
+		d->bloom_off = blk.len;
 		if (k->nmembers <= SIFT_SCOPE_EXACT_MEMBERS)
 		{
-			appendBinaryStringInfo(p, (char *) k->members, k->nmembers * sizeof(int64));
+			appendBinaryStringInfo(&blk, (char *) k->members, k->nmembers * sizeof(int64));
 			d->bloom_len = k->nmembers * sizeof(int64);
 		}
 		else
@@ -261,15 +265,15 @@ write_l1_node(SiftScopeBuild *b, KeyAcc *k)
 
 			for (uint32 i = 0; i < k->nmembers; i++)
 				sift_bloom_add(bits, nb, k->members[i]);
-			appendBinaryStringInfo(p, bits, (Size) nb * 32);
+			appendBinaryStringInfo(&blk, bits, (Size) nb * 32);
 			d->bloom_len = nb * 32;
 			d->flags |= SIFT_L1_HAS_BLOOM;
 			pfree(bits);
 		}
 	}
-	d->all_cube_off = p->len;
-	sift_scube_write(p, &k->l1_all);
-	d->all_cube_len = p->len - d->all_cube_off;
+	d->all_cube_off = blk.len;
+	sift_scube_write(&blk, &k->l1_all);
+	d->all_cube_len = blk.len - d->all_cube_off;
 	sift_smonth_sort(&k->l1_months);
 	d->nmonths = k->l1_months.n;
 	k->has_null_time |= b->spec.time_leaf >= 0 && !sift_scope_months_cover(&k->l1_months, d->row_count);
@@ -280,16 +284,19 @@ write_l1_node(SiftScopeBuild *b, KeyAcc *k)
 		d->flags |= SIFT_L1_HAS_MONTHS;
 		for (uint32 i = 0; i < d->nmonths; i++)
 		{
-			uint32		at = p->len;
+			uint32		at = blk.len;
 
-			sift_scube_write(p, &k->l1_months.e[i].cube);
-			cells[i] = (SiftScopeMonthCell) {k->l1_months.e[i].month_id, at, p->len - at};
+			sift_scube_write(&blk, &k->l1_months.e[i].cube);
+			cells[i] = (SiftScopeMonthCell) {k->l1_months.e[i].month_id, at, blk.len - at};
 		}
-		d->month_dir_off = p->len;
-		appendBinaryStringInfo(p, (char *) cells, d->nmonths * sizeof(*cells));
+		d->month_dir_off = blk.len;
+		appendBinaryStringInfo(&blk, (char *) cells, d->nmonths * sizeof(*cells));
 		pfree(cells);
 	}
-	n.block_len = p->len - d->ref_off;
+	n.block_off = b->l1pool.len;
+	n.block_len = blk.len;
+	sift_scpool_append(&b->l1pool, blk.data, blk.len);
+	pfree(blk.data);
 	n.pm_ord = k->ord;
 	n.first_arrival = k->first_arrival;
 	node_append(b, &n);
@@ -383,7 +390,7 @@ static void
 close_ref(SiftScopeBuild *b, KeyAcc *k)
 {
 	if (k->nrefs == SIFT_SCOPE_L1_CAP)
-		sift_sbld_flush_l1(b, k, false);
+		sift_sbld_flush_l1(b, k, b->open_live > b->budget / 2);
 	sift_sbld_account(b, k);
 }
 
@@ -551,10 +558,17 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 			slice = SIFT_SCOPE_INLINE_SCAN;
 		else if (s->n != h->nrows)
 		{
-			SiftScopeL0SliceEntry e = {gidx, s->n, b->l0pool.len, 0, thin.has_time ? thin.time_min : 0, thin.has_time ? thin.time_max : 0};
+			StringInfoData sb;
+			uint64		off = b->l0pool.len;
+			SiftScopeL0SliceEntry e = {gidx, s->n, 0, 0, thin.has_time ? thin.time_min : 0, thin.has_time ? thin.time_max : 0};
 
-			sift_scube_write(&b->l0pool, &thin);
-			e.cube_len = b->l0pool.len - e.cube_off;
+			SIFT_INVARIANT(off <= UINT32_MAX, "scope build: level-0 slice offset does not fit");
+			initStringInfo(&sb);
+			sift_scube_write(&sb, &thin);
+			e.cube_off = (uint32) off;
+			e.cube_len = sb.len;
+			sift_scpool_append(&b->l0pool, sb.data, sb.len);
+			pfree(sb.data);
 			if (b->nslices == b->capslices)
 			{
 				b->capslices = b->capslices == 0 ? 64 : b->capslices * 2;
@@ -736,6 +750,7 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	SiftKeyRec *recs;
 	SiftEmit	em;
 	StringInfoData dict;
+	SiftScopeSection l1_sec;
 	bool		wide = b->total_granules > SIFT_TOPK_COMPACT_GRANS;
 	MemoryContext old = MemoryContextSwitchTo(b->mcxt);
 
@@ -743,6 +758,7 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 		if (b->acc[i] != NULL)
 			flush_last_node(b, b->acc[i]);
 	qsort(b->nodes, b->nnodes, sizeof(NodeRec), node_cmp);
+	l1_sec = sift_scpool_section(&b->l1pool);
 	recs = palloc0(sizeof(*recs) * Max(b->nactive, 1));
 	for (uint32 i = 0; i < b->pm->nkeys; i++)
 	{
@@ -767,9 +783,10 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 			const NodeRec *nd = &b->nodes[first + j];
 
 			r->nodes[j].node = nd->d;
-			r->nodes[j].block = b->l1pool.data + nd->d.ref_off;
+			r->nodes[j].block = l1_sec.p != NULL ? l1_sec.p + nd->block_off : NULL;
+			r->nodes[j].sec = l1_sec.p != NULL ? NULL : &l1_sec;
 			r->nodes[j].block_len = nd->block_len;
-			r->nodes[j].block_off = nd->d.ref_off;
+			r->nodes[j].block_off = nd->block_off;
 			for (uint32 q = 0; q < nd->d.nrefs; q++)
 				remap[nd->first_arrival + q] = final++;
 		}
@@ -873,13 +890,14 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	}
 	em.parts = b->parts;
 	em.pairs = b->mask == NULL ? b->pm : NULL;
-	em.l0_pool = b->l0pool.data;
-	em.l0_pool_len = b->l0pool.len;
+	em.l0 = sift_scpool_section(&b->l0pool);
 	em.l0_entries = b->slices;
 	em.l0_nentries = b->nslices;
 	em.dict = (SiftScopeSection) {.p = dict.data, .len = dict.len};
 	MemoryContextSwitchTo(old);
 	sift_emit_object(out, b->spec.output, &em, recs, nrecs);
+	sift_scpool_close(&b->l0pool);
+	sift_scpool_close(&b->l1pool);
 	if (stats != NULL)
 		*stats = b->stats;
 	MemoryContextDelete(b->mcxt);
