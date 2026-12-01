@@ -12,10 +12,22 @@
 
 #include "col/f2/meta.h"
 #include "col/f2/cache.h"
+#include "col/f2/cube/map_meas.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 #include "core/cachebudget.h"
 #include "core/shm/manifest.h"
+
+#define SIFT_CARD_VERSION_TOL	16
+
+typedef struct SiftPlanScopeMap
+{
+	uint16		scope_ord;
+	bool		loaded;
+	uint64		meta_gen;
+	uint32		schema_hash;
+	SiftScopeMapMeasures maps;
+} SiftPlanScopeMap;
 
 #ifdef SIFT_TESTING
 SiftPlanCacheStats sift_plan_cache_stats;
@@ -380,6 +392,89 @@ read_directory_of(Relation rel, SiftShmIndexMeta *meta, bool *shared, SiftManife
 	return mr;
 }
 
+static bool
+abs_u64_within(uint64 a, uint64 b, uint64 tol)
+{
+	return (a >= b ? a - b : b - a) <= tol;
+}
+
+static bool
+part_gen_exists(const SiftPlanPartList *lists, int npartitions, uint64 part_gen)
+{
+	for (int i = 0; i < npartitions; i++)
+		for (int j = 0; j < lists[i].nparts; j++)
+			if (lists[i].parts[j].part_gen == part_gen)
+				return true;
+	return false;
+}
+
+static bool
+keep_card_view(SiftPlanSnapshot *s, const SiftShmIndexMeta *meta, const SiftManifestRead *mr, const SiftPlanPartList *lists, const bool *reused)
+{
+	bool		all_reused = mr->n == s->npartitions;
+	uint64		new_live = meta->total_rows - Min(meta->total_dead, meta->total_rows);
+	uint32		new_nparts = 0;
+
+	if (!s->card_built)
+		return false;
+	for (int k = 0; k < s->npartitions && all_reused; k++)
+		all_reused &= reused[k];
+	if (s->card_view == NULL)
+		return new_live == 0;
+	if (new_live == 0 || meta->manifest_version < s->card_version)
+		return false;
+	for (int i = 0; i < mr->n; i++)
+		new_nparts += lists[i].nparts;
+	if ((s->card_nparts == 0) != (new_nparts == 0))
+		return false;
+	/* A scope rebuild/refresh changes scope_dir_gen without touching base-table parts or row counts. */
+	if (all_reused && meta->total_rows == s->total_rows && meta->total_dead == s->total_dead &&
+		meta->total_bytes == s->total_bytes)
+	{
+		if (meta->manifest_version >= s->manifest_version)
+			s->card_version += meta->manifest_version - s->manifest_version;
+		return true;
+	}
+	if (meta->manifest_version - s->card_version > SIFT_CARD_VERSION_TOL)
+		return false;
+	if (!abs_u64_within(new_live, s->card_live_rows, Max(64, s->card_live_rows / 8)))
+		return false;
+	if (!abs_u64_within(new_nparts, s->card_nparts, Max(4, s->card_nparts / 4)))
+		return false;
+	for (int k = 0; !all_reused && k < s->card_npart_gens; k++)
+		if (!part_gen_exists(lists, mr->n, s->card_part_gens[k]))
+			return false;
+	return true;
+}
+
+static void
+preserve_scope_maps(SiftPlanSnapshot *s, const SiftManifestScopeRef *scopes, int nscopes)
+{
+	SiftPlanScopeMap *next;
+
+	if (s->scope_maps == NULL)
+		return;
+	if (nscopes <= 0)
+	{
+		pfree(s->scope_maps);
+		s->scope_maps = NULL;
+		s->nscope_maps = 0;
+		return;
+	}
+	next = palloc0(nscopes * sizeof(SiftPlanScopeMap));
+	for (int i = 0; i < nscopes; i++)
+		for (int k = 0; k < s->nscope_maps; k++)
+			if (s->scope_maps[k].loaded && s->scope_maps[k].scope_ord == scopes[i].scope_ord &&
+				s->scope_maps[k].meta_gen == scopes[i].meta_gen)
+			{
+				next[i] = s->scope_maps[k];
+				break;
+			}
+	pfree(s->scope_maps);
+	s->scope_maps = next;
+	s->nscope_maps = nscopes;
+}
+
 /* Reads the directory and the part lists that moved since s was loaded into s->cx; s is left as it was when a read fails */
 static void
 load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
@@ -398,6 +493,7 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 	bool	   *reused = palloc0(Max(s->npartitions, 1));
 	SiftPartitionEntry *entries = palloc(Max(mr.n, 1) * sizeof(SiftPartitionEntry));
 	SiftManifestScopeRef *kept = palloc(Max(nscopes, 1) * sizeof(SiftManifestScopeRef));
+	bool		keep_card;
 
 	reuse_lists(s, &mr, lists, reused);
 	for (int i = 0; i < mr.n; i++)
@@ -413,14 +509,21 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 		if (shared && lists[i].nparts > 0)
 			shm_list_put(&rel->rd_locator, mr.version, i, &lists[i]);
 	}
+	keep_card = keep_card_view(s, meta, &mr, lists, reused);
 	for (int k = 0; k < s->npartitions; k++)
 		if (!reused[k])
 			pfree(s->partlists[k].parts);
 	pfree(reused);
-	if (s->card_view != NULL)
-		pfree(s->card_view);
-	s->card_view = NULL;
-	s->card_built = false;
+	if (!keep_card)
+	{
+		if (s->card_cx != NULL)
+			MemoryContextDelete(s->card_cx);
+		s->card_cx = NULL;
+		s->card_view = NULL;
+		s->card_built = false;
+		s->card_npart_gens = 0;
+	}
+	preserve_scope_maps(s, scopes, nscopes);
 	if (s->partlists != NULL)
 	{
 		pfree(s->partlists);
@@ -545,9 +648,9 @@ sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 }
 
 bool
-sift_plan_card_built(const SiftPlanSnapshot *snap)
+sift_plan_card_built(const SiftPlanSnapshot *snap, uint32 schema_hash)
 {
-	return snap->card_built;
+	return snap->card_built && snap->card_schema_hash == schema_hash;
 }
 
 const struct SiftCardStatsView *
@@ -557,15 +660,69 @@ sift_plan_card_get(const SiftPlanSnapshot *snap)
 }
 
 void
-sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view)
+sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view, MemoryContext card_cx,
+				   uint32 schema_hash, const uint64 *part_gens, int npart_gens)
 {
 	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
 
+	if (s->card_cx != NULL && s->card_cx != card_cx)
+		MemoryContextDelete(s->card_cx);
 	s->card_view = view;
+	s->card_cx = card_cx;
 	s->card_built = true;
+	s->card_schema_hash = schema_hash;
+	s->card_version = s->manifest_version;
+	s->card_live_rows = s->total_rows - Min(s->total_dead, s->total_rows);
+	s->card_nparts = 0;
+	for (int i = 0; i < s->npartitions; i++)
+		s->card_nparts += s->partlists[i].nparts;
+	s->card_npart_gens = Min(npart_gens, (int) lengthof(s->card_part_gens));
+	if (s->card_npart_gens > 0)
+		memcpy(s->card_part_gens, part_gens, s->card_npart_gens * sizeof(uint64));
 	s->size = MemoryContextMemAllocated(s->cx, true);
 	/* MEM[MEM-IDLE-07]: the card view joins the plan snapshot (plan->cx), so the cache budget is enforced once it is added */
 	(void) sift_cache_commit();
+}
+
+bool
+sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, SiftScopeMapMeasures *out)
+{
+	if (snap->scope_maps == NULL)
+		return false;
+	for (int i = 0; i < snap->nscope_maps; i++)
+	{
+		const SiftPlanScopeMap *m = &snap->scope_maps[i];
+
+		if (m->loaded && m->scope_ord == ord && m->meta_gen == meta_gen)
+		{
+			*schema_hash = m->schema_hash;
+			*out = m->maps;
+			return true;
+		}
+	}
+	return false;
+}
+
+void
+sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const SiftScopeMapMeasures *maps)
+{
+	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
+
+	if (s->nscopes <= 0)
+		return;
+	if (s->scope_maps == NULL)
+	{
+		s->scope_maps = MemoryContextAllocZero(s->cx, s->nscopes * sizeof(SiftPlanScopeMap));
+		s->nscope_maps = s->nscopes;
+		s->size += MAXALIGN(s->nscopes * sizeof(SiftPlanScopeMap));
+	}
+	for (int i = 0; i < s->nscopes && i < s->nscope_maps; i++)
+		if (s->scopes[i].scope_ord == ord)
+		{
+			s->scope_maps[i] = (SiftPlanScopeMap) {.scope_ord = (uint16) ord,.loaded = true,.meta_gen = meta_gen,
+			.schema_hash = schema_hash,.maps = *maps};
+			return;
+		}
 }
 
 const SiftPartitionEntry *

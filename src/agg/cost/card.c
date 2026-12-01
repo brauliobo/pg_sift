@@ -502,7 +502,7 @@ calendar_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, cons
 	List	   *vars = pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS);
 	const Var  *v = list_length(vars) == 1 ? linitial(vars) : NULL;
 	const int	leaf = view != NULL && v != NULL ? leaf_of(ix, rel->relid, (Node *) v) : -1;
-	const SiftColCardStats *cs = leaf >= 0 && (uint32) leaf < view->ncols ? &view->cols[leaf] : NULL;
+	const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
 
 	if (v == NULL || (v->vartype != DATEOID && v->vartype != TIMESTAMPOID && v->vartype != TIMESTAMPTZOID))
 		return -1;
@@ -527,12 +527,13 @@ modulo_groups(const RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStats
 	const OpExpr *op = IsA(e, OpExpr) ? (const OpExpr *) e : NULL;
 	const Const *c = op != NULL && list_length(op->args) == 2 && IsA(lsecond(op->args), Const) ? lsecond_node(Const, op->args) : NULL;
 	const int	leaf = c != NULL && !c->constisnull ? leaf_of(ix, rel->relid, linitial(op->args)) : -1;
+	const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
 	const double values = leaf >= 0 ? leaf_groups(view, leaf, rows) : -1;
 	int64		m;
 
-	if (leaf < 0 || (op->opfuncid != F_INT2MOD && op->opfuncid != F_INT4MOD && op->opfuncid != F_INT8MOD) || !leaf_value(c->consttype, c->constvalue, &m) || m == 0)
+	if (cs == NULL || (op->opfuncid != F_INT2MOD && op->opfuncid != F_INT4MOD && op->opfuncid != F_INT8MOD) || !leaf_value(c->consttype, c->constvalue, &m) || m == 0)
 		return -1;
-	return Min(values >= 0 ? values : rows, (view->cols[leaf].flags & SIFT_CSTAT_HAS_RANGE) && view->cols[leaf].min_i64 >= 0 ? fabs((double) m) : 2.0 * fabs((double) m) - 1);
+	return Min(values >= 0 ? values : rows, (cs->flags & SIFT_CSTAT_HAS_RANGE) && cs->min_i64 >= 0 ? fabs((double) m) : 2.0 * fabs((double) m) - 1);
 }
 
 /* the groups of one key over rows: the distinct values of its leaf that the predicates q of the table leave, over the rows its quals keep, the units of a calendar key,
@@ -541,11 +542,12 @@ static double
 key_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const SiftCardQuery *q, const Node *e, double rows)
 {
 	const int	leaf = view != NULL ? leaf_of(ix, rel->relid, e) : -1;
+	const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
 	double		g;
 
 	if (leaf >= 0)
-		return (uint32) leaf < view->ncols && (view->cols[leaf].flags & SIFT_CSTAT_HAS_NDV) ?
-			sift_card_ndv(leaf_values(q, &view->cols[leaf], leaf), Max((double) view->total_live_rows * own_quals_sel(root, rel, (const Var *) e), 1.0), rows) : -1;
+		return cs != NULL && (cs->flags & SIFT_CSTAT_HAS_NDV) ?
+			sift_card_ndv(leaf_values(q, cs, leaf), Max((double) view->total_live_rows * own_quals_sel(root, rel, (const Var *) e), 1.0), rows) : -1;
 	if ((g = calendar_groups(root, rel, ix, view, e)) > 0)
 		return Min(g, rows);
 	return view != NULL ? modulo_groups(rel, ix, view, e, rows) : -1;

@@ -636,7 +636,7 @@ sift_test_f2_pin_scale(PG_FUNCTION_ARGS)
 	bool		lazy = true;
 
 	sift_card_estimate(card, &(SiftCardQuery) {.preds = &pred,.npreds = 1}, &est);
-	if (est.exact_zero || (card->cols[0].flags & (SIFT_CSTAT_HAS_RANGE | SIFT_CSTAT_HAS_HIST)) !=
+	if (est.exact_zero || (sift_card_col(card, 0)->flags & (SIFT_CSTAT_HAS_RANGE | SIFT_CSTAT_HAS_HIST)) !=
 		(SIFT_CSTAT_HAS_RANGE | SIFT_CSTAT_HAS_HIST))
 		elog(ERROR, "the sampled range or histogram is missing or ruled out an unsampled value");
 	pred = (SiftCardPred) {.kind = SCP_RANGE,.has_hi = true,.hi = last.v.i / 2};

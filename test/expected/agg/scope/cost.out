@@ -93,9 +93,9 @@ SELECT * FROM same(cte_scope('d.id % 3 = 1'));
 SELECT * FROM same($f$
 SELECT k.label, count(*) AS n FROM sc_dims d JOIN sc_facts f ON f.parent_id = d.id JOIN sc_kinds k ON k.kind = f.kind
 WHERE d.settings ->> 'tier' = 'tier_b' AND f.deleted_at IS NULL AND f.ts >= date '2024-03-01' AND f.ts < date '2024-03-08' GROUP BY 1 ORDER BY 1$f$);
-  plan  | result_rows | vs_normal_plan 
---------+-------------+----------------
- normal |           4 |              0
+  plan   | result_rows | vs_normal_plan 
+---------+-------------+----------------
+ SiftAgg |           4 |              0
 (1 row)
 
 -- no parent: the same answer from either plan

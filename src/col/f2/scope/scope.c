@@ -557,10 +557,22 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 		ref = sift_f2_scope_ref(plan, ord);
 		if (ref != NULL)
 		{
-			sift_f2_scope_open_ref(rel, ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
-			if (sift_f2s_schema_matches(store, &meta))
-				(void) sift_f2s_maps_of(&sc, store, &meta);
-			sift_scope_meta_close(&meta);
+			SiftScopeMapMeasures cached_maps;
+			uint32		schema_hash = 0;
+
+			if (sift_plan_scope_map_get(plan, ord, ref->meta_gen, &schema_hash, &cached_maps))
+			{
+				if (!sift_f2s_is_table(store) || schema_hash == store->schema->hash)
+					(void) sift_f2s_bind_maps(&sc, store, &cached_maps);
+			}
+			else
+			{
+				sift_f2_scope_open_ref(rel, ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+				sift_plan_scope_map_put(plan, ord, ref->meta_gen, meta.hdr.schema_hash, &meta.map_meas);
+				if (sift_f2s_schema_matches(store, &meta))
+					(void) sift_f2s_maps_of(&sc, store, &meta);
+				sift_scope_meta_close(&meta);
+			}
 		}
 	}
 	*out = (SiftF2ScopeLayout) {.member_col = member_def(store, ord)->attno,.time_col = sc.time_leaf >= 0 ? store->schema->cols[sc.time_leaf].attno : 0,.nmeas = sc.shape.nmeas,
