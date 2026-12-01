@@ -281,7 +281,7 @@ current_refs(Relation rel, int nscope)
 
 /* The extents of the summaries the directory names now and the replaced ones hold: released by the commit that names their successors */
 static SiftExtent *
-replaced_extents(Relation rel, int nscope, const bool *replaced, int *nrel)
+replaced_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int *nrel)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	int			nold;
@@ -289,28 +289,36 @@ replaced_extents(Relation rel, int nscope, const bool *replaced, int *nrel)
 	SiftExtent *release = NULL;
 
 	*nrel = 0;
-	for (int i = 0; i < nold; i++)
-		if (old[i].header_blk != InvalidBlockNumber && old[i].scope_ord < nscope && replaced[old[i].scope_ord])
-		{
-			int			nb;
-			SiftExtent *ext = sift_part_blocks(sift_part_open(rel, old[i].header_blk, old[i].meta_gen, 0), &nb);
+	for (int i = 0, j = 0; i < nold && j < nrefs; i++)
+	{
+		const SiftManifestScopeRef *prev = &old[i];
+		int			nb;
+		SiftExtent *ext;
 
-			release = release ? repalloc(release, (*nrel + nb) * sizeof(SiftExtent)) : palloc(nb * sizeof(SiftExtent));
-			memcpy(release + *nrel, ext, nb * sizeof(SiftExtent));
-			*nrel += nb;
-		}
+		while (j < nrefs && refs[j].scope_ord < prev->scope_ord)
+			j++;
+		if (j == nrefs || refs[j].scope_ord != prev->scope_ord || !(prev->flags & SIFT_SCOPEREF_ACTIVE))
+			continue;
+		ext = sift_part_blocks(sift_part_open(rel, prev->header_blk, prev->meta_gen, 0), &nb);
+		release = release ? repalloc(release, (*nrel + nb) * sizeof(SiftExtent)) : palloc(nb * sizeof(SiftExtent));
+		memcpy(release + *nrel, ext, nb * sizeof(SiftExtent));
+		*nrel += nb;
+	}
 	return release;
 }
 
-/* The directory names the new summaries; the blocks of the ones they replace are released in the same commit */
+/* Publish the new summaries in scope order and release the blocks of the active summaries they replace in the same commit */
 static void
-commit_scopes(Relation rel, const SiftManifestRead *mr, SiftManifestScopeRef *refs, int nscope, const bool *replaced)
+commit_scopes(Relation rel, const SiftManifestRead *mr, SiftManifestScopeRef *refs, int nrefs)
 {
 	int			nrel;
-	SiftExtent *release = replaced_extents(rel, nscope, replaced, &nrel);
+	SiftExtent *release;
 
+	if (nrefs == 0)
+		return;
+	release = replaced_extents(rel, refs, nrefs, &nrel);
 	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
-	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = mr->entries[0].part_id,.key_lo = mr->entries[0].key_lo,.update_scopes = refs,.nupdate_scopes = nscope,
+	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = mr->entries[0].part_id,.key_lo = mr->entries[0].key_lo,.update_scopes = refs,.nupdate_scopes = nrefs,
 	.release = release,.nrelease = nrel});
 	unnamed.relNumber = InvalidRelFileNumber;
 }
@@ -323,20 +331,18 @@ sift_f2_scope_build(Relation heap, Relation rel)
 	SiftManifestRead mr = sift_f2_settled_manifest(rel, &store->spec);
 	Snapshot	snap = RegisterSnapshot(GetLatestSnapshot());
 	SiftManifestScopeRef *refs = palloc(nscope * sizeof(SiftManifestScopeRef));
-	bool	   *replaced = palloc(nscope * sizeof(bool));
+	int			nrefs = 0;
 
 	for (int s = 0; s < nscope; s++)
 	{
 		SiftF2ScopeCfg sc;
 
-		refs[s] = (SiftManifestScopeRef) {0};
-		replaced[s] = sift_f2s_supported(rel, store, s);
-		if (!replaced[s])
+		if (!sift_f2s_supported(rel, store, s))
 			continue;
 		sift_f2s_cfg(rel, store, s, &sc);
-		refs[s] = build_scratch(build_one, heap, rel, store, &sc, &mr, snap);
+		refs[nrefs++] = build_scratch(build_one, heap, rel, store, &sc, &mr, snap);
 	}
-	commit_scopes(rel, &mr, refs, nscope, replaced);
+	commit_scopes(rel, &mr, refs, nrefs);
 	UnregisterSnapshot(snap);
 }
 
@@ -601,22 +607,24 @@ sift_f2_scope_refresh(Relation rel)
 	SiftF2Store *store = sift_f2_store_open(rel);
 	const int	nscope = sift_f2s_nscopes(store);
 	SiftManifestScopeRef *news;
-	bool	   *replaced;
+	bool	   *needs_refresh;
 	SiftManifestRead mr;
 	Snapshot	snap;
 	Relation	heap;
-	int			stale = 0;
+	int			stale = 0,
+				nnews = 0;
 
 	if (nscope == 0)
 		return 0;
-	replaced = palloc0(nscope * sizeof(bool));
+	needs_refresh = palloc(nscope * sizeof(bool));
 	for (int s = 0; s < nscope; s++)
-		replaced[s] = sift_f2s_ready(rel, store, s) && !sift_f2_scope_current(rel, s);
-	for (int s = 0; s < nscope; s++)
-		stale += replaced[s];
+	{
+		needs_refresh[s] = sift_f2s_ready(rel, store, s) && !sift_f2_scope_current(rel, s);
+		stale += needs_refresh[s];
+	}
 	if (stale == 0)
 		return 0;
-	news = current_refs(rel, nscope);
+	news = palloc(stale * sizeof(SiftManifestScopeRef));
 	heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
 	mr = sift_f2_settled_manifest(rel, &store->spec);
 	snap = sift_f2s_fresh_snapshot();
@@ -625,23 +633,20 @@ sift_f2_scope_refresh(Relation rel)
 		SiftF2ScopeCfg sc;
 		SiftManifestScopeRef ref;
 
-		if (!replaced[s])
+		if (!needs_refresh[s])
 			continue;
 		sift_vacuum_delay_point();
 		sift_f2_pace_pay();
 		sift_f2s_cfg(rel, store, s, &sc);
 		ref = build_scratch(refresh_one, heap, rel, store, &sc, &mr, snap);
-		replaced[s] = ref.flags != 0;
-		stale -= !replaced[s];
-		if (replaced[s])
-			news[s] = ref;
+		if (ref.flags & SIFT_SCOPEREF_ACTIVE)
+			news[nnews++] = ref;
 	}
-	if (stale > 0)
-		commit_scopes(rel, &mr, news, nscope, replaced);
+	commit_scopes(rel, &mr, news, nnews);
 	UnregisterSnapshot(snap);
 	if (heap != rel)
 		table_close(heap, NoLock);
-	return stale;
+	return nnews;
 }
 
 bool
@@ -686,7 +691,7 @@ sift_f2_scope_move(Relation rel, int ord)
 	SiftPart   *part = sift_part_open(rel, refs[ord].header_blk, refs[ord].meta_gen, 0);
 	const SiftSecDirEntry *sec = sift_part_section(part, SEC_SCOPE_HDR);
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-	bool	   *replaced = palloc0(nscope * sizeof(bool));
+	SiftManifestScopeRef ref;
 	ScopeCopy	copy = {.rel = rel,.part = part,.sec = sec};
 	SiftSecInput input = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
 
@@ -701,7 +706,6 @@ sift_f2_scope_move(Relation rel, int ord)
 		input.fill = copy_summary;
 		input.fill_arg = &copy;
 	}
-	replaced[ord] = true;
-	refs[ord] = write_summary(rel, ord, &input, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);
-	commit_scopes(rel, &mr, refs, nscope, replaced);
+	ref = write_summary(rel, ord, &input, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);
+	commit_scopes(rel, &mr, &ref, 1);
 }
