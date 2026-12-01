@@ -147,6 +147,7 @@ extern void agg_gen_finish(AggGen *gen, SiftAggGroup *g);
 /* the group table of a statement that cannot spill holds more than its memory: the statement stops */
 extern void agg_gen_no_spill(const AggGen *gen);
 /* the partial state of group j as the bytes that follow the accumulators of its record in a parallel run (none when it has no value), and a state that came that way joining dst */
+extern bool agg_gen_state_stream(AggGen *gen, int j, const AggAcc *acc, AggAcc *out, StringInfo buf, bool first);
 extern void agg_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf);
 extern const char *agg_gen_state_take(AggGen *gen, int j, AggAcc *dst, const AggAcc *src, const char *tail);
 /* the inputs of the sorted aggregates of a participant leave with the records of its groups: held as their pairs, the inputs start over */
@@ -168,6 +169,7 @@ extern bool agg_gen_can_spill(const AggGen *gen);
 /* the AggState the functions are called with names the aggregate (or its final function) they run for */
 extern void agg_gen_call_context(AggGen *gen, AggGenAgg *ga, bool final);
 extern void agg_gen_advance(AggGen *gen, AggGenAgg *ga, AggAcc *acc, const Datum *args, const bool *nulls);
+extern void agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull);
 extern void agg_gen_final(AggGen *gen, AggGenAgg *ga, AggAcc *acc);
 extern void agg_gen_args_of(AggGen *gen, AggGenAgg *ga, SiftVec *const *argvec, uint16 r, Datum *args, bool *nulls);
 

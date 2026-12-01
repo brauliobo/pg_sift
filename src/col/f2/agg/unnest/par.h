@@ -17,11 +17,9 @@ typedef struct SiftAggUnnestSrc
 {
 	/* The next batch of the index with at least one row to expand, and the rows of it that take part (the rows the index cannot hold are folded by next, from the heap); false after the last */
 	bool		(*next) (void *arg, const SiftF2ExtBatch **b, uint64 *mask);
-	/* The pairs of the rows of the batch, as the serial run folds them */
-	void		(*fold) (void *arg, const SiftF2ExtBatch *b, const uint64 *mask);
 	/* The scan of the index starts over; next gives the batches again, and not their rows of the heap */
 	void		(*redo) (void *arg);
-	/* The elements of the batch that pass the quals of the element, bit i for the element offsets[0] + i of its layout; NULL: all of them. Valid until the next call of next */
+	/* The elements of the batch that pass the quals of the element, bit i for element i of its layout; NULL: all of them. Valid until the next call of next */
 	const uint64 *(*elem_keep) (void *arg, const SiftF2ExtBatch *b);
 	SiftUnPairs *pairs;			/* the pairs into the pipe of the statement */
 	const SiftAggPipe *pipe;		/* the pipe of the statement: its fact slots are the columns of the batch, then the nel columns of the element */

@@ -68,6 +68,7 @@ typedef struct RankExec
 	uint64		nrows;
 	uint64		cap;
 	Size		bytes;
+	Size		key_bytes;
 	uint32	   *perm;
 	bool		done;			/* the rows are sorted */
 	Tuplesortstate *ts;			/* the tuplesort they went to */
@@ -259,6 +260,7 @@ rank_key_grow(RankExec *ex, RankKey *k)
 		pfree(k->slot);
 	k->slot = nslot;
 	k->mask = nmask;
+	ex->key_bytes += (Size) (ncap - k->cap) * (sizeof(Datum) + 3 * sizeof(uint32));
 	k->cap = ncap;
 	MemoryContextSwitchTo(old);
 }
@@ -291,6 +293,7 @@ rank_intern(RankExec *ex, RankKey *k, Datum d)
 
 		memcpy(copy, DatumGetPointer(d), len);
 		d = PointerGetDatum(copy);
+		ex->key_bytes += MAXALIGN(len);
 	}
 	k->val[k->nd] = d;
 	k->hash[k->nd] = h;
@@ -338,6 +341,7 @@ rank_free(RankExec *ex)
 	ex->nrows = 0;
 	ex->cap = 0;
 	ex->bytes = 0;
+	ex->key_bytes = 0;
 	for (int i = 0; i < ex->nkeys; i++)
 		rank_key_reset(&ex->key[i]);
 }
@@ -382,13 +386,13 @@ rank_varied(const RankExec *ex)
 
 /* one row of the child kept with the ids of its keys */
 static void
-rank_put(RankExec *ex, TupleTableSlot *in)
+rank_put(RankExec *ex, TupleTableSlot *in, uint64 max_rows)
 {
 	MemoryContext old = MemoryContextSwitchTo(ex->cxt);
 
 	if (ex->nrows == ex->cap)
 	{
-		const uint64 ncap = ex->cap ? ex->cap * 2 : 1024;
+		const uint64 ncap = Min(max_rows, ex->cap ? ex->cap * 2 : 1024);
 
 		SIFT_REGROW(ex->tup, ncap * sizeof(MinimalTuple));
 		SIFT_REGROW(ex->ids, ncap * ex->nkeys * sizeof(uint32));
@@ -428,9 +432,7 @@ rank_sort(RankExec *ex)
 	pfree(ex->ids);
 	ex->ids = NULL;
 	MemoryContextSwitchTo(old);
-	for (int i = 0; i < ex->nkeys; i++)
-		ex->mem += (Size) ex->key[i].cap * (sizeof(Datum) + sizeof(uint32)) + (Size) (ex->key[i].mask + 1) * sizeof(uint32);
-	ex->mem += ex->bytes + ex->nrows * sizeof(uint32);
+	ex->mem = ex->bytes + ex->key_bytes + ex->nrows * sizeof(uint32);
 	ex->current = 0;
 	ex->eof = false;
 }
@@ -440,6 +442,9 @@ static void
 rank_fill(RankExec *ex)
 {
 	PlanState  *child = linitial(ex->css.custom_ps);
+	const Size row_width = Max(Max(sizeof(PackedRow), sizeof(IdVal)), (Size) ex->nkeys * sizeof(uint32));
+	const uint64 max_rows = Min(RANK_MAX_ROWS, MaxAllocSize / row_width - 1);
+	uint64		sample = RANK_SAMPLE;
 	int			maxatt = 0;
 
 	for (int i = 0; i < ex->nkeys; i++)
@@ -457,11 +462,15 @@ rank_fill(RankExec *ex)
 			continue;
 		}
 		slot_getsomeattrs(in, maxatt);
-		rank_put(ex, in);
-		if (ex->bytes > (Size) work_mem * 1024L || ex->nrows >= RANK_MAX_ROWS)
+		rank_put(ex, in, max_rows);
+		if (ex->bytes + ex->key_bytes > (Size) work_mem * 1024L || ex->nrows >= max_rows)
 			rank_to_tuplesort(ex, "memory");
-		else if (ex->nrows == RANK_SAMPLE && rank_varied(ex))
-			rank_to_tuplesort(ex, "distinct values");
+		else if (ex->nrows == sample)
+		{
+			if (rank_varied(ex))
+				rank_to_tuplesort(ex, "distinct values");
+			sample *= 2;
+		}
 	}
 	if (ex->ts == NULL && ex->nrows < SIFT_RANK_MIN_ROWS)
 		rank_to_tuplesort(ex, "rows");

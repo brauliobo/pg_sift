@@ -167,6 +167,7 @@ agg/star/
 agg/topn/
 agg/two/
 agg/unnest/
+agg/unnest/recordset.c
 agg/win/
 agg/core_test.c
 agg/store_ops_test.c

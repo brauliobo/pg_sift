@@ -33,8 +33,6 @@ struct SiftAggElemEval
 	int			nsteps;
 	ElemStep   *step;
 	bool		has_pg;
-	void	   *buf[SIFT_AGG_MAX_FCOLS];
-	uint64	   *valid[SIFT_AGG_MAX_FCOLS];
 	SiftVec		in[SIFT_AGG_MAX_FCOLS];
 	SiftVec    *inp[SIFT_AGG_MAX_FCOLS];
 	uint64	   *active;			/* the elements of the rows that take part, when a step is PostgreSQL's */
@@ -85,11 +83,7 @@ sift_agg_elem_eval_open(MemoryContext cx, const List *quals)
 		k++;
 	}
 	for (int v = 0; v < nvec; v++)
-	{
-		ee->buf[v] = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-		ee->valid[v] = MemoryContextAllocZero(cx, SIFT_VEC_WORDS * sizeof(uint64));
 		ee->inp[v] = &ee->in[v];
-	}
 	return ee;
 }
 
@@ -128,12 +122,10 @@ eval_native(SiftAggElemEval *ee, const ElemStep *st, const SiftVec *ev, uint32 a
 		const SiftVec *e = &ev[st->ecol[v]];
 		const size_t w = sift_gather_width(e->type);
 
-		memcpy(ee->buf[v], (const char *) e->data + (size_t) at * w, (size_t) cnt * w);
-		memset(ee->valid[v], 0, SIFT_VEC_WORDS * sizeof(uint64));
-		memcpy(ee->valid[v], e->valid + at / 64, words * sizeof(uint64));
-		if (cnt & 63)
-			ee->valid[v][words - 1] &= (UINT64CONST(1) << (cnt & 63)) - 1;
-		ee->in[v] = (SiftVec) {.data = ee->buf[v],.valid = ee->valid[v],.len = (uint16) cnt,.all_valid = false,.dense = true,.type = e->type};
+		ee->in[v] = *e;
+		ee->in[v].data = (char *) e->data + (size_t) at * w;
+		ee->in[v].valid = e->valid == NULL ? NULL : e->valid + at / 64;
+		ee->in[v].len = (uint16) cnt;
 	}
 	sift_clause_eval(&st->clause, ee->inp, cnt, NULL, bits);
 	for (uint32 i = 0; i < words; i++)
@@ -169,7 +161,7 @@ eval_pg(const ElemStep *st, const SiftVec *ev, uint32 at, uint32 cnt, uint64 *ch
 
 /* the elements of [lo, hi) of the rows that take part; NULL: all of them */
 static const uint64 *
-active_elems(SiftAggElemEval *ee, const SiftUnnestIn *rows, uint32 lo, uint32 hi)
+active_elems(SiftAggElemEval *ee, const SiftUnnestIn *rows, uint32 hi)
 {
 	SiftUnnestIn in;
 	uint32		first,
@@ -177,12 +169,11 @@ active_elems(SiftAggElemEval *ee, const SiftUnnestIn *rows, uint32 lo, uint32 hi
 
 	if (!ee->has_pg || rows == NULL)
 		return NULL;
-	if (hi + 64 > ee->cap)
+	if (hi / 64 + 1 > ee->cap)
 	{
-		ee->cap = Max(hi + 64, 2 * ee->cap);
-		ee->active = ee->active == NULL ? MemoryContextAlloc(ee->cx, (ee->cap / 64 + 1) * sizeof(uint64)) : repalloc(ee->active, (ee->cap / 64 + 1) * sizeof(uint64));
+		ee->cap = Max(hi / 64 + 1, 2 * ee->cap);
+		ee->active = ee->active == NULL ? MemoryContextAlloc(ee->cx, ee->cap * sizeof(uint64)) : repalloc(ee->active, ee->cap * sizeof(uint64));
 	}
-	memset(ee->active, 0, (hi / 64 + 1) * sizeof(uint64));
 	in = *rows;
 	in.elem_mask = NULL;
 	(void) sift_unnest_elem_mask(&in, ee->active, &first, &last);
@@ -192,9 +183,17 @@ active_elems(SiftAggElemEval *ee, const SiftUnnestIn *rows, uint32 lo, uint32 hi
 void
 sift_agg_elem_eval(SiftAggElemEval *ee, const SiftVec *ev, uint32 lo, uint32 hi, const SiftUnnestIn *rows, uint64 *keep)
 {
-	const uint64 *active = active_elems(ee, rows, lo, hi);
+	const uint64 *active;
 
-	for (uint32 at = lo - lo % 64; at < hi; at += SIFT_VEC_LEN)
+	if (rows != NULL)
+	{
+		lo = Max(lo, rows->lay->offsets[0]);
+		hi = Min(hi, rows->lay->offsets[rows->lay->n_parents]);
+	}
+	if (lo >= hi)
+		return;
+	active = active_elems(ee, rows, rows != NULL ? rows->lay->offsets[rows->lay->n_parents] : hi);
+	for (uint64 at = lo - lo % 64; at < hi; at += SIFT_VEC_LEN)
 	{
 		const uint32 cnt = Min(SIFT_VEC_LEN, hi - at);
 		const uint32 words = (cnt + 63) / 64;
@@ -202,6 +201,8 @@ sift_agg_elem_eval(SiftAggElemEval *ee, const SiftVec *ev, uint32 lo, uint32 hi,
 
 		for (uint32 w = 0; w < words; w++)
 			chunk[w] = active != NULL ? active[at / 64 + w] : ~UINT64CONST(0);
+		if (at < lo)
+			chunk[0] &= ~UINT64CONST(0) << (lo - at);
 		if (cnt & 63)
 			chunk[words - 1] &= (UINT64CONST(1) << (cnt & 63)) - 1;
 		for (int k = 0; k < ee->nsteps; k++)
@@ -284,7 +285,7 @@ keep_quals(SiftAggRowTests *t, int k, int i, const SiftVec *ev, uint32 lo, uint3
 static void
 cmp_rows(SiftAggRowTests *t, const SiftAggXCmp *cmp, const SiftVec *e, const SiftVec *outer, const uint32 *idx, uint32 lo, uint32 hi, uint64 *out)
 {
-	for (uint32 at = lo - lo % 64; at < hi; at += SIFT_VEC_LEN)
+	for (uint64 at = lo - lo % 64; at < hi; at += SIFT_VEC_LEN)
 	{
 		const uint32 cnt = Min(SIFT_VEC_LEN, hi - at);
 		const void *a = (const char *) e->data + (size_t) at * sizeof(int64);
@@ -351,8 +352,7 @@ keep_cmps(SiftAggRowTests *t, int k, const SiftVec *ev, const SiftVec *const *ou
 static void
 parents_of(SiftAggRowTests *t, const SiftArrayLayout *lay)
 {
-	for (uint32 e = lay->offsets[0] - lay->offsets[0] % 64; e < lay->offsets[0]; e++)
-		t->par[e] = 0;
+	memset(t->par, 0, lay->offsets[0] * sizeof(uint32));
 	for (uint32 p = 0; p < lay->n_parents; p++)
 		for (uint32 e = lay->offsets[p]; e < lay->offsets[p + 1]; e++)
 			t->par[e] = p;
@@ -367,22 +367,39 @@ sift_agg_row_tests_eval(SiftAggRowTests *t, const SiftAggStreamIn *in, const Sif
 	{
 		const SiftAggXTest *xt = &t->x->test[k];
 		const SiftAggStreamIn *st = &in[xt->stream];
-		const uint32 lo = st->lay->offsets[0],
-					hi = st->lay->offsets[st->lay->n_parents];
+		const uint32 base = st->lay->offsets[0] & ~(uint32) 63;
+		uint32		offsets[SIFT_VEC_LEN + 1];
+		SiftArrayLayout lay = *st->lay;
+		SiftVec		ev[SIFT_AGG_XELEM_COLS];
 		const SiftVec *cols[SIFT_AGG_XCMPS];
+		uint32		lo,
+					hi;
 
-		reserve(t, st->lay->n_elems);
+		for (uint32 p = 0; p <= lay.n_parents; p++)
+			offsets[p] = lay.offsets[p] - base;
+		lay.offsets = offsets;
+		lo = offsets[0];
+		hi = offsets[lay.n_parents];
+		reserve(t, hi);
+		for (int e = 0; e < sift_agg_ext_stream(t->x, xt->stream)->ncols; e++)
+		{
+			ev[e] = st->ev[e];
+			if (ev[e].data != NULL)
+				ev[e].data = (char *) ev[e].data + (Size) base * sift_gather_width(ev[e].type);
+			if (ev[e].valid != NULL)
+				ev[e].valid += base / 64;
+		}
 		if (xt->ncmps > 0 && par_of != xt->stream)
-			parents_of(t, st->lay);
+			parents_of(t, &lay);
 		if (xt->ncmps > 0)
 			par_of = xt->stream;
 		for (int c = 0; c < xt->ncmps; c++)
 			cols[c] = &col[outer[k * SIFT_AGG_XCMPS + c]];
 		for (int i = 0; i < t->nparts[k]; i++)
 		{
-			keep_quals(t, k, i, st->ev, lo, hi);
-			keep_cmps(t, k, st->ev, cols, t->par, lo, hi);
-			sift_unnest_any(st->lay, t->keep, i == 0 ? rows : t->prior, st->doc_valid, yes[k], i == 0 ? known[k] : t->scratch);
+			keep_quals(t, k, i, ev, lo, hi);
+			keep_cmps(t, k, ev, cols, t->par, lo, hi);
+			sift_unnest_any(&lay, t->keep, i == 0 ? rows : t->prior, st->doc_valid, yes[k], i == 0 ? known[k] : t->scratch);
 			memcpy(t->prior, yes[k], sizeof(t->prior));
 		}
 	}

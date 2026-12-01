@@ -365,6 +365,15 @@ sift_agg_topk_run_wants(SiftAggTopKRun *r, SiftTopKValue value, void *ctx)
 	return wants;
 }
 
+bool
+sift_agg_topk_run_wants_compare(SiftAggTopKRun *r, SiftTopKCompare compare, void *ctx)
+{
+	const bool	wants = sift_gtopk_wants_compare(r->heap, compare, ctx);
+
+	r->refused += !wants;
+	return wants;
+}
+
 void
 sift_agg_topk_run_put(SiftAggTopKRun *r, const Datum *values, const bool *isnull)
 {

@@ -184,6 +184,7 @@ add_stats(SiftTournStats *to, const SiftTournStats *from)
 Datum
 sift_test_topn(PG_FUNCTION_ARGS)
 {
+	SiftTopNWinRow winner;
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	Data	   *d = palloc0(sizeof(Data));
 	Datum	   *kd,
@@ -198,9 +199,7 @@ sift_test_topn(PG_FUNCTION_ARGS)
 	SiftTournament *t[MAX_WORKERS];
 	SiftMorselQueue *q;
 	bool		alive[MAX_WORKERS];
-	uint32		one = 1,
-				nres;
-	const SiftTopNWinRow *res;
+	uint32		one = 1;
 
 	InitMaterializedSRF(fcinfo, 0);
 	if (workers < 1 || workers > MAX_WORKERS)
@@ -258,10 +257,10 @@ sift_test_topn(PG_FUNCTION_ARGS)
 	memset(&last_stats, 0, sizeof(last_stats));
 	for (int w = 0; w < workers; w++)
 		add_stats(&last_stats, sift_tourn_stats(t[w]));
-	res = sift_tourn_result(t[0], &nres);
-	for (uint32 i = 0; i < nres; i++)
+	sift_tourn_finish(t[0]);
+	for (uint32 i = 0; sift_tourn_next(t[0], &winner); i++)
 	{
-		Datum		row[2] = {Int32GetDatum((int32) i + 1), Int32GetDatum((int32) res[i].tid + 1)};
+		Datum		row[2] = {Int32GetDatum((int32) i + 1), Int32GetDatum((int32) winner.tid + 1)};
 		bool		nulls[2] = {false, false};
 
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, row, nulls);

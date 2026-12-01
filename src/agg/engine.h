@@ -41,7 +41,6 @@ typedef enum SiftAggKind
 	SAGG_VAR_SAMP,
 	SAGG_BOOL_OR,
 	SAGG_BOOL_AND,
-	SAGG_PCT_CONT,				/* percentile_cont(frac) WITHIN GROUP (ORDER BY float8 column): the values of the group in the arena of its text states (agg/pct.h) */
 	SAGG_GEN_PG,					/* generic PostgreSQL aggregate (aggtransfn/aggcombinefn/aggfinalfn + optional DISTINCT/ORDER BY tuplesort) */
 	SAGG_OSA,					/* ordered-set / hypothetical-set aggregate (WITHIN GROUP: mode, percentile_disc/cont, rank/dense_rank/...) */
 	SAGG_SUM_DISTINCT,			/* sum(DISTINCT x) of an integer, numeric or float column: each distinct value of a group joins the sum of SAGG_SUM once (group_dist.c) */
@@ -177,7 +176,6 @@ typedef struct SiftAggCall
 	int			fclause;		/* FILTER (WHERE ..): 1 + the number of its clause in SiftAggSpec.filter, 0 for none */
 	Oid			restype;
 	const text *sep;
-	double		frac;			/* SAGG_PCT_CONT: the fraction */
 } SiftAggCall;
 
 /* a generic PostgreSQL aggregate or an ordered-set one (agg/gen/gen.h): it reads up to nine columns, one per argument that is not a constant, and folds a NaN as PostgreSQL's own function does */

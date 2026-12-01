@@ -1,6 +1,6 @@
 /*
  * agg/group/topk.c - the heap of the best K groups (agg/group/topk.h): a binary heap whose top is the worst row held, so that a row is told from the K best by one compare. When the copies of the
- * rows held would pass work_mem, the rows move to a sort bounded by K, which writes runs to disk as a Sort does: from then on every row offered goes to it. A heap that keeps ties holds beside
+ * rows held would pass work_mem, the rows move to a sort bounded by K, which writes runs to disk as a Sort does: the last heap bound still prunes later rows. A heap that keeps ties holds beside
  * the K the rows that tie the worst of them, which go when a better row leaves another worst; its sort is not bounded, and takes the rows that tie or beat the worst held when it began.
  */
 #include "postgres.h"
@@ -41,7 +41,7 @@ struct SiftGTopK
 	TopRow	   *tie;			/* the rows past the K that tie the worst of the heap */
 	uint32		ntie;
 	uint32		tiecap;
-	TopRow		bar;			/* the worst row the heap of ties held when it moved to a sort (values NULL: it was not full) */
+	TopRow		bar;			/* the worst row the heap held when it moved to a sort (values NULL: it was not full) */
 	TupleTableSlot *slot;
 	uint64		sorted;
 };
@@ -127,31 +127,54 @@ sift_down(SiftGTopK *t, uint32 i, uint32 n)
 	}
 }
 
-/* the row whose sort values value gives against the row w: below 0 when it sorts before */
-static int
-value_cmp(const SiftGTopK *t, SiftTopKValue value, void *ctx, const TopRow *w)
+typedef struct TopValue
 {
+	SiftTopKValue value;
+	void	   *ctx;
+} TopValue;
+
+static int
+datum_compare(void *arg, int i, Datum worst, bool isnull, SortSupport order)
+{
+	TopValue   *v = arg;
+	bool		an;
+	const Datum a = v->value(v->ctx, i, &an);
+
+	return ApplySortComparator(a, an, worst, isnull, order);
+}
+
+static const TopRow *
+worst_row(const SiftGTopK *t)
+{
+	if (t->sort != NULL)
+		return t->bar.values != NULL ? &t->bar : NULL;
+	return t->n == t->k ? &t->rows[0] : NULL;
+}
+
+bool
+sift_gtopk_wants_compare(SiftGTopK *t, SiftTopKCompare compare, void *ctx)
+{
+	const TopRow *worst = worst_row(t);
+
+	if (worst == NULL)
+		return true;
 	for (int i = 0; i < t->nitems; i++)
 	{
-		bool		an;
-		const Datum a = value(ctx, i, &an);
 		const int	c = t->items[i].pos;
-		const int	r = item_cmp(t, i, a, an, w->values[c], w->isnull[c]);
+		const int	result = compare(ctx, i, worst->values[c], worst->isnull[c], &t->ssup[i]);
 
-		if (r != 0)
-			return r;
+		if (result != 0)
+			return result < 0;
 	}
-	return 0;
+	return t->ties;
 }
 
 bool
 sift_gtopk_wants(SiftGTopK *t, SiftTopKValue value, void *ctx)
 {
-	if (t->sort != NULL)
-		return !t->ties || t->bar.values == NULL || value_cmp(t, value, ctx, &t->bar) <= 0;
-	if (t->n < t->k)
-		return true;
-	return value_cmp(t, value, ctx, &t->rows[0]) < (t->ties ? 1 : 0);
+	TopValue	v = {value, ctx};
+
+	return sift_gtopk_wants_compare(t, datum_compare, &v);
 }
 
 /* The bytes the by-reference values of a row take packed */
@@ -247,7 +270,7 @@ tie_add(SiftGTopK *t, const TopRow *r)
 {
 	if (t->ntie == t->tiecap)
 	{
-		t->tiecap = Max(t->tiecap * 2, 64U);
+		t->tiecap = Min(Max(t->tiecap * 2, 64U), MaxAllocSize / sizeof(TopRow));
 		/* check-memory: allow the rows that tie count against work_mem (tie_bytes), past which they go to a sort */
 		t->tie = t->tie != NULL ? repalloc(t->tie, t->tiecap * sizeof(TopRow)) : MemoryContextAlloc(t->cx, t->tiecap * sizeof(TopRow));
 	}
@@ -317,7 +340,7 @@ spill(SiftGTopK *t)
 	for (uint32 i = 0; i < t->n; i++)
 	{
 		sort_put(t, t->rows[i].values, t->rows[i].isnull);
-		if (i == 0 && t->ties && t->n == t->k)
+		if (i == 0 && t->n == t->k)
 			t->bar = t->rows[0];
 		else
 			row_free(t, &t->rows[i]);
@@ -334,9 +357,11 @@ sift_gtopk_put(SiftGTopK *t, const Datum *values, const bool *isnull)
 {
 	const uint64 total = row_bytes(t, values, isnull);
 	const uint32 vcap = t->sort == NULL && t->n == t->k && !t->ties ? t->rows[0].vcap : 0;
-	const uint64 extra = (total > vcap ? slot_cap(total) - vcap : 0) + (t->ties && t->n == t->k ? tie_bytes(t) : 0);
+	const bool	new_row = t->n < t->k || t->ties;
+	const uint64 extra = (total > vcap ? slot_cap(total) - vcap : 0) + (new_row ? tie_bytes(t) : 0);
 
-	if (t->sort == NULL && extra > 0 && (t->vbytes + extra) / 1024 > (Size) work_mem)
+	if (t->sort == NULL && (t->vbytes + (uint64) t->n * tie_bytes(t) + extra > (uint64) work_mem * 1024 ||
+						   t->n >= MaxAllocSize / sizeof(TopRow) || t->ntie >= MaxAllocSize / sizeof(TopRow)))
 		spill(t);
 	if (t->sort != NULL)
 	{
@@ -346,9 +371,8 @@ sift_gtopk_put(SiftGTopK *t, const Datum *values, const bool *isnull)
 	if (t->n < t->k)
 	{
 		if (t->n >= Min(t->k, 1024U) && (t->n & (t->n - 1)) == 0)
-			/* check-memory: allow the rows kept are at most k, the LIMIT of the query */
-			/* check-memory: allow k is at most SIFT_TOPK_MAX_K */
-			t->rows = repalloc(t->rows, Min((uint64) t->k, (uint64) t->n * 2) * sizeof(TopRow));
+			/* check-memory: allow the heap is bounded by the LIMIT and work_mem */
+			t->rows = repalloc(t->rows, Min(Min(t->k, t->n * 2), MaxAllocSize / sizeof(TopRow)) * sizeof(TopRow));
 		t->rows[t->n] = (TopRow) {0};
 		fill_row(t, &t->rows[t->n], values, isnull, total);
 		sift_up(t, t->n++);
@@ -384,10 +408,12 @@ sift_gtopk_finish(SiftGTopK *t)
 bool
 sift_gtopk_worst(const SiftGTopK *t, int item, Datum *value, bool *isnull)
 {
-	if (t->sort != NULL || t->n < t->k)
+	const TopRow *worst = worst_row(t);
+
+	if (worst == NULL)
 		return false;
-	*value = t->rows[0].values[t->items[item].pos];
-	*isnull = t->rows[0].isnull[t->items[item].pos];
+	*value = worst->values[t->items[item].pos];
+	*isnull = worst->isnull[t->items[item].pos];
 	return true;
 }
 

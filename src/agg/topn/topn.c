@@ -28,6 +28,7 @@
 
 #include "agg/agg.h"
 #include "agg/jsonpath.h"
+#include "core/compat.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
 #include "agg/cost/card.h"
@@ -212,12 +213,12 @@ tournament_rows(const ParamListInfo params, const SiftAggTopNSpec *spec, uint64 
 				offset = 0,
 				sum;
 
-	if (spec->with_ties || !count_value(params, spec->limit, &limit))
+	if (!count_value(params, spec->limit, &limit))
 		return false;
 	count_value(params, spec->offset, &offset);
-	if (pg_add_s64_overflow(limit, offset, &sum) || sum > SIFT_TOURN_MAX_K)
+	if (limit < 0 || offset < 0 || pg_add_s64_overflow(limit, offset, &sum) || sum > SIFT_TOURN_MAX_K)
 		return false;
-	*rows = (uint64) sum;
+	*rows = limit == 0 ? 0 : (uint64) sum;
 	return true;
 }
 
@@ -384,6 +385,8 @@ index_walk_rows(TopNPlan *p, double k)
 	return order->walk_rows(&walk, 1.0);
 }
 
+static double rows_total(const TopNPlan *p, double k);
+
 static double
 index_total(TopNPlan *p, double k, double page)
 {
@@ -397,25 +400,37 @@ index_total(TopNPlan *p, double k, double page)
 
 	sift_agg_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
 	if (k > SIFT_TOURN_MAX_K)
-		return scan + cpu_tuple_cost * p->rel->rows + cpu_operator_cost * p->rel->rows * (p->spec.nkeys + list_length(p->quals) + log2(Max(p->rel->rows, 2.0)));
+		return rows_total(p, k);
 	if (walked >= 0)
 		return open + (sift_agg_fetch_cost(false) + cpu_operator_cost) * Min(walked, p->rel->tuples) + cpu_tuple_cost * k;
-	if (!ordered && sift_agg_gpu_topn_forced(&p->spec))
+	if (!p->spec.with_ties && !ordered && sift_agg_gpu_topn_forced(&p->spec))
 		return open + cpu_tuple_cost * k;
 	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + cpu_tuple_cost * k + cpu_operator_cost * read * (p->spec.nkeys + list_length(p->quals)) +
 		sift_agg_topk_offset_cost(ordered ? Min(k, p->rel->rows) : p->rel->rows, k, page);
 }
 
-/* A scan with no tournament (a sift_table, a numeric key): its columns are read whole in vectors, and each row that passes the quals is fetched once into a sort bounded by the limit */
 static double
 rows_total(const TopNPlan *p, double k)
 {
+	Path		sort = {0};
 	Cost		open,
 				scan;
+	const double fetch = sift_agg_fetch_cost(p->spec.is_table);
+	const double rows = p->rel->rows;
+	int			width = sizeof(uint64);
+	const bool payload = list_length(p->scan_tlist) > p->spec.nkeys;
+	const Oid relid = planner_rt_fetch(p->rel->relid, p->root)->relid;
 
+	for (int i = 0; i < p->spec.nkeys; i++)
+	{
+		const int avg = get_attavgwidth(relid, sift_agg_input_attno(&p->in, p->spec.key[i].attno));
+
+		width += avg > 0 ? avg : get_typavgwidth(p->spec.key[i].typid, -1);
+	}
 	sift_agg_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan);
-	return scan + cpu_tuple_cost * k + sift_agg_fetch_cost(p->spec.is_table) * p->rel->rows +
-		cpu_operator_cost * (p->rel->tuples * list_length(p->quals) + p->rel->rows * p->spec.nkeys);
+	cost_sort(&sort, p->root, NIL, 0, scan + fetch * rows + cpu_operator_cost * p->rel->tuples * list_length(p->quals),
+			  rows, width, cpu_operator_cost * (p->spec.nkeys - 1), work_mem, p->spec.with_ties ? -1 : k);
+	return sort.startup_cost + (cpu_tuple_cost + (payload ? fetch : 0)) * Min(k, rows);
 }
 
 static void
@@ -426,7 +441,8 @@ topn_add_path(TopNPlan *p)
 
 	sift_agg_arm_priced("topn", total, sift_agg_normal_cost(p->out, k));
 	sift_agg_arm_refused_by("topn", AGG_REFUSE_COST, "the normal plan with the LIMIT reads fewer rows");
-	sift_agg_add_path(p->out, &sift_agg_topn_path_methods, sift_agg_forced(total - cpu_tuple_cost * k), sift_agg_forced(total), Min(k, p->rel->rows), p->root->sort_pathkeys,
+	sift_agg_add_path(p->out, &sift_agg_topn_path_methods, sift_agg_forced(total - cpu_tuple_cost * Min(k, p->rel->rows)),
+					 sift_agg_forced(total), Min(k, p->rel->rows), p->root->sort_pathkeys,
 					 list_make3(sift_agg_topn_spec_pack(&p->spec), p->scan_tlist, p->quals), NIL);
 }
 
@@ -567,17 +583,22 @@ sift_agg_topn_spec_unpack(const List *l)
 	return s;
 }
 
-const SiftTopNWinRow *
-sift_agg_topn_run(MemoryContext cxt, const SiftAggTopNSpec *spec, SiftAggTopNSource *src, SiftTournament **tp, uint32 *n)
+static SiftTournament *
+topn_tournament(MemoryContext cxt, const SiftAggTopNSpec *spec, SiftAggTopNSource *src)
 {
 	SiftTournSpec ts = {.nkeys = (uint8) spec->nkeys,.offset = 0,.limit = spec->rows,.with_ties = spec->with_ties};
+	SiftTournament *t;
 
 	for (int i = 0; i < spec->nkeys; i++)
 		ts.keys[i] = spec->order[i];
-	*tp = sift_tourn_create(cxt, &ts, (uint64) work_mem * 1024 / 4, NULL);
-	src->seed(src->src, *tp);
-	sift_tourn_run(*tp, &src->ops, src->src);
-	return sift_tourn_result(*tp, n);
+	t = sift_tourn_create(cxt, &ts, (uint64) work_mem * 1024 / 4, NULL);
+	if (spec->rows != 0)
+	{
+		src->seed(src->src, t);
+		sift_tourn_run(t, &src->ops, src->src);
+	}
+	sift_tourn_finish(t);
+	return t;
 }
 
 typedef struct TopNState
@@ -590,9 +611,13 @@ typedef struct TopNState
 	MemoryContext cx;
 	SiftAggTopNSource src;
 	SiftTournament *tourn;
-	const SiftTopNWinRow *rows;
-	uint32		nrows;
-	uint32		pos;
+	SiftAggSource *sort_src;
+	TupleTableSlot *sort_in;
+	AttrNumber *payload;
+	int			npayload;
+	int		   *payload_pos;
+	Datum	   *payload_values;
+	bool	   *payload_nulls;
 	int64		skip;			/* the OFFSET rows the node passes over */
 	SiftAggGpu	gpu;
 	bool		ran;
@@ -601,7 +626,7 @@ typedef struct TopNState
 	int64		ties_at;		/* WITH TIES: offset + limit, the rows given before only ties of the last follow (-1: no ties) */
 	int64		given;
 	TupleTableSlot *last;		/* WITH TIES: the last row given */
-	AttrNumber	keycol[SIFT_TOURN_MAX_KEYS];
+	int		   *keycol;
 	FmgrInfo	eq[SIFT_TOURN_MAX_KEYS];
 } TopNState;
 
@@ -630,8 +655,10 @@ topn_release(TopNState *st)
 	if (st->sort != NULL)
 	{
 		tuplesort_end(st->sort);
+		ExecDropSingleTupleTableSlot(st->sort_in);
 		ExecDropSingleTupleTableSlot(st->sorted);
 		ExecDropSingleTupleTableSlot(st->last);
+		st->sort_src->close(st->sort_src);
 	}
 	st->last = NULL;
 	st->sort = NULL;
@@ -646,68 +673,90 @@ topn_release(TopNState *st)
 	st->src = (SiftAggTopNSource) {0};
 	st->cx = NULL;
 	st->ran = false;
-	st->rows = NULL;
+	st->npayload = 0;
 }
 
-/* The rows the source gives (opened unsorted: the tuplesort orders them), each with the columns the node outputs, kept to the first offset + limit in order */
 static void
 topn_sort_rows(TopNState *st, EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals)
 {
 	const SiftAggTopNSpec *spec = st->spec;
-	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
-	TupleTableSlot *slot = st->css.ss.ss_ScanTupleSlot;
-	SiftAggSource *src = sift_agg_rel_open(estate, in, quals, false);
-	List	   *tlist = lsecond(((CustomScan *) st->css.ss.ps.plan)->custom_private);
+	TupleDesc	desc = CreateTemplateTupleDesc(spec->nkeys + 1);
+	AttrNumber	keys[SIFT_TOURN_MAX_KEYS],
+				attnos[SIFT_TOURN_MAX_KEYS];
 	bool		nullsfirst[SIFT_TOURN_MAX_KEYS];
 	SiftAggBatch b;
 	int64		limit,
 				offset = 0,
 				bound;
+	MemoryContext old = MemoryContextSwitchTo(st->cx);
 
+	st->sort_src = sift_agg_rel_open(estate, in, quals, false);
+	st->payload = palloc_array(AttrNumber, st->nattrs);
+	st->payload_pos = palloc_array(int, st->nattrs);
+	st->payload_values = palloc_array(Datum, st->nattrs);
+	st->payload_nulls = palloc_array(bool, st->nattrs);
+	st->keycol = palloc_array(int, st->nattrs);
 	for (int k = 0; k < spec->nkeys; k++)
 	{
-		st->keycol[k] = (AttrNumber) (tlist_pos(tlist, in, spec->key[k].attno) + 1);
+		const AttrNumber attno = sift_agg_input_attno(in, spec->key[k].attno);
+
+		keys[k] = k + 1;
+		attnos[k] = attno;
+		TupleDescInitEntry(desc, keys[k], NULL, spec->key[k].typid, -1, 0);
 		nullsfirst[k] = spec->order[k].nulls_first;
 		fmgr_info(get_opcode(get_equality_op_for_ordering_op(spec->sortop[k], NULL)), &st->eq[k]);
 	}
-	st->sort = tuplesort_begin_heap(desc, spec->nkeys, st->keycol, (Oid *) spec->sortop, (Oid *) spec->collation, nullsfirst, work_mem, NULL, TUPLESORT_ALLOWBOUNDED);
+	for (int i = 0; i < st->nattrs; i++)
+	{
+		int			k = 0;
+
+		while (k < spec->nkeys && st->attnos[i] != attnos[k])
+			k++;
+		st->keycol[i] = k + 1;
+		if (k == spec->nkeys)
+		{
+			st->payload[st->npayload] = st->attnos[i];
+			st->payload_pos[st->npayload++] = i;
+		}
+	}
+	TupleDescInitEntry(desc, spec->nkeys + 1, NULL, INT8OID, -1, 0);
+	sift_tupdesc_finalize(desc);
+	st->sort = tuplesort_begin_heap(desc, spec->nkeys, keys, (Oid *) spec->sortop, (Oid *) spec->collation, nullsfirst,
+									work_mem, NULL, TUPLESORT_ALLOWBOUNDED | TUPLESORT_RANDOMACCESS);
+	st->sort_in = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
+	st->sorted = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
+	st->last = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
+	MemoryContextSwitchTo(old);
 	count_value(estate->es_param_list_info, spec->offset, &offset);
 	st->ties_at = -1;
 	if (count_value(estate->es_param_list_info, spec->limit, &limit) && !pg_add_s64_overflow(limit, offset, &bound))
 	{
 		if (spec->with_ties)
-			st->ties_at = bound;
-		else
+			st->ties_at = limit == 0 ? 0 : bound;
+		else if (bound >= 0 && bound <= INT_MAX)
 			tuplesort_set_bound(st->sort, bound);
 	}
-	PG_TRY();
+	while (st->sort_src->next(st->sort_src, &b))
 	{
-		while (src->next(src, &b))
-		{
-			CHECK_FOR_INTERRUPTS();
-			for (int w = 0; w < (b.n + 63) / 64; w++)
-				for (uint64 bits = b.mask != NULL ? b.mask[w] : ~UINT64CONST(0); bits != 0; bits &= bits - 1)
-				{
-					const int	r = w * 64 + __builtin_ctzll(bits);
+		TupleTableSlot *input = st->sort_in;
 
-					if (r >= b.n)
-						break;
-					ExecClearTuple(slot);
-					if (!src->fetch(src, b.tag[r], st->attnos, st->nattrs, slot->tts_values, slot->tts_isnull))
-						continue;
-					ExecStoreVirtualTuple(slot);
-					tuplesort_puttupleslot(st->sort, slot);
-				}
-		}
+		CHECK_FOR_INTERRUPTS();
+		for (int w = 0; w < (b.n + 63) / 64; w++)
+			for (uint64 bits = b.mask != NULL ? b.mask[w] : ~UINT64CONST(0); bits != 0; bits &= bits - 1)
+			{
+				const int	r = w * 64 + __builtin_ctzll(bits);
+
+				if (r >= b.n)
+					break;
+				ExecClearTuple(input);
+				if (!st->sort_src->fetch(st->sort_src, b.tag[r], attnos, spec->nkeys, input->tts_values, input->tts_isnull))
+					continue;
+				input->tts_values[spec->nkeys] = Int64GetDatum((int64) b.tag[r]);
+				input->tts_isnull[spec->nkeys] = false;
+				tuplesort_puttupleslot(st->sort, ExecStoreVirtualTuple(input));
+			}
 	}
-	PG_FINALLY();
-	{
-		src->close(src);
-	}
-	PG_END_TRY();
 	tuplesort_performsort(st->sort);
-	st->sorted = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
-	st->last = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
 }
 
 /* the row of the sort ties with the last row given: equal in every sort key, NULL equal to NULL */
@@ -720,8 +769,8 @@ topn_tie(TopNState *st)
 	{
 		bool		null_a,
 					null_b;
-		const Datum a = slot_getattr(st->last, st->keycol[k], &null_a),
-					b = slot_getattr(st->sorted, st->keycol[k], &null_b);
+		const Datum a = slot_getattr(st->last, k + 1, &null_a),
+					b = slot_getattr(st->sorted, k + 1, &null_b);
 
 		if (null_a != null_b || (!null_a && !DatumGetBool(FunctionCall2Coll(&st->eq[k], st->spec->collation[k], a, b))))
 			break;
@@ -733,12 +782,31 @@ topn_tie(TopNState *st)
 static TupleTableSlot *
 topn_sorted_next(TopNState *st, TupleTableSlot *slot)
 {
-	if (!tuplesort_gettupleslot(st->sort, true, false, st->sorted, NULL) || (st->ties_at >= 0 && st->given >= st->ties_at && !topn_tie(st)))
+	const int	nkeys = st->spec->nkeys;
+	bool		isnull;
+
+	if (st->ties_at == 0 || !tuplesort_gettupleslot(st->sort, true, false, st->sorted, NULL) ||
+		(st->ties_at >= 0 && st->given >= st->ties_at && !topn_tie(st)))
 		return NULL;
-	st->given++;
-	if (st->ties_at >= 0)
+	if (++st->given == st->ties_at)
 		ExecCopySlot(st->last, st->sorted);
-	return ExecCopySlot(slot, st->sorted);
+	if (st->npayload > 0)
+	{
+		const uint64 tag = (uint64) DatumGetInt64(slot_getattr(st->sorted, nkeys + 1, &isnull));
+		SiftAggSource *src = st->sort_src;
+		const bool	fetched = src->fetch(src, tag, st->payload, st->npayload, st->payload_values, st->payload_nulls);
+
+		SIFT_INVARIANT(fetched, "a row of the Top-N sort could not be fetched");
+		for (int i = 0; i < st->npayload; i++)
+		{
+			slot->tts_values[st->payload_pos[i]] = st->payload_values[i];
+			slot->tts_isnull[st->payload_pos[i]] = st->payload_nulls[i];
+		}
+	}
+	for (int i = 0; i < st->nattrs; i++)
+		if (st->keycol[i] <= nkeys)
+			slot->tts_values[i] = slot_getattr(st->sorted, st->keycol[i], &slot->tts_isnull[i]);
+	return ExecStoreVirtualTuple(slot);
 }
 
 /* ORDER BY one key LIMIT n that the order of the parts cannot answer early: the device takes the best rows of the parts it reads, and the tournament the rest */
@@ -749,7 +817,7 @@ topn_device(TopNState *st, EState *estate, Relation index, SiftAggInput *in)
 	Relation	heap;
 	bool		taken;
 
-	if (st->src.device == NULL || st->spec->nkeys != 1)
+	if (st->spec->with_ties || st->src.device == NULL || st->spec->nkeys != 1)
 		return;
 	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	taken = sift_agg_gpu_topn(st->spec, in, st->quals, heap, index, estate->es_snapshot, leading_key_ordered(st->spec), st->cx, &st->gpu, &dev);
@@ -762,10 +830,11 @@ topn_device(TopNState *st, EState *estate, Relation index, SiftAggInput *in)
 static void
 topn_rewind(TopNState *st)
 {
-	st->pos = (uint32) Min((uint64) st->skip, (uint64) st->nrows);
 	st->given = st->skip;
 	if (st->sort != NULL)
 		tuplesort_skiptuples(st->sort, st->skip, true);
+	else
+		sift_tourn_rewind(st->tourn, (uint64) st->skip);
 }
 
 static void
@@ -798,7 +867,7 @@ topn_run(TopNState *st, EState *estate)
 	}
 	topn_device(st, estate, source, &in);
 	sift_agg_source_close(source, st->spec->is_table, NoLock);
-	st->rows = sift_agg_topn_run(st->cx, st->spec, &st->src, &st->tourn, &st->nrows);
+	st->tourn = topn_tournament(st->cx, st->spec, &st->src);
 	st->skip -= (int64) st->src.skipped;
 	topn_rewind(st);
 }
@@ -809,6 +878,7 @@ topn_next(ScanState *ss)
 	TopNState  *st = (TopNState *) ss;
 	TupleTableSlot *slot = ss->ss_ScanTupleSlot;
 	SiftErrCtx	ctx;
+	SiftTopNWinRow winner;
 	bool		fetched;
 
 	if (!st->ran)
@@ -820,9 +890,9 @@ topn_next(ScanState *ss)
 	ExecClearTuple(slot);
 	if (st->sort != NULL)
 		return topn_sorted_next(st, slot);
-	if (st->pos == st->nrows)
+	if (!sift_tourn_next(st->tourn, &winner))
 		return NULL;
-	fetched = st->src.fetch(st->src.src, &st->rows[st->pos++], st->attnos, st->nattrs, slot->tts_values, slot->tts_isnull);
+	fetched = st->src.fetch(st->src.src, &winner, st->attnos, st->nattrs, slot->tts_values, slot->tts_isnull);
 	SIFT_INVARIANT(fetched, "a winner of the Top-N scan of index %u has no row", st->spec->indexoid);
 	return ExecStoreVirtualTuple(slot);
 }

@@ -16,7 +16,6 @@
 
 #include "agg/engine.h"
 #include "agg/ext.h"
-#include "agg/pct.h"
 #include "agg/plan/int.h"
 #include "agg/settings.h"
 #include "agg/argext/argext.h"
@@ -106,11 +105,6 @@ sift_agg_agg_kind_with_constant(const Aggref *a, SiftAggCall *g)
 		g->sep = sep->constisnull ? NULL : DatumGetTextPP(sep->constvalue);
 		return true;
 	}
-	if (sift_agg_pct_cont_of(a, &g->frac))
-	{
-		g->kind = SAGG_PCT_CONT;
-		return true;
-	}
 	return false;
 }
 
@@ -142,8 +136,6 @@ sift_agg_kind_takes(SiftAggKind kind, Oid typid)
 		case SAGG_BOOL_OR:
 		case SAGG_BOOL_AND:
 			return cls == SAGG_C_BOOL;
-		case SAGG_PCT_CONT:
-			return typid == FLOAT8OID;
 		case SAGG_STRING_AGG:
 			return typid == TEXTOID;
 		case SAGG_ARG_MAX:

@@ -14,6 +14,7 @@ typedef struct AggGenSort AggGenSort;
 extern AggGenSort *agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb);
 /* an input of group sid: its arguments (the constants of the call are not kept) */
 extern void agg_gen_sort_put(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls);
+extern void agg_gen_sort_put_weighted(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls, int64 count);
 /* every group of the sort in turn goes through the transition function, then the final function; accs[sid] is the state of group sid */
 extern void agg_gen_sort_drain(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid);
 /* WITHIN GROUP of one argument: every input of the sort, in the order of the groups, as a pair of count 1 */

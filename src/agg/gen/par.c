@@ -34,12 +34,7 @@ agg_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf)
 	MemoryContext old;
 	uint32		len;
 
-	if (ga->sorted)
-	{
-		if (acc->v1 != 0)
-			agg_osa_put(ga, (uint32) acc->v1 - 1, buf);
-		return;
-	}
+	Assert(!ga->sorted);
 	if (!carries_value(acc))
 		return;
 	old = MemoryContextSwitchTo(gen->tmp->ecxt_per_tuple_memory);
@@ -70,6 +65,18 @@ agg_gen_state_put(AggGen *gen, int j, const AggAcc *acc, StringInfo buf)
 	}
 	MemoryContextSwitchTo(old);
 	ResetExprContext(gen->tmp);
+}
+
+bool
+agg_gen_state_stream(AggGen *gen, int j, const AggAcc *acc, AggAcc *out, StringInfo buf, bool first)
+{
+	AggGenAgg   *ga = gen->agg[j];
+
+	if (ga->sorted)
+		return acc->v1 != 0 && agg_osa_put(ga, (uint32) acc->v1 - 1, out, buf);
+	if (first)
+		agg_gen_state_put(gen, j, acc, buf);
+	return false;
 }
 
 const char *

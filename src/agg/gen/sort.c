@@ -12,16 +12,22 @@
 #include "optimizer/optimizer.h"
 #include "parser/parse_agg.h"
 #include "utils/datum.h"
+#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/tuplesort.h"
 
 #include "core/compat.h"
 #include "agg/gen/sort.h"
 #include "agg/order/cut.h"
+#include "agg/pct.h"
 
 struct AggGenSort
 {
 	AggGenAgg   *ga;
+	bool		weighted;
+	bool		pct;
+	double		fraction;
+	int			base;
 	Tuplesortstate *ts;
 	TupleTableSlot *put;
 	TupleTableSlot *get;
@@ -68,7 +74,8 @@ agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	AggGenSort  *s = palloc0(sizeof(AggGenSort));
 	const Aggref *ref = ga->ref;
-	List	   *sl = ga->ordered ? NIL : ref->aggdistinct != NIL ? ref->aggdistinct : ref->aggorder;	/* WITHIN GROUP: the transition function sorts */
+	const bool weighted = ref->aggfnoid == F_MODE && ga->arg[0].varies;
+	List	   *sl = ga->ordered && !weighted && !sift_agg_pct_cont_of(ref) ? NIL : ref->aggdistinct != NIL ? ref->aggdistinct : ref->aggorder;	/* WITHIN GROUP: the transition function sorts */
 	int			nk = 1,
 				nv;
 	AttrNumber *att = palloc0((list_length(sl) + 1) * sizeof(AttrNumber));
@@ -78,6 +85,10 @@ agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 	TupleDesc	desc;
 
 	s->ga = ga;
+	s->weighted = weighted;
+	s->pct = ga->arg[0].varies && sift_agg_pct_cont_of(ref);
+	s->fraction = s->pct ? DatumGetFloat8(linitial_node(Const, ref->aggdirectargs)->constvalue) : 0;
+	s->base = 1 + weighted;
 	s->cut = ga->distinct ? (SiftCut) {SIFT_CUT_NONE, 0} : sift_agg_cut_of(ref);
 	s->vcol = palloc(Max(ga->nargs, 1) * sizeof(int));
 	nv = number_columns(ga, s->vcol);
@@ -89,11 +100,13 @@ agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 	s->prevnull = palloc0(Max(list_length(sl), 1) * sizeof(bool));
 	att[0] = 1;
 	ops[0] = Int4LessOperator;
-	desc = CreateTemplateTupleDesc(1 + nv);
+	desc = CreateTemplateTupleDesc(s->base + nv);
 	TupleDescInitEntry(desc, 1, "sid", INT4OID, -1, 0);
+	if (weighted)
+		TupleDescInitEntry(desc, 2, "count", INT8OID, -1, 0);
 	for (int k = 0; k < ga->nargs; k++)
 		if (s->vcol[k] >= 0)
-			TupleDescInitEntry(desc, 2 + s->vcol[k], "a", ga->arg[k].typid, -1, 0);
+			TupleDescInitEntry(desc, s->base + 1 + s->vcol[k], "a", ga->arg[k].typid, -1, 0);
 	foreach_node(SortGroupClause, sc, sl)
 	{
 		TargetEntry *te = get_sortgroupref_tle(sc->tleSortGroupRef, ref->args);
@@ -101,12 +114,12 @@ agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 
 		if (s->vcol[k] < 0)
 			continue;
-		att[nk] = 2 + s->vcol[k];
+		att[nk] = s->base + 1 + s->vcol[k];
 		ops[nk] = sc->sortop;
 		coll[nk] = exprCollation((Node *) te->expr);
 		nf[nk] = sc->nulls_first;
 		nk++;
-		if (ga->distinct || s->cut.kind == SIFT_CUT_RANK || s->cut.kind == SIFT_CUT_DENSE)
+		if (weighted || ga->distinct || s->cut.kind == SIFT_CUT_RANK || s->cut.kind == SIFT_CUT_DENSE)
 		{
 			fmgr_info(get_opcode(sc->eqop), &s->deq[s->ndcol]);
 			get_typlenbyval(ga->arg[k].typid, &s->dlen[s->ndcol], &s->dbyval[s->ndcol]);
@@ -125,19 +138,32 @@ agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 }
 
 void
-agg_gen_sort_put(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls)
+agg_gen_sort_put_weighted(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls, int64 count)
 {
 	ExecClearTuple(s->put);
 	s->put->tts_values[0] = Int32GetDatum((int32) sid);
 	s->put->tts_isnull[0] = false;
+	if (s->weighted)
+	{
+		s->put->tts_values[1] = Int64GetDatum(count);
+		s->put->tts_isnull[1] = false;
+	}
+	else
+		Assert(count == 1);
 	for (int k = 0; k < s->ga->nargs; k++)
 		if (s->vcol[k] >= 0)
 		{
-			s->put->tts_values[1 + s->vcol[k]] = args[k];
-			s->put->tts_isnull[1 + s->vcol[k]] = nulls[k];
+			s->put->tts_values[s->base + s->vcol[k]] = args[k];
+			s->put->tts_isnull[s->base + s->vcol[k]] = nulls[k];
 		}
 	ExecStoreVirtualTuple(s->put);
 	tuplesort_puttupleslot(s->ts, s->put);
+}
+
+void
+agg_gen_sort_put(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls)
+{
+	agg_gen_sort_put_weighted(s, sid, args, nulls, 1);
 }
 
 /* DISTINCT: is the tuple just read equal, in every column the DISTINCT list names (NULLs equal), to the one before it of the same group? The tuple becomes the one before when it is not. */
@@ -151,7 +177,7 @@ same_input(AggGenSort *s, bool samegroup)
 	for (int i = 0; same && i < s->ndcol; i++)
 	{
 		bool		n;
-		Datum		d = slot_getattr(s->get, 2 + s->dcol[i], &n);
+		Datum		d = slot_getattr(s->get, s->base + 1 + s->dcol[i], &n);
 
 		same = n == s->prevnull[i] && (n || DatumGetBool(FunctionCall2Coll(&s->deq[i], collid, s->prev[i], d)));
 	}
@@ -161,7 +187,7 @@ same_input(AggGenSort *s, bool samegroup)
 	old = MemoryContextSwitchTo(s->pcx);
 	for (int i = 0; i < s->ndcol; i++)
 	{
-		Datum		d = slot_getattr(s->get, 2 + s->dcol[i], &s->prevnull[i]);
+		Datum		d = slot_getattr(s->get, s->base + 1 + s->dcol[i], &s->prevnull[i]);
 
 		s->prev[i] = s->prevnull[i] ? (Datum) 0 : datumCopy(d, s->dbyval[i], s->dlen[i]);
 	}
@@ -201,6 +227,111 @@ finish_group(AggGen *gen, AggGenAgg *ga, AggAcc *acc)
 	ReScanExprContext(ga->cx);
 }
 
+typedef struct ModeRun
+{
+	Datum		value;
+	Datum		best;
+	int64		count;
+	int64		n_best;
+} ModeRun;
+
+static void
+finish_mode_run(const AggGenAgg *ga, ModeRun *run)
+{
+	if (run->count > run->n_best)
+	{
+		if (run->n_best > 0 && !ga->rbyval)
+			pfree(DatumGetPointer(run->best));
+		run->best = run->value;
+		run->n_best = run->count;
+	}
+	else if (!ga->rbyval)
+		pfree(DatumGetPointer(run->value));
+}
+
+static void
+finish_mode_group(AggGen *gen, AggGenAgg *ga, AggAcc *acc, ModeRun *run)
+{
+	finish_mode_run(ga, run);
+	agg_gen_keep_result(gen, ga, acc, run->best, false);
+	if (!ga->rbyval)
+		pfree(DatumGetPointer(run->best));
+	*run = (ModeRun) {0};
+}
+
+static void
+drain_mode(AggGen *gen, AggGenSort *s, AggAcc **accs)
+{
+	AggGenAgg   *ga = s->ga;
+	uint32		cur = UINT32_MAX;
+	ModeRun		run = {0};
+	bool		isnull;
+
+	while (tuplesort_gettupleslot(s->ts, true, false, s->get, NULL))
+	{
+		const uint32 sid = (uint32) DatumGetInt32(slot_getattr(s->get, 1, &isnull));
+		const int64 count = DatumGetInt64(slot_getattr(s->get, 2, &isnull));
+		const Datum value = slot_getattr(s->get, s->base + 1, &isnull);
+
+		CHECK_FOR_INTERRUPTS();
+		if (sid != cur)
+		{
+			if (cur != UINT32_MAX)
+				finish_mode_group(gen, ga, accs[cur], &run);
+			cur = sid;
+		}
+		if (run.count == 0)
+		{
+			run.value = datumCopy(value, ga->rbyval, ga->rlen);
+			run.count = count;
+		}
+		else if (DatumGetBool(FunctionCall2Coll(&s->deq[0], ga->ref->inputcollid, run.value, value)))
+			run.count += count;
+		else
+		{
+			finish_mode_run(ga, &run);
+			run.value = datumCopy(value, ga->rbyval, ga->rlen);
+			run.count = count;
+		}
+	}
+	if (cur != UINT32_MAX)
+		finish_mode_group(gen, ga, accs[cur], &run);
+}
+
+static void
+drain_pct(AggGen *gen, AggGenSort *s, AggAcc **accs)
+{
+	bool		isnull;
+
+	while (tuplesort_gettupleslot(s->ts, true, false, s->get, NULL))
+	{
+		const uint32 sid = (uint32) DatumGetInt32(slot_getattr(s->get, 1, &isnull));
+		const int64 n = accs[sid]->aux;
+		int64		lo,
+					hi;
+		double		first,
+					second;
+
+		CHECK_FOR_INTERRUPTS();
+		sift_agg_pct_positions(s->fraction, n, &lo, &hi);
+		if (lo > 0)
+		{
+			tuplesort_skiptuples(s->ts, lo - 1, true);
+			tuplesort_gettupleslot(s->ts, true, false, s->get, NULL);
+		}
+		first = second = DatumGetFloat8(slot_getattr(s->get, 2, &isnull));
+		if (lo != hi)
+		{
+			tuplesort_gettupleslot(s->ts, true, false, s->get, NULL);
+			second = DatumGetFloat8(slot_getattr(s->get, 2, &isnull));
+		}
+		agg_gen_keep_result(gen, s->ga, accs[sid],
+							Float8GetDatum(sift_agg_pct_interpolate(s->fraction, n, lo, hi, first, second)), false);
+		if (hi + 1 < n)
+			tuplesort_skiptuples(s->ts, n - hi - 1, true);
+	}
+}
+
 void
 agg_gen_sort_drain(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
 {
@@ -211,12 +342,22 @@ agg_gen_sort_drain(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
 	bool		nulls[FUNC_MAX_ARGS];
 	bool		isnull;
 
+	tuplesort_performsort(s->ts);
+	if (s->weighted)
+	{
+		drain_mode(gen, s, accs);
+		return;
+	}
+	if (s->pct)
+	{
+		drain_pct(gen, s, accs);
+		return;
+	}
 	for (int k = 0; k < ga->nargs; k++)
 	{
 		args[k] = ga->arg[k].k;
 		nulls[k] = ga->arg[k].knull;
 	}
-	tuplesort_performsort(s->ts);
 	while (tuplesort_gettupleslot(s->ts, true, false, s->get, NULL))
 	{
 		const uint32 sid = (uint32) DatumGetInt32(slot_getattr(s->get, 1, &isnull));
@@ -225,7 +366,7 @@ agg_gen_sort_drain(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
 		Assert(sid < nsid && accs[sid] != NULL);
 		for (int k = 0; k < ga->ntrans; k++)
 			if (s->vcol[k] >= 0)
-				args[k] = slot_getattr(s->get, 2 + s->vcol[k], &nulls[k]);
+				args[k] = slot_getattr(s->get, s->base + 1 + s->vcol[k], &nulls[k]);
 		if (sid != cur && cur != UINT32_MAX)
 			finish_group(gen, ga, accs[cur]);
 		if (ga->distinct && same_input(s, sid == cur))
@@ -247,16 +388,17 @@ agg_gen_sort_each(AggGenSort *s, AggPairFn fn, void *arg)
 {
 	bool		isnull;
 
-	Assert(s->ga->nargs == 1 && s->vcol[0] == 0);
+	Assert(s->ga->nargs == 1);
 	tuplesort_performsort(s->ts);
 	while (tuplesort_gettupleslot(s->ts, true, false, s->get, NULL))
 	{
 		const uint32 sid = (uint32) DatumGetInt32(slot_getattr(s->get, 1, &isnull));
-		const Datum value = slot_getattr(s->get, 2, &isnull);
+		const int64 count = s->weighted ? DatumGetInt64(slot_getattr(s->get, 2, &isnull)) : 1;
+		const Datum value = s->vcol[0] < 0 ? s->ga->arg[0].k : slot_getattr(s->get, s->base + 1, &isnull);
 
 		CHECK_FOR_INTERRUPTS();
 		Assert(!isnull);
-		fn(arg, sid, value, 1);
+		fn(arg, sid, value, count);
 	}
 }
 

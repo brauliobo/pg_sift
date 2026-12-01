@@ -313,8 +313,6 @@ sift_agg_spec_serial_why(PlannerInfo *root, const SiftAggSpec *s)
 		return "its group keys read no column: the one group is a row of the process that read some";
 	for (int j = 0; j < s->naggs; j++)
 	{
-		if (s->agg[j].kind == SAGG_PCT_CONT)
-			return "percentile_cont keeps the values of a group in the memory of the process that read them";
 		distinct |= sift_agg_kind_distinct(s->agg[j].kind);
 	}
 	for (int i = 0; i < s->nkeys; i++)

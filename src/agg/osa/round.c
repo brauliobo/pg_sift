@@ -11,11 +11,14 @@
 #include <math.h>
 
 #include "catalog/pg_type_d.h"
-#include "executor/spi.h"
-#include "lib/stringinfo.h"
+#include "catalog/pg_operator_d.h"
+#include "executor/executor.h"
+#include "executor/nodeAgg.h"
+#include "nodes/makefuncs.h"
 #include "utils/array.h"
 #include "utils/fmgrprotos.h"
-#include "utils/guc.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
 
 #include "core/host.h"
 #include "agg/group/ext.h"
@@ -42,43 +45,46 @@ osa_lerp(double lo, double hi, double prop, bool fused)
 	return fused ? fma(prop, hi - lo, lo) : lo + (prop * (hi - lo));
 }
 
-/* the scalar percentile_cont or the one of an array of one fraction, over the values of from */
-static void
-probe_column(StringInfo sql, bool array, double frac, const char *from)
+static double
+probe_column(bool array, double fraction, int n, int zeros, double lo, double hi)
 {
-	appendStringInfo(sql, array ? "(SELECT (percentile_cont(ARRAY[%.17g::float8]) WITHIN GROUP (ORDER BY v))[1] FROM %s t(v))" :
-					 "(SELECT percentile_cont(%.17g::float8) WITHIN GROUP (ORDER BY v) FROM %s t(v))", frac, from);
-}
+	ExprContext *ec = CreateStandaloneExprContext();
+	MemoryContext old = MemoryContextSwitchTo(ec->ecxt_per_tuple_memory);
+	SortGroupClause order = {.type = T_SortGroupClause,.tleSortGroupRef = 1,.sortop = Float8LessOperator,.eqop = get_equality_op_for_ordering_op(Float8LessOperator, NULL)};
+	TargetEntry *input = makeTargetEntry((Expr *) makeConst(FLOAT8OID, -1, InvalidOid, sizeof(double), 0, true, FLOAT8PASSBYVAL), 1, NULL, false);
+	Aggref		ref = {.xpr.type = T_Aggref,.args = list_make1(input),.aggorder = list_make1(&order)};
+	AggStatePerTransData pertrans = {.aggref = &ref};
+	AggStatePerAggData peragg = {.aggref = &ref};
+	AggState	as = {.ss.ps.type = T_AggState,.curaggcontext = ec,.curpertrans = &pertrans};
+	FmgrInfo	fn;
+	LOCAL_FCINFO(fcinfo, 3);
+	Datum		state = 0,
+				frac = Float8GetDatum(fraction),
+				result;
+	double		value;
 
-/* the results of the server's two functions on the proportion probe and on the interpolation probe: scalar, array, scalar, array */
-static void
-probe_server(double res[4])
-{
-	const char *prop = psprintf("(SELECT CASE WHEN i > %d THEN 1::float8 ELSE 0::float8 END FROM generate_series(1, %d) i)", PROP_ZEROS, PROP_ROWS),
-			   *lerp = psprintf("(VALUES (%.17g::float8), (%.17g::float8))", LERP_LO, LERP_HI);
-	int			nest = NewGUCNestLevel();
-	StringInfoData sql;
-
-	/* the probe has no sift table, and its array of fractions must reach the server's function as it is */
-	set_config_option("sift.enable_agg", "off", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, ERROR, false);
-	initStringInfo(&sql);
-	appendStringInfoString(&sql, "SELECT ");
-	for (int i = 0; i < 4; i++)
+	input->ressortgroupref = 1;
+	fmgr_info(F_ORDERED_SET_TRANSITION, &fn);
+	InitFunctionCallInfoData(*fcinfo, &fn, 2, InvalidOid, (Node *) &as, NULL);
+	for (int i = 0; i < n; i++)
 	{
-		probe_column(&sql, i % 2, i < 2 ? PROP_FRAC : LERP_FRAC, i < 2 ? prop : lerp);
-		appendStringInfoString(&sql, i < 3 ? ", " : "");
+		fcinfo->args[0] = (NullableDatum) {state, i == 0};
+		fcinfo->args[1] = (NullableDatum) {Float8GetDatum(i < zeros ? lo : hi), false};
+		state = FunctionCallInvoke(fcinfo);
 	}
-	SIFT_INVARIANT(SPI_connect() == SPI_OK_CONNECT, "sift: SPI_connect failed");
-	SIFT_INVARIANT(SPI_execute(sql.data, true, 1) == SPI_OK_SELECT && SPI_processed == 1, "sift: the percentile probe failed");
-	for (int i = 0; i < 4; i++)
-	{
-		bool		isnull;
-
-		res[i] = DatumGetFloat8(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, i + 1, &isnull));
-		SIFT_INVARIANT(!isnull, "sift: the percentile probe gave NULL");
-	}
-	SPI_finish();
-	AtEOXact_GUC(true, nest);
+	as.curpertrans = NULL;
+	as.curperagg = &peragg;
+	fmgr_info(array ? F_PERCENTILE_CONT_FLOAT8_MULTI_FINAL : F_PERCENTILE_CONT_FLOAT8_FINAL, &fn);
+	InitFunctionCallInfoData(*fcinfo, &fn, 3, InvalidOid, (Node *) &as, NULL);
+	fcinfo->args[0] = (NullableDatum) {state, false};
+	fcinfo->args[1] = (NullableDatum) {array ? PointerGetDatum(sift_construct_float8_array(&frac, 1)) : frac, false};
+	fcinfo->args[2] = (NullableDatum) {0, true};
+	result = FunctionCallInvoke(fcinfo);
+	Assert(!fcinfo->isnull);
+	value = array ? ((const double *) ARR_DATA_PTR(DatumGetArrayTypeP(result)))[0] : DatumGetFloat8(result);
+	MemoryContextSwitchTo(old);
+	FreeExprContext(ec, true);
+	return value;
 }
 
 static bool
@@ -96,13 +102,13 @@ osa_round(bool array)
 
 	if (!probed)
 	{
-		double		res[4];
-
-		probe_server(res);
 		for (int a = 0; a < 2; a++)
 		{
-			known[a].prop = fused_as(res[a], osa_prop(PROP_FRAC, PROP_ROWS, PROP_ZEROS - 1, true), osa_prop(PROP_FRAC, PROP_ROWS, PROP_ZEROS - 1, false));
-			known[a].lerp = fused_as(res[2 + a], osa_lerp(LERP_LO, LERP_HI, LERP_FRAC, true), osa_lerp(LERP_LO, LERP_HI, LERP_FRAC, false));
+			const double prop = probe_column(a, PROP_FRAC, PROP_ROWS, PROP_ZEROS, 0.0, 1.0);
+			const double lerp = probe_column(a, LERP_FRAC, 2, 1, LERP_LO, LERP_HI);
+
+			known[a].prop = fused_as(prop, osa_prop(PROP_FRAC, PROP_ROWS, PROP_ZEROS - 1, true), osa_prop(PROP_FRAC, PROP_ROWS, PROP_ZEROS - 1, false));
+			known[a].lerp = fused_as(lerp, osa_lerp(LERP_LO, LERP_HI, LERP_FRAC, true), osa_lerp(LERP_LO, LERP_HI, LERP_FRAC, false));
 		}
 		probed = true;
 	}

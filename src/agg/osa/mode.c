@@ -154,7 +154,7 @@ grow(AggMode *m)
 
 /* false when the hash has no room for one more pair */
 static bool
-count_pair(AggMode *m, uint32 sid, Datum v)
+count_pair(AggMode *m, uint32 sid, Datum v, int64 count)
 {
 	const uint32 h = pair_hash(m, sid, v);
 	uint32		at = h & m->mask;
@@ -166,7 +166,7 @@ count_pair(AggMode *m, uint32 sid, Datum v)
 
 		if (e->hash == h && e->sid == sid && same_value(m, e->value, v))
 		{
-			e->count++;
+			e->count += count;
 			return true;
 		}
 	}
@@ -175,49 +175,48 @@ count_pair(AggMode *m, uint32 sid, Datum v)
 		if (MemoryContextMemAllocated(m->cx, true) * 2 > m->limit || (uint64) (m->mask + 1) * sizeof(ModeEntry) > MaxAllocSize)
 			return false;
 		grow(m);
-		return count_pair(m, sid, v);
+		return count_pair(m, sid, v, count);
 	}
 	if (MemoryContextMemAllocated(m->cx, true) > m->limit)
 		return false;
 	old = MemoryContextSwitchTo(m->cx);
-	m->entry[m->nentry] = (ModeEntry) {.sid = sid,.hash = h,.count = 1,.value = datumCopy(v, m->typbyval, m->typlen)};
+	m->entry[m->nentry] = (ModeEntry) {.sid = sid,.hash = h,.count = count,.value = datumCopy(v, m->typbyval, m->typlen)};
 	MemoryContextSwitchTo(old);
 	m->slot[at] = ++m->nentry;
 	return true;
 }
 
-/* every pair counted so far to the sort of the aggregate, as often as it was counted */
-static void
-move_to_sort(AggGenAgg *ga)
+void
+agg_mode_spill(AggGenAgg *ga)
 {
 	AggMode	   *m = ga->mode;
 	const bool	isnull = false;
 
-	elog(DEBUG1, "sift: mode() moved to a tuplesort");
 	for (uint32 e = 0; e < m->nentry; e++)
-		for (int64 i = 0; i < m->entry[e].count; i++)
-		{
-			CHECK_FOR_INTERRUPTS();
-			agg_gen_sort_put(ga->sort, m->entry[e].sid, &m->entry[e].value, &isnull);
-		}
+	{
+		const ModeEntry *entry = &m->entry[e];
+
+		CHECK_FOR_INTERRUPTS();
+		agg_gen_sort_put_weighted(ga->sort, entry->sid, &entry->value, &isnull, entry->count);
+	}
 	agg_mode_free(m);
 	ga->mode = NULL;
 }
 
 bool
-agg_mode_take(AggGenAgg *ga, uint32 sid, Datum value)
+agg_mode_take_count(AggGenAgg *ga, uint32 sid, Datum value, int64 count)
 {
-	if (count_pair(ga->mode, sid, value))
+	if (count_pair(ga->mode, sid, value, count))
 		return true;
-	move_to_sort(ga);
+	elog(DEBUG1, "sift: mode() moved to a tuplesort");
+	agg_mode_spill(ga);
 	return false;
 }
 
-void
-agg_mode_each(const AggMode *m, AggPairFn fn, void *arg)
+bool
+agg_mode_take(AggGenAgg *ga, uint32 sid, Datum value)
 {
-	for (uint32 e = 0; e < m->nentry; e++)
-		fn(arg, m->entry[e].sid, m->entry[e].value, m->entry[e].count);
+	return agg_mode_take_count(ga, sid, value, 1);
 }
 
 void
@@ -226,7 +225,6 @@ agg_mode_finish(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
 	AggMode	   *m = ga->mode;
 	/* check-memory: allow one entry number for each group the scan met, which the group table holds as well */
 	uint32	   *best = palloc0(Max(nsid, 1) * sizeof(uint32));
-	MemoryContext old;
 
 	for (uint32 i = 0; i < m->nentry; i++)
 	{
@@ -237,15 +235,12 @@ agg_mode_finish(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
 		if (b == NULL || e->count > b->count || (e->count == b->count && ApplySortComparator(e->value, false, b->value, false, &m->order) < 0))
 			best[e->sid] = i + 1;
 	}
-	old = MemoryContextSwitchTo(gen->res);
 	for (uint32 sid = 0; sid < nsid; sid++)
 	{
 		AggAcc	   *acc = accs[sid];
 
 		Assert(acc != NULL && best[sid] != 0);
-		acc->v0 = (uint64) datumCopy(m->entry[best[sid] - 1].value, m->typbyval, m->typlen);
-		acc->n = (acc->n & AGGGEN_INIT) | AGGGEN_DONE;
+		agg_gen_keep_result(gen, ga, acc, m->entry[best[sid] - 1].value, false);
 	}
-	MemoryContextSwitchTo(old);
 	pfree(best);
 }

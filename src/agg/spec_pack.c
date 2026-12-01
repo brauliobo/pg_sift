@@ -53,24 +53,6 @@ take_int64(const List *l, int *at)
 	return (int64) v;
 }
 
-static int64
-f64_bits(double d)
-{
-	int64		v;
-
-	memcpy(&v, &d, sizeof(v));
-	return v;
-}
-
-static double
-bits_f64(int64 v)
-{
-	double		d;
-
-	memcpy(&d, &v, sizeof(d));
-	return d;
-}
-
 static List *
 desc_list(const char *desc)
 {
@@ -103,7 +85,6 @@ sift_agg_spec_pack(const SiftAggSpec *s)
 	for (int j = 0; j < s->naggs; j++)
 	{
 		ints = lappend_int(lappend_int(lappend_int(ints, s->agg[j].kind), (int) s->agg[j].restype), s->agg[j].nxcols);
-		ints = put_int64(ints, f64_bits(s->agg[j].frac));
 		ints = lappend_int(put_col(put_col(ints, &s->agg[j].arg), &s->agg[j].arg2), s->agg[j].fclause);
 		for (int c = 0; c < s->agg[j].nxcols; c++)
 			ints = put_col(ints, &s->agg[j].xcol[c]);
@@ -172,7 +153,6 @@ sift_agg_spec_unpack(const List *l, ParamListInfo params)
 
 		*a = (SiftAggCall) {.kind = list_nth_int(ints, at),.restype = (Oid) list_nth_int(ints, at + 1),.nxcols = list_nth_int(ints, at + 2)};
 		at += 3;
-		a->frac = bits_f64(take_int64(ints, &at));
 		if (a->kind == SAGG_STRING_AGG)
 		{
 			const Const *sep = list_nth(delimiters, sep_at++);
