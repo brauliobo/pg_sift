@@ -97,9 +97,9 @@ agg_scan_source(SiftAggState *st, const SiftAggScanSrc *src, Snapshot snap)
 
 /* Even before dividing each squared deviation by N * (N - 1), inputs bounded
  * by 2^400 and a count bounded by 2^63 leave room for every square and their
- * sum in float8. The store can read the bounds from the same summaries. */
-bool
-exec_agg_path_avg_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs)
+ * sum in float8. The store can bound every filtered subset by its zones. */
+static bool
+filtered_path_avg_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs)
 {
 	const SiftAggSpec *spec = src->spec;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift avg bounds");
@@ -124,8 +124,9 @@ exec_agg_path_avg_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs)
 	*probe = *spec;
 	probe->agg = aggs;
 	probe->naggs = n;
-	probe->nkeys = probe->nbins = probe->ntopk = probe->nord = probe->topk = probe->lock_k = 0;
+	probe->nkeys = probe->nbins = probe->nsets = probe->ntopk = probe->nord = probe->topk = probe->lock_k = 0;
 	probe->constant_groups = probe->affine = false;
+	probe->nfuncs = 0;
 	probe->genref = NIL;
 	values = palloc(n * sizeof(*values));
 	nulls = palloc(n * sizeof(*nulls));
@@ -143,6 +144,22 @@ exec_agg_path_avg_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs)
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return safe;
+}
+
+bool
+exec_agg_path_avg_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs)
+{
+	const bool	is_table = src->index == NULL;
+	const SiftAggSpec *spec = src->spec;
+	Bitmapset  *paths = NULL;
+	bool		bounded;
+
+	for (int j = 0; j < spec->naggs; j++)
+		if (sift_agg_path_avg_needs_check(&spec->agg[j]))
+			paths = bms_add_member(paths, spec->agg[j].arg.jleaf - 1);
+	bounded = src->ops->jsonb->float8_paths_bounded(is_table ? src->heap : src->index, is_table, paths, 0x1p400);
+	bms_free(paths);
+	return bounded || filtered_path_avg_safe(src, snap, path_avgs);
 }
 
 /* The scans of the fact table of a join or an unnest: once for each pass of the dimensions of a star join (one when they all fit work_mem), each pass reading every source */
