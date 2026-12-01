@@ -906,14 +906,23 @@ sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleL
 	if (sift_stage_holds_in(rel, tid, tid))
 		sift_stage_flush(rel);
 	pins = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
-	tid_visit_begin(pins);
-	v = sift_plan_cache_get(rel, pins);
-	ix = tid_index_of(rel, v, pins);
-	vp = (VisitPart) {rel, store, v, tid, tid, true, load, locate_cb, &a};
-	tid_index_visit(ix, tid, tid, visit_part, &vp);
+	for (;;)
+	{
+		uint64		ver;
 
-	if (!a.found)
-		a.found = locate_in_slabs(rel, store, v, ix, tid, loc);
+		tid_visit_begin(pins);
+		v = sift_plan_cache_get(rel, pins);
+		ver = v->manifest_version;
+		ix = tid_index_of(rel, v, pins);
+		vp = (VisitPart) {rel, store, v, tid, tid, true, load, locate_cb, &a};
+		tid_index_visit(ix, tid, tid, visit_part, &vp);
+		if (!a.found)
+			a.found = locate_in_slabs(rel, store, v, ix, tid, loc);
+		if (a.found || sift_f2_manifest_meta(rel).manifest_version == ver)
+			break;
+		MemoryContextReset(pins);
+		CHECK_FOR_INTERRUPTS();
+	}
 	MemoryContextDelete(pins);
 	return a.found;
 }
