@@ -37,9 +37,14 @@ build() { # build REF OUTDIR
 	ver=$(version "$ref"); epoch=$(git -C "$REPO" log -1 --format=%ct "$ref"); name=sift-mariadb-$ver-linux-$ARCH
 	src=$(mktemp -d -p "$TMP"); work=$(mktemp -d -p "$TMP")
 	git -C "$REPO" archive "$ref" mariadb src sqlite/host scripts LICENSE NOTICE | tar x -C "$src"
+	local apt_args=()
+	if [[ -n ${APT_CACHE_DIR:-} ]]; then
+		mkdir -p "$APT_CACHE_DIR"
+		apt_args=(-v "$(cd "$APT_CACHE_DIR" && pwd):/var/cache/apt/archives")
+	fi
 	for s in $SERIES; do
 		docker run --rm --cpus "${DOCKER_CPUS:-$("$REPO/scripts/build/docker-cpus.sh")}" --entrypoint bash -e SERIES="$s" -e VER="$ver" -e ARCH="$ARCH" -e HOST_UID="$(id -u)" \
-			-v "$REPO/packaging/mariadb:/pkg:ro" -v "$REPO/packaging/net.sh:/net.sh:ro" -v "$src:/src:ro" -v "$work:/out" "mariadb:$s" /pkg/container.sh build
+			-v "$REPO/packaging/mariadb:/pkg:ro" -v "$REPO/packaging/net.sh:/net.sh:ro" -v "$src:/src:ro" -v "$work:/out" ${apt_args[@]+"${apt_args[@]}"} "mariadb:$s" /pkg/container.sh build
 	done
 	mkdir -p "$work/$name/sql" && cp -r "$work/lib" "$work/$name/lib"
 	cp "$src/mariadb/sql/functions.sql" "$src/mariadb/sql/sift.sql" "$work/$name/sql/"
@@ -52,9 +57,9 @@ build() { # build REF OUTDIR
 }
 
 test_tarball() { # test_tarball TARBALL [SERIES...]
-	local tarball base ver s; tarball=$(realpath "$1"); shift
-	base=$(basename "$tarball" .tar.gz); ver=${base#sift-mariadb-}; ver=${ver%-linux-*}
-	for s in ${*:-$SERIES}; do
+	local tarball base ver s list; tarball=$(realpath "$1"); shift
+	base=$(basename "$tarball" .tar.gz); ver=${base#sift-mariadb-}; ver=${ver%-linux-*}; list=${*:-$SERIES}
+	for s in $list; do
 		docker run --rm --entrypoint bash -e SERIES="$s" -e VER="$ver" -e ARCH="$ARCH" -e TARBALL="$(basename "$tarball")" \
 			-v "$REPO/packaging/mariadb:/pkg:ro" -v "$REPO/packaging/net.sh:/net.sh:ro" -v "$REPO/mariadb:/mdb:ro" -v "$(dirname "$tarball"):/out:ro" "mariadb:$s" /pkg/container.sh test
 	done
