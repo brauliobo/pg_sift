@@ -41,6 +41,10 @@ scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, 
 	const Oid	ta = TupleDescAttr(rel->rd_att, a - 1)->atttypid,
 				tb = TupleDescAttr(rel->rd_att, b - 1)->atttypid;
 
+	if (ma != NULL)
+		sift_keymap_hold(ma);
+	if (mb != NULL)
+		sift_keymap_hold(mb);
 	index_rescan(scan, NULL, 0, NULL, 0);
 	while (index_getnext_slot(scan, ForwardScanDirection, slot))
 	{
@@ -59,6 +63,10 @@ scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, 
 				sift_scope_spool_put(out, code_a, code_b);
 		}
 	}
+	if (mb != NULL)
+		sift_keymap_release(mb);
+	if (ma != NULL)
+		sift_keymap_release(ma);
 	ExecDropSingleTupleTableSlot(slot);
 	index_endscan(scan);
 	index_close(ix, NoLock);

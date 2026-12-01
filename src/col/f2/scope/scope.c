@@ -405,13 +405,26 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 		p->nchanged = sc->nchanged;
 		if (cfg->mem != NULL)
 		{
-			p->pm = sift_f2s_probe_pairs(heap, rel, cfg, snap, km, keys, nkeys);
-			if (p->pm == NULL)
-				p->pm = sift_f2s_load_pairs(heap, rel, cfg, snap, km, false);
-			if (!sift_f2s_mem_translate(cfg, &sc->changed, &sc->nchanged, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS))
+			const int64 *words = sc->changed;
+			const uint32 nwords = sc->nchanged;
+			bool		all_stored;
+
+			if (!sift_f2s_mem_translate_stored(cfg, words, nwords, &sc->changed, &sc->nchanged, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, &all_stored))
 				return scope_abandon(cx, old, rel, heap);
 			p->changed = sc->changed;
 			p->nchanged = sc->nchanged;
+			if (all_stored)
+				p->pm = sift_f2s_object_pairs(p);
+			else
+			{
+				p->pm = sift_f2s_probe_pairs(heap, rel, cfg, snap, km, keys, nkeys);
+				if (p->pm == NULL)
+					p->pm = sift_f2s_load_pairs(heap, rel, cfg, snap, km, false);
+				if (!sift_f2s_mem_translate_transient(cfg, words, nwords, &sc->changed, &sc->nchanged, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS))
+					return scope_abandon(cx, old, rel, heap);
+				p->changed = sc->changed;
+				p->nchanged = sc->nchanged;
+			}
 		}
 		else
 			p->pm = sift_f2s_object_pairs(p);

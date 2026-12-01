@@ -67,6 +67,11 @@ view_clear(KeyStoreView *v)
 	v->slots = NULL;
 	v->nslots = 0;
 	v->indexed = 0;
+	v->word_slots = NULL;
+	v->word_nslots = 0;
+	v->word_vals = NULL;
+	v->word_indexed = 0;
+	v->word_bits = 0;
 	v->piece = NULL;
 	v->npiece = v->cap = 0;
 	v->total = 0;
@@ -166,6 +171,11 @@ view_get(const ViewKey *key)
 		v->slots = NULL;
 		v->nslots = 0;
 		v->indexed = 0;
+		v->word_slots = NULL;
+		v->word_nslots = 0;
+		v->word_vals = NULL;
+		v->word_indexed = 0;
+		v->word_bits = 0;
 		v->loaded = false;
 		v->piece = NULL;
 		v->npiece = v->cap = 0;
@@ -183,6 +193,11 @@ kview_reset(KeyStoreView *v)
 	v->slots = NULL;
 	v->nslots = 0;
 	v->indexed = 0;
+	v->word_slots = NULL;
+	v->word_nslots = 0;
+	v->word_vals = NULL;
+	v->word_indexed = 0;
+	v->word_bits = 0;
 	v->piece = NULL;
 	v->npiece = v->cap = 0;
 	v->total = 0;

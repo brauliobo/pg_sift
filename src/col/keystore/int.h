@@ -40,6 +40,11 @@ typedef struct KeyStoreView
 	uint64	   *slots;			/* the table of the codes below indexed (NULL until an appender asks), nslots of them */
 	uint32		nslots;
 	uint64		indexed;
+	uint32	   *word_slots;		/* open-addressed hash table of member_hash -> code + 1 (built lazily on edit reads) */
+	uint32		word_nslots;
+	int64	   *word_vals;		/* member_hash of each code 0 .. word_indexed - 1 */
+	uint64		word_indexed;
+	int			word_bits;
 	ViewPiece  *piece;
 	int			npiece;
 	int			cap;

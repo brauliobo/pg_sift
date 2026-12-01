@@ -145,37 +145,105 @@ members_add(int64 **m, uint32 *n, uint32 *cap, int64 code)
 	(*m)[(*n)++] = code;
 }
 
+static uint32
+sort_unique_i64(int64 *m, uint32 n)
+{
+	uint32		u = 0;
+
+	if (n <= 1)
+		return n;
+	qsort(m, n, sizeof(int64), sift_cmp_i64);
+	for (uint32 i = 0; i < n; i++)
+		if (u == 0 || m[u - 1] != m[i])
+			m[u++] = m[i];
+	return u;
+}
+
 bool
-sift_f2s_mem_translate(const SiftF2ScopeCfg *sc, int64 **changed, uint32 *nchanged, uint32 limit)
+sift_f2s_mem_translate_stored(const SiftF2ScopeCfg *sc, const int64 *words, uint32 nwords, int64 **changed, uint32 *nchanged, uint32 limit, bool *all_stored)
 {
 	SiftF2Mem  *mem = sc->mem;
 	uint32		n = 0,
-				cap = 64,
-				len;
+				cap = 64;
 	int64	   *m;
+	bool		matched = true;
 
-	if (mem == NULL || *nchanged == 0)
+	if (mem == NULL || nwords == 0)
+	{
+		*all_stored = true;
 		return true;
+	}
 	m = palloc(cap * sizeof(int64));
 	sift_f2s_mem_hold(mem);
-	for (uint64 c = 0, total = sift_keystore_ncodes(mem->store); c < total; c++)
+	if (!sift_keystore_word_codes(mem->store, words, nwords, &m, &n, &cap, &matched, limit))
 	{
-		const char *s = sift_keystore_string(mem->store, (uint32) c, &len);
-
-		if (named_by(*changed, *nchanged, s, len))
-			members_add(&m, &n, &cap, (int64) c);
+		sift_f2s_mem_release(mem);
+		pfree(m);
+		return false;
 	}
 	sift_f2s_mem_release(mem);
-	for (uint32 t = 0; t < sift_keymap_transient_n(mem->map); t++)
+	n = sort_unique_i64(m, n);
+#ifdef SIFT_TESTING
+	if (sift_test_member_hash_bits > 0)
+		matched = false;
+#endif
+	*changed = m;
+	*nchanged = n;
+	*all_stored = matched;
+	return true;
+}
+
+bool
+sift_f2s_mem_translate_transient(const SiftF2ScopeCfg *sc, const int64 *words, uint32 nwords, int64 **changed, uint32 *nchanged, uint32 limit)
+{
+	SiftF2Mem  *mem = sc->mem;
+	uint32		nt,
+				n = *nchanged,
+				cap,
+				len;
+	int64	   *m = *changed;
+
+	if (mem == NULL || nwords == 0)
+		return true;
+	nt = sift_keymap_transient_n(mem->map);
+	if (nt == 0)
+		return true;
+	cap = Max(n, 64);
+	m = m == NULL ? palloc(cap * sizeof(int64)) : repalloc(m, cap * sizeof(int64));
+	for (uint32 t = 0; t < nt; t++)
 	{
 		const char *s = sift_keymap_bytes(mem->map, -1 - (int64) t, &len);
 
-		if (named_by(*changed, *nchanged, s, len))
+		if (named_by(words, nwords, s, len))
+		{
+			if (n >= limit)
+			{
+				pfree(m);
+				return false;
+			}
 			members_add(&m, &n, &cap, -1 - (int64) t);
+		}
 	}
-	if (n > limit)
+	n = sort_unique_i64(m, n);
+	*changed = m;
+	*nchanged = n;
+	return true;
+}
+
+bool
+sift_f2s_mem_translate(const SiftF2ScopeCfg *sc, int64 **changed, uint32 *nchanged, uint32 limit)
+{
+	const int64 *words = *changed;
+	const uint32 nwords = *nchanged;
+	int64	   *m = NULL;
+	uint32		n = 0;
+	bool		all_stored;
+
+	if (sc->mem == NULL || nwords == 0)
+		return true;
+	if (!sift_f2s_mem_translate_stored(sc, words, nwords, &m, &n, limit, &all_stored) ||
+		!sift_f2s_mem_translate_transient(sc, words, nwords, &m, &n, limit))
 		return false;
-	qsort(m, n, sizeof(int64), sift_cmp_i64);
 	*changed = m;
 	*nchanged = n;
 	return true;
