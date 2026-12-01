@@ -580,6 +580,7 @@ sift_tbl_rowlock_subxact_callback(SubXactEvent event, SubTransactionId mysubid, 
 void
 sift_tbl_f2_locks_init(void)
 {
+	sift_esc_init();
 	sift_xact_callback(sift_tbl_rowlock_xact_callback, NULL);
 	sift_subxact_callback(sift_tbl_rowlock_subxact_callback, NULL);
 }

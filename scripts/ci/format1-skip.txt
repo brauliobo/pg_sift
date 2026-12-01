@@ -54,7 +54,7 @@ installcheck-table/f2/blob_inline installcheck-table/f2/bm25_promote_unique_nont
 installcheck-table/f2/col_delta_dir installcheck-table/f2/col_delta_hot installcheck-table/f2/col_delta_layers
 installcheck-table/f2/col_delta_summ installcheck-table/f2/col_delta_trigger installcheck-table/f2/col_delta_widen
 installcheck-table/f2/copy_schema_evol installcheck-table/f2/delete_chunks installcheck-table/f2/dml_cache_budget
-installcheck-table/f2/drop_in_txn installcheck-table/f2/drop_parts_before installcheck-table/f2/drop_parts_manifest_scaling installcheck-table/f2/fast_fetch
+installcheck-table/f2/drop_in_txn installcheck-table/f2/drop_parts_before installcheck-table/f2/drop_parts_manifest_scaling installcheck-table/f2/esc_stripe_cap installcheck-table/f2/fast_fetch
 installcheck-table/f2/fetch installcheck-table/f2/join_parts installcheck-table/f2/jsonb_paths
 installcheck-table/f2/key_order_check installcheck-table/f2/lock_escalation installcheck-table/f2/narrow_delta
 installcheck-table/f2/native_strings installcheck-table/f2/native_strings_legacy installcheck-table/f2/onconflict_partial_unique_stage installcheck-table/f2/param_quals
@@ -63,7 +63,7 @@ installcheck-table/f2/parity installcheck-table/f2/pgstat installcheck-table/f2/
 installcheck-table/f2/rename_column_options installcheck-table/f2/row_pack installcheck-table/f2/scan_pacer
 installcheck-table/f2/staged_rowlock_bound installcheck-table/f2/temp installcheck-table/f2/temp_shm installcheck-table/f2/tid_range
 installcheck-table/f2/truncate installcheck-table/f2/unified_parity installcheck-table/f2/update_indexed
-installcheck-table/f2/vacuum_chunk installcheck-table/f2/vacuum_full_key installcheck-table/options_unapplied
+installcheck-table/f2/vacuum_chunk installcheck-table/f2/vacuum_full_key installcheck-table/f2/vblock_bounds installcheck-table/options_unapplied
 installcheck-table/paths installcheck-table/wide_dict_limit
 
 # the Format 1 storage tests (write buffer, key cuts, merges, tombstone log, dictionaries, connections, builds) that set the format by themselves
@@ -198,12 +198,12 @@ tap-shell-col/f2/encoding tap-shell-col/f2/fsm_claim_slab_error tap-shell-col/f2
 tap-shell-col/f2/index_vacuum_writers tap-shell-col/f2/l0_hot_promote tap-shell-col/f2/l0_hot_vacuum_reuse
 tap-shell-col/f2/many_runs tap-shell-col/f2/shrink_blocked_status tap-shell-col/f2/tiering_and_scope
 tap-shell-col/f2/topn_slab_writers tap-shell-col/f2/vacuum_parallel_xid tap-shell-col/f2/vacuum_writers
-tap-shell-table/f2/am_cdc tap-shell-table/f2/chain_log_error tap-shell-table/f2/cic_validate_race
+tap-shell-table/f2/am_cdc tap-shell-table/f2/chain_log_error tap-shell-table/f2/cic_validate_race tap-shell-table/f2/esc_scale
 tap-shell-table/f2/foreign_log tap-shell-table/f2/key_change_restore tap-shell-table/f2/multitenant_scale
 tap-shell-table/f2/returning_old_concurrent tap-shell-table/f2/rowlock_raise tap-shell-table/f2/staged_rows_race
 tap-shell-table/f2/tier_col_delta tap-shell-table/f2/tier_commit_col_delta tap-shell-table/f2/tier_rebind_s3
 tap-shell-table/f2/ttl_drop_standby tap-shell-table/f2/ttl_drop_vm tap-shell-table/f2/vacuum_chunk
-tap-shell-table/f2/vacuum_no_double_index_scan
+tap-shell-table/f2/vacuum_no_double_index_scan tap-shell-table/f2/vblock_vacuum_lease
 installcheck-core/maint_covered_fastpath
 tap-table/f2/dur_unlogged_wal_cdc tap-table/f2/standby_horizon_vacuum tap-table/f2/vm_col_delta_xid tap-table/f2/vm_frozen_standby
 

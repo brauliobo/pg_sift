@@ -121,7 +121,7 @@ vblock_chunk(void *arg, uint64 want, uint64 *got)
 {
 	Relation	rel = arg;
 	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
-	uint64		left = (uint64) InvalidBlockNumber - Min(SIFT_COL_META(BufferGetPage(buf))->next_vblock, InvalidBlockNumber);
+	uint64		left = (uint64) MaxBlockNumber - Min(SIFT_COL_META(BufferGetPage(buf))->next_vblock, MaxBlockNumber);
 	SiftXlog	x;
 	Page		p0;
 	SiftColMetaPageData *m;
@@ -132,7 +132,7 @@ vblock_chunk(void *arg, uint64 want, uint64 *got)
 	{
 		UnlockReleaseBuffer(buf);
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift_table \"%s\" has used all its virtual blocks", RelationGetRelationName(rel)),
-						errdetail("A virtual block is never used twice and a table has at most %u of them.", InvalidBlockNumber),
+						errdetail("A virtual block is never used twice and a table has at most %u of them.", MaxBlockNumber),
 						errhint("Copy the rows into a new table.")));
 	}
 	x = sift_xlog_start(rel);
@@ -167,11 +167,24 @@ sift_tbl_f2_tid_next(Relation rel, SiftF2Store *store, ItemPointer tid)
 		sift_tbl_vm_lease_wake(rel, store);
 	if (p->next_vblock >= p->end_vblock)
 	{
-		/* STOR[STOR-TBL-11]: adaptive vblock TID reserve (1->4->16->64->256->1024 vblocks; tightens SEC_TID_INDEX delta width) */
-		p->refill_vblocks = Min(Max(p->refill_vblocks * 4, SIFT_TBL_VBLOCK_FIRST_RESERVE), SIFT_TBL_VBLOCK_RESERVE);
 		sift_tbl_vm_lease_open(rel);
-		tid_refill(rel, p, p->refill_vblocks, 1);
+		if (p->ensure_nrows > 0 && p->ensure_epoch == tid_xact_epoch)
+		{
+			uint64		needed = sift_batch_vblocks(p->ensure_nrows, 1);
+
+			p->ensure_nrows = 0;
+			tid_refill(rel, p, Max(needed, Min(SIFT_TBL_VBLOCK_BULK_RESERVE, needed * 2)), needed);
+		}
+		else
+		{
+			p->ensure_nrows = 0;
+			/* STOR[STOR-TBL-11]: adaptive vblock TID reserve (1->4->16->64->256->1024 vblocks; tightens SEC_TID_INDEX delta width) */
+			p->refill_vblocks = Min(Max(p->refill_vblocks * 4, SIFT_TBL_VBLOCK_FIRST_RESERVE), SIFT_TBL_VBLOCK_RESERVE);
+			tid_refill(rel, p, p->refill_vblocks, 1);
+		}
 	}
+	if (p->ensure_nrows > 0)
+		p->ensure_nrows--;
 	ItemPointerSet(tid, (BlockNumber) p->next_vblock, p->next_off);
 	if (++p->next_off > SIFT_TBL_ROWS_PER_VBLOCK)
 	{
@@ -190,12 +203,18 @@ sift_tbl_f2_tid_ensure(Relation rel, SiftF2Store *store, uint64 nrows)
 	if (sift_tbl_vm_idle_leases > 0)
 		sift_tbl_vm_lease_wake(rel, store);
 	left = p->end_vblock > p->next_vblock ? (p->end_vblock - p->next_vblock) * SIFT_TBL_ROWS_PER_VBLOCK - (p->next_off - FirstOffsetNumber) : 0;
-	if (left < nrows)
+	p->ensure_nrows = 0;
+	if (left == 0 && nrows > 0)
 	{
 		uint64		needed = sift_batch_vblocks(nrows, 1);
 
 		sift_tbl_vm_lease_open(rel);
 		tid_refill(rel, p, Max(needed, Min(SIFT_TBL_VBLOCK_BULK_RESERVE, needed * 2)), needed);
+	}
+	else if (left < nrows)
+	{
+		p->ensure_nrows = nrows;
+		p->ensure_epoch = tid_xact_epoch;
 	}
 }
 

@@ -969,5 +969,6 @@ sift_tbl_f2_scan_sample_slot(TableScanDesc scan)
 bool
 sift_tbl_f2_tuple_tid_valid(TableScanDesc scan, ItemPointer tid)
 {
-	return ItemPointerGetBlockNumber(tid) < sift_tbl_f2_nvblocks_clamped(scan->rs_rd) && ItemPointerGetOffsetNumber(tid) >= 1 && ItemPointerGetOffsetNumber(tid) <= SIFT_TBL_ROWS_PER_VBLOCK;
+	return ItemPointerGetBlockNumberNoCheck(tid) < sift_tbl_f2_nvblocks_clamped(scan->rs_rd) &&
+		ItemPointerGetOffsetNumberNoCheck(tid) >= 1 && ItemPointerGetOffsetNumberNoCheck(tid) <= SIFT_TBL_ROWS_PER_VBLOCK;
 }

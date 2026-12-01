@@ -83,6 +83,8 @@ typedef struct SiftTblTidPool
 {
 	uint64		next_vblock;
 	uint64		end_vblock;
+	uint64		ensure_nrows;
+	uint64		ensure_epoch;
 	uint32		refill_vblocks;
 	OffsetNumber next_off;
 } SiftTblTidPool;

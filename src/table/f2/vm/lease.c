@@ -187,8 +187,19 @@ sift_tbl_vm_lease_wake(Relation rel, SiftF2Store *store)
 	}
 	else
 	{
-		sift_tbl_f2_tid_reset(store);
+		SiftTblTidPool *p = &sift_tbl_extra(store)->pool;
+
+		if (p->next_off > FirstOffsetNumber)
+		{
+			p->next_vblock++;
+			p->next_off = FirstOffsetNumber;
+		}
 		lease_drop(l);
+		if (p->next_vblock < p->end_vblock)
+		{
+			sift_tbl_vm_lease_open(rel);
+			sift_tbl_vm_lease_set(rel, p->next_vblock);
+		}
 	}
 }
 

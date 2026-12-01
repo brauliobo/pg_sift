@@ -16,6 +16,7 @@
 #include "postgres.h"
 
 #include "access/transam.h"
+#include "access/twophase.h"
 #include "access/xact.h"
 #include "miscadmin.h"
 #include "port/pg_bitutils.h"
@@ -52,6 +53,54 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftFastProc
 } SiftFastProc;
 
 StaticAssertDecl(sizeof(SiftFastIntent) == 32, "a slot of a fast intention is 32 bytes");
+StaticAssertDecl(sizeof(SiftFastProc) % PG_CACHE_LINE_SIZE == 0, "SiftFastProc must end on a cache line");
+
+#ifdef SIFT_TESTING
+int			sift_test_esc_buckets = 0;
+#endif
+
+static uint32 esc_buckets_cfg = 0;
+static shmem_request_hook_type prev_shmem_request_hook = NULL;
+
+static void
+esc_shmem_request(void)
+{
+	if (prev_shmem_request_hook != NULL)
+		prev_shmem_request_hook();
+	esc_buckets_cfg = (uint32) Max(SIFT_ESC_BUCKETS, MaxBackends + max_prepared_xacts);
+}
+
+void
+sift_esc_init(void)
+{
+	if (process_shared_preload_libraries_in_progress)
+	{
+		prev_shmem_request_hook = shmem_request_hook;
+		shmem_request_hook = esc_shmem_request;
+	}
+}
+
+uint32
+sift_esc_buckets(const SiftRowLockShmLayout *s)
+{
+	if (s != NULL)
+		return s->esc_buckets;
+	if (esc_buckets_cfg == 0)
+		esc_buckets_cfg = (uint32) Max(SIFT_ESC_BUCKETS, MaxBackends + max_prepared_xacts);
+	return esc_buckets_cfg;
+}
+
+uint32
+sift_esc_dir_cap(const SiftRowLockShmLayout *s)
+{
+	uint32		cap = sift_esc_buckets(s);
+
+#ifdef SIFT_TESTING
+	if (sift_test_esc_buckets > 0)
+		return Min(cap, (uint32) sift_test_esc_buckets);
+#endif
+	return cap;
+}
 
 
 static int
@@ -64,6 +113,8 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftFastBitmap
 {
 	pg_atomic_uint64 bits;
 } SiftFastBitmap;
+
+StaticAssertDecl(sizeof(SiftFastBitmap) % PG_CACHE_LINE_SIZE == 0, "SiftFastBitmap must end on a cache line");
 
 static int
 active_words(void)
@@ -87,6 +138,12 @@ Size
 sift_fast_intent_bytes(void)
 {
 	return (Size) nprocs() * sizeof(SiftFastProc) + (Size) active_words() * sizeof(SiftFastBitmap);
+}
+
+SiftPartEscEntry *
+sift_esc_entries(SiftRowLockShmLayout *s, uint32 si)
+{
+	return (SiftPartEscEntry *) ((char *) (s + 1) + sift_fast_intent_bytes()) + (Size) si * s->esc_buckets;
 }
 
 /* The page lock a partition is held by in the lock manager (SIFT_LOCK_PART_ESC_BLKNO): the partitions that share one are one key here, so that a coarse lock of one meets the intention of the other */
@@ -323,16 +380,17 @@ typedef struct DirHolder
 } DirHolder;
 
 /* The holders of the stripe, copied under its lock; hit: the entry holds the key in a mode that conflicts with want (NULL: every entry) */
-static int
-dir_copy(SiftRowLockShmLayout *s, uint32 si, const RelFileLocator *loc, uint64 part_id, const SiftEscModes *want, DirHolder *out)
+static uint32
+dir_copy(SiftRowLockShmLayout *s, uint32 si, const RelFileLocator *loc, uint64 part_id, const SiftEscModes *want, DirHolder *out, uint32 cap)
 {
-	int			n;
+	uint32		n;
+	const SiftPartEscEntry *entries = sift_esc_entries(s, si);
 
 	LWLockAcquire(&s->esc[si].lock, LW_SHARED);
-	n = s->esc[si].n;
-	for (int i = 0; i < n; i++)
+	n = Min(s->esc[si].n, cap);
+	for (uint32 i = 0; i < n; i++)
 	{
-		const SiftPartEscEntry *e = &s->esc_stripes[si].entries[i];
+		const SiftPartEscEntry *e = &entries[i];
 
 		out[i] = (DirHolder) {e->top_xid, want == NULL || (e->part_id == part_id && RelFileLocatorEquals(e->locator, *loc) &&
 															sift_esc_modes_conflict(*want, sift_esc_coarse_modes((LockTupleMode) e->mode)))};
@@ -341,16 +399,31 @@ dir_copy(SiftRowLockShmLayout *s, uint32 si, const RelFileLocator *loc, uint64 p
 	return n;
 }
 
+static DirHolder *
+dir_buf(uint32 cap, DirHolder *stack_buf)
+{
+	/* check-memory: allow bounded to esc_buckets (MaxBackends + max_prepared_xacts) */
+	return cap <= SIFT_ESC_BUCKETS ? stack_buf : palloc(sizeof(DirHolder) * cap);
+}
+
 static TransactionId
 holder_in_the_way(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id, SiftEscModes want)
 {
-	DirHolder	h[SIFT_ESC_BUCKETS];
-	int			n = dir_copy(s, sift_esc_stripe_of(loc, part_id), loc, part_id, &want, h);
+	DirHolder	stack_buf[SIFT_ESC_BUCKETS];
+	uint32		cap = sift_esc_buckets(s);
+	DirHolder  *h = dir_buf(cap, stack_buf);
+	uint32		n = dir_copy(s, sift_esc_stripe_of(loc, part_id), loc, part_id, &want, h, cap);
+	TransactionId xid = InvalidTransactionId;
 
-	for (int i = 0; i < n; i++)
+	for (uint32 i = 0; i < n; i++)
 		if (h[i].hit && !TransactionIdIsCurrentTransactionId(h[i].xid) && TransactionIdIsInProgress(h[i].xid))
-			return h[i].xid;
-	return InvalidTransactionId;
+		{
+			xid = h[i].xid;
+			break;
+		}
+	if (h != stack_buf)
+		pfree(h);
+	return xid;
 }
 
 TransactionId
@@ -366,26 +439,35 @@ sift_esc_in_the_way(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 p
 void
 sift_esc_dir_reap(SiftRowLockShmLayout *s, uint32 si)
 {
-	DirHolder	h[SIFT_ESC_BUCKETS];
-	int			n = dir_copy(s, si, NULL, 0, NULL, h),
+	DirHolder	stack_buf[SIFT_ESC_BUCKETS];
+	uint32		cap = sift_esc_buckets(s);
+	DirHolder  *h = dir_buf(cap, stack_buf);
+	uint32		n = dir_copy(s, si, NULL, 0, NULL, h, cap),
 				ended = 0;
-	uint16	   *count = &s->esc[si].n;
+	uint32	   *count = &s->esc[si].n;
+	SiftPartEscEntry *entries = sift_esc_entries(s, si);
 
-	for (int i = 0; i < n; i++)
+	for (uint32 i = 0; i < n; i++)
 		ended += (h[i].hit = !TransactionIdIsInProgress(h[i].xid));
 	if (ended == 0)
+	{
+		if (h != stack_buf)
+			pfree(h);
 		return;
+	}
 	LWLockAcquire(&s->esc[si].lock, LW_EXCLUSIVE);
-	for (int i = 0; i < *count;)
+	for (uint32 i = 0; i < *count;)
 	{
 		bool		gone = false;
 
-		for (int j = 0; j < n && !gone; j++)
-			gone = h[j].hit && h[j].xid == s->esc_stripes[si].entries[i].top_xid;
+		for (uint32 j = 0; j < n && !gone; j++)
+			gone = h[j].hit && h[j].xid == entries[i].top_xid;
 		if (gone)
-			s->esc_stripes[si].entries[i] = s->esc_stripes[si].entries[--*count];
+			entries[i] = entries[--*count];
 		else
 			i++;
 	}
 	LWLockRelease(&s->esc[si].lock);
+	if (h != stack_buf)
+		pfree(h);
 }

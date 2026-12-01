@@ -340,11 +340,14 @@ tick_sample(SiftMetaLeaseSlot *s)
 }
 
 static bool
-chunk_grow(SiftMetaLeaseSlot *s, uint64 seq, pg_atomic_uint64 *cur, pg_atomic_uint64 *end, uint64 n, uint64 min, uint64 chunk, SiftLeaseGrow grow, void *arg)
+chunk_grow(SiftMetaLeaseSlot *s, uint64 seq, pg_atomic_uint64 *cur, pg_atomic_uint64 *end, uint64 n, uint64 min, uint64 chunk, SiftLeaseGrow grow, void *arg,
+		   uint64 *tail_first, uint64 *tail_got)
 {
 	uint64		first,
 				got;
 
+	*tail_first = 0;
+	*tail_got = 0;
 	LWLockAcquire(&s->lock, LW_EXCLUSIVE);
 	if (pg_atomic_read_u64(&s->seq) != seq)
 	{
@@ -357,7 +360,18 @@ chunk_grow(SiftMetaLeaseSlot *s, uint64 seq, pg_atomic_uint64 *cur, pg_atomic_ui
 		return true;
 	}
 	first = grow(arg, Max(chunk, n), &got);
-	Assert(first >= pg_atomic_read_u64(end));
+	Assert(first >= pg_atomic_read_u64(end) && got > 0);
+	if (got < min)
+	{
+		pg_atomic_write_u64(cur, first + got);
+		pg_write_barrier();
+		pg_atomic_write_u64(end, first + got);
+		pg_atomic_write_u64(&s->tick, (uint64) GetCurrentTimestamp());
+		LWLockRelease(&s->lock);
+		*tail_first = first;
+		*tail_got = got;
+		return true;
+	}
 	pg_atomic_write_u64(cur, first);
 	pg_write_barrier();
 	pg_atomic_write_u64(end, first + got);
@@ -383,7 +397,7 @@ sift_lease_take(SiftLeaseKind kind, const RelFileLocator *loc, uint64 n, uint64 
 		if (t == NULL || (s = slot_get(t, loc, &seq)) == NULL)
 		{
 			first = grow(arg, n, got);
-			Assert(*got >= min);
+			Assert(*got > 0);
 			return first;
 		}
 		cur = kind == SIFT_LEASE_GEN ? &s->gen_cur : &s->vb_cur;
@@ -397,7 +411,8 @@ sift_lease_take(SiftLeaseKind kind, const RelFileLocator *loc, uint64 n, uint64 
 			}
 			continue;
 		}
-		(void) chunk_grow(s, seq, cur, end, n, min, chunk, grow, arg);
+		if (chunk_grow(s, seq, cur, end, n, min, chunk, grow, arg, &first, got) && *got > 0)
+			return first;
 	}
 }
 
