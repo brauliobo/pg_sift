@@ -77,7 +77,7 @@ agg/plan/search_scale	3.67
 agg/plan/tables	8.10
 agg/plan/union_rows_partials	6.50
 agg/plan/validate_once	5.40
-agg/preagg/elem_parallel	101.00
+agg/preagg/elem_parallel	32.00
 agg/rows_parallel	31.60
 agg/scope/cost	8.40
 agg/scope/cost_and_vet_order	3.65

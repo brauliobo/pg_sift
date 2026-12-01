@@ -7,7 +7,7 @@ DIFF_JOBS=$(( LANES > 1 ? 2 : 1 )) MUTANT_JOBS=$(( LANES > 1 ? 4 : 1 ))
 SLOW_PERL="bm25/crash bm25/wal_consistency"
 SLOW_SHELL="agg/viability_gate core/leakcheck_gate bm25/store/crash core/replication bm25/store/replica bm25/index/build_crash bm25/store/concurrency col/wbuf/crash"
 # the memory slope gate of the quick tier in SLOPE_SHARDS jobs, each the cases whose crc32 of the name falls in its shard (the slope of a case does not depend on the others)
-SLOPE_SHARDS=3
+SLOPE_SHARDS=4
 # the fault matrix of the quick tier is a smoke: the quick rows of the operations that publish the most (FAULT_SMOKE, a regex of the rows of test/t/fault/matrix.tsv) and the standby
 # matrix of four of them (two of Format 2). The whole matrix, on every operation and with a standby on every family, runs on demand: a dispatch with only='^tap-shell-fault/matrix$' (SIFT_CI_JOBS names it below)
 FAULT_SMOKE='^(col_build|col_promote|vacuum|tbl_seal)\.|^(bm25_promote|scope_promote|col_cic|col_merge|reindex_col_c|tbl_copy)\.(b1\.terminate|ak\.immediate)$|^f2_[a-z_]+\.gate-f2[a-z]+\.terminate$' FAULT_SMOKE_STANDBY='^(col_promote|vacuum|f2_compact|f2_col_delta)$'
@@ -28,8 +28,8 @@ fast_gate_jobs() {
 		local id lanes
 		for id in fast-gate-assert-a fast-gate-assert-b; do
 			if ! kept "$id"; then kept fast-gate-assert && ! skipped "$id" || continue; fi
-			if [[ $id == *-a ]]; then lanes=1,2,3,9; W_PLAN[$id]=349; J_AFTER[$id]='1/3 1/2'
-			else lanes=4,6,7,8; W_PLAN[$id]=377; J_AFTER[$id]='2/3 last'; fi
+			if [[ $id == *-a ]]; then lanes=1,2,3,6,9; W_PLAN[$id]=256; J_AFTER[$id]='1/3 1/2'
+			else lanes=4,7,8; W_PLAN[$id]=262; J_AFTER[$id]='2/3 last'; fi
 			queue "$id" fast-gate 0 "$S/fast-gate.sh" --format f2 --assert --lanes "$lanes"
 			EST_MB[$id]=800
 		done

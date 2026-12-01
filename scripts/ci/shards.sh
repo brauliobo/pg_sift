@@ -28,6 +28,17 @@ shard_loads() {
 		[[ ! -v SHARD_OF[$id] ]] && shares_upgrade_build "$id" || continue
 		weight_of "$id"; SHARD_OF[$id]=0 LOAD[0]=$(( LOAD[0] + WEIGHT ))
 	done
+	if (( pool >= 4 )); then
+		while read -r line; do
+			id=${line#* }; k=0
+			(( LOAD[1] < LOAD[0] )) && k=1
+			SHARD_OF[$id]=$k LOAD[k]=$(( LOAD[k] + ${line% *} ))
+		done < <(for id in "${J_ID[@]}"; do
+			[[ -v SHARD_OF[$id] ]] && continue
+			needs_git_history "$id" || needs_toolchain "$id" || continue
+			weight_of "$id"; echo "$WEIGHT $id"
+		done | sort -s -k1,1nr)
+	fi
 	spread_jobs "$COMPAT_SHARD_JOBS"
 	spread_jobs "$HEAVY_JOBS"
 
