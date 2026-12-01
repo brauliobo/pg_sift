@@ -324,7 +324,7 @@ extern uint64 sift_tbl_f2_nvblocks(Relation rel);
 
 extern void sift_tbl_f2_locks_init(void);
 /* *waited: the row was waited for or locked at a coarser level than its own entry, so what was read of it before the call may be old */
-extern TM_Result sift_tbl_f2_lock_for_modify(Relation rel, uint64 tid, LockTupleMode mode, bool wait, Snapshot snap, CommandId cid, TM_FailureData *tmfd, bool *waited, SiftF2Loc *locked);
+extern TM_Result sift_tbl_f2_lock_for_modify(Relation rel, uint64 tid, LockTupleMode mode, bool wait, Snapshot snap, CommandId cid, TM_FailureData *tmfd, const SiftF2Loc *initial, bool *waited, SiftF2Loc *locked);
 extern void sift_tbl_f2_record_update(Relation rel, uint64 old_tid, uint64 new_tid, CommandId cid);
 /* The deleter of a row on disk and whether it was found: the xmax that VACUUM and the index deletion compare with the horizon */
 extern void sift_tbl_f2_record_delete(Relation rel, uint64 tid, CommandId cid, bool changing_part);

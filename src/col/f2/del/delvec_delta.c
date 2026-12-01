@@ -638,7 +638,8 @@ sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStream *streams,
 		descs[i]->dv_gen = streams[i].dv_gen;
 		descs[i]->dv_max_xid = h->xid_max;
 		descs[i]->ndead = h->ndead_total;
-		descs[i]->flags = (descs[i]->flags & ~SIFT_PART_FLAG_DV_SETTLED) | ((h->flags & SIFT_DV_FLAG_ALL_SETTLED) ? SIFT_PART_FLAG_DV_SETTLED : 0);
+		descs[i]->flags = (descs[i]->flags & ~(SIFT_PART_FLAG_DV_SETTLED | SIFT_PART_FLAG_HAS_DELTA_TAIL)) |
+		SIFT_PART_FLAG_DV_TAIL_KNOWN | ((h->flags & SIFT_DV_FLAG_ALL_SETTLED) ? SIFT_PART_FLAG_DV_SETTLED : 0);
 	}
 	if (nq > 0)
 		write_queued(rel, q, nq);
@@ -698,7 +699,8 @@ tail_stamp(Relation rel, const SiftPartDesc *d, SiftChainStamp *stamp)
 	const SiftDvHeaderData *h;
 	bool		tail;
 
-	if (d->dv_blk == InvalidBlockNumber || d->dv_nblocks != 1)
+	if (d->dv_blk == InvalidBlockNumber || d->dv_nblocks != 1 || (d->flags & SIFT_PART_FLAG_DV_SETTLED) != 0 ||
+		(d->flags & (SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL)) == SIFT_PART_FLAG_DV_TAIL_KNOWN)
 		return false;
 	buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_SHARE);
 	h = DV_HDR(BufferGetPage(buf));

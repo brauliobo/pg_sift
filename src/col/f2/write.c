@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include "access/htup_details.h"
 #include "access/table.h"
 #include "access/transam.h"
 #include "access/xact.h"
@@ -17,6 +18,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/journal.h"
+#include "col/f2/tid/hash.h"
 #include "col/f2/uniq/unique.h"
 #include "col/f2/vacuum/vm.h"
 #include "col/f2/heap_probe.h"
@@ -242,6 +244,50 @@ offer_granule(void *arg, uint32 g, const uint64 *tids, uint16 nrows)
 	validation_progress(dead, live);
 }
 
+typedef struct SparseOffer
+{
+	DeadList   *dead;
+	const SiftDv *dv;
+	uint64		tid;
+	bool		found;
+} SparseOffer;
+
+static void
+offer_hash_match(void *arg, uint32 granule, uint16 row)
+{
+	SparseOffer *s = arg;
+	const SiftDvGran *dg = s->dv != NULL ? sift_dv_granule(s->dv, granule) : NULL;
+	bool		gone = false;
+
+	if (dg != NULL)
+		(void) sift_dv_find(dg, row, &gone);
+	if (!gone)
+		s->found = true;
+}
+
+static void
+offer_sparse(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftGranuleDesc *dir, IndexBulkDeleteCallback cb, void *state,
+			 DeadList *dead, const SiftDv *dv, const BlockNumber *dirty, int ndirty)
+{
+	SiftTidHashProbe probe = {0};
+	SparseOffer offer = {.dead = dead,.dv = dv};
+
+	for (int b = 0; b < ndirty; b++)
+		for (OffsetNumber off = FirstOffsetNumber; off <= MaxHeapTuplesPerPage; off++)
+		{
+			ItemPointerData ip;
+
+			ItemPointerSet(&ip, dirty[b], off);
+			if (!cb(&ip, state))
+				continue;
+			offer.tid = sift_f2_tid(&ip);
+			offer.found = false;
+			sift_tid_hash_probe(rel, part, dir, d->nrows, offer.tid, &probe, offer_hash_match, &offer);
+			if (offer.found)
+				record_dead(dead, (SiftPendDelRec) {.tid = offer.tid,.xmax = InvalidTransactionId});
+		}
+}
+
 /*
  * The live rows of one part: each TID is offered to the callback, and the ones it says are dead are collected. Only the _tid column is read, the granules a batch at a time through one
  * stream of blocks of the maintenance look-ahead; the parts and the granules that lie in blocks all-visible are not read at all.
@@ -253,6 +299,8 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d, Ind
 	SiftGranuleDesc *dir;
 	const SiftTidIndexEntry *tix;
 	uint64		len;
+	BlockNumber dirty[4];
+	int			ndirty;
 	PartOffer	offer = {.callback = cb,.state = state,.dead = dead,.gen = d->part_gen};
 
 	if (clean_part(dead, d))
@@ -260,6 +308,12 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d, Ind
 	part = sift_part_open_desc(rel, d, (uint32) e->part_id);
 	dir = sift_part_granule_dir(rel, part);
 	offer.dv = d->dv_blk != InvalidBlockNumber ? sift_dv_read(rel, d, (uint32) e->part_id, granule_rows(dir, part->hdr.ngranules)) : NULL;
+	if (dead->probe == NULL && dead->rm == NULL && d->tid_max != 0 && sift_part_section(part, SEC_TID_HASH) != NULL &&
+		(ndirty = sift_vm_dirty_collect(dead->vm, d->tid_min >> 16, d->tid_max >> 16, dirty, lengthof(dirty))) >= 0)
+	{
+		offer_sparse(rel, part, d, dir, cb, state, dead, offer.dv, dirty, ndirty);
+		return d->nrows - d->ndead;
+	}
 	tix = dead->vm->all_dirty ? NULL : sift_part_read_section(rel, part, SEC_TID_INDEX, &len);
 	for (uint32 g0 = 0; g0 < part->hdr.ngranules;)
 	{
@@ -384,7 +438,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 		if (dead.probe != NULL)
 			sift_heap_probe_flush(dead.probe, record_dead, &dead);
 		flush_dead(&dead);
-		if (!dead.folded && dead.probe == NULL)
+		if (!dead.folded && dead.probe == NULL && e->pend_del_blk != InvalidBlockNumber)
 			(void) sift_del_bulk(rel, e->part_id, e->key_lo, NULL, 0, true, &f->spec);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(partition_cx);

@@ -1129,3 +1129,7 @@ src/core/f1/space/space.c	src/core/shrink.c
 src/agg/plan/path_build.c	src/agg/vexpr.c	sift_agg_
 src/col/f2/agg/preagg_pred.c	src/col/f2/agg/preagg.c	sift_agg_preagg_
 src/col/f2/preagg/plan.c	src/col/f2/preagg/v2.c	sift_pag_
+src/col/f2/compact/dead.c	src/col/f2/compact/compact.c	sift_compact_
+src/col/f2/compact/dead.h	src/col/f2/compact/compact.c	sift_compact_
+src/col/f2/l0/stage_del.c	src/col/f2/l0/stage.c	sift_stage_
+src/table/f2/lock/staged.c	src/table/f2/lock/lock.c	sift_tbl_rowlock_

@@ -265,6 +265,8 @@ col/f2/compact/adopt.c
 col/f2/compact/adopt.h
 col/f2/compact/compact.c
 col/f2/compact/compact.h
+col/f2/compact/dead.c
+col/f2/compact/dead.h
 col/f2/compact/dict.c
 col/f2/compact/join.c
 col/f2/compact/merge.c
@@ -470,6 +472,7 @@ col/f2/l0/slab.c
 col/f2/l0/slab.h
 col/f2/l0/stage.c
 col/f2/l0/stage.h
+col/f2/l0/stage_del.c
 col/f2/l0/stage_flush.c
 col/f2/l0/stage_part.c
 col/f2/l0/stage_int.h

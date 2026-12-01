@@ -10,6 +10,8 @@
  */
 #include "postgres.h"
 
+#include "col/f2/tid/hash.h"
+
 #include "access/transam.h"
 #include "commands/vacuum.h"
 #include "port/pg_bitutils.h"
@@ -581,6 +583,43 @@ placed_twice(const Placement *pl)
 	return false;
 }
 
+typedef struct PlaceMatch
+{
+	Placement  *out;
+	int			cap;
+	uint64		tid;
+	uint64		gen;
+	bool		twice;
+} PlaceMatch;
+
+static void
+place_match(void *arg, uint32 granule, uint16 row)
+{
+	PlaceMatch *m = arg;
+
+	if (m->out->n == m->cap)
+		m->twice = true;
+	else
+		m->out->v[m->out->n++] = (Placed) {m->tid, m->gen, granule, row};
+}
+
+static bool
+place_hashed(Relation rel, const SiftPartDesc *d, const SiftPart *part, const SiftGranuleDesc *dir, const uint64 *want, int nwant, Placement *pl)
+{
+	SiftTidHashProbe probe = {0};
+	PlaceMatch	m = {.out = pl,.cap = nwant,.gen = d->part_gen};
+
+	for (int i = 0; i < nwant && !m.twice; i++)
+	{
+		if (want[i] < d->tid_min || want[i] > d->tid_max)
+			continue;
+		CHECK_FOR_INTERRUPTS();
+		m.tid = want[i];
+		sift_tid_hash_probe(rel, part, dir, d->nrows, m.tid, &probe, place_match, &m);
+	}
+	return m.twice;
+}
+
 /*
  * Every row of the outputs that a record to move names, found by the TID index of each part and the addresses of the granules it cannot exclude, in *pl: false when two rows have one address.
  * The addresses wanted are distinct, so a row found when every one of them has its row is a second row of one of them.
@@ -605,6 +644,13 @@ place_rows(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout, cons
 		MemoryContextSwitchTo(pcx);
 		part = sift_part_open(rel, out[k].header_blk, out[k].part_gen, (uint32) part_id);
 		dir = sift_part_granule_dir(rel, part);
+		if (sift_part_section(part, SEC_TID_HASH) != NULL && nwant < part->hdr.ngranules)
+		{
+			twice = place_hashed(rel, &out[k], part, dir, want, nwant, pl);
+			MemoryContextSwitchTo(outer);
+			MemoryContextReset(pcx);
+			continue;
+		}
 		tix = sift_part_read_section(rel, part, SEC_TID_INDEX, &len);
 		SIFT_INVARIANT(tix != NULL && len == (uint64) part->hdr.ngranules * sizeof(*tix), "a part written by a compaction has no TID index");
 		for (uint32 g = 0; g < part->hdr.ngranules && !twice; g++)
@@ -688,12 +734,13 @@ fold_prepare(void *fold, uint64 part_id, const uint8 *key_lo, const SiftPartDesc
 	f->pre_live = sift_col_delta_sorted_gens(parts, f->pre_nlive);
 	pfree(parts);
 	sift_xid_horizon_init(&f->hc, f->hc.horizon);
-	if (!sift_col_delta_compact_changes(&src, f->gens, f->ngens, f->pre_live, f->pre_nlive, &f->hz, f->nrecords))
+	sift_col_delta_compact_stream(&src, f->gens, f->ngens, f->pre_live, f->pre_nlive, &f->hz, f->nrecords, &plan);
+	if (plan.nfolded == 0 && plan.ndropped == 0 && plan.nwant == 0)
 	{
+		sift_col_delta_compact_plan_free(&plan);
 		trail_free(&f->pre);
 		return;
 	}
-	sift_col_delta_compact_stream(&src, f->gens, f->ngens, f->pre_live, f->pre_nlive, &f->hz, f->nrecords, &plan);
 	f->out = sift_col_delta_chain_out_begin(f->rel, &f->pre_entry, &f->new_anchor);
 	f->stripped = plan.stripped;
 	if (!carry_plan(f, part_id, out, nout, &plan, &src, ReadNextFullTransactionId()))
@@ -731,11 +778,16 @@ commit_records(Fold *f, Trail *t, const SiftPartitionEntry *entry, const uint64 
 		src = (SiftColDeltaPageSource) {.ctx = t,.npages = t->npages - t->from,.page = trail_page,.skip = f->pre.pages[t->from].nrecords};
 		fold_limit = 0;
 	}
-	else if (!sift_col_delta_compact_changes(&src, f->gens, f->ngens, live, nlive, &f->hz, fold_limit))
-		return false;
-	else
-		f->out = sift_col_delta_chain_out_begin(f->rel, entry, &f->new_anchor);
 	sift_col_delta_compact_stream(&src, f->gens, f->ngens, live, nlive, &f->hz, fold_limit, &plan);
+	if (f->out == NULL)
+	{
+		if (plan.nfolded == 0 && plan.ndropped == 0 && plan.nwant == 0)
+		{
+			sift_col_delta_compact_plan_free(&plan);
+			return false;
+		}
+		f->out = sift_col_delta_chain_out_begin(f->rel, entry, &f->new_anchor);
+	}
 	f->stripped = sift_fxid_max(f->stripped, plan.stripped);
 	*placed = carry_plan(f, entry->part_id, out, nout, &plan, &src, next);
 	t->from = 0;

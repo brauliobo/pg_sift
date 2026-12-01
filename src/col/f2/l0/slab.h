@@ -88,8 +88,7 @@ extern bool sift_l0_slab_first(SiftXlog *x, Relation rel, SiftMetaNew page, uint
  * A partition that has no slab or no pending deletes yet gets the first page of each in that record and the one commit of the manifest that names them. Nothing is written when a tail has no
  * room, or the chain of pending deletes is long enough to be folded (SIFT_L0_NO_ROOM): the caller appends and deletes apart.
  */
-extern SiftL0Append sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPendDelRec *dels, int ndel,
-												 const SiftPartSpec *spec);
+extern SiftL0Append sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPendDelRec *dels, int ndel);
 
 /* The rows of the chain at head, from the headers of its pages: one page read for each page of the chain, no batch decoded */
 extern uint64 sift_l0_slab_rows(Relation rel, uint64 part_id, BlockNumber head);

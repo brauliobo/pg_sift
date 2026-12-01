@@ -7,6 +7,7 @@
 #include "storage/procarray.h"
 
 #include "col/f2/compact/adopt.h"
+#include "col/f2/compact/dead.h"
 #include "col/f2/compact/merge.h"
 #include "col/f2/compact/par.h"
 #include "col/f2/compact/reorder.h"
@@ -96,70 +97,6 @@ row_side(const SiftPartSpec *spec, const SiftRowBuf *rb, int r, const SiftCompac
 	int			c = spec->time_cols[cut->slot] - 1;
 
 	return c >= 0 && cut->at != PG_INT64_MIN && !rb->isnull[c][r] && rb->i[c][r] < cut->at;
-}
-
-/* The dead rows of a deletion vector as a bit for each row of the granules that have any (none for the others): what a compaction asks of a vector, in a twelfth of its bytes */
-typedef uint64 **DeadBits;
-
-static inline bool
-bits_dead(const DeadBits bits, uint32 g, uint16 row)
-{
-	return bits != NULL && bits[g] != NULL && ((bits[g][row >> 6] >> (row & 63)) & 1) != 0;
-}
-
-/* Sets the bits of the dead rows of dg; settle: the rows whose deleter committed before the horizon are dead plain (raising *stripped), those whose deleter aborted are alive, and a
- * deleter that is not settled stops it (false) */
-static bool
-gran_bits(const SiftDvGran *dg, DeadBits bits, const uint16 *grows, bool settle, SiftXidHorizonCache *hc, FullTransactionId *stripped)
-{
-	for (int r = 0; r < dg->ndead; r++)
-	{
-		TransactionId x = dg->xmax[r].xmax;
-
-		if (settle && TransactionIdIsValid(x))
-		{
-			if (!sift_xid_horizon_older(hc, x))
-				return false;
-			switch (sift_xid_horizon_status(hc, x))
-			{
-				case SIFT_H_COMMITTED_OLD:
-					*stripped = sift_fxid_max(*stripped, sift_xid_fxid_at(hc->next, x));
-					break;
-				case SIFT_H_ABORTED:
-					continue;
-				default:
-					return false;
-			}
-		}
-		if (bits[dg->granule_id] == NULL)	/* check-memory: allow one bit for each row of one granule, at most 8192 rows */
-			bits[dg->granule_id] = palloc0(((grows[dg->granule_id] + 63) / 64) * sizeof(uint64));
-		bits[dg->granule_id][dg->rows[r] >> 6] |= UINT64CONST(1) << (dg->rows[r] & 63);
-	}
-	return true;
-}
-
-/* The bits of the vector of part d read a granule at a time: its stream and one granule are held (measured in mem, may be NULL), not its rows; *unsettled: a deleter stopped it */
-static DeadBits
-bits_of(Relation rel, const SiftPartDesc *d, uint32 ngranules, const uint16 *grows, bool settle, SiftXidHorizonCache *hc, FullTransactionId *stripped, bool *unsettled,
-		SiftMemTracker *mem)
-{
-	DeadBits	bits = palloc0(Max(ngranules, 1) * sizeof(uint64 *));
-	SiftDvWalk	w;
-	SiftDvGran	dg;
-	bool		settled = true;
-
-	sift_dv_walk_begin(&w, rel, d, grows);
-	while (settled && sift_dv_walk_next(&w, &dg))
-	{
-		settled = gran_bits(&dg, bits, grows, settle, hc, stripped);
-		if (mem != NULL)
-			(void) sift_mem_used(mem);
-		sift_dv_gran_free(&dg);
-	}
-	sift_dv_walk_end(&w);
-	if (!settled)
-		*unsettled = true;
-	return bits;
 }
 
 typedef struct Sink
@@ -302,7 +239,7 @@ row_goes(SiftRowBuf *one, int r, void *arg)
 	Inserter	ins = inserter_of(one->xmin[r], gr->hc, &gr->res->stripped);
 
 	gr->res->rows_in++;
-	if (bits_dead(gr->dead, gr->granule, (uint16) (gr->row0 + r)))
+	if (sift_compact_bits_dead(gr->dead, gr->granule, (uint16) (gr->row0 + r)))
 	{
 		gr->res->dead_dropped++;
 		return true;
@@ -517,7 +454,7 @@ read_inputs(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts,
 			in[i].remap = store->host->build_col_remap(store, rel, part, CurrentMemoryContext);
 		MemoryContextDelete(icx);
 		if (found->dv_blk != InvalidBlockNumber)
-			in[i].dead = bits_of(rel, found, in[i].ngranules, in[i].grows, false, NULL, NULL, NULL, NULL);
+			in[i].dead = sift_compact_bits_of(rel, found, in[i].ngranules, in[i].grows, false, NULL, NULL, NULL, NULL);
 	}
 	sift_part_gen_idx_free(&by_gen);
 	return in;
@@ -643,8 +580,13 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 			MemoryContext old = MemoryContextSwitchTo(c->cx);
 
 			c->dir = sift_part_granule_dir(rel, c->part);
-			if (c->d.dv_blk != InvalidBlockNumber)
-				c->settled = bits_of(rel, &c->d, c->ngranules, c->grows, true, hc, &res->stripped, &unsettled, mem);
+			if ((c->d.flags & SIFT_PART_FLAG_DV_SETTLED) != 0 && FullTransactionIdPrecedes(c->d.dv_max_xid, hc->horizon))
+			{
+				c->settled = c->dead;
+				res->stripped = sift_fxid_max(res->stripped, c->d.dv_max_xid);
+			}
+			else if (c->d.dv_blk != InvalidBlockNumber)
+				c->settled = sift_compact_bits_of(rel, &c->d, c->ngranules, c->grows, true, hc, &res->stripped, &unsettled, mem);
 			MemoryContextSwitchTo(old);
 			if (unsettled)
 			{
@@ -732,7 +674,7 @@ new_dead(const DeadBits dead, const SiftDv *now)
 	{
 		CHECK_FOR_INTERRUPTS();
 		for (int k = 0; k < now->gran[i].ndead; k++)
-			n += !bits_dead(dead, now->gran[i].granule_id, now->gran[i].rows[k]);
+			n += !sift_compact_bits_dead(dead, now->gran[i].granule_id, now->gran[i].rows[k]);
 	}
 	return n;
 }
@@ -754,7 +696,7 @@ dv_delta(Relation rel, uint32 part_id, const CompactIn *in, const SiftDv *now, v
 		for (int k = 0; k < dg->ndead; k++)
 		{
 			CHECK_FOR_INTERRUPTS();
-			if (bits_dead(in->dead, dg->granule_id, dg->rows[k]))
+			if (sift_compact_bits_dead(in->dead, dg->granule_id, dg->rows[k]))
 				continue;
 			if (part == NULL)
 			{

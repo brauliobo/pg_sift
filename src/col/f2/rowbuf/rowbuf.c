@@ -779,11 +779,33 @@ sub_drops(SiftRowBuf *rb, int r, void *arg)
 }
 
 int
-sift_rowbuf_drop_sub(SiftRowBuf *rb, SubTransactionId sub, SubTransactionId to)
+sift_rowbuf_drop_sub(SiftRowBuf *rb, SubTransactionId sub, SubTransactionId to, bool ordered)
 {
+	int			first = rb->n;
 	SubMove		m = {sub, to};
 
-	return sift_rowbuf_drop_if(rb, sub_drops, &m);
+	if (!ordered)
+		return sift_rowbuf_drop_if(rb, sub_drops, &m);
+	while (first > 0 && rb->subxid[first - 1] == sub)
+		first--;
+	if (to != 0)
+	{
+		for (int r = first; r < rb->n; r++)
+			rb->subxid[r] = to;
+		return 0;
+	}
+	int			dropped = rb->n - first;
+
+	if (dropped == 0)
+		return 0;
+	for (int gi = 0; gi < rb->ngroups; gi++)
+	{
+		int			g = rb->groups[gi];
+
+		rb->nelem[g] = rb->estart[g][first];
+	}
+	rb->n = first;
+	return dropped;
 }
 
 /* Row src of the arrays of the rows put in the place of row dst (the values of the elements stay where they are) */

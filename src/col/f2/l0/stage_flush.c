@@ -225,9 +225,10 @@ spill_wide_blobs(Relation rel, SiftRowBuf *rb)
 }
 
 static bool
-fused_run(const SiftStagePart *p, const DelRun *run)
+fused_run(Relation rel, const SiftStagePart *p, const DelRun *run)
 {
-	return run != NULL && p->rb->n < SIFT_L0_FUSE_ROWS && run->to - run->from < SIFT_BULK_DEL_MIN;
+	return run != NULL && p->rb->n < SIFT_L0_FUSE_ROWS && run->to - run->from < SIFT_BULK_DEL_MIN &&
+		!sift_l0_hot_active(rel, p->part_id);
 }
 
 /* The rows of a partition of an index over a heap as references to the tuples the heap holds: the rows are not written */
@@ -243,7 +244,7 @@ append_refs(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const
 		refs[r] = (SiftL0HeapRef) {.xmin = p->rb->xmin[r]};
 		sift_f2_tid_set(&refs[r].ctid, p->rb->tid[r]);
 	}
-	if (fused_run(p, run))
+	if (fused_run(rel, p, run))
 	{
 		int			nrecs;
 		SiftPendDelRec *recs = run_recs(st, run, &nrecs, true);
@@ -265,12 +266,12 @@ append_slab(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const
 	SiftL0Append done = SIFT_L0_NO_ROOM;
 
 	sift_rowbuf_sort(p->rb, &st->spec);
-	if (fused_run(p, run))
+	if (fused_run(rel, p, run))
 	{
 		int			nrecs;
 		SiftPendDelRec *recs = run_recs(st, run, &nrecs, true);
 
-		done = sift_l0_slab_append_deleting(rel, p->part_id, p->key_lo, key_hi, p->rb, recs, nrecs, &st->spec);
+		done = sift_l0_slab_append_deleting(rel, p->part_id, p->key_lo, key_hi, p->rb, recs, nrecs);
 		run->done = done == SIFT_L0_APPENDED;
 		pfree(recs);
 	}
@@ -519,12 +520,7 @@ reroute(SiftTxnStage *st, const SiftManifestRead *now)
 static bool
 staged_part(const SiftPartitionEntry *e, void *arg)
 {
-	const SiftTxnStage *st = arg;
-
-	for (int i = 0; i < st->nparts; i++)
-		if (st->parts[i].part_id == e->part_id)
-			return true;
-	return false;
+	return sift_stage_part_find(arg, e->part_id) != NULL;
 }
 
 /*

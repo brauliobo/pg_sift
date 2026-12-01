@@ -21,6 +21,7 @@
 #include "core/cachebudget.h"
 #include "core/compat.h"
 #include "core/f2/col_delta_anchor.h"
+#include "core/granule_rows.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
@@ -229,7 +230,7 @@ run_continues(const ForeignRun *r, const SiftColDeltaEntryHdr *h, uint64 seq)
 {
 	uint64		step = run_step_to(r, h);
 
-	return r->len < PG_UINT16_MAX && step > 0 && step <= PG_UINT16_MAX && r->seq + r->len == seq && r->tid + r->len * step == sift_col_delta_hdr_tid(h) &&
+	return r->len < PG_UINT16_MAX && step > 0 && (uint64) r->len * step < SIFT_GRANULE_ROWS && r->seq + r->len == seq && r->tid + r->len * step == sift_col_delta_hdr_tid(h) &&
 		r->row_ordinal + r->len * step == h->row_ordinal && r->part_gen == h->part_gen && r->granule_id == h->granule_id && r->xmin == h->xmin && r->cid == h->cid;
 }
 

@@ -4,6 +4,9 @@
  */
 #include "postgres.h"
 
+#include "miscadmin.h"
+#include "storage/procarray.h"
+
 #include "col/f2/l0/stage.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/lock/int.h"
@@ -139,4 +142,46 @@ sift_tbl_rowlock_peek(Relation rel, uint64 tid)
 		p.locker = XidFromFullTransactionId(e->updater_fxid);
 	sift_tbl_rowlock_unlock(si);
 	return p;
+}
+
+static SiftSpecProbe
+probe_staged(Relation rel, uint64 key, OffsetNumber off, TransactionId *xmin, uint32 *token)
+{
+	SiftRowLockKey k = (SiftRowLockKey) {.locator = rel->rd_locator,.tid = key};
+	int			si = sift_rowlock_stripe_of(&k);
+	SiftRowLockEntry *e;
+	SiftSpecProbe r = SIFT_SPEC_NONE;
+	FullTransactionId inserter = InvalidFullTransactionId,
+				now;
+	bool		running = false;
+	SiftRowLockTable *table = sift_tbl_rowlock_map();
+
+	if (table == NULL || sift_rowlock_stripe_empty(table, si))
+		return r;
+	for (;;)
+	{
+		sift_rowlock_stripe_acquire(table, si, running ? LW_EXCLUSIVE : LW_SHARED);
+		e = sift_rowlock_find(table, si, &k);
+		if (e != NULL && off != InvalidOffsetNumber && (off < (e->updated_tid >> 16) || off > (e->updated_tid & PG_UINT16_MAX)))
+			e = NULL;
+		now = e != NULL && (e->flags & SIFT_ROWLOCK_STAGED_INSERT) != 0 ? e->updater_fxid : InvalidFullTransactionId;
+		if (FullTransactionIdEquals(now, inserter))
+			break;
+		sift_tbl_rowlock_unlock(si);
+		CHECK_FOR_INTERRUPTS();
+		inserter = now;
+		running = FullTransactionIdIsValid(inserter) && TransactionIdIsInProgress(XidFromFullTransactionId(inserter));
+	}
+	if (e != NULL)
+		r = sift_spec_probe(e, running, xmin, token);
+	sift_tbl_rowlock_unlock(si);
+	return r;
+}
+
+SiftSpecProbe
+sift_tbl_rowlock_probe_staged(Relation rel, uint64 tid, TransactionId *xmin, uint32 *token)
+{
+	SiftSpecProbe result = probe_staged(rel, tid, InvalidOffsetNumber, xmin, token);
+
+	return result == SIFT_SPEC_NONE ? probe_staged(rel, sift_spec_range_key(tid), (OffsetNumber) tid, xmin, token) : result;
 }

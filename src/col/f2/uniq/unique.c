@@ -337,13 +337,20 @@ equality_keys(const UniqueKey *k, const Datum *values, const bool *isnull, ScanK
 							   isnull[i] ? (Datum) 0 : values[i]);
 }
 
-/* The manifest of the partitions as the key needs it read: without the small parts and the slabs that hold no row of it (f2_uniq_parts.h, f2_uniq_slab.h) */
-static const SiftPlanSnapshot *
-published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const Datum *values, const bool *isnull, MemoryContext cx)
+typedef struct PublishedProbe
+{
+	const SiftPlanSnapshot *parts;
+	SiftF2KeyRange range;
+	uint64		version;
+	uint64		scope_gen;
+} PublishedProbe;
+
+static PublishedProbe
+warm_published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const Datum *values, const bool *isnull, MemoryContext cx)
 {
 	SlabKey		sk = {.k = k,.row = row};
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(row->index, cx);
-	SiftF2KeyRange range = {0};
+	PublishedProbe probe = {.version = plan->manifest_version,.scope_gen = plan->scope_dir_gen};
 
 	if (plan->npartitions > 1)
 	{
@@ -351,22 +358,20 @@ published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *r
 		MemoryContext old = MemoryContextSwitchTo(cx);
 
 		equality_keys(k, values, isnull, keys);
-		range = sift_f2_scan_lead_range(row->index, keys, k->n);
+		probe.range = sift_f2_scan_lead_range(row->index, keys, k->n);
 		MemoryContextSwitchTo(old);
 	}
-	plan = sift_uniq_parts_prune(row->index, heap, plan, rk->fp64, slab_key_fp, &sk, cx);
-	return sift_uniq_slab_prune(row->index, heap, plan, range.has_lo ? range.lo : NULL, range.has_hi ? range.hi : NULL, rk->fp64, slab_key_fp, &sk, cx);
+	probe.parts = sift_uniq_parts_prune(row->index, heap, plan, rk->fp64, slab_key_fp, &sk, cx);
+	return probe;
 }
 
-static MemoryContext
-probe_context(void)
+static const SiftPlanSnapshot *
+published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const PublishedProbe *probe, MemoryContext cx)
 {
-	static MemoryContext cx;
+	SlabKey		sk = {.k = k,.row = row};
+	const SiftF2KeyRange *range = &probe->range;
 
-	if (cx == NULL)
-		cx = sift_cache_create_context("sift cache unique probe");
-	MemoryContextReset(cx);
-	return cx;
+	return sift_uniq_slab_prune(row->index, heap, probe->parts, range->has_lo ? range->lo : NULL, range->has_hi ? range->hi : NULL, rk->fp64, slab_key_fp, &sk, cx);
 }
 
 /* The rows in the partitions of plan: a scan of the manifest as it is, which does not flush the stage of this transaction (its rows are in the registry) */
@@ -388,17 +393,6 @@ scan_published(UniqueKey *k, const Row *row, Relation heap, const SiftPlanSnapsh
 			judge(c, &dirty, &slot->tts_tid, false);
 	index_endscan(scan);
 	ExecDropSingleTupleTableSlot(slot);
-}
-
-static void
-find_published(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const Datum *values, const bool *isnull, ItemPointer self, Conflict *c)
-{
-	MemoryContext cx = probe_context();
-	const SiftPlanSnapshot *plan = published_plan(k, row, heap, rk, values, isnull, cx);
-
-	if (!plan_reads_nothing(plan))
-		scan_published(k, row, heap, plan, values, isnull, self, c);
-	MemoryContextReset(cx);
 }
 
 /* The rows of this transaction's stage go to the partition, and then its entries of the index leave the registry */
@@ -428,7 +422,7 @@ probe_staged(Relation index, const SiftUniqKey *rk, SiftUniqHits *hits)
 
 /* A row of the same key as the new one, if there is one: in the registry first, in the partitions after */
 static void
-find_conflict(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const Datum *values, const bool *isnull, ItemPointer self, Conflict *c)
+find_conflict(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const Datum *values, const bool *isnull, ItemPointer self, Conflict *c, PublishedProbe *warm, MemoryContext cx)
 {
 	SiftUniqHits hits;
 
@@ -437,7 +431,16 @@ find_conflict(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk
 	find_staged(k, row, heap, &hits, values, isnull, self, c);
 	pfree(hits.hit);
 	if (c->found == FOUND_NONE)
-		find_published(k, row, heap, rk, values, isnull, self, c);
+	{
+		SiftShmIndexMeta meta = sift_f2_manifest_meta(row->index);
+		const SiftPlanSnapshot *plan;
+
+		if (meta.manifest_version != warm->version || meta.scope_dir_gen != warm->scope_gen)
+			*warm = warm_published_plan(k, row, heap, rk, values, isnull, cx);
+		plan = published_plan(k, row, heap, rk, warm, cx);
+		if (!plan_reads_nothing(plan))
+			scan_published(k, row, heap, plan, values, isnull, self, c);
+	}
 }
 
 bool
@@ -469,20 +472,12 @@ sift_f2_unique_lookup(IndexScanDesc scan, MemoryContext cx, SiftUniqLookup *out)
 	probe_staged(index, &rk, &out->hits);
 	row = (Row) {.index = index,.info = BuildIndexInfo(index)};
 	row.estate = row.info->ii_Expressions != NIL ? CreateExecutorState() : NULL;
-	out->plan = published_plan(&k, &row, scan->heapRelation, &rk, values, isnull, cx);
+	PublishedProbe warm = warm_published_plan(&k, &row, scan->heapRelation, &rk, values, isnull, cx);
+
+	out->plan = published_plan(&k, &row, scan->heapRelation, &rk, &warm, cx);
 	if (row.estate != NULL)
 		FreeExecutorState(row.estate);
 	return true;
-}
-
-/* The manifest of the partitions as the key reads it is fetched and pruned before the lock of the key is taken, so that the writers of other keys of the index do not wait on one another for it: under the lock the same calls see the version and the stamps of what a flush published meanwhile, and fold again only what changed */
-static void
-warm_published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const Datum *values, const bool *isnull)
-{
-	MemoryContext cx = probe_context();
-
-	(void) published_plan(k, row, heap, rk, values, isnull, cx);
-	MemoryContextReset(cx);
 }
 
 /* What every insert of the statement into the index uses: kept in the IndexInfo, for the life of the statement */
@@ -490,6 +485,7 @@ typedef struct UniqueInsert
 {
 	UniqueKey	k;
 	Row			row;
+	MemoryContext probe_cx;
 } UniqueInsert;
 
 static UniqueInsert *
@@ -502,6 +498,7 @@ unique_insert_state(Relation index, IndexInfo *info)
 		return u;
 	old = MemoryContextSwitchTo(info->ii_Context);
 	u = palloc(sizeof(UniqueInsert));
+	u->probe_cx = AllocSetContextCreate(info->ii_Context, "sift unique probe", ALLOCSET_SMALL_SIZES);
 	key_init(&u->k, index);
 	u->row = (Row) {.index = index,.info = info,.estate = info->ii_Expressions != NIL ? CreateExecutorState() : NULL};
 	MemoryContextSwitchTo(old);
@@ -516,6 +513,7 @@ sift_f2_unique_insert(Relation index, Relation heap, Datum *values, bool *isnull
 	SiftUniqKey rk;
 	uint32		hash;
 	BlockNumber lock;
+	MemoryContext cx = u->probe_cx;
 	bool		write = check != UNIQUE_CHECK_EXISTING,
 				spilled = false,
 				published = false;
@@ -529,14 +527,15 @@ sift_f2_unique_insert(Relation index, Relation heap, Datum *values, bool *isnull
 	hash = key_hash(k, values, isnull);
 	registry_key(k, index, hash, values, isnull, &rk);
 	lock = SIFT_UNIQUE_LOCK_BASE + hash % SIFT_UNIQUE_LOCK_SLOTS;
-	warm_published_plan(k, &u->row, heap, &rk, values, isnull);
 	for (;;)
 	{
 		Conflict	c;
 		bool		deferred;
+		PublishedProbe warm = warm_published_plan(k, &u->row, heap, &rk, values, isnull, cx);
 
 		LockPage(index, lock, ExclusiveLock);
-		find_conflict(k, &u->row, heap, &rk, values, isnull, heap_tid, &c);
+		find_conflict(k, &u->row, heap, &rk, values, isnull, heap_tid, &c, &warm, cx);
+		MemoryContextReset(cx);
 		deferred = c.found != FOUND_NONE && check == UNIQUE_CHECK_PARTIAL && !(c.found == FOUND_RUNNING && c.in_stage);
 		if (write && !published && (c.found == FOUND_NONE || deferred))
 		{
@@ -560,10 +559,8 @@ sift_f2_unique_insert(Relation index, Relation heap, Datum *values, bool *isnull
 			}
 		}
 		UnlockPage(index, lock, ExclusiveLock);
-		if (c.found == FOUND_NONE)
-			return true;
-		if (deferred)
-			return false;
+		if (c.found == FOUND_NONE || deferred)
+			return c.found == FOUND_NONE;
 		if (c.found == FOUND_LIVE)
 			key_violation(index, heap, values, isnull, false);
 		if (c.token != 0)

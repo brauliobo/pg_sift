@@ -660,14 +660,14 @@ sift_shm_tid_unleased(const RelFileLocator *locator, int delta)
 }
 
 uint64
-sift_shm_tid_vm_changes(const RelFileLocator *locator, bool record)
+sift_shm_tid_vm_changes(const RelFileLocator *locator, uint32 stripe, bool record)
 {
 	Table	   *t = sift_shm_registry();
 	pg_atomic_uint64 *changes;
 
 	if (t == NULL)
 		return UINT64_MAX;
-	changes = &t->vm_changes[slot_hash(locator) % lengthof(t->vm_changes)].n;
+	changes = &t->vm_changes[(slot_hash(locator) + stripe) % lengthof(t->vm_changes)].n;
 	return record ? pg_atomic_add_fetch_u64(changes, 1) : pg_atomic_read_u64(changes);
 }
 

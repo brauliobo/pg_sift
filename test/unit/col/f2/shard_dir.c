@@ -272,8 +272,8 @@ test_flush_holds_no_stripe_across_io(void)
 	sift_l0_shard_apply(&c, batch, NITEMS / 2);
 	io_under_stripes = 0;
 	sift_l0_flush_seal(&f, note_anchor, &anchor);
-	SIFT_CHECKF(anchor == f.dir_v1 && pg_atomic_read_u32(&shm.dir_blk) == f.dir_v1, "the seal commits and installs the new directory");
-	make_items(f.dir_v1);
+	SIFT_CHECKF(anchor == f.active_dir && pg_atomic_read_u32(&shm.dir_blk) == f.active_dir, "the seal commits and installs the new directory");
+	make_items(f.active_dir);
 	sift_l0_shard_apply(&c, batch, NITEMS / 4);
 	io_under_stripes = 0;
 	sift_l0_flush_publish(&f, note_anchor, &anchor);

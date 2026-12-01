@@ -1,0 +1,20 @@
+#ifndef SIFT_F2_COMPACT_DEAD_H
+#define SIFT_F2_COMPACT_DEAD_H
+
+#include "col/f2/part/format.h"
+#include "core/memtrack.h"
+#include "core/xid_cache.h"
+
+/* The dead rows of a deletion vector as a bit for each row of the granules that have any (none for the others): what a compaction asks of a vector, in a twelfth of its bytes */
+typedef uint64 **DeadBits;
+
+static inline bool
+sift_compact_bits_dead(const DeadBits bits, uint32 g, uint16 row)
+{
+	return bits != NULL && bits[g] != NULL && ((bits[g][row >> 6] >> (row & 63)) & 1) != 0;
+}
+
+extern DeadBits sift_compact_bits_of(Relation rel, const SiftPartDesc *d, uint32 ngranules, const uint16 *grows, bool settle,
+									 SiftXidHorizonCache *hc, FullTransactionId *stripped, bool *unsettled, SiftMemTracker *mem);
+
+#endif

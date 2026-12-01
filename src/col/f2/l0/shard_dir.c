@@ -785,11 +785,11 @@ sift_l0_flush_seal(SiftL0Flush *f, SiftL0AnchorFn commit_anchor, void *cctx)
 
 	f->old_dir = pg_atomic_read_u32(&f->shm->dir_blk);
 	old = sift_l0_dir_read(f->io, f->old_dir);
-	f->dir_v1 = sift_l0_dir_create(f->io, old.nshards, f->old_dir, old.dir_gen + 1, old.dir_flags, f->floor);
-	v1 = sift_l0_dir_read(f->io, f->dir_v1);
-	commit_anchor(cctx, f->dir_v1);
+	f->active_dir = sift_l0_dir_create(f->io, old.nshards, f->old_dir, old.dir_gen + 1, old.dir_flags, f->floor);
+	v1 = sift_l0_dir_read(f->io, f->active_dir);
+	commit_anchor(cctx, f->active_dir);
 	nheld = lock_shards(f, held);
-	shm_install(f->shm, f->dir_v1, &v1);
+	shm_install(f->shm, f->active_dir, &v1);
 	pg_atomic_write_u32(&f->shm->flush_wanted, SIFT_L0_FLUSH_NONE);
 	sift_l0_gc_unlock_shards(f->gc, held, nheld);
 	old = sift_l0_dir_read(f->io, f->old_dir);
@@ -842,10 +842,10 @@ sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
 	bool		cold;
 	BlockNumber v2 = NO_BLOCK;
 
-	Assert(pg_atomic_read_u32(&f->shm->dir_blk) == f->dir_v1);
+	Assert(pg_atomic_read_u32(&f->shm->dir_blk) == f->active_dir);
 	sift_l0_shm_unload(f->shm);
 	sift_l0_gc_unlock_shards(f->gc, held, nheld);
-	live = sift_l0_dir_read(f->io, f->dir_v1);
+	live = sift_l0_dir_read(f->io, f->active_dir);
 	cold = dir_empty(f->io, &live);
 	if (!cold)
 	{
@@ -859,7 +859,7 @@ sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
 		shm_install(f->shm, v2, &live);
 	sift_l0_dir_release(f->io, f->old_dir, true);
 	if (cold)
-		sift_l0_dir_release(f->io, f->dir_v1, false);
+		sift_l0_dir_release(f->io, f->active_dir, false);
 	else
-		f->io->release(f->io->ctx, f->dir_v1);
+		f->io->release(f->io->ctx, f->active_dir);
 }

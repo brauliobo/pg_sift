@@ -7,7 +7,6 @@
 bsearch-in-seq-loop	src/col/f2/l0/stage_flush.c	2	an unsorted or random-order probe list
 bsearch-in-seq-loop	src/col/granule/filter.c	1	an unsorted or random-order probe list
 bsearch-in-seq-loop	src/col/f1/preagg/dsets.c	1	an unsorted or random-order probe list
-bsearch-in-seq-loop	src/table/f2/vacuum.c	1	an unsorted or random-order probe list
 bsearch-in-seq-loop	src/table/f1/vers.c	1	an unsorted or random-order probe list
 hash-seq-hot	src/bm25/tail.c	1	a bounded table walked once per call
 hash-seq-hot	src/bm25/wbind.c	1	a bounded table walked once per call
@@ -36,7 +35,7 @@ manifest-unbounded	src/col/f2/tier/check.c	1	maintenance or inspection of a whol
 manifest-unbounded	src/col/f2/tier/maint.c	2	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/vacuum/run.c	5	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/write.c	3	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/l0/slab.c	2	maintenance or inspection of a whole relation
+manifest-unbounded	src/col/f2/l0/slab.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/l0/stage.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/l0/stage_flush.c	3	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/part/format.c	1	maintenance or inspection of a whole relation

@@ -73,6 +73,7 @@ COST_MAX_US	the upper end of that range
 PRICE_BYTES	bytes of rows the pricing of the key ranges' files may take (col/f1/build/spill.c): bounds the memory of the pricing, not what a table may reach
 SIFT_CACHE_MAX_KINDS	the table of the kinds of cache that register with the backend cache budget: one row for each cache of the source tree, fixed when the code is
 SIFT_MEM_MAX_BLOCK	the largest block (256 kB) a transient allocation of a tracked context takes, so that freeing it returns whole blocks to the allocator
+SIFT_VM_LOCK_SLOTS	virtual block range stripes for visibility map validation (core/part_lock.h): bounds page locks held per writer, with overlapping ranges sharing a stripe
 SIFT_PART_LOCK_SLOTS	the virtual page locks of the partitions of a relation (core/part_lock.h): a part id is taken modulo it, so two partitions may share a lock and wait for each other; no count is refused
 SIFT_PART_APPEND_SLOTS	the counters of the in-place writes of the newest pages of the column delta chains (core/part_lock.h): a partition takes one by its hash, so partitions that share one read their chain again for each other's writes; no count is refused
 SIFT_UNIQUE_LOCK_SLOTS	the virtual page locks of the keys of a unique index (core/part_lock.h): the hash of a key is taken modulo it, so two keys may share a lock and wait for each other; no count is refused
@@ -240,7 +241,6 @@ PROBE_VM_MAX_BYTES	validation visibility bitset: VM pages beyond the cached rang
 FIRST_MAX_LEVEL	levels (4) of repartitioning of the groups of a DISTINCT ON first-row scan that outgrew its memory (agg/first/first.c): at the last level the pass stays in memory; the rows are the same
 KEYED_MAX_FRACTION	share (0.5) of the distinct keys a list of keys may be for the planner to take it as selective (agg/dim_keys.c): a cost heuristic, no count is refused
 KEYED_SAMPLE_ENTRIES	bound on B-tree entries inspected to price an unanalyzed lookup
-MAP_SLOTS	slots (128) of the backend cache of the attribute maps of column delta chains, direct-mapped (table/f2/col_delta/mapcache.c): the entry a new one replaces is read again; the rows are the same
 SEEN_PATCH_LIMIT	patches kept in the column delta compaction cache before it evicts the oldest entry (table/f2/col_delta/compact.c)
 ORACLE_MAX_GROUPS	groups (8192) of the oracle of the cube tests (col/f2/preagg/test.c): a bound of the test, built only in a SIFT_TESTING build
 PAG_AUTO_DIM_MAX_CARD	distinct values (256) up to which a column is made a dimension of an automatic cube (col/f2/preagg/v2.c): a column with more is left out; no count is refused

@@ -174,7 +174,7 @@ typedef struct SiftL0Flush
 	SiftL0GroupCommit *gc;
 	SiftL0ShardShm *shm;
 	BlockNumber old_dir;
-	BlockNumber dir_v1;
+	BlockNumber active_dir;
 	FullTransactionId floor;
 } SiftL0Flush;
 
@@ -214,6 +214,7 @@ typedef enum SiftL0Route
  * are, SIFT_L0_GC_STALE when a flush changed the directory (the caller goes on past *applied), SIFT_L0_NOT_HOT when the partition has none. sift_l0_hot_refs gives SIFT_L0_OTHER_KIND
  * when the directory takes batch records: the references go there as rows, and the lock of the partition would only say so.
  */
+extern bool sift_l0_hot_active(Relation rel, uint64 part_id);
 extern uint32 sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0HeapRef *refs, uint32 n, uint32 *applied);
 extern uint32 sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied);
 
@@ -227,7 +228,7 @@ extern bool sift_l0_lock_range(Relation rel, uint64 part_id, const uint8 *key_lo
 extern SiftL0Route sift_l0_settle(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartitionEntry *e, bool href, bool busy);
 
 /* Under the lock of the partition: the copy-on-write flush of the directory the entry names; the part and the live directory are committed together */
-extern void sift_l0_hot_flush(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber anchor);
+extern bool sift_l0_hot_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber anchor);
 
 /* Whether the block is a directory */
 extern bool sift_l0_slab_is_dir(Relation rel, uint64 part_id, BlockNumber blk);

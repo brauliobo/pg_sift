@@ -34,11 +34,17 @@
 #define SIFT_PART_LOCK_SLOTS		4096U
 #define SIFT_PART_LOCK_STRIPES		1024U
 
+#define SIFT_SLAB_FLUSH_LOCK_BASE	0xFFFFF400U
+#define SIFT_SLAB_FLUSH_LOCK_BLKNO(part_id) (SIFT_SLAB_FLUSH_LOCK_BASE + ((part_id) & (SIFT_PART_LOCK_SLOTS - 1)))
+
 #define SIFT_F2_MAINT_LOCK_BLKNO	0xFFFFF800U		/* relation-wide maintenance, VACUUM, the orphan sweep */
 #define SIFT_F2_LOAD_LOCK_BLKNO		0xFFFFF801U		/* shared by the loads in progress, exclusive for the orphan sweep */
 #define SIFT_F2_WORKER_LOCK_BLKNO	0xFFFFF802U		/* held by the maintenance worker of the relation */
 #define SIFT_F2_SPLIT_LOCK_BLKNO	0xFFFFF803U		/* the splits of partitions and the rewrites of the scope directory */
 #define SIFT_F2_VACUUM_READ_LOCK_BLKNO 0xFFFFF804U	/* shared by the VACUUM runs that read the manifest; the reclaim of the allocator only tries it, exclusive, and frees no extent while it is held (core/horizon.h) */
+
+#define SIFT_VM_LOCK_BASE		0xFFFFF820U
+#define SIFT_VM_LOCK_SLOTS		32U
 
 #define SIFT_COMPACT_LOCK_BASE		0xFFFFFC00U		/* a partition's compaction lock, one of SIFT_COMPACT_LOCK_SLOTS by its number: it makes compactions of the partition one at a time and stops no writer or reader */
 #define SIFT_COMPACT_LOCK_SLOTS		1023U
@@ -53,7 +59,7 @@ StaticAssertDecl(SIFT_LOCK_PART_ESC_BASE == SIFT_LOCK_REL_BULK_BLKNO + 1U, "the 
 StaticAssertDecl(SIFT_LOCK_PART_ESC_BASE + SIFT_LOCK_PART_ESC_SLOTS <= SIFT_PART_LOCK_BASE, "the escalation blocks end before the page locks of the partitions");
 StaticAssertDecl(SIFT_PART_LOCK_BASE >= 0xFFFF0000U, "the virtual lock blocks are above the blocks of a relation");
 StaticAssertDecl(SIFT_PART_LOCK_BASE + SIFT_PART_LOCK_SLOTS <= SIFT_F2_MAINT_LOCK_BLKNO, "the page locks of the partitions end before the F2 locks");
-StaticAssertDecl(SIFT_F2_SPLIT_LOCK_BLKNO < SIFT_COMPACT_LOCK_BASE, "the F2 locks end before the compaction locks");
+StaticAssertDecl(SIFT_VM_LOCK_BASE + SIFT_VM_LOCK_SLOTS <= SIFT_COMPACT_LOCK_BASE, "the VM locks end before the compaction locks");
 StaticAssertDecl(SIFT_COMPACT_LOCK_BASE + SIFT_COMPACT_LOCK_SLOTS <= InvalidBlockNumber, "the compaction locks are valid block numbers");
 StaticAssertDecl(SIFT_F2_SPLIT_LOCK_BLKNO < InvalidBlockNumber, "the F2 locks are valid block numbers");
 StaticAssertDecl((SIFT_PART_LOCK_STRIPES & (SIFT_PART_LOCK_STRIPES - 1)) == 0, "the stripes are a power of two");

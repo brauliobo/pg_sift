@@ -19,6 +19,7 @@
 #include "col/f2/scan/ord_stream.h"
 #include "col/f2/uniq/slab.h"
 #include "col/f2/l0/slab.h"
+#include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/href_fetch.h"
 #include "core/cachebudget.h"
 #include "core/compat.h"
@@ -28,16 +29,23 @@
 #define SLAB_SLOTS		16384		/* half of it holds the hashes of a slab: its references are at most two statements of SIFT_L0_HEAPREF_BATCH_MAX */
 #define SLAB_SLOTS_MIN	256
 
+typedef struct SlabTail
+{
+	BlockNumber	blk;
+	SiftChainStamp stamp;
+	uint32		nrefs;
+	SiftL0HeapRef last;
+	bool		stamped;
+} SlabTail;
+
 typedef struct SlabFilter
 {
 	MemoryContext cx;
 	uint64		part_id;
 	uint64		used;			/* sift_cache_tick() of its last use */
-	SiftChainStamp stamp;
 	bool		stamped;
 	BlockNumber tail;
-	uint32		nrefs;			/* the references of the chain folded so far */
-	SiftL0HeapRef last;			/* the last of them */
+	SlabTail	shard[SIFT_L0_SHARD_ABS_MAX];
 	uint32		count;			/* distinct hashes in tab, at most SLAB_SLOTS / 2: past that the slab is not filtered (full) */
 	bool		full;
 	uint32		nslots;			/* a power of two, SLAB_SLOTS_MIN while the slab is small, at most SLAB_SLOTS */
@@ -121,7 +129,7 @@ filter_reset(SlabFilter *f)
 {
 	memset(f->tab, 0, f->nslots * sizeof(uint64));
 	f->count = 0;
-	f->nrefs = 0;
+	memset(f->shard, 0, sizeof(f->shard));
 	f->full = false;
 }
 
@@ -259,28 +267,28 @@ tab_put_fn(void *arg, uint64 fp)
 
 /* Folds the tuples at tids[nrefs..n) */
 static void
-filter_fold(SlabFilter *f, Relation heap, const ItemPointerData *tids, uint32 n, SiftUniqSlabKeyFn key_fp, void *arg)
+filter_fold(SlabFilter *f, Relation heap, const ItemPointerData *tids, uint32 from, uint32 n, SiftUniqSlabKeyFn key_fp, void *arg)
 {
 	if (!f->full)
-		(void) sift_uniq_fold_tids(heap, tids + f->nrefs, n - f->nrefs, key_fp, arg, tab_put_fn, f);
-	f->nrefs = n;
+		(void) sift_uniq_fold_tids(heap, tids + from, n - from, key_fp, arg, tab_put_fn, f);
 }
 
 /* The slab of references: new references are folded, and the slab began again when the reference at the place of the last one folded is another */
 static void
-refresh_refs(SlabFilter *f, Relation index, Relation heap, BlockNumber tail, SiftUniqSlabKeyFn key_fp, void *arg)
+refresh_refs(SlabFilter *f, SlabTail *shard, Relation index, Relation heap, BlockNumber tail, SiftUniqSlabKeyFn key_fp, void *arg)
 {
 	uint32		n;
 	SiftL0HeapRef *refs = sift_l0_href_refs(index, f->part_id, tail, &n);
 	ItemPointerData *tids = palloc(Max(n, 1) * sizeof(ItemPointerData));
 
-	if (n < f->nrefs || (f->nrefs != 0 && !same_ref(&refs[f->nrefs - 1], &f->last)))
-		filter_reset(f);
+	if (n < shard->nrefs || (shard->nrefs != 0 && !same_ref(&refs[shard->nrefs - 1], &shard->last)))
+		shard->nrefs = 0;
 	for (uint32 i = 0; i < n; i++)
 		tids[i] = refs[i].ctid;
-	filter_fold(f, heap, tids, n, key_fp, arg);
+	filter_fold(f, heap, tids, shard->nrefs, n, key_fp, arg);
+	shard->nrefs = n;
 	if (n > 0)
-		f->last = refs[n - 1];
+		shard->last = refs[n - 1];
 	pfree(tids);
 	pfree(refs);
 }
@@ -298,8 +306,7 @@ refresh_batches(SlabFilter *f, Relation index, Relation heap, BlockNumber head, 
 	tids = palloc(Max(rb->n, 1) * sizeof(ItemPointerData));
 	for (int i = 0; i < rb->n; i++)
 		sift_f2_tid_set(&tids[i], rb->tid[i]);
-	filter_reset(f);
-	filter_fold(f, heap, tids, rb->n, key_fp, arg);
+	filter_fold(f, heap, tids, 0, rb->n, key_fp, arg);
 	pfree(tids);
 	sift_rowbuf_free(rb);
 }
@@ -308,44 +315,70 @@ refresh_batches(SlabFilter *f, Relation index, Relation heap, BlockNumber head, 
  * What the chain at tail holds now: for a slab of references the page of its tail says (an open page has no checksum, which the stamp of col/f2/l0/slab.h would refuse); the tail
  * is the page that every append changes. A slab of batches, and a directory (of references or not: its shard tails are what the appends change), have the stamp of their pages.
  */
-static SiftChainStamp
-chain_stamp(Relation index, uint64 part_id, BlockNumber tail, bool *href)
+static bool
+same_stamp(SiftChainStamp a, SiftChainStamp b)
 {
-	Buffer		buf;
-	Page		page;
-	const SiftL0SlabPageData *sl;
-	SiftChainStamp st = {0};
-
-	*href = sift_l0_slab_is_href(index, part_id, tail);
-	if (!*href || sift_l0_slab_is_dir(index, part_id, tail))
-		return sift_l0_slab_stamp(index, part_id, tail);
-	buf = sift_blk_read(index, tail, BUFFER_LOCK_SHARE);
-	page = BufferGetPage(buf);
-	sl = (const SiftL0SlabPageData *) SiftPageGetData(page);
-	sift_page_expect(index, page, tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
-	st.lsn = PageGetLSN(page);
-	st.count = sl->chain_rows;
-	st.pages = sl->chain_pages;
-	UnlockReleaseBuffer(buf);
-	return st;
+	return a.lsn == b.lsn && a.count == b.count && a.pages == b.pages;
 }
 
-/* Brings the filter of the slab at tail up to what the chain holds now */
+static SiftChainStamp
+chain_stamp(Relation index, uint64 part_id, BlockNumber tail, bool *href, SiftL0ShardDirData *dir)
+{
+	Buffer		buf = sift_blk_read(index, tail, BUFFER_LOCK_SHARE);
+	Page		page = BufferGetPage(buf);
+	const SiftL0SlabPageData *sl = SIFT_L0_SL(page);
+	SiftChainStamp stamp = {.lsn = PageGetLSN(page),.count = sl->chain_rows,.pages = sl->chain_pages};
+
+	sift_page_expect(index, page, tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
+	*href = (sl->flags & SIFT_L0_SLAB_HEAPREF) != 0;
+	if (dir != NULL && sift_l0_page_is_dir(page))
+		*dir = *SIFT_L0_DIR(page);
+	UnlockReleaseBuffer(buf);
+	return stamp;
+}
+
+static void
+refresh_shard(SlabFilter *f, SlabTail *s, Relation index, Relation heap, BlockNumber tail, SiftUniqSlabKeyFn key_fp, void *arg)
+{
+	bool		href;
+	SiftChainStamp stamp = chain_stamp(index, f->part_id, tail, &href, NULL);
+
+	if (s->stamped && s->blk == tail && same_stamp(s->stamp, stamp))
+		return;
+	if (href)
+		refresh_refs(f, s, index, heap, tail, key_fp, arg);
+	else
+		refresh_batches(f, index, heap, tail, key_fp, arg);
+	s->blk = tail;
+	s->stamp = stamp;
+	s->stamped = true;
+}
+
 static void
 filter_refresh(SlabFilter *f, Relation index, Relation heap, BlockNumber tail, SiftUniqSlabKeyFn key_fp, void *arg)
 {
 	bool		href;
-	SiftChainStamp st = chain_stamp(index, f->part_id, tail, &href);
+	SiftL0ShardDirData dir = {0};
 
-	if (f->stamped && f->tail == tail && st.lsn == f->stamp.lsn && st.count == f->stamp.count && st.pages == f->stamp.pages)
-		return;
-	if (href)
-		refresh_refs(f, index, heap, tail, key_fp, arg);
+	(void) chain_stamp(index, f->part_id, tail, &href, &dir);
+	if (!f->stamped || f->tail != tail)
+	{
+		filter_reset(f);
+		f->tail = tail;
+		f->stamped = true;
+	}
+	if (dir.nshards == 0)
+		refresh_shard(f, &f->shard[0], index, heap, tail, key_fp, arg);
+	else if (dir.draining_slab_blk == InvalidBlockNumber)
+	{
+		for (int i = 0; i < dir.nshards && !f->full; i++)
+			refresh_shard(f, &f->shard[i], index, heap, dir.slab_tail[i], key_fp, arg);
+	}
 	else
-		refresh_batches(f, index, heap, tail, key_fp, arg);
-	f->stamp = st;
-	f->tail = tail;
-	f->stamped = true;
+	{
+		/* Both directories are visible until the sealed one is published as a part. */
+		f->full = true;
+	}
 }
 
 void

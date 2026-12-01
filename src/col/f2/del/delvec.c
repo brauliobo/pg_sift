@@ -373,7 +373,8 @@ sift_dv_write(Relation rel, const SiftDv *dv, uint32 part_id, SiftPartDesc *desc
 	desc->dv_gen = dv->dv_gen;
 	desc->dv_max_xid = h->xid_max;
 	desc->ndead = h->ndead_total;
-	desc->flags = (desc->flags & ~SIFT_PART_FLAG_DV_SETTLED) | ((h->flags & SIFT_DV_FLAG_ALL_SETTLED) ? SIFT_PART_FLAG_DV_SETTLED : 0);
+	desc->flags = (desc->flags & ~(SIFT_PART_FLAG_DV_SETTLED | SIFT_PART_FLAG_HAS_DELTA_TAIL)) |
+		SIFT_PART_FLAG_DV_TAIL_KNOWN | ((h->flags & SIFT_DV_FLAG_ALL_SETTLED) ? SIFT_PART_FLAG_DV_SETTLED : 0);
 	return ext;
 }
 

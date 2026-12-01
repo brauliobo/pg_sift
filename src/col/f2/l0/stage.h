@@ -26,6 +26,7 @@ typedef struct SiftStagePart
 	uint64		tid_max;
 	Bitmapset  *dropped;		/* the rows that went from a buffer that keeps its order (elements), still in rb until the next read of the buffer as a whole */
 	uint32		ndropped;
+	bool		sub_disordered;
 } SiftStagePart;
 
 /* The address of a staged row to the buffer and the place of the row in it (open addressing; part_idx tells an empty slot and a gone one) */

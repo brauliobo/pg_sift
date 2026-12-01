@@ -564,7 +564,7 @@ static int
 hashed_granules(VisitPart *vp, SiftF2PartPin *pin, const SiftPartitionEntry *entry, uint32 **gids)
 {
 	SiftTidHashHit *hits;
-	int			nhits = sift_tid_hash_find(vp->rel, pin->part, pin->desc.nrows, vp->lo, &hits),
+	int			nhits = sift_tid_hash_find(vp->rel, pin->part, pin->desc.nrows, vp->lo, &pin->tid_hash, &hits),
 				n = 0;
 
 	for (int i = 0; i < nhits; i++)

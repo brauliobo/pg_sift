@@ -12,6 +12,7 @@
 #include "access/transam.h"
 #include "access/visibilitymap.h"
 #include "access/xlog.h"
+#include "access/xact.h"
 #include "miscadmin.h"
 #include "port/pg_bitutils.h"
 #include "storage/bufmgr.h"
@@ -29,6 +30,7 @@
 #include "core/compat.h"
 #include "core/f2/vm_xlog.h"
 #include "core/memtrack.h"
+#include "core/part_lock.h"
 #include "core/shm/manifest.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/tbl.h"
@@ -59,18 +61,58 @@ vm_can_clear(Relation rel)
 	return false;
 }
 
+static uint32
+vm_stripe(BlockNumber vblock)
+{
+	return (vblock / SIFT_VM_BLOCKS_PER_WORD) % SIFT_VM_LOCK_SLOTS;
+}
+
+/* A writer holds the range until its staged changes have been published or aborted. */
+typedef struct VmClearBatch
+{
+	RelFileLocator locator;
+	FullTransactionId xid;
+	BlockNumber	base;
+	uint32		cleared;
+} VmClearBatch;
+
+static VmClearBatch clear_batch;
+
+static void
+vm_lock_writer(Relation rel, uint32 stripe)
+{
+	LOCKTAG		tag;
+
+	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_VM_LOCK_BASE + stripe);
+	if (!LockHeldByMe(&tag, ShareLock, false))
+	{
+		LockPage(rel, SIFT_VM_LOCK_BASE + stripe, ShareLock);
+		(void) sift_shm_tid_vm_changes(&rel->rd_locator, stripe, true);
+		clear_batch.cleared = 0;
+	}
+}
+
 void
 sift_tbl_vm_clear(Relation rel, BlockNumber vblock)
 {
 	Buffer		vmbuf = InvalidBuffer;
+	FullTransactionId xid;
+	const BlockNumber base = vblock - vblock % SIFT_VM_BLOCKS_PER_WORD;
+	const uint32 bit = UINT32_C(1) << (vblock - base);
 
 	if (!vm_can_clear(rel))
 		return;
-	(void) sift_shm_tid_vm_changes(&rel->rd_locator, true);
+	xid = GetTopFullTransactionId();
+	vm_lock_writer(rel, vm_stripe(vblock));
+	if (!FullTransactionIdEquals(clear_batch.xid, xid) || !RelFileLocatorEquals(clear_batch.locator, rel->rd_locator) || clear_batch.base != base)
+		clear_batch = (VmClearBatch) {.locator = rel->rd_locator,.xid = xid,.base = base};
+	if (clear_batch.cleared & bit)
+		return;
 	if (visibilitymap_get_status(rel, vblock, &vmbuf) != 0)
 		(void) sift_vm_apply_clear(rel, vmbuf, vblock);
 	if (BufferIsValid(vmbuf))
 		ReleaseBuffer(vmbuf);
+	clear_batch.cleared |= bit;
 }
 
 /* ---- the spans ---- */
@@ -102,38 +144,29 @@ typedef struct VmPlan
 	Size		bytes;			/* what the spans and the descriptors they point to take */
 	Size		budget;			/* what they may take: past it the plan is not whole, and no bit is set on it */
 	bool		incomplete;
-	bool		invalidated;
-	uint64		changes;
+	uint64		changes[SIFT_VM_LOCK_SLOTS];
 } VmPlan;
 
 static bool
 vm_plan_start(Relation rel, VmPlan *plan, SiftColMetaPageData *meta)
 {
-	bool		ready;
-
-	if (!sift_tbl_vm_active(rel) || !ConditionalLockRelation(rel, ShareLock))
-		return false;
 	*meta = sift_col_meta_read(rel);
 	plan->limit = Min(meta->next_vblock, InvalidBlockNumber);
 	plan->next = ReadNextFullTransactionId();
-	plan->changes = sift_shm_tid_vm_changes(&rel->rd_locator, false);
-	ready = (meta->common.ro_compat_flags & SIFT_ROCOMPAT_TTL) == 0 &&
+	for (uint32 i = 0; i < SIFT_VM_LOCK_SLOTS; i++)
+		plan->changes[i] = sift_shm_tid_vm_changes(&rel->rd_locator, i, false);
+	return (meta->common.ro_compat_flags & SIFT_ROCOMPAT_TTL) == 0 &&
 		sift_shm_tid_lease_floor(&rel->rd_locator, plan->limit, &plan->floor) && plan->floor > 0;
-	UnlockRelation(rel, ShareLock);
-	return ready;
 }
 
-/* The lease floor forbids new inserts below it. Check for deletes and in-place updates under the same lock that excludes their writers. */
 static bool
-vm_plan_lock(Relation rel, VmPlan *plan)
+vm_lock_range(Relation rel, const VmPlan *plan, uint32 stripe)
 {
-	if (ConditionalLockRelation(rel, ShareLock))
-	{
-		if (sift_shm_tid_vm_changes(&rel->rd_locator, false) == plan->changes)
-			return true;
-		UnlockRelation(rel, ShareLock);
-	}
-	plan->invalidated = true;
+	if (!ConditionalLockPage(rel, SIFT_VM_LOCK_BASE + stripe, ExclusiveLock))
+		return false;
+	if (sift_shm_tid_vm_changes(&rel->rd_locator, stripe, false) == plan->changes[stripe])
+		return true;
+	UnlockPage(rel, SIFT_VM_LOCK_BASE + stripe, ExclusiveLock);
 	return false;
 }
 
@@ -335,7 +368,6 @@ sift_tbl_vm_clear_ranges(Relation rel, SiftVmClearRange *ranges, int n)
 
 	if (n == 0 || !vm_can_clear(rel))
 		return;
-	(void) sift_shm_tid_vm_changes(&rel->rd_locator, true);
 	qsort(ranges, n, sizeof(*ranges), vm_range_cmp);
 	for (int i = 1; i < n; i++)
 		if (ranges[i].lo <= (uint64) ranges[merged - 1].hi + 1)
@@ -343,6 +375,14 @@ sift_tbl_vm_clear_ranges(Relation rel, SiftVmClearRange *ranges, int n)
 		else
 			ranges[merged++] = ranges[i];
 	n = merged;
+	for (int i = 0; i < n; i++)
+	{
+		uint64		from = ranges[i].lo / SIFT_VM_BLOCKS_PER_WORD;
+		uint32		count = Min(ranges[i].hi / SIFT_VM_BLOCKS_PER_WORD - from + 1, SIFT_VM_LOCK_SLOTS);
+
+		for (uint32 w = 0; w < count; w++)
+			vm_lock_writer(rel, (from + w) % SIFT_VM_LOCK_SLOTS);
+	}
 	while (first < n)
 	{
 		uint64		words[SIFT_VM_WORDS_PER_PAGE] = {0};
@@ -448,14 +488,36 @@ count_window(Relation rel, SiftF2Store *store, const VmPlan *plan, CountWindow *
 	win->counted = true;
 }
 
-struct SiftTblVmSwept
+typedef struct VmPartial
 {
-	BlockNumber *vblocks;		/* sorted ascending */
+	BlockNumber vblock;
+	TransactionId horizon;
+	bool		frozen;
+} VmPartial;
+
+typedef struct VmPartials
+{
+	VmPartial  *entries;
 	uint32		n;
-};
+	uint32		cap;
+	uint32		max;
+} VmPartials;
+
+static void
+partial_add(VmPartials *p, BlockNumber vblock, TransactionId horizon, bool frozen)
+{
+	if (p->n == p->max)
+		return;
+	if (p->n == p->cap)
+	{
+		p->cap = Min(Max(2 * p->cap, 64), p->max);
+		p->entries = p->entries != NULL ? repalloc(p->entries, p->cap * sizeof(VmPartial)) : palloc(p->cap * sizeof(VmPartial));
+	}
+	p->entries[p->n++] = (VmPartial) {.vblock = vblock,.horizon = horizon,.frozen = frozen};
+}
 
 static int32
-swept_find(const BlockNumber *vblocks, uint32 n, BlockNumber blk)
+swept_find(const VmPartial *entries, uint32 n, BlockNumber blk)
 {
 	uint32		lo = 0,
 				hi = n;
@@ -464,9 +526,9 @@ swept_find(const BlockNumber *vblocks, uint32 n, BlockNumber blk)
 	{
 		uint32		mid = lo + (hi - lo) / 2;
 
-		if (vblocks[mid] < blk)
+		if (entries[mid].vblock < blk)
 			lo = mid + 1;
-		else if (vblocks[mid] > blk)
+		else if (entries[mid].vblock > blk)
 			hi = mid;
 		else
 			return (int32) mid;
@@ -474,25 +536,9 @@ swept_find(const BlockNumber *vblocks, uint32 n, BlockNumber blk)
 	return -1;
 }
 
-static bool
-swept_has(const SiftTblVmSwept *swept, BlockNumber blk)
-{
-	return swept != NULL && swept_find(swept->vblocks, swept->n, blk) >= 0;
-}
-
-void
-sift_tbl_vm_swept_free(SiftTblVmSwept *swept)
-{
-	if (swept == NULL)
-		return;
-	if (swept->vblocks != NULL)
-		pfree(swept->vblocks);
-	pfree(swept);
-}
-
 typedef struct VmOrphanSweep
 {
-	const BlockNumber *vblocks;
+	const VmPartial *entries;
 	uint32		n;
 	const uint64 *live;			/* n * SIFT_TBL_OFFMASK_WORDS */
 } VmOrphanSweep;
@@ -503,7 +549,7 @@ vm_orphan_reaped(ItemPointer itemptr, void *state)
 	const VmOrphanSweep *sw = state;
 	BlockNumber blk = ItemPointerGetBlockNumber(itemptr);
 	OffsetNumber off = ItemPointerGetOffsetNumber(itemptr);
-	int32		idx = swept_find(sw->vblocks, sw->n, blk);
+	int32		idx = swept_find(sw->entries, sw->n, blk);
 
 	if (idx < 0)
 		return false;
@@ -513,12 +559,12 @@ vm_orphan_reaped(ItemPointer itemptr, void *state)
 }
 
 static void
-mark_live_part(Relation rel, SiftF2Store *store, const Span *s, const BlockNumber *vblocks, uint32 n, uint64 *live, uint64 *tids)
+mark_live_part(Relation rel, SiftF2Store *store, const Span *s, const VmPartial *entries, uint32 n, uint64 *live, uint64 *tids)
 {
 	SiftF2PartPin *pin = sift_f2_pin_open(rel, store, s->part, s->part_id);
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vm live");
-	uint64		lo = vblocks[0],
-				hi = vblocks[n - 1];
+	uint64		lo = entries[0].vblock,
+				hi = entries[n - 1].vblock;
 
 	PG_TRY();
 	{
@@ -542,7 +588,7 @@ mark_live_part(Relation rel, SiftF2Store *store, const Span *s, const BlockNumbe
 
 				if (blk < lo || blk > hi || off < 1 || off > SIFT_TBL_ROWS_PER_VBLOCK)
 					continue;
-				idx = swept_find(vblocks, n, blk);
+				idx = swept_find(entries, n, blk);
 				if (idx >= 0)
 					live[(uint64) idx * SIFT_TBL_OFFMASK_WORDS + off / 64] |= UINT64CONST(1) << (off % 64);
 			}
@@ -556,41 +602,59 @@ mark_live_part(Relation rel, SiftF2Store *store, const Span *s, const BlockNumbe
 	MemoryContextDelete(cx);
 }
 
-/* The vblocks the plan lets be all visible but are not yet and are not full are taken out of visible unless VACUUM just swept any orphan index entries of theirs */
 static void
-drop_partial(Relation rel, SiftF2Store *store, const VmPlan *plan, uint64 base, uint64 *visible, const uint64 *set, CountWindow *win, const SiftTblVmSwept *swept)
+publish_page(Relation rel, const VmPlan *plan, uint64 base, const uint64 *visible, const uint64 *unfrozen, TransactionId horizon)
 {
+	uint64		bits[SIFT_VM_WORDS_PER_PAGE];
+	uint16		idx[SIFT_VM_WORDS_PER_PAGE];
+	uint64		checked = 0, locked = 0;
+	Buffer		vmbuf;
+	int			n = 0;
+	uint8		flags = VISIBILITYMAP_ALL_VISIBLE;
+
 	for (int w = 0; w < (int) SIFT_VM_WORDS_PER_PAGE; w++)
 	{
-		uint64		fresh = visible[w] & ~set[w];
+		uint64		frozen = visible[w] & ~unfrozen[w];
+		uint32		stripe = vm_stripe((BlockNumber) (base + w * SIFT_VM_BLOCKS_PER_WORD));
+		uint64		bit = UINT64CONST(1) << stripe;
 
-		for (; fresh != 0; fresh &= fresh - 1)
+		if (visible[w] == 0)
+			continue;
+		if (!(checked & bit))
 		{
-			int			v = w * SIFT_VM_BLOCKS_PER_WORD + pg_rightmost_one_pos64(fresh) / BITS_PER_HEAPBLOCK;
-
-			if (!win->counted)
-				count_window(rel, store, plan, win);
-			if (win->counts[base - win->base + v] != SIFT_TBL_ROWS_PER_VBLOCK && !swept_has(swept, (BlockNumber) (base + v)))
-				visible[w] &= ~(UINT64CONST(1) << (v % SIFT_VM_BLOCKS_PER_WORD * BITS_PER_HEAPBLOCK));
+			checked |= bit;
+			if (vm_lock_range(rel, plan, stripe))
+				locked |= bit;
 		}
+		if (!(locked & bit))
+			continue;
+		idx[n] = w;
+		bits[n++] = visible[w] | (frozen << 1);
+		flags |= frozen != 0 ? VISIBILITYMAP_ALL_FROZEN : 0;
 	}
+	if (n > 0)
+	{
+		vmbuf = InvalidBuffer;
+		visibilitymap_pin(rel, (BlockNumber) base, &vmbuf);
+		(void) sift_vm_apply_set(rel, vmbuf, flags, horizon, idx, bits, n);
+		ReleaseBuffer(vmbuf);
+	}
+	for (uint32 i = 0; i < SIFT_VM_LOCK_SLOTS; i++)
+		if (locked & (UINT64CONST(1) << i))
+			UnlockPage(rel, SIFT_VM_LOCK_BASE + i, ExclusiveLock);
 }
 
 /* The page of the map that covers base set to what the plan allows; the vblocks of the page that hold rows */
 static uint64
-set_page(Relation rel, SiftF2Store *store, VmPlan *plan, uint64 base, CountWindow *win, const SiftTblVmSwept *swept)
+set_page(Relation rel, SiftF2Store *store, VmPlan *plan, uint64 base, CountWindow *win, VmPartials *partial)
 {
 	uint64		clean[SIFT_VM_WORDS_PER_PAGE] = {0},
 				unfit[SIFT_VM_WORDS_PER_PAGE] = {0},
 				unfrozen[SIFT_VM_WORDS_PER_PAGE] = {0},
 				below[SIFT_VM_WORDS_PER_PAGE] = {0},
-				set[SIFT_VM_WORDS_PER_PAGE] = {0},
-				bits[SIFT_VM_WORDS_PER_PAGE];
-	uint16		idx[SIFT_VM_WORDS_PER_PAGE];
+				set[SIFT_VM_WORDS_PER_PAGE] = {0};
 	TransactionId horizon = InvalidTransactionId;
 	uint64		occupied = 0;
-	int			n = 0;
-	uint8		flags = VISIBILITYMAP_ALL_VISIBLE;
 	Buffer		vmbuf = InvalidBuffer;
 
 	spans_mark(&plan->clean, clean, base, &horizon);
@@ -612,27 +676,23 @@ set_page(Relation rel, SiftF2Store *store, VmPlan *plan, uint64 base, CountWindo
 		ReleaseBuffer(vmbuf);
 		vmbuf = InvalidBuffer;
 	}
-	drop_partial(rel, store, plan, base, clean, set, win, swept);
 	for (int w = 0; w < (int) SIFT_VM_WORDS_PER_PAGE; w++)
-	{
-		uint64		frozen = clean[w] & ~unfrozen[w];
-
-		if (clean[w] == 0)
-			continue;
-		idx[n] = w;
-		bits[n++] = clean[w] | (frozen << 1);
-		flags |= frozen != 0 ? VISIBILITYMAP_ALL_FROZEN : 0;
-	}
-	if (n > 0)
-	{
-		visibilitymap_pin(rel, (BlockNumber) base, &vmbuf);
-		if (vm_plan_lock(rel, plan))
+		for (uint64 fresh = clean[w] & ~set[w]; fresh != 0; fresh &= fresh - 1)
 		{
-			(void) sift_vm_apply_set(rel, vmbuf, flags, horizon, idx, bits, n);
-			UnlockRelation(rel, ShareLock);
+			const uint64	bit = fresh & -fresh;
+			const uint32	v = w * SIFT_VM_BLOCKS_PER_WORD + pg_rightmost_one_pos64(bit) / BITS_PER_HEAPBLOCK;
+
+			if (!win->counted)
+				count_window(rel, store, plan, win);
+			const uint16	rows = win->counts[base - win->base + v];
+
+			if (rows == SIFT_TBL_ROWS_PER_VBLOCK)
+				continue;
+			clean[w] &= ~bit;
+			if (rows > 0)
+				partial_add(partial, (BlockNumber) (base + v), horizon, (unfrozen[w] & bit) == 0);
 		}
-		ReleaseBuffer(vmbuf);
-	}
+	publish_page(rel, plan, base, clean, unfrozen, horizon);
 	return occupied;
 }
 
@@ -679,159 +739,103 @@ store_counts(Relation rel, bool counts, BlockNumber all_visible, BlockNumber all
 	}
 }
 
-SiftTblVmSwept *
-sift_tbl_vm_sweep_orphans(Relation rel, FullTransactionId oldest, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy)
+static void
+sweep_orphans(Relation rel, SiftF2Store *store, const VmPlan *plan, const VmPartials *partial, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy)
 {
-	SiftColMetaPageData meta;
-	SiftF2Store *store;
-	VmPlan		plan = {0};
-	MemoryContext outer = CurrentMemoryContext,
-				cx;
-	const Size	budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
-	CountWindow win;
-	uint32		max_partial = (uint32) Min(Max(budget / 4 / (sizeof(BlockNumber) + SIFT_TBL_OFFMASK_WORDS * sizeof(uint64)), 1), MaxAllocSize / (SIFT_TBL_OFFMASK_WORDS * sizeof(uint64))),
-				npartial = 0,
-				cap = 0;
-	BlockNumber *vblocks = NULL;
-	SiftTblVmSwept *res = NULL;
-	VmOrphanSweep sw = {0};
+	uint64	   *tids;
+	uint64	   *live;
+	VmOrphanSweep sw;
 
-	if (!vm_plan_start(rel, &plan, &meta))
-		return NULL;
-	store = sift_f2_store_open(rel);
-	cx = sift_mem_allocset_create(outer, "sift vm orphan sweep");
-	MemoryContextSwitchTo(cx);
-	plan.budget = budget - budget / 4;
-	win = window_make(budget, plan.limit);
-	plan_relation(rel, store, oldest, oldest, &plan);
-	for (uint64 base = 0; !plan.incomplete && base < plan.limit && npartial < max_partial; base += SIFT_VM_BLOCKS_PER_PAGE)
-	{
-		uint64		clean[SIFT_VM_WORDS_PER_PAGE] = {0},
-					unfit[SIFT_VM_WORDS_PER_PAGE] = {0},
-					below[SIFT_VM_WORDS_PER_PAGE] = {0},
-					set[SIFT_VM_WORDS_PER_PAGE] = {0};
-		Buffer		vmbuf = InvalidBuffer;
-		bool		any = false;
-
-		sift_vacuum_delay_point();
-		if (base % win.nvblocks == 0)
-			window_open(&win, base);
-		spans_mark(&plan.clean, clean, base, NULL);
-		spans_mark(&plan.unfit, unfit, base, NULL);
-		words_mark(below, base, 0, Min(plan.floor, plan.limit) - 1);
-		for (int w = 0; w < (int) SIFT_VM_WORDS_PER_PAGE; w++)
-		{
-			clean[w] = clean[w] & below[w] & ~unfit[w];
-			any |= clean[w] != 0;
-		}
-		if (!any)
-			continue;
-		(void) visibilitymap_get_status(rel, (BlockNumber) base, &vmbuf);
-		if (BufferIsValid(vmbuf))
-		{
-			for (int w = 0; w < (int) SIFT_VM_WORDS_PER_PAGE; w++)
-				set[w] = sift_vm_page_word(BufferGetPage(vmbuf), w) & EVEN_BITS;
-			ReleaseBuffer(vmbuf);
-		}
-		for (int w = 0; w < (int) SIFT_VM_WORDS_PER_PAGE && npartial < max_partial; w++)
-			for (uint64 fresh = clean[w] & ~set[w]; fresh != 0 && npartial < max_partial; fresh &= fresh - 1)
-			{
-				int			v = w * SIFT_VM_BLOCKS_PER_WORD + pg_rightmost_one_pos64(fresh) / BITS_PER_HEAPBLOCK;
-
-				if (!win.counted)
-					count_window(rel, store, &plan, &win);
-				if (win.counts[base - win.base + v] > 0 && win.counts[base - win.base + v] < SIFT_TBL_ROWS_PER_VBLOCK)
-				{
-					if (npartial == cap)
-					{
-						cap = Min(Max(cap * 2, 64), max_partial);
-						vblocks = vblocks ? repalloc(vblocks, sizeof(BlockNumber) * cap) : palloc(sizeof(BlockNumber) * cap);
-					}
-					vblocks[npartial++] = (BlockNumber) (base + v);
-				}
-			}
-	}
-	if (!plan.incomplete && npartial > 0)
-	{
-		if (nindexes > 0)
-		{
-			uint64	   *live = palloc0((Size) npartial * SIFT_TBL_OFFMASK_WORDS * sizeof(uint64));
-			uint64	   *tids = palloc(sizeof(uint64) * SIFT_GRANULE_ROWS);
-
-			for (int i = 0; i < plan.clean.n; i++)
-				if (plan.clean.v[i].hi >= vblocks[0] && plan.clean.v[i].lo <= vblocks[npartial - 1])
-					mark_live_part(rel, store, &plan.clean.v[i], vblocks, npartial, live, tids);
-			sw = (VmOrphanSweep) {.vblocks = vblocks,.n = npartial,.live = live};
-		}
-		if (vm_plan_lock(rel, &plan))
-		{
-			UnlockRelation(rel, ShareLock);
-			res = MemoryContextAlloc(outer, sizeof(SiftTblVmSwept));
-			res->n = npartial;
-			res->vblocks = MemoryContextAlloc(outer, sizeof(BlockNumber) * npartial);
-			memcpy(res->vblocks, vblocks, sizeof(BlockNumber) * npartial);
-		}
-	}
-	/* the result an index makes on its first bulk delete outlives the sweep: the cleanup of the index reads it */
-	MemoryContextSwitchTo(outer);
-	for (int i = 0; res != NULL && i < nindexes; i++)
+	if (partial->n == 0 || nindexes == 0)
+		return;
+	tids = palloc(sizeof(uint64) * SIFT_GRANULE_ROWS);
+	live = palloc0((Size) partial->n * SIFT_TBL_OFFMASK_WORDS * sizeof(uint64));
+	for (int i = 0; i < plan->clean.n; i++)
+		if (plan->clean.v[i].hi >= partial->entries[0].vblock && plan->clean.v[i].lo <= partial->entries[partial->n - 1].vblock)
+			mark_live_part(rel, store, &plan->clean.v[i], partial->entries, partial->n, live, tids);
+	sw = (VmOrphanSweep) {.entries = partial->entries,.n = partial->n,.live = live};
+	for (int i = 0; i < nindexes; i++)
 	{
 		IndexVacuumInfo ivinfo = {.index = indexes[i],.heaprel = rel,.estimated_count = true,.message_level = DEBUG2,.strategy = bstrategy};
 
 		stats[i] = index_bulk_delete(&ivinfo, stats[i], vm_orphan_reaped, &sw);
 	}
-	MemoryContextDelete(cx);
-	return res;
+	pfree(tids);
+	pfree(live);
+}
+
+static void
+publish_partial(Relation rel, const VmPlan *plan, const VmPartials *partial)
+{
+	for (uint32 i = 0; i < partial->n;)
+	{
+		uint64		visible[SIFT_VM_WORDS_PER_PAGE] = {0},
+					unfrozen[SIFT_VM_WORDS_PER_PAGE] = {0};
+		const uint64 base = (uint64) SIFT_VM_PAGE_OF(partial->entries[i].vblock) * SIFT_VM_BLOCKS_PER_PAGE;
+		TransactionId horizon = InvalidTransactionId;
+
+		for (; i < partial->n && partial->entries[i].vblock < base + SIFT_VM_BLOCKS_PER_PAGE; i++)
+		{
+			const VmPartial *p = &partial->entries[i];
+
+			words_mark(visible, base, p->vblock, p->vblock);
+			if (!p->frozen)
+				words_mark(unfrozen, base, p->vblock, p->vblock);
+			horizon = newest_xid(horizon, p->horizon);
+		}
+		publish_page(rel, plan, base, visible, unfrozen, horizon);
+	}
 }
 
 void
-sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId freeze, const SiftTblVmSwept *swept)
+sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy)
 {
 	SiftColMetaPageData meta;
-	SiftF2Store *store = sift_f2_store_open(rel);
-	MemoryContext cx,
-				old;
+	SiftF2Store *store;
+	MemoryContext cx, old;
 	VmPlan		plan = {0};
-	BlockNumber all_visible,
-				all_frozen;
+	CountWindow win;
+	BlockNumber all_visible, all_frozen;
 	uint64		total = 0;
+	const Size	budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
 
 	if (!sift_tbl_vm_active(rel))
 		return;
 	(void) sift_ttl_rearm_rocompat(rel);
-	if (vm_plan_start(rel, &plan, &meta))
+	if (!vm_plan_start(rel, &plan, &meta))
+		return;
+	store = sift_f2_store_open(rel);
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vm plan");
+	old = MemoryContextSwitchTo(cx);
+	plan.budget = budget - budget / 4;
+	win = window_make(budget, plan.limit);
+	plan_relation(rel, store, oldest, freeze, &plan);
+	MemoryContextSwitchTo(old);
+	if (plan.incomplete)
+		ereport(WARNING, (errmsg("the visibility map of \"%s\" is left as it was: the parts take more memory than this VACUUM has", RelationGetRelationName(rel)),
+						  errhint("Raise maintenance_work_mem.")));
+	else
 	{
-		const Size	budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
-		CountWindow win;
+		const Size	row_bytes = sizeof(VmPartial) + SIFT_TBL_OFFMASK_WORDS * sizeof(uint64);
+		VmPartials	partial = {.max = Min(Max(budget / 4 / row_bytes, 1), MaxAllocSize / row_bytes)};
 
-		cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vm plan");
-		old = MemoryContextSwitchTo(cx);
-		plan.budget = budget - budget / 4;
-		win = window_make(budget, plan.limit);
-		plan_relation(rel, store, oldest, freeze, &plan);
-		if (plan.incomplete)
-			ereport(WARNING, (errmsg("the visibility map of \"%s\" is left as it was: the parts take more memory than this VACUUM has", RelationGetRelationName(rel)),
-							  errhint("Raise maintenance_work_mem.")));
-		else
+		MemoryContextSwitchTo(cx);
+		if (!(meta.common.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM))
+			store_counts(rel, false, 0, 0, 0);
+		for (uint64 base = 0; base < plan.limit; base += SIFT_VM_BLOCKS_PER_PAGE)
 		{
-			if ((meta.common.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM) == 0)
-				store_counts(rel, false, 0, 0, 0);
-			for (uint64 base = 0; !plan.invalidated && base < plan.limit; base += SIFT_VM_BLOCKS_PER_PAGE)
-			{
-				sift_vacuum_delay_point();
-				if (base % win.nvblocks == 0)
-					window_open(&win, base);
-				total += set_page(rel, store, &plan, base, &win, swept);
-			}
+			sift_vacuum_delay_point();
+			if (base != win.base && base % win.nvblocks == 0)
+				window_open(&win, base);
+			total += set_page(rel, store, &plan, base, &win, &partial);
 		}
 		MemoryContextSwitchTo(old);
-		MemoryContextDelete(cx);
-		if (!plan.incomplete && !plan.invalidated)
-		{
-			visibilitymap_count(rel, &all_visible, &all_frozen);
-			store_counts(rel, true, all_visible, all_frozen, total);
-		}
+		sweep_orphans(rel, store, &plan, &partial, indexes, nindexes, stats, bstrategy);
+		publish_partial(rel, &plan, &partial);
+		visibilitymap_count(rel, &all_visible, &all_frozen);
+		store_counts(rel, true, all_visible, all_frozen, total);
 	}
+	MemoryContextDelete(cx);
 }
 
 /* ---- the planner ---- */

@@ -433,6 +433,7 @@ narrowed(const Filter *f, uint32 tag, MemoryContext cx)
 	SiftPlanSnapshot *plan;
 	int		   *pick = palloc(Max(f->ncovered, 1) * sizeof(int));
 	int			npick = 0;
+	int		   *counts;
 
 	for (int i = 0; i < f->ncovered; i++)
 		if (bloom_has(&f->covered[i], tag))
@@ -446,17 +447,27 @@ narrowed(const Filter *f, uint32 tag, MemoryContext cx)
 	*plan = *rest;
 	plan->partlists = MemoryContextAlloc(cx, Max(rest->npartitions, 1) * sizeof(SiftPlanPartList));
 	memcpy(plan->partlists, rest->partlists, rest->npartitions * sizeof(SiftPlanPartList));
+	counts = palloc0(Max(rest->npartitions, 1) * sizeof(int));
+	for (int i = 0; i < npick; i++)
+		counts[f->covered[pick[i]].partition]++;
 	for (int i = 0; i < rest->npartitions; i++)
 	{
 		SiftPlanPartList *list = &plan->partlists[i];
-		SiftPartDesc *parts = MemoryContextAlloc(cx, (list->nparts + npick) * sizeof(SiftPartDesc));
 
-		memcpy(parts, list->parts, list->nparts * sizeof(SiftPartDesc));
-		for (int k = 0; k < npick; k++)
-			if (f->covered[pick[k]].partition == i)
-				parts[list->nparts++] = f->covered[pick[k]].desc;
-		list->parts = parts;
+		if (counts[i] > 0)
+		{
+			list->parts = MemoryContextAlloc(cx, (list->nparts + counts[i]) * sizeof(SiftPartDesc));
+			memcpy(list->parts, rest->partlists[i].parts, list->nparts * sizeof(SiftPartDesc));
+		}
 	}
+	for (int i = 0; i < npick; i++)
+	{
+		const Covered *c = &f->covered[pick[i]];
+		SiftPlanPartList *list = &plan->partlists[c->partition];
+
+		list->parts[list->nparts++] = c->desc;
+	}
+	pfree(counts);
 	pfree(pick);
 	return plan;
 }

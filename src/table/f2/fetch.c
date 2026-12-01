@@ -417,7 +417,6 @@ sift_tbl_f2_tuple_fetch_row_version(Relation rel, ItemPointer tid, Snapshot snap
 	SiftTblF2Fetch *f = tx_fetch_for(rel);
 	bool		found;
 
-	sift_col_delta_scan_reset(f->delta);
 	found = fetch_one(f, sift_tbl_tid_pack(tid), snapshot, slot);
 	if (found)
 		ExecMaterializeSlot(slot);
@@ -435,7 +434,6 @@ sift_tbl_f2_store_locked_row(Relation rel, SiftF2Store *store, const SiftF2Loc *
 		SiftTblF2Fetch *f = tx_fetch_for(rel);
 
 		fetch_snapshot(f, SnapshotAny);
-		sift_col_delta_scan_reset(f->delta);
 		gm = sift_col_delta_scan_map(f->delta, &loc->entry, loc->gb);
 		map = sift_col_delta_scan_part_map(f->delta);
 	}

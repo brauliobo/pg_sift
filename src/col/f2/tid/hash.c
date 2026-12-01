@@ -155,10 +155,10 @@ sift_tid_hash_check(Relation rel, const SiftPart *part, uint64 nrows)
 }
 
 int
-sift_tid_hash_find(Relation rel, const SiftPart *part, uint64 nrows, uint64 tid, SiftTidHashHit **hits)
+sift_tid_hash_find(Relation rel, const SiftPart *part, uint64 nrows, uint64 tid, SiftTidHashHdr *cached, SiftTidHashHit **hits)
 {
 	const SiftSecDirEntry *se = sift_part_section(part, SEC_TID_HASH);
-	const SiftTidHashHdr hdr = read_header(rel, part, se, nrows);
+	const SiftTidHashHdr hdr = cached != NULL && cached->magic == SIFT_TID_HASH_MAGIC ? *cached : read_header(rel, part, se, nrows);
 	const bool	v2 = hdr.version == SIFT_TID_HASH_VER_V2;
 	const uint64 slot_bytes = v2 ? sizeof(SiftTidHashSlotV2) : sizeof(uint32),
 				entries_at = sizeof(hdr) + ((UINT64_C(1) << hdr.log2_buckets) + 1) * sizeof(uint32);
@@ -166,6 +166,8 @@ sift_tid_hash_find(Relation rel, const SiftPart *part, uint64 nrows, uint64 tid,
 	void	   *raw;
 	int			n;
 
+	if (cached != NULL)
+		*cached = hdr;
 	sift_part_read_section_bytes(rel, part, se, sizeof(hdr) + (uint64) sift_tid_hash_bucket(tid, hdr.log2_buckets) * sizeof(uint32), sizeof(span), span);
 	if (span[0] > span[1] || span[1] > nrows || span[1] - span[0] > MaxAllocSize / sizeof(SiftTidHashHit))
 		SIFT_DAMAGE_DATA(rel, errmsg("sift: an address hash directory has a bucket past its entries"));
@@ -182,4 +184,42 @@ sift_tid_hash_find(Relation rel, const SiftPart *part, uint64 nrows, uint64 tid,
 	granules += n;
 #endif
 	return n;
+}
+
+void
+sift_tid_hash_probe(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint64 nrows, uint64 tid,
+					SiftTidHashProbe *probe, SiftTidHashMatch match, void *arg)
+{
+	SiftTidHashHit *hits;
+	int			n = sift_tid_hash_find(rel, part, nrows, tid, &probe->hdr, &hits);
+
+	for (int i = 0; i < n; i++)
+	{
+		uint32		g = hits[i].granule_id;
+		uint32		row = hits[i].row_idx - dir[g].row_base;
+
+		if (i > 0 && hits[i].row_idx == SIFT_TID_HASH_NO_ROW && hits[i - 1].granule_id == g)
+			continue;
+		if (probe->tids == NULL || probe->granule != g)
+		{
+			if (probe->tids != NULL)
+				pfree(probe->tids);
+			probe->tids = sift_part_read_tids(rel, part, dir, g);
+			probe->granule = g;
+		}
+		if (hits[i].row_idx == SIFT_TID_HASH_NO_ROW)
+		{
+			for (uint16 r = 0; r < dir[g].nrows; r++)
+				if (probe->tids[r] == tid)
+					match(arg, g, r);
+		}
+		else
+		{
+			if (row >= dir[g].nrows)
+				SIFT_DAMAGE_DATA(rel, errmsg("sift: an address hash entry names a row outside its granule"));
+			if (probe->tids[row] == tid)
+				match(arg, g, (uint16) row);
+		}
+	}
+	pfree(hits);
 }

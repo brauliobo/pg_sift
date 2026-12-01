@@ -10,6 +10,7 @@
 extern int	sift_stage_route(const SiftManifestRead *m, const uint8 *key);
 
 /* The buffer of the partition (made when there is none) */
+extern SiftStagePart *sift_stage_part_find(const SiftTxnStage *st, uint64 part_id);
 extern SiftStagePart *sift_stage_part_get(SiftTxnStage *st, const SiftPartitionEntry *e);
 
 /* The memory and the rows of the buffer of a part are counted again after anything changed them, and the address of a row that was added is noted (the first row of an address is the first to be found) */
@@ -45,5 +46,9 @@ extern void sift_stage_flush_deletes(Relation rel, SiftTxnStage *st, bool at_end
 extern BlockNumber *sift_stage_del_pages(const SiftTxnStage *st, int *n);
 extern void sift_stage_conflict_in(Relation rel, BlockNumber *pages, int n);
 extern void sift_stage_bulk_check(Relation rel, SiftTxnStage *st, SiftStagePart *p);
+
+extern void sift_stage_del_index_add(SiftTxnStage *st, int i);
+extern void sift_stage_del_index_reset(SiftTxnStage *st);
+extern void sift_stage_del_end_sub(SiftTxnStage *st, SubTransactionId sub, SubTransactionId parent);
 
 #endif							/* SIFT_L0_STAGE_INT_H */

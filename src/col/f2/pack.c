@@ -13,6 +13,7 @@
 #include "col/f2/part/format.h"
 #include "core/cmp.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/horizon.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "utils/memutils.h"
@@ -303,21 +304,34 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLiveP
 }
 
 static int
-pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live)
+pack_bin(Relation rel, const PackCand *c, int n)
 {
 	SiftPackItem items[SIFT_PACKED_MAX_SLOTS] = {0};
 	BlockNumber blk;
 	int			swapped;
+	bool		from_packed = false;
+	SiftLivePackedSet live = {0};
 
 	for (int i = 0; i < n; i++)
 	{
 		uint32		len;
 		char	   *image = sift_part_inline_image(rel, &c[i].d, (uint32) c[i].part_id, &len);
 
+		from_packed |= c[i].from != InvalidBlockNumber;
 		items[i] = (SiftPackItem) {.part_gen = c[i].d.part_gen,.part_id = (uint32) c[i].part_id,.image = image,.len = (uint16) len};
 	}
 	blk = sift_pack_write(rel, items, n);
-	swapped = swap_to_slots(rel, c, n, blk, live);
+	if (from_packed)
+	{
+		LockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
+		sift_live_packed_set_build(rel, &live);
+	}
+	swapped = swap_to_slots(rel, c, n, blk, &live);
+	if (from_packed)
+	{
+		sift_live_packed_set_free(&live);
+		UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
+	}
 	if (swapped == 0)
 		sift_fsm_release(rel, &(SiftExtent) {blk, 1}, 1, InvalidFullTransactionId);
 	return swapped;
@@ -327,7 +341,6 @@ static int
 pack_batch(Relation rel, PackCand *cands, const PackBin *bins, int nbins)
 {
 	int			packed = 0;
-	SiftLivePackedSet live = {0};
 	MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift pack batch");
 
 	for (int b = 0, at = 0; b < nbins; at += bins[b++].n)
@@ -335,22 +348,11 @@ pack_batch(Relation rel, PackCand *cands, const PackBin *bins, int nbins)
 		{
 			MemoryContext old;
 
-			for (int i = 0; live.slots == NULL && i < bins[b].n; i++)
-				if (cands[at + i].from != InvalidBlockNumber)
-				{
-					LockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
-					sift_live_packed_set_build(rel, &live);
-				}
 			old = MemoryContextSwitchTo(tmp);
-			packed += pack_bin(rel, cands + at, bins[b].n, &live);
+			packed += pack_bin(rel, cands + at, bins[b].n);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(tmp);
 		}
-	if (live.slots != NULL)
-	{
-		sift_live_packed_set_free(&live);
-		UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
-	}
 	MemoryContextDelete(tmp);
 	return packed;
 }
@@ -359,9 +361,16 @@ int
 sift_compact_pack_tails(Relation rel)
 {
 	int			n;
-	PackCand   *cands = survey(rel, &n);
-	PackBin    *bins = palloc(Max(n, 1) * sizeof(PackBin));
-	int			nbins = assign_bins(cands, n, bins);
+	PackCand   *cands;
+	PackBin    *bins;
+	int			nbins;
+	int			packed;
 
-	return pack_batch(rel, cands, bins, nbins);
+	sift_horizon_vacuum_read_begin(rel);
+	cands = survey(rel, &n);
+	bins = palloc(Max(n, 1) * sizeof(PackBin));
+	nbins = assign_bins(cands, n, bins);
+	packed = pack_batch(rel, cands, bins, nbins);
+	sift_horizon_vacuum_read_end(rel);
+	return packed;
 }
