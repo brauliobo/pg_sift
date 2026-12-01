@@ -2,7 +2,7 @@
 -- The same statement runs with the aggregate off (the heap decides) and on; the rows must be the same, row for row.
 \set ON_ERROR_STOP on
 CREATE EXTENSION pg_sift;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 CREATE TABLE ev_s11 (id bigint PRIMARY KEY, entity_id int NOT NULL, event_ts timestamp NOT NULL, amount numeric(12,2) NOT NULL, qty int NOT NULL);
 INSERT INTO ev_s11 SELECT g, 1 + (g % 60), TIMESTAMP '2025-01-01' + (g / 150) * interval '1 hour', (g % 977) / 10.0, g % 7 FROM generate_series(1, 20000) g;

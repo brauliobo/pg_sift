@@ -6,7 +6,7 @@ SET client_min_messages = error;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 -- a and w are distinct in every row (7919 and 31 are prime to 250007), so no row ties in the order of either
 CREATE TABLE gn (id int, g int, w int, a bigint, n int, d date, t timestamp, f float8) WITH (autovacuum_enabled = false);
 INSERT INTO gn

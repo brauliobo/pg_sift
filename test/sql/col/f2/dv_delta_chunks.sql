@@ -2,7 +2,7 @@
 -- work_mem allows) writes the vector, the rest of the statement is a delta of 2404 rows of one granule, which a page takes, and a later statement appends 3001 more. Every state is compared
 -- with a heap that gets the same statements.
 CREATE EXTENSION pg_sift;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE ch (id int, w int) WITH (autovacuum_enabled = false);

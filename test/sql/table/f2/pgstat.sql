@@ -1,7 +1,7 @@
 -- sift_table: pg_stat_user_tables counts what a statement did to the table as a heap table does (n_tup_ins, n_tup_upd, n_tup_del, n_live_tup, n_dead_tup, seq_scan), which is
 -- what autovacuum reads to start on dead rows. The same statements run on a heap table and a sift_table and the counters are compared. About 1 s.
 CREATE EXTENSION IF NOT EXISTS pg_sift CASCADE;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 

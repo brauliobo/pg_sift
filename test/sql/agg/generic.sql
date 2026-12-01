@@ -3,7 +3,7 @@
 -- The statements hold on the release library too, whose indexes have the one format.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET timezone = 'UTC';
 SET max_parallel_workers_per_gather = 0;

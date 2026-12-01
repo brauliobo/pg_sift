@@ -5,7 +5,7 @@
 SET client_min_messages = warning;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION pg_sift_helpers;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET seq_page_cost = 10000;
 SET random_page_cost = 10000;
 CREATE TABLE ch (id int PRIMARY KEY, grp int NOT NULL, total numeric(12,2) NOT NULL) WITH (autovacuum_enabled = false);

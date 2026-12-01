@@ -4,7 +4,7 @@
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE ep (id int, grp int, items jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO ep SELECT i, i % 9,
 	jsonb_build_array(jsonb_build_object('kind', CASE WHEN i % 4 = 0 THEN 'txt' ELSE 'num' END, 'val', CASE WHEN i % 4 = 0 AND i % 9 = 0 THEN 'x' || i ELSE (i % 50)::text END),

@@ -5,7 +5,7 @@
 \set ON_ERROR_STOP on
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 DROP TABLE IF EXISTS pa_t, pa_x CASCADE;
 CREATE TABLE pa_t (id bigint, k int NOT NULL, ts timestamp NOT NULL, v numeric(12,2) NOT NULL, kind text NOT NULL, payload text NOT NULL, PRIMARY KEY (id, ts)) PARTITION BY RANGE (ts);
 CREATE TABLE pa_t_0 PARTITION OF pa_t FOR VALUES FROM ('2025-01-01') TO ('2025-02-01');

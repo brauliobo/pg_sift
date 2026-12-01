@@ -2,7 +2,7 @@
 -- The cache keeps the frame it just built for the statement that asked for it, so the statements read the rows as they are, change them all and leave a directory that sift.check
 -- accepts, at 16MB and at 1MB. A fresh session for each step: nothing is cached from the build. About 5 s. Run on a build where new tables take Format 2.0.
 CREATE EXTENSION IF NOT EXISTS pg_sift CASCADE;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -21,7 +21,6 @@ CREATE FUNCTION wide_state() RETURNS TABLE (rows bigint, appended bigint, doc_ke
 $$;
 
 \c -
-SET sift.test_create_format1 = off;
 SET sift.backend_cache_kb = '16MB';
 UPDATE wide SET payload = payload || 'u';
 SELECT * FROM wide_state();

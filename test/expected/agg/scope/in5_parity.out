@@ -4,7 +4,7 @@
 -- Each statement runs with the aggregate on and off; the rows must be the same.
 \set ON_ERROR_STOP on
 CREATE EXTENSION pg_sift;
-SET sift.test_create_format1 = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 DROP TABLE IF EXISTS in_ev, in_ev2, in_ev3, in_pr, in_pm, in_pp CASCADE;
 CREATE TABLE in_ev (id bigint PRIMARY KEY, entity_id int NOT NULL, event_ts timestamp NOT NULL, amount numeric(12,2) NOT NULL, qty int NOT NULL);
