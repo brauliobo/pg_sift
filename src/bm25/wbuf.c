@@ -61,6 +61,8 @@ new_format(Relation index)
 static uint32
 limit_pages(Relation index)
 {
+	if (index->rd_index->indisunique)
+		return 2 * SIFT_LANES;
 	return Max(2 * SIFT_LANES, (uint64) sift_index_options(index)->write_buffer_limit * 1024 / BLCKSZ);
 }
 
@@ -713,6 +715,7 @@ static char out_of_service;		/* the cache of an index that is out of service for
 typedef struct SiftInsertState
 {
 	SiftAnalyzer *analyzer;
+	SiftUniqueProbe *prober;
 	SiftDocKeys keys;
 	uint32		layout;
 } SiftInsertState;
@@ -745,7 +748,7 @@ sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid,
 		SiftAnalyzerConfig cfg;
 
 		sift_analyzer_config_from_index(index, &cfg);
-		st = indexInfo->ii_AmCache = MemoryContextAlloc(indexInfo->ii_Context, sizeof(*st));
+		st = indexInfo->ii_AmCache = MemoryContextAllocZero(indexInfo->ii_Context, sizeof(*st));
 		st->analyzer = sift_analyzer_create(&cfg, indexInfo->ii_Context);
 		st->layout = cfg.hash;
 		sift_bm25_doc_keys(index, &st->keys, indexInfo->ii_Context);
@@ -755,14 +758,16 @@ sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid,
 		return true;
 	an = st->analyzer;
 	keyed = index->rd_index->indisunique && sift_bm25_keys_unique(&st->keys, values, isnull, &key);
+	if (keyed && checkUnique != UNIQUE_CHECK_NO && st->prober == NULL)
+		st->prober = sift_bm25_unique_probe(heap, index, indexInfo->ii_Context);
 	if (keyed && checkUnique == UNIQUE_CHECK_EXISTING)
-		return sift_bm25_unique_check(index, heap, values, isnull, heap_tid, checkUnique, key, st->layout);
+		return sift_bm25_unique_check(st->prober, values, isnull, heap_tid, checkUnique, key, st->layout);
 	n = sift_analyze_doc(an, VARDATA_ANY(t), VARSIZE_ANY_EXHDR(t), &terms, &dl);
 	if (keyed)
 		n = sift_bm25_unique_terms(an, terms, n, key, &dl, &terms);
 	sift_field_dl(terms, n, sift_analyzer_nfields(an), fdl);
 	if (keyed && checkUnique != UNIQUE_CHECK_NO)
-		unique = sift_bm25_unique_check(index, heap, values, isnull, heap_tid, checkUnique, key, st->layout);
+		unique = sift_bm25_unique_check(st->prober, values, isnull, heap_tid, checkUnique, key, st->layout);
 	crossed = (keyed || !stageable(heap, heap_tid) ? sift_wbuf_append : stage_append)(index, heap_tid, terms, n, dl, fdl, sift_analyzer_nfields(an));
 	sift_analyzer_reset(an);
 	if (keyed && checkUnique != UNIQUE_CHECK_NO)

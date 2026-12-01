@@ -83,6 +83,7 @@ extern void sift_segw_attrs(SiftSegmentWriter *w, const SiftAttrSrc *src);
 extern void sift_segw_spool(SiftSegmentWriter *w, uint64 min_postings);
 
 /* Returns the posting writer for this term; finish it with sift_segw_end_term */
+extern SiftScoreRef sift_segw_score_ref(const SiftSegmentWriter *w);
 extern SiftPostingWriter *sift_segw_begin_term(SiftSegmentWriter *w, const char *term, int len);
 extern void sift_segw_end_term(SiftSegmentWriter *w);
 
@@ -147,6 +148,8 @@ extern void sift_seg_verify_fields(SiftSegment *seg);
 extern uint16 *sift_seg_legacy_field_dl(SiftSegment *seg, int nf, MemoryContext mcxt);
 
 /* The lengths of the nf fields of the doc at off (0-based) of page: from the segment's records, or from legacy (sift_seg_legacy_field_dl) when it has none */
+extern float4 sift_seg_field_avgdl_ref(SiftSegment *seg, int field);
+extern uint16 sift_seg_doc_field_dl(SiftSegment *seg, const SiftDocChunk *dc, int page, int off, const uint16 *legacy, int nf, int field);
 extern void sift_seg_doc_fields(SiftSegment *seg, const SiftDocChunk *dc, int page, int off, const uint16 *legacy, int nf, uint16 *out);
 
 /* The rows of field f (0-based) of the pages of a block (SIFT_BLK_PAGES pages) set in want that have docs, as sift_seg_block_dl has the docs' lengths; valid until the next docmap call on seg */
@@ -446,6 +449,7 @@ typedef struct SiftSegSink
 	void		(*term) (void *arg, const char *term, int len, const SiftTermInfo *info);
 	void		(*postings) (void *arg, const SiftKey *keys, const uint8 *tf, const uint16 *dl, const uint8 *pos,
 							 const uint32 *poslen, int n);
+	bool		field_posting_dl;
 } SiftSegSink;
 
 extern void sift_seg_stream(SiftSegment *seg, Size budget, const SiftSegSink *sink, void *arg);

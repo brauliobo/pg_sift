@@ -154,28 +154,74 @@ keytop_add(KeyTop *t, ItemPointer entry, const Datum *key, const bool *isnull)
 	free_keyrow(t, worst);
 }
 
-static SiftSegment *
-keyed_segment(const SiftPlan *plan, SiftKey key, int *hint)
-{
-	uint32		sb = sift_block_sb(sift_key_block(key));
+#define KEYED_ATTR_BYTES (SIFT_OFFMASK_WORDS * 64 * (sizeof(int64) + 1) + sizeof(uint64))
 
+typedef struct KeyedPage
+{
+	BlockNumber blk;
+	int			hint;
+	uint64		live[SIFT_OFFMASK_WORDS];
+	SiftAttrBlock *attrs;
+	uint8	   *rows;
+} KeyedPage;
+
+static int
+keyed_page_load(SiftScanState *ss, KeyedPage *cache, SiftKey key)
+{
+	const SiftPlan *plan = ss->plan;
+	BlockNumber blk = sift_key_block(key);
+	uint32		sb = sift_block_sb(blk);
+	int			page = blk % SIFT_SB_PAGES,
+				pg = page % SIFT_BLK_PAGES,
+				off = (key & 0xFFFF) - 1;
+
+	if (cache->blk == blk && (cache->live[off / 64] >> (off % 64) & 1))
+		return pg;
+	cache->blk = InvalidBlockNumber;
 	for (int i = 0; i < plan->nsegs; i++)
 	{
-		int			s = (*hint + i) % plan->nsegs;
+		int			s = (cache->hint + i) % plan->nsegs;
 		SiftSegment *seg = plan->seg[s];
-		bool		found;
+		SiftDocChunk dc;
 
 		if (sb < seg->hdr->sb_lo || sb > seg->hdr->sb_hi)
 			continue;
-		found = sift_seg_live_rank(seg, key) >= 0;
-		sift_sr_release(&seg->sr);
-		if (found)
+		if (!sift_seg_docs(seg, sb, &dc))
 		{
-			*hint = s;
-			return seg;
+			sift_sr_release(&seg->sr);
+			continue;
 		}
+		sift_seg_page_live(seg, &dc, page, cache->live);
+		if (cache->live[off / 64] >> (off % 64) & 1)
+		{
+			for (int k = 0; k < ss->nkeys; k++)
+			{
+				SiftAttrBlock *ab = &cache->attrs[k];
+				int			col = ss->keyinclude[k];
+
+				ab->row[pg] = NULL;
+				if (col < 0 || col >= sift_seg_attr_ncols(seg))
+					continue;
+				sift_seg_block_attr(seg, &dc, page / SIFT_BLK_PAGES, 1U << pg, col, ab);
+				if (ab->row[pg])
+				{
+					uint8	   *row = cache->rows + (Size) k * KEYED_ATTR_BYTES;
+					Size		bytes = ab->width == SIFT_ATTR_RAW ? ab->nslots[pg] * (sizeof(int64) + 1) :
+						((Size) ab->nslots[pg] * ab->width + 7) / 8;
+
+					memcpy(row, ab->row[pg], bytes);
+					memset(row + bytes, 0, sizeof(uint64));
+					ab->row[pg] = row;
+				}
+			}
+			cache->blk = blk;
+			cache->hint = s;
+		}
+		sift_sr_release(&seg->sr);
+		if (cache->blk == blk)
+			return pg;
 	}
-	return NULL;
+	return -1;
 }
 
 static Datum
@@ -196,26 +242,11 @@ attr_key_datum(Oid type, int64 value)
 }
 
 static bool
-keyed_include(SiftSegment *seg, SiftKey key, int col, Oid type, Datum *value, bool *isnull)
+keyed_include(const SiftAttrBlock *ab, int pg, SiftKey key, Oid type, Datum *value, bool *isnull)
 {
-	BlockNumber blk = sift_key_block(key);
-	int			page = blk % SIFT_SB_PAGES,
-				pg = page % SIFT_BLK_PAGES;
-	SiftDocChunk dc;
-	SiftAttrBlock ab;
 	int64		v = 0;
-	int			state;
+	int			state = pg < 0 ? SIFT_AV_UNKNOWN : sift_attr_get(ab, pg, (key & 0xFFFF) - 1, &v);
 
-	if (!seg || col < 0)
-		return false;
-	if (!sift_seg_docs(seg, sift_block_sb(blk), &dc) || col >= sift_seg_attr_ncols(seg))
-	{
-		sift_sr_release(&seg->sr);
-		return false;
-	}
-	sift_seg_block_attr(seg, &dc, page / SIFT_BLK_PAGES, 1U << pg, col, &ab);
-	state = sift_attr_get(&ab, pg, (key & 0xFFFF) - 1, &v);
-	sift_sr_release(&seg->sr);
 	if (state == SIFT_AV_UNKNOWN)
 		return false;
 	*isnull = state == SIFT_AV_NULL;
@@ -233,15 +264,20 @@ keyed_collect(SiftScanState *ss, KeyTop *t)
 	ItemPointerData entry;
 	MemoryContext old;
 	bool		included = false;
-	int			hint = 0;
+	KeyedPage cache = {.blk = InvalidBlockNumber};
 
 	for (int i = 0; i < ss->nkeys; i++)
 		included |= ss->keyinclude[i] >= 0;
+	if (included)
+	{
+		cache.attrs = palloc0(ss->nkeys * sizeof(SiftAttrBlock));
+		cache.rows = palloc((Size) ss->nkeys * KEYED_ATTR_BYTES);
+	}
 	ss->it = sift_iter_begin(ss->plan);
 	for (;;)
 	{
 		SiftKey		tid;
-		SiftSegment *seg;
+		int			pg;
 
 		CHECK_FOR_INTERRUPTS();
 		ResetExprContext(econtext);
@@ -249,14 +285,21 @@ keyed_collect(SiftScanState *ss, KeyTop *t)
 			break;
 		old = MemoryContextSwitchTo(econtext->ecxt_per_tuple_memory);
 		tid = sift_key_from_tid(&entry);
-		seg = included ? keyed_segment(ss->plan, tid, &hint) : NULL;
+		pg = included ? keyed_page_load(ss, &cache, tid) : -1;
 		for (int i = 0; i < ss->nkeys; i++)
-			if (!keyed_include(seg, tid, ss->keyinclude[i], ss->keytype[i], &key[i], &isnull[i]))
+			if (pg < 0 || !keyed_include(&cache.attrs[i], pg, tid, ss->keytype[i], &key[i], &isnull[i]))
 				key[i] = ExecEvalExpr(ss->keyexpr[i], econtext, &isnull[i]);
 		keytop_add(t, &entry, key, isnull);
 		MemoryContextSwitchTo(old);
 	}
 	reset_iter(ss);
+	if (included)
+	{
+		pfree(cache.attrs);
+		pfree(cache.rows);
+	}
+	pfree(key);
+	pfree(isnull);
 }
 
 static int

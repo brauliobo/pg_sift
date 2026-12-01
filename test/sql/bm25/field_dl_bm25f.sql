@@ -1,9 +1,9 @@
--- BM25F: a leaf of a field is scored with the length of the field in the doc and the average length of that field (segments of format 6, the write
+-- BM25F: a leaf of a field is scored with the length of the field in the doc and the average length of that field (segments of format 9, the write
 -- buffer), not with the length of the whole text:
 --   score = boost * idf * (k1 + 1) * tf / (tf + k1 * (1 - b + b * dl_f / avgdl_f))     idf = ln(1 + (N - df_f + 0.5) / (df_f + 0.5))
 -- with dl_f the tokens of the field in the doc and avgdl_f their average over the live docs. The score of sift is compared with that formula computed in
 -- SQL from the tokens of the live rows, for a built segment, the write buffer, a promoted one, vacuumed docs, a merge, and a segment of format 4 (which has
--- no field lengths: its docs score the length of the whole text) that a merge rewrites as format 6.
+-- no field lengths: its docs score the length of the whole text) that a merge rewrites as format 9.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.async_maintenance = off;
@@ -87,7 +87,7 @@ SELECT ndocs AS in_buffer_bl FROM sift._test_wbuf_reads('bl_idx');
 SELECT * FROM bf_all('bf');
 SELECT sift.verify('bf_idx', true);
 
--- the buffer promoted to a segment of format 6, and the same for the format 4 index, which then holds a segment of each format
+-- the buffer promoted to a segment of format 9, and the same for the format 4 index, which then holds a segment of each format
 SELECT sift.promote('bf_idx') IS NOT NULL AS promoted_bf, sift.promote('bl_idx') IS NOT NULL AS promoted_bl;
 SELECT 'bf_idx' AS idx, format FROM sift._test_segment_formats('bf_idx') WHERE kind = 'immutable'
 UNION ALL SELECT 'bl_idx', format FROM sift._test_segment_formats('bl_idx') WHERE kind = 'immutable' ORDER BY 1, 2;

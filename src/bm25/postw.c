@@ -78,13 +78,22 @@ struct SiftPostingWriter
 	StringInfoData blk;
 	uint8	   *bound1;			/* bound for tf 1 by dl, for the dls up to nbound1; 0 = not computed */
 	uint32		nbound1;
-	bool		field;			/* the term is a field's: bounds ignore the length of the doc (sift_postw_field) */
+	float4		avgdl;
+	float4		avgdl_ref[SIFT_MAX_FIELDS];
+	bool		field_length_unknown;
 };
 
 void
-sift_postw_field(SiftPostingWriter *w, bool field)
+sift_postw_field(SiftPostingWriter *w, int field)
 {
-	w->field = field;
+	float4		avg = field < 0 ? w->avgdl : w->avgdl_ref[field];
+
+	w->field_length_unknown = field >= 0 && avg <= 0;
+	if (avg <= 0 || avg == w->ref.avgdl)
+		return;
+	w->ref.avgdl = avg;
+	if (w->bound1)
+		memset(w->bound1, 0, w->nbound1);
 }
 
 SiftPostingWriter *
@@ -97,6 +106,8 @@ sift_postw_begin(SiftStreamWriter *sw, const SiftScoreRef *ref, MemoryContext mc
 	w->ref.k1 = ref->k1;
 	w->ref.b = ref->b;
 	w->ref.avgdl = ref->avgdl;
+	memcpy(w->avgdl_ref, ref->avgdl_ref, sizeof(w->avgdl_ref));
+	w->avgdl = ref->avgdl;
 	w->grouped_min = (uint32) sift_grouped_min_df;
 	w->ctype = SIFT_CT_AUTO;
 	return w;
@@ -225,7 +236,7 @@ postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint
 		SIFT_INVARIANT(!((w->n > 0 || i > 0) && keys[i] <= (i > 0 ? keys[i - 1] : w->keys[w->n - 1])),
 					   "sift: postings of a term must arrive in ascending key order");
 		SIFT_INVARIANT(tf[i] != 0, "sift: posting with tf 0");
-		w->bound[w->n + i] = bound_of(w, tf[i], w->field ? 0 : dl[i]);
+		w->bound[w->n + i] = bound_of(w, tf[i], w->field_length_unknown ? 0 : dl[i]);
 		if (staged && w->n + i > 0 && SIFT_GID(keys[i]) != SIFT_GID(i > 0 ? keys[i - 1] : w->keys[w->n - 1]))
 			w->open_start = w->n + i;
 	}

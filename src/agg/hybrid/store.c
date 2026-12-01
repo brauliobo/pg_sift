@@ -133,13 +133,25 @@ sift_hybrid_verify_point(void *arg, ItemPointer tid, bool want_doc, text **doc)
 	return sift_hybrid_heap_check(st, sift_f2_tid(tid), true) && with_text(st, tid, want_doc, doc);
 }
 
+void
+sift_hybrid_or_remember(HybridState *st, SiftKey key)
+{
+	if (st->or_taken.n < st->or_taken_max)
+		sift_u64set_add(&st->or_taken, key);
+	else
+		st->or_overflow = true;
+}
+
 bool
 sift_hybrid_rest_row(HybridState *st, ItemPointer tid)
 {
 	ExprContext *econtext = st->qual_econtext;
 
-	if (!sift_vis_fetch(&st->vis, tid, st->heapslot))
+	if (sift_u64set_has(&st->or_taken, sift_f2_tid(tid)) || !sift_vis_fetch(&st->vis, tid, st->heapslot) ||
+		sift_u64set_has(&st->or_taken, sift_f2_tid(tid)))
 		return false;
+	if (!st->or_overflow)
+		return true;
 	ResetExprContext(econtext);
 	econtext->ecxt_scantuple = st->heapslot;
 	return !ExecQual(st->heap_quals, econtext);
@@ -385,7 +397,7 @@ eval_quals(HybridState *st)
 		if (key_set_size(st->rtkeys[i].scan_key) > 0)
 			st->key_scale *= key_set_scale(st, key_set_size(st->rtkeys[i].scan_key), SIFT_HYB_ACL_PUSH_MAX);
 	for (int k = 0; k < st->nkeys; k++)
-		if (key_set_size(&st->keys[k]) > SIFT_HYB_ACL_PUSH_MAX)
+		if (key_set_size(&st->keys[k]) > SIFT_HYB_ACL_PUSH_MAX || !sift_hybrid_key_exact(st->store_index, &st->keys[k]))
 			st->exact_quals = false;
 		else
 			st->scan_keys[st->nscan++] = st->keys[k];
@@ -577,7 +589,8 @@ sift_hybrid_bind(HybridState *st)
 
 	st->started = true;
 	PredicateLockRelation(st->heap, estate->es_snapshot);
-	st->empty = !eval_quals(st);
+	st->or_col_empty = !eval_quals(st);
+	st->empty = st->or_col_empty && st->dir != SIFT_HYB_OR;
 	d = ExecEvalExprSwitchContext(st->query, st->rt_econtext, &isnull);
 	if (st->empty || isnull)
 	{
@@ -591,7 +604,8 @@ sift_hybrid_bind(HybridState *st)
 	st->bound_query = sift_state_query(st->ist, VARDATA_ANY(q), VARSIZE_ANY_EXHDR(q));
 	if (st->adaptive || st->dir != SIFT_HYB_COL_TO_BM25)
 		st->plan = sift_plan_bind(st->ist, &st->bound_query, 1, SIFT_BIND_SCORE);
-	take_hints(st);
+	if (!st->or_col_empty)
+		take_hints(st);
 	if (st->plan == NULL && !sift_hybrid_has_store_quals(st))
 		st->plan = sift_plan_bind(st->ist, &st->bound_query, 1, SIFT_BIND_SCORE);
 	MemoryContextSwitchTo(old);
@@ -630,9 +644,16 @@ sift_hybrid_finish(HybridState *st)
 	if (st->matches.it)
 		sift_iter_end(st->matches.it);
 	st->matches = (SiftMatchKeys) {0};
-	if (st->or_keys)
-		BufFileClose(st->or_keys);
-	st->or_keys = NULL;
+	if (st->or_rows)
+	{
+		tuplestore_end(st->or_rows);
+		ExecDropSingleTupleTableSlot(st->or_slot);
+		st->or_rows = NULL;
+	}
+	if (st->or_taken.key)
+		sift_u64set_free(&st->or_taken);
+	st->or_taken.key = NULL;
+	st->or_overflow = false;
 	if (st->run)
 	{
 		st->stats = st->run->stats;

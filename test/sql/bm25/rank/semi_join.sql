@@ -118,14 +118,14 @@ SELECT f.form, m.mode, count(*) AS cells, count(*) FILTER (WHERE x.got IS DISTIN
 	LATERAL (SELECT tenant_rows(f.form, t.tenant, w.term, m.mode) AS got, tenant_base(t.tenant, w.term) AS base) x
 	GROUP BY 1, 2 ORDER BY 1, 2;
 
--- the quals of the table a semi-join reads run in the memory of one row: lower() of 200000 names of 400 bytes holds a few kB, not 80 MB
+-- A selective filter on a large relation does not add a separate scan to build the ranker's key set.
 CREATE TABLE sd (id int PRIMARY KEY, body text, cat int) WITH (autovacuum_enabled = off);
 INSERT INTO sd SELECT g, 'common w' || g % 30, g % 1000 FROM generate_series(1, 20000) g;
 SET client_min_messages = warning;
 CREATE INDEX sd_idx ON sd USING sift (body) INCLUDE (cat);
 RESET client_min_messages;
 CREATE TABLE names (id int PRIMARY KEY, name text) WITH (autovacuum_enabled = off);
--- 200000 rows: a leak of one row's lower() per row is then 80 MB, five times the bound below
+-- 200000 wide rows: the base relation is much larger than the set the filter leaves.
 INSERT INTO names SELECT g, repeat('N', 400) || g FROM generate_series(1, 200000) g;
 VACUUM ANALYZE sd, names;
 CREATE FUNCTION expr_mem() RETURNS bigint LANGUAGE sql VOLATILE AS $$SELECT sum(total_bytes)::bigint FROM pg_backend_memory_contexts WHERE name = 'ExprContext'$$;

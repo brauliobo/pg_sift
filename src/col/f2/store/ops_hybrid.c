@@ -119,6 +119,7 @@ hybrid_table_has_preds(const struct SiftStoreQuals *q)
 }
 
 const SiftHybridOps sift_f2_hybrid_ops = {
+	.numeric_keys = true,
 	.scan = hybrid_scan,
 	.survey = hybrid_survey,
 	.table_has_preds = hybrid_table_has_preds,

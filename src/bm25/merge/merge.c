@@ -84,26 +84,34 @@ int
 sift_merge_pick(Relation index, const SiftMergePolicy *pol, const SiftDirSnapshot *snap, bool force, SiftSegEntry *sel)
 {
 	SiftSegEntry *imm = palloc(Max(snap->nsegs, 1) * sizeof(SiftSegEntry));
+	uint64		half = pol->max_merge_bytes ? pol->max_merge_bytes / 2 : PG_UINT64_MAX;
 	int			n = immutables(snap, imm),
+				eligible = n,
 				fanin = pol->fanin,
-				picked = -1;
+				picked = -1,
+				count = snap->nsegs;
 
-	if (force)
+	while (eligible > 0 && imm[eligible - 1].bytes > half)
+		eligible--;
+	if (force && eligible > 0)
 	{
-		memcpy(sel, imm, n * sizeof(SiftSegEntry));
-		picked = n > 1 || (n == 1 && (imm[0].flags & SIFT_SEG_DIRTY)) ? n : 0;
+		memcpy(sel, imm, eligible * sizeof(SiftSegEntry));
+		picked = eligible > 1 || (imm[0].flags & SIFT_SEG_DIRTY) ? eligible : pol->max_merge_bytes ? -1 : 0;
 	}
-	for (int i = 0; picked < 0 && i + fanin <= n; i++)
+	for (int i = 0; picked < 0 && i + fanin <= eligible; i++)
 		if (tier_of(&imm[i], pol) == tier_of(&imm[i + fanin - 1], pol))
 		{
 			picked = 0;
-			for (int j = i; j < n && tier_of(&imm[j], pol) == tier_of(&imm[i], pol) && picked < 2 * fanin; j++)
+			for (int j = i; j < eligible && tier_of(&imm[j], pol) == tier_of(&imm[i], pol) && picked < 2 * fanin; j++)
 				sel[picked++] = imm[j];
 		}
-	if (picked < 0 && snap->nsegs > SIFT_MERGE_ENTRIES(fanin) && n >= 2)
+	if (picked < 0 && pol->max_merge_bytes && count > SIFT_MERGE_ENTRIES(fanin))
+		for (int i = 0; i < snap->nsegs; i++)
+			count -= snap->segs[i].bytes > half;
+	if (picked < 0 && count > SIFT_MERGE_ENTRIES(fanin) && eligible >= 2)
 	{
-		memcpy(sel, imm, Min(n, fanin) * sizeof(SiftSegEntry));
-		picked = Min(n, fanin);
+		memcpy(sel, imm, Min(eligible, fanin) * sizeof(SiftSegEntry));
+		picked = Min(eligible, fanin);
 	}
 	if (picked < 0)
 		picked = pick_dead(index, pol, imm, n, sel);

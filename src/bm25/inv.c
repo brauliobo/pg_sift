@@ -554,6 +554,14 @@ add_docs(SiftSegmentWriter *sw, const uint64 *docs, const uint16 *fdl, int nf, u
 	}
 }
 
+static uint16
+posting_dl(const SiftInvBuf *b, const InvTerm *term, uint32 ord)
+{
+	unsigned char c = b->tbytes[term->term_off];
+
+	return SIFT_FIELD_TERM(c, b->nf) ? b->fdl[(Size) ord * b->nf + c - SIFT_FIELD_BASE] : DOC_DL(b->docs[ord]);
+}
+
 void
 sift_inv_write(SiftInvBuf *b, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, SiftSegEntry *entry)
 {
@@ -586,7 +594,7 @@ sift_inv_write(SiftInvBuf *b, SiftWriteTarget *wt, uint64 gen, const SiftScoreRe
 			Size		off = 0;
 
 			for (int k = 0; k < n; off += t->haspos ? pc->plen[k] : 0, k++)
-				batch_put(bt, DOC_KEY(b->docs[ords[k]]), tf[k], DOC_DL(b->docs[ords[k]]), pc->buf + off, pc->plen[k]);
+				batch_put(bt, DOC_KEY(b->docs[ords[k]]), tf[k], posting_dl(b, t, ords[k]), pc->buf + off, pc->plen[k]);
 		}
 		batch_flush(bt);
 		sift_segw_end_term(sw);
@@ -654,7 +662,7 @@ spill_to(SiftInvBuf *b, SiftRun *run)
 				io_varint(&io, (DOC_KEY(d) - prev) << 1 | (tf[k] > 1));
 				if (tf[k] > 1)
 					io_put(&io, &tf[k], 1);
-				io_varint(&io, DOC_DL(d));
+				io_varint(&io, posting_dl(b, t, ords[k]));
 				if (t->haspos)
 				{
 					io_put(&io, pc->buf + off, pc->plen[k]);

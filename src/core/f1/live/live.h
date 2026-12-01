@@ -108,7 +108,7 @@ typedef struct SiftLive2RegionRef
 	uint64		end;
 } SiftLive2RegionRef;
 
-extern void sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, const SiftLive2RegionRef *reg, uint32 nreg, SiftSpool *rows,
+extern void sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, const SiftLive2RegionRef *reg, uint32 nreg, SiftSpool *rows, bool fields,
 							 BlockNumber *first, uint32 *npages);
 
 /* The header, checked against the run (ERRCODE_INDEX_CORRUPTED when the run cannot hold what it lists) */
@@ -124,7 +124,20 @@ extern uint64 sift_live2_region(const SiftLive *l, const SiftLive2HeaderData *h,
  * Clears the bits (bit numbers of the run) of nd docs of SB sbidx, counts them and their dl dead and sets the SB's dirty bit,
  * in one generic WAL record. The caller marks the directory entry SIFT_SEG_DIRTY first.
  */
-extern void sift_live2_clear(const SiftLive *l, uint32 sbidx, const uint64 *bits, int nd, uint64 dead_dl);
+typedef struct SiftLive2Dead
+{
+	uint64		dl;
+	uint64		fdl[SIFT_MAX_FIELDS];
+} SiftLive2Dead;
+
+static inline uint64
+sift_live2_dirty_start(const SiftLive2HeaderData *h)
+{
+	return h->reg_off - TYPEALIGN(8, (h->nsb + 7) / 8);
+}
+
+extern bool sift_live2_dead_fields(const SiftLive *l, const SiftLive2HeaderData *h, uint64 *out);
+extern void sift_live2_clear(const SiftLive *l, const SiftLive2HeaderData *h, uint32 sbidx, const uint64 *bits, int nd, SiftLive2Dead *dead);
 
 /* The dead postings of the term with this slot */
 extern uint32 sift_live2_dead(const SiftLive *l, const SiftLive2HeaderData *h, uint32 slot);

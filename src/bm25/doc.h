@@ -54,7 +54,9 @@ extern bool sift_bm25_row_terms(SiftAnalyzer *an, SiftDocKeys *keys, const Datum
  * serializes the inserts of one key until the row's own posting is written, and sift_bm25_unique_release lets go; UNIQUE_CHECK_EXISTING, the
  * recheck of a row already inserted, writes nothing and does not hold it.
  */
-extern bool sift_bm25_unique_check(Relation index, Relation heap, const Datum *values, const bool *isnull,
+typedef struct SiftUniqueProbe SiftUniqueProbe;
+extern SiftUniqueProbe *sift_bm25_unique_probe(Relation heap, Relation index, MemoryContext cx);
+extern bool sift_bm25_unique_check(SiftUniqueProbe *p, const Datum *values, const bool *isnull,
 								   ItemPointer tid, IndexUniqueCheck check, uint64 key, uint32 layout);
 extern void sift_bm25_unique_release(Relation index, uint64 key);
 

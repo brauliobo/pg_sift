@@ -340,34 +340,41 @@ relax(SiftPlan *p, const SiftQNode *n, bool over, Place at, bool sure)
 	}
 }
 
-/* A branch that matches documents no leaf hits: NOT alone, under an OR, or in an AND of NOTs; a ranked search cannot find those by bounds (a NOT beside a positive child only subtracts) */
+/* Whether the query matches when no posting leaf does. */
 static bool
-complement_branch(const EvalNode *n, bool beside_positive)
+complement_branch(const EvalNode *n)
 {
-	bool		positive = false;
-
 	check_stack_depth();
 	switch (n->kind)
 	{
 		case EN_ALL:
 			return true;
 		case EN_NOT:
-			return !beside_positive;
+			return !complement_branch(n->child[0]);
 		case EN_AND:
-			for (int i = 0; i < n->nchild; i++)
-				positive |= n->child[i]->kind != EN_NOT;
-			for (int i = 0; i < n->nchild; i++)
-				if (complement_branch(n->child[i], positive))
-					return true;
-			return false;
 		case EN_OR:
 			for (int i = 0; i < n->nchild; i++)
-				if (complement_branch(n->child[i], false))
-					return true;
-			return false;
+				if (complement_branch(n->child[i]) == (n->kind == EN_OR))
+					return n->kind == EN_OR;
+			return n->kind == EN_AND;
 		default:
 			return false;
 	}
+}
+
+static EvalNode *
+scoring_root(SiftPlan *p)
+{
+	EvalNode  **pos = MemoryContextAlloc(p->mcxt, Max(1, p->nleaves) * sizeof(*pos));
+	int			n = 0;
+
+	for (int i = 0; i < p->nleaves; i++)
+		if (p->leaves[i].scoring && p->leaves[i].node->boost > 0)
+		{
+			pos[n] = en_make(p, EN_LEAF, 0, NULL);
+			pos[n++]->leaf = i;
+		}
+	return n ? en_make(p, EN_OR, n, pos) : NULL;
 }
 
 /*
@@ -642,7 +649,6 @@ phrase_prepare(SiftPlan *p)
 	uint64	   *df = MemoryContextAllocZero(p->mcxt, Max(p->nleaves, 1) * sizeof(uint64));
 	bool	   *seen = palloc0(Max(p->nleaves, 1) * sizeof(bool));
 
-	p->heap = p->scoring && p->complement && p->rescore;
 	if (p->nphr == 0)
 	{
 		pfree(seen);
@@ -750,11 +756,7 @@ plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, cons
 		}
 	}
 	p->root = en_make(p, EN_AND, nqueries, roots);
-	p->complement = complement_branch(p->root, false);
-	if (p->complement)
-		for (int i = 0; i < p->nleaves; i++)
-			p->rescore |= p->leaves[i].scoring;
-	p->recheck |= p->rescore;
+	p->complement = complement_branch(p->root);
 	if (p->recheck && !p->scoring)
 		p->sure = sure_tree(p);
 	for (int i = 0; i < p->nleaves; i++)
@@ -765,6 +767,8 @@ plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, cons
 	else
 		bind_wbuf(p);
 	phrase_prepare(p);
+	if (p->scoring && p->complement)
+		p->score_root = scoring_root(p);
 	if (p->scoring)
 	{
 		bind_scoring(p);

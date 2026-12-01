@@ -53,7 +53,6 @@ leaf_bounds(SiftPlan *p, RankSeg *rs, int leaf, MemoryContext cx)
 	int			nt = l->nterms[rs->s],
 				total = 0;
 	GidUB	   *all;
-	double		ref = p->seg[rs->s]->hdr->avgdl_ref;
 
 	for (int i = 0; i < nt; i++)
 	{
@@ -70,7 +69,7 @@ leaf_bounds(SiftPlan *p, RankSeg *rs, int leaf, MemoryContext cx)
 	{
 		int			n;
 		const SiftGroupBounds *gb = sift_post_bounds(rs->cs.leafpc[leaf][i], &n);
-		float4		w = sift_kern_ub_weight(l->terms[rs->s][i].w, p->stats.avgdl, ref, p->nleaves);
+		float4		w = sift_leaf_ub_weight(p, l, rs->s, l->terms[rs->s][i].w);
 
 		for (int j = 0; j < n; j++, total++)
 		{
@@ -393,7 +392,6 @@ rank_choose_mode_fast(const SiftRanker *r)
 static void
 term_bounds(SiftPlan *p, RankSeg *rs, int leaf)
 {
-	double		ref = p->seg[rs->s]->hdr->avgdl_ref;
 
 	for (int j = 0; j < p->leaves[leaf].nterms[rs->s]; j++)
 	{
@@ -401,7 +399,7 @@ term_bounds(SiftPlan *p, RankSeg *rs, int leaf)
 		t->gb = sift_post_bounds(t->pc, &t->ngb);
 		uint8		top = t->ngb > 0 ? sift_post_max_bound(t->pc) : 0;
 
-		t->ubw = sift_kern_ub_weight(t->w, p->stats.avgdl, ref, p->nleaves);
+		t->ubw = sift_leaf_ub_weight(p, &p->leaves[leaf], rs->s, t->w);
 		t->tub = t->ubw * (float4) top;
 		rs->lmax[leaf] = Max(rs->lmax[leaf], t->tub);
 	}
@@ -457,7 +455,7 @@ rank_open_seg(SiftRanker *r, int s)
 		ic = MemoryContextAlloc(p->mcxt, sizeof(IterCurs));
 		*ic = (IterCurs) {.pos = r->phrpos,.leafpc = rs->cs.leafpc};
 	}
-	rs->root = seg_cursor(p, s, p->root, &rs->cs, ic, p->mcxt);
+	rs->root = seg_rank_cursor(p, s, &rs->cs, ic, p->mcxt);
 	if (rs->root == NULL)
 		return;
 	if (ic && p->rescore)
@@ -618,9 +616,10 @@ sift_rank_begin(SiftPlan *plan, int64 k, SiftVerifyFn verify, void *arg)
 	if (plan->complement)
 	{
 		sift_plan_widen(plan, -INFINITY);
-		return r;
+		if (!plan->score_root)
+			return r;
 	}
-	if (!sift_plan_warm_begin(plan, k) && (k <= 0 || sift_plan_tail_doomed(plan)))
+	else if (!sift_plan_warm_begin(plan, k) && (k <= 0 || sift_plan_tail_doomed(plan)))
 		sift_plan_widen(plan, -INFINITY);
 	r->deferred = !sift_plan_tail_settled(plan, -INFINITY);
 	rank_open(r);

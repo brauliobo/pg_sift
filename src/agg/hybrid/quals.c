@@ -26,6 +26,7 @@
 #include "col/am.h"
 #include "col/am/preds.h"
 #include "core/compat.h"
+#include "core/store/ops.h"
 #include "core/store/table_qual.h"
 
 bool
@@ -97,17 +98,43 @@ leaf_def(Relation indexrel, int col)
 	return &sift_col_rel(indexrel)->schema->cols[sift_col_rel(indexrel)->first[col + 1]];
 }
 
+bool
+sift_hybrid_numeric_stored(Relation index, const SiftColDef *def)
+{
+	return def->type == SIFT_COLT_NUMERIC && !sift_col_def_is_wide(def) && sift_store_ops_for_oid(RelationGetRelid(index), false)->hybrid->numeric_keys;
+}
+
+static bool
+float_key_value(Oid type, Datum value)
+{
+	return !isnan(type == FLOAT4OID ? (double) DatumGetFloat4(value) : DatumGetFloat8(value));
+}
+
+bool
+sift_hybrid_key_exact(Relation index, const ScanKeyData *key)
+{
+	Oid			type = TupleDescAttr(RelationGetDescr(index), key->sk_attno - 1)->atttypid;
+
+	if (key->sk_flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL | SK_SEARCHARRAY))
+		return true;
+	if (type == NUMERICOID)
+		return sift_col_numeric_key_fits(leaf_def(index, key->sk_attno - 1)->scale, key->sk_argument);
+	if (type == FLOAT4OID || type == FLOAT8OID)
+		return float_key_value(OidIsValid(key->sk_subtype) ? key->sk_subtype : type, key->sk_argument);
+	return true;
+}
+
 /* A comparison or = ANY on a column whose store decides it exactly for every value of the other side */
 static bool
-std_exact(const SiftColDef *def, Oid typid, Oid collid, int strat, Node *rhs, bool any)
+std_exact(Relation index, const SiftColDef *def, Oid typid, Oid collid, int strat, Node *rhs, bool any)
 {
 	if (!sift_hybrid_filter_type(typid) || !runtime_value(rhs))
 		return false;
 	if (typid == NUMERICOID)
-		return !any && IsA(rhs, Const) && exprType(rhs) == NUMERICOID && def->type == SIFT_COLT_NUMERIC && !sift_col_def_is_wide(def) &&
-			sift_col_numeric_key_fits(def->scale, ((Const *) rhs)->constvalue);
+		return !any && exprType(rhs) == NUMERICOID && sift_hybrid_numeric_stored(index, def) &&
+			(IsA(rhs, Param) || (IsA(rhs, Const) && sift_col_numeric_key_fits(def->scale, ((Const *) rhs)->constvalue)));
 	if (typid == FLOAT4OID || typid == FLOAT8OID)
-		return !any && IsA(rhs, Const) && !isnan(((Const *) rhs)->consttype == FLOAT4OID ? (double) DatumGetFloat4(((Const *) rhs)->constvalue) : DatumGetFloat8(((Const *) rhs)->constvalue));
+		return !any && (IsA(rhs, Param) || (IsA(rhs, Const) && float_key_value(((Const *) rhs)->consttype, ((Const *) rhs)->constvalue)));
 	if (is_text(typid))
 		return OidIsValid(collid) && get_collation_isdeterministic(collid) && (strat == BTEqualStrategyNumber || sift_collate_is_c(collid));
 	return true;
@@ -180,14 +207,14 @@ int_type(Oid typid)
 
 /* col <> rhs where col = rhs is a comparison of the store, for a constant its leaf holds as the column does (the same type, an integer of another width, a varchar for a text) */
 static bool
-ne_exact(IndexOptInfo *ix, int col, OpExpr *op, const SiftColDef *def, Node *r)
+ne_exact(IndexOptInfo *ix, Relation index, int col, OpExpr *op, const SiftColDef *def, Node *r)
 {
 	Oid			negator = get_negator(op->opno);
 	Oid			ltype = exprType(strip(linitial(op->args))),
 				rtype = exprType(r);
 
 	return OidIsValid(negator) && opfamily_strategy(negator, ix->opfamily[col]) == BTEqualStrategyNumber && sift_hybrid_type_usable(ltype) && sift_hybrid_type_usable(rtype) &&
-		(ltype == rtype || (int_type(ltype) && int_type(rtype)) || (is_text(ltype) && is_text(rtype))) && std_exact(def, ltype, op->inputcollid, BTEqualStrategyNumber, r, false);
+		(ltype == rtype || (int_type(ltype) && int_type(rtype)) || (is_text(ltype) && is_text(rtype))) && std_exact(index, def, ltype, op->inputcollid, BTEqualStrategyNumber, r, false);
 }
 
 static bool
@@ -234,13 +261,13 @@ op_pushable(IndexOptInfo *ix, Relation indexrel, OpExpr *op0, SiftHybQual *qual,
 			return true;
 		}
 		strat = opfamily_strategy(op->opno, ix->opfamily[col]);
-		if (strat >= BTLessStrategyNumber && strat <= BTGreaterStrategyNumber && std_exact(def, typid, op->inputcollid, strat, r, false) && sift_hybrid_filter_type(exprType(r)))
+		if (strat >= BTLessStrategyNumber && strat <= BTGreaterStrategyNumber && std_exact(indexrel, def, typid, op->inputcollid, strat, r, false) && sift_hybrid_filter_type(exprType(r)))
 		{
 			*qual = (SiftHybQual) {SHQ_STD, col, false};
 			*norm = (Expr *) op;
 			return true;
 		}
-		if (ne_exact(ix, col, op, def, r))
+		if (ne_exact(ix, indexrel, col, op, def, r))
 		{
 			*qual = (SiftHybQual) {SHQ_NE, col, false};
 			*norm = (Expr *) op;
@@ -290,7 +317,7 @@ sift_hybrid_qual_pushable(IndexOptInfo *ix, Relation indexrel, Expr *clause, Sif
 				Node	   *r = lsecond(sa->args);
 
 				if (!sa->useOr || col < 0 || opfamily_strategy(sa->opno, ix->opfamily[col]) != BTEqualStrategyNumber ||
-					!std_exact(leaf_def(indexrel, col), exprType(strip(linitial(sa->args))), sa->inputcollid, BTEqualStrategyNumber, r, true) ||
+					!std_exact(indexrel, leaf_def(indexrel, col), exprType(strip(linitial(sa->args))), sa->inputcollid, BTEqualStrategyNumber, r, true) ||
 					!sift_hybrid_type_usable(get_element_type(exprType(r))))
 					return false;
 				*qual = (SiftHybQual) {SHQ_STD, col, false};

@@ -545,6 +545,10 @@ sift_analyzer_spare_terms(SiftAnalyzer *a, size_t n)
 int
 sift_analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint32 *dl)
 {
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+	if (a->ts)
+		sift_ts_begin(a->ts);
+#endif
 	return a->ts || a->cfg.nfields ? analyze_doc(a, text, len, out, dl, true) : analyze_doc(a, text, len, out, dl, false);
 }
 

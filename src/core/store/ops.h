@@ -249,6 +249,7 @@ typedef struct SiftHybridScan
 
 typedef struct SiftHybridOps
 {
+	bool		numeric_keys;
 	void		(*scan) (const SiftHybridScan *s, void (*sink) (void *arg, const struct SiftHybridBatch *batch), void *arg);
 	uint64		(*survey) (const SiftHybridScan *s);
 	bool		(*table_has_preds) (const struct SiftStoreQuals *q);

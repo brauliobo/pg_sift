@@ -26,11 +26,6 @@
 #define TS_WORD			2
 #define TS_NUMWORD		3
 
-struct SiftTsStem
-{
-	Oid			cfg;
-};
-
 typedef struct MemoSlot
 {
 	dlist_node	lru;
@@ -40,9 +35,17 @@ typedef struct MemoSlot
 	StemMemo	memo;
 } MemoSlot;
 
+struct SiftTsStem
+{
+	Oid			cfg;
+	MemoSlot   *slot;
+	uint64		epoch;
+};
+
 static dlist_head memo_slots = DLIST_STATIC_INIT(memo_slots);
 static MemoryContext memo_cx;
 static uint64 memo_gen = 1;
+static uint64 memo_epoch = 1;
 
 static MemoSlot *
 slot_victim(void)
@@ -66,7 +69,8 @@ slots_evict_one(void)
 	if (s == NULL)
 		return false;
 	dlist_delete(&s->lru);
-	sift_cache_delete_context(s->memo.mcxt);
+	sift_cache_delete_context(GetMemoryChunkContext(s));
+	memo_epoch++;
 	return true;
 }
 
@@ -83,6 +87,7 @@ static void
 memo_invalidate(Datum arg, int cacheid, uint32 hashvalue)
 {
 	memo_gen++;
+	memo_epoch++;
 }
 
 static void
@@ -125,7 +130,7 @@ slot_memo(Oid cfg)
 		cx = AllocSetContextCreate(memo_cx, "sift cache stem memo", 8 * 1024, 8 * 1024, 64 * 1024);
 		s = MemoryContextAllocZero(cx, sizeof(*s));
 		s->cfg = cfg;
-		s->memo.mcxt = cx;
+		s->memo.mcxt = AllocSetContextCreate(cx, "sift cached stems", ALLOCSET_SMALL_SIZES);
 		dlist_push_head(&memo_slots, &s->lru);
 	}
 	if (s->gen != memo_gen)
@@ -286,13 +291,24 @@ ts_memo_fn(void *ts, char *w, int n)
 	return ts_stem((SiftTsStem *) ts, w, n);
 }
 
+void
+sift_ts_begin(SiftTsStem *ts)
+{
+	ts->slot = slot_memo(ts->cfg);
+	ts->epoch = memo_epoch;
+}
+
 int
 sift_ts_stem(SiftTsStem *ts, char *w, int n)
 {
-	MemoSlot   *s = slot_memo(ts->cfg);
-	uint32		cap, mask;
+	MemoSlot   *s;
+	uint32		cap,
+				mask;
 	int			result;
 
+	if (ts->epoch != memo_epoch)
+		sift_ts_begin(ts);
+	s = ts->slot;
 	if (s == NULL)
 		return ts_stem(ts, w, n);
 	cap = s->memo.cap;
@@ -300,8 +316,11 @@ sift_ts_stem(SiftTsStem *ts, char *w, int n)
 	result = memo_stem(&s->memo, ts_memo_fn, ts, w, n);
 	if ((cap != s->memo.cap || mask != s->memo.tabmask) && !sift_cache_commit())
 	{
-		dlist_delete(&s->lru);
-		MemoryContextDelete(s->memo.mcxt);
+		MemoryContext cx = s->memo.mcxt;
+
+		MemoryContextReset(cx);
+		s->memo = (StemMemo) {.mcxt = cx};
+		ts->slot = NULL;
 	}
 	return result;
 }

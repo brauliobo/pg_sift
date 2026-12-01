@@ -93,6 +93,8 @@ union_seg(SiftPlan *p, EvalLeaf *l, int s, int min_bound, uint8 *left_out)
 	SiftScoreRef ref = {(float4) p->st->dir->meta.k1, (float4) p->st->dir->meta.b, p->seg[s]->hdr->avgdl_ref};
 	LeafTerm   *t = MemoryContextAllocZero(p->mcxt, sizeof(LeafTerm));
 
+	if (l->field && sift_seg_nfields(p->seg[s]) >= l->field)
+		ref.avgdl_ref[l->field - 1] = sift_seg_field_avgdl_ref(p->seg[s], l->field - 1);
 	t->blob = sift_prefix_union(p->seg[s], l->m, l->wide_key, l->wide_keylen, &ref, p->scoring && l->scoring, min_bound, p->mcxt, &t->info, left_out, &t->blob_pinned);
 	t->term = l->wide;
 	t->len = l->widelen;
@@ -139,7 +141,7 @@ leaf_ub_max(const SiftPlan *p, const EvalLeaf *l, int s)
 			mb = Max(mb, l->terms[s][i].info.max_bound);
 	if (mb == 0)
 		return 0;
-	return sift_kern_ub_weight(l->deferred ? l->wide_w : l->terms[s][0].w, p->stats.avgdl, p->seg[s]->hdr->avgdl_ref, p->nleaves) * (float4) mb;
+	return sift_leaf_ub_weight(p, l, s, l->deferred ? l->wide_w : l->terms[s][0].w) * (float4) mb;
 }
 
 /* The largest score the scoring leaves give a document of each segment, summed once: the leaves a bound adds to one leaf are that sum without the leaf */
@@ -169,7 +171,7 @@ others_ub(const SiftPlan *p, int i, int s, const double *sum)
 static float4
 term_bound(const SiftPlan *p, int i, int s, int mb, float4 others)
 {
-	return sift_kern_ub_weight(p->leaves[i].wide_w, p->stats.avgdl, p->seg[s]->hdr->avgdl_ref, p->nleaves) * (float4) mb + others;
+	return sift_leaf_ub_weight(p, &p->leaves[i], s, p->leaves[i].wide_w) * (float4) mb + others;
 }
 
 /* A document that scores through a term with this bound is not above theta, so it is not among the K best that the K-th score theta names */
@@ -236,7 +238,7 @@ sift_plan_tail_doomed(const SiftPlan *p)
 static int
 tail_min_bound(const SiftPlan *p, int i, int s, float4 theta, float4 others)
 {
-	float4		ubw = sift_kern_ub_weight(p->leaves[i].wide_w, p->stats.avgdl, p->seg[s]->hdr->avgdl_ref, p->nleaves);
+	float4		ubw = sift_leaf_ub_weight(p, &p->leaves[i], s, p->leaves[i].wide_w);
 	double		est;
 	int			mb;
 

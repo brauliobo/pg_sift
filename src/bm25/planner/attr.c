@@ -11,7 +11,9 @@
 #include "nodes/makefuncs.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/pathnode.h"
 #include "parser/parsetree.h"
 #include "catalog/pg_class_d.h"
 #include "utils/array.h"
@@ -257,6 +259,22 @@ semi_expr_ok(Node *node, void *ctx)
 }
 
 static bool
+semi_scan_worthwhile(PlannerInfo *root, RelOptInfo *dim)
+{
+	Path		seq = {.parent = dim,.pathtarget = dim->reltarget};
+
+	if (dim->tuples <= 0 || dim->tuples > SIFT_SEMI_MAX_SET || dim->pages > (2 * 1024 * 1024) / BLCKSZ)
+		return false;
+	cost_seqscan(&seq, root, dim, NULL);
+	if (dim->cheapest_total_path)
+		return dim->cheapest_total_path->pathtype == T_SeqScan || compare_path_costs(dim->cheapest_total_path, &seq, TOTAL_COST) >= 0;
+	foreach_ptr(Path, path, dim->pathlist)
+		if (!path->param_info && compare_path_costs(path, &seq, TOTAL_COST) < 0)
+			return false;
+	return true;
+}
+
+static bool
 add_semi(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Node *docs_side, Node *key_side, Oid opno, List **semi, Relids *rels, double *sel)
 {
 	Oid			type;
@@ -275,7 +293,7 @@ add_semi(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Node *docs_side, 
 	dim = root->simple_rel_array[kv->varno];
 	rte = planner_rt_fetch(kv->varno, root);
 	if (dim == NULL || dim->reloptkind != RELOPT_BASEREL || rte->rtekind != RTE_RELATION || rte->inh || rte->relkind != RELKIND_RELATION ||
-		dim->baserestrictinfo == NIL || dim->rows > SIFT_SEMI_MAX_SET || dim->tuples <= 0)
+		dim->baserestrictinfo == NIL || !semi_scan_worthwhile(root, dim))
 		return false;
 	foreach_node(RestrictInfo, ri, dim->baserestrictinfo)
 	{

@@ -207,7 +207,7 @@ sift_hybrid_or_cost(const SiftHybridEst *e)
 	double		rpg = e->rows / Max(e->granules, 1.0),
 				kept = e->rows * e->sel_col,
 				matched = e->rows * e->sel_bm25,
-				kept_fetch = e->host == SIFT_HYB_HOST_TABLE ? HYB_TABLE_ROW : e->heap_fetch;
+				kept_fetch = e->host == SIFT_HYB_HOST_TABLE ? HYB_TABLE_ROW : e->covered ? HYB_F2_ROW + (1 - e->allvisfrac) * e->heap_fetch : e->heap_fetch;
 
 	return HYB_SETUP + e->bm25_dict_cost + e->col_granules * rpg * HYB_F2_ROW + kept * (HYB_BRIDGE_ADD + kept_fetch) + e->postings * HYB_POSTING + matched * e->heap_fetch;
 }

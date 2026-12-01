@@ -36,24 +36,34 @@ dead_field_sums(SiftSegment *seg, int nf, uint64 *dead)
 	{
 		if (!dc.dirty)
 			continue;
-		for (int p = 0; p < SIFT_SB_PAGES; p++)
+		for (int b = 0; b < SIFT_BLKS_PER_SB; b++)
 		{
-			uint64		present[SIFT_OFFMASK_WORDS],
-						live[SIFT_OFFMASK_WORDS];
+			uint64		masks[SIFT_BLK_PAGES][SIFT_OFFMASK_WORDS];
+			uint32		want = 0;
 
-			if (!sift_seg_page(seg, &dc, p, present, NULL))
+			for (int pg = 0; pg < SIFT_BLK_PAGES; pg++)
+			{
+				int			p = b * SIFT_BLK_PAGES + pg;
+				uint64		live[SIFT_OFFMASK_WORDS];
+
+				if (!sift_seg_page(seg, &dc, p, masks[pg], NULL))
+					continue;
+				sift_seg_page_live(seg, &dc, p, live);
+				for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
+					if ((masks[pg][wd] &= ~live[wd]) != 0)
+						want |= 1U << pg;
+			}
+			if (!want)
 				continue;
-			sift_seg_page_live(seg, &dc, p, live);
 			for (int f = 0; f < nf; f++)
 			{
 				const uint16 *rows[SIFT_BLK_PAGES];
-				const uint16 *row;
 
-				sift_seg_block_field_dl(seg, &dc, p / SIFT_BLK_PAGES, 1U << (p % SIFT_BLK_PAGES), f, rows);
-				row = rows[p % SIFT_BLK_PAGES];
-				for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
-					for (uint64 m = present[wd] & ~live[wd]; m; m &= m - 1)
-						dead[f] += row[wd * 64 + __builtin_ctzll(m)];
+				sift_seg_block_field_dl(seg, &dc, b, want, f, rows);
+				for (int pg = 0; pg < SIFT_BLK_PAGES; pg++)
+					for (int wd = 0; rows[pg] && wd < SIFT_OFFMASK_WORDS; wd++)
+						for (uint64 m = masks[pg][wd]; m; m &= m - 1)
+							dead[f] += rows[pg][wd * 64 + __builtin_ctzll(m)];
 			}
 		}
 	}
@@ -69,6 +79,18 @@ sift_seg_live_field_sums(SiftSegment *seg, uint64 *sum_dl)
 	sift_seg_field_sums(seg, sum_dl);
 	if (!(seg->entry.flags & SIFT_SEG_DIRTY))
 		return;
+	if (seg->fmt >= SIFT_SEGFMT_LIVEROWS)
+	{
+		SiftLive	l = seg_live(seg);
+		uint64		dead[SIFT_MAX_FIELDS];
+
+		if (sift_live2_dead_fields(&l, &live2(seg)->h, dead))
+		{
+			for (int f = 0; f < nf; f++)
+				sum_dl[f] -= dead[f];
+			return;
+		}
+	}
 	sift_seg_live_totals(seg, &ndocs, &sum);
 	if (ndocs < seg->hdr->ndocs)
 	{
@@ -159,6 +181,27 @@ sift_seg_legacy_field_dl(SiftSegment *seg, int nf, MemoryContext mcxt)
 	pfree(lf.tids);
 	pfree(lf.tf);
 	return lf.dl;
+}
+
+float4
+sift_seg_field_avgdl_ref(SiftSegment *seg, int field)
+{
+	const SiftFieldDlTrailer *ft = docmap(seg)->ft;
+
+	if (ft == NULL || field >= ft->nfields)
+		return seg->hdr->avgdl_ref;
+	return (float4) ((double) ft->sum_dl[field] / seg->hdr->ndocs);
+}
+
+uint16
+sift_seg_doc_field_dl(SiftSegment *seg, const SiftDocChunk *dc, int page, int off, const uint16 *legacy, int nf, int field)
+{
+	const uint16 *rows[SIFT_BLK_PAGES];
+
+	if (legacy)
+		return legacy[doc_rank(dc, indexed(seg, dc), page, off) * nf + field];
+	sift_seg_block_field_dl(seg, dc, page / SIFT_BLK_PAGES, 1U << (page % SIFT_BLK_PAGES), field, rows);
+	return rows[page % SIFT_BLK_PAGES][off];
 }
 
 void

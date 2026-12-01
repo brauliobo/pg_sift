@@ -602,24 +602,21 @@ rank_wbuf(SiftRanker *r, SiftTopK *tk)
 	const SiftPlan *p = r->plan;
 
 	for (int64 i = 0; i < p->nmhit; i++)
-		if ((p->filter == NULL || sift_filter_has(p->filter, p->mhit[i].key)) &&
+		if ((!p->score_root || p->mhit[i].score > 0) && (p->filter == NULL || sift_filter_has(p->filter, p->mhit[i].key)) &&
 			(p->bridge == NULL || sift_tidbridge_probe_tid(p->bridge, p->mhit[i].key, NULL) != SIFT_TIDPROBE_NO))
 			rank_candidate(r, tk, p->mhit[i].key, p->mhit[i].score, -1);
 }
 
-/*
- * A plan with a complement branch has matches that no leaf hits, so no bound finds them: every match of the iterator is a candidate. One
- * that no leaf scores scores 0 (the search ends once k are kept, as keys ascend); else its score comes from its text (rank_candidate
- * rescores), so the bound it is admitted with is infinite.
- */
 static void
 rank_zero(SiftRanker *r, SiftTopK *tk)
 {
 	SiftPlan   *p = r->plan;
-	SiftMatchIter *it = sift_iter_begin(p);
+	SiftMatchIter *it;
 	SiftPageMatch pm;
-	float4		bound = p->rescore ? INFINITY : 0;
 
+	if (p->score_root && sift_kern_topk_theta(tk) > 0)
+		return;
+	it = p->score_root ? sift_iter_zero(p) : sift_iter_begin(p);
 	while (sift_iter_next(it, &pm))
 	{
 		for (int w = 0; w < SIFT_OFFMASK_WORDS; w++)
@@ -630,15 +627,13 @@ rank_zero(SiftRanker *r, SiftTopK *tk)
 				CHECK_FOR_INTERRUPTS();
 				if ((p->filter == NULL || sift_filter_has(p->filter, key)) &&
 					(p->bridge == NULL || sift_tidbridge_probe_tid(p->bridge, key, NULL) != SIFT_TIDPROBE_NO))
-					rank_candidate(r, tk, key, bound, p->rescore ||
-						(pm.recheck && !sift_page_sure(&pm, w * 64 + pg_rightmost_one_pos64(m) + 1)) ? -1 : -2);
+					rank_candidate(r, tk, key, 0, pm.recheck && !sift_page_sure(&pm, w * 64 + pg_rightmost_one_pos64(m) + 1) ? -1 : -2);
 			}
-		if (!p->rescore && !r->ties && tk->n == tk->k)
+		if (!r->ties && tk->n == tk->k && pm.blk >= sift_key_block(tk->hit[0].key))
 			break;
 	}
 	sift_iter_end(it);
 }
-
 #define RANK_FIRST_BATCH	4
 #define RANK_BATCH			16
 
@@ -722,7 +717,7 @@ rank_units_streamed(SiftRanker *r, SiftTopK *tk)
 static void
 rank_units(SiftRanker *r, SiftTopK *tk)
 {
-	if (r->plan->complement)
+	if (r->plan->complement && !r->plan->score_root)
 	{
 		rank_zero(r, tk);
 		return;
@@ -732,6 +727,8 @@ rank_units(SiftRanker *r, SiftTopK *tk)
 		rank_units_batched(r, tk);
 	else
 		rank_units_streamed(r, tk);
+	if (r->plan->score_root)
+		rank_zero(r, tk);
 }
 
 /*
@@ -750,7 +747,7 @@ rank_units_shared(SiftRanker *r, SiftTopK *tk)
 	if (sift_par_claim_wbuf(r->par))
 	{
 		if (r->plan->complement)
-			rank_zero(r, tk);
+			rank_units(r, tk);
 		else
 			rank_wbuf(r, tk);
 		sift_par_raise_theta(r->par, sift_kern_topk_theta(tk));

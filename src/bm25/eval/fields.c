@@ -77,3 +77,18 @@ rank_field_knorm(SiftPlan *p, SiftSegment *seg, const SiftDocChunk *dc, int bloc
 		wk->lknorm[f] = wk->fknorm[f];
 	}
 }
+
+float4
+sift_leaf_ub_weight(const SiftPlan *p, const EvalLeaf *l, int s, float4 weight)
+{
+	SiftSegment *seg = p->seg[s];
+	double		avg = p->stats.avgdl,
+				ref = seg->hdr->avgdl_ref;
+
+	if (l->field && sift_seg_nfields(seg) >= l->field)
+	{
+		avg = p->bmf[l->field - 1].avgdl;
+		ref = sift_seg_field_avgdl_ref(seg, l->field - 1);
+	}
+	return sift_kern_ub_weight(weight, avg, ref > 0 ? ref : 1.0, p->nleaves);
+}

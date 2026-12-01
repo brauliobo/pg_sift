@@ -32,10 +32,11 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
  *      the empty block 1 as an index without segments; or a write buffer of a sift_col index with the range of a key in the head of its pages (column format 55,
  *      SIFT_COL_FORMAT_WBUFKEY): an older library refuses the index instead of reading a page head longer than it knows as damage
  * 1.8: write-buffer pages of a fielded BM25 index hold field-length totals after the wide bloom.
+ * 1.9: fielded BM25 segments store vacuumed field-length totals beside the liveness header.
  * SIFT_FORMAT_MINOR is what this build reads; a metapage starts at SIFT_FORMAT_MINOR_BASE, so that an index or table with neither is still
  * read by the 3.0 library (a sift_col index is never raised: its segment formats are the column engine's own, col/col.h; only a chained directory or a write buffer with key ranges raises it)
  */
-#define SIFT_FORMAT_MINOR		8
+#define SIFT_FORMAT_MINOR		9
 #define SIFT_FORMAT_MINOR_DIRCHAIN	7	/* what a metapage with a chained directory needs */
 #define SIFT_FORMAT_MINOR_WBUFKEY	7	/* what a metapage of a sift_col index whose write buffer has the range of a key in its pages needs */
 #define SIFT_FORMAT_MINOR_CONFIG	5	/* what a metapage that names the text search configuration of the stemmer needs */
@@ -66,6 +67,7 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
 #define SIFT_SEGFMT_POSBLK		4
 #define SIFT_SEGFMT_ATTR		5
 #define SIFT_SEGFMT_FIELDDL		6
+#define SIFT_SEGFMT_FIELDLIVE	9
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 #define SIFT_WRITE_SEGFMT		SIFT_SEGFMT_RANKBITS
 #else

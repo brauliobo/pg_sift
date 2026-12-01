@@ -14,7 +14,8 @@
 #include "executor/nodeIndexscan.h"
 #include "executor/tuptable.h"
 #include "nodes/execnodes.h"
-#include "storage/buffile.h"
+#include "utils/tuplestore.h"
+#include "core/u64set.h"
 
 #include "agg/hybrid/int.h"
 #include "agg/hybrid/quals.h"
@@ -34,6 +35,7 @@ typedef struct HybridCol
 	HybridColKind kind;
 	int			attno;				/* heap column of a HC_VAR */
 	Oid			typid;
+	int			scale;
 	int			leaf;				/* B: its leaf in the store, -1 when the store does not give the column back */
 } HybridCol;
 
@@ -41,8 +43,7 @@ typedef struct HybridRow
 {
 	SiftKey		key;
 	float4		score;
-	Datum	   *vals;
-	bool	   *nulls;
+	Size		value_at;
 	bool		need_heap;			/* a value the leaf could not hold: this row is read from the heap */
 } HybridRow;
 
@@ -127,14 +128,22 @@ typedef struct HybridState
 	ItemPointerData fetched_tid;
 	ItemPointerData out_tid;
 	HybridRow  *rows;
+	Datum	   *vals;
+	bool	   *nulls;
 	int			nrows,
 				rows_cap,
+				vals_cap,
 				pos;
 	MemoryContext chunk_cxt;
 	bool		chunks_done;
 	uint64		granules_seen,
 				granules_skipped;
-	BufFile    *or_keys;		/* SIFT_HYB_OR: the keys the structured quals took, read back before the matches */
+	Tuplestorestate *or_rows;
+	TupleTableSlot *or_slot;
+	SiftU64Set	or_taken;
+	uint32		or_taken_max;
+	bool		or_overflow;
+	bool		or_col_empty;
 	bool		or_matches;		/* SIFT_HYB_OR: the keys are all read */
 	bool		point;			/* B with at most SIFT_TIDB_POINT_MAX hits: no store scan */
 	uint64		point_verifies;
@@ -176,6 +185,7 @@ extern bool sift_hybrid_verify_b(void *arg, ItemPointer tid, bool want_doc, text
 extern bool sift_hybrid_verify_point(void *arg, ItemPointer tid, bool want_doc, text **doc);
 extern bool sift_hybrid_verify_rest(void *arg, ItemPointer tid, bool want_doc, text **doc);
 /* SIFT_HYB_OR: the heap shows the version of tid (kept in the heap slot) and the structured quals do not take it: the match alone does */
+extern void sift_hybrid_or_remember(HybridState *st, SiftKey key);
 extern bool sift_hybrid_rest_row(HybridState *st, ItemPointer tid);
 extern bool sift_hybrid_next_hit(void *arg, SiftKey *key, float4 *score);
 /* The text plan of a scan that reads no score and wants no order: the matches in heap order, unless the plan needs the text of a hit (a phrase) */
