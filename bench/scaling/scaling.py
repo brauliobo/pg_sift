@@ -29,9 +29,11 @@ def psql(sql, check=True):
 
 
 def drop_schema(name):
-    """one transaction per table: a single DROP SCHEMA over thousands of partitions runs out of lock slots (max_locks_per_transaction)"""
-    psql(f"select format('drop table %s', c.oid::regclass) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'scal_{name}' "
-         f"and c.relkind in ('r', 'p') order by c.relispartition desc \\gexec\ndrop schema if exists scal_{name} cascade;")
+    """batched transactions (50 tables per DROP TABLE): one DROP SCHEMA over thousands of partitions runs out of lock slots (max_locks_per_transaction)"""
+    psql(f"select format('drop table %s', string_agg(c.oid::regclass::text, ', ')) from ("
+         f"select c.oid, c.relispartition, row_number() over (partition by c.relispartition order by c.oid) - 1 as rn "
+         f"from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'scal_{name}' and c.relkind in ('r', 'p')"
+         f") c group by c.relispartition, c.rn / 50 order by c.relispartition desc, c.rn / 50 \\gexec\ndrop schema if exists scal_{name} cascade;")
 
 
 def load_cases(gate=False, quick=False):

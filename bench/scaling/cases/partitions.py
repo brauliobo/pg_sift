@@ -9,11 +9,15 @@ ROWS = 500
 
 def build(rows):
     def setup(size):
+        parts = []
+        for start in range(0, size, 50):
+            end = min(start + 50, size)
+            stmts = ''.join(f'create table t_{i} partition of t for values from ({i * rows}) to ({(i + 1) * rows});\n' for i in range(start, end))
+            parts.append(f'begin;\n{stmts}commit;\n')
         return f"""create table t (k int, v int) partition by range (k);
-select format('create table t_%s partition of t for values from (%s) to (%s)', i, i * {rows}, (i + 1) * {rows}) from generate_series(0, {size - 1}) i \\gexec
-insert into t select i, i % 100 from generate_series(0, {size * rows - 1}) i;
-create index ix on t using sift_col (k, v);
+{''.join(parts)}insert into t select i, i % 100 from generate_series(0, {size * rows - 1}) i;
 vacuum freeze t;
+create index ix on t using sift_col (k, v);
 analyze t;"""
     return setup
 

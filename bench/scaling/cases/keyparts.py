@@ -10,9 +10,14 @@ PER, KEYS = 20, 100
 
 def setup(size):
     rows = f"select (i / {PER}) as p, date '2024-01-01' + ((i % {PER}) * 800 / {PER}) as d, (i % 7) as s, i % 100 as v, repeat('x', 150) as pad from generate_series(0, {size * PER - 1}) i"
+    nparts = (size + KEYS - 1) // KEYS
+    parts = []
+    for start in range(0, nparts, 50):
+        end = min(start + 50, nparts)
+        stmts = ''.join(f'create table par_{i} partition of par for values from ({i * KEYS}) to ({(i + 1) * KEYS});\n' for i in range(start, end))
+        parts.append(f'begin;\n{stmts}commit;\n')
     return f"""create table par (p int, d date, s int, v int, pad text) partition by range (p);
-select format('create table par_%s partition of par for values from (%s) to (%s)', i, i * {KEYS}, (i + 1) * {KEYS}) from generate_series(0, {(size + KEYS - 1) // KEYS - 1}) i \\gexec
-insert into par {rows};
+{''.join(parts)}insert into par {rows};
 create table one as select * from par;
 vacuum freeze par; vacuum freeze one;
 create index par_ix on par using sift_col (p, d, s, v);
