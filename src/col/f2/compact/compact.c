@@ -50,8 +50,6 @@ inserter_of(uint32 xmin, SiftXidHorizonCache *hc, FullTransactionId *stripped)
 {
 	if (!TransactionIdIsNormal(xmin))
 		return INS_FREEZE;
-	if (!sift_xid_horizon_older(hc, xmin))
-		return INS_KEEP;
 	switch (sift_xid_horizon_status(hc, xmin))
 	{
 		case SIFT_H_COMMITTED_OLD:

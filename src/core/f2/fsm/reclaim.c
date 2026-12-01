@@ -17,7 +17,7 @@
 static FullTransactionId
 quarantine_lag(Relation rel, uint64 held)
 {
-	if (!sift_maint_standby_streams() || held > RelationGetNumberOfBlocks(rel) / SIFT_FSM_LAG_PRESSURE_DIV)
+	if (!sift_maint_standby_streams() || held > Max(RelationGetNumberOfBlocks(rel) / SIFT_FSM_LAG_PRESSURE_DIV, SIFT_FSM_LAG_MIN_BLOCKS))
 		return InvalidFullTransactionId;
 	return sift_standby_safe_horizon(rel, false);
 }

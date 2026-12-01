@@ -23,6 +23,7 @@
 #define SIFT_FSM_REUSE_PIECES	16		/* a stream takes no more than this many extents of one class for what it still wants ... */
 #define SIFT_FSM_SMALL_PIECES	4		/* ... and of a class below SIFT_FSM_SMALL_CLASS, so that a part is never a run of single blocks */
 #define SIFT_FSM_LAG_PRESSURE_DIV 10	/* a standby-safe quarantine holding more than 1/this of the index is released at the raw horizon */
+#define SIFT_FSM_LAG_MIN_BLOCKS	64		/* floor on quarantine lag pressure so small relations keep standby-safe quarantine */
 
 /* One call of the allocator: block 0 held by the caller, exclusively unless shared says otherwise */
 typedef struct FsmCtx
