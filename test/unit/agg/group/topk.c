@@ -89,7 +89,7 @@ fill(void *arg)
 	Datum		values[3] = {0, PointerGetDatum(f->v), PointerGetDatum(f->v)};
 	bool		isnull[3] = {false, false, false};
 
-	f->t = sift_gtopk_new(CurrentMemoryContext, f->k, desc_of(f->ncols), 1, &item);
+	f->t = sift_gtopk_new(CurrentMemoryContext, f->k, desc_of(f->ncols), 1, &item, false);
 	for (f->put = 0; f->put < f->rows; f->put++)
 	{
 		values[0] = Int64GetDatum(-(int64) f->put);
@@ -130,7 +130,7 @@ test_values_past_work_mem_move_to_a_sort(void)
 
 	work_mem = 1024;
 	SIFT_CHECK(!run(&f));
-	SIFT_CHECK(f.put == 8 && strstr(pgshim_errmsg, "moved to a sort") != NULL);
+	SIFT_CHECKF(f.put == 7 && strstr(pgshim_errmsg, "moved to a sort") != NULL, "%u rows before the sort: %s", f.put, pgshim_errmsg);
 	pgshim_reset();
 	work_mem = 4096;
 }

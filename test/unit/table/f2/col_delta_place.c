@@ -2,7 +2,6 @@
  * test/unit/table/f2/col_delta_place.c - where the fold of a column delta chain finds the rows its records name (table/f2/col_delta/fold.c, place_rows): outputs that hold one address twice
  * are reported, with nothing written past the placement, whether the extra rows outnumber the addresses wanted or not.
  */
-#define SIFT_S49_STANDALONE 1
 
 #include "postgres.h"
 
@@ -43,6 +42,12 @@ SiftGranuleDesc *
 sift_part_granule_dir(Relation rel, const SiftPart *part)
 {
 	return dir;
+}
+
+const SiftSecDirEntry *
+sift_part_section(const SiftPart *part, uint16 tag)
+{
+	return NULL;
 }
 
 void *

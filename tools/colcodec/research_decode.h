@@ -40,8 +40,7 @@ speed_int(const Col *c)
 				t_z4,
 				t_z3,
 				t_raw;
-	size_t		sz = 0,
-				szz = 0;
+	size_t		sz = 0;
 	int			wide = c->width == 8;
 	char		encs[64] = "";
 	u8		   *zbuf = malloc(g_chunk * 8 + 1024),
@@ -110,7 +109,6 @@ speed_int(const Col *c)
 	{
 		size_t		cl = z_comp(&algs[ALG_ZSTD3], enc[k].p, enc[k].n, zbuf, g_chunk * 8 + 1024);
 
-		szz += cl;
 		encz[k].p = malloc(cl);
 		encz[k].n = cl;
 		memcpy(encz[k].p, zbuf, cl);

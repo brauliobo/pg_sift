@@ -109,7 +109,7 @@ unique_term_of_no_terms(void)
 	uint32		dl = 0;
 
 	SIFT_CHECKF(sift_bm25_unique_terms(an, NULL, 0, UINT64CONST(42), &dl, &out) == 1, "the key term alone");
-	SIFT_CHECKF(out[0].len == UNIQUE_KEY_BYTES && dl == 1, "the key term and its length");
+	SIFT_CHECKF(out[0].len == SIFT_UNIQUE_TERM_BYTES && dl == 1, "the key term and its length");
 }
 
 int

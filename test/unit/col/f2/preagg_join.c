@@ -17,6 +17,12 @@ static FormData_pg_class fake_class;
 static RelationData fake_rel = {.rd_rel = &fake_class};
 static char *section;
 
+MemoryContext
+GetMemoryChunkContext(void *pointer)
+{
+	pgshim_unreached("GetMemoryChunkContext");
+}
+
 const char *
 sift_index_ident(Relation index)
 {
@@ -55,6 +61,7 @@ typedef struct JoinArgs
 {
 	SiftPart	part;
 	SiftPart   *src[1];
+	SiftGranuleDesc dir[4];
 	uint64		len;
 	void	   *out;
 } JoinArgs;
@@ -64,7 +71,7 @@ join_it(void *arg)
 {
 	JoinArgs   *a = arg;
 
-	a->out = sift_preagg_v2_join(&fake_rel, a->src, 1, &a->len);
+	a->out = sift_preagg_v2_join(&fake_rel, a->src, 1, a->dir, NULL, &a->len);
 }
 
 /* A section of one cube of no cells whose header says where the cubes and the sets of distinct values are */

@@ -1,21 +1,22 @@
 # The engine threads: the pool, the arena and the operators of src/agg that run on pool threads, on the host stand-in of agg/par/host.c.
-POOL_LIB     = core/par/arena.c core/par/morsel.c core/par/pool.c core/par/radix.c core/par/topk.c
+POOL_LIB     = core/par/arena.c core/par/morsel.c core/par/pool.c core/par/radix.c core/par/topk.c col/compress.c
 HOST         = $(B)/agg/par/host.o
 GROUP_LIB    = agg/par/group.c agg/par/group_key.c agg/group/cmp.c agg/distinct/u64.c agg/kern/hash.c
 DISTINCT_LIB = agg/par/distinct.c agg/par/distinct_p2.c agg/par/keytab.c agg/distinct/u64.c agg/kern/hash.c
-SINK_LIB     = $(POOL_LIB) agg/par/wordsink.c $(GROUP_LIB) agg/pipe.c agg/star/exec.c agg/gather.c
+SINK_LIB     = $(POOL_LIB) agg/par/wordsink.c $(GROUP_LIB) agg/pipe.c agg/join/series.c agg/star/exec.c agg/star/dense.c agg/gather.c
 WINDOW_LIB   = agg/win/datebin.c agg/tseries_fast.c agg/win/x_var.c
 
 TESTS   += core/par/arena core/par/pool core/par/ring agg/inset agg/gather agg/pct agg/jsonb_order agg/par/rows agg/par/radix agg/par/distinct \
            agg/par/derive agg/par/tseries agg/par/star agg/par/unnest agg/par/win
 BENCHES += core/par/arena_bench agg/par/radix_bench
-AUTOSTUB += agg/pct agg/jsonb_order
+AUTOSTUB += agg/pct agg/jsonb_order agg/par/star agg/par/unnest agg/par/win
 XFLAGS_agg/jsonb_order = -Wno-unused-function
 
 LIB_core/par/arena        = core/par/arena.c col/compress.c
 LIB_core/par/arena_bench  = core/par/arena.c
 LIB_core/par/pool         = $(POOL_LIB)
 FX_core/par/pool          = $(HOST)
+$(B)/core/par/pool: LDFLAGS += -Wl,--wrap=sift_colz_thread_fini
 LIB_core/par/ring         = $(POOL_LIB)
 FX_core/par/ring          = $(HOST)
 LIB_agg/inset          = agg/inset/filter.c
@@ -36,7 +37,7 @@ LIB_agg/par/star       = $(SINK_LIB) agg/par/star.c
 FX_agg/par/star        = $(HOST) $(B)/agg/par/pipe_stubs.o
 LIB_agg/par/unnest     = $(SINK_LIB) agg/par/unnest.c agg/unnest/unnest.c agg/unnest/pairs.c
 FX_agg/par/unnest      = $(HOST) $(B)/agg/par/pipe_stubs.o
-LIB_agg/par/win        = core/par/arena.c agg/par/winpart.c $(WINDOW_LIB)
+LIB_agg/par/win        = core/par/arena.c agg/par/winpart.c agg/window.c $(WINDOW_LIB)
 FX_agg/par/win         = $(HOST)
 
 TESTS    += agg/group/topk
@@ -50,7 +51,7 @@ XFLAGS_agg/distinct/set      = -Wno-unused-function
 
 TESTS    += agg/star/exec agg/ht/rec agg/group/fast agg/dictseen agg/par/scan
 AUTOSTUB += agg/star/exec agg/ht/rec agg/group/fast agg/dictseen agg/par/scan
-LIB_agg/star/exec = agg/star/exec.c
+LIB_agg/star/exec = agg/star/exec.c agg/star/dense.c
 FX_agg/par/scan   = $(HOST)
 
 TESTS    += agg/ht/core agg/ht/spill

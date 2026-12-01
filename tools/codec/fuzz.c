@@ -205,7 +205,7 @@ static void one(long seed, long iter)
 	size_t len, olen;
 	uint32_t n, on;
 	cur_seed = seed, cur_iter = iter;
-	rng = ((uint64_t)seed * 0x9e3779b97f4a7c15ull) ^ ((uint64_t)(iter + 1) * 0xbf58476d1ce4e5b9ull) | 1;
+	rng = (((uint64_t)seed * 0x9e3779b97f4a7c15ull) ^ ((uint64_t)(iter + 1) * 0xbf58476d1ce4e5b9ull)) | 1;
 	for (int i = 0; i < 4; i++) rnd();
 	uint8_t *g = gen_blob(&len, &n), *og = gen_blob(&olen, &on);
 	uint8_t *m = malloc(len + PAD), *om = malloc(olen + PAD);

@@ -24,12 +24,6 @@ add_size(Size a, Size b)
 	return a + b;
 }
 
-Size
-mul_size(Size a, Size b)
-{
-	return a * b;
-}
-
 dsa_pointer
 dsa_allocate_extended(dsa_area *a, size_t size, int flags)
 {

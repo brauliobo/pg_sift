@@ -361,9 +361,12 @@ job_stop(void *ctx)
 
 static int	fini_calls;
 
-static void
-count_fini(void)
+extern void __real_sift_colz_thread_fini(void);
+
+void
+__wrap_sift_colz_thread_fini(void)
 {
+	__real_sift_colz_thread_fini();
 	__atomic_fetch_add(&fini_calls, 1, __ATOMIC_RELAXED);
 }
 
@@ -374,8 +377,10 @@ test_pool_threads(void)
 	SIFT_CHECK(sift_par_pool_usable() && sift_par_pool_threads() == 4);
 	max_parallel_workers_per_gather = 0;
 	SIFT_CHECK(sift_par_pool_threads() == 1);
-	max_parallel_workers_per_gather = 40;
+	max_parallel_workers_per_gather = SIFT_PAR_MAX_THREADS;
+	max_parallel_workers = SIFT_PAR_MAX_THREADS;
 	SIFT_CHECK(sift_par_pool_threads() == SIFT_PAR_MAX_THREADS);
+	max_parallel_workers = 64;
 	ParallelWorkerNumber = 0;
 	SIFT_CHECK(!sift_par_pool_usable() && sift_par_pool_threads() == 1);
 	ParallelWorkerNumber = -1;
@@ -547,8 +552,6 @@ test_pool_jobs(void)
 	static PoolJob j;
 	sigset_t	cur;
 
-	sift_par_pool_on_thread_exit(count_fini);
-	sift_par_pool_on_thread_exit(count_fini);
 	for (int round = 0; round < 2000; round++)
 	{
 		const int	n = 2 + round % 3;

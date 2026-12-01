@@ -463,7 +463,8 @@ add_fsst(SiftRng *r, uint32 n)
 	FsstCase   *f = xalloc(sizeof(FsstCase));
 	const char **p = xalloc(sizeof(char *) * n);
 	uint32	   *len = xalloc(sizeof(uint32) * n),
-				at = 0;
+				at = 0,
+				permille;
 	uint8	   *buf;
 	StringInfoData t;
 
@@ -474,7 +475,8 @@ add_fsst(SiftRng *r, uint32 n)
 		len[i] = f->off[i + 1] - f->off[i];
 	}
 	f->n = n;
-	SIFT_CHECK(sift_fsst_train(&f->t, (const char *const *) p, len, n) < 1000);
+	sift_fsst_train(&f->t, p, len, n, &permille);
+	SIFT_CHECK(permille < 1000);
 	buf = xalloc(2 * (size_t) f->total + 16);
 	f->eoff = xalloc(sizeof(uint32) * (n + 1));
 	for (uint32 i = 0; i < n; i++)
@@ -853,14 +855,14 @@ static void
 build_strings(SiftRng *r, Corpus *c)
 {
 	static const char *const pol[] = {"none", "lz4", "zstd"};
-	uint8		dict[SIFT_ZSTD_DICT_MAX_BYTES];
+	uint8	   *dict = palloc(SIFT_ZSTD_DICT_MAX_BYTES);
 	Size		sizes_[300],
 				dictlen;
 	uint32	   *off;
 	char	   *bytes;
 	uint32		total;
-	void	   *cdict,
-			   *ddict;
+	void	   *cdict;
+	const void *ddict;
 	int			forms[4] = {0};
 
 	for (int k = 0; k < 4; k++)
@@ -870,12 +872,13 @@ build_strings(SiftRng *r, Corpus *c)
 	gen_strs(r, 0, 300, &off, &bytes, &total);
 	for (int i = 0; i < 300; i++)
 		sizes_[i] = off[i + 1] - off[i];
-	dictlen = sift_colz_zstd_train_dict(dict, sizeof(dict), bytes, sizes_, 300);
+	dictlen = sift_colz_zstd_train_dict(dict, SIFT_ZSTD_DICT_MAX_BYTES, bytes, sizes_, 300);
 	SIFT_CHECK(dictlen > 0);
 	cdict = sift_colz_zstd_create_cdict(dict, dictlen, 3);
-	ddict = sift_colz_zstd_create_ddict(dict, dictlen);
+	ddict = sift_colz_zstd_create_ddict(CurrentMemoryContext, dict, dictlen);
 	c->strs[c->nstrs++] = add_strs(r, 0, 2000, "zstd", cdict, ddict);
 	c->strs[c->nstrs++] = add_strs(r, 0, 64, "zstd", cdict, ddict);
+	sift_colz_zstd_free_cdict(cdict);
 	for (int i = 0; i < c->nstrs; i++)
 		forms[c->strs[i].form < 4 ? c->strs[i].form : 3]++;
 	for (int f = 0; f < 4; f++)

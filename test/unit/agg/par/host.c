@@ -98,9 +98,3 @@ add_size(Size s1, Size s2)
 {
 	return s1 + s2;
 }
-
-Size
-mul_size(Size s1, Size s2)
-{
-	return s1 * s2;
-}

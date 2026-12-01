@@ -129,16 +129,15 @@ passes(const Data *d, uint32 e)
 static SiftUnSlot *
 make_slot(const Data *d, uint32 s, const Stmt *st)
 {
-	SiftUnSlot *sl = vec_mem(sizeof(SiftUnSlot));
 	const SiftVecType *type = st->type;
 	const uint32 at = s * SIFT_VEC_LEN,
 				base = d->first[at],
 				nelems = d->first[at + SIFT_VEC_LEN] - base;
-	char	   *strs = calloc(1, (size_t) (PARENTS + 2 * nelems) * 40 + 64);
-	char	   *sat = strs;
+	const size_t str_bytes = (size_t) (PARENTS + 2 * nelems) * 40 + 64;
+	SiftUnSlot *sl = vec_mem(sizeof(*sl) + str_bytes);
+	char	   *sat = (char *) (sl + 1);
 
-	memset(sl, 0, sizeof(*sl));
-	sl->str = strs;
+	memset(sl, 0, sizeof(*sl) + str_bytes);
 	sl->n = SIFT_VEC_LEN;
 	sl->nelems = nelems;
 	sl->ncols = 3;
@@ -232,7 +231,6 @@ free_slot(SiftUnSlot *sl)
 		free(sl->evalid[c]);
 	}
 	free(sl->ebits);
-	free(sl->str);
 	free(sl);
 }
 
