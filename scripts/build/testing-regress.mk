@@ -140,6 +140,7 @@ TESTING_REGRESS += agg/point_keys
 TESTING_REGRESS += agg/point_keys_f2
 TESTING_REGRESS += agg/pooler_params
 TESTING_REGRESS += agg/preagg/minmax
+TESTING_REGRESS += agg/preagg/shredded_path_dims_and_maps
 TESTING_REGRESS += agg/preagg_v2
 TESTING_REGRESS += agg/preagg_v2_oracle
 TESTING_REGRESS += agg/prepared_quarantine

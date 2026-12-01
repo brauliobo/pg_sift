@@ -144,7 +144,7 @@ agg_cubeable(const SiftAggSpec *spec, const SiftAggCall *a, bool sketches, bool 
 		case SAGG_MAX:
 			return cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64;
 		case SAGG_COUNT_DISTINCT:
-			return (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_TEXT) && a->arg.typid != NUMERICOID;
+			return (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_TEXT || (paths && a->arg.jleaf > 0 && cls == SAGG_C_BOOL)) && a->arg.typid != NUMERICOID;
 		case SAGG_GEN_PG:
 			return sketches && sift_agg_agg_sketch(spec, a);
 		default:
@@ -152,8 +152,8 @@ agg_cubeable(const SiftAggSpec *spec, const SiftAggCall *a, bool sketches, bool 
 	}
 }
 
-bool
-sift_agg_key_cubeable(const SiftAggSpec *spec, int i)
+static bool
+key_cubeable(const SiftAggSpec *spec, int i, bool paths)
 {
 	const SiftAggCol *k = &spec->key[i];
 	const SiftAggClass cls = sift_agg_class(k->typid);
@@ -161,7 +161,13 @@ sift_agg_key_cubeable(const SiftAggSpec *spec, int i)
 	for (int b = 0; b < spec->nbins; b++)
 		if (spec->bin[b].key == i)
 			return false;
-	return k->src == SAGG_SRC_ATTR && k->jleaf == 0 && k->derive == 0 && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT) && !sift_agg_key_generic(spec, k);
+	return k->src == SAGG_SRC_ATTR && (k->jleaf == 0 || (paths && k->jmember == 0 && !k->jtype)) && k->derive == 0 && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT) && !sift_agg_key_generic(spec, k);
+}
+
+bool
+sift_agg_key_cubeable(const SiftAggSpec *spec, int i)
+{
+	return key_cubeable(spec, i, false);
 }
 
 static bool
@@ -186,7 +192,7 @@ bool
 sift_agg_spec_cubeable(const SiftAggSpec *spec, bool sketches, bool paths)
 {
 	for (int i = 0; i < spec->nkeys; i++)
-		if (!sift_agg_key_cubeable(spec, i))
+		if (!key_cubeable(spec, i, paths))
 			return false;
 	return spec_cube_aggs(spec, sketches, paths);
 }

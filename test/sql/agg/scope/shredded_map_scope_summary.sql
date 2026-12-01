@@ -77,6 +77,12 @@ WITH (key_order = 'item_id, ts', paths = 'meta.* float8', preagg = 'off',
       scope = 'grp_id: item_id -> grp(item_id, grp_id)', track_changes = 'ctid');
 SELECT check_scope(:'whole', 'stored') AS dictionary_discovery;
 
+DROP INDEX fact_scope;
+CREATE INDEX fact_scope ON fact USING sift_col (id, item_id, ts, score, meta)
+WITH (key_order = 'item_id, ts', paths = 'meta.* float4',
+      scope = 'grp_id: item_id -> grp(item_id, grp_id)', track_changes = 'ctid');
+SELECT check_scope('SELECT avg((meta->>''k1'')::real), count((meta->>''k1'')::real)' || :'from', 'stored') AS float4_map;
+
 DROP FUNCTION check_scope(text, text);
 DROP TABLE fact, grp;
 DROP EXTENSION pg_sift_test;

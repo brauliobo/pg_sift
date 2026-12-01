@@ -260,7 +260,7 @@ sift_chunk_put_int(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 		sift_put_cc_ints(s, vals, nn, opt);
 		ref->enc |= SIFT_CENC_NUM64;
 	}
-	else if (col->hint == SIFT_CHINT_BOOL && min != max)
+	else if ((col->hint == SIFT_CHINT_BOOL || col->hint == SIFT_CHINT_DOC_PRESENT) && min != max)
 	{
 		put_bits(s, vals, nn);
 		ref->enc |= SIFT_CENC_BOOL_BITS;

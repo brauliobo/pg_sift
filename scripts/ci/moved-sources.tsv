@@ -1130,3 +1130,5 @@ src/core/maint/pace.c	src/core/f2/pace.c
 src/core/maint/pace.h	src/core/f2/pace.h	
 src/core/f1/space/space.c	src/core/shrink.c	
 src/agg/plan/path_build.c	src/agg/vexpr.c	sift_agg_
+src/col/f2/agg/preagg_pred.c	src/col/f2/agg/preagg.c	sift_agg_preagg_
+src/col/f2/preagg/plan.c	src/col/f2/preagg/v2.c	sift_pag_

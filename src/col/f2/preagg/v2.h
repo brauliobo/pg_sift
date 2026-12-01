@@ -58,8 +58,8 @@ typedef enum SiftPreaggMeasKind
 
 #define SIFT_PCUBE_NULL_GROUPS	(UINT8_C(1) << 0)	/* some group of the cube has a NULL dimension */
 /*
- * The cube groups the elements of a map, not the rows: its dimension is the `#key` leaf of the map (a dictionary code) and its measures are the value leaves of the same map, so a cell counts the
- * members with its key. A granule with a row whose document the map leaves cannot hold, or a member they cannot hold, has no cells in it. A granule with no member has one cell of no rows.
+ * A map cube has the map's dictionary-coded `#key` dimension and measures from the same map. A granule with an unheld document or member has no cells.
+ * With a leading row dimension, a cell whose map-key dimension is NULL holds the number of rows in its group, including rows without members.
  */
 #define SIFT_PCUBE_ELEMENTS		(UINT8_C(1) << 1)
 /*
