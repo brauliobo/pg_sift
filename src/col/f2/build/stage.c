@@ -447,8 +447,13 @@ sift_f2_stage_flush_work(SiftF2Stage *st, SiftRowBuf *rb, const SiftPendDelRec *
 		store_slice(st, p, (uint32) (hi - cur_lo), (uint32) ndels, (uint32) slice_buf.len, slice_buf.data, (uint32) slice_buf.len);
 		cur_lo = hi;
 	}
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(tmp_cx);
+	{
+		Size		tmp_freed = MemoryContextMemAllocated(tmp_cx, true);
+
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(tmp_cx);
+		sift_mem_release_os(tmp_freed);
+	}
 }
 
 void
@@ -818,8 +823,13 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 	for (int w = 0; w < st->nparticipants; w++)
 		if (spill_handles[w] != NULL)
 			BufFileClose(spill_handles[w]);
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(merge_cx);
+	{
+		Size		merge_freed = MemoryContextMemAllocated(merge_cx, true);
+
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(merge_cx);
+		sift_mem_release_os(merge_freed);
+	}
 }
 
 void
@@ -862,7 +872,7 @@ sift_f2_stage_end(SiftF2Stage *st)
 			st->reduce_files[r] = NULL;
 		}
 	}
-	freed = st->pool_used;
+	freed = Max(st->pool_used, MemoryContextMemAllocated(st->cx, true));
 	MemoryContextDelete(st->cx);
 	sift_mem_release_os(freed);
 }

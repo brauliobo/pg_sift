@@ -23,9 +23,19 @@ max_worker_processes = 12
 max_parallel_workers = 8
 max_parallel_maintenance_workers = 4
 min_parallel_table_scan_size = 0
-max_wal_size = 512MB
+max_wal_size = 128MB
 ${SIFT_TESTING:+sift.test_create_format1 = off}"
+# Disable Transparent Huge Pages on the postmaster so leader + parallel workers grow by 4 KB pages, not 2 MB THP steps.
+pg_ctl() {
+	python3 -I -c '
+import ctypes, os, sys
+try: ctypes.CDLL(None).prctl(41, 1, 0, 0, 0)
+except Exception: pass
+os.execvp("pg_ctl", ["pg_ctl"] + sys.argv[1:])
+' "$@"
+}
 node_start beg || bail "start failed"
+unset -f pg_ctl
 sql beg "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" "CREATE EXTENSION pg_walinspect" >/dev/null || bail "extension failed"
 
 D=$(dir beg)
@@ -135,7 +145,7 @@ CREATE TABLE $tbl (
 	payload jsonb NOT NULL
 ) WITH (autovacuum_enabled = off, parallel_workers = 4);
 INSERT INTO $tbl
-SELECT i, 1 + (i * 7919) % 2000,
+SELECT i, 1 + (i::bigint * 7919) % 2000,
        timestamptz '2025-01-01' + (i % 86400) * interval '1 second',
        (i % 1000) / 10.0,
        jsonb_build_object(
@@ -241,13 +251,13 @@ sql beg "DROP INDEX events_wide_idx" >/dev/null
 
 # ---------------------------------------------------------------------------
 # Archetype 2: Compressed overflow (idx_bytes ~ 3x mwm, 4 workers, mwm = 1MB)
-# Main overflow run at 80k rows (~3.5 MB idx ~ 3.4x mwm); 160k run checks beta_rss <= 8 B/row.
+# Main overflow run at 80k rows (~3.5 MB idx ~ 3.4x mwm); 4x (320k) run checks beta_rss <= 8 B/row
+# over a 240k-row delta so 5-process Phase 2 sawtooth alignment noise (~0.5-1 MB) stays below 8 B/row.
 # Both scales >= 5 * 8192 rows so both launch 4 workers (5 processes) and saturate fanin.
 # ---------------------------------------------------------------------------
 OVF_ROWS=80000
-OVF_DOUBLE_ROWS=160000
+OVF_SCALE_ROWS=320000
 make_wide_events events_ovf "$OVF_ROWS" "md5(i::text)"
-make_wide_events events_ovf2 "$OVF_DOUBLE_ROWS" "md5(i::text)"
 ovf_heap_pages=$(sql beg "SELECT pg_relation_size('events_ovf') / current_setting('block_size')::int")
 
 sql beg "CHECKPOINT" >/dev/null
@@ -266,14 +276,23 @@ wal_ovf=$MEASURED_WAL
 tb2=$STAT_TEMP_BYTES tf2=$STAT_TEMP_FILES p2=$STAT_PARTITIONS pw2=$STAT_PARTS_WRITTEN wl2=$STAT_WORKERS
 idx_bytes2=$(sql beg "SELECT pg_relation_size('events_ovf_idx')")
 
-measured_tree arch2_double <<'SQL' || bail "arch2 2x build failed"
+partition_layout events_ovf_idx
+ovf_partns=$P_PARTNS
+ovf_parts=$P_PARTS
+verify_ovf=0
+verify_clean events_ovf_idx && verify_ovf=1
+sql beg "DROP TABLE events_ovf" "CHECKPOINT" >/dev/null
+
+make_wide_events events_ovf2 "$OVF_SCALE_ROWS" "md5(i::text)"
+sql beg "CHECKPOINT" >/dev/null
+measured_tree arch2_4x <<'SQL' || bail "arch2 4x build failed"
 SET maintenance_work_mem = '1MB';
 SET max_parallel_maintenance_workers = 4;
 CREATE INDEX events_ovf2_idx ON events_ovf2 USING sift_col (entity_id, ts, score, payload)
   WITH (key_order = 'entity_id, ts', paths = 'payload.kind text, payload.val int, payload.tag text');
 SQL
 peak_ovf2_kb=$MEASURED_PEAK_KB
-diag "arch2_2x rss: base=${MEASURED_BASE_KB}kB peak=${peak_ovf2_kb}kB workers=$STAT_WORKERS"
+diag "arch2_4x rss: base=${MEASURED_BASE_KB}kB peak=${peak_ovf2_kb}kB workers=$STAT_WORKERS"
 
 mwm_1mb=1048576
 # Upper bound for compressed overflow spill: 1.25 * max(0, idx_bytes - 0.5 * mwm)
@@ -281,7 +300,7 @@ spill_cap=$(awk -v idx="$idx_bytes2" -v mwm="$mwm_1mb" 'BEGIN { d = idx - 0.5 * 
 rss_delta_bytes=$(( (peak_ovf_kb - base_ovf_kb) * 1024 ))
 # 64 MB overhead allows 5 PG backends (leader + 4 workers) baseline RssAnon (~6-10 MB each) + allocator slack.
 rss_cap_bytes=$(( 16 * mwm_1mb / 10 + 64 * 1048576 ))
-beta_rss=$(awk -v p2="$peak_ovf2_kb" -v p1="$peak_ovf_kb" -v n2="$OVF_DOUBLE_ROWS" -v n1="$OVF_ROWS" 'BEGIN { printf "%.2f", (p2 - p1) * 1024.0 / (n2 - n1) }')
+beta_rss=$(awk -v p2="$peak_ovf2_kb" -v p1="$peak_ovf_kb" -v n2="$OVF_SCALE_ROWS" -v n1="$OVF_ROWS" 'BEGIN { printf "%.2f", (p2 - p1) * 1024.0 / (n2 - n1) }')
 
 diag "arch2 stats: temp=$tb2 (cap=$spill_cap) files=$tf2 partns=$p2 parts=$pw2 workers=$wl2 wal=$wal_ovf idx=$idx_bytes2 rss_delta=$rss_delta_bytes beta_rss=$beta_rss B/row heap_ios=$ovf_heap_ios"
 
@@ -293,12 +312,11 @@ check "arch2: sift_wal_bytes <= 1.25 * idx_bytes ($wal_ovf / $idx_bytes2)" float
 check "arch2: peak_total_rss <= 1.6 * mwm + overhead ($rss_delta_bytes <= $rss_cap_bytes)" test "$rss_delta_bytes" -le "$rss_cap_bytes"
 check "arch2: beta_rss <= 8 B/row (got $beta_rss)" float_le "$beta_rss" 8.0
 
-partition_layout events_ovf_idx
-check "arch2: 1-2 parts per partition ($P_PARTS parts across $P_PARTNS partitions)" test "$P_PARTS" -ge "$P_PARTNS" -a "$P_PARTS" -le $((2 * P_PARTNS))
+check "arch2: 1-2 parts per partition ($ovf_parts parts across $ovf_partns partitions)" test "$ovf_parts" -ge "$ovf_partns" -a "$ovf_parts" -le $((2 * ovf_partns))
 check "arch2: CREATE INDEX read amplification <= 1.15 * heap_pages ($ovf_heap_ios / $ovf_heap_pages)" float_le "$ovf_heap_ios" "$(awk -v p="$ovf_heap_pages" 'BEGIN { printf "%.0f", 1.15 * p }')"
-check "arch2: sift.verify clean" verify_clean events_ovf_idx
+check "arch2: sift.verify clean" test "$verify_ovf" -eq 1
 
-sql beg "DROP TABLE events_ovf, events_ovf2" >/dev/null
+sql beg "DROP TABLE events_ovf2" >/dev/null
 
 # ---------------------------------------------------------------------------
 # Archetype 3: Heavy Zipf / hot-key skew (30% of rows on 1 key, 4 workers)

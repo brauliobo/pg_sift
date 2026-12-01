@@ -214,9 +214,14 @@ write_run(BuildState *bs)
 	if (bs->nwritten == SIFT_PARTLIST_CAP || bs->nended > 0)
 		commit_written(bs);
 	write_ended(bs);
-	MemoryContextSwitchTo(old);
-	MemoryContextReset(bs->runcx);
-	reset_rowbuf(bs);
+	{
+		Size		run_freed = MemoryContextMemAllocated(bs->runcx, true);
+
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(bs->runcx);
+		reset_rowbuf(bs);
+		sift_mem_release_os(run_freed);
+	}
 }
 
 /*
@@ -787,11 +792,23 @@ sift_test_build_stats(PG_FUNCTION_ARGS)
 void
 sift_f2_build_end(SiftF2Build *bs)
 {
+	Size		freed = bs->budget;
+
 	sift_f2_build_stage_end(bs);
 	ExecDropSingleTupleTableSlot(bs->slot);
-	sift_rowbuf_free(bs->rb);
-	MemoryContextDelete(bs->runcx);
-	sift_mem_release_os(bs->budget);
+	if (bs->rb != NULL)
+	{
+		freed += MemoryContextMemAllocated(bs->rb->cx, true);
+		sift_rowbuf_free(bs->rb);
+	}
+	if (bs->runcx != NULL)
+	{
+		freed += MemoryContextMemAllocated(bs->runcx, true);
+		MemoryContextDelete(bs->runcx);
+	}
+	if (bs->rowcxt != NULL)
+		MemoryContextDelete(bs->rowcxt);
+	sift_mem_release_os(freed);
 }
 
 /*
