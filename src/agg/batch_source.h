@@ -77,6 +77,7 @@ typedef struct SiftAggGranCounts
 	uint64		bridge_rows;	/* the rows of the units read that the bridge keeps */
 	uint64		rows;
 	uint64		vetted;
+	uint64		log_vetted;
 	uint64		reread;			/* the rows whose value the leaves cannot hold, read again from the heap row */
 	uint64		point_rows;		/* the rows a point directory named for a key (SiftAggScanStats.point_rows) */
 } SiftAggGranCounts;

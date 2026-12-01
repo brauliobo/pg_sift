@@ -63,8 +63,9 @@ test_blocks_past_max_alloc(void)
 {
 	sift_ht_init_ex(&ht, 64, false, WIDE_STRIDE, SIFT_HT_NO_EXT);
 	SIFT_CHECK(pgshim_try(presize_blocks, NULL));
-	SIFT_CHECK((uint64) ht.ext_cap * ht.ext_stride > MaxAllocSize);
+	SIFT_CHECK(ht.ext_cap == 0);
 	put_keys(1000);
+	SIFT_CHECK((uint64) ht.ext_cap * ht.ext_stride > MaxAllocSize);
 	sift_ht_destroy(&ht);
 }
 

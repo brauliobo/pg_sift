@@ -32,11 +32,12 @@ typedef enum SiftColSqlFn
 	SIFT_SQL_TRACKING,
 	SIFT_SQL_WORKER_STATE,
 	SIFT_SQL_WORKER_HISTORY,
-	SIFT_SQL_REFRESH
+	SIFT_SQL_REFRESH,
+	SIFT_SQL_CLUSTERING
 } SiftColSqlFn;
 
 /* Choices are handled by the format tables outside their maintenance SQL switches. */
-#define SIFT_SQL_CHOICES ((SiftColSqlFn) (SIFT_SQL_REFRESH + 1))
+#define SIFT_SQL_CHOICES ((SiftColSqlFn) (SIFT_SQL_CLUSTERING + 1))
 
 typedef struct SiftColFormatOps
 {

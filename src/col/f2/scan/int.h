@@ -21,6 +21,7 @@
 #include "col/f2/sink/sink.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/del/pend.h"
+#include "col/f2/prefetch/prefetch.h"
 #include "col/granule/filter.h"
 #include "col/skip/skip.h"
 #include "col/f2/scan/ord_stream.h"
@@ -214,6 +215,16 @@ extern bool sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean,
 extern bool sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftColSchema *schema, uint32 g, uint32 g0, const SiftZone *const *zones,
 									const SiftVariantExcSummary *exc, int nexc, const SiftDvGran *dg, Snapshot snap, bool *decided, const SiftZone **offer_zones,
 									bool *offer_exc, bool pend_hit, const SiftPendDelIndex *px);
+typedef struct GranuleWindow
+{
+	bool		skipped[SIFT_PF_WINDOW_GRANULES];
+	bool	   *decided;		/* SIFT_PF_WINDOW_GRANULES rows of npreds */
+	uint32		base, end;
+} GranuleWindow;
+extern void sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftColSchema *schema, const SiftGranuleDesc *dir,
+									const SiftZone *const *zones, const SiftZone *bound_zones, uint32 g0, GranuleWindow *w,
+									const SiftVariantExcSummary *exc, int nexc, const SiftTidIndexEntry *tix, Snapshot snap,
+									const SiftZone **offer_zones, bool *offer_exc, const SiftPendDelIndex *px);
 extern bool sift_f2_part_dicts_answer(Relation rel, F2Scan *s, const SiftPartitionEntry *e, SiftF2PartPin *pin, const SiftPendDelIndex *px);
 extern bool sift_f2_zones_answer(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px);
 extern void sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s);

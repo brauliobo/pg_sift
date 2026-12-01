@@ -703,6 +703,8 @@ sift_col_v2_sql(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 			return sift_f2_worker_history(fcinfo);
 		case SIFT_SQL_REFRESH:
 			return f2_refresh(fcinfo);
+		case SIFT_SQL_CLUSTERING:
+			return sift_f2_col_clustering(fcinfo);
 	}
 	pg_unreachable();
 }

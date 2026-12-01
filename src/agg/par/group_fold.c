@@ -405,7 +405,10 @@ par_scan_morsel(void *local, const SiftMorsel *m, SiftAggParWorkerStats *st)
 	st->grans_except_read += e->stats.grans_except_read - e->seen.grans_except_read;
 	st->point_rows += e->stats.point_rows - e->seen.point_rows;
 	st->heap_vet_rows += e->stats.heap_vet_rows - e->seen.heap_vet_rows;
+	st->log_vet_rows += e->stats.log_vet_rows - e->seen.log_vet_rows;
 	st->heap_rows_dead += e->stats.heap_rows_dead - e->seen.heap_rows_dead;
+	st->aio_batches += e->stats.aio_batches - e->seen.aio_batches;
+	st->aio_blocks += e->stats.aio_blocks - e->seen.aio_blocks;
 	e->seen = e->stats;
 }
 
@@ -771,7 +774,7 @@ par_local_presize(void *local, uint64 n)
 	if (g->ndist == 0 && !l->env->lean)
 		for (int s = 0; s < g->nsets; s++)
 			if (g->set[s].nk > 0)
-				sift_ht_presize(&g->set[s].ht, (uint32) Min(n, room));
+				sift_ht_presize(&g->set[s].ht, (uint32) Min(Min(n, room), 16384));
 	MemoryContextSwitchTo(old);
 }
 

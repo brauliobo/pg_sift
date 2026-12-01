@@ -91,7 +91,8 @@ sift_f1_units_pruned(const SiftColSource *src, SiftAggGranCounts *out)
 	out->pruned_zone += c->units_pruned - c->units_set;
 	out->pruned_skip += c->units_set;
 	out->point_rows += c->point_rows;
-	out->vetted += c->rows_vetted;
+	out->vetted += c->rows_vetted - c->rows_log;
+	out->log_vetted += c->rows_log;
 }
 
 static void

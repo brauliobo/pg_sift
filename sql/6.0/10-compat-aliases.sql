@@ -89,7 +89,7 @@ BEGIN
 	PERFORM sift_internal.require_am(index, 'sift_col');
 	IF (SELECT f.major FROM sift.index_format(index) f) = 2 THEN
 		RETURN QUERY SELECT p.part_gen, p.kind, p.rows, p.bytes, NULL::int4, NULL::int4, p.granules, p.has_dv OR p.dead_rows > 0, p.dead_rows, p.extents,
-							(SELECT f.minor FROM sift.index_format(index) f), p.preagg_bytes
+							(SELECT f.major FROM sift.index_format(index) f), p.preagg_bytes
 					 FROM sift.parts(index) p ORDER BY p.part_gen;
 	ELSE
 		RETURN QUERY SELECT * FROM sift_internal.f1_col_segments(index);

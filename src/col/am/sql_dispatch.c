@@ -18,6 +18,7 @@
 
 PG_FUNCTION_INFO_V1(sift_col_tracking);
 PG_FUNCTION_INFO_V1(sift_col_refresh);
+PG_FUNCTION_INFO_V1(sift_col_clustering);
 
 static uint16
 table_major(Oid relid)
@@ -128,6 +129,7 @@ SIFT_SQL_ENTRY(sift_col_maintain, SIFT_SQL_MAINTAIN)
 SIFT_SQL_ENTRY(sift_col_maintenance_due, SIFT_SQL_MAINTENANCE_DUE)
 SIFT_SQL_ENTRY(sift_col_maintenance_status, SIFT_SQL_MAINTENANCE_STATUS)
 SIFT_SQL_ENTRY(sift_col_tracking, SIFT_SQL_TRACKING)
+SIFT_SQL_ENTRY(sift_col_clustering, SIFT_SQL_CLUSTERING)
 
 Datum
 sift_worker_history(PG_FUNCTION_ARGS)

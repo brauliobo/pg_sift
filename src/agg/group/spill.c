@@ -50,6 +50,47 @@ group_group_bytes(const SiftAggGroup *g)
 	return bytes;
 }
 
+static uint64
+dist_live_bytes(const SiftAggGroup *g)
+{
+	uint64		bytes = 0;
+
+	for (int s = 0; s < g->nsets; s++)
+	{
+		const AggSet *set = &g->set[s];
+
+		if (set->dist != NULL)
+			bytes += Max(sift_distinct_bytes(set->dist), sift_distinct_stats(set->dist)->peak_bytes);
+		for (int k = 0; set->flat != NULL && k < g->ndist; k++)
+			if (set->flat[k] != NULL)
+				bytes += sift_du64_bytes(set->flat[k]);
+		for (int k = 0; set->gflat != NULL && k < g->ndist; k++)
+			if (set->gflat[k] != NULL)
+				bytes += sift_du64g_bytes(set->gflat[k]);
+		for (int k = 0; set->dict != NULL && k < g->ndist; k++)
+			if (set->dict[k].seen != NULL)
+				bytes += sift_dictseen_bytes(set->dict[k].seen);
+	}
+	return bytes;
+}
+
+void
+group_dist_note_peak(SiftAggGroup *g)
+{
+	const uint64 cur = dist_live_bytes(g);
+
+	if (cur > g->dist_peak_bytes)
+		g->dist_peak_bytes = cur;
+}
+
+uint64
+group_dist_bytes(const SiftAggGroup *g)
+{
+	const uint64 cur = dist_live_bytes(g);
+
+	return Max(g->dist_peak_bytes, cur);
+}
+
 /* The keys of a slot as group_slot_of takes them (what sift_agg_group_fold_rec is given): the integer or code of each, the strings of the text keys, and bit i of nulls for the i-th key of the set */
 void
 group_slot_keys(const SiftAggGroup *g, const AggSet *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, int64 *key, SiftAggStrIn *str, uint64 *nulls)

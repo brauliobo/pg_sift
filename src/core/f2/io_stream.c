@@ -18,7 +18,8 @@ bool		sift_test_io_read_stream = true;
 #define IO_STREAM_ON	true
 #endif
 
-#define SIFT_IOS_RING_KB		2048
+#define SIFT_IOS_RING_KB			2048
+#define SIFT_IOS_RING_MIN_BLOCKS	16
 
 /* The next block of the stream, from the arrays in memory: false at the end. This is all the stream's callback does */
 static bool
@@ -89,7 +90,7 @@ begin(SiftExtentReadStream *ios, SiftIoMode mode, uint64 nblocks)
 			flags = READ_STREAM_DEFAULT;
 			break;
 	}
-	ios->bas = strategy_of(mode, nblocks > (uint64) NBuffers / 4);
+	ios->bas = strategy_of(mode, nblocks > 0 && nblocks >= Min((uint64) NBuffers / 4, SIFT_IOS_RING_MIN_BLOCKS));
 	ios->stream = NULL;
 	if (IO_STREAM_ON)
 		ios->stream = read_stream_begin_relation(flags | SIFT_READ_STREAM_BATCHING, ios->bas, ios->rel, MAIN_FORKNUM, stream_cb, ios, sizeof(SiftIoBufMeta));

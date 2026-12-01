@@ -662,7 +662,8 @@ pack_plan(const SiftAggSpec *spec, AggSet *set)
 	return set->nk <= SIFT_PACK_MAX_KEYS && sift_pack_plan(width, sign, set->nk, &set->pack);
 }
 
-#define SET_INIT_SLOTS	64
+#define SET_INIT_SLOTS		64
+#define SET_PRESIZE_MAX		16384
 
 static void
 set_init(SiftAggGroup *g, AggSet *set, uint32 mask)
@@ -695,7 +696,7 @@ group_presize_set(SiftAggGroup *g, AggSet *set)
 	const uint64 per_group = sizeof(SiftAggSlot64) + 1 + (set->ht.inline_ext ? 0 : g->stride);
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
 	const uint64 room = avail / 4 / per_group;
-	const uint64 est = g->spec->groups_est / g->nsets;
+	const uint64 est = Min(g->spec->groups_est / g->nsets, SET_PRESIZE_MAX);
 
 	if (set->nk > 0 && est >= 4 * SIFT_VEC_LEN && room > SET_INIT_SLOTS)
 		sift_ht_presize(&set->ht, (uint32) Min(est, room));
@@ -901,7 +902,7 @@ sift_agg_group_next(SiftAggGroup *g, Datum *values, bool *isnull)
 uint64
 sift_agg_group_bytes(const SiftAggGroup *g)
 {
-	uint64		bytes = group_bulk_bytes(g);
+	uint64		bytes = group_bulk_bytes(g) + group_dist_bytes(g);
 
 	for (int s = 0; s < g->nsets; s++)
 		bytes += g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) + group_compact_bytes(&g->set[s]) : 0;

@@ -48,6 +48,8 @@ f1_sql(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 			return sift_worker_history_dir(fcinfo);
 		case SIFT_SQL_REFRESH:
 			return sift_col_f1_refresh(fcinfo);
+		case SIFT_SQL_CLUSTERING:
+			return sift_col_f1_clustering(fcinfo);
 	}
 	pg_unreachable();
 }

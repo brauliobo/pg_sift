@@ -177,6 +177,7 @@ extern SiftManifestRead sift_f2_settled_manifest(Relation rel, const SiftPartSpe
 
 /* The SQL functions of the file of the index (f2_maint.c) */
 extern Datum sift_col_v2_sql(SiftColSqlFn fn, FunctionCallInfo fcinfo);
+extern Datum sift_f2_col_clustering(PG_FUNCTION_ARGS);
 extern void sift_f2_check(struct SiftCheck *ck, Oid indexoid, bool heapallindexed);
 extern void sift_f2_check_relation(struct SiftCheck *ck, Relation rel);
 extern void sift_f2_check_heap(Relation index);

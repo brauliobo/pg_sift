@@ -14,7 +14,10 @@
 #define CMP_AHEAD		16
 #define CMP_FIRST_CAP	1024
 #define CMP_ROWS_MAX	(UINT64CONST(1) << 31)	/* the rows at which a sum of 32-bit values, or a count of 32 bits, may pass its width */
-#define CMP_MAX_KW		4
+#define CMP_MAX_KW		8
+
+StaticAssertDecl(CMP_MAX_KW <= SIFT_PACK_MAX_KEYS && CMP_MAX_KW <= 32 && CMP_MAX_KW + 1 <= CMP_MAX_WORDS,
+				 "compact multi-word keys must fit SiftPackSpec, 32 null flags, and CMP_MAX_WORDS");
 
 static void compact_flush(SiftAggGroup *g, AggSet *set, bool spill);
 
