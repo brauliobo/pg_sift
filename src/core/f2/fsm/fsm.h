@@ -222,6 +222,8 @@ typedef struct SiftFsmStats
 
 /* Walks every list and checks it (counts, magics, checksums, no block twice); ERROR when the allocator is damaged */
 extern SiftFsmStats sift_fsm_check(Relation rel);
+/* O(1) counts from Block 1 (SIFT_FSM_BLKNO) without walking or sorting the free lists */
+extern SiftFsmStats sift_fsm_stats_fast(Relation rel);
 extern uint64 sift_fsm_reusable_blocks(Relation rel);
 
 /*

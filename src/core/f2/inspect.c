@@ -25,7 +25,7 @@
 SiftF2Free
 sift_f2_inspect_free(Relation rel)
 {
-	SiftFsmStats st = sift_fsm_check(rel);
+	SiftFsmStats st = sift_fsm_stats_fast(rel);
 	SiftF2Free free = {.quarantine_blocks = st.quarantine_blocks, .quarantine_extents = st.quarantine_extents, .tail_blocks = st.tail_blocks};
 
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)

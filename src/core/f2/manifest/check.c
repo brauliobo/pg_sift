@@ -5,6 +5,7 @@
 
 #include "core/f2/manifest/int.h"
 #include "col/f2/part/format.h"
+#include "core/memtrack.h"
 #include "core/page_io.h"
 
 /* A part an edit adds lies inside its partition and has a header page, or is in object storage and has none */
@@ -59,6 +60,8 @@ check_header_blocks(Relation rel, HeaderRef *refs, uint64 n)
 uint64
 sift_manifest_check(Relation rel)
 {
+	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift manifest check");
+	MemoryContext old = MemoryContextSwitchTo(scratch);
 	SiftPartitionEntry *inl;
 	int			ninl;
 	SiftColMetaPageData meta = sift_col_meta_read_inline(rel, &inl, &ninl);
@@ -96,8 +99,12 @@ sift_manifest_check(Relation rel)
 		const SiftPartitionEntry *e = &all.entries[i];
 		SiftPartitionEntry fold = *e;
 		int			n;
-		SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &n);
-		SiftColDeltaAnchor anchor = sift_manifest_read_col_delta(rel, e);
+		SiftPartDesc *parts;
+		SiftColDeltaAnchor anchor;
+
+		CHECK_FOR_INTERRUPTS();
+		parts = sift_manifest_read_parts(rel, e, &n);
+		anchor = sift_manifest_read_col_delta(rel, e);
 
 		if ((uint32) n != e->nparts)
 			SIFT_CORRUPT(rel, "Partition %llu counts %u parts, its list holds %d.", (unsigned long long) e->part_id, e->nparts, n);
@@ -117,6 +124,7 @@ sift_manifest_check(Relation rel)
 			SIFT_CORRUPT(rel, "The totals of partition %llu do not match its parts.", (unsigned long long) e->part_id);
 		for (int j = 0; j < n; j++)
 		{
+			CHECK_FOR_INTERRUPTS();
 			if (bound_cmp(parts[j].key_lo, e->key_lo) < 0 || (!bound_inf(e->key_hi) && bound_cmp(parts[j].key_hi, e->key_hi) >= 0))
 				SIFT_CORRUPT(rel, "A part of partition %llu lies outside its range.", (unsigned long long) e->part_id);
 			gens[ngens++] = parts[j].part_gen;
@@ -132,6 +140,7 @@ sift_manifest_check(Relation rel)
 		dead += e->total_dead;
 		bytes += e->total_bytes;
 		nparts += n;
+		pfree(parts);
 	}
 	sift_proj_check(rel, &meta, gens, (int) ngens);
 	check_header_blocks(rel, refs, nrefs);
@@ -141,5 +150,7 @@ sift_manifest_check(Relation rel)
 		SIFT_CORRUPT(rel, "The totals of the metapage (%llu rows, %llu dead, %llu bytes) are not the sums of the partitions (%llu, %llu, %llu).",
 					 (unsigned long long) meta.total_rows, (unsigned long long) meta.total_dead, (unsigned long long) meta.total_bytes,
 					 (unsigned long long) rows, (unsigned long long) dead, (unsigned long long) bytes);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(scratch);
 	return nparts;
 }

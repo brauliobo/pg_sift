@@ -51,6 +51,12 @@ sift_shm_lock(SiftShmLock *lock)
 	pthread_mutex_lock(lock);
 }
 
+static inline void
+sift_shm_lock_shared(SiftShmLock *lock)
+{
+	pthread_mutex_lock(lock);
+}
+
 static inline bool
 sift_shm_lock_try(SiftShmLock *lock)
 {
@@ -112,6 +118,12 @@ static inline void
 sift_shm_lock(SiftShmLock *lock)
 {
 	LWLockAcquire(lock, LW_EXCLUSIVE);
+}
+
+static inline void
+sift_shm_lock_shared(SiftShmLock *lock)
+{
+	LWLockAcquire(lock, LW_SHARED);
 }
 
 static inline bool

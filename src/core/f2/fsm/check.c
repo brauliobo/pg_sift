@@ -132,11 +132,13 @@ sift_fsm_check(Relation rel)
 	{
 		ExtVec		ready = {0};
 
+		CHECK_FOR_INTERRUPTS();
 		sift_fsm_walk_list(rel, m->class_head[k], k, &ready, &pages);
 		if ((uint32) ready.n != m->class_free_extents[k])
 			SIFT_CORRUPT(rel, "Class %d lists %d extents, the root counts %u.", k, ready.n, m->class_free_extents[k]);
 		for (int i = 0; i < ready.n; i++)
 		{
+			CHECK_FOR_INTERRUPTS();
 			if (ready.v[i].nblocks != SIFT_FSM_CLASS_BLOCKS(k) || ready.v[i].start < meta->meta_slab_end)
 				SIFT_CORRUPT(rel, "A free extent of class %d is %u blocks at block %u.", k, ready.v[i].nblocks, ready.v[i].start);
 			st.class_blocks[k] += ready.v[i].nblocks;
@@ -149,6 +151,7 @@ sift_fsm_check(Relation rel)
 		SIFT_CORRUPT(rel, "The queue lists %d extents, the root counts %u.", queue.n, m->quarantine_extents);
 	for (int i = 0; i < queue.n; i++)
 	{
+		CHECK_FOR_INTERRUPTS();
 		st.quarantine_blocks += queue.v[i].nblocks;
 		sift_fsm_extvec_add(&all, queue.v[i].start, queue.v[i].nblocks, InvalidFullTransactionId);
 	}
@@ -159,6 +162,7 @@ sift_fsm_check(Relation rel)
 		SIFT_CORRUPT(rel, "The root names %d pages of metadata slabs, the metapage says %s.", dir.npages - 1, (meta->common.ro_compat_flags & SIFT_ROCOMPAT_FSM_CHAIN) ? "some" : "none");
 	for (uint32 k = 0; k < dir.n; k++)
 	{
+		CHECK_FOR_INTERRUPTS();
 		for (int w = 0; w < SIFT_FSM_META_SLAB / 64; w++)
 			freebits += pg_popcount64(dir.slab[k]->free[w]);
 		st.meta_total += dir.slab[k]->nblocks;
@@ -167,9 +171,12 @@ sift_fsm_check(Relation rel)
 		SIFT_CORRUPT(rel, "The slabs have %llu free blocks, the root counts %u.", (unsigned long long) freebits, m->meta_free_count);
 	qsort(all.v, all.n, sizeof(SiftFsmExtent), sift_fsm_ext_cmp);
 	for (int i = 0; i < all.n; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
 		if ((uint64) all.v[i].start + all.v[i].nblocks > meta->high_water ||
 			(i > 0 && (uint64) all.v[i - 1].start + all.v[i - 1].nblocks > all.v[i].start))
 			SIFT_CORRUPT(rel, "Free or queued extents overlap or pass the high-water mark at block %u.", all.v[i].start);
+	}
 	for (int i = all.n - 1; i >= 0 && (uint64) all.v[i].start + all.v[i].nblocks == tail_end; i--)
 	{
 		st.tail_blocks += all.v[i].nblocks;
@@ -190,6 +197,26 @@ sift_fsm_check(Relation rel)
 	UnlockReleaseBuffer(buf0);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
+	return st;
+}
+
+SiftFsmStats
+sift_fsm_stats_fast(Relation rel)
+{
+	SiftFsmStats st = {0};
+	Buffer		rootbuf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	const SiftFsmMetaPageData *m = FSMM(BufferGetPage(rootbuf));
+
+	sift_fsm_check_root(rel, rootbuf);
+	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+	{
+		st.class_extents[k] = m->class_free_extents[k];
+		st.class_blocks[k] = (uint64) m->class_free_extents[k] * SIFT_FSM_CLASS_BLOCKS(k);
+	}
+	st.quarantine_blocks = m->quarantine_blocks;
+	st.quarantine_extents = m->quarantine_extents;
+	st.meta_free = m->meta_free_count;
+	UnlockReleaseBuffer(rootbuf);
 	return st;
 }
 

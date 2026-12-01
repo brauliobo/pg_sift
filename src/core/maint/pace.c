@@ -119,6 +119,7 @@ sift_f2_wal_deficit_ms(uint64 wal_bytes, int kbps, int64 elapsed_ms)
 #include "access/xlog.h"
 #include "catalog/pg_class.h"
 #include "postmaster/autovacuum.h"
+#include "storage/procarray.h"
 #include "executor/instrument.h"
 #include "utils/syscache.h"
 #include "utils/timestamp.h"
@@ -126,6 +127,7 @@ sift_f2_wal_deficit_ms(uint64 wal_bytes, int kbps, int64 elapsed_ms)
 #include "core/horizon.h"
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
+#include "core/maint/sched.h"
 #include "core/wal_conflict.h"
 #include "core/waits.h"
 #include "core/worker.h"
@@ -158,13 +160,35 @@ table_near_wraparound(Relation rel)
 FullTransactionId
 sift_standby_safe_horizon(Relation index, bool urgent_freeze)
 {
-	FullTransactionId raw = sift_horizon(index);
-	TimestampTz now = GetCurrentTimestamp();
+	FullTransactionId raw;
+	TimestampTz now;
 
+	if (ring == &local_ring)
+		(void) sift_maint_table();
+	raw = sift_horizon(index);
+	now = GetCurrentTimestamp();
 	(void) sift_horizon_ring_record(ring, now, raw);
 	if (!XLogStandbyInfoActive() || !sift_standby_conflicts || urgent_freeze || !sift_maint_standby_streams() || table_near_wraparound(index))
 		return raw;
 	return sift_horizon_ring_lagged(ring, now, raw);
+}
+
+bool
+sift_standby_horizon_streaming(void)
+{
+	return XLogStandbyInfoActive() && sift_standby_conflicts && sift_maint_standby_streams();
+}
+
+void
+sift_standby_horizon_heartbeat(void)
+{
+	if (ring == &local_ring)
+		(void) sift_maint_table();
+	if (!sift_standby_horizon_streaming())
+		return;
+	(void) sift_horizon_ring_record(ring, GetCurrentTimestamp(),
+									FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(),
+																	 GetOldestNonRemovableTransactionId(NULL)));
 }
 
 /* The WAL a paced worker wrote since it began is held to sift.maintenance_wal_rate: it sleeps, interruptibly, for what it is ahead of the rate */

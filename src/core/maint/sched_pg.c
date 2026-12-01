@@ -447,9 +447,13 @@ sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 	{
 		ResetLatch(MyLatch);
 		reload_config();
+		sift_standby_horizon_heartbeat();
 		if (sift_maint_idle(m))
 		{
-			sleep_until_woken();
+			if (sift_standby_horizon_streaming())
+				(void) nap(SIFT_HORIZON_SAMPLE_SECS * 1000);
+			else
+				sleep_until_woken();
 			continue;
 		}
 		while (sift_maint_kick(m, &sift_maint_server_host) == SIFT_KICK_SPAWNED)

@@ -478,12 +478,59 @@ test_multitenant_queue(void)
 	SIFT_CHECK(liveness_checks == 1);
 }
 
+/* Multi-partition requests that widen to part_id=0 and CLAIMED slots with rerun=1 hit covered() without bumping seq; read-only kick keeps seq flat */
+static void
+test_covered_fastpath_and_kick_seq(void)
+{
+	SiftMaintReq r = req(5, 1, SIFT_MK_COMPACT_PART);
+	SiftMaintClaim c;
+	uint32 seq0;
+	uint64 locked0, fast0 = 0;
+
+	fresh(4);
+	r.part_id = 1;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	r.part_id = 2;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	locked0 = m->stats.coalesced;
+	seq0 = pg_atomic_read_u32(&m->seq);
+	for (int p = 1; p <= 500; p++)
+	{
+		r.part_id = (uint64) p;
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	}
+	for (int i = 0; i < SIFT_MAINT_COALESCED_SHARDS; i++)
+		fast0 += pg_atomic_read_u64(&m->coalesced[i].n);
+	SIFT_CHECKF(m->stats.coalesced == locked0 && fast0 == 500 && pg_atomic_read_u32(&m->seq) == seq0,
+				"widened part_id=0 hit covered(): locked=%llu fast=%llu seq=%u/%u",
+				(unsigned long long) m->stats.coalesced, (unsigned long long) fast0,
+				pg_atomic_read_u32(&m->seq), seq0);
+
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
+	r.part_id = 1;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	locked0 = m->stats.coalesced;
+	seq0 = pg_atomic_read_u32(&m->seq);
+	for (int p = 1; p <= 100; p++)
+	{
+		r.part_id = (uint64) p;
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	}
+	SIFT_CHECKF(m->stats.coalesced == locked0 && pg_atomic_read_u32(&m->seq) == seq0,
+				"claimed slot with rerun=1 hit covered(): locked=%llu seq=%u/%u",
+				(unsigned long long) m->stats.coalesced, pg_atomic_read_u32(&m->seq), seq0);
+	SIFT_CHECK(sift_maint_kick(m, &host) == SIFT_KICK_NONE);
+	SIFT_CHECKF(pg_atomic_read_u32(&m->seq) == seq0, "read-only kick kept seq flat: %u/%u", pg_atomic_read_u32(&m->seq), seq0);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+}
+
 int
 main(void)
 {
 	test_busy_db();
 	test_large_host();
 	test_multitenant_queue();
+	test_covered_fastpath_and_kick_seq();
 	test_held_db();
 	test_hold_count();
 	test_coalesced_kick();
