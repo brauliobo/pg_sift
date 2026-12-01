@@ -168,7 +168,7 @@ static SiftColDeltaAnchor
 partlist_anchor(Relation rel, const SiftPartListPageData *l, const char *page)
 {
 	SiftColDeltaAnchor a = sift_col_delta_anchor_none();
-	uint32		at = offsetof(SiftPartListPageData, parts) + l->nparts * sizeof(SiftPartDesc);
+	uint32		at = offsetof(SiftPartListPageData, parts) + l->nparts * sift_partlist_stride(l);
 
 	if ((l->flags & SIFT_PARTLIST_FLAG_COL_DELTA) == 0)
 		return a;
@@ -194,9 +194,9 @@ read_parts_chain(Relation rel, const SiftPartitionEntry *entry, int *nparts, Blk
 		Page		p = sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, entry->manifest_gen, (uint32) entry->part_id, pages);
 		SiftPartListPageData *l = PLIST(p);
 
-		if (l->part_id != entry->part_id || l->manifest_gen != entry->manifest_gen || l->nparts == 0 || l->nparts > SIFT_PARTLIST_CAP || n + l->nparts > entry->nparts)
+		if (l->part_id != entry->part_id || l->manifest_gen != entry->manifest_gen || l->nparts == 0 || n + l->nparts > entry->nparts)
 			SIFT_CORRUPT(rel, "Block %u: the part list of partition %llu holds %u parts, the directory says %u in all.", blk, (unsigned long long) entry->part_id, l->nparts, entry->nparts);
-		memcpy(out + n, l->parts, l->nparts * sizeof(SiftPartDesc));
+		sift_mf_decode_parts(rel, p, out + n);
 		if (n == 0 && anchor != NULL)
 			*anchor = partlist_anchor(rel, l, p);
 		n += l->nparts;
@@ -307,6 +307,7 @@ write_partlist(Relation rel, uint64 part_id, uint64 gen, const SiftPartDesc *par
 		l = PLIST(img.data);
 		l->magic = SIFT_PARTLIST_MAGIC;
 		l->nparts = cnt;
+		l->flags = SIFT_PARTLIST_FLAG_GRANULES;
 		l->next_blk = p + 1 < npages ? blks[p + 1] : InvalidBlockNumber;
 		l->part_id = part_id;
 		l->manifest_gen = gen;

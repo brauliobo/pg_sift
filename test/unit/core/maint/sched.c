@@ -429,10 +429,26 @@ test_probe_while_freed(void)
 	SIFT_CHECK(m->nqueued == 0 && m->khash[0] == 0);
 }
 
+static void
+test_large_host(void)
+{
+	fresh(128);
+	for (int i = 0; i < 64; i++)
+		SIFT_CHECK(sift_maint_worker_reserve(m, &host, 1).worker == i);
+	for (Oid db = 2; db < 202; db++)
+		SIFT_CHECK(sift_maint_db_hold(m, db));
+	for (Oid db = 2; db < 202; db++)
+	{
+		SIFT_CHECK(sift_maint_db_held(m, db, clock_now));
+		sift_maint_db_release(m, db);
+	}
+}
+
 int
 main(void)
 {
 	test_busy_db();
+	test_large_host();
 	test_held_db();
 	test_hold_count();
 	test_coalesced_kick();

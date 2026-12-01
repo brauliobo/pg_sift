@@ -51,10 +51,13 @@ extern bool sift_lease_page_pop(const RelFileLocator *loc, BlockNumber *blk);
  * true when the pool was never filled since its slot was claimed: what an earlier pool of the file held (a restart, a crash or another file's use of the slot took it from the shared memory) is not known to it.
  */
 extern bool sift_lease_page_room(const RelFileLocator *loc, bool *lost);
+extern void sift_lease_page_recovered(void);
 /* Puts the pages taken for the pool in it and ends the filling (n may be 0: it is given up); the pages that did not fit are not kept, the number that were is returned */
 extern int	sift_lease_page_fill(const BlockNumber *blks, int n);
 /* Takes every page of the pool of the file out (blks holds SIFT_LEASE_PAGES); how many */
 extern int	sift_lease_page_drain(const RelFileLocator *loc, BlockNumber *blks);
+/* Retired pages, with -1 when there was no lease to recover. */
+extern int	sift_lease_retired_drain(const RelFileLocator *loc, BlockNumber *pages);
 
 /* The file is gone (DROP, TRUNCATE, a rewrite), or every file of the database is: their slots are given up with what is left of their chunks and pools, for the next file to take */
 extern void sift_lease_invalidate(const RelFileLocator *loc);

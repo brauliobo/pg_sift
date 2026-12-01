@@ -56,14 +56,27 @@ sift_tbl_f2_prune_part(const SiftTblF2Prune *p, const SiftPartitionEntry *e, con
 }
 
 int
-sift_tbl_f2_prune_spans(const SiftTblF2Prune *p, Relation rel, const SiftPartitionEntry *e, SiftF2PartPin *pin, SiftF2Spans *spans)
+sift_tbl_f2_prune_spans(const SiftTblF2Prune *p, Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, const SiftPartDesc *d, SiftF2Spans *spans)
 {
-	if (key_pruning(p, e, &pin->desc) && pin->col_map == NULL)
-		return sift_f2_granule_spans(rel, pin->part, &p->f, &p->keys, &p->plan, spans, CurrentMemoryContext);
+	bool		prune = key_pruning(p, e, d);
+	uint32		ngranules = d->ngranules;
+
+	if (prune || ngranules == 0)
+	{
+		SiftF2PartPin *pin = sift_f2_pin_open(rel, store, d, (uint32) e->part_id);
+		int			nspans = -1;
+
+		if (prune && pin->col_map == NULL)
+			nspans = sift_f2_granule_spans(rel, pin->part, &p->f, &p->keys, &p->plan, spans, CurrentMemoryContext);
+		ngranules = pin->part->hdr.ngranules;
+		sift_f2_pin_release(pin);
+		if (nspans >= 0)
+			return nspans;
+	}
 	spans->items = spans->local;
 	spans->local[0][0] = 0;
-	spans->local[0][1] = pin->part->hdr.ngranules;
-	return pin->part->hdr.ngranules > 0;
+	spans->local[0][1] = ngranules;
+	return ngranules > 0;
 }
 
 bool

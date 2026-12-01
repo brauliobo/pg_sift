@@ -19,6 +19,25 @@ SELECT sift._test_f2_qset('t_idx', 'has') AS has_after_rollback_the_set_is_not_t
 SELECT sift._test_f2_qset('t_idx', 'remove');
 SELECT sift._test_f2_qset('t_idx', 'has') AS has, sift._test_f2_qset('t_idx', 'count') AS cnt;
 
+DO $$
+DECLARE
+	i integer;
+	idx regclass;
+BEGIN
+	FOR i IN 1..270 LOOP
+		EXECUTE format('CREATE INDEX quarantine_%s ON t USING sift_store_test (v)', i);
+		idx := format('quarantine_%s', i)::regclass;
+		PERFORM sift._test_f2_qset(idx, 'add');
+	END LOOP;
+	FOR i IN 1..270 LOOP
+		idx := format('quarantine_%s', i)::regclass;
+		IF sift._test_f2_qset(idx, 'has') <> 1 THEN
+			RAISE EXCEPTION 'missing quarantined index %', i;
+		END IF;
+		PERFORM sift._test_f2_qset(idx, 'remove');
+	END LOOP;
+END $$;
+
 DROP TABLE t;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

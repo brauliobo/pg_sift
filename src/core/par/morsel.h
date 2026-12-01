@@ -113,7 +113,7 @@ typedef enum SiftParMode
 } SiftParMode;
 
 /* The ring of a run in RING mode: at most this many slots */
-#define SIFT_PAR_RING_MAX		64
+#define SIFT_PAR_RING_MAX		(2 * SIFT_PAR_MAX_THREADS)
 
 /* A run: RANGE: the items [0, items) are split in morsels; RING: the items are what feed makes. Phase 2 has the partitions that seal returns */
 typedef struct SiftParCfg

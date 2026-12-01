@@ -831,6 +831,12 @@ sift_tbl_rowlock_find_locked(Relation rel, uint64 tid, LWLockMode mode, int *si)
 	return e;
 }
 
+SiftRowLockTable *
+sift_tbl_rowlock_map(void)
+{
+	return tier1_ready() ? rows : NULL;
+}
+
 void
 sift_tbl_rowlock_unlock(int si)
 {

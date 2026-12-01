@@ -37,7 +37,7 @@ StaticAssertDecl(SIFT_LOCK_REL_KEY_BLKNO >= 0xFFFF0000U, "the key blocks are abo
 #define SIFT_ROWLOCK_RETRY_ROWS		256		/* rows a NOWAIT or SKIP LOCKED request goes on one by one after the partition was refused before it asks again */
 
 #define SIFT_ESC_STRIPES			16
-#define SIFT_ESC_BUCKETS			32
+#define SIFT_ESC_BUCKETS			256
 #define SIFT_ESC_PART_ALL			UINT64CONST(0)	/* the whole relation; a partition id is 1 or more */
 #define SIFT_ESC_FLAG_ACTIVE		(UINT8_C(1) << 0)
 #define SIFT_ESC_FLAG_PREPARED		(UINT8_C(1) << 1)	/* the holder is a prepared transaction: gone when it ends */

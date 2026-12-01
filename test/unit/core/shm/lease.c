@@ -58,6 +58,60 @@ hooked_read_u64(volatile pg_atomic_uint64 *p)
 
 StaticAssertDecl(offsetof(SiftMetaLeaseTable, slot) == PG_CACHE_LINE_SIZE, "the claim lock lies in the line of the tranche: the table keeps its size");
 
+sigjmp_buf *PG_exception_stack;
+ErrorContextCallback *error_context_stack;
+
+void
+sift_retired_pool_init(SiftRetiredPools *pools, int tranche)
+{
+	memset(pools, 0, sizeof(*pools));
+}
+
+SiftRetiredPool *
+sift_retired_pool_reserve(SiftRetiredPools *pools, const RelFileLocator *loc)
+{
+	SiftRetiredPool *pool = (SiftRetiredPool *) pools->arena;
+
+	SIFT_CHECK(pool->locator.relNumber == 0);
+	pool->locator = *loc;
+	return pool;
+}
+
+void
+sift_retired_pool_publish(SiftRetiredPool *entry)
+{
+}
+
+int
+sift_retired_pool_take(SiftRetiredPools *pools, const RelFileLocator *loc, BlockNumber *pages)
+{
+	SiftRetiredPool *pool = (SiftRetiredPool *) pools->arena;
+
+	if (!RelFileLocatorEquals(pool->locator, *loc))
+		return -1;
+	memcpy(pages, pool->pages, pool->n * sizeof(BlockNumber));
+	pool->locator.relNumber = 0;
+	return pool->n;
+}
+
+void
+sift_retired_pool_forget(SiftRetiredPools *pools, const RelFileLocator *loc)
+{
+	SiftRetiredPool *pool = (SiftRetiredPool *) pools->arena;
+
+	if (RelFileLocatorEquals(pool->locator, *loc))
+		pool->locator.relNumber = 0;
+}
+
+void
+sift_retired_pool_forget_db(SiftRetiredPools *pools, Oid db)
+{
+	SiftRetiredPool *pool = (SiftRetiredPool *) pools->arena;
+
+	if (pool->locator.dbOid == db)
+		pool->locator.relNumber = 0;
+}
+
 static bool claim_inside_clock;
 static pg_on_exit_callback exit_cb;
 
@@ -203,22 +257,23 @@ occupy(int probe, uint64 tick, bool pages)
 }
 
 static void
-test_victim_keeps_pages(void)
+test_victim_retires_pages(void)
 {
 	uint64		seq;
-	TimestampTz now;
-	SiftMetaLeaseSlot *paged,
-			   *got;
+	SiftMetaLeaseSlot *paged;
+	RelFileLocator victim;
+	BlockNumber pages[SIFT_LEASE_PAGES];
 
 	fresh_table();
-	clock_now = 10 * LEASE_IDLE_US;
-	now = clock_now + 1;
-	paged = occupy(0, (uint64) (now - LEASE_IDLE_US - 1), true);
-	for (int p = 1; p < SIFT_LEASE_PROBES; p++)
-		(void) occupy(p, (uint64) now - 10, false);
-	got = slot_claim(lease_table, &test_loc, &seq);
-	SIFT_CHECKF(got != NULL && got != paged, "the claim gives up a slot that holds pages while the window has slots that hold none");
-	SIFT_CHECKF(slot_holds_pages(paged), "the pages of the slot that was not given up stay in its pool");
+	pg_atomic_write_u32(&occupy(0, 1, false)->pool.filling, 1);
+	paged = occupy(1, 2, true);
+	victim = paged->locator;
+	pg_atomic_write_u32(&paged->pool.page[0], 77);
+	for (int p = 2; p < SIFT_LEASE_PROBES; p++)
+		(void) occupy(p, 3, false);
+	SIFT_CHECK(slot_claim(lease_table, &test_loc, &seq) == paged);
+	SIFT_CHECK(sift_lease_retired_drain(&victim, pages) == 1 && pages[0] == 77);
+	SIFT_CHECK(sift_lease_retired_drain(&victim, pages) == -1);
 }
 
 static void
@@ -351,7 +406,7 @@ test_floor_reads_cursor_first(void)
 int
 main(void)
 {
-	test_victim_keeps_pages();
+	test_victim_retires_pages();
 	test_busy_window();
 	test_invalidate();
 	test_exit_while_filling();

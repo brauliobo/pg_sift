@@ -7,7 +7,7 @@
  * free or queued and the free blocks of the slabs, and what is left below the high-water mark is an orphan. It runs only when no writer has the relation (ExclusiveLock without waiting, the load
  * lock, no VACUUM reading the manifest): no writer is between the allocation of an extent and the commit that names it. Readers allocate nothing and are not excluded, and the lock, unlike
  * AccessExclusiveLock, is not replayed by a standby, so the sweep cancels no query there. It frees nothing, and says why at DEBUG1, when the relation
- * holds something it does not name (a part in an object store, a shard directory), when a page is not what its reference says, when
+ * holds a page that is not what its reference says, when
  * two names or a name and a free list overlap, or when the orphans are over half of the index. A page of the extents a part keeps under its generation when its pieces are moved below a cut (col/f2/tail.c) is an orphan like any other when the crash came before the commit that names it: the generation of a page says nothing of whether the live part names it. While a physical standby streams, the
  * orphans enter the quarantine of the allocator as the extents of a compaction do, and the horizon of the standby holds them back.
  */
@@ -17,6 +17,7 @@
 #include "common/hashfn.h"
 #include "storage/lmgr.h"
 #include "utils/timestamp.h"
+#include "utils/hsearch.h"
 
 #include "col/dsmreg.h"
 #include "col/f2/meta.h"
@@ -27,11 +28,11 @@
 #include "col/f2/l0/slab.h"
 #include "col/f2/part/format.h"
 #include "col/f2/del/pend.h"
+#include "core/cachebudget.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/int.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/proj.h"
-#include "core/ring.h"
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -55,11 +56,12 @@ enum
 	NAMED_PROJ,
 	NAMED_JRNL,
 	NAMED_WIDE,
+	NAMED_TIER,
 	NAMED_FREE,
 	NNAMED
 };
 
-static const char *const NAMED_LABEL[NNAMED] = {"directory", "list", "part", "delvec", "slab", "pend_del", "delta", "scope", "projection", "journal", "wide value", "free slab"};
+static const char *const NAMED_LABEL[NNAMED] = {"directory", "list", "part", "delvec", "slab", "pend_del", "delta", "scope", "projection", "journal", "wide value", "tier directory", "free slab"};
 
 typedef struct Sweep
 {
@@ -271,41 +273,50 @@ hold_part_wide(Sweep *s, SiftF2Store *store, const SiftPartDesc *d, uint32 part_
 }
 
 static bool
-hold_part(Sweep *s, const SiftPartDesc *d, uint32 part_id)
+hold_delta(Sweep *s, const SiftColDeltaAnchor *a, uint32 part_id)
 {
-	SiftF2Store *wide = wide_store(s);
-
-	if (d->col_delta_blk != InvalidBlockNumber || (d->ext_flags & SIFT_PART_EXT_REMOTE))
-		return give_up(s, "a part names a column delta chain of its own or lives in an object store");
-	if (d->dv_blk != InvalidBlockNumber)
-	{
-		hold(s, NAMED_DV, d->dv_blk, d->dv_nblocks);
-	}
-	if (wide != NULL)
-		hold_part_wide(s, wide, d, part_id);
-	open_part_begin(s);
-	hold_opened(s, NAMED_PART, sift_part_open_desc(s->rel, d, part_id));
-	return true;
-}
-
-/* The column delta chain of the partition: its data pages and the pages of its directory */
-static bool
-hold_col_delta(Sweep *s, const SiftPartitionEntry *e)
-{
-	SiftColDeltaAnchor a = sift_manifest_read_col_delta(s->rel, e);
-	SiftColDeltaDiskReader disk = {.rel = s->rel,.part_id = (uint32) e->part_id};
+	SiftColDeltaDiskReader disk = {.rel = s->rel,.part_id = part_id};
 	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&disk);
 	SiftColDeltaChain chain;
 	SiftExtent *ext;
 	int			n;
 
-	if (a.delta_head_blkno == InvalidBlockNumber)
+	if (!sift_col_delta_anchor_has_chain(a))
 		return true;
-	if (sift_col_delta_chain_read(&a, &reader, &chain) != NULL)
+	if (sift_col_delta_chain_read(a, &reader, &chain) != NULL)
 		return give_up(s, "a column delta chain is not what its anchor says");
 	ext = sift_col_delta_chain_extents(&chain, &n);
 	hold_extents(s, NAMED_DELTA, ext, n);
+	pfree(ext);
 	sift_col_delta_chain_free(&chain);
+	return true;
+}
+
+static bool
+hold_part(Sweep *s, const SiftPartDesc *d, uint32 part_id)
+{
+	if (d->col_delta_blk != InvalidBlockNumber)
+	{
+		SiftColDeltaAnchor a = sift_col_delta_anchor_none();
+
+		if (d->col_delta_nblocks == 0 || d->col_delta_nblocks > SIFT_COL_DELTA_MAX_PAGES)
+			return give_up(s, "a part has an invalid column delta page count");
+		a.delta_head_blkno = d->col_delta_blk;
+		a.npages = d->col_delta_nblocks;
+		if (!hold_delta(s, &a, part_id))
+			return false;
+	}
+	if (d->dv_blk != InvalidBlockNumber)
+		hold(s, NAMED_DV, d->dv_blk, d->dv_nblocks);
+	if ((d->ext_flags & SIFT_PART_EXT_REMOTE) == 0)
+	{
+		SiftF2Store *wide = wide_store(s);
+
+		if (wide != NULL)
+			hold_part_wide(s, wide, d, part_id);
+		open_part_begin(s);
+		hold_opened(s, NAMED_PART, sift_part_open_desc(s->rel, d, part_id));
+	}
 	return true;
 }
 
@@ -339,6 +350,7 @@ static bool
 hold_partition(Sweep *s, const SiftPartitionEntry *e)
 {
 	SiftPartDesc *parts;
+	SiftColDeltaAnchor a;
 	int			np;
 	uint32		listed = 0;
 
@@ -360,7 +372,8 @@ hold_partition(Sweep *s, const SiftPartitionEntry *e)
 		if (!hold_part(s, &parts[i], (uint32) e->part_id))
 			return false;
 	pfree(parts);
-	return hold_col_delta(s, e) && hold_slab(s, e) && hold_slab_wide(s, e) &&
+	a = sift_manifest_read_col_delta(s->rel, e);
+	return hold_delta(s, &a, (uint32) e->part_id) && hold_slab(s, e) && hold_slab_wide(s, e) &&
 		hold_chain(s, NAMED_PEND, e->pend_del_blk, &PEND_DEL);
 }
 
@@ -436,8 +449,12 @@ hold_partitions(Sweep *s)
 {
 	SiftManifestRead mr;
 
-	if (s->meta.tier_dir_blk != InvalidBlockNumber)
-		return give_up(s, "the index has parts in an object store");
+	int			ntier;
+	BlockNumber *tier = sift_manifest_tier_blocks(s->rel, &s->meta, &ntier);
+
+	hold_blocks(s, NAMED_TIER, tier, ntier);
+	if (tier != NULL)
+		pfree(tier);
 	if (!hold_tree(s, s->meta.partdir_root_blk, s->meta.partdir_level))
 		return false;
 	mr = sift_manifest_read_range(s->rel, NULL, NULL);
@@ -562,31 +579,65 @@ server_start(void)
 	return (uint32) (PgStartTime / 1000) | 1;
 }
 
-/*
- * The relations this backend found nothing to sweep in: a sweep that frees nothing from a root whose pool window is clear changes nothing but the stamp of the server, which is not worth a
- * record. A backend never outlives the server, so its memory of a clean sweep is of this server; another backend sweeps once more and finds the same.
- */
-#define SWEPT_CLEAN_SLOTS	64
+static HTAB *swept_clean;
+static MemoryContext swept_context;
+static uint64 swept_tick;
 
-static RelFileLocator swept_clean[SWEPT_CLEAN_SLOTS];
-static SiftRing swept_clean_ring;
-static uint32 swept_clean_used;
+static uint64
+swept_oldest(void)
+{
+	return swept_clean != NULL ? swept_tick : PG_UINT64_MAX;
+}
+
+static bool
+swept_evict(void)
+{
+	if (swept_clean == NULL)
+		return false;
+	MemoryContextDelete(swept_context);
+	swept_clean = NULL;
+	return true;
+}
+
+static void
+swept_clear(void)
+{
+	(void) swept_evict();
+}
+
+static const SiftCacheKind swept_kind = {"clean_orphan_sweeps", swept_oldest, swept_evict, swept_clear};
 
 static bool
 swept_clean_here(Relation rel)
 {
-	for (uint32 i = 0; i < swept_clean_used; i++)
-		if (RelFileLocatorEquals(swept_clean[i], rel->rd_locator))
-			return true;
-	return false;
+	if (swept_clean == NULL || hash_search(swept_clean, &rel->rd_locator, HASH_FIND, NULL) == NULL)
+		return false;
+	swept_tick = sift_cache_tick();
+	return true;
 }
 
 static void
 remember_swept_clean(Relation rel)
 {
-	swept_clean[SIFT_RING_SLOT(swept_clean_ring, SWEPT_CLEAN_SLOTS)] = rel->rd_locator;
-	if (swept_clean_used < SWEPT_CLEAN_SLOTS)
-		swept_clean_used++;
+	if (!sift_cache_room(8192))
+		return;
+	if (swept_clean == NULL)
+	{
+		static bool registered_kind;
+		HASHCTL		ctl = {.keysize = sizeof(RelFileLocator),.entrysize = sizeof(RelFileLocator)};
+
+		if (!registered_kind)
+		{
+			sift_cache_register(&swept_kind);
+			registered_kind = true;
+		}
+		ctl.hcxt = swept_context = sift_cache_create_context("sift cache clean orphan sweeps");
+		swept_clean = hash_create("sift clean orphan sweeps", 64, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+	hash_search(swept_clean, &rel->rd_locator, HASH_ENTER, NULL);
+	swept_tick = sift_cache_tick();
+	if (!sift_cache_commit())
+		swept_clear();
 }
 
 /*

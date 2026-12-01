@@ -95,7 +95,6 @@ static bool
 cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, const uint64 *tid_range, const SiftTblF2Prune *prune)
 {
 	const SiftPlanSnapshot *v = c->view;
-	SiftF2PartPin *pin;
 	SiftF2Spans spans;
 	const SiftPartitionEntry *e;
 	const SiftPartDesc *d;
@@ -112,9 +111,7 @@ cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, cons
 	d = &v->partlists[c->part].parts[c->next++];
 	if ((tid_range != NULL && sift_part_tid_excludes(d, tid_range[0], tid_range[1])) || sift_tbl_f2_prune_part(prune, e, d))
 		return true;
-	pin = sift_f2_pin_open(rel, store, d, (uint32) e->part_id);
-	nspans = sift_tbl_f2_prune_spans(prune, rel, e, pin, &spans);
-	sift_f2_pin_release(pin);
+	nspans = sift_tbl_f2_prune_spans(prune, rel, store, e, d, &spans);
 	for (int i = 0; i < nspans; i++)
 		for (uint32 g = spans.items[i][0]; g < spans.items[i][1]; g += SIFT_TBL_SCAN_UNIT_GRANULES)
 		{

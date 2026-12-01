@@ -18,11 +18,12 @@
 
 #include "col/dsmreg.h"
 #include "core/shm/lease.h"
+#include "core/shm/lease_retired.h"
 #include "core/shm/manifest_int.h"
 
 #define LEASE_NAME		"sift_shm_lease"
 #define LEASE_TRANCHE	"sift_shm_lease"
-#define LEASE_IDLE_US	(USECS_PER_SEC * 300)
+#define LEASE_EVICTING PG_UINT32_MAX
 
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMetaPagePool
 {
@@ -50,6 +51,7 @@ typedef struct SiftMetaLeaseTable
 	int			tranche;
 	LWLock		claim_lock;		/* the claims of slots: a backend that finds no slot of its file looks again under it */
 	SiftMetaLeaseSlot slot[SIFT_LEASE_SLOTS];
+	SiftRetiredPools retired;
 } SiftMetaLeaseTable;
 
 #define POOL_MASK(w)	((uint32) (w))
@@ -79,6 +81,7 @@ table_init(SIFT_DSM_INIT_ARGS)
 	memset(t, 0, sizeof(*t));
 	t->tranche = sift_tranche_new(LEASE_TRANCHE);
 	LWLockInitialize(&t->claim_lock, t->tranche);
+	sift_retired_pool_init(&t->retired, t->tranche);
 	for (int i = 0; i < SIFT_LEASE_SLOTS; i++)
 	{
 		SiftMetaLeaseSlot *s = &t->slot[i];
@@ -102,7 +105,7 @@ lease_registry(void)
 {
 	if (lease_table == NULL && !lease_tried)
 	{
-		/* MEM[MEM-SHM-10]: DSM lease table sift_shm_lease (1572864 B fixed; 4096x384 B slots of leased numbers and metadata pages) */
+		/* MEM[MEM-SHM-10]: DSM lease table sift_shm_lease (about 1.7 MiB plus retired pools) */
 		void	   *raw = sift_dsm_try(LEASE_NAME, sizeof(SiftMetaLeaseTable) + PG_CACHE_LINE_SIZE, table_init);
 
 		lease_tried = true;
@@ -147,21 +150,21 @@ slot_find(SiftMetaLeaseTable *t, const RelFileLocator *loc, uint64 *seq)
 	return NULL;
 }
 
-static bool
-slot_holds_pages(SiftMetaLeaseSlot *s)
+/* The filling flag and the slot lock exclude refills while the claimant takes the unused pages. */
+static void
+retire_pool(SiftMetaLeaseTable *t, SiftMetaLeaseSlot *s)
 {
-	return POOL_MASK(pg_atomic_read_u64(&s->pool.word)) != 0;
-}
+	uint64		word = pg_atomic_read_u64(&s->pool.word);
+	SiftRetiredPool *entry;
 
-/* What it costs to give the slot up: an empty one nothing, one with no pages next, then a pool that was not used lately; one that was is never given up (-1) */
-static int
-slot_cost(SiftMetaLeaseSlot *s, TimestampTz now)
-{
-	if (!s->live)
-		return 0;
-	if (!slot_holds_pages(s))
-		return 1;
-	return now - (TimestampTz) pg_atomic_read_u64(&s->tick) > LEASE_IDLE_US ? 2 : -1;
+	if (POOL_FILLS(word) == 0)
+		return;
+	entry = sift_retired_pool_reserve(&t->retired, &s->locator);
+	word = pg_atomic_exchange_u64(&s->pool.word, POOL_WORD(POOL_CLAIM(word), POOL_FILLS(word), 0));
+	entry->n = 0;
+	for (uint32 mask = POOL_MASK(word); mask != 0; mask &= mask - 1)
+		entry->pages[entry->n++] = pg_atomic_read_u32(&s->pool.page[pg_rightmost_one_pos32(mask)]);
+	sift_retired_pool_publish(entry);
 }
 
 static void
@@ -178,45 +181,57 @@ slot_reset(SiftMetaLeaseSlot *s, const RelFileLocator *loc, uint64 odd_seq, Time
 	pg_atomic_write_u64(&s->pool.word, POOL_WORD(SEQ_CLAIM(odd_seq + 1), 0, 0));
 }
 
-/* A slot of the probe window claimed for the file: an empty one, else the one that costs least; NULL when every slot of the window holds pages that were used lately */
 static SiftMetaLeaseSlot *
 slot_take(SiftMetaLeaseTable *t, const RelFileLocator *loc, TimestampTz now, uint64 *seq)
 {
 	uint32		h = slot_hash(loc);
 	SiftMetaLeaseSlot *best = NULL;
-	int			best_cost = 0;
+	uint64		oldest = PG_UINT64_MAX;
 
 	for (int p = 0; p < SIFT_LEASE_PROBES; p++)
 	{
 		SiftMetaLeaseSlot *s = &t->slot[(h + p) & (SIFT_LEASE_SLOTS - 1)];
-		int			cost = slot_cost(s, now);
+		uint64		tick = s->live ? pg_atomic_read_u64(&s->tick) : 0;
+		uint32		expected = 0;
 
-		if (cost < 0)
+		if (tick >= oldest || !LWLockConditionalAcquire(&s->lock, LW_EXCLUSIVE))
 			continue;
-		if (best == NULL || cost < best_cost || (cost == best_cost && pg_atomic_read_u64(&s->tick) < pg_atomic_read_u64(&best->tick)))
+		if (!pg_atomic_compare_exchange_u32(&s->pool.filling, &expected, LEASE_EVICTING))
 		{
-			best = s;
-			best_cost = cost;
+			LWLockRelease(&s->lock);
+			continue;
 		}
-		if (cost == 0)
+		if (best != NULL)
+		{
+			pg_atomic_write_u32(&best->pool.filling, 0);
+			LWLockRelease(&best->lock);
+		}
+		best = s;
+		oldest = tick;
+		if (!s->live)
 			break;
 	}
-	if (best == NULL || !LWLockConditionalAcquire(&best->lock, LW_EXCLUSIVE))
-		return NULL;
+	if (best != NULL)
 	{
 		uint64		q = pg_atomic_read_u64(&best->seq);
 
-		if ((q & 1) || !pg_atomic_compare_exchange_u64(&best->seq, &q, q + 1))
+		PG_TRY();
 		{
-			LWLockRelease(&best->lock);
-			return NULL;
+			retire_pool(t, best);
 		}
+		PG_CATCH();
+		{
+			pg_atomic_write_u32(&best->pool.filling, 0);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
+		pg_atomic_write_membarrier_u64(&best->seq, q + 1);
 		slot_reset(best, loc, q + 1, now);
 		pg_write_barrier();
 		pg_atomic_write_u64(&best->seq, q + 2);
 		*seq = q + 2;
+		LWLockRelease(&best->lock);
 	}
-	LWLockRelease(&best->lock);
 	return best;
 }
 
@@ -272,6 +287,7 @@ sift_lease_invalidate(const RelFileLocator *loc)
 	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
 	if ((s = slot_find(t, loc, &seq)) != NULL)
 		slot_forget(s);
+	sift_retired_pool_forget(&t->retired, loc);
 	LWLockRelease(&t->claim_lock);
 }
 
@@ -286,6 +302,7 @@ sift_lease_invalidate_db(Oid db)
 	for (int i = 0; i < SIFT_LEASE_SLOTS; i++)
 		if (t->slot[i].live && t->slot[i].locator.dbOid == db)
 			slot_forget(&t->slot[i]);
+	sift_retired_pool_forget_db(&t->retired, db);
 	LWLockRelease(&t->claim_lock);
 }
 
@@ -368,7 +385,10 @@ sift_lease_take(SiftLeaseKind kind, const RelFileLocator *loc, uint64 n, uint64 
 		if (chunk_take(cur, end, n, min, &first, got))
 		{
 			if (pg_atomic_read_u64(&s->seq) == seq)
+			{
+				pg_atomic_write_u64(&s->tick, (uint64) GetCurrentTimestamp());
 				return first;
+			}
 			continue;
 		}
 		(void) chunk_grow(s, seq, cur, end, n, min, chunk, grow, arg);
@@ -433,6 +453,7 @@ sift_lease_page_pop(const RelFileLocator *loc, BlockNumber *blk)
 		if (pg_atomic_compare_exchange_u64(&s->pool.word, &w, (w & ~(uint64) 0xFFFFFFFF) | (mask & ~(UINT32_C(1) << i))))
 		{
 			*blk = page;
+			pg_atomic_write_u64(&s->tick, (uint64) GetCurrentTimestamp());
 			return true;
 		}
 	}
@@ -482,6 +503,16 @@ sift_lease_page_room(const RelFileLocator *loc, bool *lost)
 	return true;
 }
 
+void
+sift_lease_page_recovered(void)
+{
+	SiftMetaLeaseSlot *s = filling_slot;
+	uint64		word = pg_atomic_read_u64(&s->pool.word);
+
+	Assert(POOL_MASK(word) == 0 && POOL_FILLS(word) == 0);
+	pg_atomic_write_u64(&s->pool.word, POOL_WORD(POOL_CLAIM(word), 1, 0));
+}
+
 int
 sift_lease_page_fill(const BlockNumber *blks, int n)
 {
@@ -521,6 +552,14 @@ sift_lease_page_drain(const RelFileLocator *loc, BlockNumber *blks)
 	while (n < SIFT_LEASE_PAGES && sift_lease_page_pop(loc, &blks[n]))
 		n++;
 	return n;
+}
+
+int
+sift_lease_retired_drain(const RelFileLocator *loc, BlockNumber *pages)
+{
+	SiftMetaLeaseTable *t = lease_registry();
+
+	return t != NULL ? sift_retired_pool_take(&t->retired, loc, pages) : -1;
 }
 
 /* ---------- the vblock leases of the backends ---------- */

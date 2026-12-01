@@ -31,7 +31,12 @@ typedef struct SiftVis
 	BlockNumber heap_nblocks;
 	struct IndexFetchTableData *fetch;
 	MemoryContext mcxt;
-	struct HTAB *pagevis;		/* block -> visibility of its rows, for pages visited twice (sift_vis_filter_page) */
+	struct SiftVisPageCache *pagevis;
+	uint64		stream_offered;
+	uint64		stream_consumed;
+	uint64		stream_buffer_seq;
+	Buffer		stream_buffer;
+	bool		stream_eof;
 	struct ReadStream *stream;	/* the heap pages sift_vis_filter_page reads next, in the order it asks for them (sift_vis_stream_begin) */
 	SiftVisNext next;
 	bool		whole;			/* the stream's pages are met again by other units: the first visit computes the whole page */

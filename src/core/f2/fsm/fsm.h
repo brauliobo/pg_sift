@@ -73,6 +73,9 @@ typedef struct SiftFsmSlabTable
 #define SIFT_FSM_SLABS_OFF		sizeof(SiftFsmMetaPageData)
 #define SIFT_FSM_ROOT_SLABS		((SIFT_PAGE_PAYLOAD - SIFT_FSM_SLABS_OFF - offsetof(SiftFsmSlabTable, slab)) / sizeof(SiftFsmSlab))
 
+StaticAssertDecl(SIFT_FSM_SLABS_OFF + offsetof(SiftFsmSlabTable, slab) + SIFT_FSM_ROOT_SLABS * sizeof(SiftFsmSlab) + sizeof(uint64) <= SIFT_PAGE_PAYLOAD,
+				 "the root leaves space for the chain topology stamp");
+
 /*
  * A page of the chain of the slabs that the root has no room for (core/f2/fsm/chain.c): it is the first block of its first slab, claimed with it in one record, and leaves the chain with that
  * slab once the page holds nothing else. While the root names a chain, the metapage carries SIFT_ROCOMPAT_FSM_CHAIN.

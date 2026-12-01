@@ -299,6 +299,7 @@ part_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes)
 	d.max_xid = in->max_xid;
 	d.dv_max_xid = InvalidFullTransactionId;
 	d.nrows = in->nrows;
+	d.ngranules = in->ngranules;
 	d.nbytes = nbytes;
 	return d;
 }

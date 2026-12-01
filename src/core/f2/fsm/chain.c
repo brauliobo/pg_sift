@@ -10,6 +10,9 @@
  */
 #include "core/host.h"
 #include "core/limits.h"
+#include "core/cachebudget.h"
+#include "utils/hsearch.h"
+#include "utils/memutils.h"
 
 #include "core/f2/fsm/int.h"
 #include "core/page_io.h"
@@ -22,8 +25,8 @@ table_of(const SiftFsmSlabDir *d, int p)
 	return p == 0 ? SLABS(d->page[0]) : &CHAINP(d->page[p])->slabs;
 }
 
-static void
-chain_seal(Page page)
+void
+sift_fsm_slab_page_seal(Page page)
 {
 	SiftPageSetUsed(page, offsetof(SiftFsmChainPageData, slabs.slab) + CHAINP(page)->slabs.nslabs * sizeof(SiftFsmSlab));
 	sift_page_seal(page);
@@ -152,7 +155,7 @@ static void
 changed(SiftFsmSlabDir *d, int p)
 {
 	if (p > 0)
-		chain_seal(d->page[p]);
+		sift_fsm_slab_page_seal(d->page[p]);
 }
 
 int
@@ -258,38 +261,6 @@ sift_fsm_dir_take(SiftFsmSlabDir *d)
 		}
 }
 
-/* At most n free blocks of the lowest slab that has one, none past SIFT_FSM_POOL_SPAN blocks from its lowest free block: *lo is that block and each bit of *mask a block taken from the window; how many */
-int
-sift_fsm_dir_take_window(SiftFsmSlabDir *d, int n, BlockNumber *lo, uint32 *mask)
-{
-	int			low = lowest_with_free(d);
-	SiftFsmSlab *s;
-	int			got = 0;
-
-	*mask = 0;
-	if (low < 0)
-		return 0;
-	writable(d, d->on[low]);
-	s = d->slab[low];
-	for (uint32 b = 0; b < s->nblocks && got < n; b++)
-	{
-		uint64		bit = UINT64CONST(1) << (b % 64);
-
-		if ((s->free[b / 64] & bit) == 0)
-			continue;
-		if (got == 0)
-			*lo = s->start + b;
-		if (s->start + b - *lo >= SIFT_FSM_POOL_SPAN)
-			break;
-		s->free[b / 64] &= ~bit;
-		*mask |= UINT32_C(1) << (s->start + b - *lo);
-		got++;
-	}
-	FSMM(d->page[0])->meta_free_count -= got;
-	changed(d, d->on[low]);
-	return got;
-}
-
 /* A new page of the chain at the first block of the new slab, which it holds, linked behind the last page */
 static void
 chain_page_new(SiftFsmSlabDir *d, FsmCtx *c, BlockNumber start, uint32 nblocks)
@@ -304,7 +275,7 @@ chain_page_new(SiftFsmSlabDir *d, FsmCtx *c, BlockNumber start, uint32 nblocks)
 	cp->slabs.nslabs = 1;
 	sift_fsm_slab_init(&cp->slabs.slab[0], start, nblocks);
 	cp->slabs.slab[0].free[0] &= ~UINT64CONST(1);
-	chain_seal(page);
+	sift_fsm_slab_page_seal(page);
 	writable(d, last)->chain = start;
 	changed(d, last);
 	if (last == 0)
@@ -323,6 +294,7 @@ sift_fsm_dir_add(SiftFsmSlabDir *d, FsmCtx *c, BlockNumber start, uint32 nblocks
 		sift_fsm_slab_add(d->page[0], start, nblocks);
 	else
 	{
+		++*sift_fsm_chain_stamp(d->page[0]);
 		while (p < d->npages && table_of(d, p)->nslabs >= sift_limit(fsm_chain_slabs, SIFT_FSM_CHAIN_SLABS))
 			p++;
 		if (p == d->npages)
@@ -337,23 +309,315 @@ sift_fsm_dir_add(SiftFsmSlabDir *d, FsmCtx *c, BlockNumber start, uint32 nblocks
 	index_slabs(d);
 }
 
+typedef struct SlabAddress
+{
+	BlockNumber start;
+	BlockNumber end;
+	BlockNumber owner;
+} SlabAddress;
+
+typedef struct SlabMemo
+{
+	RelFileLocator locator;
+	BlockNumber head;
+	uint64		stamp;
+	BlockNumber with_free;
+	SlabAddress *at;
+	int			n;
+} SlabMemo;
+
+static HTAB *chain_memos;
+static MemoryContext chain_memo_context;
+static uint64 chain_memo_tick;
+
+static uint64
+memo_oldest(void)
+{
+	return chain_memos != NULL ? chain_memo_tick : PG_UINT64_MAX;
+}
+
+static bool
+memo_evict(void)
+{
+	if (chain_memos == NULL)
+		return false;
+	MemoryContextDelete(chain_memo_context);
+	chain_memos = NULL;
+	return true;
+}
+
+static void
+memo_clear(void)
+{
+	(void) memo_evict();
+}
+
+static const SiftCacheKind memo_kind = {"metadata_slab_bounds", memo_oldest, memo_evict, memo_clear};
+
+static void
+memo_create(void)
+{
+	static bool registered_kind;
+	HASHCTL		ctl = {.keysize = sizeof(RelFileLocator),.entrysize = sizeof(SlabMemo)};
+
+	if (!registered_kind)
+	{
+		sift_cache_register(&memo_kind);
+		registered_kind = true;
+	}
+	ctl.hcxt = chain_memo_context = sift_cache_create_context("sift cache metadata slab bounds");
+	chain_memos = hash_create("sift metadata slab bounds", 32, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+}
+
+static int
+address_compare(const void *a, const void *b)
+{
+	BlockNumber x = ((const SlabAddress *) a)->start,
+				y = ((const SlabAddress *) b)->start;
+
+	return x < y ? -1 : x > y;
+}
+
+static SlabMemo *
+memo_refresh(Relation rel, Page root, SiftXlog *x, SlabMemo *scratch)
+{
+	uint64		stamp = SiftPageGetUsed(root) == SIFT_PAGE_PAYLOAD ? *sift_fsm_chain_stamp(root) : 0;
+	BlockNumber head = SLABS(root)->chain;
+	SlabMemo   *memo = chain_memos != NULL ? hash_search(chain_memos, &rel->rd_locator, HASH_FIND, NULL) : NULL;
+	SiftFsmSlabDir d;
+	int			n;
+	Size		bytes;
+
+	if (memo != NULL && memo->stamp == stamp && memo->head == head)
+	{
+		chain_memo_tick = sift_cache_tick();
+		return memo;
+	}
+	d = sift_fsm_dir_read(rel, root, x);
+	n = d.n - SLABS(root)->nslabs;
+	bytes = mul_size(Max(n, 1), sizeof(SlabAddress));
+	/* check-memory: allow one address per allocator slab */
+	*scratch = (SlabMemo) {.locator = rel->rd_locator,.stamp = stamp,.head = head,.at = palloc(bytes),.n = n};
+	for (int k = 0; k < n; k++)
+	{
+		int			i = k + SLABS(root)->nslabs;
+		const SiftFsmSlab *slab = d.slab[i];
+
+		scratch->at[k] = (SlabAddress) {slab->start, slab->start + slab->nblocks, d.blk[d.on[i]]};
+	}
+	qsort(scratch->at, n, sizeof(SlabAddress), address_compare);
+	sift_fsm_dir_free(&d);
+	if (sift_cache_room(bytes + 8192))
+	{
+		bool		found;
+		SlabAddress *addresses;
+
+		if (chain_memos == NULL)
+			memo_create();
+		addresses = MemoryContextAlloc(chain_memo_context, bytes);
+		memcpy(addresses, scratch->at, bytes);
+		memo = hash_search(chain_memos, &rel->rd_locator, HASH_ENTER, &found);
+		if (found)
+			pfree(memo->at);
+		*memo = *scratch;
+		memo->at = addresses;
+		chain_memo_tick = sift_cache_tick();
+		if (sift_cache_commit())
+			return memo;
+		memo_clear();
+	}
+	return scratch;
+}
+
+static int
+table_find(const SiftFsmSlabTable *t, BlockNumber blk)
+{
+	int			lo = 1,
+				hi = t->nslabs;
+
+	if (t->nslabs != 0 && blk >= t->slab[0].start && blk < t->slab[0].start + t->slab[0].nblocks)
+		return 0;
+	while (lo < hi)
+	{
+		int			mid = lo + (hi - lo) / 2;
+		const SiftFsmSlab *slab = &t->slab[mid];
+
+		if (blk < slab->start)
+			hi = mid;
+		else if (blk >= slab->start + slab->nblocks)
+			lo = mid + 1;
+		else
+			return mid;
+	}
+	return -1;
+}
+
+static BlockNumber
+slab_owner(Relation rel, Page root, SiftXlog *x, BlockNumber blk)
+{
+	int			lo = 0,
+				hi;
+	SlabMemo	scratch = {0};
+	SlabMemo   *memo;
+	BlockNumber owner = InvalidBlockNumber;
+
+	if (table_find(SLABS(root), blk) >= 0)
+		return SIFT_FSM_BLKNO;
+	if (SLABS(root)->chain == 0)
+		return InvalidBlockNumber;
+	memo = memo_refresh(rel, root, x, &scratch);
+	hi = memo->n;
+	while (lo < hi)
+	{
+		int			mid = lo + (hi - lo) / 2;
+		const SlabAddress *a = &memo->at[mid];
+
+		if (blk < a->start)
+			hi = mid;
+		else if (blk >= a->end)
+			lo = mid + 1;
+		else
+		{
+			owner = a->owner;
+			break;
+		}
+	}
+	if (scratch.at != NULL)
+		pfree(scratch.at);
+	return owner;
+}
+
+bool
+sift_fsm_slab_contains(Relation rel, Page root, BlockNumber blk)
+{
+	return BlockNumberIsValid(slab_owner(rel, root, NULL, blk));
+}
+
+static Page
+chain_lock(Relation rel, SiftXlog *x, BlockNumber blk, Buffer *buf)
+{
+	Page		page = registered(x, blk);
+
+	*buf = InvalidBuffer;
+	if (page == NULL)
+	{
+		*buf = sift_blk_read(rel, blk, BUFFER_LOCK_EXCLUSIVE);
+		page = BufferGetPage(*buf);
+		check_chain_page(rel, page, blk);
+	}
+	return page;
+}
+
+static int
+first_free(const SiftFsmSlabTable *t)
+{
+	for (uint32 k = 0; k < t->nslabs; k++)
+		if (has_free(&t->slab[k]))
+			return k;
+	return -1;
+}
+
+static SiftFsmSlab *
+chain_pick(Relation rel, SiftXlog *x, SlabMemo *memo, BlockNumber blk, Page *page, BlockNumber *next)
+{
+	Buffer		buf;
+	Page		p = chain_lock(rel, x, blk, &buf);
+	int			at = first_free(&CHAINP(p)->slabs);
+
+	*next = CHAINP(p)->slabs.chain;
+	if (at >= 0)
+	{
+		*page = BufferIsValid(buf) ? sift_xlog_register(x, buf, 0) : p;
+		memo->with_free = blk;
+		return &CHAINP(*page)->slabs.slab[at];
+	}
+	if (BufferIsValid(buf))
+		UnlockReleaseBuffer(buf);
+	return NULL;
+}
+
+SiftFsmSlab *
+sift_fsm_slab_pick(Relation rel, SiftXlog *x, Page root, Page *page)
+{
+	int			at = first_free(SLABS(root));
+	BlockNumber head = SLABS(root)->chain;
+	BlockNumber skip, next, skip_next = 0;
+	SiftFsmSlab *slab = NULL;
+	SlabMemo	scratch = {0};
+	SlabMemo   *memo;
+
+	*page = root;
+	if (at >= 0)
+		return &SLABS(root)->slab[at];
+	if (head == 0 || FSMM(root)->meta_free_count == 0)
+		return NULL;
+	memo = memo_refresh(rel, root, x, &scratch);
+	skip = memo->with_free;
+	if (skip != 0)
+		slab = chain_pick(rel, x, memo, skip, page, &skip_next);
+	for (BlockNumber blk = head; slab == NULL && blk != 0; blk = next)
+	{
+		if (blk == skip)
+		{
+			next = skip_next;
+			continue;
+		}
+		slab = chain_pick(rel, x, memo, blk, page, &next);
+	}
+	if (scratch.at != NULL)
+		pfree(scratch.at);
+	if (slab == NULL)
+		SIFT_CORRUPT(rel, "The allocator counts free metadata blocks but no slab has one.");
+	return slab;
+}
+
 BlockNumber
 sift_fsm_slab_take(Relation rel, SiftXlog *x, Page root)
 {
-	SiftFsmSlabDir d = sift_fsm_dir_read(rel, root, x);
-	BlockNumber blk = sift_fsm_dir_take(&d);
+	BlockNumber blk = InvalidBlockNumber;
+	uint32		mask;
 
-	sift_fsm_dir_free(&d);
+	sift_fsm_slab_take_window(rel, x, root, 1, &blk, &mask);
 	return blk;
+}
+
+static void
+slab_set(Relation rel, SiftXlog *x, Page root, BlockNumber owner, BlockNumber blk, bool free)
+{
+	Page		page = root;
+	SiftFsmSlabTable *t = SLABS(root);
+	int			at;
+	uint32		off;
+	uint64		bit;
+
+	if (owner == InvalidBlockNumber)
+		SIFT_CORRUPT(rel, "Block %u is outside the metadata slabs.", blk);
+	if (owner != SIFT_FSM_BLKNO)
+	{
+		Buffer		buf;
+
+		page = chain_lock(rel, x, owner, &buf);
+		if (BufferIsValid(buf))
+			page = sift_xlog_register(x, buf, 0);
+		t = &CHAINP(page)->slabs;
+	}
+	at = table_find(t, blk);
+	if (at < 0)
+		SIFT_CORRUPT(rel, "Block %u is outside its metadata slab.", blk);
+	off = blk - t->slab[at].start;
+	bit = UINT64CONST(1) << (off % 64);
+	if (((t->slab[at].free[off / 64] & bit) != 0) == free)
+		SIFT_CORRUPT(rel, "Block %u is already %s in the metadata slabs.", blk, free ? "free" : "in use");
+	t->slab[at].free[off / 64] ^= bit;
+	FSMM(root)->meta_free_count += free ? 1 : -1;
+	if (page != root)
+		sift_fsm_slab_page_seal(page);
 }
 
 void
 sift_fsm_slab_put(Relation rel, SiftXlog *x, Page root, BlockNumber blk)
 {
-	SiftFsmSlabDir d = sift_fsm_dir_read(rel, root, x);
-
-	sift_fsm_dir_put(&d, blk);
-	sift_fsm_dir_free(&d);
+	slab_set(rel, x, root, slab_owner(rel, root, x, blk), blk, true);
 }
 
 void
@@ -363,12 +627,16 @@ sift_fsm_slab_mark(Relation rel, const BlockNumber *blk, int n, bool free)
 	{
 		SiftXlog	x = sift_xlog_start(rel);
 		Page		root = sift_xlog_register(&x, sift_fsm_lock_root(rel), 0);
-		SiftFsmSlabDir d = sift_fsm_dir_read(rel, root, &x);
 		int			done = 0;
 
-		for (; done < n && sift_fsm_dir_fits(&d, blk[done]); done++)
-			flip(&d, find_or_corrupt(&d, blk[done]), blk[done], free);
-		sift_fsm_dir_free(&d);
+		for (; done < n; done++)
+		{
+			BlockNumber owner = slab_owner(rel, root, &x, blk[done]);
+
+			if (owner != SIFT_FSM_BLKNO && x.n == MAX_GENERIC_XLOG_PAGES && registered(&x, owner) == NULL)
+				break;
+			slab_set(rel, &x, root, owner, blk[done], free);
+		}
 		sift_fsm_root_seal(root);
 		sift_xlog_done(&x);
 		blk += done;
@@ -415,6 +683,8 @@ drop_slab(SiftFsmSlabDir *d, FsmCtx *c, int k)
 	int			p = d->on[k];
 	SiftFsmMetaPageData *m = FSMM(d->page[0]);
 
+	if (p > 0)
+		++*sift_fsm_chain_stamp(d->page[0]);
 	if (lone_host(d, k))
 	{
 		BlockNumber next = table_of(d, p)->chain;
@@ -442,11 +712,11 @@ drop_slab(SiftFsmSlabDir *d, FsmCtx *c, int k)
  * sweep finds, never a block with two owners (the order of fsm.c for every step that moves an extent).
  */
 uint32
-sift_fsm_recycle_empty_slabs(FsmCtx *c)
+sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit)
 {
 	uint32		returned = 0;
 
-	for (;;)
+	for (uint32 n = 0; n < limit; n++)
 	{
 		SiftXlog	x = sift_xlog_start(c->rel);
 		Buffer		rootbuf = sift_fsm_lock_root(c->rel);
@@ -475,4 +745,5 @@ sift_fsm_recycle_empty_slabs(FsmCtx *c)
 			sift_fsm_push_class(c, pg_ceil_log2_32(gone.nblocks), &gone, 1);
 		returned += gone.nblocks;
 	}
+	return returned;
 }

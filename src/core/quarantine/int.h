@@ -13,7 +13,7 @@
 
 #include "core/sift.h"
 
-#define QUAR_ENTRIES	256
+#define QUAR_ENTRIES	1024
 #define QUAR_LOCAL		8
 #define QUAR_REASON_LEN	SIFT_MAINT_ERRMSG_LEN
 

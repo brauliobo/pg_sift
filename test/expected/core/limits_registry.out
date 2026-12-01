@@ -56,7 +56,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  lst_min_units         | LST_MIN_UNITS                   |                  64 | t         | t
  lst_share_div         | LST_SHARE_DIV                   |                  33 | t         | t
  maint_backoff_ms      | BACKOFF_MAX_MS                  |             3600000 | t         | f
- maint_workers         | SIFT_MAINT_MAX_WORKERS          |                  16 | t         | f
+ maint_workers         | SIFT_MAINT_MAX_WORKERS          |                 256 | t         | f
  max_segments          | SIFT_DIR_POLICY_MAX             |                1024 | t         | t
  max_wide_alloc_bytes  | -                               |          1073741823 | t         | t
  merge_disk_peak       | -                               |                   2 | t         | f
@@ -84,7 +84,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  presence_pct          | SIFT_CSET_PRES_PCT              |                   3 | t         | f
  progress_slots        | PROGRESS_SLOTS                  |                  64 | t         | f
  proj_cols             | SIFT_PROJ_MAX_COLS              |                  32 | t         | f
- quarantine_entries    | QUAR_ENTRIES                    |                 256 | t         | t
+ quarantine_entries    | QUAR_ENTRIES                    |                1024 | t         | t
  query_bytes           | SIFT_QUERY_MAX_BYTES            |              262144 | t         | t
  query_depth           | SIFT_MAX_DEPTH                  |                1024 | t         | f
  query_leaves          | SIFT_MAX_LEAVES                 |               65535 | t         | f

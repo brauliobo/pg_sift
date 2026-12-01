@@ -180,9 +180,15 @@ typedef struct SiftPartDesc
 	BlockNumber col_delta_blk;	/* the SIFT_PT_COL_DELTA chain of the part, or InvalidBlockNumber */
 	uint32		col_delta_nblocks;
 	uint64		col_delta_gen;
+	uint32		ngranules;		/* 0 in an older manifest */
+	uint32		pad;
 } SiftPartDesc;
 
-StaticAssertDecl(sizeof(SiftPartDesc) == 224, "SiftPartDesc must be 224 bytes");
+#define SIFT_PARTDESC_LEGACY_SIZE 224
+#define SIFT_PARTLIST_FLAG_GRANULES (UINT16_C(1) << 1)
+
+StaticAssertDecl(offsetof(SiftPartDesc, ngranules) == SIFT_PARTDESC_LEGACY_SIZE, "legacy part descriptor prefix");
+StaticAssertDecl(sizeof(SiftPartDesc) == 232, "SiftPartDesc must be 232 bytes");
 
 /* No row of the part has an address in [lo, hi]: an address has an offset, so a part with tid_max 0 has no envelope and is never excluded */
 static inline bool
@@ -207,6 +213,12 @@ StaticAssertDecl(offsetof(SiftPartListPageData, parts) == 32, "SiftPartListPageD
 
 /* The parts of a list page: what the page holds in front of the anchor of the partition's column delta chain (core/f2/col_delta_anchor.h), which the first page of a list keeps behind its parts */
 #define SIFT_PARTLIST_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftPartListPageData, parts) - sizeof(SiftColDeltaAnchor)) / sizeof(SiftPartDesc))
+
+static inline Size
+sift_partlist_stride(const SiftPartListPageData *l)
+{
+	return (l->flags & SIFT_PARTLIST_FLAG_GRANULES) ? sizeof(SiftPartDesc) : SIFT_PARTDESC_LEGACY_SIZE;
+}
 
 /* An edit of one partition (named by part_id and its key_lo, as a reader got them): the parts dropped by generation, added, and replaced by generation (a new deletion vector) */
 typedef struct SiftManifestEdit
@@ -287,6 +299,7 @@ extern SiftManifestScopeRef *sift_manifest_read_scopes(Relation rel, const struc
 extern SiftManifestScopeRef *sift_manifest_read_scope_dir(Relation rel, BlockNumber scope_dir_blk, uint32 nscopes, uint64 scope_dir_gen, int *nread);
 
 /* The refs of the tier directory the metapage names, ascending by part_gen; NULL and *ntier = 0 without reading a page when no part is in object storage */
+extern BlockNumber *sift_manifest_tier_blocks(Relation rel, const struct SiftColMetaPageData *meta, int *nblocks);
 extern SiftTierPartRef *sift_manifest_read_tier(Relation rel, const struct SiftColMetaPageData *meta, int *ntier);
 
 /* Applies the edit to its partition atomically; returns the version of the manifest it made */

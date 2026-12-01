@@ -91,6 +91,24 @@ sift_proj_find(const SiftManifestProjRef *refs, int nrefs, const char *name)
 	return NULL;
 }
 
+void
+sift_mf_decode_parts(Relation rel, Page page, SiftPartDesc *out)
+{
+	const SiftPartListPageData *l = PLIST(page);
+	Size		stride = sift_partlist_stride(l);
+
+	if (SiftPageGetUsed(page) < offsetof(SiftPartListPageData, parts) + l->nparts * stride)
+		SIFT_CORRUPT(rel, "The part list of partition %llu is too short for its descriptors.", (unsigned long long) l->part_id);
+	if (stride == sizeof(SiftPartDesc))
+		memcpy(out, l->parts, l->nparts * stride);
+	else
+		for (int i = 0; i < l->nparts; i++)
+		{
+			out[i] = (SiftPartDesc) {0};
+			memcpy(&out[i], (const char *) l->parts + i * stride, stride);
+		}
+}
+
 /* The leaf of a projection's own directory, and the part list it names: the blocks they occupy go to blocks */
 static int part_cmp(const void *a, const void *b);
 
@@ -111,9 +129,9 @@ read_part_list(Relation rel, const SiftManifestProjRef *ref, BlkVec *blocks, int
 		Page		p = sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, ref->manifest_gen, 1, pages);
 		SiftPartListPageData *l = PLIST(p);
 
-		if (l->part_id != 1 || l->flags != 0 || l->manifest_gen != ref->manifest_gen || l->nparts == 0 || l->nparts > SIFT_PARTLIST_CAP || n + l->nparts > ref->nparts)
+		if (l->part_id != 1 || (l->flags & ~SIFT_PARTLIST_FLAG_GRANULES) != 0 || l->manifest_gen != ref->manifest_gen || l->nparts == 0 || n + l->nparts > ref->nparts)
 			SIFT_CORRUPT(rel, "Block %u: the part list of projection \"%s\" holds %u parts, the directory says %u in all.", blk, ref->name, l->nparts, ref->nparts);
-		memcpy(out + n, l->parts, l->nparts * sizeof(SiftPartDesc));
+		sift_mf_decode_parts(rel, p, out + n);
 		n += l->nparts;
 		if (blocks != NULL)
 			sift_mf_blk_add(blocks, blk);
@@ -255,6 +273,7 @@ write_part_list(Relation rel, uint64 gen, const SiftPartDesc *parts, int n, BlkV
 		l = PLIST(img.data);
 		l->magic = SIFT_PARTLIST_MAGIC;
 		l->nparts = cnt;
+		l->flags = SIFT_PARTLIST_FLAG_GRANULES;
 		l->next_blk = p + 1 < npages ? blks[p + 1] : InvalidBlockNumber;
 		l->part_id = 1;
 		l->manifest_gen = gen;
