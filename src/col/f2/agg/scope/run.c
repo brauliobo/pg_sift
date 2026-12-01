@@ -360,7 +360,7 @@ read_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 ke
 	{
 		SiftScopeCubeAcc all;
 
-		if (!cube_at(st, sc, root, key, &(SiftScopeQueryNeeds) {.month = SIFT_SCOPE_NO_MONTH}, &all))
+		if (!cube_at(st, sc, root, key, &(SiftScopeQueryNeeds) {.month = SIFT_SCOPE_NO_MONTH,.has_need = q.has_need,.need = q.need}, &all))
 			return false;
 		last = all.has_time ? sift_scope_month_of(all.time_max) : w->first - 1;
 		sift_scube_free(&all);
@@ -512,7 +512,7 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 static bool
 read_summary(ScopeState *st, SiftF2Scope *sc, const MonthWindow *w, const int64 *keys, uint32 nkeys)
 {
-	const SiftScopeQueryNeeds q = {.minmax = needs_minmax(st->spec),.month = SIFT_SCOPE_NO_MONTH};
+	const SiftScopeQueryNeeds q = {.minmax = needs_minmax(st->spec),.month = SIFT_SCOPE_NO_MONTH,.has_need = true,.need = sift_f2_scope_need(sc)};
 	const SiftScopeSpan span = w->ranged ? (SiftScopeSpan) {.lo = sift_scope_month_start(w->first),.hi = sift_scope_month_end(w->last)} : SIFT_SPAN_ALL;
 	bool		ok = true;
 
@@ -660,16 +660,17 @@ topk_read(ScopeState *st, SiftF2Scope *sc)
 
 /* The summary for the statement's snapshot: of the keys it names the pairs may have been edited since; a read of every key, of months or of a window or ring answers only from pairs as they were */
 static SiftF2Scope *
-open_summary(ScopeState *st, EState *estate, const int64 *keys, uint32 nkeys)
+open_summary(ScopeState *st, EState *estate, const MonthWindow *w, const int64 *keys, uint32 nkeys)
 {
 	const ScopeSpec *sp = st->spec;
+	const SiftScopeSpan span = w->ranged ? (SiftScopeSpan) {.lo = sift_scope_month_start(w->first),.hi = sift_scope_month_end(w->last)} : SIFT_SPAN_ALL;
 	SiftF2Scope *sc;
 	uint32		measures = 0;
 
 	for (int j = 0; j < sp->naggs; j++)
 		if (sp->agg[j].kind != SAGG_COUNT_STAR)
 			measures |= UINT32_C(1) << sp->agg[j].arg.attno;
-	sc = sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->map_meas);
+	sc = sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->map_meas, span);
 
 	if (sc != NULL && sc->nchanged > 0 && sp->by_month)
 	{
@@ -688,7 +689,7 @@ read_source(ScopeState *st, EState *estate, const MonthWindow *w)
 	bool		ok;
 
 	key_list(st, &keys, &nkeys);
-	sc = open_summary(st, estate, keys, nkeys);
+	sc = open_summary(st, estate, w, keys, nkeys);
 	if (sc == NULL)
 		return false;
 	st->mode = Max(st->mode, sift_f2_scope_mode(sc));

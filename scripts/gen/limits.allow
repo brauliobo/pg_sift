@@ -209,7 +209,8 @@ SIFT_F2S_EXCL_SLOTS	granules whose excluded rows an open scope keeps (col/f2/sco
 SIFT_PACK_MAX_BYTES	bytes (12) of the packed group key of a Sift Aggregate scan, the fixed-width integer keys of a group set in one inline key (agg/group/fast.c): a set that needs more is not packed and its keys are hashed as they are; the rows are the same
 SIFT_PACK_MAX_KEYS	keys (12) of a group set a Sift Aggregate scan packs into one inline key (agg/group/fast.c): a set with more is not packed; the rows are the same
 SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS	members whose pairs the journals may name as changed since the summary of a scope, for the keys of a read (col/f2/cube/overlay.h, col/f2/scope/cur.c): past it the scope is not opened and the statement does not use the summary
-SCOPE_CHUNK_SLOTS	decoded chunks (eight) in one scope reader; an evicted chunk can be read again
+SCOPE_CHUNK_SLOTS	decoded chunks (64) in one scope reader; an evicted chunk can be read again
+SCOPE_PIN_SLOTS	pinned key-directory and header chunks (16) kept in one scope reader outside the LRU slots
 SCOPE_INDEX_SLOTS	directory entries (128) read at a time by a scope reader; larger directories are read in windows
 INV_MAX_BUDGET	the most memory (256 MB) the bm25 build buffer takes, whatever maintenance_work_mem or the build budget say (bm25/inv.c): the buffer spills to a run at it, so that no array of it passes 1 GB; the index is the same
 ROUTE_MAX_SHARE_PCT	percent (60) of the granules of a scope summary the keys of a read may take for a router to be built (col/f2/scope/route.c): above it no router is built and the scan reads the granules; the rows are the same

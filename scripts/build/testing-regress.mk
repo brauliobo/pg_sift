@@ -155,6 +155,7 @@ TESTING_REGRESS += agg/scope/key_table
 TESTING_REGRESS += agg/scope/key_table_choice
 TESTING_REGRESS += agg/scope/live_overlay
 TESTING_REGRESS += agg/scope/member_array_limit
+TESTING_REGRESS += agg/scope/overlay_cache_need_mask
 TESTING_REGRESS += agg/scope/overlay_parity
 TESTING_REGRESS += agg/scope/pair_edit_live
 TESTING_REGRESS += agg/scope/pair_predicate

@@ -119,10 +119,11 @@ row_wanted(const SiftScopeRows *rows, uint32 i, const uint8 *dead, int32 month)
 
 /* The live rows of the granules of a node that the key owns under the pairs as they are; those of the members in own (ascending) are also counted apart, for each member */
 static void
-scan_node(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Node *nd, int32 month, const SiftScopeEntity *e, const SiftScopeEdit *ed, SiftScopeCubeAcc *own_rows, SiftScopeCubeAcc *sum)
+scan_node(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Node *nd, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, const SiftScopeEdit *ed, SiftScopeCubeAcc *own_rows, SiftScopeCubeAcc *sum)
 {
 	SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
 	const uint32 n = sift_scope_node_refs(m, nd, refs);
+	const int32 month = q->month;
 
 	for (uint32 g = 0; g < n; g++)
 	{
@@ -132,6 +133,8 @@ scan_node(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Nod
 
 		memset(&rows, 0, sizeof(rows));
 		rows.want_filter = (m->hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
+		rows.has_need = q->has_need;
+		rows.need = q->need;
 		e->granule_rows(e->arg, refs[g].global_granule_idx, &rows, &dead, &map);
 		for (uint32 i = 0; i < rows.n; i++)
 		{
@@ -178,7 +181,7 @@ nodes_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeShape shap
 		SiftScopeCubeAcc c;
 
 		if (node_touched(m, nd, ed) || node_has_dead(m, nd, e))
-			scan_node(m, r, nd, q->month, e, ed, own_rows, out);
+			scan_node(m, r, nd, q, e, ed, own_rows, out);
 		else if (sift_scope_node_cube(m, nd, q->month, &c))
 		{
 			sift_scube_merge(out, &c, NULL);
@@ -355,7 +358,7 @@ span_granules(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeS
 
 /* The rows of the granules of key r whose time is in the span, that the key owns under the pairs as they are, but those of the members in skip (ascending), added to acc; the granules read */
 static uint32
-key_granules_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeEntity *e, const SiftScopeSpan *span, const int64 *skip, uint32 nskip, SiftScopeCubeAcc *acc)
+key_granules_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, const SiftScopeSpan *span, const int64 *skip, uint32 nskip, SiftScopeCubeAcc *acc)
 {
 	const uint32 nrefs = sift_scope_key_refs(m, r, NULL);
 	SiftScopeGranRef *refs;
@@ -379,6 +382,11 @@ key_granules_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftS
 			continue;
 		memset(&rows, 0, sizeof(rows));
 		rows.want_filter = (m->hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
+		if (q != NULL && q->has_need)
+		{
+			rows.has_need = true;
+			rows.need = q->need;
+		}
 		e->granule_rows(e->arg, gidx, &rows, &dead, &map);
 		read++;
 		for (uint32 i = 0; i < rows.n; i++)
@@ -418,7 +426,7 @@ changed_members_slice(const SiftScopeEntity *e, const int64 *own, uint32 nown, c
 }
 
 uint32
-sift_scope_overlay_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, int64 key, const SiftScopeEntity *e, const int64 *changed, uint32 nchanged, SiftScopeSpan span, SiftScopeCubeAcc *acc)
+sift_scope_overlay_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, int64 key, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, const int64 *changed, uint32 nchanged, SiftScopeSpan span, SiftScopeCubeAcc *acc)
 {
 	int64	   *own;
 	uint32		nown = 0,
@@ -433,7 +441,7 @@ sift_scope_overlay_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, int64
 		if (e->owns(e->arg, changed[i], key))
 			own[nown++] = changed[i];
 	if (r != NULL)
-		read = key_granules_slice(m, r, e, &span, own, nown, acc);
+		read = key_granules_slice(m, r, q, e, &span, own, nown, acc);
 	if (nown > 0)
 		changed_members_slice(e, own, nown, &span, acc);
 	if (e->added_cube != NULL && e->added_cube(e->arg, key, span, &added))

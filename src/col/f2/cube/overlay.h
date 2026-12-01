@@ -69,6 +69,6 @@ extern uint32 sift_scope_overlay_fold(SiftScopeCubeAcc *acc, const SiftScopeRows
  * since the summary, which may be in granules the key never had) that it owns now, and the rows the summary lacks (added_cube). Every row is added as the build adds it, so count, sum, avg, min and max
  * of every leaf are exact whatever was deleted or moved.
  */
-extern uint32 sift_scope_overlay_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, int64 key, const SiftScopeEntity *e, const int64 *changed, uint32 nchanged, SiftScopeSpan span, SiftScopeCubeAcc *acc);
+extern uint32 sift_scope_overlay_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, int64 key, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, const int64 *changed, uint32 nchanged, SiftScopeSpan span, SiftScopeCubeAcc *acc);
 
 #endif							/* SIFT_COL_SCOPE_OVERLAY_H */
