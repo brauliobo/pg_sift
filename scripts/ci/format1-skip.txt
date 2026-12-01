@@ -46,7 +46,7 @@ installcheck-col/f2/ux_progress installcheck-col/f2/unique_parts_cache_thrash in
 installcheck-col/f2/zero_unsupported installcheck-col/f2/zero_unsupported_nan installcheck-compat/format_f1_f2
 installcheck-compat/f1/scan_cache installcheck-compat/f1/scan_dict_memory installcheck-compat/f1/table_rewrite
 installcheck-compat/f1/tomb_work_mem installcheck-compat/f1/track_reindex installcheck-compat/f1/vacuum_cap
-installcheck-table/f2/blob_inline installcheck-table/f2/bulk_batch_release installcheck-table/f2/col_delta
+installcheck-table/f2/blob_inline installcheck-table/f2/bm25_promote_unique_nontext installcheck-table/f2/bulk_batch_release installcheck-table/f2/col_delta
 installcheck-table/f2/col_delta_dir installcheck-table/f2/col_delta_hot installcheck-table/f2/col_delta_layers
 installcheck-table/f2/col_delta_summ installcheck-table/f2/col_delta_trigger installcheck-table/f2/col_delta_widen
 installcheck-table/f2/copy_schema_evol installcheck-table/f2/delete_chunks installcheck-table/f2/dml_cache_budget
@@ -222,9 +222,9 @@ installcheck-bm25/index/parts installcheck-bm25/insert_backpressure installcheck
 installcheck-bm25/lang_chain installcheck-bm25/lang_config installcheck-bm25/lang_memo
 installcheck-bm25/lazy_tail_maxscore installcheck-bm25/list_slice_seek installcheck-bm25/live_stats
 installcheck-bm25/merge/fanin installcheck-bm25/merge/heal installcheck-bm25/merge/parts
-installcheck-bm25/merge/ranges installcheck-bm25/merge/slope installcheck-bm25/multicol
+installcheck-bm25/merge/ranges installcheck-bm25/merge/slope installcheck-bm25/multicol installcheck-bm25/multicol_not_phrase
 installcheck-bm25/negation_dml_score installcheck-bm25/nontext_unique installcheck-bm25/ops_info
-installcheck-bm25/or_score installcheck-bm25/par_dsm_part installcheck-bm25/par_part_ranked
+installcheck-bm25/or_score installcheck-bm25/par_complement_rank installcheck-bm25/par_dsm_part installcheck-bm25/par_part_ranked
 installcheck-bm25/parallel/build installcheck-bm25/parallel/pushdown installcheck-bm25/parallel/scan
 installcheck-bm25/parallel/scan_filter installcheck-bm25/phrase_churn installcheck-bm25/phrase_positions
 installcheck-bm25/plan/array installcheck-bm25/plan/coverage installcheck-bm25/plan/estimate
@@ -241,7 +241,7 @@ installcheck-bm25/rank/sort_key installcheck-bm25/rank/ties_group installcheck-b
 installcheck-bm25/rank/ties_sort installcheck-bm25/rank/unbounded installcheck-bm25/rank/wide_leaf
 installcheck-bm25/read/alloc installcheck-bm25/read/blob_cache installcheck-bm25/read/corrupt
 installcheck-bm25/read/dict_ids installcheck-bm25/read/docdir installcheck-bm25/read/prefix_budget
-installcheck-bm25/recheck_expression installcheck-bm25/recheck_sure installcheck-bm25/reference
+installcheck-bm25/recheck_expression installcheck-bm25/recheck_sure installcheck-bm25/recheck_sure_or_seek installcheck-bm25/reference
 installcheck-bm25/rescan_context installcheck-bm25/returning_score installcheck-bm25/rls_hardening
 installcheck-bm25/rls_stats installcheck-bm25/scan/bitmap installcheck-bm25/scan/prefetch installcheck-bm25/sift_basic
 installcheck-bm25/stats installcheck-bm25/store/basic installcheck-bm25/store/corrupt

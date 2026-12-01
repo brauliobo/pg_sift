@@ -657,6 +657,7 @@ static const sift_grp *or_seek_heap(sift_cur *c, uint32_t target)
 	c->op.hlen = hlen;
 	c->op.heapified = !parked;
 	if (hlen == 0) return seek_limit == UINT32_MAX ? ended(c) : NULL;
+	if (kid[0]->g.gid > seek_limit) return NULL;
 	or_merge_at(c, kid[0]->g.gid, hlen);
 	return &c->g;
 }
@@ -672,6 +673,7 @@ static const sift_grp *or_seek(sift_cur *c, uint32_t target)
 		if (g && g->gid < mg) mg = g->gid;
 	}
 	if (mg == UINT32_MAX) return seek_limit == UINT32_MAX ? ended(c) : NULL;
+	if (mg > seek_limit) return NULL;
 	const sift_grp *acc = NULL;
 	int nb = 0;
 	for (int i = 0; i < c->op.k; i++) {

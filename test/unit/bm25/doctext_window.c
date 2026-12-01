@@ -132,6 +132,24 @@ sift_bm25_row_terms(SiftAnalyzer *an, SiftDocKeys *keys, const Datum *values, co
 	return true;
 }
 
+text *
+sift_bm25_keys_doc(SiftDocKeys *keys, const Datum *values, const bool *isnull, MemoryContext cx)
+{
+	return isnull[0] ? NULL : DatumGetTextPP(values[0]);
+}
+
+bool
+sift_bm25_keys_unique(SiftDocKeys *keys, const Datum *values, const bool *isnull, uint64 *key)
+{
+	return false;
+}
+
+int
+sift_bm25_unique_terms(SiftAnalyzer *an, const SiftTermFreq *terms, int nterms, uint64 key, uint32 *dl, SiftTermFreq **out)
+{
+	return nterms;
+}
+
 /* A doc whose terms come with it, more of them than a plain palloc of SiftTermFreq takes */
 static void
 next_huge_doc(void *arg)
@@ -174,6 +192,8 @@ main(void)
 	SET_VARSIZE(body, VARHDRSZ + TEXT_BYTES);
 	d.wkey = palloc(DOCTEXT_WINDOW * sizeof(SiftKey));
 	d.wtext = palloc(DOCTEXT_WINDOW * sizeof(text *));
+	d.wukey = palloc0(DOCTEXT_WINDOW * sizeof(uint64));
+	d.whas_ukey = palloc0(DOCTEXT_WINDOW * sizeof(bool));
 	ndoc = NDOCS;
 	sift_doctext_prime(&d, &c);
 	primed = nread;

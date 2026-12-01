@@ -259,6 +259,7 @@ struct SiftDoc
 	int		   *slots;			/* open addressing: term + 1, 0 = free */
 	uint32		mask;
 	uint8	   *sec;			/* token -> 0-based section of the text (split at SIFT_FIELD_SEP), NULL when there is one */
+	int			field_dl[SIFT_MAX_FIELDS];	/* cached length + 1 per 1-based field, 0 = uncomputed */
 };
 
 static uint32
@@ -336,6 +337,7 @@ doc_init(SiftDoc *d, SiftAnalyzer *a, const char *text, int len)
 	d->ntok = sift_analyze_tokens(a, text, len, &d->tok);
 	d->grouped = false;
 	d->sec = NULL;
+	memset(d->field_dl, 0, sizeof(d->field_dl));
 	if (sift_analyzer_nfields(a) > 0 && memchr(text, SIFT_FIELD_SEP, len))
 	{
 		const char *sep = memchr(text, SIFT_FIELD_SEP, len);
@@ -571,10 +573,13 @@ token_cmp(const void *a, const void *b, void *arg)
 int
 sift_doc_field_dl(SiftDoc *d, int field)
 {
-	int		   *idx = palloc(Max(d->ntok, 1) * sizeof(int));
+	int		   *idx;
 	int			n = 0,
 				dl = 0;
 
+	if (field >= 1 && field <= SIFT_MAX_FIELDS && d->field_dl[field - 1] > 0)
+		return d->field_dl[field - 1] - 1;
+	idx = palloc(Max(d->ntok, 1) * sizeof(int));
 	for (int t = 0; t < d->ntok; t++)
 		if ((d->sec ? d->sec[t] : 0) + 1 == field)
 			idx[n++] = t;
@@ -587,7 +592,10 @@ sift_doc_field_dl(SiftDoc *d, int field)
 			dl += Min(j - i, SIFT_MAX_TF);
 	}
 	pfree(idx);
-	return Min(dl, SIFT_MAX_DL);
+	dl = Min(dl, SIFT_MAX_DL);
+	if (field >= 1 && field <= SIFT_MAX_FIELDS)
+		d->field_dl[field - 1] = dl + 1;
+	return dl;
 }
 
 int

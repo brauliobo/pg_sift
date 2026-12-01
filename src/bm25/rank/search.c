@@ -752,7 +752,7 @@ rank_units_shared(SiftRanker *r, SiftTopK *tk)
 			rank_wbuf(r, tk);
 		sift_par_raise_theta(r->par, sift_kern_topk_theta(tk));
 	}
-	while (reachable && sift_par_next_units(r->par, r->nunit, &lo, &hi))
+	while (!r->plan->complement && reachable && sift_par_next_units(r->par, r->nunit, &lo, &hi))
 		for (int64 u = lo; u < hi && reachable; u++)
 		{
 			CHECK_FOR_INTERRUPTS();
@@ -811,7 +811,8 @@ rank_merge_shared(SiftRanker *r)
 		if (all[i].root != all[i].key)
 			hot_remember(r, all[i].key, all[i].root);
 	}
-	rank_skip_units(r, sift_par_units_claimed(r->par, r->nunit), r->nunit);
+	if (!r->plan->complement)
+		rank_skip_units(r, sift_par_units_claimed(r->par, r->nunit), r->nunit);
 	pfree(all);
 }
 

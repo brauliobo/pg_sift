@@ -112,8 +112,14 @@ scope_to_field(SiftQNode *n, int field)
 				if (!scope_to_field(n->child[i], field))
 					return false;
 			return true;
+		case SQ_PHRASE:
+			for (int i = 0; i < n->nterms; i++)
+				if (n->termlens[i] > SIFT_MAX_TERM_BYTES - 1)
+					return false;
+			n->field = field;
+			return true;
 		default:
-			return true;		/* a phrase is its terms in any section, which the recheck of the clause narrows */
+			return true;
 	}
 }
 

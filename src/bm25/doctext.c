@@ -179,6 +179,8 @@ sift_doctext_open(Relation index, bool windowed)
 		d->wcx = sift_mem_allocset_create(CurrentMemoryContext, "sift doctext window");
 		d->wkey = palloc(DOCTEXT_WINDOW * sizeof(SiftKey));
 		d->wtext = palloc(DOCTEXT_WINDOW * sizeof(text *));
+		d->wukey = palloc(DOCTEXT_WINDOW * sizeof(uint64));
+		d->whas_ukey = palloc(DOCTEXT_WINDOW * sizeof(bool));
 		d->wmax = DOCTEXT_WINDOW_FIRST;
 	}
 	return d;
@@ -242,9 +244,9 @@ doctext_fetch(DocText *d, const ItemPointerData *tid)
 	return doctext_fetch_any(d, tid);
 }
 
-/* The text of the doc at tid, detoasted, valid until the next call; NULL when its row or its text is gone */
+/* The text and unique key of the doc at tid, detoasted, valid until the next call; NULL when its row or its doc is gone */
 static text *
-doctext_read(DocText *d, const ItemPointerData *tid)
+doctext_read(DocText *d, const ItemPointerData *tid, uint64 *ukey, bool *has_ukey)
 {
 	Datum		values[INDEX_MAX_KEYS];
 	bool		isnull[INDEX_MAX_KEYS];
@@ -258,7 +260,8 @@ doctext_read(DocText *d, const ItemPointerData *tid)
 	GetPerTupleExprContext(d->estate)->ecxt_scantuple = d->slot;
 	FormIndexDatum(d->info, d->slot, d->estate, values, isnull);
 	old = MemoryContextSwitchTo(GetPerTupleMemoryContext(d->estate));
-	t = isnull[0] ? NULL : DatumGetTextPP(values[0]);
+	*has_ukey = sift_bm25_keys_unique(&d->keys, values, isnull, ukey);
+	t = sift_bm25_keys_doc(&d->keys, values, isnull, CurrentMemoryContext);
 	MemoryContextSwitchTo(old);
 	return t;
 }
@@ -317,6 +320,8 @@ sift_doctext_prime(DocText *d, DocCursor *c)
 	{
 		ItemPointerData tid;
 		text	   *t;
+		uint64		ukey = 0;
+		bool		has_ukey = false;
 
 		CHECK_FOR_INTERRUPTS();
 		if (bytes >= limit)
@@ -325,8 +330,10 @@ sift_doctext_prime(DocText *d, DocCursor *c)
 			continue;
 		}
 		sift_key_to_tid(d->wkey[order[i].doc], &tid);
-		t = doctext_read(d, &tid);
+		t = doctext_read(d, &tid, &ukey, &has_ukey);
 		d->wtext[order[i].doc] = t == NULL ? NULL : MemoryContextAlloc(d->wcx, VARSIZE_ANY(t));
+		d->wukey[order[i].doc] = ukey;
+		d->whas_ukey[order[i].doc] = has_ukey;
 		if (t != NULL)
 		{
 			memcpy(d->wtext[order[i].doc], t, VARSIZE_ANY(t));
@@ -352,6 +359,8 @@ sift_doctext_terms(DocText *d, const ItemPointerData *tid, SiftTermFreq **terms,
 			return false;
 		*len = VARSIZE_ANY_EXHDR(t);
 		*nterms = sift_analyze_doc(d->an, VARDATA_ANY(t), *len, terms, dl);
+		if (d->whas_ukey[d->wpos - 1])
+			*nterms = sift_bm25_unique_terms(d->an, *terms, *nterms, d->wukey[d->wpos - 1], dl, terms);
 		return true;
 	}
 	doctext_snapshot(d);
