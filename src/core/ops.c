@@ -17,9 +17,11 @@
 #include "utils/array.h"
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
 #include "utils/syscache.h"
 #include "utils/timestamp.h"
 
+#include "core/cachebudget.h"
 #include "core/catalog.h"
 #include "core/dispatch.h"
 #include "core/sift.h"
@@ -181,8 +183,60 @@ has_col_index(Oid heapoid)
 	return found;
 }
 
+typedef struct XactFile
+{
+	RelFileLocator loc;
+	SubTransactionId subid;
+} XactFile;
+
+static MemoryContext xact_files_cx;
+static XactFile *xact_files;
+static int	nxact_files;
+static int	cap_xact_files;
+
 /*
- * Every file the transaction deletes at its commit (DROP, TRUNCATE, REINDEX, VACUUM FULL, CLUSTER, a rewrite) gives back its slot of the registry of the manifests (core/shm/manifest.h), with
+ * Remembers a newly created or rewritten relation file that entered shared memory in this (sub)transaction: smgrDoPendingDeletes(false) frees PG's list before XACT_EVENT_ABORT and
+ * SUBXACT_EVENT_ABORT_SUB run, so the stack keeps those files until their (sub)transaction ends.
+ */
+void
+sift_xact_track_file(const RelFileLocator *loc)
+{
+	RelFileLocator *pending;
+	int			n;
+	bool		found = false;
+	SubTransactionId subid;
+
+	if (!IsTransactionState() || sift_catalog_absent() || !sift_db_has_extension())
+		return;
+	n = smgrGetPendingDeletes(false, &pending);
+	if (n == 0)
+		return;
+	for (int i = 0; i < n && !found; i++)
+		found = RelFileLocatorEquals(pending[i], *loc);
+	pfree(pending);
+	if (!found)
+		return;
+	subid = GetCurrentSubTransactionId();
+	for (int i = nxact_files - 1; i >= 0; i--)
+		if (RelFileLocatorEquals(xact_files[i].loc, *loc) && xact_files[i].subid == subid)
+			return;
+	if (nxact_files == cap_xact_files)
+	{
+		int			next = cap_xact_files == 0 ? 16 : cap_xact_files * 2;
+
+		if (xact_files_cx == NULL)
+			xact_files_cx = sift_cache_create_context("sift cache xact files");
+		xact_files = xact_files == NULL ?
+			MemoryContextAlloc(xact_files_cx, next * sizeof(XactFile)) :
+			repalloc(xact_files, next * sizeof(XactFile));
+		cap_xact_files = next;
+	}
+	xact_files[nxact_files++] = (XactFile) {.loc = *loc,.subid = subid};
+	sift_xact_touch();
+}
+
+/*
+ * Every file the transaction deletes at its commit (DROP, TRUNCATE, REINDEX, VACUUM FULL, CLUSTER, a rewrite) or abort gives back its slot of the registry of the manifests (core/shm/manifest.h), with
  * the snapshot it holds: the relation keeps its exclusive lock to the end, so no reader publishes the old file again
  */
 static void
@@ -191,15 +245,64 @@ forget_deleted_files(XactEvent event, void *arg pg_attribute_unused())
 	RelFileLocator *files;
 	int			n;
 
-	if (event != XACT_EVENT_PRE_COMMIT && event != XACT_EVENT_PRE_PREPARE)
+	if (event == XACT_EVENT_PRE_COMMIT || event == XACT_EVENT_PRE_PREPARE)
+	{
+		n = smgrGetPendingDeletes(true, &files);
+		if (n == 0)
+			return;
+		if (sift_db_has_extension())
+			for (int i = 0; i < n; i++)
+				sift_shm_manifest_invalidate(&files[i], false);
+		pfree(files);
 		return;
-	n = smgrGetPendingDeletes(true, &files);
-	if (n == 0)
+	}
+	if (event == XACT_EVENT_COMMIT || event == XACT_EVENT_PREPARE || event == XACT_EVENT_PARALLEL_COMMIT)
+	{
+		nxact_files = 0;
 		return;
-	if (sift_db_has_extension())
-		for (int i = 0; i < n; i++)
-			sift_shm_manifest_invalidate(&files[i], false);
-	pfree(files);
+	}
+	if (event != XACT_EVENT_ABORT && event != XACT_EVENT_PARALLEL_ABORT)
+		return;
+	if (!sift_catalog_absent())
+	{
+		n = smgrGetPendingDeletes(false, &files);
+		if (n > 0)
+		{
+			for (int i = 0; i < n; i++)
+				sift_shm_manifest_invalidate(&files[i], false);
+			pfree(files);
+		}
+		for (int i = 0; i < nxact_files; i++)
+			sift_shm_manifest_invalidate(&xact_files[i].loc, false);
+	}
+	nxact_files = 0;
+}
+
+static void
+forget_subxact_files(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg pg_attribute_unused())
+{
+	int			keep = 0;
+
+	if (event == SUBXACT_EVENT_COMMIT_SUB)
+	{
+		for (int i = 0; i < nxact_files; i++)
+			if (xact_files[i].subid == mySubid)
+				xact_files[i].subid = parentSubid;
+		return;
+	}
+	if (event != SUBXACT_EVENT_ABORT_SUB)
+		return;
+	for (int i = 0; i < nxact_files; i++)
+	{
+		if (xact_files[i].subid == mySubid)
+		{
+			if (!sift_catalog_absent())
+				sift_shm_manifest_invalidate(&xact_files[i].loc, false);
+		}
+		else
+			xact_files[keep++] = xact_files[i];
+	}
+	nxact_files = keep;
 }
 
 /* The queued maintenance of a dropped relation gives its slots back at once: a step would only find the relation gone */
@@ -240,7 +343,7 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 	if (!HeapTupleIsValid(tuple))
 		return;
 	cls = (Form_pg_class) GETSTRUCT(tuple);
-	table = cls->relkind == RELKIND_RELATION;
+	table = cls->relkind == RELKIND_RELATION || cls->relkind == RELKIND_MATVIEW;
 	col = cls->relkind == RELKIND_INDEX && cls->relam == cat->col_am;
 	ours = col || (cls->relkind == RELKIND_INDEX && cls->relam == cat->am);
 	stored = ours || (table && cls->relam == cat->tbl_am);
@@ -295,6 +398,7 @@ sift_ops_init(void)
 	prev_object_access_hook = object_access_hook;
 	object_access_hook = sift_object_access;
 	sift_xact_callback(forget_deleted_files, NULL);
+	sift_subxact_callback(forget_subxact_files, NULL);
 	sift_col_track_init();
 	sift_keystore_init();
 }

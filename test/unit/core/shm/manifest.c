@@ -170,6 +170,11 @@ sift_lease_invalidate_db(Oid db)
 {
 }
 
+void
+sift_xact_track_file(const RelFileLocator *loc)
+{
+}
+
 /* The area is mappings of their own: a dsa_pointer is the address, and a read of a freed snapshot faults */
 dsa_area *
 dsa_create_ext(int tranche_id, size_t init_segment_size, size_t max_segment_size)
@@ -666,6 +671,46 @@ test_failed_drop_releases_claim(void)
 	SIFT_CHECKF(!claim_held(), "a writer that failed to drop the snapshot of its slot holds claim_lock");
 }
 
+static void
+test_hold_evicts_victim_snapshot(void)
+{
+	RelFileLocator target = {.spcOid = 1,.dbOid = 1,.relNumber = 77000};
+	uint32		h = hash_bytes((const unsigned char *) &target, sizeof(RelFileLocator));
+	RelFileLocator victims[SIFT_SHM_MANIFEST_PROBES];
+	uint32		nvictims = 0;
+	int64		before_reserved = reserved;
+	uint32		before_snaps = pg_atomic_read_u32(&table->snaps_live);
+	uint32		candidate = 80000;
+
+	/* Fill every slot in target's probe window with a live snapshot */
+	while (nvictims < SIFT_SHM_MANIFEST_PROBES)
+	{
+		RelFileLocator loc = {.spcOid = 1,.dbOid = 1,.relNumber = candidate++};
+		uint32		lh = hash_bytes((const unsigned char *) &loc, sizeof(RelFileLocator));
+
+		if (((lh - h) & (SIFT_SHM_MANIFEST_SLOTS - 1)) < SIFT_SHM_MANIFEST_PROBES &&
+			sift_shm_slot_at(table, &loc, 0)->meta.state_flags == SIFT_SHM_SLOT_EMPTY)
+		{
+			SiftShmIndexMeta m = {.locator = loc,.manifest_version = 1,.scope_dir_gen = 1,.npartitions = 2};
+
+			SIFT_CHECK(published_snap(&m));
+			victims[nvictims++] = loc;
+		}
+	}
+	SIFT_CHECK(pg_atomic_read_u32(&table->snaps_live) == before_snaps + SIFT_SHM_MANIFEST_PROBES);
+
+	/* Holding target evicts one victim slot and must retire its snapshot immediately */
+	sift_shm_manifest_hold(&target, 1);
+	SIFT_CHECKF(pg_atomic_read_u32(&table->snaps_live) == before_snaps + SIFT_SHM_MANIFEST_PROBES - 1,
+				"SNAP_HOLD eviction retires victim snapshot (snaps_live=%u)", pg_atomic_read_u32(&table->snaps_live));
+
+	for (uint32 i = 0; i < nvictims; i++)
+		sift_shm_manifest_invalidate(&victims[i], false);
+	sift_shm_manifest_invalidate(&target, false);
+	SIFT_CHECK(pg_atomic_read_u32(&table->snaps_live) == before_snaps);
+	SIFT_CHECK(reserved == before_reserved);
+}
+
 int
 main(void)
 {
@@ -681,6 +726,7 @@ main(void)
 	test_claimed_writer_rechecks();
 	test_meta_keeps_snapshot();
 	test_oom_build_released();
+	test_hold_evicts_victim_snapshot();
 #ifndef __SANITIZE_THREAD__
 	/* one thread; ThreadSanitizer does not find the jmp_buf of a PG_TRY that the ERROR goes to */
 	test_failed_build_released();

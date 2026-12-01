@@ -41,6 +41,7 @@
 #include "col/f2/gbuf/gbuf.h"
 #include "col/scope/scope.h"
 #include "core/compat.h"
+#include "core/dispatch.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
@@ -825,6 +826,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 						errhint("Index a heap table, or copy the rows into one with CREATE TABLE ... AS SELECT.")));
 	info->ii_ParallelWorkers = sift_f2_build_workers(heap, info);
 	sift_col_warn_f2_build_relopts(heap, index);
+	sift_xact_touch();
 	sift_f2_forget_file(index);
 	sift_f2_connect_resolve(heap, index);
 	sift_scope_resolve(heap, index, false, info->ii_Concurrent ? SIFT_JOURNAL_DEFER : SIFT_JOURNAL_PLAIN);

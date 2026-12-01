@@ -17,6 +17,7 @@
 #include "utils/timestamp.h"
 
 #include "col/dsmreg.h"
+#include "core/dispatch.h"
 #include "core/shm/lease.h"
 #include "core/shm/lease_retired.h"
 #include "core/shm/manifest_int.h"
@@ -151,20 +152,19 @@ slot_find(SiftMetaLeaseTable *t, const RelFileLocator *loc, uint64 *seq)
 }
 
 /* The filling flag and the slot lock exclude refills while the claimant takes the unused pages. */
-static void
-retire_pool(SiftMetaLeaseTable *t, SiftMetaLeaseSlot *s)
+static bool
+retire_pool(SiftMetaLeaseTable *t, SiftMetaLeaseSlot *s, RelFileLocator *discarded)
 {
 	uint64		word = pg_atomic_read_u64(&s->pool.word);
-	SiftRetiredPool *entry;
+	BlockNumber pages[SIFT_LEASE_PAGES];
+	int			n = 0;
 
 	if (POOL_FILLS(word) == 0)
-		return;
-	entry = sift_retired_pool_reserve(&t->retired, &s->locator);
+		return false;
 	word = pg_atomic_exchange_u64(&s->pool.word, POOL_WORD(POOL_CLAIM(word), POOL_FILLS(word), 0));
-	entry->n = 0;
-	for (uint32 mask = POOL_MASK(word); mask != 0; mask &= mask - 1)
-		entry->pages[entry->n++] = pg_atomic_read_u32(&s->pool.page[pg_rightmost_one_pos32(mask)]);
-	sift_retired_pool_publish(entry);
+	for (uint32 mask = POOL_MASK(word); mask != 0 && n < SIFT_LEASE_PAGES; mask &= mask - 1)
+		pages[n++] = pg_atomic_read_u32(&s->pool.page[pg_rightmost_one_pos32(mask)]);
+	return sift_retired_pool_put(&t->retired, &s->locator, pages, n, discarded);
 }
 
 static void
@@ -182,7 +182,7 @@ slot_reset(SiftMetaLeaseSlot *s, const RelFileLocator *loc, uint64 odd_seq, Time
 }
 
 static SiftMetaLeaseSlot *
-slot_take(SiftMetaLeaseTable *t, const RelFileLocator *loc, TimestampTz now, uint64 *seq)
+slot_take(SiftMetaLeaseTable *t, const RelFileLocator *loc, TimestampTz now, uint64 *seq, RelFileLocator *discarded, bool *has_discarded)
 {
 	uint32		h = slot_hash(loc);
 	SiftMetaLeaseSlot *best = NULL;
@@ -215,16 +215,7 @@ slot_take(SiftMetaLeaseTable *t, const RelFileLocator *loc, TimestampTz now, uin
 	{
 		uint64		q = pg_atomic_read_u64(&best->seq);
 
-		PG_TRY();
-		{
-			retire_pool(t, best);
-		}
-		PG_CATCH();
-		{
-			pg_atomic_write_u32(&best->pool.filling, 0);
-			PG_RE_THROW();
-		}
-		PG_END_TRY();
+		*has_discarded = retire_pool(t, best, discarded);
 		pg_atomic_write_membarrier_u64(&best->seq, q + 1);
 		slot_reset(best, loc, q + 1, now);
 		pg_write_barrier();
@@ -240,12 +231,18 @@ static SiftMetaLeaseSlot *
 slot_claim(SiftMetaLeaseTable *t, const RelFileLocator *loc, uint64 *seq)
 {
 	TimestampTz now = GetCurrentTimestamp();
+	RelFileLocator discarded;
+	bool		has_discarded = false;
 	SiftMetaLeaseSlot *s;
 
 	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
 	if ((s = slot_find(t, loc, seq)) == NULL)
-		s = slot_take(t, loc, now, seq);
+		s = slot_take(t, loc, now, seq, &discarded, &has_discarded);
 	LWLockRelease(&t->claim_lock);
+	if (has_discarded)
+		sift_fsm_note_orphans(&discarded);
+	if (s != NULL)
+		sift_xact_track_file(loc);
 	return s;
 }
 

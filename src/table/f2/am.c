@@ -31,6 +31,7 @@
 #include "utils/tuplesort.h"
 
 #include "core/cmp.h"
+#include "core/dispatch.h"
 #include "core/memtrack.h"
 #include "core/shm/manifest.h"
 #include "core/compat.h"
@@ -87,6 +88,7 @@ sift_tbl_f2_relation_set_new_filelocator(Relation rel, const RelFileLocator *new
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift_table needs BLCKSZ 8192"), errdetail("This server has BLCKSZ %d.", BLCKSZ),
 						errhint("Use a PostgreSQL build with the default 8 kB block size.")));
 	sift_tbl_f2_guard_publication(rel);
+	sift_xact_touch();
 	*freezeXid = RecentXmin;
 	*minmulti = GetOldestMultiXactId();
 	srel = RelationCreateStorage(*newrlocator, persistence, true);
@@ -100,6 +102,7 @@ sift_tbl_f2_relation_set_new_filelocator(Relation rel, const RelFileLocator *new
 	sift_stage_discard(rel);
 	sift_fsm_cache_discard_rel(rel);
 	sift_shm_manifest_invalidate(&rel->rd_locator, false);
+	sift_xact_track_file(newrlocator);
 	if (persistence != RELPERSISTENCE_TEMP)
 	{
 		Relation	fake = CreateFakeRelcacheEntry(*newrlocator);
