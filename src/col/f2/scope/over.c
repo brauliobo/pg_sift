@@ -332,12 +332,12 @@ rowset_index(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 	{
 		for (uint32 j = 0; j < a->nruns; j++)
 		{
-			uint32		lo,
+			uint64		lo,
 						hi;
 
 			if (!sift_spm_find(pm, a->member[a->run_first[j]], &lo, &hi))
 				continue;
-			for (uint32 q = lo; q < hi; q++)
+			for (uint64 q = lo; q < hi; q++)
 			{
 				const uint32 ord = pm->key_ordinals[q];
 

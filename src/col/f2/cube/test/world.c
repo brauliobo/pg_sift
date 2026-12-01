@@ -163,7 +163,7 @@ ord_cmp(const void *a, const void *b)
 static int64
 key_of(const SiftScopePairMap *pm, int64 member)
 {
-	uint32		lo,
+	uint64		lo,
 				hi;
 
 	if (!sift_spm_find((SiftScopePairMap *) pm, member, &lo, &hi))
@@ -633,12 +633,12 @@ static bool
 e_owns(void *arg, int64 member, int64 key)
 {
 	TWorld	   *w = arg;
-	uint32		lo,
+	uint64		lo,
 				hi;
 
 	if (!sift_spm_find(w->cur_pm, member, &lo, &hi))
 		return false;
-	for (uint32 i = lo; i < hi; i++)
+	for (uint64 i = lo; i < hi; i++)
 		if (w->cur_pm->scope_keys[w->cur_pm->key_ordinals[i]] == key)
 			return true;
 	return false;

@@ -66,9 +66,10 @@ union_sorted(const uint32 *a, uint32 na, const uint32 *b, uint32 nb, uint32 *out
 static SiftScopePairMap *
 key_pairs(const SiftScopePairMap *pm, const int64 *keys, uint32 nkeys, bool multiset)
 {
-	SiftScopeMemberKey *pairs = palloc(sizeof(*pairs) * Max(pm->npairs, 1));
+	SiftScopeMemberKey *pairs;
 	bool	   *asked = palloc0(Max(pm->nkeys, 1));
-	uint32		n = 0;
+	uint64		n = 0,
+				k = 0;
 	SiftScopePairMap *sub;
 
 	for (uint32 a = 0, b = 0; a < pm->nkeys && b < nkeys;)
@@ -81,9 +82,14 @@ key_pairs(const SiftScopePairMap *pm, const int64 *keys, uint32 nkeys, bool mult
 			asked[a++] = true, b++;
 	}
 	for (uint32 i = 0; i < pm->nmembers; i++)
-		for (uint32 j = pm->offsets[i]; j < pm->offsets[i + 1]; j++)
+		for (uint64 j = pm->offsets[i]; j < pm->offsets[i + 1]; j++)
+			n += asked[pm->key_ordinals[j]];
+	/* check-memory: allow subset of pairs for dirty keys may exceed 1 GiB on huge scopes */
+	pairs = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(*pairs) * Max(n, (uint64) 1));
+	for (uint32 i = 0; i < pm->nmembers; i++)
+		for (uint64 j = pm->offsets[i]; j < pm->offsets[i + 1]; j++)
 			if (asked[pm->key_ordinals[j]])
-				pairs[n++] = (SiftScopeMemberKey) {pm->member_ids[i], pm->scope_keys[pm->key_ordinals[j]]};
+				pairs[k++] = (SiftScopeMemberKey) {pm->member_ids[i], pm->scope_keys[pm->key_ordinals[j]]};
 	sub = sift_spm_build(pairs, n, multiset);
 	pfree(pairs);
 	pfree(asked);
@@ -432,7 +438,7 @@ keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 
 				while (z < nzone && zone[2 * z + 1] < pm->member_ids[i])
 					z++;
 				if (z < nzone && zone[2 * z] <= pm->member_ids[i])
-					for (uint32 j = pm->offsets[i]; j < pm->offsets[i + 1]; j++)
+					for (uint64 j = pm->offsets[i]; j < pm->offsets[i + 1]; j++)
 						hit[pm->key_ordinals[j]] = true;
 			}
 		}
@@ -805,11 +811,11 @@ sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int6
 	}
 	for (uint32 i = 0; i < nm; i++)
 	{
-		uint32		lo,
+		uint64		lo,
 					hi;
 
 		if (sift_spm_find(pm, sorted[i], &lo, &hi))
-			for (uint32 q = lo; q < hi; q++)
+			for (uint64 q = lo; q < hi; q++)
 				note(&c, pm->scope_keys[pm->key_ordinals[q]], sorted[i]);
 	}
 	qsort(c.v, c.n, sizeof(SiftScopeMemberKey), noted_order);

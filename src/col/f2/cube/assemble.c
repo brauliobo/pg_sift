@@ -84,9 +84,11 @@ rec_from_meta(const SiftScopeMeta *m, const SiftScopeL2Root *root, SiftKeyRec *r
 	for (uint32 i = 0; i < root->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(m, root->l1_first + i, &(SiftScopeL1Node) {0});
+		uint64		end = sift_block_end(nd);
 
+		SIFT_INVARIANT(end >= nd->ref_off && end - nd->ref_off <= UINT32_MAX, "scope refresh: level-1 block length overflows");
 		rec->nodes[i].node = *nd;
-		rec->nodes[i].block_len = sift_block_end(nd) - nd->ref_off;
+		rec->nodes[i].block_len = (uint32) (end - nd->ref_off);
 		rec->nodes[i].block_off = nd->ref_off;
 		rec->nodes[i].from = m;
 	}
@@ -399,18 +401,18 @@ renumber_node(SiftKeyNodeRec *nr, const uint32 *rank, uint32 base, uint32 live_o
 	copy = blk.data;
 	nr->node.ref_len = (uint32) (blk.len - (nr->block_len - old_len));
 	if (nr->node.bloom_len > 0)
-		nr->node.bloom_off = (uint32) ((int64) nr->node.bloom_off + shift);
-	nr->node.all_cube_off = (uint32) ((int64) nr->node.all_cube_off + shift);
+		nr->node.bloom_off = sift_scope_shift_u32(nr->node.bloom_off, shift, "scope level-1 bloom");
+	nr->node.all_cube_off = sift_scope_shift_u32(nr->node.all_cube_off, shift, "scope level-1 cube");
 	if (nr->node.nmonths > 0)
 	{
-		nr->node.month_dir_off = (uint32) ((int64) nr->node.month_dir_off + shift);
+		nr->node.month_dir_off = sift_scope_shift_u32(nr->node.month_dir_off, shift, "scope level-1 month directory");
 		for (uint32 i = 0; i < nr->node.nmonths; i++)
 		{
 			SiftScopeMonthCell c;
 			char	   *at = copy + (nr->node.month_dir_off - nr->node.ref_off) + (Size) i * sizeof(c);
 
 			memcpy(&c, at, sizeof(c));
-			c.cube_off = (uint32) ((int64) c.cube_off + shift);
+			c.cube_off = sift_scope_shift_u32(c.cube_off, shift, "scope level-1 month cube");
 			memcpy(at, &c, sizeof(c));
 		}
 	}
@@ -422,6 +424,12 @@ renumber_node(SiftKeyNodeRec *nr, const uint32 *rank, uint32 base, uint32 live_o
 /* ---------------------------------------------------------------------------
  * 4. The refresh
  * ------------------------------------------------------------------------- */
+
+static void
+pool_write_append(void *arg, const void *bytes, uint64 len)
+{
+	sift_scpool_append(arg, bytes, len);
+}
 
 void
 sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats)
@@ -443,7 +451,9 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	const SiftKeyPlan **by_ord = palloc0(sizeof(*by_ord) * Max(job->sub->nkeys, 1));
 	SiftScopeBuildSpec bs = job->spec;
 	SiftScopeBuild *b;
-	StringInfoData part;
+	SiftScopePool scratch_pool;
+	SiftScopeWrite scratch_out;
+	bool		own_scratch = bs.scratch == NULL;
 	SiftScopePool pool;
 	SiftScopeMeta fresh;
 	const SiftScopeSection no_route = {0};
@@ -452,6 +462,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	SiftScopeL0SliceEntry *entries;
 	uint32		nentries = 0;
 	SiftEmit	em;
+	uint64		pool_inline = (uint64) sift_limit(scope_pool_inline, SIFT_SCOPE_POOL_INLINE);
 
 	SIFT_INVARIANT(Max(job->spec.ntopk_rings, 1) == old->ntopk_rings, "scope refresh: %u rings against the %u of the object", job->spec.ntopk_rings, old->ntopk_rings);
 	SIFT_INVARIANT((job->spec.flags & SIFT_SMETA_NULL_FILTERED) == (old->hdr.flags & SIFT_SMETA_NULL_FILTERED) &&
@@ -489,7 +500,14 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	mask = (SiftScopeGranMask) {off, mgidx, job->all_lo, job->all_hi};
 
 	bs.slice_base = base;
-	bs.output = job->spec.scratch;
+	if (own_scratch)
+	{
+		sift_scpool_init(&scratch_pool, CurrentMemoryContext, pool_inline);
+		scratch_out = (SiftScopeWrite) {.append = pool_write_append, .arg = &scratch_pool, .read = sift_scpool_read};
+		bs.output = &scratch_out;
+	}
+	else
+		bs.output = job->spec.scratch;
 	b = sift_scope_build_begin(&bs, job->sub);
 	sift_scope_build_seed_dict(b, old);
 	for (uint32 i = 0; i < job->nparts; i++)
@@ -498,10 +516,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	sift_scope_build_pass_list(b, src, job->pass, job->npass);
 	if (job->route_rebuild)
 		sift_scope_build_note_homes(b, src, job->homes_pass, job->nhomes_pass);
-	initStringInfo(&part);
-	sift_scope_build_end(b, &part, stats);
-	const SiftScopeSection rebuilt = bs.output == NULL ? (SiftScopeSection) {.p = part.data, .len = part.len} :
-		(SiftScopeSection) {.len = bs.output->len, .read = bs.output->read, .arg = bs.output->arg};
+	sift_scope_build_end(b, NULL, stats);
+	const SiftScopeSection rebuilt = {.len = bs.output->len, .read = bs.output->read, .arg = bs.output->arg};
 	SIFT_INVARIANT(sift_scope_meta_open_range(&fresh, &rebuilt, 0), "scope refresh: the rebuilt nodes do not open");
 
 	recs = palloc(sizeof(*recs) * Max(old->hdr.nkeys + fresh.hdr.nkeys, 1));
@@ -536,8 +552,9 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 				if (recs[r].nodes[j].node.flags & SIFT_L1_HAS_IMPURE)
 					renumber_node(&recs[r].nodes[j], rank, base, live_old);
 
-	sift_scpool_init(&pool, CurrentMemoryContext, (uint64) sift_limit(scope_pool_inline, SIFT_SCOPE_POOL_INLINE));
-	entries = palloc(sizeof(*entries) * Max(base + fresh.hdr.nl0_slices, 1));
+	sift_scpool_init(&pool, CurrentMemoryContext, pool_inline);
+	/* check-memory: allow slice entry array follows the live and fresh level-0 slices */
+	entries = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(*entries) * Max(base + fresh.hdr.nl0_slices, 1));
 	for (uint32 i = 0; i < base; i++)
 	{
 		SiftScopeL0SliceEntry e = *sift_scope_slice_at(old, i, &(SiftScopeL0SliceEntry) {0});
@@ -548,7 +565,10 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 			e = (SiftScopeL0SliceEntry) {0};
 		else
 			sift_scpool_append_section(&pool, &old->l0, e.cube_off, e.cube_len);
-		SIFT_INVARIANT(pool.len - e.cube_len <= UINT32_MAX, "scope refresh: level-0 slice offset does not fit");
+		if (pool.len - e.cube_len > UINT32_MAX)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("scope refresh level-0 slice pool exceeds 4 GiB offset limit"),
+							errhint("Use fewer keys per member or cluster the scope.")));
 		e.cube_off = (uint32) (pool.len - e.cube_len);
 		entries[nentries++] = e;
 	}
@@ -557,13 +577,17 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		SiftScopeL0SliceEntry e = *sift_scope_slice_at(&fresh, i, &(SiftScopeL0SliceEntry) {0});
 
 		sift_scpool_append_section(&pool, &fresh.l0, e.cube_off, e.cube_len);
-		SIFT_INVARIANT(pool.len - e.cube_len <= UINT32_MAX, "scope refresh: level-0 slice offset does not fit");
+		if (pool.len - e.cube_len > UINT32_MAX)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("scope refresh level-0 slice pool exceeds 4 GiB offset limit"),
+							errhint("Use fewer keys per member or cluster the scope.")));
 		e.cube_off = (uint32) (pool.len - e.cube_len);
 		entries[nentries++] = e;
 	}
 
 	memset(&em, 0, sizeof(em));
 	em.hdr = old->hdr;
+	em.hdr.flags = (em.hdr.flags & ~SIFT_SMETA_DICT64) | (fresh.hdr.flags & SIFT_SMETA_DICT64);
 	em.pairs = job->pairs;
 	em.map_meas = &old->map_meas;
 	em.hdr.meta_epoch = job->spec.meta_epoch;
@@ -579,14 +603,14 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	em.dict = fresh.dict;
 	if (old->ent_route.len != 0 || fresh.ent_route.len != 0)
 	{
-		StringInfoData route;
-
-		initStringInfo(&route);
-		sift_ent_route_merge(job->route_rebuild ? &no_route : &old->ent_route, &fresh.ent_route, job->max_part_gen, &route);
-		em.route = route.data;
-		em.route_len = route.len;
+		em.route_merge = true;
+		em.route_a = job->route_rebuild ? no_route : old->ent_route;
+		em.route_b = fresh.ent_route;
+		em.route_max_gen = job->max_part_gen;
 	}
 	sift_emit_object(out, job->spec.output, &em, recs, nrecs);
 	sift_scpool_close(&pool);
 	sift_scope_meta_close(&fresh);
+	if (own_scratch)
+		sift_scpool_close(&scratch_pool);
 }

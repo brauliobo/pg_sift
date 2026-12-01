@@ -21,35 +21,40 @@ pair_cmp(const void *a, const void *b)
 }
 
 SiftScopePairMap *
-sift_spm_build(SiftScopeMemberKey *pairs, uint32 n, bool multiset)
+sift_spm_build(SiftScopeMemberKey *pairs, uint64 n, bool multiset)
 {
 	SiftScopePairMap *pm = palloc0(sizeof(*pm));
-	/* MEM[MEM-SCOPE-03]: pair map CSR arrays at counted size (8 B * keys + 12 B * members) */
-	int64	   *keys = palloc(sizeof(int64) * Max(n, 1));
+	/* MEM[MEM-SCOPE-03]: pair map CSR arrays at counted size (8 B * keys + 16 B * members + 4 B * pairs) */
+	/* check-memory: allow pair map arrays follow the scope pairs and may exceed 1 GiB at 134M+ members / 268M+ pairs */
+	int64	   *keys = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(int64) * Max(n, (uint64) 1));
 	uint32		nk = 0,
-				nmem = 0,
-				m = 0;
+				nmem = 0;
+	uint64		m = 0;
 
 	qsort(pairs, n, sizeof(*pairs), pair_cmp);
-	for (uint32 i = 0; i < n; i++)
+	for (uint64 i = 0; i < n; i++)
 		if (multiset || i == 0 || pair_cmp(&pairs[i - 1], &pairs[i]) != 0)
 			pairs[m++] = pairs[i];
 	n = m;
-	for (uint32 i = 0; i < n; i++)
+	for (uint64 i = 0; i < n; i++)
 		keys[i] = pairs[i].key;
 	qsort(keys, n, sizeof(int64), sift_cmp_i64);
-	for (uint32 i = 0; i < n; i++)
+	for (uint64 i = 0; i < n; i++)
 		if (nk == 0 || keys[nk - 1] != keys[i])
 			keys[nk++] = keys[i];
-	for (uint32 i = 0; i < n; i++)
+	for (uint64 i = 0; i < n; i++)
 		nmem += i == 0 || pairs[i].member != pairs[i - 1].member;
 	pm->nkeys = nk;
-	pm->scope_keys = repalloc(keys, sizeof(int64) * Max(nk, 1));
+	/* check-memory: allow pair map keys array may exceed 1 GiB past 134M distinct scope keys */
+	pm->scope_keys = repalloc_huge(keys, sizeof(int64) * Max(nk, 1));
 	pm->npairs = n;
-	pm->member_ids = palloc(sizeof(int64) * Max(nmem, 1));
-	pm->offsets = palloc(sizeof(uint32) * (nmem + 1));
-	pm->key_ordinals = palloc(sizeof(uint32) * Max(n, 1));
-	for (uint32 i = 0; i < n; i++)
+	/* check-memory: allow pair map member_ids array may exceed 1 GiB past 134M members */
+	pm->member_ids = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(int64) * Max(nmem, 1));
+	/* check-memory: allow pair map offsets array may exceed 1 GiB past 134M members */
+	pm->offsets = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(uint64) * ((uint64) nmem + 1));
+	/* check-memory: allow pair map key_ordinals array may exceed 1 GiB past 268M pairs */
+	pm->key_ordinals = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(uint32) * Max(n, (uint64) 1));
+	for (uint64 i = 0; i < n; i++)
 	{
 		if (i == 0 || pairs[i].member != pairs[i - 1].member)
 		{
@@ -63,7 +68,7 @@ sift_spm_build(SiftScopeMemberKey *pairs, uint32 n, bool multiset)
 }
 
 SiftScopePairMap *
-sift_spm_probed(int64 *keys, uint32 nkeys, uint32 nmembers, uint32 npairs, SiftScopePairProbe *probe)
+sift_spm_probed(int64 *keys, uint32 nkeys, uint32 nmembers, uint64 npairs, SiftScopePairProbe *probe)
 {
 	SiftScopePairMap *pm = palloc0(sizeof(*pm));
 
@@ -195,7 +200,7 @@ sift_spm_patched(const SiftScopePairMap *pm, const int64 *members, uint32 nm, co
 	out->tomb_members = memcpy(palloc(sizeof(int64) * Max(nm, 1)), members, sizeof(int64) * nm);
 	out->ntomb = nm;
 	out->member_ids = palloc(sizeof(int64) * Max(nnow, 1));
-	out->offsets = palloc(sizeof(uint32) * (nnow + 1));
+	out->offsets = palloc(sizeof(uint64) * ((uint64) nnow + 1));
 	out->key_ordinals = palloc(sizeof(uint32) * Max(nnow, 1));
 	for (uint32 k = 0; k < nnow; k++)
 	{
@@ -238,7 +243,7 @@ sift_spm_free(SiftScopePairMap *pm)
 }
 
 bool
-sift_spm_find(SiftScopePairMap *pm, int64 member, uint32 *lo, uint32 *hi)
+sift_spm_find(SiftScopePairMap *pm, int64 member, uint64 *lo, uint64 *hi)
 {
 	uint32		at;
 
@@ -277,7 +282,7 @@ sift_spm_slice(const SiftScopePairMap *pm, int64 member, const uint32 **ords, ui
 	if (at >= pm->nmembers || pm->member_ids[at] != member)
 		return false;
 	*ords = pm->key_ordinals + pm->offsets[at];
-	*n = pm->offsets[at + 1] - pm->offsets[at];
+	*n = (uint32) (pm->offsets[at + 1] - pm->offsets[at]);
 	return true;
 }
 
@@ -377,7 +382,7 @@ pairs_repeat(const SiftScopePairMap *pm)
 	if (pm->probe != NULL)
 		return pm->probe->repeat;
 	for (uint32 i = 0; i < pm->nmembers; i++)
-		for (uint32 q = pm->offsets[i] + 1; q < pm->offsets[i + 1]; q++)
+		for (uint64 q = pm->offsets[i] + 1; q < pm->offsets[i + 1]; q++)
 			if (pm->key_ordinals[q] == pm->key_ordinals[q - 1])
 				return true;
 	return false;
@@ -404,7 +409,7 @@ diff_add(SiftScopeMemberKey **pairs, uint32 *n, uint32 *cap, int64 member, int64
 static void
 diff_member(const SiftScopePairMap *a, uint32 ia, const SiftScopePairMap *b, int64 ib, SiftScopeMemberKey **pairs, uint32 *n, uint32 *cap)
 {
-	uint32		pa = a->offsets[ia],
+	uint64		pa = a->offsets[ia],
 				ea = a->offsets[ia + 1],
 				pb = ib < 0 ? 0 : b->offsets[ib],
 				eb = ib < 0 ? 0 : b->offsets[ib + 1];

@@ -24,9 +24,9 @@ tw_truth_cube(const TWorld *w, SiftScopePairMap *pm, const int64 *key, int32 mon
 		tw_gran_rows_of(g, &r);
 		for (uint32 i = 0; i < g->n; i++)
 		{
-			uint32		mult = 1,
-						lo,
+			uint64		lo,
 						hi;
+			uint32		mult = 1;
 
 			if ((live && g->dead[i]) || !TW_IN_SCOPE(w, g, i))
 				continue;
@@ -38,7 +38,7 @@ tw_truth_cube(const TWorld *w, SiftScopePairMap *pm, const int64 *key, int32 mon
 				if (g->mnull[i])
 					continue;
 				if (sift_spm_find(pm, g->member[i], &lo, &hi))
-					for (uint32 q = lo; q < hi; q++)
+					for (uint64 q = lo; q < hi; q++)
 						mult += pm->scope_keys[pm->key_ordinals[q]] == *key;
 			}
 			for (uint32 k = 0; k < mult; k++)
@@ -66,13 +66,13 @@ tw_truth_newest(const TWorld *w, SiftScopePairMap *pm, int64 key, uint32 n, Sift
 			continue;
 		for (uint32 i = 0; i < g->n; i++)
 		{
-			uint32		lo,
+			uint64		lo,
 						hi;
 			bool		owned = false;
 
 			if (g->tnull[i] || g->dead[i] || g->mnull[i] || !TW_FILTER(w, g, i) || !TW_IN_SCOPE(w, g, i) || !sift_spm_find(pm, g->member[i], &lo, &hi))
 				continue;
-			for (uint32 q = lo; q < hi; q++)
+			for (uint64 q = lo; q < hi; q++)
 				owned |= pm->scope_keys[pm->key_ordinals[q]] == key;
 			if (!owned)
 				continue;
@@ -103,13 +103,13 @@ tw_truth_ring(const TWorld *w, SiftScopePairMap *pm, int64 key, uint32 ring, uin
 			continue;
 		for (uint32 i = 0; i < g->n; i++)
 		{
-			uint32		lo,
+			uint64		lo,
 						hi;
 			bool		owned = false;
 
 			if (g->xnull[ring - 1][i] || g->dead[i] || g->mnull[i] || !TW_FILTER(w, g, i) || !TW_IN_SCOPE(w, g, i) || !sift_spm_find(pm, g->member[i], &lo, &hi))
 				continue;
-			for (uint32 q = lo; q < hi; q++)
+			for (uint64 q = lo; q < hi; q++)
 				owned |= pm->scope_keys[pm->key_ordinals[q]] == key;
 			if (!owned)
 				continue;

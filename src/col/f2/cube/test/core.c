@@ -37,6 +37,7 @@ extern void scope_scenario_inline(TCheck *t);
 extern void scope_scenario_nullfilter(TCheck *t);
 extern void scope_scenario_mapedit(TCheck *t);
 extern void scope_scenario_monthtz(TCheck *t);
+extern void scope_scenario_ceilings(TCheck *t);
 
 static const TWorldSpec spec_small = {.nmembers = 60, .maxrows = 90, .long_pct = 15, .granule_rows = 64, .nparts = 3, .months = 14,
 	.nkeys = 9, .keys_per_member = 3};
@@ -390,9 +391,9 @@ scenario_pairmap(TCheck *t)
 		for (int64 m = -5; m < 2200; m++)
 		{
 			int64		member = pass == 0 ? m : pass == 1 ? 2200 - m : (int64) TRAND(t, 2200);
-			uint32		lo,
-						hi,
-						want = 0;
+			uint64		lo,
+						hi;
+			uint32		want = 0;
 			bool		has = sift_spm_find(pm, member, &lo, &hi);
 
 			for (uint32 i = 0; i < n; i++)
@@ -401,14 +402,14 @@ scenario_pairmap(TCheck *t)
 			if (has)
 			{
 				found++;
-				TCHK(t, hi > lo && hi - lo <= want, "member %lld: %u keys, the relation has %u pairs", (long long) member, hi - lo, want);
-				for (uint32 q = lo; q < hi; q++)
+				TCHK(t, hi > lo && hi - lo <= want, "member %lld: %llu keys, the relation has %u pairs", (long long) member, (unsigned long long) (hi - lo), want);
+				for (uint64 q = lo; q < hi; q++)
 					TCHK(t, pm->scope_keys[pm->key_ordinals[q]] >= -100, "a key of a member is not in the key table");
 			}
 			else
 				TCHK(t, want == 0, "member %lld is in the relation but not in the map", (long long) member);
 		}
-	TCHK(t, pm->npairs <= n && pm->nkeys <= 40, "pairs %u keys %u", pm->npairs, pm->nkeys);
+	TCHK(t, pm->npairs <= n && pm->nkeys <= 40, "pairs %llu keys %u", (unsigned long long) pm->npairs, pm->nkeys);
 	for (uint32 i = 1; i < pm->nkeys; i++)
 		TCHK(t, pm->scope_keys[i - 1] < pm->scope_keys[i], "scope keys are not ascending");
 	TCHK(t, sift_spm_range_hits(pm, copy[0].member, copy[0].member) && !sift_spm_range_hits(pm, 3000, 4000) && !sift_spm_range_hits(pm, 1, 2), "range hits");
@@ -462,12 +463,12 @@ expected_slices(TWorld *w, SiftScopePairMap *pm)
 
 			for (uint32 i = 0; i < g->n; i++)
 			{
-				uint32		lo,
+				uint64		lo,
 							hi;
 
 				if (g->mnull[i] || !sift_spm_find(pm, g->member[i], &lo, &hi))
 					continue;
-				for (uint32 q = lo; q < hi; q++)
+				for (uint64 q = lo; q < hi; q++)
 					owned += pm->key_ordinals[q] == k;
 			}
 			n += owned >= SIFT_SCOPE_MIN_SLICE_ROWS && owned < g->n;
@@ -898,12 +899,12 @@ coded_world(TCheck *t, const TWorldSpec *sp, int64 *blooms, int64 *exacts, int64
 			int64		member = tpm->member_ids[mi];
 			bool		owns = false,
 						in_node = false;
-			uint32		lo,
+			uint64		lo,
 						hi;
 
 			if (!sift_spm_find(tpm, member, &lo, &hi))
 				continue;
-			for (uint32 q = lo; q < hi; q++)
+			for (uint64 q = lo; q < hi; q++)
 				owns |= tpm->key_ordinals[q] == k;
 			if (!owns || !member_has_rows(&w, member))
 				continue;
@@ -915,7 +916,7 @@ coded_world(TCheck *t, const TWorldSpec *sp, int64 *blooms, int64 *exacts, int64
 		for (int i = 0; i < 4000; i++)
 		{
 			int64		probe = (int64) (TRAND(t, 400) + 1) * 1000003 + 17 + 1 + (int64) TRAND(t, 1000000);
-			uint32		lo,
+			uint64		lo,
 						hi;
 			bool		hit = false;
 
@@ -968,6 +969,7 @@ static const Scenario scenarios[] = {
 	{"primary", scope_scenario_primary}, {"route", scope_scenario_route}, {"rings", scope_scenario_rings}, {"union", scope_scenario_union}, {"probed", scope_scenario_probed},
 	{"f8", scope_scenario_f8}, {"monthtz", scope_scenario_monthtz}, {"inline", scope_scenario_inline},
 	{"nullfilter", scope_scenario_nullfilter}, {"mapedit", scope_scenario_mapedit},
+	{"ceilings", scope_scenario_ceilings},
 };
 
 /* sift._test_scope_summary(scenario text, seed int8): the lines of one scenario, the last one "failures=N" */

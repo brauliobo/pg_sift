@@ -27,6 +27,6 @@ struct SiftScopePairProbe
 };
 
 /* The map of a scope whose pairs are probed: keys ascending and distinct (taken), nmembers and npairs the totals of the pairs, the probe (its callbacks, its totals) as the source made it */
-extern SiftScopePairMap *sift_spm_probed(int64 *keys, uint32 nkeys, uint32 nmembers, uint32 npairs, SiftScopePairProbe *probe);
+extern SiftScopePairMap *sift_spm_probed(int64 *keys, uint32 nkeys, uint32 nmembers, uint64 npairs, SiftScopePairProbe *probe);
 
 #endif

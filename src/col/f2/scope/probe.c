@@ -177,7 +177,7 @@ typedef struct Survey
 	int64		member;
 	uint32		nrun;
 	uint32		nmembers;
-	uint32		npairs;
+	uint64		npairs;
 	SiftScopePairProbe *probe;
 	PairSource *s;
 } Survey;

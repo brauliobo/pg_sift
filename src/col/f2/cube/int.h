@@ -175,6 +175,8 @@ extern void sift_scpool_read(void *arg, uint64 off, uint64 len, void *dst);
 extern SiftScopeSection sift_scpool_section(const SiftScopePool *p);
 extern void sift_scpool_close(SiftScopePool *p);
 
+typedef struct SiftScopeDict SiftScopeDict;
+
 typedef struct SiftEmit
 {
 	SiftScopeMetaHeader hdr;
@@ -184,8 +186,15 @@ typedef struct SiftEmit
 	const SiftScopeL0SliceEntry *l0_entries;
 	uint32		l0_nentries;
 	SiftScopeSection dict;
+	const SiftScopeDict *dict_src;
 	const char *route;			/* SEC_SCOPE_ENT_ROUTE body: none when route_len is 0 */
 	uint64		route_len;
+	SiftEntHome *route_homes;
+	uint32		route_nhomes;
+	bool		route_merge;
+	SiftScopeSection route_a;
+	SiftScopeSection route_b;
+	uint64		route_max_gen;
 	const SiftScopePairMap *pairs;
 } SiftEmit;
 
@@ -216,13 +225,15 @@ extern void sift_homes_keep(SiftHomeSet *s);
 extern uint32 sift_homes_fit(const SiftHomeSet *s, SiftScopePairMap *pm, uint32 ord);
 
 /* The entity route: the homes of every entity, as the section body; the pairs are sorted in place and repeated pairs count once */
-extern void sift_ent_route_write(StringInfo out, SiftEntHome *homes, uint32 n, uint64 max_part_gen);
+extern void sift_ent_route_write(StringInfo out, SiftEntHome *homes, uint64 n, uint64 max_part_gen);
+extern void sift_ent_route_write_stream(SiftScopeWrite *out, SiftEntHome *homes, uint64 n, uint64 max_part_gen);
 /* The section is what its header says it is (sizes, fences); false for anything else */
 extern uint32 sift_ent_route_lookup(const SiftScopeSection *section, int64 entity, int64 *homes, uint32 cap);
 extern void sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm, uint64 gen);
 extern bool sift_ent_route_check(const SiftScopeSection *s);
 /* The route of an object of earlier parts and the route of the parts added since: the homes of both for every entity, up to max_part_gen */
 extern void sift_ent_route_merge(const SiftScopeSection *a, const SiftScopeSection *b, uint64 max_part_gen, StringInfo out);
+extern void sift_ent_route_merge_stream(SiftScopeWrite *out, const SiftScopeSection *a, const SiftScopeSection *b, uint64 max_part_gen);
 
 /* The refs of a level-1 node as bytes: the granule index (delta, zigzag) and the slice number + 1, varints */
 extern void sift_put_refs(StringInfo out, const SiftScopeGranRef *refs, uint32 n);
@@ -299,10 +310,11 @@ extern void sift_scope_topk_read_blocks(void *arg, uint64 off, uint64 len, void 
 extern bool sift_scope_months_cover(const SiftScopeMonthTable *months, uint64 rows);
 extern void sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months);
 extern void sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs);
-extern uint32 sift_block_end(const SiftScopeL1Node *n);
+extern uint64 sift_block_end(const SiftScopeL1Node *n);
+extern uint32 sift_scope_shift_u32(uint32 off, int64 delta, const char *what);
 
 /* The canonical dictionary of a build: text -> code, in the order of first use */
-typedef struct SiftScopeDict
+struct SiftScopeDict
 {
 	uint32		n;
 	uint32		cap;
@@ -311,10 +323,11 @@ typedef struct SiftScopeDict
 	uint32	   *slot;			/* open addressing: code + 1, 0 empty */
 	uint32		nslot;
 	MemoryContext mcxt;
-} SiftScopeDict;
+};
 
 extern void sift_sdict_init(SiftScopeDict *d, MemoryContext mcxt);
 extern uint32 sift_sdict_intern(SiftScopeDict *d, const char *s, uint32 len);
 extern void sift_sdict_write(const SiftScopeDict *d, StringInfo out);
+extern void sift_sdict_write_stream(SiftScopeWrite *out, const SiftScopeDict *d, bool *wide);
 
 #endif							/* SIFT_COL_SCOPE_INT_H */

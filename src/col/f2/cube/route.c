@@ -58,7 +58,8 @@ home_note(SiftHomeSet *s, int64 entity, int64 home)
 	if (s->nhomes == s->caphomes)
 	{
 		s->caphomes = s->caphomes == 0 ? 256 : s->caphomes * 2;
-		s->homes = s->homes == NULL ? MemoryContextAlloc(s->mcxt, s->caphomes * sizeof(SiftEntHome)) : repalloc(s->homes, s->caphomes * sizeof(SiftEntHome));
+		/* check-memory: allow entity homes follow the clustered entities of a scope */
+		s->homes = s->homes == NULL ? MemoryContextAllocHuge(s->mcxt, (Size) s->caphomes * sizeof(SiftEntHome)) : repalloc_huge(s->homes, (Size) s->caphomes * sizeof(SiftEntHome));
 	}
 	s->homes[s->nhomes++] = (SiftEntHome) {entity, home};
 }
@@ -96,13 +97,13 @@ sift_homes_fit(const SiftHomeSet *s, SiftScopePairMap *pm, uint32 ord)
 
 	for (uint32 i = 0; i < s->nruns; i++)
 	{
-		uint32		lo,
+		uint64		lo,
 					hi;
 		bool		has = false;
 
 		if (sift_spm_find(pm, s->runs[i].entity_id, &lo, &hi))
 		{
-			for (uint32 q = lo; q < hi; q++)
+			for (uint64 q = lo; q < hi; q++)
 			{
 				has |= pm->key_ordinals[q] == ord;
 				fit |= pm->key_ordinals[q] != ord ? SIFT_HOMES_OTHER : 0;
@@ -123,76 +124,112 @@ key_index(const int64 *keys, uint32 nkeys, int64 key)
 	return (uint32) (at - keys);
 }
 
-void
-sift_ent_route_write(StringInfo out, SiftEntHome *h, uint32 n, uint64 max_part_gen)
+static void
+route_write_flat(void *arg, const void *bytes, uint64 n)
 {
-	uint32		u = 0,
-				nkeys = 0,
+	appendBinaryStringInfo(arg, bytes, (int) n);
+}
+
+void
+sift_ent_route_write_stream(SiftScopeWrite *out, SiftEntHome *h, uint64 n, uint64 max_part_gen)
+{
+	uint64		u = 0,
 				nent = 0,
-				nover = 0,
-				e = 0,
-				o = 0;
-	int64	   *keys = palloc(sizeof(int64) * Max(n, 1)),
-			   *ids;
-	uint32	   *refs,
-			   *over;
+				words = 0;
+	uint32		nkeys = 0,
+				overflow = 0;
+	int64	   *keys;
 	SiftEntRouteHeader hd = {SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, 0, 0, 0, 0, 0, max_part_gen};
 
-	qsort(h, n, sizeof(*h), home_cmp);
-	for (uint32 i = 0; i < n; i++)
+	if (n > 0)
+		qsort(h, n, sizeof(*h), home_cmp);
+	for (uint64 i = 0; i < n; i++)
 		if (i == 0 || home_cmp(&h[i - 1], &h[i]) != 0)
 			h[u++] = h[i];
 	n = u;
-	for (uint32 i = 0; i < n; i++)
+	/* check-memory: allow temporary home key sort buffer follows route homes */
+	keys = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(int64) * Max(n, (uint64) 1));
+	for (uint64 i = 0; i < n; i++)
 		keys[i] = h[i].home;
-	qsort(keys, n, sizeof(int64), sift_cmp_i64);
-	for (uint32 i = 0; i < n; i++)
+	if (n > 0)
+		qsort(keys, n, sizeof(int64), sift_cmp_i64);
+	for (uint64 i = 0; i < n; i++)
 		if (nkeys == 0 || keys[nkeys - 1] != keys[i])
 			keys[nkeys++] = keys[i];
-	for (uint32 i = 0, j; i < n; i = j)
+	for (uint64 i = 0, j; i < n; i = j)
 	{
 		for (j = i + 1; j < n && h[j].entity_id == h[i].entity_id; j++)
 			;
 		nent++;
-		nover += j - i > 1 ? 1 + (j - i) : 0;
+		words += j - i > 1 ? 1 + (j - i) : 0;
 	}
-	SIFT_INVARIANT(nkeys < SIFT_ENT_ROUTE_MULTI && nover < SIFT_ENT_ROUTE_MULTI, "scope route: more keys or homes than a reference names");
-	ids = palloc(sizeof(int64) * Max(nent, 1));
-	refs = palloc(sizeof(uint32) * Max(nent, 1));
-	over = palloc(sizeof(uint32) * Max(nover, 1));
-	for (uint32 i = 0, j; i < n; i = j)
+	if (nent > UINT32_MAX || nkeys >= SIFT_ENT_ROUTE_MULTI || words >= SIFT_ENT_ROUTE_MULTI)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("scope entity route exceeds limit (%llu entities, %u keys, %llu overflow words)",
+							   (unsigned long long) nent, nkeys, (unsigned long long) words),
+						errhint("Use fewer entities or keys, or disable primary-key clustering.")));
+	hd.nentities = (uint32) nent;
+	hd.noverflow = (uint32) words;
+	hd.nhome_keys = nkeys;
+	hd.nfences = (hd.nentities + SIFT_ENT_ROUTE_FENCE - 1) / SIFT_ENT_ROUTE_FENCE;
+	sift_scope_write(out, &hd, sizeof(hd));
+	sift_scope_write(out, keys, (uint64) nkeys * sizeof(int64));
+	for (uint64 i = 0, j, e = 0; i < n; i = j, e++)
 	{
 		for (j = i + 1; j < n && h[j].entity_id == h[i].entity_id; j++)
 			;
-		ids[e] = h[i].entity_id;
+		if (e % SIFT_ENT_ROUTE_FENCE == 0)
+			sift_scope_write(out, &h[i].entity_id, sizeof(int64));
+	}
+	for (uint64 i = 0, j; i < n; i = j)
+	{
+		for (j = i + 1; j < n && h[j].entity_id == h[i].entity_id; j++)
+			;
+		sift_scope_write(out, &h[i].entity_id, sizeof(int64));
+	}
+	for (uint64 i = 0, j; i < n; i = j)
+	{
+		uint32		ref;
+
+		for (j = i + 1; j < n && h[j].entity_id == h[i].entity_id; j++)
+			;
 		if (j - i == 1)
-			refs[e] = key_index(keys, nkeys, h[i].home);
+			ref = key_index(keys, nkeys, h[i].home);
 		else
 		{
-			refs[e] = o | SIFT_ENT_ROUTE_MULTI;
-			over[o++] = j - i;
-			for (uint32 q = i; q < j; q++)
-				over[o++] = key_index(keys, nkeys, h[q].home);
+			ref = overflow | SIFT_ENT_ROUTE_MULTI;
+			overflow += (uint32) (1 + (j - i));
 		}
-		e++;
+		sift_scope_write(out, &ref, sizeof(ref));
 	}
-	hd.nentities = nent;
-	hd.noverflow = nover;
-	hd.nhome_keys = nkeys;
-	hd.nfences = (nent + SIFT_ENT_ROUTE_FENCE - 1) / SIFT_ENT_ROUTE_FENCE;
-	appendBinaryStringInfo(out, (char *) &hd, sizeof(hd));
-	appendBinaryStringInfo(out, (char *) keys, (Size) nkeys * sizeof(int64));
-	for (uint32 i = 0; i < nent; i += SIFT_ENT_ROUTE_FENCE)
-		appendBinaryStringInfo(out, (char *) &ids[i], sizeof(int64));
-	appendBinaryStringInfo(out, (char *) ids, (Size) nent * sizeof(int64));
-	appendBinaryStringInfo(out, (char *) refs, (Size) nent * sizeof(uint32));
-	wire_pad8(out);
-	appendBinaryStringInfo(out, (char *) over, (Size) nover * sizeof(uint32));
-	wire_pad8(out);
+	sift_scope_write_pad(out);
+	for (uint64 i = 0, j; i < n; i = j)
+	{
+		for (j = i + 1; j < n && h[j].entity_id == h[i].entity_id; j++)
+			;
+		if (j - i > 1)
+		{
+			uint32		cnt = (uint32) (j - i);
+
+			sift_scope_write(out, &cnt, sizeof(cnt));
+			for (uint64 q = i; q < j; q++)
+			{
+				uint32		k = key_index(keys, nkeys, h[q].home);
+
+				sift_scope_write(out, &k, sizeof(k));
+			}
+		}
+	}
+	sift_scope_write_pad(out);
 	pfree(keys);
-	pfree(ids);
-	pfree(refs);
-	pfree(over);
+}
+
+void
+sift_ent_route_write(StringInfo out, SiftEntHome *h, uint64 n, uint64 max_part_gen)
+{
+	SiftScopeWrite local = {.append = route_write_flat, .arg = out, .len = (uint64) out->len};
+
+	sift_ent_route_write_stream(&local, h, n, max_part_gen);
 }
 
 static bool
@@ -320,11 +357,11 @@ sift_scope_ent_route(const SiftScopeMeta *m, int64 entity_id, int64 *homes, uint
 static uint32
 pair_keys(const SiftScopePairMap *pm, uint32 member)
 {
-	uint32		start = pm->offsets[member];
-	uint32		end = pm->offsets[member + 1];
+	uint64		start = pm->offsets[member];
+	uint64		end = pm->offsets[member + 1];
 	uint32		n = 1;
 
-	for (uint32 i = start + 1; i < end; i++)
+	for (uint64 i = start + 1; i < end; i++)
 		n += pm->key_ordinals[i] != pm->key_ordinals[i - 1];
 	return n;
 }
@@ -345,8 +382,11 @@ sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm, uint
 		if (n > 1)
 			words += (uint64) n + 1;
 	}
-	SIFT_INVARIANT(h.nhome_keys < SIFT_ENT_ROUTE_MULTI && words < SIFT_ENT_ROUTE_MULTI, "scope route: more pairs than a reference names");
-	h.noverflow = words;
+	if (h.nhome_keys >= SIFT_ENT_ROUTE_MULTI || words >= SIFT_ENT_ROUTE_MULTI)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("scope entity route exceeds reference limit (%u keys, %llu overflow words)", h.nhome_keys, (unsigned long long) words),
+						errhint("Use fewer keys per member or disable primary-key clustering.")));
+	h.noverflow = (uint32) words;
 	sift_scope_write(out, &h, sizeof(h));
 	sift_scope_write(out, pm->scope_keys, (uint64) pm->nkeys * sizeof(int64));
 	for (uint32 m = 0; m < pm->nmembers; m += SIFT_ENT_ROUTE_FENCE)
@@ -368,10 +408,10 @@ sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm, uint
 
 		if (n > 1)
 		{
-			uint32		start = pm->offsets[m];
+			uint64		start = pm->offsets[m];
 
 			sift_scope_write(out, &n, sizeof(n));
-			for (uint32 i = start; i < pm->offsets[m + 1]; i++)
+			for (uint64 i = start; i < pm->offsets[m + 1]; i++)
 				if (i == start || pm->key_ordinals[i] != pm->key_ordinals[i - 1])
 					sift_scope_write(out, &pm->key_ordinals[i], sizeof(uint32));
 		}
@@ -392,7 +432,7 @@ sift_scope_ent_route_gen(const SiftScopeMeta *m, uint64 *max_part_gen)
 
 /* Every (entity, home) of a route, appended to *out (grown as needed) */
 static void
-view_expand(const RouteView *v, SiftEntHome **out, uint32 *n, uint32 *cap)
+view_expand(const RouteView *v, SiftEntHome **out, uint64 *n, uint64 *cap)
 {
 	int64		ids[SIFT_ENT_ROUTE_FENCE];
 	uint32		refs[SIFT_ENT_ROUTE_FENCE];
@@ -422,7 +462,8 @@ view_expand(const RouteView *v, SiftEntHome **out, uint32 *n, uint32 *cap)
 			if (*n + cnt > *cap)
 			{
 				*cap = Max(*cap * 2, *n + cnt);
-				*out = *out == NULL ? palloc(sizeof(SiftEntHome) * *cap) : repalloc(*out, sizeof(SiftEntHome) * *cap);
+				/* check-memory: allow merged route expansion follows the entities of one scope */
+				*out = *out == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) *cap * sizeof(SiftEntHome)) : repalloc_huge(*out, (Size) *cap * sizeof(SiftEntHome));
 			}
 			for (uint32 q = 0; q < cnt; q++)
 			{
@@ -445,10 +486,10 @@ view_expand(const RouteView *v, SiftEntHome **out, uint32 *n, uint32 *cap)
 }
 
 void
-sift_ent_route_merge(const SiftScopeSection *a, const SiftScopeSection *b, uint64 max_part_gen, StringInfo out)
+sift_ent_route_merge_stream(SiftScopeWrite *out, const SiftScopeSection *a, const SiftScopeSection *b, uint64 max_part_gen)
 {
 	SiftEntHome *all = NULL;
-	uint32		n = 0,
+	uint64		n = 0,
 				cap = 0;
 	RouteView	v;
 
@@ -456,7 +497,15 @@ sift_ent_route_merge(const SiftScopeSection *a, const SiftScopeSection *b, uint6
 		view_expand(&v, &all, &n, &cap);
 	if (view_open(b, &v))
 		view_expand(&v, &all, &n, &cap);
-	sift_ent_route_write(out, all, n, max_part_gen);
+	sift_ent_route_write_stream(out, all, n, max_part_gen);
 	if (all != NULL)
 		pfree(all);
+}
+
+void
+sift_ent_route_merge(const SiftScopeSection *a, const SiftScopeSection *b, uint64 max_part_gen, StringInfo out)
+{
+	SiftScopeWrite local = {.append = route_write_flat, .arg = out, .len = (uint64) out->len};
+
+	sift_ent_route_merge_stream(&local, a, b, max_part_gen);
 }
