@@ -28,6 +28,7 @@
 #include "agg/scope/scope.h"
 #include "agg/source_rel.h"
 #include "core/hash.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "port/pg_bitutils.h"
 
@@ -274,18 +275,35 @@ source_price(const ScopeScanSource *source)
 	return source->open + share * source->body + parts * source->part_cost + source->out;
 }
 
-static uint32
+static uint64
 weight_capacity(const ScopeScanSource *source)
 {
-	const uint32 n = source->members.n;
+	const uint64 n = source->members.n;
 
-	return n > 0 && (source->spec->is_table || (!source->spec->once && source->pairs > n)) ? pg_nextpower2_32(2 * n) : 0;
+	return n > 0 && (source->spec->is_table || (!source->spec->once && source->pairs > n)) ?
+		Min(pg_nextpower2_64(2 * n), UINT64CONST(1) << 32) : 0;
 }
 
 static Size
-member_bytes(const ScopeScanSource *source)
+member_bytes(const ScopeScanSource *source, Size *array_bytes)
 {
-	return (Size) source->members.n * (sizeof(Datum) + sizeof(uint32)) + (Size) weight_capacity(source) * sizeof(SiftScopeMemberWeight);
+	const SiftScopeMembers *m = &source->members;
+	const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(source->rel), source->spec->member_col - 1);
+	Size		elem = 0;
+
+	if (!att->attbyval)
+	{
+		for (uint32 i = 0; i < m->n; i++)
+		{
+			elem = att_addlength_datum(elem, att->attlen, m->member[i]);
+			elem = att_align_nominal(elem, att->attalign);
+		}
+	}
+	else if (!source->spec->is_table)
+		elem = (Size) m->n * att_align_nominal(att->attlen, att->attalign);
+	*array_bytes = source->spec->is_table ? 0 : elem;
+	return (Size) m->n * (sizeof(Datum) + sizeof(uint32)) + (att->attbyval ? 0 : elem) +
+		(Size) weight_capacity(source) * sizeof(SiftScopeMemberWeight);
 }
 
 static void
@@ -296,7 +314,7 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 
 	SiftScopeWeights weights = {.col = {.attno = source->spec->member_col,.typid = att->atttypid},.byval = att->attbyval};
 	SiftAggSpec *spec = source->scan_spec;
-	const uint32 cap = weight_capacity(source);
+	const uint64 cap = weight_capacity(source);
 
 	if (cap > 0)
 	{
@@ -307,8 +325,8 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 			weights.cmp = &type->cmp_proc_finfo;
 			weights.hash = &type->hash_proc_finfo;
 		}
-		weights.entries = palloc0((Size) cap * sizeof(*weights.entries));
-		weights.mask = cap - 1;
+		weights.entries = MemoryContextAllocExtended(CurrentMemoryContext, (Size) cap * sizeof(*weights.entries), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+		weights.mask = (uint32) (cap - 1);
 		for (uint32 i = 0; i < m->n; i++)
 			*weight_entry(&weights, m->member[i]) = (SiftScopeMemberWeight) {m->member[i], source->spec->once ? 1 : m->nkeys[i]};
 		spec = palloc(sizeof(*spec));
@@ -338,7 +356,8 @@ scan_run(ScopeScanState *st, EState *estate)
 	int			n;
 	Cost		cost = 0;
 	int64		pairs = 0;
-	Size		bytes = 0;
+	Size		bytes = 0,
+				array_bytes = 0;
 
 	st->started = true;
 	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg scope groups");
@@ -349,6 +368,7 @@ scan_run(ScopeScanState *st, EState *estate)
 	for (int i = 0; i < st->nsources; i++)
 	{
 		ScopeScanSource *src = &st->sources[i];
+		Size		src_array_bytes = 0;
 
 		sift_agg_source_enter(src->rel, src->spec->is_table, estate->es_snapshot);
 		if (src->spec->is_table)
@@ -356,12 +376,16 @@ scan_run(ScopeScanState *st, EState *estate)
 		else if (src->nrt > 0)
 			ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
 		key_members(st, src, estate, scope_keys, n);
-		bytes += member_bytes(src);
+		bytes += member_bytes(src, &src_array_bytes);
+		array_bytes = Max(array_bytes, src_array_bytes);
 		cost += source_price(src);
 		pairs = Max(pairs, src->pairs);
 	}
+	StaticAssertDecl(ARR_OVERHEAD_NONULLS(1) == 24, "scope_member_array_max matches ARR_OVERHEAD_NONULLS(1)");
 	if (bytes > (Size) work_mem * 1024)
 		st->fallback = "the members of the scope keys exceed work_mem";
+	else if (array_bytes > (Size) sift_limit(scope_member_array_max, MaxAllocSize - ARR_OVERHEAD_NONULLS(1)))
+		st->fallback = "the members of the scope keys exceed the array allocation limit";
 	else if (cost > st->join * Max(pairs / st->pairs, 1.0))
 		st->fallback = psprintf("join is cheaper for %d key%s", n, n == 1 ? "" : "s");
 	else

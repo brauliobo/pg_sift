@@ -395,7 +395,9 @@
 	X(proj_cube_budget, "-", "col/f2/proj/build.c", MaxAllocSize, "bytes", \
 	  "maintenance memory budget per projection build cube before flushing", "AGG projection parts are flushed and split across parts", "maintenance_work_mem", 1) \
 	X(col_delta_max_pages, "SIFT_COL_DELTA_MAX_PAGES", "table/f2/col_delta/col_delta.h", 60000, "pages", \
-	  "pages of one partition's column delta chain before updates fall back to delete and insert", "updates fall back to regular delete and insert", "-", 1)
+	  "pages of one partition's column delta chain before updates fall back to delete and insert", "updates fall back to regular delete and insert", "-", 1) \
+	X(scope_member_array_max, "-", "agg/scope/scan.c", MaxAllocSize - 24, "bytes", \
+	  "serialized member array passed to a scope scan", "falls back to the join", "-", 1)
 
 typedef enum SiftLimitId
 {

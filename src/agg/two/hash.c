@@ -22,8 +22,8 @@ typedef struct HashRow
 {
 	MinimalTuple tuple;
 	uint32		hash;
-	int			next;
 	bool		matched;
+	int64		next;
 	Datum	   *key;
 	bool	   *isnull;
 } HashRow;
@@ -45,7 +45,7 @@ struct TwoHash
 	ExprContext *econtext;
 	TupleTableSlot *slot;		/* the spine's tuple */
 	HashRow    *row;
-	int			nrows;
+	int64		nrows;
 	Size		bytes;
 	uint64		budget;
 	MemoryContext cx;
@@ -63,12 +63,12 @@ struct TwoHash
 	Size		record_cap;
 	Datum	   *keys;
 	bool	   *key_nulls;
-	int		   *bucket;
-	uint32		mask;
+	int64	   *bucket;
+	uint64		mask;
 	Datum	   *probe;
 	bool	   *probe_null;
 	uint32		probe_hash;
-	int			at;				/* the next row of the probe's chain, or of the rows no cell matched */
+	int64		at;				/* the next row of the probe's chain, or of the rows no cell matched */
 };
 
 static uint32
@@ -143,7 +143,8 @@ spill_row(TwoHash *h, const HashRow *r)
 		size = add_size(size, datumEstimateSpace(r->key[k], r->isnull[k], h->key_byval[k], h->key_len[k]));
 	if (size > h->record_cap)
 	{
-		h->record = h->record == NULL ? palloc(size) : repalloc(h->record, size);
+		/* check-memory: allow bounded by spill record size */
+		h->record = h->record == NULL ? MemoryContextAllocHuge(h->cx, size) : repalloc_huge(h->record, size);
 		h->record_cap = size;
 	}
 	memcpy(h->record, r->tuple, r->tuple->t_len);
@@ -162,7 +163,7 @@ spill_begin(TwoHash *h, uint64 budget, const PlanState *ps)
 
 	h->nparts = sift_spill_nparts(expect, budget);
 	h->spill = sift_spill_create(h->cx, h->nparts);
-	for (int i = 0; i < h->nrows; i++)
+	for (int64 i = 0; i < h->nrows; i++)
 		spill_row(h, &h->row[i]);
 	MemoryContextReset(h->rows_cx);
 	h->row = NULL;
@@ -171,7 +172,7 @@ spill_begin(TwoHash *h, uint64 budget, const PlanState *ps)
 }
 
 static void
-add_row(TwoHash *h, TupleTableSlot *s, int *cap, uint64 budget, const PlanState *ps)
+add_row(TwoHash *h, TupleTableSlot *s, int64 *cap, uint64 budget, const PlanState *ps)
 {
 	MemoryContext old = MemoryContextSwitchTo(h->eval_cx);
 	HashRow		row = {.key = h->keys, .isnull = h->key_nulls};
@@ -186,7 +187,7 @@ add_row(TwoHash *h, TupleTableSlot *s, int *cap, uint64 budget, const PlanState 
 		return;
 	}
 	row.tuple = ExecCopySlotMinimalTuple(s);
-	bytes = sizeof(row) + row.tuple->t_len + h->nkeys * (sizeof(Datum) + sizeof(bool)) + 4 * sizeof(int);
+	bytes = sizeof(row) + row.tuple->t_len + h->nkeys * (sizeof(Datum) + sizeof(bool)) + 4 * sizeof(*h->bucket);
 	for (int k = 0; k < h->nkeys; k++)
 		if (!row.isnull[k] && !h->key_byval[k])
 			bytes = add_size(bytes, datumGetSize(row.key[k], false, h->key_len[k]));
@@ -200,7 +201,8 @@ add_row(TwoHash *h, TupleTableSlot *s, int *cap, uint64 budget, const PlanState 
 	{
 		MemoryContextSwitchTo(h->rows_cx);
 		if (h->nrows == *cap)
-			h->row = repalloc(h->row, (*cap *= 2) * sizeof(HashRow));
+			/* check-memory: allow bounded by work_mem budget */
+			h->row = repalloc_huge(h->row, (Size) (*cap *= 2) * sizeof(HashRow));
 		HashRow    *saved = &h->row[h->nrows++];
 
 		*saved = row;
@@ -220,14 +222,13 @@ add_row(TwoHash *h, TupleTableSlot *s, int *cap, uint64 budget, const PlanState 
 static void
 build_buckets(TwoHash *h)
 {
-	uint32		nb = 1;
+	const uint64 nb = pg_nextpower2_64((uint64) Max(h->nrows, (int64) 1) * 2);
 
-	while (nb < (uint32) Max(h->nrows, 1) * 2)
-		nb <<= 1;
 	h->mask = nb - 1;
-	h->bucket = MemoryContextAlloc(h->rows_cx, nb * sizeof(int));
-	memset(h->bucket, -1, nb * sizeof(int));
-	for (int i = 0; i < h->nrows; i++)
+	/* check-memory: allow bounded by work_mem budget */
+	h->bucket = MemoryContextAllocHuge(h->rows_cx, (Size) nb * sizeof(*h->bucket));
+	memset(h->bucket, -1, (Size) nb * sizeof(*h->bucket));
+	for (int64 i = 0; i < h->nrows; i++)
 	{
 		h->row[i].next = h->bucket[h->row[i].hash & h->mask];
 		h->bucket[h->row[i].hash & h->mask] = i;
@@ -240,7 +241,7 @@ sift_two_hash_new(List *spine, PlanState *ps, ExprContext *econtext, MemoryConte
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	TwoHash    *h = palloc0(sizeof(TwoHash));
-	int			cap = 64;
+	int64		cap = 64;
 	const uint64 budget = (uint64) work_mem * 1024;
 
 	h->left = linitial_int(linitial(spine)) != 0;
@@ -255,7 +256,8 @@ sift_two_hash_new(List *spine, PlanState *ps, ExprContext *econtext, MemoryConte
 	h->slot = MakeSingleTupleTableSlot(ExecGetResultType(ps), &TTSOpsMinimalTuple);
 	h->keys = palloc0(h->nkeys * sizeof(Datum));
 	h->key_nulls = palloc(h->nkeys * sizeof(bool));
-	h->row = MemoryContextAlloc(h->rows_cx, cap * sizeof(HashRow));
+	/* check-memory: allow bounded by work_mem budget */
+	h->row = MemoryContextAllocHuge(h->rows_cx, (Size) cap * sizeof(HashRow));
 	MemoryContextSwitchTo(old);
 	for (TupleTableSlot *s = ExecProcNode(ps); !TupIsNull(s); s = ExecProcNode(ps))
 	{
@@ -354,9 +356,10 @@ static bool
 load_spilled_chunk(TwoHash *h, uint32 part, bool *pending, uint64 *pending_hash, uint32 *pending_len)
 {
 	MemoryContext old = MemoryContextSwitchTo(h->rows_cx);
-	int			cap = 64;
+	int64		cap = 64;
 
-	h->row = palloc(cap * sizeof(HashRow));
+	/* check-memory: allow bounded by work_mem budget */
+	h->row = MemoryContextAllocHuge(h->rows_cx, (Size) cap * sizeof(HashRow));
 	h->nrows = 0;
 	h->bytes = 0;
 	h->bucket = NULL;
@@ -378,7 +381,7 @@ load_spilled_chunk(TwoHash *h, uint32 part, bool *pending, uint64 *pending_hash,
 		else if (!spill_get(h, h->spill, part, &hash, &h->buf, &h->buf_cap, &len))
 			break;
 
-		bytes = sizeof(HashRow) + len + h->nkeys * (sizeof(Datum) + sizeof(bool)) + 4 * sizeof(int);
+		bytes = sizeof(HashRow) + len + h->nkeys * (sizeof(Datum) + sizeof(bool)) + 4 * sizeof(*h->bucket);
 		if (h->nrows > 0 && h->bytes + bytes > h->budget)
 		{
 			*pending = true;
@@ -387,7 +390,8 @@ load_spilled_chunk(TwoHash *h, uint32 part, bool *pending, uint64 *pending_hash,
 			break;
 		}
 		if (h->nrows == cap)
-			h->row = repalloc(h->row, (cap *= 2) * sizeof(HashRow));
+			/* check-memory: allow bounded by work_mem budget */
+			h->row = repalloc_huge(h->row, (Size) (cap *= 2) * sizeof(HashRow));
 		saved = &h->row[h->nrows++];
 		mtup = (MinimalTuple) h->buf;
 		saved->hash = (uint32) hash;
@@ -466,7 +470,7 @@ sift_two_hash_join_spilled(TwoHash *h, TupleDesc cell_desc, SiftTwoPairFn emit, 
 					emit(arg, cell_slot, sp);
 			}
 			if (h->left)
-				for (int i = 0; i < h->nrows; i++)
+				for (int64 i = 0; i < h->nrows; i++)
 					if (!h->row[i].matched)
 						emit(arg, none_slot, ExecStoreMinimalTuple(h->row[i].tuple, h->slot, false));
 			MemoryContextReset(h->rows_cx);

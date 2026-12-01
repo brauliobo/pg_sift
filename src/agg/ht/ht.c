@@ -70,8 +70,8 @@ ht_alloc(SiftSaltedHT *ht, uint32 capacity)
 	ht->mask = capacity - 1;
 	ht->count = 0;
 	ht->grow_at = (uint32) ((uint64) capacity * SIFT_HT_MAX_LOAD_NUM / SIFT_HT_MAX_LOAD_DEN);
-	ht->ctrl = MemoryContextAllocExtended(ht->cxt, (size_t) capacity + SIFT_HT_GROUP_WIDTH, MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	ht->slots = MemoryContextAllocAligned(ht->cxt, sizeof(SiftAggSlot64) * (size_t) capacity, 64, MCXT_ALLOC_HUGE);
+	ht->ctrl = MemoryContextAllocExtended(ht->cxt, (size_t) capacity + SIFT_HT_GROUP_WIDTH, MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 }
 
 void
@@ -79,6 +79,7 @@ sift_ht_init_ex(SiftSaltedHT *ht, uint32 min_slots, bool wide_key, uint32 ext_st
 {
 	uint32		cap = SIFT_HT_MIN_SLOTS;
 
+	min_slots = Min(min_slots, (uint32) 1 << 31);
 	while (cap < min_slots)
 		cap <<= 1;
 	memset(ht, 0, sizeof(*ht));
@@ -169,6 +170,7 @@ sift_ht_shrink_to(SiftSaltedHT *ht, uint32 min_slots)
 	uint32		cap = SIFT_HT_MIN_SLOTS;
 
 	SIFT_INVARIANT(ht->count == 0, "sift: a table shrinks only when it is cleared");
+	min_slots = Min(min_slots, (uint32) 1 << 31);
 	while (cap < min_slots)
 		cap <<= 1;
 	if (ht->ext_slab)
