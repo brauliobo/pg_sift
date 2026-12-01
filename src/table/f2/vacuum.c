@@ -322,7 +322,7 @@ settle_dv(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *cur, Fu
  * name blocks that a delete released since): the lock is taken, the entry and the parts read, and the partition committed once for all of them.
  */
 static void
-settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 *gens, int ngens, FullTransactionId oldest_fx, SiftXidHorizonCache *seal_hc)
+settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 *gens, int ngens, bool all, FullTransactionId oldest_fx, SiftXidHorizonCache *seal_hc)
 {
 	SiftPartitionEntry e;
 	SiftU64Set	want;
@@ -334,16 +334,16 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 				nupdate = 0,
 				nrelease = 0;
 
-	if (gens != NULL && ngens == 0)
+	if (!all && ngens == 0)
 		return;
 	LockPage(rel, SIFT_PART_LOCK_BLKNO(cand->part_id), ExclusiveLock);
 	if (sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &e))
 	{
 		parts = sift_manifest_read_parts(rel, &e, &np);
-		update = palloc(sizeof(SiftPartDesc) * Max(gens != NULL ? ngens : np, 1));
-		expect = palloc(sizeof(SiftPartDesc) * Max(gens != NULL ? ngens : np, 1));
-		release = palloc(sizeof(SiftExtent) * Max(gens != NULL ? ngens : 1, 1));
-		if (gens != NULL)
+		update = palloc(sizeof(SiftPartDesc) * Max(!all ? ngens : np, 1));
+		expect = palloc(sizeof(SiftPartDesc) * Max(!all ? ngens : np, 1));
+		release = palloc(sizeof(SiftExtent) * Max(!all ? ngens : 1, 1));
+		if (!all)
 		{
 			sift_u64set_init(&want, ngens);
 			for (int i = 0; i < ngens; i++)
@@ -351,13 +351,13 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 		}
 		for (int i = 0; i < np; i++)
 		{
-			if (gens != NULL && !sift_u64set_has(&want, parts[i].part_gen))
+			if (!all && !sift_u64set_has(&want, parts[i].part_gen))
 				continue;
 			SiftPartDesc current = parts[i];
 
-			if (gens != NULL)
+			if (!all)
 				sift_dv_refresh_desc(rel, &current);
-			if (gens != NULL && settle_due(&current, oldest_fx))
+			if (!all && settle_due(&current, oldest_fx))
 				settle_dv(rel, &e, &current, oldest_fx, &update[nupdate], &release[nrelease++]);
 			else
 			{
@@ -369,7 +369,7 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 		}
 		if (nupdate > 0)
 			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e.part_id,.key_lo = e.key_lo,.update_parts = update,.expect_parts = expect,.nupdate = nupdate,.release = release,.nrelease = nrelease});
-		if (gens != NULL)
+		if (!all)
 			sift_u64set_free(&want);
 		pfree(parts);
 		pfree(update);
@@ -615,7 +615,7 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 			settle[nsettle++] = parts[i].part_gen;
 		}
 	}
-	settle_or_seal_parts(rel, &e, settle, nsettle, oldest_fx, &seal_hc);
+	settle_or_seal_parts(rel, &e, settle, nsettle, false, oldest_fx, &seal_hc);
 	if ((e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 	{
 		gens = gens == NULL ? palloc(sizeof(uint64) * np) : gens;
@@ -625,7 +625,7 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 		compact_chunks(rel, store, &e, parts, np, gens, ngens, oldest_fx, rewrite_left);
 	compact_planned(rel, store, &e, parts, np, oldest_fx, rewrite_left);
 	if (*rewrite_left < before_left)
-		settle_or_seal_parts(rel, &e, NULL, 0, oldest_fx, &seal_hc);
+		settle_or_seal_parts(rel, &e, NULL, 0, true, oldest_fx, &seal_hc);
 	if ((e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 		(void) sift_col_delta_gc(rel, e.part_id, e.key_lo, oldest_fx);
 }
