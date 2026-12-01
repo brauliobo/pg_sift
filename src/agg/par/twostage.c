@@ -18,7 +18,8 @@ relief(void *arg)
 {
 	SiftAggParRun *r = arg;
 
-	if (r->eng->local_load(r->local) < r->export_cap)
+	if (r->eng->local_load(r->local) < r->export_cap &&
+		r->eng->local_groups(r->local) < sift_agg_par_two_stage_cap(r->hdr->nworkers_planned))
 		return;
 	pg_atomic_write_u32(&r->hdr->escalated, 1);
 	sift_agg_par_export(r);
@@ -72,6 +73,7 @@ run_body(SiftAggParRun *r)
 		if (keeper)
 		{
 			sift_agg_par_finish_stages(r);
+			r->eng->local_bound(r->local);
 			merge_all_parts(r);
 			r->eng->local_finish(r->local);
 		}

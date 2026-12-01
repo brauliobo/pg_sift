@@ -97,5 +97,6 @@ extern SiftParGroup *sift_par_group_create(SiftParArenas *ar, const SiftParGroup
 
 /* The operator: sift_par_run(cfg, &sift_par_group_ops, g, ar, rel) */
 extern const SiftParOps sift_par_group_ops;
+extern uint64 sift_par_group_records(const SiftParGroup *g);
 
 #endif							/* SIFT_AGG_PAR_GROUP_H */

@@ -147,6 +147,7 @@ typedef struct SiftParOps
 	 * memory of the thread: the others stop, and overflow_drain follows. RING: SIFT_ERR_ARENA_FULL and SIFT_ERR_SERIAL leave the item to fallback_item and the run goes on.
 	 */
 	bool		(*phase1) (void *ctx, int worker, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *done, SiftErr *err);
+	bool		(*prepare) (void *ctx, int worker, SiftErr *err);
 	/* The leader, after every thread has left phase 1: the partitions of phase 2 (0: the answer is done). May call the server */
 	bool		(*seal) (void *ctx, uint32 *nparts, SiftErr *err);
 	/* Thread `worker`: partition `part`; work is rewound after it */

@@ -10,6 +10,8 @@
 #include "postgres.h"
 
 #include "agg/par/dist.h"
+#include "agg/distinct/cache.h"
+#include "agg/datum.h"
 
 #define DIST_BATCH			512
 #define DIST_PREFIX_MAX		((uint32) 1 << 20)	/* the bytes of the groups of the records a batch holds: a batch of wide groups is handed over before it is full */
@@ -28,6 +30,9 @@ sift_agg_par_dist_lean(const SiftAggSpec *spec)
 {
 	bool		any = false;
 
+	for (int k = 0; k < spec->nkeys; k++)
+		if (sift_agg_key_generic(spec, &spec->key[k]))
+			return false;
 	for (int j = 0; j < spec->naggs; j++)
 		if (sift_agg_kind_distinct(spec->agg[j].kind))
 		{
@@ -51,6 +56,7 @@ sift_agg_par_check_record_size(uint32 rlen)
 struct SiftAggParDistOut
 {
 	SiftAggGroup *g;
+	SiftDistCache *cache;
 	SiftBytes	recs;			/* a GROUP BY: the records of its rows, as they will go to the partitions */
 };
 
@@ -107,6 +113,8 @@ row_sink(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len)
 	uint32		rlen;
 	int64		value;
 
+	if (sift_dist_cache_seen(o->cache, sift_aggk_hash_bytes(bytes, len), slot, bytes, len))
+		return;
 	memcpy(&plen, b, sizeof(plen));
 	memcpy(&value, b + len - sizeof(value), sizeof(value));
 	rlen = (uint32) MAXALIGN(value_head(plen) + plen);
@@ -123,6 +131,7 @@ sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share)
 	o->g = g;
 	if (g->set[0].nk > 0)
 	{
+		o->cache = MemoryContextAllocZero(g->cx, SIFT_DIST_CACHE_SLOTS * sizeof(SiftDistCache));
 		sift_bytes_init(&o->recs, g->cx);
 		sift_agg_group_scan_sink(g, row_sink, o);
 	}

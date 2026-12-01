@@ -3,10 +3,14 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_operator_d.h"
+#include "catalog/pg_type_d.h"
 #include "miscadmin.h"
+#include "port/pg_bswap.h"
 #include "storage/buffile.h"
 #include "utils/datum.h"
 #include "utils/memutils.h"
+#include "utils/tuplesort.h"
 
 #include "agg/ht/ht.h"
 #include "agg/group/int.h"
@@ -15,15 +19,17 @@
 #include "agg/gpu/cfg.h"
 #include "agg/gpu/scan.h"
 #include "agg/group/rows.h"
+#include "core/hash.h"
 #include "core/par/pool.h"
 
 #define ROW_PARTS		32
-#define PART_BITS		5
-#define PART_LEVELS		(64 / PART_BITS)
+#define ROW_STAGE		(32 * 1024)
+#define ROW_MAX_LEVEL	6
 #define VEC_BYTES		(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD + SIFT_VEC_ALIGN)
 #define ROW_VALID		1
 #define ROW_NAN			2
-#define ROW_FIXED		5			/* the bytes of a record before its vectors: its length and its set */
+#define ROW_HASH		5
+#define ROW_FIXED		(ROW_HASH + sizeof(uint64))
 
 /* a vector of the rows read back: what the vector says and the bytes its rows add up to */
 typedef struct RowSlot
@@ -52,17 +58,32 @@ typedef struct RowHead
 	bool		typbyval;
 } RowHead;
 
+typedef struct RowInput
+{
+	RowHead		head;
+	const uint8 *payload;
+	uint32		len;
+} RowInput;
+
 typedef struct RowFile
 {
 	BufFile    *file;
 	uint32		level;
+	uint64		rows;
+	bool		sort;
 } RowFile;
 
 struct AggRows
 {
 	MemoryContext cx;
-	uint32		level;			/* of the rows the table holds now: the ones it sends away are partitioned by the bits of this level */
-	BufFile    *out[ROW_PARTS];
+	uint32		level;
+	uint64		input_rows;
+	RowFile		out[ROW_PARTS];
+	char	   *stage[ROW_PARTS];
+	uint32		used[ROW_PARTS];
+	Tuplesortstate *sort;
+	const uint8 *next_sorted;
+	uint64		batch_bytes;
 	RowFile    *pending;
 	int			npending;
 	int			cap;
@@ -74,6 +95,7 @@ struct AggRows
 	int			set;
 	uint16		n;
 	RowSlot    *slot;
+	RowInput   *input;
 	SiftVec   **keyvec;
 	SiftVec   **argvec;
 	StringInfoData in;
@@ -119,6 +141,8 @@ rows_of(SiftAggGroup *g)
 	rs->nslots = g->spec->nkeys + sift_agg_spec_nvec(g->spec);
 	/* check-memory: allow the columns of the statement, not its rows */
 	rs->slot = palloc0(rs->nslots * sizeof(RowSlot));
+	/* check-memory: allow one header per vector of the statement */
+	rs->input = palloc(rs->nslots * sizeof(RowInput));
 	/* check-memory: allow the keys of the statement, not its rows */
 	rs->keyvec = palloc0(Max(g->spec->nkeys, 1) * sizeof(SiftVec *));
 	/* check-memory: allow the vectors of the statement's aggregates, not its rows */
@@ -210,7 +234,41 @@ put_slot(StringInfo b, const SiftVec *v, uint16 r)
 static inline uint32
 part_of(uint64 hash, uint32 level)
 {
-	return (uint32) (hash >> (64 - PART_BITS * ((level % PART_LEVELS) + 1))) & (ROW_PARTS - 1);
+	return (uint32) (sift_fmix64(hash + level * SIFT_FIB64) >> 32) & (ROW_PARTS - 1);
+}
+
+static void
+stage_flush(AggRows *rs, uint32 part)
+{
+	if (rs->used[part] == 0)
+		return;
+	BufFileWrite(rs->out[part].file, rs->stage[part], rs->used[part]);
+	rs->used[part] = 0;
+}
+
+static void
+row_write(AggRows *rs, uint32 part, const char *rec, uint32 len)
+{
+	RowFile    *out = &rs->out[part];
+
+	if (out->file == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(rs->cx);
+
+		out->file = BufFileCreateTemp(false);
+		rs->stage[part] = palloc(ROW_STAGE);
+		MemoryContextSwitchTo(old);
+	}
+	if (rs->used[part] + len > ROW_STAGE)
+		stage_flush(rs, part);
+	if (len > ROW_STAGE)
+		BufFileWrite(out->file, rec, len);
+	else
+	{
+		memcpy(rs->stage[part] + rs->used[part], rec, len);
+		rs->used[part] += len;
+	}
+	out->rows++;
 }
 
 static void
@@ -223,6 +281,7 @@ put_row(SiftAggGroup *g, AggRows *rs, AggSet *set, SiftVec *const *keyvec, SiftV
 	resetStringInfo(&rs->rec);
 	put_u32(&rs->rec, 0);
 	put_bytes(&rs->rec, &s, 1);
+	put_bytes(&rs->rec, &hash, sizeof(hash));
 	for (int i = 0; i < rs->nslots; i++)
 	{
 		const SiftVec *v = i < g->spec->nkeys ? keyvec[i] : argvec[i - g->spec->nkeys];
@@ -234,14 +293,7 @@ put_row(SiftAggGroup *g, AggRows *rs, AggSet *set, SiftVec *const *keyvec, SiftV
 	}
 	len = (uint32) rs->rec.len;
 	memcpy(rs->rec.data, &len, sizeof(len));
-	if (rs->out[part] == NULL)
-	{
-		MemoryContext old = MemoryContextSwitchTo(rs->cx);
-
-		rs->out[part] = BufFileCreateTemp(false);
-		MemoryContextSwitchTo(old);
-	}
-	BufFileWrite(rs->out[part], rs->rec.data, len);
+	row_write(rs, part, rs->rec.data, len);
 	rs->puts++;
 	rs->bytes += len;
 }
@@ -291,7 +343,7 @@ rows_only(const SiftAggSpec *spec)
 bool
 group_rows_cheaper(const SiftAggGroup *g)
 {
-	bool		slots = g->gen == NULL && g->ndist == 0 && !g->spilled && rows_only(g->spec);
+	bool		slots = g->gen == NULL && g->ndist == 0 && !g->spilled && g->fold < 0 && rows_only(g->spec);
 
 	for (int j = 0; slots && j < g->spec->naggs; j++)
 		slots = !group_is_text_mm(&g->spec->agg[j]);
@@ -366,43 +418,29 @@ head_read(const uint8 *p, RowHead *h)
 }
 
 static const uint8 *
-payload_skip(const RowHead *h, const uint8 *p)
+row_input(const uint8 *p, RowInput *in)
 {
-	uint32		len;
+	const RowHead *h = &in->head;
 
-	if (!(h->flags & ROW_VALID))
-		return p;
-	if (h->tag - 1 == SVEC_STRVIEW || h->tag - 1 == SVEC_DATUM)
+	p = head_read(p, &in->head);
+	in->len = 0;
+	if (h->flags & ROW_VALID)
 	{
-		memcpy(&len, p, sizeof(len));
-		return p + sizeof(len) + len;
+		const SiftVecType type = (SiftVecType) (h->tag - 1);
+
+		if (type == SVEC_STRVIEW || type == SVEC_DATUM)
+			p = get_bytes(p, &in->len, sizeof(in->len));
+		else
+			in->len = type_width(type);
 	}
-	return p + type_width((SiftVecType) (h->tag - 1));
+	in->payload = p;
+	return p + in->len;
 }
 
 static bool
 slot_is(const RowSlot *sl, const RowHead *h)
 {
 	return h->tag == sl->tag && (h->tag == 0 || (h->scale == sl->vec.scale && h->typid == sl->typid && h->typlen == sl->typlen && h->typbyval == sl->typbyval));
-}
-
-/* the first row of a batch names the types of its vectors: does the row at p have the same ones, and the same set */
-static bool
-row_same(const AggRows *rs, const uint8 *p)
-{
-	if (p[4] != rs->set)
-		return false;
-	p += ROW_FIXED;
-	for (int i = 0; i < rs->nslots; i++)
-	{
-		RowHead		h;
-
-		p = head_read(p, &h);
-		if (!slot_is(&rs->slot[i], &h))
-			return false;
-		p = payload_skip(&h, p);
-	}
-	return true;
 }
 
 static void
@@ -420,11 +458,12 @@ slot_begin(RowSlot *sl, const RowHead *h)
 	sl->any_nan = false;
 }
 
-/* the row r of a vector: its payload at *pp */
 static void
-slot_add(RowSlot *sl, uint16 r, uint8 flags, const uint8 **pp)
+slot_add(RowSlot *sl, uint16 r, const RowInput *in)
 {
-	const uint8 *p = *pp;
+	const uint8 flags = in->head.flags;
+	const uint8 *p = in->payload;
+	const uint32 len = in->len;
 	const SiftVecType t = (SiftVecType) (sl->tag - 1);
 	const Size	width = t == SVEC_STRVIEW ? sizeof(SiftStrView) : t == SVEC_DATUM ? sizeof(Datum) : (Size) type_width(t);
 
@@ -434,9 +473,6 @@ slot_add(RowSlot *sl, uint16 r, uint8 flags, const uint8 **pp)
 		if (t == SVEC_STRVIEW)
 		{
 			SiftStrView *s = &((SiftStrView *) sl->data)[r];
-			uint32		len;
-
-			p = get_bytes(p, &len, sizeof(len));
 			memset(s, 0, sizeof(*s));
 			s->len = len;
 			if (len <= 12)
@@ -447,13 +483,9 @@ slot_add(RowSlot *sl, uint16 r, uint8 flags, const uint8 **pp)
 				s->u.offset = (uint64) sl->bytes.len;
 				put_bytes(&sl->bytes, p, len);
 			}
-			p += len;
 		}
 		else if (t == SVEC_DATUM)
 		{
-			uint32		len;
-
-			p = get_bytes(p, &len, sizeof(len));
 			if (sl->typbyval)
 				memcpy(&((Datum *) sl->data)[r], p, sizeof(Datum));
 			else
@@ -461,10 +493,9 @@ slot_add(RowSlot *sl, uint16 r, uint8 flags, const uint8 **pp)
 				((Datum *) sl->data)[r] = (Datum) sl->bytes.len;
 				put_bytes(&sl->bytes, p, len);
 			}
-			p += len;
 		}
 		else
-			p = get_bytes(p, sl->data + (Size) r * width, (uint32) width);
+			memcpy(sl->data + (Size) r * width, p, width);
 	}
 	else
 	{
@@ -476,7 +507,6 @@ slot_add(RowSlot *sl, uint16 r, uint8 flags, const uint8 **pp)
 		sl->nan[r >> 6] |= UINT64CONST(1) << (r & 63);
 		sl->any_nan = true;
 	}
-	*pp = p;
 }
 
 /* the pointers of the strings and of the by-reference datums of a batch, now that its bytes stay where they are */
@@ -529,74 +559,152 @@ batch_run(SiftAggGroup *g, AggRows *rs)
 }
 
 static void
-batch_start(AggRows *rs, const uint8 *p)
+batch_start(AggRows *rs, uint8 set)
 {
-	rs->set = p[4];
-	p += ROW_FIXED;
+	rs->set = set;
 	for (int i = 0; i < rs->nslots; i++)
-	{
-		RowHead		h;
-
-		p = head_read(p, &h);
-		if (h.tag == 0)
-			rs->slot[i].tag = 0;
-		else
-			slot_begin(&rs->slot[i], &h);
-		p = payload_skip(&h, p);
-	}
+		slot_begin(&rs->slot[i], &rs->input[i].head);
 }
 
 static void
-batch_add(AggRows *rs, const uint8 *p)
+batch_add(SiftAggGroup *g, AggRows *rs, const uint8 *row, uint32 len)
 {
-	const uint16 r = rs->n++;
+	const uint8 *p = row + ROW_FIXED;
+	bool		same = row[4] == rs->set;
 
-	p += ROW_FIXED;
 	for (int i = 0; i < rs->nslots; i++)
 	{
-		RowHead		h;
+		RowInput   *in = &rs->input[i];
 
-		p = head_read(p, &h);
-		if (h.tag != 0)
-			slot_add(&rs->slot[i], r, h.flags, &p);
+		p = row_input(p, in);
+		same &= slot_is(&rs->slot[i], &in->head);
 	}
+	if (rs->n > 0 && (rs->n == SIFT_VEC_LEN || rs->batch_bytes + len > 256 * 1024 || !same))
+	{
+		batch_run(g, rs);
+		rs->batch_bytes = 0;
+	}
+	if (rs->n == 0)
+		batch_start(rs, row[4]);
+	for (int i = 0; i < rs->nslots; i++)
+	{
+		RowInput   *in = &rs->input[i];
+
+		if (in->head.tag != 0)
+			slot_add(&rs->slot[i], rs->n, in);
+	}
+	rs->n++;
+	rs->batch_bytes += len;
+}
+
+static bool
+row_read(AggRows *rs, BufFile *f, uint32 *len)
+{
+	if (BufFileReadMaybeEOF(f, len, sizeof(*len), true) == 0)
+		return false;
+	enlargeStringInfo(&rs->in, (int) *len);
+	memcpy(rs->in.data, len, sizeof(*len));
+	BufFileReadExact(f, rs->in.data + sizeof(*len), *len - sizeof(*len));
+	return true;
+}
+
+static void
+file_rewind(BufFile *f)
+{
+	if (BufFileSeek(f, 0, 0, SEEK_SET) != 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind a spill file of the rows of the groups"),
+						errhint("Check the free space of the temporary tablespace.")));
 }
 
 static void
 file_replay(SiftAggGroup *g, AggRows *rs, BufFile *f)
 {
 	uint32		len;
-	uint64		n = 0,
-				batch_bytes = 0;
 
-	if (BufFileSeek(f, 0, 0, SEEK_SET) != 0)
-		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind a spill file of the rows of the groups"),
-						errhint("Check the free space of the temporary tablespace.")));
-	while (BufFileReadMaybeEOF(f, &len, sizeof(len), true) != 0)
+	file_rewind(f);
+	while (row_read(rs, f, &len))
 	{
-		const uint8 *row;
-
-		enlargeStringInfo(&rs->in, (int) len);
-		row = (const uint8 *) rs->in.data;
-		memcpy(rs->in.data, &len, sizeof(len));
-		BufFileReadExact(f, rs->in.data + sizeof(len), len - sizeof(len));
-		if (rs->n > 0 && (rs->n == SIFT_VEC_LEN || batch_bytes + len > 256 * 1024 || !row_same(rs, row)))
-		{
-			batch_run(g, rs);
-			batch_bytes = 0;
-		}
-		if (rs->n == 0)
-			batch_start(rs, row);
-		batch_add(rs, row);
-		batch_bytes += len;
-		if (++n % 1024 == 0)
-			CHECK_FOR_INTERRUPTS();
+		batch_add(g, rs, (const uint8 *) rs->in.data, len);
+		CHECK_FOR_INTERRUPTS();
 	}
 	batch_run(g, rs);
+	rs->batch_bytes = 0;
+}
+
+#define SORT_HEAD	(2 * sizeof(uint64))
+
+static void
+row_sort_begin(SiftAggGroup *g, AggRows *rs, BufFile *f)
+{
+	uint32		len;
+	uint64		ord = 0;
+	MemoryContext old = MemoryContextSwitchTo(rs->cx);
+
+	rs->sort = tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, (int) Max(g->budget / 1024, 64), NULL, TUPLESORT_NONE);
+	file_rewind(f);
+	while (row_read(rs, f, &len))
+	{
+		uint64		hash;
+		uint64		header[2];
+
+		memcpy(&hash, rs->in.data + ROW_HASH, sizeof(hash));
+		header[0] = pg_hton64(hash);
+		header[1] = pg_hton64(ord++);
+		resetStringInfo(&rs->rec);
+		put_u32(&rs->rec, 0);
+		put_bytes(&rs->rec, header, sizeof(header));
+		put_bytes(&rs->rec, rs->in.data, len);
+		SET_VARSIZE(rs->rec.data, rs->rec.len);
+		tuplesort_putdatum(rs->sort, PointerGetDatum(rs->rec.data), false);
+		CHECK_FOR_INTERRUPTS();
+	}
+	tuplesort_performsort(rs->sort);
+	MemoryContextSwitchTo(old);
+}
+
+static const uint8 *
+row_sort_read(Tuplesortstate *sort)
+{
+	Datum		d;
+	bool		isnull;
+
+	if (!tuplesort_getdatum(sort, true, false, &d, &isnull, NULL))
+		return NULL;
+	return (const uint8 *) VARDATA_ANY(DatumGetByteaPP(d));
+}
+
+static bool
+row_sort_replay(SiftAggGroup *g, AggRows *rs)
+{
+	const uint8 *row = rs->next_sorted != NULL ? rs->next_sorted : row_sort_read(rs->sort);
+	uint64		hash;
+
+	if (row == NULL)
+		return false;
+	memcpy(&hash, row, sizeof(hash));
+	do
+	{
+		uint32		len;
+
+		memcpy(&len, row + SORT_HEAD, sizeof(len));
+		batch_add(g, rs, row + SORT_HEAD, len);
+		CHECK_FOR_INTERRUPTS();
+		row = row_sort_read(rs->sort);
+	} while (row != NULL && memcmp(&hash, row, sizeof(hash)) == 0);
+	rs->next_sorted = row;
+	batch_run(g, rs);
+	rs->batch_bytes = 0;
+	return true;
+}
+
+bool
+group_rows_sorting(const SiftAggGroup *g)
+{
+	return g->rows != NULL && g->rows->sort != NULL;
 }
 
 static void
-pending_push(AggRows *rs, BufFile *f, uint32 level)
+pending_push(AggRows *rs, RowFile file)
 {
 	if (rs->npending == rs->cap)
 	{
@@ -606,18 +714,29 @@ pending_push(AggRows *rs, BufFile *f, uint32 level)
 		rs->pending = rs->pending ? repalloc(rs->pending, rs->cap * sizeof(RowFile)) : palloc(rs->cap * sizeof(RowFile));
 		MemoryContextSwitchTo(old);
 	}
-	rs->pending[rs->npending++] = (RowFile) {f, level};
+	rs->pending[rs->npending++] = file;
 }
 
 /* the files the rows of the table went to are the tables to come: the rows of the next level of partitions */
 static void
 out_seal(AggRows *rs)
 {
+	uint64		input_rows = rs->input_rows;
+
+	if (input_rows == 0)
+		for (int p = 0; p < ROW_PARTS; p++)
+			input_rows += rs->out[p].rows;
 	for (int p = ROW_PARTS - 1; p >= 0; p--)
-		if (rs->out[p] != NULL)
+		if (rs->out[p].file != NULL)
 		{
-			pending_push(rs, rs->out[p], rs->level + 1);
-			rs->out[p] = NULL;
+			RowFile		file = rs->out[p];
+
+			stage_flush(rs, p);
+			pfree(rs->stage[p]);
+			file.level = rs->level + 1;
+			file.sort = file.level >= ROW_MAX_LEVEL || file.rows >= input_rows - input_rows / 4;
+			pending_push(rs, file);
+			rs->out[p] = (RowFile) {0};
 		}
 }
 
@@ -648,17 +767,31 @@ group_rows_replay(SiftAggGroup *g)
 	if (rs == NULL)
 		return false;
 	out_seal(rs);
-	if (rs->npending == 0)
+	if (rs->sort != NULL && rs->next_sorted == NULL)
+	{
+		tuplesort_end(rs->sort);
+		rs->sort = NULL;
+	}
+	if (rs->sort == NULL && rs->npending == 0)
 		return false;
-	next = rs->pending[--rs->npending];
 	old = MemoryContextSwitchTo(g->cx);
 	sift_agg_group_recycle(g);
 	if (g->gen != NULL)
 		agg_gen_restart(g->gen);
 	rows_unlock(g);
-	rs->level = next.level;
-	file_replay(g, rs, next.file);
-	BufFileClose(next.file);
+	if (rs->sort == NULL)
+	{
+		next = rs->pending[--rs->npending];
+		rs->level = next.level;
+		rs->input_rows = next.rows;
+		if (next.sort)
+			row_sort_begin(g, rs, next.file);
+		else
+			file_replay(g, rs, next.file);
+		BufFileClose(next.file);
+	}
+	if (rs->sort != NULL)
+		row_sort_replay(g, rs);
 	sift_agg_group_finish(g);
 	MemoryContextSwitchTo(old);
 	return true;
@@ -672,10 +805,12 @@ group_rows_free(SiftAggGroup *g)
 	if (rs == NULL)
 		return;
 	for (int p = 0; p < ROW_PARTS; p++)
-		if (rs->out[p] != NULL)
-			BufFileClose(rs->out[p]);
+		if (rs->out[p].file != NULL)
+			BufFileClose(rs->out[p].file);
 	for (int i = 0; i < rs->npending; i++)
 		BufFileClose(rs->pending[i].file);
+	if (rs->sort != NULL)
+		tuplesort_end(rs->sort);
 	MemoryContextDelete(rs->cx);
 	g->rows = NULL;
 }

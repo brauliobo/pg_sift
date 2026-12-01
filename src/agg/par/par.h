@@ -164,6 +164,12 @@ StaticAssertDecl(sizeof(SiftAggParWorkerStats) % PG_CACHE_LINE_SIZE == 0, "a par
 
 typedef struct SiftAggTopKRun SiftAggTopKRun;
 
+static inline uint32
+sift_agg_par_two_stage_cap(uint32 workers)
+{
+	return Min(SIFT_PAR_TWO_STAGE_MAX_GROUPS, 262144U / workers);
+}
+
 typedef struct SiftAggParEngine
 {
 	void	   *env;
@@ -183,12 +189,15 @@ typedef struct SiftAggParEngine
 	void		(*scan_unmatched) (void *local);
 	/* The bytes of the groups and distinct values it holds: the participant empties it into the partitions when this passes its export_cap */
 	uint64		(*local_load) (const void *local);
+	uint64		(*local_groups) (const void *local);
 	/* Every group as records (the state of each, and the pending distinct values); the state is empty afterwards. A set of no keys gives its record even when it holds no row */
 	void		(*local_export) (void *local, const SiftAggRecSink *sink);
 	void		(*local_merge) (void *local, const uint8 *rec);
 	/* The records of a block of a partition (whole records, one after the other), merged with one switch of memory context and one check of the memory for all of them */
 	void		(*local_merge_block) (void *local, const uint8 *block, uint32 len);
-	/* The state of a partition that is about to be merged room for n records (an upper bound of its groups) */
+	/* Restore the serial budget when the keeper starts merging the other participants. */
+	void		(*local_bound) (void *local);
+	/* Reserve room in a partition that is about to merge at most n groups. */
 	void		(*local_presize) (void *local, uint64 n);
 	/* The state is final: local_next gives the groups, once each */
 	void		(*local_finish) (void *local);

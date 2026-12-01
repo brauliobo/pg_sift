@@ -244,12 +244,26 @@ op_phase1(void *vp, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *don
 }
 
 static bool
+op_partial(const SiftAggParScan *p)
+{
+	return p->npending > 0 && (p->sh.kind->drains || p->sh.kind->partial != NULL);
+}
+
+static bool
+op_prepare(void *vp, int t, SiftErr *err)
+{
+	SiftAggParScan *p = vp;
+
+	return p->sh.kind->ops->prepare(p->op, t, err);
+}
+
+static bool
 op_seal(void *vp, uint32 *nparts, SiftErr *err)
 {
 	SiftAggParScan *p = vp;
 
 	*nparts = 0;
-	return p->sh.kind->ops->seal == NULL || p->sh.kind->ops->seal(p->op, nparts, err);
+	return op_partial(p) || p->sh.kind->ops->seal == NULL || p->sh.kind->ops->seal(p->op, nparts, err);
 }
 
 static bool
@@ -266,7 +280,21 @@ op_finish(void *vp)
 	SiftAggParScan *p = vp;
 
 	p->finishing = true;
-	if (p->sh.kind->ops->finish != NULL)
+
+	if (op_partial(p))
+	{
+		if (p->sh.kind->partial != NULL)
+			p->sh.kind->partial(p);
+		else
+			p->sh.kind->ops->overflow_drain(p->op, NULL, 0);
+		return;
+	}
+	if (p->sh.kind == &par_kind_group && p->sh.gs.topk == 0 && sift_agg_group_bulk_begin(p->g, sift_par_group_records(p->op)))
+	{
+		p->sh.kind->ops->finish(p->op);
+		sift_agg_group_bulk_end(p->g);
+	}
+	else if (p->sh.kind->ops->finish != NULL)
 		p->sh.kind->ops->finish(p->op);
 }
 
@@ -279,7 +307,7 @@ op_overflow(void *vp, const SiftParRange *left, uint32 nleft)
 		p->sh.kind->ops->overflow_drain(p->op, left, nleft);
 }
 
-static const SiftParOps run_ops = {.feed_slot = op_feed,.release_slot = op_release,.fallback_item = op_fallback,.phase1 = op_phase1,.seal = op_seal,.phase2 = op_phase2,.finish = op_finish,
+static const SiftParOps run_ops = {.feed_slot = op_feed,.release_slot = op_release,.fallback_item = op_fallback,.phase1 = op_phase1,.prepare = op_prepare,.seal = op_seal,.phase2 = op_phase2,.finish = op_finish,
 	.overflow_drain = op_overflow};
 
 SiftAggParScan *
@@ -336,7 +364,10 @@ run_threads(SiftAggParScan *p, int nthreads, const ParSizes *sz, size_t state)
 	const ParKind *kind = p->sh.kind;
 	SiftParArenas *ar = sift_par_arenas_create(cx, nthreads, sz->scratch, state, sz->work);
 	SiftErr		err = {0};
+	SiftParOps ops = run_ops;
 	bool		done;
+	bool		folded;
+	uint32		replayed;
 	p->pending = palloc(sizeof(uint32) * items);
 	p->job_of = palloc(sizeof(uint32) * items);
 	p->op = kind->create(p, ar, sift_pin_win_rows(p->win), &err);
@@ -348,20 +379,29 @@ run_threads(SiftAggParScan *p, int nthreads, const ParSizes *sz, size_t state)
 		return;
 	}
 	p->next_job = 0;
-	done = sift_par_run(&(SiftParCfg) {.mode = SIFT_PAR_RING,.nthreads = nthreads,.ring_slots = 2 * nthreads}, &run_ops, p, ar, p->index);
+	ops.prepare = kind->ops->prepare != NULL ? op_prepare : NULL;
+	done = sift_par_run(&(SiftParCfg) {.mode = SIFT_PAR_RING,.nthreads = nthreads,.ring_slots = 2 * nthreads}, &ops, p, ar, p->index);
 	MemoryContextSwitchTo(old);
-	if (!done && kind->drains)
+	folded = done ? p->npending == 0 || op_partial(p) : kind->drains;
+	if (!folded)
+		replay_from(p, 0);
+	else if (!done || p->npending > 0)
 	{
 		replay_jobs(p, p->pending, p->npending);
 		replay_from(p, p->next_job);
 	}
-	else if (!done || p->npending > 0)
-		replay_from(p, 0);
 	else if (kind->done != NULL)
 		kind->done(p);
 	for (int t = 0; t < nthreads; t++)
-		p->stats->rows += p->w[t].rows * (done && p->npending == 0);
-	elog(DEBUG1, "sift agg: %u granules on %d threads, %s", items, nthreads, done && p->npending == 0 ? "folded by the threads" : "replayed by the scan");
+		p->stats->rows += p->w[t].rows * (folded && done);
+	replayed = folded ? p->npending + items - p->next_job : items;
+	if (folded)
+		p->stats->grans_threaded += items - replayed;
+	p->stats->grans_replayed += replayed;
+	if (done && replayed == 0)
+		elog(DEBUG1, "sift agg: %u granules on %d threads, folded by the threads", items, nthreads);
+	else
+		elog(DEBUG1, "sift agg: %u granules on %d threads, %u replayed by the scan", items, nthreads, replayed);
 	MemoryContextDelete(cx);
 }
 

@@ -7,11 +7,12 @@
  */
 #include "postgres.h"
 
+#include "agg/group/int.h"
 #include "agg/par/keytab.h"
 #include "agg/par/run_int.h"
 
 #define AGGS_MAX		16
-#define STATE_MIN		(8u << 20)
+#define STATE_MIN		(1u << 20)
 #define DIRECT_MAX		(1u << 16)
 
 static bool
@@ -108,12 +109,12 @@ distinct_sizes(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads,
 	const uint64 keys = grouped ? Min(per, groups_est > 0 ? groups_est : per / 8) : 0;
 	const uint64 texts = sh->ds.vstr ? per / 8 : 0;
 	const bool	direct = sh->ds.kw == 1 && !sh->ds.kstr;
-	const uint64 direct_bytes = direct ? (uint64) DIRECT_MAX * (2 + sh->ds.nsum + 3 * sh->ds.nmm) * sizeof(uint64) : 0;
+	const uint64 each = (uint64) work_mem * 1024 / nthreads;
 
-	sz->scratch = 8u << 20;
-	sz->work = (8u << 20) + rows / 16;
-	sz->state_min = STATE_MIN + direct_bytes;
-	sz->state_want = sz->state_min + 3 * (grouped ? sizeof(uint64) * 2 : sizeof(uint64)) * per + 256 * (keys + texts);
+	sz->scratch = Min(8u << 20, each / 4);
+	sz->work = Min((8u << 20) + rows / 16, each / 4);
+	sz->state_min = STATE_MIN;
+	sz->state_want = sz->state_min + (direct ? Min((uint64) DIRECT_MAX * (2 + sh->ds.nsum + 3 * sh->ds.nmm) * sizeof(uint64), each / 8) : 0) + 3 * (grouped ? sizeof(uint64) * 2 : sizeof(uint64)) * per + 256 * (keys + texts);
 }
 
 static void *
@@ -262,7 +263,8 @@ distinct_create(SiftAggParScan *p, SiftParArenas *ar, uint64 rows, SiftErr *err)
 	int64		lo,
 				hi;
 
-	if (ds->kw == 1 && !ds->kstr && p->sh.key_src[0].d == NULL && sift_pin_win_zone_range(p->win, &lo, &hi) && (uint64) hi - (uint64) lo < DIRECT_MAX)
+	if (ds->kw == 1 && !ds->kstr && p->sh.key_src[0].d == NULL && sift_pin_win_zone_range(p->win, &lo, &hi) &&
+		(uint64) hi - (uint64) lo < Min(DIRECT_MAX, ar->w[0].state.cap / 4 / ((SIFT_KEY_HEAD + 3 + ds->nsum + 3 * ds->nmm) * sizeof(uint64))))
 	{
 		ds->direct_lo = lo;
 		ds->direct_n = (uint32) ((uint64) hi - (uint64) lo + 1);
@@ -319,4 +321,33 @@ distinct_done(SiftAggParScan *p)
 	sift_par_distinct_each(p->op, distinct_emit, p);
 }
 
-const ParKind par_kind_distinct = {.shape = distinct_shape,.sizes = distinct_sizes,.create = distinct_create,.ops = &sift_par_distinct_ops,.setup = distinct_setup,.done = distinct_done};
+static void
+distinct_value(void *arg, const uint64 *keys, SiftStrRef key_str, uint64 value, SiftStrRef value_str)
+{
+	SiftAggParScan *p = arg;
+	int64		words[SIFT_AGG_MAX_KEYS] = {0};
+	SiftAggStrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
+	int			word = 0;
+	uint32		slot = 0;
+
+	for (int i = 0; i < p->sh.nk; i++)
+		if (p->sh.ktext[i])
+			str[i] = (SiftAggStrIn) {(const char *) key_str.p, key_str.len};
+		else
+			words[i] = (int64) keys[word++];
+	for (int j = 0; j < p->spec->naggs; j++)
+		if (p->spec->agg[j].kind == SAGG_COUNT_DISTINCT)
+		{
+			slot = (uint32) p->g->dslot[j];
+			break;
+		}
+	group_dist_fold_value(p->g, slot, words, str, value, value_str.p, value_str.len, p->sh.ds.vstr);
+}
+
+static void
+distinct_partial(SiftAggParScan *p)
+{
+	sift_par_distinct_each_input(p->op, distinct_emit, distinct_value, p);
+}
+
+const ParKind par_kind_distinct = {.shape = distinct_shape,.sizes = distinct_sizes,.create = distinct_create,.ops = &sift_par_distinct_ops,.setup = distinct_setup,.done = distinct_done,.partial = distinct_partial};

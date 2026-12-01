@@ -7,6 +7,8 @@
  */
 #include "postgres.h"
 
+#include "miscadmin.h"
+
 #include "agg/gpu/scan.h"
 #include "agg/group/int.h"
 
@@ -76,9 +78,19 @@ parent_of(const SiftAggGroup *g, int t, const bool *done)
 }
 
 static void
-fold_into(SiftAggGroup *g, const AggSet *from, AggSet *to)
+fold_spill(SiftAggGroup *g, AggSet *set)
 {
-	const SiftSaltedHT *ht = &from->ht;
+	if (set->nk == 0)
+		return;
+	group_spill_set(g, set);
+	if (set->spill != NULL)
+		sift_gspill_flush(set->spill);
+}
+
+static void
+fold_into(SiftAggGroup *g, const AggSet *from, const SiftSaltedHT *ht, AggSet *to, uint64 limit)
+{
+	const uint64 arena_mark = g->tx.cap;
 	int			pos[SIFT_AGG_MAX_KEYS];
 
 	if (from->nk == 0)
@@ -91,7 +103,9 @@ fold_into(SiftAggGroup *g, const AggSet *from, AggSet *to)
 		for (int p = 0; p < from->nk; p++)
 			if (from->kidx[p] == to->kidx[i])
 				pos[i] = p;
-	for (uint32 i = 0; i < ht->capacity; i++)
+	uint32		n = 0;
+
+	for (uint32 i = sift_ht_next_occupied(ht, 0); i < ht->capacity; i = sift_ht_next_occupied(ht, i + 1))
 	{
 		int64		key[SIFT_AGG_MAX_KEYS];
 		SiftAggStrIn str[SIFT_AGG_MAX_KEYS];
@@ -100,8 +114,6 @@ fold_into(SiftAggGroup *g, const AggSet *from, AggSet *to)
 		const AggAcc *src;
 		AggAcc	   *dst;
 
-		if (!(ht->ctrl[i] & 0x80))
-			continue;
 		group_slot_keys(g, from, ht, &ht->slots[i], key, str, &nulls);
 		for (int k = 0; k < to->nk; k++)
 			to_nulls |= ((nulls >> pos[k]) & 1) << k;
@@ -109,7 +121,35 @@ fold_into(SiftAggGroup *g, const AggSet *from, AggSet *to)
 		dst = to->nk == 0 ? to->plain : (AggAcc *) sift_ht_ext(&to->ht, group_slot_of(g, to, &to->ht, key, str, to_nulls));
 		for (int j = 0; j < g->spec->naggs; j++)
 			group_merge_acc(g, &g->spec->agg[j], &dst[j], &src[j]);
+		if ((++n & 31) == 0)
+		{
+			CHECK_FOR_INTERRUPTS();
+			if (to->nk > 0 && sift_ht_bytes(&to->ht) + (g->tx.cap - Min(g->tx.cap, arena_mark)) > limit)
+				fold_spill(g, to);
+		}
 	}
+}
+
+static void
+fold_partitions(SiftAggGroup *g, AggSet *fine)
+{
+	SiftGroupSpillIter *it;
+	const SiftSaltedHT *ht;
+	const uint64 min_table = 2 * SIFT_HT_MIN_SLOTS * (sizeof(SiftAggSlot64) + 1 + g->stride);
+	const uint64 limit = Max(min_table, g->budget / 4 / (g->own_recs ? 1 : g->nsets - 1));
+
+	group_spill_set(g, fine);
+	it = sift_gspill_iter_begin(fine->spill, (g->budget - g->dist_budget) / 4 * 3, false);
+	while ((ht = sift_gspill_iter_next(it)) != NULL)
+		for (int t = 0; t < g->nsets; t++)
+			if (&g->set[t] != fine)
+			{
+				CHECK_FOR_INTERRUPTS();
+				fold_into(g, fine, ht, &g->set[t], limit);
+				if (g->own_recs)
+					fold_spill(g, &g->set[t]);
+			}
+	sift_gspill_iter_end(it);
 }
 
 void
@@ -117,18 +157,28 @@ group_sets_settle(SiftAggGroup *g)
 {
 	MemoryContext old;
 	bool	   *done;
+	AggSet	   *fine;
 
 	if (!g->fold_owed)
 		return;
 	g->fold_owed = false;
 	old = MemoryContextSwitchTo(g->cx);
+	fine = &g->set[g->fold];
+	if (fine->spill != NULL || (!g->fold_off && fine->nk > 0 && fine->ht.count > 0 && group_group_bytes(g) > g->budget / g->nsets))
+	{
+		fold_partitions(g, fine);
+		MemoryContextSwitchTo(old);
+		return;
+	}
 	done = palloc0(g->nsets * sizeof(bool));
 	done[g->fold] = true;
 	for (int nk = g->set[g->fold].nk; nk >= 0; nk--)
 		for (int t = 0; t < g->nsets; t++)
 			if (!done[t] && g->set[t].nk == nk)
 			{
-				fold_into(g, &g->set[parent_of(g, t, done)], &g->set[t]);
+				AggSet	   *from = &g->set[parent_of(g, t, done)];
+
+				fold_into(g, from, &from->ht, &g->set[t], UINT64_MAX);
 				done[t] = true;
 			}
 	pfree(done);

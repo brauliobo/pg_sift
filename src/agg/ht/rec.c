@@ -179,6 +179,63 @@ aligned_ext(SiftRecMerge *m, const uint8 *ext)
 	return memcpy(m->ext_copy, ext, m->ht->ext_stride);
 }
 
+SiftRecOrderKey
+sift_rec_order_key(const SiftRadixShape *sh, const uint8 *rec)
+{
+	RecHdr		h;
+	const uint8 *key_at = rec + sizeof(h) + sizeof(uint64);
+	SiftInlineKey16 key;
+	SiftRecOrderKey out;
+
+	memcpy(&h, rec, sizeof(h));
+	memcpy(&key, key_at, sizeof(key));
+	out = (SiftRecOrderKey) {.kind = h.kind,.key = key_at,.klen = sizeof(key)};
+	if (sh->wide_key)
+	{
+		out.nulls = key.wide.key_nulls;
+		out.klen = key.wide.len;
+		out.key = h.kind == REC_STATE ? rec + REC_STATE_FIXED + sh->ext_stride : rec + REC_DIST_FIXED;
+	}
+	if (h.kind == REC_DISTINCT)
+	{
+		out.value = key_at + sizeof(key);
+		out.vlen = sizeof(uint64);
+	}
+	else if (h.kind == REC_DISTINCT_BYTES)
+	{
+		uint64		len;
+
+		memcpy(&len, key_at + sizeof(key), sizeof(len));
+		out.value = rec + REC_DIST_FIXED + (sh->wide_key ? out.klen : 0);
+		out.vlen = (uint32) len;
+	}
+	return out;
+}
+
+SiftAggSlot64 *
+sift_rec_merge_state(SiftRecMerge *m, const uint8 *rec)
+{
+	const SiftRadixShape *sh = m->shape;
+	SiftAggSlot64 src;
+	const uint8 *ext = rec + REC_STATE_FIXED;
+	SiftAggSlot64 *d;
+
+	memcpy(&src, rec + sizeof(RecHdr), sizeof(src));
+	d = merge_group(m, src.hash64, &src.key, ext + m->ht->ext_stride, sh->wide_key ? src.key.wide.len : 0);
+	if (sh->merge != NULL)
+		sh->merge(sh, d, m->ht->ext_stride ? sift_ht_ext(m->ht, d) : NULL, &src, aligned_ext(m, ext));
+	return d;
+}
+
+void
+sift_rec_distinct_count(SiftRecMerge *m, SiftAggSlot64 *slot, uint64 count)
+{
+	SiftDistSet **set = (SiftDistSet **) (sift_ht_ext(m->ht, slot) + m->shape->ext_dist_off);
+
+	*set = MemoryContextAllocZero(m->ht->cxt, sizeof(SiftDistSet));
+	(*set)->final_count = count;
+}
+
 void
 sift_rec_merge(SiftRecMerge *m, const uint8 *rec)
 {
@@ -189,16 +246,7 @@ sift_rec_merge(SiftRecMerge *m, const uint8 *rec)
 	if (h.kind >= SIFT_REC_OWN)
 		sh->merge_rec(sh, m, rec);
 	else if (h.kind == REC_STATE)
-	{
-		SiftAggSlot64 src;
-		const uint8 *ext = rec + REC_STATE_FIXED;
-		SiftAggSlot64 *d;
-
-		memcpy(&src, rec + sizeof(h), sizeof(src));
-		d = merge_group(m, src.hash64, &src.key, ext + m->ht->ext_stride, sh->wide_key ? src.key.wide.len : 0);
-		if (sh->merge)
-			sh->merge(sh, d, m->ht->ext_stride ? sift_ht_ext(m->ht, d) : NULL, &src, aligned_ext(m, ext));
-	}
+		sift_rec_merge_state(m, rec);
 	else
 	{
 		SiftInlineKey16 key;

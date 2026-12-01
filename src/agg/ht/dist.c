@@ -39,7 +39,8 @@ sift_dist_free(SiftDistSet *s)
 		pfree(s->chunk[i]);
 	if (s->chunk)
 		pfree(s->chunk);
-	pfree(s->cells);
+	if (s->cells != NULL)
+		pfree(s->cells);
 	pfree(s);
 }
 
@@ -106,7 +107,7 @@ sift_dist_add(SiftDistSet *s, uint64 v)
 	uint32		mask,
 				i;
 
-	Assert(!s->wide);
+	Assert(!s->wide && s->final_count == 0);
 	if (v == 0)
 	{
 		const bool	fresh = !s->has_zero;
@@ -205,13 +206,13 @@ sift_dist_add_bytes(SiftDistSet *s, const void *bytes, uint32 len)
 uint64
 sift_dist_count(const SiftDistSet *s)
 {
-	return (uint64) s->used + s->has_zero;
+	return s->final_count + s->used + s->has_zero;
 }
 
 bool
 sift_dist_next(const SiftDistSet *s, uint32 *pos, uint64 *v)
 {
-	Assert(!s->wide);
+	Assert(!s->wide && s->final_count == 0);
 	for (; *pos < s->cap; (*pos)++)
 		if (s->cells[*pos] != 0)
 		{
@@ -233,7 +234,7 @@ sift_dist_next(const SiftDistSet *s, uint32 *pos, uint64 *v)
 static const DistEntry *
 entry_next(const SiftDistSet *s, uint32 *pos)
 {
-	Assert(s->wide);
+	Assert(s->wide && s->final_count == 0);
 	for (; *pos < s->cap; (*pos)++)
 		if (s->cells[*pos] != 0)
 			return entry_at(s, s->cells[(*pos)++]);

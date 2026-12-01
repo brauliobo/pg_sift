@@ -15,6 +15,7 @@ src/col/f1/keycols/	src/col/keycols_stats.c
 src/col/f1/wbuf/	src/col/wbuf.c	wbuf_
 src/col/am/	src/col/am.c	am_
 src/agg/group/	src/agg/group.c	
+src/agg/distinct/key.c	src/agg/distinct/distinct.c	
 src/col/f1/build/	src/col/build.c	colb_
 src/col/f1/preagg_read/	src/col/preagg_read.c	cpread_
 src/col/codec/	src/col/codec.c	cc_

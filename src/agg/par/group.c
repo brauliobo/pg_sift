@@ -366,6 +366,17 @@ tab_open(SiftParGroup *g, SiftCompact *tab, SiftArena *work, uint64 groups)
 }
 
 static bool
+group_prepare(void *vg, int t, SiftErr *err)
+{
+	SiftParGroup *g = vg;
+
+	const bool ok = !atomic_load_explicit(&g->radix, memory_order_relaxed) || g->w[t].radix || spill_local(g, t, err);
+
+	sift_radix_publish();
+	return ok;
+}
+
+static bool
 group_seal(void *vg, uint32 *nparts, SiftErr *err)
 {
 	SiftParGroup *g = vg;
@@ -379,9 +390,6 @@ group_seal(void *vg, uint32 *nparts, SiftErr *err)
 	*nparts = 0;
 	if (atomic_load_explicit(&g->radix, memory_order_relaxed))
 	{
-		for (int t = 0; t < g->nw; t++)
-			if (!g->w[t].radix && !spill_local(g, t, err))
-				return false;
 		*nparts = SIFT_RADIX_PARTS;
 		sift_radix_publish();
 		return true;
@@ -576,6 +584,17 @@ group_finish(void *vg)
 		g->hooks.emit(g->hooks.arg, 0, &((const SiftTopEnt *) sorted[i])->row);
 }
 
+uint64
+sift_par_group_records(const SiftParGroup *g)
+{
+	uint64		n = 0;
+
+	for (int t = 0; t < g->nw; t++)
+		for (uint32 p = 0; p < SIFT_RADIX_PARTS; p++)
+			n += sift_radix_nrec(&g->w[t].fin, p);
+	return n;
+}
+
 static bool
 drain_row(const Walk *wk, const SiftParGroupRow *r)
 {
@@ -650,7 +669,7 @@ group_overflow(void *vg, const SiftParRange *left, uint32 nleft)
 		g->hooks.overflow(g->hooks.arg, left, nleft);
 }
 
-const SiftParOps sift_par_group_ops = {.phase1 = group_phase1,.seal = group_seal,.phase2 = group_phase2,.finish = group_finish,.overflow_drain = group_overflow};
+const SiftParOps sift_par_group_ops = {.phase1 = group_phase1,.prepare = group_prepare,.seal = group_seal,.phase2 = group_phase2,.finish = group_finish,.overflow_drain = group_overflow};
 
 static bool
 worker_open(SiftParGroup *g, int t, bool high_card, SiftErr *err)

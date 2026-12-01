@@ -76,6 +76,18 @@ sift_rec_len(const uint8 *rec)
 /* Every group of the table, as its state record and a value record for each value of its set, to put */
 extern void sift_rec_flush_ht(const SiftSaltedHT *ht, const SiftRadixShape *shape, SiftRecBuf *buf, SiftRecPut put, void *arg);
 
+typedef struct SiftRecOrderKey
+{
+	uint32		kind;
+	uint64		nulls;
+	const uint8 *key;
+	uint32		klen;
+	const uint8 *value;
+	uint32		vlen;
+} SiftRecOrderKey;
+
+extern SiftRecOrderKey sift_rec_order_key(const SiftRadixShape *sh, const uint8 *rec);
+
 /* The table the records are merged into and the bytes of the distinct sets it holds: init it with the shape, then merge every record */
 typedef struct SiftRecMerge
 {
@@ -86,5 +98,7 @@ typedef struct SiftRecMerge
 } SiftRecMerge;
 
 extern void sift_rec_merge(SiftRecMerge *m, const uint8 *rec);
+extern SiftAggSlot64 *sift_rec_merge_state(SiftRecMerge *m, const uint8 *rec);
+extern void sift_rec_distinct_count(SiftRecMerge *m, SiftAggSlot64 *slot, uint64 count);
 
 #endif							/* SIFT_AGG_GROUP_REC_H */

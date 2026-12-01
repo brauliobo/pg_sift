@@ -20,6 +20,7 @@ extern bool group_can_freeze(const SiftAggGroup *g);
 extern bool group_rows_cheaper(const SiftAggGroup *g);
 extern void group_freeze(SiftAggGroup *g);
 extern void group_rows_spill_if_grown(SiftAggGroup *g);
+extern bool group_rows_sorting(const SiftAggGroup *g);
 extern void group_rows_drain(SiftAggGroup *g);
 /* the rows sel[0 .. n-1] of the batch whose slot (g->slots) is NULL go to the partitions; the others, with their slots, to the front: their number */
 extern uint16 group_rows_split(SiftAggGroup *g, AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, const uint64 *hash, uint16 n);

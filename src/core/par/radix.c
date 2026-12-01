@@ -7,13 +7,12 @@
 #include <emmintrin.h>
 #endif
 
-#define BLOCK_FIRST		4096
-
 void
 sift_radix_init(SiftRadixOut *o, SiftArena *a)
 {
 	memset(o, 0, sizeof(*o));
 	o->arena = a;
+	o->block_max = (uint32) Min(SIFT_RADIX_BLOCK_MAX, Max(SIFT_RADIX_BLOCK_FIRST, a->cap / (SIFT_RADIX_PARTS * 8)));
 }
 
 /* len bytes at the end of the stream of p, in a block of the arena (a new one when the tail has no room) */
@@ -25,7 +24,7 @@ stream_reserve(SiftRadixOut *o, uint32 p, uint32 len)
 
 	if (b == NULL || b->cap - b->used < len)
 	{
-		const uint32 cap = Max(len, b == NULL ? BLOCK_FIRST : Min(SIFT_RADIX_BLOCK_MAX, b->cap * 2));
+		const uint32 cap = Max(len, b == NULL ? SIFT_RADIX_BLOCK_FIRST : Min(o->block_max, b->cap * 2));
 		SiftRadixBlock *nb = sift_arena_alloc(o->arena, sizeof(SiftRadixBlock) + cap, SIFT_ARENA_ALIGN);
 
 		if (nb == NULL)

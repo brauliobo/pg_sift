@@ -16,6 +16,9 @@ rec_bytes(const SiftParDistinct *d)
 static bool
 worker_init(SiftParDistinct *d, DistWorker *w, SiftArena *state)
 {
+	w->cache = sift_arena_alloc0(state, SIFT_DIST_CACHE_SLOTS * sizeof(SiftDistCache), SIFT_ARENA_ALIGN);
+	if (w->cache == NULL)
+		return false;
 	sift_radix_init(&w->raw, state);
 	sift_radix_init(&w->agg, state);
 	if (d->direct ? !sift_keytab_init_direct(&w->keys, state, d->ks, d->sp.direct_lo, d->sp.direct_n) : !sift_keytab_init(&w->keys, state, d->ks, false))
@@ -179,14 +182,25 @@ add_aggs(const SiftParDistinct *d, DistWorker *w, const SiftParDistinctBatch *b,
 }
 
 static bool
+put_value(DistWorker *w, uint64 route, uint64 hash, const void *rec, uint32 len)
+{
+	return sift_dist_cache_seen(w->cache, hash, 0, rec, len) ||
+		sift_radix_put(&w->raw, sift_radix_part(route), rec, len);
+}
+
+static bool
 put_set_words(DistWorker *w, const SiftParDistinctBatch *b)
 {
 	const uint64 *val = b->val;
 	const uint8 *vnull = b->vnull;
 
 	for (uint32 i = 0; i < b->n; i++)
-		if ((vnull == NULL || !vnull[i]) && !sift_radix_put(&w->raw, sift_radix_part(sift_du64_mix(val[i])), &val[i], sizeof(uint64)))
+	{
+		const uint64 hash = sift_du64_mix(val[i]);
+
+		if ((vnull == NULL || !vnull[i]) && !put_value(w, hash, hash, &val[i], sizeof(uint64)))
 			return false;
+	}
 	return true;
 }
 
@@ -206,7 +220,7 @@ put_pairs_direct(DistWorker *w, const SiftParDistinctBatch *b, const uint32 *kid
 			continue;
 		ph = sift_du64_pair_hash(val[i], kids[i]);
 		rec = (SiftDuPair) {.val = val[i],.gid1 = kids[i] + 1,.h32 = (uint32) ph};
-		if (!sift_radix_put(&w->raw, sift_radix_part(ph), &rec, sizeof(rec)))
+		if (!put_value(w, ph, ph, &rec, sizeof(rec)))
 			return false;
 	}
 	return true;
@@ -223,7 +237,7 @@ put_pairs_hashed(DistWorker *w, const SiftParDistinctBatch *b, const uint64 *hs,
 	{
 		const SiftDuPair rec = {.val = val[i],.gid1 = kids[i] + 1};
 
-		if ((vnull == NULL || !vnull[i]) && !sift_radix_put(&w->raw, sift_radix_part(hs[i]), &rec, sizeof(rec)))
+		if ((vnull == NULL || !vnull[i]) && !put_value(w, hs[i], sift_du64_pair_hash(rec.val, kids[i]), &rec, sizeof(rec)))
 			return false;
 	}
 	return true;
@@ -247,13 +261,13 @@ put_texts(const SiftParDistinct *d, DistWorker *w, const SiftParDistinctBatch *b
 			return false;
 		if (!d->grouped)
 		{
-			if (!sift_radix_put(&w->raw, sift_radix_part(k.h), &rec.val, sizeof(rec.val)))
+			if (!put_value(w, k.h, k.h, &rec.val, sizeof(rec.val)))
 				return false;
 			continue;
 		}
 		rec.gid1 = kids[i] + 1;
-		ph = d->direct ? sift_du64_pair_hash(k.h, kids[i]) : hs[i];
-		if (!sift_radix_put(&w->raw, sift_radix_part(ph), &rec, sizeof(rec)))
+		ph = sift_du64_pair_hash(k.h, kids[i]);
+		if (!put_value(w, d->direct ? ph : hs[i], ph, &rec, sizeof(rec)))
 			return false;
 	}
 	return true;
@@ -288,6 +302,7 @@ distinct_phase1(void *vd, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint3
 	SiftParDistinctBatch b = {0};
 	uint64	   *hs = NULL;
 	uint32	   *kids = NULL;
+	bool		ok;
 
 	*done = 0;
 	if (!d->hooks.fill(d->hooks.arg, t, lo, hi, scratch, &b, err))
@@ -300,7 +315,9 @@ distinct_phase1(void *vd, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint3
 		return dist_fail(err, "parallel distinct: the arena of a thread has no room for a batch");
 	if (hs != NULL)
 		hash_keys(d, &b, hs);
-	return rows_in(d, &d->w[t], &b, hs, kids) || dist_fail(err, "parallel distinct: the arena of a thread has no room for the keys");
+	ok = rows_in(d, &d->w[t], &b, hs, kids);
+	sift_radix_publish();
+	return ok || dist_fail(err, "parallel distinct: the arena of a thread has no room for the keys");
 }
 
 static bool
@@ -324,14 +341,20 @@ spill_keys(const SiftParDistinct *d, DistWorker *w)
 }
 
 static bool
-distinct_seal(void *vd, uint32 *nparts, SiftErr *err)
+distinct_prepare(void *vd, int t, SiftErr *err)
 {
 	SiftParDistinct *d = vd;
 
+	const bool ok = !d->grouped || d->direct || spill_keys(d, &d->w[t]);
+
+	sift_radix_publish();
+	return ok || dist_fail(err, "parallel distinct: the arena of a thread has no room for its keys");
+}
+
+static bool
+distinct_seal(void *vd, uint32 *nparts, SiftErr *err)
+{
 	*nparts = SIFT_RADIX_PARTS;
-	for (int t = 0; d->grouped && !d->direct && t < d->nw; t++)
-		if (!spill_keys(d, &d->w[t]))
-			return dist_fail(err, "parallel distinct: the arena of a thread has no room for its keys");
 	return true;
 }
 
@@ -350,7 +373,7 @@ distinct_overflow(void *vd, const SiftParRange *left, uint32 nleft)
 		d->hooks.overflow(d->hooks.arg, left, nleft);
 }
 
-const SiftParOps sift_par_distinct_ops = {.phase1 = distinct_phase1,.seal = distinct_seal,.phase2 = distinct_phase2,.overflow_drain = distinct_overflow};
+const SiftParOps sift_par_distinct_ops = {.phase1 = distinct_phase1,.prepare = distinct_prepare,.seal = distinct_seal,.phase2 = distinct_phase2,.overflow_drain = distinct_overflow};
 
 typedef void (*EachFn) (void *arg, const SiftParDistinctRow *row);
 
@@ -433,6 +456,78 @@ sift_par_distinct_each(const SiftParDistinct *d, EachFn fn, void *arg)
 		for (const DistOut *o = d->w[t].out; o != NULL; o = o->next)
 			for (uint32 i = 0; i < o->n; i++)
 				each_key(d, o->ent + (size_t) i * d->w[t].keys.ew, fn, arg);
+}
+
+static SiftTabKey
+input_key(const SiftParDistinct *d, const DistWorker *w, uint32 id, uint64 *direct)
+{
+	if (d->direct)
+	{
+		*direct = (uint64) d->sp.direct_lo + id;
+		return (SiftTabKey) {.w = direct};
+	}
+	return sift_keytab_key(sift_keytab_at(&w->keys, id));
+}
+
+typedef struct DistInput
+{
+	const SiftParDistinct *d;
+	const DistWorker *w;
+	SiftParDistinctValue fn;
+	void	   *arg;
+} DistInput;
+
+static bool
+input_values(void *arg, const uint8 *bytes, uint32 len)
+{
+	const DistInput *in = arg;
+	const SiftParDistinct *d = in->d;
+
+	for (uint32 at = 0; at < len; at += rec_bytes(d))
+	{
+		SiftDuPair	pair = {0};
+		uint64		direct;
+		SiftTabKey	key;
+		SiftStrRef	str = {0};
+
+		memcpy(&pair, bytes + at, rec_bytes(d));
+		key = input_key(d, in->w, d->grouped ? pair.gid1 - 1 : 0, &direct);
+		if (d->sp.vstr)
+		{
+			const SiftTabKey value = sift_keytab_key(sift_keytab_at(&in->w->vals, (uint32) pair.val));
+
+			str = (SiftStrRef) {value.p, value.len};
+		}
+		in->fn(in->arg, key.w, (SiftStrRef) {key.p, key.len}, pair.val, str);
+	}
+	return true;
+}
+
+void
+sift_par_distinct_each_input(const SiftParDistinct *d, EachFn row, SiftParDistinctValue value, void *arg)
+{
+	for (int t = 0; t < d->nw; t++)
+	{
+		const DistWorker *w = &d->w[t];
+		DistInput	input = {d, w, value, arg};
+
+		for (uint32 id = 0; id < w->keys.count; id++)
+		{
+			const uint64 *pay = pay_of(&w->keys, id);
+			uint64		direct;
+			uint64		mm[3 * SIFT_PAR_DISTINCT_MM_MAX] = {0};
+			const SiftTabKey k = input_key(d, w, id, &direct);
+			SiftParDistinctRow r = {.str = k.p,.len = k.len};
+
+			if (pay[0] == 0)
+				continue;
+			memcpy(r.key, k.w, d->sp.kw * sizeof(uint64));
+			row_add(d, &r, mm, pay);
+			row_emit(d, &r, mm, row, arg);
+		}
+		for (uint32 p = 0; p < SIFT_RADIX_PARTS; p++)
+			sift_radix_scan(&w->raw, p, input_values, &input);
+	}
 }
 
 uint64
