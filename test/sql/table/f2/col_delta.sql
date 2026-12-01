@@ -177,6 +177,19 @@ SELECT chk('WAL per patched row stays under 600 bytes', pg_wal_lsn_diff(pg_curre
 UPDATE oh SET state = state + 1 WHERE id BETWEEN 1000 AND 1299;
 SELECT chk('rows agree at the end', same_rows(), true);
 
+-- 9b. a row inserted into a micro-slab of a partition that holds column deltas: fetch, update and delete
+INSERT INTO o (id, customer_id, region, state, amount, notes) VALUES (20001, 1, 1, 1, 1, 'slab');
+INSERT INTO oh (id, customer_id, region, state, amount, notes) VALUES (20001, 1, 1, 1, 1, 'slab');
+SET enable_seqscan = off;
+SELECT chk('slab row in delta partition fetched', notes, 'slab') FROM o WHERE id = 20001;
+RESET enable_seqscan;
+UPDATE o SET state = 2 WHERE id = 20001;
+UPDATE oh SET state = 2 WHERE id = 20001;
+SELECT chk('slab row in delta partition updated', state, 2) FROM o WHERE id = 20001;
+DELETE FROM o WHERE id = 20001;
+DELETE FROM oh WHERE id = 20001;
+SELECT chk('slab row in delta partition deleted', same_rows(), true);
+
 -- 10. the first UPDATE escalates its row locks to the table
 SET sift.test_limits = 'rowlock_escalate_at=64';
 CREATE TABLE big (id int PRIMARY KEY, v int) USING sift_table;

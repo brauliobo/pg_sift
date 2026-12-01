@@ -429,7 +429,8 @@ sift_tbl_f2_store_locked_row(Relation rel, SiftF2Store *store, const SiftF2Loc *
 	SiftColDeltaPartMap *map = NULL;
 	const SiftColDeltaGranMap *gm = NULL;
 
-	if ((loc->entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+	if ((loc->entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 &&
+		loc->gb->pin != NULL && loc->gb->pin->part_gen != 0)
 	{
 		SiftTblF2Fetch *f = tx_fetch_for(rel);
 
