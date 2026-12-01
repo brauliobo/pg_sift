@@ -7,6 +7,7 @@
 #include "nodes/nodeFuncs.h"
 #include "utils/lsyscache.h"
 
+#include "agg/pg_exec.h"
 #include "agg/qual/bqual.h"
 #include "col/am.h"
 #include "col/am/preds.h"
@@ -126,12 +127,16 @@ sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, int *n, SiftAggSc
 	const SiftF2Store *store = table ? sift_f2_store_open(host) : NULL;
 	const SiftColSchema *schema = table ? store->schema : cr->schema;
 	const int  *first = table ? store->att_first : cr->first;
+	EState	   *estate = spec->exec != NULL && spec->exec->ps != NULL ? spec->exec->ps->state : NULL;
+	ParamListInfo params = estate != NULL ? estate->es_param_list_info : NULL;
 	SiftAggInput in;
 
 	if (table)
 		sift_agg_input_init_table(&in, host);
 	else
 		sift_agg_input_init_rel(&in, host);
+	if (estate != NULL)
+		sift_agg_input_bind(&in, estate);
 	*n = 0;
 	foreach_ptr(Node, clause, spec->vqual)
 	{
@@ -144,7 +149,7 @@ sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, int *n, SiftAggSc
 			(*n)++;
 			continue;
 		}
-		if (*n == SIFT_AGG_MAX_SETS || !sift_agg_ranges_of(CurrentMemoryContext, clause, SIFT_AGG_BQ_RELID, NULL, &in, &set) || set.nranges == 0)
+		if (*n == SIFT_AGG_MAX_SETS || !sift_agg_ranges_of(CurrentMemoryContext, clause, SIFT_AGG_BQ_RELID, params, &in, &set) || set.nranges == 0)
 			continue;
 		kids = palloc(set.nranges * sizeof(SiftColPrune));
 		ok = true;

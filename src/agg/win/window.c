@@ -351,6 +351,9 @@ window_finish(WinPlan *p, List *pathkeys, double rows)
 		(spec.winx != NULL && !sift_agg_winx_filters(CurrentMemoryContext, p->funcs, p->rel->relid, NULL, &in, filters)))
 		return false;
 	whole = p->part_mode == WIN_PARTSORT && spec.win.n_part == 0;
+	for (int c = 0; p->part_mode == WIN_PARTSORT && c < in.ncols; c++)
+		if (!sift_win_ps_type_ok(in.col[c].type))
+			return false;
 	for (int i = 0; i < spec.win.n_part; i++)
 		atts[n++] = in.col[spec.part_slot[i]].attno;
 	for (int i = 0; p->part_mode == WIN_EXACT && i < spec.win.n_ord; i++)

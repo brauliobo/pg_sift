@@ -13,6 +13,7 @@
 #include "col/source_fold.h"
 #include "col/f1_engine/store_ops_unnest.h"
 #include "core/popcount.h"
+#include "agg/pg_exec.h"
 #include "agg/unnest/array_len.h"
 
 /* the vector a column of the table is read as: a numeric as the scaled integers its leaf holds, or as datums when the plan reads it so (a PostgreSQL qual of the batches) */
@@ -473,13 +474,16 @@ source_quals(const UnRun *u, Relation host, ScanKey keys, int nkeys, SiftAggInpu
 {
 	SiftAggInput probe = *in;
 	SiftAggVexpr *vx = palloc0(sizeof(SiftAggVexpr));
+	EState	   *estate = u->spec->exec != NULL && u->spec->exec->ps != NULL ? u->spec->exec->ps->state : NULL;
 	List	   *stored = NIL;
 
+	if (estate != NULL)
+		sift_agg_input_bind(&probe, estate);
 	foreach_ptr(Node, q, u->x->where)
 		if (!reads_virtual(q, host))
 			stored = lappend(stored, q);
 	stored = list_concat(sift_srcfold_heap_quals(host, stored), sift_srcfold_scankey_quals(host, keys, nkeys));
-	if (stored == NIL || !sift_agg_vexpr_quals(CurrentMemoryContext, stored, 1, NULL, &probe, vx))
+	if (stored == NIL || !sift_agg_vexpr_quals(CurrentMemoryContext, stored, 1, estate != NULL ? estate->es_param_list_info : NULL, &probe, vx))
 		return NULL;
 	*in = probe;
 	return vx;

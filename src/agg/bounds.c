@@ -179,7 +179,8 @@ bound_of_any(BoundCtx *c, const ScalarArrayOpExpr *sa)
 	int			n;
 
 	if (!sa->useOr || name == NULL || strcmp(name, "=") != 0 || !IsA(var, Var) || !bound_type(var->vartype) ||
-		!sift_agg_array_ints(CurrentMemoryContext, lsecond(sa->args), var->vartype, c->params, &vals, &n) || n == 0)
+		!sift_agg_array_ints(CurrentMemoryContext, lsecond(sa->args), var->vartype, c->params, c->in != NULL ? c->in->estate : NULL, false, &vals, &n) ||
+		n == 0)
 		return;
 	bound_add(c, var, true, vals[0], true, vals[n - 1]);
 }
@@ -237,7 +238,7 @@ ranges_of_any(BoundCtx *c, const ScalarArrayOpExpr *sa, SiftAggRangeSet *out)
 	SiftAggRange r = {0};
 
 	if (!sa->useOr || name == NULL || strcmp(name, "=") != 0 || !IsA(var, Var) || !bound_type(var->vartype) ||
-		!sift_agg_array_ints(CurrentMemoryContext, lsecond(sa->args), var->vartype, c->params, &vals, &n))
+		!sift_agg_array_ints(CurrentMemoryContext, lsecond(sa->args), var->vartype, c->params, c->in != NULL ? c->in->estate : NULL, false, &vals, &n))
 		return false;
 	if (out->nranges + n > SIFT_AGG_MAX_RANGES)
 	{

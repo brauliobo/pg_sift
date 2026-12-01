@@ -121,8 +121,13 @@ extern bool sift_agg_inset_of(MemoryContext keep, const Node *clause, Index reli
 /* The elements of an array of any element type, each read at the width and alignment its type says (the arrays of the caller's context, to free) */
 extern void sift_agg_array_elems(ArrayType *a, Datum **elems, bool **nulls, int *n);
 
-/* The integers of a constant or parameter array of the integer class for a column of vartype, ascending, NULL elements left out (in keep); the empty set while the path is made (no parameters); false for any other array */
-extern bool sift_agg_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListInfo params, const int64 **vals, int *n);
+/*
+ * The integers of a constant or parameter array of the integer class for a column of vartype, ascending, NULL elements left out (in keep);
+ * a NULL array is a valid empty set (*n = 0). When allow_unbound is true, an unresolved parameter (while the path is made, before parameters
+ * or estate exist) also succeeds with *n = 0; when false, an unresolved parameter is refused.
+ */
+extern bool sift_agg_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListInfo params, EState *estate, bool allow_unbound,
+								const int64 **vals, int *n);
 
 /* The SiftCmpOp of the operator name (= <> < <= > >=); false for any other */
 extern bool sift_agg_cmp_op_of(const char *name, int *op);

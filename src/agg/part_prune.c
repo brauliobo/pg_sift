@@ -10,6 +10,7 @@
 
 #include "access/table.h"
 #include "executor/executor.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
@@ -20,9 +21,11 @@
 #include "partitioning/partprune.h"
 #include "utils/array.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
 #include "utils/partcache.h"
 
 #include "agg/part_prune.h"
+#include "core/memtrack.h"
 
 /* the template parameter: no statement numbers a parameter 0 */
 #define ELEM_PARAM	0
@@ -106,6 +109,7 @@ typedef struct PruneLevel
 	PartitionDesc desc;
 	List	   *steps;
 	PartitionPruneContext cx;
+	bool		reinit_exprs;
 } PruneLevel;
 
 static PartitionDirectory
@@ -138,79 +142,95 @@ elem_as_const(Node *n, Const *elem)
 	return expression_tree_mutator(n, elem_as_const, elem);
 }
 
-static void
+static bool
 init_step_exprs(PartitionPruneContext *cx, const PartitionPruneStepOp *op, PlanState *ps)
 {
 	ListCell   *e = list_head(op->exprs);
+	bool		has_nonconst = false;
 
 	for (int k = 0; k < cx->partnatts && e != NULL; k++)
 	{
 		if (bms_is_member(k, op->nullkeys))
 			continue;
 		if (!IsA(lfirst(e), Const))
+		{
 			cx->exprstates[PruneCxtStateIdx(cx->partnatts, op->step.step_id, k)] = ExecInitExpr(lfirst(e), ps);
+			has_nonconst = true;
+		}
 		e = lnext(op->exprs, e);
 	}
+	return has_nonconst;
 }
 
 /* the steps of a level with the element as the template's value, and their context (InitPartitionPruneContext) */
 static void
-bind_level(PruneLevel *l, Const *elem, PlanState *ps)
+bind_level(PruneLevel *l, Const *elem, PlanState *ps, MemoryContext ppccontext)
 {
 	const int	n = list_length(l->pi->initial_pruning_steps) * l->key->partnatts;
 
 	l->steps = elem == NULL ? l->pi->initial_pruning_steps : (List *) elem_as_const((Node *) l->pi->initial_pruning_steps, elem);
 	l->cx = (PartitionPruneContext) {.strategy = l->key->strategy,.partnatts = l->key->partnatts,.nparts = l->desc->nparts,.boundinfo = l->desc->boundinfo,
-		.partcollation = l->key->partcollation,.partsupfunc = l->key->partsupfunc,.stepcmpfuncs = palloc0(sizeof(FmgrInfo) * n),.ppccontext = CurrentMemoryContext,
+		.partcollation = l->key->partcollation,.partsupfunc = l->key->partsupfunc,.stepcmpfuncs = palloc0(sizeof(FmgrInfo) * n),.ppccontext = ppccontext,
 	.planstate = ps,.exprcontext = ps->ps_ExprContext,.exprstates = palloc0(sizeof(ExprState *) * n)};
+	l->reinit_exprs = false;
 	foreach_ptr(PartitionPruneStep, step, l->steps)
 		if (IsA(step, PartitionPruneStepOp))
-			init_step_exprs(&l->cx, (PartitionPruneStepOp *) step, ps);
+			l->reinit_exprs |= init_step_exprs(&l->cx, (PartitionPruneStepOp *) step, ps);
+	if (elem == NULL)
+		l->reinit_exprs = false;
 }
 
 /* the partitions of the scan one partitioned table keeps, and those of the partitioned tables under it (find_matching_subplans_recurse) */
 static void
-match_level(PruneLevel *lv, int j, Bitmapset **keep)
+match_level(PruneLevel *lv, int j, Bitmapset **keep, MemoryContext scratch)
 {
 	const PartitionedRelPruneInfo *pi = lv[j].pi;
-	Bitmapset  *parts = lv[j].desc != NULL ? get_matching_partitions(&lv[j].cx, lv[j].steps) : pi->present_parts;
+	Bitmapset  *parts;
 
+	if (lv[j].desc != NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(scratch);
+
+		parts = get_matching_partitions(&lv[j].cx, lv[j].steps);
+		MemoryContextSwitchTo(old);
+	}
+	else
+		parts = pi->present_parts;
 	for (int i = -1; (i = bms_next_member(parts, i)) >= 0;)
 		if (pi->subplan_map[i] >= 0)
 			*keep = bms_add_member(*keep, pi->subplan_map[i]);
 		else if (pi->subpart_map[i] >= 0)
-			match_level(lv, pi->subpart_map[i], keep);
+			match_level(lv, pi->subpart_map[i], keep, scratch);
 }
 
-/* the values of the template: the elements of the array the execution gives (none of a NULL array), or one run of the steps as they are */
-static List *
-elem_values(const SiftAggSpec *spec, PlanState *ps)
+/* the values of the template: the elements of the array the execution gives (none of a NULL array), and one mutable Const slot */
+static void
+elem_values(const SiftAggSpec *spec, PlanState *ps, Const **slot, Datum **values, bool **nulls, int *n)
 {
 	ExprState  *es;
 	Datum		d;
 	bool		isnull;
+	ArrayType  *a;
 	Oid			elemtype;
 	int16		len;
 	bool		byval;
 	char		align;
-	Datum	   *values;
-	bool	   *nulls;
-	int			n;
-	List	   *out = NIL;
 
-	if (spec->prune_array == NULL)
-		return list_make1(NULL);
 	es = ExecInitExpr(spec->prune_array, ps);
 	d = ExecEvalExprSwitchContext(es, ps->ps_ExprContext, &isnull);
 	if (isnull)
-		return NIL;
-	elemtype = ARR_ELEMTYPE(DatumGetArrayTypeP(d));
+	{
+		*slot = NULL;
+		*values = NULL;
+		*nulls = NULL;
+		*n = 0;
+		return;
+	}
+	a = DatumGetArrayTypePCopy(d);
+	elemtype = ARR_ELEMTYPE(a);
 	get_typlenbyvalalign(elemtype, &len, &byval, &align);
-	deconstruct_array(DatumGetArrayTypeP(d), elemtype, len, byval, align, &values, &nulls, &n);
-	for (int i = 0; i < n; i++)
-		if (!nulls[i])
-			out = lappend(out, makeConst(elemtype, -1, exprCollation((Node *) spec->prune_array), len, values[i], false, byval));
-	return out;
+	deconstruct_array(a, elemtype, len, byval, align, values, nulls, n);
+	*slot = makeConst(elemtype, -1, exprCollation((Node *) spec->prune_array), len, (Datum) 0, true, byval);
 }
 
 /* the partitions the steps keep, in their order; the first one when the steps keep none, whose quals then pass no row: the scan has a source, and its groups are those of no row */
@@ -235,31 +255,71 @@ keep_parts(SiftAggSpec *s, Bitmapset *keep)
 void
 sift_agg_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags)
 {
-	List	   *elems;
+	MemoryContext prune_cxt,
+				scratch,
+				old;
+	Const	   *slot = NULL;
+	Datum	   *values = NULL;
+	bool	   *nulls = NULL;
+	int			n = 0;
 	Bitmapset  *keep;
 	ListCell   *rel;
 
 	if (spec->prune == NULL || (eflags & EXEC_FLAG_EXPLAIN_GENERIC))
 		return;
-	elems = elem_values(spec, ps);
+	prune_cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift part prune");
+	scratch = AllocSetContextCreate(prune_cxt, "sift part prune step", ALLOCSET_SMALL_SIZES);
+	old = MemoryContextSwitchTo(prune_cxt);
+	if (spec->prune_array != NULL)
+		elem_values(spec, ps, &slot, &values, &nulls, &n);
 	keep = bms_copy(spec->prune->other_subplans);
 	rel = list_head(spec->prune_rels);
 	foreach_ptr(List, levels, spec->prune->prune_infos)
 	{
-		const int	n = list_length(levels);
-		PruneLevel *lv = palloc(n * sizeof(PruneLevel));
+		const int	nlv = list_length(levels);
+		PruneLevel *lv = palloc(nlv * sizeof(PruneLevel));
 
-		for (int j = 0; j < n; j++, rel = lnext(spec->prune_rels, rel))
+		for (int j = 0; j < nlv; j++, rel = lnext(spec->prune_rels, rel))
 			open_level(&lv[j], list_nth(levels, j), lfirst_oid(rel), ps->state);
-		foreach_ptr(Const, elem, elems)
+		if (bms_num_members(keep) >= spec->nparts)
+			continue;
+		for (int j = 0; j < nlv; j++)
+			if (lv[j].desc != NULL)
+				bind_level(&lv[j], spec->prune_array != NULL ? slot : NULL, ps, prune_cxt);
+		if (spec->prune_array == NULL)
 		{
-			for (int j = 0; j < n; j++)
-				if (lv[j].desc != NULL)
-					bind_level(&lv[j], elem, ps);
-			match_level(lv, 0, &keep);
+			match_level(lv, 0, &keep, scratch);
+			MemoryContextReset(scratch);
+		}
+		else if (slot != NULL)
+		{
+			for (int i = 0; i < n; i++)
+			{
+				CHECK_FOR_INTERRUPTS();
+				if (nulls[i])
+					continue;
+				slot->constisnull = false;
+				slot->constvalue = values[i];
+				for (int j = 0; j < nlv; j++)
+					if (lv[j].desc != NULL && lv[j].reinit_exprs)
+					{
+						MemoryContextSwitchTo(scratch);
+						foreach_ptr(PartitionPruneStep, step, lv[j].steps)
+							if (IsA(step, PartitionPruneStepOp))
+								(void) init_step_exprs(&lv[j].cx, (PartitionPruneStepOp *) step, ps);
+						MemoryContextSwitchTo(prune_cxt);
+					}
+				match_level(lv, 0, &keep, scratch);
+				MemoryContextReset(scratch);
+				ResetExprContext(ps->ps_ExprContext);
+				if (bms_num_members(keep) >= spec->nparts)
+					break;
+			}
 		}
 	}
 	keep_parts(spec, keep);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(prune_cxt);
 }
 
 bool
