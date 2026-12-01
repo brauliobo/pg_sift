@@ -1,4 +1,4 @@
-/* col/f2/build/par.c - participants share a heap scan and either write parts or feed a parallel range sort. */
+/* col/f2/build/par.c - participants share a heap scan and either write parts or stage compressed slices for per-partition k-way merge. */
 #include "postgres.h"
 
 #include "access/parallel.h"
@@ -10,15 +10,17 @@
 #include "utils/rel.h"
 
 #include "col/am.h"
+#include "col/dsmreg.h"
 #include "col/granule/granule.h"
 #include "col/f2/build/par.h"
+#include "col/f2/build/stage.h"
 #include "col/f2/uniq/unique.h"
 #include "core/f2/gate.h"
 #include "core/f2/progress.h"
 #include "core/memtrack.h"
 #include "core/parbuild.h"
 
-#define SIFT_BUILD_MIN_SORT_KB 64
+#define SIFT_STAGE_DSA_TRANCHE	"sift_f2_build_dsa"
 
 typedef struct F2BuildShared
 {
@@ -26,20 +28,25 @@ typedef struct F2BuildShared
 	int			nparticipants;
 	Size		sort_offset;
 	Size		range_offset;
-	Size		sort_stride;
+	Size		dsa_offset;
+	Size		dsa_size;
+	int			dsa_tranche;
 	int			range_count;
-	int			buckets;
-	int			merge_kb;
 	int			launched;
 	int			scanned;
 	bool		tiny;
-	int			sort_kb;
 	SiftF2BuildGens gens;
+	SharedFileSet fileset;
+	pg_atomic_uint32 next_part;
 	slock_t		mutex;
 	double		reltuples;
 	uint64		indexed;
 	int			ready;			/* the workers set up to scan */
 	ConditionVariable ready_cv;
+#ifdef SIFT_TESTING
+	SiftF2StageStats stage_stats;
+	pg_atomic_uint32 parts_written;
+#endif
 } F2BuildShared;
 
 #define SCAN_OF(sh) ((ParallelTableScanDesc) ((char *) (sh) + BUFFERALIGN(sizeof(F2BuildShared))))
@@ -52,12 +59,16 @@ hand_of(void *parts)
 }
 
 static void
-add_counts(F2BuildShared *sh, double reltuples, uint64 indexed)
+add_counts(F2BuildShared *sh, double reltuples, uint64 indexed, int parts_written pg_attribute_unused())
 {
 	SpinLockAcquire(&sh->mutex);
 	sh->reltuples += reltuples;
 	sh->indexed += indexed;
 	SpinLockRelease(&sh->mutex);
+#ifdef SIFT_TESTING
+	if (parts_written > 0)
+		(void) pg_atomic_fetch_add_u32(&sh->parts_written, (uint32) parts_written);
+#endif
 }
 
 static void
@@ -85,27 +96,6 @@ await(F2BuildShared *sh, const int *count, bool scanning)
 		ConditionVariableSleep(&sh->ready_cv, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
 	}
 	ConditionVariableCancelSleep();
-}
-
-static Sharedsort *
-range_sort(const F2BuildShared *sh, void *parts, int b)
-{
-	return (Sharedsort *) ((char *) parts + b * sh->sort_stride);
-}
-
-static void
-write_ranges(F2BuildShared *sh, void *parts, SiftF2Build *bs, int participant)
-{
-	arrive(sh, &sh->scanned);
-	await(sh, &sh->scanned, true);
-	for (int b = participant; b < sh->buckets; b += sh->launched + 1)
-		sift_f2_build_sort_merge(bs, range_sort(sh, parts, b), sh->launched + 1, b, sh->buckets, sh->merge_kb);
-	if (sift_f2_build_tiny(bs))
-	{
-		SpinLockAcquire(&sh->mutex);
-		sh->tiny = true;
-		SpinLockRelease(&sh->mutex);
-	}
 }
 
 /* A synchronized scan starts in the middle of the heap: the participants take blocks in the order of the heap whatever else is reading it */
@@ -142,49 +132,60 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	int			nworkers = info->ii_ParallelWorkers;
 	SiftParLeader *ldr;
 	F2BuildShared *sh;
-	double		reltuples;
+	double		reltuples = 0;
 	Size		scan_end;
 	Size		sort_bytes;
 	SortCoordinateData sort = {.isWorker = true,.nParticipants = -1};
 	const SiftF2BuildRange *ranges;
 	int			nranges = sift_f2_build_ranges(leader, &ranges);
 	bool		ranged = nranges > 1;
-	int			buckets = 0;
-	Size		stride = 0;
 	Size		range_offset;
-	int			sort_total_kb = sift_mem_maint_kb() / 2;
+	Size		dsa_offset;
+	Size		dsa_size = 0;
+	Size		shared_size;
 	Size		parts_size;
+	dsa_area   *volatile dsa = NULL;
 
-	if (ranged)
-		for (; nworkers > 0; nworkers--)
-		{
-			buckets = Min(nranges, nworkers + 1);
-			if (sort_total_kb / (buckets * (nworkers + 1)) >= SIFT_BUILD_MIN_SORT_KB)
-				break;
-		}
 	if (nworkers < 1)
 		return false;
-	if (ranged)
-		stride = MAXALIGN(tuplesort_estimate_shared(nworkers + 1));
-	parts_size = ranged ? mul_size(stride, buckets) : mul_size(sizeof(SiftF2BuildHand), nworkers + 1);
+	parts_size = ranged ? mul_size(sizeof(SiftF2StageWorkerSlot), nworkers + 1) : mul_size(sizeof(SiftF2BuildHand), nworkers + 1);
 	sort_bytes = info->ii_Unique ? tuplesort_estimate_shared(nworkers + 1) : 0;
 	ldr = sift_par_enter(info->ii_Concurrent);
 	scan_end = BUFFERALIGN(add_size(BUFFERALIGN(sizeof(F2BuildShared)), table_parallelscan_estimate(heap, ldr->snapshot)));
 	range_offset = MAXALIGN(add_size(scan_end, sort_bytes));
-	if (!sift_par_setup(ldr, "sift_f2_build_worker", nworkers, add_size(range_offset, ranged ? mul_size(nranges, sizeof(*ranges)) : 0),
-						parts_size, false))
+	dsa_offset = MAXALIGN(add_size(range_offset, ranged ? mul_size(nranges, sizeof(*ranges)) : 0));
+	if (ranged)
+		dsa_size = MAXALIGN(Max((Size) (64 * 1024), dsa_minimum_size()));
+	shared_size = add_size(dsa_offset, dsa_size);
+	if (!sift_par_setup(ldr, "sift_f2_build_worker", nworkers, shared_size, parts_size, false))
 		return false;
 	sh = ldr->shared;
-	*sh = (F2BuildShared) {.common = {RelationGetRelid(heap), RelationGetRelid(index), info->ii_Concurrent},.nparticipants = nworkers + 1,
-		.range_offset = range_offset,.range_count = nranges,.sort_stride = stride,.buckets = buckets,
-		.sort_kb = ranged ? sort_total_kb / (buckets * (nworkers + 1)) : 0,.merge_kb = sort_total_kb / (nworkers + 1)};
+	*sh = (F2BuildShared) {
+		.common = {RelationGetRelid(heap), RelationGetRelid(index), info->ii_Concurrent},
+		.nparticipants = nworkers + 1,
+		.range_offset = range_offset,
+		.dsa_offset = dsa_offset,
+		.dsa_size = dsa_size,
+		.range_count = nranges
+	};
 	SpinLockInit(&sh->mutex);
 	ConditionVariableInit(&sh->ready_cv);
 	if (ranged)
 	{
+		void	   *dsa_place = (char *) sh + dsa_offset;
+		Size		pool_cap = sift_f2_stage_pool_cap(sift_f2_build_budget(sh->nparticipants, info->ii_Unique ? 2 : 1));
+		Size		init_seg = Max(DSA_MIN_SEGMENT_SIZE, Min(DSA_DEFAULT_INIT_SEGMENT_SIZE, pool_cap));
+		dsa_area   *init_dsa;
+
 		memcpy((char *) sh + range_offset, ranges, nranges * sizeof(*ranges));
-		for (int b = 0; b < buckets; b++)
-			tuplesort_initialize_shared(range_sort(sh, ldr->parts, b), sh->nparticipants, ldr->pcxt->seg);
+		memset(ldr->parts, 0, parts_size);
+		SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
+		pg_atomic_init_u32(&sh->next_part, 0);
+		sh->dsa_tranche = sift_tranche_new(SIFT_STAGE_DSA_TRANCHE);
+		sift_tranche_register(sh->dsa_tranche, SIFT_STAGE_DSA_TRANCHE);
+		init_dsa = dsa_create_in_place_ext(dsa_place, dsa_size, sh->dsa_tranche, ldr->pcxt->seg, init_seg, DSA_MAX_SEGMENT_SIZE);
+		on_dsm_detach(ldr->pcxt->seg, dsa_on_dsm_detach_release_in_place, PointerGetDatum(dsa_place));
+		dsa_detach(init_dsa);
 	}
 	else
 	{
@@ -202,35 +203,78 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	}
 	if (!sift_par_launch(ldr, "sift_col", index, nworkers))
 		return false;
-	SpinLockAcquire(&sh->mutex);
-	sh->launched = ldr->pcxt->nworkers_launched;
-	SpinLockRelease(&sh->mutex);
-	if (ranged)
-		sift_f2_build_sort_scan(leader, ldr->parts, stride, buckets, sh->sort_kb);
-	else
-		sift_f2_build_share(leader, hand_of(ldr->parts), &sh->gens);
-	await(sh, &sh->ready, false);
-#ifdef SIFT_TESTING
-	sift_test_col_workers = ldr->pcxt->nworkers_launched;
-#endif
-	reltuples = sift_f2_build_scan(leader, info, sift_table_beginscan_parallel(heap, SCAN_OF(sh)), true, sort.sharedsort != NULL ? &sort : NULL);
-	if (ranged)
-		write_ranges(sh, ldr->parts, leader, 0);
-	sift_par_wait(ldr);
-	if (sort.sharedsort != NULL)
+
+	PG_TRY();
 	{
-		sort.isWorker = false;
-		sort.nParticipants = ldr->pcxt->nworkers_launched + 1;
-		sift_f2_unique_build_end(sift_f2_unique_build_begin(heap, index, 1, &sort), false);
+		SpinLockAcquire(&sh->mutex);
+		sh->launched = ldr->pcxt->nworkers_launched;
+		SpinLockRelease(&sh->mutex);
+		if (ranged)
+		{
+			dsa = dsa_attach_in_place((char *) sh + dsa_offset, ldr->pcxt->seg);
+			sift_f2_build_stage_begin(leader, true, 0, sh->nparticipants, dsa, &sh->fileset, ldr->parts
+#ifdef SIFT_TESTING
+									  ,&sh->stage_stats
+#endif
+				);
+		}
+		else
+			sift_f2_build_share(leader, hand_of(ldr->parts), &sh->gens);
+		await(sh, &sh->ready, false);
+#ifdef SIFT_TESTING
+		sift_test_col_workers = ldr->pcxt->nworkers_launched;
+#endif
+		reltuples = sift_f2_build_scan(leader, info, sift_table_beginscan_parallel(heap, SCAN_OF(sh)), true,
+									   sort.sharedsort != NULL ? &sort : NULL);
+		if (ranged)
+		{
+			arrive(sh, &sh->scanned);
+			await(sh, &sh->scanned, true);
+			sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
+			sift_f2_build_stage_merge(leader, &sh->next_part);
+			if (sift_f2_build_tiny(leader))
+			{
+				SpinLockAcquire(&sh->mutex);
+				sh->tiny = true;
+				SpinLockRelease(&sh->mutex);
+			}
+		}
+		sift_par_wait(ldr);
+		if (sort.sharedsort != NULL)
+		{
+			sort.isWorker = false;
+			sort.nParticipants = ldr->pcxt->nworkers_launched + 1;
+			sift_f2_unique_build_end(sift_f2_unique_build_begin(heap, index, 1, &sort), false);
+		}
+		sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
+		if (ranged)
+			sift_f2_build_note_tiny(leader, sh->tiny);
+		else
+			sift_f2_build_commit_hands(leader, ldr->parts, sh->nparticipants);
+		res->heap_tuples = reltuples + sh->reltuples;
+		res->index_tuples = sh->indexed;
+#ifdef SIFT_TESTING
+		{
+			int32		total_parts = (int32) pg_atomic_read_u32(&sh->parts_written) + sift_f2_build_parts_written(leader);
+
+			sift_f2_build_set_stats((int64) pg_atomic_read_u64(&sh->stage_stats.temp_bytes),
+									(int64) pg_atomic_read_u64(&sh->stage_stats.temp_files),
+									nranges,
+									total_parts,
+									ldr->pcxt->nworkers_launched,
+									(int64) pg_atomic_read_u64(&sh->stage_stats.peak_bytes),
+									(int64) pg_atomic_read_u64(&sh->stage_stats.spilled_slices));
+		}
+#endif
 	}
-	sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
-	if (ranged)
-		sift_f2_build_note_tiny(leader, sh->tiny);
-	else
-		sift_f2_build_commit_hands(leader, ldr->parts, sh->nparticipants);
-	res->heap_tuples = reltuples + sh->reltuples;
-	res->index_tuples = sh->indexed;
-	sift_par_end(ldr);
+	PG_FINALLY();
+	{
+		sift_f2_build_stage_end(leader);
+		if (dsa != NULL)
+			dsa_detach(dsa);
+		sift_par_end(ldr);
+	}
+	PG_END_TRY();
 	return true;
 }
 
@@ -244,31 +288,66 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 	SiftF2Build *bs;
 	double		reltuples;
 	SortCoordinateData sort = {.isWorker = true,.nParticipants = -1};
+	dsa_area   *volatile dsa = NULL;
+	bool		ranged;
 
 	sift_par_worker_begin(&w, toc);
 	sh = w.shared;
+	ranged = sh->range_count > 1;
 	sift_col_building = RelationGetRelid(w.index);
 	bs = sift_f2_build_begin(w.heap, w.index, sh->nparticipants);
-	if (sh->sort_kb > 0)
+	PG_TRY();
 	{
-		sift_f2_build_use_ranges(bs, (const SiftF2BuildRange *) ((const char *) sh + sh->range_offset), sh->range_count);
-		for (int b = 0; b < sh->buckets; b++)
-			tuplesort_attach_shared(range_sort(sh, w.parts, b), seg);
-		sift_f2_build_sort_scan(bs, w.parts, sh->sort_stride, sh->buckets, sh->sort_kb);
+		if (ranged)
+		{
+			sift_f2_build_use_ranges(bs, (const SiftF2BuildRange *) ((const char *) sh + sh->range_offset), sh->range_count);
+			SharedFileSetAttach(&sh->fileset, seg);
+			sift_tranche_register(sh->dsa_tranche, SIFT_STAGE_DSA_TRANCHE);
+			dsa = dsa_attach_in_place((char *) sh + sh->dsa_offset, seg);
+			sift_f2_build_stage_begin(bs, true, ParallelWorkerNumber + 1, sh->nparticipants, dsa, &sh->fileset, w.parts
+#ifdef SIFT_TESTING
+									  ,&sh->stage_stats
+#endif
+				);
+		}
+		else
+			sift_f2_build_share(bs, hand_of(w.parts), &sh->gens);
+		if (sh->sort_offset != 0)
+		{
+			sort.sharedsort = (Sharedsort *) ((char *) sh + sh->sort_offset);
+			tuplesort_attach_shared(sort.sharedsort, seg);
+		}
+		arrive(sh, &sh->ready);
+		SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);	/* the workers wait, the leader does not: a test that holds the gate finds a worker still scanning */
+		reltuples = sift_f2_build_scan(bs, w.info, sift_table_beginscan_parallel(w.heap, SCAN_OF(sh)), false,
+									   sort.sharedsort != NULL ? &sort : NULL);
+		if (ranged)
+		{
+			arrive(sh, &sh->scanned);
+			await(sh, &sh->scanned, true);
+			sift_f2_build_stage_merge(bs, &sh->next_part);
+			if (sift_f2_build_tiny(bs))
+			{
+				SpinLockAcquire(&sh->mutex);
+				sh->tiny = true;
+				SpinLockRelease(&sh->mutex);
+			}
+		}
+		add_counts(sh, reltuples, sift_f2_build_rows(bs),
+#ifdef SIFT_TESTING
+				   sift_f2_build_parts_written(bs)
+#else
+				   0
+#endif
+			);
 	}
-	else
-		sift_f2_build_share(bs, hand_of(w.parts), &sh->gens);
-	if (sh->sort_offset != 0)
+	PG_FINALLY();
 	{
-		sort.sharedsort = (Sharedsort *) ((char *) sh + sh->sort_offset);
-		tuplesort_attach_shared(sort.sharedsort, seg);
+		sift_f2_build_stage_end(bs);
+		if (dsa != NULL)
+			dsa_detach(dsa);
+		sift_f2_build_end(bs);
+		sift_par_worker_end(&w);
 	}
-	arrive(sh, &sh->ready);
-	SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);	/* the workers wait, the leader does not: a test that holds the gate finds a worker still scanning */
-	reltuples = sift_f2_build_scan(bs, w.info, sift_table_beginscan_parallel(w.heap, SCAN_OF(sh)), false, sort.sharedsort != NULL ? &sort : NULL);
-	if (sh->buckets > 0)
-		write_ranges(sh, w.parts, bs, ParallelWorkerNumber + 1);
-	add_counts(sh, reltuples, sift_f2_build_rows(bs));
-	sift_f2_build_end(bs);
-	sift_par_worker_end(&w);
+	PG_END_TRY();
 }

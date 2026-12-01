@@ -136,6 +136,7 @@ installcheck-table/vblocks installcheck-table/verify_frozen installcheck-table/w
 # the Format 2.0 WAL tests, and the upgrade and compatibility tests (a golden v5 cluster, pg_upgrade, the dump and restore)
 tap-compat/* tap-col/f2/minimal_wal tap-col/f2/pitr_basebackup tap-col/f2/standby_cascade_delay tap-col/f2/wal
 tap-shell-compat/pg_upgrade/* tap-shell-compat/upgrade/* tap-shell-agg/viability_gate tap-shell-core/storage_bpr
+tap-shell-col/f2/build_stage_cic
 tap-shell-col/f2/crash_orphans tap-shell-col/f2/enospc_and_orphans tap-shell-col/f2/fsm_orphan_sweep
 tap-shell-col/f2/pg_upgrade tap-shell-col/f2/pk_preloaded tap-shell-col/f2/quarantine_zero_preload
 tap-shell-col/f2/scope_anykey tap-shell-col/f2/scope_member_anykey tap-shell-col/f2/slab_concurrent

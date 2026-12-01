@@ -63,13 +63,16 @@ SELECT (count(*), sum(value), min(ts)) = (:point_count, :point_sum, :'point_min'
 FROM fact WHERE item_id = 42;
 COMMIT;
 
--- The compressed heap is small, but the indexed payload makes the build spill many overlapping runs.
+-- The indexed payload exceeds maintenance_work_mem and cannot stage under temp_file_limit = 0, so the build writes overlapping runs repaired by merge.
 CREATE TABLE batch AS
-SELECT i * 773 % 1000 + 1 AS item_id, repeat(md5(i::text), 112) AS payload
+SELECT i * 773 % 1000 + 1 AS item_id,
+       (SELECT string_agg(encode(sha512((i * 37 + k)::text::bytea), 'hex'), '') FROM generate_series(1, 25) k) AS payload
 FROM generate_series(1, 4000) i;
 VACUUM (FREEZE, ANALYZE) batch;
 SET maintenance_work_mem = '1MB';
+SET temp_file_limit = '0';
 CREATE INDEX batch_sift_idx ON batch USING sift_col (item_id, payload) WITH (key_order = 'item_id');
+RESET temp_file_limit;
 
 CREATE FUNCTION batch_overlap(OUT parts bigint, OUT depth numeric) LANGUAGE sql AS $$
     WITH ranges AS MATERIALIZED (SELECT * FROM sift._test_f2_parts('batch_sift_idx', 1, NULL))
@@ -81,6 +84,7 @@ BEGIN;
 SET LOCAL temp_file_limit = '0';
 SELECT sift.merge('batch_sift_idx', force => true) = 0 AS overlap_repair_skipped;
 ROLLBACK;
+SET maintenance_work_mem = '32MB';
 SELECT sift.merge('batch_sift_idx', force => true) > 0 AS merged;
 SELECT depth <= 2 AS narrow_overlap FROM batch_overlap();
 

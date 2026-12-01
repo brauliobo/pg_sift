@@ -331,6 +331,7 @@ TESTING_REGRESS += col/f2/am
 TESTING_REGRESS += col/f2/array_root_key
 TESTING_REGRESS += col/f2/arrays
 TESTING_REGRESS += col/f2/build_range_partitions
+TESTING_REGRESS += col/f2/build_shred_stage
 TESTING_REGRESS += col/f2/cache_lifecycle
 TESTING_REGRESS += col/f2/check_blockmap
 TESTING_REGRESS += col/f2/check_heap
