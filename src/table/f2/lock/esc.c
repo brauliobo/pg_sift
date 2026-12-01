@@ -758,17 +758,13 @@ sift_esc_before_row_lock(Relation rel, uint64 part_id, LockTupleMode mode, LockW
 	return r == TM_Ok ? take_intent(pl, mode, wait_policy, reread, tmfd) : r;
 }
 
-/*
- * The rows of a relation the transaction holds one by one: each is a row of the table of the backend (touched.c) and up to four slots of its index, and the rows of a relation at the cap take
- * at most one thirty-second of sift.backend_cache_kb, the memory the backend keeps beside its statements. A bulk statement holds the partition or the relation once it is there, and holds as much
- * at any size of the table; the rows of one chunk of the table are always held one by one.
- */
+/* Tier 1 budgets up to four index slots per row and allocates the rows in whole chunks. */
 static uint32
 rel_row_cap(void)
 {
-	const uint64 rows = (uint64) sift_backend_cache_kb * 1024 / 32 / (SIFT_TOUCHED_ROW_BYTES + 4 * sizeof(uint32));
+	const uint64 rows = (uint64) sift_backend_cache_kb * 1024 / 24 / (SIFT_TOUCHED_ROW_BYTES + 4 * sizeof(uint32));
 
-	return (uint32) Min(SIFT_ROWLOCK_REL_ROW_CAP, Max(SIFT_TOUCHED_CHUNK_ROWS, rows));
+	return (uint32) Min(SIFT_ROWLOCK_REL_ROW_CAP, Max(1, rows / SIFT_TOUCHED_CHUNK_ROWS) * SIFT_TOUCHED_CHUNK_ROWS);
 }
 
 bool

@@ -39,7 +39,7 @@ typedef struct Row
 	int32		sub_next;
 } Row;
 
-StaticAssertDecl(sizeof(Row) <= SIFT_TOUCHED_ROW_BYTES, "a row of the touched table fits SIFT_TOUCHED_ROW_BYTES");
+StaticAssertDecl(sizeof(Row) == SIFT_TOUCHED_ROW_BYTES, "SIFT_TOUCHED_ROW_BYTES is the size of a touched row");
 
 typedef struct SubList
 {
