@@ -792,8 +792,10 @@ sift_cf_delta_vert(const SiftCfDeltaVert *c, const SiftCfTest *t, uint64 *out)
 	uint32		nblks = (c->n + VBLOCK - 1) / VBLOCK,
 				tmp[VBLOCK];
 	int64	   *first;
-	bool		asc = c->step >= 0,
-				desc = !asc && c->bits < 32 && c->step + (int64) ((UINT64CONST(1) << c->bits) - 1) <= 0,
+	__int128	min_step = (__int128) c->step,
+				max_step = min_step + (__int128) ((UINT64CONST(1) << c->bits) - 1);
+	bool		asc = min_step >= 0,
+				desc = max_step <= 0,
 				directed;
 	uint64		span = (uint64) t->hi - (uint64) t->lo,
 				lim = 0,
@@ -823,9 +825,8 @@ sift_cf_delta_vert(const SiftCfDeltaVert *c, const SiftCfTest *t, uint64 *out)
 		uint32		from = b * VBLOCK,
 					cnt = Min(VBLOCK, c->n - from);
 		bool		last = b + 1 == nblks;
-		__int128	reach = (__int128) (cnt - 1) * (asc ? c->step + (int64) ((UINT64CONST(1) << c->bits) - 1) : c->step),
-					end = (__int128) first[b] + reach;
-		bool		bounded = directed && (!last || (end >= INT64_MIN && end <= INT64_MAX));
+		__int128	end = (__int128) first[b] + (__int128) (last ? cnt - 1 : cnt) * (asc ? max_step : min_step);
+		bool		bounded = directed && end >= INT64_MIN && end <= INT64_MAX;
 		uint64		run = (uint64) first[b];
 
 		if (bounded)

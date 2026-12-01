@@ -918,6 +918,78 @@ main(void)
 	test_str_kernel(&s);
 	test_damage(&s);
 	test_arena_full(&s);
+	{
+		static const int64 cyc[3] = {INT64CONST(-6148914691236517205), 0, INT64CONST(6148914691236517205)};
+		static const int64 setvals[] = {INT64_MIN, INT64CONST(-6148914691236517205), 0, 1, 2, 3, 4, 5, 6, 7, 8, INT64CONST(6148914691236517205)};
+		int64	   *dk = palloc(4096 * sizeof(int64));
+		uint64		bits[SIFT_COL_NWORDS(4096)];
+
+		for (int mode = 0; mode < 4; mode++)
+		{
+			uint32		n = mode == 2 ? 3072 : 4096;
+			SiftCcPolicy pol;
+			StringInfoData blob;
+			SiftCc	   *cc;
+
+			for (uint32 i = 0; i < n; i++)
+				dk[i] = mode == 0 ? ((i & 1) ? INT64_MIN : 0) : mode <= 2 ? cyc[i % 3] :
+					(i == 0 ? 0 : (int64) ((uint64) dk[i - 1] + (uint64) INT64_MIN + (i % 2 ? 0 : UINT64CONST(0xFFFFFFFF))));
+			SIFT_CHECK(sift_cc_policy_parse("delta", &pol) == NULL);
+			initStringInfo(&blob);
+			sift_cc_encode(&blob, SIFT_CC_INT, dk, n, NULL, &pol, NULL);
+			cc = sift_cc_open(CurrentMemoryContext, (const uint8 *) blob.data, blob.len, true);
+			SiftCfTest	tests[] = {
+				{.kind = SIFT_CFT_RANGE,.lo = 0,.hi = 0},
+				{.kind = SIFT_CFT_RANGE,.lo = INT64_MIN,.hi = -1},
+				{.kind = SIFT_CFT_NRANGE,.lo = 0,.hi = 0},
+				{.kind = SIFT_CFT_SET,.set = setvals,.nset = lengthof(setvals)},
+				{.kind = SIFT_CFT_NSET,.set = setvals,.nset = lengthof(setvals)},
+			};
+			for (size_t t = 0; t < lengthof(tests); t++)
+			{
+				SIFT_CHECK(sift_cf_cc_filter(cc, &tests[t], bits));
+				for (uint32 i = 0; i < n; i++)
+					SIFT_CHECK(key_passes(&tests[t], dk[i]) == ((bits[i >> 6] >> (i & 63)) & 1));
+			}
+			sift_cc_close(cc);
+			pfree(blob.data);
+		}
+		{
+			uint32		ndict = 910, off[911];
+			uint8	   *buf = palloc(910 * 320), needle[180];
+			uint64		match[16], maybe[16];
+			size_t		pos = 0;
+
+			for (uint32 i = 0; i < ndict; i++)
+			{
+				off[i] = (uint32) pos;
+				if (i < 900)
+				{
+					memset(buf + pos, 'a', 150);
+					pos += 150;
+					pos += (size_t) sprintf((char *) buf + pos, "%u", i);
+					memset(buf + pos, 'A', 150);
+					pos += 150;
+				}
+				else
+				{
+					memset(buf + pos, i % 2 ? 'a' : 'A', 200);
+					pos += 200;
+				}
+			}
+			off[ndict] = (uint32) pos;
+			memset(needle, 'a', sizeof(needle));
+			for (int fold = 0; fold < 2; fold++)
+			{
+				SiftLikeNeedle nd;
+
+				sift_like_needle_borrow(&nd, needle, sizeof(needle), fold != 0);
+				SIFT_CHECK(sift_like_dict(&nd, ndict, off, buf, match, maybe) == (fold ? 10u : 5u));
+				for (uint32 i = 0; i < ndict; i++)
+					SIFT_CHECK(((match[i >> 6] >> (i & 63)) & 1) == (i >= 900 && (fold || (i % 2) == 1)));
+			}
+		}
+	}
 	sift_colz_thread_fini();
 	granule_fixture_free((GranuleFixture *) s.fx);
 	puts("test_filter: ok");

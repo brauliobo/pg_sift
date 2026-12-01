@@ -311,10 +311,8 @@ sift_like_dict(const SiftLikeNeedle *nd, uint32 n, const uint32 *off, const uint
 		{
 			match[e >> 6] |= UINT64CONST(1) << (e & 63);
 			found++;
-			start = off[e + 1];
 		}
-		else
-			start = pos + 1;
+		start = off[++e];
 	}
 	if (nd->has_ik && maybe != NULL)
 		for (uint32 i = 0; i < n; i++)

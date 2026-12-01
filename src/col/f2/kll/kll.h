@@ -25,6 +25,7 @@ typedef struct SiftF2KllCols
 	int			n;
 	uint16		col[SIFT_F2_KLL_MAX_COLS];	/* the leaf, ascending */
 	uint16		k[SIFT_F2_KLL_MAX_COLS];
+	Oid			typid[SIFT_F2_KLL_MAX_COLS];
 } SiftF2KllCols;
 
 typedef struct SiftF2KllBuild
@@ -32,6 +33,7 @@ typedef struct SiftF2KllBuild
 	MemoryContext cxt;
 	int			n;
 	const uint16 *col;
+	const Oid  *typid;
 	SiftKll    *sk;
 } SiftF2KllBuild;
 

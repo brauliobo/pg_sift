@@ -120,12 +120,15 @@ sift_f2_kll_columns(Relation index, const SiftColRel *r, const char *sketches, S
 		int			leaf;
 		int			at;
 
+		Oid			typid;
+
 		if (!cols[i].kll)
 			continue;
 		att = find_column(desc, &cols[i]);
 		if (att < 0)
 			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("sketches names column \"%.*s\", which index \"%s\" does not have", (int) cols[i].len, cols[i].name, RelationGetRelationName(index))));
-		if (!sift_f2_kll_type_ok(TupleDescAttr(desc, att)->atttypid))
+		typid = TupleDescAttr(desc, att)->atttypid;
+		if (!sift_f2_kll_type_ok(typid))
 			ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("column \"%.*s\" has a type of no quantile sketch", (int) cols[i].len, cols[i].name),
 							errhint("kll sketches int2, int4, int8, float4, float8, numeric, date, timestamp and timestamptz columns.")));
 		if (!numeric_sketchable(TupleDescAttr(desc, att)))
@@ -136,9 +139,11 @@ sift_f2_kll_columns(Relation index, const SiftColRel *r, const char *sketches, S
 		{
 			out->col[at] = out->col[at - 1];
 			out->k[at] = out->k[at - 1];
+			out->typid[at] = out->typid[at - 1];
 		}
 		out->col[at] = (uint16) leaf;
 		out->k[at] = cols[i].k;
+		out->typid[at] = typid;
 	}
 }
 
@@ -150,6 +155,7 @@ sift_f2_kll_begin(MemoryContext cxt, const SiftF2KllCols *cols, uint64 part_gen)
 	b->cxt = cxt;
 	b->n = cols->n;
 	b->col = cols->col;
+	b->typid = cols->typid;
 	b->sk = MemoryContextAlloc(cxt, Max(cols->n, 1) * sizeof(SiftKll));
 	for (int i = 0; i < cols->n; i++)
 	{
@@ -173,6 +179,7 @@ void
 sift_f2_kll_add_col(SiftF2KllBuild *b, int slot, const SiftColIn *c, uint32 nrows)
 {
 	double		div = 1.0;
+	Oid			typid = b->typid[slot];
 
 	for (int i = 0; i < c->scale; i++)
 		div *= 10.0;
@@ -181,6 +188,10 @@ sift_f2_kll_add_col(SiftF2KllBuild *b, int slot, const SiftColIn *c, uint32 nrow
 		double		v;
 
 		if (c->isnull != NULL && c->isnull[r])
+			continue;
+		if (typid == DATEOID && DATE_NOT_FINITE((DateADT) c->i[r]))
+			continue;
+		if ((typid == TIMESTAMPOID || typid == TIMESTAMPTZOID) && TIMESTAMP_NOT_FINITE((Timestamp) c->i[r]))
 			continue;
 		v = c->kind == SIFT_CELL_F8 ? c->f[r] : (double) c->i[r] / div;
 		if (isfinite(v))

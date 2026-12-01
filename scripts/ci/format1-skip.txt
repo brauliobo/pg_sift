@@ -274,6 +274,7 @@ installcheck-col/scope/twohop/scaling
 
 # The storage parity test uses sketches and projections, which require Format 2.
 installcheck-agg/parity_storage_dual
+installcheck-agg/kll/nonfinite_temporal_part
 
 # Shredded paths, scope summaries, native table options and shared Format 2 dictionaries.
 installcheck-agg/preagg/shredded_path_dims_and_maps installcheck-agg/scope/shredded_path_float4_numeric
