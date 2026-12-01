@@ -41,12 +41,12 @@ before_shmem_exit(pg_on_exit_callback function, Datum arg)
 }
 
 void
-RegisterXactCallback(XactCallback callback, void *arg)
+sift_xact_callback(XactCallback callback, void *arg)
 {
 }
 
 void
-RegisterSubXactCallback(SubXactCallback callback, void *arg)
+sift_subxact_callback(SubXactCallback callback, void *arg)
 {
 }
 

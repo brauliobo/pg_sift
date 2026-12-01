@@ -136,6 +136,7 @@ sift_dv_cursor_init(SiftDvCursor *c, const SiftDvGran *g)
 static inline const SiftDvXmaxEntry *
 sift_dv_cursor_find(SiftDvCursor *c, uint16 row, bool *dead)
 {
+	*dead = false;
 	if (c->gran == NULL)
 		return NULL;
 	while (c->pos < c->gran->ndead && c->gran->rows[c->pos] < row)

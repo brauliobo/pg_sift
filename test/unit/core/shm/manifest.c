@@ -44,6 +44,7 @@ sub_fetch_then(volatile pg_atomic_uint32 *ptr, int32 sub)
 
 #include "test/unit/core/shm/stub_lwlock.h"
 
+int			MaxBackends = 128;
 int			sift_shared_cache_kb = 1024;
 char	   *sift_test_dsm_fail;
 volatile uint32 InterruptHoldoffCount;

@@ -29,6 +29,7 @@ ErrorContextCallback *error_context_stack;
 static SiftRowVer vers[SIFT_GRANULE_ROWS];
 static int	in_progress_calls;
 static uint32 dead_found;
+static const SiftDvGran *deletes;
 
 void
 pg_re_throw(void)
@@ -91,6 +92,12 @@ sift_f2_pin_release(SiftF2PartPin *pin)
 {
 }
 
+const SiftDvGran *
+sift_f2_pin_dv_granule(Relation rel, SiftF2PartPin *pin, uint32 g)
+{
+	return deletes;
+}
+
 SiftRowVer *
 sift_part_read_vers(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g)
 {
@@ -107,7 +114,28 @@ sift_f2_pin_granule_tids(Relation rel, SiftF2PartPin *pin, uint32 g, uint64 *out
 static void
 on_dead(void *vac_ctx, const uint64 *tids, uint32 ntids)
 {
+	const uint32 extra = deletes != NULL;
+	const uint32 expected = SIFT_GRANULE_ROWS / WRITERS + extra;
+
+	SIFT_CHECKF(ntids == expected, "%u dead rows, expected %u", ntids, expected);
+	if (extra)
+		SIFT_CHECK(tids[0] == deletes->rows[0]);
+	for (uint32 i = extra; i < ntids; i++)
+		SIFT_CHECK(tids[i] == (i - extra) * WRITERS + (ABORTED_XID - 1000));
 	dead_found += ntids;
+}
+
+static void
+test_cursor_miss(const SiftDvGran *dv)
+{
+	SiftDvCursor cursor;
+	bool		dead = true;
+
+	sift_dv_cursor_init(&cursor, NULL);
+	SIFT_CHECK(sift_dv_cursor_find(&cursor, 0, &dead) == NULL && !dead);
+	sift_dv_cursor_init(&cursor, dv);
+	SIFT_CHECK(sift_dv_cursor_find(&cursor, dv->rows[0], &dead) == dv->xmax && dead);
+	SIFT_CHECK(sift_dv_cursor_find(&cursor, dv->rows[0] + 1, &dead) == NULL && !dead);
 }
 
 int
@@ -121,13 +149,22 @@ main(void)
 	VacCtx		vc = {.parts_total = 1};
 	SiftPartitionEntry e = {0};
 	SiftPartDesc d = {0};
+	uint16		mark = 1;
+	SiftDvXmaxEntry xmax = {.xmax = InvalidTransactionId};
+	const SiftDvGran dv = {.ndead = 1,.rows = &mark,.xmax = &xmax};
 
+	test_cursor_miss(&dv);
 	part.hdr.ngranules = 1;
 	the_pin = &pin;
 	for (uint32 r = 0; r < SIFT_GRANULE_ROWS; r++)
 		vers[r] = (SiftRowVer) {.xmin = 1000 + r % WRITERS};
-	collect_part(&vc, &store, &e, &d, 900);
-	SIFT_CHECKF(dead_found == SIFT_GRANULE_ROWS / WRITERS, "%u rows dead, the aborted writer inserted %u", dead_found, SIFT_GRANULE_ROWS / WRITERS);
-	SIFT_CHECKF(in_progress_calls <= WRITERS, "a granule of %d interleaved writers asked the process array %d times", WRITERS, in_progress_calls);
+	for (int i = 0; i < 2; i++)
+	{
+		deletes = i == 0 ? NULL : &dv;
+		dead_found = in_progress_calls = 0;
+		collect_part(&vc, &store, &e, &d, 900);
+		SIFT_CHECKF(dead_found == SIFT_GRANULE_ROWS / WRITERS + i, "%u rows dead with %d deletion marks", dead_found, i);
+		SIFT_CHECKF(in_progress_calls <= WRITERS, "a granule of %d interleaved writers asked the process array %d times", WRITERS, in_progress_calls);
+	}
 	return sift_check_summary();
 }

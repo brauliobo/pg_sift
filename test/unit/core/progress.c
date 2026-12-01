@@ -16,6 +16,7 @@
 
 #include "test/unit/core/shm/stub_lwlock.h"
 
+int			sift_test_mutant;
 int			MyProcPid = 4242;
 Oid			MyDatabaseId = 5;
 BackendType MyBackendType = B_BACKEND;
@@ -36,13 +37,13 @@ before_shmem_exit(pg_on_exit_callback function, Datum arg)
 }
 
 void
-RegisterXactCallback(XactCallback callback, void *arg)
+sift_xact_callback(XactCallback callback, void *arg)
 {
 	xact_cb = callback;
 }
 
 void
-RegisterSubXactCallback(SubXactCallback callback, void *arg)
+sift_subxact_callback(SubXactCallback callback, void *arg)
 {
 	subxact_cb = callback;
 }

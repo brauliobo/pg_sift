@@ -5,7 +5,7 @@
  * (relation, partition) hash picks, shared by the appends of the writers of a partition and exclusive by the flush, the split and the compaction that rewrite it. The heavy tier is the page lock
  * of the relation at SIFT_PART_LOCK_BLKNO(part_id): for a hold that spans buffer I/O or waits for a transaction, where the deadlock detector has to see the wait. The writers of the column deltas
  * of a partition that only add to the newest page of its chain hold that page lock in ShareLock, which every other holder's ExclusiveLock excludes, and take turns on the content lock of the page.
- * The block numbers of every virtual lock of a format 2 relation are at the top of the block number space, 0xFFFFE000 and up, above any block a relation has (the 32 bit block number of a
+ * The block numbers of every virtual lock of a format 2 relation are at the top of the block number space, 0xFFFF6000 and up, above any block a relation has (the 32 bit block number of a
  * relation ends at 0xFFFFFFFE, the relation size limit of the server is far below 0xFFFF0000), so none of them is a block of the relation.
  *
  * The order of acquisition, ascending, never back: the key lock of a unique index (the page lock of the hash of the key, never held while waiting for a transaction), the relation-wide F2 locks (maintenance, split), the stripe or page lock of a partition (two partitions in ascending stripe order,
@@ -30,11 +30,11 @@
 #define SIFT_UNIQUE_LOCK_BASE		0xFFFF8000U		/* the rows of one key of a unique index, one of SIFT_UNIQUE_LOCK_SLOTS by the hash of the key: held from the lookup of a key to the write of its row (f2_unique.c) */
 #define SIFT_UNIQUE_LOCK_SLOTS		16384U
 
-#define SIFT_PART_LOCK_BASE			0xFFFFF000U
+#define SIFT_PART_LOCK_BASE			0xFFFF6000U
 #define SIFT_PART_LOCK_SLOTS		4096U
 #define SIFT_PART_LOCK_STRIPES		1024U
 
-#define SIFT_SLAB_FLUSH_LOCK_BASE	0xFFFFF400U
+#define SIFT_SLAB_FLUSH_LOCK_BASE	0xFFFF7000U
 #define SIFT_SLAB_FLUSH_LOCK_BLKNO(part_id) (SIFT_SLAB_FLUSH_LOCK_BASE + ((part_id) & (SIFT_PART_LOCK_SLOTS - 1)))
 
 #define SIFT_F2_MAINT_LOCK_BLKNO	0xFFFFF800U		/* relation-wide maintenance, VACUUM, the orphan sweep */
@@ -56,9 +56,10 @@ StaticAssertDecl(SIFT_UNIQUE_LOCK_BASE >= 0xFFFF0000U, "the unique key locks are
 StaticAssertDecl(SIFT_UNIQUE_LOCK_BASE + SIFT_UNIQUE_LOCK_SLOTS <= SIFT_LOCK_REL_BULK_BLKNO, "the unique key locks end before the row lock escalation blocks");
 StaticAssertDecl(SIFT_LOCK_REL_BULK_BLKNO >= 0xFFFF0000U, "the row lock escalation blocks are above the blocks of a relation");
 StaticAssertDecl(SIFT_LOCK_PART_ESC_BASE == SIFT_LOCK_REL_BULK_BLKNO + 1U, "the partition escalation blocks follow the relation's");
-StaticAssertDecl(SIFT_LOCK_PART_ESC_BASE + SIFT_LOCK_PART_ESC_SLOTS <= SIFT_PART_LOCK_BASE, "the escalation blocks end before the page locks of the partitions");
+StaticAssertDecl(SIFT_LOCK_PART_ESC_BASE + SIFT_LOCK_PART_ESC_SLOTS <= SIFT_F2_MAINT_LOCK_BLKNO, "the escalation blocks end before the F2 locks");
 StaticAssertDecl(SIFT_PART_LOCK_BASE >= 0xFFFF0000U, "the virtual lock blocks are above the blocks of a relation");
-StaticAssertDecl(SIFT_PART_LOCK_BASE + SIFT_PART_LOCK_SLOTS <= SIFT_F2_MAINT_LOCK_BLKNO, "the page locks of the partitions end before the F2 locks");
+StaticAssertDecl((uint64) SIFT_PART_LOCK_BASE + SIFT_PART_LOCK_SLOTS <= SIFT_SLAB_FLUSH_LOCK_BASE, "the partition locks end before the slab flush locks");
+StaticAssertDecl((uint64) SIFT_SLAB_FLUSH_LOCK_BASE + SIFT_PART_LOCK_SLOTS <= SIFT_UNIQUE_LOCK_BASE, "the slab flush locks end before the unique key locks");
 StaticAssertDecl(SIFT_VM_LOCK_BASE + SIFT_VM_LOCK_SLOTS <= SIFT_COMPACT_LOCK_BASE, "the VM locks end before the compaction locks");
 StaticAssertDecl(SIFT_COMPACT_LOCK_BASE + SIFT_COMPACT_LOCK_SLOTS <= InvalidBlockNumber, "the compaction locks are valid block numbers");
 StaticAssertDecl(SIFT_F2_SPLIT_LOCK_BLKNO < InvalidBlockNumber, "the F2 locks are valid block numbers");

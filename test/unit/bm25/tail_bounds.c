@@ -19,7 +19,7 @@ volatile sig_atomic_t InterruptPending = 0;
 static uint64 weighed;
 
 float4
-sift_kern_ub_weight(float4 w, double avgdl_now, double avgdl_ref, int nterms)
+sift_leaf_ub_weight(const SiftPlan *p, const EvalLeaf *l, int s, float4 w)
 {
 	weighed++;
 	return w;
@@ -52,9 +52,17 @@ main(void)
 	SIFT_CHECKF(sift_plan_tail_settled(p, NLEAVES * 1.01f), "a K-th score above every bound settles the leaves");
 	SIFT_CHECKF(weighed <= 4 * NLEAVES * NSEGS, "%llu weights for %d leaves in %d segments", (unsigned long long) weighed, NLEAVES, NSEGS);
 	SIFT_CHECKF(!sift_plan_tail_settled(p, NLEAVES * 0.99f), "a K-th score under the bound of a leaf and the others does not settle it");
-	p->leaves[0] = (EvalLeaf) {.nterms = calloc(NSEGS, sizeof(int))};
+	int			nterms[NSEGS] = {0};
+
+	p->leaves[0] = (EvalLeaf) {.nterms = nterms};
 	p->ndeferred--;
 	SIFT_CHECKF(sift_plan_tail_settled(p, NLEAVES - 0.5f), "a leaf that does not score adds nothing to the bound of the others");
 	SIFT_CHECKF(!sift_plan_tail_settled(p, NLEAVES - 1.5f), "the bound of a leaf is its own and that of the other scoring leaves");
+	free(p->seg[0]->hdr);
+	for (int s = 0; s < NSEGS; s++)
+		free(p->seg[s]);
+	free(p->seg);
+	free(p->leaves);
+	free(p);
 	return sift_check_summary();
 }

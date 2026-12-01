@@ -14,7 +14,8 @@
 #include "bm25/inv.c"
 
 #define TERM_LEN	255
-#define NTERMS		((int) (INV_MAX_BUDGET / TERM_LEN + 4096))
+#define TERM_BYTES	((Size) 256 << 20)
+#define NTERMS		((int) (TERM_BYTES / TERM_LEN + 1))
 
 uint64
 sift_seg_postings(Size budget)
@@ -33,7 +34,7 @@ main(void)
 {
 	char	   *text = malloc(NTERMS + TERM_LEN);
 	SiftTermFreq *terms = calloc(NTERMS, sizeof(SiftTermFreq));
-	SiftInvBuf *b = sift_inv_create(INV_MAX_BUDGET, CurrentMemoryContext, false);
+	SiftInvBuf *b = sift_inv_create(TERM_BYTES, CurrentMemoryContext, false);
 	ItemPointerData tid;
 	uint64		seed = 1;
 
@@ -44,6 +45,7 @@ main(void)
 	ItemPointerSet(&tid, 0, 1);
 	sift_inv_add(b, &tid, terms, NTERMS, NTERMS);
 	SIFT_CHECKF(b->nterms == (uint32) NTERMS, "%u terms of %d", b->nterms, NTERMS);
+	SIFT_CHECK(b->tlen > TERM_BYTES);
 	SIFT_CHECKF(b->tlen <= b->tcap, "%zu bytes of terms in an array of %zu", (size_t) b->tlen, (size_t) b->tcap);
 	for (int i = 0; i < NTERMS; i += 4093)
 		SIFT_CHECKF(memcmp(b->tbytes + b->terms[i].term_off, text + i, TERM_LEN) == 0, "term %d lost its bytes", i);
