@@ -1,9 +1,4 @@
-/*
- * col/f2/scan/scan.c - the scan of an index of format major 2: the quals are turned into predicates on leaves (col/amscan/preds.c), the partitions, parts and granules the key range and
- * the zones rule out are not read (f2_prune.c), the rest are decoded for the leaves the predicates name only, and the TIDs of the rows that pass are returned, those the deletion
- * vectors and the pending deletes say are dead left out. A row is returned exact when every predicate was decided on its stored values, so the heap need not test the quals again;
- * a row a leaf could not hold (a wide number, an overflow value, a pattern the stored bytes cannot judge) is returned for the heap to decide. The heap still checks visibility.
- */
+/* Scan an index using its predicate, key and zone filters. The heap checks visibility and rechecks undecidable matches. */
 #include "postgres.h"
 #include "access/relscan.h"
 #include "access/transam.h"
@@ -32,6 +27,7 @@
 #include "col/granule/cfilt/str_simd.h"
 #include "col/skip/skip.h"
 #include "core/memtrack.h"
+#include "core/scan_types.h"
 #include "core/popcount.h"
 #include "core/errctx.h"
 #include "core/meta_peek.h"
@@ -457,6 +453,8 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		uint32		live;
 		uint16		arows[SIFT_POINT_ROWS_MAX];
 		const uint16 *rows;
+		const uint64 *mask = s->row_mask != NULL ? s->row_mask->rows(s->row_mask->arg, s->part->part_gen, g) : NULL;
+
 		CHECK_FOR_INTERRUPTS();
 		if (wi == 0 && s->preloaded == NULL)
 			prune_window(rel, s, schema, pin, pp, dir, dir, zones, g0, g, Min(SIFT_PF_WINDOW_GRANULES, g1 - g), (g - g0) / SIFT_PF_WINDOW_GRANULES, exc, nexc, tix, &win);
@@ -467,8 +465,10 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 			s->survey_granules++;
 			continue;
 		}
+		if (mask != NULL && sift_scan_mask_empty(mask, dir[g].nrows))
+			continue;
 		dg = sift_f2_pin_dv_granule(rel, pin, g);
-		if (s->gran_sink != NULL && s->bridge == NULL && s->cands == NULL && s->preloaded == NULL)
+		if (mask == NULL && s->gran_sink != NULL && s->bridge == NULL && s->cands == NULL && s->preloaded == NULL)
 		{
 			for (int k = 0; k < s->npreds; k++)
 			{
@@ -479,7 +479,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 							 .decided = win.decided + (Size) wi * np,.zones = offer_zones,.exceptions = offer_exc,.pend_hit = pend_hit,.patch = sift_cdi_scan_granule_map(s, g),.px = px,.vis = SIFT_GVIS_HEAP}))
 				continue;
 		}
-		if (s->pinwin != NULL && sift_pin_win_take(s->pinwin, rel, s, schema, pin, pp, g, win.decided + (Size) wi * np, px, snap))
+		if (mask == NULL && s->pinwin != NULL && sift_pin_win_take(s->pinwin, rel, s, schema, pin, pp, g, win.decided + (Size) wi * np, px, snap))
 		{
 			F2_GRANS(s, scanned);
 			continue;
@@ -518,6 +518,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 			if (n & 63)
 				active[n / 64] = (UINT64CONST(1) << (n & 63)) - 1;
 		}
+		sift_scan_mask_intersect(mask, active, n);
 		sift_f2_scan_stride_mask(rel, part, pp, g, n, active);
 		live = sift_f2_scan_bridge_probe(rel, s, g, &lg, &v, dg, px, pend_hit, snap, active) == 0 ? 0 : sift_f2_filter_chunks(rel, s, g, &lg, &v, pp, exceptions, decided, active);
 		if (live == 0)
@@ -932,7 +933,6 @@ stage_for_scan(IndexScanDesc scan, F2Scan *s, const SiftColSchema *schema)
 		sift_stage_flush(scan->indexRelation);
 }
 
-/* pg_stat_*_indexes.idx_scan and the Index Searches of EXPLAIN: a scan counts once, when it starts reading */
 void
 sift_f2_scan_count(IndexScanDesc scan)
 {

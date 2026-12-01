@@ -5,7 +5,7 @@
  * the index of its key (a slot more for NULL), the accumulators of the groups are one dense array. When the array fits shared memory
  * every workgroup adds into its own copy and merges it into the result once, else the rows add into the result directly.
  */
-#include "common_agg.glsl"
+#include "common.glsl"
 
 layout(local_size_x = 256) in;
 

@@ -6,7 +6,7 @@
  * granules its workgroup takes, and adds them into registers (common_ungrouped.glsl reduces them). vk_agg_fast_ungrouped.comp is the same
  * for the programs that only read columns and compare them with constants.
  */
-#include "common_agg.glsl"
+#include "common.glsl"
 #define AGG_KIND(a) ctl[J_AGGKIND + (a)]
 #include "common_ungrouped.glsl"
 

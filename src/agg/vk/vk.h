@@ -29,10 +29,10 @@
 #define SIFT_VK_MAXAGGS			16
 #define SIFT_VK_MAXKEYS			8
 #define SIFT_VK_GRANULE_ROWS	8192
+#define SIFT_VK_RETRY_WORDS		(SIFT_VK_GRANULE_ROWS / 64)
 #define SIFT_VK_MAX_DENSE_WORDS	(1u << 20)
 #define SIFT_VK_SLAB_BYTES		((uint64_t) 4 << 20)
 /* the device memory the shared worker holds at its peak: the cache, what it holds besides (its context, the work buffers of the slots, the result buffers: 100 MiB measured) and the table of a job */
-#define SIFT_VK_VRAM_ENVELOPE	((uint64_t) 369 << 20)
 #define SIFT_VK_VRAM_FIXED		((uint64_t) 100 << 20)
 #define SIFT_VK_CACHE_MIN		((uint64_t) 28 << 20)	/* the cache a job with the largest table leaves: the sizes the cache is asked for are a ceiling it gives back down to this */
 
@@ -49,7 +49,8 @@ typedef enum SiftVkStatus
 	SIFT_VK_PROG_ERROR,			/* a live row raised an error of the program: res.err_* name the row, the CPU raises the error */
 	SIFT_VK_NEED_BYTES,			/* a chunk the job left out (bytes NULL) is not on the device: the caller sends it */
 	SIFT_VK_NONFINITE,			/* a sum of floats is not finite: whether finite values overflowed (an error) or the table holds an infinity (a value) is the CPU's to tell: run the scan on the CPU */
-	SIFT_VK_CANCELLED			/* the query was cancelled while the run waited for the device: the caller checks for interrupts, and runs the scan on the CPU if none is raised */
+	SIFT_VK_CANCELLED,			/* the query was cancelled while the run waited for the device: the caller checks for interrupts, and runs the scan on the CPU if none is raised */
+	SIFT_VK_PARTIAL			/* hash groups and the rows that did not reach them */
 } SiftVkStatus;
 
 typedef enum SiftVkMode
@@ -106,6 +107,7 @@ typedef struct SiftVkTabKey
 	uint64_t	manifest_gen;	/* the manifest generation the parts were read at */
 	uint64_t	col_mask[4];	/* the leaves of the columns of the slots, one bit each (leaf modulo 256) */
 	uint64_t	granules;		/* a signature of the granule range, its parts and the physical columns in slot order */
+	uint64_t	strided;
 } SiftVkTabKey;
 
 typedef struct SiftVkChunk
@@ -158,6 +160,7 @@ typedef struct SiftVkJob
 	uint64_t	est_groups;		/* HASH: the groups to expect (0: the rows) */
 	uint64_t	tables;			/* the table the largest job of the scan this job is part of takes: the cache is sized for it from the first job of the scan, so that the chunks it brings stay (0: this job's own) */
 	SiftVkFinish finish;		/* HASH */
+	bool		partial;		/* track unaggregated rows for a CPU continuation */
 	SiftVkTopk	topk;			/* HASH, FIN_TOPK */
 	uint32_t	topn_k;			/* TOPN: the rows wanted */
 	bool		topn_desc;
@@ -186,6 +189,8 @@ typedef struct SiftVkResult
 	uint32_t	rec_words;		/* HASH: a record is the nkeys key words, the NULL mask of the key, the rows, 3 words per aggregate */
 	const int64_t *cand;		/* TOPN: ncand pairs (sort key, granule << 32 | row | 1 << 62 when the key is NULL) */
 	uint32_t	ncand;
+	const uint64_t *retry;		/* ngran bitmaps of rows that still need aggregation */
+	uint32_t	retry_words;
 	uint64_t	distinct;		/* HASH, FIN_COUNT */
 	bool		fast;			/* a fast kernel ran the job (agg/vk/fast.c) */
 	bool		tab_hit;		/* the descriptor table of the job came from the device: no chunk was looked up */
@@ -218,7 +223,7 @@ typedef struct SiftVkCaps
 	uint32_t	subgroup_size;
 	double		pcie_gbps;
 	double		vram_gbps;		/* measured at open */
-	uint64_t	vram_bytes, vram_budget_free, cache_bytes;
+	uint64_t	vram_bytes, vram_budget_free, table_bytes, cache_bytes;
 	uint32_t	pci_bus, pci_dev;
 } SiftVkCaps;
 
@@ -268,7 +273,6 @@ extern bool sift_vk_set_cache(SiftVk *vk, uint64_t bytes);
 /* The bytes of the table of groups and of the result a hash job takes (0 for the other kinds): what a scan names in SiftVkJob.tables so that the cache is sized once */
 extern uint64_t sift_vk_job_tables(const SiftVkJob *job);
 extern bool sift_vk_fit_cache(SiftVk *vk, uint64_t tables);
-extern void sift_vk_set_envelope(SiftVk *vk, uint64_t envelope, uint64_t fixed);
 /* How much of the chunks the cache holds, for the routing of the scan: the share of the n chunks that are resident, 0..1 */
 extern double sift_vk_resident_share(SiftVk *vk, const SiftVkKey *keys, uint32_t n);
 /* resident[i] = whether the chunk keys[i] is on the device, in one pass that looks ahead in the table; returns the number that are */

@@ -7,7 +7,7 @@
  * the key and the initial accumulators, then publishes the state) and adds into the accumulators with atomics. The table is cut for the
  * groups expected; when it fills, the overflow word of the result says so and the host runs the scan again elsewhere.
  */
-#include "common_agg.glsl"
+#include "common.glsl"
 
 layout(local_size_x = 256) in;
 
@@ -50,6 +50,7 @@ void main()
 			while (any_pending(pending))
 				if (pending)
 					probe_step(pending, slot, probes, spins, base, h, kw, nk, nm, naggs);
+			mark_retry(live, base, gi, r);
 			bool todo = live && base != 0xFFFFFFFFu, m, lead;
 			uint singles = 0u;
 			int64_t n;

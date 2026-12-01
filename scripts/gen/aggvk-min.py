@@ -128,7 +128,7 @@ out.append("""/*
 #endif
 """ % version)
 for d in wanted["define"]:
-    if d in ("VK_NULL_HANDLE",):
+    if d in ("VK_NULL_HANDLE", "VK_DEFINE_HANDLE", "VK_DEFINE_NON_DISPATCHABLE_HANDLE"):
         continue
     out.append(defines[d].rstrip())
 out.append("")

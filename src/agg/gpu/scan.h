@@ -4,8 +4,8 @@
  *
  * The aggregate asks for the device once, before it scans: sift_gpu_agg gives back the groups that the device made of the parts it could read, or NULL when the CPU runs everything. The CPU then
  * scans what the device did not take (the slab, the parts with pending deletes or unsettled writers, any part sift_gpu_agg_covers refuses) into the same groups. Whatever goes wrong on the device
- * (lost, timeout, a chunk it cannot decode, a table too small) discards what it folded and the CPU runs the whole scan; an error of the program (division by zero, a value out of range) is raised as
- * PostgreSQL raises it.
+ * (lost, timeout, a chunk it cannot decode) discards what it folded and the CPU runs the whole scan. A full hash table returns its groups and a bitmap of the remaining rows.
+ * A program error is raised as PostgreSQL raises it.
  */
 #ifndef SIFT_AGG_GPU_SCAN_H
 #define SIFT_AGG_GPU_SCAN_H
@@ -175,11 +175,12 @@ typedef struct SiftGpuRun
 	uint32		granules;
 	uint32		resident;
 	uint32		uploaded;
-	uint32		batches;
+	uint32		batches, partial_jobs;
 	uint64		bytes_up;
 	uint64		bytes_lz4;
 	SiftVkTimes times;
 	SiftGpuPlan *plan;
+	const uint64 **retry;		/* by plan granule, allocated only after a partial result */
 } SiftGpuRun;
 
 /*

@@ -6,7 +6,7 @@
  * granule and its row, to the candidate list; the host picks the K best. The list is cut at the capacity of the job: a scan that
  * overflows it is run again with a tighter threshold or on the CPU.
  */
-#include "common_agg.glsl"
+#include "common.glsl"
 
 layout(local_size_x = 256) in;
 

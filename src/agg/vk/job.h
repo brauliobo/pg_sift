@@ -11,6 +11,7 @@
 /* what a job needs of the device, worked out once: the accumulators and the table */
 typedef struct Plan
 {
+	uint32_t	retry_words;
 	uint32_t	acc_words;		/* UNGROUPED, DENSE: the words of the result */
 	uint32_t	groups, stride;	/* DENSE: the groups and the words of one; HASH: the u64 words of a slot */
 	uint32_t	ht_mask, ht_maxload;

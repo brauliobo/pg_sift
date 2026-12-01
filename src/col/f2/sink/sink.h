@@ -163,6 +163,8 @@ extern void sift_f2_scan_set_bridge(IndexScanDesc scan, const struct SiftTidBrid
 extern void sift_f2_scan_set_tid_range(IndexScanDesc scan, uint64 lo, uint64 hi);
 
 /* The parts of the generations given (ascending; they must outlive the scan) are not read: the slabs, the pending deletes and every other part are as in any scan. Call it after the rescan. */
+struct SiftScanRowMask;
+extern void sift_f2_scan_set_row_mask(IndexScanDesc scan, const struct SiftScanRowMask *mask);
 extern void sift_f2_scan_skip_parts(IndexScanDesc scan, const uint64 *gens, int ngens);
 
 /* The scan reads the manifest of the plan given (which must outlive it) and flushes no stage: the caller made the plan after its own flush, so the parts it left out and the rows the scan reads are one version of the relation, whatever commits meanwhile (and a hot standby has nothing to flush) */

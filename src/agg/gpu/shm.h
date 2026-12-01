@@ -17,7 +17,7 @@
 #include "agg/vk/vk.h"
 
 #define SIFT_GPU_SHM_NAME			"sift_gpu_shm"
-#define SIFT_GPU_SHM_VERSION		5
+#define SIFT_GPU_SHM_VERSION		6
 #define SIFT_GPU_SLOTS				8
 /* MEM[MEM-VK-02]: SiftGpuShm staging DSM (SIFT_GPU_SLOTS * 4MiB = 32MiB of pinned shared memory, pages of idle slots dropped from the worker; was 4 * 16MiB) */
 #define SIFT_GPU_STAGE_BYTES		((Size) 4 << 20)
@@ -44,6 +44,7 @@ typedef enum SiftGpuSlotState
 	SIFT_GPU_S_CLAIMED,			/* a backend fills it */
 	SIFT_GPU_S_SUBMITTED,
 	SIFT_GPU_S_RUNNING,
+	SIFT_GPU_S_PAGE,			/* a result page awaiting its owner */
 	SIFT_GPU_S_DONE
 } SiftGpuSlotState;
 
@@ -96,6 +97,7 @@ typedef struct SiftGpuWireJob
 	uint64		est_groups;
 	uint64		tables;
 	SiftVkFinish finish;
+	bool		partial;
 	SiftVkTopk	topk;
 	uint32		topn_k;
 	bool		topn_desc;
@@ -172,9 +174,8 @@ extern SiftVk *sift_gpu_local_open(const char **why);
 extern void sift_gpu_conn_close(SiftGpuConn *c);
 extern const SiftVkCaps *sift_gpu_conn_caps(const SiftGpuConn *c);
 extern bool sift_gpu_conn_shared(const SiftGpuConn *c);
-/* The most bytes of chunks one job carries, and of result it can bring back (a job whose groups would not fit goes to the CPU) */
+/* The most bytes of chunks one job carries. */
 extern uint64 sift_gpu_conn_batch_bytes(const SiftGpuConn *c);
-extern uint64 sift_gpu_conn_result_bytes(const SiftGpuConn *c);
 /* resident[i] = 1 when the chunk of keys[i] is on the device now, once its cache is sized for jobs whose tables take `tables` bytes (SiftVkJob.tables) */
 extern void sift_gpu_conn_resident(SiftGpuConn *c, uint64 tables, const SiftVkKey *keys, uint32 n, uint8 *resident);
 /*

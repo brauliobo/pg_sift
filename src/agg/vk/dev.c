@@ -485,6 +485,9 @@ make_device(SiftVk *vk, uint64_t cache_bytes)
 	ci.queueFamilyIndex = vk->tf;
 	CK(vk->vkCreateCommandPool(vk->dev, &ci, NULL, &vk->tpool));
 	vk->cache_want = cache_bytes;
+	vk->envelope = heap_budget_free(vk) / (vk->caps.uma || vk->caps.software ? 16 : 2);
+	vk->caps.table_bytes = vk->envelope > SIFT_VK_VRAM_FIXED + SIFT_VK_CACHE_MIN ?
+		vk->envelope - SIFT_VK_VRAM_FIXED - SIFT_VK_CACHE_MIN : 0;
 	if (!make_cache(vk, cache_bytes) || !make_pipelines(vk) || !make_slots(vk))
 		return false;
 	calibrate(vk);

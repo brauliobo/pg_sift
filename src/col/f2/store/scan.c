@@ -10,6 +10,8 @@
  */
 #include "postgres.h"
 
+#include "core/scan_types.h"
+
 #include "access/htup_details.h"
 #include "lib/ilist.h"
 #include "pgstat.h"
@@ -174,6 +176,7 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 	if (s->vis->granule != NULL)
 		s->vis->granule(p);
 	exact = select_candidates(p, n, candidates);
+	sift_scan_mask_intersect(p->r->row_mask, candidates, n);
 	for (int w = 0; w * 64 < n; w++)
 		for (uint64 bits = candidates[w]; bits != 0; bits &= bits - 1)
 		{
@@ -531,13 +534,19 @@ granule_load(SiftStorePart *p, uint32 g)
 	const SiftStoreScan *s = p->s;
 	bool		pruned;
 
-	if (granule_answered(p, g) || bound_excludes(p, g))
+	const SiftScanRowMask *filter = s->o->row_mask;
+	const uint64 *mask = filter != NULL ? filter->rows(filter->arg, p->d->part_gen, g) : NULL;
+
+	p->r->row_mask = mask;
+	if (mask != NULL && sift_scan_mask_empty(mask, p->pin->gdir[g].nrows))
+		return false;
+	if ((mask == NULL && granule_answered(p, g)) || bound_excludes(p, g))
 		return false;
 	pruned = zones_exclude(p, g);
 	count_granule(s, pruned);
 	if (pruned)
 		return false;
-	if (part_handed_over(p, g))
+	if (mask == NULL && part_handed_over(p, g))
 		return false;
 	p->r->gb = sift_f2_gbuf_load(s->o->rel, s->store, p->pin, g);
 	if (s->delta != NULL)

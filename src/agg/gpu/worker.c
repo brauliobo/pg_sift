@@ -60,12 +60,6 @@ sift_gpu_conn_batch_bytes(const SiftGpuConn *c)
 	return 0;
 }
 
-uint64
-sift_gpu_conn_result_bytes(const SiftGpuConn *c)
-{
-	return 0;
-}
-
 void
 sift_gpu_conn_resident(SiftGpuConn *c, uint64 tables, const SiftVkKey *keys, uint32 n, uint8 *resident)
 {
@@ -213,6 +207,7 @@ wire_pack(char *stage, SiftGpuWireJob *wj, const SiftVkJob *job, const char **wh
 	wj->est_groups = job->est_groups;
 	wj->tables = job->tables;
 	wj->finish = job->finish;
+	wj->partial = job->partial;
 	wj->topk = job->topk;
 	wj->topn_k = job->topn_k;
 	wj->topn_desc = job->topn_desc;
@@ -233,7 +228,7 @@ wire_unpack(char *stage, const SiftGpuWireJob *wj)
 	SiftVkChunk *chunk = palloc(Max(wj->nchunks, 1) * sizeof(SiftVkChunk));
 	SiftVkGranule *gran = palloc0(Max(wj->ngran, 1) * sizeof(SiftVkGranule));
 	SiftVkJob	job = {.mode = wj->mode,.ncols = wj->ncols,.ngran = wj->ngran,.nops = wj->nops,.npool = wj->npool,.where_slot = wj->where_slot,
-	.nkeys = wj->nkeys,.naggs = wj->naggs,.est_groups = wj->est_groups,.tables = wj->tables,.finish = wj->finish,.topk = wj->topk,.topn_k = wj->topn_k,.topn_desc = wj->topn_desc,
+	.nkeys = wj->nkeys,.naggs = wj->naggs,.est_groups = wj->est_groups,.tables = wj->tables,.finish = wj->finish,.partial = wj->partial,.topk = wj->topk,.topn_k = wj->topn_k,.topn_desc = wj->topn_desc,
 	.topn_nulls = wj->topn_nulls,.sort_float = wj->sort_float,.sort_reg = wj->sort_reg,.max_cand = wj->max_cand,.tab = wj->tab};
 
 	for (uint32 k = 0; k < wj->nchunks; k++)
@@ -323,6 +318,7 @@ worker_lose(SiftGpuSlot *s, uint32 gen, SiftGpuSlotState st)
 		return;
 	s->status = SIFT_VK_LOST;
 	snprintf(s->error, sizeof(s->error), "the GPU worker ended");
+	(void) sift_gpu_slot_move(s, gen, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING);
 	sift_gpu_slot_finish(s, gen, SIFT_GPU_S_RUNNING);
 }
 
@@ -365,7 +361,7 @@ worker_exit(pg_attribute_unused() int code, Datum arg)
 		const uint32 gen = sift_gpu_slot_gen(w);
 		const SiftGpuSlotState sst = sift_gpu_slot_state(w);
 
-		if ((sst == SIFT_GPU_S_RUNNING && s == worker->cur && gen == worker->gen) || (sst == SIFT_GPU_S_SUBMITTED && stopping))
+		if (((sst == SIFT_GPU_S_RUNNING || sst == SIFT_GPU_S_PAGE) && s == worker->cur && gen == worker->gen) || (sst == SIFT_GPU_S_SUBMITTED && stopping))
 			worker_lose(s, gen, sst);
 	}
 	if (stopping)
@@ -422,7 +418,6 @@ worker_open(WorkerState *w, const char *device, bool software, uint64 cache_byte
 	if (w->seat.opens != opens)
 	{
 		sift_vk_set_account(vk, account_to, &w->shm->host_bytes);
-		sift_vk_set_envelope(vk, SIFT_VK_VRAM_ENVELOPE, SIFT_VK_VRAM_FIXED);
 		caps_publish(w->shm, sift_vk_caps(vk));
 	}
 	return true;
@@ -461,24 +456,35 @@ serve_run(WorkerState *w, SiftGpuSlot *s, char *stage)
 	uint64		acc = (uint64) res.acc_words * 8,
 				cand = (uint64) res.ncand * 16;
 
-	if (st == SIFT_VK_OK && ALIGN8(acc) + cand > SIFT_GPU_STAGE_BYTES)
-	{
-		st = SIFT_VK_OVERFLOW;
-		snprintf(s->error, sizeof(s->error), "the result does not fit the staging area of the worker");
-	}
-	else if (st == SIFT_VK_OK)
-	{
-		if (acc > 0)
-			memcpy(stage, res.acc, acc);
-		if (cand > 0)
-			memcpy(stage + ALIGN8(acc), res.cand, cand);
-	}
-	else if (st != SIFT_VK_PROG_ERROR && st != SIFT_GPU_NEED_BYTES)
-		strlcpy(s->error, sift_vk_error(w->seat.vk), sizeof(s->error));
 	s->acc_bytes = acc;
 	s->cand_bytes = cand;
 	s->res = res;
 	s->status = st;
+	if (sift_gpu_result_has_data(st))
+	{
+		const void *data[] = {res.acc, res.cand, res.retry};
+		const uint64 bytes[] = {acc, cand, (uint64) res.retry_words * 8};
+		uint64		left = acc + cand + bytes[2], used = 0;
+
+		for (int i = 0; i < lengthof(data); i++)
+			for (uint64 off = 0; off < bytes[i];)
+			{
+				uint64 n = Min(bytes[i] - off, SIFT_GPU_STAGE_BYTES - used);
+
+				memcpy(stage + used, (const char *) data[i] + off, n);
+				off += n;
+				left -= n;
+				used += n;
+				if (used == SIFT_GPU_STAGE_BYTES && left)
+				{
+					if (!sift_gpu_slot_page(s, w->gen))
+						return;
+					used = 0;
+				}
+			}
+	}
+	else if (st != SIFT_VK_PROG_ERROR && st != SIFT_GPU_NEED_BYTES)
+		strlcpy(s->error, sift_vk_error(w->seat.vk), sizeof(s->error));
 }
 
 /* MEM[MEM-VK-01]: gpu worker jobcx ("sift gpu job" made for each job and deleted when it ends, so none is live while the worker waits or exits idle: the leak gate of leak_test.c finds nothing) */
@@ -492,6 +498,7 @@ serve(WorkerState *w, SiftGpuSlot *s, uint32 gen, char *stage)
 	w->cur = s;
 	w->gen = gen;
 	s->error[0] = '\0';
+	s->res = (SiftVkResult) {0};
 	PG_TRY();
 	{
 		char		err[160];
@@ -513,6 +520,7 @@ serve(WorkerState *w, SiftGpuSlot *s, uint32 gen, char *stage)
 		MemoryContextSwitchTo(w->jobcx);
 		ed = CopyErrorData();
 		FlushErrorState();
+		(void) sift_gpu_slot_move(s, gen, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING);
 		s->status = SIFT_VK_FAIL;
 		strlcpy(s->error, ed->message, sizeof(s->error));
 		if (!sift_gpu_slot_cancelled(s, gen))
@@ -799,12 +807,6 @@ sift_gpu_conn_batch_bytes(const SiftGpuConn *c)
 	return c->shm != NULL ? SIFT_GPU_STAGE_BYTES / 4 * 3 : LOCAL_BATCH_BYTES;
 }
 
-uint64
-sift_gpu_conn_result_bytes(const SiftGpuConn *c)
-{
-	return c->shm != NULL ? SIFT_GPU_STAGE_BYTES : UINT64_MAX;
-}
-
 const char *
 sift_gpu_conn_error(const SiftGpuConn *c)
 {
@@ -820,7 +822,7 @@ submit(SiftGpuConn *c, int i, uint32 gen)
 
 	sift_gpu_slot_set(s, gen, SIFT_GPU_S_SUBMITTED);
 	SetLatch(&GetPGProcByNumber(shm->worker_procno)->procLatch);
-	if (sift_gpu_slot_wait(shm, s, gen))
+	if (sift_gpu_slot_wait(shm, s, gen) != SIFT_GPU_S_FREE)
 		return true;
 	snprintf(c->error, sizeof(c->error), "the GPU worker is gone");
 	sift_gpu_slot_abandon(shm, s, gen);
@@ -836,23 +838,6 @@ fill_request(SiftGpuSlot *s, uint32 kind)
 	strlcpy(s->device, sift_gpu_device, sizeof(s->device));
 }
 
-static void
-take_result(SiftGpuConn *c, const SiftGpuSlot *s, const char *stage, SiftVkResult *res)
-{
-	MemoryContext old;
-
-	MemoryContextReset(c->rcx);
-	old = MemoryContextSwitchTo(c->rcx);
-	*res = s->res;
-	res->acc = NULL;
-	res->cand = NULL;
-	if (s->status == SIFT_VK_OK && s->acc_bytes > 0)
-		res->acc = memcpy(palloc(s->acc_bytes), stage, s->acc_bytes);
-	if (s->status == SIFT_VK_OK && s->cand_bytes > 0)
-		res->cand = memcpy(palloc(s->cand_bytes), stage + ALIGN8(s->acc_bytes), s->cand_bytes);
-	MemoryContextSwitchTo(old);
-}
-
 static SiftVkStatus
 remote_run(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res)
 {
@@ -862,8 +847,8 @@ remote_run(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res)
 	SiftGpuSlot *s;
 	char	   *stage;
 	const char *why;
-	volatile bool answered = false;
-	SiftVkStatus st;
+	bool answered;
+	volatile SiftVkStatus st = SIFT_VK_LOST;
 
 	memset(res, 0, sizeof(*res));
 	if (i < 0)
@@ -883,25 +868,32 @@ remote_run(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res)
 	PG_TRY();
 	{
 		answered = submit(c, i, gen);
+		if (answered)
+		{
+			MemoryContextReset(c->rcx);
+			if (sift_gpu_result_has_data(s->status))
+				answered = sift_gpu_slot_result(shm, s, gen, stage, c->rcx, res);
+			else
+			{
+				*res = s->res;
+				res->acc = res->cand = NULL;
+				res->retry = NULL;
+			}
+			if (answered)
+			{
+				st = (SiftVkStatus) s->status;
+				if (!sift_gpu_result_has_data(st))
+					snprintf(c->error, sizeof(c->error), "%s", s->error);
+				sift_gpu_slot_set(s, gen, SIFT_GPU_S_FREE);
+			}
+			else
+				sift_gpu_slot_abandon(shm, s, gen);
+		}
 	}
 	PG_CATCH();
 	{
 		sift_gpu_slot_abandon(shm, s, gen);
 		PG_RE_THROW();
-	}
-	PG_END_TRY();
-	if (!answered)
-		return SIFT_VK_LOST;
-	st = (SiftVkStatus) s->status;
-	if (st != SIFT_VK_OK)
-		snprintf(c->error, sizeof(c->error), "%s", s->error);
-	PG_TRY();
-	{
-		take_result(c, s, stage, res);
-	}
-	PG_FINALLY();
-	{
-		sift_gpu_slot_set(s, gen, SIFT_GPU_S_FREE);
 	}
 	PG_END_TRY();
 	return st;

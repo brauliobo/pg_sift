@@ -168,6 +168,12 @@ sift_f2_scan_set_scope_router(IndexScanDesc scan, const SiftScopeRouter *router)
 }
 
 void
+sift_f2_scan_set_row_mask(IndexScanDesc scan, const struct SiftScanRowMask *mask)
+{
+	((F2Scan *) scan->opaque)->row_mask = mask;
+}
+
+void
 sift_f2_scan_skip_parts(IndexScanDesc scan, const uint64 *gens, int ngens)
 {
 	F2Scan	   *s = scan->opaque;

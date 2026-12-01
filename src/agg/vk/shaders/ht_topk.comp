@@ -95,6 +95,7 @@ bool equal_before(uint s, uint c)
 #define BIN_LO		256u		/* the least and the greatest value of the groups that can be the K-th, in the words of the list after the histogram */
 #define BIN_HI		257u
 
+shared uint sh_bins[256];
 shared int64_t sh_lo[256];
 shared int64_t sh_hi[256];
 
@@ -125,11 +126,13 @@ void reduce_range(int64_t lo, int64_t hi)
 void histogram(uint c, uint round)
 {
 	uint mask = ctl[J_HT_MASK], nslots = mask + 1u, total = gl_NumWorkGroups.x * 256u, rounds = (nslots + total - 1u) / total;
-	uint cls = uint(res[RES_TK_CLASS]);
+	uint cls = uint(res[RES_TK_CLASS]), tid = gl_LocalInvocationID.x;
 	int64_t lo = 0x7FFFFFFFFFFFFFFFl, hi = -0x7FFFFFFFFFFFFFFFl - 1l;
 
 	if (res[RES_TK_DONE] != 0l || (round != 0u && (cls != 1u || round <= uint(res[RES_TK_SKIP]))))
 		return;
+	sh_bins[tid] = 0u;
+	barrier();
 	for (uint it = 0u; it < rounds; it++)
 	{
 		uint s = gl_GlobalInvocationID.x + it * total;
@@ -143,7 +146,7 @@ void histogram(uint c, uint round)
 		{
 			uint k = comp_class(c, isnull);
 
-			atomicAdd(out64[k], 1l);
+			atomicAdd(sh_bins[k], 1u);
 			if (k == 1u)
 			{
 				int64_t key = int64_t(order_key(c, v) ^ SIGN);
@@ -157,9 +160,12 @@ void histogram(uint c, uint round)
 			uint64_t x = order_key(c, v);
 
 			if (round == 1u || (x >> (72u - 8u * round)) == uint64_t(res[RES_TK_PREFIX]))
-				atomicAdd(out64[uint((x >> (64u - 8u * round)) & 255ul)], 1l);
+				atomicAdd(sh_bins[uint((x >> (64u - 8u * round)) & 255ul)], 1u);
 		}
 	}
+	barrier();
+	if (sh_bins[tid] != 0u)
+		atomicAdd(out64[tid], int64_t(sh_bins[tid]));
 	if (round == 0u)
 		reduce_range(lo, hi);
 }

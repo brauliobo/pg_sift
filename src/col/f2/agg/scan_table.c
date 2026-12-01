@@ -75,7 +75,7 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 {
 	const SiftTidBridge *bridge = NULL;
 	SiftF2Store *store = sift_f2_store_open(rel);
-	SiftStoreScanOpts o = {.rel = rel,.store = store,.snap = snap,.preds = quals->preds,.npreds = quals->npreds,.skip_gens = skip,.nskip_gens = nskip,.grans = &s->grans,
+	SiftStoreScanOpts o = {.rel = rel,.store = store,.snap = snap,.preds = quals->preds,.npreds = quals->npreds,.skip_gens = skip,.nskip_gens = nskip,.row_mask = s->spec->cpu_rows,.grans = &s->grans,
 	.tid_range = s->spec->tid_range,.tid_lo = s->spec->tid_lo,.tid_hi = s->spec->tid_hi};
 	bool		reads;
 
@@ -98,7 +98,7 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 	}
 	o.gran_sink = s->preagg != NULL ? sift_agg_preagg_try_granule : NULL;
 	o.gran_arg = s->preagg;
-	if (s->scope_member == NULL && quals->possible && !s->spec->tid_range && next_chunk == NULL && s->pipe == NULL && (s->group != NULL) != (s->rows != NULL))
+	if (s->spec->cpu_rows == NULL && s->scope_member == NULL && quals->possible && !s->spec->tid_range && next_chunk == NULL && s->pipe == NULL && (s->group != NULL) != (s->rows != NULL))
 		s->par = sift_agg_par_begin(s->spec, s->group, s->rows, s->stats, store->att_first, rel, snap, NULL, NULL);
 	if (s->par != NULL)
 	{

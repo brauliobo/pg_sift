@@ -1,0 +1,1 @@
+agg/gpu_group_parity	src/agg/gpu.c:sift_agg_gpu_agg src/agg/gpu/dict.c:sift_gpu_units_rank src/agg/gpu/scan.c:sift_gpu_agg src/agg/vk/run.c:sift_vk_run

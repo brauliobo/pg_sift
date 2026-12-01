@@ -23,7 +23,7 @@ LDLIBS    = -ldl -lm -lpthread
 
 VKSRC     = $(wildcard $(ROOT)/src/agg/vk/*.c)
 VKOBJ     = $(patsubst $(ROOT)/src/%.c,$(OUT)/%.o,$(VKSRC))
-VKHDR     = $(wildcard $(ROOT)/src/agg/vk/*.h) $(ROOT)/src/agg/vk/vk.h $(ROOT)/src/agg/vk/min.h $(ROOT)/src/agg/vk/spv.h
+VKHDR     = $(wildcard $(ROOT)/src/agg/vk/*.h) $(ROOT)/src/agg/vk/vk.h $(ROOT)/src/agg/vk/min.h $(ROOT)/src/agg/vk/spv.h $(wildcard $(ROOT)/src/agg/vk/shaders/spv_*.inc)
 
 all: $(OUT)/vk_agg_test $(OUT)/vk_agg_bench $(OUT)/vk_agg_cost
 

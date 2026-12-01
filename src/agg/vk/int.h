@@ -23,7 +23,7 @@
 	X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkAllocateMemory) \
 	X(vkFreeMemory) X(vkBindBufferMemory) X(vkMapMemory) X(vkUnmapMemory) X(vkCreateShaderModule) X(vkDestroyShaderModule) \
 	X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout) X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) \
-	X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkAllocateDescriptorSets) \
+	X(vkCreatePipelineCache) X(vkDestroyPipelineCache) X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkAllocateDescriptorSets) \
 	X(vkUpdateDescriptorSets) X(vkCreateCommandPool) X(vkDestroyCommandPool) X(vkAllocateCommandBuffers) X(vkBeginCommandBuffer) \
 	X(vkEndCommandBuffer) X(vkResetCommandBuffer) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) X(vkCmdPushConstants) X(vkCmdDispatch) \
 	X(vkCmdCopyBuffer) X(vkCmdFillBuffer) X(vkCmdPipelineBarrier) X(vkQueueSubmit) X(vkCreateFence) X(vkDestroyFence) X(vkWaitForFences) \
@@ -156,6 +156,7 @@ struct SiftVk
 	VkShaderModule mod[PL_N];
 	VkDescriptorSetLayout dsl;
 	VkPipelineLayout pl;
+	VkPipelineCache pipeline_cache;
 	VkPipeline	pipe[PL_N];
 	VkDescriptorPool dpool;
 	Slot		slot[NSLOT];
@@ -173,11 +174,11 @@ struct SiftVk
 	bool		released;		/* sift_vk_release: the cache is gone, the next job makes it again */
 	bool		trimmed;		/* the buffers of the slots and of the result are gone: the next job makes them again */
 	uint64_t	cache_want;		/* the bytes of cache the device was asked for: the ceiling, caps.cache_bytes is what that came to */
-	uint64_t	envelope, fixed;	/* sift_vk_set_envelope */
+	uint64_t	envelope;
 	void	   *topn_buf;		/* the candidates of the top N of the last job (16 bytes each) */
 	uint64_t	topn_cap;		/* in candidates */
 	/* the cache */
-	uint32_t	nslab;
+	uint32_t	nslab, slab_cap;
 	Slab	   *slab;
 	int64_t		cur;			/* the slab being filled, -1 none */
 	uint64_t	clock;
@@ -237,6 +238,7 @@ void reap_tabs(SiftVk *vk);
 
 /* run.c */
 void trim_job_buffers(SiftVk *vk);
+bool copy_buffer(SiftVk *vk, const Buf *src, const Buf *dst, const VkBufferCopy *regions, uint32_t n, bool (*cancelled) (void));
 bool settle_all(SiftVk *vk);
 bool wait_slot(SiftVk *vk, Slot *s, bool (*cancelled) (void));
 

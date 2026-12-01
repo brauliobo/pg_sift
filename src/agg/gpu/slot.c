@@ -9,6 +9,7 @@
 #include "miscadmin.h"
 #include "storage/latch.h"
 #include "storage/proc.h"
+#include "utils/memutils.h"
 #include "utils/timestamp.h"
 #include "utils/wait_event.h"
 
@@ -108,22 +109,75 @@ sift_gpu_slot_claim(SiftGpuShm *shm, uint32 *gen)
 	return -1;
 }
 
-bool
+SiftGpuSlotState
 sift_gpu_slot_wait(SiftGpuShm *shm, SiftGpuSlot *s, uint32 gen)
 {
 	for (;;)
 	{
-		if (sift_gpu_slot_read(s) == sift_gpu_slot_word(gen, SIFT_GPU_S_DONE))
+		uint64 word = sift_gpu_slot_read(s);
+		SiftGpuSlotState st = sift_gpu_slot_state(word);
+
+		if (sift_gpu_slot_gen(word) == gen && (st == SIFT_GPU_S_PAGE || st == SIFT_GPU_S_DONE))
 		{
 			pg_read_barrier();
-			return true;
+			return st;
 		}
 		if (pg_atomic_read_u32(&shm->worker_state) != SIFT_GPU_W_READY || !sift_gpu_worker_fresh(shm))
-			return false;
+			return SIFT_GPU_S_FREE;
 		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, WAIT_SLICE_MS, PG_WAIT_EXTENSION);
 		ResetLatch(MyLatch);
 		CHECK_FOR_INTERRUPTS();
 	}
+}
+
+bool
+sift_gpu_slot_page(SiftGpuSlot *s, uint32 gen)
+{
+	sift_gpu_slot_set(s, gen, SIFT_GPU_S_PAGE);
+	SetLatch(&GetPGProcByNumber(s->owner_procno)->procLatch);
+	for (;;)
+	{
+		ResetLatch(MyLatch);
+		if (sift_gpu_slot_cancelled(s, gen) || owner_gone(s, gen))
+		{
+			pg_atomic_write_u32(&s->cancelled, gen);
+			sift_gpu_slot_set(s, gen, SIFT_GPU_S_RUNNING);
+			return false;
+		}
+		if (sift_gpu_slot_read(s) == sift_gpu_slot_word(gen, SIFT_GPU_S_RUNNING))
+			return true;
+		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, WAIT_SLICE_MS, PG_WAIT_EXTENSION);
+		CHECK_FOR_INTERRUPTS();
+	}
+}
+
+bool
+sift_gpu_slot_result(SiftGpuShm *shm, SiftGpuSlot *s, uint32 gen, const char *stage, MemoryContext cx, SiftVkResult *res)
+{
+	uint64 acc = s->acc_bytes, cand = s->cand_bytes;
+	uint64 bytes = acc + cand + (uint64) s->res.retry_words * 8;
+	char *data = bytes ? MemoryContextAlloc(cx, bytes) : NULL;
+
+	*res = s->res;
+	res->acc = acc ? (const int64 *) data : NULL;
+	res->cand = cand ? (const int64 *) (data + acc) : NULL;
+	res->retry = res->retry_words ? (const uint64 *) (data + acc + cand) : NULL;
+	for (uint64 off = 0; off < bytes;)
+	{
+		uint64 n = Min(bytes - off, SIFT_GPU_STAGE_BYTES);
+
+		memcpy(data + off, stage, n);
+		off += n;
+		if (off < bytes)
+		{
+			if (!sift_gpu_slot_move(s, gen, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING))
+				return false;
+			SetLatch(&GetPGProcByNumber(shm->worker_procno)->procLatch);
+			if (sift_gpu_slot_wait(shm, s, gen) == SIFT_GPU_S_FREE || !sift_gpu_result_has_data(s->status))
+				return false;
+		}
+	}
+	return true;
 }
 
 /*
