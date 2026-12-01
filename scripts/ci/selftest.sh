@@ -187,7 +187,7 @@ if [[ $MODE == --selftest ]]; then
 		done
 	fi
 	if st_on spread; then
-		for ns in 3 4; do
+		for ns in 3 4 6; do
 			out=$(env SIFT_CI_PG_MAJOR=18 SIFT_CI_SHARD=all/$ns "$0" --plan quick)
 			[[ $(awk '$2 ~ /^tap-shell-(compat\/pg_upgrade\/basic|col\/f2\/pg_upgrade)$/ {print $1}' <<<"$out" | sort -u | wc -l) == 1 ]] ||
 				{ echo "FAIL: the previous-major upgrade jobs do not share a shard"; bad=1; }
@@ -203,7 +203,7 @@ if [[ $MODE == --selftest ]]; then
 	fi
 	if st_on spread; then
 		# the CPU-bound jobs (HEAVY_JOBS of scripts/ci/shards.sh) are spread: no shard has two more of them than another, in every tier and layout
-		for lay in quick:3 quick:4; do
+		for lay in quick:3 quick:4 quick:6; do
 			counts=$(for k in $(seq 1 "${lay#*:}"); do plan_of "${lay%:*}" 18 $k/${lay#*:}; awk '$1 ~ /^(difftest|hardened|fuzz|release-library-regress)/ && $3 == "pool" {n++} END {print n + 0}' <<<"$PLAN_OUT"; done | sort -n)
 			lo=$(head -1 <<<"$counts"); hi=$(tail -1 <<<"$counts")
 			(( hi - lo <= 1 )) || { echo "FAIL: the ${lay%:*} tier cut in ${lay#*:} shards has $lo to $hi CPU-bound jobs in a shard (at most one apart)"; bad=1; }
@@ -212,16 +212,18 @@ if [[ $MODE == --selftest ]]; then
 	if st_on shards-quick; then
 		# the weights of scripts/ci/times.py are the median of the runs, not the newest (one hosted run is noisy)
 		out=$(python3 -I "$REPO/scripts/ci/times.py" --selftest 2>&1) || { echo "FAIL: scripts/ci/times.py --selftest: $out"; bad=1; }
-		out=$(env SIFT_FORMAT=2 SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_SHARD=3/4 "$0" --plan quick)
-		[[ $(awk '$1 == "tap-shell-agg/viability_gate" { print $3 }' <<<"$out") == after ]] || {
-			echo "FAIL: the viability gate must run after the pool on shard 3/4"; bad=1
-		}
-		out=$(env SIFT_FORMAT=2 SIFT_CI_AFFECTED=. SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_SHARD=2/4 "$0" --plan quick)
-		[[ $(awk '$1 == "tap-shell-core/scaling_slope" { print $3 }' <<<"$out") == after ]] || {
-			echo "FAIL: the scaling slope gate must run after the pool on shard 2/4"; bad=1
-		}
+		for ns in 4 6; do
+			out=$(env SIFT_FORMAT=2 SIFT_CI_AFFECTED=. SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_SHARD=all/$ns "$0" --plan quick)
+			dup=$(awk '$4 == "after" { c[$1]++ } END { for (k in c) if (c[k] > 1) print k }' <<<"$out")
+			[[ -z $dup ]] || { echo "FAIL: shard(s) $dup stack multiple after-pool jobs in all/$ns"; bad=1; }
+			for pair in "tap-shell-core/scaling_slope 2" "tap-shell-agg/viability_gate 3" "tap-shell-col/auto_merge/oltp_isolation $(( ns == 6 ? 5 : 1 ))" "tap-shell-core/load_gate $ns"; do
+				read -r j want <<<"$pair"
+				got=$(awk -v j="$j" '$2 == j && $4 == "after" { print $1 }' <<<"$out")
+				[[ $got == "$want" ]] || { echo "FAIL: $j must run after the pool on shard $want/$ns (got '${got:-none}')"; bad=1; }
+			done
+		done
 		# The combined and individual plans agree for a pool-only shard and shards with jobs after the pool.
-		for k in 1/3 3/3 3/4; do
+		for k in 1/3 3/3 3/4 1/6 3/6 6/6; do
 			m=quick
 			plan_of $m 18 $k
 			[[ $PLAN_OUT == "$(env SIFT_CI_SHARD=$k SIFT_CI_PG_MAJOR=18 FLAVOUR=18 "$0" --plan $m)" ]] || { echo "FAIL: the $m plan of shard $k made with all the shards differs from the plan of that shard alone"; bad=1; }
@@ -237,12 +239,13 @@ if [[ $MODE == --selftest ]]; then
 		[[ -z $(awk '$1 ~ /^fast-gate-assert-/' <<<"$out") ]] || { echo "FAIL: the plan queues the fast gate with assertions without the assertion shard"; bad=1; }
 		[[ -z $(awk '$1 == "fast-gate-release"' <<<"$plan18") ]] || { echo "FAIL: the plan queues the fast gate on the release library with no staged one"; bad=1; }
 		[[ -z $(env SIFT_CI_PG_MAJOR=17 SIFT_PREBUILT_RELEASE=/stage "$0" --plan quick | awk '$1 ~ /^fast-gate/') ]] || { echo "FAIL: the plan on PostgreSQL 17 queues a fast gate (it needs extension_control_path)"; bad=1; }
-		out=$(env SIFT_CI_PG_MAJOR=18 SIFT_CI_ASSERT=1 SIFT_CI_AFFECTED="$ASSERT_JOBS" SIFT_CI_SHARD=all/2 SIFT_LANES=4 "$0" --plan quick)
-		gate_parts=$(awk '$2 ~ /^fast-gate-assert-/ && $4 == "pool" {gsub(/\\/, "", $NF); print $1, $2, $NF}' <<<"$out" | sort)
-		[[ $gate_parts == $'1 fast-gate-assert-b 4,6,7,8\n2 fast-gate-assert-a 1,2,3,9' ||
-		   $gate_parts == $'1 fast-gate-assert-a 1,2,3,9\n2 fast-gate-assert-b 4,6,7,8' ]] || {
-			echo "FAIL: each assertion shard must run one disjoint half of the fast gate"; bad=1
-		}
+		for ns in 2 3; do
+			out=$(env SIFT_CI_PG_MAJOR=18 SIFT_CI_ASSERT=1 SIFT_CI_AFFECTED="$ASSERT_JOBS" SIFT_CI_SHARD=all/$ns SIFT_LANES=4 "$0" --plan quick)
+			gate_parts=$(awk '$2 ~ /^fast-gate-assert-/ && $4 == "after" {gsub(/\\/, "", $NF); print $1, $2, $NF}' <<<"$out" | sort)
+			[[ $gate_parts == $'1 fast-gate-assert-a 1,2,3,9\n2 fast-gate-assert-b 4,6,7,8' ]] || {
+				echo "FAIL: assertion all/$ns must isolate fast-gate-assert-a and -b after the pool on shards 1 and 2 (got '$gate_parts')"; bad=1
+			}
+		done
 		out=$(env SIFT_FORMAT=2 SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS="$COMPAT_F1_JOBS" "$0" --plan quick)
 		out=$(awk '$1 == "compat-f1-fast-gate"' <<<"$out")
 		[[ $out == *'--format f1'* && $out != *'--skip-shapes'* && $out != *$'\n'* ]] ||
@@ -436,7 +439,7 @@ if [[ $MODE == --selftest ]]; then
 			echo "$lo $hi $empty"
 		}
 		# the plans below are independent and seconds each: they run side by side, their answers are read in the order of the list
-		spreads=(2:18:4: 1:18:3: 2:17:2:$COMPAT_JOBS_17 2:19:2:$COMPAT_JOBS 2:arm:2:$COMPAT_JOBS_ARM) pids=()
+		spreads=(2:18:6: 2:18:4: 1:18:3: 2:17:3:$COMPAT_JOBS_17 2:19:3:$COMPAT_JOBS 2:arm:3:$COMPAT_JOBS_ARM) pids=()
 		for i in "${!spreads[@]}"; do
 			IFS=: read -r fmt fl n re <<<"${spreads[i]}"
 			shard_spread "$fmt" "$fl" "$n" "$re" >"$ST/spread.$i" & pids+=($!)
@@ -448,6 +451,38 @@ if [[ $MODE == --selftest ]]; then
 			(( empty == 0 )) || { echo "FAIL: formats: $empty of the $n shards of the quick plan of Format $fmt on $fl have no job"; bad=1; }
 			(( hi * 100 <= lo * 115 )) || { echo "FAIL: formats: the $n shards of the quick plan of Format $fmt on $fl are unbalanced by the weights (heaviest $hi s, lightest $lo s)"; bad=1; }
 		done
+		# Assertions F2 (3 shards) and F1 (2 shards) stay balanced within 15% with no empty shard.
+		for spec in 2:3 1:2; do
+			fmt=${spec%:*} n=${spec#*:}
+			read -r lo hi empty < <(
+				out=$(env SIFT_FORMAT="$fmt" SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_ASSERT=1 SIFT_CI_AFFECTED="$ASSERT_JOBS" SIFT_CI_SHARD="all/$n" "$0" --plan quick) || exit 1
+				(
+					SIFT_CI_ASSERT=1
+					source "$REPO/scripts/ci/weights.sh"
+					W_PLAN[fast-gate-assert-a]=349 W_PLAN[fast-gate-assert-b]=377
+					lo='' hi=0 empty=0
+					for (( k = 1; k <= n; k++ )); do
+						l=0 nj=0
+						while read -r _ j _ where rest; do
+							if [[ $j == installcheck-batch* ]]; then
+								s=$(for t in ${rest#*regress }; do echo "${REGRESS_SECS[$t]:-$REGRESS_TEST_SECS}"; done | LC_ALL=C awk '{ s += $1 } END { printf "%.1f", s }')
+								batch_weight "$s"; WEIGHT=$BATCH_W
+							else
+								weight_of "$j" 18
+							fi
+							[[ $where == after ]] && l=$(( l + WEIGHT * AFTER_LANES )) || l=$(( l + WEIGHT ))
+							nj=$(( nj + 1 ))
+						done < <(awk -v k=$k '$1 == k' <<<"$out")
+						(( nj )) || empty=$(( empty + 1 ))
+						(( l > hi )) && hi=$l
+						[[ -z $lo ]] || (( l < lo )) && lo=$l
+					done
+					echo "$lo $hi $empty"
+				)
+			) || { echo "FAIL: formats: --plan of assertions Format $fmt in $n shards"; bad=1; continue; }
+			(( empty == 0 )) || { echo "FAIL: formats: $empty of the $n shards of assertions Format $fmt have no job"; bad=1; }
+			(( hi * 100 <= lo * 115 )) || { echo "FAIL: formats: the $n shards of assertions Format $fmt are unbalanced by the weights (heaviest $hi s, lightest $lo s)"; bad=1; }
+		done
 		# Fetch tag history on each shard that builds an older release.
 		# history WANT FAILURE FORMAT FLAVOUR SHARD [MODE JOBS]: `--history` of that shard, side by side with the others, must say WANT
 		history_of() { env SIFT_FORMAT="$1" SIFT_CI_JOBS="${5:-}" SIFT_CI_PG_MAJOR="${2/arm/18}" FLAVOUR="$2" SIFT_CI_SHARD="$3" "$0" --history "${4:-quick}"; }
@@ -458,11 +493,11 @@ if [[ $MODE == --selftest ]]; then
 		done
 		for k in 1 2 3; do history no "shard $k/3 of the Format 1.0 run reads the history of the tags" 1 18 $k/3; done
 		history no "the untagged upgrade fetches release history" 2 18 1/1 quick '^tap-shell-compat/pg_upgrade/basic$'
-		for k in 1 2 3 4; do
-			plan_of quick 18 "$k/4"
+		for k in 1 2 3 4 5 6; do
+			plan_of quick 18 "$k/6"
 			if [[ $PLAN_OUT == *'tap-shell-compat/old_lib_refusal '* || $PLAN_OUT == *'tap-shell-compat/matrix '* ||
 			      $PLAN_OUT == *'tap-shell-compat/pg_upgrade/v3'* ]]; then
-				history yes "shard $k/4 builds a tagged release but does not fetch its history" 2 18 "$k/4"
+				history yes "shard $k/6 builds a tagged release but does not fetch its history" 2 18 "$k/6"
 			fi
 		done
 		wait "${pids[@]}"

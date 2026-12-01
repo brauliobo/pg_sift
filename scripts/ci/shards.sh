@@ -21,7 +21,7 @@ shard_loads() {
 	for id in "${J_ID[@]}"; do
 		[[ -v J_AFTER[$id] ]] || continue
 		placement=${J_AFTER[$id]} k=$(( pool - 1 ))
-		[[ $placement != */"$pool" ]] || k=$(( ${placement%/*} - 1 ))
+		for p in $placement; do [[ $p != */"$pool" ]] || { k=$(( ${p%/*} - 1 )); break; }; done
 		weight_of "$id"; SHARD_OF[$id]=$k LOAD[k]=$(( LOAD[k] + WEIGHT * AFTER_LANES ))
 	done
 	for id in "${J_ID[@]}"; do
