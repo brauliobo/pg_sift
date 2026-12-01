@@ -351,6 +351,7 @@ TESTING_REGRESS += col/f2/check_blockmap
 TESTING_REGRESS += col/f2/check_heap
 TESTING_REGRESS += col/f2/check_heap_large_mwm
 TESTING_REGRESS += col/f2/check_heapallindexed
+TESTING_REGRESS += col/f2/cic_probe_and_sparse_vac
 TESTING_REGRESS += col/f2/compact
 TESTING_REGRESS += col/f2/cube/refresh_race
 TESTING_REGRESS += col/f2/ddl_catalog_sync

@@ -10,10 +10,14 @@
 #include "catalog/namespace.h"
 #include "commands/tablecmds.h"
 #include "fmgr.h"
+#include "lib/stringinfo.h"
 #include "nodes/parsenodes.h"
 #include "storage/lmgr.h"
 #include "storage/lockdefs.h"
+#include "storage/proc.h"
+#include "storage/procarray.h"
 #include "col/am.h"
+#include "core/sift.h"
 
 PG_FUNCTION_INFO_V1(sift_col_build_lock);
 
@@ -26,8 +30,33 @@ void
 sift_col_drain_writers(Oid relid, LOCKMODE mode)
 {
 	LOCKTAG		tag;
+	int			count = 0;
+	VirtualTransactionId *conflicts;
 
 	SET_LOCKTAG_RELATION(tag, MyDatabaseId, relid);
+	conflicts = GetLockConflicts(&tag, mode, &count);
+	if (count > 0)
+	{
+		StringInfoData buf;
+		int			shown = 0;
+
+		initStringInfo(&buf);
+		for (int i = 0; i < count && shown < 8; i++)
+		{
+			PGPROC	   *proc = conflicts[i].procNumber != INVALID_PROC_NUMBER ? ProcNumberGetProc(conflicts[i].procNumber) : NULL;
+			int			pid = proc != NULL ? proc->pid : 0;
+
+			if (shown > 0)
+				appendStringInfoString(&buf, ", ");
+			appendStringInfo(&buf, "PID %d (vxid %d/%u)", pid, conflicts[i].procNumber, conflicts[i].localTransactionId);
+			shown++;
+		}
+		if (count > shown)
+			appendStringInfo(&buf, ", and %d more", count - shown);
+		ereport(WARNING, (errmsg("waiting for %d active writer(s) on %s: %s", count, sift_rel_label(relid), buf.data)));
+		pfree(buf.data);
+	}
+	pfree(conflicts);
 	WaitForLockers(tag, mode, false);
 }
 

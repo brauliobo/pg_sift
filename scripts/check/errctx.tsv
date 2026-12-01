@@ -40,4 +40,5 @@ src/table/f2/row/pack.c	-
 src/col/f2/locate.c	-
 src/core/f2/vm_xlog.c	-
 src/table/f2/col_delta/xlog.c	-
+src/col/f2/vac_sparse.c	src/col/f2/write.c
 src/col/granule/point_decode.c	src/col/f2/scan/fetch.c src/col/f2/write.c

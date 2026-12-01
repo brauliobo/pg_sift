@@ -397,7 +397,11 @@
 	X(col_delta_max_pages, "SIFT_COL_DELTA_MAX_PAGES", "table/f2/col_delta/col_delta.h", 60000, "pages", \
 	  "pages of one partition's column delta chain before updates fall back to delete and insert", "updates fall back to regular delete and insert", "-", 1) \
 	X(scope_member_array_max, "-", "agg/scope/scan.c", MaxAllocSize - 24, "bytes", \
-	  "serialized member array passed to a scope scan", "falls back to the join", "-", 1)
+	  "serialized member array passed to a scope scan", "falls back to the join", "-", 1) \
+	X(probe_batch_bytes, "-", "col/f2/heap_probe.c", MaxAllocSize, "bytes", \
+	  "validation TID batch and sort workspace before flushing in heap block order", "a full batch flushes in heap block order and continues", "maintenance_work_mem", 1) \
+	X(probe_vm_bytes, "-", "col/f2/heap_probe.c", MaxAllocSize, "bytes", \
+	  "validation visibility bitset cache before falling back to per-block VM reads", "VM pages beyond the cached range are checked in heap block order", "maintenance_work_mem", 1)
 
 typedef enum SiftLimitId
 {

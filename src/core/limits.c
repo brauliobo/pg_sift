@@ -124,7 +124,8 @@ limits_check(char **newval, void **extra, GucSource source)
 					   i == SIFT_LIM_fsm_root_slabs || i == SIFT_LIM_fsm_chain_slabs ||
 					   i == SIFT_LIM_tbl_wbuf_min_kb || i == SIFT_LIM_max_wide_alloc_bytes ||
 					   i == SIFT_LIM_s3_part_min || i == SIFT_LIM_rowbuf_rows ||
-					   i == SIFT_LIM_rowbuf_elems || i == SIFT_LIM_proj_cube_budget))
+					   i == SIFT_LIM_rowbuf_elems || i == SIFT_LIM_proj_cube_budget ||
+					   i == SIFT_LIM_probe_batch_bytes))
 		{
 			GUC_check_errmsg("limit \"%s\" must be positive", item);
 			goto bad;
