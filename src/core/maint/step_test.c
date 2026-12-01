@@ -79,13 +79,12 @@ Datum
 sift_test_maint_stats(PG_FUNCTION_ARGS)
 {
 	SiftMaintShmem *m = sift_maint_table();
-	SiftMaintRow *rows = palloc(SIFT_MAINT_SLOTS * sizeof(SiftMaintRow));
 	SiftMaintStatus st = {0};
 	Datum		v[5];
 	bool		n[5] = {0};
 
 	if (m != NULL)
-		(void) sift_maint_snapshot(m, &sift_maint_server_host, rows, &st);
+		(void) sift_maint_snapshot(m, &sift_maint_server_host, NULL, &st);
 	v[0] = Int64GetDatum(st.stats.enqueued);
 	v[1] = Int64GetDatum(st.stats.coalesced);
 	v[2] = Int64GetDatum(st.stats.completed);
