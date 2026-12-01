@@ -671,6 +671,35 @@ test_failed_drop_releases_claim(void)
 	SIFT_CHECKF(!claim_held(), "a writer that failed to drop the snapshot of its slot holds claim_lock");
 }
 
+/* Holding an index whose slot already holds a snapshot must not drop or fail on area_for_drop, so the commit marks the slot held even if the publication after it fails */
+static void
+test_hold_same_slot_ignores_drop_fail(void)
+{
+	SiftShmIndexMeta m = meta_of(22, 20901, 3);
+	SiftShmIndexMeta out;
+	int64		before_reserved = reserved;
+	uint32		before_snaps = pg_atomic_read_u32(&table->snaps_live);
+	bool		raised;
+
+	(void) published_snap(&m);
+	m.manifest_version = 4;
+	sift_test_dsm_fail = "manifest_drop_snap";
+	pgshim_error_hook = throw_error;
+	sift_shm_manifest_hold(&m.locator, m.manifest_version);
+	SIFT_CHECKF(!sift_shm_manifest_peek(&m.locator, &out), "hold marks the index out of service even when dropping a snapshot would fail");
+	raised = raises(publish_meta, &m);
+	pgshim_error_hook = NULL;
+	sift_test_dsm_fail = NULL;
+	SIFT_CHECK(raised);
+	SIFT_CHECKF(!claim_held(), "a publish that failed after hold holds claim_lock");
+	SIFT_CHECKF(!sift_shm_manifest_peek(&m.locator, &out), "a failed publish after hold still keeps the slot out of service");
+	SIFT_CHECK(sift_shm_manifest_publish(&m, NULL));
+	SIFT_CHECKF(sift_shm_manifest_peek(&m.locator, &out) && out.manifest_version == 4, "publication after hold serves the new version");
+	sift_shm_manifest_invalidate(&m.locator, false);
+	SIFT_CHECK(pg_atomic_read_u32(&table->snaps_live) == before_snaps);
+	SIFT_CHECK(reserved == before_reserved);
+}
+
 static void
 test_hold_evicts_victim_snapshot(void)
 {
@@ -734,6 +763,7 @@ main(void)
 	test_list_install_exit();
 	test_build_exit_released();
 	test_failed_drop_releases_claim();
+	test_hold_same_slot_ignores_drop_fail();
 #endif
 	return sift_check_summary();
 }
