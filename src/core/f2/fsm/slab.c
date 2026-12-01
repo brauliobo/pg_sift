@@ -83,11 +83,11 @@ slab_start_desc(const void *a, const void *b)
 
 /*
  * The blocks of the slabs that are free space of the file, the highest slab first: a slab with no page in use goes whole when the others keep the reserve free, and any slab gives up the
- * blocks behind the pages it holds (and behind the free blocks of its own that the reserve still needs), keeping a power of two of blocks, as every slab has. The first slab holds the root of the partition
- * directory and stays whole. A slab claimed in a burst is as big as the burst needed, so one that the burst left with a few pages, or with nothing but the reserve, is cut down to what they take.
+ * blocks behind the pages it holds and the reserve. After relocating an index tail, a populated interior slab can give back its exact unused suffix for the next move.
+ * The first slab holds the root of the partition directory and stays whole.
  */
 void
-sift_fsm_slabs_idle(Relation rel, const SiftFsmSlabTable *t, uint32 meta_free, BlockNumber end, ExtVec *out)
+sift_fsm_slabs_idle(Relation rel, const SiftFsmSlabTable *t, uint32 meta_free, BlockNumber end, bool trim_inner, ExtVec *out)
 {
 	const SiftFsmSlab *order[SIFT_FSM_ROOT_SLABS];
 	int			n = 0;
@@ -111,10 +111,13 @@ sift_fsm_slabs_idle(Relation rel, const SiftFsmSlabTable *t, uint32 meta_free, B
 			left--;
 			continue;
 		}
-		/* A reserve-only tail slab can return its suffix directly to the file. */
-		keep = pg_nextpower2_32(Max(used_prefix(s), used + need));
-		if (used > 0 || s->start + s->nblocks != end || rel->rd_rel->relkind != RELKIND_RELATION)
-			keep = Max(keep, SIFT_FSM_SLAB_FIRST);
+		keep = Max(used_prefix(s), used + need);
+		if (!trim_inner || used == 0 || s->start + s->nblocks >= end)
+		{
+			keep = pg_nextpower2_32(keep);
+			if (used > 0 || s->start + s->nblocks != end || rel->rd_rel->relkind != RELKIND_RELATION)
+				keep = Max(keep, SIFT_FSM_SLAB_FIRST);
+		}
 		if (keep < s->nblocks)
 		{
 			sift_fsm_extvec_add(out, s->start + keep, s->nblocks - keep, InvalidFullTransactionId);

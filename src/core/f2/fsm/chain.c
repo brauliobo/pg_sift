@@ -750,7 +750,7 @@ sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit)
 			sift_fsm_set_high_water(c, &x, gone.start);
 		sift_fsm_xlog_done(c, &x);
 		if (!at_end)
-			sift_fsm_push_class(c, pg_ceil_log2_32(gone.nblocks), &gone, 1);
+			sift_fsm_push_free_run(c, gone.start, gone.nblocks);
 		returned += gone.nblocks;
 	}
 	return returned;

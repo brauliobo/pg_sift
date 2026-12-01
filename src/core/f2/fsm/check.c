@@ -179,7 +179,7 @@ sift_fsm_check(Relation rel)
 	{
 		ExtVec		idle = {0};
 
-		sift_fsm_slabs_idle(rel, SLABS(root), m->meta_free_count, meta->high_water, &idle);
+		sift_fsm_slabs_idle(rel, SLABS(root), m->meta_free_count, meta->high_water, false, &idle);
 		for (int i = 0; i < idle.n; i++)
 			st.meta_idle += idle.v[i].nblocks;
 	}

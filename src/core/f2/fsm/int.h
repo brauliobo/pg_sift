@@ -33,6 +33,7 @@ typedef struct FsmCtx
 	FullTransactionId standby_horizon;	/* valid with exclusive: a standby streams, whose queries a scan of this primary does not see, and an extent is reclaimed once its safexid precedes this */
 	bool		reclaimed_batch;
 	bool		in_reclaim;		/* reclaim_locked is under way: it needs pages of the slabs itself and must not be asked to reclaim from inside */
+	bool		trim_inner_slabs;
 	bool		keep_empty;		/* the slabs with no page in use are not given back (sift_fsm_recycle_empty_slabs): the caller made them to fill them */
 	bool		shared;			/* block 0 is held shared: an allocation from the lists, which sift_fsm_ctx_exclusive turns into an exclusive hold where it must */
 	FullTransactionId horizon;	/* valid: the horizon computed anew, what the extents are matured against instead of the cached GlobalVis one */
@@ -63,7 +64,7 @@ extern void sift_fsm_root_seal(Page page);
 extern bool sift_fsm_pop_class(FsmCtx *c, int cls, SiftFsmExtent *e);
 extern bool sift_fsm_pop_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, SiftFsmExtent *e, BlockNumber *emptied);
 extern int sift_fsm_push_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, const SiftFsmExtent *ext, int n);
-extern void sift_fsm_push_class(FsmCtx *c, int cls, const SiftFsmExtent *ext, int n);
+extern void sift_fsm_push_free_run(FsmCtx *c, BlockNumber start, uint32 n);
 extern BlockNumber sift_fsm_high_water(FsmCtx *c);
 extern void sift_fsm_set_high_water(FsmCtx *c, SiftXlog *x, BlockNumber high_water);
 extern void sift_fsm_set_chain_flag(FsmCtx *c, SiftXlog *x, bool on);
@@ -130,7 +131,7 @@ extern uint32 sift_fsm_meta_move_short_below(Relation rel, BlockNumber cut, uint
 extern uint64 sift_fsm_root_reusable(const SiftFsmMetaPageData *m);
 
 /* The slabs with no page in use, as many as leave the reserve free in the others, for the shrink of the file that cuts the tail; dropped from the root with sift_fsm_slabs_drop */
-extern void sift_fsm_slabs_idle(Relation rel, const SiftFsmSlabTable *t, uint32 meta_free, BlockNumber end, ExtVec *out);
+extern void sift_fsm_slabs_idle(Relation rel, const SiftFsmSlabTable *t, uint32 meta_free, BlockNumber end, bool trim_inner, ExtVec *out);
 extern void sift_fsm_slabs_drop(Page root, const ExtVec *idle);
 
 /* fsm/release_guard.c: a release that names a block twice, or one that is no data or metadata block, is an error at the caller that made it */
