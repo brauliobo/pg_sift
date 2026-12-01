@@ -22,7 +22,6 @@
 #include "agg/star/run.h"
 #include "agg/topn/rows.h"
 
-#define SIFT_PAR_MIN_POOL_BYTES	(4 << 20)
 #define SIFT_PAR_POOL_BIG_GROUPS	400000	/* from this many expected groups a run fills its pool, and the estimate is the low one (it leaves out part of the key bytes) */
 #define SIFT_PAR_POOL_BIG		1.5		/* of the bytes of the estimate: a short pool sends partitions to temporary files, which costs more than the pages of the segment */
 #define SIFT_PAR_POOL_SAFETY		1.25	/* of the bytes of the estimate, for every other run: the pages of the segment are all made when it is created, but a short pool costs more */
@@ -144,8 +143,7 @@ count_distinct(const SiftAggSpec *spec)
 
 /*
  * What the partitions of the run take at most before their records go to files: the records the participants hand over, each group once for every participant that saw it. A COUNT(DISTINCT) sends
- * its values too: those of a query of no keys that its participants dedup first (agg/par/dist.h; a third of the rows is what the benchmark table needs), every row of a GROUP BY. The block is made of
- * that and not of work_mem: the operating system fills every byte of a segment when it is created. Every partition ends in a chunk that is only partly full: radix_nparts chunks more.
+ * its values too. Each partition can end in a partly full chunk. The estimated total is capped at the hash memory budget.
  */
 static double
 chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
@@ -169,7 +167,7 @@ chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
 	else
 		bytes = rows * (sizeof(SiftAggDistRec) + 8 * (spec->nkeys + 2)) + group_recs * rec_size;
 	bytes = bytes * (groups >= SIFT_PAR_POOL_BIG_GROUPS ? SIFT_PAR_POOL_BIG : SIFT_PAR_POOL_SAFETY) + (double) radix_nparts * SIFT_RADIX_CHUNK_SIZE;
-	return Min(Min((double) get_hash_memory_limit(), (double) SIFT_PAR_DSM_MAX), Max(bytes, (double) SIFT_PAR_MIN_POOL_BYTES));
+	return Min((double) get_hash_memory_limit(), bytes);
 }
 
 /* The units of every source, one after the other, each tagged with its source, and the deletes of the transaction of every source with where each starts */

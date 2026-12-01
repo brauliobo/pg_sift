@@ -2,13 +2,33 @@
  * agg/ht/ht.c - the salted hash table of agg/ht/ht.h.
  */
 #include "core/host.h"
-#include "core/limits.h"
 
 #include "utils/lsyscache.h"
 
 #include "agg/ht/dist.h"
 #include "agg/ht/ht.h"
 #include "core/memtrack.h"
+
+typedef struct SiftHtChunk
+{
+	struct SiftHtChunk *next;
+	Size		cap;
+	Size		used;
+	char		data[FLEXIBLE_ARRAY_MEMBER];
+} SiftHtChunk;
+
+static void
+ht_arena_clear(SiftSaltedHT *ht)
+{
+	while (ht->arena != NULL)
+	{
+		SiftHtChunk *chunk = ht->arena;
+
+		ht->arena = chunk->next;
+		pfree(chunk);
+	}
+	ht->arena_cap = ht->arena_used = 0;
+}
 
 uint32
 sift_ht_match16_scalar(const uint8 *ctrl, uint8 b)
@@ -118,8 +138,7 @@ sift_ht_destroy(SiftSaltedHT *ht)
 	pfree(ht->slots);
 	if (ht->ext_slab)
 		pfree(ht->ext_slab);
-	if (ht->arena)
-		pfree(ht->arena);
+	ht_arena_clear(ht);
 	memset(ht, 0, sizeof(*ht));
 	sift_mem_release_os(bytes);
 }
@@ -140,7 +159,7 @@ sift_ht_clear(SiftSaltedHT *ht)
 	memset(ht->ctrl, 0, ht->capacity + SIFT_HT_GROUP_WIDTH);
 	ht->count = 0;
 	ht->ext_used = 0;
-	ht->arena_used = 0;
+	ht_arena_clear(ht);
 }
 
 /* A cleared table given back all but min_slots of its slots and all its state blocks and key arena: what a spill leaves resident is a table of the size that gathers the next groups */
@@ -154,12 +173,9 @@ sift_ht_shrink_to(SiftSaltedHT *ht, uint32 min_slots)
 		cap <<= 1;
 	if (ht->ext_slab)
 		pfree(ht->ext_slab);
-	if (ht->arena)
-		pfree(ht->arena);
+	ht_arena_clear(ht);
 	ht->ext_slab = NULL;
 	ht->ext_cap = 0;
-	ht->arena = NULL;
-	ht->arena_cap = 0;
 	if (ht->capacity <= cap)
 		return;
 	pfree(ht->ctrl);
@@ -234,6 +250,14 @@ sift_ht_reserve(SiftSaltedHT *ht, uint32 n)
 		ht_grow(ht, cap);
 }
 
+void
+sift_ht_reserve_batch(SiftSaltedHT *ht, uint32 n)
+{
+	if (ht->lock_at != 0)
+		n = Min(n, ht->lock_at - ht->count);
+	sift_ht_reserve(ht, n);
+}
+
 /* MEM[MEM-AGG-01]: SiftSaltedHT ext_slab (ext_cap * ext_stride, doubles while the old slab is live: 3x for the copy) */
 static void
 ext_resize(SiftSaltedHT *ht, uint32 cap)
@@ -253,7 +277,7 @@ void
 sift_ht_presize(SiftSaltedHT *ht, uint32 n)
 {
 	sift_ht_reserve(ht, n);
-	if (n > ht->ext_cap)
+	if (!ht->inline_ext && ht->ext_stride != 0 && n > ht->ext_cap)
 		ext_resize(ht, n);
 }
 
@@ -267,33 +291,33 @@ ht_ext_new(SiftSaltedHT *ht)
 	return ht->ext_used++;
 }
 
-/* MEM[MEM-AGG-01]: SiftSaltedHT key arena (the bytes of the wide keys, doubling up to MaxAllocSize with the old arena live; the spill check counts arena_cap) */
-static uint32
+/* MEM[MEM-AGG-01]: SiftSaltedHT key arena (stable chunks of wide keys, released on clear and counted by the spill check) */
+static SiftWideKey *
 ht_arena_put(SiftSaltedHT *ht, const void *key, uint32 len, const void *tail, uint32 tail_len)
 {
-	const uint32 off = ht->arena_used;
-	const uint64 total = (uint64) len + tail_len;
+	const Size	total = (Size) len + tail_len;
+	const Size	need = TYPEALIGN(8, offsetof(SiftWideKey, bytes) + total);
+	SiftHtChunk *chunk = ht->arena;
+	SiftWideKey *dst;
 
-	const uint64 limit = (uint64) sift_limit(max_wide_alloc_bytes, MaxAllocSize);
-
-	if ((uint64) off + total > limit)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the group keys of an aggregate are over 1 GB"),
-						errdetail("A table of wide keys holds its keys in one allocation."), errhint("Group by fewer or shorter key columns.")));
-	if (off + total > ht->arena_cap)
+	if (chunk == NULL || need > chunk->cap - chunk->used)
 	{
-		uint32		cap = Max(ht->arena_cap, 4096);
+		const Size cap = Max(need, chunk == NULL ? 4096 : Min(chunk->cap * 2, 64 * 1024));
 
-		while (cap < off + total)
-			cap = cap > limit / 2 ? limit : cap << 1;
-		ht->arena = ht->arena ? repalloc(ht->arena, cap) : MemoryContextAlloc(ht->cxt, cap);
-		ht->arena_cap = cap;
+		chunk = MemoryContextAllocExtended(ht->cxt, offsetof(SiftHtChunk, data) + cap, MCXT_ALLOC_HUGE);
+		*chunk = (SiftHtChunk) {.next = ht->arena, .cap = cap};
+		ht->arena = chunk;
+		ht->arena_cap += offsetof(SiftHtChunk, data) + cap;
 	}
+	dst = (SiftWideKey *) (chunk->data + chunk->used);
+	dst->len = total;
 	if (len > 0)
-		memcpy(ht->arena + off, key, len);
+		memcpy(dst->bytes, key, len);
 	if (tail_len > 0)
-		memcpy(ht->arena + off + len, tail, tail_len);
-	ht->arena_used = off + (uint32) total;
-	return off;
+		memcpy(dst->bytes + len, tail, tail_len);
+	chunk->used += need;
+	ht->arena_used += need;
+	return dst;
 }
 
 /* The key of a probe: 16 inline bytes, or len bytes (and tail_len more after them: a string behind its length, whose bytes are copied only when the key is new) and the null flags */
@@ -314,9 +338,9 @@ ht_key_eq(const SiftSaltedHT *ht, const SiftAggSlot64 *s, const HtKey *k)
 
 	if (!ht->key_is_wide)
 		return s->key.u64[0] == k->inl->u64[0] && s->key.u64[1] == k->inl->u64[1];
-	if (s->key.wide.key_len != k->len + k->tail_len || s->key.wide.key_nulls != k->nulls)
+	if (s->key.wide.ref->len != k->len + k->tail_len || s->key.wide.key_nulls != k->nulls)
 		return false;
-	at = ht->arena + s->key.wide.arena_off;
+	at = s->key.wide.ref->bytes;
 	return (k->len == 0 || memcmp(at, k->bytes, k->len) == 0) && (k->tail_len == 0 || memcmp(at + k->len, k->tail, k->tail_len) == 0);
 }
 
@@ -330,14 +354,13 @@ ht_new_slot(SiftSaltedHT *ht, uint32 at, uint64 hash, const HtKey *k)
 	s->ext_idx = SIFT_HT_NO_EXT;
 	if (ht->key_is_wide)
 	{
-		s->key.wide.arena_off = ht_arena_put(ht, k->bytes, k->len, k->tail, k->tail_len);
-		s->key.wide.key_len = k->len + k->tail_len;
+		s->key.wide.ref = ht_arena_put(ht, k->bytes, k->len, k->tail, k->tail_len);
 		s->key.wide.key_nulls = k->nulls;
 	}
 	else
 		s->key = *k->inl;
 	if (ht->ext_stride)
-		s->ext_idx = ht_ext_new(ht);
+		s->ext_idx = ht->inline_ext ? ht->ext_used++ : ht_ext_new(ht);
 	ctrl_set(ht, at, SIFT_HASH_SALT(hash));
 	ht->count++;
 	return s;
@@ -345,7 +368,7 @@ ht_new_slot(SiftSaltedHT *ht, uint32 at, uint64 hash, const HtKey *k)
 
 /* grow_on_miss: a key that is new when the load limit is reached grows the table first (a batch, whose hits grow nothing); else the caller has made room */
 static inline SiftAggSlot64 *
-ht_upsert(SiftSaltedHT *ht, uint64 hash, const HtKey *k, bool *found, bool grow_on_miss)
+ht_upsert(SiftSaltedHT *ht, uint64 hash, const HtKey *k, bool *found, bool grow_on_miss, uint32 lock_at)
 {
 	const uint8 salt = SIFT_HASH_SALT(hash);
 	uint32		pos = (uint32) hash & ht->mask;
@@ -359,7 +382,7 @@ ht_upsert(SiftSaltedHT *ht, uint64 hash, const HtKey *k, bool *found, bool grow_
 		{
 			SiftAggSlot64 *s = &ht->slots[(pos + SIFT_HT_MASK_NEXT(m)) & ht->mask];
 
-			if (ht_key_eq(ht, s, k))
+			if (s->hash64 == hash && ht_key_eq(ht, s, k))
 			{
 				*found = true;
 				return s;
@@ -367,12 +390,12 @@ ht_upsert(SiftSaltedHT *ht, uint64 hash, const HtKey *k, bool *found, bool grow_
 		}
 		if ((e = sift_ht_match16_fast(ht->ctrl + pos, 0)) != 0)
 		{
-			if (grow_on_miss && ht->lock_at != 0 && ht->count >= ht->lock_at)
+			if (lock_at != 0 && ht->count >= lock_at)
 				return (*found = false, NULL);
 			if (grow_on_miss && ht->count >= ht->grow_at)
 			{
 				ht_grow(ht, ht_capacity_for(ht->capacity, (uint64) ht->count + 1));
-				return ht_upsert(ht, hash, k, found, false);
+				return ht_upsert(ht, hash, k, found, false, 0);
 			}
 			*found = false;
 			return ht_new_slot(ht, (pos + SIFT_HT_MASK_NEXT(e)) & ht->mask, hash, k);
@@ -389,7 +412,7 @@ sift_ht_upsert(SiftSaltedHT *ht, uint64 hash, const SiftInlineKey16 *key, bool *
 	Assert(!ht->key_is_wide);
 	if (ht->count >= ht->grow_at)
 		ht_grow(ht, ht_capacity_for(ht->capacity, (uint64) ht->count + 1));
-	return ht_upsert(ht, hash, &k, found, false);
+	return ht_upsert(ht, hash, &k, found, false, 0);
 }
 
 SiftAggSlot64 *
@@ -400,7 +423,7 @@ sift_ht_upsert_wide(SiftSaltedHT *ht, uint64 hash, const void *key, uint32 len, 
 	Assert(ht->key_is_wide);
 	if (ht->count >= ht->grow_at)
 		ht_grow(ht, ht_capacity_for(ht->capacity, (uint64) ht->count + 1));
-	return ht_upsert(ht, hash, &k, found, false);
+	return ht_upsert(ht, hash, &k, found, false, 0);
 }
 
 SiftAggSlot64 *
@@ -409,7 +432,7 @@ sift_ht_upsert_wide_lazy(SiftSaltedHT *ht, uint64 hash, const void *key, uint32 
 	const HtKey k = {.bytes = key, .len = len, .nulls = nulls};
 
 	Assert(ht->key_is_wide);
-	return ht_upsert(ht, hash, &k, found, true);
+	return ht_upsert(ht, hash, &k, found, true, ht->lock_at);
 }
 
 SiftAggSlot64 *
@@ -435,7 +458,7 @@ ht_find(const SiftSaltedHT *ht, uint64 hash, const HtKey *k)
 		{
 			SiftAggSlot64 *s = &ht->slots[(pos + SIFT_HT_MASK_NEXT(m)) & ht->mask];
 
-			if (ht_key_eq(ht, s, k))
+			if (s->hash64 == hash && ht_key_eq(ht, s, k))
 				return s;
 		}
 		if (sift_ht_match16_fast(ht->ctrl + pos, 0) != 0)
@@ -466,7 +489,7 @@ sift_ht_upsert_lenpfx_lazy(SiftSaltedHT *ht, uint64 hash, const void *p, uint32 
 	const HtKey k = {.bytes = &len,.len = sizeof(len),.tail = p,.tail_len = len};
 
 	Assert(ht->key_is_wide);
-	return ht_upsert(ht, hash, &k, found, true);
+	return ht_upsert(ht, hash, &k, found, true, ht->lock_at);
 }
 
 SiftAggSlot64 *
@@ -481,7 +504,7 @@ sift_ht_find_lenpfx(const SiftSaltedHT *ht, uint64 hash, const void *p, uint32 l
 static void
 ht_upsert_run(SiftSaltedHT *ht, const uint64 *hashes, const SiftInlineKey16 *keys, uint32 n, SiftAggSlot64 **out)
 {
-	uint32		gen = ht->gen;
+	sift_ht_reserve_batch(ht, n);
 
 	for (uint32 i = 0; i < n; i++)
 	{
@@ -492,13 +515,7 @@ ht_upsert_run(SiftSaltedHT *ht, const uint64 *hashes, const SiftInlineKey16 *key
 			sift_ht_prefetch_group(ht, hashes[i + SIFT_HT_PREFETCH]);
 		if (i + SIFT_HT_PREFETCH_SLOT < n)
 			sift_ht_prefetch_slot(ht, hashes[i + SIFT_HT_PREFETCH_SLOT]);
-		out[i] = ht_upsert(ht, hashes[i], &k, &found, true);
-		if (ht->gen != gen)
-		{
-			for (uint32 j = 0; j < i; j++)
-				out[j] = sift_ht_find(ht, hashes[j], &keys[j]);
-			gen = ht->gen;
-		}
+		out[i] = ht_upsert(ht, hashes[i], &k, &found, false, ht->lock_at);
 	}
 }
 

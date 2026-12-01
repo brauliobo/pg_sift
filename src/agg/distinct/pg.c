@@ -58,15 +58,6 @@ key_varlena(SiftDistinctKey *k, Datum d, bool trim_blanks)
 		pfree(v);
 }
 
-static void
-key_numeric(SiftDistinctKey *k, Datum d)
-{
-	char	   *txt = numeric_normalize(DatumGetNumeric(d));
-
-	sift_dkey_bytes(k, txt, (uint32) strlen(txt));
-	pfree(txt);
-}
-
 void
 sift_distinct_row_key(SiftDistinctKey *k, int ncols, const Oid *typids, const Datum *values, const bool *nulls)
 {
@@ -119,7 +110,7 @@ sift_distinct_row_key(SiftDistinctKey *k, int ncols, const Oid *typids, const Da
 				sift_dkey_bytes(k, DatumGetUUIDP(d)->data, UUID_LEN);
 				break;
 			case NUMERICOID:
-				key_numeric(k, d);
+				sift_dkey_datum(k, NUMERICOID, d);
 				break;
 			default:
 				ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("count distinct: no exact key for type %u", typids[c]),

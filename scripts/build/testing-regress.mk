@@ -110,6 +110,7 @@ TESTING_REGRESS += agg/par_min_rows
 TESTING_REGRESS += agg/parallel_2stage_robust
 TESTING_REGRESS += agg/parallel_col_delta
 TESTING_REGRESS += agg/params_float_exec
+TESTING_REGRESS += agg/parity_batch_dual
 TESTING_REGRESS += agg/parity_workload
 TESTING_REGRESS += agg/partitions
 TESTING_REGRESS += agg/partitions_many

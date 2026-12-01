@@ -143,7 +143,7 @@ typedef struct SiftTextSlot
 	int64		n;				/* the non-NULL values folded */
 	uint64		v0;				/* the offset in the arena, or the bytes themselves when inline */
 	int64		v1;				/* the length */
-	int64		pad;			/* bit 0: inline; from bit 8: the room of the value in the arena */
+	int64		pad;			/* bit 0: inline; from bit 8: the allocated bytes of the value */
 } SiftTextSlot;
 
 _Static_assert(sizeof(SiftTextSlot) == 32, "a text state is the 32 bytes of an accumulator");
@@ -151,23 +151,25 @@ _Static_assert(sizeof(SiftTextSlot) == 32, "a text state is the 32 bytes of an a
 #define SIFT_TSLOT_INLINE	1
 #define SIFT_TSLOT_INLINE_MAX	8
 
-/* MEM[MEM-AGG-04]: SiftTextArena append-only string arena (cap doubles up to MaxAllocSize with the old arena live; counted by the spill check; a replaced winner of MIN or MAX that outgrew its room leaves its bytes until the query ends) */
+/* MEM[MEM-AGG-04]: SiftTextArena owns the chunks of text and percentile states; its live bytes count toward the spill budget. */
 typedef struct SiftTextArena
 {
 	MemoryContext cx;
-	char	   *buf;
+	MemoryContext chunks;
 	uint64		cap;
-	uint64		used;
 } SiftTextArena;
+
+extern void *sift_tarena_resize(SiftTextArena *ar, void *p, Size room, Size need);
+extern void sift_tarena_reset(SiftTextArena *ar);
 
 /* the order of two values under the collation (NULL: bytewise, which is C's, and the order of memcmp that PostgreSQL's text compare gives for a deterministic collation only where it is the same) */
 typedef int (*SiftTextCmpFn) (void *arg, const char *a, uint32 alen, const char *b, uint32 blen);
 
 static inline const char *
-sift_tslot_bytes(const SiftTextArena *ar, const SiftTextSlot *s, uint32 *len)
+sift_tslot_bytes(const SiftTextSlot *s, uint32 *len)
 {
 	*len = (uint32) s->v1;
-	return (s->pad & SIFT_TSLOT_INLINE) ? (const char *) &s->v0 : ar->buf + s->v0;
+	return (s->pad & SIFT_TSLOT_INLINE) ? (const char *) &s->v0 : (const char *) (uintptr_t) s->v0;
 }
 
 static inline int
@@ -181,44 +183,28 @@ sift_tslot_cmp(SiftTextCmpFn fn, void *arg, const char *a, uint32 alen, const ch
 	return c != 0 ? c : (alen < blen ? -1 : alen > blen);
 }
 
-static inline uint64
-sift_tarena_take(SiftTextArena *ar, uint64 len)
-{
-	const uint64 at = ar->used;
-	const uint64 need = at + len;
-
-	if (need > ar->cap)
-	{
-		if (need > MaxAllocSize)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the text values of the groups are over 1 GB"),
-							errhint("Group by fewer columns or aggregate shorter values.")));
-		ar->cap = Min(Max(ar->cap * 2, Max(need, 4096)), MaxAllocSize);
-		ar->buf = ar->buf == NULL ? MemoryContextAlloc(ar->cx, ar->cap) : repalloc(ar->buf, ar->cap);
-	}
-	ar->used = need;
-	return at;
-}
-
 static inline void
 sift_tslot_set(SiftTextArena *ar, SiftTextSlot *s, const char *p, uint32 len)
 {
+	const Size	room = (Size) s->pad >> 8;
+	char	   *dst;
+
 	if (len <= SIFT_TSLOT_INLINE_MAX)
 	{
+		if (room > 0)
+			sift_tarena_resize(ar, (void *) (uintptr_t) s->v0, room, 0);
 		s->v0 = 0;
-		memcpy(&s->v0, p, len);
+		dst = (char *) &s->v0;
 		s->pad = SIFT_TSLOT_INLINE;
 	}
 	else
 	{
-		const uint64 room = (uint64) s->pad >> 8;
-
-		if ((s->pad & SIFT_TSLOT_INLINE) || room < len)
-		{
-			s->v0 = sift_tarena_take(ar, len);
-			s->pad = (int64) ((uint64) len << 8);
-		}
-		memcpy(ar->buf + s->v0, p, len);
+		dst = room >= len ? (char *) (uintptr_t) s->v0 :
+			sift_tarena_resize(ar, room != 0 ? (void *) (uintptr_t) s->v0 : NULL, room, len);
+		s->v0 = (uintptr_t) dst;
+		s->pad = (int64) Max(room, len) << 8;
 	}
+	memcpy(dst, p, len);
 	s->v1 = len;
 }
 
@@ -229,7 +215,7 @@ sift_tslot_offer(SiftTextArena *ar, SiftTextSlot *s, bool is_min, const char *p,
 	if (s->n > 0)
 	{
 		uint32		wlen;
-		const char *w = sift_tslot_bytes(ar, s, &wlen);
+		const char *w = sift_tslot_bytes(s, &wlen);
 		const int	c = sift_tslot_cmp(fn, arg, p, len, w, wlen);
 
 		if (is_min ? c >= 0 : c <= 0)
@@ -240,33 +226,6 @@ sift_tslot_offer(SiftTextArena *ar, SiftTextSlot *s, bool is_min, const char *p,
 	}
 	sift_tslot_set(ar, s, p, len);
 	s->n++;
-}
-
-/* d takes the winner of s when it is better; both are states of the one arena, and s is not used again */
-static inline void
-sift_tslot_merge(SiftTextArena *ar, SiftTextSlot *d, const SiftTextSlot *s, bool is_min, SiftTextCmpFn fn, void *arg)
-{
-	uint32		slen;
-	const char *sp;
-
-	if (s->n == 0)
-		return;
-	if (d->n == 0)
-	{
-		*d = *s;
-		return;
-	}
-	sp = sift_tslot_bytes(ar, s, &slen);
-	{
-		uint32		dlen;
-		const char *dp = sift_tslot_bytes(ar, d, &dlen);
-		const int	c = sift_tslot_cmp(fn, arg, sp, slen, dp, dlen);
-		const int64 n = d->n + s->n;
-
-		if (is_min ? c < 0 : c > 0)
-			*d = *s;
-		d->n = n;
-	}
 }
 
 #endif							/* SIFT_AGG_GROUP_EXT_H */

@@ -49,6 +49,14 @@ group_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argve
 		sift_fmasks_eval(g->fmasks, bs, eval_clause, &e);
 }
 
+void
+group_filter_use(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec)
+{
+	if (g->filtered_batch != bs)
+		group_filter_eval(g, bs, argvec);
+	g->filtered_batch = NULL;
+}
+
 const uint64 *
 group_filter_take(const SiftAggGroup *g, const SiftAggCall *a, const SiftBatchSel *bs, uint16 *n)
 {

@@ -224,13 +224,14 @@ hash_strview_avx2(uint64 *h, const SiftStrView *v, const uint16 *sel, uint16 n, 
 
 		ld128x4(v, sel, i, &hdr, &tail);
 		longs = (uint32) _mm256_movemask_pd(_mm256_castsi256_pd(_mm256_cmpgt_epi64(_mm256_and_si256(hdr, LO32), SET64(12))));
-		r = hash_step(hash_step(mix ? LD(h + i) : _mm256_setzero_si256(), hdr, mix), tail, true);
 		if (__builtin_popcount(longs) > 1)
 		{
 			for (int j = i; j < i + 4; j++)
 				h[j] = ak_sv_hash(h[j], &v[ROW_OF_SEL(sel, j)], mix);
+			continue;
 		}
-		else if (longs)
+		r = hash_step(hash_step(mix ? LD(h + i) : _mm256_setzero_si256(), hdr, mix), tail, true);
+		if (longs)
 		{
 			uint64		lane[4];
 

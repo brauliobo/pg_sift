@@ -83,7 +83,7 @@ cells_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, Si
 		return;
 	old = MemoryContextSwitchTo(g->cx);
 	if (argvec != NULL)
-		group_filter_eval(g, bs, argvec);
+		group_filter_use(g, bs, argvec);
 	if (g->spec->nkeys > 0)
 		keyvec = cell_keys(g, keyvec, bs);
 	if (g->fold >= 0 && !g->fold_off)

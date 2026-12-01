@@ -76,7 +76,7 @@ wide_batch(AggAcc *acc, const SiftVec *v, const uint64 *mk, uint16 n_raw)
 }
 
 /* sift.arg_max, sift.arg_min: n the rows with a cmp, v0 the order key of the best cmp, v1 its val, aux 1 when that val is NULL (agg/argext/argext.h) */
-static void
+void
 fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, const SiftVec *v2, uint16 r)
 {
 	if (a->kind == SAGG_COUNT_STAR)
@@ -230,8 +230,9 @@ plain_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const
 				{
 					uint32		r;
 
-					AGG_FOR_EACH_ROW(mk, bs->n_raw, r)
-						group_sum_f64(acc, ((const double *) v->data)[r]);
+					if (sift_agg_exact_float || !group_sum_f64_batch(acc, v->data, mk, bs->n_raw))
+						AGG_FOR_EACH_ROW(mk, bs->n_raw, r)
+							group_sum_f64(acc, ((const double *) v->data)[r]);
 				}
 				else if (group_sum_wide(a))
 					wide_batch(acc, v, mk, bs->n_raw);
@@ -365,27 +366,20 @@ code_resolve(SiftAggGroup *g, AggSet *set, const SiftGranuleDict *d, uint32 c)
 	return g->code_slots[c];
 }
 
-/* The slots of the rows of a batch of one dictionary-coded key: a code is resolved once. A group made by a code can grow the table, which moves every slot taken so far: the codes are resolved again from the first row */
+/* The slots of the rows of a batch of one dictionary-coded key: a code is resolved once. */
 static void
 code_slots(SiftAggGroup *g, AggSet *set, const SiftVec *kv, uint16 n)
 {
 	const SiftGranuleDict *d = kv->dict;
-	uint32		gen;
 
+	sift_ht_reserve_batch(&set->ht, Min(n, d->n + 1));
 	code_epoch_next(g, d->n + 1);
-	gen = set->ht.gen;
 	for (uint16 k = 0; k < n; k++)
 	{
 		const AggCodeSlot entry = code_resolve(g, set, d, code_of(g, kv, k));
 
 		g->slots[k] = entry.slot;
 		g->hash[k] = entry.hash;
-		if (set->ht.gen != gen)
-		{
-			code_epoch_next(g, d->n + 1);
-			gen = set->ht.gen;
-			k = (uint16) -1;
-		}
 	}
 }
 
@@ -589,7 +583,7 @@ group_update_set(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *con
 	if (bs->n_active == 0)
 		return;
 	old = MemoryContextSwitchTo(g->cx);
-	group_filter_eval(g, bs, argvec);
+	group_filter_use(g, bs, argvec);
 	if (g->gkeys != NULL)
 		keyvec = sift_agg_genkeys_apply(g->gkeys, bs, keyvec);
 	if (only < 0 && g->fold >= 0 && !g->fold_off)
@@ -607,6 +601,8 @@ group_update_set(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *con
 		}
 		else
 			grouped_batch(g, &g->set[s], bs, keyvec, argvec);
+	if (g->gen != NULL)
+		ResetExprContext(g->gen->tmp);
 	group_rows_if_over(g, arena_cap);
 	MemoryContextSwitchTo(old);
 }
@@ -687,6 +683,7 @@ set_init(SiftAggGroup *g, AggSet *set, uint32 mask)
 		sift_ht_init_ex(&set->ht, SET_INIT_SLOTS, set->wide, g->stride, g->dist_off);
 	if (spec->nsets == 0 && g->ndist == 0 && set->nk > 0)
 		set->ht.lock_at = spec->lock_k;
+	set->ht.inline_ext = spec->naggs <= 1;
 	set->shape = (SiftRadixShape) {.wide_key = set->wide,.ext_stride = g->stride,.ext_dist_off = g->dist_off,.ctx = g,.init = shape_init,.merge = shape_merge};
 }
 
@@ -694,7 +691,7 @@ set_init(SiftAggGroup *g, AggSet *set, uint32 mask)
 void
 group_presize_set(SiftAggGroup *g, AggSet *set)
 {
-	const uint64 per_group = sizeof(SiftAggSlot64) + 1 + g->stride;
+	const uint64 per_group = sizeof(SiftAggSlot64) + 1 + (set->ht.inline_ext ? 0 : g->stride);
 	const uint64 room = (g->budget - g->dist_budget) / 4 / per_group;
 	const uint64 est = g->spec->groups_est / g->nsets;
 
@@ -722,13 +719,8 @@ sift_agg_group_scan_sink(SiftAggGroup *g, SiftAggDistPut put, void *arg)
 	g->dist_arg = arg;
 	if (g->gen != NULL)
 		agg_gen_unbound(g->gen);
-	for (int s = 0; s < g->nsets; s++)
-		if (group_compact_eligible(g, &g->set[s]))
-			group_presize_set(g, &g->set[s]);
 	g->budget = UINT64_MAX;
 	g->dist_budget = 0;
-	for (int s = 0; s < g->nsets; s++)
-		g->set[s].cmp_off = true;
 }
 
 /* The state of a partition that did not spill, emptied for the records of the next partition: its tables and buffers stay */
@@ -754,7 +746,7 @@ sift_agg_group_recycle(SiftAggGroup *g)
 	group_bulk_free(g);
 	if (g->gen != NULL)
 		agg_gen_release(g->gen);
-	g->tx.used = 0;
+	sift_tarena_reset(&g->tx);
 }
 
 /* the group tables of the sets that have no compact table to take the groups first */
@@ -886,8 +878,8 @@ next_group(SiftAggGroup *g, AggSet *set, Datum *values, bool *isnull)
 		const SiftAggSlot64 *next = &ht->slots[ahead];
 
 		__builtin_prefetch(sift_ht_ext(ht, next));
-		if (set->wide && next->key.wide.key_len > 0)
-			__builtin_prefetch(ht->arena + next->key.wide.arena_off);
+		if (set->wide)
+			__builtin_prefetch(next->key.wide.ref);
 	}
 	group_key_datums(g, set, ht, s, values, isnull, AGG_KEYS_ALL);
 	return (const AggAcc *) sift_ht_ext(ht, s);
@@ -967,8 +959,8 @@ sift_agg_group_free(SiftAggGroup *g)
 				sift_gspill_iter_end(g->set[s].it);
 			sift_gspill_free(g->set[s].spill);
 		}
-	if (g->tx.buf != NULL)
-		pfree(g->tx.buf);
+	if (g->tx.chunks != NULL)
+		MemoryContextDelete(g->tx.chunks);
 	if (g->gkeys != NULL)
 		sift_agg_genkeys_free(g->gkeys);
 }

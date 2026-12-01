@@ -28,7 +28,7 @@ typedef struct PctChunk
 {
 	uint32		cap;
 	uint32		n;
-	uint64		next;			/* the offset of the next chunk + 1, 0 for the last */
+	uint64		next;			/* the next chunk, or 0 for the last */
 } PctChunk;
 
 bool
@@ -53,9 +53,9 @@ sift_agg_pct_cont_of(const Aggref *a, double *frac)
 }
 
 static inline PctChunk *
-chunk_at(const SiftTextArena *ar, uint64 off)
+chunk_at(uint64 off)
 {
-	return (PctChunk *) (ar->buf + off);
+	return (PctChunk *) (uintptr_t) off;
 }
 
 static inline double *
@@ -67,21 +67,10 @@ chunk_vals(PctChunk *c)
 static uint64
 chunk_new(SiftTextArena *ar, uint32 cap)
 {
-	const uint64 at = (ar->used + 7) & ~UINT64CONST(7);
-	const uint64 need = at + sizeof(PctChunk) + (uint64) cap * sizeof(double);
-	PctChunk   *c;
+	PctChunk   *c = sift_tarena_resize(ar, NULL, 0, sizeof(PctChunk) + (Size) cap * sizeof(double));
 
-	if (need > ar->cap)
-	{
-		ar->cap = Max(Min(ar->cap * 2, MaxAllocSize), Max(need, 4096));
-		ar->buf = ar->buf == NULL ? MemoryContextAlloc(ar->cx, ar->cap) : repalloc(ar->buf, ar->cap);
-	}
-	ar->used = need;
-	c = chunk_at(ar, at);
-	c->cap = cap;
-	c->n = 0;
-	c->next = 0;
-	return at;
+	*c = (PctChunk) {.cap = cap};
+	return (uintptr_t) c;
 }
 
 void
@@ -90,15 +79,15 @@ sift_agg_pct_add(SiftTextArena *ar, AggAcc *acc, double x)
 	PctChunk   *c;
 
 	if (acc->n == 0)
-		acc->v0 = acc->v1 = (int64) chunk_new(ar, PCT_CHUNK_FIRST) + 1;
-	c = chunk_at(ar, (uint64) acc->v1 - 1);
+		acc->v0 = acc->v1 = (int64) chunk_new(ar, PCT_CHUNK_FIRST);
+	c = chunk_at(acc->v1);
 	if (c->n == c->cap)
 	{
 		const uint64 at = chunk_new(ar, Min(c->cap * 2, PCT_CHUNK_LAST));
 
-		chunk_at(ar, (uint64) acc->v1 - 1)->next = at + 1;
-		acc->v1 = (int64) at + 1;
-		c = chunk_at(ar, at);
+		chunk_at(acc->v1)->next = at;
+		acc->v1 = at;
+		c = chunk_at(at);
 	}
 	chunk_vals(c)[c->n++] = x;
 	acc->n++;
@@ -111,11 +100,11 @@ sort_of(const AggAcc *acc)
 }
 
 static void
-sort_put_chunks(const SiftTextArena *ar, Tuplesortstate *ts, const AggAcc *acc)
+sort_put_chunks(Tuplesortstate *ts, const AggAcc *acc)
 {
-	for (uint64 off = acc->n > 0 ? acc->v0 : 0; off != 0; off = chunk_at(ar, off - 1)->next)
+	for (uint64 off = acc->n > 0 ? acc->v0 : 0; off != 0; off = chunk_at(off)->next)
 	{
-		PctChunk   *c = chunk_at(ar, off - 1);
+		PctChunk   *c = chunk_at(off);
 
 		for (uint32 i = 0; i < c->n; i++)
 			tuplesort_putdatum(ts, Float8GetDatum(chunk_vals(c)[i]), false);
@@ -123,14 +112,14 @@ sort_put_chunks(const SiftTextArena *ar, Tuplesortstate *ts, const AggAcc *acc)
 }
 
 void
-sift_agg_pct_sort(const SiftTextArena *ar, AggAcc *acc, int sort_kb)
+sift_agg_pct_sort(AggAcc *acc, int sort_kb)
 {
 	Tuplesortstate *ts;
 
 	if (acc->v1 == PCT_SORTED || acc->v1 == PCT_DONE || acc->n == 0)
 		return;
 	ts = tuplesort_begin_datum(FLOAT8OID, Float8LessOperator, InvalidOid, false, sort_kb, NULL, TUPLESORT_NONE);
-	sort_put_chunks(ar, ts, acc);
+	sort_put_chunks(ts, acc);
 	acc->v0 = (uint64) (uintptr_t) ts;
 	acc->v1 = PCT_SORTED;
 }
@@ -139,7 +128,7 @@ void
 sift_agg_pct_add_sorted(SiftTextArena *ar, AggAcc *acc, double x, int sort_kb)
 {
 	if (acc->n >= PCT_SORT_AFTER)
-		sift_agg_pct_sort(ar, acc, sort_kb);
+		sift_agg_pct_sort(acc, sort_kb);
 	if (acc->v1 == PCT_SORTED)
 	{
 		tuplesort_putdatum(sort_of(acc), Float8GetDatum(x), false);
@@ -150,13 +139,13 @@ sift_agg_pct_add_sorted(SiftTextArena *ar, AggAcc *acc, double x, int sort_kb)
 }
 
 void
-sift_agg_pct_merge(SiftTextArena *ar, AggAcc *d, const AggAcc *s)
+sift_agg_pct_merge(AggAcc *d, const AggAcc *s)
 {
 	if (s->n == 0)
 		return;
 	if (d->v1 == PCT_SORTED)
 	{
-		sort_put_chunks(ar, sort_of(d), s);
+		sort_put_chunks(sort_of(d), s);
 		d->n += s->n;
 		return;
 	}
@@ -165,15 +154,15 @@ sift_agg_pct_merge(SiftTextArena *ar, AggAcc *d, const AggAcc *s)
 		*d = *s;
 		return;
 	}
-	chunk_at(ar, (uint64) d->v1 - 1)->next = s->v0;
+	chunk_at(d->v1)->next = s->v0;
 	d->v1 = s->v1;
 	d->n += s->n;
 }
 
 void
-sift_agg_pct_put_begin(SiftPctPut *p, const SiftTextArena *ar, const AggAcc *acc)
+sift_agg_pct_put_begin(SiftPctPut *p, const AggAcc *acc)
 {
-	*p = (SiftPctPut) {.ar = ar,.left = acc->n,.off = acc->n > 0 ? acc->v0 : 0};
+	*p = (SiftPctPut) {.left = acc->n,.off = acc->n > 0 ? acc->v0 : 0};
 	if (acc->v1 != PCT_SORTED)
 		return;
 	p->ts = sort_of(acc);
@@ -195,7 +184,7 @@ sift_agg_pct_put(SiftPctPut *p, StringInfo buf)
 	}
 	for (int64 k = 0; p->ts == NULL && k < n;)
 	{
-		const PctChunk *c = chunk_at(p->ar, p->off - 1);
+		const PctChunk *c = chunk_at(p->off);
 		const uint32 m = (uint32) Min(c->n - p->at, n - k);
 
 		appendBinaryStringInfo(buf, (const char *) (chunk_vals((PctChunk *) c) + p->at), (int) (m * sizeof(double)));
@@ -248,14 +237,14 @@ float8_order(const void *a, const void *b, void *arg)
 }
 
 static double *
-gather(const SiftTextArena *ar, const AggAcc *acc)
+gather(const AggAcc *acc)
 {
 	double	   *v = palloc((Size) acc->n * sizeof(double));
 	int64		at = 0;
 
-	for (uint64 off = acc->v0; off != 0; off = chunk_at(ar, off - 1)->next)
+	for (uint64 off = acc->v0; off != 0; off = chunk_at(off)->next)
 	{
-		PctChunk   *c = chunk_at(ar, off - 1);
+		PctChunk   *c = chunk_at(off);
 
 		memcpy(v + at, chunk_vals(c), (Size) c->n * sizeof(double));
 		at += c->n;
@@ -304,7 +293,7 @@ sift_agg_pct_release(AggAcc *acc)
 }
 
 double
-sift_agg_pct_final(const SiftTextArena *ar, AggAcc *acc, double frac)
+sift_agg_pct_final(AggAcc *acc, double frac)
 {
 	const int64 n = acc->n;
 	const OsaRound *rd = osa_round(false);
@@ -322,7 +311,7 @@ sift_agg_pct_final(const SiftTextArena *ar, AggAcc *acc, double frac)
 		memcpy(&r, &acc->v0, sizeof(r));
 		return r;
 	}
-	v = gather(ar, acc);
+	v = gather(acc);
 
 	sift_nth((char *) v, (size_t) n, sizeof(double), (size_t) lo, float8_order, NULL);
 	first = v[lo];

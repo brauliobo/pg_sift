@@ -63,6 +63,7 @@ row_group(SiftCompact *c, const SiftVec *kv, uint16 r, uint32 h32)
 			return sstr_find_off(c, h32, (uint32) (c->code_ent[code] >> 32) - 1);
 		s = sstr_upsert(c, h32, d->bytes + d->off[code], d->off[code + 1] - d->off[code]);
 		c->code_ent[code] = h32 | ((uint64) (sl_off(s) + 1) << 32);
+		c->map_filled++;
 		return s;
 	}
 	row_str(kv, r, &p, &len);

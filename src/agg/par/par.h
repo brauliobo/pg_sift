@@ -35,10 +35,8 @@
 #define SIFT_PAR_TWO_STAGE_MERGE_RATIO	0.05		/* est_groups * workers at most this share of the rows: the merge is not the scan's tail */
 #define SIFT_PAR_MIN_GRANULES_PER_W	2U
 #define SIFT_PAR_RADIX_PARTS		64U
-#define SIFT_PAR_DIST_PARTS		16U				/* the distinct values of a count(DISTINCT) of no keys: each participant holds a chunk of every partition, so fewer partitions keep them inside the memory the records may take */
 #define SIFT_PAR_RADIX_PARTS_WIDE	128U			/* from SIFT_PAR_WIDE_WORKERS workers */
 #define SIFT_PAR_WIDE_WORKERS		16
-#define SIFT_PAR_RING_MAX_BYTES		((Size) 16 << 20)	/* the chunks of the two-stage strategy */
 #define SIFT_PAR_LOCAL_GROUPS		65536U			/* the slots the coordinator of the partitions is told for a local table (agg/par/radix.h): a participant of this node makes its own */
 #define SIFT_PAR_LOCAL_BYTES		((uint64) 32 << 20)	/* the table of a participant: it is handed over at this many bytes, or at its share of the hash memory when that is less; the groups of a query that fit it are exported once, at the end of the scan */
 #define SIFT_PAR_MIN_SHARE_BYTES	((uint64) 256 << 10)	/* the least a participant folds before it hands over, whatever the hash memory */

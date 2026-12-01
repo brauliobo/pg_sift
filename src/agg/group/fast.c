@@ -190,7 +190,7 @@ sift_wide_batch_build(SiftWideBatch *wb, const int *kidx, int nk, SiftVec *const
 void
 sift_wide_batch_upsert(SiftSaltedHT *ht, const SiftWideBatch *wb, uint16 n, SiftAggSlot64 **slots)
 {
-	uint32		gen = ht->gen;
+	sift_ht_reserve_batch(ht, n);
 
 	for (uint16 k = 0; k < n; k++)
 	{
@@ -203,12 +203,6 @@ sift_wide_batch_upsert(SiftSaltedHT *ht, const SiftWideBatch *wb, uint16 n, Sift
 		if (k + SIFT_HT_PREFETCH_KEY < n)
 			sift_ht_prefetch_key(ht, wb->hash[k + SIFT_HT_PREFETCH_KEY]);
 		slots[k] = sift_ht_upsert_wide_lazy(ht, wb->hash[k], wb->buf + wb->off[k], wb->len[k], wb->nulls[k], &found);
-		if (ht->gen != gen)
-		{
-			for (uint16 j = 0; j < k; j++)
-				slots[j] = sift_ht_find_wide(ht, wb->hash[j], wb->buf + wb->off[j], wb->len[j], wb->nulls[j]);
-			gen = ht->gen;
-		}
 	}
 }
 
@@ -224,7 +218,7 @@ sift_str_batch_upsert(SiftSaltedHT *ht, const SiftVec *kv, const uint16 *sel, ui
 {
 	const SiftStrView *v = kv->data;
 	const uint64 *valid = kv->all_valid ? NULL : kv->valid;
-	uint32		gen = ht->gen;
+	sift_ht_reserve_batch(ht, n);
 
 	sift_aggk_hash_str_batch(hash, v, valid, sel, n);
 	for (uint16 k = 0; k < n; k++)
@@ -242,13 +236,6 @@ sift_str_batch_upsert(SiftSaltedHT *ht, const SiftVec *kv, const uint16 *sel, ui
 			sift_ht_prefetch_key(ht, hash[k + SIFT_HT_PREFETCH_KEY]);
 		slots[k] = null ? sift_ht_upsert_wide_lazy(ht, hash[k], NULL, 0, 1, &found) :
 			sift_ht_upsert_lenpfx_lazy(ht, hash[k], sift_strview_bytes(&v[sel[k]]), v[sel[k]].len, &found);
-		if (ht->gen != gen)
-		{
-			for (uint16 j = 0; j < k; j++)
-				slots[j] = slots[j] == NULL ? NULL : (valid != NULL && !((valid[sel[j] >> 6] >> (sel[j] & 63)) & 1)) ? sift_ht_find_wide(ht, hash[j], NULL, 0, 1) :
-					sift_ht_find_lenpfx(ht, hash[j], sift_strview_bytes(&v[sel[j]]), v[sel[j]].len);
-			gen = ht->gen;
-		}
 	}
 }
 

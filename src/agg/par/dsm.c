@@ -9,6 +9,7 @@
 #include "core/host.h"
 
 #include "agg/par/par.h"
+#include "port/pg_bitutils.h"
 
 #define BLOCK_ALIGN	SIFT_PAR_SHM_ALIGN
 #define LINE(n)		TYPEALIGN(BLOCK_ALIGN, (n))
@@ -17,18 +18,17 @@ uint32
 sift_agg_par_radix_parts(SiftAggParStrategy strategy, int nworkers)
 {
 	if (strategy == SAGG_P_RADIX_UNGROUPED_DIST)
-		return SIFT_PAR_DIST_PARTS;
+		return pg_nextpower2_32(Min(Max((nworkers + 1) * 4, SIFT_MIN_RADIX_PARTS), SIFT_MAX_RADIX_PARTS));
 	return nworkers >= SIFT_PAR_WIDE_WORKERS ? SIFT_PAR_RADIX_PARTS_WIDE : SIFT_PAR_RADIX_PARTS;
 }
 
-/* The chunks of the partitions for the bytes the run is expected to hand over (agg/par/node.c, at most work_mem * hash_mem_multiplier); the two-stage strategy holds states, not groups, so it takes a half, at most SIFT_PAR_RING_MAX_BYTES */
+/* MEM[MEM-AGG-18]: parallel DSM chunk pool (expected exchange bytes within hash memory; overflow goes to temporary files) */
 uint32
 sift_agg_par_chunks(SiftAggParStrategy strategy, double expected_bytes)
 {
-	if (strategy == SAGG_P_TWO_STAGE)
-		return (uint32) Max(SIFT_PAR_RADIX_PARTS, Min(expected_bytes / 2, (double) SIFT_PAR_RING_MAX_BYTES) / SIFT_RADIX_CHUNK_SIZE);
-	/* MEM[MEM-AGG-18]: parallel DSM chunk pool (the expected bytes, at most SIFT_PAR_DSM_MAX=256MiB, in SIFT_RADIX_CHUNK_SIZE chunks: a pool short of them sends the partitions to temporary files) */
-	return (uint32) Max(16, Min(4096, Min(expected_bytes, (double) SIFT_PAR_DSM_MAX) / SIFT_RADIX_CHUNK_SIZE));
+	const double share = strategy == SAGG_P_TWO_STAGE ? 0.5 : 1.0;
+
+	return (uint32) Max(1, expected_bytes * share / SIFT_RADIX_CHUNK_SIZE);
 }
 
 static void

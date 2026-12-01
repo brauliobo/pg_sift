@@ -403,7 +403,6 @@ agg_gen_fold(AggGen *gen, int j, AggAcc *acc, SiftVec *const *argvec, uint16 r)
 			agg_gen_sort_put(ga->sort, (uint32) acc->v1 - 1, args, nulls);
 	}
 	MemoryContextSwitchTo(old);
-	ResetExprContext(gen->tmp);
 }
 
 /* ---- the scan has ended ---- */
@@ -816,14 +815,25 @@ agg_gen_limit(const AggGen *gen)
 }
 
 uint64
-agg_gen_bytes(const AggGen *gen)
+agg_gen_bytes(AggGen *gen)
 {
-	uint64		bytes = MemoryContextMemAllocated(gen->res, true);
+	const bool sample = (gen->mem_checks++ & 63) == 0;
+	uint64		bytes = MemoryContextMemAllocated(gen->res, false);
+	uint64		nested = sample ? MemoryContextMemAllocated(gen->res, true) - bytes : 0;
 
 	for (int j = 0; j < gen->spec->naggs; j++)
 		if (gen->agg[j] != NULL)
-			bytes += MemoryContextMemAllocated(gen->agg[j]->cx->ecxt_per_tuple_memory, true);
-	return bytes;
+		{
+			MemoryContext cx = gen->agg[j]->cx->ecxt_per_tuple_memory;
+			const Size	local = cx->mem_allocated;
+
+			bytes += local;
+			if (sample)
+				nested += MemoryContextMemAllocated(cx, true) - local;
+		}
+	if (sample)
+		gen->nested_bytes = nested;
+	return bytes + gen->nested_bytes;
 }
 
 bool

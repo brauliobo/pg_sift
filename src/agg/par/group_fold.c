@@ -14,6 +14,7 @@
 #include "agg/ext.h"
 #include "agg/gpu/scan.h"
 #include "agg/group/int.h"
+#include "agg/group/compact.h"
 #include "agg/gen/gen.h"
 #include "agg/par/dist.h"
 #include "agg/par/pg.h"
@@ -80,7 +81,7 @@ tail_build(const ParLocal *l, const AggAcc *acc, StringInfo buf)
 		else if (group_is_text_slot(a) && acc[j].n > 0 && !(((const SiftTextSlot *) &acc[j])->pad & SIFT_TSLOT_INLINE))
 		{
 			uint32		len;
-			const char *w = sift_tslot_bytes(&l->g->tx, (const SiftTextSlot *) &acc[j], &len);
+			const char *w = sift_tslot_bytes((const SiftTextSlot *) &acc[j], &len);
 
 			appendBinaryStringInfo(buf, w, len);
 		}
@@ -348,7 +349,7 @@ par_local_load(const void *local)
 	if (l->scanning)
 		bytes += l->env->lean ? sift_agg_par_dist_load(l->dist_out) : sift_distinct_bytes(l->seen) + group_dist_dict_load(g) * SEEN_ENTRY_BYTES;
 	for (int s = 0; s < g->nsets; s++)
-		bytes += g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) : 0;
+		bytes += g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) + group_compact_bytes(&g->set[s]) : 0;
 	return bytes;
 }
 
@@ -376,10 +377,7 @@ release_exported(ParLocal *l)
 	for (int s = 0; s < g->nsets; s++)
 		if (g->set[s].nk > 0)
 			sift_ht_shrink_to(&g->set[s].ht, SIFT_SPILL_LOCAL_CAP);
-	if (g->tx.buf != NULL)
-		pfree(g->tx.buf);
-	g->tx.buf = NULL;
-	g->tx.cap = g->tx.used = 0;
+	sift_tarena_reset(&g->tx);
 	if (g->slab != NULL)
 	{
 		sift_strslab_free(g->slab);
@@ -437,7 +435,9 @@ export_groups(ParLocal *l, int s, const SiftAggRecSink *sink)
 	const bool	datum_keys = l->g->gkeys != NULL;
 	const bool	fixed = !datum_keys && !set->wide && !l->env->has_tail && sink->room != NULL;
 	const SiftAggSlot64 *slot;
+	const bool	compact = set->cmp != NULL;
 
+	group_compact_flush(l->g, set);
 	SIFT_HT_FOREACH(&set->ht, slot)
 	{
 		uint32		klen = 0;
@@ -486,6 +486,8 @@ export_groups(ParLocal *l, int s, const SiftAggRecSink *sink)
 		sink->put(sink->arg, rec, rlen);
 	}
 	sift_ht_clear(&set->ht);
+	if (compact)
+		set->cmp_off = false;
 }
 
 static void
@@ -571,6 +573,8 @@ par_local_merge(void *local, const uint8 *rec)
 	MemoryContext old = MemoryContextSwitchTo(l->g->cx);
 
 	group_sets_unfold(l->g);
+	for (int s = 0; s < l->g->nsets; s++)
+		group_compact_flush(l->g, &l->g->set[s]);
 	if (merge_record(l, rec))
 		group_spill_if_over(l->g);
 	MemoryContextSwitchTo(old);
@@ -618,6 +622,8 @@ par_local_merge_block(void *local, const uint8 *block, uint32 len)
 	bool		groups = false;
 
 	group_sets_unfold(l->g);
+	for (int s = 0; s < l->g->nsets; s++)
+		group_compact_flush(l->g, &l->g->set[s]);
 	for (uint32 off = 0; off < len;)
 	{
 		const SiftAggRecHdr *h = (const SiftAggRecHdr *) (block + off);

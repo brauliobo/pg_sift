@@ -1,6 +1,6 @@
 /*
  * agg/group/cmp.h - the table of the compact group table of Sift Aggregate (agg/group/compact.h), shared by the table of integer keys (agg/group/compact.c), the table of one text key
- * (agg/group/str.c) and the threads of the parallel aggregation (agg/par/group.c): the one table, whatever memory it lives in. A slot is 2, 4 or 8 words. The count of the rows of a group is the
+ * (agg/group/str.c) and the threads of the parallel aggregation (agg/par/group.c): the one table, whatever memory it lives in. A slot is a power of two words. The count of the rows of a group is the
  * word after its key words, or, when cnt_hi is set, the upper half of key word 1: a packed key of two words whose null flags are all clear, and the one text key (word 0: the hash and the place in
  * the arena of its string, word 1: the length of the string), which then take half the words.
  *
@@ -15,7 +15,7 @@
 #include "agg/group/fast.h"
 #include "core/par/arena.h"
 
-#define CMP_MAX_WORDS	8
+#define CMP_MAX_WORDS	32
 #define CMP_NO_ID		UINT32_MAX
 
 /* The strings a text key has had, each once, numbered in the order they came: a group's key holds the number */
@@ -43,8 +43,9 @@ typedef struct SiftCompact
 	SiftArena  *arena;			/* where the table lives, or NULL: cx */
 	MemoryContext cx;
 	int			kw;				/* words of the key: 1 for one integer, 2 for a packed key */
-	int			sw;				/* words of a slot: 2, 4 or 8 */
+	int			sw;				/* words of a slot */
 	int			nsum;
+	bool		sum32;
 	int			sum0;			/* the word of the first sum */
 	bool		cnt_hi;			/* the count is the upper half of word 1 (the key of word 1 is its lower half) */
 	int			cw;				/* the word of the count, and the bit of it where the count starts, and what a row adds */
@@ -52,7 +53,7 @@ typedef struct SiftCompact
 	uint64		cinc;
 	uint64		last_mask;		/* the bits of the last key word that are the key: all, or the lower half when the count has the upper */
 	bool		strm;			/* one text key held by the table itself: a slot is its hash, its place in the arena and its length, and its count */
-	int8	   *word;			/* of each aggregate: the sum word that is its sum, or -1 */
+	int8	   *word;			/* the first word of each aggregate state, or -1 */
 	SiftPackSpec pack;			/* a set of fixed-width keys: the key columns in the two words of its packed key */
 	int			strk;			/* the text key's place among the keys of the set, or -1: its word has the number of the string, and the null flags of every key column from bit 32 */
 	uint64	   *rowk;			/* a text among other keys: the key words of the rows of a batch, kw each */
@@ -61,6 +62,7 @@ typedef struct SiftCompact
 	uint64	   *code_ent;		/* strm: of each code, the hash of its string, and from bit 32 its place in the arena + 1 once it has a group (0: not seen) */
 	uint32		code_cap;
 	uint32		map_n;
+	uint32		map_filled;
 	uint64		map_gen;
 	uint64	   *tab;
 	uint64		cap;
@@ -122,7 +124,7 @@ cmp_free(const SiftCompact *c, void *p)
 static inline int
 cmp_slot_words(int need)
 {
-	return need <= 2 ? 2 : need <= 4 ? 4 : 8;
+	return need <= 2 ? 2 : need <= 4 ? 4 : need <= 8 ? 8 : need <= 16 ? 16 : 32;
 }
 
 /*

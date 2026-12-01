@@ -21,7 +21,7 @@ pgk_layout(SiftCompact *proto, const SiftParGroupSpec *sp, uint64 rows_bound)
 	const bool	key1_u32 = sp->key1_u32 || (sp->nk == 2 && sift_par_group_is_str(sp, 1));
 
 	*proto = (SiftCompact) {.kw = sp->nk,.strk = alone ? 0 : -1,.nsum = sp->nsum};
-	return cmp_layout(proto, key1_u32 && rows_bound < ROWS_HALF_SLOT_MAX);
+	return cmp_layout(proto, key1_u32 && rows_bound < ROWS_HALF_SLOT_MAX) && proto->sw <= 8;
 }
 
 bool
