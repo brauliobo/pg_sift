@@ -9,18 +9,46 @@
 #include "miscadmin.h"
 #include "postmaster/autovacuum.h"
 #include "utils/memutils.h"
+#include "utils/timestamp.h"
 
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
 
 #include "core/memtrack.h"
+#include "core/dispatch.h"
 
 /* MEM[MEM-IDLE-14]: glibc malloc_trim thresholds (1 MB peak / 2 MB accum release-to-OS) */
 #define TRIM_PEAK_BYTES		((Size) 1024 * 1024)
 #define TRIM_ACCUM_BYTES	((Size) 2 * 1024 * 1024)
 
 static Size trim_accum;
+static Size idle_freed;
+static TimestampTz idle_trim_at;
+
+void
+sift_mem_note_freed(Size freed)
+{
+	idle_freed += freed;
+	if (idle_freed >= TRIM_ACCUM_BYTES)
+		sift_xact_touch();
+}
+
+bool
+sift_mem_idle_trim_due(void)
+{
+	TimestampTz now;
+	if (idle_freed < TRIM_ACCUM_BYTES)
+		return false;
+	now = GetCurrentTimestamp();
+	if (idle_trim_at == 0)
+		idle_trim_at = now;
+	if (now - idle_trim_at < 15 * USECS_PER_SEC)
+		return false;
+	idle_trim_at = now;
+	idle_freed = 0;
+	return true;
+}
 
 static bool
 maint_is_autovacuum(void)
@@ -133,12 +161,16 @@ sift_mem_rebase(SiftMemTracker *t)
 void
 sift_mem_end(SiftMemTracker *t)
 {
-	Size		peak = t->peak_bytes;
+	Size		freed = 0;
 
 	if (t->owns_cx && t->root_cx != NULL)
+	{
+		freed = MemoryContextMemAllocated(t->root_cx, true);
 		MemoryContextDelete(t->root_cx);
+	}
 	t->root_cx = NULL;
-	sift_mem_release_os(peak);
+	sift_mem_note_freed(freed);
+	sift_mem_release_os(freed);
 }
 
 /* MEM[MEM-CORE-03]: bounded AllocSet factory (8 KB init / 256 KB max block; SIFT_MEM_MAX_BLOCK) */

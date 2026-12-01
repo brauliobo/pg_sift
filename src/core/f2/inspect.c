@@ -353,24 +353,20 @@ tally_scopes(const SiftApiRel *r, const SiftColMetaPageData *meta, F2Tally *t)
 
 /* What the registry of the manifests in shared memory holds of the relation: whether it has the manifest, and the share of the pins of its snapshot that found one (NULL before the first) */
 static void
-fill_shm(StatusRow *row, Relation rel)
+fill_shm(StatusRow *row, Relation rel, uint64 version)
 {
 	SiftShmIndexMeta peeked;
+	bool cached = sift_shm_manifest_peek(&rel->rd_locator, &peeked);
+	const SiftShmManifestSnap *snap = cached ? sift_shm_snap_pin(&rel->rd_locator) : sift_shm_snap_pin_version(&rel->rd_locator, version);
 	uint64		hits,
 				misses;
-	bool		cached = sift_shm_manifest_enabled() && sift_shm_manifest_peek(&rel->rd_locator, &peeked);
 	int64		bytes = 0;
 
-	put_bool(row, ST_SHM_MANIFEST_CACHED, cached);
-	if (cached)
+	put_bool(row, ST_SHM_MANIFEST_CACHED, cached || snap != NULL);
+	if (snap != NULL)
 	{
-		const SiftShmManifestSnap *snap = sift_shm_snap_pin(&rel->rd_locator);
-
-		if (snap != NULL)
-		{
-			bytes = (int64) pg_atomic_read_u64(&((SiftShmManifestSnap *) snap)->snap_bytes);
-			sift_shm_snap_unpin(snap);
-		}
+		bytes = (int64) pg_atomic_read_u64(&((SiftShmManifestSnap *) snap)->snap_bytes);
+		sift_shm_snap_unpin(snap);
 		if (sift_shm_manifest_pin_stat(&rel->rd_locator, &hits, &misses))
 			put_percent(row, ST_SHM_HIT_PCT, (int64) hits, (int64) (hits + misses));
 	}
@@ -410,7 +406,7 @@ fill_f2(StatusRow *row, const SiftApiRel *r, const SiftApiSpace *sp)
 		put_text(row, ST_MAINT_DUE, due_names[t.due]);
 	put_i32(row, ST_MAINT_FAILURES, (int32) meta.failures_consec);
 	put_ts(row, ST_LAST_MAINT_AT, meta.maint_ok_at);
-	fill_shm(row, r->rel);
+	fill_shm(row, r->rel, meta.manifest_version);
 }
 
 /* What a step of Format 2.0 changed in the manifest: the dead rows and the parts counted by the metapage and the manifest */

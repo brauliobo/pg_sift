@@ -17,8 +17,9 @@
 
 #define SIFT_COMB_NONE			UINT32_MAX
 #define SIFT_COMB_POOL_SLOTS	64		/* the slots of one shard of the pool */
-#define SIFT_COMB_SHARDS		4
+#define SIFT_COMB_SHARDS		16
 #define SIFT_COMB_MAX_SLOTS		(SIFT_COMB_POOL_SLOTS * SIFT_COMB_SHARDS)
+#define SIFT_COMB_BATCH_MAX		32
 #define SIFT_COMB_HOT_EPOCHS	4
 #define SIFT_COMB_HOT_STREAK	2
 

@@ -37,7 +37,7 @@ memo_drop(DirMemo *e)
 	RelFileLocator rel = e->rel;
 
 	dlist_delete(&e->lru);
-	pfree(e->data);
+	sift_cache_free(e->data);
 	hash_search(memos, &rel, HASH_REMOVE, NULL);
 }
 

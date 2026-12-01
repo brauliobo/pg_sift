@@ -1,7 +1,7 @@
 /*
  * core/maint/sched.c - see maint_sched.h
  */
-#include "core/maint/sched.h"
+#include "core/maint/sched_pick.h"
 
 #include "datatype/timestamp.h"
 #include "port/pg_bitutils.h"
@@ -63,6 +63,7 @@ sift_maint_shmem_init(SiftMaintShmem *m, int tranche_id, uint32 max_workers, uin
 	pg_atomic_init_u64(&m->bgw_sample_ts_us, 0);
 	pg_atomic_init_u32(&m->bgw_other_cached, 0);
 	pg_atomic_init_u64(&m->heat_decayed_us, 0);
+	pg_atomic_init_u64(&m->last_reap_us, 0);
 	memset(m->hash_idx, 0xFF, sizeof(m->hash_idx));
 	memset(m->free_bits, 0xFF, sizeof(m->free_bits));
 	m->naptime_ms = naptime_ms;
@@ -161,6 +162,13 @@ remove_active(SiftMaintShmem *m, SiftMaintSlot *s, uint16 *index, uint32 *count)
 	m->slot[index[s->active_pos]].active_pos = s->active_pos;
 }
 
+static void
+dequeue(SiftMaintShmem *m, SiftMaintSlot *s)
+{
+	m->queued_tier[s->tier]--;
+	remove_active(m, s, m->queued, &m->nqueued);
+}
+
 void
 sift_maint_unclaim(SiftMaintShmem *m, SiftMaintSlot *s)
 {
@@ -206,6 +214,7 @@ sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before)
 	s->not_before = not_before;
 	s->active_pos = m->nqueued;
 	m->queued[m->nqueued++] = s - m->slot;
+	m->queued_tier[s->tier]++;
 }
 
 static SiftPacerTier
@@ -270,6 +279,11 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		if (score > s->score)
 		{
 			s->score = score;
+			if (s->state == SIFT_SLOT_QUEUED)
+			{
+				m->queued_tier[s->tier]--;
+				m->queued_tier[tier]++;
+			}
 			s->tier = tier;
 			m->stats.upgraded++;
 		}
@@ -286,7 +300,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 			refuse(m, r, tier, score, now);
 			return SIFT_ENQ_FULL;
 		}
-		remove_active(m, &m->slot[i], m->queued, &m->nqueued);
+		dequeue(m, &m->slot[i]);
 		slot_free(m, i);
 		m->stats.evicted++;
 		res = SIFT_ENQ_EVICTED;
@@ -345,13 +359,6 @@ sift_maint_enqueue(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaint
 	return res;
 }
 
-static bool
-runnable(const SiftMaintSlot *s, Oid db, bool allow_cold, TimestampTz now)
-{
-	return s->state == SIFT_SLOT_QUEUED && s->not_before <= now && (!OidIsValid(db) || s->db == db) &&
-		(allow_cold || s->tier <= SIFT_TIER_P1);
-}
-
 static int
 worker_for(const SiftMaintShmem *m, Oid db)
 {
@@ -361,117 +368,9 @@ worker_for(const SiftMaintShmem *m, Oid db)
 	return -1;
 }
 
-typedef enum PickMode
-{
-	PICK_BEST,					/* the highest aged score, the older first */
-	PICK_FAIR,					/* the oldest request that has aged a quantum, of any tier */
-	PICK_UNSERVED,				/* as PICK_BEST, among the databases that have no worker and are not held or backing off: a worker with nothing to do leaves for them */
-	PICK_STARVED				/* the oldest request, among those databases, that waited SIFT_MAINT_STARVED_NAPS naps; db is the one that does not count (the one being served) */
-} PickMode;
-
-static int
-active_dbs(const SiftMaintShmem *m, Oid dbs[SIFT_MAINT_MAX_WORKERS])
-{
-	int			n = 0;
-
-	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
-		if (m->worker[w].state != 0)
-			dbs[n++] = m->worker[w].db;
-	return n;
-}
 
 static bool
-served(const Oid *dbs, int ndbs, Oid db)
-{
-	for (int k = 0; k < ndbs; k++)
-		if (dbs[k] == db)
-			return true;
-	return false;
-}
-
-/* A bit for each database (by its oid mod 64) that may be held or backing off now: the scan of the slots asks sift_maint_db_held only of those */
-static uint64
-held_mask(const SiftMaintShmem *m, TimestampTz now)
-{
-	uint64		mask = 0;
-
-	for (int i = 0; i < SIFT_MAINT_DBSTATE; i++)
-		if (sift_maint_db_state_blocks(&m->dbstate[i], now))
-			mask |= UINT64CONST(1) << (m->dbstate[i].db % 64);
-	return mask;
-}
-
-static bool
-held(const SiftMaintShmem *m, uint64 mask, Oid db, TimestampTz now)
-{
-	return (mask & (UINT64CONST(1) << (db % 64))) != 0 && sift_maint_db_held(m, db, now);
-}
-
-static bool
-stepped(const SiftMaintShmem *m, const SiftMaintSlot *s)
-{
-	for (uint32 k = 0; k < m->nclaimed; k++)
-	{
-		const SiftMaintSlot *c = &m->slot[m->claimed[k]];
-
-		if (c->db == s->db && c->rel == s->rel &&
-			(c->part_id == s->part_id || !sift_maint_part_parallel(c->kind, c->part_id) || !sift_maint_part_parallel(s->kind, s->part_id)))
-			return true;
-	}
-	return false;
-}
-
-static bool
-older(const SiftMaintShmem *m, int i, int best)
-{
-	return best < 0 || m->slot[i].enqueued_at < m->slot[best].enqueued_at ||
-		(m->slot[i].enqueued_at == m->slot[best].enqueued_at && i < best);
-}
-
-static int
-pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now, PickMode mode)
-{
-	int			best = -1;
-	uint32		best_score = 0;
-	Oid			dbs[SIFT_MAINT_MAX_WORKERS];
-	bool		spawn = mode == PICK_UNSERVED || mode == PICK_STARVED;
-	int			ndbs = spawn ? active_dbs(m, dbs) : 0;
-	uint64		hmask = spawn ? held_mask(m, now) : 0;
-
-	for (uint32 at = 0; at < m->nqueued; at++)
-	{
-		int			i = m->queued[at];
-		const SiftMaintSlot *s = &m->slot[i];
-		uint32		score;
-
-		if (!runnable(s, mode == PICK_STARVED ? InvalidOid : db, allow_cold, now) || stepped(m, s))
-			continue;
-		if (spawn && (served(dbs, ndbs, s->db) || held(m, hmask, s->db, now) || (mode == PICK_STARVED && s->db == db)))
-			continue;
-		if (mode == PICK_STARVED)
-		{
-			if (now - s->enqueued_at >= SIFT_MAINT_STARVED_NAPS * (TimestampTz) m->naptime_ms * 1000 && older(m, i, best))
-				best = i;
-			continue;
-		}
-		if (mode == PICK_FAIR)
-		{
-			if (now - s->enqueued_at >= SIFT_MAINT_AGE_QUANTUM_US && older(m, i, best))
-				best = i;
-			continue;
-		}
-		score = sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, now);
-		if (best < 0 || score > best_score || (score == best_score && older(m, i, best)))
-		{
-			best = i;
-			best_score = score;
-		}
-	}
-	return best;
-}
-
-bool
-sift_maint_claim(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold, SiftMaintClaim *out)
+claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold, bool pace, SiftMaintClaim *out)
 {
 	TimestampTz now = host->now();
 	SiftMaintSlot *s;
@@ -480,16 +379,22 @@ sift_maint_claim(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allo
 
 	sift_shm_lock(&m->lock);
 	fair = (m->claim_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0;
-	i = fair ? pick(m, db, allow_cold, now, PICK_FAIR) : -1;
-	if (i < 0)
-		i = pick(m, db, allow_cold, now, PICK_BEST);
-	else
-		m->stats.fair_claims++;
+	i = sift_maint_pick(m, db, allow_cold, now, fair ? PICK_FAIR : PICK_BEST);
+	if (pace && i >= 0 && m->slot[i].tier > SIFT_TIER_P1)
+	{
+		sift_shm_unlock(&m->lock);
+		allow_cold = !host->defer_cold();
+		sift_shm_lock(&m->lock);
+		fair = (m->claim_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0;
+		i = sift_maint_pick(m, db, allow_cold, now, fair ? PICK_FAIR : PICK_BEST);
+	}
 	if (i < 0)
 	{
 		sift_shm_unlock(&m->lock);
 		return false;
 	}
+	if (fair && now - m->slot[i].enqueued_at >= SIFT_MAINT_AGE_QUANTUM_US)
+		m->stats.fair_claims++;
 	pg_atomic_fetch_add_u32(&m->seq, 1);
 	pg_write_barrier();
 	s = &m->slot[i];
@@ -499,7 +404,7 @@ sift_maint_claim(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allo
 	s->claimed_at = now;
 	s->phase = SIFT_PHASE_SCAN;
 	s->done = s->total = s->bytes_written = 0;
-	remove_active(m, s, m->queued, &m->nqueued);
+	dequeue(m, s);
 	s->active_pos = m->nclaimed;
 	m->claimed[m->nclaimed++] = i;
 	m->claim_seq++;
@@ -508,6 +413,12 @@ sift_maint_claim(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allo
 		s->failures, s->enqueued_at};
 	sift_maint_end(m);
 	return true;
+}
+
+bool
+sift_maint_claim(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold, SiftMaintClaim *out)
+{
+	return claim_next(m, host, db, allow_cold, false, out);
 }
 
 TimestampTz
@@ -592,11 +503,13 @@ sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPha
 static bool
 has_cold(const SiftMaintShmem *m, Oid db, TimestampTz now)
 {
+	if (m->queued_tier[SIFT_TIER_P2] + m->queued_tier[SIFT_TIER_P3] == 0)
+		return false;
 	for (uint32 at = 0; at < m->nqueued; at++)
 	{
 		const SiftMaintSlot *s = &m->slot[m->queued[at]];
 
-		if (s->tier > SIFT_TIER_P1 && runnable(s, db, true, now))
+		if (s->tier > SIFT_TIER_P1 && sift_maint_runnable(s, db, true, now))
 			return true;
 	}
 	return false;
@@ -623,7 +536,7 @@ other_db_waits(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, PickMode mo
 	bool		waits;
 
 	sift_shm_lock(&m->lock);
-	waits = pick(m, db, cold_ok, now, mode) >= 0;
+	waits = sift_maint_pick(m, db, cold_ok, now, mode) >= 0;
 	sift_shm_unlock(&m->lock);
 	return waits;
 }
@@ -633,14 +546,23 @@ sift_maint_run(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, int max_ste
 {
 	SiftMaintClaim c;
 	int			n = 0;
+	TimestampTz next_check = 0;
 
 	*yielded = false;
-	while (n < max_steps && !*yielded && sift_maint_claim(m, host, db, cold_allowed(m, host, db, host->now()), &c))
+	while (n < max_steps && !*yielded && claim_next(m, host, db, true, true, &c))
 	{
+		TimestampTz now;
+
 		sift_maint_complete(m, host, &c, step(&c, arg));
 		if (host->pace != NULL)
 			host->pace(c.tier);
-		*yielded = host->should_yield(c.tier, host->now()) || other_db_waits(m, host, db, PICK_STARVED);
+		now = host->now();
+		*yielded = host->should_yield(c.tier, now);
+		if (!*yielded && now >= next_check)
+		{
+			*yielded = other_db_waits(m, host, db, PICK_STARVED);
+			next_check = now + SIFT_MAINT_YIELD_CHECK_US;
+		}
 		n++;
 	}
 	if (n == 0)
@@ -655,7 +577,7 @@ sift_maint_has_work(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool a
 	bool		found;
 
 	sift_shm_lock(&m->lock);
-	found = pick(m, db, allow_cold, now, PICK_BEST) >= 0;
+	found = sift_maint_pick(m, db, allow_cold, now, PICK_BEST) >= 0;
 	sift_shm_unlock(&m->lock);
 	return found;
 }
@@ -669,7 +591,7 @@ sift_maint_due_soon(SiftMaintShmem *m, const SiftMaintHost *host, Oid db)
 
 	sift_shm_lock(&m->lock);
 	for (uint32 at = 0; at < m->nqueued && !found; at++)
-		found = runnable(&m->slot[m->queued[at]], db, true, horizon);
+		found = sift_maint_runnable(&m->slot[m->queued[at]], db, true, horizon);
 	sift_shm_unlock(&m->lock);
 	return found;
 }
@@ -837,7 +759,7 @@ purge(SiftMaintShmem *m, Oid db, Oid rel)
 
 		if (s->db == db && (!OidIsValid(rel) || s->rel == rel))
 		{
-			remove_active(m, s, m->queued, &m->nqueued);
+			dequeue(m, s);
 			slot_free(m, i);
 		}
 	}
@@ -861,37 +783,6 @@ sift_maint_rel_purge(SiftMaintShmem *m, Oid db, Oid rel)
 	purge(m, db, rel);
 }
 
-/* Workers that can take a claim, starting ones included. */
-static int
-available_workers(const SiftMaintShmem *m, Oid db)
-{
-	int			n = 0;
-
-	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
-		n += m->worker[w].state != 0 && m->worker[w].db == db;
-	for (uint32 at = 0; at < m->nclaimed; at++)
-		n -= m->slot[m->claimed[at]].db == db;
-	return n;
-}
-
-/* Does db have more runnable requests than workers, and is it neither held nor backing off: another worker of its own has something to claim */
-static bool
-needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now)
-{
-	int			runnable_n = 0,
-				workers = available_workers(m, db);
-
-	if (sift_maint_db_held(m, db, now))
-		return false;
-	for (uint32 at = 0; at < m->nqueued && runnable_n <= workers; at++)
-	{
-		const SiftMaintSlot *s = &m->slot[m->queued[at]];
-
-		runnable_n += runnable(s, db, allow_cold, now) && !stepped(m, s);
-	}
-	return runnable_n > workers;
-}
-
 /* Wake the workers of the best request, and give unserved databases first claim on spare workers. */
 SiftMaintKick
 sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
@@ -906,19 +797,19 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 	int			i, j, cap;
 	int			wake[SIFT_MAINT_MAX_WORKERS];
 
-	sift_maint_reap(m, host);
+	sift_maint_reap_due(m, host, now);
 	cold_ok = cold_allowed(m, host, InvalidOid, now);
 	sift_maint_begin(m);
-	if ((i = pick(m, InvalidOid, cold_ok, now, PICK_BEST)) < 0)
+	if ((i = sift_maint_pick(m, InvalidOid, cold_ok, now, PICK_BEST)) < 0)
 	{
-		res = !cold_ok && pick(m, InvalidOid, true, now, PICK_BEST) >= 0 ? SIFT_KICK_DEFERRED : SIFT_KICK_NONE;
+		res = !cold_ok && sift_maint_pick(m, InvalidOid, true, now, PICK_BEST) >= 0 ? SIFT_KICK_DEFERRED : SIFT_KICK_NONE;
 		sift_maint_end(m);
 		return res;
 	}
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
 		wake[w] = m->worker[w].state == 2 && m->worker[w].db == m->slot[i].db ? m->worker[w].procno : -1;
-	if ((j = pick(m, InvalidOid, cold_ok, now, PICK_STARVED)) < 0 && (j = pick(m, InvalidOid, cold_ok, now, PICK_UNSERVED)) < 0)
-		j = (busy = needs_worker(m, m->slot[i].db, cold_ok, now)) ? i : -1;
+	if ((j = sift_maint_pick(m, InvalidOid, cold_ok, now, PICK_UNSERVED)) < 0)
+		j = (busy = sift_maint_needs_worker(m, m->slot[i].db, cold_ok, now)) ? i : -1;
 	if (j >= 0)
 	{
 		db = m->slot[j].db;
@@ -929,7 +820,7 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 	{
 		cap = effective_max_of(m, host);
 		sift_maint_begin(m);
-		res = !needs_worker(m, db, cold_ok, now) ? SIFT_KICK_WOKE : (t = reserve_locked(m, db, now, cap)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
+		res = !sift_maint_needs_worker(m, db, cold_ok, now) ? SIFT_KICK_WOKE : (t = reserve_locked(m, db, now, cap)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
 		sift_maint_end(m);
 	}
 	if (res == SIFT_KICK_SPAWNED && reserve_over_shared_limit(m, host, t))
@@ -974,7 +865,7 @@ stranded(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintReq *r)
 		return false;
 	sift_shm_lock(&m->lock);
 	i = find(m, key_hash(r), r);
-	out = i >= 0 && runnable(&m->slot[i], r->db, true, host->now()) && worker_for(m, r->db) < 0;
+	out = i >= 0 && sift_maint_runnable(&m->slot[i], r->db, true, host->now()) && worker_for(m, r->db) < 0;
 	sift_shm_unlock(&m->lock);
 	return out;
 }

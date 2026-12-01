@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "access/xlog.h"
 #include "lib/ilist.h"
 #include "miscadmin.h"
 #include "port/pg_bitutils.h"
@@ -47,7 +48,7 @@ retire(SiftPlanSnapshot *s)
 	hash_search(cache, &s->locator, HASH_REMOVE, NULL);
 	s->retired = true;
 	if (s->pins == 0)
-		MemoryContextDelete(s->cx);
+		sift_cache_delete_context(s->cx);
 }
 
 static SiftPlanSnapshot *
@@ -345,7 +346,8 @@ read_directory(Relation rel, const SiftShmIndexMeta *meta, bool *shared, SiftMan
 	mr = sift_manifest_read_range(rel, NULL, NULL);
 	*scopes = sift_manifest_read_scope_dir(rel, meta->scope_dir_blk, meta->nscopes, meta->scope_dir_gen, nscopes);
 	*shared = false;
-	if ((meta->state_flags & SIFT_SHM_SLOT_VALID) && !(meta->state_flags & SIFT_SHM_SLOT_HAS_SNAP) && mr.version == meta->manifest_version)
+	if (((meta->state_flags & SIFT_SHM_SLOT_VALID) || RecoveryInProgress()) &&
+		!(meta->state_flags & SIFT_SHM_SLOT_HAS_SNAP) && mr.version == meta->manifest_version)
 	{
 		SiftShmSnapSpec spec = {.manifest_version = meta->manifest_version,.scope_dir_gen = meta->scope_dir_gen,.npartitions = mr.n,.nscopes = *nscopes,.part_entries = mr.entries,
 		.part_entry_size = sizeof(SiftPartitionEntry),.scopes = *scopes,.scope_entry_size = sizeof(SiftManifestScopeRef),.part_order = part_order,.same_part_list = same_part_list};
@@ -485,7 +487,7 @@ sift_f2_manifest_meta(Relation rel)
 
 		meta = sift_col_meta_shm(rel, &m);
 	}
-	if (sift_shm_manifest_publish(&meta, NULL))
+	if (!RecoveryInProgress() && sift_shm_manifest_publish(&meta, NULL))
 	{
 		SiftShmIndexMeta peeked;
 

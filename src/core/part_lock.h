@@ -31,7 +31,7 @@
 #define SIFT_UNIQUE_LOCK_SLOTS		16384U
 
 #define SIFT_PART_LOCK_BASE			0xFFFFF000U
-#define SIFT_PART_LOCK_SLOTS		1024U
+#define SIFT_PART_LOCK_SLOTS		4096U
 #define SIFT_PART_LOCK_STRIPES		1024U
 
 #define SIFT_F2_MAINT_LOCK_BLKNO	0xFFFFF800U		/* relation-wide maintenance, VACUUM, the orphan sweep */

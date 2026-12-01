@@ -32,7 +32,7 @@ static void
 gone_cache_drop(GoneCache *c)
 {
 	if (c->cx != NULL)
-		MemoryContextDelete(c->cx);
+		sift_cache_delete_context(c->cx);
 	*c = (GoneCache) {0};
 }
 

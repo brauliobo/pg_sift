@@ -38,7 +38,7 @@ unit_spare_evict_one(void)
 {
 	if (nunit_spare == 0)
 		return false;
-	pfree(unit_spare[--nunit_spare].buf);
+	sift_cache_free(unit_spare[--nunit_spare].buf);
 	return true;
 }
 

@@ -12,6 +12,7 @@
 /* a slot whose index is committing a version that the registry does not hold yet: readers find nothing, and a meta of an older version is not published over it */
 #define SIFT_SHM_SLOT_HELD	(1U << 4)
 #define SIFT_SHM_SLOT_REUSABLE	(1U << 5)
+#define SIFT_SHM_SLOT_STANDBY	(1U << 6)
 
 /* what the slot of a list of a partition holds while the backend that makes the list copies it: the others find no list and make none */
 #define SIFT_LIST_INSTALLING	((dsa_pointer) UINT64_MAX)
@@ -19,18 +20,24 @@
 /* The writers and the readers of the registry share no line: each lock, the clock, the counters and the epoch are a line of their own */
 #define TABLE_LINE	pg_attribute_aligned(PG_CACHE_LINE_SIZE)
 
+typedef struct TABLE_LINE SiftVmChanges
+{
+	pg_atomic_uint64 n;
+} SiftVmChanges;
+
 typedef struct Table
 {
 	int			tranche;
 	LWLock		claim_lock TABLE_LINE;
 	LWLock		area_lock TABLE_LINE;
 	dsa_handle	area_handle;	/* area_lock */
+	bool		area_pinned;
 	uint32		area_users;		/* area_lock */
 	pg_atomic_uint64 clock TABLE_LINE;
 	pg_atomic_uint32 snaps_live TABLE_LINE;
 	pg_atomic_uint64 snap_bytes;
 	pg_atomic_uint64 list_copies;	/* the lists copied into the area */
-	pg_atomic_uint64 vm_changes[SIFT_SHM_MANIFEST_SLOTS];
+	SiftVmChanges vm_changes[SIFT_SHM_MANIFEST_SLOTS];
 	pg_atomic_uint32 unleased[SIFT_SHM_TID_UNLEASED];	/* the runs of vblocks that backends fill with no lease slot, by the bucket of their table */
 	pg_atomic_uint64 global_epoch TABLE_LINE;	/* bumped when a snapshot is retired */
 	LWLock		retire_lock TABLE_LINE;
@@ -42,6 +49,7 @@ typedef struct Table
 } Table;
 
 extern Table *sift_shm_registry(void);
+extern Size sift_shm_manifest_area_bytes(void);
 extern SiftShmIndexSlot *sift_shm_slot_at(Table *t, const RelFileLocator *loc, int probe);
 extern dsa_area *sift_shm_area_attach(Table *t, bool create);
 /* The snapshot of the slot goes to dp under the build_lock of the slot: the one it had */

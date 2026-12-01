@@ -17,6 +17,7 @@
 #include "test/common/bench.h"
 
 #include "core/maint/sched.c"
+#include "core/maint/sched_pick.c"
 #include "core/maint/jobs.c"
 #include "core/maint/db.c"
 #include "core/maint/sched_reap.c"
@@ -444,11 +445,45 @@ test_large_host(void)
 	}
 }
 
+static unsigned liveness_checks;
+
+static bool
+count_live(int pid)
+{
+	liveness_checks++;
+	return host_alive(pid);
+}
+
+static void
+test_multitenant_queue(void)
+{
+	SiftMaintHost sampled = host;
+	SiftMaintClaim claim;
+	enum {TENANTS = 96};
+
+	fresh(TENANTS);
+	sampled.pid_alive = count_live;
+	for (Oid tenant_id = 1; tenant_id <= TENANTS; tenant_id++)
+	{
+		SIFT_CHECK(enq(tenant_id, 1, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+		SIFT_CHECK(sift_maint_claim(m, &host, tenant_id, true, &claim));
+		SIFT_CHECK(enq(tenant_id, 1, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+		SIFT_CHECK(sift_maint_db_hold(m, tenant_id));
+	}
+	for (int i = 0; i < 64; i++)
+		SIFT_CHECK(sift_maint_kick(m, &sampled) == SIFT_KICK_NONE);
+	SIFT_CHECK(liveness_checks == 1);
+	SIFT_CHECK(enq(TENANTS + 1, 1, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_kick(m, &sampled) == SIFT_KICK_SPAWNED);
+	SIFT_CHECK(liveness_checks == 1);
+}
+
 int
 main(void)
 {
 	test_busy_db();
 	test_large_host();
+	test_multitenant_queue();
 	test_held_db();
 	test_hold_count();
 	test_coalesced_kick();

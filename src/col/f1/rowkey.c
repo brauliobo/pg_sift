@@ -438,6 +438,7 @@ dead_keys_write(void *arg)
 	{
 		static bool registered;
 
+		sift_xact_touch();
 		if (!registered)
 		{
 			sift_xact_callback(dead_share_reset, NULL);

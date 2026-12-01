@@ -233,6 +233,7 @@ pending_add(Oid relid, const char *name)
 	MemoryContext old = MemoryContextSwitchTo(TopTransactionContext);
 	PendingDrop *p = palloc0(sizeof(PendingDrop));
 
+	sift_xact_touch();
 	if (!drops_hooked)
 	{
 		sift_xact_callback(drops_xact, NULL);

@@ -54,6 +54,7 @@ uint64
 sift_mc_commit(SiftManifestCommitCombiner *mc, const RelFileLocator *rel, const SiftManifestEntryDelta *delta,
 			   SiftMcPublishFn publish, void *ctx)
 {
+	uint32		queue = sift_mc_queue_index(rel);
 	SiftMcSlot	local;
 	McAdapter	ad = {.fn = publish,.ctx = ctx};
 	SiftCombArena arena = {.pool = &mc->pool,.slots = (char *) mc->slots,.stride = sizeof(SiftMcSlot)};
@@ -61,7 +62,7 @@ sift_mc_commit(SiftManifestCommitCombiner *mc, const RelFileLocator *rel, const 
 	memset(&local.h, 0, sizeof(local.h));
 	local.h.locator = *rel;
 	local.delta = *delta;
-	sift_comb_submit(&arena, &mc->queues[(uint32) rel->relNumber % SIFT_MC_QUEUES], &mc_ops, &ad, &local.h.hdr,
+	sift_comb_submit(&arena, &mc->queues[queue], &mc_ops, &ad, &local.h.hdr,
 					 sizeof(local));
 	return local.h.hdr.out;
 }

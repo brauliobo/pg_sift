@@ -64,6 +64,7 @@ par_image_build(Relation rel)
 	sift_tbl_refresh(rel, st);
 	for (int i = 0; i < st->nwbuf; i++)
 		sift_tbl_seg_load(rel, &st->wbuf[i]);
+	sift_xact_touch();
 	if (!par_hooked)
 	{
 		sift_xact_callback(par_xact_end, NULL);

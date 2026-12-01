@@ -679,6 +679,7 @@ sift_tbl_rowlock_acquire(Relation rel, uint64 tid, uint64 part_id, LockTupleMode
 	Outside		out = OUTSIDE_INIT(&o.ask);
 	SiftRowLockResult r;
 
+	sift_xact_touch();
 	SIFT_INVARIANT(tier1_ready(), "the row lock table of sift_table is mapped in every backend that locks a row");
 	(void) GetCurrentTransactionId();
 	for (;;)
@@ -803,6 +804,7 @@ sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token)
 		e = entry_for_write(si, &k, &out);
 		if (e != NULL)
 		{
+			sift_xact_touch();
 			sift_spec_stage(e, GetCurrentFullTransactionId(), token);
 			(void) sift_touched_add(&k, SIFT_ESC_PART_ALL);
 		}

@@ -247,12 +247,17 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 	if (ours && access == OAT_POST_ALTER)
 		before = index_reloptions_copy(tuple);
 	ReleaseSysCache(tuple);
+	if (stored)
+		sift_xact_touch();
 	if (access == OAT_DROP)
 	{
 		if (col)
 			sift_col_track_dropping(objectId), sift_keystore_note_drop(objectId);
 		if (stored)
-			forget_queued_maintenance(objectId);
+			{
+				sift_xact_touch();
+				forget_queued_maintenance(objectId);
+			}
 		return;
 	}
 	if (table && has_col_index(objectId))

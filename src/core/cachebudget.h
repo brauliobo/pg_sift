@@ -38,6 +38,15 @@ extern MemoryContext sift_cache_create_context(const char *name);
  */
 extern MemoryContext sift_cache_create_context_in(MemoryContext parent, const char *name);
 extern void sift_cache_adopt(MemoryContext cx);
+#if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
+#define sift_cache_delete_context(cx) MemoryContextDelete(cx)
+#define sift_cache_free(ptr) pfree(ptr)
+#else
+extern void sift_cache_delete_context(MemoryContext cx);
+extern void sift_cache_free(void *ptr);
+#endif
+struct HTAB;
+extern void sift_cache_destroy_hash(struct HTAB *hash);
 extern uint64 sift_cache_tick(void);
 
 /* whether an entry last used at tick was used since the last transaction ended: a statement of this transaction may hold it, so a cache that keeps no count of its users does not evict it before the transaction does */

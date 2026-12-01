@@ -57,7 +57,7 @@ leaf_free(WbufLeaf *lf)
 	for (int i = 0; i < WBUF_CACHE_LEAVES; i++)
 		if (wbuf_leaves[i] == lf)
 			wbuf_leaves[i] = NULL;
-	MemoryContextDelete(lf->cx);
+	sift_cache_delete_context(lf->cx);
 }
 
 static WbufLeaf *

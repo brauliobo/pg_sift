@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "lib/ilist.h"
 #include "utils/hsearch.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -17,6 +18,7 @@ typedef struct FlagMemo
 	Oid			index;
 	bool		flagged;
 	uint64		used;
+	dlist_node lru;
 } FlagMemo;
 
 /* In the memory of the relcache entry of the index, where the relcache frees it when it invalidates the entry: the flag of the metapage is forgotten then */
@@ -27,6 +29,7 @@ typedef struct FlagForget
 } FlagForget;
 
 static HTAB *flag_memo;
+static dlist_head flag_lru = DLIST_STATIC_INIT(flag_lru);
 static MemoryContext flag_cx;
 
 /*
@@ -34,28 +37,33 @@ static MemoryContext flag_cx;
  * once in between and not at every plan. No relcache callback for it: a backend has ten of those slots for all its libraries.
  */
 static void
+flag_remove(FlagMemo *m)
+{
+	Oid index = m->index;
+
+	dlist_delete(&m->lru);
+	hash_search(flag_memo, &index, HASH_REMOVE, NULL);
+	if (dlist_is_empty(&flag_lru))
+	{
+		sift_cache_destroy_hash(flag_memo);
+		flag_memo = NULL;
+	}
+}
+
+static void
 flag_forget(void *arg)
 {
-	Oid			index = ((FlagForget *) arg)->index;
+	Oid index = ((FlagForget *) arg)->index;
+	FlagMemo *m = flag_memo != NULL ? hash_search(flag_memo, &index, HASH_FIND, NULL) : NULL;
 
-	if (flag_memo != NULL)
-		hash_search(flag_memo, &index, HASH_REMOVE, NULL);
+	if (m != NULL)
+		flag_remove(m);
 }
 
 static FlagMemo *
 oldest_entry(void)
 {
-	HASH_SEQ_STATUS it;
-	FlagMemo   *m,
-			   *oldest = NULL;
-
-	if (flag_memo == NULL)
-		return NULL;
-	hash_seq_init(&it, flag_memo);
-	while ((m = hash_seq_search(&it)) != NULL)
-		if (oldest == NULL || m->used < oldest->used)
-			oldest = m;
-	return oldest;
+	return dlist_is_empty(&flag_lru) ? NULL : dlist_head_element(FlagMemo, lru, &flag_lru);
 }
 
 static uint64
@@ -70,12 +78,10 @@ static bool
 flag_evict_one(void)
 {
 	FlagMemo   *m = oldest_entry();
-	Oid			index;
 
 	if (m == NULL)
 		return false;
-	index = m->index;
-	hash_search(flag_memo, &index, HASH_REMOVE, NULL);
+	flag_remove(m);
 	return true;
 }
 
@@ -84,8 +90,9 @@ flag_evict_all(void)
 {
 	if (flag_memo == NULL)
 		return;
-	hash_destroy(flag_memo);
+	sift_cache_destroy_hash(flag_memo);
 	flag_memo = NULL;
+	dlist_init(&flag_lru);
 }
 
 static const SiftCacheKind flag_kind = {"core_quarantine_flags", flag_oldest, flag_evict_one, flag_evict_all};
@@ -123,12 +130,14 @@ sift_quar_meta_flagged(Relation index)
 	if ((m = hash_search(flag_memo, &relid, HASH_FIND, NULL)) != NULL)
 	{
 		m->used = sift_cache_tick();
+		dlist_move_tail(&flag_lru, &m->lru);
 		return m->flagged;
 	}
 	flagged = (sift_meta_peek_format(index).flags & SIFT_META_QUARANTINED) != 0;
 	m = hash_search(flag_memo, &relid, HASH_ENTER, NULL);
 	m->flagged = flagged;
 	m->used = sift_cache_tick();
+	dlist_push_tail(&flag_lru, &m->lru);
 	if (!forget_registered(index->rd_indexcxt))
 	{
 		f = MemoryContextAlloc(index->rd_indexcxt, sizeof(FlagForget));

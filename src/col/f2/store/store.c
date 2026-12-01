@@ -97,7 +97,7 @@ drop_entry(StoreEntry *e)
 	if (sift_cache_used_in_xact(e->tick))
 		MemoryContextSetParent(e->store->cx, TopTransactionContext);
 	else
-		MemoryContextDelete(e->store->cx);
+		sift_cache_delete_context(e->store->cx);
 	hash_search(store_cache, &e->relid, HASH_REMOVE, NULL);
 }
 

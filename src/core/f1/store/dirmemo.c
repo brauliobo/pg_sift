@@ -30,7 +30,7 @@ static MemoryContext memo_cx;
 static void
 memo_drop(SiftDirMemo *m)
 {
-	pfree(m->snap);
+	sift_cache_free(m->snap);
 	m->snap = NULL;
 }
 

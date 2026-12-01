@@ -104,7 +104,7 @@ static void
 writers_clear(MapWriters *w)
 {
 	if (w->cx != NULL)
-		MemoryContextDelete(w->cx);
+		sift_cache_delete_context(w->cx);
 	*w = (MapWriters) {0};
 }
 

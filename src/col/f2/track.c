@@ -296,6 +296,7 @@ sift_f2_track_note_unchanged(Relation index, ItemPointer new_tid)
 
 	if (!sift_col_track_on(index))
 		return;
+	sift_xact_touch();
 	unchanged_key(&key, RelationGetRelid(index), new_tid);
 	if (unchanged == NULL)
 	{

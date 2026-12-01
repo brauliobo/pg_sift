@@ -321,6 +321,7 @@ sift_tbl_load_wanted(Relation rel, SiftTblRel *st, bool frozen)
 
 	if (ld != NULL)
 		return !ld->refused;
+	sift_xact_touch();
 	if (!callbacks_registered)
 	{
 		sift_xact_callback(load_xact_event, NULL);

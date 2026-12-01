@@ -102,6 +102,7 @@ ioss_walk(PlanState *ps, void *context)
 			MemoryContext old = MemoryContextSwitchTo(TopMemoryContext);
 			int			x = -1;
 
+			sift_xact_touch();
 			if (!ioss_xact_registered)
 			{
 				sift_xact_callback(ioss_xact_callback, NULL);

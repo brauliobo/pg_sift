@@ -183,9 +183,9 @@ host_other_workers(void)
 
 /* The bgworkers that are running, but the launcher of the queue: it is ours, and the cap on workers counts the ones that are not */
 static bool
-bgworker_but(const PgBackendStatus *s, void *arg)
+bgworker_but(const SiftBackendActivity *s, void *arg)
 {
-	return s->st_backendType == B_BG_WORKER && s->st_procpid != *(const int *) arg;
+	return s->type == B_BG_WORKER && s->pid != *(const int *) arg;
 }
 
 static int
@@ -385,6 +385,8 @@ sift_maint_sched_worker_main(Datum main_arg)
 	pqsignal(SIGTERM, worker_term);
 	pqsignal(SIGHUP, SignalHandlerForConfigReload);
 	BackgroundWorkerUnblockSignals();
+	if (MyBEEntry == NULL)
+		pgstat_beinit();
 	if ((m = sift_maint_table()) == NULL)
 		proc_exit(0);
 	before_shmem_exit(worker_exit_cb, (Datum) 0);
@@ -404,7 +406,7 @@ sift_maint_sched_worker_main(Datum main_arg)
 		ran = run_guarded(m, db, &yielded);
 		if (ran > 0 || sift_maint_due_soon(m, &sift_maint_server_host, db))
 			idle = 0;
-		sift_maint_reap(m, &sift_maint_server_host);
+		sift_maint_reap_due(m, &sift_maint_server_host, GetCurrentTimestamp());
 		if (idle >= SIFT_MAINT_IDLE_NAPS || yielded)
 			break;
 		if (ran == 0 && nap(m->naptime_ms))

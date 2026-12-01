@@ -191,7 +191,9 @@ SIFT_PAR_TWO_STAGE_MAX_GROUPS	size of the table a participant of the two-stage p
 SIFT_PAR_WIDE_WORKERS	the number of parallel workers from which the radix strategy uses more partitions: a tuning bound, the rows are the same
 AGG_NUMERIC_MAX_DIGITS	size of the digit buffer of a 128-bit numeric (the largest value of the format has 12 base-10000 digits): a representation size, not a limit a user reaches
 PIN_CX_MAX_BLOCK	the largest block (16 kB) of the memory context of one cached part pin (col/f2/gbuf/gbuf.c): a larger request gets a block of its own; the pin holds the same data
-QUAR_CACHE_SLOTS	slots (512, for the 256 entries of QUAR_ENTRIES) of the open-addressing set a backend copies the confirmed quarantine entries into (core/quarantine/quarantine.c): it holds every entry the registry can hold, so nothing is evicted; it is rebuilt when the generation of the registry moves
+QUAR_HASH_SLOTS	shared and backend quarantine hash capacity, twice QUAR_ENTRIES
+CLAIM_SLOTS	temporary scheduler index, twice the maximum number of claim keys
+DB_SLOTS	temporary scheduler index sized for the held databases and worker assignments
 SIFT_F2S_EXCL_SLOTS	granules whose excluded rows an open scope keeps (col/f2/scope/int.h), direct-mapped by granule and slot: the entry a new one replaces is worked out again when asked for; the rows are the same
 SIFT_PACK_MAX_BYTES	bytes (12) of the packed group key of a Sift Aggregate scan, the fixed-width integer keys of a group set in one inline key (agg/group/fast.c): a set that needs more is not packed and its keys are hashed as they are; the rows are the same
 SIFT_PACK_MAX_KEYS	keys (12) of a group set a Sift Aggregate scan packs into one inline key (agg/group/fast.c): a set with more is not packed; the rows are the same

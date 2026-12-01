@@ -67,7 +67,7 @@ pin_free(PinEntry *e)
 
 	if (e->in_free_lru)
 		dlist_delete(&e->lru_node);
-	MemoryContextDelete(e->pin->cx);
+	sift_cache_delete_context(e->pin->cx);
 	hash_search(pins.by_key, &key, HASH_REMOVE, NULL);
 }
 

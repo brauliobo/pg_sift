@@ -267,7 +267,7 @@ leases_evict_all(void)
 	}
 	if (leases == NULL || nleases() > 0)
 		return;
-	MemoryContextDelete(leases_cx);
+	sift_cache_delete_context(leases_cx);
 	leases_cx = NULL;
 	leases = NULL;
 }
@@ -327,6 +327,7 @@ sift_tbl_vm_lease_open(Relation rel)
 	uint64		seq;
 	int			slot;
 
+	sift_xact_touch();
 	if (!sift_tbl_vm_active(rel) || ((l = lease_find(&rel->rd_locator)) != NULL && l->slot >= 0))
 		return;
 	leases_prune();

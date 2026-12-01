@@ -118,6 +118,7 @@ static void batch_subxact(SubXactEvent event, SubTransactionId mySubid, SubTrans
 void
 sift_col_batch_hook(void)
 {
+	sift_xact_touch();
 	if (!batch_hooked)
 	{
 		sift_xact_callback(batch_xact, NULL);

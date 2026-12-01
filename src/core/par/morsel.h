@@ -44,7 +44,7 @@ typedef struct SiftMorsel
 } SiftMorsel;
 
 /* the lanes of a queue: the most that the participants are spread over */
-#define SIFT_MORSEL_LANES		8
+#define SIFT_MORSEL_LANES		32
 
 typedef struct SiftMorselLane
 {

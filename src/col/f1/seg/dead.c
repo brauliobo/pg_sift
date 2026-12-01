@@ -71,7 +71,7 @@ dead_drop(DeadEnt *e)
 	DeadKey		key = e->key;
 
 	dlist_delete(&e->lru);
-	MemoryContextDelete(e->cx);
+	sift_cache_delete_context(e->cx);
 	hash_search(dead_tab, &key, HASH_REMOVE, NULL);
 }
 

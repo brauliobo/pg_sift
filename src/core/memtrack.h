@@ -91,6 +91,8 @@ extern void sift_mem_release_os(Size freed_bytes);
 /* hands the free heap of the process back to the system now */
 extern void sift_mem_trim_os(void);
 /* the same when the process heap holds at least min_free_bytes of free chunks (glibc; elsewhere nothing) */
+extern void sift_mem_note_freed(Size freed);
+extern bool sift_mem_idle_trim_due(void);
 extern void sift_mem_trim_if_free(Size min_free_bytes);
 
 /*

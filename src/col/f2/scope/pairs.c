@@ -46,7 +46,7 @@ static void
 cache_drop(PairsCache *slot)
 {
 	if (slot->cx != NULL)
-		MemoryContextDelete(slot->cx);
+		sift_cache_delete_context(slot->cx);
 	*slot = (PairsCache) {0};
 }
 

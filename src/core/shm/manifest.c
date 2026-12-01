@@ -40,6 +40,7 @@ typedef struct ListHdr
 StaticAssertDecl(sizeof(ListHdr) % MAXIMUM_ALIGNOF == 0, "the list of a partition after its header is aligned for the entries a reader casts it to");
 
 static Table *table;
+static bool registry_tried;
 static dsa_area *area;
 static MemoryContext area_cx;
 static bool exit_registered;
@@ -109,7 +110,7 @@ table_init(SIFT_DSM_INIT_ARGS)
 	{
 		SiftShmIndexSlot *s = &t->slot[i];
 
-		pg_atomic_init_u64(&t->vm_changes[i], 0);
+		pg_atomic_init_u64(&t->vm_changes[i].n, 0);
 		pg_atomic_init_u64(&s->seq, 0);
 		pg_atomic_init_u64(&s->current_snap_dp, InvalidDsaPointer);
 		pg_atomic_init_u64(&s->last_used_tick, 0);
@@ -123,18 +124,19 @@ table_init(SIFT_DSM_INIT_ARGS)
 bool
 sift_shm_manifest_enabled(void)
 {
-	return sift_shared_cache_kb > 0 && !RecoveryInProgress();
+	return sift_shared_cache_kb > 0;
 }
 
 Table *
 sift_shm_registry(void)
 {
-	if (table == NULL)
+	if (!registry_tried)
 	{
 		/* MEM[MEM-SHM-03]: DSM registry sift_shm_manifest (MaxBackends epochs + 8192 slots + 2048 vblock leases) */
 		Size		bytes = offsetof(Table, epoch) + MaxBackends * sizeof(SiftEpochSlot) + epoch_words() * sizeof(pg_atomic_uint64);
 		void	   *raw = sift_dsm_try(REGISTRY_NAME, bytes + PG_CACHE_LINE_SIZE, table_init);
 
+		registry_tried = true;
 		if (raw == NULL)
 			return NULL;
 		table = table_base(raw);
@@ -217,6 +219,11 @@ sift_shm_area_attach(Table *t, bool create)
 			/* MEM[MEM-CORE-10]: DSM-backed dsa_create/dsa_attach for shared manifest snapshots */
 			a = dsa_create(t->tranche);
 			t->area_handle = dsa_get_handle(a);
+			if (RecoveryInProgress())
+			{
+				dsa_pin(a);
+				t->area_pinned = true;
+			}
 		}
 		else
 			a = NULL;
@@ -428,7 +435,7 @@ area_leave(int code, Datum arg)
 		return;
 	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
 	LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
-	if (--t->area_users == 0)
+	if (--t->area_users == 0 && !t->area_pinned)
 	{
 		for (int i = 0; i < SIFT_SHM_MANIFEST_SLOTS; i++)
 		{
@@ -585,9 +592,9 @@ sift_shm_manifest_peek(const RelFileLocator *locator, SiftShmIndexMeta *out)
 {
 	Table	   *t;
 
-	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
+	if (RecoveryInProgress() || !sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
 		return false;
-	return slot_lookup(t, locator, out) != NULL;
+	return slot_lookup(t, locator, out) != NULL && !(out->state_flags & SIFT_SHM_SLOT_STANDBY);
 }
 
 /* The snapshot of the slot, counted in its refcount, under the build_lock of the slot; NULL where it has none */
@@ -708,7 +715,7 @@ sift_shm_snap_ref(Table *t, SiftShmIndexSlot *s, dsa_area *a)
 
 /* The snapshot of the slot that holds `looked_up`, pinned for the reader of `expected`: the slot may have been given to another index since the lookup, and then its snapshot is not the reader's */
 static const SiftShmManifestSnap *
-pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected)
+pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected, uint64 version)
 {
 	Table	   *t;
 	SiftShmIndexMeta meta;
@@ -719,14 +726,15 @@ pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected)
 	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
 		return NULL;
 	s = slot_lookup(t, looked_up, &meta);
-	if (s == NULL)
+	if (s == NULL || (version == 0 && (meta.state_flags & SIFT_SHM_SLOT_STANDBY)))
 		return NULL;
 	if (!(meta.state_flags & SIFT_SHM_SLOT_HAS_SNAP) || (a = sift_shm_area_attach(t, false)) == NULL)
 		return pin_missed(s);
 	snap = sift_shm_snap_ref(t, s, a);
 	if (snap == NULL)
 		return pin_missed(s);
-	if (snap->manifest_version < meta.manifest_version || !RelFileLocatorEquals(snap->locator, *expected))
+	if ((version != 0 ? snap->manifest_version != version : snap->manifest_version < meta.manifest_version) ||
+		!RelFileLocatorEquals(snap->locator, *expected))
 	{
 		sift_shm_snap_unpin(snap);
 		return NULL;
@@ -752,7 +760,13 @@ sift_shm_manifest_pin_stat(const RelFileLocator *locator, uint64 *hits, uint64 *
 const SiftShmManifestSnap *
 sift_shm_snap_pin(const RelFileLocator *locator)
 {
-	return pin_found_for(locator, locator);
+	return pin_found_for(locator, locator, 0);
+}
+
+const SiftShmManifestSnap *
+sift_shm_snap_pin_version(const RelFileLocator *locator, uint64 version)
+{
+	return pin_found_for(locator, locator, version);
 }
 
 static bool
@@ -834,7 +848,7 @@ sift_shm_snap_with_epoch(const RelFileLocator *locator, uint64 version, SiftShmS
 const SiftShmManifestSnap *
 sift_shm_snap_pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected)
 {
-	return pin_found_for(looked_up, expected);
+	return pin_found_for(looked_up, expected, 0);
 }
 
 void
@@ -974,27 +988,8 @@ sift_shm_snap_part_list_install(const SiftShmManifestSnap *snapshot, uint32 p, c
 	return true;
 }
 
-void
-sift_shm_manifest_stats(SiftShmManifestStats *stats)
+Size
+sift_shm_manifest_area_bytes(void)
 {
-	Table	   *t = sift_shm_registry();
-	SiftShmPoolStat pool;
-
-	memset(stats, 0, sizeof(*stats));
-	if (t == NULL)
-		return;
-	for (int i = 0; i < SIFT_SHM_MANIFEST_SLOTS; i++)
-		if (t->slot[i].meta.state_flags & SIFT_SHM_SLOT_VALID)
-			stats->slots_valid++;
-	stats->snaps_live = pg_atomic_read_u32(&t->snaps_live);
-	stats->snap_bytes = pg_atomic_read_u64(&t->snap_bytes);
-	sift_shm_pool_stat(SIFT_SHM_MANIFEST, &pool);
-	stats->evictions = pool.evictions;
-	stats->list_copies = pg_atomic_read_u64(&t->list_copies);
-	for (int i = 0; i < MaxBackends; i++)
-		stats->epochs_active += pg_atomic_read_u64(&t->epoch[i].epoch) != 0;
-	LWLockAcquire(&t->area_lock, LW_SHARED);
-	stats->area_users = t->area_users;
-	LWLockRelease(&t->area_lock);
-	stats->area_bytes = area == NULL ? 0 : dsa_get_total_size(area);
+	return area == NULL ? 0 : dsa_get_total_size(area);
 }

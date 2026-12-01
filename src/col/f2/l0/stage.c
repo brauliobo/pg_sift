@@ -433,6 +433,7 @@ sift_stage_get(Relation rel, const SiftPartSpec *spec)
 		flush_rows_and_deletes(rel, st, false);
 		drop_stage(st);
 	}
+	sift_xact_touch();
 	if (!callbacks_registered)
 	{
 		sift_xact_callback(stage_xact, NULL);

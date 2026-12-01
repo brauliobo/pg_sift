@@ -8,12 +8,13 @@
 
 #include "port/atomics.h"
 #include "storage/relfilelocator.h"
-#include "storage/spin.h"
+#include "storage/lwlock.h"
 #include "utils/timestamp.h"
 
 #include "core/sift.h"
 
 #define QUAR_ENTRIES	1024
+#define QUAR_HASH_SLOTS (2 * QUAR_ENTRIES)
 #define QUAR_LOCAL		8
 #define QUAR_REASON_LEN	SIFT_MAINT_ERRMSG_LEN
 
@@ -45,7 +46,9 @@ typedef struct QuarEntry
 
 typedef struct QuarShm
 {
-	slock_t		mutex;
+	LWLock		lock;
+	uint16		index[QUAR_HASH_SLOTS];
+	uint16		nused;
 	pg_atomic_uint32 active_count;	/* the entries in force: the test that costs nothing while no index is quarantined */
 	pg_atomic_uint64 gen;		/* bumped, under the mutex, whenever the set of files in force changes: a backend's copy of the set is good while it equals this */
 	QuarEntry	entry[QUAR_ENTRIES];

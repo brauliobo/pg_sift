@@ -65,10 +65,10 @@ preferred_subxact_end(SubXactEvent event, SubTransactionId mySubid, SubTransacti
 	if (event == SUBXACT_EVENT_ABORT_SUB)
 		preferred_clear();
 }
-
 void
 sift_part_prefer_extents(Relation rel, const SiftExtent *ext, int n)
 {
+	sift_xact_touch();
 	if (!preferred_callback_registered)
 	{
 		sift_xact_callback(preferred_xact_end, NULL);

@@ -63,6 +63,7 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_CONNECT_BACKOFF_US	(2 * USECS_PER_SEC)
 #define SIFT_MAINT_CONNECT_BACKOFF_MAX_US	(60 * USECS_PER_SEC)
 #define SIFT_MAINT_CONNECT_GIVE_UP	3
+#define SIFT_MAINT_YIELD_CHECK_US	(100 * 1000)
 #define SIFT_MAINT_STARVED_NAPS		2
 #define SIFT_MAINT_REFUSED			64
 
@@ -292,14 +293,16 @@ typedef struct SiftMaintShmem
 	pg_atomic_uint32 bgw_other_cached;
 	uint32		bgw_pad;
 	pg_atomic_uint64 heat_decayed_us;	/* when the heat counters last lost half, by the first request that finds a naptime gone (0 until then) */
+	pg_atomic_uint64 last_reap_us;
 	int16		hash_idx[SIFT_MAINT_HASH_SIZE];	/* open addressing over khash: the slot of a key, -1 where empty */
 	uint64		free_bits[SIFT_MAINT_FREE_WORDS];	/* 1 for a free slot */
 	uint16		queued[SIFT_MAINT_SLOTS];
 	uint16		claimed[SIFT_MAINT_SLOTS];
+	uint16		queued_tier[SIFT_TIERS];
 	SiftMaintDbState dbstate[SIFT_MAINT_DBSTATE];
 	uint32		nrefused;		/* the requests of refused[] that wait for a free slot */
 	SiftMaintRefused refused[SIFT_MAINT_REFUSED];
-	uint8		pad5[100];
+	uint8		pad5[84];
 } SiftMaintShmem;
 
 typedef struct SiftMaintRow
@@ -373,6 +376,7 @@ extern bool sift_maint_due_soon(SiftMaintShmem *m, const SiftMaintHost *host, Oi
 
 /* The claims of a pid that is gone, the workers that never started or died; returns the claims given back. A table with no request and no worker is left alone */
 extern int	sift_maint_reap(SiftMaintShmem *m, const SiftMaintHost *host);
+extern void sift_maint_reap_due(SiftMaintShmem *m, const SiftMaintHost *host, TimestampTz now);
 /* Nothing is queued or claimed and no worker is there or starting: the launcher has nothing to look at until a request wakes it */
 extern bool sift_maint_idle(SiftMaintShmem *m);
 /* The claims of a pid that exits: requeued, as a failed step when failed (it backs off), as one that never ran when not */

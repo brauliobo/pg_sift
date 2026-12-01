@@ -7,6 +7,7 @@
  */
 #include "postgres.h"
 
+#include "access/xlog.h"
 #include "storage/ipc.h"
 
 #include "col/dsmreg.h"
@@ -178,6 +179,20 @@ slot_mark(Table *t, SiftShmIndexSlot *s, const RelFileLocator *locator, uint32 f
 	slot_adopt(s, locator);
 	sift_shm_meta_write(s, &m);
 	pg_atomic_write_u64(&s->last_used_tick, sift_shm_tick(t));
+	LWLockRelease(&s->build_lock);
+}
+
+static void
+slot_reclaim_tail(Table *t, SiftShmIndexSlot *s)
+{
+	Size next = (s - t->slot + 1) & (SIFT_SHM_MANIFEST_SLOTS - 1);
+	SiftShmIndexMeta empty = {0};
+
+	if (t->slot[next].meta.state_flags != SIFT_SHM_SLOT_EMPTY)
+		return;
+	LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
+	if ((s->meta.state_flags & SIFT_SHM_SLOT_DEAD) && pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
+		sift_shm_meta_write(s, &empty);
 	LWLockRelease(&s->build_lock);
 }
 
@@ -398,7 +413,7 @@ publish_built(Table *t, const SiftShmIndexMeta *meta, const SiftShmSnapSpec *spe
 		if (*dp != InvalidDsaPointer)
 			inherit_part_lists(t, a, meta, spec, *dp);
 	}
-	m.state_flags = SIFT_SHM_SLOT_VALID;
+	m.state_flags = SIFT_SHM_SLOT_VALID | (RecoveryInProgress() ? SIFT_SHM_SLOT_STANDBY : 0);
 	if (*dp != InvalidDsaPointer)
 		m.state_flags |= SIFT_SHM_SLOT_HAS_SNAP | (spec->part_order != NULL ? SIFT_SHM_SLOT_REUSABLE : 0);
 	steady = write_steady(t, a, &m, write, *dp);
@@ -455,6 +470,8 @@ sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine)
 		a = area_for_drop(t, s);
 		if (a != NULL)
 			old = sift_shm_slot_swap_snap(s, InvalidDsaPointer);
+		if (!quarantine)
+			slot_reclaim_tail(t, s);
 	}
 	LWLockRelease(&t->claim_lock);
 	retire_if_any(t, a, old);
@@ -480,6 +497,7 @@ drop_db_slots(Table *t, Oid db, int from, dsa_area **a, dsa_pointer *old, int *n
 			*a = area_for_drop(t, s);
 		if (*a != NULL)
 			old[(*nold)++] = sift_shm_slot_swap_snap(s, InvalidDsaPointer);
+		slot_reclaim_tail(t, s);
 	}
 	return i;
 }
@@ -505,4 +523,29 @@ sift_shm_manifest_invalidate_db(Oid db)
 		for (int i = 0; i < nold; i++)
 			retire_if_any(t, a, old[i]);
 	}
+}
+
+void
+sift_shm_manifest_stats(SiftShmManifestStats *stats)
+{
+	Table	   *t = sift_shm_registry();
+	SiftShmPoolStat pool;
+
+	memset(stats, 0, sizeof(*stats));
+	if (t == NULL)
+		return;
+	for (int i = 0; i < SIFT_SHM_MANIFEST_SLOTS; i++)
+		if (t->slot[i].meta.state_flags & SIFT_SHM_SLOT_VALID)
+			stats->slots_valid++;
+	stats->snaps_live = pg_atomic_read_u32(&t->snaps_live);
+	stats->snap_bytes = pg_atomic_read_u64(&t->snap_bytes);
+	sift_shm_pool_stat(SIFT_SHM_MANIFEST, &pool);
+	stats->evictions = pool.evictions;
+	stats->list_copies = pg_atomic_read_u64(&t->list_copies);
+	for (int i = 0; i < MaxBackends; i++)
+		stats->epochs_active += pg_atomic_read_u64(&t->epoch[i].epoch) != 0;
+	LWLockAcquire(&t->area_lock, LW_SHARED);
+	stats->area_users = t->area_users;
+	LWLockRelease(&t->area_lock);
+	stats->area_bytes = sift_shm_manifest_area_bytes();
 }

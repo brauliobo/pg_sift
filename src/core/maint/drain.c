@@ -110,13 +110,13 @@ ends_database_jobs(Node *stmt)
 
 /* The workers of sift that are attached to db now: each gets SIGTERM */
 static bool
-terminate_worker(const PgBackendStatus *be, void *arg)
+terminate_worker(const SiftBackendActivity *be, void *arg)
 {
 	const char *type;
 
-	if (be->st_backendType != B_BG_WORKER || be->st_databaseid != *(const Oid *) arg || (type = GetBackgroundWorkerTypeByPid(be->st_procpid)) == NULL || strncmp(type, "sift ", 5) != 0)
+	if (be->type != B_BG_WORKER || be->db != *(const Oid *) arg || (type = GetBackgroundWorkerTypeByPid(be->pid)) == NULL || strncmp(type, "sift ", 5) != 0)
 		return false;
-	(void) kill(be->st_procpid, SIGTERM);
+	(void) kill(be->pid, SIGTERM);
 	return true;
 }
 

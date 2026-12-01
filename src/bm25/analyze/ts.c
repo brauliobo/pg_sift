@@ -66,7 +66,7 @@ slots_evict_one(void)
 	if (s == NULL)
 		return false;
 	dlist_delete(&s->lru);
-	MemoryContextDelete(s->memo.mcxt);
+	sift_cache_delete_context(s->memo.mcxt);
 	return true;
 }
 

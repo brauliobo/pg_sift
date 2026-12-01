@@ -193,7 +193,7 @@ opened_close(Opened *o)
 	if (o->backend != NULL)
 		sift_tier_close(o->backend);
 	if (o->cx != NULL)
-		MemoryContextDelete(o->cx);
+		sift_cache_delete_context(o->cx);
 }
 
 /* A statement of the transaction may read through what a policy opened: the budget drops only a policy no statement of it asked for, the one asked for longest ago */

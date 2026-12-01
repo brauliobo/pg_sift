@@ -79,7 +79,7 @@ log_drop(LogEnt *e)
 	log_unmark(e);
 	dlist_delete(&e->lru);
 	sift_tomb_forget(&e->log);
-	MemoryContextDelete(e->cxt);
+	sift_cache_delete_context(e->cxt);
 	(void) hash_search(log_tab, &relid, HASH_REMOVE, NULL);
 }
 

@@ -238,11 +238,11 @@ fdrop_entry(FEntry *e)
 	dlist_delete(&e->lru);
 	if (e->bytes != NULL)
 	{
-		pfree(e->off);
-		pfree(e->bytes);
+		sift_cache_free(e->off);
+		sift_cache_free(e->bytes);
 	}
 	if (e->f8 != NULL)
-		pfree(e->f8);
+		sift_cache_free(e->f8);
 	hash_search(fcache, &key, HASH_REMOVE, NULL);
 }
 
@@ -494,7 +494,7 @@ bdrop_entry(BEntry *e)
 	BKey		key = e->key;
 
 	dlist_delete(&e->lru);
-	pfree(e->block);
+	sift_cache_free(e->block);
 	hash_search(bcache, &key, HASH_REMOVE, NULL);
 }
 
@@ -527,7 +527,7 @@ static void
 drop_unkept(void)
 {
 	if (bunkept != NULL)
-		pfree(bunkept);
+		sift_cache_free(bunkept);
 	bunkept = NULL;
 }
 

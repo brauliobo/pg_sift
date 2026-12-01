@@ -24,7 +24,7 @@ gbuf_evict_one(void)
 {
 	if (ngbuf_spare == 0)
 		return false;
-	pfree(gbuf_spare[--ngbuf_spare]);
+	sift_cache_free(gbuf_spare[--ngbuf_spare]);
 	return true;
 }
 

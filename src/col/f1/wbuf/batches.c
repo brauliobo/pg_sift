@@ -480,7 +480,7 @@ set_drop(BatchSet *s)
 			sets[i] = NULL;
 	s->kept = false;
 	if (s->refs == 0)
-		MemoryContextDelete(s->cx);
+		sift_cache_delete_context(s->cx);
 }
 
 static BatchSet *

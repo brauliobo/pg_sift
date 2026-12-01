@@ -738,7 +738,7 @@ cache_drop(CacheEnt *e)
 	if (e->pins == 0 && !e->stale)
 		cache_unlink(e);
 	if (e->blob)
-		pfree(e->blob);
+		sift_cache_free(e->blob);
 	hash_search(cache, &e->key, HASH_REMOVE, NULL);
 }
 

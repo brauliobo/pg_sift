@@ -9,13 +9,14 @@
 #ifndef SIFT_MANIFEST_COMBINER_H
 #define SIFT_MANIFEST_COMBINER_H
 
+#include "core/hash.h"
 #include "core/shm/combiner.h"
 
 #include "storage/block.h"
 #include "storage/relfilelocator.h"
 
 #define SIFT_MC_SLOTS			SIFT_COMB_MAX_SLOTS
-#define SIFT_MC_QUEUES			64
+#define SIFT_MC_QUEUES			512
 #define SIFT_MC_GATHER_SPINS	8000
 #define SIFT_MC_MAX_BATCH		32
 #define SIFT_MC_ENTRY_BYTES		192
@@ -67,10 +68,18 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftManifestCommitCombin
 StaticAssertDecl(sizeof(SiftCombQueue) == PG_CACHE_LINE_SIZE, "the per-relation queue is one cache line");
 StaticAssertDecl(sizeof(SiftMcSlot) % PG_CACHE_LINE_SIZE == 0, "slots are cache-line multiples");
 StaticAssertDecl(offsetof(SiftManifestCommitCombiner, queues) == sizeof(SiftCombPool), "the queues follow the lines of the pool");
-StaticAssertDecl(SIFT_MC_MAX_BATCH <= SIFT_MC_SLOTS, "a batch cannot exceed the pool");
+StaticAssertDecl(SIFT_MC_MAX_BATCH <= SIFT_COMB_BATCH_MAX, "a batch cannot exceed the pool");
 
 /* Under the relation's queue lock, once per batch: reads the PARTDIR tree once, applies deltas[0..n), takes Block 0 exclusively once, logs one record, publishes to the registry once; returns the new manifest_version */
 typedef uint64 (*SiftMcPublishFn) (void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n);
+
+static inline uint32
+sift_mc_queue_index(const RelFileLocator *rel)
+{
+	uint64 key = ((uint64) rel->dbOid << 32) | rel->spcOid;
+
+	return sift_fmix64(sift_fold64(key, rel->relNumber)) & (SIFT_MC_QUEUES - 1);
+}
 
 extern Size sift_mc_shmem_size(void);
 extern void sift_mc_init(SiftManifestCommitCombiner *mc, int tranche_id);

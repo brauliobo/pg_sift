@@ -36,6 +36,7 @@ StaticAssertDecl(SIFT_LOCK_REL_KEY_BLKNO >= 0xFFFF0000U, "the key blocks are abo
 #define SIFT_ROWLOCK_PART_TO_REL_AT	16		/* partitions of one relation held before the relation is */
 #define SIFT_ROWLOCK_RETRY_ROWS		256		/* rows a NOWAIT or SKIP LOCKED request goes on one by one after the partition was refused before it asks again */
 
+#define SIFT_FAST_SHARDS 16
 #define SIFT_ESC_STRIPES			16
 #define SIFT_ESC_BUCKETS			256
 #define SIFT_ESC_PART_ALL			UINT64CONST(0)	/* the whole relation; a partition id is 1 or more */
@@ -72,18 +73,23 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftEscStripeHdr
 {
 	LWLock		lock;
 	pg_atomic_uint32 coarse_active;
-	pg_atomic_uint32 fast_active;	/* the slots of fast intentions in use whose keys hash to the stripe: a coarse lock that finds none reads no slot */
 	uint16		n;
 } SiftEscStripeHdr;
 
 StaticAssertDecl(sizeof(SiftEscStripeHdr) == PG_CACHE_LINE_SIZE, "the header of a stripe of the directory is one cache line");
 
 /* The one named segment of the table: both tiers and their locks, 2.1 MiB, and the slots of the fast intentions of every process after it (fast_intent.c) */
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftFastCounts
+{
+	pg_atomic_uint32 active[SIFT_ESC_STRIPES];
+} SiftFastCounts;
+
 typedef struct SiftRowLockShmLayout
 {
 	SiftRowLockTable rows;
 	SiftEscStripe esc_stripes[SIFT_ESC_STRIPES];
 	SiftEscStripeHdr esc[SIFT_ESC_STRIPES];
+	SiftFastCounts fast[SIFT_FAST_SHARDS];
 	pg_atomic_uint32 prepared_epoch;	/* the PREPAREs of transactions that held row locks: a backend that found no prepared one asks again when it moved */
 } SiftRowLockShmLayout;
 

@@ -174,7 +174,7 @@ index_newest(const RowIndex *ix, uint64 key)
 static void
 slot_drop(Slot *s)
 {
-	MemoryContextDelete(s->cx);
+	sift_cache_delete_context(s->cx);
 	dlist_delete(&s->lru);
 	hash_search(slots, &s->key, HASH_REMOVE, NULL);
 }

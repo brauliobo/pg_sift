@@ -401,6 +401,7 @@ tx_fetch_for(Relation rel)
 		f = tx_fetch = fetch_new(rel, AllocSetContextCreate(TopTransactionContext, "sift f2 transaction fetch", ALLOCSET_SMALL_SIZES), false);
 		tx_relid = RelationGetRelid(rel);
 		tx_manifest_version = version;
+		sift_xact_touch();
 		if (!tx_callback_registered)
 		{
 			sift_xact_callback(tx_fetch_xact_callback, NULL);

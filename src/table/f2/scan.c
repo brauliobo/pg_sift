@@ -173,6 +173,7 @@ sift_tbl_f2_parallelscan_estimate(Relation rel)
 	im->cx = cx;
 	im->units = list_units(rel, sift_f2_store_open(rel), &im->nunits);
 	MemoryContextSwitchTo(TopTransactionContext);
+	sift_xact_touch();
 	if (!par_hooked)
 	{
 		sift_xact_callback(par_xact_end, NULL);
