@@ -442,9 +442,15 @@ sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id)
 static bool
 chain_takes(Relation rel, uint64 part_id, BlockNumber tail, uint32 n)
 {
-	Buffer		buf = sift_blk_read(rel, tail, BUFFER_LOCK_SHARE);
-	const SiftL0SlabPageData *sl = (const SiftL0SlabPageData *) SiftPageGetData(BufferGetPage(buf));
-	bool		ok = (sl->flags & (SIFT_L0_SLAB_HEAPREF | SIFT_L0_SLAB_SEALED)) == SIFT_L0_SLAB_HEAPREF &&
+	Buffer		buf;
+	const SiftL0SlabPageData *sl;
+	bool		ok;
+
+	if (sift_l0_slab_is_dir(rel, part_id, tail))
+		return false;
+	buf = sift_blk_read(rel, tail, BUFFER_LOCK_SHARE);
+	sl = (const SiftL0SlabPageData *) SiftPageGetData(BufferGetPage(buf));
+	ok = (sl->flags & (SIFT_L0_SLAB_HEAPREF | SIFT_L0_SLAB_SEALED)) == SIFT_L0_SLAB_HEAPREF &&
 		sl->chain_rows < sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) && sl->chain_pages < SIFT_L0_HEAPREF_MAX_PAGES && sl->chain_rows + n <= SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP;
 
 	sift_page_expect(rel, BufferGetPage(buf), tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
@@ -472,7 +478,7 @@ seal_if_full(Relation rel, uint64 part_id, BlockNumber tail)
 }
 
 SiftL0Append
-sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftPartSpec *spec)
+sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n)
 {
 	SiftPartitionEntry e;
 	SiftHrefIo	h;
@@ -516,13 +522,8 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 		}
 		if (head == InvalidBlockNumber || chain_takes(rel, part_id, head, n))
 			break;
-		if (sift_l0_slab_is_dir(rel, part_id, head) || !sift_l0_slab_is_href(rel, part_id, head))
-		{
-			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-			return SIFT_L0_NO_ROOM;
-		}
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-		(void) sift_l0_slab_flush_at(rel, part_id, key_lo, spec, head);
+		return SIFT_L0_NO_ROOM;
 	}
 	sift_href_io_init(&h, rel, (uint32) part_id);
 	first = head == InvalidBlockNumber;
