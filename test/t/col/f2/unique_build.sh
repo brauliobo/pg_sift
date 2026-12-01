@@ -3,6 +3,8 @@
 # The two copies of a key reach different parallel scans and are compared by the leader.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP unique column indexes require Format 2'; exit 0; fi
+
 plan 6
 node_init ub 0 "max_parallel_maintenance_workers = 2
 min_parallel_table_scan_size = 0"
