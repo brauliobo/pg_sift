@@ -37,7 +37,7 @@ typedef struct Builder
 } Builder;
 
 #define TAB_N			16384
-#define TRI_TAB_N		8192
+#define TRI_TAB_N		32768
 #define TRI_CANCEL_BYTES	65536
 
 static Stream *
@@ -357,7 +357,7 @@ distinct_trigrams(Builder *b, const SiftColIn *c, int n)
 		for (uint32 i = 0; i + 3 <= len; i++)
 		{
 			uint32		t = sift_skip_trigram(p + i) + 1,
-						at = (t * UINT32_C(0x9E3779B1)) >> 19;
+						at = (t * UINT32_C(0x9E3779B1)) >> 17;
 
 			if ((i & (TRI_CANCEL_BYTES - 1)) == 0)
 				CHECK_FOR_INTERRUPTS();
@@ -397,6 +397,7 @@ typedef struct Candidate
 	int			col;
 	SiftSkipKind kind;
 	bool	   *want;			/* the granules the cheap summaries left */
+	uint32		weight;
 } Candidate;
 
 static void
@@ -433,17 +434,17 @@ filter_build(Builder *b, const SiftRows *rows, const int *gstart, const Candidat
 
 /* A filter of a column for the granules in want: kept when the bytes of all the filters stay within the budget */
 static void
-filter_stream(Builder *b, const SiftRows *rows, const int *gstart, const Candidate *cd)
+filter_stream(Builder *b, const SiftRows *rows, const int *gstart, const Candidate *cd, uint64 budget)
 {
 	Stream	   *s = filter_build(b, rows, gstart, cd, SIFT_SBBF_BPK);
 
 	/* STOR[STOR-COL-05]: adaptive 8 BPK SBBF sizing under aux budget (20% smaller filters) */
-	if (b->bytes + s->data.len > b->budget)
+	if ((uint64) s->data.len > budget)
 	{
 		stream_drop(s);
 		s = filter_build(b, rows, gstart, cd, SIFT_SBBF_BPK_LEAN);
 	}
-	if (b->bytes + s->data.len <= b->budget && s->data.len > 0)
+	if ((uint64) s->data.len <= budget && s->data.len > 0)
 	{
 		b->bytes += s->data.len;
 		stream_keep(b, s);
@@ -523,6 +524,7 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 	bool	  **empty = palloc0(Max(rows->ncols, 1) * sizeof(bool *));
 	Candidate  *cand = palloc(Max(rows->ncols, 1) * 2 * sizeof(Candidate));
 	int			ncand = 0;
+	uint64		weight = 0;
 	int			lead = rows->nsort > 0 ? rows->sort_cols[0] : -1;
 
 	if (b.budget == 0)
@@ -559,9 +561,15 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 			text[g] = col->kind == SIFT_CELL_STR && !empty[c][g] && !small_dict;
 		}
 		if ((c != lead || col->kind == SIFT_CELL_STR) && sift_aux_bloom_ok(aux, dicts != NULL && dicts[c] != NULL ? dicts[c]->n : UINT64_MAX))
-			cand[ncand++] = (Candidate) {c, SIFT_SKIP_BLOOM_SB, wide};
+			cand[ncand++] = (Candidate) {.col = c,.kind = SIFT_SKIP_BLOOM_SB,.want = wide};
 		if (col->kind == SIFT_CELL_STR && !small_dict && sift_aux_trigram_ok(aux, true, avg_len(col, rows->nrows), promos != NULL && promos[c].kind != SIFT_PROMO_NONE))
-			cand[ncand++] = (Candidate) {c, SIFT_SKIP_TRIGRAM_SB, text};
+			cand[ncand++] = (Candidate) {.col = c,.kind = SIFT_SKIP_TRIGRAM_SB,.want = text};
+	}
+	for (int i = 0; i < ncand; i++)
+	{
+		for (int g = 0; g < ng; g++)
+			cand[i].weight += cand[i].want[g] && gstart[g + 1] - gstart[g] >= SIFT_SKIP_FILTER_MIN_ROWS;
+		weight += cand[i].weight;
 	}
 	for (int pass = 0; pass < 3; pass++)
 		for (int i = 0; i < ncand; i++)
@@ -569,7 +577,12 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 			bool		str = rows->cols[cand[i].col].kind == SIFT_CELL_STR;
 
 			if (pass == 0 ? (str && cand[i].kind == SIFT_SKIP_BLOOM_SB) : pass == 1 ? (str && cand[i].kind == SIFT_SKIP_TRIGRAM_SB) : !str)
-				filter_stream(&b, rows, gstart, &cand[i]);
+				{
+				if (cand[i].weight == 0)
+					continue;
+				filter_stream(&b, rows, gstart, &cand[i], (b.budget - b.bytes) * cand[i].weight / weight);
+				weight -= cand[i].weight;
+			}
 		}
 	pfree(b.sidx);
 	if (b.ns == 0)

@@ -84,6 +84,7 @@ typedef struct SiftFsstChunk
 	uint32		raw_bytes;		/* what they decode to */
 	int64	   *clen;			/* NULL until sift_fsst_chunk_offsets */
 	uint32	   *off;			/* nn + 1 */
+	const uint32 *checkpoint;
 } SiftFsstChunk;
 
 extern bool sift_fsst_chunk_open(const SiftChunk *c, SiftFsstChunk *f);

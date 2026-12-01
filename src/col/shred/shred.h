@@ -206,6 +206,7 @@ typedef struct SiftShred
 	struct SiftCDict *dict;			/* wildcard keys: the id of a map member is its code */
 	SiftShredLimits limits;
 	MemoryContext mcxt;
+	MemoryContext dict_cx;
 	SiftShredFrame *frames;
 	int			nframes;
 	int			maxframes;
@@ -218,6 +219,7 @@ typedef struct SiftShred
 } SiftShred;
 
 extern SiftShred *sift_shred_create(const SiftShredSpec *spec, const SiftShredLimits *limits, bool cached);
+extern void sift_shred_reset_keys(SiftShred *sh);
 extern void sift_shred_free(SiftShred *sh);
 
 extern void sift_shred_begin(SiftShred *sh);
@@ -230,8 +232,6 @@ extern bool sift_shred_full(const SiftShred *sh);
 extern int	sift_shred_object_keys(const SiftShred *sh);
 extern const char *sift_shred_object_key(const SiftShred *sh, int i, int *len);
 extern bool sift_shred_wants_number(const SiftShred *sh);
-/* the target is an astext column: pass the number as `->>` prints it (numeric_out), not normalized */
-extern bool sift_shred_wants_number_text(const SiftShred *sh);
 /*
  * What the next value binds to, for a driver that decides per target (the recheck walk): a leaf (*id: its column), a list or map (*id:
  * its group), an object (*id: the group whose element it sits in) that is an element of a list or map or is not, or nothing (not declared, or cut).
@@ -258,6 +258,8 @@ extern void sift_shred_poison(SiftShred *sh);
 extern void sift_shred_null(SiftShred *sh);
 extern void sift_shred_bool(SiftShred *sh, bool b);
 extern void sift_shred_string(SiftShred *sh, const char *s, int len);
+extern void sift_shred_number_i64(SiftShred *sh, int64 v);
+extern void sift_shred_number_range(SiftShred *sh);
 extern void sift_shred_number(SiftShred *sh, const char *text, int len);
 extern void sift_shred_finish(SiftShred *sh);
 

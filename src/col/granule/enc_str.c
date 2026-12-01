@@ -207,6 +207,30 @@ put_block(StringInfo s, const char *const *p, const uint32 *len, const bool *isn
 	return mods;
 }
 
+static void
+put_fsst_payload(StringInfo s, const uint32 hdr[2], const int64 *coded, const uint8 *enc, int nn, const SiftChunkOpts *opt)
+{
+	sift_sb_append(s, (const char *) hdr, 8);
+	sift_put_cc_ints(s, coded, nn, opt);
+	sift_sb_append(s, (const char *) enc, hdr[1]);
+	sift_sb_char(s, '\0');
+	pad8(s);
+	if (nn > SIFT_FSST_CHECKPOINT_ROWS)
+	{
+		uint32		magic = SIFT_FSST_CHECKPOINT_MAGIC;
+		uint32		at = 0;
+
+		sift_sb_append(s, (const char *) &magic, sizeof(magic));
+		for (int k = 0; k < nn; k++)
+		{
+			if (k > 0 && k % SIFT_FSST_CHECKPOINT_ROWS == 0)
+				sift_sb_append(s, (const char *) &at, sizeof(at));
+			at += coded[k];
+		}
+		pad8(s);
+	}
+}
+
 /*
  * The strings as the symbol table of col/fsst.h: the table, the raw and coded sizes, the coded lengths as a cascade and the codes with one byte past them (the decoder reads one past a
  * string's end). false, nothing written, when the strings are too few bytes or too long for the table to pay, or it saves less than a fifth of the sample.
@@ -249,11 +273,7 @@ put_fsst(StringInfo s, const SiftColIn *col, int n, int nn, const SiftChunkOpts 
 		sift_fsst_put_table(s, t);
 		hdr[0] = (uint32) raw;
 		hdr[1] = total;
-		sift_sb_append(s, (char *) hdr, 8);
-		sift_put_cc_ints(s, coded, nn, opt);
-		sift_sb_append(s, (char *) enc, total);
-		sift_sb_char(s, '\0');
-		pad8(s);
+		put_fsst_payload(s, hdr, coded, enc, nn, opt);
 		sift_free(enc);
 	}
 	sift_free(p);
@@ -322,11 +342,7 @@ put_part_fsst(StringInfo s, const SiftColIn *col, int n, int nn, const SiftChunk
 	{
 		hdr[0] = (uint32) raw;
 		hdr[1] = total;
-		sift_sb_append(s, (char *) hdr, 8);
-		sift_put_cc_ints(s, coded, nn, opt);
-		sift_sb_append(s, (char *) enc, total);
-		sift_sb_char(s, '\0');
-		pad8(s);
+		put_fsst_payload(s, hdr, coded, enc, nn, opt);
 	}
 	sift_free(enc);
 	sift_free(coded);
@@ -563,13 +579,6 @@ sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 
 /* The dictionary of a column over the whole part */
 
-static int
-enc_str_cmp(const void *a, const void *b, void *arg)
-{
-	const DictSort *ds = arg;
-
-	return first_cmp_len(ds->p, ds->len, *(const int *) a, *(const int *) b);
-}
 
 uint32
 sift_part_dict_max(uint64 nn)
@@ -618,22 +627,23 @@ sift_dict_enc_build(const SiftColIn *col, int n)
 		return NULL;
 	}
 	order = sift_alloc(nd * sizeof(int));
-	memcpy(order, first, nd * sizeof(int));
-	ctx = (DictSort) {col->s, col->slen};
-	qsort_arg(order, nd, sizeof(int), enc_str_cmp, &ctx);
+	for (int id = 0; id < nd; id++)
+		order[id] = id;
+	ctx = (DictSort) {col->s, col->slen, first};
+	qsort_arg(order, nd, sizeof(int), dict_sort_cmp, &ctx);
 	d = sift_alloc0(sizeof(SiftDictEnc));
 	d->n = nd;
 	d->p = sift_alloc(nd * sizeof(char *));
 	d->len = sift_alloc(nd * sizeof(uint32));
+	rank = sift_alloc(nd * sizeof(uint32));
 	for (int i = 0; i < nd; i++)
 	{
-		d->p[i] = col->s[order[i]];
-		d->len[i] = col->slen[order[i]];
+		int			row = first[order[i]];
+
+		d->p[i] = col->s[row];
+		d->len[i] = col->slen[row];
+		rank[order[i]] = i;
 	}
-	/* the code of every row in the sorted dictionary, from the codes the rows got as they came: one search for each distinct string, none for a row */
-	rank = sift_alloc(nd * sizeof(uint32));
-	for (int id = 0; id < nd; id++)
-		rank[id] = sift_dict_code(d, col->s[first[id]], col->slen[first[id]]);
 	/* check-memory: allow the rows of one part build, as the codes and the strings of the rows are */
 	d->row_codes = sift_alloc(Max(n, 1) * sizeof(uint32));
 	d->nrows = n;

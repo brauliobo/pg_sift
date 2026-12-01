@@ -266,6 +266,7 @@ typedef struct SiftGranuleIn
 	bool		all_frozen;
 	int			compress_alg;	/* SIFT_CC_ALG_LZ4 or _ZSTD: a chunk that shrinks by an eighth is wrapped; 0: none */
 	SiftCompressTier tier;
+	const uint8 *f8_codec;
 	const struct SiftDictEnc *const *dicts;	/* per column, the dictionary of the part it is coded by, or NULL */
 	const struct SiftFsst *const *part_fsst;	/* per column, the table of symbols the whole part is coded by, or NULL (the array too: none) */
 	void *const *part_cdict;	/* per column, the zstd dictionary (sift_colz_zstd_create_cdict) the string bytes of the part are compressed with, or NULL (the array too: none) */

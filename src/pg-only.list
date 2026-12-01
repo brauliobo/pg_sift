@@ -558,6 +558,7 @@ col/granule/tstride.h
 col/granule/a.h
 col/granule/codes.c
 col/granule/dec.c
+col/granule/dec_fsst.c
 col/granule/dec_a.c
 col/granule/enc.c
 col/granule/put.c

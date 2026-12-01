@@ -226,7 +226,7 @@ dir_find(Dir *d, const char *name, const char *build, Size size)
 	{
 		DirEnt	   *e = &d->ent[i];
 
-		if (e->handle != DSM_HANDLE_INVALID && e->size == size && strcmp(e->name, name) == 0 && strcmp(e->build, build) == 0)
+		if (e->handle != DSM_HANDLE_INVALID && (size == 0 || e->size == size) && strcmp(e->name, name) == 0 && strcmp(e->build, build) == 0)
 			return e;
 	}
 	return NULL;
@@ -306,8 +306,8 @@ map_entry(DirEnt *e)
 	return seg;
 }
 
-void *
-sift_dsm_try(const char *name, Size size, SiftDsmInit init)
+static void *
+dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size)
 {
 	Dir		   *d = dir_get();
 	const char *build = build_id();
@@ -320,12 +320,12 @@ sift_dsm_try(const char *name, Size size, SiftDsmInit init)
 	SIFT_INVARIANT(strlen(name) < sizeof(e->name) && strlen(build) < sizeof(e->build), "sift: the name or the build of the shared table %s is too long", name);
 	cx = MemoryContextSwitchTo(TopMemoryContext);
 	LWLockAcquire(AddinShmemInitLock, LW_SHARED);
-	e = dir_find(d, name, build, size);
+	e = dir_find(d, name, build, first_size ? 0 : size);
 	if (e == NULL)
 	{
 		LWLockRelease(AddinShmemInitLock);
 		LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
-		e = dir_find(d, name, build, size);
+		e = dir_find(d, name, build, first_size ? 0 : size);
 	}
 	if (e != NULL)
 		seg = map_entry(e);
@@ -362,6 +362,12 @@ sift_dsm_try(const char *name, Size size, SiftDsmInit init)
 	LWLockRelease(AddinShmemInitLock);
 	MemoryContextSwitchTo(cx);
 	return dsm_segment_address(seg);
+}
+
+void *
+sift_dsm_try(const char *name, Size size, SiftDsmInit init)
+{
+	return dsm_try(name, size, init, false);
 }
 
 void *
@@ -520,8 +526,8 @@ shortage(bool *failed, const char *name, const char *what, const char *guc, cons
 			 : errhint("Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).")));
 }
 
-void *
-sift_dsm_attach(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail)
+static void *
+dsm_attach_table(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail, bool first_size)
 {
 	MemoryContext cx = CurrentMemoryContext;
 	ResourceOwner owner = CurrentResourceOwner;
@@ -530,7 +536,7 @@ sift_dsm_attach(const char *name, Size size, SiftDsmInit init, bool *failed, con
 	/* a subtransaction cannot start where there is no transaction or a parallel operation: sift_dsm_try catches the shortage itself, and the backend goes without the table for good, as after a failure below */
 	if (!IsTransactionState() || IsInParallelMode())
 	{
-		if ((s = sift_dsm_try(name, size, init)) == NULL)
+		if ((s = dsm_try(name, size, init, first_size)) == NULL)
 			shortage(failed, name, what, guc, why, why_hint);
 		return s;
 	}
@@ -548,7 +554,8 @@ sift_dsm_attach(const char *name, Size size, SiftDsmInit init, bool *failed, con
 	{
 		if (test_fail)
 			ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift: test: the table of %s fails", what)));
-		s = sift_dsm_join(name, size, init);
+		if ((s = dsm_try(name, size, init, first_size)) == NULL)
+			ereport(ERROR, (errcode(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED), errmsg("sift: %s", why), why_hint ? errhint("%s", why_hint) : 0));
 		ReleaseCurrentSubTransaction();
 		MemoryContextSwitchTo(cx);
 		CurrentResourceOwner = owner;
@@ -569,4 +576,16 @@ sift_dsm_attach(const char *name, Size size, SiftDsmInit init, bool *failed, con
 	}
 	PG_END_TRY();
 	return s;
+}
+
+void *
+sift_dsm_attach(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail)
+{
+	return dsm_attach_table(name, size, init, failed, what, guc, test_fail, false);
+}
+
+void *
+sift_dsm_attach_first(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail)
+{
+	return dsm_attach_table(name, size, init, failed, what, guc, test_fail, true);
 }

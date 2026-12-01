@@ -36,61 +36,49 @@ sift_dictshm_pinned(int64 *records, int64 *pins)
 	*records = *pins = 0;
 	if (s == NULL)
 		return;
-	for (int b = 0; b < DSHM_BUCKETS; b++)
+	for (int b = 0; b < s->nbuckets; b++)
 	{
-		LWLockAcquire(&s->bucket_lock[b].lock, LW_SHARED);
+		LWLockAcquire(&dshm_buckets(s)[b].lock.lock, LW_SHARED);
 		for (int i = b * DSHM_WAYS; i < (b + 1) * DSHM_WAYS; i++)
 			if (s->dir[i].state != E_FREE && pg_atomic_read_u32(&s->dir[i].pins) > 0)
 			{
 				(*records)++;
 				*pins += pg_atomic_read_u32(&s->dir[i].pins);
 			}
-		LWLockRelease(&s->bucket_lock[b].lock);
+		LWLockRelease(&dshm_buckets(s)[b].lock.lock);
 	}
 }
 
-PG_FUNCTION_INFO_V1(sift_test_col_dict_shared_hold);
+PG_FUNCTION_INFO_V1(sift_test_col_dict_shared_open);
 
-/* sift._test_col_dict_shared_hold(n): the writes the ring still skips (a ring that threw out more than was found in it skips DSHM_HOLD of them) set to n; returns what it was */
 Datum
-sift_test_col_dict_shared_hold(PG_FUNCTION_ARGS)
+sift_test_col_dict_shared_open(PG_FUNCTION_ARGS)
 {
-	Dshm	   *s = dshm_get();
-	uint32		was;
-
-	if (s == NULL)
-		PG_RETURN_NULL();
-	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
-	was = s->hold;
-	s->hold = PG_GETARG_INT32(0);
-	s->writes = s->thrown = 0;
-	s->window_hits = dshm_hits(s);
-	LWLockRelease(&s->ring_lock.lock);
-	PG_RETURN_INT32(was);
+	PG_RETURN_BOOL(dshm_get() != NULL);
 }
 
 PG_FUNCTION_INFO_V1(sift_test_col_dict_shared_stale);
 
 /* What is wrong with the index of places of the ring (NULL when nothing): by place, no overlap, each entry once, every entry that holds a place in it, the live ones within the ring */
 static const char *
-ring_problem(const Dshm *s)
+ring_problem(Dshm *s)
 {
-	bool		held[lengthof(s->dir)] = {false};
+	bool		held[DSHM_MAX_BUCKETS * DSHM_WAYS] = {false};
 	Size		live = 0,
 				end = 0;
 
 	for (int i = 0; i < s->nord; i++)
 	{
-		const DshmEnt *e = &s->dir[s->ord[i]];
+		const DshmEnt *e = &s->dir[dshm_order(s)[i]];
 
-		if (held[s->ord[i]])
+		if (held[dshm_order(s)[i]])
 			return "an entry is in the index of places twice";
-		held[s->ord[i]] = true;
+		held[dshm_order(s)[i]] = true;
 		if (e->off < end)
 			return "the index of places is not by place, or two of its entries overlap";
 		end = e->off + e->len;
 	}
-	for (int i = 0; i < lengthof(s->dir); i++)
+	for (int i = 0; i < dshm_entries(s); i++)
 	{
 		if (s->dir[i].state != E_FREE && !held[i])
 			return "an entry that holds a place is not in the index of places";
@@ -156,10 +144,9 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 	for (kb = ka, kb.gen = 3; bucket(s, &kb) != bucket(s, &ka); kb.gen++)
 		;
 	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
-	for (int i = 0; i < lengthof(s->dir); i++)
+	for (int i = 0; i < dshm_entries(s); i++)
 		s->dir[i].state = E_FREE;
 	s->head = TYPEALIGN(DSHM_ALIGN, len * 3);
-	s->hold = 0;
 	LWLockRelease(&s->ring_lock.lock);
 	wrote = sift_dictshm_write(&kb, dc);
 	SIFT_INVARIANT(wrote, "the record of a place past the small ring was not written");
@@ -167,8 +154,7 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 	size = s->size;
 	s->size = len * 5 / 2;
 	s->head = 0;
-	s->hold = 0;
-	for (int i = 0; i < lengthof(s->dir); i++)
+	for (int i = 0; i < dshm_entries(s); i++)
 		s->dir[i].state = E_FREE;
 	ring_take(s, len, &off[0], &flight[0], &evicted);
 	ring_take(s, len, &off[1], &flight[1], &evicted);
@@ -181,7 +167,7 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 	wrote = sift_dictshm_write(&kc, dc);
 	SIFT_INVARIANT(wrote, "the record of the test was not written");
 	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
-	for (int i = 0; i < lengthof(s->dir); i++)
+	for (int i = 0; i < dshm_entries(s); i++)
 		if (s->dir[i].state == E_LIVE)
 		{
 			DshmEnt    *b = bucket(s, &ka);
@@ -206,7 +192,7 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
 	s->size = size;
 	s->head = 0;
-	for (int i = 0; i < lengthof(s->dir); i++)
+	for (int i = 0; i < dshm_entries(s); i++)
 		s->dir[i].state = E_FREE;
 	problem = ring_problem(s);
 	LWLockRelease(&s->ring_lock.lock);

@@ -19,6 +19,7 @@
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/stage_int.h"
 #include "col/f2/uniq/shm.h"
+#include "col/pg.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
 
@@ -312,12 +313,17 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 		return SIFT_L0_APPENDED;
 	if (!st->by_value && rel->rd_rel->relkind == RELKIND_INDEX && p->rb->n <= SIFT_L0_HEAPREF_BATCH_MAX)
 		done = append_refs(rel, st, p, run, key_hi);
-	if (done != SIFT_L0_NO_ROOM)
-		return done;
-	spill_wide_blobs(rel, p->rb);
-	if (p->rb->n < SIFT_L0_MICRO_MIN)
-		done = append_slab(rel, st, p, run, key_hi);
-	return done == SIFT_L0_NO_ROOM ? write_part(rel, st, p, key_hi) : done;
+	if (done == SIFT_L0_NO_ROOM)
+	{
+		spill_wide_blobs(rel, p->rb);
+		if (p->rb->n < SIFT_L0_MICRO_MIN)
+			done = append_slab(rel, st, p, run, key_hi);
+		if (done == SIFT_L0_NO_ROOM)
+			done = write_part(rel, st, p, key_hi);
+	}
+	if (done == SIFT_L0_APPENDED)
+		sift_col_shred_reset_keys(rel->rd_rel->relkind == RELKIND_INDEX ? sift_col_rel(rel)->shred : sift_f2_store_open(rel)->paths);
+	return done;
 }
 
 

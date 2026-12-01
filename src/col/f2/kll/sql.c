@@ -18,6 +18,8 @@
 #include "col/am.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/f2.h"
+#include "col/f2/col_delta/idx.h"
+#include "core/xid_cache.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/l0/stage.h"
@@ -180,22 +182,23 @@ static uint64
 chain_rows(Relation idx, const SiftF2Rel *f, const SiftPartitionEntry *e)
 {
 	uint64		n = 0;
-	BlockNumber *pages;
-	int			npages;
 
 	if (e->l0_slab_blk != InvalidBlockNumber)
 	{
 /* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 		SiftRowBuf *rb = sift_rowbuf_new(&f->spec);
 
-		sift_l0_slab_read(idx, e->part_id, e->l0_slab_blk, rb, &f->spec, GetActiveSnapshot(), &pages, &npages);
+		sift_l0_slab_read(idx, e->part_id, e->l0_slab_blk, rb, &f->spec, GetActiveSnapshot(), NULL, NULL);
 		n += rb->n;
+		sift_rowbuf_free(rb);
 	}
 	if (e->pend_del_blk != InvalidBlockNumber)
 	{
 		int			ndel;
 
-		(void) sift_pend_del_read(idx, e->part_id, e->pend_del_blk, &ndel, &pages, &npages);
+		SiftPendDelRec *dead = sift_pend_del_read(idx, e->part_id, e->pend_del_blk, &ndel, NULL, NULL);
+
+		pfree(dead);
 		n += ndel;
 	}
 	return n;
@@ -231,12 +234,10 @@ typedef struct KllSeen
  * delete and the rows were written by committed transactions the snapshot sees.
  */
 static bool
-part_sketch_seen(KllSeen *s, const SiftPartDesc *d, bool col_deltas)
+part_sketch_seen(KllSeen *s, const SiftPartDesc *d)
 {
 	TransactionId xid = XidFromFullTransactionId(d->max_xid);
 
-	if (col_deltas || d->col_delta_blk != InvalidBlockNumber)
-		return false;
 	if (sift_agg_vis_part_all_visible(&s->vis, s->heap, d))
 		return true;
 	if (!FullTransactionIdIsValid(s->heard_xmin))
@@ -244,6 +245,19 @@ part_sketch_seen(KllSeen *s, const SiftPartDesc *d, bool col_deltas)
 	if (sift_vis_part_inserts_settled(d, s->heard_xmin))
 		return true;
 	return FullTransactionIdEquals(d->min_xid, d->max_xid) && !TransactionIdIsCurrentTransactionId(xid) && sift_vis_inserted(xid, FirstCommandId, s->snap);
+}
+
+static bool
+column_patched(Relation idx, const SiftPartitionEntry *entry, const SiftPart *part, SiftXidCache *xc, int leaf)
+{
+	const SiftColDeltaPartMap *map = sift_cdi_part_map(idx, entry, part, xc);
+
+	if (map == NULL)
+		return false;
+	for (uint32 p = 0; p < map->npatches; p++)
+		if (map->patch_pool[p].attnum == leaf + 1)
+			return true;
+	return false;
 }
 
 /*
@@ -255,6 +269,7 @@ static bool
 parts_sketch(Relation idx, Relation heap, int leaf, SiftKll *out)
 {
 	KllSeen		seen = {.heap = heap,.snap = GetActiveSnapshot()};
+	SiftXidCache xc;
 	SiftManifestRead all = sift_manifest_read_range(idx, NULL, NULL);
 	uint64		rows = 0,
 				dirty = 0;
@@ -264,20 +279,24 @@ parts_sketch(Relation idx, Relation heap, int leaf, SiftKll *out)
 
 	seen.heard_xmin = sift_f2_deletes_heard(idx, seen.heap, seen.snap) ? sift_vis_snap_xmin(seen.snap) : InvalidFullTransactionId;
 	sift_agg_vis_init(&seen.vis, CurrentMemoryContext);
+	sift_xid_cache_init(&xc, seen.snap);
 	index_rows(idx, &all, &rows, &dirty);
 	ok = !sift_stage_has_pending(idx) && sift_kll_dirty_ok(rows, dirty, SIFT_F2_KLL_DIRTY_PPM);
 	for (int i = 0; ok && i < all.n; i++)
 	{
 		int			np;
 		SiftPartDesc *pd = sift_manifest_read_parts(idx, &all.entries[i], &np);
-		bool		col_deltas = (all.entries[i].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+		const SiftPartitionEntry *entry = &all.entries[i];
 
 		for (int p = 0; ok && p < np; p++)
 		{
 			SiftF2KllSec sec;
+			SiftPart *part;
 
 			MemoryContextSwitchTo(pcx);
-			if (!part_sketch_seen(&seen, &pd[p], col_deltas) || !sift_f2_kll_load(idx, sift_part_open_desc(idx, &pd[p], (uint32) all.entries[i].part_id), &sec) ||
+			if (BlockNumberIsValid(pd[p].col_delta_blk) || !part_sketch_seen(&seen, &pd[p]) ||
+				column_patched(idx, entry, (part = sift_part_open_desc(idx, &pd[p], (uint32) entry->part_id)), &xc, leaf) ||
+				!sift_f2_kll_load(idx, part, &sec) ||
 				!sift_f2_kll_merge_col(&sec, (uint16) leaf, out))
 			{
 				dirty += pd[p].nrows;

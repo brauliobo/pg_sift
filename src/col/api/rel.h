@@ -326,6 +326,7 @@ typedef enum SiftColRound
 	SIFT_COL_ROUND_DOWN,
 	SIFT_COL_ROUND_UP
 } SiftColRound;
+extern bool sift_col_numeric_key_exact(int scale, Datum value, int64 *key);
 extern int64 sift_col_numeric_key(int scale, Datum value, SiftColRound round);
 /* A finite constant whose scaled value is below 10^18, which every numeric(p <= 18, s) leaf stays under (so sift_col_numeric_key cannot overflow) */
 extern bool sift_col_numeric_key_fits(int scale, Datum value);

@@ -101,10 +101,33 @@ test_wide_string_takes_a_cancel(void)
 	SIFT_CHECKF(interrupts >= WIDE_BYTES / CANCEL_EVERY, "the trigrams of a string of %d bytes looked for a cancel %d times", WIDE_BYTES, interrupts);
 }
 
+static void
+test_trigram_cardinality(void)
+{
+	char		body[3 * 64 * 64];
+	const char *text = body;
+	uint32		len = sizeof(body);
+	SiftColIn	col = {.s = &text,.slen = &len};
+	Builder		b = {.tri_tab = palloc(TRI_TAB_N * sizeof(uint32)),.tris = palloc(SIFT_TRIGRAM_SATURATE * sizeof(uint32))};
+	int			n;
+
+	for (int i = 0; i < 64 * 64; i++)
+	{
+		body[3 * i] = (char) 0xC1;
+		body[3 * i + 1] = (char) (0x80 + i / 64);
+		body[3 * i + 2] = (char) (0x80 + i % 64);
+	}
+	n = distinct_trigrams(&b, &col, 1);
+	SIFT_CHECK(n >= 64 * 64);
+	pfree(b.tri_tab);
+	pfree(b.tris);
+}
+
 int
 main(void)
 {
 	test_avg_len_stays_in_the_part();
 	test_wide_string_takes_a_cancel();
+	test_trigram_cardinality();
 	return sift_check_summary();
 }

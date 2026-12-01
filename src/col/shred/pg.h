@@ -53,11 +53,12 @@ typedef struct SiftShredRecheck
 	uint8	   *col;			/* [spec->ncols] SiftRecheckCol */
 	uint8	   *grp;			/* [spec->ngroups] SiftRecheckGroup */
 	FmgrInfo   *in;				/* [spec->ncols] the input function of a bool, integer or float column */
-	MemoryContext mcxt;			/* the error is copied here */
 	ErrorData  *err;			/* the first error SQL raises for the document being walked (NULL: none) */
 	int			poison_grp;		/* the value just read raised in a group read as a whole (SRG_RECORDSET): its list is OVERFLOW; -1: none */
 	SiftRecheckMember *mem;		/* SRC_MEMBER columns: the keys read */
-	int			nmem;
+	int			nmem,
+				memcap;
+	MemoryContext err_cx;
 	const char *key;			/* the key of the member being walked, set by the walk (not NUL terminated) */
 	int			keylen;
 } SiftShredRecheck;

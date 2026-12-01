@@ -36,7 +36,7 @@ sift_f2_prefetch_spans(Relation rel, const SiftPart *part, const SiftGranuleDesc
 	SiftPfPlan *plan;
 	uint64		pages[SIFT_PF_BATCH_PAGES];
 	SiftBlockReq reqs[SIFT_PF_BATCH_PAGES];
-	uint64		asked;
+
 	uint32		n;
 
 	if (gs == NULL || dir == NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM))
@@ -44,8 +44,7 @@ sift_f2_prefetch_spans(Relation rel, const SiftPart *part, const SiftGranuleDesc
 	plan = sift_pf_plan(dir_range, &dr, gs->off, SIFT_PAGE_PAYLOAD, spans, nspans);
 	if (plan == NULL)
 		return 0;
-	asked = plan->total_pages;
-	while ((n = sift_pf_batch(plan, SIFT_PF_BATCH_PAGES, pages)) > 0)
+	n = sift_pf_batch(plan, SIFT_PF_BATCH_PAGES, pages);
 	{
 		SiftExtentReadStream ios;
 		SiftIoBufMeta meta;
@@ -59,5 +58,5 @@ sift_f2_prefetch_spans(Relation rel, const SiftPart *part, const SiftGranuleDesc
 		sift_ios_end(&ios);
 	}
 	sift_pf_free(plan);
-	return asked;
+	return n;
 }

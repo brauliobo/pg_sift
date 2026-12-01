@@ -5,6 +5,8 @@
  */
 #include "core/host.h"
 
+#include <math.h>
+
 #include "catalog/pg_type.h"
 #include "fmgr.h"
 #include "utils/array.h"
@@ -15,6 +17,7 @@
 #include "utils/numeric.h"
 
 #include "col/shred/pg.h"
+#include "col/api/rel.h"
 #include "core/compat.h"
 
 /* An object with more than this many members per declared key is searched by key, else walked */
@@ -101,45 +104,87 @@ walk_array(SiftShred *sh, JsonbContainer *c, SiftShredRecheck *rc)
 	}
 }
 
-/* the target is an integer leaf: `(doc ->> 'k')::int` of a number with digits after its point (3.0) raises, so the leaf cannot hold it */
 static bool
-integral_leaf(const SiftShred *sh)
+numeric_fast_float(Datum value, int scale, bool f4, double *out)
 {
-	int			col;
+	static const double powers[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
+	int64		v;
 
-	return sift_shred_target(sh, &col) == SIFT_SHRED_T_LEAF && sh->spec->cols[col].type >= SIFT_SHRED_INT2 && sh->spec->cols[col].type <= SIFT_SHRED_INT8;
+	if (scale > (f4 ? 10 : 15) || !sift_col_numeric_key_exact(scale, value, &v))
+		return false;
+	if (f4)
+	{
+		if (v < -16777216 || v > 16777216)
+			return false;
+		*out = (float) v / (float) powers[scale];
+	}
+	else
+	{
+		if (v < -INT64CONST(1000000000000000) || v > INT64CONST(1000000000000000))
+			return false;
+		*out = (double) v / powers[scale];
+	}
+	return true;
 }
 
 static void
 walk_number(SiftShred *sh, Numeric num)
 {
-	char	   *text;
+	Datum		value = NumericGetDatum(num);
+	int			col;
+	SiftShredType type;
+	int			scale;
+	int64		i;
+	double		f;
 
-	if (sift_shred_wants_number_text(sh))
-		text = DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum(num)));
-	else if (!sift_shred_wants_number(sh) || (integral_leaf(sh) && DatumGetInt32(DirectFunctionCall1(numeric_scale, NumericGetDatum(num))) > 0))
+	if (sift_shred_target(sh, &col) != SIFT_SHRED_T_LEAF)
 	{
 		sift_shred_number(sh, NULL, 0);
 		return;
 	}
+	type = sh->spec->cols[col].type;
+	scale = DatumGetInt32(DirectFunctionCall1(numeric_scale, value));
+	if (type >= SIFT_SHRED_INT2 && type <= SIFT_SHRED_INT8)
+	{
+		if (scale != 0)
+			sift_shred_number(sh, NULL, 0);
+		else if (!sift_col_numeric_key_exact(0, value, &i))
+			sift_shred_number_range(sh);
+		else
+			sift_shred_number_i64(sh, i);
+	}
+	else if ((type == SIFT_SHRED_FLOAT4 || type == SIFT_SHRED_FLOAT8) && numeric_fast_float(value, scale, type == SIFT_SHRED_FLOAT4, &f))
+		sift_shred_value_f64(sh, f);
+	else if (type == SIFT_SHRED_FLOAT8)
+	{
+		f = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, value));
+
+		if (!isfinite(f) || (f == 0 && !sift_col_numeric_key_exact(0, value, &i)))
+			sift_shred_number_range(sh);
+		else
+			sift_shred_value_f64(sh, f == 0 ? 0.0 : f);
+	}
+	else if (type == SIFT_SHRED_FLOAT4 && sift_col_numeric_key_exact(0, value, &i))
+		sift_shred_value_f64(sh, (float4) i);
+	else if (type == SIFT_SHRED_FLOAT4 || type == SIFT_SHRED_ASTEXT)
+	{
+		char	   *text = DatumGetCString(DirectFunctionCall1(numeric_out, value));
+
+		sift_shred_number(sh, text, strlen(text));
+		pfree(text);
+	}
 	else
-		text = numeric_normalize(num);
-	sift_shred_number(sh, text, strlen(text));
-	pfree(text);
+		sift_shred_number(sh, NULL, 0);
 }
 
-/* the integer the value an integer leaf keeps aside equals, as jsonb compares numbers (3.0 is 3): a JSON number of an integral value of int8 */
 bool
 sift_shred_held_int(const char *payload, uint32 len, int64 *out)
 {
 	Jsonb	   *jb = memcpy(palloc(len), payload, len);
 	JsonbValue	v;
-	bool		err = false;
-	bool		held = JsonbExtractScalar(&jb->root, &v) && v.type == jbvNumeric;
+	bool		held = JsonbExtractScalar(&jb->root, &v) && v.type == jbvNumeric &&
+		sift_col_numeric_key_exact(0, NumericGetDatum(v.val.numeric), out);
 
-	if (held)
-		*out = sift_numeric_int8(v.val.numeric, &err);
-	held = held && !err && DatumGetBool(DirectFunctionCall2(numeric_eq, NumericGetDatum(v.val.numeric), NumericGetDatum(int64_to_numeric(*out))));
 	pfree(jb);
 	return held;
 }
@@ -271,11 +316,19 @@ sift_shred_array(SiftShred *sh, ArrayType *arr)
 			sift_shred_null(sh);
 		else if (elem == INT2OID || elem == INT4OID || elem == INT8OID)
 		{
-			char		buf[24];
 			int64		v = elem == INT2OID ? DatumGetInt16(vals[i]) : elem == INT4OID ? DatumGetInt32(vals[i]) : DatumGetInt64(vals[i]);
-			int			l = pg_lltoa(v, buf);
 
-			sift_shred_number(sh, buf, l);
+			int			col;
+
+			if (sift_shred_target(sh, &col) == SIFT_SHRED_T_LEAF && sh->spec->cols[col].type == SIFT_SHRED_ASTEXT)
+			{
+				char	   *text = DatumGetCString(DirectFunctionCall1(int8out, Int64GetDatum(v)));
+
+				sift_shred_number(sh, text, strlen(text));
+				pfree(text);
+			}
+			else
+				sift_shred_number_i64(sh, v);
 		}
 		else
 		{

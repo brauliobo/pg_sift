@@ -10,6 +10,7 @@
 #include "col/f2/preagg/v2.h"
 #include "core/page_io.h"
 
+#define PREAGG_SPAN_BYTES (2 * BLCKSZ)
 #define CORRUPT(rel, part, what) SIFT_SEG_CORRUPT(rel, (part)->hdr.part_gen, "The pre-aggregate section of a part is damaged: %s.", what)
 
 /* The cubes and the sets of distinct values the header names are inside the len bytes of the section */
@@ -54,6 +55,7 @@ sift_preagg_part_open(Relation rel, const SiftPart *part)
 	check_places(rel, part, &pp->hdr, sec->len);
 	sift_part_read_section_bytes(rel, part, sec, pp->hdr.cubes_off, pp->hdr.ncubes * sizeof(SiftPreaggCubeDesc), pp->cube);
 	check_cubes(rel, part, &pp->hdr, pp->cube, sec->len);
+	pp->read = palloc0_array(SiftPreaggRead, pp->hdr.ncubes);
 	return pp;
 }
 
@@ -63,16 +65,51 @@ sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 	const SiftPreaggCubeDesc *cd = &pp->cube[cube];
 	const SiftSecDirEntry *sec = sift_part_section(pp->part, SEC_PREAGG);
 	const uint32 size = sift_pag_cell_size(cd);
-	uint32		span[2];
+	SiftPreaggRead *r = &pp->read[cube];
+	uint64		from, to, len;
 
 	if (g >= pp->hdr.ngranules)
 		CORRUPT(rel, pp->part, "a granule number");
-	sift_part_read_section_bytes(rel, pp->part, sec, cd->gran_dir_off + (uint64) g * sizeof(uint32), sizeof(span), span);
-	if (span[0] > span[1] || cd->cells_off + (uint64) span[1] * size > pp->sec_len)
+	if (r->dir == NULL)
+	{
+		Size		bytes = ((Size) pp->hdr.ngranules + 1) * sizeof(uint32);
+
+		r->dir = MemoryContextAlloc(GetMemoryChunkContext(pp->read), bytes);
+		sift_part_read_section_bytes(rel, pp->part, sec, cd->gran_dir_off, bytes, r->dir);
+	}
+	from = cd->cells_off + (uint64) r->dir[g] * size;
+	to = cd->cells_off + (uint64) r->dir[g + 1] * size;
+	if (from > to || to > pp->sec_len)
 		CORRUPT(rel, pp->part, "the cells of a granule");
-	out->ncells = span[1] - span[0];
-	out->cells = palloc(Max(out->ncells, 1) * (uint64) size);
-	sift_part_read_section_bytes(rel, pp->part, sec, cd->cells_off + (uint64) span[0] * size, (uint64) out->ncells * size, out->cells);
+	len = to - from;
+	out->ncells = r->dir[g + 1] - r->dir[g];
+	out->cells = palloc(Max(len, 1));
+	if (len == 0)
+		return;
+	if (len > PREAGG_SPAN_BYTES)
+	{
+		sift_part_read_section_bytes(rel, pp->part, sec, from, len, out->cells);
+		return;
+	}
+	if (r->cells == NULL)
+		r->cells = MemoryContextAlloc(GetMemoryChunkContext(pp->read), PREAGG_SPAN_BYTES);
+	if (from < r->from || to > r->to)
+	{
+		uint64		end = to;
+
+		for (uint32 j = g + 2; j <= Min(g + 4, pp->hdr.ngranules); j++)
+		{
+			uint64		next = cd->cells_off + (uint64) r->dir[j] * size;
+
+			if (next < end || next - from > PREAGG_SPAN_BYTES || next > pp->sec_len)
+				break;
+			end = next;
+		}
+		sift_part_read_section_bytes(rel, pp->part, sec, from, end - from, r->cells);
+		r->from = from;
+		r->to = end;
+	}
+	memcpy(out->cells, r->cells + from - r->from, len);
 }
 
 uint8 *

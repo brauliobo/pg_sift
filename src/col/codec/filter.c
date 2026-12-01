@@ -395,6 +395,20 @@ nd_member(const CcNode *nd, const uint64 *m, uint32 nm, uint64 *bits)
 			else
 				set_zeros(bits, nd->n);
 			return;
+		case SIFT_CCN_FORBIT:
+		case SIFT_CCN_FORBYTE:
+			for (uint32 base = 0; base < nd->n; base += 64)
+			{
+				int64		keys[64];
+				uint32		n = Min(64, nd->n - base);
+				uint64		out = 0;
+
+				cc_node_range(nd, base, n, keys);
+				for (uint32 j = 0; j < n; j++)
+					out |= (uint64) is_member(m, nm, keys[j]) << j;
+				bits[base / 64] = out;
+			}
+			return;
 		case SIFT_CCN_WRAP:
 			nd_member(nd->a, m, nm, bits);
 			return;

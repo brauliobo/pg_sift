@@ -29,14 +29,17 @@ struct SiftProjCube
 	const SiftProjColumns *cols;
 	int			ngroups;		/* in g, dead ones (rows 0) included until settle */
 	int			cap;
-	SiftProjGroup *g;
+	SiftProjGroup **g;
+	MemoryContext groups;
+	Size		group_bytes,
+				key_bytes;
+	const SiftProjPred *filters[SIFT_PROJ_MAX_COLS];
 	uint64	   *hash;
 	int32	   *tab;			/* index into g + 1, 0: empty */
 	int			tabcap;
 	SiftStrArena strs;			/* the bytes of the strings of the keys */
 	bool		settled;		/* no group has lost its last row since settle ran */
 	StoredCols	stored_cols;
-	SiftCell   *rows_out;
 	SiftCell   *scratch;		/* a row of the relation (one cell per column) the filters of stored rows are tested on */
 };
 
@@ -107,6 +110,11 @@ sift_proj_cube_new(const SiftProjSpec *s, const SiftProjColumns *cols)
 	c->spec = *s;
 	c->cols = cols;
 	c->settled = true;
+	c->key_bytes = sizeof(SiftProjGroup) + s->nkeys * sizeof(SiftCell);
+	c->group_bytes = c->key_bytes + _Alignof(SiftProjMState) - 1 + s->nmeas * sizeof(SiftProjMState);
+	c->groups = SlabContextCreate(cx, "sift projection groups", SLAB_DEFAULT_BLOCK_SIZE, c->group_bytes);
+	for (int i = 0; i < s->nmeas; i++)
+		c->filters[i] = sift_proj_compile_preds(cx, c->spec.meas[i].filter, c->spec.meas[i].nfilter);
 	sift_str_arena_init(&c->strs, cx);
 	return c;
 }
@@ -139,28 +147,26 @@ group_for(SiftProjCube *c, const SiftCell *key)
 		rehash(c, 64);
 	at = (uint32) h & (c->tabcap - 1);
 	for (; c->tab[at] != 0; at = (at + 1) & (c->tabcap - 1))
-		if (c->hash[c->tab[at] - 1] == h && key_equal(&c->spec, c->g[c->tab[at] - 1].key, key))
-			return &c->g[c->tab[at] - 1];
+		if (c->hash[c->tab[at] - 1] == h && key_equal(&c->spec, c->g[c->tab[at] - 1]->key, key))
+			return c->g[c->tab[at] - 1];
 	if (c->ngroups == c->cap)
 	{
 		c->cap = c->cap == 0 ? 64 : c->cap * 2;
-		c->g = c->g == NULL ? MemoryContextAlloc(c->cx, (Size) c->cap * sizeof(SiftProjGroup)) : repalloc(c->g, (Size) c->cap * sizeof(SiftProjGroup));
+		c->g = c->g == NULL ? MemoryContextAlloc(c->cx, (Size) c->cap * sizeof(SiftProjGroup *)) : repalloc(c->g, (Size) c->cap * sizeof(SiftProjGroup *));
 		c->hash = c->hash == NULL ? MemoryContextAlloc(c->cx, (Size) c->cap * sizeof(uint64)) : repalloc(c->hash, (Size) c->cap * sizeof(uint64));
 	}
-	g = &c->g[c->ngroups];
-	/* check-memory: allow the keys of a group are those of one projection spec */
-	g->key = MemoryContextAlloc(c->cx, Max(c->spec.nkeys, 1) * sizeof(SiftCell));
+	g = c->g[c->ngroups] = MemoryContextAllocZero(c->groups, c->group_bytes);
+	g->key = (SiftCell *) (g + 1);
 	memcpy(g->key, key, c->spec.nkeys * sizeof(SiftCell));
 	for (int i = 0; i < c->spec.nkeys; i++)
 		if (!key[i].isnull && key[i].s != NULL)
 			g->key[i].s = sift_str_arena_copy(&c->strs, key[i].s, key[i].slen);
-	g->rows = 0;
-	g->st = MemoryContextAllocZero(c->cx, Max(c->spec.nmeas, 1) * sizeof(SiftProjMState));
+	g->st = (SiftProjMState *) TYPEALIGN(_Alignof(SiftProjMState), (uintptr_t) g + c->key_bytes);
 	c->hash[c->ngroups++] = h;
 	c->tab[at] = c->ngroups;
 	if (c->ngroups * 2 > c->tabcap)
 		rehash(c, c->tabcap * 2);
-	return &c->g[c->ngroups - 1];
+	return g;
 }
 
 /* PostgreSQL's order of float8: NaN is greater than every number and equal to itself */
@@ -191,7 +197,6 @@ take_extreme(SiftProjMState *st, SiftCellKind kind, bool is_min, bool has, int64
 	}
 }
 
-/* The predicates of a spec (WHERE, FILTER) hold on the row */
 bool
 sift_proj_spec_preds_pass(const SiftProjSpecPred *p, int n, const SiftCell *row)
 {
@@ -207,28 +212,12 @@ sift_proj_spec_preds_pass(const SiftProjSpecPred *p, int n, const SiftCell *row)
 	return true;
 }
 
-/* Every predicate of a spec can be judged on the row's cells: no value in a column it tests is an exception tag */
-bool
-sift_proj_spec_preds_decidable(const SiftProjSpecPred *p, int n, const SiftCell *row)
-{
-	for (int i = 0; i < n; i++)
-	{
-		SiftProjConst vals[SIFT_PROJ_PRED_VALS];
-		SiftProjPred pred;
-
-		sift_proj_pred_of_spec(&p[i], vals, &pred);
-		if (!sift_proj_preds_decidable(&pred, 1, row))
-			return false;
-	}
-	return true;
-}
-
 static void
-measure_add(SiftProjMState *st, const SiftProjMeasure *m, const SiftProjColumns *cols, const SiftCell *row, int sign)
+measure_add(SiftProjMState *st, const SiftProjMeasure *m, const SiftProjColumns *cols, const SiftProjPred *filters, const SiftCell *row, int sign)
 {
 	const SiftCell *x = m->leaf >= 0 ? &row[m->leaf] : NULL;
 
-	if (m->nfilter > 0 && !sift_proj_spec_preds_pass(m->filter, m->nfilter, row))
+	if (!sift_proj_preds_pass(filters, m->nfilter, row))
 		return;
 	switch (m->fn)
 	{
@@ -279,7 +268,7 @@ sift_proj_cube_add(SiftProjCube *c, const SiftCell *row, int sign)
 	c->settled = false;
 	g->rows += sign;
 	for (int m = 0; m < c->spec.nmeas; m++)
-		measure_add(&g->st[m], &c->spec.meas[m], c->cols, row, sign);
+		measure_add(&g->st[m], &c->spec.meas[m], c->cols, c->filters[m], row, sign);
 	return true;
 }
 
@@ -371,14 +360,14 @@ measure_merge(SiftProjMState *dst, const SiftProjMeasure *m, const SiftProjColum
 
 /* A FILTER of the query that names group columns of the stored row only: tested on the stored key cells, laid out as the relation's columns */
 static bool
-stored_filter_passes(SiftProjCube *c, const SiftProjLayoutCol *layout, int n, const SiftProjMeasure *m, const SiftCell *stored)
+stored_filter_passes(SiftProjCube *c, const SiftProjLayoutCol *layout, int n, int measure, const SiftCell *stored)
 {
 	if (c->scratch == NULL)
 		c->scratch = MemoryContextAllocZero(c->cx, Max(c->cols->n, 1) * sizeof(SiftCell));
 	for (int i = 0; i < n; i++)
 		if (layout[i].role == SPR_KEY)
 			c->scratch[layout[i].leaf] = stored[i];
-	return sift_proj_spec_preds_pass(m->filter, m->nfilter, c->scratch);
+	return sift_proj_preds_pass(c->filters[measure], c->spec.meas[measure].nfilter, c->scratch);
 }
 
 void
@@ -402,7 +391,7 @@ sift_proj_cube_absorb(SiftProjCube *c, const SiftProjSpec *src, const SiftProjLa
 	{
 		SiftProjMState in;
 
-		if (map->filter_mode[j] == SPFM_ON_KEY && !stored_filter_passes(c, layout, nlayout, &c->spec.meas[j], stored))
+		if (map->filter_mode[j] == SPFM_ON_KEY && !stored_filter_passes(c, layout, nlayout, j, stored))
 			continue;
 		in = map->src_meas[j] < 0 ? (SiftProjMState) {.cnt = rows} : state_of_stored(src, sc->at[map->src_meas[j]], map->src_meas[j], stored);
 		measure_merge(&g->st[j], &c->spec.meas[j], c->cols, &in);
@@ -433,10 +422,9 @@ settle(SiftProjCube *c)
 	c->settled = true;
 	for (int i = 0; i < c->ngroups; i++)
 	{
-		if (c->g[i].rows == 0)
+		if (c->g[i]->rows == 0)
 		{
-			pfree(c->g[i].key);
-			pfree(c->g[i].st);
+			pfree(c->g[i]);
 			continue;
 		}
 		c->g[n] = c->g[i];
@@ -461,14 +449,14 @@ const SiftProjGroup *
 sift_proj_cube_group(SiftProjCube *c, int i)
 {
 	settle(c);
-	return &c->g[i];
+	return c->g[i];
 }
 
 static int
 group_cmp(const void *a, const void *b, void *arg)
 {
-	const SiftProjGroup *x = a,
-			   *y = b;
+	const SiftProjGroup *x = *(SiftProjGroup *const *) a,
+			   *y = *(SiftProjGroup *const *) b;
 	const SiftProjSpec *spec = arg;
 
 	for (int i = 0; i < spec->nkeys; i++)
@@ -515,33 +503,41 @@ stored_measure(const SiftProjMeasure *m, const SiftProjColumns *cols, const Sift
 	*at = o;
 }
 
-int
-sift_proj_cube_rows(SiftProjCube *c, const SiftCell **out, int *ncols)
+bool
+sift_proj_cube_rows(SiftProjCube *c, SiftProjRowsFn visit, void *arg)
 {
 	SiftProjLayoutCol layout[SIFT_PROJ_LAYOUT_MAX];
 	int			nl = sift_proj_layout(&c->spec, c->cols, layout);
-	SiftProjGroup *sorted;
+	int			batch;
+	SiftProjGroup **sorted;
+	SiftCell   *rows;
+	bool		ok = true;
 
 	settle(c);
-	sorted = palloc(Max(c->ngroups, 1) * sizeof(SiftProjGroup));
-	if (c->ngroups > 0)
-		memcpy(sorted, c->g, c->ngroups * sizeof(SiftProjGroup));
-	qsort_arg(sorted, c->ngroups, sizeof(SiftProjGroup), group_cmp, &c->spec);
-	if (c->rows_out != NULL)
-		pfree(c->rows_out);
-	c->rows_out = MemoryContextAllocZero(c->cx, (Size) Max(c->ngroups, 1) * nl * sizeof(SiftCell));
-	for (int r = 0; r < c->ngroups; r++)
+	if (c->ngroups == 0)
+		return true;
+	batch = Min(c->ngroups, 64);
+	sorted = memcpy(palloc(c->ngroups * sizeof(SiftProjGroup *)), c->g, c->ngroups * sizeof(SiftProjGroup *));
+	qsort_arg(sorted, c->ngroups, sizeof(SiftProjGroup *), group_cmp, &c->spec);
+	rows = palloc(batch * nl * sizeof(SiftCell));
+	for (int base = 0; ok && base < c->ngroups; base += batch)
 	{
-		SiftCell   *at = c->rows_out + (size_t) r * nl;
+		int			n = Min(batch, c->ngroups - base);
 
-		memcpy(at, sorted[r].key, c->spec.nkeys * sizeof(SiftCell));
-		at += c->spec.nkeys;
-		*at++ = int_cell(sorted[r].rows);
-		for (int m = 0; m < c->spec.nmeas; m++)
-			stored_measure(&c->spec.meas[m], c->cols, &sorted[r].st[m], &at);
+		for (int r = 0; r < n; r++)
+		{
+			const SiftProjGroup *g = sorted[base + r];
+			SiftCell   *at = rows + r * nl;
+
+			memcpy(at, g->key, c->spec.nkeys * sizeof(SiftCell));
+			at += c->spec.nkeys;
+			*at++ = int_cell(g->rows);
+			for (int m = 0; m < c->spec.nmeas; m++)
+				stored_measure(&c->spec.meas[m], c->cols, &g->st[m], &at);
+		}
+		ok = visit(arg, rows, base, n, nl);
 	}
+	pfree(rows);
 	pfree(sorted);
-	*out = c->rows_out;
-	*ncols = nl;
-	return c->ngroups;
+	return ok;
 }

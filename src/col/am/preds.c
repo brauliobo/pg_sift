@@ -273,28 +273,10 @@ strategy_op(StrategyNumber s)
 int
 sift_like_longest_run(const char *pat, int len, char *best)
 {
-	char	   *run = palloc(len + 1);
-	int			n = 0,
-				nbest = 0;
+	uint32		n;
 
-	for (int i = 0; i <= len; i++)
-	{
-		if (i < len && pat[i] == '\\')
-		{
-			if (i + 1 >= len)
-				return 0;
-			run[n++] = pat[++i];
-		}
-		else if (i < len && pat[i] != '%' && pat[i] != '_')
-			run[n++] = pat[i];
-		else
-		{
-			if (n > nbest)
-				memcpy(best, run, nbest = n);
-			n = 0;
-		}
-	}
-	return nbest;
+	sift_like_parse((const uint8 *) pat, len, (uint8 *) best, &n);
+	return n;
 }
 
 int

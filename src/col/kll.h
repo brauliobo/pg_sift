@@ -58,7 +58,7 @@ extern void sift_kll_free(SiftKll *s);
 extern bool sift_kll_add(SiftKll *s, double v);
 /* The values of vals that are not NULL (isnull may be NULL: none is) and not NaN; returns how many were added */
 extern uint32 sift_kll_add_batch(SiftKll *s, const double *vals, const bool *isnull, uint32 n);
-/* src into dst, which keeps its k and its generator; src is not changed */
+/* src into dst, which keeps the largest input k and its generator; src is not changed */
 extern void sift_kll_merge(SiftKll *dst, const SiftKll *src);
 /* A stored sketch into dst; false (dst unchanged) when it is not well formed */
 extern bool sift_kll_merge_wire(SiftKll *dst, const uint8 *blob, uint32 len);

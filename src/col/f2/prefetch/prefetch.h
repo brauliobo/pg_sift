@@ -31,7 +31,8 @@ typedef struct SiftPfPlan
 	uint32		cursor_page;
 } SiftPfPlan;
 
-#define SIFT_PF_WINDOW_GRANULES	32		/* the granules a scan asks of the storage ahead of itself when it has no key range to read whole spans of: a window, so that a selective scan reads little more than it uses */
+#define SIFT_PF_WINDOW_GRANULES	8		/* the granules a scan asks of the storage ahead of itself when it has no key range to read whole spans of: a window, so that a selective scan reads little more than it uses */
+#define SIFT_PF_FIRST_GRANULES	4
 #define SIFT_PF_WINDOW_SPANS	(SIFT_PF_WINDOW_GRANULES / 2 + 1)
 
 /*

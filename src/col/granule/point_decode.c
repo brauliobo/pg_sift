@@ -28,34 +28,6 @@ sift_granule_point_str(const SiftGranuleView *v, int col, uint16 row, const char
 	return valid;
 }
 
-/* The strings of ranks k[0..m) (ascending) of an FSST chunk: the coded lengths are read once for the chunk, the m strings are decoded one after the other into one buffer */
-static void
-fsst_sel(const SiftChunk *c, const uint32 *k, int m, const char **p, uint32 *len)
-{
-	SiftFsstChunk f;
-	uint64		cap = SIFT_FSST_SLACK,
-				at = 0;
-	uint8	   *out;
-
-	if (!sift_fsst_chunk_open(c, &f))
-		SIFT_FAIL_CORRUPT("sift: the symbol table of a string chunk is damaged");
-	sift_fsst_chunk_offsets(&f, c->nnonnull);
-	for (int i = 0; i < m; i++)
-		cap += 8 * (uint64) f.clen[k[i]];
-	out = sift_alloc(cap);
-	for (int i = 0; i < m; i++)
-	{
-		uint32		n = sift_fsst_decode(f.t, f.coded + f.off[k[i]], (uint32) f.clen[k[i]], out + at);
-
-		if (n == UINT32_MAX)
-			SIFT_FAIL_CORRUPT("sift: a coded string does not decode");
-		p[i] = (const char *) out + at;
-		len[i] = n;
-		at += n;
-	}
-	sift_fsst_chunk_close(&f);
-}
-
 /* The strings of the ascending rows: the rank of each row is found from the one before it, and a few rows of a symbol-table chunk are decoded alone */
 void
 sift_granule_point_strs(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, SiftStrCell *out)
@@ -75,14 +47,19 @@ sift_granule_point_strs(const SiftGranuleView *v, int col, const uint16 *rows, u
 	}
 	if (m > 0)
 	{
-		bool		sparse = c.enc == SIFT_CENC_STR_FSST && (uint32) m * 4 < k[m - 1] - k[0] + 1;
+		bool		sparse = (c.enc == SIFT_CENC_STR_FSST || c.enc == SIFT_CENC_FIXED16 ||
+				(c.enc == SIFT_CENC_STR_BLOCK && sift_chunk_framed(&c))) && (uint32) m * 4 < k[m - 1] - k[0] + 1;
 		int			base = sparse ? 0 : k[0];
 		int			span = sparse ? m : k[m - 1] - k[0] + 1;
 		const char **p = sift_alloc(span * sizeof(char *));
 		uint32	   *len = sift_alloc(span * sizeof(uint32));
 
-		if (sparse)
-			fsst_sel(&c, k, m, p, len);
+		if (sparse && c.enc == SIFT_CENC_STR_FSST)
+			sift_fsst_chunk_select(&c, k, m, p, len, NULL);
+		else if (sparse && c.enc == SIFT_CENC_STR_BLOCK)
+			sift_frames_strs_sel(&c, k, m, p, len);
+		else if (sparse)
+			sift_chunk_fixed16_sel(&c, k, m, p, len);
 		else
 			sift_chunk_strs(&c, k[0], k[m - 1] + 1, p, len);
 		for (int j = 0, i = 0; j < nrows; j++)

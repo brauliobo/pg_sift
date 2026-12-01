@@ -581,7 +581,7 @@ part_fsst(GranuleFixture *fx, PartCodecs *pc, int c, const SiftColIn *col, int r
 			p[n] = col->s[r];
 			len[n++] = col->slen[r];
 		}
-	sift_fsst_train(t, p, len, n);
+	sift_fsst_train(t, p, len, n, NULL);
 	pc->fsst[c] = t;
 	add_dict(fx, (SiftPartDict) {.col = c,.kind = SIFT_DICT_KIND_FSST,.n = t->nsym,.fsst = t});
 }
@@ -612,7 +612,7 @@ part_zstd(GranuleFixture *fx, PartCodecs *pc, int c, const SiftColIn *col, int r
 	if (dlen == 0)
 		return;
 	pc->cdict[c] = sift_colz_zstd_create_cdict(dict, dlen, 3);
-	add_dict(fx, (SiftPartDict) {.col = c,.kind = SIFT_DICT_KIND_ZSTD,.n = dlen,.bytes = (char *) dict,.zstd_ddict = sift_colz_zstd_create_ddict(dict, dlen)});
+	add_dict(fx, (SiftPartDict) {.col = c,.kind = SIFT_DICT_KIND_ZSTD,.n = dlen,.bytes = (char *) dict,.zstd_ddict = sift_colz_zstd_create_ddict(CurrentMemoryContext, dict, dlen)});
 }
 
 static void
@@ -714,9 +714,6 @@ granule_fixture_free(GranuleFixture *fx)
 	for (int c = 0; c < NCOLS; c++)
 		if (fx->cdicts[c] != NULL)
 			sift_colz_zstd_free_cdict(fx->cdicts[c]);
-	for (int d = 0; d < fx->dicts.n; d++)
-		if (fx->dicts.d[d].zstd_ddict != NULL)
-			sift_colz_zstd_free_ddict(fx->dicts.d[d].zstd_ddict);
 }
 
 int

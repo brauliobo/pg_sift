@@ -212,10 +212,7 @@ typedef struct SiftProjGroup
 
 typedef struct SiftProjCube SiftProjCube;
 
-/* The predicates of a spec (a WHERE, a FILTER) hold on the row of the relation: a NULL cell passes none but IS NULL */
 extern bool sift_proj_spec_preds_pass(const SiftProjSpecPred *p, int n, const SiftCell *row);
-extern bool sift_proj_spec_preds_decidable(const SiftProjSpecPred *p, int n, const SiftCell *row);
-
 extern SiftProjCube *sift_proj_cube_new(const SiftProjSpec *s, const SiftProjColumns *cols);
 
 /* A row of the relation (one cell per column) added (sign 1) or taken away (sign -1: the group goes when its rows are 0); false, nothing changed, when a row cannot be taken away */
@@ -263,8 +260,9 @@ extern void sift_proj_cube_absorb(SiftProjCube *c, const SiftProjSpec *src, cons
 extern int	sift_proj_cube_ngroups(SiftProjCube *c);
 extern const SiftProjGroup *sift_proj_cube_group(SiftProjCube *c, int i);
 
-/* The groups as the rows of a part, by their group columns ascending, nulls last: *out is rows * *ncols cells in the order of sift_proj_layout, owned by the cube; returns the rows */
-extern int	sift_proj_cube_rows(SiftProjCube *c, const SiftCell **out, int *ncols);
+/* The groups as rows in ascending key order, nulls last. The visitor takes one batch in layout order and returns false to stop. */
+typedef bool (*SiftProjRowsFn) (void *arg, const SiftCell *rows, int first, int n, int ncols);
+extern bool sift_proj_cube_rows(SiftProjCube *c, SiftProjRowsFn visit, void *arg);
 
 /* ---- which base parts a projection stands for ---- */
 

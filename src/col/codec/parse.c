@@ -8,19 +8,6 @@
 
 #define CC_TRAILER			8
 
-MemoryContext
-cc_cx_open(MemoryContext parent)
-{
-	return sift_arena_scoped() ? NULL : AllocSetContextCreate(parent ? parent : CurrentMemoryContext, "sift column read", ALLOCSET_SMALL_SIZES);
-}
-
-void
-cc_cx_close(MemoryContext cx)
-{
-	if (cx != NULL)
-		MemoryContextDelete(cx);
-}
-
 void *
 cc_alloc(MemoryContext cx, size_t n)
 {
@@ -277,7 +264,7 @@ parse_wrap(const CcParse *ps, CcNode *nd)
 		SIFT_FAIL_UNSUPPORTED(CC_UPGRADE_HINT, "column chunk uses compression algorithm %d, which this build does not provide", nd->alg);
 	if (f1 < CC_NHDR || (f1 & 7) || f1 > (uint64) ps->n * 9 + 4096 + 64)
 		CC_CORRUPT("wrapped length out of range");
-	buf = cc_alloc0(ps->cx, (size_t) f1 + SIFT_COL_PAD);
+	buf = nd->wrap = cc_alloc0(ps->cx, (size_t) f1 + SIFT_COL_PAD);
 	if (!sift_colz_decompress(nd->alg, p + CC_NHDR, cl, buf, f1))
 		CC_CORRUPT("compressed stream is damaged");
 	nd->a = parse_node(ps->cx, ps->kind, buf, f1, ps->n, ps->depth + 1, &u);
@@ -341,10 +328,27 @@ parse_node(MemoryContext cx, SiftCcKind kind, const uint8 *p, size_t avail, uint
 	return nd;
 }
 
+void
+cc_node_free(CcNode *n)
+{
+	if (n->a != NULL)
+		cc_node_free(n->a);
+	if (n->b != NULL)
+		cc_node_free(n->b);
+	if (n->rstart != NULL)
+		pfree(n->rstart);
+	if (n->dict != NULL)
+		pfree(n->dict);
+	if (n->pos != NULL)
+		pfree(n->pos);
+	if (n->wrap != NULL)
+		pfree(n->wrap);
+	pfree(n);
+}
+
 SiftCc *
 sift_cc_open(MemoryContext mcxt, const uint8 *blob, Size len, bool verify)
 {
-	MemoryContext cx;
 	SiftCc	   *c;
 	size_t		used;
 
@@ -356,9 +360,10 @@ sift_cc_open(MemoryContext mcxt, const uint8 *blob, Size len, bool verify)
 		CC_CORRUPT("unknown value kind");
 	if (verify && sift_term_hash((const char *) blob, (int) (len - CC_TRAILER)) != get32(blob + len - CC_TRAILER))
 		CC_CORRUPT("check word mismatch");
-	cx = cc_cx_open(mcxt);
-	c = cc_alloc0(cx, sizeof(SiftCc));
-	c->mcxt = cx;
+	if (sift_arena_scoped())
+		mcxt = NULL;
+	c = cc_alloc0(mcxt, sizeof(SiftCc));
+	c->arena = sift_arena_scoped();
 	c->kind = (SiftCcKind) blob[2];
 	c->flags = blob[3];
 	c->n = get32(blob + 4);
@@ -368,7 +373,7 @@ sift_cc_open(MemoryContext mcxt, const uint8 *blob, Size len, bool verify)
 		CC_CORRUPT("row count or range out of bounds");
 	if (((c->flags & SIFT_CCF_OFF32) != 0) != ((uint64) c->max - (uint64) c->min <= 0xFFFFFFFFu))
 		CC_CORRUPT("offset flag contradicts the range");
-	c->root = parse_node(cx, c->kind, blob + SIFT_CC_HDRLEN, len - SIFT_CC_HDRLEN - CC_TRAILER, c->n, 0, &used);
+	c->root = parse_node(mcxt, c->kind, blob + SIFT_CC_HDRLEN, len - SIFT_CC_HDRLEN - CC_TRAILER, c->n, 0, &used);
 	if (used != len - SIFT_CC_HDRLEN - CC_TRAILER)
 		CC_CORRUPT("trailing bytes after the root node");
 	return c;
@@ -389,7 +394,11 @@ sift_cc_open_rows(MemoryContext mcxt, const uint8 *blob, Size len, bool verify, 
 void
 sift_cc_close(SiftCc *c)
 {
-	cc_cx_close(c->mcxt);
+	if (!c->arena)
+	{
+		cc_node_free(c->root);
+		pfree(c);
+	}
 }
 
 SiftCcKind

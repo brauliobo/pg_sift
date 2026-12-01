@@ -323,6 +323,7 @@ sift_kll_merge(SiftKll *dst, const SiftKll *src)
 		dst->min = src->min < dst->min ? src->min : dst->min;
 		dst->max = src->max > dst->max ? src->max : dst->max;
 	}
+	dst->k = Max(dst->k, src->k);
 	dst->n += src->n;
 	dst->nlevels = (uint8) nl;
 	dst->tcap = total_cap(dst->k, nl);

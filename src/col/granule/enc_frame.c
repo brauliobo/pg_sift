@@ -135,6 +135,31 @@ sift_frames_strs(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len
 }
 
 void
+sift_frames_strs_sel(const SiftChunk *c, const uint32 *idx, int n, const char **p, uint32 *len)
+{
+	for (int i = 0; i < n;)
+	{
+		uint32		frame = idx[i] / SIFT_FRAME_ROWS,
+					base = frame * SIFT_FRAME_ROWS;
+		uint32	   *off;
+		char	   *bytes;
+		int			cnt = sift_frame_strs(c, frame, &off, &bytes);
+
+		do
+		{
+			uint32		k = idx[i] - base;
+
+			if (k >= (uint32) cnt)
+				SIFT_FAIL_CORRUPT("sift: a string rank is past its frame");
+			p[i] = bytes + off[k];
+			len[i] = off[k + 1] - off[k];
+			i++;
+		} while (i < n && idx[i] / SIFT_FRAME_ROWS == frame);
+		sift_free(off);
+	}
+}
+
+void
 sift_frames_block_strs(const SiftChunk *c, uint32 **offs, char **bytes)
 {
 	const int	nn = c->nnonnull;

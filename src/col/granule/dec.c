@@ -418,15 +418,8 @@ sift_cc_blob_ints(const char *p, uint32 avail, uint32 nvals, int k0, int k1, int
 		memcpy(out, all, (uint64) m * sizeof(int64));
 		sift_free(all);
 	}
-	else if (m > 0)
-	{
-		uint32	   *idx = sift_alloc(m * sizeof(uint32));
-
-		for (int i = 0; i < m; i++)
-			idx[i] = k0 + i;
-		sift_cc_decode_sel(cc, idx, m, out);
-		sift_free(idx);
-	}
+	else
+		sift_cc_decode_range(cc, k0, m, out);
 	sift_cc_close(cc);
 }
 
@@ -526,11 +519,13 @@ sift_chunk_ints_sel(const SiftChunk *c, const uint32 *idx, int m, int64 *out)
 static uint64
 get_bits(const uint8 *p, uint32 len, uint64 at, int w)
 {
-	uint64		acc = 0;
-	uint64		byte = at >> 3;
+	uint64		byte = at >> 3,
+				acc = 0;
 
-	for (int j = 0; j < 8 && byte + j < len; j++)
-		acc |= (uint64) p[byte + j] << (8 * j);
+	memcpy(&acc, p + byte, Min(sizeof(acc), len - byte));
+#ifdef WORDS_BIGENDIAN
+	acc = __builtin_bswap64(acc);
+#endif
 	return (acc >> (at & 7)) & ((UINT64CONST(1) << w) - 1);
 }
 
@@ -553,11 +548,7 @@ alp_rd_f8(const SiftChunk *c, int k0, int k1, double *out)
 				n_exc,
 				x = 0,
 				hi;
-	int			lb = body[0],
-				nd = body[1],
-				tz = body[2],
-				flags = body[3],
-				rb;
+	int			lb, nd, tz, flags, rb;
 	uint16		dict[SIFT_ALP_RD_DICT];
 	uint64		clen,
 				rlen,
@@ -566,6 +557,11 @@ alp_rd_f8(const SiftChunk *c, int k0, int k1, double *out)
 			   *rights,
 			   *exc;
 
+	body_holds(c, 8 + sizeof(dict));
+	lb = body[0];
+	nd = body[1];
+	tz = body[2];
+	flags = body[3];
 	memcpy(&n_exc, body + 4, 4);
 	if (lb < SIFT_ALP_RD_MIN_LEFT || lb > SIFT_ALP_RD_MAX_LEFT || nd > SIFT_ALP_RD_DICT || tz > SIFT_ALPRD_MAX_TZ || lb + tz >= 64 || (flags & ~SIFT_ALPRD_HAS_EXC) ||
 		((flags & SIFT_ALPRD_HAS_EXC) == 0 && n_exc != 0) || n_exc > nn)
@@ -628,11 +624,24 @@ sift_chunk_f8(const SiftChunk *c, int k0, int k1, double *out)
 		case SIFT_CENC_ALP:
 			{
 				SiftCc	   *cc = sift_cc_blob_open(body, c->body_len, c->nnonnull, NULL);
-				double	   *all = sift_alloc((c->nnonnull + SIFT_COL_PAD / 8 + 8) * sizeof(double));
 
-				sift_cc_decode_f8(cc, all);
-				memcpy(out, all + k0, (uint64) n * 8);
-				sift_free(all);
+				if (n == c->nnonnull)
+				{
+					double	   *all = sift_alloc((n + SIFT_COL_PAD / 8) * sizeof(double));
+
+					sift_cc_decode_f8(cc, all);
+					memcpy(out, all, (Size) n * sizeof(double));
+					sift_free(all);
+				}
+				else
+				{
+					int64	   *keys = sift_alloc(Max(n, 1) * sizeof(int64));
+
+					sift_cc_decode_range(cc, k0, n, keys);
+					for (int i = 0; i < n; i++)
+						out[i] = sift_col_f8_from_key(keys[i]);
+					sift_free(keys);
+				}
 				sift_cc_close(cc);
 			}
 			break;
@@ -660,7 +669,19 @@ sift_chunk_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out)
 {
 	double	   *all = NULL;
 
-	if (c->enc == SIFT_CENC_ALP || (c->enc == SIFT_CENC_FLOAT_BSS && sift_chunk_framed(c) && m > (c->nnonnull + SIFT_FRAME_ROWS - 1) / SIFT_FRAME_ROWS))
+	if (c->enc == SIFT_CENC_ALP)
+	{
+		SiftCc	   *cc = sift_cc_blob_open(c->body, c->body_len, c->nnonnull, NULL);
+		int64	   *keys = sift_alloc(Max(m, 1) * sizeof(int64));
+
+		sift_cc_decode_sel(cc, idx, m, keys);
+		for (int i = 0; i < m; i++)
+			out[i] = sift_col_f8_from_key(keys[i]);
+		sift_free(keys);
+		sift_cc_close(cc);
+		return;
+	}
+	if (c->enc == SIFT_CENC_FLOAT_BSS && sift_chunk_framed(c) && m > (c->nnonnull + SIFT_FRAME_ROWS - 1) / SIFT_FRAME_ROWS)
 	{
 		all = sift_alloc((c->nnonnull + SIFT_COL_PAD / 8 + 8) * sizeof(double));
 		sift_chunk_f8(c, 0, c->nnonnull, all);
@@ -701,65 +722,6 @@ block_strs(const char *p, uint32 avail, uint32 n, uint32 **off, char **bytes, ui
 	sift_cc_decode_strs_dict(NULL, (const uint8 *) p + 8, len, n, n, 0, off, bytes, ddict);
 	if (whole != NULL)
 		*whole = 8 + MAXALIGN(len);
-}
-
-/* Strings [k0, k1) of an FSST chunk (see put_fsst): decoded into one buffer of sift_alloc that p and len point into */
-static void
-fsst_strs(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len, void **out_own)
-{
-	bool		shared = (c->ref->enc & SIFT_ENC_PART_DICT) != 0;
-	SiftFsst   *t = shared ? part_dict(c, SIFT_DICT_KIND_FSST)->fsst : sift_alloc(sizeof(SiftFsst));
-	const uint8 *body = (const uint8 *) c->body;
-	uint32		avail = c->body_len,
-				at = shared ? 0 : sift_fsst_read_table(t, body, avail),
-				hdr[2],
-				whole_raw,
-			   *off,
-			   *outoff;
-	uint64		whole,
-				cap;
-	int64	   *coded;
-	uint8	   *out;
-
-	if (k1 <= k0)
-		return;
-	if (avail - at < 16 || (!shared && at == 0))
-		SIFT_FAIL_CORRUPT("sift: the symbol table of a string chunk is damaged");
-	memcpy(hdr, body + at, 8);
-	memcpy(&whole_raw, body + at + 8, 4);
-	whole = 8 + MAXALIGN((uint64) whole_raw);
-	at += 8;
-	if (whole > avail - at || hdr[1] >= avail - at - whole || (uint64) hdr[1] > (uint64) hdr[0] * 2)
-		SIFT_FAIL_CORRUPT("sift: the coded strings of a chunk do not fit it");
-	coded = sift_alloc(k1 * sizeof(int64));
-	sift_cc_blob_ints((const char *) body + at, avail - at, c->nnonnull, 0, k1, coded);
-	off = sift_alloc((k1 + 1) * sizeof(uint32));
-	off[0] = 0;
-	for (int k = 0; k < k1; k++)
-	{
-		if (coded[k] < 0 || (uint64) coded[k] > hdr[1] - off[k])
-			SIFT_FAIL_CORRUPT("sift: a coded string is past the end of its chunk");
-		off[k + 1] = off[k] + (uint32) coded[k];
-	}
-	if (k1 == c->nnonnull && off[k1] != hdr[1])
-		SIFT_FAIL_CORRUPT("sift: the coded strings of a chunk are %u bytes, its header says %u", off[k1], hdr[1]);
-	cap = Min((uint64) hdr[0], (uint64) 8 * (off[k1] - off[k0])) + SIFT_FSST_SLACK;
-	out = sift_alloc(cap);
-	if (out_own != NULL)
-		*out_own = out;
-	outoff = sift_alloc((k1 - k0 + 1) * sizeof(uint32));
-	if (!sift_fsst_decode_strs(t, body + at + whole, off + k0, k1 - k0, out, cap, outoff))
-		SIFT_FAIL_CORRUPT("sift: a coded string does not decode");
-	for (int k = k0; k < k1; k++)
-	{
-		p[k - k0] = (const char *) out + outoff[k - k0];
-		len[k - k0] = outoff[k - k0 + 1] - outoff[k - k0];
-	}
-	sift_free(coded);
-	sift_free(off);
-	if (!shared)
-		sift_free(t);
-	sift_free(outoff);
 }
 
 void
@@ -846,7 +808,7 @@ sift_chunk_strs_own(const SiftChunk *c, int k0, int k1, const char **p, uint32 *
 			}
 			break;
 		case SIFT_CENC_STR_FSST:
-			fsst_strs(c, k0, k1, p, len, own != NULL ? &own->a[0] : NULL);
+			sift_fsst_chunk_range(c, k0, k1, p, len, own != NULL ? &own->a[0] : NULL);
 			break;
 		case SIFT_CENC_DICT_CODE:
 			{
@@ -905,7 +867,7 @@ sift_chunk_strs_own(const SiftChunk *c, int k0, int k1, const char **p, uint32 *
 				char	   *vals = sift_alloc(Max(k1 - k0, 1) * 16);
 				uint32		whole;
 				SiftCc	   *lane = sift_cc_blob_open(body, c->body_len, nn, &whole);
-				int64	   *tmp = sift_alloc((nn + SIFT_COL_PAD / 8 + 8) * sizeof(int64));
+				int64	   *tmp = sift_alloc(Max(k1 - k0, 1) * sizeof(int64));
 
 				if (own != NULL)
 					own->a[0] = vals;
@@ -913,9 +875,9 @@ sift_chunk_strs_own(const SiftChunk *c, int k0, int k1, const char **p, uint32 *
 				{
 					if (h == 1)
 						lane = sift_cc_blob_open(body + whole, c->body_len - whole, nn, NULL);
-					sift_cc_decode(lane, tmp);
+					sift_cc_decode_range(lane, k0, k1 - k0, tmp);
 					for (int k = k0; k < k1; k++)
-						memcpy(vals + (uint64) (k - k0) * 16 + 8 * h, &tmp[k], 8);
+						memcpy(vals + (uint64) (k - k0) * 16 + 8 * h, &tmp[k - k0], 8);
 					sift_cc_close(lane);
 				}
 				for (int k = k0; k < k1; k++)
@@ -955,6 +917,30 @@ sift_chunk_block_strs_own(const SiftChunk *c, uint32 **offs, char **bytes)
 		block_strs(c->body, c->body_len, c->nnonnull, offs, bytes, NULL, (c->ref->enc & SIFT_ENC_PART_DICT) ? part_dict(c, SIFT_DICT_KIND_ZSTD)->zstd_ddict : NULL);
 }
 
+void
+sift_chunk_fixed16_sel(const SiftChunk *c, const uint32 *idx, int n, const char **p, uint32 *len)
+{
+	char	   *vals = sift_alloc(n * 16);
+	int64	   *tmp = sift_alloc(n * sizeof(int64));
+	uint32		whole;
+	SiftCc	   *lane = sift_cc_blob_open(c->body, c->body_len, c->nnonnull, &whole);
+
+	sift_cc_decode_sel(lane, idx, n, tmp);
+	sift_cc_close(lane);
+	for (int k = 0; k < n; k++)
+		memcpy(vals + k * 16, &tmp[k], 8);
+	lane = sift_cc_blob_open(c->body + whole, c->body_len - whole, c->nnonnull, NULL);
+	sift_cc_decode_sel(lane, idx, n, tmp);
+	sift_cc_close(lane);
+	for (int k = 0; k < n; k++)
+	{
+		memcpy(vals + k * 16 + 8, &tmp[k], 8);
+		p[k] = vals + k * 16;
+		len[k] = 16;
+	}
+	sift_free(tmp);
+}
+
 /* One value of a FIXED16 chunk or of a chunk coded by the dictionary of its part, decoded alone and not with the nn values around it */
 void
 sift_chunk_str_one(const SiftChunk *c, int k, const char **p, uint32 *len)
@@ -963,24 +949,7 @@ sift_chunk_str_one(const SiftChunk *c, int k, const char **p, uint32 *len)
 	int			nn = c->nnonnull;
 
 	if (c->enc == SIFT_CENC_FIXED16)
-	{
-		char	   *val = sift_alloc(16);
-		uint32		whole;
-		SiftCc	   *lane = sift_cc_blob_open(c->body, c->body_len, nn, &whole);
-
-		for (int h = 0; h < 2; h++)
-		{
-			int64		half;
-
-			if (h == 1)
-				lane = sift_cc_blob_open(c->body + whole, c->body_len - whole, nn, NULL);
-			sift_cc_decode_sel(lane, &uk, 1, &half);
-			memcpy(val + 8 * h, &half, 8);
-			sift_cc_close(lane);
-		}
-		*p = val;
-		*len = 16;
-	}
+		sift_chunk_fixed16_sel(c, &uk, 1, p, len);
 	else if (c->enc == SIFT_CENC_DICT_CODE && (c->ref->enc & SIFT_ENC_PART_DICT))
 	{
 		const SiftPartDict *pd = part_dict(c, SIFT_DICT_KIND_STR);

@@ -10,8 +10,10 @@
 #include "storage/lwlock.h"
 
 #include "col/dictshm/dictshm.h"
+#include "core/ring.h"
 
-#define DSHM_BUCKETS	64
+#define DSHM_MIN_BUCKETS	128
+#define DSHM_MAX_BUCKETS	4096
 #define DSHM_WAYS		8
 #define DSHM_FLIGHT		8
 /* places tried for a record before the write is given up: the ring is held by readers */
@@ -22,8 +24,6 @@
 #define DSHM_RING_NAME	"sift_col_dict_ring_5"
 /* the smallest record worth sharing: under it the segment is as cheap to read */
 #define DSHM_MIN_BYTES	(128 * 1024)
-#define DSHM_WINDOW		16
-#define DSHM_HOLD		64
 #define DSHM_ALIGN		64
 /* the reads and misses are counted by the process number of the reader: a counter is on the line of no other reader */
 #define DSHM_COUNTS		32
@@ -67,29 +67,45 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) DshmCount
 				misses;
 } DshmCount;
 
-/*
- * The ring_lock is the writers': the ring, its index of places, the flights and the window. The bucket_locks guard the entries of a bucket: a reader that pins a record holds its
- * bucket shared, a writer that enters or evicts one holds it exclusive (and the ring_lock before it, a bucket at a time); a pin is given back without a lock.
- */
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) DshmBucket
+{
+	LWLockPadded lock;
+	uint32		ghost[DSHM_WAYS];
+	SiftRing	next;
+} DshmBucket;
+
 typedef struct Dshm
 {
 	LWLockPadded ring_lock;
-	LWLockPadded bucket_lock[DSHM_BUCKETS];
 	int			tranche;
-	Size		size;			/* of the ring: what the backend that made this table took from sift.col_dict_shared_cache_kb, whatever the setting of the others */
-	bool		ring_ready;		/* the ring of records is made: a parallel worker, which cannot make it, joins it */
+	int			nbuckets;
+	Size		size;
+	bool		ring_ready;
 	Size		head;
-	pg_atomic_uint64 tick;		/* the writes so far */
-	uint32		hold;			/* writes still skipped */
-	uint32		writes,
-				thrown;			/* of the window */
-	uint64		window_hits;	/* the reads that found a record, when the window began */
+	pg_atomic_uint64 tick;
 	DshmFlight	flight[DSHM_FLIGHT];
-	DshmEnt		dir[DSHM_BUCKETS * DSHM_WAYS];
 	int			nord;
-	int16		ord[DSHM_BUCKETS * DSHM_WAYS];	/* the entries that hold a place of the ring, by the place: no two overlap; one that went free stays until its place is taken again */
 	DshmCount	count[DSHM_COUNTS] pg_attribute_aligned(PG_CACHE_LINE_SIZE);
-}			Dshm;
+	DshmEnt		dir[FLEXIBLE_ARRAY_MEMBER];
+} Dshm;
+
+static inline int
+dshm_entries(const Dshm *s)
+{
+	return s->nbuckets * DSHM_WAYS;
+}
+
+static inline DshmBucket *
+dshm_buckets(Dshm *s)
+{
+	return (DshmBucket *) TYPEALIGN(PG_CACHE_LINE_SIZE, (uintptr_t) (s->dir + dshm_entries(s)));
+}
+
+static inline int *
+dshm_order(Dshm *s)
+{
+	return (int *) (dshm_buckets(s) + s->nbuckets);
+}
 
 /*
  * A record, the arrays 8-aligned after the header: off[n + 1], the strings, the hash slots when the flag says so (nslots, as cdict_ready makes them), the

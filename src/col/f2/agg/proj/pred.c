@@ -107,6 +107,21 @@ sift_proj_pred_of_spec(const SiftProjSpecPred *sp, SiftProjConst *buf, SiftProjP
 	*out = (SiftProjPred) {.leaf = sp->leaf,.op = sp->op,.bytes = sp->bytes,.nvals = sp->nvals,.vals = buf};
 }
 
+SiftProjPred *
+sift_proj_compile_preds(MemoryContext cx, const SiftProjSpecPred *spec, int n)
+{
+	SiftProjPred *pred;
+	SiftProjConst *vals;
+
+	if (n == 0)
+		return NULL;
+	pred = MemoryContextAlloc(cx, n * sizeof(SiftProjPred));
+	vals = MemoryContextAlloc(cx, n * SIFT_PROJ_PRED_VALS * sizeof(SiftProjConst));
+	for (int i = 0; i < n; i++)
+		sift_proj_pred_of_spec(&spec[i], vals + i * SIFT_PROJ_PRED_VALS, &pred[i]);
+	return pred;
+}
+
 bool
 sift_proj_spec_pred_of_pred(const SiftProjPred *p, SiftProjSpecPred *out)
 {

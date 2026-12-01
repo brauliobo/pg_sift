@@ -55,7 +55,7 @@ BEGIN
 END $$;
 
 -- a ring that threw out more than it found, as the tests before this one leave it, skips the next writes (src/col/dictshm/dictshm.c): the backends below would keep nothing
-SELECT sift._test_col_dict_shared_hold(0) IS NOT NULL AS ring_open;
+SELECT sift._test_col_dict_shared_open() AS ring_open;
 
 -- not shared: nothing is kept or found
 SET sift.shared_cache_kb = 0;

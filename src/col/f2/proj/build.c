@@ -14,6 +14,7 @@
 #include "utils/lsyscache.h"
 #include "storage/lmgr.h"
 
+#include "col/f2/agg/proj/pred.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
@@ -88,6 +89,7 @@ typedef struct BuildRows
 	MemoryContext cube_cx;		/* what the cube holds: it is made and fed in it, so that its size is the size of the context */
 	SiftRowBuf *out;
 	SiftCell   *cells;
+	const SiftProjPred *where;
 	int			ncols;
 	uint64		budget;
 	uint32		added;
@@ -102,6 +104,16 @@ add_out_row(BuildRows *b, uint64 tid, const SiftCell *cells)
 
 	sift_row_key(&b->pps->spec, cells, tid, key);
 	sift_rowbuf_add(b->out, tid, FrozenTransactionId, 0, 0, key, cells, NULL);
+}
+
+static bool
+add_cube_rows(void *arg, const SiftCell *rows, int first, int n, int ncols)
+{
+	BuildRows   *b = arg;
+
+	for (int g = 0; g < n && b->out->mem_bytes <= b->budget; g++)
+		add_out_row(b, (uint64) first + g + 1, rows + (Size) g * ncols);
+	return b->out->mem_bytes <= b->budget;
 }
 
 static bool
@@ -135,8 +147,8 @@ build_row(BuildRows *b, const SiftRowBuf *rows, int r)
 		b->cells[c] = sift_rowbuf_cell(rows, c, r);
 	if (b->spec->nwhere > 0)
 	{
-		b->where_exc |= !sift_proj_spec_preds_decidable(b->spec->where, b->spec->nwhere, b->cells);
-		if (!sift_proj_spec_preds_pass(b->spec->where, b->spec->nwhere, b->cells))
+		b->where_exc |= !sift_proj_preds_decidable(b->where, b->spec->nwhere, b->cells);
+		if (!sift_proj_preds_pass(b->where, b->spec->nwhere, b->cells))
 			return;
 	}
 	b->where_exc |= reads_tag(b->spec, b->cells);
@@ -186,6 +198,7 @@ write_part(Relation rel, const SiftF2Store *store, const SiftManifestProjRef *re
 	SiftRows	rowset;
 	SiftCompressTier tier;
 
+	b.where = sift_proj_compile_preds(CurrentMemoryContext, spec->where, spec->nwhere);
 	if (spec->kind == SIFT_PROJ_AGG)
 	{
 		MemoryContext old = MemoryContextSwitchTo(b.cube_cx);
@@ -198,19 +211,8 @@ write_part(Relation rel, const SiftF2Store *store, const SiftManifestProjRef *re
 	sift_proj_cursor_close(cur);
 	if (b.over)
 		return false;
-	if (b.cube != NULL)
-	{
-		MemoryContext old = MemoryContextSwitchTo(b.cube_cx);
-		const SiftCell *cells;
-		int			ncols;
-		int			n = sift_proj_cube_rows(b.cube, &cells, &ncols);
-
-		MemoryContextSwitchTo(old);
-		for (int g = 0; g < n && b.out->mem_bytes <= budget; g++)
-			add_out_row(&b, (uint64) g + 1, cells + (size_t) g * ncols);
-		if (b.out->mem_bytes > budget)
-			return false;
-	}
+	if (b.cube != NULL && !sift_proj_cube_rows(b.cube, add_cube_rows, &b))
+		return false;
 	if (b.out->n == 0)
 		return false;
 	gen = sift_manifest_new_gen(rel, 1);

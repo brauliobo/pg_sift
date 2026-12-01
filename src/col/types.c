@@ -326,11 +326,11 @@ sift_col_numeric_key_fits(int scale, Datum value)
 /*
  * The on-disk numeric (utils/numeric.c, stable since 8.3): a 2-byte header whose top bits 10 say short (sign 0x2000, dscale 0x1F80, weight sign 0x0040 and
  * magnitude 0x003F, digits at byte 2) or long (header = sign 0xC000 and dscale, then a 2-byte weight, digits at byte 4); base 10000 digits, the first
- * of weight `weight`. A value of up to 4 digits whose exact integer key fits in int64 is read straight from them (about 70 instructions against
+ * of weight `weight`. A value of up to 5 base-10000 digits whose exact integer key fits in int64 is read straight from them (about 70 instructions against
  * 1,400 for the multiply, round and int8 conversion through the fmgr); anything else, and any rounding, is left to the arithmetic
  */
-static bool
-numeric_key_digits(int scale, Datum value, int64 *key)
+bool
+sift_col_numeric_key_exact(int scale, Datum value, int64 *key)
 {
 	const struct varlena *v = (const struct varlena *) DatumGetPointer(value);
 	const uint8 *p;
@@ -340,7 +340,7 @@ numeric_key_digits(int scale, Datum value, int64 *key)
 				nd,
 				e;
 	bool		neg;
-	uint64		d = 0;
+	sift_wu128	d = 0;
 
 	if (VARATT_IS_COMPRESSED(v) || VARATT_IS_EXTERNAL(v))
 		return false;
@@ -369,7 +369,7 @@ numeric_key_digits(int scale, Datum value, int64 *key)
 		len -= 4;
 	}
 	nd = len / 2;
-	if (nd > 4)
+	if (nd > 5)
 		return false;
 	for (int i = 0; i < nd; i++)
 	{
@@ -389,11 +389,10 @@ numeric_key_digits(int scale, Datum value, int64 *key)
 	if (e < 0 || e > 18)
 		return false;
 	for (; e > 0; e--)
-		if (__builtin_mul_overflow(d, (uint64) 10, &d))
-			return false;
-	if (d > (uint64) PG_INT64_MAX)
+		d *= 10;
+	if (d > (uint64) PG_INT64_MAX + neg)
 		return false;
-	*key = neg ? -(int64) d : (int64) d;
+	*key = neg ? -(int64) (d - 1) - 1 : (int64) d;
 	return true;
 }
 
@@ -402,7 +401,7 @@ sift_col_numeric_key(int scale, Datum value, SiftColRound round)
 {
 	int64		key;
 
-	if (round == SIFT_COL_ROUND_NEAREST && numeric_key_digits(scale, value, &key))
+	if (round == SIFT_COL_ROUND_NEAREST && sift_col_numeric_key_exact(scale, value, &key))
 		return key;
 	return DatumGetInt64(DirectFunctionCall1(numeric_int8, numeric_scaled(scale, value, round)));
 }

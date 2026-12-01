@@ -60,7 +60,7 @@ SHM_KB=$(df -Pk /dev/shm | awk 'NR == 2 {print $2}')
 check "the dictionary ring reaches its 256 kB cap" grep -q 'the shared dictionaries take 256 kB' "$(dir primary)/postgres.log"
 
 # Fourteen dictionaries through a ring that holds fewer of them.
-sql primary "CREATE EXTENSION pg_sift_test" "SELECT sift._test_col_dict_shared_hold(0)" >/dev/null
+sql primary "CREATE EXTENSION pg_sift_test" "SELECT sift._test_col_dict_shared_open()" >/dev/null
 HELD=0 WRONG=0
 for r in $(seq 16); do
 	R=$(backend "SET sift.agg_force = on" -- $(seq $TABLES))
