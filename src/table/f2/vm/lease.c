@@ -1,5 +1,5 @@
 /*
- * table/f2/vm/lease.c - the vblocks a backend may still put rows in (table/f2/vm/vm.h): the run it reserved and the vblock it fills now, published in the registry of shared memory
+ * table/f2/vm/lease.c - the vblocks a backend may still put rows in (table/f2/vm/vm.h): the first vblock it reserved or reused in the transaction, published in the registry of shared memory
  * (core/shm/manifest.h) where VACUUM reads the floor below which a vblock is closed. A backend keeps one lease for each table it inserts into until it exits, but only a transaction that is
  * running holds one: at its end (commit, abort, prepare) the leases of the backend are idle, and a backend that finds the registry full, or VACUUM of the table, takes an idle lease away. A lease whose run
  * the backend can no longer fill (the run is used up, or the store that held it left the cache) is given back instead. The backend
@@ -45,7 +45,7 @@ typedef struct VmLease
 	bool		idle;			/* the transaction that used it has ended (the slot may be taken away) */
 	bool		counted;		/* the registry counts this run of vblocks as one with no slot */
 	bool		stale;			/* in `stale`: its relation changed since, its file may be gone */
-	uint64		hi;
+	uint64		lo;
 	dlist_node	lru;			/* in `lru`, the least recently used first */
 	dlist_node	active;			/* in `active` while it is not idle */
 	dlist_node	stale_node;
@@ -74,19 +74,12 @@ lease_find(const RelFileLocator *locator)
 	return leases == NULL ? NULL : hash_search(leases, locator, HASH_FIND, NULL);
 }
 
-/* The slot of the lease, and the count of the runs that have none kept as it says */
 static void
-lease_slot(VmLease *l, int slot, uint64 seq)
+lease_set_start(VmLease *l, uint64 lo)
 {
-	if (slot < 0 && !l->counted)
-		l->counted = sift_shm_tid_unleased(&l->locator, 1);
-	else if (slot >= 0 && l->counted)
-	{
-		(void) sift_shm_tid_unleased(&l->locator, -1);
-		l->counted = false;
-	}
-	l->slot = slot;
-	l->seq = seq;
+	l->lo = lo;
+	if (l->slot >= 0)
+		sift_shm_tid_lease_set(l->slot, lo);
 }
 
 static void
@@ -134,7 +127,7 @@ lease_drop_run(VmLease *l)
 {
 	SiftF2Store *store = sift_f2_store_cached(l->relid);
 
-	if (store != NULL)
+	if (store != NULL && RelFileLocatorEquals(store->locator, l->locator))
 		sift_tbl_f2_tid_reset(store);
 	lease_drop(l);
 }
@@ -145,7 +138,8 @@ lease_run_left(const VmLease *l)
 {
 	SiftF2Store *store = sift_f2_store_cached(l->relid);
 
-	return store != NULL && sift_tbl_extra(store)->pool.next_vblock < sift_tbl_extra(store)->pool.end_vblock;
+	return store != NULL && RelFileLocatorEquals(store->locator, l->locator) &&
+		sift_tbl_extra(store)->pool.next_vblock < sift_tbl_extra(store)->pool.end_vblock;
 }
 
 /* The end of a transaction: the leases it used are idle, and the runs that have no slot, or that the backend cannot fill any more, are given up */
@@ -184,8 +178,14 @@ sift_tbl_vm_lease_wake(Relation rel, SiftF2Store *store)
 	woken_epoch = xact_epoch;
 	if ((l = lease_find(&rel->rd_locator)) == NULL || !l->idle)
 		return;
+	sift_xact_touch();
 	lease_set_idle(l, false);
-	if (!sift_shm_tid_lease_wake(l->slot, l->seq))
+	if (sift_shm_tid_lease_wake(l->slot, l->seq))
+	{
+		lease_set_start(l, sift_tbl_extra(store)->pool.next_vblock);
+		dlist_move_tail(&lru, &l->lru);
+	}
+	else
 	{
 		sift_tbl_f2_tid_reset(store);
 		lease_drop(l);
@@ -233,9 +233,9 @@ leases_prune(void)
 	}
 }
 
-/* The least recently used lease goes back with the run it protected: the table takes a new run (and a new lease) with its next row, so that no run is left without one */
+/* Only idle leases are eligible: an active transaction may still have indexed rows staged in memory. */
 static bool
-lease_evict(bool resident)
+lease_evict_idle(void)
 {
 	dlist_iter	it;
 
@@ -243,7 +243,7 @@ lease_evict(bool resident)
 	{
 		VmLease    *l = dlist_container(VmLease, lru, it.cur);
 
-		if (!resident || l->slot >= 0)
+		if (l->idle)
 		{
 			lease_drop_run(l);
 			return true;
@@ -311,10 +311,10 @@ lease_add(Relation rel)
 
 	if (leases == NULL)
 		leases_init();
-	if (nleases() == SIFT_SHM_TID_LEASES)
-		(void) lease_evict(false);
+	if (nleases() >= SIFT_SHM_TID_LEASES)
+		(void) lease_evict_idle();
 	l = hash_search(leases, &rel->rd_locator, HASH_ENTER, NULL);
-	*l = (VmLease) {.locator = rel->rd_locator,.relid = RelationGetRelid(rel),.relhash = sift_f2_rel_hash(rel),.slot = -1};
+	*l = (VmLease) {.locator = rel->rd_locator,.relid = RelationGetRelid(rel),.relhash = sift_f2_rel_hash(rel),.slot = -1,.lo = UINT64_MAX};
 	dlist_push_tail(&active, &l->active);
 	dlist_push_tail(&lru, &l->lru);
 	return l;
@@ -324,32 +324,24 @@ void
 sift_tbl_vm_lease_open(Relation rel)
 {
 	VmLease    *l;
-	uint64		seq;
-	int			slot;
 
 	sift_xact_touch();
-	if (!sift_tbl_vm_active(rel) || ((l = lease_find(&rel->rd_locator)) != NULL && l->slot >= 0))
+	if (!sift_tbl_vm_active(rel) || lease_find(&rel->rd_locator) != NULL)
 		return;
 	leases_prune();
-	while ((slot = sift_shm_tid_lease_acquire(&rel->rd_locator, &seq)) < 0 && lease_evict(true))
-		;
-	if ((l = lease_find(&rel->rd_locator)) == NULL)
-		l = lease_add(rel);
-	lease_slot(l, slot, seq);
-	dlist_move_tail(&lru, &l->lru);
+	l = lease_add(rel);
+	l->slot = sift_shm_tid_lease_acquire(&rel->rd_locator, &l->seq);
+	if (l->slot < 0)
+		l->counted = sift_shm_tid_unleased(&l->locator, 1);
 }
 
 void
-sift_tbl_vm_lease_set(Relation rel, uint64 lo, uint64 hi)
+sift_tbl_vm_lease_set(Relation rel, uint64 lo)
 {
 	VmLease    *l = lease_find(&rel->rd_locator);
 
-	if (l == NULL)
-		return;
-	l->hi = hi;
-	dlist_move_tail(&lru, &l->lru);
-	if (l->slot >= 0)
-		sift_shm_tid_lease_set(l->slot, lo);
+	if (l != NULL && l->lo == UINT64_MAX)
+		lease_set_start(l, lo);
 }
 
 void
@@ -359,17 +351,4 @@ sift_tbl_vm_lease_release(Relation rel)
 
 	if (l != NULL)
 		lease_drop(l);
-}
-
-void
-sift_tbl_vm_lease_roll(Relation rel, uint64 open_vblock)
-{
-	VmLease    *l = lease_find(&rel->rd_locator);
-
-	if (l == NULL)
-		return;
-	if (open_vblock >= l->hi)
-		lease_drop(l);
-	else if (l->slot >= 0)
-		sift_shm_tid_lease_set(l->slot, open_vblock);
 }

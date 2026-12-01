@@ -314,13 +314,11 @@ typedef struct CompactIn
 	SiftPart   *part;
 	MemoryContext cx;
 	SiftGranuleDesc *dir;
-	DeadBits	settled;
 	uint32		ngranules;
 	uint32		g_lo;			/* the granules [g_lo, g_hi) are the ones this compaction reads of the part: all, but for a slice of a compaction of several participants */
 	uint32		g_hi;
 	uint16	   *grows;
-	DeadBits	dead;			/* the rows its vector held dead at the read */
-	uint32		dv_len;			/* the bytes of the vector at the read: a delta tail changes them and not dv_gen */
+	SiftCompactDead dead;
 	const SiftColRemap *remap;
 } CompactIn;
 
@@ -334,7 +332,7 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 	{
 		MemoryContext old = MemoryContextSwitchTo(granule_cx);
 		const SiftGranuleDesc *gd = &in->dir[g];
-		GranuleRows gr = {.dead = in->settled,.granule = g,.hc = hc,.res = sink->res};
+		GranuleRows gr = {.dead = in->dead.settled,.granule = g,.hc = hc,.res = sink->res};
 		Size		least_held = 0;
 
 		sift_vacuum_delay_point();
@@ -405,7 +403,7 @@ write_side(Relation rel, uint32 part_id, uint16 level, SiftRowBuf *rb, const Sif
 }
 
 static CompactIn *
-read_inputs(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts, const uint64 *gens, int ngens)
+read_inputs(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts, const uint64 *gens, int ngens, SiftXidHorizonCache *hc)
 {
 	CompactIn  *in = palloc0(Max(ngens, 1) * sizeof(CompactIn));
 	const SiftF2Store *store = sift_f2_store_open(rel);
@@ -429,12 +427,10 @@ read_inputs(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts,
 		for (uint32 g = 0; g < in[i].ngranules; g++)
 			in[i].grows[g] = dir[g].nrows;
 		pfree(dir);
-		in[i].dv_len = found->dv_blk != InvalidBlockNumber ? sift_dv_stream_len(rel, found->dv_blk) : 0;
 		if (store->host->build_col_remap != NULL)
 			in[i].remap = store->host->build_col_remap(store, rel, part, CurrentMemoryContext);
 		MemoryContextDelete(icx);
-		if (found->dv_blk != InvalidBlockNumber)
-			in[i].dead = sift_compact_bits_of(rel, found, in[i].ngranules, in[i].grows, false, NULL, NULL, NULL, NULL);
+		in[i].dead = sift_compact_bits_of(rel, found, in[i].ngranules, in[i].grows, hc);
 	}
 	sift_part_gen_idx_free(&by_gen);
 	return in;
@@ -500,8 +496,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	int			dominant = -1;
 	const SiftColRemap **remap = palloc0(Max(ngens, 1) * sizeof(SiftColRemap *));
 	bool		reorder,
-				mapped = false,
-				read = true;
+				mapped = false;
 	SiftCompactParResult par;
 	SiftCompactMerge *merge;
 
@@ -525,8 +520,13 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		*nout = 0;
 		return true;
 	}
+	for (int i = 0; i < ngens; i++)
+		if (in[i].dead.unsettled)
+			return false;
 	if (!reorder && !slice && !mapped && !folds_any(fold, at, ngens) && (par = par_written(rel, part_id, in, sift_compact_key_order(at, ngens), ngens, cut, bounds_hold, hc->horizon, res, rel_ext, nrel, out, nout)) != SIFT_COMPACT_PAR_OFF)
 		return par == SIFT_COMPACT_PAR_DONE;
+	for (int i = 0; i < ngens; i++)
+		res->stripped = sift_fxid_max(res->stripped, in[i].dead.stripped);
 	dm = sift_dict_merge_plan(rel, (uint32) part_id, at, ngens, spec, fold != NULL ? sift_compact_fold->folded_leaves(fold) : NULL, remap, mem->budget / SIFT_COMPACT_DICT_SHARE);
 	mspec = sift_dict_merge_spec(dm, spec);
 	for (int i = 0; i < ngens; i++)
@@ -547,47 +547,32 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		sink.reorder = sift_compact_reorder_begin(&mspec, mem->budget / 4);
 	merge = sift_compact_merge_begin(at, ngens, reorder);
 	granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact granule");
-	for (int i; read && (i = sift_compact_merge_next(merge)) >= 0;)
+	for (int i; (i = sift_compact_merge_next(merge)) >= 0;)
 	{
 		CompactIn  *c = &in[i];
 
 		if (c->dir == NULL)
 		{
-			bool		unsettled = false;
-
 			if (c->part == NULL)
 				c->part = sift_compact_open_input(rel, at[i], (uint32) part_id, &c->cx);
 			MemoryContext old = MemoryContextSwitchTo(c->cx);
 
 			c->dir = sift_part_granule_dir(rel, c->part);
-			if ((c->d.flags & SIFT_PART_FLAG_DV_SETTLED) != 0 && FullTransactionIdPrecedes(c->d.dv_max_xid, hc->horizon))
-			{
-				c->settled = c->dead;
-				res->stripped = sift_fxid_max(res->stripped, c->d.dv_max_xid);
-			}
-			else if (c->d.dv_blk != InvalidBlockNumber)
-				c->settled = sift_compact_bits_of(rel, &c->d, c->ngranules, c->grows, true, hc, &res->stripped, &unsettled, mem);
 			MemoryContextSwitchTo(old);
-			if (unsettled)
-			{
-				read = false;
-				break;
-			}
 		}
 		if (add_part_rows(rel, c, &sink, &dm->map[i * dm->ncols], hc, fold, merge, i, rel_ext, nrel, granule_cx) && i != dominant)
 			MemoryContextDelete(c->cx);
 	}
 	MemoryContextDelete(granule_cx);
-	if (reorder && read)
+	if (reorder)
 	{
 		sift_compact_reorder_sort(sink.reorder);
 		while (sift_compact_reorder_next(sink.reorder, sink.rb, cut))
 			if (sink_held(&sink) >= sink.flush_bytes)
 				sink_flush(&sink, split && sink.rb[1]->mem_bytes > sink.rb[0]->mem_bytes, true);
-	}
-	if (reorder)
 		sift_compact_reorder_end(sink.reorder);
-	for (int side = 0; read && side < (split ? 2 : 1); side++)
+	}
+	for (int side = 0; side < (split ? 2 : 1); side++)
 	{
 		if (sink.rb[side]->n > 0)
 			sink_flush(&sink, side, false);
@@ -601,12 +586,9 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	for (int i = 0; i < sink.nout; i++)
 		if (sink.out[i].nrows > 0)
 			sink.out[live++] = sink.out[i];
-	sink.nout = live;
-	if (!read)
-		sift_compact_release_outputs(rel, part_id, sink.out, sink.nout);
-	*out = read ? sink.out : NULL;
-	*nout = read ? sink.nout : 0;
-	return read;
+	*out = sink.out;
+	*nout = live;
+	return true;
 }
 
 /* A share publishes only when all of its outputs fit in its slot. */
@@ -631,7 +613,7 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	memset(res, 0, sizeof(*res));
 	sift_xid_horizon_init(&hc, horizon);
 	rel_ext = palloc(sizeof(SiftExtent));
-	ci = read_inputs(rel, part_id, in, nin, gens, nin);
+	ci = read_inputs(rel, part_id, in, nin, gens, nin, &hc);
 	for (int i = 0; i < nin; i++)
 	{
 		ci[i].g_lo = lo[i];
@@ -674,7 +656,7 @@ dv_delta(Relation rel, uint32 part_id, const CompactIn *in, const SiftDv *now, v
 	SiftPart   *part = NULL;
 	SiftGranuleDesc *dir = NULL;
 
-	sift_compact_deletes_reserve(del, new_dead(in->dead, now));
+	sift_compact_deletes_reserve(del, new_dead(in->dead.all, now));
 	for (int i = 0; i < now->ndirty; i++)
 	{
 		const SiftDvGran *dg = &now->gran[i];
@@ -683,7 +665,7 @@ dv_delta(Relation rel, uint32 part_id, const CompactIn *in, const SiftDv *now, v
 		for (int k = 0; k < dg->ndead; k++)
 		{
 			CHECK_FOR_INTERRUPTS();
-			if (sift_compact_bits_dead(in->dead, dg->granule_id, dg->rows[k]))
+			if (sift_compact_bits_dead(in->dead.all, dg->granule_id, dg->rows[k]))
 				continue;
 			if (part == NULL)
 			{
@@ -805,7 +787,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("sift: partition %llu is not in the manifest", (unsigned long long) part_id)));
 	bounds_hold = (entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || (sift_manifest_read_col_delta(rel, &entry).flags & (cut->slot == 0 ? SIFT_CDLA_DIRTY_TIME0 : SIFT_CDLA_DIRTY_TIME1)) == 0;
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
-	in = read_inputs(rel, part_id, parts, nparts, gens, ngens);
+	in = read_inputs(rel, part_id, parts, nparts, gens, ngens, &hc);
 	fold = sift_compact_fold != NULL ? sift_compact_fold->open(rel, &entry, parts, nparts, gens, ngens, horizon) : NULL;
 	if (!write_outputs(rel, part_id, in, ngens, spec, cut, bounds_hold, join_only, false, &hc, fold, sift_compact_preagg_slack(parts, nparts, gens, ngens), res, &rel_ext, &nrel, mem, &out, &nout))
 	{
@@ -841,7 +823,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 		else if (now_d->header_blk != in[i].d.header_blk)
 			parts = NULL;
 		else if (now_d->dv_gen != in[i].d.dv_gen || now_d->dv_blk != in[i].d.dv_blk ||
-				 (now_d->dv_blk != InvalidBlockNumber && sift_dv_stream_len(rel, now_d->dv_blk) != in[i].dv_len))
+				 (now_d->dv_blk != InvalidBlockNumber && sift_dv_stream_len(rel, now_d->dv_blk) != in[i].dead.stream_len))
 		{
 			MemoryContext vector_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact vector");
 			MemoryContext keep = MemoryContextSwitchTo(vector_cx);

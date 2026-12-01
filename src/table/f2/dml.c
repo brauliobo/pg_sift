@@ -70,7 +70,7 @@ tid_refill(Relation rel, SiftTblTidPool *p, uint64 vblocks, uint64 min)
 	p->next_vblock = sift_lease_take(SIFT_LEASE_VBLOCK, &rel->rd_locator, vblocks, min, vblock_chunk, rel, &got);
 	p->end_vblock = p->next_vblock + got;
 	p->next_off = FirstOffsetNumber;
-	sift_tbl_vm_lease_set(rel, p->next_vblock, p->end_vblock);
+	sift_tbl_vm_lease_set(rel, p->next_vblock);
 }
 
 void
@@ -92,7 +92,6 @@ sift_tbl_f2_tid_next(Relation rel, SiftF2Store *store, ItemPointer tid)
 	{
 		p->next_vblock++;
 		p->next_off = FirstOffsetNumber;
-		sift_tbl_vm_lease_roll(rel, p->next_vblock);
 	}
 }
 
