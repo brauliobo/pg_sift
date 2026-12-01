@@ -30,7 +30,7 @@ sort_key(const SiftAggSpec *sp, int i, ParShape *sh, const int *first)
 	sh->rs.desc[i] = cmptype == SIFT_CMP_GT;
 	sh->rs.nulls_first[i] = it->nulls_first;
 	sh->rkey_at[i] = par_add_leaf(sh, par_leaf_of(first, c), false);
-	return true;
+	return sh->rkey_at[i] >= 0;
 }
 
 static bool

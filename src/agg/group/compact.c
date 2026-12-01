@@ -182,7 +182,10 @@ compact_plan(const SiftAggGroup *g, const AggSet *set, SiftCompact *c)
 	c->has_gid = g->ndist > 0;
 	if (!key_plan(spec, set, c) || !cmp_layout(c, false))
 		return false;
-	return (uint64) spec->groups_est * c->sw * sizeof(uint64) * 12 / 5 <= g->budget - g->dist_budget;
+	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+
+	return (uint64) CMP_FIRST_CAP * c->sw * sizeof(uint64) <= avail &&
+		(uint64) spec->groups_est * c->sw * sizeof(uint64) * 12 / 5 <= avail;
 }
 
 bool

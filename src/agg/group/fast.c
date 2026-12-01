@@ -107,7 +107,7 @@ sift_pack_get(const SiftPackSpec *ps, const SiftInlineKey16 *k, int i, int64 *x)
 void
 sift_wide_batch_init(SiftWideBatch *wb, MemoryContext cx, uint16 rows)
 {
-	*wb = (SiftWideBatch) {.cap = 64 * 1024,.cap_rows = rows};
+	*wb = (SiftWideBatch) {.cap = 4096,.cap_rows = rows};
 	wb->buf = MemoryContextAlloc(cx, wb->cap);
 	wb->off = MemoryContextAlloc(cx, rows * sizeof(uint32)); /* check-memory: allow rows is a uint16 */
 	wb->len = MemoryContextAlloc(cx, rows * sizeof(uint32)); /* check-memory: allow rows is a uint16 */
@@ -139,6 +139,15 @@ void
 sift_wide_batch_build(SiftWideBatch *wb, const int *kidx, int nk, SiftVec *const *keyvec, const uint16 *sel, uint16 n)
 {
 	size_t		at = 0;
+
+	if (n > wb->cap_rows)
+	{
+		wb->off = repalloc(wb->off, n * sizeof(uint32));
+		wb->len = repalloc(wb->len, n * sizeof(uint32));
+		wb->nulls = repalloc(wb->nulls, n * sizeof(uint64));
+		wb->hash = repalloc(wb->hash, n * sizeof(uint64));
+		wb->cap_rows = n;
+	}
 
 	for (uint16 k = 0; k < n; k++)
 	{

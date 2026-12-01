@@ -13,10 +13,10 @@
 #include "utils/memutils.h"
 
 #include "agg/batch.h"
+#include "agg/group/fast.h"
 #include "agg/sweep.h"
 #include "agg/tseries_fast.h"
 #include "core/memtrack.h"
-#include "core/popcount.h"
 #include "core/store/ops.h"
 
 #define SWEEP_ACTIVE	64		/* the units whose zones may still hold rows above the next start, at most, for the estimate of what the sweep holds */
@@ -54,6 +54,7 @@ typedef struct Piece
 struct SiftAggSweep
 {
 	const SiftAggSpec *spec;
+	SiftAggSpec band_spec;
 	SiftAggSweepLead lead;
 	TupleDesc	desc;
 	MemoryContext cx;
@@ -67,11 +68,16 @@ struct SiftAggSweep
 	uint32		emit;			/* the next band to give */
 	SiftAggGroup **band;
 	MemoryContext *bcx;
+	int32	   *band_head;
+	uint32		open_bands;
+	uint32		inexact_rows;
 	int64		out;			/* the band the caller holds, -1: none */
 	uint64		spills;
 	double		rows;
-	uint64		band_budget;	/* what the table of a band holds before it spills: the groups of the rows of two units (the last band takes those of the last unit and the rows no zone describes above it) while its table grows (the old and the new at once), or hash memory when that is more */
-	uint32		bandof[SIFT_VEC_LEN];
+	uint64		hash_budget;
+	uint64		cx_base;
+	int16		next_row[SIFT_VEC_LEN];
+	uint32		seen[SIFT_VEC_LEN];
 	SiftBatchSel sub;
 };
 
@@ -247,12 +253,35 @@ sweep_pays(Unit *u, uint32 n)
 	return peak >= 0 && peak * 2.0 <= total;
 }
 
+static bool
+wide_sweep_key(const SiftAggSpec *spec)
+{
+	uint32		bytes = 0;
+
+	if (spec->nkeys > SIFT_PACK_MAX_KEYS)
+		return true;
+	for (int i = 0; i < spec->nkeys; i++)
+	{
+		const Oid	t = spec->key[i].typid;
+		const uint32 width = t == BOOLOID ? 1 : t == INT2OID ? 2 : (t == INT4OID || t == DATEOID) ? 4 :
+			(t == INT8OID || t == TIMESTAMPOID || t == TIMESTAMPTZOID) ? 8 : 0;
+
+		if (width == 0)
+			return true;
+		bytes += width;
+	}
+	return bytes > SIFT_PACK_MAX_BYTES;
+}
+
 /* The units in the order of their starts, when the sweep pays: no value of the lead holds more rows than a unit, and sweep_pays */
 static bool
 units_take(SiftAggSweep *w, const SiftUnitZone *zones, uint32 n)
 {
 	uint32		i = 0,
-				most = 0;
+				most = 0,
+				inexact_units = 0;
+	uint64		inexact_rows = 0;
+	uint64		min_band;
 
 	w->unit = palloc0(n * sizeof(Unit));
 	for (uint32 r = 0; r < w->plan.nrefs; r++)
@@ -266,20 +295,33 @@ units_take(SiftAggSweep *w, const SiftUnitZone *zones, uint32 n)
 	{
 		w->rows += zones[i].rows;
 		most = Max(most, zones[i].rows);
+		if (!w->unit[i].exact)
+		{
+			inexact_units++;
+			inexact_rows += (uint64) w->unit[i].rows + w->unit[i].lrows;
+		}
 	}
 	if (w->lead.value_rows > most)
 		return false;
-	w->band_budget = Max((uint64) most * SWEEP_GROUP_BYTES * 4, (uint64) get_hash_memory_limit());
+	w->hash_budget = (uint64) get_hash_memory_limit();
+	w->inexact_rows = (uint32) Min(inexact_rows, UINT32_MAX);
+	min_band = wide_sweep_key(w->spec) ? 16384 : 4096;
+	if (inexact_units > 0 && (uint64) Min(n, w->inexact_rows) * min_band > w->hash_budget)
+		return false;
 	qsort(w->unit, n, sizeof(Unit), unit_cmp);
 	if (!sweep_pays(w->unit, n))
 		return false;
 	w->n = n;
+	w->band_spec = *w->spec;
+	w->band_spec.groups_est = 0;
 	w->front = palloc(n * sizeof(Place));
 	for (i = 0; i + 1 < n; i++)
 		w->front[i] = w->unit[i + 1].lo;
 	w->front[n - 1] = (Place) {.tier = 3};
 	w->band = palloc0(n * sizeof(SiftAggGroup *));
 	w->bcx = palloc0(n * sizeof(MemoryContext));
+	w->band_head = palloc(n * sizeof(int32));
+	memset(w->band_head, 0xFF, n * sizeof(int32));
 	return true;
 }
 
@@ -307,9 +349,20 @@ band_group(SiftAggSweep *w, uint32 b)
 {
 	if (w->band[b] == NULL)
 	{
+		const Size	cur = MemoryContextMemAllocated(w->cx, true);
+		const uint64 used = cur > w->cx_base ? cur - w->cx_base : 0;
+		const uint64 avail = w->hash_budget > used ? w->hash_budget - used : 0;
+		const uint32 rem = w->n - w->emit;
+		const uint32 est_open = b == w->read ? 1 : (w->inexact_rows > 0 && w->read < w->n && !w->unit[w->read].exact ? Min(rem, w->inexact_rows) : 1);
+		const uint64 floor = Min(w->hash_budget, (uint64) 64 * 1024);
+		const uint64 budget = Max(floor, avail / Max(est_open, 1U));
+
+		w->band_spec.groups_est = (b == w->read && w->unit[b].exact) ?
+			Min(w->spec->groups_est / Max(w->n, 1U), w->unit[b].rows + w->unit[b].lrows) : 0;
 		/* MEM[MEM-AGG-25]: agg transient contexts: the group table of a band of a sweep, deleted when the band has left */
 		w->bcx[b] = sift_mem_allocset_create(w->cx, "sift agg sweep band");
-		w->band[b] = sift_agg_group_new_within(w->spec, w->bcx[b], w->desc, w->band_budget);
+		w->band[b] = sift_agg_group_new_within(&w->band_spec, w->bcx[b], w->desc, budget);
+		w->open_bands++;
 	}
 	return w->band[b];
 }
@@ -320,34 +373,13 @@ vec_int(const SiftVec *v, uint32 r)
 	return v->type == SVEC_I32 ? ((const int32 *) v->data)[r] : ((const int64 *) v->data)[r];
 }
 
-/* The rows of the bitmap left whose band is b, out of left, as the selection of the batch to the band */
-static void
-take_band(SiftAggSweep *w, uint64 *left, uint32 b, uint16 n_raw)
-{
-	memset(w->sub.mask, 0, sizeof(w->sub.mask));
-	w->sub.n_raw = n_raw;
-	w->sub.n_active = 0;
-	for (uint32 x = 0; x < SIFT_VEC_WORDS; x++)
-	{
-		for (uint64 bits = left[x]; bits != 0; bits &= bits - 1)
-		{
-			const uint32 row = x * 64 + (uint32) __builtin_ctzll(bits);
-
-			if (w->bandof[row] == b)
-				w->sub.mask[x] |= UINT64CONST(1) << (row & 63);
-		}
-		w->sub.n_active += (uint16) sift_pc64(w->sub.mask[x]);
-		left[x] &= ~w->sub.mask[x];
-	}
-}
-
 /* The rows of a batch, each to the band of the place of its lead */
 static void
 route(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
 	SiftAggSweep *w = arg;
 	const SiftVec *v = w->lead.key >= 0 ? keyvec[w->lead.key] : argvec[w->lead.agg];
-	uint64		left[SIFT_VEC_WORDS] = {0};
+	uint32		n_seen = 0;
 	SiftBatchIter it;
 	uint32		r;
 
@@ -355,17 +387,30 @@ route(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const 
 	sift_batch_iter_init(&it, bs);
 	while (sift_batch_iter_next(&it, &r))
 	{
-		w->bandof[r] = band_of(w, sift_vec_valid_at(v, r) ? value_place(w, vec_int(v, r)) : null_place(w));
-		left[r >> 6] |= UINT64CONST(1) << (r & 63);
-	}
-	for (uint32 x = 0; x < SIFT_VEC_WORDS; x++)
-		while (left[x] != 0)
-		{
-			const uint32 b = w->bandof[x * 64 + (uint32) __builtin_ctzll(left[x])];
+		const uint32 b = band_of(w, sift_vec_valid_at(v, r) ? value_place(w, vec_int(v, r)) : null_place(w));
 
-			take_band(w, left, b, bs->n_raw);
-			sift_agg_group_update(band_group(w, b), &w->sub, keyvec, argvec);
+		if (w->band_head[b] < 0)
+			w->seen[n_seen++] = b;
+		w->next_row[r] = (int16) w->band_head[b];
+		w->band_head[b] = (int32) r;
+	}
+	for (uint32 i = 0; i < n_seen; i++)
+	{
+		const uint32 b = w->seen[i];
+		int32		cur = w->band_head[b];
+
+		w->band_head[b] = -1;
+		memset(w->sub.mask, 0, sizeof(w->sub.mask));
+		w->sub.n_raw = bs->n_raw;
+		w->sub.n_active = 0;
+		while (cur >= 0)
+		{
+			w->sub.mask[cur >> 6] |= UINT64CONST(1) << (cur & 63);
+			w->sub.n_active++;
+			cur = w->next_row[cur];
 		}
+		sift_agg_group_update(band_group(w, b), &w->sub, keyvec, argvec);
+	}
 }
 
 static void
@@ -410,6 +455,7 @@ sift_agg_sweep_begin(const SiftAggSpec *spec, const SiftAggScanSrc *src, Snapsho
 	}
 	pfree(zones);
 	par->morsel_begin(w->scan, w->plan.staged_dead, w->plan.nstaged);
+	w->cx_base = MemoryContextMemAllocated(cx, true);
 	MemoryContextSwitchTo(old);
 	return w;
 }
@@ -447,6 +493,7 @@ band_free(SiftAggSweep *w, uint32 b)
 	sift_agg_group_free(w->band[b]);
 	MemoryContextDelete(w->bcx[b]);
 	w->band[b] = NULL;
+	w->open_bands--;
 }
 
 void

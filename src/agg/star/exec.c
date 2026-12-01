@@ -95,9 +95,10 @@ slot_bytes(const SiftStarShape *sh)
 
 /* what the table takes when it holds nrows rows in arrays of cap slots and an arena of arena_cap bytes, and the index it will have */
 static uint64
-table_bytes(const SiftStarShape *sh, uint32 cap, uint32 nrows, uint64 arena_cap)
+table_bytes(const SiftStarShape *sh, uint32 cap, uint32 nrows, uint64 arena_cap, uint32 ht_cap)
 {
-	return (uint64) cap * slot_bytes(sh) + arena_cap + (uint64) nrows * (is_range(sh) ? RANGE_ROW_BYTES : INDEX_ROW_BYTES);
+	return (uint64) cap * slot_bytes(sh) + arena_cap + (uint64) nrows * (is_range(sh) ? RANGE_ROW_BYTES : INDEX_ROW_BYTES) +
+		(uint64) ht_cap * sizeof(uint32);
 }
 
 double
@@ -184,7 +185,8 @@ hash_add(SiftStarDim *d, const SiftStarRow *row)
 		const uint64 need = TYPEALIGN(MAXIMUM_ALIGNOF, d->arena_used) + strs + (uint64) ncols_of(sh) * MAXIMUM_ALIGNOF;
 		const uint64 arena = need <= d->arena_cap ? d->arena_cap : Max(d->arena_cap * 2, Max(need, 1024));
 
-		const uint64 bytes = table_bytes(sh, cap, d->nrows + 1, arena);
+		const uint32 ht_cap = d->head != NULL ? d->ht_cap : 0;
+		const uint64 bytes = table_bytes(sh, cap, d->nrows + 1, arena, ht_cap);
 
 		if (bytes > MaxAllocSize || (d->nrows > 0 && bytes > sh->budget))
 			return false;
@@ -214,7 +216,7 @@ hash_add(SiftStarDim *d, const SiftStarRow *row)
 		d->hull_max = Max(d->hull_max, row->key_i[0]);
 	}
 	d->nrows++;
-	d->bytes = table_bytes(sh, d->cap, d->nrows, d->arena_cap);
+	d->bytes = table_bytes(sh, d->cap, d->nrows, d->arena_cap, d->head != NULL ? d->ht_cap : 0);
 	return true;
 }
 
@@ -354,12 +356,17 @@ range_index(SiftStarDim *d)
 static void
 key_index_room(SiftStarDim *d)
 {
-	if (d->head != NULL && d->ht_cap >= 2 * d->nrows)
+	uint64		cap = Max((uint64) d->ht_cap * 2, 16);
+
+	if (d->head != NULL && (uint64) d->ht_cap >= (uint64) 2 * d->nrows)
 		return;
+	while (cap < (uint64) 2 * d->nrows)
+		cap *= 2;
 	if (d->head != NULL)
 		pfree(d->head);
-	d->ht_cap = Max(d->ht_cap * 2, 16);
-	d->head = palloc0(d->ht_cap * sizeof(uint32));
+	d->ht_cap = (uint32) cap;
+	d->head = palloc0((Size) d->ht_cap * sizeof(uint32));
+	d->bytes = table_bytes(&d->shape, d->cap, d->nrows, d->arena_cap, d->ht_cap);
 	for (uint32 i = 0; i + 1 < d->nrows; i++)
 	{
 		uint32		slot = (uint32) row_hash(d, i) & (d->ht_cap - 1);
@@ -383,7 +390,7 @@ keep_new_key(SiftStarDim *d, uint64 arena_used)
 		{
 			d->nrows--;
 			d->arena_used = arena_used;
-			d->bytes = table_bytes(&d->shape, d->cap, d->nrows, d->arena_cap);
+			d->bytes = table_bytes(&d->shape, d->cap, d->nrows, d->arena_cap, d->ht_cap);
 			return;
 		}
 	d->head[slot] = i + 1;

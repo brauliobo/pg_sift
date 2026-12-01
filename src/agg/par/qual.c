@@ -114,6 +114,8 @@ int_clause(Node *clause, const int *first, ParShape *sh)
 		!int_qual((const Var *) l, (const Const *) r, swapped ? commuted(cmp) : cmp, q))
 		return false;
 	q->at = par_add_leaf(sh, first != NULL ? first[((const Var *) l)->varattno] : 0, false);
+	if (q->at < 0)
+		return false;
 	sh->nq++;
 	return true;
 }
@@ -128,6 +130,8 @@ one_qual(Node *clause, const int *first, ParShape *sh)
 		return int_clause(clause, first, sh);
 	q->kind = PQK_TEXT;
 	q->at = par_add_leaf(sh, first != NULL ? first[v->varattno] : 0, true);
+	if (q->at < 0)
+		return false;
 	sh->nq++;
 	return true;
 }

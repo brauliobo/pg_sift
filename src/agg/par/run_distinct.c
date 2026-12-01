@@ -49,16 +49,20 @@ value_of(const SiftAggCall *a, const int *first, ParShape *sh)
 		return false;
 	sh->ds.vstr = text_col(&a->arg);
 	sh->val_at = par_add_leaf(sh, par_leaf_of(first, &a->arg), sh->ds.vstr);
-	return true;
+	return sh->val_at >= 0;
 }
 
 static bool
 min_max_of(const SiftAggCall *a, const int *first, ParShape *sh)
 {
+	int			at;
+
 	if (a->fclause != 0 || a->nxcols != 0 || !text_col(&a->arg) || sh->ds.nmm == SIFT_PAR_DISTINCT_MM_MAX)
 		return false;
+	if ((at = par_add_leaf(sh, par_leaf_of(first, &a->arg), true)) < 0)
+		return false;
 	sh->ds.mm_max |= (a->kind == SAGG_MAX) << sh->ds.nmm;
-	sh->mm_at[sh->ds.nmm++] = par_add_leaf(sh, par_leaf_of(first, &a->arg), true);
+	sh->mm_at[sh->ds.nmm++] = at;
 	return true;
 }
 

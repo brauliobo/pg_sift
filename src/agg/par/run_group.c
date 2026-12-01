@@ -17,6 +17,7 @@
 #include "core/popcount.h"
 
 #define STATE_MIN		(1u << 20)
+#define PAR_GROUP_AGGS_MAX	(SIFT_AGG_MAX_KEYS + 16)
 
 static bool
 keys_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
@@ -109,7 +110,7 @@ order_of(const SiftAggSpec *sp, ParShape *sh)
 static bool
 group_shape(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
-	if (sp->rows || sp->nsets != 0 || sp->nbins != 0 || sp->nfcols != 0 || sp->nfilters != 0 || sp->lock_k != 0 || sp->naggs < 1)
+	if (sp->rows || sp->nsets != 0 || sp->nbins != 0 || sp->nfcols != 0 || sp->nfilters != 0 || sp->lock_k != 0 || sp->naggs < 1 || sp->naggs > PAR_GROUP_AGGS_MAX)
 		return false;
 	if (!keys_of(sp, first, sh) || !aggs_of(sp, first, sh) || !order_of(sp, sh))
 		return false;
@@ -269,7 +270,7 @@ group_emit(void *arg, int worker, const SiftParGroupRow *row)
 	const SiftAggSpec *sp = p->spec;
 	int64		key[SIFT_AGG_MAX_KEYS] = {0};
 	SiftAggStrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
-	SiftAggAccIn acc[SIFT_AGG_MAX_KEYS + 16];
+	SiftAggAccIn acc[PAR_GROUP_AGGS_MAX];
 	uint64		nulls = 0;
 	int			m = 0;
 

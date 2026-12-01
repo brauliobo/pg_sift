@@ -425,6 +425,8 @@ group_grouped_slots(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyv
 		sift_str_batch_upsert(&set->ht, keyvec[set->kidx[0]], g->sel, n, g->hash, g->slots);
 	else if (set->wide)
 	{
+		if (g->wb.buf == NULL)
+			sift_wide_batch_init(&g->wb, g->cx, Max(n, (uint16) 64));
 		sift_wide_batch_build(&g->wb, set->kidx, set->nk, keyvec, g->sel, n);
 		sift_wide_batch_upsert(&set->ht, &g->wb, n, g->slots);
 		return g->wb.hash;
@@ -691,10 +693,11 @@ void
 group_presize_set(SiftAggGroup *g, AggSet *set)
 {
 	const uint64 per_group = sizeof(SiftAggSlot64) + 1 + (set->ht.inline_ext ? 0 : g->stride);
-	const uint64 room = (g->budget - g->dist_budget) / 4 / per_group;
+	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+	const uint64 room = avail / 4 / per_group;
 	const uint64 est = g->spec->groups_est / g->nsets;
 
-	if (set->nk > 0 && est >= 4 * SIFT_VEC_LEN)
+	if (set->nk > 0 && est >= 4 * SIFT_VEC_LEN && room > SET_INIT_SLOTS)
 		sift_ht_presize(&set->ht, (uint32) Min(est, room));
 }
 
@@ -777,9 +780,6 @@ sift_agg_group_new_within(const SiftAggSpec *spec, MemoryContext cx, TupleDesc d
 	initStringInfo(&g->kbuf);
 	for (int s = 0; s < g->nsets; s++)
 		set_init(g, &g->set[s], spec->nsets == 0 ? all : spec->set_mask[s]);
-	for (int s = 0; s < g->nsets; s++)
-		if (g->set[s].wide && g->wb.buf == NULL)
-			sift_wide_batch_init(&g->wb, cx, SIFT_VEC_LEN);
 	for (int j = 0; j < spec->naggs; j++)
 		if (group_is_text_mm(&spec->agg[j]) && g->slab == NULL)
 			g->slab = sift_strslab_new(cx);

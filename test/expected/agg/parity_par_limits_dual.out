@@ -1,0 +1,92 @@
+\set ON_ERROR_STOP on
+\pset format unaligned
+SET client_min_messages = warning;
+CREATE EXTENSION pg_sift;
+CREATE EXTENSION pg_sift_helpers;
+SET sift.async_maintenance = off;
+SET max_parallel_workers_per_gather = 3;
+SET jit = off;
+SET work_mem = '64MB';
+SET sift.agg_force = on;
+SET enable_seqscan = off;
+-- 132k rows (>16 granules of 8192 rows) trigger compute-thread parallel agg.
+CREATE TABLE items (id int, k int);
+SELECT format(
+	'ALTER TABLE items %s',
+	string_agg(format('ADD COLUMN c%s int', g), ', ' ORDER BY g)
+) FROM generate_series(1, 66) g \gexec
+ALTER TABLE items ADD COLUMN c1 int, ADD COLUMN c2 int, ADD COLUMN c3 int, ADD COLUMN c4 int, ADD COLUMN c5 int, ADD COLUMN c6 int, ADD COLUMN c7 int, ADD COLUMN c8 int, ADD COLUMN c9 int, ADD COLUMN c10 int, ADD COLUMN c11 int, ADD COLUMN c12 int, ADD COLUMN c13 int, ADD COLUMN c14 int, ADD COLUMN c15 int, ADD COLUMN c16 int, ADD COLUMN c17 int, ADD COLUMN c18 int, ADD COLUMN c19 int, ADD COLUMN c20 int, ADD COLUMN c21 int, ADD COLUMN c22 int, ADD COLUMN c23 int, ADD COLUMN c24 int, ADD COLUMN c25 int, ADD COLUMN c26 int, ADD COLUMN c27 int, ADD COLUMN c28 int, ADD COLUMN c29 int, ADD COLUMN c30 int, ADD COLUMN c31 int, ADD COLUMN c32 int, ADD COLUMN c33 int, ADD COLUMN c34 int, ADD COLUMN c35 int, ADD COLUMN c36 int, ADD COLUMN c37 int, ADD COLUMN c38 int, ADD COLUMN c39 int, ADD COLUMN c40 int, ADD COLUMN c41 int, ADD COLUMN c42 int, ADD COLUMN c43 int, ADD COLUMN c44 int, ADD COLUMN c45 int, ADD COLUMN c46 int, ADD COLUMN c47 int, ADD COLUMN c48 int, ADD COLUMN c49 int, ADD COLUMN c50 int, ADD COLUMN c51 int, ADD COLUMN c52 int, ADD COLUMN c53 int, ADD COLUMN c54 int, ADD COLUMN c55 int, ADD COLUMN c56 int, ADD COLUMN c57 int, ADD COLUMN c58 int, ADD COLUMN c59 int, ADD COLUMN c60 int, ADD COLUMN c61 int, ADD COLUMN c62 int, ADD COLUMN c63 int, ADD COLUMN c64 int, ADD COLUMN c65 int, ADD COLUMN c66 int
+INSERT INTO items
+SELECT id, id % 17
+-- 17 granules of 8192 rows (> SIFT_PAR_ITEMS_MIN = 16) trigger compute-thread parallel agg.
+FROM generate_series(1, 132000) id;
+SELECT format(
+	'UPDATE items SET %s',
+	string_agg(format('c%s = CASE WHEN id %% %s = 0 THEN NULL ELSE (id + %s) %% 23 END', g, g + 10, g), ', ' ORDER BY g)
+) FROM generate_series(1, 66) g \gexec
+UPDATE items SET c1 = CASE WHEN id % 11 = 0 THEN NULL ELSE (id + 1) % 23 END, c2 = CASE WHEN id % 12 = 0 THEN NULL ELSE (id + 2) % 23 END, c3 = CASE WHEN id % 13 = 0 THEN NULL ELSE (id + 3) % 23 END, c4 = CASE WHEN id % 14 = 0 THEN NULL ELSE (id + 4) % 23 END, c5 = CASE WHEN id % 15 = 0 THEN NULL ELSE (id + 5) % 23 END, c6 = CASE WHEN id % 16 = 0 THEN NULL ELSE (id + 6) % 23 END, c7 = CASE WHEN id % 17 = 0 THEN NULL ELSE (id + 7) % 23 END, c8 = CASE WHEN id % 18 = 0 THEN NULL ELSE (id + 8) % 23 END, c9 = CASE WHEN id % 19 = 0 THEN NULL ELSE (id + 9) % 23 END, c10 = CASE WHEN id % 20 = 0 THEN NULL ELSE (id + 10) % 23 END, c11 = CASE WHEN id % 21 = 0 THEN NULL ELSE (id + 11) % 23 END, c12 = CASE WHEN id % 22 = 0 THEN NULL ELSE (id + 12) % 23 END, c13 = CASE WHEN id % 23 = 0 THEN NULL ELSE (id + 13) % 23 END, c14 = CASE WHEN id % 24 = 0 THEN NULL ELSE (id + 14) % 23 END, c15 = CASE WHEN id % 25 = 0 THEN NULL ELSE (id + 15) % 23 END, c16 = CASE WHEN id % 26 = 0 THEN NULL ELSE (id + 16) % 23 END, c17 = CASE WHEN id % 27 = 0 THEN NULL ELSE (id + 17) % 23 END, c18 = CASE WHEN id % 28 = 0 THEN NULL ELSE (id + 18) % 23 END, c19 = CASE WHEN id % 29 = 0 THEN NULL ELSE (id + 19) % 23 END, c20 = CASE WHEN id % 30 = 0 THEN NULL ELSE (id + 20) % 23 END, c21 = CASE WHEN id % 31 = 0 THEN NULL ELSE (id + 21) % 23 END, c22 = CASE WHEN id % 32 = 0 THEN NULL ELSE (id + 22) % 23 END, c23 = CASE WHEN id % 33 = 0 THEN NULL ELSE (id + 23) % 23 END, c24 = CASE WHEN id % 34 = 0 THEN NULL ELSE (id + 24) % 23 END, c25 = CASE WHEN id % 35 = 0 THEN NULL ELSE (id + 25) % 23 END, c26 = CASE WHEN id % 36 = 0 THEN NULL ELSE (id + 26) % 23 END, c27 = CASE WHEN id % 37 = 0 THEN NULL ELSE (id + 27) % 23 END, c28 = CASE WHEN id % 38 = 0 THEN NULL ELSE (id + 28) % 23 END, c29 = CASE WHEN id % 39 = 0 THEN NULL ELSE (id + 29) % 23 END, c30 = CASE WHEN id % 40 = 0 THEN NULL ELSE (id + 30) % 23 END, c31 = CASE WHEN id % 41 = 0 THEN NULL ELSE (id + 31) % 23 END, c32 = CASE WHEN id % 42 = 0 THEN NULL ELSE (id + 32) % 23 END, c33 = CASE WHEN id % 43 = 0 THEN NULL ELSE (id + 33) % 23 END, c34 = CASE WHEN id % 44 = 0 THEN NULL ELSE (id + 34) % 23 END, c35 = CASE WHEN id % 45 = 0 THEN NULL ELSE (id + 35) % 23 END, c36 = CASE WHEN id % 46 = 0 THEN NULL ELSE (id + 36) % 23 END, c37 = CASE WHEN id % 47 = 0 THEN NULL ELSE (id + 37) % 23 END, c38 = CASE WHEN id % 48 = 0 THEN NULL ELSE (id + 38) % 23 END, c39 = CASE WHEN id % 49 = 0 THEN NULL ELSE (id + 39) % 23 END, c40 = CASE WHEN id % 50 = 0 THEN NULL ELSE (id + 40) % 23 END, c41 = CASE WHEN id % 51 = 0 THEN NULL ELSE (id + 41) % 23 END, c42 = CASE WHEN id % 52 = 0 THEN NULL ELSE (id + 42) % 23 END, c43 = CASE WHEN id % 53 = 0 THEN NULL ELSE (id + 43) % 23 END, c44 = CASE WHEN id % 54 = 0 THEN NULL ELSE (id + 44) % 23 END, c45 = CASE WHEN id % 55 = 0 THEN NULL ELSE (id + 45) % 23 END, c46 = CASE WHEN id % 56 = 0 THEN NULL ELSE (id + 46) % 23 END, c47 = CASE WHEN id % 57 = 0 THEN NULL ELSE (id + 47) % 23 END, c48 = CASE WHEN id % 58 = 0 THEN NULL ELSE (id + 48) % 23 END, c49 = CASE WHEN id % 59 = 0 THEN NULL ELSE (id + 49) % 23 END, c50 = CASE WHEN id % 60 = 0 THEN NULL ELSE (id + 50) % 23 END, c51 = CASE WHEN id % 61 = 0 THEN NULL ELSE (id + 51) % 23 END, c52 = CASE WHEN id % 62 = 0 THEN NULL ELSE (id + 52) % 23 END, c53 = CASE WHEN id % 63 = 0 THEN NULL ELSE (id + 53) % 23 END, c54 = CASE WHEN id % 64 = 0 THEN NULL ELSE (id + 54) % 23 END, c55 = CASE WHEN id % 65 = 0 THEN NULL ELSE (id + 55) % 23 END, c56 = CASE WHEN id % 66 = 0 THEN NULL ELSE (id + 56) % 23 END, c57 = CASE WHEN id % 67 = 0 THEN NULL ELSE (id + 57) % 23 END, c58 = CASE WHEN id % 68 = 0 THEN NULL ELSE (id + 58) % 23 END, c59 = CASE WHEN id % 69 = 0 THEN NULL ELSE (id + 59) % 23 END, c60 = CASE WHEN id % 70 = 0 THEN NULL ELSE (id + 60) % 23 END, c61 = CASE WHEN id % 71 = 0 THEN NULL ELSE (id + 61) % 23 END, c62 = CASE WHEN id % 72 = 0 THEN NULL ELSE (id + 62) % 23 END, c63 = CASE WHEN id % 73 = 0 THEN NULL ELSE (id + 63) % 23 END, c64 = CASE WHEN id % 74 = 0 THEN NULL ELSE (id + 64) % 23 END, c65 = CASE WHEN id % 75 = 0 THEN NULL ELSE (id + 65) % 23 END, c66 = CASE WHEN id % 76 = 0 THEN NULL ELSE (id + 66) % 23 END
+CREATE TABLE items_tbl (LIKE items) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('items_tbl'::regclass, 'preagg', 'off');
+table_set_option
+
+(1 row)
+INSERT INTO items_tbl SELECT * FROM items;
+VACUUM (FREEZE, ANALYZE) items_tbl;
+CREATE TABLE events (id int, ts timestamptz, k int);
+INSERT INTO events
+SELECT id, timestamptz '2025-01-01 00:00:00+00' + (id % 500) * interval '1 minute', id % 19
+-- 17 granules of 8192 rows trigger compute-thread tseries_run parallel agg.
+FROM generate_series(1, 132000) id;
+CREATE INDEX events_col ON events USING sift_col (id, ts, k) WITH (preagg = 'off');
+VACUUM (FREEZE, ANALYZE) events;
+CREATE FUNCTION pg_temp.par_same(q text) RETURNS TABLE (matching boolean, nonempty boolean) LANGUAGE plpgsql AS $$
+DECLARE want text; got text;
+BEGIN
+	SET LOCAL sift.enable_agg = off;
+	want := sift_helpers.sorted_rows(q);
+	SET LOCAL sift.enable_agg = on;
+	got := sift_helpers.sorted_rows(q);
+	RETURN QUERY SELECT got IS NOT DISTINCT FROM want, want IS NOT NULL AND want <> '';
+END $$;
+-- 49 count(*) (> PAR_GROUP_AGGS_MAX = 48) and 48 count(*) at the limit.
+SELECT format(
+	'SELECT k, %s FROM items_tbl GROUP BY k',
+	string_agg(format('count(*) AS c%s', g), ', ' ORDER BY g)
+) AS q48 FROM generate_series(1, 48) g \gset
+SELECT format(
+	'SELECT k, %s FROM items_tbl GROUP BY k',
+	string_agg(format('count(*) AS c%s', g), ', ' ORDER BY g)
+) AS q49 FROM generate_series(1, 49) g \gset
+-- 66 count(c1..c66) (> PAR_LEAVES_MAX = 63).
+SELECT format(
+	'SELECT k, %s FROM items_tbl GROUP BY k',
+	string_agg(format('count(c%s) AS c%s', g, g), ', ' ORDER BY g)
+) AS q66 FROM generate_series(1, 66) g \gset
+-- 18 date_bin count(*) (> SIFT_PAR_WORD_AGGS = 16) and 16 at the limit.
+SELECT format(
+	'SELECT date_bin(''1 hour'', ts, timestamptz ''2025-01-01 00:00:00+00'') AS b, %s FROM events GROUP BY 1',
+	string_agg(format('count(*) AS c%s', g), ', ' ORDER BY g)
+) AS q16 FROM generate_series(1, 16) g \gset
+SELECT format(
+	'SELECT date_bin(''1 hour'', ts, timestamptz ''2025-01-01 00:00:00+00'') AS b, %s FROM events GROUP BY 1',
+	string_agg(format('count(*) AS c%s', g), ', ' ORDER BY g)
+) AS q18 FROM generate_series(1, 18) g \gset
+SELECT 'group 48 count(*)' AS case_name, * FROM pg_temp.par_same(:'q48')
+UNION ALL
+SELECT 'group 49 count(*)', * FROM pg_temp.par_same(:'q49')
+UNION ALL
+SELECT 'group 66 count(c1..c66)', * FROM pg_temp.par_same(:'q66')
+UNION ALL
+SELECT 'tseries 16 count(*)', * FROM pg_temp.par_same(:'q16')
+UNION ALL
+SELECT 'tseries 18 count(*)', * FROM pg_temp.par_same(:'q18')
+ORDER BY case_name;
+case_name|matching|nonempty
+group 48 count(*)|t|t
+group 49 count(*)|t|t
+group 66 count(c1..c66)|t|t
+tseries 16 count(*)|t|t
+tseries 18 count(*)|t|t
+(5 rows)
+DROP TABLE items_tbl, items, events;
+DROP EXTENSION pg_sift_helpers, pg_sift;

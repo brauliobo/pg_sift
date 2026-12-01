@@ -286,7 +286,10 @@ sift_agg_group_absorb(SiftAggGroup *into, SiftAggGroup *from)
 	AggSet	   *fs = &from->set[0];
 	MemoryContext old = MemoryContextSwitchTo(into->cx);
 
-	SIFT_INVARIANT(into->nsets == 1 && from->spec == into->spec, "a table takes the groups of a table of its own statement and one set of keys");
+	SIFT_INVARIANT(into->nsets == 1 && (from->spec == into->spec ||
+				   (from->spec->nkeys == into->spec->nkeys && from->spec->naggs == into->spec->naggs &&
+					from->spec->key == into->spec->key && from->spec->agg == into->spec->agg)),
+				   "a table takes the groups of a table of its own statement and one set of keys");
 	into->dist_done = true;		/* the groups come with the counts of their distinct values, as records do */
 	if (fs->nk == 0)
 	{
