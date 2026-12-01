@@ -519,10 +519,14 @@ leaf_reads(const SiftAggRel *rel, int leaf, Oid typid)
 
 	switch (typid)
 	{
+		case FLOAT4OID:
+			return d->store == SIFT_COLS_F4;
 		case FLOAT8OID:
 			return d->store == SIFT_COLS_F8;
 		case BOOLOID:
 			return bool_leaf;
+		case NUMERICOID:
+			return rel->numeric_paths && rel->int_casts && int_leaf_fits(d, INT8OID);
 		case INT2OID:
 		case INT4OID:
 		case INT8OID:
@@ -541,16 +545,17 @@ sift_agg_json_read(const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
 				leaf;
 	Oid			typid = TEXTOID;
 
-	if (text != NULL && IsA(text, CoerceViaIO) && (((const CoerceViaIO *) text)->resulttype == FLOAT8OID || ((const CoerceViaIO *) text)->resulttype == BOOLOID ||
-											 is_int_type(((const CoerceViaIO *) text)->resulttype)))
+	if (text != NULL && IsA(text, CoerceViaIO))
 	{
 		typid = ((const CoerceViaIO *) text)->resulttype;
+		if (typid != FLOAT4OID && typid != FLOAT8OID && typid != NUMERICOID && typid != BOOLOID && !is_int_type(typid))
+			return false;
 		text = strip(((const CoerceViaIO *) text)->arg);
 	}
 	leaf = field_leaf(rel, text, true, &att, &key);
 	if (!scalar_leaf(rel, leaf) || !sift_agg_values_exact(rel) || !leaf_reads(rel, leaf, typid))
 		return false;
-	*out = (SiftAggCol) {.attno = att,.typid = typid,.jleaf = leaf + 1,.jint = is_int_type(typid)};
+	*out = (SiftAggCol) {.attno = att,.typid = typid,.jleaf = leaf + 1,.jint = is_int_type(typid) || typid == NUMERICOID};
 	return true;
 }
 
@@ -564,16 +569,18 @@ member_read(const Expr *e, List **path, Oid *typid, bool *jsonb_cast)
 	const Expr *x = strip(e);
 
 	*jsonb_cast = x != NULL && IsA(x, FuncExpr) && list_length(args_of(x)) == 1 &&
-		(func_of(x) == F_FLOAT8_JSONB || func_of(x) == F_INT2_JSONB || func_of(x) == F_INT4_JSONB || func_of(x) == F_INT8_JSONB || func_of(x) == F_BOOL_JSONB);
+		(func_of(x) == F_FLOAT4_JSONB || func_of(x) == F_FLOAT8_JSONB || func_of(x) == F_NUMERIC_JSONB || func_of(x) == F_INT2_JSONB || func_of(x) == F_INT4_JSONB || func_of(x) == F_INT8_JSONB || func_of(x) == F_BOOL_JSONB);
 	if (*jsonb_cast && !SIFT_JSON_NULL_CAST_RAISES)
 	{
 		*typid = ((const FuncExpr *) x)->funcresulttype;
 		return sift_agg_doc_chain(linitial(args_of(x)), path);
 	}
 	*typid = TEXTOID;
-	if (x != NULL && IsA(x, CoerceViaIO) && ((const CoerceViaIO *) x)->resulttype == FLOAT8OID)
+	if (x != NULL && IsA(x, CoerceViaIO))
 	{
-		*typid = FLOAT8OID;
+		*typid = ((const CoerceViaIO *) x)->resulttype;
+		if (*typid != FLOAT4OID && *typid != FLOAT8OID && *typid != NUMERICOID)
+			return NULL;
 		x = ((const CoerceViaIO *) x)->arg;
 	}
 	return x != NULL && (IsA(x, OpExpr) || IsA(x, FuncExpr)) && exprType((const Node *) x) == TEXTOID ? sift_agg_doc_chain(x, path) : NULL;
@@ -588,6 +595,8 @@ member_leaf_reads(const SiftAggRel *rel, int leaf, Oid typid, bool jsonb_cast)
 
 	if (typid == BOOLOID || typid == TEXTOID)
 		return cast && (typid == BOOLOID ? d->store == SIFT_COLS_INT && d->type == SIFT_COLT_BOOL : d->store == SIFT_COLS_STR);
+	if (typid == FLOAT4OID || typid == NUMERICOID)
+		return cast && leaf_reads(rel, leaf, typid);
 	return cast && (d->store == SIFT_COLS_F8 || (is_int_type(typid) && int_leaf_fits(d, typid)));
 }
 
@@ -606,7 +615,7 @@ sift_agg_json_map_member(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, 
 		return false;
 	if (sift_agg_rel_leaves(rel)->cols[leaf].parent < 0 && !jsonb_cast)
 		*path = NIL;
-	*out = (SiftAggCol) {.attno = att,.typid = typid,.jleaf = leaf + 1,.jsonb_cast = jsonb_cast};
+	*out = (SiftAggCol) {.attno = att,.typid = typid,.jleaf = leaf + 1,.jsonb_cast = jsonb_cast,.jint = typid == NUMERICOID};
 	return true;
 }
 

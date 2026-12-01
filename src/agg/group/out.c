@@ -35,7 +35,7 @@ sum_f64_datum(const SiftAggCall *a, const AggAcc *acc, bool *isnull)
 	if (isinf(sum) && !sift_agg_exact_float && fsum_flags(acc) == 0)
 		float_overflow_error();
 	if (sift_agg_kind_base(a->kind) == SAGG_SUM && a->arg.typid == FLOAT4OID)
-		return Float4GetDatum((float4) sum);
+		return DirectFunctionCall1(dtof, Float8GetDatum(sum));
 	return Float8GetDatum(sift_agg_kind_base(a->kind) == SAGG_SUM ? sum : sum / (double) n);
 }
 

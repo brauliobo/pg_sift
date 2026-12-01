@@ -184,7 +184,7 @@ member_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 fir
 	const Cell	m = leaves_cell(s, c, views, r, first, n, tid);
 	Datum		ignored;
 
-	return m.kind == MC_FLOAT && c->typid != FLOAT8OID && sift_agg_json_float_int(c->typid, m.f, &ignored) == SAGG_JX_INEXACT ? row_cell(s, c, tid) : m;
+	return m.kind == MC_FLOAT && c->cls != SAGG_C_F64 && sift_agg_json_float_int(c->typid, m.f, &ignored) == SAGG_JX_INEXACT ? row_cell(s, c, tid) : m;
 }
 
 /* the cell as the value of the column at i: false when its cast raises, or the list is no array */
@@ -204,10 +204,11 @@ put_cell(AggScan *s, AggCol *c, int i, const Cell *m)
 		return true;
 	}
 
-	if (m->kind == MC_FLOAT && c->typid == FLOAT8OID)
+	if (m->kind == MC_FLOAT && c->cls == SAGG_C_F64)
 	{
-		val.value = Float8GetDatum(m->f);
-		res = SAGG_JX_VALUE;
+		((double *) c->vec.data)[i] = m->f;
+		c->valid[i >> 6] |= UINT64CONST(1) << (i & 63);
+		return true;
 	}
 	else if (m->kind == MC_FLOAT)
 		res = sift_agg_json_float_int(c->typid, m->f, &val.value);
@@ -226,8 +227,8 @@ put_cell(AggScan *s, AggCol *c, int i, const Cell *m)
 		return res != SAGG_JX_RAISES;
 	if (c->typid == TEXTOID)
 		((SiftStrView *) c->vec.data)[i] = sift_vstr_make(val.text, val.tlen);
-	else if (c->typid == FLOAT8OID)
-		((double *) c->vec.data)[i] = DatumGetFloat8(val.value);
+	else if (c->cls == SAGG_C_F64)
+		((double *) c->vec.data)[i] = sift_agg_json_float(c->typid, val.value);
 	else
 		((int64 *) c->vec.data)[i] = sift_agg_json_int(c->typid, val.value);
 	c->valid[i >> 6] |= UINT64CONST(1) << (i & 63);
@@ -264,7 +265,7 @@ sift_f2_agg_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint6
 		raises = raises != NULL ? raises : MemoryContextAllocZero(s->batch_cx, SIFT_VEC_WORDS * sizeof(uint64));
 		raises[i >> 6] |= UINT64CONST(1) << (i & 63);
 	}
-	*v = (SiftVec) {.data = v->data,.valid = c->valid,.len = n,.all_valid = false,.dense = true,.type = c->typid == TEXTOID ? SVEC_STRVIEW : c->typid == FLOAT8OID ? SVEC_F64 : SVEC_I64};
+	*v = (SiftVec) {.data = v->data,.valid = c->valid,.len = n,.all_valid = false,.dense = true,.type = c->typid == TEXTOID ? SVEC_STRVIEW : c->cls == SAGG_C_F64 ? SVEC_F64 : SVEC_I64};
 	return raises;
 }
 

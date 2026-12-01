@@ -430,6 +430,8 @@ sift_agg_spec_reads_score(const SiftAggSpec *s)
 	return false;
 }
 
+extern Bitmapset *sift_agg_numeric_paths(const SiftAggSpec *spec);
+
 /* What the planner side tells of the relation a jsonb qual or read is bound against */
 typedef struct SiftAggRel
 {
@@ -440,6 +442,7 @@ typedef struct SiftAggRel
 	const SiftStoreSchema *table;	/* a sift_table: the schema of its store, whose attributes are those of the table */
 	const SiftStoreOps *ops;	/* the format of the index, NULL when it holds nothing of it (a stale index) */
 	const Bitmapset *notnull;	/* the attributes no row of the scan has NULL: a NOT NULL constraint holds them, or an inner unnest takes them apart */
+	bool		numeric_paths;
 	bool		int_casts;		/* the integer cast of the `->>` text of a key reads its integer leaf (SiftJsonbOps.int_casts, which a plan may turn off: AggPlan.members) */
 } SiftAggRel;
 
@@ -561,6 +564,12 @@ sift_agg_json_int(Oid typid, Datum value)
 		default:
 			return DatumGetBool(value);
 	}
+}
+
+static inline double
+sift_agg_json_float(Oid typid, Datum value)
+{
+	return typid == FLOAT4OID ? (double) DatumGetFloat4(value) : DatumGetFloat8(value);
 }
 
 /* The value of an exception as a column of class cls reads it (the `->>` text, its float8 or bool cast, or the cast of the jsonb to float8 or an integer), without raising: the scan raises only for the rows it keeps */

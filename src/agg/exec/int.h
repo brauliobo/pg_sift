@@ -23,6 +23,7 @@ typedef struct SiftAggState
 {
 	CustomScanState css;
 	SiftAggSpec *spec;
+	PlanState *fallback;
 	int			nsources;
 	SiftAggScanSrc *sources;		/* the index of the plan, or the index of each live partition of a partitioned table */
 	MemoryContext gcx;

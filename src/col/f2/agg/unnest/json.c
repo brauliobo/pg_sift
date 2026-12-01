@@ -57,7 +57,7 @@ sift_f2_unnest_json_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftB
 			if (res != SAGG_JX_VALUE)
 				continue;
 			if (u->cols[i].cls == SAGG_C_F64)
-				((double *) u->jdata[i])[r] = DatumGetFloat8(val.value);
+				((double *) u->jdata[i])[r] = sift_agg_json_float(json_type(u, i), val.value);
 			else if (u->cols[i].cls == SAGG_C_TEXT)
 				((SiftStrView *) u->jdata[i])[r] = sift_vstr_make(val.text, val.tlen);
 			else

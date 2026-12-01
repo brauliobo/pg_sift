@@ -111,6 +111,17 @@ sift_agg_linear_sum(const SiftAggLinear *lin, SiftI128 sum, int64 n, SiftI128 *o
 	return true;
 }
 
+Bitmapset *
+sift_agg_numeric_paths(const SiftAggSpec *spec)
+{
+	Bitmapset *paths = NULL;
+
+	for (int j = 0; j < spec->naggs; j++)
+		if (spec->agg[j].arg.typid == NUMERICOID && spec->agg[j].arg.jleaf > 0)
+			paths = bms_add_member(paths, spec->agg[j].arg.jleaf - 1);
+	return paths;
+}
+
 static bool
 agg_cubeable(const SiftAggSpec *spec, const SiftAggCall *a, bool sketches, bool paths)
 {

@@ -226,6 +226,7 @@ sift_f2_agg_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, i
 
 		if (!is_exception(cv, r) || !((s->bs.mask[i >> 6] >> (i & 63)) & 1))
 			continue;
+		SIFT_INVARIANT(c->typid != NUMERICOID, "a numeric path is exact before the vector scan starts");
 		SIFT_INVARIANT(cv->xpay[r] != NULL, "a value a leaf of a JSON key could not hold has its payload");
 		s->read_again[i >> 6] |= UINT64CONST(1) << (i & 63);
 		res = sift_agg_json_exception_read(c->typid, c->jsonb_cast, cv->xpay[r], cv->xplen[r], s->batch_cx, &val);
@@ -239,7 +240,7 @@ sift_f2_agg_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, i
 		if (c->cls == SAGG_C_TEXT)
 			((SiftStrView *) v->data)[i] = strview_of(val.text, val.tlen);
 		else if (c->cls == SAGG_C_F64)
-			((double *) v->data)[i] = DatumGetFloat8(val.value);
+			((double *) v->data)[i] = sift_agg_json_float(c->typid, val.value);
 		else
 			((int64 *) v->data)[i] = sift_agg_json_int(c->typid, val.value);
 		c->valid[i >> 6] |= UINT64CONST(1) << (i & 63);

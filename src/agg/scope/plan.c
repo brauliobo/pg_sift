@@ -87,7 +87,7 @@ measure_of(const ScopePlan *p, const Expr *arg)
 		SiftStoreSchema sch;
 		SiftAggCol	measure;
 		List	   *keys;
-		SiftAggRel	rel = {.relid = p->fact->relid,.reloid = p->spec.relid,.index = p->index,.ops = p->ops};
+		SiftAggRel	rel = {.relid = p->fact->relid,.reloid = p->spec.relid,.index = p->index,.ops = p->ops,.numeric_paths = true};
 
 		if (p->ops->jsonb == NULL || !p->ops->jsonb->exact_values)
 			return -1;
@@ -100,7 +100,9 @@ measure_of(const ScopePlan *p, const Expr *arg)
 			return -1;
 		if (!sift_agg_json_read(&rel, arg, &measure) && !sift_agg_json_map_member(&rel, arg, &measure, &keys))
 			return -1;
-		if ((sift_agg_rel_leaves(&rel)->cols[measure.jleaf - 1].store == SIFT_COLS_F8) != (measure.typid == FLOAT8OID))
+		const SiftColStore store = sift_agg_rel_leaves(&rel)->cols[measure.jleaf - 1].store;
+
+		if (store != (measure.typid == FLOAT4OID ? SIFT_COLS_F4 : measure.typid == FLOAT8OID ? SIFT_COLS_F8 : SIFT_COLS_INT))
 			return -1;
 		col  = measure.attno;
 		path = measure.jleaf;
@@ -144,7 +146,8 @@ compile_agg(ScopePlan *p, Aggref *a)
 		if (arg == NULL || (m = measure_of(p, arg)) < 0)
 			return false;
 		g.arg = (SiftAggCol) {.attno = m,.typid = exprType((const Node *) arg),.scale = p->layout.meas_scale[m]};
-		if (g.kind != SAGG_COUNT && !is_int(g.arg.typid) && g.arg.typid != NUMERICOID && !(g.arg.typid == FLOAT8OID && !sift_agg_exact_float))
+		if (g.kind != SAGG_COUNT && !is_int(g.arg.typid) && g.arg.typid != NUMERICOID &&
+			(sift_agg_class(g.arg.typid) != SAGG_C_F64 || (sift_agg_exact_float && (g.kind == SAGG_SUM || g.kind == SAGG_AVG))))
 			return false;
 	}
 	if (p->spec.naggs == p->cap_aggs)
@@ -771,27 +774,6 @@ sift_agg_scope_spec_unpack(const List *ints)
 	return s;
 }
 
-/*
- * The aggregate over the join as written, with the columns of the tuple the node leaves (tlist): what the node runs when no read of the summary or scan of the members answers. It is the plan
- * PostgreSQL makes: hashed only without ordered aggregates, else over the join sorted by the group pathkeys, which hold the order of the aggregates PostgreSQL marked presorted (DISTINCT, ORDER BY)
- */
-static Path *
-fallback_path(const ScopePlan *p, List *tlist, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra, double groups)
-{
-	PlannerInfo *root = p->root;
-	AggClauseCosts costs = {0};
-	const bool	hashed = root->processed_groupClause != NIL && root->numOrderedAggs == 0 && grouping_is_hashable(root->processed_groupClause);
-	AggStrategy strategy = hashed ? AGG_HASHED : root->parse->groupClause != NIL ? AGG_SORTED : AGG_PLAIN;
-	PathTarget *scan = make_pathtarget_from_tlist(tlist);
-	Path	   *in = input_rel->cheapest_total_path;
-
-	if (!hashed && !pathkeys_contained_in(root->group_pathkeys, in->pathkeys))
-		in = (Path *) create_sort_path(root, input_rel, in, root->group_pathkeys, -1.0);
-	get_agg_clause_costs(root, AGGSPLIT_SIMPLE, &costs);
-	set_pathtarget_cost_width(root, scan);
-	return (Path *) create_agg_path(root, out, in, scan, strategy, AGGSPLIT_SIMPLE, root->processed_groupClause, (List *) extra->havingQual, &costs, groups);
-}
-
 /* The share of the facts the scan of the members of the key reads: the router keeps the granules of the key, which are the share of the facts the join keeps when the parts are sorted by the
  * member, and nearly all of them when the members are spread */
 static double
@@ -866,7 +848,7 @@ add_scope_path(ScopePlan *p, RelOptInfo *input_rel, RelOptInfo *out, GroupPathEx
 	cp->path.parent = out;
 	cp->path.pathtarget = out->reltarget;
 	cp->path.rows = groups;
-	cp->custom_paths = list_make1(fallback_path(p, p->spec.scan ? p->fact_tlist : p->scan_tlist, input_rel, out, extra, groups));
+	cp->custom_paths = list_make1(sift_agg_postgres_path(p->root, input_rel, out, make_pathtarget_from_tlist(p->spec.scan ? p->fact_tlist : p->scan_tlist), (List *) extra->havingQual, groups));
 	if (p->spec.scan)
 		scan_price(p, input_rel, groups, &cp->path, linitial(cp->custom_paths), &prices);
 	else

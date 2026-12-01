@@ -6,8 +6,13 @@
 
 #include "lib/stringinfo.h"
 #include "nodes/value.h"
+#include "utils/memutils.h"
 
 #include "col/f2/store/ops_int.h"
+#include "col/f2/cache.h"
+#include "col/f2/f2.h"
+#include "col/f2/l0/stage.h"
+#include "col/f2/store/jsonb_path.h"
 #include "col/f2/store/store.h"
 
 /* the path text the shredder gives a leaf of the keys of path below the attribute named name: name.k1.k2 */
@@ -48,19 +53,19 @@ leaf_at(const SiftF2Store *st, int att, const List *path, const char *suffix, bo
 }
 
 static bool
-float8_leaf(const SiftColDef *d)
+float_leaf(const SiftColDef *d)
 {
-	return d->store == SIFT_COLS_F8 && d->type == SIFT_COLT_FLOAT8;
+	return d->store == SIFT_COLS_F4 || d->store == SIFT_COLS_F8;
 }
 
-/* a leaf of the numbers or the booleans of a path: float8, integers or bool */
+/* a leaf of the numbers or the booleans of a path: floats, integers or bool */
 static bool
 value_leaf(const SiftColDef *d)
 {
-	return float8_leaf(d) || (d->store == SIFT_COLS_INT && ((d->type >= SIFT_COLT_INT2 && d->type <= SIFT_COLT_INT8) || d->type == SIFT_COLT_BOOL));
+	return float_leaf(d) || (d->store == SIFT_COLS_INT && ((d->type >= SIFT_COLT_INT2 && d->type <= SIFT_COLT_INT8) || d->type == SIFT_COLT_BOOL));
 }
 
-/* the leaf of the values of the map whose member the path names (`doc.a.*` for doc -> 'a' -> 'k'), when they are float8 or text and the keys are text; -1: none */
+/* the leaf of the values of the map whose member the path names (`doc.a.*` for doc -> 'a' -> 'k'), when they are floats or text and the keys are text; -1: none */
 static int
 map_value_leaf(const SiftF2Store *st, int att, const List *path)
 {
@@ -74,7 +79,7 @@ map_value_leaf(const SiftF2Store *st, int att, const List *path)
 		else if (st->schema->cols[c].parent == group)
 			value = c;
 	return key >= 0 && value >= 0 && st->schema->cols[key].store == SIFT_COLS_STR &&
-		(float8_leaf(&st->schema->cols[value]) || st->schema->cols[value].store == SIFT_COLS_STR) ? value : -1;
+		(float_leaf(&st->schema->cols[value]) || st->schema->cols[value].store == SIFT_COLS_STR) ? value : -1;
 }
 
 int
@@ -105,4 +110,74 @@ sift_f2_jsonb_path_declared(Oid relid, bool is_table, int att, const List *path)
 	st = sift_f2_store_from_oid(relid);
 	return leaf_at(st, att, path, "", false) >= 0 || leaf_at(st, att, path, "[]", false) >= 0 ||
 		(path != NIL && leaf_at(st, att, list_copy_head(path, list_length(path) - 1), ".*", false) >= 0);
+}
+
+bool
+sift_f2_path_granule_exact(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const SiftVariantExcSummary *exc)
+{
+	const SiftGranuleDesc *gd = &dir[exc->granule];
+	bool	   *want = palloc0(part->hdr.ncols * sizeof(bool));
+	char	   *rec = palloc(gd->data_len);
+	SiftGranuleView v;
+	uint8		tags[SIFT_GRANULE_ROWS];
+
+	want[exc->col] = true;
+	sift_part_read_granule_into(rel, part, exc->granule, want, gd, rec);
+	v = sift_granule_open_part(rel, part, rec, gd->data_len, gd);
+	sift_granule_tags(&v, exc->col, tags);
+	pfree(rec);
+	pfree(want);
+	for (int r = 0; r < gd->nrows; r++)
+		if (!sift_f2_path_tag_exact(tags[r]))
+			return false;
+	return true;
+}
+
+static bool
+part_paths_exact(Relation rel, const SiftF2Store *store, const SiftPartDesc *d, uint32 part_id, const Bitmapset *paths)
+{
+	SiftPart   *part = sift_part_open_desc(rel, d, part_id);
+	uint64		len;
+	const SiftVariantExcSummary *exc = sift_part_read_section(rel, part, SEC_VARIANT_EXC, &len);
+	const SiftGranuleDesc *dir = exc == NULL ? NULL : sift_part_granule_dir(rel, part);
+	const int16 *phys = store == NULL ? NULL : sift_f2_store_part_phys(store,
+		store->host->build_col_map(store, rel, part, CurrentMemoryContext), CurrentMemoryContext);
+
+	for (int leaf = bms_next_member(paths, -1); leaf >= 0; leaf = bms_next_member(paths, leaf))
+	{
+		const int col = phys == NULL ? leaf : phys[leaf];
+
+		if (col < 0 || col >= part->hdr.ncols)
+			return false;
+		for (uint64 i = 0; exc != NULL && i < len / sizeof(*exc); i++)
+			if (exc[i].col == col && !sift_f2_path_granule_exact(rel, part, dir, &exc[i]))
+				return false;
+	}
+	return true;
+}
+
+bool
+sift_f2_jsonb_paths_exact(Relation rel, bool is_table, const Bitmapset *paths)
+{
+	const SiftF2Store *store = is_table ? sift_f2_store_open(rel) : NULL;
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift exact paths", ALLOCSET_SMALL_SIZES);
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	bool exact = !sift_stage_has_pending(rel);
+
+	for (int p = 0; exact && p < plan->npartitions; p++)
+	{
+		exact = !BlockNumberIsValid(plan->partitions[p].l0_slab_blk);
+		for (int j = 0; exact && j < plan->partlists[p].nparts; j++)
+		{
+			const SiftPartDesc *d = &plan->partlists[p].parts[j];
+			MemoryContext old = MemoryContextSwitchTo(cx);
+
+			exact = !BlockNumberIsValid(d->col_delta_blk) &&
+				part_paths_exact(rel, store, d, (uint32) plan->partitions[p].part_id, paths);
+			MemoryContextSwitchTo(old);
+			MemoryContextReset(cx);
+		}
+	}
+	MemoryContextDelete(cx);
+	return exact;
 }

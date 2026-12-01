@@ -172,17 +172,10 @@ bits_double(int64 bits)
 static Datum
 float_datum(const SiftAggCall *a, const SiftScopeLeafAgg *l, uint64 nn)
 {
-	switch (a->kind)
-	{
-		case SAGG_SUM:
-			return Float8GetDatum(l->sum_f);
-		case SAGG_AVG:
-			return Float8GetDatum(l->sum_f / (double) nn);
-		case SAGG_MIN:
-			return Float8GetDatum(bits_double(l->min));
-		default:
-			return Float8GetDatum(bits_double(l->max));
-	}
+	const double v = a->kind == SAGG_SUM ? l->sum_f : a->kind == SAGG_AVG ? l->sum_f / (double) nn :
+		bits_double(a->kind == SAGG_MIN ? l->min : l->max);
+
+	return a->restype == FLOAT4OID ? DirectFunctionCall1(dtof, Float8GetDatum(v)) : Float8GetDatum(v);
 }
 
 static Datum
@@ -199,7 +192,7 @@ agg_datum(const SiftAggCall *a, const SiftScopeCubeAcc *c, bool *isnull)
 		*isnull = true;
 		return (Datum) 0;
 	}
-	if (a->arg.typid == FLOAT8OID)
+	if (sift_agg_class(a->arg.typid) == SAGG_C_F64)
 		return float_datum(a, l, nn);
 	switch (a->kind)
 	{

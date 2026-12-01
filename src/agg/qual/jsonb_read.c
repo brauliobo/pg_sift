@@ -57,6 +57,8 @@ text_cast_in(Oid typid)
 {
 	switch (typid)
 	{
+		case FLOAT4OID:
+			return float4in;
 		case FLOAT8OID:
 			return float8in;
 		case INT2OID:
@@ -106,6 +108,8 @@ jsonb_cast_fn(Oid typid)
 			return jsonb_int8;
 		case BOOLOID:
 			return jsonb_bool;
+		case FLOAT4OID:
+			return jsonb_float4;
 		default:
 			return jsonb_float8;
 	}
@@ -120,7 +124,7 @@ sift_agg_json_exception_read(Oid typid, bool jsonb_cast, const char *payload, ui
 	char	   *s;
 	SiftAggJsonExc res;
 
-	if (jsonb_cast && typid != FLOAT8OID)
+	if (jsonb_cast && sift_agg_class(typid) != SAGG_C_F64)
 	{
 		res = jsonb_scalar_read(typid, payload, len, &out->value);
 		MemoryContextSwitchTo(old);

@@ -58,7 +58,7 @@ path_leaf(const SiftColDef *d)
 {
 	return d->parent < 0 && d->lane == 0 && d->lanes < 2 && d->kind == SIFT_COLK_SCALAR && d->path[0] != '\0' &&
 		!(d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE | SIFT_COLD_LOSSY)) &&
-		(d->type == SIFT_COLT_FLOAT8 || (d->type >= SIFT_COLT_INT2 && d->type <= SIFT_COLT_INT8));
+		(d->type == SIFT_COLT_FLOAT4 || d->type == SIFT_COLT_FLOAT8 || (d->type >= SIFT_COLT_INT2 && d->type <= SIFT_COLT_INT8));
 }
 
 static bool
@@ -163,18 +163,19 @@ sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc
 		else if (sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL && sc->shape.ndims < SIFT_SCOPE_DIMS_CAP)
 			sc->dim_leaf[sc->shape.ndims++] = i;
 	}
-	/* Older summaries use the same slots for ordinary measures. */
-	for (int i = 0; i < store->ncols && sc->shape.nmeas < SIFT_SCOPE_MEAS_CAP; i++)
-	{
-		const SiftColDef *d = &store->schema->cols[i];
-		const uint32 bit = UINT32_C(1) << sc->shape.nmeas;
+	/* Keep the measure positions of summaries built before float4 paths. */
+	for (int f4 = 0; f4 <= 1; f4++)
+		for (int i = 0; i < store->ncols && sc->shape.nmeas < SIFT_SCOPE_MEAS_CAP; i++)
+		{
+			const SiftColDef *d = &store->schema->cols[i];
+			const uint32 bit = UINT32_C(1) << sc->shape.nmeas;
 
-		if (!path_leaf(d) || !sift_f2s_kept(store, sp, i))
-			continue;
-		sc->path_meas        |= bit;
-		sc->shape.float_meas |= is_float(d) ? bit : 0;
-		sc->meas_leaf[sc->shape.nmeas++] = i;
-	}
+			if (!path_leaf(d) || (d->type == SIFT_COLT_FLOAT4) != f4 || !sift_f2s_kept(store, sp, i))
+				continue;
+			sc->path_meas        |= bit;
+			sc->shape.float_meas |= is_float(d) ? bit : 0;
+			sc->meas_leaf[sc->shape.nmeas++] = i;
+		}
 	/* STOR[STOR-SCOPE-04]: cube measure min/max for every int/float leaf (24 months * keys * 40 B) */
 	sc->shape.minmax = true;
 }

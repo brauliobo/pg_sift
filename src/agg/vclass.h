@@ -122,7 +122,7 @@ sift_agg_jvatt_base(bool jtype, bool jint, Oid typid)
 		return typid == BOOLOID ? SIFT_AGG_JPRES_VATT : SIFT_AGG_JTYPE_VATT;
 	if (jint)
 		return SIFT_AGG_JINT_VATT;
-	return typid == FLOAT8OID ? SIFT_AGG_JF8_VATT : typid == BOOLOID ? SIFT_AGG_JB_VATT : typid == INT8OID ? SIFT_AGG_JHELD_VATT : SIFT_AGG_JTEXT_VATT;
+	return typid == FLOAT8OID || typid == FLOAT4OID ? SIFT_AGG_JF8_VATT : typid == BOOLOID ? SIFT_AGG_JB_VATT : typid == INT8OID ? SIFT_AGG_JHELD_VATT : SIFT_AGG_JTEXT_VATT;
 }
 
 #endif							/* SIFT_AGG_VCLASS_H */
