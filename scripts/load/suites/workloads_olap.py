@@ -27,13 +27,15 @@ TIGHT = (WIDE + ' LIMIT 5',
          "SELECT grp, count(*) FROM e_bm WHERE body @@> 'wire OR switch' GROUP BY grp ORDER BY 2 DESC, 1 LIMIT 5")
 
 
-def cancels(victims: list):
-    """a session that cancels the statement of one of VICTIMS every 30 ms (their backends read before the phase: a victim is busy in its own thread)"""
+def cancels(victims: list, every: float = 0.03, wait_ok: bool = False):
+    """a session that cancels the statement of one of VICTIMS every EVERY s (their backends read before the phase: a victim is busy in its own thread)"""
     pids = [v.pid for v in victims]
 
     def cancel(w, i):
-        time.sleep(0.03)
-        w.do(f'SELECT pg_cancel_backend({pids[i % len(pids)]})')
+        time.sleep(every)
+        v = victims[i % len(pids)]
+        if not wait_ok or v.ok > 0:
+            w.do(f'SELECT pg_cancel_backend({pids[i % len(pids)]})')
     return cancel
 
 

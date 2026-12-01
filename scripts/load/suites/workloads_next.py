@@ -141,15 +141,16 @@ def conc_upsert_fk_unique(ctx):
 
 CACHE = 'pgsql_tmp_sift_tier.'
 COLD = 20000
-SPAN = 2500
+SPAN = 500
+PART = 2000
 PEEK = ('SELECT grp, count(*), sum(v), max({p}) FROM {t} WHERE id BETWEEN {lo} AND {hi} GROUP BY grp ORDER BY grp',
         'SELECT count(*), sum(v), min({p}) FROM {t} WHERE id BETWEEN {lo} AND {hi} AND id % 7 = 3')
 
 
 def peek(i: int) -> str:
-    """statement I of a reader: SPAN rows of the cold part (about 2.7 MB of the store) read from the sift_table and its twin in one snapshot"""
-    q, lo = PEEK[i % 2], i * SPAN % COLD
-    return snap(q.format(t='tc', p='md5(pad)', lo=lo, hi=lo + SPAN), q.format(t='tc_tw', p='pad', lo=lo, hi=lo + SPAN))
+    """statement I of a reader: SPAN rows of one part of the cold/warm table read from the sift_table and its twin in one snapshot"""
+    q, lo = PEEK[i % 2], 1 + (i * PART) % (COLD + 1000)
+    return snap(q.format(t='tc', p='md5(pad)', lo=lo, hi=lo + SPAN - 1), q.format(t='tc_tw', p='pad', lo=lo, hi=lo + SPAN - 1))
 
 
 def cold(t: str, uri: str) -> str:
@@ -162,9 +163,10 @@ def cold(t: str, uri: str) -> str:
 
 
 def cache_kb(store: str) -> int:
-    """the bytes in the tier cache directories of the cluster of STORE (the runner counts the .tmp. files left in them)"""
+    """the bytes in the tier cache directories of the cluster of STORE"""
     root = os.path.join(os.path.dirname(store), 'base', 'pgsql_tmp')
-    names = [os.path.join(root, d, f) for d in os.listdir(root) if d.startswith(CACHE) for f in os.listdir(os.path.join(root, d))] if os.path.isdir(root) else []
+    names = [os.path.join(dp, f) for d in (os.listdir(root) if os.path.isdir(root) else ()) if d.startswith(CACHE)
+             for dp, _, fs in os.walk(os.path.join(root, d)) for f in fs]
     return sum(os.path.getsize(p) for p in names if os.path.exists(p)) // 1024
 
 
@@ -192,10 +194,11 @@ def feat_tier_cache_evict_storm(ctx):
         w.do(f"SELECT sift.set_tier_policy('tc', '{uri}', '{30 + i % 2 * 10} days'); UPDATE sift.tier_policies SET cache_mb = 16 WHERE relid = 'tc'::regclass")
 
     f0 = [fds(w.pid, store) for w in ws]
-    busy = ctx.phase({'r': (ws[:6], read), 'c': (ws[6:7], cancels(ws[:6])), 'w': (ws[7:8], write), 'm': (ws[8:], rebind)}, 2.0)
+    every = 0.08 * (2 if ctx.cores < 4 or ctx.assert_build else 1)
+    busy = ctx.phase({'r': (ws[:6], read), 'c': (ws[6:7], cancels(ws[:6], every=every, wait_ok=True)), 'w': (ws[7:8], write), 'm': (ws[8:], rebind)}, 2.0)
     f1 = [fds(w.pid, store) for w in ws]
     ctx.close_sessions()
-    twin = sum(w.ledger for w in ws[:6]) + sum(halves_differ(db.run(peek(i))) for i in range(0, COLD // SPAN + 1, 3))
+    twin = sum(w.ledger for w in ws[:6]) + sum(halves_differ(db.run(peek(i))) for i in range(0, (COLD + 1000) // PART + 1))
     return base(ctx, busy, 'r', oracle_mismatch=twin, fd_delta=fd_delta(f0, f1), tiered=moved, cancelled=busy['r'].expected, cache_kb=cache_kb(store))
 
 

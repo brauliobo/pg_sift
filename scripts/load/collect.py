@@ -46,8 +46,10 @@ def leak_rules(path: str = LEAKCHECK) -> list:
 
 LEAKS = re.compile('|'.join([r for r, _ in leak_rules()] + ['cache lookup failed', 'could not find block containing chunk', r'\[XX000\]']))
 SEP = "SELECT '__SIFT_SEP__'"
-TIER_TMP = """SELECT count(*) FROM (SELECT d FROM pg_ls_dir('base/pgsql_tmp', true, false) d WHERE d LIKE 'pgsql_tmp_sift_tier.%') t,
-  LATERAL pg_ls_dir('base/pgsql_tmp/' || t.d, true, false) f WHERE f LIKE '%.tmp.%'"""
+TIER_TMP = """SELECT count(*) FROM (SELECT 'base/pgsql_tmp/' || d AS p FROM pg_ls_dir('base/pgsql_tmp', true, false) d WHERE d LIKE 'pgsql_tmp_sift_tier.%') t,
+  LATERAL pg_ls_dir(t.p, true, false) s,
+  LATERAL (SELECT s AS f WHERE s LIKE '%.tmp.%' UNION ALL
+           SELECT f FROM pg_ls_dir(CASE WHEN coalesce((pg_stat_file(t.p || '/' || s, true)).isdir, false) THEN t.p || '/' || s END, true, false) f WHERE f LIKE '%.tmp.%') u"""
 
 
 class Observer:
