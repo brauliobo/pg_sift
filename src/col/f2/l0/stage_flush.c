@@ -526,16 +526,38 @@ reroute(SiftTxnStage *st, const SiftManifestRead *now)
  * Each buffer for its partition, which the writes lock themselves for as long as they change it: the writers of a hot partition go to its directory without the lock. False when a split or a merge
  * took a partition since the manifest was read, with the buffers of the partitions before it written and renewed
  */
+typedef struct FlushedPart
+{
+	uint64		part_id;
+	uint8		key_lo[SIFT_BOUND_BYTES];
+} FlushedPart;
+
+static void
+note_flushed_part(FlushedPart **flushed, int *nflushed, int *cap, const SiftStagePart *p)
+{
+	if (*nflushed == *cap)
+	{
+		*cap = *cap > 0 ? *cap * 2 : 16;
+		*flushed = *flushed != NULL ? repalloc(*flushed, *cap * sizeof(FlushedPart)) : palloc(*cap * sizeof(FlushedPart));
+	}
+	(*flushed)[*nflushed].part_id = p->part_id;
+	memcpy((*flushed)[*nflushed].key_lo, p->key_lo, SIFT_BOUND_BYTES);
+	(*nflushed)++;
+}
+
 static bool
-flush_parts(Relation rel, SiftTxnStage *st, const SiftManifestRead *now, DelRun *runs, int nruns)
+flush_parts(Relation rel, SiftTxnStage *st, const SiftManifestRead *now, DelRun *runs, int nruns, FlushedPart **flushed, int *nflushed, int *cap)
 {
 	for (int i = 0; i < st->nparts; i++)
 	{
 		SiftStagePart *p = &st->parts[i];
 
 		CHECK_FOR_INTERRUPTS();
+		if (p->rb->n == 0)
+			continue;
 		if (flush_part(rel, st, p, run_of(runs, nruns, now, p), key_hi_of(now, sift_stage_route(now, p->key_lo))) == SIFT_L0_MOVED)
 			return false;
+		note_flushed_part(flushed, nflushed, cap, p);
 		sift_stage_renew_part(st, p);
 	}
 	return true;
@@ -547,6 +569,9 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 	SiftManifestRead now;
 	DelRun	   *runs;
 	int			nruns;
+	FlushedPart *flushed = NULL;
+	int			nflushed = 0,
+				cap = 0;
 
 	if (st->nparts == 0)
 		return;
@@ -563,21 +588,23 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 			reroute(st, &now);
 		nruns = 0;
 		runs = at_end ? del_runs(st, &now, &nruns) : NULL;
-		if (flush_parts(rel, st, &now, runs, nruns))
+		if (flush_parts(rel, st, &now, runs, nruns, &flushed, &nflushed, &cap))
 			break;
 		if (tries + 1 == SIFT_STAGE_ROUTE_TRIES)
 			retries_exhausted(rel);
 		if (at_end)
 			drop_done_deletes(st, runs, nruns);
 	}
-	for (int i = 0; i < st->nparts; i++)
+	sift_stage_reset_parts(st);
+	for (int i = 0; i < nflushed; i++)
 	{
-		const SiftStagePart *p = &st->parts[i];
 		SiftPartitionEntry entry;
 
-		if (sift_manifest_find_entry(rel, p->part_id, p->key_lo, &entry))
+		if (sift_manifest_find_entry(rel, flushed[i].part_id, flushed[i].key_lo, &entry))
 			sift_f2_maint_note_parts(rel, &entry, 1, NULL, NULL);
 	}
+	if (flushed != NULL)
+		pfree(flushed);
 	if (at_end)
 		drop_done_deletes(st, runs, nruns);
 }

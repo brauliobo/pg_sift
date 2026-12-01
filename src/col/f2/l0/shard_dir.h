@@ -27,6 +27,7 @@
 #define SIFT_L0_FLUSH_ASYNC			1U		/* queue SIFT_MK_SLAB_FLUSH */
 #define SIFT_L0_FLUSH_QUEUED		2U		/* a writer has queued it */
 #define SIFT_L0_FLUSH_NOW			3U		/* the hard cap: the writer flushes inline */
+#define SIFT_L0_FLUSH_RUNNING		4U		/* a writer is flushing it inline */
 
 #define SIFT_L0_PAGE_DATA_OFFSET	SIFT_PAGE_DATA_OFFSET
 
@@ -130,6 +131,7 @@ typedef struct SiftL0ScanVisitor
 	void		(*refs) (void *ctx, const SiftL0HeapRef *refs, uint32 n);	/* the references of a SIFT_L0_SLAB_HEAPREF page, oldest page last */
 	void		(*page) (void *ctx, BlockNumber blk, const char *pg);
 	void		(*after_page) (void *ctx, BlockNumber blk);
+	bool		(*stop) (void *ctx);
 	void	   *ctx;
 } SiftL0ScanVisitor;
 

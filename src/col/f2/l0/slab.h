@@ -96,6 +96,9 @@ extern uint64 sift_l0_slab_rows(Relation rel, uint64 part_id, BlockNumber head);
 /* The stamp of the chain at head: one page header read for each page, no batch decoded */
 extern SiftChainStamp sift_l0_slab_stamp(Relation rel, uint64 part_id, BlockNumber head);
 
+/* The stamp and address envelope [tid_min, tid_max] of the rows in the slab at head (tid_max 0 when empty) */
+extern void sift_l0_slab_tid_bounds(Relation rel, uint64 part_id, BlockNumber head, const SiftPartSpec *spec, SiftChainStamp *stamp, uint64 *tid_min, uint64 *tid_max);
+
 /* Reads the rows of the chain at head into rb (its kinds are those of the columns): a chain of batches as they are, a chain of heap references as the rows of the tuples snap sees; the pages of the chain are returned when asked */
 extern void sift_l0_slab_read(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, BlockNumber **pages, int *npages);
 extern void sift_l0_slab_read_tid(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, uint64 tid);

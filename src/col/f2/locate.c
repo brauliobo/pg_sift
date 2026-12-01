@@ -209,6 +209,15 @@ typedef struct TidSlot
 	int32		part;
 } TidSlot;
 
+typedef struct SlabEnv
+{
+	BlockNumber head;
+	SiftChainStamp stamp;
+	uint64		tid_min;
+	uint64		tid_max;
+	bool		known;
+} SlabEnv;
+
 /* The parts of the manifest of one version, by address; made when a lookup meets the version first and kept (one for each relation file of the backend) until another version comes */
 typedef struct TidIndex
 {
@@ -223,6 +232,7 @@ typedef struct TidIndex
 	IntervalTree tree;
 	int			nloose;
 	TidSlot    *loose;			/* the parts without one: every address may be in them */
+	SlabEnv    *slabs;			/* [v->npartitions] cached TID envelopes of un-flushed slabs, lazily filled */
 	dlist_node	lru_node;		/* in tid_lru, the one used longest ago first */
 	dlist_node	rel_node;		/* in the list of its relation */
 } TidIndex;
@@ -379,7 +389,7 @@ tid_index_build(const SiftPlanSnapshot *v, MemoryContext parent)
 }
 
 /* The index of the version of the manifest the view has, kept for the next lookup; one of a view that lists micro-slabs is made for the lookup, in mcxt */
-static const TidIndex *
+static TidIndex *
 tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 {
 	TidIndex   *e;
@@ -423,6 +433,7 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 		e->tree = built.tree;
 		e->n = built.n;
 		e->nloose = built.nloose;
+		e->slabs = NULL;
 		e->manifest_version = built.manifest_version;
 		e->tick = built.tick;
 		dlist_move_tail(&tids.lru, &e->lru_node);
@@ -822,13 +833,68 @@ sift_f2_locate_order(Relation rel, SiftF2Store *store, uint64 tid)
 	return key;
 }
 
+static bool
+slab_env_check(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *entry, SlabEnv *env, uint64 tid, bool refresh)
+{
+	if (!env->known || env->head != entry->l0_slab_blk)
+	{
+		sift_l0_slab_tid_bounds(rel, entry->part_id, entry->l0_slab_blk, &store->spec, &env->stamp, &env->tid_min, &env->tid_max);
+		env->head = entry->l0_slab_blk;
+		env->known = true;
+	}
+	else if (refresh)
+	{
+		SiftChainStamp stamp = sift_l0_slab_stamp(rel, entry->part_id, entry->l0_slab_blk);
+
+		if (env->stamp.lsn == stamp.lsn && env->stamp.count == stamp.count && env->stamp.pages == stamp.pages)
+			return false;
+		sift_l0_slab_tid_bounds(rel, entry->part_id, entry->l0_slab_blk, &store->spec, &env->stamp, &env->tid_min, &env->tid_max);
+	}
+	return env->tid_max != 0 && tid >= env->tid_min && tid <= env->tid_max;
+}
+
+static bool
+locate_in_slabs(Relation rel, const SiftF2Store *store, const SiftPlanSnapshot *v, TidIndex *ix, uint64 tid, SiftF2Loc *loc)
+{
+	bool		any = false;
+
+	for (int i = 0; i < v->npartitions; i++)
+	{
+		const SiftPartitionEntry *entry = &v->partitions[i];
+
+		CHECK_FOR_INTERRUPTS();
+		if (entry->l0_slab_blk == InvalidBlockNumber)
+			continue;
+		any = true;
+		if (ix->slabs == NULL)
+			ix->slabs = MemoryContextAllocZero(ix->cx, Max(v->npartitions, 1) * sizeof(SlabEnv));
+		if (slab_env_check(rel, store, entry, &ix->slabs[i], tid, false) &&
+			sift_f2_slab_locate_tid(rel, store, entry, tid, loc))
+			return true;
+	}
+	if (!any)
+		return false;
+	for (int i = 0; i < v->npartitions; i++)
+	{
+		const SiftPartitionEntry *entry = &v->partitions[i];
+
+		CHECK_FOR_INTERRUPTS();
+		if (entry->l0_slab_blk == InvalidBlockNumber)
+			continue;
+		if (slab_env_check(rel, store, entry, &ix->slabs[i], tid, true) &&
+			sift_f2_slab_locate_tid(rel, store, entry, tid, loc))
+			return true;
+	}
+	return false;
+}
+
 bool
 sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2Loc *loc)
 {
 	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = rel->rd_rel->relkind == RELKIND_INDEX};
 	MemoryContext pins;
-	MemoryContext slab = NULL;
 	const SiftPlanSnapshot *v;
+	TidIndex   *ix;
 	VisitPart	vp;
 
 	if (sift_stage_holds_in(rel, tid, tid))
@@ -836,23 +902,12 @@ sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleL
 	pins = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
 	tid_visit_begin(pins);
 	v = sift_plan_cache_get(rel, pins);
+	ix = tid_index_of(rel, v, pins);
 	vp = (VisitPart) {rel, store, v, tid, tid, true, load, locate_cb, &a};
-	tid_index_visit(tid_index_of(rel, v, pins), tid, tid, visit_part, &vp);
+	tid_index_visit(ix, tid, tid, visit_part, &vp);
 
-	for (int i = 0; i < v->npartitions && !a.found; i++)
-	{
-		const SiftPartitionEntry *entry = &v->partitions[i];
-		SiftPartDesc desc;
-
-		CHECK_FOR_INTERRUPTS();
-		if (entry->l0_slab_blk == InvalidBlockNumber)
-			continue;
-		if (slab == NULL)
-			slab = sift_mem_allocset_create(pins, "sift f2 point slab");
-		if (sift_f2_slab_desc_read(rel, store, entry, &desc, slab, tid))
-			(void) visit_desc(&vp, entry, &desc);
-		MemoryContextReset(slab);
-	}
+	if (!a.found)
+		a.found = locate_in_slabs(rel, store, v, ix, tid, loc);
 	MemoryContextDelete(pins);
 	return a.found;
 }
