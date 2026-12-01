@@ -261,7 +261,7 @@ rows_order_cost(const AggPlan *p, double bound, double kept, double fed, double 
 	}
 	if (kept * sift_gtopk_row_bytes(p->spec.nkeys + 1, copied) > (double) work_mem * 1024)
 	{
-		sift_cost_sort(&sort, p->root, NIL, 0, 0, fed, width, cpu_operator_cost * (p->spec.ntopk - 1),
+		sift_cost_internal_sort(&sort, p->root, 0, fed, width, cpu_operator_cost * (p->spec.ntopk - 1),
 					  work_mem, p->spec.topk_ties ? -1 : bound);
 		return sort.startup_cost;
 	}

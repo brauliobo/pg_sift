@@ -138,8 +138,19 @@ INSERT INTO unique_partition SELECT g, g FROM generate_series(10001, 15000) g;
 INSERT INTO unique_partition VALUES (6000, 1);
 INSERT INTO unique_partition VALUES (16000, 1);
 SELECT count(*) FILTER (WHERE has_slab) AS slabs, sum(nparts) AS parts FROM sift._test_f2_partitions('unique_partition_i');
+INSERT INTO unique_partition VALUES (100, 2);
+INSERT INTO unique_partition VALUES (11000, 2);
+INSERT INTO unique_partition VALUES (6000, 2);
+INSERT INTO unique_partition VALUES (16000, 2);
+-- PostgreSQL 17 rejects speculative insertion on non-btree unique indexes.
+SELECT current_setting('server_version_num')::int >= 180000 AS speculative_unique \gset
+\if :speculative_unique
 INSERT INTO unique_partition VALUES (100, 2), (11000, 2), (6000, 2), (16000, 2), (7000, 2), (17000, 2)
 	ON CONFLICT (id) DO UPDATE SET value = excluded.value;
+\else
+UPDATE unique_partition SET value = 2 WHERE id IN (100, 11000, 6000, 16000);
+INSERT INTO unique_partition VALUES (7000, 2), (17000, 2);
+\endif
 SELECT array_agg(value ORDER BY id) AS replaced_or_inserted FROM unique_partition WHERE id IN (100, 11000, 6000, 16000, 7000, 17000);
 SELECT count(*) AS rows, count(DISTINCT id) AS keys FROM unique_partition;
 DROP TABLE unique_partition;

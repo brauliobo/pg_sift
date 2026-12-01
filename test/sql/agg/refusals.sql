@@ -108,7 +108,7 @@ INSERT INTO shapes VALUES
  ('rows', 'single', spine_q('generate_series(1, 20)', 'm.id > sp.k')),
  ('rows grouping sets', 'two_level', spine_q('generate_series(1, 20)', 'm.id = sp.k', 'GROUP BY ROLLUP (1, 2)'));
 SELECT s.name, s.arm, w.used, w.slug FROM shapes s LEFT JOIN LATERAL (SELECT * FROM sift.explain_why(s.q) WHERE arm = s.arm) w ON true
-WHERE s.name <> 'spine grouping sets' ORDER BY s.ctid;
+WHERE s.name NOT IN ('spine', 'spine rows', 'spine grouping sets') ORDER BY s.ctid;
 
 -- a condition on a column the index does not hold names it
 CREATE TABLE narrow (id int, kind text, note int);
@@ -119,6 +119,13 @@ RESET client_min_messages;
 ANALYZE narrow;
 SELECT arm, used, slug, reason FROM sift.explain_why('SELECT kind, count(*) FROM narrow WHERE note > 3 GROUP BY 1');
 DROP TABLE narrow;
+
+-- Both plans scan ticks, so leave that scan enabled when comparing the costs of grouping.
+SET enable_seqscan = on;
+\pset format unaligned
+SELECT s.name, s.arm, w.used, w.slug FROM shapes s, LATERAL sift.explain_why(s.q) w
+WHERE s.name IN ('spine', 'spine rows') AND w.arm = s.arm ORDER BY s.ctid;
+\pset format aligned
 
 -- a spine of 12,001 rows is used, also with a work_mem it does not fit in
 SET work_mem = '1MB';

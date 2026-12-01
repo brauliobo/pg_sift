@@ -313,13 +313,17 @@ typedef UpperUniquePath SiftSortedUniquePath;
 #define SIFT_PLANNER_ARGS(q)	(q), query_string, cursorOptions, boundParams
 #endif
 
+static inline void
+sift_cost_internal_sort(Path *path, PlannerInfo *root, Cost cost, double rows, int width, Cost cmp, int mem, double limit)
+{
 #if PG_VERSION_NUM >= 180000
-#define sift_cost_sort(path, root, keys, disabled, cost, rows, width, cmp, mem, limit) \
-	cost_sort((path), (root), (keys), (disabled), (cost), (rows), (width), (cmp), (mem), (limit))
+	cost_sort(path, root, NIL, 0, cost, rows, width, cmp, mem, limit);
 #else
-#define sift_cost_sort(path, root, keys, disabled, cost, rows, width, cmp, mem, limit) \
-	cost_sort((path), (root), (keys), (cost), (rows), (width), (cmp), (mem), (limit))
+	cost_sort(path, root, NIL, cost, rows, width, cmp, mem, limit);
+	path->startup_cost -= sift_sort_disabled_cost();
+	path->total_cost -= sift_sort_disabled_cost();
 #endif
+}
 
 /* subquery_planner names its plan and takes an alternative root (19); the name is the sub-select's alias, as PostgreSQL's own call of it makes it */
 #if PG_VERSION_NUM >= 190000

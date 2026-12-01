@@ -340,8 +340,23 @@ SELECT count(*) FILTER (WHERE has_slab) AS slabs, sum(nparts) AS parts FROM sift
      2 |     2
 (1 row)
 
+INSERT INTO unique_partition VALUES (100, 2);
+ERROR:  duplicate key value violates unique constraint "unique_partition_i"
+INSERT INTO unique_partition VALUES (11000, 2);
+ERROR:  duplicate key value violates unique constraint "unique_partition_i"
+INSERT INTO unique_partition VALUES (6000, 2);
+ERROR:  duplicate key value violates unique constraint "unique_partition_i"
+INSERT INTO unique_partition VALUES (16000, 2);
+ERROR:  duplicate key value violates unique constraint "unique_partition_i"
+-- PostgreSQL 17 rejects speculative insertion on non-btree unique indexes.
+SELECT current_setting('server_version_num')::int >= 180000 AS speculative_unique \gset
+\if :speculative_unique
 INSERT INTO unique_partition VALUES (100, 2), (11000, 2), (6000, 2), (16000, 2), (7000, 2), (17000, 2)
 	ON CONFLICT (id) DO UPDATE SET value = excluded.value;
+\else
+UPDATE unique_partition SET value = 2 WHERE id IN (100, 11000, 6000, 16000);
+INSERT INTO unique_partition VALUES (7000, 2), (17000, 2);
+\endif
 SELECT array_agg(value ORDER BY id) AS replaced_or_inserted FROM unique_partition WHERE id IN (100, 11000, 6000, 16000, 7000, 17000);
  replaced_or_inserted 
 ----------------------

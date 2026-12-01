@@ -423,7 +423,7 @@ rows_total(const TopNPlan *p, double k, double page)
 		width += avg > 0 ? avg : get_typavgwidth(p->spec.key[i].typid, -1);
 	}
 	sift_agg_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan);
-	sift_cost_sort(&sort, p->root, NIL, 0, scan + fetch * rows + cpu_operator_cost * p->rel->tuples * list_length(p->quals),
+	sift_cost_internal_sort(&sort, p->root, scan + fetch * rows + cpu_operator_cost * p->rel->tuples * list_length(p->quals),
 			  rows, width + (payload ? sizeof(uint64) : 0), 0, work_mem, p->spec.with_ties ? -1 : k);
 	return sort.startup_cost + (sort.total_cost - sort.startup_cost) * Min(k, rows) / rows + (cpu_tuple_cost + (payload ? fetch : 0)) * page;
 }
