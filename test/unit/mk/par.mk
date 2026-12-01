@@ -57,3 +57,7 @@ TESTS    += agg/ht/core agg/ht/spill
 AUTOSTUB += agg/ht/core agg/ht/spill
 LIB_agg/ht/core  = agg/ht/ht.c agg/kern/hash.c
 LIB_agg/ht/spill = agg/ht/spill.c agg/ht/rec.c agg/ht/ht.c agg/kern/hash.c
+
+TESTS += core/par/group
+LIB_core/par/group = $(POOL_LIB) $(GROUP_LIB)
+FX_core/par/group  = $(HOST)

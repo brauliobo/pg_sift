@@ -305,12 +305,14 @@ static bool armed;
 void		(*pgshim_error_hook) (void);
 int			pgshim_sqlstate;
 char		pgshim_errmsg[512];
+char pgshim_errhint[512];
 char		pgshim_errloc[128];
 
 bool
 errstart(int elevel, const char *domain)
 {
 	pgshim_sqlstate = 0;
+	pgshim_errhint[0] = '\0';
 	return elevel >= ERROR;
 }
 
@@ -371,6 +373,11 @@ errdetail_internal(const char *fmt,...)
 int
 errhint(const char *fmt,...)
 {
+	va_list		ap;
+
+	va_start(ap, fmt);
+	vsnprintf(pgshim_errhint, sizeof(pgshim_errhint), fmt, ap);
+	va_end(ap);
 	return 0;
 }
 

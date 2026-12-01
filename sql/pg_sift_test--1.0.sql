@@ -138,28 +138,7 @@ CREATE FUNCTION sift._test_live_repair(index regclass, nsb int4, sbs int4[], OUT
 CREATE FUNCTION sift._test_churn(index regclass, seed int8, maxbytes int8) RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_test_churn' LANGUAGE C STRICT;
 
--- Kernels module (src/bm25/kernels/test.c): bit-exact SIMD checks through sift.simd.
-CREATE FUNCTION sift._test_kern_fmv_equiv(seed int8, iters int4) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_kern_fmv_equiv' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_kern_digest(seed int8, iters int4) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_kern_digest' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_kern_equiv(seed int8, iters int4) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_kern_equiv' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_kern_attr_equiv(seed int8, iters int4) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_kern_attr_equiv' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_kern_bm25(tf int4, dl int4, k1 float4, b float4, avgdl float4,
-									 w float4) RETURNS float4
-	AS 'MODULE_PATHNAME', 'sift_test_kern_bm25' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_kern_bound(tf int4, dl int4, k1 float4, b float4, avgdl float4) RETURNS int4
-	AS 'MODULE_PATHNAME', 'sift_test_kern_bound' LANGUAGE C STRICT;
 
--- Column kernels (src/col/f1/kern/test.c): a digest of all kernel outputs on random inputs, per SIMD level and through sift.simd.
-CREATE FUNCTION sift._test_col_kernels(level int4, seed int4) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_col_kernels' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_col_kernels_active(seed int4) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_col_kernels_active' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_col_level() RETURNS text
-	AS 'MODULE_PATHNAME', 'sift_test_col_level' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_simd_detected() RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_test_simd_detected' LANGUAGE C STRICT;
 
@@ -203,16 +182,6 @@ CREATE FUNCTION sift._test_filter(tids tid[], lossy_blocks int8[], maxbytes int8
 								  OUT has bool[], OUT block_mismatches int8)
 	AS 'MODULE_PATHNAME', 'sift_test_filter' LANGUAGE C STRICT;
 
--- The bounds of core/range.h against an oracle (src/core/range_test.c): for order, successor, span, range and depth the checks made and failed, over rounds random cases
-CREATE FUNCTION sift._test_range_check(seed int8, rounds int4, flags int4 DEFAULT 0) RETURNS int8[]
-	AS 'MODULE_PATHNAME', 'sift_test_range_check' LANGUAGE C STRICT;
--- The TID bridge of core/tidbridge.h against an oracle of sorted keys (src/core/tidbridge_test.c): the checks made and failed for each of layout, kinds, nomiss, exact, masks,
--- filter, budget, order, scores, rowloc, docids, point, reset and intersect, over rounds random scenarios
-CREATE FUNCTION sift._test_tidbridge_check(seed int8, rounds int4) RETURNS int8[]
-	AS 'MODULE_PATHNAME', 'sift_test_tidbridge_check' LANGUAGE C STRICT;
--- The radix sort of core/cmp.h (src/core/cmp_test.c): n entries of random keys of bits1 and bits2 bits (bits2 < 0: one key) moved by offsets, sorted by it and by the comparison sort: do the arrays agree?
-CREATE FUNCTION sift._test_radix_sort(n int4, bits1 int4, bits2 int4, offset1 int8, offset2 int8, seed int8) RETURNS bool
-	AS 'MODULE_PATHNAME', 'sift_test_radix_sort' LANGUAGE C STRICT;
 
 -- The rings of core/ring.h (src/core/ring_test.c): _test_ring_start puts the count of every ring that many slots from the wrap of 32 bits (and empties the table of _test_ring_sites),
 -- _test_ring_sites lists the rings that took slots since, with the times their count wrapped; _test_ring_walk takes slots of a ring of its own across 2^31 and 2^32.
@@ -223,10 +192,6 @@ CREATE FUNCTION sift._test_ring_sites(OUT site text, OUT takes int8, OUT wraps i
 CREATE FUNCTION sift._test_ring_walk(slots int4, steps int4) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_ring_walk' LANGUAGE C STRICT;
 
--- The pacer of the maintenance worker (src/core/maint/pacer_test.c): _test_pacer_decide runs the law on a load, _test_pacer_starve and _test_pacer_yield the priority of the tiers at the times
--- they are given, _test_pacer_foreground feeds the averages of the foreground, _test_pacer_snapshot reads what a worker last sampled, _test_pacer_reset empties the telemetry.
-CREATE FUNCTION sift._test_pacer_decide(active int4, slots int4, ewma_us int8, base_us int8, yields int4, base_delay_ms int4) RETURNS text
-	AS 'MODULE_PATHNAME', 'sift_test_pacer_decide' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_pacer_starve(tier int4, at_us int8) RETURNS void
 	AS 'MODULE_PATHNAME', 'sift_test_pacer_starve' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_pacer_yield(tier int4, at_us int8) RETURNS bool
@@ -267,9 +232,6 @@ CREATE FUNCTION sift._test_row_key_bytes(idx regclass, n int) RETURNS int8
 -- n syntax checks of the value of an option (preagg, rollup_leaves, calendar_columns), asked in a context of their own (src/col/f1/test/alloc.c): the bytes that context holds, exact
 CREATE FUNCTION sift._test_option_syntax_bytes(option text, opt text, n int) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_option_syntax_bytes' LANGUAGE C STRICT;
--- whether sift_col_bits_any reads past the words of a vector of n bits (src/col/f1/test/alloc.c): true when it found a bit in the set words that follow
-CREATE FUNCTION sift._test_bits_any_bounds(n int) RETURNS bool
-	AS 'MODULE_PATHNAME', 'sift_test_bits_any_bounds' LANGUAGE C STRICT;
 -- Memory trackers (src/core/memtrack.h): the trackers this backend ran and the most memory each held at a measurement; reset clears the marks.
 CREATE FUNCTION sift._test_mem_highwater(reset bool DEFAULT false, OUT scope text, OUT peak int8, OUT budget int8, OUT begins int8, OUT checks int8, OUT parent text) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_mem_highwater' LANGUAGE C STRICT;
@@ -286,15 +248,7 @@ CREATE FUNCTION sift._test_read_stats(reset bool DEFAULT false, OUT key text, OU
 CREATE FUNCTION sift._test_bridge_search(idx regclass, q text, tids tid[], k int8, budget_kb int4, OUT ctid tid, OUT score float4) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_bridge_search' LANGUAGE C STRICT;
 
--- Column engine L1 (src/col/f1/enc/test.c): random batches, chunks, zones and predicates against a naive evaluation of the same rows.
--- checks: how many comparisons ran; failures: how many differed (the first few are reported as warnings); encodings: bit mask of the
--- chunk encodings written (CONST, PACK of up to 7 / 9..15 / 17..31 bits, FOR 8, 16, 32, 64; bit 8: a text leaf of 16-bit codes; bit 9: a blob of the chunk codec), 767 when all were seen.
-CREATE FUNCTION sift._test_col_enc_roundtrip(seed int4, nrows int4, rounds int4 DEFAULT 4, OUT checks int8, OUT failures int8, OUT encodings int8) RETURNS record
-	AS 'MODULE_PATHNAME', 'sift_test_col_enc_roundtrip' LANGUAGE C STRICT;
 
--- Size of the encoded unit record of a full superblock (74,496 rows) for typical column shapes.
-CREATE FUNCTION sift._test_col_enc_sizes(OUT shape text, OUT rows int8, OUT bytes int8, OUT bytes_per_row float8) RETURNS SETOF record
-	AS 'MODULE_PATHNAME', 'sift_test_col_enc_sizes' LANGUAGE C STRICT;
 
 -- Write buffer lanes of the column engine (src/col/f1/wbuf_test.c), on an index of the BM25 access method created on an empty table.
 -- Rows are generated from (seed, id) over a schema of orders with line items; prepare gives the index that schema's hash
@@ -480,9 +434,6 @@ CREATE FUNCTION sift._test_col_set_damage(index regclass, units int4, OUT blobs 
 										  OUT cut_accepted int8, OUT named int8, OUT named_accepted int8, OUT damaged int8, OUT accepted int8, OUT missed int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_col_set_damage' LANGUAGE C STRICT;
 
--- the bytes of the key presence summary of an array of keys when it fits a budget, -1 when it does not (src/col/f1/test/set_damage.c)
-CREATE FUNCTION sift._test_col_set_budget(keys int8[], max_bytes int4) RETURNS int4
-	AS 'MODULE_PATHNAME', 'sift_test_col_set_budget' LANGUAGE C STRICT;
 
 CREATE FUNCTION sift._test_col_super_damage(index regclass, OUT supers int8, OUT damaged int8, OUT refused int8, OUT unnoticed int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_col_super_damage' LANGUAGE C STRICT;
@@ -492,9 +443,6 @@ CREATE FUNCTION sift._test_col_run_damage(index regclass, units int4, OUT blobs 
 CREATE FUNCTION sift._test_col_zone_flags(index regclass, OUT units int8, OUT jnull_units int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_col_zone_flags' LANGUAGE C STRICT;
 
--- Shredder (src/col/shred/test.c, docs/COL-SHRED.md)
-CREATE FUNCTION sift._test_shred_spec(spec text) RETURNS text
-	AS 'MODULE_PATHNAME', 'sift_test_shred_spec' LANGUAGE C STRICT;
 -- kind: col (a slot), list (a list under a parent element: ord = first element, val = count), ovf (the overflow reasons of a column)
 CREATE FUNCTION sift._test_shred(doc jsonb, spec text, max_elems int4 DEFAULT 0, max_bytes int4 DEFAULT 0,
 								 OUT kind text, OUT path text, OUT parent int4, OUT ord int4, OUT key text,
@@ -505,42 +453,9 @@ CREATE FUNCTION sift._test_shred_count(doc jsonb, spec text) RETURNS int8
 CREATE FUNCTION sift._test_shred_summary(doc jsonb, spec text, OUT path text, OUT absent int4, OUT nulls int4,
 										 OUT vals int4, OUT overflow int4, OUT min text, OUT max text) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_shred_summary' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shred_kern_level() RETURNS text
-	AS 'MODULE_PATHNAME', 'sift_test_shred_kern_level' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shred_kern_digest(seed int8, iters int4) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_shred_kern_digest' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shred_kern_equiv(seed int8, iters int4) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_shred_kern_equiv' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_shred_kern_rate(kernel text, n int4, iters int4) RETURNS float8
 	AS 'MODULE_PATHNAME', 'sift_test_shred_kern_rate' LANGUAGE C STRICT;
 
--- Column codec (src/col/codec/test.c): chunks through the backend, sift.simd and the build's LZ4/zstd.
--- kind 0 integers, 1 float4 keys, 2 float8 keys; NULL elements are NULL slots (decode returns the filler there)
-CREATE FUNCTION sift._test_cc_encode(keys int8[], kind int4, policy text) RETURNS bytea
-	AS 'MODULE_PATHNAME', 'sift_test_cc_encode' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_cc_decode(blob bytea, verify bool DEFAULT true) RETURNS int8[]
-	AS 'MODULE_PATHNAME', 'sift_test_cc_decode' LANGUAGE C STRICT;
--- tag: 1 constant, 2 bit-packed, 3 plain bytes, 4 delta, 5 runs, 6 dictionary, 7 decimal floats, 8 wrapped, 9 common divisor
-CREATE FUNCTION sift._test_cc_info(blob bytea, OUT kind int4, OUT n int4, OUT min int8, OUT max int8,
-								   OUT tag int4, OUT bytes int4) RETURNS record
-	AS 'MODULE_PATHNAME', 'sift_test_cc_info' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_cc_filter(blob bytea, lo int8, hi int8, OUT rows int4[], OUT sum int8) RETURNS record
-	AS 'MODULE_PATHNAME', 'sift_test_cc_filter' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_cc_get(blob bytea, rownum int4) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_cc_get' LANGUAGE C STRICT;
--- whether the build has the library: 'lz4' or 'zstd' (SIFT_NO_LZ4=1 / SIFT_NO_ZSTD=1 leave one out)
-CREATE FUNCTION sift._test_cc_has(alg text) RETURNS bool
-	AS 'MODULE_PATHNAME', 'sift_test_cc_has' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_cc_key(float8) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_cc_key' LANGUAGE C STRICT IMMUTABLE;
-CREATE FUNCTION sift._test_cc_unkey(int8) RETURNS float8
-	AS 'MODULE_PATHNAME', 'sift_test_cc_unkey' LANGUAGE C STRICT IMMUTABLE;
-CREATE FUNCTION sift._test_cc_digest(seed int8, iters int4) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_cc_digest' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_cc_equiv(seed int8, iters int4) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_cc_equiv' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_cc_corrupt(seed int8, iters int4, OUT raised int8, OUT decoded int8) RETURNS record
-	AS 'MODULE_PATHNAME', 'sift_test_cc_corrupt' LANGUAGE C STRICT;
 
 -- Table module (src/table/f1/load/refusal.c): why the bulk load of a sift_table keeps the write buffers (NULL: it qualifies)
 CREATE FUNCTION sift._test_tbl_bulk_refusal(tbl regclass) RETURNS text
@@ -579,17 +494,11 @@ CREATE FUNCTION sift._test_tbl_tagged(tbl regclass) RETURNS int4
 CREATE FUNCTION sift._test_tbl_hot_probes() RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_tbl_hot_probes' LANGUAGE C STRICT;
 
--- the record of a write buffer page of one row whose slot and record length are given: true when it is handed out, an error when it reaches past the page
-CREATE FUNCTION sift._test_tbl_page_rec(slot int4, inline_len int4) RETURNS bool
-	AS 'MODULE_PATHNAME', 'sift_test_tbl_page_rec' LANGUAGE C STRICT;
 
 -- the bytes a continuation page of an overflow row holds when it was given `piece` of them and these flags: an error when the page is damaged
 CREATE FUNCTION sift._test_tbl_ovf_piece(piece int4, flags int4) RETURNS int4
 	AS 'MODULE_PATHNAME', 'sift_test_tbl_ovf_piece' LANGUAGE C STRICT;
 
--- the same for a record of inline_len bytes that ends `over` bytes past the end of the page's data (0: the largest record a page holds)
-CREATE FUNCTION sift._test_tbl_page_rec_end(inline_len int4, over int4) RETURNS bool
-	AS 'MODULE_PATHNAME', 'sift_test_tbl_page_rec_end' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_col_run_file_damage(index regclass, stride int4, OUT runs int8, OUT damaged int8, OUT refused int8, OUT unnoticed int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_col_run_file_damage' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_col_set_file_damage(index regclass, stride int4, OUT runs int8, OUT damaged int8, OUT refused int8, OUT unnoticed int8) RETURNS record
@@ -750,11 +659,6 @@ CREATE FUNCTION sift._test_col_log_cache(OUT entries int8, OUT bytes int8) RETUR
 CREATE FUNCTION sift._test_col_log_hidden(reset bool DEFAULT false) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_col_log_hidden' LANGUAGE C STRICT;
 
--- the xid stamp of a segment (col/f1/xstamp.c): the stamp of rows whose latest inserter is top, of which those in open had not finished, and the union of two stamps; next:base:open (hex)
-CREATE FUNCTION sift._test_xstamp_pack(top int8, open int8[]) RETURNS text
-	AS 'MODULE_PATHNAME', 'sift_test_xstamp_pack' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_xstamp_union(a text, b text) RETURNS text
-	AS 'MODULE_PATHNAME', 'sift_test_xstamp_union' LANGUAGE C STRICT;
 
 -- the scope summary (col/f2/agg/scope/) against a brute force over a synthetic entity table: the lines of one scenario, the last one failures=N
 CREATE FUNCTION sift._test_scope_summary(scenario text, seed int8) RETURNS text

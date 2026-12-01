@@ -7,7 +7,6 @@ src/col/f1/test/	src/col/test.c	ctest_
 src/col/f1/seg_write/	src/col/seg_write.c	segw_
 src/col/f1/seg/	src/col/seg.c	seg_
 src/table/f1/funcs_test.c	src/table/v1/funcs.c	
-src/col/dictshm_test.c	src/col/dictshm.c	
 src/col/f1/keycols/	src/col/keycols.c	
 src/col/f1/keycols/	src/col/keycols_cube.c	
 src/col/f1/keycols/	src/col/keycols_gorder.c	
@@ -391,7 +390,6 @@ src/bm25/kernels/avx2.c	src/bm25/kernels_avx2.c
 src/bm25/kernels/avx512.c	src/bm25/kernels_avx512.c	
 src/bm25/kernels/int.h	src/bm25/kernels_int.h	
 src/bm25/kernels/neon.c	src/bm25/kernels_neon.c	
-src/bm25/kernels/test.c	src/bm25/kernels_test.c	
 src/bm25/merge/merge.c	src/bm25/merge.c	
 src/bm25/merge/merge.h	src/bm25/merge.h	
 src/bm25/merge/ranges.c	src/bm25/merge_ranges.c	
@@ -436,7 +434,6 @@ src/col/codec/kern.c	src/col/codec_kern.c
 src/col/codec/neon.c	src/col/codec_neon.c	
 src/col/codec/parse.c	src/col/codec_parse.c	
 src/col/codec/policy.c	src/col/codec_policy.c	
-src/col/codec/test.c	src/col/codec_test.c	
 src/col/codec/vec.h	src/col/codec_vec.h	
 src/col/codec/write.c	src/col/codec_write.c	
 src/col/dictshm/dictshm.c	src/col/dictshm.c	
@@ -793,7 +790,6 @@ src/col/f1/amscan/int.h	src/col/v1/amscan/amscan_int.h
 src/col/f1/batch/batch.c	src/col/v1/batch.c	
 src/col/f1/batch/dead.c	src/col/v1/batch_dead.c	
 src/col/f1/batch/int.h	src/col/v1/batch_int.h	
-src/col/f1/batch/test.c	src/col/v1/batch_test.c	
 src/col/f1/batch/unit.c	src/col/v1/batch_unit.c	
 src/col/f1/build/int.h	src/col/v1/build/build_int.h	
 src/col/f1/conn/conn.c	src/col/v1/conn.c	
@@ -806,8 +802,6 @@ src/col/f1/dict/int.h	src/col/v1/dict/dict_int.h
 src/col/f1/enc/enc.c	src/col/v1/enc.c	
 src/col/f1/enc/enc.h	src/col/v1/enc.h	
 src/col/f1/enc/int.h	src/col/v1/enc_int.h	
-src/col/f1/enc/test.c	src/col/v1/enc_test.c	
-src/col/f1/enc/test_int.h	src/col/v1/enc_test_int.h	
 src/col/f1/gorder/gorder.c	src/col/v1/gorder.c	
 src/col/f1/gorder/gorder.h	src/col/v1/gorder.h	
 src/col/f1/gorder/leaf.c	src/col/v1/gorder_leaf.c	

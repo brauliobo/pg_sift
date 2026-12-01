@@ -1,5 +1,4 @@
 # RULE	FILE	SITES -- the sites of the memory rules of scripts/check/memory.sh that a file has today; a clean-up lowers the count and a file never goes above it. A new row is not the fix: the allocation takes the budget of its tracker (core/memtrack.h) or its cache (core/cachebudget.h)
-defaultsizes	col/codec/test.c	1
 defaultsizes	col/shred/shred.c	2
 defaultsizes	col/f1/amscan/amscan.c	4
 defaultsizes	col/f1/amscan/ordered.c	3
@@ -10,8 +9,6 @@ defaultsizes	col/f1/build/run.c	6
 defaultsizes	col/f1/build/spill.c	2
 defaultsizes	col/f1/cluster.c	1
 defaultsizes	col/f1/colspool.c	3
-defaultsizes	col/f1/enc/test.c	2
-defaultsizes	col/f1/kern/test.c	1
 defaultsizes	col/f1/keycols/cube.c	1
 defaultsizes	col/f1/keycols/keycols.c	3
 defaultsizes	col/f1/maint/dvfold.c	1

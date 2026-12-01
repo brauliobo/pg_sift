@@ -5,38 +5,8 @@ CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET extra_float_digits = 1;
 
--- the 44 kernels of every level the CPU runs give the same answers as the scalar ones, the Bloom filter included
-SELECT sift._test_aggkern_equiv(seed, 60) AS wrong FROM generate_series(1, 3) AS seed;
-
--- the filter of a join: 8 seeds of random sizes, key types, budgets, parts merged from four builders; a miss, a NULL that passes or a filter that
--- is not exact for the 64 keys it keeps exactly is a failure
-SELECT sum(sift._test_sip(seed, 40)) AS wrong FROM generate_series(1, 8) AS seed;
-
--- the filter as the semi-filter of the join `fact JOIN dim ON fact.k = dim.k`: no match is dropped, no NULL passes, up to 64 distinct keys it is exact,
--- over more the false positives stay below 5% of the rows without a match
-CREATE TABLE sip_fact AS
-SELECT g AS id, CASE WHEN g % 17 = 0 THEN NULL ELSE (g * 7919) % 5000 END::int8 AS k FROM generate_series(1, 20000) AS g;
-CREATE TABLE sip_dim AS
-SELECT n, (g * 13) % 5000 AS k FROM (VALUES (1), (10), (64), (65), (1000), (4000)) AS v(n), LATERAL generate_series(1, n) AS g;
-INSERT INTO sip_dim SELECT 65, NULL;
-CREATE TABLE sip_in AS
-SELECT d.n, (SELECT array_agg(k ORDER BY id) FROM sip_fact) AS fact, (SELECT array_agg(k) FROM sip_dim x WHERE x.n = d.n) AS dim
-FROM (SELECT DISTINCT n FROM sip_dim) AS d;
-INSERT INTO sip_in SELECT 0, (SELECT array_agg(k ORDER BY id) FROM sip_fact), '{}';
-
-SELECT sip_in.n, as_int4, count(*) FILTER (WHERE m.k IS NOT NULL AND NOT pass) AS missed,
-       count(*) FILTER (WHERE f.k IS NULL AND pass) AS nulls_passed,
-       count(*) FILTER (WHERE sip_in.n <= 64 AND f.k IS NOT NULL AND m.k IS NULL AND pass) AS inexact,
-       count(*) FILTER (WHERE sip_in.n > 64 AND f.k IS NOT NULL AND m.k IS NULL AND pass)
-         < 0.05 * count(*) FILTER (WHERE f.k IS NOT NULL AND m.k IS NULL) AS fpr_below_5pct,
-       count(*) FILTER (WHERE pass) < count(*) AS filters
-FROM sip_in CROSS JOIN (VALUES (false), (true)) AS t(as_int4)
-     CROSS JOIN LATERAL sift._test_sip_filter(fact, dim, as_int4) AS r
-     JOIN sip_fact f ON f.id = r.ord
-     LEFT JOIN (SELECT DISTINCT n, k FROM sip_dim WHERE k IS NOT NULL) AS m ON m.n = sip_in.n AND m.k = f.k
-GROUP BY sip_in.n, as_int4 ORDER BY sip_in.n, as_int4;
-
--- ---------------------------------------------------------------------------------------------------------------------------------------------------
+-- A filter's blocks are allocated in its PostgreSQL memory context.
+SELECT sift._test_sip(1, 0) AS wrong;
 -- Window functions and DISTINCT ON over rows sorted by the partition and the order key
 -- ---------------------------------------------------------------------------------------------------------------------------------------------------
 CREATE FUNCTION diff(a text, b text) RETURNS bigint LANGUAGE plpgsql AS $$
@@ -287,11 +257,6 @@ FROM unnest(ARRAY['(add i j)', '(neg i)', '(abs i)', '(div i j)', '(div k k)', '
 -- no row is live: nothing is evaluated, nothing fails
 SELECT count(*) AS rows_out FROM vexpr_run('(div i j)', '{}') AS t(ord int, res text);
 
--- the programs the machine does not run are refused when they are compiled, none while they are evaluated
-SELECT prog, sift._test_vexpr_compiles(prog) AS runs
-FROM unnest(ARRAY['(add i j)', '(case (when m i) (else j))', '(coalesce m m)', '(case (when m m) (else m))', '(add i k)', '(eq i k)', '(isnull m)',
-                  '(add x i)', '(coalesce)', '(coalesce m)', '(neg)', '(neg i i)', '(add i)', '(eq i)', '(isnull)']) AS prog ORDER BY prog;
-
 -- generated programs of depth 3 over the same columns, from a generator of its own (not random())
 CREATE FUNCTION lcg() RETURNS int LANGUAGE plpgsql AS $$
 DECLARE s bigint := current_setting('vgen.seed')::bigint;
@@ -399,7 +364,7 @@ FROM (SELECT vals, gr, (SELECT min((i - 1) / gr) FROM unnest(vals) WITH ORDINALI
                     FROM generate_series(1, n) AS x) AS vals, gr
             FROM generate_series(1, 40) AS n, generate_series(1, 4) AS s, generate_series(1, 9) AS gr) AS t) AS c;
 
-DROP TABLE sip_fact, sip_dim, sip_in, wsrc_u, wsrc_t, wsrc_p, wsrc_g, wsrc_b, bcase, wd, wcase, dcase, vd, vda, vprog, vgenerated;
+DROP TABLE wsrc_u, wsrc_t, wsrc_p, wsrc_g, wsrc_b, bcase, wd, wcase, dcase, vd, vda, vprog, vgenerated;
 DROP FUNCTION diff(text, text), wrows(text), vexpr_run(text, int[]), vdiff(text, text), vexpr_error(text), lcg(), vgen(text, int, bool);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

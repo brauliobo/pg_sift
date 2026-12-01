@@ -3,9 +3,7 @@ bm25/rescan_context	38
 agg/scoped_lookup_cost	56
 agg/part/placeholder	41
 agg/jsonb/array	169
-col/shred/spec	44
 col/track/key_quoted	45
-col/batch_bits_bounds	41
 col/conn/declare	52
 col/scope/declare	66
 bm25/read/dict_ids	52

@@ -4,3 +4,7 @@ MAINT_TESTS = core/maint/sched core/maint/drain
 TESTS    += $(MAINT_TESTS)
 AUTOSTUB += $(MAINT_TESTS)
 $(foreach t,$(MAINT_TESTS),$(eval XFLAGS_$(t) = -D_GNU_SOURCE -Wno-unused-function))
+
+TESTS    += core/maint/pacer
+AUTOSTUB += core/maint/pacer
+LIB_core/maint/pacer = core/maint/pacer.c

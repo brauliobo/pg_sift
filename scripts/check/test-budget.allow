@@ -282,7 +282,6 @@ sql	agg/hybrid/multimodal_facet.sql	2	predates the budget of test/README.md
 sql	agg/hybrid/tidbridge_bm25.sql	1	predates the budget of test/README.md
 sql	agg/join/parity.sql	1	predates the budget of test/README.md
 sql	agg/join/table_parity.sql	1	predates the budget of test/README.md
-sql	bm25/kernels/simd.sql	1	predates the budget of test/README.md
 sql	agg/kll/quantiles.sql	1	predates the budget of test/README.md
 sql	maint/merge_stream.sql	1	predates the budget of test/README.md
 sql	col/f1/cic_wide_wbuf.sql	2	predates the budget of test/README.md

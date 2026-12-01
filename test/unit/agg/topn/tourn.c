@@ -64,10 +64,28 @@ test_result_bound(void)
 	pgshim_reset();
 }
 
+static void
+test_float_order(void)
+{
+	static const double sorted[] = {-INFINITY, -1e308, -2.5, -0x1p-1074, -0.0, 0, 0x1p-1074, 1, 1.5, 2, 1e308, INFINITY, NAN};
+
+	for (size_t i = 0; i < lengthof(sorted); i++)
+		for (size_t j = 0; j < lengthof(sorted); j++)
+		{
+			int64		a = sift_f64_order_i64(sorted[i]);
+			int64		b = sift_f64_order_i64(sorted[j]);
+			bool		equal = i == j || (sorted[i] == 0 && sorted[j] == 0);
+
+			SIFT_CHECK((a == b) == equal);
+			SIFT_CHECK((a < b) == (i < j && !equal));
+		}
+}
+
 int
 main(void)
 {
 	pgshim_keep();
+	test_float_order();
 	if (unit_wants("tourn_ties_within_bytes"))
 		test_ties_within_bytes();
 	if (unit_wants("tourn_ties_one_allocation"))

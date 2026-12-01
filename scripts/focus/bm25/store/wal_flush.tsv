@@ -1,1 +1,1 @@
-bm25/store/wal_flush	src/core/store/ops_test.c:sift_test_flush_wal src/core/store/store.c:sift_wal_flush_inserted
+bm25/store/wal_flush	src/core/store/ops_test.c:sift_test_flush_wal
