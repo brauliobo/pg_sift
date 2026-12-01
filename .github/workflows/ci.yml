@@ -45,6 +45,14 @@ on:
       formats:
         description: 'The formats of the quick tier: 2 (the default format of 6.0), 1 (Format 1.0, on the build of the Format 2.0 shards) or both'
         default: '2 1'
+      arm:
+        description: 'Include Linux arm64 jobs (set false for faster x86_64-only iteration)'
+        type: boolean
+        default: true
+      extras:
+        description: 'Include non-PG-matrix jobs (hardened, replication, sqlite, mariadb, musl, macos)'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -105,6 +113,7 @@ jobs:
           CIPR: ${{ startsWith(github.head_ref, 'integration/') || contains(github.event.pull_request.labels.*.name, 'ci-full') }}
           ONLY: ${{ inputs.only }}
           BEFORE: ${{ github.event.before }}
+          EXTRAS: ${{ github.event_name == 'workflow_dispatch' && inputs.extras == false && 'false' || 'true' }}
         run: |
           base=all
           case "$GITHUB_EVENT_NAME" in
@@ -128,10 +137,14 @@ jobs:
           fi
           echo "formula_file_changed=$formula_file_changed" >> "$GITHUB_OUTPUT"
           # a pull request that is neither from an integration branch nor labeled `ci-full` runs the fast tier on x86 and the assertions family (below), not the other platforms
-          if { [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$CIPR" != true ]; } || [ -n "$ONLY" ]; then
-            scripts/ci.sh affected --github "$base" | grep -vE '^(sqlite|mariadb|replication|macos)=' | tee -a "$GITHUB_OUTPUT"
+          out=$(scripts/ci.sh affected --github "$base")
+          if [ "$EXTRAS" = false ]; then
+            { grep -vE '^(sqlite|mariadb|replication|macos|formula|musl|hardened)=' <<<"$out" || true
+              printf '%s=false\n' sqlite mariadb replication macos formula musl hardened; } | tee -a "$GITHUB_OUTPUT"
+          elif { [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$CIPR" != true ]; } || [ -n "$ONLY" ]; then
+            grep -vE '^(sqlite|mariadb|replication|macos)=' <<<"$out" | tee -a "$GITHUB_OUTPUT"
           else
-            scripts/ci.sh affected --github "$base" | tee -a "$GITHUB_OUTPUT"
+            printf '%s\n' "$out" | tee -a "$GITHUB_OUTPUT"
           fi
 
       # the mark of a run that covered everything (the release tool reads it from the API)
@@ -151,6 +164,7 @@ jobs:
           VERSIONS: ${{ inputs.versions }}
           FORMATS: ${{ inputs.formats }}
           ONLY: ${{ inputs.only }}
+          ARM: ${{ github.event_name == 'workflow_dispatch' && inputs.arm == false && 'false' || 'true' }}
           EVENT: ${{ github.event_name }}
           CIPR: ${{ startsWith(github.head_ref, 'integration/') || contains(github.event.pull_request.labels.*.name, 'ci-full') }}
           CASSERT: ${{ steps.scope.outputs.cassert }}
@@ -165,7 +179,7 @@ jobs:
           # (the jobs of 17 that install a library flavor run one after the other, apart from the pool, scripts/ci.sh, and the 4 cores of a hosted x86 runner take 16 to 18 minutes for a third of the 18 quick tier,
           # hosted run 42152410447), three shards of each compatibility entry (17, 19, AArch64: 511 to 520 jobs, two shards ran into the limit of 40 minutes), and the assertions family in three shards of Format 2.0 and two of Format 1.0. Format 1.0 installs the build of Format 2.0
           set -o pipefail   # a jq error must fail the step: an empty matrix skips every test job and the gate passes
-          m=$(jq -nc --arg compat "$COMPAT" --arg compat17 "$COMPAT17" --arg compatarm "$COMPATARM" --argjson n "${NSHARDS:-1}" --arg cipr "$CIPR" --arg cassert "$CASSERT" --arg cassertjobs "$CASSERTJOBS" --arg label "$LABEL_ASSERTIONS" --arg pg "$PG" --arg fastpg "$FASTPG" --arg f1 "${F1:-false}" --arg jobs "$JOBS" --arg fast "$FAST" --arg fastjobs "$FASTJOBS" --arg event "$EVENT" --arg versions "$VERSIONS" --arg formats "${FORMATS:-2 1}" --arg only "$ONLY" '
+          m=$(jq -nc --arg compat "$COMPAT" --arg compat17 "$COMPAT17" --arg compatarm "$COMPATARM" --argjson n "${NSHARDS:-1}" --arg cipr "$CIPR" --arg cassert "$CASSERT" --arg cassertjobs "$CASSERTJOBS" --arg label "$LABEL_ASSERTIONS" --arg pg "$PG" --arg fastpg "$FASTPG" --arg f1 "${F1:-false}" --arg jobs "$JOBS" --arg fast "$FAST" --arg fastjobs "$FASTJOBS" --arg event "$EVENT" --arg versions "$VERSIONS" --arg formats "${FORMATS:-2 1}" --arg only "$ONLY" --arg arm "${ARM:-true}" '
             def runs($pgs; $m; $rest): [range(1; $m + 1) as $s | ({pg: $pgs, shard: $s, n: $m, tier: "quick"} + $rest)];
             (if $only != "" then
               {tests: ([($versions | split(" ")[] | tonumber) as $v | {pg: $v, shard: 1, n: 1, tier: "fast", jobs: ".", only: $only, format: 2, long: true}] + [{pg: 18, arm: true, shard: 1, n: 1, tier: "fast", jobs: ".", only: $only, format: 2, long: true}]), cassert: []}
@@ -183,7 +197,7 @@ jobs:
                cassert: (if $pg == "true" then runs(18; 3; {jobs: $cassertjobs, format: 2}) + (if $f1 == "true" then runs(18; 2; {jobs: $cassertjobs, format: 1}) else [] end) else [] end)}
             end)
             | def keep: select(($versions == "" or ((.pg | tostring) as $p | ($versions | split(" ") | index($p)) != null)) and ((.format | tostring) as $f | ($formats | split(" ") | index($f)) != null));
-            .tests |= (map(keep) | map(. + {bin: ("pg\(.pg)-\(if .arm then "arm64" else "x86_64" end)")}))
+            .tests |= (map(keep | select($arm != "false" or (.arm | not))) | map(. + {bin: ("pg\(.pg)-\(if .arm then "arm64" else "x86_64" end)")}))
             | .cassert |= map(keep)')
           echo "matrix=$(jq -c .tests <<<"$m")" | tee -a "$GITHUB_OUTPUT"
           echo "cassert=$(jq -c .cassert <<<"$m")" | tee -a "$GITHUB_OUTPUT"
