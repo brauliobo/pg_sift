@@ -7,6 +7,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
 #include "core/f2/fsm/int.h"
+#include "core/memtrack.h"
 #include "core/horizon.h"
 #include "core/maint/maint.h"
 #include "core/page_io.h"
@@ -182,6 +183,8 @@ slab_blocks_add(SlabBlocks *b, const SiftFsmSlabDir *d, BlockNumber blk)
 static uint64
 repack_lists(FsmCtx *c, BlockNumber *new_hw)
 {
+	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift fsm repack");
+	MemoryContext old = MemoryContextSwitchTo(scratch);
 	Relation	rel = c->rel;
 	bool		claimed = false;
 	bool		meta_only = false;
@@ -190,6 +193,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 
 	for (;;)
 	{
+		MemoryContextReset(scratch);
 		BlockNumber hw = new_hw != NULL ? sift_fsm_high_water(c) : 0;
 		SiftFsmExtent home = {0};
 		const SiftFsmSlab *vacated = NULL;
@@ -243,7 +247,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 		{
 			sift_fsm_dir_free(&dir);
 			UnlockReleaseBuffer(rootbuf);
-			return freed_before;
+			break;
 		}
 		for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 		{
@@ -430,8 +434,12 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 		}
 		if (new_hw != NULL)
 			*new_hw = cut != InvalidBlockNumber ? cut : hw;
-		return freed;
+		freed_before = freed;
+		break;
 	}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(scratch);
+	return freed_before;
 }
 
 #define RECLAIM_BATCH_EXTENTS	32

@@ -335,13 +335,44 @@ typedef struct SeenEntry
 #define SH_HASH_KEY(tb, key) hash_bytes((const unsigned char *) &(key), sizeof(SeenPatch))
 #define SH_EQUAL(tb, a, b) (memcmp(&(a), &(b), sizeof(SeenPatch)) == 0)
 #define SH_SCOPE	static inline
+#define SH_GROW_MIN_FILLFACTOR SH_FILLFACTOR
 #define SH_DECLARE
 #define SH_DEFINE
 #include "lib/simplehash.h"
 
+#define SEEN_PATCH_LIMIT 4096
+
+typedef struct SeenPatches
+{
+	seen_patches_hash *entries;
+	uint32		next;
+	SeenPatch	fifo[SEEN_PATCH_LIMIT];
+} SeenPatches;
+
+/* Losing a witness to eviction leaves an older patch in the chain. */
+static bool
+seen_patch(SeenPatches *seen, SeenPatch key)
+{
+	bool		found;
+
+	if (seen->entries->members == SEEN_PATCH_LIMIT)
+	{
+		if (seen_patches_lookup(seen->entries, key) != NULL)
+			return true;
+		seen_patches_delete(seen->entries, seen->fifo[seen->next]);
+	}
+	seen_patches_insert(seen->entries, key, &found);
+	if (!found)
+	{
+		seen->fifo[seen->next] = key;
+		seen->next = (seen->next + 1) % SEEN_PATCH_LIMIT;
+	}
+	return found;
+}
+
 /* Drop a settled patch only if every attribute was overwritten by a later settled patch of the same row. */
 static bool
-record_overwritten(seen_patches_hash *seen, const uint8 *rec, const SiftColDeltaEntryHdr *h)
+record_overwritten(SeenPatches *seen, const uint8 *rec, const SiftColDeltaEntryHdr *h)
 {
 	const uint8 *p = rec + sizeof(*h),
 			   *end = rec + h->rec_bytes;
@@ -351,19 +382,17 @@ record_overwritten(seen_patches_hash *seen, const uint8 *rec, const SiftColDelta
 	for (int k = 0; k < h->ncols; k++)
 	{
 		SiftColDeltaPatch col;
-		bool		found;
 
 		p = sift_col_delta_decode_col(p, end, &col);
 		SIFT_INVARIANT(p != NULL, "a column delta page was read before it was checked");
 		key.attnum = col.attnum;
-		seen_patches_insert(seen, key, &found);
-		overwritten &= found;
+		overwritten &= seen_patch(seen, key);
 	}
 	return overwritten;
 }
 
 static void
-walk_record(seen_patches_hash *seen, SiftColDeltaCompactPlan *plan, Size *want_cap, const uint8 *rec, uint32 seq)
+walk_record(SeenPatches *seen, SiftColDeltaCompactPlan *plan, Size *want_cap, const uint8 *rec, uint32 seq)
 {
 	uint8		fate = fate_of(plan, seq);
 	SiftColDeltaEntryHdr h;
@@ -386,10 +415,12 @@ walk_record(seen_patches_hash *seen, SiftColDeltaCompactPlan *plan, Size *want_c
 static void
 walk_back(const SiftColDeltaPageSource *src, SiftColDeltaCompactPlan *plan)
 {
-	seen_patches_hash *seen = seen_patches_create(CurrentMemoryContext, 256, NULL);
+	SeenPatches *seen = palloc(sizeof(*seen));
 	uint32		end = plan->nrecords;
 	Size		want_cap = 0;
 
+	seen->entries = seen_patches_create(CurrentMemoryContext, SEEN_PATCH_LIMIT, NULL);
+	seen->next = 0;
 	for (int i = src->npages - 1; i >= 0; i--)
 	{
 		PageRecs	r;
@@ -428,7 +459,8 @@ walk_back(const SiftColDeltaPageSource *src, SiftColDeltaCompactPlan *plan)
 		pfree(recs);
 		pfree(off);
 	}
-	seen_patches_destroy(seen);
+	seen_patches_destroy(seen->entries);
+	pfree(seen);
 	plan->nwant = sort_unique(plan->want, plan->nwant);
 }
 
