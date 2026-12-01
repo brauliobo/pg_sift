@@ -53,8 +53,6 @@ encode_chunks(StringInfo out, SiftDvHeaderData *h, SiftDvMark *marks, int n, uin
 		int count = 0;
 		uint32 bytes;
 
-		if (m.granule > UINT16_MAX)
-			return false;
 		if (m.granule != granule)
 		{
 			granule = m.granule;
@@ -72,14 +70,25 @@ encode_chunks(StringInfo out, SiftDvHeaderData *h, SiftDvMark *marks, int n, uin
 			seen[row >> 3] |= bit;
 			rows[count++] = row;
 		}
-		bytes = SIFT_DV_CHUNK_BYTES(count);
+		bytes = m.granule > UINT16_MAX ? SIFT_DV_CHUNK32_BYTES(count) : SIFT_DV_CHUNK_BYTES(count);
 		if (out->len + bytes > room)
 			return false;
-		SiftDvDeltaChunkHdr c = {.magic = SIFT_DV_DELTA_MAGIC,.granule_id = m.granule,.nmarks = count,
-			.xmax = m.xmax,.cmax = TransactionIdIsValid(m.xmax) ? m.cmax : 0,
-			.chunk_flags = TransactionIdIsValid(m.xmax) ? 0 : SIFT_DV_DELTA_SETTLED};
+		if (m.granule <= UINT16_MAX)
+		{
+			SiftDvDeltaChunkHdr c = {.magic = SIFT_DV_DELTA_MAGIC,.granule_id = (uint16) m.granule,.nmarks = count,
+				.xmax = m.xmax,.cmax = TransactionIdIsValid(m.xmax) ? m.cmax : 0,
+				.chunk_flags = TransactionIdIsValid(m.xmax) ? 0 : SIFT_DV_DELTA_SETTLED};
 
-		appendBinaryStringInfo(out, (const char *) &c, sizeof(c));
+			appendBinaryStringInfo(out, (const char *) &c, sizeof(c));
+		}
+		else
+		{
+			SiftDvDeltaChunkHdr32 c = {.magic = SIFT_DV_DELTA_MAGIC32,.nmarks = count,.granule_id = m.granule,
+				.xmax = m.xmax,.cmax = TransactionIdIsValid(m.xmax) ? m.cmax : 0,
+				.chunk_flags = TransactionIdIsValid(m.xmax) ? 0 : SIFT_DV_DELTA_SETTLED};
+
+			appendBinaryStringInfo(out, (const char *) &c, sizeof(c));
+		}
 		appendBinaryStringInfo(out, (const char *) rows, count * sizeof(uint16));
 		if (count & 1)
 			appendBinaryStringInfo(out, "\0\0", 2);
@@ -128,21 +137,21 @@ sift_dv_append_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img
 	const SiftDvHeaderData *base = sift_dv_image_header(img);
 	SiftDvHeaderData h = *base;
 	const uint32 oldlen = h.stream_len;
-	const uint32 first = Max(1, SIFT_PAYLOAD_PAGE(oldlen));
-	const uint32 limit = SIFT_PAYLOAD_BYTES(Min(d->dv_nblocks, first + MAX_GENERIC_XLOG_PAGES - 1));
-	const uint32 pad = INTALIGN(oldlen) - oldlen;
+	const uint64 first = Max(1, SIFT_PAYLOAD_PAGE(oldlen));
+	const uint64 limit = Min((uint64) UINT32_MAX, SIFT_PAYLOAD_BYTES(Min(d->dv_nblocks, first + MAX_GENERIC_XLOG_PAGES - 1)));
+	const uint32 pad = (uint32) (INTALIGN((uint64) oldlen) - oldlen);
 	StringInfoData tail;
 	SiftDvMark *sorted;
 	bool fits;
 
 	if ((uint64) d->dv_blk + d->dv_nblocks > InvalidBlockNumber)
 		SIFT_SEG_CORRUPT(rel, d->part_gen, "The deletion vector extent at block %u is outside the relation.", d->dv_blk);
-	if ((uint64) oldlen + pad + n * sizeof(uint16) > limit)
+	if ((uint64) oldlen + pad + (uint64) n * sizeof(uint16) > limit)
 		return false;
 	initStringInfo(&tail);
 	appendBinaryStringInfo(&tail, "\0\0\0", pad);
 	sorted = memcpy(palloc(n * sizeof(*sorted)), marks, n * sizeof(*sorted));
-	fits = encode_chunks(&tail, &h, sorted, n, limit - oldlen);
+	fits = encode_chunks(&tail, &h, sorted, n, (uint32) (limit - oldlen));
 	pfree(sorted);
 	if (!fits)
 	{
@@ -153,8 +162,10 @@ sift_dv_append_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img
 	h.stream_len += tail.len;
 	if ((h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0)
 	{
-		char *bytes = palloc0(oldlen + pad);
+		/* check-memory: allow the base vector copy while computing its delta-tail checksum */
+		char *bytes = MemoryContextAllocHuge(CurrentMemoryContext, (Size) oldlen + pad);
 
+		memset(bytes, 0, (Size) oldlen + pad);
 		h.flags |= SIFT_DV_FLAG_DELTA_TAIL;
 		h.pad = oldlen + pad;
 		memcpy(bytes, base, oldlen);

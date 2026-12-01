@@ -28,6 +28,7 @@
 #define SIFT_TID_HASH_MAGIC		0x48444954	/* "TIDH" */
 #define SIFT_TID_HASH_VER_V1	1
 #define SIFT_TID_HASH_VER_V2	2
+#define SIFT_TID_HASH_VER_V3	3
 #define SIFT_TID_HASH_V1_LOAD	4
 #define SIFT_TID_HASH_V2_LOAD	2
 #define SIFT_TID_HASH_MIN_ROWS	4096
@@ -60,6 +61,18 @@ StaticAssertDecl(sizeof(SiftTidHashSlotV2) == 8, "an address hash entry is 8 byt
 StaticAssertDecl(offsetof(SiftTidHashSlotV2, fp16) == 4, "fp16 is at byte 4");
 StaticAssertDecl(offsetof(SiftTidHashSlotV2, granule_id) == 6, "granule_id is at byte 6");
 
+typedef struct SiftTidHashSlotV3
+{
+	uint32		row_idx;		/* the row of the part, from 0 */
+	uint32		granule_id;
+	uint16		fp16;			/* the low 16 bits of the hash of the address */
+	uint16		pad;
+} SiftTidHashSlotV3;
+
+StaticAssertDecl(sizeof(SiftTidHashSlotV3) == 12, "a v3 address hash entry is 12 bytes");
+StaticAssertDecl(offsetof(SiftTidHashSlotV3, granule_id) == 4, "granule_id is at byte 4");
+StaticAssertDecl(offsetof(SiftTidHashSlotV3, fp16) == 8, "fp16 is at byte 8");
+
 typedef struct SiftTidHashHit
 {
 	uint32		row_idx;		/* SIFT_TID_HASH_NO_ROW for a version 1 section */
@@ -85,7 +98,7 @@ sift_tid_hash_fp(uint64 tid)
 }
 
 /* The bytes of the section of a part of level, whose rows are in key order or whose SEC_ROW_PACK is built (rpack), of a sift_table that has an index, or false when it has none */
-extern SiftTidHashHdr *sift_tid_hash_alloc(uint64 nrows, bool rpack, uint64 *len);
+extern SiftTidHashHdr *sift_tid_hash_alloc(uint64 nrows, uint32 ng, bool rpack, uint64 *len);
 
 static inline void
 sift_tid_hash_restore_offsets(uint32 *start, uint32 nb)

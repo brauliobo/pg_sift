@@ -153,14 +153,25 @@ struct SiftDvBuilder
 	uint64		ndead;
 	SiftDvGranuleEntry *ent;
 	uint32		nent;
-	uint32		capent;
+	uint64		capent;
 	char	   *pay;			/* what the entries point to, after the entries: it starts with a word that no offset names, so that an offset of 0 is none */
-	uint32		pay_len;
-	uint32		pay_cap;
+	uint64		pay_len;
+	uint64		pay_cap;
 	FullTransactionId xmin;
 	FullTransactionId xmax;
 	uint16		flags;
 };
+
+static void
+check_stream_limit(uint64 total)
+{
+	if (total > UINT32_MAX)
+		ereport(ERROR,
+				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				 errmsg("sift: deletion vector size %llu exceeds maximum %u bytes",
+						(unsigned long long) total, UINT32_MAX),
+				 errhint("Compact or vacuum the table to reduce the number of deleted rows in one part.")));
+}
 
 SiftDvBuilder *
 sift_dvb_new(const SiftDvOps *ops, uint32 ngranules, uint64 part_gen, uint64 dv_gen)
@@ -173,21 +184,25 @@ sift_dvb_new(const SiftDvOps *ops, uint32 ngranules, uint64 part_gen, uint64 dv_
 	b->dv_gen = dv_gen;
 	b->flags = SIFT_DV_FLAG_ALL_SETTLED;
 	b->pay_cap = 1024;
-	b->pay = palloc0(b->pay_cap);
+	/* check-memory: allow the payload buffer of one deletion vector, bounded by UINT32_MAX */
+	b->pay = MemoryContextAllocHuge(CurrentMemoryContext, b->pay_cap);
+	memset(b->pay, 0, b->pay_cap);
 	b->pay_len = PAY_LEAD;
 	return b;
 }
 
-static uint32
+static uint64
 pay_take(SiftDvBuilder *b, uint32 n)
 {
-	uint32		at = b->pay_len;
+	uint64		at = b->pay_len;
 
+	check_stream_limit(at + n);
 	if (at + n > b->pay_cap)
 	{
-		uint32		cap = Max(b->pay_cap * 2, at + n);
+		uint64		cap = Min(Max(b->pay_cap * 2, at + n), UINT32_MAX);
 
-		b->pay = repalloc(b->pay, cap);
+		/* check-memory: allow the payload buffer of one deletion vector, bounded by UINT32_MAX */
+		b->pay = repalloc_huge(b->pay, cap);
 		memset(b->pay + b->pay_cap, 0, cap - b->pay_cap);
 		b->pay_cap = cap;
 	}
@@ -200,8 +215,14 @@ ent_take(SiftDvBuilder *b, uint32 granule_id, uint16 kind, uint16 ndead)
 {
 	if (b->nent == b->capent)
 	{
-		b->capent = b->capent == 0 ? 16 : b->capent * 2;
-		b->ent = b->ent == NULL ? palloc(b->capent * sizeof(*b->ent)) : repalloc(b->ent, b->capent * sizeof(*b->ent));
+		const uint64 maxent = (UINT32_MAX - sizeof(SiftDvHeaderData)) / sizeof(*b->ent);
+		Size		bytes;
+
+		check_stream_limit(sizeof(SiftDvHeaderData) + ((uint64) b->nent + 1) * sizeof(*b->ent));
+		b->capent = b->capent == 0 ? 16 : Min(b->capent * 2, maxent);
+		bytes = (Size) b->capent * sizeof(*b->ent);
+		/* check-memory: allow the directory of one deletion vector, bounded by its serialized size */
+		b->ent = b->ent != NULL ? repalloc_huge(b->ent, bytes) : palloc(bytes);
 	}
 	b->ent[b->nent] = (SiftDvGranuleEntry) {.granule_id = granule_id,.kind = kind,.ndead = ndead};
 	b->ndead += ndead;
@@ -247,17 +268,17 @@ sift_dvb_gran(SiftDvBuilder *b, const SiftDvGran *g)
 
 	if (kind == SIFT_DV_ARRAY16)
 	{
-		e->payload_off = pay_take(b, MAXALIGN(g->ndead * sizeof(uint16)));
+		e->payload_off = (uint32) pay_take(b, MAXALIGN(g->ndead * sizeof(uint16)));
 		memcpy(b->pay + e->payload_off, g->rows, g->ndead * sizeof(uint16));
 	}
 	else if (kind == SIFT_DV_BITMAP)
 	{
-		e->payload_off = pay_take(b, SIFT_DV_BITMAP_BYTES);
+		e->payload_off = (uint32) pay_take(b, SIFT_DV_BITMAP_BYTES);
 		put_bitmap(g, (uint8 *) b->pay + e->payload_off);
 	}
 	if (form == XM_NONE)
 		return;
-	e->xmax_off = pay_take(b, xmax_bytes(form, g->ndead, nuniq));
+	e->xmax_off = (uint32) pay_take(b, xmax_bytes(form, g->ndead, nuniq));
 	write_xmax(b->pay + e->xmax_off, form, g, nuniq);
 	e->kind |= form == XM_SINGLE ? SIFT_DVG_SINGLE_XMAX : form == XM_RLE ? SIFT_DVG_RLE_XMAX : 0;
 	note_deleters(b, e, (const char *) g->xmax, g->ndead);
@@ -277,7 +298,7 @@ sift_dvb_raw(SiftDvBuilder *b, const SiftDvGranuleEntry *src, const char *bytes)
 
 	if (npay > 0)
 	{
-		e->payload_off = pay_take(b, npay);
+		e->payload_off = (uint32) pay_take(b, npay);
 		memcpy(b->pay + e->payload_off, bytes + src->payload_off, npay);
 	}
 	if (src->xmax_off == 0)
@@ -285,7 +306,7 @@ sift_dvb_raw(SiftDvBuilder *b, const SiftDvGranuleEntry *src, const char *bytes)
 	if (form == XM_RLE)
 		memcpy(&nu, x, sizeof(nu));
 	nbytes = xmax_bytes(form, src->ndead, nu);
-	e->xmax_off = pay_take(b, nbytes);
+	e->xmax_off = (uint32) pay_take(b, nbytes);
 	memcpy(b->pay + e->xmax_off, x, nbytes);
 	if (form == XM_SINGLE)
 		nrec = 1;
@@ -300,15 +321,20 @@ sift_dvb_raw(SiftDvBuilder *b, const SiftDvGranuleEntry *src, const char *bytes)
 char *
 sift_dvb_finish(SiftDvBuilder *b, uint32 *len)
 {
-	const uint32 base = sizeof(SiftDvHeaderData) + b->nent * sizeof(SiftDvGranuleEntry),
+	const uint64 base = sizeof(SiftDvHeaderData) + (uint64) b->nent * sizeof(SiftDvGranuleEntry),
 				total = base + b->pay_len - PAY_LEAD;
-	char	   *buf = palloc0(total);
-	SiftDvHeaderData *h = (SiftDvHeaderData *) buf;
+	char	   *buf;
+	SiftDvHeaderData *h;
 
+	check_stream_limit(total);
+	/* check-memory: allow the serialized deletion vector of one part, bounded by UINT32_MAX */
+	buf = MemoryContextAllocHuge(CurrentMemoryContext, (Size) total);
+	memset(buf, 0, (Size) total);
+	h = (SiftDvHeaderData *) buf;
 	for (uint32 i = 0; i < b->nent; i++)
 	{
-		b->ent[i].payload_off += b->ent[i].payload_off != 0 ? base - PAY_LEAD : 0;
-		b->ent[i].xmax_off += b->ent[i].xmax_off != 0 ? base - PAY_LEAD : 0;
+		b->ent[i].payload_off += b->ent[i].payload_off != 0 ? (uint32) (base - PAY_LEAD) : 0;
+		b->ent[i].xmax_off += b->ent[i].xmax_off != 0 ? (uint32) (base - PAY_LEAD) : 0;
 	}
 	h->magic = SIFT_DV_MAGIC;
 	h->version = SIFT_DV_VERSION;
@@ -320,13 +346,13 @@ sift_dvb_finish(SiftDvBuilder *b, uint32 *len)
 	h->xid_max = b->xmax;
 	h->ndead_total = b->ndead;
 	h->ndirty_granules = b->nent;
-	h->stream_len = total;
+	h->stream_len = (uint32) total;
 	h->nextents = 1;
 	if (b->nent > 0)
-		memcpy(buf + sizeof(*h), b->ent, b->nent * sizeof(SiftDvGranuleEntry));
-	memcpy(buf + base, b->pay + PAY_LEAD, b->pay_len - PAY_LEAD);
-	h->crc32c = sift_crc32c(buf + 12, total - 12);
-	*len = total;
+		memcpy(buf + sizeof(*h), b->ent, (Size) b->nent * sizeof(SiftDvGranuleEntry));
+	memcpy(buf + base, b->pay + PAY_LEAD, (Size) (b->pay_len - PAY_LEAD));
+	h->crc32c = sift_crc32c(buf + 12, (Size) total - 12);
+	*len = (uint32) total;
 	if (b->ent != NULL)
 		pfree(b->ent);
 	pfree(b->pay);

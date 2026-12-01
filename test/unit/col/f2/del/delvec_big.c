@@ -1,0 +1,350 @@
+/*
+ * test/unit/col/f2/del/delvec_big.c - deletion vector ceilings: builder past 512 MiB repalloc doubling and 1 GiB finish/read_stream, and delta appends past 65,536 granules (reads both wire versions).
+ */
+#include "postgres.h"
+
+#undef printf
+#undef fprintf
+#undef snprintf
+#undef qsort
+
+#include "access/generic_xlog.h"
+#include "port/pg_crc32c.h"
+
+#include "col/f2/del/delvec.h"
+#include "col/f2/del/delvec_delta.h"
+#include "core/f2/meta.h"
+#include "core/xlog.h"
+#include "test/common/check.h"
+#include "test/common/pgshim.h"
+
+#define BUF_PAGES		16
+#define STREAM_BASE_BLK	100U
+#define HUGE_BLK_BASE	100000U
+
+char	   *BufferBlocks;
+Block	   *LocalBufferBlockPointers;
+static char buf_storage[BUF_PAGES * BLCKSZ];
+static const char *huge_stream_ptr;
+static uint32 huge_stream_len;
+static uint64 huge_dv_gen;
+static FormData_pg_class rel_form = {.relkind = RELKIND_INDEX};
+static RelationData fake_rel = {.rd_rel = &rel_form};
+
+uint32
+sift_crc32c(const void *data, Size len)
+{
+	pg_crc32c	crc;
+
+	INIT_CRC32C(crc);
+	COMP_CRC32C(crc, data, len);
+	FIN_CRC32C(crc);
+	return crc;
+}
+
+void
+sift_page_init_part(Page page, SiftPageType type, uint64 gen, uint32 part_id)
+{
+	PageHeaderData *ph = (PageHeaderData *) page;
+	SiftPageOpaque o;
+
+	memset(page, 0, BLCKSZ);
+	ph->pd_lower = SIFT_PAGE_DATA_OFFSET;
+	ph->pd_upper = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
+	ph->pd_special = ph->pd_upper;
+	o = SiftPageGetOpaque(page);
+	o->type = type;
+	o->gen = gen;
+	o->part_id = part_id;
+}
+
+void
+sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id)
+{
+	const SiftPageOpaqueData *o = SiftPageGetOpaque(page);
+
+	if (!sift_page_layout_ok(page) || o->type != type || (gen != 0 && o->gen != gen) ||
+		(part_id != SIFT_PART_ID_ANY && o->part_id != part_id))
+		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("unexpected page %u", blk)));
+}
+
+Buffer
+sift_blk_read(Relation rel, BlockNumber blk, int lockmode)
+{
+	if (blk >= HUGE_BLK_BASE)
+	{
+		uint32		p = blk - HUGE_BLK_BASE;
+		uint64		from = SIFT_PAYLOAD_BYTES(p);
+		uint32		used = from < huge_stream_len ? (uint32) Min((uint64) huge_stream_len - from, (uint64) SIFT_PAGE_PAYLOAD) : 0;
+		Page		pg = BufferBlocks;
+
+		sift_page_init_part(pg, SIFT_PT_DELVEC, huge_dv_gen, 1);
+		if (used > 0)
+			memcpy(SiftPageGetData(pg), huge_stream_ptr + from, used);
+		SiftPageSetUsed(pg, used);
+		return 1;
+	}
+	SIFT_CHECKF(blk >= STREAM_BASE_BLK && blk - STREAM_BASE_BLK < BUF_PAGES, "unexpected blk %u", blk);
+	return (Buffer) (blk - STREAM_BASE_BLK + 1);
+}
+
+Buffer
+sift_blk_new(Relation rel, BlockNumber blk)
+{
+	return sift_blk_read(rel, blk, 0);
+}
+
+void
+UnlockReleaseBuffer(Buffer buf)
+{
+}
+
+GenericXLogState *
+GenericXLogStart(Relation relation)
+{
+	return (GenericXLogState *) 1;
+}
+
+Page
+GenericXLogRegisterBuffer(GenericXLogState *state, Buffer buffer, int flags)
+{
+	return BufferGetPage(buffer);
+}
+
+XLogRecPtr
+GenericXLogFinish(GenericXLogState *state)
+{
+	return 1;
+}
+
+void
+GenericXLogAbort(GenericXLogState *state)
+{
+}
+
+void
+sift_xlog_done(SiftXlog *x)
+{
+}
+
+const char *
+sift_index_ident(Relation index)
+{
+	return "items_idx";
+}
+
+SiftExtent
+sift_fsm_alloc(Relation rel, uint32 nblocks)
+{
+	return (SiftExtent) {STREAM_BASE_BLK, nblocks};
+}
+
+BlockNumber
+sift_fsm_alloc_meta_page(Relation rel)
+{
+	return STREAM_BASE_BLK;
+}
+
+FullTransactionId
+ReadNextFullTransactionId(void)
+{
+	return FullTransactionIdFromU64(1000);
+}
+
+void
+sift_xid_horizon_init(SiftXidHorizonCache *c, FullTransactionId horizon)
+{
+	memset(c, 0, sizeof(*c));
+	c->next = FullTransactionIdFromU64(1000);
+}
+
+SiftHorizonStatus
+sift_xid_horizon_status(SiftXidHorizonCache *c, TransactionId xid)
+{
+	return SIFT_H_COMMITTED_NEW;
+}
+
+void
+sift_xid_cache_init(SiftXidCache *c, Snapshot snap)
+{
+	memset(c, 0, sizeof(*c));
+}
+
+bool
+sift_vis_deleted_cached(SiftXidCache *c, TransactionId xmax, CommandId cmax)
+{
+	return true;
+}
+
+void
+CheckForSerializableConflictOut(Relation relation, TransactionId xid, Snapshot snapshot)
+{
+}
+
+static bool
+ops_committed(void *ctx, TransactionId xmax)
+{
+	return true;
+}
+
+static FullTransactionId
+ops_fxid(void *ctx, TransactionId xmax)
+{
+	return FullTransactionIdFromU64((uint64) xmax);
+}
+
+static const SiftDvOps test_ops = {.committed = ops_committed, .fxid = ops_fxid};
+
+typedef struct HugeArg
+{
+	uint32		len;
+} HugeArg;
+
+/*
+ * Drive sift_dvb_* past 512 MiB payload doubling boundary (1 GiB realloc) and past 1 GiB
+ * serialized stream (MaxAllocSize), then roundtrip through read_stream + check_stream.
+ */
+static void
+run_dvb_huge(void *arg)
+{
+	HugeArg    *a = arg;
+	const uint32 npay_gran = 8200;	/* ~545 MiB payload -> crosses 512 MiB doubling */
+	const uint32 nall_dead = 22000000U;	/* +528 MiB of SiftDvGranuleEntry -> total > 1 GiB */
+	const uint32 ng = npay_gran + nall_dead;
+	uint16		rows[SIFT_GRANULE_ROWS - 1];
+	SiftDvXmaxEntry xmax[SIFT_GRANULE_ROWS - 1];
+	SiftDvGran	g = {.granule_rows = SIFT_GRANULE_ROWS, .ndead = SIFT_GRANULE_ROWS - 1, .rows = rows, .xmax = xmax};
+	SiftDvBuilder *b = sift_dvb_new(&test_ops, ng, 7, 11);
+	uint32		len = 0,
+				read_len = 0,
+				base_len = 0;
+	char	   *bytes;
+	SiftPartDesc desc = {.part_gen = 7, .dv_gen = 11, .dv_blk = HUGE_BLK_BASE};
+	SiftDvWalk	w;
+	const char *why;
+
+	for (int r = 0; r < SIFT_GRANULE_ROWS - 1; r++)
+	{
+		rows[r] = (uint16) r;
+		xmax[r] = (SiftDvXmaxEntry) {.xmax = (TransactionId) (100 + r), .cmax = 0};
+	}
+	for (uint32 gid = 0; gid < npay_gran; gid++)
+	{
+		g.granule_id = gid;
+		sift_dvb_gran(b, &g);
+	}
+	/* All-dead granules have 0 payload bytes and add 24-byte entries so total crosses 1 GiB */
+	for (uint32 gid = npay_gran; gid < ng; gid++)
+	{
+		SiftDvGran	full = {.granule_id = gid, .granule_rows = 1, .ndead = 1, .rows = rows, .xmax = xmax};
+
+		sift_dvb_gran(b, &full);
+	}
+	bytes = sift_dvb_finish(b, &len);
+	SIFT_CHECKF(len > MaxAllocSize, "serialized delvec len=%u must exceed 1 GiB MaxAllocSize", len);
+	why = sift_dvd_check_stream(bytes, len, 7, 11, &base_len);
+	SIFT_CHECKF(why == NULL && base_len == len, "sift_dvd_check_stream: %s", why ? why : "");
+
+	huge_stream_ptr = bytes;
+	huge_stream_len = len;
+	huge_dv_gen = 11;
+	desc.dv_nblocks = (uint32) SIFT_PAYLOAD_PAGES((uint64) len);
+	w = (SiftDvWalk) {.rel = &fake_rel, .desc = &desc};
+	sift_dv_walk_begin(&w, &fake_rel, &desc, NULL);
+	read_len = w.len;
+	SIFT_CHECKF(read_len == len, "walk read_len=%u != len=%u", read_len, len);
+	sift_dv_walk_end(&w);
+	pfree(bytes);
+	a->len = len;
+}
+
+static void
+test_dvb_past_512m_and_1g(void)
+{
+	HugeArg		a = {0};
+
+	SIFT_CHECKF(pgshim_try(run_dvb_huge, &a), "sift_dvb_* past 512 MiB / 1 GiB failed: %s", pgshim_errmsg);
+	pgshim_reset();
+}
+
+/*
+ * Delta append + read roundtrip with granule >= 65536 (mixed with granule < 65536 and
+ * v1 SIFT_DV_DELTA_MAGIC compatibility).
+ */
+static void
+run_delta_gran65536(void *arg)
+{
+	const uint32 ng = 70000;
+	uint16	   *grows = palloc(ng * sizeof(uint16));
+	SiftDv	   *base = palloc0(sizeof(SiftDv));
+	SiftDvGran	bg = {.granule_id = 10, .granule_rows = 64, .ndead = 1};
+	uint16		brow = 1;
+	SiftDvXmaxEntry bxmax = {.xmax = 50, .cmax = 0};
+	SiftPartDesc desc = {.part_gen = 21, .dv_gen = 31};
+	SiftDvImage *img;
+	bool		unaborted = false;
+	SiftDvMark	marks[3] = {
+		{.granule = 10, .row = 5, .xmax = 101, .cmax = 1},
+		{.granule = 65536, .row = 12, .xmax = 101, .cmax = 1},
+		{.granule = 69999, .row = 33, .xmax = InvalidTransactionId, .cmax = 0},
+	};
+	SiftDv	   *got;
+	const SiftDvGran *g;
+
+	for (uint32 i = 0; i < ng; i++)
+		grows[i] = 64;
+	bg.rows = &brow;
+	bg.xmax = &bxmax;
+	base->part_gen = 21;
+	base->dv_gen = 31;
+	base->ngranules = ng;
+	base->ndirty = 1;
+	base->gran = &bg;
+	sift_dv_write(&fake_rel, base, 1, &desc);
+	desc.dv_nblocks = 4;		/* slack pages for delta tail */
+
+	img = sift_dv_image_read(&fake_rel, &desc, grows, &unaborted);
+	SIFT_CHECKF(sift_dv_append_delta(&fake_rel, &desc, img, marks, lengthof(marks)),
+				"sift_dv_append_delta failed for granule 65536");
+
+	got = sift_dv_read(&fake_rel, &desc, 1, grows);
+	SIFT_CHECKF(got != NULL && got->ndirty == 3, "got %d dirty granules, want 3", got ? got->ndirty : -1);
+	g = sift_dv_granule(got, 10);
+	SIFT_CHECKF(g != NULL && g->ndead == 2 && g->rows[0] == 1 && g->rows[1] == 5, "granule 10 mismatch");
+	g = sift_dv_granule(got, 65536);
+	SIFT_CHECKF(g != NULL && g->ndead == 1 && g->rows[0] == 12 && g->xmax[0].xmax == 101, "granule 65536 mismatch");
+	g = sift_dv_granule(got, 69999);
+	SIFT_CHECKF(g != NULL && g->ndead == 1 && g->rows[0] == 33 && !TransactionIdIsValid(g->xmax[0].xmax), "granule 69999 mismatch");
+
+	/* Verify v1 SIFT_DV_DELTA_MAGIC tail compatibility directly */
+	{
+		SiftDvDeltaChunkHdr h = {.magic = SIFT_DV_DELTA_MAGIC, .granule_id = 42, .nmarks = 1, .xmax = 77, .cmax = 0};
+		char		tail[SIFT_DV_CHUNK_BYTES(1)] = {0};
+		uint16		r = 9;
+		SiftDv	   *v1dv = palloc0(sizeof(SiftDv));
+		const char *why;
+
+		v1dv->gran = palloc0(sizeof(SiftDvGran));
+		memcpy(tail, &h, sizeof(h));
+		memcpy(tail + sizeof(h), &r, sizeof(r));
+		why = sift_dvd_read_tail(v1dv, tail, 0, sizeof(tail), grows, ng, &test_ops);
+		SIFT_CHECKF(why == NULL && v1dv->ndirty == 1 && v1dv->gran[0].granule_id == 42 && v1dv->gran[0].rows[0] == 9,
+					"v1 SIFT_DV_DELTA_MAGIC read failed: %s", why ? why : "");
+	}
+}
+
+static void
+test_delta_gran65536(void)
+{
+	SIFT_CHECKF(pgshim_try(run_delta_gran65536, NULL), "delta granule >= 65536 failed: %s", pgshim_errmsg);
+	pgshim_reset();
+}
+
+int
+main(void)
+{
+	BufferBlocks = buf_storage;
+	test_delta_gran65536();
+	test_dvb_past_512m_and_1g();
+	return sift_check_summary();
+}

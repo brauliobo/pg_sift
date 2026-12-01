@@ -123,7 +123,9 @@ typedef struct HashBuild
 {
 	uint32		log2_buckets;
 	uint32	   *start;
-	SiftTidHashSlotV2 *slots;
+	SiftTidHashSlotV2 *slots2;
+	SiftTidHashSlotV3 *slots3;
+	bool		v3;
 } HashBuild;
 
 static void
@@ -138,19 +140,26 @@ static void
 place_address(void *arg, uint64 tid, const SiftGranuleDesc *gd, uint32 granule, uint32 row)
 {
 	HashBuild  *b = arg;
+	uint32		idx = b->start[sift_tid_hash_bucket(tid, b->log2_buckets)]++;
 
-	b->slots[b->start[sift_tid_hash_bucket(tid, b->log2_buckets)]++] = (SiftTidHashSlotV2) {(uint32) (gd->row_base + row), sift_tid_hash_fp(tid), (uint16) granule};
+	if (b->v3)
+		b->slots3[idx] = (SiftTidHashSlotV3) {(uint32) (gd->row_base + row), granule, sift_tid_hash_fp(tid), 0};
+	else
+		b->slots2[idx] = (SiftTidHashSlotV2) {(uint32) (gd->row_base + row), sift_tid_hash_fp(tid), (uint16) granule};
 }
 
 /* The directory of the joined part as sift_tid_hash_build makes it from the rows, the addresses read from the granules: its entries are the memory it takes, a granule's addresses the rest */
 static char *
-join_tid_hash(Relation rel, SiftPart *const *src, int n, const uint32 *first, const SiftGranuleDesc *dir, uint64 nrows, uint64 *len)
+join_tid_hash(Relation rel, SiftPart *const *src, int n, const uint32 *first, const SiftGranuleDesc *dir, uint32 ng, uint64 nrows, uint64 *len)
 {
-	SiftTidHashHdr *hdr = sift_tid_hash_alloc(nrows, false, len);
+	SiftTidHashHdr *hdr = sift_tid_hash_alloc(nrows, ng, false, len);
 	uint32		nb = UINT32_C(1) << hdr->log2_buckets;
-	HashBuild	b = {.log2_buckets = hdr->log2_buckets,.start = (uint32 *) (hdr + 1)};
+	HashBuild	b = {.log2_buckets = hdr->log2_buckets,.start = (uint32 *) (hdr + 1),.v3 = hdr->version == SIFT_TID_HASH_VER_V3};
 
-	b.slots = (SiftTidHashSlotV2 *) (b.start + nb + 1);
+	if (b.v3)
+		b.slots3 = (SiftTidHashSlotV3 *) (b.start + nb + 1);
+	else
+		b.slots2 = (SiftTidHashSlotV2 *) (b.start + nb + 1);
 	each_address(rel, src, n, first, dir, count_address, &b);
 	for (uint32 k = 0; k < nb; k++)
 		b.start[k + 1] += b.start[k];
@@ -363,10 +372,10 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 		appendBinaryStringInfo(&ts, tstrides.data, tstrides.len);
 		sift_part_add_section(secs, &nsec, SEC_GRANULE_TSTRIDE, 0, ts.data, ts.len, false);
 	}
-	if (ng <= UINT16_MAX + 1 && nrows <= UINT32_MAX && any_tid_hash(src, n))
+	if (nrows <= UINT32_MAX && any_tid_hash(src, n))
 	{
 		uint64		hash_len;
-		char	   *hash = join_tid_hash(rel, src, n, first, dir, nrows, &hash_len);
+		char	   *hash = join_tid_hash(rel, src, n, first, dir, ng, nrows, &hash_len);
 
 		ext_flags |= SIFT_PART_EXT_TID_HASH;
 		sift_part_add_section(secs, &nsec, SEC_TID_HASH, 0, hash, hash_len, false);

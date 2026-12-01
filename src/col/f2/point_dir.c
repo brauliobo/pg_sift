@@ -161,19 +161,23 @@ put_column(const SiftRows *rows, const PointKey *k, const int *gstart, int ng, i
 {
 	const uint32 log2_buckets = column_buckets(nnz),
 				nb = UINT32_C(1) << log2_buckets;
-	uint32	   *start = palloc0((nb + 1) * sizeof(uint32)),
-			   *ref = palloc(Max(nnz, 1) * sizeof(uint32)),
-			   *at = palloc(nb * sizeof(uint32));
+	/* check-memory: allow the bucket offsets of one key of the point directory, bounded by the part */
+	uint32	   *start = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) nb + 1) * sizeof(uint32));
+	/* check-memory: allow the candidate refs of one key of the point directory, bounded by the part */
+	uint32	   *ref = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(nnz, 1) * sizeof(uint32));
+	/* check-memory: allow the bucket cursors of one key of the point directory, bounded by the part */
+	uint32	   *at = MemoryContextAllocHuge(CurrentMemoryContext, (Size) nb * sizeof(uint32));
 	bool		unique = true;
 	uint64		h;
 
+	memset(start, 0, ((Size) nb + 1) * sizeof(uint32));
 	for (int g = 0; g < ng; g++)
 		for (int r = gstart[g]; r < gstart[g + 1]; r++)
 			if (row_hash(rows, k, r, &h))
 				start[sift_point_bucket(h, log2_buckets) + 1]++;
 	for (uint32 b = 0; b < nb; b++)
 		start[b + 1] += start[b];
-	memcpy(at, start, nb * sizeof(uint32));
+	memcpy(at, start, (Size) nb * sizeof(uint32));
 	for (int g = 0; g < ng; g++)
 		for (int r = gstart[g]; r < gstart[g + 1]; r++)
 			if (row_hash(rows, k, r, &h))
@@ -183,11 +187,11 @@ put_column(const SiftRows *rows, const PointKey *k, const int *gstart, int ng, i
 	while (out->len % 8 != 0)
 		appendStringInfoChar(out, '\0');
 	col->off_buckets = out->len;
-	appendBinaryStringInfo(out, (char *) start, (nb + 1) * sizeof(uint32));
+	appendBinaryStringInfo(out, (char *) start, (int) (((Size) nb + 1) * sizeof(uint32)));
 	while (out->len % 8 != 0)
 		appendStringInfoChar(out, '\0');
 	col->off_entries = out->len;
-	appendBinaryStringInfo(out, (char *) ref, nnz * sizeof(uint32));
+	appendBinaryStringInfo(out, (char *) ref, (int) ((Size) nnz * sizeof(uint32)));
 	col->log2_buckets = log2_buckets;
 	col->nentries = nnz;
 	col->flags = unique ? SIFT_PCOL_UNIQUE : 0;
@@ -286,6 +290,17 @@ point_keys(const SiftRows *rows, PointKey *keys, int cap)
 }
 
 bool
+sift_point_dir_fits(uint64 spent, uint64 cost, uint64 part_bytes, int out_len)
+{
+	const uint64 max_sec = MaxAllocSize - 1024;
+	const uint64 pct_cap = part_bytes <= UINT64_MAX / SIFT_POINT_MAX_PCT ?
+		(part_bytes * SIFT_POINT_MAX_PCT) / 100 : (part_bytes / 100) * SIFT_POINT_MAX_PCT;
+	const uint64 budget = Min(max_sec, pct_cap);
+
+	return out_len >= 0 && cost <= budget && spent + cost <= budget && (uint64) out_len + spent + cost <= max_sec;
+}
+
+bool
 sift_point_dir_build(const SiftRows *rows, const int *gstart, int ng, uint64 part_bytes, StringInfo out)
 {
 	PointKey	keys[4 * SIFT_POINT_MAX_COLS];
@@ -297,7 +312,8 @@ sift_point_dir_build(const SiftRows *rows, const int *gstart, int ng, uint64 par
 	SiftPointHdr hdr = {.magic = SIFT_POINT_MAGIC,.version = SIFT_POINT_VERSION};
 	SiftPointCol cols[SIFT_POINT_MAX_COLS] = {0};
 
-	if (rows->ncol_ids > 0 || rows->nrows < SIFT_POINT_MIN_ROWS)
+	if (rows->ncol_ids > 0 || rows->nrows < SIFT_POINT_MIN_ROWS ||
+		ng <= 0 || (uint64) ng > (UINT64CONST(1) << (32 - SIFT_POINT_ROW_BITS)))
 		return false;
 	nkeys = point_keys(rows, keys, lengthof(keys));
 	for (int i = 0; i < nkeys && nkeep < SIFT_POINT_MAX_COLS; i++)
@@ -305,7 +321,7 @@ sift_point_dir_build(const SiftRows *rows, const int *gstart, int ng, uint64 par
 		const int	n = key_nnz(rows, &keys[i]);
 		const uint64 cost = sizeof(SiftPointCol) + column_bytes(n);
 
-		if ((spent + cost) * 100 <= part_bytes * SIFT_POINT_MAX_PCT)
+		if (sift_point_dir_fits(spent, cost, part_bytes, out->len))
 		{
 			nnz[nkeep] = n;
 			kept[nkeep++] = keys[i];
