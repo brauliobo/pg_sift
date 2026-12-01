@@ -21,7 +21,7 @@ source "$REPO/scripts/build/source-snapshot.sh"
 flavor_env() { # FLAVOR: the environment of its build
 	case $1 in
 		testing) echo "SIFT_TESTING=1 SANITIZE= SIFT_FAST_DEBUG=1" ;;
-		release) echo "SIFT_TESTING= SANITIZE= SIFT_TEST_HELPERS=1" ;;
+		release) echo "SIFT_TESTING= SANITIZE= SIFT_TEST_HELPERS=1 SIFT_FAST_DEBUG=1" ;;
 		hardened) echo "SIFT_TESTING=1 SANITIZE= SIFT_HARDEN=1 SIFT_FAST_DEBUG=1" ;;
 		asan) echo "SIFT_TESTING=1 SANITIZE=1" ;;
 		sb8) echo "SIFT_TESTING=1 SIFT_SB_SHIFT=3 SIFT_FAST_DEBUG=1" ;;

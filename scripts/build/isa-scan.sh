@@ -46,6 +46,43 @@ scan() {
 	END { exit bad }'
 }
 
+# scan_obj_batch FILE...: check a batch of .o files in one objdump and one nm invocation
+scan_obj_batch() {
+	local rc=0
+	LC_ALL=C objdump -d --no-show-raw-insn "$@" | awk -v clones="$CLONES" '
+	/^[^ \t].*:[ \t]+file format / {
+		file = $0; sub(/:[ \t]+file format .*$/, "", file)
+		skip = 1; reported = 0; next
+	}
+	/^[0-9a-f]+ <.*>:$/ {
+		fn = $2; gsub(/[<>:]/, "", fn)
+		skip = (fn ~ clones); reported = 0; next
+	}
+	/^[ \t]+[0-9a-f]+:/ {
+		if (skip || reported) next
+		line = $0; sub(/^[ \t]*[0-9a-f]+:[ \t]*/, "", line)
+		n = split(line, f, /[ \t]+/); i = 1
+		while (i < n && f[i] ~ /^(rep|repz|repnz|lock|notrack|bnd|data16|cs|ds|es|ss|fs|gs)$/) i++
+		mn = f[i]
+		if (mn ~ /^(popcnt|lzcnt|pdep|pext|bzhi|mulx|rorx|shlx|shrx|sarx|andn|bextr|blsi|blsmsk|blsr)$/ || (mn ~ /^v[a-z]/ && mn !~ /^ver[rw]$/) ||
+		    line ~ /%[yz]mm[0-9]+/ || line ~ /%k[0-7]/) {
+			printf "%s: %s: %s\n", file, fn, mn; reported = 1; bad = 1
+		}
+	}
+	END { exit bad }' || rc=1
+	(nm -A "$@" 2>/dev/null || true) | awk '
+	/[ \t]U __popcount/ {
+		f = $0; sub(/:[0-9a-fA-F ]*[ \t]U __popcount.*$/, "", f)
+		if (!seen[f]++) { printf "%s: calls a libgcc popcount helper\n", f; bad = 1 }
+	}
+	END { exit bad }' || rc=1
+	return "$rc"
+}
+
+cpu_count() {
+	nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4
+}
+
 # library_checks SO BUDGET_KIB: what a linked library has besides its instructions
 library_checks() {
 	local so=$1 budget=$2 bad=0 resolvers clone_bytes
@@ -84,6 +121,18 @@ selftest() {
 	expect leak_needed fail -Wl,--no-as-needed -lgcc_s
 	printf 'static __attribute__((noinline, target_clones("default","arch=x86-64-v3","arch=x86-64-v4"))) int g(const int *restrict a, int n)\n{ int s = 0; for (int i = 0; i < n; i++) s += a[i]; return s; }\nint f(const int *a, int n) { return g(a, n); }\n' >"$d/clean_fmv.c"
 	expect clean_fmv pass -O3 -fvisibility=hidden
+	cc -O2 -fPIC -march=x86-64 -mtune=generic -c "$d/clean_fmv.c" -o "$d/clean.o"
+	cc -O2 -fPIC -march=x86-64 -mtune=generic -mpopcnt -c "$d/leak_popcnt.c" -o "$d/bad_pop_leak.o"
+	cc -O2 -fPIC -march=x86-64 -mtune=generic -c "$d/leak_libgcc.c" -o "$d/bad_libgcc.o"
+	cc -O2 -fPIC -march=x86-64 -mtune=generic -mavx2 -c "$d/leak_ymm.c" -o "$d/ok_avx2.o"
+	"$0" "$d/clean.o" "$d/ok_avx2.o" >"$d/objs_ok.out" 2>&1 || { echo "selftest: clean objects failed"; cat "$d/objs_ok.out"; fail=1; }
+	if "$0" "$d/clean.o" "$d/ok_avx2.o" "$d/bad_pop_leak.o" "$d/bad_libgcc.o" >"$d/objs_bad.out" 2>&1; then
+		echo "selftest: bad objects passed"; fail=1
+	else
+		grep -q "bad_pop_leak.o: f_scalar: popcnt" "$d/objs_bad.out" &&
+		grep -q "bad_libgcc.o: calls a libgcc popcount helper" "$d/objs_bad.out" &&
+		! grep -qE 'clean\.o|ok_avx2\.o' "$d/objs_bad.out" || { echo "selftest: unexpected object diagnostics"; cat "$d/objs_bad.out"; fail=1; }
+	fi
 	((fail)) && return 1
 	echo "isa-scan selftest: ok, a leaked POPCNT, vector register, libgcc helper, libgcc_s or exported IFUNC fails; a clean multi-versioned function passes"
 }
@@ -93,9 +142,46 @@ budget=150
 if [[ ${1:-} == --budget-kib ]]; then budget=$2; shift 2; fi
 [[ $(uname -m) == x86_64 ]] || { echo "isa-scan: skipped, the POPCNT baseline is an x86-64 rule (NEON is part of the AArch64 baseline)"; exit 0; }
 bad=0
+objs=()
+sos=()
+other=()
 for f in "$@"; do
 	case $f in *_avx2.o | *_avx512.o | *_popcnt.o | */avx2.o | */avx2_*.o | */avx512.o | */avx512_*.o | */popcnt.o) continue ;; esac
-	case $f in *.so) scan "$f" "$(library_only)" || bad=1 ;; *) scan "$f" || bad=1 ;; esac
-	case $f in *.so) library_checks "$f" "$budget" || bad=1 ;; *) nm "$f" 2>/dev/null | grep ' U __popcount' >/dev/null && { echo "$f: calls a libgcc popcount helper"; bad=1; } || true ;; esac
+	case $f in *.so) sos+=("$f") ;; *.o) objs+=("$f") ;; *) other+=("$f") ;; esac
+done
+if (( ${#objs[@]} )); then
+	tmp=$(mktemp -d)
+	trap 'rm -rf "$tmp"' EXIT
+	jobs=$(cpu_count)
+	[[ $jobs =~ ^[0-9]+$ ]] && (( jobs >= 1 )) || jobs=4
+	(( jobs <= ${#objs[@]} )) || jobs=${#objs[@]}
+	n=${#objs[@]}
+	pids=()
+	for (( w = 0; w < jobs; w++ )); do
+		start=$(( w * n / jobs ))
+		end=$(( (w + 1) * n / jobs ))
+		(
+			w_bad=0
+			for (( i = start; i < end; i += 128 )); do
+				len=$(( end - i ))
+				(( len <= 128 )) || len=128
+				scan_obj_batch "${objs[@]:i:len}" || w_bad=1
+			done
+			exit "$w_bad"
+		) >"$tmp/obj.$w" &
+		pids+=("$!")
+	done
+	for pid in "${pids[@]}"; do
+		wait "$pid" || bad=1
+	done
+	LC_ALL=C sort "$tmp"/obj.*
+fi
+for f in "${other[@]}"; do
+	scan "$f" || bad=1
+	nm "$f" 2>/dev/null | grep ' U __popcount' >/dev/null && { echo "$f: calls a libgcc popcount helper"; bad=1; } || true
+done
+for f in "${sos[@]}"; do
+	scan "$f" "$(library_only)" || bad=1
+	library_checks "$f" "$budget" || bad=1
 done
 exit $bad
