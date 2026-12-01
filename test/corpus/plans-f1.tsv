@@ -59,7 +59,7 @@ win_moving_avg	Sift Aggregate	single:t
 win_distinct_on	Sift Sort,Sift Window	index:t
 topn_order_limit	Sift Top-N	topn:t
 topn_order_limit_filter	-	topn:f:cost
-topn_lateral_per_entity	-	topn:f:cost
+topn_lateral_per_entity	Sift Aggregate	single:t,topn:f:cost
 page_keyset	-	index:t
 page_offset	-	topn:f:cost
 minmax_by_group	Sift Aggregate	single:t
@@ -145,7 +145,7 @@ s2_group_1M_like	Sift Aggregate	single:t
 s2_group_100k_join	Sift Aggregate	single:t
 s2_group_text_highcard_having	Sift Aggregate	single:t
 s2_win_ntile	Sift Aggregate,Sift Sort	single:t
-s2_win_first_value	-	single:f:other
+s2_win_first_value	Sift Sort,Sift Window	index:t
 s2_win_count_over_partition	-	index:t
 s2_win_rn_top1_per_kind	Sift Window	index:t
 s2_win_sum_over_group	Sift Aggregate	single:t
@@ -153,7 +153,7 @@ s2_win_lag_per_entity	Sift Aggregate	single:t
 s2_topn_multi_order	Sift Ordered Scan	topn:t
 s2_topn_ties	Sift Top-N	topn:t
 s2_topn_group_limit	Sift Aggregate	single:t
-s2_topn_text_order	-	index:f:where
+s2_topn_text_order	-	topn:f:cost
 s2_topn_offset_deep	Sift Top-N	topn:t
 s2_lateral_count	-	single:f:cost
 s2_lateral_jsonb_each	-	single:f:other
@@ -205,7 +205,7 @@ c2_having_avg_count	Sift Aggregate	single:t
 c2_having_sum_ratio	Sift Aggregate	single:t
 c2_topk_tenant_amount	Sift Window	index:t
 c2_topk_rank_kind_score	Sift Window	index:t
-c2_topk_dense_region_qty	-	index:f:where
+c2_topk_dense_region_qty	Sift Aggregate	single:t
 c2_topk_array_slice	Sift Aggregate	single:t
 c2_topk_two_columns_entity	Sift Window	index:t
 c2_cal_week_gapfill	Sift Aggregate	single:t
@@ -224,7 +224,7 @@ c2_union_all_sources_daily	Sift Aggregate	single:t,two_level:f:two_arms
 c2_cte_twice_selfjoin	Sift Aggregate	single:t
 c2_cte_two_levels	Sift Aggregate	single:t,two_level:f:two_arms
 c2_scalar_total_in_select	Sift Aggregate	single:t
-c2_lateral_top3_amount	-	topn:f:cost
+c2_lateral_top3_amount	Sift Aggregate	single:t,topn:f:cost
 c2_coalesce_measures	Sift Aggregate	single:t
 c2_case_size_bands	Sift Aggregate	single:t
 c2_string_agg_status_entity	Sift Aggregate	single:t

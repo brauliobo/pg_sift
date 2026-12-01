@@ -572,7 +572,7 @@ sift_f2_agg_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const
 			sift_f2_agg_fill_score(c, score, off, n);
 		else if (c->jtype)
 			sift_f2_agg_fill_type(c, cv, off, n);
-		else if (c->cls == SAGG_C_DATUM)
+		else if (c->cls == SAGG_C_DATUM && c->jmember == 0)
 			sift_f2_agg_fill_datum(c, views, off, n, s->batch_cx, s->bs.mask);
 		else
 		{

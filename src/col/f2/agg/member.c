@@ -10,6 +10,8 @@
 #include "access/htup_details.h"
 #include "executor/tuptable.h"
 #include "utils/jsonb.h"
+#include "utils/fmgrprotos.h"
+#include "utils/builtins.h"
 
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/scan_int.h"
@@ -53,6 +55,8 @@ sift_f2_agg_member_new(const AggScan *s, const SiftAggCol *c)
 	for (int l = 0; m->group >= 0 && l < sch->ncols; l++)
 		if (sch->cols[l].parent == m->group && strstr(sch->cols[l].path, "#key") != NULL)
 			m->key = l;
+	if (c->typid == BOOLOID && !c->jsonb_cast)
+		m->key_datum = cstring_to_text(name);
 	SIFT_INVARIANT(m->group < 0 || m->key >= 0, "the map of a member the scan reads has a leaf of its keys");
 	return m;
 }
@@ -78,28 +82,43 @@ jsonb_cell(AggScan *s, const char *payload, uint32 len, const char *name)
 	return sift_agg_json_payload_member(payload, len, list_make1(makeString((char *) name)), s->batch_cx, &c.pay, &c.plen) ? c : (Cell) {.kind = MC_NULL};
 }
 
-/* the member from the document of the row, read again by its address: a row whose leaves cannot answer (a key the index could not keep, a map it cut with no payload) */
-static Cell
-row_cell(AggScan *s, const AggCol *c, uint64 tid)
+static Jsonb *
+row_doc(AggScan *s, const AggCol *c, uint64 tid)
 {
 	MemoryContext old;
-	Cell		m = {.kind = MC_JSONB};
-	bool		found,
-				isnull;
+	bool		isnull;
 	Datum		doc;
 	Jsonb	   *jb;
 
 	if (s->reread.heap == NULL)
 		sift_agg_vet_begin(&s->reread, s->rows_rel, s->rows_snap, s->stats);
-	found = sift_agg_vet_fetch(&s->reread, tid);
-	SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its member is read");
+	SIFT_INVARIANT(sift_agg_vet_fetch(&s->reread, tid), "a row the aggregate scan keeps is there when its member is read");
 	s->stats->heap_reread_rows++;
 	doc = slot_getattr(s->reread.slot, c->member->doc_att, &isnull);
 	if (isnull)
-		return (Cell) {.kind = MC_NULL};
+		return NULL;
 	old = MemoryContextSwitchTo(s->batch_cx);
 	jb = DatumGetJsonbP(doc);
 	MemoryContextSwitchTo(old);
+	return jb;
+}
+
+static bool
+tests_key(const AggCol *c)
+{
+	return c->member->group >= 0 && c->typid == BOOLOID && !c->jsonb_cast;
+}
+
+static Cell
+row_cell(AggScan *s, const AggCol *c, uint64 tid)
+{
+	Jsonb	   *jb = row_doc(s, c, tid);
+	Cell		m = {.kind = MC_JSONB};
+
+	if (jb == NULL)
+		return (Cell) {.kind = MC_NULL};
+	if (tests_key(c))
+		return (Cell) {.kind = MC_INT,.i = DatumGetBool(DirectFunctionCall2(jsonb_exists, JsonbPGetDatum(jb), PointerGetDatum(c->member->key_datum)))};
 	return sift_agg_json_payload_member((const char *) jb, VARSIZE(jb), c->member->path, s->batch_cx, &m.pay, &m.plen) ? m : (Cell) {.kind = MC_NULL};
 }
 
@@ -108,10 +127,12 @@ static Cell
 cut_cell(AggScan *s, const AggCol *c, const ColView *g, int r, uint64 tid)
 {
 	if (g->tag == NULL || g->tag[r] != SIFT_COLTAG_OBJECT)
-		return (Cell) {.kind = MC_NULL};
+		return tests_key(c) ? row_cell(s, c, tid) : (Cell) {.kind = MC_NULL};
 	if (g->xpay == NULL || g->xpay[r] == NULL)
 		return row_cell(s, c, tid);
-	return jsonb_cell(s, g->xpay[r], g->xplen[r], c->member->name);
+	const Cell	m = jsonb_cell(s, g->xpay[r], g->xplen[r], c->member->name);
+
+	return tests_key(c) ? (Cell) {.kind = MC_INT,.i = m.kind != MC_NULL} : m;
 }
 
 /* the value at i of a leaf of numbers or strings: the value it holds, the payload of the exception of a value it could not hold, or none */
@@ -172,9 +193,15 @@ leaves_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 fir
 
 		lost |= k->isnull[e];
 		if (!k->isnull[e] && key.len == c->member->len && memcmp(sift_vstr_bytes(&key), c->member->name, key.len) == 0)
-			return leaf_cell(s, v, e);
+		{
+			if (tests_key(c))
+				return (Cell) {.kind = MC_INT,.i = 1};
+			const Cell	m = leaf_cell(s, v, e);
+
+			return c->typid == JSONBOID && m.kind != MC_JSONB ? row_cell(s, c, tid) : m;
+		}
 	}
-	return lost ? row_cell(s, c, tid) : (Cell) {.kind = MC_NULL};
+	return lost ? row_cell(s, c, tid) : tests_key(c) ? (Cell) {.kind = MC_INT} : (Cell) {.kind = MC_NULL};
 }
 
 /* the member of row r: the one of its document when the integer the cast gives of the number its leaf holds is not known from the leaf */
@@ -184,7 +211,9 @@ member_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 fir
 	const Cell	m = leaves_cell(s, c, views, r, first, n, tid);
 	Datum		ignored;
 
-	return m.kind == MC_FLOAT && c->cls != SAGG_C_F64 && sift_agg_json_float_int(c->typid, m.f, &ignored) == SAGG_JX_INEXACT ? row_cell(s, c, tid) : m;
+	if (m.kind == MC_FLOAT && c->cls != SAGG_C_F64 && (c->typid == TEXTOID || sift_agg_json_float_int(c->typid, m.f, &ignored) == SAGG_JX_INEXACT))
+		return row_cell(s, c, tid);
+	return m;
 }
 
 /* the cell as the value of the column at i: false when its cast raises, or the list is no array */
@@ -204,6 +233,14 @@ put_cell(AggScan *s, AggCol *c, int i, const Cell *m)
 		return true;
 	}
 
+	if (c->typid == JSONBOID && m->kind == MC_JSONB)
+	{
+		Datum	   *data = c->vec.data;
+
+		data[i] = PointerGetDatum(m->pay);
+		c->valid[i >> 6] |= UINT64CONST(1) << (i & 63);
+		return true;
+	}
 	if (m->kind == MC_FLOAT && c->cls == SAGG_C_F64)
 	{
 		((double *) c->vec.data)[i] = m->f;
@@ -265,7 +302,7 @@ sift_f2_agg_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint6
 		raises = raises != NULL ? raises : MemoryContextAllocZero(s->batch_cx, SIFT_VEC_WORDS * sizeof(uint64));
 		raises[i >> 6] |= UINT64CONST(1) << (i & 63);
 	}
-	*v = (SiftVec) {.data = v->data,.valid = c->valid,.len = n,.all_valid = false,.dense = true,.type = c->typid == TEXTOID ? SVEC_STRVIEW : c->cls == SAGG_C_F64 ? SVEC_F64 : SVEC_I64};
+	*v = (SiftVec) {.data = v->data,.valid = c->valid,.len = n,.all_valid = false,.dense = true,.type = c->typid == TEXTOID ? SVEC_STRVIEW : c->cls == SAGG_C_F64 ? SVEC_F64 : c->typid == JSONBOID ? SVEC_DATUM : SVEC_I64};
 	return raises;
 }
 

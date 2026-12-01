@@ -25,7 +25,9 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/tlist.h"
 #include "parser/parse_oper.h"
+#include "parser/parse_clause.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/lsyscache.h"
@@ -34,6 +36,7 @@
 #include "agg/jsonpath.h"
 #include "agg/agg.h"
 #include "agg/plan/flat_rewrite.h"
+#include "agg/order/order.h"
 #include "agg/safety.h"
 #include "agg/unique_key.h"
 
@@ -529,6 +532,23 @@ unique_lookup(const Query *s, List *eqs)
 	return sift_agg_unique_key(relid, list_length(eqs), 0, atts, NULL);
 }
 
+static bool
+topk_ties(const Query *s, List **eqs, List **rest)
+{
+	if (!sift_agg_split_ties(s, eqs, rest))
+		return false;
+	foreach_node(OpExpr, eq, *eqs)
+	{
+		Var		   *inner,
+				   *outer;
+
+		sift_agg_key_equality((Node *) eq, &inner, &outer);
+		if (inner->vartype != INT2OID && inner->vartype != INT4OID && inner->vartype != INT8OID)
+			return false;
+	}
+	return true;
+}
+
 /* a sub-select of one aggregate, a lookup by a unique key, or an EXISTS, over one table tied to the query by equalities */
 static bool
 decor_subselect(const SubLink *sl, List **eqs, List **rest, bool *lookup)
@@ -536,6 +556,8 @@ decor_subselect(const SubLink *sl, List **eqs, List **rest, bool *lookup)
 	Query	   *s = (Query *) sl->subselect;
 
 	*lookup = false;
+	if (sl->subLinkType == EXPR_SUBLINK && sift_agg_topk_limit(s, NULL) == 1 && count_nonjunk_tlist_entries(s->targetList) == 1)
+		return topk_ties(s, eqs, rest);
 	if (!sift_agg_one_table(s) || s->groupClause != NIL)
 		return false;
 	if (sl->subLinkType == EXISTS_SUBLINK)
@@ -555,6 +577,8 @@ decor_lateral(const RangeTblEntry *rte, List **eqs, List **rest)
 	if (rte->rtekind != RTE_SUBQUERY || !rte->lateral)
 		return NULL;
 	s = ungrouped(copyObject(rte->subquery));
+	if (sift_agg_topk_limit(s, NULL) > 0 && topk_ties(s, eqs, rest))
+		return s;
 	if (!sift_agg_one_table(s) || agg_node_may_raise((Node *) s->targetList) || !s->hasAggs || (s->groupClause == NIL && !null_on_empty_tlist(s)) || contain_vars_of_level((Node *) s->targetList, 1) || !sift_agg_split_ties(s, eqs, rest))
 		return NULL;
 	return s;
@@ -603,7 +627,22 @@ static List *
 group_by_ties(Query *g, RangeTblEntry *rte, Index rti, List *eqs, List *rest, bool group)
 {
 	List	   *names = NIL,
-			   *on = NIL;
+			   *on = NIL,
+			   *junk = NIL;
+	bool		unique = false;
+	const int32	k = sift_agg_topk_limit(g, &unique);
+
+	if (k > 0)
+	{
+		List	   *out = NIL;
+
+		foreach_node(TargetEntry, te, g->targetList)
+			if (te->resjunk)
+				junk = lappend(junk, te);
+			else
+				out = lappend(out, te);
+		g->targetList = out;
+	}
 
 	g->jointree->quals = (Node *) make_ands_explicit(rest);
 	foreach_node(OpExpr, eq, eqs)
@@ -628,7 +667,8 @@ group_by_ties(Query *g, RangeTblEntry *rte, Index rti, List *eqs, List *rest, bo
 		if (group)
 		{
 			get_sort_group_operators(exprType(inner), true, true, false, &sgc->sortop, &sgc->eqop, NULL, &sgc->hashable);
-			sgc->tleSortGroupRef = key->ressortgroupref = resno;
+			assignSortGroupRef(key, list_concat_copy(g->targetList, junk));
+			sgc->tleSortGroupRef = key->ressortgroupref;
 			g->groupClause = lappend(g->groupClause, sgc);
 		}
 		v = (Expr *) makeVarFromTargetEntry(rti, key);
@@ -637,8 +677,16 @@ group_by_ties(Query *g, RangeTblEntry *rte, Index rti, List *eqs, List *rest, bo
 	}
 	foreach_node(TargetEntry, te, g->targetList)
 		names = lappend(names, makeString(te->resname != NULL ? te->resname : psprintf("c%d", te->resno)));
+	if (k > 0)
+	{
+		foreach_node(TargetEntry, te, junk)
+		{
+			te->resno = list_length(g->targetList) + 1;
+			g->targetList = lappend(g->targetList, te);
+		}
+	}
 	rte->rtekind = RTE_SUBQUERY;
-	rte->subquery = g;
+	rte->subquery = k > 0 ? sift_agg_grouped_topk(g, k, unique) : g;
 	rte->lateral = false;
 	rte->eref = makeAlias(rte->alias != NULL ? rte->alias->aliasname : "sift_decor", names);
 	rte->inFromCl = true;
@@ -867,7 +915,7 @@ decorrelate_lateral(Query *q, Index lrti, JoinExpr *j, Query *g, List *eqs, List
 					  (Node *) makeFromExpr(list_delete_last(list_copy(q->jointree->fromlist)), NULL), (Node *) rt_ref(lrti));
 		q->jointree->fromlist = list_make1(j);
 	}
-	if (g->groupClause == NIL && j->jointype != JOIN_LEFT)
+	if (g->groupClause == NIL && g->limitCount == NULL && j->jointype != JOIN_LEFT)
 	{
 		const Bitmapset *l = bms_make_singleton(lrti),
 				   *nulled = bms_make_singleton(j->rtindex);

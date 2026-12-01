@@ -786,7 +786,7 @@ stream_init(UnRun *u, int s, AttrNumber heap_att)
 	for (int c = 0; c < el->ncols; c++)
 	{
 		st->ctype[c] = vec_type(sift_agg_class(sift_agg_elem_read_type(el, c)));
-		st->etype[c] = vec_type(sift_agg_class(el->col_type[c]));
+		st->etype[c] = el->col_type[c] == NUMERICOID ? SVEC_DATUM : vec_type(sift_agg_class(el->col_type[c]));
 	}
 	st->heap_att = heap_att;
 	if (el->fn == SAGG_E_UNNEST)

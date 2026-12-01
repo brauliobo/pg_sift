@@ -27,6 +27,7 @@
 #include "agg/test_gucs.h"
 
 #include "agg/agg.h"
+#include "agg/jsonpath.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
 #include "agg/cost/card.h"
@@ -134,6 +135,8 @@ table_key_type_ok(Oid typid)
 	{
 		case UUIDOID:
 		case BYTEAOID:
+		case TEXTOID:
+		case VARCHAROID:
 		case BPCHAROID:
 		case NAMEOID:
 		case NUMERICOID:
@@ -146,15 +149,15 @@ table_key_type_ok(Oid typid)
 static bool
 index_key_type_ok(const SiftAggInCol *c)
 {
-	return c->typid == NUMERICOID ? c->type == SVEC_NUM64 : int_order_type(c->typid);
+	return c->typid == NUMERICOID ? c->type == SVEC_NUM64 : c->type == SVEC_STRVIEW || int_order_type(c->typid);
 }
 
-/* The tournament orders the keys as int64 and a NULL: a numeric NaN, which sorts above every number, has neither, so a numeric key is sorted by the query's own comparator */
+/* Text and numeric keys use the query's comparator and collation. */
 static bool
 tournament_keys_ok(const SiftAggTopNSpec *spec)
 {
 	for (int k = 0; k < spec->nkeys; k++)
-		if (spec->key[k].typid == NUMERICOID)
+		if (!int_order_type(spec->key[k].typid))
 			return false;
 	return !spec->is_table;
 }
@@ -274,7 +277,8 @@ key_col(TopNPlan *p, const Var *v, SiftAggCol *key)
 		*key = (SiftAggCol) {.attno = v->varattno,.typid = v->vartype};
 		return table_key_type_ok(v->vartype);
 	}
-	if ((slot = sift_agg_input_add_var(&p->in, v)) < 0 || !index_key_type_ok(&p->in.col[slot]))
+	slot = v->vartype == TEXTOID || v->vartype == VARCHAROID ? sift_agg_input_add_text(&p->in, v) : sift_agg_input_add_var(&p->in, v);
+	if (slot < 0 || !index_key_type_ok(&p->in.col[slot]))
 		return false;
 	*key = (SiftAggCol) {.attno = p->in.col[slot].attno,.typid = p->in.col[slot].typid,.scale = p->in.col[slot].scale};
 	return true;
@@ -287,16 +291,17 @@ compile_keys(TopNPlan *p)
 
 	foreach_node(SortGroupClause, sgc, q->sortClause)
 	{
-		const Node *e = (Node *) get_sortgroupclause_expr(sgc, q->targetList);
+		const Node *sort = (Node *) get_sortgroupclause_expr(sgc, q->targetList);
+		const Node *e = strip_relabel((Node *) sort);
 		SiftAggTopNSpec *s = &p->spec;
 		bool		reverse;
 
-		if (!IsA(e, Var) || ((Var *) e)->varno != p->rel->relid || !OidIsValid(get_equality_op_for_ordering_op(sgc->sortop, &reverse)) ||
+		if (!IsA(e, Var) || exprType(sort) != exprType(e) || ((Var *) e)->varno != p->rel->relid || !OidIsValid(get_equality_op_for_ordering_op(sgc->sortop, &reverse)) ||
 			!key_col(p, (Var *) e, &s->key[s->nkeys]))
 			return false;
 		s->order[s->nkeys] = (SiftTournKey) {.desc = reverse,.nulls_first = sgc->nulls_first};
 		s->sortop[s->nkeys] = sgc->sortop;
-		s->collation[s->nkeys] = exprCollation(e);
+		s->collation[s->nkeys] = exprCollation(sort);
 		if (s->nkeys++ == 0)
 			p->lead = (Var *) e;
 	}
@@ -375,7 +380,7 @@ index_walk_rows(TopNPlan *p, double k)
 	if (order->walk_rows == NULL || p->quals != NIL || k <= 0 || k > SIFT_TOURN_MAX_K || p->spec.with_ties)
 		return -1;
 	walk = (SiftAggSpec) {.relid = p->spec.indexoid,.rows = true,.nkeys = p->spec.nkeys,.key = p->spec.key,.topk = (uint32) k,.ntopk = p->spec.nkeys,
-		.topk_item[0] = {.sortop = p->spec.sortop[0],.nulls_first = p->spec.order[0].nulls_first}};
+		.topk_item[0] = {.sortop = p->spec.sortop[0],.collid = p->spec.collation[0],.nulls_first = p->spec.order[0].nulls_first}};
 	return order->walk_rows(&walk, 1.0);
 }
 
@@ -498,7 +503,8 @@ sift_agg_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo
 		p.spec.indexoid = src[i].reloid;
 		p.spec.is_table = src[i].is_table;
 		p.spec.rti = input_rel->relid;
-		if (compile_keys(&p) && compile_outputs(&p) && compile_quals(&p))
+		if (compile_keys(&p) && compile_outputs(&p) && compile_quals(&p) &&
+			(p.spec.is_table || !OidIsValid(p.spec.collation[0]) || index_walk_rows(&p, plan_rows(p.spec.limit, p.spec.offset)) < 0))
 		{
 			p.spec.desc = sift_agg_topn_desc(root, list_length(root->parse->sortClause));
 			p.spec.serial_because = sift_agg_par_rows_serial_why(root, input_rel, false);

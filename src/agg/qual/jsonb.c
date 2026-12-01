@@ -6,6 +6,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_type_d.h"
+#include "catalog/namespace.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
@@ -576,6 +577,19 @@ member_read(const Expr *e, List **path, Oid *typid, bool *jsonb_cast)
 		return sift_agg_doc_chain(linitial(args_of(x)), path);
 	}
 	*typid = TEXTOID;
+	if (x != NULL && func_of(x) == F_JSONB_EXISTS && list_length(args_of(x)) == 2)
+	{
+		const Expr *doc = strip(linitial(args_of(x)));
+		const char *key = text_const(lsecond(args_of(x)));
+
+		if (!IsA(doc, Var) || key == NULL)
+			return NULL;
+		*path = list_make1(makeString(pstrdup(key)));
+		*typid = BOOLOID;
+		return (const Var *) doc;
+	}
+	if (x != NULL && func_of(x) == F_JSONB_OBJECT_FIELD)
+		*typid = JSONBOID;
 	if (x != NULL && IsA(x, CoerceViaIO))
 	{
 		*typid = ((const CoerceViaIO *) x)->resulttype;
@@ -583,7 +597,7 @@ member_read(const Expr *e, List **path, Oid *typid, bool *jsonb_cast)
 			return NULL;
 		x = ((const CoerceViaIO *) x)->arg;
 	}
-	return x != NULL && (IsA(x, OpExpr) || IsA(x, FuncExpr)) && exprType((const Node *) x) == TEXTOID ? sift_agg_doc_chain(x, path) : NULL;
+	return x != NULL && (IsA(x, OpExpr) || IsA(x, FuncExpr)) && (exprType((const Node *) x) == TEXTOID || *typid == JSONBOID) ? sift_agg_doc_chain(x, path) : NULL;
 }
 
 /* the leaf of a member holds what the read converts (text, float8, a wide enough integer, bool); a format without exact values casts the jsonb of a top-level leaf of its type alone (path_casts) */
@@ -593,6 +607,10 @@ member_leaf_reads(const SiftAggRel *rel, int leaf, Oid typid, bool jsonb_cast)
 	const SiftColDef *d = &sift_agg_rel_leaves(rel)->cols[leaf];
 	const bool	cast = !jsonb_cast || rel->ops->jsonb->exact_values || (rel->ops->jsonb->path_casts && d->parent < 0 && (typid == FLOAT8OID) == (d->store == SIFT_COLS_F8));
 
+	if (typid == JSONBOID || (typid == BOOLOID && !jsonb_cast))
+		return d->parent >= 0 && rel->ops->jsonb->exact_values;
+	if (typid == TEXTOID && d->parent >= 0 && rel->ops->jsonb->exact_values)
+		return true;
 	if (typid == BOOLOID || typid == TEXTOID)
 		return cast && (typid == BOOLOID ? d->store == SIFT_COLS_INT && d->type == SIFT_COLT_BOOL : d->store == SIFT_COLS_STR);
 	if (typid == FLOAT4OID || typid == NUMERICOID)
@@ -653,6 +671,66 @@ read_vatt(const SiftAggRel *rel, const Node *n, bool values, Oid *typid)
 }
 
 static Node *
+map_contains(const VarsCtx *ctx, const Expr *e)
+{
+	const Const *pat;
+	const Expr *doc;
+	Jsonb	   *jb;
+	JsonbIterator *it;
+	JsonbValue	key,
+				value;
+	List	   *tests = NIL;
+
+	if (ctx->member == NULL || e == NULL || func_of(e) != F_JSONB_CONTAINS || list_length(args_of(e)) != 2)
+		return NULL;
+	doc = strip(linitial(args_of(e)));
+	pat = lsecond(args_of(e));
+	if (!IsA(doc, Var) || !IsA(pat, Const) || pat->constisnull)
+		return NULL;
+	jb = DatumGetJsonbP(pat->constvalue);
+	if (!JB_ROOT_IS_OBJECT(jb) || JB_ROOT_COUNT(jb) == 0)
+		return NULL;
+	it = JsonbIteratorInit(&jb->root);
+	(void) JsonbIteratorNext(&it, &key, true);
+	while (JsonbIteratorNext(&it, &key, true) == WJB_KEY)
+	{
+		Expr	   *field;
+		Oid			typid;
+		int			att;
+
+		(void) JsonbIteratorNext(&it, &value, true);
+		if (value.type == jbvBinary)
+			return NULL;
+		field = make_opclause(OpernameGetOprid(list_make2(makeString("pg_catalog"), makeString("->")), JSONBOID, TEXTOID),
+							  JSONBOID, false, (Expr *) doc,
+							  (Expr *) makeConst(TEXTOID, -1, InvalidOid, -1, PointerGetDatum(cstring_to_text_with_len(key.val.string.val, key.val.string.len)), false, false),
+							  InvalidOid, InvalidOid);
+		att = ctx->member(ctx->arg, field, &typid);
+		if (att == InvalidAttrNumber || typid != JSONBOID)
+			return NULL;
+		tests = lappend(tests, makeFuncExpr(F_JSONB_EQ, BOOLOID,
+										   list_make2(makeVar(ctx->rel->relid, att, JSONBOID, -1, InvalidOid, 0),
+													  makeConst(JSONBOID, -1, InvalidOid, -1, JsonbPGetDatum(JsonbValueToJsonb(&value)), false, false)),
+										   InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL));
+	}
+	return (Node *) make_ands_explicit(tests);
+}
+
+static bool
+unhandled_map_cast(const SiftAggRel *rel, const Node *n)
+{
+	const FuncExpr *f = (const FuncExpr *) n;
+	const Expr *arg = IsA(n, CoerceViaIO) ? ((const CoerceViaIO *) n)->arg :
+		IsA(n, FuncExpr) && f->funcformat != COERCE_EXPLICIT_CALL && list_length(f->args) == 1 ? linitial(f->args) : NULL;
+	SiftAggCol	col;
+	List	   *path;
+
+	if (arg == NULL || !sift_agg_json_map_member(rel, arg, &col, &path))
+		return false;
+	return col.typid == JSONBOID || (col.typid == TEXTOID && path != NIL && sift_agg_rel_leaves(rel)->cols[col.jleaf - 1].store != SIFT_COLS_STR);
+}
+
+static Node *
 vars_mutator(Node *n, VarsCtx *ctx)
 {
 	Oid			typid;
@@ -666,6 +744,8 @@ vars_mutator(Node *n, VarsCtx *ctx)
 	if ((!ctx->presence && (vatt = read_vatt(ctx->rel, n, ctx->values, &typid)) != InvalidAttrNumber) ||
 		(ctx->values && ctx->member != NULL && (vatt = ctx->member(ctx->arg, (const Expr *) n, &typid)) != InvalidAttrNumber))
 		return (Node *) makeVar(ctx->rel->relid, vatt, typid, -1, exprCollation(n), 0);
+	if (unhandled_map_cast(ctx->rel, n))
+		return copyObject(n);
 	if ((out = sift_agg_null_test_folded(ctx->rel, n)) != NULL)
 		return vars_mutator(out, ctx);
 	/* read for its truth, X IS TRUE is X and X IS FALSE is NOT X (pushed below its AND and OR): a NULL X is as false in each */
@@ -673,8 +753,13 @@ vars_mutator(Node *n, VarsCtx *ctx)
 		return vars_mutator(((const BooleanTest *) n)->booltesttype == IS_TRUE ? (Node *) ((const BooleanTest *) n)->arg : negate_clause(copyObject((Node *) ((const BooleanTest *) n)->arg)), ctx);
 	if ((out = presence_test(ctx, n)) != NULL)
 		return out;
-	if (ctx->truth && !ctx->presence && (tests = sift_agg_contains_quals(ctx->rel, (const Expr *) n)) != NIL)
-		return (Node *) make_ands_explicit(tests);
+	if (ctx->truth && !ctx->presence)
+	{
+		if ((tests = sift_agg_contains_quals(ctx->rel, (const Expr *) n)) != NIL)
+			return (Node *) make_ands_explicit(tests);
+		if ((out = map_contains(ctx, (const Expr *) n)) != NULL)
+			return out;
+	}
 	if (IsA(n, CaseWhen))
 	{
 		CaseWhen   *w = palloc(sizeof(CaseWhen));
