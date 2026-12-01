@@ -1,26 +1,31 @@
 /*
- * col/f2/build/build.c - CREATE INDEX writes cold parts. Large keyed builds sort across the heap before writing key ranges.
+ * col/f2/build/build.c - CREATE INDEX writes cold parts. Large keyed builds stage shredded
+ * compressed slices in RAM (spilling only on overflow) and k-way merge per partition.
  */
 #include "postgres.h"
+#include <math.h>
 #include "col/granule/granule.h"
 
 #include "access/htup_details.h"
 #include "access/tableam.h"
 #include "access/xact.h"
 #include "catalog/index.h"
-#include "catalog/pg_operator_d.h"
-#include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
 #include "executor/tuptable.h"
 #include "storage/fd.h"
 #include "utils/timestamp.h"
 #include "miscadmin.h"
 #include "utils/snapmgr.h"
+#ifdef SIFT_TESTING
+#include "funcapi.h"
+#include "utils/builtins.h"
+#endif
 
 #include "col/f2/f2.h"
 #include "col/pg.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/build/par.h"
+#include "col/f2/build/stage.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/connect.h"
 #include "col/f2/compact/compact.h"
@@ -46,27 +51,33 @@
 #include "core/visibility/visibility.h"
 
 /* The rows of a build are cold, immutable data: each run is written as the part a compaction of the level below would write, so the cold codecs (zstd, part dictionaries) apply at once */
-#define SIFT_BUILD_LEVEL	SIFT_MAX_PART_LEVEL
-#define SIFT_BUILD_TIER		SIFT_TIER_COLD_L2
-#define SIFT_BUILD_MAX_PARTS 1024
-#define SIFT_BUILD_SAMPLE_ROWS 8192
+#define SIFT_BUILD_LEVEL		SIFT_MAX_PART_LEVEL
+#define SIFT_BUILD_TIER			SIFT_TIER_COLD_L2
+#define SIFT_BUILD_MAX_PARTS	1024
+#define SIFT_BUILD_SAMPLE_ROWS	8192
 #define SIFT_BUILD_SAMPLE_RANGES 32
-
-enum
-{
-	BUILD_KEY,
-	BUILD_TID,
-	BUILD_XMIN,
-	BUILD_CMIN,
-	BUILD_XMAX,
-	BUILD_CMAX,
-	BUILD_VALUES
-};
+#define SIFT_BUILD_TARGET_PART_BYTES ((double) (128u << 20))
+#define SIFT_BUILD_PART_FLOOR_BYTES  ((double) (1u << 20))
 
 typedef struct BuildKey
 {
 	uint8		bytes[SIFT_BOUND_BYTES];
 } BuildKey;
+
+#ifdef SIFT_TESTING
+typedef struct BuildStats
+{
+	int64		ambuild_temp_bytes;
+	int64		ambuild_temp_files;
+	int32		partitions;
+	int32		parts_written;
+	int32		workers_launched;
+	int64		peak_stage_bytes;
+	int64		spilled_slices;
+} BuildStats;
+
+static BuildStats last_build_stats;
+#endif
 
 struct SiftF2Build
 {
@@ -95,13 +106,14 @@ struct SiftF2Build
 	int			ranges;
 	int			range;
 	const SiftF2BuildRange *splits;
-	Tuplesortstate **sorts;
-	int			nsorts;
-	TupleTableSlot *sort_slot;
-	TupleDesc	sort_desc;
-	bool		sort_worker;
+	SiftF2Stage *stage;
+	bool		presorted;
 	bool		keys_cover_order;
 	bool		tiny;			/* a part of the build is small enough for sift_compact_pack_tails */
+	int			parts_written;
+#ifdef SIFT_TESTING
+	SiftF2StageStats stage_stats;
+#endif
 };
 typedef struct SiftF2Build BuildState;
 
@@ -161,12 +173,25 @@ next_gen(BuildState *bs)
 }
 
 static void
+reset_rowbuf(BuildState *bs)
+{
+	Size		freed = bs->rb->mem_bytes;
+	MemoryContext old;
+
+	sift_rowbuf_free(bs->rb);
+	sift_col_shred_reset_keys(sift_col_rel(bs->index)->shred);
+	sift_mem_release_os(freed);
+	old = MemoryContextSwitchTo(bs->cx);
+	bs->rb = sift_rowbuf_new(&bs->f->spec);
+	MemoryContextSwitchTo(old);
+}
+
+static void
 write_run(BuildState *bs)
 {
 	SiftColIn  *cols;
 	SiftRows	rows;
 	MemoryContext old;
-	Size		freed;
 
 	if (bs->rb->n == 0)
 		return;
@@ -174,7 +199,7 @@ write_run(BuildState *bs)
 	SIFT_F2_GATE(SIFT_F2_GATE_BUILD_WRITE);
 	old = MemoryContextSwitchTo(bs->runcx);
 	cols = palloc(bs->f->ncols * sizeof(SiftColIn));
-	if (!bs->keys_cover_order || bs->sorts == NULL)
+	if (!bs->presorted)
 		sift_rowbuf_sort(bs->rb, &bs->f->spec);
 	sift_rowbuf_cluster(bs->rb, &bs->f->spec, SIFT_BUILD_TIER);
 	rows = sift_rowbuf_rows(bs->rb, cols, &bs->f->spec);
@@ -183,19 +208,14 @@ write_run(BuildState *bs)
 	rows.bulk_tail = true;
 	SIFT_INVARIANT(bs->nwritten < SIFT_PARTLIST_CAP, "a build commits its parts before the list of them is full");
 	bs->written[bs->nwritten] = sift_part_write_rows(bs->index, (uint32) bs->splits[bs->range].id, next_gen(bs), SIFT_BUILD_LEVEL, SIFT_BUILD_TIER, &rows);
+	bs->parts_written++;
 	bs->tiny |= bs->written[bs->nwritten++].nbytes <= SIFT_PACKED_SLOT_MAX_BYTES;
 	if (bs->nwritten == SIFT_PARTLIST_CAP || bs->nended > 0)
 		commit_written(bs);
 	write_ended(bs);
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(bs->runcx);
-	freed = bs->rb->mem_bytes;
-	sift_rowbuf_free(bs->rb);
-	sift_col_shred_reset_keys(sift_col_rel(bs->index)->shred);
-	sift_mem_release_os(freed);
-	old = MemoryContextSwitchTo(bs->cx);
-	bs->rb = sift_rowbuf_new(&bs->f->spec);
-	MemoryContextSwitchTo(old);
+	reset_rowbuf(bs);
 }
 
 /*
@@ -207,11 +227,12 @@ static SiftPendDelRec
 read_ended(BuildState *bs, ItemPointer tid, TransactionId *xmin, CommandId *cmin)
 {
 	bool		shouldfree;
+	bool		fetched;
 	HeapTupleHeader hdr;
 	SiftPendDelRec del;
 
-	if (!table_tuple_fetch_row_version(bs->heap, tid, SnapshotAny, bs->slot))
-		elog(ERROR, "sift_col: the heap scan gave a row that the heap does not hold");	/* check-errors: allow */
+	fetched = table_tuple_fetch_row_version(bs->heap, tid, SnapshotAny, bs->slot);
+	SIFT_INVARIANT(fetched, "sift_col: the heap scan gave a row that the heap does not hold");
 	hdr = ExecFetchSlotHeapTuple(bs->slot, false, &shouldfree)->t_data;
 	*xmin = HeapTupleHeaderGetXmin(hdr);
 	*cmin = TransactionIdIsCurrentTransactionId(*xmin) ? HeapTupleHeaderGetCmin(hdr) : 0;
@@ -244,54 +265,14 @@ add_row(BuildState *bs, ItemPointer tid, Datum *values, bool *isnull, Transactio
 	sift_rowbuf_add(bs->rb, tid64, xmin, cmin, 0, key, bs->cells, (const SiftCell *const *) bs->elem);
 }
 
-static int
-range_start(const BuildState *bs, int bucket, int buckets)
-{
-	return (bucket * bs->ranges + buckets - 1) / buckets;
-}
-
-static int
-sort_bucket(const BuildState *bs, const uint8 *key)
-{
-	int			lo = 0,
-				hi = bs->nsorts;
-
-	while (lo + 1 < hi)
-	{
-		int			mid = lo + (hi - lo) / 2;
-
-		if (memcmp(key, bs->splits[range_start(bs, mid, bs->nsorts)].lo, SIFT_BOUND_BYTES) < 0)
-			hi = mid;
-		else
-			lo = mid;
-	}
-	return lo;
-}
-
 static void
-sort_row(BuildState *bs, ItemPointer tid, Datum *values, bool *isnull, TransactionId xmin, CommandId cmin, SiftPendDelRec del)
+flush_stage_work(BuildState *bs)
 {
-	TupleTableSlot *slot = bs->sort_slot;
-	int			natts = RelationGetDescr(bs->index)->natts;
-	struct
-	{
-		int32		len;
-		uint8		bytes[SIFT_BOUND_BYTES];
-	} key;
-
-	SET_VARSIZE(&key, sizeof(key));
-	sift_f2_key_of(sift_col_rel(bs->index), bs->f, bs->cells, tid, values, isnull, key.bytes);
-	ExecClearTuple(slot);
-	slot->tts_values[BUILD_KEY] = PointerGetDatum(&key);
-	slot->tts_values[BUILD_TID] = PointerGetDatum(tid);
-	slot->tts_values[BUILD_XMIN] = TransactionIdGetDatum(xmin);
-	slot->tts_values[BUILD_CMIN] = CommandIdGetDatum(cmin);
-	slot->tts_values[BUILD_XMAX] = TransactionIdGetDatum(del.xmax);
-	slot->tts_values[BUILD_CMAX] = CommandIdGetDatum(del.cmax);
-	memcpy(slot->tts_values + BUILD_VALUES, values, natts * sizeof(Datum));
-	memcpy(slot->tts_isnull + BUILD_VALUES, isnull, natts * sizeof(bool));
-	ExecStoreVirtualTuple(slot);
-	tuplesort_puttupleslot(bs->sorts[sort_bucket(bs, key.bytes)], slot);
+	if (bs->rb->n == 0)
+		return;
+	sift_f2_stage_flush_work(bs->stage, bs->rb, bs->ended, bs->nended);
+	bs->nended = 0;
+	reset_rowbuf(bs);
 }
 
 static void
@@ -306,14 +287,16 @@ build_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool tupl
 		sift_f2_unique_build_add(bs->unique, values, isnull);
 	if (!tupleIsAlive)
 		del = read_ended(bs, tid, &xmin, &cmin);
-	if (bs->sorts != NULL)
-		sort_row(bs, tid, values, isnull, xmin, cmin, del);
-	else
-		add_row(bs, tid, values, isnull, xmin, cmin, del);
+	add_row(bs, tid, values, isnull, xmin, cmin, del);
 	MemoryContextReset(bs->rowcxt);
 	bs->rows++;
 	sift_f2_progress_row(&bs->tick);
-	if (bs->sorts == NULL && run_full(bs))
+	if (bs->stage != NULL)
+	{
+		if (sift_f2_stage_work_full(bs->stage, bs->rb))
+			flush_stage_work(bs);
+	}
+	else if (run_full(bs))
 	{
 		write_run(bs);
 		sift_f2_progress_phase(SIFT_F2_PHASE_SCAN);
@@ -329,71 +312,215 @@ build_key_cmp(const void *a, const void *b)
 typedef struct BuildSample
 {
 	BuildState *bs;
-	BuildKey   *keys;
+	BuildKey   *split_keys;
+	BuildKey   *full_keys;
+	SiftRowBuf *rb;
+	Size		rb_cap;
 	int			n;
 	int			limit;
+	int			cur_range;
+	int			nranges;
+	bool		range_has_row[SIFT_BUILD_SAMPLE_RANGES];
+	BuildKey	range_first[SIFT_BUILD_SAMPLE_RANGES];
+	BuildKey	range_last[SIFT_BUILD_SAMPLE_RANGES];
 } BuildSample;
 
 static void
-sample_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool alive, void *arg)
+sample_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool alive pg_attribute_unused(), void *arg)
 {
 	BuildSample *sample = arg;
 	BuildState *bs = sample->bs;
 	SiftPartSpec spec = bs->f->spec;
-	uint8		key[SIFT_BOUND_BYTES];
+	uint8		full_key[SIFT_BOUND_BYTES];
+	uint64		range_cap;
 
-	if (sample->n == sample->limit)
+	if (sample->n >= sample->limit)
 		return;
-	sift_f2_key_of(sift_col_rel(index), bs->f, bs->cells, tid, values, isnull, key);
+	range_cap = (uint64) sample->rb_cap * (uint64) (sample->cur_range + 1) / (uint64) sample->nranges;
+	if (sample->rb->mem_bytes < range_cap)
+	{
+		sift_f2_row(index, bs->f, bs->rowcxt, tid, values, isnull, bs->cells, bs->elem, full_key);
+		sift_rowbuf_add(sample->rb, sift_f2_tid(tid), FrozenTransactionId, 0, 0, full_key,
+						bs->cells, (const SiftCell *const *) bs->elem);
+	}
+	else
+		sift_f2_key_of(sift_col_rel(index), bs->f, bs->cells, tid, values, isnull, full_key);
+
+	memcpy(sample->full_keys[sample->n].bytes, full_key, SIFT_BOUND_BYTES);
+	if (!sample->range_has_row[sample->cur_range])
+	{
+		sample->range_has_row[sample->cur_range] = true;
+		memcpy(sample->range_first[sample->cur_range].bytes, full_key, SIFT_BOUND_BYTES);
+	}
+	memcpy(sample->range_last[sample->cur_range].bytes, full_key, SIFT_BOUND_BYTES);
 	spec.nsort = 1;
-	sift_row_key_prefix(&spec, bs->cells, sample->keys[sample->n++].bytes);
+	sift_row_key_prefix(&spec, bs->cells, sample->split_keys[sample->n].bytes);
+	sample->n++;
+	MemoryContextReset(bs->rowcxt);
+}
+
+static bool
+sample_is_monotonic(const BuildSample *sample)
+{
+	int			inversions = 0;
+	int			boundary_inversions = 0;
+	bool		have_prev = false;
+	BuildKey	prev_last = {0};
+
+	if (sample->n < 2)
+		return true;
+	for (int i = 1; i < sample->n; i++)
+	{
+		if (build_key_cmp(&sample->full_keys[i], &sample->full_keys[i - 1]) < 0)
+			inversions++;
+	}
+	for (int r = 0; r < sample->nranges; r++)
+	{
+		if (!sample->range_has_row[r])
+			continue;
+		if (have_prev && build_key_cmp(&sample->range_first[r], &prev_last) < 0)
+			boundary_inversions++;
+		prev_last = sample->range_last[r];
+		have_prev = true;
+	}
+	return boundary_inversions == 0 && inversions * 200 <= sample->n;
 }
 
 static void
 build_ranges(BuildState *bs, IndexInfo *info)
 {
 	BlockNumber pages;
-	double		tuples, allvisfrac, bytes, runs;
-	int			target, capacity, ranges;
-	BuildSample sample;
+	double		tuples,
+				allvisfrac;
+	int			capacity,
+				ranges,
+				target;
+	MemoryContext sample_cx,
+				old;
+	BuildSample sample = {0};
+	uint64		used_mem;
+	Size		comp_len;
+	double		mem_bpr,
+				comp_bpr,
+				est_mem_bytes,
+				est_comp_bytes,
+				total_work_budget,
+				total_pool_cap,
+				est_spill,
+				part_target;
+	Size		pool_cap;
 	SiftF2BuildRange *splits;
 
 	if (sift_spec_int_keys(&bs->f->spec) == 0)
 		return;
 	table_relation_estimate_size(bs->heap, NULL, &pages, &tuples, &allvisfrac);
-	bytes = Max((double) pages * BLCKSZ, tuples * bs->rb->row_slot_bytes);
-	runs = bytes / bs->budget;
-	if (runs <= 2 || pages == 0 || tuples < 2)
-		return;
-	/* Allow for the sort tuple and key, and for input and output tapes to coexist during a merge. */
-	if (temp_file_limit >= 0 &&
-		2 * (bytes + tuples * (sizeof(MinimalTupleData) + sizeof(BuildKey))) > temp_file_limit * 1024.0)
+	pages = RelationGetNumberOfBlocks(bs->heap);
+	if (pages == 0 || tuples < 2)
 		return;
 	sift_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
-	capacity = Min(SIFT_BUILD_SAMPLE_ROWS, bs->budget / (4 * sizeof(BuildKey)));
-	target = (int) Min(Max(runs / 2, 2), Min(SIFT_BUILD_MAX_PARTS, capacity / 2));
-	splits = repalloc0((void *) bs->splits, sizeof(*splits), target * sizeof(*splits));
-	bs->splits = splits;
+
+	capacity = Min(SIFT_BUILD_SAMPLE_ROWS, Max(64, (int) (bs->budget / (4 * sizeof(BuildKey)))));
 	ranges = Min(pages, SIFT_BUILD_SAMPLE_RANGES);
-	sample = (BuildSample) {.bs = bs,.keys = palloc(capacity * sizeof(BuildKey))};
+	sample_cx = sift_mem_allocset_create(bs->cx, "sift f2 build sample");
+	old = MemoryContextSwitchTo(sample_cx);
+	sample = (BuildSample) {
+		.bs = bs,
+		.split_keys = palloc((Size) capacity * sizeof(BuildKey)),
+		.full_keys = palloc((Size) capacity * sizeof(BuildKey)),
+		.rb = sift_rowbuf_new(&bs->f->spec),
+		.rb_cap = Max(bs->budget / 2, (Size) 256 * 1024),
+		.nranges = ranges
+	};
+
 	for (int i = 0; i < ranges; i++)
 	{
 		BlockNumber start = (uint64) i * pages / ranges;
 		BlockNumber end = (uint64) (i + 1) * pages / ranges;
 		BlockNumber len = (BlockNumber) Min(end - start, Max(1, ceil((double) capacity * pages / (ranges * tuples))));
 
+		sample.cur_range = i;
 		sample.limit = Min(capacity, sample.n + capacity / ranges);
 		(void) table_index_build_range_scan(bs->heap, bs->index, info, false, false, false, start, len, sample_cb, &sample, NULL);
 	}
-	qsort(sample.keys, sample.n, sizeof(BuildKey), build_key_cmp);
-	for (int i = 1; i < target && sample.n > 0; i++)
+	if (sample.rb->n == 0 || sample.n < 2)
 	{
-		const BuildKey *key = &sample.keys[i * sample.n / target];
+		Size		freed = sample.rb->mem_bytes;
 
-		if (build_key_cmp(key, &sample.keys[0]) > 0 && build_key_cmp(key, splits[bs->ranges - 1].lo) > 0)
+		sift_rowbuf_free(sample.rb);
+		sift_col_shred_reset_keys(sift_col_rel(bs->index)->shred);
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(sample_cx);
+		sift_mem_release_os(freed);
+		return;
+	}
+
+	used_mem = sample.rb->mem_bytes - (uint64) (sample.rb->max - sample.rb->n) * sample.rb->row_slot_bytes;
+	mem_bpr = Max(1.0, (double) used_mem / (double) sample.rb->n);
+	sift_rowbuf_sort(sample.rb, &bs->f->spec);
+	comp_len = sift_f2_stage_measure_slice(sample.rb, &bs->f->spec);
+	comp_bpr = Max(1.0, (double) comp_len / (double) sample.rb->n);
+	{
+		Size		freed = sample.rb->mem_bytes;
+
+		sift_rowbuf_free(sample.rb);
+		sample.rb = NULL;
+		sift_col_shred_reset_keys(sift_col_rel(bs->index)->shred);
+		sift_mem_release_os(freed);
+	}
+
+	est_mem_bytes = tuples * mem_bpr;
+	est_comp_bytes = tuples * comp_bpr;
+
+	/* Fast path 1: shredded rows fit in the working build budget across participants. */
+	total_work_budget = Min((double) sift_mem_maint_kb() * 1024.0 * 0.75, (double) bs->budget * bs->nparticipants);
+	if (est_mem_bytes <= total_work_budget)
+	{
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(sample_cx);
+		return;
+	}
+	/* Fast path 2: heap order is already monotonic in key_order. */
+	if (sample_is_monotonic(&sample))
+	{
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(sample_cx);
+		return;
+	}
+
+	pool_cap = sift_f2_stage_pool_cap(bs->budget);
+	total_pool_cap = Min((double) sift_mem_maint_kb() * 1024.0 * 0.75, (double) pool_cap * bs->nparticipants);
+	est_spill = Max(0.0, est_comp_bytes * 1.25 - total_pool_cap);
+	if (temp_file_limit >= 0 && est_spill > (double) temp_file_limit * 1024.0)
+	{
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(sample_cx);
+		return;
+	}
+
+	part_target = Min(SIFT_BUILD_TARGET_PART_BYTES, Max(SIFT_BUILD_PART_FLOOR_BYTES, (double) bs->budget / 2.0));
+	target = (int) Max(2.0, ceil(est_comp_bytes / part_target));
+	if (bs->nparticipants > 1 && tuples >= (double) bs->nparticipants * sift_f2_granule_rows())
+		target = Max(target, Min(bs->nparticipants * 2, (int) (tuples / sift_f2_granule_rows())));
+	target = Min(target, Min(SIFT_BUILD_MAX_PARTS, capacity / 2));
+	if (target < 2)
+	{
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(sample_cx);
+		return;
+	}
+
+	MemoryContextSwitchTo(old);
+	splits = repalloc0((void *) bs->splits, sizeof(*splits), target * sizeof(*splits));
+	bs->splits = splits;
+	qsort(sample.split_keys, sample.n, sizeof(BuildKey), build_key_cmp);
+	for (int i = 1; i < target; i++)
+	{
+		const BuildKey *key = &sample.split_keys[i * sample.n / target];
+
+		if (build_key_cmp(key, &sample.split_keys[0]) > 0 && build_key_cmp(key, splits[bs->ranges - 1].lo) > 0)
 			memcpy(splits[bs->ranges++].lo, key->bytes, SIFT_BOUND_BYTES);
 	}
-	pfree(sample.keys);
+	MemoryContextDelete(sample_cx);
 	for (int i = 1; i < bs->ranges; i++)
 		splits[i].id = sift_manifest_split(bs->index, splits[i - 1].id, splits[i - 1].lo, splits[i].lo);
 }
@@ -413,112 +540,77 @@ sift_f2_build_use_ranges(SiftF2Build *bs, const SiftF2BuildRange *ranges, int n)
 	bs->ranges = n;
 }
 
-static Tuplesortstate *
-build_sort(BuildState *bs, SortCoordinate coordinate, int sort_kb)
+void
+sift_f2_build_refresh_budget(SiftF2Build *bs, int nparticipants, bool is_unique)
 {
-	AttrNumber	keys[] = {BUILD_KEY + 1};
-	Oid			ops[] = {ByteaLessOperator};
-	Oid			colls[] = {InvalidOid};
-	bool		nulls[] = {false};
-	TupleDesc	src = RelationGetDescr(bs->index);
-
-	if (bs->sort_desc == NULL)
-	{
-		bs->sort_desc = CreateTemplateTupleDesc(BUILD_VALUES + src->natts);
-		TupleDescInitEntry(bs->sort_desc, BUILD_KEY + 1, NULL, BYTEAOID, -1, 0);
-		TupleDescInitEntry(bs->sort_desc, BUILD_TID + 1, NULL, TIDOID, -1, 0);
-		TupleDescInitEntry(bs->sort_desc, BUILD_XMIN + 1, NULL, XIDOID, -1, 0);
-		TupleDescInitEntry(bs->sort_desc, BUILD_CMIN + 1, NULL, CIDOID, -1, 0);
-		TupleDescInitEntry(bs->sort_desc, BUILD_XMAX + 1, NULL, XIDOID, -1, 0);
-		TupleDescInitEntry(bs->sort_desc, BUILD_CMAX + 1, NULL, CIDOID, -1, 0);
-		for (int a = 0; a < src->natts; a++)
-			TupleDescCopyEntry(bs->sort_desc, BUILD_VALUES + a + 1, src, a + 1);
-		sift_tupdesc_finalize(bs->sort_desc);
-	}
-	return tuplesort_begin_heap(bs->sort_desc, 1, keys, ops, colls, nulls, sort_kb, coordinate, TUPLESORT_NONE);
+	bs->nparticipants = nparticipants;
+	bs->budget = sift_f2_build_budget(nparticipants, is_unique ? 2 : 1);
 }
 
 void
-sift_f2_build_sort_scan(SiftF2Build *bs, void *shared, Size stride, int buckets, int sort_kb)
+sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, int worker_id, int nparticipants,
+						  dsa_area *dsa, SharedFileSet *fileset, SiftF2StageWorkerSlot *slots
+#ifdef SIFT_TESTING
+						  ,SiftF2StageStats *stats
+#endif
+)
 {
-	bs->nsorts = buckets;
-	bs->sorts = palloc(buckets * sizeof(Tuplesortstate *));
-	bs->sort_worker = shared != NULL;
-	for (int b = 0; b < buckets; b++)
-	{
-		SortCoordinateData coordinate = {.isWorker = true,.nParticipants = -1};
+	MemoryContext old = MemoryContextSwitchTo(bs->cx);
 
-		if (shared != NULL)
-			coordinate.sharedsort = (Sharedsort *) ((char *) shared + b * stride);
-		bs->sorts[b] = build_sort(bs, shared != NULL ? &coordinate : NULL, sort_kb);
-	}
-	bs->sort_slot = MakeSingleTupleTableSlot(bs->sort_desc, &TTSOpsVirtual);
-	memset(bs->sort_slot->tts_isnull, 0, BUILD_VALUES * sizeof(bool));
+	bs->stage = sift_f2_stage_begin(bs->f, bs->splits, bs->ranges, bs->budget, parallel,
+									worker_id, nparticipants, dsa, fileset, slots
+#ifdef SIFT_TESTING
+									,stats
+#endif
+		);
+	MemoryContextSwitchTo(old);
 }
 
-static void
-write_sorted(BuildState *bs, Tuplesortstate *sort)
+void
+sift_f2_build_stage_merge(SiftF2Build *bs, pg_atomic_uint32 *next_part)
 {
-	TupleTableSlot *slot = MakeSingleTupleTableSlot(bs->sort_desc, &TTSOpsMinimalTuple);
+	if (bs->stage == NULL)
+		return;
+	if (next_part != NULL)
+		sift_f2_stage_merge_parallel(bs->stage, bs, next_part);
+	else
+		sift_f2_stage_merge_serial(bs->stage, bs);
+}
 
-	while (tuplesort_gettupleslot(sort, true, false, slot, NULL))
+void
+sift_f2_build_stage_end(SiftF2Build *bs)
+{
+	if (bs->stage != NULL)
 	{
-		Datum	   *values = slot->tts_values;
-		ItemPointer tid;
-		SiftPendDelRec del;
-		const uint8 *key;
-
-		slot_getallattrs(slot);
-		key = (const uint8 *) VARDATA_ANY(DatumGetPointer(values[BUILD_KEY]));
-		while (bs->range + 1 < bs->ranges && memcmp(key, bs->splits[bs->range + 1].lo, SIFT_BOUND_BYTES) >= 0)
-		{
-			write_run(bs);
-			commit_written(bs);
-			bs->range++;
-		}
-		if (bs->rb->n > 0 && run_full(bs))
-			write_run(bs);
-		tid = (ItemPointer) DatumGetPointer(values[BUILD_TID]);
-		del = (SiftPendDelRec) {.tid = sift_f2_tid(tid),.xmax = DatumGetTransactionId(values[BUILD_XMAX]),.cmax = DatumGetCommandId(values[BUILD_CMAX])};
-		add_row(bs, tid, values + BUILD_VALUES, slot->tts_isnull + BUILD_VALUES, DatumGetTransactionId(values[BUILD_XMIN]), DatumGetCommandId(values[BUILD_CMIN]), del);
-		MemoryContextReset(bs->rowcxt);
+		sift_f2_stage_end(bs->stage);
+		bs->stage = NULL;
 	}
-	ExecDropSingleTupleTableSlot(slot);
+}
+
+void
+sift_f2_build_begin_range(SiftF2Build *bs, int range)
+{
+	bs->range = range;
+	bs->presorted = true;
+}
+
+void
+sift_f2_build_emit_row(SiftF2Build *bs, uint64 tid, uint32 xmin, uint32 cmin, const uint8 *key,
+					   const SiftCell *cells, const SiftCell *const *elem, const SiftPendDelRec *del)
+{
+	if (bs->rb->n > 0 && run_full(bs))
+		write_run(bs);
+	if (del != NULL)
+		add_ended(bs, *del);
+	sift_rowbuf_add(bs->rb, tid, xmin, cmin, 0, key, cells, elem);
+}
+
+void
+sift_f2_build_finish_range(SiftF2Build *bs)
+{
 	write_run(bs);
 	commit_written(bs);
-}
-
-static void
-finish_sort_scan(BuildState *bs)
-{
-	ExecDropSingleTupleTableSlot(bs->sort_slot);
-	bs->sort_slot = NULL;
-	for (int b = 0; b < bs->nsorts; b++)
-	{
-		Tuplesortstate *sort = bs->sorts[b];
-
-		tuplesort_performsort(sort);
-		if (!bs->sort_worker)
-			write_sorted(bs, sort);
-		tuplesort_end(sort);
-	}
-	pfree(bs->sorts);
-	bs->sorts = NULL;
-}
-
-void
-sift_f2_build_sort_merge(SiftF2Build *bs, Sharedsort *shared, int participants, int bucket, int buckets, int sort_kb)
-{
-	SortCoordinateData coordinate = {.nParticipants = participants,.sharedsort = shared};
-	Tuplesortstate *sort = build_sort(bs, &coordinate, sort_kb);
-
-	bs->range = range_start(bs, bucket, buckets);
-	bs->budget = Min(bs->budget, sift_f2_build_budget(participants, 2));
-	bs->sorts = &sort;
-	tuplesort_performsort(sort);
-	write_sorted(bs, sort);
-	tuplesort_end(sort);
-	bs->sorts = NULL;
+	bs->presorted = false;
 }
 
 uint64
@@ -532,7 +624,6 @@ SiftF2Build *
 sift_f2_build_begin(Relation heap, Relation index, int nparticipants)
 {
 	SiftF2Build *bs = palloc0(sizeof(SiftF2Build));
-
 	SiftF2BuildRange *initial = palloc0(sizeof(*initial));
 
 	initial->id = 1;
@@ -565,9 +656,10 @@ sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool pr
 		sift_f2_unique_build_end(bs->unique, sort != NULL);
 	bs->unique = NULL;
 	sift_f2_progress_rows_flush(&bs->tick);
-	if (bs->sorts != NULL)
+	if (bs->stage != NULL)
 	{
-		finish_sort_scan(bs);
+		flush_stage_work(bs);
+		sift_f2_stage_scan_done(bs->stage);
 		return reltuples;
 	}
 	write_run(bs);
@@ -619,9 +711,53 @@ sift_f2_build_rows(const SiftF2Build *bs)
 	return bs->rows;
 }
 
+#ifdef SIFT_TESTING
+int
+sift_f2_build_parts_written(const SiftF2Build *bs)
+{
+	return bs->parts_written;
+}
+
+void
+sift_f2_build_set_stats(int64 temp_bytes, int64 temp_files, int32 partitions, int32 parts_written,
+						int32 workers_launched, int64 peak_stage_bytes, int64 spilled_slices)
+{
+	last_build_stats = (BuildStats) {
+		.ambuild_temp_bytes = temp_bytes,
+		.ambuild_temp_files = temp_files,
+		.partitions = partitions,
+		.parts_written = parts_written,
+		.workers_launched = workers_launched,
+		.peak_stage_bytes = peak_stage_bytes,
+		.spilled_slices = spilled_slices
+	};
+}
+
+PG_FUNCTION_INFO_V1(sift_test_build_stats);
+
+Datum
+sift_test_build_stats(PG_FUNCTION_ARGS)
+{
+	TupleDesc	desc;
+	Datum		values[7];
+	bool		nulls[7] = {false};
+
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
+	values[0] = Int64GetDatum(last_build_stats.ambuild_temp_bytes);
+	values[1] = Int64GetDatum(last_build_stats.ambuild_temp_files);
+	values[2] = Int32GetDatum(last_build_stats.partitions);
+	values[3] = Int32GetDatum(last_build_stats.parts_written);
+	values[4] = Int32GetDatum(last_build_stats.workers_launched);
+	values[5] = Int64GetDatum(last_build_stats.peak_stage_bytes);
+	values[6] = Int64GetDatum(last_build_stats.spilled_slices);
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, values, nulls)));
+}
+#endif
+
 void
 sift_f2_build_end(SiftF2Build *bs)
 {
+	sift_f2_build_stage_end(bs);
 	ExecDropSingleTupleTableSlot(bs->slot);
 	sift_rowbuf_free(bs->rb);
 	MemoryContextDelete(bs->runcx);
@@ -676,11 +812,14 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 {
 	IndexBuildResult *res = palloc0(sizeof(IndexBuildResult));
 	Oid			outer = sift_col_building;
-	SiftF2Build *volatile bs;
+	SiftF2Build *volatile bs = NULL;
 	TimestampTz start = GetCurrentTimestamp();
 	SiftF2Choices choices;
 	bool		tiny;
 
+#ifdef SIFT_TESTING
+	memset(&last_build_stats, 0, sizeof(last_build_stats));
+#endif
 	if (heap->rd_tableam != GetHeapamTableAmRoutine())
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift_col indexes require a heap table"),
 						errhint("Index a heap table, or copy the rows into one with CREATE TABLE ... AS SELECT.")));
@@ -707,14 +846,35 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 		sift_f2_progress_phase(SIFT_F2_PHASE_SCAN);
 		if (!sift_f2_build_par(heap, index, info, bs, res))
 		{
+			sift_f2_build_refresh_budget(bs, 1, index->rd_index->indisunique);
 			if (bs->ranges > 1)
-				sift_f2_build_sort_scan(bs, NULL, 0, 1, sift_mem_maint_kb() / 4);
+				sift_f2_build_stage_begin(bs, false, 0, 1, NULL, NULL, NULL
+#ifdef SIFT_TESTING
+										  ,&bs->stage_stats
+#endif
+					);
 			SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);
 			res->heap_tuples = sift_f2_build_scan(bs, info, NULL, true, NULL);
+			if (bs->stage != NULL)
+			{
+				sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
+				sift_f2_build_stage_merge(bs, NULL);
+			}
+#ifdef SIFT_TESTING
+			sift_f2_build_set_stats((int64) pg_atomic_read_u64(&bs->stage_stats.temp_bytes),
+									(int64) pg_atomic_read_u64(&bs->stage_stats.temp_files),
+									bs->ranges,
+									bs->parts_written,
+									0,
+									(int64) pg_atomic_read_u64(&bs->stage_stats.peak_bytes),
+									(int64) pg_atomic_read_u64(&bs->stage_stats.spilled_slices));
+#endif
 		}
 	}
 	PG_FINALLY();
 	{
+		if (bs != NULL)
+			sift_f2_build_stage_end(bs);
 		sift_col_building = outer;
 	}
 	PG_END_TRY();

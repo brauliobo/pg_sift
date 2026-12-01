@@ -296,6 +296,10 @@ col/f2/build/build.c
 col/f2/build/build.h
 col/f2/build/par.c
 col/f2/build/par.h
+col/f2/build/stage.c
+col/f2/build/stage.h
+col/f2/build/stage_int.h
+col/f2/build/stage_slice.c
 col/f2/cache.c
 col/f2/cache.h
 col/f2/check.c

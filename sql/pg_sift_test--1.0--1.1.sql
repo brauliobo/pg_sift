@@ -244,3 +244,9 @@ CREATE FUNCTION sift._test_preagg_v2_check(index regclass, OUT parts int4, OUT w
 
 -- The runs of column deltas the backend encoded again since the last call: the parts they named left their partition between the encoding and the lock (src/table/f2/col_delta/flush.c)
 CREATE FUNCTION sift._test_col_delta_reencodes() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_col_delta_reencodes' LANGUAGE C STRICT;
+
+-- src/col/f2/build/build.c: telemetry from the most recent sift_f2_ambuild (serial or parallel)
+CREATE FUNCTION sift._test_build_stats(OUT ambuild_temp_bytes int8, OUT ambuild_temp_files int8, OUT partitions int4,
+									  OUT parts_written int4, OUT workers_launched int4, OUT peak_stage_bytes int8,
+									  OUT spilled_slices int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_build_stats' LANGUAGE C STRICT;

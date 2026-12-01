@@ -6,7 +6,8 @@
 #define SIFT_F2_BUILD_PAR_H
 
 #include "port/atomics.h"
-#include "utils/tuplesort.h"
+#include "storage/sharedfileset.h"
+#include "utils/dsa.h"
 
 #include "col/f2/build/build.h"
 #include "col/f2/part/format.h"
@@ -39,12 +40,28 @@ typedef struct SiftF2BuildRange
 	uint64		id;
 } SiftF2BuildRange;
 
-extern int sift_f2_build_ranges(const SiftF2Build *bs, const SiftF2BuildRange **ranges);
+struct SiftF2StageStats;
+struct SiftF2StageWorkerSlot;
+
+extern int	sift_f2_build_ranges(const SiftF2Build *bs, const SiftF2BuildRange **ranges);
 extern void sift_f2_build_use_ranges(SiftF2Build *bs, const SiftF2BuildRange *ranges, int n);
-extern void sift_f2_build_sort_scan(SiftF2Build *bs, void *shared, Size stride, int buckets, int sort_kb);
-extern void sift_f2_build_sort_merge(SiftF2Build *bs, Sharedsort *shared, int participants, int bucket, int buckets, int sort_kb);
+extern void sift_f2_build_refresh_budget(SiftF2Build *bs, int nparticipants, bool is_unique);
+extern void sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, int worker_id, int nparticipants,
+									  dsa_area *dsa, SharedFileSet *fileset, struct SiftF2StageWorkerSlot *slots
+#ifdef SIFT_TESTING
+									  ,struct SiftF2StageStats *stats
+#endif
+);
+extern void sift_f2_build_stage_merge(SiftF2Build *bs, pg_atomic_uint32 *next_part);
+extern void sift_f2_build_stage_end(SiftF2Build *bs);
 
 extern bool sift_f2_build_tiny(const SiftF2Build *bs);
 extern void sift_f2_build_note_tiny(SiftF2Build *bs, bool tiny);
+
+#ifdef SIFT_TESTING
+extern int	sift_f2_build_parts_written(const SiftF2Build *bs);
+extern void sift_f2_build_set_stats(int64 temp_bytes, int64 temp_files, int32 partitions, int32 parts_written,
+									int32 workers_launched, int64 peak_stage_bytes, int64 spilled_slices);
+#endif
 
 #endif							/* SIFT_F2_BUILD_PAR_H */
