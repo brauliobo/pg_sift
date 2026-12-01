@@ -13,6 +13,8 @@ extern void sift_xact_touch(void);
 
 /* A callback of the ends of the transactions (subtransactions) of a backend: called as RegisterXactCallback would call it, but not in a database without the library */
 extern void sift_xact_callback(XactCallback fn, void *arg);
+/* Keep an installed callback active across the internal commits of the current statement. */
+extern void sift_xact_keep_for_statement(XactCallback fn);
 extern void sift_subxact_callback(SubXactCallback fn, void *arg);
 
 #endif							/* SIFT_CORE_DISPATCH_H */

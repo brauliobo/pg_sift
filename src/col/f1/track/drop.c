@@ -172,6 +172,8 @@ static int	ngone;
 static int	gone_cap;
 static TimestampTz loaded_stmt;	/* the statement that loaded the library, 0: none or ended */
 
+static void gone_xact(XactEvent event, void *arg);
+
 void
 sift_col_track_dropping(Oid relid)
 {
@@ -191,6 +193,7 @@ sift_col_track_dropping(Oid relid)
 		gone = gone ? repalloc(gone, gone_cap * sizeof(Oid)) : MemoryContextAlloc(TopMemoryContext, gone_cap * sizeof(Oid));
 	}
 	gone[ngone++] = relid;
+	sift_xact_keep_for_statement(gone_xact);
 }
 
 /*
@@ -289,7 +292,11 @@ void
 sift_col_track_init(void)
 {
 	sift_xact_callback(gone_xact, NULL);
-	loaded_stmt = IsTransactionState() ? GetCurrentStatementStartTimestamp() : 0;
+	if (IsTransactionState())
+	{
+		loaded_stmt = GetCurrentStatementStartTimestamp();
+		sift_xact_keep_for_statement(gone_xact);
+	}
 }
 
 /* One trigger, in a transaction of its own; false when the table stayed busy for the lock timeout */
