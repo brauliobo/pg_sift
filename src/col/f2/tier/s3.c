@@ -10,6 +10,7 @@
 #include "miscadmin.h"
 
 #include "col/f2/tier/int.h"
+#include "core/limits.h"
 
 typedef struct S3Be
 {
@@ -222,7 +223,7 @@ s3_put(SiftTierBackend *be, const char *key, const SiftTierSrc *src, const char 
 
 	if (!sift_tier_key_ok(key) || strlen(sha256_hex) != 64)
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "%s is not an object name or its digest is not SHA-256", key);
-	if (src->len > SIFT_TIER_SINGLE_PUT_MAX)
+	if (src->len > (uint64) sift_limit(tier_single_put_max, SIFT_TIER_SINGLE_PUT_MAX))
 		return sift_tier_fail(err, SIFT_TIER_E_TOO_LARGE, "the object is larger than one PUT");
 	st = s3_request((S3Be *) be, "PUT", key, "", 0, 0, sha256_hex, &r, err);
 	if (st != SIFT_TIER_OK)
@@ -454,7 +455,7 @@ s3_multipart(SiftTierBackend *be, const char *key, const SiftTierSrc *src, uint3
 	SiftTierSrc empty = {0};
 	SiftCurlReq init = {.upload = &empty, .grow = &body};
 	SiftTierStatus st = s3_request(b, "POST", key, "uploads=", 0, 0, EMPTY_SHA256, &init, err);
-	const uint64 part_size = Max(S3_PART_MIN, (src->len + S3_MAX_PARTS - 1) / S3_MAX_PARTS);
+	const uint64 part_size = Max((uint64) sift_limit(s3_part_min, S3_PART_MIN), (src->len + S3_MAX_PARTS - 1) / S3_MAX_PARTS);
 	StringInfoData parts;
 	SiftSha256 digest;
 	char	   *buf;

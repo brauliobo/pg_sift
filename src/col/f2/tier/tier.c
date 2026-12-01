@@ -12,6 +12,7 @@
 #include "col/f2/tier/int.h"
 #include "col/f2/part/format.h"
 #include "core/hash.h"
+#include "core/limits.h"
 
 bool
 sift_tier_part_eligible(const SiftPartDesc *d, int slot, int64 cutoff)
@@ -75,6 +76,7 @@ check_stored(SiftTierBackend *be, const char *key, const SiftTierObj *obj, const
 {
 	SiftTierObjInfo info;
 	SiftTierStatus st = be->ops->head(be, key, &info, err);
+	SiftRemoteRange *ranges = NULL;
 
 	if (st != SIFT_TIER_OK)
 		return st;
@@ -85,6 +87,10 @@ check_stored(SiftTierBackend *be, const char *key, const SiftTierObj *obj, const
 		return st;
 	if ((st = same_bytes(be, key, &obj->src, obj->hdr.footer_off, obj->tail_len, err)) != SIFT_TIER_OK)
 		return st;
+	if ((st = sift_tier_obj_parse_tail(&obj->hdr, obj->tail, &ranges, err)) != SIFT_TIER_OK)
+		return st;
+	if (ranges != NULL)
+		pfree(ranges);
 	if (be->is_local)
 	{
 		uint32		got_crc;
@@ -112,11 +118,11 @@ sift_tier_upload(SiftTierBackend *be, const char *key, const SiftTierPartSrc *pa
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "%s is not an object name", key);
 	if ((st = sift_tier_obj_build(&obj, part, err)) != SIFT_TIER_OK)
 		return st;
-	if (obj.src.len > SIFT_TIER_SINGLE_PUT_MAX && be->ops->multipart != NULL)
+	sift_tier_obj_digest(&obj, &crc, sha);
+	if (obj.src.len > (uint64) sift_limit(tier_single_put_max, SIFT_TIER_SINGLE_PUT_MAX) && be->ops->multipart != NULL)
 		st = be->ops->multipart(be, key, &obj.src, &crc, sha, &info, err);
 	else
 	{
-		sift_tier_obj_digest(&obj, &crc, sha);
 		sift_hex(sha, sizeof(sha), hex);
 		st = be->ops->put(be, key, &obj.src, hex, &info, err);
 	}

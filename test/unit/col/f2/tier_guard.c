@@ -12,7 +12,114 @@
 
 #include "test/common/bench.h"
 
+#include "col/f2/tier/hash.c"
+#include "col/f2/tier/obj.c"
 #include "col/f2/tier/tier.c"
+
+int64_t		sift_limit_eff[SIFT_LIM_COUNT];
+
+SiftTierStatus
+sift_tier_fail(SiftTierErr *err, SiftTierStatus code, const char *fmt, ...)
+{
+	va_list		ap;
+
+	err->code = code;
+	va_start(ap, fmt);
+	vsnprintf(err->msg, sizeof(err->msg), fmt, ap);
+	va_end(ap);
+	return code;
+}
+
+bool
+sift_tier_key_ok(const char *key)
+{
+	return key != NULL && key[0] != '\0';
+}
+
+SiftTierStatus
+sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, uint64 off, uint64 len, void *dst, SiftTierErr *err)
+{
+	return be->ops->get(be, key, off, len, dst, err);
+}
+
+void
+sift_tier_cache_forget(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off, uint64 len)
+{
+}
+
+typedef struct MemStore
+{
+	SiftTierBackend base;
+	uint8	   *data;
+	uint64		len;
+	int			put_calls;
+	int			multipart_calls;
+} MemStore;
+
+static SiftTierStatus
+mem_put(SiftTierBackend *be, const char *key, const SiftTierSrc *src, const char *sha256_hex, SiftTierObjInfo *info, SiftTierErr *err)
+{
+	MemStore   *m = (MemStore *) be;
+
+	m->put_calls++;
+	m->len = src->len;
+	m->data = palloc(m->len);
+	src->read(src->arg, 0, m->len, m->data);
+	info->len = m->len;
+	snprintf(info->etag, sizeof(info->etag), "put1");
+	return SIFT_TIER_OK;
+}
+
+static SiftTierStatus
+mem_multipart(SiftTierBackend *be, const char *key, const SiftTierSrc *src, uint32 *crc, uint8 sha[SIFT_SHA256_LEN], SiftTierObjInfo *info, SiftTierErr *err)
+{
+	MemStore   *m = (MemStore *) be;
+	SiftSha256	c;
+
+	m->multipart_calls++;
+	m->len = src->len;
+	m->data = palloc(m->len);
+	src->read(src->arg, 0, m->len, m->data);
+	*crc = sift_tier_crc32c_extend(0, m->data, m->len);
+	sift_sha256_init(&c);
+	sift_sha256_update(&c, m->data, m->len);
+	sift_sha256_final(&c, sha);
+	info->len = m->len;
+	snprintf(info->etag, sizeof(info->etag), "mp1");
+	return SIFT_TIER_OK;
+}
+
+static SiftTierStatus
+mem_head(SiftTierBackend *be, const char *key, SiftTierObjInfo *info, SiftTierErr *err)
+{
+	MemStore   *m = (MemStore *) be;
+
+	info->len = m->len;
+	snprintf(info->etag, sizeof(info->etag), m->multipart_calls ? "mp1" : "put1");
+	return SIFT_TIER_OK;
+}
+
+static SiftTierStatus
+mem_get(SiftTierBackend *be, const char *key, uint64 off, uint64 len, void *dst, SiftTierErr *err)
+{
+	MemStore   *m = (MemStore *) be;
+
+	if (off + len > m->len)
+		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "short object");
+	memcpy(dst, m->data + off, len);
+	return SIFT_TIER_OK;
+}
+
+static const SiftTierBackendOps mem_ops = {.put = mem_put,.head = mem_head,.get = mem_get,.multipart = mem_multipart};
+
+static void
+read_pattern(void *arg, uint64 off, uint64 n, void *dst)
+{
+	uint8	   *out = dst;
+
+	for (uint64 i = 0; i < n; i++)
+		out[i] = (uint8) (((off + i) * 131 + 17) & 0xff);
+}
 
 enum { CUTOFF = 1000 };
 
@@ -43,9 +150,71 @@ test_only_cold_settled_parts_are_eligible(void)
 	}
 }
 
+static void
+test_multipart_computes_range_and_table_crcs(void)
+{
+	MemStore	store = {.base = {.ops = &mem_ops,.is_local = false}};
+	uint8		image[64];
+	SiftRemoteRange ranges[2] = {{.col = 0,.granule = 0,.off = 0,.len = 128}, {.col = 1,.granule = 0,.off = 128,.len = 128}};
+	SiftTierPartSrc part = {.part_gen = 7,.part_id = 1,.image = image,.image_len = sizeof(image),.stream_len = 256,
+	.read_stream = read_pattern,.ranges = ranges,.nranges = 2};
+	SiftTierPartRef ref;
+	SiftTierErr err = {0};
+	SiftRemotePartHeader hdr;
+	SiftRemoteRange *got_ranges = NULL;
+	SiftTierVia via = {.be = &store.base};
+	SiftTierRemote *remote = NULL;
+	uint8		got[256];
+
+	memset(image, 0x5a, sizeof(image));
+	sift_limit_eff[SIFT_LIM_tier_single_put_max] = 64;
+	SIFT_CHECKF(sift_tier_upload(&store.base, "r0000000000000001/n1-p1-g7.siftpart", &part, 1, 1000, &ref, &err) == SIFT_TIER_OK,
+				"multipart upload succeeds: %s", err.msg);
+	SIFT_CHECKF(store.multipart_calls == 1 && store.put_calls == 0, "multipart path used");
+	SIFT_CHECKF(sift_tier_obj_parse_header(store.data, &hdr, &err) == SIFT_TIER_OK, "header parses: %s", err.msg);
+	SIFT_CHECKF(sift_tier_obj_parse_tail(&hdr, store.data + hdr.footer_off, &got_ranges, &err) == SIFT_TIER_OK,
+				"tail table_crc32c valid: %s", err.msg);
+	SIFT_CHECKF(got_ranges[0].crc32c != 0 && got_ranges[1].crc32c != 0, "range CRCs populated");
+	SIFT_CHECKF(sift_tier_remote_open(&via, "r0000000000000001/n1-p1-g7.siftpart", &ref, &remote, &err) == SIFT_TIER_OK,
+				"remote open succeeds: %s", err.msg);
+	SIFT_CHECKF(sift_tier_remote_read(&via, remote, 0, sizeof(got), got, &err) == SIFT_TIER_OK,
+				"remote read verifies range CRCs: %s", err.msg);
+	sift_tier_remote_close(remote);
+	pfree(got_ranges);
+	pfree(store.data);
+}
+
+static void
+test_check_stored_rejects_zero_crc_tail(void)
+{
+	MemStore	store = {.base = {.ops = &mem_ops,.is_local = false}};
+	uint8		image[64];
+	SiftRemoteRange ranges[1] = {{.col = 0,.granule = 0,.off = 0,.len = 128}};
+	SiftTierPartSrc part = {.part_gen = 8,.part_id = 1,.image = image,.image_len = sizeof(image),.stream_len = 128,
+	.read_stream = read_pattern,.ranges = ranges,.nranges = 1};
+	SiftTierObj obj;
+	SiftTierObjInfo info = {0};
+	SiftTierErr err = {0};
+	uint8		sha[SIFT_SHA256_LEN] = {0};
+
+	memset(image, 0x3c, sizeof(image));
+	SIFT_CHECK(sift_tier_obj_build(&obj, &part, &err) == SIFT_TIER_OK);
+	store.len = obj.src.len;
+	store.data = palloc(store.len);
+	obj.src.read(obj.src.arg, 0, store.len, store.data);
+	store.multipart_calls = 1;
+	snprintf(info.etag, sizeof(info.etag), "mp1");
+	SIFT_CHECKF(check_stored(&store.base, "k", &obj, &info, 0, sha, &err) == SIFT_TIER_E_CORRUPT,
+				"check_stored rejects zero-CRC tail (got %d: %s)", err.code, err.msg);
+	sift_tier_obj_free(&obj);
+	pfree(store.data);
+}
+
 int
 main(void)
 {
 	test_only_cold_settled_parts_are_eligible();
+	test_multipart_computes_range_and_table_crcs();
+	test_check_stored_rejects_zero_crc_tail();
 	return sift_check_summary();
 }

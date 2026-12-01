@@ -143,7 +143,7 @@ tap-shell-col/f2/crash_orphans tap-shell-col/f2/enospc_and_orphans tap-shell-col
 tap-shell-col/f2/pg_upgrade tap-shell-col/f2/pk_preloaded tap-shell-col/f2/quarantine_zero_preload
 tap-shell-col/f2/scope_anykey tap-shell-col/f2/scope_member_anykey tap-shell-col/f2/slab_concurrent
 tap-shell-col/f2/standby tap-shell-col/f2/stream_budget tap-shell-col/f2/tier_cache tap-shell-col/f2/tier_corrupt
-tap-shell-col/f2/tier_s3_faults tap-shell-col/f2/tier_static tap-shell-col/f2/tier_ttl_publication
+tap-shell-col/f2/tier_s3_faults tap-shell-col/f2/tier_s3_multipart tap-shell-col/f2/tier_static tap-shell-col/f2/tier_ttl_publication
 tap-shell-col/tier_pg_upgrade tap-shell-col/scope/oracle tap-shell-col/f2/aux_reads_scale
 tap-shell-col/f2/zero_preload_tbl tap-shell-col/meta_lease_manifest tap-shell-col/par_build_vacuum_scan
 tap-shell-col/sharded_slab_cd_penddel tap-shell-maint/bgw_multidb_fairness tap-shell-maint/shm_mem_bgworker_scale
