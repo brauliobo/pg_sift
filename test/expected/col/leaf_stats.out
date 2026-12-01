@@ -7,7 +7,9 @@ SET default_statistics_target = 10000;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the leaf statistics block is written by Format 1 segments.
 SET sift.test_create_format1 = on;
-SET sift.test_limits = 'par_build_rows=1';
+-- Split segments deterministically by memory budget so every segment has at least two units.
+SET max_parallel_maintenance_workers = 0;
+SET sift.test_col_segment_kb = 640;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE ls_facts (id int PRIMARY KEY, grp int NOT NULL, amount numeric(12,2), label text, ts timestamptz, tags jsonb, pad text) WITH (autovacuum_enabled = false);
 INSERT INTO ls_facts SELECT i, i % 50, CASE WHEN i % 7 = 0 THEN NULL ELSE (i % 1000) / 4.0 END, 'l' || i % 40, timestamptz '2024-01-01' + i * interval '1 minute',
@@ -30,7 +32,7 @@ SELECT sift.col_verify('ls_small', true);
 (1 row)
 
 DROP INDEX ls_small;
-SET sift.test_limits = 'par_build_rows=1,lst_min_units=2';
+SET sift.test_limits = 'lst_min_units=2';
 CREATE INDEX ls_col ON ls_facts USING sift_col (id, grp, amount, label, ts, tags) WITH (paths = 'tags.a int8');
 NOTICE:  sift_col index "ls_col": 1 automatic choice (track_changes)
 DETAIL:  track_changes = id
@@ -118,7 +120,7 @@ SELECT chk('SELECT grp, count(*) n, sum(amount) s, max(id) m FROM ls_facts GROUP
 (1 row)
 
 -- a segment under the limit is written without it
-SET sift.test_limits = 'par_build_rows=1';
+RESET sift.test_limits;
 REINDEX INDEX ls_col;
 NOTICE:  sift_col index "ls_col": 1 automatic choice (track_changes)
 DETAIL:  track_changes = id
