@@ -124,6 +124,7 @@ agg/scope/shape.c
 agg/scope/scope.h
 agg/scope/show.c
 agg/scope/unread.c
+agg/scope/window.c
 agg/settings.c
 agg/settings.h
 agg/sip_scan.c
@@ -1115,6 +1116,7 @@ col/f2/agg/scope/int.h
 col/f2/agg/scope/merge.c
 col/f2/agg/scope/run.c
 col/f2/agg/scope/topn.c
+col/f2/agg/scope/window.c
 col/f2/agg/unnest/arms.c
 col/f2/agg/unnest/run.c
 col/f2/agg/unnest/where.c
