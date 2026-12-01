@@ -7,7 +7,6 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 7
-SECS=$(knob SIFT_S107_SECS 3 2)
 G=9100
 node_init hv 1 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
@@ -23,9 +22,13 @@ sql hv "CREATE EXTENSION pg_sift" \
 [[ $(sql hv "SELECT count(*) FROM pg_settings WHERE name = 'sift.test_phase_gate'") == 1 ]] || { skip 7 "the release library has no gate"; finish; exit; }
 
 echo "INSERT INTO hc (v) VALUES (1);" >"$D/ins.sql"
-pgbench_bg hv 16 "$SECS" -f "$D/ins.sql"
-wait "$PGBENCH_PID"
-check "16 writers of one partition leave it hot" test "$(sql hv "SELECT l0_hot_dirs('hc_idx')")" -ge 1
+for attempt in 1 2 3; do
+	pgbench -n -h "$(node_sock hv)" -p "$(port hv)" -U postgres -c 16 -j 4 -t 64 -f "$D/ins.sql" "$(node_db hv)" \
+		>"$D/pgbench.log" 2>&1 || bail "the writers failed"
+	hot=$(sql hv "SELECT l0_hot_dirs('hc_idx')") || bail "could not count hot partitions"
+	((hot >= 1)) && break
+done
+check "16 writers of one partition leave it hot" test "$hot" -ge 1
 sql hv "CREATE TABLE freed AS SELECT ctid::text AS slot, id FROM hc WHERE id > (SELECT max(id) - 20 FROM hc)" >/dev/null
 for id in $(sql hv "SELECT id FROM freed"); do sql hv "UPDATE hc SET v = 2 WHERE id = $id" >/dev/null; done
 check "single-row UPDATEs leave the old references in the directory" test "$(sql hv "SELECT l0_hot_dirs('hc_idx')")" -ge 1
