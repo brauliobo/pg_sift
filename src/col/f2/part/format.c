@@ -23,7 +23,7 @@ bool
 sift_section_known(uint16 tag)
 {
 	return (tag >= SEC_SCHEMA && tag <= SEC_DICTS) || (tag >= SEC_VERS && tag <= SEC_ROW_PACK) || (tag >= SEC_GRANULE_TSTRIDE && tag <= SEC_VARIANT_EXC) || (tag >= SEC_ZONES && tag <= SEC_POINT) || tag == SEC_SKIP_INDEX || tag == SEC_KLL || tag == SEC_KEY_MARKS || tag == SEC_COL_STATS || tag == SEC_RANGE_ZONES ||
-		(tag >= SEC_LEAF_STATS && tag <= SEC_SCHEMA_DEFAULTS && tag != 0x0302) || (tag >= SEC_SCOPE_HDR && tag <= SEC_SCOPE_MAP_MEAS);
+		(tag >= SEC_LEAF_STATS && tag <= SEC_SCHEMA_DEFAULTS && tag != 0x0302) || (tag >= SEC_SCOPE_HDR && tag <= SEC_SCOPE_MEMBER_KEYS);
 }
 
 static int
@@ -262,7 +262,6 @@ inline_small_sections(SiftSecInput *secs, int nsec)
 	pfree(cand);
 }
 
-/* The envelope of the addresses of the rows of the part, from its SEC_TID_INDEX: what lets a lookup by address skip the parts that cannot hold it */
 static void
 tid_envelope(const SiftPartIn *in, SiftPartDesc *d)
 {
@@ -282,12 +281,10 @@ tid_envelope(const SiftPartIn *in, SiftPartDesc *d)
 	}
 }
 
-/* The descriptor of a part written from in, but for the sort key range */
 static SiftPartDesc
 part_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes)
 {
 	SiftPartDesc d = {0};
-
 	d.part_gen = in->part_gen;
 	d.level = in->level;
 	d.flags = (uint16) in->flags;
@@ -301,6 +298,10 @@ part_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes)
 	d.nrows = in->nrows;
 	d.ngranules = in->ngranules;
 	d.nbytes = nbytes;
+	d.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS;
+	for (int i = 0; i < in->nsections; i++)
+		if (in->sections[i].tag == SEC_VARIANT_EXC)
+			d.section_flags |= SIFT_PART_DESC_VARIANT_EXC;
 	return d;
 }
 
@@ -645,7 +646,6 @@ sift_part_open(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 par
 	return open_at(rel, header_blk, part_gen, part_id, -1);
 }
 
-/* The partition the object was written for is the one in its header: a merge or a split of partitions since then does not change it */
 static SiftPart *
 open_remote(Relation rel, const SiftPartDesc *d)
 {

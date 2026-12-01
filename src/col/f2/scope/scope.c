@@ -393,8 +393,6 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" describes part %llu, which a compaction has replaced", ord,
 																					RelationGetRelationName(rel), (unsigned long long) missing),
 						errhint("Run VACUUM on the table: it builds the summary again.")));
-	if (p->excl_leaf >= 0 && !sift_f2s_leaf_direct(p, p->excl_leaf))
-		return scope_abandon(cx, old, rel, heap);
 	if (live && (!sift_f2s_deltas_clear(rel, store, ord, &mr) || !sift_f2s_pair_edits(rel, ord, &sc->meta, snap, keys, nkeys, km, &sc->changed, &sc->nchanged)))
 		return scope_abandon(cx, old, rel, heap);
 	p->pair_gen = live ? ref->meta_gen : 0;
@@ -422,6 +420,14 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 		return scope_abandon(cx, old, rel, heap);
 	if (!live)
 		sift_f2s_stored_visibility(p, &mr);
+	p->any_dirty = p->excl_leaf >= 0;
+	for (int i = 0; i < p->n; i++)
+	{
+		SiftF2ScopeSlot *slot = &p->s[i];
+
+		slot->dirty = slot->part_gen != 0 && (slot->d.dv_blk != InvalidBlockNumber || slot->unseen);
+		p->any_dirty |= slot->dirty;
+	}
 	sc->rel = rel;
 	sc->cx = cx;
 	sc->ord = ord;

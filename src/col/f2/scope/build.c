@@ -4,6 +4,8 @@
  */
 #include "postgres.h"
 
+#include "storage/buffile.h"
+
 #include "port/pg_crc32c.h"
 
 #include "access/relation.h"
@@ -82,15 +84,71 @@ write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32
 	return (SiftManifestScopeRef) {.scope_ord = ord,.flags = SIFT_SCOPEREF_ACTIVE,.header_blk = d.header_blk,.meta_gen = gen};
 }
 
-static SiftManifestScopeRef
-write_object(Relation rel, int ord, const StringInfoData *obj, uint64 gen, uint32 nkeys)
+#define SCOPE_INLINE_OBJECT (16 * 1024 * 1024)
+
+typedef struct ScopeObjectOutput
 {
-	StringInfoData packed;
+	StringInfoData bytes;
+	BufFile    *file;
+	uint64		limit;
+} ScopeObjectOutput;
+
+static void
+object_append(void *arg, const void *bytes, uint64 len)
+{
+	ScopeObjectOutput *obj = arg;
+
+	if (obj->file == NULL && obj->bytes.len + len > obj->limit)
+	{
+		obj->file = BufFileCreateTemp(false);
+		BufFileWrite(obj->file, obj->bytes.data, obj->bytes.len);
+		pfree(obj->bytes.data);
+		obj->bytes = (StringInfoData) {0};
+	}
+	if (obj->file != NULL)
+		BufFileWrite(obj->file, bytes, len);
+	else
+		appendBinaryStringInfo(&obj->bytes, bytes, len);
+}
+
+static void
+object_read(void *arg, uint64 off, uint64 len, void *dst)
+{
+	ScopeObjectOutput *obj = arg;
+
+	if (obj->file != NULL)
+		sift_f2_scope_file_read(obj->file, off, len, dst);
+	else
+		memcpy(dst, obj->bytes.data + off, len);
+}
+
+static SiftManifestScopeRef
+write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys)
+{
+	SiftSecInput section = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
+	StringInfoData packed = {0};
+	BufFile    *file = NULL;
 	SiftManifestScopeRef ref;
 
-	sift_f2_scope_pack(obj, &packed);
-	ref = write_summary(rel, ord, &(SiftSecInput) {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED,.data = packed.data,.len = packed.len}, gen, nkeys);
-	pfree(packed.data);
+	if (obj->file != NULL)
+	{
+		file = sift_f2_scope_pack_file(obj->file, len, &section.len);
+		BufFileClose(obj->file);
+		section.fill = sift_f2_scope_file_read;
+		section.fill_arg = file;
+	}
+	else
+	{
+		sift_f2_scope_pack(&obj->bytes, &packed);
+		pfree(obj->bytes.data);
+		section.data = packed.data;
+		section.len = packed.len;
+	}
+	ref = write_summary(rel, ord, &section, gen, nkeys);
+	if (file != NULL)
+		BufFileClose(file);
+	else
+		pfree(packed.data);
 	return ref;
 }
 
@@ -218,7 +276,8 @@ build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg 
 	SiftF2ScopeParts *p;
 	SiftScopeBuild *b;
 	SiftScopeGranSource src;
-	StringInfoData out;
+	ScopeObjectOutput out = {.limit = Min(SCOPE_INLINE_OBJECT, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1))};
+	SiftScopeWrite output = {.append = object_append, .arg = &out};
 	uint64		gen = sift_manifest_new_gen(rel, 1);
 	SiftManifestScopeRef ref;
 
@@ -236,15 +295,15 @@ build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg 
 	spec.nrows = 0;
 	for (int i = 0; i < p->n; i++)
 		spec.nrows += p->s[i].d.nrows;
+	initStringInfo(&out.bytes);
+	spec.output = &output;
 	b = sift_scope_build_begin(&spec, pm);
 	for (int i = 0; i < p->n; i++)
 		(void) sift_scope_build_add_part(b, p->s[i].part_gen, p->s[i].ng);
 	src = sift_f2s_source(p);
 	sift_scope_build_pass2(b, &src);
-	initStringInfo(&out);
-	sift_scope_build_end(b, &out, NULL);
-	ref = write_object(rel, cfg.ord, &out, gen, pm->nkeys);
-	pfree(out.data);
+	sift_scope_build_end(b, &out.bytes, NULL);
+	ref = write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys);
 	sift_spm_free(pm);
 	MemoryContextDelete(p->gcx);
 	return ref;
@@ -366,6 +425,10 @@ typedef struct PartDiff
 static void
 part_shape(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 *ngranules, uint64 *nrows)
 {
+	*ngranules = d->ngranules;
+	*nrows = d->nrows;
+	if (*ngranules != 0 || *nrows == 0)
+		return;
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift scope part shape");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
 	const SiftPart *part = sift_part_open_desc(rel, d, part_id);
@@ -536,7 +599,10 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 	SiftScopePairMap *pm;
 	SiftF2ScopeParts *p;
 	SiftScopeGranSource src;
-	StringInfoData out;
+	ScopeObjectOutput out = {.limit = Min(SCOPE_INLINE_OBJECT, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1))};
+	SiftScopeWrite output = {.append = object_append, .arg = &out};
+	ScopeObjectOutput rebuilt = {.limit = out.limit};
+	SiftScopeWrite scratch = {.append = object_append, .arg = &rebuilt, .read = object_read};
 	uint64		gen;
 	SiftManifestScopeRef ref;
 	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
@@ -592,10 +658,16 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 	}
 	p = refresh_parts(heap, rel, store, &cfg, snap, pm, mr, &old);
 	src = sift_f2s_source(p);
-	initStringInfo(&out);
-	refresh_object(&old, &spec, pm, &diff, &changed, &src, &out);
-	ref = write_object(rel, cfg.ord, &out, gen, pm->nkeys);
-	pfree(out.data);
+	initStringInfo(&out.bytes);
+	initStringInfo(&rebuilt.bytes);
+	spec.output = &output;
+	spec.scratch = &scratch;
+	refresh_object(&old, &spec, pm, &diff, &changed, &src, &out.bytes);
+	if (rebuilt.file != NULL)
+		BufFileClose(rebuilt.file);
+	else
+		pfree(rebuilt.bytes.data);
+	ref = write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys);
 	sift_spm_free(pm);
 	MemoryContextDelete(p->gcx);
 	sift_scope_meta_close(&old);

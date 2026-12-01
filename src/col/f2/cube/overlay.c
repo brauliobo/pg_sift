@@ -149,21 +149,17 @@ scan_node(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Nod
 
 /* The rows of a member the key holds now that no scanned node counted: all its rows less the ones the scan counted (equal counts: none, whatever the bounds say) */
 static bool
-outside_rows(const SiftScopeEntity *e, int64 member, int32 month, const SiftScopeCubeAcc *counted, bool minmax, SiftScopeCubeAcc *sum)
+outside_rows(SiftScopeCubeAcc *all, const SiftScopeCubeAcc *counted, bool minmax, SiftScopeCubeAcc *sum)
 {
-	SiftScopeCubeAcc all;
 	bool		ok = true;
 
-	if (!e->member_cube(e->arg, member, sift_scope_span_month(month), &all))
-		return true;
-	if (all.row_count > counted->row_count)
+	if (all->row_count > counted->row_count)
 	{
-		const uint32 lost = sift_scube_sub(&all, counted);
+		const uint32 lost = sift_scube_sub(all, counted);
 
 		ok = !((minmax && (lost & SIFT_SUB_BOUNDS)) || (lost & SIFT_SUB_FLOAT));
-		sift_scube_merge(sum, &all, NULL);
+		sift_scube_merge(sum, all, NULL);
 	}
-	sift_scube_free(&all);
 	return ok;
 }
 
@@ -189,10 +185,28 @@ nodes_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeShape shap
 			sift_scube_free(&c);
 		}
 	}
-	for (uint32 j = 0; j < ed->nown; j++)
+	if (ed->nown > 0)
 	{
-		ok = outside_rows(e, ed->own[j], q->month, &own_rows[j], q->minmax, out) && ok;
-		sift_scube_free(&own_rows[j]);
+		SiftScopeSpan span = sift_scope_span_month(q->month);
+		SiftScopeCubeAcc *all = palloc(ed->nown * sizeof(*all));
+		bool	   *has = palloc(ed->nown * sizeof(*has));
+
+		if (e->members_cubes != NULL)
+			e->members_cubes(e->arg, ed->own, ed->nown, span, all, has);
+		else
+			for (uint32 j = 0; j < ed->nown; j++)
+				has[j] = e->member_cube(e->arg, ed->own[j], span, &all[j]);
+		for (uint32 j = 0; j < ed->nown; j++)
+		{
+			if (has[j])
+			{
+				ok = outside_rows(&all[j], &own_rows[j], q->minmax, out) && ok;
+				sift_scube_free(&all[j]);
+			}
+			sift_scube_free(&own_rows[j]);
+		}
+		pfree(has);
+		pfree(all);
 	}
 	pfree(own_rows);
 	return ok;

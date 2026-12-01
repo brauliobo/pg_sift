@@ -339,7 +339,7 @@ file_close(SiftTierBackend *be)
 	pfree(be);
 }
 
-static const SiftTierBackendOps file_ops = {file_put, file_head, file_get, file_del, file_list, file_close};
+static const SiftTierBackendOps file_ops = {file_put, file_head, file_get, file_del, file_list, file_close, NULL, NULL};
 
 SiftTierBackend *
 sift_tier_file_open(const char *dir, SiftTierErr *err)

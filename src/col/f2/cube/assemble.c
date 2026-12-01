@@ -488,6 +488,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	mask = (SiftScopeGranMask) {off, mgidx, job->all_lo, job->all_hi};
 
 	bs.slice_base = base;
+	bs.output = job->spec.scratch;
 	b = sift_scope_build_begin(&bs, job->sub);
 	sift_scope_build_seed_dict(b, old);
 	for (uint32 i = 0; i < job->nparts; i++)
@@ -498,7 +499,9 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		sift_scope_build_note_homes(b, src, job->homes_pass, job->nhomes_pass);
 	initStringInfo(&part);
 	sift_scope_build_end(b, &part, stats);
-	SIFT_INVARIANT(sift_scope_meta_open(&fresh, part.data, part.len), "scope refresh: the rebuilt nodes do not open");
+	const SiftScopeSection rebuilt = bs.output == NULL ? (SiftScopeSection) {.p = part.data, .len = part.len} :
+		(SiftScopeSection) {.len = bs.output->len, .read = bs.output->read, .arg = bs.output->arg};
+	SIFT_INVARIANT(sift_scope_meta_open_range(&fresh, &rebuilt, 0), "scope refresh: the rebuilt nodes do not open");
 
 	recs = palloc(sizeof(*recs) * Max(old->hdr.nkeys + fresh.hdr.nkeys, 1));
 	while (ik < old->hdr.nkeys || ip < job->nplans)
@@ -546,16 +549,16 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	}
 	for (uint32 i = 0; i < fresh.hdr.nl0_slices; i++)
 	{
-		SiftScopeL0SliceEntry e = fresh.slices[i];
+		SiftScopeL0SliceEntry e = *sift_scope_slice_at(&fresh, i, &(SiftScopeL0SliceEntry) {0});
 
-		SIFT_INVARIANT((uint64) e.cube_off + e.cube_len <= fresh.l0.len, "scope refresh: a slice outside the pool");
-		e.cube_off = pool.len;
-		appendBinaryStringInfo(&pool, fresh.l0.p + fresh.slices[i].cube_off, e.cube_len);
+		sift_scope_bytes_append(&pool, &fresh.l0, e.cube_off, e.cube_len);
+		e.cube_off = (uint32) pool.len - e.cube_len;
 		entries[nentries++] = e;
 	}
 
 	memset(&em, 0, sizeof(em));
 	em.hdr = old->hdr;
+	em.pairs = job->pairs;
 	em.map_meas = &old->map_meas;
 	em.hdr.meta_epoch = job->spec.meta_epoch;
 	em.hdr.schema_hash = job->spec.schema_hash;
@@ -568,9 +571,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	em.l0_pool_len = pool.len;
 	em.l0_entries = entries;
 	em.l0_nentries = nentries;
-	em.dict = fresh.dict.p;
-	em.dict_len = fresh.dict.len;
-	if (old->ent_route.len != 0 || fresh.ent_route.p != NULL)
+	em.dict = fresh.dict;
+	if (old->ent_route.len != 0 || fresh.ent_route.len != 0)
 	{
 		StringInfoData route;
 
@@ -579,6 +581,6 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		em.route = route.data;
 		em.route_len = route.len;
 	}
-	sift_emit_object(out, &em, recs, nrecs);
+	sift_emit_object(out, job->spec.output, &em, recs, nrecs);
 	sift_scope_meta_close(&fresh);
 }

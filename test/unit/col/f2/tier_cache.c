@@ -24,6 +24,16 @@ static int	dir_scans,
 			null_reads,
 			interrupts;
 
+static size_t read_bytes;
+static int checksum_calls;
+
+static ssize_t
+counted_pread(int fd, void *dst, size_t bytes, off_t off)
+{
+	read_bytes += bytes;
+	return pread(fd, dst, bytes, off);
+}
+
 static DIR *
 counted_opendir(const char *path)
 {
@@ -32,12 +42,25 @@ counted_opendir(const char *path)
 }
 
 #define opendir counted_opendir
+#define pread counted_pread
 
 #include "col/f2/tier/cache.c"
 
 #undef opendir
+#undef pread
 
 volatile sig_atomic_t InterruptPending = 0;
+
+bool
+AcquireExternalFD(void)
+{
+	return true;
+}
+
+void
+ReleaseExternalFD(void)
+{
+}
 
 void
 ProcessInterrupts(void)
@@ -70,6 +93,7 @@ FreeDir(DIR *dir)
 uint32
 sift_tier_crc32c_extend(uint32 crc, const void *data, size_t len)
 {
+	checksum_calls++;
 	for (size_t i = 0; i < len; i++)
 		crc = crc * 31 + ((const uint8 *) data)[i];
 	return crc;
@@ -88,7 +112,18 @@ fake_get(SiftTierBackend *be, const char *key, uint64 off, uint64 len, void *dst
 	return SIFT_TIER_OK;
 }
 
-static const SiftTierBackendOps fake_ops = {.get = fake_get};
+static int batches;
+
+static SiftTierStatus
+fake_get_batch(SiftTierBackend *be, const SiftTierRangeGet *batch, int n, SiftTierErr *err)
+{
+	batches++;
+	for (int i = 0; i < n; i++)
+		fake_get(be, batch[i].key, batch[i].off, batch[i].len, batch[i].dst, err);
+	return SIFT_TIER_OK;
+}
+
+static const SiftTierBackendOps fake_ops = {.get = fake_get, .get_batch = fake_get_batch};
 
 static void
 test_misses_do_not_list_the_directory_each(void)
@@ -108,7 +143,7 @@ test_misses_do_not_list_the_directory_each(void)
 	for (int i = 0; i < NCHUNKS; i++)
 		SIFT_CHECKF(sift_tier_cache_read(c, &be, "k", &ref, (uint64) i * CHUNK, CHUNK, buf, &err) == SIFT_TIER_OK, "a miss reads");
 	SIFT_CHECKF(gets == NCHUNKS, "each miss fetched once (%d)", gets);
-	SIFT_CHECKF(dir_scans <= NCHUNKS * 4 / BUDGET_CHUNKS + 1, "%d misses below the budget listed the directory %d times", NCHUNKS, dir_scans);
+	SIFT_CHECKF(dir_scans <= NCHUNKS * 8 / BUDGET_CHUNKS + 2, "%d misses below the budget listed the directory %d times", NCHUNKS, dir_scans);
 	for (int i = 0; i < NCHUNKS; i++)
 		SIFT_CHECKF(sift_tier_cache_read(c, &be, "k", &ref, (uint64) i * CHUNK, CHUNK, buf, &err) == SIFT_TIER_OK && buf[1] == (char) ((uint64) i * CHUNK * 7 + 7),
 					"a second read is served from the cache");
@@ -161,7 +196,7 @@ test_full_cache_misses_do_not_list_the_directory_each(void)
 
 	dir_scans = 0;
 	read_chunks(c, 0, 128);
-	SIFT_CHECKF(dir_scans <= 128 * 4 / 16 + 1, "128 misses of a cache of 16 chunks listed the directory %d times", dir_scans);
+	SIFT_CHECKF(dir_scans <= 128 * 8 / 16 + 2, "128 misses of a cache of 16 chunks listed the directory %d times", dir_scans);
 	SIFT_CHECKF(sift_tier_cache_stats(c)->resident_chunks <= 16, "the index holds %llu chunks, the budget 16", (unsigned long long) sift_tier_cache_stats(c)->resident_chunks);
 	scratch_drop(c, dir);
 }
@@ -180,8 +215,9 @@ test_one_backend_lists_the_directory_at_a_time(void)
 	SIFT_CHECKF(dir_reads == 0, "the directory a peer lists was read %d times", dir_reads);
 	SIFT_CHECKF(sift_tier_cache_stats(c)->resident_chunks <= 16, "the index holds %llu chunks, the budget 16", (unsigned long long) sift_tier_cache_stats(c)->resident_chunks);
 	close(peer);
+	dir_scans = 0;
 	read_chunks(c, 64, 8);
-	SIFT_CHECKF(dir_reads > 0, "the directory is listed once the peer is done");
+	SIFT_CHECKF(dir_scans > 1, "maintenance checks a shard once the peer is done");
 	scratch_drop(c, dir);
 }
 
@@ -223,6 +259,66 @@ test_directory_that_cannot_be_opened_is_not_read(void)
 	scratch_drop(c, dir);
 }
 
+static void
+test_adjacent_fill_and_slice_hits(void)
+{
+	char dir[] = "/tmp/sift-unit-tier-cache-XXXXXX";
+	SiftTierCache *c = scratch_cache(dir, 32);
+	SiftTierBackend be = {.ops = &fake_ops};
+	SiftTierPartRef ref = {.byte_len = 4 * CHUNK, .obj_hash = {0x23, 0x45}};
+	SiftTierErr err = {0};
+	char out[4 * CHUNK];
+	int before = gets;
+
+	SIFT_CHECKF(sift_tier_cache_read(c, &be, "k", &ref, 0, sizeof(out), out, &err) == SIFT_TIER_OK, "a cold range reads");
+	SIFT_CHECKF(gets - before == 1, "four adjacent chunks share a range request");
+	for (size_t i = 0; i < sizeof(out); i++)
+		SIFT_CHECKF((uint8) out[i] == (uint8) (i * 7), "byte %zu matches", i);
+	read_bytes = checksum_calls = 0;
+	for (int i = 1; i <= 8; i++)
+	{
+		SIFT_CHECKF(sift_tier_cache_read(c, &be, "k", &ref, i, 1, out, &err) == SIFT_TIER_OK, "a warm slice reads");
+		SIFT_CHECKF((uint8) out[0] == i * 7, "slice %d matches", i);
+	}
+	SIFT_CHECKF(read_bytes == 8, "eight slice hits pread %zu bytes", read_bytes);
+	SIFT_CHECKF(checksum_calls == 0, "eight slice hits computed %d checksums", checksum_calls);
+	DIR *d = opendir(dir);
+	int shards = 0;
+	struct dirent *entry;
+
+	while ((entry = readdir(d)) != NULL)
+		shards += strlen(entry->d_name) == 2 && strspn(entry->d_name, "0123456789abcdef") == 2;
+	closedir(d);
+	SIFT_CHECKF(shards >= 4 && shards <= 256, "the four pieces use hexadecimal shards (%d)", shards);
+	scratch_drop(c, dir);
+}
+
+static void
+test_multi_part_prime(void)
+{
+	char dir[] = "/tmp/sift-unit-tier-cache-XXXXXX";
+	SiftTierCache *c = scratch_cache(dir, 32);
+	SiftTierBackend be = {.ops = &fake_ops};
+	SiftTierPartRef refs[3] = {
+		{.byte_len = 2 * CHUNK, .obj_hash = {1, 7}},
+		{.byte_len = 3 * CHUNK, .obj_hash = {2, 7}},
+		{.byte_len = 4 * CHUNK, .obj_hash = {3, 7}},
+	};
+	const char *keys[] = {"1", "2", "3"};
+	SiftTierErr err = {0};
+	uint8	out = 0;
+	int		before = gets;
+
+	SIFT_CHECKF(sift_tier_cache_prime(c, &be, keys, refs, lengthof(refs), &err) == SIFT_TIER_OK, "a batch of cold parts primes");
+	SIFT_CHECKF(batches == 1 && gets - before == 3, "three parts fetched in one batch");
+	for (int i = 0; i < lengthof(refs); i++)
+		SIFT_CHECKF(sift_tier_cache_read(c, &be, keys[i], &refs[i], 11, 1, &out, &err) == SIFT_TIER_OK && out == 77,
+					"part %d is served from its primed chunk", i);
+	SIFT_CHECKF(sift_tier_cache_prime(c, &be, keys, refs, lengthof(refs), &err) == SIFT_TIER_OK && batches == 1 && gets - before == 3,
+				"a warm batch performs no requests");
+	scratch_drop(c, dir);
+}
+
 int
 main(void)
 {
@@ -231,5 +327,7 @@ main(void)
 	test_one_backend_lists_the_directory_at_a_time();
 	test_listing_and_eviction_take_a_cancel();
 	test_directory_that_cannot_be_opened_is_not_read();
+	test_adjacent_fill_and_slice_hits();
+	test_multi_part_prime();
 	return sift_check_summary();
 }

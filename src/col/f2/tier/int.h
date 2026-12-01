@@ -9,6 +9,8 @@
 
 #include "col/f2/tier/tier.h"
 
+#define SIFT_TIER_MAX_RUN_BYTES (UINT32_C(16) << 20)
+
 #define SIFT_TIER_CHUNK		(UINT32_C(1) << 20)
 
 typedef struct SiftTierUri
@@ -64,6 +66,7 @@ extern void sift_curl_close(SiftCurl *c);
  * One request. A host error raised by the upload source (a part that cannot be read) is held back until curl is out of the way and then raised again; a pending interrupt stops the transfer
  * and is raised the same way. Any other failure is a status.
  */
+extern SiftTierStatus sift_curl_perform_batch(SiftCurl *c, SiftCurlReq *requests, int n, SiftTierErr *err);
 extern SiftTierStatus sift_curl_perform(SiftCurl *c, SiftCurlReq *r, SiftTierErr *err);
 
 #endif							/* SIFT_F2_TIER_INT_H */

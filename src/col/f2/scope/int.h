@@ -55,6 +55,7 @@ typedef struct SiftF2ScopeSlot
 	SiftZone  **zones;
 	SiftZone   *excl_zones;
 	bool		excl_all_null;
+	bool		dirty;
 	SiftDv	   *dv;
 	bool		dv_read;
 	const SiftPendDelIndex *px;	/* the pending deletes of its partition that the snapshot sees, NULL: none */
@@ -99,6 +100,7 @@ typedef struct SiftF2ScopeParts
 	int			n;
 	int			nadd;			/* the parts the summary does not name, after the n it does (f2_scope_over.c) */
 	int			cap;
+	bool		any_dirty;
 	MemoryContext gcx;
 	MemoryContext xcx;
 	MemoryContext scx;		/* the strides of the granule asked for last: the caller reads them while it decodes the rows of others, which reset gcx */
@@ -205,6 +207,7 @@ extern bool sift_f2s_int_type(Oid type);
 /* km: the map of the codes of the scope key (NULL: an integer key), the statement's own for a read; intern: km is a writer's (the build, the refresh), which gives the keys the store lacks a code */
 /* The pairs for a build: the keys of the scope, a member's keys asked of the btree (f2_scope_probe.c), or the load of all the pairs where that cannot be (a scope of two paths, a text member) */
 extern SiftScopePairMap *sift_f2s_build_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km);
+extern SiftScopePairMap *sift_f2s_probe_edited(SiftF2ScopeParts *p);
 extern SiftScopePairMap *sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys);
 extern SiftScopePairMap *sift_f2s_load_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, bool intern);
 /* The map of the codes of the key of the scope: NULL for an integer key */
@@ -236,6 +239,7 @@ extern const struct SiftVariantExcSummary *sift_f2s_slot_exc(SiftF2ScopeParts *p
 enum { SIFT_F2S_NEED_MEMBER = 1, SIFT_F2S_NEED_TIME = 2, SIFT_F2S_NEED_DIMS = 4, SIFT_F2S_NEED_MEAS = 8, SIFT_F2S_NEED_ALL = 15 };
 extern void sift_f2s_decode_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, uint32 need, SiftScopeRows *r);
 extern bool sift_f2s_has_row(const uint16 *rows, uint32 n, uint32 row);
+extern void sift_f2s_member_mask(void *arg, const int64 *members, uint32 n, uint32 first, uint32 ng, bool *keep);
 extern void sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *has);
 extern bool sift_f2s_member_cube(void *arg, int64 member, SiftScopeSpan span, SiftScopeCubeAcc *out);
 /* The chunk of the part that holds the leaf: the leaf itself in an index and in a part that has the schema of the table */

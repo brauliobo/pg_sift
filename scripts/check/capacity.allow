@@ -70,8 +70,6 @@ array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"x-amz-content-sha2
 array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"x-amz-date", date};	hdrs holds the five headers a request signs: host, content hash, date, token and range
 array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"x-amz-security-token", b->token};	hdrs holds the five headers a request signs: host, content hash, date, token and range
 array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"range", range};	hdrs holds the five headers a request signs: host, content hash, date, token and range
-array-append	src/col/f2/tier/s3.c	lines[nl++] = auth;	lines holds the authorization line and one line for each of the other four headers
-array-append	src/col/f2/tier/s3.c	lines[nl++] = extra[i - 1];	lines holds the authorization line and one line for each of the other four headers
 array-append	src/col/f2/col_delta/idx.c	cols[n++] = (SiftColDeltaCol) {.attnum = SIFT_CD_ATT_TID_REMAP,.kind = SIFT_CELL_INT,.cell = {.i = (int64) new_tid}};	the guard above refuses a record of more than SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR columns, the leaves and the address together
 array-append	src/col/f2/col_delta/idx.c	cols[n++] = (SiftColDeltaCol) {.attnum = (int16) (leaf[i] + 1),.kind = kinds[leaf[i]],.cell = cell[i],.key_absent = key_absent != NULL && key_absent[i]};	the guard above refuses a record of more than SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR columns, the leaves and the address together
 array-append	src/col/f2/proj/spec.c	t[len++] = *ps->p++;	the loop condition stops one byte short of sizeof(t), which the terminator takes

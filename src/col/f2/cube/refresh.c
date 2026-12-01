@@ -168,11 +168,35 @@ granules_hit(const SiftScopePartMapEntry *parts, uint32 nparts, const SiftScopeD
 		for (uint32 i = 0; i < dirty[k].nmembers; i++)
 			all[nall++] = (MemberKey) {dirty[k].members[i], k};
 	qsort(all, nall, sizeof(*all), member_key_cmp);
+	int64	   *members = NULL;
+	uint32		nmembers = 0;
+
+	if (runs != NULL && src->member_mask != NULL && nall != 0)
+	{
+		members = palloc(nall * sizeof(*members));
+		for (uint32 i = 0; i < nall; i++)
+			if (nmembers == 0 || members[nmembers - 1] != all[i].member)
+				members[nmembers++] = all[i].member;
+	}
 	for (uint32 e = 0; nall > 0 && e < nparts; e++)
-		for (uint32 g = parts[e].base_granule_idx; parts[e].part_gen != 0 && g < parts[e].base_granule_idx + parts[e].ngranules; g++)
+	{
+		uint32		base = parts[e].base_granule_idx;
+		uint32		ng = parts[e].ngranules;
+		bool	   *keep = NULL;
+
+		if (parts[e].part_gen == 0 || ng == 0)
+			continue;
+		if (members != NULL)
+		{
+			keep = palloc0(ng * sizeof(*keep));
+			src->member_mask(src->arg, members, nmembers, base, ng, keep);
+		}
+		for (uint32 g = base; g < base + ng; g++)
 		{
 			SiftScopeGranHead h = {0};
 
+			if (keep != NULL && !keep[g - base])
+				continue;
 			if (runs != NULL)
 			{
 				uint32		n = src->runs(src->arg, g, runs);
@@ -190,6 +214,11 @@ granules_hit(const SiftScopePartMapEntry *parts, uint32 nparts, const SiftScopeD
 					hits_add(hits, last, all[j].k, g);
 			}
 		}
+		if (keep != NULL)
+			pfree(keep);
+	}
+	if (members != NULL)
+		pfree(members);
 	if (runs != NULL)
 		pfree(runs);
 	pfree(all);
@@ -267,6 +296,7 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	job.nplans = ndirty;
 	job.old = old;
 	job.spec = *spec;
+	job.pairs = pm;
 	job.sub = key_pairs(pm, keys, ndirty, (spec->flags & SIFT_SMETA_MULTISET) != 0);
 	job.nparts = old->hdr.nparts;
 	job.total_granules = (uint32) old->hdr.total_granules;
@@ -525,6 +555,7 @@ sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	job.nplans = nkeys;
 	job.old = old;
 	job.spec = *spec;
+	job.pairs = pm;
 	job.sub = key_pairs(pm, keys, nkeys, (spec->flags & SIFT_SMETA_MULTISET) != 0);
 	npass = pass_list(job.plans, nkeys, &pass);
 	pass = repalloc(pass, sizeof(uint32) * (npass + (job.all_hi - job.all_lo) + 1));
@@ -649,6 +680,7 @@ sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 	job.nplans = nkeys;
 	job.old = old;
 	job.spec = *spec;
+	job.pairs = pm;
 	job.sub = key_pairs(pm, keys, nkeys, (spec->flags & SIFT_SMETA_MULTISET) != 0);
 	npass = pass_list(job.plans, nkeys, &pass);
 	pass = repalloc(pass, sizeof(uint32) * (npass + (job.all_hi - job.all_lo) + 1));
@@ -703,17 +735,37 @@ sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int6
 
 	memcpy(sorted, members, sizeof(int64) * nm);
 	qsort(sorted, nm, sizeof(int64), sift_cmp_i64);
-	for (uint32 k = 0; k < old->hdr.nkeys; k++)
-	{
-		const SiftScopeL2Root *root = sift_scope_root_at(old, k, &(SiftScopeL2Root) {0});
-
-		for (uint32 v = 0; v < root->l1_count; v++)
+	if (old->member_keys.len > 0)
+		for (uint32 i = 0; i < nm; i++)
 		{
-			const SiftScopeL1Node *nd1 = sift_scope_node_at(old, root->l1_first + v, &(SiftScopeL1Node) {0});
+			int64		local[16];
+			int64	   *keys = local;
+			uint32		n = sift_ent_route_lookup(&old->member_keys, sorted[i], local, lengthof(local));
 
-			for (uint32 j = lower_bound(sorted, nm, nd1->member_lo); j < nm && sorted[j] <= nd1->member_hi; j++)
-				if (sift_scope_node_has_member(old, nd1, sorted[j]))
-					note(&c, root->scope_key, sorted[j]);
+			if (n > lengthof(local))
+			{
+				keys = palloc(n * sizeof(*keys));
+				(void) sift_ent_route_lookup(&old->member_keys, sorted[i], keys, n);
+			}
+			for (uint32 k = 0; k < n; k++)
+				note(&c, keys[k], sorted[i]);
+			if (keys != local)
+				pfree(keys);
+		}
+	else
+	{
+		for (uint32 k = 0; k < old->hdr.nkeys; k++)
+		{
+			const SiftScopeL2Root *root = sift_scope_root_at(old, k, &(SiftScopeL2Root) {0});
+
+			for (uint32 v = 0; v < root->l1_count; v++)
+			{
+				const SiftScopeL1Node *nd1 = sift_scope_node_at(old, root->l1_first + v, &(SiftScopeL1Node) {0});
+
+				for (uint32 j = lower_bound(sorted, nm, nd1->member_lo); j < nm && sorted[j] <= nd1->member_hi; j++)
+					if (sift_scope_node_has_member(old, nd1, sorted[j]))
+						note(&c, root->scope_key, sorted[j]);
+			}
 		}
 	}
 	for (uint32 i = 0; i < nm; i++)

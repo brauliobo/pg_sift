@@ -354,7 +354,7 @@ key_index(Relation rel, Oid btree, Form_pg_attribute key)
 
 static void
 probe_keys(Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, SiftKeyMap *mm, SiftKeyMap *km, Snapshot snap,
-		   const int64 *keys, uint32 nkeys, SiftScopeSpool *pairs)
+		   const int64 *keys, uint32 nkeys, SiftScopeSpool *pairs, const int64 *filter, uint32 nfilter, bool reverse)
 {
 	IndexScanDesc scan = sift_index_beginscan(rel, ix, snap, 1);
 	TupleTableSlot *slot = table_slot_create(rel, NULL);
@@ -378,7 +378,12 @@ probe_keys(Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, 
 
 			CHECK_FOR_INTERRUPTS();
 			if (!null_a && !null_b && sift_scope_key_code(b->atttypid, km, y) == keys[k])
-				sift_scope_spool_put(pairs, sift_scope_key_code(a->atttypid, mm, x), keys[k]);
+			{
+				int64		code = sift_scope_key_code(a->atttypid, mm, x);
+
+				if (filter == NULL || bsearch(&code, filter, nfilter, sizeof(code), sift_cmp_i64) != NULL)
+					sift_scope_spool_put(pairs, reverse ? keys[k] : code, reverse ? code : keys[k]);
+			}
 		}
 		if (!b->attbyval)
 			pfree(DatumGetPointer(sk.sk_argument));
@@ -391,6 +396,98 @@ probe_keys(Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, 
 	index_endscan(scan);
 }
 
+static void
+probe_via(Relation via, Relation ix, Form_pg_attribute group, Form_pg_attribute member, SiftKeyMap *mm,
+		  Snapshot snap, SiftScopeSpool *groups, SiftScopeSpool *pairs, const int64 *filter, uint32 nfilter, bool reverse)
+{
+	IndexScanDesc scan = sift_index_beginscan(via, ix, snap, 1);
+	TupleTableSlot *slot = table_slot_create(via, NULL);
+	ScanKeyData sk;
+	int64		g, key, next, next_key;
+	bool		more;
+	uint32		cap = 0;
+	int64	   *keys = NULL;
+
+	if (mm != NULL)
+		sift_keymap_hold(mm);
+	sift_scope_key_eq_init(&sk, 1, group->atttypid, group->attcollation, 0);
+	sift_scope_spool_sort(groups);
+	more = sift_scope_spool_next(groups, &next, &next_key);
+	while (more)
+	{
+		uint32		n = 0;
+
+		g = next;
+		do
+		{
+			key = next_key;
+			if (n == 0 || keys[n - 1] != key)
+			{
+				if (n == cap)
+				{
+					cap = Max(cap * 2, 16);
+					keys = keys == NULL ? palloc(sizeof(*keys) * cap) : repalloc(keys, sizeof(*keys) * cap);
+				}
+				keys[n++] = key;
+			}
+			more = sift_scope_spool_next(groups, &next, &next_key);
+		} while (more && next == g);
+		sk.sk_argument = sift_scope_key_datum(group->atttypid, NULL, g);
+		index_rescan(scan, &sk, 1, NULL, 0);
+		while (index_getnext_slot(scan, ForwardScanDirection, slot))
+		{
+			bool		isnull;
+			Datum		value = slot_getattr(slot, member->attnum, &isnull);
+
+			CHECK_FOR_INTERRUPTS();
+			if (!isnull)
+			{
+				int64		code = sift_scope_key_code(member->atttypid, mm, value);
+
+				if (filter == NULL || bsearch(&code, filter, nfilter, sizeof(code), sift_cmp_i64) != NULL)
+					for (uint32 k = 0; k < n; k++)
+						sift_scope_spool_put(pairs, reverse ? keys[k] : code, reverse ? code : keys[k]);
+			}
+		}
+	}
+	if (keys != NULL)
+		pfree(keys);
+	if (mm != NULL)
+		sift_keymap_release(mm);
+	ExecDropSingleTupleTableSlot(slot);
+	index_endscan(scan);
+}
+
+static bool
+probe_hops(Relation heap, Relation index, const SiftScopeSpec *spec, SiftKeyMap *mm, SiftKeyMap *km,
+		   Snapshot snap, const int64 *keys, uint32 nkeys, SiftMemTracker *mem, SiftScopeSpool *pairs)
+{
+	Relation	joined,
+				via;
+	AttrNumber	g1, k1, g2, m2;
+	Oid			b1 = sift_scope_hop_index(heap, index, spec, 1, &joined, &g1, &k1);
+	Oid			b2 = sift_scope_hop_index(heap, index, spec, 2, &via, &g2, &m2);
+	Relation	jix = key_index(joined, b1, TupleDescAttr(joined->rd_att, k1 - 1));
+	Relation	vix = key_index(via, b2, TupleDescAttr(via->rd_att, g2 - 1));
+	bool		probed = jix != NULL && vix != NULL;
+
+	if (probed)
+	{
+		SiftScopeSpool *groups = sift_scope_spool_new(mem);
+
+		probe_keys(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1), NULL, km, snap, keys, nkeys, groups, NULL, 0, false);
+		probe_via(via, vix, TupleDescAttr(via->rd_att, g2 - 1), TupleDescAttr(via->rd_att, m2 - 1), mm, snap, groups, pairs, NULL, 0, false);
+		sift_scope_spool_free(groups);
+	}
+	if (jix != NULL)
+		index_close(jix, NoLock);
+	if (vix != NULL)
+		index_close(vix, NoLock);
+	table_close(via, NoLock);
+	table_close(joined, NoLock);
+	return probed;
+}
+
 SiftScopePairMap *
 sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys)
 {
@@ -401,8 +498,9 @@ sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 	Oid			btree;
 	SiftMemTracker mem;
 	SiftScopeSpool *pairs;
+	SiftKeyMap *mm = sift_f2s_mem_map(sc->mem);
 
-	if (nkeys == 0 || sc->spec->joined != NULL)
+	if (nkeys == 0)
 		return NULL;
 	btree = sift_scope_relation_index(heap, index, sc->spec, &rel, &member, &key);
 	check_pair_types(rel, member, key, sc->spec->key_name);
@@ -414,10 +512,61 @@ sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 	}
 	sift_mem_init(&mem, "scope pairs", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	pairs = sift_scope_spool_new(&mem);
-	probe_keys(rel, ix, TupleDescAttr(rel->rd_att, member - 1), TupleDescAttr(rel->rd_att, key - 1), sift_f2s_mem_map(sc->mem), km, snap, keys, nkeys, pairs);
+	probe_keys(rel, ix, TupleDescAttr(rel->rd_att, member - 1), TupleDescAttr(rel->rd_att, key - 1), mm, km, snap, keys, nkeys, pairs, NULL, 0, false);
 	index_close(ix, NoLock);
 	table_close(rel, NoLock);
+	if (sc->spec->joined != NULL && !probe_hops(heap, index, sc->spec, mm, km, snap, keys, nkeys, &mem, pairs))
+	{
+		sift_scope_spool_free(pairs);
+		sift_mem_end(&mem);
+		return NULL;
+	}
 	return spool_map(pairs, &mem, sift_scope_pairs_multiset(index, sc->spec));
+}
+
+SiftScopePairMap *
+sift_f2s_probe_edited(SiftF2ScopeParts *p)
+{
+	Relation	direct, joined, via;
+	AttrNumber	member, key, g1, k1, g2, m2;
+	const SiftScopeSpec *spec = p->sc->spec;
+	Oid			b0 = sift_scope_relation_index(p->heap, p->rel, spec, &direct, &member, &key);
+	Oid			b1 = sift_scope_hop_index(p->heap, p->rel, spec, 1, &joined, &g1, &k1);
+	Oid			b2 = sift_scope_hop_index(p->heap, p->rel, spec, 2, &via, &g2, &m2);
+	Relation	dix = key_index(direct, b0, TupleDescAttr(direct->rd_att, member - 1));
+	Relation	jix = key_index(joined, b1, TupleDescAttr(joined->rd_att, g1 - 1));
+	Relation	vix = key_index(via, b2, TupleDescAttr(via->rd_att, m2 - 1));
+	SiftScopePairMap *map = NULL;
+
+	if (dix != NULL && jix != NULL && vix != NULL)
+	{
+		SiftMemTracker mem;
+		SiftScopeSpool *pairs,
+				   *groups;
+		SiftKeyMap *mm = sift_f2s_mem_map(p->sc->mem);
+
+		sift_mem_init(&mem, "scope pair edits", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
+		pairs = sift_scope_spool_new(&mem);
+		groups = sift_scope_spool_new(&mem);
+		probe_keys(direct, dix, TupleDescAttr(direct->rd_att, key - 1), TupleDescAttr(direct->rd_att, member - 1),
+				   p->km, mm, p->snap, p->pair_changed, p->npair_changed, pairs, p->fkeys, p->nfkeys, true);
+		probe_keys(via, vix, TupleDescAttr(via->rd_att, g2 - 1), TupleDescAttr(via->rd_att, m2 - 1),
+				   NULL, mm, p->snap, p->pair_changed, p->npair_changed, groups, NULL, 0, false);
+		probe_via(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1),
+				  p->km, p->snap, groups, pairs, p->fkeys, p->nfkeys, true);
+		sift_scope_spool_free(groups);
+		map = spool_map(pairs, &mem, false);
+	}
+	if (vix != NULL)
+		index_close(vix, NoLock);
+	if (jix != NULL)
+		index_close(jix, NoLock);
+	if (dix != NULL)
+		index_close(dix, NoLock);
+	table_close(via, NoLock);
+	table_close(joined, NoLock);
+	table_close(direct, NoLock);
+	return map;
 }
 
 static uint32

@@ -12,6 +12,7 @@ PD_MAX_RECS	the pending deletes one page stands for (col/f2/del/pend.c): its cou
 PERIODIC_MAX_CUTS	the clock changes of the span of a periodic calendar equality (agg/periodic.c): a span with more is not narrowed and the quals test every row, the rows are the same
 PERIODIC_MAX_WINDOWS	the windows of the span of a periodic calendar equality (agg/periodic.c): a span with more is not narrowed and the quals test every row, the rows are the same
 POOL_MAX_BLOCKS	size of the CREATE INDEX buffer pool, kept so that addresses stay below 2^32 (sift.test_pool_blocks lowers it)
+S3_MAX_PARTS	S3 API maximum number of parts per multipart upload
 SIFT_ALLOC_MAX_LOCKED	invariant of the block allocator, not reachable by valid input
 SIFT_BUILD_MAX_PARTS	maximum range fanout and size of the build split array; the rows are the same at any fanout
 SIFT_COL_FORMAT_MAX_READ	the newest column format minor this build reads: a version, not a size
@@ -39,6 +40,8 @@ SIFT_TBL_MAX_OFF	MaxHeapTuplesPerPage, a PostgreSQL bound
 SIFT_TBL_MAX_WBUF_PAGES	array size of the page list of one write buffer: see write_buffer_kb and tx_write_buffers
 SIFT_TBL_ROW_MAX_INLINE	a sift_table row above half a page goes to overflow pages: a layout threshold, not a limit
 SIFT_KTAB_MAX_GROUPS	the keys of a leaf in a segment beyond which the accumulator of its key table stops: a memory bound, a table that large takes more than 3% of any segment
+SIFT_TIER_MAX_RUN_BYTES	maximum bytes held for one cold range fetch
+TOPK_CACHE_SLOTS	number of decompressed ring blocks held by a scope reader
 VK_MAX_MEMORY_HEAPS	constant of the Vulkan API
 VK_MAX_MEMORY_TYPES	constant of the Vulkan API
 VK_MAX_PHYSICAL_DEVICE_NAME_SIZE	constant of the Vulkan API

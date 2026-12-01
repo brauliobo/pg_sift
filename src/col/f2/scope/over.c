@@ -15,6 +15,7 @@
 #include "col/f2/scope/scope.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/part/vis.h"
+#include "col/f2/tier/host.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
 
@@ -139,7 +140,7 @@ rowset_new(SiftF2ScopeParts *p, bool owned_only)
 
 /* Row i of a decoded granule, after the rows of a (room for it made); a row of no member counts for no key and is left out */
 static void
-rowset_append(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, uint32 i)
+rowset_append(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, uint32 i, uint32 row)
 {
 	const uint32 k = a->n;
 
@@ -148,7 +149,7 @@ rowset_append(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, uint32 i)
 	a->member[k] = r->member[i];
 	a->src[k] = SIFT_F2S_SRC_PART | (uint32) a->cur_slot;
 	a->g[k] = a->cur_g;
-	a->row[k] = i;
+	a->row[k] = row;
 	if (a->time != NULL)
 	{
 		a->time[k] = r->time[i];
@@ -162,22 +163,6 @@ rowset_append(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, uint32 i)
 		a->meas_null[m][k] = r->meas_null[m][i];
 	}
 	a->n++;
-}
-
-/* The rows of a decoded granule but those in gone (ascending) */
-static void
-added_granule(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, const uint16 *gone, uint32 ngone)
-{
-	uint32		at = 0;
-
-	rowset_room(a, r->n);
-	for (uint32 i = 0; i < r->n; i++)
-	{
-		if (at < ngone && gone[at] == i)
-			at++;
-		else
-			rowset_append(a, r, i);
-	}
 }
 
 static void
@@ -602,40 +587,119 @@ add_unnamed_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftS
 
 		for (int j = 0; j < np; j++)
 		{
-			SiftPart   *part;
+			SiftPart   *part = NULL;
 			uint32		at;
+			uint32		ng = parts[j].ngranules;
 
 			if (sift_f2s_gen_map_find(&named, parts[j].part_gen, &at))
 				continue;
-			part = sift_part_open_desc(p->rel, &parts[j], (uint32) plan->partitions[k].part_id);
-			if (part->hdr.ngranules == 0)
-				continue;
+			if (ng == 0)
+			{
+				part = sift_part_open_desc(p->rel, &parts[j], (uint32) plan->partitions[k].part_id);
+				ng = part->hdr.ngranules;
+				if (ng == 0)
+					continue;
+			}
 			if (p->n + p->nadd == p->cap)
 				p->s = repalloc(p->s, (p->cap = Max(p->cap * 2, 16)) * sizeof(SiftF2ScopeSlot));
-			p->s[p->n + p->nadd++] = (SiftF2ScopeSlot) {.part_gen = parts[j].part_gen,.part_id = plan->partitions[k].part_id,.d = parts[j],.ng = part->hdr.ngranules,.part = part};
+			p->s[p->n + p->nadd++] = (SiftF2ScopeSlot) {.part_gen = parts[j].part_gen,.part_id = plan->partitions[k].part_id,.d = parts[j],.ng = ng,.part = part};
 		}
 	}
 }
 
+static bool slot_paths_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
+
+static bool
+added_part_granule(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, bool *checked)
+{
+	SiftScopeRows r = {0};
+	uint16		rows[SIFT_GRANULE_ROWS];
+	uint32		n = 0;
+	MemoryContext old;
+
+	MemoryContextReset(p->gcx);
+	old = MemoryContextSwitchTo(p->gcx);
+	sift_f2s_decode_cols(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER, &r);
+	for (uint32 i = 0; i < r.n; i++)
+		if (!r.member_null[i] && (a->only_keys == NULL || sift_f2s_owns_any(p, r.member[i], p->fkeys, p->nfkeys)))
+		{
+			Assert(n < lengthof(rows));
+			rows[n++] = i;
+		}
+	MemoryContextSwitchTo(old);
+	if (n == 0)
+		return true;
+	if (!*checked && !slot_paths_exact(p, s))
+		return false;
+	*checked = true;
+
+	const uint16 *gone;
+	uint32		ngone = sift_f2s_granule_excl(p, s, g, &gone);
+	uint32		kept = 0;
+
+	for (uint32 i = 0; i < n; i++)
+		if (!sift_f2s_has_row(gone, ngone, rows[i]))
+		{
+			Assert(kept < lengthof(rows));
+			rows[kept++] = rows[i];
+		}
+	if (kept != 0)
+	{
+		SiftScopeRows selected = {0};
+		int64	   *members = MemoryContextAlloc(p->gcx, kept * sizeof(*members));
+
+		for (uint32 i = 0; i < kept; i++)
+			members[i] = r.member[rows[i]];
+		MemoryContextSwitchTo(p->gcx);
+		sift_f2s_decode_cols(p, s, g, rows, kept, SIFT_F2S_NEED_ALL & ~SIFT_F2S_NEED_MEMBER, &selected);
+		selected.member = members;
+		selected.member_null = palloc0(kept);
+		MemoryContextSwitchTo(old);
+		rowset_room(a, kept);
+		for (uint32 i = 0; i < kept; i++)
+			rowset_append(a, &selected, i, rows[i]);
+	}
+	return true;
+}
+
 static void
+prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, bool gone)
+{
+	const SiftPartDesc *parts[SIFT_TIER_FETCH_BATCH];
+	int			n = 0;
+
+	for (int i = first; i < end; i++)
+	{
+		SiftF2ScopeSlot *s = &p->s[i];
+
+		if (s->part != NULL || !(s->d.ext_flags & SIFT_PART_EXT_REMOTE) ||
+			(gone && !s->dirty && p->excl_leaf < 0) || (mask != NULL && i < p->n && !sift_rmask_want_span(mask, s->base, s->ng)))
+			continue;
+		Assert(n < lengthof(parts));
+		parts[n++] = &s->d;
+	}
+	if (n > 1)
+		sift_tier_host_prime(p->rel, parts, n);
+}
+
+static bool
 added_parts_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p)
 {
 	for (int i = p->n; i < p->n + p->nadd; i++)
+	{
+		bool		checked = false;
+
+		if ((i - p->n) % SIFT_TIER_FETCH_BATCH == 0)
+			prime_slots(p, i, Min(p->n + p->nadd, i + SIFT_TIER_FETCH_BATCH), NULL, false);
 		for (uint32 g = 0; g < p->s[i].ng; g++)
 		{
-			SiftScopeRows r = {0};
-			const uint16 *gone;
-			const uint32 ngone = sift_f2s_granule_excl(p, &p->s[i], g, &gone);
-			MemoryContext old;
-
-			MemoryContextReset(p->gcx);
-			old = MemoryContextSwitchTo(p->gcx);
-			sift_f2s_decode_rows(p, &p->s[i], g, NULL, 0, false, &r);
-			MemoryContextSwitchTo(old);
 			a->cur_slot = i;
 			a->cur_g = g;
-			added_granule(a, &r, gone, ngone);
+			if (!added_part_granule(a, p, &p->s[i], g, &checked))
+				return false;
 		}
+	}
+	return true;
 }
 
 static bool
@@ -699,7 +763,7 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 	if (rows > 0)
 	{
 		a = rowset_new(p, true);
-		added_parts_rows(a, p);
+		*ok = added_parts_rows(a, p);
 	}
 	for (int k = 0; *ok && k < mr->n; k++)
 		if (mr->entries[k].l0_slab_blk != InvalidBlockNumber)
@@ -727,21 +791,54 @@ part_path_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf)
 }
 
 static bool
-part_paths_exact(SiftF2ScopeParts *p)
+slot_paths_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 {
 	const SiftScopeMapMeasures *maps = p->sc->map_meas;
 
-	for (int m = 0; p->map_meas != 0 && m < maps->n; m++)
-		if (p->map_meas >> maps->entry[m].slot & 1)
-			for (int i = 0; i < p->n + p->nadd; i++)
-				if (p->s[i].part_gen != 0 && !sift_f2s_map_part_exact(p, &p->s[i], &maps->entry[m]))
-					return false;
-	for (int m = 0; p->path_meas >> m; m++)
-		if ((p->path_meas >> m) & 1)
-			for (int i = 0; i < p->n + p->nadd; i++)
-				if (p->s[i].part_gen != 0 && !part_path_exact(p, &p->s[i], p->sc->meas_leaf[m]))
-					return false;
+	if (p->excl_leaf >= 0 && sift_f2s_is_table(p->store))
+	{
+		int			phys = sift_f2s_slot_phys(p, s, p->excl_leaf);
+		uint32		nexc;
+		const SiftVariantExcSummary *ex = sift_f2s_slot_exc(p, s, &nexc);
+
+		if (phys < 0 || (s->map != NULL && s->map->mode[p->excl_leaf] != SIFT_CMAP_DIRECT))
+			return false;
+		for (uint32 e = 0; e < nexc; e++)
+			if (ex[e].col == phys)
+				return false;
+	}
+	for (int j = 0; p->map_meas != 0 && j < maps->n; j++)
+		if (p->map_meas >> maps->entry[j].slot & 1 && !sift_f2s_map_part_exact(p, s, &maps->entry[j]))
+			return false;
+	for (int j = 0; p->path_meas >> j; j++)
+		if ((p->path_meas >> j) & 1 && !part_path_exact(p, s, p->sc->meas_leaf[j]))
+			return false;
 	return true;
+}
+
+static bool
+part_paths_exact(SiftF2ScopeParts *p, const SiftScopeMeta *m)
+{
+	SiftScopeReadMask mask = {0};
+	const SiftScopeSpan all = {.all = true};
+	bool		exact = true;
+
+	if (p->path_meas == 0 && p->map_meas == 0 && (p->excl_leaf < 0 || !sift_f2s_is_table(p->store)))
+		return true;
+	if (p->nfkeys != 0)
+		sift_f2s_read_mask(p, m, p->fkeys, p->nfkeys, p->changed, p->nchanged, &all, &mask);
+	for (int i = 0; exact && i < p->n; i++)
+	{
+		SiftF2ScopeSlot *s = &p->s[i];
+
+		if (i % SIFT_TIER_FETCH_BATCH == 0)
+			prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), &mask, false);
+		if (s->part_gen != 0 && sift_rmask_want_span(&mask, s->base, s->ng))
+			exact = slot_paths_exact(p, s);
+	}
+	if (mask.want != NULL)
+		pfree(mask.want);
+	return exact;
 }
 
 bool
@@ -754,7 +851,7 @@ sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const S
 
 	parts_visibility_begin(p, &mr);
 	add_unnamed_parts(p, plan, m);
-	if (!load_partitions(p, &mr, cap, &rows) || !part_paths_exact(p))
+	if (!load_partitions(p, &mr, cap, &rows) || !part_paths_exact(p, m))
 		return false;
 	p->added = added_open(p, &mr, GetMemoryChunkContext(p), rows, cap, &ok);
 	return ok;
@@ -776,6 +873,9 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 	for (int i = 0; ok && i < p->n; i++)
 	{
 		SiftF2ScopeSlot *s = &p->s[i];
+
+		if (i % SIFT_TIER_FETCH_BATCH == 0)
+			prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), &mask, true);
 
 		if (s->part_gen == 0 || !sift_rmask_want_span(&mask, s->base, s->ng) || !sift_f2s_slot_dirty(p, s))
 			continue;
@@ -829,7 +929,7 @@ gone_rows(SiftF2ScopeParts *p, const struct GoneGranule *gran, uint32 ngran, uin
 		MemoryContextSwitchTo(old);
 		rowset_room(a, gran[k].n);
 		for (uint32 i = 0; i < gran[k].n; i++)
-			rowset_append(a, &r, i);
+			rowset_append(a, &r, i, gran[k].rows[i]);
 	}
 	rowset_finish(p, a);
 	return a;

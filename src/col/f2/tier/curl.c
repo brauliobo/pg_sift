@@ -26,6 +26,13 @@ struct SiftCurl
 	void		(*easy_cleanup) (CURL *h);
 	const char *(*easy_strerror) (CURLcode c);
 	struct curl_slist *(*slist_append) (struct curl_slist *l, const char *s);
+	void	   *(*multi_init) (void);
+	int			(*multi_add) (void *, CURL *);
+	int			(*multi_remove) (void *, CURL *);
+	int			(*multi_perform) (void *, int *);
+	int			(*multi_poll) (void *, void *, unsigned, int, int *);
+	int			(*multi_cleanup) (void *);
+	void	   *(*multi_info) (void *, int *);
 	void		(*slist_free_all) (struct curl_slist *l);
 };
 
@@ -109,7 +116,11 @@ sift_curl_open(const char *soname, SiftCurl **out, SiftTierErr *err)
 		{"curl_global_init", (void **) &c->global_init}, {"curl_easy_init", (void **) &c->easy_init}, {"curl_easy_setopt", (void **) &c->easy_setopt},
 		{"curl_easy_perform", (void **) &c->easy_perform}, {"curl_easy_getinfo", (void **) &c->easy_getinfo}, {"curl_easy_reset", (void **) &c->easy_reset},
 		{"curl_easy_cleanup", (void **) &c->easy_cleanup}, {"curl_easy_strerror", (void **) &c->easy_strerror}, {"curl_slist_append", (void **) &c->slist_append},
-		{"curl_slist_free_all", (void **) &c->slist_free_all}
+		{"curl_slist_free_all", (void **) &c->slist_free_all},
+		{"curl_multi_init", (void **) &c->multi_init}, {"curl_multi_add_handle", (void **) &c->multi_add},
+		{"curl_multi_remove_handle", (void **) &c->multi_remove}, {"curl_multi_perform", (void **) &c->multi_perform},
+		{"curl_multi_poll", (void **) &c->multi_poll}, {"curl_multi_cleanup", (void **) &c->multi_cleanup},
+		{"curl_multi_info_read", (void **) &c->multi_info}
 	};
 
 	*out = NULL;
@@ -284,14 +295,16 @@ set_options(SiftCurl *c, SiftCurlReq *r, Xfer *x, struct curl_slist *hdrs)
 		return c->easy_setopt(c->easy, SC_NOBODY, 1L);
 	if (strcmp(r->method, "DELETE") == 0)
 		return c->easy_setopt(c->easy, SC_CUSTOMREQUEST, "DELETE");
-	if (strcmp(r->method, "PUT") == 0)
+	if (r->upload != NULL)
 	{
 		rc = c->easy_setopt(c->easy, SC_UPLOAD, 1L);
 		rc = rc ? rc : c->easy_setopt(c->easy, SC_INFILESIZE_LARGE, (curl_off_t) r->upload->len);
 		rc = rc ? rc : c->easy_setopt(c->easy, SC_READFUNCTION, read_cb);
-		return rc ? rc : c->easy_setopt(c->easy, SC_READDATA, x);
+		rc = rc ? rc : c->easy_setopt(c->easy, SC_READDATA, x);
 	}
-	return SC_OK;
+	if (strcmp(r->method, "POST") == 0)
+		rc = rc ? rc : c->easy_setopt(c->easy, SC_CUSTOMREQUEST, "POST");
+	return rc;
 }
 
 static bool
@@ -304,6 +317,102 @@ static bool
 transient_status(long status)
 {
 	return status == 408 || status == 429 || status == 500 || status == 502 || status == 503 || status == 504;
+}
+
+typedef struct CurlMessage
+{
+	int			type;
+	CURL	   *easy;
+	union
+	{
+		void	   *anything;
+		CURLcode	result;
+	} data;
+} CurlMessage;
+
+typedef struct CurlBatchItem
+{
+	CURL	   *easy;
+	struct curl_slist *headers;
+	Xfer		x;
+	CURLcode	result;
+	bool		added;
+} CurlBatchItem;
+
+SiftTierStatus
+sift_curl_perform_batch(SiftCurl *c, SiftCurlReq *requests, int n, SiftTierErr *err)
+{
+	CurlBatchItem *items = palloc0(n * sizeof(*items));
+	void	   *multi = c->multi_init();
+	int			running = 0;
+	int			rc = multi == NULL;
+
+	for (int i = 0; rc == 0 && i < n; i++)
+	{
+		CurlBatchItem *item = &items[i];
+		SiftCurlReq *r = &requests[i];
+
+		item->easy = c->easy_init();
+		if (item->easy == NULL)
+		{
+			rc = 1;
+			break;
+		}
+		item->x.r = r;
+		r->content_length = UINT64_MAX;
+		for (int j = 0; j < r->nheaders; j++)
+			item->headers = c->slist_append(item->headers, r->headers[j]);
+		CURL *saved = c->easy;
+		c->easy = item->easy;
+		rc = set_options(c, r, &item->x, item->headers);
+		c->easy = saved;
+		if (rc == 0)
+			rc = c->multi_add(multi, item->easy);
+		item->added = rc == 0;
+	}
+	if (rc == 0)
+		rc = c->multi_perform(multi, &running);
+	while (rc == 0 && running != 0 && !InterruptPending)
+	{
+		rc = c->multi_poll(multi, NULL, 0, 100, NULL);
+		if (rc == 0)
+			rc = c->multi_perform(multi, &running);
+	}
+	if (rc == 0 && !InterruptPending)
+	{
+		int			left;
+		CurlMessage *msg;
+
+		while ((msg = c->multi_info(multi, &left)) != NULL)
+			if (msg->type == 1)
+				for (int i = 0; i < n; i++)
+					if (items[i].easy == msg->easy)
+					{
+						items[i].result = msg->data.result;
+						break;
+					}
+	}
+	for (int i = 0; i < n; i++)
+	{
+		CurlBatchItem *item = &items[i];
+
+		if (item->added)
+			c->multi_remove(multi, item->easy);
+		if (item->easy != NULL)
+		{
+			if (item->result == SC_OK)
+				c->easy_getinfo(item->easy, SC_INFO_RESPONSE_CODE, &requests[i].status);
+			c->easy_cleanup(item->easy);
+		}
+		c->slist_free_all(item->headers);
+	}
+	if (multi != NULL)
+		c->multi_cleanup(multi);
+	pfree(items);
+	CHECK_FOR_INTERRUPTS();
+	if (rc != 0)
+		return sift_tier_fail(err, SIFT_TIER_E_IO, "a batched range transfer failed");
+	return SIFT_TIER_OK;
 }
 
 /* One transfer; *again: the request may be sent again (a transient failure of the transport or of the store), *retry_after_s: what the store asked to wait */
@@ -325,7 +434,7 @@ perform_once(SiftCurl *c, SiftCurlReq *r, SiftTierErr *err, bool *again, long *r
 	c->easy_reset(c->easy);
 	for (int i = 0; i < r->nheaders; i++)
 		hdrs = c->slist_append(hdrs, r->headers[i]);
-	if (strcmp(r->method, "PUT") == 0)
+	if (r->upload != NULL)
 		hdrs = c->slist_append(hdrs, "Expect:");
 	rc = set_options(c, r, &x, hdrs);
 	if (rc == SC_OK)

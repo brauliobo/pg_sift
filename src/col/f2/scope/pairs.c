@@ -13,6 +13,7 @@
 #include "access/stratnum.h"
 #include "access/table.h"
 #include "access/tableam.h"
+#include "miscadmin.h"
 #include "utils/fmgroids.h"
 #include "catalog/pg_type.h"
 #include "utils/memutils.h"
@@ -39,7 +40,7 @@ typedef struct PairsCache
 	int			pins;
 } PairsCache;
 
-static PairsCache cache[4];
+static PairsCache cache[16];
 static bool registered;
 
 static void
@@ -193,7 +194,7 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *pm, bool probed)
 			return;
 		unknown = all_changed;
 	}
-	if (nunknown > 0 && (p->sc->spec->joined != NULL || sift_scope_pairs_multiset(p->rel, p->sc->spec)))
+	if (nunknown > 0 && sift_scope_pairs_multiset(p->rel, p->sc->spec))
 		return;
 	/* MEM[MEM-SCOPE-02]: cached pair map charged to the cache budget (room, then commit) */
 	if (!sift_cache_room(map_bytes(pm) + (nkeys + nunknown) * sizeof(int64)))
@@ -272,62 +273,55 @@ now_add(SiftScopeMemberKey **now, uint32 *n, uint32 *cap, int64 member, int64 ke
 	(*now)[(*n)++] = (SiftScopeMemberKey) {member, key};
 }
 
-/*
- * The pairs of the changed members (ascending, distinct) that are now, for the scope keys the read asks for (ascending, distinct), as the snapshot sees them in the btree that defines the pairs,
- * and the patch of the object (sift_spm_patched) has them replaced. Every other pair of the map is as it was written, because the journal names every member whose pairs changed. A btree that
- * leads with the member is read once for each changed member and its keys cut to those asked; any other is probed for each (member, key).
- */
 static SiftScopePairMap *
-sift_f2s_edited_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const SiftScopePairMap *object, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged)
+edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 {
 	Relation	prel;
-	AttrNumber	a,
-				b;
-	Relation	ix = index_open(sift_scope_relation_index(heap, rel, sc->spec, &prel, &a, &b), AccessShareLock);
-	const Oid	ta = TupleDescAttr(prel->rd_att, a - 1)->atttypid,
-				tb = TupleDescAttr(prel->rd_att, b - 1)->atttypid;
-	const int	pa = index_position(ix, a),
-				pb = index_position(ix, b);
-	const bool	by_member = pa == 1;
-	SiftKeyMap *mm = sift_f2s_mem_map(sc->mem);
+	AttrNumber	a, b;
+	Relation	ix = index_open(sift_scope_relation_index(p->heap, p->rel, p->sc->spec, &prel, &a, &b), AccessShareLock);
+	Form_pg_attribute ma = TupleDescAttr(prel->rd_att, a - 1);
+	Form_pg_attribute ka = TupleDescAttr(prel->rd_att, b - 1);
+	const bool	by_member = index_position(ix, a) == 1;
+	Form_pg_attribute lead = by_member ? ma : ka;
+	SiftKeyMap *mm = sift_f2s_mem_map(p->sc->mem);
+	SiftKeyMap *lead_map = by_member ? mm : p->km;
+	const int64 *values = by_member ? p->pair_changed : p->fkeys;
+	const uint32 count = by_member ? p->npair_changed : p->nfkeys;
 	TupleTableSlot *slot = table_slot_create(prel, NULL);
-	IndexScanDesc scan = sift_index_beginscan(prel, ix, snap, by_member ? 1 : 2);
+	IndexScanDesc scan = sift_index_beginscan(prel, ix, p->snap, 1);
 	SiftScopeMemberKey *now = NULL;
-	uint32		n = 0,
-				cap = 0;
+	uint32		n = 0, cap = 0;
+	ScanKeyData sk;
 
-	for (uint32 i = 0; i < nchanged; i++)
-		for (uint32 k = 0; k < (by_member ? 1 : nkeys); k++)
+	sift_scope_key_eq_init(&sk, 1, lead->atttypid, lead->attcollation, 0);
+	for (uint32 i = 0; i < count; i++)
+	{
+		sk.sk_argument = sift_scope_key_datum(lead->atttypid, lead_map, values[i]);
+		index_rescan(scan, &sk, 1, NULL, 0);
+		while (index_getnext_slot(scan, ForwardScanDirection, slot))
 		{
-			ScanKeyData sk[2];
-			ScanKey		member_sk = &sk[pa > pb],
-						key_sk = &sk[pa < pb];
+			bool		null_member, null_key;
+			Datum		member = slot_getattr(slot, a, &null_member);
+			Datum		key = slot_getattr(slot, b, &null_key);
 
-			sift_scope_key_eq_init(member_sk, pa, ta, TupleDescAttr(prel->rd_att, a - 1)->attcollation, sift_scope_key_datum(ta, mm, changed[i]));
-			if (by_member)
+			CHECK_FOR_INTERRUPTS();
+			if (!null_member && !null_key)
 			{
-				index_rescan(scan, sk, 1, NULL, 0);
-				while (index_getnext_slot(scan, ForwardScanDirection, slot))
-				{
-					bool		isnull;
-					const Datum d = slot_getattr(slot, b, &isnull);
-					int64		key = isnull ? 0 : sift_scope_key_code(tb, km, d);
+				int64		m = sift_scope_key_code(ma->atttypid, mm, member);
+				int64		k = sift_scope_key_code(ka->atttypid, p->km, key);
 
-					if (!isnull && key_asked(keys, nkeys, key))
-						now_add(&now, &n, &cap, changed[i], key);
-				}
-				continue;
+				if (key_asked(p->pair_changed, p->npair_changed, m) && key_asked(p->fkeys, p->nfkeys, k))
+					now_add(&now, &n, &cap, m, k);
 			}
-			sift_scope_key_eq_init(key_sk, pb, tb, TupleDescAttr(prel->rd_att, b - 1)->attcollation, sift_scope_key_datum(tb, km, keys[k]));
-			index_rescan(scan, sk, 2, NULL, 0);
-			if (index_getnext_slot(scan, ForwardScanDirection, slot))
-				now_add(&now, &n, &cap, changed[i], keys[k]);
 		}
+		if (!lead->attbyval)
+			pfree(DatumGetPointer(sk.sk_argument));
+	}
 	ExecDropSingleTupleTableSlot(slot);
 	index_endscan(scan);
 	index_close(ix, NoLock);
 	table_close(prel, NoLock);
-	return patch_with(object, changed, nchanged, now == NULL ? palloc(sizeof(*now)) : now, n);
+	return patch_with(object, p->pair_changed, p->npair_changed, now == NULL ? palloc(sizeof(*now)) : now, n);
 }
 
 static SiftScopePairMap *
@@ -337,6 +331,35 @@ read_pairs(SiftF2ScopeParts *p, bool *probed)
 
 	*probed = pm != NULL;
 	return pm != NULL ? pm : sift_f2s_load_pairs(p->heap, p->rel, p->sc, p->snap, p->km, false);
+}
+
+static SiftScopePairMap *
+edited_two_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
+{
+	bool		probed;
+	SiftScopePairMap *live = sift_f2s_probe_edited(p);
+	SiftScopeMemberKey *now = NULL;
+	uint32		n = 0, cap = 0;
+
+	probed = live != NULL;
+	if (!probed)
+		live = read_pairs(p, &probed);
+	for (uint32 i = 0; i < p->npair_changed; i++)
+	{
+		int64		member = p->pair_changed[i];
+		uint32		lo, hi;
+
+		if (sift_spm_find(live, member, &lo, &hi))
+			for (uint32 q = lo; q < hi; q++)
+			{
+				int64		key = live->scope_keys[live->key_ordinals[q]];
+
+				if (probed || key_asked(p->fkeys, p->nfkeys, key))
+					now_add(&now, &n, &cap, member, key);
+			}
+	}
+	sift_spm_free(live);
+	return patch_with(object, p->pair_changed, p->npair_changed, now == NULL ? palloc(sizeof(*now)) : now, n);
 }
 
 SiftScopePairMap *
@@ -361,10 +384,12 @@ sift_f2s_object_pairs(SiftF2ScopeParts *p)
 		patch_members(p, slot);
 		if (p->npair_changed == 0)
 			pm = p->pm_object;
-		else if (p->sc->spec->joined == NULL)
-			pm = sift_f2s_edited_pairs(p->heap, p->rel, p->sc, p->snap, p->km, p->pm_object, p->fkeys, p->nfkeys, p->pair_changed, p->npair_changed);
-		else
+		else if (sift_scope_pairs_multiset(p->rel, p->sc->spec))
 			pm = read_pairs(p, &probed);
+		else if (p->sc->spec->joined == NULL)
+			pm = edited_one_hop(p, p->pm_object);
+		else
+			pm = edited_two_hop(p, p->pm_object);
 	}
 	else
 	{

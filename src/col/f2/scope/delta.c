@@ -11,10 +11,7 @@ SiftScopeServeMode
 sift_f2_scope_mode(const SiftF2Scope *sc)
 {
 	SiftF2ScopeParts *p = sc->entity.arg;
-	bool		dirty = sc->nchanged > 0 || p->added != NULL || p->excl_leaf >= 0;
-
-	for (int i = 0; !dirty && i < p->n; i++)
-		dirty = p->s[i].part_gen != 0 && sift_f2s_slot_dirty(p, &p->s[i]);
+	bool		dirty = sc->nchanged > 0 || p->added != NULL || p->any_dirty;
 	return dirty ? SIFT_SERVE_DELTA_CUBE : SIFT_SERVE_CLEAN_CUBE;
 }
 

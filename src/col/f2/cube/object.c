@@ -186,24 +186,80 @@ sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all
 
 /* The rings of a record that came from an object of the other width, written in the width of this one */
 
-static uint64
-begin_section(StringInfo out, SiftScopeSecEntry *dir, uint32 *nsec, uint16 tag)
+static void
+write_flat(void *arg, const void *bytes, uint64 n)
 {
-	wire_pad8(out);
+	appendBinaryStringInfo(arg, bytes, n);
+}
+
+static void
+emit_section(SiftScopeWrite *out, const SiftScopeSection *section)
+{
+	if (section->p != NULL)
+		sift_scope_write(out, section->p, section->len);
+	else if (section->len != 0)
+	{
+		const uint64 cap = 64 * 1024;
+		char	   *buf = palloc(Min(cap, section->len));
+
+		for (uint64 off = 0; off < section->len;)
+		{
+			uint64		n = Min(cap, section->len - off);
+
+			CHECK_FOR_INTERRUPTS();
+			sift_scope_bytes_read(section, off, n, buf);
+			sift_scope_write(out, buf, n);
+			off += n;
+		}
+		pfree(buf);
+	}
+}
+
+static void
+emit_block(SiftScopeWrite *out, const char *p, const SiftScopeSection *section, uint32 lo, uint32 len,
+		   uint32 cells, uint32 nmonths, int64 delta)
+{
+	char	   *owned = NULL;
+	const char *bytes = p != NULL ? p : sift_scope_bytes_view(section, lo, len, &owned);
+
+	if (nmonths != 0 && delta != 0)
+	{
+		uint32		at = cells - lo;
+		uint32		size = nmonths * sizeof(SiftScopeMonthCell);
+		char	   *rebased = memcpy(palloc(size), bytes + at, size);
+
+		rebase_cells(rebased, nmonths, delta);
+		sift_scope_write(out, bytes, at);
+		sift_scope_write(out, rebased, size);
+		sift_scope_write(out, bytes + at + size, len - at - size);
+		pfree(rebased);
+	}
+	else
+		sift_scope_write(out, bytes, len);
+	if (owned != NULL)
+		pfree(owned);
+}
+
+static uint64
+begin_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, uint16 tag)
+{
+	sift_scope_write_pad(out);
 	dir[*nsec] = (SiftScopeSecEntry) {tag, 0, 0, out->len, 0};
 	return out->len;
 }
 
 static void
-end_section(StringInfo out, SiftScopeSecEntry *dir, uint32 *nsec, uint64 start)
+end_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, uint64 start)
 {
 	dir[(*nsec)++].len = out->len - start;
 }
 
 
 void
-sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
+sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 {
+	SiftScopeWrite local = {.append = write_flat, .arg = flat, .len = flat->len};
+	SiftScopeWrite *out = stream == NULL ? &local : stream;
 	SiftScopeSecEntry dir[SIFT_SCOPE_SECTIONS_CAP];
 	uint32		nsec = 0;
 	uint64		s;
@@ -223,15 +279,15 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 	descs = palloc(sizeof(*descs) * Max(nnodes, 1));
 
 	s = begin_section(out, dir, &nsec, SEC_SCOPE_L0_SLICE);
-	appendBinaryStringInfo(out, em->l0_pool, em->l0_pool_len);
-	wire_pad8(out);
+	sift_scope_write(out, em->l0_pool, em->l0_pool_len);
+	sift_scope_write_pad(out);
 	if (em->l0_nentries > 0)
-		appendBinaryStringInfo(out, (char *) em->l0_entries, em->l0_nentries * sizeof(SiftScopeL0SliceEntry));
+		sift_scope_write(out, (char *) em->l0_entries, em->l0_nentries * sizeof(SiftScopeL0SliceEntry));
 	{
 		uint32		f[2] = {em->l0_nentries, 0};
 
-		appendBinaryStringInfo(out, (char *) f, sizeof(f));
-		appendBinaryStringInfo(out, (char *) &em->l0_pool_len, sizeof(uint64));
+		sift_scope_write(out, (char *) f, sizeof(f));
+		sift_scope_write(out, (char *) &em->l0_pool_len, sizeof(uint64));
 	}
 	end_section(out, dir, &nsec, s);
 
@@ -250,13 +306,12 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 			int64		delta;
 			uint64		at;
 
-			wire_pad8(out);
+			sift_scope_write_pad(out);
 			at = out->len - s;
+			SIFT_INVARIANT(at + nr->block_len <= UINT32_MAX, "scope object: level-1 offset does not fit");
 			delta = (int64) at - (int64) nr->block_off;
-			if (nr->block != NULL)
-				appendBinaryStringInfo(out, nr->block, nr->block_len);
-			else
-				sift_scope_bytes_append(out, &nr->from->l1, nr->block_off, nr->block_len);
+			emit_block(out, nr->block, nr->from != NULL ? &nr->from->l1 : NULL, nr->block_off, nr->block_len,
+					   d.month_dir_off, d.nmonths, delta);
 			d.node_id = nnodes;
 			d.key_ordinal = i;
 			d.ref_off = (uint32) ((int64) d.ref_off + delta);
@@ -264,10 +319,7 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 				d.bloom_off = (uint32) ((int64) d.bloom_off + delta);
 			d.all_cube_off = (uint32) ((int64) d.all_cube_off + delta);
 			if (d.nmonths > 0)
-			{
 				d.month_dir_off = (uint32) ((int64) d.month_dir_off + delta);
-				rebase_cells(out->data + s + d.month_dir_off, d.nmonths, delta);
-			}
 			descs[nnodes++] = d;
 		}
 		if (r->root.flags & SIFT_L2_SINGLE_L1)
@@ -278,18 +330,18 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 		}
 	}
 	pool = out->len - s;
-	wire_pad8(out);
-	appendBinaryStringInfo(out, (char *) descs, nnodes * sizeof(*descs));
+	sift_scope_write_pad(out);
+	sift_scope_write(out, (char *) descs, nnodes * sizeof(*descs));
 	{
 		uint32		f[2] = {nnodes, 0};
 
-		appendBinaryStringInfo(out, (char *) f, sizeof(f));
-		appendBinaryStringInfo(out, (char *) &pool, sizeof(uint64));
+		sift_scope_write(out, (char *) f, sizeof(f));
+		sift_scope_write(out, (char *) &pool, sizeof(uint64));
 	}
 	end_section(out, dir, &nsec, s);
 
 	s = begin_section(out, dir, &nsec, SEC_SCOPE_TOPK);
-	dir[nsec].flags = sift_scope_topk_write(out, s, recs, nrecs, nrings, wide);
+	dir[nsec].flags = sift_scope_topk_write(out, recs, nrecs, nrings, wide);
 	end_section(out, dir, &nsec, s);
 
 	s = begin_section(out, dir, &nsec, SEC_SCOPE_MONTHMAP);
@@ -299,11 +351,11 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 			uint32		off = out->len - s;
 
 			if (recs[i].from != NULL)
-				sift_scope_bytes_append(out, &recs[i].from->monthmap, recs[i].root.monthmap_off, recs[i].root.monthmap_len);
+				emit_block(out, NULL, &recs[i].from->monthmap, recs[i].root.monthmap_off, recs[i].root.monthmap_len, 0, 0, 0);
 			else
-				appendBinaryStringInfo(out, recs[i].monthmap, recs[i].root.monthmap_len);
+				sift_scope_write(out, recs[i].monthmap, recs[i].root.monthmap_len);
 			recs[i].root.monthmap_off = off;
-			wire_pad8(out);
+			sift_scope_write_pad(out);
 		}
 	end_section(out, dir, &nsec, s);
 
@@ -318,55 +370,63 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 			int64		delta;
 			uint64		at;
 
-			wire_pad8(out);
+			sift_scope_write_pad(out);
 			at = out->len - s;
+			SIFT_INVARIANT(at + r->l2block_len <= UINT32_MAX, "scope object: level-2 offset does not fit");
 			delta = (int64) at - (int64) r->l2block_off;
-			if (r->from != NULL)
-				sift_scope_bytes_append(out, &r->from->l2, r->l2block_off, r->l2block_len);
-			else
-				appendBinaryStringInfo(out, r->l2block, r->l2block_len);
+			emit_block(out, r->from == NULL ? r->l2block : NULL, r->from != NULL ? &r->from->l2 : NULL, r->l2block_off, r->l2block_len,
+					   r->root.month_dir_off, r->root.nmonths, delta);
 			r->root.all_cube_off = (uint32) ((int64) r->root.all_cube_off + delta);
 			if (r->root.nmonths > 0)
-			{
 				r->root.month_dir_off = (uint32) ((int64) r->root.month_dir_off + delta);
-				rebase_cells(out->data + s + r->root.month_dir_off, r->root.nmonths, delta);
-			}
 		}
 	}
 	pool = out->len - s;
-	wire_pad8(out);
+	sift_scope_write_pad(out);
 	for (uint32 i = 0; i < nrecs; i++)
-		appendBinaryStringInfo(out, (char *) &recs[i].root, sizeof(SiftScopeL2Root));
+		sift_scope_write(out, (char *) &recs[i].root, sizeof(SiftScopeL2Root));
 	nl2 = nrecs;
 	{
 		uint32		f[2] = {nl2, 0};
 
-		appendBinaryStringInfo(out, (char *) f, sizeof(f));
-		appendBinaryStringInfo(out, (char *) &pool, sizeof(uint64));
+		sift_scope_write(out, (char *) f, sizeof(f));
+		sift_scope_write(out, (char *) &pool, sizeof(uint64));
 	}
 	end_section(out, dir, &nsec, s);
 
 	s = begin_section(out, dir, &nsec, SEC_SCOPE_KEYDIR);
 	for (uint32 i = 0; i < nrecs; i += SIFT_SCOPE_KEY_BLOCK)
-		appendBinaryStringInfo(out, (char *) &recs[i].root.scope_key, sizeof(int64));
+		sift_scope_write(out, (char *) &recs[i].root.scope_key, sizeof(int64));
 	end_section(out, dir, &nsec, s);
 
 	if (em->route_len > 0)
 	{
 		s = begin_section(out, dir, &nsec, SEC_SCOPE_ENT_ROUTE);
-		appendBinaryStringInfo(out, em->route, em->route_len);
+		sift_scope_write(out, em->route, em->route_len);
+		end_section(out, dir, &nsec, s);
+	}
+
+	if (em->pairs != NULL && em->pairs->probe == NULL)
+	{
+		s = begin_section(out, dir, &nsec, SEC_SCOPE_MEMBER_KEYS);
+		sift_ent_route_write_pairs(out, em->pairs, hdr.max_part_gen);
 		end_section(out, dir, &nsec, s);
 	}
 
 	s = begin_section(out, dir, &nsec, SEC_SCOPE_DICT);
-	appendBinaryStringInfo(out, em->dict, em->dict_len);
+	emit_section(out, &em->dict);
 	end_section(out, dir, &nsec, s);
 
 	if (em->map_meas != NULL && em->map_meas->n > 0)
 	{
 		hdr.flags |= SIFT_SMETA_MAP_MEAS;
 		s = begin_section(out, dir, &nsec, SEC_SCOPE_MAP_MEAS);
-		sift_scope_map_meas_write(out, em->map_meas);
+		StringInfoData maps;
+
+		initStringInfo(&maps);
+		sift_scope_map_meas_write(&maps, em->map_meas);
+		sift_scope_write(out, maps.data, maps.len);
+		pfree(maps.data);
 		end_section(out, dir, &nsec, s);
 	}
 	hdr.magic = SIFT_SCOPE_META_MAGIC;
@@ -375,14 +435,14 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 	hdr.nl1_nodes = nnodes;
 	hdr.nl0_slices = em->l0_nentries;
 	s = begin_section(out, dir, &nsec, SEC_SCOPE_HDR);
-	appendBinaryStringInfo(out, (char *) &hdr, sizeof(hdr));
-	appendBinaryStringInfo(out, (char *) em->parts, hdr.nparts * sizeof(SiftScopePartMapEntry));
+	sift_scope_write(out, (char *) &hdr, sizeof(hdr));
+	sift_scope_write(out, (char *) em->parts, hdr.nparts * sizeof(SiftScopePartMapEntry));
 	end_section(out, dir, &nsec, s);
 
-	wire_pad8(out);
+	sift_scope_write_pad(out);
 	tr = (SiftScopeTrailer) {SIFT_SCOPE_META_MAGIC, nsec, out->len};
-	appendBinaryStringInfo(out, (char *) dir, nsec * sizeof(dir[0]));
-	appendBinaryStringInfo(out, (char *) &tr, sizeof(tr));
+	sift_scope_write(out, (char *) dir, nsec * sizeof(dir[0]));
+	sift_scope_write(out, (char *) &tr, sizeof(tr));
 	pfree(descs);
 }
 
@@ -586,6 +646,9 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_ENT_ROUTE, &m->ent_route) &&
 		(!(m->hdr.flags & SIFT_SMETA_CLUSTERED_PP) || !sift_ent_route_check(&m->ent_route)))
 		return false;
+	if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_MEMBER_KEYS, &m->member_keys) &&
+		!sift_ent_route_check(&m->member_keys))
+		return false;
 	if (!footer_read(&m->l0, &cnt, &pool, sizeof(SiftScopeL0SliceEntry), &off) || cnt != m->hdr.nl0_slices)
 		return false;
 	m->slices_off = off;
@@ -610,8 +673,8 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 		else if (dir[i].flags != 0)
 			return false;
 	}
-	if (topk_flags == SIFT_SEC_TOPK_BLOCKS)
-		return sift_scope_topk_open_blocks(m);
+	if (topk_flags == SIFT_SEC_TOPK_BLOCKS || topk_flags == SIFT_SEC_TOPK_BLOCKS64)
+		return sift_scope_topk_open_blocks(m, topk_flags == SIFT_SEC_TOPK_BLOCKS64);
 	if (topk_flags != 0 && topk_flags != SIFT_SEC_LZ4)
 		return false;
 

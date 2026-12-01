@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "fmgr.h"
+#include "storage/buffile.h"
 #include "utils/memutils.h"
 
 #include "col/compress.h"
@@ -15,6 +16,7 @@
 #define SCOPE_PACK_PLANES	2			/* the object with its record arrays in byte planes */
 /* STOR[STOR-SCOPE-05]: scope object zstd level 19 (level 22 measured equal at 160k rows) */
 #define SCOPE_PACK_CHUNKED	3
+#define SCOPE_PACK_CHUNKED64	4
 #define SCOPE_CHUNK_PLANES	(UINT32_C(1) << 31)
 #define SCOPE_CHUNK_BYTES	(64U * 1024)
 #define SCOPE_CHUNK_SLOTS	8
@@ -215,6 +217,13 @@ typedef struct ScopeChunk
 	uint32		crc;
 } ScopeChunk;
 
+typedef struct ScopeChunk64
+{
+	uint64		off;
+	uint32		len;
+	uint32		crc;
+} ScopeChunk64;
+
 typedef struct ScopeChunkSlot
 {
 	uint32		number;
@@ -228,20 +237,21 @@ typedef struct ScopeReader
 	const SiftPart *part;
 	const SiftSecDirEntry *sec;
 	MemoryContext cx;
-	uint32		rawlen;
+	uint64		rawlen;
 	uint32		nchunks;
+	bool		wide;
 	uint32		nspans;
 	PlaneSpan	spans[SIFT_SCOPE_SECTIONS_CAP];
 	uint32		index_first;
 	uint32		index_count;
 	uint64		tick;
-	ScopeChunk	index[SCOPE_INDEX_SLOTS];
+	ScopeChunk64 index[SCOPE_INDEX_SLOTS];
 	ScopeChunkSlot slot[SCOPE_CHUNK_SLOTS];
 	char	   *packed;
 } ScopeReader;
 
 static uint32
-chunk_count(uint32 len)
+chunk_count(uint64 len)
 {
 	return len / SCOPE_CHUNK_BYTES + (len % SCOPE_CHUNK_BYTES != 0);
 }
@@ -333,15 +343,83 @@ sift_f2_scope_pack(const StringInfoData *obj, StringInfo out)
 	}
 }
 
-static ScopeChunk
+void
+sift_f2_scope_file_read(void *arg, uint64 off, uint64 len, char *out)
+{
+	BufFile    *file = arg;
+
+	if (BufFileSeek(file, 0, off, SEEK_SET) != 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in scope summary file: %m")));
+	BufFileReadExact(file, out, len);
+}
+
+BufFile *
+sift_f2_scope_pack_file(BufFile *raw, uint64 len, uint64 *packed_len)
+{
+	ScopePackHdr h = {.alg = SCOPE_PACK_CHUNKED64};
+	uint32		count = chunk_count(len);
+	Size		index_bytes = (Size) count * sizeof(ScopeChunk64);
+	ScopeChunk64 *index = palloc(index_bytes);
+	BufFile    *file = BufFileCreateTemp(false);
+	Size		cap = sift_colz_bound(SIFT_CC_ALG_ZSTD, SCOPE_CHUNK_BYTES);
+	char	   *packed = cap != 0 ? palloc(cap) : NULL;
+	char	   *buf = palloc(SCOPE_CHUNK_BYTES);
+	uint64		at = sizeof(h) + sizeof(len) + index_bytes;
+
+	if (BufFileSeek(file, 0, at, SEEK_SET) != 0 || BufFileSeek(raw, 0, 0, SEEK_SET) != 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in scope summary file: %m")));
+	for (uint32 i = 0; i < count; i++)
+	{
+		uint32		bytes = Min(SCOPE_CHUNK_BYTES, len - (uint64) i * SCOPE_CHUNK_BYTES);
+		Size		n;
+
+		CHECK_FOR_INTERRUPTS();
+		BufFileReadExact(raw, buf, bytes);
+		n = packed == NULL ? 0 : sift_colz_compress(SIFT_CC_ALG_ZSTD, SCOPE_PACK_LEVEL, buf, bytes, packed, cap);
+		index[i] = (ScopeChunk64) {at, n > 0 && n < bytes ? n : bytes, sift_crc32c(buf, bytes)};
+		BufFileWrite(file, index[i].len < bytes ? packed : buf, index[i].len);
+		at += index[i].len;
+	}
+	if (BufFileSeek(file, 0, 0, SEEK_SET) != 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in scope summary file: %m")));
+	BufFileWrite(file, &h, sizeof(h));
+	BufFileWrite(file, &len, sizeof(len));
+	BufFileWrite(file, index, index_bytes);
+	pfree(index);
+	pfree(buf);
+	if (packed != NULL)
+		pfree(packed);
+	*packed_len = at;
+	return file;
+}
+
+static uint64
+reader_index_offset(const ScopeReader *r)
+{
+	return r->wide ? sizeof(ScopePackHdr) + sizeof(uint64) : index_offset(r->nspans);
+}
+
+static ScopeChunk64
 chunk_index(ScopeReader *r, uint32 number)
 {
 	if (number < r->index_first || number - r->index_first >= r->index_count)
 	{
+		uint64		base = reader_index_offset(r);
+
 		r->index_first = number / SCOPE_INDEX_SLOTS * SCOPE_INDEX_SLOTS;
 		r->index_count = Min(SCOPE_INDEX_SLOTS, r->nchunks - r->index_first);
-		sift_part_read_section_bytes(r->rel, r->part, r->sec, index_offset(r->nspans) + r->index_first * sizeof(ScopeChunk),
-									 r->index_count * sizeof(ScopeChunk), r->index);
+		if (r->wide)
+			sift_part_read_section_bytes(r->rel, r->part, r->sec, base + (uint64) r->index_first * sizeof(ScopeChunk64),
+										 r->index_count * sizeof(ScopeChunk64), r->index);
+		else
+		{
+			ScopeChunk entries[SCOPE_INDEX_SLOTS];
+
+			sift_part_read_section_bytes(r->rel, r->part, r->sec, base + (uint64) r->index_first * sizeof(ScopeChunk),
+										 r->index_count * sizeof(ScopeChunk), entries);
+			for (uint32 i = 0; i < r->index_count; i++)
+				r->index[i] = (ScopeChunk64) {entries[i].off, entries[i].len, entries[i].crc};
+		}
 	}
 	return r->index[number - r->index_first];
 }
@@ -350,9 +428,9 @@ static const char *
 chunk_get(ScopeReader *r, uint32 number)
 {
 	ScopeChunkSlot *s = &r->slot[0];
-	ScopeChunk	c;
+	ScopeChunk64 c;
 	uint32		len;
-	uint64		data_start = index_offset(r->nspans) + r->nchunks * sizeof(c);
+	uint64		data_start = reader_index_offset(r) + (uint64) r->nchunks * (r->wide ? sizeof(ScopeChunk64) : sizeof(ScopeChunk));
 	bool		transposed;
 
 	for (int i = 0; i < SCOPE_CHUNK_SLOTS; i++)
@@ -370,8 +448,8 @@ chunk_get(ScopeReader *r, uint32 number)
 	c = chunk_index(r, number);
 	transposed = (c.len & SCOPE_CHUNK_PLANES) != 0;
 	c.len &= ~SCOPE_CHUNK_PLANES;
-	len = Min(SCOPE_CHUNK_BYTES, r->rawlen - number * SCOPE_CHUNK_BYTES);
-	if (c.off < data_start || c.off > r->sec->len || c.len == 0 || c.len > len || c.len > r->sec->len - c.off || (transposed && c.len == len))
+	len = Min(SCOPE_CHUNK_BYTES, r->rawlen - (uint64) number * SCOPE_CHUNK_BYTES);
+	if (c.off < data_start || c.off > r->sec->len || c.len == 0 || c.len > len || c.len > r->sec->len - c.off || (transposed && (c.len == len || r->wide)))
 		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope chunk directory entry.");
 	if (s->bytes == NULL)
 		s->bytes = MemoryContextAlloc(r->cx, SCOPE_CHUNK_BYTES);
@@ -424,11 +502,14 @@ open_object(Relation rel, const SiftPart *part, SiftScopeSection *obj)
 	ScopePackHdr h;
 	ScopeReader *reader;
 	uint32		n;
+	uint64		rawlen;
+	bool		wide;
 
 	if (sec == NULL || sec->len < sizeof(h))
 		return false;
 	sift_part_read_section_bytes(rel, part, sec, 0, sizeof(h), &h);
-	if (h.alg != SCOPE_PACK_CHUNKED)
+	wide = h.alg == SCOPE_PACK_CHUNKED64;
+	if (h.alg != SCOPE_PACK_CHUNKED && !wide)
 	{
 		uint64		packed_len;
 		char	   *bytes = sift_part_read_section(rel, part, SEC_SCOPE_HDR, &packed_len);
@@ -436,11 +517,20 @@ open_object(Relation rel, const SiftPart *part, SiftScopeSection *obj)
 		obj->p = unpack_legacy(bytes, packed_len, &obj->len);
 		return obj->p != NULL;
 	}
-	n = chunk_count(h.rawlen);
-	if (h.rawlen > MaxAllocSize || n == 0 || h.nspans > SIFT_SCOPE_SECTIONS_CAP || sec->len < index_offset(h.nspans) + n * sizeof(ScopeChunk))
+	rawlen = h.rawlen;
+	if (wide)
+	{
+		if (h.nspans != 0 || sec->len < sizeof(h) + sizeof(rawlen))
+			return false;
+		sift_part_read_section_bytes(rel, part, sec, sizeof(h), sizeof(rawlen), &rawlen);
+	}
+	if (rawlen == 0 || rawlen / SCOPE_CHUNK_BYTES >= UINT32_MAX || h.nspans > SIFT_SCOPE_SECTIONS_CAP)
 		return false;
+	n = chunk_count(rawlen);
 	reader = palloc0(sizeof(*reader));
-	*reader = (ScopeReader) {.rel = rel,.part = part,.sec = sec,.cx = CurrentMemoryContext,.rawlen = h.rawlen,.nchunks = n,.nspans = h.nspans};
+	*reader = (ScopeReader) {.rel = rel,.part = part,.sec = sec,.cx = CurrentMemoryContext,.rawlen = rawlen,.nchunks = n,.nspans = h.nspans,.wide = wide};
+	if (sec->len < reader_index_offset(reader) + (uint64) n * (wide ? sizeof(ScopeChunk64) : sizeof(ScopeChunk)))
+		return false;
 	if (reader->nspans > 0)
 		sift_part_read_section_bytes(rel, part, sec, sizeof(h), reader->nspans * sizeof(PlaneSpan), reader->spans);
 	for (uint32 i = 0; i < reader->nspans; i++)
@@ -450,7 +540,7 @@ open_object(Relation rel, const SiftPart *part, SiftScopeSection *obj)
 		if (s->width == 0 || s->width > SCOPE_CHUNK_BYTES || s->off + (uint64) s->nrec * s->width > h.rawlen)
 			return false;
 	}
-	*obj = (SiftScopeSection) {.len = h.rawlen,.read = scope_read,.arg = reader};
+	*obj = (SiftScopeSection) {.len = rawlen,.read = scope_read,.arg = reader};
 	return true;
 }
 

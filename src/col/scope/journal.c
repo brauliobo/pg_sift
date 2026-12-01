@@ -26,6 +26,7 @@
 #include "col/scope/scope.h"
 #include "col/scope/memo.h"
 #include "core/cachebudget.h"
+#include "core/u64set.h"
 
 /* The relations of the journals of a scope, and the btree of the via relation that lists the members of a group, open and locked */
 typedef struct ScopeJournals
@@ -288,7 +289,7 @@ sift_scope_vouch(Relation index, int scope, const SiftConnStamp *stamp, Snapshot
 	return why;
 }
 
-/* The members the changed groups have, with those of the journals of the members, as a growing array: compacted when it doubles the cap, so that it never holds many more than the cap */
+/* The distinct members of changed groups and journals, bounded by the patch budget. */
 typedef struct MemberSet
 {
 	int64	   *m;
@@ -296,17 +297,24 @@ typedef struct MemberSet
 	uint32		space;
 	uint32		cap;
 	bool		over;
+	SiftU64Set	seen;
 } MemberSet;
 
 static void
 members_add(MemberSet *ms, int64 member)
 {
+	if (ms->over || sift_u64set_has(&ms->seen, (uint64) member))
+		return;
+	if (ms->n == ms->cap)
+	{
+		ms->over = true;
+		return;
+	}
+	sift_u64set_add(&ms->seen, (uint64) member);
 	if (ms->n == ms->space)
 	{
-		ms->n = sift_conn_keys_sort_unique(ms->m, ms->n);
-		ms->over |= ms->n > ms->cap;
-		if (ms->n * 2 > ms->space)
-			ms->m = repalloc(ms->m, (ms->space = Max(ms->space * 2, 64)) * sizeof(int64));
+		ms->space = Min(ms->space * 2, ms->cap);
+		ms->m = repalloc(ms->m, ms->space * sizeof(int64));
 	}
 	ms->m[ms->n++] = member;
 }
@@ -511,14 +519,16 @@ journals_changed(const ScopeJournals *J, const SiftConnStamp *stamp, Snapshot sn
 	{
 		bool		via_added = via_tags != NULL && via_tags->fill == NULL && !via_tags->all;
 
-		ms.m = palloc(64 * sizeof(int64));
-		ms.space = 64;
+		ms.space = Min(64, Max(cap, 1));
+		ms.m = palloc(ms.space * sizeof(int64));
+		sift_u64set_init(&ms.seen, ms.space);
 		for (int j = 0; j < J->n; j += 2)
 			for (uint32 i = 0; i < k[j].n; i++)
 				members_add(&ms, k[j].keys[i]);
 		group_members(J, &k[1], snap, &ms);
+		sift_u64set_free(&ms.seen);
 		ms.n = sift_conn_keys_sort_unique(ms.m, ms.n);
-		if (ms.over || ms.n > cap)
+		if (ms.over)
 			why = SIFT_CONN_OVERFLOW;
 		else
 		{

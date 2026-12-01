@@ -188,42 +188,6 @@ node_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Nod
 	return false;
 }
 
-/* The index of the part that holds a granule index */
-static uint32
-part_of(const SiftScopeMeta *m, uint32 gidx)
-{
-	uint32		lo = 0,
-				hi = m->hdr.nparts;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		const SiftScopePartMapEntry *part = sift_scope_part_at(m, mid, &(SiftScopePartMapEntry) {0});
-
-		if (part->base_granule_idx + part->ngranules <= gidx)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo;
-}
-
-/* Which parts have a deletion vector: one question for each, none for a retired part; false when none has */
-static bool
-dirty_parts(const SiftScopeMeta *m, const SiftScopeEntity *e, bool *dirty)
-{
-	bool		any = false;
-
-	for (uint32 p = 0; p < m->hdr.nparts; p++)
-	{
-		uint64 gen = sift_scope_part_at(m, p, &(SiftScopePartMapEntry) {0})->part_gen;
-
-		any |= dirty[p] = gen != 0 && e->part_dirty(e->arg, gen);
-	}
-	return any;
-}
-
 /* The sum of the key's level-1 nodes, each with its dead rows out: the nodes that have none are read as they are */
 static void
 sum_nodes(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranRef *refs, const uint32 *dc, const uint32 *nr, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeCubeAcc *sum, SiftScopeDeltaStats *st)
@@ -279,7 +243,6 @@ gone_taken_out(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScope
 static bool
 object_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeCubeAcc *out, SiftScopeDeltaStats *st)
 {
-	bool	   *dirty = palloc(sizeof(bool) * Max(m->hdr.nparts, 1));
 	uint32		nrefs;
 	SiftScopeGranRef *refs;
 	uint32	   *dc,
@@ -289,20 +252,17 @@ object_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftSco
 
 	memset(st, 0, sizeof(*st));
 	if (!sift_scope_key_cube(m, r, q->month, out))
-	{
-		pfree(dirty);
 		return false;
-	}
-	st->clean = !dirty_parts(m, e, dirty);
-	if (st->clean || gone_taken_out(m, r, q, e, out, st))
+	if (e->any_dirty != NULL && !e->any_dirty(e->arg))
 	{
-		pfree(dirty);
+		st->clean = true;
 		return out->row_count > 0;
 	}
+	if (gone_taken_out(m, r, q, e, out, st))
+		return out->row_count > 0;
 	if (st->aborted)
 	{
 		sift_scube_free(out);
-		pfree(dirty);
 		return false;
 	}
 	nrefs = sift_scope_key_refs(m, r, NULL);
@@ -310,9 +270,26 @@ object_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftSco
 	dc = palloc0(sizeof(uint32) * Max(nrefs, 1));
 	nr = palloc0(sizeof(uint32) * Max(nrefs, 1));
 	sift_scope_key_refs(m, r, refs);
+	uint64		prev = 0;
+	bool		dirty = false;
+
+	st->clean = true;
 	for (uint32 i = 0; i < nrefs; i++)
-		if (dirty[part_of(m, refs[i].global_granule_idx)])
+	{
+		uint64		gen;
+		uint32		id;
+
+		if (!sift_scope_gidx_part(m, refs[i].global_granule_idx, &gen, &id))
+			continue;
+		if (gen != prev)
+		{
+			prev = gen;
+			dirty = e->part_dirty(e->arg, gen);
+			st->clean &= !dirty;
+		}
+		if (dirty)
 			total += dc[i] = e->dead_count(e->arg, refs[i].global_granule_idx, &nr[i]);
+	}
 	st->dead_total = total;
 	if (total > 0 && total <= SIFT_SCOPE_DELTA_ROOT_MAX)
 		for (uint32 i = 0; ok && i < nrefs; i++)
@@ -332,7 +309,6 @@ object_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftSco
 	pfree(refs);
 	pfree(dc);
 	pfree(nr);
-	pfree(dirty);
 	return out->row_count > 0;
 }
 

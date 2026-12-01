@@ -69,8 +69,9 @@ typedef struct SiftScopeWeights
 {
 	SiftAggCol	col;
 	FmgrInfo   *cmp;
+	FmgrInfo   *hash;
 	SiftScopeMemberWeight *entries;
-	uint32		n;
+	uint32		mask;
 	bool		byval;
 } SiftScopeWeights;
 

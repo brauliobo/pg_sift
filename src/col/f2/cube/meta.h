@@ -644,6 +644,7 @@ typedef struct SiftScopeGranSource
 	uint32		(*tail_ring) (void *arg, uint32 gidx, uint32 ring, uint32 max, SiftScopeTail *out);
 	void		(*rows) (void *arg, uint32 gidx, SiftScopeRows *r, const SiftScopeDictMap **map);
 	uint32		(*runs) (void *arg, uint32 gidx, SiftEntHome *out);
+	void		(*member_mask) (void *arg, const int64 *members, uint32 n, uint32 first, uint32 ng, bool *keep);
 } SiftScopeGranSource;
 
 typedef struct SiftScopeBuildStats
@@ -680,6 +681,7 @@ typedef struct SiftScopeBuildSpec
 	uint64		nrows;			/* the rows of the parts, when known (the depth of the rings follows it); 0: rings of SIFT_SCOPE_TOPK_CAP rows */
 	uint32		slice_base;		/* the number of the first level-0 slice this build writes (a refresh continues those of the object it extends) */
 	SiftScopeStampImage stamps[3];
+	struct SiftScopeWrite *output, *scratch;
 } SiftScopeBuildSpec;
 
 typedef struct SiftScopeBuild SiftScopeBuild;
@@ -737,7 +739,8 @@ struct SiftScopeMeta
 				l2,
 				keydir,
 				dict,
-				ent_route;		/* len is zero when the object has none */
+				ent_route,		/* len is zero when the object has none */
+				member_keys;
 	uint32		ntopk_rings;	/* the rings of a key: 1, or the count of the header's SiftScopeTopKDesc */
 	char	   *topk_raw;		/* topk.p when the section is stored LZ4-compressed: the bytes it was unpacked to */
 	uint64		topk_stored;	/* the bytes the section takes in the object */
@@ -856,6 +859,7 @@ typedef struct SiftScopeEntity
 	void		(*members_cubes) (void *arg, const int64 *members, uint32 n, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *has);
 	/* Returns true when the base can tell whether the member belonged to the key. */
 	bool		(*old_owns) (void *arg, int64 member, int64 scope_key, bool *owns);
+	bool		(*any_dirty) (void *arg);
 } SiftScopeEntity;
 
 /* The ring of a key, decoded from the compact or the wide slot: the entries newest first in out[0..SIFT_SCOPE_TOPK_CAP), the rest zero; returns how many are set */

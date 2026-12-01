@@ -463,7 +463,7 @@ sift_f2s_parts_exact(SiftF2ScopeParts *p)
 SiftScopeGranSource
 sift_f2s_source(SiftF2ScopeParts *p)
 {
-	return (SiftScopeGranSource) {p, src_head, src_cube, src_tail_ring, src_rows, src_runs};
+	return (SiftScopeGranSource) {p, src_head, src_cube, src_tail_ring, src_rows, src_runs, sift_f2s_member_mask};
 }
 
 /* The entity side of the queries over a summary: the deletions a snapshot sees, the strides, the cubes of whole granules, the members of a key */
@@ -690,8 +690,14 @@ ent_scan_stride(void *arg, uint32 gidx, uint32 stride, bool impure, int64 key, S
 bool
 sift_f2s_slot_dirty(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 {
-	return s->d.dv_blk != InvalidBlockNumber || s->unseen ||
+	return s->dirty ||
 		((!p->gone_read || p->gone_span.all || s->excl_zones != NULL) && sift_f2s_slot_excl(p, s));
+}
+
+static bool
+ent_any_dirty(void *arg)
+{
+	return ((const SiftF2ScopeParts *) arg)->any_dirty;
 }
 
 static bool
@@ -906,7 +912,7 @@ SiftScopeEntity
 sift_f2s_entity(SiftF2ScopeParts *p)
 {
 	return (SiftScopeEntity) {p, ent_live, ent_strides, ent_scan_stride, sift_f2s_member_cube, ent_part_dirty, ent_dead_count, ent_dead_rows, ent_granule_rows, ent_granule_cube, ent_owns,
-							  ent_ring_zone, ent_scan_ring, p->added ? sift_f2s_added_cube : NULL, p->added ? sift_f2s_added_months : NULL, sift_f2s_gone_cube, ent_owns_count, sift_f2s_members_cubes, p->pm_object != NULL ? ent_old_owns : NULL};
+							  ent_ring_zone, ent_scan_ring, p->added ? sift_f2s_added_cube : NULL, p->added ? sift_f2s_added_months : NULL, sift_f2s_gone_cube, ent_owns_count, sift_f2s_members_cubes, p->pm_object != NULL ? ent_old_owns : NULL, ent_any_dirty};
 }
 
 void
