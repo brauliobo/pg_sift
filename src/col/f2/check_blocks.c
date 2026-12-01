@@ -459,7 +459,7 @@ static void
 check_windows(Relation rel)
 {
 	BlockMap	m = {.rel = rel,.meta = sift_col_meta_read(rel),.complete = sift_fsm_names_all_extents(rel) && !sift_fsm_sweep_due(rel)};
-	Size		budget = Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2), 1024 * 1024);
+	Size		budget = Min(Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2), (Size) (1024 * 1024)), (Size) 256 << 20);
 
 	m.span = Min((uint64) m.meta.high_water, budget);
 	m.open_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check blocks part");

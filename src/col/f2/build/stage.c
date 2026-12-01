@@ -165,7 +165,7 @@ sift_f2_stage_begin(const SiftF2Rel *f, const SiftF2BuildRange *splits, int npar
 bool
 sift_f2_stage_work_full(const SiftF2Stage *st, const SiftRowBuf *rb)
 {
-	return rb->mem_bytes >= st->work_cap;
+	return rb->mem_bytes >= st->work_cap || sift_rowbuf_at_cap(rb, 0);
 }
 
 static void
@@ -632,7 +632,7 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 				}
 				dels[ndels++] = del;
 			}
-			if (dst_rb->n >= SIFT_STAGE_CHUNK_ROWS || dst_rb->mem_bytes >= SIFT_STAGE_CHUNK_TARGET_RAW)
+			if (dst_rb->n >= SIFT_STAGE_CHUNK_ROWS || dst_rb->mem_bytes >= SIFT_STAGE_CHUNK_TARGET_RAW || sift_rowbuf_at_cap(dst_rb, 0))
 			{
 				Size		freed = dst_rb->mem_bytes;
 				Size		chunk_written pg_attribute_unused() = sift_f2_stage_stream_chunk(dst_rb, dels, ndels, reduce_out);

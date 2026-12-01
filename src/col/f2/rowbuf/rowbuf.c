@@ -99,17 +99,20 @@ sift_rowbuf_new_named(const SiftPartSpec *spec, const char *name)
 static void
 grow_zero(SiftRowBuf *rb, void **arr, size_t esz, size_t oldn, size_t newn)
 {
-	if (*arr == NULL)
-		*arr = MemoryContextAllocZero(rb->cx, newn * esz);
-	else
-	{
-		*arr = repalloc(*arr, newn * esz);
-		memset((char *) *arr + oldn * esz, 0, (newn - oldn) * esz);
-	}
+	/* check-memory: allow bounded by ROWBUF_MAX_ROWS / ROWBUF_MAX_ELEMS and caller flush budgets */
+	*arr = *arr == NULL ? MemoryContextAllocHuge(rb->cx, newn * esz) : repalloc_huge(*arr, newn * esz);
+	memset((char *) *arr + oldn * esz, 0, (newn - oldn) * esz);
+}
+
+static void *
+grow_huge(MemoryContext cx, void *arr, size_t bytes)
+{
+	/* check-memory: allow bounded by ROWBUF_MAX_ROWS / ROWBUF_MAX_ELEMS and caller flush budgets */
+	return arr == NULL ? memset(MemoryContextAllocHuge(cx, bytes), 0, bytes) : repalloc_huge(arr, bytes);
 }
 
 #define GROW(arr, oldmax, newmax) \
-	((arr) = (arr) == NULL ? MemoryContextAllocZero(rb->cx, (newmax) * sizeof(*(arr))) : repalloc((arr), (newmax) * sizeof(*(arr))))
+	((arr) = grow_huge(rb->cx, (arr), (size_t) (newmax) * sizeof(*(arr))))
 
 /* Room for `newn` values in the arrays of column c (they held `oldn`) */
 static void
@@ -133,10 +136,6 @@ grow_column(SiftRowBuf *rb, int c, size_t oldn, size_t newn)
 	}
 }
 
-/* The rows and elements one allocation of each array holds: the key of a row (40 bytes) and a value or address of an element (8) are the widest */
-#define ROWBUF_MAX_ROWS		(MaxAllocSize / SIFT_BOUND_BYTES)
-#define ROWBUF_MAX_ELEMS	(MaxAllocSize / 8)
-
 static void
 over_capacity(const char *what, uint64 max)
 {
@@ -147,14 +146,15 @@ over_capacity(const char *what, uint64 max)
 static void
 reserve(SiftRowBuf *rb, int extra)
 {
+	int64		max_rows = sift_rowbuf_row_cap();
 	int64		need = (int64) rb->n + extra;
-	int			newmax;
+	size_t		newmax;
 
 	if (need <= rb->max)
 		return;
-	if (need > (int64) ROWBUF_MAX_ROWS)
-		over_capacity("rows", ROWBUF_MAX_ROWS);
-	newmax = (int) Min(Max(Max(64, (int64) rb->max + rb->max / 4), need), (int64) ROWBUF_MAX_ROWS);
+	if (need > max_rows)
+		over_capacity("rows", (uint64) max_rows);
+	newmax = (size_t) Min(Max(Max(64, (int64) rb->max + rb->max / 4), need), max_rows);
 	GROW(rb->tid, rb->max, newmax);
 	GROW(rb->xmin, rb->max, newmax);
 	GROW(rb->cmin, rb->max, newmax);
@@ -166,24 +166,26 @@ reserve(SiftRowBuf *rb, int extra)
 			continue;
 		grow_column(rb, c, rb->max, newmax);
 		if (sift_rowbuf_is_group(rb, c))
-			rb->estart[c] = repalloc(rb->estart[c], (newmax + 1) * sizeof(uint32));
+			/* check-memory: allow bounded by ROWBUF_MAX_ROWS and caller flush budgets */
+			rb->estart[c] = repalloc_huge(rb->estart[c], (newmax + 1) * sizeof(uint32));
 	}
-	rb->mem_bytes += (uint64) (newmax - rb->max) * rb->row_slot_bytes;
-	rb->max = newmax;
+	rb->mem_bytes += (uint64) (newmax - (size_t) rb->max) * rb->row_slot_bytes;
+	rb->max = (int) newmax;
 }
 
 static void
 reserve_elems(SiftRowBuf *rb, int gi, uint32 extra)
 {
+	uint64		max_elems = (uint64) sift_rowbuf_elem_cap();
 	int			g = rb->groups[gi];
 	uint64		need = (uint64) rb->nelem[g] + extra;
-	uint32		newcap;
+	size_t		newcap;
 
 	if (need <= rb->ecap[g])
 		return;
-	if (need > (uint64) ROWBUF_MAX_ELEMS)
-		over_capacity("elements of a group", ROWBUF_MAX_ELEMS);
-	newcap = (uint32) Min(Max(Max(64, (uint64) rb->ecap[g] + rb->ecap[g] / 4), need), (uint64) ROWBUF_MAX_ELEMS);
+	if (need > max_elems)
+		over_capacity("elements of a group", max_elems);
+	newcap = (size_t) Min(Max(Max(64, (uint64) rb->ecap[g] + rb->ecap[g] / 4), need), max_elems);
 	for (int k = rb->child_off[gi]; k < rb->child_off[gi + 1]; k++)
 	{
 		int			c = rb->children[k];
@@ -191,7 +193,7 @@ reserve_elems(SiftRowBuf *rb, int gi, uint32 extra)
 		grow_column(rb, c, rb->ecap[g], newcap);
 		rb->mem_bytes += (uint64) (newcap - rb->ecap[g]) * value_slot_bytes(rb->kinds[c]);
 	}
-	rb->ecap[g] = newcap;
+	rb->ecap[g] = (uint32) newcap;
 }
 
 static uint32

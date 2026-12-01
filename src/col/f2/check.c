@@ -317,14 +317,14 @@ typedef struct HeapWindow
 } HeapWindow;
 
 static bool
-window_bit(const HeapWindow *w, const ItemPointerData *tid, uint32 *bit)
+window_bit(const HeapWindow *w, const ItemPointerData *tid, uint64 *bit)
 {
 	BlockNumber blk = ItemPointerGetBlockNumber(tid);
 	OffsetNumber off = ItemPointerGetOffsetNumber(tid);
 
-	if (blk < w->from || blk - w->from >= w->nblocks || off < FirstOffsetNumber || off > SIFT_MAX_OFFSET)
+	if (blk < w->from || (uint64) (blk - w->from) >= w->nblocks || off < FirstOffsetNumber || off > SIFT_MAX_OFFSET)
 		return false;
-	*bit = (blk - w->from) * SIFT_MAX_OFFSET + off - FirstOffsetNumber;
+	*bit = (uint64) (blk - w->from) * SIFT_MAX_OFFSET + off - FirstOffsetNumber;
 	return true;
 }
 
@@ -332,7 +332,7 @@ static void
 heap_tid_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool alive, void *state)
 {
 	const HeapWindow *w = state;
-	uint32		bit;
+	uint64		bit;
 
 	if (alive && !(window_bit(w, tid, &bit) && (w->seen[bit / 8] & (1 << (bit % 8)))))
 		SIFT_CORRUPT(w->index, "The heap tuple (%u,%u) is visible to the snapshot and is not in the index.", ItemPointerGetBlockNumber(tid), (unsigned) ItemPointerGetOffsetNumber(tid));
@@ -345,10 +345,11 @@ heap_window_check(Relation heap, Relation index, Snapshot snap, HeapWindow *w, B
 	IndexInfo  *info = BuildIndexInfo(index);
 	ItemPointerData lo,
 				hi;
+	BlockNumber hi_blk = (span == InvalidBlockNumber || (uint64) w->from + span - 1 > MaxBlockNumber) ? MaxBlockNumber : (BlockNumber) ((uint64) w->from + span - 1);
 
 	info->ii_Concurrent = true;
 	ItemPointerSet(&lo, w->from, FirstOffsetNumber);
-	ItemPointerSet(&hi, span == InvalidBlockNumber ? MaxBlockNumber : w->from + span - 1, MaxOffsetNumber);
+	ItemPointerSet(&hi, hi_blk, MaxOffsetNumber);
 	table_index_build_range_scan(heap, index, info, true, false, false, 0, InvalidBlockNumber, heap_tid_cb, w, sift_table_beginscan_tidrange(heap, snap, &lo, &hi));
 }
 
@@ -361,7 +362,7 @@ mark_live_rows(void *arg, const SiftF2Batch *b)
 		if ((b->live[r >> 6] >> (r & 63)) & 1)
 		{
 			ItemPointerData tid;
-			uint32		bit;
+			uint64		bit;
 
 			sift_f2_tid_set(&tid, b->tid[r]);
 			w->max_index_block = Max(w->max_index_block, ItemPointerGetBlockNumber(&tid));
@@ -386,19 +387,30 @@ sift_f2_check_heap(Relation index)
 {
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	Snapshot	snap = RegisterSnapshot(GetTransactionSnapshot());
-	Size		bytes = Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2), HEAP_WINDOW_MIN_BYTES);
+	Size		bytes = Min(Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2), (Size) HEAP_WINDOW_MIN_BYTES), (Size) 256 << 20);
 	/* check-memory: allow one window of the maintenance budget */
-	HeapWindow	w = {.seen = palloc(bytes),.nblocks = (Size) bytes * 8 / SIFT_MAX_OFFSET,.index = index};
+	HeapWindow	w = {.seen = palloc(bytes),.nblocks = (uint32) ((uint64) bytes * 8 / SIFT_MAX_OFFSET),.index = index};
+	bool		tail_checked = false;
 
-	do
+	for (;;)
 	{
 		memset(w.seen, 0, bytes);
 		index_window_fill(heap, index, snap, &w);
 		heap_window_check(heap, index, snap, &w, w.nblocks);
+		if ((uint64) w.from + w.nblocks > MaxBlockNumber)
+		{
+			tail_checked = true;
+			break;
+		}
 		w.from += w.nblocks;
-	} while (w.from <= w.max_index_block);
-	w.nblocks = 0;
-	heap_window_check(heap, index, snap, &w, InvalidBlockNumber);
+		if (w.from > w.max_index_block)
+			break;
+	}
+	if (!tail_checked)
+	{
+		w.nblocks = 0;
+		heap_window_check(heap, index, snap, &w, InvalidBlockNumber);
+	}
 	pfree(w.seen);
 	UnregisterSnapshot(snap);
 	table_close(heap, AccessShareLock);
