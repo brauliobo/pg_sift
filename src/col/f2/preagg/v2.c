@@ -86,11 +86,13 @@ sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBud
 	b->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg v2 granule");
 	b->plan = *plan;
 	b->ng = ngranules;
+	sift_part_buf_reserve(&b->dist, 1024);
 	for (int k = 0; k < plan->ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &plan->cube[k];
 
 		b->first[k] = palloc0(((Size) ngranules + 1) * sizeof(uint32));
+		sift_part_buf_reserve(&b->cells[k], 1024);
 		b->flags |= (cd->ndims > 1 ? SIFT_PAG_HAS_MULTIKEY : 0) | (cd->ndistinct > 0 ? SIFT_PAG_HAS_DISTINCT : 0);
 		for (int m = 0; m < cd->nmeasures; m++)
 			b->flags |= cd->meas_kind[m] >= SIFT_PMEAS_F4 ? SIFT_PAG_HAS_FLOAT : 0;
@@ -558,6 +560,7 @@ sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, u
 	}
 	SIFT_INVARIANT(dist->len <= PG_UINT32_MAX, "preagg distinct stream fits 32 bits");
 	hdr.dist_off = dist->len > 0 ? at : 0;
+	sift_part_buf_reserve(&out, at + dist->len);
 	sift_part_buf_append(&out, &hdr, sizeof(hdr));
 	sift_part_buf_append(&out, cd, (uint64) ncubes * sizeof(SiftPreaggCubeDesc));
 	for (int k = 0; k < ncubes; k++)
@@ -583,13 +586,16 @@ sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len)
 		cube[k].flags |= b->cube_flags[k];
 	}
 	sec = sift_preagg_v2_assemble(b->plan.ncubes, cube, b->ng, b->flags, b->first, b->cells, &b->dist, len);
+	/* Release multi-MB staging buffers before part write; small ones stay for bulk scratch teardown without mid-heap holes */
 	for (int k = 0; k < b->plan.ncubes; k++)
 	{
-		sift_part_buf_free(&b->cells[k]);
-		if (b->first[k] != NULL)
+		if (b->cells[k].cap > (UINT64CONST(1) << 20))
+			sift_part_buf_free(&b->cells[k]);
+		if (b->first[k] != NULL && ((Size) b->ng + 1) * sizeof(uint32) > (1u << 20))
 			pfree(b->first[k]);
 	}
-	sift_part_buf_free(&b->dist);
+	if (b->dist.cap > (UINT64CONST(1) << 20))
+		sift_part_buf_free(&b->dist);
 	MemoryContextDelete(b->gcx);
 	return sec;
 }

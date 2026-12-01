@@ -338,7 +338,11 @@ sift_part_buf_reserve(SiftPartBuf *b, uint64 extra)
 {
 	if (b->len + extra > b->cap)
 	{
-		b->cap = Max(b->cap + b->cap / 2, b->len + extra);
+		/* Power-of-2 growth up to 1 MiB keeps AllocSet freelists and glibc chunks aligned; 1.5x above avoids 2x jumps at multi-GiB */
+		uint64		grown = b->cap <= (UINT64CONST(1) << 20) ? Max(b->cap * 2, UINT64CONST(1024)) :
+			(b->cap > UINT64_MAX - b->cap / 2 ? UINT64_MAX : b->cap + b->cap / 2);
+
+		b->cap = Max(grown, b->len + extra);
 		/* check-memory: allow a part section or wide granule built across 1 GiB */
 		b->data = b->data != NULL ? repalloc_huge(b->data, b->cap) : MemoryContextAllocHuge(CurrentMemoryContext, b->cap);
 	}
