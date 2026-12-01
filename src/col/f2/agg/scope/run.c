@@ -51,8 +51,10 @@ typedef struct ScopeState
 	ExprState  *key;
 	Oid			key_type;
 	SiftKeyMap *km;				/* the codes of a text, varchar or uuid key of the scope (the statement's own map), NULL for an integer key */
-	ExprState  *lo;
-	ExprState  *hi;
+	ExprState **lo;
+	Oid		   *lo_type;
+	ExprState **hi;
+	Oid		   *hi_type;
 	ExprState  *limit;
 	MemoryContext rcx;
 	bool		started;
@@ -94,10 +96,34 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 		st->key = ExecInitExpr(linitial(cs->custom_exprs), &node->ss.ps);
 		st->key_type = st->spec->key_array ? get_element_type(exprType(linitial(cs->custom_exprs))) : exprType(linitial(cs->custom_exprs));
 	}
-	if (st->spec->lo_strat != 0)
-		st->lo = ExecInitExpr(list_nth(cs->custom_exprs, st->spec->key_given), &node->ss.ps);
-	if (st->spec->hi_strat != 0)
-		st->hi = ExecInitExpr(list_nth(cs->custom_exprs, st->spec->key_given + (st->lo != NULL)), &node->ss.ps);
+	{
+		int			expr_at = st->spec->key_given;
+
+		if (st->spec->nlo > 0)
+		{
+			st->lo = palloc(st->spec->nlo * sizeof(ExprState *));
+			st->lo_type = palloc(st->spec->nlo * sizeof(Oid));
+			for (int i = 0; i < st->spec->nlo; i++)
+			{
+				Expr	   *e = list_nth(cs->custom_exprs, expr_at++);
+
+				st->lo[i] = ExecInitExpr(e, &node->ss.ps);
+				st->lo_type[i] = exprType((Node *) e);
+			}
+		}
+		if (st->spec->nhi > 0)
+		{
+			st->hi = palloc(st->spec->nhi * sizeof(ExprState *));
+			st->hi_type = palloc(st->spec->nhi * sizeof(Oid));
+			for (int i = 0; i < st->spec->nhi; i++)
+			{
+				Expr	   *e = list_nth(cs->custom_exprs, expr_at++);
+
+				st->hi[i] = ExecInitExpr(e, &node->ss.ps);
+				st->hi_type[i] = exprType((Node *) e);
+			}
+		}
+	}
 	if (st->spec->topk && st->spec->limit == 0)
 		st->limit = ExecInitExpr(llast(cs->custom_exprs), &node->ss.ps);
 	if (st->spec->topk)
@@ -222,6 +248,14 @@ key_datum(const ScopeState *st, int64 key)
 	return sift_scope_key_datum(st->spec->key_type, st->km, key);
 }
 
+static Datum
+month_datum(const ScopeSpec *sp, int32 month)
+{
+	const int64 start = sift_scope_month_start(month);
+
+	return sp->month_type == DATEOID ? DateADTGetDatum((DateADT) (start / USECS_PER_DAY)) : TimestampTzGetDatum(start);
+}
+
 /* A tuple: the key, the month and the aggregates of the cube, in the order of the scan tlist */
 static void
 emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
@@ -233,7 +267,7 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 	bool	   *n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
 
 	for (int i = 0; i < sp->ncols; i++)
-		v[i] = sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? TimestampTzGetDatum(sift_scope_month_start(month)) : agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
+		v[i] = sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? month_datum(sp, month) : agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
 	if (st->nrows == st->cap_rows)
 	{
 		st->cap_rows = st->cap_rows == 0 ? 64 : st->cap_rows * 2;
@@ -264,54 +298,21 @@ needs_minmax(const ScopeSpec *sp)
 	return false;
 }
 
-/* The window [lo, hi) of the statement and the months it touches: those it holds whole are read from the cubes, the (at most two) it cuts from the rows of the key; not more months than a cube read is worth.
- * An open bound reads only the months the key has. */
-typedef struct MonthWindow
-{
-	bool		ranged;
-	int64		lo;
-	int64		hi;
-	int32		first;
-	int32		last;
-} MonthWindow;
-
 #define MONTH_WINDOW_MAX	600
 
-static bool
-bound_micros(ScopeState *st, ExprState *e, int strat, bool upper, int64 *out)
+static int64
+safe_month_start(int32 month)
 {
-	bool		isnull;
-	Datum		d = ExecEvalExprSwitchContext(e, st->css.ss.ps.ps_ExprContext, &isnull);
-	const bool	date = st->spec->time_type == DATEOID;
-	const int64 unit = date ? USECS_PER_DAY : 1;
-	const bool	inclusive = strat == (upper ? BTLessEqualStrategyNumber : BTGreaterStrategyNumber);
-	int64		v = date ? (int64) DatumGetDateADT(d) : DatumGetInt64(d);
-
-	if (isnull || (date ? DATE_NOT_FINITE(DatumGetDateADT(d)) : TIMESTAMP_NOT_FINITE(DatumGetInt64(d))))
-		return false;
-	return !pg_mul_s64_overflow(v, unit, out) && !pg_add_s64_overflow(*out, inclusive ? unit : 0, out);
+	return month <= sift_scope_month_of(PG_INT64_MIN) ? PG_INT64_MIN : sift_scope_month_start(month);
 }
 
 static bool
-month_window(ScopeState *st, MonthWindow *w)
+month_whole(const SiftScopeMonthWindow *w, int32 month)
 {
-	*w = (MonthWindow) {.lo = PG_INT64_MIN,.hi = PG_INT64_MAX,.first = PG_INT32_MIN,.last = PG_INT32_MAX};
-	if (!st->spec->ranged)
-		return true;
-	if ((st->lo != NULL && !bound_micros(st, st->lo, st->spec->lo_strat, false, &w->lo)) || (st->hi != NULL && !bound_micros(st, st->hi, st->spec->hi_strat, true, &w->hi)))
-		return false;
-	w->ranged = true;
-	if (st->lo != NULL)
-		w->first = sift_scope_month_of(w->lo);
-	if (st->hi != NULL)
-		w->last = w->lo < w->hi ? sift_scope_month_of(w->hi - 1) : w->first - 1;
-	return st->spec->by_month || st->hi == NULL || (int64) w->last - w->first < MONTH_WINDOW_MAX;
-}
+	const int64 start = safe_month_start(month);
+	const int64 end = sift_scope_month_end(month);
 
-static bool
-month_whole(const MonthWindow *w, int32 month)
-{
-	return w->lo <= sift_scope_month_start(month) && sift_scope_month_end(month) <= w->hi;
+	return w->lo <= start && (w->hi_max || (end < PG_INT64_MAX && end <= w->hi));
 }
 
 /* The cube of the key (of the month q names) as the snapshot sees it: with the pairs edited the entity side tells what the summary lacks or counts too many */
@@ -337,48 +338,68 @@ cube_at(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
 
 /* The rows of the key in the month that the window holds: the cube of the month when it holds all of it, else the rows of the part the window cuts */
 static bool
-window_month_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, SiftScopeQueryNeeds q, const MonthWindow *w, int32 month, SiftScopeCubeAcc *out)
+window_month_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w, int32 month, SiftScopeCubeAcc *out)
 {
 	if (w->ranged && !month_whole(w, month))
-		return sift_f2_scope_window_cube(sc, key, &q, Max(w->lo, sift_scope_month_start(month)), Min(w->hi, sift_scope_month_end(month)), out);
+	{
+		const int64 end = sift_scope_month_end(month);
+
+		if (w->hi_max && end == PG_INT64_MAX)
+		{
+			st->inexact = true;
+			return false;
+		}
+		return sift_f2_scope_window_cube(sc, key, &q, Max(w->lo, safe_month_start(month)), Min(w->hi, end), out);
+	}
 	q.month = month;
 	return cube_at(st, sc, root, key, &q, out);
 }
 
 static bool
-read_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, SiftScopeQueryNeeds q, const MonthWindow *w, SiftScopeCubeAcc *out)
+read_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w, SiftScopeCubeAcc *out)
 {
 	bool		any = false;
-
-	if (!w->ranged)
-		return cube_at(st, sc, root, key, &q, out);
 	int32	   *months = NULL;
-	int32		last = w->last;
+	int32		first = w->first,
+				last = w->last;
 	uint32		count;
 
-	if (st->hi == NULL && sc->nchanged > 0)
+	if (w->empty)
+		return false;
+	if (!w->ranged)
+		return cube_at(st, sc, root, key, &q, out);
+	if ((!w->has_lo || w->hi_max) && sc->nchanged > 0)
 	{
 		SiftScopeCubeAcc all;
 
 		if (!cube_at(st, sc, root, key, &(SiftScopeQueryNeeds) {.month = SIFT_SCOPE_NO_MONTH,.has_need = q.has_need,.need = q.need}, &all))
 			return false;
-		last = all.has_time ? sift_scope_month_of(all.time_max) : w->first - 1;
+		if (!all.has_time)
+		{
+			sift_scube_free(&all);
+			return false;
+		}
+		if (!w->has_lo)
+			first = sift_scope_month_of(all.time_min);
+		if (w->hi_max)
+			last = sift_scope_month_of(all.time_max);
 		sift_scube_free(&all);
-		if ((int64) last - w->first >= MONTH_WINDOW_MAX)
+		if ((int64) last - first >= MONTH_WINDOW_MAX)
 		{
 			st->inexact = true;
 			return false;
 		}
 	}
-	count = st->hi == NULL && sc->nchanged == 0 ? sift_scope_months_live(&sc->meta, root != NULL ? root : &(SiftScopeL2Root) {.scope_key = key}, &sc->entity, &months) :
-		(uint32) Max((int64) last - w->first + 1, 0);
+	count = (!w->has_lo || w->hi_max) && sc->nchanged == 0 ?
+		sift_scope_months_live(&sc->meta, root != NULL ? root : &(SiftScopeL2Root) {.scope_key = key}, &sc->entity, &months) :
+		(uint32) Max((int64) last - first + 1, 0);
 
 	for (uint32 i = 0; i < count; i++)
 	{
-		const int32 m = months != NULL ? months[i] : w->first + (int32) i;
+		const int32 m = months != NULL ? months[i] : first + (int32) i;
 		SiftScopeCubeAcc c;
 
-		if (m < w->first || !window_month_cube(st, sc, root, key, q, w, m, any ? &c : out))
+		if (m < first || m > last || !window_month_cube(st, sc, root, key, q, w, m, any ? &c : out))
 			continue;
 		if (any)
 		{
@@ -394,14 +415,17 @@ read_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 ke
 
 /* A tuple for each month the key has rows in: false when rows of it are in no month (their time is NULL: the groups would need a month that is NULL) */
 static bool
-read_months(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, SiftScopeQueryNeeds q, const MonthWindow *w)
+read_months(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w)
 {
 	const SiftScopeL2Root zero = {.scope_key = key};
 	int32	   *months;
-	const uint32 nm = sift_scope_months_live(&sc->meta, root != NULL ? root : &zero, &sc->entity, &months);
+	uint32		nm;
 	uint64		in_months = 0;
 	SiftScopeCubeAcc all;
 
+	if (w->empty)
+		return true;
+	nm = sift_scope_months_live(&sc->meta, root != NULL ? root : &zero, &sc->entity, &months);
 	st->keys_read++;
 	for (uint32 i = 0; i < nm; i++)
 	{
@@ -427,7 +451,7 @@ read_months(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 
 }
 
 static void
-read_key(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, const SiftScopeQueryNeeds *q, const MonthWindow *w)
+read_key(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, const SiftScopeQueryNeeds *q, const SiftScopeMonthWindow *w)
 {
 	SiftScopeCubeAcc cube;
 
@@ -447,7 +471,7 @@ read_key(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 
 /* The cubes of the keys added, for a statement that names several keys or none and does not group by them: the aggregates of the join over all of them (a row of the facts counts once for each key its member is in) */
 static bool
-read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, const SiftScopeQueryNeeds *q, const MonthWindow *w)
+read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, const SiftScopeQueryNeeds *q, const SiftScopeMonthWindow *w)
 {
 	SiftScopeCubeAcc all;
 	bool		any = false;
@@ -509,14 +533,26 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 	return !st->inexact;
 }
 
+static SiftScopeSpan
+window_span(const SiftScopeMonthWindow *w)
+{
+	if (!w->ranged)
+		return SIFT_SPAN_ALL;
+	if (w->empty)
+		return (SiftScopeSpan) {0};
+	return (SiftScopeSpan) {.all = !w->has_lo && w->hi_max,
+		.lo = w->has_lo ? safe_month_start(w->first) : PG_INT64_MIN,
+		.hi = w->hi_max ? PG_INT64_MAX : sift_scope_month_end(w->last)};
+}
+
 static bool
-read_summary(ScopeState *st, SiftF2Scope *sc, const MonthWindow *w, const int64 *keys, uint32 nkeys)
+read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys)
 {
 	const SiftScopeQueryNeeds q = {.minmax = needs_minmax(st->spec),.month = SIFT_SCOPE_NO_MONTH,.has_need = true,.need = sift_f2_scope_need(sc)};
-	const SiftScopeSpan span = w->ranged ? (SiftScopeSpan) {.lo = sift_scope_month_start(w->first),.hi = sift_scope_month_end(w->last)} : SIFT_SPAN_ALL;
+	const SiftScopeSpan span = window_span(w);
 	bool		ok = true;
 
-	if ((!st->spec->key_given || nkeys > 0) && !sift_f2_scope_prepare_exclusions(sc, span))
+	if (!w->empty && (!st->spec->key_given || nkeys > 0) && !sift_f2_scope_prepare_exclusions(sc, span))
 	{
 		st->fallback = "the exclusion overlay exceeds its row limit";
 		return false;
@@ -583,7 +619,7 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const MonthWindow *w, const int64 
 static bool
 months_exact(const ScopeState *st)
 {
-	return !st->spec->by_month || st->spec->month_utc || sift_scope_monthmap_tz_safe(st->spec->month_type == TIMESTAMPTZOID, zone_is_utc(session_timezone));
+	return !st->spec->by_month || st->spec->month_utc || sift_scope_monthmap_tz_safe(st->spec->month_zoned, zone_is_utc(session_timezone));
 }
 
 static Datum
@@ -660,10 +696,10 @@ topk_read(ScopeState *st, SiftF2Scope *sc)
 
 /* The summary for the statement's snapshot: of the keys it names the pairs may have been edited since; a read of every key, of months or of a window or ring answers only from pairs as they were */
 static SiftF2Scope *
-open_summary(ScopeState *st, EState *estate, const MonthWindow *w, const int64 *keys, uint32 nkeys)
+open_summary(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys)
 {
 	const ScopeSpec *sp = st->spec;
-	const SiftScopeSpan span = w->ranged ? (SiftScopeSpan) {.lo = sift_scope_month_start(w->first),.hi = sift_scope_month_end(w->last)} : SIFT_SPAN_ALL;
+	const SiftScopeSpan span = window_span(w);
 	SiftF2Scope *sc;
 	uint32		measures = 0;
 
@@ -681,7 +717,7 @@ open_summary(ScopeState *st, EState *estate, const MonthWindow *w, const int64 *
 }
 
 static bool
-read_source(ScopeState *st, EState *estate, const MonthWindow *w)
+read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 {
 	int64	   *keys = NULL;
 	uint32		nkeys = 0;
@@ -700,7 +736,7 @@ read_source(ScopeState *st, EState *estate, const MonthWindow *w)
 }
 
 static bool
-read_sources(ScopeState *st, EState *estate, const MonthWindow *w)
+read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 {
 	Relation	first = st->rel;
 	SiftKeyMap *km = st->km;
@@ -739,12 +775,12 @@ static void
 scope_run(ScopeState *st, EState *estate)
 {
 	MemoryContext old = MemoryContextSwitchTo(st->rcx);
-	MonthWindow w;
+	SiftScopeMonthWindow w;
 
 	st->started = true;
 	if (!months_exact(st))
 		st->fallback = "the months of the summary are those of UTC, not of the session time zone";
-	else if (!month_window(st, &w))
+	else if (!sift_f2_scope_month_window(st->css.ss.ps.ps_ExprContext, st->spec, st->lo, st->lo_type, st->hi, st->hi_type, &w))
 		st->fallback = "the time window has a NULL or infinite bound, or spans more months than the cubes are worth";
 	else
 	{

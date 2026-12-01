@@ -21,6 +21,21 @@ extern SiftScopeMerge *sift_scope_merge_begin(const ScopeSpec *spec);
 extern void sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeSpec *spec, const SiftScopeCubeAcc *cube);
 extern void sift_scope_merge_emit(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg);
 
+typedef struct SiftScopeMonthWindow
+{
+	bool		ranged;
+	bool		empty;
+	bool		has_lo;
+	bool		hi_max;
+	int64		lo;
+	int64		hi;
+	int32		first;
+	int32		last;
+} SiftScopeMonthWindow;
+
+extern bool sift_f2_scope_month_window(ExprContext *ec, const ScopeSpec *spec, ExprState *const *lo, const Oid *lo_type,
+									   ExprState *const *hi, const Oid *hi_type, SiftScopeMonthWindow *w);
+
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_plan_methods;
 
 #endif							/* SIFT_COL_F2_AGG_SCOPE_INT_H */

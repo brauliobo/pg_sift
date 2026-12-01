@@ -61,15 +61,21 @@ key_equality(Oid key_type, Oid opno, Oid inputcollid)
 }
 
 /*
- * A value the node evaluates once when it starts: a constant that is not NULL, or an expression of constants, parameters and stable functions (an array of parameters, a cast of one, a setting)
- * that reads no column and runs no sub-plan, so that every row of the join sees the same keys
+ * A value the node evaluates once when it starts: an expression of constants, parameters and stable functions (an array of parameters, a cast of one, a setting)
+ * that reads no column and runs no sub-plan, so that every row of the join sees the same value
  */
+bool
+sift_agg_scope_runtime_stable_expr(Node *r)
+{
+	return !contain_var_clause(r) && !contain_volatile_functions(r) && !contain_subplans(r) && !contain_agg_clause(r) && !contain_window_function(r);
+}
+
 static bool
 key_operand(Node *r)
 {
-	if (IsA(r, Const))
-		return !((Const *) r)->constisnull;
-	return !contain_var_clause(r) && !contain_volatile_functions(r) && !contain_subplans(r) && !contain_agg_clause(r) && !contain_window_function(r);
+	if (IsA(r, Const) && ((Const *) r)->constisnull)
+		return false;
+	return sift_agg_scope_runtime_stable_expr(r);
 }
 
 /* key = rhs (or rhs = key) or key = ANY(rhs) by the equality of the key, on the pairs relation (inner: in the sub-select that is the pairs), rhs a value of the run whose values the summary codes */

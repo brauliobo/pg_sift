@@ -15,7 +15,6 @@
 #include "access/table.h"
 #include "access/stratnum.h"
 #include "catalog/pg_class_d.h"
-#include "catalog/pg_namespace_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
@@ -26,7 +25,6 @@
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "utils/builtins.h"
-#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/selfuncs.h"
@@ -42,7 +40,6 @@
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
 #include "agg/vexpr.h"
-#include "core/catname.h"
 #include "col/api/rel.h"
 
 static Plan *scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
@@ -202,51 +199,6 @@ compile_exprs(ScopePlan *p, Node *e)
 	return !compile_walk(e, p);
 }
 
-static bool
-time_type_ok(Oid typid)
-{
-	return typid == TIMESTAMPTZOID || typid == TIMESTAMPOID || typid == DATEOID;
-}
-
-/* time >= lo / time > lo and time < hi / time <= hi, each once, on constants or parameters of the leaf's own type: the window the months of the cubes answer */
-static bool
-compile_window_qual(ScopePlan *p, OpExpr *op)
-{
-	Node	   *l = list_length(op->args) == 2 ? linitial(op->args) : NULL;
-	Node	   *r = l ? lsecond(op->args) : NULL;
-	Oid			opno = op->opno;
-	int			strat;
-
-	if (l == NULL)
-		return false;
-	if ((IsA(l, Const) || IsA(l, Param)) && IsA(r, Var))
-	{
-		Node	   *t = l;
-
-		l = r;
-		r = t;
-		opno = get_commutator(opno);
-	}
-	if (!OidIsValid(opno) || !IsA(l, Var) || !(IsA(r, Const) ? !((Const *) r)->constisnull : IsA(r, Param)) || !time_type_ok(((Var *) l)->vartype) ||
-		exprType(r) != ((Var *) l)->vartype || p->layout.time_col == 0 || sift_agg_scope_index_col(p, (Var *) l) != p->layout.time_col)
-		return false;
-	strat = get_op_opfamily_strategy(opno, sift_agg_scope_opfamily(p, p->layout.time_col));
-	p->spec.time_type = ((Var *) l)->vartype;
-	if ((strat == BTGreaterEqualStrategyNumber || strat == BTGreaterStrategyNumber) && p->lo_expr == NULL)
-	{
-		p->lo_expr = (Expr *) r;
-		p->spec.lo_strat = strat;
-		return true;
-	}
-	if ((strat == BTLessStrategyNumber || strat == BTLessEqualStrategyNumber) && p->hi_expr == NULL)
-	{
-		p->hi_expr = (Expr *) r;
-		p->spec.hi_strat = strat;
-		return true;
-	}
-	return false;
-}
-
 /* `leaf IS NULL`: the soft-delete test. The rows it holds a value in are the entity side's to count out of the cubes */
 static bool
 compile_soft_delete(ScopePlan *p, NullTest *nt)
@@ -264,7 +216,7 @@ compile_fact_qual(ScopePlan *p, Expr *clause)
 {
 	if (IsA(clause, NullTest))
 		return compile_soft_delete(p, (NullTest *) clause);
-	return IsA(clause, OpExpr) && compile_window_qual(p, (OpExpr *) clause);
+	return IsA(clause, OpExpr) && sift_agg_scope_compile_window_qual(p, (OpExpr *) clause);
 }
 
 static bool
@@ -281,40 +233,20 @@ compile_fact_quals(ScopePlan *p)
 	foreach_node(RestrictInfo, ri, p->fact->baserestrictinfo)
 		if (ri->pseudoconstant || ((p->index == NULL || !list_member(p->index->indpred, ri->clause)) && !compile_fact_qual(p, ri->clause)))
 			return false;
-	p->spec.ranged = p->lo_expr != NULL || p->hi_expr != NULL;
-	return !p->spec.ranged || p->lo_expr != NULL || p->spec.by_month;
-}
+	p->spec.nlo = list_length(p->lo_exprs);
+	p->spec.nhi = list_length(p->hi_exprs);
+	if (p->spec.nlo + p->spec.nhi > 0)
+	{
+		int			k = 0;
 
-/* date_trunc('month', time leaf): the leaf a timestamp or a timestamptz, or a date the way PostgreSQL casts it to one of them */
-static bool
-month_group(ScopePlan *p, Node *g)
-{
-	const FuncExpr *fe = IsA(g, FuncExpr) ? (const FuncExpr *) g : NULL;
-	const Node *arg;
-	const Const *unit;
-	const Const *zone;
-	const int nargs = fe == NULL ? 0 : list_length(fe->args);
-
-	if (fe == NULL || p->layout.time_col == 0 || p->month_expr != NULL || get_func_namespace(fe->funcid) != PG_CATALOG_NAMESPACE || strcmp(sift_func_name(fe->funcid), "date_trunc") != 0 ||
-		(nargs != 2 && nargs != 3) || (fe->funcresulttype != TIMESTAMPTZOID && fe->funcresulttype != TIMESTAMPOID))
-		return false;
-	unit = linitial(fe->args);
-	arg = lsecond(fe->args);
-	if (!IsA(unit, Const) || unit->constisnull || pg_strcasecmp(TextDatumGetCString(unit->constvalue), "month") != 0)
-		return false;
-	zone = nargs == 3 ? lthird(fe->args) : NULL;
-	if (nargs == 3 && (!IsA(zone, Const) || zone->constisnull || pg_strcasecmp(TextDatumGetCString(zone->constvalue), "UTC") != 0))
-		return false;
-	p->spec.month_utc = nargs == 3 && IsA(arg, Var);
-	if (IsA(arg, FuncExpr) && (((FuncExpr *) arg)->funcid == F_TIMESTAMP_DATE || ((FuncExpr *) arg)->funcid == F_TIMESTAMPTZ_DATE))
-		arg = linitial(((FuncExpr *) arg)->args);
-	if (!IsA(arg, Var) || sift_agg_scope_index_col(p, (Var *) arg) != p->layout.time_col || !time_type_ok(((Var *) arg)->vartype))
-		return false;
-	p->month_expr = (Expr *) g;
-	p->spec.by_month = true;
-	p->spec.month_type = fe->funcresulttype;
-	p->spec.time_type = ((Var *) arg)->vartype;
-	return true;
+		p->spec.bound_strat = palloc((Size) (p->spec.nlo + p->spec.nhi) * sizeof(int));
+		foreach_int(s, p->lo_strats)
+			p->spec.bound_strat[k++] = s;
+		foreach_int(s, p->hi_strats)
+			p->spec.bound_strat[k++] = s;
+	}
+	p->spec.ranged = p->spec.nlo > 0 || p->spec.nhi > 0;
+	return !p->spec.ranged || p->spec.nlo > 0 || p->spec.by_month;
 }
 
 /* The key and the month, once each; the columns PostgreSQL left out of the grouping because the key is a constant have none */
@@ -332,7 +264,7 @@ compile_groups(ScopePlan *p)
 			p->spec.by_key = true;
 			add_col(p, (Expr *) g, SCOPE_COL_KEY);
 		}
-		else if (month_group(p, g))
+		else if (sift_agg_scope_month_group(p, g))
 			add_col(p, (Expr *) g, SCOPE_COL_MONTH);
 		else
 			return false;
@@ -430,7 +362,8 @@ reset_spec(ScopePlan *p, int ord)
 {
 	p->spec = (ScopeSpec) {.relid = RelationGetRelid(p->irel),.is_table = p->index == NULL,.ord = ord,.key_type = p->spec.key_type};
 	p->cap_aggs = 0;
-	p->key_expr = p->lo_expr = p->hi_expr = p->month_expr = NULL;
+	p->key_expr = p->month_expr = NULL;
+	p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = NIL;
 	p->scan_tlist = NIL;
 }
 
@@ -920,14 +853,17 @@ sift_agg_scope_spec_pack(const ScopeSpec *s)
 {
 	List	   *ints = list_make5_int((int) s->relid, s->ord, s->by_key, (int) s->key_type, s->key_given);
 
-	ints = list_concat(ints, list_make5_int(s->ranged, s->lo_strat, s->hi_strat, (int) s->time_type, s->grouped_const));
+	ints = list_concat(ints, list_make5_int(s->ranged, s->nlo, s->nhi, (int) s->time_type, s->grouped_const));
 	ints = list_concat(ints, list_make5_int(s->by_month, (int) s->month_type, s->excl_col, s->ncols, s->naggs));
 	ints = lappend_int(ints, s->is_table);
 	ints = list_concat(ints, list_make2_int(s->scan, s->member_col));
 	ints = list_concat(ints, list_make5_int(s->topk, s->ring_col, s->nulls_first, s->leaf_not_null, s->limit));
 	ints = list_concat(ints, list_make5_int(s->key_array, s->tie_col, s->tie_desc, s->once, s->month_utc));
+	ints = lappend_int(ints, s->month_zoned);
 	for (int i = 0; i < s->ncols; i++)
 		ints = lappend_int(ints, s->col[i]);
+	for (int i = 0; i < s->nlo + s->nhi; i++)
+		ints = lappend_int(ints, s->bound_strat[i]);
 	for (int j = 0; j < s->naggs; j++)
 		ints = list_concat(ints, list_make5_int(s->agg[j].kind, s->agg[j].arg.attno, (int) s->agg[j].arg.typid, (int) s->agg[j].restype, s->agg[j].arg.scale));
 	return list_make2(ints, s->map_meas);
@@ -938,7 +874,7 @@ sift_agg_scope_spec_unpack(const List *packed)
 {
 	const List *ints = linitial(packed);
 	ScopeSpec  *s = palloc0(sizeof(ScopeSpec));
-	int			at = 28;
+	int			at = 29;
 
 	s->map_meas = lsecond(packed);
 	s->relid = (Oid) list_nth_int(ints, 0);
@@ -947,8 +883,8 @@ sift_agg_scope_spec_unpack(const List *packed)
 	s->key_type = (Oid) list_nth_int(ints, 3);
 	s->key_given = list_nth_int(ints, 4);
 	s->ranged = list_nth_int(ints, 5);
-	s->lo_strat = list_nth_int(ints, 6);
-	s->hi_strat = list_nth_int(ints, 7);
+	s->nlo = list_nth_int(ints, 6);
+	s->nhi = list_nth_int(ints, 7);
 	s->time_type = (Oid) list_nth_int(ints, 8);
 	s->grouped_const = list_nth_int(ints, 9);
 	s->by_month = list_nth_int(ints, 10);
@@ -969,8 +905,15 @@ sift_agg_scope_spec_unpack(const List *packed)
 	s->tie_desc = list_nth_int(ints, 25);
 	s->once = list_nth_int(ints, 26);
 	s->month_utc = list_nth_int(ints, 27);
+	s->month_zoned = list_nth_int(ints, 28);
 	for (int i = 0; i < s->ncols; i++)
 		s->col[i] = list_nth_int(ints, at++);
+	if (s->nlo + s->nhi > 0)
+	{
+		s->bound_strat = palloc((Size) (s->nlo + s->nhi) * sizeof(int));
+		for (int i = 0; i < s->nlo + s->nhi; i++)
+			s->bound_strat[i] = list_nth_int(ints, at++);
+	}
 	s->agg = palloc(Max(s->naggs, 1) * sizeof(SiftAggCall));
 	for (int j = 0; j < s->naggs; j++, at += 5)
 		s->agg[j] = (SiftAggCall) {.kind = list_nth_int(ints, at),.arg = {.attno = list_nth_int(ints, at + 1),.typid = (Oid) list_nth_int(ints, at + 2),.scale = list_nth_int(ints, at + 4)},

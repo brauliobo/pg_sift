@@ -37,10 +37,12 @@ typedef struct ScopeSpec
 	bool		once;			/* a semi join (IN, EXISTS): a fact counts once, not once for each pair of its member with the keys */
 	bool		by_month;		/* GROUP BY date_trunc('month', time leaf) */
 	bool		month_utc;
-	Oid			month_type;		/* timestamptz or timestamp: what date_trunc answers */
-	bool		ranged;			/* a window [lo, hi) of the time leaf, bounds on month starts, is the only other condition on the facts */
-	int			lo_strat;
-	int			hi_strat;
+	bool		month_zoned;	/* true when date_trunc('month', ...) depends on session_timezone */
+	Oid			month_type;		/* date, timestamptz or timestamp */
+	bool		ranged;			/* a window [lo, hi) of the time leaf is the only other condition on the facts */
+	int			nlo;
+	int			nhi;
+	int		   *bound_strat;	/* nlo lower strategies followed by nhi upper strategies */
 	Oid			time_type;
 	int			excl_col;		/* column of the relation of `col IS NULL`: the rows where it is not NULL leave the cubes (0: none) */
 	bool		scan;			/* the facts are scanned, with the members of the key in the quals, for what no cube tells (a qual on other leaves): the spec of the scan follows in the plan */
@@ -96,8 +98,10 @@ typedef struct ScopePlan
 	Query	   *pairs_query;	/* the single-table sub-select or CTE the pairs are, NULL for the relation itself */
 	Query	   *pairs_raw;		/* a sub-select or CTE of another form: it is the pairs of a scope of two paths when sift_agg_scope_matches says so (pairs_query then stands for it) */
 	Expr	   *key_expr;
-	Expr	   *lo_expr;
-	Expr	   *hi_expr;
+	List	   *lo_exprs;
+	List	   *hi_exprs;
+	List	   *lo_strats;
+	List	   *hi_strats;
 	Expr	   *month_expr;
 	List	   *scan_tlist;
 	ScopeSpec	spec;
@@ -115,7 +119,12 @@ extern AttrNumber sift_agg_scope_pairs_attno(const ScopePlan *p, const Var *v);
 extern bool sift_agg_scope_key_var(const ScopePlan *p, const Node *n);
 extern bool sift_agg_scope_key_filter(ScopePlan *p);
 extern bool sift_agg_scope_key_bound(ScopePlan *p);
+extern bool sift_agg_scope_runtime_stable_expr(Node *r);
 extern Node *sift_agg_strip_relabel(Node *n);
+
+/* window.c: time window predicates and date_trunc('month', ...) group expressions */
+extern bool sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op);
+extern bool sift_agg_scope_month_group(ScopePlan *p, Node *g);
 
 /* match.c: the pairs side and the scope of the relation that summarizes it */
 extern bool sift_agg_plain_table(const RangeTblEntry *rte);
