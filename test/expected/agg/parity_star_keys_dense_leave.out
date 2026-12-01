@@ -27,25 +27,31 @@ INSERT INTO dim SELECT 1, i FROM generate_series(1, 2500) i;
 INSERT INTO dim SELECT i, i * 10 FROM generate_series(2, 20) i;
 INSERT INTO dim VALUES (100000000, 999);
 CREATE FUNCTION pg_temp.star_same(q text) RETURNS TABLE (matching boolean, pushed boolean, nonempty boolean) LANGUAGE plpgsql AS $$
-DECLARE want text; got text;
+DECLARE want text; got text; plan text;
 BEGIN
 	SET LOCAL sift.enable_agg = off;
 	SET LOCAL enable_seqscan = on;
+	SET LOCAL enable_hashjoin = on;
+	SET LOCAL enable_mergejoin = on;
 	want := sift_helpers.sorted_rows(q);
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL enable_seqscan = off;
+	SET LOCAL enable_hashjoin = off;
+	SET LOCAL enable_mergejoin = off;
+	plan := sift_helpers.plan_text(q);
 	got := sift_helpers.sorted_rows(q);
 	RETURN QUERY SELECT
 		got IS NOT DISTINCT FROM want,
-		sift_helpers.plan_pushed(sift_helpers.plan_text(q)),
+		plan ~ 'Custom Scan \(Sift Aggregate\)' AND plan LIKE '%Lookup Joins:%',
 		want IS NOT NULL AND want <> '';
 END $$;
+-- f.k + 0 keeps semi/anti on star lookup (Sift Aggregate) instead of push/hash join.
 SELECT 'semi' AS join_kind, * FROM pg_temp.star_same(
-	'SELECT f.k % 7 AS g, count(*), sum(f.v) FROM facts f WHERE EXISTS (SELECT 1 FROM dim d WHERE d.k = f.k) GROUP BY 1'
+	'SELECT f.k % 7 AS g, count(*), sum(f.v) FROM facts f WHERE EXISTS (SELECT 1 FROM dim d WHERE d.k = f.k + 0) GROUP BY 1'
 )
 UNION ALL
 SELECT 'anti', * FROM pg_temp.star_same(
-	'SELECT f.k % 7 AS g, count(*), sum(f.v) FROM facts f WHERE NOT EXISTS (SELECT 1 FROM dim d WHERE d.k = f.k) GROUP BY 1'
+	'SELECT f.k % 7 AS g, count(*), sum(f.v) FROM facts f WHERE NOT EXISTS (SELECT 1 FROM dim d WHERE d.k = f.k + 0) GROUP BY 1'
 )
 UNION ALL
 SELECT 'left', * FROM pg_temp.star_same(
