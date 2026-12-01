@@ -84,6 +84,20 @@ fold_pair(TwoState *st, TwoFold *fold, TupleTableSlot *cell, TupleTableSlot *sp)
 	sift_two_fold_cell(fold, cell, sp);
 }
 
+typedef struct TwoSpillEmit
+{
+	TwoState   *st;
+	TwoFold    *fold;
+} TwoSpillEmit;
+
+static void
+fold_spilled_pair(void *arg, TupleTableSlot *cell, TupleTableSlot *sp)
+{
+	const TwoSpillEmit *se = arg;
+
+	fold_pair(se->st, se->fold, cell, sp);
+}
+
 /* every cell of the arms, and with a spine every pair of a cell and a spine row it matches, then the spine rows of a LEFT JOIN no cell matched */
 static void
 fold_arms(TwoState *st, TwoFold *fold, EState *estate)
@@ -92,6 +106,18 @@ fold_arms(TwoState *st, TwoFold *fold, EState *estate)
 	TupleTableSlot *none;
 	TupleTableSlot *sp;
 
+	if (hash != NULL && sift_two_hash_spilled(hash))
+	{
+		TwoSpillEmit se = {st, fold};
+		TupleDesc	cell_desc = st->arms != NIL ? ExecGetResultType(linitial(st->arms)) : NULL;
+
+		foreach_ptr(PlanState, arm, st->arms)
+			for (TupleTableSlot *cell = ExecProcNode(arm); !TupIsNull(cell); cell = ExecProcNode(arm))
+				sift_two_hash_put_cell(hash, cell);
+		sift_two_hash_join_spilled(hash, cell_desc, fold_spilled_pair, &se);
+		sift_two_hash_close(hash);
+		return;
+	}
 	foreach_ptr(PlanState, arm, st->arms)
 		for (TupleTableSlot *cell = ExecProcNode(arm); !TupIsNull(cell); cell = ExecProcNode(arm))
 		{

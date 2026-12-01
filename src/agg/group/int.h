@@ -118,7 +118,8 @@ struct SiftAggGroup
 	uint32		dist_off;
 	int			ndist;			/* COUNT(DISTINCT), SUM(DISTINCT) and AVG(DISTINCT) aggregates */
 	int		   *dagg;			/* the aggregate of each of them */
-	uint32		dvalued;		/* bit k: the slot k is a DISTINCT sum or average, whose values the set hands to the group's state */
+	uint64	   *dvalued;		/* bit k: the slot k is a DISTINCT sum or average, whose values the set hands to the group's state */
+	uint32		dvalued_words;
 	bool		dist_only;		/* the one aggregate is a COUNT(DISTINCT) of integers: a group has no state until the set of pairs is finished, and the set is where its existence is kept (slot ndist) */
 	bool		dist_done;		/* the sets of pairs are finished and have handed their counts to the groups */
 	int		   *dslot;			/* the slot of each aggregate in a distinct set (-1 for the others) */
@@ -354,6 +355,12 @@ group_row_takes(const SiftAggGroup *g, const SiftAggCall *a, uint16 r)
 extern uint64 group_group_hash(const AggSet *set, const void *key, uint32 klen, uint64 nulls);
 
 /* group_dist.c */
+static inline bool
+group_dist_valued(const SiftAggGroup *g, uint32 slot)
+{
+	return (slot >> 6) < g->dvalued_words && ((g->dvalued[slot >> 6] >> (slot & 63)) & 1) != 0;
+}
+
 extern void group_dist_init(SiftAggGroup *g);
 /* The rows of take (a bitmap of n_raw rows) of the batch for the COUNT(DISTINCT) aggregate j of a set of no keys */
 extern void group_dist_plain(SiftAggGroup *g, AggSet *set, int j, uint16 n_raw, const uint64 *take, SiftVec *const *argvec);

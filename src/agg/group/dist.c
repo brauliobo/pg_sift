@@ -24,6 +24,7 @@ group_dist_init(SiftAggGroup *g)
 {
 	const SiftAggSpec *spec = g->spec;
 	int			k = 0;
+	bool		has_valued = false;
 
 	g->dslot = palloc(Max(spec->naggs, 1) * sizeof(int));
 	g->dagg = palloc(Max(spec->naggs, 1) * sizeof(int));
@@ -33,11 +34,19 @@ group_dist_init(SiftAggGroup *g)
 		if (sift_agg_kind_distinct(spec->agg[j].kind))
 		{
 			g->dagg[k] = j;
-			g->dvalued |= (uint32) sift_agg_kind_valued(spec->agg[j].kind) << k;
+			has_valued |= sift_agg_kind_valued(spec->agg[j].kind);
 			g->dslot[j] = k++;
 		}
 	}
 	g->ndist = k;
+	if (has_valued)
+	{
+		g->dvalued_words = (uint32) ((k + 63) / 64);
+		g->dvalued = palloc0(g->dvalued_words * sizeof(uint64));
+		for (int i = 0; i < k; i++)
+			if (sift_agg_kind_valued(spec->agg[g->dagg[i]].kind))
+				g->dvalued[i >> 6] |= UINT64CONST(1) << (i & 63);
+	}
 	g->dist_only = spec->naggs == 1 && spec->agg[0].kind == SAGG_COUNT_DISTINCT && !dist_by_row(&spec->agg[0]);
 	g->dist_budget = k > 0 ? Min(g->budget / 2, (uint64) work_mem * 1024) : 0;
 	sift_dkey_init(&g->dkey, g->cx);
@@ -99,7 +108,7 @@ dist_emit(void *arg, uint32 slot, const uint8 *prefix, uint32 plen, uint64 count
 
 	uint8	   *state;
 
-	if ((g->dvalued >> slot) & 1)
+	if (group_dist_valued(g, slot))
 		return;
 	state = group_state(set, prefix, plen);
 	if (slot < (uint32) g->ndist)
@@ -226,8 +235,8 @@ dist_of(SiftAggGroup *g, AggSet *set)
 		set->dist = set->nk == 0 ? sift_distinct_create(g->cx, budget) : sift_distinct_create_grouped(g->cx, budget, dist_emit, set);
 		if (set->nk > 0 && g->gkeys != NULL)
 			sift_distinct_group_keys(set->dist, group_dist_key_hash, group_dist_key_equal);
-		if (g->dvalued != 0)
-			sift_distinct_visit_values(set->dist, g->dvalued, value_visit, set);
+		if (g->dvalued != NULL)
+			sift_distinct_visit_values(set->dist, g->dvalued, g->dvalued_words, value_visit, set);
 	}
 	return set->dist;
 }
@@ -941,7 +950,7 @@ group_dist_finish(SiftAggGroup *g)
 		if (set->nk == 0)
 			for (int k = 0; k < g->ndist; k++)
 			{
-				if ((g->dvalued >> k) & 1)
+				if (group_dist_valued(g, (uint32) k))
 					continue;
 				if (set->dict != NULL && set->dict[k].direct)
 					set->plain[g->dagg[k]].v0 = set->dict[k].direct_n;

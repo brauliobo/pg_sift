@@ -806,7 +806,10 @@ sift_agg_group_finish(SiftAggGroup *g)
 	group_spill_if_over(g);
 	group_mem_check(g, true);
 	if (g->gen != NULL)
+	{
 		agg_gen_finish(g->gen, g);
+		group_mem_check(g, true);
+	}
 	finish_in_cx(g);
 	MemoryContextSwitchTo(old);
 }

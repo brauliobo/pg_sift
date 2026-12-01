@@ -35,12 +35,14 @@ struct AggGenSort
 	SiftCut		cut;			/* the inputs of each group the transition function takes (agg/order/cut.h) */
 	int			ndcol;			/* DISTINCT, a rank cut: the columns that make two inputs equal (peers), with their equality functions ... */
 	int		   *dcol;
+	Oid		   *dcoll;
 	FmgrInfo   *deq;
 	int16	   *dlen;
 	bool	   *dbyval;
 	Datum	   *prev;			/* ... and the previous input's values */
 	bool	   *prevnull;
 	MemoryContext pcx;
+	MemoryContext tcx;
 };
 
 static int
@@ -93,6 +95,7 @@ agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 	s->vcol = palloc(Max(ga->nargs, 1) * sizeof(int));
 	nv = number_columns(ga, s->vcol);
 	s->dcol = palloc(Max(list_length(sl), 1) * sizeof(int));
+	s->dcoll = palloc(Max(list_length(sl), 1) * sizeof(Oid));
 	s->deq = palloc(Max(list_length(sl), 1) * sizeof(FmgrInfo));
 	s->dlen = palloc(Max(list_length(sl), 1) * sizeof(int16));
 	s->dbyval = palloc(Max(list_length(sl), 1) * sizeof(bool));
@@ -123,6 +126,7 @@ agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 		{
 			fmgr_info(get_opcode(sc->eqop), &s->deq[s->ndcol]);
 			get_typlenbyval(ga->arg[k].typid, &s->dlen[s->ndcol], &s->dbyval[s->ndcol]);
+			s->dcoll[s->ndcol] = coll[nk - 1];
 			s->dcol[s->ndcol++] = s->vcol[k];
 		}
 	}
@@ -130,6 +134,7 @@ agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 	/* MEM[MEM-AGG-26]: the inputs of the DISTINCT, ORDER BY and WITHIN GROUP aggregates of a scan (one tuplesort each, an equal part of work_mem, spilled to disk beyond it; the distinct inputs of the
 	 * previous tuple in a context of their own) */
 	s->pcx = AllocSetContextCreate(cx, "sift agg distinct", ALLOCSET_SMALL_SIZES);
+	s->tcx = AllocSetContextCreate(cx, "sift agg sort cmp", ALLOCSET_SMALL_SIZES);
 	s->put = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
 	s->get = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
 	s->ts = tuplesort_begin_heap(desc, nk, att, ops, coll, nf, mem_kb, NULL, TUPLESORT_NONE);
@@ -170,16 +175,21 @@ agg_gen_sort_put(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls
 static bool
 same_input(AggGenSort *s, bool samegroup)
 {
-	const Oid	collid = s->ga->ref->inputcollid;
 	bool		same = samegroup;
 	MemoryContext old;
 
-	for (int i = 0; same && i < s->ndcol; i++)
+	if (same && s->ndcol > 0)
 	{
-		bool		n;
-		Datum		d = slot_getattr(s->get, s->base + 1 + s->dcol[i], &n);
+		old = MemoryContextSwitchTo(s->tcx);
+		for (int i = 0; same && i < s->ndcol; i++)
+		{
+			bool		n;
+			Datum		d = slot_getattr(s->get, s->base + 1 + s->dcol[i], &n);
 
-		same = n == s->prevnull[i] && (n || DatumGetBool(FunctionCall2Coll(&s->deq[i], collid, s->prev[i], d)));
+			same = n == s->prevnull[i] && (n || DatumGetBool(FunctionCall2Coll(&s->deq[i], s->dcoll[i], s->prev[i], d)));
+		}
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(s->tcx);
 	}
 	if (same)
 		return true;
@@ -272,6 +282,7 @@ drain_mode(AggGen *gen, AggGenSort *s, AggAcc **accs)
 		const uint32 sid = (uint32) DatumGetInt32(slot_getattr(s->get, 1, &isnull));
 		const int64 count = DatumGetInt64(slot_getattr(s->get, 2, &isnull));
 		const Datum value = slot_getattr(s->get, s->base + 1, &isnull);
+		bool		eq = false;
 
 		CHECK_FOR_INTERRUPTS();
 		if (sid != cur)
@@ -280,16 +291,20 @@ drain_mode(AggGen *gen, AggGenSort *s, AggAcc **accs)
 				finish_mode_group(gen, ga, accs[cur], &run);
 			cur = sid;
 		}
-		if (run.count == 0)
+		if (run.count > 0)
 		{
-			run.value = datumCopy(value, ga->rbyval, ga->rlen);
-			run.count = count;
+			MemoryContext old = MemoryContextSwitchTo(s->tcx);
+
+			eq = DatumGetBool(FunctionCall2Coll(&s->deq[0], s->dcoll[0], run.value, value));
+			MemoryContextSwitchTo(old);
+			MemoryContextReset(s->tcx);
 		}
-		else if (DatumGetBool(FunctionCall2Coll(&s->deq[0], ga->ref->inputcollid, run.value, value)))
+		if (eq)
 			run.count += count;
 		else
 		{
-			finish_mode_run(ga, &run);
+			if (run.count > 0)
+				finish_mode_run(ga, &run);
 			run.value = datumCopy(value, ga->rbyval, ga->rlen);
 			run.count = count;
 		}
@@ -409,4 +424,5 @@ agg_gen_sort_end(AggGenSort *s)
 	ExecDropSingleTupleTableSlot(s->put);
 	ExecDropSingleTupleTableSlot(s->get);
 	MemoryContextDelete(s->pcx);
+	MemoryContextDelete(s->tcx);
 }
