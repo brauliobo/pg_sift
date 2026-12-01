@@ -315,7 +315,8 @@ plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gsta
 		plan_declared(rows, dicts, ci, dims, gstart, ng, plan);
 	else
 	{
-		int			kept = 0;
+		int			kept = 0,
+					njoint = 0;
 
 		nd = ranked(ci, nc, true, nc, dims);
 		ndist = ranked(ci, nc, false, SIFT_PREAGG_MAX_DIST, dist);
@@ -336,7 +337,10 @@ plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gsta
 		add_cube(plan, ci, nc, dims, 0, dist, ndist, true);
 		for (int i = 0; i < nd; i++)
 			add_cube(plan, ci, nc, &dims[i], 1, dist, ndist, true);
-		for (int njoint = nd; njoint > 1; njoint--)
+		for (int i = 0; i < nd; i++)
+			if (!rows->cols[dims[i]].key_leaf)
+				dims[njoint++] = dims[i];
+		for (; njoint > 1; njoint--)
 		{
 			SiftPreaggCubeDesc cd = cube_desc(ci, nc, dims, njoint, NULL, 0);
 

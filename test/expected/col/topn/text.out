@@ -69,8 +69,8 @@ INSERT INTO tx_q VALUES
 SELECT tag, tx_check(q) FROM tx_q ORDER BY tag COLLATE "C";
 NOTICE:  table "tx_a" does not exist, skipping
 NOTICE:  table "tx_b" does not exist, skipping
-       tag        |   tx_check   
-------------------+--------------
+       tag        |    tx_check     
+------------------+-----------------
  all_rows         | same 30000
  bytea_asc        | same+topn 25
  bytea_desc       | same+topn 25
@@ -81,7 +81,7 @@ NOTICE:  table "tx_b" does not exist, skipping
  int_then_text    | same+topn 30
  long_strings     | same+topn 12
  mixed_keys       | same+topn 30
- past_the_heap    | same 30000
+ past_the_heap    | same+topn 30000
  text_asc         | same+topn 25
  text_c           | same+topn 25
  text_c_desc      | same+topn 25

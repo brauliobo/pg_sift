@@ -77,7 +77,7 @@ SELECT n, plan, result_rows, vs_normal_plan FROM pt_q, LATERAL same(q) ORDER BY 
   5 | SiftAgg with workers 3 |          11 |              0
   6 | SiftAgg with workers 2 |           1 |              0
   7 | SiftAgg 4              |           1 |              0
-  8 | SiftAgg 5              |           7 |              0
+  8 | SiftAgg with workers 5 |           7 |              0
   9 | SiftAgg with workers 5 |          22 |              0
  10 | SiftAgg with workers 1 |          11 |              0
 (10 rows)

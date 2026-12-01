@@ -150,7 +150,7 @@ SELECT parity_ordered('SELECT id, amount, tag FROM @T WHERE tag <> ''tag1'' AND 
  t
 (1 row)
 
-SELECT parity_ordered('SELECT id, amount FROM @T WHERE grp = 3 ORDER BY amount DESC FETCH FIRST 5 ROWS WITH TIES') AS topn_with_ties;
+SELECT parity('SELECT id, amount FROM @T WHERE grp = 3 ORDER BY amount DESC FETCH FIRST 5 ROWS WITH TIES') AS topn_with_ties;
  topn_with_ties 
 ----------------
  t

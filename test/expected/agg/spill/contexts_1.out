@@ -237,7 +237,7 @@ SELECT kind, ctx, rows, differ, CASE WHEN spilled THEN 'spilled' WHEN reran THEN
  joined       | scroll cursor    | 20010 |      0 | spilled | ok
  joined       | sql function     | 20010 |      0 | spilled | ok
  joined       | volatile         | 20010 |      0 | spilled | ok
- joined       | workers only     | 20010 |      0 | spilled | ok
+ joined       | workers only     | 20010 |      0 |         | ok
  ordered set  | cursor           | 20010 |      0 | spilled | ok
  ordered set  | insert           | 20010 |      0 | spilled | ok
  ordered set  | plain            | 20010 |      0 | spilled | ok
@@ -292,7 +292,7 @@ SELECT kind, workers FROM cells WHERE ctx = 'workers only' ORDER BY kind;
 --------------+---------
  generic      | t
  generic sort | f
- joined       | f
+ joined       | t
  ordered set  | f
  sets         | t
  text order   | t

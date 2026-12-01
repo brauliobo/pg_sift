@@ -18,6 +18,7 @@ ALTER TABLE ak ALTER COLUMN pad SET STORAGE PLAIN;
 INSERT INTO ak SELECT i, abs(hashint4(i)) % 400, date '2024-01-01' + abs(hashint4(i + 3)) % 365, timestamp '2024-01-01' + i * interval '30 seconds', abs(hashint4(i + 5)) % 5000, (abs(hashint4(i + 9)) % 90000) / 100.0,
 	   md5(i::text) || md5(i::text || 'x') || md5(i::text || 'y')
 FROM generate_series(1, 105000) i;
+ALTER TABLE ak ALTER COLUMN amt SET STATISTICS 400;
 ANALYZE ak;
 CREATE INDEX ak_i ON ak USING sift_col (id, ent_id, d, created, score, amt, pad) WITH (key_cut = 'off', key_order = 'off');
 SELECT reloptions FROM pg_class WHERE relname = 'ak_i';

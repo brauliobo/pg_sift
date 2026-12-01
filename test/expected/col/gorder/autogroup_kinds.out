@@ -17,14 +17,15 @@ ALTER TABLE ak ALTER COLUMN pad SET STORAGE PLAIN;
 INSERT INTO ak SELECT i, abs(hashint4(i)) % 400, date '2024-01-01' + abs(hashint4(i + 3)) % 365, timestamp '2024-01-01' + i * interval '30 seconds', abs(hashint4(i + 5)) % 5000, (abs(hashint4(i + 9)) % 90000) / 100.0,
 	   md5(i::text) || md5(i::text || 'x') || md5(i::text || 'y')
 FROM generate_series(1, 105000) i;
+ALTER TABLE ak ALTER COLUMN amt SET STATISTICS 400;
 ANALYZE ak;
 CREATE INDEX ak_i ON ak USING sift_col (id, ent_id, d, created, score, amt, pad) WITH (key_cut = 'off', key_order = 'off');
-NOTICE:  sift_col index "ak_i": 2 automatic choices, 1 advice
+NOTICE:  sift_col index "ak_i": 3 automatic choices, 1 advice
 NOTICE:  sift_col index "ak_i" is column format minor 44, which a library before 4.3 cannot read
 SELECT reloptions FROM pg_class WHERE relname = 'ak_i';
-                                                                            reloptions                                                                             
--------------------------------------------------------------------------------------------------------------------------------------------------------------------
- {key_cut=off,key_order=off,"key_columns=auto: ent_id","order_array_group=auto: ent_id, created; d, score","order_array_columns=auto: id, d, created, score, amt"}
+                                                                                           reloptions                                                                                            
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ {key_cut=off,key_order=off,"key_columns=auto: ent_id","order_array_group=auto: ent_id, created; d, score","order_array_columns=auto: id, d, created, score, amt","point_tid_columns=auto: amt"}
 (1 row)
 
 SELECT sift.col_verify('ak_i');

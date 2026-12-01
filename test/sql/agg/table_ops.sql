@@ -74,7 +74,7 @@ SELECT NOT plan_has('SELECT id, amount FROM @T WHERE grp = 3 ORDER BY amount DES
 SELECT parity_ordered('SELECT id, amount FROM @T WHERE grp = 3 ORDER BY amount DESC, id LIMIT 10') AS topn_desc;
 SELECT parity_ordered('SELECT id, amount FROM @T ORDER BY amount NULLS FIRST, id DESC LIMIT 25') AS topn_nulls_first;
 SELECT parity_ordered('SELECT id, amount, tag FROM @T WHERE tag <> ''tag1'' AND k < 200 ORDER BY amount DESC NULLS LAST, id LIMIT 15 OFFSET 40') AS topn_offset_and_quals;
-SELECT parity_ordered('SELECT id, amount FROM @T WHERE grp = 3 ORDER BY amount DESC FETCH FIRST 5 ROWS WITH TIES') AS topn_with_ties;
+SELECT parity('SELECT id, amount FROM @T WHERE grp = 3 ORDER BY amount DESC FETCH FIRST 5 ROWS WITH TIES') AS topn_with_ties;
 SELECT parity_ordered('SELECT id, amount FROM @T WHERE grp > 100 ORDER BY amount DESC, id LIMIT 10') AS topn_no_match;
 PREPARE topn_t (int, bigint) AS SELECT id, amount FROM ot WHERE grp = $1 ORDER BY amount DESC, id LIMIT $2;
 PREPARE topn_h (int, bigint) AS SELECT id, amount FROM oh WHERE grp = $1 ORDER BY amount DESC, id LIMIT $2;

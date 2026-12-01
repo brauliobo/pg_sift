@@ -165,7 +165,7 @@ INSERT INTO ops VALUES
 	(16, 'group key (edge rows)', $q$SELECT @C, count(*) FROM @T WHERE id > 150000 AND id < 150013 GROUP BY @C$q$, 'n', 'Custom Scan (Sift Aggregate)', 'ft', false, '{}', '{}', 'k', NULL),
 	(17, 'count distinct (edge rows)', $q$SELECT count(DISTINCT @C), count(@C), count(*) FROM @T WHERE id > 150000 AND id < 150013$q$, 'n', 'Custom Scan (Sift Aggregate)', 'ft', false, '{}', '{}', 'k', NULL),
 	(18, 'qual = (edge rows)', $q$SELECT count(*), count(@C) FROM @T WHERE id > 150000 AND id < 150013 AND @C = @W$q$, 'n', 'Custom Scan (Sift Aggregate)', 'ft', false, '{}', '{}', 'k', NULL),
-	(20, 'parallel group key', $q$SELECT @C, count(*), sum(v) FROM @T GROUP BY @C$q$, 'n', 'Parallel Custom Scan (Sift Aggregate)', 'ft', true, '{uuid,numeric,char(n),bytea,name}', '{}', 'k', NULL),
+	(20, 'parallel group key', $q$SELECT @C, count(*), sum(v) FROM @T GROUP BY @C$q$, 'n', 'Parallel Custom Scan (Sift Aggregate)', 'ft', true, '{uuid,char(n),bytea,name}', '{}', 'k', NULL),
 	(21, 'parallel count distinct', $q$SELECT g, count(DISTINCT @C) FROM @T GROUP BY g$q$, 'n', 'Parallel Custom Scan (Sift Aggregate)', 'ft', true, '{char(n),bytea,name}', '{}', 'k', NULL),
 	(30, 'top-n', $q$SELECT id, @C FROM @T ORDER BY @C, id LIMIT 7$q$, 'o', 'Row Bound:', 'ft', false, '{}', '{}', 'v', 'Custom Scan (Sift Ordered Scan)'),
 	(31, 'top-n desc offset', $q$SELECT id, @C FROM @T ORDER BY @C DESC NULLS LAST, id DESC LIMIT 9 OFFSET 3$q$, 'o', 'Row Bound:', 'ft', false, '{}', '{}', 'v', 'Custom Scan (Sift Ordered Scan)'),
@@ -186,7 +186,7 @@ INSERT INTO ops VALUES
 	(60, 'partitioned key', $q$SELECT @C, count(*), sum(v) FROM @P GROUP BY @C$q$, 'n', 'Custom Scan (Sift Aggregate)', 'pp1', false, '{}', '{}', 'g', NULL),
 	(61, 'partitioned count distinct', $q$SELECT g, count(DISTINCT @C) FROM @P GROUP BY g$q$, 'n', 'Custom Scan (Sift Aggregate)', 'pp1', false, '{}', '{}', 'v', NULL),
 	(62, 'partitioned qual =', $q$SELECT g, count(*) FROM @P WHERE @C = @V GROUP BY g$q$, 'n', 'Custom Scan (Sift Aggregate)', 'pp1', false, '{}', '{}', 'v', NULL),
-	(70, 'parallel partitioned key', $q$SELECT @C, count(*), sum(v) FROM @P GROUP BY @C$q$, 'n', 'Parallel Custom Scan (Sift Aggregate)', 'pp1', true, '{uuid,numeric,char(n),bytea,name}', '{}', 'g', NULL),
+	(70, 'parallel partitioned key', $q$SELECT @C, count(*), sum(v) FROM @P GROUP BY @C$q$, 'n', 'Parallel Custom Scan (Sift Aggregate)', 'pp1', true, '{uuid,char(n),bytea,name}', '{}', 'g', NULL),
 	(71, 'parallel partitioned count distinct', $q$SELECT g, count(DISTINCT @C) FROM @P GROUP BY g$q$, 'n', 'Parallel Custom Scan (Sift Aggregate)', 'pp1', true, '{char(n),bytea,name}', '{}', 'v', NULL),
 	(80, 'parallel mixed key', $q$SELECT @C, count(*), sum(v) FROM @M GROUP BY @C$q$, 'n', 'Parallel Custom Scan (Sift Aggregate)', 'pm1', true, '{uuid,numeric,char(n),bytea,name}', '{}', 'g', NULL),
 	(81, 'parallel mixed count distinct', $q$SELECT g, count(DISTINCT @C) FROM @M GROUP BY g$q$, 'n', 'Parallel Custom Scan (Sift Aggregate)', 'pm1', true, '{uuid,numeric,char(n),bytea,name}', '{}', 'v', NULL);
@@ -244,7 +244,7 @@ FROM matrix GROUP BY ord, op ORDER BY ord;
  group key (edge rows)               |     12 |       0 | t       | t
  count distinct (edge rows)          |     12 |       0 | t       | t
  qual = (edge rows)                  |     12 |       0 | t       | t
- parallel group key                  |      2 |      10 | t       | t
+ parallel group key                  |      4 |       8 | t       | t
  parallel count distinct             |      6 |       6 | t       | t
  top-n                               |     12 |       0 | t       | t
  top-n desc offset                   |     12 |       0 | t       | t
@@ -265,7 +265,7 @@ FROM matrix GROUP BY ord, op ORDER BY ord;
  partitioned key                     |     12 |       0 | t       | t
  partitioned count distinct          |     12 |       0 | t       | t
  partitioned qual =                  |     12 |       0 | t       | t
- parallel partitioned key            |      2 |      10 | t       | t
+ parallel partitioned key            |      4 |       8 | t       | t
  parallel partitioned count distinct |      6 |       6 | t       | t
  parallel mixed key                  |      2 |      10 | t       | t
  parallel mixed count distinct       |      2 |      10 | t       | t
@@ -291,7 +291,7 @@ FROM matrix GROUP BY ord, op ORDER BY ord;
  group key (edge rows)               | agg     | agg     | agg     | agg     | agg     | agg
  count distinct (edge rows)          | agg     | agg     | agg     | agg     | agg     | agg
  qual = (edge rows)                  | agg     | agg     | agg     | agg     | agg     | agg
- parallel group key                  | agg     | refused | refused | refused | refused | refused
+ parallel group key                  | agg     | refused | agg     | refused | refused | refused
  parallel count distinct             | agg     | agg     | agg     | refused | refused | refused
  top-n                               | agg     | agg     | agg     | agg     | agg     | agg
  top-n desc offset                   | agg     | agg     | agg     | agg     | agg     | agg
@@ -312,7 +312,7 @@ FROM matrix GROUP BY ord, op ORDER BY ord;
  partitioned key                     | agg     | agg     | agg     | agg     | agg     | agg
  partitioned count distinct          | agg     | agg     | agg     | agg     | agg     | agg
  partitioned qual =                  | agg     | agg     | agg     | agg     | agg     | agg
- parallel partitioned key            | agg     | refused | refused | refused | refused | refused
+ parallel partitioned key            | agg     | refused | agg     | refused | refused | refused
  parallel partitioned count distinct | agg     | agg     | agg     | refused | refused | refused
  parallel mixed key                  | agg     | refused | refused | refused | refused | refused
  parallel mixed count distinct       | agg     | refused | refused | refused | refused | refused

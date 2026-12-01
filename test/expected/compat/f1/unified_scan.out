@@ -99,9 +99,9 @@ SELECT * FROM check_q($$SELECT a.grp, count(*) FROM u a JOIN u b ON b.id = a.pri
 (1 row)
 
 SELECT * FROM check_q($$SELECT d.g, x.id FROM (SELECT g FROM generate_series(0, 6) g) d, LATERAL (SELECT id FROM u WHERE u.grp = d.g ORDER BY price DESC, id LIMIT 1) x$$);
-       node        | text_index | same 
--------------------+------------+------
- Sift Ordered Scan | f          | t
+      node      | text_index | same 
+----------------+------------+------
+ Sift Aggregate | f          | t
 (1 row)
 
 CREATE TABLE up (id int, k int, v int);
