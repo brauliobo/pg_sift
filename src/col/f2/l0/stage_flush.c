@@ -255,7 +255,7 @@ append_refs(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const
 		pfree(recs);
 	}
 	if (done == SIFT_L0_NO_ROOM)
-		done = sift_l0_href_append(rel, p->part_id, p->key_lo, key_hi, refs, n);
+		done = sift_l0_href_append(rel, p->part_id, p->key_lo, key_hi, refs, n, &st->spec);
 	pfree(refs);
 	return done;
 }
