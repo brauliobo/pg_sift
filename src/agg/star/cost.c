@@ -3,6 +3,9 @@
 #include <math.h>
 
 #include "nodes/pathnodes.h"
+#if PG_VERSION_NUM < 180000
+#include "optimizer/cost.h"
+#endif
 
 #include "agg/cost/card.h"
 #include "agg/star/cost.h"
@@ -26,6 +29,19 @@ sift_agg_star_spill_reads(const SiftStarShape *sh, double rows, double strings, 
 	return log2(parts) + parts;
 }
 
+/* PG17 embeds disable_cost in child->total_cost; the initial read pays it once, so re-reads do not multiply it. */
+static Cost
+dim_reread_cost(const Path *child)
+{
+	Cost		cost = sift_agg_dim_cost(child);
+
+#if PG_VERSION_NUM < 180000
+	if (cost >= disable_cost)
+		cost -= floor(cost / disable_cost) * disable_cost;
+#endif
+	return cost;
+}
+
 Cost
 sift_agg_star_pass_cost(const SiftAggExt *x, List *children, Cost scan, double *passes)
 {
@@ -40,7 +56,7 @@ sift_agg_star_pass_cost(const SiftAggExt *x, List *children, Cost scan, double *
 
 		if (*passes > 1 && parts > 1)
 			return -1;
-		cost += (reads * *passes - 1) * sift_agg_dim_cost(child);
+		cost += (reads * *passes - 1) * dim_reread_cost(child);
 		*passes *= parts;
 	}
 	return cost + (*passes - 1) * scan;
