@@ -495,6 +495,10 @@ class Harness(unittest.TestCase):
         self.assertFalse(p.cascade)
         self.assertIn('db.run(RESTORED)', inspect.getsource(w5.ddl_am_type_tblspc_dump))
 
+    def test_lwlock_sampler_excludes_walwrite_only(self):
+        self.assertIn("wait_event_type = 'LWLock' AND wait_event IS DISTINCT FROM 'WALWrite'", collect.WAITS)
+        self.assertEqual(collect.WAITS.count("wait_event IS DISTINCT FROM 'WALWrite'"), 2)
+
 
 REAL = (run.reconnect, run.Psql)
 REAL_GONE = run.gone
