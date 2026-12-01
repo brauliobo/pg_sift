@@ -1,0 +1,1082 @@
+-- CREATE INDEX CONCURRENTLY validation scans a sift_table in a single pass via tuplesort_begin_datum, even at minimum maintenance_work_mem and sparse virtual blocks.
+CREATE EXTENSION IF NOT EXISTS pg_sift;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+SET client_min_messages = warning;
+SET sift.async_maintenance = off;
+SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
+CREATE TABLE events (id int NOT NULL, k int, payload text) USING sift_table WITH (autovacuum_enabled = false);
+\o /dev/null
+SELECT stmt
+FROM generate_series(500, 1, -1) g,
+LATERAL (VALUES
+	(1, format('INSERT INTO events SELECT g, g %% 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(%s, %s, -1) g', g * 16, (g - 1) * 16 + 1)),
+	(2, 'DISCARD ALL')
+) s(ord, stmt)
+ORDER BY g DESC, ord
+\gexec
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(8000, 7985, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7984, 7969, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7968, 7953, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7952, 7937, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7936, 7921, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7920, 7905, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7904, 7889, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7888, 7873, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7872, 7857, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7856, 7841, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7840, 7825, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7824, 7809, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7808, 7793, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7792, 7777, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7776, 7761, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7760, 7745, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7744, 7729, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7728, 7713, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7712, 7697, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7696, 7681, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7680, 7665, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7664, 7649, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7648, 7633, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7632, 7617, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7616, 7601, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7600, 7585, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7584, 7569, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7568, 7553, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7552, 7537, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7536, 7521, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7520, 7505, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7504, 7489, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7488, 7473, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7472, 7457, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7456, 7441, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7440, 7425, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7424, 7409, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7408, 7393, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7392, 7377, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7376, 7361, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7360, 7345, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7344, 7329, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7328, 7313, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7312, 7297, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7296, 7281, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7280, 7265, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7264, 7249, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7248, 7233, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7232, 7217, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7216, 7201, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7200, 7185, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7184, 7169, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7168, 7153, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7152, 7137, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7136, 7121, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7120, 7105, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7104, 7089, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7088, 7073, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7072, 7057, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7056, 7041, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7040, 7025, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7024, 7009, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(7008, 6993, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6992, 6977, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6976, 6961, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6960, 6945, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6944, 6929, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6928, 6913, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6912, 6897, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6896, 6881, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6880, 6865, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6864, 6849, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6848, 6833, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6832, 6817, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6816, 6801, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6800, 6785, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6784, 6769, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6768, 6753, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6752, 6737, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6736, 6721, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6720, 6705, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6704, 6689, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6688, 6673, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6672, 6657, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6656, 6641, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6640, 6625, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6624, 6609, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6608, 6593, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6592, 6577, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6576, 6561, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6560, 6545, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6544, 6529, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6528, 6513, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6512, 6497, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6496, 6481, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6480, 6465, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6464, 6449, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6448, 6433, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6432, 6417, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6416, 6401, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6400, 6385, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6384, 6369, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6368, 6353, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6352, 6337, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6336, 6321, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6320, 6305, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6304, 6289, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6288, 6273, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6272, 6257, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6256, 6241, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6240, 6225, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6224, 6209, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6208, 6193, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6192, 6177, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6176, 6161, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6160, 6145, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6144, 6129, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6128, 6113, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6112, 6097, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6096, 6081, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6080, 6065, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6064, 6049, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6048, 6033, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6032, 6017, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6016, 6001, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(6000, 5985, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5984, 5969, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5968, 5953, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5952, 5937, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5936, 5921, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5920, 5905, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5904, 5889, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5888, 5873, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5872, 5857, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5856, 5841, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5840, 5825, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5824, 5809, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5808, 5793, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5792, 5777, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5776, 5761, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5760, 5745, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5744, 5729, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5728, 5713, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5712, 5697, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5696, 5681, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5680, 5665, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5664, 5649, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5648, 5633, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5632, 5617, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5616, 5601, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5600, 5585, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5584, 5569, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5568, 5553, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5552, 5537, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5536, 5521, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5520, 5505, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5504, 5489, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5488, 5473, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5472, 5457, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5456, 5441, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5440, 5425, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5424, 5409, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5408, 5393, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5392, 5377, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5376, 5361, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5360, 5345, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5344, 5329, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5328, 5313, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5312, 5297, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5296, 5281, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5280, 5265, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5264, 5249, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5248, 5233, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5232, 5217, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5216, 5201, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5200, 5185, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5184, 5169, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5168, 5153, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5152, 5137, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5136, 5121, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5120, 5105, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5104, 5089, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5088, 5073, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5072, 5057, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5056, 5041, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5040, 5025, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5024, 5009, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(5008, 4993, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4992, 4977, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4976, 4961, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4960, 4945, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4944, 4929, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4928, 4913, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4912, 4897, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4896, 4881, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4880, 4865, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4864, 4849, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4848, 4833, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4832, 4817, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4816, 4801, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4800, 4785, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4784, 4769, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4768, 4753, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4752, 4737, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4736, 4721, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4720, 4705, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4704, 4689, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4688, 4673, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4672, 4657, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4656, 4641, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4640, 4625, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4624, 4609, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4608, 4593, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4592, 4577, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4576, 4561, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4560, 4545, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4544, 4529, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4528, 4513, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4512, 4497, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4496, 4481, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4480, 4465, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4464, 4449, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4448, 4433, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4432, 4417, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4416, 4401, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4400, 4385, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4384, 4369, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4368, 4353, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4352, 4337, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4336, 4321, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4320, 4305, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4304, 4289, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4288, 4273, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4272, 4257, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4256, 4241, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4240, 4225, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4224, 4209, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4208, 4193, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4192, 4177, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4176, 4161, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4160, 4145, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4144, 4129, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4128, 4113, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4112, 4097, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4096, 4081, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4080, 4065, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4064, 4049, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4048, 4033, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4032, 4017, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4016, 4001, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(4000, 3985, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3984, 3969, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3968, 3953, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3952, 3937, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3936, 3921, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3920, 3905, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3904, 3889, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3888, 3873, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3872, 3857, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3856, 3841, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3840, 3825, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3824, 3809, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3808, 3793, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3792, 3777, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3776, 3761, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3760, 3745, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3744, 3729, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3728, 3713, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3712, 3697, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3696, 3681, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3680, 3665, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3664, 3649, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3648, 3633, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3632, 3617, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3616, 3601, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3600, 3585, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3584, 3569, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3568, 3553, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3552, 3537, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3536, 3521, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3520, 3505, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3504, 3489, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3488, 3473, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3472, 3457, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3456, 3441, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3440, 3425, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3424, 3409, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3408, 3393, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3392, 3377, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3376, 3361, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3360, 3345, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3344, 3329, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3328, 3313, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3312, 3297, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3296, 3281, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3280, 3265, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3264, 3249, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3248, 3233, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3232, 3217, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3216, 3201, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3200, 3185, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3184, 3169, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3168, 3153, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3152, 3137, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3136, 3121, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3120, 3105, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3104, 3089, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3088, 3073, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3072, 3057, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3056, 3041, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3040, 3025, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3024, 3009, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(3008, 2993, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2992, 2977, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2976, 2961, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2960, 2945, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2944, 2929, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2928, 2913, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2912, 2897, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2896, 2881, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2880, 2865, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2864, 2849, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2848, 2833, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2832, 2817, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2816, 2801, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2800, 2785, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2784, 2769, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2768, 2753, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2752, 2737, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2736, 2721, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2720, 2705, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2704, 2689, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2688, 2673, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2672, 2657, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2656, 2641, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2640, 2625, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2624, 2609, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2608, 2593, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2592, 2577, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2576, 2561, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2560, 2545, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2544, 2529, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2528, 2513, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2512, 2497, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2496, 2481, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2480, 2465, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2464, 2449, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2448, 2433, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2432, 2417, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2416, 2401, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2400, 2385, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2384, 2369, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2368, 2353, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2352, 2337, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2336, 2321, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2320, 2305, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2304, 2289, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2288, 2273, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2272, 2257, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2256, 2241, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2240, 2225, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2224, 2209, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2208, 2193, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2192, 2177, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2176, 2161, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2160, 2145, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2144, 2129, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2128, 2113, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2112, 2097, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2096, 2081, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2080, 2065, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2064, 2049, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2048, 2033, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2032, 2017, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2016, 2001, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(2000, 1985, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1984, 1969, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1968, 1953, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1952, 1937, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1936, 1921, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1920, 1905, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1904, 1889, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1888, 1873, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1872, 1857, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1856, 1841, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1840, 1825, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1824, 1809, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1808, 1793, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1792, 1777, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1776, 1761, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1760, 1745, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1744, 1729, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1728, 1713, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1712, 1697, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1696, 1681, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1680, 1665, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1664, 1649, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1648, 1633, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1632, 1617, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1616, 1601, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1600, 1585, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1584, 1569, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1568, 1553, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1552, 1537, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1536, 1521, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1520, 1505, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1504, 1489, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1488, 1473, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1472, 1457, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1456, 1441, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1440, 1425, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1424, 1409, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1408, 1393, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1392, 1377, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1376, 1361, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1360, 1345, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1344, 1329, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1328, 1313, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1312, 1297, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1296, 1281, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1280, 1265, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1264, 1249, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1248, 1233, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1232, 1217, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1216, 1201, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1200, 1185, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1184, 1169, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1168, 1153, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1152, 1137, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1136, 1121, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1120, 1105, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1104, 1089, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1088, 1073, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1072, 1057, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1056, 1041, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1040, 1025, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1024, 1009, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(1008, 993, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(992, 977, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(976, 961, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(960, 945, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(944, 929, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(928, 913, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(912, 897, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(896, 881, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(880, 865, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(864, 849, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(848, 833, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(832, 817, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(816, 801, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(800, 785, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(784, 769, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(768, 753, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(752, 737, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(736, 721, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(720, 705, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(704, 689, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(688, 673, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(672, 657, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(656, 641, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(640, 625, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(624, 609, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(608, 593, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(592, 577, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(576, 561, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(560, 545, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(544, 529, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(528, 513, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(512, 497, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(496, 481, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(480, 465, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(464, 449, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(448, 433, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(432, 417, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(416, 401, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(400, 385, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(384, 369, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(368, 353, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(352, 337, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(336, 321, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(320, 305, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(304, 289, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(288, 273, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(272, 257, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(256, 241, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(240, 225, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(224, 209, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(208, 193, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(192, 177, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(176, 161, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(160, 145, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(144, 129, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(128, 113, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(112, 97, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(96, 81, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(80, 65, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(64, 49, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(48, 33, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(32, 17, -1) g
+DISCARD ALL
+INSERT INTO events SELECT g, g % 17, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) FROM generate_series(16, 1, -1) g
+DISCARD ALL
+\o
+SET client_min_messages = warning;
+SET sift.async_maintenance = off;
+SET sift.backend_cache_kb = 0;
+SET sift.enable_agg = off;
+SET sift.enable_scan = off;
+SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
+VACUUM events;
+SELECT pg_stat_force_next_flush();
+ pg_stat_force_next_flush 
+--------------------------
+ 
+(1 row)
+
+SELECT coalesce(sum(heap_blks_read + heap_blks_hit), 0) AS b0 FROM pg_statio_user_tables WHERE relname = 'events' \gset
+SELECT count(*) AS total_rows, sum(id) AS total_id, sum(length(payload)) AS total_len FROM events;
+ total_rows | total_id | total_len 
+------------+----------+-----------
+       8000 | 32004000 |    768000
+(1 row)
+
+SELECT pg_stat_force_next_flush();
+ pg_stat_force_next_flush 
+--------------------------
+ 
+(1 row)
+
+SELECT sum(heap_blks_read + heap_blks_hit) - :b0 AS single_pass FROM pg_statio_user_tables WHERE relname = 'events' \gset
+SET maintenance_work_mem = '64kB';
+SELECT sum(heap_blks_read + heap_blks_hit) AS b1 FROM pg_statio_user_tables WHERE relname = 'events' \gset
+CREATE INDEX CONCURRENTLY events_id_idx ON events (id);
+RESET maintenance_work_mem;
+RESET sift.backend_cache_kb;
+SELECT pg_stat_force_next_flush();
+ pg_stat_force_next_flush 
+--------------------------
+ 
+(1 row)
+
+SELECT sum(heap_blks_read + heap_blks_hit) - :b1 AS cic_blks FROM pg_statio_user_tables WHERE relname = 'events' \gset
+SELECT :cic_blks <= 3 * :single_pass AS cic_single_pass_bounded;
+ cic_single_pass_bounded 
+-------------------------
+ t
+(1 row)
+
+SELECT indisvalid FROM pg_index WHERE indexrelid = 'events_id_idx'::regclass;
+ indisvalid 
+------------
+ t
+(1 row)
+
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+SELECT count(*) AS idx_rows, sum(id) AS idx_sum FROM events WHERE id >= 0;
+ idx_rows | idx_sum  
+----------+----------
+     8000 | 32004000
+(1 row)
+
+RESET enable_seqscan;
+RESET enable_bitmapscan;
+DROP TABLE events;
+DROP EXTENSION pg_sift;

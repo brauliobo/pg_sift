@@ -2,150 +2,149 @@
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_limits() ORDER BY id;
-          id           |              macro              |        dflt         | unchanged | hooked 
------------------------+---------------------------------+---------------------+-----------+--------
- agg_case_conds        | SIFT_AGG_MAX_CASE               |                   4 | t         | f
- agg_derived           | SIFT_AGG_MAX_DERIVE             |                  64 | t         | f
- agg_join_keys         | JOIN_MAX_KEYS                   |                   8 | t         | f
- agg_lock_k            | SIFT_LOCK_MAX_K                 |                4096 | t         | f
- agg_text_arms         | SIFT_AGG_TEXT_MAX_ARMS          |                  16 | t         | f
- agg_topk_items        | SIFT_AGG_MAX_TOPK_ITEMS         |                  12 | t         | f
- agg_topk_k            | SIFT_TOPK_MAX_K                 |               65536 | t         | f
- any_list_rows         | ANY_LIST_MAX_ROWS               |              100000 | t         | f
- arena_slots           | ARENA_SLOTS                     |                 256 | t         | f
- arith_stack           | SIFT_ARITH_MAX_STACK            |                   8 | t         | f
- arith_tokens          | SIFT_ARITH_MAX_TOKENS           |                  32 | t         | f
- boost                 | SIFT_MAX_BOOST                  | 1000000000000000000 | t         | f
- calendar_groups       | SIFT_PAGG_CAL_GROUPS            |                1024 | t         | f
- cic_val_window_blocks | -                               |                 225 | t         | t
- col_leaves            | SIFT_COL_MAX_COLS               |                 128 | t         | t
- cube_dims             | SIFT_PAGG_MAX_DIMS              |                  16 | t         | f
- cube_groups           | SIFT_PAGG_DEF_GROUPS            |                 256 | t         | f
- cube_measures         | SIFT_PAGG_MAX_MEAS              |                   8 | t         | f
- defaults_attnum       | SIFT_DEFAULTS_MAX_ATTNUM        |                1664 | t         | f
- defaults_bytes        | SIFT_DEFAULTS_MAX_VALUE         |            16777216 | t         | f
- dict_block_bytes      | SIFT_DICT_BLOCK_MAX_BYTES       |               65535 | t         | t
- dict_bytes            | SIFT_COL_DICT_MAX_BYTES         |            67108864 | t         | f
- dict_entry            | SIFT_COL_DICT_MAX_ENTRY         |                 255 | t         | f
- dict_lookup_min       | CDICT_LOOKUP_MIN                |                1024 | t         | t
- dict_shm_cap_kb       | -                               |                4096 | t         | t
- dict_tsig_min         | CDICT_TSIG_MIN_KB               |                1024 | t         | t
- doc_length            | SIFT_MAX_DL                     |               65535 | t         | f
- eset_rows             | SIFT_ESET_ROWS                  |               16384 | t         | t
- explicit_groups       | SIFT_PAGG_CUBE_GROUPS           |                4096 | t         | f
- f2_granule_rows       | SIFT_GRANULE_ROWS               |                8192 | t         | t
- f2_leaves             | SIFT_F2_MAX_COLS                |                1024 | t         | t
- fields                | SIFT_MAX_FIELDS                 |                  14 | t         | f
- first_cols            | SIFT_AGG_FIRST_MAX_COLS         |                  32 | t         | f
- float_sum_rows        | SIFT_AGG_FSUM_MAX_ROWS          |        137438953472 | t         | f
- fsm_chain_slabs       | SIFT_FSM_CHAIN_SLABS            |                 203 | t         | t
- fsm_root_slabs        | SIFT_FSM_ROOT_SLABS             |                 200 | t         | t
- gcache_frames         | SIFT_F2_GCACHE_MAX_FRAMES       |                 512 | t         | f
- gcache_granules       | SIFT_F2_GCACHE_MAX_GRANULES     |                  64 | t         | f
- gord_free_rows        | SIFT_CGORD_FREE_MAX             |               65536 | t         | t
- gord_mem_rows         | SIFT_CGORD_MEM_MAX              |             2097152 | t         | t
- gord_pos_gap          | SIFT_CGORD_POS_MAX_GAP          |                1024 | t         | t
- gord_pos_pct          | SIFT_CGORD_POS_MAX_PCT          |                  75 | t         | t
- gord_seek_pct         | SIFT_CGORD_SEEK_MAX_PCT         |                 115 | t         | t
- int_digits            | SIFT_COL_MAX_SCALE              |                  18 | t         | f
- key_store_codes       | SIFT_KEYSTORE_MAX_CODES         |          1073741824 | t         | t
- kll_cols              | SIFT_F2_KLL_MAX_COLS            |                 256 | t         | f
- l0_slab_flush_rows    | SIFT_L0_SLAB_FLUSH_ROWS         |                4096 | t         | t
- layout_leaves         | SIFT_COLSRC_MAX_LEAVES          |                 128 | t         | f
- lookup_dense_max      | -                               |              524288 | t         | t
- lst_min_units         | LST_MIN_UNITS                   |                  64 | t         | t
- lst_share_div         | LST_SHARE_DIV                   |                  33 | t         | t
- maint_backoff_ms      | BACKOFF_MAX_MS                  |             3600000 | t         | f
- maint_workers         | SIFT_MAINT_MAX_WORKERS          |                 256 | t         | f
- max_segments          | SIFT_DIR_POLICY_MAX             |                1024 | t         | t
- max_wide_alloc_bytes  | -                               |          1073741823 | t         | t
- merge_disk_peak       | -                               |                   2 | t         | f
- merge_fanin           | MERGE_MAX_FANIN                 |                  64 | t         | f
- mirror_bytes          | SEG_MIRROR_BYTES                |                6144 | t         | t
- num_expr_bits         | -                               |                  95 | t         | f
- num_factors           | SIFT_VN_MAX_FACTORS             |                   3 | t         | f
- par_build_rows        | PAR_BUILD_ROWS                  |              150000 | t         | t
- par_build_workers     | MAX_WORKERS                     |                  15 | t         | f
- par_dist              | SIFT_PAR_MAX_DIST               |                  32 | t         | f
- par_group_keys        | SIFT_PAR_GROUP_MAX_KEYS         |                   5 | t         | f
- par_group_sums        | SIFT_PAR_GROUP_MAX_SUM          |                   6 | t         | f
- par_rows_keys         | SIFT_PAR_ROWS_MAX_KEYS          |                   3 | t         | f
- phrase_terms          | SIFT_MAX_PHRASE                 |                4096 | t         | t
- pivot_filters         | SIFT_PIVOT_MAX_FILTERS          |                  64 | t         | f
- point_cols            | SIFT_POINT_MAX_COLS             |                   8 | t         | f
- point_comp            | SIFT_POINT_MAX_COMP             |                   4 | t         | f
- point_values          | SIFT_POINT_MAX_VALUES           |                4096 | t         | f
- pre_census_units      | -                               |                  16 | t         | t
- preagg_dims           | SIFT_PREAGG_MAX_DIMS            |                   4 | t         | f
- preagg_meas           | SIFT_PREAGG_MAX_MEAS            |                   8 | t         | f
- preagg_rleaves        | SIFT_PREAGG_MAX_RLEAVES         |                  16 | t         | f
- prefetch_blocks       | SIFT_PREFETCH_MAX_BLKS          |                 512 | t         | f
- prefix_index          | SIFT_MAX_PREFIX_INDEX           |                  15 | t         | f
- presence_pct          | SIFT_CSET_PRES_PCT              |                   3 | t         | f
- progress_slots        | PROGRESS_SLOTS                  |                  64 | t         | f
- proj_cols             | SIFT_PROJ_MAX_COLS              |                  32 | t         | f
- quarantine_entries    | QUAR_ENTRIES                    |                1024 | t         | t
- query_bytes           | SIFT_QUERY_MAX_BYTES            |              262144 | t         | t
- query_depth           | SIFT_MAX_DEPTH                  |                1024 | t         | f
- query_leaves          | SIFT_MAX_LEAVES                 |               65535 | t         | f
- rank_batch_leaves     | RANK_BATCH_MAX_LEAVES           |                   4 | t         | f
- rank_batch_units      | RANK_BATCH_MAX_UNITS            |               65536 | t         | f
- regex_bytes           | SIFT_MAX_REGEX_BYTES            |                1000 | t         | f
- rollup_dims           | SIFT_PAGG_MAX_RDIMS             |                   6 | t         | f
- rollup_queue          | ROLLUP_QUEUE                    |                  64 | t         | f
- rollup_tuples         | SIFT_PAGG_ROLLUP_TUPLES         |                4096 | t         | f
- rollup_workers        | ROLLUP_WORKERS                  |                   8 | t         | f
- rollups               | SIFT_PAGG_MAX_ROLLUPS           |                   8 | t         | f
- rowbuf_elems          | ROWBUF_MAX_ELEMS                |           134217727 | t         | f
- rowbuf_rows           | ROWBUF_MAX_ROWS                 |            26843545 | t         | f
- rowlock_escalate_at   | SIFT_ROWLOCK_ESCALATE_AT        |               32768 | t         | t
- s3_part_min           | S3_PART_MIN                     |            16777216 | t         | t
- scan_filters          | SIFT_COLSRC_MAX_FILTERS         |                  64 | t         | f
- scope_batch_entries   | SIFT_SCOPE_BATCH_MAX_ENTRIES    |          2147483648 | t         | t
- semi_set              | SIFT_SEMI_MAX_SET               |               65536 | t         | f
- set_keys              | SIFT_CSET_LIMIT                 |                  32 | t         | f
- set_keys_max          | SIFT_CSET_LIMIT_MAX             |                1024 | t         | f
- shared_tables         | DIR_ENTRIES                     |                1024 | t         | f
- shred_elems           | SIFT_SHRED_DEFAULT_ELEMS        |             1048576 | t         | t
- shred_groups          | SIFT_SHRED_MAX_GROUPS           |                 256 | t         | f
- shred_key_bytes       | SIFT_SHRED_MAX_KEY_BYTES        |                 255 | t         | f
- shred_keys            | SIFT_SHRED_DEFAULT_KEYS         |               65536 | t         | t
- shred_leaves          | SIFT_SHRED_MAX_COLS             |                1024 | t         | f
- shred_spec_bytes      | SIFT_SHRED_MAX_SPEC_BYTES       |               65536 | t         | f
- shred_steps           | SIFT_SHRED_MAX_STEPS            |                  16 | t         | f
- shred_text            | SIFT_SHRED_MAX_TEXT             |             1048576 | t         | f
- skip_pending          | GORD_PEND_MAX                   |             1048576 | t         | t
- star_join_parts       | STAR_MAX_PARTS                  |               65536 | t         | f
- stream_aggs           | SIFT_AGG_STREAM_MAX_AGGS        |                  16 | t         | f
- stream_filters        | SIFT_AGG_STREAM_MAX_FILTERS     |                   4 | t         | f
- string_bytes          | SIFT_COL_MAX_VALUE              |          1073741823 | t         | t
- super_fan_max         | SIFT_SUPER_MAX_FAN              |                 256 | t         | f
- table_vblocks         | -                               |          4294967294 | t         | f
- tbl_f2_columns        | SIFT_TBL_F2_MAX_COLS            |                1600 | t         | f
- tbl_wbuf_min_kb       | SIFT_TBL_WBUF_MIN_KB            |                2048 | t         | t
- term_bytes            | SIFT_MAX_TERM_BYTES             |                 255 | t         | f
- term_tf               | SIFT_MAX_TF                     |                 255 | t         | f
- tier_single_put_max   | SIFT_TIER_SINGLE_PUT_MAX        |          5368709120 | t         | t
- unit_bytes            | SIFT_COL_UNIT_MAX_BYTES         |          1073741823 | t         | t
- unit_rows             | SIFT_COL_UNIT_MAX_ROWS          |               74496 | t         | f
- vexpr_args            | SIFT_VEXPR_MAX_ARGS             |                  65 | t         | f
- vexpr_masks           | SIFT_VEXPR_MAX_MASKS            |                  16 | t         | f
- vexpr_ops             | SIFT_VEXPR_MAX_OPS              |                 256 | t         | f
- vexpr_regs            | SIFT_VEXPR_MAX_REGS             |                  16 | t         | f
- wide_dict_bytes       | -                               |          1073741823 | t         | t
- wide_digits           | SIFT_COL_MAX_WIDE_SCALE         |                  38 | t         | f
- win_funcs             | SIFT_WIN_MAX_FUNCS              |                   8 | t         | f
- win_keys              | SIFT_WIN_MAX_KEYS               |                   4 | t         | f
- win_offset            | SIFT_WIN_MAX_OFFSET             |                4096 | t         | f
- win_regroup_groups    | RG_MAX_GROUPS                   |            33554431 | t         | f
- win_regroup_rows      | RG_MAX_ROWS                     |            67108863 | t         | f
- winx_filters          | SIFT_WINX_MAX_FILTERS           |                  64 | t         | f
- winx_funcs            | SIFT_WINX_MAX_FUNCS             |                  16 | t         | f
- winx_keys             | SIFT_WINX_MAX_KEYS              |                   4 | t         | f
- winx_offset           | SIFT_WINX_MAX_OFFSET            |                4096 | t         | f
- write_buffer_kb       | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | f
- zstd_dict_bytes       | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | f
-(141 rows)
+          id          |              macro              |        dflt         | unchanged | hooked 
+----------------------+---------------------------------+---------------------+-----------+--------
+ agg_case_conds       | SIFT_AGG_MAX_CASE               |                   4 | t         | f
+ agg_derived          | SIFT_AGG_MAX_DERIVE             |                  64 | t         | f
+ agg_join_keys        | JOIN_MAX_KEYS                   |                   8 | t         | f
+ agg_lock_k           | SIFT_LOCK_MAX_K                 |                4096 | t         | f
+ agg_text_arms        | SIFT_AGG_TEXT_MAX_ARMS          |                  16 | t         | f
+ agg_topk_items       | SIFT_AGG_MAX_TOPK_ITEMS         |                  12 | t         | f
+ agg_topk_k           | SIFT_TOPK_MAX_K                 |               65536 | t         | f
+ any_list_rows        | ANY_LIST_MAX_ROWS               |              100000 | t         | f
+ arena_slots          | ARENA_SLOTS                     |                 256 | t         | f
+ arith_stack          | SIFT_ARITH_MAX_STACK            |                   8 | t         | f
+ arith_tokens         | SIFT_ARITH_MAX_TOKENS           |                  32 | t         | f
+ boost                | SIFT_MAX_BOOST                  | 1000000000000000000 | t         | f
+ calendar_groups      | SIFT_PAGG_CAL_GROUPS            |                1024 | t         | f
+ col_leaves           | SIFT_COL_MAX_COLS               |                 128 | t         | t
+ cube_dims            | SIFT_PAGG_MAX_DIMS              |                  16 | t         | f
+ cube_groups          | SIFT_PAGG_DEF_GROUPS            |                 256 | t         | f
+ cube_measures        | SIFT_PAGG_MAX_MEAS              |                   8 | t         | f
+ defaults_attnum      | SIFT_DEFAULTS_MAX_ATTNUM        |                1664 | t         | f
+ defaults_bytes       | SIFT_DEFAULTS_MAX_VALUE         |            16777216 | t         | f
+ dict_block_bytes     | SIFT_DICT_BLOCK_MAX_BYTES       |               65535 | t         | t
+ dict_bytes           | SIFT_COL_DICT_MAX_BYTES         |            67108864 | t         | f
+ dict_entry           | SIFT_COL_DICT_MAX_ENTRY         |                 255 | t         | f
+ dict_lookup_min      | CDICT_LOOKUP_MIN                |                1024 | t         | t
+ dict_shm_cap_kb      | -                               |                4096 | t         | t
+ dict_tsig_min        | CDICT_TSIG_MIN_KB               |                1024 | t         | t
+ doc_length           | SIFT_MAX_DL                     |               65535 | t         | f
+ eset_rows            | SIFT_ESET_ROWS                  |               16384 | t         | t
+ explicit_groups      | SIFT_PAGG_CUBE_GROUPS           |                4096 | t         | f
+ f2_granule_rows      | SIFT_GRANULE_ROWS               |                8192 | t         | t
+ f2_leaves            | SIFT_F2_MAX_COLS                |                1024 | t         | t
+ fields               | SIFT_MAX_FIELDS                 |                  14 | t         | f
+ first_cols           | SIFT_AGG_FIRST_MAX_COLS         |                  32 | t         | f
+ float_sum_rows       | SIFT_AGG_FSUM_MAX_ROWS          |        137438953472 | t         | f
+ fsm_chain_slabs      | SIFT_FSM_CHAIN_SLABS            |                 203 | t         | t
+ fsm_root_slabs       | SIFT_FSM_ROOT_SLABS             |                 200 | t         | t
+ gcache_frames        | SIFT_F2_GCACHE_MAX_FRAMES       |                 512 | t         | f
+ gcache_granules      | SIFT_F2_GCACHE_MAX_GRANULES     |                  64 | t         | f
+ gord_free_rows       | SIFT_CGORD_FREE_MAX             |               65536 | t         | t
+ gord_mem_rows        | SIFT_CGORD_MEM_MAX              |             2097152 | t         | t
+ gord_pos_gap         | SIFT_CGORD_POS_MAX_GAP          |                1024 | t         | t
+ gord_pos_pct         | SIFT_CGORD_POS_MAX_PCT          |                  75 | t         | t
+ gord_seek_pct        | SIFT_CGORD_SEEK_MAX_PCT         |                 115 | t         | t
+ int_digits           | SIFT_COL_MAX_SCALE              |                  18 | t         | f
+ key_store_codes      | SIFT_KEYSTORE_MAX_CODES         |          1073741824 | t         | t
+ kll_cols             | SIFT_F2_KLL_MAX_COLS            |                 256 | t         | f
+ l0_slab_flush_rows   | SIFT_L0_SLAB_FLUSH_ROWS         |                4096 | t         | t
+ layout_leaves        | SIFT_COLSRC_MAX_LEAVES          |                 128 | t         | f
+ lookup_dense_max     | -                               |              524288 | t         | t
+ lst_min_units        | LST_MIN_UNITS                   |                  64 | t         | t
+ lst_share_div        | LST_SHARE_DIV                   |                  33 | t         | t
+ maint_backoff_ms     | BACKOFF_MAX_MS                  |             3600000 | t         | f
+ maint_workers        | SIFT_MAINT_MAX_WORKERS          |                 256 | t         | f
+ max_segments         | SIFT_DIR_POLICY_MAX             |                1024 | t         | t
+ max_wide_alloc_bytes | -                               |          1073741823 | t         | t
+ merge_disk_peak      | -                               |                   2 | t         | f
+ merge_fanin          | MERGE_MAX_FANIN                 |                  64 | t         | f
+ mirror_bytes         | SEG_MIRROR_BYTES                |                6144 | t         | t
+ num_expr_bits        | -                               |                  95 | t         | f
+ num_factors          | SIFT_VN_MAX_FACTORS             |                   3 | t         | f
+ par_build_rows       | PAR_BUILD_ROWS                  |              150000 | t         | t
+ par_build_workers    | MAX_WORKERS                     |                  15 | t         | f
+ par_dist             | SIFT_PAR_MAX_DIST               |                  32 | t         | f
+ par_group_keys       | SIFT_PAR_GROUP_MAX_KEYS         |                   5 | t         | f
+ par_group_sums       | SIFT_PAR_GROUP_MAX_SUM          |                   6 | t         | f
+ par_rows_keys        | SIFT_PAR_ROWS_MAX_KEYS          |                   3 | t         | f
+ phrase_terms         | SIFT_MAX_PHRASE                 |                4096 | t         | t
+ pivot_filters        | SIFT_PIVOT_MAX_FILTERS          |                  64 | t         | f
+ point_cols           | SIFT_POINT_MAX_COLS             |                   8 | t         | f
+ point_comp           | SIFT_POINT_MAX_COMP             |                   4 | t         | f
+ point_values         | SIFT_POINT_MAX_VALUES           |                4096 | t         | f
+ pre_census_units     | -                               |                  16 | t         | t
+ preagg_dims          | SIFT_PREAGG_MAX_DIMS            |                   4 | t         | f
+ preagg_meas          | SIFT_PREAGG_MAX_MEAS            |                   8 | t         | f
+ preagg_rleaves       | SIFT_PREAGG_MAX_RLEAVES         |                  16 | t         | f
+ prefetch_blocks      | SIFT_PREFETCH_MAX_BLKS          |                 512 | t         | f
+ prefix_index         | SIFT_MAX_PREFIX_INDEX           |                  15 | t         | f
+ presence_pct         | SIFT_CSET_PRES_PCT              |                   3 | t         | f
+ progress_slots       | PROGRESS_SLOTS                  |                  64 | t         | f
+ proj_cols            | SIFT_PROJ_MAX_COLS              |                  32 | t         | f
+ quarantine_entries   | QUAR_ENTRIES                    |                1024 | t         | t
+ query_bytes          | SIFT_QUERY_MAX_BYTES            |              262144 | t         | t
+ query_depth          | SIFT_MAX_DEPTH                  |                1024 | t         | f
+ query_leaves         | SIFT_MAX_LEAVES                 |               65535 | t         | f
+ rank_batch_leaves    | RANK_BATCH_MAX_LEAVES           |                   4 | t         | f
+ rank_batch_units     | RANK_BATCH_MAX_UNITS            |               65536 | t         | f
+ regex_bytes          | SIFT_MAX_REGEX_BYTES            |                1000 | t         | f
+ rollup_dims          | SIFT_PAGG_MAX_RDIMS             |                   6 | t         | f
+ rollup_queue         | ROLLUP_QUEUE                    |                  64 | t         | f
+ rollup_tuples        | SIFT_PAGG_ROLLUP_TUPLES         |                4096 | t         | f
+ rollup_workers       | ROLLUP_WORKERS                  |                   8 | t         | f
+ rollups              | SIFT_PAGG_MAX_ROLLUPS           |                   8 | t         | f
+ rowbuf_elems         | ROWBUF_MAX_ELEMS                |           134217727 | t         | f
+ rowbuf_rows          | ROWBUF_MAX_ROWS                 |            26843545 | t         | f
+ rowlock_escalate_at  | SIFT_ROWLOCK_ESCALATE_AT        |               32768 | t         | t
+ s3_part_min          | S3_PART_MIN                     |            16777216 | t         | t
+ scan_filters         | SIFT_COLSRC_MAX_FILTERS         |                  64 | t         | f
+ scope_batch_entries  | SIFT_SCOPE_BATCH_MAX_ENTRIES    |          2147483648 | t         | t
+ semi_set             | SIFT_SEMI_MAX_SET               |               65536 | t         | f
+ set_keys             | SIFT_CSET_LIMIT                 |                  32 | t         | f
+ set_keys_max         | SIFT_CSET_LIMIT_MAX             |                1024 | t         | f
+ shared_tables        | DIR_ENTRIES                     |                1024 | t         | f
+ shred_elems          | SIFT_SHRED_DEFAULT_ELEMS        |             1048576 | t         | t
+ shred_groups         | SIFT_SHRED_MAX_GROUPS           |                 256 | t         | f
+ shred_key_bytes      | SIFT_SHRED_MAX_KEY_BYTES        |                 255 | t         | f
+ shred_keys           | SIFT_SHRED_DEFAULT_KEYS         |               65536 | t         | t
+ shred_leaves         | SIFT_SHRED_MAX_COLS             |                1024 | t         | f
+ shred_spec_bytes     | SIFT_SHRED_MAX_SPEC_BYTES       |               65536 | t         | f
+ shred_steps          | SIFT_SHRED_MAX_STEPS            |                  16 | t         | f
+ shred_text           | SIFT_SHRED_MAX_TEXT             |             1048576 | t         | f
+ skip_pending         | GORD_PEND_MAX                   |             1048576 | t         | t
+ star_join_parts      | STAR_MAX_PARTS                  |               65536 | t         | f
+ stream_aggs          | SIFT_AGG_STREAM_MAX_AGGS        |                  16 | t         | f
+ stream_filters       | SIFT_AGG_STREAM_MAX_FILTERS     |                   4 | t         | f
+ string_bytes         | SIFT_COL_MAX_VALUE              |          1073741823 | t         | t
+ super_fan_max        | SIFT_SUPER_MAX_FAN              |                 256 | t         | f
+ table_vblocks        | -                               |          4294967294 | t         | f
+ tbl_f2_columns       | SIFT_TBL_F2_MAX_COLS            |                1600 | t         | f
+ tbl_wbuf_min_kb      | SIFT_TBL_WBUF_MIN_KB            |                2048 | t         | t
+ term_bytes           | SIFT_MAX_TERM_BYTES             |                 255 | t         | f
+ term_tf              | SIFT_MAX_TF                     |                 255 | t         | f
+ tier_single_put_max  | SIFT_TIER_SINGLE_PUT_MAX        |          5368709120 | t         | t
+ unit_bytes           | SIFT_COL_UNIT_MAX_BYTES         |          1073741823 | t         | t
+ unit_rows            | SIFT_COL_UNIT_MAX_ROWS          |               74496 | t         | f
+ vexpr_args           | SIFT_VEXPR_MAX_ARGS             |                  65 | t         | f
+ vexpr_masks          | SIFT_VEXPR_MAX_MASKS            |                  16 | t         | f
+ vexpr_ops            | SIFT_VEXPR_MAX_OPS              |                 256 | t         | f
+ vexpr_regs           | SIFT_VEXPR_MAX_REGS             |                  16 | t         | f
+ wide_dict_bytes      | -                               |          1073741823 | t         | t
+ wide_digits          | SIFT_COL_MAX_WIDE_SCALE         |                  38 | t         | f
+ win_funcs            | SIFT_WIN_MAX_FUNCS              |                   8 | t         | f
+ win_keys             | SIFT_WIN_MAX_KEYS               |                   4 | t         | f
+ win_offset           | SIFT_WIN_MAX_OFFSET             |                4096 | t         | f
+ win_regroup_groups   | RG_MAX_GROUPS                   |            33554431 | t         | f
+ win_regroup_rows     | RG_MAX_ROWS                     |            67108863 | t         | f
+ winx_filters         | SIFT_WINX_MAX_FILTERS           |                  64 | t         | f
+ winx_funcs           | SIFT_WINX_MAX_FUNCS             |                  16 | t         | f
+ winx_keys            | SIFT_WINX_MAX_KEYS              |                   4 | t         | f
+ winx_offset          | SIFT_WINX_MAX_OFFSET            |                4096 | t         | f
+ write_buffer_kb      | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | f
+ zstd_dict_bytes      | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | f
+(140 rows)
 
 -- a hooked limit is lowered for the session and comes back with RESET
 SET sift.test_limits = 'query_bytes=64, phrase_terms=3';
@@ -222,21 +221,20 @@ SHOW sift.test_limits;
 
 SET sift.test_limits = 'f2_granule_rows=0';
 ERROR:  limit "f2_granule_rows" must be positive
-SET sift.test_limits = 'fsm_chain_slabs=4,fsm_root_slabs=4,rowlock_escalate_at=64,f2_granule_rows=512,l0_slab_flush_rows=64,tbl_wbuf_min_kb=32,dict_shm_cap_kb=256,max_wide_alloc_bytes=4194304,lookup_dense_max=2048,cic_val_window_blocks=8';
+SET sift.test_limits = 'fsm_chain_slabs=4,fsm_root_slabs=4,rowlock_escalate_at=64,f2_granule_rows=512,l0_slab_flush_rows=64,tbl_wbuf_min_kb=32,dict_shm_cap_kb=256,max_wide_alloc_bytes=4194304,lookup_dense_max=2048';
 SELECT id, effective FROM sift._test_limits() WHERE effective <> dflt ORDER BY id;
-          id           | effective 
------------------------+-----------
- cic_val_window_blocks |         8
- dict_shm_cap_kb       |       256
- f2_granule_rows       |       512
- fsm_chain_slabs       |         4
- fsm_root_slabs        |         4
- l0_slab_flush_rows    |        64
- lookup_dense_max      |      2048
- max_wide_alloc_bytes  |   4194304
- rowlock_escalate_at   |        64
- tbl_wbuf_min_kb       |        32
-(10 rows)
+          id          | effective 
+----------------------+-----------
+ dict_shm_cap_kb      |       256
+ f2_granule_rows      |       512
+ fsm_chain_slabs      |         4
+ fsm_root_slabs       |         4
+ l0_slab_flush_rows   |        64
+ lookup_dense_max     |      2048
+ max_wide_alloc_bytes |   4194304
+ rowlock_escalate_at  |        64
+ tbl_wbuf_min_kb      |        32
+(9 rows)
 
 RESET sift.test_limits;
 -- 0 is a value: a query of any length is too long

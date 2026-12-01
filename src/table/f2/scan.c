@@ -35,6 +35,7 @@
 #include "core/maint/pacer.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/gcache.h"
+#include "table/f2/scan_int.h"
 #include "table/f2/scan_prune.h"
 #include "table/f2/slot.h"
 #include "table/f2/tbl.h"
@@ -124,12 +125,12 @@ cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, cons
 }
 
 static ScanUnit *
-list_units(Relation rel, SiftF2Store *store, uint64 *nunits)
+list_units(Relation rel, SiftF2Store *store, uint64 *nunits, const SiftTblF2Prune *prune)
 {
 	UnitCursor	c = {.view = sift_f2_parallel_view(rel, store, CurrentMemoryContext)};
 	UnitList	l = {.units = palloc(sizeof(ScanUnit) * 16),.cap = 16};
 
-	while (cursor_take(rel, store, &c, &l, NULL, NULL))
+	while (cursor_take(rel, store, &c, &l, NULL, prune))
 		;
 	*nunits = l.n;
 	return l.units;
@@ -171,7 +172,7 @@ sift_tbl_f2_parallelscan_estimate(Relation rel)
 	im = palloc(sizeof(ParImage));
 	im->relid = RelationGetRelid(rel);
 	im->cx = cx;
-	im->units = list_units(rel, sift_f2_store_open(rel), &im->nunits);
+	im->units = list_units(rel, sift_f2_store_open(rel), &im->nunits, sift_tbl_f2_prune_take_parallel(RelationGetRelid(rel)));
 	MemoryContextSwitchTo(TopTransactionContext);
 	sift_xact_touch();
 	if (!par_hooked)
@@ -270,8 +271,7 @@ typedef struct SiftTblF2Scan
 	const SiftTblF2Prune *prune;	/* the predicates whose zones leave a granule out, NULL: every granule is read */
 
 	SiftTblF2Page *page;
-	BlockNumber sample_blk;
-	OffsetNumber sample_max;
+	SiftTblF2Sample *sample;
 
 	uint64		an_next;		/* ANALYZE: the next granule of the block of the sample, and the end of them */
 	uint64		an_end;
@@ -360,7 +360,6 @@ sift_tbl_f2_scan_begin(Relation rel, Snapshot snapshot, int nkeys, struct ScanKe
 	s->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 scan");
 	s->rowcx = AllocSetContextCreate(s->cx, "sift f2 scan row", ALLOCSET_SMALL_SIZES);
 	s->pdel_part = 0;
-	s->sample_blk = InvalidBlockNumber;
 	sift_stage_flush(rel);
 	sift_tbl_f2_vis_begin(&s->vis, rel, snapshot);
 	s->delta = sift_col_delta_scan_begin(rel, &s->vis, s->cx, false);
@@ -484,7 +483,8 @@ sift_tbl_f2_scan_rescan(TableScanDesc scan, struct ScanKeyData *key pg_attribute
 	s->started = false;
 	s->span_lo = 0;
 	s->span_hi = s->total;
-	s->sample_blk = InvalidBlockNumber;
+	if (s->sample != NULL)
+		sift_tbl_f2_sample_reset(s->sample);
 #if PG_VERSION_NUM >= 180000
 	if ((scan->rs_flags & SO_TYPE_BITMAPSCAN) != 0 && !tbm_exhausted(&scan->st.rs_tbmiterator))
 		tbm_end_iterate(&scan->st.rs_tbmiterator);
@@ -871,10 +871,8 @@ page_sort(SiftTblF2Page *pg)
 }
 
 static void
-page_load(SiftTblF2Scan *s, BlockNumber vblock, const OffsetNumber *offsets, int noffsets)
+page_ensure(SiftTblF2Scan *s)
 {
-	PageLoad	pl = {.s = s,.vblock = vblock,.all = offsets == NULL};
-
 	if (s->page == NULL)
 	{
 		MemoryContext owner = sift_mem_allocset_create(s->cx, "sift f2 tid scan");
@@ -885,6 +883,14 @@ page_load(SiftTblF2Scan *s, BlockNumber vblock, const OffsetNumber *offsets, int
 		pg->cx    = AllocSetContextCreate(owner, "sift f2 page patches", ALLOCSET_SMALL_SIZES);
 		s->page   = pg;
 	}
+}
+
+static void
+page_load(SiftTblF2Scan *s, BlockNumber vblock, const OffsetNumber *offsets, int noffsets)
+{
+	PageLoad	pl = {.s = s,.vblock = vblock,.all = offsets == NULL};
+
+	page_ensure(s);
 	page_drop(s->page, false);
 	for (int i = 0; i < noffsets; i++)
 		pl.want[offsets[i]] = true;
@@ -908,38 +914,6 @@ page_emit(SiftTblF2Scan *s, TupleTableSlot *slot)
 }
 
 #if PG_VERSION_NUM >= 180000
-
-bool
-sift_tbl_f2_scan_bitmap_next_tuple(TableScanDesc scan, TupleTableSlot *slot, bool *recheck, uint64 *lossy_pages, uint64 *exact_pages)
-{
-	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
-
-	for (;;)
-	{
-		TBMIterateResult tbmres;
-
-		if (page_emit(s, slot))
-			return true;
-		if (!tbm_iterate(&scan->st.rs_tbmiterator, &tbmres))
-			return false;
-		CHECK_FOR_INTERRUPTS();
-		if (tbmres.lossy)
-		{
-			page_load(s, tbmres.blockno, NULL, -1);
-			(*lossy_pages)++;
-		}
-		else
-		{
-			OffsetNumber offsets[MaxHeapTuplesPerPage];
-			int			n = tbm_extract_page_tuple(&tbmres, offsets, lengthof(offsets));
-
-			page_load(s, tbmres.blockno, offsets, n);
-			(*exact_pages)++;
-		}
-		*recheck = tbmres.recheck;
-	}
-}
-
 #endif
 
 uint64
@@ -948,52 +922,52 @@ sift_tbl_f2_nvblocks(Relation rel)
 	return sift_col_meta_read(rel).next_vblock;
 }
 
-static BlockNumber
-nvblocks(Relation rel)
+BlockNumber
+sift_tbl_f2_nvblocks_clamped(Relation rel)
 {
 	return (BlockNumber) Min(sift_tbl_f2_nvblocks(rel), (uint64) MaxBlockNumber);
 }
 
-bool
-sift_tbl_f2_scan_sample_next_block(TableScanDesc scan, struct SampleScanState *scanstate)
+const struct SiftPlanSnapshot *
+sift_tbl_f2_scan_page_view(TableScanDesc scan, MemoryContext *owner)
 {
 	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
-	TsmRoutine *tsm = scanstate->tsmroutine;
-	BlockNumber nblocks = nvblocks(scan->rs_rd);
 
-	if (tsm->NextSampleBlock != NULL)
-		s->sample_blk = tsm->NextSampleBlock(scanstate, nblocks);
-	else
-		s->sample_blk = s->sample_blk == InvalidBlockNumber ? 0 : s->sample_blk + 1;
-	if (s->sample_blk >= nblocks)
-		s->sample_blk = InvalidBlockNumber;
-	if (s->sample_blk == InvalidBlockNumber)
-		return false;
-	page_load(s, s->sample_blk, NULL, -1);
-	s->sample_max = s->page->n > 0 ? s->page->off[s->page->n - 1] : 0;
-	return true;
+	page_ensure(s);
+	*owner = s->page->owner;
+	return sift_f2_tid_scan_view(s->page->scan);
+}
+
+void
+sift_tbl_f2_scan_page_load(TableScanDesc scan, BlockNumber vblock, const OffsetNumber *offsets, int noffsets)
+{
+	page_load((SiftTblF2Scan *) scan, vblock, offsets, noffsets);
 }
 
 bool
-sift_tbl_f2_scan_sample_next_tuple(TableScanDesc scan, struct SampleScanState *scanstate, TupleTableSlot *slot)
+sift_tbl_f2_scan_page_emit(TableScanDesc scan, TupleTableSlot *slot)
 {
-	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
-	SiftTblF2Page *pg = s->page;
-	OffsetNumber off;
+	return page_emit((SiftTblF2Scan *) scan, slot);
+}
 
-	while ((off = scanstate->tsmroutine->NextSampleTuple(scanstate, s->sample_blk, s->sample_max)) != InvalidOffsetNumber)
-	{
-		CHECK_FOR_INTERRUPTS();
-		while (pg->pos < pg->n && pg->off[pg->pos] < off)
-			pg->pos++;
-		if (pg->pos < pg->n && pg->off[pg->pos] == off)
-			return page_emit(s, slot);
-	}
-	return false;
+void
+sift_tbl_f2_scan_page_offsets(TableScanDesc scan, const OffsetNumber **off, uint16 *n, uint16 **pos)
+{
+	SiftTblF2Page *pg = ((SiftTblF2Scan *) scan)->page;
+
+	*off = pg->off;
+	*n = pg->n;
+	*pos = &pg->pos;
+}
+
+SiftTblF2Sample **
+sift_tbl_f2_scan_sample_slot(TableScanDesc scan)
+{
+	return &((SiftTblF2Scan *) scan)->sample;
 }
 
 bool
 sift_tbl_f2_tuple_tid_valid(TableScanDesc scan, ItemPointer tid)
 {
-	return ItemPointerGetBlockNumber(tid) < nvblocks(scan->rs_rd) && ItemPointerGetOffsetNumber(tid) >= 1 && ItemPointerGetOffsetNumber(tid) <= SIFT_TBL_ROWS_PER_VBLOCK;
+	return ItemPointerGetBlockNumber(tid) < sift_tbl_f2_nvblocks_clamped(scan->rs_rd) && ItemPointerGetOffsetNumber(tid) >= 1 && ItemPointerGetOffsetNumber(tid) <= SIFT_TBL_ROWS_PER_VBLOCK;
 }

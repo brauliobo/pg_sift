@@ -17,7 +17,7 @@ shared_buffers = 64MB
 max_wal_size = 1GB
 max_parallel_workers_per_gather = 0
 ${SIFT_TESTING:+sift.test_create_format1 = off
-sift.test_limits = 'f2_granule_rows=256,cic_val_window_blocks=8'}"
+sift.test_limits = 'f2_granule_rows=256'}"
 node_start vc || bail "start failed"
 sql vc "CREATE EXTENSION pg_sift" >/dev/null || bail "extension failed"
 D=$(dir vc)

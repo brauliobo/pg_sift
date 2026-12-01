@@ -55,6 +55,7 @@ typedef enum SiftAmKind
 #define SIFT_META_FLAG_UNKEYED		(UINT32_C(1) << 1)
 #define SIFT_META_FLAG_AUTO_PENDING	(UINT32_C(1) << 2)	/* format 2: built before the rows chose its jsonb paths: those leaves are not there and a qual on them is the heap's */
 #define SIFT_META_FLAG_DELETES_HEARD	(UINT32_C(1) << 3)	/* format 2: built under the lock that holds the writers out, with the track_changes trigger in place: track_witness and track_xid name it */
+#define SIFT_META_FLAG_VM_ORPHANS		(UINT32_C(1) << 4)	/* sift_table: an aborted insert or incomplete sweep may have left orphan index entries */
 
 typedef struct SiftMetaCommon
 {

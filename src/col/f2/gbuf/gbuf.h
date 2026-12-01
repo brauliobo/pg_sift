@@ -201,6 +201,7 @@ extern void sift_f2_visit_granules(Relation rel, SiftF2Store *store, uint64 tid_
 typedef SiftF2GranuleBuf *(*SiftF2GranuleLoader) (Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
 typedef struct SiftF2TidScan SiftF2TidScan;
 extern SiftF2TidScan *sift_f2_tid_scan_open(Relation rel, SiftF2Store *store, MemoryContext cx);
+extern const struct SiftPlanSnapshot *sift_f2_tid_scan_view(const SiftF2TidScan *scan);
 extern void sift_f2_tid_scan_visit(const SiftF2TidScan *scan, uint64 tid_lo, uint64 tid_hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg);
 
 /* The row of a TID, with a reference in loc->gb, whether published or still in a micro-slab. */

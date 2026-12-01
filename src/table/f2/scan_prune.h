@@ -20,5 +20,7 @@ extern bool sift_tbl_f2_prune_granule(const SiftTblF2Prune *p, Relation rel, con
 extern uint16 sift_tbl_f2_prune_rows(const SiftTblF2Prune *p, SiftF2GranuleBuf *gb, uint64 *sel);
 /* The executor hook that begins the scans of a plan with their predicates */
 extern void sift_tbl_f2_prune_init(void);
+/* Leader's compiled prune for the next parallel SeqScan on relid during Gather initialization; NULL if none */
+extern const SiftTblF2Prune *sift_tbl_f2_prune_take_parallel(Oid relid);
 
 #endif							/* SIFT_TABLE_F2_SCAN_PRUNE_H */

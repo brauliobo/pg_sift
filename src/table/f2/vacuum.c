@@ -73,14 +73,23 @@ typedef struct VacCtx
 	int			parts_done;		/* the parts the first pass has been through, of parts_total: the position of heap_blks_scanned */
 	int			parts_total;
 	BlockNumber nblocks;		/* the file when the VACUUM began: heap_blks_vacuumed counts against it */
+	SiftVmOrphanPrep *orphan_prep;
 } VacCtx;
 
 /* ---- the indexes ---- */
 
+typedef struct VacReapCtx
+{
+	TidStore   *ts;
+	const SiftVmOrphanPrep *prep;
+} VacReapCtx;
+
 static bool
 tid_reaped(ItemPointer itemptr, void *state)
 {
-	return TidStoreIsMember((TidStore *) state, itemptr);
+	const VacReapCtx *r = state;
+
+	return TidStoreIsMember(r->ts, itemptr) || (r->prep != NULL && sift_tbl_vm_orphan_prep_reaped(itemptr, r->prep));
 }
 
 static uint64
@@ -122,19 +131,21 @@ flush_batch(VacCtx *vc)
 {
 	MemoryContext old;
 	TidStore   *ts;
+	VacReapCtx	reap;
 
 	if (vc->ntids == 0)
 		return;
 	old = MemoryContextSwitchTo(vc->cx);
 	pg_qsort(vc->tids, vc->ntids, sizeof(uint64), sift_cmp_u64);
 	ts = batch_store(vc);
+	reap = (VacReapCtx) {.ts = ts,.prep = vc->orphan_prep};
 	sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_VACUUM_INDEX);
 	sift_f2_vacuum_progress_indexes(vc->nindexes, 0);
 	for (int i = 0; i < vc->nindexes; i++)
 	{
 		IndexVacuumInfo ivinfo = {.index = vc->indexes[i],.heaprel = vc->rel,.estimated_count = true,.message_level = DEBUG2,.strategy = vc->strategy};
 
-		vc->stats[i] = index_bulk_delete(&ivinfo, vc->stats[i], tid_reaped, ts);
+		vc->stats[i] = index_bulk_delete(&ivinfo, vc->stats[i], tid_reaped, &reap);
 		sift_f2_vacuum_progress_indexes(vc->nindexes, i + 1);
 	}
 	TidStoreDestroy(ts);
@@ -891,9 +902,17 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	vc.nblocks = RelationGetNumberOfBlocks(rel);
 	for (int i = 0; i < mr.n; i++)
 		vc.parts_total += (int) mr.entries[i].nparts;
+	uint32		seen_orphans = 0;
+	bool		already_swept;
+
 	collect_all(&vc, store, &mr, &cutoffs, oldest_fx, aggressive);
 	sift_f2_vacuum_progress_scanned(1, 1);
+	if (vc.ntids > 0 && vc.nindexes > 0)
+		vc.orphan_prep = sift_tbl_vm_orphan_prep(rel, oldest_fx, &seen_orphans);
 	flush_batch(&vc);
+	already_swept = sift_tbl_vm_orphan_prep_complete(vc.orphan_prep);
+	sift_tbl_vm_orphan_prep_free(vc.orphan_prep);
+	vc.orphan_prep = NULL;
 	if (vc.tids != NULL)
 		drop_tids(&vc);
 	sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_VACUUM_HEAP);
@@ -908,7 +927,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	}
 	settle_all(rel, store, &mr, &cutoffs, oldest_fx, target_fx, aggressive, vc.nblocks, elevel);
 	sift_f2_tier_maintain(rel, store, oldest_fx);
-	sift_tbl_vm_vacuum(rel, oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy);
+	sift_tbl_vm_vacuum(rel, oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen_orphans);
 	sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_INDEX_CLEANUP);
 	sift_f2_vacuum_progress_indexes(vc.nindexes, 0);
 	for (int i = 0; i < vc.nindexes; i++)
@@ -948,16 +967,15 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 bool
 sift_tbl_f2_scan_analyze_next_block(TableScanDesc scan, ReadStream *stream)
 {
+	const BlockNumber nblocks = Max(RelationGetNumberOfBlocks(scan->rs_rd), 1);
+
 	for (;;)
 	{
-		Buffer		buf = read_stream_next_buffer(stream, NULL);
-		BlockNumber blk;
+		const BlockNumber blk = sift_read_stream_next_block(stream);
 
-		if (!BufferIsValid(buf))
+		if (blk == InvalidBlockNumber)
 			return false;
-		blk = BufferGetBlockNumber(buf);
-		ReleaseBuffer(buf);
-		if (sift_tbl_f2_scan_analyze_granules(scan, blk, Max(RelationGetNumberOfBlocks(scan->rs_rd), 1)))
+		if (sift_tbl_f2_scan_analyze_granules(scan, blk, nblocks))
 			return true;
 	}
 }
