@@ -573,7 +573,7 @@ op_in(Run *r, const SiftVecOp *op)
 		const uint64 valid = act[w] & vword(r, in, w);
 		uint64		hit = set->has_nan ? act[w] & nword(r, in, w) : 0;
 
-		if (set->n == 0 && !set->has_null && !set->has_nan)
+		if (set->empty)
 		{
 			out->k[w] = act[w];
 			out->v[w] = neg ? act[w] : 0;

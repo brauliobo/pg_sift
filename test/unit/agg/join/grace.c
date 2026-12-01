@@ -22,13 +22,6 @@ ProcessInterrupts(void)
 	ereport(ERROR, (errcode(ERRCODE_QUERY_CANCELED), errmsg("canceling statement due to user request")));
 }
 
-static void
-emit(void *arg, const uint8 *probe, uint32 plen, const uint8 *build, uint32 blen)
-{
-	if (++emitted == 1)
-		InterruptPending = true;
-}
-
 typedef struct Row
 {
 	SiftGraceJoin *j;
@@ -43,7 +36,7 @@ typedef struct Row
 static SiftGraceJoin *
 join_new(void)
 {
-	return sift_gjoin_create(CurrentMemoryContext, SGJ_INNER, (uint64) 64 << 20, 0, emit, NULL);
+	return sift_gjoin_create(CurrentMemoryContext, SGJ_INNER, (uint64) 64 << 20, 0);
 }
 
 static void
@@ -64,7 +57,12 @@ probe(void *arg)
 {
 	Row		   *r = arg;
 
+	SiftJoinPair pair;
+
 	sift_gjoin_probe(r->j, r->key, r->klen, false, r->payload, r->plen);
+	while (sift_gjoin_probe_next(r->j, &pair))
+		if (++emitted == 1)
+			InterruptPending = true;
 }
 
 static void

@@ -19,6 +19,7 @@
 #include "parser/parsetree.h"
 #include "utils/spccache.h"
 
+#include "agg/star/cost.h"
 #include "agg/plan/int.h"
 #include "agg/engine.h"
 #include "agg/cost/card.h"
@@ -268,7 +269,11 @@ rows_path(AggPlan *p, uint32 k, double offered, Cost scan, double fed, List *dim
 void
 sift_agg_rows_add(AggPlan *p, uint32 k, double offered, Cost scan, List *dims, Cost dims_startup, Cost dims_total)
 {
-	add_path(p->out, rows_path(p, k, offered, scan, offered, dims, dims_startup, dims_total));
+	double passes;
+	const Cost extra = sift_agg_star_pass_cost(p->spec.ext, dims, scan, &passes);
+
+	if (extra >= 0)
+		add_path(p->out, rows_path(p, k, offered, scan, offered, dims, dims_startup + extra, dims_total + extra));
 }
 
 /* the plan of the rows over the sift_table relid and the cost of its scan */

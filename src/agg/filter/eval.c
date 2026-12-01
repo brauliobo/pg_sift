@@ -8,6 +8,7 @@
 #include <math.h>
 
 #include "catalog/pg_type_d.h"
+#include "common/hashfn.h"
 #include "utils/fmgrprotos.h"
 
 int
@@ -75,6 +76,8 @@ pred_value(const SiftVec *v, uint32 r, SiftPredKind kind)
 {
 	if (kind == SPK_F64)
 		return (SiftPredValue) {.f = ((const double *) v->data)[r]};
+	if (kind == SPK_WIDE)
+		return (SiftPredValue) {.wide = ((const sift_w128 *) v->data)[r]};
 	if (kind == SPK_NUM)
 		return (SiftPredValue) {.num = ((const Datum *) v->data)[r]};
 	if (kind == SPK_STR)
@@ -98,6 +101,8 @@ value_cmp(const void *a, const void *b, void *arg)
 			return cmp_i64(x->i, y->i);
 		case SPK_F64:
 			return sift_f8_cmp(x->f, y->f);
+		case SPK_WIDE:
+			return (x->wide > y->wide) - (x->wide < y->wide);
 		case SPK_NUM:
 			return DatumGetInt32(DirectFunctionCall2(numeric_cmp, x->num, y->num));
 		default:
@@ -105,11 +110,55 @@ value_cmp(const void *a, const void *b, void *arg)
 	}
 }
 
-void
-sift_in_set_sort(SiftInSet *set)
+static uint32
+value_hash(SiftPredKind kind, SiftPredValue value)
 {
-	if (set->n > 1)
-		qsort_arg(set->values, set->n, sizeof(*set->values), value_cmp, &set->kind);
+	switch (kind)
+	{
+		case SPK_INT:
+			return hash_bytes((const unsigned char *) &value.i, sizeof(value.i));
+		case SPK_WIDE:
+			return hash_bytes((const unsigned char *) &value.wide, sizeof(value.wide));
+		case SPK_NUM:
+			return DatumGetUInt32(DirectFunctionCall1(hash_numeric, value.num));
+		case SPK_F64:
+			if (isnan(value.f))
+				return 0;
+			if (value.f == 0)
+				value.f = 0;
+			return hash_bytes((const unsigned char *) &value.f, sizeof(value.f));
+		default:
+			return hash_bytes(value.s.bytes, value.s.len);
+	}
+}
+
+void
+sift_in_set_build(SiftInSet *set, MemoryContext cx)
+{
+	if (set->n <= 16)
+	{
+		if (set->n > 1)
+			qsort_arg(set->values, set->n, sizeof(*set->values), value_cmp, &set->kind);
+		return;
+	}
+	uint32 cap = 32;
+
+	while (cap < set->n * 2)
+		cap <<= 1;
+	set->mask = cap - 1;
+	set->lookup = MemoryContextAllocZero(cx, cap * sizeof(*set->lookup));
+	for (uint32 i = 0; i < set->n; i++)
+	{
+		uint32 slot = value_hash(set->kind, set->values[i]) & set->mask;
+
+		while (set->lookup[slot] != 0)
+		{
+			if (value_cmp(&set->values[i], &set->values[set->lookup[slot] - 1], &set->kind) == 0)
+				break;
+			slot = (slot + 1) & set->mask;
+		}
+		set->lookup[slot] = i + 1;
+	}
 }
 
 bool
@@ -118,6 +167,15 @@ sift_in_set_has(const SiftInSet *set, SiftPredValue value)
 	uint32		lo = 0,
 				hi = set->n;
 
+	if (set->lookup != NULL)
+	{
+		uint32 slot = value_hash(set->kind, value) & set->mask;
+
+		for (; set->lookup[slot] != 0; slot = (slot + 1) & set->mask)
+			if (value_cmp(&value, &set->values[set->lookup[slot] - 1], (void *) &set->kind) == 0)
+				return true;
+		return false;
+	}
 	while (lo < hi)
 	{
 		const uint32 mid = lo + (hi - lo) / 2;
@@ -136,14 +194,6 @@ sift_in_set_has(const SiftInSet *set, SiftPredValue value)
 bool
 sift_in_set_has_row(const SiftInSet *set, const SiftVec *v, uint32 r)
 {
-	if (set->kind == SPK_NUM && v->type != SVEC_DATUM)
-	{
-		Datum		num = sift_agg_native_datum(v, r, NUMERICOID, v->scale);
-		const bool	hit = sift_in_set_has(set, (SiftPredValue) {.num = num});
-
-		pfree(DatumGetPointer(num));
-		return hit;
-	}
 	return sift_in_set_has(set, pred_value(v, r, set->kind));
 }
 

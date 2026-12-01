@@ -37,11 +37,12 @@ typedef struct SiftAsofBatch
 	const int64 *ts;
 	const uint64 *key_valid;
 	const uint64 *ts_valid;
-	const uint64 *tag;			/* what the caller fetches the dim row by (its row id) */
+	const uint64 *tag;			/* the caller's identifier of the dim row */
 } SiftAsofBatch;
 
 /* The next batch (valid until the following call); false at the end of dim */
 typedef bool (*SiftAsofNext) (void *ctx, SiftAsofBatch *out);
+typedef void (*SiftAsofRetain) (void *ctx, uint64 tag);
 
 typedef struct SiftAsofHit
 {
@@ -60,7 +61,7 @@ typedef struct SiftAsofStats
 
 typedef struct SiftAsofStream SiftAsofStream;
 
-extern SiftAsofStream *sift_asof_open(MemoryContext cx, SiftAsofSpec spec, SiftAsofNext next, void *ctx);
+extern SiftAsofStream *sift_asof_open(MemoryContext cx, SiftAsofSpec spec, SiftAsofNext next, SiftAsofRetain retain, void *ctx);
 /* The match of a fact row; the rows with a non-NULL k and ts must come in nondecreasing (k, ts) order (a violation is an error) */
 extern SiftAsofHit sift_asof_probe(SiftAsofStream *s, int64 key, bool key_null, int64 ts, bool ts_null);
 extern const SiftAsofStats *sift_asof_stats(const SiftAsofStream *s);

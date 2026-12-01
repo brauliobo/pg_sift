@@ -26,9 +26,6 @@ typedef enum SiftJoinType
 	SGJ_ANTI
 } SiftJoinType;
 
-/* build is NULL for the probe row of a left join that matched nothing, and for the rows of an anti join; for a semi join, build is NULL too (the row is emitted once) */
-typedef void (*SiftJoinEmit) (void *arg, const uint8 *probe, uint32 probe_len, const uint8 *build, uint32 build_len);
-
 typedef struct SiftGraceStats
 {
 	uint64		build_rows;
@@ -42,17 +39,24 @@ typedef struct SiftGraceStats
 
 typedef struct SiftGraceJoin SiftGraceJoin;
 
-/* work_mem_bytes: the budget of the join, half of it for the build side; est_build_bytes: what the planner expects the build side to take (0: unknown) */
-extern SiftGraceJoin *sift_gjoin_create(MemoryContext cx, SiftJoinType type, uint64 work_mem_bytes, uint64 est_build_bytes, SiftJoinEmit emit, void *emit_arg);
+/* build is NULL for the probe row of a left join that matched nothing, and for the rows of an anti join; for a semi join, build is NULL too (the row is emitted once) */
+typedef struct SiftJoinPair
+{
+	const uint8 *probe;
+	uint32		plen;
+	const uint8 *build;
+	uint32		blen;
+} SiftJoinPair;
+
+/* The build side takes half of work_mem_bytes. est_build_bytes is zero when unknown. */
+extern SiftGraceJoin *sift_gjoin_create(MemoryContext cx, SiftJoinType type, uint64 work_mem_bytes, uint64 est_build_bytes);
 extern void sift_gjoin_build(SiftGraceJoin *j, const void *key, uint32 klen, bool key_null, const void *payload, uint32 plen);
 /* Every build row is in: the probe rows may come */
 extern void sift_gjoin_build_done(SiftGraceJoin *j);
 extern void sift_gjoin_probe(SiftGraceJoin *j, const void *key, uint32 klen, bool key_null, const void *payload, uint32 plen);
-/*
- * Joins the partitions that went to files, one probe row of a partition for each call: the rows are emitted as they are made, so that what the caller does not take is not joined and not kept. True
- * while there is more to join, false when every partition is. Every temporary file is closed when its partition is joined, and at sift_gjoin_free.
- */
-extern bool sift_gjoin_next(SiftGraceJoin *j);
+/* Exhaust each probe before giving the next. A pair is valid until the next call. */
+extern bool sift_gjoin_probe_next(SiftGraceJoin *j, SiftJoinPair *pair);
+extern bool sift_gjoin_next(SiftGraceJoin *j, SiftJoinPair *pair);
 extern const SiftGraceStats *sift_gjoin_stats(const SiftGraceJoin *j);
 extern void sift_gjoin_free(SiftGraceJoin *j);
 

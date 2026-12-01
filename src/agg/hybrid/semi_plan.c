@@ -288,22 +288,27 @@ has_extern_param(Node *node, void *context)
 	return IsA(node, Query) ? query_tree_walker((Query *) node, has_extern_param, context, 0) : expression_tree_walker(node, has_extern_param, context);
 }
 
+PlannedStmt *
+sift_hybrid_plan_base(SIFT_PLANNER_PARAMS)
+{
+	return prev_planner_hook ? prev_planner_hook(SIFT_PLANNER_ARGS(parse)) : standard_planner(SIFT_PLANNER_ARGS(parse));
+}
+
 static PlannedStmt *
 semi_planner(SIFT_PLANNER_PARAMS)
 {
-	planner_hook_type plan = prev_planner_hook ? prev_planner_hook : standard_planner;
 	Query	   *alt = sift_enable_scan && parse->commandType == CMD_SELECT && parse->hasSubLinks && parse->rowMarks == NIL ?
 		exists_as_arrays(parse) : NULL;
 	const bool	generic = alt != NULL && boundParams == NULL && has_extern_param((Node *) parse, NULL);
-	PlannedStmt *std = generic ? NULL : plan(SIFT_PLANNER_ARGS(parse));
+	PlannedStmt *std = generic ? NULL : sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse));
 	PlannedStmt *hyb;
 
 	if (alt == NULL)
 		return std;
-	hyb = plan(SIFT_PLANNER_ARGS(alt));
+	hyb = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
 	if (is_hybrid_node(hyb->planTree) && (std == NULL || hyb->planTree->total_cost <= std->planTree->total_cost))
 		return hyb;
-	return std != NULL ? std : plan(SIFT_PLANNER_ARGS(parse));
+	return std != NULL ? std : sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse));
 }
 
 void

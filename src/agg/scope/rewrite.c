@@ -17,6 +17,7 @@
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
+#include "utils/hsearch.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 
@@ -26,6 +27,7 @@
 /* The relations of the scopes of the sift_col indexes of the tables the statement reads: (relation, key column) of each path, and the relations a path reads */
 typedef struct ScopeRels
 {
+	HTAB	   *tables;
 	List	   *key_rel;
 	List	   *key_att;
 	List	   *rels;
@@ -91,8 +93,16 @@ tables_walker(Node *n, ScopeRels *s)
 		return query_tree_walker((Query *) n, tables_walker, s, QTW_EXAMINE_RTES_BEFORE);
 	if (!IsA(n, RangeTblEntry))
 		return expression_tree_walker(n, tables_walker, s);
-	if (((RangeTblEntry *) n)->rtekind == RTE_RELATION && ((RangeTblEntry *) n)->relkind == RELKIND_RELATION)
-		add_table(s, ((RangeTblEntry *) n)->relid);
+	const RangeTblEntry *rte = (RangeTblEntry *) n;
+
+	if (rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION)
+	{
+		bool		seen;
+
+		hash_search(s->tables, &rte->relid, HASH_ENTER, &seen);
+		if (!seen)
+			add_table(s, rte->relid);
+	}
 	return false;
 }
 
@@ -260,9 +270,11 @@ query_walker(Node *n, ScopeRels *s)
 bool
 sift_agg_scope_rewrite(Query *q, bool apply)
 {
-	ScopeRels	s = {.apply = apply};
+	HASHCTL ctl = {.keysize = sizeof(Oid), .entrysize = sizeof(Oid), .hcxt = CurrentMemoryContext};
+	ScopeRels s = {.apply = apply, .tables = hash_create("sift scope relations", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT)};
 
 	tables_walker((Node *) q, &s);
+	hash_destroy(s.tables);
 	if (s.rels == NIL)
 		return false;
 	query_walker((Node *) q, &s);

@@ -20,6 +20,7 @@
 #include "agg/star/keys.h"
 #include "agg/star/leaves.h"
 #include "agg/star/run.h"
+#include "agg/star/cost.h"
 #include "core/memtrack.h"
 
 #define STAR_MAX_PARTS	(1 << 16)
@@ -634,8 +635,7 @@ sift_agg_star_reads(const SiftAggExt *x, int d, double rows, double width, doubl
 {
 	const uint64 budget = star_budget(x);
 	SiftStarShape sh;
-	double		parts = 2,
-				strs,
+	double		strs,
 				bytes;
 
 	shape_of(x, d, budget, &sh);
@@ -646,17 +646,7 @@ sift_agg_star_reads(const SiftAggExt *x, int d, double rows, double width, doubl
 	*passes = 1;
 	if (bytes <= budget)
 		return 1;
-	if (!sift_star_parts_split(&sh))
-	{
-		const bool	chunks = sift_star_chunks(sh.mode, sh.on);
-
-		*passes = chunks ? ceil(bytes / budget) : 1;
-		return 2 + (chunks ? *passes : 0);
-	}
-	while (parts < STAR_MAX_PARTS && sift_star_table_est(&sh, rows / parts, strs) > budget / 2)
-		parts *= 2;
-	*passes = parts;
-	return log2(parts) + parts;
+	return sift_agg_star_spill_reads(&sh, rows, strs, bytes, STAR_MAX_PARTS, passes);
 }
 
 /* The pass sends the rows of a NULL key of preserved dimension d: the one of its first chunk of part 0, when its read passed over such rows or stopped short of the end of its plan (a chunk) */

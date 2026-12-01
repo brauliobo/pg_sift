@@ -13,6 +13,7 @@
 #ifndef SIFT_HYBRID_H
 #define SIFT_HYBRID_H
 
+#include "core/compat.h"
 #include "core/host.h"
 #include "core/tidbridge.h"
 
@@ -196,5 +197,7 @@ extern void sift_hybrid_b_emit(SiftHybridRun *run, SiftHybridSink sink, void *si
 
 /* The text of EXPLAIN: "A", "B" */
 extern const char *sift_hybrid_dir_name(SiftHybridDir dir);
+
+extern PlannedStmt *sift_hybrid_plan_base(SIFT_PLANNER_PARAMS);
 
 #endif							/* SIFT_HYBRID_H */

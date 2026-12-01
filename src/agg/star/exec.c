@@ -768,13 +768,11 @@ stab(const SiftStarDim *d, uint32 node, uint32 nl, uint32 nr, uint32 p, int64 x,
 {
 	uint32		mid;
 
-	if (nl > p || !hi_holds(d, d->rng_max[node], x))
+	if ((cap == 1 && n > 0) || nl > p || !hi_holds(d, d->rng_max[node], x))
 		return n;
 	if (nl == nr)
 	{
-		if (cap == 1 && n > 0)
-			out[0] = Min(out[0], d->rng_ord[nl]);
-		else if (n < cap)
+		if (n < cap)
 			out[n] = d->rng_ord[nl];
 		return n + 1;
 	}
@@ -783,21 +781,11 @@ stab(const SiftStarDim *d, uint32 node, uint32 nl, uint32 nr, uint32 p, int64 x,
 	return stab(d, 2 * node + 1, mid + 1, nr, p, x, out, cap, n);
 }
 
-static int
-row_cmp(const void *a, const void *b)
-{
-	const uint32 x = *(const uint32 *) a,
-				y = *(const uint32 *) b;
-
-	return (x > y) - (x < y);
-}
-
 static uint32
 sift_star_range_hits(const SiftStarDim *d, int64 x, uint32 *out, uint32 cap)
 {
 	uint32		lo = 0,
-				hi = d->nrng,
-				n;
+				hi = d->nrng;
 
 	/* the periods whose lo holds x are a prefix of the sorted order */
 	while (lo < hi)
@@ -819,9 +807,7 @@ sift_star_range_hits(const SiftStarDim *d, int64 x, uint32 *out, uint32 cap)
 			out[0] = d->rng_ord[lo - 1];
 		return 1;
 	}
-	n = stab(d, 1, 0, d->rng_size - 1, lo - 1, x, out, cap, 0);
-	qsort(out, Min(n, cap), sizeof(uint32), row_cmp);
-	return n;
+	return stab(d, 1, 0, d->rng_size - 1, lo - 1, x, out, cap, 0);
 }
 
 /* the first period that holds the point of the row (the rows that hold it are kept in the cursor), 1-based; 0 when none */

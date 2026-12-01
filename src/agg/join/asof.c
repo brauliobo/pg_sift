@@ -7,12 +7,14 @@ struct SiftAsofStream
 {
 	SiftAsofSpec spec;
 	SiftAsofNext next;
+	SiftAsofRetain retain;
 	void	   *ctx;
 	SiftAsofBatch b;
 	uint32		pos;			/* the next row of b not read */
 	bool		eof;
 	bool		have_prev_dim;
 	int64		prev_dim_key, prev_dim_ts;
+	bool		cand_in_batch;
 	bool		have_cand;		/* BACKWARD: the last dim row that qualified for the current fact key */
 	int64		cand_key, cand_ts;
 	uint64		cand_tag;
@@ -36,12 +38,13 @@ sift_asof_i64_of_f64(double v)
 }
 
 SiftAsofStream *
-sift_asof_open(MemoryContext cx, SiftAsofSpec spec, SiftAsofNext next, void *ctx)
+sift_asof_open(MemoryContext cx, SiftAsofSpec spec, SiftAsofNext next, SiftAsofRetain retain, void *ctx)
 {
 	SiftAsofStream *s = MemoryContextAllocZero(cx, sizeof(SiftAsofStream));
 
 	s->spec = spec;
 	s->next = next;
+	s->retain = retain;
 	s->ctx = ctx;
 	return s;
 }
@@ -79,6 +82,12 @@ peek_dim(SiftAsofStream *s)
 			SIFT_INVARIANT(!s->have_prev_dim || cmp2(s->prev_dim_key, s->prev_dim_ts, s->b.key[i], s->b.ts[i]) <= 0,
 						   "asof join: the dim rows are not in the order of (k, ts)");
 			return true;
+		}
+		if (s->cand_in_batch)
+		{
+			if (s->have_cand && s->retain != NULL)
+				s->retain(s->ctx, s->cand_tag);
+			s->cand_in_batch = false;
 		}
 		if (s->eof || !s->next(s->ctx, &s->b))
 		{
@@ -143,6 +152,7 @@ sift_asof_probe(SiftAsofStream *s, int64 key, bool key_null, int64 ts, bool ts_n
 				s->cand_key = dk;
 				s->cand_ts = dt;
 				s->cand_tag = s->b.tag[s->pos];
+				s->cand_in_batch = true;
 			}
 			take_dim(s);
 		}

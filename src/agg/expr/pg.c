@@ -10,6 +10,7 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
+#include "utils/datum.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
@@ -17,6 +18,7 @@
 #include "agg/datum.h"
 #include "agg/pg_exec.h"
 #include "agg/expr/pg.h"
+#include "core/memtrack.h"
 
 typedef struct PlanOkCtx
 {
@@ -399,6 +401,9 @@ sift_agg_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const Si
 	x->econtext = ps != NULL ? CreateExprContext(ps->state) : CreateStandaloneExprContext();
 	x->econtext->ecxt_scantuple = x->slot;
 	x->state = ExecInitExpr(e, ps);
+	get_typlenbyval(exprType((Node *) e), &x->eval_typlen, &x->eval_byval);
+	if (!x->eval_byval)
+		x->result_cx = sift_mem_allocset_create(cx, "sift expression results");
 	if (nin == 1 && (x->in[0].typid == TIMESTAMPOID || x->in[0].typid == TIMESTAMPTZOID))
 	{
 		const Var  *col;
@@ -429,6 +434,13 @@ eval_rows(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs)
 			ExecStoreVirtualTuple(slot);
 			MemoryContextSwitchTo(old);
 			x->vals[r] = ExecEvalExprSwitchContext(x->state, ec, &x->isnull[r]);
+			if (!x->eval_byval && !x->isnull[r])
+			{
+				old = MemoryContextSwitchTo(x->result_cx);
+				x->vals[r] = datumCopy(x->vals[r], false, x->eval_typlen);
+				MemoryContextSwitchTo(old);
+			}
+			ResetExprContext(ec);
 		}
 }
 
@@ -439,7 +451,8 @@ sift_agg_pgexpr_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatch
 	uint16		head_of[SIFT_VEC_LEN];
 
 	CHECK_FOR_INTERRUPTS();
-	ResetExprContext(x->econtext);
+	if (x->result_cx != NULL)
+		MemoryContextReset(x->result_cx);
 	if (x->step.us == 0)
 	{
 		eval_rows(x, in, bs);

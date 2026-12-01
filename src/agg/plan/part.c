@@ -9,11 +9,14 @@
 #include "postgres.h"
 
 #include "access/genam.h"
+#include "common/hashfn.h"
+#include "lib/stringinfo.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "parser/parsetree.h"
+#include "utils/hsearch.h"
 #include "utils/memutils.h"
 
 #include "agg/safety.h"
@@ -22,6 +25,7 @@
 #include "agg/cost/card.h"
 #include "agg/cost/model.h"
 #include "agg/source_rel.h"
+#include "col/api/rel.h"
 #include "core/memtrack.h"
 
 /* The attribute of the parent of app that the Var of the child's attribute stands for, 0 for a column of the child that is none of the parent's (a dropped one) */
@@ -236,20 +240,117 @@ typedef struct PartPlan
 	List	   *leaves;
 	bool		pg_derive;		/* the keys and arguments PostgreSQL's evaluator computes are not computed natively by the partitions that could (AggPlan.pg_derive) */
 	MemoryContext attempt;		/* the plan of a template: kept when every leaf compiles like it, reset for the next template */
+	MemoryContext signatures;
+	HTAB	   *compiled;
 	MemoryContext scratch;		/* the plan of one source of one leaf, reset after it is compared */
 	int			miss;			/* the leaf the last template failed on: the next one tries it first */
 } PartPlan;
 
+typedef struct PartSignature
+{
+	struct PartSignature *next;
+	int			len;
+	bool		alike;
+	char		data[FLEXIBLE_ARRAY_MEMBER];
+} PartSignature;
+
+typedef struct PartSignatureGroup
+{
+	uint64		hash;
+	PartSignature *entries;
+} PartSignatureGroup;
+
+static void
+source_signature(const AggPlan *p, Relation rel, StringInfo sig)
+{
+	const IndexOptInfo *ix = p->index;
+	const SiftColSchema *schema = p->sch.leaves;
+	const TupleDesc desc = RelationGetDescr(rel);
+
+	if (schema == NULL || p->sch.has_jsonb || schema->connected || schema->scoped ||
+		(ix != NULL && (ix->indexprs != NIL || ix->indpred != NIL)) ||
+		(p->is_table && desc->constr != NULL && desc->constr->has_generated_stored))
+		return;
+	initStringInfo(sig);
+	appendBinaryStringInfo(sig, (const char *) &p->ops, sizeof(p->ops));
+	appendBinaryStringInfo(sig, (const char *) &p->is_table, sizeof(p->is_table));
+	appendBinaryStringInfo(sig, (const char *) &desc->natts, sizeof(desc->natts));
+	if (ix != NULL)
+	{
+		appendBinaryStringInfo(sig, (const char *) &ix->nkeycolumns, sizeof(ix->nkeycolumns));
+		appendBinaryStringInfo(sig, (const char *) ix->indexkeys, ix->ncolumns * sizeof(int));
+		appendBinaryStringInfo(sig, (const char *) ix->opfamily, ix->nkeycolumns * sizeof(Oid));
+		appendBinaryStringInfo(sig, (const char *) ix->opcintype, ix->nkeycolumns * sizeof(Oid));
+		appendBinaryStringInfo(sig, (const char *) ix->indexcollations, ix->nkeycolumns * sizeof(Oid));
+	}
+	else
+	{
+		const uint16 nmap = p->tab_att != NULL ? p->sch.natts : 0;
+
+		appendBinaryStringInfo(sig, (const char *) &nmap, sizeof(nmap));
+		if (nmap != 0)
+			appendBinaryStringInfo(sig, (const char *) p->tab_att, nmap * sizeof(AttrNumber));
+		appendBinaryStringInfo(sig, (const char *) (p->sch.att_opfamily + 1), p->sch.natts * sizeof(Oid));
+	}
+	for (int i = 0; i < desc->natts; i++)
+	{
+		const Form_pg_attribute attr = TupleDescAttr(desc, i);
+
+		appendBinaryStringInfo(sig, (const char *) &attr->atttypid, sizeof(Oid));
+		appendBinaryStringInfo(sig, (const char *) &attr->atttypmod, sizeof(int32));
+	}
+	sift_cschema_serialize(schema, sig);
+	if (rel->rd_options != NULL)
+		appendBinaryStringInfo(sig, (const char *) rel->rd_options, VARSIZE_ANY(rel->rd_options));
+}
+
+static PartSignature *
+signature_entry(const PartPlan *pp, const StringInfoData *sig, bool *found)
+{
+	PartSignatureGroup *group;
+	PartSignature *entry;
+	uint64 hash;
+
+	*found = false;
+	if (sig->len == 0)
+		return NULL;
+	hash = hash_bytes_extended((const unsigned char *) sig->data, sig->len, 0);
+	group = hash_search(pp->compiled, &hash, HASH_ENTER, found);
+	if (!*found)
+		group->entries = NULL;
+	for (entry = group->entries; entry != NULL; entry = entry->next)
+		if (entry->len == sig->len && memcmp(entry->data, sig->data, entry->len) == 0)
+		{
+			*found = true;
+			return entry;
+		}
+	*found = false;
+	entry = MemoryContextAlloc(pp->signatures, offsetof(PartSignature, data) + sig->len);
+	entry->next = group->entries;
+	entry->len = sig->len;
+	memcpy(entry->data, sig->data, sig->len);
+	group->entries = entry;
+	return entry;
+}
+
+static bool
+bind_source(const PartPlan *pp, const SiftAggRelSource *s, AggPlan *p, StringInfo sig)
+{
+	Relation rel = sift_agg_source_open(s->reloid, s->is_table, AccessShareLock, NULL);
+	bool ok;
+
+	*p = (AggPlan) {.root = pp->root,.rel = pp->parent,.out = pp->out,.pg_derive = pp->pg_derive,.batch_ok = true};
+	ok = sift_agg_plan_bind(p, s, rel);
+	if (ok)
+		source_signature(p, rel, sig);
+	sift_agg_source_close(rel, s->is_table, NoLock);
+	return ok;
+}
+
 static bool
 compile_source(const PartPlan *pp, const SiftAggRelSource *s, AggPlan *p)
 {
-	Relation	rel = sift_agg_source_open(s->reloid, s->is_table, AccessShareLock, NULL);
-	bool		ok;
-
-	*p = (AggPlan) {.root = pp->root,.rel = pp->parent,.out = pp->out,.pg_derive = pp->pg_derive,.batch_ok = true};
-	ok = sift_agg_plan_bind(p, s, rel) && pp->compile(p, pp->stmt) && (s->part_att == NULL || sift_agg_spec_renames(&p->spec));
-	sift_agg_source_close(rel, s->is_table, NoLock);
-	return ok;
+	return pp->compile(p, pp->stmt) && (s->part_att == NULL || sift_agg_spec_renames(&p->spec));
 }
 
 /* What the plan is, whichever relation of a partition it reads */
@@ -267,8 +368,8 @@ layout_of(const AggPlan *p)
 static bool
 same_definition(const SiftAggRelSource *a, const SiftAggRelSource *b)
 {
-	return a->is_table == b->is_table && (a->is_table || (a->ix->ncolumns == b->ix->ncolumns &&
-		memcmp(a->ix->indexkeys, b->ix->indexkeys, sizeof(int) * a->ix->ncolumns) == 0 && memcmp(a->ix->opfamily, b->ix->opfamily, sizeof(Oid) * a->ix->ncolumns) == 0));
+	return a->is_table == b->is_table && (a->is_table || (a->ix->ncolumns == b->ix->ncolumns && a->ix->nkeycolumns == b->ix->nkeycolumns &&
+		memcmp(a->ix->indexkeys, b->ix->indexkeys, sizeof(int) * a->ix->ncolumns) == 0 && memcmp(a->ix->opfamily, b->ix->opfamily, sizeof(Oid) * a->ix->nkeycolumns) == 0));
 }
 
 static bool
@@ -276,7 +377,18 @@ compiles_alike(const PartPlan *pp, const SiftAggRelSource *s, List *layout)
 {
 	MemoryContext old = MemoryContextSwitchTo(pp->scratch);
 	AggPlan		p;
-	bool		ok = compile_source(pp, s, &p) && equal(layout_of(&p), layout);
+	StringInfoData sig = {0};
+	bool		ok = bind_source(pp, s, &p, &sig);
+
+	if (ok)
+	{
+		bool found;
+		PartSignature *entry = signature_entry(pp, &sig, &found);
+
+		ok = found ? entry->alike : compile_source(pp, s, &p) && equal(layout_of(&p), layout);
+		if (entry != NULL && !found)
+			entry->alike = ok;
+	}
 
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(pp->scratch);
@@ -308,10 +420,20 @@ compile_alike(PartPlan *pp, const LeafSources *leaves, int nleaves, const SiftAg
 	Oid		   *rels = palloc(nleaves * sizeof(Oid));
 	bool	   *is_table = palloc(nleaves * sizeof(bool));
 	List	   *layout;
+	StringInfoData sig = {0};
+	HASHCTL ctl = {.keysize = sizeof(uint64), .entrysize = sizeof(PartSignatureGroup)};
+	bool found;
+	PartSignature *entry;
 
-	if (!compile_source(pp, template, first))
+	if (!bind_source(pp, template, first, &sig) || !compile_source(pp, template, first))
 		return false;
 	layout = layout_of(first);
+	pp->signatures = sift_mem_allocset_create(pp->attempt, "sift partition signatures");
+	ctl.hcxt = pp->signatures;
+	pp->compiled = hash_create("sift partition source layouts", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	entry = signature_entry(pp, &sig, &found);
+	if (entry != NULL)
+		entry->alike = true;
 	for (int at = 0; at < nleaves; at++)
 	{
 		const int	k = leaf_at(pp, at);
@@ -320,11 +442,13 @@ compile_alike(PartPlan *pp, const LeafSources *leaves, int nleaves, const SiftAg
 		if (s == NULL)
 		{
 			pp->miss = k;
+			MemoryContextDelete(pp->signatures);
 			return false;
 		}
 		rels[k] = s->reloid;
 		is_table[k] = s->is_table;
 	}
+	MemoryContextDelete(pp->signatures);
 	first->spec.relid = rels[0];
 	first->spec.is_table = false;
 	first->spec.nparts = nleaves;

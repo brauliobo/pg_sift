@@ -11,10 +11,12 @@
 #include "optimizer/clauses.h"
 #include "optimizer/planner.h"
 #include "rewrite/rewriteManip.h"
+#include "utils/hsearch.h"
 #include "utils/memutils.h"
 
 #include "agg/plan_id.h"
 #include "agg/agg.h"
+#include "agg/hybrid/hybrid.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/key_push.h"
@@ -56,52 +58,176 @@ scannable_rel(Oid relid)
 	return found;
 }
 
-static bool reads_scannable_walker(Node *n, List **outer);
-
-/* the body of the CTE an entry of the innermost query of outer (the queries around it, innermost last) names reads such a table: walked below the query of its WITH */
-static bool
-cte_reads_scannable(const RangeTblEntry *rte, List *outer)
+typedef struct CteKey
 {
-	const int	at = list_length(outer) - 1 - (int) rte->ctelevelsup;
-	List	   *with;
+	const Query *owner;
+	const CommonTableExpr *cte;
+} CteKey;
 
-	if (at < 0)
-		return false;
-	with = list_copy_head(outer, at + 1);
-	foreach_node(CommonTableExpr, cte, ((Query *) list_nth(outer, at))->cteList)
-		if (strcmp(cte->ctename, rte->ctename) == 0)
-			return !cte->cterecursive && reads_scannable_walker(cte->ctequery, &with);
-	return false;
+typedef struct CteName
+{
+	const Query *owner;
+	char		name[NAMEDATALEN];
+} CteName;
+
+typedef struct NamedCte
+{
+	CteName		key;
+	const CommonTableExpr *cte;
+} NamedCte;
+
+typedef struct CteRead
+{
+	CteKey		key;
+	bool		scannable;
+	bool		shared_dependency;
+} CteRead;
+
+typedef struct RelRead
+{
+	Oid			oid;
+	bool		scannable;
+} RelRead;
+
+typedef struct ScanMemo
+{
+	HTAB	   *ctes;
+	HTAB	   *rels;
+	HTAB	   *names;
+	List	   *with_queries;
+	bool		collect_with;
+} ScanMemo;
+
+typedef struct ScanWalk
+{
+	ScanMemo   *memo;
+	List	   *outer;
+	bool		scannable;
+	bool		shared_dependency;
+} ScanWalk;
+
+static bool reads_scannable_walker(Node *n, ScanWalk *w);
+
+static HTAB *
+scan_memo_table(const char *name, Size key, Size entry)
+{
+	HASHCTL ctl = {.keysize = key, .entrysize = entry, .hcxt = CurrentMemoryContext};
+
+	return hash_create(name, 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 }
 
-/* does the tree read a table an aggregate scan reads, directly or through a CTE it names; outer: the queries around n, innermost last */
-static bool
-reads_scannable_walker(Node *n, List **outer)
+static CteRead *
+cte_read(ScanMemo *memo, List *outer, const CteKey *key)
 {
-	bool		found;
+	bool		exists;
+	CteRead    *read = hash_search(memo->ctes, key, HASH_ENTER, &exists);
 
+	if (!exists)
+	{
+		ScanWalk w = {.memo = memo, .outer = list_copy(outer)};
+
+		read->scannable = read->shared_dependency = false;
+		reads_scannable_walker(key->cte->ctequery, &w);
+		list_free(w.outer);
+		read->scannable = w.scannable;
+		read->shared_dependency = w.shared_dependency;
+	}
+	return read;
+}
+
+static void
+register_ctes(ScanWalk *w, Query *q)
+{
+	if (q->cteList == NIL)
+		return;
+	if (w->memo->ctes == NULL)
+	{
+		w->memo->ctes = scan_memo_table("sift CTE dependencies", sizeof(CteKey), sizeof(CteRead));
+		w->memo->names = scan_memo_table("sift CTE names", sizeof(CteName), sizeof(NamedCte));
+	}
+	if (w->memo->collect_with)
+		w->memo->with_queries = lappend(w->memo->with_queries, q);
+	foreach_node(CommonTableExpr, cte, q->cteList)
+	{
+		CteName key = {.owner = q};
+		NamedCte *entry;
+
+		strlcpy(key.name, cte->ctename, sizeof(key.name));
+		entry = hash_search(w->memo->names, &key, HASH_ENTER, NULL);
+		entry->cte = cte;
+	}
+}
+
+static void
+cte_reference(ScanWalk *w, const RangeTblEntry *rte)
+{
+	const int	at = list_length(w->outer) - 1 - (int) rte->ctelevelsup;
+	CteName		name;
+	const NamedCte *entry;
+	const CteRead *read;
+
+	if (at < 0 || rte->self_reference)
+		return;
+	memset(&name, 0, sizeof(name));
+	name.owner = list_nth(w->outer, at);
+	strlcpy(name.name, rte->ctename, sizeof(name.name));
+	entry = hash_search(w->memo->names, &name, HASH_FIND, NULL);
+	if (entry == NULL || entry->cte->cterecursive)
+		return;
+	const CteKey key = {name.owner, entry->cte};
+
+	read = hash_search(w->memo->ctes, &key, HASH_FIND, NULL);
+	if (read == NULL)
+	{
+		List *with = list_copy_head(w->outer, at + 1);
+
+		read = cte_read(w->memo, with, &key);
+		list_free(with);
+	}
+	w->scannable |= read->scannable;
+	w->shared_dependency |= key.cte->cterefcount > 1 || read->shared_dependency;
+}
+
+static bool
+reads_scannable_walker(Node *n, ScanWalk *w)
+{
 	if (n == NULL)
 		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Query))
 	{
-		*outer = lappend(*outer, n);
-		found = query_tree_walker((Query *) n, reads_scannable_walker, outer, QTW_EXAMINE_RTES_BEFORE);
-		*outer = list_delete_last(*outer);
-		return found;
+		w->outer = lappend(w->outer, n);
+		register_ctes(w, (Query *) n);
+		foreach_node(CommonTableExpr, cte, ((Query *) n)->cteList)
+		{
+			const CteKey key = {(Query *) n, cte};
+			const CteRead *read = cte_read(w->memo, w->outer, &key);
+
+			w->scannable |= read->scannable;
+			w->shared_dependency |= read->shared_dependency;
+		}
+		query_tree_walker((Query *) n, reads_scannable_walker, w, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_CTE_SUBQUERIES);
+		w->outer = list_delete_last(w->outer);
+		return false;
 	}
-	if (IsA(n, RangeTblEntry) && ((RangeTblEntry *) n)->rtekind == RTE_CTE)
-		return cte_reads_scannable((RangeTblEntry *) n, *outer);
 	if (IsA(n, RangeTblEntry))
-		return ((RangeTblEntry *) n)->rtekind == RTE_RELATION && scannable_rel(((RangeTblEntry *) n)->relid);
-	return expression_tree_walker(n, reads_scannable_walker, outer);
-}
+	{
+		const RangeTblEntry *rte = (RangeTblEntry *) n;
 
-static bool
-reads_scannable(Node *n, const Query *with)
-{
-	List	   *outer = with != NULL ? list_make1((Query *) with) : NIL;
+		if (rte->rtekind == RTE_CTE)
+			cte_reference(w, rte);
+		else if (rte->rtekind == RTE_RELATION)
+		{
+			bool		exists;
+			RelRead    *read = hash_search(w->memo->rels, &rte->relid, HASH_ENTER, &exists);
 
-	return reads_scannable_walker(n, &outer);
+			if (!exists)
+				read->scannable = scannable_rel(rte->relid);
+			w->scannable |= read->scannable;
+		}
+		return false;
+	}
+	return expression_tree_walker(n, reads_scannable_walker, w);
 }
 
 /*
@@ -109,12 +235,15 @@ reads_scannable(Node *n, const Query *with)
  * PostgreSQL itself refuses to inline the volatile, writing and self-referencing ones
  */
 static bool
-shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top)
+shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo *memo)
 {
 	const Query *body = castNode(Query, cte->ctequery);
+	const CteKey key = {owner, cte};
+	const CteRead *read = hash_search(memo->ctes, &key, HASH_FIND, NULL);
 
 	return !cte->cterecursive && cte->ctematerialized != CTEMaterializeNever && (cte->cterefcount > 1 || cte->ctematerialized == CTEMaterializeAlways) &&
-		body->commandType == CMD_SELECT && body->rowMarks == NIL && reads_scannable(cte->ctequery, owner) &&
+		body->commandType == CMD_SELECT && body->rowMarks == NIL && read != NULL && read->scannable &&
+		(cte->cterefcount <= 1 || !read->shared_dependency) &&
 		(sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE) || sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_EVALUATE));
 }
 
@@ -210,12 +339,10 @@ hoist(SubLink *sl, int n)
 typedef struct CteWalk
 {
 	Query	   *top;			/* the statement walked */
-	bool		mark;			/* write the shared CTEs NOT MATERIALIZED and hoist their IN sub-selects, or only count them */
+	ScanMemo   *memo;
 	int			found;
 	int			hoisted;
 } CteWalk;
-
-static bool cte_walker(Node *n, CteWalk *w);
 
 /* the shared CTEs of one WITH, each after the CTEs hoisted out of its body */
 static void
@@ -227,12 +354,11 @@ mark_ctes(Query *q, CteWalk *w)
 	{
 		Query	   *body = castNode(Query, cte->ctequery);
 
-		const bool	shared = shared_cte(cte, q, w->top);
+		const bool	shared = shared_cte(cte, q, w->top, w->memo);
 
 		if (shared)
-			w->found++;
-		if (shared && w->mark)
 		{
+			w->found++;
 			cte->ctematerialized = CTEMaterializeNever;
 			foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
 				if (IsA(qual, SubLink) && hoistable((SubLink *) qual, body->cteList == NIL && sift_agg_cte_drop_restated((SubLink *) qual, ctes)))
@@ -240,19 +366,7 @@ mark_ctes(Query *q, CteWalk *w)
 		}
 		ctes = lappend(ctes, cte);
 	}
-	if (w->mark)
-		q->cteList = ctes;
-}
-
-static bool
-cte_walker(Node *n, CteWalk *w)
-{
-	if (n == NULL)
-		return false;
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, cte_walker, w);
-	mark_ctes((Query *) n, w);
-	return query_tree_walker((Query *) n, cte_walker, w, 0);
+	q->cteList = ctes;
 }
 
 static bool
@@ -303,6 +417,16 @@ no_costlier(const Plan *a, const Plan *b)
 	return da != db ? da < db : ca <= cb * CTE_COST_FUZZ;
 }
 
+static void
+clear_cte_memo(ScanMemo *memo)
+{
+	if (memo->ctes == NULL)
+		return;
+	hash_destroy(memo->ctes);
+	hash_destroy(memo->names);
+	memo->ctes = memo->names = NULL;
+}
+
 static PlannedStmt *
 plan_query(SIFT_PLANNER_PARAMS)
 {
@@ -318,7 +442,9 @@ plan_query(SIFT_PLANNER_PARAMS)
 static PlannedStmt *
 plan_statement(SIFT_PLANNER_PARAMS)
 {
-	CteWalk		w = {.top = parse};
+	ScanMemo memo = {0};
+	ScanWalk scan;
+	CteWalk w = {.top = parse, .memo = &memo};
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext cx;
 	Query	   *alt;
@@ -329,44 +455,58 @@ plan_statement(SIFT_PLANNER_PARAMS)
 				keyed,
 				rows;
 
-	if (!sift_enable_agg || !reads_scannable((Node *) parse, NULL))
+	if (!sift_enable_agg)
 		return plan_query(SIFT_PLANNER_ARGS(parse));
+	memo.rels = scan_memo_table("sift scannable relations", sizeof(Oid), sizeof(RelRead));
+	scan = (ScanWalk) {.memo = &memo};
+	reads_scannable_walker((Node *) parse, &scan);
+	if (!scan.scannable)
+	{
+		clear_cte_memo(&memo);
+		hash_destroy(memo.rels);
+		return plan_query(SIFT_PLANNER_ARGS(parse));
+	}
 	if (parse->commandType == CMD_SELECT)
 		sift_agg_drop_unused_laterals(parse);
 	if (parse->commandType == CMD_SELECT && sift_json_build_object_calls(parse))
 		sift_json_build_object_swap(parse);
-	cte_walker((Node *) parse, &w);
-	priced = w.found > 0 || sift_agg_flat_decorrelate(parse, false) || sift_agg_lateral_union(parse, false) || sift_agg_invert_parents(parse, false) ||
-		sift_agg_inline_mappings(parse, false) || sift_agg_place_dimension_unnests(parse, false) || sift_agg_window_cut(parse, false) || sift_agg_first_value_distinct(parse, false) ||
-		sift_agg_factor_constants(parse, false) || sift_agg_union_partials(parse, false);
-	scoped = !priced && sift_agg_scope && sift_agg_scope_rewrite(parse, false);
-	keyed = sift_agg_key_push(parse, false);
-	priced |= scoped | keyed;
-	rows = sift_agg_having_to_where(parse, false) | sift_agg_inline_laterals(parse, false);
-	if (!priced && !rows)
-		return plan_query(SIFT_PLANNER_ARGS(parse));
-	alt = copyObject(parse);
-	w.mark = true;
-	w.top = alt;
-	cte_walker((Node *) alt, &w);
-	sift_agg_having_to_where(alt, true);
-	sift_agg_inline_laterals(alt, true);
-	sift_agg_inline_mappings(alt, true);
-	sift_agg_place_dimension_unnests(alt, true);
-	sift_agg_flat_decorrelate(alt, true);
-	sift_agg_invert_parents(alt, true);
-	sift_agg_factor_constants(alt, true);
-	sift_agg_lateral_union(alt, true);
-	sift_agg_union_partials(alt, true);
-	sift_agg_window_cut(alt, true);
-	sift_agg_first_value_distinct(alt, true);
-	sift_agg_key_push(alt, true);
-	if (sift_agg_scope)
-		sift_agg_scope_rewrite(alt, true);
-	plain = plan_query(SIFT_PLANNER_ARGS(parse));
+	clear_cte_memo(&memo);
 	cx = sift_mem_allocset_create(caller, "sift rewritten plan");
 	MemoryContextSwitchTo(cx);
-	rewritten = plan_query(SIFT_PLANNER_ARGS(alt));
+	alt = copyObject(parse);
+	w.top = alt;
+	memo.collect_with = true;
+	scan = (ScanWalk) {.memo = &memo};
+	reads_scannable_walker((Node *) alt, &scan);
+	foreach_ptr(Query, q, memo.with_queries)
+		mark_ctes(q, &w);
+	clear_cte_memo(&memo);
+	hash_destroy(memo.rels);
+
+	priced = w.found > 0;
+	rows = sift_agg_having_to_where(alt, true);
+	rows |= sift_agg_inline_laterals(alt, true);
+	priced |= sift_agg_inline_mappings(alt, true);
+	priced |= sift_agg_place_dimension_unnests(alt, true);
+	priced |= sift_agg_flat_decorrelate(alt, true);
+	priced |= sift_agg_invert_parents(alt, true);
+	priced |= sift_agg_factor_constants(alt, true);
+	priced |= sift_agg_lateral_union(alt, true);
+	priced |= sift_agg_union_partials(alt, true);
+	priced |= sift_agg_window_cut(alt, true);
+	priced |= sift_agg_first_value_distinct(alt, true);
+	keyed = sift_agg_key_push(alt, true);
+	scoped = sift_agg_scope && sift_agg_scope_rewrite(alt, true) && !priced;
+	priced |= scoped | keyed;
+	MemoryContextSwitchTo(caller);
+	plain = plan_query(SIFT_PLANNER_ARGS(parse));
+	if (!priced && !rows)
+	{
+		MemoryContextDelete(cx);
+		return plain;
+	}
+	MemoryContextSwitchTo(cx);
+	rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
 	MemoryContextSwitchTo(caller);
 	if (runs_agg_scan(rewritten) ? (!scoped || sift_agg_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
 		keyed && !sift_agg_force && !no_costlier(plain->planTree, rewritten->planTree))
