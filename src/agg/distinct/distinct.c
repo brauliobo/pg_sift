@@ -6,7 +6,7 @@
 #include "miscadmin.h"
 #include "catalog/pg_type_d.h"
 #include "utils/memutils.h"
-#include "utils/numeric.h"
+#include "utils/fmgrprotos.h"
 #include "utils/uuid.h"
 
 #include "agg/dictseen.h"
@@ -41,13 +41,13 @@ struct SiftDistinct
 	uint32		level;
 	uint64		budget;
 	DistEntry  *tab;
-	uint32		cap;
+	Size		cap;
 	uint64		nent;
 	DistChunk  *chunks;
 	uint64		arena_bytes;
 	uint32		chunk_size;
 	uint64	   *count;
-	uint32		ncount;
+	Size		ncount;
 	SiftSpillSet *spill;
 	uint32		resident;
 	bool		by_group;		/* the partitions are those of the groups: a grouped set whose table held several groups when it first spilled */
@@ -74,8 +74,7 @@ typedef struct DistGroupCount
 
 /* the table a reset keeps for the next use of the set: a larger one is given back */
 #define DIST_RESET_CAP		4096
-#define DIST_GROUP_CAP		512
-#define DIST_GROUP_FLUSH	(DIST_GROUP_CAP * 7 / 10)
+#define DIST_GROUP_FIRST_CAP	512
 
 /* MEM[MEM-AGG-08]: SiftDistinct budget accounting (table, arena, counts, the partition files of the spill set at 8KB a BufFile, and the spill scratch; was without the last two) */
 static uint64
@@ -176,8 +175,8 @@ dist_arena_copy(SiftDistinct *d, const void *key, uint32 len)
 static void
 dist_count_grow(SiftDistinct *d, uint32 slot)
 {
-	uint32		ncap = Max(Max(d->ncount * 2, slot + 1), 64);
-	uint64	   *n = MemoryContextAllocZero(d->cx, sizeof(uint64) * ncap);
+	Size			ncap = Max(Max(d->ncount * 2, (Size) slot + 1), 64);
+	uint64	   *n = MemoryContextAllocExtended(d->cx, sizeof(uint64) * ncap, MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 
 	if (d->count != NULL)
 	{
@@ -189,9 +188,9 @@ dist_count_grow(SiftDistinct *d, uint32 slot)
 }
 
 static void
-dist_tab_insert_raw(DistEntry *tab, uint32 cap, const DistEntry *e)
+dist_tab_insert_raw(DistEntry *tab, Size cap, const DistEntry *e)
 {
-	uint32		i = (uint32) e->hash & (cap - 1);
+	Size			i = e->hash & (cap - 1);
 
 	while (tab[i].key != NULL)
 		i = (i + 1) & (cap - 1);
@@ -200,13 +199,13 @@ dist_tab_insert_raw(DistEntry *tab, uint32 cap, const DistEntry *e)
 
 /* The table at ncap entries: the budget of the set bounds it, which may be over 1 GB */
 static void
-dist_tab_resize(SiftDistinct *d, uint32 ncap)
+dist_tab_resize(SiftDistinct *d, Size ncap)
 {
-	DistEntry  *n = MemoryContextAllocHuge(d->cx, sizeof(DistEntry) * ncap);
+	DistEntry  *n = MemoryContextAllocHuge(d->cx, mul_size(sizeof(DistEntry), ncap));
 
 	memset(n, 0, sizeof(DistEntry) * ncap);
 
-	for (uint32 i = 0; i < d->cap; i++)
+	for (Size i = 0; i < d->cap; i++)
 		if (d->tab[i].key != NULL)
 			dist_tab_insert_raw(n, ncap, &d->tab[i]);
 	if (d->tab != NULL)
@@ -301,7 +300,7 @@ dist_groups_spread(const SiftDistinct *d)
 	uint64		keys[SIFT_SPILL_MAX_PARTS] = {0};
 	uint64		fullest = 0;
 
-	for (uint32 i = 0; i < d->cap; i++)
+	for (Size i = 0; i < d->cap; i++)
 		if (d->tab[i].key != NULL)
 			fullest = Max(fullest, ++keys[dist_group_part(d, d->tab[i].key)]);
 	return fullest * nparts < 2 * d->nent;
@@ -352,7 +351,7 @@ dist_evict(SiftDistinct *d)
 {
 	uint32		keep;
 	DistEntry  *old = d->tab;
-	uint32		oldcap = d->cap;
+	Size			oldcap = d->cap;
 	DistChunk  *oldchunks = d->chunks;
 	uint64		kept = 0;
 
@@ -367,7 +366,7 @@ dist_evict(SiftDistinct *d)
 	keep = d->resident;
 	d->st.max_level = Max(d->st.max_level, d->level + 1);
 
-	for (uint32 i = 0; i < oldcap; i++)
+	for (Size i = 0; i < oldcap; i++)
 		if (old[i].key != NULL && dist_part(d, old[i].hash, old[i].key) == keep)
 			kept++;
 	d->tab = NULL;
@@ -376,14 +375,14 @@ dist_evict(SiftDistinct *d)
 	d->arena_bytes = 0;
 	if (kept > 0)
 	{
-		uint32		ncap = DIST_MIN_CAP;
+		Size			ncap = DIST_MIN_CAP;
 
 		while ((uint64) ncap * 7 < kept * 10 + 10)
 			ncap <<= 1;
 		dist_tab_resize(d, ncap);
 	}
 	d->nent = 0;
-	for (uint32 i = 0; i < oldcap; i++)
+	for (Size i = 0; i < oldcap; i++)
 	{
 		DistEntry  *e = &old[i];
 
@@ -463,7 +462,7 @@ dist_reserve(SiftDistinct *d, uint64 hash, uint32 slot, const void *key, uint32 
 static void
 dist_add_with(SiftDistinct *d, uint64 h, uint32 slot, const void *key, uint32 len)
 {
-	uint32		i;
+	Size			i;
 	DistEntry	e;
 
 	SIFT_INVARIANT(!d->finished, "count distinct: row added after the set was finished");
@@ -480,7 +479,7 @@ dist_add_with(SiftDistinct *d, uint64 h, uint32 slot, const void *key, uint32 le
 	}
 	if (d->cap > 0)
 	{
-		for (i = (uint32) h & (d->cap - 1); d->tab[i].key != NULL; i = (i + 1) & (d->cap - 1))
+		for (i = h & (d->cap - 1); d->tab[i].key != NULL; i = (i + 1) & (d->cap - 1))
 			if (d->tab[i].hash == h && d->tab[i].slot == slot && d->tab[i].len == len && (len == 0 || memcmp(d->tab[i].key, key, len) == 0))
 				return;
 	}
@@ -520,7 +519,7 @@ sift_distinct_add_prehashed(SiftDistinct *d, uint32 slot, const void *key, uint3
 void
 sift_distinct_foreach(const SiftDistinct *d, SiftDistinctVisit visit, void *arg)
 {
-	for (uint32 i = 0; i < d->cap; i++)
+	for (Size i = 0; i < d->cap; i++)
 		if (d->tab[i].key != NULL)
 			visit(arg, d->tab[i].slot, d->tab[i].key, d->tab[i].len);
 }
@@ -536,7 +535,7 @@ sift_distinct_visit_values(SiftDistinct *d, uint32 slots, SiftDistinctVisit visi
 void
 sift_distinct_foreach_hashed(const SiftDistinct *d, SiftDistinctVisitHashed visit, void *arg)
 {
-	for (uint32 i = 0; i < d->cap; i++)
+	for (Size i = 0; i < d->cap; i++)
 		if (d->tab[i].key != NULL)
 			visit(arg, d->tab[i].slot, d->tab[i].key, d->tab[i].len, d->tab[i].hash);
 }
@@ -599,60 +598,87 @@ dist_free_table(SiftDistinct *d)
 	dist_free_arena(d);
 }
 
-static void
-dist_group_flush(SiftDistinct *d, DistGroupCount *tab, uint32 *n)
+static inline DistGroupCount *
+dist_group_slot(DistGroupCount *tab, Size cap, const DistGroupCount *entry)
 {
-	for (uint32 i = 0; i < DIST_GROUP_CAP; i++)
+	for (Size i = entry->hash & (cap - 1);; i = (i + 1) & (cap - 1))
+	{
+		DistGroupCount *at = &tab[i];
+
+		if (at->prefix == NULL || (at->hash == entry->hash && at->slot == entry->slot && at->plen == entry->plen &&
+								  memcmp(at->prefix, entry->prefix, at->plen) == 0))
+			return at;
+	}
+}
+
+static void
+dist_group_flush(SiftDistinct *d, DistGroupCount *tab, Size cap)
+{
+	for (Size i = 0; i < cap; i++)
 		if (tab[i].prefix != NULL)
 		{
 			d->emit(d->emit_arg, tab[i].slot, tab[i].prefix, tab[i].plen, tab[i].count);
 			tab[i].prefix = NULL;
 		}
-	*n = 0;
 }
 
-/* The keys of the table counted by (slot, prefix) and handed to emit; the prefixes point into the arena, which outlives this */
 static void
 dist_group_emit(SiftDistinct *d)
 {
-	DistGroupCount *tab = MemoryContextAllocZero(d->cx, sizeof(DistGroupCount) * DIST_GROUP_CAP);
-	uint32		n = 0;
+	Size		cap = DIST_GROUP_FIRST_CAP;
+	Size		n = 0;
+	DistGroupCount *tab = MemoryContextAllocZero(d->cx, sizeof(*tab) * cap);
 
-	for (uint32 k = 0; k < d->cap; k++)
+	for (Size k = 0; k < d->cap; k++)
 	{
 		const DistEntry *e = &d->tab[k];
-		uint32		plen;
-		const uint8 *prefix;
-		uint64		h;
-		uint32		i;
+		DistGroupCount entry;
+		DistGroupCount *at;
 
 		if (e->key == NULL)
 			continue;
 		SIFT_INVARIANT(e->len >= sizeof(uint32), "count distinct: a grouped key of %u bytes", e->len);
-		memcpy(&plen, e->key, sizeof(plen));
-		SIFT_INVARIANT(plen <= e->len - sizeof(uint32), "count distinct: a prefix of %u bytes in a key of %u", plen, e->len);
-		prefix = e->key + sizeof(plen);
-		h = hash_bytes_extended(prefix, (int) plen, e->slot);
-		for (i = (uint32) h & (DIST_GROUP_CAP - 1); tab[i].prefix != NULL; i = (i + 1) & (DIST_GROUP_CAP - 1))
-			if (tab[i].hash == h && tab[i].slot == e->slot && tab[i].plen == plen && (plen == 0 || memcmp(tab[i].prefix, prefix, plen) == 0))
-				break;
-		if (tab[i].prefix == NULL)
+		memcpy(&entry.plen, e->key, sizeof(entry.plen));
+		SIFT_INVARIANT(entry.plen <= e->len - sizeof(uint32), "count distinct: a prefix of %u bytes in a key of %u", entry.plen, e->len);
+		entry.prefix = e->key + sizeof(entry.plen);
+		entry.slot = e->slot;
+		entry.hash = hash_bytes_extended(entry.prefix, (int) entry.plen, entry.slot);
+		entry.count = 0;
+		at = dist_group_slot(tab, cap, &entry);
+		if (at->prefix == NULL)
 		{
-			tab[i] = (DistGroupCount) {.hash = h,.prefix = prefix,.plen = plen,.slot = e->slot};
+			*at = entry;
 			n++;
 		}
-		tab[i].count++;
-		if (n >= DIST_GROUP_FLUSH)
-			dist_group_flush(d, tab, &n);
+		at->count++;
+		if (n >= cap * 7 / 10)
+		{
+			if (cap < d->cap && cap <= d->budget / 12 / sizeof(*tab))
+			{
+				DistGroupCount *grown = MemoryContextAllocExtended(d->cx, sizeof(*tab) * cap * 2, MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+
+				for (Size i = 0; i < cap; i++)
+					if (tab[i].prefix != NULL)
+						*dist_group_slot(grown, cap * 2, &tab[i]) = tab[i];
+				pfree(tab);
+				tab = grown;
+				cap *= 2;
+			}
+			else
+			{
+				dist_group_flush(d, tab, cap);
+				n = 0;
+			}
+		}
 	}
-	dist_group_flush(d, tab, &n);
+	dist_group_flush(d, tab, cap);
 	pfree(tab);
 }
 
 static void
 dist_visit_values(const SiftDistinct *d)
 {
-	for (uint32 k = 0; k < d->cap; k++)
+	for (Size k = 0; k < d->cap; k++)
 		if (d->tab[k].key != NULL && (d->value_slots >> d->tab[k].slot) & 1)
 			d->value_visit(d->value_arg, d->tab[k].slot, d->tab[k].key, d->tab[k].len);
 }
@@ -821,7 +847,7 @@ sift_dkey_datum_type(Oid typid)
 void
 sift_dkey_datum(SiftDistinctKey *k, Oid typid, Datum d)
 {
-	char	   *s;
+	bytea	   *wire;
 
 	if (typid == UUIDOID)
 	{
@@ -829,9 +855,11 @@ sift_dkey_datum(SiftDistinctKey *k, Oid typid, Datum d)
 		return;
 	}
 	SIFT_INVARIANT(typid == NUMERICOID, "count distinct: a key from a datum of type %u", typid);
-	s = numeric_normalize(DatumGetNumeric(d));
-	sift_dkey_bytes(k, s, (uint32) strlen(s));
-	pfree(s);
+	wire = DatumGetByteaP(DirectFunctionCall1(numeric_send, d));
+	/* Numeric's wire header has ndigits, weight, sign and display scale. */
+	memset(VARDATA(wire) + 6, 0, sizeof(uint16));
+	sift_dkey_bytes(k, VARDATA(wire), VARSIZE(wire) - VARHDRSZ);
+	pfree(wire);
 }
 
 void

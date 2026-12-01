@@ -122,6 +122,8 @@ typedef struct AggGen
 	AggGenAgg  **agg;			/* per aggregate of the spec: NULL for the ones the kernels run */
 	uint64		limit;			/* the bytes the states may hold */
 	bool		sorted;
+	uint64		nested_bytes;
+	uint32		mem_checks;
 } AggGen;
 
 /* planner side (agg/gen/gen.c): the generic aggregate of the spec, its argument columns in order, and the Aggref the groups run, whose columns are attributes 1.. of p->gen_vars; NULL when the scan cannot run it */
@@ -159,7 +161,7 @@ extern void agg_gen_unbound(AggGen *gen);
 extern const char *sift_agg_gen_serial_why(PlannerInfo *root, const Aggref *a);
 extern uint64 agg_gen_limit(const AggGen *gen);
 /* the memory the states and the results of all groups hold */
-extern uint64 agg_gen_bytes(const AggGen *gen);
+extern uint64 agg_gen_bytes(AggGen *gen);
 /* the states of the groups can leave for a spill and come back: every aggregate takes its inputs as they come and has a combine function and, for an internal state, serial and deserial ones */
 extern bool agg_gen_can_spill(const AggGen *gen);
 

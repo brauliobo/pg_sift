@@ -118,6 +118,7 @@ agg_gen_state_take(AggGen *gen, int j, AggAcc *dst, const AggAcc *src, const cha
 void
 agg_gen_release(AggGen *gen)
 {
+	gen->mem_checks = 0;
 	for (int j = 0; j < gen->spec->naggs; j++)
 		if (gen->agg[j] != NULL)
 		{

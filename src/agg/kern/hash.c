@@ -3,7 +3,7 @@
  *
  * The bytes are read as 8-byte words (the last one zero padded): the first word seeds one CRC32C lane, the others go to three lanes in turn (24 bytes a round, three CRC instructions that do not wait for
  * one another), and the three 32-bit lanes and the length are mixed by sift_aggk_hash1. The value is that of the function, whatever runs it: the CRC32C instruction where the CPU has it (SSE4.2 on x86-64,
- * the function that holds it is picked at run time, the rest of the library stays baseline), else the same CRC32C by tables (AArch64 stays on the tables: its baseline check allows no CRC32 instruction).
+ * the function that holds it is picked at load time), on AArch64 builds targeting CRC32, or by the same CRC32C tables.
  */
 #include "agg/kern/kern.h"
 
@@ -12,6 +12,10 @@
 #define SIFT_CRC_X86	1
 #define SIFT_CRC_TARGET	__attribute__((target("sse4.2")))
 #define CRC_HW(c, w)	((uint32) _mm_crc32_u64((c), (w)))
+#elif defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)
+#include <arm_acle.h>
+#define SIFT_CRC_TARGET
+#define CRC_HW(c, w)	__crc32cd((c), (w))
 #endif
 
 #define HASH_S0		UINT32_C(0x9E3779B9)
@@ -19,10 +23,17 @@
 #define HASH_S2		UINT32_C(0xC2B2AE35)
 
 static uint32 crc_tab[8][256];
+#ifdef SIFT_CRC_X86
+static bool crc_x86;
+#endif
 
 __attribute__((constructor)) static void
 crc_tab_init(void)
 {
+#ifdef SIFT_CRC_X86
+	__builtin_cpu_init();
+	crc_x86 = __builtin_cpu_supports("sse4.2") != 0;
+#endif
 	for (uint32 i = 0; i < 256; i++)
 	{
 		uint32		c = i;
@@ -89,7 +100,9 @@ static inline bool
 have_crc(void)
 {
 #if defined(SIFT_CRC_X86)
-	return __builtin_cpu_supports("sse4.2") != 0;
+	return crc_x86;
+#elif defined(SIFT_CRC_TARGET)
+	return true;
 #else
 	return false;
 #endif

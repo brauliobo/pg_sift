@@ -24,27 +24,63 @@ int_width(Oid t)
 	return t == BOOLOID ? 1 : t == INT2OID ? 2 : (t == INT4OID || t == DATEOID) ? 4 : (t == INT8OID || t == TIMESTAMPOID || t == TIMESTAMPTZOID) ? 8 : 0;
 }
 
-static bool
-agg_fits(const SiftAggCall *a)
+static int
+state_words(const SiftAggCall *a)
 {
 	const Oid	t = a->arg.typid;
 	const SiftAggClass cls = sift_agg_col_class(&a->arg);
 
 	if (a->fclause != 0 || a->nxcols != 0)
-		return false;
+		return -1;
 	switch (a->kind)
 	{
 		case SAGG_COUNT_STAR:
-			return true;
+			return 0;
 		case SAGG_COUNT_DISTINCT:
-			return (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL) && t != NUMERICOID;
+			return (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL) && t != NUMERICOID ? 0 : -1;
 		case SAGG_COUNT:
-			return t == BOOLOID || t == INT2OID || t == INT4OID || t == INT8OID;
+			return t == BOOLOID || t == INT2OID || t == INT4OID || t == INT8OID ? 1 : -1;
 		case SAGG_SUM:
 		case SAGG_AVG:
-			return t == INT2OID || t == INT4OID;
+			return t == INT2OID || t == INT4OID ? 2 : t == INT8OID ? 3 : cls == SAGG_C_F64 ? 4 : -1;
+		case SAGG_MIN:
+		case SAGG_MAX:
+			return int_width(t) != 0 || cls == SAGG_C_F64 ? 2 : -1;
 		default:
-			return false;
+			return -1;
+	}
+}
+
+static inline void
+state_fold(SiftAggGroup *g, const SiftAggCall *a, uint64 *state, const SiftVec *v, uint16 r)
+{
+	if (v->type == SVEC_F64 && (a->kind == SAGG_SUM || a->kind == SAGG_AVG))
+		fold_row(g, a, (AggAcc *) state, v, NULL, r);
+	else if (is_valid(v, r))
+	{
+		if (a->kind == SAGG_SUM || a->kind == SAGG_AVG)
+		{
+			const int64 x = int_at(v, r);
+
+			if (a->arg.typid == INT8OID)
+			{
+				SiftI128	sum = {state[1], state[2]};
+
+				sift_i128_add(&sum, sift_i128_of_i64(x));
+				state[1] = sum.lo;
+				state[2] = sum.hi;
+			}
+			else
+				state[1] += (uint64) x;
+		}
+		else if (a->kind == SAGG_MIN || a->kind == SAGG_MAX)
+		{
+			AggAcc		acc = {.n = (int64) state[0], .v0 = state[1]};
+
+			fold_row(g, a, &acc, v, NULL, r);
+			state[1] = acc.v0;
+		}
+		state[0]++;
 	}
 }
 
@@ -70,6 +106,7 @@ codes_of_part(SiftCompact *c, const SiftAggGroup *g, const SiftKeyDict *kd)
 		memset(c->code_id, 0xFF, (Size) kd->d.n * sizeof(uint32));
 	c->map_gen = kd->gen;
 	c->map_n = kd->d.n;
+	c->map_filled = 0;
 }
 
 /* ---- the table ---- */
@@ -134,12 +171,16 @@ compact_plan(const SiftAggGroup *g, const AggSet *set, SiftCompact *c)
 		return false;
 	for (int j = 0; j < spec->naggs; j++)
 	{
-		if (!agg_fits(&spec->agg[j]))
+		const SiftAggCall *a = &spec->agg[j];
+		const int	words = state_words(a);
+
+		if (words < 0)
 			return false;
-		c->nsum += spec->agg[j].kind == SAGG_SUM || spec->agg[j].kind == SAGG_AVG;
+		c->nsum += words;
+		c->sum32 |= words == 2 && (a->kind == SAGG_SUM || a->kind == SAGG_AVG);
 	}
 	c->has_gid = g->ndist > 0;
-	if (!key_plan(spec, set, c) || !cmp_layout(c, set->packed))
+	if (!key_plan(spec, set, c) || !cmp_layout(c, false))
 		return false;
 	return (uint64) spec->groups_est * c->sw * sizeof(uint64) * 12 / 5 <= g->budget - g->dist_budget;
 }
@@ -158,7 +199,7 @@ compact_new(const SiftAggGroup *g, const AggSet *set)
 	const SiftAggSpec *spec = g->spec;
 	SiftCompact *c;
 
-	if (g->dist_put != NULL || g->spilled || set->ht.count != 0 || set->spill != NULL)
+	if ((g->dist_put != NULL && g->ndist > 0) || g->spilled || set->ht.count != 0 || set->spill != NULL)
 		return NULL;
 	c = MemoryContextAllocZero(g->cx, sizeof(SiftCompact));
 	c->cx = g->cx;
@@ -168,24 +209,17 @@ compact_new(const SiftAggGroup *g, const AggSet *set)
 		return NULL;
 	}
 	c->word = MemoryContextAlloc(g->cx, Max(spec->naggs, 1) * sizeof(int8));
-	for (int j = 0, w = 0; j < spec->naggs; j++)
-		c->word[j] = spec->agg[j].kind == SAGG_SUM || spec->agg[j].kind == SAGG_AVG ? (int8) w++ : -1;
+	for (int j = 0, w = c->sum0; j < spec->naggs; j++)
+	{
+		const int words = state_words(&spec->agg[j]);
+
+		c->word[j] = words > 0 ? w : -1;
+		w += words;
+	}
 	if (c->strk >= 0 && c->kw >= 2)
 		c->rowk = MemoryContextAlloc(g->cx, (Size) SIFT_VEC_LEN * c->kw * sizeof(uint64));
 	cmp_init(c, cap_for(g, c->sw));
 	return c;
-}
-
-/* whether the batch is one the table holds exactly: every argument of its aggregates has a value in every row, and no sum can pass 62 bits */
-static bool
-compact_takes(const SiftCompact *c, const SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec)
-{
-	if ((c->nsum > 0 || c->cnt_hi) && c->rows + bs->n_raw >= CMP_ROWS_MAX)
-		return false;
-	for (int j = 0; j < g->spec->naggs; j++)
-		if (g->spec->agg[j].kind != SAGG_COUNT_STAR && g->spec->agg[j].kind != SAGG_COUNT_DISTINCT && !argvec[j]->all_valid)
-			return false;
-	return true;
 }
 
 /* The number of the string of row r of a text key vector */
@@ -198,20 +232,21 @@ text_id(SiftCompact *c, const SiftAggGroup *g, const SiftVec *kv, uint16 r)
 		const uint32 code = ((const uint32 *) kv->data)[r];
 
 		if (c->code_id[code] == CMP_NO_ID)
+		{
 			c->code_id[code] = cmp_intern(c, d->bytes + d->off[code], d->off[code + 1] - d->off[code]);
+			c->map_filled++;
+		}
 		return c->code_id[code];
 	}
 	return cmp_intern(c, (const char *) sift_strview_bytes(&((const SiftStrView *) kv->data)[r]), ((const SiftStrView *) kv->data)[r].len);
 }
 
-/* The key words and hash of the rows of the batch (g->ikey, g->hash): false when a row has a NULL column and the table has no room for the flags */
-static bool
+/* The key words and hash of the rows of the batch (g->ikey, g->hash). */
+static void
 key_rows(SiftCompact *c, SiftAggGroup *g, const AggSet *set, SiftVec *const *keyvec, uint16 n)
 {
 	SiftVec    *kvs[SIFT_PACK_MAX_KEYS];
 
-	if (c->strk >= 0 && keyvec[set->kidx[c->strk]]->type == SVEC_DICT32)
-		codes_of_part(c, g, (const SiftKeyDict *) keyvec[set->kidx[c->strk]]->dict);
 	if (c->kw == 1)
 	{
 		const SiftVec *kv = keyvec[set->kidx[0]];
@@ -225,18 +260,14 @@ key_rows(SiftCompact *c, SiftAggGroup *g, const AggSet *set, SiftVec *const *key
 			g->ikey[k].i64[1] = !valid;
 			g->hash[k] = sift_aggk_hash1((uint64) x);
 		}
-		return true;
+		return;
 	}
 	for (int i = 0; i < set->nk; i++)
 		kvs[i] = keyvec[set->kidx[i]];
 	if (c->strk < 0)
 	{
-		uint64		nulls = 0;
-
 		sift_pack_batch(&c->pack, kvs, g->sel, n, g->hash, g->ikey);
-		for (uint16 k = 0; c->cnt_hi && k < n; k++)
-			nulls |= g->ikey[k].u64[1] >> 32;
-		return nulls == 0;
+		return;
 	}
 	for (uint16 k = 0; k < n; k++)
 	{
@@ -253,43 +284,49 @@ key_rows(SiftCompact *c, SiftAggGroup *g, const AggSet *set, SiftVec *const *key
 		w[c->strk] |= nulls << 32;
 		g->hash[k] = cmp_key_hash(c, w);
 	}
-	return true;
 }
 
 /* Whether the strings of a batch fit the budget of the table, at the peak of the arrays that grow to take them; the budget is never more than the key arena a group table spills at, which takes them in a flush */
 static bool
-compact_str_fits(const SiftCompact *c, const SiftVec *kv, const uint16 *sel, uint16 n, uint64 budget)
+compact_str_fits(SiftCompact *c, const SiftAggGroup *g, const SiftVec *kv, uint16 n, uint64 budget)
 {
-	Size		added = 0,
-				peak;
+	const SiftGranuleDict *d = kv->type == SVEC_DICT32 ? kv->dict : NULL;
+	Size		added = 0;
 	uint32		nstr = 0;
 
+	if (d != NULL)
+	{
+		codes_of_part(c, g, (const SiftKeyDict *) d);
+		if (c->map_filled == d->n)
+			return true;
+		if (cmp_grow_peak(c, d->off[d->n], c->strm ? 0 : d->n - c->map_filled) <= budget)
+			return true;
+	}
 	for (uint16 k = 0; k < n; k++)
 	{
-		const uint16 r = sel[k];
+		const uint16 r = g->sel[k];
 
 		if (!is_valid(kv, r))
 			continue;
-		if (kv->type == SVEC_DICT32)
+		if (d != NULL)
 		{
-			const SiftGranuleDict *d = kv->dict;
 			const uint32 code = ((const uint32 *) kv->data)[r];
 
+			if (c->strm ? c->code_ent[code] >> 32 != 0 : c->code_id[code] != CMP_NO_ID)
+				continue;
 			added += d->off[code + 1] - d->off[code];
 		}
 		else
 			added += ((const SiftStrView *) kv->data)[r].len;
 		nstr++;
 	}
-	peak = cmp_grow_peak(c, added, c->strm ? 0 : nstr);
-	return peak != SIZE_MAX && peak <= budget;
+	return cmp_grow_peak(c, added, c->strm ? 0 : nstr) <= budget;
 }
 
 bool
 group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
 	SiftCompact *c = set->cmp;
-	const SiftVec *sum_vec[CMP_MAX_WORDS];
 	uint64		budget;
 	uint16		n;
 
@@ -304,33 +341,24 @@ group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVe
 			return false;
 	}
 	n = sift_aggk->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
-	if (!compact_takes(c, g, bs, argvec))
+	if ((c->sum32 || c->cnt_hi) && c->rows + n >= CMP_ROWS_MAX)
 	{
 		compact_flush(g, set, false);
 		return false;
 	}
 	budget = g->budget == UINT64_MAX ? UINT64_MAX : g->budget - g->dist_budget;
-	if (!cmp_reserve(c, n, budget) || (c->strk >= 0 && !compact_str_fits(c, keyvec[set->kidx[c->strk]], g->sel, n, Min(budget, sift_spill_arena_limit()))))
+	if (!cmp_reserve(c, n, budget) || (c->strk >= 0 && !compact_str_fits(c, g, keyvec[set->kidx[c->strk]], n, Min(budget, sift_spill_arena_limit()))))
 	{
 		compact_flush(g, set, true);
 		return false;
 	}
-	for (int j = 0; j < g->spec->naggs; j++)
-		if (c->word[j] >= 0)
-			sum_vec[c->word[j]] = argvec[j];
 	if (c->strm)
 	{
-		if (keyvec[set->kidx[0]]->type == SVEC_DICT32)
-			codes_of_part(c, g, (const SiftKeyDict *) keyvec[set->kidx[0]]->dict);
 		sstr_batch(c, g, keyvec[set->kidx[0]], n);
 		c->rows += n;
 		return true;
 	}
-	if (!key_rows(c, g, set, keyvec, n))
-	{
-		compact_flush(g, set, false);
-		return false;
-	}
+	key_rows(c, g, set, keyvec, n);
 	for (uint16 k = 0; k < n; k++)
 	{
 		const uint64 *key = c->rowk != NULL ? c->rowk + (size_t) k * c->kw : g->ikey[k].u64;
@@ -346,8 +374,9 @@ group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVe
 			g->gid[k] = (uint32) s[c->gidw];
 		}
 		cmp_count_up(c, s);
-		for (int m = 0; m < c->nsum; m++)
-			s[c->sum0 + m] += (uint64) int_at(sum_vec[m], g->sel[k]);
+		for (int j = 0; j < g->spec->naggs; j++)
+			if (c->word[j] >= 0)
+				state_fold(g, &g->spec->agg[j], s + c->word[j], argvec[j], g->sel[k]);
 	}
 	c->rows += n;
 	if (c->has_gid)
@@ -393,7 +422,16 @@ group_compact_acc(const SiftAggGroup *g, const AggSet *set, const uint64 *slot, 
 		if (g->spec->agg[j].kind == SAGG_COUNT_DISTINCT)
 			acc[j] = (AggAcc) {.v0 = c->dv == NULL ? 0 : c->dv[(uint64) g->dslot[j] * c->ngid + slot[c->gidw]]};
 		else if (c->word[j] >= 0)
-			acc_set_i128(&acc[j], sift_i128_of_i64((int64) slot[c->sum0 + c->word[j]]));
+		{
+			const SiftAggCall *a = &g->spec->agg[j];
+			const int	words = state_words(a);
+			const uint64 *state = slot + c->word[j];
+
+			acc[j] = (AggAcc) {0};
+			memcpy(&acc[j], state, words * sizeof(uint64));
+			if (words == 2 && (a->kind == SAGG_SUM || a->kind == SAGG_AVG))
+				acc[j].v1 = (int64) acc[j].v0 < 0 ? -1 : 0;
+		}
 	}
 }
 

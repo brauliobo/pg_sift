@@ -13,7 +13,7 @@ key0_of(const SiftSaltedHT *ht, const SiftAggSlot64 *s, bool packed, const SiftP
 	{
 		if (s->key.wide.key_nulls & 1)
 			return false;
-		memcpy(x, ht->arena + s->key.wide.arena_off, sizeof(*x));
+		memcpy(x, s->key.wide.ref->bytes, sizeof(*x));
 		return true;
 	}
 	if (packed)

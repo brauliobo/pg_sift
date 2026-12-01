@@ -33,14 +33,23 @@
 #define SIFT_HT_EXT_ALIGN		64
 
 /* The key of a group: up to 16 bytes at an 8 byte boundary of the slot (an int128, a uuid or a string view is copied in with memcpy: their 16 byte alignment would not fit the slot), or the reference to a wide key */
+typedef struct SiftWideKey
+{
+	uint32		len;
+	uint8		bytes[FLEXIBLE_ARRAY_MEMBER];
+} SiftWideKey;
+
 typedef union SiftInlineKey16
 {
 	uint64		u64[2];
 	int64		i64[2];
 	struct
 	{
-		uint32		arena_off;
-		uint32		key_len;
+		union
+		{
+			SiftWideKey *ref;
+			uint64		len;
+		};
 		uint64		key_nulls;	/* the null flags of up to 64 key columns */
 	}			wide;
 } SiftInlineKey16;
@@ -81,9 +90,10 @@ typedef struct SiftSaltedHT
 	uint32		ext_used;
 	uint32		ext_cap;
 	uint8	   *ext_slab;
-	uint32		arena_used;
-	uint32		arena_cap;
-	uint8	   *arena;
+	uint64		arena_used;
+	uint64		arena_cap;
+	struct SiftHtChunk *arena;
+	bool		inline_ext;
 } SiftSaltedHT;
 
 /* The bit i of the result is set when ctrl[i] == b, i < 16: the scalar specification and the level compiled for */
@@ -156,6 +166,7 @@ extern void sift_ht_clear(SiftSaltedHT *ht);
 extern void sift_ht_shrink_to(SiftSaltedHT *ht, uint32 min_slots);
 /* Room for n more groups without growing: the slots a batch of upserts returns stay valid */
 extern void sift_ht_reserve(SiftSaltedHT *ht, uint32 n);
+extern void sift_ht_reserve_batch(SiftSaltedHT *ht, uint32 n);
 /* Room for n groups in the slots and in the state blocks at once, so that a scan that meets about n groups grows nothing */
 extern void sift_ht_presize(SiftSaltedHT *ht, uint32 n);
 /* The slot of the key (found = true), or a new one with the hash and key set, flags 0, ext_idx SIFT_HT_NO_EXT (a zeroed state block if the table has them) and the aggregates zero; grows when full. Inline-key tables only */
@@ -238,7 +249,7 @@ sift_ht_prefetch_key(const SiftSaltedHT *ht, uint64 hash)
 	const SiftAggSlot64 *s = sift_ht_first_match(ht, hash);
 
 	if (s != NULL)
-		__builtin_prefetch(ht->arena + s->key.wide.arena_off);
+		__builtin_prefetch(s->key.wide.ref);
 }
 
 /* The index of the first occupied slot at or after pos (capacity when there is none): 16 control bytes at a time, whose top bits are the occupied ones. ctrl has 16 bytes after the capacity */
@@ -274,8 +285,8 @@ sift_ht_next_occupied(const SiftSaltedHT *ht, uint32 pos)
 static inline const uint8 *
 sift_ht_wide_key(const SiftSaltedHT *ht, const SiftAggSlot64 *s, uint32 *len)
 {
-	*len = s->key.wide.key_len;
-	return ht->arena + s->key.wide.arena_off;
+	*len = s->key.wide.ref->len;
+	return s->key.wide.ref->bytes;
 }
 
 /* The state block of group number idx (the ext_idx of its slot) of a table made with one */
@@ -289,7 +300,7 @@ sift_ht_ext_idx(const SiftSaltedHT *ht, uint32 idx)
 static inline uint8 *
 sift_ht_ext(const SiftSaltedHT *ht, const SiftAggSlot64 *s)
 {
-	return sift_ht_ext_idx(ht, s->ext_idx);
+	return ht->inline_ext ? (uint8 *) s->agg.raw : sift_ht_ext_idx(ht, s->ext_idx);
 }
 
 /* The first four aggregates as count, sum, min, max */

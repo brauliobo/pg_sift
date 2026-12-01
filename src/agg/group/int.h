@@ -141,6 +141,7 @@ struct SiftAggGroup
 	int			nfilters;		/* FILTER (WHERE ..): the distinct clauses of the aggregates (group_filter.c) */
 	SiftClause *clause;
 	SiftFilterMasks *fmasks;	/* their bitmaps for the batch */
+	const SiftBatchSel *filtered_batch;
 	const uint64 *frows;		/* bit f of frows[r]: row r passes clause f (a set of keys only) */
 	uint64		dclause[SIFT_AGG_MAX_DERIVE];	/* the clauses whose rows the derived column is computed for; 0: every active row (group_derive.c) */
 	uint16		sel[SIFT_VEC_LEN + SIFT_SEL_SLACK];
@@ -189,6 +190,8 @@ int_at(const SiftVec *v, uint16 r)
 }
 
 /* group_ext.c: stddev, variance, bool_or, bool_and, and min, max of text */
+extern bool group_sum_f64_batch(AggAcc *acc, const double *v, const uint64 *mask, uint16 n);
+extern void fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, const SiftVec *v2, uint16 r);
 extern void group_ext_fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r);
 extern void group_ext_plain(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, const uint64 *take, uint16 n_raw);
 extern void group_ext_merge_text(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *s, const char *bytes);
@@ -335,6 +338,7 @@ extern SiftAggSlot64 *group_slot_of(SiftAggGroup *g, AggSet *set, SiftSaltedHT *
 extern void group_derive_init(SiftAggGroup *g);
 extern void group_filter_init(SiftAggGroup *g);
 /* The rows of the batch that pass each clause; the vectors of the clauses' columns are in argvec */
+extern void group_filter_use(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec);
 extern void group_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec);
 /* The rows aggregate a takes of the batch: its clause's rows, or the active rows; their number into *n */
 extern const uint64 *group_filter_take(const SiftAggGroup *g, const SiftAggCall *a, const SiftBatchSel *bs, uint16 *n);

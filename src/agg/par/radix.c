@@ -10,7 +10,6 @@
 #include "executor/instrument.h"
 #include "fmgr.h"
 #include "storage/proc.h"
-#include "storage/s_lock.h"
 #include "port/pg_bitutils.h"
 #include "utils/wait_event.h"
 
@@ -53,11 +52,11 @@ sift_par_coord_size_custom(uint32 max_chunks)
 	return SIFT_PAR_SHM_ALIGN + COORD_HDR + MORSEL_SPAN + mul_size(SIFT_RADIX_CHUNK_SIZE, max_chunks);
 }
 
-/* MEM[MEM-AGG-18]: parallel radix worker mq + stage (a worker's stage is n_parts * SIFT_RADIX_STAGE bytes besides its local table; the chunks of the pool are half of hash memory, at most SIFT_PAR_DSM_MAX) */
+/* MEM[MEM-AGG-18]: parallel radix worker mq + stage (a worker's stage is n_parts * SIFT_RADIX_STAGE bytes besides its local table; the chunks of the pool are half of hash memory) */
 uint32
 sift_par_budget_chunks(void)
 {
-	return (uint32) Max(1, Min(get_hash_memory_limit() / 2, SIFT_PAR_DSM_MAX) / SIFT_RADIX_CHUNK_SIZE);
+	return (uint32) Max(1, (get_hash_memory_limit() / 2) / SIFT_RADIX_CHUNK_SIZE);
 }
 
 static void
@@ -70,10 +69,9 @@ coord_reset_parts(SiftParCoord *c)
 	BarrierInit(&c->phase_barrier, 0);
 	for (uint32 p = 0; p < c->n_parts; p++)
 	{
-		pg_atomic_write_u64(&c->parts[p].tail, ((uint64) SIFT_RADIX_NO_CHUNK << 32) | SIFT_RADIX_PAYLOAD);
+		pg_atomic_write_u64(&c->parts[p].head, (uint64) SIFT_RADIX_NO_CHUNK << 32);
 		pg_atomic_write_u64(&c->parts[p].est_rows, 0);
 		pg_atomic_write_u32(&c->parts[p].spilled, 0);
-		c->parts[p].first_chunk = SIFT_RADIX_NO_CHUNK;
 	}
 }
 
@@ -101,7 +99,7 @@ coord_init(void *raw, dsm_segment *seg, uint32 n_parts, uint32 max_chunks, int n
 	pg_atomic_init_u64(&c->total_groups_out, 0);
 	for (uint32 p = 0; p < c->n_parts; p++)
 	{
-		pg_atomic_init_u64(&c->parts[p].tail, 0);
+		pg_atomic_init_u64(&c->parts[p].head, 0);
 		pg_atomic_init_u64(&c->parts[p].est_rows, 0);
 		pg_atomic_init_u32(&c->parts[p].spilled, 0);
 	}
@@ -249,7 +247,9 @@ struct SiftRadixLocal
 	uint64	   *part_items;		/* the records pushed to each partition: added to est_rows when the scan is done */
 	uint32		pool_next;		/* the chunks of the pool this participant took and has not used: [pool_next, pool_end) */
 	uint32		pool_end;
-	BufFile   **spill;
+	BufFile    *spill;
+	uint64		spill_bytes;
+	uint64		spill_head[SIFT_MAX_RADIX_PARTS];
 	SiftRecBuf	rec;			/* the record being built */
 	bool		has_ht;			/* false: the caller keeps the groups (sift_radix_local_new_raw) */
 };
@@ -267,7 +267,6 @@ sift_radix_local_new(SiftParCoord *c, const SiftRadixShape *shape)
 	l->stage_used = palloc0(sizeof(uint32) * c->n_parts);
 	l->stage_items = palloc0(sizeof(uint32) * c->n_parts);
 	l->part_items = palloc0(sizeof(uint64) * c->n_parts);
-	l->spill = palloc0(sizeof(BufFile *) * c->n_parts);
 	return l;
 }
 
@@ -281,13 +280,12 @@ sift_radix_local_new_raw(SiftParCoord *c)
 	l->stage_used = palloc0(sizeof(uint32) * c->n_parts);
 	l->stage_items = palloc0(sizeof(uint32) * c->n_parts);
 	l->part_items = palloc0(sizeof(uint64) * c->n_parts);
-	l->spill = palloc0(sizeof(BufFile *) * c->n_parts);
 	return l;
 }
 
-#define TAIL(chunk, used)	(((uint64) (chunk) << 32) | (used))
-#define TAIL_CHUNK(t)		((uint32) ((t) >> 32))
-#define TAIL_USED(t)		((uint32) (t))
+#define HEAD(chunk, used)	(((uint64) (chunk) << 32) | (used))
+#define HEAD_CHUNK(t)		((uint32) ((t) >> 32))
+#define HEAD_USED(t)		((uint32) (t))
 
 /*
  * The next chunk of the pool: one of those the participant took with its last fetch-add, or a new batch of them when the pool is wide enough that the ones
@@ -299,6 +297,8 @@ take_chunk(SiftRadixLocal *l)
 	SiftParCoord *c = l->coord;
 	uint32		batch;
 
+	if (l->pool_next >= c->max_chunks)
+		return SIFT_RADIX_NO_CHUNK;
 	if (l->pool_next == l->pool_end)
 	{
 		batch = c->max_chunks >= (uint32) SIFT_RADIX_BATCH_POOL * c->n_participants ? SIFT_RADIX_CHUNK_BATCH : 1;
@@ -308,86 +308,72 @@ take_chunk(SiftRadixLocal *l)
 	return l->pool_next < c->max_chunks ? l->pool_next++ : SIFT_RADIX_NO_CHUNK;
 }
 
-/* Takes the next chunk of the pool for the partition, whose reservation of len bytes crossed the end of the chunk `cur`: false when the pool has none */
-static bool
-install_chunk(SiftRadixLocal *l, SiftRadixPart *part, uint32 cur, uint32 len, uint32 *chunk)
-{
-	SiftParCoord *c = l->coord;
-	const uint32 idx = take_chunk(l);
-	SiftRadixChunk *ch;
-
-	if (idx == SIFT_RADIX_NO_CHUNK)
-	{
-		pg_atomic_exchange_u64(&part->tail, TAIL(SIFT_RADIX_SPILL_CHUNK, SIFT_RADIX_PAYLOAD));
-		return false;
-	}
-	ch = chunk_at(c, idx);
-	ch->next_chunk = SIFT_RADIX_NO_CHUNK;
-	pg_atomic_init_u64(&ch->commit, 0);
-	if (cur == SIFT_RADIX_NO_CHUNK)
-		part->first_chunk = idx;
-	else
-		chunk_at(c, cur)->next_chunk = idx;
-	pg_atomic_exchange_u64(&part->tail, TAIL(idx, len));
-	*chunk = idx;
-	return true;
-}
-
-/*
- * Reserves len bytes of the last chunk of the partition: false when its blocks go to the files. The tail word gets len added
- * whatever the room: the reservations that fit tile the payload from its start, and the first that does not (it started within the
- * payload, its end is past it) installs the next chunk. The ones after it started past the payload and wait for the tail to leave
- * the chunk, then reserve again.
- */
 static bool
 reserve(SiftRadixLocal *l, SiftRadixPart *part, uint32 len, uint32 *chunk, uint32 *at)
 {
+	SiftParCoord *c = l->coord;
+	uint64		head = pg_atomic_read_u64(&part->head);
+
 	for (;;)
 	{
-		uint64		t = pg_atomic_read_u64(&part->tail);
-		uint32		cur,
-					used;
+		const uint32 cur = HEAD_CHUNK(head);
+		const uint32 used = HEAD_USED(head);
 
-		if (TAIL_CHUNK(t) == SIFT_RADIX_SPILL_CHUNK)
-			return false;
-		t = pg_atomic_fetch_add_u64(&part->tail, len);
-		cur = TAIL_CHUNK(t);
-		used = TAIL_USED(t);
-		if (cur == SIFT_RADIX_SPILL_CHUNK)
-			return false;
-		if (used + len <= SIFT_RADIX_PAYLOAD)
+		if (cur != SIFT_RADIX_NO_CHUNK && used + len <= SIFT_RADIX_PAYLOAD)
 		{
+			if (!pg_atomic_compare_exchange_u64(&part->head, &head, HEAD(cur, used + len)))
+				continue;
 			*chunk = cur;
 			*at = used;
-			return true;
 		}
-		if (used <= SIFT_RADIX_PAYLOAD)
+		else
 		{
+			const uint32 idx = take_chunk(l);
+			SiftRadixChunk *ch;
+
+			if (idx == SIFT_RADIX_NO_CHUNK)
+				return false;
+			ch = chunk_at(c, idx);
+			pg_atomic_init_u32(&ch->committed, 0);
+			head = pg_atomic_exchange_u64(&part->head, HEAD(idx, len));
+			ch->next_chunk = HEAD_CHUNK(head);
+			*chunk = idx;
 			*at = 0;
-			return install_chunk(l, part, cur, len, chunk);
 		}
-		while (TAIL_CHUNK(pg_atomic_read_u64(&part->tail)) == cur)
-		{
-			SPIN_DELAY();
-			CHECK_FOR_INTERRUPTS();
-		}
+		return true;
 	}
+}
+
+typedef struct SiftRadixSpillBlock
+{
+	uint64		prev;
+	uint32		len;
+	uint32		pad;
+} SiftRadixSpillBlock;
+
+static void
+spill_name(char *name, Size size, const SiftParCoord *c, uint32 worker)
+{
+	snprintf(name, size, "g%u_w%u", c->rescan_gen, worker);
 }
 
 static void
 spill_block(SiftRadixLocal *l, uint32 p, const void *block, uint32 len)
 {
+	const SiftRadixSpillBlock hdr = {.prev = l->spill_head[p], .len = len};
 	SiftRadixPart *part = &l->coord->parts[p];
 
-	if (l->spill[p] == NULL)
+	if (l->spill == NULL)
 	{
 		char		name[32];
 
-		snprintf(name, sizeof(name), "g%u_p%u_w%d", l->coord->rescan_gen, p, sift_par_participant());
-		l->spill[p] = BufFileCreateFileSet(&l->coord->spill_files.fs, name);
+		spill_name(name, sizeof(name), l->coord, sift_par_participant());
+		l->spill = BufFileCreateFileSet(&l->coord->spill_files.fs, name);
 	}
-	BufFileWrite(l->spill[p], &(uint32) {len}, sizeof(uint32));
-	BufFileWrite(l->spill[p], block, len);
+	l->spill_head[p] = l->spill_bytes + 1;
+	BufFileWrite(l->spill, &hdr, sizeof(hdr));
+	BufFileWrite(l->spill, block, len);
+	l->spill_bytes += sizeof(hdr) + len;
 	if (pg_atomic_read_u32(&part->spilled) == 0)
 		pg_atomic_write_u32(&part->spilled, 1);
 }
@@ -410,7 +396,7 @@ append_block(SiftRadixLocal *l, uint32 p, const void *block, uint32 len, uint32 
 	}
 	ch = chunk_at(c, idx);
 	memcpy((char *) (ch + 1) + at, block, len);
-	pg_atomic_fetch_add_u64(&ch->commit, SIFT_RADIX_COMMIT(n_items, len));
+	pg_atomic_fetch_add_u32(&ch->committed, len);
 }
 
 static void
@@ -559,8 +545,11 @@ sift_radix_local_finish(SiftRadixLocal *l)
 		stage_flush(l, p);
 		if (l->part_items[p])
 			pg_atomic_fetch_add_u64(&l->coord->parts[p].est_rows, l->part_items[p]);
-		if (l->spill[p])
-			BufFileClose(l->spill[p]);
+	}
+	if (l->spill != NULL)
+	{
+		BufFileWrite(l->spill, l->spill_head, l->coord->n_parts * sizeof(uint64));
+		BufFileClose(l->spill);
 	}
 	if (l->has_ht)
 		sift_ht_destroy(&l->ht);
@@ -568,7 +557,6 @@ sift_radix_local_finish(SiftRadixLocal *l)
 	pfree(l->stage_used);
 	pfree(l->stage_items);
 	pfree(l->part_items);
-	pfree(l->spill);
 	if (l->rec.p)
 		pfree(l->rec.p);
 	pfree(l);
@@ -576,45 +564,65 @@ sift_radix_local_finish(SiftRadixLocal *l)
 
 /* ---- Phase 2: the merge of a partition ---- */
 
+static void
+spill_seek(BufFile *f, uint64 offset)
+{
+	if (BufFileSeekBlock(f, offset / BLCKSZ) != 0 || BufFileSeek(f, 0, offset % BLCKSZ, SEEK_CUR) != 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in parallel aggregate spill file")));
+}
+
+static void
+scan_spill(SiftParCoord *c, uint32 part, SiftRadixBlockFn fn, void *arg)
+{
+	uint32		cap = SIFT_RADIX_PAYLOAD;
+	uint8	   *buf = palloc(cap);
+
+	for (uint32 w = 0; w < c->n_participants; w++)
+	{
+		char		name[32];
+		BufFile    *f;
+		uint64		head;
+
+		spill_name(name, sizeof(name), c, w);
+		f = BufFileOpenFileSet(&c->spill_files.fs, name, O_RDONLY, true);
+		if (f == NULL)
+			continue;
+		spill_seek(f, BufFileSize(f) - (c->n_parts - part) * sizeof(uint64));
+		BufFileReadExact(f, &head, sizeof(head));
+		while (head != 0)
+		{
+			SiftRadixSpillBlock hdr;
+
+			CHECK_FOR_INTERRUPTS();
+			spill_seek(f, head - 1);
+			BufFileReadExact(f, &hdr, sizeof(hdr));
+			if (hdr.len > cap)
+				buf = repalloc(buf, cap = hdr.len);
+			BufFileReadExact(f, buf, hdr.len);
+			fn(arg, buf, hdr.len);
+			head = hdr.prev;
+		}
+		BufFileClose(f);
+	}
+	pfree(buf);
+}
+
 void
 sift_radix_scan_part(SiftParCoord *c, uint32 part, SiftRadixBlockFn fn, void *arg)
 {
 	SiftRadixPart *pt = &c->parts[part];
-	uint8	   *buf;
-	uint32		cap = SIFT_RADIX_PAYLOAD;
+	uint32		first = HEAD_CHUNK(pg_atomic_read_u64(&pt->head));
 
-	for (uint32 i = pt->first_chunk; i != SIFT_RADIX_NO_CHUNK;)
+	for (uint32 i = first; i != SIFT_RADIX_NO_CHUNK;)
 	{
 		SiftRadixChunk *ch = chunk_at(c, i);
 
 		CHECK_FOR_INTERRUPTS();
-		fn(arg, (const uint8 *) (ch + 1), SIFT_RADIX_COMMITTED(pg_atomic_read_u64(&ch->commit)));
+		fn(arg, (const uint8 *) (ch + 1), pg_atomic_read_u32(&ch->committed));
 		i = ch->next_chunk;
 	}
-	if (pg_atomic_read_u32(&pt->spilled) == 0)
-		return;
-	buf = palloc(cap);
-	for (uint32 w = 0; w < c->n_participants; w++)
-	{
-		char		name[48];
-		BufFile    *f;
-		uint32		len;
-
-		snprintf(name, sizeof(name), "g%u_p%u_w%u", c->rescan_gen, part, w);
-		if ((f = BufFileOpenFileSet(&c->spill_files.fs, name, O_RDONLY, true)) == NULL)
-			continue;
-		while (BufFileReadMaybeEOF(f, &len, sizeof(len), true) != 0)
-		{
-			CHECK_FOR_INTERRUPTS();
-			if (len > cap)
-				buf = repalloc(buf, cap = len);
-			BufFileReadExact(f, buf, len);
-			fn(arg, buf, len);
-		}
-		BufFileClose(f);
-		BufFileDeleteFileSet(&c->spill_files.fs, name, true);
-	}
-	pfree(buf);
+	if (pg_atomic_read_u32(&pt->spilled) != 0)
+		scan_spill(c, part, fn, arg);
 }
 
 /* ---- the output of a participant ---- */

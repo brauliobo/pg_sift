@@ -130,7 +130,7 @@ static void
 table_alloc(SiftDistinctU64 *d, uint64 cap)
 {
 	d->cap = cap;
-	d->key = MemoryContextAllocZero(d->cx, cap * sizeof(uint64));
+	d->key = MemoryContextAllocExtended(d->cx, cap * sizeof(uint64), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 }
 
 SiftDistinctU64 *
@@ -139,7 +139,7 @@ sift_du64_create(MemoryContext cx, uint64 budget_bytes)
 	SiftDistinctU64 *d = MemoryContextAllocZero(cx, sizeof(SiftDistinctU64));
 
 	d->cx = cx;
-	d->budget = Min(budget_bytes, MaxAllocSize);
+	d->budget = budget_bytes;
 	table_alloc(d, DU64_FIRST_CAP);
 	return d;
 }
@@ -279,7 +279,6 @@ typedef SiftDuPair DuPair;
 #define DU64G_RADIX_CAP		(UINT64CONST(1) << 17)
 #define DU64G_DEDUP_SHIFT	3		/* the pairs that make a first deduplication worth it: this many table fulls */
 #define DU64G_BUCKET_FIRST	256
-#define DU64G_MAX_BUDGET	(MaxAllocSize / 4)	/* the table a bucket is deduplicated in is up to four times the bytes of its pairs, and one allocation */
 
 typedef struct DuBucket
 {
@@ -296,7 +295,7 @@ struct SiftDu64G
 	uint64		cap;
 	uint64		count;
 	uint64	   *gcount;
-	uint32		gcap;
+	uint64		gcap;
 	uint64		radix_cap;		/* the entries at which the table becomes buckets */
 	DuBucket   *bk;				/* not NULL: the buckets, and tab and gcount are gone */
 	uint64		kept;			/* the pairs the buckets held when they were last deduplicated */
@@ -325,10 +324,10 @@ sift_du64g_create_ex(MemoryContext cx, uint64 budget_bytes, uint64 radix_cap)
 	SiftDu64G  *d = MemoryContextAllocZero(cx, sizeof(SiftDu64G));
 
 	d->cx = cx;
-	d->budget = Min(budget_bytes, DU64G_MAX_BUDGET);
+	d->budget = budget_bytes;
 	d->radix_cap = radix_cap;
 	d->cap = DU64_FIRST_CAP;
-	d->tab = MemoryContextAllocZero(cx, d->cap * sizeof(DuPair));
+	d->tab = MemoryContextAllocExtended(cx, d->cap * sizeof(DuPair), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	d->gcap = DU64G_FIRST_GIDS;
 	d->gcount = MemoryContextAllocZero(cx, (uint64) d->gcap * sizeof(uint64));
 	return d;
@@ -344,14 +343,14 @@ sift_du64g_create(MemoryContext cx, uint64 budget_bytes)
 static bool
 gid_room(SiftDu64G *d, uint32 gid)
 {
-	uint32		gcap;
+	uint64		gcap;
 
 	if (gid < d->gcap)
 		return true;
-	gcap = Max(d->gcap * 2, pg_nextpower2_32(gid + 1));
+	gcap = Max(d->gcap * 2, pg_nextpower2_64((uint64) gid + 1));
 	if (sift_du64g_bytes(d) + (uint64) (gcap - d->gcap) * sizeof(uint64) > d->budget)
 		return false;
-	d->gcount = repalloc(d->gcount, (uint64) gcap * sizeof(uint64));
+	d->gcount = repalloc_extended(d->gcount, gcap * sizeof(uint64), MCXT_ALLOC_HUGE);
 	memset(d->gcount + d->gcap, 0, (uint64) (gcap - d->gcap) * sizeof(uint64));
 	d->gcap = gcap;
 	return true;
@@ -377,7 +376,7 @@ pairs_grow(SiftDu64G *d)
 	if (sift_du64g_bytes(d) + ocap * 2 * sizeof(DuPair) > d->budget)
 		return false;
 	d->cap = ocap * 2;
-	d->tab = MemoryContextAllocZero(d->cx, d->cap * sizeof(DuPair));
+	d->tab = MemoryContextAllocExtended(d->cx, d->cap * sizeof(DuPair), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	sift_du64g_rehash(d->tab, d->cap, old, ocap);
 	pfree(old);
 	return true;
@@ -401,7 +400,8 @@ bucket_push(SiftDu64G *d, uint32 gid, uint64 value, uint64 h)
 	{
 		const uint32 cap = Max(DU64G_BUCKET_FIRST, b->cap * 2);
 
-		b->p = b->p == NULL ? MemoryContextAlloc(d->cx, (uint64) cap * sizeof(DuPair)) : repalloc(b->p, (uint64) cap * sizeof(DuPair));
+		b->p = b->p == NULL ? MemoryContextAllocExtended(d->cx, (Size) cap * sizeof(DuPair), MCXT_ALLOC_HUGE) :
+			repalloc_extended(b->p, (Size) cap * sizeof(DuPair), MCXT_ALLOC_HUGE);
 		d->bk_bytes += (uint64) (cap - b->cap) * sizeof(DuPair);
 		b->cap = cap;
 	}
@@ -419,7 +419,7 @@ bucket_dedup(SiftDu64G *d, DuBucket *b)
 	{
 		if (d->scratch != NULL)
 			pfree(d->scratch);
-		d->scratch = MemoryContextAlloc(d->cx, cap * sizeof(DuPair));
+		d->scratch = MemoryContextAllocExtended(d->cx, cap * sizeof(DuPair), MCXT_ALLOC_HUGE);
 		d->scratch_cap = cap;
 	}
 	memset(d->scratch, 0, cap * sizeof(DuPair));
@@ -554,14 +554,14 @@ sift_du64g_groups(SiftDu64G *d, SiftDu64GGroup fn, void *arg)
 {
 	if (d->bk == NULL)
 	{
-		for (uint32 g = 0; g < d->gcap; g++)
+		for (uint64 g = 0; g < d->gcap; g++)
 			if (d->gcount[g] != 0)
 				fn(arg, g, d->gcount[g]);
 		return;
 	}
 	if (d->gcount != NULL)
 		pfree(d->gcount);
-	d->gcount = MemoryContextAllocZero(d->cx, ((uint64) d->max_gid + 1) * sizeof(uint64));
+	d->gcount = MemoryContextAllocExtended(d->cx, ((uint64) d->max_gid + 1) * sizeof(uint64), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	buckets_dedup(d);
 	for (int i = 0; i < DU64G_BUCKETS; i++)
 		for (uint32 k = 0; k < d->bk[i].n; k++)

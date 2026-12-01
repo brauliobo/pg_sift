@@ -46,7 +46,7 @@ sift_agg_par_choose_strategy(const SiftAggParInput *in, int *nworkers, const cha
 		return in->nkeys == 0 ? SAGG_P_RADIX_UNGROUPED_DIST : SAGG_P_RADIX_GROUPED;
 	ring_bytes = in->est_groups * (double) *nworkers * in->state_bytes;
 	if (in->est_groups <= (double) SIFT_PAR_TWO_STAGE_MAX_GROUPS && in->est_groups * (double) *nworkers <= in->est_rows * SIFT_PAR_TWO_STAGE_MERGE_RATIO &&
-		ring_bytes <= Min(in->hash_limit * 0.5, (double) SIFT_PAR_RING_MAX_BYTES))
+		ring_bytes <= in->hash_limit * 0.5)
 		return SAGG_P_TWO_STAGE;
 	return SAGG_P_RADIX_GROUPED;
 }

@@ -7,14 +7,9 @@
  * kept in each slot, into the SIFT_RADIX_PARTS partitions: a record per group (its state) and a record per distinct value of a
  * count(DISTINCT), the pair partitioned with its group, so that one partition holds everything of the groups it owns. A partition
  * is a list of 64 KB chunks of the shared segment; a participant stages 8 KB per partition (64 partitions of it are 512 KB) and appends a block to the chunk list,
- * once per block, with no lock: one atomic add on the tail word of the partition reserves the bytes of the block in the last chunk,
- * the participant copies the block into them and adds its length (and its records, in the high half of the same word) to the commit counter of the chunk. The reservation that crosses
- * the end of a chunk takes the next chunk of the pool and publishes it as the new tail; the reservations after it wait for that,
- * a few instructions of the one that installs (no allocation, no error). When the chunks are all taken (the budget is
- * work_mem * hash_mem_multiplier, at most SIFT_PAR_DSM_MAX) the partition is marked, and its blocks go to a file of the
- * SharedFileSet of the coordinator, p<part>_w<participant>. Every hot word of the coordinator and every partition is on a cache
- * line of its own (PG_CACHE_LINE_SIZE), so that the participants scattering to different partitions do not share a line.
- * A barrier ends the phase. Phase 2 (merge): the participants claim partitions from a shared cursor; the one that claims a partition
+ * reserving room with compare-and-exchange in the head chunk. When that chunk cannot take a block, the participant publishes a new
+ * head and links it to the previous one. Once the pool runs out, each participant appends overflow blocks to one file with a footer
+ * pointing to the latest block of each partition. After the scan barrier each participant
  * merges the records of its chunks and of its spill files into a table of its own (no other participant holds a key of it, so there
  * is no lock) and emits the finished groups. A worker emits into a queue to the leader, which drains the queues after its own
  * partitions.
@@ -38,12 +33,10 @@
 #include "storage/shm_toc.h"
 #include "storage/sharedfileset.h"
 
-#define SIFT_MIN_RADIX_PARTS	16
+#define SIFT_MIN_RADIX_PARTS	4
 #define SIFT_MAX_RADIX_PARTS	128
 #define SIFT_RADIX_CHUNK_SIZE	(64 * 1024)
-/* the tail word of a partition with no chunk yet, and of one the pool has no chunk for (its blocks go to the files) */
 #define SIFT_RADIX_NO_CHUNK		UINT32_MAX
-#define SIFT_RADIX_SPILL_CHUNK	(UINT32_MAX - 1)
 /* a participant stages this much per partition before it appends a block to the partition */
 #define SIFT_RADIX_STAGE		8192
 #define SIFT_RADIX_MQ_SIZE		(64 * 1024)
@@ -57,32 +50,23 @@
 #define SIFT_PAR_LOCAL_CAP		4096
 /* the local table is also emptied when its count(DISTINCT) sets hold this many values */
 #define SIFT_PAR_LOCAL_DIST_MAX	65536
-/* the most shared memory the partitions take, whatever work_mem says */
-#define SIFT_PAR_DSM_MAX		((size_t) 256 * 1024 * 1024)
-
-/*
- * One partition: the chunks of the records of its groups. tail is (chunk << 32) | bytes reserved in the chunk; the bytes reserved
- * pass SIFT_RADIX_PAYLOAD when a reservation crossed the end, and the chunk that reservation installs replaces the tail word.
- */
+/* A partition head packs the current chunk index and its reserved bytes. Chunks link to older heads. */
 typedef struct SiftRadixPart
 {
-	pg_atomic_uint64 tail;
+	pg_atomic_uint64 head;
 	pg_atomic_uint64 est_rows;	/* the records pushed, added once by each participant when its scan is done: an upper bound of the groups */
 	pg_atomic_uint32 spilled;	/* a participant wrote a block of this partition to its file */
-	uint32		first_chunk;	/* set once, by the reservation that installs the first chunk */
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftRadixPart;
 
 /* The header of a chunk, on a line of its own: the committers of the blocks and the writers of the payload do not share a line */
 typedef struct SiftRadixChunk
 {
-	uint32		next_chunk;		/* set once, by the reservation that installs the next chunk */
-	pg_atomic_uint64 commit;	/* (the records committed << 32) | the payload bytes committed: when every participant is done, the bytes of the records */
+	uint32		next_chunk;		/* the head this chunk replaced */
+	pg_atomic_uint32 committed;	/* payload bytes committed */
 	/* the records follow */
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftRadixChunk;
 
 #define SIFT_RADIX_PAYLOAD		(SIFT_RADIX_CHUNK_SIZE - sizeof(SiftRadixChunk))
-#define SIFT_RADIX_COMMIT(n_items, len)	(((uint64) (n_items) << 32) | (len))
-#define SIFT_RADIX_COMMITTED(c)	((uint32) (c))
 
 StaticAssertDecl(sizeof(SiftRadixPart) == PG_CACHE_LINE_SIZE, "a radix partition is one cache line");
 StaticAssertDecl(sizeof(SiftRadixChunk) == PG_CACHE_LINE_SIZE, "the header of a radix chunk is one cache line");

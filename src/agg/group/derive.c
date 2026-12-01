@@ -88,6 +88,8 @@ sift_agg_derive_batch(SiftAggGroup *g, int nderive, const SiftBatchSel *bs, Sift
 	MemoryContext old;
 	bool		later = false;
 
+	if (g != NULL)
+		g->filtered_batch = NULL;
 	for (int k = 0; k < nderive; k++)
 		if (g != NULL && g->dclause[k] != 0)
 			later = true;
@@ -97,6 +99,7 @@ sift_agg_derive_batch(SiftAggGroup *g, int nderive, const SiftBatchSel *bs, Sift
 		return;
 	old = MemoryContextSwitchTo(g->cx);
 	group_filter_eval(g, bs, argvec);
+	g->filtered_batch = bs;
 	MemoryContextSwitchTo(old);
 	for (int k = 0; k < nderive; k++)
 		if (g->dclause[k] != 0)

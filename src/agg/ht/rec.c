@@ -62,6 +62,8 @@ build_state(SiftRecBuf *b, const SiftSaltedHT *ht, const SiftRadixShape *sh, con
 	memset(b->p, 0, len);
 	memcpy(b->p, &h, sizeof(h));
 	memcpy(b->p + sizeof(h), s, sizeof(*s));
+	if (ht->key_is_wide)
+		memcpy(b->p + sizeof(h) + offsetof(SiftAggSlot64, key), &(uint64) {klen}, sizeof(uint64));
 	at = b->p + REC_STATE_FIXED;
 	if (ht->ext_stride)
 	{
@@ -93,6 +95,8 @@ build_distinct(SiftRecBuf *b, const SiftSaltedHT *ht, const SiftAggSlot64 *s, ui
 	memcpy(at, &s->hash64, 8);
 	at += 8;
 	memcpy(at, &s->key, sizeof(SiftInlineKey16));
+	if (ht->key_is_wide)
+		memcpy(at, &(uint64) {klen}, sizeof(uint64));
 	at += sizeof(SiftInlineKey16);
 	memcpy(at, &v, 8);
 	at += 8;
@@ -191,7 +195,7 @@ sift_rec_merge(SiftRecMerge *m, const uint8 *rec)
 		SiftAggSlot64 *d;
 
 		memcpy(&src, rec + sizeof(h), sizeof(src));
-		d = merge_group(m, src.hash64, &src.key, ext + m->ht->ext_stride, src.key.wide.key_len);
+		d = merge_group(m, src.hash64, &src.key, ext + m->ht->ext_stride, sh->wide_key ? src.key.wide.len : 0);
 		if (sh->merge)
 			sh->merge(sh, d, m->ht->ext_stride ? sift_ht_ext(m->ht, d) : NULL, &src, aligned_ext(m, ext));
 	}
@@ -210,7 +214,7 @@ sift_rec_merge(SiftRecMerge *m, const uint8 *rec)
 		memcpy(&hash, at, 8);
 		memcpy(&key, at + 8, sizeof(key));
 		memcpy(&v, at + 8 + sizeof(key), 8);
-		klen = sh->wide_key ? key.wide.key_len : 0;
+		klen = sh->wide_key ? key.wide.len : 0;
 		d = merge_group(m, hash, &key, at + 16 + sizeof(key), klen);
 		set = (SiftDistSet **) (sift_ht_ext(m->ht, d) + sh->ext_dist_off);
 		before = *set ? sift_dist_bytes(*set) : 0;

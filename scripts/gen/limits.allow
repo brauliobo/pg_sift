@@ -89,7 +89,6 @@ SIFT_VSTR_MAX_STEPS	array size of the steps of one text program: held by an asse
 AK_GID_MAX_NOSEL	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 BIAS_LIMIT	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 DIST_MAX_CHUNK	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-DU64G_MAX_BUDGET	bytes (256 MB) a grouped COUNT(DISTINCT) set of integers holds (agg/distinct/u64.c), so that the table a bucket is deduplicated in stays one allocation: a set that reaches it is full and its pairs move to the set that spills; the rows are the same
 F2_AUTO_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 GJ_MAX_CHUNK	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 MAX_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
@@ -188,7 +187,6 @@ VK_MAX_EXTENSION_NAME_SIZE	tuning bound of an algorithm (memory, batch or radix 
 WARN_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_DICTSEEN_MAX_CODES	the codes of a dictionary the distinct-values set of a parallel scan reads as codes: a larger one is read as strings, the rows are the same
 SIFT_DICTSEEN_MAX_BYTES	the bytes of a dictionary the distinct-values set of a parallel scan reads as codes: a larger one is read as strings, the rows are the same
-SIFT_PAR_RING_MAX_BYTES	memory bound of the chunks of the two-stage parallel strategy: it changes which strategy a plan takes, not its rows
 SIFT_PAR_TWO_STAGE_MAX_GROUPS	size of the table a participant of the two-stage parallel strategy keeps before it hands it over (the direct-table bound of the cost model): a speed choice, the rows are the same
 SIFT_PAR_WIDE_WORKERS	the number of parallel workers from which the radix strategy uses more partitions: a tuning bound, the rows are the same
 AGG_NUMERIC_MAX_DIGITS	size of the digit buffer of a 128-bit numeric (the largest value of the format has 12 base-10000 digits): a representation size, not a limit a user reaches

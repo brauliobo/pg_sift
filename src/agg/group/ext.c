@@ -100,36 +100,98 @@ merge_rows(AggAcc *d, const AggAcc *s)
 		d->v1 = s->v1;
 }
 
+/* Values wholly in the same accumulator bin can be summed without rounding or moving carries between bins. */
+bool
+group_sum_f64_batch(AggAcc *acc, const double *v, const uint64 *mask, uint16 n)
+{
+	int			bin = -1;
+	uint32		r;
+
+	AGG_FOR_EACH_ROW(mask, n, r)
+	{
+		uint64		bits;
+		int			exp;
+		int			top;
+		int			shift;
+
+		memcpy(&bits, &v[r], sizeof(bits));
+		if ((bits << 1) == 0)
+			continue;
+		exp = (bits >> 52) & 0x7FF;
+		if (exp == 0 || exp == 0x7FF)
+			return false;
+		top = (exp - 1 + 52) / SIFT_AGG_FSUM_BITS;
+		shift = top * SIFT_AGG_FSUM_BITS - (exp - 1);
+		if ((bin >= 0 && top != bin) || (bits & ((UINT64CONST(1) << shift) - 1)) != 0)
+			return false;
+		bin = top;
+	}
+	if (bin >= 0)
+	{
+		const double sum = sift_aggk->sum_f64_fast(v, mask, n, 0);
+		int64		cols[3];
+
+		if (bin > fsum_top(acc))
+			fsum_raise(acc, bin);
+		if (fsum_top(acc) - bin < 3)
+		{
+			fsum_cols(acc, cols);
+			cols[fsum_top(acc) - bin] += (int64) ldexp(sum, 1074 - bin * SIFT_AGG_FSUM_BITS);
+			fsum_set_cols(acc, cols);
+		}
+	}
+	return true;
+}
+
+void *
+sift_tarena_resize(SiftTextArena *ar, void *p, Size room, Size need)
+{
+	ar->cap = ar->cap - room + need;
+	if (need == 0)
+	{
+		pfree(p);
+		return NULL;
+	}
+	if (p != NULL)
+		return repalloc(p, need);
+	if (ar->chunks == NULL)
+		ar->chunks = AllocSetContextCreate(ar->cx, "Sift aggregate state chunks", ALLOCSET_SMALL_SIZES);
+	return MemoryContextAlloc(ar->chunks, need);
+}
+
+void
+sift_tarena_reset(SiftTextArena *ar)
+{
+	if (ar->chunks != NULL)
+		MemoryContextReset(ar->chunks);
+	ar->cap = 0;
+}
+
 static char *
 string_tail(SiftTextArena *ar, SiftTextSlot *s, const text *sep, uint32 len)
 {
 	const uint32 seplen = s->n == 0 || sep == NULL ? 0 : VARSIZE_ANY_EXHDR(sep);
-	const uint64 oldlen = s->v1;
-	const uint64 need = oldlen + seplen + len;
-	const bool inl = s->n == 0 || (s->pad & SIFT_TSLOT_INLINE) != 0;
-	const uint64 room = inl ? SIFT_TSLOT_INLINE_MAX : (uint64) s->pad >> 8;
+	const Size	oldlen = s->v1;
+	const Size	need = oldlen + seplen + len;
+	const Size	room = (Size) s->pad >> 8;
 	char	   *dst;
 
-	if (need > room)
+	if (need > MaxAllocSize - VARHDRSZ)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("string_agg result is over 1 GB"),
+						errhint("Aggregate fewer rows per group or use shorter input values.")));
+	if (need > Max(room, SIFT_TSLOT_INLINE_MAX))
 	{
-		const bool at_end = !inl && s->v0 + room == ar->used;
-		const uint64 headroom = MaxAllocSize - (at_end ? s->v0 : ar->used);
-		const uint64 grow = Max(need, Min(room * 2, headroom));
+		const Size grow = Max(need, Min(MaxAllocSize - VARHDRSZ, room * 2));
 
-		if (at_end)
-			sift_tarena_take(ar, grow - room);
-		else
-		{
-			const uint64 at = sift_tarena_take(ar, grow);
-
-			memcpy(ar->buf + at, inl ? (const char *) &s->v0 : ar->buf + s->v0, oldlen);
-			s->v0 = at;
-		}
-		s->pad = (int64) (grow << 8);
+		dst = sift_tarena_resize(ar, room != 0 ? (void *) (uintptr_t) s->v0 : NULL, room, grow);
+		if (room == 0)
+			memcpy(dst, &s->v0, oldlen);
+		s->v0 = (uintptr_t) dst;
+		s->pad = (int64) grow << 8;
 	}
-	else if (inl)
+	else if (room == 0)
 		s->pad = SIFT_TSLOT_INLINE;
-	dst = (s->pad & SIFT_TSLOT_INLINE) ? (char *) &s->v0 : ar->buf + s->v0;
+	dst = (s->pad & SIFT_TSLOT_INLINE) ? (char *) &s->v0 : (char *) (uintptr_t) s->v0;
 	if (seplen > 0)
 		memcpy(dst + oldlen, VARDATA_ANY(sep), seplen);
 	s->v1 = need;
@@ -225,7 +287,7 @@ group_ext_merge(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *
 			sift_bool_merge((SiftBoolAcc *) d, (const SiftBoolAcc *) s, a->kind == SAGG_BOOL_OR);
 			break;
 		case SAGG_PCT_CONT:
-			sift_agg_pct_merge(&g->tx, d, s);
+			sift_agg_pct_merge(d, s);
 			break;
 		case SAGG_COUNT_ROWS:
 			merge_rows(d, s);
@@ -235,14 +297,20 @@ group_ext_merge(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *
 			{
 				uint32		len = (uint32) s->v1;
 				char	   *tail = string_tail(&g->tx, (SiftTextSlot *) d, a->sep, len);
-				const char *bytes = sift_tslot_bytes(&g->tx, (const SiftTextSlot *) s, &len);
+				const char *bytes = sift_tslot_bytes((const SiftTextSlot *) s, &len);
 
 				memcpy(tail, bytes, len);
 				d->n += s->n;
 			}
 			break;
 		default:
-			sift_tslot_merge(&g->tx, (SiftTextSlot *) d, (const SiftTextSlot *) s, a->kind == SAGG_MIN, NULL, NULL);
+			if (s->n != 0)
+			{
+				uint32		len;
+				const char *bytes = sift_tslot_bytes((const SiftTextSlot *) s, &len);
+
+				group_ext_merge_text(g, a, d, s, bytes);
+			}
 	}
 }
 
@@ -273,11 +341,11 @@ group_ext_datum(const SiftAggGroup *g, const SiftAggCall *a, const AggAcc *acc, 
 		case SAGG_BOOL_AND:
 			return BoolGetDatum(((const SiftBoolAcc *) acc)->v != 0);
 		case SAGG_PCT_CONT:
-			return Float8GetDatum(sift_agg_pct_final(&g->tx, (AggAcc *) acc, a->frac));
+			return Float8GetDatum(sift_agg_pct_final((AggAcc *) acc, a->frac));
 		default:
 			{
 				uint32		len = 0;
-				const char *p = sift_tslot_bytes(&g->tx, (const SiftTextSlot *) acc, &len);
+				const char *p = sift_tslot_bytes((const SiftTextSlot *) acc, &len);
 
 				Assert(sift_agg_class(a->arg.typid) == SAGG_C_TEXT);
 				return PointerGetDatum(cstring_to_text_with_len(p, len));

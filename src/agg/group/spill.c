@@ -169,7 +169,7 @@ same_text(const SiftAggGroup *g, const uint8 *ext, int j)
 	{
 		const SiftTextSlot *b = (const SiftTextSlot *) (ext + g->off[i]);
 
-		if (tx_external(&agg[i], (const AggAcc *) b) && b->v1 == a->v1 && memcmp(g->tx.buf + b->v0, g->tx.buf + a->v0, (uint32) a->v1) == 0)
+		if (tx_external(&agg[i], (const AggAcc *) b) && b->v1 == a->v1 && memcmp((const void *) (uintptr_t) b->v0, (const void *) (uintptr_t) a->v0, (uint32) a->v1) == 0)
 			return i;
 	}
 	return -1;
@@ -339,12 +339,13 @@ own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, Sif
 				continue;
 			same = same_text(g, ext, j);
 			((SiftTextSlot *) (out.data + OWN_HDR + g->off[j]))->pad = (int64) (same + 1) << TSLOT_SAME_SHIFT;
+			((SiftTextSlot *) (out.data + OWN_HDR + g->off[j]))->v0 = 0;
 			if (same < 0)
-				appendBinaryStringInfo(&out, g->tx.buf + ((const SiftTextSlot *) acc)->v0, (int) acc->v1);
+				appendBinaryStringInfo(&out, (const char *) (uintptr_t) acc->v0, (int) acc->v1);
 		}
 		for (int j = 0; j < spec->naggs; j++)
 			if (spec->agg[j].kind == SAGG_PCT_CONT)
-				sift_agg_pct_put_begin(&pp[j], &g->tx, (const AggAcc *) (ext + g->off[j]));
+				sift_agg_pct_put_begin(&pp[j], (const AggAcc *) (ext + g->off[j]));
 		for (int j = 0; j < spec->naggs; j++)
 			if (spec->agg[j].kind == SAGG_PCT_CONT)
 				own_pct(g, pp, j, &out);
@@ -420,14 +421,11 @@ tx_reset(SiftAggGroup *g)
 			AggAcc	   *acc = &g->set[s].plain[j];
 
 			if (spec->agg[j].kind == SAGG_PCT_CONT)
-				sift_agg_pct_sort(&g->tx, acc, g->pct_kb);
+				sift_agg_pct_sort(acc, g->pct_kb);
 			else if (tx_external(&spec->agg[j], acc))
-				keep[s * spec->naggs + j] = memcpy(MemoryContextAlloc(tmp, (uint32) acc->v1), g->tx.buf + acc->v0, (uint32) acc->v1);
+				keep[s * spec->naggs + j] = memcpy(MemoryContextAlloc(tmp, (uint32) acc->v1), (const void *) (uintptr_t) acc->v0, (uint32) acc->v1);
 		}
-	if (g->tx.buf != NULL)
-		pfree(g->tx.buf);
-	g->tx.buf = NULL;
-	g->tx.cap = g->tx.used = 0;
+	sift_tarena_reset(&g->tx);
 	for (int s = 0; s < g->nsets; s++)
 		for (int j = 0; j < spec->naggs && g->set[s].nk == 0; j++)
 			if (keep[s * spec->naggs + j] != NULL)
@@ -580,15 +578,16 @@ group_payload(const SiftAggGroup *g)
 	return bytes;
 }
 
-/* A key arena allocates up to MaxAllocSize: a table spills before its arena, or the text arena of the groups, doubles past half the allocation limit, whatever the budget */
+/* The lowered allocation limit lets tests exercise wide-key spills with small inputs. */
 static bool
 arena_full(const SiftAggGroup *g)
 {
-	if (g->tx.cap >= sift_spill_arena_limit())
-		return true;
-	for (int s = 0; s < g->nsets; s++)
-		if (g->set[s].nk > 0 && g->set[s].ht.arena_cap >= sift_spill_arena_limit())
-			return true;
+	const uint64 limit = sift_spill_arena_limit();
+
+	if (limit < MaxAllocSize / 2)
+		for (int s = 0; s < g->nsets; s++)
+			if (g->set[s].nk > 0 && g->set[s].ht.arena_cap >= limit)
+				return true;
 	return false;
 }
 
