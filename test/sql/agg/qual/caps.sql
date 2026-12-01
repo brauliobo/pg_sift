@@ -6,11 +6,10 @@ SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
 \ir test/common/sql/agg/base.sql
 
-CREATE TABLE qcap AS
-SELECT g AS k, g % 7 AS v FROM generate_series(1, 2000) g;
-SELECT format('ALTER TABLE qcap ADD COLUMN c%s int GENERATED ALWAYS AS (k %% %s) STORED', i, i + 13)
-FROM generate_series(1, 17) i \gexec
-CREATE INDEX qcap_idx ON qcap USING sift_col (k, v, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17);
+SELECT format(
+  'CREATE TABLE qcap USING sift_table AS SELECT g AS k, g %% 7 AS v, %s FROM generate_series(1, 2000) g',
+  string_agg(format('(g %% %s)::int AS c%s', i + 13, i), ', ' ORDER BY i)
+) FROM generate_series(1, 65) i \gexec
 VACUUM (FREEZE, ANALYZE) qcap;
 
 WITH cases AS (
@@ -24,7 +23,7 @@ WITH cases AS (
     string_agg(format('c%s >= v', i), ' AND ' ORDER BY i) FROM generate_series(1, 14) i
   UNION ALL
   SELECT 'columns', 'SELECT count(*) FROM qcap WHERE ' ||
-    string_agg(format('c%s >= v', i), ' AND ' ORDER BY i) FROM generate_series(1, 17) i
+    string_agg(format('c%s >= v', i), ' AND ' ORDER BY i) FROM generate_series(1, 65) i
 )
 SELECT name, pushed(q) AS scan, outcome(q, true) = outcome(q, false) AS parity
 FROM cases ORDER BY name;
