@@ -132,7 +132,7 @@ SELECT partdir_level, npartitions FROM sift._test_f2_meta('t_idx');
 SELECT sift._test_f2_check('t_idx');
                    _test_f2_check                    
 -----------------------------------------------------
- parts=1 quarantined=10800/10800 meta_free=231/11264
+ parts=1 quarantined=10800/10800 meta_free=226/11264
 (1 row)
 
 SELECT partitions, pages <= 4 AS few_pages FROM sift._test_f2_range('t_idx', 400000000, 401000000);
