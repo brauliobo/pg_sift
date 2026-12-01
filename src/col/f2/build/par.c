@@ -38,6 +38,7 @@ typedef struct F2BuildShared
 	SiftF2BuildGens gens;
 	SharedFileSet fileset;
 	pg_atomic_uint32 next_part;
+	pg_atomic_uint64 pool_used;
 	slock_t		mutex;
 	double		reltuples;
 	uint64		indexed;
@@ -181,6 +182,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		memset(ldr->parts, 0, parts_size);
 		SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
 		pg_atomic_init_u32(&sh->next_part, 0);
+		pg_atomic_init_u64(&sh->pool_used, 0);
 		sh->dsa_tranche = sift_tranche_new(SIFT_STAGE_DSA_TRANCHE);
 		sift_tranche_register(sh->dsa_tranche, SIFT_STAGE_DSA_TRANCHE);
 		init_dsa = dsa_create_in_place_ext(dsa_place, dsa_size, sh->dsa_tranche, ldr->pcxt->seg, init_seg, DSA_MAX_SEGMENT_SIZE);
@@ -212,7 +214,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		if (ranged)
 		{
 			dsa = dsa_attach_in_place((char *) sh + dsa_offset, ldr->pcxt->seg);
-			sift_f2_build_stage_begin(leader, true, 0, sh->nparticipants, dsa, &sh->fileset, ldr->parts
+			sift_f2_build_stage_begin(leader, true, 0, sh->nparticipants, dsa, &sh->fileset, ldr->parts, &sh->pool_used
 #ifdef SIFT_TESTING
 									  ,&sh->stage_stats
 #endif
@@ -304,7 +306,7 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 			SharedFileSetAttach(&sh->fileset, seg);
 			sift_tranche_register(sh->dsa_tranche, SIFT_STAGE_DSA_TRANCHE);
 			dsa = dsa_attach_in_place((char *) sh + sh->dsa_offset, seg);
-			sift_f2_build_stage_begin(bs, true, ParallelWorkerNumber + 1, sh->nparticipants, dsa, &sh->fileset, w.parts
+			sift_f2_build_stage_begin(bs, true, ParallelWorkerNumber + 1, sh->nparticipants, dsa, &sh->fileset, w.parts, &sh->pool_used
 #ifdef SIFT_TESTING
 									  ,&sh->stage_stats
 #endif

@@ -502,6 +502,9 @@ build_ranges(BuildState *bs, IndexInfo *info)
 	target = (int) Max(2.0, ceil(est_comp_bytes / part_target));
 	if (bs->nparticipants > 1 && tuples >= (double) bs->nparticipants * sift_f2_granule_rows())
 		target = Max(target, Min(bs->nparticipants * 2, (int) (tuples / sift_f2_granule_rows())));
+	if (tuples >= 2.0 * sift_f2_granule_rows())
+		target = Max(target, Min((int) ceil(est_mem_bytes / ((double) bs->budget * 0.9)),
+								 (int) (tuples / (sift_f2_granule_rows() / 2))));
 	target = Min(target, Min(SIFT_BUILD_MAX_PARTS, capacity / 2));
 	if (target < 2)
 	{
@@ -550,7 +553,8 @@ sift_f2_build_refresh_budget(SiftF2Build *bs, int nparticipants, bool is_unique)
 
 void
 sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, int worker_id, int nparticipants,
-						  dsa_area *dsa, SharedFileSet *fileset, SiftF2StageWorkerSlot *slots
+						  dsa_area *dsa, SharedFileSet *fileset, SiftF2StageWorkerSlot *slots,
+						  pg_atomic_uint64 *shared_pool_used
 #ifdef SIFT_TESTING
 						  ,SiftF2StageStats *stats
 #endif
@@ -559,7 +563,8 @@ sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, int worker_id, int npa
 	MemoryContext old = MemoryContextSwitchTo(bs->cx);
 
 	bs->stage = sift_f2_stage_begin(bs->f, bs->splits, bs->ranges, bs->budget, parallel,
-									worker_id, nparticipants, dsa, fileset, slots
+									worker_id, nparticipants, dsa, fileset, slots,
+									shared_pool_used
 #ifdef SIFT_TESTING
 									,stats
 #endif
@@ -595,11 +600,33 @@ sift_f2_build_begin_range(SiftF2Build *bs, int range)
 	bs->presorted = true;
 }
 
+static bool
+same_lead_key(const SiftRowBuf *rb, const SiftPartSpec *spec, const SiftCell *cells)
+{
+	int			c;
+	int			last = rb->n - 1;
+	const SiftCell *cell;
+
+	if (spec->nsort == 0 || rb->n == 0)
+		return false;
+	c = spec->sort_cols[0];
+	cell = &cells[c];
+	if (rb->isnull[c][last] || cell->isnull)
+		return rb->isnull[c][last] == cell->isnull;
+	if (rb->kinds[c] == SIFT_CELL_INT)
+		return rb->i[c][last] == cell->i;
+	if (rb->kinds[c] == SIFT_CELL_F8)
+		return rb->f[c][last] == cell->f;
+	return rb->slen[c][last] == cell->slen &&
+		memcmp(rb->s[c][last], cell->s, cell->slen) == 0;
+}
+
 void
 sift_f2_build_emit_row(SiftF2Build *bs, uint64 tid, uint32 xmin, uint32 cmin, const uint8 *key,
 					   const SiftCell *cells, const SiftCell *const *elem, const SiftPendDelRec *del)
 {
-	if (bs->rb->n > 0 && run_full(bs))
+	if (bs->rb->n > 0 && run_full(bs) &&
+		(!bs->presorted || bs->rb->mem_bytes >= 2 * bs->budget || !same_lead_key(bs->rb, &bs->f->spec, cells)))
 		write_run(bs);
 	if (del != NULL)
 		add_ended(bs, *del);
@@ -850,7 +877,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 		{
 			sift_f2_build_refresh_budget(bs, 1, index->rd_index->indisunique);
 			if (bs->ranges > 1)
-				sift_f2_build_stage_begin(bs, false, 0, 1, NULL, NULL, NULL
+				sift_f2_build_stage_begin(bs, false, 0, 1, NULL, NULL, NULL, NULL
 #ifdef SIFT_TESTING
 										  ,&bs->stage_stats
 #endif

@@ -8,6 +8,7 @@
 #include "miscadmin.h"
 #include "port/atomics.h"
 #include "storage/buffile.h"
+#include "storage/fd.h"
 #include "storage/sharedfileset.h"
 #include "utils/dsa.h"
 #include "utils/memutils.h"
@@ -32,6 +33,7 @@ struct SiftF2Stage
 	Size		work_cap;
 	Size		pool_cap;
 	Size		pool_used;
+	pg_atomic_uint64 *shared_pool_used;
 	bool		parallel;
 	bool		keys_cover_order;
 	int			worker_id;
@@ -42,6 +44,9 @@ struct SiftF2Stage
 	MemoryContext cx;
 	MemoryContext pool_cx;
 	BufFile    *spill_file;
+	BufFile    *reduce_files[2];
+	int			reduce_end_fileno[2];
+	int64		reduce_end_offset[2];
 	StageLocalSlice *local;
 	int			nlocal;
 	int			caplocal;
@@ -106,7 +111,8 @@ sift_f2_stage_pool_cap(Size budget)
 SiftF2Stage *
 sift_f2_stage_begin(const SiftF2Rel *f, const SiftF2BuildRange *splits, int nparts,
 					Size budget, bool parallel, int worker_id, int nparticipants,
-					dsa_area *dsa, SharedFileSet *fileset, SiftF2StageWorkerSlot *slots
+					dsa_area *dsa, SharedFileSet *fileset, SiftF2StageWorkerSlot *slots,
+					pg_atomic_uint64 *shared_pool_used
 #ifdef SIFT_TESTING
 					,SiftF2StageStats *stats
 #endif
@@ -122,6 +128,17 @@ sift_f2_stage_begin(const SiftF2Rel *f, const SiftF2BuildRange *splits, int npar
 	st->budget = budget;
 	st->work_cap = sift_f2_stage_work_cap(budget);
 	st->pool_cap = sift_f2_stage_pool_cap(budget);
+	st->shared_pool_used = shared_pool_used;
+	if (parallel && nparticipants > 1)
+	{
+		Size		total_pool = Min(st->pool_cap * (Size) nparticipants,
+									 Max((Size) 64 * 1024, (Size) sift_mem_maint_kb() * 1024 * 3 / 4));
+		Size		per_worker = total_pool / (Size) nparticipants;
+
+		if (st->budget > per_worker)
+			st->work_cap = Max(st->work_cap, Min(st->budget / 2, st->budget - per_worker));
+		st->pool_cap = shared_pool_used != NULL ? total_pool : Max((Size) 64 * 1024, per_worker);
+	}
 	st->parallel = parallel;
 	st->keys_cover_order = f->spec.nsort <= SIFT_BOUND_COMPS && sift_spec_int_keys(&f->spec) == f->spec.nsort;
 	st->worker_id = worker_id;
@@ -190,6 +207,32 @@ write_to_spill(SiftF2Stage *st, SiftF2StageSlice *s, const void *data, uint32 le
 	stats_add_spill(st, len, 0, 1);
 }
 
+static Size
+pool_used_now(const SiftF2Stage *st)
+{
+	return st->shared_pool_used != NULL ? (Size) pg_atomic_read_u64(st->shared_pool_used) : st->pool_used;
+}
+
+static void
+pool_used_add(SiftF2Stage *st, int64 delta)
+{
+	if (delta >= 0)
+	{
+		st->pool_used += (Size) delta;
+		if (st->shared_pool_used != NULL)
+			(void) pg_atomic_fetch_add_u64(st->shared_pool_used, (uint64) delta);
+	}
+	else
+	{
+		Size		sub = (Size) (-delta);
+
+		st->pool_used = st->pool_used > sub ? st->pool_used - sub : 0;
+		if (st->shared_pool_used != NULL)
+			(void) pg_atomic_fetch_sub_u64(st->shared_pool_used, (uint64) sub);
+	}
+	stats_add_pool(st, delta);
+}
+
 static bool
 evict_largest_partition(SiftF2Stage *st)
 {
@@ -227,8 +270,7 @@ evict_largest_partition(SiftF2Stage *st)
 			pfree(s->local_ptr);
 			s->local_ptr = NULL;
 		}
-		st->pool_used -= s->comp_len;
-		stats_add_pool(st, -(int64) s->comp_len);
+		pool_used_add(st, -(int64) s->comp_len);
 	}
 	st->in_ram_bytes[victim] = 0;
 	return true;
@@ -247,12 +289,12 @@ store_slice(SiftF2Stage *st, int part_idx, uint32 nrows, uint32 ndels, uint32 ra
 	};
 	int			idx;
 
-	while (st->pool_used + comp_len > st->pool_cap)
+	while (pool_used_now(st) + comp_len > st->pool_cap)
 	{
 		if (!evict_largest_partition(st))
 			break;
 	}
-	if (st->pool_used + comp_len <= st->pool_cap)
+	if (pool_used_now(st) + comp_len <= st->pool_cap)
 	{
 		if (st->parallel)
 		{
@@ -276,9 +318,8 @@ store_slice(SiftF2Stage *st, int part_idx, uint32 nrows, uint32 ndels, uint32 ra
 		write_to_spill(st, &s, data, comp_len);
 	else
 	{
-		st->pool_used += comp_len;
 		st->in_ram_bytes[part_idx] += comp_len;
-		stats_add_pool(st, (int64) comp_len);
+		pool_used_add(st, (int64) comp_len);
 	}
 
 	if (st->nlocal == st->caplocal)
@@ -478,12 +519,12 @@ free_consumed_slice(SiftF2Stage *st, const SiftF2StageSlice *s)
 	if (st->parallel && s->dp != InvalidDsaPointer)
 	{
 		dsa_free(st->dsa, s->dp);
-		stats_add_pool(st, -(int64) s->comp_len);
+		pool_used_add(st, -(int64) s->comp_len);
 	}
 	else if (!st->parallel && s->local_ptr != NULL)
 	{
 		pfree(s->local_ptr);
-		stats_add_pool(st, -(int64) s->comp_len);
+		pool_used_add(st, -(int64) s->comp_len);
 	}
 }
 
@@ -683,9 +724,11 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 	MemoryContext old = MemoryContextSwitchTo(merge_cx);
 	SiftF2StageSlice *slices = NULL;
 	int			k = collect_part_slices(st, part_idx, &slices);
-	int			fanin = (int) Max(4, (st->budget / 2) / SIFT_STAGE_CHUNK_TARGET_RAW);
+	int			fanin = (int) Max(4, st->budget / SIFT_STAGE_CHUNK_TARGET_RAW);
 	BufFile   **spill_handles;
 	BufFile    *reduce_in = NULL;
+	int			pass = 0;
+	bool		any_spilled = false;
 
 	if (k == 0)
 	{
@@ -693,18 +736,40 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 		MemoryContextDelete(merge_cx);
 		return;
 	}
+	for (int i = 0; i < k; i++)
+	{
+		if (slices[i].in_spill)
+		{
+			any_spilled = true;
+			break;
+		}
+	}
+	if (any_spilled)
+		fanin = Min(fanin, (int) Max(24, (st->budget * 2 / 3) / SIFT_STAGE_CHUNK_TARGET_RAW));
 	spill_handles = palloc0((Size) st->nparticipants * sizeof(BufFile *));
 
-	while (k > fanin)
+	while (k > fanin && (any_spilled || temp_file_limit != 0))
 	{
-		BufFile    *reduce_out = BufFileCreateTemp(false);
+		int			rslot = pass & 1;
+		BufFile    *reduce_out;
 		int			next_k = 0;
+		int			batch_limit = k < 2 * fanin ? (k - fanin + 1) : k;
 
-		stats_add_spill(st, 0, 1, 0);
+		if (st->reduce_files[rslot] == NULL)
+		{
+			MemoryContext rcx = MemoryContextSwitchTo(st->cx);
+
+			st->reduce_files[rslot] = BufFileCreateTemp(false);
+			MemoryContextSwitchTo(rcx);
+			stats_add_spill(st, 0, 1, 0);
+		}
+		reduce_out = st->reduce_files[rslot];
+		if (BufFileSeek(reduce_out, st->reduce_end_fileno[rslot], st->reduce_end_offset[rslot], SEEK_SET) != 0)
+			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("sift: staged build reduce seek failed")));	/* check-errors: allow */
 
 		for (int off = 0; off < k;)
 		{
-			int			take = Min(fanin, k - off);
+			int			take = off < batch_limit ? Min(fanin, batch_limit - off) : 1;
 
 			if (take == 1)
 			{
@@ -719,18 +784,16 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 			}
 			off += take;
 		}
-		if (reduce_in != NULL)
-			BufFileClose(reduce_in);
+		BufFileTell(reduce_out, &st->reduce_end_fileno[rslot], &st->reduce_end_offset[rslot]);
 		reduce_in = reduce_out;
 		k = next_k;
+		pass++;
 	}
 
 	sift_f2_build_begin_range(bs, part_idx);
 	stage_merge_batch(st, merge_cx, slices, k, spill_handles, reduce_in, NULL, NULL, bs);
 	sift_f2_build_finish_range(bs);
 
-	if (reduce_in != NULL)
-		BufFileClose(reduce_in);
 	for (int w = 0; w < st->nparticipants; w++)
 		if (spill_handles[w] != NULL)
 			BufFileClose(spill_handles[w]);
@@ -769,6 +832,14 @@ sift_f2_stage_end(SiftF2Stage *st)
 	{
 		BufFileClose(st->spill_file);
 		st->spill_file = NULL;
+	}
+	for (int r = 0; r < 2; r++)
+	{
+		if (st->reduce_files[r] != NULL)
+		{
+			BufFileClose(st->reduce_files[r]);
+			st->reduce_files[r] = NULL;
+		}
 	}
 	freed = st->pool_used;
 	MemoryContextDelete(st->cx);
