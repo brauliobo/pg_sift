@@ -1,7 +1,7 @@
 name: ci-pg
 
-# One (PostgreSQL major, architecture) entry of ci.yml, called once for each of them (`pg` there): its build stage and the test shards that install what it staged. The shards of an entry wait
-# for that entry's builds. Testing, release, standalone fuzzers, the 8-page library and the previous major's cache have separate legs when the plan needs them.
+# One (PostgreSQL major, architecture) entry of ci.yml, called once for each of them (`pg-build`, `pg`, `pg-arm` there): its build stage and the test shards that install what it staged.
+# Testing, release, standalone fuzzers, the 8-page library and the previous major's cache have separate legs when the plan needs them.
 on:
   workflow_call:
     inputs:
@@ -22,6 +22,21 @@ on:
         description: 'The test shards, a JSON array of the matrix entries of `changes` (ci.yml)'
         type: string
         required: true
+      prev_bin:
+        description: 'Sibling build bin whose testing artifact supplies SIFT_PREBUILT_OLD_ROOT when prev-pg is reused'
+        type: string
+        required: false
+        default: ''
+      run_build:
+        description: 'Run the build stage'
+        type: boolean
+        required: false
+        default: true
+      run_tests:
+        description: 'Run the test shards'
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -32,6 +47,7 @@ jobs:
   # install the staged roots so a push builds each flavor once for all shards of the entry.
   build:
     name: Build ${{ inputs.bin }} ${{ matrix.name }}
+    if: ${{ inputs.run_build && inputs.builds != '[]' }}
     runs-on: ${{ inputs.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
@@ -40,7 +56,7 @@ jobs:
         include: ${{ fromJSON(inputs.builds) }}
     env:
       BUILD_PG: ${{ matrix.pg || inputs.pg }}
-      CACHE_FLAVOR: ${{ matrix.name == 'prev-pg' && 'testing' || matrix.name }}
+      CACHE_FLAVOR: ${{ matrix.name == 'prev-pg' && format('prev-pg{0}', matrix.pg) || matrix.name }}
     steps:
       - uses: actions/checkout@v6
 
@@ -90,6 +106,11 @@ jobs:
           prefix="ccache-pg$BUILD_PG-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-$CACHE_FLAVOR-"
           version=$(pg_config --version | cut -d' ' -f2)
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          if [[ "${{ matrix.name }}" == prev-pg ]]; then
+            echo "fallback=ccache-pg$BUILD_PG-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-testing-" >> "$GITHUB_OUTPUT"
+          else
+            echo "fallback=$prefix" >> "$GITHUB_OUTPUT"
+          fi
           echo "key=$prefix$version-${{ hashFiles('src/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}${{ matrix.name == 'fuzz' && hashFiles('scripts/run/fuzz.sh', 'test/common/**', 'test/bench_on/**', 'test/fuzz/Makefile', 'test/fuzz/c/**', 'tools/**') || '' }}" >> "$GITHUB_OUTPUT"
 
       - name: Cache the compiler
@@ -101,6 +122,7 @@ jobs:
           key: ${{ steps.ccache.outputs.key }}
           restore-keys: |
             ${{ steps.ccache.outputs.prefix }}
+            ${{ steps.ccache.outputs.fallback }}
 
       # the flavors of the leg one after the other, each on every core, in one copy of the tree at a path that is the same in every run (the objects are keyed by content: scripts/ci/build.sh)
       - name: Build the flavors (${{ matrix.flavors }})
@@ -108,7 +130,7 @@ jobs:
         env:
           FLAVORS: ${{ matrix.flavors }}
           SIFT_SRC_DIR: ${{ runner.temp }}/sift-src
-          SIFT_SKIP_BUILD_CHECKS: ${{ matrix.name == 'prev-pg' && '1' || '' }}
+          SIFT_SKIP_BUILD_CHECKS: ${{ (matrix.name == 'prev-pg' || inputs.bin != 'pg18-x86_64') && '1' || '' }}
           SIFT_ROOT_NAME: ${{ matrix.name == 'prev-pg' && 'prev-pg' || '' }}
         run: |
           read -ra flavor_list <<<"$FLAVORS"
@@ -163,7 +185,7 @@ jobs:
   postgresql:
     name: PostgreSQL ${{ matrix.pg }}${{ matrix.arm && ' arm64' || '' }}${{ matrix.format == 1 && ' Format 1' || '' }}${{ matrix.tier == 'fast' && ' (fast)' || '' }}${{ matrix.n > 1 && format(' ({0}/{1})', matrix.shard, matrix.n) || '' }}
     needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' && inputs.tests != '[]' }}
+    if: ${{ !cancelled() && inputs.run_tests && inputs.tests != '[]' && ((inputs.run_build && needs.build.result == 'success') || !inputs.run_build) }}
     runs-on: ${{ matrix.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ matrix.long && 90 || 40 }}
     strategy:
@@ -176,7 +198,7 @@ jobs:
       SIFT_CI_SHARD: ${{ matrix.shard }}/${{ matrix.n }}
       SIFT_CI_PG_MAJOR: ${{ matrix.pg }}
       SIFT_FORMAT: ${{ matrix.format }}
-      SIFT_CI_SKIP: '^hardened$'
+      SIFT_CI_SKIP: ${{ inputs.bin != 'pg18-x86_64' && '^(hardened|isa-baseline|tools-build)$' || '^hardened$' }}
       # the scratch the running jobs may need together and the cap of the run (scripts/ci/config.sh): a hosted runner has 16 GB of RAM and 7.8 GB of /dev/shm, the jobs of a lane peak at 2.4 GB
       CI_BUDGET_MB: 3600
       CI_MAX_MB: 5120
@@ -187,14 +209,16 @@ jobs:
       # what the shard installs instead of compiling (scripts/ci/build.sh): the pointers every later step reads
       - name: Staged roots
         run: |
-          {
-            echo "SIFT_PREBUILT_ROOT=$RUNNER_TEMP/bin/root-testing"
-            echo "SIFT_PREBUILT_RELEASE=$RUNNER_TEMP/bin/root-release"
-          } >> "$GITHUB_ENV"
+          echo "SIFT_PREBUILT_ROOT=$RUNNER_TEMP/bin/root-testing" >> "$GITHUB_ENV"
+          if [[ "${{ contains(fromJSON(inputs.builds).*.name, 'release') }}" == true ]]; then
+            echo "SIFT_PREBUILT_RELEASE=$RUNNER_TEMP/bin/root-release" >> "$GITHUB_ENV"
+          fi
           if [[ "${{ contains(fromJSON(inputs.builds).*.name, 'sb8') }}" == true ]]; then
             echo "SIFT_SB_DIR=$RUNNER_TEMP/bin/root-sb8" >> "$GITHUB_ENV"
           fi
-          if [[ "${{ contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}" == true ]]; then
+          if [[ -n "${{ inputs.prev_bin }}" ]]; then
+            echo "SIFT_PREBUILT_OLD_ROOT=$RUNNER_TEMP/bin-prev/root-testing" >> "$GITHUB_ENV"
+          elif [[ "${{ contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}" == true ]]; then
             echo "SIFT_PREBUILT_OLD_ROOT=$RUNNER_TEMP/bin/root-prev-pg" >> "$GITHUB_ENV"
           fi
 
@@ -221,6 +245,17 @@ jobs:
           if grep -qE '^tap-shell-(compat/pg_upgrade/basic|col/f2/pg_upgrade) ' <<<"$plan"; then
             echo "previous-testing=yes" >> "$GITHUB_OUTPUT"
           fi
+          hist_files=$(grep -rlE --include='*.sh' --include='*.pl' 'build_old|old-lib\.sh|old-lib-check|git -C' test/t | sed -E 's#^test/t/(.*)\.sh$#tap-shell-\1#; s#^test/t/(.*)\.pl$#tap-\1#' | sort -u | paste -sd '|')
+          mapfile -t hist_jobs < <(awk '{print $1}' <<<"$plan" | { grep -E "^($hist_files)$" || true; } | LC_ALL=C sort)
+          echo "history-jobs=$(printf '%s\n' "${hist_jobs[@]}" | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+          refs_hash=$(
+            for j in "${hist_jobs[@]}"; do
+              f="test/t/${j#tap-shell-}.sh"
+              [[ -f $f ]] || f="test/t/${j#tap-}.pl"
+              [[ -f $f ]] && grep -E 'SIFT_.*OLD_REF|OLD_REF=|build_old|tag -l' "$f" || true
+            done | sha256sum | cut -c1-12
+          )
+          echo "history-refs=$refs_hash" >> "$GITHUB_OUTPUT"
 
       # The compatibility tests build released libraries from their tags
       - name: History and tags
@@ -284,10 +319,21 @@ jobs:
           pattern: sift-bin-${{ inputs.bin }}-*
           path: ${{ runner.temp }}/bin-archive
 
+      - name: Download the previous-major staged testing flavor
+        if: ${{ inputs.prev_bin != '' && steps.needs.outputs.previous-testing == 'yes' }}
+        uses: actions/download-artifact@v7
+        with:
+          name: sift-bin-${{ inputs.prev_bin }}-testing
+          path: ${{ runner.temp }}/bin-prev-archive
+
       - name: Unpack the staged flavors
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
           for a in "$RUNNER_TEMP"/bin-archive/*/sift-bin.tar.zst; do zstd -dc "$a" | tar -C "$RUNNER_TEMP/bin" -xf -; done
+          if [[ -f "$RUNNER_TEMP/bin-prev-archive/sift-bin.tar.zst" ]]; then
+            mkdir -p "$RUNNER_TEMP/bin-prev"
+            zstd -dc "$RUNNER_TEMP/bin-prev-archive/sift-bin.tar.zst" | tar -C "$RUNNER_TEMP/bin-prev" -xf -
+          fi
           ls "$RUNNER_TEMP/bin"
 
       - name: Install the previous PostgreSQL major (pg_upgrade)
@@ -306,7 +352,7 @@ jobs:
           fi
 
       - name: Cache the previous-major testing build
-        if: ${{ steps.previous.outputs.abi != '' && steps.needs.outputs.previous-testing == 'yes' && !contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}
+        if: ${{ steps.previous.outputs.abi != '' && steps.needs.outputs.previous-testing == 'yes' && inputs.prev_bin == '' && !contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}
         uses: actions/cache@v5
         with:
           path: ~/.cache/sift/upgrade/*-testing
@@ -314,7 +360,7 @@ jobs:
 
       - name: Key of the previous major compiler cache
         id: prev-cache
-        if: ${{ steps.previous.outputs.abi != '' && steps.needs.outputs.previous-testing == 'yes' && !contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}
+        if: ${{ steps.previous.outputs.abi != '' && steps.needs.outputs.previous-testing == 'yes' && inputs.prev_bin == '' && !contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}
         env:
           PREVIOUS: ${{ steps.needs.outputs.previous }}
         run: |
@@ -341,15 +387,15 @@ jobs:
         if: ${{ matrix.pg == 17 }}
         run: echo "SIFT_SUDO=sudo env PATH=$PATH" >> "$GITHUB_ENV"
 
-      # Each shard saves the released roots it used. A changed shard assignment can still restore a seed
-      # from any shard of the same server and compiler.
+      # Each shard saves the released roots it used, keyed by its compat/history job set so shard shifts never hit a stale key.
+      # A changed shard assignment can still restore a seed from any shard of the same server and compiler.
       - name: Key of the older releases
         id: oldlib
         if: ${{ steps.needs.outputs.history == 'yes' }}
         run: |
           prefix="old-lib-$RUNNER_OS-$RUNNER_ARCH-pg${{ matrix.pg }}-gcc$(gcc -dumpfullversion)-"
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=${prefix}shard${{ matrix.shard }}-$(git tag --list 'v*' | sha256sum | cut -c1-12)-${{ hashFiles('scripts/compat/old-lib.sh', 'scripts/compat/old-lib-patches/**') }}" >> "$GITHUB_OUTPUT"
+          echo "key=${prefix}${{ steps.needs.outputs.history-jobs }}-${{ steps.needs.outputs.history-refs }}-$(git tag --list 'v*' | sha256sum | cut -c1-12)-${{ hashFiles('scripts/compat/old-lib.sh', 'scripts/compat/old-lib-patches/**') }}" >> "$GITHUB_OUTPUT"
 
       - name: Cache the older releases
         id: oldlib-cache
@@ -361,7 +407,7 @@ jobs:
             ~/.cache/sift/upgrade/*-release
           key: ${{ steps.oldlib.outputs.key }}
           restore-keys: |
-            ${{ steps.oldlib.outputs.prefix }}shard${{ matrix.shard }}-
+            ${{ steps.oldlib.outputs.prefix }}${{ steps.needs.outputs.history-jobs }}-
             ${{ steps.oldlib.outputs.prefix }}
 
       # the last stage of make check is the leak gate (scripts/mem/leakcheck.sh): leak warnings, crashes and sanitizer

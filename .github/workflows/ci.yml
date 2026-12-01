@@ -22,10 +22,10 @@ name: ci
 # The `cassert` job is PostgreSQL 18 built with assertions, on the regression tests that run workers (`ASSERT_JOBS` of scripts/ci/affected.sh), for a pull request that
 # changes a source that starts workers or handles snapshots (`ASSERT_MARK`) or carries the label `assertions`; a push and a dispatch run the family in two shards on Format 2.0 and two on Format 1.0.
 # The shards share the server cache and the extension artifact from `cassert-build`.
-# Build once, test thin: each (PostgreSQL major, architecture) is a call of ci-pg.yml (`pg`), whose build stage compiles the flavors of the entry once (scripts/ci/build.sh: the test library and the release library,
+# Build once, test thin: each (PostgreSQL major, architecture) calls ci-pg.yml (`pg-build` then `pg` on x86_64 so pg18/pg19 can reuse pg17/pg18 testing, `pg-arm` on AArch64), whose build stage compiles the flavors of the entry once (scripts/ci/build.sh: the test library and the release library,
 # each on a runner of its own, on every core, through ccache and lld) into one archive each, and whose test shards install them without compiling (a shallow checkout; the compiler, the tag history and the compiler
 # caches only where a job of the shard needs them, `scripts/ci.sh --toolchain`, `--history`). The shards of an entry wait for the build of that entry, not for the slowest one of the run.
-# A push runs the PostgreSQL 18 x86 entry in four shards of Format 2.0 and three of Format 1.0, and three shards each of the compatibility entries (17, 19, AArch64: `COMPAT_JOBS` of scripts/ci/affected.sh: the regression
+# A push runs the PostgreSQL 18 x86 entry in six shards of Format 2.0 and three of Format 1.0, and three shards each of the compatibility entries (17, 19, AArch64: `COMPAT_JOBS` of scripts/ci/affected.sh: the regression
 # tests, isolation, the crash and standby tests, the corpus and the plan bands; pg_upgrade only on the entry of 19, so that 17 and AArch64 compile and fetch nothing).
 # The shards keep their scratch in RAM (/dev/shm) when the runner has the room for it, else on their disk.
 # No scheduled run is enabled in this repository: dispatch the workflow to run it.
@@ -80,14 +80,16 @@ jobs:
       formula: ${{ steps.scope.outputs.formula }}
       musl: ${{ steps.scope.outputs.musl }}
       hardened: ${{ steps.scope.outputs.hardened }}
-      pg: ${{ steps.matrix.outputs.pg }}
+      pg_x86: ${{ steps.matrix.outputs.pg_x86 }}
+      pg_arm: ${{ steps.matrix.outputs.pg_arm }}
       cassert: ${{ steps.matrix.outputs.cassert }}
     steps:
       # a pull request is checked out as the merge of its head into the base: its first parent is the base the diff is taken from, so two commits are all it needs. A push compares with the
-      # last green run of the branch, which can be any ancestor
+      # last green run of the branch, which can be any ancestor (trees and commits only: nothing in `changes` reads historical blobs)
       - uses: actions/checkout@v6
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+          filter: ${{ github.event_name == 'pull_request' && '' || 'blob:none' }}
 
       - id: scope
         env:
@@ -155,12 +157,12 @@ jobs:
                cassert: (if $cassert == "true" or $label == "true" then [{pg: 18, shard: 1, n: 1, tier: "quick", jobs: $cassertjobs, format: 2}] else [] end)}
             else
               {tests: (if $pg == "true" then
-                    runs(18; (if $n > 1 then $n + 1 else $n end); {jobs: $jobs, format: 2})
+                    runs(18; (if $n > 1 then 6 else $n end); {jobs: $jobs, format: 2})
                     + (if $f1 == "true" then runs(18; (if $n > 1 then 3 else 1 end); {jobs: $jobs, format: 1}) else [] end)
                     + runs(17; 3; {jobs: $jobs, only: $compat17, format: 2})
                     + runs(19; 3; {jobs: $jobs, only: $compat, format: 2})
                     + runs(18; 3; {jobs: $jobs, only: $compatarm, arm: true, format: 2}) else [] end),
-               cassert: (if $pg == "true" then runs(18; 2; {jobs: $cassertjobs, format: 2}) + (if $f1 == "true" then runs(18; 2; {jobs: $cassertjobs, format: 1}) else [] end) else [] end)}
+               cassert: (if $pg == "true" then runs(18; 3; {jobs: $cassertjobs, format: 2}) + (if $f1 == "true" then runs(18; 2; {jobs: $cassertjobs, format: 1}) else [] end) else [] end)}
             end)
             | def keep: select(($versions == "" or ((.pg | tostring) as $p | ($versions | split(" ") | index($p)) != null)) and ((.format | tostring) as $f | ($formats | split(" ") | index($f)) != null));
             .tests |= (map(keep) | map(. + {bin: ("pg\(.pg)-\(if .arm then "arm64" else "x86_64" end)")}))
@@ -169,7 +171,7 @@ jobs:
           echo "cassert=$(jq -c .cassert <<<"$m")" | tee -a "$GITHUB_OUTPUT"
           sb_jobs=$(git grep -l 'scaling-gate\.sh' -- 'test/t/*.sh' | sed -e 's|^test/t/|tap-shell-|' -e 's|\.sh$||' | paste -sd '|')
           sb8=false
-          previous=() fuzz=()
+          previous=() fuzz=() release=()
           while IFS= read -r entry; do
             bin=$(jq -r .bin <<<"$entry")
             pg=$(jq -r .pg <<<"$entry")
@@ -181,14 +183,23 @@ jobs:
             if [[ $bin == pg18-x86_64 ]] && grep -Eq "^($sb_jobs) " <<<"$plan"; then sb8=true; fi
             if grep -Eq '^tap-shell-(compat/pg_upgrade/basic|col/f2/pg_upgrade) ' <<<"$plan"; then previous+=("$bin"); fi
             if grep -q '^fuzz ' <<<"$plan"; then fuzz+=("$bin"); fi
+            if grep -Eq '^(release-library-regress|fast-gate-release|perf-gate-)' <<<"$plan"; then release+=("$bin"); fi
           done < <(jq -c '.tests | map(select(.pg > 17) | {bin, pg, format, jobs, only}) | unique[]' <<<"$m")
-          jq -r --argjson sb8 "$sb8" --arg previous "${previous[*]}" --arg fuzz "${fuzz[*]}" '"pg=" + ([.tests | group_by(.bin)[] | .[0].bin as $bin |
-              {pg: .[0].pg, arm: (.[0].arm // false), bin: $bin, tests: .,
+          pg_entries=$(jq -c --argjson sb8 "$sb8" --arg previous "${previous[*]}" --arg fuzz "${fuzz[*]}" --arg release "${release[*]}" '
+            ([.tests[].bin] | unique) as $bins |
+            [.tests | group_by(.bin)[] | .[0].bin as $bin | .[0].pg as $pg | (.[0].arm // false) as $arm |
+              ("pg\($pg - 1)-x86_64") as $pbin |
+              (($previous | split(" ") | index($bin)) != null) as $need_prev |
+              ($need_prev and ($arm | not) and ($bins | index($pbin) != null)) as $reuse_prev |
+              {pg: $pg, arm: $arm, bin: $bin, tests: .,
+               prev_bin: (if $reuse_prev then $pbin else "" end),
                builds: ([{name: "testing", flavors: "testing"}]
                  + (if $fuzz | split(" ") | index($bin) then [{name: "fuzz", flavors: "fuzz"}] else [] end)
-                 + (if any(.tier == "quick") then [{name: "release", flavors: "release"}] else [] end)
+                 + (if $release | split(" ") | index($bin) then [{name: "release", flavors: "release"}] else [] end)
                  + (if $sb8 and $bin == "pg18-x86_64" then [{name: "sb8", flavors: "sb8"}] else [] end)
-                 + (if $previous | split(" ") | index($bin) then [{name: "prev-pg", flavors: "testing", pg: (.[0].pg - 1)}] else [] end))}] | tojson)' <<<"$m" | tee -a "$GITHUB_OUTPUT"
+                 + (if $need_prev and ($reuse_prev | not) then [{name: "prev-pg", flavors: "testing", pg: ($pg - 1)}] else [] end))}]' <<<"$m")
+          jq -r '"pg_x86=" + (map(select(.arm | not)) | tojson)' <<<"$pg_entries" | tee -a "$GITHUB_OUTPUT"
+          jq -r '"pg_arm=" + (map(select(.arm)) | tojson)' <<<"$pg_entries" | tee -a "$GITHUB_OUTPUT"
 
   # no PostgreSQL: the syntax of every script, the portable core, the map of areas against the tests, the workflows
   lint:
@@ -206,15 +217,33 @@ jobs:
       - name: actionlint
         run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 && ./actionlint
 
-  # each (PostgreSQL major, architecture): its build stage and its test shards (ci-pg.yml)
-  pg:
-    name: ${{ matrix.bin }}
+  # each (PostgreSQL major, x86_64): build legs first (so pg18/pg19 reuse pg17/pg18 testing), then test shards (ci-pg.yml)
+  pg-build:
+    name: Build ${{ matrix.bin }}
     needs: changes
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg != '[]' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg_x86 != '[]' }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.pg) }}
+        include: ${{ fromJSON(needs.changes.outputs.pg_x86) }}
+    uses: ./.github/workflows/ci-pg.yml
+    with:
+      pg: ${{ matrix.pg }}
+      arm: ${{ matrix.arm }}
+      bin: ${{ matrix.bin }}
+      builds: ${{ toJSON(matrix.builds) }}
+      tests: '[]'
+      run_build: true
+      run_tests: false
+
+  pg:
+    name: ${{ matrix.bin }}
+    needs: [changes, pg-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg-build.result == 'success' && needs.changes.outputs.pg_x86 != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.pg_x86) }}
     uses: ./.github/workflows/ci-pg.yml
     with:
       pg: ${{ matrix.pg }}
@@ -222,6 +251,28 @@ jobs:
       bin: ${{ matrix.bin }}
       builds: ${{ toJSON(matrix.builds) }}
       tests: ${{ toJSON(matrix.tests) }}
+      prev_bin: ${{ matrix.prev_bin }}
+      run_build: false
+      run_tests: true
+
+  pg-arm:
+    name: ${{ matrix.bin }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg_arm != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.pg_arm) }}
+    uses: ./.github/workflows/ci-pg.yml
+    with:
+      pg: ${{ matrix.pg }}
+      arm: ${{ matrix.arm }}
+      bin: ${{ matrix.bin }}
+      builds: ${{ toJSON(matrix.builds) }}
+      tests: ${{ toJSON(matrix.tests) }}
+      prev_bin: ${{ matrix.prev_bin }}
+      run_build: true
+      run_tests: true
 
   cassert-build:
     name: Build PostgreSQL 18 assertions flavor
@@ -575,9 +626,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install bash 5 and PostgreSQL 17 and 18
+      - name: Install bash 5 and PostgreSQL (${{ matrix.target }})
         run: |
-          brew install bash postgresql@17 postgresql@18 lz4 zstd coreutils gnu-tar ccache
+          case "${{ matrix.target }}" in
+            pg17) pgs=(postgresql@17) ;;
+            pg18) pgs=(postgresql@18) ;;
+            *) pgs=(postgresql@17 postgresql@18) ;;
+          esac
+          brew install bash "${pgs[@]}" lz4 zstd coreutils gnu-tar ccache
           mkdir -p "$RUNNER_TEMP/gnu-timeout"
           ln -s "$(brew --prefix coreutils)/bin/gtimeout" "$RUNNER_TEMP/gnu-timeout/timeout"
 
@@ -600,7 +656,7 @@ jobs:
           path: |
             ~/.cache/sift/old-lib/*/root
             ~/.cache/sift/old-lib/pg-upgrade
-          key: old-lib-macos-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('pg_sift.control', 'scripts/compat/old-lib.sh', 'test/t/compat/**/*.sh') }}
+          key: old-lib-macos-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('pg_sift.control', 'scripts/compat/old-lib.sh') }}
           restore-keys: old-lib-macos-${{ runner.arch }}-${{ matrix.target }}-
 
       # the README install (a tap, brew install, brew test) on this checkout: the formula is copied into a tap of its own, in the runner's prefix. The stable formula is
@@ -709,7 +765,7 @@ jobs:
   # the one name for a branch ruleset to require: the shard names of the jobs above change with the diff and the event, this one does not.
   # A job that did not run (skipped) passes; a failed or cancelled one fails the gate
   gate:
-    needs: [changes, lint, pg, cassert-build, cassert, hardened, replication, sqlite, mariadb, macos, musl]
+    needs: [changes, lint, pg-build, pg, pg-arm, cassert-build, cassert, hardened, replication, sqlite, mariadb, macos, musl]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
