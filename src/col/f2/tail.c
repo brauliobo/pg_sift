@@ -611,9 +611,11 @@ rehome_run(Relation rel)
 	PG_END_TRY();
 }
 
+#define SIFT_TAIL_MAX_STALL_PASSES 128
+
 /* Reclamation can make another move possible even when the high-water mark stays put. */
 static bool
-tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass)
+tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass, uint32 *stall)
 {
 	BlockNumber high_water = sift_col_meta_read(rel).high_water;
 	uint64		reusable = sift_fsm_reusable_blocks(rel);
@@ -626,8 +628,14 @@ tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int
 	MemoryContextReset(pass);
 	bool pieces = relocate_run(rel, store, horizon, hot_cut, pass);
 	after = sift_col_meta_read(rel).high_water;
-	return after < high_water || (after == high_water &&
-		(pieces || sift_fsm_reusable_blocks(rel) > reusable || (pinned > 0 && sift_fsm_meta_used_from(rel, top) < pinned)));
+	if (after < high_water)
+	{
+		*stall = 0;
+		return true;
+	}
+	if (after > high_water || ++(*stall) >= SIFT_TAIL_MAX_STALL_PASSES)
+		return false;
+	return pieces || sift_fsm_reusable_blocks(rel) > reusable || (pinned > 0 && sift_fsm_meta_used_from(rel, top) < pinned);
 }
 
 void
@@ -635,6 +643,7 @@ sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId 
 {
 	MemoryContext pass;
 	MemoryContext old;
+	uint32		stall = 0;
 
 	/* The locks of the pass are WAL-logged for a standby, which takes a transaction id */
 	if (sift_xid_unassignable())
@@ -642,7 +651,7 @@ sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId 
 	pass = sift_mem_allocset_create(CurrentMemoryContext, "sift tail relocate");
 	old = MemoryContextSwitchTo(pass);
 	(void) sift_fsm_tail_shrink(rel, false);
-	while (tail_pass(rel, store, horizon, hot_cut, pass))
+	while (tail_pass(rel, store, horizon, hot_cut, pass, &stall))
 		;
 	Size freed = MemoryContextMemAllocated(pass, true);
 

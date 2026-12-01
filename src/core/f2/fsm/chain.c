@@ -674,13 +674,25 @@ lone_host(const SiftFsmSlabDir *d, int k)
 	return d->on[k] > 0 && table_of(d, d->on[k])->nslabs == 1 && sift_fsm_slab_used(d->slab[k]) == 1;
 }
 
-/* The slab past the keep that goes back first: the last one of the chain, then of the root, that is empty, or -1 */
+/* The slab past the keep that goes back first: the last one of the chain, then of the root, that is empty and leaves room to push its run, or -1 */
 static int
-empty_slab(const SiftFsmSlabDir *d)
+empty_slab(const SiftFsmSlabDir *d, BlockNumber hw)
 {
+	uint32		meta_free = FSMM(d->page[0])->meta_free_count;
+
 	for (int k = (int) d->n - 1; k >= SIFT_FSM_KEEP_SLABS; k--)
-		if (all_free(d->slab[k]) || lone_host(d, k))
+	{
+		bool		lone = lone_host(d, k);
+
+		if (!all_free(d->slab[k]) && !lone)
+			continue;
+		const SiftFsmSlab *s = d->slab[k];
+		uint32		loss = lone ? s->nblocks - 1 : s->nblocks;
+		uint32		need = s->start + s->nblocks == hw ? 0 : (uint32) pg_popcount32(s->nblocks);
+
+		if (meta_free >= loss + need)
 			return k;
+	}
 	return -1;
 }
 
@@ -723,17 +735,22 @@ uint32
 sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit)
 {
 	uint32		returned = 0;
+	uint32		max = limit;
 
-	for (uint32 n = 0; n < limit; n++)
+	for (uint32 n = 0; n < max; n++)
 	{
 		SiftXlog	x = sift_xlog_start(c->rel);
 		Buffer		rootbuf = sift_fsm_lock_root(c->rel);
 		Page		root = sift_xlog_register(&x, rootbuf, 0);
 		SiftFsmSlabDir d = sift_fsm_dir_read(c->rel, root, &x);
-		int			victim = empty_slab(&d);
+		BlockNumber hw = sift_fsm_high_water(c);
+		int			victim;
 		SiftFsmExtent gone;
 		bool		at_end;
 
+		if (n == 0)
+			max = Min(max, d.n);
+		victim = empty_slab(&d, hw);
 		if (victim < 0)
 		{
 			sift_fsm_dir_free(&d);
@@ -745,7 +762,7 @@ sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit)
 		drop_slab(&d, c, victim);
 		sift_fsm_dir_free(&d);
 		sift_fsm_root_seal(root);
-		at_end = gone.start + gone.nblocks == sift_fsm_high_water(c);
+		at_end = gone.start + gone.nblocks == hw;
 		if (at_end)
 			sift_fsm_set_high_water(c, &x, gone.start);
 		sift_fsm_xlog_done(c, &x);
