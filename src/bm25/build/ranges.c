@@ -322,8 +322,6 @@ sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, uint64 gen, SiftSeg
 	SiftBuildRanges *rg = &shared->ranges;
 	SiftTermCut *cuts = rg->cut;
 	SiftSegmentWriter *sw;
-	uint64		ndocs = 0,
-				sum_dl = 0;
 	int			ncuts;
 	MemoryContext cxt;
 
@@ -339,16 +337,13 @@ sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, uint64 gen, SiftSeg
 		rg->run[i].worker = runs[i]->worker;
 		rg->run[i].id = runs[i]->id;
 		rg->run[i].trailer = runs[i]->trailer;
-		ndocs += runs[i]->ndocs;
-		sum_dl += runs[i]->sum_dl;
 	}
 	rg->nruns = nruns;
 	rg->nsegs = 0;
-	rg->ref = bs->ref;
-	rg->ref.avgdl = (float4) ((double) sum_dl / ndocs);
-	sift_ranges_publish(shared, ncuts);
 	cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment write");
 	sw = sift_runs_write_docs(runs, nruns, bs->budget, bs->wt, gen, &bs->ref, cxt);
+	rg->ref = sift_segw_score_ref(sw);
+	sift_ranges_publish(shared, ncuts);
 	sift_ranges_stitch(shared, bs->index, sw);
 	sift_segw_finish(sw, entry);
 	sift_runs_close(runs, nruns);

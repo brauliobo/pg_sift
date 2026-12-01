@@ -36,7 +36,7 @@ leaf_cursor(SiftPlan *p, int s, const EvalLeaf *l, SegCurs *cs, const IterCurs *
 {
 	sift_cur  **kid = MemoryContextAlloc(cx, Max(l->nterms[s], 1) * sizeof(sift_cur *));
 	SiftPostingCursor **pc = MemoryContextAlloc(cx, Max(l->nterms[s], 1) * sizeof(SiftPostingCursor *));
-	bool		narrowed = cs && l->scoring && l->nterms[s] > 1;
+	bool		narrowed = cs && cs->leafor && l->scoring && l->nterms[s] > 1;
 	sift_cur   *orc = NULL;
 
 	for (int i = 0; i < l->nterms[s]; i++)
@@ -50,7 +50,7 @@ leaf_cursor(SiftPlan *p, int s, const EvalLeaf *l, SegCurs *cs, const IterCurs *
 	}
 	if (l->nterms[s] > 0)
 		orc = op_cursor(cs, cx, EN_OR, kid, l->nterms[s]);
-	if (cs)
+	if (cs && cs->leafpc)
 		cs->leafpc[l - p->leaves] = pc;
 	else if (ic)
 		ic->leafpc[l - p->leaves] = pc;
@@ -151,13 +151,43 @@ seg_cursor(SiftPlan *p, int s, const EvalNode *n, SegCurs *cs, const IterCurs *i
 	return c;
 }
 
-SiftMatchIter *
-sift_iter_begin(SiftPlan *plan)
+sift_cur *
+seg_rank_cursor(SiftPlan *p, int s, SegCurs *cs, const IterCurs *ic, MemoryContext cx)
+{
+	sift_cur   *root = seg_cursor(p, s, p->root, cs, ic, cx);
+	SegCurs		guard = {.ops = cs->ops,.posting = cs->posting};
+	sift_cur  **kids;
+
+	if (root == NULL || p->score_root == NULL)
+		return root;
+	kids = MemoryContextAlloc(cx, 2 * sizeof(sift_cur *));
+	kids[0] = root;
+	kids[1] = seg_cursor(p, s, p->score_root, &guard, NULL, cx);
+	cs->ops = guard.ops;
+	cs->posting = guard.posting;
+	return kids[1] ? op_cursor(cs, cx, EN_AND, kids, 2) : NULL;
+}
+
+static sift_cur *
+iter_cursor(SiftPlan *p, int s, const IterCurs *ic, bool zero)
+{
+	sift_cur   *root = seg_cursor(p, s, p->root, NULL, ic, p->mcxt);
+	sift_cur   *scored;
+
+	if (root == NULL || !zero)
+		return root;
+	scored = seg_cursor(p, s, p->score_root, NULL, NULL, p->mcxt);
+	return scored ? andnot_cursor(NULL, p->mcxt, root, scored) : root;
+}
+
+static SiftMatchIter *
+iter_begin(SiftPlan *plan, bool zero)
 {
 	SiftMatchIter *it = MemoryContextAllocZero(plan->mcxt, sizeof(SiftMatchIter));
 
 	sift_plan_widen(plan, -INFINITY);
 	it->plan = plan;
+	it->zero = zero;
 	it->root = MemoryContextAllocZero(plan->mcxt, Max(plan->nsegs, 1) * sizeof(sift_cur *));
 	it->grp = MemoryContextAllocZero(plan->mcxt, Max(plan->nsegs, 1) * sizeof(sift_grp *));
 	it->om = MemoryContextAllocAligned(plan->mcxt, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * sizeof(uint64),
@@ -185,12 +215,24 @@ sift_iter_begin(SiftPlan *plan)
 			it->curs[s].leafpc = MemoryContextAllocZero(plan->mcxt, Max(plan->nleaves, 1) * sizeof(SiftPostingCursor **));
 			it->curs[s].pos = it->pos;
 		}
-		it->root[s] = seg_cursor(plan, s, plan->root, NULL, it->curs ? &it->curs[s] : NULL, plan->mcxt);
+		it->root[s] = iter_cursor(plan, s, it->curs ? &it->curs[s] : NULL, zero);
 		if (it->sure && plan->sure && plan->segheap[s])
 			it->sure[s] = seg_cursor(plan, s, plan->sure, NULL, NULL, plan->mcxt);
 		sift_sr_release(&plan->seg[s]->sr);
 	}
 	return it;
+}
+
+SiftMatchIter *
+sift_iter_begin(SiftPlan *plan)
+{
+	return iter_begin(plan, false);
+}
+
+SiftMatchIter *
+sift_iter_zero(SiftPlan *plan)
+{
+	return iter_begin(plan, true);
 }
 
 void
@@ -411,7 +453,8 @@ iter_merge_wbuf(SiftMatchIter *it, uint32 sb)
 		int			page = sift_key_block(key) & (SIFT_SB_PAGES - 1),
 					off = (key & 0xFFFF) - 1;
 
-		if (p->bridge && sift_tidbridge_probe_tid(p->bridge, key, NULL) == SIFT_TIDPROBE_NO)
+		if ((it->zero && p->mhit[it->mpos].score > 0) ||
+			(p->bridge && sift_tidbridge_probe_tid(p->bridge, key, NULL) == SIFT_TIDPROBE_NO))
 			continue;
 		if (!(it->pages[page / 64] & (UINT64CONST(1) << (page & 63))))
 		{

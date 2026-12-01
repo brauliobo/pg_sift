@@ -240,6 +240,7 @@ typedef struct Stream
 	uint8	   *gtf;
 	bool		dirty;			/* some doc was vacuumed */
 	bool		streaming;		/* the df of the term went first: its postings go as they come */
+	int			field;
 	int			nf;				/* fields whose lengths the docs deliver */
 	uint16	   *legacy;			/* their lengths for a segment that has none */
 	/* the live postings not yet delivered */
@@ -323,6 +324,12 @@ static uint32
 stream_slice_add(Stream *s, const sift_grp *g, const SBDocs *e, int w, uint32 rank, SiftPosReader *pr)
 {
 	uint32		k = stream_slice(s, g, w);
+	SiftDocChunk dc;
+	const uint16 *fdl = NULL;
+	int			field_page = -1;
+
+	if (k && s->field >= 0)
+		sift_seg_docs(s->seg, g->gid, &dc);
 
 	stream_reserve_pending(s, k);
 	for (uint32 j = 0; j < k; j++)
@@ -346,6 +353,27 @@ stream_slice_add(Stream *s, const sift_grp *g, const SBDocs *e, int w, uint32 ra
 		}
 		s->keys[s->n] = s->tids[j];
 		s->tf[s->n] = s->gtf[rank + j];
+		if (s->field >= 0)
+		{
+			int			page = sift_key_block(s->tids[j]) & (SIFT_SB_PAGES - 1),
+						off = (s->tids[j] & 0xFFFF) - 1;
+
+			if (s->legacy)
+				dl = sift_seg_doc_field_dl(s->seg, &dc, page, off, s->legacy, s->nf, s->field);
+			else
+			{
+				if (page != field_page)
+				{
+					const uint16 *rows[SIFT_BLK_PAGES];
+					int			pg = page % SIFT_BLK_PAGES;
+
+					sift_seg_block_field_dl(s->seg, &dc, page / SIFT_BLK_PAGES, 1U << pg, s->field, rows);
+					fdl = rows[pg];
+					field_page = page;
+				}
+				dl = fdl[off];
+			}
+		}
 		s->dl[s->n++] = dl;
 		if (s->streaming && s->poslen >= STREAM_POS_KEEP)
 			stream_flush(s, true);
@@ -378,6 +406,7 @@ stream_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 	SiftPosReader *pr = haspos ? sift_post_pos_reader(c, s->tcxt) : NULL;
 	SiftTermInfo live = *info;
 
+	s->field = s->sink->field_posting_dl && SIFT_FIELD_TERM(term[0], s->nf) ? (unsigned char) term[0] - SIFT_FIELD_BASE : -1;
 	/* the df of a term goes first: known, counted, or (a small term of a vacuumed segment) that of its buffered postings */
 	if (s->dirty && !buffered)
 		live.df = stream_count(s, c);
@@ -619,6 +648,9 @@ sift_seg_cursor_term(SiftSegCursor *c, const char **term, int *len, SiftTermInfo
 	while (sift_dict_iter_next(c->dit, term, len, &found))
 	{
 		MemoryContextReset(s->tcxt);
+		s->field = SIFT_FIELD_TERM((*term)[0], s->nf) ? (unsigned char) (*term)[0] - SIFT_FIELD_BASE : -1;
+		if (s->field >= 0 && s->legacy == NULL && s->seg->fmt < SIFT_SEGFMT_FIELDDL)
+			s->legacy = sift_seg_legacy_field_dl(s->seg, s->nf, c->cxt);
 		c->pc = sift_post_open_stream(&s->seg->sr, &found, s->tcxt);
 		c->pr = (found.flags & SIFT_TERM_POS) ? sift_post_pos_reader(c->pc, s->tcxt) : NULL;
 		s->n = c->ri = 0;

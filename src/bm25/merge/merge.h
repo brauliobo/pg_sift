@@ -24,6 +24,7 @@ typedef struct SiftMergePolicy
 	int			fanin;
 	bool		(*mostly_dead) (Relation index, const SiftSegEntry *e);	/* NULL: the BM25 segment reader's test */
 	int			dead_pct;		/* a lone segment with this percent or more of its documents dead is rewritten (1 to 100; 0 = SIFT_MERGE_DEAD_PCT) */
+	uint64		max_merge_bytes;	/* 0 for an uncapped host */
 } SiftMergePolicy;
 
 /*

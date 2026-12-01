@@ -171,6 +171,7 @@ extern void sift_analyzer_config_set_stemmer(SiftAnalyzerConfig *cfg, const char
  */
 typedef struct SiftTsStem SiftTsStem;
 extern SiftTsStem *sift_ts_open(const char *config, MemoryContext mcxt);
+extern void sift_ts_begin(SiftTsStem *ts);
 extern int	sift_ts_stem(SiftTsStem *ts, char *w, int len);
 
 /* Reloption validator form of sift_analyze_stemmer */

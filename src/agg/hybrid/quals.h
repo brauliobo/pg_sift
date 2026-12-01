@@ -40,6 +40,8 @@ typedef struct SiftHybQual
 } SiftHybQual;
 
 /* The types a store column is read and compared in */
+extern bool sift_hybrid_numeric_stored(Relation index, const SiftColDef *def);
+extern bool sift_hybrid_key_exact(Relation index, const ScanKeyData *key);
 extern bool sift_hybrid_type_usable(Oid typid);
 
 /* The types a qual is tested in: those above, and a numeric, which its leaf compares as a scaled integer */

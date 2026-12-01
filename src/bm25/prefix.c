@@ -66,7 +66,7 @@ typedef struct Union
 	uint64		total;			/* postings of the pass */
 	bool		any;			/* some superblock was built */
 	SiftPostingWriter *w;		/* begun by the first one */
-	bool		field;			/* its terms are a field's (the matcher's terms start with the field byte) */
+	int			field;
 	const SiftScoreRef *ref;
 	uint64		budget;			/* postings a pass may gather */
 	uint32		from;			/* the superblocks of the pass */
@@ -395,8 +395,17 @@ union_dl(Union *u, uint32 gid, const SiftKey *keys, int n, uint16 *dl)
 		BlockNumber blk = sift_key_block(keys[j]);
 		uint64		present[SIFT_OFFMASK_WORDS];
 		const uint16 *row;
+		int			page = blk & (SIFT_SB_PAGES - 1);
 
-		sift_seg_page(u->seg, &dc, blk & (SIFT_SB_PAGES - 1), present, &row);
+		sift_seg_page(u->seg, &dc, page, present, &row);
+		if (u->field)
+		{
+			const uint16 *rows[SIFT_BLK_PAGES];
+			int			pg = page % SIFT_BLK_PAGES;
+
+			sift_seg_block_field_dl(u->seg, &dc, page / SIFT_BLK_PAGES, 1U << pg, u->field - 1, rows);
+			row = rows[pg];
+		}
 		for (; j < n && sift_key_block(keys[j]) == blk; j++)
 		{
 			int			off = (int) (keys[j] & 0xFFFF) - 1;
@@ -517,7 +526,7 @@ union_emit(Union *u, uint32 gid)
 	if (u->w == NULL)
 	{
 		u->w = sift_postw_begin(NULL, u->ref, u->cx);
-		sift_postw_field(u->w, u->field);
+		sift_postw_field(u->w, u->field - 1);
 	}
 	sift_postw_add(u->w, keys, tf, u->dl, n, NULL, NULL);
 	u->any = true;
@@ -613,7 +622,7 @@ union_build(SiftSegment *seg, SiftTermMatcher *m, const SiftScoreRef *ref, bool 
 					hilen;
 
 		sift_matcher_bounds(m, &lo, &lolen, &hi, &hilen);
-		u.field = lolen > 0 && SIFT_FIELD_TERM(lo[0], SIFT_MAX_FIELDS);
+		u.field = lolen > 0 && SIFT_FIELD_TERM(lo[0], sift_seg_nfields(seg)) ? (unsigned char) lo[0] - SIFT_FIELD_BASE + 1 : 0;
 	}
 	union_scan(&u, h->sb_lo, h->sb_hi);
 	if (u.spill != NULL && u.nterms > 0)

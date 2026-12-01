@@ -379,7 +379,18 @@ walk_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 			dl = w->gdl[j] = sbdocs_raw(&w->dc, docs, w->tids[j], &slot);
 			if (n + j > 0 && w->tids[j] <= (j ? w->tids[j - 1] : prev))
 				corrupt(seg, "Postings of \"%.*s\" are out of order.", len, term);
-			ub = sift_bound_u8(&w->ref, w->gtf[j], seg->fmt >= SIFT_SEGFMT_FIELDDL && SIFT_FIELD_TERM(term[0], SIFT_MAX_FIELDS) ? 0 : dl);
+			ub = sift_bound_u8(&w->ref, w->gtf[j], dl);
+			if (w->verify && SIFT_FIELD_TERM(term[0], sift_seg_nfields(seg)))
+			{
+				SiftDocChunk dc;
+				SiftScoreRef ref = w->ref;
+				int			f = (unsigned char) term[0] - SIFT_FIELD_BASE;
+				int			page = sift_key_block(w->tids[j]) & (SIFT_SB_PAGES - 1);
+
+				sift_seg_docs(seg, g->gid, &dc);
+				ref.avgdl = sift_seg_field_avgdl_ref(seg, f);
+				ub = sift_bound_u8(&ref, w->gtf[j], sift_seg_doc_field_dl(seg, &dc, page, (w->tids[j] & 0xFFFF) - 1, NULL, 0, f));
+			}
 			if (w->verify && (w->gtf[j] == 0 || ub > info->max_bound || ub > b[bi].bound ||
 				ub > b[bi].blk_bound[(SIFT_BLK(w->tids[j]) & (SIFT_SB_PAGES - 1)) >> SIFT_BLK_SHIFT]))
 				corrupt(seg, "Posting (%u,%u) of \"%.*s\" (tf %u, dl %u, bound %u) exceeds its bounds %u/%u/%u.",

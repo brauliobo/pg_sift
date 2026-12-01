@@ -1,6 +1,6 @@
 # Upgrading to `pg_sift` 6.0
 
-`pg_sift` 6.0 is a major release introducing **Format Major 2** for new `sift_col` indexes and `sift_table` tables, a smaller configuration surface (27 release settings; the options of every access method are in [OPTIONS.md](OPTIONS.md)), and a unified `sift.*` SQL API in which every 5.1 function keeps working. **Every existing 5.x index and table keeps working with full read and write support: nothing has to be rebuilt or migrated to upgrade.** `sift_col` and `sift_table` relations created by 5.x stay on Format Major 1, and `sift` (BM25) indexes support Format `1.8` once they open a new fielded write buffer. New column indexes, new column tables, and their `REINDEX` operations use Format `2.0`, and you can move a 5.x relation to Format `2.0` online whenever you want its smaller size and faster scans. The update path is one statement per database, `ALTER EXTENSION pg_sift UPDATE TO '6.0';`, after the 6.0 library is installed.
+`pg_sift` 6.0 is a major release introducing **Format Major 2** for new `sift_col` indexes and `sift_table` tables, a smaller configuration surface (27 release settings; the options of every access method are in [OPTIONS.md](OPTIONS.md)), and a unified `sift.*` SQL API in which every 5.1 function keeps working. **Every existing 5.x index and table keeps working with full read and write support: nothing has to be rebuilt or migrated to upgrade.** `sift_col` and `sift_table` relations created by 5.x stay on Format Major 1, and `sift` (BM25) indexes support Format `1.9` when they write a fielded segment with vacuumed field-length totals. New column indexes, new column tables, and their `REINDEX` operations use Format `2.0`, and you can move a 5.x relation to Format `2.0` online whenever you want its smaller size and faster scans. The update path is one statement per database, `ALTER EXTENSION pg_sift UPDATE TO '6.0';`, after the 6.0 library is installed.
 
 For pre-6.0 release history, see [CHANGELOG.md](../CHANGELOG.md) and [docs/releases/](releases/).
 
@@ -8,7 +8,7 @@ For pre-6.0 release history, see [CHANGELOG.md](../CHANGELOG.md) and [docs/relea
 
 | Access method | 5.1 format | 6.0 format | What happens at the binary swap | Required action | Downtime |
 |---|---|---|---|---|---|
-| `sift` (BM25) | `1.7` | Up to `1.8` | Reads, writes, `VACUUM`, and merges keep working | None | 0 |
+| `sift` (BM25) | `1.7` | Up to `1.9` | Reads, writes, `VACUUM`, and merges keep working | None | 0 |
 | `sift_col` | `1.x` | `1.x` stays; `2.0` for new indexes and `REINDEX` | Queries, inserts, updates, deletes, and `VACUUM` keep using the index as before | Optional: `REINDEX INDEX CONCURRENTLY <idx>;` to move it to Format 2.0 | 0 |
 | `sift_table` | `1.x` | `1.x` stays; `2.0` for new tables | The table is read, written, and vacuumed as before | Optional: `VACUUM FULL <t>;` or `SELECT sift.upgrade_table('<t>');` to rewrite it into Format 2.0 | 0 |
 
@@ -46,7 +46,7 @@ Every row reports `status`:
 |---|---|---|
 | `sift_col` on-disk format | New indexes and `REINDEX` write Format Major 2 (`2.0`); v5 Format 1 indexes keep full read and write support | **None.** Optionally run `REINDEX INDEX CONCURRENTLY <idx>;` to adopt Format 2.0 |
 | `sift_table` on-disk format | New tables write Format Major 2 (`2.0`); v5 Format 1 tables keep full read and write support | **None.** Optionally run `VACUUM FULL <t>;` or `SELECT sift.upgrade_table('<t>');` to adopt Format 2.0 |
-| `sift` (BM25) on-disk format | `1.8` for new fielded write buffers | **None** on upgrade from 5.1 |
+| `sift` (BM25) on-disk format | `1.9` for new fielded segments | **None** on upgrade from 5.1 |
 | Removed GUCs | 90 settings of 5.1 are removed or folded and 27 release settings remain (the 4 `sift.gpu*` Vulkan settings stay; see [GPU.md](GPU.md)); for example `sift.table_dead_rewrite_pct` becomes `sift.dead_rewrite_pct`, `sift.table_compression` the `compression` option of the table, `sift.table_backpressure` has no replacement, and most others are sized automatically or from `work_mem`; `sift.upgrade_check()` names the replacement of each | Remove flagged GUCs from `postgresql.conf`, `ALTER SYSTEM`, roles, and databases before restart |
 | `sift.backend_cache_kb = -1` | `-1` (unlimited) removed; default `32768` (32 MB), min `0` | Reset or set an explicit kB cap (`>= 0`) before restart |
 | Retired `sift_col` reloptions (25) | `key_cut`, `order_*`, `rollup_*`, `calendar_columns`, FM1 tuning flags, `write_buffer_limit` are no longer documented; `hll_columns` is now `sketches = 'hll(...)'` and `skip_index` is new. A Format 1 index keeps reading them; Format 2.0 takes its meaning from `key_order`, `preagg`, and `sketches` | **None.** Optional: `ALTER INDEX <idx> RESET (<opt>);` (`info` rows of the preflight) |
@@ -69,7 +69,7 @@ A 6.0 binary reads the 16-byte header of block 0 to tell the two formats apart a
 |---|---|---|
 | `sift_col` index | `REINDEX INDEX CONCURRENTLY <idx>;` | Rebuilds the index into Format 2.0 while the old one keeps serving queries and writes, then swaps it in atomically |
 | `sift_table` table | `VACUUM FULL <t>;` or `SELECT sift.upgrade_table('<t>');` | Rewrites the table into Format 2.0 |
-| `sift` (BM25) index | None | A new fielded write buffer raises the format to 1.8 |
+| `sift` (BM25) index | None | A new fielded segment raises the format to 1.9 |
 
 `sift.indexes` shows the on-disk `format` of every relation (`1.x` for a 5.x columnar relation), and `sift.health()` lists each one as an `info` row (`format_upgrade_available`) with the statement above. The new 6.0 options (`key_order = 'auto'`, `paths = 'auto'`, `sketches`, `skip_index`, the 5 `sift_table` options) apply to Format 2.0 relations; a Format 1 relation keeps the behavior of its 5.x options until it is upgraded.
 
@@ -194,5 +194,5 @@ A logical dump of 5.x restored on 6.0 creates every `sift_table` and every `sift
 ## 5. Downgrade Policy
 
 - **Format Major 2 (`sift_col`, `sift_table`):** A `pg_sift` 5.x binary cannot read Format Major 2 files. Only relations you upgraded to Format 2.0 (or created on 6.0) are affected: roll those back by dropping the `sift_col` indexes and converting the `sift_table` relations to `heap`, then downgrade the binary and extension and rebuild them under 5.1, or restore a pre-upgrade backup. `SELECT * FROM sift.upgrade_check('5.1');` lists every such relation as a `blocker` with the statement that makes it readable by 5.1 (`ALTER TABLE <t> SET ACCESS METHOD heap;` for a `sift_table`, drop and build again with that release for a `sift_col` index). Keep the upgrade to Format 2.0 for after you no longer need the 5.1 rollback.
-- **Format 1.8 (`sift` BM25)** stores field-length totals in new fielded write buffers. PostgreSQL needs the 1.8-aware library to open an index that has used this layout.
+- **Format 1.9 (`sift` BM25)** stores vacuumed field-length totals in new fielded segments. Open these indexes with a library that supports Format 1.9.
 - **Patch releases (`6.0.x`):** Patch releases never change on-disk formats or SQL schemas and can be rolled back in place by swapping the `.so` binary.

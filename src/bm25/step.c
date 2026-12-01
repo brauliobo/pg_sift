@@ -509,10 +509,10 @@ is_busy(const MergeSel *sel, uint64 gen)
  * dead_only: just a segment mostly dead, as an index with no entries over vacuum_segments has no merge for the count to make.
  */
 static int
-pick_policy(Relation index, const SiftDirSnapshot *snap, bool force, bool dead_only, MergeSel *msel)
+pick_policy(Relation index, const SiftDirSnapshot *snap, bool force, bool dead_only, uint64 hard, MergeSel *msel)
 {
 	SiftMergePolicy pol = {.tier_base = (uint64) sift_index_options(index)->write_buffer_limit * 1024, .fanin = sift_index_options(index)->merge_fanin,
-						   .dead_pct = sift_index_options(index)->dead_rewrite_pct};
+						   .dead_pct = sift_index_options(index)->dead_rewrite_pct, .max_merge_bytes = hard};
 	SiftDirSnapshot *view = NULL;
 	int			n;
 
@@ -539,7 +539,7 @@ pick_policy(Relation index, const SiftDirSnapshot *snap, bool force, bool dead_o
  * cost more than the count gains: a 0.1 MB segment next to one of 11 MB would rewrite the 11 MB at every VACUUM).
  */
 static int
-pick_smallest(const SiftDirSnapshot *snap, int want, int fanin, MergeSel *sel)
+pick_smallest(const SiftDirSnapshot *snap, int want, int fanin, uint64 hard, MergeSel *sel)
 {
 	SiftSegEntry *imm = palloc(Max(snap->nsegs, 1) * sizeof(SiftSegEntry));
 	uint64		sum = 0;
@@ -547,7 +547,7 @@ pick_smallest(const SiftDirSnapshot *snap, int want, int fanin, MergeSel *sel)
 				k = 0;
 
 	for (int i = 0; i < snap->nsegs; i++)
-		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE && !is_busy(sel, snap->segs[i].gen))
+		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE && snap->segs[i].bytes <= hard / 2 && !is_busy(sel, snap->segs[i].gen))
 			imm[n++] = snap->segs[i];
 	qsort(imm, n, sizeof(SiftSegEntry), sift_seg_bytes_cmp);
 	for (; k < Min(n, want) && (k < 1 || imm[k].bytes <= fanin * sum); k++)
@@ -594,20 +594,24 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 {
 	int			excess = snap->nsegs - sift_index_options(index)->vacuum_segments;
 	bool		counted = goal != SIFT_GOAL_ANY && !force;
-	int			n = pick_policy(index, snap, force, counted && excess <= 0, sel);
+	int			n;
 	uint64		total = 0,
 				hard = merge_hard_cap(),
 				soft = merge_soft_cap(goal);
 	int			k = 0,
 				fanin = merge_fanin_cap();
 
+	for (int i = 0; i < snap->nsegs; i++)
+		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE && snap->segs[i].bytes > hard / 2)
+			excess--;
+	n = pick_policy(index, snap, force, counted && excess <= 0, hard, sel);
 	if (counted)
 	{
 		/* VACUUM merges down to the target and no further, and takes the smallest segments the policy left over */
 		if (goal == SIFT_GOAL_VACUUM && n > 1)
 			n = Min(n, excess + 1);
 		if (goal == SIFT_GOAL_VACUUM && n == 0 && excess > 0)
-			n = pick_smallest(snap, excess + 1, sift_index_options(index)->merge_fanin, sel);
+			n = pick_smallest(snap, excess + 1, sift_index_options(index)->merge_fanin, hard, sel);
 	}
 
 	while (k < n && k < fanin && sel->seg[k].bytes <= hard - total && (k < 2 || total + sel->seg[k].bytes <= soft))

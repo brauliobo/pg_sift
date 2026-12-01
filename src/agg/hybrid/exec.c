@@ -10,6 +10,7 @@
 #include "postgres.h"
 
 #include "access/tableam.h"
+#include "access/visibilitymap.h"
 #include "commands/explain.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
@@ -18,14 +19,16 @@
 #include "utils/memutils.h"
 #include "utils/ruleutils.h"
 #include "utils/uuid.h"
+#include "port/pg_bitutils.h"
 
+#include "agg/engine.h"
 #include "agg/hybrid/state.h"
 #include "core/sift.h"
 #include "core/memtrack.h"
 
 /* The value of row r of a leaf as a datum of the column's type, in the current memory context; false for a row whose value the leaf did not keep */
 static bool
-view_datum(Oid typid, const ColView *cv, int r, Datum *out, bool *isnull)
+view_datum(const HybridCol *col, const ColView *cv, int r, Datum *out, bool *isnull)
 {
 	*isnull = cv->isnull != NULL && cv->isnull[r];
 	if (*isnull)
@@ -33,7 +36,7 @@ view_datum(Oid typid, const ColView *cv, int r, Datum *out, bool *isnull)
 		*out = (Datum) 0;
 		return cv->tag == NULL || cv->tag[r] == 0;
 	}
-	switch (typid)
+	switch (col->typid)
 	{
 		case BOOLOID:
 			*out = BoolGetDatum(cv->i[r] != 0);
@@ -47,6 +50,13 @@ view_datum(Oid typid, const ColView *cv, int r, Datum *out, bool *isnull)
 		case DATEOID:
 			*out = DateADTGetDatum((DateADT) cv->i[r]);
 			break;
+		case NUMERICOID:
+			{
+				int64		v = cv->i[r];
+
+				*out = sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) v,.hi = v < 0 ? -1 : 0}, col->scale);
+				break;
+			}
 		case FLOAT4OID:
 			*out = Float4GetDatum((float4) cv->f[r]);
 			break;
@@ -90,7 +100,7 @@ keep_row(HybridState *st, const SiftHybridBatch *b, int r, bool full)
 	if (st->nrows == st->rows_cap)
 	{
 		st->rows_cap = Max(64, 2 * st->rows_cap);
-		st->rows = st->rows ? repalloc(st->rows, st->rows_cap * sizeof(HybridRow)) : MemoryContextAlloc(st->cxt, st->rows_cap * sizeof(HybridRow));
+		SIFT_REGROW_IN(st->cxt, st->rows, st->rows_cap * sizeof(HybridRow));
 	}
 	row = &st->rows[st->nrows++];
 	row->key = b->tid[r];
@@ -99,14 +109,23 @@ keep_row(HybridState *st, const SiftHybridBatch *b, int r, bool full)
 	row->need_heap |= full;
 	if (row->need_heap)
 		return;
-	row->vals = MemoryContextAlloc(st->chunk_cxt, st->ncols * sizeof(Datum));
-	row->nulls = MemoryContextAlloc(st->chunk_cxt, st->ncols * sizeof(bool));
+	if (st->nrows > st->vals_cap)
+	{
+		Size		cap;
+
+		st->vals_cap = pg_nextpower2_32(st->nrows);
+		cap = (Size) st->vals_cap * st->ncols;
+
+		SIFT_REGROW_IN(st->chunk_cxt, st->vals, cap * sizeof(Datum));
+		SIFT_REGROW_IN(st->chunk_cxt, st->nulls, cap * sizeof(bool));
+	}
+	row->value_at = (Size) (st->nrows - 1) * st->ncols;
 	for (int c = 0; c < st->ncols; c++)
 		if (st->col[c].kind == HC_VAR)
 		{
 			MemoryContext old = MemoryContextSwitchTo(st->chunk_cxt);
 
-			row->need_heap |= !view_datum(st->col[c].typid, &views[st->col[c].leaf], r, &row->vals[c], &row->nulls[c]);
+			row->need_heap |= !view_datum(&st->col[c], &views[st->col[c].leaf], r, &st->vals[row->value_at + c], &st->nulls[row->value_at + c]);
 			MemoryContextSwitchTo(old);
 		}
 }
@@ -185,6 +204,9 @@ fill_chunk(HybridState *st)
 {
 	MemoryContextReset(st->chunk_cxt);
 	st->nrows = st->pos = 0;
+	st->vals_cap = 0;
+	st->vals = NULL;
+	st->nulls = NULL;
 	while (st->nrows == 0 && !st->chunks_done)
 	{
 		if (!next_chunk(st))
@@ -239,6 +261,17 @@ setup_columns(HybridState *st, CustomScan *cs)
 					for (int i = 0; i < st->store_index->rd_index->indnatts; i++)
 						if (st->store_index->rd_index->indkey.values[i] == c->attno)
 							c->leaf = sift_col_rel(st->store_index)->first[i + 1];
+				if (!st->is_table && c->leaf >= 0 && c->typid == NUMERICOID)
+				{
+					const SiftColDef *def = &sift_col_rel(st->store_index)->schema->cols[c->leaf];
+
+					if (sift_hybrid_numeric_stored(st->store_index, def))
+					{
+						c->scale = def->scale;
+						st->leaves[st->nleaves++] = c->leaf;
+						continue;
+					}
+				}
 				if (c->leaf >= 0 && usable_output(st, c->typid))
 					st->leaves[st->nleaves++] = c->leaf;
 				else
@@ -275,17 +308,61 @@ sift_hybrid_unscored_plan(HybridState *st)
 		st->plan = scored;
 }
 
+static void store_row(HybridState *st, TupleTableSlot *slot, const HybridRow *row, ItemPointer tid, float4 score);
+
+static bool
+or_columnar_row(HybridState *st, const SiftHybridBatch *b, int r, TupleTableSlot *slot, ItemPointer tid)
+{
+	if (!b->cols || !st->covered || !st->exact_quals || (b->maybe && (b->maybe[r / 64] >> (r % 64) & 1)))
+		return false;
+	st->out_tid = *tid;
+	for (int c = 0; c < st->ncols; c++)
+	{
+		const HybridCol *col = &st->col[c];
+
+		if (col->kind == HC_CTID)
+		{
+			slot->tts_values[c] = PointerGetDatum(&st->out_tid);
+			slot->tts_isnull[c] = false;
+		}
+		else if (!view_datum(col, &((const ColView *) b->cols)[col->leaf], r, &slot->tts_values[c], &slot->tts_isnull[c]))
+			return false;
+	}
+	ExecStoreVirtualTuple(slot);
+	return true;
+}
+
 static void
 or_sink(void *arg, const SiftHybridBatch *b)
 {
 	HybridState *st = arg;
+	TupleTableSlot *slot = st->css.ss.ss_ScanTupleSlot;
+	MemoryContext old = MemoryContextSwitchTo(st->chunk_cxt);
 
 	for (int r = 0; r < b->n; r++)
-		if (b->live == NULL || b->live[r / 64] >> (r % 64) & 1)
-			BufFileWrite(st->or_keys, &b->tid[r], sizeof(SiftKey));
+	{
+		ItemPointerData tid;
+
+		if (b->live && !(b->live[r / 64] >> (r % 64) & 1))
+			continue;
+		tid = sift_hybrid_tid_of(b->tid[r]);
+		ExecClearTuple(slot);
+		if ((!b->exact_vis && !VM_ALL_VISIBLE(st->heap, ItemPointerGetBlockNumber(&tid), &st->vmbuf)) ||
+			!or_columnar_row(st, b, r, slot, &tid))
+		{
+			if (!sift_hybrid_heap_check(st, b->tid[r], true))
+				continue;
+			tid = st->fetched_tid;
+			store_row(st, slot, NULL, &tid, 0);
+		}
+		tuplestore_puttupleslot(st->or_rows, slot);
+		sift_hybrid_or_remember(st, sift_f2_tid(&tid));
+	}
+	ExecClearTuple(slot);
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(st->chunk_cxt);
 }
 
-/* The rows the structured quals take are spooled by key, in the order of the store; the matches follow in heap order, each when the quals do not take it */
 static void
 start_or(HybridState *st)
 {
@@ -296,9 +373,13 @@ start_or(HybridState *st)
 	{
 		sift_vis_begin(&st->vis, st->heap, estate->es_snapshot, st->text_index, sift_plan_dir_version(st->plan));
 		st->vis_open = true;
-		st->or_keys = BufFileCreateTemp(false);
-		st->store.scan_quals(st->store.arg, or_sink, st);
-		BufFileSeek(st->or_keys, 0, 0, SEEK_SET);
+		st->or_rows = tuplestore_begin_heap(false, false, Max(64, work_mem / 2));
+		st->or_slot = MakeSingleTupleTableSlot(st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, &TTSOpsMinimalTuple);
+		st->or_taken_max = Min(Max((uint64) work_mem * 1024 / 4 / 16, 1024), SIFT_U64SET_MAX_KEYS);
+		sift_u64set_init(&st->or_taken, 0);
+		st->scan_columns = st->covered;
+		if (!st->or_col_empty)
+			st->store.scan_quals(st->store.arg, or_sink, st);
 		sift_hybrid_unscored_plan(st);
 		if (sift_plan_recheck_needed(st->plan))
 			st->rank = sift_rank_begin(st->plan, 0, sift_hybrid_verify_rest, st);
@@ -382,8 +463,8 @@ store_row(HybridState *st, TupleTableSlot *slot, const HybridRow *row, ItemPoint
 			slot->tts_values[c] = PointerGetDatum(&st->out_tid);
 		else if (row)
 		{
-			slot->tts_values[c] = row->vals[c];
-			slot->tts_isnull[c] = row->nulls[c];
+			slot->tts_values[c] = st->vals[row->value_at + c];
+			slot->tts_isnull[c] = st->nulls[row->value_at + c];
 			continue;
 		}
 		else
@@ -455,17 +536,8 @@ next_b(HybridState *st, TupleTableSlot *slot)
 static TupleTableSlot *
 next_or_key(HybridState *st, TupleTableSlot *slot)
 {
-	SiftKey		key;
-
-	while (BufFileReadMaybeEOF(st->or_keys, &key, sizeof(key), true))
-	{
-		CHECK_FOR_INTERRUPTS();
-		if (sift_hybrid_heap_check(st, key, true))
-		{
-			store_row(st, slot, NULL, &st->fetched_tid, 0);
-			return slot;
-		}
-	}
+	if (tuplestore_gettupleslot(st->or_rows, true, false, st->or_slot))
+		return ExecCopySlot(slot, st->or_slot);
 	st->or_matches = true;
 	return NULL;
 }
@@ -540,7 +612,7 @@ hybrid_rescan(CustomScanState *node)
 	MemoryContextReset(st->cxt);
 	st->nrows = st->pos = st->rows_cap = 0;
 	st->rows = NULL;
-	st->chunks_done = st->or_matches = false;
+	st->chunks_done = st->or_matches = st->or_overflow = false;
 	st->granules_seen = st->granules_skipped = st->parts_skipped = st->point_verifies = 0;
 	st->empty = false;
 	ExecScanReScan(&node->ss);

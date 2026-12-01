@@ -231,6 +231,7 @@ TESTING_REGRESS += bm25/kernels/%
 TESTING_REGRESS += bm25/lang_chain
 TESTING_REGRESS += bm25/lang_memo
 TESTING_REGRESS += bm25/lazy_tail_maxscore
+TESTING_REGRESS += bm25/merge/hard_half
 TESTING_REGRESS += bm25/merge/heal
 TESTING_REGRESS += bm25/merge/heal_table
 TESTING_REGRESS += bm25/merge/limits

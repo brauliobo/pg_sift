@@ -187,8 +187,6 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 	for (int i = 0; i < nlive; i++)
 		shared->ranges.seg[i] = segs[i]->entry;
 	memcpy(shared->ranges.cut, cuts, ncuts * sizeof(SiftTermCut));
-	shared->ranges.ref = *ref;
-	shared->ranges.ref.avgdl = (float4) ((double) sum_dl / ndocs);
 	if (!sift_par_launch(ldr, "sift merge for", index, nworkers))
 	{
 		PopActiveSnapshot();
@@ -196,9 +194,10 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 		return merge_alone(index, wt, in, n, ref, neu);
 	}
 	gen = sift_store_new_gen(index);
-	sift_ranges_publish(shared, ncuts);
 	old = MemoryContextSwitchTo(cxt);
 	sw = sift_segs_write_docs(segs, nlive, shared->budget, wt, gen, ref, cxt);
+	shared->ranges.ref = sift_segw_score_ref(sw);
+	sift_ranges_publish(shared, ncuts);
 	/* a process that waits for the others holds no buffer lock: it would not hear of their errors */
 	close_live(segs, nlive);
 	sift_ranges_stitch(shared, index, sw);

@@ -381,7 +381,7 @@ store_holds(HybridPlan *h, Var *v)
 		{
 			const SiftColDef *d = &sift_col_rel(h->colrel)->schema->cols[sift_col_rel(h->colrel)->first[i + 1]];
 
-			return sift_hybrid_type_usable(v->vartype) || (sift_col_def_arrlen_head(d) && !(d->flags & SIFT_COLD_NOIMAGE) &&
+			return sift_hybrid_type_usable(v->vartype) || (v->vartype == NUMERICOID && sift_hybrid_numeric_stored(h->colrel, d)) || (sift_col_def_arrlen_head(d) && !(d->flags & SIFT_COLD_NOIMAGE) &&
 														   (v->vartype == TEXTARRAYOID || v->vartype == INT4ARRAYOID || v->vartype == INT8ARRAYOID));
 		}
 	return false;
@@ -547,7 +547,7 @@ or_ok(HybridPlan *h)
 	foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
 		if (ri != h->match && is_orclause((Node *) ri->clause))
 			return false;
-	return classify_quals(h) && h->keyset == NULL && !h->params && score_exprs(h->root, h->rel) == NIL;
+	return classify_quals(h) && h->keyset == NULL && score_exprs(h->root, h->rel) == NIL;
 }
 
 static bool

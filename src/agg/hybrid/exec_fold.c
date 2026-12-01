@@ -55,8 +55,6 @@ typedef struct HybridAggState
 	SiftPageMatch pm;
 	int			pm_word;
 	uint64		pm_bits;
-	SiftU64Set	taken;				/* OR: the keys of the rows the store folded for sure */
-	uint32		taken_max;
 } HybridAggState;
 
 static void
@@ -351,9 +349,14 @@ or_sink(void *arg, const SiftHybridBatch *b)
 	HybridAggState *st = arg;
 
 	fold_sink(arg, b);
-	for (int r = 0; r < b->n && st->taken.n < st->taken_max; r++)
-		if ((b->live[r / 64] >> (r % 64) & 1) && !st->recheck_all && !(b->maybe != NULL && (b->maybe[r / 64] >> (r % 64) & 1)))
-			(void) sift_u64set_add(&st->taken, b->tid[r]);
+	for (int r = 0; r < b->n; r++)
+		if (b->live[r / 64] >> (r % 64) & 1)
+		{
+			if (st->recheck_all || (b->maybe && (b->maybe[r / 64] >> (r % 64) & 1)))
+				st->h.or_overflow = true;
+			else
+				sift_hybrid_or_remember(&st->h, b->tid[r]);
+		}
 }
 
 /* OR: the matches the store did not take, read from the heap: visible, and not taken by the structured quals */
@@ -388,10 +391,8 @@ fold_or_matches(HybridAggState *st, const SiftAggFoldCol *cols, int ncols, Point
 	while (next(next_arg, &key, &score))
 	{
 		CHECK_FOR_INTERRUPTS();
-		if (sift_u64set_has(&st->taken, key))
-			continue;
 		tid = sift_hybrid_tid_of(key);
-		if (!sift_hybrid_rest_row(h, &tid))
+		if (h->rank ? !sift_vis_fetch(&h->vis, &tid, h->heapslot) : !sift_hybrid_rest_row(h, &tid))
 			continue;
 		point_row(st, pc, ncols, n);
 		scores[n] = 0;
@@ -421,13 +422,13 @@ fold_or(HybridAggState *st, const SiftAggFoldCol *cols, int ncols)
 	st->recheck_all = !sift_hybrid_rows_exact(h);
 	h->store.exact_quals = h->exact_quals;
 	h->scan_columns = true;
-	st->taken_max = Min(Max((uint64) work_mem * 1024 / 4 / 16, 1024), SIFT_U64SET_MAX_KEYS);
-	sift_u64set_init(&st->taken, 0);
+	h->or_taken_max = Min(Max((uint64) work_mem * 1024 / 4 / 16, 1024), SIFT_U64SET_MAX_KEYS);
+	sift_u64set_init(&h->or_taken, 0);
 	sift_vis_begin(&h->vis, h->heap, estate->es_snapshot, h->text_index, sift_plan_dir_version(h->plan));
 	h->vis_open = true;
-	h->store.scan_quals(h->store.arg, or_sink, st);
+	if (!h->or_col_empty)
+		h->store.scan_quals(h->store.arg, or_sink, st);
 	fold_or_matches(st, cols, ncols, pc);
-	sift_u64set_free(&st->taken);
 }
 
 static void

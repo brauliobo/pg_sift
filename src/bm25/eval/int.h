@@ -147,7 +147,8 @@ struct SiftPlan
 	bool	   *phok;			/* [nsegs * nphr] the segment holds the positions of all terms of the phrase */
 	bool	   *segheap;		/* [nsegs] some phrase is not decided by the segment's positions */
 	bool		heap;			/* some candidates need the heap recheck */
-	bool		complement;		/* a branch matches documents that no leaf hits (NOT x alone, a NOT under an OR): the ranker walks the matches, not the bounds */
+	EvalNode   *score_root;
+	bool		complement;		/* a branch matches documents that no leaf hits (NOT x alone, a NOT under an OR): the ranker also walks zero-score matches */
 	bool		rescore;		/* a phrase the score depends on: the exact score comes from the text */
 	bool		capped;			/* estimate: stop expanding at the limit */
 	bool		no_reads;		/* SIFT_BIND_NO_READS */
@@ -229,6 +230,7 @@ typedef struct IterCurs
 
 struct SiftMatchIter
 {
+	bool		zero;
 	SiftPlan   *plan;
 	sift_cur  **root;			/* per segment, NULL: no matches */
 	sift_cur  **sure;			/* per segment: the matches that need no recheck, NULL: none (plan->sure) */
@@ -507,5 +509,9 @@ extern SIFT_INTERNAL sift_cur *seg_cursor(SiftPlan *p, int s, const EvalNode *n,
 extern SIFT_INTERNAL bool iter_find_sb(SiftMatchIter *it, uint32 *sbp);
 extern SIFT_INTERNAL const SiftFilterSB *iter_filter_sb(const SiftMatchIter *it);
 extern SIFT_INTERNAL bool filter_page_mask(const SiftFilter *f, const SiftFilterSB *fs, int page, uint64 *mask);
+
+extern float4 sift_leaf_ub_weight(const SiftPlan *p, const EvalLeaf *l, int s, float4 weight);
+extern sift_cur *seg_rank_cursor(SiftPlan *p, int s, SegCurs *cs, const IterCurs *ic, MemoryContext cx);
+extern SiftMatchIter *sift_iter_zero(SiftPlan *plan);
 
 #endif							/* SIFT_EVAL_INT_H */

@@ -36,7 +36,7 @@
 
 #define DETAIL_BYTES		256
 
-typedef struct Prober
+struct SiftUniqueProbe
 {
 	Relation	index;
 	Relation	heap;
@@ -45,7 +45,13 @@ typedef struct Prober
 	TupleTableSlot *slot;
 	IndexFetchTableData *fetch;
 	ExprState  *predicate;
-} Prober;
+	MemoryContext segcx;
+	MemoryContextCallback cleanup;
+	uint32		dir_version;
+	SiftSegment **segs;
+};
+
+typedef SiftUniqueProbe Prober;
 
 typedef enum ProbeResult
 {
@@ -81,6 +87,26 @@ prober_close(Prober *p)
 	table_index_fetch_end(p->fetch);
 	ExecDropSingleTupleTableSlot(p->slot);
 	FreeExecutorState(p->estate);
+}
+
+static void
+prober_cleanup(void *arg)
+{
+	prober_close(arg);
+}
+
+SiftUniqueProbe *
+sift_bm25_unique_probe(Relation heap, Relation index, MemoryContext cx)
+{
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	Prober	   *p = palloc0(sizeof(*p));
+
+	prober_open(p, heap, index);
+	p->segcx = sift_mem_allocset_create(cx, "sift unique segments");
+	p->cleanup = (MemoryContextCallback) {.func = prober_cleanup,.arg = p};
+	MemoryContextRegisterResetCallback(AllocSetContextCreate(cx, "sift unique probe cleanup", ALLOCSET_SMALL_SIZES), &p->cleanup);
+	MemoryContextSwitchTo(old);
+	return p;
 }
 
 static bool
@@ -247,8 +273,9 @@ wbuf_candidates(Relation index, const SiftSegEntry *entry, const char *term, uin
 }
 
 static List *
-candidates(Relation index, uint64 key, SegFilter *f, MemoryContext cx)
+candidates(Prober *p, uint64 key, SegFilter *f, MemoryContext cx)
 {
+	Relation	index = p->index;
 	SiftDirSnapshot *dir = sift_dir_read_memo(index);
 	MemoryContext segcx = sift_mem_allocset_create(cx, "sift unique key probe");
 	char		term[SIFT_UNIQUE_TERM_BYTES];
@@ -260,6 +287,12 @@ candidates(Relation index, uint64 key, SegFilter *f, MemoryContext cx)
 	f->read = dir;
 	if (sift_dir_layout_differs(dir, f->layout))
 		sift_lane_layout_error(index, "analyzer options");
+	if (p->segcx && (p->segs == NULL || p->dir_version != dir->version))
+	{
+		MemoryContextReset(p->segcx);
+		p->segs = MemoryContextAllocZero(p->segcx, Max(1, dir->nsegs) * sizeof(SiftSegment *));
+		p->dir_version = dir->version;
+	}
 	for (int i = 0; i < dir->nsegs; i++)
 	{
 		const SiftSegEntry *e = &dir->segs[i];
@@ -268,8 +301,16 @@ candidates(Relation index, uint64 key, SegFilter *f, MemoryContext cx)
 			continue;
 		if (e->kind == SIFT_SEG_IMMUTABLE)
 		{
-			SiftSegment *seg = sift_seg_open(index, e, segcx);
+			SiftSegment *seg;
 
+			if (p->segs)
+			{
+				if (p->segs[i] == NULL)
+					p->segs[i] = sift_seg_open(index, e, p->segcx);
+				seg = p->segs[i];
+			}
+			else
+				seg = sift_seg_open(index, e, segcx);
 			found = segment_candidates(seg, term, found, segcx);
 			sift_seg_close(seg);
 		}
@@ -335,7 +376,7 @@ duplicate(Relation heap, Relation index, const Datum *values, const bool *isnull
 static bool
 find_duplicate(Prober *p, uint64 key, SegFilter *f, const Datum *values, const bool *isnull, ItemPointer self, TransactionId *xwait, ItemPointer at, uint32 *token)
 {
-	foreach_ptr(ItemPointerData, cand, candidates(p->index, key, f, CurrentMemoryContext))
+	foreach_ptr(ItemPointerData, cand, candidates(p, key, f, CurrentMemoryContext))
 	{
 		const TransactionId before = *xwait;
 		ProbeResult r;
@@ -359,14 +400,14 @@ find_duplicate(Prober *p, uint64 key, SegFilter *f, const Datum *values, const b
  * merge that writes a segment the first probe did not see, which the probe under the lock reads too. The key lock is held over the write buffers only.
  */
 bool
-sift_bm25_unique_check(Relation index, Relation heap, const Datum *values, const bool *isnull,
+sift_bm25_unique_check(SiftUniqueProbe *p, const Datum *values, const bool *isnull,
 					   ItemPointer tid, IndexUniqueCheck check, uint64 key, uint32 layout)
 {
-	Prober		p;
+	Relation	index = p->index;
+	Relation	heap = p->heap;
 	bool		duplicated;
 	ItemPointerData lock = key_lock(key);
 
-	prober_open(&p, heap, index);
 	for (;;)
 	{
 		TransactionId xwait = InvalidTransactionId;
@@ -375,12 +416,12 @@ sift_bm25_unique_check(Relation index, Relation heap, const Datum *values, const
 		SegFilter	immutable = {.layout = layout};
 
 		CHECK_FOR_INTERRUPTS();
-		duplicated = find_duplicate(&p, key, &immutable, values, isnull, tid, &xwait, &at, &token);
+		duplicated = find_duplicate(p, key, &immutable, values, isnull, tid, &xwait, &at, &token);
 		if (!TransactionIdIsValid(xwait))
 		{
 			LockTuple(index, &lock, ExclusiveLock);
 			if (!duplicated)
-				duplicated = find_duplicate(&p, key, &(SegFilter) {.seen = immutable.read,.layout = layout}, values, isnull, tid, &xwait, &at, &token);
+				duplicated = find_duplicate(p, key, &(SegFilter) {.seen = immutable.read,.layout = layout}, values, isnull, tid, &xwait, &at, &token);
 			if (!TransactionIdIsValid(xwait))
 				break;
 			UnlockTuple(index, &lock, ExclusiveLock);
@@ -390,7 +431,8 @@ sift_bm25_unique_check(Relation index, Relation heap, const Datum *values, const
 		else
 			XactLockTableWait(xwait, heap, &at, XLTW_InsertIndex);
 	}
-	prober_close(&p);
+	ExecClearTuple(p->slot);
+	table_index_fetch_reset(p->fetch);
 	if (check == UNIQUE_CHECK_EXISTING)
 		UnlockTuple(index, &lock, ExclusiveLock);
 	if (duplicated && check == UNIQUE_CHECK_YES)
@@ -408,7 +450,7 @@ sift_bm25_unique_twins(Relation index, Relation heap, const ScanKeyData *keys, i
 	bool		isnull[INDEX_MAX_KEYS];
 	List	   *twins = NIL;
 	uint64		key;
-	Prober		p;
+	Prober		p = {0};
 	SiftAnalyzerConfig cfg;
 
 	for (int k = 0; k < nkeys; k++)
@@ -420,7 +462,7 @@ sift_bm25_unique_twins(Relation index, Relation heap, const ScanKeyData *keys, i
 		return NIL;
 	sift_analyzer_config_from_index(index, &cfg);
 	prober_open(&p, heap, index);
-	foreach_ptr(ItemPointerData, cand, candidates(index, key, &(SegFilter) {.all = true,.layout = cfg.hash}, CurrentMemoryContext))
+	foreach_ptr(ItemPointerData, cand, candidates(&p, key, &(SegFilter) {.all = true,.layout = cfg.hash}, CurrentMemoryContext))
 	{
 		TransactionId xwait;
 		uint32		token;

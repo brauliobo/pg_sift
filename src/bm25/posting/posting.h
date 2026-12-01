@@ -84,6 +84,7 @@ typedef struct SiftScoreRef
 	float4		k1;
 	float4		b;
 	float4		avgdl;
+	float4		avgdl_ref[SIFT_MAX_FIELDS];
 } SiftScoreRef;
 
 /* SIFT_GROUPED_MIN_DF; the sift.grouped_min_df GUC overrides it in SIFT_TESTING builds */
@@ -126,7 +127,7 @@ extern void sift_postw_expect(SiftPostingWriter *w, uint64 df);
  * The postings of a term of a field (the first byte of the term is SIFT_FIELD_BYTE) are bounded as if every doc were the shortest: a field is scored
  * with the length of the field in the doc, which no bound from the length of the doc (or of any average) covers. Set per term, before its postings.
  */
-extern void sift_postw_field(SiftPostingWriter *w, bool field);
+extern void sift_postw_field(SiftPostingWriter *w, int field);
 extern void sift_postw_pack(SiftPostingWriter *w);
 extern void sift_postw_posblk(SiftPostingWriter *w);
 

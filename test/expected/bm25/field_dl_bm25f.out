@@ -1,9 +1,9 @@
--- BM25F: a leaf of a field is scored with the length of the field in the doc and the average length of that field (segments of format 6, the write
+-- BM25F: a leaf of a field is scored with the length of the field in the doc and the average length of that field (segments of format 9, the write
 -- buffer), not with the length of the whole text:
 --   score = boost * idf * (k1 + 1) * tf / (tf + k1 * (1 - b + b * dl_f / avgdl_f))     idf = ln(1 + (N - df_f + 0.5) / (df_f + 0.5))
 -- with dl_f the tokens of the field in the doc and avgdl_f their average over the live docs. The score of sift is compared with that formula computed in
 -- SQL from the tokens of the live rows, for a built segment, the write buffer, a promoted one, vacuumed docs, a merge, and a segment of format 4 (which has
--- no field lengths: its docs score the length of the whole text) that a merge rewrites as format 6.
+-- no field lengths: its docs score the length of the whole text) that a merge rewrites as format 9.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.async_maintenance = off;
@@ -30,7 +30,7 @@ SELECT 'bf_idx' AS idx, format FROM sift._test_segment_formats('bf_idx') WHERE k
 UNION ALL SELECT 'bl_idx', format FROM sift._test_segment_formats('bl_idx') WHERE kind = 'immutable';
   idx   | format 
 --------+--------
- bf_idx |      6
+ bf_idx |      9
  bl_idx |      4
 (2 rows)
 
@@ -142,7 +142,7 @@ SELECT sift.verify('bf_idx', true);
  
 (1 row)
 
--- the buffer promoted to a segment of format 6, and the same for the format 4 index, which then holds a segment of each format
+-- the buffer promoted to a segment of format 9, and the same for the format 4 index, which then holds a segment of each format
 SELECT sift.promote('bf_idx') IS NOT NULL AS promoted_bf, sift.promote('bl_idx') IS NOT NULL AS promoted_bl;
  promoted_bf | promoted_bl 
 -------------+-------------
@@ -153,10 +153,10 @@ SELECT 'bf_idx' AS idx, format FROM sift._test_segment_formats('bf_idx') WHERE k
 UNION ALL SELECT 'bl_idx', format FROM sift._test_segment_formats('bl_idx') WHERE kind = 'immutable' ORDER BY 1, 2;
   idx   | format 
 --------+--------
- bf_idx |      6
- bf_idx |      6
+ bf_idx |      9
+ bf_idx |      9
  bl_idx |      4
- bl_idx |      6
+ bl_idx |      9
 (4 rows)
 
 SELECT * FROM bf_all('bf');
@@ -220,8 +220,8 @@ SELECT 'bf_idx' AS idx, format FROM sift._test_segment_formats('bf_idx') WHERE k
 UNION ALL SELECT 'bl_idx', format FROM sift._test_segment_formats('bl_idx') WHERE kind = 'immutable' ORDER BY 1, 2;
   idx   | format 
 --------+--------
- bf_idx |      6
- bl_idx |      6
+ bf_idx |      9
+ bl_idx |      9
 (2 rows)
 
 SELECT * FROM bf_all('bf');

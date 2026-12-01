@@ -498,6 +498,10 @@ sift_analyze_tokens(SiftAnalyzer *a, const char *text, int len, SiftToken **out)
 				n;
 	uint32		pos = 0;
 
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+	if (a->ts)
+		sift_ts_begin(a->ts);
+#endif
 	a->gap = 0;
 	for (;;)
 	{
@@ -537,6 +541,10 @@ sift_analyze_next(SiftAnalyzer *a, SiftTokenStream *ts, SiftToken *tok)
 
 	int			prev = ts->off;
 
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+	if (a->ts && prev == 0)
+		sift_ts_begin(a->ts);
+#endif
 	a->gap = 0;
 	n = scan_token(a, (const uint8 *) ts->text, ts->len, &ts->off, &start, a->scratch);
 	if (n < 0)

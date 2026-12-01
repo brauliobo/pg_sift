@@ -189,7 +189,11 @@ sift_segw_fields(SiftSegmentWriter *w, int nfields)
 		return;					/* the test writes a format that has none */
 #endif
 	w->nf = nfields;
-	w->fmt = Max(w->fmt, SIFT_SEGFMT_FIELDDL);
+	w->fmt = Max(w->fmt, SIFT_SEGFMT_FIELDLIVE);
+#ifdef SIFT_TESTING
+	if (sift_test_segfmt > 0)
+		w->fmt = Min(w->fmt, sift_test_segfmt);
+#endif
 	w->fdl = palloc0((Size) nfields * w->slotcap * sizeof(uint16));
 	w->frecs = sift_spool_begin();
 	w->fdir = palloc(w->maxsb * nfields * sizeof(SiftFieldDlRef));
@@ -562,6 +566,17 @@ write_trailer(SiftSegmentWriter *w)
 	sift_sw_write(w->sw, &w->nsb, sizeof(uint32));
 }
 
+SiftScoreRef
+sift_segw_score_ref(const SiftSegmentWriter *w)
+{
+	SiftScoreRef ref = w->ref;
+
+	ref.avgdl = (float4) ((double) w->sum_dl / w->ndocs);
+	for (int f = 0; w->fmt >= SIFT_SEGFMT_FIELDLIVE && f < w->nf; f++)
+		ref.avgdl_ref[f] = (float4) ((double) w->ft.sum_dl[f] / w->ndocs);
+	return ref;
+}
+
 /* Closes DOCMAP and opens POSTINGS on the first term */
 static void
 start_terms(SiftSegmentWriter *w)
@@ -581,7 +596,7 @@ start_terms(SiftSegmentWriter *w)
 	}
 	w->hdr.sections[SIFT_SEC_DOCMAP].len = sift_sw_tell(w->sw);
 	w->hdr.sections[SIFT_SEC_POSTINGS].off = sift_sw_tell(w->sw);
-	w->ref.avgdl = (float4) ((double) w->sum_dl / w->ndocs);
+	w->ref = sift_segw_score_ref(w);
 	postw_open(w);
 	w->dw = sift_dict_writer_begin(w->sw, w->fmt >= SIFT_SEGFMT_PACKED, w->fmt >= SIFT_SEGFMT_POSBLK);
 	pfree(w->offmask);
@@ -599,7 +614,7 @@ sift_segw_begin_term(SiftSegmentWriter *w, const char *term, int len)
 	else if (w->pw == NULL)
 		start_terms(w);
 	SIFT_INVARIANT(len >= 1 && len <= SIFT_MAX_TERM_BYTES, "sift: term of %d bytes", len);
-	sift_postw_field(w->pw, SIFT_FIELD_TERM(term[0], SIFT_MAX_FIELDS));
+	sift_postw_field(w->pw, SIFT_FIELD_TERM(term[0], SIFT_MAX_FIELDS) ? (unsigned char) term[0] - SIFT_FIELD_BASE : -1);
 	memcpy(w->term, term, len);
 	w->termlen = len;
 	return w->pw;
@@ -713,7 +728,7 @@ sift_segw_finish(SiftSegmentWriter *w, SiftSegEntry *entry)
 	ext = sift_sw_finish(w->sw, &n);
 	if (w->liverows)
 	{
-		sift_live2_write(w->wt, w->gen, w->hdr.sb_hi - w->hdr.sb_lo + 1, sift_dict_writer_nslots(w->dw), w->reg, w->nreg, w->liverows,
+		sift_live2_write(w->wt, w->gen, w->hdr.sb_hi - w->hdr.sb_lo + 1, sift_dict_writer_nslots(w->dw), w->reg, w->nreg, w->liverows, w->fmt >= SIFT_SEGFMT_FIELDLIVE,
 						 &w->hdr.live_first, &w->hdr.live_npages);
 		pfree(w->reg);
 		w->liverows = NULL;

@@ -4,7 +4,7 @@ Internals of `pg_sift` 6.0: unified Format Major 2 storage (`sift_col` and `sift
 
 ## 1. On-Disk Storage: Format Major 2 (`2.0`)
 
-`pg_sift` 6.0 unifies `sift_col` and `sift_table` on a single on-disk layout (**Format Major `2`, Minor `0`**, `SIFT_FORMAT2_MAJOR = 2`, `SIFT_FORMAT2_MINOR = 0`). BM25 full-text indexes (`sift`) support **Format `1.8`** for field-length totals in fielded write-buffer pages. Earlier BM25 indexes upgrade without rebuilding.
+`pg_sift` 6.0 unifies `sift_col` and `sift_table` on a single on-disk layout (**Format Major `2`, Minor `0`**, `SIFT_FORMAT2_MAJOR = 2`, `SIFT_FORMAT2_MINOR = 0`). BM25 full-text indexes (`sift`) support **Format `1.9`**, which stores vacuumed field-length totals in fielded segments. Format `1.8` stores field-length totals in write-buffer pages. Earlier BM25 indexes upgrade without rebuilding.
 
 ```text
 Block 0: SiftColMetaPageData (424 B, CRC32C)

@@ -389,7 +389,7 @@ emit_zeros(LiveEmit *e, uint64 len)
 }
 
 void
-sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, const SiftLive2RegionRef *reg, uint32 nreg, SiftSpool *rows,
+sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, const SiftLive2RegionRef *reg, uint32 nreg, SiftSpool *rows, bool fields,
 				 BlockNumber *first, uint32 *npages)
 {
 	SiftLive2HeaderData h = {.nsb = nsb,.nslots = nslots};
@@ -401,13 +401,13 @@ sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, con
 				ref = 0;
 	char	   *buf = palloc(SIFT_PAGE_PAYLOAD);
 
-	h.reg_off = sizeof(h) + dirty_len;
+	h.reg_off = sizeof(h) + dirty_len + (fields ? sizeof(((SiftLive2Dead *) NULL)->fdl) : 0);
 	h.rows_off = h.reg_off + (uint64) (nsb + 1) * sizeof(uint64);
 	h.tbl_off = h.rows_off + rowbytes;
 	*npages = SIFT_PAYLOAD_PAGES(LIVE2_BYTES(&h));
 	e.first = *first = sift_wt_reserve(wt, *npages);
 	emit(&e, &h, sizeof(h));
-	emit_zeros(&e, dirty_len);
+	emit_zeros(&e, h.reg_off - sizeof(h));
 	while (i <= nsb)
 	{
 		uint32		n = Min(nsb + 1 - i, lengthof(offsets));
@@ -438,11 +438,11 @@ sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, con
 void
 sift_live2_header(const SiftLive *l, SiftLive2HeaderData *h)
 {
-	uint64		dirty_len;
+	uint64		dirty_start;
 
 	sift_live_copy(l, 0, sizeof(*h), (uint8 *) h);
-	dirty_len = TYPEALIGN(8, (l->nsb + 7) / 8);
-	if (h->nsb != l->nsb || h->reg_off != sizeof(*h) + dirty_len ||
+	dirty_start = sift_live2_dirty_start(h);
+	if (h->nsb != l->nsb || (dirty_start != sizeof(*h) && dirty_start != sizeof(*h) + sizeof(((SiftLive2Dead *) NULL)->fdl)) ||
 		h->rows_off != h->reg_off + (uint64) (l->nsb + 1) * sizeof(uint64) || h->tbl_off < h->rows_off ||
 		h->tbl_off % sizeof(uint32) != 0 || LIVE2_BYTES(h) > SIFT_PAYLOAD_BYTES(l->npages) ||
 		h->ndead > l->nbits || h->tbl_ndead > h->ndead)
@@ -454,7 +454,7 @@ sift_live2_header(const SiftLive *l, SiftLive2HeaderData *h)
 void
 sift_live2_dirty(const SiftLive *l, const SiftLive2HeaderData *h, uint8 *out)
 {
-	sift_live_copy(l, sizeof(*h), (h->nsb + 7) / 8, out);
+	sift_live_copy(l, sift_live2_dirty_start(h), (h->nsb + 7) / 8, out);
 }
 
 uint64
@@ -470,16 +470,35 @@ sift_live2_region(const SiftLive *l, const SiftLive2HeaderData *h, uint32 sbidx,
 	return h->rows_off + reg[0];
 }
 
+bool
+sift_live2_dead_fields(const SiftLive *l, const SiftLive2HeaderData *h, uint64 *out)
+{
+	if (sift_live2_dirty_start(h) == sizeof(*h))
+		return false;
+	sift_live_copy(l, sizeof(*h), sizeof(((SiftLive2Dead *) NULL)->fdl), (uint8 *) out);
+	return true;
+}
+
 static void
 dead_dl_add(void *header, void *arg)
 {
-	((SiftLive2HeaderData *) header)->dead_dl += *(uint64 *) arg;
+	SiftLive2HeaderData *h = header;
+	const SiftLive2Dead *dead = arg;
+
+	h->dead_dl += dead->dl;
+	if (sift_live2_dirty_start(h) != sizeof(*h))
+	{
+		uint64	   *fields = (uint64 *) (h + 1);
+
+		for (int f = 0; f < SIFT_MAX_FIELDS; f++)
+			fields[f] += dead->fdl[f];
+	}
 }
 
 void
-sift_live2_clear(const SiftLive *l, uint32 sbidx, const uint64 *bits, int nd, uint64 dead_dl)
+sift_live2_clear(const SiftLive *l, const SiftLive2HeaderData *h, uint32 sbidx, const uint64 *bits, int nd, SiftLive2Dead *dead)
 {
-	live_clear(l, sizeof(SiftLive2HeaderData) + sbidx / 8, 1 << (sbidx % 8), 0, bits, nd, dead_dl_add, &dead_dl);
+	live_clear(l, sift_live2_dirty_start(h) + sbidx / 8, 1 << (sbidx % 8), 0, bits, nd, dead_dl_add, dead);
 }
 
 uint32
