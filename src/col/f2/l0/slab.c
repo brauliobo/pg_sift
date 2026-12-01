@@ -18,6 +18,7 @@
 #include "col/f2/l0/slab.h"
 #include "core/damage.h"
 #include "core/f2/gate.h"
+#include "core/memtrack.h"
 #include "core/page_io.h"
 
 #define SL(p)	((SiftL0SlabPageData *) SiftPageGetData(p))
@@ -749,15 +750,21 @@ sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 void
 sift_l0_slab_flush_cold(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber head)
 {
-/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift l0 slab flush");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	SiftRowBuf *rb = sift_rowbuf_new(spec);
 	BlockNumber *pages;
 	int			npages;
+	Size		freed;
 
 	sift_l0_slab_read(rel, part_id, head, rb, spec, NULL, &pages, &npages);
 	sift_l0_slab_publish(rel, part_id, key_lo, spec, rb, pages, npages);
-	pfree(pages);
 	sift_rowbuf_free(rb);
+	freed = MemoryContextMemAllocated(cx, true);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+	sift_mem_release_os(freed);
 }
 
 bool
