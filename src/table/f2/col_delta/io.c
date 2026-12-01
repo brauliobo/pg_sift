@@ -476,7 +476,8 @@ sift_col_delta_scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entr
 	ScanPart   *sp;
 	const bool	mutable_snapshot = ds->point_lookup && ds->vis->snap->snapshot_type != SNAPSHOT_MVCC;
 
-	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+	/* L0 micro-slabs (part == NULL or part_gen == 0) never hold column deltas. */
+	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || pin == NULL || pin->part == NULL || pin->part_gen == 0)
 		return NULL;
 	sp = scan_part_get(ds, entry, pin);
 	if (!sp->valid || mutable_snapshot || ds->vis->serializable || (sp->key.one_granule && sp->key.granule != granule_id))
@@ -520,13 +521,15 @@ target_of(const SiftF2Loc *loc, uint64 tid)
 SiftColDeltaWriters
 sift_col_delta_writers_of(Relation rel, const SiftF2Loc *loc, uint64 tid, const SiftColDeltaOps *ops)
 {
-	SiftColDeltaTarget t = target_of(loc, tid);
 	SiftColDeltaWriters w = {0};
+	SiftColDeltaTarget t;
 	const SiftColDeltaLog *log;
 	SiftColDeltaAnchor anchor;
 
-	if ((loc->entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+	if ((loc->entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 ||
+		loc->gb == NULL || loc->gb->pin == NULL || loc->gb->pin->part_gen == 0)
 		return w;
+	t = target_of(loc, tid);
 	anchor = sift_manifest_read_col_delta(rel, &loc->entry);
 	if (!sift_col_delta_log_fits(&anchor))
 		return sift_col_delta_foreign_writers(rel, &loc->entry, &anchor, &t, ops);
