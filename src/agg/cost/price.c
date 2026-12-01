@@ -734,7 +734,7 @@ in_test_ops(const SiftCardStatsView *view, const IndexOptInfo *ix, bool index_co
 	const Node *arg = linitial(sa->args);
 	const int	att = IsA(arg, Var) ? ((const Var *) arg)->varattno : 0;
 	const int	leaf = index_cols ? index_leaf(ix, att) : heap_leaf(ix, att);
-	const SiftColCardStats *c = leaf >= 0 && view != NULL && (uint32) leaf < view->ncols ? &view->cols[leaf] : NULL;
+	const SiftColCardStats *c = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
 	const Oid	type = exprType(arg);
 	const double n = sift_agg_const_array_len(lsecond(sa->args));
 

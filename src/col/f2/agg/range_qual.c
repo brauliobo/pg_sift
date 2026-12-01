@@ -165,11 +165,11 @@ sample_admits(const SiftCardStatsView *view, const SiftColSchema *schema, const 
 	{
 		const SiftColPred *p = &test->preds[k];
 		const SiftColDef *d = &schema->cols[p->col];
-		const SiftCardZone *z = &view->sample_zones[(Size) p->col * view->n_sample + g];
-		const SiftCardZone *head = z - (Size) d->lane * view->n_sample;
-		const SiftZone zone = {.min = z->min,.max = z->max,.nnull = z->nnull};
+		const SiftCardZone z = sift_card_zone(view, p->col, g);
+		const SiftCardZone head = sift_card_zone(view, p->col - d->lane, g);
+		const SiftZone zone = {.min = z.min,.max = z.max,.nnull = z.nnull};
 
-		if (z->nnull <= head->nnull && sift_f2_zone_verdict(d, p, &zone, view->sample[g].nrows, false, NULL) == Z_NONE)
+		if (z.nnull <= head.nnull && sift_f2_zone_verdict(d, p, &zone, view->sample[g].nrows, false, NULL) == Z_NONE)
 			return false;
 	}
 	for (int k = 0; k < test->nkids; k++)

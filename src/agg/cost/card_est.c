@@ -318,7 +318,7 @@ single_range(const SiftCardPred *p, const SiftColCardStats *cs)
 static Single
 single_of(const SiftCardStatsView *s, const SiftCardPred *p, const PredVals *pv)
 {
-	const SiftColCardStats *cs = p->col < s->ncols ? &s->cols[p->col] : NULL;
+	const SiftColCardStats *cs;
 	Single		r = {1.0, 1.0, false};
 
 	if (p->kind == SCP_SCOPE_IN)
@@ -331,6 +331,7 @@ single_of(const SiftCardStatsView *s, const SiftCardPred *p, const PredVals *pv)
 		r.exact_zero = exact && rows == 0;
 		return r;
 	}
+	cs = sift_card_col(s, p->col);
 	if (!cs)
 	{
 		r.sel = DEFAULT_EQ_SEL;
@@ -664,10 +665,11 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 			for (uint32 i = 0; i < np && pg > 0; i++)
 			{
 				const SiftCardPred *pr = &q->preds[i];
+				const SiftCardZone z = pr->col < s->ncols && pr->kind != SCP_SCOPE_IN ? sift_card_zone(s, pr->col, g) : (SiftCardZone) {0};
 
 				pj[i] = pr->col < s->ncols && pr->kind != SCP_SCOPE_IN ?
-					zone_sel(pr, &pv[i], &s->sample_zones[(size_t) pr->col * s->n_sample + g], sgr->nrows, sg[i].sel) : sg[i].sel;
-				out->shared[i] |= pj[i] > 0 && zone_valued(pr) && pr->col < s->ncols && zone_shared(&s->sample_zones[(size_t) pr->col * s->n_sample + g]);
+					zone_sel(pr, &pv[i], &z, sgr->nrows, sg[i].sel) : sg[i].sel;
+				out->shared[i] |= pj[i] > 0 && zone_valued(pr) && pr->col < s->ncols && zone_shared(&z);
 				if (pj[i] <= 0)
 					pg = 0;
 			}
@@ -675,10 +677,19 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 				pg *= backoff(pj, (int) np);
 			for (uint32 i = 0; i < np && pg > 0; i++)
 				if (q->preds[i].kind == SCP_IN && q->preds[i].unknown_len && q->preds[i].col < s->ncols)
-					hit *= param_list_hit(&s->cols[q->preds[i].col], &s->sample_zones[(size_t) q->preds[i].col * s->n_sample + g], sgr->nrows);
+				{
+					const SiftCardZone z = sift_card_zone(s, q->preds[i].col, g);
+
+					hit *= param_list_hit(&s->cols[q->preds[i].col], &z, sgr->nrows);
+				}
 			for (uint32 i = 0; i < np && pg > 0; i++)
-				if (q->preds[i].col < s->ncols && zone_decides(&q->preds[i], &s->sample_zones[(size_t) q->preds[i].col * s->n_sample + g], sgr->nrows))
-					dec[i] += rows * hit;
+				if (q->preds[i].kind != SCP_SCOPE_IN && q->preds[i].col < s->ncols)
+				{
+					const SiftCardZone z = sift_card_zone(s, q->preds[i].col, g);
+
+					if (zone_decides(&q->preds[i], &z, sgr->nrows))
+						dec[i] += rows * hit;
+				}
 			kept += pg > 0 ? rows * hit : 0;
 			num += rows * pg;
 			den += rows;
@@ -722,7 +733,11 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 		if (q->payload_cols[i] < s->ncols)
 			out->b_pay_dec += s->cols[q->payload_cols[i]].avg_dec_bytes_row * out->est_rows;
 	if (q->lead_col >= 0 && (uint32) q->lead_col < s->ncols)
-		out->key_correlation = clamp01(fabs(s->cols[q->lead_col].zone_monotonicity) * (1.0 - clamp01(s->cols[q->lead_col].zone_overlap_ratio)));
+	{
+		const SiftColCardStats *lc = sift_card_col(s, (uint32) q->lead_col);
+
+		out->key_correlation = clamp01(fabs(lc->zone_monotonicity) * (1.0 - clamp01(lc->zone_overlap_ratio)));
+	}
 }
 
 void

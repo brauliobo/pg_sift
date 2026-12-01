@@ -346,7 +346,7 @@ column_span(const SiftAggInput *in, int slot, const Step *s, Timestamp *min, Tim
 {
 	const SiftCardStatsView *view = in->is_table ? NULL : sift_agg_rel_card_view(in->indexoid, false);
 	const int	leaf = view != NULL ? sift_agg_rel_card_leaf(in->indexoid, in->col[slot].attno - 1) : -1;
-	const SiftColCardStats *st = leaf >= 0 && leaf < (int) view->ncols ? &view->cols[leaf] : NULL;
+	const SiftColCardStats *st = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
 	struct pg_tm tm;
 	fsec_t		fsec;
 

@@ -335,7 +335,7 @@ elems_per_row(const AggPlan *p)
 {
 	const SiftCardStatsView *v = sift_agg_rel_card_view(p->relid, p->is_table);
 	const int	gl = lengths_leaf(p);
-	const SiftColCardStats *cs = v != NULL && gl >= 0 && (uint32) gl < v->ncols ? &v->cols[gl] : NULL;
+	const SiftColCardStats *cs = gl >= 0 ? sift_card_col(v, (uint32) gl) : NULL;
 
 	return cs != NULL && cs->total_rows > 0 ? sift_card_mean(cs) * (1.0 - (double) cs->null_rows / cs->total_rows) : -1;
 }

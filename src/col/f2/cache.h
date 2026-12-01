@@ -25,6 +25,9 @@ typedef struct SiftPlanPartList
 	SiftPartDesc *parts;
 } SiftPlanPartList;
 
+struct SiftScopeMapMeasures;
+struct SiftPlanScopeMap;
+
 typedef struct SiftPlanSnapshot
 {
 	RelFileLocator locator;
@@ -40,13 +43,22 @@ typedef struct SiftPlanSnapshot
 	uint32		part_id_mask;
 	int			nscopes;
 	SiftManifestScopeRef *scopes;	/* ascending by scope_ord */
-	struct SiftCardStatsView *card_view;	/* the statistics folded for the planner (col/f2/agg/card.c), one allocation in cx; NULL until built, and again when the directory is read anew */
-	bool		card_built;		/* a build was tried for this version of the manifest (it may have left no view) */
+	struct SiftPlanScopeMap *scope_maps;	/* [nscope_maps], cached decoded map_meas per (scope_ord, meta_gen) */
+	int			nscope_maps;
+	struct SiftCardStatsView *card_view;	/* the statistics folded for the planner (col/f2/agg/card.c), in card_cx; NULL until built */
+	MemoryContext card_cx;			/* child context of cx holding card_view and lazy per-leaf zones */
+	bool		card_built;			/* a build was tried for this snapshot (it may have left no view) */
+	uint32		card_schema_hash;	/* schema hash card_view was built for */
+	uint64		card_version;		/* manifest_version at which card_view was built (advanced on scope-only ticks) */
+	uint64		card_live_rows;		/* live rows when card_view was built */
+	uint32		card_nparts;		/* total parts across partitions when card_view was built */
+	int			card_npart_gens;	/* number of sampled parts in card_part_gens */
+	uint64		card_part_gens[16];	/* part_gen of parts sampled in card_view */
 	bool		slabs_in_memory;	/* a copy made for a statement of a standby: its partitions list their micro-slabs as parts (col/f2/slab_view.h), so nothing is kept of it */
 	MemoryContext cx;
 	Size		size;
 	int			pins;
-	bool		retired;		/* no more in the cache: its cx goes with the last pin */
+	bool		retired;			/* no more in the cache: its cx goes with the last pin */
 	uint64		used;
 	dlist_node	node;
 } SiftPlanSnapshot;
@@ -58,10 +70,15 @@ typedef struct SiftPlanSnapshot
 extern SiftManifestRead sift_plan_cache_directory(Relation rel);
 extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
 
-/* The statistics of the snapshot's version of the manifest, kept with it: a view allocated in snap->cx (one block) is accounted to the snapshot; NULL stands for an index that has none to give */
-extern bool sift_plan_card_built(const SiftPlanSnapshot *snap);
+/* The statistics of the snapshot's version of the manifest, kept with it: a view allocated in card_cx (under snap->cx) is accounted to the snapshot; NULL stands for an index that has none to give */
+extern bool sift_plan_card_built(const SiftPlanSnapshot *snap, uint32 schema_hash);
 extern const struct SiftCardStatsView *sift_plan_card_get(const SiftPlanSnapshot *snap);
-extern void sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view);
+extern void sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view, MemoryContext card_cx,
+							   uint32 schema_hash, const uint64 *part_gens, int npart_gens);
+
+/* Decoded map_meas cached per (scope_ord, meta_gen) in the plan snapshot */
+extern bool sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out);
+extern void sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const struct SiftScopeMapMeasures *maps);
 
 /* Drops every snapshot nobody pins */
 extern void sift_plan_cache_evict_all(void);

@@ -78,10 +78,8 @@ bind_maps(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMapMeasu
 }
 
 bool
-sift_f2s_maps_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta)
+sift_f2s_bind_maps(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMapMeasures *maps)
 {
-	const SiftScopeMapMeasures *maps = &meta->map_meas;
-
 	if (maps->n == 0)
 		return true;
 	if (maps->entry[0].slot != cfg->shape.nmeas)
@@ -95,6 +93,12 @@ sift_f2s_maps_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeM
 	}
 	bind_maps(cfg, store, maps);
 	return true;
+}
+
+bool
+sift_f2s_maps_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta)
+{
+	return sift_f2s_bind_maps(cfg, store, &meta->map_meas);
 }
 
 bool

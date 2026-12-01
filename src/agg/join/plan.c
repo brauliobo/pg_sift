@@ -763,6 +763,35 @@ join_compile(AggPlan *p, const void *arg)
 		(!p->xseed->unnest || sift_agg_unnest_ready(p)) && sift_agg_join_seed_resid(p, js->sh);
 }
 
+/* the fewest rows an inner or semi dimension keyed on the lead key of the index keeps of the fact (agg/cost/card.h sift_agg_join_key_share) */
+static void
+key_prune(AggPlan *p, const SiftAggJoinShape *sh)
+{
+	p->spec.key_share = 1.0;
+	p->spec.key_runs = 0;
+	for (int d = 0; d < sh->nd && p->index != NULL; d++)
+	{
+		const SiftAggJoinDim *jd = &sh->dim[d];
+
+		if (jd->lateral || (jd->mode != SAGG_J_INNER_EQUI && jd->mode != SAGG_J_SEMI_EQUI) || bms_membership(jd->rels) != BMS_SINGLETON)
+			continue;
+		for (int k = 0; k < jd->nkeys; k++)
+		{
+			const Var  *fvar = jd->kexpr[k] == NULL ? sift_agg_plain_var(jd->probe[k]) : NULL;
+			double		keys = 0;
+			const double share = fvar != NULL && fvar->varno == sh->fact->relid && jd->key[k] != NULL &&
+				jd->key[k]->varno == jd->rel->relid ?
+				sift_agg_join_key_share(p->root, p->rel, p->index, fvar, jd->rel, jd->key[k], &keys) : 1.0;
+
+			if (share < p->spec.key_share)
+			{
+				p->spec.key_share = share;
+				p->spec.key_runs = keys;
+			}
+		}
+	}
+}
+
 static void
 join_add(AggPlan *p, const void *arg)
 {
@@ -775,6 +804,8 @@ join_add(AggPlan *p, const void *arg)
 		xt += js->sh->series != NULL ? sift_agg_series_cost(js->input_rel->rows) : sift_agg_unnest_pairs_cost(p, js->input_rel);
 	for (int d = 0; d < js->sh->nd; d++)
 		children = lappend(children, js->sh->dim[d].path);
+	p->lift_rows = js->lift_rows;
+	key_prune(p, js->sh);
 	if (js->topk > 0)
 	{
 		Cost		open,
@@ -786,7 +817,6 @@ join_add(AggPlan *p, const void *arg)
 		sift_agg_rows_add(p, js->topk, js->input_rel->rows, scan, children, xs, xt);
 		return;
 	}
-	p->lift_rows = js->lift_rows;
 	sift_agg_add_join_path(p, js->group_exprs, sift_agg_having(js->extra), children, xs, xt, js->input_rel->rows);
 }
 

@@ -125,10 +125,34 @@ typedef struct SiftCardStatsView
 	const SiftCardPartition *parts;
 	const SiftSampleGranule *sample;
 	const SiftCardZone *sample_zones;
+	const SiftCardZone *const *col_zones;	/* [ncols] lazy per-leaf sample zones when sample_zones is NULL */
+	void	  (*ensure_col) (const struct SiftCardStatsView *s, uint32 col);
 	const SiftCardScopeRoot *scope;	/* sorted by key */
 	uint32		n_scope;
 	uint64		scope_total_rows;	/* the sum of the nrows of the roots (0: not folded, the roots are summed) */
 } SiftCardStatsView;
+
+static inline const SiftColCardStats *
+sift_card_col(const SiftCardStatsView *s, uint32 col)
+{
+	if (s == NULL || col >= s->ncols)
+		return NULL;
+	if (s->ensure_col != NULL)
+		s->ensure_col(s, col);
+	return &s->cols[col];
+}
+
+static inline SiftCardZone
+sift_card_zone(const SiftCardStatsView *s, uint32 col, uint32 g)
+{
+	if (s->col_zones != NULL)
+	{
+		if (s->ensure_col != NULL)
+			s->ensure_col(s, col);
+		return s->col_zones[col] != NULL ? s->col_zones[col][g] : (SiftCardZone) {.min = INT64_MIN,.max = INT64_MAX};
+	}
+	return s->sample_zones[(size_t) col * s->n_sample + g];
+}
 
 typedef enum SiftCardPredKind
 {

@@ -463,13 +463,13 @@ prune_ranges_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 
 			for (uint32 g = 0; g < view->n_sample; g++)
 			{
-				const SiftCardZone *z = &view->sample_zones[(Size) leaf * view->n_sample + g];
-				const uint32 nonnull = view->sample[g].nrows > z->nnull ? view->sample[g].nrows - z->nnull : 0;
+				const SiftCardZone z = sift_card_zone(view, (uint32) leaf, g);
+				const uint32 nonnull = view->sample[g].nrows > z.nnull ? view->sample[g].nrows - z.nnull : 0;
 				bool		hit = false;
 
 				if (nonnull > 0)
 					for (int i = 0; i < nr && !hit; i++)
-						hit = z->max >= merged[i].lo && z->min <= merged[i].hi;
+						hit = z.max >= merged[i].lo && z.min <= merged[i].hi;
 				keep += hit;
 			}
 			return Min(Max((double) Max(keep, 1) / view->n_sample, floor_share), 1.0);
