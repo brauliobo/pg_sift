@@ -182,7 +182,7 @@ typedef struct SiftL0Flush
 /*
  * Phase 1: writes a fresh directory that drains the old one and commits it as the anchor (commit_anchor), then installs it for the writers and seals the slabs of the old one, that no
  * writer reaches any more. Writers that go on into the old directory before the install are read through the new one; an error of the commit leaves the anchor on a directory whose tails
- * still take appends. The shard stripes are held only for the install: the pages of the directories (nshards + 2 for both phases) come from pages the io holds already (sift_href_io_reserve).
+ * still take appends. The shard stripes are held only for the install, after the directory has been allocated and written.
  */
 extern void sift_l0_flush_seal(SiftL0Flush *f, SiftL0AnchorFn commit_anchor, void *cctx);
 /*

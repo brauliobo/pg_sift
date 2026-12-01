@@ -332,26 +332,11 @@ static BlockNumber
 href_alloc(void *ctx)
 {
 	SiftHrefIo *h = ctx;
-	SiftMetaNew fresh = h->npool > 0 ? h->pool[--h->npool] : sift_meta_new(h->rel);
+	SiftMetaNew fresh = sift_meta_new(h->rel);
 
 	Assert(h->nfresh < lengthof(h->fresh));
 	h->fresh[h->nfresh++] = fresh;
 	return fresh.blk;
-}
-
-void
-sift_href_io_reserve(SiftHrefIo *h, int n)
-{
-	Assert(n <= lengthof(h->pool));
-	while (h->npool < n)
-		h->pool[h->npool++] = sift_meta_new(h->rel);
-}
-
-void
-sift_href_io_unreserve(SiftHrefIo *h)
-{
-	while (h->npool > 0)
-		sift_meta_new_release(h->rel, h->pool[--h->npool]);
 }
 
 static uint64
