@@ -355,11 +355,20 @@ SELECT * FROM sift.facets('d_body', 'd_cat', 'common', 3);
  v11   |   167
 (3 rows)
 
-SET work_mem = '128kB';
+SET work_mem = '64kB';
 \set VERBOSITY sqlstate
 SELECT * FROM sift.facets('d_body', 'd_cat', 'common', 3);
 ERROR:  54000
 \set VERBOSITY default
+SET work_mem = '128kB';
+SELECT * FROM sift.facets('d_body', 'd_cat', 'common', 3);
+ value | count 
+-------+-------
+ v00   |   167
+ v01   |   167
+ v11   |   167
+(3 rows)
+
 SET work_mem = '1MB';
 SELECT * FROM sift.facets('d_body', 'd_cat', 'common', 3);
  value | count 

@@ -90,8 +90,8 @@ recheck_page(CountCtx *cc, SiftPageMatch *pm)
 
 /* The visible matches of the superblock ranges next hands out (next may be NULL: all), page by page */
 static int64
-eval_pages(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg, SiftPageFn fn, void *fnarg,
-		   SiftNextRangeFn next, void *next_arg)
+eval_pages(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg, SiftPageFn fn, SiftPageStepFn step,
+		   void *fnarg, SiftNextRangeFn next, void *next_arg)
 {
 	CountCtx	cc = {plan, vis, verify, arg, sift_mem_allocset_create(CurrentMemoryContext, "sift count"), UINT32_MAX};
 	SiftMatchIter *it = sift_iter_begin(plan);
@@ -110,7 +110,13 @@ eval_pages(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg, SiftPag
 		if (left == 0)
 			continue;
 		n += left;
-		fn(fnarg, pm.blk, pm.offmask);
+		if (step)
+		{
+			if (!step(fnarg, pm.blk, pm.offmask))
+				break;
+		}
+		else
+			fn(fnarg, pm.blk, pm.offmask);
 	}
 	sift_iter_end(it);
 	MemoryContextDelete(cc.tmpcx);
@@ -121,7 +127,14 @@ eval_pages(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg, SiftPag
 int64
 sift_eval_pages(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg, SiftPageFn fn, void *fnarg)
 {
-	return eval_pages(plan, vis, verify, arg, fn, fnarg, NULL, NULL);
+	return eval_pages(plan, vis, verify, arg, fn, NULL, fnarg, NULL, NULL);
+}
+
+int64
+sift_eval_pages_ranges(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg,
+					   SiftPageStepFn fn, void *fnarg, SiftNextRangeFn next, void *next_arg)
+{
+	return eval_pages(plan, vis, verify, arg, NULL, fn, fnarg, next, next_arg);
 }
 
 static void
@@ -246,7 +259,7 @@ sift_eval_count_ranges(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *
 {
 	if (!plan->heap && plan->npleaf == 0 && plan->nmhit == 0 && plan->nattrs == 0)
 		return count_visible(plan, vis, next, next_arg);
-	return eval_pages(plan, vis, verify, arg, count_page, NULL, next, next_arg);
+	return eval_pages(plan, vis, verify, arg, count_page, NULL, NULL, next, next_arg);
 }
 
 int64

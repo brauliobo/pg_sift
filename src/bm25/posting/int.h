@@ -58,9 +58,18 @@ typedef struct PosWin
 {
 	uint8	   *buf;
 	uint64		lo;				/* offset in the records */
-	uint32		len;
-	uint32		cap;
+	Size		len;
+	Size		cap;
 } PosWin;
+
+/* Growable byte buffer supporting >1 GiB allocations */
+typedef struct SiftPosBytes
+{
+	uint8	   *data;
+	Size		len;
+	Size		cap;
+	MemoryContext mcxt;
+} SiftPosBytes;
 
 typedef struct SiftPostStream
 {
@@ -116,9 +125,10 @@ sift_posbuf_reserve(SiftPosBuf *out, uint32 n)
 	if (n > out->cap)
 		sift_posbuf_grow(out, n);
 }
+extern void sift_posbytes_grow(SiftPosBytes *b, Size need);
 extern bool sift_posblk_open(SiftPosBlk *bk, const uint8 *b, uint32 len, uint32 k);
 extern bool sift_posblk_get(SiftPosBlk *bk, uint32 i, uint32 *v);
-extern void sift_posblk_put(const uint8 *p, Size len, uint32 k, StringInfo out);
-extern bool sift_posblk_leb(const uint8 *b, uint32 len, uint32 k, StringInfo out, Size *lend);
+extern void sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out);
+extern bool sift_posblk_leb(const uint8 *b, uint32 len, uint32 k, SiftPosBytes *out, Size *lend);
 
 #endif							/* SIFT_POSTING_INT_H */

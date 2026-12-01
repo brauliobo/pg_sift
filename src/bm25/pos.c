@@ -77,7 +77,7 @@ pos_read(const SiftPostingCursor *c, uint64 off, size_t len, void *dst)
  * longer than itself); avail: the bytes from off in the window
  */
 static const uint8 *
-pos_window(const SiftPostingCursor *c, PosWin *w, uint64 off, uint32 want, uint32 *avail)
+pos_window(const SiftPostingCursor *c, PosWin *w, uint64 off, Size want, Size *avail)
 {
 	uint64		recs = c->poslen - (uint64) c->nck * sizeof(uint32);
 
@@ -88,7 +88,8 @@ pos_window(const SiftPostingCursor *c, PosWin *w, uint64 off, uint32 want, uint3
 		if (w->buf)
 			pfree(w->buf);
 		w->cap = Max(want, w->cap ? w->cap : POS_WINDOW);
-		w->buf = MemoryContextAlloc(c->mcxt, (Size) w->cap + POS_SLACK);
+		/* check-memory: allow bounded by one term's position block (<= SIFT_BLOB_MAX) */
+		w->buf = MemoryContextAllocHuge(c->mcxt, w->cap + POS_SLACK);
 		memset(w->buf + w->cap, 0, POS_SLACK);
 		w->len = 0;
 	}
@@ -141,7 +142,8 @@ pos_block(SiftPostingCursor *c, PosWin *w, uint32 blk, uint32 *k, uint32 *len)
 	uint64		recs = c->poslen - (uint64) c->nck * sizeof(uint32),
 				off,
 				end;
-	uint32		avail, ckpt[2];
+	Size		avail;
+	uint32		ckpt[2];
 	const uint8 *p;
 
 	pos_ckpt(c, blk, ckpt, blk + 1 < c->nck ? 2 : 1);
@@ -183,8 +185,9 @@ void
 sift_post_positions(SiftPostingCursor *c, uint32 rank, SiftPosBuf *out)
 {
 	uint64		recs = c->poslen - (uint64) c->nck * sizeof(uint32),
-				off;
-	uint32		want = 512, ckpt;
+				off,
+				want = 512;
+	uint32		ckpt;
 
 	Assert(c->poslen > 0 && rank < c->info.df);
 	if (c->info.flags & SIFT_TERM_INLINE)
@@ -209,8 +212,8 @@ sift_post_positions(SiftPostingCursor *c, uint32 rank, SiftPosBuf *out)
 	off = ckpt;
 	for (;; want *= 2)
 	{
-		uint32		avail,
-					n = 0,
+		Size		avail;
+		uint32		n = 0,
 					last;
 		const uint8 *p = pos_window(c, &c->win, off, Min(want, recs - off), &avail),
 				   *end,
@@ -240,7 +243,7 @@ struct SiftPosReader
 	uint64		recs;			/* bytes of records */
 	/* position blocks: the one decoded, as records */
 	PosWin		win;
-	StringInfoData leb;
+	SiftPosBytes leb;
 	uint32		blk;			/* of the next block */
 	uint32		npost;			/* postings of the decoded block, and how many were given */
 	uint32		given;
@@ -264,11 +267,8 @@ sift_post_pos_reader(SiftPostingCursor *c, MemoryContext mcxt)
 	r->recs = c->poslen - (uint64) c->nck * sizeof(uint32);
 	if (c->info.flags & SIFT_TERM_POS2)
 	{
-		MemoryContext old = MemoryContextSwitchTo(mcxt);
-
 		r->win.cap = Min(POS_READER_WINDOW, r->recs);
-		initStringInfo(&r->leb);
-		MemoryContextSwitchTo(old);
+		r->leb.mcxt = mcxt;
 		return r;
 	}
 	r->cap = POS_READER_WINDOW;
@@ -289,7 +289,7 @@ pos_next_block(SiftPosReader *r, uint32 *len)
 		if (r->blk >= r->c->nck)
 			corrupt_pos(r->c);
 		p = pos_block(r->c, &r->win, r->blk, &k, &blen);
-		resetStringInfo(&r->leb);
+		r->leb.len = 0;
 		if (!sift_posblk_leb(p, blen, k, &r->leb, r->lend))
 			corrupt_pos(r->c);
 		r->npost = k;
@@ -297,7 +297,7 @@ pos_next_block(SiftPosReader *r, uint32 *len)
 		r->given = 0;
 	}
 	*len = r->lend[r->given] - (r->given ? r->lend[r->given - 1] : 0);
-	return (const uint8 *) r->leb.data + (r->given ? r->lend[r->given - 1] : 0);
+	return r->leb.data + (r->given ? r->lend[r->given - 1] : 0);
 }
 
 const uint8 *
@@ -329,7 +329,11 @@ sift_post_pos_next(SiftPosReader *r, uint32 *len)
 			corrupt_pos(r->c);
 		/* the record is cut off by the window: its start moves to the front and the window is refilled (a record longer than the window grows it) */
 		if (keep == r->cap)
-			r->buf = repalloc(r->buf, r->cap *= 2);
+		{
+			r->cap *= 2;
+			/* check-memory: allow bounded by one posting's position record */
+			r->buf = repalloc_huge(r->buf, r->cap);
+		}
 		memmove(r->buf, r->buf + r->pos, keep);
 		have = Min(r->recs - r->next, r->cap - keep);
 		pos_read(r->c, (uint64) r->c->nck * sizeof(uint32) + r->next, have, r->buf + keep);

@@ -102,10 +102,23 @@ leb(const uint8 **pp)
 	return v;
 }
 
+void
+sift_posbytes_grow(SiftPosBytes *b, Size need)
+{
+	Size		want;
+
+	if (need <= b->cap)
+		return;
+	want = b->cap > SIZE_MAX / 2 ? SIZE_MAX : Max(need, Max((Size) 1024, b->cap * 2));
+	/* check-memory: allow bounded by SIFT_BLOB_MAX or one decoded position block */
+	b->data = b->data ? repalloc_huge(b->data, want) : MemoryContextAllocHuge(b->mcxt ? b->mcxt : CurrentMemoryContext, want);
+	b->cap = want;
+}
+
 /* STOR[STOR-BM25-04]: posblk 32-doc max-pos bitwidth + 4B/32 ckpt (outlier pos inflates 31 docs; v7 PFOR-exc) */
 /* Appends to out the block of the k postings whose records are at p (len bytes) */
 void
-sift_posblk_put(const uint8 *p, Size len, uint32 k, StringInfo out)
+sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out)
 {
 	uint32		first[SIFT_POS_EVERY],
 				cnt[SIFT_POS_EVERY],
@@ -151,8 +164,8 @@ sift_posblk_put(const uint8 *p, Size len, uint32 k, StringInfo out)
 			if (multi >> i & 1)
 				bits += 2 * pg_leftmost_one_pos32(cnt[i] - 1) + 1;
 	}
-	enlargeStringInfo(out, 1 + bits / 8 + 8);
-	w.p = (uint8 *) out->data + out->len;
+	sift_posbytes_grow(out, out->len + 1 + bits / 8 + 8);
+	w.p = out->data + out->len;
 	*w.p++ = wf | (multi ? BLK_MULTI : 0);
 	if (multi)
 		bw_put(&w, multi, k);
@@ -178,7 +191,7 @@ sift_posblk_put(const uint8 *p, Size len, uint32 k, StringInfo out)
 	}
 	for (; w.n > 0; w.n -= 8, w.acc >>= 8)
 		*w.p++ = (uint8) w.acc;
-	out->len = (char *) w.p - out->data;
+	out->len = w.p - out->data;
 	if (gap != sbuf)
 		pfree(gap);
 }
@@ -388,7 +401,7 @@ sift_posblk_get(SiftPosBlk *bk, uint32 i, uint32 *v)
  * being where the one of posting i ends in out; false when the block is not exactly what sift_posblk_put makes
  */
 bool
-sift_posblk_leb(const uint8 *b, uint32 len, uint32 k, StringInfo out, Size *lend)
+sift_posblk_leb(const uint8 *b, uint32 len, uint32 k, SiftPosBytes *out, Size *lend)
 {
 	SiftPosBlk	bk;
 	uint8	   *p;
@@ -396,8 +409,8 @@ sift_posblk_leb(const uint8 *b, uint32 len, uint32 k, StringInfo out, Size *lend
 
 	if (!sift_posblk_open(&bk, b, len, k))
 		return false;
-	enlargeStringInfo(out, (Size) 5 * (2 * k + bk.gofs[k]) + 8);
-	p = (uint8 *) out->data + out->len;
+	sift_posbytes_grow(out, out->len + (Size) 5 * (2 * (Size) k + bk.gofs[k]) + 8);
+	p = out->data + out->len;
 	rbp = bk.rb;
 	for (uint32 i = 0; i < k; i++)
 	{
@@ -423,8 +436,8 @@ sift_posblk_leb(const uint8 *b, uint32 len, uint32 k, StringInfo out, Size *lend
 					p = sift_put_varint(p, g);
 			}
 		}
-		lend[i] = (char *) p - out->data;
+		lend[i] = p - out->data;
 	}
-	out->len = (char *) p - out->data;
+	out->len = p - out->data;
 	return (((bk.multi ? bk.upos : bk.end_bp) + 7) / 8) == len;
 }

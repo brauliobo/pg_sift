@@ -25,10 +25,12 @@ DELETE FROM d WHERE id % 8 < 4;
 VACUUM d;
 SELECT count(*) AS segments, bool_and(dirty) AS dirty FROM sift.segments('d_cat') WHERE kind = 'immutable';
 SELECT * FROM sift.facets('d_body', 'd_cat', 'common', 3);
-SET work_mem = '128kB';
+SET work_mem = '64kB';
 \set VERBOSITY sqlstate
 SELECT * FROM sift.facets('d_body', 'd_cat', 'common', 3);
 \set VERBOSITY default
+SET work_mem = '128kB';
+SELECT * FROM sift.facets('d_body', 'd_cat', 'common', 3);
 SET work_mem = '1MB';
 SELECT * FROM sift.facets('d_body', 'd_cat', 'common', 3);
 RESET work_mem;

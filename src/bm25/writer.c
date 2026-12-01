@@ -196,7 +196,7 @@ sift_segw_fields(SiftSegmentWriter *w, int nfields)
 #endif
 	w->fdl = palloc0((Size) nfields * w->slotcap * sizeof(uint16));
 	w->frecs = sift_spool_begin();
-	w->fdir = palloc(w->maxsb * nfields * sizeof(SiftFieldDlRef));
+	w->fdir = palloc((Size) w->maxsb * nfields * sizeof(SiftFieldDlRef));
 	w->ft = (SiftFieldDlTrailer) {.magic = SIFT_FIELDDL_MAGIC,.nfields = nfields};
 	MemoryContextSwitchTo(old);
 }
@@ -250,7 +250,7 @@ sift_segw_attrs(SiftSegmentWriter *w, const SiftAttrSrc *src)
 	w->as = palloc0(n);
 	for (int c = 0; c < src->ncols; c++)
 		w->arecs[c] = sift_spool_begin();
-	w->adir = palloc(w->maxsb * src->ncols * sizeof(SiftAttrDirEntry));
+	w->adir = palloc((Size) w->maxsb * src->ncols * sizeof(SiftAttrDirEntry));
 	MemoryContextSwitchTo(old);
 }
 
@@ -410,11 +410,14 @@ flush_sb(SiftSegmentWriter *w)
 	if (w->nsb == w->maxsb)
 	{
 		w->maxsb *= 2;
-		w->sbdir = repalloc(w->sbdir, w->maxsb * sizeof(SiftDocSBRef));
+		/* check-memory: allow at most one entry per superblock of a relation. */
+		w->sbdir = repalloc_huge(w->sbdir, (Size) w->maxsb * sizeof(SiftDocSBRef));
 		if (w->adir)
-			w->adir = repalloc(w->adir, w->maxsb * w->attr.ncols * sizeof(SiftAttrDirEntry));
+			/* check-memory: allow at most one entry per superblock and attribute column. */
+			w->adir = repalloc_huge(w->adir, (Size) w->maxsb * w->attr.ncols * sizeof(SiftAttrDirEntry));
 		if (w->fdir)
-			w->fdir = repalloc(w->fdir, w->maxsb * w->nf * sizeof(SiftFieldDlRef));
+			/* check-memory: allow at most one entry per superblock and field. */
+			w->fdir = repalloc_huge(w->fdir, (Size) w->maxsb * w->nf * sizeof(SiftFieldDlRef));
 	}
 	if (w->attr.ncols)
 		flush_attr(w);
@@ -549,10 +552,10 @@ write_trailer(SiftSegmentWriter *w)
 		copy_records(w, w->frecs, &start, w->frec_len);
 		w->frecs = NULL;
 		sw_pad4(w->sw);
-		for (uint32 i = 0; i < w->nsb * w->nf; i++)
+		for (Size i = 0; i < (Size) w->nsb * w->nf; i++)
 			w->fdir[i].off += start - w->frec_len;
 	}
-	sift_sw_write(w->sw, w->sbdir, w->nsb * sizeof(SiftDocSBRef));
+	sift_sw_write(w->sw, w->sbdir, (Size) w->nsb * sizeof(SiftDocSBRef));
 	if (nc)
 		sift_sw_write(w->sw, w->adir, (Size) w->nsb * nc * sizeof(SiftAttrDirEntry));
 	if (w->nf)
@@ -591,7 +594,7 @@ start_terms(SiftSegmentWriter *w)
 		write_trailer(w);
 	else
 	{
-		sift_sw_write(w->sw, w->sbdir, w->nsb * sizeof(SiftDocSBRef));
+		sift_sw_write(w->sw, w->sbdir, (Size) w->nsb * sizeof(SiftDocSBRef));
 		sift_sw_write(w->sw, &w->nsb, sizeof(uint32));
 	}
 	w->hdr.sections[SIFT_SEC_DOCMAP].len = sift_sw_tell(w->sw);

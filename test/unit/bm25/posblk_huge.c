@@ -20,7 +20,7 @@ typedef struct Put
 {
 	const uint8 *rec;
 	Size		len;
-	StringInfoData out;
+	SiftPosBytes out;
 } Put;
 
 static void
@@ -28,7 +28,7 @@ put(void *arg)
 {
 	Put		   *pt = arg;
 
-	initStringInfo(&pt->out);
+	pt->out = (SiftPosBytes) {.mcxt = CurrentMemoryContext};
 	sift_posblk_put(pt->rec, pt->len, 1, &pt->out);
 }
 
@@ -49,7 +49,7 @@ check_put(void)
 	memset(p, 0, NGAP);
 	pt = (Put) {.rec = rec,.len = (p - rec) + NGAP};
 	SIFT_CHECKF(pgshim_try(put, &pt), "the block of %zu occurrences failed: %s", (size_t) NGAP + 1, pgshim_errmsg);
-	SIFT_CHECKF(sift_posblk_open(&bk, (const uint8 *) pt.out.data, pt.out.len, 1), "the block of %d bytes does not open", pt.out.len);
+	SIFT_CHECKF(sift_posblk_open(&bk, pt.out.data, (uint32) pt.out.len, 1), "the block of %zu bytes does not open", (size_t) pt.out.len);
 	pfree(rec);
 }
 
