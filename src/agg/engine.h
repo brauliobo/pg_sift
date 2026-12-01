@@ -472,6 +472,7 @@ typedef int (*SiftAggMemberVatt) (void *arg, const Expr *e, Oid *typid);
 extern Expr *sift_agg_json_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth, SiftAggMemberVatt member, void *arg);
 /* sift_agg_json_vars of what the scan of an unnest reads of a document (SiftJsonbOps.unnest_keys): the tests of the presence of keys (`doc ? 'k'`, jsonb_exists and their NOT) and the members of maps (member) */
 extern Expr *sift_agg_json_unnest_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth, SiftAggMemberVatt member, void *arg);
+extern bool sift_agg_json_group(const SiftAggRel *rel, const Expr *e, SiftAggCol *out);
 extern bool sift_agg_json_type_col(const SiftAggRel *rel, const Var *v, SiftAggCol *out);
 /* The statement reads the type and the value of one key apart from the scan keys: PostgreSQL's own plan decides which values it reads */
 extern bool sift_agg_json_type_clash(const SiftAggSpec *s);
@@ -499,7 +500,17 @@ sift_agg_col_batch_attno(const SiftAggCol *c)
 static inline List *
 sift_agg_member_path(const SiftAggSpec *s, int jmember)
 {
-	return list_copy_tail(list_nth(s->jmembers, jmember - 1), 3);
+	List	   *path = list_copy_tail(list_nth(s->jmembers, jmember - 1), 3);
+
+	return path != NIL && IsA(llast(path), Const) ? list_truncate(path, list_length(path) - 1) : path;
+}
+
+static inline const Const *
+sift_agg_member_numeric_match(const SiftAggSpec *s, int jmember)
+{
+	const Node *last = llast((List *) list_nth(s->jmembers, jmember - 1));
+
+	return IsA(last, Const) ? (const Const *) last : NULL;
 }
 
 /* The column of the scan the virtual attribute of a member is (sift_agg_member_vatt): the attribute of its document, the leaf of its values, the type and the cast */

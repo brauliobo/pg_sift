@@ -768,7 +768,7 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 			*p = (SiftColPred) {.col = COL_JSON_TYPE_LEAF(DatumGetInt64(key->sk_argument)),.op = SIFT_COLOP_JSON_TYPE,.nvals = 1,.vals = v};
 			continue;
 		}
-		if (att->atttypid == JSONBOID && (key->sk_flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)))
+		if (att->atttypid == JSONBOID && !k->whole_jsonb && (key->sk_flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)))
 		{
 			json_null_pred(k, key, p);
 			continue;

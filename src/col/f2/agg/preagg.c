@@ -792,7 +792,14 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	int			ndead;
 	bool		done = false;
 
-	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || pa->group == NULL || !sift_agg_group_takes_cells(pa->group))
+	if (pa->group == NULL || !sift_agg_group_takes_cells(pa->group))
+		return false;
+	if (sift_agg_preagg_count(pa->spec, pa->group, o))
+	{
+		pa->stats->grans_preagg++;
+		return true;
+	}
+	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG))
 		return false;
 	if ((!pb->bound || pb->gen != o->desc->part_gen) && !bind_part(pa, o))
 		return false;

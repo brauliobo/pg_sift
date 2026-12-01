@@ -107,6 +107,7 @@ typedef struct UnLeaves
 
 typedef struct UnRun
 {
+	List *path_bounds;
 	const SiftAggSpec *spec;
 	const SiftAggExt *x;
 	Relation	host;			/* the index, or the sift_table */
@@ -206,6 +207,8 @@ flag_slot(const UnRun *u, int k)
 extern void sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
 								SiftAggStarRun *star);
 extern void sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b);
+extern List *sift_f2_unnest_path_bounds(const SiftAggExt *x);
+extern void sift_f2_unnest_path_recheck(UnRun *u, const SiftF2ExtBatch *b);
 extern void sift_f2_unnest_close(UnRun *u);
 /* the granules the pull read since its counts were since, and those its zones ruled out unread; those the cubes answered are their reader's */
 /* the m cells of a cube of the elements as pairs of no row, the element columns of the dimensions in ev: those keep has go through the derivations, the FILTER clauses and the sets of keys, acc[c * naggs + j] the state of aggregate j of cell c */

@@ -1,6 +1,6 @@
 -- The paths a sift_table of format major 2 declares with sift.table_set_paths are leaves of its store, beside the exact bytes of the document, and Sift Aggregate reads them as it reads those of a sift_col index:
 -- the text of a key, its float8 cast, jsonb_typeof of a key, a group key and a conjunct (a type test that guards the value of its key is a test of the scan, decided before the value is read), over a document of every JSON type. Every statement runs over the table and over a heap twin (the truth):
--- the first word says that the answers agree, the second whether the plan is the node's. A part written before the declaration lacks the leaves, and the table keeps the normal plan until a
+-- the first word says that the answers agree, the second whether the plan is the node's. A part written before the declaration lacks the leaves, so the scan uses its stored documents until a
 -- rewrite (VACUUM FULL) has taken those parts out; neither a compaction nor a freeze makes a part that lacks them look as if it had them.
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -72,7 +72,7 @@ SELECT same(q, 'tp', 'hp') FROM queries ORDER BY q;
 VACUUM (FREEZE, ANALYZE) tp;
 SELECT same(q, 'tp', 'hp') FROM queries ORDER BY q;
 
--- declared after the data: the parts written before it have no leaves, so the plan stays the normal one through a freeze, a compaction and new rows, until VACUUM FULL
+-- declared after the data: the parts written before it have no leaves, so the scan uses stored documents through a freeze, a compaction and new rows, until VACUUM FULL
 CREATE TABLE tq (id int, grp int NOT NULL, doc jsonb) USING sift_table;
 INSERT INTO tq SELECT i, i % 5, doc_of(i) FROM generate_series(1, 3000) i;
 VACUUM tq;

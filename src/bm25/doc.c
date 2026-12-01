@@ -3,7 +3,9 @@
  */
 #include "postgres.h"
 
+#include "catalog/index.h"
 #include "catalog/pg_type_d.h"
+#include "executor/executor.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
@@ -11,6 +13,7 @@
 
 #include "bm25/doc.h"
 #include "core/sift.h"
+#include "table/dispatch.h"
 
 
 static Oid
@@ -148,6 +151,23 @@ sift_bm25_assemble_doc(Relation index, const Datum *values, const bool *isnull, 
 
 	keys_out(index, &keys, CurrentMemoryContext);
 	return sift_bm25_keys_doc(&keys, values, isnull, cx);
+}
+
+text *
+sift_bm25_slot_doc(Relation heap, Relation index, IndexInfo *info, TupleTableSlot *slot, EState *estate)
+{
+	Datum		values[INDEX_MAX_KEYS];
+	bool		isnull[INDEX_MAX_KEYS];
+
+	if (info->ii_Expressions == NIL)
+		for (int i = 0; i < info->ii_NumIndexKeyAttrs; i++)
+			values[i] = sift_tbl_slot_getattr(heap, slot, info->ii_IndexAttrNumbers[i], &isnull[i]);
+	else
+	{
+		GetPerTupleExprContext(estate)->ecxt_scantuple = slot;
+		FormIndexDatum(info, slot, estate, values, isnull);
+	}
+	return sift_bm25_assemble_doc(index, values, isnull, CurrentMemoryContext);
 }
 
 bool

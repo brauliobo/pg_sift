@@ -15,6 +15,7 @@
 #include "utils/fmgroids.h"
 #include "utils/jsonb.h"
 #include "utils/lsyscache.h"
+#include "utils/numeric.h"
 
 #include "agg/agg.h"
 #include "agg/ht/ht.h"
@@ -498,6 +499,20 @@ is_int_type(Oid typid)
 }
 
 /* the integers of a leaf of the type are integers of the cast's type */
+bool
+sift_agg_json_group(const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
+{
+	const char *key;
+	int			att;
+	const int	leaf = field_leaf(rel, e, false, &att, &key);
+	const SiftColDef *d = scalar_leaf(rel, leaf) ? &sift_agg_rel_leaves(rel)->cols[leaf] : NULL;
+
+	if (d == NULL || !rel->ops->jsonb->exact_values || d->store != SIFT_COLS_STR || !sift_col_def_has_kinds(d) || (d->flags & SIFT_COLD_ASTEXT))
+		return false;
+	*out = (SiftAggCol) {.attno = att,.typid = JSONBOID,.jleaf = leaf + 1};
+	return true;
+}
+
 static bool
 int_leaf_fits(const SiftColDef *d, Oid typid)
 {
@@ -593,7 +608,7 @@ member_read(const Expr *e, List **path, Oid *typid, bool *jsonb_cast)
 	if (x != NULL && IsA(x, CoerceViaIO))
 	{
 		*typid = ((const CoerceViaIO *) x)->resulttype;
-		if (*typid != FLOAT4OID && *typid != FLOAT8OID && *typid != NUMERICOID)
+		if (*typid != FLOAT4OID && *typid != FLOAT8OID && *typid != NUMERICOID && !is_int_type(*typid))
 			return NULL;
 		x = ((const CoerceViaIO *) x)->arg;
 	}
@@ -618,6 +633,38 @@ member_leaf_reads(const SiftAggRel *rel, int leaf, Oid typid, bool jsonb_cast)
 	return cast && (d->store == SIFT_COLS_F8 || (is_int_type(typid) && int_leaf_fits(d, typid)));
 }
 
+static bool
+numeric_member_match(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, List **path)
+{
+	const List *args = e != NULL ? args_of(e) : NIL;
+	const Const *rhs = list_length(args) == 2 ? lsecond(args) : NULL;
+	JsonbValue val;
+	const Var  *doc;
+	const SiftColDef *d;
+	int			att;
+	int			leaf;
+	bool		err = false;
+	int64		num;
+
+	if (rel->table != NULL || !rel->ops->jsonb->exact_values || e == NULL || !IsA(e, FuncExpr) || func_of(e) != F_JSONB_EQ ||
+		rhs == NULL || !IsA(rhs, Const) || rhs->constisnull || rhs->consttype != JSONBOID ||
+		!JsonbExtractScalar(&DatumGetJsonbP(rhs->constvalue)->root, &val) || val.type != jbvNumeric)
+		return false;
+	doc = sift_agg_doc_chain(linitial(args), path);
+	if (doc == NULL || *path == NIL || doc->varattno >= SIFT_AGG_IXPR_VATT || !doc_of(rel, (const Expr *) doc, &att) ||
+		(leaf = path_leaf(rel, att, *path)) < 0)
+		return false;
+	d = &sift_agg_rel_leaves(rel)->cols[leaf];
+	num = sift_numeric_int8(val.val.numeric, &err);
+	if (d->store != SIFT_COLS_F8 || d->kind != SIFT_COLK_SCALAR || d->parent >= 0 || err ||
+		num < -(INT64CONST(1) << 53) || num > (INT64CONST(1) << 53) ||
+		!DatumGetBool(DirectFunctionCall2(numeric_eq, NumericGetDatum(val.val.numeric), NumericGetDatum(int64_to_numeric(num)))))
+		return false;
+	*path = lappend(*path, makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(num), false, FLOAT8PASSBYVAL));
+	*out = (SiftAggCol) {.attno = att,.typid = BOOLOID,.jleaf = leaf + 1};
+	return true;
+}
+
 bool
 sift_agg_json_map_member(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, List **path)
 {
@@ -628,10 +675,17 @@ sift_agg_json_map_member(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, 
 	int			att,
 				leaf;
 
+	if (jsonb != NULL && numeric_member_match(rel, e, out, path))
+		return true;
 	if (jsonb == NULL || jsonb->member_leaf == NULL || (doc = member_read(e, path, &typid, &jsonb_cast)) == NULL || *path == NIL || !doc_of(rel, (const Expr *) doc, &att) ||
 		(leaf = jsonb->member_leaf(rel->reloid, att, *path)) < 0 || !member_leaf_reads(rel, leaf, typid, jsonb_cast))
 		return false;
-	if (sift_agg_rel_leaves(rel)->cols[leaf].parent < 0 && !jsonb_cast)
+	const SiftColDef *d = &sift_agg_rel_leaves(rel)->cols[leaf];
+	const bool text_int = is_int_type(typid) && !jsonb_cast;
+
+	if (text_int && (rel->table != NULL || !jsonb->exact_values || d->store != SIFT_COLS_F8 || d->parent >= 0 || doc->varattno >= SIFT_AGG_IXPR_VATT))
+		return false;
+	if (d->parent < 0 && !jsonb_cast && !text_int)
 		*path = NIL;
 	*out = (SiftAggCol) {.attno = att,.typid = typid,.jleaf = leaf + 1,.jsonb_cast = jsonb_cast,.jint = typid == NUMERICOID};
 	return true;

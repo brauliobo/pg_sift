@@ -494,6 +494,9 @@ member_of(AggPlan *p, const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
 		return false;
 	if (path == NIL && !length)
 		return true;
+	if (p->xseed != NULL && p->xseed->unnest && !length && !out->jsonb_cast &&
+		(out->typid == BOOLOID || out->typid == INT2OID || out->typid == INT4OID || out->typid == INT8OID))
+		return false;
 	member = list_concat(list_make3(makeInteger(out->attno), makeInteger(out->jleaf - 1), makeInteger((int) out->typid)), path);
 	foreach_ptr(List, known, p->spec.jmembers)
 	{
@@ -665,7 +668,7 @@ undeclared_doc_walker(Node *n, const AggPlan *p)
 	doc = sift_agg_doc_chain((const Expr *) n, &path);
 	if (doc == NULL || doc->varno != p->rel->relid || doc->varlevelsup != 0)
 		return expression_tree_walker(n, undeclared_doc_walker, (void *) p);
-	if (sift_agg_vatt_is_member(doc->varattno) || p->ops->jsonb == NULL || p->ops->jsonb->path_declared == NULL)
+	if (sift_agg_vatt_is_member(doc->varattno) || p->ops->jsonb == NULL || p->ops->jsonb->path_declared == NULL || (p->is_table && p->ops->jsonb->exact_values))
 		return false;
 	return path == NIL || !p->ops->jsonb->path_declared(p->relid, p->is_table, store_att(p, doc_attno(p, doc)), path);
 }

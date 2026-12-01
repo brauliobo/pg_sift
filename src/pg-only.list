@@ -445,6 +445,7 @@ col/f2/agg/unnest/morsel.c
 col/f2/agg/unnest/int.h
 col/f2/agg/unnest/par.c
 col/f2/agg/unnest/par.h
+col/f2/agg/unnest/path.c
 col/f2/vacuum/vm.c
 col/f2/vacuum/vm.h
 col/f2/vacuum/run.c
@@ -494,6 +495,7 @@ col/f2/preagg/v2.c
 col/f2/preagg/v2.h
 col/f2/preagg/v2_read.c
 col/f2/agg/preagg.c
+col/f2/agg/preagg_count.c
 col/f2/agg/preagg.h
 col/f2/agg/preagg_internal.h
 col/f2/agg/preagg_map.c

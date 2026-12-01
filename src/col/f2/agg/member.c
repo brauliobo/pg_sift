@@ -9,13 +9,15 @@
 
 #include "access/htup_details.h"
 #include "executor/tuptable.h"
-#include "utils/jsonb.h"
 #include "utils/fmgrprotos.h"
+#include "utils/jsonb.h"
 #include "utils/builtins.h"
+#include "utils/numeric.h"
 
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/scan_int.h"
 #include "col/f2/store/store.h"
+#include "col/shred/pg.h"
 
 typedef enum CellKind
 {
@@ -42,6 +44,7 @@ sift_f2_agg_member_new(const AggScan *s, const SiftAggCol *c)
 	const SiftColSchema *sch = s->is_table ? sift_f2_store_open(s->host)->schema : sift_col_rel(s->host)->schema;
 	List	   *path = sift_agg_member_path(s->spec, c->jmember);
 	const AttrNumber doc_att = s->is_table ? c->attno : s->host->rd_index->indkey.values[c->attno - 1];
+	const Const *numeric_match = sift_agg_member_numeric_match(s->spec, c->jmember);
 	const char *name;
 	AggMember   *m = palloc(sizeof(AggMember));
 
@@ -51,7 +54,7 @@ sift_f2_agg_member_new(const AggScan *s, const SiftAggCol *c)
 		return m;
 	}
 	name = strVal(llast(path));
-	*m = (AggMember) {.group = sch->cols[c->jleaf - 1].parent,.key = -1,.name = name,.len = strlen(name),.path = path,.doc_att = doc_att};
+	*m = (AggMember) {.group = sch->cols[c->jleaf - 1].parent,.key = -1,.name = name,.len = strlen(name),.path = path,.doc_att = doc_att,.numeric_match = numeric_match};
 	for (int l = 0; m->group >= 0 && l < sch->ncols; l++)
 		if (sch->cols[l].parent == m->group && strstr(sch->cols[l].path, "#key") != NULL)
 			m->key = l;
@@ -82,6 +85,21 @@ jsonb_cell(AggScan *s, const char *payload, uint32 len, const char *name)
 	return sift_agg_json_payload_member(payload, len, list_make1(makeString((char *) name)), s->batch_cx, &c.pay, &c.plen) ? c : (Cell) {.kind = MC_NULL};
 }
 
+static bool
+numeric_text_int(Jsonb *jb, const AggCol *c, int64 *out)
+{
+	const char *key = c->member->name;
+	JsonbValue	val;
+	bool		err = false;
+
+	if (c->jsonb_cast || (c->typid != INT2OID && c->typid != INT4OID && c->typid != INT8OID) || list_length(c->member->path) != 1 || !JB_ROOT_IS_OBJECT(jb) ||
+		getKeyJsonValueFromContainer(&jb->root, key, c->member->len, &val) == NULL || val.type != jbvNumeric ||
+		DatumGetInt32(DirectFunctionCall1(numeric_scale, NumericGetDatum(val.val.numeric))) != 0)
+		return false;
+	*out = sift_numeric_int8(val.val.numeric, &err);
+	return !err && (c->typid == INT8OID || (c->typid == INT4OID ? *out >= PG_INT32_MIN && *out <= PG_INT32_MAX : *out >= PG_INT16_MIN && *out <= PG_INT16_MAX));
+}
+
 static Jsonb *
 row_doc(AggScan *s, const AggCol *c, uint64 tid)
 {
@@ -91,7 +109,11 @@ row_doc(AggScan *s, const AggCol *c, uint64 tid)
 	Jsonb	   *jb;
 
 	if (s->reread.heap == NULL)
+	{
+		old = MemoryContextSwitchTo(s->cx);
 		sift_agg_vet_begin(&s->reread, s->rows_rel, s->rows_snap, s->stats);
+		MemoryContextSwitchTo(old);
+	}
 	SIFT_INVARIANT(sift_agg_vet_fetch(&s->reread, tid), "a row the aggregate scan keeps is there when its member is read");
 	s->stats->heap_reread_rows++;
 	doc = slot_getattr(s->reread.slot, c->member->doc_att, &isnull);
@@ -119,6 +141,11 @@ row_cell(AggScan *s, const AggCol *c, uint64 tid)
 		return (Cell) {.kind = MC_NULL};
 	if (tests_key(c))
 		return (Cell) {.kind = MC_INT,.i = DatumGetBool(DirectFunctionCall2(jsonb_exists, JsonbPGetDatum(jb), PointerGetDatum(c->member->key_datum)))};
+	if (c->member->numeric_match == NULL && !c->member->length && numeric_text_int(jb, c, &m.i))
+	{
+		m.kind = MC_INT;
+		return m;
+	}
 	return sift_agg_json_payload_member((const char *) jb, VARSIZE(jb), c->member->path, s->batch_cx, &m.pay, &m.plen) ? m : (Cell) {.kind = MC_NULL};
 }
 
@@ -211,7 +238,26 @@ member_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 fir
 	const Cell	m = leaves_cell(s, c, views, r, first, n, tid);
 	Datum		ignored;
 
-	if (m.kind == MC_FLOAT && c->cls != SAGG_C_F64 && (c->typid == TEXTOID || sift_agg_json_float_int(c->typid, m.f, &ignored) == SAGG_JX_INEXACT))
+	if (c->member->numeric_match != NULL)
+	{
+		const int64 wanted = DatumGetInt64(c->member->numeric_match->constvalue);
+		const Cell value = m.kind == MC_FLOAT && m.f == (double) wanted ? row_cell(s, c, tid) : m;
+		int64		number;
+		bool		equal = false;
+
+		if (value.kind == MC_NULL && (views[c->leaf].tag == NULL || views[c->leaf].tag[r] != SIFT_COLTAG_JNULL))
+			return value;
+		if (value.kind == MC_JSONB)
+		{
+			MemoryContext old = MemoryContextSwitchTo(s->batch_cx);
+
+			equal = sift_shred_held_int(value.pay, value.plen, &number) && number == wanted;
+			MemoryContextSwitchTo(old);
+		}
+		return (Cell) {.kind = MC_INT,.i = equal};
+	}
+	if (m.kind == MC_FLOAT && c->cls != SAGG_C_F64 &&
+		(!c->jsonb_cast || sift_agg_json_float_int(c->typid, m.f, &ignored) == SAGG_JX_INEXACT))
 		return row_cell(s, c, tid);
 	return m;
 }

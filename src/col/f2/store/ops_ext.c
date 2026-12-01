@@ -98,6 +98,7 @@ const SiftJsonbOps sift_f2_jsonb_ops = {
 	.unnest_keys = true,
 	.paths_exact = sift_f2_jsonb_paths_exact,
 	.int_casts = true,
+	.path_casts = true,
 	.doc_presence = true,
 	.row_quals = true,
 	.raise_after_quals = true,

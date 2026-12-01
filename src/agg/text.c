@@ -45,6 +45,7 @@ struct SiftAggText
 {
 	MemoryContext cx;
 	Relation	index;
+	Relation	heap;
 	SiftIndexState *ist;
 	SiftHybridRun *run;
 	int			narms;
@@ -218,6 +219,7 @@ static void
 heap_text_begin(SiftAggText *t, Relation heap, Snapshot snapshot, const SiftPlan *plan)
 {
 	sift_vis_begin(&t->vis, heap, snapshot, t->index, sift_plan_dir_version(plan));
+	t->heap = heap;
 	t->info = BuildIndexInfo(t->index);
 	t->estate = CreateExecutorState();
 	t->slot = table_slot_create(heap, NULL);
@@ -229,19 +231,13 @@ static bool
 row_matches(SiftAggText *t, SiftPlan *plan, BlockNumber blk, int off)
 {
 	MemoryContext old = MemoryContextSwitchTo(t->tmp);
-	Datum		values[INDEX_MAX_KEYS];
-	bool		isnull[INDEX_MAX_KEYS];
 	ItemPointerData tid;
 	text	   *doc = NULL;
 	bool		ok;
 
 	ItemPointerSet(&tid, blk, off);
 	if (sift_vis_fetch(&t->vis, &tid, t->slot))
-	{
-		GetPerTupleExprContext(t->estate)->ecxt_scantuple = t->slot;
-		FormIndexDatum(t->info, t->slot, t->estate, values, isnull);
-		doc = sift_bm25_assemble_doc(t->index, values, isnull, t->tmp);
-	}
+		doc = sift_bm25_slot_doc(t->heap, t->index, t->info, t->slot, t->estate);
 	ok = doc != NULL && sift_plan_recheck(plan, doc);
 	MemoryContextSwitchTo(old);
 	ResetPerTupleExprContext(t->estate);

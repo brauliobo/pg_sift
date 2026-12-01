@@ -29,6 +29,7 @@
 typedef struct Lower
 {
 	const SiftAggRel *rel;
+	const Var  *doc;
 	int			att;			/* the column of the index, or the attribute of the table, the document is */
 	List	   *tests;
 } Lower;
@@ -118,8 +119,24 @@ leaf_int(const SiftColDef *d, Numeric num, int64 *out)
 }
 
 /* the value at the path is the scalar v */
+static Expr *
+numeric_member_test(const Lower *l, const List *path, const JsonbValue *v)
+{
+	Expr	   *member = (Expr *) copyObject(l->doc);
+
+	foreach_node(String, key, path)
+	{
+		Const	   *name = makeConst(TEXTOID, -1, DEFAULT_COLLATION_OID, -1, CStringGetTextDatum(strVal(key)), false, false);
+
+		member = (Expr *) makeFuncExpr(F_JSONB_OBJECT_FIELD, JSONBOID, list_make2(member, name), InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
+	}
+	return (Expr *) makeFuncExpr(F_JSONB_EQ, BOOLOID,
+		list_make2(member, makeConst(JSONBOID, -1, InvalidOid, -1, JsonbPGetDatum(JsonbValueToJsonb(unconstify(JsonbValue *, v))), false, false)),
+		InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
+}
+
 static bool
-lower_scalar(Lower *l, const List *path, const JsonbValue *v)
+lower_scalar(Lower *l, const List *path, const JsonbValue *v, bool containment)
 {
 	const int	leaf = path_leaf(l, path);
 	const SiftColDef *d = leaf >= 0 ? &sift_agg_rel_leaves(l->rel)->cols[leaf] : NULL;
@@ -142,6 +159,12 @@ lower_scalar(Lower *l, const List *path, const JsonbValue *v)
 												PointerGetDatum(cstring_to_text_with_len(v->val.string.val, v->val.string.len)) : CStringGetTextDatum(v->val.boolean ? "true" : "false")));
 			return true;
 		case jbvNumeric:
+			if (containment && l->rel->table == NULL && d->store == SIFT_COLS_F8 && l->doc->varattno < SIFT_AGG_IXPR_VATT &&
+				leaf_int(d, v->val.numeric, &iv) && iv >= -(INT64CONST(1) << 53) && iv <= (INT64CONST(1) << 53))
+			{
+				l->tests = lappend(l->tests, numeric_member_test(l, path, v));
+				return true;
+			}
 			if (d->store != SIFT_COLS_INT || (d->type != SIFT_COLT_INT2 && d->type != SIFT_COLT_INT4 && d->type != SIFT_COLT_INT8) || !leaf_int(d, v->val.numeric, &iv))
 				return false;
 			l->tests = lappend(l->tests, equals(vatt(l, SIFT_AGG_JHELD_VATT, leaf, INT8OID), Int64GetDatum(iv)));
@@ -166,7 +189,7 @@ lower_object(Lower *l, const List *path, JsonbContainer *obj)
 		List	   *at = lappend(list_copy(path), makeString(pnstrdup(k.val.string.val, k.val.string.len)));
 
 		(void) JsonbIteratorNext(&it, &v, true);
-		if (v.type == jbvBinary ? !JsonContainerIsObject(v.val.binary.data) || !lower_object(l, at, v.val.binary.data) : !lower_scalar(l, at, &v))
+		if (v.type == jbvBinary ? !JsonContainerIsObject(v.val.binary.data) || !lower_object(l, at, v.val.binary.data) : !lower_scalar(l, at, &v, true))
 			return false;
 	}
 	return true;
@@ -178,6 +201,7 @@ doc_path(Lower *l, const Expr *e, List **path)
 {
 	const Var  *doc = sift_agg_doc_chain(e, path);
 
+	l->doc = doc;
 	return doc != NULL && sift_agg_json_doc_att(l->rel, (const Expr *) doc, &l->att);
 }
 
@@ -205,7 +229,7 @@ lower_equal(Lower *l, const OpExpr *op)
 		lhs = lsecond(op->args);
 		rhs = linitial(op->args);
 	}
-	return jsonb_const(rhs) != NULL && JsonbExtractScalar((JsonbContainer *) &jsonb_const(rhs)->root, &v) && doc_path(l, lhs, &path) && path != NIL && lower_scalar(l, path, &v);
+	return jsonb_const(rhs) != NULL && JsonbExtractScalar((JsonbContainer *) &jsonb_const(rhs)->root, &v) && doc_path(l, lhs, &path) && path != NIL && lower_scalar(l, path, &v, false);
 }
 
 static bool

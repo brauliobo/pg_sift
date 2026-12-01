@@ -31,6 +31,7 @@ typedef struct AggMember
 	uint32		len;
 	text	   *key_datum;
 	List	   *path;			/* the keys from the document to the member, name the last */
+	const Const *numeric_match;
 	AttrNumber	doc_att;		/* the attribute of the row read again (AggScan.reread) that holds the document */
 	bool		length;			/* the column is jsonb_array_length of the list whose group is the column's own leaf (no key leaf) */
 } AggMember;

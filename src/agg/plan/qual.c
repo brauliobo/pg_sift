@@ -282,8 +282,18 @@ qual_null_test(AggPlan *p, NullTest *nt)
 
 	if (doc_present_of(p, nt, &att, &leaf))
 		return present_null_test(p, nt, att, leaf);
-	if (nt->argisrow || (IsA(nt->arg, Var) && ((const Var *) nt->arg)->vartype == JSONBOID))
+	if (nt->argisrow)
 		return NULL;
+	if (IsA(nt->arg, Var) && ((const Var *) nt->arg)->vartype == JSONBOID)
+	{
+		const Var *v = (const Var *) nt->arg;
+
+		if (!p->is_table || p->ops->jsonb == NULL || !p->ops->jsonb->exact_values || p->in_filter ||
+			v->varno != p->rel->relid || v->varlevelsup != 0 || v->varattno < 1 || v->varattno > p->sch.natts)
+			return NULL;
+		q->arg = index_var(nt->arg, v->varattno - 1);
+		return (Expr *) q;
+	}
 	if (!key_column(p, nt->arg, true, &col))
 		return NULL;
 	q->arg = index_var(nt->arg, col.attno - 1);
@@ -396,6 +406,10 @@ batch_clause(AggPlan *p, Expr *where)
 	clause = sift_agg_unnest_length_vars(p, sift_agg_plan_json_test(p, where, true));
 	clause = (Expr *) chosen_alternatives((Node *) clause, &rows);
 	ChangeVarNodes((Node *) clause, p->rel->relid, SIFT_AGG_BQ_RELID, 0);
+	if (p->xseed != NULL && p->xseed->unnest)
+		foreach_node(Var, var, pull_var_clause((Node *) clause, PVC_RECURSE_PLACEHOLDERS))
+			if (var->vartype == JSONBOID)
+				return false;
 	if (!sift_agg_bq_plan_ok(p->root, &in, clause))
 		return false;
 	p->spec.vqual = lappend(p->spec.vqual, clause);

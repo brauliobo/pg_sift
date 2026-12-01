@@ -7,6 +7,9 @@
 #include "postgres.h"
 
 #include "utils/builtins.h"
+#include "utils/jsonb.h"
+
+#include "agg/vexpr/str.h"
 #include "utils/numeric.h"
 
 #include "col/am.h"
@@ -113,12 +116,33 @@ table_datum(const AggCol *c, const ColView *cv, int r, MemoryContext cx, Datum *
 	return true;
 }
 
+static bool
+json_member_datum(const ColView *cv, int r, Datum *out)
+{
+	JsonbValue v = {.type = jbvNull};
+
+	const SiftStrView str = sift_f2_agg_text_view(cv, r, false);
+
+	if (!cv->isnull[r])
+		v = (JsonbValue) {.type = jbvString,.val.string = {.val = (char *) sift_vstr_bytes(&str),.len = str.len}};
+	else if (cv->xpay != NULL && cv->xpay[r] != NULL)
+	{
+		*out = PointerGetDatum(memcpy(palloc(cv->xplen[r]), cv->xpay[r], cv->xplen[r]));
+		return true;
+	}
+	else if (cv->tag == NULL || cv->tag[r] != SIFT_COLTAG_JNULL)
+		return false;
+	*out = JsonbPGetDatum(JsonbValueToJsonb(&v));
+	return true;
+}
+
 void
 sift_f2_agg_fill_datum(AggCol *c, const ColView *views, int off, int n, MemoryContext cx, const uint64 *mask)
 {
 	SiftVec    *v = &c->vec;
 	Datum	   *out = v->data;
 	const ColView *head = &views[c->leaf];
+	MemoryContext old = MemoryContextSwitchTo(cx);
 
 	memset(c->valid, 0, sizeof(c->valid));
 	for (int w = 0; w < (n + 63) / 64; w++)
@@ -128,9 +152,11 @@ sift_f2_agg_fill_datum(AggCol *c, const ColView *views, int off, int n, MemoryCo
 
 			if (i >= n)
 				break;
-			if (c->is_table ? table_datum(c, head, off + i, cx, &out[i]) : sift_f2_index_datum(c->def, c->typid, c->typlen, c->typbyval, &views[c->leaf], off + i, cx, &out[i]))
+			if (c->is_table ? table_datum(c, head, off + i, cx, &out[i]) :
+				c->json && c->typid == JSONBOID ? json_member_datum(head, off + i, &out[i]) : sift_f2_index_datum(c->def, c->typid, c->typlen, c->typbyval, head, off + i, cx, &out[i]))
 				c->valid[w] |= UINT64CONST(1) << (i & 63);
 		}
+	MemoryContextSwitchTo(old);
 	v->type = SVEC_DATUM;
 	v->valid = c->valid;
 	v->nan = NULL;

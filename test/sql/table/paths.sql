@@ -56,7 +56,7 @@ INSERT INTO pt SELECT i, jsonb_build_object('ch', (ARRAY['a', 'b', 'c'])[i % 3 +
 VACUUM pt;
 SELECT * FROM pt_compare();
 
--- a declaration applies to the segments written afterwards: the stored ones lack the leaves until a rewrite, and until then the plan is the normal one
+-- a declaration applies to the segments written afterwards: the stored ones lack the leaves until a rewrite, and the scan can still read the stored documents
 SELECT sift.table_set_paths('pt', 'doc', 'doc->ch text, doc->w int4, doc->items[]{k int4, p float8}');
 SELECT * FROM pt_compare();
 VACUUM FULL pt;

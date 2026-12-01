@@ -14,6 +14,8 @@
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
 
 #include "agg/plan/int.h"
 #include "agg/expr/pg.h"
@@ -287,8 +289,19 @@ filter_quiet(const SiftAggSpec *s, int f)
 	if (contain_leaked_vars(list_nth(s->filter, f - 1)))
 		return false;
 	foreach_ptr(List, item, s->pgexpr)
-		if (contain_leaked_vars(linitial(item)))
+	{
+		const Node *expr = linitial(item);
+
+		if (IsA(expr, OpExpr))
+		{
+			const OpExpr *op = (const OpExpr *) expr;
+
+			if (get_opcode(op->opno) == F_JSONB_EXISTS && IsA(linitial(op->args), Var) && IsA(lsecond(op->args), Const))
+				continue;
+		}
+		if (contain_leaked_vars(unconstify(Node *, expr)))
 			return false;
+	}
 	return true;
 }
 

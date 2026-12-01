@@ -28,6 +28,7 @@ extern uint64 sift_agg_dict_gen(Relation host, uint64 part_gen);
 extern SiftAggPreagg *sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first, SiftAggVet *vet, AggVisMap *vis, SiftAggScanStats *stats);
 /* A SiftF2GranSink: true when the granule was answered and is not to be read */
 extern bool sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *offer);
+extern bool sift_agg_preagg_count(const SiftAggSpec *spec, SiftAggGroup *group, const SiftF2GranOffer *offer);
 /* The groups the cells of the granules go into from now on: a participant of a parallel run folds into the state of the morsel it takes */
 extern void sift_agg_preagg_set_group(SiftAggPreagg *pa, SiftAggGroup *g);
 extern void sift_agg_preagg_end(SiftAggPreagg *pa);
