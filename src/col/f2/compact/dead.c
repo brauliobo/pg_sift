@@ -27,7 +27,7 @@ settled_bits(SiftCompactDead *dead, const SiftDvGran *g, uint16 rows, uint64 *al
 
 		if (!TransactionIdIsValid(x))
 			continue;
-		status = sift_xid_horizon_older(hc, x) ? sift_xid_horizon_status(hc, x) : SIFT_H_COMMITTED_NEW;
+		status = sift_xid_horizon_status(hc, x);
 		if (status == SIFT_H_COMMITTED_OLD)
 			dead->stripped = sift_fxid_max(dead->stripped, sift_xid_fxid_at(hc->next, x));
 		else if (status == SIFT_H_ABORTED)

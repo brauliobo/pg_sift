@@ -322,7 +322,7 @@ settle_dv(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *cur, Fu
  * name blocks that a delete released since): the lock is taken, the entry and the parts read, and the partition committed once for all of them.
  */
 static void
-settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 *gens, int ngens, FullTransactionId oldest_fx, SiftXidHorizonCache *hc)
+settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 *gens, int ngens, FullTransactionId oldest_fx, SiftXidHorizonCache *seal_hc)
 {
 	SiftPartitionEntry e;
 	SiftU64Set	want;
@@ -334,38 +334,43 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 				nupdate = 0,
 				nrelease = 0;
 
-	if (ngens == 0)
+	if (gens != NULL && ngens == 0)
 		return;
 	LockPage(rel, SIFT_PART_LOCK_BLKNO(cand->part_id), ExclusiveLock);
 	if (sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &e))
 	{
 		parts = sift_manifest_read_parts(rel, &e, &np);
-		update = palloc(sizeof(SiftPartDesc) * ngens);
-		expect = palloc(sizeof(SiftPartDesc) * ngens);
-		release = palloc(sizeof(SiftExtent) * ngens);
-		sift_u64set_init(&want, ngens);
-		for (int i = 0; i < ngens; i++)
-			(void) sift_u64set_add(&want, gens[i]);
+		update = palloc(sizeof(SiftPartDesc) * Max(gens != NULL ? ngens : np, 1));
+		expect = palloc(sizeof(SiftPartDesc) * Max(gens != NULL ? ngens : np, 1));
+		release = palloc(sizeof(SiftExtent) * Max(gens != NULL ? ngens : 1, 1));
+		if (gens != NULL)
+		{
+			sift_u64set_init(&want, ngens);
+			for (int i = 0; i < ngens; i++)
+				(void) sift_u64set_add(&want, gens[i]);
+		}
 		for (int i = 0; i < np; i++)
 		{
-			if (!sift_u64set_has(&want, parts[i].part_gen))
+			if (gens != NULL && !sift_u64set_has(&want, parts[i].part_gen))
 				continue;
 			SiftPartDesc current = parts[i];
 
-			sift_dv_refresh_desc(rel, &current);
-			if (settle_due(&current, oldest_fx))
+			if (gens != NULL)
+				sift_dv_refresh_desc(rel, &current);
+			if (gens != NULL && settle_due(&current, oldest_fx))
 				settle_dv(rel, &e, &current, oldest_fx, &update[nupdate], &release[nrelease++]);
 			else
 			{
 				update[nupdate] = parts[i];
-				if (!sift_part_try_seal(rel, (uint32) e.part_id, &update[nupdate], hc))
+				if (!sift_part_try_seal(rel, (uint32) e.part_id, &update[nupdate], seal_hc))
 					continue;
 			}
 			expect[nupdate++] = parts[i];
 		}
 		if (nupdate > 0)
 			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e.part_id,.key_lo = e.key_lo,.update_parts = update,.expect_parts = expect,.nupdate = nupdate,.release = release,.nrelease = nrelease});
-		sift_u64set_free(&want);
+		if (gens != NULL)
+			sift_u64set_free(&want);
 		pfree(parts);
 		pfree(update);
 		pfree(expect);
@@ -385,18 +390,18 @@ needs_compaction(const SiftPartDesc *d, FullTransactionId target, int dead_pct)
 }
 
 static bool
-slab_flush_due(Relation rel, const SiftPartitionEntry *cand, FullTransactionId oldest_fx, bool aggressive)
+slab_flush_due(Relation rel, const SiftPartitionEntry *cand, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, bool aggressive)
 {
 	if (cand->l0_slab_blk == InvalidBlockNumber)
 		return false;
 	if (aggressive || cand->pend_del_blk != InvalidBlockNumber)
 		return aggressive || FullTransactionIdPrecedes(cand->min_xid, oldest_fx);
-	return FullTransactionIdPrecedes(cand->min_xid, oldest_fx) && sift_l0_slab_rows(rel, cand->part_id, cand->l0_slab_blk) >= SIFT_VAC_L0_FLUSH_ROWS;
+	return FullTransactionIdPrecedes(cand->min_xid, raw_oldest_fx) && sift_l0_slab_rows(rel, cand->part_id, cand->l0_slab_blk) >= SIFT_VAC_L0_FLUSH_ROWS;
 }
 
 /* First pass of a partition: what is written out and folded, and the addresses of the rows that are dead for everyone, queued for the indexes */
 static void
-collect_partition(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *cand, const struct VacuumCutoffs *cutoffs, FullTransactionId oldest_fx, bool aggressive)
+collect_partition(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, bool aggressive)
 {
 	Relation	rel = vc->rel;
 	SiftPartitionEntry e;
@@ -404,7 +409,7 @@ collect_partition(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *cand
 	SiftPartDesc *parts;
 
 	/* STOR[STOR-TBL-03]: L0 slab + pend_del vacuum horizon (40B+96B+raw rows / 16B/del; oldest_fx vs freeze_fx) */
-	if (slab_flush_due(rel, cand, oldest_fx, aggressive))
+	if (slab_flush_due(rel, cand, oldest_fx, raw_oldest_fx, aggressive))
 		sift_l0_slab_flush(rel, cand->part_id, cand->key_lo, &store->spec);
 	if (cand->pend_del_blk != InvalidBlockNumber && (aggressive || FullTransactionIdPrecedes(cand->min_xid, oldest_fx)))
 		sift_del_bulk(rel, cand->part_id, cand->key_lo, NULL, 0, true, &store->spec);
@@ -417,13 +422,13 @@ collect_partition(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *cand
 	for (int i = 0; i < np; i++)
 	{
 		if (vc->nindexes > 0 && (parts[i].ndead > 0 || (parts[i].flags & SIFT_PART_FLAG_UNFROZEN) != 0))
-			collect_part(vc, store, &e, &parts[i], cutoffs->OldestXmin);
+			collect_part(vc, store, &e, &parts[i], XidFromFullTransactionId(oldest_fx));
 		sift_f2_vacuum_progress_scanned(Min(++vc->parts_done, vc->parts_total) * VAC_PROGRESS_STEPS, vc->parts_total * VAC_PROGRESS_STEPS);
 	}
 }
 
 static void
-collect_all(VacCtx *vc, SiftF2Store *store, const SiftManifestRead *mr, const struct VacuumCutoffs *cutoffs, FullTransactionId oldest_fx, bool aggressive)
+collect_all(VacCtx *vc, SiftF2Store *store, const SiftManifestRead *mr, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, bool aggressive)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift table vacuum partition");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -431,7 +436,7 @@ collect_all(VacCtx *vc, SiftF2Store *store, const SiftManifestRead *mr, const st
 	for (int i = 0; i < mr->n; i++)
 	{
 		sift_vacuum_delay_point();
-		collect_partition(vc, store, &mr->entries[i], cutoffs, oldest_fx, aggressive);
+		collect_partition(vc, store, &mr->entries[i], oldest_fx, raw_oldest_fx, aggressive);
 		MemoryContextReset(cx);
 	}
 	MemoryContextSwitchTo(old);
@@ -580,7 +585,7 @@ compact_planned(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand
 
 /* Second pass, once the indexes have given up the addresses of the first: the deletion vectors are settled, the parts sealed and the ones with dead or old rows compacted, which drops the rows the indexes no longer point at */
 static void
-settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest_fx, FullTransactionId target_fx, bool aggressive, uint64 *rewrite_left)
+settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, FullTransactionId target_fx, bool aggressive, uint64 *rewrite_left)
 {
 	SiftPartitionEntry e;
 	int			np;
@@ -589,13 +594,14 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 			   *settle = NULL;
 	int			ngens = 0,
 				nsettle = 0;
-	SiftXidHorizonCache hc;
+	SiftXidHorizonCache seal_hc;
+	uint64		before_left = *rewrite_left;
 	int			dead_pct = store->opts.dead_rewrite_pct > 0 ? store->opts.dead_rewrite_pct : sift_dead_rewrite_pct;
 
 	if (!sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &e))
 		return;
 	parts = sift_manifest_read_parts(rel, &e, &np);
-	sift_xid_horizon_init(&hc, oldest_fx);
+	sift_xid_horizon_init(&seal_hc, raw_oldest_fx);
 	for (int i = 0; i < np; i++)
 	{
 		if (needs_compaction(&parts[i], target_fx, dead_pct))
@@ -609,7 +615,7 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 			settle[nsettle++] = parts[i].part_gen;
 		}
 	}
-	settle_or_seal_parts(rel, &e, settle, nsettle, oldest_fx, &hc);
+	settle_or_seal_parts(rel, &e, settle, nsettle, oldest_fx, &seal_hc);
 	if ((e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 	{
 		gens = gens == NULL ? palloc(sizeof(uint64) * np) : gens;
@@ -618,6 +624,8 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 	if (ngens > 0)
 		compact_chunks(rel, store, &e, parts, np, gens, ngens, oldest_fx, rewrite_left);
 	compact_planned(rel, store, &e, parts, np, oldest_fx, rewrite_left);
+	if (*rewrite_left < before_left)
+		settle_or_seal_parts(rel, &e, NULL, 0, oldest_fx, &seal_hc);
 	if ((e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 		(void) sift_col_delta_gc(rel, e.part_id, e.key_lo, oldest_fx);
 }
@@ -818,7 +826,7 @@ oldest_held(Relation rel, const SiftPartitionEntry *cand, FullTransactionId lowe
  * the partitions still hold (the settled ones as they are now, the others as they were) is relfrozenxid, if that is newer than it was.
  */
 static void
-settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const struct VacuumCutoffs *cutoffs, FullTransactionId oldest_fx, FullTransactionId target_fx, bool aggressive,
+settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const struct VacuumCutoffs *cutoffs, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, FullTransactionId target_fx, bool aggressive,
 		   BlockNumber nblocks, int elevel)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift table vacuum partition");
@@ -844,7 +852,7 @@ settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const s
 		FullTransactionId after;
 
 		sift_vacuum_delay_point();
-		settle_partition(rel, store, cand, oldest_fx, target_fx, aggressive, &rewrite_left);
+		settle_partition(rel, store, cand, oldest_fx, raw_oldest_fx, target_fx, aggressive, &rewrite_left);
 		pgstat_progress_update_param(PROGRESS_VACUUM_HEAP_BLKS_VACUUMED, (int64) nblocks * (k + 1) / mr->n);
 		after = oldest_held(rel, cand, oldest_fx);
 		settled = FullTransactionIdPrecedes(after, settled) ? after : settled;
@@ -878,7 +886,8 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	struct VacuumCutoffs cutoffs;
 	bool		aggressive = vacuum_get_cutoffs(rel, params, &cutoffs);
 	FullTransactionId next = ReadNextFullTransactionId();
-	FullTransactionId oldest_fx = standby_safe(rel, cutoff_fx(next, cutoffs.OldestXmin), aggressive);
+	FullTransactionId raw_oldest_fx = cutoff_fx(next, cutoffs.OldestXmin);
+	FullTransactionId oldest_fx = standby_safe(rel, raw_oldest_fx, aggressive);
 	FullTransactionId freeze_fx = cutoff_fx(next, cutoffs.FreezeLimit);
 	FullTransactionId target_fx = aggressive ? oldest_fx : freeze_fx;
 	VacCtx		vc = {.cx = CurrentMemoryContext,.rel = rel,.strategy = bstrategy};
@@ -905,10 +914,10 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	uint32		seen_orphans = 0;
 	bool		already_swept;
 
-	collect_all(&vc, store, &mr, &cutoffs, oldest_fx, aggressive);
+	collect_all(&vc, store, &mr, oldest_fx, raw_oldest_fx, aggressive);
 	sift_f2_vacuum_progress_scanned(1, 1);
 	if (vc.ntids > 0 && vc.nindexes > 0)
-		vc.orphan_prep = sift_tbl_vm_orphan_prep(rel, oldest_fx, &seen_orphans);
+		vc.orphan_prep = sift_tbl_vm_orphan_prep(rel, raw_oldest_fx, &seen_orphans);
 	flush_batch(&vc);
 	already_swept = sift_tbl_vm_orphan_prep_complete(vc.orphan_prep);
 	sift_tbl_vm_orphan_prep_free(vc.orphan_prep);
@@ -925,9 +934,9 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		(void) sift_fsm_reclaim_exclusive(rel);
 		UnlockRelation(rel, AccessExclusiveLock);
 	}
-	settle_all(rel, store, &mr, &cutoffs, oldest_fx, target_fx, aggressive, vc.nblocks, elevel);
+	settle_all(rel, store, &mr, &cutoffs, oldest_fx, raw_oldest_fx, target_fx, aggressive, vc.nblocks, elevel);
 	sift_f2_tier_maintain(rel, store, oldest_fx);
-	sift_tbl_vm_vacuum(rel, oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen_orphans);
+	sift_tbl_vm_vacuum(rel, raw_oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen_orphans);
 	sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_INDEX_CLEANUP);
 	sift_f2_vacuum_progress_indexes(vc.nindexes, 0);
 	for (int i = 0; i < vc.nindexes; i++)

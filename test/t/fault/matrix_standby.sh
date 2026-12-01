@@ -92,6 +92,7 @@ for row in "${GATE_FAMILIES[@]}"; do
 		fresh "${SETUP[$name]}" || bail "$name: setup"
 		REF=$(sql cm "${PLAIN[@]}" "$QA" "$QB" 2>&1)
 		gate_spec "$gname"
+		[[ $name != f2_compact ]] || GATE_SET+=("SET sift.standby_conflicts = off")
 		sql cm "SELECT $GATE_LOCK, pg_sleep(600)" >/dev/null 2>&1 &
 		hold=$!
 		wait_for "[[ -n \$(sql cm \"SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND $GATE_COND AND granted\") ]]" 30 || bail "$name: the gate was not taken"
