@@ -3,7 +3,7 @@
 
 #include "postgres.h"
 
-#include "lib/stringinfo.h"
+#include "col/granule/granule.h"
 #include "utils/relcache.h"
 
 struct SiftColIn;
@@ -24,8 +24,8 @@ typedef struct SiftRangeZone
 StaticAssertDecl(sizeof(SiftRangeZone) == 48, "range zone must be 48 bytes");
 
 extern Oid *sift_range_zone_types(Relation rel, const struct SiftRows *rows);
-extern void sift_range_zone_build(StringInfo out, uint32 g, int nrows, const struct SiftColIn *cols, int ncols, const Oid *types);
+extern void sift_range_zone_build(SiftPartBuf *out, uint32 g, int nrows, const struct SiftColIn *cols, int ncols, const Oid *types);
 extern const SiftRangeZone *sift_range_zone_read(Relation rel, const struct SiftPart *part, int *n);
-extern void sift_range_zone_join(StringInfo out, Relation rel, const struct SiftPart *part, uint32 goff);
+extern void sift_range_zone_join(SiftPartBuf *out, Relation rel, const struct SiftPart *part, uint32 goff);
 
 #endif

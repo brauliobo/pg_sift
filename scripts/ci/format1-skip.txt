@@ -176,7 +176,7 @@ compat-f1-fast-gate
 installcheck-col/f2/check_blockmap installcheck-col/f2/cube/partial_twohop installcheck-col/f2/cube/refresh_race
 installcheck-col/f2/cube/router_crossover installcheck-col/f2/ddl_catalog_sync installcheck-col/f2/delta_batch
 installcheck-col/f2/dv_aborted_deleter_fold installcheck-col/f2/inspect_tiered installcheck-col/f2/journal_ddl
-installcheck-col/f2/json_leaf_tail_batch installcheck-col/f2/map_cubes installcheck-col/f2/mergejoin_mark
+installcheck-col/f2/json_leaf_tail_batch installcheck-col/f2/jsonb_array_overflow installcheck-col/f2/map_cubes installcheck-col/f2/mergejoin_mark
 installcheck-col/f2/ord_rescan_proj installcheck-col/f2/ordered_scan installcheck-col/f2/prepare_inval
 installcheck-col/f2/proj_bytea_key installcheck-col/f2/proj_ddl_acid installcheck-col/f2/proj_distinct_float
 installcheck-col/f2/proj_sort_param

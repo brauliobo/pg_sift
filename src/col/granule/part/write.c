@@ -21,28 +21,8 @@
 #include "core/page_io.h"
 #include "table/f2/row/pack.h"
 
-/* The most bytes of strings that a granule takes besides its first row: its record is one StringInfo, which cannot hold a gigabyte */
+/* The most bytes of strings that a granule takes besides its first row: its record is buffered in SiftPartBuf, while batching avoids huge multi-row granules */
 #define SIFT_GRANULE_BYTES_MAX	((uint64) MaxAllocSize / 4)
-
-/* The granules of a part in the order of their directory: a part holds more than the 1 GB that a StringInfo can, so each granule is encoded into a buffer of its own and appended here */
-typedef struct PartBuf
-{
-	char	   *data;
-	uint64		len;
-	uint64		cap;
-} PartBuf;
-
-static void
-part_buf_append(PartBuf *b, const char *src, uint64 n)
-{
-	if (b->len + n > b->cap)
-	{
-		b->cap = Max(b->cap + b->cap / 2, b->len + n);
-		b->data = b->data != NULL ? repalloc_huge(b->data, b->cap) : MemoryContextAllocHuge(CurrentMemoryContext, b->cap);
-	}
-	memcpy(b->data + b->len, src, n);
-	b->len += n;
-}
 
 static void
 zone_add_float(SiftZone *z, double v)
@@ -92,7 +72,7 @@ zone_of_values(SiftZone *z, const SiftColIn *col, int nv)
 
 /* The least and the greatest time of each run of SIFT_TSTRIDE_ROWS rows of a granule */
 static void
-put_strides(StringInfo out, const SiftColIn *time, int cnt)
+put_strides(SiftPartBuf *out, const SiftColIn *time, int cnt)
 {
 	for (int from = 0; from < cnt; from += SIFT_TSTRIDE_ROWS)
 	{
@@ -104,7 +84,7 @@ put_strides(StringInfo out, const SiftColIn *time, int cnt)
 				st.time_min = Min(st.time_min, time->i[r]);
 				st.time_max = Max(st.time_max, time->i[r]);
 			}
-		appendBinaryStringInfo(out, (char *) &st, sizeof(st));
+		sift_part_buf_append(out, &st, sizeof(st));
 	}
 }
 
@@ -156,7 +136,7 @@ sift_rows_granule_len(const SiftRows *rows, int from)
 	}
 	if (to == from)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a row has more than %d elements in one array of objects", SIFT_GRANULE_ROWS),
-						errhint("Leave format_major at 1, or take the array out of the paths of the index.")));
+						errhint("Take the array out of the paths of the index.")));
 	return to - from;
 }
 
@@ -210,7 +190,7 @@ part_dict_encs(const SiftRows *rows)
 
 /* The strings of one dictionary of the part, SIFT_DICTS_CHUNK to a list of the codec, appended to sec; the entry of it */
 static SiftDictsEntry
-put_str_dict(StringInfo sec, int c, const SiftDictEnc *d, const SiftCcPolicy *pol)
+put_str_dict(SiftPartBuf *sec, int c, const SiftDictEnc *d, const SiftCcPolicy *pol)
 {
 	SiftDictsEntry ent = {.col = c,.nchunks = SIFT_DICT_PACK_NC(SIFT_DICT_KIND_STR, (d->n + SIFT_DICTS_CHUNK - 1) / SIFT_DICTS_CHUNK),.n = d->n,.off = sec->len};
 
@@ -233,9 +213,9 @@ put_str_dict(StringInfo sec, int c, const SiftDictEnc *d, const SiftCcPolicy *po
 		sift_cc_encode_strs(&blob, off, bytes.data, cnt, pol, NULL);
 		ch[0] = blob.len;
 		ch[1] = cnt;
-		appendBinaryStringInfo(sec, (char *) ch, 8);
-		appendBinaryStringInfo(sec, blob.data, blob.len);
-		pad8(sec);
+		sift_part_buf_append(sec, ch, 8);
+		sift_part_buf_append(sec, blob.data, blob.len);
+		sift_part_buf_pad8(sec);
 		pfree(off);
 		pfree(bytes.data);
 		pfree(blob.data);
@@ -249,7 +229,7 @@ put_str_dict(StringInfo sec, int c, const SiftDictEnc *d, const SiftCcPolicy *po
  * lists of the codec, the table as stored, the dictionary as it is): the granules keep only the codes, or code their strings by the table, or compress them by the dictionary.
  */
 static void
-put_dicts(const SiftRows *rows, SiftCompressTier tier, SiftDictEnc **dicts, const SiftPartCodecs *pc, StringInfo sec)
+put_dicts(const SiftRows *rows, SiftCompressTier tier, SiftDictEnc **dicts, const SiftPartCodecs *pc, SiftPartBuf *sec)
 {
 	int			nd = pc->nentries;
 	SiftDictsEntry *ent;
@@ -265,8 +245,8 @@ put_dicts(const SiftRows *rows, SiftCompressTier tier, SiftDictEnc **dicts, cons
 	ent = palloc0(nd * sizeof(SiftDictsEntry));
 	hdr[0] = nd;
 	hdr[1] = 0;
-	appendBinaryStringInfo(sec, (char *) hdr, 8);
-	appendStringInfoSpaces(sec, nd * sizeof(SiftDictsEntry));
+	sift_part_buf_append(sec, hdr, 8);
+	sift_part_buf_spaces(sec, (uint64) nd * sizeof(SiftDictsEntry));
 	for (int c = 0; c < rows->ncols; c++)
 	{
 		if (dicts != NULL && dicts[c] != NULL)
@@ -276,11 +256,11 @@ put_dicts(const SiftRows *rows, SiftCompressTier tier, SiftDictEnc **dicts, cons
 			SiftDictKind kind = pc->cdict[c] != NULL ? SIFT_DICT_KIND_ZSTD : SIFT_DICT_KIND_FSST;
 
 			ent[k++] = (SiftDictsEntry) {.col = c,.nchunks = SIFT_DICT_PACK_NC(kind, 0),.n = kind == SIFT_DICT_KIND_ZSTD ? pc->rawlen[c] : pc->fsst[c]->nsym,.off = sec->len,.len = pc->rawlen[c]};
-			appendBinaryStringInfo(sec, (char *) pc->raw[c], pc->rawlen[c]);
-			pad8(sec);
+			sift_part_buf_append(sec, pc->raw[c], pc->rawlen[c]);
+			sift_part_buf_pad8(sec);
 		}
 	}
-	memcpy(sec->data + 8, ent, nd * sizeof(SiftDictsEntry));
+	memcpy(sec->data + 8, ent, (Size) nd * sizeof(SiftDictsEntry));
 	pfree(ent);
 }
 
@@ -408,9 +388,13 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 				ng = 0,
 				nc = rows->ncols;
 	int		   *gstart;
-	PartBuf		gdata = {0};
-	StringInfoData granule,
-				vers,
+	SiftPartBuf gdata = {0},
+				granule = {0},
+				range_zones = {0},
+				tstride = {0},
+				excs = {0},
+				dictsec = {0};
+	StringInfoData vers,
 				schema;
 	SiftGranuleDesc *dir;
 	SiftTidIndexEntry *tix;
@@ -424,9 +408,6 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	SiftPreaggBuild *pa = NULL;
 	SiftSecInput secs[21];
 	const Oid  *range_types = sift_range_zone_types(rel, rows);
-	StringInfoData range_zones = {0};
-	StringInfoData tstride,
-				excs;
 	uint32	   *tstride_off;
 	int			nsec = 0;
 	SiftPartIn in = {0};
@@ -434,8 +415,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	uint8		kmin[SIFT_BOUND_BYTES],
 				kmax[SIFT_BOUND_BYTES];
 	SiftDictEnc **dicts = NULL;
-	StringInfoData dictsec,
-				skipsec,
+	StringInfoData skipsec,
 				pointsec,
 				rpacksec;
 	int64		tmin[SIFT_MANIFEST_TIME_COLS] = {0},
@@ -459,7 +439,8 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 
 	if (n < 1)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: a part holds at least one row")));
-	gstart = palloc((n + 1) * sizeof(int));
+	/* check-memory: allow one offset per row of the part */
+	gstart = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) n + 1) * sizeof(int));
 	for (int from = 0; from < n; ng++)
 	{
 		gstart[ng] = from;
@@ -467,18 +448,16 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	}
 	gstart[ng] = n;
 	f8_codec = sample_f8_codecs(rows, gstart, ng, tier);
-	dir = palloc(ng * sizeof(SiftGranuleDesc));
-	tix = palloc0(ng * sizeof(SiftTidIndexEntry));
-	zones = palloc0(Max(nc, 1) * ng * sizeof(SiftZone));
-	tstride_off = palloc((ng + 1) * sizeof(uint32));
-	initStringInfo(&granule);
+	/* check-memory: allow one entry per granule of the part */
+	dir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftGranuleDesc));
+	/* check-memory: allow one entry per granule of the part */
+	tix = MemoryContextAllocExtended(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftTidIndexEntry), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	/* check-memory: allow per-(column, granule) zones of one part */
+	zones = MemoryContextAllocExtended(CurrentMemoryContext, sift_part_zones_bytes(nc, (uint32) ng), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	/* check-memory: allow one entry per granule of the part */
+	tstride_off = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) (uint32) ng + 1) * sizeof(uint32));
 	initStringInfo(&vers);
 	initStringInfo(&schema);
-	initStringInfo(&tstride);
-	initStringInfo(&excs);
-	if (range_types != NULL)
-		initStringInfo(&range_zones);
-	initStringInfo(&dictsec);
 	initStringInfo(&skipsec);
 	if (SIFT_TIER_IS_COLD(tier))
 	{
@@ -527,15 +506,16 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		{
 			MemoryContext old = MemoryContextSwitchTo(granule_cx);
 
-			resetStringInfo(&granule);
-			dir[g] = sift_granule_encode(&granule, &gi);
+			sift_part_buf_reset(&granule);
+			dir[g] = sift_granule_encode_buf(&granule, &gi);
 			MemoryContextSwitchTo(old);
-			MemoryContextReset(granule_cx);
 		}
 		dir[g].data_off = gdata.len;
-		part_buf_append(&gdata, granule.data, granule.len);
+		sift_part_buf_append(&gdata, granule.data, granule.len);
 		if (pa != NULL)
 			dir[g].flags |= SIFT_GDESC_HAS_PREAGG | (sift_preagg_v2_add_granule(pa, g, gcols, cnt, (const SiftDictEnc *const *) dicts, granule.len) ? 0 : SIFT_GDESC_PREAGG_SKIP);
+		MemoryContextReset(granule_cx);
+		granule = (SiftPartBuf) {0};
 		if (!FullTransactionIdIsValid(pmin) || FullTransactionIdPrecedes(gi.min_xid, pmin))
 			pmin = gi.min_xid;
 		if (!FullTransactionIdIsValid(pmax) || FullTransactionIdFollows(gi.max_xid, pmax))
@@ -546,7 +526,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 			tix[g].blk_bloom |= sift_tid_block_bit(rows->tid[from + r]);
 		for (int c = 0; c < nc; c++)
 		{
-			SiftZone   *z = &zones[c * ng + g];
+			SiftZone   *z = &zones[(Size) c * ng + g];
 			int			nv = slice_len(gcols, c, cnt);
 
 			const SiftChunkRef *ref = &((const SiftGranuleHeader *) (gdata.data + dir[g].data_off))->chunks[c + 1];
@@ -573,7 +553,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 				for (int r = 0; r < slice_len(gcols, c, cnt); r++)
 					es.n_entries += gcols[c].tag[r] != 0;
 				if (es.n_entries > 0)
-					appendBinaryStringInfo(&excs, (char *) &es, sizeof(es));
+					sift_part_buf_append(&excs, &es, sizeof(es));
 			}
 		if (!frozen)
 		{
@@ -655,13 +635,13 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	sift_part_add_section(secs, &nsec, SEC_SCHEMA, SIFT_SEC_FLAG_REQUIRED, schema.data, schema.len, false);
 	if (rows->defaults_len > 0)
 		sift_part_add_section(secs, &nsec, SEC_SCHEMA_DEFAULTS, 0, rows->defaults, rows->defaults_len, false);
-	sift_part_add_section(secs, &nsec, SEC_GRANULE_DIR, SIFT_SEC_FLAG_REQUIRED, dir, ng * sizeof(SiftGranuleDesc), false);
+	sift_part_add_section(secs, &nsec, SEC_GRANULE_DIR, SIFT_SEC_FLAG_REQUIRED, dir, (uint64) ng * sizeof(SiftGranuleDesc), false);
 	sift_part_add_section(secs, &nsec, SEC_GRANULES, SIFT_SEC_FLAG_REQUIRED, gdata.data, gdata.len, false);
 	if (dictsec.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_DICTS, SIFT_SEC_FLAG_REQUIRED, dictsec.data, dictsec.len, false);
 	if (vers.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_VERS, SIFT_SEC_FLAG_REQUIRED, vers.data, vers.len, false);
-	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, ng * sizeof(SiftTidIndexEntry), false);
+	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, (uint64) ng * sizeof(SiftTidIndexEntry), false);
 	if (pa != NULL)
 	{
 		uint64		pa_len;
@@ -669,20 +649,19 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 
 		sift_part_add_section(secs, &nsec, SEC_PREAGG, 0, pa_sec, pa_len, false);
 	}
-	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones, nc * ng * sizeof(SiftZone), false);
+	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones, (uint64) nc * ng * sizeof(SiftZone), false);
 	if (range_zones.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_RANGE_ZONES, 0, range_zones.data, range_zones.len, false);
 	if (rows->time_col > 0)
 	{
-		StringInfoData ts;
+		SiftPartBuf ts = {0};
 		SiftTStrideHeader th = {.ngranules = ng,.total_strides = tstride.len / sizeof(SiftTimeStride)};
 
 		tstride_off[ng] = th.total_strides;
-		initStringInfo(&ts);
-		appendBinaryStringInfo(&ts, (char *) &th, sizeof(th));
-		appendBinaryStringInfo(&ts, (char *) tstride_off, (ng + 1) * sizeof(uint32));
-		pad8(&ts);
-		appendBinaryStringInfo(&ts, tstride.data, tstride.len);
+		sift_part_buf_append(&ts, &th, sizeof(th));
+		sift_part_buf_append(&ts, tstride_off, ((Size) (uint32) ng + 1) * sizeof(uint32));
+		sift_part_buf_pad8(&ts);
+		sift_part_buf_append(&ts, tstride.data, tstride.len);
 		/* STOR[STOR-CODEC-08]: raw 16 B granule tstride entries (512 B/granule uncompressed) */
 		sift_part_add_section(secs, &nsec, SEC_GRANULE_TSTRIDE, 0, ts.data, ts.len, false);
 	}

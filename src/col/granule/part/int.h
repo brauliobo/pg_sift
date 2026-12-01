@@ -48,4 +48,10 @@ extern void sift_part_codecs_free(SiftPartCodecs *pc);
 
 extern void sift_part_add_section(SiftSecInput *secs, int *n, uint16 tag, uint16 flags, const void *data, uint64 len, bool inl);
 
+static inline Size
+sift_part_zones_bytes(int nc, uint32 ng)
+{
+	return (Size) Max(nc, 1) * (Size) ng * sizeof(SiftZone);
+}
+
 #endif							/* SIFT_GRANULE_PART_INT_H */

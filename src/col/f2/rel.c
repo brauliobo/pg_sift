@@ -354,6 +354,27 @@ tag_root_keys(const SiftF2Rel *f, int natts, MemoryContext rowcxt, const Datum *
 }
 
 void
+sift_f2_overflow_large_groups(const SiftColSchema *schema, int ncols, SiftCell *cells)
+{
+	for (int g = 0; g < ncols; g++)
+	{
+		if (cells[g].isnull || schema->cols[g].kind != SIFT_COLK_GROUP || cells[g].i <= SIFT_GRANULE_ROWS)
+			continue;
+		cells[g].isnull = true;
+		cells[g].i = 0;
+		cells[g].tag = SIFT_COLTAG_ARRAY;
+		cells[g].xp = NULL;
+		cells[g].xplen = 0;
+		for (int c = g + 1; c < ncols; c++)
+			if (schema->cols[c].parent == g && sift_f2_def_map_key(&schema->cols[c]))
+			{
+				cells[g].tag = SIFT_COLTAG_OBJECT;
+				break;
+			}
+	}
+}
+
+void
 sift_f2_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointerData *tid, const Datum *values, const bool *isnull, SiftCell *cells, SiftCell **elem, uint8 *key)
 {
 	/* check-memory: allow the row is made from the entry before anything is read */
@@ -367,6 +388,8 @@ sift_f2_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointe
 			cells[c] = sift_f2_value_cell(f->kinds[c], &row.val[c]);
 	if (f->has_keys)
 		tag_root_keys(f, r->natts, rowcxt, values, isnull, cells);
+	if (f->has_groups)
+		sift_f2_overflow_large_groups(r->schema, f->ncols, cells);
 	for (int c = 0; c < f->ncols; c++)
 	{
 		int			g = f->parent[c];

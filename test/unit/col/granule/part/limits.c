@@ -1,0 +1,282 @@
+/*
+ * test/unit/col/granule/part/limits.c - col/granule/part/{read,write,join}.c, col/f2/part/read.c, and col/granule/put.c:
+ *   - sift_lazy_granule_open_batch splits batched slab reads past 64 MiB, avoids uint32 wraparound, and uses MemoryContextAllocHuge for wide granules (> 1 GiB)
+ *   - read_str_dict clamps its initial guess to MaxAllocSize and uses huge allocs past 256 MiB
+ *   - sift_part_read_section uses MemoryContextAllocHuge for > 1 GiB sections
+ *   - sift_granule_assemble handles >= 1 GiB single-row granules without StringInfo failure
+ */
+#define SIFT_S49_STANDALONE 1
+
+#include "postgres.h"
+
+#undef printf
+#undef fprintf
+#undef snprintf
+
+#include <sys/mman.h>
+
+#include "test/common/check.h"
+#include "test/common/pgshim.h"
+
+#include "col/f2/part/read.c"
+#include "col/granule/part/read.c"
+#include "col/granule/put.c"
+
+static FormData_pg_class fake_class;
+static RelationData fake_rel = {.rd_rel = &fake_class};
+static PGAlignedBlock fake_page_buf;
+char	   *BufferBlocks = fake_page_buf.data;
+
+/* Recorded calls to sift_ios_exec_slices / read_page during sift_lazy_granule_open_batch */
+static int exec_calls;
+static uint32 exec_nslices[16];
+static uint32 exec_max_dst[16];
+static uint32 exec_nreqs[16];
+
+const char *
+sift_index_ident(Relation index)
+{
+	(void) index;
+	return "items_col";
+}
+
+uint32
+sift_crc32c(const void *data, Size len)
+{
+	(void) data;
+	(void) len;
+	return 0;
+}
+
+Buffer
+sift_blk_read(Relation rel, BlockNumber blkno, int mode)
+{
+	SiftGranuleHeader hdr = {.magic = SIFT_GRANULE_MAGIC,.nrows = 1,.nchunks = 2};
+	int			c = exec_calls++;
+
+	(void) rel;
+	(void) blkno;
+	(void) mode;
+	SIFT_CHECK(c < 16);
+	exec_nreqs[c] = 1;
+	exec_nslices[c] = 1;
+	exec_max_dst[c] = SIFT_PAGE_PAYLOAD;
+	memset(fake_page_buf.data, 0, BLCKSZ);
+	memcpy(SiftPageGetData(fake_page_buf.data), &hdr, sizeof(hdr));
+	return 1;
+}
+
+void
+sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id)
+{
+	(void) rel;
+	(void) page;
+	(void) blk;
+	(void) type;
+	(void) gen;
+	(void) part_id;
+}
+
+void
+UnlockReleaseBuffer(Buffer buffer)
+{
+	(void) buffer;
+}
+
+void
+sift_ios_exec_slices(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base,
+					 SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode)
+{
+	int			c = exec_calls++;
+	uint32		max_end = 0;
+
+	(void) rel;
+	(void) expect_type;
+	(void) expect_gen;
+	(void) expect_part_id;
+	(void) mode;
+	SIFT_CHECK(c < 16);
+	exec_nreqs[c] = nreqs;
+	exec_nslices[c] = 0;
+	for (uint32 i = 0; i < nreqs; i++)
+		exec_nslices[c] += reqs[i].slice_count;
+	for (uint32 i = 0; i < exec_nslices[c]; i++)
+	{
+		SiftGranuleHeader hdr = {.magic = SIFT_GRANULE_MAGIC,.nrows = 1,.nchunks = 2};
+		uint32		end = slices[i].dst_off + slices[i].len;
+
+		if (end > max_end)
+			max_end = end;
+		/* Write a valid SiftGranuleHeader at the start of each granule prefix */
+		if (slices[i].page_off == 0 && slices[i].len >= sizeof(hdr))
+			memcpy(dst_base + slices[i].dst_off, &hdr, sizeof(hdr));
+	}
+	exec_max_dst[c] = max_end;
+}
+
+void
+sift_tier_host_read(Relation rel, struct SiftTierRemote *remote, uint64 off, uint64 len, void *dst)
+{
+	(void) rel;
+	(void) remote;
+	(void) off;
+	if (len > 0)
+		memset(dst, 0x5A, Min(len, 64));
+}
+
+static SiftPart *
+make_part(uint32 ngranules, uint64 stream_bytes, bool remote)
+{
+	SiftPart   *p = palloc0(sizeof(SiftPart));
+	static SiftSecDirEntry sec;
+	static SiftExtent ext;
+	static uint64 pstart;
+	static char fake_remote[8];
+
+	sec = (SiftSecDirEntry) {.tag = SEC_GRANULES,.flags = SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_NO_CRC,.off = 0,.len = stream_bytes};
+	ext = (SiftExtent) {.start = 100,.nblocks = (uint32) SIFT_PAYLOAD_PAGES(stream_bytes)};
+	pstart = 0;
+	p->hdr.ncols = 1;
+	p->hdr.nsec = 1;
+	p->hdr.ngranules = ngranules;
+	p->hdr.stream_bytes = stream_bytes;
+	p->hdr.total_extents = 1;
+	p->secdir = &sec;
+	p->extents = &ext;
+	p->pagestart = &pstart;
+	p->remote = remote ? (struct SiftTierRemote *) fake_remote : NULL;
+	return p;
+}
+
+static void
+run_batch_split(void *arg)
+{
+	(void) arg;
+	const uint32 glen = 2560u * SIFT_PAGE_PAYLOAD;	/* ~20.8 MiB per granule: 4 granules = ~83 MiB > 64 MiB */
+	SiftPart   *p = make_part(4, (uint64) 4 * glen, false);
+	SiftGranuleDesc dir[4];
+	uint32		ids[4] = {0, 1, 2, 3};
+	SiftLazyGranule batch[4];
+
+	for (uint32 i = 0; i < 4; i++)
+		dir[i] = (SiftGranuleDesc) {.data_off = (uint64) i * glen,.data_len = glen,.nrows = 1};
+	exec_calls = 0;
+	sift_lazy_granule_open_batch(&fake_rel, p, dir, ids, 4, batch);
+	SIFT_CHECK(exec_calls == 2);
+	SIFT_CHECK(exec_nslices[0] == 3);
+	SIFT_CHECK(exec_nslices[1] == 1);
+	SIFT_CHECK(exec_max_dst[0] <= (64u << 20));
+}
+
+static void
+run_batch_wide_wrap(void *arg)
+{
+	(void) arg;
+	const uint32 glen = 148000u * SIFT_PAGE_PAYLOAD;	/* ~1.20 GiB per granule: 2 granules = ~2.4 GiB > 1 GiB palloc */
+	SiftPart   *p = make_part(4, (uint64) 4 * glen, false);
+	SiftGranuleDesc dir[4];
+	uint32		ids[4] = {0, 1, 2, 3};
+	SiftLazyGranule batch[4];
+
+	for (uint32 i = 0; i < 4; i++)
+		dir[i] = (SiftGranuleDesc) {.data_off = (uint64) i * glen,.data_len = glen,.nrows = 1};
+	exec_calls = 0;
+	sift_lazy_granule_open_batch(&fake_rel, p, dir, ids, 2, batch);
+	SIFT_CHECK(exec_calls == 2);
+	SIFT_CHECK(exec_nslices[0] == 1 && exec_max_dst[0] <= SIFT_PAGE_PAYLOAD);
+	SIFT_CHECK(exec_nslices[1] == 1 && exec_max_dst[1] <= SIFT_PAGE_PAYLOAD);
+}
+
+static void
+run_str_dict_over_256mb(void *arg)
+{
+	(void) arg;
+	uint64		dict_len = (uint64) MaxAllocSize / 4 + 1024;	/* 256 MiB + 1 KiB: len * 4 > 1 GiB */
+	char	   *sec = MemoryContextAllocHuge(CurrentMemoryContext, dict_len);
+	StringInfoData blob;
+	uint32		off[2] = {0, 5};
+	uint32		hdr[2];
+	SiftPart	p = {0};
+	SiftDictsEntry e = {.col = 0,.nchunks = SIFT_DICT_PACK_NC(SIFT_DICT_KIND_STR, 1),.n = 1,.off = 0,.len = dict_len};
+	SiftPartDict d = {0};
+	SiftCcPolicy pol;
+
+	sift_cc_policy_default(&pol);
+	initStringInfo(&blob);
+	sift_cc_encode_strs(&blob, off, "hello", 1, &pol, NULL);
+	hdr[0] = (uint32) blob.len;
+	hdr[1] = 1;
+	memcpy(sec, hdr, 8);
+	memcpy(sec + 8, blob.data, blob.len);
+	read_str_dict(&fake_rel, &p, CurrentMemoryContext, sec, &e, &d);
+	SIFT_CHECK(d.n == 1 && d.off[1] == 5 && memcmp(d.bytes, "hello", 5) == 0);
+}
+
+static void
+run_read_section_huge(void *arg)
+{
+	(void) arg;
+	uint64		slen = (uint64) MaxAllocSize + 4096;
+	SiftPart   *p = make_part(1, slen, true);
+	uint64		got_len = 0;
+	char	   *sec = sift_part_read_section(&fake_rel, p, SEC_GRANULES, &got_len);
+
+	SIFT_CHECK(sec != NULL && got_len == slen && sec[0] == 0x5A);
+}
+
+static void
+run_granule_assemble_huge(void *arg)
+{
+	(void) arg;
+	const uint32 body_len = 600u << 20;	/* 2 chunks * 600 MiB = 1.2 GiB > MaxAllocSize */
+	char	   *chunk0 = mmap(NULL, body_len, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+	char	   *chunk1 = mmap(NULL, body_len, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+	SiftPartBuf bodies[2] = {
+		{.data = chunk0,.len = body_len,.cap = body_len},
+		{.data = chunk1,.len = body_len,.cap = body_len}
+	};
+	SiftChunkRef refs[2] = {{.nnonnull = 1}, {.nnonnull = 1}};
+	uint64		tid = 1;
+	SiftGranuleIn in = {.nrows = 1,.ncols = 1,.tid = &tid,.all_frozen = true};
+	SiftPartBuf out = {0};
+	SiftGranuleDesc gd;
+
+	SIFT_CHECK(chunk0 != MAP_FAILED && chunk1 != MAP_FAILED);
+	gd = sift_granule_assemble_buf(&out, &in, bodies, refs);
+	SIFT_CHECK(gd.data_len >= 2 * body_len && out.len == gd.data_len);
+	munmap(chunk0, body_len);
+	munmap(chunk1, body_len);
+}
+
+static void
+run_zones_size_and_alloc(void *arg)
+{
+	(void) arg;
+	Size		huge_bytes = sift_part_zones_bytes(65536, 32768);
+	Size		alloc_bytes = sift_part_zones_bytes(100, 450000);	/* 1.08 GB > MaxAllocSize */
+	SiftZone   *z;
+
+	SIFT_CHECK(huge_bytes == (Size) 65536 * 32768 * sizeof(SiftZone));
+	SIFT_CHECK(alloc_bytes > MaxAllocSize);
+	z = MemoryContextAllocExtended(CurrentMemoryContext, alloc_bytes, MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	SIFT_CHECK(z != NULL && z[0].flags == 0);
+}
+
+int
+main(void)
+{
+	strlcpy(fake_class.relname.data, "items_col", NAMEDATALEN);
+	SIFT_CHECKF(pgshim_try(run_batch_split, NULL), "sift_lazy_granule_open_batch splits past 64 MiB: %s", pgshim_errmsg);
+	pgshim_reset();
+	SIFT_CHECKF(pgshim_try(run_batch_wide_wrap, NULL), "sift_lazy_granule_open_batch handles >1 GiB granules without uint32 wrap: %s", pgshim_errmsg);
+	pgshim_reset();
+	SIFT_CHECKF(pgshim_try(run_str_dict_over_256mb, NULL), "read_str_dict handles >256 MiB entry without 1 GiB palloc crash: %s", pgshim_errmsg);
+	pgshim_reset();
+	SIFT_CHECKF(pgshim_try(run_read_section_huge, NULL), "sift_part_read_section handles >1 GiB section: %s", pgshim_errmsg);
+	pgshim_reset();
+	SIFT_CHECKF(pgshim_try(run_granule_assemble_huge, NULL), "sift_granule_assemble_buf handles >=1 GiB granule: %s", pgshim_errmsg);
+	pgshim_reset();
+	SIFT_CHECKF(pgshim_try(run_zones_size_and_alloc, NULL), "SEC_ZONES handles 64-bit nc * ng and >1 GiB alloc: %s", pgshim_errmsg);
+	pgshim_reset();
+	return sift_check_summary();
+}

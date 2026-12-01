@@ -81,7 +81,7 @@ zone_of_range(SiftRangeZone *z, const SiftColIn *col, int nrows)
 }
 
 void
-sift_range_zone_build(StringInfo out, uint32 g, int nrows, const SiftColIn *cols, int ncols, const Oid *types)
+sift_range_zone_build(SiftPartBuf *out, uint32 g, int nrows, const SiftColIn *cols, int ncols, const Oid *types)
 {
 	for (int c = 0; c < ncols; c++)
 		if (OidIsValid(types[c]))
@@ -89,7 +89,7 @@ sift_range_zone_build(StringInfo out, uint32 g, int nrows, const SiftColIn *cols
 			SiftRangeZone z = {.granule = g,.col = c,.type = types[c]};
 
 			if (zone_of_range(&z, &cols[c], nrows))
-				appendBinaryStringInfo(out, (const char *) &z, sizeof(z));
+				sift_part_buf_append(out, &z, sizeof(z));
 		}
 }
 
@@ -104,7 +104,7 @@ sift_range_zone_read(Relation rel, const SiftPart *part, int *n)
 }
 
 void
-sift_range_zone_join(StringInfo out, Relation rel, const SiftPart *part, uint32 goff)
+sift_range_zone_join(SiftPartBuf *out, Relation rel, const SiftPart *part, uint32 goff)
 {
 	int			n;
 	const SiftRangeZone *src = sift_range_zone_read(rel, part, &n);
@@ -114,6 +114,6 @@ sift_range_zone_join(StringInfo out, Relation rel, const SiftPart *part, uint32 
 		SiftRangeZone z = src[i];
 
 		z.granule += goff;
-		appendBinaryStringInfo(out, (const char *) &z, sizeof(z));
+		sift_part_buf_append(out, &z, sizeof(z));
 	}
 }

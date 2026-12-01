@@ -176,8 +176,8 @@ put_block(StringInfo s, const char *const *p, const uint32 *len, const bool *isn
 			total += len[i];
 			off[++k] = (uint32) total;
 		}
-	SIFT_INVARIANT(total < MaxAllocSize, "string block has %llu bytes", (unsigned long long) total);
-	bytes = sift_alloc(Max(total, 1));
+	SIFT_INVARIANT(opt->framed ? total <= PG_UINT32_MAX : total < MaxAllocSize, "string block has %llu bytes", (unsigned long long) total);
+	bytes = opt->framed && total >= MaxAllocSize ? sift_alloc_huge(Max(total, 1)) : sift_alloc(Max(total, 1));
 	for (int i = 0, k = 0; i < n; i++)
 		if (isnull == NULL || !isnull[i])
 			memcpy(bytes + off[k++], p[i], len[i]);
@@ -683,5 +683,44 @@ sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len)
 	}
 	SIFT_INVARIANT(false, "a string of a column is in the dictionary of its part");
 	return 0;
+}
+
+bool
+sift_chunk_put_wide_str_buf(SiftPartBuf *body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
+{
+	uint64		total = 0;
+	int			nn = 0;
+	StringInfoData prefix;
+	uint32		off = 0;
+
+	if (col->kind != SIFT_CELL_STR || col->slen == NULL)
+		return false;
+	for (int i = 0; i < n; i++)
+		if (col->isnull == NULL || !col->isnull[i])
+		{
+			total += col->slen[i];
+			nn++;
+		}
+	if (nn == 0 || total < SIFT_CHUNK_RAW_MAX - 65536)
+		return false;
+	if (total > PG_UINT32_MAX - 65536)
+		SIFT_FAIL_LIMIT("Keep fewer or smaller values per row.", "sift: a string chunk of %llu bytes exceeds 4 GiB", (unsigned long long) total);
+	sift_sb_init(&prefix);
+	(void) sift_chunk_put_prefix(&prefix, col, n, ref, opt);
+	sift_part_buf_append(body, prefix.data, prefix.len);
+	sift_free(prefix.data);
+	sift_part_buf_append(body, &off, 4);
+	for (int i = 0; i < n; i++)
+		if (col->isnull == NULL || !col->isnull[i])
+		{
+			off += col->slen[i];
+			sift_part_buf_append(body, &off, 4);
+		}
+	for (int i = 0; i < n; i++)
+		if (col->isnull == NULL || !col->isnull[i])
+			sift_part_buf_append(body, col->s[i], col->slen[i]);
+	sift_part_buf_pad8(body);
+	ref->enc |= SIFT_CENC_STR_INLINE;
+	return true;
 }
 

@@ -22,3 +22,8 @@ LIB_col/f2/scope/twohop = col/f2/cube/pairmap.c
 TESTS += col/f2/scope/pack
 AUTOSTUB += col/f2/scope/pack
 LIB_col/f2/scope/pack = col/compress.c
+
+TESTS += col/granule/part/limits
+AUTOSTUB += col/granule/part/limits
+LIB_col/granule/part/limits = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_frame.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c
+FX_col/granule/part/limits = $(CPU)

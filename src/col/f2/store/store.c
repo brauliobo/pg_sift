@@ -588,6 +588,8 @@ sift_f2_store_pack_paths(const SiftF2Store *store, MemoryContext row_cx, const D
 	for (int c = 0; c < store->ncols; c++)
 		if (sift_f2_leaf_is_path(store, c) && store->parent[c] < 0)
 			cells[c] = sift_f2_value_cell(store->kinds[c], &row.val[c]);
+	if (store->has_groups)
+		sift_f2_overflow_large_groups(store->schema, store->ncols, cells);
 	for (int c = 0; c < store->ncols; c++)
 	{
 		const int	g = store->parent[c];
