@@ -1,0 +1,167 @@
+-- Test #26: sift_f2_scan_collect/part_open/scan_granules/prepare must not leak per-part x per-rescan memory into ExecutorState.
+CREATE EXTENSION pg_sift;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+SET client_min_messages = warning;
+SET max_parallel_workers_per_gather = 0;
+SET sift.async_maintenance = off;
+SET sift.enable_agg = off;
+CREATE TABLE items (id int, tag text, score int) WITH (autovacuum_enabled = false);
+CREATE INDEX items_idx ON items USING sift_col (id, tag, score)
+	WITH (skip_index = 'tag: bloom');
+CREATE PROCEDURE fill_parts() LANGUAGE plpgsql AS $$
+BEGIN
+	FOR b IN 0 .. 15 LOOP
+		INSERT INTO items
+		SELECT i, 't' || ((i + b) % 50), b * 100 + (i % 100)
+		FROM generate_series(1, 2500) i;
+		COMMIT;
+	END LOOP;
+END $$;
+CALL fill_parts();
+DROP PROCEDURE fill_parts();
+CREATE TABLE probe (id int PRIMARY KEY) WITH (autovacuum_enabled = false);
+INSERT INTO probe SELECT g FROM generate_series(1, 300) g;
+ANALYZE items, probe;
+SET enable_seqscan = off;
+SET enable_hashjoin = off;
+SET enable_mergejoin = off;
+SET enable_material = off;
+EXPLAIN (COSTS OFF)
+SELECT p.id, x.score
+FROM probe p, LATERAL (
+	SELECT i.score FROM items i WHERE i.id = p.id AND i.tag = 't7' LIMIT 5
+) x;
+                           QUERY PLAN                           
+----------------------------------------------------------------
+ Nested Loop
+   ->  Bitmap Heap Scan on probe p
+         ->  Bitmap Index Scan on probe_pkey
+   ->  Limit
+         ->  Index Scan using items_idx on items i
+               Index Cond: ((id = p.id) AND (tag = 't7'::text))
+(6 rows)
+
+BEGIN;
+DECLARE c CURSOR FOR
+	SELECT p.id, x.score
+	FROM probe p, LATERAL (
+		SELECT i.score FROM items i WHERE i.id = p.id AND i.tag = 't7' LIMIT 5
+	) x;
+FETCH ALL FROM c;
+ id  | score 
+-----+-------
+   1 |   601
+   2 |   502
+   3 |   403
+   4 |   304
+   5 |   205
+   6 |   106
+   7 |     7
+  42 |  1542
+  43 |  1443
+  44 |  1344
+  45 |  1245
+  46 |  1146
+  47 |  1047
+  48 |   948
+  49 |   849
+  50 |   750
+  51 |   651
+  52 |   552
+  53 |   453
+  54 |   354
+  55 |   255
+  56 |   156
+  57 |    57
+  92 |  1592
+  93 |  1493
+  94 |  1394
+  95 |  1295
+  96 |  1196
+  97 |  1097
+  98 |   998
+  99 |   899
+ 100 |   700
+ 101 |   601
+ 102 |   502
+ 103 |   403
+ 104 |   304
+ 105 |   205
+ 106 |   106
+ 107 |     7
+ 142 |  1542
+ 143 |  1443
+ 144 |  1344
+ 145 |  1245
+ 146 |  1146
+ 147 |  1047
+ 148 |   948
+ 149 |   849
+ 150 |   750
+ 151 |   651
+ 152 |   552
+ 153 |   453
+ 154 |   354
+ 155 |   255
+ 156 |   156
+ 157 |    57
+ 192 |  1592
+ 193 |  1493
+ 194 |  1394
+ 195 |  1295
+ 196 |  1196
+ 197 |  1097
+ 198 |   998
+ 199 |   899
+ 200 |   700
+ 201 |   601
+ 202 |   502
+ 203 |   403
+ 204 |   304
+ 205 |   205
+ 206 |   106
+ 207 |     7
+ 242 |  1542
+ 243 |  1443
+ 244 |  1344
+ 245 |  1245
+ 246 |  1146
+ 247 |  1047
+ 248 |   948
+ 249 |   849
+ 250 |   750
+ 251 |   651
+ 252 |   552
+ 253 |   453
+ 254 |   354
+ 255 |   255
+ 256 |   156
+ 257 |    57
+ 292 |  1592
+ 293 |  1493
+ 294 |  1394
+ 295 |  1295
+ 296 |  1196
+ 297 |  1097
+ 298 |   998
+ 299 |   899
+ 300 |   700
+(96 rows)
+
+SELECT max(used_bytes) < 2 * 1024 * 1024 AS exec_mem_under_2mb
+FROM pg_backend_memory_contexts
+WHERE name = 'ExecutorState';
+ exec_mem_under_2mb 
+--------------------
+ t
+(1 row)
+
+CLOSE c;
+COMMIT;
+RESET enable_seqscan;
+RESET enable_hashjoin;
+RESET enable_mergejoin;
+RESET enable_material;
+RESET sift.enable_agg;
+DROP TABLE probe, items;
+DROP EXTENSION pg_sift;

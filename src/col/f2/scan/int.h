@@ -85,6 +85,8 @@ typedef struct F2Scan
 	bool		sink_maybe;		/* the sink takes the rows no predicate could decide on the stored values */
 	const bool *sink_dict;		/* per sink leaf: taken as dictionary codes when the chunk has them */
 	MemoryContext cx;
+	MemoryContext part_cx;		/* per-part allocations during scan_part, reset between parts */
+	MemoryContext caller_cx;	/* caller context restored around sinks during sift_f2_scan_collect */
 	SiftColPred *preds;
 	SiftPredSet *psets;			/* the constants of each IN predicate, hashed when the list is long (f2_pred.h) */
 	int			npreds;
@@ -203,7 +205,15 @@ extern int	sift_f2_scan_append_ext(F2Scan *s, int kept);
 extern bool sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int nexc, const SiftColPred *preds, int npreds, const bool *cf_ok,
 							   SiftCfiltPred *cf);
 
+/* The views decoded from one granule for predicates, returned index-only columns, and sink leaves */
+extern ColView *sift_f2_scan_decode_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, const bool *decided, bool few, int n, const uint16 *rows, int nrows);
+
 extern void sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s);
+extern void sift_f2_call_sink(F2Scan *s, const SiftF2Batch *b);
+extern bool sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean, bool *tids_unneeded);
+extern bool sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftColSchema *schema, uint32 g, uint32 g0, const SiftZone *const *zones,
+									const SiftVariantExcSummary *exc, int nexc, const SiftDvGran *dg, Snapshot snap, bool *decided, const SiftZone **offer_zones,
+									bool *offer_exc, bool pend_hit, const SiftPendDelIndex *px);
 extern bool sift_f2_part_dicts_answer(Relation rel, F2Scan *s, const SiftPartitionEntry *e, SiftF2PartPin *pin, const SiftPendDelIndex *px);
 extern bool sift_f2_zones_answer(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px);
 extern void sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s);

@@ -131,6 +131,7 @@ extern void sift_f2_pin_granule_tids(Relation rel, SiftF2PartPin *pin, uint32 g,
 
 
 extern SiftF2GranuleBuf *sift_f2_gbuf_load(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
+extern SiftF2GranuleBuf *sift_f2_gbuf_load_cols(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, const bool *want);
 struct SiftRowBuf;
 extern SiftF2GranuleBuf *sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const struct SiftRowBuf *rb, int r);
 extern SiftF2GranuleBuf *sift_f2_gbuf_ref(SiftF2GranuleBuf *gb);

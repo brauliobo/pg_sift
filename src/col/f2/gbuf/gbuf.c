@@ -22,8 +22,6 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
-/* ---- part pins ---- */
-
 typedef struct PinKey
 {
 	RelFileLocator locator;
@@ -499,8 +497,6 @@ sift_f2_pin_unhold(SiftF2PartPin *pin)
 	sift_f2_pin_release(pin);
 }
 
-/* ---- decoded granules ---- */
-
 static void
 gbuf_gone(void *arg)
 {
@@ -508,7 +504,7 @@ gbuf_gone(void *arg)
 }
 
 static SiftF2GranuleBuf *
-gbuf_make(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent, bool lazy)
+gbuf_make(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent, bool lazy, const bool *want)
 {
 	MemoryContext cx = sift_mem_allocset_create(parent, lazy ? "sift cache f2 granule" : "sift f2 granule");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -539,7 +535,7 @@ gbuf_make(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, Memory
 		part.read_page = NULL;
 		gb->gdesc = pin->gdir[g];
 		rec = palloc(gb->gdesc.data_len);
-		sift_part_read_granule_into(rel, &part, g, NULL, &gb->gdesc, rec);
+		sift_part_read_granule_into(rel, &part, g, want, &gb->gdesc, rec);
 	}
 	gb->rec = rec;
 	gb->view = sift_granule_open_part(rel, pin->part, rec, gb->gdesc.data_len, &gb->gdesc);
@@ -568,9 +564,15 @@ gbuf_make(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, Memory
 SiftF2GranuleBuf *
 sift_f2_gbuf_load(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g)
 {
+	return sift_f2_gbuf_load_cols(rel, store, pin, g, NULL);
+}
+
+SiftF2GranuleBuf *
+sift_f2_gbuf_load_cols(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, const bool *want)
+{
 	if (!pin->uncached)
 		pin->entry->idle = &pins.scan;
-	return gbuf_make(rel, store, pin, g, TopTransactionContext, false);
+	return gbuf_make(rel, store, pin, g, TopTransactionContext, false, want);
 }
 
 void
@@ -589,7 +591,7 @@ sift_f2_pin_granule_tids(Relation rel, SiftF2PartPin *pin, uint32 g, uint64 *out
 SiftF2GranuleBuf *
 sift_f2_gbuf_load_lazy(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent)
 {
-	SiftF2GranuleBuf *gb = gbuf_make(rel, store, pin, g, parent, true);
+	SiftF2GranuleBuf *gb = gbuf_make(rel, store, pin, g, parent, true, NULL);
 	const int	tid_chunk = SIFT_COL_TID_IDX;
 
 	sift_lazy_granule_load(rel, gb->lazy, &tid_chunk, 1);

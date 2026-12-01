@@ -106,7 +106,7 @@ extern SiftTournament *sift_tourn_create(MemoryContext cxt, const SiftTournSpec 
 extern void sift_tourn_free(SiftTournament *t);
 
 /* Queues a unit with the bounds of its leading key and, when known, of the second (NULL: unknown); a unit that cannot beat theta is counted and dropped */
-extern void sift_tourn_push(SiftTournament *t, SiftTournKind kind, uint32 part_slot, uint32 local_g, uint32 part_idx, const SiftTournBound *k0, const SiftTournBound *k1);
+extern bool sift_tourn_push(SiftTournament *t, SiftTournKind kind, uint32 part_slot, uint32 local_g, uint32 part_idx, const SiftTournBound *k0, const SiftTournBound *k1);
 
 /* Offers a row; false when it cannot be among the best rows (the caller may skip decoding what is left of it) */
 extern bool sift_tourn_offer(SiftTournament *t, const SiftTopNWinRow *row);

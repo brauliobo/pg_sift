@@ -132,17 +132,20 @@ void
 sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s)
 {
 	ColKeys		ck = col_keys(scan->indexRelation);
+	ScanKeyData plain_buf[32];
 	ScanKey		all = scan->keyData,
-				plain = palloc(Max(scan->numberOfKeys, 1) * sizeof(ScanKeyData));
+				plain = scan->numberOfKeys <= 32 ? plain_buf : palloc(scan->numberOfKeys * sizeof(ScanKeyData));
 	const ScanKeyData *rows[SIFT_KEY_COLS_MAX];
 	int			nall = scan->numberOfKeys,
 				nrows = 0;
+	MemoryContext old;
 
 	for (int k = 0; k < nall; k++)
 		if ((all[k].sk_flags & SK_ROW_HEADER) && nrows < lengthof(rows))
 			rows[nrows++] = &all[k];
 		else
 			plain[k - nrows] = all[k];
+	old = MemoryContextSwitchTo(s->cx);
 	scan->keyData = plain;
 	scan->numberOfKeys = nall - nrows;
 	s->preds = MemoryContextAlloc(s->cx, Max(nall * (1 + SIFT_COL_SHAPE_PREDS) + s->n_ext_preds, 1) * sizeof(SiftColPred));
@@ -150,6 +153,8 @@ sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s)
 	s->possible = scan_preds(scan, &ck, s->preds);
 	scan->keyData = all;
 	scan->numberOfKeys = nall;
+	if (plain != plain_buf)
+		pfree(plain);
 #ifdef SIFT_TESTING
 	sift_col_test_inval(scan->indexRelation);	/* the catalog lookups of the quals can take a lock that reloads the entry */
 #endif
@@ -168,4 +173,5 @@ sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s)
 	return_columns(scan, s);
 	s->recheck_all = ck.recheck;
 	s->prepared = true;
+	MemoryContextSwitchTo(old);
 }
