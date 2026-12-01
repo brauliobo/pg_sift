@@ -1,4 +1,4 @@
-# A top-N scan with parallel workers while another session writes the rows at the top of the order (moved to the top, out of it, deleted,
+# A top-N scan (parallel in Format 2, serial in Format 1) while another session writes the rows at the top of the order (moved to the top, out of it, deleted,
 # new): the rows of the cursor, fetched to the end, are those of the normal plan under the same snapshot, with the writer in flight,
 # committed after the snapshot, rolled back, or committed before it. The workers read the snapshot the cursor's transaction holds.
 # requires: build col
@@ -35,12 +35,14 @@ setup
 		l text;
 		topn bool := false;
 		par bool := false;
+		want_par bool := current_setting('sift.test_create_format1', true) IS DISTINCT FROM 'on';
 	BEGIN
 		FOR l IN EXPLAIN (COSTS OFF) SELECT id, k FROM iso_tp ORDER BY k DESC NULLS LAST, id LIMIT 15 LOOP
 			topn := topn OR l ~ 'Row Bound: ';
 			par := par OR l ~ 'Workers Planned: ';
 		END LOOP;
-		RETURN CASE WHEN topn AND par THEN 'parallel top-N' WHEN topn THEN 'serial top-N' ELSE 'other plan' END;
+		RETURN CASE WHEN topn AND par = want_par THEN 'top-N' WHEN topn AND par THEN 'parallel top-N'
+			WHEN topn THEN 'serial top-N' ELSE 'other plan' END;
 	END $$;
 }
 
@@ -60,7 +62,7 @@ teardown
 session s1
 setup		{ SET max_parallel_workers_per_gather = 4; SET parallel_setup_cost = 0; SET parallel_tuple_cost = 0; SET min_parallel_table_scan_size = 0;
 			  SET enable_seqscan = off; SET enable_indexscan = off; SET enable_bitmapscan = off; }
-step s1plan	{ SELECT iso_tp_plan() AS plan; }
+step s1plan	{ SELECT iso_tp_plan() AS shape; }
 step s1decl	{ BEGIN ISOLATION LEVEL REPEATABLE READ;
 		  DECLARE c CURSOR FOR SELECT id, k FROM iso_tp ORDER BY k DESC NULLS LAST, id LIMIT 15; }
 step s1got	{ CREATE TEMP TABLE got AS SELECT iso_tp_fetch('c') AS r; }

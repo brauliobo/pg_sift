@@ -397,17 +397,17 @@ if [[ $MODE == --selftest ]]; then
 			f1=$(env SIFT_FORMAT=1 SIFT_CI_PG_MAJOR=18 FLAVOUR=18 "$0" --plan $m) || { echo "FAIL: formats: SIFT_FORMAT=1 --plan $m"; bad=1; continue; }
 			want=(coverage hardened tap-col/f2/wal tap-shell-compat/pg_upgrade/basic tap-shell-compat/matrix release-library-regress
 				tap-compat/v51_full tap-shell-compat/upgrade/basic compat-f1-fast-gate
-				difftest difftest-bm25 difftest-mutants difftest-nopos tap-bm25/crash tap-bm25/standby tap-shell-bm25/store/crash
-				tap-shell-col/f2/fsm_slab_chain)
+				difftest difftest-bm25 difftest-col difftest-col-tbl difftest-mutants difftest-nopos
+				tap-bm25/crash tap-bm25/standby tap-shell-bm25/store/crash tap-shell-col/f2/fsm_slab_chain)
 			for j in "${want[@]}"; do has_job "$j" "$f2" || { echo "FAIL: formats: the Format 2.0 $m plan lacks $j"; bad=1; }; done
 			for t in col/f2/am table/f2/parity; do grep -qE " $t( |\$)" <<<"$f2" || { echo "FAIL: formats: the Format 2.0 $m plan runs no regression test $t"; bad=1; }; done
-			for j in coverage plan-gate plan-gate-table difftest-col difftest-col-tbl difftest-fuzz difftest-fuzz-tbl difftest-txn shapes-matrix shapes-surface \
+			for j in coverage plan-gate plan-gate-table difftest-fuzz difftest-fuzz-tbl difftest-txn shapes-matrix shapes-surface \
 				soak-col isolation tap-table/basic tap-shell-bm25/vacuum/agg_snapshot; do
 				has_job "$j" "$f1" || { echo "FAIL: formats: the Format 1.0 $m plan lacks $j"; bad=1; }
 			done
 			grep -qE '^installcheck-batch1 ' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan has no regression batch"; bad=1; }
 			for t in table/basic col/f2/relcache_scan_delta; do grep -qE " $t( |\$)" <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan runs no regression test $t"; bad=1; }; done
-			for j in release-library-regress hardened isa-baseline tools-build format-isolation regress-batch difftest-col-selftest tap-col/f2/wal tap-col/f2/minimal_wal tap-compat/v51_full \
+			for j in release-library-regress hardened isa-baseline tools-build format-isolation regress-batch difftest-col difftest-col-tbl difftest-col-selftest tap-col/f2/wal tap-col/f2/minimal_wal tap-compat/v51_full \
 				tap-compat/dump_restore_tablespace tap-shell-compat/pg_upgrade/basic tap-shell-compat/matrix tap-shell-compat/old_lib_refusal tap-shell-col/f2/standby \
 				tap-shell-col/f2/fsm_slab_chain compat-f1-fast-gate difftest difftest-bm25 difftest-mutants difftest-nopos tap-bm25/crash tap-bm25/standby tap-shell-bm25/store/crash; do
 				! grep -q "^$j " <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan queues $j"; bad=1; }

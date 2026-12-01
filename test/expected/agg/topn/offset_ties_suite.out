@@ -266,7 +266,7 @@ DO $$
 DECLARE c refcursor; r record; fwd text := ''; bwd text := ''; want text;
 BEGIN
 	SET LOCAL sift.enable_agg = on; SET LOCAL sift.agg_force = on; SET LOCAL enable_seqscan = off; SET LOCAL enable_sort = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = off;
-	OPEN c SCROLL FOR SELECT v.i, x.id, x.k FROM rs_o v, LATERAL (SELECT id, k FROM gg WHERE g = v.g ORDER BY k DESC, id LIMIT 1) x;
+	OPEN c SCROLL FOR SELECT v.i, x.id, x.k FROM rs_o v, LATERAL (SELECT id, k FROM gg WHERE g = v.g ORDER BY k DESC, id LIMIT 1) x ORDER BY v.i;
 	LOOP FETCH NEXT FROM c INTO r; EXIT WHEN NOT FOUND; fwd := fwd || r::text; END LOOP;
 	LOOP FETCH PRIOR FROM c INTO r; EXIT WHEN NOT FOUND; bwd := r::text || bwd; END LOOP;
 	CLOSE c;

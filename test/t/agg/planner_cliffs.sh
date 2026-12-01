@@ -2,6 +2,8 @@
 # tap: pooled
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP included columns require Format 2'; exit 0; fi
+
 plan 25
 node_init cliffs 1 "autovacuum = off
 max_parallel_workers_per_gather = 0"
