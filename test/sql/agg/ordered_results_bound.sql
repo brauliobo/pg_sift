@@ -17,6 +17,11 @@ BEGIN
 		FROM gr GROUP BY gr.k;
 END $$;
 CREATE TEMP TABLE want AS SELECT * FROM results(false);
+SET sift.enable_agg = off;
+CREATE TEMP TABLE want_single AS
+SELECT md5(string_agg(payload, ',' ORDER BY id)) AS s, md5(array_agg(payload ORDER BY id DESC)::text) AS a
+FROM gr;
+RESET sift.enable_agg;
 
 -- the bytes of the results of the scan now: read with every row it returns
 CREATE FUNCTION results_kb() RETURNS bigint LANGUAGE sql VOLATILE AS $$
@@ -30,6 +35,10 @@ EXPLAIN (COSTS OFF) SELECT k, string_agg(payload, ',' ORDER BY id) FROM gr GROUP
 CREATE TEMP TABLE got AS SELECT * FROM results(true);
 SELECT count(*) AS groups, (SELECT count(*) FROM (TABLE want EXCEPT TABLE got) d) AS differ FROM got;
 SELECT max(kb) > 0 AS seen, max(kb) < 1024 AS held FROM (SELECT n, results_kb() AS kb FROM (SELECT k, length(string_agg(payload, ',' ORDER BY id)) AS n FROM gr GROUP BY k) s) r WHERE n > 0;
+SELECT md5(string_agg(payload, ',' ORDER BY id)) = (SELECT s FROM want_single)
+   AND md5(array_agg(payload ORDER BY id DESC)::text) = (SELECT a FROM want_single) AS single_ok,
+       results_kb() < 1024 AS single_held
+FROM gr;
 RESET work_mem;
 RESET hash_mem_multiplier;
 
