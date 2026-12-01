@@ -51,7 +51,7 @@ END $$;
 
 -- the text of an error is not printed (before PostgreSQL 18 the cast of a JSON null raises, so the first row that raises differs), only that both plans raise the same one;
 -- the plan is not printed for the forms whose plan PostgreSQL 19 changes by itself (count(doc) of a NOT NULL column is count(*), doc IS NULL of one is false)
-CREATE FUNCTION kf_check(q text, pin bool) RETURNS text LANGUAGE plpgsql AS $$
+CREATE FUNCTION kf_check(q text, pin bool, expected_push bool) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a jsonb; b jsonb; l text; pushed bool := false;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'true', true);
@@ -61,10 +61,11 @@ BEGIN
 	a := kf_rows(q, true);
 	b := kf_rows(q, false);
 	RETURN CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' WHEN a #>> '{}' LIKE 'error: %' THEN 'same error' ELSE 'same ' || left(coalesce(a::text, '-'), 70) END ||
-		CASE WHEN NOT pin THEN '' WHEN pushed THEN ' pushed' ELSE ' normal' END;
+		CASE WHEN pushed = expected_push THEN ' plan ok' WHEN expected_push IS NOT NULL THEN ' wrong plan'
+			 WHEN NOT pin THEN '' WHEN pushed THEN ' pushed' ELSE ' normal' END;
 END $$;
 
-CREATE TABLE kf_q (n text PRIMARY KEY, q text, pin bool NOT NULL DEFAULT true);
+CREATE TABLE kf_q (n text PRIMARY KEY, q text, pin bool NOT NULL DEFAULT true, expected_push bool);
 INSERT INTO kf_q (n, q) VALUES
 	('01 where',             'SELECT count(*), sum(id) FROM @ WHERE doc ? ''k'''),
 	('02 filter',            'SELECT count(*) FILTER (WHERE doc ? ''k''), count(*) FROM @'),
@@ -105,9 +106,10 @@ INSERT INTO kf_q (n, q) VALUES
 	('37 key in an output',  'SELECT count(*) FILTER (WHERE doc ? ''k''), bool_or(doc ? ''k'') FROM @'),
 	('38 no document',       'SELECT count(*) FILTER (WHERE doc IS NULL OR doc ? ''k'') FROM @');
 UPDATE kf_q SET pin = false WHERE n IN ('31 read of the document', '38 no document');
+UPDATE kf_q SET expected_push = current_setting('server_version_num')::int >= 180000 WHERE n = '30 read of the key in a case';
 CREATE FUNCTION kf_run(tbl text) RETURNS TABLE (n text, verdict text) LANGUAGE plpgsql AS $$
 BEGIN
-	RETURN QUERY EXECUTE format('SELECT n, kf_check(replace(q, ''@'', %L), pin) FROM kf_q ORDER BY n', tbl);
+	RETURN QUERY EXECUTE format('SELECT n, kf_check(replace(q, ''@'', %L), pin, expected_push) FROM kf_q ORDER BY n', tbl);
 END $$;
 
 -- the document that may be NULL: a NULL document has no key, and NOT of the test of it is NULL, which keeps no row
@@ -160,7 +162,7 @@ SELECT kf_workers('SELECT count(*) FILTER (WHERE doc ? ''k''), sum(id) FILTER (W
 SELECT * FROM kf_run('kp');
 
 DROP TABLE kf_q;
-DROP FUNCTION kf_run(text), kf_check(text, bool), kf_rows(text, bool), kf_workers(text);
+DROP FUNCTION kf_run(text), kf_check(text, bool, bool), kf_rows(text, bool), kf_workers(text);
 DROP TABLE kn, kc, ko, kp;
 DROP FUNCTION shape(int);
 DROP EXTENSION pg_sift_test;
