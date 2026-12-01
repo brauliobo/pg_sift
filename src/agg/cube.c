@@ -122,6 +122,22 @@ sift_agg_numeric_paths(const SiftAggSpec *spec)
 	return paths;
 }
 
+bool
+sift_agg_path_avg_needs_check(const SiftAggCall *a)
+{
+	return a->arg.jleaf > 0 && a->arg.typid == FLOAT8OID && sift_agg_kind_base(a->kind) == SAGG_AVG;
+}
+
+int
+sift_agg_spec_path_avgs(const SiftAggSpec *spec)
+{
+	int			n = 0;
+
+	for (int j = 0; j < spec->naggs; j++)
+		n += sift_agg_path_avg_needs_check(&spec->agg[j]);
+	return n;
+}
+
 static bool
 agg_cubeable(const SiftAggSpec *spec, const SiftAggCall *a, bool sketches, bool paths)
 {

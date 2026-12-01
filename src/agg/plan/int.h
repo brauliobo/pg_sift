@@ -68,6 +68,7 @@ typedef struct AggPlan
 	RelOptInfo *series_rel;		/* the relation of a LATERAL generate_series of the fact row (agg/join/series_plan.h) */
 	AttrNumber	pair_doc;		/* the document an inner unnest takes its array from: a row of a NULL document has no element, so every row the statement reads has a value of it; 0: none */
 	bool		numeric_paths;
+	bool		check_path_avg;
 	bool		members;		/* a member of a map of a document, and the integer cast of a key, may be a column of the scan of a format that reads the rows its leaves cannot hold from the document (sift_agg_members_again); a format whose scan reads them from the exceptions of its chunks (SiftJsonbOps.exact_values) always may */
 	bool		score_ok;		/* an aggregate over sift.score(ctid): the scan that brings its rows brings their scores (agg/hybrid/plan.c) */
 	IndexOptInfo *text;			/* the sift index of the text queries of the statement, if it has them (agg/text.c) */
@@ -183,7 +184,7 @@ extern bool sift_agg_tid_qual(AggPlan *p, const RestrictInfo *ri);
 extern bool sift_agg_plan_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out);
 extern bool sift_agg_plan_expr_column(AggPlan *p, const Expr *e, SiftAggCol *out);
 /* plan_cols.c: a column the scan reads whatever its form (a leaf, a datum, an index or generated expression), and a key or argument the scan computes from columns (agg/plan/rewrite.h) */
-extern bool sift_agg_kind_takes_col(SiftAggKind kind, const SiftAggCol *col);
+extern bool sift_agg_kind_takes_col(const SiftAggCall *a, bool check_path_avg);
 extern bool sift_agg_read_numeric_path(AggPlan *p, const Expr *e, SiftAggCol *out);
 extern bool sift_agg_read_of(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out);
 extern bool sift_agg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col);

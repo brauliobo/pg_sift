@@ -157,12 +157,24 @@ begin_par(SiftAggState *st, CustomScanState *node, EState *estate)
 }
 
 static void
+use_postgres(SiftAggState *st)
+{
+	CustomScanState *node = &st->css;
+	const CustomScan *plan = (const CustomScan *) node->ss.ps.plan;
+
+	if (node->custom_ps == NIL)
+		node->custom_ps = list_make1(ExecInitNode(linitial(plan->custom_plans), node->ss.ps.state, st->eflags));
+	st->fallback = linitial(node->custom_ps);
+}
+
+static void
 agg_begin(CustomScanState *node, EState *estate, int eflags)
 {
 	SiftAggState *st = (SiftAggState *) node;
 	const CustomScan *plan = (const CustomScan *) node->ss.ps.plan;
 	const Bitmapset *paths;
 
+	st->eflags = eflags;
 	SIFT_TEST_GATE(sift_test_par_gate && IsParallelWorker(), 10);
 	st->spec = sift_agg_spec_unpack(plan->custom_private, estate->es_param_list_info);
 	sift_agg_exec_begin(st->spec, &node->ss.ps);
@@ -191,12 +203,13 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 		const SiftAggScanSrc *src = &st->sources[0];
 
 		if ((eflags & EXEC_FLAG_EXPLAIN_ONLY) || !src->ops->jsonb->paths_exact(source_host(src), src->index == NULL, paths))
-		{
-			st->fallback = ExecInitNode(linitial(plan->custom_plans), estate, eflags);
-			node->custom_ps = list_make1(st->fallback);
-		}
-		return;
+			use_postgres(st);
 	}
+	if (st->fallback != NULL)
+		return;
+	st->path_avgs = sift_agg_spec_path_avgs(st->spec);
+	if (paths != NULL || st->path_avgs)
+		return;
 	if (st->star != NULL && st->nsources == 1)
 		sift_agg_star_fact(st->star, st->spec, &(SiftAggFoundFact) {st->sources[0].ops, st->sources[0].heap, st->sources[0].index, estate->es_snapshot});
 	begin_arm(st, node, estate, eflags);
@@ -505,10 +518,16 @@ agg_run_scan(SiftAggState *st, EState *estate)
 		if (st->sources[k].index == NULL && st->sources[k].ops->zone != NULL)
 			st->sources[k].ops->zone->bind_quals(st->sources[k].heap, st->sources[k].quals, st->css.ss.ps.ps_ExprContext);
 	}
+	st->ran = true;
+	if (st->path_avgs && !exec_agg_path_avg_safe(&st->sources[0], estate->es_snapshot, st->path_avgs))
+	{
+		use_postgres(st);
+		MemoryContextSwitchTo(old);
+		return;
+	}
 	st->rcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg run");
 	st->gcx = sift_mem_allocset_create(st->rcx, "sift agg groups");
 	MemoryContextSwitchTo(st->rcx);
-	st->ran = true;
 	if (st->spec->rows)
 	{
 		agg_run_rows(st, estate);
@@ -600,7 +619,11 @@ agg_exec(CustomScanState *node)
 {
 	MemoryContext old = CurrentMemoryContext;
 	SiftAggState *st = (SiftAggState *) node;
-	TupleTableSlot *slot = st->fallback != NULL ? ExecProcNode(st->fallback) : ExecScan(&node->ss, agg_next, agg_recheck);
+	TupleTableSlot *slot;
+
+	if (st->path_avgs && !st->ran)
+		agg_run(st, node->ss.ps.state);
+	slot = st->fallback != NULL ? ExecProcNode(st->fallback) : ExecScan(&node->ss, agg_next, agg_recheck);
 
 	MemoryContextSwitchTo(old);
 	return slot;
@@ -715,8 +738,10 @@ agg_rescan(CustomScanState *node)
 {
 	SiftAggState    *st = (SiftAggState *) node;
 
-	if (st->fallback != NULL && node->ss.ps.chgParam == NULL)
-		ExecReScan(st->fallback);
+	if ((st->fallback != NULL || (st->path_avgs && node->custom_ps != NIL)) && node->ss.ps.chgParam == NULL)
+		ExecReScan(linitial(node->custom_ps));
+	if (st->path_avgs)
+		st->fallback = NULL;
 	(void) agg_run_end(st);
 	st->rows = NULL;
 	st->gpu = (SiftAggGpu) {0};

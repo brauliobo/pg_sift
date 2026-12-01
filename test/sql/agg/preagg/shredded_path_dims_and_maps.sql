@@ -78,4 +78,32 @@ SELECT check_cube($q$SELECT grp_id, min((meta->>'k1')::float8), max((meta->>'k2'
 
 DROP TABLE fact;
 DROP FUNCTION check_cube(text, boolean);
+
+SET plan_cache_mode = force_generic_plan;
+
+CREATE TABLE facts (counter_a int, set_id int, metrics jsonb);
+INSERT INTO facts
+SELECT i, i % 2, jsonb_build_object('value_num', i % 5) FROM generate_series(1, 80) i;
+CREATE INDEX facts_metrics ON facts USING sift_col (counter_a, set_id, metrics)
+WITH (key_order = 'set_id', paths = 'metrics.* float8');
+VACUUM (ANALYZE) facts;
+
+PREPARE path_avg(int) AS
+    SELECT avg((metrics->>'value_num')::float8) FROM facts WHERE set_id = $1;
+EXECUTE path_avg(0);
+UPDATE facts SET metrics = '{"value_num":1e300}' WHERE counter_a = 1;
+
+\set VERBOSITY sqlstate
+EXECUTE path_avg(1);
+EXECUTE path_avg(0);
+VACUUM (ANALYZE) facts;
+EXECUTE path_avg(1);
+SELECT avg((metrics->>'value_num')::float8) FROM facts WHERE counter_a = 1;
+SET sift.agg_exact_float = on;
+EXECUTE path_avg(1);
+SET sift.enable_agg = off;
+EXECUTE path_avg(1);
+
+DEALLOCATE path_avg;
+DROP TABLE facts;
 DROP EXTENSION pg_sift;

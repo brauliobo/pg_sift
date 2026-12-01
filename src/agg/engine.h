@@ -430,6 +430,8 @@ sift_agg_spec_reads_score(const SiftAggSpec *s)
 }
 
 extern Bitmapset *sift_agg_numeric_paths(const SiftAggSpec *spec);
+extern bool sift_agg_path_avg_needs_check(const SiftAggCall *a);
+extern int sift_agg_spec_path_avgs(const SiftAggSpec *spec);
 
 /* What the planner side tells of the relation a jsonb qual or read is bound against */
 typedef struct SiftAggRel

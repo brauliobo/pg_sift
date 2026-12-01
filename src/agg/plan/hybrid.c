@@ -90,6 +90,7 @@ sift_agg_source_group_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo 
 
 		if (!sift_agg_plan_bind(&p, s, rel))
 			break;
+		p.check_path_avg = p.ops->zone != NULL && p.ops->jsonb != NULL && p.ops->jsonb->exact_values;
 		ok = sift_agg_compile_on(&p, extra, group_exprs);
 		if (sift_agg_members_again(&p, ok))
 			continue;
