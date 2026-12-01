@@ -377,7 +377,13 @@ sift_stage_bulk_check(Relation rel, SiftTxnStage *st, SiftStagePart *p)
 	MemoryContextSwitchTo(caller);
 	end_scratch(scratch);
 	if (written)
+	{
+		const SiftF2HostOps *host = sift_f2_store_open(rel)->host;
+
 		sift_stage_renew_part(st, victim);
+		if (host->on_stage_written != NULL)
+			host->on_stage_written(rel);
+	}
 	else
 		sift_stage_flush_rows(rel, st, false);
 	if (st->total_rows == 0)
@@ -599,4 +605,6 @@ sift_stage_flush_rows(Relation rel, SiftTxnStage *st, bool at_end)
 	end_scratch(scratch);
 	if (st->host_stage != NULL)
 		st->host_event(rel, st, at_end ? SIFT_STAGE_FLUSH_AT_END : SIFT_STAGE_FLUSH, 0, 0);
+	if (sift_f2_store_open(rel)->host->on_stage_written != NULL)
+		sift_f2_store_open(rel)->host->on_stage_written(rel);
 }

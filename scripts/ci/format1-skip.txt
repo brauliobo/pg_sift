@@ -53,11 +53,11 @@ installcheck-table/f2/copy_schema_evol installcheck-table/f2/delete_chunks insta
 installcheck-table/f2/drop_in_txn installcheck-table/f2/drop_parts_before installcheck-table/f2/fast_fetch
 installcheck-table/f2/fetch installcheck-table/f2/join_parts installcheck-table/f2/jsonb_paths
 installcheck-table/f2/key_order_check installcheck-table/f2/lock_escalation installcheck-table/f2/narrow_delta
-installcheck-table/f2/native_strings installcheck-table/f2/native_strings_legacy installcheck-table/f2/param_quals
+installcheck-table/f2/native_strings installcheck-table/f2/native_strings_legacy installcheck-table/f2/onconflict_partial_unique_stage installcheck-table/f2/param_quals
 installcheck-table/f2/partition_point
 installcheck-table/f2/parity installcheck-table/f2/pgstat installcheck-table/f2/plans
 installcheck-table/f2/rename_column_options installcheck-table/f2/row_pack installcheck-table/f2/scan_pacer
-installcheck-table/f2/temp installcheck-table/f2/temp_shm installcheck-table/f2/tid_range
+installcheck-table/f2/staged_rowlock_bound installcheck-table/f2/temp installcheck-table/f2/temp_shm installcheck-table/f2/tid_range
 installcheck-table/f2/truncate installcheck-table/f2/unified_parity installcheck-table/f2/update_indexed
 installcheck-table/f2/vacuum_chunk installcheck-table/f2/vacuum_full_key installcheck-table/options_unapplied
 installcheck-table/paths installcheck-table/wide_dict_limit

@@ -7,8 +7,10 @@
 #include "postgres.h"
 
 #include "access/relation.h"
+#include "access/tableam.h"
 #include "catalog/index.h"
 #include "catalog/namespace.h"
+#include "catalog/pg_am_d.h"
 #include "catalog/pg_inherits.h"
 #include "commands/defrem.h"
 #include "commands/tablecmds.h"
@@ -159,6 +161,77 @@ statement_tables(Node *parse, LOCKMODE *lock, Oid *named)
 }
 
 /* A sift_table that is a partition of a published table is published, which the catalog says only once the statement has made it a partition */
+static bool
+has_brin_index(Relation rel)
+{
+	List	   *indexes = RelationGetIndexList(rel);
+	bool		found = false;
+
+	foreach_oid(idx, indexes)
+	{
+		if (get_rel_relam(idx) == BRIN_AM_OID)
+		{
+			found = true;
+			break;
+		}
+	}
+	list_free(indexes);
+	return found;
+}
+
+static void
+check_brin_guard(Node *parse)
+{
+	if (!sift_db_has_extension())
+		return;
+	if (IsA(parse, IndexStmt))
+	{
+		IndexStmt  *stmt = castNode(IndexStmt, parse);
+
+		if (stmt->accessMethod != NULL && strcmp(stmt->accessMethod, "brin") == 0)
+		{
+			Oid			relid = RangeVarGetRelid(stmt->relation, NoLock, true);
+
+			if (OidIsValid(relid) && (sift_relid_is_sift_table(relid) ||
+									  (stmt->relation->inh && has_subclass(relid) && any_sift_table(find_all_inheritors(relid, NoLock, NULL)))))
+			{
+				relid = lock_owned(stmt->relation, ShareUpdateExclusiveLock);
+				if (OidIsValid(relid))
+					ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+									errmsg("BRIN indexes are not supported on sift_table \"%s\"", stmt->relation->relname),
+									errhint("Use a B-tree index instead; sift_table keeps per-granule min/max zones.")));
+			}
+		}
+	}
+	else if (IsA(parse, AlterTableStmt) && castNode(AlterTableStmt, parse)->objtype == OBJECT_TABLE)
+	{
+		AlterTableStmt *stmt = castNode(AlterTableStmt, parse);
+
+		foreach_ptr(AlterTableCmd, cmd, stmt->cmds)
+		{
+			if (cmd->subtype == AT_SetAccessMethod &&
+				strcmp(cmd->name != NULL ? cmd->name : default_table_access_method, "sift_table") == 0)
+			{
+				Oid			relid = lock_owned(stmt->relation, AccessExclusiveLock);
+
+				if (OidIsValid(relid))
+				{
+					Relation	rel = relation_open(relid, NoLock);
+					bool		brin = has_brin_index(rel);
+
+					relation_close(rel, NoLock);
+					if (brin)
+						ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+										errmsg("cannot set access method of table \"%s\" to sift_table while it has a BRIN index",
+											   stmt->relation->relname),
+										errhint("Drop the BRIN index first, or keep the table on heap.")));
+				}
+				break;
+			}
+		}
+	}
+}
+
 static void
 check_partition_publication(RangeVar *child)
 {
@@ -169,7 +242,18 @@ check_partition_publication(RangeVar *child)
 		return;
 	rel = relation_open(relid, NoLock);
 	if (sift_tbl_is_table(rel))
+	{
+		if (has_brin_index(rel))
+		{
+			char	   *name = pstrdup(RelationGetRelationName(rel));
+
+			relation_close(rel, NoLock);
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+							errmsg("BRIN indexes are not supported on sift_table \"%s\"", name),
+							errhint("Drop the BRIN index from the partitioned table or use a B-tree index.")));
+		}
 		sift_tbl_check_publication(rel);
+	}
 	relation_close(rel, NoLock);
 }
 
@@ -373,6 +457,7 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 	List	   *formats = formats_of(relids);
 	List	   *rebuilt = named_indexes(parse);
 
+	check_brin_guard(parse);
 	each_table(relids, formats, named, parse, call_before);
 	PG_TRY();
 	{

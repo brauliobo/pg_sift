@@ -108,8 +108,9 @@ extern void sift_rowlock_stripe_acquire(SiftRowLockTable *t, int si, LWLockMode 
 /* The chunks the removes under the stripe lock just let go of emptied, given back to the area */
 extern void sift_rowlock_free_emptied(void);
 
-/* The entry of the key in the stripe, or NULL */
+/* The entry of the key in the stripe, or NULL; *tag (if non-NULL) receives the tag byte pointer */
 extern SiftRowLockEntry *sift_rowlock_find(SiftRowLockTable *t, int si, const SiftRowLockKey *k);
+extern SiftRowLockEntry *sift_rowlock_find_tagged(SiftRowLockTable *t, int si, const SiftRowLockKey *k, uint8 **tag);
 
 /* Whether sift_rowlock_add takes no memory from the area: the table or the head chunk has a free slot */
 extern bool sift_rowlock_has_room(SiftRowLockTable *t, int si);
@@ -138,6 +139,7 @@ extern void sift_rowlock_reset(SiftRowLockTable *t, int si, SiftRowLockEntry *e,
 /* Removes entry e of the stripe: the last one takes its place, of the head chunk where it has one and the area is mapped (a loop that removes goes on with the same position); a chunk it empties
  * waits for sift_rowlock_free_emptied, and it takes none */
 extern void sift_rowlock_remove(SiftRowLockTable *t, int si, SiftRowLockEntry *e);
+extern void sift_rowlock_remove_tagged(SiftRowLockTable *t, int si, SiftRowLockEntry *e, uint8 *tag);
 
 /* Calls drop on every entry of the stripe, and removes the ones it says true for; the oldest committed update left is what the stripe keeps */
 typedef bool (*SiftRowLockSweepFn) (SiftRowLockEntry *e, void *arg);

@@ -16,7 +16,8 @@ bool
 sift_tbl_rowlock_spec_done(Relation rel, uint64 tid, bool succeeded)
 {
 	int			si;
-	SiftRowLockEntry *e = sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &si);
+	uint8	   *tag = NULL;
+	SiftRowLockEntry *e = sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &si, &tag);
 	bool		need_flush = false;
 
 	if (e == NULL)
@@ -26,7 +27,7 @@ sift_tbl_rowlock_spec_done(Relation rel, uint64 tid, bool succeeded)
 	else
 	{
 		sift_spec_aborted(e);
-		sift_tbl_rowlock_drop_idle(si, e);
+		sift_tbl_rowlock_drop_idle(si, e, tag);
 	}
 	sift_tbl_rowlock_unlock(si);
 	return need_flush;
@@ -36,7 +37,7 @@ void
 sift_tbl_rowlock_staged_flushed(Relation rel, uint64 tid)
 {
 	int			si;
-	SiftRowLockEntry *e = sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &si);
+	SiftRowLockEntry *e = sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &si, NULL);
 
 	if (e == NULL)
 		return;
@@ -67,13 +68,14 @@ forget_written(SiftRowLockTable *table, const RelFileLocator *loc, const uint64 
 			for (uint32 at = head[si]; at != 0; at = next[at - 1])
 			{
 				SiftRowLockKey k = {.locator = *loc,.tid = tids[at - 1]};
-				SiftRowLockEntry *e = sift_rowlock_find(table, si, &k);
+				uint8	   *tag = NULL;
+				SiftRowLockEntry *e = sift_rowlock_find_tagged(table, si, &k, &tag);
 
 				if (e != NULL && (e->flags & (SIFT_ROWLOCK_STAGED_INSERT | SIFT_ROWLOCK_SPECULATIVE)) == SIFT_ROWLOCK_STAGED_INSERT &&
 					TransactionIdIsCurrentTransactionId(XidFromFullTransactionId(e->updater_fxid)))
 				{
 					sift_spec_flushed(e);
-					sift_tbl_rowlock_drop_idle(si, e);
+					sift_tbl_rowlock_drop_idle(si, e, tag);
 				}
 			}
 			sift_tbl_rowlock_unlock(si);
@@ -89,7 +91,7 @@ sift_tbl_rowlock_staged_written(Relation rel)
 	uint64	   *tids;
 	bool	   *held;
 
-	if (ntouched == 0)
+	if (sift_touched_staged_count() == 0)
 		return;
 	tids = palloc(sizeof(uint64) * ntouched);
 	for (uint32 i = 0; i < ntouched; i++)
@@ -107,6 +109,7 @@ sift_tbl_rowlock_staged_written(Relation rel)
 		sift_stage_rows_among(rel, tids, (int) n, held);
 		forget_written(table, &rel->rd_locator, tids, held, n);
 		pfree(held);
+		sift_touched_trim();
 	}
 	pfree(tids);
 }
@@ -115,7 +118,7 @@ uint32
 sift_tbl_rowlock_speculative_token(Relation rel, uint64 tid)
 {
 	int			si;
-	SiftRowLockEntry *e = sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &si);
+	SiftRowLockEntry *e = sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &si, NULL);
 	uint32		token;
 
 	if (e == NULL)
@@ -129,7 +132,7 @@ SiftRowLockPeek
 sift_tbl_rowlock_peek(Relation rel, uint64 tid)
 {
 	int			si;
-	SiftRowLockEntry *e = sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &si);
+	SiftRowLockEntry *e = sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &si, NULL);
 	SiftRowLockPeek p = {0};
 
 	if (e == NULL)

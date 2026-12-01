@@ -49,6 +49,7 @@ typedef struct SubList
 
 SIFT_BACKEND_LOCAL Row **chunks = NULL;
 SIFT_BACKEND_LOCAL uint32 ntouched = 0,
+			nstaged = 0,
 			nchunks = 0,
 			capchunks = 0,
 			ixcap = 0;
@@ -321,6 +322,8 @@ sift_touched_add(const SiftRowLockKey *k, uint64 part_id)
 	link_front(sub_list_for_add(sub), ntouched);
 	if (ixcap != 0)
 		ix_put(ntouched);
+	if (part_id == SIFT_ESC_PART_ALL)
+		nstaged++;
 	ntouched = n;
 	return true;
 }
@@ -351,6 +354,8 @@ sift_touched_remove(uint32 i)
 	int32		moved = -1;
 
 	unlink_entry(i);
+	if (owners[row_at(i)->owner].part_id == SIFT_ESC_PART_ALL)
+		nstaged--;
 	if (ixcap != 0)
 		ix_delete_slot(ix_slot_of(i));
 	if (i != last)
@@ -396,6 +401,12 @@ uint32
 sift_touched_count(void)
 {
 	return ntouched;
+}
+
+uint32
+sift_touched_staged_count(void)
+{
+	return nstaged;
 }
 
 SiftTouched
@@ -526,5 +537,5 @@ sift_touched_reset(void)
 	touched_ix = NULL;
 	owners = NULL;
 	subs = NULL;
-	ntouched = nchunks = capchunks = ixcap = nowners = capowners = last_owner = nsubs = capsubs = 0;
+	ntouched = nstaged = nchunks = capchunks = ixcap = nowners = capowners = last_owner = nsubs = capsubs = 0;
 }
