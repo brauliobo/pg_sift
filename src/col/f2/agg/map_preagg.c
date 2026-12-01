@@ -147,7 +147,7 @@ bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 	for (int c = 0; c < m->u->nel; c++)
 		if ((m->dims >> c) & 1)
 		{
-			const SiftVecType want = m->ev[c].type == SVEC_STRVIEW ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
+			const SiftPreaggDimKind want = m->ev[c].type == SVEC_STRVIEW ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
 
 			if ((pb->cdim[c] = col_dim(m, o, cd, c)) < 0 || cd->dim_kind[pb->cdim[c]] != want || (m->ev[c].type != SVEC_STRVIEW && m->ev[c].type != SVEC_I64))
 				return false;

@@ -103,6 +103,9 @@ extern void sift_l0_slab_read_tid(Relation rel, uint64 part_id, BlockNumber head
 /* Writes rb (the rows of the slab, in any order) as a sorted L0 part and commits it with the release of the pages of the chain, under the lock of the partition the caller holds; no part when rb is empty */
 extern void sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, SiftRowBuf *rb, const BlockNumber *pages, int npages);
 
+/* Flushes a cold chain under the caller's partition lock, without routing any writers to shared shards. */
+extern void sift_l0_slab_flush_cold(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber head);
+
 /* The rows of rb (in any order) as a sorted L0 part, written and not committed; false, with no part, when rb is empty */
 extern bool sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, SiftRowBuf *rb, SiftPartDesc *d);
 

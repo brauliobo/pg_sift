@@ -387,22 +387,6 @@ sift_l0_href_read(Relation rel, uint64 part_id, BlockNumber tail, SiftRowBuf *rb
 }
 
 void
-sift_l0_href_flush_chain(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber tail)
-{
-/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
-	SiftRowBuf *rb = sift_rowbuf_new(spec);
-	BlockNumber *pages;
-	uint32		n,
-				npages;
-	SiftL0HeapRef *refs = read_chain(rel, part_id, tail, &n, &pages, &npages);
-
-	sift_href_rows(rel, NULL, NULL, refs, n, rb);
-	sift_l0_slab_publish(rel, part_id, key_lo, spec, rb, pages, (int) npages);
-	sift_rowbuf_free(rb);
-	pfree(refs);
-}
-
-void
 sift_l0_slab_request_flush(Relation rel, uint64 part_id)
 {
 	(void) sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, part_id);

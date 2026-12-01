@@ -31,11 +31,15 @@ lsn() { sql primary "SELECT pg_current_wal_insert_lsn()"; }
 count() { sql primary "SELECT count(*) FROM t"; }
 # the pushdown and the heap answer the same, and the index verifies
 same() {
-	local node=$1 a b
+	local node=$1 a b verified rc=0
 	a=$(sql "$node" "SET sift.enable_agg = on" "SET max_parallel_workers_per_gather = 0" "SELECT count(*) || '/' || coalesce(sum(amount), 0) || '/' || coalesce(sum(id), 0) FROM t WHERE k < 60" | tail -1)
 	b=$(sql "$node" "SET sift.enable_agg = off" "SET max_parallel_workers_per_gather = 0" "SET enable_indexscan = off" "SELECT count(*) || '/' || coalesce(sum(amount), 0) || '/' || coalesce(sum(id), 0) FROM t WHERE k < 60" | tail -1)
-	[[ $a == "$b" ]] || { diag "$node: pushdown $a, heap $b"; return 1; }
-	[[ -z $(sql "$node" "SELECT sift.col_verify('t_idx', true)" 2>&1) ]]
+	[[ $a == "$b" ]] || { diag "$node: pushdown $a, heap $b"; rc=1; }
+	if ! verified=$(sql "$node" "SELECT sift.col_verify('t_idx', true)" 2>&1) || [[ -n $verified ]]; then
+		diag "$node: $verified"
+		rc=1
+	fi
+	return "$rc"
 }
 
 same_rows() { [[ $(sql primary "SELECT count(*), sum(id) FROM t") == "$(sql standby "SELECT count(*), sum(id) FROM t")" ]] && same standby; }
