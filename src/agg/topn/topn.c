@@ -12,7 +12,6 @@
 #include "executor/executor.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
-#include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
@@ -428,7 +427,7 @@ rows_total(const TopNPlan *p, double k)
 		width += avg > 0 ? avg : get_typavgwidth(p->spec.key[i].typid, -1);
 	}
 	sift_agg_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan);
-	cost_sort(&sort, p->root, NIL, 0, scan + fetch * rows + cpu_operator_cost * p->rel->tuples * list_length(p->quals),
+	sift_cost_sort(&sort, p->root, NIL, 0, scan + fetch * rows + cpu_operator_cost * p->rel->tuples * list_length(p->quals),
 			  rows, width, cpu_operator_cost * (p->spec.nkeys - 1), work_mem, p->spec.with_ties ? -1 : k);
 	return sort.startup_cost + (cpu_tuple_cost + (payload ? fetch : 0)) * Min(k, rows);
 }

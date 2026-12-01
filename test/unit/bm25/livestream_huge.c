@@ -40,6 +40,12 @@ sift_grp_count(const sift_grp *g)
 	return NPOST;
 }
 
+uint64_t
+sift_grp_count_mask(const sift_grp *g, const uint64_t mask[4])
+{
+	return NPOST;
+}
+
 uint32_t
 sift_grp_tids(const sift_grp *g, const uint64_t *mask, sift_tid *out)
 {
@@ -69,26 +75,27 @@ postings(void *arg, const SiftKey *keys, const uint8 *tf, const uint16 *dl, cons
 
 static const SiftSegSink sink = {.postings = postings};
 static Stream s;
-static sift_grp g;
+static sift_grp g = {.pages = {1}};
 
 static void
 group(void *arg)
 {
-	stream_group(&s, NULL, &g, (SiftPosReader *) rec);
+	stream_group_tf(&s, NULL, &g);
+	stream_slice_add(&s, &g, s.dc.newest, 0, 0, (SiftPosReader *) rec);
 }
 
 /* A stream whose one SB has NPOST docs on its first page, each of dl 1 */
 static void
 stream_init(void)
 {
-	static SBDocs e = {.len = {NPOST}};
+	static SBDocs e = {.bits = 8,.start = {0, NPOST}};
 	static SBDocs *sb = &e;
-	static uint16 dl[NPOST];
+	static uint8 dl[NPOST];
 
 	for (int i = 0; i < NPOST; i++)
 		dl[i] = 1;
 	e.dl = dl;
-	s = (Stream) {.sink = &sink,.dc = {.mcxt = CurrentMemoryContext,.sb = &sb,.newest = &e,.oldest = &e}};
+	s = (Stream) {.sink = &sink,.field = -1,.dc = {.mcxt = CurrentMemoryContext,.sb = &sb,.newest = &e,.oldest = &e}};
 	nsent = 0;
 }
 

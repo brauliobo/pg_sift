@@ -13,6 +13,7 @@
 #include "nodes/pathnodes.h"
 #include "nodes/plannodes.h"
 #include "nodes/tidbitmap.h"
+#include "optimizer/cost.h"
 #include "pgtime.h"
 #include "storage/read_stream.h"
 #include "storage/spin.h"
@@ -28,8 +29,6 @@
 #if PG_VERSION_NUM >= 180000
 #include "commands/explain_format.h"
 #include "commands/explain_state.h"
-#else
-#include "optimizer/cost.h"
 #endif
 
 /*
@@ -312,6 +311,14 @@ typedef UpperUniquePath SiftSortedUniquePath;
 #else
 #define SIFT_PLANNER_PARAMS		Query *parse, const char *query_string, int cursorOptions, ParamListInfo boundParams
 #define SIFT_PLANNER_ARGS(q)	(q), query_string, cursorOptions, boundParams
+#endif
+
+#if PG_VERSION_NUM >= 180000
+#define sift_cost_sort(path, root, keys, disabled, cost, rows, width, cmp, mem, limit) \
+	cost_sort((path), (root), (keys), (disabled), (cost), (rows), (width), (cmp), (mem), (limit))
+#else
+#define sift_cost_sort(path, root, keys, disabled, cost, rows, width, cmp, mem, limit) \
+	cost_sort((path), (root), (keys), (cost), (rows), (width), (cmp), (mem), (limit))
 #endif
 
 /* subquery_planner names its plan and takes an alternative root (19); the name is the sub-select's alias, as PostgreSQL's own call of it makes it */

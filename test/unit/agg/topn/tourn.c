@@ -1,6 +1,6 @@
 /*
  * test/unit/agg/topn/tourn.c - the rows WITH TIES of the Top-N tournament (agg/topn/tourn.c): the ties held in memory stay within the bytes the tournament is given, at any work_mem
- * within one allocation, and a result past what one allocation holds fails with 54000 before it is allocated.
+ * within one allocation, and spilled ties are read through the same iterator as the winner.
  */
 #include "postgres.h"
 
@@ -25,12 +25,15 @@ static void
 test_ties_within_bytes(void)
 {
 	SiftTournament *t = sift_tourn_create(CurrentMemoryContext, &spec, 10 * sizeof(SiftTopNWinRow), NULL);
-	uint32		n;
+	SiftTopNWinRow row;
+	uint32		n = 0;
 
 	for (uint64 tid = 1; tid <= 10; tid++)
 		SIFT_CHECK(offer(t, tid));
 	SIFT_CHECKF(t->tie_cap <= t->max_tie_rows, "%u ties held for at most %llu", t->tie_cap, (unsigned long long) t->max_tie_rows);
-	(void) sift_tourn_result(t, &n);
+	sift_tourn_finish(t);
+	while (sift_tourn_next(t, &row))
+		n++;
 	SIFT_CHECKF(n == 10, "the row and its 9 ties: %u", n);
 	sift_tourn_free(t);
 }
@@ -45,23 +48,20 @@ test_ties_one_allocation(void)
 }
 
 static void
-result_fn(void *arg)
-{
-	uint32		n;
-
-	(void) sift_tourn_result(arg, &n);
-}
-
-static void
-test_result_bound(void)
+test_spilled_ties(void)
 {
 	SiftTournament *t = sift_tourn_create(CurrentMemoryContext, &spec, 0, NULL);
 
-	SIFT_CHECK(offer(t, 1));
-	t->tie_spilled = MaxAllocSize / sizeof(SiftTopNWinRow);
-	SIFT_CHECK(!pgshim_try(result_fn, t));
-	SIFT_CHECKF(pgshim_sqlstate == ERRCODE_PROGRAM_LIMIT_EXCEEDED && strstr(pgshim_errmsg, "WITH TIES") != NULL, "%d: %s", pgshim_sqlstate, pgshim_errmsg);
-	pgshim_reset();
+	SiftTopNWinRow row;
+
+	for (uint64 tid = 1; tid <= 4; tid++)
+		SIFT_CHECK(offer(t, tid));
+	SIFT_CHECK(t->tie_spilled == 3);
+	sift_tourn_finish(t);
+	for (uint64 tid = 1; tid <= 4; tid++)
+		SIFT_CHECK(sift_tourn_next(t, &row) && row.tid == tid);
+	SIFT_CHECK(!sift_tourn_next(t, &row));
+	sift_tourn_free(t);
 }
 
 static void
@@ -90,7 +90,7 @@ main(void)
 		test_ties_within_bytes();
 	if (unit_wants("tourn_ties_one_allocation"))
 		test_ties_one_allocation();
-	if (unit_wants("tourn_result_bound"))
-		test_result_bound();
+	if (unit_wants("tourn_spilled_ties"))
+		test_spilled_ties();
 	return sift_check_summary();
 }

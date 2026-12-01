@@ -7,7 +7,6 @@
  * cascades up to depth 2), each layered with lz4 / lz4hc / zstd, plus the per-chunk "pick the smallest" outcome. Throwaway
  * experiments (Gorilla, byte-stream-split, front coding) live here only; what the extension ships is src/col/codec/codec.c.
  */
-#define _GNU_SOURCE
 #include <time.h>
 
 #include "gen.h"
@@ -145,16 +144,21 @@ analyze_int(const Col *c, Acc *acc)
 		{
 			/* PFOR estimate: width W' for most values, the others patched (u16 position + the bits above W') */
 			i64			mn = (i64) v[0];
-			u32			W,
-						bw;
+			u32			mx = 0;
+			u32			W;
 			double		pf;
 
 			for (u32 i = 1; i < n; i++)
 				mn = (i64) v[i] < mn ? (i64) v[i] : mn;
-			for (u32 i = 0, mx = 0; i < n; i++)
-				mx = (u32) (v[i] - (u64) mn) > mx ? (u32) (v[i] - (u64) mn) : mx, W = bits_of(mx);
+			for (u32 i = 0; i < n; i++)
+			{
+				u32			span = (u32) (v[i] - (u64) mn);
+
+				mx = span > mx ? span : mx;
+			}
+			W = bits_of(mx);
 			pf = fr.p ? (double) fr.n : (double) pl.n;
-			for (bw = 0; bw < W; bw++)
+			for (u32 bw = 0; bw < W; bw++)
 			{
 				u32			exc = 0;
 				double		cost;
@@ -227,7 +231,6 @@ analyze_float(const Col *c, Acc *acc)
 /* strings: sorted dictionary of the chunk, plain, front-coded */
 static const char *g_sb;
 static const u32 *g_so;
-static u32 g_sbase;
 static int
 cmp_str(const void *a, const void *b)
 {
@@ -452,8 +455,8 @@ main(int argc, char **argv)
 			g_speed = 1;
 	}
 	{
-		Table		rt = {"orders"},
-					ot = {"items"};
+		Table		rt = {.name = "orders"},
+					ot = {.name = "items"};
 		Table	   *ts[2] = {&rt, &ot};
 		double		set7[5] = {0},
 				bk[2][4][5] = {{{0}}};

@@ -30,12 +30,6 @@ ProcessInterrupts(void)
 	interrupts++;
 }
 
-void *
-repalloc_extended(void *p, Size n, int flags)
-{
-	return (flags & MCXT_ALLOC_HUGE) ? repalloc_huge(p, n) : repalloc(p, n);
-}
-
 MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)
 {
@@ -53,6 +47,12 @@ part_of(void)
 
 SiftPart *
 sift_part_open(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id)
+{
+	return part_of();
+}
+
+SiftPart *
+sift_part_open_desc(Relation rel, const SiftPartDesc *desc, uint32 part_id)
 {
 	return part_of();
 }
@@ -136,7 +136,7 @@ ambiguous_huge(void *arg)
 {
 	Ambiguous  *a = arg;
 
-	a->ambiguous = sift_compact_adoption_ambiguous(NULL, 1, &a->del, a->out, lengthof(a->out));
+	a->ambiguous = !sift_compact_adopt_deletes(NULL, 1, &a->del, a->out, lengthof(a->out));
 }
 
 static void

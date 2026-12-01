@@ -106,7 +106,7 @@ index_tids(void *arg)
 static void
 stamp_chain(void *arg)
 {
-	*(SiftChainStamp *) arg = sift_pend_del_stamp(NULL, 1, 0);
+	*(SiftChainStamp *) arg = sift_pend_del_stamp(NULL, 1, 0, SIFT_PD_CHAIN_UNSETTLED);
 }
 
 int

@@ -61,7 +61,7 @@ spill_wide(void *arg)
 	Wide	   *w = arg;
 
 	w->d->spill = sift_spill_create(w->d->cx, SIFT_SPILL_MIN_PARTS);
-	dist_put_spill(w->d, 1, 7, w->key, WIDE_KEY);
+	dist_put_spill(w->d, 1, 7, 0, w->key, WIDE_KEY);
 }
 
 static void

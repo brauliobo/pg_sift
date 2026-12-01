@@ -43,7 +43,7 @@ sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb)
 }
 
 void
-sift_hitspill_put(SiftHitSpill *s, SiftKey key, float4 score)
+sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score)
 {
 	spilled++;
 }
@@ -97,7 +97,7 @@ grow_ties(void *arg)
 	Ctx		   *c = arg;
 
 	fill((void **) &c->tk.tie, &c->tk.ntie, &c->tk.tiecap, sizeof(SiftHit));
-	tie_add(&c->r, &c->tk, 1, 1);
+	tie_add(&c->r, &c->tk, 1, 1, 1);
 }
 
 static void

@@ -51,10 +51,10 @@ sift_mem_allocset_create(MemoryContext parent, const char *name)
 	return AllocSetContextCreate(parent, "scratch", ALLOCSET_SMALL_SIZES);
 }
 
-const SiftPartitionEntry *
-sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, SiftManifestRead *mr)
+void
+sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, SiftPartitionEntry *locked)
 {
-	return &entry;
+	*locked = entry;
 }
 
 SiftPendDelRec *

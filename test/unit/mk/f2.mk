@@ -6,7 +6,7 @@ F2_TESTS = core/xid_cache core/writer_layout_chkpt col/f2/journal_flush core/f2/
 
 TESTS    += col/f2/preagg_join $(F2_TESTS)
 AUTOSTUB += $(F2_TESTS)
-LIB_col/f2/preagg_join = col/f2/preagg/v2_read.c
+LIB_col/f2/preagg_join = col/f2/preagg/v2_read.c col/f2/preagg/decl.c
 $(foreach t,$(F2_TESTS),$(eval XFLAGS_$(t) = $(XFLAGS_BASE)))
 XFLAGS_col/f2/tier_cache += -Wno-format-truncation
 LIB_col/f2/rowbuf_grow = col/f2/batch.c

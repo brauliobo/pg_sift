@@ -12,12 +12,3 @@ add_size(Size a, Size b)
 	SIFT_CHECK(!__builtin_add_overflow(a, b, &n));
 	return n;
 }
-
-Size
-mul_size(Size a, Size b)
-{
-	Size		n;
-
-	SIFT_CHECK(!__builtin_mul_overflow(a, b, &n));
-	return n;
-}

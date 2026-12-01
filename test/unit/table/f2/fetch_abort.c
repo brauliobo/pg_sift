@@ -33,7 +33,7 @@ sift_f2_store_open(Relation rel)
 }
 
 SiftColDeltaScan *
-sift_col_delta_scan_begin(Relation rel, SiftTblVis *vis, MemoryContext cx)
+sift_col_delta_scan_begin(Relation rel, SiftTblVis *vis, MemoryContext cx, bool point_lookup)
 {
 	if (fail_begin)
 		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
@@ -46,8 +46,14 @@ sift_f2_gbuf_unref(SiftF2GranuleBuf *gb)
 	unrefs++;
 }
 
+bool
+sift_shm_manifest_peek(const RelFileLocator *locator, SiftShmIndexMeta *out)
+{
+	return false;
+}
+
 void
-RegisterXactCallback(XactCallback cb, void *arg)
+sift_xact_callback(XactCallback cb, void *arg)
 {
 }
 
@@ -60,8 +66,9 @@ fetch_other(void *arg)
 int
 main(void)
 {
-	RelationData a = {.rd_id = 16384},
-				b = {.rd_id = 16385};
+	struct TupleDescData desc = {.natts = 1};
+	RelationData a = {.rd_id = 16384,.rd_att = &desc},
+				b = {.rd_id = 16385,.rd_att = &desc};
 	SiftTblF2Fetch *f;
 
 	f = tx_fetch_for(&a);

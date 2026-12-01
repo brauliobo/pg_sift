@@ -9,6 +9,7 @@
 #include <stdio.h>
 
 #include "access/transam.h"
+#include "common/int.h"
 #include "lib/stringinfo.h"
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
@@ -170,6 +171,22 @@ MemoryContextAllocAligned(MemoryContext c, Size n, Size align, int flags)
 	return chunk_alloc(n, align, flags);
 }
 
+Size
+mul_size(Size a, Size b)
+{
+	Size size;
+
+	if (pg_mul_size_overflow(a, b, &size))
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("allocation size overflow")));
+	return size;
+}
+
+void *
+palloc0_mul(Size a, Size b)
+{
+	return palloc0(mul_size(a, b));
+}
+
 void *
 palloc_extended(Size n, int flags)
 {
@@ -191,21 +208,24 @@ palloc0(Size n)
 void *
 repalloc(void *p, Size n)
 {
-	void	   *q = chunk_alloc(n, 16, 0);
-	size_t		old = ((Chunk *) p - 1)->size;
-
-	memcpy(q, p, old < n ? old : n);
-	chunk_free(p);
-	return q;
+	return repalloc_extended(p, n, 0);
 }
 
 void *
 repalloc_huge(void *p, Size n)
 {
-	void	   *q = chunk_alloc(n, 16, MCXT_ALLOC_HUGE);
+	return repalloc_extended(p, n, MCXT_ALLOC_HUGE);
+}
+
+void *
+repalloc_extended(void *p, Size n, int flags)
+{
+	void	   *q = chunk_alloc(n, 16, flags);
 	size_t		old = ((Chunk *) p - 1)->size;
 
-	memcpy(q, p, old < n ? old : n);
+	if (q == NULL)
+		return NULL;
+	memcpy(q, p, Min(old, n));
 	chunk_free(p);
 	return q;
 }
@@ -415,6 +435,15 @@ errfinish(const char *filename, int lineno, const char *funcname)
 	_longjmp(try_jmp, 1);
 }
 
+void
+ReThrowError(ErrorData *edata)
+{
+	pgshim_sqlstate = edata->sqlerrcode;
+	strlcpy(pgshim_errmsg, edata->message, sizeof(pgshim_errmsg));
+	errfinish(edata->filename, edata->lineno, edata->funcname);
+	pg_unreachable();
+}
+
 bool
 pgshim_try(void (*fn) (void *), void *arg)
 {
@@ -489,6 +518,12 @@ SiftTsStem *
 sift_ts_open(const char *config, MemoryContext mcxt)
 {
 	pgshim_unreached("sift_ts_open");
+}
+
+void
+sift_ts_begin(SiftTsStem *ts)
+{
+	pgshim_unreached("sift_ts_begin");
 }
 
 int

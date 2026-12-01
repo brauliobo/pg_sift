@@ -283,7 +283,7 @@ typedef struct Codec
 	uint8	   *raw;
 	uint8	   *comp[2];
 	size_t		clen[2];
-	void	   *ddict;
+	const void *ddict;
 	uint8	   *draw;
 	size_t		drawlen;
 	uint8	   *dcomp;
@@ -372,7 +372,7 @@ test_decode_threads(void)
 	dictlen = sift_colz_zstd_train_dict(dict, 2048, samples, sizes, 300);
 	SIFT_CHECK(dictlen > 0);
 	cdict = sift_colz_zstd_create_cdict(dict, dictlen, 3);
-	c.ddict = sift_colz_zstd_create_ddict(dict, dictlen);
+	c.ddict = sift_colz_zstd_create_ddict(CurrentMemoryContext, dict, dictlen);
 	c.draw = palloc(c.drawlen);
 	words(c.draw, c.drawlen, 1005);
 	c.dcomp = palloc(sift_colz_bound(SIFT_CC_ALG_ZSTD, c.drawlen));
@@ -390,7 +390,6 @@ test_decode_threads(void)
 	SIFT_CHECK(strcmp(pgshim_errmsg, "sift: a wrapped chunk does not decompress to its length") == 0);
 	SIFT_CHECK(sift_test_trap_count() == traps);
 	sift_colz_zstd_free_cdict(cdict);
-	sift_colz_zstd_free_ddict(c.ddict);
 	sift_colz_thread_fini();
 }
 

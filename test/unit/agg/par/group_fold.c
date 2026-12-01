@@ -32,8 +32,8 @@ set_winner(uint32 len)
 {
 	SiftTextSlot *slot = (SiftTextSlot *) &plain[0];
 
-	group.tx = (SiftTextArena) {.cx = CurrentMemoryContext,.buf = palloc(len),.cap = len,.used = len};
-	*slot = (SiftTextSlot) {.n = 1,.v0 = 0,.v1 = len};
+	group.tx = (SiftTextArena) {.cx = CurrentMemoryContext};
+	*slot = (SiftTextSlot) {.n = 1,.v0 = (uintptr_t) sift_tarena_resize(&group.tx, NULL, 0, len),.v1 = len};
 }
 
 /* a participant whose one aggregate is a text MIN, its winner of len bytes in the arena */
@@ -81,7 +81,6 @@ test_export_gives_back_its_buffers(void)
 	enlargeStringInfo(&local.tail, wide);
 	SIFT_CHECKF(par_local_load(&local) >= before + 2 * (uint64) wide, "the load counts the record and the tail: %llu after %llu", (unsigned long long) par_local_load(&local),
 				(unsigned long long) before);
-	set_winner(wide);
 	par_local_export(&local, &sink);
 	SIFT_CHECKF(put_bytes > wide, "the record went: %llu", (unsigned long long) put_bytes);
 	SIFT_CHECKF(local.rec_cap == 0 && local.rec == NULL, "the record buffer is given back: %zu", local.rec_cap);
