@@ -114,8 +114,8 @@ sift_f2_def_top_key(const SiftColDef *d, const char **key, int *len)
 }
 
 /* The leaf of the keys of a map: the text child of its group, named `<map>#key` */
-static bool
-is_map_key(const SiftColDef *d)
+bool
+sift_f2_def_map_key(const SiftColDef *d)
 {
 	const size_t n = d->path != NULL ? strlen(d->path) : 0;
 
@@ -222,7 +222,7 @@ sift_f2_rel(Relation index)
 			f->key_attno[i] = d->attno;
 			f->has_keys = true;
 		}
-		if (is_map_key(d))
+		if (sift_f2_def_map_key(d))
 		{
 			map_key = map_key != NULL ? map_key : palloc0(n * sizeof(bool));
 			map_key[i] = true;

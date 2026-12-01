@@ -362,6 +362,13 @@ sift_emit_object(StringInfo out, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 	appendBinaryStringInfo(out, em->dict, em->dict_len);
 	end_section(out, dir, &nsec, s);
 
+	if (em->map_meas != NULL && em->map_meas->n > 0)
+	{
+		hdr.flags |= SIFT_SMETA_MAP_MEAS;
+		s = begin_section(out, dir, &nsec, SEC_SCOPE_MAP_MEAS);
+		sift_scope_map_meas_write(out, em->map_meas);
+		end_section(out, dir, &nsec, s);
+	}
 	hdr.magic = SIFT_SCOPE_META_MAGIC;
 	hdr.version = SIFT_SCOPE_META_VER;
 	hdr.nkeys = nrecs;
@@ -538,7 +545,7 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	SiftScopeTrailer tr;
 	SiftScopeSecEntry dir[SIFT_SCOPE_SECTIONS_CAP];
 	uint64		len = obj->len;
-	SiftScopeSection hdr;
+	SiftScopeSection hdr, maps;
 	uint32		cnt;
 	uint64		pool,
 				off;
@@ -560,6 +567,9 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 		((m->hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0) != (m->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS) || (m->hdr.flags & (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA)) != (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA))
 		return false;
 	if (!rings_valid(&m->hdr, &m->ntopk_rings) || !filter_valid(&m->hdr))
+		return false;
+	if ((m->hdr.flags & SIFT_SMETA_MAP_MEAS) &&
+		(!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_MAP_MEAS, &maps) || !sift_scope_map_meas_read(&m->map_meas, &maps)))
 		return false;
 	m->len = len;
 	m->partmap = hdr;

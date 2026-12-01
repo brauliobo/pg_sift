@@ -368,6 +368,8 @@ col/f2/scope/cells.c
 col/f2/scope/cur.c
 col/f2/scope/delta.c
 col/f2/scope/ent.c
+col/f2/scope/map_meas.c
+col/f2/scope/map_meas.h
 col/f2/scope/ent_batch.c
 col/f2/scope/int.h
 col/f2/scope/mem.c
@@ -600,6 +602,8 @@ col/f2/cube/int.h
 col/f2/cube/mask.c
 col/f2/cube/mask.h
 col/f2/cube/meta.h
+col/f2/cube/map_meas.c
+col/f2/cube/map_meas.h
 col/f2/cube/object.c
 col/f2/cube/overlay.c
 col/f2/cube/overlay.h

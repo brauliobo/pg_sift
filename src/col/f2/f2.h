@@ -57,6 +57,7 @@ extern int	sift_f2_key_leaf(const SiftF2Rel *f, int attno, const char *key, int 
 /* What a leaf definition makes of its cells: their kind and the hint of their chunk, and the key it is the leaf of at the top of its jsonb document (NULL path or not a top-level key: false) */
 extern SiftCellKind sift_f2_def_kind(const SiftColDef *d);
 extern uint8 sift_f2_def_hint(const SiftColDef *d);
+extern bool sift_f2_def_map_key(const SiftColDef *d);
 extern bool sift_f2_def_top_key(const SiftColDef *d, const char **key, int *len);
 
 /* Whether the index holds a row: a part, a slab or pending deletes in a partition, or a row its transaction staged */

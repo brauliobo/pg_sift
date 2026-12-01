@@ -19,6 +19,7 @@
 
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/scope/map_meas.h"
 
 /* The summary of scope ord as the directory names it, opened in *m with open_flags (the caller closes it; SIFT_SMETA_OPEN_LAZY_TOPK leaves the rings packed for a read of the header and the parts); false when the scope has none */
 bool
@@ -100,7 +101,7 @@ read_bloom(const SiftF2Store *store, const SiftF2ScopeCfg *sc)
 	uint64		bloom = 0;
 
 	for (int l = 0; l < store->ncols; l++)
-		if (sift_f2s_is_table(store) ? l == sc->member_leaf || l == sc->time_leaf || sift_f2s_kept(store, sc->spec, l) : sift_f2s_reads_leaf(store, sc, l))
+		if (sift_f2s_is_table(store) ? l == sc->member_leaf || l == sc->time_leaf || sift_f2s_kept(store, sc->spec, l) || sift_f2s_map_reads(store, sc, l) : sift_f2s_reads_leaf(store, sc, l))
 			bloom |= sift_cd_att_bit(delta_attnum(store, l));
 	return bloom;
 }

@@ -54,6 +54,7 @@ typedef struct ScopeSpec
 	bool		tie_desc;
 	int			ncols;
 	int			col[SCOPE_COLS_MAX];
+	List	   *map_meas;
 	int			naggs;
 	SiftAggCall  *agg;
 } ScopeSpec;

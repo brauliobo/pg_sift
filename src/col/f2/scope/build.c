@@ -26,6 +26,7 @@
 
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/scope/map_meas.h"
 
 /* The relation this backend wrote summaries of that no commit names yet: an abort leaves them to the orphan sweep, which it asks for */
 static RelFileLocator unnamed;
@@ -108,7 +109,7 @@ build_stamps(Relation rel, int ord, const SiftScopeSpec *sp, Snapshot snap, Sift
 static void
 spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, Snapshot snap, uint64 gen, SiftScopeBuildSpec *spec)
 {
-	*spec = (SiftScopeBuildSpec) {.shape = sc->shape,.scope_ord = sc->ord,.member_leaf = sc->member_leaf,.time_leaf = sc->time_leaf,.ntopk_rings = sc->nrings,
+	*spec = (SiftScopeBuildSpec) {.shape = sc->shape,.map_meas = sc->map_meas,.scope_ord = sc->ord,.member_leaf = sc->member_leaf,.time_leaf = sc->time_leaf,.ntopk_rings = sc->nrings,
 	.schema_hash = store->schema->hash,.mem_budget = Max((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4), SIFT_SCOPE_BUILD_MEM_MIN),.meta_epoch = gen};
 	memset(spec->extra_leaf, 0xFF, sizeof(spec->extra_leaf));
 	for (int q = 1; q < sc->nrings; q++)
@@ -210,6 +211,7 @@ static SiftManifestScopeRef
 build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
 {
 	SiftF2ScopeCfg cfg = *base;
+	SiftScopeMapMeasures maps = {0};
 	SiftScopeBuildSpec spec;
 	SiftScopePairMap *pm;
 	SiftF2ScopeParts *p;
@@ -220,13 +222,14 @@ build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg 
 	SiftManifestScopeRef ref;
 
 	cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
-	spec_init(rel, store, &cfg, snap, gen, &spec);
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, true);
 	pm = sift_f2s_build_pairs(heap, rel, &cfg, snap, sift_f2s_key_map(heap, rel, cfg.spec, true));
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, false);
-	spec.flags |= cfg.mem != NULL ? SIFT_SMETA_CODED_MEM : 0;
 	p = sift_f2s_parts_new(rel, store, heap, &cfg, snap, pm, sift_f2s_parts_in_manifest(mr));
 	sift_f2s_parts_of_manifest(p, mr);
+	sift_f2s_maps_infer(p, &cfg, &maps);
+	spec_init(rel, store, &cfg, snap, gen, &spec);
+	spec.flags |= cfg.mem != NULL ? SIFT_SMETA_CODED_MEM : 0;
 	pick_rings(p, &cfg, store, &spec);
 	spec.flags |= physical_clustering(p, pm);
 	spec.nrows = 0;
@@ -539,7 +542,8 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		sift_f2_scope_refreshes.full++;
 		return build_one(heap, rel, store, base, mr, snap);
 	}
-	if (old.hdr.schema_hash != store->schema->hash || sift_f2s_stored_measures(base, &old) != base->shape.nmeas)
+	if (old.hdr.schema_hash != store->schema->hash || !sift_f2s_maps_of(&cfg, store, &old) ||
+		sift_f2s_stored_measures(&cfg, &old) != cfg.shape.nmeas)
 	{
 		sift_scope_meta_close(&old);
 		sift_f2_scope_refreshes.full++;

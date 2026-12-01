@@ -20,6 +20,7 @@
 
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/scope/map_meas.h"
 #include "col/f2/store/jsonb_path.h"
 
 struct GoneGranule
@@ -211,6 +212,11 @@ added_slab(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const SiftRowBuf *r
 		{
 			const int	leaf = sc->meas_leaf[m];
 
+			if (m >= sift_f2s_base_measures(sc))
+			{
+				sift_f2s_map_slab(p, rb, r, m, &a->meas[m][k], &a->meas_null[m][k]);
+				continue;
+			}
 			if (sc->shape.float_meas >> m & 1)
 				memcpy(&a->meas[m][k], &rb->f[leaf][r], sizeof(double));
 			else
@@ -655,7 +661,7 @@ added_slab_of(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftParti
 
 	sift_l0_slab_read(p->rel, e->part_id, e->l0_slab_blk, rb, &p->store->spec, p->snap, &pages, &npages);
 	*rows += rb->n;
-	if (*rows > max_rows || !slab_paths_exact(p, rb))
+	if (*rows > max_rows || !slab_paths_exact(p, rb) || !sift_f2s_maps_slab_exact(p, rb))
 	{
 		sift_rowbuf_free(rb);
 		return false;
@@ -723,6 +729,13 @@ part_path_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf)
 static bool
 part_paths_exact(SiftF2ScopeParts *p)
 {
+	const SiftScopeMapMeasures *maps = p->sc->map_meas;
+
+	for (int m = 0; p->map_meas != 0 && m < maps->n; m++)
+		if (p->map_meas >> maps->entry[m].slot & 1)
+			for (int i = 0; i < p->n + p->nadd; i++)
+				if (p->s[i].part_gen != 0 && !sift_f2s_map_part_exact(p, &p->s[i], &maps->entry[m]))
+					return false;
 	for (int m = 0; p->path_meas >> m; m++)
 		if ((p->path_meas >> m) & 1)
 			for (int i = 0; i < p->n + p->nadd; i++)

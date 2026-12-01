@@ -585,7 +585,7 @@ open_summary(ScopeState *st, EState *estate, const int64 *keys, uint32 nkeys)
 	for (int j = 0; j < sp->naggs; j++)
 		if (sp->agg[j].kind != SAGG_COUNT_STAR)
 			measures |= UINT32_C(1) << sp->agg[j].arg.attno;
-	sc = sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures);
+	sc = sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->map_meas);
 
 	if (sc != NULL && sc->nchanged > 0 && sp->by_month)
 	{
