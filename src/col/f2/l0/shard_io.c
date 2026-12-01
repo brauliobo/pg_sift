@@ -310,17 +310,8 @@ promote(Relation rel, SiftL0ShardShm *shm, uint64 part_id, const uint8 *key_lo, 
 		(void) sift_l0_slab_flush(rel, part_id, key_lo, &sift_f2_store_open(rel)->spec);
 		anchor = NO_BLOCK;
 	}
-	PG_TRY();
-	{
-		sift_href_io_reserve(&h, SIFT_L0_SHARD_ABS_MAX + 1);
-		dir = anchor == NO_BLOCK ? sift_l0_dir_create(&h.io, SIFT_L0_SHARD_ABS_MAX, NO_BLOCK, 1, flags, xid_floor()) :
-			sift_l0_dir_promote(&h.io, anchor, SIFT_L0_SHARD_ABS_MAX, xid_floor());
-	}
-	PG_FINALLY();
-	{
-		sift_href_io_unreserve(&h);
-	}
-	PG_END_TRY();
+	dir = anchor == NO_BLOCK ? sift_l0_dir_create(&h.io, SIFT_L0_SHARD_ABS_MAX, NO_BLOCK, 1, flags, xid_floor()) :
+		sift_l0_dir_promote(&h.io, anchor, SIFT_L0_SHARD_ABS_MAX, xid_floor());
 	commit_anchor(rel, part_id, key_lo, dir);
 	sift_l0_shm_load(&h.io, shm, dir);
 }
@@ -415,7 +406,7 @@ flush_unshared(HotFlush *hf, const SiftPartSpec *spec, BlockNumber anchor)
 /*
  * The three phases of the copy-on-write flush, under the lock of the partition: the active slabs are sealed and writers go on into a new directory, the sealed ones are written out as a
  * part, and the part and the live directory are committed together; the shard stripes are held only while the writers move from one directory to the next. The pages the directories
- * take are reserved first.
+ * take are allocated before locking their buffers.
  */
 static void
 flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0ShardShm *shm, BlockNumber anchor)
@@ -430,7 +421,6 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 		const BlockNumber lock = SIFT_PART_LOCK_BLKNO(hf->part_id);
 
 		f = (SiftL0Flush) {.io = &h.io,.gc = &t->gc,.shm = shm,.floor = xid_floor()};
-		sift_href_io_reserve(&h, SIFT_L0_SHARD_ABS_MAX + 2);
 		if (sift_l0_slab_is_dir(hf->rel, hf->part_id, anchor))
 		{
 			if (pg_atomic_read_u32(&shm->dir_blk) != anchor)
@@ -457,7 +447,6 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 	}
 	PG_FINALLY();
 	{
-		sift_href_io_unreserve(&h);
 		unhold(shm);
 	}
 	PG_END_TRY();

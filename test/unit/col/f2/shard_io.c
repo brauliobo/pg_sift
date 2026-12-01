@@ -1,7 +1,5 @@
 /*
- * test/unit/col/f2/shard_io.c - an error in the set-up of a flush of a hot directory or of a promotion (col/f2/l0/shard_io.c), the load of the directory or the reservation of its pages,
- * gives back the entry of the hot partition the backend holds and every page it reserved: a backend that held on to them would starve the other partitions of entries, and stop at
- * the ninth one.
+ * test/unit/col/f2/shard_io.c - a failed directory load or allocation gives back the hot partition entry held by a flush.
  */
 #include "postgres.h"
 
@@ -13,9 +11,6 @@
 sigjmp_buf *PG_exception_stack;
 ErrorContextCallback *error_context_stack;
 
-static int	reserved,
-			fail_reserve_at = -1;
-static bool fail_load;
 static PGAlignedBlock dir_page;
 char	   *BufferBlocks = dir_page.data;
 
@@ -32,49 +27,38 @@ UnlockReleaseBuffer(Buffer buf)
 	SIFT_CHECK(buf == 1);
 }
 
+bool
+sift_l0_slab_is_href(Relation rel, uint64 part_id, BlockNumber blk)
+{
+	SIFT_CHECK(blk == 7);
+	return false;
+}
+
 void
 pg_re_throw(void)
 {
 	siglongjmp(*PG_exception_stack, 1);
 }
 
-static void
-throw_error(void)
-{
-	pg_re_throw();
-}
-
 static const char *
 read_dir(void *ctx, BlockNumber blk, SiftPageType type)
 {
-	SIFT_CHECK(blk == 7 && type == SIFT_PT_L0_SLAB && fail_load);
-	throw_error();
+	SIFT_CHECK(blk == 7 && type == SIFT_PT_L0_SLAB);
+	pg_re_throw();
 	return NULL;
+}
+
+static BlockNumber
+alloc_page(void *ctx)
+{
+	pg_re_throw();
+	return InvalidBlockNumber;
 }
 
 void
 sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id)
 {
-	*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.read_lock = read_dir}};
-}
-
-void
-sift_href_io_reserve(SiftHrefIo *h, int n)
-{
-	while (h->npool < n)
-	{
-		if (h->npool == fail_reserve_at)
-			throw_error();
-		h->npool++;
-		reserved++;
-	}
-}
-
-void
-sift_href_io_unreserve(SiftHrefIo *h)
-{
-	reserved -= h->npool;
-	h->npool = 0;
+	*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.alloc = alloc_page,.read_lock = read_dir}};
 }
 
 FullTransactionId
@@ -89,96 +73,44 @@ GetOldestNonRemovableTransactionId(Relation rel)
 	return 900;
 }
 
+#ifndef __SANITIZE_THREAD__
 static SiftL0Table t;
 static SiftL0ShardShm entry;
 
-/* fn throws; true when the error reached the test */
-static bool
-fails(void (*fn) (void))
+static void
+test_failed_flush(uint16 flags)
 {
+	HotFlush	hf = {0};
 	volatile bool failed = false;
 
-	reserved = 0;
+	SIFT_L0_SL(dir_page.data)->flags = flags;
+	pg_atomic_init_u32(&entry.dir_blk, 3);
+	pg_atomic_init_u32(&entry.active, 1);
 	PG_TRY();
 	{
-		fn();
+		flush_shared(&hf, NULL, &t, hold(&entry), 7);
 	}
 	PG_CATCH();
 	{
 		failed = true;
 	}
 	PG_END_TRY();
-	fail_load = false;
-	fail_reserve_at = -1;
-	return failed;
+	SIFT_CHECK(failed);
+	SIFT_CHECKF(nheld == 0 && pg_atomic_read_u32(&entry.active) == 0,
+				"a failed flush gives its hot entry back: %d held, %u pins", nheld, pg_atomic_read_u32(&entry.active));
 }
 
-static void
-flush(void)
-{
-	HotFlush	hf = {0};
-
-	pg_atomic_init_u32(&entry.active, 1);
-	flush_shared(&hf, NULL, &t, hold(&entry), 7);
-}
-
-static void
-promote_new(void)
-{
-	promote(NULL, &entry, 1, NULL, NO_BLOCK, false);
-}
-
-static void
-test_flush_load_fails(void)
-{
-	pg_atomic_init_u32(&entry.dir_blk, 3);
-	fail_load = true;
-	SIFT_CHECK(fails(flush));
-	SIFT_CHECKF(nheld == 0 && pg_atomic_read_u32(&entry.active) == 0, "a flush whose directory does not load gives its entry back: %d held, %u pins", nheld, pg_atomic_read_u32(&entry.active));
-}
-
-static void
-test_flush_reserve_fails(void)
-{
-	pg_atomic_init_u32(&entry.dir_blk, 7);
-	fail_reserve_at = 3;
-	SIFT_CHECK(fails(flush));
-	SIFT_CHECKF(nheld == 0 && pg_atomic_read_u32(&entry.active) == 0 && reserved == 0, "a flush that cannot reserve its pages gives them and its entry back: %d held, %d reserved", nheld, reserved);
-}
-
-static void
-test_promote_reserve_fails(void)
-{
-	fail_reserve_at = 5;
-	SIFT_CHECK(fails(promote_new));
-	SIFT_CHECKF(reserved == 0, "a promotion that cannot reserve its pages gives them back: %d reserved", reserved);
-}
-
-/* More errors than a backend holds entries: every one is given back, none is held at the ninth */
-static void
-test_many_errors(void)
-{
-	pg_atomic_init_u32(&entry.dir_blk, 3);
-	for (int i = 0; i <= HELD_MAX; i++)
-	{
-		fail_load = true;
-		SIFT_CHECK(fails(flush));
-	}
-	SIFT_CHECKF(nheld == 0 && pg_atomic_read_u32(&entry.active) == 0, "no entry stays held: %d", nheld);
-}
+#endif
 
 int
 main(void)
 {
 	pgshim_keep();
-	SIFT_L0_SL(dir_page.data)->flags = SIFT_L0_SLAB_SHARD_DIR;
 #ifndef __SANITIZE_THREAD__
-	/* one thread; ThreadSanitizer does not find the jmp_buf of a PG_TRY that the ERROR goes to */
-	test_flush_load_fails();
-	test_flush_reserve_fails();
-	test_promote_reserve_fails();
-	if (sift_check_failures == 0)
-		test_many_errors();
+	/* ThreadSanitizer does not find the jmp_buf of a PG_TRY that the ERROR goes to */
+	for (int i = 0; i <= HELD_MAX; i++)
+		test_failed_flush(SIFT_L0_SLAB_SHARD_DIR);
+	test_failed_flush(0);
 #endif
 	return sift_check_summary();
 }
