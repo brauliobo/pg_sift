@@ -307,7 +307,7 @@ promote(Relation rel, SiftL0ShardShm *shm, uint64 part_id, const uint8 *key_lo, 
 	sift_href_io_init(&h, rel, (uint32) part_id);
 	if (anchor != NO_BLOCK && !(href && tail_is_open_refs(&h.io, anchor)))
 	{
-		(void) sift_l0_slab_flush(rel, part_id, key_lo, &sift_f2_store_open(rel)->spec);
+		sift_l0_slab_flush_cold(rel, part_id, key_lo, &sift_f2_store_open(rel)->spec, anchor);
 		anchor = NO_BLOCK;
 	}
 	dir = anchor == NO_BLOCK ? sift_l0_dir_create(&h.io, SIFT_L0_SHARD_ABS_MAX, NO_BLOCK, 1, flags, xid_floor()) :

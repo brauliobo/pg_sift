@@ -582,9 +582,8 @@ sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 	pfree(rel_ext);
 }
 
-/* The chain of batches at head, written out as a part; the caller holds the lock of the partition */
-static void
-flush_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber head)
+void
+sift_l0_slab_flush_cold(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber head)
 {
 /* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	SiftRowBuf *rb = sift_rowbuf_new(spec);
@@ -593,6 +592,7 @@ flush_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartS
 
 	sift_l0_slab_read(rel, part_id, head, rb, spec, NULL, &pages, &npages);
 	sift_l0_slab_publish(rel, part_id, key_lo, spec, rb, pages, npages);
+	pfree(pages);
 	sift_rowbuf_free(rb);
 }
 
@@ -627,12 +627,7 @@ sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sift
 		part_id = requested;
 	}
 	if (!sift_l0_hot_flush(rel, part_id, key_lo, spec, head))
-	{
-		if (sift_l0_slab_is_href(rel, part_id, head))
-			sift_l0_href_flush_chain(rel, part_id, key_lo, spec, head);
-		else
-			flush_batches(rel, part_id, key_lo, spec, head);
-	}
+		sift_l0_slab_flush_cold(rel, part_id, key_lo, spec, head);
 	sift_manifest_find_key(rel, key_lo, &entry);
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	UnlockPage(rel, flush_lock, ExclusiveLock);
