@@ -129,7 +129,9 @@ sift_dv_merge(const SiftDv *base, const SiftDvMark *marks, int n, uint64 part_ge
 	dv->part_gen = part_gen;
 	dv->dv_gen = dv_gen;
 	dv->ngranules = ngranules;
-	dv->gran = palloc0((ngranules + 1) * sizeof(SiftDvGran));
+	/* check-memory: allow one granule slot per granule of the part being merged */
+	dv->gran = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) ngranules + 1) * sizeof(SiftDvGran));
+	memset(dv->gran, 0, ((Size) ngranules + 1) * sizeof(SiftDvGran));
 	while (b < nbase || i < n)
 	{
 		uint32		gid = b == nbase ? t[i].granule : i == n ? base->gran[b].granule_id : Min(base->gran[b].granule_id, t[i].granule);
@@ -366,14 +368,15 @@ read_stream(Relation rel, const SiftPartDesc *desc, uint32 *len)
 	char	   *bytes;
 
 	*len = ((const SiftDvHeaderData *) SiftPageGetData(BufferGetPage(buf)))->stream_len;
-	if (*len < sizeof(SiftDvHeaderData) || *len > SIFT_PAYLOAD_BYTES(desc->dv_nblocks))
+	if (*len < sizeof(SiftDvHeaderData) || (uint64) *len > SIFT_PAYLOAD_BYTES(desc->dv_nblocks))
 		SIFT_SEG_CORRUPT(rel, desc->part_gen, "The deletion vector at block %u claims %u bytes in %u blocks.", desc->dv_blk, *len, desc->dv_nblocks);
-	bytes = palloc(*len);
-	for (uint32 from = 0, p = 0; from < *len; from += SIFT_PAGE_PAYLOAD, p++)
+	/* check-memory: allow the deletion vector stream of one part */
+	bytes = MemoryContextAllocHuge(CurrentMemoryContext, *len);
+	for (uint64 from = 0, p = 0; from < *len; from += SIFT_PAGE_PAYLOAD, p++)
 	{
-		buf = p == 0 ? buf : sift_blk_read(rel, desc->dv_blk + p, BUFFER_LOCK_SHARE);
-		sift_page_expect(rel, BufferGetPage(buf), desc->dv_blk + p, SIFT_PT_DELVEC, desc->dv_gen, SIFT_PART_ID_ANY);
-		memcpy(bytes + from, SiftPageGetData(BufferGetPage(buf)), Min(*len - from, (uint32) SIFT_PAGE_PAYLOAD));
+		buf = p == 0 ? buf : sift_blk_read(rel, (BlockNumber) ((uint64) desc->dv_blk + p), BUFFER_LOCK_SHARE);
+		sift_page_expect(rel, BufferGetPage(buf), (BlockNumber) ((uint64) desc->dv_blk + p), SIFT_PT_DELVEC, desc->dv_gen, SIFT_PART_ID_ANY);
+		memcpy(bytes + from, SiftPageGetData(BufferGetPage(buf)), Min((uint64) *len - from, (uint64) SIFT_PAGE_PAYLOAD));
 		UnlockReleaseBuffer(buf);
 	}
 	return bytes;
@@ -525,7 +528,9 @@ sift_dv_image_read(Relation rel, const SiftPartDesc *desc, const uint16 *granule
 	sift_xid_horizon_init(&hc, InvalidFullTransactionId);
 	img->bytes = w.bytes;
 	img->base_len = w.base_len;
-	img->g = palloc((((const SiftDvHeaderData *) w.bytes)->ndirty_granules + w.tail->ndirty + 1) * sizeof(ImageGran));
+	/* check-memory: allow one image entry per dirty granule of the deletion vector */
+	img->g = MemoryContextAllocHuge(CurrentMemoryContext,
+									((Size) ((const SiftDvHeaderData *) w.bytes)->ndirty_granules + w.tail->ndirty + 1) * sizeof(ImageGran));
 	*unaborted = false;
 	while (sift_dv_walk_next(&w, &g))
 	{

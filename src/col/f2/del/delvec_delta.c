@@ -29,7 +29,8 @@
 uint32
 sift_dvd_base_crc(const char *bytes, uint32 base_len)
 {
-	char	   *tmp = palloc(base_len);
+	/* check-memory: allow the base vector copy while computing its delta-tail checksum */
+	char	   *tmp = MemoryContextAllocHuge(CurrentMemoryContext, base_len);
 	uint32		crc;
 
 	memcpy(tmp, bytes, base_len);
@@ -360,30 +361,75 @@ sift_dvd_read_tail(SiftDv *dv, const char *bytes, uint32 from, uint32 len, const
 	buckets_init(&bs);
 	for (uint32 pos = from; pos < len && why == NULL;)
 	{
-		SiftDvDeltaChunkHdr c = {0};
-		uint32		need = 0;
+		uint16		magic,
+					nmarks = 0,
+					chunk_flags = 0;
+		uint32		granule_id = 0,
+					need = 0;
+		TransactionId xmax = InvalidTransactionId;
+		CommandId	cmax = 0;
+		Size		hdr_bytes = 0;
 
-		if (len - pos < sizeof(c))
+		if (len - pos < sizeof(uint16))
 			why = "a chunk of the delta tail is cut off";
 		else
 		{
-			memcpy(&c, bytes + pos, sizeof(c));
-			need = SIFT_DV_CHUNK_BYTES(c.nmarks);
+			memcpy(&magic, bytes + pos, sizeof(magic));
+			if (magic == SIFT_DV_DELTA_MAGIC)
+			{
+				SiftDvDeltaChunkHdr c = {0};
+
+				if (len - pos < sizeof(c))
+					why = "a chunk of the delta tail is cut off";
+				else
+				{
+					memcpy(&c, bytes + pos, sizeof(c));
+					hdr_bytes = sizeof(c);
+					granule_id = c.granule_id;
+					nmarks = c.nmarks;
+					chunk_flags = c.chunk_flags;
+					xmax = c.xmax;
+					cmax = c.cmax;
+					need = SIFT_DV_CHUNK_BYTES(nmarks);
+				}
+			}
+			else if (magic == SIFT_DV_DELTA_MAGIC32)
+			{
+				SiftDvDeltaChunkHdr32 c = {0};
+
+				if (len - pos < sizeof(c))
+					why = "a chunk of the delta tail is cut off";
+				else
+				{
+					memcpy(&c, bytes + pos, sizeof(c));
+					if (c.pad != 0)
+						why = "a chunk of the delta tail has non-zero padding";
+					hdr_bytes = sizeof(c);
+					granule_id = c.granule_id;
+					nmarks = c.nmarks;
+					chunk_flags = c.chunk_flags;
+					xmax = c.xmax;
+					cmax = c.cmax;
+					need = SIFT_DV_CHUNK32_BYTES(nmarks);
+				}
+			}
+			else
+				why = "a chunk of the delta tail has no magic, no rows, a granule that is not in the part or flags that are not its";
 		}
-		if (why == NULL && (c.magic != SIFT_DV_DELTA_MAGIC || c.nmarks == 0 || c.nmarks > SIFT_DV_DELTA_MAX_MARKS || c.granule_id >= ngranules || (c.chunk_flags & ~SIFT_DV_DELTA_SETTLED) != 0))
+		if (why == NULL && (nmarks == 0 || nmarks > SIFT_DV_DELTA_MAX_MARKS || granule_id >= ngranules || (chunk_flags & ~SIFT_DV_DELTA_SETTLED) != 0))
 			why = "a chunk of the delta tail has no magic, no rows, a granule that is not in the part or flags that are not its";
-		if (why == NULL && (need > len - pos || ((c.chunk_flags & SIFT_DV_DELTA_SETTLED) != 0 && (c.xmax != InvalidTransactionId || c.cmax != 0))))
+		if (why == NULL && (need > len - pos || ((chunk_flags & SIFT_DV_DELTA_SETTLED) != 0 && (xmax != InvalidTransactionId || cmax != 0))))
 			why = "a chunk of the delta tail lies outside the vector or is settled and has a deleter";
 		if (why == NULL)
 		{
-			uint16	   *rows = palloc(c.nmarks * sizeof(uint16));
+			uint16	   *rows = palloc(nmarks * sizeof(uint16));
 
-			memcpy(rows, bytes + pos + sizeof(c), c.nmarks * sizeof(uint16));
-			for (uint32 r = 0; r < c.nmarks && why == NULL; r++)
-				if (rows[r] >= granule_rows[c.granule_id] || (r > 0 && rows[r] <= rows[r - 1]))
+			memcpy(rows, bytes + pos + hdr_bytes, nmarks * sizeof(uint16));
+			for (uint32 r = 0; r < nmarks && why == NULL; r++)
+				if (rows[r] >= granule_rows[granule_id] || (r > 0 && rows[r] <= rows[r - 1]))
 					why = "a chunk of the delta tail lists a row out of order or out of range";
 			if (why == NULL)
-				bucket_add(&bs, c.granule_id, granule_rows[c.granule_id], rows, c.nmarks, (SiftDvXmaxEntry) {c.xmax, c.cmax}, ops);
+				bucket_add(&bs, granule_id, granule_rows[granule_id], rows, nmarks, (SiftDvXmaxEntry) {xmax, cmax}, ops);
 			pfree(rows);
 			pos += need;
 		}
@@ -429,7 +475,9 @@ sift_dvd_deserialize(const char *bytes, uint32 len, uint64 part_gen, uint64 dv_g
 	dv->ngranules = h->ngranules;
 	dv->stream_flags = h->flags;
 	dv->stream_xid_max = h->xid_max;
-	dv->gran = palloc0(Max(h->ndirty_granules, 1) * sizeof(SiftDvGran));
+	/* check-memory: allow one granule slot per dirty granule of the deletion vector */
+	dv->gran = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(h->ndirty_granules, 1) * sizeof(SiftDvGran));
+	memset(dv->gran, 0, (Size) Max(h->ndirty_granules, 1) * sizeof(SiftDvGran));
 	for (uint32 i = 0; i < h->ndirty_granules && *why == NULL; i++)
 	{
 		*why = sift_dvd_read_granule(&dv->gran[dv->ndirty], &ent[i], i > 0 ? &ent[i - 1] : NULL, h, bytes, base_len, granule_rows);
@@ -513,20 +561,20 @@ sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStream *streams,
 		const char *bytes = streams[i].bytes;
 		const uint32 len = streams[i].len;
 		const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
-		uint32		npages = SIFT_PAYLOAD_PAGES(len);
+		uint32		npages = (uint32) SIFT_PAYLOAD_PAGES((uint64) len);
 		uint32		capacity = npages + (npages > 1 && npages < SIFT_FSM_MAX_EXTENT);
 		SiftExtent	ext = capacity == 1 ? (SiftExtent) {sift_fsm_alloc_meta_page(rel), 1} : sift_fsm_alloc(rel, capacity);
 
 		for (uint32 p = 0; p < capacity; p++)
 		{
-			uint32		from = Min(len, SIFT_PAYLOAD_BYTES(p));
+			uint32		from = (uint32) Min((uint64) len, SIFT_PAYLOAD_BYTES(p));
 
 			if (nq == MAX_GENERIC_XLOG_PAGES)
 			{
 				write_queued(rel, q, nq);
 				nq = 0;
 			}
-			q[nq++] = (QPage) {ext.start + p, bytes + from, Min(len - from, (uint32) SIFT_PAGE_PAYLOAD), streams[i].dv_gen, part_id};
+			q[nq++] = (QPage) {ext.start + p, bytes + from, (uint32) Min((uint64) len - from, (uint64) SIFT_PAGE_PAYLOAD), streams[i].dv_gen, part_id};
 		}
 		descs[i]->dv_blk = ext.start;
 		descs[i]->dv_nblocks = ext.nblocks;

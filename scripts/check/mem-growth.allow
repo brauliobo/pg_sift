@@ -62,7 +62,6 @@ double	col/f2/agg/scope/run.c	st->vals = st->vals ? repalloc(st->vals, (Size) st
 double	col/f2/agg/scope/run.c	st->nulls = st->nulls ? repalloc(st->nulls, (Size) st->cap_rows * sizeof(bool *)) : palloc((Size) st->cap_rows * sizeof(bool *));	open: the result rows of one scope statement, one for each group the statement returns
 double	col/f2/del/delvec_delta.c	bs->b = repalloc(bs->b, bs->cap * sizeof(DeltaBucket));	bounded: one bucket for each group of granules the delta tail of one part changes; a fold of the tail ends it
 double	col/f2/del/delvec_delta.c	b->rows = repalloc(b->rows, b->cap * sizeof(DeltaRow));	bounded: the rows of the chunks of one delta tail, which a fold of the tail bounds
-double	col/f2/del/delvec_write.c	b->pay = repalloc(b->pay, cap);	bounded: the payload of the deletion vector of one part, at most one bitmap for each of its granules
 double	col/f2/col_delta/srv.c	c->entries = repalloc(c->entries, c->cap * sizeof(CdCacheEntry));	bounded: one entry for each part of the relation the statement remaps, in the memory of the statement
 double	col/f2/scope/over.c	p->s = repalloc(p->s, (p->cap = Max(p->cap * 2, 16)) * sizeof(SiftF2ScopeSlot));	bounded: one slot for each part with granules that a scope overlay of one statement names, the parts of the manifest of one relation
 double	col/f2/l0/stage_part.c	st->parts = st->parts ? repalloc(st->parts, st->cap_parts * sizeof(SiftStagePart)) : palloc(st->cap_parts * sizeof(SiftStagePart));	bounded: one record for each partition the transaction stages rows for, in the memory of the transaction

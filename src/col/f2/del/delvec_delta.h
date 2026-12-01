@@ -19,6 +19,7 @@
 #include "core/xid_cache.h"
 
 #define SIFT_DV_DELTA_MAGIC			UINT16_C(0x4443)	/* "DC" */
+#define SIFT_DV_DELTA_MAGIC32		UINT16_C(0x4434)	/* "D4": 32-bit granule_id for parts > 65,536 granules */
 #define SIFT_DV_DELTA_MAX_MARKS		2048
 #define SIFT_DV_DELTA_SETTLED		UINT16_C(1)			/* chunk_flags: the rows are plain dead rows (xmax and cmax are 0) */
 #define SIFT_DVG_RLE_MAX_UNIQ		32
@@ -35,7 +36,21 @@ typedef struct SiftDvDeltaChunkHdr
 
 StaticAssertDecl(sizeof(SiftDvDeltaChunkHdr) == 16, "SiftDvDeltaChunkHdr must be 16 bytes");
 
+typedef struct SiftDvDeltaChunkHdr32
+{
+	uint16		magic;			/* SIFT_DV_DELTA_MAGIC32 */
+	uint16		nmarks;			/* 1..SIFT_DV_DELTA_MAX_MARKS, the row numbers that follow: uint16 row[nmarks], ascending, padded to 4 bytes */
+	uint32		granule_id;
+	uint16		chunk_flags;
+	uint16		pad;
+	TransactionId xmax;			/* the one deleter of every row of the chunk */
+	CommandId	cmax;
+} SiftDvDeltaChunkHdr32;
+
+StaticAssertDecl(sizeof(SiftDvDeltaChunkHdr32) == 20, "SiftDvDeltaChunkHdr32 must be 20 bytes");
+
 #define SIFT_DV_CHUNK_BYTES(nmarks)	(sizeof(SiftDvDeltaChunkHdr) + (((nmarks) * sizeof(uint16) + 3) & ~(uint32) 3))
+#define SIFT_DV_CHUNK32_BYTES(nmarks)	(sizeof(SiftDvDeltaChunkHdr32) + (((nmarks) * sizeof(uint16) + 3) & ~(uint32) 3))
 
 /* What the codec asks of the transaction log and the epoch, so that it runs without a server */
 typedef struct SiftDvOps

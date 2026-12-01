@@ -33,17 +33,19 @@ sift_test_f2_tid_hash_stats(PG_FUNCTION_ARGS)
 #endif
 
 SiftTidHashHdr *
-sift_tid_hash_alloc(uint64 nrows, bool rpack, uint64 *len)
+sift_tid_hash_alloc(uint64 nrows, uint32 ng, bool rpack, uint64 *len)
 {
-	uint32		log2_buckets = sift_tid_hash_log2(nrows, SIFT_TID_HASH_V2_LOAD),
+	uint32		log2_buckets = Min(30U, sift_tid_hash_log2(nrows, SIFT_TID_HASH_V2_LOAD)),
 				nb = UINT32_C(1) << log2_buckets;
 	Size		start_bytes = ((Size) nb + 1) * sizeof(uint32);
+	const bool	v3 = ng > UINT16_MAX + 1;
+	Size		slot_bytes = v3 ? sizeof(SiftTidHashSlotV3) : sizeof(SiftTidHashSlotV2);
 	SiftTidHashHdr *hdr;
 
-	*len = sizeof(*hdr) + start_bytes + nrows * sizeof(SiftTidHashSlotV2);
+	*len = sizeof(*hdr) + start_bytes + nrows * slot_bytes;
 	/* check-memory: allow the address section of one part, bounded by the build or compaction batch */
 	hdr = MemoryContextAllocHuge(CurrentMemoryContext, *len);
-	*hdr = (SiftTidHashHdr) {SIFT_TID_HASH_MAGIC, SIFT_TID_HASH_VER_V2, rpack ? SIFT_TID_HASH_FLAG_RPACK : 0, log2_buckets, (uint32) nrows};
+	*hdr = (SiftTidHashHdr) {SIFT_TID_HASH_MAGIC, v3 ? SIFT_TID_HASH_VER_V3 : SIFT_TID_HASH_VER_V2, rpack ? SIFT_TID_HASH_FLAG_RPACK : 0, log2_buckets, (uint32) nrows};
 	memset(hdr + 1, 0, start_bytes);
 	return hdr;
 }
@@ -52,25 +54,46 @@ char *
 sift_tid_hash_build(const SiftRows *rows, uint16 level, const int *gstart, int ng, bool rpack, uint64 *len)
 {
 	SiftTidHashHdr *hdr;
-	SiftTidHashSlotV2 *slots;
 	uint32		nb;
 	uint32	   *start;
 
-	if (level == 0 || (rows->nsort == 0 && !rpack) || rows->ncol_ids == 0 || rows->nrows < SIFT_TID_HASH_MIN_ROWS || ng > UINT16_MAX + 1)
+	if (level == 0 || (rows->nsort == 0 && !rpack) || rows->ncol_ids == 0 || rows->nrows < SIFT_TID_HASH_MIN_ROWS ||
+		ng <= 0 || (uint64) rows->nrows > UINT32_MAX)
 		return NULL;
-	hdr = sift_tid_hash_alloc(rows->nrows, rpack, len);
+	hdr = sift_tid_hash_alloc(rows->nrows, (uint32) ng, rpack, len);
 	nb = UINT32_C(1) << hdr->log2_buckets;
 	start = (uint32 *) (hdr + 1);
-	slots = (SiftTidHashSlotV2 *) (start + nb + 1);
 	for (int r = 0; r < rows->nrows; r++)
 		start[sift_tid_hash_bucket(rows->tid[r], hdr->log2_buckets) + 1]++;
 	for (uint32 b = 0; b < nb; b++)
 		start[b + 1] += start[b];
-	for (int g = 0; g < ng; g++)
-		for (int r = gstart[g]; r < gstart[g + 1]; r++)
-			slots[start[sift_tid_hash_bucket(rows->tid[r], hdr->log2_buckets)]++] = (SiftTidHashSlotV2) {(uint32) r, sift_tid_hash_fp(rows->tid[r]), (uint16) g};
+	if (hdr->version == SIFT_TID_HASH_VER_V3)
+	{
+		SiftTidHashSlotV3 *slots = (SiftTidHashSlotV3 *) (start + nb + 1);
+
+		for (int g = 0; g < ng; g++)
+			for (int r = gstart[g]; r < gstart[g + 1]; r++)
+				slots[start[sift_tid_hash_bucket(rows->tid[r], hdr->log2_buckets)]++] =
+					(SiftTidHashSlotV3) {(uint32) r, (uint32) g, sift_tid_hash_fp(rows->tid[r]), 0};
+	}
+	else
+	{
+		SiftTidHashSlotV2 *slots = (SiftTidHashSlotV2 *) (start + nb + 1);
+
+		for (int g = 0; g < ng; g++)
+			for (int r = gstart[g]; r < gstart[g + 1]; r++)
+				slots[start[sift_tid_hash_bucket(rows->tid[r], hdr->log2_buckets)]++] =
+					(SiftTidHashSlotV2) {(uint32) r, sift_tid_hash_fp(rows->tid[r]), (uint16) g};
+	}
 	sift_tid_hash_restore_offsets(start, nb);
 	return (char *) hdr;
+}
+
+static uint64
+slot_bytes_for(uint16 version)
+{
+	return version == SIFT_TID_HASH_VER_V3 ? sizeof(SiftTidHashSlotV3) :
+		version == SIFT_TID_HASH_VER_V2 ? sizeof(SiftTidHashSlotV2) : sizeof(uint32);
 }
 
 static SiftTidHashHdr
@@ -80,8 +103,10 @@ read_header(Relation rel, const SiftPart *part, const SiftSecDirEntry *se, uint6
 	uint64		slot_bytes;
 
 	sift_part_read_section_bytes(rel, part, se, 0, sizeof(hdr), &hdr);
-	slot_bytes = hdr.version == SIFT_TID_HASH_VER_V2 ? sizeof(SiftTidHashSlotV2) : sizeof(uint32);
-	if (hdr.magic != SIFT_TID_HASH_MAGIC || (hdr.version != SIFT_TID_HASH_VER_V1 && hdr.version != SIFT_TID_HASH_VER_V2) || hdr.nrows != nrows || hdr.log2_buckets == 0 || hdr.log2_buckets > 30 ||
+	slot_bytes = slot_bytes_for(hdr.version);
+	if (hdr.magic != SIFT_TID_HASH_MAGIC ||
+		(hdr.version != SIFT_TID_HASH_VER_V1 && hdr.version != SIFT_TID_HASH_VER_V2 && hdr.version != SIFT_TID_HASH_VER_V3) ||
+		hdr.nrows != nrows || hdr.log2_buckets == 0 || hdr.log2_buckets > 30 ||
 		se->len != sizeof(hdr) + ((UINT64_C(1) << hdr.log2_buckets) + 1) * sizeof(uint32) + nrows * slot_bytes)
 		SIFT_DAMAGE_DATA(rel, errmsg("sift: an address hash directory is not the size of its part"));
 	return hdr;
@@ -109,7 +134,18 @@ hits_v2(const SiftTidHashSlotV2 *slots, uint32 n, uint16 fp, SiftTidHashHit *hit
 	return k;
 }
 
-#define CHECK_CHUNK		4096
+static int
+hits_v3(const SiftTidHashSlotV3 *slots, uint32 n, uint16 fp, SiftTidHashHit *hits)
+{
+	int			k = 0;
+
+	for (uint32 i = 0; i < n; i++)
+		if (slots[i].fp16 == fp)
+			hits[k++] = (SiftTidHashHit) {slots[i].row_idx, slots[i].granule_id};
+	return k;
+}
+
+#define CHECK_CHUNK		2048
 
 /* The whole directory: its buckets start at 0, never descend and end at the rows of the part, and every entry names a granule and a row of the part */
 void
@@ -117,12 +153,14 @@ sift_tid_hash_check(Relation rel, const SiftPart *part, uint64 nrows)
 {
 	const SiftSecDirEntry *se = sift_part_section(part, SEC_TID_HASH);
 	const SiftTidHashHdr hdr = read_header(rel, part, se, nrows);
-	const bool	v2 = hdr.version == SIFT_TID_HASH_VER_V2;
+	const uint64 slot_bytes = slot_bytes_for(hdr.version);
 	const uint64 nb = UINT64_C(1) << hdr.log2_buckets,
 				entries_at = sizeof(hdr) + (nb + 1) * sizeof(uint32);
 	uint32		starts[CHECK_CHUNK],
 				prev = 0;
-	SiftTidHashSlotV2 slots[CHECK_CHUNK];
+	SiftTidHashSlotV3 slots[CHECK_CHUNK];
+	const SiftTidHashSlotV2 *slots2 = (const SiftTidHashSlotV2 *) slots;
+	const uint32 *slots1 = (const uint32 *) slots;
 
 	for (uint64 at = 0; at < nb + 1; at += CHECK_CHUNK)
 	{
@@ -143,12 +181,15 @@ sift_tid_hash_check(Relation rel, const SiftPart *part, uint64 nrows)
 		const uint64 n = Min(CHECK_CHUNK, nrows - at);
 
 		CHECK_FOR_INTERRUPTS();
-		sift_part_read_section_bytes(rel, part, se, entries_at + at * (v2 ? sizeof(SiftTidHashSlotV2) : sizeof(uint32)), n * (v2 ? sizeof(SiftTidHashSlotV2) : sizeof(uint32)), slots);
+		sift_part_read_section_bytes(rel, part, se, entries_at + at * slot_bytes, n * slot_bytes, slots);
 		for (uint64 i = 0; i < n; i++)
 		{
-			const uint32 granule = v2 ? slots[i].granule_id : ((const uint32 *) slots)[i] >> SIFT_TID_HASH_ROW_BITS;
+			const uint32 granule = hdr.version == SIFT_TID_HASH_VER_V3 ? slots[i].granule_id :
+				hdr.version == SIFT_TID_HASH_VER_V2 ? slots2[i].granule_id : slots1[i] >> SIFT_TID_HASH_ROW_BITS;
+			const uint32 row_idx = hdr.version == SIFT_TID_HASH_VER_V3 ? slots[i].row_idx : slots2[i].row_idx;
 
-			if (granule >= part->hdr.ngranules || (v2 && slots[i].row_idx >= nrows))
+			if (granule >= part->hdr.ngranules || (hdr.version != SIFT_TID_HASH_VER_V1 && row_idx >= nrows) ||
+				(hdr.version == SIFT_TID_HASH_VER_V3 && slots[i].pad != 0))
 				SIFT_DAMAGE_DATA(rel, errmsg("sift: an address hash directory names a row that its part does not have"));
 		}
 	}
@@ -159,8 +200,7 @@ sift_tid_hash_find(Relation rel, const SiftPart *part, uint64 nrows, uint64 tid,
 {
 	const SiftSecDirEntry *se = sift_part_section(part, SEC_TID_HASH);
 	const SiftTidHashHdr hdr = cached != NULL && cached->magic == SIFT_TID_HASH_MAGIC ? *cached : read_header(rel, part, se, nrows);
-	const bool	v2 = hdr.version == SIFT_TID_HASH_VER_V2;
-	const uint64 slot_bytes = v2 ? sizeof(SiftTidHashSlotV2) : sizeof(uint32),
+	const uint64 slot_bytes = slot_bytes_for(hdr.version),
 				entries_at = sizeof(hdr) + ((UINT64_C(1) << hdr.log2_buckets) + 1) * sizeof(uint32);
 	uint32		span[2];
 	void	   *raw;
@@ -174,10 +214,12 @@ sift_tid_hash_find(Relation rel, const SiftPart *part, uint64 nrows, uint64 tid,
 	raw = palloc(Max(span[1] - span[0], 1) * slot_bytes);
 	*hits = palloc(Max(span[1] - span[0], 1) * sizeof(SiftTidHashHit));
 	sift_part_read_section_bytes(rel, part, se, entries_at + (uint64) span[0] * slot_bytes, (uint64) (span[1] - span[0]) * slot_bytes, raw);
-	n = v2 ? hits_v2(raw, span[1] - span[0], sift_tid_hash_fp(tid), *hits) : hits_v1(raw, span[1] - span[0], *hits);
+	n = hdr.version == SIFT_TID_HASH_VER_V3 ? hits_v3(raw, span[1] - span[0], sift_tid_hash_fp(tid), *hits) :
+		hdr.version == SIFT_TID_HASH_VER_V2 ? hits_v2(raw, span[1] - span[0], sift_tid_hash_fp(tid), *hits) :
+		hits_v1(raw, span[1] - span[0], *hits);
 	pfree(raw);
 	for (int i = 0; i < n; i++)
-		if ((*hits)[i].granule_id >= part->hdr.ngranules || (v2 && (*hits)[i].row_idx >= nrows))
+		if ((*hits)[i].granule_id >= part->hdr.ngranules || (hdr.version != SIFT_TID_HASH_VER_V1 && (*hits)[i].row_idx >= nrows))
 			SIFT_DAMAGE_DATA(rel, errmsg("sift: an address hash directory names a row that its part does not have"));
 #ifdef SIFT_TESTING
 	lookups++;
