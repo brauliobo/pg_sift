@@ -269,6 +269,8 @@ test/expected/col/f2/opclasses_choices_1.out	efeafb4736c7c526d8dffa2e5116fa6b38f
 test/expected/col/f2/ordered_scan_1.out	019f6a6f0b4a4668ea3f0e3560db809cdb09dcec	17	(4 rows)
 test/expected/col/f2/ordered_scan_1.out	06db9b018342a84288131c02e3889606d65da734	17	Index Cond: (ROW(a, b) > ROW(30, 40))
 test/expected/col/f2/ordered_scan_1.out	5eae321912bb0181a74ee9aaeba901eb95101c9c	17	QUERY PLAN
+test/expected/col/f2/preagg_buckets_1.out	5964a0ff82fc6f466f23a647c48ef81cd36b3be7	17	
+test/expected/col/f2/preagg_buckets_1.out	6b54c9e5e21daf6a0b34d3a600c6b4b1102c0f02	17	SELECT m.key, count(*) FILTER (WHERE (m.value)::float8 >= 8) FROM bm, jsonb_eac
 test/expected/col/gorder/text_suite_1.out	f74f6efa0109001d808b220d6aef8494a90e87c0	17	units|units|global order|units|units
 test/expected/col/list_dir_1.out	b07af279a25a002dc945e49d6d776eeb63f283e7	18	-- the shapes of col/list_dir on the indexes of the format the session creates (
 test/expected/col/ord_rowcompare_1.out	4de0ed9351ea9baf9faf15ea55161b171c433ed0	17	1 |     0
