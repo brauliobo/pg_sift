@@ -450,13 +450,11 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 
 				if (point_zone(rel, part, zs, s->sink_leaves[s->bound_sink_leaf], g, &bz))
 				{
-					bool		bexc = false;
+					bool		bexc;
 
 					if (!exc_loaded)
-					{
 						ensure_exc(rel, s, schema, e, part, snap, &exc_loaded, &exc, &nexc);
-						bexc = sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf]);
-					}
+					bexc = sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf]);
 					if (sift_f2_bound_excludes(s->bound, &bz, bexc))
 					{
 						F2_STAT(zone_skipped);

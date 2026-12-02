@@ -113,6 +113,8 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 		}
 		for (int k = 0; k < xd->nkeys; k++)
 		{
+			if (sift_agg_class(xd->ftype[k]) != SAGG_C_TEXT && !src_type_int_class(xd->ftype[k]))
+				return false;
 			if (xd->kx[k] == 0)
 			{
 				if (!slot_to_src(u, p->fslot[d][k], xd->ftype[k], &plan->dkey[d][k]))
@@ -335,7 +337,8 @@ build_probe_vec(const UnParPlan *plan, UnParWorker *w, const UnParSlot *sl, int 
 		const size_t kw = sl->kexpr_width;
 		const bool	is_str = sl->kexpr_type == SVEC_STRVIEW;
 
-		if (!sl->has_kexpr)
+		if (!sl->has_kexpr || (sl->kexpr_type != SVEC_STRVIEW && sl->kexpr_type != SVEC_I32 &&
+							   sl->kexpr_type != SVEC_I64 && sl->kexpr_type != SVEC_BOOL))
 			return false;
 		for (uint32 i = 0; i < m; i++)
 		{

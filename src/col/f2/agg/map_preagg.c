@@ -605,7 +605,7 @@ fold_dist_cells(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPre
 				if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
 					continue;
 				bytes = sift_preagg_gran_dist_read(gran->rel, gran, ref);
-				nv = sift_preagg_dist_values(ref, bytes, m->dvals, cap);
+				nv = Min(sift_preagg_dist_values(ref, bytes, m->dvals, cap), cap);
 				for (uint32 v = 0; v < nv; v++)
 				{
 					cell_dims(m, grp, n);

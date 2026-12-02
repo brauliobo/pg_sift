@@ -259,9 +259,9 @@ col_fixed(const PlannerInfo *root, const RelOptInfo *rel, AttrNumber att, Oid op
 
 /* the column of x is a NOT NULL key of a unique index of rel (or composite PK with all other key columns fixed per group): no two rows in a group have its value */
 static bool
-unique_key(const PlannerInfo *root, const RelOptInfo *rel, const Var *x)
+unique_key(const PlannerInfo *root, const RelOptInfo *rel, const Var *x, bool cast_noncoll, Oid eqop, Oid coll)
 {
-	if (!bms_is_member(x->varattno, rel->notnullattnums))
+	if (!bms_is_member(x->varattno, rel->notnullattnums) || !OidIsValid(eqop))
 		return false;
 	foreach_node(IndexOptInfo, ix, rel->indexlist)
 	{
@@ -271,7 +271,10 @@ unique_key(const PlannerInfo *root, const RelOptInfo *rel, const Var *x)
 			!(ix->indpred == NIL || (ix->predOK && predicate_implied_by(ix->indpred, extract_actual_clauses(rel->baserestrictinfo, false), false))))
 			continue;
 		for (int k = 0; k < ix->nkeycolumns && ok; k++)
-			ok = ix->indexkeys[k] > 0 && (ix->indexkeys[k] == x->varattno ? (has_x = true) :
+			ok = ix->indexkeys[k] > 0 && (ix->indexkeys[k] == x->varattno ?
+				(has_x = (cast_noncoll && !OidIsValid(ix->indexcollations[k])) ||
+					(get_op_opfamily_strategy(eqop, ix->opfamily[k]) == BTEqualStrategyNumber &&
+					 (!OidIsValid(ix->indexcollations[k]) || coll == ix->indexcollations[k]))) :
 				col_fixed(root, rel, (AttrNumber) ix->indexkeys[k], ix->opfamily[k], ix->indexcollations[k], sift_index_nulls_not_distinct(ix)));
 		if (ok && has_x)
 			return true;
@@ -295,21 +298,28 @@ sift_agg_count_counts_rows(PlannerInfo *root, const Aggref *a)
 	if ((rel = root->simple_rel_array[x->varno]) == NULL || rel->rtekind != RTE_RELATION || x->varattno < 0)
 		return false;
 	if (a->aggdistinct != NIL)
-		return bms_membership(root->all_baserels) == BMS_SINGLETON && x->varattno > 0 && unique_key(root, rel, x);
+	{
+		const SortGroupClause *sgc = list_length(a->aggdistinct) == 1 ? linitial_node(SortGroupClause, a->aggdistinct) : NULL;
+
+		return bms_membership(root->all_baserels) == BMS_SINGLETON && x->varattno > 0 && sgc != NULL &&
+			unique_key(root, rel, x, mapped && exprType((const Node *) arg) != x->vartype, sgc->eqop, exprCollation((const Node *) arg));
+	}
 	return (!mapped && x->varattno == 0) || bms_is_member(x->varattno, rel->notnullattnums);
 }
 
 bool
 sift_agg_distinct_key_of_row(const Aggref *a, const RelOptInfo *rel)
 {
-	const Expr *arg = list_length(a->args) == 1 ? ((const TargetEntry *) linitial(a->args))->expr : NULL;
+	const Expr *arg0 = list_length(a->args) == 1 ? ((const TargetEntry *) linitial(a->args))->expr : NULL;
+	const Expr *arg = arg0;
+	const SortGroupClause *sgc = list_length(a->aggdistinct) == 1 ? linitial_node(SortGroupClause, a->aggdistinct) : NULL;
 	const Var  *x;
 
 	while (arg != NULL && IsA(arg, RelabelType))
 		arg = ((const RelabelType *) arg)->arg;
 	x = (const Var *) arg;
-	return a->aggdistinct != NIL && a->aggorder == NIL && x != NULL && IsA(x, Var) && x->varlevelsup == 0 &&
-		x->varno == rel->relid && x->varattno > 0 && unique_key(NULL, rel, x);
+	return sgc != NULL && a->aggorder == NIL && x != NULL && IsA(x, Var) && x->varlevelsup == 0 &&
+		x->varno == rel->relid && x->varattno > 0 && unique_key(NULL, rel, x, false, sgc->eqop, exprCollation((const Node *) arg0));
 }
 
 /* the columns of rel a strict equality of the ON clause of an outer join that nulls it reads: a row the join keeps of rel passed the equality, a row it completes has them NULL */

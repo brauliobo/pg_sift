@@ -119,17 +119,25 @@ col_use_walker(Node *n, ColUseWalk *w)
 			if (jrte->rtekind == RTE_JOIN)
 			{
 				int			saved_depth = w->depth;
+				List	   *saved_qstack = w->qstack;
+				List	   *sliced = v->varlevelsup > 0 ? list_copy_tail(saved_qstack, v->varlevelsup) : saved_qstack;
 				Node	   *alias_expr;
 
 				if (v->varattno <= 0 || v->varattno > list_length(jrte->joinaliasvars))
 				{
+					if (sliced != saved_qstack)
+						list_free(sliced);
 					w->ok = false;
 					return true;
 				}
 				alias_expr = list_nth(jrte->joinaliasvars, v->varattno - 1);
 				w->depth -= v->varlevelsup;
+				w->qstack = sliced;
 				r = col_use_walker(alias_expr, w);
+				w->qstack = saved_qstack;
 				w->depth = saved_depth;
+				if (sliced != saved_qstack)
+					list_free(sliced);
 				return r;
 			}
 		}

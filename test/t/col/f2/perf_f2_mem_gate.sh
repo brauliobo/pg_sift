@@ -111,7 +111,7 @@ SQL
 	sql fmg \
 		"DELETE FROM facts_$n WHERE id <= $((n / 4))" \
 		"INSERT INTO dim_a VALUES (1, 100 + $n), (2, 100 + $n) ON CONFLICT DO NOTHING" >/dev/null
-	run_measured vac_maint "$n" 1MB "scope IN ('f2_compact', 'f2_bulkdelete')" <<SQL
+	run_measured vac_maint "$n" 1MB "scope IN ('f2_compact', 'f2_bulkdelete') OR scope LIKE 'scope%'" <<SQL
 VACUUM facts_${n};
 SELECT sift.maintain('facts_${n}_sc_idx');
 SQL
@@ -143,9 +143,10 @@ for op, by in rows.items():
     alpha = c["peak"] / peak_a
     beta_rss = (c["peak"] - a["peak"]) * 1024.0 / float(dn)
     beta_exact = (c["exact"] - a["exact"]) / float(dn)
-    checks = [("beta_exact", beta_exact, 2.0, beta_exact <= 2.0)]
+    exact_ok = beta_exact <= 2.0 and (op == "build_spill" or (a["exact"] > 0 and c["exact"] > 0))
+    checks = [("beta_exact", beta_exact, 2.0, exact_ok)]
     if not no_rss:
-        checks.append(("alpha_mem", alpha, 1.15, alpha <= 1.15 or beta_rss <= 8.0))
+        checks.append(("alpha_mem", alpha, 1.15, alpha <= 1.15))
         checks.append(("beta_rss", beta_rss, 8.0, beta_rss <= 8.0))
     verdict = "PASS" if all(x[3] for x in checks) else "FAIL"
     kb = [by[n]["peak"] for n in ns]
