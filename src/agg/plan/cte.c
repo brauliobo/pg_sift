@@ -452,6 +452,7 @@ typedef struct CteWalk
 	Query	   *top;			/* the statement walked */
 	ScanMemo   *memo;
 	int			found;
+	int			scope_keys;		/* of found, the scope-key CTEs: inline, they plan no worse */
 	int			hoisted;
 } CteWalk;
 
@@ -471,6 +472,7 @@ mark_ctes(Query *q, CteWalk *w)
 		if (shared || scope_key)
 		{
 			w->found++;
+			w->scope_keys += scope_key;
 			cte->ctematerialized = CTEMaterializeNever;
 			if (shared)
 				foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
@@ -547,6 +549,7 @@ plan_query(SIFT_PLANNER_PARAMS)
 }
 
 /*
+ * Rewrites that plan no worse (scope-key CTEs inline, HAVING to WHERE, inlined laterals, stripped key tables) plan once: the rewritten statement when it runs the aggregate scan, else the original.
  * The statement with its unread laterals dropped and its json_build_object calls on sift.json_build_object planned, or, when it has shared CTEs or the rewrites of flat_rewrite.c, factor.c, lateral_union.c, union_partial.c or
  * of agg/scope/rewrite.c apply, the plan with the CTEs inline and the rewrites made if that one runs the aggregate scan (a scope read, for the rewrites of a scope alone), and costs no more
  * (within CTE_COST_FUZZ) unless it only moved HAVING conditions to WHERE; grouped sub-selects with pushed keys can use
@@ -596,8 +599,9 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	clear_cte_memo(&memo);
 	hash_destroy(memo.rels);
 
-	priced = w.found > 0;
-	rows = sift_agg_having_to_where(alt, true);
+	priced = w.found > w.scope_keys;
+	rows = w.scope_keys > 0;
+	rows |= sift_agg_having_to_where(alt, true);
 	rows |= sift_agg_inline_laterals(alt, true);
 	priced |= sift_agg_inline_mappings(alt, true);
 	priced |= sift_agg_place_dimension_unnests(alt, true);
@@ -610,12 +614,21 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	priced |= sift_agg_first_value_distinct(alt, true);
 	keyed = sift_agg_key_push(alt, true);
 	rows |= sift_agg_pk_strip(alt, true);
-	scoped = sift_agg_scope && sift_agg_scope_rewrite(alt, true) && !priced;
+	scoped = sift_agg_scope && sift_agg_scope_rewrite(alt, true) && !priced && w.scope_keys == 0;
 	priced |= sift_agg_distinct_semi_scope(alt, true);
 	priced |= scoped | keyed;
+	if (!priced && rows)
+	{
+		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
+		MemoryContextSwitchTo(caller);
+		if (runs_agg_scan(rewritten))
+			return rewritten;
+		MemoryContextDelete(cx);
+		return plan_query(SIFT_PLANNER_ARGS(parse));
+	}
 	MemoryContextSwitchTo(caller);
 	plain = plan_query(SIFT_PLANNER_ARGS(parse));
-	if (!priced && !rows)
+	if (!priced)
 	{
 		MemoryContextDelete(cx);
 		return plain;
