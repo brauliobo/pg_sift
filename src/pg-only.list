@@ -945,6 +945,8 @@ core/memtrack.c
 core/memtrack_test.c
 core/meta_peek.c
 core/meta_peek.h
+core/opclass.c
+core/opclass.h
 core/ops.c
 core/ops.h
 core/owner_sql.c
