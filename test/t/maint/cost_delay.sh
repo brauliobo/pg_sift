@@ -5,7 +5,7 @@
 # cannot take less than the number of pages the merge reads and writes allows. The throttle is counted where it acts: a testing build logs each
 # nap of a throttled writer (src/core/writer.c), and the naps follow from the pages written, not from the clock or from a sample of the worker's waits, which
 # a loaded runner moves. Both leave the same, intact index, and a VACUUM (not the worker) is not throttled.
-# A worker whose table another session holds (SHARE UPDATE EXCLUSIVE, as a VACUUM or an ALTER TABLE does) does not wait for it with a snapshot: it gives the step back and
+# A worker whose table another session holds with a conflicting lock (SHARE, as CREATE INDEX does, conflicting with RowExclusiveLock of a partition compaction) does not wait for it with a snapshot: it gives the step back and
 # takes it again once the table is free.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
@@ -68,15 +68,16 @@ check "VACUUM merged the backlog" test "$(sql delay "SELECT count(*) <= 12 FROM 
 sql delay "SET sift.test_create_format1 = off" "CREATE TABLE lk (id int, v int)" "CREATE INDEX lk_col ON lk USING sift_col (id, v)" >/dev/null || bail "setup lk failed"
 ROWS=$(knob SIFT_COST_DELAY_ROWS 20000 8192)
 for k in 1 2 3 4; do sql delay "SET sift.async_maintenance = off" "INSERT INTO lk SELECT g, g FROM generate_series($((k * ROWS)), $(((k + 1) * ROWS - 1))) g" >/dev/null || bail "insert failed"; done
+sql delay "SET sift.async_maintenance = off" "DELETE FROM lk WHERE id % 2 = 0" >/dev/null || bail "delete failed"
 sess_open delay holder
-sess_say holder "BEGIN; LOCK TABLE lk IN SHARE UPDATE EXCLUSIVE MODE; \\echo @@held"
+sess_say holder "BEGIN; LOCK TABLE lk IN SHARE MODE; \\echo @@held"
 wait_for "grep -q '@@held' '$(dir delay)/holder.out'" 30 || bail "the lock was not taken"
 dead() { sql delay "SELECT coalesce(sum(dead_rows), 0) FROM sift.parts('lk_col')"; }
 held_waits() { sql delay "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type LIKE 'sift %' AND wait_event_type = 'Lock'"; }
 no_lock_wait() { ! wait_for "[[ \$(held_waits) -gt 0 ]]" 5; }
-sql delay "DELETE FROM lk WHERE id % 2 = 0" >/dev/null || bail "delete failed"
-check "the deleted rows wait for a compaction" test "$(dead)" -gt 0
+sql delay "SELECT sift._test_maint_enqueue_part('lk_col', 3, 1)" >/dev/null || bail "enqueue failed"
 check "no worker waits for the table with a snapshot" no_lock_wait
+check "the deleted rows wait for a compaction" test "$(dead)" -gt 0
 sess_say holder "COMMIT;"
 sess_close holder
 check "the worker compacts once the table is free" wait_for "[[ \$(dead) == 0 ]]" 120
