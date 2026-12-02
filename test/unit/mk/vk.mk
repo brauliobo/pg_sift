@@ -20,3 +20,7 @@ XFLAGS_agg/gpu/worker = -D_GNU_SOURCE -Wno-unused-function
 TESTS    += agg/gpu/scan
 AUTOSTUB += agg/gpu/scan
 XFLAGS_agg/gpu/scan = -Wno-unused-function
+
+TESTS    += agg/gpu/wire_slot
+AUTOSTUB += agg/gpu/wire_slot
+XFLAGS_agg/gpu/wire_slot = -D_GNU_SOURCE -Wno-unused-function

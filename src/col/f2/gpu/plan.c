@@ -20,6 +20,7 @@
 
 #include "col/f2/gpu/dead.h"
 #include "agg/gpu/scan.h"
+#include "agg/gpu/shm.h"
 #include "col/f2/store/ops_int.h"
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
@@ -814,7 +815,7 @@ load_granule(SiftGpuPlan *p, uint32 g, const uint8 *resident, uint64 *bytes, con
 
 		if (!sift_gpu_chunk_fill(&v, (int) pp->phys[col[k]], pv->store->kinds[pv->leaf[col[k]]], &pp->zone[col[k]][gl], ch, why))
 			return false;
-		*bytes += ch->len;
+		*bytes += TYPEALIGN(8, (Size) ch->len);
 	}
 	return true;
 }
@@ -829,9 +830,25 @@ sift_gpu_f2_load(SiftGpuPlan *p, uint32 g0, uint32 gmax, uint64 max_bytes, const
 	bool		ok = true;
 
 	pv->loaded_lo = Min(pv->loaded_lo, g0);
-	for (; g < gmax && ok && (g == g0 || bytes < max_bytes); g++)
-		ok = load_granule(p, g, resident, &bytes, why);
-	pv->loaded_hi = Max(pv->loaded_hi, g);
+	for (; g < gmax && ok; g++)
+	{
+		uint64		meta = sift_gpu_wire_gran_meta(p->ncols, p->gran[g].dead != NULL);
+		uint64		data = 0;
+
+		if (g > g0 && bytes + meta > max_bytes)
+			break;
+		ok = load_granule(p, g, resident, &data, why);
+		if (!ok)
+			break;
+		if (g > g0 && bytes + meta + data > max_bytes)
+		{
+			for (uint32 c = 0; c < p->ncols; c++)
+				p->chunk[(uint64) g * p->ncols + c].bytes = NULL;
+			break;
+		}
+		bytes += meta + data;
+	}
+	pv->loaded_hi = Max(pv->loaded_hi, ok ? g : g + 1);
 	*g1 = g;
 	MemoryContextSwitchTo(old);
 	return ok;
