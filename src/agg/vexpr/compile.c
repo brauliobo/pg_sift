@@ -347,9 +347,20 @@ is_const(const SiftVexprNode *n)
 static SiftVecOp
 op_of(SiftVecOpCode code, SiftVecType type, int act)
 {
-	SiftVecOp	o = {.op = code, .type = type, .act = (uint8) act};
+	SiftVecOp	o = {.op = (uint8) code, .type = (uint8) type, .act = (uint8) act};
 
 	return o;
+}
+
+static void
+set_imm(SiftVecOp *o, const SiftVexprNode *n, SiftVecType type)
+{
+	if (type == SVEC_F64)
+		o->imm_f64 = n->f64;
+	else if (type == SVEC_DATUM)
+		o->value = n->value;
+	else
+		o->imm_i64 = n->i64;
 }
 
 static SiftCmpOp
@@ -378,7 +389,7 @@ emit_cast(Comp *c, int reg, SiftVecType from, SiftVecType to, int scale_from, in
 {
 	SiftVecOp	o = op_of(VOP_CAST, from, act);
 
-	o.type_to = to;
+	o.type_to = (uint8) to;
 	o.dst = o.a = (uint8) reg;
 	o.scale = (int16) scale_to;
 	o.aux = scale_from;
@@ -448,12 +459,7 @@ comp_arith(Comp *c, const SiftVexprNode *n, int act)
 	const bool	unary = n->nargs == 1;
 	const SiftVexprNode *x = n->args[0],
 			   *y = unary ? NULL : n->args[1];
-	TI			tx,
-				ty,
-				tc,
-				res,
-				ox,
-				oy;
+	TI			tx, ty, tc, res, ox, oy;
 	SiftVecOp	o;
 	int			d;
 
@@ -488,8 +494,7 @@ comp_arith(Comp *c, const SiftVexprNode *n, int act)
 	if (y && fits_imm(y, &ty, &oy))
 	{
 		o.flags = VOP_FLAG_CONST_B;
-		o.imm_i64 = y->i64;
-		o.imm_f64 = y->f64;
+		set_imm(&o, y, oy.type);
 	}
 	else if (y)
 	{
@@ -498,44 +503,6 @@ comp_arith(Comp *c, const SiftVexprNode *n, int act)
 		c->nregs = d + 1;
 	}
 	emit(c, o);
-	return d;
-}
-
-/* COALESCE(args[i], ...): the next argument runs where this one is NULL */
-static int
-comp_coalesce(Comp *c, const SiftVexprNode *n, int i, int act, const TI *tc)
-{
-	TI			ta;
-	const int	d = comp_val(c, n->args[i], act);
-	int			m2,
-				sk;
-	SiftVecOp	o;
-
-	if (!ti_of(n->args[i], 0, &ta))
-		c->fail = true;
-	coerce(c, d, &ta, tc, act);
-	if (i == n->nargs - 1)
-		return d;
-	m2 = mask_alloc(c);
-	o = op_of(VOP_ACT_NOTVALID, tc->type, act);
-	o.dst = (uint8) m2;
-	o.a = (uint8) act;
-	o.b = (uint8) d;
-	emit(c, o);
-	sk = skip_on(c, m2);
-	o = op_of(VOP_COPY, tc->type, act);
-	o.dst = o.a = (uint8) d;
-	o.scale = (int16) tc->scale;
-	emit(c, o);
-	comp_coalesce(c, n, i + 1, m2, tc);
-	o = op_of(VOP_BLEND, tc->type, act);
-	o.dst = (uint8) d;
-	o.a = (uint8) (d + 1);
-	o.c = (uint8) m2;
-	emit(c, o);
-	patch_skip(c, sk);
-	c->nregs = d + 1;
-	c->nmasks = m2;
 	return d;
 }
 
@@ -562,6 +529,44 @@ blend_branch(Comp *c, const SiftVexprNode *arg, const TI *tc, int d, int mask)
 	src = comp_val(c, arg, mask);
 	coerce(c, src, &ta, tc, mask);
 	blend_under(c, tc->type, d, src, mask);
+}
+
+/* COALESCE(args[0], ...): each later argument runs where the result so far is NULL */
+static int
+comp_coalesce(Comp *c, const SiftVexprNode *n, int act, const TI *tc)
+{
+	TI			ta;
+	const int	d = comp_val(c, n->args[0], act),
+				m0 = c->nmasks;
+
+	if (!ti_of(n->args[0], 0, &ta))
+		c->fail = true;
+	coerce(c, d, &ta, tc, act);
+	c->nregs = d + 1;
+	for (int i = 1; i < n->nargs; i++)
+	{
+		const int	m2 = mask_alloc(c);
+		SiftVecOp	o = op_of(VOP_ACT_NOTVALID, tc->type, act);
+		int			sk;
+
+		o.dst = (uint8) m2;
+		o.a = (uint8) act;
+		o.b = (uint8) d;
+		emit(c, o);
+		sk = skip_on(c, m2);
+		if (i == 1)
+		{
+			o = op_of(VOP_COPY, tc->type, act);
+			o.dst = o.a = (uint8) d;
+			o.scale = (int16) tc->scale;
+			emit(c, o);
+		}
+		blend_branch(c, n->args[i], tc, d, m2);
+		patch_skip(c, sk);
+		c->nregs = d + 1;
+		c->nmasks = m0;
+	}
+	return d;
 }
 
 static int
@@ -619,15 +624,14 @@ comp_case(Comp *c, const SiftVexprNode *n, int act, const TI *tc)
 static int
 comp_calendar(Comp *c, const SiftVexprNode *n, int act)
 {
-	TI			ta,
-				res;
+	TI			ta, res;
 	const int	d = comp_val(c, n->args[0], act);
 	SiftVecOp	o;
 
 	if (!ti_of(n, 0, &res) || !ti_of(n->args[0], 0, &ta))
 		c->fail = true;
 	o = op_of(n->kind == SVX_DATE_TRUNC ? VOP_DATE_TRUNC : VOP_EXTRACT, ta.type, act);
-	o.type_to = res.type;
+	o.type_to = (uint8) res.type;
 	o.scale = (int16) res.scale;
 	o.dst = o.a = (uint8) d;
 	o.aux = n->aux;
@@ -657,9 +661,8 @@ comp_val_node(Comp *c, const SiftVexprNode *n, int act)
 			o = op_of(n->kind == SVX_COL ? VOP_LOAD_COL : n->kind == SVX_CONST ? VOP_LOAD_CONST : VOP_LOAD_NULL, n->type, act);
 			o.dst = (uint8) d;
 			o.aux = n->aux;
-			o.imm_i64 = n->i64;
-			o.imm_f64 = n->f64;
-			o.value = n->value;
+			if (n->kind == SVX_CONST)
+				set_imm(&o, n, n->type);
 			o.scale = (int16) t.scale;
 			emit(c, o);
 			return d;
@@ -682,7 +685,7 @@ comp_val_node(Comp *c, const SiftVexprNode *n, int act)
 		case SVX_ABS:
 			return comp_arith(c, n, act);
 		case SVX_COALESCE:
-			return comp_coalesce(c, n, 0, act, &t);
+			return comp_coalesce(c, n, act, &t);
 		case SVX_CASE:
 			return comp_case(c, n, act, &t);
 		case SVX_DATE_TRUNC:
@@ -723,9 +726,7 @@ comp_cmp(Comp *c, const SiftVexprNode *n, int act)
 			   *y = n->args[1];
 	SiftCmpOp	cmp = (SiftCmpOp) n->aux;
 	SiftVecOp	o;
-	TI			tx,
-				ty,
-				tc;
+	TI			tx, ty, tc;
 	const int	d0 = c->nregs;
 	int			ms,
 				dx;
@@ -752,8 +753,7 @@ comp_cmp(Comp *c, const SiftVexprNode *n, int act)
 	if (fits_imm(y, &ty, &tc))
 	{
 		o.flags |= VOP_FLAG_CONST_B;
-		o.imm_i64 = y->i64;
-		o.imm_f64 = y->f64;
+		set_imm(&o, y, tc.type);
 	}
 	else
 	{
@@ -787,8 +787,7 @@ comp_bool_case(Comp *c, const SiftVexprNode *n, int act)
 		const int	sk0 = k ? skip_on(c, rem) : -1;
 		const int	cond = comp_bool(c, n->args[2 * k], rem),
 					br = mask_alloc(c);
-		int			sk,
-					val;
+		int			sk, val;
 
 		o = op_of(VOP_ACT_AND, SVEC_I64, act);
 		o.dst = (uint8) br;
@@ -837,8 +836,7 @@ comp_bool_coalesce(Comp *c, const SiftVexprNode *n, int act)
 	{
 		const int	mact = mask_alloc(c);
 		SiftVecOp	o = op_of(VOP_ACT_UNKNOWN, SVEC_I64, act);
-		int			sk,
-					val;
+		int			sk, val;
 
 		o.dst = (uint8) mact;
 		o.a = (uint8) act;
