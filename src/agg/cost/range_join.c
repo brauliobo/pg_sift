@@ -499,9 +499,13 @@ prune_ranges_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 		}
 		if (union_conds != NIL)
 		{
-			Node	   *expr = list_length(union_conds) == 1 ? linitial(union_conds) : (Node *) make_orclause(union_conds);
-			RestrictInfo *ri = make_simple_restrictinfo(root, (Expr *) expr);
-			const double share = sift_agg_clause_prune(root, list_make1(ri), ix != NULL ? sift_agg_lead_heap_att(ix) : 0);
+			Expr	   *expr = list_length(union_conds) == 1 ? linitial(union_conds) : make_orclause(union_conds);
+			List	   *rinfos = NIL;
+			double		share;
+
+			foreach_ptr(Expr, clause, make_ands_implicit(expr))
+				rinfos = lappend(rinfos, make_simple_restrictinfo(root, clause));
+			share = sift_agg_clause_prune(root, rinfos, ix != NULL ? sift_agg_lead_heap_att(ix) : 0);
 
 			return Min(Max(share, floor_share), 1.0);
 		}
