@@ -180,6 +180,7 @@ sift_f2_stage_begin(const SiftF2Rel *f, const SiftF2BuildRange *splits, int npar
 	st->slots = slots;
 #ifdef SIFT_TESTING
 	st->stats = stats;
+	sift_f2_stage_stats_cur = stats;
 #endif
 	st->cx = cx;
 	if (!parallel && !direct_spill)
@@ -299,6 +300,7 @@ evict_largest_partition(SiftF2Stage *st, Size need)
 	}
 	if (victim < 0)
 		return false;
+	SIFT_STAGE_COUNT(evictions);
 
 	for (int idx = st->part_head[victim]; idx >= 0 && (need == 0 || freed < need); idx = st->local[idx].next_in_part)
 	{
@@ -867,6 +869,8 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 			stats_add_spill(st, 0, 1, 0);
 		}
 		reduce_out = st->reduce_files[rslot];
+		SIFT_STAGE_COUNT(reduce_passes);
+		SIFT_STAGE_COUNT(buf_file_seeks);
 		if (BufFileSeek(reduce_out, st->reduce_end_fileno[rslot], st->reduce_end_offset[rslot], SEEK_SET) != 0)
 			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("sift: staged build reduce seek failed")));	/* check-errors: allow */
 
@@ -931,6 +935,9 @@ sift_f2_stage_end(SiftF2Stage *st)
 
 	if (st == NULL)
 		return;
+#ifdef SIFT_TESTING
+	sift_f2_stage_stats_cur = NULL;
+#endif
 	if (st->spill_buckets != NULL)
 	{
 		for (int b = 0; b < st->nbuckets; b++)

@@ -178,6 +178,8 @@ flush_if_wanted(Relation rel, uint64 part_id, const uint8 *key_lo, SiftL0ShardSh
 		}
 		PG_END_TRY();
 	}
+	else
+		SIFT_L0_NOTE_IF(want == SIFT_L0_FLUSH_RUNNING, SIFT_L0_EV_STORM_DEFER);
 }
 
 uint32

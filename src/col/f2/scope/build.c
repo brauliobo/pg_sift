@@ -397,7 +397,7 @@ build_serial(SiftF2ScopeParts *p, SiftScopePairMap *pm, const SiftScopeBuildSpec
 	for (int i = 0; i < p->n; i++)
 		(void) sift_scope_build_add_part(b, p->s[i].part_gen, p->s[i].ng);
 	sift_scope_build_pass2(b, &src);
-	sift_scope_build_end(b, out, NULL);
+	sift_scope_build_end(b, out, SIFT_SCOPE_BUILD_STATS);
 }
 
 /* keep_pairs: the summary keeps the pairs even when a read can probe them in their btree, for the validation of a concurrent build to diff them (prebuilt.c) */
@@ -435,8 +435,13 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	spec.nrows = sift_f2s_parts_rows(p);
 	initStringInfo(&out.bytes);
 	spec.output = &output;
-	if (par == NULL || !sift_f2s_par_build(par, &cfg, excl_leaf, &spec, &out.bytes))
+	if (par != NULL && sift_f2s_par_build(par, &cfg, excl_leaf, &spec, &out.bytes))
+		SIFT_SCOPE_NOTE("parallel", false);
+	else
+	{
 		build_serial(p, pm, &spec, &out.bytes);
+		SIFT_SCOPE_NOTE("build", true);
+	}
 	for (int i = 0; i < p->n; i++)
 		sift_f2_scope_refreshes.reread_granules += p->s[i].ng;
 	ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, NULL, NULL);

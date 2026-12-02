@@ -538,6 +538,7 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 		if (flush_cold && n < SIFT_L0_MICRO_MIN && !sift_l0_slab_is_dir(rel, part_id, head) && sift_l0_slab_is_href(rel, part_id, head))
 		{
 			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+			SIFT_L0_NOTE(SIFT_L0_EV_COLD_HREF_FLUSH);
 			(void) sift_l0_slab_flush_at(rel, part_id, key_lo, spec, head);
 			continue;
 		}

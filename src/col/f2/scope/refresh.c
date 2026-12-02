@@ -181,18 +181,21 @@ refresh_object(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftSco
 	}
 	if (parts && nd > 0)
 	{
-		sift_scope_refresh_combined(old, spec, pm, &swap, dirty, nd, src, out, NULL);
+		sift_scope_refresh_combined(old, spec, pm, &swap, dirty, nd, src, out, SIFT_SCOPE_BUILD_STATS);
 		sift_f2_scope_refreshes.combined++;
+		SIFT_SCOPE_NOTE("combined", true);
 	}
 	else if (parts)
 	{
-		sift_scope_refresh_parts(old, spec, pm, &swap, src, out, NULL);
+		sift_scope_refresh_parts(old, spec, pm, &swap, src, out, SIFT_SCOPE_BUILD_STATS);
 		sift_f2_scope_refreshes.parts++;
+		SIFT_SCOPE_NOTE("parts", true);
 	}
 	else
 	{
-		sift_scope_refresh_dirty(old, spec, pm, dirty, nd, src, out, NULL);
+		sift_scope_refresh_dirty(old, spec, pm, dirty, nd, src, out, SIFT_SCOPE_BUILD_STATS);
 		sift_f2_scope_refreshes.dirty++;
+		SIFT_SCOPE_NOTE("dirty", true);
 	}
 }
 
@@ -278,6 +281,17 @@ sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const Si
 	return true;
 }
 
+/* The summary of a scope built again from every part */
+static SiftManifestScopeRef
+rebuild_full(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
+{
+	SiftManifestScopeRef ref = sift_f2s_build_one(heap, rel, store, base, mr, snap);
+
+	sift_f2_scope_refreshes.full++;
+	SIFT_SCOPE_NOTE("full", false);
+	return ref;
+}
+
 /* The summary of a scope after what changed since it was written: none when the overlay of the reads still serves what was added, else patched in one pass, or built again */
 static SiftManifestScopeRef
 refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
@@ -294,16 +308,12 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 	if (!sift_f2s_buildable(heap, rel, store, base, mr, snap))
 		return (SiftManifestScopeRef) {0};
 	if (!sift_f2s_object(rel, base->ord, &old, 0))
-	{
-		sift_f2_scope_refreshes.full++;
-		return sift_f2s_build_one(heap, rel, store, base, mr, snap);
-	}
+		return rebuild_full(heap, rel, store, base, mr, snap);
 	if (old.hdr.schema_hash != store->schema->hash || !sift_f2s_maps_of(&cfg, store, &old) ||
 		sift_f2s_stored_measures(&cfg, &old) != cfg.shape.nmeas)
 	{
 		sift_scope_meta_close(&old);
-		sift_f2_scope_refreshes.full++;
-		return sift_f2s_build_one(heap, rel, store, base, mr, snap);
+		return rebuild_full(heap, rel, store, base, mr, snap);
 	}
 	sift_f2s_diff_parts(rel, &old, mr, &diff);
 	for (int j = 0; j < sift_scope_njournals(base->spec); j++)
@@ -313,19 +323,16 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 	if (known && diff.nretired == 0 && diff.nadded > 0 && sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
 	{
 		sift_scope_meta_close(&old);
+		SIFT_SCOPE_NOTE("overlay_skipped", false);
 		return (SiftManifestScopeRef) {0};
 	}
 	if (!known || rebuild_smaller(&diff))
 	{
 		sift_scope_meta_close(&old);
-		sift_f2_scope_refreshes.full++;
-		return sift_f2s_build_one(heap, rel, store, base, mr, snap);
+		return rebuild_full(heap, rel, store, base, mr, snap);
 	}
 	if (!sift_f2s_refresh_write(heap, rel, store, &cfg, mr, snap, &old, &diff, &changed, NULL, &ref))
-	{
-		sift_f2_scope_refreshes.full++;
-		ref = sift_f2s_build_one(heap, rel, store, base, mr, snap);
-	}
+		ref = rebuild_full(heap, rel, store, base, mr, snap);
 	sift_scope_meta_close(&old);
 	return ref;
 }

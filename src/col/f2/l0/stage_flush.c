@@ -294,6 +294,7 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 	sift_rowbuf_cluster(p->rb, &st->spec, tier);
 	r = sift_rowbuf_rows(p->rb, cols, &st->spec);
 	r.bulk_tail = st->bulk_rows > 0 && p->rb->n >= sift_f2_granule_rows();
+	SIFT_L0_NOTE_IF(level > 0, SIFT_L0_EV_DIRECT_L1);
 	d = sift_part_write_rows(rel, (uint32) p->part_id, sift_manifest_new_gen(rel, 1), level, tier, &r);
 	if (!sift_l0_lock_range(rel, p->part_id, p->key_lo, key_hi, &now))
 	{

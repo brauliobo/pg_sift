@@ -66,7 +66,19 @@ typedef struct SiftF2StageStats
 	pg_atomic_uint64 temp_bytes;
 	pg_atomic_uint64 temp_files;
 	pg_atomic_uint64 spilled_slices;
+	pg_atomic_uint64 buf_file_seeks;
+	pg_atomic_uint64 chunks_encoded;
+	pg_atomic_uint64 chunks_decoded;
+	pg_atomic_uint64 evictions;
+	pg_atomic_uint64 reduce_passes;
 } SiftF2StageStats;
+
+/* The counters of the stage this process runs (NULL outside a build): staging code without the stage at hand counts into them */
+extern SiftF2StageStats *sift_f2_stage_stats_cur;
+#define SIFT_STAGE_COUNT(field) \
+	do { if (sift_f2_stage_stats_cur != NULL) (void) pg_atomic_fetch_add_u64(&sift_f2_stage_stats_cur->field, 1); } while (0)
+#else
+#define SIFT_STAGE_COUNT(field) ((void) 0)
 #endif
 
 /* Sizing helpers shared by Phase 0 sampling and Phase 1 pool setup. */

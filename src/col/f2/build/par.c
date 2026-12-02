@@ -387,13 +387,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		{
 			int32		total_parts = (int32) pg_atomic_read_u32(&sh->parts_written) + sift_f2_build_parts_written(leader);
 
-			sift_f2_build_set_stats((int64) pg_atomic_read_u64(&sh->stage_stats.temp_bytes),
-									(int64) pg_atomic_read_u64(&sh->stage_stats.temp_files),
-									nranges,
-									total_parts,
-									ldr->pcxt->nworkers_launched,
-									(int64) pg_atomic_read_u64(&sh->stage_stats.peak_bytes),
-									(int64) pg_atomic_read_u64(&sh->stage_stats.spilled_slices));
+			sift_f2_build_set_stats(&sh->stage_stats, nranges, total_parts, ldr->pcxt->nworkers_launched);
 		}
 #endif
 	}

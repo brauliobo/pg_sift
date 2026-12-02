@@ -250,6 +250,25 @@ extern void sift_l0_hot_test_hold_fatal(Relation rel, uint64 part_id);
 extern uint32 sift_l0_hot_test_holders(Relation rel, uint64 part_id);
 #endif
 
+/* The flushes of the slabs of this backend, counted by a testing build only (l0/stats_test.c): a cond of SIFT_L0_NOTE_IF is not evaluated in a release build */
+typedef enum SiftL0Event
+{
+	SIFT_L0_EV_SLAB_FLUSH,		/* a slab or directory written out as a part */
+	SIFT_L0_EV_HREF_FLUSH,		/* of those, a chain of heap references */
+	SIFT_L0_EV_COLD_HREF_FLUSH,	/* a full cold chain of references a writer flushed before its append */
+	SIFT_L0_EV_DIRECT_L1,		/* rows enough for level 1 written there, not to level 0 */
+	SIFT_L0_EV_STORM_DEFER,		/* a writer that found the hard-cap flush of a directory run by another and went on */
+	SIFT_L0_NEVENTS
+} SiftL0Event;
+
+#ifdef SIFT_TESTING
+extern int64 sift_l0_events[SIFT_L0_NEVENTS];
+#define SIFT_L0_NOTE_IF(cond, ev)	((cond) ? (void) sift_l0_events[ev]++ : (void) 0)
+#else
+#define SIFT_L0_NOTE_IF(cond, ev)	((void) 0)
+#endif
+#define SIFT_L0_NOTE(ev)			SIFT_L0_NOTE_IF(true, ev)
+
 #endif							/* !SIFT_HREF_STANDALONE */
 
 #endif							/* SIFT_L0_SHARD_DIR_H */

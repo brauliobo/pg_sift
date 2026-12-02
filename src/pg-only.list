@@ -291,6 +291,7 @@ col/f2/compact/par.h
 col/f2/compact/plan.c
 col/f2/compact/reorder.c
 col/f2/compact/reorder.h
+col/f2/compact/stats_test.c
 col/f2/core_test.c
 col/f2/decoders_test.c
 col/f2/del/delete.c
@@ -321,6 +322,7 @@ col/f2/build/stage.h
 col/f2/build/stage_cursor.c
 col/f2/build/stage_int.h
 col/f2/build/stage_slice.c
+col/f2/build/stats_test.c
 col/f2/build/stream_aux.c
 col/f2/build/stream_finish.c
 col/f2/build/stream_int.h
@@ -401,6 +403,7 @@ col/f2/scope/scope.c
 col/f2/scope/scope.h
 col/f2/scope/spool.c
 col/f2/scope/spool.h
+col/f2/scope/stats_test.c
 col/f2/scope/added.c
 col/f2/scope/build.c
 col/f2/scope/build_int.h
@@ -534,6 +537,7 @@ col/f2/l0/stage_flush.c
 col/f2/l0/stage_part.c
 col/f2/l0/stage_int.h
 col/f2/l0/stage_test.c
+col/f2/l0/stats_test.c
 col/f2/part/format.c
 col/f2/part/preferred.c
 col/f2/part/format.h

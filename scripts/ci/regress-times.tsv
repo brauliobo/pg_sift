@@ -991,6 +991,10 @@ col/f2/parallel_conc	1.95
 col/f2/partitioned_agg	1.13
 col/f2/partitioned_only	0.32
 col/f2/pend_wal	0.18
+col/f2/perf_build_stage	0.93
+col/f2/perf_maint_compact_vac	0.34
+col/f2/perf_read_guarantees	1.01
+col/f2/perf_scope_build_refresh	0.69
 col/f2/point_dir	0.19
 col/f2/point_v2	2.43
 col/f2/preagg_table_par	8.25

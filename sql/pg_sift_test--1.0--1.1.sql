@@ -248,13 +248,41 @@ CREATE FUNCTION sift._test_preagg_v2_check(index regclass, OUT parts int4, OUT w
 -- The runs of column deltas the backend encoded again since the last call: the parts they named left their partition between the encoding and the lock (src/table/f2/col_delta/flush.c)
 CREATE FUNCTION sift._test_col_delta_reencodes() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_col_delta_reencodes' LANGUAGE C STRICT;
 
--- src/col/f2/build/build.c: telemetry from the most recent sift_f2_ambuild (serial or parallel)
+-- src/col/f2/build/stats_test.c: telemetry from the most recent sift_f2_ambuild (serial or parallel): spill, staged chunks encoded and decoded, spill seeks,
+-- partitions evicted to spill, reduce passes of a merge wider than its fan-in, and whether the sample found the rows already in key order
 CREATE FUNCTION sift._test_build_stats(OUT ambuild_temp_bytes int8, OUT ambuild_temp_files int8, OUT partitions int4,
 									  OUT parts_written int4, OUT workers_launched int4, OUT peak_stage_bytes int8,
-									  OUT spilled_slices int8) RETURNS record
+									  OUT spilled_slices int8, OUT buf_file_seeks int8, OUT stage_chunks_encoded int8,
+									  OUT stage_chunks_decoded int8, OUT stage_evictions int8, OUT reduce_passes int8,
+									  OUT sample_monotonic bool) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_build_stats' LANGUAGE C STRICT;
 -- src/col/f2/tid/offsets_test.c: SEC_TID_OFFSETS of every entity part against the headers of its granules
 CREATE FUNCTION sift._test_f2_tid_offsets(index regclass) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_tid_offsets' LANGUAGE C STRICT;
 -- src/col/f2/scope/test.c: the summaries of an index built again as CREATE INDEX builds them (the workers of the last one), and the digest of what a read gets of one
 CREATE FUNCTION sift._test_f2_scope_rebuild(index regclass) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_scope_rebuild' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_digest(index regclass, scope_ord int4) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_scope_digest' LANGUAGE C STRICT;
+-- src/col/f2/heap_probe.c: the heap probe of the last validation of a concurrent build or seal of track_changes in this backend (reset: start again after reading)
+CREATE FUNCTION sift._test_f2_probe_stats(reset bool DEFAULT false, OUT vm_pages_read int8, OUT heap_pages_read int8, OUT batches int8, OUT tids_offered int8,
+										  OUT tids_vm_skipped int8, OUT tids_probed int8, OUT dead_found int8, OUT vm_overflow_skips int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_probe_stats' LANGUAGE C STRICT;
+-- src/col/f2/write.c: the parts and granules the VACUUMs of this backend skipped by the visibility map, probed sparsely or scanned by their _tid
+CREATE FUNCTION sift._test_f2_vac_stats(reset bool DEFAULT false, OUT parts_clean_skipped int8, OUT parts_sparse_probed int8, OUT parts_tid_scanned int8,
+										OUT granules_clean_skipped int8, OUT granules_tid_scanned int8, OUT sparse_hash_probes int8, OUT slab_rows_offered int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_vac_stats' LANGUAGE C STRICT;
+-- src/col/f2/scope/stats_test.c: the scope summaries this backend built and refreshed since the last reset: the builder counters summed over serial builds and refreshes (peak_live: the
+-- most of one), refreshes by mode, the overlays that served without a rewrite, the validation passes of concurrent builds, and the mode of the last one
+CREATE FUNCTION sift._test_f2_scope_build_stats(reset bool DEFAULT false, OUT granules int8, OUT skipped int8, OUT pure int8, OUT impure int8, OUT cube_reads int8,
+												OUT tail_reads int8, OUT route_granules int8, OUT row_decodes int8, OUT l1_flushes int8, OUT evictions int8,
+												OUT l2_spills int8, OUT l2_spill_bytes int8, OUT peak_live int8, OUT full int4, OUT parts int4, OUT dirty int4,
+												OUT combined int4, OUT overlay_skipped int8, OUT scope_validated_calls int8, OUT last_mode text) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_build_stats' LANGUAGE C STRICT;
+-- src/col/f2/compact/stats_test.c: the compactions this backend committed through VACUUM, sift.maintain() and sift.merge() since the last reset (deferred: given up), and the tiny parts
+-- sift_compact_pack_tails moved with the pages that gave back
+CREATE FUNCTION sift._test_f2_compact_stats(reset bool DEFAULT false, OUT calls int8, OUT join_calls int8, OUT rewrite_calls int8, OUT deferred int8, OUT granules_copied int8,
+											OUT granules_reencoded int8, OUT rows_in int8, OUT rows_out int8, OUT dead_dropped int8, OUT frozen int8, OUT bytes_out int8,
+											OUT dict_cols_remapped int8, OUT pack_parts_packed int8, OUT pack_pages_freed int8, OUT granules_written int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_compact_stats' LANGUAGE C STRICT;
+-- src/col/f2/l0/stats_test.c: the level-0 slab flushes of this backend since the last reset
+CREATE FUNCTION sift._test_f2_l0_stats(reset bool DEFAULT false, OUT slab_flushes int8, OUT href_flushes int8, OUT cold_href_flushes int8, OUT direct_l1_writes int8,
+									   OUT storm_defers int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_l0_stats' LANGUAGE C STRICT;

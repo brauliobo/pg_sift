@@ -580,6 +580,7 @@ scope_validated(Relation rel)
 {
 	Relation	heap = table_open(rel->rd_index->indrelid, AccessShareLock);
 
+	SIFT_SCOPE_NOTE_VALIDATED();
 	log_older_snapshots("scope journal validation");
 	sift_scope_journals_validate();
 	SIFT_F2_GATE(SIFT_COL_GATE_FILL);

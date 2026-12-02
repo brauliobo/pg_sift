@@ -42,13 +42,13 @@ D=$(dir beg)
 RSS="$SIFT_REPO/scripts/mem/rss-peak.py"
 psqlf() { PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock beg)" -p "$(port beg)" -U postgres -d "$(node_db beg)" "$@"; }
 
-# Read the 7 counters recorded by the last sift_f2_ambuild (must be called in the same backend/session).
-BUILD_STATS_SQL="SELECT 'STATS:' || ambuild_temp_bytes || '|' || ambuild_temp_files || '|' || partitions || '|' || parts_written || '|' || workers_launched || '|' || peak_stage_bytes || '|' || spilled_slices FROM sift._test_build_stats();"
+# Read the 13 counters recorded by the last sift_f2_ambuild (must be called in the same backend/session).
+BUILD_STATS_SQL="SELECT 'STATS:' || ambuild_temp_bytes || '|' || ambuild_temp_files || '|' || partitions || '|' || parts_written || '|' || workers_launched || '|' || peak_stage_bytes || '|' || spilled_slices || '|' || buf_file_seeks || '|' || stage_chunks_encoded || '|' || stage_chunks_decoded || '|' || stage_evictions || '|' || reduce_passes || '|' || sample_monotonic FROM sift._test_build_stats();"
 
 parse_stats() {
 	local line
-	line=$(grep -oE 'STATS:[-0-9]+\|[-0-9]+\|[-0-9]+\|[-0-9]+\|[-0-9]+\|[-0-9]+\|[-0-9]+' <<<"$1" | tail -n 1 | sed 's/^STATS://')
-	[[ -n $line ]] || line="-1|-1|-1|-1|-1|-1|-1"
+	line=$(grep -oE 'STATS:[-0-9]+\|[-0-9]+\|[-0-9]+\|[-0-9]+\|[-0-9]+\|[-0-9]+\|[-0-9]+\|[-0-9]+\|[-0-9]+\|[-0-9]+\|[-0-9]+\|[-0-9]+\|(t|f|true|false)' <<<"$1" | tail -n 1 | sed 's/^STATS://')
+	[[ -n $line ]] || line="-1|-1|-1|-1|-1|-1|-1|-1|-1|-1|-1|-1|f"
 	tr '|' ' ' <<<"$line"
 }
 
@@ -84,7 +84,7 @@ measured_tree() {
 	}
 	wait_for "[[ -s $out ]]" 30 || bail "rss sampler for $tag did not finish"
 	read -r MEASURED_BASE_KB MEASURED_PEAK_KB _ <"$out"
-	read -r STAT_TEMP_BYTES STAT_TEMP_FILES STAT_PARTITIONS STAT_PARTS_WRITTEN STAT_WORKERS _ _ < <(parse_stats "$(cat "$D/m.$tag.out")")
+	read -r STAT_TEMP_BYTES STAT_TEMP_FILES STAT_PARTITIONS STAT_PARTS_WRITTEN STAT_WORKERS _ _ STAT_SEEKS STAT_CHUNKS_ENC STAT_CHUNKS_DEC STAT_EVICTIONS STAT_REDUCE STAT_MONO < <(parse_stats "$(cat "$D/m.$tag.out")")
 	wal1=$(sql beg "SELECT pg_current_wal_lsn()")
 	MEASURED_WAL=$(sql beg "SELECT coalesce(sum(record_length), 0) FROM pg_get_wal_records_info('$wal0', '$wal1') WHERE resource_manager NOT IN ('Standby', 'Transaction', 'Heap', 'Heap2', 'Btree') AND record_type NOT LIKE 'CHECKPOINT%' AND record_type <> 'FPI_FOR_HINT'")
 }
@@ -218,12 +218,16 @@ SQL
 h1=$(heap_statio events)
 cic_heap_ios=$((h1 - h0))
 wal_cic=$(sed -n 's/^WAL://p' <<<"$arch1_out" | tail -n 1)
-read -r tb1 tf1 p1 pw1 wl1 ps1 ss1 < <(parse_stats "$arch1_out")
+read -r tb1 tf1 p1 pw1 wl1 ps1 ss1 sk1 _ _ _ _ _ < <(parse_stats "$arch1_out")
 idx_bytes1=$(sql beg "SELECT pg_relation_size('events_wide_idx')")
-diag "arch1 stats: temp=$tb1 files=$tf1 partns=$p1 parts=$pw1 workers=$wl1 stage_peak=$ps1 spilled=$ss1 wal=$wal_cic idx=$idx_bytes1 cic_heap_ios=$cic_heap_ios"
+read -r bpr1 ratio1 < <(sql beg "SELECT b_per_row || ' ' || compression_ratio FROM sift.status('events_wide_idx')")
+diag "arch1 stats: temp=$tb1 files=$tf1 partns=$p1 parts=$pw1 workers=$wl1 stage_peak=$ps1 spilled=$ss1 seeks=$sk1 wal=$wal_cic idx=$idx_bytes1 bpr=$bpr1 ratio=$ratio1 cic_heap_ios=$cic_heap_ios"
 
 check "arch1: ambuild_temp_bytes == 0 (got $tb1)" test "$tb1" -eq 0
+check "arch1: buf_file_seeks == 0 (got $sk1)" test "$sk1" -eq 0
 check "arch1: workers_launched == 4 (got $wl1)" test "$wl1" -eq 4
+check "arch1: compression_ratio >= 1.5 and b_per_row <= 100 (ratio=$ratio1 bpr=$bpr1)" \
+	awk -v r="$ratio1" -v b="$bpr1" 'BEGIN { exit !(r >= 1.5 && b <= 100.0) }'
 check "arch1: sift_wal_bytes <= 1.25 * idx_bytes ($wal_cic / $idx_bytes1)" float_le "$wal_cic" "$(awk -v b="$idx_bytes1" 'BEGIN { printf "%.0f", 1.25 * b }')"
 check "arch1: CIC heap read amplification <= 2.20 * heap_pages ($cic_heap_ios / $heap_pages)" float_le "$cic_heap_ios" "$(awk -v p="$heap_pages" 'BEGIN { printf "%.0f", 2.20 * p }')"
 
@@ -251,12 +255,11 @@ sql beg "DROP INDEX events_wide_idx" >/dev/null
 
 # ---------------------------------------------------------------------------
 # Archetype 2: Compressed overflow (idx_bytes ~ 3x mwm, 4 workers, mwm = 1MB)
-# Main overflow run at 80k rows (~3.5 MB idx ~ 3.4x mwm); 4x (320k) run checks beta_rss <= 8 B/row
-# over a 240k-row delta so 5-process Phase 2 sawtooth alignment noise (~0.5-1 MB) stays below 8 B/row.
-# Both scales >= 5 * 8192 rows so both launch 4 workers (5 processes) and saturate fanin.
+# Main overflow run at 80k rows (~3.5 MB idx ~ 3.4x mwm); 3x (240k) run checks beta_rss <= 8 B/row
+# over a 160k-row delta while trimming runtime for FAST tier.
 # ---------------------------------------------------------------------------
 OVF_ROWS=80000
-OVF_SCALE_ROWS=320000
+OVF_SCALE_ROWS=240000
 make_wide_events events_ovf "$OVF_ROWS" "md5(i::text)"
 ovf_heap_pages=$(sql beg "SELECT pg_relation_size('events_ovf') / current_setting('block_size')::int")
 
@@ -274,6 +277,7 @@ peak_ovf_kb=$MEASURED_PEAK_KB
 base_ovf_kb=$MEASURED_BASE_KB
 wal_ovf=$MEASURED_WAL
 tb2=$STAT_TEMP_BYTES tf2=$STAT_TEMP_FILES p2=$STAT_PARTITIONS pw2=$STAT_PARTS_WRITTEN wl2=$STAT_WORKERS
+sk2=$STAT_SEEKS cd2=$STAT_CHUNKS_DEC
 idx_bytes2=$(sql beg "SELECT pg_relation_size('events_ovf_idx')")
 
 partition_layout events_ovf_idx
@@ -302,12 +306,13 @@ rss_delta_bytes=$(( (peak_ovf_kb - base_ovf_kb) * 1024 ))
 rss_cap_bytes=$(( 16 * mwm_1mb / 10 + 64 * 1048576 ))
 beta_rss=$(awk -v p2="$peak_ovf2_kb" -v p1="$peak_ovf_kb" -v n2="$OVF_SCALE_ROWS" -v n1="$OVF_ROWS" 'BEGIN { printf "%.2f", (p2 - p1) * 1024.0 / (n2 - n1) }')
 
-diag "arch2 stats: temp=$tb2 (cap=$spill_cap) files=$tf2 partns=$p2 parts=$pw2 workers=$wl2 wal=$wal_ovf idx=$idx_bytes2 rss_delta=$rss_delta_bytes beta_rss=$beta_rss B/row heap_ios=$ovf_heap_ios"
+diag "arch2 stats: temp=$tb2 (cap=$spill_cap) files=$tf2 partns=$p2 parts=$pw2 workers=$wl2 seeks=$sk2 chunks_dec=$cd2 wal=$wal_ovf idx=$idx_bytes2 rss_delta=$rss_delta_bytes beta_rss=$beta_rss B/row heap_ios=$ovf_heap_ios"
 
 check "arch2: workers_launched == 4 (got $wl2)" test "$wl2" -eq 4
 check "arch2: ambuild_temp_bytes > 0 (got $tb2)" test "$tb2" -gt 0
 check "arch2: ambuild_temp_bytes <= 1.25 * max(0, idx_bytes - 0.5 * mwm) ($tb2 <= $spill_cap)" test "$tb2" -le "$spill_cap"
 check "arch2: ambuild_temp_files <= 2 * (nworkers + 1) ($tf2 <= 10)" test "$tf2" -le 10
+check "arch2: buf_file_seeks <= 5 * stage_chunks_decoded ($sk2 <= $((5 * cd2)))" test "$cd2" -gt 0 -a "$sk2" -le $((5 * cd2))
 check "arch2: sift_wal_bytes <= 1.25 * idx_bytes ($wal_ovf / $idx_bytes2)" float_le "$wal_ovf" "$(awk -v b="$idx_bytes2" 'BEGIN { printf "%.0f", 1.25 * b }')"
 check "arch2: peak_total_rss <= 1.6 * mwm + overhead ($rss_delta_bytes <= $rss_cap_bytes)" test "$rss_delta_bytes" -le "$rss_cap_bytes"
 check "arch2: beta_rss <= 8 B/row (got $beta_rss)" float_le "$beta_rss" 8.0
@@ -360,11 +365,12 @@ CREATE INDEX items_mono_idx ON items_mono USING sift_col (id, entity_id, ts, sco
 $BUILD_STATS_SQL
 SQL
 ) || bail "arch4 build failed"
-read -r tb4 tf4 p4 pw4 wl4 _ _ < <(parse_stats "$arch4_out")
+read -r tb4 tf4 p4 pw4 wl4 _ _ _ ce4 _ _ _ mono4 < <(parse_stats "$arch4_out")
 idx_bytes4=$(sql beg "SELECT pg_relation_size('items_mono_idx')")
-diag "arch4 stats: temp=$tb4 files=$tf4 partns=$p4 parts=$pw4 workers=$wl4 idx=$idx_bytes4"
+diag "arch4 stats: temp=$tb4 files=$tf4 partns=$p4 parts=$pw4 workers=$wl4 chunks_enc=$ce4 mono=$mono4 idx=$idx_bytes4"
 
 check "arch4: idx_bytes > 1MB mwm ($idx_bytes4 > 1048576)" test "$idx_bytes4" -gt 1048576
+check "arch4: monotonic fast path detected (sample_monotonic=$mono4, chunks_encoded=$ce4)" test \( "$mono4" = t -o "$mono4" = true \) -a "$ce4" -eq 0
 check "arch4: monotonic fast path ambuild_temp_bytes == 0 (got $tb4)" test "$tb4" -eq 0
 check "arch4: valid parts holding all $MONO_ROWS rows" test "$pw4" -gt 0 -a "$(sql beg "SELECT sum(rows) FROM sift.parts('items_mono_idx')")" -eq "$MONO_ROWS"
 check "arch4: sift.verify clean" verify_clean items_mono_idx
