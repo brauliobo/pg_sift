@@ -150,6 +150,17 @@ leaf_required(const SiftPlan *p, int leaf)
 	return false;
 }
 
+static int
+lbcur_cmp(const void *a, const void *b)
+{
+	const SiftLeafBoundCur *x = a,
+			   *y = b;
+
+	if (x->lmax != y->lmax)
+		return x->lmax < y->lmax ? -1 : 1;
+	return x->leaf - y->leaf;
+}
+
 static UnitStream *
 stream_make(SiftRanker *r, int s)
 {
@@ -171,7 +182,6 @@ stream_make(SiftRanker *r, int s)
 	for (int i = 0; i < p->nleaves; i++)
 	{
 		SiftLeafBoundCur *c;
-		int			j;
 
 		if (!p->leaves[i].scoring)
 			continue;
@@ -181,16 +191,25 @@ stream_make(SiftRanker *r, int s)
 			st->dead |= r->mode == SIFT_RM_CONJUNCTIVE && leaf_required(p, i);
 			continue;
 		}
-		for (j = st->ncur; j > 0 && st->cur[j - 1].lmax > rs->lmax[i]; j--)
-			st->cur[j] = st->cur[j - 1];
-		c = &st->cur[j];
+		c = &st->cur[st->ncur++];
 		*c = (SiftLeafBoundCur) {.leaf = i,.lmax = rs->lmax[i],.nterms = p->leaves[i].nterms[s],.terms = rs->term + rs->first[i]};
 		c->tpos = MemoryContextAllocZero(cx, c->nterms * sizeof(int));
 		c->theap = MemoryContextAllocZero(cx, c->nterms * sizeof(GidEnt));
 		c->stk = MemoryContextAllocZero(cx, c->nterms * sizeof(int));
 		c->hit = MemoryContextAllocZero(cx, c->nterms * sizeof(int));
-		st->ncur++;
 	}
+	if (st->ncur > 16)
+		qsort(st->cur, st->ncur, sizeof(SiftLeafBoundCur), lbcur_cmp);
+	else
+		for (int i = 1; i < st->ncur; i++)
+		{
+			SiftLeafBoundCur tmp = st->cur[i];
+			int			j = i;
+
+			for (; j > 0 && st->cur[j - 1].lmax > tmp.lmax; j--)
+				st->cur[j] = st->cur[j - 1];
+			st->cur[j] = tmp;
+		}
 	if (r->mode == SIFT_RM_CONJUNCTIVE)
 		for (int k = 0; k < st->ncur; k++)
 			if (leaf_required(p, st->cur[k].leaf))
@@ -274,23 +293,80 @@ seed_worst(const SeedEnt *ent)
 	return w;
 }
 
-static int
-seed_required_leaf(UnitStream *st)
-{
-	uint64		fewest = PG_UINT64_MAX;
-	int			leaf = -1;
+static uint32 stream_aligned_gid(UnitStream *st);
 
+#define SEED_CONJ_SAMPLES	256
+
+/* Sample aligned SBs of a conjunctive segment via monotonic cursor advance (no per-SB binary search across every term). */
+static void
+seed_conjunctive_seg(UnitStream *st, SeedEnt *ent, int *n, int *worst)
+{
+	SiftRanker *r = st->r;
+	SiftPlan   *p = r->plan;
+	int			s = st->rs->s;
+	uint32		lo = UINT32_MAX,
+				hi = 0,
+				stride;
+	int			probes = 0;
+
+	if (st->dead)
+		return;
+	for (int k = 0; k < st->ncur; k++)
+	{
+		memset(st->cur[k].tpos, 0, st->cur[k].nterms * sizeof(int));
+		lbcur_settle(&st->cur[k]);
+	}
 	for (int k = 0; k < st->nreq; k++)
 	{
 		SiftLeafBoundCur *c = st->req[k];
-		uint64		n = 0;
+		uint32		chi = 0;
 
+		if (c->cur_gid == UINT32_MAX)
+			return;
+		lo = lo == UINT32_MAX ? c->cur_gid : Max(lo, c->cur_gid);
 		for (int j = 0; j < c->nterms; j++)
-			n += c->terms[j].ngb;
-		if (n < fewest)
-			fewest = n, leaf = c->leaf;
+			if (c->terms[j].ngb > 0)
+				chi = Max(chi, c->terms[j].gb[c->terms[j].ngb - 1].gid);
+		hi = k == 0 ? chi : Min(hi, chi);
 	}
-	return leaf;
+	if (lo > hi)
+		return;
+	stride = (hi - lo) / SEED_CONJ_SAMPLES + 1;
+	while (probes < SEED_CONJ_SAMPLES)
+	{
+		uint32		gid = stream_aligned_gid(st);
+		Unit		u;
+
+		if (gid == UINT32_MAX)
+			break;
+		memset(st->ubp, 0, Max(p->nleaves, 1) * sizeof(float4 *));
+		for (int k = 0; k < st->ncur; k++)
+		{
+			SiftLeafBoundCur *c = &st->cur[k];
+
+			lbcur_advance_to(c, gid);
+			if (c->cur_gid == gid)
+			{
+				lbcur_ub(c, gid, st->ubuf[c->leaf]);
+				st->ubp[c->leaf] = st->ubuf[c->leaf];
+			}
+		}
+		if (unit_make(r, s, gid, st->ubp, &u))
+		{
+			SeedEnt		e = {u.maxub, (uint32) s, gid};
+
+			if (*n < RANK_SEED)
+				ent[(*n)++] = e;
+			else if (e.ub > ent[*worst].ub)
+				ent[*worst] = e;
+			if (*n == RANK_SEED)
+				*worst = seed_worst(ent);
+		}
+		probes++;
+		if (gid > UINT32_MAX - stride)
+			break;
+		lbcur_advance_to(st->req[0], gid + stride);
+	}
 }
 
 /*
@@ -313,14 +389,20 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 		ntop++;
 	for (int s = 0; s < p->nsegs; s++)
 	{
-		int			required = -1;
-
 		if (!r->seg[s].root)
 			continue;
 		if (r->mode == SIFT_RM_CONJUNCTIVE)
-			required = seed_required_leaf(seg_stream(r, s));
-		for (int k = 0; k < (required >= 0 ? 1 : ntop); k++)
-			for (int j = 0, leaf = required >= 0 ? required : top[k]; j < p->leaves[leaf].nterms[s]; j++)
+		{
+			UnitStream *st = seg_stream(r, s);
+
+			if (st->nreq > 0)
+			{
+				seed_conjunctive_seg(st, ent, &n, &worst);
+				continue;
+			}
+		}
+		for (int k = 0; k < ntop; k++)
+			for (int j = 0, leaf = top[k]; j < p->leaves[leaf].nterms[s]; j++)
 			{
 				const RkTerm *t = &r->seg[s].term[r->seg[s].first[leaf] + j];
 
@@ -328,19 +410,6 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 				{
 					SeedEnt		e = {t->ubw * (float4) t->gb[g].bound, s, t->gb[g].gid};
 
-					if (required >= 0)
-					{
-						Unit		u;
-						int			slot;
-
-						if (!unit_at(seg_stream(r, s), e.gid, &u))
-							continue;
-						for (slot = 0; slot < n && (ent[slot].seg != e.seg || ent[slot].gid != e.gid); slot++)
-							;
-						if (slot < n)
-							continue;
-						e.ub = u.maxub;
-					}
 					if (n < RANK_SEED)
 						ent[n++] = e;
 					else if (e.ub > ent[worst].ub)

@@ -204,9 +204,14 @@ unit_add(SiftRanker *r, int s, uint32 gid, const float4 *const *ubp, Unit **unit
 		return;
 	if (*nunits == *cap)
 	{
-		*cap = Max(64, 2 * *cap);
-		/* check-memory: allow at most one Unit per active superblock across segments */
-		SIFT_REGROW_HUGE_IN(r->plan->mcxt, *units, (Size) *cap * sizeof(Unit));
+		int64		ncap = Max(64, 2 * *cap);
+
+		if (r->par)
+			*units = sift_par_units_grow(r->par, *nunits, ncap, sizeof(Unit));
+		else
+			/* check-memory: allow at most one Unit per active superblock across segments */
+			SIFT_REGROW_HUGE_IN(r->plan->mcxt, *units, (Size) ncap * sizeof(Unit));
+		*cap = ncap;
 	}
 	(*units)[(*nunits)++] = u;
 }
@@ -346,10 +351,14 @@ unit_cmp(const void *a, const void *b)
 	return x->seg - y->seg;
 }
 
+static void rank_materialize_units(SiftRanker *r);
+
 /* The units by descending bound, where a search that prunes by bound (or hands them out to workers) takes them */
 void
 rank_sort_units(SiftRanker *r)
 {
+	if (!r->units_built)
+		rank_materialize_units(r);
 	if (!r->by_maxub)
 		qsort(r->unit, r->nunit, sizeof(Unit), unit_cmp);
 	r->by_maxub = true;
@@ -626,8 +635,6 @@ rank_open(SiftRanker *r)
 		sift_sr_release(&plan->seg[s]->sr);
 	}
 	r->mode = rank_choose_mode_fast(r);
-	if (r->mode == SIFT_RM_BATCH_BMW)
-		rank_materialize_units(r);
 }
 
 void
@@ -677,30 +684,32 @@ sift_rank_begin(SiftPlan *plan, int64 k, SiftVerifyFn verify, void *arg)
 void
 sift_rank_parallel(SiftRanker *r, SiftPar *par)
 {
-	uint64		sig = 0;
-
 	Assert(r->k > 0);
 	if (r->plan->complement)
 	{
 		r->par = par;
 		sift_par_attach(par);
-		sift_par_share_units(par, NULL, 0, sizeof(Unit), 0, unit_cmp);
+		if (sift_par_units_claim(par))
+			sift_par_units_publish(par, 0);
+		else
+			(void) sift_par_units_attach(par, &r->nunit);
 		return;
 	}
 	if (r->deferred)
 		rank_widen(r, -INFINITY);
-	if (!r->units_built)
-		rank_materialize_units(r);
-	for (int64 i = 0; i < r->nunit; i++)
-	{
-		uint32		ub;
-
-		memcpy(&ub, &r->unit[i].maxub, sizeof(ub));
-		sig = hash_combine64(sig, (uint64) r->unit[i].seg << 32 | r->unit[i].gid);
-		sig = hash_combine64(sig, ub);
-	}
 	r->par = par;
 	sift_par_attach(par);
-	sift_par_share_units(par, r->unit, r->nunit, sizeof(Unit), sig, unit_cmp);
+	if (sift_par_units_claim(par))
+	{
+		rank_materialize_units(r);
+		if (r->nunit > 1)
+			qsort(r->unit, r->nunit, sizeof(Unit), unit_cmp);
+		sift_par_units_publish(par, r->nunit);
+	}
+	else
+	{
+		r->unit = sift_par_units_attach(par, &r->nunit);
+		r->units_built = true;
+	}
 	r->by_maxub = true;
 }

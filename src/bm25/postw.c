@@ -209,6 +209,12 @@ spool_limit(const SiftPostingWriter *w, bool haspos)
 	return haspos ? Max(w->grouped_min, (uint64) w->spool_min * POSTW_BYTES / POSTW_POS_BYTES) : w->spool_min;
 }
 
+static inline uint64
+spool_pos_limit(const SiftPostingWriter *w)
+{
+	return Max((uint64) w->spool_min * POSTW_BYTES, (uint64) SIFT_INLINE_POS_MAX + 1);
+}
+
 /*
  * The postings of a term in memory (staged false), or a term that is staged in files or reaches the size from which it is
  * (staged true, out of line so that the common case keeps its own small frame: the address of a local in it, a stack
@@ -220,8 +226,12 @@ postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint
 {
 	if (w->n + n > w->cap)
 	{
-		/* a term that is staged from spool_limit postings on never needs more room than that */
-		w->cap = Max(w->n + n, Min(Max(1024, w->cap * 2), w->spool_min ? spool_limit(w, pos != NULL) : PG_UINT32_MAX));
+		uint32		need = w->n + n;
+		uint32		limit = w->spool_min ? spool_limit(w, pos != NULL) : PG_UINT32_MAX;
+		uint32		grown = w->cap > PG_UINT32_MAX / 2 ? PG_UINT32_MAX : Max(1024, w->cap * 2);
+
+		/* Cap at spool_limit while below it; grow geometrically once a dense SB exceeds spool_limit. */
+		w->cap = need <= limit ? Max(need, Min(grown, limit)) : Max(need, grown);
 		w->keys = grow(w->mcxt, w->keys, (Size) w->cap * sizeof(SiftKey));
 		w->tf = grow(w->mcxt, w->tf, w->cap);
 		w->bound = grow(w->mcxt, w->bound, w->cap);
@@ -264,10 +274,16 @@ void
 sift_postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint16 *dl, int n,
 			   const uint8 *pos, const uint32 *poslen)
 {
+	uint64		addpos = 0;
+
 	if (n <= 0)
 		return;
+	if (w->sp == NULL && w->spool_min && pos != NULL)
+		for (int i = 0; i < n; i++)
+			addpos += poslen[i];
 	if (unlikely(w->sp != NULL ||
-				 (w->spool_min && Max((uint64) w->n + n, w->expected) >= spool_limit(w, pos != NULL))))
+				 (w->spool_min && (Max((uint64) w->n + n, w->expected) >= spool_limit(w, pos != NULL) ||
+								   (pos != NULL && (uint64) w->poslen + addpos >= spool_pos_limit(w))))))
 		postw_add_staged(w, keys, tf, dl, n, pos, poslen);
 	else
 		postw_add(w, keys, tf, dl, n, pos, poslen, false);

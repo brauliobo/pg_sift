@@ -250,7 +250,7 @@ installcheck-bm25/rank/overpull installcheck-bm25/rank/page_live installcheck-bm
 installcheck-bm25/rank/prune installcheck-bm25/rank/rls installcheck-bm25/rank/scan
 installcheck-bm25/rank/score_filter installcheck-bm25/rank/score_shapes installcheck-bm25/rank/semi_join
 installcheck-bm25/rank/sort_key installcheck-bm25/rank/ties_group installcheck-bm25/rank/ties_parallel installcheck-bm25/rank/ties_parallel_spill
-installcheck-bm25/rank/ties_sort installcheck-bm25/rank/unbounded installcheck-bm25/rank/wide_leaf
+installcheck-bm25/rank/ties_sort installcheck-bm25/rank/unbounded installcheck-bm25/rank/wide_leaf installcheck-bm25/rank_par_ties_stream
 installcheck-bm25/read/alloc installcheck-bm25/read/blob_cache installcheck-bm25/read/corrupt
 installcheck-bm25/read/dict_ids installcheck-bm25/read/docdir installcheck-bm25/read/prefix_budget
 installcheck-bm25/recheck_expression installcheck-bm25/recheck_sure installcheck-bm25/recheck_sure_or_seek installcheck-bm25/reference

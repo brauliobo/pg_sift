@@ -23,7 +23,6 @@ hot_remember(SiftRanker *r, SiftKey vis, SiftKey root)
 	((HotEnt *) hash_search(r->hot, &vis, HASH_ENTER, NULL))->root = root;
 }
 
-/* The index entry of hit vis, which no longer needs remembering: it leaves the hits or goes to the sorted ones with its entry */
 static SiftKey
 hot_take(SiftRanker *r, SiftKey vis)
 {
@@ -68,12 +67,7 @@ rank_spill_end(SiftRanker *r)
 	r->spill = NULL;
 	r->spill_ready = false;
 }
-
-static bool
-rank_fits(Size bytes)
-{
-	return bytes <= (Size) work_mem * 1024 / 2;
-}
+static bool rank_fits(Size bytes) { return bytes <= (Size) work_mem * 1024 / 2; }
 
 static void
 rank_budget(const SiftTopK *tk, int64 hits)
@@ -728,96 +722,123 @@ rank_units_shared(SiftRanker *r, SiftTopK *tk)
 	r->par_active = false;
 }
 
-static int
-par_hit_cmp(const void *a, const void *b)
-{
-	const SiftParHit *x = a, *y = b;
+static void free_hits(SiftRanker *r) { if (r->hit) pfree(r->hit); r->hit = NULL; r->hitcap = 0; }
 
-	if (x->score != y->score)
-		return x->score > y->score ? -1 : 1;
-	return pg_cmp_u64(x->key, y->key);
+typedef struct ParMergeCtx
+{
+	SiftRanker *r;
+	SiftHitSpill *out;
+	int64		npub;
+	float4		kth, ptheta;
+} ParMergeCtx;
+
+static int
+par_spill_next(void *arg, SiftParHit *buf, int max)
+{
+	ParMergeCtx *ctx = arg;
+	SiftRanker *r = ctx->r;
+	int			n = 0;
+
+	for (SiftKey key, root; n < max;)
+	{
+		float4		score;
+
+		if (!sift_hitspill_next_pair(r->spill, &key, &root, &score) || score <= ctx->ptheta ||
+			!(ctx->npub < r->K || (r->ties && score == ctx->kth)))
+			break;
+		if (ctx->npub == r->K - 1)
+			ctx->kth = score;
+		buf[n++] = (SiftParHit) {key, root, score};
+		ctx->npub++;
+	}
+	return n;
 }
 
-static void
-free_hits(SiftRanker *r)
+static bool
+par_merge_emit(void *arg, const SiftParHit *h)
 {
-	if (r->hit)
-		pfree(r->hit);
-	r->hit = NULL;
-	r->hitcap = 0;
+	ParMergeCtx *ctx = arg;
+	SiftRanker *r = ctx->r;
+
+	if (r->nhit >= r->K && (!r->ties || h->score != ctx->kth))
+		return false;
+	if (r->nhit == r->K - 1)
+		ctx->kth = h->score;
+	sift_hitspill_put(ctx->out, h->key, h->root, h->score);
+	r->nhit++;
+	return true;
 }
 
 static void
 rank_merge_shared(SiftRanker *r)
 {
-	SiftParHit *mine, *all;
-	int64		n, npub = 0;
+	ParMergeCtx sctx = {.r = r, .ptheta = r->spill ? sift_par_theta(r->par) : -INFINITY};
+	SiftHitSpill *out = NULL;
+	bool		emitter;
 
 	if (r->spill)
-	{
-		SiftKey		key, root;
-		float4		score, kth = 0;
-
-		mine = palloc_extended(Max(r->ties ? r->nhit : Min(r->nhit, r->K), 1) * sizeof(SiftParHit), MCXT_ALLOC_HUGE);
-		while (sift_hitspill_next_pair(r->spill, &key, &root, &score) && (npub < r->K || (r->ties && score == kth)))
-		{
-			if (npub == r->K - 1)
-				kth = score;
-			mine[npub++] = (SiftParHit) {key, root, score};
-		}
-		rank_spill_end(r);
-	}
+		emitter = sift_par_stream_finish(r->par, par_spill_next, &sctx);
 	else
 	{
-		mine = palloc_extended(Max(r->nhit, 1) * sizeof(SiftParHit), MCXT_ALLOC_HUGE);
+		SiftParHit *mine = palloc_extended(Max(r->nhit, 1) * sizeof(SiftParHit), MCXT_ALLOC_HUGE);
+
 		for (int64 i = 0; i < r->nhit; i++)
 		{
 			HotEnt	   *e = r->hot ? hash_search(r->hot, &r->hit[i].key, HASH_FIND, NULL) : NULL;
 
 			mine[i] = (SiftParHit) {r->hit[i].key, e ? e->root : r->hit[i].key, r->hit[i].score};
 		}
-		npub = r->nhit;
+		sift_par_publish(r->par, mine, r->nhit);
+		pfree(mine);
+		emitter = sift_par_finish(r->par);
 	}
-	sift_par_publish(r->par, mine, npub);
-	pfree(mine);
-	r->nhit = 0;
-	r->complete = true;
-	if (!sift_par_finish(r->par))
-		return;
-	all = sift_par_collect(r->par, &n);
-	qsort(all, n, sizeof(SiftParHit), par_hit_cmp);
-	hot_forget(r);
-	r->nhit = Min(n, r->K);
-	/* the hits that tie with the K-th one are all there: each participant published its own */
-	while (r->ties && r->nhit < n && all[r->nhit].score == all[r->K - 1].score)
-		r->nhit++;
-	r->complete = r->ties || n < r->K;
-	if (r->spill_ok && !rank_fits((Size) r->nhit * sizeof(SiftHit)) &&
-		(r->spill = sift_hitspill_begin(r->plan->mcxt, work_mem / 2)) != NULL)
+	if (!emitter)
 	{
-		for (int64 i = 0; i < r->nhit; i++)
-			sift_hitspill_put(r->spill, all[i].key, all[i].root, all[i].score);
+		rank_spill_end(r);
+		r->nhit = 0;
+		r->complete = true;
+		return;
+	}
+	hot_forget(r);
+	if (r->spill_ok && (r->spill || sift_par_needs_stream(r->par, (int64) ((Size) work_mem * 1024 / 2 / sizeof(SiftHit)))) &&
+		(out = sift_hitspill_begin(r->plan->mcxt, work_mem / 2)) != NULL)
+	{
+		SiftHitSpill *in = r->spill;
+		ParMergeCtx ectx = {.r = r, .out = out};
+
+		r->nhit = 0;
+		sift_par_merge_stream(r->par, in ? par_spill_next : NULL, &sctx, par_merge_emit, &ectx);
+		if (in)
+			sift_hitspill_end(in);
+		r->spill = out;
+		r->spill_ready = false;
 		sift_hitspill_sort(r->spill);
 		free_hits(r);
+		r->complete = r->ties || r->nhit < r->K;
 	}
 	else
 	{
+		int64		n;
+		SiftParHit *all = sift_par_collect(r->par, &n);
+
+		qsort(all, n, sizeof(SiftParHit), sift_par_hit_cmp);
+		r->nhit = Min(n, r->K);
+		while (r->ties && r->nhit < n && all[r->nhit].score == all[r->K - 1].score)
+			r->nhit++;
+		r->complete = r->ties || n < r->K;
 		rank_budget(&(SiftTopK) {0}, r->nhit);
 		if (r->nhit > r->hitcap)
-		{
-			SIFT_REGROW_HUGE_IN(r->plan->mcxt, r->hit, (Size) r->nhit * sizeof(SiftHit));	/* check-memory: allow bounded by work_mem or spilled */
-			r->hitcap = r->nhit;
-		}
+			SIFT_REGROW_HUGE_IN(r->plan->mcxt, r->hit, (Size) (r->hitcap = r->nhit) * sizeof(SiftHit));	/* check-memory: allow bounded by work_mem or spilled */
 		for (int64 i = 0; i < r->nhit; i++)
 		{
 			r->hit[i] = (SiftHit) {all[i].key, all[i].score};
 			if (all[i].root != all[i].key)
 				hot_remember(r, all[i].key, all[i].root);
 		}
+		pfree(all);
 	}
 	if (!r->plan->complement)
 		rank_skip_units(r, sift_par_units_claimed(r->par, r->nunit), r->nunit);
-	pfree(all);
 }
 
 #define RANK_INITIAL_K	1024
@@ -906,12 +927,7 @@ rank_search(SiftRanker *r)
 }
 
 #define RANK_FAST_GROWTH_K	4096
-int64
-sift_rank_next_k(int64 k)
-{
-	return k * (k < RANK_FAST_GROWTH_K ? 16 : 4);
-}
-
+int64 sift_rank_next_k(int64 k) { return k * (k < RANK_FAST_GROWTH_K ? 16 : 4); }
 static int64
 rank_dropped_k(SiftRanker *r)
 {
@@ -923,7 +939,6 @@ rank_dropped_k(SiftRanker *r)
 	r->fb_kept0 = r->fb_kept;
 	return Max(r->K * 4, (int64) ceil(r->fb_read + need + 3 * sqrt(need)));
 }
-
 static void
 rank_ensure(SiftRanker *r)
 {
@@ -935,31 +950,16 @@ rank_ensure(SiftRanker *r)
 		return;
 	rank_search(r);
 }
-
-void
-sift_rank_ties(SiftRanker *r)
-{
-	Assert(r->k > 0 && !r->searched);
-	r->ties = true;
-}
-
-void
-sift_rank_group_floor(SiftRanker *r, float4 *cell)
-{
-	Assert(!r->searched);
-	r->group_floor = cell;
-}
-
+void sift_rank_ties(SiftRanker *r) { Assert(r->k > 0 && !r->searched); r->ties = true; }
+void sift_rank_group_floor(SiftRanker *r, float4 *cell) { Assert(!r->searched); r->group_floor = cell; }
 void
 sift_rank_reopen(SiftRanker *r)
 {
 	if (!r->ties || r->spill_all)
 		return;
-	r->ties = false;
-	r->complete = false;
+	r->ties = r->complete = false;
 	r->K = Max(r->K, r->nhit);
 }
-
 void
 sift_rank_feedback(SiftRanker *r, int64 read, int64 kept, int64 want)
 {
@@ -968,7 +968,6 @@ sift_rank_feedback(SiftRanker *r, int64 read, int64 kept, int64 want)
 	r->fb_kept = kept;
 	r->fb_want = want;
 }
-
 bool
 sift_rank_next(SiftRanker *r, ItemPointer tid, float4 *score)
 {
@@ -989,12 +988,9 @@ sift_rank_next(SiftRanker *r, ItemPointer tid, float4 *score)
 	r->spill_ready = false;
 	return true;
 }
-
 float4
 sift_rank_max_score(SiftRanker *r)
 {
 	rank_ensure(r);
-	if (r->nhit == 0)
-		return 0;
-	return r->spill ? rank_spill_head(r)->score : r->hit[0].score;
+	return r->nhit == 0 ? 0 : r->spill ? rank_spill_head(r)->score : r->hit[0].score;
 }

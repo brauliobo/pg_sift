@@ -102,6 +102,36 @@ sift_par_collect(SiftPar *par, int64 *n)
 	return all;
 }
 
+float4
+sift_par_theta(const SiftPar *par)
+{
+	return -INFINITY;
+}
+
+bool
+sift_par_stream_finish(SiftPar *par, SiftParNextFn next, void *arg)
+{
+	return true;
+}
+
+bool
+sift_par_needs_stream(const SiftPar *par, int64 max_hits)
+{
+	return false;
+}
+
+void
+sift_par_merge_stream(SiftPar *par, SiftParNextFn self_next, void *self_arg,
+					  SiftParEmitFn emit, void *emit_arg)
+{
+	SiftParHit	buf[64];
+
+	for (int n; self_next && (n = self_next(self_arg, buf, 64)) > 0;)
+		for (int i = 0; i < n; i++)
+			if (!emit(emit_arg, &buf[i]))
+				return;
+}
+
 int64
 sift_par_units_claimed(const SiftPar *par, int64 nunit)
 {

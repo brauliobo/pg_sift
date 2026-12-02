@@ -523,7 +523,8 @@ sort_term_cmp(const void *x, const void *y, void *arg)
 static SortTerm *
 sorted_terms(SiftInvBuf *b)
 {
-	SortTerm   *s = MemoryContextAlloc(b->mcxt, Max(b->nterms, 1) * sizeof(SortTerm));
+	/* check-memory: allow bounded by b->nterms in the inverted buffer */
+	SortTerm   *s = MemoryContextAllocHuge(b->mcxt, Max((Size) b->nterms, 1) * sizeof(SortTerm));
 
 	for (uint32 i = 0; i < b->nterms; i++)
 	{
