@@ -13,6 +13,7 @@
 #include "access/parallel.h"
 #include "miscadmin.h"
 #include "storage/buffile.h"
+#include "storage/fd.h"
 #include "storage/sharedfileset.h"
 #include "utils/rel.h"
 
@@ -110,7 +111,8 @@ sift_f2s_par_begin(Relation heap, Relation rel, const SiftF2ScopeCfg *cfg, const
 	SiftF2ScopePar *par;
 	int			np = Min(Min(max_parallel_maintenance_workers, p->n - 1) + 1, (int) Min(sift_f2s_build_mem(cfg) / SIFT_SCOPE_BUILD_MEM_MIN, INT_MAX));
 
-	if (cfg->run == NULL || np < 2 || cfg->mem != NULL || pm->probe != NULL || pm->base != NULL || RelationUsesLocalBuffers(rel) || IsInParallelMode())
+	if (cfg->run == NULL || np < 2 || cfg->mem != NULL || pm->probe != NULL || pm->base != NULL || RelationUsesLocalBuffers(rel) || IsInParallelMode() ||
+		temp_file_limit == 0)
 		return NULL;
 	par = palloc0(sizeof(*par));
 	*par = (SiftF2ScopePar) {.heap = heap,.rel = rel,.snap = snap,.pm = pm,.nparts = p->n,.nworkers = np - 1};
