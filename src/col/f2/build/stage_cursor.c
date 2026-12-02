@@ -16,6 +16,16 @@
 #include "col/compress.h"
 #include "col/f2/build/stage_int.h"
 
+typedef struct StageSliceCursorExt
+{
+	StageSliceCursor pub;
+	SiftCell   *emit_cells;
+	SiftCell  **emit_elem;
+	SiftCell  **emit_elem_buf;
+	uint32	   *emit_elem_cap;
+	int			emit_ncols;
+} StageSliceCursorExt;
+
 bool *
 sift_stage_group_parents(MemoryContext cx, const SiftPartSpec *spec)
 {
@@ -227,6 +237,47 @@ decode_compact_ints(StageSliceCursor *cur, uint32 nvals, const char **p, const c
 }
 
 static void
+decode_compact_u32s(uint32 *dst, uint32 nvals, const char **p, const char *end)
+{
+	uint8		enc;
+
+	read_bytes(p, end, &enc, 1);
+	if (enc == STAGE_ENC_CONST)
+	{
+		uint32		v;
+
+		read_bytes(p, end, &v, sizeof(uint32));
+		for (uint32 i = 0; i < nvals; i++)
+			dst[i] = v;
+	}
+	else if (enc == STAGE_ENC_U8)
+	{
+		const uint8 *d = (const uint8 *) take_bytes(p, end, nvals);
+
+		for (uint32 i = 0; i < nvals; i++)
+			dst[i] = d[i];
+	}
+	else if (enc == STAGE_ENC_U16)
+	{
+		const char *raw = take_bytes(p, end, (Size) nvals * sizeof(uint16));
+
+		for (uint32 i = 0; i < nvals; i++)
+		{
+			uint16		v;
+
+			memcpy(&v, raw + (Size) i * sizeof(uint16), sizeof(uint16));
+			dst[i] = v;
+		}
+	}
+	else
+	{
+		const char *raw = take_bytes(p, end, (Size) nvals * sizeof(uint32));
+
+		memcpy(dst, raw, (Size) nvals * sizeof(uint32));
+	}
+}
+
+static void
 decode_col_view(StageSliceCursor *cur, int c, uint32 nvals, const char **p, const char *end, bool *empty_group)
 {
 	StageColView *cv = &cur->cols[c];
@@ -259,45 +310,11 @@ decode_col_view(StageSliceCursor *cur, int c, uint32 nvals, const char **p, cons
 		}
 		else
 		{
-			uint8		enc;
 			uint32	   *lens = cursor_arena_alloc(cur, (Size) nvals * sizeof(uint32));
 			const char **sp = cursor_arena_alloc(cur, (Size) nvals * sizeof(char *));
 			const bool *nu = cv->isnull;
 
-			read_bytes(p, end, &enc, 1);
-			if (enc == STAGE_ENC_CONST)
-			{
-				uint32		v;
-
-				read_bytes(p, end, &v, sizeof(uint32));
-				for (uint32 i = 0; i < nvals; i++)
-					lens[i] = v;
-			}
-			else if (enc == STAGE_ENC_U8)
-			{
-				const uint8 *d = (const uint8 *) take_bytes(p, end, nvals);
-
-				for (uint32 i = 0; i < nvals; i++)
-					lens[i] = d[i];
-			}
-			else if (enc == STAGE_ENC_U16)
-			{
-				const char *raw = take_bytes(p, end, (Size) nvals * sizeof(uint16));
-
-				for (uint32 i = 0; i < nvals; i++)
-				{
-					uint16		v;
-
-					memcpy(&v, raw + (Size) i * sizeof(uint16), sizeof(uint16));
-					lens[i] = v;
-				}
-			}
-			else
-			{
-				const char *raw = take_bytes(p, end, (Size) nvals * sizeof(uint32));
-
-				memcpy(lens, raw, (Size) nvals * sizeof(uint32));
-			}
+			decode_compact_u32s(lens, nvals, p, end);
 			for (uint32 i = 0; i < nvals; i++)
 			{
 				if (nu != NULL && nu[i])
@@ -498,15 +515,9 @@ load_chunk(StageSliceCursor *cur)
 					memset(es + 1, 0, (Size) nrows * sizeof(uint32));
 				else
 				{
-					const char *cnts_raw = take_bytes(&p, end, (Size) nrows * sizeof(uint32));
-
+					decode_compact_u32s(es + 1, nrows, &p, end);
 					for (uint32 r = 0; r < nrows; r++)
-					{
-						uint32		cnt;
-
-						memcpy(&cnt, cnts_raw + (Size) r * sizeof(uint32), sizeof(uint32));
-						es[r + 1] = es[r] + cnt;
-					}
+						es[r + 1] += es[r];
 				}
 				cur->cols[c].estart = es;
 			}
@@ -574,7 +585,8 @@ sift_f2_stage_cursor_open(MemoryContext merge_cx, const SiftF2StageSlice *slice,
 						  StringInfo comp_scratch)
 {
 	MemoryContext old = MemoryContextSwitchTo(merge_cx);
-	StageSliceCursor *cur = palloc0(sizeof(StageSliceCursor));
+	StageSliceCursorExt *ext = palloc0(sizeof(StageSliceCursorExt));
+	StageSliceCursor *cur = &ext->pub;
 	StageSliceHdr shdr;
 
 	cur->slice = slice;
@@ -632,6 +644,8 @@ sift_f2_stage_cursor_open(MemoryContext merge_cx, const SiftF2StageSlice *slice,
 void
 sift_f2_stage_cursor_close(StageSliceCursor *cur)
 {
+	StageSliceCursorExt *ext = (StageSliceCursorExt *) cur;
+
 	if (cur->owns_file && cur->spill_file != NULL)
 		BufFileClose(cur->spill_file);
 	if (cur->io_buf != NULL)
@@ -645,7 +659,20 @@ sift_f2_stage_cursor_close(StageSliceCursor *cur)
 		pfree(cur->scratch_buf);
 	if (cur->chunk_hdrs != NULL)
 		pfree(cur->chunk_hdrs);
-	pfree(cur);
+	if (ext->emit_elem_buf != NULL)
+	{
+		for (int c = 0; c < ext->emit_ncols; c++)
+			if (ext->emit_elem_buf[c] != NULL)
+				pfree(ext->emit_elem_buf[c]);
+		pfree(ext->emit_elem_buf);
+	}
+	if (ext->emit_elem_cap != NULL)
+		pfree(ext->emit_elem_cap);
+	if (ext->emit_elem != NULL)
+		pfree(ext->emit_elem);
+	if (ext->emit_cells != NULL)
+		pfree(ext->emit_cells);
+	pfree(ext);
 }
 
 static int
@@ -731,13 +758,29 @@ col_view_cell(const StageColView *cv, SiftCellKind kind, uint32 idx)
 void
 sift_f2_stage_cursor_emit(StageSliceCursor *cur, SiftRowBuf *dst_rb, SiftF2StageDel *del_out, bool *has_del_out)
 {
+	StageSliceCursorExt *ext = (StageSliceCursorExt *) cur;
 	const SiftPartSpec *spec = cur->spec;
 	uint32		r = cur->row;
 	uint64		tid = cur->tid[r];
 	uint32		xmin = cur->all_frozen ? FrozenTransactionId : cur->xmin[r];
 	uint32		cmin = cur->all_frozen ? 0 : cur->cmin[r];
-	SiftCell   *cells = (SiftCell *) palloc(Max(spec->ncols, 1) * sizeof(SiftCell));
-	SiftCell  **elem = (SiftCell **) palloc0(Max(spec->ncols, 1) * sizeof(SiftCell *));
+	SiftCell   *cells;
+	SiftCell  **elem;
+
+	if (ext->emit_cells == NULL)
+	{
+		int			nc = Max(spec->ncols, 1);
+		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(cur));
+
+		ext->emit_ncols = nc;
+		ext->emit_cells = (SiftCell *) palloc((Size) nc * sizeof(SiftCell));
+		ext->emit_elem = (SiftCell **) palloc0((Size) nc * sizeof(SiftCell *));
+		ext->emit_elem_buf = (SiftCell **) palloc0((Size) nc * sizeof(SiftCell *));
+		ext->emit_elem_cap = (uint32 *) palloc0((Size) nc * sizeof(uint32));
+		MemoryContextSwitchTo(old);
+	}
+	cells = ext->emit_cells;
+	elem = ext->emit_elem;
 
 	for (int c = 0; c < spec->ncols; c++)
 	{
@@ -749,9 +792,26 @@ sift_f2_stage_cursor_emit(StageSliceCursor *cur, SiftRowBuf *dst_rb, SiftF2Stage
 			uint32		e0 = cur->cols[g].estart[r];
 			uint32		cnt = cur->cols[g].estart[r + 1] - e0;
 
-			elem[c] = cnt > 0 ? palloc((Size) cnt * sizeof(SiftCell)) : NULL;
-			for (uint32 j = 0; j < cnt; j++)
-				elem[c][j] = col_view_cell(&cur->cols[c], spec->kinds[c], e0 + j);
+			if (cnt == 0)
+				elem[c] = NULL;
+			else
+			{
+				if (cnt > ext->emit_elem_cap[c])
+				{
+					MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(cur));
+					uint32		ncap = Max(cnt, Max((uint32) 16, ext->emit_elem_cap[c] * 2));
+
+					/* check-memory: allow bounded to elements of one row in reusable cursor scratch */
+					ext->emit_elem_buf[c] = ext->emit_elem_buf[c]
+						? repalloc(ext->emit_elem_buf[c], (Size) ncap * sizeof(SiftCell))
+						: palloc((Size) ncap * sizeof(SiftCell));
+					ext->emit_elem_cap[c] = ncap;
+					MemoryContextSwitchTo(old);
+				}
+				elem[c] = ext->emit_elem_buf[c];
+				for (uint32 j = 0; j < cnt; j++)
+					elem[c][j] = col_view_cell(&cur->cols[c], spec->kinds[c], e0 + j);
+			}
 		}
 	}
 	if (cur->del_at < cur->ndels && cur->dels[cur->del_at].row_idx == r)
@@ -770,11 +830,6 @@ sift_f2_stage_cursor_emit(StageSliceCursor *cur, SiftRowBuf *dst_rb, SiftF2Stage
 	else if (has_del_out != NULL)
 		*has_del_out = false;
 	sift_rowbuf_add(dst_rb, tid, xmin, cmin, 0, cur->keys[r], cells, (const SiftCell *const *) elem);
-	for (int c = 0; c < spec->ncols; c++)
-		if (elem[c] != NULL)
-			pfree(elem[c]);
-	pfree(elem);
-	pfree(cells);
 }
 
 bool

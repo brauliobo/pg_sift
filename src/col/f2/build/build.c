@@ -520,7 +520,11 @@ build_ranges(BuildState *bs, IndexInfo *info)
 		return;
 	}
 
-	target = build_target_parts(est_comp_bytes, est_mem_bytes, tuples, bs->budget, bs->nparticipants, mem_bpr, capacity);
+	/*
+	 * Calibrate stage Zstd-1 sample size to final cold L2 part size (which adds global
+	 * dicts, FSST/Zstd-3, and FOR/bitpacking) so build_target_parts targets final part size.
+	 */
+	target = build_target_parts(est_comp_bytes * 0.70, est_mem_bytes, tuples, bs->budget, bs->nparticipants, mem_bpr, capacity);
 	if (target < 2)
 	{
 		MemoryContextSwitchTo(old);
