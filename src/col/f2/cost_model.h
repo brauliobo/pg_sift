@@ -22,6 +22,8 @@
 typedef struct SiftScanCostIn
 {
 	double		seq_page_cost;
+	double		random_page_cost;	/* 0: same as seq_page_cost */
+	double		shared_buffers;		/* pages; 0: no buffer-pool spillover pricing */
 	double		cpu_operator_cost;
 	double		cpu_index_tuple_cost;
 	double		block_size;
@@ -55,6 +57,19 @@ sift_cost_clamp(double v, double lo, double hi)
 	return v < lo ? lo : v > hi ? hi : v;
 }
 
+/* Probability a granule of SIFT_COST_GRANULE_ROWS rows hits a scattered IN list of row selectivity sel */
+static inline double
+sift_scattered_in_hit(double sel)
+{
+	const double s = sift_cost_clamp(sel, 0.0, 1.0);
+
+	if (s <= 0.0)
+		return 0.0;
+	if (s >= 1.0)
+		return 1.0;
+	return -expm1(SIFT_COST_GRANULE_ROWS * log1p(-s));
+}
+
 /* the share of the granules left: the least of the share of the rows of the parts the window leaves and of the share the marks of the key leave, not below a granule of the index */
 static inline double
 sift_f_prune(double rows_surv, double total_rows, double f_mark, double total_granules)
@@ -75,12 +90,20 @@ sift_scan_cost(const SiftScanCostIn *in)
 	double		bytes = in->total_bytes * in->f_prune * (in->filt_share + rest);
 	const double rows = in->total_rows * in->f_prune;
 	const double open_ops = in->index_only ? SIFT_COST_IOS_OPEN_OPS : SIFT_COST_TID_OPEN_OPS;
+	double		pages,
+				rpc,
+				io_cost;
 
 	bytes = Max(bytes, floor_bytes);
+	pages = (bytes / in->block_size) * in->io_reuse;
+	rpc = in->random_page_cost > in->seq_page_cost ? in->random_page_cost : in->seq_page_cost;
+	io_cost = (in->shared_buffers > 0.0 && pages > in->shared_buffers) ?
+		in->shared_buffers * in->seq_page_cost + (pages - in->shared_buffers) * rpc :
+		pages * in->seq_page_cost;
 	out.bytes_read = bytes;
 	out.rows_read = Max(rows, Min(in->total_rows, SIFT_COST_GRANULE_ROWS));
 	out.startup = in->cpu_operator_cost * ((in->rescan ? 0.0 : open_ops) + SIFT_COST_OPEN_OPS * Max(in->parts_surv, 1.0));
-	out.total = out.startup + in->seq_page_cost * (bytes / in->block_size) * in->io_reuse +
+	out.total = out.startup + io_cost +
 		in->cpu_operator_cost * rows * (in->filt_ops + SIFT_COST_REST_OPS * in->sel_lead * in->n_rest) +
 		in->cpu_index_tuple_cost * in->total_rows * in->sel * SIFT_COST_ROW_OPS;
 	return out;

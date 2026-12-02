@@ -119,6 +119,7 @@ agg/scope/marker.h
 agg/scope/match.c
 agg/scope/path.c
 agg/scope/plan.c
+agg/scope/plan_ext.c
 agg/scope/rewrite.c
 agg/scope/route.c
 agg/scope/route.h
@@ -1197,6 +1198,8 @@ col/f2/agg/scope/dim_run.c
 col/f2/agg/scope/int.h
 col/f2/agg/scope/merge.c
 col/f2/agg/scope/run.c
+col/f2/agg/scope/run_ext.c
+col/f2/agg/scope/run_time.c
 col/f2/agg/scope/topn.c
 col/f2/agg/scope/window.c
 col/f2/agg/unnest/arms.c

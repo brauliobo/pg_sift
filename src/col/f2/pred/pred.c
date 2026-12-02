@@ -100,23 +100,46 @@ val_hash_str(const SiftColValue *v)
 	return str_hash(v->v.s, v->len);
 }
 
-static void
-pred_set_build(SiftPredSet *ps, const SiftColPred *p, ValHash hash, bool floats)
+static bool
+pred_val_eq(const SiftColValue *a, const SiftColValue *b, int kind)
 {
-	ps->mask = pg_nextpower2_32(2 * (uint32) p->nvals) - 1;
-	ps->slots = MemoryContextAllocZero(ps->cx, (ps->mask + 1) * sizeof(uint32));
+	if (kind == 0)
+		return a->v.i == b->v.i;
+	if (kind == 1)
+		return sift_f2_f8_cmp(a->v.f, b->v.f) == 0;
+	return sift_f2_str_cmp(a->v.s, a->len, b->v.s, b->len) == 0;
+}
+
+static void
+pred_set_build(SiftPredSet *ps, const SiftColPred *p, ValHash hash, int kind)
+{
+	const uint64 need = 2 * (uint64) Max(p->nvals, 1);
+	const uint64 cap = Min(pg_nextpower2_64(need), UINT64CONST(1) << 31);
+
+	ps->mask = (uint32) (cap - 1);
+	ps->slots = MemoryContextAllocExtended(ps->cx, (Size) cap * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	for (int j = 0; j < p->nvals; j++)
 	{
 		uint32		h;
+		bool		dup = false;
 
-		if (floats && isnan(p->vals[j].v.f))
+		if (p->vals[j].isnull)
+			continue;
+		if (kind == 1 && isnan(p->vals[j].v.f))
 		{
 			ps->has_nan = true;
 			continue;
 		}
 		for (h = (uint32) (hash(&p->vals[j]) & ps->mask); ps->slots[h] != 0; h = (h + 1) & ps->mask)
-			;
-		ps->slots[h] = j + 1;
+		{
+			if (pred_val_eq(&p->vals[ps->slots[h] - 1], &p->vals[j], kind))
+			{
+				dup = true;
+				break;
+			}
+		}
+		if (!dup)
+			ps->slots[h] = j + 1;
 	}
 	ps->built = true;
 }
@@ -148,19 +171,12 @@ sift_f2_in_i64(SiftPredSet *ps, const SiftColPred *p, int64 v)
 	if (ps == NULL || p->nvals < SIFT_PRED_SET_MIN_VALS)
 	{
 		for (int j = 0; j < p->nvals; j++)
-			if (v == p->vals[j].v.i)
+			if (!p->vals[j].isnull && v == p->vals[j].v.i)
 				return true;
 		return false;
 	}
-	if (p->nvals > SIFT_F2_MAX_RANGES)
-	{
-		uint32		n;
-		const int64 *vals = sift_f2_pred_i64_set(ps, p, &n);
-
-		return sift_set_meets_i64(vals, n, v, v);
-	}
 	if (!ps->built)
-		pred_set_build(ps, p, val_hash_i64, false);
+		pred_set_build(ps, p, val_hash_i64, 0);
 	for (uint32 h = (uint32) (sift_fmix64((uint64) v) & ps->mask); ps->slots[h] != 0; h = (h + 1) & ps->mask)
 		if (p->vals[ps->slots[h] - 1].v.i == v)
 			return true;
@@ -173,12 +189,12 @@ sift_f2_in_f8(SiftPredSet *ps, const SiftColPred *p, double v)
 	if (ps == NULL || p->nvals < SIFT_PRED_SET_MIN_VALS)
 	{
 		for (int j = 0; j < p->nvals; j++)
-			if (sift_f2_f8_cmp(v, p->vals[j].v.f) == 0)
+			if (!p->vals[j].isnull && sift_f2_f8_cmp(v, p->vals[j].v.f) == 0)
 				return true;
 		return false;
 	}
 	if (!ps->built)
-		pred_set_build(ps, p, val_hash_f8, true);
+		pred_set_build(ps, p, val_hash_f8, 1);
 	if (isnan(v))
 		return ps->has_nan;
 	for (uint32 h = (uint32) (f8_hash(v) & ps->mask); ps->slots[h] != 0; h = (h + 1) & ps->mask)
@@ -193,12 +209,12 @@ sift_f2_in_str(SiftPredSet *ps, const SiftColPred *p, const char *s, uint32 len)
 	if (ps == NULL || p->nvals < SIFT_PRED_SET_MIN_VALS)
 	{
 		for (int j = 0; j < p->nvals; j++)
-			if (sift_f2_str_cmp(s, len, p->vals[j].v.s, p->vals[j].len) == 0)
+			if (!p->vals[j].isnull && sift_f2_str_cmp(s, len, p->vals[j].v.s, p->vals[j].len) == 0)
 				return true;
 		return false;
 	}
 	if (!ps->built)
-		pred_set_build(ps, p, val_hash_str, false);
+		pred_set_build(ps, p, val_hash_str, 2);
 	for (uint32 h = (uint32) (str_hash(s, len) & ps->mask); ps->slots[h] != 0; h = (h + 1) & ps->mask)
 		if (sift_f2_str_cmp(s, len, p->vals[ps->slots[h] - 1].v.s, p->vals[ps->slots[h] - 1].len) == 0)
 			return true;

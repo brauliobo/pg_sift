@@ -9,6 +9,7 @@
 #include "core/page_io.h"
 
 #include "col/f2/agg/scope/int.h"
+#include "col/f2/agg/scope/topn_ext.h"
 #include "col/f2/scope/scope.h"
 #include "core/cmp.h"
 
@@ -18,6 +19,7 @@ typedef struct TopRow
 {
 	int64		time;
 	int64		tie;
+	int64		key;
 	int			seq;
 	bool		added;
 	SiftScopeNewest ring;
@@ -91,6 +93,73 @@ gained_rank(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, int64 cut)
 	return rank;
 }
 
+/* Check whether excluded rows of root have zero NULL times without scanning all primary months */
+static bool
+excl_time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root)
+{
+	const uint32 key_ord = sift_scope_root_ordinal(&sc->meta, root);
+	SiftScopeCubeAcc ex;
+	uint64		ex_rows,
+				in_years = 0;
+
+	if (key_ord == UINT32_MAX || !sift_scope_excl_cube(&sc->meta, key_ord, SIFT_SCOPE_NO_MONTH, &ex))
+		return true;
+	ex_rows = ex.row_count;
+	if (ex_rows == 0)
+	{
+		sift_scube_free(&ex);
+		return true;
+	}
+	if (!ex.has_time)
+	{
+		sift_scube_free(&ex);
+		return false;
+	}
+	{
+		const int32 y0 = sift_scope_year_of(sift_scope_month_of(ex.time_min));
+		const int32 y1 = sift_scope_year_of(sift_scope_month_of(ex.time_max));
+
+		sift_scube_free(&ex);
+		if (y1 - y0 >= 0 && y1 - y0 <= 200)
+		{
+			for (int32 yr = y0; yr <= y1 && in_years < ex_rows; yr++)
+			{
+				SiftScopeCubeAcc yc;
+
+				if (sift_scope_excl_year_cube(&sc->meta, key_ord, yr, &yc))
+				{
+					in_years += yc.row_count;
+					sift_scube_free(&yc);
+				}
+			}
+			if (in_years == ex_rows)
+				return true;
+		}
+	}
+	/* Fallback for sparse excluded months if year rollups were absent */
+	if (in_years == 0)
+	{
+		int32	   *em = NULL;
+		const uint32 nem = sift_scope_excl_months(&sc->meta, key_ord, &em);
+		uint64		in_m = 0;
+
+		for (uint32 i = 0; i < nem && in_m < ex_rows; i++)
+		{
+			SiftScopeCubeAcc mc;
+
+			if (sift_scope_excl_cube(&sc->meta, key_ord, em[i], &mc))
+			{
+				in_m += mc.row_count;
+				sift_scube_free(&mc);
+			}
+		}
+		if (em != NULL)
+			pfree(em);
+		return in_m == ex_rows;
+	}
+	return false;
+}
+
 /* Every row of the key the snapshot sees has a time, the order leaf of ring 0, which no ring keeps a NULL of: the months of the key hold all its rows */
 static bool
 time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, bool stored)
@@ -111,8 +180,15 @@ time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, bool st
 
 	if (root == NULL || (stored && (sc->nchanged > 0 || sc->entity.added_cube != NULL)))
 		return false;
-	if (sc->nchanged == 0 && (root->flags & SIFT_L2_NULL_TIME_KNOWN) && (!dual_unfiltered || sc->meta.excl.len == 0))
-		return !(root->flags & SIFT_L2_HAS_NULL_TIME) && !sift_f2_scope_added_null_time(sc, key);
+	if (sc->nchanged == 0 && (root->flags & SIFT_L2_NULL_TIME_KNOWN))
+	{
+		if ((root->flags & SIFT_L2_HAS_NULL_TIME) || sift_f2_scope_added_null_time(sc, key))
+			return false;
+		if (!dual_unfiltered || sc->meta.excl.len == 0)
+			return true;
+		if (excl_time_never_null(sc, root))
+			return true;
+	}
 	if (stored)
 		all = root->row_count;
 	else
@@ -181,10 +257,10 @@ topn_cells(SiftF2Scope *sc, const TopRow *c, int have, const int *leaves, int nl
 	return true;
 }
 
-bool
-sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key, int tie_leaf, const int *leaves, int nleaves, SiftF2ScopeCell **out, int *nout)
+static bool
+topn_collect_key(SiftF2Scope *sc, const ScopeSpec *sp, int ring, int64 key, bool no_key, int tie_leaf,
+				 TopRow **rows_out, int *have_out)
 {
-	const int	ring = sift_f2_scope_ring_of(sc, sp->ring_col);
 	const SiftScopeL2Root *root = no_key ? NULL : sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0});
 	const bool	edited = sc->nchanged > 0;
 	const bool	excluded = sp->excl_col > 0;
@@ -205,10 +281,6 @@ sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key
 	SiftF2ScopeCell *tr = NULL,
 			   *ta = NULL;
 
-	if (!sift_f2_scope_rings(sc))
-		SIFT_CORRUPT(sc->rel, "The summary of scope %d is damaged.", sp->ord);
-	if (ring < 0)
-		return false;
 	not_null = sp->leaf_not_null || (ring == 0 && sp->nulls_first && time_never_null(sc, root, key, excluded));
 	if (!sift_scope_ring_serves(&sc->meta, ring, sp->nulls_first, not_null))
 		return false;
@@ -237,14 +309,14 @@ sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key
 	{
 		if (tr != NULL && tr[i].isnull)
 			return false;
-		c[nr] = (TopRow) {.time = flat[i].time,.tie = tr != NULL ? tr[i].i : 0,.seq = nr,.ring = flat[i]};
+		c[nr] = (TopRow) {.time = flat[i].time,.tie = tr != NULL ? tr[i].i : 0,.key = key,.seq = nr,.ring = flat[i]};
 		nr++;
 	}
 	for (uint32 i = 0; i < nadded; i++)
 	{
 		if (ta != NULL && ta[i].isnull)
 			return false;
-		c[nr] = (TopRow) {.time = added[i].time,.tie = ta != NULL ? ta[i].i : 0,.seq = nr,.added = true,.add = added[i]};
+		c[nr] = (TopRow) {.time = added[i].time,.tie = ta != NULL ? ta[i].i : 0,.key = key,.seq = nr,.added = true,.add = added[i]};
 		nr++;
 	}
 	qsort_arg(c, nr, sizeof(TopRow), top_cmp, &order);
@@ -253,5 +325,118 @@ sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key
 		return false;
 	if (edited && gained_rank(sc, root, key, have == sp->limit ? c[have - 1].time : PG_INT64_MIN))
 		return false;
+	*rows_out = c;
+	*have_out = have;
+	return true;
+}
+
+bool
+sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key, int tie_leaf, const int *leaves, int nleaves, SiftF2ScopeCell **out, int *nout)
+{
+	const int	ring = sift_f2_scope_ring_of(sc, sp->ring_col);
+	TopRow	   *c = NULL;
+	int			have = 0;
+
+	if (!sift_f2_scope_rings(sc))
+		SIFT_CORRUPT(sc->rel, "The summary of scope %d is damaged.", sp->ord);
+	if (ring < 0 || !topn_collect_key(sc, sp, ring, key, no_key, tie_leaf, &c, &have))
+		return false;
 	return topn_cells(sc, c, have, leaves, nleaves, out, nout);
+}
+
+typedef struct TopStream
+{
+	const TopRow *rows;
+	int			n;
+	int			at;
+} TopStream;
+
+static bool
+stream_better(const TopStream *a, const TopStream *b, const TopOrder *order)
+{
+	return top_cmp(&a->rows[a->at], &b->rows[b->at], (void *) order) < 0;
+}
+
+static void
+heap_sift_down(TopStream *h, int n, int i, const TopOrder *order)
+{
+	for (;;)
+	{
+		int			best = i;
+		int			l = 2 * i + 1;
+		int			r = 2 * i + 2;
+
+		if (l < n && stream_better(&h[l], &h[best], order))
+			best = l;
+		if (r < n && stream_better(&h[r], &h[best], order))
+			best = r;
+		if (best == i)
+			break;
+		{
+			TopStream	tmp = h[i];
+
+			h[i] = h[best];
+			h[best] = tmp;
+		}
+		i = best;
+	}
+}
+
+bool
+sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const int64 *keys, uint32 nkeys,
+						  int tie_leaf, const int *leaves, int nleaves,
+						  SiftF2ScopeCell **out, int64 **keys_out, int *nout)
+{
+	const int	ring = sift_f2_scope_ring_of(sc, sp->ring_col);
+	TopOrder	order = {sp->tie_desc};
+	TopStream  *heap;
+	TopRow	   *merged;
+	int			nh = 0,
+				have = 0;
+
+	if (!sift_f2_scope_rings(sc))
+		SIFT_CORRUPT(sc->rel, "The summary of scope %d is damaged.", sp->ord);
+	if (ring < 0 || nkeys > SCOPE_TOPK_MAX_KEYS)
+		return false;
+	if (nkeys == 0)
+	{
+		*out = NULL;
+		*keys_out = NULL;
+		*nout = 0;
+		return true;
+	}
+	heap = palloc(nkeys * sizeof(TopStream));
+	for (uint32 k = 0; k < nkeys; k++)
+	{
+		TopRow	   *kr = NULL;
+		int			kn = 0;
+
+		if (!topn_collect_key(sc, sp, ring, keys[k], false, tie_leaf, &kr, &kn))
+			return false;
+		if (kn > 0)
+			heap[nh++] = (TopStream) {.rows = kr,.n = kn,.at = 0};
+	}
+	for (int i = nh / 2 - 1; i >= 0; i--)
+		heap_sift_down(heap, nh, i, &order);
+	merged = palloc(Max(sp->limit, 1) * sizeof(TopRow));
+	*keys_out = palloc(Max(sp->limit, 1) * sizeof(int64));
+	while (nh > 0 && have < sp->limit)
+	{
+		const TopRow *win = &heap[0].rows[heap[0].at++];
+
+		merged[have] = *win;
+		(*keys_out)[have] = win->key;
+		have++;
+		if (heap[0].at >= heap[0].n)
+			heap[0] = heap[--nh];
+		if (nh > 0)
+			heap_sift_down(heap, nh, 0, &order);
+	}
+	if (nleaves == 0)
+	{
+		*out = NULL;
+		*nout = have;
+		return true;
+	}
+	return topn_cells(sc, merged, have, leaves, nleaves, out, nout);
 }

@@ -1,17 +1,21 @@
 /*
- * agg/scope/window.c - time window predicates and date_trunc('month', ...) group expressions for the scope aggregate planner (agg/scope/plan.c).
+ * agg/scope/window.c - time window predicates (including timezone-safe cast/date_trunc unwrapping)
+ * and date_trunc('month'|'year'|'day', ...) group expressions for the scope aggregate planner.
  */
 #include "postgres.h"
 
 #include "access/stratnum.h"
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_type_d.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/builtins.h"
+#include "utils/date.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/timestamp.h"
 
-#include "agg/scope/scope.h"
+#include "agg/scope/ext.h"
 #include "core/catname.h"
 #include "core/opclass.h"
 
@@ -21,9 +25,221 @@ time_type_ok(Oid typid)
 	return typid == TIMESTAMPTZOID || typid == TIMESTAMPOID || typid == DATEOID;
 }
 
+static bool
+parse_grain(const Node *unit, ScopeTimeGrain *out)
+{
+	const char *s;
+
+	if (!IsA(unit, Const) || ((const Const *) unit)->constisnull)
+		return false;
+	s = TextDatumGetCString(((const Const *) unit)->constvalue);
+	if (pg_strcasecmp(s, "month") == 0)
+		*out = SCOPE_GRAIN_MONTH;
+	else if (pg_strcasecmp(s, "year") == 0)
+		*out = SCOPE_GRAIN_YEAR;
+	else if (pg_strcasecmp(s, "day") == 0)
+		*out = SCOPE_GRAIN_DAY;
+	else
+		return false;
+	return true;
+}
+
+ScopeTimeGrain
+sift_agg_scope_expr_grain(const Node *e)
+{
+	const Node *inner = sift_agg_strip_relabel((Node *) e);
+	ScopeTimeGrain grain = SCOPE_GRAIN_MONTH;
+
+	if (IsA(inner, FuncExpr) && list_length(((const FuncExpr *) inner)->args) == 1 &&
+		(((const FuncExpr *) inner)->funcid == F_DATE_TIMESTAMP || ((const FuncExpr *) inner)->funcid == F_DATE_TIMESTAMPTZ))
+		inner = sift_agg_strip_relabel(linitial(((const FuncExpr *) inner)->args));
+	if (IsA(inner, FuncExpr) && list_length(((const FuncExpr *) inner)->args) >= 2)
+		(void) parse_grain(linitial(((const FuncExpr *) inner)->args), &grain);
+	return grain;
+}
+
+/* Shift a DATE bound expression forward by 1 day (returns NULL on non-finite constant to avoid overflow) */
+static Node *
+date_plus_one(Node *r)
+{
+	if (IsA(r, Const))
+	{
+		const Const *c = (const Const *) r;
+		DateADT		d;
+
+		if (c->constisnull)
+			return r;
+		d = DatumGetDateADT(c->constvalue);
+		if (DATE_NOT_FINITE(d))
+			return NULL;
+		return (Node *) makeConst(DATEOID, -1, InvalidOid, sizeof(DateADT), DateADTGetDatum(d + 1), false, true);
+	}
+	return (Node *) makeFuncExpr(F_DATE_PLI, DATEOID,
+								 list_make2(copyObject(r),
+											makeConst(INT4OID, -1, InvalidOid, sizeof(int32), Int32GetDatum(1), false, true)),
+								 InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
+}
+
+/* Compute floor and next-unit boundary for a finite UTC/plain timestamp constant */
+static bool
+ts_unit_bounds(Timestamp ts, ScopeTimeGrain grain, Timestamp *floor_out, Timestamp *next_out)
+{
+	if (TIMESTAMP_NOT_FINITE(ts))
+		return false;
+	if (grain == SCOPE_GRAIN_DAY)
+	{
+		const int64 q = ts / USECS_PER_DAY - (ts % USECS_PER_DAY < 0);
+
+		*floor_out = q * USECS_PER_DAY;
+		*next_out = (q + 1) * USECS_PER_DAY;
+		return true;
+	}
+	{
+		struct pg_tm tm;
+		fsec_t		fsec = 0;
+
+		if (timestamp2tm(ts, NULL, &tm, &fsec, NULL, NULL) != 0)
+			return false;
+		tm.tm_mday = 1;
+		tm.tm_hour = 0;
+		tm.tm_min = 0;
+		tm.tm_sec = 0;
+		if (grain == SCOPE_GRAIN_YEAR)
+			tm.tm_mon = 1;
+		if (tm2timestamp(&tm, 0, NULL, floor_out) != 0)
+			return false;
+		if (grain == SCOPE_GRAIN_YEAR)
+			tm.tm_year++;
+		else if (++tm.tm_mon > 12)
+		{
+			tm.tm_mon = 1;
+			tm.tm_year++;
+		}
+		return tm2timestamp(&tm, 0, NULL, next_out) == 0;
+	}
+}
+
 /*
- * time >= lo / time > lo and time < hi / time <= hi (and commuted expr OP time), across date/timestamp/timestamptz,
- * with any runtime-stable bound expression: the window the months of the cubes answer
+ * Unwrap timezone-safe / immutable CAST or date_trunc on the time column into an equivalent
+ * direct bound on the column itself. Updates *l_io, *r_io, and *strat_io on match.
+ */
+static bool
+unwrap_time_expr(const ScopePlan *p, Node **l_io, Node **r_io, int *strat_io)
+{
+	const FuncExpr *fe;
+	const Node *arg;
+	int			nargs;
+
+	if (!IsA(*l_io, FuncExpr))
+		return false;
+	fe = (const FuncExpr *) *l_io;
+	nargs = list_length(fe->args);
+	if (nargs == 1)
+	{
+		arg = sift_agg_strip_relabel(linitial(fe->args));
+		if (!IsA(arg, Var) || sift_agg_scope_index_col(p, (const Var *) arg) != p->layout.time_col)
+			return false;
+		/* date::timestamp -> direct comparison against the date column */
+		if (fe->funcid == F_TIMESTAMP_DATE && ((const Var *) arg)->vartype == DATEOID)
+		{
+			*l_io = (Node *) arg;
+			return true;
+		}
+		/* timestamp::date or timestamptz::date compared to a DATE bound:
+		 * >= d <=> col >= d; < d <=> col < d; <= d <=> col < d+1; > d <=> col >= d+1 */
+		if ((fe->funcid == F_DATE_TIMESTAMP || fe->funcid == F_DATE_TIMESTAMPTZ) && exprType(*r_io) == DATEOID)
+		{
+			if (*strat_io == BTLessEqualStrategyNumber || *strat_io == BTGreaterStrategyNumber)
+			{
+				Node	   *next = date_plus_one(*r_io);
+
+				if (next == NULL)
+					return false;
+				*r_io = next;
+				*strat_io = (*strat_io == BTLessEqualStrategyNumber) ? BTLessStrategyNumber : BTGreaterEqualStrategyNumber;
+			}
+			*l_io = (Node *) arg;
+			return true;
+		}
+		return false;
+	}
+	/* Immutable date_trunc('day'|'month'|'year', ts) or date_trunc(..., tstz, 'UTC') vs constant timestamp */
+	if ((nargs == 2 || nargs == 3) && get_func_namespace(fe->funcid) == PG_CATALOG_NAMESPACE &&
+		strcmp(sift_func_name(fe->funcid), "date_trunc") == 0 && IsA(*r_io, Const))
+	{
+		ScopeTimeGrain grain;
+		const Const *rc = (const Const *) *r_io;
+		Timestamp	ts,
+					t_floor,
+					t_next,
+					bound;
+
+		if (rc->constisnull || (rc->consttype != TIMESTAMPOID && rc->consttype != TIMESTAMPTZOID))
+			return false;
+		if (!parse_grain(linitial(fe->args), &grain))
+			return false;
+		arg = sift_agg_strip_relabel(lsecond(fe->args));
+		if (!IsA(arg, Var) || sift_agg_scope_index_col(p, (const Var *) arg) != p->layout.time_col)
+			return false;
+		if (nargs == 2)
+		{
+			if (((const Var *) arg)->vartype != TIMESTAMPOID || rc->consttype != TIMESTAMPOID)
+				return false;
+		}
+		else
+		{
+			const Node *z = lthird(fe->args);
+
+			if (((const Var *) arg)->vartype != TIMESTAMPTZOID || rc->consttype != TIMESTAMPTZOID ||
+				!IsA(z, Const) || ((const Const *) z)->constisnull ||
+				pg_strcasecmp(TextDatumGetCString(((const Const *) z)->constvalue), "UTC") != 0)
+				return false;
+		}
+		ts = DatumGetTimestamp(rc->constvalue);
+		if (!ts_unit_bounds(ts, grain, &t_floor, &t_next))
+			return false;
+		if (*strat_io == BTGreaterEqualStrategyNumber)
+			bound = (ts == t_floor) ? t_floor : t_next;
+		else if (*strat_io == BTGreaterStrategyNumber)
+		{
+			bound = t_next;
+			*strat_io = BTGreaterEqualStrategyNumber;
+		}
+		else if (*strat_io == BTLessStrategyNumber)
+			bound = (ts == t_floor) ? t_floor : t_next;
+		else
+		{
+			bound = t_next;
+			*strat_io = BTLessStrategyNumber;
+		}
+		*l_io = (Node *) arg;
+		*r_io = (Node *) makeConst(rc->consttype, -1, InvalidOid, sizeof(int64), Int64GetDatum(bound), false, true);
+		return true;
+	}
+	return false;
+}
+
+static bool
+expr_has_time_var(const ScopePlan *p, const Node *n)
+{
+	if (IsA(n, Var))
+		return sift_agg_scope_index_col(p, (const Var *) n) == p->layout.time_col;
+	if (IsA(n, FuncExpr))
+	{
+		const FuncExpr *fe = (const FuncExpr *) n;
+		int			nargs = list_length(fe->args);
+
+		if (nargs == 1)
+			return expr_has_time_var(p, sift_agg_strip_relabel(linitial(fe->args)));
+		if (nargs == 2 || nargs == 3)
+			return expr_has_time_var(p, sift_agg_strip_relabel(lsecond(fe->args)));
+	}
+	return false;
+}
+
+/*
+ * time >= lo / time > lo and time < hi / time <= hi (and commuted expr OP time, plus safe cast/date_trunc),
+ * across date/timestamp/timestamptz, with any runtime-stable bound expression: the window the cubes answer
  */
 bool
 sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op)
@@ -35,7 +251,7 @@ sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op)
 
 	if (l == NULL || p->layout.time_col == 0)
 		return false;
-	if (!IsA(l, Var) && IsA(r, Var))
+	if (!expr_has_time_var(p, l) && expr_has_time_var(p, r))
 	{
 		Node	   *t = l;
 
@@ -43,15 +259,19 @@ sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op)
 		r = t;
 		opno = get_commutator(opno);
 	}
-	if (!OidIsValid(opno) || !IsA(l, Var) || !time_type_ok(((Var *) l)->vartype) ||
-		sift_agg_scope_index_col(p, (Var *) l) != p->layout.time_col ||
-		!time_type_ok(exprType(r)) || !sift_agg_scope_runtime_stable_expr(r))
+	if (!OidIsValid(opno) || !time_type_ok(exprType(r)) || !sift_agg_scope_runtime_stable_expr(r))
 		return false;
-	strat = get_op_opfamily_strategy(opno, sift_agg_scope_opfamily(p, p->layout.time_col));
-	if (strat == 0)
-		strat = get_op_opfamily_strategy(opno, sift_default_btree_opfamily(((Var *) l)->vartype));
+	strat = get_op_opfamily_strategy(opno, sift_default_btree_opfamily(exprType(l)));
+	if (strat == 0 && IsA(l, Var))
+		strat = get_op_opfamily_strategy(opno, sift_agg_scope_opfamily(p, p->layout.time_col));
 	if (strat != BTGreaterEqualStrategyNumber && strat != BTGreaterStrategyNumber &&
 		strat != BTLessStrategyNumber && strat != BTLessEqualStrategyNumber)
+		return false;
+	if (!IsA(l, Var) && !unwrap_time_expr(p, &l, &r, &strat))
+		return false;
+	if (!IsA(l, Var) || !time_type_ok(((Var *) l)->vartype) ||
+		sift_agg_scope_index_col(p, (Var *) l) != p->layout.time_col ||
+		!time_type_ok(exprType(r)))
 		return false;
 	p->spec.time_type = ((Var *) l)->vartype;
 	if (strat == BTGreaterEqualStrategyNumber || strat == BTGreaterStrategyNumber)
@@ -67,7 +287,7 @@ sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op)
 	return true;
 }
 
-/* date_trunc('month', time leaf)[::date]: the leaf a timestamp or a timestamptz, or a date the way PostgreSQL casts it to one of them */
+/* date_trunc('month'|'year'|'day', time leaf)[::date]: the leaf a timestamp or a timestamptz, or a date cast to one */
 bool
 sift_agg_scope_month_group(ScopePlan *p, Node *g)
 {
@@ -75,8 +295,8 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 	Oid			outer_type = InvalidOid;
 	const FuncExpr *fe;
 	const Node *arg;
-	const Const *unit;
 	const Const *zone;
+	ScopeTimeGrain grain;
 	int			nargs;
 	bool		cast_tz = false;
 
@@ -94,10 +314,9 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 	if (fe == NULL || get_func_namespace(fe->funcid) != PG_CATALOG_NAMESPACE || strcmp(sift_func_name(fe->funcid), "date_trunc") != 0 ||
 		(nargs != 2 && nargs != 3) || (fe->funcresulttype != TIMESTAMPTZOID && fe->funcresulttype != TIMESTAMPOID))
 		return false;
-	unit = linitial(fe->args);
-	arg = lsecond(fe->args);
-	if (!IsA(unit, Const) || unit->constisnull || pg_strcasecmp(TextDatumGetCString(unit->constvalue), "month") != 0)
+	if (!parse_grain(linitial(fe->args), &grain))
 		return false;
+	arg = lsecond(fe->args);
 	zone = nargs == 3 ? lthird(fe->args) : NULL;
 	if (nargs == 3 && (!IsA(zone, Const) || zone->constisnull || pg_strcasecmp(TextDatumGetCString(zone->constvalue), "UTC") != 0))
 		return false;

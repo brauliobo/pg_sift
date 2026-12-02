@@ -1,0 +1,42 @@
+/*
+ * agg/scope/ext.h - internal extensions for Track G OLAP summary coverage
+ * (shared across agg/scope/{plan.c,plan_ext.c,window.c,dim_compose.c} and col/f2/agg/scope/).
+ */
+#ifndef SIFT_AGG_SCOPE_EXT_H
+#define SIFT_AGG_SCOPE_EXT_H
+
+#include "agg/scope/scope.h"
+
+#define SCOPE_TOPK_MAX_KEYS			64
+
+/* Encoded per-aggregate FILTER (WHERE <dim predicate>) in SiftAggCall.fclause (disjoint from SCOPE_FCLAUSE_ARR_FLAG 0x1000) */
+#define SCOPE_FCLAUSE_DIM_EQ_STR	0x2000
+#define SCOPE_FCLAUSE_DIM_EQ_INT	0x4000
+#define SCOPE_FCLAUSE_DIM_NULL		0x6000
+#define SCOPE_FCLAUSE_DIM_KEY_EX	0x8000
+#define SCOPE_FCLAUSE_DIM_TAG_MASK	0xE000
+#define SCOPE_FCLAUSE_DIM_DIM(fc)	((fc) & 0x7)
+#define SCOPE_FCLAUSE_DIM_NEG(fc)	(((fc) >> 3) & 1)
+#define SCOPE_FCLAUSE_DIM_IDX(fc)	(((fc) >> 16) & 0x7FFF)
+#define SCOPE_FCLAUSE_DIM_MAKE(tag, dim, neg, idx) \
+	((tag) | ((dim) & 0x7) | (((neg) & 1) << 3) | (((idx) & 0x7FFF) << 16))
+
+typedef enum ScopeTimeGrain
+{
+	SCOPE_GRAIN_MONTH = 0,
+	SCOPE_GRAIN_YEAR = 1,
+	SCOPE_GRAIN_DAY = 2
+} ScopeTimeGrain;
+
+/* window.c */
+extern ScopeTimeGrain sift_agg_scope_expr_grain(const Node *e);
+
+/* plan_ext.c */
+extern int	sift_agg_scope_measure_json(ScopePlan *p, const Expr *arg, bool *is_f8_leaf);
+extern bool sift_agg_scope_check_dim_output_usage(PlannerInfo *root, Index relid, RelOptInfo *out, GroupPathExtraData *extra, bool *used_out);
+
+/* dim_compose.c */
+extern bool sift_agg_scope_compile_dim_filter(ScopePlan *p, const Node *filter, int *fclause_out);
+extern bool sift_agg_scope_compile_dim_out_group(ScopePlan *p, Node *g);
+
+#endif							/* SIFT_AGG_SCOPE_EXT_H */

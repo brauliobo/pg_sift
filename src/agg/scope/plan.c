@@ -37,6 +37,7 @@
 #include "agg/explain.h"
 #include "agg/refuse.h"
 #include "agg/safety.h"
+#include "agg/scope/ext.h"
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
@@ -79,55 +80,26 @@ sift_agg_scope_opfamily(const ScopePlan *p, int col)
 }
 
 static int
-measure_of(ScopePlan *p, const Expr *arg)
+measure_of(ScopePlan *p, const Expr *arg, bool *is_f8_leaf)
 {
-	int			col, path = 0;
-	const char *key = NULL;
-
+	if (is_f8_leaf != NULL)
+		*is_f8_leaf = false;
 	if (IsA(arg, Var))
-		col = sift_agg_scope_index_col(p, (const Var *) arg);
-	else
 	{
-		SiftStoreSchema sch;
-		SiftAggCol	measure;
-		List	   *keys = NIL;
-		SiftAggRel	rel = {.relid = p->fact->relid,.reloid = p->spec.relid,.index = p->index,.ops = p->ops,.numeric_paths = true};
+		const int	col = sift_agg_scope_index_col(p, (const Var *) arg);
 
-		if (p->ops->jsonb == NULL || !p->ops->jsonb->exact_values)
-			return -1;
-		rel.int_casts = p->ops->jsonb->int_casts;
-		if (p->index != NULL)
-			rel.colrel = sift_col_rel(p->irel);
-		else if (p->ops->schema(p->spec.relid, true, &sch))
-			rel.table = &sch;
-		else
-			return -1;
-		if (!sift_agg_json_read(&rel, arg, &measure) && !sift_agg_json_map_member(&rel, arg, &measure, &keys))
-			return -1;
-		const SiftColStore store = sift_agg_rel_leaves(&rel)->cols[measure.jleaf - 1].store;
-
-		if (store != (measure.typid == FLOAT4OID ? SIFT_COLS_F4 : measure.typid == FLOAT8OID ? SIFT_COLS_F8 : SIFT_COLS_INT))
-			return -1;
-		col  = measure.attno;
-		path = measure.jleaf;
-		if (keys != NIL && sift_agg_rel_leaves(&rel)->cols[path - 1].parent >= 0)
-			key = strVal(llast(keys));
+		for (int m = 0; col > 0 && m < p->layout.nmeas; m++)
+			if (p->layout.meas_col[m] == col && p->layout.meas_path[m] == 0 && p->layout.meas_key[m][0] == '\0')
+				return m;
+		return -1;
 	}
-
-	for (int m = 0; col > 0 && m < p->layout.nmeas; m++)
-		if (p->layout.meas_col[m] == col && p->layout.meas_path[m] == path && strcmp(p->layout.meas_key[m], key != NULL ? key : "") == 0)
-		{
-			if (key != NULL)
-				p->spec.map_meas = lappend(p->spec.map_meas, list_make3(makeInteger(m), makeInteger(path), makeString(pstrdup(key))));
-			return m;
-		}
-	return -1;
+	return sift_agg_scope_measure_json(p, arg, is_f8_leaf);
 }
 
 int
 sift_agg_scope_measure_of(ScopePlan *p, const Expr *arg)
 {
-	return measure_of(p, arg);
+	return measure_of(p, arg, NULL);
 }
 
 static bool
@@ -156,13 +128,17 @@ static bool
 compile_agg_arg(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 {
 	const Expr *arg = list_length(a->args) == 1 ? ((TargetEntry *) linitial(a->args))->expr : NULL;
+	bool		is_f8_leaf = false;
 	int			m;
 
-	if (arg == NULL || (m = sift_agg_scope_measure_of(p, arg)) < 0)
+	if (arg == NULL || (m = measure_of(p, arg, &is_f8_leaf)) < 0)
 		return false;
 	g->arg = (SiftAggCol) {.attno = m,.typid = exprType((const Node *) arg),.scale = p->layout.meas_scale[m]};
-	return g->kind == SAGG_COUNT || is_int(g->arg.typid) || g->arg.typid == NUMERICOID ||
-		(sift_agg_class(g->arg.typid) == SAGG_C_F64 && (!sift_agg_exact_float || (g->kind != SAGG_SUM && g->kind != SAGG_AVG)));
+	if (g->kind == SAGG_COUNT)
+		return true;
+	if (is_f8_leaf || sift_agg_class(g->arg.typid) == SAGG_C_F64)
+		return !sift_agg_exact_float || (g->kind != SAGG_SUM && g->kind != SAGG_AVG);
+	return is_int(g->arg.typid) || g->arg.typid == NUMERICOID;
 }
 
 static bool
@@ -180,7 +156,8 @@ compile_agg(ScopePlan *p, Aggref *a)
 		plain.aggfilter = NULL;
 		if (!sift_agg_agg_kind(&plain, &g.kind) || sift_agg_kind_distinct(g.kind))
 			return false;
-		if (sift_agg_scope_compile_arr_filter(p, (const Node *) a->aggfilter, &g.fclause))
+		if (sift_agg_scope_compile_arr_filter(p, (const Node *) a->aggfilter, &g.fclause) ||
+			sift_agg_scope_compile_dim_filter(p, (const Node *) a->aggfilter, &g.fclause))
 		{
 			if (g.kind != SAGG_COUNT_STAR && !compile_agg_arg(p, a, &g))
 				return false;
@@ -301,7 +278,7 @@ compile_fact_quals(ScopePlan *p)
 			p->spec.bound_strat[k++] = s;
 	}
 	p->spec.ranged = p->spec.nlo > 0 || p->spec.nhi > 0;
-	return !p->spec.ranged || p->spec.nlo > 0 || p->spec.by_month;
+	return true;
 }
 
 /* The key and the month, once each; the columns PostgreSQL left out of the grouping because the key is a constant have none */
@@ -321,7 +298,7 @@ compile_groups(ScopePlan *p)
 		}
 		else if (sift_agg_scope_month_group(p, g))
 			add_col(p, (Expr *) g, SCOPE_COL_MONTH);
-		else if (sift_agg_scope_compile_dim_group(p, g))
+		else if (sift_agg_scope_compile_dim_group(p, g) || sift_agg_scope_compile_dim_out_group(p, g))
 			add_col(p, (Expr *) g, SCOPE_COL_DIM);
 		else
 			return false;
@@ -595,8 +572,17 @@ topk_output(ScopePlan *p, const PathTarget *target)
 	foreach_ptr(Expr, e, target->exprs)
 	{
 		const Var  *v = (const Var *) e;
-		const int	col = IsA(e, Var) ? sift_agg_scope_index_col(p, v) : -1;
+		int			col;
 
+		if (sift_agg_scope_key_var(p, (const Node *) e))
+		{
+			if (p->scan_spec.nkeys == SIFT_AGG_MAX_KEYS)
+				return false;
+			p->scan_spec.key[p->scan_spec.nkeys++] = (SiftAggCol) {.attno = SCOPE_COL_KEY,.typid = exprType((const Node *) e)};
+			p->fact_tlist = lappend(p->fact_tlist, makeTargetEntry(copyObject(e), list_length(p->fact_tlist) + 1, NULL, false));
+			continue;
+		}
+		col = IsA(e, Var) ? sift_agg_scope_index_col(p, v) : -1;
 		if (col < 1 || p->scan_spec.nkeys == SIFT_AGG_MAX_KEYS || !p->ops->leaf_holds(relid, p->index == NULL, col, sift_agg_class(v->vartype)))
 			return false;
 		p->scan_spec.key[p->scan_spec.nkeys++] = (SiftAggCol) {.attno = col,.typid = v->vartype};
@@ -614,6 +600,16 @@ topk_why(ScopePlan *p, bool ok, const char *why)
 }
 
 static bool
+topk_keys_ok(const ScopePlan *p)
+{
+	if (!p->spec.key_array)
+		return true;
+	if (p->once)
+		return false;
+	return !IsA(p->key_expr, Const) || sift_agg_scope_const_keys((const Const *) p->key_expr) <= SCOPE_TOPK_MAX_KEYS;
+}
+
+static bool
 compile_topk(ScopePlan *p, const PathTarget *target)
 {
 	bool		ok = false;
@@ -624,7 +620,7 @@ compile_topk(ScopePlan *p, const PathTarget *target)
 		reset_spec(p, ord);
 		p->fact_tlist = NIL;
 		ok = sift_agg_scope_matches(p, ord) && sift_agg_scope_key_filter(p) && sift_agg_scope_key_bound(p) &&
-			topk_why(p, !p->spec.key_array, "the newest rows are read from the ring of one scope key: a list of keys runs the join") &&
+			topk_why(p, topk_keys_ok(p), "the newest rows are read from the ring of one scope key: a list of keys runs the join") &&
 			topk_why(p, compile_fact_quals(p) && !p->spec.ranged && p->spec.ndim_filters == 0, "the newest rows of a key are read from its ring alone: a condition on the facts runs the join") &&
 			topk_why(p, topk_order(p, linitial_node(SortGroupClause, p->root->parse->sortClause)), "the ORDER BY is not a leaf the scope keeps a ring of, newest first") &&
 			topk_why(p, list_length(p->root->parse->sortClause) == 1 || topk_tie(p, lsecond_node(SortGroupClause, p->root->parse->sortClause)),
