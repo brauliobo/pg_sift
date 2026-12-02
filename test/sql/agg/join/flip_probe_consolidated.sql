@@ -15,11 +15,11 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 
 CREATE TABLE af_parent (id int PRIMARY KEY, alt int, grp int, rank int) WITH (autovacuum_enabled = off);
-INSERT INTO af_parent SELECT g, CASE WHEN g % 7 = 0 THEN NULL ELSE g END, g % 25, g % 100 FROM generate_series(1, 2500) g;
+INSERT INTO af_parent SELECT g, CASE WHEN g % 7 = 0 THEN NULL ELSE g END, g % 25, g % 100 FROM generate_series(1, 1000) g;
 CREATE TABLE af_child (id int PRIMARY KEY, parent_id int, kind text, amount int) WITH (autovacuum_enabled = off);
 INSERT INTO af_child
-SELECT g, CASE WHEN g % 97 = 0 THEN NULL WHEN g % 53 = 0 THEN 30000 + g % 100 ELSE 1 + (g::bigint * 7919) % 15000 END, (ARRAY['a', 'b', 'c', 'd'])[1 + g % 4], g % 1000
-FROM generate_series(1, 50000) g;
+SELECT g, CASE WHEN g % 97 = 0 THEN NULL WHEN g % 53 = 0 THEN 20000 + g % 100 ELSE 1 + (g::bigint * 7919) % 4500 END, (ARRAY['a', 'b', 'c', 'd'])[1 + g % 4], g % 1000
+FROM generate_series(1, 15000) g;
 CREATE INDEX af_parent_col ON af_parent USING sift_col (id, alt, grp, rank);
 CREATE INDEX af_child_col ON af_child USING sift_col (id, parent_id, kind, amount);
 VACUUM (FREEZE, ANALYZE) af_parent, af_child;
@@ -73,9 +73,9 @@ SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 CREATE TABLE cf_parent (id int PRIMARY KEY, region int) WITH (autovacuum_enabled = false);
-INSERT INTO cf_parent SELECT g, g % 50 FROM generate_series(1, 20000) g;
+INSERT INTO cf_parent SELECT g, g % 50 FROM generate_series(1, 8000) g;
 CREATE TABLE cf_child (id int PRIMARY KEY, parent_id int NOT NULL REFERENCES cf_parent, v int) WITH (autovacuum_enabled = false);
-INSERT INTO cf_child SELECT g, 1 + (g::bigint * 7919) % 20000, g % 1000 FROM generate_series(1, 200000) g;
+INSERT INTO cf_child SELECT g, 1 + (g::bigint * 7919) % 8000, g % 1000 FROM generate_series(1, 50000) g;
 CREATE INDEX cf_parent_col ON cf_parent USING sift_col (id, region);
 CREATE INDEX cf_child_col ON cf_child USING sift_col (id, parent_id, v);
 VACUUM (FREEZE, ANALYZE) cf_parent, cf_child;
@@ -183,11 +183,11 @@ SET sift.test_create_format1 = on;
 -- starts with.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
-CREATE TABLE customers AS SELECT i AS id, (ARRAY['A', 'B', 'C', 'D'])[1 + i % 4] AS segment FROM generate_series(1, 2500) i;
+CREATE TABLE customers AS SELECT i AS id, (ARRAY['A', 'B', 'C', 'D'])[1 + i % 4] AS segment FROM generate_series(1, 1000) i;
 CREATE TABLE sales AS
-SELECT i AS id, 1 + (i::bigint * 7919 % 5000)::int AS customer_id, DATE '2024-01-01' + (i * 13) % 700 AS ordered, DATE '2024-01-01' + (i * 13) % 700 + (i * 31) % 40 AS shipped,
+SELECT i AS id, 1 + (i::bigint * 7919 % 2000)::int AS customer_id, DATE '2024-01-01' + (i * 13) % 700 AS ordered, DATE '2024-01-01' + (i * 13) % 700 + (i * 31) % 40 AS shipped,
 	   (i % 97)::float8 AS amount
-FROM generate_series(1, 30000) i;
+FROM generate_series(1, 10000) i;
 CREATE INDEX customers_col ON customers USING sift_col (id, segment);
 CREATE INDEX sales_col ON sales USING sift_col (customer_id, ordered, shipped, amount);
 VACUUM (FREEZE, ANALYZE) customers, sales;
@@ -229,11 +229,11 @@ SET jit = off;
 SET sift.agg_force = on;
 
 CREATE TABLE parent (id int PRIMARY KEY, region int, kind int, name text) WITH (autovacuum_enabled = false);
-INSERT INTO parent SELECT i, i % 100, i % 10, CASE WHEN i % 17 = 0 THEN NULL ELSE 'p' || i END FROM generate_series(1, 20000) i;
+INSERT INTO parent SELECT i, i % 100, i % 10, CASE WHEN i % 17 = 0 THEN NULL ELSE 'p' || i END FROM generate_series(1, 2000) i;
 CREATE TABLE child (id int PRIMARY KEY, parent_id int, v int, ts date, flag bool) WITH (autovacuum_enabled = false);
--- 200,000 children of 18,000 parents (the others have none), 1,000 of keys no parent has, and some NULL keys
-INSERT INTO child SELECT i, CASE WHEN i % 200 = 0 THEN NULL WHEN i % 200 = 1 THEN 30000 + i % 1000 ELSE 1 + (i * 7) % 18000 END, (i * 13) % 100,
-	date '2026-01-01' + (i % 300), i % 3 = 0 FROM generate_series(1, 200000) i;
+-- 40,000 children of 1,800 parents (the others have none), 200 of keys no parent has, and some NULL keys
+INSERT INTO child SELECT i, CASE WHEN i % 200 = 0 THEN NULL WHEN i % 200 = 1 THEN 5000 + i % 200 ELSE 1 + (i * 7) % 1800 END, (i * 13) % 100,
+	date '2026-01-01' + (i % 300), i % 3 = 0 FROM generate_series(1, 40000) i;
 CREATE INDEX parent_col ON parent USING sift_col (id, region, kind, name);
 CREATE INDEX child_col ON child USING sift_col (id, parent_id, v, ts, flag);
 VACUUM (FREEZE, ANALYZE) parent, child;
@@ -278,13 +278,13 @@ END $$;
 SELECT * FROM report('built');
 
 -- the parent written: parents with no child, a parent deleted, a region changed
-INSERT INTO parent SELECT i, i % 100, i % 10, 'new' FROM generate_series(20001, 20500) i;
+INSERT INTO parent SELECT i, i % 100, i % 10, 'new' FROM generate_series(3001, 3200) i;
 DELETE FROM parent WHERE id % 97 = 0;
 UPDATE parent SET region = (region + 1) % 100 WHERE id % 13 = 0;
 SELECT * FROM report('parent written');
 
 -- the child written: a child of a parent that had none, a child moved to another parent, a key made NULL, rows deleted
-INSERT INTO child SELECT 300000 + i, 20001 + i % 500, i % 50, date '2026-12-01', true FROM generate_series(1, 2000) i;
+INSERT INTO child SELECT 50000 + i, 3001 + i % 200, i % 50, date '2026-12-01', true FROM generate_series(1, 500) i;
 UPDATE child SET parent_id = 5 WHERE id % 61 = 0;
 UPDATE child SET parent_id = NULL WHERE id % 71 = 0;
 DELETE FROM child WHERE id % 53 = 2;
@@ -339,7 +339,7 @@ INSERT INTO q (name, sql) VALUES
   ('a condition on the pairs',    $q$SELECT k.name, r.region, count(*), count(e.id) FROM lp_kinds k JOIN lp_regions r ON true LEFT JOIN lp_events e ON e.kind_id = k.id AND e.region = r.region AND k.id % 2 = 0 GROUP BY 1, 2$q$),
   ('a WHERE on the pairs',        $q$SELECT k.name, r.region, count(e.id) FROM lp_kinds k CROSS JOIN lp_regions r LEFT JOIN lp_events e ON e.kind_id = k.id AND e.region = r.region WHERE k.id <= 7 AND r.region <> 'r2' GROUP BY 1, 2$q$),
   ('groups of several pairs',     $q$SELECT k.name, count(e.id), count(*), sum(e.qty) FROM lp_kinds k CROSS JOIN lp_regions r LEFT JOIN lp_events e ON e.kind_id = k.id AND e.region = r.region GROUP BY 1$q$),
-  ('HAVING',                      $q$SELECT k.name, r.region, sum(e.qty) FROM lp_kinds k CROSS JOIN lp_regions r LEFT JOIN lp_events e ON e.kind_id = k.id AND e.region = r.region GROUP BY 1, 2 HAVING sum(e.qty) > 5000 OR count(e.id) = 0$q$),
+  ('HAVING',                      $q$SELECT k.name, r.region, sum(e.qty) FROM lp_kinds k CROSS JOIN lp_regions r LEFT JOIN lp_events e ON e.kind_id = k.id AND e.region = r.region GROUP BY 1, 2 HAVING sum(e.qty) > 1500 OR count(e.id) = 0$q$),
   ('no GROUP BY',                 $q$SELECT count(*), count(e.id), sum(e.qty), max(e.amount) FROM lp_kinds k CROSS JOIN lp_regions r LEFT JOIN lp_events e ON e.kind_id = k.id AND e.region = r.region$q$),
   ('no GROUP BY, no pair',        $q$SELECT count(*), count(e.id), sum(e.qty) FROM lp_kinds k CROSS JOIN lp_regions r LEFT JOIN lp_events e ON e.kind_id = k.id AND e.region = r.region WHERE k.id > 100$q$),
   ('ORDER BY and LIMIT',          $q$SELECT k.name, r.region, count(e.id) c FROM lp_kinds k CROSS JOIN lp_regions r LEFT JOIN lp_events e ON e.kind_id = k.id AND e.region = r.region GROUP BY 1, 2 ORDER BY c DESC, 1, 2 LIMIT 5$q$),
@@ -382,14 +382,13 @@ SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
 SET jit = off;
 
--- NULL keys in a tenth of the events, three thousand keys, ten events to each
+-- NULL keys in a tenth of the events, one thousand keys, six events to each
 CREATE TABLE ev (id int, fk int, v int, d date) WITH (autovacuum_enabled = false);
-INSERT INTO ev SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE i % 3000 END, i % 7, date '2026-01-01' + i % 300 FROM generate_series(1, 30000) i;
+INSERT INTO ev SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE i % 1000 END, i % 7, date '2026-01-01' + i % 300 FROM generate_series(1, 6000) i;
 CREATE INDEX ev_col ON ev USING sift_col (id, fk, v, d);
--- ten rows to a key, five statuses, no row for a key that is a multiple of seven
+-- five rows to a key, five statuses, no row for a key that is a multiple of seven
 CREATE TABLE lk (id int NOT NULL, parent int NOT NULL, status int, label text, weight int) WITH (autovacuum_enabled = false);
-INSERT INTO lk SELECT i, i % 3000, (i / 3000) % 5, 'l' || (i % 3000 % 3), i % 4 FROM generate_series(0, 14999) i WHERE i % 3000 % 7 <> 0;
-INSERT INTO lk SELECT i, i % 3000, (i / 3000) % 5, 'l' || (i % 3000 % 3), i % 4 FROM generate_series(30000, 18499) i WHERE i % 3000 % 7 <> 0;
+INSERT INTO lk SELECT i, i % 1000, (i / 1000) % 5, 'l' || (i % 1000 % 3), i % 4 FROM generate_series(0, 4999) i WHERE i % 1000 % 7 <> 0;
 CREATE INDEX lk_cover ON lk (parent, status) INCLUDE (label, weight);
 -- a table of seven rows, below the size a probe is made for
 CREATE TABLE dm (v int);
@@ -463,7 +462,7 @@ CREATE FUNCTION compare_all() RETURNS TABLE (name text, kind text, workers int, 
 			   answers(k.range, q.kind, 'probe', w.workers) AS probed,
 			   answers(k.range, q.kind, 'whole', w.workers) AS whole,
 			   answers(k.range, q.kind, 'normal', w.workers) AS normal
-		FROM (VALUES ('few', '100 AND 109'), ('one', '7 AND 7'), ('absent', '5000 AND 5004'), ('multiples_of_seven', '0 AND 20'), ('every', '0 AND 2999')) k(name, range),
+		FROM (VALUES ('few', '100 AND 109'), ('one', '7 AND 7'), ('absent', '5000 AND 5004'), ('multiples_of_seven', '0 AND 20'), ('every', '0 AND 999')) k(name, range),
 			 (VALUES ('inner'), ('inner_covered'), ('inner_heap'), ('left'), ('semi'), ('anti'), ('in'), ('comma'), ('comma_three'), ('not_in'), ('not_in_nullable'), ('system_column'), ('comma_lateral'), ('sublink'), ('sublink_in_list'), ('whole_row'), ('join_alias'), ('anti_two_tables'), ('lateral_entry')) q(kind), (VALUES (0), (3)) w(workers)
 		WHERE NOT (q.kind = 'left_null_keys')
 	)
@@ -518,11 +517,11 @@ SET client_min_messages = warning;
 SET jit = off;
 
 CREATE TABLE ev (id int, fk int, v int, d date) WITH (autovacuum_enabled = false);
-INSERT INTO ev SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE i % 3000 END, i % 7, date '2026-01-01' + i % 300 FROM generate_series(1, 30000) i;
+INSERT INTO ev SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE i % 1000 END, i % 7, date '2026-01-01' + i % 300 FROM generate_series(1, 6000) i;
 CREATE INDEX ev_col ON ev USING sift_col (id, fk, v, d);
--- ten links to a key, a fifth of them deleted, none for a key that is a multiple of seven
+-- five links to a key, a fifth of them deleted, none for a key that is a multiple of seven
 CREATE TABLE lk (id int NOT NULL, parent int NOT NULL, status int, deleted_at timestamptz) WITH (autovacuum_enabled = false);
-INSERT INTO lk SELECT i, i % 3000, i % 5, CASE WHEN i % 5 = 0 THEN timestamptz '2026-02-01' END FROM generate_series(0, 18499) i WHERE i % 3000 % 7 <> 0;
+INSERT INTO lk SELECT i, i % 1000, i % 5, CASE WHEN i % 5 = 0 THEN timestamptz '2026-02-01' END FROM generate_series(0, 4999) i WHERE i % 1000 % 7 <> 0;
 CREATE INDEX lk_live ON lk (parent) WHERE deleted_at IS NULL;
 VACUUM (FREEZE, ANALYZE) ev, lk;
 
@@ -568,7 +567,7 @@ CREATE FUNCTION compare_all() RETURNS TABLE (name text, kind text, workers int, 
 			   answers(k.range, q.kind, 'probe', w.workers) AS probed,
 			   answers(k.range, q.kind, 'whole', w.workers) AS whole,
 			   answers(k.range, q.kind, 'normal', w.workers) AS normal
-		FROM (VALUES ('few', '111 AND 119'), ('one', '8 AND 8'), ('absent', '5000 AND 5004'), ('every', '0 AND 2999')) k(name, range),
+		FROM (VALUES ('few', '111 AND 119'), ('one', '8 AND 8'), ('absent', '5000 AND 5004'), ('every', '0 AND 999')) k(name, range),
 			 (VALUES ('inner'), ('left'), ('comma'), ('status'), ('no_predicate'), ('deleted'), ('other_column'), ('range')) q(kind),
 			 (VALUES (0), (3)) w(workers)
 	)
@@ -610,11 +609,11 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 
 CREATE TABLE dim (id int PRIMARY KEY, grp int) WITH (autovacuum_enabled = false);
-INSERT INTO dim SELECT g, g % 7 FROM generate_series(1, 5000) g;
+INSERT INTO dim SELECT g, g % 7 FROM generate_series(1, 1800) g;
 CREATE INDEX dim_col ON dim USING sift_col (id, grp);
--- the keys 4501 to 5000 have no fact
+-- the keys 1621 to 1800 have no fact
 CREATE TABLE fact_am (id bigint PRIMARY KEY, dim_id int) USING sift_table;
-INSERT INTO fact_am SELECT g, 1 + (hashint4(g) & 2147483647) % 4500 FROM generate_series(1, 100000) g;
+INSERT INTO fact_am SELECT g, 1 + (hashint4(g) & 2147483647) % 1620 FROM generate_series(1, 50000) g;
 CREATE INDEX fact_am_k ON fact_am (dim_id);
 CREATE TABLE fact_h (id bigint PRIMARY KEY, dim_id int) WITH (autovacuum_enabled = false);
 INSERT INTO fact_h SELECT * FROM fact_am;
@@ -665,12 +664,12 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 
 CREATE TABLE ev (id int, fk int, v int) WITH (autovacuum_enabled = false);
-INSERT INTO ev SELECT i, 1 + i % 3000, i % 7 FROM generate_series(1, 150000) i;
+INSERT INTO ev SELECT i, 1 + i % 1000, i % 7 FROM generate_series(1, 30000) i;
 CREATE INDEX ev_col ON ev USING sift_col (id, fk, v);
 CREATE TABLE lk (id int NOT NULL, parent int NOT NULL, status int, label text, weight int) WITH (autovacuum_enabled = false);
 -- the index exists before the rows: the reltuples a btree build leaves in the table differs between PostgreSQL 17 (the rows) and 18 (-1), the state of the test is -1
 CREATE INDEX lk_cover ON lk (parent, status) INCLUDE (label, weight);
-INSERT INTO lk SELECT i, 1 + i % 3000, (i / 3000) % 5, 'l' || (i % 3000 % 3), i % 4 FROM generate_series(0, 74999) i;
+INSERT INTO lk SELECT i, 1 + i % 1000, (i / 1000) % 5, 'l' || (i % 1000 % 3), i % 4 FROM generate_series(0, 14999) i;
 
 SELECT c.relname, c.reltuples, c.relallvisible FROM pg_class c WHERE c.relname IN ('ev', 'lk') ORDER BY 1;
 

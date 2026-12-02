@@ -9,23 +9,23 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
 
--- dim_a_id d (1..2000) is in the key 1 + d % 40, in a second row when d % 3 = 0 and in three when d % 9 = 0; 7 has runs of 12,000 rows of two pairs, 8 one of 9,000 rows
+-- dim_a_id d (1..500) is in the key 1 + d % 40, in a second row when d % 3 = 0 and in three when d % 9 = 0; 7 has runs of 1,500 rows of two pairs, 8 one of 1,200 rows
 CREATE TABLE pairs_ab (id serial PRIMARY KEY, dim_a_id int NOT NULL, tenant_id int NOT NULL, deleted_at timestamptz) WITH (autovacuum_enabled = false);
-INSERT INTO pairs_ab (dim_a_id, tenant_id) SELECT d, 1 + d % 40 FROM generate_series(1, 2000) d WHERE d NOT IN (7, 8);
-INSERT INTO pairs_ab (dim_a_id, tenant_id) SELECT d, 1 + d % 40 FROM generate_series(1, 2000) d WHERE d % 3 = 0;
-INSERT INTO pairs_ab (dim_a_id, tenant_id) SELECT d, 1 + d % 40 FROM generate_series(1, 2000) d, generate_series(1, 2) WHERE d % 9 = 0 AND d <> 7;
-INSERT INTO pairs_ab (dim_a_id, tenant_id) SELECT 7, 3 FROM generate_series(1, 12000);
-INSERT INTO pairs_ab (dim_a_id, tenant_id) SELECT 7, 4 FROM generate_series(1, 12000);
-INSERT INTO pairs_ab (dim_a_id, tenant_id) SELECT 8, 3 FROM generate_series(1, 9000);
+INSERT INTO pairs_ab (dim_a_id, tenant_id) SELECT d, 1 + d % 40 FROM generate_series(1, 500) d WHERE d NOT IN (7, 8);
+INSERT INTO pairs_ab (dim_a_id, tenant_id) SELECT d, 1 + d % 40 FROM generate_series(1, 500) d WHERE d % 3 = 0;
+INSERT INTO pairs_ab (dim_a_id, tenant_id) SELECT d, 1 + d % 40 FROM generate_series(1, 500) d, generate_series(1, 2) WHERE d % 9 = 0 AND d <> 7;
+INSERT INTO pairs_ab (dim_a_id, tenant_id) SELECT 7, 3 FROM generate_series(1, 1500);
+INSERT INTO pairs_ab (dim_a_id, tenant_id) SELECT 7, 4 FROM generate_series(1, 1500);
+INSERT INTO pairs_ab (dim_a_id, tenant_id) SELECT 8, 3 FROM generate_series(1, 1200);
 -- rows soft deleted: the pair of 11 and of 14 survive in their other row
 UPDATE pairs_ab SET deleted_at = now() WHERE dim_a_id IN (11, 14, 15) AND id IN (SELECT min(id) FROM pairs_ab WHERE dim_a_id IN (11, 14, 15) GROUP BY dim_a_id);
 CREATE TABLE pairs_ba (LIKE pairs_ab INCLUDING DEFAULTS);
 INSERT INTO pairs_ba SELECT * FROM pairs_ab;
 CREATE TABLE pairs_soft (LIKE pairs_ab INCLUDING DEFAULTS);
 INSERT INTO pairs_soft SELECT * FROM pairs_ab;
-CREATE INDEX pairs_ab_pair ON pairs_ab (dim_a_id, tenant_id) WITH (deduplicate_items = off);
-CREATE INDEX pairs_ba_pair ON pairs_ba (tenant_id, dim_a_id) WITH (deduplicate_items = off);
-CREATE INDEX pairs_soft_active ON pairs_soft (dim_a_id, tenant_id) WITH (deduplicate_items = off) WHERE deleted_at IS NULL;
+CREATE INDEX pairs_ab_pair ON pairs_ab (dim_a_id, tenant_id) WITH (deduplicate_items = off, fillfactor = 10);
+CREATE INDEX pairs_ba_pair ON pairs_ba (tenant_id, dim_a_id) WITH (deduplicate_items = off, fillfactor = 10);
+CREATE INDEX pairs_soft_active ON pairs_soft (dim_a_id, tenant_id) WITH (deduplicate_items = off, fillfactor = 10) WHERE deleted_at IS NULL;
 CREATE INDEX pairs_ab_journal ON pairs_ab USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid');
 CREATE INDEX pairs_ba_journal ON pairs_ba USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid');
 CREATE INDEX pairs_soft_journal ON pairs_soft USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid');
@@ -36,7 +36,7 @@ SELECT pg_relation_size('pairs_ab_pair') / 8192 > 100 AS run_spans_many_pages, (
 
 -- the entries the fill gives for the dim_a_id of the facts (NULLs, unknown ones and the heavy ones), by the way the pairs are known (0: the price chooses), against the join over the distinct pairs
 CREATE TABLE facts AS
-	SELECT i AS ordinal, CASE WHEN i % 11 = 0 THEN NULL WHEN i % 13 = 0 THEN 100000 + i WHEN i % 17 = 0 THEN 7 + i % 2 ELSE 1 + (i * 7919) % 2000 END::int8 AS fk FROM generate_series(0, 4999) i;
+	SELECT i AS ordinal, CASE WHEN i % 11 = 0 THEN NULL WHEN i % 13 = 0 THEN 100000 + i WHEN i % 17 = 0 THEN 7 + i % 2 ELSE 1 + (i * 7919) % 500 END::int8 AS fk FROM generate_series(0, 1499) i;
 CREATE FUNCTION expand_md5(tbl regclass, btree regclass, member_col text, key_col text, mode int) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
 	r text;
@@ -74,11 +74,11 @@ SELECT expand_md5('pairs_ab', 'pairs_ab_pair', 'dim_a_id', 'tenant_id', 0) = joi
 RESET maintenance_work_mem;
 SET sift.test_conn_fill = 0;
 
--- the reads over the same relations: the dim_a_id of 1..2200 and the changed pairs, for a btree on (dim_a_id, tenant_id), one on (tenant_id, dim_a_id) and a partial one (the plain journal lists
+-- the reads over the same relations: the dim_a_id of 1..550 and the changed pairs, for a btree on (dim_a_id, tenant_id), one on (tenant_id, dim_a_id) and a partial one (the plain journal lists
 -- the soft deleted rows too); one table of events for each relation, each with the index that declares its scope
 CREATE TABLE events_ab (id int PRIMARY KEY, dim_a_id int, created_at timestamptz, amount int, pad text) WITH (autovacuum_enabled = false);
-INSERT INTO events_ab SELECT i, CASE WHEN i % 100 < 15 THEN NULL ELSE 1 + (i * 7919) % 2200 END, timestamptz '2026-01-01' + (i % 300) * interval '1 day', i % 10, repeat('x', 100) FROM generate_series(1, 8000) i;
-INSERT INTO events_ab SELECT 8000 + i, 7 + i % 2, timestamptz '2026-01-01' + (i % 300) * interval '1 day', i % 10, 'p' FROM generate_series(1, 300) i;
+INSERT INTO events_ab SELECT i, CASE WHEN i % 100 < 15 THEN NULL ELSE 1 + (i * 7919) % 550 END, timestamptz '2026-01-01' + (i % 300) * interval '1 day', i % 10, repeat('x', 100) FROM generate_series(1, 2000) i;
+INSERT INTO events_ab SELECT 2000 + i, 7 + i % 2, timestamptz '2026-01-01' + (i % 300) * interval '1 day', i % 10, 'p' FROM generate_series(1, 80) i;
 CREATE TABLE events_ba (LIKE events_ab INCLUDING ALL) WITH (autovacuum_enabled = false);
 CREATE TABLE events_soft (LIKE events_ab INCLUDING ALL) WITH (autovacuum_enabled = false);
 INSERT INTO events_ba SELECT * FROM events_ab;
@@ -111,17 +111,17 @@ END $$;
 CREATE TABLE states (n int, label text, stmt text);
 INSERT INTO states VALUES
 	(1, 'built', 'SELECT 1'),
-	(2, 'three more rows of a run of 12,000', 'INSERT INTO PAIRS (dim_a_id, tenant_id) SELECT 7, 3 FROM generate_series(1, 3)'),
-	(3, '1,000 rows of the run deleted, the other pair of the dim_a_id untouched', 'DELETE FROM PAIRS WHERE id IN (SELECT id FROM PAIRS WHERE dim_a_id = 7 AND tenant_id = 3 ORDER BY id LIMIT 1000)'),
-	(4, 'the last 9,000 rows of a pair deleted: the pair is gone', 'DELETE FROM PAIRS WHERE dim_a_id = 8'),
-	(5, 'a run of 12,000 rows moved to another key, one row of it left', 'UPDATE PAIRS SET tenant_id = 5 WHERE dim_a_id = 7 AND tenant_id = 4 AND id <> (SELECT min(id) FROM PAIRS WHERE dim_a_id = 7 AND tenant_id = 4)');
+	(2, 'three more rows of a run of 1,500', 'INSERT INTO PAIRS (dim_a_id, tenant_id) SELECT 7, 3 FROM generate_series(1, 3)'),
+	(3, '200 rows of the run deleted, the other pair of the dim_a_id untouched', 'DELETE FROM PAIRS WHERE id IN (SELECT id FROM PAIRS WHERE dim_a_id = 7 AND tenant_id = 3 ORDER BY id LIMIT 200)'),
+	(4, 'the last 1,200 rows of a pair deleted: the pair is gone', 'DELETE FROM PAIRS WHERE dim_a_id = 8'),
+	(5, 'a run of 1,500 rows moved to another key, one row of it left', 'UPDATE PAIRS SET tenant_id = 5 WHERE dim_a_id = 7 AND tenant_id = 4 AND id <> (SELECT min(id) FROM PAIRS WHERE dim_a_id = 7 AND tenant_id = 4)');
 SELECT c FROM states, LATERAL unnest(ARRAY[format('SELECT %s AS n, %L AS state', n, label), format('SELECT edit_all(%L)', stmt),
 	'SELECT btree, count(*) AS cells, count(*) FILTER (WHERE verdict = ''same'') AS same FROM probes() GROUP BY btree ORDER BY btree'])
 	WITH ORDINALITY u(c, o) ORDER BY n, o \gexec
 -- and buffered events of the heavy dim_a_id
-INSERT INTO events_ab SELECT 9000 + i, 7 + i % 3, timestamptz '2026-02-05', 4, 'b' FROM generate_series(1, 60) i;
-INSERT INTO events_ba SELECT * FROM events_ab WHERE id >= 9000;
-INSERT INTO events_soft SELECT * FROM events_ab WHERE id >= 9000;
+INSERT INTO events_ab SELECT 3000 + i, 7 + i % 3, timestamptz '2026-02-05', 4, 'b' FROM generate_series(1, 30) i;
+INSERT INTO events_ba SELECT * FROM events_ab WHERE id >= 3000;
+INSERT INTO events_soft SELECT * FROM events_ab WHERE id >= 3000;
 SELECT btree, count(*) AS cells, count(*) FILTER (WHERE verdict = 'same') AS same FROM probes() GROUP BY btree ORDER BY btree;
 SELECT sift.col_verify('events_ab_col', true), sift.col_verify('events_ba_col', true), sift.col_verify('events_soft_col', true);
 
