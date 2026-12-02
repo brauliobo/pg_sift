@@ -37,6 +37,7 @@
 #include "agg/explain.h"
 #include "agg/refuse.h"
 #include "agg/safety.h"
+#include "agg/scope/route.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
 #include "agg/vexpr.h"
@@ -814,16 +815,19 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 }
 
 /* The share of the facts the scan of the members of the key reads: the router keeps the granules of the key, which are the share of the facts the join keeps when the parts are sorted by the
- * member, and nearly all of them when the members are spread */
+ * member, and the router's kept granule share otherwise */
 static double
 scan_kept(const ScopePlan *p, const RelOptInfo *input_rel)
 {
 	const SiftOrderOps *order = p->ops->order;
 	const Oid	relid = p->index == NULL ? planner_rt_fetch(p->fact->relid, p->root)->relid : p->index->indexoid;
+	const double join_share = Min(input_rel->rows / Max(p->fact->rows, 1.0), 1.0);
 
-	if (p->index == NULL || order == NULL || order->lead_att(relid, p->index == NULL) != sift_agg_scope_fact_attno(p, p->layout.member_col))
+	if (p->index == NULL)
 		return 1.0;
-	return Min(input_rel->rows / Max(p->fact->rows, 1.0), 1.0);
+	if (order != NULL && order->lead_att(relid, false) == sift_agg_scope_fact_attno(p, p->layout.member_col))
+		return join_share;
+	return sift_agg_scope_route_share(p->ops, relid, p->spec.ord, p->key_expr, p->layout.member_col, join_share);
 }
 
 static Plan *
