@@ -304,3 +304,6 @@ SIFT_SCPOOL_CACHE_SLOTS	LRU cache slots (8) for decompressed 64 KiB blocks in Si
 P1_FAST_SLOTS	direct-mapped L1 fast-lookup cache slots (512) for low-card Phase 1 string hashing (col/f2/build/p1_summary.c): falls back to full dictionary hash table on miss; does not bound cardinality
 SCOPE_TOPK_MAX_KEYS	maximum explicit key list size (64) handled by the scope Top-K fast path (agg/scope/ext.h, col/f2/agg/scope/topn.c): larger key lists fall back to the columnar scan, the rows are the same
 SIFT_SCOPE_DIM_EXT_MAX_KEYS	maximum small-dimension table keys (4096) materialized for extended scope summary dim execution (col/f2/agg/scope/run_ext.c): larger dimension tables fall back to the child join plan, the rows are the same
+SIFT_BRIDGE_SLOTS	shared compaction-bridge table capacity (32 active compactions in col/f2/scope/bridge.c): full table falls back to standard scope open/fallback without refusing statements
+SIFT_BRIDGE_MAX_OLD	retired parts recorded per compaction-bridge entry (32 in col/f2/scope/bridge.c): larger batches omit the bridge and fall back safely, the rows are the same
+SIFT_BRIDGE_MAX_NEW	replacement parts recorded per compaction-bridge entry (8 in col/f2/scope/bridge.h): larger batches omit the bridge and fall back safely, the rows are the same
