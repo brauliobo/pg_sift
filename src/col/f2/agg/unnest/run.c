@@ -412,7 +412,12 @@ static void
 elem_vecs(const UnRun *u, int s, const SiftF2ElemStream *es, SiftVec *ev)
 {
 	for (int c = 0; c < u->st[s].nchild; c++)
-		ev[c] = sift_agg_elem_col_vec(u->st[s].el, c, u->st[s].etype[c], es->child_data[c], es->child_valid[c], es->n_elems, u->bcx);
+		if (es->child_type[c] == SVEC_DICT32 && es->child_dict[c] != NULL)
+			ev[c] = (SiftVec) {.type = SVEC_DICT32,.data = unconstify(void *, es->child_data[c]),
+				.valid = unconstify(uint64 *, es->child_valid[c]),.len = (uint16) Min(es->n_elems, UINT16_MAX),
+				.all_valid = false,.dict = es->child_dict[c]};
+		else
+			ev[c] = sift_agg_elem_col_vec(u->st[s].el, c, u->st[s].etype[c], es->child_data[c], es->child_valid[c], es->n_elems, u->bcx);
 }
 
 /*
@@ -433,6 +438,8 @@ decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 		if (b->elem[s].layout.n_parents < (uint32) b->n)
 			return;
 		elem_vecs(u, s, &b->elem[s], ev[s]);
+		if (s == 0 && ev[0][0].type == SVEC_DICT32)
+			sift_f2_unnest_dict_materialize_str(&b->elem[0], &ev[0][0], u->bcx);
 		in[s] = (SiftAggStreamIn) {.lay = &b->elem[s].layout,.doc_valid = b->elem[s].doc_valid,.ev = ev[s]};
 	}
 	for (uint32 w = 0; w < words; w++)
@@ -533,20 +540,31 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 		return;
 	u->stats->rows += bs->n_active;
 	elem_vecs(u, 0, es, ev);
+	sift_f2_unnest_dict_begin_batch(u, b, ev);
 	if (u->x->row_tests)
 		emit_tested(u, b, fallback);
 	else if (es->layout.n_parents < (uint32) n)
 		memcpy(fallback, bs->mask, words * sizeof(uint64));
 	else
 	{
-		uint64	   *keep = NULL;
+		const uint64 *keep = NULL;
 		SiftUnnestIn in = {.lay = &es->layout,.parent_mask = bs->mask,.poison = u->heap,.doc_valid = es->doc_valid,.left = u->x->elem.left};
 		SiftUnnestCursor cur = {0};
 
 		if (u->eev != NULL)
 		{
-			keep = MemoryContextAllocZero(u->bcx, ((es->n_elems + 63) / 64 + 1) * sizeof(uint64));
-			sift_agg_elem_eval(u->eev, ev, 0, es->n_elems, &in, keep);
+			keep = sift_f2_unnest_dict_elem_keep(u, b, ev);
+			if (keep == NULL)
+			{
+				SiftVec		ev_eval[SIFT_AGG_XELEM_COLS];
+				uint64	   *wkeep = MemoryContextAllocZero(u->bcx, ((es->n_elems + 63) / 64 + 1) * sizeof(uint64));
+
+				memcpy(ev_eval, ev, sizeof(ev_eval));
+				if (ev_eval[0].type == SVEC_DICT32)
+					sift_f2_unnest_dict_materialize_str(es, &ev_eval[0], u->bcx);
+				sift_agg_elem_eval(u->eev, ev_eval, 0, es->n_elems, &in, wkeep);
+				keep = wkeep;
+			}
 			in.elem_mask = keep;
 		}
 		while (!sift_unnest_done(&in, &cur))
@@ -575,13 +593,14 @@ par_plain(const UnRun *u)
 {
 	const SiftAggElemFn fn = u->x->elem.fn;
 
-	if ((fn != SAGG_E_UNNEST && fn != SAGG_E_RECORDSET) || u->ntests > 0 || u->bq != NULL || u->row_slot >= 0 || u->spec->nderive > 0 || u->x->ndims > 0 ||
+	if ((fn != SAGG_E_UNNEST && fn != SAGG_E_RECORDSET && fn != SAGG_E_EACH && fn != SAGG_E_EACH_TEXT) ||
+		u->ntests > 0 || u->bq != NULL || u->row_slot >= 0 ||
 		(u->eev != NULL && sift_agg_elem_eval_pg(u->eev)))
 		return false;
 	for (int i = 0; i < u->ncols; i++)
 		if (u->cols[i].month || u->cols[i].json || u->cols[i].mask > 0)
 			return false;
-	return true;
+	return sift_f2_unnest_par_ok(u);
 }
 
 /* The rows of the batch that take part: the deletion vector, the WHERE clause, the visibility of the heap row; false when none is left */
@@ -663,9 +682,37 @@ par_elem_keep(void *arg, const SiftF2ExtBatch *b)
 {
 	UnRun	   *u = arg;
 	SiftVec		ev[SIFT_AGG_XELEM_COLS];
+	const uint64 *dk;
 
 	elem_vecs(u, 0, b->elem, ev);
+	if (u->eev != NULL && ev[0].type == SVEC_DICT32)
+	{
+		dk = sift_f2_unnest_dict_elem_keep(u, b, ev);
+		if (dk != NULL)
+			return dk;
+		sift_f2_unnest_dict_materialize_str(b->elem, &ev[0], u->bcx);
+	}
 	return batch_keep(u, b, ev);
+}
+
+static void
+par_fold_slot(void *arg, const UnParSlot *sl)
+{
+	UnRun	   *u = arg;
+	const SiftArrayLayout lay = {.n_parents = sl->base.n,.n_elems = sl->base.nelems,
+		.block_elem_off = sl->base.block_off,.lengths = sl->base.lengths,.offsets = sl->base.offsets};
+	const SiftUnnestIn in = {.lay = &lay,.parent_mask = sl->base.mask,.elem_mask = sl->base.emask,
+		.doc_valid = sl->base.doc_valid,.left = u->x->elem.left};
+	SiftUnnestCursor cur = {0};
+	uint64		none[SIFT_VEC_WORDS];
+
+	while (!sift_unnest_done(&in, &cur))
+	{
+		const uint32 m = sift_unnest_expand(&in, &cur, u->pidx, u->eidx, SIFT_VEC_LEN, none);
+
+		if (m > 0)
+			sift_f2_unnest_emit_pairs(u, sl->base.col, sl->base.elem, m);
+	}
 }
 
 static void
@@ -691,8 +738,8 @@ unnest_par(UnRun *u, SiftAggGroup *g)
 	for (int c = 0; c < u->nel; c++)
 		eused |= (uint32) u->eused[c] << c;
 	u->pairs = sift_un_pairs_new(CurrentMemoryContext, u->pipe, u->ncols, u->nel, eused);
-	src = (SiftAggUnnestSrc) {.next = par_next_batch,.redo = par_redo,.elem_keep = par_elem_keep,.pairs = u->pairs,.pipe = u->pipe,.nel = u->nel,.eused = eused,
-		.left = u->x->elem.left,.arg = u};
+	src = (SiftAggUnnestSrc) {.next = par_next_batch,.redo = par_redo,.elem_keep = par_elem_keep,.fold_slot = par_fold_slot,
+		.pairs = u->pairs,.pipe = u->pipe,.ncols = u->ncols,.nel = u->nel,.eused = eused,.left = u->x->elem.left,.run = u,.arg = u};
 	return sift_agg_unnest_par(u->spec, g, u->host, &src);
 }
 
@@ -751,7 +798,8 @@ stream_init(UnRun *u, int s, AttrNumber heap_att)
 	st->nchild = el->ncols;
 	for (int c = 0; c < el->ncols; c++)
 	{
-		st->ctype[c] = vec_type(sift_agg_class(sift_agg_elem_read_type(el, c)));
+		st->ctype[c] = (s == 0 && c == 0 && (el->fn == SAGG_E_EACH || el->fn == SAGG_E_EACH_TEXT))
+			? SVEC_DICT32 : vec_type(sift_agg_class(sift_agg_elem_read_type(el, c)));
 		st->etype[c] = el->col_type[c] == NUMERICOID ? SVEC_DATUM : vec_type(sift_agg_class(el->col_type[c]));
 	}
 	st->heap_att = heap_att;
@@ -834,6 +882,7 @@ sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *since)
 void
 sift_f2_unnest_close(UnRun *u)
 {
+	sift_f2_unnest_dict_close(u);
 	sift_agg_pipe_finish(u->pipe);
 	sift_agg_vet_end(&u->vet);
 	if (u->estate != NULL)
@@ -874,6 +923,7 @@ sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation
 	setup_clauses(u, &r);
 	sift_f2_unnest_setup_bq(u, &r);
 	setup_pipe(u, &r, g, star);
+	sift_f2_unnest_dict_open(u);
 	unrun_buffers(u);
 	sift_agg_vet_begin(&u->vet, heap, snap, stats);
 	u->ps = pull_spec(u);

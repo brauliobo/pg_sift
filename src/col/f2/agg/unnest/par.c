@@ -11,8 +11,10 @@
 
 #include "agg/par/gsink.h"
 #include "agg/par/pinrun.h"
-#include "col/f2/agg/unnest/par.h"
 #include "agg/vexpr/str.h"
+#include "col/f2/agg/unnest/int.h"
+#include "col/f2/agg/unnest/par.h"
+#include "col/f2/agg/unnest/par_int.h"
 #include "core/memtrack.h"
 #include "core/par/pool.h"
 #include "core/popcount.h"
@@ -49,6 +51,8 @@ typedef struct UnPar
 	SiftAggGroup *g;
 	SiftParWordShape sh;
 	SiftParUnnest *un;
+	UnParPlan	plan;
+	UnParWorker *gw[SIFT_PAR_MAX_THREADS];
 	SiftAggGSink *sink;
 	SiftParGroup *grp;
 	MemoryContext cx;
@@ -57,7 +61,7 @@ typedef struct UnPar
 	uint64		estr;
 	SiftVecType type[SIFT_UN_COLS_MAX + SIFT_UN_ELEMS_MAX];
 	uint32		nslots;
-	SiftUnSlot **slot;
+	UnParSlot **slot;
 	uint32	   *seq;			/* the batch of each slot */
 	uint32		nbatch;			/* the batches read, the ones the leader folded itself too */
 	UnCursor	cursor;
@@ -69,25 +73,25 @@ typedef struct UnPar
 
 /* ---- the slots ---- */
 
-static SiftUnSlot *
+static UnParSlot *
 slot_new(UnPar *r)
 {
-	SiftUnSlot *sl = MemoryContextAllocAligned(r->cx, sizeof(SiftUnSlot), alignof(SiftUnSlot), MCXT_ALLOC_ZERO);
+	UnParSlot  *sl = MemoryContextAllocAligned(r->cx, sizeof(UnParSlot), alignof(UnParSlot), MCXT_ALLOC_ZERO);
 
-	sl->ncols = r->ncols;
-	sl->nel = r->nel;
-	sl->strings = sift_mem_allocset_create(r->cx, "sift unnest slot strings");
+	sl->base.ncols = r->ncols;
+	sl->base.nel = r->nel;
+	sl->base.strings = sift_mem_allocset_create(r->cx, "sift unnest slot strings");
 	for (int i = 0; i < r->ncols; i++)
 	{
-		sl->data[i] = MemoryContextAllocAligned(r->cx, SIFT_VEC_LEN * sift_gather_width(r->type[i]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-		sl->valid[i] = MemoryContextAllocZero(r->cx, (SIFT_VEC_WORDS + 1) * sizeof(uint64));
+		sl->base.data[i] = MemoryContextAllocAligned(r->cx, SIFT_VEC_LEN * sift_gather_width(r->type[i]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+		sl->base.valid[i] = MemoryContextAllocZero(r->cx, (SIFT_VEC_WORDS + 1) * sizeof(uint64));
 	}
-	sl->ebits = MemoryContextAllocZero(r->cx, ((SIFT_UN_CHUNK_ELEMS + 63) / 64 + 1) * sizeof(uint64));
+	sl->base.ebits = MemoryContextAllocZero(r->cx, ((SIFT_UN_CHUNK_ELEMS + 63) / 64 + 1) * sizeof(uint64));
 	for (int c = 0; c < r->nel; c++)
 		if ((r->src->eused >> c) & 1)
 		{
-			sl->edata[c] = MemoryContextAllocAligned(r->cx, (size_t) SIFT_UN_CHUNK_ELEMS * sift_gather_width(r->type[r->ncols + c]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-			sl->evalid[c] = MemoryContextAllocZero(r->cx, ((SIFT_UN_CHUNK_ELEMS + 63) / 64 + 1) * sizeof(uint64));
+			sl->base.edata[c] = MemoryContextAllocAligned(r->cx, (size_t) SIFT_UN_CHUNK_ELEMS * sift_gather_width(r->type[r->ncols + c]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+			sl->base.evalid[c] = MemoryContextAllocZero(r->cx, ((SIFT_UN_CHUNK_ELEMS + 63) / 64 + 1) * sizeof(uint64));
 		}
 	return sl;
 }
@@ -142,6 +146,50 @@ own_strings(UnStrings *dst, SiftVec *v, uint32 n, const uint64 *mask)
 		}
 }
 
+static void
+fill_dict_elem_strings(UnStrings *dst, const SiftF2ElemStream *es, int c, uint32 first, uint32 nelems, SiftStrView *out, uint64 *valid)
+{
+	const SiftGranuleDict *dict = es->child_dict[c];
+	const uint32 *codes = (const uint32 *) es->child_data[c];
+	SiftStrView *dsv = palloc_aligned(Max(dict->n, 1) * sizeof(SiftStrView), SIFT_VEC_ALIGN, 0);
+	uint8	   *copied = palloc0(Max(dict->n, 1));
+
+	for (uint32 i = 0; i < nelems; i++)
+	{
+		const uint32 e = first + i;
+		uint32		code;
+
+		if (!bit_at(es->child_valid[c], e))
+			continue;
+		valid[i >> 6] |= UINT64CONST(1) << (i & 63);
+		code = codes[e];
+		if (!copied[code])
+		{
+			const uint32 len = dict->off[code + 1] - dict->off[code];
+			const char *p = dict->bytes + dict->off[code];
+
+			if (len > INLINE_BYTES)
+			{
+				if (len > dst->left)
+				{
+					dst->left = Max(len, STRING_BLOCK);
+					dst->at = MemoryContextAlloc(dst->cx, dst->left);
+				}
+				memcpy(dst->at, p, len);
+				dsv[code] = sift_vstr_make(dst->at, len);
+				dst->at += len;
+				dst->left -= len;
+			}
+			else
+				dsv[code] = sift_vstr_make(p, len);
+			copied[code] = 1;
+		}
+		out[i] = dsv[code];
+	}
+	pfree(copied);
+	pfree(dsv);
+}
+
 static bool
 doc_valid(const SiftF2ElemStream *es, uint32 row)
 {
@@ -155,10 +203,26 @@ element_bytes(const UnPar *r, const SiftF2ElemStream *es, uint32 elem)
 
 	for (uint64 bits = r->estr; bits != 0; bits &= bits - 1)
 	{
-		const int c = __builtin_ctzll(bits);
-		const SiftVec v = {.type = r->type[r->ncols + c],.data = (void *) es->child_data[c],.valid = (uint64 *) es->child_valid[c]};
+		const int	c = __builtin_ctzll(bits);
 
-		bytes += string_bytes(&v, elem);
+		if (es->child_type[c] == SVEC_DICT32 && es->child_dict[c] != NULL)
+		{
+			if (bit_at(es->child_valid[c], elem))
+			{
+				const uint32 code = ((const uint32 *) es->child_data[c])[elem];
+				const SiftGranuleDict *d = es->child_dict[c];
+				const uint32 len = d->off[code + 1] - d->off[code];
+
+				if (len > INLINE_BYTES)
+					bytes += len;
+			}
+		}
+		else
+		{
+			const SiftVec v = {.type = r->type[r->ncols + c],.data = (void *) es->child_data[c],.valid = (uint64 *) es->child_valid[c]};
+
+			bytes += string_bytes(&v, elem);
+		}
 	}
 	return bytes;
 }
@@ -244,7 +308,7 @@ copy_valid(uint64 *dst, const SiftVec *src, uint32 from, uint32 n)
 
 /* The batch b with the rows of mask and the elements of keep (NULL: all), made the slot's own: nothing of it points into the memory of the scan */
 static void
-slot_fill(UnPar *r, SiftUnSlot *sl, const UnCursor *cur, const UnChunk *chunk)
+slot_fill(UnPar *r, UnParSlot *sl, const UnCursor *cur, const UnChunk *chunk)
 {
 	const SiftF2ExtBatch *b = cur->batch;
 	const SiftF2ElemStream *es = b->elem;
@@ -252,43 +316,55 @@ slot_fill(UnPar *r, SiftUnSlot *sl, const UnCursor *cur, const UnChunk *chunk)
 				words = (n + 63) / 64,
 				first = chunk->first,
 				nelems = chunk->end - first;
-	UnStrings	strings = {.cx = sl->strings};
+	UnStrings	strings = {.cx = sl->base.strings};
 
-	MemoryContextReset(sl->strings);
-	sl->n = n;
-	sl->nelems = nelems;
+	MemoryContextReset(sl->base.strings);
+	sl->base.n = n;
+	sl->base.nelems = nelems;
 	for (uint32 i = 0; i <= n; i++)
-		sl->offsets[i] = Min(Max(es->layout.offsets[i], first), chunk->end) - first;
+		sl->base.offsets[i] = Min(Max(es->layout.offsets[i], first), chunk->end) - first;
 	for (uint32 i = 0; i < n; i++)
-		sl->lengths[i] = sl->offsets[i + 1] - sl->offsets[i];
+		sl->base.lengths[i] = sl->base.offsets[i + 1] - sl->base.offsets[i];
 	for (uint32 k = 0; k <= words; k++)
-		sl->block_off[k] = sl->offsets[Min(k * 64, n)];
-	memcpy(sl->mask, chunk->mask, words * sizeof(uint64));
-	memcpy(sl->doc_valid, es->doc_valid, words * sizeof(uint64));
+		sl->base.block_off[k] = sl->base.offsets[Min(k * 64, n)];
+	memcpy(sl->base.mask, chunk->mask, words * sizeof(uint64));
+	memcpy(sl->base.doc_valid, es->doc_valid, words * sizeof(uint64));
 	for (int i = 0; i < r->ncols; i++)
 	{
-		memcpy(sl->data[i], b->col[i].data, n * sift_gather_width(r->type[i]));
-		copy_valid(sl->valid[i], &b->col[i], 0, n);
-		sl->col[i] = (SiftVec) {.data = sl->data[i],.valid = sl->valid[i],.len = (uint16) n,.dense = true,.type = r->type[i]};
-		own_strings(&strings, &sl->col[i], n, sl->mask);
+		memcpy(sl->base.data[i], b->col[i].data, n * sift_gather_width(r->type[i]));
+		copy_valid(sl->base.valid[i], &b->col[i], 0, n);
+		sl->base.col[i] = (SiftVec) {.data = sl->base.data[i],.valid = sl->base.valid[i],.len = (uint16) n,.dense = true,.type = r->type[i]};
+		own_strings(&strings, &sl->base.col[i], n, sl->base.mask);
 	}
 	for (int c = 0; c < r->nel; c++)
 	{
 		const SiftVecType type = r->type[r->ncols + c];
 		const size_t ew = sift_gather_width(type);
 
-		sl->elem[c] = (SiftVec) {.type = type};
+		sl->base.elem[c] = (SiftVec) {.type = type};
 		if (!((r->src->eused >> c) & 1))
 			continue;
-		if (nelems > 0)
-			memcpy(sl->edata[c], (const char *) es->child_data[c] + first * ew, nelems * ew);
-		copy_valid(sl->evalid[c], &(SiftVec) {.valid = (uint64 *) es->child_valid[c]}, first, nelems);
-		sl->elem[c] = (SiftVec) {.data = sl->edata[c],.valid = sl->evalid[c],.dense = true,.type = type};
-		own_strings(&strings, &sl->elem[c], nelems, NULL);
+		if (es->child_type[c] == SVEC_DICT32 && es->child_dict[c] != NULL && type == SVEC_STRVIEW)
+		{
+			memset(sl->base.evalid[c], 0, ((nelems + 63) / 64 + 1) * sizeof(uint64));
+			if (nelems > 0)
+				fill_dict_elem_strings(&strings, es, c, first, nelems, (SiftStrView *) sl->base.edata[c], sl->base.evalid[c]);
+			sl->base.elem[c] = (SiftVec) {.data = sl->base.edata[c],.valid = sl->base.evalid[c],.dense = true,.type = type};
+		}
+		else
+		{
+			if (nelems > 0)
+				memcpy(sl->base.edata[c], (const char *) es->child_data[c] + first * ew, nelems * ew);
+			copy_valid(sl->base.evalid[c], &(SiftVec) {.valid = (uint64 *) es->child_valid[c]}, first, nelems);
+			sl->base.elem[c] = (SiftVec) {.data = sl->base.edata[c],.valid = sl->base.evalid[c],.dense = true,.type = type};
+			own_strings(&strings, &sl->base.elem[c], nelems, NULL);
+		}
 	}
-	sl->emask = cur->keep == NULL ? NULL : sl->ebits;
+	sl->base.emask = cur->keep == NULL ? NULL : sl->base.ebits;
 	if (cur->keep != NULL && nelems > 0)
-		copy_bits(sl->ebits, cur->keep, first, nelems);
+		copy_bits(sl->base.ebits, cur->keep, first, nelems);
+	if (r->plan.active)
+		sift_f2_unnest_dict_fill_slot(r->src->run, b, sl, first, nelems);
 }
 
 static bool
@@ -339,8 +415,11 @@ static bool
 un_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, SiftParGroupBatch *out, SiftErr *err)
 {
 	UnPar	   *r = arg;
+	UnParSlot  *sl = r->slot[lo % r->nslots];
 
-	return sift_par_unnest_batch(r->un, worker, r->slot[lo % r->nslots], err, out);
+	if (r->plan.active)
+		return sift_f2_unnest_par_gen_fill(r->spec, &r->sh, &r->plan, r->src->left, r->gw[worker], sl, out, err);
+	return sift_par_unnest_batch(r->un, worker, &sl->base, err, out);
 }
 
 static void
@@ -376,7 +455,10 @@ op_fallback(void *vr, uint32 item)
 	const uint32 at = item % r->nslots;
 
 	mark_folded(r, r->seq[at], false);
-	sift_un_slot_pairs(r->src->pairs, r->slot[at], r->src->left, NULL);
+	if (r->src->fold_slot != NULL)
+		r->src->fold_slot(r->src->arg, r->slot[at]);
+	else
+		sift_un_slot_pairs(r->src->pairs, &r->slot[at]->base, r->src->left, NULL);
 }
 
 static bool
@@ -422,7 +504,10 @@ un_fold(void *arg, const SiftParGroupRow *row)
 {
 	const UnPar *r = arg;
 
-	sift_agg_pin_fold_words(r->g, r->spec, &r->sh, row);
+	if (r->plan.active)
+		sift_f2_unnest_par_gen_fold(r->g, r->spec, &r->sh, &r->plan, row);
+	else
+		sift_agg_pin_fold_words(r->g, r->spec, &r->sh, row);
 }
 
 /* The batches the threads had are read again and folded by the serial run, with the ones that were not read yet */
@@ -430,7 +515,7 @@ static void
 redo_serial(UnPar *r)
 {
 	const SiftAggUnnestSrc *src = r->src;
-	SiftUnSlot *slot = r->slot[0];
+	UnParSlot  *slot = r->slot[0];
 	UnChunk		chunk;
 	uint32		seq = 0;
 
@@ -440,7 +525,10 @@ redo_serial(UnPar *r)
 		if (was_folded(r, seq++))
 		{
 			slot_fill(r, slot, &r->cursor, &chunk);
-			sift_un_slot_pairs(src->pairs, slot, src->left, NULL);
+			if (src->fold_slot != NULL)
+				src->fold_slot(src->arg, slot);
+			else
+				sift_un_slot_pairs(src->pairs, &slot->base, src->left, NULL);
 		}
 }
 
@@ -453,7 +541,7 @@ threads_fit(UnPar *r, int nthreads)
 {
 	const SiftParWordShape *sh = &r->sh;
 	const uint64 words = (uint64) SIFT_UN_PAIRS_MAX * 8 * (sh->gs.nk + sh->nsum) + (uint64) sift_pc64(sh->gs.strs) * SIFT_UN_PAIRS_MAX * 28;
-	uint64		slot = sizeof(SiftUnSlot) + CHUNK_STR_BYTES + SIFT_UN_CHUNK_ELEMS / 8;
+	uint64		slot = sizeof(UnParSlot) + CHUNK_STR_BYTES + SIFT_UN_CHUNK_ELEMS / 8;
 	uint64		fixed;
 	const uint64 budget = (uint64) work_mem * 1024 * 3 / 4;
 	uint64		share;
@@ -486,11 +574,18 @@ sift_agg_unnest_par(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, co
 	bool		done,
 				kept;
 
-	if (nthreads < 2 || src->pipe->nfact - src->nel > SIFT_UN_COLS_MAX || !sift_par_unnest_shape(spec, &r->sh))
+	const int	ncols = src->ncols > 0 || src->run != NULL ? (src->run != NULL ? src->run->ncols : src->ncols) : src->pipe->nfact - src->nel;
+
+	if (nthreads < 2 || ncols > SIFT_UN_COLS_MAX || src->nel > SIFT_UN_ELEMS_MAX)
 		return false;
+	if (!sift_par_unnest_shape(spec, &r->sh))
+	{
+		if (src->run == NULL || !sift_f2_unnest_par_build_plan(src->run, &r->sh, &r->plan))
+			return false;
+	}
 	r->nel = src->nel;
-	r->ncols = src->pipe->nfact - src->nel;
-	memcpy(r->type, src->pipe->type, src->pipe->nfact * sizeof(SiftVecType));
+	r->ncols = ncols;
+	memcpy(r->type, src->pipe->type, (ncols + r->nel) * sizeof(SiftVecType));
 	for (int c = 0; c < r->nel; c++)
 		if (((src->eused >> c) & 1) && r->type[r->ncols + c] == SVEC_STRVIEW)
 			r->estr |= UINT64CONST(1) << c;
@@ -499,11 +594,17 @@ sift_agg_unnest_par(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, co
 	r->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg unnest run");
 	old = MemoryContextSwitchTo(r->cx);
 	r->nslots = 2 * nthreads;
-	r->slot = palloc(r->nslots * sizeof(SiftUnSlot *));
+	r->slot = palloc(r->nslots * sizeof(UnParSlot *));
 	r->seq = palloc0(r->nslots * sizeof(uint32));
 	for (uint32 s = 0; s < r->nslots; s++)
 		r->slot[s] = slot_new(r);
-	r->un = sift_par_unnest_new(r->cx, &r->sh, src->pipe, src->left, nthreads, r->ncols, r->nel, src->eused);
+	if (r->plan.active)
+	{
+		for (int t = 0; t < nthreads; t++)
+			r->gw[t] = sift_f2_unnest_par_worker_new(r->cx, &r->sh);
+	}
+	else
+		r->un = sift_par_unnest_new(r->cx, &r->sh, src->pipe, src->left, nthreads, r->ncols, r->nel, src->eused);
 	r->sink = sift_agg_gsink_new(r->cx, &r->sh.gs, nthreads, r->sink_bytes);
 	ar = sift_par_arenas_create(r->cx, nthreads, SCRATCH_BYTES, r->state_bytes, WORK_BYTES);
 	hooks = (SiftParGroupHooks) {.fill = un_fill,.emit = un_emit,.arg = r};

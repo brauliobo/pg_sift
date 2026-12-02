@@ -187,6 +187,7 @@ typedef struct UnRun
 	MemoryContext bcx;			/* the columns of the rows of a batch */
 	SiftMemTracker rmt;			/* a row read from the heap, taken apart (agg_unnest_heap_row): its array or document and the rows of its function, reset after each row */
 	MemoryContext ccx;			/* a chunk of the elements of that row, at most SIFT_VEC_LEN, reset after each */
+	struct UnDictMap *dict_map;	/* dictionary-level derivation and LEFT JOIN mapping cache for SAGG_E_EACH* */
 } UnRun;
 
 /* the attribute of the heap a column of the host is: of the index, or the table's own */
@@ -246,5 +247,25 @@ extern void sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRu
 
 /* the pull of the run ends, its granules read and pruned counted (run.c) */
 extern void sift_f2_unnest_pull_end(UnRun *u);
+
+/* dict_map.c: dictionary-level derivation and LEFT JOIN mapping cache for SAGG_E_EACH / SAGG_E_EACH_TEXT */
+extern void sift_f2_unnest_dict_open(UnRun *u);
+extern void sift_f2_unnest_dict_close(UnRun *u);
+extern void sift_f2_unnest_dict_begin_batch(UnRun *u, const SiftF2ExtBatch *b, SiftVec *ev);
+extern void sift_f2_unnest_dict_materialize_str(const SiftF2ElemStream *es, SiftVec *ev, MemoryContext cx);
+extern const uint64 *sift_f2_unnest_dict_elem_keep(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *ev);
+extern bool sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
+extern bool sift_f2_unnest_dict_fill_slot(UnRun *u, const SiftF2ExtBatch *b, UnParSlot *sl, uint32 first, uint32 nelems);
+extern bool sift_f2_unnest_dict_drv_active(const UnRun *u, int k);
+extern bool sift_f2_unnest_dict_dim_active(const UnRun *u);
+extern bool sift_f2_unnest_dict_dim_1key(const UnRun *u);
+extern bool sift_f2_unnest_dict_dim_2key(const UnRun *u, int *attr_slot, int *attr_key_idx, int *elem_key_idx);
+/* emit.c */
+extern void sift_f2_unnest_arith_pairs(UnRun *u, int k, uint32 m);
+extern void sift_f2_unnest_derive_pairs(UnRun *u, uint32 m);
+extern void sift_f2_unnest_row_numbers(UnRun *u, uint32 m);
+
+/* par.c */
+extern bool sift_f2_unnest_par_ok(const UnRun *u);
 
 #endif							/* SIFT_COL_F2_AGG_UNNEST_INT_H */

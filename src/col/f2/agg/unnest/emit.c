@@ -15,8 +15,8 @@ cell_f64(const SiftVec *v, bool f64, uint32 r)
 }
 
 /* the arithmetic of derivation k on the m pairs: the operations of PostgreSQL's float8pl, float8mi and float8mul, which raise as they do, over the pairs whose columns are all there */
-static void
-arith_pairs(UnRun *u, int k, uint32 m)
+void
+sift_f2_unnest_arith_pairs(UnRun *u, int k, uint32 m)
 {
 	const SiftAggDerive *d = &u->spec->derive[k];
 	const UnArith *ar = &u->arith[k];
@@ -75,8 +75,8 @@ pg_pairs(UnRun *u, int k)
 }
 
 /* the number of the row of each pair, the one slot that tells an EXISTS which pairs are of one row */
-static void
-row_numbers(UnRun *u, uint32 m)
+void
+sift_f2_unnest_row_numbers(UnRun *u, uint32 m)
 {
 	int64	   *rows = u->out_data[u->row_slot];
 
@@ -87,14 +87,14 @@ row_numbers(UnRun *u, uint32 m)
 }
 
 /* the derivations of the first m pairs, for those obs keeps */
-static void
-derive_pairs(UnRun *u, uint32 m)
+void
+sift_f2_unnest_derive_pairs(UnRun *u, uint32 m)
 {
 	for (int k = 0; k < u->spec->nderive; k++)
 		if (u->spec->derive[k].kind == SVD_PG_EXPR)
 			pg_pairs(u, k);
 		else
-			arith_pairs(u, k, m);
+			sift_f2_unnest_arith_pairs(u, k, m);
 }
 
 /* the pairs the columns of the pairs hold, the first m of them, on to the groups */
@@ -109,9 +109,9 @@ run_pairs(UnRun *u, uint32 m)
 	bs->n_raw = bs->n_active = (uint16) m;
 	bs->all_active = true;
 	bs->has_sel = false;
-	derive_pairs(u, m);
+	sift_f2_unnest_derive_pairs(u, m);
 	if (u->row_slot >= 0)
-		row_numbers(u, m);
+		sift_f2_unnest_row_numbers(u, m);
 	if (bs->n_active > 0)
 		sift_agg_pipe_run(u->pipe, u->out, bs);
 }
@@ -130,7 +130,7 @@ sift_f2_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const
 	for (uint32 w = 0; w < (m + 63) / 64; w++)
 		bs->n_active += (uint16) sift_pc64(bs->mask[w] = keep[w]);
 	bs->all_active = bs->n_active == m;
-	derive_pairs(u, m);
+	sift_f2_unnest_derive_pairs(u, m);
 	if (bs->n_active > 0)
 		sift_agg_pipe_cells(u->pipe, u->out, bs, acc);
 }
@@ -139,6 +139,8 @@ sift_f2_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const
 void
 sift_f2_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m)
 {
+	if (elems != NULL && elems[0].type == SVEC_DICT32 && sift_f2_unnest_dict_emit_pairs(u, fact, elems, m))
+		return;
 	for (int i = 0; i < u->ncols; i++)
 		sift_vec_gather(u->out[i], u->out_valid[i], u->out_data[i], &fact[i], u->pidx, m);
 	for (int c = 0; c < u->nel; c++)
