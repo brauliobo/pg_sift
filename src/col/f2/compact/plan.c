@@ -342,6 +342,74 @@ plan_strays(SiftCompactGroup *out, int *ngroups, Strays *sx, uint64 budget)
 	}
 }
 
+static void
+attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken,
+				   const SiftPartDesc **at, int *n, uint64 budget)
+{
+	bool		keyed = true;
+	uint8		min_lo[SIFT_BOUND_BYTES],
+				max_hi[SIFT_BOUND_BYTES];
+	uint64		grp_bytes = 0,
+				ov_bytes = 0;
+	int			nov = 0;
+
+	if (*n == 0)
+		return;
+	memcpy(min_lo, at[0]->key_lo, SIFT_BOUND_BYTES);
+	memcpy(max_hi, at[0]->key_hi, SIFT_BOUND_BYTES);
+	for (int i = 0; i < *n; i++)
+	{
+		keyed &= (at[i]->flags & SIFT_PART_FLAG_UNKEYED) == 0 && (at[i]->flags & SIFT_PART_FLAG_UNFROZEN) == 0;
+		grp_bytes += at[i]->nbytes;
+		if (memcmp(at[i]->key_lo, min_lo, SIFT_BOUND_BYTES) < 0)
+			memcpy(min_lo, at[i]->key_lo, SIFT_BOUND_BYTES);
+		if (memcmp(at[i]->key_hi, max_hi, SIFT_BOUND_BYTES) > 0)
+			memcpy(max_hi, at[i]->key_hi, SIFT_BOUND_BYTES);
+	}
+	for (int i = 0; keyed && i < nparts; i++)
+		if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) &&
+			!(parts[i].flags & SIFT_PART_FLAG_UNKEYED) && !(parts[i].flags & SIFT_PART_FLAG_UNFROZEN) &&
+			memcmp(parts[i].key_lo, max_hi, SIFT_BOUND_BYTES) <= 0 &&
+			memcmp(min_lo, parts[i].key_hi, SIFT_BOUND_BYTES) <= 0)
+		{
+			ov_bytes += parts[i].nbytes;
+			nov++;
+		}
+	if (nov > 0 && grp_bytes + ov_bytes <= budget)
+	{
+		for (int i = 0; i < nparts; i++)
+			if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) &&
+				!(parts[i].flags & SIFT_PART_FLAG_UNKEYED) && !(parts[i].flags & SIFT_PART_FLAG_UNFROZEN) &&
+				memcmp(parts[i].key_lo, max_hi, SIFT_BOUND_BYTES) <= 0 &&
+				memcmp(min_lo, parts[i].key_hi, SIFT_BOUND_BYTES) <= 0)
+			{
+				taken[i] = true;
+				at[(*n)++] = &parts[i];
+			}
+		qsort(at, *n, sizeof(SiftPartDesc *), by_size);
+	}
+}
+
+static void
+plan_l2_excess(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int nparts,
+			   const bool *taken, bool cold, const SiftPartDesc **at, uint64 budget)
+{
+	int			nl2 = 0;
+
+	for (int i = 0; i < nparts; i++)
+		if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) && !(parts[i].flags & SIFT_PART_FLAG_UNFROZEN))
+			at[nl2++] = &parts[i];
+	if (nl2 > SIFT_L2_TARGET_PARTS)
+	{
+		int			fit;
+
+		qsort(at, nl2, sizeof(SiftPartDesc *), by_size);
+		fit = fit_budget(at, nl2, budget, 1);
+		if (fit >= 2)
+			add_group(out, ngroups, at, fit, false, NULL);
+	}
+}
+
 /*
  * rewrites: the plan of the VACUUM of a table, which chose the parts with dead rows, the old ones and those of level 0 itself: of the rest it takes the small parts that are not frozen
  * (merged), the parts of a bulk insert to re-tier and the parts to join, and the strays present before this VACUUM rewrote the partition.
@@ -407,9 +475,17 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut,
 					at[n++] = &parts[i];
 				}
 			qsort(at, n, sizeof(SiftPartDesc *), by_size);
+			if (!rewrites && level == 1 && maxlevel >= SIFT_MAX_PART_LEVEL)
+				attach_l2_overlaps(parts, nparts, cold, taken, at, &n, budget);
 			(void) append_group(out, ngroups, at, n, budget, sx);
 		}
-		plan_join(out, ngroups, parts, nparts, taken, level, cold, sx, budget);
+		{
+			int			before_join = *ngroups;
+
+			plan_join(out, ngroups, parts, nparts, taken, level, cold, sx, budget);
+			if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join)
+				plan_l2_excess(out, ngroups, parts, nparts, taken, cold, at, budget);
+		}
 	}
 	if (sx != NULL)
 	{

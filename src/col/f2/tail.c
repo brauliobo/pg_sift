@@ -10,6 +10,7 @@
 #include "core/host.h"
 
 #include "commands/vacuum.h"
+#include "storage/lmgr.h"
 
 #include "col/f2/compact/compact.h"
 #include "col/f2/f2.h"
@@ -369,7 +370,8 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const Sift
 		const uint32 pages = 3 + sift_col_meta_read(rel).partdir_level +
 			(mr.entries[0].nparts + SIFT_PARTLIST_CAP - 1) / SIFT_PARTLIST_CAP + (extra + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP;
 
-		if (!sift_fsm_move_meta_below(rel, below, pages))
+		if (!sift_fsm_move_meta_below(rel, below, pages) &&
+			(sift_fsm_meta_used_from(rel, below) > 0 || sift_fsm_stats_fast(rel).meta_free < pages))
 		{
 			sift_fsm_release(rel, to, nto, InvalidFullTransactionId);
 			return PIECES_NO_ROOM;
@@ -408,42 +410,20 @@ move_projection(Relation rel, const TailItem *it, const SiftTailPart *part, Bloc
 /*
  * The pieces of the stream of a part that lie at or above the cut are copied into the free blocks below it, as they are, under the generation they have (no page is decoded or encoded, the
  * descriptor keeps its generation and takes a new header): the part is not rewritten whole, which a part larger than the free space below it, or a free space in many pieces, could not be.
+ * Runs 100% online under per-partition locks without acquiring AccessExclusiveLock on the relation.
  */
 static PiecesMove
 move_pieces(Relation rel, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
 {
 	PiecesMove	moved;
+	uint64		part_id;
 
 	if (it->proj_id != 0)
 		return move_projection(rel, it, part, cut, whole);
-	uint64		part_id = it->entry->part_id;
-
+	part_id = it->entry->part_id;
 	if (!ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock))
 		return PIECES_SKIPPED;
-	const bool exclusive = cut != HEADER_ONLY && !sift_maint_standby_streams() && !sift_fsm_scanned_here(rel) &&
-		ConditionalLockRelation(rel, AccessExclusiveLock);
-
-	PG_TRY();
-	{
-		if (exclusive)
-		{
-			sift_fsm_meta_pool_drain(rel);
-			(void) sift_fsm_reclaim_exclusive(rel);
-			sift_fsm_meta_move_set(rel);
-		}
-		moved = move_pieces_locked(rel, it, cut, whole);
-		if (exclusive && moved == PIECES_MOVED)
-			(void) sift_fsm_reclaim_exclusive(rel);
-	}
-	PG_FINALLY();
-	{
-		if (exclusive)
-		{
-			sift_fsm_meta_move_set(NULL);
-			UnlockRelation(rel, AccessExclusiveLock);
-		}
-	}
-	PG_END_TRY();
+	moved = move_pieces_locked(rel, it, cut, whole);
 	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
 	return moved;
 }
@@ -567,6 +547,20 @@ rehome_manifest(Relation rel, BlockNumber lo)
 	}
 }
 
+#define SIFT_TAIL_RELOC_MIN_PCT		5
+#define SIFT_TAIL_RELOC_MIN_BLOCKS	((uint64) 256 * 1024 * 1024 / BLCKSZ)
+
+static bool
+reclaimable_significant(Relation rel, const SiftColMetaPageData *meta)
+{
+	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
+	uint64		reclaimable = sift_fsm_reusable_blocks(rel) + (nblocks > meta->high_water ? nblocks - meta->high_water : 0);
+
+	if (reclaimable == 0 || meta->high_water == 0)
+		return false;
+	return reclaimable >= SIFT_TAIL_RELOC_MIN_BLOCKS || reclaimable * 100 >= (uint64) meta->high_water * SIFT_TAIL_RELOC_MIN_PCT;
+}
+
 /*
  * The highest slab can hold the tail up directly or leave a hole pinned by metadata below the tail. Move the part headers, manifest and
  * allocator lists down. When the slab ends the file, free extents below it can also supply room for metadata and the reserve. The relation is held, so that no reader keeps the pages replaced.
@@ -582,7 +576,7 @@ rehome_run(Relation rel)
 		return;
 	meta = sift_col_meta_read(rel);
 	top = sift_fsm_slab_rehome_start(rel, meta.high_water);
-	if (top == InvalidBlockNumber || !ConditionalLockRelation(rel, AccessExclusiveLock))
+	if (top == InvalidBlockNumber || !reclaimable_significant(rel, &meta) || !ConditionalLockRelation(rel, AccessExclusiveLock))
 		return;
 	PG_TRY();
 	{
@@ -641,6 +635,7 @@ tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int
 void
 sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut)
 {
+	SiftColMetaPageData meta;
 	MemoryContext pass;
 	MemoryContext old;
 	uint32		stall = 0;
@@ -648,9 +643,13 @@ sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId 
 	/* The locks of the pass are WAL-logged for a standby, which takes a transaction id */
 	if (sift_xid_unassignable())
 		return;
+	(void) sift_fsm_tail_shrink(rel, false);
+	meta = sift_col_meta_read(rel);
+	if (sift_fsm_reusable_blocks(rel) == 0 && RelationGetNumberOfBlocks(rel) <= meta.high_water &&
+		sift_fsm_slab_rehome_start(rel, meta.high_water) == InvalidBlockNumber)
+		return;
 	pass = sift_mem_allocset_create(CurrentMemoryContext, "sift tail relocate");
 	old = MemoryContextSwitchTo(pass);
-	(void) sift_fsm_tail_shrink(rel, false);
 	while (tail_pass(rel, store, horizon, hot_cut, pass, &stall))
 		;
 	Size freed = MemoryContextMemAllocated(pass, true);

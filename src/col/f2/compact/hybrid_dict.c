@@ -1,0 +1,370 @@
+/*
+ * col/f2/compact/hybrid_dict.c - dictionary inheritance, sorted union, and dict-code-only
+ * granule chunk remap for hybrid zero-decode compaction.
+ * check-memory: allow-allocs bounded to tracked compaction memory context
+ */
+#include "core/host.h"
+
+#include "lib/stringinfo.h"
+
+#include "col/compress.h"
+#include "col/fsst.h"
+#include "col/f2/compact/hybrid.h"
+#include "col/granule/int.h"
+#include "col/granule/part/int.h"
+
+typedef struct HybCdictCb
+{
+	MemoryContextCallback cb;
+	void	   *cdict;
+} HybCdictCb;
+
+static void
+hyb_cdict_free(void *arg)
+{
+	HybCdictCb *h = arg;
+
+	if (h->cdict != NULL)
+		sift_colz_zstd_free_cdict(h->cdict);
+}
+
+typedef struct HybStrRef
+{
+	const char *p;
+	uint32		len;
+} HybStrRef;
+
+static int
+str_ref_cmp(const void *a, const void *b)
+{
+	const HybStrRef *x = a,
+			   *y = b;
+	int			c = memcmp(x->p, y->p, Min(x->len, y->len));
+
+	return c != 0 ? c : (x->len > y->len) - (x->len < y->len);
+}
+
+static bool
+build_dict_for_col(SiftHybridCtx *hx, int c, SiftRowBuf *const rew_rb[2], uint64 est_nn, bool need_pass_dict)
+{
+	SiftHybridDictPlan *dp = &hx->dp;
+	const SiftPartDict **in_dicts = palloc0(hx->ngens * sizeof(SiftPartDict *));
+	uint64		total_cand = 0;
+	HybStrRef  *all;
+	uint32		nall = 0,
+				nd = 0;
+	SiftDictEnc *enc;
+	bool		any_in = false;
+
+	for (int p = 0; p < hx->ngens; p++)
+	{
+		in_dicts[p] = sift_part_dict_load(hx->rel, hx->in[p].part, c, SIFT_DICT_KIND_STR);
+		if (in_dicts[p] != NULL)
+		{
+			total_cand += in_dicts[p]->n;
+			any_in = true;
+		}
+	}
+	if (!any_in && !need_pass_dict)
+	{
+		pfree(in_dicts);
+		return true;
+	}
+	for (int s = 0; s < (hx->split ? 2 : 1); s++)
+		if (rew_rb[s] != NULL)
+			total_cand += sift_rowbuf_values(rew_rb[s], c);
+	if (total_cand == 0)
+	{
+		pfree(in_dicts);
+		return true;
+	}
+	/* check-memory: allow string pointers bounded by tracked compaction context */
+	all = MemoryContextAllocHuge(CurrentMemoryContext, Max(total_cand, 1) * sizeof(HybStrRef));
+	for (int p = 0; p < hx->ngens; p++)
+		if (in_dicts[p] != NULL)
+			for (uint32 i = 0; i < in_dicts[p]->n; i++)
+				all[nall++] = (HybStrRef) {in_dicts[p]->bytes + in_dicts[p]->off[i], in_dicts[p]->off[i + 1] - in_dicts[p]->off[i]};
+	for (int s = 0; s < (hx->split ? 2 : 1); s++)
+	{
+		const SiftRowBuf *rb = rew_rb[s];
+		uint32		nv;
+
+		if (rb == NULL)
+			continue;
+		nv = sift_rowbuf_values(rb, c);
+		for (uint32 i = 0; i < nv; i++)
+			if (!rb->isnull[c][i])
+			{
+				if (rb->slen[c][i] > 1024)
+				{
+					pfree(all);
+					pfree(in_dicts);
+					return !need_pass_dict;
+				}
+				all[nall++] = (HybStrRef) {rb->s[c][i], rb->slen[c][i]};
+			}
+	}
+	if (nall == 0)
+	{
+		pfree(all);
+		pfree(in_dicts);
+		return true;
+	}
+	qsort(all, nall, sizeof(HybStrRef), str_ref_cmp);
+	for (uint32 i = 0; i < nall; i++)
+		if (i == 0 || str_ref_cmp(&all[nd - 1], &all[i]) != 0)
+			all[nd++] = all[i];
+	if (nd > sift_part_dict_max(Max(est_nn, 1)))
+	{
+		pfree(all);
+		pfree(in_dicts);
+		return !need_pass_dict;
+	}
+	enc = palloc0(sizeof(SiftDictEnc));
+	enc->n = nd;
+	enc->p = palloc(nd * sizeof(char *));
+	enc->len = palloc(nd * sizeof(uint32));
+	for (uint32 i = 0; i < nd; i++)
+	{
+		enc->p[i] = all[i].p;
+		enc->len[i] = all[i].len;
+	}
+	dp->dicts[c] = enc;
+	for (int p = 0; p < hx->ngens; p++)
+	{
+		const SiftPartDict *d = in_dicts[p];
+		uint32	   *map;
+		bool		ident = true;
+		uint32		j = 0;
+
+		if (d == NULL)
+			continue;
+		map = palloc(Max(d->n, 1) * sizeof(uint32));
+		for (uint32 i = 0; i < d->n; i++)
+		{
+			HybStrRef	key = {d->bytes + d->off[i], d->off[i + 1] - d->off[i]};
+
+			while (j < nd && str_ref_cmp(&all[j], &key) < 0)
+				j++;
+			Assert(j < nd && str_ref_cmp(&all[j], &key) == 0);
+			map[i] = j;
+			if (j != i)
+				ident = false;
+		}
+		dp->code_map[p * dp->ncols + c] = map;
+		dp->map_identity[p * dp->ncols + c] = ident;
+		if (!ident)
+			dp->col_remap_needed[c] = true;
+	}
+	pfree(all);
+	pfree(in_dicts);
+	return true;
+}
+
+bool
+sift_hybrid_build_dict_plan(SiftHybridCtx *hx, SiftRowBuf *const rew_rb[2], bool dom_has_pass, const bool *part_has_pass)
+{
+	SiftHybridDictPlan *dp = &hx->dp;
+	int			nc = hx->spec->ncols;
+	int			dom = dp->dominant;
+	uint64		total_rows = 0;
+
+	dp->dicts = palloc0(Max(nc, 1) * sizeof(SiftDictEnc *));
+	dp->code_map = palloc0(Max(hx->ngens * nc, 1) * sizeof(uint32 *));
+	dp->map_identity = palloc0(Max(hx->ngens * nc, 1) * sizeof(bool));
+	dp->col_remap_needed = palloc0(Max(nc, 1) * sizeof(bool));
+	dp->fsst_raw = palloc0(Max(nc, 1) * sizeof(void *));
+	dp->fsst_rawlen = palloc0(Max(nc, 1) * sizeof(uint32));
+	dp->is_zstd = palloc0(Max(nc, 1) * sizeof(bool));
+	for (int p = 0; p < hx->ngens; p++)
+		total_rows += hx->in[p].d.nrows;
+	for (int c = 0; c < nc; c++)
+	{
+		bool		need_pass_dict = false;
+
+		if (hx->spec->kinds[c] != SIFT_CELL_STR)
+			continue;
+		for (int p = 0; p < hx->ngens && !need_pass_dict; p++)
+			if (part_has_pass[p] && sift_part_dict_load(hx->rel, hx->in[p].part, c, SIFT_DICT_KIND_STR) != NULL)
+				need_pass_dict = true;
+		if (!build_dict_for_col(hx, c, rew_rb, total_rows, need_pass_dict))
+			return false;
+	}
+	if (hx->in[dom].d.nrows * 4 >= total_rows || hx->in[dom].d.nrows >= 500000 || dom_has_pass)
+	{
+		const SiftPartDicts *ds = sift_part_codec_dicts(hx->rel, hx->in[dom].part);
+
+		if (ds != NULL)
+		{
+			SiftPartCodecs *pc = palloc0(sizeof(SiftPartCodecs));
+
+			pc->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift hybrid codecs");
+			pc->ncols = nc;
+			pc->fsst = palloc0(Max(nc, 1) * sizeof(SiftFsst *));
+			pc->cdict = palloc0(Max(nc, 1) * sizeof(void *));
+			pc->raw = palloc0(Max(nc, 1) * sizeof(uint8 *));
+			pc->rawlen = palloc0(Max(nc, 1) * sizeof(uint32));
+			for (int i = 0; i < ds->n; i++)
+			{
+				const SiftDictsEntry *e = &ds->dir[i];
+				int			col = e->col;
+
+				if (dp->dicts[col] != NULL || (ds->d[i].kind != SIFT_DICT_KIND_FSST && ds->d[i].kind != SIFT_DICT_KIND_ZSTD))
+					continue;
+				dp->fsst_raw[col] = palloc(Max(e->len, 1));
+				sift_part_read_section_bytes(hx->rel, hx->in[dom].part, sift_part_section(hx->in[dom].part, SEC_DICTS),
+											 e->off, e->len, (void *) dp->fsst_raw[col]);
+				dp->fsst_rawlen[col] = (uint32) e->len;
+				dp->is_zstd[col] = ds->d[i].kind == SIFT_DICT_KIND_ZSTD;
+				if (ds->d[i].kind == SIFT_DICT_KIND_FSST && ds->d[i].fsst != NULL)
+				{
+					pc->fsst[col] = memcpy(palloc(sizeof(SiftFsst)), ds->d[i].fsst, sizeof(SiftFsst));
+					pc->raw[col] = (uint8 *) dp->fsst_raw[col];
+					pc->rawlen[col] = (uint32) e->len;
+					pc->nentries++;
+				}
+				else if (ds->d[i].kind == SIFT_DICT_KIND_ZSTD && ds->d[i].bytes != NULL)
+				{
+					pc->cdict[col] = sift_colz_zstd_create_cdict(ds->d[i].bytes, (Size) e->len, SIFT_ZSTD_L2_LEVEL);
+					if (pc->cdict[col] != NULL)
+					{
+						HybCdictCb *cb = MemoryContextAlloc(pc->cx, sizeof(HybCdictCb));
+
+						cb->cb = (MemoryContextCallback) {.func = hyb_cdict_free,.arg = cb};
+						cb->cdict = pc->cdict[col];
+						MemoryContextRegisterResetCallback(pc->cx, &cb->cb);
+						pc->raw[col] = (uint8 *) dp->fsst_raw[col];
+						pc->rawlen[col] = (uint32) e->len;
+						pc->nentries++;
+					}
+				}
+			}
+			dp->codecs = pc;
+		}
+	}
+	return true;
+}
+
+void
+sift_hybrid_remap_pass_granule(SiftHybridCtx *hx, int p, uint32 g, SiftHybridOutGran *og, SiftCompactResult *res)
+{
+	const SiftHybridIn *in = &hx->in[p];
+	const SiftGranuleDesc *gd = &in->dir[g];
+	const SiftHybridDictPlan *dp = &hx->dp;
+	int			nc = hx->spec->ncols;
+	int			nchunks = nc + 1;
+	bool		any_col_remap = false;
+	char	   *raw_rec;
+	SiftGranuleView v;
+	bool		need_chunk_remap = false;
+	SiftPartBuf *bodies;
+	SiftChunkRef *refs;
+	SiftChunk  *opened;
+	bool	   *remapped_buf;
+	SiftPartBuf new_rec = {0};
+	SiftGranuleDesc new_gd;
+
+	for (int c = 0; c < nc; c++)
+		if (dp->code_map[p * nc + c] != NULL && !dp->map_identity[p * nc + c])
+			any_col_remap = true;
+	if (!any_col_remap)
+		return;
+	raw_rec = palloc(gd->data_len);
+	sift_part_read_granule_into(hx->rel, in->part, g, NULL, gd, raw_rec);
+	v = sift_granule_open_part(hx->rel, in->part, raw_rec, gd->data_len, gd);
+	for (int c = 0; c < nc; c++)
+	{
+		const SiftChunkRef *cr = &v.hdr->chunks[c + 1];
+
+		if (dp->code_map[p * nc + c] != NULL && !dp->map_identity[p * nc + c] &&
+			(cr->enc & SIFT_ENC_MASK) == SIFT_CENC_DICT_CODE && (cr->enc & SIFT_ENC_PART_DICT) && cr->nnonnull > 0)
+		{
+			need_chunk_remap = true;
+			break;
+		}
+	}
+	if (!need_chunk_remap)
+	{
+		pfree(raw_rec);
+		return;
+	}
+	remapped_buf = palloc0(nchunks * sizeof(bool));
+	bodies = palloc0(nchunks * sizeof(SiftPartBuf));
+	refs = palloc(nchunks * sizeof(SiftChunkRef));
+	opened = palloc0(nchunks * sizeof(SiftChunk));
+	for (int k = 0; k < nchunks; k++)
+	{
+		int			col = k - 1;
+		const SiftChunkRef *cr = &v.hdr->chunks[k];
+
+		refs[k] = *cr;
+		if (col >= 0 && dp->code_map[p * nc + col] != NULL && !dp->map_identity[p * nc + col] &&
+			(cr->enc & SIFT_ENC_MASK) == SIFT_CENC_DICT_CODE && (cr->enc & SIFT_ENC_PART_DICT) && cr->nnonnull > 0)
+		{
+			SiftChunk  *ch = &opened[k];
+			const uint32 *map = dp->code_map[p * nc + col];
+			int64	   *codes;
+			StringInfoData sb;
+			SiftChunkOpts opt = {.tier = SIFT_TIER_COLD_L2,.alg = hx->spec->compress_alg};
+
+			sift_chunk_open(&v, k, ch);
+			codes = palloc(ch->nnonnull * sizeof(int64));
+			sift_cc_blob_ints(ch->body, ch->body_len, ch->nnonnull, 0, ch->nnonnull, codes);
+			for (int r = 0; r < ch->nnonnull; r++)
+				codes[r] = map[(uint32) codes[r]];
+			initStringInfo(&sb);
+			if (ch->body > ch->raw)
+				appendBinaryStringInfo(&sb, ch->raw, (int) (ch->body - ch->raw));
+			sift_put_cc_ints(&sb, codes, ch->nnonnull, &opt);
+			pfree(codes);
+			refs[k].flags &= ~SIFT_CHUNK_COMPRESSED;
+			refs[k].len = sb.len;
+			bodies[k].data = sb.data;
+			bodies[k].len = sb.len;
+			remapped_buf[k] = true;
+			res->dict_cols_remapped++;
+			res->dict_codes_remapped += ch->nnonnull;
+		}
+		else
+		{
+			bodies[k].data = raw_rec + cr->off;
+			bodies[k].len = cr->len;
+		}
+	}
+	{
+		uint32		hdrlen = offsetof(SiftGranuleHeader, chunks) + nchunks * sizeof(SiftChunkRef);
+		SiftGranuleHeader *h;
+
+		sift_part_buf_zero(&new_rec, hdrlen);
+		for (int k = 0; k < nchunks; k++)
+		{
+			refs[k].off = (uint32) new_rec.len;
+			refs[k].len = (uint32) bodies[k].len;
+			sift_part_buf_append(&new_rec, bodies[k].data, bodies[k].len);
+			sift_part_buf_pad8(&new_rec);
+			memcpy(new_rec.data + offsetof(SiftGranuleHeader, chunks) + k * sizeof(SiftChunkRef), &refs[k], sizeof(SiftChunkRef));
+		}
+		h = (SiftGranuleHeader *) new_rec.data;
+		h->magic = SIFT_GRANULE_MAGIC;
+		h->nrows = v.hdr->nrows;
+		h->nchunks = nchunks;
+		new_gd = *gd;
+		new_gd.data_len = (uint32) new_rec.len;
+		new_gd.crc32c = sift_crc32c(new_rec.data, hdrlen);
+	}
+	for (int k = 0; k < nchunks; k++)
+	{
+		if (opened[k].idx != 0 || opened[k].owned != 0)
+			sift_chunk_close(&opened[k]);
+		if (remapped_buf[k])
+			pfree(bodies[k].data);
+	}
+	pfree(remapped_buf);
+	pfree(bodies);
+	pfree(refs);
+	pfree(opened);
+	pfree(raw_rec);
+	og->remapped = true;
+	og->rec = new_rec.data;
+	og->gd = new_gd;
+}

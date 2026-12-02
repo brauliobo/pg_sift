@@ -24,6 +24,9 @@ extern PGDLLIMPORT int sift_test_compact_delete;
 #define SIFT_COMPACT_FLOOR_BYTES	(256 * 1024)
 /* A part above level 0 under this is a stray (a row an UPDATE moved in the key): the VACUUM of a table merges it with the last-level parts it overlaps */
 #define SIFT_COMPACT_STRAY_BYTES	(SIFT_COMPACT_FLOOR_BYTES / 16)
+/* Last-level subrange target and per-partition count target (Invariants I1-I2). */
+#define SIFT_HYBRID_PART_TARGET_BYTES	(UINT64_C(128) << 20)
+#define SIFT_L2_TARGET_PARTS			2
 
 /*
  * The parts of level 0 wait for this many of them or this many bytes before they are merged (a part written once is not rewritten at once), and no part is of a level above SIFT_MAX_PART_LEVEL.
@@ -101,6 +104,8 @@ extern PGDLLIMPORT bool sift_compact_dict_remap;
  * hold at most max_bytes together (what the parts' dictionaries and the maps of their codes take): the columns after that are read as strings */
 extern SiftDictMerge *sift_dict_merge_plan(Relation rel, uint32 part_id, const SiftPartDesc *const *at, int nparts, const SiftPartSpec *spec, const bool *keep_strings,
 											const SiftColRemap *const *remaps, Size max_bytes);
+extern SiftDictMerge *sift_dict_merge_plan_from(Relation rel, uint32 part_id, const SiftPartDesc *const *at, SiftPart *const *opened, int nparts, const SiftPartSpec *spec,
+												 const bool *keep_strings, const SiftColRemap *const *remaps, Size max_bytes);
 
 /* An input of a compaction opened in a context of its own that the caller deletes: of all the inputs only the one that is read is held */
 extern SiftPart *sift_compact_open_input(Relation rel, const SiftPartDesc *d, uint32 part_id, MemoryContext *cx);

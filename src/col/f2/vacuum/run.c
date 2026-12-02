@@ -14,6 +14,7 @@
 #include "commands/vacuum.h"
 #include "miscadmin.h"
 #include "postmaster/autovacuum.h"
+#include "storage/bufmgr.h"
 #include "storage/lmgr.h"
 #include "utils/hsearch.h"
 #include "utils/rel.h"
@@ -137,7 +138,7 @@ plan_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pa
 	SiftCompactChain chain;
 
 	if (all)
-		return sift_compact_plan_all(parts, np, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), ngroups);
+		return sift_compact_plan_all(parts, np, sift_maint_worker_budget_bytes(4, 1), ngroups);
 	folds = palloc(Max(np, 1) * sizeof(uint64));
 	chain = (SiftCompactChain) {.fold_gens = folds};
 
@@ -146,7 +147,7 @@ plan_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pa
 		chain.nfold = sift_col_delta_fold_gens(rel, e, parts, np, horizon, fold_short, folds, 0);
 		chain.dirty_time = sift_manifest_read_col_delta(rel, e).flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);
 	}
-	return sift_compact_plan_chained(parts, np, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), hot_cut, &chain, ngroups);
+	return sift_compact_plan_chained(parts, np, sift_maint_worker_budget_bytes(4, 1), hot_cut, &chain, ngroups);
 }
 
 /* Whether the plan of the partition, as the groups it wrote left it, has a group: what a worker that wrote asks a second step for */
@@ -281,11 +282,11 @@ ask_queue(XactEvent event, void *arg pg_attribute_unused())
 	asked_set = NULL;
 }
 
-bool
-sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id)
+static bool
+maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id)
 {
 	static bool registered;
-	SiftMaintReq req = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = kind,.tier = SIFT_MAINT_TIER_DEFAULT,.part_id = part_id};
+	SiftMaintReq req = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = kind,.tier = tier,.part_id = part_id};
 	MemoryContext old;
 	bool		found;
 
@@ -311,6 +312,12 @@ sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id)
 	return true;
 }
 
+bool
+sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id)
+{
+	return maint_request_tier(rel, kind, SIFT_MAINT_TIER_DEFAULT, part_id);
+}
+
 /* Whether the rewriting of the partition is due by what its entry says: level-0 parts to merge, dead rows at the share that is rewritten, or a column-delta chain to fold */
 static bool
 compaction_due(Relation rel, const SiftPartitionEntry *e)
@@ -322,12 +329,18 @@ compaction_due(Relation rel, const SiftPartitionEntry *e)
 	return (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && sift_manifest_read_col_delta(rel, e).npages >= SIFT_COL_DELTA_FOLD_PAGES;
 }
 
+static int
+compact_tier_for(const SiftPartitionEntry *e)
+{
+	return e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_TIER_P1 : SIFT_TIER_P2;
+}
+
 void
 sift_f2_maint_note_parts(Relation rel, const SiftPartitionEntry *entries, int n, bool (*wanted) (const SiftPartitionEntry *e, void *arg), void *arg)
 {
 	for (int i = 0; i < n; i++)
 		if (compaction_due(rel, &entries[i]) && (wanted == NULL || wanted(&entries[i], arg)))
-			(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, entries[i].part_id);
+			(void) maint_request_tier(rel, SIFT_MK_COMPACT_PART, compact_tier_for(&entries[i]), entries[i].part_id);
 }
 
 void
@@ -361,7 +374,7 @@ hand_off(Relation rel, const SiftF2Rel *f, const SiftManifestRead *mr, FullTrans
 		(void) plan_partition(rel, e, parts, np, horizon, hot_cut, false, false, &ngroups);
 		if (e->l0_slab_blk != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id))
 			return false;
-		if (ngroups > 0 && !sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, e->part_id))
+		if (ngroups > 0 && !maint_request_tier(rel, SIFT_MK_COMPACT_PART, compact_tier_for(e), e->part_id))
 			return false;
 	}
 	return sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0) && (!sift_f2_scoped(rel) || sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0)) &&
@@ -413,51 +426,61 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 	uint64		written = 0;
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	bool		progress = false;
+	BufferAccessStrategy prev_ring = sift_maint_ring;
 
-	switch (claim->kind)
+	sift_maint_ring_open();
+	PG_TRY();
 	{
-		case SIFT_MK_SLAB_FLUSH:
-			for (int i = 0; i < mr.n; i++)
-				if (claimed(claim, &mr.entries[i]) && mr.entries[i].l0_slab_blk != InvalidBlockNumber)
-					(void) sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec);
-			break;
-		case SIFT_MK_PEND_DEL_FOLD:
-			for (int i = 0; i < mr.n; i++)
-				if (claimed(claim, &mr.entries[i]) && mr.entries[i].pend_del_blk != InvalidBlockNumber)
-					(void) sift_del_bulk(rel, mr.entries[i].part_id, mr.entries[i].key_lo, NULL, 0, true, spec);
-			mr = sift_manifest_read_range(rel, NULL, NULL);
-			sift_f2_maint_note_parts(rel, mr.entries, mr.n, claimed_wanted, (void *) claim);
-			break;
-		case SIFT_MK_COMPACT_PART:
-			for (int i = 0; i < mr.n && r != SIFT_MSTEP_MORE; i++)
-				if (claimed(claim, &mr.entries[i]))
-					r = later_of(r, compact_partition(rel, spec, &mr.entries[i], horizon, hot_cut, cx, UINT64_MAX, &written, true, false, &progress));
-			if (written > 0 || progress)
-			{
-				seal_parts(rel, horizon, claim->part_id);
-				chain_after_compaction(rel, mr.n);
-			}
-			break;
-		case SIFT_MK_MERGE_PART:
-			(void) sift_compact_merge_neighbours(rel);
-			refresh_projections(rel);
-			(void) sift_compact_pack_tails(rel);
-			break;
-		case SIFT_MK_SCOPE_REFRESH:
-			(void) sift_f2_scope_refresh(rel);
-			break;
-		case SIFT_MK_TAIL_SHRINK:
-			if (index || sift_f2_store_open(rel)->opts.vacuum_truncate)
-			{
-				shrink = shrink_tail(rel, horizon, hot_cut);
-				r = shrink.lock_skipped ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DONE;
-			}
-			break;
-		default:
-			break;
+		switch (claim->kind)
+		{
+			case SIFT_MK_SLAB_FLUSH:
+				for (int i = 0; i < mr.n; i++)
+					if (claimed(claim, &mr.entries[i]) && mr.entries[i].l0_slab_blk != InvalidBlockNumber)
+						(void) sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec);
+				break;
+			case SIFT_MK_PEND_DEL_FOLD:
+				for (int i = 0; i < mr.n; i++)
+					if (claimed(claim, &mr.entries[i]) && mr.entries[i].pend_del_blk != InvalidBlockNumber)
+						(void) sift_del_bulk(rel, mr.entries[i].part_id, mr.entries[i].key_lo, NULL, 0, true, spec);
+				mr = sift_manifest_read_range(rel, NULL, NULL);
+				sift_f2_maint_note_parts(rel, mr.entries, mr.n, claimed_wanted, (void *) claim);
+				break;
+			case SIFT_MK_COMPACT_PART:
+				for (int i = 0; i < mr.n && r != SIFT_MSTEP_MORE; i++)
+					if (claimed(claim, &mr.entries[i]))
+						r = later_of(r, compact_partition(rel, spec, &mr.entries[i], horizon, hot_cut, cx, UINT64_MAX, &written, true, false, &progress));
+				if (written > 0 || progress)
+				{
+					seal_parts(rel, horizon, claim->part_id);
+					chain_after_compaction(rel, mr.n);
+				}
+				break;
+			case SIFT_MK_MERGE_PART:
+				(void) sift_compact_merge_neighbours(rel);
+				refresh_projections(rel);
+				(void) sift_compact_pack_tails(rel);
+				break;
+			case SIFT_MK_SCOPE_REFRESH:
+				(void) sift_f2_scope_refresh(rel);
+				break;
+			case SIFT_MK_TAIL_SHRINK:
+				if (index || sift_f2_store_open(rel)->opts.vacuum_truncate)
+				{
+					shrink = shrink_tail(rel, horizon, hot_cut);
+					r = shrink.lock_skipped ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DONE;
+				}
+				break;
+			default:
+				break;
+		}
 	}
+	PG_FINALLY();
+	{
+		sift_maint_ring = prev_ring;
+	}
+	PG_END_TRY();
 	MemoryContextDelete(cx);
-	sift_mem_release_os(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
+	sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
 	return r;
 }
 
@@ -486,6 +509,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 				budget = full ? UINT64_MAX : sift_vacuum_rewrite_budget(false);
 	bool		within,
 				here;
+	BufferAccessStrategy prev_ring;
 
 	if (stats == NULL)
 		stats = palloc0(sizeof(IndexBulkDeleteResult));
@@ -493,59 +517,69 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		return stats;
 	if (!sift_worker_paced())
 		VacuumUpdateCosts();
-	sift_f2_trace_begin(&tr, rel, SIFT_JOB_VACUUM, info->message_level == INFO);
-	sift_errctx_push(&ctx, RelationGetRelid(rel));
-	sift_horizon_vacuum_read_begin(rel);
-	sift_stage_flush(rel);
-	sift_f2_journal_trim(rel);
-	sift_f2_trace_phase(&tr, "settle");
-	if (full)
-		(void) sift_f2_settled_manifest(rel, &f->spec);
-	else
-		settle_due(rel, &f->spec, horizon);
-	sift_horizon_vacuum_read_end(rel);
-	(void) sift_fsm_reclaim(rel);
-	sift_horizon_vacuum_read_begin(rel);
-	mr = sift_manifest_read_range(rel, NULL, NULL);
-	sift_f2_trace_phase(&tr, "seal");
-	seal_parts(rel, horizon, 0);
-	sift_f2_tier_maintain(rel, sift_f2_store_open(rel), horizon);
-	here = full || !hand_off(rel, f, &mr, horizon, hot_cut);
-	if (here)
+	prev_ring = sift_maint_ring;
+	sift_maint_ring_open();
+	PG_TRY();
 	{
-		sift_f2_trace_phase(&tr, "compact");
-		for (int i = 0; i < mr.n; i++)
-			if (compact_foreground(rel, &f->spec, &mr.entries[i], horizon, hot_cut, cx, budget, &written, mode == SIFT_F2_VACUUM_MERGE_ALL) == SIFT_MSTEP_MORE)
-				break;
-		sift_mem_release_os(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
-		within = written < budget;
-		if (within)
-		{
-			(void) sift_compact_merge_neighbours(rel);
-			relocate_tail(rel, horizon, hot_cut);
-		}
+		sift_f2_trace_begin(&tr, rel, SIFT_JOB_VACUUM, info->message_level == INFO);
+		sift_errctx_push(&ctx, RelationGetRelid(rel));
+		sift_horizon_vacuum_read_begin(rel);
+		sift_stage_flush(rel);
+		sift_f2_journal_trim(rel);
+		sift_f2_trace_phase(&tr, "settle");
+		if (full)
+			(void) sift_f2_settled_manifest(rel, &f->spec);
 		else
-			sift_vacuum_say_deferred(info->message_level, written);
-		if (sift_f2_scoped(rel))
+			settle_due(rel, &f->spec, horizon);
+		sift_horizon_vacuum_read_end(rel);
+		(void) sift_fsm_reclaim(rel);
+		sift_horizon_vacuum_read_begin(rel);
+		mr = sift_manifest_read_range(rel, NULL, NULL);
+		sift_f2_trace_phase(&tr, "seal");
+		seal_parts(rel, horizon, 0);
+		sift_f2_tier_maintain(rel, sift_f2_store_open(rel), horizon);
+		here = full || !hand_off(rel, f, &mr, horizon, hot_cut);
+		if (here)
 		{
-			sift_f2_trace_phase(&tr, "scope");
-			(void) sift_f2_scope_refresh(rel);
+			sift_f2_trace_phase(&tr, "compact");
+			for (int i = 0; i < mr.n; i++)
+				if (compact_foreground(rel, &f->spec, &mr.entries[i], horizon, hot_cut, cx, budget, &written, mode == SIFT_F2_VACUUM_MERGE_ALL) == SIFT_MSTEP_MORE)
+					break;
+			sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
+			within = written < budget;
+			if (within)
+			{
+				(void) sift_compact_merge_neighbours(rel);
+				relocate_tail(rel, horizon, hot_cut);
+			}
+			else
+				sift_vacuum_say_deferred(info->message_level, written);
+			if (sift_f2_scoped(rel))
+			{
+				sift_f2_trace_phase(&tr, "scope");
+				(void) sift_f2_scope_refresh(rel);
+			}
+			if (within)
+				(void) sift_compact_pack_tails(rel);
 		}
-		if (within)
-			(void) sift_compact_pack_tails(rel);
+		sift_horizon_vacuum_read_end(rel);
+		if (here && !sift_vacuum_owes(info, owed_tail, NULL))
+		{
+			sift_f2_trace_phase(&tr, "shrink");
+			shrink = sift_fsm_tail_shrink(rel, false);
+		}
+		MemoryContextDelete(cx);
+		(void) sift_col_open_meta(rel, &meta);
+		stats->num_pages = RelationGetNumberOfBlocks(rel);
+		stats->num_index_tuples = meta.total_rows - meta.total_dead;
+		sift_errctx_pop(&ctx);
+		sift_f2_say_vacuum(&tr, info->message_level, stats->tuples_removed, shrink.lock_skipped);
+		sift_f2_trace_end(&tr);
 	}
-	sift_horizon_vacuum_read_end(rel);
-	if (here && !sift_vacuum_owes(info, owed_tail, NULL))
+	PG_FINALLY();
 	{
-		sift_f2_trace_phase(&tr, "shrink");
-		shrink = sift_fsm_tail_shrink(rel, false);
+		sift_maint_ring = prev_ring;
 	}
-	MemoryContextDelete(cx);
-	(void) sift_col_open_meta(rel, &meta);
-	stats->num_pages = RelationGetNumberOfBlocks(rel);
-	stats->num_index_tuples = meta.total_rows - meta.total_dead;
-	sift_errctx_pop(&ctx);
-	sift_f2_say_vacuum(&tr, info->message_level, stats->tuples_removed, shrink.lock_skipped);
-	sift_f2_trace_end(&tr);
+	PG_END_TRY();
 	return stats;
 }

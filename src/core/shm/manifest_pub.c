@@ -229,7 +229,9 @@ write_steady(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite write, 
 		return STEADY_NO;
 	LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
 	if (!RelFileLocatorEquals(s->meta.locator, m->locator) || !(s->meta.state_flags & (SIFT_SHM_SLOT_VALID | SIFT_SHM_SLOT_HELD)) ||
-		(s->meta.state_flags & SIFT_SHM_SLOT_QUARANTINED) || (write != SNAP_HOLD && a == NULL && pg_atomic_read_u64(&s->current_snap_dp) != InvalidDsaPointer))
+		(s->meta.state_flags & SIFT_SHM_SLOT_QUARANTINED) ||
+		(write != SNAP_HOLD && !(write == SNAP_META && (s->meta.state_flags & SIFT_SHM_SLOT_REUSABLE)) &&
+		 a == NULL && pg_atomic_read_u64(&s->current_snap_dp) != InvalidDsaPointer))
 	{
 		LWLockRelease(&s->build_lock);
 		return STEADY_NO;

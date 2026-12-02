@@ -1,0 +1,144 @@
+/*
+ * col/f2/compact/hybrid.h - granule-level hybrid zero-decode compaction (Engine 3):
+ * classifies granules against incoming/dirty key intervals, inherits the dominant L2 SEC_DICTS
+ * (append-compatible / sorted union with dict-code-only remap for secondary parts), copies clean
+ * frozen key-disjoint granules verbatim, re-encodes only dirty/overlapping granules, splices all
+ * granule metadata sections, and emits <= 2 key-disjoint SIFT_PART_FLAG_BUILT L2 parts per tier.
+ */
+#ifndef SIFT_COMPACT_HYBRID_H
+#define SIFT_COMPACT_HYBRID_H
+
+#include "core/host.h"
+
+#include "col/f2/compact/compact.h"
+#include "col/f2/compact/dead.h"
+#include "col/f2/key/marks.h"
+#include "col/f2/preagg/v2.h"
+#include "col/f2/tid/hash.h"
+#include "col/granule/part/range_zone.h"
+
+struct SiftPartCodecs;
+struct SiftAuxBudget;
+
+typedef struct SiftHybridIn
+{
+	SiftPartDesc d;
+	SiftPart   *part;
+	MemoryContext cx;
+	SiftGranuleDesc *dir;
+	uint32		ngranules;
+	uint16	   *grows;
+	SiftCompactDead dead;
+	SiftKeyMarks km;
+	bool		km_ok;
+	const SiftZone *zones;
+	const SiftTidIndexEntry *tix;
+	SiftPreaggPart *pp;
+	void	   *km_blob;
+	uint64		km_len;
+	void	   *pa_blob;
+	uint64		pa_len;
+	void	   *cs_blob;
+	uint64		cs_len;
+	void	   *skip_blob;
+	uint64		skip_len;
+	const SiftRangeZone *rz;
+	int			nrz;
+	const SiftVariantExcSummary *excs;
+	int			nexcs;
+	const char *tstride_sec;
+	uint64		tstride_len;
+	bool		force_rewrite;
+} SiftHybridIn;
+
+typedef struct SiftHybridDictPlan
+{
+	SiftDictEnc **dicts;		/* ncols: NULL if column has no part STR dict */
+	struct SiftPartCodecs *codecs;	/* adopted FSST / ZSTD codec dictionaries */
+	const void **fsst_raw;		/* raw SEC_DICTS bytes for adopted FSST/ZSTD entries */
+	uint32	   *fsst_rawlen;
+	bool	   *is_zstd;
+	uint32	  **code_map;		/* nparts * ncols */
+	bool	   *map_identity;	/* nparts * ncols */
+	bool	   *col_remap_needed;	/* ncols: any pass-through part has non-identity map */
+	int			dominant;
+	int			nparts;
+	int			ncols;
+} SiftHybridDictPlan;
+
+typedef struct SiftHybridOutGran
+{
+	bool		is_pass;
+	bool		remapped;
+	uint16		src_part;		/* input index when is_pass */
+	uint32		src_g;			/* input granule index when is_pass */
+	uint8		side;
+	SiftGranuleDesc gd;
+	SiftTidIndexEntry tix;
+	uint8		key_lo[SIFT_KEY_BYTES_MAX];
+	uint8		key_hi[SIFT_KEY_BYTES_MAX];
+	char	   *rec;			/* non-NULL when re-encoded OR dict-code remapped */
+	SiftZone   *zones;			/* ncols when !is_pass (pass-through reads in[src_part].zones) */
+	uint64	   *tids;			/* nrows when !is_pass (avoids re-reading _tid for SEC_TID_HASH) */
+	SiftRowVer *vers;			/* non-NULL when !is_pass && !(gd.flags & ALL_FROZEN/SINGLE_XACT) */
+	SiftTimeStride *tstrides;	/* non-NULL when !is_pass && spec->time_col > 0 */
+	uint32		ntstrides;
+	SiftRangeZone *rz;			/* non-NULL when !is_pass */
+	int			nrz;
+	SiftVariantExcSummary *excs;
+	int			nexcs;
+	void	   *rew_pa_sec;		/* 1-granule serialized SEC_PREAGG when !is_pass */
+	uint64		rew_pa_len;
+} SiftHybridOutGran;
+
+typedef struct SiftHybridCtx
+{
+	Relation	rel;
+	uint64		part_id;
+	const SiftPartSpec *spec;
+	const SiftCompactCut *cut;
+	bool		split;
+	bool		bounds_hold;
+	SiftXidHorizonCache *hc;
+	SiftMemTracker *mem;
+	uint64		slack;
+	SiftKeySpec km_spec;
+	SiftHybridIn *in;
+	int			ngens;
+	SiftHybridDictPlan dp;
+	const Oid  *range_types;
+	SiftPreaggPlan pa_plan;
+	bool		has_preagg;
+	bool		has_tstride;
+	bool		any_tid_hash;
+} SiftHybridCtx;
+
+extern bool sift_compact_hybrid_parts_disjoint(const SiftPartDesc *const *at, int ngens);
+extern void sift_hybrid_row_key_bytes(const SiftHybridCtx *hx, const SiftRowBuf *rb, int r, uint8 *out);
+extern void sift_hybrid_granule_key_bounds(const SiftHybridCtx *hx, const SiftHybridIn *in, uint32 g, uint8 *lo, uint8 *hi);
+
+extern bool sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *const *at, SiftPart *const *parts_in,
+									  const SiftColRemap *const *remaps, const SiftCompactDead *deads, int ngens,
+									  const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
+									  SiftXidHorizonCache *hc, uint64 slack, SiftMemTracker *mem,
+									  SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
+									  SiftPartDesc **out, int *nout);
+
+extern void sift_hybrid_emit_side(SiftHybridCtx *hx, SiftHybridOutGran *grans, uint32 ng, int side,
+								  SiftCompactResult *res, SiftPartDesc **out, int *nout);
+
+extern bool sift_hybrid_build_dict_plan(SiftHybridCtx *hx, SiftRowBuf *const rew_rb[2], bool dom_has_pass,
+										const bool *part_has_pass);
+extern void sift_hybrid_remap_pass_granule(SiftHybridCtx *hx, int p, uint32 g, SiftHybridOutGran *og,
+										   SiftCompactResult *res);
+
+extern SiftPartBuf sift_hybrid_build_dicts_section(const SiftHybridCtx *hx);
+extern char *sift_hybrid_tid_hash_single_pass(const SiftHybridCtx *hx, const SiftHybridOutGran *grans,
+											  const SiftGranuleDesc *dir, uint32 ng, uint64 nrows, uint64 *len);
+extern void *sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len);
+extern void *sift_hybrid_splice_marks(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len);
+extern void *sift_hybrid_splice_col_stats(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len);
+extern bool sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
+										  const struct SiftAuxBudget *aux, SiftPartBuf *out);
+
+#endif							/* SIFT_COMPACT_HYBRID_H */
