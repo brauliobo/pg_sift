@@ -164,6 +164,27 @@ dir_made(void)
 	return made;
 }
 
+int
+sift_tranche_shared(const char *name)
+{
+	char		key[SHMEM_INDEX_KEYSIZE];
+	int		   *slot;
+	bool		found;
+	int			tranche;
+
+	SIFT_INVARIANT(strlen(name) + sizeof("sift_tranche:") <= sizeof(key),
+				   "sift: shared tranche name %s is too long", name);
+	snprintf(key, sizeof(key), "sift_tranche:%s", name);
+	LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
+	slot = ShmemInitStruct(key, sizeof(int), &found);
+	if (!found)
+		*slot = sift_tranche_new(name);
+	tranche = *slot;
+	LWLockRelease(AddinShmemInitLock);
+	sift_tranche_register(tranche, name);
+	return tranche;
+}
+
 /*
  * The directory is made by the registry of PostgreSQL, which raises a shortage as an ordinary error with its locks held, and keeps an entry for the name that the failed creation never filled (every
  * later ask of the name is an error too, until the server restarts). So until the directory is made the room is made sure of first, with a segment of the directory's size that is given back at once

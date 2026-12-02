@@ -29,6 +29,12 @@ AUTOSTUB += col/f2/build_regress
 XFLAGS_col/f2/build_regress = $(XFLAGS_BASE)
 LIB_col/f2/build_regress = col/f2/preagg/v2.c col/f2/build/stream_aux.c col/f2/build/stage_cursor.c col/f2/build/loser.c col/f2/rowbuf/sort.c core/f2/bulk_run.c
 
+TESTS += col/f2/stream_tranche
+AUTOSTUB += col/f2/stream_tranche
+XFLAGS_col/f2/stream_tranche = $(XFLAGS_BASE) -I$(B)/gen
+LIB_col/f2/stream_tranche = col/f2/build/stream_aux.c col/f2/build/stream_finish.c col/f2/build/par.c col/f2/build/stage.c col/f2/key/marks.c col/f2/key/enc.c col/f2/batch.c col/f2/rowbuf/rowbuf.c col/f2/rowbuf/sort.c core/range.c
+$(B)/col/f2/stream_tranche.o: $(B)/gen/core/code_id.h
+
 TESTS += col/f2/scope/pack
 AUTOSTUB += col/f2/scope/pack
 LIB_col/f2/scope/pack = col/f2/scope/chunk_tree.c col/f2/scope/pack_par.c col/f2/scope/hot_cache.c col/f2/cube/object.c col/f2/cube/emit.c col/f2/cube/topk.c col/f2/cube/heap.c col/f2/cube/ring_io.c col/f2/cube/route.c col/f2/cube/map_meas.c col/f2/cube/cubewire.c col/f2/cube/cube.c col/f2/cube/dim.c col/f2/cube/dayblock.c col/f2/cube/dayblock_emit.c col/f2/cube/ent_month.c col/f2/cube/pairmap.c col/f2/cube/pool.c col/compress.c

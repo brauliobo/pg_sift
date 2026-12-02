@@ -441,17 +441,28 @@ sift_f2_stage_scan_done(SiftF2Stage *st)
 	st->slots[st->worker_id].nbuckets = (uint16) st->nbuckets;
 	if (st->nlocal > 0)
 	{
-		Size		bytes = (Size) st->nlocal * sizeof(SiftF2StageSlice);
+		Size		slice_bytes = (Size) st->nlocal * sizeof(SiftF2StageSlice);
+		Size		off_bytes = ((Size) st->nparts + 1) * sizeof(uint32);
+		Size		bytes = slice_bytes + off_bytes;
 		dsa_pointer dp = dsa_allocate_extended(st->dsa, bytes, DSA_ALLOC_NO_OOM);
 		SiftF2StageSlice *dst;
+		uint32	   *part_off;
+		uint32		pos = 0;
 
 		while (dp == InvalidDsaPointer && evict_largest_partition(st, bytes))
 			dp = dsa_allocate_extended(st->dsa, bytes, DSA_ALLOC_NO_OOM);
 		if (dp == InvalidDsaPointer)
 			dp = dsa_allocate(st->dsa, bytes);
 		dst = dsa_get_address(st->dsa, dp);
-		for (int i = 0; i < st->nlocal; i++)
-			dst[i] = st->local[i].s;
+		part_off = (uint32 *) ((char *) dst + slice_bytes);
+		for (int p = 0; p < st->nparts; p++)
+		{
+			part_off[p] = pos;
+			for (int idx = st->part_head[p]; idx >= 0; idx = st->local[idx].next_in_part)
+				dst[pos++] = st->local[idx].s;
+		}
+		part_off[st->nparts] = pos;
+		SIFT_INVARIANT(pos == (uint32) st->nlocal, "sift: staged worker slice index count mismatch");
 		st->slots[st->worker_id].slices_dp = dp;
 	}
 	else

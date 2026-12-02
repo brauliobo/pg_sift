@@ -342,7 +342,7 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 			{
 				SiftRowVer	rv = {rb->xmin[r], rb->cmin[r]};
 
-				appendBinaryStringInfo(&w->vers, (const char *) &rv, sizeof(rv));
+				sift_part_buf_append(&w->vers, &rv, sizeof(rv));
 			}
 	}
 	sift_stream_km_add(w, w->gcols, cnt);
@@ -593,7 +593,6 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 
 		w->range_types = sift_range_zone_types(w->rel, &dummy);
 	}
-	initStringInfo(&w->vers);
 	w->col_stats = sift_col_stats_begin((uint16) f->ncols);
 	w->has_km_spec = sift_f2_rel_key_spec(f, &w->km_spec);
 	if (w->has_km_spec)
