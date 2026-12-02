@@ -539,7 +539,7 @@ import_wbuf(SiftPlan *p, const SharedBind *h)
  * largest. Only the distinct live terms count, so it does not depend on how many of them the expansion limit keeps.
  */
 static double
-leaf_blended_df(double ndocs, const double *ldf, int n)
+leaf_blended_df(double ndocs, const double *ldf, int64 n)
 {
 	double		max_df = 0,
 				none = 0,
@@ -547,7 +547,7 @@ leaf_blended_df(double ndocs, const double *ldf, int n)
 
 	if (n == 1 || ndocs <= 0)
 		return n == 1 ? ldf[0] : 0;
-	for (int i = 0; i < n; i++)
+	for (int64 i = 0; i < n; i++)
 	{
 		if (ldf[i] >= ndocs)
 			return ndocs;
@@ -559,15 +559,18 @@ leaf_blended_df(double ndocs, const double *ldf, int n)
 }
 
 /* The terms of a leaf over all segments and the write buffer, ascending, with the df of each over the index */
-static int
+static int64
 leaf_all_terms(SiftPlan *p, EvalLeaf *l, LeafTerm ***out)
 {
 	LeafTerm  **all;
-	int			n = 0;
+	int64		n = 0;
+	Size		total;
 
 	for (int s = 0; s < p->nsegs; s++)
 		n += l->nterms[s];
-	all = MemoryContextAlloc(p->mcxt, Max(n + (l->mtab ? hash_get_num_entries(l->mtab) : 0), 1) * sizeof(LeafTerm *));
+	total = (Size) n + (l->mtab ? (Size) hash_get_num_entries(l->mtab) : 0);
+	/* check-memory: allow bounded by query leaf terms across segments and write buffer */
+	all = MemoryContextAllocHuge(p->mcxt, Max(total, (Size) 1) * sizeof(LeafTerm *));
 	n = 0;
 	for (int s = 0; s < p->nsegs; s++)
 		for (int i = 0; i < l->nterms[s]; i++)
@@ -586,7 +589,7 @@ static void
 weigh_leaf(SiftPlan *p, EvalLeaf *l)
 {
 	LeafTerm  **all = NULL;
-	int			n = 0,
+	int64		n = 0,
 				nuniq = 0;
 	double	   *ldf;
 	double		df_blend;
@@ -606,8 +609,9 @@ weigh_leaf(SiftPlan *p, EvalLeaf *l)
 	else
 	{
 		n = leaf_all_terms(p, l, &all);
-		ldf = palloc(Max(n, 1) * sizeof(double));
-		for (int i = 0, j; i < n; i = j)
+		/* check-memory: allow bounded by query leaf terms across segments and write buffer */
+		ldf = MemoryContextAllocHuge(CurrentMemoryContext, Max((Size) n, (Size) 1) * sizeof(double));
+		for (int64 i = 0, j; i < n; i = j)
 		{
 			double		df = 0;
 
@@ -640,7 +644,7 @@ weigh_leaf(SiftPlan *p, EvalLeaf *l)
 		return;
 	}
 	l->uniq = all;
-	for (int i = 0, j; i < n; i = j)
+	for (int64 i = 0, j; i < n; i = j)
 	{
 		for (j = i; j < n && leaf_term_cmp(&all[i], &all[j]) == 0; j++)
 			all[j]->w = w;

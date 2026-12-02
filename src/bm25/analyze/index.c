@@ -30,30 +30,38 @@ field_taken(const char *names, const char *name, int len)
 static void
 add_field_name(StringInfo names, const char *attname, int k)
 {
-	char		name[SIFT_FIELD_NAME_BYTES + 1];
-	int			n = 0;
+	StringInfoData name;
 	bool		word = false;
 
-	for (const char *c = attname; *c && n < SIFT_FIELD_NAME_BYTES; c++)
+	initStringInfo(&name);
+	for (const char *c = attname; *c && name.len < SIFT_FIELD_NAME_BYTES; c++)
 	{
 		bool		ascii = isalnum((unsigned char) *c) && !(*c & 0x80);
 
 		word |= ascii;
-		name[n++] = ascii ? tolower((unsigned char) *c) : '_';
+		appendStringInfoChar(&name, ascii ? tolower((unsigned char) *c) : '_');
 	}
-	if (n > 0 && isdigit((unsigned char) name[0]))
+	if (name.len > 0 && isdigit((unsigned char) name.data[0]))
 	{
-		memmove(name + 1, name, Min(n, SIFT_FIELD_NAME_BYTES - 1));
-		name[0] = '_';
-		n = Min(n + 1, SIFT_FIELD_NAME_BYTES);
+		int			keep = Min(name.len, SIFT_FIELD_NAME_BYTES - 1);
+
+		enlargeStringInfo(&name, 1);
+		memmove(name.data + 1, name.data, keep);
+		name.data[0] = '_';
+		name.len = keep + 1;
+		name.data[name.len] = '\0';
 	}
-	if (!word || field_taken(names->data, name, n))
-		n = snprintf(name, sizeof(name), "f%d", k + 1);
-	while (field_taken(names->data, name, n))
-		name[n++] = '_';
+	if (!word || field_taken(names->data, name.data, name.len))
+	{
+		resetStringInfo(&name);
+		appendStringInfo(&name, "f%d", k + 1);
+	}
+	while (field_taken(names->data, name.data, name.len))
+		appendStringInfoChar(&name, '_');
 	if (names->len > 0)
 		appendStringInfoChar(names, ',');
-	appendBinaryStringInfo(names, name, n);
+	appendBinaryStringInfo(names, name.data, name.len);
+	pfree(name.data);
 }
 
 /*

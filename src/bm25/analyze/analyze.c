@@ -431,7 +431,7 @@ put_positions(SiftAnalyzer *a, int b, size_t *used)
 
 	ENSURE(a, pbuf, pbufcap, *used + 5 * (size_t) n + 10);
 	p = a->pbuf + *used;
-	p = sift_put_varint(p, v[0] << 1 | (n > 1));
+	p = sift_put_varint(p, (uint64) v[0] << 1 | (n > 1));
 	if (n > 1)
 		p = sift_put_varint(p, n - 2);
 	for (uint32 i = 1; i < n; i++)
@@ -475,9 +475,13 @@ analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint
 		if ((n = scan_token(a, s, len, &off, &start, a->buf + used)) < 0)
 			break;
 		if (sep && sep < s + start)
+		{
 			a->gap += SIFT_FIELD_GAP;
-		for (; sep && sep < s + start; section++)
-			sep = memchr(sep + 1, SIFT_FIELD_SEP, s + len - (sep + 1));
+			for (; sep && sep < s + start && section < a->cfg.nfields; section++)
+				sep = memchr(sep + 1, SIFT_FIELD_SEP, s + len - (sep + 1));
+			if (section >= a->cfg.nfields)
+				sep = NULL;
+		}
 		cur = bag_add(a, &used, &nterms, n, 1);
 		pos = ts ? ntok + (gaps += a->gap) : ntok;
 		a->gap = 0;
