@@ -533,7 +533,7 @@ sift_point_dir_cands(Relation rel, const SiftPart *part, const SiftPointDir *pd,
 	const SiftColPred *pred[SIFT_POINT_MAX_COMP];
 	const SiftPointCol *col;
 	MemoryContext old;
-	int			lookups,
+	int			lookups = 0,
 				digit[SIFT_POINT_MAX_COMP] = {0};
 	uint32		cap = 0;
 	uint32	   *buckets;

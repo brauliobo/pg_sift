@@ -164,10 +164,17 @@ dir_made(void)
 	return made;
 }
 
+/* PG19+ moved SHMEM_INDEX_KEYSIZE (48) out of storage/shmem.h into shmem.c. */
+#ifdef SHMEM_INDEX_KEYSIZE
+#define SIFT_SHMEM_KEYSIZE		SHMEM_INDEX_KEYSIZE
+#else
+#define SIFT_SHMEM_KEYSIZE		48
+#endif
+
 int
 sift_tranche_shared(const char *name)
 {
-	char		key[SHMEM_INDEX_KEYSIZE];
+	char		key[SIFT_SHMEM_KEYSIZE];
 	int		   *slot;
 	bool		found;
 	int			tranche;

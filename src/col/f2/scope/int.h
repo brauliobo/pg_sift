@@ -272,7 +272,7 @@ extern int	sift_f2s_parts_in_manifest(const SiftManifestRead *mr);
 extern void sift_f2s_parts_of_manifest(SiftF2ScopeParts *p, const SiftManifestRead *mr);
 /* Does every part read as the cubes need: each leaf of the cubes in a chunk of its own form (leaf_direct), and no value the column could not hold; of an index always */
 extern bool sift_f2s_leaf_direct(SiftF2ScopeParts *p, int leaf);
-extern bool sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *sc, int leaf);
+extern bool sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout, int leaf);
 extern bool sift_f2s_parts_exact(SiftF2ScopeParts *p);
 extern uint16 sift_f2s_stored_measures(const SiftF2ScopeCfg *sc, const SiftScopeMeta *meta);
 extern SiftScopeGranSource sift_f2s_source(SiftF2ScopeParts *p);
