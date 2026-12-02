@@ -59,11 +59,48 @@ pull_new(Relation rel, Snapshot snap, const SiftF2PullSpec *spec)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 pull");
 	SiftF2Pull *p = MemoryContextAllocZero(cx, sizeof(SiftF2Pull));
+	const int	nc = Max(spec->ncols, 1);
+	const int	nm = Max(spec->nmasks, 1);
+	const int	ng = Max(spec->ngroups, 1);
+	const int	nchunks = 2 + spec->ngroups + spec->ncols + spec->nmasks + spec->ngroups * SIFT_F2_PULL_MAX_CHILD;
 
 	p->index = rel;
 	p->snap = snap;
 	sift_xid_cache_init(&p->xc, snap);
 	p->spec = *spec;
+	if (spec->ncols > 0)
+	{
+		p->spec.col = MemoryContextAlloc(cx, spec->ncols * sizeof(SiftF2PullCol));
+		memcpy(p->spec.col, spec->col, spec->ncols * sizeof(SiftF2PullCol));
+	}
+	else
+		p->spec.col = NULL;
+	if (spec->nmasks > 0)
+	{
+		p->spec.mask = MemoryContextAlloc(cx, spec->nmasks * sizeof(SiftF2PullMask));
+		memcpy(p->spec.mask, spec->mask, spec->nmasks * sizeof(SiftF2PullMask));
+	}
+	else
+		p->spec.mask = NULL;
+	if (spec->ngroups > 0)
+	{
+		p->spec.group = MemoryContextAlloc(cx, spec->ngroups * sizeof(SiftF2PullGroup));
+		memcpy(p->spec.group, spec->group, spec->ngroups * sizeof(SiftF2PullGroup));
+	}
+	else
+		p->spec.group = NULL;
+	p->grp = MemoryContextAllocZero(cx, ng * sizeof(PullGroup));
+	p->cur = MemoryContextAllocZero(cx, nc * sizeof(SiftGranVecCursor));
+	p->cur_on = MemoryContextAllocZero(cx, nc * sizeof(bool));
+	p->child_cur = MemoryContextAllocZero(cx, ng * SIFT_F2_PULL_MAX_CHILD * sizeof(SiftGranVecCursor));
+	p->vec = MemoryContextAllocZero(cx, nc * sizeof(SiftVec));
+	p->valid = MemoryContextAllocZero(cx, nc * sizeof(uint64 *));
+	p->bools = MemoryContextAllocZero(cx, nc * sizeof(int64 *));
+	p->masks = MemoryContextAllocZero(cx, nm * sizeof(SiftVexprMaskIn));
+	p->mbits = MemoryContextAllocZero(cx, nm * sizeof(uint64 *));
+	p->es = MemoryContextAllocZero(cx, ng * sizeof(SiftF2ElemStream));
+	p->xtag = MemoryContextAllocZero(cx, nc * sizeof(uint8 *));
+	p->chunks = MemoryContextAlloc(cx, nchunks * sizeof(int));
 	p->cx = cx;
 	p->ecx = sift_mem_allocset_create(cx, "sift f2 pull partition");
 	p->pcx = sift_mem_allocset_create(cx, "sift f2 pull part");
@@ -366,132 +403,6 @@ patch_col(SiftF2Pull *p, int i, uint16 off, uint16 cnt)
 	}
 }
 
-/* an element column held as a dictionary in this granule: its codes, whole, and the dictionary they name; false when the chunk is no dictionary */
-static bool
-decode_child_codes(SiftF2Pull *p, int g, int c)
-{
-	PullGroup  *gr = &p->grp[g];
-	const uint32 n = gr->n_elems;
-	uint32	   *codes = MemoryContextAllocAligned(p->gcx, Max((Size) n * sizeof(uint32), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-	bool	   *isnull = palloc(Max(n, 1));
-	SiftGranuleDict *dict = palloc(sizeof(SiftGranuleDict));
-
-	if (!sift_granule_str_codes(&p->gv, p->spec.group[g].child[c].leaf, codes, isnull, dict))
-		return false;
-	gr->child_valid[c] = palloc0(((n + 63) / 64 + 1) * sizeof(uint64));
-	for (uint32 e = 0; e < n; e++)
-		gr->child_valid[c][e >> 6] |= (uint64) !isnull[e] << (e & 63);
-	gr->child_data[c] = codes;
-	gr->child_dict[c] = dict;
-	gr->child_type[c] = SVEC_DICT32;
-	return true;
-}
-
-/* the rows of the granule whose array holds an element the exceptions of its column name: the consumer reads those from the heap, the others from the leaves */
-static void
-poison_parents(SiftF2Pull *p, const PullGroup *gr, const SiftVariantExcStream *exc)
-{
-	uint32		r = 0;
-
-	for (uint32 w = 0; w < (gr->n_elems + 63) / 64; w++)
-		for (uint64 bits = exc->exc_mask[w]; bits != 0; bits &= bits - 1)
-		{
-			const uint32 e = w * 64 + (uint32) __builtin_ctzll(bits);
-
-			while (gr->lay.offsets[r + 1] <= e)
-				r++;
-			p->poison[r >> 6] |= UINT64CONST(1) << (r & 63);
-		}
-}
-
-/* an element column decoded batch by batch into whole-granule arrays of the cells of its type, for the elements of the runs of the group: the others are zero and not valid */
-static void
-decode_child_vec(SiftF2Pull *p, int g, int c, SiftVecType type)
-{
-	PullGroup  *gr = &p->grp[g];
-	const Size	es = sift_vec_cell_size(type);
-	SiftVec		tmp = {.type = type,.scale = p->spec.group[g].child[c].scale};
-	uint64		tv[SIFT_VEC_WORDS];
-
-	tmp.data = palloc_aligned(SIFT_VEC_LEN * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-	tmp.valid = tv;
-	gr->child_data[c] = palloc_aligned(Max((Size) gr->n_elems * es, 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, gr->every_elem ? 0 : MCXT_ALLOC_ZERO);
-	gr->child_valid[c] = palloc0(((gr->n_elems + 63) / 64 + 1) * sizeof(uint64));
-	gr->child_type[c] = p->spec.group[g].child[c].int_bits > 0 ? SVEC_I64 : type;
-	if (gr->nruns > 0)
-		sift_vec_cursor_open(&p->gv, p->spec.group[g].child[c].leaf, type, &p->child_cur[p->nchild_cur++]);
-	for (int k = 0; k < gr->nruns; k++)
-		for (uint32 at = gr->runs[k][0]; at < gr->runs[k][1]; at += SIFT_VEC_LEN)
-		{
-			const uint16 cnt = (uint16) Min(SIFT_VEC_LEN, gr->runs[k][1] - at);
-			const SiftVariantExcStream *exc = NULL;
-
-			sift_vec_cursor_decode(&p->child_cur[p->nchild_cur - 1], at, cnt, &tmp, &exc);
-			if (exc != NULL && k == 0 && at == gr->runs[0][0])
-				poison_parents(p, gr, exc);
-			memcpy((char *) gr->child_data[c] + (Size) at * es, tmp.data, (Size) cnt * es);
-			for (uint16 i = 0; i < cnt; i++)
-				if (tmp.all_valid || ((tv[i >> 6] >> (i & 63)) & 1))
-					gr->child_valid[c][(at + i) >> 6] |= UINT64CONST(1) << ((at + i) & 63);
-		}
-	if (p->spec.group[g].child[c].int_bits > 0 || p->spec.group[g].child[c].null_raises)
-		sift_unnest_int_cells(&gr->lay, p->spec.group[g].child[c].int_bits, p->spec.group[g].child[c].null_raises, gr->child_data[c], gr->child_valid[c], p->poison);
-}
-
-/* the value column of the leaf of the kind column c, decoded before it: what is not a value is a JSON null where the chunk keeps that kind, else missing */
-static void
-decode_child_kinds(SiftF2Pull *p, int g, int c)
-{
-	PullGroup  *gr = &p->grp[g];
-	const SiftF2PullGroup *sg = &p->spec.group[g];
-	const uint32 n = gr->n_elems;
-	const int	leaf = sg->child[c].leaf;
-	int64	   *kind = palloc_aligned(Max((Size) n * sizeof(int64), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-	uint8	   *tag = palloc(Max(n, 1));
-	const uint64 *value = NULL;
-
-	for (int v = 0; v < c; v++)
-		if (sg->child[v].leaf == leaf && !sg->child[v].kind)
-			value = gr->child_valid[v];
-	SIFT_INVARIANT(value != NULL, "the column of the values of an element leaf precedes its kinds");
-	sift_granule_tags(&p->gv, leaf, tag);
-	for (uint32 e = 0; e < n; e++)
-		kind[e] = ((value[e >> 6] >> (e & 63)) & 1) ? SIFT_ELEM_KIND_VALUE : tag[e] == SIFT_COLTAG_JNULL ? SIFT_ELEM_KIND_JNULL : SIFT_ELEM_KIND_ABSENT;
-	gr->child_data[c] = kind;
-	gr->child_valid[c] = palloc_aligned(((n + 63) / 64 + 1) * sizeof(uint64), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-	memset(gr->child_valid[c], 0xff, ((n + 63) / 64) * sizeof(uint64));
-	gr->child_type[c] = SVEC_I64;
-}
-
-static void
-decode_children(SiftF2Pull *p, int g)
-{
-	PullGroup  *gr = &p->grp[g];
-	const SiftF2PullGroup *sg = &p->spec.group[g];
-
-	for (int c = 0; c < sg->nchild; c++)
-	{
-		const bool	dict = sg->child[c].type == SVEC_DICT32;
-
-		gr->child_dict[c] = NULL;
-		if (gr->n_elems == 0)
-		{
-			gr->child_type[c] = dict ? SVEC_STRVIEW : sg->child[c].type;
-			gr->child_data[c] = palloc_aligned(SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-			gr->child_valid[c] = palloc0(sizeof(uint64));
-		}
-		else if (sg->child[c].kind)
-			decode_child_kinds(p, g, c);
-		else if (dict && decode_child_codes(p, g, c))
-			p->stats.child_dict_granules++;
-		else
-		{
-			decode_child_vec(p, g, c, dict ? SVEC_STRVIEW : sg->child[c].type);
-			p->stats.child_str_granules += dict;
-		}
-	}
-}
-
 /* a leaf of a key of a jsonb document the consumer reads holds, on some rows, a value of another type than its own (the payload of its exception): those rows are poison, the consumer reads them from the heap */
 static bool
 key_leaf_col(const SiftF2Pull *p, int i)
@@ -618,7 +529,6 @@ empty_layout(SiftF2Pull *p)
 static bool
 begin_granule(SiftF2Pull *p)
 {
-	int			chunks[2 + SIFT_F2_PULL_MAX_GROUPS + SIFT_F2_PULL_MAX_COLS + SIFT_F2_PULL_MAX_MASKS + SIFT_F2_PULL_MAX_GROUPS * SIFT_F2_PULL_MAX_CHILD];
 	const SiftDvGran *dg = p->dv != NULL ? sift_dv_granule(p->dv, p->g) : NULL;
 	uint64		dead[SIFT_DV_MASK_WORDS];
 	bool		any_dead = false;
@@ -628,11 +538,12 @@ begin_granule(SiftF2Pull *p)
 
 	close_cursors(p);
 	MemoryContextReset(p->gcx);
-	memset(p->xtag, 0, sizeof(p->xtag));
+	if (p->spec.ncols > 0)
+		memset(p->xtag, 0, p->spec.ncols * sizeof(*p->xtag));
 	old = MemoryContextSwitchTo(p->gcx);
 	p->is_slab = false;
 	sift_lazy_granule_open(p->index, p->part, p->g, &p->lg);
-	sift_lazy_granule_load(p->index, &p->lg, chunks, head_chunks(p, chunks));
+	sift_lazy_granule_load(p->index, &p->lg, p->chunks, head_chunks(p, p->chunks));
 	p->gv = sift_granule_open_part(p->index, p->part, p->lg.rec, p->lg.gd.data_len, &p->lg.gd);
 	p->n = p->lg.gd.nrows;
 	p->off = 0;
@@ -664,14 +575,14 @@ begin_granule(SiftF2Pull *p)
 		empty_layout(p);
 		p->stats.granules_elem_elided++;
 	}
-	sift_lazy_granule_load(p->index, &p->lg, chunks, body_chunks(p, chunks));
+	sift_lazy_granule_load(p->index, &p->lg, p->chunks, body_chunks(p, p->chunks));
 	if (p->spec.ngroups > 0)
 		elem_rows(p);
 	for (int g = 0; g < p->spec.ngroups; g++)
 	{
 		p->stats.child_chunks += p->grp[g].n_elems > 0 ? p->spec.group[g].nchild : 0;
 		if (p->grp[g].has_layout && !p->spec.group[g].image)
-			decode_children(p, g);
+			sift_f2_pull_decode_children(p, g);
 	}
 	p->stats.granules_read++;
 	MemoryContextSwitchTo(old);

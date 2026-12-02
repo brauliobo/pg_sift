@@ -359,21 +359,29 @@ parents_of(SiftAggRowTests *t, const SiftArrayLayout *lay)
 }
 
 void
-sift_agg_row_tests_eval(SiftAggRowTests *t, const SiftAggStreamIn *in, const SiftVec *col, const int *outer, const uint64 *rows, uint64 yes[][SIFT_VEC_WORDS], uint64 known[][SIFT_VEC_WORDS])
+sift_agg_row_tests_eval_mask(SiftAggRowTests *t, const SiftAggStreamIn *in, const SiftVec *col, const int *outer, const uint64 *rows, uint32 test_mask,
+							 uint64 yes[][SIFT_VEC_WORDS], uint64 known[][SIFT_VEC_WORDS])
 {
 	int			par_of = -1;
 
 	for (int k = 0; k < t->x->ntests; k++)
 	{
-		const SiftAggXTest *xt = &t->x->test[k];
-		const SiftAggStreamIn *st = &in[xt->stream];
-		const uint32 base = st->lay->offsets[0] & ~(uint32) 63;
+		const SiftAggXTest *xt;
+		const SiftAggStreamIn *st;
+		uint32		base;
 		uint32		offsets[SIFT_VEC_LEN + 1];
-		SiftArrayLayout lay = *st->lay;
+		SiftArrayLayout lay;
 		SiftVec		ev[SIFT_AGG_XELEM_COLS];
 		const SiftVec *cols[SIFT_AGG_XCMPS];
 		uint32		lo,
 					hi;
+
+		if (!((test_mask >> k) & 1))
+			continue;
+		xt = &t->x->test[k];
+		st = &in[xt->stream];
+		base = st->lay->offsets[0] & ~(uint32) 63;
+		lay = *st->lay;
 
 		for (uint32 p = 0; p <= lay.n_parents; p++)
 			offsets[p] = lay.offsets[p] - base;
@@ -403,6 +411,12 @@ sift_agg_row_tests_eval(SiftAggRowTests *t, const SiftAggStreamIn *in, const Sif
 			memcpy(t->prior, yes[k], sizeof(t->prior));
 		}
 	}
+}
+
+void
+sift_agg_row_tests_eval(SiftAggRowTests *t, const SiftAggStreamIn *in, const SiftVec *col, const int *outer, const uint64 *rows, uint64 yes[][SIFT_VEC_WORDS], uint64 known[][SIFT_VEC_WORDS])
+{
+	sift_agg_row_tests_eval_mask(t, in, col, outer, rows, ~UINT32_C(0), yes, known);
 }
 
 bool

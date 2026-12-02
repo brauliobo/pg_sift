@@ -92,21 +92,22 @@ struct SiftF2Pull
 	const uint64 *tids;
 	uint64	   *live;
 	uint64	   *poison;
-	PullGroup	grp[SIFT_F2_PULL_MAX_GROUPS];
-	SiftGranVecCursor cur[SIFT_F2_PULL_MAX_COLS];	/* the cursor of each column of the granule, opened by its first slice: the chunk is opened once for all of them */
-	bool		cur_on[SIFT_F2_PULL_MAX_COLS];
-	SiftGranVecCursor child_cur[SIFT_F2_PULL_MAX_GROUPS * SIFT_F2_PULL_MAX_CHILD];	/* the strings of an element column live as long as its cursor */
+	PullGroup  *grp;			/* [spec.ngroups] */
+	SiftGranVecCursor *cur;		/* [spec.ncols]: the cursor of each column of the granule, opened by its first slice: the chunk is opened once for all of them */
+	bool	   *cur_on;			/* [spec.ncols] */
+	SiftGranVecCursor *child_cur;	/* [spec.ngroups * SIFT_F2_PULL_MAX_CHILD]: the strings of an element column live as long as its cursor */
 	int			nchild_cur;
 
-	SiftVec		vec[SIFT_F2_PULL_MAX_COLS];
-	uint64	   *valid[SIFT_F2_PULL_MAX_COLS];
-	int64	   *bools[SIFT_F2_PULL_MAX_COLS];	/* a text column of a bool leaf: the booleans of the slice its `->>` texts are made of (NULL: any other column) */
-	SiftVexprMaskIn masks[SIFT_F2_PULL_MAX_MASKS];
-	uint64	   *mbits[SIFT_F2_PULL_MAX_MASKS];
-	SiftF2ElemStream es[SIFT_F2_PULL_MAX_GROUPS];
+	SiftVec	   *vec;			/* [spec.ncols] */
+	uint64	  **valid;			/* [spec.ncols] */
+	int64	  **bools;			/* [spec.ncols]: a text column of a bool leaf: the booleans of the slice its `->>` texts are made of (NULL: any other column) */
+	SiftVexprMaskIn *masks;		/* [spec.nmasks] */
+	uint64	  **mbits;			/* [spec.nmasks] */
+	SiftF2ElemStream *es;		/* [spec.ngroups] */
 	SiftF2ExtBatch out;
 	uint16		slice_off;		/* the first row of the slice in the granule or the slab */
-	uint8	   *xtag[SIFT_F2_PULL_MAX_COLS];	/* the JSON type each row of the granule holds of a leaf of a key of a document, read when a payload is asked of the column */
+	uint8	  **xtag;			/* [spec.ncols]: the JSON type each row of the granule holds of a leaf of a key of a document, read when a payload is asked of the column */
+	int		   *chunks;			/* scratch chunk list for lazy granule loading */
 };
 
 /* ext.c: the `->>` text of a boolean of a bool leaf; a value a vector of a column cannot hold (the rows of the granule are then the consumer's, or the scan has no answer); every row of the granule poison */
@@ -124,6 +125,9 @@ sift_f2_pull_array_unheld(uint8 tag, bool absent_empty)
 	return tag != SIFT_COLTAG_UNKNOWN && !(absent_empty && (tag == SIFT_COLTAG_NONE || tag == SIFT_COLTAG_ROOTKEY));
 }
 extern bool sift_f2_pull_holds_payload(uint8 tag);
+
+/* ext_child.c: the element columns of array group g of the granule, decoded into p->grp[g] */
+extern void sift_f2_pull_decode_children(SiftF2Pull *p, int g);
 
 /* ext_image.c: the layout and the elements of image group g of the granule (SiftF2PullGroup.image), its head chunk loaded */
 extern void sift_f2_pull_image_group(SiftF2Pull *p, int g);

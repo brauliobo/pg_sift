@@ -1,6 +1,6 @@
 /*
  * col/f2/agg/unnest/arms.c - the arms of a cohort that unnest the same index over one pull (agg/fuse/fuse.h): each arm sets up its run as it would alone, the pull reads the union of the
- * leaves (and key masks) they read, and every batch goes to every arm as a batch of its own columns. An arm whose leaves do not fit the pull beside the others reads its own pull after the shared one.
+ * leaves (and key masks) they read, and every batch goes to every arm as a batch of its own columns. An arm whose group children do not fit the pull beside the others reads its own pull after the shared one.
  */
 /* check-memory: allow-allocs every array here follows the arms of one cohort, not the rows of the table */
 #include "postgres.h"
@@ -9,16 +9,25 @@
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/agg/unnest/run.h"
 
+/* Growable shared pull spec for fused arms */
+typedef struct SharedSpec
+{
+	SiftF2PullSpec ps;
+	int			col_cap;
+	int			mask_cap;
+	int			grp_cap;
+} SharedSpec;
+
 /* Where the leaves of an arm are in the shared pull */
 typedef struct ArmMap
 {
-	int			mask[SIFT_F2_PULL_MAX_MASKS];
+	int		   *mask;
 	int			ngroups;
-	int			group[SIFT_F2_PULL_MAX_GROUPS];
-	int			child[SIFT_F2_PULL_MAX_GROUPS][SIFT_F2_PULL_MAX_CHILD];
-	SiftVec		col[SIFT_F2_PULL_MAX_COLS];
-	SiftVexprMaskIn masks[SIFT_F2_PULL_MAX_MASKS];
-	SiftF2ElemStream elem[SIFT_F2_PULL_MAX_GROUPS];
+	int		   *group;
+	int			(*child)[SIFT_F2_PULL_MAX_CHILD];
+	SiftVec	   *col;
+	SiftVexprMaskIn *masks;
+	SiftF2ElemStream *elem;
 } ArmMap;
 
 static bool
@@ -27,75 +36,135 @@ same_col(const SiftF2PullCol *a, const SiftF2PullCol *b)
 	return a->leaf == b->leaf && a->type == b->type && a->scale == b->scale && a->kind == b->kind;
 }
 
-/* the place of c among cols, added when new; -1 when there is no room */
 static int
-union_col(SiftF2PullCol *cols, int *n, int cap, const SiftF2PullCol *c)
+union_col(SharedSpec *sh, const SiftF2PullCol *c)
+{
+	SiftF2PullSpec *ps = &sh->ps;
+
+	for (int i = 0; i < ps->ncols; i++)
+		if (same_col(&ps->col[i], c))
+			return i;
+	if (ps->ncols == sh->col_cap)
+	{
+		const int	cap = sh->col_cap == 0 ? 16 : sh->col_cap * 2;
+
+		ps->col = ps->col == NULL ? palloc0(cap * sizeof(SiftF2PullCol)) : repalloc0(ps->col, sh->col_cap * sizeof(SiftF2PullCol), cap * sizeof(SiftF2PullCol));
+		sh->col_cap = cap;
+	}
+	ps->col[ps->ncols] = *c;
+	return ps->ncols++;
+}
+
+static int
+union_child(SiftF2PullCol *cols, int *n, const SiftF2PullCol *c)
 {
 	for (int i = 0; i < *n; i++)
 		if (same_col(&cols[i], c))
 			return i;
-	if (*n == cap)
+	if (*n == SIFT_F2_PULL_MAX_CHILD)
 		return -1;
 	cols[*n] = *c;
 	return (*n)++;
 }
 
-/* the place of the mask of leaf among those of the pull, added when new; -1 when there is no room */
 static int
-union_mask(SiftF2PullSpec *ps, int leaf)
+union_mask(SharedSpec *sh, int leaf)
 {
+	SiftF2PullSpec *ps = &sh->ps;
+
 	for (int i = 0; i < ps->nmasks; i++)
 		if (ps->mask[i].leaf == leaf)
 			return i;
-	if (ps->nmasks == SIFT_F2_PULL_MAX_MASKS)
-		return -1;
+	if (ps->nmasks == sh->mask_cap)
+	{
+		const int	cap = sh->mask_cap == 0 ? 16 : sh->mask_cap * 2;
+
+		ps->mask = ps->mask == NULL ? palloc0(cap * sizeof(SiftF2PullMask)) : repalloc0(ps->mask, sh->mask_cap * sizeof(SiftF2PullMask), cap * sizeof(SiftF2PullMask));
+		sh->mask_cap = cap;
+	}
 	ps->mask[ps->nmasks].leaf = leaf;
 	return ps->nmasks++;
 }
 
-/* the group g of the arm in the pull, with its element columns; false when they do not fit */
+/* Check whether adding every group of arm u to sh stays within SIFT_F2_PULL_MAX_CHILD children per group */
 static bool
-union_group(SiftF2PullSpec *ps, const SiftF2PullGroup *g, int *at, int *child)
+groups_fit(const SiftF2PullSpec *ps, const SiftF2PullSpec *arm)
 {
+	for (int g = 0; g < arm->ngroups; g++)
+	{
+		const SiftF2PullGroup *ag = &arm->group[g];
+		int			k;
+
+		for (k = 0; k < ps->ngroups && ps->group[k].leaf != ag->leaf; k++)
+			;
+		if (k < ps->ngroups)
+		{
+			SiftF2PullGroup tmp = ps->group[k];
+
+			for (int c = 0; c < ag->nchild; c++)
+				if (union_child(tmp.child, &tmp.nchild, &ag->child[c]) < 0)
+					return false;
+		}
+	}
+	return true;
+}
+
+static void
+union_group(SharedSpec *sh, const SiftF2PullGroup *g, int *at, int *child)
+{
+	SiftF2PullSpec *ps = &sh->ps;
 	int			k;
 
 	for (k = 0; k < ps->ngroups && ps->group[k].leaf != g->leaf; k++)
 		;
 	if (k == ps->ngroups)
 	{
-		if (k == SIFT_F2_PULL_MAX_GROUPS)
-			return false;
+		if (ps->ngroups == sh->grp_cap)
+		{
+			const int	cap = sh->grp_cap == 0 ? 4 : sh->grp_cap * 2;
+
+			ps->group = ps->group == NULL ? palloc0(cap * sizeof(SiftF2PullGroup)) : repalloc0(ps->group, sh->grp_cap * sizeof(SiftF2PullGroup), cap * sizeof(SiftF2PullGroup));
+			sh->grp_cap = cap;
+		}
 		ps->group[k] = (SiftF2PullGroup) {.leaf = g->leaf};
 		ps->ngroups = k + 1;
 	}
 	*at = k;
 	for (int c = 0; c < g->nchild; c++)
-		if ((child[c] = union_col(ps->group[k].child, &ps->group[k].nchild, SIFT_F2_PULL_MAX_CHILD, &g->child[c])) < 0)
-			return false;
-	return true;
+	{
+		child[c] = union_child(ps->group[k].child, &ps->group[k].nchild, &g->child[c]);
+		SIFT_INVARIANT(child[c] >= 0, "group child capacity verified before union");
+	}
 }
 
-/* the leaves of the run u added to the shared pull ps; false (ps unchanged) when they do not fit */
+/* the leaves of the run u added to the shared pull sh; false (sh unchanged) when a group's children do not fit */
 static bool
-union_arm(SiftF2PullSpec *ps, UnRun *u, ArmMap *m)
+union_arm(SharedSpec *sh, UnRun *u, ArmMap *m)
 {
-	SiftF2PullSpec next = *ps;
-	int			pcol[SIFT_F2_PULL_MAX_COLS];
-
-	for (int i = 0; i < u->ps.ncols; i++)
-		if ((pcol[i] = union_col(next.col, &next.ncols, SIFT_F2_PULL_MAX_COLS, &u->ps.col[i])) < 0)
-			return false;
-	for (int k = 0; k < u->ps.nmasks; k++)
-		if ((m->mask[k] = union_mask(&next, u->ps.mask[k].leaf)) < 0)
-			return false;
+	if (!groups_fit(&sh->ps, &u->ps))
+		return false;
+	if (u->ps.ncols > 0)
+		m->col = palloc0(u->ps.ncols * sizeof(SiftVec));
+	if (u->ps.nmasks > 0)
+	{
+		m->mask = palloc0(u->ps.nmasks * sizeof(int));
+		m->masks = palloc0(u->ps.nmasks * sizeof(SiftVexprMaskIn));
+	}
 	m->ngroups = u->ps.ngroups;
+	if (m->ngroups > 0)
+	{
+		m->group = palloc0(m->ngroups * sizeof(int));
+		m->child = palloc0(m->ngroups * sizeof(*m->child));
+		m->elem = palloc0(m->ngroups * sizeof(SiftF2ElemStream));
+	}
+	for (int i = 0; i < u->ps.ncols; i++)
+		u->pcol[i] = union_col(sh, &u->ps.col[i]);
+	for (int k = 0; k < u->ps.nmasks; k++)
+		m->mask[k] = union_mask(sh, u->ps.mask[k].leaf);
 	for (int g = 0; g < u->ps.ngroups; g++)
-		if (!union_group(&next, &u->ps.group[g], &m->group[g], m->child[g]))
-			return false;
-	if (next.npred != u->ps.npred || (next.npred > 0 && memcmp(next.pred, u->ps.pred, next.npred * sizeof(SiftColPred)) != 0))
-		next.npred = 0;
-	*ps = next;
-	memcpy(u->pcol, pcol, sizeof(pcol));
+		union_group(sh, &u->ps.group[g], &m->group[g], m->child[g]);
+	if (sh->ps.npred != u->ps.npred || (sh->ps.npred > 0 && memcmp(sh->ps.pred, u->ps.pred, sh->ps.npred * sizeof(SiftColPred)) != 0))
+		sh->ps.npred = 0;
 	return true;
 }
 
@@ -144,7 +213,7 @@ sift_agg_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, 
 	const int	n = cohort->narms;
 	UnRun	   *u = sift_palloc0_aligned(UnRun, n);
 	ArmMap	   *m = palloc0(n * sizeof(ArmMap));
-	SiftF2PullSpec ps = {0};
+	SharedSpec	sh = {0};
 	SiftF2Pull *pull;
 	const SiftF2ExtBatch *b;
 	SiftF2ExtBatch view;
@@ -154,12 +223,12 @@ sift_agg_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, 
 		sift_f2_unnest_open(&u[i], arms[i].spec, arms[i].group, heap, index, NULL, 0, snap, arms[i].stats, arms[i].star);
 		if (i == 0)
 		{
-			ps.npred = u[0].ps.npred;
-			ps.pred = u[0].ps.pred;
+			sh.ps.npred = u[0].ps.npred;
+			sh.ps.pred = u[0].ps.pred;
 		}
-		alone[i] = !union_arm(&ps, &u[i], &m[i]);
+		alone[i] = !union_arm(&sh, &u[i], &m[i]);
 	}
-	pull = sift_f2_pull_begin(index, snap, &ps);
+	pull = sift_f2_pull_begin(index, snap, &sh.ps);
 	for (int i = 0; i < n; i++)
 		u[i].pull = pull;
 	while ((b = sift_f2_pull_next(pull)) != NULL)

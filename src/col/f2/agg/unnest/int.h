@@ -41,7 +41,6 @@
 #include "core/errctx.h"
 
 
-#define OUT_SLOTS	(SIFT_F2_PULL_MAX_COLS + SIFT_AGG_XELEM_COLS + SIFT_AGG_MAX_DERIVE + 1 + SIFT_AGG_XTESTS)
 #define MONTH_BITS	12
 
 StaticAssertDecl(SIFT_AGG_XELEM_COLS <= SIFT_F2_PULL_MAX_CHILD, "an element column is a child leaf of the pull");
@@ -118,7 +117,8 @@ typedef struct UnRun
 	SiftBatchSel bs;
 	SiftBatchSel obs;			/* the pairs of a call of emit_pairs */
 	int			ncols;
-	UnCol		cols[SIFT_F2_PULL_MAX_COLS];
+	int			cols_cap;
+	UnCol	   *cols;			/* dynamically sized [cols_cap] */
 	int			nmasks;			/* the columns that are key-presence masks (UnCol.mask) */
 	UnArith		arith[SIFT_AGG_MAX_DERIVE];
 	SiftAggPgExpr *pg[SIFT_AGG_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
@@ -130,7 +130,8 @@ typedef struct UnRun
 	int			nst;
 	UnStream	st[SIFT_AGG_XSTREAMS];	/* st[0]: the array of the pairs, or the first one the tests read */
 	int			nmaps;
-	UnMap		map[SIFT_F2_PULL_MAX_GROUPS];
+	int			maps_cap;
+	UnMap	   *map;			/* dynamically sized [maps_cap] */
 	EState	   *estate;			/* the quals of the table as a row of the heap is tested with them */
 	ExprContext *econtext;
 	TupleTableSlot *hrow;		/* the heap row the vet holds, in the virtual slot the node compiled the quals of the table for */
@@ -162,19 +163,20 @@ typedef struct UnRun
 	uint64		heap[SIFT_VEC_WORDS];	/* the rows of the batch read from the heap: those whose array the index cannot hold, and the raised */
 	uint64		yes[SIFT_AGG_XTESTS][SIFT_VEC_WORDS];
 	uint64		known[SIFT_AGG_XTESTS][SIFT_VEC_WORDS];
-	SiftVec	   *out[OUT_SLOTS];
-	uint64	   *out_valid[OUT_SLOTS];
-	void	   *out_data[OUT_SLOTS];
-	SiftVec		outv[OUT_SLOTS];
-	SiftVec		fv[SIFT_F2_PULL_MAX_COLS];	/* the columns of the rows of a batch, those that are months computed or keys of a document with the values of their exceptions */
-	int64	   *mdata[SIFT_F2_PULL_MAX_COLS];
-	uint64	   *mvalid[SIFT_F2_PULL_MAX_COLS];
-	void	   *jdata[SIFT_F2_PULL_MAX_COLS];
-	uint64	   *jvalid[SIFT_F2_PULL_MAX_COLS];
+	int			nslots;
+	SiftVec	  **out;			/* [nslots] */
+	uint64	  **out_valid;		/* [nslots] */
+	void	  **out_data;		/* [nslots] */
+	SiftVec	   *outv;			/* [nslots] */
+	SiftVec	   *fv;				/* [ncols]: the columns of the rows of a batch, those that are months computed or keys of a document with the values of their exceptions */
+	int64	  **mdata;			/* [ncols] */
+	uint64	  **mvalid;			/* [ncols] */
+	void	  **jdata;			/* [ncols] */
+	uint64	  **jvalid;			/* [ncols] */
 	SiftF2Pull *pull;
 	int64		reread_gran;	/* the granule of the pull (its granules read so far) of the last row read again from the heap: grans_reread counts each once */
 	SiftF2PullSpec ps;
-	int			pcol[SIFT_F2_PULL_MAX_COLS];	/* the column of the pull each column of the run is: itself, or the column of the shared pull of fused arms (arms.c) */
+	int		   *pcol;			/* [ncols]: the column of the pull each column of the run is: itself, or the column of the shared pull of fused arms (arms.c) */
 	Snapshot	snap;
 	SiftUnPairs *pairs;			/* the plain unnest the compute threads fold: the pairs of the leader's own folds (par_plain) */
 	uint32		pulled;			/* the batches of the index the pass has read */
@@ -227,6 +229,8 @@ extern bool sift_f2_unnest_drop_failed(UnRun *u, int n);
 /* the batch quals of the spec (SiftAggSpec.vqual), over the columns of the batch the pull decodes */
 extern void sift_f2_unnest_setup_bq(UnRun *u, const UnLeaves *r);
 /* run.c: the column of the batch that is the column c of the table (its month when month), added to those the pull decodes when it is not one of them */
+extern void sift_f2_unnest_grow_cols(UnRun *u);
+extern void sift_f2_unnest_grow_maps(UnRun *u);
 extern int	sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool month);
 extern void sift_f2_unnest_emit_heap_row(UnRun *u, const SiftVec *fact, uint64 tid, uint32 row);
 /* member.c: the column of the batch that is the member c reads by a path, and its values on the rows the statement keeps */
@@ -274,9 +278,9 @@ extern bool sift_f2_unnest_par_ok(const UnRun *u);
 /* xtest.c: scope member filter/sink and dict-bitmask SIMD row-test evaluation */
 extern bool sift_f2_unnest_scope_filter(UnRun *u, const SiftF2ExtBatch *b);
 extern void sift_f2_unnest_scope_sink(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args);
-extern void sift_f2_unnest_xtest_open(UnRun *u, const struct SiftScopeRouter *router);
+extern void sift_f2_unnest_xtest_open(UnRun *u);
 extern void sift_f2_unnest_xtest_close(UnRun *u);
-extern bool sift_f2_unnest_xtest_active(const UnRun *u);
-extern bool sift_f2_unnest_xtest_eval(UnRun *u, const SiftF2ExtBatch *b, const SiftAggStreamIn *in);
+extern uint32 sift_f2_unnest_xtest_eval(UnRun *u, const SiftF2ExtBatch *b, const SiftAggStreamIn *in);
+extern void sift_f2_unnest_xtest_materialize_rem(const UnRun *u, const SiftF2ExtBatch *b, SiftVec ev[][SIFT_AGG_XELEM_COLS], uint32 rem);
 
 #endif							/* SIFT_COL_F2_AGG_UNNEST_INT_H */
