@@ -2,7 +2,7 @@
  * core/maint/sched.h - SiftMaintShmem: the one queue of the background maintenance of sift, and the activation of the workers that drain it.
  *
  * 65536 slots of 128 B in shared memory, one lock held for a few hundred ns, tiers P0..P3 that are the tiers of maint_pacer.h. A request is
- * keyed by (database, relation, kind), plus the partition for slab flushes and delete folds: a second request of the same key is coalesced into the first (the higher priority wins), and one that
+ * keyed by (database, relation, kind), plus the partition for slab flushes, delete folds and compactions: a second request of the same key is coalesced into the first (the higher priority wins), and one that
  * arrives while a worker has the key in flight sets a rerun flag, so no key is ever worked on by two processes and no trigger is lost.
  *
  *   score   P0 10000..29999 (the mark of a quarantine 20000+)   P1 1000..9999   P2 200..999   P3 50..199
