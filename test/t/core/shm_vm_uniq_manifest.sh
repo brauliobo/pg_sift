@@ -8,8 +8,7 @@
 
 out=
 plan 3
-node_init pm 3 "autovacuum = off
-sift.shared_cache_kb = 16384"
+node_init pm 3 "autovacuum = off"
 node_start pm || bail "start failed"
 sql pm "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "setup failed"
 

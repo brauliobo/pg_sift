@@ -201,24 +201,29 @@ qset_ensure_dsa_lock(SiftQSet *q)
 static dsa_area *
 qset_attach_dsa(SiftQSet *q, bool create)
 {
+	MemoryContext old;
+	dsa_area   *a;
+
 	if (qset_dsa != NULL)
 		return qset_dsa;
+	if (q->area_handle == DSA_HANDLE_INVALID && !create)
+		return NULL;
+	old = MemoryContextSwitchTo(qset_mirror_ctx());
 	if (q->area_handle == DSA_HANDLE_INVALID)
 	{
-		dsa_area   *a;
-
-		if (!create)
-			return NULL;
 		a = dsa_create(q->tranche);
 		dsa_pin(a);
 		dsa_pin_mapping(a);
 		q->area_handle = dsa_get_handle(a);
-		qset_dsa = a;
-		return a;
 	}
-	qset_dsa = dsa_attach(q->area_handle);
-	dsa_pin_mapping(qset_dsa);
-	return qset_dsa;
+	else
+	{
+		a = dsa_attach(q->area_handle);
+		dsa_pin_mapping(a);
+	}
+	MemoryContextSwitchTo(old);
+	qset_dsa = a;
+	return a;
 }
 
 /* Caller holds q->dsa_lock LW_EXCLUSIVE. */

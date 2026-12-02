@@ -42,7 +42,7 @@ sift_vm_col_delta_newest(Relation rel, const SiftPartitionEntry *e, FullTransact
 		{
 			const SiftColDeltaDirHdr *dh;
 
-			if (seen >= a.npages || r.read(r.ctx, blk, page) != NULL || sift_cddir_page_check(page) != NULL)
+			if (seen >= a.npages || r.read_dir(r.ctx, blk, page) != NULL || sift_cddir_page_check(page) != NULL)
 			{
 				ok = false;
 				break;
