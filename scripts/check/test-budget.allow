@@ -44,7 +44,6 @@ sql	agg/join/count_flag.sql	1	predates the budget of test/README.md
 sql	agg/join/filter.sql	2	predates the budget of test/README.md
 sql	agg/join/filter_text.sql	1	predates the budget of test/README.md
 sql	agg/join/filter_uuid.sql	1	predates the budget of test/README.md
-sql	agg/join/flip_probe_consolidated.sql	5	predates the budget of test/README.md
 sql	agg/join/pricing_suite.sql	2	predates the budget of test/README.md
 sql	agg/key/entries_cost.sql	1	predates the budget of test/README.md
 sql	agg/key/infinity_dates.sql	1	predates the budget of test/README.md
@@ -158,7 +157,6 @@ sql	col/gorder/mem_segment.sql	2	predates the budget of test/README.md
 sql	col/gorder/narrow.sql	2	predates the budget of test/README.md
 sql	col/gorder/point.sql	1	predates the budget of test/README.md
 sql	col/gorder/text.sql	2	predates the budget of test/README.md
-sql	col/gorder/text_suite.sql	3	predates the budget of test/README.md
 sql	col/gorder/tiebreak.sql	1	predates the budget of test/README.md
 sql	col/gorder/ties.sql	1	predates the budget of test/README.md
 sql	col/gorder/track_scatter.sql	1	predates the budget of test/README.md
@@ -298,7 +296,6 @@ sql	table/lists_runs.sql	1	predates the budget of test/README.md
 sql	table/maintain.sql	4	predates the budget of test/README.md
 sql	table/partitions.sql	1	predates the budget of test/README.md
 sql	table/plan.sql	1	predates the budget of test/README.md
-sql	table/preagg/basic.sql	4	predates the budget of test/README.md
 sql	table/preagg/minmax.sql	1	predates the budget of test/README.md
 sql	table/space.sql	4	predates the budget of test/README.md
 sql	table/text_filter.sql	1	predates the budget of test/README.md

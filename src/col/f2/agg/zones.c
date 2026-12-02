@@ -168,16 +168,27 @@ star_zone_tests(const SiftAggStarRun *star, const SiftColSchema *schema, const i
 			}
 			zones[(*n)++] = (SiftColPrune) {.any = true,.nkids = push[i].nranges,.kids = kids};
 		}
-		else if (table && push[i].kind == SSP_RANGE)
+		else if (table && (push[i].kind == SSP_RANGE || push[i].kind == SSP_EXACT))
 		{
-			SiftColPred *preds = palloc(2 * sizeof(SiftColPred));
+			const bool	exact = push[i].kind == SSP_EXACT && push[i].nkeys > 0 && push[i].nkeys <= 256 &&
+				(push[i].keys != NULL || push[i].rows != NULL);
+			SiftColPred *preds = palloc((exact ? 3 : 2) * sizeof(SiftColPred));
 			SiftColValue *vals = palloc0(2 * sizeof(SiftColValue));
+			int			npreds = 2;
 
 			vals[0].v.i = push[i].lo;
 			vals[1].v.i = push[i].hi;
 			preds[0] = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_GE,.nvals = 1,.vals = &vals[0]};
 			preds[1] = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_LE,.nvals = 1,.vals = &vals[1]};
-			zones[(*n)++] = (SiftColPrune) {.preds = preds,.npreds = 2};
+			if (exact)
+			{
+				SiftColValue *in_vals = palloc0(push[i].nkeys * sizeof(SiftColValue));
+
+				for (uint32 j = 0; j < push[i].nkeys; j++)
+					in_vals[j].v.i = push[i].keys != NULL ? push[i].keys[j] : (int64) dim[i]->col[key[i]][push[i].rows[j]];
+				preds[npreds++] = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_IN,.nvals = (int) push[i].nkeys,.vals = in_vals};
+			}
+			zones[(*n)++] = (SiftColPrune) {.preds = preds,.npreds = npreds};
 		}
 	}
 }

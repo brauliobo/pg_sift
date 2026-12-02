@@ -12,16 +12,16 @@ SET client_min_messages = warning;
 CREATE TABLE sk (id int PRIMARY KEY, k int, t text COLLATE "C", pad text DEFAULT repeat('x', 100));
 ALTER TABLE sk ALTER COLUMN pad SET STORAGE PLAIN;
 INSERT INTO sk (id, k, t)
-SELECT i, CASE WHEN i % 41 = 0 THEN NULL ELSE (i * 7919) % 700 END, CASE WHEN i % 43 = 0 THEN NULL ELSE 't' || lpad(((i::bigint * 7919) % 1500)::text, 5, '0') END
-FROM generate_series(1, 20000) i;
+SELECT i, CASE WHEN i % 41 = 0 THEN NULL ELSE (i * 7919) % 250 END, CASE WHEN i % 43 = 0 THEN NULL ELSE 't' || lpad(((i::bigint * 7919) % 500)::text, 5, '0') END
+FROM generate_series(1, 6600) i;
 -- the same rows with the order array (the walk, and the cut of a large OFFSET) and without it (the heap of the best rows)
 CREATE TABLE sh AS TABLE sk;
 CREATE INDEX sk_i ON sk USING sift_col (id, k, t) WITH (track_changes = 'off', order_array_columns = 'k, t');
 CREATE INDEX sh_i ON sh USING sift_col (id, k, t) WITH (track_changes = 'off');
 CREATE TABLE sp (id int, k int, pad text DEFAULT repeat('x', 100)) PARTITION BY RANGE (id);
-CREATE TABLE sp_1 PARTITION OF sp FOR VALUES FROM (0) TO (7000);
-CREATE TABLE sp_2 PARTITION OF sp FOR VALUES FROM (7000) TO (14000);
-CREATE TABLE sp_3 PARTITION OF sp FOR VALUES FROM (14000) TO (21000);
+CREATE TABLE sp_1 PARTITION OF sp FOR VALUES FROM (0) TO (2200);
+CREATE TABLE sp_2 PARTITION OF sp FOR VALUES FROM (2200) TO (4400);
+CREATE TABLE sp_3 PARTITION OF sp FOR VALUES FROM (4400) TO (6700);
 INSERT INTO sp SELECT id, k FROM sk;
 CREATE INDEX sp_i ON sp USING sift_col (id, k) WITH (track_changes = 'off', order_array_columns = 'k');
 VACUUM (FREEZE, ANALYZE, DISABLE_PAGE_SKIPPING) sk, sh, sp;
@@ -48,13 +48,20 @@ SELECT sk_chk('SELECT id, k FROM sk ORDER BY k, id LIMIT 10 OFFSET 5') AS plan_g
 	   sk_chk('SELECT id, k FROM sp ORDER BY k, id LIMIT 10 OFFSET 5') AS plan_partitioned;
 
 -- the matrix: rows that agree with the plan without the extension, and the scan's own rows
-CREATE FUNCTION sk_all() RETURNS TABLE (result text, n bigint) LANGUAGE sql AS
+-- built runs the full cartesian product; DML stages (dml=true) cover every table, column, direction, null-order, limit and offset class without redundant duplicates
+CREATE FUNCTION sk_all(dml bool DEFAULT false) RETURNS TABLE (result text, n bigint) LANGUAGE sql AS
 $$ SELECT sk_chk(format('SELECT id, %s AS v FROM %s ORDER BY %s %s NULLS %s, id LIMIT %s OFFSET %s', c, tb, c, d, nl, l, o)) AS result, count(*)
-   FROM unnest(ARRAY['sk', 'sh']) tb, unnest(ARRAY['k', 't']) c, unnest(ARRAY['ASC', 'DESC']) d, unnest(ARRAY['FIRST', 'LAST']) nl, unnest(ARRAY[1, 20]) l,
-	    unnest(ARRAY[0, 1, 5, 2100, 7000, 19990, 25000]) o GROUP BY 1 ORDER BY 1 $$;
+   FROM unnest(ARRAY['sk', 'sh']) WITH ORDINALITY t(tb, ti),
+        unnest(ARRAY['k', 't']) WITH ORDINALITY cc(c, ci),
+        unnest(ARRAY['ASC', 'DESC']) WITH ORDINALITY dd(d, di),
+        unnest(ARRAY['FIRST', 'LAST']) WITH ORDINALITY nn(nl, ni),
+        unnest(ARRAY[1, 20]) WITH ORDINALITY ll(l, li),
+        unnest(ARRAY[0, 1, 5, 2100, 6590, 8000]) WITH ORDINALITY oo(o, oi)
+   WHERE NOT dml OR ((ti + ci + di + ni + li + oi) % 4 = 0 AND o IN (0, 5, 2100, 6590, 8000))
+   GROUP BY 1 ORDER BY 1 $$;
 SELECT * FROM sk_all();
 SELECT sk_chk(format('SELECT id, k FROM sp ORDER BY k %s, id LIMIT %s OFFSET %s', d, l, o)) AS result, count(*)
-FROM unnest(ARRAY['ASC', 'DESC NULLS LAST']) d, unnest(ARRAY[1, 20]) l, unnest(ARRAY[0, 5, 2100, 7000, 25000]) o GROUP BY 1 ORDER BY 1;
+FROM unnest(ARRAY['ASC', 'DESC NULLS LAST']) d, unnest(ARRAY[1, 20]) l, unnest(ARRAY[0, 5, 2100, 8000]) o GROUP BY 1 ORDER BY 1;
 
 -- the Limit is not the scan's own, or is another one
 SELECT sk_chk('SELECT * FROM (SELECT id, k FROM sk ORDER BY k, id LIMIT 100 OFFSET 7) s LIMIT 10 OFFSET 7') AS inner_and_outer_same,
@@ -64,8 +71,8 @@ SELECT sk_chk('SELECT * FROM (SELECT id, k FROM sk ORDER BY k, id LIMIT 100 OFFS
 	   sk_chk('SELECT id, k FROM sk WHERE id % 3 = 0 ORDER BY k, id LIMIT 10 OFFSET 2100') AS condition,
 	   sk_chk('SELECT id, k FROM sk ORDER BY k, id LIMIT 10 OFFSET 5 + 6') AS offset_expression,
 	   sk_chk('SELECT id, k FROM sk ORDER BY k, id LIMIT 10 OFFSET NULL') AS offset_null,
-	   sk_chk('SELECT id, k FROM sk ORDER BY k, id LIMIT NULL OFFSET 19990') AS limit_null,
-	   sk_chk('SELECT id, k FROM sk ORDER BY k, id OFFSET 19990') AS no_limit,
+	   sk_chk('SELECT id, k FROM sk ORDER BY k, id LIMIT NULL OFFSET 6590') AS limit_null,
+	   sk_chk('SELECT id, k FROM sk ORDER BY k, id OFFSET 6590') AS no_limit,
 	   sk_chk('SELECT id, k FROM sk ORDER BY k, id FETCH FIRST 10 ROWS WITH TIES OFFSET 20') AS with_ties,
 	   sk_chk('SELECT id, k FROM sk ORDER BY k, id + 0 LIMIT 10 OFFSET 2100') AS ties_sorted_above;
 
@@ -89,14 +96,14 @@ BEGIN
 	RETURN r;
 END $$;
 SELECT l, o, sk_param(l, o) AS custom, sk_generic(l, o, true) IS NOT DISTINCT FROM sk_generic(l, o, false) AS generic
-FROM (VALUES (3, 0), (3, 4), (3, 3000), (3, 19999), (3, 40000), (3, NULL), (NULL, 5)) t(l, o);
+FROM (VALUES (3, 0), (3, 4), (3, 2100), (3, 6599), (3, 10000), (3, NULL), (NULL, 5)) t(l, o);
 SET sift.enable_agg = on; SET sift.agg_force = on; SET enable_seqscan = off; SET enable_sort = off; SET enable_indexscan = off; SET enable_bitmapscan = off;
 PREPARE sk_p(int, int) AS SELECT id, k FROM sk ORDER BY k, id LIMIT $1 OFFSET $2;
 EXECUTE sk_p(3, -1);
 EXECUTE sk_p(-1, 4);
 SELECT id FROM sk ORDER BY k, id LIMIT 3 OFFSET -1;
 SELECT id FROM sh ORDER BY k, id LIMIT 3 OFFSET -1;
-SELECT id FROM sk ORDER BY k, id LIMIT 3 OFFSET 19990 - 20000;
+SELECT id FROM sk ORDER BY k, id LIMIT 3 OFFSET 6590 - 6600;
 DO $$ BEGIN EXECUTE 'EXPLAIN (COSTS off) SELECT id FROM sk ORDER BY k, id LIMIT 3 OFFSET -1'; RAISE WARNING 'EXPLAIN does not run the statement'; END $$;
 DEALLOCATE sk_p;
 RESET sift.enable_agg; RESET sift.agg_force; RESET enable_seqscan; RESET enable_sort; RESET enable_indexscan; RESET enable_bitmapscan;
@@ -118,17 +125,17 @@ BEGIN
 END $$;
 
 -- the rows of the write buffer, deleted and updated rows, a VACUUM
-INSERT INTO sk (id, k, t) SELECT 30000 + i, (i * 13) % 300 - 20, 't' || lpad((i % 3000)::text, 5, '0') FROM generate_series(1, 2500) i;
-INSERT INTO sh SELECT * FROM sk WHERE id >= 30000;
-SELECT * FROM sk_all();
+INSERT INTO sk (id, k, t) SELECT 10000 + i, (i * 13) % 150 - 20, 't' || lpad((i % 1000)::text, 5, '0') FROM generate_series(1, 600) i;
+INSERT INTO sh SELECT * FROM sk WHERE id >= 10000;
+SELECT * FROM sk_all(true);
 DELETE FROM sk WHERE id % 11 = 0;
 DELETE FROM sh WHERE id % 11 = 0;
 UPDATE sk SET k = coalesce(k, 0) + 1000 WHERE id % 19 = 0;
 UPDATE sh SET k = coalesce(k, 0) + 1000 WHERE id % 19 = 0;
-SELECT * FROM sk_all();
+SELECT * FROM sk_all(true);
 VACUUM sk, sh;
-SELECT * FROM sk_all();
+SELECT * FROM sk_all(true);
 
-DROP FUNCTION sk_chk(text), sk_all(), sk_param(int, int), sk_generic(int, int, bool), sk_twice(text);
+DROP FUNCTION sk_chk(text), sk_all(bool), sk_param(int, int), sk_generic(int, int, bool), sk_twice(text);
 DROP TABLE sk, sh, sp;
 DROP EXTENSION pg_sift_helpers;

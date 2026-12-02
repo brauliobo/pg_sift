@@ -182,6 +182,20 @@ sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *
 	return (ops != NULL && ops->cached_open != NULL && ops->cached_open(relid) ? SIFT_CACHED_OPEN_OPS : SIFT_OPEN_OPS) * cpu_operator_cost;
 }
 
+double
+sift_agg_join_fanout(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec)
+{
+	const double base_rows = rel != NULL ? Max(rel->rows, 1.0) : 1.0;
+	double		fanout = 1.0;
+
+	if (root == NULL || rel == NULL || spec == NULL || spec->ext == NULL)
+		return 1.0;
+	foreach_ptr(RelOptInfo, jr, root->join_rel_list)
+		if (bms_is_member(rel->relid, jr->relids))
+			fanout = Max(fanout, jr->rows / base_rows);
+	return fanout;
+}
+
 void
 sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total)
 {
@@ -194,7 +208,7 @@ sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total)
 		.b_dec = decoded * Max(in->ncols_read, 1) * sizeof(int64),
 		.b_io = decoded * Max(in->ncols_read, 1) * sizeof(int64),
 		.n_groups = Max(in->groups, 1.0),
-		.f_join = 1.0,
+		.f_join = in->f_join > 1.0 ? in->f_join : 1.0,
 		.r_bw_cpu = SIFT_COST_R_BW_CPU,
 		.f_cold = sift_agg_cold_share(in->pages),
 		.qual_row = in->qual_row,

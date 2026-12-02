@@ -81,7 +81,10 @@ wrap_next(SiftAggSource *s, SiftAggBatch *out)
 		kept = sift_sip_probe_vec_adapt(w->sip, &w->ps, &out->col[w->key_slot], w->mask);
 
 		if (w->stats != NULL)
-			*w->stats = w->ps.stats;
+		{
+			w->stats->rows_in = w->ps.stats.rows_in;
+			w->stats->rows_out = w->ps.stats.rows_out;
+		}
 		if (kept == 0)
 			continue;
 		out->mask = w->mask;
@@ -464,7 +467,7 @@ sip_run(SipState *st, EState *estate)
 {
 	const List *ints = linitial(st->priv);
 	const List *pushed = list_nth(st->priv, PRIV_FACT_QUALS);
-	SiftAggInput in;
+	SiftAggInput in = {0};
 	SiftAggVexpr quals;
 	const bool	is_table = list_nth_int(ints, 7);
 	Relation	source = sift_agg_source_open((Oid) list_nth_int(ints, 0), is_table, AccessShareLock, &in);
@@ -481,9 +484,13 @@ sip_run(SipState *st, EState *estate)
 	compiled = (slot = sift_agg_input_add_var(&in, key)) >= 0 && sift_agg_vexpr_quals(st->cx, pushed, (Index) list_nth_int(ints, 1), estate->es_param_list_info, &in, &quals);
 	SIFT_INVARIANT(compiled, "the filtered scan of relation %u is not compiled", (Oid) list_nth_int(ints, 0));
 	st->sip = sip_build(st, estate, in.col[slot].type);
+	st->stats = (SiftSipStats) {0};
 	st->ran = true;
 	if (sift_sip_is_empty(st->sip))
 		return;
+	in.sip = st->sip;
+	in.sip_slot = slot;
+	in.sip_stats = &st->stats;
 	st->src = sift_agg_sip_wrap(st->cx, sift_agg_rel_open(estate, &in, pushed == NIL ? NULL : &quals, false), st->sip, slot, &st->stats);
 }
 
@@ -575,6 +582,8 @@ sip_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (st->ran)
 	{
 		ExplainPropertyInteger("Join Key Filters", NULL, 1, es);
+		if (st->stats.granules_pruned > 0)
+			sift_agg_explain_count(es, "Granules Pruned", (int64) st->stats.granules_pruned);
 		sift_agg_explain_count(es, "Rows Before Join Filter", (int64) st->stats.rows_in);
 		sift_agg_explain_count(es, "Rows After Join Filter", (int64) st->stats.rows_out);
 	}

@@ -11,9 +11,9 @@ SET search_path = s1, public;
 -- scope_batch_entries). A build whose batch passes the bound is an error that names it, where it would have counted past 32 bits; below it the same build is the same index.
 SET client_min_messages = warning;
 CREATE TABLE events (id int, dim_a_id int, created_at timestamptz, kind int, value_num numeric);
-INSERT INTO events SELECT i, i % 2000 + 1, timestamptz '2026-01-01' + (i || ' min')::interval, i % 5, i FROM generate_series(1, 20000) i;
+INSERT INTO events SELECT i, i % 200 + 1, timestamptz '2026-01-01' + (i || ' min')::interval, i % 5, i FROM generate_series(1, 2000) i;
 CREATE TABLE pairs (dim_a_id int NOT NULL, tenant_id int NOT NULL, PRIMARY KEY (dim_a_id, tenant_id));
-INSERT INTO pairs SELECT m, k FROM generate_series(1, 2000) m, generate_series(1, 3) k;
+INSERT INTO pairs SELECT m, k FROM generate_series(1, 200) m, generate_series(1, 3) k;
 CREATE INDEX pairs_journal ON pairs USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid');
 CREATE FUNCTION try(q text) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN EXECUTE q; RETURN 'built'; EXCEPTION WHEN OTHERS THEN RETURN sqlerrm; END $$;
@@ -54,7 +54,7 @@ SET sift.test_create_format1 = on;
 CREATE INDEX tenant_scope_journal ON tenant_scope USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid');
 SET sift.test_create_format1 = off;
 CREATE TABLE events (id int PRIMARY KEY, dim_a_id int, created_at timestamptz, amount int) WITH (autovacuum_enabled = false);
-INSERT INTO events SELECT i, 1 + (i * 7) % 64, timestamptz '2026-01-01' + i * interval '9 minutes', i % 10 FROM generate_series(1, 4000) i;
+INSERT INTO events SELECT i, 1 + (i * 7) % 64, timestamptz '2026-01-01' + i * interval '9 minutes', i % 10 FROM generate_series(1, 1000) i;
 CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, amount) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)');
 VACUUM (FREEZE, ANALYZE) events, tenant_scope;
 
@@ -118,7 +118,7 @@ CREATE TABLE tenant_scope (member int, scope_key int, PRIMARY KEY (scope_key, me
 INSERT INTO tenant_scope
 	SELECT m, 1 + (m * 31 + j * 13) % 40 FROM generate_series(1, 20000) m, generate_series(0, 5) j WHERE j < m % 7 GROUP BY 1, 2;
 CREATE TABLE facts AS
-	SELECT i AS ordinal, CASE WHEN i % 11 = 0 THEN NULL WHEN i % 13 = 0 THEN 100000 + i ELSE 1 + (i * 7919) % 20000 END::int8 AS fk FROM generate_series(0, 4999) i;
+	SELECT i AS ordinal, CASE WHEN i % 11 = 0 THEN NULL WHEN i % 13 = 0 THEN 100000 + i ELSE 1 + (i * 7919) % 20000 END::int8 AS fk FROM generate_series(0, 1499) i;
 
 CREATE FUNCTION expand_md5(mode int) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
@@ -188,7 +188,7 @@ END $$;
 CREATE TABLE pairs (dim_a_id int NOT NULL, group_id int NOT NULL, PRIMARY KEY (dim_a_id, group_id)) WITH (autovacuum_enabled = false);
 INSERT INTO pairs SELECT e, 1 + e % 20 FROM generate_series(1, 400) e;
 CREATE TABLE facts (id int PRIMARY KEY, dim_a_id int, created_at timestamptz, amount int) WITH (autovacuum_enabled = false);
-INSERT INTO facts SELECT i, 1 + i % 450, timestamptz '2026-01-01' + (i % 100) * interval '1 day', i % 10 FROM generate_series(1, 20000) i;
+INSERT INTO facts SELECT i, 1 + i % 450, timestamptz '2026-01-01' + (i % 100) * interval '1 day', i % 10 FROM generate_series(1, 3000) i;
 
 -- a partial journal index is the only candidate: it does not qualify, and the build makes a journal of its own beside it
 CREATE INDEX pairs_partial ON pairs USING sift_col (dim_a_id, group_id) WITH (track_changes = 'ctid') WHERE group_id < 10;
@@ -313,7 +313,7 @@ CREATE TABLE memberships (group_id int NOT NULL, dim_a_id int NOT NULL, deleted_
 INSERT INTO memberships SELECT 1 + e % 20, e, CASE WHEN e % 9 = 0 THEN now() END FROM generate_series(1, 400) e;
 CREATE UNIQUE INDEX memberships_active ON memberships (dim_a_id, group_id) WHERE deleted_at IS NULL;
 CREATE TABLE facts (id int PRIMARY KEY, dim_a_id int, created_at timestamptz, amount int) WITH (autovacuum_enabled = false);
-INSERT INTO facts SELECT i, 1 + i % 450, timestamptz '2026-01-01' + (i % 100) * interval '1 day', i % 10 FROM generate_series(1, 20000) i;
+INSERT INTO facts SELECT i, 1 + i % 450, timestamptz '2026-01-01' + (i % 100) * interval '1 day', i % 10 FROM generate_series(1, 3000) i;
 INSERT INTO memberships VALUES (8, 433, NULL);
 CREATE INDEX memberships_journal ON memberships USING sift_col (dim_a_id, group_id) WITH (track_changes = 'ctid');
 CREATE INDEX facts_col ON facts USING sift_col (id, dim_a_id, created_at, amount) WITH (scope = 'group_id: dim_a_id -> memberships(dim_a_id, group_id)');

@@ -571,7 +571,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 				keyed,
 				rows;
 
-	if (!sift_enable_agg)
+	if (!sift_enable_agg || parse->rowMarks != NIL || parse->hasModifyingCTE || parse->commandType == CMD_UTILITY)
 		return plan_query(SIFT_PLANNER_ARGS(parse));
 	memo.rels = scan_memo_table("sift scannable relations", sizeof(Oid), sizeof(RelRead));
 	scan = (ScanWalk) {.memo = &memo};
@@ -582,6 +582,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		hash_destroy(memo.rels);
 		return plan_query(SIFT_PLANNER_ARGS(parse));
 	}
+	const bool	has_cte = memo.ctes != NULL;
+
 	if (parse->commandType == CMD_SELECT)
 		sift_agg_drop_unused_laterals(parse);
 	if (parse->commandType == CMD_SELECT && sift_json_build_object_calls(parse))
@@ -591,12 +593,15 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	MemoryContextSwitchTo(cx);
 	alt = copyObject(parse);
 	w.top = alt;
-	memo.collect_with = true;
-	scan = (ScanWalk) {.memo = &memo};
-	reads_scannable_walker((Node *) alt, &scan);
-	foreach_ptr(Query, q, memo.with_queries)
-		mark_ctes(q, &w);
-	clear_cte_memo(&memo);
+	if (has_cte)
+	{
+		memo.collect_with = true;
+		scan = (ScanWalk) {.memo = &memo};
+		reads_scannable_walker((Node *) alt, &scan);
+		foreach_ptr(Query, q, memo.with_queries)
+			mark_ctes(q, &w);
+		clear_cte_memo(&memo);
+	}
 	hash_destroy(memo.rels);
 
 	priced = w.found > w.scope_keys;
@@ -617,7 +622,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	scoped = sift_agg_scope && sift_agg_scope_rewrite(alt, true) && !priced && w.scope_keys == 0;
 	priced |= sift_agg_distinct_semi_scope(alt, true);
 	priced |= scoped | keyed;
-	if (!priced && rows)
+	if (!priced && rows && !equal(alt, parse) && !agg_query_reads_rls(parse))
 	{
 		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
 		MemoryContextSwitchTo(caller);
@@ -628,7 +633,9 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	}
 	MemoryContextSwitchTo(caller);
 	plain = plan_query(SIFT_PLANNER_ARGS(parse));
-	if (!priced)
+	if (!priced || equal(alt, parse) ||
+		(!keyed && agg_query_reads_rls(parse)) ||
+		(scoped && !keyed && w.found == 0 && sift_agg_scope_planned(plain)))
 	{
 		MemoryContextDelete(cx);
 		return plain;

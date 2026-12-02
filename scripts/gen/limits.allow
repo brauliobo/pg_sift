@@ -309,3 +309,9 @@ SIFT_BRIDGE_MAX_OLD	retired parts recorded per compaction-bridge entry (32 in co
 SIFT_BRIDGE_MAX_NEW	replacement parts recorded per compaction-bridge entry (8 in col/f2/scope/bridge.h): larger batches omit the bridge and fall back safely, the rows are the same
 CACHE_MAX_CONTAINERS	fixed table of tracked cache parent MemoryContexts (SIFT_CACHE_MAX_KINDS + 16 in core/cachebudget.c): sizes internal O(1) accounting slots, never refuses statements
 PACER_DB_SLOTS	per-database foreground pacer slots (64 in core/maint/pacer.c): isolates per-database load tracking; hash collisions conservatively share deferral state without refusing statements
+CARD_SHM_SLOTS	shared-memory planner cardinality summary cache slots (16 in col/f2/agg/card.c): evicts least-recently-used slot on fill; misses recompute from parts with identical results
+CARD_SHM_MAX_COLS	maximum per-column NDV entries cached inline per SHM cardinality slot (32 in col/f2/agg/card.c): wider tables omit SHM caching and compute locally without refusing statements
+CARD_SHM_MAX_ZCOLS	maximum per-column folded zone-map arrays cached inline per SHM cardinality slot (16 in col/f2/agg/card.c): wider tables compute zones locally without refusing statements
+CARD_SHM_MAX_PARTS	maximum part zone-map entries cached inline per SHM cardinality slot (32 in col/f2/agg/card.c): larger part counts compute zones locally without refusing statements
+JPATH_CACHE_SLOTS	backend and SHM JSONB path-classification cache slots (64 in col/f2/store/jsonb_member.c): evicts LRU entry on fill; misses rescan parts with identical results
+JPATH_MAX_LEAF	bitmask capacity (512 leaves) for cached JSONB path-classification results (col/f2/store/jsonb_member.c): wider tables bypass the cache and scan parts directly without refusing statements

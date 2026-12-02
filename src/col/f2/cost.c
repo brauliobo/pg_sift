@@ -41,7 +41,7 @@
 #include "storage/bufmgr.h"
 #include "utils/syscache.h"
 
-#define F2_RETURN_ROW_FACTOR	3.0
+#define F2_ROW_CPU_FACTOR	0.5
 
 /* the clauses of the index scan on one column of the index */
 static List *
@@ -251,7 +251,7 @@ point_lookups(PlannerInfo *root, const IndexPath *path, int lead)
 
 /* the scan reads the directory of each value, then the granules its rows are in; the pages of a loop are those of the loops before it: what a later loop reads is what index_pages_fetched says the cache does not hold */
 static void
-point_cost(PlannerInfo *root, const IndexOptInfo *index, double loop_count, double tuples, double sel, int lookups, double share, Cost *total, double *pages)
+point_cost(PlannerInfo *root, const IndexOptInfo *index, double loop_count, double tuples, double sel, int lookups, double share, Cost *startup, Cost *total, double *pages)
 {
 	const double granules = Max(tuples / SIFT_GRANULE_ROWS, 1),
 				touched = Min(granules, Max(tuples * sel, 1)),
@@ -262,6 +262,7 @@ point_cost(PlannerInfo *root, const IndexOptInfo *index, double loop_count, doub
 	if (loop_count > 1.0)
 		io_reuse = sift_cost_clamp(index_pages_fetched(read * loop_count, Max(index->pages, 1), Max((double) index->pages, 1.0), root) / (read * loop_count), 0.02, 1.0);
 	*total = read * random_page_cost * io_reuse + cpu_operator_cost * touched * SIFT_GRANULE_ROWS;
+	*startup = Min(directory * random_page_cost * io_reuse, *total);
 	*pages = touched * *pages / granules;
 }
 
@@ -374,15 +375,14 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	}
 	*indexStartupCost = c.startup;
 	*indexTotalCost = c.total + (lists == NIL ? 0.0 : sift_agg_in_lists_cost(index, lists) * rows * in.f_prune);
-	if (index_only)
-		*indexTotalCost += cpu_index_tuple_cost * F2_RETURN_ROW_FACTOR * Max(sel * rows, 1.0);
+	*indexTotalCost = Max(*indexStartupCost, *indexTotalCost - cpu_index_tuple_cost * (SIFT_COST_ROW_OPS - F2_ROW_CPU_FACTOR) * rows * sel);
 	*indexSelectivity = sel;
 	*indexCorrelation = path->path.pathkeys != NIL && index->sortopfamily != NULL ? lead_correlation(root, index) : 0.0;
 	if (path->path.pathkeys != NIL)
 		*indexTotalCost += cpu_operator_cost * Max(sel * rows, 1.0) * log2(Max(nparts, 2));
 	*indexPages = Max(index->pages, 1);
 	if (lookups > 0)
-		point_cost(root, index, loop_count, rows, sel, lookups, Min(1.0, Max(list_length(path->indexclauses), 1) / (double) Max(index->ncolumns, 1)), indexTotalCost, indexPages);
+		point_cost(root, index, loop_count, rows, sel, lookups, Min(1.0, Max(list_length(path->indexclauses), 1) / (double) Max(index->ncolumns, 1)), indexStartupCost, indexTotalCost, indexPages);
 	index_close(rel, NoLock);
 }
 

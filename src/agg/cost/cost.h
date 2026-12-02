@@ -24,8 +24,11 @@ typedef struct SiftAggCostIn
 	double		f_prune;		/* the share of the granules the quals leave */
 	double		row_frac;		/* the share of the rows kept as rows (write buffers): each is decoded and vetted, whatever the quals leave */
 	double		groups;
+	double		f_join;			/* star-join fanout (>= 1.0; 0 treated as 1.0) */
 	int			ncols_read;		/* the attributes of the host the statement reads: keys, aggregate arguments, quals */
 } SiftAggCostIn;
+
+extern double sift_agg_join_fanout(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec);
 
 extern double sift_agg_range_prune(Oid indexoid, const List *quals);
 extern double sift_agg_range_join_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, const SiftCardStatsView *view, double granules);
