@@ -48,6 +48,14 @@ typedef struct VmClearBatch
 
 static VmClearBatch clear_batch;
 
+/* The size of the map fork from the file: a backend that read the map before VACUUM created or extended the fork keeps the size it saw until it takes a lock it did not hold, reads no
+ * page past it and would leave a bit VACUUM set since standing under its own delete */
+static void
+vm_forget_size(Relation rel)
+{
+	RelationGetSmgr(rel)->smgr_cached_nblocks[VISIBILITYMAP_FORKNUM] = InvalidBlockNumber;
+}
+
 static void
 vm_lock_writer(Relation rel, uint32 stripe)
 {
@@ -78,6 +86,7 @@ sift_tbl_vm_clear(Relation rel, BlockNumber vblock)
 		clear_batch = (VmClearBatch) {.locator = rel->rd_locator,.xid = xid,.base = base};
 	if (clear_batch.cleared & bit)
 		return;
+	vm_forget_size(rel);
 	if (visibilitymap_get_status(rel, vblock, &vmbuf) != 0)
 		(void) sift_vm_apply_clear(rel, vmbuf, vblock);
 	if (BufferIsValid(vmbuf))
@@ -119,6 +128,7 @@ sift_tbl_vm_clear_ranges(Relation rel, SiftVmClearRange *ranges, int n)
 		for (uint32 w = 0; w < count; w++)
 			vm_lock_writer(rel, (from + w) % SIFT_VM_LOCK_SLOTS);
 	}
+	vm_forget_size(rel);
 	while (first < n)
 	{
 		uint64		words[SIFT_VM_WORDS_PER_PAGE] = {0};
