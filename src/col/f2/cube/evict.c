@@ -222,9 +222,9 @@ spill_l2_down_to(SiftScopeBuild *b, Size target)
 }
 
 /*
- * Keeps open L1 nodes (<= 3/4 budget) and L2 month/day accumulators (<= 1/4 budget)
- * within budget using hysteresis and largest-first victim selection, reclaiming L2
- * memory before breaking immature open_small L1 nodes.
+ * Keeps open L1 nodes and L2 month/day accumulators within 3/4 of budget (leaving 1/4 for
+ * un-evictable base state) using 3/4 hysteresis and largest-first victim selection, reclaiming
+ * L2 memory before breaking immature open_small L1 nodes.
  */
 void
 sift_sbld_evict_if_over(SiftScopeBuild *b)
@@ -232,10 +232,11 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 	const bool	can_spill = temp_file_limit != 0;
 	const Size	l2m_hi = b->budget / 4;
 	const Size	l2m_lo = (l2m_hi * 3) / 4;
-	const Size	open_hi = (b->budget * 3) / 4;
+	Size		open_hi;
 
 	if (can_spill && b->l2m_live > l2m_hi)
 		spill_l2_down_to(b, l2m_lo);
+	open_hi = b->l2m_live < l2m_hi ? (b->budget * 3) / 4 - b->l2m_live : b->budget / 2;
 	while (b->open_live > open_hi)
 	{
 		uint32		ord = sift_mheap_top(&b->open);
@@ -249,6 +250,7 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 		b->stats.evictions++;
 		if (can_spill && b->l2m_live > l2m_hi)
 			spill_l2_down_to(b, l2m_lo);
+		open_hi = b->l2m_live < l2m_hi ? (b->budget * 3) / 4 - b->l2m_live : b->budget / 2;
 	}
 	b->stats.peak_live = Max(b->stats.peak_live, b->live);
 }

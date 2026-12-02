@@ -74,16 +74,17 @@ BEGIN
 END $$;
 CREATE TEMP TABLE baselines (
 	q1_t0 bigint, q2_t0 bigint, q3_t0 bigint, q4_t0 bigint, q5a_t0 bigint, q5b_t0 bigint,
-	q5a_t1 bigint, q5b_t1 bigint
+	q5a_t1 bigint, q5b_t1 bigint, refusals_t0 bigint
 );
--- T0: Baseline SeqScan buffers for Q1..Q5.
-INSERT INTO baselines (q1_t0, q2_t0, q3_t0, q4_t0, q5a_t0, q5b_t0) VALUES (
+-- T0: Baseline SeqScan buffers for Q1..Q5 and cluster-wide SHM pool refusals prior to this test.
+INSERT INTO baselines (q1_t0, q2_t0, q3_t0, q4_t0, q5a_t0, q5b_t0, refusals_t0) VALUES (
 	query_buffers('SELECT count(*), sum(value_num) FROM events WHERE tenant_id = 42', true),
 	query_buffers('SELECT tenant_id, count(*), sum(value_num) FROM events WHERE tenant_id BETWEEN 40 AND 44 AND event_date >= date ''2025-03-01'' AND event_date < date ''2025-04-01'' GROUP BY tenant_id', true),
 	query_buffers('SELECT doc->>''kind'', count(*) FROM events WHERE (doc->>''val'')::int BETWEEN 10 AND 19 GROUP BY 1', true),
 	query_buffers('SELECT status, count(*), sum(value_num) FROM events GROUP BY status', true),
 	query_buffers('SELECT count(*), sum(e.value_num) FROM events e JOIN dim_a d ON d.tenant_id = e.tenant_id WHERE d.grp_id = 3', true),
-	query_buffers('SELECT e.id, e.event_ts FROM events e JOIN dim_a d ON d.tenant_id = e.tenant_id WHERE d.grp_id = 3 ORDER BY e.event_ts DESC LIMIT 10', true)
+	query_buffers('SELECT e.id, e.event_ts FROM events e JOIN dim_a d ON d.tenant_id = e.tenant_id WHERE d.grp_id = 3 ORDER BY e.event_ts DESC LIMIT 10', true),
+	(SELECT coalesce(sum(refusals), 0) FROM sift.shared_memory_pools())
 );
 SELECT q1_t0 > 100 AND q2_t0 > 100 AND q3_t0 > 100 AND q4_t0 > 100 AND q5a_t0 > 100 AS t0_measured
 FROM baselines;
@@ -210,10 +211,10 @@ BEGIN
 	  AND sift_helpers.plan_heap_rereads_forced_on('SELECT count(*), sum(value_num) FROM events WHERE tenant_id = 42') = 0;
 	RETURN NEXT;
 
-	-- I8: Repeated Q1 hits backend/SHM caches with strictly fewer buffers and zero SHM pool refusals.
+	-- I8: Repeated Q1 hits backend/SHM caches with strictly fewer buffers and zero new SHM pool refusals.
 	q1_buf_warm := query_buffers('SELECT count(*), sum(value_num) FROM events WHERE tenant_id = 42');
 	SELECT q1_buf_warm < q1_buf
-	   AND (SELECT count(*) > 0 AND coalesce(sum(refusals), 1) = 0 FROM sift.shared_memory_pools())
+	   AND (SELECT count(*) > 0 AND coalesce(sum(refusals), -1) = base.refusals_t0 FROM sift.shared_memory_pools())
 	INTO i8_ok;
 	check_name := tag || '_I8_pin_cache_and_pools'; ok := i8_ok; RETURN NEXT;
 

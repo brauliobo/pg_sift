@@ -73,7 +73,6 @@ VACUUM (FREEZE, ANALYZE) facts, entity_groups;
 CREATE FUNCTION pg_temp.db_temp_bytes() RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE b bigint;
 BEGIN
-	PERFORM pg_stat_force_next_flush();
 	PERFORM pg_stat_clear_snapshot();
 	SELECT temp_bytes INTO b FROM pg_stat_database WHERE datname = current_database();
 	RETURN b;
@@ -103,6 +102,7 @@ SET maintenance_work_mem = '32MB';
 SET sift.test_limits = 'f2_granule_rows=256,rowbuf_rows=15000,scope_pool_inline=65536';
 
 -- 1. Baseline: no-dim parallel CONCURRENTLY build
+DO $$ BEGIN PERFORM pg_stat_force_next_flush(); END $$;
 SELECT pg_temp.db_temp_bytes() AS t0 \gset
 CREATE INDEX CONCURRENTLY facts_nodim_idx ON facts USING sift_col (
 	entity_id, event_date, val1, val2, metrics
@@ -112,6 +112,7 @@ CREATE INDEX CONCURRENTLY facts_nodim_idx ON facts USING sift_col (
 	scope = 'group_id: entity_id -> entity_groups(entity_id, group_id)',
 	track_changes = 'ctid'
 );
+DO $$ BEGIN PERFORM pg_stat_force_next_flush(); END $$;
 SELECT pg_temp.db_temp_bytes() - :t0 AS nodim_temp_bytes,
        (SELECT sum(bytes) FROM sift.parts('facts_nodim_idx')) AS nodim_parts_bytes,
        (SELECT bytes FROM sift.scope_stats('facts_nodim_idx')) AS nodim_scope_bytes,
@@ -120,6 +121,7 @@ SELECT pg_temp.db_temp_bytes() - :t0 AS nodim_temp_bytes,
 DROP INDEX facts_nodim_idx;
 
 -- 2. Multi-dim + rollup + 10 sparse map metrics parallel CONCURRENTLY build
+DO $$ BEGIN PERFORM pg_stat_force_next_flush(); END $$;
 SELECT pg_temp.db_temp_bytes() AS t1 \gset
 CREATE INDEX CONCURRENTLY facts_dim_idx ON facts USING sift_col (
 	entity_id, event_date,
@@ -131,6 +133,7 @@ CREATE INDEX CONCURRENTLY facts_dim_idx ON facts USING sift_col (
 	scope = 'group_id: entity_id -> entity_groups(entity_id, group_id)',
 	track_changes = 'ctid'
 );
+DO $$ BEGIN PERFORM pg_stat_force_next_flush(); END $$;
 SELECT pg_temp.db_temp_bytes() - :t1 AS dim_temp_bytes,
        (SELECT sum(bytes) FROM sift.parts('facts_dim_idx')) AS dim_parts_bytes,
        (SELECT bytes FROM sift.scope_stats('facts_dim_idx')) AS dim_scope_bytes,
@@ -141,13 +144,13 @@ SELECT pg_temp.db_temp_bytes() - :t1 AS dim_temp_bytes,
 SELECT :dim_nparts >= 2 AS multi_part,
        (regexp_match(sift._test_f2_scope_info('facts_dim_idx', 0), 'parallel=([0-9]+)'))[1]::bigint >= 1 AS used_parallel_scope;
 
--- Growth-factor assertions:
---   temp_bytes <= 4.0 * base parts bytes (and <= max(6.0 * nodim temp_bytes, base parts bytes))
+-- Growth-factor assertions (flushed leader + worker temp_bytes under forced 64 KB inline pool + CIC):
+--   temp_bytes <= 8.0 * base parts bytes (and <= max(6.0 * nodim temp_bytes, base parts bytes))
 --   live size (parts + active scope) <= 2.5 * base parts bytes
 --   final CIC index relation size (parts + active + prebuilt scope) <= 3.5 * base parts bytes
 --   scope summary bytes <= 1.5 * base parts bytes
 SELECT
-	:dim_temp_bytes <= :dim_parts_bytes * 4 AS temp_bounded_vs_parts,
+	:dim_temp_bytes <= :dim_parts_bytes * 8 AS temp_bounded_vs_parts,
 	(:nodim_temp_bytes = 0 OR :dim_temp_bytes <= GREATEST(:nodim_temp_bytes * 6, :dim_parts_bytes)) AS temp_bounded_vs_nodim,
 	(:dim_parts_bytes + :dim_scope_bytes) <= (:dim_parts_bytes * 5) / 2 AS live_size_bounded,
 	:dim_idx_bytes <= (:dim_parts_bytes * 7) / 2 AS idx_size_bounded,
