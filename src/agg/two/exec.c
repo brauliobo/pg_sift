@@ -184,7 +184,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	CustomScanState *css;
 	SiftAggState *ist;
 	SiftTwoCellsPlan plan;
-	SiftAggSpec outer_spec;
+	SiftAggSpec *outer_spec;
 	SiftAggCall *outer_aggs;
 	TwoFold    *fold;
 	uint64		grans0;
@@ -215,14 +215,15 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 			return false;
 	if (!sift_agg_two_cells_plan(st->spec, st->inputs, ist->spec, sub_tlist, css->ss.ps.plan->targetlist, st->id_attno, &plan))
 		return false;
-	outer_spec = *st->spec;
-	outer_aggs = palloc(Max(outer_spec.naggs, 1) * sizeof(SiftAggCall));
-	memcpy(outer_aggs, st->spec->agg, Max(outer_spec.naggs, 1) * sizeof(SiftAggCall));
-	for (int j = 0; j < outer_spec.naggs; j++)
+	outer_spec = MemoryContextAlloc(st->gcx, sizeof(SiftAggSpec));
+	*outer_spec = *st->spec;
+	outer_aggs = MemoryContextAlloc(st->gcx, Max(outer_spec->naggs, 1) * sizeof(SiftAggCall));
+	memcpy(outer_aggs, st->spec->agg, Max(outer_spec->naggs, 1) * sizeof(SiftAggCall));
+	for (int j = 0; j < outer_spec->naggs; j++)
 		if ((plan.rewrite_dist_id >> j) & 1)
 			outer_aggs[j].kind = plan.agg[j].src == STWO_AGG_FACT_COUNT ? SAGG_COUNT_STAR : SAGG_COUNT;
-	outer_spec.agg = outer_aggs;
-	fold = sift_two_fold_new(&outer_spec, st->inputs, estate, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+	outer_spec->agg = outer_aggs;
+	fold = sift_two_fold_new(outer_spec, st->inputs, estate, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
 	grans0 = ist->stats.grans_preagg;
 	for (int k = 0; k < ist->nsources; k++)
 	{
@@ -235,7 +236,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 
 		if (src->nrt > 0)
 			ExecIndexEvalRuntimeKeys(css->ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
-		ok = src->ops->jsonb->unnest_two_level(&outer_spec, sift_two_fold_group(fold), &plan, src->spec, igroup,
+		ok = src->ops->jsonb->unnest_two_level(outer_spec, sift_two_fold_group(fold), &plan, src->spec, igroup,
 											   src->heap, src->index, src->keys, src->nkeys, estate->es_snapshot,
 											   src->router, &ist->stats, &used_fallback);
 		if (!ok)
