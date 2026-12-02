@@ -35,12 +35,13 @@ extern bool sift_f2_scoped(Relation rel);
 typedef struct SiftF2ScopeFuse SiftF2ScopeFuse;
 struct SiftBuildSharedCodecs;
 struct FileSet;
-extern SiftF2ScopeFuse *sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges);
+extern SiftF2ScopeFuse *sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_participants);
 extern bool sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const struct SiftBuildSharedCodecs *codecs, int nparticipants);
 extern Size sift_f2_scope_fuse_size(const SiftF2ScopeFuse *fz);
 extern void sift_f2_scope_fuse_share(SiftF2ScopeFuse *fz, void *at, struct FileSet *fs);
-extern SiftF2ScopeFuse *sift_f2_scope_fuse_attach(Relation heap, Relation index, void *at, struct FileSet *fs);
+extern SiftF2ScopeFuse *sift_f2_scope_fuse_attach(Relation heap, Relation index, void *at, struct FileSet *fs, int who);
 extern void sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_id, const SiftPartDesc *d);
+extern void sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz);
 extern bool sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags);
 extern void sift_f2_scope_fuse_end(SiftF2ScopeFuse *fz);
 
@@ -176,7 +177,9 @@ typedef struct SiftF2ScopeRefreshes
 	int			par_workers;	/* the workers of the last of them */
 	int			fused;			/* summaries an index build took from the parts it wrote, with no read of them */
 	int			fused_declined;	/* index builds whose summaries were built after the parts: the decisions of the write did not hold */
+	int			fused_sources;	/* fused intermediate objects fed into sift_scope_merge for the last fused build */
 	int64		reread_granules;	/* granules a build of a summary read from parts written before it (none for the summaries written with the parts) */
+	int64		merge_peak_bytes;	/* peak memory allocated in the merge context of the last sift_scope_merge */
 } SiftF2ScopeRefreshes;
 
 extern SiftF2ScopeRefreshes sift_f2_scope_refreshes;

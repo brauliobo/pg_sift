@@ -924,11 +924,21 @@ extern void sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScop
 /* The keys of old whose summary may hold one of the members, or whose pairs in pm now list one, each with the members that may touch it: the dirty set of a refresh */
 extern uint32 sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm, SiftScopeDirty **out);
 
-/* An object of the granules of a parallel build, or of one part written with its summary: built over the pair map and the spec of the merge, its granules gidx_shift below where the merge numbers them */
+/* Maps a source's local granule range [local_base, local_base + ngranules) to manifest global_base (sorted by local_base) */
+typedef struct SiftPartGidxMap
+{
+	uint32		local_base;
+	uint32		ngranules;
+	uint32		global_base;
+} SiftPartGidxMap;
+
+/* An object of the granules of a parallel build, or of a participant's parts written with their summary: built over the pair map and the spec of the merge, its granules mapped by part_gidx_map (or shifted by gidx_shift when NULL) */
 typedef struct SiftScopeMergeSrc
 {
 	const SiftScopeMeta *meta;
 	uint32		gidx_shift;
+	const SiftPartGidxMap *part_gidx_map;
+	uint32		npart_gidx_map;
 } SiftScopeMergeSrc;
 
 typedef struct SiftScopeMergeJob

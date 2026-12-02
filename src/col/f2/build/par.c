@@ -202,7 +202,7 @@ worker_await_codecs(F2BuildShared *sh, SiftF2Build *bs, dsa_area *dsa)
 										sh->shared_codecs_len);
 	sift_f2_build_stage_set_shared_codecs(bs, sc);
 	if (sh->fuse_dp != InvalidDsaPointer)
-		sift_f2_build_fuse_attach(bs, dsa_get_address(dsa, sh->fuse_dp), &sh->fileset.fs);
+		sift_f2_build_fuse_attach(bs, dsa_get_address(dsa, sh->fuse_dp), &sh->fileset.fs, ParallelWorkerNumber + 1);
 }
 
 /* A synchronized scan starts in the middle of the heap: the participants take blocks in the order of the heap whatever else is reading it */

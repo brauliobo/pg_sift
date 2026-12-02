@@ -409,8 +409,32 @@ typedef struct SiftJoinSrc
 	const uint32 *drop;			/* ascending: the granules whose ring entries go */
 	uint32		ndrop;
 	uint32		gidx_shift;		/* the granules of meta are this much further in the result */
+	const SiftPartGidxMap *part_gidx_map;	/* optional per-part non-contiguous remap (NULL: use gidx_shift) */
+	uint32		npart_gidx_map;
 	uint32		slice_base;		/* and its level-0 slices */
 } SiftJoinSrc;
+
+static inline uint32
+sift_src_map_gidx(const SiftPartGidxMap *map, uint32 nmap, uint32 shift, uint32 gidx)
+{
+	uint32		lo = 0,
+				hi = nmap;
+
+	if (map == NULL)
+		return gidx + shift;
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+
+		if (map[mid].local_base + map[mid].ngranules <= gidx)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	SIFT_INVARIANT(lo < nmap && gidx >= map[lo].local_base && gidx < map[lo].local_base + map[lo].ngranules,
+				   "scope merge: local granule %u not in part_gidx_map (%u parts)", gidx, nmap);
+	return map[lo].global_base + (gidx - map[lo].local_base);
+}
 
 typedef SiftScopeGranRef (*SiftJoinRefFn) (void *arg, SiftScopeGranRef ref);
 

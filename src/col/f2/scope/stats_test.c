@@ -69,8 +69,8 @@ sift_test_f2_scope_build_stats(PG_FUNCTION_ARGS)
 	const SiftScopeBuildStats *b = &totals.build;
 	const SiftF2ScopeRefreshes *r = &sift_f2_scope_refreshes;
 	TupleDesc	desc;
-	Datum		v[20];
-	bool		nulls[20] = {false};
+	Datum		v[22];
+	bool		nulls[22] = {false};
 	HeapTuple	tup;
 
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
@@ -94,6 +94,8 @@ sift_test_f2_scope_build_stats(PG_FUNCTION_ARGS)
 	v[17] = Int64GetDatum(totals.overlay_skipped);
 	v[18] = Int64GetDatum(totals.validated_calls);
 	v[19] = CStringGetTextDatum(totals.last_mode);
+	v[20] = Int32GetDatum(r->fused_sources);
+	v[21] = Int64GetDatum(r->merge_peak_bytes);
 	tup = heap_form_tuple(desc, v, nulls);
 	if (PG_GETARG_BOOL(0))
 		totals = (ScopeTestStats) {.base = sift_f2_scope_refreshes,.last_mode = "none"};

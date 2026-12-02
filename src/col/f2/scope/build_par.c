@@ -457,7 +457,17 @@ collect_objects(void *arg, ParShared *sh, const uint64 *out_len, int np)
 		SIFT_INVARIANT(sift_scope_meta_open_range(&metas[who], &sec, 0), "scope parallel build: the object of participant %d does not open", who);
 		src[who] = (SiftScopeMergeSrc) {&metas[who], 0};
 	}
-	sift_scope_merge(&(SiftScopeMergeJob) {.spec = bo->spec,.pm = bo->par->pm,.parts = parts,.nparts = bo->par->nparts,.src = src,.nsrc = (uint32) np}, bo->out);
+	{
+		MemoryContext mcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope parallel merge");
+		MemoryContext old = MemoryContextSwitchTo(mcx);
+		Size		peak;
+
+		sift_scope_merge(&(SiftScopeMergeJob) {.spec = bo->spec,.pm = bo->par->pm,.parts = parts,.nparts = bo->par->nparts,.src = src,.nsrc = (uint32) np}, bo->out);
+		peak = MemoryContextMemAllocated(mcx, true);
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(mcx);
+		sift_f2_scope_refreshes.merge_peak_bytes = (int64) peak;
+	}
 	for (int who = 0; who < np; who++)
 	{
 		sift_scope_meta_close(&metas[who]);
