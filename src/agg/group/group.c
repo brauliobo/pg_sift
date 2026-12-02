@@ -196,7 +196,7 @@ plain_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const
 		{
 			const int	slot = g->dslot[j];
 
-			if (g->dist_put == NULL && g->dfused[slot] >= 0)
+			if (group_dist_tiers(g) && g->dfused[slot] >= 0)
 			{
 				if (g->dfused_arm[slot] == 0)
 					group_dist_fused_plain(g, set, g->dfused[slot], bs, argvec);
@@ -494,14 +494,14 @@ grouped_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyvec, Si
 	else if (locked(set))
 		n = sift_lock_compact(g->sel, g->slots, n);
 	for (int d = 0; d < g->ndist; d++)
-		if (g->dist_put != NULL || g->dfused[d] < 0)
+		if (!group_dist_tiers(g) || g->dfused[d] < 0)
 			group_dist_group_rows(g, set, g->dagg[d], argvec, n);
-	if (g->dist_put == NULL)
+	if (group_dist_tiers(g))
 		for (int f = 0; f < g->nfused; f++)
 			group_dist_fused_group(g, set, f, argvec, n);
 	for (int j = 0; j < g->spec->naggs; j++)
 	{
-		if (g->dist_put == NULL && g->dslot[j] >= 0 && sift_agg_distinct_fusable(&g->spec->agg[j]))
+		if (group_dist_tiers(g) && g->dslot[j] >= 0 && sift_agg_distinct_fusable(&g->spec->agg[j]))
 			continue;
 		if (g->spec->agg[j].kind == SAGG_COUNT_STAR && g->spec->agg[j].fclause == 0)
 		{

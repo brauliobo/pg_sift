@@ -385,6 +385,13 @@ group_dist_valued(const SiftAggGroup *g, uint32 slot)
 	return (slot >> 6) < g->dvalued_words && ((g->dvalued[slot >> 6] >> (slot & 63)) & 1) != 0;
 }
 
+/* Rows may go to the tiered and fused stores only while the scan owns the counts: a participant hands its values over (dist_put), and groups that hold counts (dist_done) take their values as pairs */
+static inline bool
+group_dist_tiers(const SiftAggGroup *g)
+{
+	return g->dist_put == NULL && !g->dist_done;
+}
+
 extern void group_dist_init(SiftAggGroup *g);
 /* The rows of take (a bitmap of n_raw rows) of the batch for the COUNT(DISTINCT) aggregate j of a set of no keys */
 extern void group_dist_plain(SiftAggGroup *g, AggSet *set, int j, uint16 n_raw, const uint64 *take, SiftVec *const *argvec);
@@ -436,6 +443,7 @@ extern void group_dist_fused_plain(SiftAggGroup *g, AggSet *set, int f, const Si
 extern void group_dist_fused_single(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n);
 extern void group_dist_flush_set(SiftAggGroup *g, AggSet *set);
 extern void group_dist_tiered_finish(SiftAggGroup *g, AggSet *set);
+extern bool group_dist_fused_counted(const SiftAggGroup *g, const AggSet *set, int k);
 extern void group_dist_tiered_free_set(AggSet *set);
 extern uint64 group_dist_tiered_live_bytes(const SiftAggGroup *g, const AggSet *set);
 

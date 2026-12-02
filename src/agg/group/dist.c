@@ -757,7 +757,7 @@ group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 		group_dist_dict_rows(g, set, j, argvec, n);
 		return;
 	}
-	if (flat && !g->gid_direct)
+	if (flat && !g->gid_direct && group_dist_tiers(g))
 	{
 		const uint32 slot = (uint32) g->dslot[j];
 
@@ -931,12 +931,13 @@ group_dist_finish(SiftAggGroup *g)
 	dict_exact(g);
 	group_dist_dict_drain(g, dist_finish_add, g);
 	for (int s = 0; s < g->nsets; s++)
+		group_dist_tiered_finish(g, &g->set[s]);
+	for (int s = 0; s < g->nsets; s++)
 	{
 		AggSet	   *set = &g->set[s];
 
 		const SiftAggSlot64 **by_gid = NULL;
 
-		group_dist_tiered_finish(g, set);
 		for (int k = 0; set->gflat != NULL && k < g->ndist; k++)
 			if (set->gflat[k] != NULL)
 			{
@@ -960,7 +961,7 @@ group_dist_finish(SiftAggGroup *g)
 		if (set->nk == 0)
 			for (int k = 0; k < g->ndist; k++)
 			{
-				if (group_dist_valued(g, (uint32) k))
+				if (group_dist_valued(g, (uint32) k) || group_dist_fused_counted(g, set, k))
 					continue;
 				if (set->dict != NULL && set->dict[k].direct)
 					set->plain[g->dagg[k]].v0 = set->dict[k].direct_n;
