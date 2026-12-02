@@ -565,8 +565,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	SiftPartDesc joined;
 	bool		split = sift_epoch_cut_splits(cut, spec);
 	uint16		level = 0;
-	uint64		total_rows = 0,
-				best_rows = 0;
+	uint64		total_rows = 0;
 	const SiftPartDicts *adopt = NULL;
 	MemoryContext granule_cx;
 	int			dominant = -1;
@@ -617,11 +616,8 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	for (int i = 0; i < ngens; i++)
 		total_rows += at[i]->nrows;
 	for (int i = 0; i < ngens; i++)
-		if (remap[i] == NULL && (at[i]->nrows * 4 >= total_rows || at[i]->nrows >= 500000) && at[i]->nrows > best_rows)
-		{
-			best_rows = at[i]->nrows;
+		if (remap[i] == NULL && at[i]->nrows * 10 >= total_rows * 6)
 			dominant = i;
-		}
 	if (dominant >= 0)
 		adopt = sift_part_codec_dicts(rel, opened[dominant] = in[dominant].part = sift_compact_open_input(rel, at[dominant], (uint32) part_id, &in[dominant].cx));
 	dm = sift_dict_merge_plan_from(rel, (uint32) part_id, at, opened, ngens, spec, fold != NULL ? sift_compact_fold->folded_leaves(fold) : NULL, remap, mem->budget / SIFT_COMPACT_DICT_SHARE);

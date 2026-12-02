@@ -475,26 +475,6 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 }
 
 static void
-plan_l2_excess(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts,
-			   const bool *taken, bool cold, const SiftPartDesc **at, uint64 budget, const EpochFilter *ef)
-{
-	int			nl2 = 0;
-
-	for (int i = 0; i < nparts; i++)
-		if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) && !(parts[i].flags & SIFT_PART_FLAG_UNFROZEN) && ef_match(ef, parts, &parts[i]))
-			at[nl2++] = &parts[i];
-	if (nl2 > SIFT_L2_TARGET_PARTS)
-	{
-		int			fit;
-
-		qsort(at, nl2, sizeof(SiftPartDesc *), by_size);
-		fit = fit_budget(at, nl2, budget, 1);
-		if (fit >= 2)
-			add_group(out, ngroups, cap, at, fit, false, NULL);
-	}
-}
-
-static void
 plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, uint64 budget,
 			const SiftCompactCut *cut, const SiftCompactChain *chain, Strays *sx, const SiftPartDesc **at, bool *taken,
 			int maxlevel, int level, bool cold, const EpochFilter *ef)
@@ -551,13 +531,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 		if (n > 0)
 			(void) append_group(out, ngroups, cap, at, n, budget, sx);
 	}
-	{
-		int			before_join = *ngroups;
-
-		plan_join(out, ngroups, cap, parts, nparts, taken, level, cold, sx, budget, ef);
-		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join)
-			plan_l2_excess(out, ngroups, cap, parts, nparts, taken, cold, at, budget, ef);
-	}
+	plan_join(out, ngroups, cap, parts, nparts, taken, level, cold, sx, budget, ef);
 }
 
 /*
