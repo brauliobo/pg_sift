@@ -406,7 +406,7 @@ route_meta_acquire(Relation rel, const SiftManifestScopeRef *ref, RouteMetaSlot 
 	part = sift_part_open(rel, ref->header_blk, ref->meta_gen, 0);
 	ok = route_open_chunked(rel, part, &meta, &reader);
 	if (!ok)
-		ok = sift_f2_scope_open_part(rel, part, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+		ok = sift_f2_scope_open_part_here(rel, part, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
 	MemoryContextSwitchTo(old);
 	if (!ok)
 	{

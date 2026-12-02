@@ -585,12 +585,9 @@ pin_range(ScopeReader *r, uint64 off, uint64 len)
 }
 
 bool
-sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags)
+sift_f2_scope_open_part_here(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags)
 {
 	SiftScopeSection obj = {0};
-
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope summary");
-	MemoryContext old = MemoryContextSwitchTo(cx);
 	bool		ok = open_object(rel, part, &obj) && sift_scope_meta_open_range(m, &obj, flags);
 
 	if (ok && obj.read == scope_read)
@@ -601,6 +598,16 @@ sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, ui
 		pin_range(r, 0, sizeof(m->hdr));
 		pin_range(r, m->partmap.off, m->partmap.len);
 	}
+	return ok;
+}
+
+bool
+sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope summary");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	bool		ok = sift_f2_scope_open_part_here(rel, part, m, flags);
+
 	MemoryContextSwitchTo(old);
 	if (ok)
 		m->owner = cx;
