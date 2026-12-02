@@ -192,19 +192,12 @@ granule_rows(const SiftGranuleDesc *dir, uint32 n)
 	return rows;
 }
 
-typedef struct ProbeSlotInfo
-{
-	SiftPartitionEntry entry;
-	uint64	   *part_gens;
-	int			nparts;
-} ProbeSlotInfo;
-
 typedef struct ProbeApplyCtx
 {
 	Relation	rel;
 	const SiftPartSpec *spec;
 	IndexBulkDeleteResult *stats;
-	ProbeSlotInfo *slots;
+	SiftPartitionEntry *slots;
 	int			nslots;
 	int			cap;
 } ProbeApplyCtx;
@@ -212,195 +205,38 @@ typedef struct ProbeApplyCtx
 static inline bool
 probe_hit_less(const SiftProbeDeadHit *a, const SiftProbeDeadHit *b)
 {
-	if (a->part_slot != b->part_slot)
-		return a->part_slot < b->part_slot;
-	if (a->p_idx != b->p_idx)
-		return a->p_idx < b->p_idx;
-	if (a->gran_row != b->gran_row)
-		return a->gran_row < b->gran_row;
-	return a->rec.tid < b->rec.tid;
+	return a->part_slot != b->part_slot ? a->part_slot < b->part_slot : a->rec.tid < b->rec.tid;
 }
 
 SIFT_DEFINE_SORT(sort_probe_hits, SiftProbeDeadHit, probe_hit_less)
 
-static void
-apply_probe_part(Relation rel, uint64 part_id, const SiftPartDesc *d, const SiftProbeDeadHit *hits, int nhits,
-				 MemoryContext scratch, uint64 *dv_gen, SiftPartDesc *updated, int *nupdated,
-				 SiftExtent *rel_ext, int *nrel, IndexBulkDeleteResult *stats)
-{
-	MemoryContext old = MemoryContextSwitchTo(scratch);
-	SiftPart   *part = sift_part_open_desc(rel, d, (uint32) part_id);
-	SiftGranuleDesc *dir = sift_part_granule_dir(rel, part);
-	uint16	   *grows = granule_rows(dir, part->hdr.ngranules);
-	SiftDvImage *img = NULL;
-	bool		unaborted = false;
-	SiftDvMark *marks = palloc((Size) nhits * sizeof(SiftDvMark));
-	int			nmarks = 0;
-
-	if (d->dv_blk != InvalidBlockNumber)
-		img = sift_dv_image_read(rel, d, grows, &unaborted);
-	for (int i = 0; i < nhits; i++)
-	{
-		uint32		g = hits[i].gran_row >> SIFT_PROBE_ROW_BITS;
-		uint16		r = (uint16) (hits[i].gran_row & SIFT_PROBE_ROW_MASK);
-
-		if (i > 0 && hits[i].gran_row == hits[i - 1].gran_row)
-			continue;
-		if (g >= part->hdr.ngranules || r >= dir[g].nrows)
-			continue;
-		if (img != NULL && sift_dv_image_dead(img, g, r))
-			continue;
-		marks[nmarks++] = (SiftDvMark) {.granule = g,.row = r,.xmax = hits[i].rec.xmax,.cmax = hits[i].rec.cmax};
-	}
-	if (nmarks > 0)
-	{
-		if (!unaborted && sift_dvd_part_takes(d) && img != NULL && sift_dv_append_delta(rel, d, img, marks, nmarks))
-		{
-			const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
-
-			if ((d->flags & flags) != flags)
-			{
-				updated[*nupdated] = *d;
-				updated[(*nupdated)++].flags |= flags;
-			}
-		}
-		else
-		{
-			SiftDvStream stream;
-			SiftPartDesc *out = &updated[(*nupdated)++];
-
-			if (*dv_gen == 0)
-				*dv_gen = sift_manifest_new_gen(rel, 1);
-			stream.dv_gen = (*dv_gen)++;
-			stream.bytes = sift_dv_image_merge(img, marks, nmarks, d->part_gen, stream.dv_gen, part->hdr.ngranules, grows, &stream.len);
-			*out = *d;
-			sift_dv_write_streams(rel, (uint32) part_id, &stream, &out, 1);
-			pfree(stream.bytes);
-			if (d->dv_blk != InvalidBlockNumber)
-				rel_ext[(*nrel)++] = (SiftExtent) {d->dv_blk, d->dv_nblocks};
-		}
-		stats->tuples_removed += nmarks;
-		stats->num_index_tuples -= nmarks;
-	}
-	MemoryContextSwitchTo(old);
-	MemoryContextReset(scratch);
-}
-
+/* The entries the heap has no live version for, deleted a partition at a time: the addresses resolve against the parts the partition holds now */
 static void
 apply_probe_dead(void *arg, const SiftProbeDeadHit *hits_in, int nhits)
 {
 	ProbeApplyCtx *ctx = arg;
-	Relation	rel = ctx->rel;
 	/* check-memory: allow bounded by maint_mem / 8 */
 	SiftProbeDeadHit *hits = palloc((Size) nhits * sizeof(SiftProbeDeadHit));
-	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift probe apply");
+	/* check-memory: allow bounded by maint_mem / 8 */
+	SiftPendDelRec *recs = palloc((Size) nhits * sizeof(SiftPendDelRec));
 
 	memcpy(hits, hits_in, (Size) nhits * sizeof(SiftProbeDeadHit));
 	sort_probe_hits(hits, (size_t) nhits);
 	for (int s0 = 0, s1; s0 < nhits; s0 = s1)
 	{
-		uint16		pslot = hits[s0].part_slot;
-		const ProbeSlotInfo *slot;
-		uint64		part_id;
-		const uint8 *key_lo;
-		SiftPartitionEntry entry;
-		SiftPartDesc *parts;
-		int			np;
-		SiftPartGenIndex by_gen;
-		SiftPartDesc *updated;
-		SiftExtent *rel_ext;
-		int			nupdated = 0,
-					nrel = 0,
-					ndirect = 0,
-					nfallback = 0;
-		SiftPendDelRec *fallback = NULL;
-		uint64		dv_gen = 0;
+		const uint16 pslot = hits[s0].part_slot;
+		const SiftPartitionEntry *e;
+		int			resolved;
 
-		for (s1 = s0 + 1; s1 < nhits && hits[s1].part_slot == pslot; s1++)
-			;
+		for (s1 = s0; s1 < nhits && hits[s1].part_slot == pslot; s1++)
+			recs[s1 - s0] = hits[s1].rec;
 		SIFT_INVARIANT(pslot < ctx->nslots, "sift: probe part_slot %u out of range %d", pslot, ctx->nslots);
-		slot = &ctx->slots[pslot];
-		part_id = slot->entry.part_id;
-		key_lo = slot->entry.key_lo;
-		for (int k = s0; k < s1; k++)
-		{
-			if (hits[k].p_idx < (uint16) slot->nparts && hits[k].gran_row != SIFT_PROBE_NO_LOC)
-				ndirect++;
-			else
-				nfallback++;
-		}
-		if (nfallback > 0)
-			/* check-memory: allow bounded by maint_mem / 8 */
-			fallback = palloc((Size) nfallback * sizeof(SiftPendDelRec));
-		nfallback = 0;
-		if (ndirect > 0)
-		{
-			int			ngroups = 0;
-
-			for (int k = s0; k < s1; k++)
-				if (k == s0 || hits[k].p_idx != hits[k - 1].p_idx)
-					ngroups++;
-			sift_manifest_lock_part(rel, &part_id, &key_lo, &entry);
-			parts = sift_manifest_read_parts(rel, &entry, &np);
-			sift_part_gen_idx_init(&by_gen, parts, np);
-			updated = palloc((Size) ngroups * sizeof(SiftPartDesc));
-			rel_ext = palloc((Size) ngroups * sizeof(SiftExtent));
-			dv_gen = sift_manifest_new_gen(rel, (uint32) ngroups);
-			for (int p0 = s0, p1; p0 < s1; p0 = p1)
-			{
-				uint16		p_idx = hits[p0].p_idx;
-				const SiftPartDesc *d = NULL;
-
-				for (p1 = p0 + 1; p1 < s1 && hits[p1].p_idx == p_idx; p1++)
-					;
-				if (p_idx < (uint16) slot->nparts)
-					d = sift_part_gen_idx_find(&by_gen, slot->part_gens[p_idx]);
-				if (d == NULL || hits[p0].gran_row == SIFT_PROBE_NO_LOC)
-				{
-					for (int k = p0; k < p1; k++)
-						fallback[nfallback++] = hits[k].rec;
-					continue;
-				}
-				{
-					int			m = p0;
-
-					while (m < p1 && hits[m].gran_row != SIFT_PROBE_NO_LOC)
-						m++;
-					if (m > p0)
-						apply_probe_part(rel, part_id, d, hits + p0, m - p0, scratch, &dv_gen,
-										 updated, &nupdated, rel_ext, &nrel, ctx->stats);
-					for (int k = m; k < p1; k++)
-						fallback[nfallback++] = hits[k].rec;
-				}
-			}
-			if (nupdated > 0 || nrel > 0)
-			{
-				SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.update_parts = updated,.nupdate = nupdated,.release = rel_ext,.nrelease = nrel};
-
-				sift_manifest_commit(rel, &e);
-			}
-			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-			sift_part_gen_idx_free(&by_gen);
-			pfree(parts);
-			pfree(updated);
-			pfree(rel_ext);
-		}
-		else
-		{
-			for (int k = s0; k < s1; k++)
-				fallback[nfallback++] = hits[k].rec;
-		}
-		if (nfallback > 0)
-		{
-			int			resolved = sift_del_bulk(rel, part_id, key_lo, fallback, nfallback, false, ctx->spec);
-
-			ctx->stats->tuples_removed += resolved;
-			ctx->stats->num_index_tuples -= resolved;
-		}
-		if (fallback != NULL)
-			pfree(fallback);
+		e = &ctx->slots[pslot];
+		resolved = sift_del_bulk(ctx->rel, e->part_id, e->key_lo, recs, s1 - s0, false, ctx->spec);
+		ctx->stats->tuples_removed += resolved;
+		ctx->stats->num_index_tuples -= resolved;
 	}
-	MemoryContextDelete(scratch);
+	pfree(recs);
 	pfree(hits);
 }
 
@@ -487,7 +323,6 @@ typedef struct PartOffer
 	uint64		gen;
 	uint64		live;
 	uint16		part_slot;
-	uint16		p_idx;
 	bool		probe_part;
 } PartOffer;
 
@@ -508,7 +343,6 @@ offer_granule(void *arg, uint32 g, const uint64 *tids, uint16 nrows)
 	DeadList   *dead = offer->dead;
 	const SiftDvGran *dg = offer->dv != NULL ? sift_dv_granule(offer->dv, g) : NULL;
 	const int	live = nrows - (dg != NULL ? dg->ndead : 0);
-	const bool	can_loc = offer->probe_part && offer->p_idx < PG_UINT16_MAX && g < SIFT_PROBE_GRAN_CAP;
 
 	CHECK_FOR_INTERRUPTS();
 	if (dg == NULL && dead->rm == NULL)
@@ -522,9 +356,7 @@ offer_granule(void *arg, uint32 g, const uint64 *tids, uint16 nrows)
 			if (offer->callback(&ip, offer->state))
 				record_dead(dead, (SiftPendDelRec) {.tid = tid,.xmax = InvalidTransactionId});
 			else if (offer->probe_part)
-				sift_heap_probe_add(dead->probe, tid, offer->part_slot, offer->p_idx,
-									can_loc ? ((g << SIFT_PROBE_ROW_BITS) | ((uint32) r & SIFT_PROBE_ROW_MASK)) : SIFT_PROBE_NO_LOC,
-									apply_probe_dead, dead->probe_ctx);
+				sift_heap_probe_add(dead->probe, tid, offer->part_slot, apply_probe_dead, dead->probe_ctx);
 		}
 	}
 	else
@@ -546,9 +378,7 @@ offer_granule(void *arg, uint32 g, const uint64 *tids, uint16 nrows)
 			if (offer->callback(&ip, offer->state))
 				record_dead(dead, (SiftPendDelRec) {.tid = tid,.xmax = InvalidTransactionId});
 			else if (offer->probe_part)
-				sift_heap_probe_add(dead->probe, tid, offer->part_slot, offer->p_idx,
-									can_loc ? ((g << SIFT_PROBE_ROW_BITS) | ((uint32) r & SIFT_PROBE_ROW_MASK)) : SIFT_PROBE_NO_LOC,
-									apply_probe_dead, dead->probe_ctx);
+				sift_heap_probe_add(dead->probe, tid, offer->part_slot, apply_probe_dead, dead->probe_ctx);
 		}
 	}
 	offer->live += live;
@@ -560,7 +390,7 @@ offer_granule(void *arg, uint32 g, const uint64 *tids, uint16 nrows)
  * stream of blocks; parts and granules that lie in blocks all-visible (or have no global sparse dead TIDs during VACUUM) are skipped or probed via SEC_TID_HASH.
  */
 static uint64
-offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d, uint16 p_idx,
+offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
 		   IndexBulkDeleteCallback cb, void *state, DeadList *dead, uint32 batch_granules)
 {
 	SiftPart   *part;
@@ -578,7 +408,6 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d, uin
 		.dead = dead,
 		.gen = d->part_gen,
 		.part_slot = dead->part_slot,
-		.p_idx = p_idx,
 		.probe_part = probe_part,
 	};
 
@@ -803,7 +632,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 
 		probe_ctx.cap = Min(mr.n, (int) PG_UINT16_MAX);
 		/* check-memory: allow bounded by Min(mr.n, PG_UINT16_MAX) partitions per batch */
-		probe_ctx.slots = palloc((Size) probe_ctx.cap * sizeof(ProbeSlotInfo));
+		probe_ctx.slots = palloc((Size) probe_ctx.cap * sizeof(SiftPartitionEntry));
 		MemoryContextSwitchTo(p_old);
 	}
 	sift_vm_dirty_build(&vm, info->heaprel, info->report_progress);
@@ -855,20 +684,13 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 				p_old = MemoryContextSwitchTo(probe_cx);
 				probe_ctx.cap = Min(mr.n - i, (int) PG_UINT16_MAX);
 				/* check-memory: allow bounded by Min(mr.n, PG_UINT16_MAX) partitions per batch */
-				probe_ctx.slots = palloc((Size) probe_ctx.cap * sizeof(ProbeSlotInfo));
+				probe_ctx.slots = palloc((Size) probe_ctx.cap * sizeof(SiftPartitionEntry));
 				probe_ctx.nslots = 0;
 				MemoryContextSwitchTo(partition_cx);
 			}
 			p_old = MemoryContextSwitchTo(probe_cx);
 			part_slot = (uint16) probe_ctx.nslots++;
-			probe_ctx.slots[part_slot] = (ProbeSlotInfo) {.entry = *e,.nparts = np};
-			if (np > 0)
-			{
-				/* check-memory: allow bounded by parts of one partition */
-				probe_ctx.slots[part_slot].part_gens = palloc((Size) np * sizeof(uint64));
-				for (int p = 0; p < np; p++)
-					probe_ctx.slots[part_slot].part_gens[p] = parts[p].part_gen;
-			}
+			probe_ctx.slots[part_slot] = *e;
 			MemoryContextSwitchTo(p_old);
 			dead.part_slot = part_slot;
 		}
@@ -876,9 +698,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 		{
 			sift_vacuum_delay_point();
 			MemoryContextSwitchTo(part_cx);
-			stats->num_index_tuples += offer_part(rel, e, &parts[p],
-												  p < PG_UINT16_MAX ? (uint16) p : PG_UINT16_MAX,
-												  callback, callback_state, &dead, batch_granules);
+			stats->num_index_tuples += offer_part(rel, e, &parts[p], callback, callback_state, &dead, batch_granules);
 			MemoryContextSwitchTo(partition_cx);
 			MemoryContextReset(part_cx);
 		}

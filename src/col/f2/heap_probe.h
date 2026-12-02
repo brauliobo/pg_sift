@@ -11,29 +11,16 @@
 #include "col/f2/del/pend.h"
 #include "core/granule_rows.h"
 
-#define SIFT_PROBE_ROW_BITS		13
-#define SIFT_PROBE_ROW_MASK		((UINT32_C(1) << SIFT_PROBE_ROW_BITS) - 1)
-#define SIFT_PROBE_GRAN_CAP		((UINT32_C(1) << (32 - SIFT_PROBE_ROW_BITS)) - 1)
-#define SIFT_PROBE_NO_LOC		UINT32_MAX
-
-StaticAssertDecl(SIFT_GRANULE_ROWS <= (1 << SIFT_PROBE_ROW_BITS), "granule row index fits 13 bits");
-
-/* Cross-partition validation probe candidate carrying its exact (part_slot, p_idx, granule, row) for O(1) delete marking */
+/* A validation probe candidate: the address of an index entry and the partition of the batch that holds it, whose delete resolves the address against the partition's current parts */
 typedef struct SiftProbeEntry
 {
 	uint64		tid;			/* (blk << 16) | offnum — radix sort key */
 	uint16		part_slot;		/* partition slot in current batch */
-	uint16		p_idx;			/* part index inside partition (or UINT16_MAX) */
-	uint32		gran_row;		/* (granule_id << 13) | (row_idx & 0x1FFF), or SIFT_PROBE_NO_LOC */
 } SiftProbeEntry;
-
-StaticAssertDecl(sizeof(SiftProbeEntry) == 16, "SiftProbeEntry must be 16 bytes");
 
 typedef struct SiftProbeDeadHit
 {
 	uint16		part_slot;
-	uint16		p_idx;
-	uint32		gran_row;
 	SiftPendDelRec rec;
 } SiftProbeDeadHit;
 
@@ -64,8 +51,7 @@ typedef struct SiftHeapProbe
 
 extern void sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap);
 extern void sift_heap_probe_end(SiftHeapProbe *pr);
-extern void sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot, uint16 p_idx, uint32 gran_row,
-								SiftHeapProbeDeadBatch apply, void *arg);
+extern void sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot, SiftHeapProbeDeadBatch apply, void *arg);
 extern void sift_heap_probe_flush(SiftHeapProbe *pr, SiftHeapProbeDeadBatch apply, void *arg);
 
 #endif							/* SIFT_COL_F2_HEAP_PROBE_H */
