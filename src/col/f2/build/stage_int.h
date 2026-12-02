@@ -38,6 +38,14 @@ typedef struct StageColView
 	uint32	   *estart;			/* nrows + 1 for group columns; NULL otherwise */
 } StageColView;
 
+typedef struct StageScratchSlab
+{
+	struct StageScratchSlab *next;
+	Size		cap;
+	Size		used;
+	char		data[FLEXIBLE_ARRAY_MEMBER];
+} StageScratchSlab;
+
 typedef struct StageSliceCursor
 {
 	const SiftF2StageSlice *slice;
@@ -67,6 +75,8 @@ typedef struct StageSliceCursor
 	char	   *scratch_buf;
 	Size		scratch_used;
 	Size		scratch_cap;
+	StageScratchSlab *scratch_ovf;
+	Size		scratch_ovf_bytes;
 
 	uint32		chunk_nrows;
 	uint32		row;
@@ -148,5 +158,72 @@ extern Size sift_f2_stage_stream_end(BufFile *out);
 extern SiftLoserTree *sift_loser_tree_create(MemoryContext cx, StageSliceCursor **cursors, int k, bool keys_cover_order);
 extern StageSliceCursor *sift_loser_tree_winner(const SiftLoserTree *lt);
 extern void sift_loser_tree_advance(SiftLoserTree *lt, int *exhausted_idx);
+
+typedef struct StageLocalSlice
+{
+	SiftF2StageSlice s;
+	int			next_in_part;
+} StageLocalSlice;
+
+struct SiftF2Stage
+{
+	const SiftF2Rel *f;
+	const SiftF2BuildRange *splits;
+	int			nparts;
+	Size		budget;
+	Size		work_cap;
+	Size		pool_cap;
+	Size		pool_used;
+	pg_atomic_uint64 *shared_pool_used;
+	bool		parallel;
+	bool		direct_spill;
+	bool		keys_cover_order;
+	int			worker_id;
+	int			nparticipants;
+	dsa_area   *dsa;
+	SharedFileSet *fileset;
+	SiftF2StageWorkerSlot *slots;
+	MemoryContext cx;
+	MemoryContext pool_cx;
+
+	/* Per-partition (or per-bucket if nparts > 64) spill files */
+	int			nbuckets;
+	BufFile   **spill_buckets;
+	BufFile    *reduce_files[2];
+	int			reduce_end_fileno[2];
+	int64		reduce_end_offset[2];
+
+	/* Reusable Phase 1 sort/flush scratch (eliminates per-flush allocations & permute) */
+	int		   *perm;
+	int			perm_cap;
+	StringInfoData slice_buf;
+	SiftF2StageDel *dels_tmp;
+	int			dels_cap;
+
+	StageLocalSlice *local;
+	int			nlocal;
+	int			caplocal;
+	int		   *part_head;
+	Size	   *in_ram_bytes;
+
+	SiftP1WorkerSummary *p1;
+	SiftBuildSharedCodecs *shared_codecs;
+#ifdef SIFT_TESTING
+	SiftF2StageStats *stats;
+#endif
+};
+
+static inline uint64
+sift_stage_rowbuf_used(const SiftRowBuf *rb)
+{
+	uint64		slot_alloc = (uint64) rb->max * rb->row_slot_bytes;
+	uint64		var_bytes = rb->mem_bytes > slot_alloc ? rb->mem_bytes - slot_alloc : 0;
+
+	return (uint64) rb->n * rb->row_slot_bytes + var_bytes;
+}
+
+extern void sift_stage_spill_bucket_name(char *buf, Size len, int bucket_id, int worker_id);
+extern void sift_stage_pool_used_add(SiftF2Stage *st, int64 delta);
+extern void sift_stage_stats_add_spill(SiftF2Stage *st, uint64 bytes, uint64 files, uint64 slices);
 
 #endif							/* SIFT_F2_BUILD_STAGE_INT_H */

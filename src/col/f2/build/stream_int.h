@@ -79,6 +79,10 @@ struct SiftPartStreamWriter
 	uint64		gdata_comp_bytes;
 	uint64		pages_written;
 	uint64		est_pages;
+	uint32		extra_part_flags;
+	BlockNumber extlist_blk;
+	int			extlist_n;
+	BlockNumber hdr_blk;
 
 	/* Per-granule metadata */
 	uint32		ngranules;

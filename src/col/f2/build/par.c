@@ -18,6 +18,7 @@
 #include "col/f2/build/stream_write.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/uniq/unique.h"
+#include "core/f2/bulk_run.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/progress.h"
@@ -291,7 +292,10 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		memcpy((char *) sh + range_offset, ranges, (Size) nranges * sizeof(*ranges));
 		memset(RANGE_OUT_OF(sh), 0, (Size) nranges * sizeof(SiftF2BuildRangeOut));
 		for (int i = 0; i < nranges; i++)
+		{
+			RANGE_OUT_OF(sh)[i].parts_dp = InvalidDsaPointer;
 			RANGE_OUT_OF(sh)[i].dels_dp = InvalidDsaPointer;
+		}
 		memset(ldr->parts, 0, parts_size);
 		SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
 		pg_atomic_init_u32(&sh->next_part, 0);
@@ -392,6 +396,8 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	}
 	PG_FINALLY();
 	{
+		sift_f2_build_abort_ranged(leader);
+		sift_f2_build_fuse_end(leader, false, false);
 		sift_f2_build_stage_end(leader);
 		if (dsa != NULL)
 			dsa_detach(dsa);
@@ -413,11 +419,15 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 	SortCoordinateData sort = {.isWorker = true,.nParticipants = -1};
 	dsa_area   *volatile dsa = NULL;
 	bool		ranged;
+	Oid			outer_building;
+	Oid			outer_bulk;
 
 	sift_par_worker_begin(&w, toc);
 	sh = w.shared;
 	ranged = sh->range_count > 1;
+	outer_building = sift_col_building;
 	sift_col_building = RelationGetRelid(w.index);
+	outer_bulk = sift_bulk_run_set_building(RelationGetRelid(w.index));
 	bs = sift_f2_build_begin(w.heap, w.index, sh->nparticipants);
 	PG_TRY();
 	{
@@ -475,6 +485,8 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 		if (dsa != NULL)
 			dsa_detach(dsa);
 		sift_f2_build_end(bs);
+		sift_bulk_run_set_building(outer_bulk);
+		sift_col_building = outer_building;
 		sift_par_worker_end(&w);
 	}
 	PG_END_TRY();

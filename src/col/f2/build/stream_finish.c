@@ -328,7 +328,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 
 	w->time_flags = sift_stream_part_time_bounds(w);
 	part_flags = (w->unfrozen ? SIFT_PART_FLAG_UNFROZEN : SIFT_PART_FLAG_ALL_VISIBLE) |
-		(spec->nsort == 0 ? SIFT_PART_FLAG_UNKEYED : 0) | SIFT_PART_FLAG_BUILT | w->time_flags;
+		(spec->nsort == 0 ? SIFT_PART_FLAG_UNKEYED : 0) | SIFT_PART_FLAG_BUILT | w->time_flags | w->extra_part_flags;
 
 	if (!w->streaming_started)
 	{
@@ -427,8 +427,13 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 		ninline = (SIFT_PAGE_PAYLOAD - fixed - inline_bytes) / sizeof(SiftExtent);
 		ninline = Min(ninline, (uint32) w->nextents);
 		if ((int) ninline < w->nextents)
+		{
 			extlist = sift_extlist_write(w->rel, w->part_gen, w->part_id, w->extents + ninline, w->nextents - (int) ninline);
+			w->extlist_blk = extlist;
+			w->extlist_n = w->nextents - (int) ninline;
+		}
 		hdr_blk = sift_fsm_alloc_meta_page(w->rel);
+		w->hdr_blk = hdr_blk;
 		sift_page_init_part(page, SIFT_PT_PARTHDR, w->part_gen, w->part_id);
 		h = STREAM_PHDR(page);
 		*h = (SiftPartHeaderData) {
@@ -454,6 +459,10 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 		x = sift_xlog_start(w->rel);
 		memcpy(sift_xlog_register(&x, sift_blk_new(w->rel, hdr_blk), GENERIC_XLOG_FULL_IMAGE), page, BLCKSZ);
 		sift_xlog_done(&x);
+		w->nextents = 0;
+		w->extlist_blk = InvalidBlockNumber;
+		w->extlist_n = 0;
+		w->hdr_blk = InvalidBlockNumber;
 
 		d = (SiftPartDesc) {
 			.part_gen = w->part_gen,.level = (uint8) w->level,.flags = (uint16) part_flags,
@@ -473,4 +482,70 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	sift_f2_build_note_tiny(w->bs, d.nbytes <= SIFT_PACKED_SLOT_MAX_BYTES);
 	MemoryContextSwitchTo(old);
 	return d;
+}
+
+void
+sift_part_stream_abort(SiftPartStreamWriter *w)
+{
+	if (w == NULL)
+		return;
+	if (w->bulk_run != NULL)
+	{
+		sift_bulk_run_abort(w->bulk_run);
+		w->bulk_run = NULL;
+	}
+	if (w->fallback_open)
+	{
+		for (int i = 0; i < w->fallback_w.n; i++)
+			UnlockReleaseBuffer(w->fallback_w.buf[i]);
+		w->fallback_w.n = 0;
+		if (w->fallback_w.page != NULL)
+		{
+			pfree(w->fallback_w.page);
+			w->fallback_w.page = NULL;
+		}
+		w->fallback_open = false;
+	}
+	if (w->nextents > 0 || w->extlist_blk != InvalidBlockNumber || w->hdr_blk != InvalidBlockNumber)
+	{
+		MemoryContext volatile old = CurrentMemoryContext;
+
+		PG_TRY();
+		{
+			BlockNumber *pages = NULL;
+			int			npages = 0;
+			int			total;
+			SiftExtent *back;
+			int			n = 0;
+
+			MemoryContextSwitchTo(w->cx);
+			if (w->extlist_blk != InvalidBlockNumber)
+				(void) sift_extlist_read(w->rel, w->extlist_blk, w->part_gen, w->part_id, w->extlist_n, &pages, &npages);
+			total = w->nextents + npages + (w->hdr_blk != InvalidBlockNumber ? 1 : 0);
+			back = palloc((Size) total * sizeof(SiftExtent));
+			if (w->nextents > 0)
+			{
+				memcpy(back, w->extents, (Size) w->nextents * sizeof(SiftExtent));
+				n += w->nextents;
+			}
+			for (int i = 0; i < npages; i++)
+				back[n++] = (SiftExtent) {pages[i], 1};
+			if (w->hdr_blk != InvalidBlockNumber)
+				back[n++] = (SiftExtent) {w->hdr_blk, 1};
+			if (n > 0)
+				sift_fsm_release(w->rel, back, n, InvalidFullTransactionId);
+			pfree(back);
+			MemoryContextSwitchTo(old);
+		}
+		PG_CATCH();
+		{
+			MemoryContextSwitchTo(old);
+			FlushErrorState();
+		}
+		PG_END_TRY();
+		w->nextents = 0;
+		w->extlist_blk = InvalidBlockNumber;
+		w->extlist_n = 0;
+		w->hdr_blk = InvalidBlockNumber;
+	}
 }

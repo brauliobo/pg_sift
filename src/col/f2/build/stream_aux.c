@@ -22,7 +22,10 @@
 static void
 zone_add_float(SiftZone *z, double v)
 {
-	z->flags |= SIFT_ZONE_FLOAT;
+	if (!(z->flags & SIFT_ZONE_FLOAT))
+		z->flags |= SIFT_ZONE_FLOAT | SIFT_ZONE_ALL_INT_EXACT;
+	if (!sift_f8_exact_int(v))
+		z->flags &= ~SIFT_ZONE_ALL_INT_EXACT;
 	if (isnan(v))
 		z->flags |= SIFT_ZONE_HAS_NAN;
 	else if (z->flags & SIFT_ZONE_NONE)
@@ -648,6 +651,7 @@ sift_stream_shrink_preagg(SiftPreaggBuild *pa, uint32 actual_ng, uint64 *len_out
 	const SiftPreaggSecHdr *ph = (const SiftPreaggSecHdr *) raw;
 	const SiftPreaggCubeDesc *cd = (const SiftPreaggCubeDesc *) ((const char *) raw + ph->cubes_off);
 	uint32	   *first[SIFT_PREAGG_MAX_CUBES];
+	uint32	   *padded[SIFT_PREAGG_MAX_CUBES] = {NULL};
 	SiftPartBuf cells[SIFT_PREAGG_MAX_CUBES] = {{0}};
 	SiftPartBuf dist = {0};
 	void	   *out;
@@ -660,8 +664,20 @@ sift_stream_shrink_preagg(SiftPreaggBuild *pa, uint32 actual_ng, uint64 *len_out
 	for (int k = 0; k < ph->ncubes; k++)
 	{
 		uint64		end_off = k + 1 < ph->ncubes ? cd[k + 1].gran_dir_off : (ph->dist_off ? ph->dist_off : raw_len);
+		uint32	   *src = (uint32 *) ((char *) raw + cd[k].gran_dir_off);
 
-		first[k] = (uint32 *) ((char *) raw + cd[k].gran_dir_off);
+		if (actual_ng > ph->ngranules)
+		{
+			uint32		tail = src[ph->ngranules];
+
+			padded[k] = palloc(((Size) actual_ng + 1) * sizeof(uint32));
+			memcpy(padded[k], src, ((Size) ph->ngranules + 1) * sizeof(uint32));
+			for (uint32 g = ph->ngranules + 1; g <= actual_ng; g++)
+				padded[k][g] = tail;
+			first[k] = padded[k];
+		}
+		else
+			first[k] = src;
 		cells[k].data = (char *) raw + cd[k].cells_off;
 		cells[k].len = end_off - cd[k].cells_off;
 	}
@@ -671,6 +687,9 @@ sift_stream_shrink_preagg(SiftPreaggBuild *pa, uint32 actual_ng, uint64 *len_out
 		dist.len = raw_len - ph->dist_off;
 	}
 	out = sift_preagg_v2_assemble(ph->ncubes, cd, actual_ng, ph->flags, first, cells, &dist, len_out);
+	for (int k = 0; k < ph->ncubes; k++)
+		if (padded[k] != NULL)
+			pfree(padded[k]);
 	pfree(raw);
 	return out;
 }

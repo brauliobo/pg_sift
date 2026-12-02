@@ -129,6 +129,9 @@ extern void sift_f2_build_fuse_end(SiftF2Build *bs, bool leader, bool concurrent
 extern bool sift_f2_build_scopes_fused(const SiftF2Build *bs);
 extern void sift_f2_build_record_part(SiftF2Build *bs, int range, const SiftPartDesc *desc,
 									  const SiftPendDelRec *ended, int nended);
+extern void sift_f2_build_record_parts(SiftF2Build *bs, int range, const SiftPartDesc *descs, int nparts,
+									   const SiftPendDelRec *ended, int nended);
 extern bool sift_f2_build_commit_ranged(SiftF2Build *bs);
+extern void sift_f2_build_abort_ranged(SiftF2Build *bs);
 
 #endif							/* SIFT_F2_BUILD_STAGE_H */

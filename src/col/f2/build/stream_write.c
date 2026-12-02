@@ -254,11 +254,15 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 
 	if (w->pa != NULL)
 	{
-		if (g < w->pa_cap)
-			w->dir[g].flags |= SIFT_GDESC_HAS_PREAGG |
-				(sift_preagg_v2_add_granule(w->pa, g, w->gcols, cnt, gi.dicts, w->granule_enc.len) ? 0 : SIFT_GDESC_PREAGG_SKIP);
-		else
-			w->dir[g].flags |= SIFT_GDESC_HAS_PREAGG | SIFT_GDESC_PREAGG_SKIP;
+		if (g >= w->pa_cap)
+		{
+			uint32		new_cap = w->pa_cap > (PG_UINT32_MAX / 2) ? Max(g + 1, w->pa_cap) : Max(w->pa_cap * 2, g + 1);
+
+			sift_preagg_v2_grow(w->pa, new_cap);
+			w->pa_cap = new_cap;
+		}
+		w->dir[g].flags |= SIFT_GDESC_HAS_PREAGG |
+			(sift_preagg_v2_add_granule(w->pa, g, w->gcols, cnt, gi.dicts, w->granule_enc.len) ? 0 : SIFT_GDESC_PREAGG_SKIP);
 	}
 	if (!FullTransactionIdIsValid(w->pmin) || FullTransactionIdPrecedes(gi.min_xid, w->pmin))
 		w->pmin = gi.min_xid;
@@ -289,6 +293,19 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 				z->flags |= SIFT_ZONE_KEY_ALL_ABSENT;
 			if (ref->enc & SIFT_ENC_KEY_ALL_PRESENT)
 				z->flags |= SIFT_ZONE_KEY_ALL_PRESENT;
+			if (w->gcols[c].key_leaf && (ref->enc & SIFT_ENC_KEY_ANY))
+			{
+				bool		key_exact = true;
+
+				for (int r = 0; w->gcols[c].tag != NULL && r < nv; r++)
+					if (w->gcols[c].tag[r] == SIFT_COLTAG_UNSURE)
+					{
+						key_exact = false;
+						break;
+					}
+				if (key_exact)
+					z->flags |= SIFT_ZONE_KEY_EXACT;
+			}
 			sift_f2_col_stats_granule(w->col_stats, c, &w->gcols[c], nv, z->nnull, ref, gi.dicts != NULL ? gi.dicts[c] : NULL);
 			if (w->gcols[c].kind == SIFT_CELL_STR && w->gcols[c].hint == SIFT_CHINT_UUID)
 				w->gdata_comp_bytes += 0;
@@ -568,6 +585,8 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 	w->gcols = palloc0((Size) nc * sizeof(SiftColIn));
 	w->codec_plans = palloc0((Size) (nc + 1) * sizeof(SiftColCodecPlan));
 	w->est_pages = Max(UINT64CONST(64), SIFT_PAYLOAD_PAGES(est_bytes) + 64);
+	w->extlist_blk = InvalidBlockNumber;
+	w->hdr_blk = InvalidBlockNumber;
 
 	{
 		SiftRows	dummy = {.ncols = f->ncols,.ncol_ids = f->spec.ncol_ids,.col_ids = f->spec.col_ids};
@@ -609,6 +628,24 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 	}
 	MemoryContextSwitchTo(old);
 	return w;
+}
+
+void
+sift_part_stream_set_flags(SiftPartStreamWriter *w, uint32 flags)
+{
+	w->extra_part_flags = flags;
+}
+
+uint64
+sift_part_stream_bytes(const SiftPartStreamWriter *w)
+{
+	return w->stream_off + w->gbuf_str_bytes;
+}
+
+uint64
+sift_part_stream_rows(const SiftPartStreamWriter *w)
+{
+	return w->total_rows + (uint64) w->gbuf->n;
 }
 
 void

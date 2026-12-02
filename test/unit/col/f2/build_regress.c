@@ -1,0 +1,443 @@
+/*
+ * test/unit/col/f2/build_regress.c - Track F1 unit regressions:
+ *   - T-P0-1: sift_stream_shrink_preagg() when actual_ng > ph->ngranules (and sift_preagg_v2_grow())
+ *   - T-P0-4: sift_fsm_alloc_bulk_extent() lock ordering (no extension lock / extend under Block 0)
+ *             and InvalidBuffer guard after sift_extend_zeroed_to()
+ *   - T-P0-5: float8 NaN strict weak ordering in stage_cursor.c loser tree & rowbuf/sort.c
+ *   - T-P1-1 / T-P1-4: bulk-extent eligibility & sift_bulk_run_abort() secondary error handling
+ */
+#define SIFT_S49_STANDALONE 1
+
+#include "postgres.h"
+
+#include <math.h>
+
+#undef printf
+#undef fprintf
+#undef snprintf
+#undef qsort
+
+#include "col/f2/build/stage_int.h"
+#include "col/f2/build/stream_int.h"
+#include "col/f2/preagg/v2.h"
+#include "col/f2/rowbuf/rowbuf.h"
+#include "core/extlock.h"
+#include "core/f2/bulk_run.h"
+#include "core/f2/fsm/int.h"
+#include "core/limits.h"
+#include "storage/bulk_write.h"
+#include "test/common/check.h"
+#include "test/common/pgshim.h"
+
+int64_t		sift_limit_eff[SIFT_LIM_COUNT];
+SiftF2StageStats *sift_f2_stage_stats_cur = NULL;
+
+/* ---- Mock storage/lock/FSM harness for bulk_run.c ---- */
+static bool mock_file_is_new = true;
+static bool mock_block0_held = false;
+static bool mock_ext_held = false;
+static bool mock_ext_lock_under_b0 = false;
+static bool mock_extend_under_b0 = false;
+static bool mock_invalid_buf_unlocked = false;
+static bool mock_extend_returns_invalid = false;
+static bool mock_bulk_finish_throws = false;
+static int	mock_bulk_start_calls = 0;
+static int	mock_fsm_alloc_calls = 0;
+static BlockNumber mock_hw = 10;
+static BlockNumber mock_eof = 10;
+static SMgrRelationData mock_smgr;
+static FormData_pg_class mock_pg_class;
+static RelationData mock_rel = {.rd_rel = &mock_pg_class,.rd_smgr = &mock_smgr};
+
+sigjmp_buf *PG_exception_stack = NULL;
+ErrorContextCallback *error_context_stack = NULL;
+
+static void
+pg_try_error_hook(void)
+{
+	if (PG_exception_stack != NULL)
+		siglongjmp(*PG_exception_stack, 1);
+}
+
+void
+FlushErrorState(void)
+{
+}
+
+void
+pg_re_throw(void)
+{
+	if (PG_exception_stack != NULL)
+		siglongjmp(*PG_exception_stack, 1);
+	ereport(ERROR, (errmsg("pg_re_throw")));
+}
+
+void
+appendStringInfoSpaces(StringInfo str, int count)
+{
+	while (count-- > 0)
+		appendStringInfoChar(str, ' ');
+}
+
+MemoryContext
+sift_mem_allocset_create(MemoryContext parent, const char *name)
+{
+	return parent;
+}
+
+bool
+sift_maint_file_is_new(Relation rel)
+{
+	return mock_file_is_new;
+}
+
+FsmCtx
+sift_fsm_ctx_open(Relation rel)
+{
+	SIFT_CHECK(!mock_block0_held);
+	mock_block0_held = true;
+	return (FsmCtx) {.rel = rel,.buf0 = 1};
+}
+
+void
+sift_fsm_ctx_close(FsmCtx *c)
+{
+	SIFT_CHECK(mock_block0_held);
+	SIFT_CHECK(BufferIsValid(c->buf0));
+	mock_block0_held = false;
+	c->buf0 = InvalidBuffer;
+}
+
+BlockNumber
+sift_fsm_high_water(FsmCtx *c)
+{
+	SIFT_CHECK(mock_block0_held);
+	return mock_hw;
+}
+
+void
+sift_fsm_set_high_water(FsmCtx *c, SiftXlog *x, BlockNumber high_water)
+{
+	SIFT_CHECK(mock_block0_held);
+	mock_hw = high_water;
+}
+
+void
+sift_extension_lock(Relation rel)
+{
+	if (mock_block0_held)
+		mock_ext_lock_under_b0 = true;
+	mock_ext_held = true;
+}
+
+bool
+sift_extension_held(void)
+{
+	return mock_ext_held;
+}
+
+void
+sift_extension_unlock(Relation rel)
+{
+	SIFT_CHECK(mock_ext_held);
+	mock_ext_held = false;
+}
+
+Buffer
+sift_extend_zeroed_to(Relation rel, BlockNumber nblocks)
+{
+	if (mock_block0_held)
+		mock_extend_under_b0 = true;
+	if (mock_eof < nblocks)
+		mock_eof = nblocks;
+	if (mock_extend_returns_invalid)
+		return InvalidBuffer;
+	return 2;
+}
+
+void
+UnlockReleaseBuffer(Buffer buffer)
+{
+	if (!BufferIsValid(buffer))
+		mock_invalid_buf_unlocked = true;
+}
+
+BlockNumber
+smgrnblocks(SMgrRelation reln, ForkNumber forknum)
+{
+	return mock_eof;
+}
+
+void
+smgrzeroextend(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum, int nblocks, bool skipFsync)
+{
+	SIFT_CHECK(mock_ext_held);
+	if (blocknum + (BlockNumber) nblocks > mock_eof)
+		mock_eof = blocknum + (BlockNumber) nblocks;
+}
+
+void
+sift_test_check_disk_full(BlockNumber nblocks)
+{
+}
+
+GenericXLogState *
+GenericXLogStart(Relation relation)
+{
+	static int	dummy_xlog;
+
+	return (GenericXLogState *) &dummy_xlog;
+}
+
+XLogRecPtr
+GenericXLogFinish(GenericXLogState *state)
+{
+	return 1;
+}
+
+SiftExtent
+sift_fsm_alloc(Relation rel, uint32 nblocks)
+{
+	mock_fsm_alloc_calls++;
+	return (SiftExtent) {.start = mock_hw,.nblocks = nblocks};
+}
+
+BulkWriteState *
+smgr_bulk_start_rel(Relation rel, ForkNumber forknum)
+{
+	mock_bulk_start_calls++;
+	return (BulkWriteState *) &mock_smgr;
+}
+
+void
+smgr_bulk_finish(BulkWriteState *bulkstate)
+{
+	if (mock_bulk_finish_throws)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("simulated smgr_bulk_finish error")));
+}
+
+void
+smgr_bulk_write(BulkWriteState *bulkstate, BlockNumber blocknum, BulkWriteBuffer buf, bool page_std)
+{
+}
+
+BulkWriteBuffer
+smgr_bulk_get_buf(BulkWriteState *bulkstate)
+{
+	static PGIOAlignedBlock blk;
+
+	return &blk;
+}
+
+/* ---- T-P0-1: sift_stream_shrink_preagg when actual_ng > ph->ngranules ---- */
+static void
+test_p0_1_shrink_preagg_overflow(void)
+{
+	SiftPreaggPlan plan = {0};
+	SiftPreaggBuild *pa;
+	int64		dim_v[4] = {10, 20, 10, 30};
+	int64		meas_v[4] = {1, 2, 3, 4};
+	SiftColIn	cols[2] = {
+		{.kind = SIFT_CELL_INT,.i = dim_v},
+		{.kind = SIFT_CELL_INT,.i = meas_v}
+	};
+	void	   *sec;
+	uint64		sec_len = 0;
+	const SiftPreaggSecHdr *hdr;
+	const SiftPreaggCubeDesc *cd;
+	const uint32 *first;
+	uint32		ncells;
+
+	plan.ncubes = 1;
+	plan.ncols = 2;
+	plan.exempt = 1;
+	plan.cube[0].ndims = 1;
+	plan.cube[0].nmeasures = 1;
+	plan.cube[0].dim_leaf[0] = 0;
+	plan.cube[0].dim_kind[0] = SIFT_PDIM_INT64;
+	plan.cube[0].meas_leaf[0] = 1;
+	plan.cube[0].meas_kind[0] = SIFT_PMEAS_INT64;
+	plan.cube[0].max_groups_per_gran = 64;
+
+	pa = sift_preagg_v2_begin(&plan, 4, NULL);
+	for (uint32 g = 0; g < 4; g++)
+		SIFT_CHECK(sift_preagg_v2_add_granule(pa, g, cols, 4, NULL, 4096));
+
+	/* actual_ng (20) > pa_cap (4): must pad tail safely without reading past first[k] into cells[k] */
+	sec = sift_stream_shrink_preagg(pa, 20, &sec_len);
+	SIFT_CHECK(sec != NULL && sec_len > sizeof(SiftPreaggSecHdr));
+	hdr = (const SiftPreaggSecHdr *) sec;
+	SIFT_CHECK(hdr->magic == SIFT_PREAGG_MAGIC && hdr->ngranules == 20 && hdr->ncubes == 1);
+	cd = (const SiftPreaggCubeDesc *) ((const char *) sec + hdr->cubes_off);
+	first = (const uint32 *) ((const char *) sec + cd[0].gran_dir_off);
+	ncells = first[4];
+	SIFT_CHECKF(ncells == 12, "expected 12 cells across 4 granules, got %u", ncells);
+	for (uint32 g = 4; g <= 20; g++)
+		SIFT_CHECKF(first[g] == ncells, "padded first[%u] = %u != %u (heap over-read into cells)", g, first[g], ncells);
+	pfree(sec);
+
+	/* Also verify sift_preagg_v2_grow() retains 100% granule coverage past initial pa_cap */
+	pa = sift_preagg_v2_begin(&plan, 4, NULL);
+	for (uint32 g = 0; g < 4; g++)
+		SIFT_CHECK(sift_preagg_v2_add_granule(pa, g, cols, 4, NULL, 4096));
+	sift_preagg_v2_grow(pa, 16);
+	for (uint32 g = 4; g < 12; g++)
+		SIFT_CHECK(sift_preagg_v2_add_granule(pa, g, cols, 4, NULL, 4096));
+	sec = sift_stream_shrink_preagg(pa, 12, &sec_len);
+	SIFT_CHECK(sec != NULL && sec_len > sizeof(SiftPreaggSecHdr));
+	hdr = (const SiftPreaggSecHdr *) sec;
+	SIFT_CHECK(hdr->magic == SIFT_PREAGG_MAGIC && hdr->ngranules == 12 && hdr->ncubes == 1);
+	cd = (const SiftPreaggCubeDesc *) ((const char *) sec + hdr->cubes_off);
+	first = (const uint32 *) ((const char *) sec + cd[0].gran_dir_off);
+	SIFT_CHECKF(first[12] == 36, "expected 36 cells across 12 grown granules, got %u", first[12]);
+	for (uint32 g = 0; g < 12; g++)
+		SIFT_CHECKF(first[g + 1] - first[g] == 3, "granule %u missing preagg cells after grow", g);
+	pfree(sec);
+}
+
+/* ---- T-P0-4: bulk_run lock hierarchy & InvalidBuffer guard ---- */
+static void
+test_p0_4_bulk_run_locks_and_invalid_buf(void)
+{
+	SiftExtent	ext = {0};
+	SiftBulkRun *run = NULL;
+
+	mock_file_is_new = true;
+	mock_block0_held = false;
+	mock_ext_held = false;
+	mock_ext_lock_under_b0 = false;
+	mock_extend_under_b0 = false;
+	mock_invalid_buf_unlocked = false;
+	mock_extend_returns_invalid = true;
+	mock_hw = 20;
+	mock_eof = 10;				/* forces eof < hw path -> sift_extend_zeroed_to returning InvalidBuffer */
+
+	sift_fsm_alloc_bulk_extent(&mock_rel, 16, &ext, &run);
+	SIFT_CHECKF(!mock_ext_lock_under_b0, "sift_extension_lock called while holding Block 0 BUFFER_LOCK_EXCLUSIVE");
+	SIFT_CHECKF(!mock_extend_under_b0, "sift_extend_zeroed_to called while holding Block 0 BUFFER_LOCK_EXCLUSIVE");
+	SIFT_CHECKF(!mock_invalid_buf_unlocked, "UnlockReleaseBuffer called with InvalidBuffer");
+	SIFT_CHECK(!mock_block0_held && !mock_ext_held);
+	SIFT_CHECK(ext.start == 20 && ext.nblocks == 16 && mock_hw == 36 && run != NULL);
+	if (run != NULL)
+		sift_bulk_run_end(run);
+
+	/* T-P1-1: bulk_building_relid makes CIC / parallel worker eligible even when !sift_maint_file_is_new */
+	{
+		Oid			prev;
+
+		mock_file_is_new = false;
+		SIFT_CHECK(!sift_bulk_run_eligible(&mock_rel));
+		prev = sift_bulk_run_set_building(RelationGetRelid(&mock_rel));
+		SIFT_CHECK(sift_bulk_run_eligible(&mock_rel));
+		mock_hw = 36;
+		mock_eof = 36;
+		run = NULL;
+		sift_fsm_alloc_bulk_extent(&mock_rel, 8, &ext, &run);
+		SIFT_CHECK(ext.start == 36 && ext.nblocks == 8 && mock_hw == 44 && run != NULL);
+		if (run != NULL)
+			sift_bulk_run_end(run);
+		sift_bulk_run_set_building(prev);
+		SIFT_CHECK(!sift_bulk_run_eligible(&mock_rel));
+	}
+}
+
+/* ---- T-P0-5: float8 NaN strict weak ordering in loser tree & rowbuf_sort ---- */
+static void
+test_p0_5_float8_nan_order(void)
+{
+	SiftCellKind kinds[1] = {SIFT_CELL_F8};
+	uint16		sort_cols[1] = {0};
+	SiftPartSpec spec = {.ncols = 1,.kinds = kinds,.nsort = 1,.sort_cols = sort_cols};
+	double		vals_a[5] = {-INFINITY, -1.0, 0.0, INFINITY, NAN};
+	double		vals_b[5] = {-2.0, -0.0, 1.0, NAN, NAN};
+	bool		nulls_b[5] = {false, false, false, false, true};
+	uint64		tids_a[5] = {1, 2, 3, 4, 5};
+	uint64		tids_b[5] = {10, 11, 12, 13, 14};
+	uint8		keys_a[5][SIFT_BOUND_BYTES] = {{0}};
+	uint8		keys_b[5][SIFT_BOUND_BYTES] = {{0}};
+	StageColView view_a = {.f = vals_a};
+	StageColView view_b = {.f = vals_b,.isnull = nulls_b};
+	StageSliceCursor cur_a = {
+		.spec = &spec,.chunk_nrows = 5,.row = 0,.tid = tids_a,
+		.keys = (const uint8 (*)[SIFT_BOUND_BYTES]) keys_a,.cols = &view_a
+	};
+	StageSliceCursor cur_b = {
+		.spec = &spec,.chunk_nrows = 5,.row = 0,.tid = tids_b,
+		.keys = (const uint8 (*)[SIFT_BOUND_BYTES]) keys_b,.cols = &view_b
+	};
+	int			c_nan_fin,
+				c_fin_nan,
+				c_nan_inf,
+				c_nan_nan;
+
+	/* Compare NaN vs finite and +Inf via sift_f2_stage_cursor_cmp_tail */
+	cur_a.row = 4;				/* NaN */
+	cur_b.row = 0;				/* -2.0 */
+	c_nan_fin = sift_f2_stage_cursor_cmp_tail(&cur_a, &cur_b, false);
+	c_fin_nan = sift_f2_stage_cursor_cmp_tail(&cur_b, &cur_a, false);
+	SIFT_CHECKF(c_nan_fin > 0 && c_fin_nan < 0, "NaN must order after finite float8 (got %d, %d)", c_nan_fin, c_fin_nan);
+
+	cur_a.row = 3;				/* +Inf */
+	cur_b.row = 3;				/* NaN */
+	c_nan_inf = sift_f2_stage_cursor_cmp_tail(&cur_b, &cur_a, false);
+	SIFT_CHECKF(c_nan_inf > 0, "NaN must order after +Infinity (got %d)", c_nan_inf);
+
+	cur_a.row = 4;				/* NaN, tid 5 */
+	cur_b.row = 3;				/* NaN, tid 13 */
+	c_nan_nan = sift_f2_stage_cursor_cmp_tail(&cur_a, &cur_b, false);
+	SIFT_CHECKF(c_nan_nan < 0, "NaN vs NaN must tie-break on tid (got %d)", c_nan_nan);
+
+	/* Also verify sift_rowbuf_cmp_val orders NaN > +Inf > finite */
+	{
+		double		rf[4] = {-INFINITY, 1.0, INFINITY, NAN};
+		double	   *fcols[1] = {rf};
+		SiftRowBuf	rb = {.ncols = 1,.kinds = kinds,.f = fcols};
+
+		SIFT_CHECKF(sift_rowbuf_cmp_val(&rb, 0, 3, 1) > 0, "rowbuf_cmp_val: NaN must be > 1.0");
+		SIFT_CHECKF(sift_rowbuf_cmp_val(&rb, 0, 1, 3) < 0, "rowbuf_cmp_val: 1.0 must be < NaN");
+		SIFT_CHECKF(sift_rowbuf_cmp_val(&rb, 0, 3, 2) > 0, "rowbuf_cmp_val: NaN must be > +Inf");
+		SIFT_CHECKF(sift_rowbuf_cmp_val(&rb, 0, 3, 3) == 0, "rowbuf_cmp_val: NaN == NaN");
+	}
+}
+
+/* ---- T-P1-4: sift_bulk_run_abort suppresses secondary smgr_bulk_finish error ---- */
+static void
+abort_bulk_run_cb(void *arg)
+{
+	SiftBulkRun *run = arg;
+
+	sift_bulk_run_abort(run);
+}
+
+static void
+test_p1_4_bulk_run_abort_safe(void)
+{
+	SiftExtent	ext = {.start = 10,.nblocks = 4};
+	SiftBulkRun *run;
+
+	mock_file_is_new = true;
+	mock_bulk_finish_throws = false;
+	run = sift_bulk_run_start_fresh(&mock_rel, &ext, 1);
+	SIFT_CHECK(run != NULL);
+	sift_bulk_run_write(run, 10, sift_bulk_run_page(run));
+	mock_bulk_finish_throws = true;
+	SIFT_CHECKF(pgshim_try(abort_bulk_run_cb, run), "sift_bulk_run_abort leaked secondary smgr_bulk_finish error: %s", pgshim_errmsg);
+	mock_bulk_finish_throws = false;
+}
+
+int
+main(void)
+{
+	sift_limit_eff[SIFT_LIM_preagg_off_max] = SIFT_PREAGG_MAX_OFF;
+	strlcpy(mock_pg_class.relname.data, "build_regress_idx", NAMEDATALEN);
+	mock_rel.rd_id = 12345;
+	pgshim_error_hook = pg_try_error_hook;
+	pgshim_keep();
+
+	test_p0_1_shrink_preagg_overflow();
+	test_p0_4_bulk_run_locks_and_invalid_buf();
+	test_p0_5_float8_nan_order();
+	test_p1_4_bulk_run_abort_safe();
+
+	return sift_check_summary();
+}

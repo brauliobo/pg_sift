@@ -29,8 +29,12 @@ typedef struct SiftPartStreamWriter SiftPartStreamWriter;
 extern SiftPartStreamWriter *sift_part_stream_begin(SiftF2Build *bs, int part_idx,
 													const SiftBuildSharedCodecs *shared,
 													uint64 est_rows, uint64 est_bytes);
+extern void sift_part_stream_set_flags(SiftPartStreamWriter *w, uint32 flags);
+extern uint64 sift_part_stream_bytes(const SiftPartStreamWriter *w);
+extern uint64 sift_part_stream_rows(const SiftPartStreamWriter *w);
 extern void sift_part_stream_push_cursor_row(SiftPartStreamWriter *w, StageSliceCursor *cur);
 extern SiftPartDesc sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_out, int *nended_out);
+extern void sift_part_stream_abort(SiftPartStreamWriter *w);
 extern void sift_part_stream_free(SiftPartStreamWriter *w);
 
 /* Build accessors used by stream_write.c */

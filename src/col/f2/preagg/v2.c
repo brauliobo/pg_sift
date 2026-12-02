@@ -645,6 +645,28 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int
 	return true;
 }
 
+void
+sift_preagg_v2_grow(SiftPreaggBuild *b, uint32 new_ng)
+{
+	MemoryContext old;
+	Size		bytes;
+
+	if (new_ng <= b->ng)
+		return;
+	if (b->ng <= PG_UINT32_MAX / 2)
+		new_ng = Max(new_ng, b->ng * 2);
+	bytes = ((Size) new_ng + 1) * sizeof(uint32);
+	old = MemoryContextSwitchTo(b->cx);
+	for (int k = 0; k < b->plan.ncubes; k++)
+	{
+		b->first[k] = repalloc(b->first[k], bytes);
+		for (uint32 g = b->ng + 1; g <= new_ng; g++)
+			b->first[k][g] = b->ncells[k];
+	}
+	b->ng = new_ng;
+	MemoryContextSwitchTo(old);
+}
+
 bool
 sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes)
 {

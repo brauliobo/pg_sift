@@ -43,7 +43,9 @@ typedef struct SiftF2BuildRange
 typedef struct SiftF2BuildRangeOut
 {
 	bool		has_part;
+	int			nparts;
 	SiftPartDesc desc;
+	dsa_pointer parts_dp;
 	dsa_pointer dels_dp;
 	int			ndels;
 } SiftF2BuildRangeOut;
