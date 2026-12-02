@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # The constants of the plan that other parts read: the release-library smoke list and the job weights that cut the shards.
 # weight_of sets WEIGHT from scripts/ci/weights-*.tsv. Sourced by scripts/ci.sh; not a script of its own.
-STOCK_SMOKE="agg/plan/lateral_parallel bm25/sift_basic bm25/count_scan bm25/filter/pushdown_gate bm25/rank/score_shapes table/basic bm25/edge_ddl bm25/ops_info"   # see release_library_tests
+STOCK_SMOKE="agg/plan/lateral_parallel agg/connect_dim_cache bm25/sift_basic bm25/count_scan bm25/filter/pushdown_gate bm25/rank/score_shapes col/delta_scoped table/basic table/f2/abort_scan_refs bm25/edge_ddl bm25/ops_info"   # see release_library_tests
 # SLOW_REGRESS: regression tests that run in jobs of their own. scripts/check/test-budget.sh keeps the list from growing.
 SLOW_REGRESS="agg/parent_child agg/parallel_2stage_robust table/f2/col_delta
 	col/preagg/elem table/writepath col/array/elems table/preagg/calendar agg/group/stream bm25/facets bm25/filter/pushdown bm25/index/build_postings"

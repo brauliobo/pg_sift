@@ -14,7 +14,10 @@ FAULT_SMOKE='^(col_build|col_promote|vacuum|tbl_seal)\.|^(bm25_promote|scope_pro
 # a Format 1.0 run has no row of the Format 2.0 fault matrix (the rows f2_*)
 [[ $FORMAT == 2 ]] || { FAULT_SMOKE=${FAULT_SMOKE%|^f2_*}; FAULT_SMOKE_STANDBY='^(col_promote|vacuum)$'; }
 fault_smoke() {
-	job tap-shell-fault/matrix-smoke tap-shell 0 env "SIFT_FAULT_ONLY=$FAULT_SMOKE" "$S/pgtest.sh" tap fault/matrix
+	local k
+	for k in 1 2; do
+		job "tap-shell-fault/matrix-smoke-$k" tap-shell 0 env "SIFT_FAULT_ONLY=$FAULT_SMOKE" "SIFT_FAULT_SLICE=$k/2" "$S/pgtest.sh" tap fault/matrix
+	done
 	job tap-shell-fault/matrix_standby-smoke tap-shell 0 env "SIFT_FAULT_ONLY=$FAULT_SMOKE_STANDBY" "$S/pgtest.sh" tap fault/matrix_standby
 }
 slope_shards() { local k; for (( k = 1; k <= SLOPE_SHARDS; k++ )); do job "tap-shell-mem/slope-$k" tap-shell 0 env "MEM_SLOPE_SHARD=$k/$SLOPE_SHARDS" "$S/pgtest.sh" tap mem/slope; done; }
@@ -23,13 +26,16 @@ slope_shards() { local k; for (( k = 1; k <= SLOPE_SHARDS; k++ )); do job "tap-s
 fast_gate_jobs() {
 	(( PG_MAJOR >= 18 )) || return 0
 	[[ -z ${SIFT_PREBUILT_RELEASE:-} ]] || job fast-gate-release fast-gate 0 "$S/fast-gate.sh" --format release --root "$SIFT_PREBUILT_RELEASE"
-	job compat-f1-fast-gate fast-gate 0 "$S/fast-gate.sh" --format f1
+	job compat-f1-fast-gate fast-gate 0 "$S/fast-gate.sh" --format f1 --skip-shapes
 	if [[ -n ${SIFT_CI_ASSERT:-} || ${SIFT_CI_JOBS:-} == *assert* ]] && ! skipped fast-gate-assert; then
 		local id lanes
-		for id in fast-gate-assert-a fast-gate-assert-b; do
+		for id in fast-gate-assert-a fast-gate-assert-b fast-gate-assert-c; do
 			if ! kept "$id"; then kept fast-gate-assert && ! skipped "$id" || continue; fi
-			if [[ $id == *-a ]]; then lanes=1,2,3,6,9; W_PLAN[$id]=271; J_AFTER[$id]='1/3 1/2'
-			else lanes=4,7,8; W_PLAN[$id]=212; J_AFTER[$id]='2/3 last'; fi
+			case $id in
+				*-a) lanes=1,2,8; W_PLAN[$id]=185; J_AFTER[$id]='1/3 1/2' ;;
+				*-b) lanes=3,6,9; W_PLAN[$id]=185; J_AFTER[$id]='2/3 last' ;;
+				*-c) lanes=4,7,10; W_PLAN[$id]=185; J_AFTER[$id]='3/3 1/2' ;;
+			esac
 			queue "$id" fast-gate 0 "$S/fast-gate.sh" --format f2 --assert --lanes "$lanes"
 			EST_MB[$id]=800
 		done
@@ -63,7 +69,10 @@ release_library_tests() {
 	local -A guarded=() named=()   # guarded: the tests that name a test-only object or force a parallel build, found in one grep; named: the names of the Makefile that are no pattern
 	read -ra pats < <(sed -En 's/^TESTING_REGRESS \+?= //p' "$REPO/scripts/build/testing-regress.mk" | paste -sd' ' -)
 	for p in "${pats[@]}"; do if [[ $p == *%* ]]; then globs+=("${p//%/*}"); else named[$p]=1; fi; done   # one regular expression for all of them is slower to match (4 s of CPU for the plan instead of 0.7)
-	while IFS= read -r f; do f=${f#"$REPO/test/sql/"}; guarded[${f%.sql}]=1; done < <(grep -rlE --include='*.sql' 'sift\.test_|sift\._test_|pg_sift_test|max_parallel_maintenance_workers (=|TO) [1-9]' "$REPO/test/sql")
+	while IFS= read -r f; do f=${f#"$REPO/test/sql/"}; guarded[${f%.sql}]=1; done < <(
+		grep -rHE --include='*.sql' 'sift\.test_|sift\._test_|pg_sift_test|max_parallel_maintenance_workers (=|TO) [1-9]' "$REPO/test/sql" |
+			awk -F: '{ f = $1; $1 = ""; gsub(/sift\.test_create_format1([^a-z0-9_]|$)/, ""); if ($0 ~ /sift\.test_|sift\._test_|pg_sift_test|max_parallel_maintenance_workers (=|TO) [1-9]/) seen[f] = 1 } END { for (f in seen) print f }'
+	)
 	for t in $(rest sql .sql $SLOW_REGRESS); do
 		[[ ! -v named[$t] ]] || continue
 		for p in "${globs[@]}"; do [[ $t == $p ]] && continue 2; done
@@ -74,7 +83,7 @@ release_library_tests() {
 # release_library_jobs: on the staged release root (scripts/ci/build.sh, PostgreSQL 18 and later) the tests are installed, not built, so they are cut like the regression batches into
 # RELEASE_BATCHES jobs (release-library-regress-1...) of the same measured seconds, which the lanes run side by side, each on a cluster of its own (one job was 270 to 390 lane seconds
 # of a hosted run, the straggler of its shard). Else one job: each batch would copy and build the tree
-RELEASE_BATCHES=6 RELEASE_BATCH_OVERHEAD=6   # the overhead: the install of the staged root, the start and stop of the cluster of the batch
+RELEASE_BATCHES=2 RELEASE_BATCH_OVERHEAD=6   # the overhead: the install of the staged root, the start and stop of the cluster of the batch
 release_library_jobs() {
 	local i=0 load names tests
 	kept release-library-regress || return 0

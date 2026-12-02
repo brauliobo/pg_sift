@@ -8,9 +8,14 @@ fast-gate-release fast-gate-assert*
 # the canaries of the release library, which only creates Format 2.0
 perf-gate-*
 
+# Format 2.0 and BM25 suites (BM25 is independent of the column/table format setting; all F2 tests run in the Format 2 plan)
+installcheck-col/f2/* installcheck-table/f2/* installcheck-bm25/*
+tap-col/f2/* tap-table/f2/* tap-bm25/*
+tap-shell-col/f2/* tap-shell-table/f2/* tap-shell-bm25/*
+
 # Native table paths, scopes, unique column indexes and virtual visibility maps are unavailable in Format 1.
 installcheck-agg/parity_jsonb_dual installcheck-agg/parity_scope_dual
-installcheck-agg/parity_maintenance_dual tap-shell-table/f2/vacuum_sparse_vm
+installcheck-agg/parity_maintenance_dual
 installcheck-agg/parity_planner_join_dual
 
 # Format 1 has no Sift Window path for these window cases.
@@ -22,52 +27,12 @@ installcheck-agg/parity_par_limits_dual installcheck-agg/parity_sweep_mem_bound
 installcheck-agg/par/rows_dsm_radix_regress
 
 # the regression tests of Format 2.0 itself, and the ones of Format 1 that set the format by themselves (they run the same on both runs)
-installcheck-agg/lateral_flatten_f2 installcheck-agg/unnest/wide_and_xtest_per_granule installcheck-col/f2/2d_prune_aio installcheck-col/f2/agg_bridge_topn_mem
-installcheck-col/f2/agg_live
-installcheck-col/f2/am installcheck-col/f2/array_root_key installcheck-col/f2/arrays installcheck-col/f2/arrlen_intexact
-installcheck-col/f2/cache_lifecycle installcheck-col/f2/check_heap installcheck-col/f2/check_heap_large_mwm installcheck-col/f2/check_heapallindexed
-installcheck-col/f2/cic_probe_and_sparse_vac installcheck-col/f2/compact installcheck-col/f2/connect_journal installcheck-col/f2/decoders
-installcheck-col/f2/delete_wal
-installcheck-col/f2/deep_compress installcheck-col/f2/default_nan_scan installcheck-col/f2/delta_chain
-installcheck-col/f2/delta_key_presence installcheck-col/f2/delta_pred_prune installcheck-col/f2/delta_pull_sink
-installcheck-col/f2/delta_unnest_pull installcheck-col/f2/diag_o1_stats installcheck-col/f2/dv_delta_chunks installcheck-col/f2/ext_safety installcheck-col/f2/maint_regress
-installcheck-col/f2/build_regress installcheck-col/f2/stream_tranche_regress installcheck-col/f2/float_zones installcheck-col/f2/flush_slab_turnover installcheck-col/f2/framed_chunks installcheck-col/f2/query_regress
-installcheck-col/f2/fsm installcheck-col/f2/heapref_l0_wal installcheck-col/f2/hybrid_compact_and_lockfree_del installcheck-col/f2/hybrid_join_regress installcheck-col/f2/iin_key_exact
-installcheck-col/f2/index_format_compat
-installcheck-col/f2/index_stats installcheck-col/f2/inspect_sql installcheck-col/f2/inval_truncate
-installcheck-col/f2/key_order installcheck-col/f2/lazy_granule_buffer_amp installcheck-col/f2/limits installcheck-col/f2/limits_ios
-installcheck-col/f2/marks_prewhere installcheck-col/f2/merge_force installcheck-col/f2/meta_marks_suite
-installcheck-col/f2/mutation installcheck-col/f2/mvcc_churn installcheck-col/f2/on63c_parity
-installcheck-col/f2/opclasses_choices installcheck-col/f2/pack_many_partitions installcheck-col/f2/pack_one_commit installcheck-col/f2/parallel_conc
-installcheck-col/f2/partitioned_agg installcheck-col/f2/partitioned_only installcheck-col/f2/pend_wal installcheck-col/f2/perf_build_stage
-installcheck-col/f2/perf_maint_compact_vac installcheck-col/f2/perf_read_guarantees installcheck-col/f2/perf_scope_build_refresh installcheck-col/f2/pin_prefetch_retention installcheck-col/f2/point_v2
-installcheck-col/f2/preagg_buckets installcheck-col/f2/preagg_delta_cliffs installcheck-col/f2/preagg_proj_scale installcheck-col/f2/preagg_skip_proj_limits installcheck-col/f2/preagg_table_par installcheck-col/f2/preagg_twolevel installcheck-col/f2/proj_rebuild installcheck-col/f2/projections
-installcheck-col/f2/prune installcheck-col/f2/pull_prune installcheck-col/f2/quarantine
-installcheck-col/f2/reloptions_deprecated installcheck-col/f2/rowbuf_flush_cap installcheck-col/f2/scan_rescan_mem_leak
-installcheck-col/f2/scope_anykey installcheck-col/f2/scope_assemble_stream installcheck-col/f2/scope_build_evict_l1pool installcheck-col/f2/scope_coded_refresh_and_edit installcheck-col/f2/scope_cube_ceilings installcheck-col/f2/scope_live
-installcheck-col/f2/scope_live_new_key installcheck-col/f2/scope_member_anykey installcheck-col/f2/scope_minidelta_warm installcheck-col/f2/size
-installcheck-col/f2/status_heapref_slab
-installcheck-col/f2/stor_mem installcheck-col/f2/storage_codec_suite installcheck-col/f2/tiering
-installcheck-col/f2/tiering_ttl installcheck-col/f2/topn_tied_first_key installcheck-col/f2/track_seal_and_dirty_granules installcheck-col/f2/track_unchanged_cap
-installcheck-col/f2/ux_progress installcheck-col/f2/unique_parts_cache_thrash installcheck-col/f2/unique_slab_turnover installcheck-col/f2/vacuum_horizon installcheck-col/f2/wide_table
-installcheck-col/f2/zero_unsupported installcheck-col/f2/zero_unsupported_nan installcheck-compat/format_f1_f2
+installcheck-agg/lateral_flatten_f2 installcheck-agg/unnest/wide_and_xtest_per_granule
+installcheck-compat/format_f1_f2
 installcheck-compat/f1/scan_cache installcheck-compat/f1/scan_dict_memory installcheck-compat/f1/table_rewrite
 installcheck-compat/f1/tomb_work_mem installcheck-compat/f1/track_reindex installcheck-compat/f1/vacuum_cap
-installcheck-table/f2/blob_inline installcheck-table/f2/bm25_promote_unique_nontext installcheck-table/f2/bulk_batch_release installcheck-table/f2/col_delta
-installcheck-table/f2/col_delta_dir installcheck-table/f2/col_delta_hot installcheck-table/f2/col_delta_layers
-installcheck-table/f2/col_delta_summ installcheck-table/f2/col_delta_trigger installcheck-table/f2/col_delta_widen
-installcheck-table/f2/copy_schema_evol installcheck-table/f2/delete_chunks installcheck-table/f2/dml_cache_budget
-installcheck-table/f2/drop_in_txn installcheck-table/f2/drop_parts_before installcheck-table/f2/drop_parts_manifest_scaling installcheck-table/f2/esc_stripe_cap installcheck-table/f2/fast_fetch
-installcheck-table/f2/fetch installcheck-table/f2/join_parts installcheck-table/f2/jsonb_paths
-installcheck-table/f2/key_order_check installcheck-table/f2/lock_escalation installcheck-table/f2/narrow_delta
-installcheck-table/f2/native_strings installcheck-table/f2/native_strings_legacy installcheck-table/f2/onconflict_partial_unique_stage installcheck-table/f2/param_quals
-installcheck-table/f2/partition_point
-installcheck-table/f2/parity installcheck-table/f2/pgstat installcheck-table/f2/plans
-installcheck-table/f2/rename_column_options installcheck-table/f2/row_pack installcheck-table/f2/scan_pacer
-installcheck-table/f2/staged_rowlock_bound installcheck-table/f2/temp installcheck-table/f2/temp_shm installcheck-table/f2/tid_range
-installcheck-table/f2/truncate installcheck-table/f2/unified_parity installcheck-table/f2/update_indexed
-installcheck-table/f2/vacuum_chunk installcheck-table/f2/vacuum_full_key installcheck-table/f2/vblock_bounds installcheck-table/options_unapplied
-installcheck-table/paths installcheck-table/wide_dict_limit
+installcheck-core/maint_covered_fastpath
+installcheck-table/options_unapplied installcheck-table/paths installcheck-table/wide_dict_limit
 
 # the Format 1 storage tests (write buffer, key cuts, merges, tombstone log, dictionaries, connections, builds) that set the format by themselves
 installcheck-agg/cal_paths installcheck-agg/group/stream installcheck-agg/preagg/distinct
@@ -140,26 +105,18 @@ installcheck-table/scroll installcheck-table/space installcheck-table/tomb/legac
 installcheck-table/vacuum/batches installcheck-table/vacuum/dead_span installcheck-table/vacuum/page_rows
 installcheck-table/vblocks installcheck-table/verify_frozen installcheck-table/wide installcheck-table/wide_rows
 
-# the Format 2.0 WAL tests, and the upgrade and compatibility tests (a golden v5 cluster, pg_upgrade, the dump and restore)
-tap-compat/* tap-col/f2/minimal_wal tap-col/f2/pitr_basebackup tap-col/f2/standby_cascade_delay tap-col/f2/wal
+# the upgrade and compatibility tests (a golden v5 cluster, pg_upgrade, the dump and restore)
+tap-compat/*
 tap-shell-compat/pg_upgrade/* tap-shell-compat/upgrade/* tap-shell-agg/viability_gate tap-shell-core/storage_bpr
-tap-shell-col/f2/build_stage_cic
-tap-shell-col/f2/crash_orphans tap-shell-col/f2/enospc_and_orphans tap-shell-col/f2/fsm_orphan_sweep
-tap-shell-col/f2/pg_upgrade tap-shell-col/f2/pk_preloaded tap-shell-col/f2/quarantine_zero_preload
-tap-shell-col/f2/scope_anykey tap-shell-col/f2/scope_member_anykey tap-shell-col/f2/slab_concurrent
-tap-shell-col/f2/standby tap-shell-col/f2/stream_budget tap-shell-col/f2/tier_cache tap-shell-col/f2/tier_corrupt
-tap-shell-col/f2/tier_s3_faults tap-shell-col/f2/tier_s3_multipart tap-shell-col/f2/tier_static tap-shell-col/f2/tier_ttl_publication
-tap-shell-col/tier_pg_upgrade tap-shell-col/scope/oracle tap-shell-col/f2/aux_reads_scale tap-shell-col/f2/build_efficiency_gate
-tap-shell-col/f2/perf_cic_concurrent tap-shell-col/f2/perf_f2_mem_gate tap-shell-col/f2/perf_maint_async_storm
-tap-shell-col/f2/zero_preload_tbl tap-shell-col/meta_lease_manifest tap-shell-col/par_build_vacuum_scan
+tap-shell-col/tier_pg_upgrade tap-shell-col/scope/oracle
+tap-shell-col/meta_lease_manifest tap-shell-col/par_build_vacuum_scan
 tap-shell-col/sharded_slab_cd_penddel tap-shell-maint/bgw_multidb_fairness tap-shell-maint/shm_mem_bgworker_scale
-tap-shell-table/f2/autottl_vm tap-shell-table/f2/dml_amp tap-shell-table/f2/oltp_defaults
-tap-shell-table/f2/select_impact tap-shell-table/f2/vacuum_cic_freeze_bloat tap-shell-table/rowlock_uniq_conc
+tap-shell-table/rowlock_uniq_conc
 tap-shell-compat/2x_fixture tap-shell-compat/30_fixture tap-shell-compat/31_column tap-shell-compat/matrix
 tap-shell-compat/old_lib_refusal tap-shell-compat/patch_chain
 
 # the shell tests that set the format by themselves (they run the same on both runs)
-tap-shell-maint/bgw_database_lifecycle tap-shell-col/f2/compact_par_shares tap-shell-core/ext_lifecycle
+tap-shell-maint/bgw_database_lifecycle tap-shell-core/ext_lifecycle
 tap-shell-maint/drain_db_rename tap-shell-maint/sched_reload tap-shell-col/proj_xtime_preds
 tap-shell-col/l0_shard_esc_par_vac tap-shell-col/auto_merge/oltp_isolation tap-shell-col/cic_temp_files
 tap-shell-col/pg_repack tap-shell-col/pg_squeeze tap-shell-col/connect_dump tap-shell-col/track/restore
@@ -169,118 +126,20 @@ tap-shell-col/worker/slots tap-shell-col/merge/memory tap-shell-col/order_layout
 tap-shell-col/reindex/from_index_memory tap-shell-col/vacuum/track_snapshot tap-shell-col/auto_merge/basic
 tap-shell-col/topn_vacuum_scan tap-shell-col/dsm/directory_shortage tap-shell-col/dv/lock_order
 tap-shell-col/key_cut/btree tap-shell-table/col_delta_run_retry tap-shell-table/ddl_defaults_blobs_dml
-tap-shell-table/f2/storage_wal_waste tap-shell-table/tomb_fault tap-shell-table/vm_shrink
-tap-shell-col/build/concurrent_locks tap-shell-bm25/oom_interrupts tap-shell-compat/packaging_upgrade_gpu
+tap-shell-table/tomb_fault tap-shell-table/vm_shrink
+tap-shell-col/build/concurrent_locks tap-shell-compat/packaging_upgrade_gpu
 tap-shell-mem/slope-1 tap-shell-mem/slope-2 tap-shell-mem/slope-3
 
 # The fast gate selects Format 1 explicitly in the Format 2 plan.
 compat-f1-fast-gate
 
-# These tests exercise Format 2 storage or choose their formats explicitly.
-installcheck-col/f2/check_blockmap installcheck-col/f2/cube/partial_twohop installcheck-col/f2/cube/refresh_race
-installcheck-col/f2/cube/router_crossover installcheck-col/f2/ddl_catalog_sync installcheck-col/f2/delta_batch
-installcheck-col/f2/dv_aborted_deleter_fold installcheck-col/f2/inspect_tiered installcheck-col/f2/journal_ddl
-installcheck-col/f2/json_leaf_tail_batch installcheck-col/f2/jsonb_array_overflow installcheck-col/f2/map_cubes installcheck-col/f2/mergejoin_mark
-installcheck-col/f2/ord_rescan_proj installcheck-col/f2/ordered_scan installcheck-col/f2/prepare_inval
-installcheck-col/f2/proj_bytea_key installcheck-col/f2/proj_ddl_acid installcheck-col/f2/proj_distinct_float
-installcheck-col/f2/proj_sort_param
-installcheck-col/f2/proj_tiered installcheck-col/f2/relcache_uaf_closure installcheck-col/f2/rowcmp_cross_type
-installcheck-col/f2/scope_ddl installcheck-col/f2/scope_delta_leaf installcheck-col/f2/scope_par_fused installcheck-col/f2/scope_prebuilt installcheck-col/f2/scope_regress tap-shell-col/f2/scope_prebuilt_cic installcheck-col/f2/stage_multiflush_partitions installcheck-col/f2/stage_spec_abort
-installcheck-col/f2/stage_subxact installcheck-col/f2/storage_swap_staged installcheck-col/f2/tier_drop_remote
-installcheck-col/f2/tier_orphans installcheck-col/f2/tier_policy_cache installcheck-col/f2/tier_privileges
-installcheck-col/f2/tier_reindex_concurrently installcheck-col/f2/tier_template_db installcheck-col/f2/tier_wide installcheck-col/f2/tierdir_cow_scale
-installcheck-col/f2/time_dirty_window installcheck-col/f2/time_slice installcheck-col/f2/trunc_caches installcheck-col/f2/wide_part
-installcheck-table/f2/abort_scan_refs installcheck-table/f2/autottl_rekey installcheck-table/f2/blob_stream_fragmented
-installcheck-table/f2/cic_validate_budget installcheck-table/f2/cic_validate_single_pass installcheck-table/f2/cluster_big_budget installcheck-table/f2/cluster_cid
-installcheck-table/f2/cluster_held_horizon installcheck-table/f2/dml_error_release
-installcheck-table/f2/key_change_reads installcheck-table/f2/owner_sql_search_path
-installcheck-table/f2/parallel_seq_prune installcheck-table/f2/promote_open_cursor installcheck-table/f2/seq_row_filter installcheck-table/f2/set_am_tiered
-installcheck-table/f2/stage_budget installcheck-table/f2/store_scan_col_prune installcheck-table/f2/ttl_drop_acid
-installcheck-table/f2/ttl_drop_not_null_constraint installcheck-table/f2/vacuum_full_settled installcheck-table/f2/vacuum_no_double_index_scan installcheck-table/f2/vm_coldelta_gcache_scale
-tap-col/f2/connect_journal tap-col/f2/hot_slab_flush_storm tap-col/f2/logical_toast_identity tap-shell-col/f2/compact_scope_split_retry
-tap-shell-col/f2/encoding tap-shell-col/f2/fsm_claim_slab_error tap-shell-col/f2/fsm_slab_chain
-tap-shell-col/f2/index_vacuum_writers tap-shell-col/f2/l0_hot_promote tap-shell-col/f2/l0_hot_vacuum_reuse
-tap-shell-col/f2/many_runs tap-shell-col/f2/shrink_blocked_status tap-shell-col/f2/tiering_and_scope
-tap-shell-col/f2/topn_slab_writers tap-shell-col/f2/track_seal_online tap-shell-col/f2/vacuum_parallel_xid tap-shell-col/f2/vacuum_writers
-tap-shell-table/f2/am_cdc tap-shell-table/f2/chain_log_error tap-shell-table/f2/cic_validate_race tap-shell-table/f2/col_delta_chain_cap tap-shell-table/f2/esc_scale
-tap-shell-table/f2/foreign_log tap-shell-table/f2/key_change_restore tap-shell-table/f2/multitenant_scale
-tap-shell-table/f2/returning_old_concurrent tap-shell-table/f2/rowlock_raise tap-shell-table/f2/staged_rows_race
-tap-shell-table/f2/tier_col_delta tap-shell-table/f2/tier_commit_col_delta tap-shell-table/f2/tier_rebind_s3
-tap-shell-table/f2/ttl_drop_standby tap-shell-table/f2/ttl_drop_vm tap-shell-table/f2/vacuum_chunk
-tap-shell-table/f2/vacuum_no_double_index_scan tap-shell-table/f2/vblock_vacuum_lease tap-shell-table/f2/vm_non_poison
-installcheck-core/maint_covered_fastpath
-tap-table/f2/dur_unlogged_wal_cdc tap-table/f2/standby_horizon_vacuum tap-table/f2/vm_col_delta_xid tap-table/f2/vm_frozen_standby
-
-# Differential tests and fixtures whose indexes are independent of the format setting.
-difftest difftest-bm25 difftest-mutants difftest-nopos installcheck-bm25/analyze/encoding
-installcheck-bm25/analyze/invariant installcheck-bm25/analyze/keyword installcheck-bm25/analyze/long_token
-installcheck-bm25/analyze/stem installcheck-bm25/analyze/tokenize installcheck-bm25/analyze/version
-installcheck-bm25/and_many_terms installcheck-bm25/array_any_score installcheck-bm25/bitmap_recheck
-installcheck-bm25/budgets installcheck-bm25/buffer_share installcheck-bm25/build/large_docs
-installcheck-bm25/build/limits installcheck-bm25/build/memory installcheck-bm25/build/page_text
-installcheck-bm25/build/parallel installcheck-bm25/build/pool installcheck-bm25/build/pool_single_doc installcheck-bm25/build/ranges
-installcheck-bm25/build/runs installcheck-bm25/build/unique_budget installcheck-bm25/build/wide_dir installcheck-bm25/call_context
-installcheck-bm25/conflict installcheck-bm25/count_scan installcheck-bm25/dead/counts installcheck-bm25/dead/docs_kept
-installcheck-bm25/dead/rewrite_pct installcheck-bm25/dead/stale installcheck-bm25/dead/terms
-installcheck-bm25/dead_windows installcheck-bm25/dict_block_limit installcheck-bm25/dirty_query
-installcheck-bm25/edge_ddl installcheck-bm25/edge_documents installcheck-bm25/edge_queries
-installcheck-bm25/facet_chunked installcheck-bm25/facet_view_budget installcheck-bm25/facets installcheck-bm25/facets_selective_hc installcheck-bm25/field_dl_bm25f
-installcheck-bm25/field_phrase installcheck-bm25/field_weights installcheck-bm25/fields
-installcheck-bm25/filter/pushdown installcheck-bm25/filter/pushdown_clustered installcheck-bm25/filter/pushdown_cost
-installcheck-bm25/filter/pushdown_gate installcheck-bm25/filter/pushdown_prepared installcheck-bm25/fuzzy_seek
-installcheck-bm25/include/filter installcheck-bm25/include/store installcheck-bm25/include/zone
-installcheck-bm25/index/build_basic installcheck-bm25/index/build_postings installcheck-bm25/index/build_thresholds
-installcheck-bm25/index/parts installcheck-bm25/insert_backpressure installcheck-bm25/kernels/filter
-installcheck-bm25/lang_chain installcheck-bm25/lang_config installcheck-bm25/lang_memo
-installcheck-bm25/lazy_tail_maxscore installcheck-bm25/list_slice_seek installcheck-bm25/live_stats
-installcheck-bm25/merge/fanin installcheck-bm25/merge/heal installcheck-bm25/merge/parts
-installcheck-bm25/merge/ranges installcheck-bm25/merge/slope installcheck-bm25/multicol installcheck-bm25/multicol_not_phrase
-installcheck-bm25/negation_dml_score installcheck-bm25/nontext_unique installcheck-bm25/ops_info
-installcheck-bm25/or_score installcheck-bm25/par_complement_rank installcheck-bm25/par_dsm_part installcheck-bm25/par_part_ranked
-installcheck-bm25/parallel/build installcheck-bm25/parallel/pushdown installcheck-bm25/parallel/scan
-installcheck-bm25/parallel/scan_filter installcheck-bm25/phrase_churn installcheck-bm25/phrase_positions
-installcheck-bm25/plan/array installcheck-bm25/plan/coverage installcheck-bm25/plan/estimate
-installcheck-bm25/position_blocks installcheck-bm25/prefix_index installcheck-bm25/prefix_wide installcheck-bm25/prefix_window_amp
-installcheck-bm25/promote_spill installcheck-bm25/query/any_leaves installcheck-bm25/query/dos
-installcheck-bm25/query/errors installcheck-bm25/query/match installcheck-bm25/query/parse installcheck-bm25/query/regex_long_prefix
-installcheck-bm25/query/roundtrip installcheck-bm25/rank/dummy_rel installcheck-bm25/rank/join
-installcheck-bm25/rank/join_hint installcheck-bm25/rank/late_quals installcheck-bm25/rank/leaves
-installcheck-bm25/rank/limit installcheck-bm25/rank/modes installcheck-bm25/rank/or_union
-installcheck-bm25/rank/overpull installcheck-bm25/rank/page_live installcheck-bm25/rank/partition
-installcheck-bm25/rank/prune installcheck-bm25/rank/rls installcheck-bm25/rank/scan
-installcheck-bm25/rank/score_filter installcheck-bm25/rank/score_shapes installcheck-bm25/rank/semi_join
-installcheck-bm25/rank/sort_key installcheck-bm25/rank/ties_group installcheck-bm25/rank/ties_parallel installcheck-bm25/rank/ties_parallel_spill
-installcheck-bm25/rank/ties_sort installcheck-bm25/rank/unbounded installcheck-bm25/rank/wide_leaf installcheck-bm25/rank_par_ties_stream
-installcheck-bm25/read/alloc installcheck-bm25/read/blob_cache installcheck-bm25/read/corrupt
-installcheck-bm25/read/dict_ids installcheck-bm25/read/docdir installcheck-bm25/read/prefix_budget
-installcheck-bm25/recheck_expression installcheck-bm25/recheck_sure installcheck-bm25/recheck_sure_or_seek installcheck-bm25/reference
-installcheck-bm25/rescan_context installcheck-bm25/returning_score installcheck-bm25/rls_hardening
-installcheck-bm25/rls_stats installcheck-bm25/scan/bitmap installcheck-bm25/scan/prefetch installcheck-bm25/sift_basic
-installcheck-bm25/stats installcheck-bm25/store/basic installcheck-bm25/store/corrupt
-installcheck-bm25/store/dir_lineage installcheck-bm25/store/dir_nested installcheck-bm25/store/dirchain
-installcheck-bm25/store/dirchain_pages installcheck-bm25/store/dirchain_reuse installcheck-bm25/store/live_run
-installcheck-bm25/store/page_bounds installcheck-bm25/store/space installcheck-bm25/store/sweep_runs
-installcheck-bm25/store/truncate installcheck-bm25/store/unlogged installcheck-bm25/store/wal_flush
-installcheck-bm25/temp_on_commit installcheck-bm25/tidbridge installcheck-bm25/vacuum/converge
-installcheck-bm25/vacuum/segments installcheck-bm25/vacuum/truncate installcheck-bm25/verify/corrupt
-installcheck-bm25/verify/doc_cache installcheck-bm25/verify/live2 installcheck-bm25/verify/positions
-installcheck-bm25/wbuf/bind_mem installcheck-bm25/wbuf/hits installcheck-bm25/wbuf/lifecycle
-installcheck-bm25/wbuf/stage installcheck-bm25/wbuf_read_promote installcheck-bm25/wbuf_wide_bloom
-installcheck-bm25/write/buffer_alias installcheck-bm25/write/update tap-bm25/crash tap-bm25/parallel_crash
-tap-bm25/postmaster_kill tap-bm25/standby tap-bm25/wal_consistency tap-bm25/wal_minimal tap-bm25/wbuf_format
-tap-shell-bm25/cold_stems tap-shell-bm25/delete_automerge tap-shell-bm25/index/build_crash
-tap-shell-bm25/index/random_crash tap-shell-bm25/par_build_merge tap-shell-bm25/rw_maint_conc
-tap-shell-bm25/store/concurrency tap-shell-bm25/store/crash tap-shell-bm25/store/dir_nested_crash
-tap-shell-bm25/store/dirchain_crash tap-shell-bm25/store/dirchain_replica tap-shell-bm25/store/edit_guard
-tap-shell-bm25/store/minimal tap-shell-bm25/store/replica tap-shell-bm25/vacuum/count_dead
-tap-shell-bm25/vacuum/count_snapshot tap-shell-bm25/vacuum/count_stress tap-shell-bm25/vacuum/parallel_merge
-tap-shell-bm25/vacuum_bounds tap-shell-bm25/wbuf_stage_wal tap-shell-bm25/write_contention
+# Differential tests whose indexes are independent of the format setting.
+difftest difftest-bm25 difftest-mutants difftest-nopos
 
 # Tests previously matched by an existing SQL name prefix.
 installcheck-agg/preagg/distinct_date installcheck-col/dict/shared_stale installcheck-col/index/relcache_options
-installcheck-col/option_names_bytes installcheck-col/track/partitions_adversarial installcheck-table/f2/fetch_dv
-installcheck-table/f2/index_fetch_l0_slabs
-installcheck-table/f2/truncate_savepoint_dml installcheck-table/rewrite_ddl_staged_rows
+installcheck-col/option_names_bytes installcheck-col/track/partitions_adversarial
+installcheck-table/rewrite_ddl_staged_rows
 
 # The two-hop scaling fixture exceeds the Format 1 scope multiplicity limit.
 installcheck-col/scope/twohop/scaling
@@ -295,7 +154,7 @@ installcheck-agg/scope/shredded_path_preagg_summary installcheck-agg/scope/route
 installcheck-agg/unnest/dict_map_and_par_each
 installcheck-agg/scope/array_path_exists installcheck-agg/scope/dim_summary_compose installcheck-agg/scope/low_io_sparse_scan
 installcheck-agg/path_exists_leaves
-installcheck-agg/fuse/where installcheck-col/keystore_prepared_drop installcheck-table/f2/scope_multi_vacuum
+installcheck-agg/fuse/where installcheck-col/keystore_prepared_drop
 installcheck-table/nonsuper_ddl installcheck-table/partitions
 
 # Dual parity tests assert Format 2 paths on both heap indexes and native tables.

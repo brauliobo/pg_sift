@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Footprint sampler of scripts/ci.sh (SIFT_CI_STATS=1): every second, the disk blocks of the scratch directory by component and
+# Footprint sampler of scripts/ci.sh (SIFT_CI_STATS=1): every five seconds, the disk blocks of the scratch directory by component and
 # by lane, and the memory (PSS) of the postgres processes that run in it. Prints the peak of each, and the sample of the peak
 # total, when logs/stats.stop exists or it gets TERM.
 #
@@ -76,9 +76,10 @@ report() {
 	for k in "${!job_peak[@]}"; do printf '  %-40s %6d\n' "$k" $(( ${job_peak[$k]} / 1048576 )); done | sort -k2 -n -r | head -"${JOBS_SHOWN:-12}"
 	echo "postgres processes, peak PSS: $rss_peak MB"
 }
-# The run ends the sampler with the file logs/stats.stop, which the loop reads every second; TERM and INT do the same. A signal handler given as a string failed to
+# The run ends the sampler with the file logs/stats.stop, which the loop reads every five seconds; TERM and INT do the same. A signal handler given as a string failed to
 # parse once on a hosted runner ("trap: line 2: unexpected EOF", the sampler then outlived the run by 20 s): a function has nothing to parse.
-finish() { report; exit 0; }
+SLEEP_PID=
+finish() { [[ -z $SLEEP_PID ]] || kill "$SLEEP_PID" 2>/dev/null; report; exit 0; }
 trap finish TERM INT
 
 while [[ ! -e $BASE/logs/stats.stop ]]; do
@@ -98,6 +99,9 @@ while [[ ! -e $BASE/logs/stats.stop ]]; do
 	running_jobs
 	rss=$(pss_mb)
 	(( rss > rss_peak )) && rss_peak=$rss
-	sleep 1
+	sleep 5 &
+	SLEEP_PID=$!
+	wait "$SLEEP_PID" 2>/dev/null || true
+	SLEEP_PID=
 done
 finish
