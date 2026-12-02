@@ -19,21 +19,36 @@
 #include "core/catname.h"
 #include "core/f2/extent.h"
 #include "core/f2/manifest/int.h"
+#include "core/hash.h"
 #include "core/manifest_combiner.h"
 #include "core/memtrack.h"
+#include "core/shm/dhash.h"
 
-#define MC_NAME		"sift_shm_mc"
+#define MC_NAME			"sift_shm_mc_2"
+#define MC_L1_QUEUES	32U
 
 StaticAssertDecl(sizeof(SiftPartitionEntry) == SIFT_MC_ENTRY_BYTES, "the entry of a partition is what the combiner carries");
 
 typedef struct McTable
 {
 	int			tranche;
-	SiftManifestCommitCombiner mc;
+	SiftCombPool dyn_pool pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	SiftShmDHashCtrl qdir;		/* dynamic sharded DSA map: RelFileLocator -> SiftCombQueue (no 512 ceiling) */
+	SiftMcSlot	dyn_slots[SIFT_MC_SLOTS];
+	SiftManifestCommitCombiner mc;	/* fallback when DSA cannot attach (e.g. parallel mode) */
 } McTable;
+
+typedef struct McL1Entry
+{
+	RelFileLocator locator;
+	SiftCombQueue *q;
+	bool		valid;
+} McL1Entry;
 
 static McTable *mc_table;
 static bool mc_tried;
+static SiftShmDHashLocal mc_qdir_loc;
+static McL1Entry mc_l1[MC_L1_QUEUES];
 
 static McTable *
 mc_base(void *raw)
@@ -48,6 +63,8 @@ mc_init(SIFT_DSM_INIT_ARGS)
 
 	memset(t, 0, sizeof(*t));
 	t->tranche = sift_tranche_new(MC_NAME);
+	sift_comb_pool_init(&t->dyn_pool);
+	sift_shm_dhash_ctrl_init(&t->qdir, t->tranche, sizeof(RelFileLocator), sizeof(SiftCombQueue));
 	sift_mc_init(&t->mc, t->tranche);
 }
 
@@ -57,7 +74,7 @@ mc_get(void)
 {
 	if (mc_table == NULL && !mc_tried)
 	{
-		/* MEM[MEM-SHM-11]: DSM manifest commit combiner sift_shm_mc (fixed; 64 queue lines and 256 slots of 448 B) */
+		/* MEM[MEM-SHM-11]: DSM manifest commit combiner sift_shm_mc_2 (dynamic DSA per-rel queues + slot pool) */
 		void	   *raw = sift_dsm_try(MC_NAME, sizeof(McTable) + PG_CACHE_LINE_SIZE, mc_init);
 
 		mc_tried = true;
@@ -69,6 +86,77 @@ mc_get(void)
 	}
 	return mc_table;
 }
+
+static inline uint64
+mc_rel_hash64(const RelFileLocator *loc)
+{
+	uint64		k = ((uint64) loc->dbOid << 32) | loc->spcOid;
+
+	return sift_fmix64(sift_fold64(k, loc->relNumber));
+}
+
+static void
+mc_queue_init_cb(void *val, void *arg)
+{
+	sift_comb_queue_init((SiftCombQueue *) val, *(const int *) arg);
+}
+
+static SiftCombQueue *
+mc_queue_for(McTable *t, const RelFileLocator *loc)
+{
+	uint64		h = mc_rel_hash64(loc);
+	McL1Entry  *l1 = &mc_l1[h & (MC_L1_QUEUES - 1)];
+	SiftCombQueue *q;
+
+	if (l1->valid && RelFileLocatorEquals(l1->locator, *loc) && mc_qdir_loc.area != NULL)
+		return l1->q;
+	if (!sift_shm_dhash_attach(&mc_qdir_loc, &t->qdir, true, "sift cache mc queues"))
+		return NULL;
+	q = sift_shm_dhash_find_or_insert(&mc_qdir_loc, loc, h, mc_queue_init_cb, &t->tranche, NULL);
+	if (q != NULL)
+	{
+		l1->locator = *loc;
+		l1->q = q;
+		l1->valid = true;
+	}
+	return q;
+}
+
+typedef struct McDynCtx
+{
+	SiftMcPublishFn publish;
+	void	   *ctx;
+} McDynCtx;
+
+static bool
+mc_dyn_same_rel(const SiftCombHdr *lead, const SiftCombHdr *other)
+{
+	const SiftMcSlotHdr *a = (const SiftMcSlotHdr *) lead;
+	const SiftMcSlotHdr *b = (const SiftMcSlotHdr *) other;
+
+	return RelFileLocatorEquals(a->locator, b->locator);
+}
+
+static void
+mc_dyn_apply(void *arg, SiftCombHdr *const *batch, uint32 n)
+{
+	McDynCtx   *c = arg;
+	const SiftManifestEntryDelta *deltas[SIFT_MC_MAX_BATCH];
+	uint64		version;
+
+	for (uint32 i = 0; i < n; i++)
+		deltas[i] = &((const SiftMcSlot *) batch[i])->delta;
+	version = c->publish(c->ctx, deltas, n);
+	for (uint32 i = 0; i < n; i++)
+		batch[i]->out = version;
+}
+
+static const SiftCombOps mc_dyn_ops = {
+	.same_group = mc_dyn_same_rel,
+	.apply = mc_dyn_apply,
+	.max_batch = SIFT_MC_MAX_BATCH,
+	.gather_spins = 0
+};
 
 /* A change of one entry and the blocks it frees: nothing else of the manifest moves with it */
 static bool
@@ -225,7 +313,24 @@ sift_mf_commit_combined(Relation rel, Change *ch, uint64 part_id, const uint8 *k
 		d.release_blk = sift_extlist_write(rel, 0, (uint32) part_id, ext, d.nrelease);
 		pfree(ext);
 	}
-	*version = sift_mc_commit(&t->mc, &rel->rd_locator, &d, publish_batch, rel);
+	{
+		SiftCombQueue *q = mc_queue_for(t, &rel->rd_locator);
+
+		if (q != NULL)
+		{
+			SiftCombArena arena = {.pool = &t->dyn_pool,.slots = (char *) t->dyn_slots,.stride = sizeof(SiftMcSlot)};
+			McDynCtx	cctx = {.publish = publish_batch,.ctx = rel};
+			SiftMcSlot	req;
+
+			memset(&req, 0, sizeof(req));
+			req.h.locator = rel->rd_locator;
+			req.delta = d;
+			sift_comb_submit(&arena, q, &mc_dyn_ops, &cctx, &req.h.hdr, sizeof(req));
+			*version = req.h.hdr.out;
+		}
+		else
+			*version = sift_mc_commit(&t->mc, &rel->rd_locator, &d, publish_batch, rel);
+	}
 	return true;
 }
 

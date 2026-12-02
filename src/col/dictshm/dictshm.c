@@ -1,24 +1,12 @@
 /*
- * col/dictshm/dictshm.c - the parsed dictionaries of segments, shared by the backends of a server.
+ * col/dictshm/dictshm.c - sharded parsed dictionary cache shared by all backends (col/dictshm/int.h).
  *
- * A backend that meets a dictionary inflates and indexes all of it (the strings of a million-row ip leaf: 170 million instructions), and col/dictcache.c keeps the
- * result for its own life, so a fresh backend, a pooled connection or a parallel worker does it again. The first backend to parse one keeps its offsets and strings
- * here, under the key of its own cache (the file, generation, rows and header block of the segment, the leaf: a segment never changes, a merge or a rewrite names a
- * new one), and the others read them where they lie, pinned in the ring. What a lookup builds from them (hash slots, sorted order) is written to a new record once a dictionary is asked often.
- *
- * As col/leafshm.c: a ring of bytes in the DSM registry (no shared_preload_libraries), a directory and the copy outside of it; a pin count keeps
- * the ring off a record being read, and a record names its key, which the reader compares. A reader holds the lock of one bucket shared to pin a record and gives the pin
- * back without a lock; the writers, which take their place in the ring and enter their record, hold the ring lock and the lock of the bucket they change. Where the table cannot be had the backend goes without it. The directory
- * is buckets of DSHM_WAYS entries found by the hash of the key. Each bucket remembers recently rejected keys and admits them on a second request when the ring or the bucket is full.
- *
- * Two registry segments: the directory (small, made by the first backend that looks, and it records the size of the ring) and the ring of records (made by the
- * first backend that keeps a dictionary, at the size the directory records, whatever the setting of the others). sift.shared_cache_kb = 0 makes and attaches
- * neither.
+ * Eliminates the global ring_lock, O(N) memmove, 128 KB minimum size floor, and 16 MB /dev/shm Docker cap:
+ * up to 16 cache-line-aligned ring shards each manage an independent ring slice with an O(1) intrusive
+ * doubly-linked ring list ordered by (wrap_gen, off), and all dictionaries are eligible for sharing.
  */
 #include "postgres.h"
 #include "core/limits.h"
-
-#include <sys/statvfs.h>
 
 #include "common/hashfn.h"
 #include "lib/ilist.h"
@@ -36,8 +24,6 @@
 #include "col/dictshm/int.h"
 #include "col/dsmreg.h"
 
-
-
 #ifdef SIFT_TESTING
 int			sift_test_col_dict_shared = 0;
 #define TEST_MODE(m)	(sift_test_col_dict_shared == (m))
@@ -45,41 +31,41 @@ int			sift_test_col_dict_shared = 0;
 #define TEST_MODE(m)	false
 #endif
 
-
 static Dshm *dshm;
 static Size pending_ring_bytes;
 static char *ring;
 static bool dshm_failed,
 			ring_failed;
 
-/* The setting, a multiple of the record alignment, and at most a quarter of /dev/shm: the segments of parallel queries live in the same one (a container has 64 MB); *capped says the second */
+/*
+ * Size of the shared dictionary ring: uses the full col_dict pool share without the legacy 16 MB
+ * /dev/shm quarter-cap. Only test builds honor dict_shm_cap_kb < 4096 for bounded eviction tests.
+ */
 static Size
 ring_bytes(bool *capped)
 {
 	Size		bytes = TYPEALIGN(DSHM_ALIGN, sift_shm_pool_bytes(SIFT_SHM_COL_DICT));
-	struct statvfs sv;
 
 	*capped = false;
-	if (dynamic_shared_memory_type == DSM_IMPL_POSIX && statvfs("/dev/shm", &sv) == 0)
-	{
-		Size		room = Max((Size) 4 << 20, (Size) sv.f_blocks * sv.f_frsize / 4);
-
 #ifdef SIFT_TESTING
+	{
 		const int64 cap = sift_limit(dict_shm_cap_kb, 4096);
 
 		if (cap < 4096)
-			room = (Size) cap * 1024;
-#endif
-		if (bytes > room)
 		{
-			bytes = room;
-			*capped = true;
+			Size		room = TYPEALIGN(DSHM_ALIGN, (Size) cap * 1024);
+
+			if (bytes > room)
+			{
+				bytes = room;
+				*capped = true;
+			}
 		}
 	}
+#endif
 	return bytes;
 }
 
-/* The cap is said once for the postmaster, outside the lock of the registry that makes the table (sift.shared_memory() shows it as the reason of the ring) */
 static void
 ring_cap_report(void)
 {
@@ -89,46 +75,82 @@ ring_cap_report(void)
 
 	if (!capped)
 		return;
-	snprintf(note, sizeof(note), "capped at %zu kB, a quarter of /dev/shm (the share of sift.shared_cache_kb is %zu kB)", bytes / 1024, sift_shm_pool_bytes(SIFT_SHM_COL_DICT) / 1024);
+	snprintf(note, sizeof(note), "capped at %zu kB (the share of sift.shared_cache_kb is %zu kB)",
+			 bytes / 1024, sift_shm_pool_bytes(SIFT_SHM_COL_DICT) / 1024);
 	if (sift_shm_first(DSHM_RING_NAME, note))
 		ereport(LOG,
-				(errmsg("sift: the shared dictionaries take %zu kB, not the %zu kB of its share of sift.shared_cache_kb: a quarter of /dev/shm", bytes / 1024, sift_shm_pool_bytes(SIFT_SHM_COL_DICT) / 1024)));
+				(errmsg("sift: the shared dictionaries take %zu kB, not the %zu kB of its share of sift.shared_cache_kb",
+						bytes / 1024, sift_shm_pool_bytes(SIFT_SHM_COL_DICT) / 1024)));
+}
+
+static int
+shard_count(Size bytes)
+{
+	int			n = 1;
+
+	/* Keep >= 2 MB per ring shard so large dictionaries fit comfortably without false deferrals */
+	while (n < DSHM_RING_SHARDS && bytes >= (Size) (n * 2) * (2U << 20))
+		n <<= 1;
+	return n;
 }
 
 static int
 bucket_count(Size bytes)
 {
-	return Min(Max(bytes / (64 * 1024), DSHM_MIN_BUCKETS), DSHM_MAX_BUCKETS);
+	int			n = (int) Min(Max(bytes / (64 * 1024), DSHM_MIN_BUCKETS), DSHM_MAX_BUCKETS);
+
+	return (n / DSHM_RING_SHARDS) * DSHM_RING_SHARDS;
 }
 
 static Size
 dir_bytes(int nbuckets)
 {
 	Size		entries = (Size) nbuckets * DSHM_WAYS;
+	Size		after_buckets = TYPEALIGN(PG_CACHE_LINE_SIZE, offsetof(Dshm, dir) + entries * sizeof(DshmEnt)) +
+		(Size) nbuckets * sizeof(DshmBucket);
 
-	return TYPEALIGN(PG_CACHE_LINE_SIZE, offsetof(Dshm, dir) + entries * sizeof(DshmEnt)) +
-		nbuckets * sizeof(DshmBucket) + entries * sizeof(int);
+	return TYPEALIGN(8, after_buckets) + entries * sizeof(DshmRingLink);
 }
 
 static void
 dshm_init(SIFT_DSM_INIT_ARGS)
 {
 	Dshm	   *s = ptr;
+	int			nb = bucket_count(pending_ring_bytes);
+	int			ns = shard_count(pending_ring_bytes);
+	Size		per_shard = (pending_ring_bytes / (Size) ns) & ~(Size) (DSHM_ALIGN - 1);
+	DshmRingLink *links;
 
-	memset(s, 0, dir_bytes(bucket_count(pending_ring_bytes)));
-	s->size = pending_ring_bytes;
-	s->nbuckets = bucket_count(s->size);
+	memset(s, 0, dir_bytes(nb));
+	s->size = per_shard * (Size) ns;
+	s->nbuckets = nb;
+	s->nshards = ns;
 	s->tranche = sift_tranche_new(DSHM_TRANCHE);
-	LWLockInitialize(&s->ring_lock.lock, s->tranche);
+	for (int i = 0; i < DSHM_RING_SHARDS; i++)
+	{
+		DshmRingShard *sh = &s->shard[i];
+
+		LWLockInitialize(&sh->lock.lock, s->tranche);
+		sh->base = i < ns ? (Size) i * per_shard : 0;
+		sh->size = i < ns ? per_shard : 0;
+		sh->head = sh->base;
+		sh->wrap_gen = 1;
+		sh->list_head = -1;
+		sh->list_tail = -1;
+	}
 	for (int i = 0; i < s->nbuckets; i++)
 		LWLockInitialize(&dshm_buckets(s)[i].lock.lock, s->tranche);
 	pg_atomic_init_u64(&s->tick, 0);
+	links = dshm_links(s);
 	for (int i = 0; i < dshm_entries(s); i++)
 	{
 		pg_atomic_init_u64(&s->dir[i].orows, 0);
 		pg_atomic_init_u64(&s->dir[i].tick, 0);
 		pg_atomic_init_u32(&s->dir[i].asks, 0);
 		pg_atomic_init_u32(&s->dir[i].pins, 0);
+		links[i].prev = -1;
+		links[i].next = -1;
+		links[i].linked = false;
 	}
 	for (int i = 0; i < DSHM_COUNTS; i++)
 	{
@@ -137,7 +159,6 @@ dshm_init(SIFT_DSM_INIT_ARGS)
 	}
 }
 
-/* The ring is made on the first record kept, not on the first read: a server that shares no dictionary takes only the directory */
 static void
 ring_init(SIFT_DSM_INIT_ARGS)
 {
@@ -145,7 +166,6 @@ ring_init(SIFT_DSM_INIT_ARGS)
 	dshm->ring_ready = true;
 }
 
-/* The directory of a server that shares dictionaries (nothing at all with the setting at 0) */
 Dshm *
 dshm_get(void)
 {
@@ -157,7 +177,7 @@ dshm_get(void)
 
 		pending_ring_bytes = ring_bytes(&capped);
 		dshm = sift_dsm_attach_first(DSHM_NAME, dir_bytes(bucket_count(pending_ring_bytes)), dshm_init, &dshm_failed,
-							   "the parsed dictionaries of the column indexes", "sift.shared_cache_kb", TEST_MODE(2));
+									 "the parsed dictionaries of the column indexes", "sift.shared_cache_kb", TEST_MODE(2));
 		if (dshm != NULL)
 		{
 			sift_tranche_register(dshm->tranche, DSHM_TRANCHE);
@@ -167,10 +187,6 @@ dshm_get(void)
 	return dshm;
 }
 
-/*
- * The ring of the directory s, at the size the directory records. A parallel worker, or the leader inside the parallel operation, takes a ring that is there and does not make one
- * (it is made on the first record kept, by a backend that is not in a parallel operation).
- */
 bool
 ring_get(Dshm *s)
 {
@@ -178,11 +194,11 @@ ring_get(Dshm *s)
 		return true;
 	if (ring_failed || (IsInParallelMode() && !s->ring_ready))
 		return false;
-	ring = sift_dsm_attach(DSHM_RING_NAME, s->size, ring_init, &ring_failed, "the parsed dictionaries of the column indexes", "sift.shared_cache_kb", false);
+	ring = sift_dsm_attach(DSHM_RING_NAME, s->size, ring_init, &ring_failed,
+						   "the parsed dictionaries of the column indexes", "sift.shared_cache_kb", false);
 	return ring != NULL;
 }
 
-/* The directory is there for this backend, and the ring too when a dictionary is already kept: a parallel leader asks before it enters parallel mode */
 bool
 sift_dictshm_prepare(void)
 {
@@ -202,7 +218,6 @@ sift_dictshm_join(void)
 		ring_get(s);
 }
 
-/* The arrays of a record: where each lies, and the size of all (a multiple of DSHM_ALIGN) */
 Layout
 layout(uint32 n, uint32 nbytes, uint32 flags, uint32 nslots)
 {
@@ -215,13 +230,18 @@ layout(uint32 n, uint32 nbytes, uint32 flags, uint32 nslots)
 	return l;
 }
 
+static inline int
+bucket_idx(const Dshm *s, const DictKey *k)
+{
+	return (int) (hash_bytes((const unsigned char *) k, sizeof(*k)) % (uint32) s->nbuckets);
+}
+
 DshmEnt *
 bucket(Dshm *s, const DictKey *k)
 {
-	return &s->dir[(hash_bytes((const unsigned char *) k, sizeof(*k)) % s->nbuckets) * DSHM_WAYS];
+	return &s->dir[bucket_idx(s, k) * DSHM_WAYS];
 }
 
-/* the lock of the bucket that holds the entry at slot of the directory */
 static LWLock *
 bucket_lock_of(Dshm *s, int slot)
 {
@@ -234,7 +254,6 @@ my_count(Dshm *s)
 	return &s->count[MyProcNumber & (DSHM_COUNTS - 1)];
 }
 
-/* the reads that found a record, of all backends, since the table was made */
 uint64
 dshm_hits(Dshm *s)
 {
@@ -245,7 +264,6 @@ dshm_hits(Dshm *s)
 	return n;
 }
 
-/* the entry holds a live record: the other fields are the caller's */
 void
 ent_set(DshmEnt *e, const DictKey *k, Size off, Size len, uint32 hdr_flags, uint32 asks, uint64 orows, uint64 tick)
 {
@@ -260,7 +278,6 @@ ent_set(DshmEnt *e, const DictKey *k, Size off, Size len, uint32 hdr_flags, uint
 	e->state = E_LIVE;
 }
 
-/* the entry was read: when its tick is old it is made new, so that the oldest of a full bucket is one that nobody reads */
 static void
 ent_touch(Dshm *s, DshmEnt *e)
 {
@@ -270,20 +287,18 @@ ent_touch(Dshm *s, DshmEnt *e)
 		pg_atomic_write_u64(&e->tick, now);
 }
 
-/* A backend's reads in place: the pin on the record of the dictionary goes with the memory context of the scan, or with the backend */
 typedef struct ShmPin
 {
 	MemoryContextCallback cb;
 	dlist_node	node;
 	int			slot;			/* -1: given back */
-	SiftCDict  *d;				/* the dictionary read in place: the rows its top-N scans compared go back to the entry */
-	uint64		orows;			/* those the entry had when it was pinned */
+	SiftCDict  *d;
+	uint64		orows;
 }			ShmPin;
 
 static dlist_head pins = DLIST_STATIC_INIT(pins);
 static bool exit_hooked;
 
-/* the last reader of a record that a newer one replaced gives its place back; a writer that marked it stale and saw a pin left it to this */
 static void
 stale_free(Dshm *s, int slot)
 {
@@ -318,7 +333,6 @@ unpin(void *arg)
 	p->slot = -1;
 }
 
-/* before the segment is detached: a backend that leaves holding records (FATAL, exit) gives them back */
 static void
 unpin_all(int code, Datum arg)
 {
@@ -326,7 +340,6 @@ unpin_all(int code, Datum arg)
 		unpin(dlist_container(ShmPin, node, dlist_head_node(&pins)));
 }
 
-/* The dictionary of the record rec (its header h, its layout l), read in place: its arrays are those of the ring */
 static SiftCDict *
 dict_in_place(MemoryContext parent, const char *rec, const DshmHdr *h, const Layout *l, uint32 asks, uint64 orows, bool cached)
 {
@@ -377,7 +390,6 @@ read_dict(const DictKey *k, MemoryContext parent, bool cached)
 
 	if (s == NULL)
 		return NULL;
-	/* what can fail comes before the pin: the hook that gives the pins back at exit, and the ring (attached once a record is kept: a record the ring of this backend does not show is a miss) */
 	if (!exit_hooked)
 	{
 		before_shmem_exit(unpin_all, 0);
@@ -403,7 +415,6 @@ read_dict(const DictKey *k, MemoryContext parent, bool cached)
 	pg_atomic_fetch_add_u64(at < 0 ? &my_count(s)->misses : &my_count(s)->hits, 1);
 	if (at < 0)
 		return NULL;
-	/* the record cannot change while it is pinned: what is checked here is that it is inside the ring, that it is one, and the one asked for (a stale entry is a miss) */
 	if (off + len <= s->size && len >= sizeof(h))
 	{
 		rec = ring + off;
@@ -453,65 +464,108 @@ sift_dictshm_read_cached(const DictKey *k, MemoryContext parent)
 	return read_dict(k, parent, true);
 }
 
-/* The first place of the index that ends after at: the places that a record at [at, at + len) covers follow it while they begin before at + len */
-static int
-ord_first(Dshm *s, Size at)
-{
-	int			lo = 0,
-				hi = s->nord;
-
-	SIFT_BISECT(int, m, lo, hi, s->dir[dshm_order(s)[m]].off + s->dir[dshm_order(s)[m]].len <= at);
-	return lo;
-}
+/* ---------- O(1) intrusive per-shard ring list (zero memmove) ---------- */
 
 void
 ord_drop(Dshm *s, int slot)
 {
-	int			i = ord_first(s, s->dir[slot].off);
+	DshmRingLink *links = dshm_links(s);
+	DshmRingLink *lk = &links[slot];
+	DshmRingShard *sh;
 
-	if (i < s->nord && dshm_order(s)[i] == slot)
-		memmove(dshm_order(s) + i, dshm_order(s) + i + 1, (s->nord-- - i - 1) * sizeof(int));
+	if (!lk->linked)
+		return;
+	sh = &s->shard[dshm_shard_of_slot(s, slot)];
+	if (lk->prev >= 0)
+		links[lk->prev].next = lk->next;
+	else
+		sh->list_head = lk->next;
+	if (lk->next >= 0)
+		links[lk->next].prev = lk->prev;
+	else
+		sh->list_tail = lk->prev;
+	lk->prev = lk->next = -1;
+	lk->linked = false;
 }
 
 static void
-ord_add(Dshm *s, int slot)
+ord_add(Dshm *s, DshmRingShard *sh, int slot, uint64 gen)
 {
-	int			i = ord_first(s, s->dir[slot].off);
+	DshmRingLink *links = dshm_links(s);
+	DshmRingLink *lk = &links[slot];
 
-	memmove(dshm_order(s) + i + 1, dshm_order(s) + i, (s->nord++ - i) * sizeof(int));
-	dshm_order(s)[i] = slot;
+	Assert(!lk->linked);
+	lk->gen = gen;
+	lk->prev = sh->list_tail;
+	lk->next = -1;
+	lk->linked = true;
+	if (sh->list_tail >= 0)
+		links[sh->list_tail].next = slot;
+	else
+		sh->list_head = slot;
+	sh->list_tail = slot;
 }
 
-/* Where the pinned records and the flights that [at, at + len) covers end, the last of them; 0: none */
-static Size
-ring_busy_until(Dshm *s, Size at, Size len)
+static inline bool
+dshm_range_overlaps(Size a_off, Size a_len, Size b_off, Size b_len)
 {
-	Size		next = 0;
-
-	for (int i = ord_first(s, at); i < s->nord && s->dir[dshm_order(s)[i]].off < at + len; i++)
-		if (s->dir[dshm_order(s)[i]].state != E_FREE && pg_atomic_read_u32(&s->dir[dshm_order(s)[i]].pins) > 0)
-			next = Max(next, s->dir[dshm_order(s)[i]].off + s->dir[dshm_order(s)[i]].len);
-	for (int i = 0; i < DSHM_FLIGHT; i++)
-		if (s->flight[i].len > 0 && s->flight[i].off < at + len && at < s->flight[i].off + s->flight[i].len)
-			next = Max(next, s->flight[i].off + s->flight[i].len);
-	return next;
+	return a_off < b_off + b_len && b_off < a_off + a_len;
 }
 
 /*
- * The records that [at, at + len) covers go, each under the lock of its bucket, which no reader that pins holds meanwhile. Where one was pinned after ring_busy_until looked, where
- * that record ends; 0: all went.
+ * Check pinned records and active flights overlapping [at, at + len) inside shard `sh`.
+ * Walks from sh->list_head and stops early once entries are past at + len in the current/previous wrap.
  */
 static Size
-ring_evict(Dshm *s, Size at, Size len, int *evicted)
+ring_busy_until(Dshm *s, DshmRingShard *sh, Size at, Size len, uint64 alloc_gen)
 {
-	for (int i = ord_first(s, at); i < s->nord && s->dir[dshm_order(s)[i]].off < at + len; i++)
+	DshmRingLink *links = dshm_links(s);
+	Size		next = 0;
+
+	for (int cur = sh->list_head; cur >= 0; cur = links[cur].next)
 	{
-		DshmEnt    *e = &s->dir[dshm_order(s)[i]];
-		LWLock	   *lock = bucket_lock_of(s, dshm_order(s)[i]);
+		DshmEnt    *e = &s->dir[cur];
+
+		if (links[cur].gen == alloc_gen)
+			break;
+		if (links[cur].gen + 1 == alloc_gen && e->off >= at + len)
+			break;
+		if (e->state != E_FREE && dshm_range_overlaps(e->off, e->len, at, len) && pg_atomic_read_u32(&e->pins) > 0)
+			next = Max(next, e->off + e->len);
+	}
+	for (int i = 0; i < DSHM_FLIGHT; i++)
+		if (sh->flight[i].len > 0 && dshm_range_overlaps(sh->flight[i].off, sh->flight[i].len, at, len))
+			next = Max(next, sh->flight[i].off + sh->flight[i].len);
+	return next;
+}
+
+static Size
+ring_evict(Dshm *s, DshmRingShard *sh, Size at, Size len, uint64 alloc_gen, int *evicted)
+{
+	DshmRingLink *links = dshm_links(s);
+
+	for (int cur = sh->list_head; cur >= 0;)
+	{
+		int			nxt = links[cur].next;
+		DshmEnt    *e = &s->dir[cur];
+		LWLock	   *lock = bucket_lock_of(s, cur);
 		Size		pinned_until = 0;
 
+		if (links[cur].gen == alloc_gen)
+			break;
+		if (links[cur].gen + 1 == alloc_gen && e->off >= at + len)
+			break;
 		if (e->state == E_FREE)
+		{
+			ord_drop(s, cur);
+			cur = nxt;
 			continue;
+		}
+		if (!dshm_range_overlaps(e->off, e->len, at, len))
+		{
+			cur = nxt;
+			continue;
+		}
 		LWLockAcquire(lock, LW_EXCLUSIVE);
 		if (pg_atomic_read_u32(&e->pins) > 0)
 			pinned_until = e->off + e->len;
@@ -523,54 +577,54 @@ ring_evict(Dshm *s, Size at, Size len, int *evicted)
 		LWLockRelease(lock);
 		if (pinned_until > 0)
 			return pinned_until;
+		ord_drop(s, cur);
+		cur = nxt;
 	}
 	return 0;
 }
 
-/*
- * Takes len bytes of the ring for a record, not over the records that are pinned or being copied (the ring lock is held): the next place after the head that
- * is free; the unpinned records it covers go. False when there is none.
- */
 bool
-ring_take(Dshm *s, Size len, Size *off, int *flight, int *evicted)
+ring_take(Dshm *s, int sh_idx, Size len, Size *off, int *flight, int *evicted)
 {
-	Size		at = s->head + len > s->size ? 0 : s->head;
-	int			slot = -1,
-				first,
-				end;
+	DshmRingShard *sh = &s->shard[sh_idx];
+	Size		end_lim = sh->base + sh->size;
+	bool		wrapped = sh->head + len > end_lim;
+	Size		at = wrapped ? sh->base : sh->head;
+	uint64		gen = sh->wrap_gen + (wrapped ? 1 : 0);
+	int			slot = -1;
 
+	if (len > sh->size)
+		return false;
 	for (int tries = 0; tries < DSHM_TRIES; tries++)
 	{
-		Size		next = ring_busy_until(s, at, len);
+		Size		next = ring_busy_until(s, sh, at, len, gen);
 
 		if (next == 0)
-			next = ring_evict(s, at, len, evicted);
+			next = ring_evict(s, sh, at, len, gen, evicted);
 		if (next == 0)
 			break;
 		at = TYPEALIGN(DSHM_ALIGN, next);
-		if (at + len > s->size)
-			at = 0;
+		if (at + len > end_lim)
+		{
+			at = sh->base;
+			gen++;
+		}
 		if (tries == DSHM_TRIES - 1)
 			return false;
 	}
 	for (int i = 0; i < DSHM_FLIGHT && slot < 0; i++)
-		if (s->flight[i].len == 0)
+		if (sh->flight[i].len == 0)
 			slot = i;
 	if (slot < 0)
 		return false;
-	first = ord_first(s, at);
-	for (end = first; end < s->nord && s->dir[dshm_order(s)[end]].off < at + len; end++)
-		;
-	memmove(dshm_order(s) + first, dshm_order(s) + end, (s->nord - end) * sizeof(int));
-	s->nord -= end - first;
-	s->flight[slot] = (DshmFlight) {.off = at, .len = len};
-	s->head = at + len;
+	sh->flight[slot] = (DshmFlight) {.off = at,.len = len};
+	sh->head = at + len;
+	sh->wrap_gen = gen;
 	*off = at;
 	*flight = slot;
 	return true;
 }
 
-/* the entry of the key that holds a live record with the arrays of flags (a record that lacks one is made again), NULL: none */
 static DshmEnt *
 ent_with(Dshm *s, const DictKey *k, uint32 flags)
 {
@@ -582,17 +636,15 @@ ent_with(Dshm *s, const DictKey *k, uint32 flags)
 	return NULL;
 }
 
-/* whether a backend is copying in a record of the key with the arrays of flags (the ring lock is held) */
 static bool
-in_flight(const Dshm *s, const DictKey *k, uint32 flags)
+in_flight(const DshmRingShard *sh, const DictKey *k, uint32 flags)
 {
 	for (int i = 0; i < DSHM_FLIGHT; i++)
-		if (s->flight[i].len > 0 && memcmp(&s->flight[i].key, k, sizeof(*k)) == 0 && (s->flight[i].flags & flags) == flags)
+		if (sh->flight[i].len > 0 && memcmp(&sh->flight[i].key, k, sizeof(*k)) == 0 && (sh->flight[i].flags & flags) == flags)
 			return true;
 	return false;
 }
 
-/* the live record of the key is read no more: it goes when nobody reads it. The pin is looked at after the mark: a reader that gave its last pin back before it saw the mark frees nothing */
 static void
 ent_retire(DshmEnt *e)
 {
@@ -603,14 +655,16 @@ ent_retire(DshmEnt *e)
 }
 
 static bool
-admit(Dshm *s, const DictKey *k, Size len)
+admit(Dshm *s, DshmRingShard *sh, const DictKey *k, Size len)
 {
 	uint32		hash = hash_bytes((const unsigned char *) k, sizeof(*k));
-	DshmBucket *policy = &dshm_buckets(s)[hash % s->nbuckets];
+	DshmBucket *policy = &dshm_buckets(s)[hash % (uint32) s->nbuckets];
 	DshmEnt    *b = bucket(s, k);
-	Size		at = s->head + len > s->size ? 0 : s->head;
+	Size		end_lim = sh->base + sh->size;
+	bool		wrapped = sh->head + len > end_lim;
+	Size		at = wrapped ? sh->base : sh->head;
+	uint64		gen = sh->wrap_gen + (wrapped ? 1 : 0);
 	bool		room = false;
-	int			first = ord_first(s, at);
 
 	for (int i = 0; i < DSHM_WAYS; i++)
 	{
@@ -620,11 +674,22 @@ admit(Dshm *s, const DictKey *k, Size len)
 	}
 	if (room)
 	{
-		int			i = first;
+		DshmRingLink *links = dshm_links(s);
+		bool		overlaps_live = false;
 
-		while (i < s->nord && s->dir[dshm_order(s)[i]].off < at + len && s->dir[dshm_order(s)[i]].state == E_FREE)
-			i++;
-		if (i == s->nord || s->dir[dshm_order(s)[i]].off >= at + len)
+		for (int cur = sh->list_head; cur >= 0; cur = links[cur].next)
+		{
+			if (links[cur].gen == gen)
+				break;
+			if (links[cur].gen + 1 == gen && s->dir[cur].off >= at + len)
+				break;
+			if (s->dir[cur].state != E_FREE && dshm_range_overlaps(s->dir[cur].off, s->dir[cur].len, at, len))
+			{
+				overlaps_live = true;
+				break;
+			}
+		}
+		if (!overlaps_live)
 			return true;
 	}
 	hash = Max(hash, 1);
@@ -638,9 +703,8 @@ admit(Dshm *s, const DictKey *k, Size len)
 	return false;
 }
 
-/* the record, whose arrays the caller has copied into [off, off + l.total), is entered into the directory in the place of those of its key; the entry's slot of the bucket, -1: none free */
 static int
-ent_enter(Dshm *s, const DictKey *k, uint32 flags, Size off, Size total, int *evicted)
+ent_enter(Dshm *s, DshmRingShard *sh, const DictKey *k, uint32 flags, Size off, Size total, uint64 gen, int *evicted)
 {
 	DshmEnt    *b = bucket(s, k);
 	uint32		asks = 0;
@@ -653,6 +717,8 @@ ent_enter(Dshm *s, const DictKey *k, uint32 flags, Size off, Size total, int *ev
 			asks = pg_atomic_read_u32(&b[i].asks);
 			orows = pg_atomic_read_u64(&b[i].orows);
 			ent_retire(&b[i]);
+			if (b[i].state == E_FREE)
+				ord_drop(s, (int) (b - s->dir) + i);
 		}
 	for (int i = 0; i < DSHM_WAYS && slot < 0; i++)
 		if (b[i].state == E_FREE)
@@ -666,9 +732,11 @@ ent_enter(Dshm *s, const DictKey *k, uint32 flags, Size off, Size total, int *ev
 	}
 	if (slot >= 0)
 	{
-		ord_drop(s, (int) (b - s->dir) + slot);
+		int			gslot = (int) (b - s->dir) + slot;
+
+		ord_drop(s, gslot);
 		ent_set(&b[slot], k, off, total, flags, asks, orows, pg_atomic_read_u64(&s->tick));
-		ord_add(s, (int) (b - s->dir) + slot);
+		ord_add(s, sh, gslot, gen);
 	}
 	return slot;
 }
@@ -677,39 +745,50 @@ SiftDictShmWrite
 sift_dictshm_write(const DictKey *k, const SiftCDict *d)
 {
 	Dshm	   *s;
+	int			bidx,
+				sh_idx;
+	DshmRingShard *sh;
 	uint32		flags = (d->blocked ? F_BLOCKED : 0) | (d->sorted != NULL ? F_ORDER : 0) | (d->stored_order && d->sorted != NULL ? F_SORTED : 0) |
 		(d->slots != NULL && ((Size) d->n + 1) * 2 <= d->nslots ? F_SLOTS : 0);
 	Layout		l = layout(d->n, d->nbytes, flags, d->nslots);
 	Size		off;
-	DshmHdr		h = {.magic = DSHM_MAGIC, .key = *k, .n = d->n, .nbytes = d->nbytes, .flags = flags, .nslots = (flags & F_SLOTS) ? d->nslots : 0};
+	uint64		gen;
+	DshmHdr		h = {.magic = DSHM_MAGIC,.key = *k,.n = d->n,.nbytes = d->nbytes,.flags = flags,.nslots = (flags & F_SLOTS) ? d->nslots : 0};
 	char	   *rec;
 	int			slot,
 				flight,
 				evicted = 0;
 
-	if (l.total < (TEST_MODE(1) ? 0 : DSHM_MIN_BYTES) || d->n == 0 || (s = dshm_get()) == NULL || l.total > s->size / 2 || !ring_get(s))
+	if (l.total < (Size) DSHM_MIN_BYTES || d->n == 0 || (s = dshm_get()) == NULL)
+		return SIFT_DICTSHM_SKIPPED;
+	bidx = bucket_idx(s, k);
+	sh_idx = dshm_shard_of_bucket(s, bidx);
+	sh = &s->shard[sh_idx];
+	if (l.total > sh->size / 2 || !ring_get(s))
 		return SIFT_DICTSHM_SKIPPED;
 	sift_stat_add(SIFT_STAT_DICT_SHARED_MISSES, 1);
-	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
+
+	LWLockAcquire(&sh->lock.lock, LW_EXCLUSIVE);
 	if (ent_with(s, k, flags) != NULL)
 	{
-		LWLockRelease(&s->ring_lock.lock);
+		LWLockRelease(&sh->lock.lock);
 		return SIFT_DICTSHM_KEPT;
 	}
-	if (in_flight(s, k, flags))
+	if (in_flight(sh, k, flags))
 	{
-		LWLockRelease(&s->ring_lock.lock);
+		LWLockRelease(&sh->lock.lock);
 		return SIFT_DICTSHM_DEFERRED;
 	}
-	if (!admit(s, k, l.total) || !ring_take(s, l.total, &off, &flight, &evicted))
+	if (!admit(s, sh, k, l.total) || !ring_take(s, sh_idx, l.total, &off, &flight, &evicted))
 	{
-		LWLockRelease(&s->ring_lock.lock);
+		LWLockRelease(&sh->lock.lock);
 		sift_stat_add(SIFT_STAT_DICT_SHARED_HELD, 1);
 		return SIFT_DICTSHM_DEFERRED;
 	}
-	s->flight[flight].key = *k;
-	s->flight[flight].flags = flags;
-	LWLockRelease(&s->ring_lock.lock);
+	sh->flight[flight].key = *k;
+	sh->flight[flight].flags = flags;
+	gen = sh->wrap_gen;
+	LWLockRelease(&sh->lock.lock);
 
 	rec = ring + off;
 	memcpy(rec, &h, sizeof(h));
@@ -720,19 +799,17 @@ sift_dictshm_write(const DictKey *k, const SiftCDict *d)
 	if (flags & F_ORDER)
 		memcpy(rec + l.order_at, d->sorted, (Size) d->n * sizeof(uint32));
 
-	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
-	LWLockAcquire(bucket_lock_of(s, (int) (bucket(s, k) - s->dir)), LW_EXCLUSIVE);
-	s->flight[flight].len = 0;
-	pg_atomic_write_u64(&s->tick, pg_atomic_read_u64(&s->tick) + 1);
-	slot = ent_enter(s, k, flags, off, l.total, &evicted);
-	LWLockRelease(bucket_lock_of(s, (int) (bucket(s, k) - s->dir)));
-	LWLockRelease(&s->ring_lock.lock);
+	LWLockAcquire(&sh->lock.lock, LW_EXCLUSIVE);
+	LWLockAcquire(&dshm_buckets(s)[bidx].lock.lock, LW_EXCLUSIVE);
+	sh->flight[flight].len = 0;
+	pg_atomic_fetch_add_u64(&s->tick, 1);
+	slot = ent_enter(s, sh, k, flags, off, l.total, gen, &evicted);
+	LWLockRelease(&dshm_buckets(s)[bidx].lock.lock);
+	LWLockRelease(&sh->lock.lock);
 	sift_shm_note_eviction(SIFT_SHM_COL_DICT, evicted);
 	return slot >= 0 ? SIFT_DICTSHM_KEPT : SIFT_DICTSHM_DEFERRED;
 }
 
-
-/* sift.shared_memory(): the bytes of the live records of the ring and the reads of the directory that found one and that did not */
 bool
 sift_dictshm_stat(SiftShmStat *st)
 {

@@ -328,7 +328,9 @@ test_retire_is_fifo(void)
 				pg_atomic_read_u32(&table->snaps_live), live);
 	snap_decref(area, held);
 	SIFT_CHECKF(pg_atomic_read_u32(&table->snaps_live) == live - 1, "the held snapshot goes with its last reader");
-	SIFT_CHECKF(table->retired_head == InvalidDsaPointer && table->retired_tail == InvalidDsaPointer, "the retired list is empty");
+	for (int sh = 0; sh < SIFT_SHM_RETIRE_SHARDS; sh++)
+		SIFT_CHECKF(table->retire[sh].head == InvalidDsaPointer && table->retire[sh].tail == InvalidDsaPointer,
+					"retired shard %d is empty", sh);
 }
 
 static void
@@ -589,8 +591,9 @@ static bool
 claim_held(void)
 {
 	for (int i = 0; i < stub_nheld; i++)
-		if (stub_held[i] == &table->claim_lock)
-			return true;
+		for (int sh = 0; sh < SIFT_SHM_CLAIM_SHARDS; sh++)
+			if (stub_held[i] == &table->claim[sh].lock)
+				return true;
 	return false;
 }
 
@@ -717,7 +720,8 @@ test_hold_evicts_victim_snapshot(void)
 		RelFileLocator loc = {.spcOid = 1,.dbOid = 1,.relNumber = candidate++};
 		uint32		lh = hash_bytes((const unsigned char *) &loc, sizeof(RelFileLocator));
 
-		if (((lh - h) & (SIFT_SHM_MANIFEST_SLOTS - 1)) < SIFT_SHM_MANIFEST_PROBES &&
+		if ((lh & (SIFT_SHM_CLAIM_SHARDS - 1)) == (h & (SIFT_SHM_CLAIM_SHARDS - 1)) &&
+			(((lh >> 6) - (h >> 6)) & (SIFT_SHM_SLOTS_PER_SHARD - 1)) < SIFT_SHM_MANIFEST_PROBES &&
 			sift_shm_slot_at(table, &loc, 0)->meta.state_flags == SIFT_SHM_SLOT_EMPTY)
 		{
 			SiftShmIndexMeta m = {.locator = loc,.manifest_version = 1,.scope_dir_gen = 1,.npartitions = 2};

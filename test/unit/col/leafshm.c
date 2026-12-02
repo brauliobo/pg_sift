@@ -67,19 +67,22 @@ sift_shm_note_eviction(SiftShmPoolId pool, uint64 count)
 	}
 }
 
+static LWLock *hook_target_lock;
+
 /* in_copy runs where the writer has copied its record and comes back for the write lock: the next acquire of it after the first one */
 static void
 copy_done(void)
 {
-	stub_hook_lock = &lshm->write_lock.lock;
+	stub_hook_lock = hook_target_lock;
 	stub_hook = in_copy;
 }
 
 static void
-write_copying(void (*fn) (void))
+write_copying(RelFileNumber rel, void (*fn) (void))
 {
 	in_copy = fn;
-	stub_hook_lock = &lshm->write_lock.lock;
+	hook_target_lock = &lshm->shard[lshm_shard_idx(lshm, rel)].write_lock.lock;
+	stub_hook_lock = hook_target_lock;
 	stub_hook = copy_done;
 }
 
@@ -113,7 +116,7 @@ test_overtaken_writer(void)
 	while (lshm_bucket(other_rel) != lshm_bucket(REL))
 		other_rel++;
 	SIFT_CHECK(lshm_get() != NULL);
-	write_copying(overtake);
+	write_copying(REL, overtake);
 	pre_write(REL, 1);
 	SIFT_CHECKF(stub_hook == NULL, "the other writers came between the two halves");
 	entries(REL, &n, &stamp);
@@ -163,7 +166,7 @@ test_wrap_onto_copy(void)
 	free(lshm);
 	lshm = NULL;
 	SIFT_CHECK(lshm_get() != NULL);
-	write_copying(wrapping_writer);
+	write_copying(REL + 100, wrapping_writer);
 	marked_write(REL + 100);
 	SIFT_CHECKF(stub_hook == NULL, "the second writer came between and the directory was looked at before the first one entered it");
 	entries_whole();
@@ -200,9 +203,11 @@ test_failed_note_frees_flight(void)
 	SIFT_CHECK(lshm_get() != NULL);
 	note_fails = true;
 	SIFT_CHECKF(write_raises(REL + 200), "the note of the evictions fails");
-	for (int i = 0; i < LSHM_FLIGHTS; i++)
-		SIFT_CHECKF(lshm->flight[i].len == 0, "a writer that failed holds flight %d of the ring for ever", i);
-	lshm->head = 0;
+	for (int s = 0; s < lshm->nshards; s++)
+		for (int i = 0; i < LSHM_FLIGHTS; i++)
+			SIFT_CHECKF(lshm->shard[s].flight[i].len == 0, "a writer that failed holds flight %d of shard %d for ever", i, s);
+	for (int s = 0; s < lshm->nshards; s++)
+		lshm->shard[s].head = lshm->shard[s].base;
 	SIFT_CHECK(!write_raises(REL + 201));
 	entries(REL + 201, &n, &stamp);
 	SIFT_CHECKF(n == 1, "the place a failed writer copied into is taken by the next writer (%d entries)", n);

@@ -29,6 +29,7 @@ INSERT INTO release_gucs VALUES
 	('sift.maintenance_wal_rate'),
 	('sift.max_expansions'),
 	('sift.max_maint_workers'),
+	('sift.max_server_memory_usage'),
 	('sift.on_corruption'),
 	('sift.parallel_scan'),
 	('sift.rls_scores'),
@@ -39,46 +40,47 @@ INSERT INTO release_gucs VALUES
 SELECT name, boot_val AS setting, boot_val FROM pg_settings
 WHERE name LIKE 'sift.%' AND (NOT :'testing_build'::bool OR name IN (SELECT name FROM release_gucs))
 ORDER BY name COLLATE "C";
-            name             |  setting   |  boot_val  
------------------------------+------------+------------
- sift.agg_exact_float        | off        | off
- sift.async_maintenance      | on         | on
- sift.backend_cache_kb       | 32768      | 32768
- sift.count_refusals         | off        | off
- sift.dead_rewrite_pct       | 10         | 10
- sift.enable_agg             | on         | on
- sift.enable_col_scan        | on         | on
- sift.enable_scan            | on         | on
- sift.explain_refusals       | off        | off
- sift.filter_pushdown        | on         | on
- sift.format_version         | 2.1        | 2.1
- sift.gpu                    | off        | off
- sift.gpu_cache_mb           | 256        | 256
- sift.gpu_device             |            | 
- sift.gpu_min_rows           | 1000000    | 1000000
- sift.log_min_duration       | 1000       | 1000
- sift.maintenance_cost_delay | 0          | 0
- sift.maintenance_naptime    | 2000       | 2000
- sift.maintenance_wal_rate   | 0          | 0
- sift.max_expansions         | 512        | 512
- sift.max_maint_workers      | 4          | 4
- sift.on_corruption          | quarantine | quarantine
- sift.parallel_scan          | on         | on
- sift.rls_scores             | off        | off
- sift.shared_cache_kb        | 131072     | 131072
- sift.simd                   | auto       | auto
- sift.standby_conflicts      | on         | on
- sift.vacuum_rewrite_limit   | 0          | 0
-(28 rows)
+             name             |  setting   |  boot_val  
+------------------------------+------------+------------
+ sift.agg_exact_float         | off        | off
+ sift.async_maintenance       | on         | on
+ sift.backend_cache_kb        | 4096       | 4096
+ sift.count_refusals          | off        | off
+ sift.dead_rewrite_pct        | 10         | 10
+ sift.enable_agg              | on         | on
+ sift.enable_col_scan         | on         | on
+ sift.enable_scan             | on         | on
+ sift.explain_refusals        | off        | off
+ sift.filter_pushdown         | on         | on
+ sift.format_version          | 2.1        | 2.1
+ sift.gpu                     | off        | off
+ sift.gpu_cache_mb            | 256        | 256
+ sift.gpu_device              |            | 
+ sift.gpu_min_rows            | 1000000    | 1000000
+ sift.log_min_duration        | 1000       | 1000
+ sift.maintenance_cost_delay  | 0          | 0
+ sift.maintenance_naptime     | 2000       | 2000
+ sift.maintenance_wal_rate    | 0          | 0
+ sift.max_expansions          | 512        | 512
+ sift.max_maint_workers       | 4          | 4
+ sift.max_server_memory_usage | 0          | 0
+ sift.on_corruption           | quarantine | quarantine
+ sift.parallel_scan           | on         | on
+ sift.rls_scores              | off        | off
+ sift.shared_cache_kb         | 131072     | 131072
+ sift.simd                    | auto       | auto
+ sift.standby_conflicts       | on         | on
+ sift.vacuum_rewrite_limit    | 0          | 0
+(29 rows)
 
-SELECT count(*) = 28 AS the_28_settings_are_registered FROM pg_settings WHERE name IN (SELECT name FROM release_gucs);
- the_28_settings_are_registered 
+SELECT count(*) = 29 AS the_29_settings_are_registered FROM pg_settings WHERE name IN (SELECT name FROM release_gucs);
+ the_29_settings_are_registered 
 --------------------------------
  t
 (1 row)
 
-SELECT :'testing_build'::bool OR (SELECT count(*) = 28 FROM pg_settings WHERE name LIKE 'sift.%') AS the_release_registers_only_28;
- the_release_registers_only_28 
+SELECT :'testing_build'::bool OR (SELECT count(*) = 29 FROM pg_settings WHERE name LIKE 'sift.%') AS the_release_registers_only_29;
+ the_release_registers_only_29 
 -------------------------------
  t
 (1 row)

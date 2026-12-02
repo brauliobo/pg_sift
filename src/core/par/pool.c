@@ -1,12 +1,12 @@
 /*
- * core/par/pool.c - the compute threads of a backend (core/par/pool.h).
+ * core/par/pool.c - bounded cluster-aware compute thread pool (core/par/pool.h).
  *
- * The pool is one static block: its threads are made with every signal blocked but the ones the hardware raises in the thread that faults (the mask is inherited, the backend thread gets its own
- * back at once), so a signal of the server is never taken by one of them. Idle helpers exit and on_proc_exit waits for any that remain,
- * so a backend leaves no thread behind, and a process forked from the backend (a program, a procedural language) starts with an idle pool of its own.
- *
- * The helpers that run a job are leased from a counter of the server (a table of the dynamic shared memory registry), at most max_parallel_workers for all the backends together, and given
- * back when the job is waited for: a backend that finds them taken, or that cannot make a thread (the limit of the processes of the system), runs its job on the helpers it has, or alone.
+ * Replaces single-atomic global lease contention and unbounded per-backend thread buildup across
+ * 200-500 sessions with:
+ *   1. 16 cache-line-aligned sharded busy counters (bounded by max_parallel_workers),
+ *   2. a cluster-wide live OS thread cap (Max(max_parallel_workers * 2, 16)) with reap_epoch
+ *      signaling and adaptive idle retirement (45s -> 1s -> immediate on reap_epoch), and
+ *   3. compact 512 KB worker stacks.
  */
 #include "postgres.h"
 
@@ -19,6 +19,7 @@
 #include "optimizer/cost.h"
 #include "port/atomics.h"
 #include "storage/ipc.h"
+#include "storage/proc.h"
 
 #include "col/compress.h"
 #include "col/dsmreg.h"
@@ -29,34 +30,38 @@
 #include "fmgr.h"
 #endif
 
-#define POOL_STACK_BYTES	(1024 * 1024)
-#define POOL_IDLE_SECONDS	45
+#define POOL_STACK_BYTES		(512 * 1024)
+#define POOL_IDLE_SECONDS		45
+#define POOL_PRESSURE_IDLE_SEC	1
+#define PAR_LEASE_SHARDS		16U
+#define LEASE_NAME				"sift_par_helpers_2"
 
 #ifdef SIFT_TESTING
 static int idle_seconds = POOL_IDLE_SECONDS;
 #else
 #define idle_seconds POOL_IDLE_SECONDS
 #endif
-#define LEASE_NAME			"sift_par_helpers"
 
 static const int fault_signals[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT, SIGSYS, SIGTRAP};
 
 typedef struct PoolWorker
 {
 	pthread_cond_t work;
-	int id;
-	bool spawned;
-	bool initialized;
-	bool retiring;
+	int			id;
+	bool		spawned;
+	bool		initialized;
+	bool		retiring;
+	bool		counted_live;
 } PoolWorker;
 
 typedef struct SiftParPool
 {
 	pthread_mutex_t mu;
 	pthread_cond_t cv_done;
-	PoolWorker worker[SIFT_PAR_MAX_THREADS - 1];
+	PoolWorker	worker[SIFT_PAR_MAX_THREADS - 1];
 	int			live;
-	int			leased;			/* the helpers of the job in flight, taken from the counter of the server */
+	int			leased;			/* helpers of the job in flight, taken from sharded cluster lease */
+	int			lease_shard;
 	bool		exit_registered;
 	bool		shutdown;
 	uint64		epoch;
@@ -70,11 +75,17 @@ typedef struct SiftParPool
 
 static SiftParPool pool = {.mu = PTHREAD_MUTEX_INITIALIZER,.cv_done = PTHREAD_COND_INITIALIZER};
 
-
-/* The helpers that run a job in a backend of the server, all backends together */
-typedef struct SiftParLease
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftParLeaseShard
 {
 	pg_atomic_uint32 busy;
+} SiftParLeaseShard;
+
+/* Cluster-wide sharded compute helper accounting + live OS thread ceiling */
+typedef struct SiftParLease
+{
+	SiftParLeaseShard shard[PAR_LEASE_SHARDS];
+	pg_atomic_uint32 live_threads pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	pg_atomic_uint32 reap_epoch;
 } SiftParLease;
 
 static SiftParLease *lease;
@@ -83,37 +94,111 @@ static bool lease_tried;
 static void
 lease_init(SIFT_DSM_INIT_ARGS)
 {
-	pg_atomic_init_u32(&((SiftParLease *) ptr)->busy, 0);
+	SiftParLease *l = (SiftParLease *) TYPEALIGN(PG_CACHE_LINE_SIZE, ptr);
+
+	for (uint32 i = 0; i < PAR_LEASE_SHARDS; i++)
+		pg_atomic_init_u32(&l->shard[i].busy, 0);
+	pg_atomic_init_u32(&l->live_threads, 0);
+	pg_atomic_init_u32(&l->reap_epoch, 0);
 }
 
-/* Up to want helpers of what max_parallel_workers leaves to the server; none when the counter cannot be had */
-static int
-lease_take(int want)
+static SiftParLease *
+lease_get(void)
 {
-	uint32		busy;
-
 	if (!lease_tried)
 	{
-		lease = sift_dsm_try(LEASE_NAME, sizeof(SiftParLease), lease_init);
+		/* MEM[MEM-SHM-27]: DSM sharded compute thread pool lease + cluster live thread cap */
+		void	   *raw = sift_dsm_try(LEASE_NAME, sizeof(SiftParLease) + PG_CACHE_LINE_SIZE, lease_init);
+
 		lease_tried = true;
+		if (raw != NULL)
+			lease = (SiftParLease *) TYPEALIGN(PG_CACHE_LINE_SIZE, raw);
 	}
-	if (lease == NULL)
+	return lease;
+}
+
+static inline uint32
+lease_total_busy(SiftParLease *l)
+{
+	uint32		sum = 0;
+
+	for (uint32 i = 0; i < PAR_LEASE_SHARDS; i++)
+		sum += pg_atomic_read_u32(&l->shard[i].busy);
+	return sum;
+}
+
+static inline uint32
+cluster_live_cap(void)
+{
+	int			cap = Max(max_parallel_workers * 2, 16);
+
+	return (uint32) cap;
+}
+
+/* Reserve up to `want` active compute credits on this backend's shard without exceeding max_parallel_workers */
+static int
+lease_take(int want, int *out_shard)
+{
+	SiftParLease *l = lease_get();
+	uint32		sh = ((uint32) MyProcNumber) & (PAR_LEASE_SHARDS - 1);
+	uint32		busy;
+	int			got;
+
+	*out_shard = (int) sh;
+	if (l == NULL || max_parallel_workers <= 0)
 		return 0;
-	busy = pg_atomic_read_u32(&lease->busy);
+	busy = lease_total_busy(l);
+	got = Min(want, Max(max_parallel_workers - (int) busy, 0));
+	if (got <= 0)
+		return 0;
+	pg_atomic_fetch_add_u32(&l->shard[sh].busy, (uint32) got);
+	pg_memory_barrier();
+	busy = lease_total_busy(l);
+	if ((int) busy > max_parallel_workers)
+	{
+		int			excess = Min(got, (int) busy - max_parallel_workers);
+
+		pg_atomic_fetch_sub_u32(&l->shard[sh].busy, (uint32) excess);
+		got -= excess;
+	}
+	return got;
+}
+
+static void
+lease_give(int sh, int n)
+{
+	if (n > 0 && lease != NULL)
+		pg_atomic_fetch_sub_u32(&lease->shard[sh & (PAR_LEASE_SHARDS - 1)].busy, (uint32) n);
+}
+
+static bool
+live_thread_reserve(void)
+{
+	SiftParLease *l = lease_get();
+	uint32		cap = cluster_live_cap();
+	uint32		cur;
+
+	if (l == NULL)
+		return true;
+	cur = pg_atomic_read_u32(&l->live_threads);
 	for (;;)
 	{
-		const int	got = Min(want, Max(max_parallel_workers - (int) busy, 0));
-
-		if (got == 0 || pg_atomic_compare_exchange_u32(&lease->busy, &busy, busy + got))
-			return got;
+		if (cur >= cap)
+		{
+			/* Signal idle helpers in other sessions to retire promptly */
+			pg_atomic_fetch_add_u32(&l->reap_epoch, 1);
+			return false;
+		}
+		if (pg_atomic_compare_exchange_u32(&l->live_threads, &cur, cur + 1))
+			return true;
 	}
 }
 
 static void
-lease_give(int n)
+live_thread_release(void)
 {
-	if (n > 0)
-		pg_atomic_fetch_sub_u32(&lease->busy, n);
+	if (lease != NULL)
+		pg_atomic_fetch_sub_u32(&lease->live_threads, 1);
 }
 
 bool
@@ -130,6 +215,16 @@ sift_par_pool_threads(void)
 	return Min(max_parallel_workers_per_gather, Min(max_parallel_workers, SIFT_PAR_MAX_THREADS - 1)) + 1;
 }
 
+static int
+effective_idle_seconds(void)
+{
+	if (idle_seconds == 0)
+		return 0;
+	if (lease != NULL && pg_atomic_read_u32(&lease->live_threads) > (uint32) Max(max_parallel_workers, 1))
+		return Min(idle_seconds, POOL_PRESSURE_IDLE_SEC);
+	return idle_seconds;
+}
+
 static void *
 pool_main(void *p)
 {
@@ -143,12 +238,21 @@ pool_main(void *p)
 		SiftParJobFn fn;
 		void	   *ctx;
 		struct timespec until;
-		int rc = 0;
+		uint32		reap_seen = lease != NULL ? pg_atomic_read_u32(&lease->reap_epoch) : 0;
+		int			rc = 0;
+		int			wait_sec = effective_idle_seconds();
 
 		clock_gettime(CLOCK_REALTIME, &until);
-		until.tv_sec += idle_seconds;
+		until.tv_sec += wait_sec;
 		while (!pool.shutdown && !(pool.busy && pool.epoch != seen && id < pool.active_n) && rc != ETIMEDOUT)
+		{
+			if (lease != NULL && pg_atomic_read_u32(&lease->reap_epoch) != reap_seen)
+			{
+				rc = ETIMEDOUT;
+				break;
+			}
 			rc = pthread_cond_timedwait(&worker->work, &pool.mu, &until);
+		}
 		if (pool.shutdown || !(pool.busy && pool.epoch != seen && id < pool.active_n))
 			break;
 		seen = pool.epoch;
@@ -164,6 +268,11 @@ pool_main(void *p)
 	pthread_mutex_unlock(&pool.mu);
 	sift_colz_thread_fini();
 	pthread_mutex_lock(&pool.mu);
+	if (worker->counted_live)
+	{
+		live_thread_release();
+		worker->counted_live = false;
+	}
 	worker->spawned = false;
 	worker->retiring = false;
 	if (--pool.live == 0)
@@ -172,18 +281,8 @@ pool_main(void *p)
 	return NULL;
 }
 
-/* before_shmem_exit callbacks run last registered first: this one stops the job before ShutdownPostgres frees the memory the threads work in */
 static void
-pool_drain(int code, Datum arg)
-{
-	if (!pool.busy)
-		return;
-	pool.stop(pool.ctx);
-	sift_par_pool_wait();
-}
-
-static void
-pool_exit(int code, Datum arg)
+pool_stop_all(void)
 {
 	pthread_mutex_lock(&pool.mu);
 	pool.shutdown = true;
@@ -195,7 +294,25 @@ pool_exit(int code, Datum arg)
 	pthread_mutex_unlock(&pool.mu);
 }
 
-/* A forked process has none of the threads of the pool: its pool is idle, and the lock a thread of the parent held at the fork is free */
+/* before_shmem_exit callbacks run last registered first: stop any running job and retire all helper threads while DSM is still attached */
+static void
+pool_drain(int code, Datum arg)
+{
+	if (pool.busy)
+	{
+		pool.stop(pool.ctx);
+		sift_par_pool_wait();
+	}
+	pool_stop_all();
+	lease = NULL;
+}
+
+static void
+pool_exit(int code, Datum arg)
+{
+	pool_stop_all();
+}
+
 static void
 pool_fork_prepare(void)
 {
@@ -221,14 +338,14 @@ pool_fork_child(void)
 	pool.busy = false;
 }
 
-/* Makes the helpers up to helpers, or as many as the system lets the process have */
+/* Makes up to `helpers` threads, bounded by the cluster-wide live thread cap */
 static int
 pool_create(int helpers)
 {
 	pthread_attr_t attr;
 	sigset_t	mask,
 				old;
-	int n = 0;
+	int			n = 0;
 
 	while (n < helpers && pool.worker[n].spawned && !pool.worker[n].retiring)
 		n++;
@@ -243,7 +360,7 @@ pool_create(int helpers)
 		for (; n < helpers; n++)
 		{
 			PoolWorker *w = &pool.worker[n];
-			pthread_t thread;
+			pthread_t	thread;
 
 			if (w->retiring)
 				break;
@@ -256,8 +373,15 @@ pool_create(int helpers)
 					break;
 				w->initialized = true;
 			}
-			if (pthread_create(&thread, &attr, pool_main, w) != 0)
+			if (!live_thread_reserve())
 				break;
+			w->counted_live = true;
+			if (pthread_create(&thread, &attr, pool_main, w) != 0)
+			{
+				w->counted_live = false;
+				live_thread_release();
+				break;
+			}
 			w->spawned = true;
 			pool.live++;
 		}
@@ -282,15 +406,17 @@ pool_register(void)
 void
 sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx)
 {
-	int			helpers;
+	int			helpers,
+				sh = 0;
 
 	Assert(sift_par_pool_usable() && !pool.busy && nthreads >= 2 && nthreads <= SIFT_PAR_MAX_THREADS);
-	helpers = lease_take(nthreads - 1);
+	helpers = lease_take(nthreads - 1, &sh);
 	if (helpers > 0)
 		pool_register();
 	pthread_mutex_lock(&pool.mu);
+	pool.lease_shard = sh;
 	pool.leased = helpers > 0 ? pool_create(helpers) : 0;
-	lease_give(helpers - pool.leased);
+	lease_give(sh, helpers - pool.leased);
 	pool.fn = fn;
 	pool.stop = stop;
 	pool.ctx = ctx;
@@ -311,7 +437,7 @@ sift_par_pool_wait(void)
 		pthread_cond_wait(&pool.cv_done, &pool.mu);
 	pool.busy = false;
 	pthread_mutex_unlock(&pool.mu);
-	lease_give(pool.leased);
+	lease_give(pool.lease_shard, pool.leased);
 	pool.leased = 0;
 }
 
@@ -339,7 +465,7 @@ Datum
 sift_test_par_pool_idle(PG_FUNCTION_ARGS)
 {
 	pg_atomic_uint32 jobs;
-	bool retired = true;
+	bool		retired = true;
 
 	pg_atomic_init_u32(&jobs, 0);
 	pthread_mutex_lock(&pool.mu);
@@ -348,7 +474,7 @@ sift_test_par_pool_idle(PG_FUNCTION_ARGS)
 	for (int i = 0; i < 3 && retired; i++)
 	{
 		struct timespec until;
-		int rc = 0;
+		int			rc = 0;
 
 		sift_par_pool_start(2, idle_job, idle_stop, &jobs);
 		sift_par_pool_wait();

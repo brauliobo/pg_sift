@@ -186,7 +186,9 @@ slot_mark(Table *t, SiftShmIndexSlot *s, const RelFileLocator *locator, uint32 f
 static void
 slot_reclaim_tail(Table *t, SiftShmIndexSlot *s)
 {
-	Size next = (s - t->slot + 1) & (SIFT_SHM_MANIFEST_SLOTS - 1);
+	Size		idx = (Size) (s - t->slot);
+	Size		base = idx & ~(Size) (SIFT_SHM_SLOTS_PER_SHARD - 1);
+	Size		next = base + ((idx - base + 1) & (SIFT_SHM_SLOTS_PER_SHARD - 1));
 	SiftShmIndexMeta empty = {0};
 
 	if (t->slot[next].meta.state_flags != SIFT_SHM_SLOT_EMPTY)
@@ -242,21 +244,22 @@ write_steady(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite write, 
 	return steady;
 }
 
-/* The slot of the index is chosen under claim_lock; the snapshot it had is retired after the lock is let go */
+/* The slot of the index is chosen under its shard claim lock; the snapshot it had is retired after the lock is let go */
 static Steady
 publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite write, dsa_pointer dp)
 {
+	LWLock	   *claim_lock = &t->claim[sift_shm_claim_shard(&m->locator)].lock;
 	SiftShmIndexSlot *s;
 	dsa_pointer old;
 	dsa_area   *drop_area;
 	Steady		steady;
 	bool		may_drop;
 
-	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
+	LWLockAcquire(claim_lock, LW_EXCLUSIVE);
 	s = slot_claim(t, &m->locator);
 	if (slot_refuses(s, m))
 	{
-		LWLockRelease(&t->claim_lock);
+		LWLockRelease(claim_lock);
 		return STEADY_REFUSED;
 	}
 	/* SNAP_HOLD on the index's own slot keeps its snapshot in place, so only a write that may replace or evict a snapshot needs the area attached before build_lock */
@@ -276,7 +279,7 @@ publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite writ
 	}
 	PG_CATCH();
 	{
-		LWLockRelease(&t->claim_lock);
+		LWLockRelease(claim_lock);
 		if (dp != InvalidDsaPointer)
 			sift_shm_snap_free(a, dsa_get_address(a, dp));
 		PG_RE_THROW();
@@ -284,7 +287,7 @@ publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite writ
 	PG_END_TRY();
 	steady = slot_put(t, s, m, write, dp, &old);
 	LWLockRelease(&s->build_lock);
-	LWLockRelease(&t->claim_lock);
+	LWLockRelease(claim_lock);
 	retire_if_any(t, drop_area != NULL ? drop_area : a, old);
 	return steady;
 }
@@ -450,18 +453,45 @@ sift_shm_manifest_publish(const SiftShmIndexMeta *meta, const SiftShmSnapSpec *s
 	return installed;
 }
 
+#define MAX_INVALIDATORS 4
+static struct
+{
+	SiftShmInvalidateRelFn on_rel;
+	SiftShmInvalidateDbFn on_db;
+} invalidators[MAX_INVALIDATORS];
+static int ninvalidators;
+
+void
+sift_shm_manifest_register_invalidator(SiftShmInvalidateRelFn on_rel, SiftShmInvalidateDbFn on_db)
+{
+	for (int i = 0; i < ninvalidators; i++)
+		if (invalidators[i].on_rel == on_rel && invalidators[i].on_db == on_db)
+			return;
+	if (ninvalidators < MAX_INVALIDATORS)
+	{
+		invalidators[ninvalidators].on_rel = on_rel;
+		invalidators[ninvalidators].on_db = on_db;
+		ninvalidators++;
+	}
+}
+
 void
 sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine)
 {
 	Table	   *t;
+	LWLock	   *claim_lock;
 	SiftShmIndexSlot *s;
 	dsa_area   *a = NULL;
 	dsa_pointer old = InvalidDsaPointer;
 
 	sift_lease_invalidate(locator);
+	for (int i = 0; i < ninvalidators; i++)
+		if (invalidators[i].on_rel != NULL)
+			invalidators[i].on_rel(locator);
 	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
 		return;
-	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
+	claim_lock = &t->claim[sift_shm_claim_shard(locator)].lock;
+	LWLockAcquire(claim_lock, LW_EXCLUSIVE);
 	s = quarantine ? slot_claim(t, locator) : slot_find(t, locator);
 	if (s != NULL)
 	{
@@ -472,19 +502,19 @@ sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine)
 		if (!quarantine)
 			slot_reclaim_tail(t, s);
 	}
-	LWLockRelease(&t->claim_lock);
+	LWLockRelease(claim_lock);
 	retire_if_any(t, a, old);
 }
 
 #define DROP_BATCH	64
 
-/* The slots of the indexes of the database from slot `from` on are dead, up to DROP_BATCH of their snapshots taken out into old (claim_lock held); the slot to go on from */
+/* The slots of the indexes of the database in [from, limit) are marked dead, up to DROP_BATCH snaps collected (shard claim lock held) */
 static int
-drop_db_slots(Table *t, Oid db, int from, dsa_area **a, dsa_pointer *old, int *nold)
+drop_db_slots(Table *t, Oid db, int from, int limit, dsa_area **a, dsa_pointer *old, int *nold)
 {
 	int			i;
 
-	for (i = from; i < SIFT_SHM_MANIFEST_SLOTS && *nold < DROP_BATCH; i++)
+	for (i = from; i < limit && *nold < DROP_BATCH; i++)
 	{
 		SiftShmIndexSlot *s = &t->slot[i];
 		uint32		flags = s->meta.state_flags;
@@ -507,20 +537,28 @@ sift_shm_manifest_invalidate_db(Oid db)
 	Table	   *t;
 	dsa_area   *a = NULL;
 	dsa_pointer old[DROP_BATCH];
-	int			at = 0;
 
 	sift_lease_invalidate_db(db);
+	for (int i = 0; i < ninvalidators; i++)
+		if (invalidators[i].on_db != NULL)
+			invalidators[i].on_db(db);
 	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
 		return;
-	while (at < SIFT_SHM_MANIFEST_SLOTS)
+	for (int sh = 0; sh < SIFT_SHM_CLAIM_SHARDS; sh++)
 	{
-		int			nold = 0;
+		int			at = sh * SIFT_SHM_SLOTS_PER_SHARD;
+		int			limit = at + SIFT_SHM_SLOTS_PER_SHARD;
 
-		LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
-		at = drop_db_slots(t, db, at, &a, old, &nold);
-		LWLockRelease(&t->claim_lock);
-		for (int i = 0; i < nold; i++)
-			retire_if_any(t, a, old[i]);
+		while (at < limit)
+		{
+			int			nold = 0;
+
+			LWLockAcquire(&t->claim[sh].lock, LW_EXCLUSIVE);
+			at = drop_db_slots(t, db, at, limit, &a, old, &nold);
+			LWLockRelease(&t->claim[sh].lock);
+			for (int i = 0; i < nold; i++)
+				retire_if_any(t, a, old[i]);
+		}
 	}
 }
 
@@ -646,4 +684,233 @@ sift_shm_snap_evict(Table *t, dsa_area *a, const RelFileLocator *keep, Size need
 	}
 	sift_shm_reclaim_now(t, a, false);
 	return sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need);
+}
+
+/* ---------- snapshot build, sharded retirement & cache-lifetime pins ---------- */
+
+#define RECLAIM_BATCH	64
+
+static inline uint32
+pub_retire_shard_of(dsa_pointer dp)
+{
+	return (uint32) (((dp >> 6) ^ (dp >> 16)) & (SIFT_SHM_RETIRE_SHARDS - 1));
+}
+
+static int
+reclaim_unlink(Table *t, SiftRetireShard *rs, dsa_area *a, bool everything, dsa_pointer *batch)
+{
+	uint64		oldest = everything ? UINT64_MAX : sift_shm_oldest_epoch(t);
+	dsa_pointer *link = &rs->head,
+				prev = InvalidDsaPointer;
+	int			n = 0;
+
+	while (*link != InvalidDsaPointer && n < RECLAIM_BATCH)
+	{
+		SiftShmManifestSnap *snap = dsa_get_address(a, *link);
+
+		if (!everything && snap->retire_epoch >= oldest)
+			break;
+		if (everything || pg_atomic_read_u32(&snap->refcount) == 0)
+		{
+			batch[n++] = *link;
+			if ((*link = snap->retire_next) == InvalidDsaPointer)
+				rs->tail = prev;
+		}
+		else
+		{
+			prev = *link;
+			link = &snap->retire_next;
+		}
+	}
+	if (n > 0)
+		pg_atomic_fetch_sub_u32(&rs->count, (uint32) n);
+	return n;
+}
+
+static void
+reclaim_free(dsa_area *a, const dsa_pointer *batch, int n)
+{
+	for (int i = 0; i < n; i++)
+		sift_shm_snap_free(a, dsa_get_address(a, batch[i]));
+}
+
+void
+sift_shm_reclaim_shard(Table *t, dsa_area *a, uint32 sh, bool everything, bool conditional)
+{
+	SiftRetireShard *rs = &t->retire[sh];
+	dsa_pointer batch[RECLAIM_BATCH];
+	int			n;
+
+	if (!everything && pg_atomic_read_u32(&rs->count) == 0)
+		return;
+	do
+	{
+		if (conditional)
+		{
+			if (!LWLockConditionalAcquire(&rs->lock, LW_EXCLUSIVE))
+				return;
+		}
+		else
+			LWLockAcquire(&rs->lock, LW_EXCLUSIVE);
+		n = reclaim_unlink(t, rs, a, everything, batch);
+		LWLockRelease(&rs->lock);
+		reclaim_free(a, batch, n);
+	} while (n == RECLAIM_BATCH);
+}
+
+void
+sift_shm_reclaim_now(Table *t, dsa_area *a, bool everything)
+{
+	for (uint32 sh = 0; sh < SIFT_SHM_RETIRE_SHARDS; sh++)
+		sift_shm_reclaim_shard(t, a, sh, everything, false);
+}
+
+void
+sift_shm_snap_retire(Table *t, dsa_area *a, dsa_pointer dp)
+{
+	SiftShmManifestSnap *snap = dsa_get_address(a, dp);
+	uint32		sh = pub_retire_shard_of(dp);
+	SiftRetireShard *rs = &t->retire[sh];
+	dsa_pointer batch[RECLAIM_BATCH];
+	int			n;
+
+	pg_atomic_write_u32(&snap->retired, 1);
+	pg_memory_barrier();
+	LWLockAcquire(&rs->lock, LW_EXCLUSIVE);
+	snap->retire_epoch = pg_atomic_fetch_add_u64(&t->global_epoch, 1);
+	snap->retire_next = InvalidDsaPointer;
+	if (rs->tail == InvalidDsaPointer)
+		rs->head = dp;
+	else
+		((SiftShmManifestSnap *) dsa_get_address(a, rs->tail))->retire_next = dp;
+	rs->tail = dp;
+	pg_atomic_fetch_add_u32(&rs->count, 1);
+	pg_atomic_sub_fetch_u32(&snap->refcount, 1);
+	n = reclaim_unlink(t, rs, a, false, batch);
+	LWLockRelease(&rs->lock);
+	reclaim_free(a, batch, n);
+	if (n == RECLAIM_BATCH)
+		sift_shm_reclaim_shard(t, a, sh, false, false);
+	if (n > 0)
+		for (uint32 k = 0; k < SIFT_SHM_RETIRE_SHARDS; k++)
+			if (k != sh && pg_atomic_read_u32(&t->retire[k].count) > 0)
+				sift_shm_reclaim_shard(t, a, k, false, true);
+}
+
+dsa_pointer
+sift_shm_snap_build(Table *t, dsa_area *a, const RelFileLocator *locator, const SiftShmSnapSpec *spec)
+{
+	Size		entries = (Size) spec->npartitions * spec->part_entry_size;
+	Size		scopes = (Size) spec->nscopes * spec->scope_entry_size;
+	Size		lists = (Size) spec->npartitions * sizeof(pg_atomic_uint64);
+	Size		entries_at = MAXALIGN(sizeof(SiftShmManifestSnap));
+	Size		scopes_at = entries_at + MAXALIGN(entries);
+	Size		lists_at = scopes_at + MAXALIGN(scopes);
+	Size		total = lists_at + MAXALIGN(lists);
+	dsa_pointer self;
+	SiftShmManifestSnap *snap;
+
+	if (!sift_shm_reserve_shared(SIFT_SHM_MANIFEST, total) && !sift_shm_snap_evict(t, a, locator, total))
+		return InvalidDsaPointer;
+	/* MEM[MEM-SHM-04]: DSA manifest snapshot single contiguous alloc (charged to SIFT_SHM_MANIFEST) */
+	self = dsa_allocate_extended(a, total, DSA_ALLOC_ZERO | DSA_ALLOC_NO_OOM);
+	if (self == InvalidDsaPointer)
+	{
+		sift_shm_release_shared(SIFT_SHM_MANIFEST, total);
+		return InvalidDsaPointer;
+	}
+	snap = dsa_get_address(a, self);
+	pg_atomic_init_u32(&snap->refcount, 1);
+	pg_atomic_init_u32(&snap->retired, 0);
+	snap->locator = *locator;
+	snap->manifest_version = spec->manifest_version;
+	snap->scope_dir_gen = spec->scope_dir_gen;
+	snap->npartitions = spec->npartitions;
+	snap->nscopes = spec->nscopes;
+	snap->part_entry_size = spec->part_entry_size;
+	snap->scope_entry_size = spec->scope_entry_size;
+	snap->part_entries_dp = entries > 0 ? self + entries_at : InvalidDsaPointer;
+	snap->part_lists_dp = lists > 0 ? self + lists_at : InvalidDsaPointer;
+	snap->scopes_dp = scopes > 0 ? self + scopes_at : InvalidDsaPointer;
+	snap->self_dp = self;
+	snap->base_bytes = total;
+	pg_atomic_init_u64(&snap->snap_bytes, total);
+	if (entries > 0)
+		memcpy((char *) snap + entries_at, spec->part_entries, entries);
+	if (scopes > 0)
+		memcpy((char *) snap + scopes_at, spec->scopes, scopes);
+	for (uint32 p = 0; p < spec->npartitions; p++)
+		pg_atomic_init_u64(&((pg_atomic_uint64 *) ((char *) snap + lists_at))[p], InvalidDsaPointer);
+	pg_atomic_fetch_add_u32(&t->snaps_live, 1);
+	pg_atomic_fetch_add_u64(&t->snap_bytes, total);
+	return self;
+}
+
+/* Backend-local tracker for active cache-lifetime snapshot pins so area_leave never leaks refcounts on FATAL */
+#define CACHE_PIN_MAX 64
+static struct
+{
+	dsa_pointer dp;
+	uint32		refs;
+} cache_pins[CACHE_PIN_MAX];
+static int ncache_pins;
+
+const SiftShmManifestSnap *
+sift_shm_snap_pin_cache(const RelFileLocator *locator, uint64 version)
+{
+	const SiftShmManifestSnap *snap;
+	dsa_pointer dp;
+
+	snap = sift_shm_snap_pin_raw(locator, version);
+	if (snap == NULL)
+		return NULL;
+	dp = snap->self_dp;
+	for (int i = 0; i < ncache_pins; i++)
+		if (cache_pins[i].dp == dp)
+		{
+			cache_pins[i].refs++;
+			return snap;
+		}
+	if (ncache_pins < CACHE_PIN_MAX)
+	{
+		cache_pins[ncache_pins].dp = dp;
+		cache_pins[ncache_pins].refs = 1;
+		ncache_pins++;
+		return snap;
+	}
+	/* Over backend active-pin limit: fall back to private copy cleanly */
+	sift_shm_snap_decref_raw(dp);
+	return NULL;
+}
+
+void
+sift_shm_snap_unpin_cache(const SiftShmManifestSnap *snap)
+{
+	dsa_pointer dp;
+
+	if (snap == NULL)
+		return;
+	dp = snap->self_dp;
+	for (int i = 0; i < ncache_pins; i++)
+		if (cache_pins[i].dp == dp)
+		{
+			if (--cache_pins[i].refs == 0)
+				cache_pins[i] = cache_pins[--ncache_pins];
+			sift_shm_snap_decref_raw(dp);
+			return;
+		}
+}
+
+void
+sift_shm_cache_pins_release_all(void)
+{
+	while (ncache_pins > 0)
+	{
+		dsa_pointer dp = cache_pins[ncache_pins - 1].dp;
+		uint32		refs = cache_pins[ncache_pins - 1].refs;
+
+		ncache_pins--;
+		while (refs-- > 0)
+			sift_shm_snap_decref_raw(dp);
+	}
 }

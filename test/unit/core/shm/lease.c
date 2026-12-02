@@ -211,7 +211,7 @@ test_fills_wrap(void)
 static SiftMetaLeaseSlot *
 occupy(int probe, uint64 tick, bool pages)
 {
-	SiftMetaLeaseSlot *s = &lease_table->slot[(slot_hash(&test_loc) + probe) & (SIFT_LEASE_SLOTS - 1)];
+	SiftMetaLeaseSlot *s = lease_slot_at_probe(lease_table, &test_loc, probe);
 	RelFileLocator other = {.spcOid = 1663,.dbOid = 5,.relNumber = 900000 + probe};
 
 	slot_reset(s, &other, 1, (TimestampTz) tick);
@@ -381,12 +381,12 @@ test_retired_pool_eviction(void)
 
 	fresh_table();
 	orphan_notes = 0;
-	base_h = retired_hash(&loc) & (SIFT_RETIRED_SLOTS - 1);
+	base_h = retired_hash(&loc);
 
 	/* Fill the probe window of `loc`: slot 0 has n == 0, slots 1..31 have n == 1 */
 	for (int p = 0; p < SIFT_RETIRED_PROBES; p++)
 	{
-		SiftRetiredPool *s = &lease_table->retired.slot[(base_h + p) & (SIFT_RETIRED_SLOTS - 1)];
+		SiftRetiredPool *s = retired_slot_at(&lease_table->retired, base_h, p);
 
 		s->locator = (RelFileLocator) {.spcOid = 1663,.dbOid = 5,.relNumber = (Oid) (50000 + p)};
 		s->n = p == 0 ? 0 : 1;
@@ -396,15 +396,15 @@ test_retired_pool_eviction(void)
 			zero_victim = s->locator;
 		pg_atomic_fetch_add_u32(&lease_table->retired.count, 1);
 	}
-	lease_table->retired.seq = SIFT_RETIRED_PROBES;
+	lease_table->retired.shard[retired_shard_of(base_h)].seq = SIFT_RETIRED_PROBES;
 
 	/* Inserting `loc` with n=2 must evict the n=0 slot, preserving all n>0 slots */
 	SIFT_CHECK(sift_retired_pool_put(&lease_table->retired, &loc, pages, 2, &discarded));
 	SIFT_CHECK(RelFileLocatorEquals(discarded, zero_victim));
 	SIFT_CHECK(sift_retired_pool_take(&lease_table->retired, &zero_victim, got) == -1);
 
-	/* Find a distinct locator with the same bucket so it shares the full probe window */
-	while ((retired_hash(&full_loc) & (SIFT_RETIRED_SLOTS - 1)) != base_h)
+	/* Find a distinct locator with the same shard & starting offset so it shares the full probe window */
+	while ((retired_hash(&full_loc) & (SIFT_RETIRED_SLOTS - 1)) != (base_h & (SIFT_RETIRED_SLOTS - 1)))
 		full_loc.relNumber++;
 
 	/* Now all SIFT_RETIRED_PROBES slots have n>0; next put discards without OOM */

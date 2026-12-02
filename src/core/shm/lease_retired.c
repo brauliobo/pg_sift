@@ -2,20 +2,150 @@
 
 #include "common/hashfn.h"
 
+#include "core/hash.h"
 #include "core/shm/lease_retired.h"
 
-static uint32
+static inline uint32
 retired_hash(const RelFileLocator *loc)
 {
 	return hash_bytes((const unsigned char *) loc, sizeof(RelFileLocator));
 }
 
+static inline uint32
+retired_shard_of(uint32 h)
+{
+	return h & (SIFT_RETIRED_SHARDS - 1);
+}
+
+static inline SiftRetiredPool *
+retired_slot_at(SiftRetiredPools *pools, uint32 h, int p)
+{
+	uint32		sh = retired_shard_of(h);
+	uint32		off = ((h >> 4) + (uint32) p) & (SIFT_RETIRED_PER_SHARD - 1);
+
+	return &pools->slot[sh * SIFT_RETIRED_PER_SHARD + off];
+}
+
+#ifndef SIFT_S49_STANDALONE
+typedef struct RetiredOverflowVal
+{
+	int			n;
+	BlockNumber pages[SIFT_LEASE_PAGES];
+} RetiredOverflowVal;
+
+static SiftShmDHashLocal retired_ovf_loc;
+
+static inline uint64
+retired_hash64(const RelFileLocator *loc)
+{
+	uint64		k = ((uint64) loc->dbOid << 32) | loc->spcOid;
+
+	return sift_fmix64(sift_fold64(k, loc->relNumber));
+}
+
+static bool
+retired_ovf_attach(SiftRetiredPools *pools, bool create)
+{
+	if (retired_ovf_loc.area != NULL && retired_ovf_loc.ctrl == &pools->overflow)
+		return true;
+	return sift_shm_dhash_attach(&retired_ovf_loc, &pools->overflow, create, "sift cache retired overflow");
+}
+
+static bool
+retired_ovf_put(SiftRetiredPools *pools, const RelFileLocator *loc, const BlockNumber *pages, int n, bool *discarded_self)
+{
+	uint64		h64 = retired_hash64(loc);
+	bool		created = false;
+	RetiredOverflowVal *v;
+
+	*discarded_self = false;
+	if (!retired_ovf_attach(pools, true))
+		return false;
+	v = sift_shm_dhash_find_or_insert(&retired_ovf_loc, loc, h64, NULL, NULL, &created);
+	if (v == NULL)
+		return false;
+	if (created)
+	{
+		v->n = n;
+		if (n > 0)
+			memcpy(v->pages, pages, (Size) n * sizeof(BlockNumber));
+		pg_atomic_fetch_add_u32(&pools->overflow_count, 1);
+	}
+	else
+	{
+		int			keep = Min(n, SIFT_LEASE_PAGES - v->n);
+
+		if (keep > 0)
+			memcpy(v->pages + v->n, pages, (Size) keep * sizeof(BlockNumber));
+		v->n += keep;
+		if (keep < n)
+			*discarded_self = true;
+	}
+	return true;
+}
+
+static int
+retired_ovf_take(SiftRetiredPools *pools, const RelFileLocator *loc, BlockNumber *pages)
+{
+	uint64		h64;
+	RetiredOverflowVal *v;
+	int			n;
+
+	if (pg_atomic_read_u32(&pools->overflow_count) == 0 || !retired_ovf_attach(pools, false))
+		return -1;
+	h64 = retired_hash64(loc);
+	v = sift_shm_dhash_find(&retired_ovf_loc, loc, h64);
+	if (v == NULL)
+		return -1;
+	n = v->n;
+	if (n > 0)
+		memcpy(pages, v->pages, (Size) n * sizeof(BlockNumber));
+	if (sift_shm_dhash_delete(&retired_ovf_loc, loc, h64))
+		pg_atomic_fetch_sub_u32(&pools->overflow_count, 1);
+	return n;
+}
+
+static void
+retired_ovf_forget(SiftRetiredPools *pools, const RelFileLocator *loc)
+{
+	if (pg_atomic_read_u32(&pools->overflow_count) == 0 || !retired_ovf_attach(pools, false))
+		return;
+	if (sift_shm_dhash_delete(&retired_ovf_loc, loc, retired_hash64(loc)))
+		pg_atomic_fetch_sub_u32(&pools->overflow_count, 1);
+}
+
+static bool
+retired_ovf_match_db(const void *key, const void *val pg_attribute_unused(), void *arg)
+{
+	return ((const RelFileLocator *) key)->dbOid == *(const Oid *) arg;
+}
+
+static void
+retired_ovf_forget_db(SiftRetiredPools *pools, Oid db)
+{
+	uint64		removed;
+
+	if (pg_atomic_read_u32(&pools->overflow_count) == 0 || !retired_ovf_attach(pools, false))
+		return;
+	removed = sift_shm_dhash_delete_if(&retired_ovf_loc, retired_ovf_match_db, &db);
+	if (removed > 0)
+		pg_atomic_fetch_sub_u32(&pools->overflow_count, (uint32) removed);
+}
+#endif
+
 void
 sift_retired_pool_init(SiftRetiredPools *pools, int tranche)
 {
-	LWLockInitialize(&pools->lock, tranche);
+	for (int s = 0; s < SIFT_RETIRED_SHARDS; s++)
+	{
+		LWLockInitialize(&pools->shard[s].lock, tranche);
+		pools->shard[s].seq = 0;
+	}
 	pg_atomic_init_u32(&pools->count, 0);
-	pools->seq = 0;
+	pg_atomic_init_u32(&pools->overflow_count, 0);
+#ifndef SIFT_S49_STANDALONE
+	sift_shm_dhash_ctrl_init(&pools->overflow, tranche, sizeof(RelFileLocator), sizeof(RetiredOverflowVal));
+#endif
 	for (int i = 0; i < SIFT_RETIRED_SLOTS; i++)
 		pools->slot[i].n = -1;
 }
@@ -24,16 +154,19 @@ bool
 sift_retired_pool_put(SiftRetiredPools *pools, const RelFileLocator *loc, const BlockNumber *pages, int n, RelFileLocator *discarded)
 {
 	uint32		h = retired_hash(loc);
+	uint32		sh = retired_shard_of(h);
+	SiftRetiredShard *shard = &pools->shard[sh];
 	SiftRetiredPool *same = NULL,
 			   *empty = NULL,
 			   *zero = NULL;
 	bool		has_discarded = false;
+	bool		need_overflow = false;
 
 	Assert(n >= 0 && n <= SIFT_LEASE_PAGES);
-	LWLockAcquire(&pools->lock, LW_EXCLUSIVE);
+	LWLockAcquire(&shard->lock, LW_EXCLUSIVE);
 	for (int p = 0; p < SIFT_RETIRED_PROBES; p++)
 	{
-		SiftRetiredPool *s = &pools->slot[(h + p) & (SIFT_RETIRED_SLOTS - 1)];
+		SiftRetiredPool *s = retired_slot_at(pools, h, p);
 
 		if (s->n < 0)
 		{
@@ -56,7 +189,7 @@ sift_retired_pool_put(SiftRetiredPools *pools, const RelFileLocator *loc, const 
 		if (keep > 0)
 			memcpy(same->pages + same->n, pages, keep * sizeof(BlockNumber));
 		same->n += keep;
-		same->stamp = ++pools->seq;
+		same->stamp = ++shard->seq;
 		if (keep < n)
 		{
 			*discarded = *loc;
@@ -67,7 +200,7 @@ sift_retired_pool_put(SiftRetiredPools *pools, const RelFileLocator *loc, const 
 	{
 		empty->locator = *loc;
 		empty->n = n;
-		empty->stamp = ++pools->seq;
+		empty->stamp = ++shard->seq;
 		if (n > 0)
 			memcpy(empty->pages, pages, n * sizeof(BlockNumber));
 		pg_atomic_fetch_add_u32(&pools->count, 1);
@@ -78,16 +211,32 @@ sift_retired_pool_put(SiftRetiredPools *pools, const RelFileLocator *loc, const 
 		has_discarded = true;
 		zero->locator = *loc;
 		zero->n = n;
-		zero->stamp = ++pools->seq;
+		zero->stamp = ++shard->seq;
 		if (n > 0)
 			memcpy(zero->pages, pages, n * sizeof(BlockNumber));
 	}
 	else
+		need_overflow = true;
+	LWLockRelease(&shard->lock);
+
+	if (need_overflow)
 	{
+#ifndef SIFT_S49_STANDALONE
+		bool		discarded_self = false;
+
+		if (retired_ovf_put(pools, loc, pages, n, &discarded_self))
+		{
+			if (discarded_self)
+			{
+				*discarded = *loc;
+				has_discarded = true;
+			}
+			return has_discarded;
+		}
+#endif
 		*discarded = *loc;
 		has_discarded = true;
 	}
-	LWLockRelease(&pools->lock);
 	return has_discarded;
 }
 
@@ -95,64 +244,86 @@ int
 sift_retired_pool_take(SiftRetiredPools *pools, const RelFileLocator *loc, BlockNumber *pages)
 {
 	uint32		h;
+	uint32		sh;
 	int			n = -1;
 
-	if (pg_atomic_read_u32(&pools->count) == 0)
-		return -1;
-	h = retired_hash(loc);
-	LWLockAcquire(&pools->lock, LW_EXCLUSIVE);
-	for (int p = 0; p < SIFT_RETIRED_PROBES; p++)
+	if (pg_atomic_read_u32(&pools->count) > 0)
 	{
-		SiftRetiredPool *s = &pools->slot[(h + p) & (SIFT_RETIRED_SLOTS - 1)];
-
-		if (s->n >= 0 && RelFileLocatorEquals(s->locator, *loc))
+		h = retired_hash(loc);
+		sh = retired_shard_of(h);
+		LWLockAcquire(&pools->shard[sh].lock, LW_EXCLUSIVE);
+		for (int p = 0; p < SIFT_RETIRED_PROBES; p++)
 		{
-			n = s->n;
-			if (n > 0)
-				memcpy(pages, s->pages, n * sizeof(BlockNumber));
-			s->n = -1;
-			pg_atomic_fetch_sub_u32(&pools->count, 1);
-			break;
+			SiftRetiredPool *s = retired_slot_at(pools, h, p);
+
+			if (s->n >= 0 && RelFileLocatorEquals(s->locator, *loc))
+			{
+				n = s->n;
+				if (n > 0)
+					memcpy(pages, s->pages, n * sizeof(BlockNumber));
+				s->n = -1;
+				pg_atomic_fetch_sub_u32(&pools->count, 1);
+				break;
+			}
 		}
+		LWLockRelease(&pools->shard[sh].lock);
+		if (n >= 0)
+			return n;
 	}
-	LWLockRelease(&pools->lock);
-	return n;
+#ifndef SIFT_S49_STANDALONE
+	return retired_ovf_take(pools, loc, pages);
+#else
+	return -1;
+#endif
 }
 
 void
 sift_retired_pool_forget(SiftRetiredPools *pools, const RelFileLocator *loc)
 {
-	uint32		h;
-
-	if (pg_atomic_read_u32(&pools->count) == 0)
-		return;
-	h = retired_hash(loc);
-	LWLockAcquire(&pools->lock, LW_EXCLUSIVE);
-	for (int p = 0; p < SIFT_RETIRED_PROBES; p++)
+	if (pg_atomic_read_u32(&pools->count) > 0)
 	{
-		SiftRetiredPool *s = &pools->slot[(h + p) & (SIFT_RETIRED_SLOTS - 1)];
+		uint32		h = retired_hash(loc);
+		uint32		sh = retired_shard_of(h);
 
-		if (s->n >= 0 && RelFileLocatorEquals(s->locator, *loc))
+		LWLockAcquire(&pools->shard[sh].lock, LW_EXCLUSIVE);
+		for (int p = 0; p < SIFT_RETIRED_PROBES; p++)
 		{
-			s->n = -1;
-			pg_atomic_fetch_sub_u32(&pools->count, 1);
-			break;
+			SiftRetiredPool *s = retired_slot_at(pools, h, p);
+
+			if (s->n >= 0 && RelFileLocatorEquals(s->locator, *loc))
+			{
+				s->n = -1;
+				pg_atomic_fetch_sub_u32(&pools->count, 1);
+				break;
+			}
 		}
+		LWLockRelease(&pools->shard[sh].lock);
 	}
-	LWLockRelease(&pools->lock);
+#ifndef SIFT_S49_STANDALONE
+	retired_ovf_forget(pools, loc);
+#endif
 }
 
 void
 sift_retired_pool_forget_db(SiftRetiredPools *pools, Oid db)
 {
-	if (pg_atomic_read_u32(&pools->count) == 0)
-		return;
-	LWLockAcquire(&pools->lock, LW_EXCLUSIVE);
-	for (int i = 0; i < SIFT_RETIRED_SLOTS; i++)
-		if (pools->slot[i].n >= 0 && pools->slot[i].locator.dbOid == db)
+	if (pg_atomic_read_u32(&pools->count) > 0)
+	{
+		for (int sh = 0; sh < SIFT_RETIRED_SHARDS; sh++)
 		{
-			pools->slot[i].n = -1;
-			pg_atomic_fetch_sub_u32(&pools->count, 1);
+			int			base = sh * SIFT_RETIRED_PER_SHARD;
+
+			LWLockAcquire(&pools->shard[sh].lock, LW_EXCLUSIVE);
+			for (int i = base; i < base + SIFT_RETIRED_PER_SHARD; i++)
+				if (pools->slot[i].n >= 0 && pools->slot[i].locator.dbOid == db)
+				{
+					pools->slot[i].n = -1;
+					pg_atomic_fetch_sub_u32(&pools->count, 1);
+				}
+			LWLockRelease(&pools->shard[sh].lock);
 		}
-	LWLockRelease(&pools->lock);
+	}
+#ifndef SIFT_S49_STANDALONE
+	retired_ovf_forget_db(pools, db);
+#endif
 }

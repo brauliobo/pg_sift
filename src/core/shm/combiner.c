@@ -123,15 +123,14 @@ resolve(const SiftCombArena *a, CombLead *ld, uint32 own_idx)
 	ld->handoff = -1;
 }
 
-/* A hot queue gives the writers that are about to commit the time of a few pauses to join the batch; a window nobody joined cools the queue, so that a writer alone pays nothing for it */
+/*
+ * Track queue cooling when no followers waited on entry, without busy-spinning inside q->lock
+ * (spinning inside an LWLock burns CPU across 64 cores and blocks unrelated waiters on the lock).
+ */
 static void
-gather(SiftCombQueue *q, const SiftCombOps *ops)
+gather(SiftCombQueue *q, const SiftCombOps *ops pg_attribute_unused())
 {
-	if (ops->gather_spins == 0 || !sift_comb_queue_hot(q))
-		return;
-	for (uint32 i = 0; i < ops->gather_spins; i++)
-		pg_spin_delay();
-	if (pg_atomic_read_u32(&q->wait_head) == SIFT_COMB_NONE)
+	if (sift_comb_queue_hot(q) && pg_atomic_read_u32(&q->wait_head) == SIFT_COMB_NONE)
 		sift_comb_queue_cool(q);
 }
 
