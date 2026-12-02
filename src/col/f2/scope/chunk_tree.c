@@ -263,6 +263,20 @@ zstd_unpack_range(Relation rel, const SiftPart *part, const char *blob, uint32 b
 	return at == raw_len;
 }
 
+/* A stream that may pack into one page: one sub-chunk at most */
+static bool
+small_stream(uint64 len)
+{
+	return len <= SIFT_SCOPE_CHUNK_BYTES;
+}
+
+/* The zstd level of a stream: the slow one buys a small summary its place in the part header page, a larger stream takes many pages at any level */
+static int
+stream_level(uint64 len)
+{
+	return small_stream(len) ? SIFT_SCOPE_PACK_LEVEL : SIFT_SCOPE_BULK_LEVEL;
+}
+
 /* The hot chunks no read of which decodes more than one page: the whole stream when it packs into one, else a page of raw bytes each */
 static uint64
 hot_chunks(const SiftScopeSection *raw_obj, uint64 start, uint64 len, const ScopePlaneSpan *spans, uint32 nspans)
@@ -270,9 +284,9 @@ hot_chunks(const SiftScopeSection *raw_obj, uint64 start, uint64 len, const Scop
 	StringInfoData whole;
 	bool		one_page;
 
-	if (len > SIFT_SCOPE_CHUNK_BYTES)
+	if (!small_stream(len))
 		return SIFT_PAYLOAD_PAGES(len);
-	sift_scope_pack_subs(raw_obj, start, (uint32) len, spans, nspans, &whole, NULL);
+	sift_scope_pack_subs(raw_obj, start, (uint32) len, spans, nspans, SIFT_SCOPE_PACK_LEVEL, &whole, NULL);
 	one_page = whole.len <= SIFT_PAGE_PAYLOAD;
 	pfree(whole.data);
 	return one_page ? 1 : SIFT_PAYLOAD_PAGES(len);
@@ -313,7 +327,7 @@ raw_range_crc(const SiftScopeSection *raw_obj, uint64 off, uint32 len)
  * (old_len > 0: an object of the same layout; and old_crc the same), else packed; its offset and the crc of its bytes into *off and *crc
  */
 static uint32
-put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, uint32 rlen, const ScopePlaneSpan *spans, uint32 nspans,
+put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, uint32 rlen, const ScopePlaneSpan *spans, uint32 nspans, int level,
 		  ScopeChunkReader *old, uint64 old_off, uint32 old_len, uint32 old_crc, uint64 *off, uint32 *crc)
 {
 	StringInfoData blob;
@@ -331,7 +345,7 @@ put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, ui
 		blob.len = (int) old_len;
 	}
 	else
-		sift_scope_pack_subs(raw_obj, start, rlen, spans, nspans, &blob, NULL);
+		sift_scope_pack_subs(raw_obj, start, rlen, spans, nspans, level, &blob, NULL);
 	*off = write_chunk(out, blob.data, (uint32) blob.len);
 	pfree(blob.data);
 	return (uint32) blob.len;
@@ -477,7 +491,7 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		uint64		s0 = (hot_data_len * c) / nchunks;
 
 		chunks[c].hot_raw_len = (uint32) ((hot_data_len * (c + 1)) / nchunks - s0);
-		chunks[c].hot_len = put_chunk(raw_obj, out, cold_end + s0, chunks[c].hot_raw_len, spans, (uint32) nspans, old_ctree,
+		chunks[c].hot_len = put_chunk(raw_obj, out, cold_end + s0, chunks[c].hot_raw_len, spans, (uint32) nspans, stream_level(hot_data_len), old_ctree,
 									  was != NULL ? was->hot_off : 0, was != NULL && was->hot_raw_len == chunks[c].hot_raw_len ? was->hot_len : 0,
 									  was != NULL ? was->hot_crc : 0, &chunks[c].hot_off, &chunks[c].hot_crc);
 	}
@@ -488,7 +502,7 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		uint64		c0 = (cold_data_len * c) / nchunks;
 
 		chunks[c].cold_raw_len = (uint32) ((cold_data_len * (c + 1)) / nchunks - c0);
-		chunks[c].cold_len = put_chunk(raw_obj, out, c0, chunks[c].cold_raw_len, spans, (uint32) nspans, old_ctree,
+		chunks[c].cold_len = put_chunk(raw_obj, out, c0, chunks[c].cold_raw_len, spans, (uint32) nspans, stream_level(cold_data_len), old_ctree,
 									   was != NULL ? was->cold_off : 0, was != NULL && was->cold_raw_len == chunks[c].cold_raw_len ? was->cold_len : 0,
 									   was != NULL ? was->cold_crc : 0, &chunks[c].cold_off, &chunks[c].cold_crc);
 	}
@@ -498,7 +512,7 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	{
 		StringInfoData route_zstd;
 
-		sift_scope_pack_subs(raw_obj, route_start, (uint32) route_raw_len, NULL, 0, &route_zstd, NULL);
+		sift_scope_pack_subs(raw_obj, route_start, (uint32) route_raw_len, NULL, 0, stream_level(route_raw_len), &route_zstd, NULL);
 		cth.reserved[0] = out->len;
 		cth.reserved[1] = route_zstd.len;
 		sift_scope_write(out, route_zstd.data, route_zstd.len);
@@ -508,7 +522,7 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	{
 		StringInfoData em_zstd;
 
-		sift_scope_pack_subs(raw_obj, em_start, (uint32) em_raw_len, NULL, 0, &em_zstd, NULL);
+		sift_scope_pack_subs(raw_obj, em_start, (uint32) em_raw_len, NULL, 0, stream_level(em_raw_len), &em_zstd, NULL);
 		em_off = out->len;
 		em_len = em_zstd.len;
 		sift_scope_write(out, em_zstd.data, em_zstd.len);

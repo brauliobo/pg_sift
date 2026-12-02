@@ -17,8 +17,9 @@
 #define SIFT_SCOPE_CTREE_VER		3
 #define SIFT_SCOPE_CTREE_MAX_CHUNKS	128
 #define SIFT_SCOPE_CHUNK_BYTES		(64U * 1024)
-/* STOR[STOR-SCOPE-05]: scope object zstd level 19 (level 22 measured equal at 160k rows) */
+/* STOR[STOR-SCOPE-05]: scope object zstd level 19 (level 22 measured equal at 160k rows), for the streams that may pack into one page; the larger ones take the bulk level */
 #define SIFT_SCOPE_PACK_LEVEL		19
+#define SIFT_SCOPE_BULK_LEVEL		3
 
 #define SIFT_SCOPE_SUB_PLANES		(UINT32_C(1) << 31)
 
@@ -98,9 +99,9 @@ typedef struct ScopePlaneSpan
 extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *spans);
 /*
  * [start, start + raw_len) of the raw object as a blob of ZSTD sub-chunks of SIFT_SCOPE_CHUNK_BYTES (each transposed by spans when they cover it): the count, the index, the bytes. The
- * sub-chunks are compressed on the compute threads of the backend (pack_par.c), a window of them at a time within the maintenance memory; *raw_crc_out: the checksum of the whole range
+ * sub-chunks are compressed at the zstd level on the compute threads of the backend (pack_par.c), a window of them at a time within the maintenance memory; *raw_crc_out: the checksum of the whole range
  */
-extern void sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, uint32 raw_len, const ScopePlaneSpan *spans, uint32 nspans, StringInfo out, uint32 *raw_crc_out);
+extern void sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, uint32 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, StringInfo out, uint32 *raw_crc_out);
 extern bool sift_scope_chunk_planes(char *to, const char *from, uint32 off, uint32 len,
 									const ScopePlaneSpan *spans, uint32 nspans, bool put);
 
