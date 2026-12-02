@@ -85,6 +85,17 @@ pool_append_file(SiftScopePool *p, const char *src, uint64 len)
 	}
 }
 
+static void
+pool_cache_reset(SiftScopePool *p)
+{
+	for (uint32 i = 0; i < SIFT_SCPOOL_CACHE_SLOTS; i++)
+	{
+		p->rblk[i] = UINT32_MAX;
+		p->rlru[i] = 0;
+	}
+	p->lru_clock = 0;
+}
+
 void
 sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit)
 {
@@ -93,7 +104,7 @@ sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit)
 	memset(p, 0, sizeof(*p));
 	p->mcxt = mcxt;
 	p->limit = limit;
-	p->rblk = UINT32_MAX;
+	pool_cache_reset(p);
 	initStringInfo(&p->bytes);
 	MemoryContextSwitchTo(old);
 }
@@ -109,8 +120,7 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 
 		p->file = BufFileCreateTemp(false);
 		p->wbuf = palloc(SIFT_SCPOOL_BLK);
-		p->rbuf = palloc(SIFT_SCPOOL_BLK);
-		p->rblk = UINT32_MAX;
+		pool_cache_reset(p);
 		if (p->bytes.len > 0)
 			pool_append_file(p, p->bytes.data, (uint64) p->bytes.len);
 		pfree(p->bytes.data);
@@ -153,6 +163,52 @@ sift_scpool_append_section(SiftScopePool *p, const SiftScopeSection *s, uint64 o
 	}
 }
 
+static uint32
+pool_fetch_block(SiftScopePool *p, uint32 blk)
+{
+	uint32		victim = 0;
+	uint64		foff;
+	uint32		clen;
+
+	for (uint32 i = 0; i < SIFT_SCPOOL_CACHE_SLOTS; i++)
+	{
+		if (p->rblk[i] == blk)
+		{
+			p->rlru[i] = ++p->lru_clock;
+			return i;
+		}
+		if (p->rblk[i] == UINT32_MAX || (p->rblk[victim] != UINT32_MAX && p->rlru[i] < p->rlru[victim]))
+			victim = i;
+	}
+	if (p->rbuf[victim] == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(p->mcxt);
+
+		p->rbuf[victim] = palloc(SIFT_SCPOOL_BLK);
+		MemoryContextSwitchTo(old);
+	}
+	foff = p->blk_off[blk];
+	clen = (uint32) (p->blk_off[blk + 1] - foff);
+	pool_seek(p->file, foff);
+	p->need_seek = true;
+	if (p->blk_flags[blk] & 1)
+	{
+		char	   *cbuf = palloc(clen);
+
+		BufFileReadExact(p->file, cbuf, clen);
+		SIFT_INVARIANT(sift_colz_decompress(SIFT_CC_ALG_LZ4, cbuf, clen, p->rbuf[victim], SIFT_SCPOOL_BLK),
+					   "scope pool: damaged LZ4 block");
+		pfree(cbuf);
+	}
+	else
+		BufFileReadExact(p->file, p->rbuf[victim], SIFT_SCPOOL_BLK);
+	p->rblk[victim] = blk;
+	p->rlru[victim] = ++p->lru_clock;
+	p->blks_decompressed++;
+	p->bytes_decompressed += SIFT_SCPOOL_BLK;
+	return victim;
+}
+
 void
 sift_scpool_read(void *arg, uint64 off, uint64 len, void *dst)
 {
@@ -176,27 +232,9 @@ sift_scpool_read(void *arg, uint64 off, uint64 len, void *dst)
 			memcpy(out, p->wbuf + boff, take);
 		else
 		{
-			if (p->rblk != blk)
-			{
-				uint64		foff = p->blk_off[blk];
-				uint32		clen = (uint32) (p->blk_off[blk + 1] - foff);
+			uint32		slot = pool_fetch_block(p, blk);
 
-				pool_seek(p->file, foff);
-				p->need_seek = true;
-				if (p->blk_flags[blk] & 1)
-				{
-					char	   *cbuf = palloc(clen);
-
-					BufFileReadExact(p->file, cbuf, clen);
-					SIFT_INVARIANT(sift_colz_decompress(SIFT_CC_ALG_LZ4, cbuf, clen, p->rbuf, SIFT_SCPOOL_BLK),
-								   "scope pool: damaged LZ4 block");
-					pfree(cbuf);
-				}
-				else
-					BufFileReadExact(p->file, p->rbuf, SIFT_SCPOOL_BLK);
-				p->rblk = blk;
-			}
-			memcpy(out, p->rbuf + boff, take);
+			memcpy(out, p->rbuf[slot] + boff, take);
 		}
 		off += take;
 		out += take;
@@ -231,14 +269,21 @@ sift_scpool_close(SiftScopePool *p)
 		pfree(p->blk_flags);
 	if (p->wbuf != NULL)
 		pfree(p->wbuf);
-	if (p->rbuf != NULL)
-		pfree(p->rbuf);
+	for (uint32 i = 0; i < SIFT_SCPOOL_CACHE_SLOTS; i++)
+	{
+		if (p->rbuf[i] != NULL)
+		{
+			pfree(p->rbuf[i]);
+			p->rbuf[i] = NULL;
+		}
+	}
 	p->blk_off = NULL;
 	p->blk_flags = NULL;
-	p->wbuf = p->rbuf = NULL;
+	p->wbuf = NULL;
 	p->nblks = p->cap_blks = p->wlen = 0;
-	p->rblk = UINT32_MAX;
+	pool_cache_reset(p);
 	p->len = p->disk_len = 0;
+	p->blks_decompressed = p->bytes_decompressed = 0;
 	p->need_seek = false;
 }
 

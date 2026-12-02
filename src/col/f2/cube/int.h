@@ -242,6 +242,7 @@ typedef struct SiftKeyRec
 
 #define SIFT_SCOPE_POOL_INLINE	(16 * 1024 * 1024)
 #define SIFT_SCPOOL_BLK			(64 * 1024)
+#define SIFT_SCPOOL_CACHE_SLOTS	8
 
 typedef struct SiftScopePool
 {
@@ -257,8 +258,12 @@ typedef struct SiftScopePool
 	uint32		cap_blks;
 	char	   *wbuf;
 	uint32		wlen;
-	char	   *rbuf;
-	uint32		rblk;
+	char	   *rbuf[SIFT_SCPOOL_CACHE_SLOTS];
+	uint32		rblk[SIFT_SCPOOL_CACHE_SLOTS];
+	uint64		rlru[SIFT_SCPOOL_CACHE_SLOTS];
+	uint64		lru_clock;
+	uint64		blks_decompressed;
+	uint64		bytes_decompressed;
 	bool		need_seek;
 } SiftScopePool;
 
