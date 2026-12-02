@@ -63,6 +63,7 @@ typedef struct JoinSrc
 	int		   *mask_leaf;
 	bool		sorted;
 	SiftStoreScanOpts opts;
+	SiftColPrune sip_zone;
 	SiftStoreScan *scan;
 	List	   *run;
 	int			next_part;
@@ -524,6 +525,12 @@ sift_f2_agg_source_open(EState *estate, const SiftAggInput *in, const SiftAggVex
 	s->opts = (SiftStoreScanOpts) {.rel = s->rel,.store = s->store,.snap = s->snap};
 	s->opts.leaves = scan_leaves(s, &s->opts.nleaves);
 	s->opts.nan_leaves = numeric_leaves(s);
+	if (in->sip != NULL && in->sip_slot >= 0 && in->sip_slot < in->ncols)
+	{
+		s->sip_zone = (SiftColPrune) {.sip = in->sip,.sip_col = s->leaf[in->sip_slot],.sip_stats = in->sip_stats};
+		s->opts.zones = &s->sip_zone;
+		s->opts.nzones = 1;
+	}
 	s->vet = in->is_table ? NULL : vet_new(cx, s->heap, s->snap);
 	s->fslot = table_slot_create(s->heap, NULL);
 	s->has_quals = quals != NULL;

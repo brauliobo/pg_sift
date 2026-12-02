@@ -73,3 +73,8 @@ TESTS += col/granule/part/limits
 AUTOSTUB += col/granule/part/limits
 LIB_col/granule/part/limits = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_frame.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c
 FX_col/granule/part/limits = $(CPU)
+
+TESTS += col/f2/sip_cost
+AUTOSTUB += col/f2/sip_cost
+LIB_col/f2/sip_cost = $(SIMD_CPU) $(AGG_KERNELS) agg/sip.c agg/cost/price.c agg/cost/model.c
+FX_col/f2/sip_cost = $(SIMD_FX) $(B)/agg/sip_host.o

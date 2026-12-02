@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include "agg/sip.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/store/scan.h"
 #include "col/granule/part/range_zone.h"
@@ -44,6 +45,17 @@ bool
 sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, SiftF2PartPin *pin, const SiftColPrune *z, uint32 g, uint32 nrows, const SiftVariantExcSummary *exc, int nexc,
 					const int16 *phys)
 {
+	if (z->sip != NULL)
+	{
+		const int	leaf = phys != NULL ? phys[z->sip_col] : z->sip_col;
+		const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(rel, pin, leaf) : NULL;
+
+		if (zones != NULL && !sift_f2_exc_has(exc, nexc, g, leaf) &&
+			sift_zone_has_int_range(&zones[g]) &&
+			!sift_sip_probe_granule(z->sip, zones[g].min, zones[g].max, z->sip_stats))
+			return false;
+		return true;
+	}
 	if (z->range_head > 0)
 		return table_range_admits(rel, pin, z, g, nrows, phys);
 	for (int k = 0; k < z->npreds; k++)
@@ -74,7 +86,9 @@ sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, SiftF2Part
 static void
 tree_leaves(const SiftColPrune *z, bool *leaves)
 {
-	if (z->range_head > 0)
+	if (z->sip != NULL)
+		leaves[z->sip_col] = true;
+	else if (z->range_head > 0)
 		leaves[z->range_head - 1] = true;
 	else
 		for (int k = 0; k < z->npreds; k++)

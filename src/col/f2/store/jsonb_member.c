@@ -4,11 +4,14 @@
  */
 #include "postgres.h"
 
+#include "access/xlog.h"
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "nodes/value.h"
+#include "port/atomics.h"
 #include "utils/memutils.h"
 
+#include "col/dsmreg.h"
 #include "col/f2/store/ops_int.h"
 #include "col/f2/cache.h"
 #include "col/f2/f2.h"
@@ -16,6 +19,233 @@
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/store/jsonb_path.h"
 #include "col/f2/store/store.h"
+#include "core/shm/budget.h"
+
+#define JPATH_MASK_WORDS	8
+#define JPATH_MAX_LEAF		(JPATH_MASK_WORDS * 64)
+#define JPATH_CACHE_SLOTS	64
+
+typedef struct JpathKey
+{
+	RelFileLocator locator;
+	uint64		manifest_version;
+	uint64		total_rows;
+	uint64		total_bytes;
+	uint64		first_part_gen;
+	uint64		limit_bits;
+	uint64		mask[JPATH_MASK_WORDS];
+	BlockNumber first_header_blk;
+	uint32		schema_hash;
+	uint32		npartitions;
+	uint32		total_parts;
+	bool		is_table;
+	bool		has_limit;
+	uint8		pad[2];
+} JpathKey;
+
+typedef struct JpathLocalEntry
+{
+	bool		valid;
+	bool		covered;
+	JpathKey	key;
+} JpathLocalEntry;
+
+typedef struct JpathShmSlot
+{
+	pg_atomic_uint32 seq;		/* 0: empty, odd: write in progress, even >= 2: stable */
+	bool		covered;
+	JpathKey	key;
+} JpathShmSlot;
+
+typedef struct JpathShm
+{
+	pg_atomic_uint32 next_victim;
+	JpathShmSlot slots[JPATH_CACHE_SLOTS];
+} JpathShm;
+
+static JpathLocalEntry jpath_local[JPATH_CACHE_SLOTS];
+static uint32 jpath_local_victim;
+static JpathShm *jpath_shm;
+static bool jpath_shm_failed;
+
+static void
+jpath_shm_init(SIFT_DSM_INIT_ARGS)
+{
+	JpathShm   *s = (JpathShm *) ptr;
+
+	memset(s, 0, sizeof(*s));
+	pg_atomic_init_u32(&s->next_victim, 0);
+	for (int i = 0; i < JPATH_CACHE_SLOTS; i++)
+		pg_atomic_init_u32(&s->slots[i].seq, 0);
+}
+
+static JpathShm *
+jpath_shm_get(Relation rel)
+{
+	if (sift_shared_cache_kb <= 0 || RecoveryInProgress() || RelationUsesLocalBuffers(rel) ||
+		sift_shm_limit_bytes() < sizeof(JpathShm))
+		return NULL;
+	if (jpath_shm != NULL)
+		return jpath_shm;
+	if (jpath_shm_failed)
+		return NULL;
+	jpath_shm = sift_dsm_attach("pg_sift_f2_jpath_1", sizeof(JpathShm), jpath_shm_init,
+								&jpath_shm_failed, "the Format 2.0 JSONB path summaries",
+								"sift.shared_cache_kb", false);
+	return jpath_shm;
+}
+
+static bool
+jpath_make_key(Relation rel, bool is_table, const SiftF2Store *store, const SiftPlanSnapshot *plan,
+			   const Bitmapset *paths, const double *limit, JpathKey *out)
+{
+	uint32		total_parts = 0;
+	uint64		first_gen = 0;
+	BlockNumber first_blk = InvalidBlockNumber;
+
+	if (plan->slabs_in_memory)
+		return false;
+	memset(out, 0, sizeof(*out));
+	for (int leaf = bms_next_member(paths, -1); leaf >= 0; leaf = bms_next_member(paths, leaf))
+	{
+		if (leaf >= JPATH_MAX_LEAF)
+			return false;
+		out->mask[leaf >> 6] |= UINT64_C(1) << (leaf & 63);
+	}
+	for (int p = 0; p < plan->npartitions; p++)
+	{
+		if (plan->partlists[p].nparts > 0 && first_blk == InvalidBlockNumber)
+		{
+			first_gen = plan->partlists[p].parts[0].part_gen;
+			first_blk = plan->partlists[p].parts[0].header_blk;
+		}
+		total_parts += (uint32) plan->partlists[p].nparts;
+	}
+	out->locator = rel->rd_locator;
+	out->manifest_version = plan->manifest_version;
+	out->total_rows = plan->total_rows;
+	out->total_bytes = plan->total_bytes;
+	out->first_part_gen = first_gen;
+	out->first_header_blk = first_blk;
+	out->schema_hash = store != NULL ? store->schema->hash : sift_col_rel(rel)->schema->hash;
+	out->npartitions = (uint32) plan->npartitions;
+	out->total_parts = total_parts;
+	out->is_table = is_table;
+	out->has_limit = limit != NULL;
+	if (limit != NULL)
+		memcpy(&out->limit_bits, limit, sizeof(double));
+	return true;
+}
+
+static bool
+jpath_key_eq(const JpathKey *a, const JpathKey *b)
+{
+	return memcmp(a, b, sizeof(*a)) == 0;
+}
+
+static bool
+jpath_local_lookup(const JpathKey *key, bool *covered)
+{
+	for (int i = 0; i < JPATH_CACHE_SLOTS; i++)
+		if (jpath_local[i].valid && jpath_key_eq(&jpath_local[i].key, key))
+		{
+			*covered = jpath_local[i].covered;
+			return true;
+		}
+	return false;
+}
+
+static void
+jpath_local_store(const JpathKey *key, bool covered)
+{
+	int			slot = -1;
+
+	for (int i = 0; i < JPATH_CACHE_SLOTS; i++)
+		if (jpath_local[i].valid && jpath_key_eq(&jpath_local[i].key, key))
+		{
+			jpath_local[i].covered = covered;
+			return;
+		}
+		else if (!jpath_local[i].valid && slot < 0)
+			slot = i;
+	if (slot < 0)
+		slot = (int) (jpath_local_victim++ % JPATH_CACHE_SLOTS);
+	jpath_local[slot].key = *key;
+	jpath_local[slot].covered = covered;
+	jpath_local[slot].valid = true;
+}
+
+static bool
+jpath_shm_lookup(Relation rel, const JpathKey *key, bool *covered)
+{
+	JpathShm   *shm = jpath_shm_get(rel);
+
+	if (shm == NULL)
+		return false;
+	for (int i = 0; i < JPATH_CACHE_SLOTS; i++)
+	{
+		JpathShmSlot *sl = &shm->slots[i];
+		uint32		s1 = pg_atomic_read_u32(&sl->seq);
+		JpathKey	k;
+		bool		c;
+
+		if (s1 == 0 || (s1 & 1) != 0)
+			continue;
+		pg_read_barrier();
+		k = sl->key;
+		c = sl->covered;
+		pg_read_barrier();
+		if (pg_atomic_read_u32(&sl->seq) == s1 && jpath_key_eq(&k, key))
+		{
+			*covered = c;
+			return true;
+		}
+	}
+	return false;
+}
+
+static void
+jpath_shm_store(Relation rel, const JpathKey *key, bool covered)
+{
+	JpathShm   *shm = jpath_shm_get(rel);
+	int			target = -1;
+	uint32		s;
+	JpathShmSlot *sl;
+
+	if (shm == NULL)
+		return;
+	for (int i = 0; i < JPATH_CACHE_SLOTS; i++)
+	{
+		uint32		s1 = pg_atomic_read_u32(&shm->slots[i].seq);
+
+		if (s1 == 0 && target < 0)
+			target = i;
+		else if (s1 != 0 && (s1 & 1) == 0)
+		{
+			JpathKey	k;
+
+			pg_read_barrier();
+			k = shm->slots[i].key;
+			pg_read_barrier();
+			if (pg_atomic_read_u32(&shm->slots[i].seq) == s1 && jpath_key_eq(&k, key))
+			{
+				target = i;
+				break;
+			}
+		}
+	}
+	if (target < 0)
+		target = (int) (pg_atomic_fetch_add_u32(&shm->next_victim, 1) % JPATH_CACHE_SLOTS);
+	sl = &shm->slots[target];
+	s = pg_atomic_read_u32(&sl->seq);
+	if ((s & 1) != 0 || !pg_atomic_compare_exchange_u32(&sl->seq, &s, s + 1))
+		return;
+	pg_write_barrier();
+	sl->key = *key;
+	sl->covered = covered;
+	pg_write_barrier();
+	pg_atomic_write_u32(&sl->seq, (s + 2 == 0) ? 2 : s + 2);
+}
 
 /* the path text the shredder gives a leaf of the keys of path below the attribute named name: name.k1.k2 */
 static char *
@@ -208,11 +438,30 @@ part_float8_paths_bounded(Relation rel, SiftF2Store *store, const SiftPartDesc *
 static bool
 sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *limit)
 {
-	SiftF2Store *store = is_table || limit != NULL ? sift_f2_store_open(rel) : NULL;
-	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift sealed paths", ALLOCSET_SMALL_SIZES);
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
-	bool		covered = !sift_stage_has_pending(rel);
+	SiftF2Store *store;
+	const SiftPlanSnapshot *plan;
+	JpathKey	key;
+	bool		cacheable;
+	bool		covered;
+	MemoryContext cx;
 
+	if (sift_stage_has_pending(rel))
+		return false;
+	store = is_table || limit != NULL ? sift_f2_store_open(rel) : NULL;
+	plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	cacheable = jpath_make_key(rel, is_table, store, plan, paths, limit, &key);
+	if (cacheable)
+	{
+		if (jpath_local_lookup(&key, &covered))
+			return covered;
+		if (jpath_shm_lookup(rel, &key, &covered))
+		{
+			jpath_local_store(&key, covered);
+			return covered;
+		}
+	}
+	cx = AllocSetContextCreate(CurrentMemoryContext, "sift sealed paths", ALLOCSET_SMALL_SIZES);
+	covered = true;
 	for (int p = 0; covered && p < plan->npartitions; p++)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[p];
@@ -232,6 +481,11 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 		}
 	}
 	MemoryContextDelete(cx);
+	if (cacheable)
+	{
+		jpath_local_store(&key, covered);
+		jpath_shm_store(rel, &key, covered);
+	}
 	return covered;
 }
 

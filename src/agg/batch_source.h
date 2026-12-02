@@ -36,6 +36,9 @@ typedef struct SiftAggInMask
 	char	   *key;			/* NULL: the boolean column itself */
 } SiftAggInMask;
 
+struct SiftSipFilter;
+struct SiftSipStats;
+
 /* The columns and booleans of one scan, in the order the batches give them */
 typedef struct SiftAggInput
 {
@@ -49,6 +52,9 @@ typedef struct SiftAggInput
 	SiftAggInMask mask[SIFT_AGG_MAX_MASKS];
 	EState	   *estate;			/* the execution the program runs in (the values of PARAM_EXEC): NULL while a path is made */
 	const AttrNumber *part_att;	/* a table read as a partition that numbers its columns otherwise (SiftAggRelSource.part_att): its attribute for each attribute the program names; NULL: the same */
+	const struct SiftSipFilter *sip;	/* runtime join filter for Layer A granule pruning; NULL: none */
+	int			sip_slot;		/* column slot in col[] carrying the join key */
+	struct SiftSipStats *sip_stats;	/* optional granule probe/prune counters */
 } SiftAggInput;
 
 /* One batch of a scan: rows the visibility of the heap and the deletions of the index leave, the columns of the input as vectors (col[i] is input column i), the booleans as bitmaps */

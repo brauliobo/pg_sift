@@ -272,6 +272,9 @@ extern void sift_col_begin(SiftColSource *src, const SiftColPred *preds, int npr
  * A zone test of the scan beyond the conjunction of predicates: a unit is kept when every pred may select a row of it and every kid keeps
  * it (any: some kid keeps it, each tested on its own: an OR). It tests the zones only; the caller filters the rows.
  */
+struct SiftSipFilter;
+struct SiftSipStats;
+
 typedef struct SiftColPrune
 {
 	const SiftColPred *preds;
@@ -281,6 +284,9 @@ typedef struct SiftColPrune
 	const struct SiftColPrune *kids;
 	int			range_head;		/* 1 + leaf of a table range, or 0 for ordinary leaf predicates */
 	Oid			range_type;
+	const struct SiftSipFilter *sip;	/* runtime join filter for Layer A granule pruning; NULL: none */
+	int			sip_col;		/* leaf id tested against sip */
+	struct SiftSipStats *sip_stats;	/* optional granule probe/prune counters */
 } SiftColPrune;
 
 /*
