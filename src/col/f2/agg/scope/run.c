@@ -71,6 +71,8 @@ typedef struct ScopeState
 	SiftAggSpec *scan_spec;				/* the newest rows of a key (spec->topk): the columns of the rows */
 	bool		inexact;		/* a minimum or maximum cannot be kept after the pair edits: the join answers */
 	SiftScopeServeMode mode;	/* how the summary served the read */
+	SiftF2Scope *sc;			/* active summary during read_summary for dim_run */
+	SiftScopeDimExec dx;		/* prepared dim join keys & dict codes */
 } ScopeState;
 
 static void
@@ -266,6 +268,21 @@ month_datum(const ScopeSpec *sp, int32 month)
 	return sp->month_type == DATEOID ? DateADTGetDatum((DateADT) (start / USECS_PER_DAY)) : TimestampTzGetDatum(start);
 }
 
+static void
+push_row(void *arg, Datum *v, bool *n)
+{
+	ScopeState *st = arg;
+
+	if (st->nrows == st->cap_rows)
+	{
+		st->cap_rows = st->cap_rows == 0 ? 64 : st->cap_rows * 2;
+		st->vals = st->vals ? repalloc(st->vals, (Size) st->cap_rows * sizeof(Datum *)) : palloc((Size) st->cap_rows * sizeof(Datum *));
+		st->nulls = st->nulls ? repalloc(st->nulls, (Size) st->cap_rows * sizeof(bool *)) : palloc((Size) st->cap_rows * sizeof(bool *));
+	}
+	st->vals[st->nrows] = v;
+	st->nulls[st->nrows++] = n;
+}
+
 /* A tuple: the key, the month and the aggregates of the cube, in the order of the scan tlist */
 static void
 emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
@@ -282,14 +299,7 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 			st->inexact = true;
 		v[i] = sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? month_datum(sp, month) : agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
 	}
-	if (st->nrows == st->cap_rows)
-	{
-		st->cap_rows = st->cap_rows == 0 ? 64 : st->cap_rows * 2;
-		st->vals = st->vals ? repalloc(st->vals, (Size) st->cap_rows * sizeof(Datum *)) : palloc((Size) st->cap_rows * sizeof(Datum *));
-		st->nulls = st->nulls ? repalloc(st->nulls, (Size) st->cap_rows * sizeof(bool *)) : palloc((Size) st->cap_rows * sizeof(bool *));
-	}
-	st->vals[st->nrows] = v;
-	st->nulls[st->nrows++] = n;
+	push_row(st, v, n);
 }
 
 static void
@@ -297,7 +307,9 @@ add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 {
 	const Datum datum = st->emit_key ? key_datum(st, key) : (Datum) 0;
 
-	if (st->merge != NULL)
+	if (st->spec->has_dim_usage)
+		sift_f2_scope_dim_emit(st->spec, st->sc, &st->dx, c, datum, month, push_row, st, &st->inexact);
+	else if (st->merge != NULL)
 		sift_scope_merge_add(st->merge, datum, month, st->spec, c);
 	else
 		emit_row(st, datum, month, c);
@@ -474,7 +486,7 @@ read_key(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 		add_row(st, &cube, key, 0);
 		sift_scube_free(&cube);
 	}
-	else if (!st->spec->by_key && !st->spec->grouped_const)
+	else if (!st->spec->by_key && !st->spec->grouped_const && st->spec->group_dim < 0)
 	{
 		SiftScopeCubeAcc none = {0};
 
@@ -521,7 +533,8 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 		st->keys_read++;
 		if (!read_cube(st, sc, root, key, *q, w, &c))
 			continue;
-		sift_scube_flatten_leaves(&c);
+		if (!st->spec->has_dim_usage)
+			sift_scube_flatten_leaves(&c);
 		if (any)
 		{
 			sift_scube_merge(&all, &c, NULL);
@@ -538,7 +551,7 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 		add_row(st, &all, 0, 0);
 		sift_scube_free(&all);
 	}
-	else if (!st->spec->grouped_const)
+	else if (!st->spec->grouped_const && st->spec->group_dim < 0)
 	{
 		SiftScopeCubeAcc none = {0};
 
@@ -585,7 +598,7 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, con
 	{
 		if (nkeys == 0)
 		{
-			if (!st->spec->by_month && !st->spec->by_key && !st->spec->grouped_const)
+			if (!st->spec->by_month && !st->spec->by_key && !st->spec->grouped_const && st->spec->group_dim < 0)
 				add_row(st, &(SiftScopeCubeAcc) {0}, 0, 0);
 			return !st->inexact;
 		}
@@ -728,7 +741,7 @@ open_summary(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w, cons
 	for (int j = 0; j < sp->naggs; j++)
 		if (sp->agg[j].kind != SAGG_COUNT_STAR)
 			measures |= UINT32_C(1) << sp->agg[j].arg.attno;
-	sc = sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->map_meas, span);
+	sc = sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span);
 
 	if (sc != NULL && sc->nchanged > 0 && sp->by_month)
 	{
@@ -750,9 +763,16 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	sc = open_summary(st, estate, w, keys, nkeys);
 	if (sc == NULL)
 		return false;
+	if (st->spec->has_dim_usage && !sift_f2_scope_dim_prepare(&st->css, st->spec, sc, &st->dx))
+	{
+		sift_f2_scope_close(sc);
+		return false;
+	}
+	st->sc = sc;
 	st->mode = Max(st->mode, sift_f2_scope_mode(sc));
 	st->nkeys = st->spec->key_given || st->spec->topk ? nkeys : sc->meta.hdr.nkeys;
 	ok = st->spec->topk ? topk_read(st, sc) : read_summary(st, sc, w, keys, nkeys);
+	st->sc = NULL;
 	sift_f2_scope_close(sc);
 	return ok;
 }

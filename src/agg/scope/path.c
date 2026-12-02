@@ -177,6 +177,11 @@ sift_agg_scope_summary_price(const ScopePlan *p, double rows, Path *path)
 
 	path->startup_cost = parts * (cpu_tuple_cost + random_page_cost * cold);
 	path->total_cost = path->startup_cost + 2 * random_page_cost * cold + cpu_tuple_cost * rows;
+	for (int k = 0; k < p->ndim_rels; k++)
+	{
+		path->startup_cost += p->dim_rels[k]->cheapest_total_path->total_cost;
+		path->total_cost += p->dim_rels[k]->cheapest_total_path->total_cost;
+	}
 }
 
 double
@@ -194,5 +199,5 @@ sift_agg_scope_summary_groups(const ScopePlan *p)
 		}
 	else if (p->spec.by_key && p->spec.key_array)
 		keys = 10.0;
-	return clamp_row_est(keys * (p->spec.by_month ? 24 : 1));
+	return clamp_row_est(keys * (p->spec.by_month ? 24 : 1) * (p->spec.group_dim >= 0 ? 16 : 1));
 }

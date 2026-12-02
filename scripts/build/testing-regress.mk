@@ -153,6 +153,7 @@ TESTING_REGRESS += agg/scope/array_path_exists
 TESTING_REGRESS += agg/scope/choice
 TESTING_REGRESS += agg/scope/cost
 TESTING_REGRESS += agg/scope/cost_and_vet_order
+TESTING_REGRESS += agg/scope/dim_summary_compose
 TESTING_REGRESS += agg/scope/exact_share
 TESTING_REGRESS += agg/scope/group_key
 TESTING_REGRESS += agg/scope/join_unnest_cost

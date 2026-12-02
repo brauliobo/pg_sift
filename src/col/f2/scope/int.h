@@ -33,6 +33,7 @@ typedef struct SiftF2ScopeCfg
 	const SiftScopeMapMeasures *map_meas;
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	int			dim_leaf[SIFT_SCOPE_DIMS_CAP];
+	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];
 	const struct SiftF2ScopeRun *run;	/* how an index build runs the build of the summary (NULL: alone, as a refresh does) */
 } SiftF2ScopeCfg;
 
@@ -136,6 +137,7 @@ typedef struct SiftF2ScopeParts
 	const int64 *pair_changed;
 	uint32		npair_changed;
 	const SiftScopeMeta *meta;		/* the summary of a live read: its stamps say which pairs the object was built from */
+	const struct SiftScopeDimPlan *dim_plan;	/* build-time canonical dictionary for SIFT_SDIM_DICT / ARR_FLAGS */
 	const int64 *fkeys;			/* the keys the read asks for (ascending, distinct; none: every key): a row of the overlay whose member owns none of them is not kept, unless the rows are kept for other statements */
 	uint32		nfkeys;
 	const int64 *changed;		/* the members whose pairs changed since the summary for the keys of the read, ascending (the edits pm holds) */

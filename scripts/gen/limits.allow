@@ -293,3 +293,6 @@ SIFT_TWO_CELLS_MAX_AGGS	outer aggregates (64) mapped by the two-level post-cube 
 SIFT_TWO_BIN_MAX_CLAUSES	comparison clauses (4) in one bucket FILTER predicate of the two-level post-cube re-aggregator (agg/unnest/cells.h): predicates with more fall back to the per-fact scan, the rows are the same
 SIFT_RADIX_DSM_POOL_MAX_BYTES	upfront DSM chunk pool cap (64 MB) for parallel radix repartitioning (agg/par/radix.h): excess blocks spill to per-worker per-partition BufFiles, the rows are the same
 SIFT_RADIX_DSM_POOL_MAX_CHUNKS	chunk count derived from SIFT_RADIX_DSM_POOL_MAX_BYTES (agg/par/radix.h): excess blocks spill to BufFiles, the rows are the same
+SIFT_F2S_DIM_MAX_CARD	distinct-value discovery cap (64) per low-cardinality scope summary dimension (col/f2/scope/dims.h): higher-cardinality columns are skipped and answered by the scan or join, the rows are the same
+SIFT_F2S_ROLLUP_MAX_PROD	maximum cardinality product (256) of a two-dimension scope summary rollup pair (col/f2/scope/dims.h): larger pairs are omitted and answered by the scan or join, the rows are the same
+SIFT_SCOPE_DIM_JOIN_MAX_KEYS	maximum small-dimension join keys (256) materialized for scope summary composition (col/f2/agg/scope/int.h): larger dimension sides fall back to the child join plan, the rows are the same

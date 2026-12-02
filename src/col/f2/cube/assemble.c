@@ -285,6 +285,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	em.dict = fresh.dict;
 	em.dim_desc = old->dim_desc;
 	em.ndims_meta = old->ndims_meta;
+	em.rollup_def = old->rollup_def;
+	em.nrollups_meta = old->nrollups_meta;
 	if (old->ent_route.len != 0 || fresh.ent_route.len != 0)
 	{
 		em.route_merge = true;

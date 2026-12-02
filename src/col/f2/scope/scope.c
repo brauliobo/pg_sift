@@ -23,6 +23,7 @@
 #include "core/page_io.h"
 
 #include "col/f2/scope/int.h"
+#include "col/f2/scope/dims.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/map_meas.h"
 
@@ -162,7 +163,10 @@ sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc
 			sc->meas_leaf[sc->shape.nmeas++] = i;
 		}
 		else if (sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL && sc->shape.ndims < SIFT_SCOPE_DIMS_CAP)
+		{
+			sc->dim_desc[sc->shape.ndims] = (SiftScopeDimDesc) {.leaf = (int16) i,.kind = SIFT_SDIM_INT};
 			sc->dim_leaf[sc->shape.ndims++] = i;
+		}
 	}
 	/* Keep the measure positions of summaries built before float4 paths. */
 	for (int f4 = 0; f4 <= 1; f4++)
@@ -189,7 +193,8 @@ sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *sc, int leaf
 
 	if (leaf == sc->member_leaf || leaf == sc->time_leaf || key_order_leaf(store, leaf) || (d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE)))
 		return true;
-	return sift_f2s_map_reads(store, sc, leaf) || (sift_f2s_kept(store, sc->spec, leaf) && (measure_leaf(d) || sift_f2s_ring_kind(d) != 0 || (sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL)));
+	return sift_f2s_map_reads(store, sc, leaf) || sift_f2s_dim_reads(store, sc, leaf) ||
+		(sift_f2s_kept(store, sc->spec, leaf) && (measure_leaf(d) || sift_f2s_ring_kind(d) != 0 || (sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL)));
 }
 
 bool
@@ -348,7 +353,7 @@ sift_f2s_stored_measures(const SiftF2ScopeCfg *sc, const SiftScopeMeta *meta)
 
 /* live: the rows the summary lacks or counts too many for the snapshot are read from the parts (f2_scope_over.c); NULL when it cannot be served from the summary and the parts */
 static SiftF2Scope *
-scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, const List *maps, SiftScopeSpan span)
+scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope reader");
@@ -380,6 +385,7 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 		return scope_abandon(cx, old, rel, heap);
 	cfg->shape.float_meas &= (UINT32_C(1) << cfg->shape.nmeas) - 1;
 	sift_f2s_cfg_rings_of(cfg, store, &sc->meta);
+	sift_f2s_dims_of(cfg, store, &sc->meta);
 	cfg->mem = sift_f2s_mem_open(heap, rel, store, cfg, false);
 	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sc->meta.hdr.nparts);
 	{
@@ -390,7 +396,7 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 		p->map_meas = measures & ~base_mask;
 		p->need = (SiftScopeNeedMask) {
 			.meas_mask = live ? (measures & base_mask) : UINT32_MAX,
-			.dim_mask = live ? 0 : UINT32_MAX,
+			.dim_mask = live ? dim_mask : UINT32_MAX,
 			.map_mask = live ? p->map_meas : UINT32_MAX
 		};
 		p->added_span = span;
@@ -488,18 +494,18 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 SiftF2Scope *
 sift_f2_scope_open(Relation rel, int ord, Snapshot snap, int excl_col)
 {
-	return scope_open(rel, ord, snap, excl_col, false, NULL, 0, NULL, 0, NIL, SIFT_SPAN_ALL);
+	return scope_open(rel, ord, snap, excl_col, false, NULL, 0, NULL, 0, UINT32_MAX, NIL, SIFT_SPAN_ALL);
 }
 
 /* The summary read for the snapshot of a statement whatever the parts and the slabs hold that it does not count, and the pairs of the keys it reads as the journal says they changed (NULL: it cannot be served, the join answers) */
 SiftF2Scope *
-sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, const List *maps, SiftScopeSpan span)
+sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 
 	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_f2s_unreadable(rel, store, snap) || !sift_f2s_supported(rel, store, ord))
 		return NULL;
-	return scope_open(rel, ord, snap, excl_col, true, keys, nkeys, km, measures, maps, span);
+	return scope_open(rel, ord, snap, excl_col, true, keys, nkeys, km, measures, dim_mask, maps, span);
 }
 
 SiftScopeNeedMask
@@ -562,35 +568,48 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 	const SiftPlanSnapshot *plan;
 	const SiftManifestScopeRef *ref;
 
+	SiftF2ScopeLayout dims_layout = {0};
+
 	if (!sift_f2s_supported(rel, store, ord))
 		return false;
 	sift_f2s_cfg(rel, store, ord, &sc);
-	if (sift_f2s_maps_possible(store, &sc))
+	plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	ref = sift_f2_scope_ref(plan, ord);
+	if (ref != NULL)
 	{
-		plan = sift_plan_cache_get(rel, CurrentMemoryContext);
-		ref = sift_f2_scope_ref(plan, ord);
-		if (ref != NULL)
-		{
-			SiftScopeMapMeasures cached_maps;
-			uint32		schema_hash = 0;
+		SiftScopeMapMeasures cached_maps;
+		uint32		schema_hash = 0;
 
-			if (sift_plan_scope_map_get(plan, ord, ref->meta_gen, &schema_hash, &cached_maps))
+		if (sift_plan_scope_map_get(plan, ord, ref->meta_gen, &schema_hash, &cached_maps, &dims_layout))
+		{
+			if (!sift_f2s_is_table(store) || schema_hash == store->schema->hash)
 			{
-				if (!sift_f2s_is_table(store) || schema_hash == store->schema->hash)
+				if (sift_f2s_maps_possible(store, &sc))
 					(void) sift_f2s_bind_maps(&sc, store, &cached_maps);
 			}
 			else
 			{
-				sift_f2_scope_open_ref(rel, ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
-				sift_plan_scope_map_put(plan, ord, ref->meta_gen, meta.hdr.schema_hash, &meta.map_meas);
-				if (sift_f2s_schema_matches(store, &meta))
-					(void) sift_f2s_maps_of(&sc, store, &meta);
-				sift_scope_meta_close(&meta);
+				dims_layout.ndims = 0;
+				dims_layout.nrollups = 0;
 			}
+		}
+		else
+		{
+			sift_f2_scope_open_ref(rel, ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+			if (sift_f2s_schema_matches(store, &meta))
+			{
+				if (sift_f2s_maps_possible(store, &sc))
+					(void) sift_f2s_maps_of(&sc, store, &meta);
+				sift_f2s_dims_layout(store, &meta, &dims_layout);
+			}
+			sift_plan_scope_map_put(plan, ord, ref->meta_gen, meta.hdr.schema_hash, &meta.map_meas, &dims_layout);
+			sift_scope_meta_close(&meta);
 		}
 	}
 	*out = (SiftF2ScopeLayout) {.member_col = member_def(store, ord)->attno,.time_col = sc.time_leaf >= 0 ? store->schema->cols[sc.time_leaf].attno : 0,.nmeas = sc.shape.nmeas,
-	.float_meas = sc.shape.float_meas};
+	.float_meas = sc.shape.float_meas,.ndims = dims_layout.ndims,.nrollups = dims_layout.nrollups};
+	memcpy(out->dims, dims_layout.dims, sizeof(out->dims));
+	memcpy(out->rollups, dims_layout.rollups, sizeof(out->rollups));
 	for (int m = 0; m < sc.shape.nmeas; m++)
 	{
 		out->meas_col[m] = store->schema->cols[sc.meas_leaf[m]].attno;

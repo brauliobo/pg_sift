@@ -568,6 +568,8 @@ extern uint32 sift_scope_build_add_part(SiftScopeBuild *b, uint64 part_gen, uint
 extern const uint32 *sift_scope_dict_map(SiftScopeBuild *b, uint32 n, const char *const *strs);
 /* Continues the canonical dictionary of an object: its codes stay valid */
 extern void sift_scope_build_seed_dict(SiftScopeBuild *b, const SiftScopeMeta *old);
+/* Pre-seeds canonical dictionary strings in exact code order 0..n-1 */
+extern void sift_scope_build_seed_strs(SiftScopeBuild *b, const char *const *strs, const uint32 *lens, uint32 n);
 /* The hook of a granule just finished (plain CREATE INDEX: the source holds hot arrays) and the pass over cold parts (CREATE INDEX CONCURRENTLY) */
 extern void sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx);
 extern void sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src);
@@ -661,6 +663,8 @@ extern uint32 sift_scope_key_refs(const SiftScopeMeta *m, const SiftScopeL2Root 
 extern bool sift_scope_node_hits_any(const SiftScopeMeta *m, const SiftScopeL1Node *n, const int64 *sorted, uint32 nm);
 extern bool sift_scope_node_has_member(const SiftScopeMeta *m, const SiftScopeL1Node *n, int64 member);
 extern const char *sift_scope_dict_get(const SiftScopeMeta *m, uint32 code, uint32 *len, char **owned);
+extern uint32 sift_scope_dict_count(const SiftScopeMeta *m);
+extern int64 sift_scope_dict_find(const SiftScopeMeta *m, const char *s, uint32 len);
 /* The cube of a key (month SIFT_SCOPE_NO_MONTH: all time): false when the key has no rows in that month */
 extern bool sift_scope_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeCubeAcc *out);
 extern bool sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeCubeAcc *out);

@@ -1,0 +1,42 @@
+/*
+ * col/f2/scope/dims.h - low-cardinality scope dimensions (INT, DICT, KEY_EXISTS, ARR_FLAGS)
+ * and multi-column rollups: discovery from parts, canonical dictionary seeding, granule/slab
+ * decoding, and SiftF2ScopeLayout population.
+ */
+#ifndef SIFT_F2_SCOPE_DIMS_H
+#define SIFT_F2_SCOPE_DIMS_H
+
+#include "col/f2/scope/int.h"
+
+#define SIFT_F2S_DIM_MAX_CARD		64
+#define SIFT_F2S_ROLLUP_MAX_PROD	256
+#define SIFT_F2S_DIM_STR_MAX		63
+
+/* Discovered canonical dictionary for pre-seeding SiftScopeBuild (serial & parallel) */
+typedef struct SiftScopeDimPlan
+{
+	uint32		ndict;
+	char	  **dict_str;
+	uint32	   *dict_len;
+} SiftScopeDimPlan;
+
+/* Discover low-cardinality dims + rollups from the parts of p; updates cfg, spec and plan */
+extern void sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan);
+/* Seed b->dict with the canonical dictionary built by sift_f2s_dims_infer */
+extern void sift_f2s_dims_seed(SiftScopeBuild *b, const SiftScopeDimPlan *plan);
+/* Bind cfg's dims and rollups from a stored SiftScopeMeta (used on open and refresh) */
+extern void sift_f2s_dims_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta);
+/* Whether leaf is read by any candidate scope dimension (for update/delta tracking) */
+extern bool sift_f2s_dim_reads(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf);
+/* Mark physical columns needed to decode dims in dim_mask */
+extern void sift_f2s_dims_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 dim_mask, bool *want);
+/* Decode all dims in dim_mask from granule v into r->dim[] */
+extern void sift_f2s_dims_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, uint32 nsel, uint32 dim_mask, SiftScopeRows *r);
+/* Decode dim d for row of L0 slab rb */
+extern int64 sift_f2s_dim_slab(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int row, int d);
+/* Check whether L0 slab rb has no unexpected variant tags on needed shredded dims */
+extern bool sift_f2s_dims_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb);
+/* Populate dim/rollup descriptors of SiftF2ScopeLayout from stored SiftScopeMeta */
+extern void sift_f2s_dims_layout(const SiftF2Store *store, const SiftScopeMeta *meta, SiftF2ScopeLayout *out);
+
+#endif							/* SIFT_F2_SCOPE_DIMS_H */

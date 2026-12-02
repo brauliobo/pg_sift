@@ -58,7 +58,7 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 		while (n < b->nnodes && b->nodes[n].pm_ord == i)
 			n++;
 		r->nnodes = n - first;
-		r->nodes = palloc(sizeof(SiftKeyNodeRec) * r->nnodes);
+		r->nodes = palloc0(sizeof(SiftKeyNodeRec) * r->nnodes);
 		for (uint32 j = 0; j < r->nnodes; j++)
 		{
 			const NodeRec *nd = &b->nodes[first + j];
@@ -174,6 +174,8 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	}
 	em.dim_desc = b->spec.dim_desc;
 	em.ndims_meta = b->spec.shape.ndims;
+	em.rollup_def = b->spec.shape.rollup;
+	em.nrollups_meta = b->spec.shape.nrollups;
 	if (b->em != NULL && sift_em_finish(b->em, &em_buf))
 		em.entity_month = (SiftScopeSection) {.p = em_buf.data, .len = em_buf.len};
 	else

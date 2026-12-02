@@ -199,6 +199,8 @@ sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out)
 	em.map_meas = &m0->map_meas;
 	em.dim_desc = m0->dim_desc;
 	em.ndims_meta = m0->ndims_meta;
+	em.rollup_def = m0->rollup_def;
+	em.nrollups_meta = m0->nrollups_meta;
 	em.parts = job->parts;
 	em.pairs = job->pm;
 	em.l0 = sift_scpool_section(&l0.pool);

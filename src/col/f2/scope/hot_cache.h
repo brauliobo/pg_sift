@@ -45,6 +45,7 @@ typedef struct SiftDvDeltaKey
 	uint64		dv_count;
 	uint32		dv_pages;
 	int			ord;
+	uint64		meta_gen;
 	int			excl_key;
 	SiftScopeNeedMask need;
 } SiftDvDeltaKey;
@@ -82,6 +83,7 @@ typedef struct SiftSlabCacheKey
 	uint64		pd_count;
 	uint32		pd_pages;
 	int			ord;
+	uint64		meta_gen;
 	int			excl_leaf;
 } SiftSlabCacheKey;
 

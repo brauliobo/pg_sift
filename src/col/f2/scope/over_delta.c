@@ -17,6 +17,7 @@
 #include "col/f2/part/vis.h"
 #include "col/f2/scope/hot_cache.h"
 #include "col/f2/scope/int.h"
+#include "col/f2/scope/dims.h"
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/store/store.h"
 #include "col/f2/scope/mem.h"
@@ -286,7 +287,7 @@ cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPen
 				val.ring_null[q - 1][n] = rb->isnull[rl][r];
 			}
 			for (int d = 0; d < sc->shape.ndims; d++)
-				val.dim[d][n] = rb->isnull[sc->dim_leaf[d]][r] ? -1 : rb->i[sc->dim_leaf[d]][r];
+				val.dim[d][n] = sift_f2s_dim_slab(p, rb, r, d);
 			for (int m = 0; m < nbase; m++)
 			{
 				const int	leaf = sc->meas_leaf[m];
@@ -458,6 +459,7 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 			.pd_count = pd.count,
 			.pd_pages = pd.pages,
 			.ord = p->sc->ord,
+			.meta_gen = p->pair_gen,
 			.excl_leaf = p->excl_leaf
 		};
 		settled = slab_settled && pd_settled;
@@ -487,7 +489,7 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 	else
 		matched = rb->n;
 	*rows += matched;
-	if (*rows > max_rows || !slab_paths_exact_span(p, rb) || !sift_f2s_maps_slab_exact(p, rb))
+	if (*rows > max_rows || !slab_paths_exact_span(p, rb) || !sift_f2s_maps_slab_exact(p, rb) || !sift_f2s_dims_slab_exact(p, rb))
 	{
 		sift_rowbuf_free(rb);
 		return false;
@@ -783,6 +785,7 @@ sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 			.dv_count = st.count,
 			.dv_pages = st.pages,
 			.ord = p->sc->ord,
+			.meta_gen = p->pair_gen,
 			.excl_key = excl_key,
 			.need = p->need
 		};

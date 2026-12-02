@@ -379,7 +379,7 @@ sift_scube_distinct(const SiftScopeCubeAcc *a, uint32 d)
 static inline int64
 mapped_key(const SiftScopeDictMap *map, uint32 d, int64 v)
 {
-	if (map == NULL || map->map[d] == NULL)
+	if (map == NULL || map->map[d] == NULL || v < 0)
 		return v;
 	SIFT_INVARIANT(v >= 0 && (uint64) v < map->nmap[d], "scope cube: dictionary code %lld outside its part dictionary", (long long) v);
 	return map->map[d][v];

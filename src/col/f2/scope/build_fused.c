@@ -20,6 +20,7 @@
 #include "core/memtrack.h"
 
 #include "col/f2/scope/build_int.h"
+#include "col/f2/scope/dims.h"
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/scope/mem.h"
 
@@ -379,6 +380,7 @@ holds(SiftF2ScopeFuse *fz, SiftF2Store *store, const FuseScope *fs, SiftF2ScopeP
 {
 	SiftF2ScopeCfg cfg;
 	SiftScopeBuildSpec spec;
+	SiftScopeDimPlan dim_plan = {0};
 	SiftF2sShapes shapes = sift_f2s_parts_shapes(p);
 	int16		excl;
 
@@ -386,7 +388,12 @@ holds(SiftF2ScopeFuse *fz, SiftF2Store *store, const FuseScope *fs, SiftF2ScopeP
 	cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
 	sift_f2s_spec_init(fz->index, store, &cfg, fz->snap, fs->gen, &spec);
 	excl = sift_f2s_decide(&shapes, &cfg, store, sift_f2s_clustering(p, pm), &spec);
+	p->excl_leaf = excl;
+	sift_f2s_dims_infer(p, &cfg, &spec, &dim_plan);
 	if (excl != fs->excl_leaf || spec.flags != fs->spec.flags || spec.ntopk_rings != fs->spec.ntopk_rings ||
+		spec.shape.ndims != fs->spec.shape.ndims || spec.shape.nrollups != fs->spec.shape.nrollups ||
+		(spec.shape.ndims > 0 && memcmp(spec.dim_desc, fs->spec.dim_desc, spec.shape.ndims * sizeof(SiftScopeDimDesc)) != 0) ||
+		(spec.shape.nrollups > 0 && memcmp(spec.shape.rollup, fs->spec.shape.rollup, spec.shape.nrollups * sizeof(SiftScopeRollupDef)) != 0) ||
 		memcmp(spec.extra_leaf, fs->spec.extra_leaf, sizeof(spec.extra_leaf)) != 0 || sift_f2s_parts_rows(p) != fs->spec.nrows)
 		return false;
 	for (int i = 0; i < p->n; i++)

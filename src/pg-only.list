@@ -112,6 +112,7 @@ agg/pipe.h
 agg/safety.c
 agg/safety.h
 agg/scan_src.h
+agg/scope/dim_compose.c
 agg/scope/keys.c
 agg/scope/marker.c
 agg/scope/marker.h
@@ -415,6 +416,8 @@ col/f2/scope/cur.c
 col/f2/scope/prebuilt.c
 col/f2/scope/refresh.c
 col/f2/scope/delta.c
+col/f2/scope/dims.c
+col/f2/scope/dims.h
 col/f2/scope/ent.c
 col/f2/scope/hot_cache.c
 col/f2/scope/hot_cache.h
@@ -1179,6 +1182,7 @@ col/f2/agg/proj/sort_plan.c
 col/f2/agg/proj/sort_plan.h
 col/f2/agg/scan.c
 col/f2/agg/scan_int.h
+col/f2/agg/scope/dim_run.c
 col/f2/agg/scope/int.h
 col/f2/agg/scope/merge.c
 col/f2/agg/scope/run.c

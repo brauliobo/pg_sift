@@ -203,7 +203,8 @@ sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *
 		*served = exact;
 		return res;
 	}
-	if (q->distinct || sc->nchanged > 0 || p->need_summary_excl || m->hdr.time_leaf < 0 || m->dayblocks.len == 0)
+	if (q->distinct || sc->nchanged > 0 || p->need_summary_excl || m->hdr.time_leaf < 0 || m->dayblocks.len == 0 ||
+		(q->has_need && q->need.dim_mask != 0))
 	{
 		*served = false;
 		return false;
