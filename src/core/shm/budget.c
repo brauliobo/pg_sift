@@ -127,69 +127,6 @@ note_peak(pg_atomic_uint64 *peak, uint64 used)
 		;
 }
 
-/*
- * Account for fixed DSM rings (dictshm and leafshm) that map their entire
- * capacity upfront in dsmreg rather than via sift_shm_reserve().
- */
-static void
-sync_fixed_rings(SiftShmLedger *l)
-{
-	uint64		fixed[SIFT_SHM_NPOOL] = {0};
-	uint64		sum = 0;
-	char		name[SIFT_DSM_NAME_LEN];
-	uint64		size;
-
-	for (int i = 0; sift_dsm_list(i, name, &size); i++)
-	{
-		if (name[0] == '\0')
-			continue;
-		if (strncmp(name, "sift_col_dict_ring", 18) == 0 && (name[18] == '\0' || name[18] == '_'))
-			fixed[SIFT_SHM_COL_DICT] += size;
-		else if (strncmp(name, "sift_col_leaf_stats", 19) == 0 && (name[19] == '\0' || name[19] == '_'))
-			fixed[SIFT_SHM_COL_LEAF] += size;
-	}
-	for (int p = 0; p < SIFT_SHM_NPOOL; p++)
-	{
-		pg_atomic_write_u64(&l->pool[p].fixed_bytes, fixed[p]);
-		note_peak(&l->pool[p].peak_bytes, pg_atomic_read_u64(&l->pool[p].bytes_used) + fixed[p]);
-		sum += fixed[p];
-	}
-	pg_atomic_write_u64(&l->fixed_total, sum);
-}
-
-static bool
-ledger_take(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
-{
-	SiftShmPoolSlot *s = &l->pool[pool];
-	Size		limit = sift_shm_limit_bytes();
-	uint64		fixed;
-	uint64		used;
-	bool		resynced = false;
-
-	sync_fixed_rings(l);
-	fixed = pg_atomic_read_u64(&l->fixed_total);
-	used = pg_atomic_read_u64(&l->total);
-	for (;;)
-	{
-		if (bytes > limit || fixed > limit - bytes || used > limit - fixed - bytes)
-		{
-			if (!resynced)
-			{
-				resynced = true;
-				sync_fixed_rings(l);
-				fixed = pg_atomic_read_u64(&l->fixed_total);
-				used = pg_atomic_read_u64(&l->total);
-				continue;
-			}
-			return false;
-		}
-		if (pg_atomic_compare_exchange_u64(&l->total, &used, used + bytes))
-			break;
-	}
-	note_peak(&s->peak_bytes, pg_atomic_add_fetch_u64(&s->bytes_used, bytes) + pg_atomic_read_u64(&s->fixed_bytes));
-	return true;
-}
-
 static void
 atomic_sub_sat(pg_atomic_uint64 *v, Size bytes)
 {
@@ -197,6 +134,62 @@ atomic_sub_sat(pg_atomic_uint64 *v, Size bytes)
 
 	while (!pg_atomic_compare_exchange_u64(v, &cur, cur > bytes ? cur - bytes : 0))
 		;
+}
+
+void
+sift_shm_fixed_prepare(void)
+{
+	(void) ledger_get();
+}
+
+void
+sift_shm_fixed_add(SiftShmPoolId pool, Size bytes)
+{
+	SiftShmLedger *l;
+
+	if (pool >= SIFT_SHM_NPOOL || bytes == 0)
+		return;
+	l = ledger_get();
+	if (l == NULL)
+		return;
+	pg_atomic_fetch_add_u64(&l->fixed_total, bytes);
+	note_peak(&l->pool[pool].peak_bytes,
+			  pg_atomic_read_u64(&l->pool[pool].bytes_used) +
+			  pg_atomic_add_fetch_u64(&l->pool[pool].fixed_bytes, bytes));
+}
+
+void
+sift_shm_fixed_sub(SiftShmPoolId pool, Size bytes)
+{
+	SiftShmLedger *l;
+
+	if (pool >= SIFT_SHM_NPOOL || bytes == 0)
+		return;
+	l = ledger_get();
+	if (l == NULL)
+		return;
+	atomic_sub_sat(&l->pool[pool].fixed_bytes, bytes);
+	atomic_sub_sat(&l->fixed_total, bytes);
+}
+
+static bool
+ledger_take(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
+{
+	SiftShmPoolSlot *s = &l->pool[pool];
+	Size		limit = sift_shm_limit_bytes();
+	uint64		fixed = pg_atomic_read_u64(&l->fixed_total);
+	uint64		used = pg_atomic_read_u64(&l->total);
+
+	for (;;)
+	{
+		if (bytes > limit || fixed > limit - bytes || used > limit - fixed - bytes)
+			return false;
+		if (pg_atomic_compare_exchange_u64(&l->total, &used, used + bytes))
+			break;
+		fixed = pg_atomic_read_u64(&l->fixed_total);
+	}
+	note_peak(&s->peak_bytes, pg_atomic_add_fetch_u64(&s->bytes_used, bytes) + pg_atomic_read_u64(&s->fixed_bytes));
+	return true;
 }
 
 static void
@@ -318,7 +311,6 @@ sift_shm_pool_used(SiftShmPoolId pool)
 
 	if (l == NULL)
 		return 0;
-	sync_fixed_rings(l);
 	return pg_atomic_read_u64(&l->pool[pool].bytes_used) + pg_atomic_read_u64(&l->pool[pool].fixed_bytes);
 }
 
@@ -329,7 +321,6 @@ sift_shm_total_bytes(void)
 
 	if (l == NULL)
 		return 0;
-	sync_fixed_rings(l);
 	return pg_atomic_read_u64(&l->total) + pg_atomic_read_u64(&l->fixed_total);
 }
 
@@ -347,7 +338,6 @@ sift_shm_pool_stat(SiftShmPoolId pool, SiftShmPoolStat *out)
 	*out = (SiftShmPoolStat) {.limit_bytes = sift_shm_pool_bytes(pool),.ledger = l != NULL};
 	if (l == NULL)
 		return;
-	sync_fixed_rings(l);
 	out->used_bytes = pg_atomic_read_u64(&l->pool[pool].bytes_used) + pg_atomic_read_u64(&l->pool[pool].fixed_bytes);
 	out->peak_bytes = pg_atomic_read_u64(&l->pool[pool].peak_bytes);
 	out->evictions = pg_atomic_read_u64(&l->pool[pool].evictions);

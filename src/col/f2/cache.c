@@ -147,7 +147,7 @@ unpin(void *arg)
 	SiftPlanSnapshot *s = ((Unpin *) arg)->snap;
 
 	if (--s->pins == 0 && s->retired)
-		MemoryContextDelete(s->cx);
+		sift_cache_delete_context(s->cx);
 }
 
 static const SiftPlanSnapshot *
@@ -557,6 +557,7 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 	MemoryContextSwitchTo(caller);
 	MemoryContextDelete(scratch);
 	s->size = MemoryContextMemAllocated(s->cx, true);
+	sift_cache_resync_context(s->cx);
 }
 
 static const SiftPlanSnapshot *
@@ -570,12 +571,12 @@ build(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt)
 	load(&fresh, rel, meta);
 	s = MemoryContextAlloc(fresh.cx, sizeof(fresh));
 	*s = fresh;
-	if (s->size > (Size) sift_backend_cache_kb * 1024)
+	if (s->size > sift_cache_limit_bytes())
 	{
 		PLAN_STAT(private_builds, 1);
 		return s;
 	}
-	MemoryContextSetParent(s->cx, cache_cx);
+	sift_cache_adopt_in(s->cx, cache_cx);
 	e = hash_search(cache, &s->locator, HASH_ENTER, NULL);
 	e->snap = s;
 	dlist_push_tail(&lru, &s->node);
@@ -688,6 +689,7 @@ sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view,
 	if (s->card_nsampled > 0)
 		memcpy(s->card_sampled, sampled, s->card_nsampled * sizeof(SiftPlanCardPart));
 	s->size = MemoryContextMemAllocated(s->cx, true);
+	sift_cache_resync_context(s->cx);
 	/* MEM[MEM-IDLE-07]: the card view joins the plan snapshot (plan->cx), so the cache budget is enforced once it is added */
 	(void) sift_cache_commit();
 }
@@ -730,6 +732,7 @@ sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 		s->scope_maps = MemoryContextAllocZero(s->cx, s->nscopes * sizeof(SiftPlanScopeMap));
 		s->nscope_maps = s->nscopes;
 		s->size += MAXALIGN(s->nscopes * sizeof(SiftPlanScopeMap));
+		sift_cache_resync_context(s->cx);
 	}
 	for (int i = 0; i < s->nscopes && i < s->nscope_maps; i++)
 		if (s->scopes[i].scope_ord == ord)

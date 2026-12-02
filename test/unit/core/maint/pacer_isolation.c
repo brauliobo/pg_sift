@@ -1,0 +1,110 @@
+/*
+ * test/unit/core/maint/pacer_isolation.c - Verify per-database pacer isolation:
+ * foreground latency spike or busy backends in DB A do NOT throttle/defer maintenance on idle DB B.
+ */
+#include "postgres.h"
+
+#undef printf
+#undef fprintf
+#undef snprintf
+#undef qsort
+
+#include "test/common/bench.h"
+
+#include "core/maint/pacer.c"
+#include "test/unit/core/shm/stub_lwlock.h"
+
+int			MaxBackends = 32;
+BackendType MyBackendType = B_BG_WORKER;
+Oid			MyDatabaseId = InvalidOid;
+static PgBackendStatus be_slots[32];
+PgBackendStatus *MyBEEntry = &be_slots[0];
+int			sift_maintenance_cost_delay = 0;
+int			sift_maintenance_naptime = 1000;
+int			sift_maintenance_wal_rate = 0;
+
+static TimestampTz stub_now = 10 * USECS_PER_SEC;
+
+void *
+sift_dsm_try(const char *name, Size size, SiftDsmInit init)
+{
+	return stub_segment(size, init);
+}
+
+TimestampTz
+GetCurrentTimestamp(void)
+{
+	return stub_now;
+}
+
+static void
+set_running_backends(Oid db, int count)
+{
+	memset(be_slots, 0, sizeof(be_slots));
+	for (int i = 0; i < count && i < MaxBackends; i++)
+	{
+		be_slots[i].st_procpid = 1000 + i;
+		be_slots[i].st_backendType = B_BACKEND;
+		be_slots[i].st_state = STATE_RUNNING;
+		be_slots[i].st_databaseid = db;
+	}
+}
+
+static void
+test_per_db_latency_spike_isolation(void)
+{
+	const Oid db_a = 16385;
+	const Oid db_b = 16386;
+
+	sift_pacer_test_reset();
+	set_running_backends(InvalidOid, 0);
+
+	/* Establish normal 1ms baseline then inject 20ms latency spike in DB A. */
+	MyDatabaseId = db_a;
+	stub_now += USECS_PER_SEC;
+	sift_pacer_record_foreground(1000);
+	for (int i = 0; i < 40; i++)
+	{
+		stub_now += 100 * 1000;
+		sift_pacer_record_foreground(20000);
+	}
+
+	/* Resample within FG_QUIET_US (100ms) of the latest spike sample. */
+	stub_now += 50 * 1000;
+	MyDatabaseId = db_a;
+	SIFT_CHECKF(sift_pacer_defer(SIFT_TIER_P2, 42),
+				"busy DB A with foreground latency spike must defer P2");
+
+	/* Idle DB B must NOT be deferred by DB A's latency spike! */
+	MyDatabaseId = db_b;
+	SIFT_CHECKF(!sift_pacer_defer(SIFT_TIER_P2, 99),
+				"idle DB B must NOT be deferred by foreground latency spike in DB A");
+}
+
+static void
+test_per_db_active_backends_isolation(void)
+{
+	const Oid db_a = 16385;
+	const Oid db_b = 16386;
+
+	sift_pacer_test_reset();
+	/* Saturate DB A with 32 running backends; DB B has 0 running backends. */
+	set_running_backends(db_a, 32);
+	stub_now += USECS_PER_SEC;
+
+	MyDatabaseId = db_a;
+	SIFT_CHECKF(sift_pacer_defer(SIFT_TIER_P2, 42),
+				"saturated DB A must defer P2");
+
+	MyDatabaseId = db_b;
+	SIFT_CHECKF(!sift_pacer_defer(SIFT_TIER_P2, 99),
+				"idle DB B must NOT be deferred when DB A has 32 active backends");
+}
+
+int
+main(void)
+{
+	test_per_db_latency_spike_isolation();
+	test_per_db_active_backends_isolation();
+	return sift_check_summary();
+}

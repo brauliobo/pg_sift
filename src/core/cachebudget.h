@@ -38,6 +38,8 @@ extern MemoryContext sift_cache_create_context(const char *name);
  */
 extern MemoryContext sift_cache_create_context_in(MemoryContext parent, const char *name);
 extern void sift_cache_adopt(MemoryContext cx);
+extern void sift_cache_adopt_in(MemoryContext cx, MemoryContext parent);
+extern void sift_cache_resync_context(MemoryContext cx);
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 #define sift_cache_delete_context(cx) MemoryContextDelete(cx)
 #define sift_cache_free(ptr) pfree(ptr)
@@ -70,6 +72,10 @@ extern void sift_cache_charge(MemoryContext cx);
 
 /* the bytes of the caches and of the charged context */
 extern Size sift_cache_total_bytes(void);
+
+/* Effective per-backend cache limit in bytes (auto-capped on tight RAM / high max_connections when at default). */
+extern Size sift_cache_limit_bytes(void);
+extern int	sift_cache_auto_cap_kb(int default_kb, uint64 ram_bytes, int max_conns);
 
 /* The most a backend keeps of the state of a scan for the next statement: what a statement of the session may hold (work_mem), and never more than the caches together */
 extern Size sift_cache_scan_bytes(void);
