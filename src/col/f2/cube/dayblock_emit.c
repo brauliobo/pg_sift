@@ -1,6 +1,7 @@
 /*
- * col/f2/cube/dayblock_emit.c - section writers and readers for SEC_SCOPE_L2_YEAR,
- * SEC_SCOPE_DAYBLOCKS, and SEC_SCOPE_EXCL. Untouched keys copy raw bytes verbatim.
+ * col/f2/cube/dayblock_emit.c - streaming section writers for SEC_SCOPE_L2_YEAR,
+ * SEC_SCOPE_DAYBLOCKS, and SEC_SCOPE_EXCL. Payloads stream directly to SiftScopeWrite
+ * with 64-bit offsets and huge directory arrays; untouched keys copy raw bytes verbatim.
  * Portable (core/host.h only).
  */
 /* check-memory: allow-allocs section arrays follow keys and active months of one summary */
@@ -8,6 +9,29 @@
 
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/wire.h"
+
+static void *
+dir_grow_huge(void *p, uint32 *cap, Size elem_size, uint32 init_cap)
+{
+	*cap = *cap == 0 ? init_cap : *cap * 2;
+	/* check-memory: allow summary section directory follows keys and active periods */
+	return p == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) *cap * elem_size) :
+		repalloc_huge(p, (Size) *cap * elem_size);	/* check-memory: allow summary section directory follows keys and active periods */
+}
+
+static uint32
+stream_cube(SiftScopeWrite *out, const SiftScopeCubeAcc *cube)
+{
+	StringInfoData cb;
+	uint32		len;
+
+	initStringInfo(&cb);
+	sift_scube_write(&cb, cube);
+	len = (uint32) cb.len;
+	sift_scope_write(out, cb.data, (uint64) len);
+	pfree(cb.data);
+	return len;
+}
 
 static bool
 read_sec_footer(const SiftScopeSection *s, uint32 *count, uint64 *pool, uint64 rec_size, uint64 *recs_off)
@@ -26,7 +50,7 @@ read_sec_footer(const SiftScopeSection *s, uint32 *count, uint64 *pool, uint64 r
 }
 
 static void
-copy_year_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, StringInfo cubes,
+copy_year_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, SiftScopeWrite *out, uint64 base,
 					SiftScopeYearCell **cells, uint32 *nc, uint32 *cap)
 {
 	uint32		cnt,
@@ -52,33 +76,29 @@ copy_year_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, Stri
 	for (uint32 i = lo; i < cnt; i++)
 	{
 		SiftScopeYearCell cell;
-		uint32		at;
+		uint64		at;
 
 		sift_scope_bytes_read(&m->l2_year, off + (uint64) i * sizeof(cell), sizeof(cell), &cell);
 		if (cell.key_ord != old_ord)
 			break;
-		at = cubes->len;
-		sift_scope_bytes_append(cubes, &m->l2_year, cell.cube_off, cell.cube_len);
+		at = out->len - base;
+		sift_scope_stream_range(out, &m->l2_year, cell.cube_off, cell.cube_len);
 		if (*nc == *cap)
-		{
-			*cap = *cap == 0 ? 64 : *cap * 2;
-			*cells = *cells == NULL ? palloc(*cap * sizeof(**cells)) : repalloc(*cells, *cap * sizeof(**cells));
-		}
-		(*cells)[(*nc)++] = (SiftScopeYearCell) {new_ord, cell.year, at, cell.cube_len};
+			*cells = dir_grow_huge(*cells, cap, sizeof(**cells), 64);
+		(*cells)[(*nc)++] = (SiftScopeYearCell) {.key_ord = new_ord, .year = cell.year, .cube_off = at, .cube_len = cell.cube_len};
 	}
 }
 
 void
 sift_emit_years(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs)
 {
-	StringInfoData cubes;
+	const uint64 base = out->len;
 	SiftScopeYearCell *cells = NULL;
 	uint32		nc = 0,
 				cap = 0;
 	uint64		pool;
 	uint32		f[2];
 
-	initStringInfo(&cubes);
 	for (uint32 i = 0; i < nrecs; i++)
 	{
 		const SiftScopeYearTable *yt = recs[i].l2_years;
@@ -86,38 +106,33 @@ sift_emit_years(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs)
 		if (yt == NULL)
 		{
 			if (recs[i].from != NULL)
-				copy_year_from_meta(recs[i].from, recs[i].from_ord, i, &cubes, &cells, &nc, &cap);
+				copy_year_from_meta(recs[i].from, recs[i].from_ord, i, out, base, &cells, &nc, &cap);
 			continue;
 		}
 		for (uint32 j = 0; j < yt->n; j++)
 		{
-			uint32		at = cubes.len;
+			uint64		at = out->len - base;
+			uint32		clen = stream_cube(out, &yt->e[j].cube);
 
-			sift_scube_write(&cubes, &yt->e[j].cube);
 			if (nc == cap)
-			{
-				cap = cap == 0 ? 64 : cap * 2;
-				cells = cells == NULL ? palloc(cap * sizeof(*cells)) : repalloc(cells, cap * sizeof(*cells));
-			}
-			cells[nc++] = (SiftScopeYearCell) {i, yt->e[j].year, at, cubes.len - at};
+				cells = dir_grow_huge(cells, &cap, sizeof(*cells), 64);
+			cells[nc++] = (SiftScopeYearCell) {.key_ord = i, .year = yt->e[j].year, .cube_off = at, .cube_len = clen};
 		}
 	}
-	sift_scope_write(out, cubes.data, cubes.len);
 	sift_scope_write_pad(out);
-	pool = cubes.len + ((8 - (cubes.len & 7)) & 7);
+	pool = out->len - base;
 	if (nc > 0)
 		sift_scope_write(out, cells, (uint64) nc * sizeof(*cells));
 	f[0] = nc;
 	f[1] = 0;
 	sift_scope_write(out, f, sizeof(f));
 	sift_scope_write(out, &pool, sizeof(pool));
-	pfree(cubes.data);
 	if (cells != NULL)
 		pfree(cells);
 }
 
 static void
-pack_day_table(uint32 key_ord, const SiftScopeDayTable *dt, StringInfo payload,
+pack_day_table(uint32 key_ord, const SiftScopeDayTable *dt, SiftScopeWrite *out, uint64 base,
 			   SiftScopeDayBlockEntry **entries, uint32 *ne, uint32 *cap)
 {
 	uint32		i = 0;
@@ -134,20 +149,15 @@ pack_day_table(uint32 key_ord, const SiftScopeDayTable *dt, StringInfo payload,
 		while (j < dt->n && sift_scope_month_of(sift_scope_day_start(dt->e[j].day_id)) == mid)
 			j++;
 		if (*ne == *cap)
-		{
-			*cap = *cap == 0 ? 64 : *cap * 2;
-			/* check-memory: allow dayblock directory follows keys and active months of summary */
-			*entries = *entries == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) *cap * sizeof(**entries)) :
-				repalloc_huge(*entries, (Size) *cap * sizeof(**entries));	/* check-memory: allow bounded by summary keys and months */
-		}
-		sift_dayblock_pack_month(key_ord, mid, dt, i, j - i, payload, &e);
+			*entries = dir_grow_huge(*entries, cap, sizeof(**entries), 64);
+		sift_dayblock_pack_month(key_ord, mid, dt, i, j - i, out, base, &e);
 		(*entries)[(*ne)++] = e;
 		i = j;
 	}
 }
 
 static void
-copy_dayblocks_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, StringInfo payload,
+copy_dayblocks_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, SiftScopeWrite *out, uint64 base,
 						 SiftScopeDayBlockEntry **entries, uint32 *ne, uint32 *cap)
 {
 	uint32		cnt,
@@ -173,22 +183,17 @@ copy_dayblocks_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord,
 	for (uint32 i = lo; i < cnt; i++)
 	{
 		SiftScopeDayBlockEntry e;
-		uint32		at;
+		uint64		at;
 
 		sift_scope_bytes_read(&m->dayblocks, off + (uint64) i * sizeof(e), sizeof(e), &e);
 		if (e.key_ord != old_ord)
 			break;
-		at = payload->len;
-		sift_scope_bytes_append(payload, &m->dayblocks, e.off, e.len);
+		at = out->len - base;
+		sift_scope_stream_range(out, &m->dayblocks, e.off, e.len);
 		e.key_ord = new_ord;
 		e.off = at;
 		if (*ne == *cap)
-		{
-			*cap = *cap == 0 ? 64 : *cap * 2;
-			/* check-memory: allow dayblock directory follows keys and active months of summary */
-			*entries = *entries == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) *cap * sizeof(**entries)) :
-				repalloc_huge(*entries, (Size) *cap * sizeof(**entries));	/* check-memory: allow bounded by summary keys and months */
-		}
+			*entries = dir_grow_huge(*entries, cap, sizeof(**entries), 64);
 		(*entries)[(*ne)++] = e;
 	}
 }
@@ -196,31 +201,28 @@ copy_dayblocks_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord,
 void
 sift_emit_dayblocks(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs)
 {
-	StringInfoData payload;
+	const uint64 base = out->len;
 	SiftScopeDayBlockEntry *entries = NULL;
 	uint32		ne = 0,
 				cap = 0;
 	uint64		pool;
 	uint32		f[2];
 
-	initStringInfo(&payload);
 	for (uint32 i = 0; i < nrecs; i++)
 	{
 		if (recs[i].l2_days != NULL)
-			pack_day_table(i, recs[i].l2_days, &payload, &entries, &ne, &cap);
+			pack_day_table(i, recs[i].l2_days, out, base, &entries, &ne, &cap);
 		else if (recs[i].from != NULL)
-			copy_dayblocks_from_meta(recs[i].from, recs[i].from_ord, i, &payload, &entries, &ne, &cap);
+			copy_dayblocks_from_meta(recs[i].from, recs[i].from_ord, i, out, base, &entries, &ne, &cap);
 	}
-	sift_scope_write(out, payload.data, payload.len);
 	sift_scope_write_pad(out);
-	pool = payload.len + ((8 - (payload.len & 7)) & 7);
+	pool = out->len - base;
 	if (ne > 0)
 		sift_scope_write(out, entries, (uint64) ne * sizeof(*entries));
 	f[0] = ne;
 	f[1] = 0;
 	sift_scope_write(out, f, sizeof(f));
 	sift_scope_write(out, &pool, sizeof(pool));
-	pfree(payload.data);
 	if (entries != NULL)
 		pfree(entries);
 }
@@ -235,10 +237,10 @@ excl_footer_read(const SiftScopeSection *s, SiftScopeExclFooter *ft)
 }
 
 static void
-copy_excl_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, StringInfo blobs,
+copy_excl_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, SiftScopeWrite *out, uint64 base,
 					SiftScopeExclKey **keys, uint32 *nk, uint32 *ck,
 					SiftScopeYearCell **years, uint32 *ny, uint32 *cy,
-					SiftScopeMonthCell **months, uint32 *nm, uint32 *cm,
+					SiftScopeExclMonthCell **months, uint32 *nm, uint32 *cm,
 					SiftScopeDayBlockEntry **dbs, uint32 *ndb, uint32 *cdb)
 {
 	SiftScopeExclFooter ft;
@@ -268,11 +270,11 @@ copy_excl_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, Stri
 	if (!found)
 		return;
 	{
-		uint32		at = blobs->len;
+		uint64		at = out->len - base;
 		uint32		y_base = *ny,
 					m_base = *nm;
 
-		sift_scope_bytes_append(blobs, &m->excl, ek.all_off, ek.all_len);
+		sift_scope_stream_range(out, &m->excl, ek.all_off, ek.all_len);
 		ek.all_off = at;
 
 		for (uint32 j = 0; j < ek.nyears; j++)
@@ -280,32 +282,26 @@ copy_excl_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, Stri
 			SiftScopeYearCell yc;
 
 			sift_scope_bytes_read(&m->excl, ft.years_off + (uint64) (ek.year_dir_off + j) * sizeof(yc), sizeof(yc), &yc);
-			at = blobs->len;
-			sift_scope_bytes_append(blobs, &m->excl, yc.cube_off, yc.cube_len);
+			at = out->len - base;
+			sift_scope_stream_range(out, &m->excl, yc.cube_off, yc.cube_len);
 			yc.key_ord = new_ord;
 			yc.cube_off = at;
 			if (*ny == *cy)
-			{
-				*cy = *cy == 0 ? 32 : *cy * 2;
-				*years = *years == NULL ? palloc(*cy * sizeof(**years)) : repalloc(*years, *cy * sizeof(**years));
-			}
+				*years = dir_grow_huge(*years, cy, sizeof(**years), 32);
 			(*years)[(*ny)++] = yc;
 		}
 		ek.year_dir_off = y_base;
 
 		for (uint32 j = 0; j < ek.nmonths; j++)
 		{
-			SiftScopeMonthCell mc;
+			SiftScopeExclMonthCell mc;
 
 			sift_scope_bytes_read(&m->excl, ft.months_off + (uint64) (ek.month_dir_off + j) * sizeof(mc), sizeof(mc), &mc);
-			at = blobs->len;
-			sift_scope_bytes_append(blobs, &m->excl, mc.cube_off, mc.cube_len);
+			at = out->len - base;
+			sift_scope_stream_range(out, &m->excl, mc.cube_off, mc.cube_len);
 			mc.cube_off = at;
 			if (*nm == *cm)
-			{
-				*cm = *cm == 0 ? 64 : *cm * 2;
-				*months = *months == NULL ? palloc(*cm * sizeof(**months)) : repalloc(*months, *cm * sizeof(**months));
-			}
+				*months = dir_grow_huge(*months, cm, sizeof(**months), 64);
 			(*months)[(*nm)++] = mc;
 		}
 		ek.month_dir_off = m_base;
@@ -332,24 +328,16 @@ copy_excl_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, Stri
 			sift_scope_bytes_read(&m->excl, ft.dayblocks_off + (uint64) j * sizeof(db), sizeof(db), &db);
 			if (db.key_ord != old_ord)
 				break;
-			at = blobs->len;
-			sift_scope_bytes_append(blobs, &m->excl, db.off, db.len);
+			at = out->len - base;
+			sift_scope_stream_range(out, &m->excl, db.off, db.len);
 			db.key_ord = new_ord;
 			db.off = at;
 			if (*ndb == *cdb)
-			{
-				*cdb = *cdb == 0 ? 64 : *cdb * 2;
-				/* check-memory: allow excluded dayblock directory follows keys and active months */
-				*dbs = *dbs == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) *cdb * sizeof(**dbs)) :
-					repalloc_huge(*dbs, (Size) *cdb * sizeof(**dbs));	/* check-memory: allow bounded by summary keys and months */
-			}
+				*dbs = dir_grow_huge(*dbs, cdb, sizeof(**dbs), 64);
 			(*dbs)[(*ndb)++] = db;
 		}
 		if (*nk == *ck)
-		{
-			*ck = *ck == 0 ? 32 : *ck * 2;
-			*keys = *keys == NULL ? palloc(*ck * sizeof(**keys)) : repalloc(*keys, *ck * sizeof(**keys));
-		}
+			*keys = dir_grow_huge(*keys, ck, sizeof(**keys), 32);
 		(*keys)[(*nk)++] = ek;
 	}
 }
@@ -358,10 +346,9 @@ void
 sift_emit_excl(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs)
 {
 	const uint64 base = out->len;
-	StringInfoData blobs;
 	SiftScopeExclKey *keys = NULL;
 	SiftScopeYearCell *years = NULL;
-	SiftScopeMonthCell *months = NULL;
+	SiftScopeExclMonthCell *months = NULL;
 	SiftScopeDayBlockEntry *dbs = NULL;
 	uint32		nk = 0, ck = 0,
 				ny = 0, cy = 0,
@@ -369,63 +356,59 @@ sift_emit_excl(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs)
 				ndb = 0, cdb = 0;
 	SiftScopeExclFooter ft = {0};
 
-	initStringInfo(&blobs);
 	for (uint32 i = 0; i < nrecs; i++)
 	{
 		SiftKeyRec *r = &recs[i];
 		SiftScopeExclKey ek = {.key_ord = i};
 
-		if (!r->has_excl && r->from != NULL)
+		if (r->excl == NULL && r->from != NULL)
 		{
-			copy_excl_from_meta(r->from, r->from_ord, i, &blobs, &keys, &nk, &ck, &years, &ny, &cy, &months, &nm, &cm, &dbs, &ndb, &cdb);
+			copy_excl_from_meta(r->from, r->from_ord, i, out, base, &keys, &nk, &ck, &years, &ny, &cy, &months, &nm, &cm, &dbs, &ndb, &cdb);
 			continue;
 		}
-		if (!r->has_excl || r->excl_all.row_count == 0)
+		if (r->excl == NULL || r->excl->all.row_count == 0)
 			continue;
-		ek.all_off = blobs.len;
-		sift_scube_write(&blobs, &r->excl_all);
-		ek.all_len = blobs.len - ek.all_off;
+		if (r->excl->years.n > UINT16_MAX)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("scope summary excluded years count %u exceeds %u limit", r->excl->years.n, UINT16_MAX),
+							errhint("Narrow the timestamp range of excluded rows per scope key.")));
+		if (r->excl->months.n > UINT16_MAX)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("scope summary excluded months count %u exceeds %u limit", r->excl->months.n, UINT16_MAX),
+							errhint("Narrow the timestamp range of excluded rows per scope key.")));
+		ek.all_off = out->len - base;
+		ek.all_len = stream_cube(out, &r->excl->all);
 
 		ek.year_dir_off = ny;
-		ek.nyears = (uint16) r->excl_years.n;
-		for (uint32 j = 0; j < r->excl_years.n; j++)
+		ek.nyears = (uint16) r->excl->years.n;
+		for (uint32 j = 0; j < r->excl->years.n; j++)
 		{
-			uint32		at = blobs.len;
+			uint64		at = out->len - base;
+			uint32		clen = stream_cube(out, &r->excl->years.e[j].cube);
 
-			sift_scube_write(&blobs, &r->excl_years.e[j].cube);
 			if (ny == cy)
-			{
-				cy = cy == 0 ? 32 : cy * 2;
-				years = years == NULL ? palloc(cy * sizeof(*years)) : repalloc(years, cy * sizeof(*years));
-			}
-			years[ny++] = (SiftScopeYearCell) {i, r->excl_years.e[j].year, at, blobs.len - at};
+				years = dir_grow_huge(years, &cy, sizeof(*years), 32);
+			years[ny++] = (SiftScopeYearCell) {.key_ord = i, .year = r->excl->years.e[j].year, .cube_off = at, .cube_len = clen};
 		}
 
-		sift_smonth_sort(&r->excl_months);
+		sift_smonth_sort(&r->excl->months);
 		ek.month_dir_off = nm;
-		ek.nmonths = (uint16) r->excl_months.n;
-		for (uint32 j = 0; j < r->excl_months.n; j++)
+		ek.nmonths = (uint16) r->excl->months.n;
+		for (uint32 j = 0; j < r->excl->months.n; j++)
 		{
-			uint32		at = blobs.len;
+			uint64		at = out->len - base;
+			uint32		clen = stream_cube(out, &r->excl->months.e[j].cube);
 
-			sift_scube_write(&blobs, &r->excl_months.e[j].cube);
 			if (nm == cm)
-			{
-				cm = cm == 0 ? 64 : cm * 2;
-				months = months == NULL ? palloc(cm * sizeof(*months)) : repalloc(months, cm * sizeof(*months));
-			}
-			months[nm++] = (SiftScopeMonthCell) {r->excl_months.e[j].month_id, at, blobs.len - at};
+				months = dir_grow_huge(months, &cm, sizeof(*months), 64);
+			months[nm++] = (SiftScopeExclMonthCell) {.month_id = r->excl->months.e[j].month_id, .cube_len = clen, .cube_off = at};
 		}
-		pack_day_table(i, &r->excl_days, &blobs, &dbs, &ndb, &cdb);
-		memcpy(ek.ring_excl_mask, r->ring_excl_mask, sizeof(ek.ring_excl_mask));
+		pack_day_table(i, &r->excl->days, out, base, &dbs, &ndb, &cdb);
+		memcpy(ek.ring_excl_mask, r->excl->ring_excl_mask, sizeof(ek.ring_excl_mask));
 		if (nk == ck)
-		{
-			ck = ck == 0 ? 32 : ck * 2;
-			keys = keys == NULL ? palloc(ck * sizeof(*keys)) : repalloc(keys, ck * sizeof(*keys));
-		}
+			keys = dir_grow_huge(keys, &ck, sizeof(*keys), 32);
 		keys[nk++] = ek;
 	}
-	sift_scope_write(out, blobs.data, blobs.len);
 	sift_scope_write_pad(out);
 	ft.nkeys = nk;
 	ft.nyears = ny;
@@ -448,7 +431,6 @@ sift_emit_excl(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs)
 		sift_scope_write(out, dbs, (uint64) ndb * sizeof(*dbs));
 	sift_scope_write_pad(out);
 	sift_scope_write(out, &ft, sizeof(ft));
-	pfree(blobs.data);
 	if (keys != NULL)
 		pfree(keys);
 	if (years != NULL)

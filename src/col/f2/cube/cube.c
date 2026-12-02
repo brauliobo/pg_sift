@@ -987,13 +987,13 @@ sift_smonth_merge(SiftScopeMonthTable *dst, SiftScopeShape shape, const SiftScop
 Size
 sift_smonth_bytes(const SiftScopeMonthTable *t)
 {
-	return t->bytes + (Size) t->ht_cap * sizeof(uint16);
+	return t->bytes + (Size) t->ht_cap * sizeof(*t->ht);
 }
 /* What sift_smonth_bytes must equal: the sum over the cubes, for the tests of the accounting */
 Size
 sift_smonth_bytes_sum(const SiftScopeMonthTable *t)
 {
-	Size		n = (Size) t->cap * sizeof(*t->e) + (Size) t->ht_cap * sizeof(uint16);
+	Size		n = (Size) t->cap * sizeof(*t->e) + (Size) t->ht_cap * sizeof(*t->ht);
 	for (uint32 i = 0; i < t->n; i++)
 		n += sift_scube_bytes(&t->e[i].cube) - sizeof(t->e[i].cube);
 	return n;

@@ -138,7 +138,11 @@ sift_l1_encode(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *refs,
 	d->all_cube_off = blk->len;
 	sift_scube_write(blk, all);
 	d->all_cube_len = blk->len - d->all_cube_off;
-	d->nmonths = months->n;
+	if (months->n > UINT16_MAX)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("scope level-1 month count %u exceeds %u limit", months->n, UINT16_MAX),
+						errhint("Narrow the timestamp range per scope key.")));
+	d->nmonths = (uint16) months->n;
 	if (d->nmonths > 0)
 	{
 		SiftScopeMonthCell *cells = palloc(sizeof(*cells) * d->nmonths);
@@ -285,7 +289,8 @@ join_rings(const SiftJoinSrc *src, uint32 nsrc, uint32 nrings, const uint32 *dep
 	{
 		initStringInfo(&slot);
 		sift_rings_write(h, nrings, partial, wide, &slot, &rec->root);
-		sift_rings_excl_masks(h, nrings, rec->ring_excl_mask);
+		if (rec->excl != NULL)
+			sift_rings_excl_masks(h, nrings, rec->excl->ring_excl_mask);
 		rec->topk = slot.data;
 		rec->topk_wide = wide;
 	}
@@ -411,25 +416,25 @@ join_excl(const SiftScopeBuildSpec *spec, const NodeSrc *ns, uint32 n, SiftKeyRe
 		if (ns[i].nd.excl_len == 0)
 			continue;
 		bytes = sift_scope_bytes_view(&ns[i].meta->l1, ns[i].nd.excl_off, ns[i].nd.excl_len, &owned);
-		if (!rec->has_excl)
+		if (rec->excl == NULL)
 		{
-			sift_scube_init(&rec->excl_all, spec->shape);
-			sift_smonth_init(&rec->excl_months);
-			sift_sday_init(&rec->excl_days);
-			rec->has_excl = true;
+			rec->excl = palloc0(sizeof(SiftKeyExcl));
+			sift_scube_init(&rec->excl->all, spec->shape);
+			sift_smonth_init(&rec->excl->months);
+			sift_sday_init(&rec->excl->days);
 		}
 		SIFT_INVARIANT(sift_l1_excl_read(bytes, ns[i].nd.excl_len, &ea, &em, &ed), "scope join: damaged L1 excl block");
-		sift_scube_merge(&rec->excl_all, &ea, NULL);
-		sift_smonth_merge(&rec->excl_months, spec->shape, &em, NULL);
-		sift_sday_merge(&rec->excl_days, spec->shape, &ed, NULL);
+		sift_scube_merge(&rec->excl->all, &ea, NULL);
+		sift_smonth_merge(&rec->excl->months, spec->shape, &em, NULL);
+		sift_sday_merge(&rec->excl->days, spec->shape, &ed, NULL);
 		sift_scube_free(&ea);
 		sift_smonth_free(&em);
 		sift_sday_free(&ed);
 		if (owned != NULL)
 			pfree(owned);
 	}
-	if (rec->has_excl)
-		sift_syear_from_months(&rec->excl_years, spec->shape, &rec->excl_months);
+	if (rec->excl != NULL)
+		sift_syear_from_months(&rec->excl->years, spec->shape, &rec->excl->months);
 }
 
 
@@ -512,10 +517,20 @@ coalesce(const SiftScopeBuildSpec *spec, const NodeSrc *ns, uint32 n, const Sift
 	if (spec->flags & SIFT_SMETA_DUAL_EXCL)
 		join_excl(spec, ns, n, &excl);
 	initStringInfo(&blk);
-	sift_l1_encode(&blk, d, refs, nrefs, members, nmembers, &all, &months, days, excl.has_excl && excl.excl_all.row_count > 0 ? &excl.excl_all : NULL,
-				   &excl.excl_months, &excl.excl_days);
+	sift_l1_encode(&blk, d, refs, nrefs, members, nmembers, &all, &months, days,
+				   excl.excl != NULL && excl.excl->all.row_count > 0 ? &excl.excl->all : NULL,
+				   excl.excl != NULL ? &excl.excl->months : NULL,
+				   excl.excl != NULL ? &excl.excl->days : NULL);
 	out->block = blk.data;
 	out->block_len = blk.len;
+	if (excl.excl != NULL)
+	{
+		sift_scube_free(&excl.excl->all);
+		sift_smonth_free(&excl.excl->months);
+		sift_sday_free(&excl.excl->days);
+		sift_syear_free(&excl.excl->years);
+		pfree(excl.excl);
+	}
 	sift_scube_free(&all);
 	sift_smonth_free(&months);
 	sift_sday_free(days);
@@ -588,6 +603,8 @@ sift_join_key(const SiftScopeBuildSpec *spec, int64 key, const SiftJoinSrc *src,
 	rec->root.all_cube_off = 0;
 	if (months.n > 0)
 		rec->root.flags |= SIFT_L2_HAS_MONTHS;
+	if (spec->flags & SIFT_SMETA_DUAL_EXCL)
+		join_excl(spec, ns, n, rec);
 	join_rings(src, nsrc, nrings, depth, wide, rec);
 	join_monthmap(src, nsrc, ns, n, rec);
 	if (spec->time_leaf >= 0)
@@ -596,8 +613,6 @@ sift_join_key(const SiftScopeBuildSpec *spec, int64 key, const SiftJoinSrc *src,
 		sift_syear_from_months(rec->l2_years, spec->shape, &months);
 		rec->l2_days = join_days(ns, n);
 	}
-	if (spec->flags & SIFT_SMETA_DUAL_EXCL)
-		join_excl(spec, ns, n, rec);
 	sift_scube_free(&all);
 	sift_smonth_free(&months);
 	pfree(ns);

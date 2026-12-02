@@ -121,8 +121,7 @@ object_write_at(void *arg, uint64 off, const void *bytes, uint64 n)
 
 	if (obj->file != NULL)
 	{
-		if (BufFileSeek(obj->file, 0, off, SEEK_SET) != 0)
-			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in scope summary file: %m")));
+		sift_f2_scope_file_seek(obj->file, off);
 		BufFileWrite(obj->file, bytes, (Size) n);
 	}
 	else

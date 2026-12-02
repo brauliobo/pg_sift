@@ -21,30 +21,39 @@ typedef struct SiftScopeDayBlockEntry
 	uint32		key_ord;
 	int32		month_id;
 	uint32		day_mask;		/* bit d (0..30): day_in_month has active rows */
-	uint32		off;			/* byte offset in SEC_SCOPE_DAYBLOCKS payload */
 	uint32		len;			/* stored bytes (LZ4 if SIFT_DAYBLOCK_LZ4) */
+	uint64		off;			/* byte offset in SEC_SCOPE_DAYBLOCKS payload */
 	uint32		raw_len;		/* uncompressed bytes */
 	uint8		flags;			/* SIFT_DAYBLOCK_LZ4 */
-	uint8		pad[7];
+	uint8		pad[3];
 } SiftScopeDayBlockEntry;
 
 typedef struct SiftScopeYearCell
 {
 	uint32		key_ord;
 	int32		year;
-	uint32		cube_off;
+	uint64		cube_off;
 	uint32		cube_len;
+	uint32		pad;
 } SiftScopeYearCell;
+
+typedef struct SiftScopeExclMonthCell
+{
+	int32		month_id;
+	uint32		cube_len;
+	uint64		cube_off;
+} SiftScopeExclMonthCell;
 
 typedef struct SiftScopeExclKey
 {
 	uint32		key_ord;
-	uint32		all_off;
 	uint32		all_len;
+	uint64		all_off;
 	uint16		nyears;
 	uint16		nmonths;
 	uint32		year_dir_off;
 	uint32		month_dir_off;
+	uint32		pad;
 	uint64		ring_excl_mask[4];	/* bit j set if entry j of ring r is excluded */
 } SiftScopeExclKey;
 
@@ -75,10 +84,10 @@ typedef struct SiftScopeEntityMonthEntry
 {
 	int64		entity_id;
 	int32		month_id;
-	uint8		is_excl;
-	uint8		pad[3];
-	uint32		cube_off;
 	uint32		cube_len;
+	uint64		cube_off;
+	uint8		is_excl;
+	uint8		pad[7];
 } SiftScopeEntityMonthEntry;
 
 #define SIFT_ENT_MONTH_MAGIC	0x454D4E32U
@@ -345,11 +354,12 @@ StaticAssertDecl(SEC_SCOPE_ENT_ROUTE == SEC_SCOPE_KEYDIR + 1, "the route follows
 StaticAssertDecl(sizeof(SiftScopeMonthMapHeader) == 8, "SiftScopeMonthMapHeader size");
 StaticAssertDecl(sizeof(SiftScopeMonthBucket) == 12, "SiftScopeMonthBucket size");
 StaticAssertDecl(sizeof(SiftScopeDayBlockEntry) == 32, "SiftScopeDayBlockEntry size");
-StaticAssertDecl(sizeof(SiftScopeYearCell) == 16, "SiftScopeYearCell size");
-StaticAssertDecl(sizeof(SiftScopeExclKey) == 56, "SiftScopeExclKey size");
+StaticAssertDecl(sizeof(SiftScopeYearCell) == 24, "SiftScopeYearCell size");
+StaticAssertDecl(sizeof(SiftScopeExclMonthCell) == 16, "SiftScopeExclMonthCell size");
+StaticAssertDecl(sizeof(SiftScopeExclKey) == 64, "SiftScopeExclKey size");
 StaticAssertDecl(sizeof(SiftScopeExclFooter) == 48, "SiftScopeExclFooter size");
 StaticAssertDecl(sizeof(SiftScopeEntityMonthHeader) == 40, "SiftScopeEntityMonthHeader size");
-StaticAssertDecl(sizeof(SiftScopeEntityMonthEntry) == 24, "SiftScopeEntityMonthEntry size");
+StaticAssertDecl(sizeof(SiftScopeEntityMonthEntry) == 32, "SiftScopeEntityMonthEntry size");
 StaticAssertDecl(sizeof(SiftScopeDimsMetaHdr) == 8, "SiftScopeDimsMetaHdr size");
 StaticAssertDecl(sizeof(SiftScopeDimDesc) == 24, "SiftScopeDimDesc size");
 

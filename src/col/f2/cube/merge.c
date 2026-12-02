@@ -124,37 +124,39 @@ merge_keys(const SiftScopeMergeJob *job, const uint32 *slice_base, bool wide, Si
 	return nrecs;
 }
 
-/* The per-entity months of every source as one section */
+/* The per-entity months of every source merged in one k-way heap pass */
 static SiftScopeSection
-merge_entity_months(const SiftScopeMergeJob *job, StringInfo buf)
+merge_entity_months(const SiftScopeMergeJob *job, SiftScopePool *pool, bool *have_pool, uint64 pool_limit)
 {
-	SiftScopeSection acc = job->src[0].meta->entity_month;
+	SiftScopeSection *secs = palloc(sizeof(SiftScopeSection) * job->nsrc);
+	uint32		nsecs = 0;
+	SiftScopeSection res = {0};
 
-	for (uint32 s = 1; s < job->nsrc; s++)
+	for (uint32 s = 0; s < job->nsrc; s++)
+		if (job->src[s].meta->entity_month.len > 0)
+			secs[nsecs++] = job->src[s].meta->entity_month;
+	if (nsecs == 1)
+		res = secs[0];
+	else if (nsecs > 1)
 	{
-		StringInfoData next;
+		SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = pool};
 
-		if (job->src[s].meta->entity_month.len == 0)
-			continue;
-		sift_em_merge_sections(&acc, &job->src[s].meta->entity_month, &next);
-		if (buf->data != NULL)
-			pfree(buf->data);
-		*buf = next;
-		acc = (SiftScopeSection) {.p = buf->data,.len = (uint64) buf->len};
+		sift_scpool_init(pool, CurrentMemoryContext, pool_limit);
+		*have_pool = true;
+		sift_em_merge_sections(secs, nsecs, &em_wr);
+		res = sift_scpool_section(pool);
 	}
-	return acc;
+	pfree(secs);
+	return res;
 }
 
 /* The merged months stand for enough rows each, as one build of all of them decides (sift_em_begin): each source saw only its own entities */
 static bool
 entity_months_kept(const SiftScopeSection *sec, uint64 nrows)
 {
-	SiftScopeEntityMonthHeader hdr;
-
-	if (nrows == 0 || sec->len < sizeof(hdr))
+	if (nrows == 0 || sec->len == 0)
 		return true;
-	sift_scope_bytes_read(sec, 0, sizeof(hdr), &hdr);
-	return hdr.nentries <= nrows / SIFT_ENT_MONTH_MIN_ROWS;
+	return sift_em_nentries(sec) <= nrows / SIFT_ENT_MONTH_MIN_ROWS;
 }
 
 void
@@ -165,13 +167,18 @@ sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out)
 	uint64		pool_limit = sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
 	uint32	   *slice_base = palloc(sizeof(uint32) * job->nsrc);
 	SiftScopeSection *routes = palloc(sizeof(SiftScopeSection) * job->nsrc);
-	SiftKeyRec *recs = palloc0(sizeof(SiftKeyRec) * Max(job->pm->nkeys, 1));
-	StringInfoData em_buf = {0};
+	Size		recs_bytes = (Size) sizeof(SiftKeyRec) * Max(job->pm->nkeys, 1);
+	/* check-memory: allow key record array follows pair map keys of one summary */
+	SiftKeyRec *recs = MemoryContextAllocHuge(CurrentMemoryContext, recs_bytes);
+	SiftScopePool em_pool = {0};
+	bool		have_em_pool = false;
 	MergeL0		l0;
 	SiftEmit	em;
 	uint32		nrecs,
 				nroutes = 0;
 	bool		all_em = true;
+
+	memset(recs, 0, recs_bytes);
 
 	for (uint32 s = 0; s < job->nsrc; s++)
 	{
@@ -210,15 +217,15 @@ sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out)
 	em.route_union = routes;
 	em.route_nunion = nroutes;
 	if (all_em)
-		em.entity_month = merge_entity_months(job, &em_buf);
+		em.entity_month = merge_entity_months(job, &em_pool, &have_em_pool, pool_limit);
 	if (!all_em || !entity_months_kept(&em.entity_month, job->spec->nrows))
 	{
 		em.entity_month = (SiftScopeSection) {0};
 		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	}
 	sift_emit_object(out, job->spec->output, &em, recs, nrecs);
-	if (em_buf.data != NULL)
-		pfree(em_buf.data);
+	if (have_em_pool)
+		sift_scpool_close(&em_pool);
 	sift_scpool_close(&l0.pool);
 	pfree(l0.entries);
 	pfree(slice_base);

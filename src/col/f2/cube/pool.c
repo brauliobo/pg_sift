@@ -41,6 +41,12 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 }
 
 void
+sift_scpool_write_cb(void *arg, const void *bytes, uint64 len)
+{
+	sift_scpool_append(arg, bytes, len);
+}
+
+void
 sift_scpool_append_section(SiftScopePool *p, const SiftScopeSection *s, uint64 off, uint64 len)
 {
 	char		buf[8192];

@@ -1076,6 +1076,7 @@ col/f2/scope_anykey	2.76
 col/f2/scope_assemble_stream	1.00
 col/f2/scope_build_evict_l1pool	1.00
 col/f2/scope_coded_refresh_and_edit	1.00
+col/f2/scope_cube_ceilings	1.00
 col/f2/scope_ddl	0.49
 col/f2/scope_delta_leaf	0.35
 col/f2/scope_live	3.90

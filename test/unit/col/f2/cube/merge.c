@@ -20,6 +20,7 @@
 #include "core/memtrack.h"
 
 volatile sig_atomic_t InterruptPending = false;
+int			temp_file_limit = -1;
 
 MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)

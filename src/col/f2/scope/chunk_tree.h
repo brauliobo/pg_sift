@@ -10,13 +10,17 @@
 
 #include "postgres.h"
 
+#include "utils/memutils.h"
+
 #include "col/f2/scope/hot_cache.h"
 #include "col/f2/scope/scope.h"
 
 #define SIFT_SCOPE_CTREE_MAGIC		0x53435432U /* "SCT2" */
-#define SIFT_SCOPE_CTREE_VER		3
+#define SIFT_SCOPE_CTREE_VER		4
 #define SIFT_SCOPE_CTREE_MAX_CHUNKS	128
 #define SIFT_SCOPE_CHUNK_BYTES		(64U * 1024)
+#define SIFT_SCOPE_DICT_FULL_CAP	(1U << 20)
+#define SIFT_SCOPE_DICT_CACHE_SLOTS	4
 /* STOR[STOR-SCOPE-05]: scope object zstd level 19 (level 22 measured equal at 160k rows), for the streams that may pack into one page; the larger ones take the bulk level */
 #define SIFT_SCOPE_PACK_LEVEL		19
 #define SIFT_SCOPE_BULK_LEVEL		3
@@ -103,6 +107,44 @@ typedef struct ScopeSubIndexPatch
 	uint32		nsub;
 	ScopeSubChunk *index;
 } ScopeSubIndexPatch;
+
+struct ScopeChunkReader
+{
+	Relation	rel;
+	const SiftPart *part;
+	const SiftSecDirEntry *sec;
+	MemoryContext cx;
+	MemoryContextCallback cleanup_cb;
+	ScopeChunkTreeHdr hdr;
+	ScopeKeyRangeChunk *chunks;
+	ScopePlaneSpan spans[SIFT_SCOPE_SECTIONS_CAP];
+	uint32		nspans;
+	uint64		cold_end;
+	uint64		hot_hdr_start;
+	uint64		dict_start;
+	uint64		dict_off;
+	uint64		dict_len;
+	uint64		em_start;
+	uint64		em_off;
+	uint64		em_len;
+	uint64		route_start;
+	uint64		tail_start;
+	uint64		rawlen;
+	ScopeHotEntry *hot_pin;
+	/* In-session decompressed buffers */
+	char	   *hot_hdr_raw;
+	char	   *tail_raw;
+	char	  **hot_buf;
+	char	  **cold_buf;
+	char	   *dict_buf;
+	ScopeSubChunk *dict_subs;
+	uint32		dict_nsub;
+	uint32		dict_cache_idx[SIFT_SCOPE_DICT_CACHE_SLOTS];
+	char	   *dict_cache_buf[SIFT_SCOPE_DICT_CACHE_SLOTS];
+	uint32		dict_cache_next;
+	char	   *em_buf;
+	char	   *route_buf;
+};
 
 extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *spans);
 /*

@@ -11,8 +11,10 @@
  */
 #include "postgres.h"
 
+#include "common/int.h"
 #include "storage/buffile.h"
 #include "storage/fd.h"
+#include "utils/memutils.h"
 #include "utils/snapmgr.h"
 
 #include "col/f2/build/p1_summary.h"
@@ -125,6 +127,47 @@ prepare(Relation heap, Relation index, SiftF2Store *store, int ord, Snapshot sna
 	return true;
 }
 
+static bool
+fuse_add_bytes(Size *acc, Size count, Size elem)
+{
+	Size		bytes;
+	Size		aligned;
+
+	if (pg_mul_size_overflow(count, elem, &bytes))
+		return false;
+	aligned = MAXALIGN(bytes);
+	if (aligned < bytes || pg_add_size_overflow(*acc, aligned, acc))
+		return false;
+	return *acc <= MaxAllocHugeSize;
+}
+
+static bool
+fuse_header_size(int n, int nranges, SiftScopePairMap *const *pm, Size *out)
+{
+	Size		hdr_bytes;
+	Size		size;
+
+	if (pg_mul_size_overflow(sizeof(FuseScope), (Size) n, &hdr_bytes) ||
+		pg_add_size_overflow(offsetof(FuseHdr, scope), hdr_bytes, &hdr_bytes))
+		return false;
+	size = MAXALIGN(hdr_bytes);
+	if (size < hdr_bytes || size > MaxAllocHugeSize)
+		return false;
+	for (int i = 0; i < n; i++)
+	{
+		if (!fuse_add_bytes(&size, (Size) pm[i]->nkeys, sizeof(int64)) ||
+			!fuse_add_bytes(&size, (Size) pm[i]->nmembers, sizeof(int64)) ||
+			!fuse_add_bytes(&size, (Size) pm[i]->nmembers + 1, sizeof(uint64)) ||
+			!fuse_add_bytes(&size, (Size) pm[i]->npairs, sizeof(uint32)))
+			return false;
+	}
+	if (!fuse_add_bytes(&size, (Size) n * (Size) nranges, sizeof(uint64)) ||
+		!fuse_add_bytes(&size, (Size) nranges, sizeof(uint64)))
+		return false;
+	*out = size;
+	return true;
+}
+
 SiftF2ScopeFuse *
 sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges)
 {
@@ -149,6 +192,8 @@ sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges)
 			continue;
 		if (!prepare(heap, index, store, s, snap, &cfg, &spec[n], &pm[n]))
 		{
+			for (int i = 0; i < n; i++)
+				sift_spm_free(pm[i]);
 			UnregisterSnapshot(snap);
 			sift_f2_scope_refreshes.fused_declined++;
 			return NULL;
@@ -160,12 +205,17 @@ sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges)
 		UnregisterSnapshot(snap);
 		return NULL;
 	}
-	size = MAXALIGN(offsetof(FuseHdr, scope) + sizeof(FuseScope) * n);
-	for (int i = 0; i < n; i++)
-		size += MAXALIGN(sizeof(int64) * pm[i]->nkeys) + MAXALIGN(sizeof(int64) * pm[i]->nmembers) + MAXALIGN(sizeof(uint64) * ((Size) pm[i]->nmembers + 1)) +
-			MAXALIGN(sizeof(uint32) * pm[i]->npairs);
-	size += MAXALIGN(sizeof(uint64) * n * nranges) + MAXALIGN(sizeof(uint64) * nranges);
-	h = palloc0(size);
+	if (!fuse_header_size(n, nranges, pm, &size))
+	{
+		for (int i = 0; i < n; i++)
+			sift_spm_free(pm[i]);
+		UnregisterSnapshot(snap);
+		sift_f2_scope_refreshes.fused_declined++;
+		return NULL;
+	}
+	/* check-memory: allow fused build header holds pair maps of all scopes */
+	h = MemoryContextAllocHuge(CurrentMemoryContext, size);
+	memset(h, 0, size);
 	*h = (FuseHdr) {.nscopes = n,.nranges = nranges};
 	size = MAXALIGN(offsetof(FuseHdr, scope) + sizeof(FuseScope) * n);
 	for (int i = 0; i < n; i++)

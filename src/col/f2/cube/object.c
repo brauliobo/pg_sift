@@ -630,7 +630,7 @@ sift_scope_node_hits_any(const SiftScopeMeta *m, const SiftScopeL1Node *n, const
 }
 
 static bool
-cube_at(const SiftScopeSection *s, uint32 off, uint32 len, SiftScopeCubeAcc *out)
+cube_at(const SiftScopeSection *s, uint64 off, uint32 len, SiftScopeCubeAcc *out)
 {
 	char	   *owned;
 	bool		ok;
@@ -645,7 +645,7 @@ cube_at(const SiftScopeSection *s, uint32 off, uint32 len, SiftScopeCubeAcc *out
 
 /* The cell of month in a directory of nmonths cells at off in s */
 static bool
-month_cell(const SiftScopeSection *s, uint32 off, uint32 nmonths, int32 month, SiftScopeMonthCell *cell)
+month_cell(const SiftScopeSection *s, uint64 off, uint32 nmonths, int32 month, SiftScopeMonthCell *cell)
 {
 	uint32		lo = 0,
 				hi = nmonths;
@@ -886,17 +886,28 @@ sift_scope_excl_cube(const SiftScopeMeta *m, uint32 key_ord, int32 month, SiftSc
 {
 	SiftScopeExclFooter ft;
 	SiftScopeExclKey ek;
-	SiftScopeMonthCell mc;
+	uint32		lo = 0,
+				hi;
 
 	if (!excl_find_key(m, key_ord, &ft, &ek))
 		return false;
 	if (month == SIFT_SCOPE_NO_MONTH)
 		return cube_at(&m->excl, ek.all_off, ek.all_len, out);
-	if (ek.nmonths == 0)
-		return false;
-	if (!month_cell(&m->excl, (uint32) (ft.months_off + (uint64) ek.month_dir_off * sizeof(mc)), ek.nmonths, month, &mc))
-		return false;
-	return cube_at(&m->excl, mc.cube_off, mc.cube_len, out);
+	hi = ek.nmonths;
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+		SiftScopeExclMonthCell mc;
+
+		sift_scope_bytes_read(&m->excl, ft.months_off + (uint64) (ek.month_dir_off + mid) * sizeof(mc), sizeof(mc), &mc);
+		if (mc.month_id == month)
+			return cube_at(&m->excl, mc.cube_off, mc.cube_len, out);
+		if (mc.month_id < month)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return false;
 }
 
 bool
@@ -953,7 +964,7 @@ sift_scope_excl_months(const SiftScopeMeta *m, uint32 key_ord, int32 **months)
 	out = palloc(ek.nmonths * sizeof(int32));
 	for (uint32 i = 0; i < ek.nmonths; i++)
 	{
-		SiftScopeMonthCell mc;
+		SiftScopeExclMonthCell mc;
 
 		sift_scope_bytes_read(&m->excl, ft.months_off + (uint64) (ek.month_dir_off + i) * sizeof(mc), sizeof(mc), &mc);
 		out[i] = mc.month_id;

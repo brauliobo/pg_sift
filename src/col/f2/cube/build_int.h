@@ -17,6 +17,13 @@ typedef struct SpillAt
 	off_t		off;
 } SpillAt;
 
+typedef struct KeyExclAcc
+{
+	SiftScopeCubeAcc all;
+	SiftScopeMonthTable months;
+	SiftScopeDayTable days;
+} KeyExclAcc;
+
 typedef struct KeyAcc
 {
 	uint32		ord;			/* ordinal in the pair map */
@@ -41,14 +48,8 @@ typedef struct KeyAcc
 	SiftScopeCubeAcc l2_all;
 	SiftScopeMonthTable l2_months;
 	SiftScopeDayTable l2_days;
-	SiftScopeCubeAcc l1_excl_all;
-	SiftScopeMonthTable l1_excl_months;
-	SiftScopeDayTable l1_excl_days;
-	bool		has_l1_excl;
-	SiftScopeCubeAcc excl_all;
-	SiftScopeMonthTable excl_months;
-	SiftScopeDayTable excl_days;
-	bool		has_excl;
+	KeyExclAcc *l1_excl;		/* lazily allocated when excluded rows hit open L1 node */
+	KeyExclAcc *excl;			/* lazily allocated when excluded rows flush to L2 */
 	uint64		member_total;
 	SiftTopKHeap *ring;			/* the rings of the key: ring 0 of the time leaf, then the extra order leaves */
 	SiftMonthMapAcc mmap;

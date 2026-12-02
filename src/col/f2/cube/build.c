@@ -37,9 +37,11 @@ sift_scope_ring_depth(const SiftScopeBuildSpec *spec, uint32 nkeys, uint32 ring)
 uint64
 sift_scope_inline_pool_cap(uint64 maint_eighth)
 {
+	const uint64 max_cap = (uint64) (MaxAllocSize / 2) - 1;
 	const uint64 lim = (uint64) sift_limit(scope_pool_inline, SIFT_SCOPE_POOL_INLINE);
+	const uint64 raw = lim != SIFT_SCOPE_POOL_INLINE ? lim : Max(SIFT_SCOPE_POOL_INLINE, maint_eighth);
 
-	return lim != SIFT_SCOPE_POOL_INLINE ? lim : Max(SIFT_SCOPE_POOL_INLINE, maint_eighth);
+	return Min(raw, max_cap);
 }
 
 SiftScopeBuild *
@@ -263,7 +265,7 @@ write_l1_node(SiftScopeBuild *b, KeyAcc *k)
 	SiftScopeL1Node *d = &n.d;
 	StringInfoData blk;
 	bool		coded = (b->spec.flags & SIFT_SMETA_CODED_MEM) && !k->members_unknown;
-	bool		excl = k->has_l1_excl && k->l1_excl_all.row_count > 0;
+	bool		excl = k->l1_excl != NULL && k->l1_excl->all.row_count > 0;
 
 	memset(&n, 0, sizeof(n));
 	initStringInfo(&blk);
@@ -277,7 +279,7 @@ write_l1_node(SiftScopeBuild *b, KeyAcc *k)
 		sift_smonth_from_days(&k->l1_months, b->spec.shape, &k->l1_days);
 	sift_smonth_sort(&k->l1_months);
 	sift_l1_encode(&blk, d, k->refs, k->nrefs, coded ? k->members : NULL, coded ? k->nmembers : 0, &k->l1_all, &k->l1_months, &k->l1_days,
-				   excl ? &k->l1_excl_all : NULL, &k->l1_excl_months, &k->l1_excl_days);
+				   excl ? &k->l1_excl->all : NULL, excl ? &k->l1_excl->months : NULL, excl ? &k->l1_excl->days : NULL);
 	k->has_null_time |= b->spec.time_leaf >= 0 && !sift_scope_months_cover(&k->l1_months, d->row_count);
 	n.block_off = b->l1pool.len;
 	n.block_len = blk.len;
@@ -304,11 +306,11 @@ open_node_reset(SiftScopeBuild *b, KeyAcc *k, bool release)
 		sift_scube_clear(&k->l1_all);
 		sift_smonth_clear(&k->l1_months);
 		sift_sday_clear(&k->l1_days);
-		if (k->has_l1_excl)
+		if (k->l1_excl != NULL)
 		{
-			sift_scube_clear(&k->l1_excl_all);
-			sift_smonth_clear(&k->l1_excl_months);
-			sift_sday_clear(&k->l1_excl_days);
+			sift_scube_clear(&k->l1_excl->all);
+			sift_smonth_clear(&k->l1_excl->months);
+			sift_sday_clear(&k->l1_excl->days);
 		}
 		return;
 	}
@@ -316,12 +318,13 @@ open_node_reset(SiftScopeBuild *b, KeyAcc *k, bool release)
 	sift_scube_init(&k->l1_all, b->spec.shape);
 	sift_smonth_free(&k->l1_months);
 	sift_sday_free(&k->l1_days);
-	if (k->has_l1_excl)
+	if (k->l1_excl != NULL)
 	{
-		sift_scube_free(&k->l1_excl_all);
-		sift_smonth_free(&k->l1_excl_months);
-		sift_sday_free(&k->l1_excl_days);
-		k->has_l1_excl = false;
+		sift_scube_free(&k->l1_excl->all);
+		sift_smonth_free(&k->l1_excl->months);
+		sift_sday_free(&k->l1_excl->days);
+		pfree(k->l1_excl);
+		k->l1_excl = NULL;
 	}
 	if (k->members != NULL)
 		pfree(k->members);
@@ -342,18 +345,18 @@ sift_sbld_flush_l1(SiftScopeBuild *b, KeyAcc *k, bool release)
 	sift_scube_merge(&k->l2_all, &k->l1_all, NULL);
 	sift_smonth_merge(&k->l2_months, b->spec.shape, &k->l1_months, NULL);
 	sift_sday_merge(&k->l2_days, b->spec.shape, &k->l1_days, NULL);
-	if (k->has_l1_excl && k->l1_excl_all.row_count > 0)
+	if (k->l1_excl != NULL && k->l1_excl->all.row_count > 0)
 	{
-		if (!k->has_excl)
+		if (k->excl == NULL)
 		{
-			sift_scube_init(&k->excl_all, b->spec.shape);
-			sift_smonth_init(&k->excl_months);
-			sift_sday_init(&k->excl_days);
-			k->has_excl = true;
+			k->excl = palloc0(sizeof(KeyExclAcc));
+			sift_scube_init(&k->excl->all, b->spec.shape);
+			sift_smonth_init(&k->excl->months);
+			sift_sday_init(&k->excl->days);
 		}
-		sift_scube_merge(&k->excl_all, &k->l1_excl_all, NULL);
-		sift_smonth_merge(&k->excl_months, b->spec.shape, &k->l1_excl_months, NULL);
-		sift_sday_merge(&k->excl_days, b->spec.shape, &k->l1_excl_days, NULL);
+		sift_scube_merge(&k->excl->all, &k->l1_excl->all, NULL);
+		sift_smonth_merge(&k->excl->months, b->spec.shape, &k->l1_excl->months, NULL);
+		sift_sday_merge(&k->excl->days, b->spec.shape, &k->l1_excl->days, NULL);
 	}
 	open_node_reset(b, k, release);
 }
@@ -432,12 +435,12 @@ em_fold_gran_cube(SiftScopeBuild *b, int64 member, const SiftScopeGranCube *gc, 
 static void
 key_ensure_l1_excl(SiftScopeBuild *b, KeyAcc *k)
 {
-	if (!k->has_l1_excl)
+	if (k->l1_excl == NULL)
 	{
-		sift_scube_init(&k->l1_excl_all, b->spec.shape);
-		sift_smonth_init(&k->l1_excl_months);
-		sift_sday_init(&k->l1_excl_days);
-		k->has_l1_excl = true;
+		k->l1_excl = palloc0(sizeof(KeyExclAcc));
+		sift_scube_init(&k->l1_excl->all, b->spec.shape);
+		sift_smonth_init(&k->l1_excl->months);
+		sift_sday_init(&k->l1_excl->days);
 	}
 }
 
@@ -472,15 +475,15 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 		if (all_excl)
 		{
 			key_ensure_l1_excl(b, k);
-			sift_scube_merge(&k->l1_excl_all, gc.all, gc.map);
+			sift_scube_merge(&k->l1_excl->all, gc.all, gc.map);
 			if (has_time(b) && gc.months != NULL)
 			{
-				sift_smonth_merge(&k->l1_excl_months, b->spec.shape, gc.months, gc.map);
+				sift_smonth_merge(&k->l1_excl->months, b->spec.shape, gc.months, gc.map);
 				months_note(k, gc.months, k->narrivals);
 			}
 			if (has_time(b) && gc.days != NULL)
 			{
-				sift_sday_merge(&k->l1_excl_days, b->spec.shape, gc.days, gc.map);
+				sift_sday_merge(&k->l1_excl->days, b->spec.shape, gc.days, gc.map);
 				if (gc.months == NULL)
 					months_note_days(k, gc.days, k->narrivals);
 			}
@@ -643,11 +646,11 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		if (s->nexcl > 0)
 		{
 			key_ensure_l1_excl(b, k);
-			sift_scube_add_rows(&k->l1_excl_all, &rows, s->excl_rows, s->nexcl, map);
+			sift_scube_add_rows(&k->l1_excl->all, &rows, s->excl_rows, s->nexcl, map);
 			if (has_time(b))
 			{
-				sift_smonth_add_rows(&k->l1_excl_months, b->spec.shape, &rows, s->excl_rows, s->nexcl, map);
-				sift_sday_add_rows(&k->l1_excl_days, b->spec.shape, &rows, s->excl_rows, s->nexcl, map);
+				sift_smonth_add_rows(&k->l1_excl->months, b->spec.shape, &rows, s->excl_rows, s->nexcl, map);
+				sift_sday_add_rows(&k->l1_excl->days, b->spec.shape, &rows, s->excl_rows, s->nexcl, map);
 				if (rows.time != NULL)
 					for (uint32 i = 0; i < s->nexcl; i++)
 					{
