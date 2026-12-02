@@ -44,7 +44,7 @@ check_chunk_planes_and_pack(void)
 				dst[256];
 	ScopePlaneSpan span = {.off = 16, .nrec = 12, .width = 16};
 
-	SIFT_CHECK(SCOPE_PACK_LEVEL == 3);
+	SIFT_CHECK(SCOPE_PACK_LEVEL == 19);
 	for (uint32 i = 0; i < sizeof(src); i++)
 		src[i] = (char) (i * 17 + 3);
 	SIFT_CHECK(sift_scope_chunk_planes(tmp, src, 0, sizeof(src), &span, 1, true));

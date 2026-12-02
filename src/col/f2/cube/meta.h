@@ -412,6 +412,7 @@ typedef struct SiftScopePairMap
 	int64	   *scope_keys;
 	uint32		cursor;
 	SiftScopePairProbe *probe;	/* the pairs are probed: no member_ids, offsets or key_ordinals but those of the last member found */
+	bool		from_btree;		/* a read can probe the pairs in a btree they lead: the summary does not keep them (SEC_SCOPE_MEMBER_KEYS) */
 	/* a patch (sift_spm_patched): own tables hold only the members of tomb_members, the rest is base's; keys past base_nkeys are extra_keys; read it through sift_spm_slice and sift_spm_key_of */
 	const struct SiftScopePairMap *base;
 	int64	   *tomb_members;

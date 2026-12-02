@@ -77,6 +77,7 @@ sift_spm_probed(int64 *keys, uint32 nkeys, uint32 nmembers, uint64 npairs, SiftS
 	pm->nmembers = nmembers;
 	pm->npairs = npairs;
 	pm->probe = probe;
+	pm->from_btree = true;
 	return pm;
 }
 

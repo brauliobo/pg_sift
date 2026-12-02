@@ -1,8 +1,8 @@
 /*
  * col/f2/scope/chunk_tree.h - Chunked/Page-Tree scope_meta with Hot/Cold Stream Split:
- *   - Scope Manifest Directory Page pointing to 64..128 independent key-range chunks
- *   - Hot Stream: 8 KiB page-aligned LZ4 (HDR, KEYDIR, L2_ALL, L2_YEAR, L2_MONTH, DAYBLOCKS, EXCL, ENTITY_MONTH)
- *   - Cold Stream: 64 KiB ZSTD-3 + byte-plane transposition (L1, L0, MONTHMAP, TOPK)
+ *   - Scope Manifest Directory Page pointing to up to 128 independent key-range chunks: one hot page, one 64 KiB cold block at most
+ *   - Hot Stream: ZSTD + byte-plane transposition, no chunk straddling a page it fits (HDR, KEYDIR, L2_ALL, L2_YEAR, L2_MONTH, DAYBLOCKS, EXCL, ENTITY_MONTH)
+ *   - Cold Stream: ZSTD + byte-plane transposition (L1, L0, MONTHMAP, TOPK)
  *   - Cross-query Hot LRU Cache integration (hot_cache.h)
  */
 #ifndef SIFT_F2_SCOPE_CHUNK_TREE_H
@@ -14,39 +14,38 @@
 #include "col/f2/scope/scope.h"
 
 #define SIFT_SCOPE_CTREE_MAGIC		0x53435432U /* "SCT2" */
-#define SIFT_SCOPE_CTREE_VER		2
-#define SIFT_SCOPE_CTREE_MIN_CHUNKS	64
+#define SIFT_SCOPE_CTREE_VER		3
 #define SIFT_SCOPE_CTREE_MAX_CHUNKS	128
-#define SIFT_SCOPE_HOT_ALIGN		BLCKSZ		/* 8 KiB page-aligned Hot chunks */
-#define SIFT_SCOPE_COLD_CHUNK_BYTES	(64U * 1024)
-#define SIFT_SCOPE_PACK_LEVEL		3
+#define SIFT_SCOPE_CHUNK_BYTES		(64U * 1024)
+/* STOR[STOR-SCOPE-05]: scope object zstd level 19 (level 22 measured equal at 160k rows) */
+#define SIFT_SCOPE_PACK_LEVEL		19
 
-#define SIFT_COLD_SUB_PLANES		(UINT32_C(1) << 31)
+#define SIFT_SCOPE_SUB_PLANES		(UINT32_C(1) << 31)
 
-/* The index entry of one SIFT_SCOPE_COLD_CHUNK_BYTES sub-chunk of a packed range: where its bytes are in the blob, their length, the checksum of the raw bytes */
-typedef struct ColdSubChunk
+/* The index entry of one SIFT_SCOPE_CHUNK_BYTES sub-chunk of a packed range: where its bytes are in the blob, their length, the checksum of the raw bytes */
+typedef struct ScopeSubChunk
 {
 	uint64		off;
-	uint32		len;			/* high bit SIFT_COLD_SUB_PLANES if transposed */
+	uint32		len;			/* high bit SIFT_SCOPE_SUB_PLANES if transposed */
 	uint32		crc;
-} ColdSubChunk;
+} ScopeSubChunk;
 
 typedef struct ScopeKeyRangeChunk
 {
 	int64		key_lo;
 	int64		key_hi;
-	uint64		hot_off;		/* 8 KiB page-aligned offset in SEC_SCOPE_HDR */
-	uint64		cold_off;		/* offset in SEC_SCOPE_HDR (Cold Stream) */
+	uint64		hot_off;		/* offsets in SEC_SCOPE_HDR, each within one page when it fits one */
+	uint64		cold_off;
 	uint32		key_first;
 	uint32		key_count;
 	uint32		l1_first;
 	uint32		l1_count;
 	uint32		l0_first;
 	uint32		l0_count;
-	uint32		hot_len;		/* LZ4 compressed bytes */
+	uint32		hot_len;		/* ZSTD + chunk_planes bytes */
 	uint32		hot_raw_len;
 	uint32		hot_crc;
-	uint32		cold_len;		/* 64 KiB ZSTD-3 + chunk_planes bytes */
+	uint32		cold_len;		/* ZSTD + chunk_planes bytes */
 	uint32		cold_raw_len;
 	uint32		cold_crc;
 } ScopeKeyRangeChunk;
@@ -98,7 +97,7 @@ typedef struct ScopePlaneSpan
 
 extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *spans);
 /*
- * [start, start + raw_len) of the raw object as a blob of ZSTD-3 sub-chunks of SIFT_SCOPE_COLD_CHUNK_BYTES (each transposed by spans when they cover it): the count, the index, the bytes. The
+ * [start, start + raw_len) of the raw object as a blob of ZSTD sub-chunks of SIFT_SCOPE_CHUNK_BYTES (each transposed by spans when they cover it): the count, the index, the bytes. The
  * sub-chunks are compressed on the compute threads of the backend (pack_par.c), a window of them at a time within the maintenance memory; *raw_crc_out: the checksum of the whole range
  */
 extern void sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, uint32 raw_len, const ScopePlaneSpan *spans, uint32 nspans, StringInfo out, uint32 *raw_crc_out);

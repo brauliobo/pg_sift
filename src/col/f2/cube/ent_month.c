@@ -38,6 +38,8 @@ struct SiftEntityMonthAcc
 	SiftScopeShape shape;
 	Size		budget;
 	Size		bytes;
+	uint32		max_entries;
+	bool		sparse;
 	EmSlot	   *slots;
 	uint32		n;
 	uint32		cap;
@@ -99,14 +101,29 @@ em_rehash(SiftEntityMonthAcc *a, uint32 cap)
 }
 
 SiftEntityMonthAcc *
-sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, Size budget)
+sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, Size budget, uint64 nrows)
 {
 	SiftEntityMonthAcc *a = MemoryContextAllocZero(mcxt, sizeof(*a));
 
 	a->mcxt = mcxt;
 	a->shape = em_shape(shape);
 	a->budget = Max(budget, (Size) (2 * 1024 * 1024));
+	a->max_entries = nrows == 0 ? UINT32_MAX : (uint32) Min(nrows / SIFT_ENT_MONTH_MIN_ROWS, UINT32_MAX);
 	return a;
+}
+
+/* The entries hold too few rows each to be worth their bytes: the summary is dropped, and the rows are read instead */
+static void
+em_drop(SiftEntityMonthAcc *a)
+{
+	for (uint32 i = 0; i < a->n; i++)
+		sift_scube_free(&a->slots[i].cube);
+	a->n = 0;
+	a->nruns = 0;
+	a->sparse = true;
+	if (a->spill != NULL)
+		BufFileClose(a->spill);
+	a->spill = NULL;
 }
 
 static void
@@ -167,6 +184,11 @@ em_get(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl)
 			return &a->slots[idx].cube;
 		at = (at + 1) & (a->ht_cap - 1);
 	}
+	if (a->n == a->max_entries)
+	{
+		em_drop(a);
+		return NULL;
+	}
 	if (a->n == a->cap)
 	{
 		a->cap = a->cap == 0 ? 128 : a->cap * 2;
@@ -189,11 +211,13 @@ sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 i
 	SiftScopeCubeAcc *dst;
 	SiftScopeCubeAcc flat;
 
-	if (a == NULL || src->row_count == 0)
+	if (a == NULL || a->sparse || src->row_count == 0)
 		return;
 	if (a->bytes > a->budget)
 		em_spill(a);
 	dst = em_get(a, entity_id, month_id, is_excl);
+	if (dst == NULL)
+		return;
 	flat = *src;
 	flat.shape = a->shape;
 	memset(flat.dim, 0, sizeof(flat.dim));
@@ -209,13 +233,15 @@ sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, 
 	SiftScopeRows flat;
 	SiftScopeCubeAcc *dst;
 
-	if (a == NULL)
+	if (a == NULL || a->sparse)
 		return;
 	if (a->bytes > a->budget)
 		em_spill(a);
 	month_id = (r->time != NULL && (r->time_null == NULL || !r->time_null[row])) ?
 		sift_scope_month_of(r->time[row]) : SIFT_SCOPE_NO_MONTH;
 	dst = em_get(a, entity_id, month_id, is_excl);
+	if (dst == NULL)
+		return;
 	flat = *r;
 	memset(flat.dim, 0, sizeof(flat.dim));
 	memset(flat.dset, 0, sizeof(flat.dset));
@@ -291,7 +317,7 @@ em_emit_one(const EmKey *k, const SiftScopeCubeAcc *cube, StringInfo cubes,
 	(*entries)[(*n)++] = e;
 }
 
-void
+bool
 sift_em_finish(SiftEntityMonthAcc *a, StringInfo out)
 {
 	StringInfoData cubes;
@@ -304,9 +330,11 @@ sift_em_finish(SiftEntityMonthAcc *a, StringInfo out)
 	SiftScopeEntityMonthHeader hdr = {.magic = SIFT_ENT_MONTH_MAGIC};
 
 	initStringInfo(out);
+	if (a->sparse)
+		return false;
 	initStringInfo(&cubes);
-	if (a == NULL || (a->n == 0 && a->nruns == 0))
-		return;
+	if (a->n == 0 && a->nruns == 0)
+		return true;
 	if (a->nruns == 0)
 	{
 		qsort(a->slots, a->n, sizeof(*a->slots), em_slot_cmp);
@@ -387,6 +415,13 @@ sift_em_finish(SiftEntityMonthAcc *a, StringInfo out)
 	}
 	if (a->spill != NULL)
 		BufFileClose(a->spill);
+	if (n > a->max_entries)
+	{
+		pfree(cubes.data);
+		pfree(entries);
+		pfree(fences);
+		return false;
+	}
 	hdr.nentries = n;
 	hdr.nfences = nfences;
 	hdr.cubes_off = sizeof(hdr);
@@ -406,6 +441,7 @@ sift_em_finish(SiftEntityMonthAcc *a, StringInfo out)
 		pfree(entries);
 	if (fences != NULL)
 		pfree(fences);
+	return true;
 }
 
 static bool
