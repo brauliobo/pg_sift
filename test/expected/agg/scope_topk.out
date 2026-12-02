@@ -200,15 +200,11 @@ SELECT * FROM topk_matrix(ARRAY[1, 2, 6], ARRAY['updated_at', 'event_date', 'spa
  spare      | DESC            | AND e.deleted_at IS NULL | same node Join 2         |          9
  spare      | DESC NULLS LAST |                          | same node Join 2         |          9
  spare      | DESC NULLS LAST | AND e.deleted_at IS NULL | same node Join 2         |          9
- updated_at | DESC            |                          | same node Join 2         |          6
- updated_at | DESC            |                          | same node Stored Top-N 0 |          3
- updated_at | DESC            | AND e.deleted_at IS NULL | same node Join 2         |          6
- updated_at | DESC            | AND e.deleted_at IS NULL | same node Stored Top-N 0 |          3
- updated_at | DESC NULLS LAST |                          | same node Join 2         |          6
- updated_at | DESC NULLS LAST |                          | same node Stored Top-N 0 |          3
- updated_at | DESC NULLS LAST | AND e.deleted_at IS NULL | same node Join 2         |          6
- updated_at | DESC NULLS LAST | AND e.deleted_at IS NULL | same node Stored Top-N 0 |          3
-(16 rows)
+ updated_at | DESC            |                          | same node Stored Top-N 0 |          9
+ updated_at | DESC            | AND e.deleted_at IS NULL | same node Stored Top-N 0 |          9
+ updated_at | DESC NULLS LAST |                          | same node Stored Top-N 0 |          9
+ updated_at | DESC NULLS LAST | AND e.deleted_at IS NULL | same node Stored Top-N 0 |          9
+(12 rows)
 
 VACUUM events;
 SELECT * FROM topk_matrix(ARRAY[1, 2, 6], ARRAY['updated_at', 'event_date', 'spare']);
