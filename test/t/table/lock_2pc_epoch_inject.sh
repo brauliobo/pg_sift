@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # A row locker that asked whether a prepared transaction holds rows of a sift_table while a PREPARE TRANSACTION was between its coarse locks and its rows asks again once the rows are in the
 # lock manager: the epoch of the prepares moves after the markers of the rows, not before (a locker that asked in between keeps no answer that the prepare outdates). The PREPARE stops at the injection point sift-rowlock-prepare-rows (PostgreSQL built with
 # --enable-injection-points: scripts/build/pg-assert.sh --inject) while a session locks a row FOR KEY SHARE; after it, the same session locks another row FOR UPDATE, and its intention is
@@ -12,7 +13,7 @@ plan 4
 node_init le 54 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
-max_prepared_transactions = 4"
+max_prepared_transactions = 8"
 node_start le || bail "start failed"
 D=$(dir le)
 POINT=sift-rowlock-prepare-rows

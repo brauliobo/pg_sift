@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # REINDEX CONCURRENTLY and CREATE INDEX CONCURRENTLY of a sift_col index that tracks its changes, under writers (an update, a delete and an insert-on-conflict in each transaction).
 # The copy of REINDEX CONCURRENTLY has no triggers of its own: the triggers of the old index move to it at the swap, so dropping the old index drops nothing that is on the table and
 # needs no ACCESS EXCLUSIVE lock on it. With triggers of its own the swap dropped the table's triggers with the old index: the writers queued behind that lock, deadlocked with the
@@ -9,8 +10,7 @@ plan 12
 
 SECS=$(knob SIFT_RC_SECS 12 3)
 ROWS=$(knob SIFT_RC_ROWS 20000 4000)
-node_init n 40 "autovacuum = off
-sift.async_maintenance = off"
+node_init n 40 "autovacuum = off"
 node_start n || bail "start failed"
 D=$(dir n)
 sql n "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" \
@@ -31,7 +31,7 @@ differential() { [[ $(ans free) == $(ans heap) && $(ans checked) == $(ans heap) 
 NT=$(sql n "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'h'::regclass AND tgname LIKE 'sift_track_%'")
 ((NT >= 1)) || bail "the index has no triggers"
 ntrig() { sql n "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'h'::regclass AND tgname LIKE 'sift_track_%'"; }
-deadlocks() { grep -c 'deadlock detected' "$D/postgres.log"; }
+deadlocks() { node_log n | grep -c 'deadlock detected'; }
 # loop CMD...: runs the statements one after the other for SECS seconds, the number of rounds that succeeded in $D/rounds
 loop() {
 	local end=$((SECONDS + SECS)) n=0
@@ -92,10 +92,11 @@ check "the invalid copies are dropped, and a REINDEX CONCURRENTLY after them run
 
 # 5. the dump of the result
 sql n "VACUUM h" >/dev/null
-pg_dump -h "$D/sock" -p "$(port n)" -U postgres -d postgres >"$D/dump.sql" 2>"$D/dump.err" || diag "$(cat "$D/dump.err")"
-sql n "CREATE DATABASE restored" >/dev/null
-psql -X -q -h "$D/sock" -p "$(port n)" -U postgres -d restored -v ON_ERROR_STOP=1 -f "$D/dump.sql" >/dev/null 2>"$D/restore.err" || diag "$(head -n 5 "$D/restore.err")"
-rans() { psql -X -At -q -h "$D/sock" -p "$(port n)" -U postgres -d restored -c "SET max_parallel_workers_per_gather = 0" -c "SET sift.enable_agg = $1" -c "$Q" | tail -n 1; }
+pg_dump -h "$(node_sock n)" -p "$(port n)" -U postgres -d "$(node_db n)" >"$D/dump.sql" 2>"$D/dump.err" || diag "$(cat "$D/dump.err")"
+sql n "DROP DATABASE IF EXISTS restored" "CREATE DATABASE restored" >/dev/null
+psql -X -q -h "$(node_sock n)" -p "$(port n)" -U postgres -d restored -v ON_ERROR_STOP=1 -f "$D/dump.sql" >/dev/null 2>"$D/restore.err" || diag "$(head -n 5 "$D/restore.err")"
+rans() { psql -X -At -q -h "$(node_sock n)" -p "$(port n)" -U postgres -d restored -c "SET max_parallel_workers_per_gather = 0" -c "SET sift.enable_agg = $1" -c "$Q" | tail -n 1; }
 check "the dump restores: the index is there with its triggers, and answers as the heap" \
-	test "$(psql -X -At -q -h "$D/sock" -p "$(port n)" -U postgres -d restored -c "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'h'::regclass AND tgname LIKE 'sift_track_%'")" == "$NT" -a "$(rans on)" == "$(rans off)"
+	test "$(psql -X -At -q -h "$(node_sock n)" -p "$(port n)" -U postgres -d restored -c "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'h'::regclass AND tgname LIKE 'sift_track_%'")" == "$NT" -a "$(rans on)" == "$(rans off)"
+sql n "DROP DATABASE IF EXISTS restored" >/dev/null
 finish

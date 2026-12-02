@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
@@ -9,7 +10,6 @@ DELETED_EVERY=$(knob SIFT_SCOPE_SEEK_DELETED_EVERY 31 11)
 KEY=$((GROUPS_N / 2))
 done_testing
 node_init pg 0 "autovacuum = off
-max_wal_size = 512MB
 sift.test_create_format1 = off
 sift.async_maintenance = off
 sift.backend_cache_kb = '1MB'"

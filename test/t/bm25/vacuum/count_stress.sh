@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # count(*) through the index against a sequential count in the same REPEATABLE READ snapshot, while deleters, updaters, inserters, VACUUM
 # and merges run side by side: the two counts are equal. A VACUUM that removes the index entries of tuples deleted before the snapshot and
 # marks their pages all-visible while a count has read the liveness and not yet the map made the index count more rows than the snapshot
@@ -12,7 +13,7 @@ ROWS=10000
 plan 3
 node_init vs 17 "autovacuum = off
 max_worker_processes = 16
-shared_buffers = 256MB"
+shared_buffers = 64MB"
 node_start vs || bail "start failed"
 D=$(dir vs)
 sql vs "CREATE EXTENSION pg_sift" "CREATE TABLE st (id serial, body text)" \

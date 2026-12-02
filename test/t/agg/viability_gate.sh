@@ -5,7 +5,7 @@
 # 1 MB, the spills stay in a multiple of their input, no case leaves a file in pg_ls_tmpdir(), the time grows at most 5.5 times for 4 times the rows, a real autovacuum worker
 # honours autovacuum_work_mem 2 MB while maintenance_work_mem is 64 MB, and 3 churns with VACUUM keep the size within twice a clean build.
 # One GATE_ROW line a case (a comment, as the job log of a passing test keeps comments) and one check each. PROD_GATE_ONLY=RE runs the cases whose name matches, PROD_GATE_ROWS the
-# smallest size, PROD_GATE_LANES the cases that run side by side (2), PROD_GATE_CACHE the sift.backend_cache_kb of the operations (1MB).
+# smallest size, PROD_GATE_LANES the cases that run side by side (3), PROD_GATE_CACHE the sift.backend_cache_kb of the operations (1MB).
 # A server built with assertions or run under a sanitizer judges everything but the resident memory (the shadow memory and the checks of an allocation move it).
 # The nodes write no full-page images: the VACUUM of a 4x heap can cross checkpoints and image pages again, a cost the 1x does not pay.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -21,8 +21,8 @@ sift.async_maintenance = off"
 # The 4x indexed heap is about 94 MiB. Keep its DELETE below PostgreSQL's sequential-scan buffer ring cutoff.
 node_init pv 0 "$NODE_CONF
 shared_buffers = 384MB
-max_wal_size = 192MB
-wal_recycle = on"
+max_wal_size = 128MB
+wal_recycle = off"
 node_init pvav 1 "$NODE_CONF
 autovacuum = on
 log_line_prefix = '%b [%p] '
@@ -42,7 +42,7 @@ node_start pv || bail "start failed"
 node_start pvav || bail "start failed"
 for n in pv pvav; do sql "$n" "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension failed"; done
 
-gate() { PGHOST=$(dir pv)/sock PGPORT=$(port pv) PGUSER=postgres PGDATABASE=postgres python3 -I "$REPO/scripts/run/prod-viability-gate.py" "$@" ${PROD_GATE_ONLY:+--only "$PROD_GATE_ONLY"}; }
+gate() { PGHOST=$(dir pv)/sock PGPORT=$(port pv) PGUSER=postgres PGDATABASE=postgres PROD_GATE_LANES=${PROD_GATE_LANES:-3} python3 -I "$REPO/scripts/run/prod-viability-gate.py" "$@" ${PROD_GATE_ONLY:+--only "$PROD_GATE_ONLY"}; }
 args=(--dir "$(dir pv)" --summary-tsv "$(dir pv)/summary.tsv" --av-host "$(dir pvav)/sock" --av-port "$(port pvav)" --av-log "$(dir pvav)/postgres.log")
 if [[ $(sql pv "SHOW debug_assertions") == on || -n ${SIFT_PRELOAD:-} ]]; then
 	args+=(--no-rss)

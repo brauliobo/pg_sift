@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # A key_cut build that reads the heap through a btree on the key (sift_col build btree.c) keeps what the key ranges give under the conditions the regress test cannot make:
 #  - a repeatable-read session older than the build: the btree holds entries of row versions the build's snapshot no longer sees, so the index is not offered to older snapshots
 #    (indcheckxmin) and that session answers from the heap as it did before the build
@@ -51,7 +52,7 @@ old_snapshot() { # MODE
 	sql n "DROP INDEX IF EXISTS orders_idx" >/dev/null
 	rm -f "$fifo" "$outa"
 	mkfifo "$fifo"
-	psql -X -At -q -h "$(dir n)/sock" -p "$(port n)" -U postgres -d postgres <"$fifo" >"$outa" 2>&1 &
+	psql -X -At -q -h "$(node_sock n)" -p "$(port n)" -U postgres -d "$(node_db n)" <"$fifo" >"$outa" 2>&1 &
 	pa=$!
 	exec 3>"$fifo"
 	echo "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 'before ' || count(*) FROM orders;" >&3

@@ -19,7 +19,7 @@ its open ceiling fails too, so that a fix is not left unrecorded. Status `noise`
 the ceiling is the largest of three runs plus 15 percent and there is no floor. An open or noise row says why in its REASON column.
 
   scripts/mem/slope.py run [--compact] [--rows N] [--only RE] [--shard I/N] [--reverse]   one SLOPE line a case: SLOPE name kind bytes/row ceiling status PASS|FAIL, and TIME name seconds
-  scripts/mem/slope.py list [--only RE] [--shard I/N]                          the names of the cases of a shard (a case is in shard I when crc32(name) % N == I-1)
+  scripts/mem/slope.py list [--only RE] [--shard I/N]                          the names of the cases of a shard (MIN_ROWS > 0 cases in shard 1, remaining cases weight-balanced across the others)
   scripts/mem/slope.py determinism [--rows N] --only RE                        the cases run forward, forward again and in reverse, each size measured once: no slope of the memory scopes of sift (exact bytes, not sampled) differs by more than max(2 B/row, 15%)
   scripts/mem/slope.py compare FILE FILE                                       the SLOPE lines of two runs, the same rule
   scripts/mem/slope.py selftest
@@ -35,7 +35,7 @@ TSV columns: NAME KIND CEILING BASIS STATUS SETUP OPERATION [WARM] [REASON] [MIN
 PGUSER, PGDATABASE like psql, MEM_SLOPE_MWM (maintenance_work_mem, 1MB), MEM_SLOPE_RUNS (1), MEM_SLOPE_SHARD (I/N) and MEM_SLOPE_TSV (another table of cases); needs Linux (/proc) and an installed pg_sift and
 pg_sift_test. Kind `leak` repeats a statement in one backend and asserts that the memory its contexts hold (pg_backend_memory_contexts) does not follow the number of statements.
 """
-import contextlib, io, math, os, re, subprocess, sys, time, zlib
+import concurrent.futures, contextlib, io, math, os, re, subprocess, sys, time
 from typing import NamedTuple
 
 CLEAN = 12                 # bytes a row: the noise of a 150,000-row difference is 1.8 MB
@@ -143,7 +143,13 @@ def scope_breakdown(name, sizes, first, runs_by_size):
     return lines
 
 
-def build_tables(n):
+def build_tables(n, need_d=True, need_bm=True):
+    bm = f"create index f{n}_bm on f{n} using sift (title);\n" if need_bm else ""
+    dim = f"""create table d{n} as select g as id, g % 7 as cls, 'dim' || g as label from generate_series(1, {n}) g;
+alter table d{n} add primary key (id);
+create index d{n}_col on d{n} using sift_col (id, cls);
+vacuum analyze d{n};
+""" if need_d else ""
     script(BUILD_SETTINGS + f"""
 drop table if exists f{n}, d{n} cascade;
 create table f{n} as
@@ -155,23 +161,18 @@ select g as id, g as k_hi, g % 5000 as k_mid, g % 10 as k_lo, (array['DE','FR','
 from generate_series(1, {n}) g;
 alter table f{n} add primary key (id);
 create index f{n}_col on f{n} using sift_col (k_hi, k_mid, k_lo, cat, txt, amount, fl, ts);
-create index f{n}_bm on f{n} using sift (title);
-vacuum analyze f{n};
-create table d{n} as select g as id, g % 7 as cls, 'dim' || g as label from generate_series(1, {n}) g;
-alter table d{n} add primary key (id);
-create index d{n}_col on d{n} using sift_col (id, cls);
-vacuum analyze d{n};
-""")
+{bm}vacuum analyze f{n};
+{dim}""")
 
 
-def copy_table(n, m):
+def copy_table(n, m, need_bm=True):
     """the scratch tables of a case dropped, and m: {m} made again, a copy of f{n} with its indexes"""
+    bm = f"create index m{n}_bm on m{n} using sift (title);\n" if need_bm else ""
     script(BUILD_SETTINGS + f"drop table if exists m{n}, s{n} cascade;\n" + (f"""
 create table m{n} as select * from f{n};
 alter table m{n} add primary key (id);
 create index m{n}_col on m{n} using sift_col (k_hi, k_mid, k_lo, cat, txt, amount, fl, ts);
-create index m{n}_bm on m{n} using sift (title);
-vacuum analyze m{n};
+{bm}vacuum analyze m{n};
 """ if m else ""))
 
 
@@ -186,16 +187,56 @@ vacuum analyze c{n};
 """)
 
 
+def case_uses_d(c):
+    return uses("{d}", c.setup, c.warm, c.op)
+
+
+def case_uses_bm(c):
+    return uses("_bm", c.setup, c.warm, c.op) or uses("@@>", c.setup, c.warm, c.op)
+
+
+def case_weight(c):
+    if c.kind == "leak":
+        return 1
+    if c.kind == "slope" and c.basis == "sampled" and TRIGGER_DML.match(c.op):
+        return 4
+    if uses("{m}", c.setup, c.warm, c.op):
+        return 3
+    if uses("{s}", c.setup, c.warm, c.op) or "create table" in (c.setup + c.op).lower():
+        return 2
+    return 1
+
+
+def shard_cases(entries, shard):
+    """group MIN_ROWS > 0 cases into shard 1 so other shards avoid large fixture builds; balance remaining cases across the other shards by weight"""
+    if shard is None or shard[1] == 1:
+        return [c for c, _ in entries]
+    i, n = shard
+    large = [c for c, mr in entries if mr > 0]
+    rest = [c for c, mr in entries if mr == 0]
+    buckets = [[] for _ in range(n)]
+    weights = [0] * n
+    start = 1 if large else 0
+    if large:
+        buckets[0].extend(large)
+    for c in sorted(rest, key=lambda c: (-case_weight(c), c.name)):
+        j = min(range(start, n), key=lambda k: (weights[k], len(buckets[k]), k))
+        buckets[j].append(c)
+        weights[j] += case_weight(c)
+    chosen = {c.name for c in buckets[i - 1]}
+    return [c for c, _ in entries if c.name in chosen]
+
+
 def read_cases(only, shard=None, compact=False):
-    cases = []
+    entries = []
     for l in open(TSV, encoding="utf-8").read().split("\n"):
         if not l.strip() or l.startswith("#"):
             continue
         p = (l.split("\t") + [""] * 10)[:10]
-        c = Case(p[0], p[1], int(p[2]), p[3], p[4], *(x.replace("\\n", "\n") for x in p[5:8]), p[8], int(p[9] or 0) if compact else 0)
-        if (only is None or re.search(only, c.name)) and in_shard(c.name, shard):
-            cases.append(c)
-    return cases
+        raw_min = int(p[9] or 0)
+        c = Case(p[0], p[1], int(p[2]), p[3], p[4], *(x.replace("\\n", "\n") for x in p[5:8]), p[8], raw_min if compact else 0)
+        entries.append((c, raw_min))
+    return [c for c in shard_cases(entries, shard) if only is None or re.search(only, c.name)]
 
 
 def parse_shard(spec):
@@ -204,10 +245,6 @@ def parse_shard(spec):
     i, n = (int(x) for x in spec.split("/"))
     assert 1 <= i <= n, f"shard {spec}"
     return i, n
-
-
-def in_shard(name, shard):
-    return shard is None or zlib.crc32(name.encode()) % shard[1] == shard[0] - 1
 
 
 def allowance(slope):
@@ -238,7 +275,7 @@ def slope_case(sizes, name, setup, warm, op, first=0, control=False, repeats=RUN
             if control:
                 control_table(n)
             elif uses("{m}", setup, warm, op) or uses("{s}", setup, warm, op):
-                copy_table(n, uses("{m}", setup, warm, op))
+                copy_table(n, uses("{m}", setup, warm, op), uses("_bm", setup, warm, op) or uses("@@>", setup, warm, op))
             runs.append(measure_mb(setup.removeprefix("@other ").format(**fmt), warm if warm == "=" else warm.format(**fmt), op.format(**fmt), settings))
         peaks.append(min(r[0] for r in runs))
         highs.append(max(r[0] for r in runs))
@@ -314,8 +351,16 @@ def sizes_of(rows):
 
 
 def build_all(rows, cases):
-    for n in sorted({n for c in cases for n in sizes_of(max(c.min_rows, rows))}):
-        build_tables(n)
+    by_size = {}
+    for c in cases:
+        for n in sizes_of(max(c.min_rows, rows)):
+            need_d, need_bm = by_size.get(n, (False, False))
+            by_size[n] = (need_d or case_uses_d(c), need_bm or case_uses_bm(c))
+    if not by_size:
+        return
+    with concurrent.futures.ThreadPoolExecutor(len(by_size)) as ex:
+        for f in [ex.submit(build_tables, n, need_d, need_bm) for n, (need_d, need_bm) in sorted(by_size.items())]:
+            f.result()
 
 
 def run(rows, only, shard, reverse, compact):
@@ -401,6 +446,16 @@ def selftest():
         assert not re.search(r"(?i)\bset (work_mem|maintenance_work_mem)", c.setup + c.warm + c.op), f"{c.name}: the gate sets the memory settings"
     for k in (1, 2, 3, 4):
         assert sorted(c.name for i in range(1, k + 1) for c in read_cases(None, (i, k))) == sorted(names), f"{k} shards are the cases, each once"
+        for i in range(1, k + 1):
+            assert [c.name for c in read_cases(None, (i, k), compact=False)] == [c.name for c in read_cases(None, (i, k), compact=True)], f"shard {i}/{k} matches across compact"
+    s4 = [read_cases(None, (i, 4), compact=True) for i in range(1, 5)]
+    assert all(c.min_rows > 0 for c in s4[0]) and s4[0], "shard 1/4 holds the MIN_ROWS > 0 cases"
+    assert all(c.min_rows == 0 for shard_list in s4[1:] for c in shard_list), "shards 2..4 hold no MIN_ROWS > 0 cases"
+    w = [sum(case_weight(c) for c in shard_list) for shard_list in s4[1:]]
+    assert max(w) - min(w) <= 4, f"shards 2..4 weights skewed: {w}"
+    assert case_uses_d(Case("a", "slope", 12, "sampled", "clean", "", "select 1 from {d};", "", "")) and not case_uses_d(case)
+    assert case_uses_bm(Case("a", "slope", 12, "sampled", "clean", "", "select 1 from {f} where title @@> 'a';", "", ""))
+    assert case_uses_bm(Case("a", "slope", 12, "sampled", "clean", "", "select sift.verify('{m}_bm');", "", "")) and not case_uses_bm(case)
     print("mem-slope selftest: ok")
     return 0
 

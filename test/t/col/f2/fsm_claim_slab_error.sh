@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # A metadata slab claimed from a free extent of its class (core/f2/fsm/slab.c): the extent leaves its list in the record that makes it the slab, so an error between the two (the injection point
 # sift-fsm-claim-slab, PostgreSQL built with --enable-injection-points: scripts/build/pg-assert.sh --inject) leaves it free in its list, never in neither, and the next claim takes it.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"

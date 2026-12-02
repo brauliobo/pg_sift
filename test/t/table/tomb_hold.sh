@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # The time the rewrite of the tombstone log holds the exclusive lock of the log (the test build logs it) follows the entries appended while the new log is built, not the
 # entries of the log: VACUUM with a transaction open that keeps every entry (so the new log is as long as the old), the log in runs on temp files (sift.backend_cache_kb 1 MB),
@@ -11,8 +12,7 @@ PH_TOMB=7
 APPENDS=300
 # Format 1: the tombstone log and the rewrite that holds its lock; Format 2 keeps its deletes in deletion vectors and has no such log
 node_init primary 2 "autovacuum = off
-sift.test_create_format1 = on
-max_wal_size = 4GB"
+sift.test_create_format1 = on"
 node_start primary || bail "primary start failed"
 D=$(dir primary)
 sql primary "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "setup failed"
@@ -31,7 +31,7 @@ release() {
 }
 waiting_at() { [[ $(sql primary "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = $((GATE + $1))") -ge 1 ]]; }
 # the last rewrite of the log: "exclusive hold H us, T entries appended meanwhile, K kept"
-last_rewrite() { grep "sift tomb rewrite" "$D/postgres.log" | tail -1; }
+last_rewrite() { node_log primary | grep "sift tomb rewrite" | tail -1; }
 field() { sed -E "s/.*exclusive hold ([0-9]+) us, ([0-9]+) entries appended meanwhile, ([0-9]+) kept.*/\\$1/" <<<"$(last_rewrite)"; }
 
 # a table of n + 1000 rows: 500 deleted before a snapshot opens (the rewrite drops them) and n under it (it keeps them: the new log is as long as the old)

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # Writers of disjoint rows of a sift_table and of a UNIQUE sift_col index do not meet in shared memory or in the lock manager. A transaction that holds a few rows takes no page lock of the lock
 # manager for the intention of its row locks (they are shared-memory records until a partition or the relation is held); 16 clients that update disjoint rows add up exactly and scale; 16 clients that
@@ -15,7 +16,7 @@ max_connections = 100
 deadlock_timeout = 200ms"
 node_start rc || bail "start failed"
 D=$(dir rc)
-CONN=(-h "$D/sock" -p "$(port rc)" -U postgres -d postgres)
+CONN=(-h "$(node_sock rc)" -p "$(port rc)" -U postgres -d "$(node_db rc)")
 sql rc "CREATE EXTENSION pg_sift_test CASCADE" \
 	"CREATE TABLE h (id int PRIMARY KEY, v bigint NOT NULL) USING sift_table" \
 	"INSERT INTO h SELECT g, 0 FROM generate_series(1, 16000) g" \
@@ -100,7 +101,7 @@ wait "$bpid"; brc=$?
 tx=$(sed -n 's/^number of transactions actually processed: //p' "$D/upd16.out")
 out=$(sql rc "SELECT sum(v) FROM h")
 check "16 clients that update disjoint rows add up exactly" test "$out" == "$tx"
-check "and none of them failed or met a deadlock" test "$brc" -eq 0 -a "$(grep -c 'deadlock detected' "$D/postgres.log")" -eq 0
+check "and none of them failed or met a deadlock" test "$brc" -eq 0 -a "$(node_log rc | grep -c 'deadlock detected')" -eq 0
 check "no page lock for the intention of the row locks was seen while they ran" test "$polls" -eq 0
 t1=$(tps "$D/lock1.out"); t16=$(tps "$D/lock16.out")
 out="1 client $t1 tps, 16 clients $t16 tps"

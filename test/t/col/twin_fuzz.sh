@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # The order arrays of a sift_col index against its b-tree and heap twins under churn (test/fuzz/col_twin.py): INSERT, DELETE, UPDATE (of a key and not), upsert,
 # an aborted transaction, repeated updates of one row, promotion, VACUUM, sift.maintain (the fold of the marks of the log on Format 1), merge and REINDEX in a random order, with track_changes on and off,
 # and a long snapshot reader; after every step the ordered rows of top-N, OFFSET, range, IN list, group and NULL-region queries must be the same
@@ -13,15 +14,14 @@ ROWS=$(knob SIFT_FUZZ_ROWS 30000 12000)
 STEPS=$(knob SIFT_FUZZ_STEPS 10 6)
 FORMAT=${SIFT_TEST_FORMAT:-$([[ ${SIFT_FORMAT:-2} == 1 ]] && echo f1 || echo f2)}
 
-node_init cf 5 "max_wal_size = 512MB
-shared_buffers = 128MB
+node_init cf 5 "autovacuum = off
 max_locks_per_transaction = 256"
 node_start cf || bail "start failed"
 sql cf "CREATE EXTENSION pg_sift" >/dev/null || bail "extension failed"
 [[ $FORMAT == release ]] || sql cf "CREATE EXTENSION pg_sift_test" >/dev/null || bail "test extension failed"
 plan 1
 
-out=$(PGHOST=$(dir cf)/sock PGPORT=$(port cf) PGUSER=postgres SIFT_FUZZ_OUT=$(dir cf)/fuzz \
+out=$(PGHOST=$(node_sock cf) PGPORT=$(port cf) PGUSER=postgres PGDATABASE=$(node_db cf) SIFT_FUZZ_OUT=$(dir cf)/fuzz \
 	python3 -I "$REPO/test/fuzz/col_twin.py" --format "$FORMAT" --seeds "$SEEDS" --rows "$ROWS" --steps "$STEPS" 2>&1)
 rc=$?
 diag "$(grep -E 'FAIL|^seed=' <<<"$out" | cut -c1-400)"
