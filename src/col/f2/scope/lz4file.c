@@ -138,7 +138,8 @@ sift_lz4r_open(SiftLz4Reader *r, BufFile *f, uint64 disk_len)
 
 	memset(r, 0, sizeof(*r));
 	r->file = f;
-	r->rblk = UINT32_MAX;
+	for (uint32 i = 0; i < SIFT_LZ4F_CACHE_SLOTS; i++)
+		r->rblk[i] = UINT32_MAX;
 	SIFT_INVARIANT(disk_len >= sizeof(ft), "lz4file: truncated file (%llu bytes)", (unsigned long long) disk_len);
 	sift_f2_scope_file_seek(f, disk_len - sizeof(ft));
 	BufFileReadExact(f, &ft, sizeof(ft));
@@ -149,13 +150,54 @@ sift_lz4r_open(SiftLz4Reader *r, BufFile *f, uint64 disk_len)
 	{
 		Size		off_bytes = sizeof(uint64) * ((Size) r->nblks + 1);
 
+		r->nslots = Min(r->nblks, (uint32) SIFT_LZ4F_CACHE_SLOTS);
 		r->blk_off = palloc(off_bytes);
 		r->blk_lz4 = palloc(r->nblks);
-		r->rbuf = palloc(SIFT_LZ4F_BLK);
+		r->rbuf = palloc((Size) r->nslots * SIFT_LZ4F_BLK);
 		sift_f2_scope_file_seek(f, ft.dir_off);
 		BufFileReadExact(f, r->blk_off, off_bytes);
 		BufFileReadExact(f, r->blk_lz4, r->nblks);
 	}
+}
+
+static uint32
+lz4r_fetch_block(SiftLz4Reader *r, uint32 blk, uint32 blk_raw)
+{
+	uint32		victim = 0;
+	uint64		foff;
+	uint32		clen;
+	char	   *slot_buf;
+
+	for (uint32 i = 0; i < r->nslots; i++)
+	{
+		if (r->rblk[i] == blk)
+		{
+			r->rlru[i] = ++r->lru_clock;
+			return i;
+		}
+		if (r->rblk[i] == UINT32_MAX || (r->rblk[victim] != UINT32_MAX && r->rlru[i] < r->rlru[victim]))
+			victim = i;
+	}
+	foff = r->blk_off[blk];
+	clen = (uint32) (r->blk_off[blk + 1] - foff);
+	slot_buf = r->rbuf + (Size) victim * SIFT_LZ4F_BLK;
+	sift_f2_scope_file_seek(r->file, foff);
+	if (r->blk_lz4[blk])
+	{
+		char	   *cbuf = palloc(clen);
+
+		BufFileReadExact(r->file, cbuf, clen);
+		SIFT_INVARIANT(sift_colz_decompress(SIFT_CC_ALG_LZ4, cbuf, clen, slot_buf, blk_raw),
+					   "lz4file: damaged LZ4 block");
+		pfree(cbuf);
+	}
+	else
+		BufFileReadExact(r->file, slot_buf, blk_raw);
+	r->rblk[victim] = blk;
+	r->rlru[victim] = ++r->lru_clock;
+	r->blks_decompressed++;
+	r->bytes_decompressed += blk_raw;
+	return victim;
 }
 
 void
@@ -170,27 +212,9 @@ sift_lz4r_read(void *arg, uint64 off, uint64 len, void *dst)
 		uint32		boff = (uint32) (off % SIFT_LZ4F_BLK);
 		uint32		blk_raw = (uint32) Min((uint64) SIFT_LZ4F_BLK, r->raw_len - (uint64) blk * SIFT_LZ4F_BLK);
 		uint32		take = (uint32) Min((uint64) (blk_raw - boff), len);
+		uint32		slot = lz4r_fetch_block(r, blk, blk_raw);
 
-		if (r->rblk != blk)
-		{
-			uint64		foff = r->blk_off[blk];
-			uint32		clen = (uint32) (r->blk_off[blk + 1] - foff);
-
-			sift_f2_scope_file_seek(r->file, foff);
-			if (r->blk_lz4[blk])
-			{
-				char	   *cbuf = palloc(clen);
-
-				BufFileReadExact(r->file, cbuf, clen);
-				SIFT_INVARIANT(sift_colz_decompress(SIFT_CC_ALG_LZ4, cbuf, clen, r->rbuf, blk_raw),
-							   "lz4file: damaged LZ4 block");
-				pfree(cbuf);
-			}
-			else
-				BufFileReadExact(r->file, r->rbuf, blk_raw);
-			r->rblk = blk;
-		}
-		memcpy(out, r->rbuf + boff, take);
+		memcpy(out, r->rbuf + (Size) slot * SIFT_LZ4F_BLK + boff, take);
 		off += take;
 		out += take;
 		len -= take;
@@ -207,5 +231,6 @@ sift_lz4r_close(SiftLz4Reader *r)
 	if (r->rbuf != NULL)
 		pfree(r->rbuf);
 	memset(r, 0, sizeof(*r));
-	r->rblk = UINT32_MAX;
+	for (uint32 i = 0; i < SIFT_LZ4F_CACHE_SLOTS; i++)
+		r->rblk[i] = UINT32_MAX;
 }
