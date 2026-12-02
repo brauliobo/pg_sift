@@ -13,6 +13,9 @@
 
 #ifdef __GLIBC__
 #include <malloc.h>
+#if __GLIBC_PREREQ(2, 33)
+#define SIFT_HAVE_MALLINFO2 1
+#endif
 #endif
 
 #include "core/memtrack.h"
@@ -198,11 +201,9 @@ sift_mem_trim_os(void)
 void
 sift_mem_trim_if_free(Size min_free_bytes)
 {
-#ifdef __GLIBC__
-#if __GLIBC_PREREQ(2, 33)
+#ifdef SIFT_HAVE_MALLINFO2
 	if (mallinfo2().fordblks >= min_free_bytes)
 		sift_mem_trim_os();
-#endif
 #endif
 }
 
@@ -231,7 +232,7 @@ sift_mem_release_os(Size freed_bytes)
 	trim_accum += freed_bytes;
 	if (freed_bytes >= peak_thresh || trim_accum >= accum_thresh)
 	{
-#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 33)
+#ifdef SIFT_HAVE_MALLINFO2
 		if (maint_bytes <= ((Size) 4 << 20) || mallinfo2().fordblks >= TRIM_PEAK_BYTES)
 			sift_mem_trim_os();
 		else
