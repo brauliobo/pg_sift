@@ -360,6 +360,7 @@ TESTING_REGRESS += col/f2/arrlen_intexact
 TESTING_REGRESS += col/f2/build_range_partitions
 TESTING_REGRESS += col/f2/build_regress
 TESTING_REGRESS += col/f2/build_shred_stage
+TESTING_REGRESS += col/f2/build_stage_temp_epochs
 TESTING_REGRESS += col/f2/cache_lifecycle
 TESTING_REGRESS += col/f2/check_blockmap
 TESTING_REGRESS += col/f2/check_heap
