@@ -7,6 +7,7 @@
 #include "core/host.h"
 
 #include "storage/buffile.h"
+#include "storage/fd.h"
 
 #include "col/f2/cube/int.h"
 #include "core/cmp.h"
@@ -134,6 +135,11 @@ em_spill(SiftEntityMonthAcc *a)
 
 	if (a->n == 0)
 		return;
+	if (temp_file_limit == 0)
+	{
+		em_drop(a);
+		return;
+	}
 	old = MemoryContextSwitchTo(a->mcxt);
 	qsort(a->slots, a->n, sizeof(*a->slots), em_slot_cmp);
 	if (a->spill == NULL)
@@ -173,6 +179,8 @@ em_get(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl)
 	EmKey		k = {entity_id, month_id, is_excl};
 	uint32		at;
 
+	if (a->sparse)
+		return NULL;
 	if (a->ht_cap == 0)
 		em_rehash(a, 256);
 	at = em_hash(&k) & (a->ht_cap - 1);

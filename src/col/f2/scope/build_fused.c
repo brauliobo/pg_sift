@@ -12,6 +12,7 @@
 #include "postgres.h"
 
 #include "storage/buffile.h"
+#include "storage/fd.h"
 #include "utils/snapmgr.h"
 
 #include "col/f2/build/p1_summary.h"
@@ -138,7 +139,7 @@ sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges)
 	SiftF2ScopeFuse *fz;
 	FuseHdr    *h;
 
-	if (sift_f2s_is_table(store) || nranges < 2)
+	if (sift_f2s_is_table(store) || nranges < 2 || temp_file_limit == 0)
 		return NULL;
 	snap = RegisterSnapshot(GetLatestSnapshot());
 	for (int s = 0; s < nscope; s++)
