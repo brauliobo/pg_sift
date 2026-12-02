@@ -330,7 +330,7 @@ cc_cold_leaf(const CcW *w, StringInfo out, int start, const int64 *v, uint32 n, 
 	}
 	if (pin == tag && pin != 0)
 		goto done;
-	if (tag == SIFT_CCN_FORBIT && ((W > 4 && W <= 16) || (more && W > 4 && range <= 0xFFFFFFFFu)))
+	if (tag == SIFT_CCN_FORBIT && (W <= 16 || (more && range <= 0xFFFFFFFFu)))
 	{
 		sift_sb_init(&cand);
 		cc_emit_forbyte(&cand, v, n, min, B);
@@ -342,7 +342,7 @@ cc_cold_leaf(const CcW *w, StringInfo out, int start, const int64 *v, uint32 n, 
 		uint64		drange;
 
 		delta_stats(v, n, &dmin, &drange);
-		if (drange <= 0xFFFFFFFFu && width_of(drange) < B)
+		if (drange <= 0xFFFFFFFFu)
 		{
 			dbyte_node(&cand, v, n, dmin, width_of(drange));
 			pick_offer(&pk, &cand, SIFT_CCN_DELTA_BYTE, gain, true);
