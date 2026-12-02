@@ -17,10 +17,11 @@
 #include "agg/vk/vk.h"
 
 #define SIFT_GPU_SHM_NAME			"sift_gpu_shm"
-#define SIFT_GPU_SHM_VERSION		6
+#define SIFT_GPU_SHM_VERSION		7
 #define SIFT_GPU_SLOTS				8
 /* MEM[MEM-VK-02]: SiftGpuShm staging DSM (SIFT_GPU_SLOTS * 4MiB = 32MiB of pinned shared memory, pages of idle slots dropped from the worker; was 4 * 16MiB) */
 #define SIFT_GPU_STAGE_BYTES		((Size) 4 << 20)
+#define SIFT_GPU_LOCAL_BATCH_BYTES	((uint64) 128 << 20)
 /* MEM[MEM-VK-01]: worker idle tiers (the device gives back its buffers and cache after SIFT_GPU_RELEASE_US without a job, the worker ends after SIFT_GPU_IDLE_US; was 300s with all of it held) */
 #define SIFT_GPU_RELEASE_US			(15 * USECS_PER_SEC)
 #define SIFT_GPU_IDLE_US			(60 * USECS_PER_SEC)
@@ -44,6 +45,7 @@ typedef enum SiftGpuSlotState
 	SIFT_GPU_S_CLAIMED,			/* a backend fills it */
 	SIFT_GPU_S_SUBMITTED,
 	SIFT_GPU_S_RUNNING,
+	SIFT_GPU_S_REQ_PAGE,		/* a request page consumed; worker awaits the next */
 	SIFT_GPU_S_PAGE,			/* a result page awaiting its owner */
 	SIFT_GPU_S_DONE
 } SiftGpuSlotState;
@@ -110,7 +112,22 @@ typedef struct SiftGpuWireJob
 	uint64		gran_off;
 	uint64		ops_off;
 	uint64		pool_off;
+	uint64		wire_bytes;
 } SiftGpuWireJob;
+
+/* Wire bytes of one granule's fixed metadata: header (80), chunk headers (ncols * 88), optional dead bitmap (1024) */
+static inline uint64
+sift_gpu_wire_gran_meta(uint32 ncols, bool has_dead)
+{
+	return (uint64) sizeof(SiftGpuWireGran) + (uint64) ncols * sizeof(SiftGpuWireChunk) + (has_dead ? 1024 : 0);
+}
+
+/* Wire bytes of a job's program ops and constant pool */
+static inline uint64
+sift_gpu_wire_job_overhead(uint32 nops, uint32 npool)
+{
+	return (uint64) TYPEALIGN(8, (Size) nops * 32) + (uint64) TYPEALIGN(8, (Size) npool * 4);
+}
 
 typedef struct SiftGpuSlot
 {
@@ -178,11 +195,42 @@ extern bool sift_gpu_conn_shared(const SiftGpuConn *c);
 extern uint64 sift_gpu_conn_batch_bytes(const SiftGpuConn *c);
 /* resident[i] = 1 when the chunk of keys[i] is on the device now, once its cache is sized for jobs whose tables take `tables` bytes (SiftVkJob.tables) */
 extern void sift_gpu_conn_resident(SiftGpuConn *c, uint64 tables, const SiftVkKey *keys, uint32 n, uint8 *resident);
+typedef enum SiftGpuResPart
+{
+	SIFT_GPU_PART_ACC = 0,
+	SIFT_GPU_PART_CAND,
+	SIFT_GPU_PART_RETRY
+} SiftGpuResPart;
+
+typedef void (*SiftGpuResSink) (SiftGpuResPart part, const void *data, uint32 nrec, uint64 first_rec, void *arg);
+
+extern void sift_gpu_wire_layout(SiftGpuWireJob *wj, const SiftVkJob *job);
+extern void sift_gpu_wire_pack_slice(char *stage, uint64 p0, uint64 p1, const SiftGpuWireJob *wj, const SiftVkJob *job);
+extern bool sift_gpu_wire_pack(char *stage, SiftGpuWireJob *wj, const SiftVkJob *job, const char **why);
+extern bool sift_gpu_slot_req_page(SiftGpuSlot *s, uint32 gen);
+extern bool sift_gpu_slot_stream(SiftGpuShm *shm, SiftGpuSlot *s, uint32 gen, const char *stage, SiftVkResult *res, SiftGpuResSink sink, void *arg);
+extern void sift_gpu_result_feed(const SiftVkJob *job, const SiftVkResult *res, SiftGpuResSink sink, void *arg);
+
+static inline SiftVkResult
+sift_gpu_result_chunk(const SiftVkJob *job, SiftGpuResPart part, const void *data, uint32 nrec)
+{
+	if (part == SIFT_GPU_PART_CAND)
+		return (SiftVkResult) {.cand = (const int64 *) data, .ncand = nrec};
+	{
+		uint32		words = job->mode == SIFT_VK_HASH
+			? (job->finish == SIFT_VK_FIN_DENSE_COUNT ? 1 : job->nkeys + 2 + 3 * job->naggs) : 1 + 3 * job->naggs;
+
+		return (SiftVkResult) {.acc = (const int64 *) data, .ngroups = nrec, .acc_words = nrec * words,
+			.rec_words = job->mode == SIFT_VK_HASH && job->finish != SIFT_VK_FIN_DENSE_COUNT ? words : 0};
+	}
+}
+
 /*
  * Runs the job: the status of sift_vk_run, SIFT_VK_LOST for a worker that is gone, SIFT_GPU_NEED_BYTES when a chunk the job left out (bytes NULL) is not on the device. The result is valid until
  * the next call.
  */
 extern SiftVkStatus sift_gpu_conn_run(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res);
+extern SiftVkStatus sift_gpu_conn_run_stream(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res, SiftGpuResSink sink, void *arg);
 extern const char *sift_gpu_conn_error(const SiftGpuConn *c);
 
 #endif							/* SIFT_AGG_GPU_SHM_H */

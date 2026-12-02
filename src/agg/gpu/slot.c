@@ -14,6 +14,11 @@
 #include "utils/wait_event.h"
 
 #include "agg/gpu/slot.h"
+#include "agg/vk/layout.h"
+
+StaticAssertDecl(SIFT_VK_OP_WORDS * 4 == 32, "wire job overhead matches SIFT_VK_OP_WORDS");
+StaticAssertDecl(sizeof(SiftGpuWireGran) == 80, "wire granule size matches budget");
+StaticAssertDecl(sizeof(SiftGpuWireChunk) == 88, "wire chunk size matches budget");
 
 #define WAIT_SLICE_MS			5
 /* A backend that finds every slot busy waits this long, then gives its job to the CPU: a slot is held for a whole job, often longer */
@@ -117,7 +122,7 @@ sift_gpu_slot_wait(SiftGpuShm *shm, SiftGpuSlot *s, uint32 gen)
 		uint64 word = sift_gpu_slot_read(s);
 		SiftGpuSlotState st = sift_gpu_slot_state(word);
 
-		if (sift_gpu_slot_gen(word) == gen && (st == SIFT_GPU_S_PAGE || st == SIFT_GPU_S_DONE))
+		if (sift_gpu_slot_gen(word) == gen && (st == SIFT_GPU_S_REQ_PAGE || st == SIFT_GPU_S_PAGE || st == SIFT_GPU_S_DONE))
 		{
 			pg_read_barrier();
 			return st;
@@ -130,10 +135,10 @@ sift_gpu_slot_wait(SiftGpuShm *shm, SiftGpuSlot *s, uint32 gen)
 	}
 }
 
-bool
-sift_gpu_slot_page(SiftGpuSlot *s, uint32 gen)
+static bool
+slot_handoff(SiftGpuSlot *s, uint32 gen, SiftGpuSlotState st)
 {
-	sift_gpu_slot_set(s, gen, SIFT_GPU_S_PAGE);
+	sift_gpu_slot_set(s, gen, st);
 	SetLatch(&GetPGProcByNumber(s->owner_procno)->procLatch);
 	for (;;)
 	{
@@ -149,6 +154,298 @@ sift_gpu_slot_page(SiftGpuSlot *s, uint32 gen)
 		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, WAIT_SLICE_MS, PG_WAIT_EXTENSION);
 		CHECK_FOR_INTERRUPTS();
 	}
+}
+
+bool
+sift_gpu_slot_page(SiftGpuSlot *s, uint32 gen)
+{
+	return slot_handoff(s, gen, SIFT_GPU_S_PAGE);
+}
+
+bool
+sift_gpu_slot_req_page(SiftGpuSlot *s, uint32 gen)
+{
+	return slot_handoff(s, gen, SIFT_GPU_S_REQ_PAGE);
+}
+
+static uint32
+acc_rec_bytes(SiftVkMode mode, uint32 naggs, uint32 rec_words)
+{
+	if (rec_words > 0)
+		return rec_words * 8;
+	if (mode == SIFT_VK_DENSE || mode == SIFT_VK_UNGROUPED)
+		return (1 + 3 * naggs) * 8;
+	return 8;
+}
+
+typedef struct StreamPart
+{
+	SiftGpuResPart kind;
+	uint64		total;
+	uint64		rec_idx;
+	uint32		rec_bytes;
+	uint32		carry;
+	int64		spill[SIFT_VK_RETRY_WORDS];
+} StreamPart;
+
+static void
+stream_part_feed(StreamPart *sp, const char *src, uint64 len, SiftGpuResSink sink, void *arg)
+{
+	char	   *spill = (char *) sp->spill;
+
+	if (sp->carry > 0)
+	{
+		uint32		take = (uint32) Min(len, sp->rec_bytes - sp->carry);
+
+		memcpy(spill + sp->carry, src, take);
+		sp->carry += take;
+		src += take;
+		len -= take;
+		if (sp->carry == sp->rec_bytes)
+		{
+			sink(sp->kind, spill, 1, sp->rec_idx++, arg);
+			sp->carry = 0;
+		}
+	}
+	if (len >= sp->rec_bytes)
+	{
+		uint32		nrec = (uint32) (len / sp->rec_bytes);
+		uint64		nbytes = (uint64) nrec * sp->rec_bytes;
+
+		sink(sp->kind, src, nrec, sp->rec_idx, arg);
+		sp->rec_idx += nrec;
+		src += nbytes;
+		len -= nbytes;
+	}
+	if (len > 0)
+	{
+		memcpy(spill, src, len);
+		sp->carry = (uint32) len;
+	}
+}
+
+bool
+sift_gpu_slot_stream(SiftGpuShm *shm, SiftGpuSlot *s, uint32 gen, const char *stage, SiftVkResult *res, SiftGpuResSink sink, void *arg)
+{
+	StreamPart	parts[3] = {
+		{.kind = SIFT_GPU_PART_ACC, .total = s->acc_bytes, .rec_bytes = acc_rec_bytes(s->job.mode, s->job.naggs, s->res.rec_words)},
+		{.kind = SIFT_GPU_PART_CAND, .total = s->cand_bytes, .rec_bytes = 16},
+		{.kind = SIFT_GPU_PART_RETRY, .total = (uint64) s->res.retry_words * 8, .rec_bytes = SIFT_VK_RETRY_WORDS * 8}
+	};
+	uint64		bytes = parts[0].total + parts[1].total + parts[2].total;
+	uint64		part_rem = parts[0].total;
+	int			pi = 0;
+
+	for (int i = 0; i < 3; i++)
+		if (parts[i].rec_bytes == 0 || parts[i].rec_bytes > sizeof(parts[i].spill) || parts[i].total % parts[i].rec_bytes != 0)
+			parts[i].rec_bytes = 1;
+	*res = s->res;
+	res->acc = NULL;
+	res->cand = NULL;
+	res->retry = NULL;
+	for (uint64 off = 0; off < bytes;)
+	{
+		uint64		n = Min(bytes - off, SIFT_GPU_STAGE_BYTES);
+		uint64		pos = 0;
+
+		while (pos < n && pi < 3)
+		{
+			uint64		chunk;
+
+			if (part_rem == 0)
+			{
+				if (++pi < 3)
+					part_rem = parts[pi].total;
+				continue;
+			}
+			chunk = Min(n - pos, part_rem);
+			if (sink != NULL)
+				stream_part_feed(&parts[pi], stage + pos, chunk, sink, arg);
+			pos += chunk;
+			part_rem -= chunk;
+		}
+		off += n;
+		if (off < bytes)
+		{
+			if (!sift_gpu_slot_move(s, gen, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING))
+				return false;
+			SetLatch(&GetPGProcByNumber(shm->worker_procno)->procLatch);
+			if (sift_gpu_slot_wait(shm, s, gen) == SIFT_GPU_S_FREE || !sift_gpu_result_has_data(s->status))
+				return false;
+		}
+	}
+	return true;
+}
+
+void
+sift_gpu_result_feed(const SiftVkJob *job, const SiftVkResult *res, SiftGpuResSink sink, void *arg)
+{
+	if (res->acc != NULL && res->acc_words > 0)
+	{
+		uint32		rb = acc_rec_bytes(job->mode, job->naggs, res->rec_words);
+		uint64		bytes = (uint64) res->acc_words * 8;
+
+		sink(SIFT_GPU_PART_ACC, res->acc, (uint32) (bytes / rb), 0, arg);
+	}
+	if (res->cand != NULL && res->ncand > 0)
+		sink(SIFT_GPU_PART_CAND, res->cand, res->ncand, 0, arg);
+	if (res->retry != NULL && res->retry_words > 0)
+		sink(SIFT_GPU_PART_RETRY, res->retry, res->retry_words / SIFT_VK_RETRY_WORDS, 0, arg);
+}
+
+static void
+wire_emit(char *stage, uint64 p0, uint64 p1, uint64 *pos, const void *src, uint64 len)
+{
+	uint64		cur = *pos;
+	uint64		end = cur + len;
+
+	*pos = end;
+	if (end <= p0 || cur >= p1 || len == 0)
+		return;
+	{
+		uint64		lo = Max(cur, p0);
+		uint64		hi = Min(end, p1);
+
+		if (src != NULL)
+			memcpy(stage + (lo - p0), (const char *) src + (lo - cur), hi - lo);
+		else
+			memset(stage + (lo - p0), 0, hi - lo);
+	}
+}
+
+void
+sift_gpu_wire_layout(SiftGpuWireJob *wj, const SiftVkJob *job)
+{
+	uint64		nchunks = 0,
+				ndead = 0,
+				data = 0,
+				off;
+
+	for (uint32 g = 0; g < job->ngran; g++)
+	{
+		ndead += job->gran[g].dead != NULL;
+		for (uint32 c = 0; c < job->ncols; c++)
+		{
+			const SiftVkChunk *ch = job->gran[g].col[c];
+
+			nchunks += ch != NULL;
+			data += ch != NULL && ch->bytes != NULL ? (uint64) TYPEALIGN(8, (Size) ch->len) : 0;
+		}
+	}
+	wj->chunk_off = 0;
+	wj->gran_off = nchunks * sizeof(SiftGpuWireChunk);
+	wj->ops_off = wj->gran_off + (uint64) job->ngran * sizeof(SiftGpuWireGran);
+	wj->pool_off = wj->ops_off + (uint64) TYPEALIGN(8, (Size) job->nops * SIFT_VK_OP_WORDS * 4);
+	off = wj->pool_off + (uint64) TYPEALIGN(8, (Size) job->npool * 4);
+	wj->wire_bytes = off + ndead * 1024 + data;
+	wj->mode = job->mode;
+	wj->ncols = job->ncols;
+	wj->ngran = job->ngran;
+	wj->nchunks = (uint32) nchunks;
+	wj->nops = job->nops;
+	wj->npool = job->npool;
+	wj->where_slot = job->where_slot;
+	wj->nkeys = job->nkeys;
+	memcpy(wj->key_reg, job->key_reg, sizeof(wj->key_reg));
+	wj->naggs = job->naggs;
+	memcpy(wj->agg, job->agg, sizeof(wj->agg));
+	memcpy(wj->dense_kmin, job->dense_kmin, sizeof(wj->dense_kmin));
+	memcpy(wj->dense_span, job->dense_span, sizeof(wj->dense_span));
+	wj->est_groups = job->est_groups;
+	wj->tables = job->tables;
+	wj->finish = job->finish;
+	wj->partial = job->partial;
+	wj->topk = job->topk;
+	wj->topn_k = job->topn_k;
+	wj->topn_desc = job->topn_desc;
+	wj->topn_nulls = job->topn_nulls;
+	wj->sort_float = job->sort_float;
+	wj->sort_reg = job->sort_reg;
+	wj->max_cand = job->max_cand;
+	wj->tab = job->tab;
+}
+
+void
+sift_gpu_wire_pack_slice(char *stage, uint64 p0, uint64 p1, const SiftGpuWireJob *wj, const SiftVkJob *job)
+{
+	uint64		ops_bytes = (uint64) job->nops * SIFT_VK_OP_WORDS * 4;
+	uint64		pool_bytes = (uint64) job->npool * 4;
+	uint64		dead_base = wj->pool_off + (uint64) TYPEALIGN(8, (Size) pool_bytes);
+	uint64		ndead = 0,
+				data_off,
+				dead_off,
+				pos = 0;
+	uint32		k = 0;
+
+	for (uint32 g = 0; g < job->ngran; g++)
+		ndead += job->gran[g].dead != NULL;
+	data_off = dead_base + ndead * 1024;
+	for (uint32 g = 0; g < job->ngran; g++)
+		for (uint32 c = 0; c < job->ncols; c++)
+		{
+			const SiftVkChunk *ch = job->gran[g].col[c];
+			SiftGpuWireChunk wc;
+
+			if (ch == NULL)
+				continue;
+			wc = (SiftGpuWireChunk) {ch->key, ch->len, ch->enc, ch->flags, ch->nrows, ch->nnonnull, ch->vlen, ch->rawlen, ch->w, ch->base, SIFT_GPU_NOT_THERE};
+			if (ch->bytes != NULL)
+			{
+				wc.data_off = data_off;
+				data_off += (uint64) TYPEALIGN(8, (Size) ch->len);
+			}
+			wire_emit(stage, p0, p1, &pos, &wc, sizeof(wc));
+		}
+	dead_off = dead_base;
+	for (uint32 g = 0; g < job->ngran; g++)
+	{
+		const SiftVkGranule *sg = &job->gran[g];
+		SiftGpuWireGran wg = {.id = sg->id, .nrows = sg->nrows, .dead_off = SIFT_GPU_NOT_THERE};
+
+		if (sg->dead != NULL)
+		{
+			wg.dead_off = dead_off;
+			dead_off += 1024;
+		}
+		for (uint32 c = 0; c < SIFT_VK_MAXCOLS; c++)
+		{
+			const SiftVkChunk *ch = c < job->ncols ? sg->col[c] : NULL;
+
+			wg.col[c] = ch == NULL ? UINT32_MAX : k++;
+		}
+		wire_emit(stage, p0, p1, &pos, &wg, sizeof(wg));
+	}
+	wire_emit(stage, p0, p1, &pos, job->ops, ops_bytes);
+	wire_emit(stage, p0, p1, &pos, NULL, (uint64) TYPEALIGN(8, (Size) ops_bytes) - ops_bytes);
+	wire_emit(stage, p0, p1, &pos, job->pool, pool_bytes);
+	wire_emit(stage, p0, p1, &pos, NULL, (uint64) TYPEALIGN(8, (Size) pool_bytes) - pool_bytes);
+	for (uint32 g = 0; g < job->ngran; g++)
+		if (job->gran[g].dead != NULL)
+			wire_emit(stage, p0, p1, &pos, job->gran[g].dead, 1024);
+	for (uint32 g = 0; g < job->ngran; g++)
+		for (uint32 c = 0; c < job->ncols; c++)
+		{
+			const SiftVkChunk *ch = job->gran[g].col[c];
+
+			if (ch != NULL && ch->bytes != NULL)
+			{
+				wire_emit(stage, p0, p1, &pos, ch->bytes, ch->len);
+				wire_emit(stage, p0, p1, &pos, NULL, (uint64) TYPEALIGN(8, (Size) ch->len) - ch->len);
+			}
+		}
+}
+
+bool
+sift_gpu_wire_pack(char *stage, SiftGpuWireJob *wj, const SiftVkJob *job, const char **why)
+{
+	sift_gpu_wire_layout(wj, job);
+	if (wj->wire_bytes > SIFT_GPU_STAGE_BYTES)
+	{
+		*why = "the job does not fit the staging area of the worker";
+		return false;
+	}
+	sift_gpu_wire_pack_slice(stage, 0, wj->wire_bytes, wj, job);
+	return true;
 }
 
 bool

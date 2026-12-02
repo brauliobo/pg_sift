@@ -61,7 +61,7 @@ sift_gpu_agg_init_gucs(void)
 
 #define HASH_EST_FACTOR				1.5
 #define CACHE_USE					0.75	/* of the device cache one job's decoded chunks may take: none of them is then evicted by the job itself */
-#define GRANULES_PER_JOB_SHARED		1024
+#define GRANULES_PER_JOB_SHARED		16384
 #define GRANULES_PER_JOB_LOCAL		16384
 #define TOPK_MAX					1024	/* the K of an ORDER BY .. LIMIT K the device keeps (agg/vk/run.c reads back about 4K groups) */
 typedef struct Exec
@@ -90,6 +90,7 @@ typedef struct Exec
 	uint64		cache_limit;
 	SiftVkKey  *keys;
 	uint8	   *resident;
+	uint32		stream_gid0;
 } Exec;
 
 /* MEM[MEM-VK-11]: GPU aggregation decline path (sift_gpu_f2_free gives the whole plan back before the CPU scan runs: nothing of the plan stays in the query's context) */
@@ -479,14 +480,51 @@ count_run(SiftGpuRun *run, const SiftVkResult *res)
 		(&run->times.stage_ms)[i] += (&res->times.stage_ms)[i];
 }
 
+static void
+take_retry_chunk(Exec *x, uint32 g0, const uint64 *retry, uint32 ngran)
+{
+	if (x->run->retry == NULL)
+		x->run->retry = palloc0((Size) x->plan->ngran * sizeof(*x->run->retry));
+	for (uint32 i = 0; i < ngran; i++, g0++)
+	{
+		const uint64 *mask = retry + (uint64) i * SIFT_VK_RETRY_WORDS;
+
+		for (uint32 w = 0; w < SIFT_VK_RETRY_WORDS; w++)
+			if (mask[w])
+			{
+				x->run->retry[g0] = memcpy(palloc(SIFT_VK_RETRY_WORDS * sizeof(uint64)), mask, SIFT_VK_RETRY_WORDS * sizeof(uint64));
+				break;
+			}
+	}
+}
+
+typedef struct StreamTake { Exec *x; const SiftVkJob *job; uint32 g0; void (*take) (Exec *, const SiftVkResult *, void *); void *arg; } StreamTake;
+
+static void
+stream_sink(SiftGpuResPart part, const void *data, uint32 nrec, uint64 first_rec, void *arg)
+{
+	StreamTake *st = arg;
+	SiftVkResult r;
+
+	if (part == SIFT_GPU_PART_RETRY)
+		return take_retry_chunk(st->x, st->g0 + (uint32) first_rec, (const uint64 *) data, nrec);
+	r = sift_gpu_result_chunk(st->job, part, data, nrec);
+	st->x->stream_gid0 = (uint32) first_rec;
+	st->take(st->x, &r, st->arg);
+}
+
 /* Granules [g0, g1) loaded and run as job; a chunk the device no longer holds is sent, a table too small is made larger once (as far as the memory of the device allows it of a job that ends with less than the groups). *why is set for what the CPU must take over */
 static SiftVkStatus
-run_range(Exec *x, SiftVkJob *job, uint32 g0, uint32 gmax, uint32 *g1, SiftVkResult *res, const char **why)
+run_range(Exec *x, SiftVkJob *job, uint32 g0, uint32 gmax, bool whole, uint32 *g1, SiftVkResult *res,
+		  void (*take) (Exec *, const SiftVkResult *, void *), void *arg, const char **why)
 {
 	SiftGpuPlan *p = x->plan;
-	uint64		first = (uint64) g0 * p->ncols;
-	bool		elide = true,
-				grown = false;
+	uint64		first = (uint64) g0 * p->ncols,
+				cap = whole ? SIFT_GPU_LOCAL_BATCH_BYTES : sift_gpu_conn_batch_bytes(x->conn),
+				fixed = !whole && sift_gpu_conn_shared(x->conn) ? sift_gpu_wire_job_overhead(job->nops, job->npool) : 0,
+				limit = cap > fixed ? cap - fixed : 0;
+	StreamTake	st_ctx = {x, job, g0, take, arg};
+	bool		elide = true, grown = false;
 	SiftVkStatus st;
 
 	sift_gpu_conn_resident(x->conn, job->tables, x->keys + first, (gmax - g0) * p->ncols, x->resident + first);
@@ -494,12 +532,12 @@ run_range(Exec *x, SiftVkJob *job, uint32 g0, uint32 gmax, uint32 *g1, SiftVkRes
 	{
 		SiftVkJob	larger = *job;
 
-		if (!p->ops->load(p, g0, gmax, sift_gpu_conn_batch_bytes(x->conn), elide ? x->resident : NULL, g1, why))
+		if (!p->ops->load(p, g0, gmax, limit, elide ? x->resident : NULL, g1, why))
 			return SIFT_VK_DECODE;
 		job->gran = &p->gran[g0];
 		job->ngran = *g1 - g0;
 		p->ops->tab_key(p, g0, *g1, &job->tab);
-		st = sift_gpu_conn_run(x->conn, job, res);
+		st = sift_gpu_conn_run_stream(x->conn, job, res, take != NULL ? stream_sink : NULL, &st_ctx);
 		p->ops->unload(p);
 		larger.est_groups = Min(job->est_groups * 8, Max(p->rows, (uint64) 1024));
 		if (st == SIFT_GPU_NEED_BYTES && elide)
@@ -524,55 +562,35 @@ status_why(Exec *x, SiftVkStatus st)
 	return (uint32) st < lengthof(why) && why[st] != NULL ? why[st] : sift_gpu_conn_error(x->conn);
 }
 
-static void
-take_retry(Exec *x, uint32 g0, const SiftVkResult *res)
+static const char *
+run_finish(Exec *x, SiftVkStatus st, const SiftVkResult *res, const char *why)
 {
-	x->run->partial_jobs++;
-	if (x->run->retry == NULL)
-		x->run->retry = palloc0((Size) x->plan->ngran * sizeof(*x->run->retry));
-	for (uint32 off = 0; off < res->retry_words; off += SIFT_VK_RETRY_WORDS, g0++)
-	{
-		const uint64 *mask = res->retry + off;
-
-		for (uint32 w = 0; w < SIFT_VK_RETRY_WORDS; w++)
-			if (mask[w])
-			{
-				x->run->retry[g0] = memcpy(palloc(SIFT_VK_RETRY_WORDS * sizeof(uint64)), mask,
-										  SIFT_VK_RETRY_WORDS * sizeof(uint64));
-				break;
-			}
-	}
+	if (st == SIFT_VK_PROG_ERROR && res->has_err)
+		raise_program_error(res);
+	if (st == SIFT_VK_PARTIAL)
+		x->run->partial_jobs++;
+	else if (st != SIFT_VK_OK)
+		return why != NULL ? why : status_why(x, st);
+	count_run(x->run, res);
+	return NULL;
 }
 
 /* Runs every granule of the plan as job; NULL when done, else why the CPU must take over (an error of the program is raised) */
 static const char *
 run_all(Exec *x, SiftVkJob *job, void (*take) (Exec *, const SiftVkResult *, void *), void *arg)
 {
-	uint32		g0 = x->glo,
-				g1;
-
-	while (g0 < x->ghi)
+	for (uint32 g0 = x->glo, g1; g0 < x->ghi; g0 = g1)
 	{
 		SiftVkResult res;
 		const char *why = NULL;
-		SiftVkStatus st = run_range(x, job, g0, job_end(x, g0), &g1, &res, &why);
+		SiftVkStatus st = run_range(x, job, g0, job_end(x, g0), false, &g1, &res, take, arg, &why);
 
-		if (st == SIFT_VK_PROG_ERROR && res.has_err)
-			raise_program_error(&res);
-		if (st == SIFT_VK_PARTIAL)
-			take_retry(x, g0, &res);
-		else if (st != SIFT_VK_OK)
-			return why != NULL ? why : status_why(x, st);
-		count_run(x->run, &res);
-		take(x, &res, arg);
-		g0 = g1;
+		if ((why = run_finish(x, st, &res, why)) != NULL)
+			return why;
+		if (take != NULL && res.acc_words == 0 && res.ncand == 0)
+			take(x, &res, arg);
 	}
 	return NULL;
-}
-
-static void
-take_none(Exec *x, const SiftVkResult *res, void *arg)
-{
 }
 
 static bool
@@ -588,10 +606,7 @@ all_resident(const Exec *x)
 	return true;
 }
 
-/*
- * The job over every granule of the plan in one run, for a job whose table is read once, at its end: a job takes only the chunks of its range that fit a staging buffer, and the table of a run of the first
- * of them would be that of a part of the rows. The chunks the device does not hold are brought to it first by a job that counts the rows.
- */
+/* The job over every granule in one run, for a finish read once at its end; cold chunks are primed first. */
 static const char *
 run_whole(Exec *x, SiftVkJob *job, void (*take) (Exec *, const SiftVkResult *, void *), void *arg)
 {
@@ -602,23 +617,19 @@ run_whole(Exec *x, SiftVkJob *job, void (*take) (Exec *, const SiftVkResult *, v
 
 	if (x->ghi == x->glo)
 		return NULL;
-	if (!all_resident(x) && (why = run_all(x, &x->prime, take_none, NULL)) != NULL)
+	if (!all_resident(x) && (why = run_all(x, &x->prime, NULL, NULL)) != NULL)
 		return why;
-	st = run_range(x, job, x->glo, x->ghi, &g1, &res, &why);
-	if (st == SIFT_VK_PROG_ERROR && res.has_err)
-		raise_program_error(&res);
-	if (st == SIFT_VK_PARTIAL)
-		take_retry(x, x->glo, &res);
-	else if (st != SIFT_VK_OK)
-		return why != NULL ? why : status_why(x, st);
-	count_run(x->run, &res);
+	st = run_range(x, job, x->glo, x->ghi, true, &g1, &res, take, arg, &why);
+	if ((why = run_finish(x, st, &res, why)) != NULL)
+		return why;
 	if (g1 < x->ghi && st != SIFT_VK_PARTIAL)
 		return "the chunks of the scan did not all stay on the device";
-	take(x, &res, arg);
+	if (take != NULL && res.acc_words == 0 && res.ncand == 0)
+		take(x, &res, arg);
 	if (g1 < x->ghi)
 	{
-		Exec tail = *x;
-		SiftVkJob remaining = *job;
+		Exec		tail = *x;
+		SiftVkJob	remaining = *job;
 
 		tail.glo = g1;
 		remaining.finish = SIFT_VK_FIN_GROUPS;
@@ -674,12 +685,15 @@ fold_dense(const Exec *x, SiftAggGroup *g, const SiftVkResult *res)
 {
 	const SiftVkJob *j = &x->job;
 	const uint32 stride = 1 + 3 * j->naggs,
+				gid0 = x->main_job && res != NULL ? x->stream_gid0 : 0,
 				ngid = x->main_job ? res->acc_words / stride : x->dgroups;
-	uint32		digit[2] = {0, 0};
+	uint32		digit[2] = {j->nkeys == 1 ? gid0 : j->nkeys == 2 ? gid0 / j->dense_span[1] : 0,
+							j->nkeys == 2 ? gid0 % j->dense_span[1] : 0};
 
-	for (uint32 gid = 0; gid < ngid; gid++)
+	for (uint32 k = 0; k < ngid; k++)
 	{
-		const int64 *w = x->main_job ? res->acc + (uint64) gid * stride : NULL;
+		const uint32 gid = gid0 + k;
+		const int64 *w = x->main_job ? res->acc + (uint64) k * stride : NULL;
 
 		if (x->main_job ? w[0] != 0 : x->dcount[gid] != 0)
 		{
@@ -741,8 +755,8 @@ take_distinct(Exec *x, const SiftVkResult *res, void *arg)
 {
 	if (x->job.nkeys == 0)
 		x->dcount[0] = (int64) res->distinct;
-	else
-		memcpy(x->dcount, res->acc, x->dgroups * sizeof(int64));
+	else if (res->acc != NULL)
+		memcpy(x->dcount + x->stream_gid0, res->acc, (Size) res->acc_words * sizeof(int64));
 }
 
 /* The aggregates, and the counts of distinct values apart from them */
