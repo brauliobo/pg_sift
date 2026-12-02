@@ -552,7 +552,46 @@ sift_damage_report(Relation index)
 struct BufFile
 {
 	FILE	   *fp;
+	size_t		bytes_written;
 };
+
+static size_t pgshim_bf_creates = 0;
+static size_t pgshim_bf_bytes_written = 0;
+static size_t pgshim_bf_live = 0;
+static size_t pgshim_bf_bytes_live = 0;
+static size_t pgshim_bf_peak_bytes_live = 0;
+
+void
+pgshim_buffile_reset_stats(void)
+{
+	pgshim_bf_creates = 0;
+	pgshim_bf_bytes_written = 0;
+	pgshim_bf_peak_bytes_live = pgshim_bf_bytes_live;
+}
+
+size_t
+pgshim_buffile_creates(void)
+{
+	return pgshim_bf_creates;
+}
+
+size_t
+pgshim_buffile_bytes_written(void)
+{
+	return pgshim_bf_bytes_written;
+}
+
+size_t
+pgshim_buffile_live(void)
+{
+	return pgshim_bf_live;
+}
+
+size_t
+pgshim_buffile_peak_bytes_live(void)
+{
+	return pgshim_bf_peak_bytes_live;
+}
 
 BufFile *
 BufFileCreateTemp(bool interXact)
@@ -562,6 +601,9 @@ BufFileCreateTemp(bool interXact)
 	(void) interXact;
 	if (!f || !(f->fp = tmpfile()))
 		pgshim_unreached("BufFileCreateTemp");
+	f->bytes_written = 0;
+	pgshim_bf_creates++;
+	pgshim_bf_live++;
 	return f;
 }
 
@@ -570,6 +612,12 @@ BufFileClose(BufFile *file)
 {
 	if (!file)
 		return;
+	if (pgshim_bf_live > 0)
+		pgshim_bf_live--;
+	if (pgshim_bf_bytes_live >= file->bytes_written)
+		pgshim_bf_bytes_live -= file->bytes_written;
+	else
+		pgshim_bf_bytes_live = 0;
 	fclose(file->fp);
 	free(file);
 }
@@ -579,6 +627,11 @@ BufFileWrite(BufFile *file, const void *ptr, size_t size)
 {
 	if (size > 0 && fwrite(ptr, 1, size, file->fp) != size)
 		pgshim_unreached("BufFileWrite");
+	file->bytes_written += size;
+	pgshim_bf_bytes_written += size;
+	pgshim_bf_bytes_live += size;
+	if (pgshim_bf_bytes_live > pgshim_bf_peak_bytes_live)
+		pgshim_bf_peak_bytes_live = pgshim_bf_bytes_live;
 }
 
 void
@@ -604,4 +657,17 @@ BufFileSeek(BufFile *file, int fileno, off_t offset, int whence)
 	if (fileno != 0)
 		pgshim_unreached("BufFileSeek");
 	return fseeko(file->fp, offset, whence);
+}
+
+void
+BufFileTell(BufFile *file, int *fileno, off_t *offset)
+{
+	*fileno = 0;
+	*offset = ftello(file->fp);
+}
+
+int
+BufFileSeekBlock(BufFile *file, int64 blknum)
+{
+	return fseeko(file->fp, (off_t) blknum * BLCKSZ, SEEK_SET);
 }

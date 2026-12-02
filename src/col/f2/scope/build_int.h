@@ -7,14 +7,14 @@
 
 #include "storage/buffile.h"
 
+#include "col/f2/cube/int.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/int.h"
 
-/* The bytes of a summary object: in memory up to limit, in a temporary file past it */
+/* The bytes of a summary object: in memory up to limit, in an LZ4-compressed temp pool past it */
 typedef struct ScopeObjectOutput
 {
-	StringInfoData bytes;
-	BufFile    *file;
+	SiftScopePool pool;
 	uint64		limit;
 } ScopeObjectOutput;
 
@@ -48,6 +48,8 @@ extern SiftScopeDue sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs);
 extern bool sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
 								   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, const SiftScopePairMap *then, SiftManifestScopeRef *ref);
 
+extern void sift_f2s_obj_init(ScopeObjectOutput *obj, uint64 limit);
+extern void sift_f2s_obj_close(ScopeObjectOutput *obj);
 extern void sift_f2s_obj_append(void *arg, const void *bytes, uint64 len);
 extern void sift_f2s_obj_read(void *arg, uint64 off, uint64 len, void *dst);
 extern uint64 sift_f2s_obj_limit(void);

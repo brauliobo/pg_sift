@@ -8,8 +8,11 @@
 
 #include "col/f2/scope/int.h"
 
-#define SIFT_F2S_DIM_MAX_CARD		64
-#define SIFT_F2S_ROLLUP_MAX_PROD	256
+#define SIFT_F2S_DIM_MAX_CARD		32
+#define SIFT_F2S_ROLLUP_MAX_PROD	128
+#define SIFT_F2S_DIM_CELL_BUDGET	128
+#define SIFT_F2S_CUBE_CELL_BUDGET	320
+#define SIFT_F2S_AUTO_ROLLUPS_CAP	3
 #define SIFT_F2S_DIM_STR_MAX		63
 
 /* Discovered canonical dictionary for pre-seeding SiftScopeBuild (serial & parallel) */

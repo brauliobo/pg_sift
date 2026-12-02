@@ -178,9 +178,13 @@ f8_check(TCheck *t, SiftScopeCubeAcc *c, const F8Rows *f, uint32 from, uint32 to
 
 		TCHK(t, (g != NULL) == (w.rows > 0) && (g == NULL || g->cnt == w.rows), "round %d %s: the group of key %lld has the wrong rows", round, what, (long long) k);
 		if (g != NULL && w.rows > 0)
-			TCHK(t, f8_agrees(&w, g->m[0].nn, g->m[0].min, g->m[0].max, g->m[0].sum_f, ext, sums),
-				 "round %d %s: key %lld has min %g max %g sum %g of %llu values, the rows min %g max %g sum %g of %llu", round, what, (long long) k, bits_f8(g->m[0].min),
-				 bits_f8(g->m[0].max), g->m[0].sum_f, (unsigned long long) g->m[0].nn, w.min, w.max, w.sum, (unsigned long long) w.nn);
+		{
+			const SiftScopeGroupExt *ge = sift_rec_ext(&c->shape, (char *) g, 1);
+
+			TCHK(t, f8_agrees(&w, g->m[0].nn, ge[0].min, ge[0].max, g->m[0].sum_f, ext, sums),
+				 "round %d %s: key %lld has min %g max %g sum %g of %llu values, the rows min %g max %g sum %g of %llu", round, what, (long long) k, bits_f8(ge[0].min),
+				 bits_f8(ge[0].max), g->m[0].sum_f, (unsigned long long) g->m[0].nn, w.min, w.max, w.sum, (unsigned long long) w.nn);
+		}
 	}
 }
 
@@ -283,8 +287,12 @@ f8_known(TCheck *t)
 		g = sift_scube_group(&c, 0, 0);
 		TCHK(t, f8_same(bits_f8(c.leaf[0].min), cases[i].min) && f8_same(bits_f8(c.leaf[0].max), cases[i].max) && f8_same(c.leaf[0].sum_f, cases[i].sum),
 			 "known case %zu: the leaf has min %g max %g sum %g", i, bits_f8(c.leaf[0].min), bits_f8(c.leaf[0].max), c.leaf[0].sum_f);
-		TCHK(t, g != NULL && f8_same(bits_f8(g->m[0].min), cases[i].min) && f8_same(bits_f8(g->m[0].max), cases[i].max) && f8_same(g->m[0].sum_f, cases[i].sum),
-			 "known case %zu: the group has min %g max %g sum %g", i, bits_f8(g->m[0].min), bits_f8(g->m[0].max), g->m[0].sum_f);
+		TCHK(t, g != NULL && f8_same(bits_f8(sift_rec_ext(&c.shape, (char *) g, 1)[0].min), cases[i].min) &&
+			 f8_same(bits_f8(sift_rec_ext(&c.shape, (char *) g, 1)[0].max), cases[i].max) && f8_same(g->m[0].sum_f, cases[i].sum),
+			 "known case %zu: the group has min %g max %g sum %g", i,
+			 g != NULL ? bits_f8(sift_rec_ext(&c.shape, (char *) g, 1)[0].min) : 0.0,
+			 g != NULL ? bits_f8(sift_rec_ext(&c.shape, (char *) g, 1)[0].max) : 0.0,
+			 g != NULL ? g->m[0].sum_f : 0.0);
 		TCHK(t, f8_same(c.leaf[0].sum_f / (double) cases[i].n, cases[i].sum / (double) cases[i].n), "known case %zu: the average", i);
 		for (uint32 j = 0; j < cases[i].n / 2; j++)
 		{

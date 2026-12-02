@@ -67,11 +67,12 @@ sift_scube_leaf_bin_sub(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
 		l->bin_n[b] -= o->bin_n[b];
 }
 
-/* The records of a dim or a rollup: nk keys, the row count, then one SiftScopeGroupM for each measure (nk 1 is a SiftScopeGroup) */
+/* The records of a dim or a rollup: nk keys, the row count, SiftScopeGroupM[nmeas], and SiftScopeGroupExt[nmeas] when shape.minmax */
 static inline Size
 sift_rec_size(const SiftScopeShape *s, uint32 nk)
 {
-	return (Size) (nk + 1) * sizeof(int64) + (Size) s->nmeas * sizeof(SiftScopeGroupM);
+	return (Size) (nk + 1) * sizeof(int64) +
+		(Size) s->nmeas * (sizeof(SiftScopeGroupM) + (s->minmax ? sizeof(SiftScopeGroupExt) : 0));
 }
 
 static inline char *
@@ -96,6 +97,12 @@ static inline SiftScopeGroupM *
 sift_rec_m(char *rec, uint32 nk)
 {
 	return (SiftScopeGroupM *) (rec + (Size) (nk + 1) * sizeof(int64));
+}
+
+static inline SiftScopeGroupExt *
+sift_rec_ext(const SiftScopeShape *s, char *rec, uint32 nk)
+{
+	return (SiftScopeGroupExt *) (rec + (Size) (nk + 1) * sizeof(int64) + (Size) s->nmeas * sizeof(SiftScopeGroupM));
 }
 
 /* The dsets are merged in lazily: the ids of a declared set, ascending, distinct */
@@ -234,6 +241,7 @@ typedef struct SiftKeyRec
 } SiftKeyRec;
 
 #define SIFT_SCOPE_POOL_INLINE	(16 * 1024 * 1024)
+#define SIFT_SCPOOL_BLK			(64 * 1024)
 
 typedef struct SiftScopePool
 {
@@ -242,6 +250,16 @@ typedef struct SiftScopePool
 	BufFile    *file;
 	uint64		len;
 	uint64		limit;
+	uint64		disk_len;
+	uint64	   *blk_off;
+	uint8	   *blk_flags;
+	uint32		nblks;
+	uint32		cap_blks;
+	char	   *wbuf;
+	uint32		wlen;
+	char	   *rbuf;
+	uint32		rblk;
+	bool		need_seek;
 } SiftScopePool;
 
 extern void sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit);
@@ -477,6 +495,7 @@ extern void sift_emit_excl(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs);
 typedef struct SiftEntityMonthAcc SiftEntityMonthAcc;
 /* nrows: the rows of a full build, whose summary keeps at most nrows / SIFT_ENT_MONTH_MIN_ROWS entries; 0: a delta, kept whole */
 extern SiftEntityMonthAcc *sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, Size budget, uint64 nrows);
+extern void sift_em_set_abort(SiftEntityMonthAcc *a, volatile uint32 *flag);
 extern void sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src);
 extern void sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, uint32 row, uint8 is_excl);
 extern void sift_em_drop(SiftEntityMonthAcc *a);

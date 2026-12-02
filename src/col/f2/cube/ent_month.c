@@ -1,33 +1,54 @@
 /*
- * col/f2/cube/ent_month.c - shared per-entity monthly summary (SEC_SCOPE_ENTITY_MONTH).
- * Stored once per scope object to accelerate GROUP BY entity_id queries across all scope keys.
- * Spills sorted runs to separate per-run BufFiles, merges via binary min-heap, and streams
- * section output directly to SiftScopeWrite with footer metadata and 64-bit cube offsets.
- * Portable (core/host.h only).
+ * col/f2/cube/ent_month.c - shared per-entity monthly summary accumulator
+ * (SEC_SCOPE_ENTITY_MONTH): compact flat slots, fixed 2 KiB HyperLogLog early
+ * sparse-cardinality drop, optional cross-worker atomic abort, unconditional
+ * 64 KiB LZ4-framed spill runs, and early BufFileClose during k-way merge.
  */
-/* check-memory: allow-allocs entity-month accumulator spills sorted runs to BufFile past budget */
+/* check-memory: allow-allocs entity-month accumulator spills sorted LZ4 runs to BufFile past budget */
 #include "core/host.h"
-#include "storage/fd.h"
-
 #include "storage/buffile.h"
 #include "storage/fd.h"
 
-#include "col/f2/cube/int.h"
+#include <math.h>
+
+#include "col/compress.h"
+#include "col/f2/cube/ent_month_int.h"
 #include "core/cmp.h"
 #include "core/hash.h"
 
-typedef struct EmKey
-{
-	int64		entity_id;
-	int32		month_id;
-	uint8		is_excl;
-} EmKey;
+#define EM_HLL_BITS		11
+#define EM_HLL_M		(1U << EM_HLL_BITS)
+#define EM_FRAME_BLK	(64 * 1024)
+#define EM_CHECK_STRIDE	256
 
-typedef struct EmSlot
+typedef struct EmSlotHdr
 {
 	EmKey		k;
-	SiftScopeCubeAcc cube;
-} EmSlot;
+	uint64		row_count;
+	int64		time_min;
+	int64		time_max;
+	uint16		skip_mask;
+	uint16		bin_mask;
+	uint8		has_time;
+} EmSlotHdr;
+
+typedef struct EmLeaf
+{
+	uint64		nnull;
+	int64		min;
+	int64		max;
+	union
+	{
+		SiftCI128_a8 sum;
+		double		sum_f;
+	};
+} EmLeaf;
+
+typedef struct EmFrameHdr
+{
+	uint32		raw_len;
+	uint32		comp_len;		/* 0: uncompressed raw_len bytes follow */
+} EmFrameHdr;
 
 typedef struct EmSpillRun
 {
@@ -41,9 +62,16 @@ struct SiftEntityMonthAcc
 	SiftScopeShape shape;
 	Size		budget;
 	Size		bytes;
+	Size		slot_size;
+	int8		bin_slot[SIFT_SCOPE_MEAS_CAP];
+	uint8		nbins;
 	uint32		max_entries;
 	bool		sparse;
-	EmSlot	   *slots;
+	volatile uint32 *abort_flag;
+	uint32		calls;
+	uint32		hll_adds;
+	uint8		hll[EM_HLL_M];
+	char	   *slots;
 	uint32		n;
 	uint32		cap;
 	uint32	   *ht;
@@ -65,32 +93,242 @@ em_shape(SiftScopeShape s)
 	};
 }
 
+static inline uint64
+em_hash64(const EmKey *k)
+{
+	return sift_fmix64((uint64) k->entity_id) ^
+		sift_fmix64(((uint64) (uint32) k->month_id << 1) | k->is_excl);
+}
+
 static inline uint32
 em_hash(const EmKey *k)
 {
-	uint64		h = sift_fmix64((uint64) k->entity_id);
+	uint64		h = em_hash64(k);
 
-	h ^= sift_fmix64(((uint64) (uint32) k->month_id << 1) | k->is_excl);
 	return (uint32) (h ^ (h >> 32));
 }
 
-static inline int
-em_key_cmp(const EmKey *x, const EmKey *y)
+static inline void
+em_hll_add(uint8 hll[EM_HLL_M], uint64 h)
 {
-	if (x->entity_id != y->entity_id)
-		return x->entity_id < y->entity_id ? -1 : 1;
-	if (x->month_id != y->month_id)
-		return x->month_id < y->month_id ? -1 : 1;
-	return (x->is_excl > y->is_excl) - (x->is_excl < y->is_excl);
+	const uint32 reg = (uint32) (h >> (64 - EM_HLL_BITS));
+	const uint64 w = h & ((UINT64CONST(1) << (64 - EM_HLL_BITS)) - 1);
+	const uint8 rho = w == 0 ? (uint8) (64 - EM_HLL_BITS + 1)
+		: (uint8) (__builtin_clzll(w) - EM_HLL_BITS + 1);
+
+	if (rho > hll[reg])
+		hll[reg] = rho;
+}
+
+static double
+em_hll_estimate(const uint8 hll[EM_HLL_M])
+{
+	static const double alpha = 0.7213 / (1.0 + 1.079 / (double) EM_HLL_M);
+	double		inv = 0.0;
+	uint32		zeros = 0;
+	double		est;
+
+	for (uint32 i = 0; i < EM_HLL_M; i++)
+	{
+		inv += ldexp(1.0, -(int) hll[i]);
+		zeros += (hll[i] == 0);
+	}
+	est = alpha * (double) EM_HLL_M * (double) EM_HLL_M / inv;
+	if (est <= 2.5 * (double) EM_HLL_M && zeros > 0)
+		est = (double) EM_HLL_M * log((double) EM_HLL_M / (double) zeros);
+	return est;
+}
+
+static inline bool
+em_too_sparse(const SiftEntityMonthAcc *a)
+{
+	if (a->max_entries == UINT32_MAX)
+		return false;
+	return em_hll_estimate(a->hll) > (double) a->max_entries + (double) (a->max_entries / 4);
 }
 
 static int
 em_slot_cmp(const void *a, const void *b)
 {
-	const EmSlot *x = a,
-			   *y = b;
+	return em_key_cmp(&((const EmSlotHdr *) a)->k, &((const EmSlotHdr *) b)->k);
+}
 
-	return em_key_cmp(&x->k, &y->k);
+static inline char *
+em_slot_at(const SiftEntityMonthAcc *a, uint32 idx)
+{
+	return a->slots + (Size) idx * a->slot_size;
+}
+
+static inline EmLeaf *
+em_slot_leaves(char *slot)
+{
+	return (EmLeaf *) (slot + sizeof(EmSlotHdr));
+}
+
+static inline uint64 *
+em_slot_bins(const SiftEntityMonthAcc *a, char *slot, int8 bslot)
+{
+	return (uint64 *) (slot + sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf)) + (Size) bslot * 5;
+}
+
+static inline double
+em_bits_double(int64 v)
+{
+	double		d;
+
+	memcpy(&d, &v, sizeof(d));
+	return d;
+}
+
+static inline bool
+em_meas_less(const SiftScopeShape *sh, uint32 m, int64 x, int64 y)
+{
+	return ((sh->float_meas >> m) & 1) ? sift_f8_cmp(em_bits_double(x), em_bits_double(y)) < 0 : x < y;
+}
+
+static void
+em_slot_to_cube(const SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc *dst)
+{
+	const EmSlotHdr *h = (const EmSlotHdr *) slot;
+	const EmLeaf *el = (const EmLeaf *) (slot + sizeof(EmSlotHdr));
+
+	sift_scube_init(dst, a->shape);
+	dst->row_count = h->row_count;
+	dst->time_min = h->time_min;
+	dst->time_max = h->time_max;
+	dst->has_time = h->has_time != 0;
+	for (uint32 m = 0; m < a->shape.nmeas; m++)
+	{
+		SiftScopeLeafAgg *l = &dst->leaf[m];
+		const bool	fl = ((a->shape.float_meas >> m) & 1) != 0;
+
+		l->zflags = (fl ? SIFT_SLA_FLOAT : 0) |
+			(((h->skip_mask >> m) & 1) ? SIFT_SLA_SKIP : 0) |
+			(((h->bin_mask >> m) & 1) ? SIFT_SLA_BINS : 0);
+		l->nnull = el[m].nnull;
+		l->min = el[m].min;
+		l->max = el[m].max;
+		if (fl)
+			l->sum_f = el[m].sum_f;
+		else
+			l->sum = el[m].sum;
+		if ((h->bin_mask >> m) & 1)
+			memcpy(l->bin_n, em_slot_bins(a, (char *) slot, a->bin_slot[m]), sizeof(l->bin_n));
+	}
+}
+
+static void
+em_slot_add_row(const SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, uint32 row)
+{
+	EmSlotHdr  *h = (EmSlotHdr *) slot;
+	EmLeaf	   *el = em_slot_leaves(slot);
+	const SiftScopeShape *sh = &a->shape;
+
+	for (uint32 m = 0; m < sh->nmeas; m++)
+	{
+		if (r->meas[m] == NULL)
+		{
+			h->skip_mask |= (uint16) (1U << m);
+			continue;
+		}
+		if (r->meas_null[m] != NULL && r->meas_null[m][row])
+		{
+			el[m].nnull++;
+			continue;
+		}
+		{
+			const int64 v = r->meas[m][row];
+			const bool	first = h->row_count == el[m].nnull;
+
+			if ((sh->float_meas >> m) & 1)
+				el[m].sum_f += em_bits_double(v);
+			else
+				el[m].sum += v;
+			if (first || em_meas_less(sh, m, v, el[m].min))
+				el[m].min = v;
+			if (first || em_meas_less(sh, m, el[m].max, v))
+				el[m].max = v;
+			if (a->bin_slot[m] >= 0 && sh->bin_cut != NULL)
+			{
+				SiftScopeLeafAgg tmp = {0};
+
+				sift_scube_shape_bin_add(sh, &tmp, m, v);
+				if (tmp.zflags & SIFT_SLA_BINS)
+				{
+					uint64	   *bn = em_slot_bins(a, slot, a->bin_slot[m]);
+
+					for (int b = 0; b < 5; b++)
+						bn[b] += tmp.bin_n[b];
+					h->bin_mask |= (uint16) (1U << m);
+				}
+			}
+		}
+	}
+	if (r->time != NULL && (r->time_null == NULL || !r->time_null[row]))
+	{
+		const int64 t = r->time[row];
+
+		if (!h->has_time || t < h->time_min)
+			h->time_min = t;
+		if (!h->has_time || t > h->time_max)
+			h->time_max = t;
+		h->has_time = 1;
+	}
+	h->row_count++;
+}
+
+static void
+em_slot_add_cube(const SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc *src)
+{
+	EmSlotHdr  *h = (EmSlotHdr *) slot;
+	EmLeaf	   *el = em_slot_leaves(slot);
+	const SiftScopeShape *sh = &a->shape;
+
+	for (uint32 m = 0; m < sh->nmeas; m++)
+	{
+		const SiftScopeLeafAgg *o = &src->leaf[m];
+		bool		dst_has,
+					src_has;
+
+		if (o->zflags & SIFT_SLA_SKIP)
+		{
+			h->skip_mask |= (uint16) (1U << m);
+			continue;
+		}
+		dst_has = h->row_count > el[m].nnull;
+		src_has = src->row_count > o->nnull;
+		if (src_has && (!dst_has || em_meas_less(sh, m, o->min, el[m].min)))
+			el[m].min = o->min;
+		if (src_has && (!dst_has || em_meas_less(sh, m, el[m].max, o->max)))
+			el[m].max = o->max;
+		el[m].nnull += o->nnull;
+		if ((sh->float_meas >> m) & 1)
+			el[m].sum_f += o->sum_f;
+		else
+			el[m].sum += o->sum;
+		if (a->bin_slot[m] >= 0)
+		{
+			if ((o->zflags & SIFT_SLA_BINS) && (h->row_count == 0 || ((h->bin_mask >> m) & 1)))
+			{
+				uint64	   *bn = em_slot_bins(a, slot, a->bin_slot[m]);
+
+				for (int b = 0; b < 5; b++)
+					bn[b] += o->bin_n[b];
+				h->bin_mask |= (uint16) (1U << m);
+			}
+			else
+				h->bin_mask &= (uint16) ~(1U << m);
+		}
+	}
+	if (src->has_time)
+	{
+		if (!h->has_time || src->time_min < h->time_min)
+			h->time_min = src->time_min;
+		if (!h->has_time || src->time_max > h->time_max)
+			h->time_max = src->time_max;
+		h->has_time = 1;
+	}
+	h->row_count += src->row_count;
 }
 
 static void
@@ -102,7 +340,8 @@ em_rehash(SiftEntityMonthAcc *a, uint32 cap)
 	a->ht = MemoryContextAllocZero(a->mcxt, sizeof(uint32) * cap);
 	for (uint32 i = 0; i < a->n; i++)
 	{
-		uint32		at = em_hash(&a->slots[i].k) & (cap - 1);
+		const EmSlotHdr *h = (const EmSlotHdr *) em_slot_at(a, i);
+		uint32		at = em_hash(&h->k) & (cap - 1);
 
 		while (a->ht[at] != 0)
 			at = (at + 1) & (cap - 1);
@@ -119,7 +358,17 @@ sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, Size budget, uint64 nrow
 	a->shape = em_shape(shape);
 	a->budget = Max(budget, (Size) (2 * 1024 * 1024));
 	a->max_entries = nrows == 0 ? UINT32_MAX : (uint32) Min(nrows / SIFT_ENT_MONTH_MIN_ROWS, UINT32_MAX);
+	for (uint32 m = 0; m < SIFT_SCOPE_MEAS_CAP; m++)
+		a->bin_slot[m] = (m < a->shape.nmeas && ((a->shape.bin_meas >> m) & 1)) ? (int8) a->nbins++ : -1;
+	a->slot_size = sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf) + (Size) a->nbins * 5 * sizeof(uint64);
 	return a;
+}
+
+void
+sift_em_set_abort(SiftEntityMonthAcc *a, volatile uint32 *flag)
+{
+	if (a != NULL)
+		a->abort_flag = flag;
 }
 
 static void
@@ -127,7 +376,10 @@ em_close_runs(SiftEntityMonthAcc *a)
 {
 	for (uint32 r = 0; r < a->nruns; r++)
 		if (a->runs[r].f != NULL)
+		{
 			BufFileClose(a->runs[r].f);
+			a->runs[r].f = NULL;
+		}
 	a->nruns = 0;
 }
 
@@ -137,11 +389,68 @@ sift_em_drop(SiftEntityMonthAcc *a)
 {
 	if (a == NULL || a->sparse)
 		return;
-	for (uint32 i = 0; i < a->n; i++)
-		sift_scube_free(&a->slots[i].cube);
 	a->n = 0;
+	a->bytes = 0;
 	em_close_runs(a);
+	if (a->slots != NULL)
+	{
+		pfree(a->slots);
+		a->slots = NULL;
+		a->cap = 0;
+	}
+	if (a->ht != NULL)
+	{
+		pfree(a->ht);
+		a->ht = NULL;
+		a->ht_cap = 0;
+	}
 	a->sparse = true;
+	if (a->abort_flag != NULL)
+		__atomic_store_n(a->abort_flag, 1, __ATOMIC_RELAXED);
+}
+
+static inline bool
+em_aborted(SiftEntityMonthAcc *a)
+{
+	if (a->abort_flag != NULL && __atomic_load_n(a->abort_flag, __ATOMIC_RELAXED) != 0)
+	{
+		sift_em_drop(a);
+		return true;
+	}
+	return false;
+}
+
+static void
+em_flush_frame(BufFile *f, StringInfo fbuf)
+{
+	EmFrameHdr	fh;
+	char	   *packed = NULL;
+	const char *body = fbuf->data;
+	uint32		wlen = (uint32) fbuf->len;
+
+	if (fbuf->len == 0)
+		return;
+	fh.raw_len = (uint32) fbuf->len;
+	fh.comp_len = 0;
+	if (sift_colz_available(SIFT_CC_ALG_LZ4))
+	{
+		Size		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, fbuf->len);
+		Size		clen;
+
+		packed = palloc(cap);
+		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, fbuf->data, fbuf->len, packed, cap);
+		if (clen > 0 && clen < (Size) fbuf->len)
+		{
+			fh.comp_len = (uint32) clen;
+			body = packed;
+			wlen = (uint32) clen;
+		}
+	}
+	BufFileWrite(f, &fh, sizeof(fh));
+	BufFileWrite(f, body, wlen);
+	if (packed != NULL)
+		pfree(packed);
+	resetStringInfo(fbuf);
 }
 
 static void
@@ -149,32 +458,43 @@ em_spill(SiftEntityMonthAcc *a)
 {
 	EmSpillRun	run = {0};
 	MemoryContext old;
-	StringInfoData cb;
+	StringInfoData cb,
+				fbuf;
 
 	if (a->n == 0)
 		return;
-	if (temp_file_limit == 0)
+	if (temp_file_limit == 0 || em_aborted(a) || em_too_sparse(a))
 	{
 		sift_em_drop(a);
 		return;
 	}
 	old = MemoryContextSwitchTo(a->mcxt);
-	qsort(a->slots, a->n, sizeof(*a->slots), em_slot_cmp);
+	qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
 	run.f = BufFileCreateTemp(false);
 	run.n = a->n;
 	initStringInfo(&cb);
+	initStringInfo(&fbuf);
 	for (uint32 i = 0; i < a->n; i++)
 	{
-		uint32		clen;
+		const char *slot = em_slot_at(a, i);
+		const EmSlotHdr *h = (const EmSlotHdr *) slot;
+		SiftScopeCubeAcc cube;
+		uint32		clen,
+					rec_len;
 
+		em_slot_to_cube(a, slot, &cube);
 		resetStringInfo(&cb);
-		sift_scube_write(&cb, &a->slots[i].cube);
+		sift_scube_write(&cb, &cube);
 		clen = (uint32) cb.len;
-		BufFileWrite(run.f, &a->slots[i].k, sizeof(EmKey));
-		BufFileWrite(run.f, &clen, sizeof(clen));
-		BufFileWrite(run.f, cb.data, clen);
-		sift_scube_free(&a->slots[i].cube);
+		rec_len = (uint32) sizeof(EmKey) + (uint32) sizeof(clen) + clen;
+		if (fbuf.len > 0 && (uint32) fbuf.len + rec_len > EM_FRAME_BLK)
+			em_flush_frame(run.f, &fbuf);
+		appendBinaryStringInfo(&fbuf, (const char *) &h->k, sizeof(EmKey));
+		appendBinaryStringInfo(&fbuf, (const char *) &clen, sizeof(clen));
+		appendBinaryStringInfo(&fbuf, cb.data, clen);
 	}
+	em_flush_frame(run.f, &fbuf);
+	pfree(fbuf.data);
 	pfree(cb.data);
 	if (a->nruns == a->cap_runs)
 	{
@@ -189,23 +509,27 @@ em_spill(SiftEntityMonthAcc *a)
 	MemoryContextSwitchTo(old);
 }
 
-static SiftScopeCubeAcc *
+static char *
 em_get(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl)
 {
 	EmKey		k = {entity_id, month_id, is_excl};
+	uint64		h64;
 	uint32		at;
+	char	   *slot;
 
 	if (a->sparse)
 		return NULL;
 	if (a->ht_cap == 0)
 		em_rehash(a, 256);
-	at = em_hash(&k) & (a->ht_cap - 1);
+	h64 = em_hash64(&k);
+	at = (uint32) (h64 ^ (h64 >> 32)) & (a->ht_cap - 1);
 	while (a->ht[at] != 0)
 	{
 		uint32		idx = a->ht[at] - 1;
+		EmSlotHdr  *h = (EmSlotHdr *) em_slot_at(a, idx);
 
-		if (a->slots[idx].k.entity_id == entity_id && a->slots[idx].k.month_id == month_id && a->slots[idx].k.is_excl == is_excl)
-			return &a->slots[idx].cube;
+		if (h->k.entity_id == entity_id && h->k.month_id == month_id && h->k.is_excl == is_excl)
+			return (char *) h;
 		at = (at + 1) & (a->ht_cap - 1);
 	}
 	if (a->n == a->max_entries)
@@ -213,204 +537,155 @@ em_get(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl)
 		sift_em_drop(a);
 		return NULL;
 	}
+	em_hll_add(a->hll, h64);
+	if ((++a->hll_adds & (EM_CHECK_STRIDE - 1)) == 0 && em_too_sparse(a))
+	{
+		sift_em_drop(a);
+		return NULL;
+	}
 	if (a->n == a->cap)
 	{
-		a->cap = a->cap == 0 ? 128 : a->cap * 2;
-		a->slots = a->slots == NULL ? MemoryContextAlloc(a->mcxt, a->cap * sizeof(EmSlot)) : repalloc(a->slots, a->cap * sizeof(EmSlot));
+		a->cap = Min(a->cap == 0 ? 128 : a->cap * 2, a->max_entries);
+		a->slots = a->slots == NULL ? MemoryContextAlloc(a->mcxt, (Size) a->cap * a->slot_size)
+			: repalloc(a->slots, (Size) a->cap * a->slot_size);
 	}
-	a->slots[a->n].k = k;
-	sift_scube_init(&a->slots[a->n].cube, a->shape);
-	a->bytes += sizeof(EmSlot) + sift_scube_bytes(&a->slots[a->n].cube);
+	slot = em_slot_at(a, a->n);
+	memset(slot, 0, a->slot_size);
+	((EmSlotHdr *) slot)->k = k;
+	a->bytes += a->slot_size;
 	a->n++;
 	if (a->n * 2 > a->ht_cap)
 		em_rehash(a, a->ht_cap * 2);
 	else
 		a->ht[at] = a->n;
-	return &a->slots[a->n - 1].cube;
+	return slot;
 }
 
 void
 sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src)
 {
-	SiftScopeCubeAcc *dst;
-	SiftScopeCubeAcc flat;
+	char	   *slot;
 
 	if (a == NULL || a->sparse || src->row_count == 0)
 		return;
-	if (a->bytes > a->budget && temp_file_limit != 0)
-		em_spill(a);
-	dst = em_get(a, entity_id, month_id, is_excl);
-	if (dst == NULL)
+	if ((++a->calls & (EM_CHECK_STRIDE - 1)) == 0 && em_aborted(a))
 		return;
-	flat = *src;
-	flat.shape = a->shape;
-	memset(flat.dim, 0, sizeof(flat.dim));
-	memset(flat.rollup, 0, sizeof(flat.rollup));
-	memset(flat.dset, 0, sizeof(flat.dset));
-	sift_scube_merge(dst, &flat, NULL);
+	if (a->bytes + (Size) a->ht_cap * sizeof(uint32) > a->budget && temp_file_limit != 0)
+		em_spill(a);
+	slot = em_get(a, entity_id, month_id, is_excl);
+	if (slot != NULL)
+		em_slot_add_cube(a, slot, src);
 }
 
 void
 sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, uint32 row, uint8 is_excl)
 {
 	int32		month_id;
-	SiftScopeRows flat;
-	SiftScopeCubeAcc *dst;
+	char	   *slot;
 
 	if (a == NULL || a->sparse)
 		return;
-	if (a->bytes > a->budget && temp_file_limit != 0)
+	if ((++a->calls & (EM_CHECK_STRIDE - 1)) == 0 && em_aborted(a))
+		return;
+	if (a->bytes + (Size) a->ht_cap * sizeof(uint32) > a->budget && temp_file_limit != 0)
 		em_spill(a);
 	month_id = (r->time != NULL && (r->time_null == NULL || !r->time_null[row])) ?
 		sift_scope_month_of(r->time[row]) : SIFT_SCOPE_NO_MONTH;
-	dst = em_get(a, entity_id, month_id, is_excl);
-	if (dst == NULL)
-		return;
-	flat = *r;
-	memset(flat.dim, 0, sizeof(flat.dim));
-	memset(flat.dset, 0, sizeof(flat.dset));
-	sift_scube_add_row(dst, &flat, row, NULL);
+	slot = em_get(a, entity_id, month_id, is_excl);
+	if (slot != NULL)
+		em_slot_add_row(a, slot, r, row);
 }
 
-/* Streaming output builder for SEC_SCOPE_ENTITY_MONTH: cubes first, then fences, entries, and footer */
-typedef struct EmOut
-{
-	SiftScopeWrite *out;
-	uint64		base;
-	SiftScopeEntityMonthEntry *entries;
-	uint32		n;
-	uint32		cap;
-	int64	   *fences;
-	uint32		nfences;
-	uint32		cap_fences;
-	StringInfoData scratch;
-} EmOut;
-
-static void
-em_out_init(EmOut *eo, SiftScopeWrite *out)
-{
-	memset(eo, 0, sizeof(*eo));
-	eo->out = out;
-	eo->base = out->len;
-	initStringInfo(&eo->scratch);
-}
-
-static void
-em_out_free(EmOut *eo)
-{
-	if (eo->scratch.data != NULL)
-		pfree(eo->scratch.data);
-	if (eo->entries != NULL)
-		pfree(eo->entries);
-	if (eo->fences != NULL)
-		pfree(eo->fences);
-}
-
-static void
-em_out_push(EmOut *eo, const EmKey *k, uint64 cube_off, uint32 cube_len)
-{
-	if (eo->n == eo->cap)
-	{
-		eo->cap = eo->cap == 0 ? 256 : eo->cap * 2;
-		/* check-memory: allow bounded by entity-month section entries */
-		eo->entries = eo->entries == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) eo->cap * sizeof(*eo->entries)) :
-			repalloc_huge(eo->entries, (Size) eo->cap * sizeof(*eo->entries));	/* check-memory: allow bounded by entity-month section entries */
-	}
-	if ((eo->n % SIFT_ENT_MONTH_FENCE) == 0)
-	{
-		if (eo->nfences == eo->cap_fences)
-		{
-			eo->cap_fences = eo->cap_fences == 0 ? 16 : eo->cap_fences * 2;
-			/* check-memory: allow bounded by entity-month fence count */
-			eo->fences = eo->fences == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) eo->cap_fences * sizeof(int64)) :
-				repalloc_huge(eo->fences, (Size) eo->cap_fences * sizeof(int64));	/* check-memory: allow bounded by entity-month fence count */
-		}
-		eo->fences[eo->nfences++] = k->entity_id;
-	}
-	eo->entries[eo->n++] = (SiftScopeEntityMonthEntry) {
-		.entity_id = k->entity_id,
-		.month_id = k->month_id,
-		.cube_len = cube_len,
-		.cube_off = cube_off,
-		.is_excl = k->is_excl
-	};
-}
-
-static void
-em_out_emit_cube(EmOut *eo, const EmKey *k, const SiftScopeCubeAcc *cube)
-{
-	uint64		off = eo->out->len - eo->base;
-
-	resetStringInfo(&eo->scratch);
-	sift_scube_write(&eo->scratch, cube);
-	sift_scope_write(eo->out, eo->scratch.data, (uint64) eo->scratch.len);
-	em_out_push(eo, k, off, (uint32) eo->scratch.len);
-}
-
-static void
-em_out_finish(EmOut *eo)
-{
-	SiftScopeEntityMonthHeader hdr = {.magic = SIFT_ENT_MONTH_MAGIC};
-
-	sift_scope_write_pad(eo->out);
-	hdr.nentries = eo->n;
-	hdr.nfences = eo->nfences;
-	hdr.cubes_off = 0;
-	hdr.fences_off = eo->out->len - eo->base;
-	if (eo->nfences > 0)
-		sift_scope_write(eo->out, eo->fences, (uint64) eo->nfences * sizeof(int64));
-	hdr.entries_off = eo->out->len - eo->base;
-	if (eo->n > 0)
-		sift_scope_write(eo->out, eo->entries, (uint64) eo->n * sizeof(*eo->entries));
-	sift_scope_write(eo->out, &hdr, sizeof(hdr));
-}
-
-/* Per-run cursor for k-way heap merge of spilled BufFiles + optional in-memory sorted slots */
+/* Per-run cursor for k-way heap merge of LZ4-framed BufFiles + optional in-memory sorted slots */
 typedef struct EmCursor
 {
-	BufFile    *f;
-	EmSlot	   *mem;
+	const SiftEntityMonthAcc *acc;
+	BufFile   **run_f;			/* points to a->runs[r].f for early BufFileClose */
 	uint32		mem_pos;
 	uint32		rem;
 	EmKey		k;
 	SiftScopeCubeAcc cube;
-	char	   *buf;
-	uint32		buf_cap;
+	char	   *fbuf;
+	uint32		fpos;
+	uint32		flen;
+	uint32		fcap;
 	bool		valid;
 } EmCursor;
+
+static void
+em_cursor_close_run(EmCursor *c)
+{
+	if (c->run_f != NULL && *c->run_f != NULL)
+	{
+		BufFileClose(*c->run_f);
+		*c->run_f = NULL;
+	}
+	if (c->fbuf != NULL)
+	{
+		pfree(c->fbuf);
+		c->fbuf = NULL;
+		c->fpos = c->flen = c->fcap = 0;
+	}
+}
 
 static void
 em_cursor_next(EmCursor *c)
 {
 	uint32		clen;
 
-	if (c->valid)
-	{
-		if (c->mem == NULL)
-			sift_scube_free(&c->cube);
-	}
+	if (c->valid && c->run_f != NULL)
+		sift_scube_free(&c->cube);
 	c->valid = false;
 	if (c->rem == 0)
-		return;
-	c->rem--;
-	if (c->mem != NULL)
 	{
-		c->k = c->mem[c->mem_pos].k;
-		c->cube = c->mem[c->mem_pos].cube;
-		c->mem_pos++;
+		em_cursor_close_run(c);
+		return;
+	}
+	c->rem--;
+	if (c->run_f == NULL)
+	{
+		const char *slot = em_slot_at(c->acc, c->mem_pos++);
+
+		c->k = ((const EmSlotHdr *) slot)->k;
+		em_slot_to_cube(c->acc, slot, &c->cube);
 		c->valid = true;
 		return;
 	}
-	BufFileReadExact(c->f, &c->k, sizeof(EmKey));
-	BufFileReadExact(c->f, &clen, sizeof(clen));
-	if (clen > c->buf_cap)
+	if (c->fpos >= c->flen)
 	{
-		c->buf_cap = Max(clen, 1024);
-		c->buf = c->buf == NULL ? palloc(c->buf_cap) : repalloc(c->buf, c->buf_cap);
+		EmFrameHdr	fh;
+
+		BufFileReadExact(*c->run_f, &fh, sizeof(fh));
+		if (fh.raw_len > c->fcap)
+		{
+			c->fcap = Max(fh.raw_len, (uint32) EM_FRAME_BLK);
+			c->fbuf = c->fbuf == NULL ? palloc(c->fcap) : repalloc(c->fbuf, c->fcap);
+		}
+		if (fh.comp_len > 0)
+		{
+			char	   *packed = palloc(fh.comp_len);
+
+			BufFileReadExact(*c->run_f, packed, fh.comp_len);
+			SIFT_INVARIANT(sift_colz_decompress(SIFT_CC_ALG_LZ4, packed, fh.comp_len, c->fbuf, fh.raw_len),
+						   "entity_month: damaged LZ4 spill frame");
+			pfree(packed);
+		}
+		else
+			BufFileReadExact(*c->run_f, c->fbuf, fh.raw_len);
+		c->fpos = 0;
+		c->flen = fh.raw_len;
 	}
-	BufFileReadExact(c->f, c->buf, clen);
-	SIFT_INVARIANT(sift_scube_read(c->buf, clen, &c->cube), "entity_month: damaged spill cube");
+	SIFT_INVARIANT(c->fpos + sizeof(EmKey) + sizeof(clen) <= c->flen, "entity_month: truncated spill record");
+	memcpy(&c->k, c->fbuf + c->fpos, sizeof(EmKey));
+	c->fpos += sizeof(EmKey);
+	memcpy(&clen, c->fbuf + c->fpos, sizeof(clen));
+	c->fpos += sizeof(clen);
+	SIFT_INVARIANT(c->fpos + clen <= c->flen, "entity_month: truncated spill cube");
+	SIFT_INVARIANT(sift_scube_read(c->fbuf + c->fpos, clen, &c->cube), "entity_month: damaged spill cube");
+	c->fpos += clen;
 	c->valid = true;
+	if (c->rem == 0)
+		em_cursor_close_run(c);
 }
 
 static void
@@ -457,18 +732,21 @@ sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out)
 	EmOut		eo;
 	bool		ok = true;
 
-	if (a->sparse)
+	if (a->sparse || em_aborted(a))
 		return false;
 	if (a->n == 0 && a->nruns == 0)
 		return true;
-	em_out_init(&eo, out);
+	sift_em_out_init(&eo, out);
 	if (a->nruns == 0)
 	{
-		qsort(a->slots, a->n, sizeof(*a->slots), em_slot_cmp);
+		qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
 		for (uint32 i = 0; i < a->n; i++)
 		{
-			em_out_emit_cube(&eo, &a->slots[i].k, &a->slots[i].cube);
-			sift_scube_free(&a->slots[i].cube);
+			const char *slot = em_slot_at(a, i);
+			SiftScopeCubeAcc cube;
+
+			em_slot_to_cube(a, slot, &cube);
+			sift_em_out_emit_cube(&eo, &((const EmSlotHdr *) slot)->k, &cube);
 		}
 		a->n = 0;
 	}
@@ -480,11 +758,12 @@ sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out)
 		uint32		hsize = 0;
 
 		if (a->n > 0)
-			qsort(a->slots, a->n, sizeof(*a->slots), em_slot_cmp);
+			qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
 		for (uint32 r = 0; r < a->nruns; r++)
 		{
 			SIFT_INVARIANT(BufFileSeek(a->runs[r].f, 0, 0, SEEK_SET) == 0, "entity_month: rewind failed");
-			cur[r].f = a->runs[r].f;
+			cur[r].acc = a;
+			cur[r].run_f = &a->runs[r].f;
 			cur[r].rem = a->runs[r].n;
 			em_cursor_next(&cur[r]);
 			if (cur[r].valid)
@@ -494,7 +773,7 @@ sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out)
 		{
 			uint32		mr = a->nruns;
 
-			cur[mr].mem = a->slots;
+			cur[mr].acc = a;
 			cur[mr].rem = a->n;
 			em_cursor_next(&cur[mr]);
 			if (cur[mr].valid)
@@ -512,39 +791,29 @@ sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out)
 				uint32		r = heap[0];
 
 				sift_scube_merge(&acc, &cur[r].cube, NULL);
-				if (cur[r].mem != NULL)
-					sift_scube_free(&cur[r].cube);
 				em_cursor_next(&cur[r]);
 				if (cur[r].valid)
 					em_heap_sift_down(heap, hsize, 0, cur);
-				else
+				else if (--hsize > 0)
 				{
-					hsize--;
-					if (hsize > 0)
-					{
-						heap[0] = heap[hsize];
-						em_heap_sift_down(heap, hsize, 0, cur);
-					}
+					heap[0] = heap[hsize];
+					em_heap_sift_down(heap, hsize, 0, cur);
 				}
 			}
 			if (eo.n >= a->max_entries)
 			{
-				sift_scube_free(&acc);
 				ok = false;
+				if (a->abort_flag != NULL)
+					__atomic_store_n(a->abort_flag, 1, __ATOMIC_RELAXED);
 				break;
 			}
-			em_out_emit_cube(&eo, &best, &acc);
-			sift_scube_free(&acc);
+			sift_em_out_emit_cube(&eo, &best, &acc);
 		}
 		for (uint32 r = 0; r < nc; r++)
 		{
-			if (cur[r].valid)
+			if (cur[r].valid && cur[r].run_f != NULL)
 				sift_scube_free(&cur[r].cube);
-			if (cur[r].mem != NULL)
-				while (cur[r].mem_pos < a->n)
-					sift_scube_free(&a->slots[cur[r].mem_pos++].cube);
-			if (cur[r].buf != NULL)
-				pfree(cur[r].buf);
+			em_cursor_close_run(&cur[r]);
 		}
 		pfree(heap);
 		pfree(cur);
@@ -552,344 +821,7 @@ sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out)
 	}
 	em_close_runs(a);
 	if (ok)
-		em_out_finish(&eo);
-	em_out_free(&eo);
+		sift_em_out_finish(&eo);
+	sift_em_out_free(&eo);
 	return ok;
-}
-
-static bool
-em_open_sec_hdr(const SiftScopeSection *sec, SiftScopeEntityMonthHeader *hdr)
-{
-	uint64		body_end;
-
-	if (sec->len < sizeof(*hdr))
-		return false;
-	body_end = sec->len - sizeof(*hdr);
-	sift_scope_bytes_read(sec, body_end, sizeof(*hdr), hdr);
-	return hdr->magic == SIFT_ENT_MONTH_MAGIC &&
-		hdr->nfences == (hdr->nentries + SIFT_ENT_MONTH_FENCE - 1) / SIFT_ENT_MONTH_FENCE &&
-		hdr->cubes_off <= body_end &&
-		hdr->fences_off <= body_end &&
-		hdr->entries_off <= body_end &&
-		(uint64) hdr->nfences * sizeof(int64) <= body_end - hdr->fences_off &&
-		(uint64) hdr->nentries * sizeof(SiftScopeEntityMonthEntry) <= body_end - hdr->entries_off;
-}
-
-static bool
-em_open_hdr(const SiftScopeMeta *m, SiftScopeEntityMonthHeader *hdr)
-{
-	return em_open_sec_hdr(&m->entity_month, hdr);
-}
-
-uint32
-sift_em_nentries(const SiftScopeSection *sec)
-{
-	SiftScopeEntityMonthHeader hdr;
-
-	return em_open_sec_hdr(sec, &hdr) ? hdr.nentries : 0;
-}
-
-static uint32
-em_find_entity(const SiftScopeMeta *m, const SiftScopeEntityMonthHeader *hdr, int64 entity_id)
-{
-	uint32		lo = 0,
-				hi = hdr->nfences,
-				f;
-
-	if (hdr->nentries == 0)
-		return 0;
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-		int64		fv;
-
-		sift_scope_bytes_read(&m->entity_month, hdr->fences_off + (uint64) mid * sizeof(fv), sizeof(fv), &fv);
-		if (fv < entity_id)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	f = lo == 0 ? 0 : lo - 1;
-	lo = f * SIFT_ENT_MONTH_FENCE;
-	hi = Min(hdr->nentries, lo + SIFT_ENT_MONTH_FENCE);
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-		SiftScopeEntityMonthEntry e;
-
-		sift_scope_bytes_read(&m->entity_month, hdr->entries_off + (uint64) mid * sizeof(e), sizeof(e), &e);
-		if (e.entity_id < entity_id)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo;
-}
-
-bool
-sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi,
-							 bool include_live, bool include_excl, SiftScopeShape shape, SiftScopeCubeAcc *out)
-{
-	SiftScopeEntityMonthHeader hdr;
-	uint32		at;
-	bool		any = false;
-
-	if (!em_open_hdr(m, &hdr))
-		return false;
-	at = em_find_entity(m, &hdr, entity_id);
-	for (; at < hdr.nentries; at++)
-	{
-		SiftScopeEntityMonthEntry e;
-		char	   *owned;
-		const char *bytes;
-		SiftScopeCubeAcc c;
-
-		sift_scope_bytes_read(&m->entity_month, hdr.entries_off + (uint64) at * sizeof(e), sizeof(e), &e);
-		if (e.entity_id != entity_id)
-			break;
-		if ((e.is_excl == 0 && !include_live) || (e.is_excl != 0 && !include_excl))
-			continue;
-		if (month_lo != SIFT_SCOPE_NO_MONTH && (e.month_id < month_lo || e.month_id > month_hi))
-			continue;
-		if (!sift_scope_bytes_fit(&m->entity_month, hdr.cubes_off + e.cube_off, e.cube_len))
-			continue;
-		bytes = sift_scope_bytes_view(&m->entity_month, hdr.cubes_off + e.cube_off, e.cube_len, &owned);
-		if (sift_scube_read(bytes, e.cube_len, &c))
-		{
-			if (!any)
-			{
-				*out = c;
-				any = true;
-			}
-			else
-			{
-				sift_scube_merge(out, &c, NULL);
-				sift_scube_free(&c);
-			}
-		}
-		if (owned != NULL)
-			pfree(owned);
-	}
-	if (!any)
-		(void) shape;
-	return any;
-}
-
-uint32
-sift_scope_entity_months(const SiftScopeMeta *m, int64 entity_id, bool include_live, bool include_excl, int32 *months, uint32 max)
-{
-	SiftScopeEntityMonthHeader hdr;
-	uint32		at,
-				n = 0;
-	int32		last_month = SIFT_SCOPE_NO_MONTH;
-
-	if (!em_open_hdr(m, &hdr))
-		return 0;
-	at = em_find_entity(m, &hdr, entity_id);
-	for (; at < hdr.nentries; at++)
-	{
-		SiftScopeEntityMonthEntry e;
-
-		sift_scope_bytes_read(&m->entity_month, hdr.entries_off + (uint64) at * sizeof(e), sizeof(e), &e);
-		if (e.entity_id != entity_id)
-			break;
-		if ((e.is_excl == 0 && !include_live) || (e.is_excl != 0 && !include_excl))
-			continue;
-		if (e.month_id == SIFT_SCOPE_NO_MONTH)
-			continue;
-		if (n == 0 || last_month != e.month_id)
-		{
-			if (n < max)
-				months[n] = e.month_id;
-			last_month = e.month_id;
-			n++;
-		}
-	}
-	return n;
-}
-
-#define EM_SEC_BATCH 64
-
-typedef struct EmSecCur
-{
-	const SiftScopeSection *sec;
-	SiftScopeEntityMonthHeader hdr;
-	uint32		pos;
-	uint32		buf_at;
-	uint32		buf_n;
-	SiftScopeEntityMonthEntry buf[EM_SEC_BATCH];
-	EmKey		k;
-	SiftScopeEntityMonthEntry cur;
-	bool		valid;
-} EmSecCur;
-
-static void
-em_seccur_next(EmSecCur *c)
-{
-	c->valid = false;
-	if (c->pos >= c->hdr.nentries)
-		return;
-	if (c->buf_at >= c->buf_n)
-	{
-		uint32		take = Min((uint32) EM_SEC_BATCH, c->hdr.nentries - c->pos);
-
-		sift_scope_bytes_read(c->sec, c->hdr.entries_off + (uint64) c->pos * sizeof(SiftScopeEntityMonthEntry),
-							  (uint64) take * sizeof(SiftScopeEntityMonthEntry), c->buf);
-		c->buf_at = 0;
-		c->buf_n = take;
-	}
-	c->cur = c->buf[c->buf_at++];
-	c->pos++;
-	c->k = (EmKey) {c->cur.entity_id, c->cur.month_id, c->cur.is_excl};
-	c->valid = true;
-}
-
-static void
-em_secheap_sift_down(uint32 *heap, uint32 hsize, uint32 pos, const EmSecCur *cur)
-{
-	uint32		v = heap[pos];
-
-	for (;;)
-	{
-		uint32		ch = 2 * pos + 1;
-
-		if (ch >= hsize)
-			break;
-		if (ch + 1 < hsize && em_key_cmp(&cur[heap[ch + 1]].k, &cur[heap[ch]].k) < 0)
-			ch++;
-		if (em_key_cmp(&cur[v].k, &cur[heap[ch]].k) <= 0)
-			break;
-		heap[pos] = heap[ch];
-		pos = ch;
-	}
-	heap[pos] = v;
-}
-
-static void
-em_secheap_push(uint32 *heap, uint32 *hsize, uint32 id, const EmSecCur *cur)
-{
-	uint32		pos = (*hsize)++;
-
-	while (pos > 0)
-	{
-		uint32		p = (pos - 1) / 2;
-
-		if (em_key_cmp(&cur[heap[p]].k, &cur[id].k) <= 0)
-			break;
-		heap[pos] = heap[p];
-		pos = p;
-	}
-	heap[pos] = id;
-}
-
-/* Single k-way min-heap streaming merge of nsecs sorted SEC_SCOPE_ENTITY_MONTH sections */
-void
-sift_em_merge_sections(const SiftScopeSection *secs, uint32 nsecs, SiftScopeWrite *out)
-{
-	EmSecCur   *cur;
-	uint32	   *heap;
-	uint32		hsize = 0;
-	EmOut		eo;
-
-	if (nsecs == 0)
-		return;
-	cur = palloc0(nsecs * sizeof(EmSecCur));
-	heap = palloc(nsecs * sizeof(uint32));
-	for (uint32 s = 0; s < nsecs; s++)
-	{
-		if (secs[s].len == 0 || !em_open_sec_hdr(&secs[s], &cur[s].hdr) || cur[s].hdr.nentries == 0)
-			continue;
-		cur[s].sec = &secs[s];
-		em_seccur_next(&cur[s]);
-		if (cur[s].valid)
-			em_secheap_push(heap, &hsize, s, cur);
-	}
-	if (hsize == 0)
-	{
-		pfree(heap);
-		pfree(cur);
-		return;
-	}
-	em_out_init(&eo, out);
-	while (hsize > 0)
-	{
-		uint32		s0 = heap[0];
-		EmKey		best = cur[s0].k;
-		SiftScopeEntityMonthEntry e0 = cur[s0].cur;
-
-		em_seccur_next(&cur[s0]);
-		if (cur[s0].valid)
-			em_secheap_sift_down(heap, hsize, 0, cur);
-		else
-		{
-			hsize--;
-			if (hsize > 0)
-			{
-				heap[0] = heap[hsize];
-				em_secheap_sift_down(heap, hsize, 0, cur);
-			}
-		}
-		if (hsize == 0 || em_key_cmp(&cur[heap[0]].k, &best) != 0)
-		{
-			uint64		off = eo.out->len - eo.base;
-
-			sift_scope_stream_range(eo.out, cur[s0].sec, cur[s0].hdr.cubes_off + e0.cube_off, e0.cube_len);
-			em_out_push(&eo, &best, off, e0.cube_len);
-		}
-		else
-		{
-			SiftScopeCubeAcc acc;
-			char	   *owned;
-			const char *bytes = sift_scope_bytes_view(cur[s0].sec, cur[s0].hdr.cubes_off + e0.cube_off, e0.cube_len, &owned);
-			bool		have = sift_scube_read(bytes, e0.cube_len, &acc);
-
-			if (owned != NULL)
-				pfree(owned);
-			while (hsize > 0 && em_key_cmp(&cur[heap[0]].k, &best) == 0)
-			{
-				uint32		sr = heap[0];
-				SiftScopeEntityMonthEntry er = cur[sr].cur;
-				SiftScopeCubeAcc cb;
-				char	   *ob;
-				const char *bb = sift_scope_bytes_view(cur[sr].sec, cur[sr].hdr.cubes_off + er.cube_off, er.cube_len, &ob);
-
-				if (sift_scube_read(bb, er.cube_len, &cb))
-				{
-					if (!have)
-					{
-						acc = cb;
-						have = true;
-					}
-					else
-					{
-						sift_scube_merge(&acc, &cb, NULL);
-						sift_scube_free(&cb);
-					}
-				}
-				if (ob != NULL)
-					pfree(ob);
-				em_seccur_next(&cur[sr]);
-				if (cur[sr].valid)
-					em_secheap_sift_down(heap, hsize, 0, cur);
-				else
-				{
-					hsize--;
-					if (hsize > 0)
-					{
-						heap[0] = heap[hsize];
-						em_secheap_sift_down(heap, hsize, 0, cur);
-					}
-				}
-			}
-			if (have)
-			{
-				em_out_emit_cube(&eo, &best, &acc);
-				sift_scube_free(&acc);
-			}
-		}
-	}
-	em_out_finish(&eo);
-	em_out_free(&eo);
-	pfree(heap);
-	pfree(cur);
 }

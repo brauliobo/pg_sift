@@ -67,6 +67,17 @@ str_item_freq_desc(const void *a, const void *b)
 }
 
 static int
+dim_cand_cmp(const void *a, const void *b)
+{
+	const DimCand *x = a, *y = b;
+
+	if (x->card != y->card)
+		return x->card < y->card ? -1 : 1;
+	return x->desc.kind != y->desc.kind ? (x->desc.kind < y->desc.kind ? -1 : 1)
+		: (x->desc.leaf > y->desc.leaf) - (x->desc.leaf < y->desc.leaf);
+}
+
+static int
 rollup_cand_cmp(const void *a, const void *b)
 {
 	const RollupCand *x = a, *y = b;
@@ -86,9 +97,7 @@ leaf_exact_all(SiftF2ScopeParts *p, int leaf)
 		SiftF2ScopeSlot *s = &p->s[i];
 		const int	phys = sift_f2s_slot_phys(p, s, leaf);
 
-		if (phys < 0 || (s->map != NULL && s->map->mode[leaf] != SIFT_CMAP_DIRECT))
-			return false;
-		if (!sift_f2s_slot_leaf_exact(p, s, phys))
+		if (phys < 0 || (s->map != NULL && s->map->mode[leaf] != SIFT_CMAP_DIRECT) || !sift_f2s_slot_leaf_exact(p, s, phys))
 			return false;
 	}
 	return true;
@@ -262,7 +271,7 @@ str_dim_collect(SiftF2ScopeParts *p, int leaf, bool is_child, StrItem *items, ui
 				SiftGranuleDesc gd;
 				char	   *rec;
 				SiftGranuleView v;
-				uint32		nc = gd.nrows;
+				uint32		nc;
 
 				want[phys] = true;
 				if (pphys >= 0)
@@ -287,16 +296,9 @@ str_dim_collect(SiftF2ScopeParts *p, int leaf, bool is_child, StrItem *items, ui
 
 					sift_granule_strs(&v, phys, cells);
 					MemoryContextSwitchTo(old);
-					for (uint32 r = 0; r < nc; r++)
-					{
-						if (cells[r].isnull)
-							continue;
-						if (!str_add(items, nitems, cap, cells[r].p, cells[r].len, 1, is_child))
-						{
+					for (uint32 r = 0; r < nc && ok; r++)
+						if (!cells[r].isnull && !str_add(items, nitems, cap, cells[r].p, cells[r].len, 1, is_child))
 							ok = false;
-							break;
-						}
-					}
 					MemoryContextSwitchTo(tmp);
 				}
 				MemoryContextReset(tmp);
@@ -368,15 +370,15 @@ rollup_pair_score(uint8 ka, uint8 kb)
 		return 300;
 	if ((ka == SIFT_SDIM_INT && kb == SIFT_SDIM_KEY_EXISTS) || (kb == SIFT_SDIM_INT && ka == SIFT_SDIM_KEY_EXISTS))
 		return 200;
-	if ((ka == SIFT_SDIM_DICT && kb == SIFT_SDIM_ARR_FLAGS) || (kb == SIFT_SDIM_DICT && ka == SIFT_SDIM_ARR_FLAGS))
-		return 150;
-	return 100;
+	return ((ka == SIFT_SDIM_DICT && kb == SIFT_SDIM_ARR_FLAGS) || (kb == SIFT_SDIM_DICT && ka == SIFT_SDIM_ARR_FLAGS)) ? 150 : 100;
 }
+
+#define DIM_RAW_CAP (SIFT_SCOPE_DIMS_CAP * 2)
 
 static void
 add_cand(DimCand *cands, uint32 *ncands, DimCand dc)
 {
-	if (*ncands < SIFT_SCOPE_DIMS_CAP)
+	if (*ncands < DIM_RAW_CAP)
 		cands[(*ncands)++] = dc;
 }
 
@@ -387,8 +389,7 @@ build_arr_flags_cand(int leaf, StrItem *items, uint32 nitems, StrItem *all_dict,
 	const uint32 nf = Min(nitems, 3);
 
 	qsort(items, nitems, sizeof(*items), str_item_freq_desc);
-	dc.nflags = (uint8) nf;
-	dc.desc.nflag_codes = (uint8) nf;
+	dc.nflags = dc.desc.nflag_codes = (uint8) nf;
 	dc.card = UINT32_C(1) << nf;
 	for (uint32 b = 0; b < nf; b++)
 	{
@@ -403,13 +404,16 @@ void
 sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan)
 {
 	const SiftF2Store *store = p->store;
+	DimCand		raw[DIM_RAW_CAP];
+	uint32		nraw = 0;
 	DimCand		cands[SIFT_SCOPE_DIMS_CAP];
-	uint32		ncands = 0;
-	StrItem		all_dict[SIFT_SCOPE_DIMS_CAP * SIFT_F2S_DIM_MAX_CARD];
+	uint32		ncands = 0,
+				total_cells = 0;
+	StrItem		all_dict[DIM_RAW_CAP * SIFT_F2S_DIM_MAX_CARD];
 	uint32		nall_dict = 0;
 	RollupCand	rcands[SIFT_SCOPE_DIMS_CAP * SIFT_SCOPE_DIMS_CAP];
 	uint32		nrcands = 0;
-	int			deferred_kex[SIFT_SCOPE_DIMS_CAP];
+	int			deferred_kex[DIM_RAW_CAP];
 	int			ndef_kex = 0;
 
 	memset(plan, 0, sizeof(*plan));
@@ -422,7 +426,7 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 		spec->shape = cfg->shape;
 		return;
 	}
-	for (int i = 0; i < store->ncols && ncands < SIFT_SCOPE_DIMS_CAP; i++)
+	for (int i = 0; i < store->ncols && nraw < DIM_RAW_CAP; i++)
 	{
 		const SiftColDef *d = &store->schema->cols[i];
 		const bool	is_jkey = d->parent < 0 && d->kind == SIFT_COLK_SCALAR && d->path[0] != '\0' &&
@@ -436,7 +440,7 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 		/* 1. Plain BOOL */
 		if (sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL && sift_f2s_leaf_direct(p, i))
 		{
-			add_cand(cands, &ncands, (DimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_INT},.card = 3});
+			add_cand(raw, &nraw, (DimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_INT},.card = 3});
 			continue;
 		}
 		/* 2. Low-cardinality plain INT2/INT4/INT8 */
@@ -447,7 +451,7 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 			uint32		card = 0;
 
 			if (int_dim_card(p, i, &card))
-				add_cand(cands, &ncands, (DimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_INT},.card = card});
+				add_cand(raw, &nraw, (DimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_INT},.card = card});
 			continue;
 		}
 		/* 3. Plain TEXT or top-level shredded JSONB scalar TEXT */
@@ -463,18 +467,18 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 			{
 				for (uint32 k = 0; k < nitems; k++)
 					(void) str_add(all_dict, &nall_dict, lengthof(all_dict), items[k].s, items[k].len, 1, true);
-				add_cand(cands, &ncands, (DimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_DICT},.card = nitems + 1});
-				if (sel_kex && ndef_kex < SIFT_SCOPE_DIMS_CAP)
+				add_cand(raw, &nraw, (DimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_DICT},.card = nitems + 1});
+				if (sel_kex && ndef_kex < DIM_RAW_CAP)
 					deferred_kex[ndef_kex++] = i;
 			}
 			else if (sel_kex)
-				add_cand(cands, &ncands, (DimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
+				add_cand(raw, &nraw, (DimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
 			continue;
 		}
 		/* 4. Non-text top-level JSONB key leaf: selective key existence */
 		if (is_jkey && key_exists_selective(p, i))
 		{
-			add_cand(cands, &ncands, (DimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
+			add_cand(raw, &nraw, (DimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
 			continue;
 		}
 		/* 5. Shredded JSONB array-of-objects child TEXT leaf -> 3-bit ARR_FLAGS */
@@ -486,11 +490,18 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 			uint32		nitems = 0;
 
 			if (str_dim_collect(p, i, true, items, &nitems, SIFT_F2S_DIM_MAX_CARD))
-				add_cand(cands, &ncands, build_arr_flags_cand(i, items, nitems, all_dict, &nall_dict, lengthof(all_dict)));
+				add_cand(raw, &nraw, build_arr_flags_cand(i, items, nitems, all_dict, &nall_dict, lengthof(all_dict)));
 		}
 	}
-	for (int k = 0; k < ndef_kex && ncands < SIFT_SCOPE_DIMS_CAP; k++)
-		add_cand(cands, &ncands, (DimCand) {.desc = {.leaf = (int16) deferred_kex[k],.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
+	for (int k = 0; k < ndef_kex && nraw < DIM_RAW_CAP; k++)
+		add_cand(raw, &nraw, (DimCand) {.desc = {.leaf = (int16) deferred_kex[k],.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
+
+	/* Prefer lowest-cardinality dims first within the per-cube dim cell budget */
+	if (nraw > 1)
+		qsort(raw, nraw, sizeof(*raw), dim_cand_cmp);
+	for (uint32 i = 0; i < nraw && ncands < SIFT_SCOPE_DIMS_CAP; i++)
+		if (total_cells + raw[i].card <= SIFT_F2S_DIM_CELL_BUDGET)
+			cands[ncands++] = raw[i], total_cells += raw[i].card;
 
 	/* Build deterministic sorted canonical dictionary */
 	if (nall_dict > 0)
@@ -527,7 +538,7 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 		spec->dim_desc[d] = cands[d].desc;
 	}
 
-	/* Select up to SIFT_SCOPE_ROLLUPS_CAP low-cardinality dim pairs */
+	/* Select up to SIFT_F2S_AUTO_ROLLUPS_CAP pairs within the cumulative cell budget */
 	for (uint32 a = 0; a < ncands; a++)
 		for (uint32 b = a + 1; b < ncands; b++)
 		{
@@ -538,12 +549,16 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 		}
 	if (nrcands > 0)
 	{
-		const uint32 nr = Min(nrcands, SIFT_SCOPE_ROLLUPS_CAP);
+		uint32		nr = 0;
 
 		qsort(rcands, nrcands, sizeof(*rcands), rollup_cand_cmp);
+		for (uint32 r = 0; r < nrcands && nr < SIFT_F2S_AUTO_ROLLUPS_CAP; r++)
+			if (total_cells + rcands[r].prod <= SIFT_F2S_CUBE_CELL_BUDGET)
+			{
+				cfg->shape.rollup[nr++] = (SiftScopeRollupDef) {.nd = 2,.dim = {rcands[r].a, rcands[r].b, 0}};
+				total_cells += rcands[r].prod;
+			}
 		cfg->shape.nrollups = (uint8) nr;
-		for (uint32 r = 0; r < nr; r++)
-			cfg->shape.rollup[r] = (SiftScopeRollupDef) {.nd = 2,.dim = {rcands[r].a, rcands[r].b, 0}};
 	}
 	spec->shape = cfg->shape;
 }
@@ -594,12 +609,9 @@ sift_f2s_dim_reads(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf
 	if (d->parent < 0 && d->kind == SIFT_COLK_SCALAR && d->path[0] != '\0' &&
 		(d->store == SIFT_COLS_STR || (store->spec.key_leaf != NULL && store->spec.key_leaf[leaf])))
 		return true;
-	if (d->kind == SIFT_COLK_GROUP)
-		return true;
-	if (d->parent >= 0 && store->schema->cols[d->parent].kind == SIFT_COLK_GROUP &&
-		d->kind == SIFT_COLK_SCALAR && d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT)
-		return true;
-	return false;
+	return d->kind == SIFT_COLK_GROUP ||
+		(d->parent >= 0 && store->schema->cols[d->parent].kind == SIFT_COLK_GROUP &&
+		 d->kind == SIFT_COLK_SCALAR && d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT);
 }
 
 void
@@ -659,7 +671,6 @@ decode_int_dim(const SiftGranuleView *v, int phys, const uint16 *at, uint32 nsel
 	const uint32 nr = v->hdr->nrows;
 	int64	   *all = palloc(Max(nr, 1) * sizeof(int64));
 	bool	   *nl = palloc(Max(nr, 1) * sizeof(bool));
-	int64	   *out;
 
 	sift_granule_ints(v, phys, all, nl);
 	if (at == NULL)
@@ -668,10 +679,13 @@ decode_int_dim(const SiftGranuleView *v, int phys, const uint16 *at, uint32 nsel
 			all[i] = nl[i] ? SIFT_SCOPE_DIM_NULL : all[i];
 		return all;
 	}
-	out = palloc(Max(nsel, 1) * sizeof(int64));
-	for (uint32 i = 0; i < nsel; i++)
-		out[i] = nl[at[i]] ? SIFT_SCOPE_DIM_NULL : all[at[i]];
-	return out;
+	{
+		int64	   *out = palloc(Max(nsel, 1) * sizeof(int64));
+
+		for (uint32 i = 0; i < nsel; i++)
+			out[i] = nl[at[i]] ? SIFT_SCOPE_DIM_NULL : all[at[i]];
+		return out;
+	}
 }
 
 static int64 *
@@ -708,15 +722,9 @@ decode_dict_dim(const SiftF2ScopeParts *p, const SiftGranuleView *v, int phys, c
 		for (uint32 i = 0; i < nsel; i++)
 		{
 			const uint32 row = at == NULL ? i : at[i];
+			const int64 canon = cells[row].isnull ? -1 : lookup_canon_str(p, cells[row].p, cells[row].len);
 
-			if (cells[row].isnull)
-				out[i] = SIFT_SCOPE_DIM_DICT_NULL;
-			else
-			{
-				const int64 canon = lookup_canon_str(p, cells[row].p, cells[row].len);
-
-				out[i] = canon >= 0 ? canon : SIFT_SCOPE_DIM_DICT_UNSEEN;
-			}
+			out[i] = cells[row].isnull ? SIFT_SCOPE_DIM_DICT_NULL : (canon >= 0 ? canon : SIFT_SCOPE_DIM_DICT_UNSEEN);
 		}
 	}
 	return out;
@@ -835,10 +843,7 @@ sift_f2s_dims_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleV
 		const SiftScopeDimDesc *desc = &sc->dim_desc[d];
 		int			phys;
 
-		if (!((dim_mask >> d) & 1))
-			continue;
-		phys = sift_f2s_slot_phys(p, s, desc->leaf);
-		if (phys < 0)
+		if (!((dim_mask >> d) & 1) || (phys = sift_f2s_slot_phys(p, s, desc->leaf)) < 0)
 			continue;
 		switch ((SiftScopeDimKind) desc->kind)
 		{

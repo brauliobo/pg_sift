@@ -530,8 +530,9 @@ check_rich(TCheck *t, const TWorld *w, const SiftScopeCubeAcc *c, const char *la
 		char	   *rec = sift_dim_rec(&c->shape, &c->dim[1], g);
 		int64		d1 = *sift_rec_key(rec);
 		const SiftScopeGroupM *m = sift_rec_m(rec, 1);
+		const SiftScopeGroupExt *ext = sift_rec_ext(&c->shape, rec, 1);
 
-		TCHK(t, m[0].nn == b.nn1[d1] && (b.nn1[d1] == 0 || (m[0].min == b.min1[d1] && m[0].max == b.max1[d1])), "%s: group %lld extremes", label, (long long) d1);
+		TCHK(t, m[0].nn == b.nn1[d1] && (b.nn1[d1] == 0 || (ext[0].min == b.min1[d1] && ext[0].max == b.max1[d1])), "%s: group %lld extremes", label, (long long) d1);
 	}
 }
 

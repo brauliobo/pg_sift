@@ -45,6 +45,7 @@ typedef struct KeyAcc
 	SiftScopeCubeAcc l1_all;
 	SiftScopeMonthTable l1_months;
 	SiftScopeDayTable l1_days;
+	StringInfoData l1_rows;		/* compact deferred impure rows materialized on L1 flush */
 	SiftScopeCubeAcc l2_all;
 	SiftScopeMonthTable l2_months;
 	SiftScopeDayTable l2_days;
@@ -56,9 +57,6 @@ typedef struct KeyAcc
 	Size		est_base;		/* the bytes the accumulators of the key hold, in three parts: what stays, the open node, the month cubes of level 2 */
 	Size		est_open;
 	Size		est_l2m;
-	struct KeyAcc *lru_prev;	/* the keys with month cubes of level 2 in memory, most recently touched first */
-	struct KeyAcc *lru_next;
-	bool		in_lru;
 	SpillAt		spill;			/* the latest spill of the month cubes of level 2 (evict.c, SpillHead) */
 } KeyAcc;
 
@@ -84,10 +82,10 @@ struct SiftScopeBuild
 	Size		l2m_live;		/* of live, what the month cubes of level 2 hold */
 	Size		budget;
 	Size	   *open_size;		/* the bytes of the open node of each key: what a flush of it gives back */
+	Size	   *l2m_size;		/* the bytes of the level-2 month/day tables of each key */
 	SiftMaxHeap open;			/* keys with >= SIFT_SCOPE_L1_MIN refs in their open node, largest on top */
 	SiftMaxHeap open_small;		/* keys with < SIFT_SCOPE_L1_MIN refs in their open node, largest on top */
-	KeyAcc	   *lru_head;
-	KeyAcc	   *lru_tail;
+	SiftMaxHeap l2m_heap;		/* keys with level-2 month/day cubes in memory, largest est_l2m on top */
 	BufFile    *spills;			/* the month cubes of level 2 that went out of memory */
 	const SiftScopeGranMask *mask;
 	SiftScopePool l0pool;
@@ -123,9 +121,11 @@ struct SiftScopeBuild
 
 /* Writes the open node of a key to the level-1 pool and folds its cubes into the level-2 ones; release: the arrays of the node go back to the allocator */
 extern void sift_sbld_flush_l1(SiftScopeBuild *b, KeyAcc *k, bool release);
-/* Brings the bytes the build counts for a key, the heap of open nodes and the list of keys with month cubes in memory up to what the key holds now */
+/* Buffers impure rows in compact form until L1 flush (or fold cap) */
+extern void sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
+extern void sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k);
+/* Brings the bytes the build counts for a key and the eviction heaps up to what the key holds now */
 extern void sift_sbld_account(SiftScopeBuild *b, KeyAcc *k);
-extern void sift_sbld_lru_front(SiftScopeBuild *b, KeyAcc *k);
 /* The month cubes of level 2 of a key that went to the spill file come back into its table */
 extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k);
 /* Brings the accumulators back under the budget: flushes open nodes, then spills month cubes */

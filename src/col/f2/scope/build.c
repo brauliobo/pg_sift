@@ -85,10 +85,18 @@ write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32
 	return (SiftManifestScopeRef) {.scope_ord = ord,.flags = SIFT_SCOPEREF_ACTIVE,.header_blk = d.header_blk,.meta_gen = gen};
 }
 
-void
-sift_f2s_obj_append(void *arg, const void *bytes, uint64 len)
+/* Already ZSTD-packed chunk_tree output buffer: supports in-place write_at for header patching */
+typedef struct PackedObjectOutput
 {
-	ScopeObjectOutput *obj = arg;
+	StringInfoData bytes;
+	BufFile    *file;
+	uint64		limit;
+} PackedObjectOutput;
+
+static void
+packed_append(void *arg, const void *bytes, uint64 len)
+{
+	PackedObjectOutput *obj = arg;
 
 	if (obj->file == NULL && (len > obj->limit || (uint64) obj->bytes.len > obj->limit - len))
 	{
@@ -103,10 +111,10 @@ sift_f2s_obj_append(void *arg, const void *bytes, uint64 len)
 		appendBinaryStringInfo(&obj->bytes, bytes, len);
 }
 
-void
-sift_f2s_obj_read(void *arg, uint64 off, uint64 len, void *dst)
+static void
+packed_read(void *arg, uint64 off, uint64 len, void *dst)
 {
-	ScopeObjectOutput *obj = arg;
+	PackedObjectOutput *obj = arg;
 
 	if (obj->file != NULL)
 		sift_f2_scope_file_read(obj->file, off, len, dst);
@@ -115,9 +123,9 @@ sift_f2s_obj_read(void *arg, uint64 off, uint64 len, void *dst)
 }
 
 static void
-object_write_at(void *arg, uint64 off, const void *bytes, uint64 n)
+packed_write_at(void *arg, uint64 off, const void *bytes, uint64 n)
 {
-	ScopeObjectOutput *obj = arg;
+	PackedObjectOutput *obj = arg;
 
 	if (obj->file != NULL)
 	{
@@ -126,6 +134,31 @@ object_write_at(void *arg, uint64 off, const void *bytes, uint64 n)
 	}
 	else
 		memcpy(obj->bytes.data + off, bytes, n);
+}
+
+void
+sift_f2s_obj_init(ScopeObjectOutput *obj, uint64 limit)
+{
+	obj->limit = limit;
+	sift_scpool_init(&obj->pool, CurrentMemoryContext, limit);
+}
+
+void
+sift_f2s_obj_close(ScopeObjectOutput *obj)
+{
+	sift_scpool_close(&obj->pool);
+}
+
+void
+sift_f2s_obj_append(void *arg, const void *bytes, uint64 len)
+{
+	sift_scpool_append(&((ScopeObjectOutput *) arg)->pool, bytes, len);
+}
+
+void
+sift_f2s_obj_read(void *arg, uint64 off, uint64 len, void *dst)
+{
+	sift_scpool_read(&((ScopeObjectOutput *) arg)->pool, off, len, dst);
 }
 
 uint64
@@ -139,19 +172,15 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len,
 			 ScopeChunkReader *old_ctree, const bool *chunk_dirty)
 {
 	SiftSecInput section = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
-	ScopeObjectOutput packed = {.limit = obj->limit};
-	SiftScopeSection raw = obj->file != NULL
-		? (SiftScopeSection) {.len = len, .read = sift_f2s_obj_read, .arg = obj}
-		: (SiftScopeSection) {.p = obj->bytes.data, .len = (uint64) obj->bytes.len};
-	SiftScopeWrite pw = {.append = sift_f2s_obj_append, .arg = &packed, .read = sift_f2s_obj_read, .write_at = object_write_at};
+	PackedObjectOutput packed = {.limit = obj->limit};
+	SiftScopeSection raw = sift_scpool_section(&obj->pool);
+	SiftScopeWrite pw = {.append = packed_append, .arg = &packed, .read = packed_read, .write_at = packed_write_at};
 	SiftManifestScopeRef ref;
 
+	(void) len;
 	initStringInfo(&packed.bytes);
 	sift_scope_ctree_pack(&raw, &pw, old_ctree, chunk_dirty);
-	if (obj->file != NULL)
-		BufFileClose(obj->file);
-	else
-		pfree(obj->bytes.data);
+	sift_f2s_obj_close(obj);
 	if (packed.file != NULL)
 	{
 		section.len = pw.len;
@@ -438,13 +467,13 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	p->excl_leaf = excl_leaf;
 	sift_f2s_dims_infer(p, &cfg, &spec, &dim_plan);
 	spec.nrows = sift_f2s_parts_rows(p);
-	initStringInfo(&out.bytes);
+	sift_f2s_obj_init(&out, sift_f2s_obj_limit());
 	spec.output = &output;
-	if (par != NULL && sift_f2s_par_build(par, &cfg, excl_leaf, &spec, &dim_plan, &out.bytes))
+	if (par != NULL && sift_f2s_par_build(par, &cfg, excl_leaf, &spec, &dim_plan, NULL))
 		SIFT_SCOPE_NOTE("parallel", false);
 	else
 	{
-		build_serial(p, pm, &spec, &dim_plan, &out.bytes);
+		build_serial(p, pm, &spec, &dim_plan, NULL);
 		SIFT_SCOPE_NOTE("build", true);
 	}
 	for (int i = 0; i < p->n; i++)

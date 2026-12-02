@@ -23,6 +23,7 @@
 
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims.h"
+#include "col/f2/scope/lz4file.h"
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/scope/mem.h"
 
@@ -346,18 +347,6 @@ obj_close(SiftF2ScopeFuse *fz, BufFile *f)
 		BufFileClose(f);
 }
 
-static void
-file_append(void *arg, const void *bytes, uint64 len)
-{
-	BufFileWrite(arg, bytes, len);
-}
-
-static void
-file_read(void *arg, uint64 off, uint64 len, void *dst)
-{
-	sift_f2_scope_file_read(arg, off, len, dst);
-}
-
 /* The config of a scope as it was decided */
 static void
 fused_cfg(const SiftF2ScopeFuse *fz, const SiftF2Store *store, const FuseScope *fs, SiftF2ScopeCfg *cfg)
@@ -376,12 +365,15 @@ fuse_one(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, int range, uint64 part_
 	SiftScopePairMap pm = pm_view(fz->h, fs);
 	SiftScopeBuildSpec spec = fs->spec;
 	BufFile    *f = obj_create(fz, s, range);
-	SiftScopeWrite out = {.append = file_append,.arg = f};
+	SiftLz4Writer lz4w;
+	SiftScopeWrite out = {.append = sift_lz4w_write,.arg = &lz4w};
 	SiftF2ScopeCfg cfg;
 	SiftF2ScopeParts *p;
 	SiftScopeGranSource src;
 	SiftScopeBuild *b;
+	uint64		disk_len;
 
+	sift_lz4w_init(&lz4w, f);
 	fused_cfg(fz, store, fs, &cfg);
 	p = sift_f2s_parts_new(fz->index, store, fz->heap, &cfg, fz->snap, &pm, 1);
 	sift_f2s_parts_add(p, d, part_id, 0, part->hdr.ngranules)->part = part;
@@ -394,8 +386,9 @@ fuse_one(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, int range, uint64 part_
 	(void) sift_scope_build_add_part(b, d->part_gen, part->hdr.ngranules);
 	sift_scope_build_pass2(b, &src);
 	sift_scope_build_end(b, NULL, NULL);
+	disk_len = sift_lz4w_finish(&lz4w);
 	obj_close(fz, f);
-	return out.len;
+	return disk_len;
 }
 
 void
@@ -460,8 +453,9 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 	SiftScopeMeta *metas = palloc0(sizeof(SiftScopeMeta) * p->n);
 	SiftScopeMergeSrc *src = palloc(sizeof(SiftScopeMergeSrc) * p->n);
 	BufFile   **files = palloc(sizeof(BufFile *) * p->n);
+	SiftLz4Reader *readers = palloc0(sizeof(SiftLz4Reader) * p->n);
 	SiftScopePartMapEntry *parts = palloc(sizeof(SiftScopePartMapEntry) * p->n);
-	ScopeObjectOutput out = {.limit = sift_f2s_obj_limit()};
+	ScopeObjectOutput out;
 	SiftScopeWrite output = {.append = sift_f2s_obj_append,.arg = &out};
 	SiftScopeBuildSpec spec = fs->spec;
 	SiftManifestScopeRef ref;
@@ -472,17 +466,19 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 		SiftScopeSection sec;
 
 		files[i] = obj_open(fz, s, r);
-		sec = (SiftScopeSection) {.len = lens_of(fz)[s * fz->h->nranges + r],.read = file_read,.arg = files[i]};
+		sift_lz4r_open(&readers[i], files[i], lens_of(fz)[s * fz->h->nranges + r]);
+		sec = (SiftScopeSection) {.len = readers[i].raw_len,.read = sift_lz4r_read,.arg = &readers[i]};
 		SIFT_INVARIANT(sift_scope_meta_open_range(&metas[i], &sec, 0), "scope fused build: the object of part %llu does not open", (unsigned long long) p->s[i].part_gen);
 		src[i] = (SiftScopeMergeSrc) {&metas[i], p->s[i].base};
 		parts[i] = (SiftScopePartMapEntry) {p->s[i].part_gen, p->s[i].base, p->s[i].ng};
 	}
-	initStringInfo(&out.bytes);
+	sift_f2s_obj_init(&out, sift_f2s_obj_limit());
 	spec.output = &output;
-	sift_scope_merge(&(SiftScopeMergeJob) {.spec = &spec,.pm = pm,.parts = parts,.nparts = (uint32) p->n,.src = src,.nsrc = (uint32) p->n}, &out.bytes);
+	sift_scope_merge(&(SiftScopeMergeJob) {.spec = &spec,.pm = pm,.parts = parts,.nparts = (uint32) p->n,.src = src,.nsrc = (uint32) p->n}, NULL);
 	for (int i = 0; i < p->n; i++)
 	{
 		sift_scope_meta_close(&metas[i]);
+		sift_lz4r_close(&readers[i]);
 		obj_close(fz, files[i]);
 	}
 	ref = sift_f2s_write_object(fz->index, fs->ord, &out, output.len, fs->gen, pm->nkeys, NULL, NULL);

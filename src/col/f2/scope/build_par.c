@@ -23,6 +23,7 @@
 
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims.h"
+#include "col/f2/scope/lz4file.h"
 #include "col/f2/scope/map_meas.h"
 
 #define MODE_MAPS	1
@@ -69,6 +70,7 @@ typedef struct ParShared
 	Size		dict_lens_off;
 	Size		dict_data_off;
 	pg_atomic_uint32 next_item;
+	uint32		em_dropped;		/* atomic flag: any participant dropped sparse entity_month */
 	SharedFileSet fileset;
 } ParShared;
 
@@ -149,18 +151,6 @@ claim(ParShared *sh, ParItem *it)
 }
 
 static void
-file_append(void *arg, const void *bytes, uint64 len)
-{
-	BufFileWrite(arg, bytes, len);
-}
-
-static void
-file_read(void *arg, uint64 off, uint64 len, void *dst)
-{
-	sift_f2_scope_file_read(arg, off, len, dst);
-}
-
-static void
 map_sink(void *arg, const SiftScopeMapMeasure *m, uint64 count)
 {
 	BufFileWrite(arg, m, sizeof(*m));
@@ -190,14 +180,17 @@ build_claimed(SiftF2ScopeParts *p, ParShared *sh, SiftScopePairMap *pm, const Si
 {
 	SiftScopeBuildSpec spec = sh->spec;
 	SiftScopeMapMeasures maps = sh->maps;
-	SiftScopeWrite out = {.append = file_append,.arg = f};
+	SiftLz4Writer lz4w;
+	SiftScopeWrite out = {.append = sift_lz4w_write,.arg = &lz4w};
 	SiftScopeGranSource src = sift_f2s_source(p);
 	SiftScopeBuild *b;
 	ParItem		it;
 
+	sift_lz4w_init(&lz4w, f);
 	spec.map_meas = &maps;
 	spec.shape.bin_cut = p->sc->shape.bin_cut;
 	spec.output = &out;
+	spec.em_dropped = &sh->em_dropped;
 	b = sift_scope_build_begin(&spec, pm);
 	p->dim_plan = dim_plan;
 	sift_f2s_dims_seed(b, dim_plan);
@@ -208,7 +201,7 @@ build_claimed(SiftF2ScopeParts *p, ParShared *sh, SiftScopePairMap *pm, const Si
 			for (uint32 g = 0; g < p->s[i].ng; g++)
 				sift_scope_build_on_granule(b, &src, p->s[i].base + g);
 	sift_scope_build_end(b, NULL, NULL);
-	return out.len;
+	return sift_lz4w_finish(&lz4w);
 }
 
 static void
@@ -329,6 +322,7 @@ fill(const SiftF2ScopePar *par, ParShared *sh, const ParShared *hdr, const SiftS
 	sh->pm_nmembers = pm->nmembers;
 	sh->pm_npairs = pm->npairs;
 	pg_atomic_init_u32(&sh->next_item, 0);
+	sh->em_dropped = 0;
 	memcpy(PARTS_OF(sh), par->parts, sizeof(ParPart) * par->nparts);
 	memcpy(AT(sh, sh->items_off), par->items, sizeof(ParItem) * par->nitems);
 	memcpy(AT(sh, sh->keys_off), pm->scope_keys, sizeof(int64) * pm->nkeys);
@@ -444,6 +438,7 @@ collect_objects(void *arg, ParShared *sh, const uint64 *out_len, int np)
 {
 	BuildOut   *bo = arg;
 	BufFile   **files = palloc(sizeof(BufFile *) * np);
+	SiftLz4Reader *readers = palloc0(sizeof(SiftLz4Reader) * np);
 	SiftScopeMeta *metas = palloc0(sizeof(SiftScopeMeta) * np);
 	SiftScopeMergeSrc *src = palloc(sizeof(SiftScopeMergeSrc) * np);
 	SiftScopePartMapEntry *parts = palloc(sizeof(SiftScopePartMapEntry) * Max(bo->par->nparts, 1));
@@ -457,7 +452,8 @@ collect_objects(void *arg, ParShared *sh, const uint64 *out_len, int np)
 
 		file_name(name, MODE_BUILD, who);
 		files[who] = BufFileOpenFileSet(&sh->fileset.fs, name, O_RDONLY, false);
-		sec = (SiftScopeSection) {.len = out_len[who],.read = file_read,.arg = files[who]};
+		sift_lz4r_open(&readers[who], files[who], out_len[who]);
+		sec = (SiftScopeSection) {.len = readers[who].raw_len,.read = sift_lz4r_read,.arg = &readers[who]};
 		SIFT_INVARIANT(sift_scope_meta_open_range(&metas[who], &sec, 0), "scope parallel build: the object of participant %d does not open", who);
 		src[who] = (SiftScopeMergeSrc) {&metas[who], 0};
 	}
@@ -465,6 +461,7 @@ collect_objects(void *arg, ParShared *sh, const uint64 *out_len, int np)
 	for (int who = 0; who < np; who++)
 	{
 		sift_scope_meta_close(&metas[who]);
+		sift_lz4r_close(&readers[who]);
 		BufFileClose(files[who]);
 	}
 }
@@ -486,6 +483,7 @@ sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf
 	hdr.spec.map_meas = NULL;
 	hdr.spec.shape.bin_cut = NULL;
 	hdr.spec.output = hdr.spec.scratch = NULL;
+	hdr.spec.em_dropped = NULL;
 	hdr.spec.mem_budget = spec->mem_budget / np;
 	hdr.spec.pool_limit = Max(hdr.spec.mem_budget / 8, (uint64) BLCKSZ);
 	if (dim_plan != NULL && dim_plan->ndict > 0)

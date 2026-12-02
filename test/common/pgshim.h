@@ -32,4 +32,11 @@ extern size_t pgshim_live_bytes(void);
 /* The harness links no storage layer: aborts with the symbol that was reached */
 extern void pgshim_unreached(const char *what) __attribute__((noreturn));
 
+/* BufFile I/O counters for unit tests measuring temporary-file spill behavior */
+extern void pgshim_buffile_reset_stats(void);
+extern size_t pgshim_buffile_creates(void);
+extern size_t pgshim_buffile_bytes_written(void);
+extern size_t pgshim_buffile_live(void);
+extern size_t pgshim_buffile_peak_bytes_live(void);
+
 #endif
