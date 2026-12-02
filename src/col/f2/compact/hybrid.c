@@ -105,9 +105,10 @@ same_preagg_cubes(const SiftPreaggPart *a, const SiftPreaggPart *b)
 		const SiftPreaggCubeDesc *ca = &a->cube[k],
 				   *cb = &b->cube[k];
 
-		if (((ca->flags ^ cb->flags) & SIFT_PCUBE_KIND) != 0 || ca->ndims != cb->ndims ||
+		if (((ca->flags ^ cb->flags) & (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT)) != 0 || ca->ndims != cb->ndims ||
 			ca->nmeasures != cb->nmeasures || ca->ndistinct != cb->ndistinct ||
-			ca->max_groups_per_gran != cb->max_groups_per_gran ||
+			ca->bin_meas != cb->bin_meas || ca->max_groups_per_gran != cb->max_groups_per_gran ||
+			memcmp(ca->bin_cut, cb->bin_cut, sizeof(ca->bin_cut)) != 0 ||
 			memcmp(ca->dim_leaf, cb->dim_leaf, sizeof(ca->dim_leaf)) != 0 ||
 			memcmp(ca->dim_kind, cb->dim_kind, sizeof(ca->dim_kind)) != 0 ||
 			memcmp(ca->meas_kind, cb->meas_kind, sizeof(ca->meas_kind)) != 0 ||
@@ -153,34 +154,9 @@ part_codec_entry_matches(Relation rel, const SiftPart *a, const SiftPart *b, int
 }
 
 static bool
-granule_uses_incompatible_codec(Relation rel, const SiftPart *part, const SiftGranuleDesc *gd, const bool *codec_diff, int ncols)
-{
-	const SiftSecDirEntry *gs = sift_part_section(part, SEC_GRANULES);
-	uint32		nchunks = (uint32) ncols + 1,
-				hdrlen = offsetof(SiftGranuleHeader, chunks) + nchunks * sizeof(SiftChunkRef);
-	SiftGranuleHeader *h;
-	bool		bad = false;
-
-	if (gs == NULL || hdrlen > gd->data_len)
-		return true;
-	h = palloc(hdrlen);
-	sift_part_read_bytes(rel, part, gs->off + gd->data_off, hdrlen, h);
-	for (int c = 0; c < ncols && !bad; c++)
-	{
-		uint16		enc = h->chunks[c + 1].enc;
-
-		if (codec_diff[c] && (enc & SIFT_ENC_PART_DICT) &&
-			((enc & SIFT_ENC_MASK) == SIFT_CENC_STR_BLOCK || (enc & SIFT_ENC_MASK) == SIFT_CENC_STR_FSST))
-			bad = true;
-	}
-	pfree(h);
-	return bad;
-}
-
-static bool
 init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *parts_in, const SiftCompactDead *deads)
 {
-	static const uint16 forbid[] = {SEC_PREAGG_SUPER, SEC_PREAGG_ROLLUP, SEC_PREAGG_EXCEPT, SEC_SETS, SEC_HLL, SEC_KTAB, SEC_RUNS};
+	static const uint16 forbid[] = {SEC_PREAGG_SUPER, SEC_PREAGG_ROLLUP, SEC_PREAGG_EXCEPT, SEC_SETS, SEC_HLL, SEC_KTAB, SEC_RUNS, SEC_ROW_PACK};
 	Relation	rel = hx->rel;
 	int			nc = hx->spec->ncols;
 	int			dom = -1;
@@ -281,7 +257,7 @@ classify_granules(SiftHybridCtx *hx, ClassItem **out_items, uint32 *out_total)
 	int			dom = hx->dp.dominant;
 	uint32		total = 0;
 	ClassItem  *items;
-	bool	   *codec_diff = palloc0((Size) hx->ngens * nc);
+	uint8	   *codec_diff = palloc0((Size) hx->ngens * nc);
 	bool	   *any_cdiff = palloc0(hx->ngens);
 	uint8		kb = hx->km_spec.key_bytes;
 	uint32	  **p2idx = palloc(hx->ngens * sizeof(uint32 *));
@@ -292,14 +268,28 @@ classify_granules(SiftHybridCtx *hx, ClassItem **out_items, uint32 *out_total)
 	{
 		total += hx->in[p].ngranules;
 		if (p != dom)
+		{
+			const SiftPartDicts *dd = sift_part_dicts(hx->rel, hx->in[dom].part),
+					   *dp = sift_part_dicts(hx->rel, hx->in[p].part);
+
 			for (int c = 0; c < nc; c++)
-				if (hx->spec->kinds[c] == SIFT_CELL_STR &&
-					(!part_codec_entry_matches(hx->rel, hx->in[dom].part, hx->in[p].part, c, SIFT_DICT_KIND_ZSTD) ||
-					 !part_codec_entry_matches(hx->rel, hx->in[dom].part, hx->in[p].part, c, SIFT_DICT_KIND_FSST)))
+			{
+				uint8		diff = 0;
+
+				if (hx->spec->kinds[c] != SIFT_CELL_STR)
+					continue;
+				if (!part_codec_entry_matches(hx->rel, hx->in[dom].part, hx->in[p].part, c, SIFT_DICT_KIND_ZSTD) ||
+					!part_codec_entry_matches(hx->rel, hx->in[dom].part, hx->in[p].part, c, SIFT_DICT_KIND_FSST))
+					diff |= 1;
+				if ((find_dict_entry(dd, c, SIFT_DICT_KIND_STR) != NULL) != (find_dict_entry(dp, c, SIFT_DICT_KIND_STR) != NULL))
+					diff |= find_dict_entry(dd, c, SIFT_DICT_KIND_STR) != NULL ? 4 : 2;
+				if (diff != 0)
 				{
-					codec_diff[p * nc + c] = true;
+					codec_diff[p * nc + c] = diff;
 					any_cdiff[p] = true;
 				}
+			}
+		}
 	}
 	items = palloc0(Max(total, 1) * sizeof(ClassItem));
 	for (int p = 0, idx = 0; p < hx->ngens; p++)
@@ -319,7 +309,7 @@ classify_granules(SiftHybridCtx *hx, ClassItem **out_items, uint32 *out_total)
 
 			if (!ep_ok)
 				rew = true;
-			if (!rew && any_cdiff[p] && granule_uses_incompatible_codec(hx->rel, in->part, &in->dir[g], &codec_diff[p * nc], nc))
+			if (!rew && any_cdiff[p] && sift_hybrid_granule_codec_bad(hx->rel, in->part, &in->dir[g], &codec_diff[p * nc], nc))
 				rew = true;
 			items[idx].p = (uint16) p;
 			items[idx].g = g;
@@ -557,7 +547,7 @@ decode_rewrites(SiftHybridCtx *hx, const ClassItem *items, uint32 total, SiftCom
 }
 
 void
-sift_hybrid_row_key_bytes(const SiftHybridCtx *hx, const SiftRowBuf *rb, int r, uint8 *out)
+sift_hybrid_row_key_bytes(const SiftHybridCtx *hx, const SiftRowBuf *rb, int r, uint8 *out, bool *cut_out)
 {
 	SiftKeyVal	vals[SIFT_KEY_COLS_MAX];
 	bool		cut = false;
@@ -581,6 +571,8 @@ sift_hybrid_row_key_bytes(const SiftHybridCtx *hx, const SiftRowBuf *rb, int r, 
 		}
 	}
 	sift_key_enc_tuple(&hx->km_spec, vals, hx->km_spec.ncols, out, &cut);
+	if (cut_out != NULL && cut)
+		*cut_out = true;
 }
 
 static void
@@ -692,8 +684,8 @@ encode_rew_slice(SiftHybridCtx *hx, SiftRowBuf *rb, int from, int to, int64 epoc
 		if (ref->enc & SIFT_ENC_KEY_ALL_PRESENT)
 			z->flags |= SIFT_ZONE_KEY_ALL_PRESENT;
 	}
-	sift_hybrid_row_key_bytes(hx, rb, from, og->key_lo);
-	sift_hybrid_row_key_bytes(hx, rb, to - 1, og->key_hi);
+	sift_hybrid_row_key_bytes(hx, rb, from, og->key_lo, &og->key_cut);
+	sift_hybrid_row_key_bytes(hx, rb, to - 1, og->key_hi, &og->key_cut);
 	if (hx->range_types != NULL)
 	{
 		sift_range_zone_build(&rzb, 0, cnt, gcols, nc, hx->range_types);
@@ -798,13 +790,13 @@ interleave_side(SiftHybridCtx *hx, const ClassItem *items, uint32 total, SiftRow
 			int			rto,
 						step;
 
-			sift_hybrid_row_key_bytes(hx, rb, rpos, rk);
+			sift_hybrid_row_key_bytes(hx, rb, rpos, rk, NULL);
 			if (memcmp(rk, it->lo, kb) >= 0)
 				break;
 			rto = rpos + 1;
 			while (rto < rn)
 			{
-				sift_hybrid_row_key_bytes(hx, rb, rto, rk);
+				sift_hybrid_row_key_bytes(hx, rb, rto, rk, NULL);
 				if (memcmp(rk, it->lo, kb) >= 0)
 					break;
 				rto++;

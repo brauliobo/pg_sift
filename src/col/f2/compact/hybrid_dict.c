@@ -162,12 +162,44 @@ build_dict_for_col(SiftHybridCtx *hx, int c, const SiftHybEpochs *he, uint64 est
 }
 
 bool
+sift_hybrid_granule_codec_bad(Relation rel, const SiftPart *part, const SiftGranuleDesc *gd, const uint8 *codec_diff, int ncols)
+{
+	const SiftSecDirEntry *gs = sift_part_section(part, SEC_GRANULES);
+	uint32		nchunks = (uint32) ncols + 1,
+				hdrlen = offsetof(SiftGranuleHeader, chunks) + nchunks * sizeof(SiftChunkRef);
+	SiftGranuleHeader *h;
+	bool		bad = false;
+
+	if (gs == NULL || hdrlen > gd->data_len)
+		return true;
+	h = palloc(hdrlen);
+	sift_part_read_bytes(rel, part, gs->off + gd->data_off, hdrlen, h);
+	for (int c = 0; c < ncols && !bad; c++)
+	{
+		uint16		enc = h->chunks[c + 1].enc,
+					base = enc & SIFT_ENC_MASK;
+		uint8		diff = codec_diff[c];
+
+		if ((diff & 1) && (enc & SIFT_ENC_PART_DICT) && (base == SIFT_CENC_STR_BLOCK || base == SIFT_CENC_STR_FSST))
+			bad = true;
+		else if ((diff & 2) && (enc & SIFT_ENC_PART_DICT) && base == SIFT_CENC_DICT_CODE)
+			bad = true;
+		else if ((diff & 4) && h->chunks[c + 1].nnonnull > 0)
+			bad = true;
+	}
+	pfree(h);
+	return bad;
+}
+
+bool
 sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom_has_pass, const bool *part_has_pass)
 {
 	SiftHybridDictPlan *dp = &hx->dp;
 	int			nc = hx->spec->ncols;
 	int			dom = dp->dominant;
 	uint64		total_rows = 0;
+
+	bool		any_part_has_pass = dom_has_pass;
 
 	dp->dicts = palloc0(Max(nc, 1) * sizeof(SiftDictEnc *));
 	dp->code_map = palloc0(Max(hx->ngens * nc, 1) * sizeof(uint32 *));
@@ -177,12 +209,20 @@ sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom
 	dp->fsst_rawlen = palloc0(Max(nc, 1) * sizeof(uint32));
 	dp->is_zstd = palloc0(Max(nc, 1) * sizeof(bool));
 	for (int p = 0; p < hx->ngens; p++)
+	{
 		total_rows += hx->in[p].d.nrows;
+		any_part_has_pass |= part_has_pass[p];
+	}
 	for (int c = 0; c < nc; c++)
 	{
 		bool		need_pass_dict = false;
+		bool		dom_has_str;
 
 		if (hx->spec->kinds[c] != SIFT_CELL_STR)
+			continue;
+		dom_has_str = sift_part_dict_load(hx->rel, hx->in[dom].part, c, SIFT_DICT_KIND_STR) != NULL;
+		/* Never emit a STR dict when dominant uses FSST/ZSTD/raw with pass-through granules */
+		if (!dom_has_str && any_part_has_pass)
 			continue;
 		for (int p = 0; p < hx->ngens && !need_pass_dict; p++)
 			if (part_has_pass[p] && sift_part_dict_load(hx->rel, hx->in[p].part, c, SIFT_DICT_KIND_STR) != NULL)
@@ -190,7 +230,7 @@ sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom
 		if (!build_dict_for_col(hx, c, he, total_rows, need_pass_dict))
 			return false;
 	}
-	if (hx->in[dom].d.nrows * 4 >= total_rows || hx->in[dom].d.nrows >= 500000 || dom_has_pass)
+	if (hx->in[dom].d.nrows * 4 >= total_rows || hx->in[dom].d.nrows >= 500000 || any_part_has_pass)
 	{
 		const SiftPartDicts *ds = sift_part_codec_dicts(hx->rel, hx->in[dom].part);
 
