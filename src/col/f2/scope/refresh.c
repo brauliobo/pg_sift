@@ -232,9 +232,9 @@ sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const Si
 	SiftScopePairMap *pm;
 	SiftF2ScopeParts *p;
 	SiftScopeGranSource src;
-	ScopeObjectOutput out = {.limit = sift_f2s_obj_limit()};
+	ScopeObjectOutput out;
 	SiftScopeWrite output = {.append = sift_f2s_obj_append, .arg = &out};
-	ScopeObjectOutput rebuilt = {.limit = out.limit};
+	ScopeObjectOutput rebuilt;
 	SiftScopeWrite scratch = {.append = sift_f2s_obj_append, .arg = &rebuilt, .read = sift_f2s_obj_read};
 	uint64		gen;
 	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
@@ -269,15 +269,12 @@ sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const Si
 	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
 		p->excl_leaf = spec.null_filter_leaf;
 	src = sift_f2s_source(p);
-	initStringInfo(&out.bytes);
-	initStringInfo(&rebuilt.bytes);
+	sift_f2s_obj_init(&out, sift_f2s_obj_limit());
+	sift_f2s_obj_init(&rebuilt, out.limit);
 	spec.output = &output;
 	spec.scratch = &scratch;
-	refresh_object(old, &spec, pm, diff, changed, &src, &out.bytes);
-	if (rebuilt.file != NULL)
-		BufFileClose(rebuilt.file);
-	else
-		pfree(rebuilt.bytes.data);
+	refresh_object(old, &spec, pm, diff, changed, &src, NULL);
+	sift_f2s_obj_close(&rebuilt);
 	*ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, (ScopeChunkReader *) old->chunk_reader, NULL);
 	sift_spm_free(pm);
 	MemoryContextDelete(p->gcx);

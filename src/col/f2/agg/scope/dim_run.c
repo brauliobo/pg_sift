@@ -35,7 +35,8 @@ typedef struct DimGroupBucket
 static inline Size
 rec_size(const SiftScopeShape *s, uint32 nk)
 {
-	return (Size) (nk + 1) * sizeof(int64) + (Size) s->nmeas * sizeof(SiftScopeGroupM);
+	return (Size) (nk + 1) * sizeof(int64) +
+		(Size) s->nmeas * (sizeof(SiftScopeGroupM) + (s->minmax ? sizeof(SiftScopeGroupExt) : 0));
 }
 
 static bool

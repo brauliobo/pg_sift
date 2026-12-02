@@ -86,7 +86,8 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_SCUBE_HAS_DSETS		(1U << 1)
 #define SIFT_SCUBE_HAS_ROLLUP		(1U << 2)
 #define SIFT_SCUBE_MINMAX			(1U << 3)
-#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX)
+#define SIFT_SCUBE_SPARSE_DIM		(1U << 4)
+#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM)
 #define SIFT_SCUBE_LZ4_MIN			256
 
 /* what sift_scube_sub could not keep exact */
@@ -185,14 +186,24 @@ typedef struct SiftScopeLeafAgg
 	uint64		bin_n[5];
 } SiftScopeLeafAgg;
 
+typedef __int128 SiftCI128_a8 __attribute__((aligned(8)));
+
 typedef struct SiftScopeGroupM
 {
 	uint64		nn;
-	SiftCI128	sum;
-	double		sum_f;
+	union
+	{
+		SiftCI128_a8 sum;
+		double		sum_f;
+	};
+} SiftScopeGroupM;
+
+/* Per-measure min/max stored right after SiftScopeGroupM[nmeas] when shape.minmax is true */
+typedef struct SiftScopeGroupExt
+{
 	int64		min;			/* meaningful when shape.minmax and nn > 0; the float8 bits of a float measure */
 	int64		max;
-} SiftScopeGroupM;
+} SiftScopeGroupExt;
 
 typedef struct SiftScopeGroup
 {
@@ -557,6 +568,7 @@ typedef struct SiftScopeBuildSpec
 	SiftScopeStampImage stamps[3];
 	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];
 	struct SiftScopeWrite *output, *scratch;
+	volatile uint32 *em_dropped;	/* optional shared parallel abort flag for entity_month */
 } SiftScopeBuildSpec;
 
 typedef struct SiftScopeBuild SiftScopeBuild;

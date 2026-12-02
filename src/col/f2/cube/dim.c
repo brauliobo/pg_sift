@@ -138,7 +138,7 @@ dim_grow(const SiftScopeShape *s, SiftScopeDim *d, uint32 need)
 {
 	if (need <= d->cap)
 		return;
-	d->cap = Max(need, d->cap == 0 ? 16 : d->cap * 2);
+	d->cap = Max(need, d->cap == 0 ? 1 : d->cap * 2);
 	d->groups = d->groups == NULL ? palloc((Size) d->cap * sift_rec_size(s, d->nk)) : repalloc(d->groups, (Size) d->cap * sift_rec_size(s, d->nk));
 }
 

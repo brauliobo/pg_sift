@@ -437,6 +437,7 @@ TESTING_REGRESS += col/f2/relcache_uaf_closure
 TESTING_REGRESS += col/f2/reloptions_deprecated
 TESTING_REGRESS += col/f2/rowbuf_flush_cap
 TESTING_REGRESS += col/f2/scope_assemble_stream
+TESTING_REGRESS += col/f2/scope_build_bloat
 TESTING_REGRESS += col/f2/scope_build_evict_l1pool
 TESTING_REGRESS += col/f2/scope_cube_ceilings
 TESTING_REGRESS += col/f2/scope_ddl

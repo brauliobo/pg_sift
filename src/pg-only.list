@@ -422,6 +422,8 @@ col/f2/scope/dims.h
 col/f2/scope/ent.c
 col/f2/scope/hot_cache.c
 col/f2/scope/hot_cache.h
+col/f2/scope/lz4file.c
+col/f2/scope/lz4file.h
 col/f2/scope/map_meas.c
 col/f2/scope/map_meas.h
 col/f2/scope/pack_par.c
@@ -689,6 +691,8 @@ col/f2/cube/cubewire.c
 col/f2/cube/delta.c
 col/f2/cube/emit.c
 col/f2/cube/ent_month.c
+col/f2/cube/ent_month_int.h
+col/f2/cube/ent_month_read.c
 col/f2/cube/evict.c
 col/f2/cube/heap.c
 col/f2/cube/inspect.c

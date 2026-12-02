@@ -288,8 +288,11 @@ SIFT_TWO_CELLS_MAX_AGGS	outer aggregates (64) mapped by the two-level post-cube 
 SIFT_TWO_BIN_MAX_CLAUSES	comparison clauses (4) in one bucket FILTER predicate of the two-level post-cube re-aggregator (agg/unnest/cells.h): predicates with more fall back to the per-fact scan, the rows are the same
 SIFT_RADIX_DSM_POOL_MAX_BYTES	upfront DSM chunk pool cap (64 MB) for parallel radix repartitioning (agg/par/radix.h): excess blocks spill to per-worker per-partition BufFiles, the rows are the same
 SIFT_RADIX_DSM_POOL_MAX_CHUNKS	chunk count derived from SIFT_RADIX_DSM_POOL_MAX_BYTES (agg/par/radix.h): excess blocks spill to BufFiles, the rows are the same
-SIFT_F2S_DIM_MAX_CARD	distinct-value discovery cap (64) per low-cardinality scope summary dimension (col/f2/scope/dims.h): higher-cardinality columns are skipped and answered by the scan or join, the rows are the same
-SIFT_F2S_ROLLUP_MAX_PROD	maximum cardinality product (256) of a two-dimension scope summary rollup pair (col/f2/scope/dims.h): larger pairs are omitted and answered by the scan or join, the rows are the same
+SIFT_F2S_DIM_MAX_CARD	distinct-value discovery cap (32) per low-cardinality scope summary dimension (col/f2/scope/dims.h): higher-cardinality columns are skipped and answered by the scan or join, the rows are the same
+SIFT_F2S_ROLLUP_MAX_PROD	maximum cardinality product (128) of a two-dimension scope summary rollup pair (col/f2/scope/dims.h): larger pairs are omitted and answered by the scan or join, the rows are the same
+SIFT_F2S_DIM_CELL_BUDGET	cumulative cell budget (128) across auto-inferred single dimensions per scope cube (col/f2/scope/dims.h): lower-cardinality dims are preferred and excess dims fall back to the scan or join, the rows are the same
+SIFT_F2S_CUBE_CELL_BUDGET	cumulative cell budget (320) across auto-inferred dims and rollups per scope cube (col/f2/scope/dims.h): excess rollups fall back to the scan or join, the rows are the same
+SIFT_F2S_AUTO_ROLLUPS_CAP	auto-inferred two-dimension rollup count cap (3) per scope cube (col/f2/scope/dims.h): extra combinations fall back to the scan or join, the rows are the same
 SIFT_SCOPE_DIM_JOIN_MAX_KEYS	maximum small-dimension join keys (256) materialized for scope summary composition (col/f2/agg/scope/int.h): larger dimension sides fall back to the child join plan, the rows are the same
 SIFT_DV_MAX_EXTENTS	derived from the directory page layout (col/f2/del/delvec_delta.h): covers over 8 GiB of deletion-vector stream blocks, exceeding the 32-bit stream length
 VRUN_MAX_BYTES	internal 256 MiB serialized run size target for keystore runs (col/keystore/run.c): bounds each run below PostgreSQL's 1 GiB StringInfoData limit, splitting larger writes across multiple runs; no key count is refused

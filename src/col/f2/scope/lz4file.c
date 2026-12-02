@@ -1,0 +1,211 @@
+/*
+ * col/f2/scope/lz4file.c - unconditional 64 KiB block LZ4 compression over
+ * PostgreSQL BufFiles (including SharedFileSet files without SEEK_END).
+ */
+/* check-memory: allow-allocs block offset directory grows by 9 bytes per 64 KiB block */
+#include "postgres.h"
+
+#include "col/compress.h"
+#include "col/f2/scope/int.h"
+#include "col/f2/scope/lz4file.h"
+
+#define SIFT_LZ4F_MAGIC UINT32_C(0x534C5A34)	/* "SLZ4" */
+
+typedef struct SiftLz4Footer
+{
+	uint32		magic;
+	uint32		nblks;
+	uint64		raw_len;
+	uint64		dir_off;
+} SiftLz4Footer;
+
+static void
+lz4w_flush_block(SiftLz4Writer *w)
+{
+	char	   *packed = NULL;
+	const char *src = w->wbuf;
+	uint32		wbytes = w->wlen;
+	uint8		lz4 = 0;
+
+	if (w->wlen == 0)
+		return;
+	if (w->nblks + 1 >= w->cap_blks)
+	{
+		uint32		ncap = w->cap_blks == 0 ? 64 : w->cap_blks * 2;
+
+		if ((Size) ncap > MaxAllocSize / sizeof(uint64))
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("lz4 temp file block index exceeds memory limit"),
+							errhint("Use fewer scope keys or partitions per summary build.")));
+		w->cap_blks = ncap;
+		w->blk_off = w->blk_off == NULL ? palloc(sizeof(uint64) * (Size) w->cap_blks)
+			: repalloc(w->blk_off, sizeof(uint64) * (Size) w->cap_blks);
+		w->blk_lz4 = w->blk_lz4 == NULL ? palloc((Size) w->cap_blks)
+			: repalloc(w->blk_lz4, (Size) w->cap_blks);
+	}
+	if (sift_colz_available(SIFT_CC_ALG_LZ4))
+	{
+		Size		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, w->wlen);
+		Size		clen;
+
+		packed = palloc(cap);
+		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, w->wbuf, w->wlen, packed, cap);
+		if (clen > 0 && clen < (Size) w->wlen)
+		{
+			src = packed;
+			wbytes = (uint32) clen;
+			lz4 = 1;
+		}
+	}
+	BufFileWrite(w->file, src, wbytes);
+	if (packed != NULL)
+		pfree(packed);
+	w->blk_off[w->nblks] = w->disk_len;
+	w->blk_lz4[w->nblks] = lz4;
+	w->disk_len += wbytes;
+	w->nblks++;
+	w->blk_off[w->nblks] = w->disk_len;
+	w->wlen = 0;
+}
+
+void
+sift_lz4w_init(SiftLz4Writer *w, BufFile *f)
+{
+	memset(w, 0, sizeof(*w));
+	w->file = f;
+	w->wbuf = palloc(SIFT_LZ4F_BLK);
+}
+
+void
+sift_lz4w_write(void *arg, const void *bytes, uint64 len)
+{
+	SiftLz4Writer *w = arg;
+	const char *src = (const char *) bytes;
+
+	w->raw_len += len;
+	while (len > 0)
+	{
+		uint32		take = (uint32) Min((uint64) (SIFT_LZ4F_BLK - w->wlen), len);
+
+		memcpy(w->wbuf + w->wlen, src, take);
+		w->wlen += take;
+		src += take;
+		len -= take;
+		if (w->wlen == SIFT_LZ4F_BLK)
+			lz4w_flush_block(w);
+	}
+}
+
+uint64
+sift_lz4w_finish(SiftLz4Writer *w)
+{
+	SiftLz4Footer ft;
+	uint64		dir_off;
+	uint64		total;
+
+	lz4w_flush_block(w);
+	dir_off = w->disk_len;
+	if (w->nblks > 0)
+	{
+		Size		off_bytes = sizeof(uint64) * ((Size) w->nblks + 1);
+
+		BufFileWrite(w->file, w->blk_off, off_bytes);
+		BufFileWrite(w->file, w->blk_lz4, w->nblks);
+		w->disk_len += off_bytes + w->nblks;
+	}
+	ft = (SiftLz4Footer) {
+		.magic = SIFT_LZ4F_MAGIC,
+		.nblks = w->nblks,
+		.raw_len = w->raw_len,
+		.dir_off = dir_off
+	};
+	BufFileWrite(w->file, &ft, sizeof(ft));
+	total = w->disk_len + sizeof(ft);
+	if (w->wbuf != NULL)
+		pfree(w->wbuf);
+	if (w->blk_off != NULL)
+		pfree(w->blk_off);
+	if (w->blk_lz4 != NULL)
+		pfree(w->blk_lz4);
+	memset(w, 0, sizeof(*w));
+	return total;
+}
+
+void
+sift_lz4r_open(SiftLz4Reader *r, BufFile *f, uint64 disk_len)
+{
+	SiftLz4Footer ft;
+
+	memset(r, 0, sizeof(*r));
+	r->file = f;
+	r->rblk = UINT32_MAX;
+	SIFT_INVARIANT(disk_len >= sizeof(ft), "lz4file: truncated file (%llu bytes)", (unsigned long long) disk_len);
+	sift_f2_scope_file_seek(f, disk_len - sizeof(ft));
+	BufFileReadExact(f, &ft, sizeof(ft));
+	SIFT_INVARIANT(ft.magic == SIFT_LZ4F_MAGIC, "lz4file: bad footer magic");
+	r->nblks = ft.nblks;
+	r->raw_len = ft.raw_len;
+	if (r->nblks > 0)
+	{
+		Size		off_bytes = sizeof(uint64) * ((Size) r->nblks + 1);
+
+		r->blk_off = palloc(off_bytes);
+		r->blk_lz4 = palloc(r->nblks);
+		r->rbuf = palloc(SIFT_LZ4F_BLK);
+		sift_f2_scope_file_seek(f, ft.dir_off);
+		BufFileReadExact(f, r->blk_off, off_bytes);
+		BufFileReadExact(f, r->blk_lz4, r->nblks);
+	}
+}
+
+void
+sift_lz4r_read(void *arg, uint64 off, uint64 len, void *dst)
+{
+	SiftLz4Reader *r = arg;
+	char	   *out = (char *) dst;
+
+	while (len > 0)
+	{
+		uint32		blk = (uint32) (off / SIFT_LZ4F_BLK);
+		uint32		boff = (uint32) (off % SIFT_LZ4F_BLK);
+		uint32		blk_raw = (uint32) Min((uint64) SIFT_LZ4F_BLK, r->raw_len - (uint64) blk * SIFT_LZ4F_BLK);
+		uint32		take = (uint32) Min((uint64) (blk_raw - boff), len);
+
+		if (r->rblk != blk)
+		{
+			uint64		foff = r->blk_off[blk];
+			uint32		clen = (uint32) (r->blk_off[blk + 1] - foff);
+
+			sift_f2_scope_file_seek(r->file, foff);
+			if (r->blk_lz4[blk])
+			{
+				char	   *cbuf = palloc(clen);
+
+				BufFileReadExact(r->file, cbuf, clen);
+				SIFT_INVARIANT(sift_colz_decompress(SIFT_CC_ALG_LZ4, cbuf, clen, r->rbuf, blk_raw),
+							   "lz4file: damaged LZ4 block");
+				pfree(cbuf);
+			}
+			else
+				BufFileReadExact(r->file, r->rbuf, blk_raw);
+			r->rblk = blk;
+		}
+		memcpy(out, r->rbuf + boff, take);
+		off += take;
+		out += take;
+		len -= take;
+	}
+}
+
+void
+sift_lz4r_close(SiftLz4Reader *r)
+{
+	if (r->blk_off != NULL)
+		pfree(r->blk_off);
+	if (r->blk_lz4 != NULL)
+		pfree(r->blk_lz4);
+	if (r->rbuf != NULL)
+		pfree(r->rbuf);
+	memset(r, 0, sizeof(*r));
+	r->rblk = UINT32_MAX;
+}
