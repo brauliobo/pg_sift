@@ -851,7 +851,9 @@ settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const s
 		FullTransactionId after;
 
 		sift_vacuum_delay_point();
+		LockPage(rel, SIFT_COMPACT_LOCK_BLKNO(cand->part_id), ExclusiveLock);
 		settle_partition(rel, store, cand, oldest_fx, raw_oldest_fx, target_fx, aggressive, &rewrite_left);
+		UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(cand->part_id), ExclusiveLock);
 		pgstat_progress_update_param(PROGRESS_VACUUM_HEAP_BLKS_VACUUMED, (int64) nblocks * (k + 1) / mr->n);
 		after = oldest_held(rel, cand, oldest_fx);
 		settled = FullTransactionIdPrecedes(after, settled) ? after : settled;
