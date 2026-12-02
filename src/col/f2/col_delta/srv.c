@@ -26,6 +26,7 @@
 #include "col/f2/scan/int.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
+#include "core/part_lock.h"
 #include "core/xid_cache.h"
 #include "table/f2/col_delta/dir.h"
 
@@ -281,6 +282,7 @@ typedef struct CdCacheEntry
 {
 	uint64		part_id;
 	uint64		manifest_gen;
+	uint64		appends;
 	bool		loaded;
 	uint32		chain_npages;
 	SiftCdRemapMap *rm;
@@ -368,21 +370,23 @@ sift_cdi_cache_free(SiftTxnStage *st)
 	st->cd_cache = NULL;
 }
 
-/* The entry of the partition as the chain is now: read again when the partition entry is of another generation than the one the map was built from */
+/* The entry of the partition as the chain is now: read again when the partition entry moved or an in-place append wrote to its chain since the map was built */
 static CdCacheEntry *
 chain_entry(Relation index, SiftTxnStage *st, const SiftPartitionEntry *e)
 {
 	struct SiftCdRemapCache *c = cache_of(st);
 	CdCacheEntry *ent = cache_entry(c, e->part_id);
+	uint64		appends = sift_part_appends(&index->rd_locator, (uint32) e->part_id);
 	MemoryContext old;
 
-	if (ent->loaded && ent->manifest_gen == e->manifest_gen)
+	if (ent->loaded && ent->manifest_gen == e->manifest_gen && ent->appends == appends)
 		return ent;
 	sift_cd_remap_free(ent->rm);
 	old = MemoryContextSwitchTo(c->cx);
 	ent->rm = remap_load(index, e, &ent->chain_npages);
 	MemoryContextSwitchTo(old);
 	ent->manifest_gen = e->manifest_gen;
+	ent->appends = appends;
 	ent->loaded = true;
 	return ent;
 }
@@ -404,12 +408,18 @@ not_moved_on(const SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, int ro
 	return !sift_cd_remap_supersedes(rm, gb->pin->part_gen, gb->granule_id, row, n->tid);
 }
 
-static bool
-locate_row(Relation index, SiftF2Store *store, SiftTxnStage *st, uint64 tid, SiftF2Loc *loc, CdCacheEntry **ent)
+bool
+sift_cdi_locate_published(Relation index, SiftF2Store *store, SiftTxnStage *st, uint64 tid, SiftF2Loc *loc)
 {
 	RowNow		n = {index, st, tid};
 
-	if (!sift_f2_locate_published_if(index, store, tid, not_moved_on, &n, loc))
+	return sift_f2_locate_published_if(index, store, tid, not_moved_on, &n, loc);
+}
+
+static bool
+locate_row(Relation index, SiftF2Store *store, SiftTxnStage *st, uint64 tid, SiftF2Loc *loc, CdCacheEntry **ent)
+{
+	if (!sift_cdi_locate_published(index, store, st, tid, loc))
 		return false;
 	*ent = chain_entry(index, st, &loc->entry);
 	return true;
