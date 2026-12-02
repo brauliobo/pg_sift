@@ -35,6 +35,7 @@ typedef struct PackWindow
 	char	   *slots;			/* nsub slots of cap bytes */
 	Size		cap;
 	char	   *planes;			/* a sub-chunk of scratch for each thread */
+	int			level;
 	PackedSub  *subs;
 	atomic_uint next;
 	atomic_bool stop;
@@ -48,7 +49,7 @@ pack_one(PackWindow *w, int thread, uint32 i)
 	const char *raw = w->raw + off;
 	char	   *planes = w->planes + (Size) thread * SIFT_SCOPE_CHUNK_BYTES;
 	const bool	transposed = w->nspans > 0 && sift_scope_chunk_planes(planes, raw, (uint32) (w->start + off), len, w->spans, w->nspans, true);
-	const Size	clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_LEVEL, transposed ? planes : raw, len, w->slots + (Size) i * w->cap, w->cap);
+	const Size	clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, w->level, transposed ? planes : raw, len, w->slots + (Size) i * w->cap, w->cap);
 
 	w->subs[i] = (PackedSub) {.len = len,.clen = clen > 0 && clen < len ? (uint32) clen : 0,.crc = sift_crc32c(raw, len),.planes = transposed};
 }
@@ -107,7 +108,7 @@ pack_window(PackWindow *w, int nthreads)
 }
 
 void
-sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, uint32 raw_len, const ScopePlaneSpan *spans, uint32 nspans, StringInfo out, uint32 *raw_crc_out)
+sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, uint32 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, StringInfo out, uint32 *raw_crc_out)
 {
 	const uint32 nsub = raw_len == 0 ? 0 : (raw_len + SIFT_SCOPE_CHUNK_BYTES - 1) / SIFT_SCOPE_CHUNK_BYTES;
 	const Size	cap = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES), SIFT_SCOPE_CHUNK_BYTES);
@@ -134,7 +135,7 @@ sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, uint32 raw_l
 	{
 		const uint32 off = first * SIFT_SCOPE_CHUNK_BYTES,
 					len = Min((uint64) wsubs * SIFT_SCOPE_CHUNK_BYTES, (uint64) raw_len - off);
-		PackWindow	w = {.raw = raw,.start = start + off,.len = len,.nsub = Min(wsubs, nsub - first),.spans = spans,.nspans = nspans,.slots = slots,.cap = cap,.planes = planes,.subs = subs};
+		PackWindow	w = {.raw = raw,.start = start + off,.len = len,.nsub = Min(wsubs, nsub - first),.spans = spans,.nspans = nspans,.slots = slots,.cap = cap,.planes = planes,.level = level,.subs = subs};
 
 		CHECK_FOR_INTERRUPTS();
 		if (raw_obj->p != NULL)
