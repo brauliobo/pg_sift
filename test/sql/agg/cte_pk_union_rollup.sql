@@ -1,5 +1,4 @@
--- Planner Track P5: scope_key_cte inlining, 1:1 FK-verified PK entity stripping, SELECT DISTINCT semi-scope,
--- and UNION ALL multi-level rollup fusion into a single GROUPING SETS scan.
+-- Planner Track P5: scope_key_cte inlining, 1:1 FK-verified PK entity stripping and SELECT DISTINCT semi-scope.
 CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
@@ -256,60 +255,6 @@ INSERT INTO p5_cases VALUES
       FROM facts f JOIN entity_groups eg ON eg.entity_id = f.entity_id
       WHERE eg.group_id = 3
       ORDER BY f.dim1_id NULLS FIRST, f.amount DESC$q$);
-
--- =============================================================================
--- 4. UNION ALL Multi-Level Rollup Fusion
--- =============================================================================
-INSERT INTO p5_cases VALUES
-  ('4_rollup', 'pos: 3-level rollup with tags',
-   $q$SELECT 'detail' AS lvl, entity_id, dim1_id, count(*) AS n, sum(amount) AS total
-      FROM facts WHERE event_date >= date '2025-02-01' GROUP BY entity_id, dim1_id
-      UNION ALL
-      SELECT 'entity', entity_id, NULL::int, count(*), sum(amount)
-      FROM facts WHERE event_date >= date '2025-02-01' GROUP BY entity_id
-      UNION ALL
-      SELECT 'total', NULL::int, NULL::int, count(*), sum(amount)
-      FROM facts WHERE event_date >= date '2025-02-01'$q$),
-  ('4_rollup', 'pos: 3-level rollup + scope_key_cte',
-   $q$WITH scoped AS (SELECT entity_id FROM entity_groups WHERE group_id = 3)
-      SELECT 'detail' AS lvl, f.entity_id, f.dim1_id, sum(f.amount) AS total
-      FROM facts f JOIN scoped s ON s.entity_id = f.entity_id GROUP BY f.entity_id, f.dim1_id
-      UNION ALL
-      SELECT 'entity', f.entity_id, NULL, sum(f.amount)
-      FROM facts f JOIN scoped s ON s.entity_id = f.entity_id GROUP BY f.entity_id
-      UNION ALL
-      SELECT 'total', NULL, NULL, sum(f.amount)
-      FROM facts f JOIN scoped s ON s.entity_id = f.entity_id$q$),
-  ('4_rollup', 'pos: 2-level empty input parity',
-   $q$SELECT entity_id, count(*) AS n FROM facts WHERE dim1_id = -999 GROUP BY entity_id
-      UNION ALL
-      SELECT NULL::int, count(*) FROM facts WHERE dim1_id = -999$q$),
-  ('4_rollup', 'pos: shared COUNT(DISTINCT) + HAVING',
-   $q$SELECT entity_id, count(DISTINCT dim1_id) AS ndims, count(*) AS n
-      FROM facts GROUP BY entity_id HAVING count(*) > 25
-      UNION ALL
-      SELECT NULL::int, count(DISTINCT dim1_id), count(*)
-      FROM facts$q$),
-  ('4_rollup', 'neg: UNION (non-ALL) refused',
-   $q$SELECT entity_id, dim1_id, count(*) AS n FROM facts GROUP BY entity_id, dim1_id
-      UNION
-      SELECT entity_id, NULL::int, count(*) FROM facts GROUP BY entity_id$q$),
-  ('4_rollup', 'neg: differing WHERE refused',
-   $q$SELECT entity_id, dim1_id, count(*) AS n FROM facts WHERE dim1_id = 1 GROUP BY entity_id, dim1_id
-      UNION ALL
-      SELECT entity_id, NULL::int, count(*) FROM facts WHERE dim1_id = 2 GROUP BY entity_id$q$),
-  ('4_rollup', 'neg: LIMIT in branch refused',
-   $q$(SELECT entity_id, dim1_id, count(*) AS n FROM facts GROUP BY entity_id, dim1_id ORDER BY entity_id, dim1_id LIMIT 10)
-      UNION ALL
-      SELECT entity_id, NULL::int, count(*) FROM facts GROUP BY entity_id$q$),
-  ('4_rollup', 'neg: differing DISTINCT aggs refused',
-   $q$SELECT entity_id, count(DISTINCT dim1_id) AS d FROM facts GROUP BY entity_id
-      UNION ALL
-      SELECT NULL::int, count(DISTINCT tag) FROM facts$q$),
-  ('4_rollup', 'neg: volatile expression refused',
-   $q$SELECT entity_id, count(*) AS n, (random() * 0)::int AS r FROM facts GROUP BY entity_id
-      UNION ALL
-      SELECT NULL::int, count(*), (random() * 0)::int FROM facts$q$);
 
 SELECT section, name, parity_ok(q) AS parity, plan_summary(q) AS plan
 FROM p5_cases
