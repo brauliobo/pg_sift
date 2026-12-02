@@ -24,12 +24,11 @@
 #include "optimizer/paths.h"
 #include "nodes/makefuncs.h"
 #include "parser/parsetree.h"
-#include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "col/f1/am.h"
 #include "col/pg.h"
 #include "col/f1/amscan/int.h"
-#include "core/ring.h"
+#include "core/opclass.h"
 
 #if PG_VERSION_NUM < 170000
 #define EXPR_PATHKEY(root, expr, opno, rel) build_expression_pathkey(root, expr, NULL, opno, rel, false)
@@ -47,33 +46,6 @@ sift_col_ordered_whole(Oid indexoid)
 
 	index_close(irel, NoLock);
 	return whole;
-}
-
-/*
- * GetDefaultOpClass scans pg_opclass with an index scan of the catalog on every call (8 to 13 buffers of a plan that sorts two columns of a pair table), so the answer is kept for the
- * types seen since the catalogs last changed, as a lookup of a syscache is.
- */
-#define OPCLASS_MEMO_N 8
-
-static Oid
-default_btree_opclass(Oid type)
-{
-	static struct OpclassMemo
-	{
-		Oid			type;
-		uint64		gen;
-		Oid			opclass;
-	}			memo[OPCLASS_MEMO_N];
-	static SiftRing next;
-	const uint64 gen = SharedInvalidMessageCounter;
-	Oid			opclass;
-
-	for (int i = 0; i < OPCLASS_MEMO_N; i++)
-		if (memo[i].type == type && memo[i].gen == gen)
-			return memo[i].opclass;
-	opclass = GetDefaultOpClass(type, BTREE_AM_OID);
-	memo[SIFT_RING_SLOT(next, OPCLASS_MEMO_N)] = (struct OpclassMemo) {type, gen, opclass};
-	return opclass;
 }
 
 /* Does the table of the index declare the column NOT NULL: the second order grouped by it holds the rows with a group only */
@@ -149,8 +121,8 @@ add_pair_paths(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Var *gvar, 
 	used = bms_del_member(bms_del_member(bms_copy(used), ii->indexkeys[0] - FirstLowInvalidHeapAttributeNumber), ii->indexkeys[1] - FirstLowInvalidHeapAttributeNumber);
 	if (!bms_is_empty(used))
 		return;
-	gcls = default_btree_opclass(gvar->vartype);
-	kcls = default_btree_opclass(kvar->vartype);
+	gcls = sift_default_btree_opclass(gvar->vartype);
+	kcls = sift_default_btree_opclass(kvar->vartype);
 	if (!OidIsValid(gcls) || !OidIsValid(kcls))
 		return;
 	gfam = get_opclass_family(gcls);
@@ -248,7 +220,7 @@ sift_col_add_ordered_paths(PlannerInfo *root, RelOptInfo *rel)
 			add_pair_paths(root, rel, ii, var, used, &added);
 			continue;
 		}
-		opclass = default_btree_opclass(type);
+		opclass = sift_default_btree_opclass(type);
 		if (!OidIsValid(opclass))
 			continue;
 		opfamily = get_opclass_family(opclass);

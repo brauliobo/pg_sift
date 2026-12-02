@@ -4,10 +4,8 @@
 #include "postgres.h"
 
 #include "access/stratnum.h"
-#include "catalog/pg_am_d.h"
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_type_d.h"
-#include "commands/defrem.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
@@ -15,6 +13,7 @@
 
 #include "agg/scope/scope.h"
 #include "core/catname.h"
+#include "core/opclass.h"
 
 static bool
 time_type_ok(Oid typid)
@@ -48,7 +47,9 @@ sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op)
 		sift_agg_scope_index_col(p, (Var *) l) != p->layout.time_col ||
 		!time_type_ok(exprType(r)) || !sift_agg_scope_runtime_stable_expr(r))
 		return false;
-	strat = get_op_opfamily_strategy(opno, get_opclass_family(GetDefaultOpClass(((Var *) l)->vartype, BTREE_AM_OID)));
+	strat = get_op_opfamily_strategy(opno, sift_agg_scope_opfamily(p, p->layout.time_col));
+	if (strat == 0)
+		strat = get_op_opfamily_strategy(opno, sift_default_btree_opfamily(((Var *) l)->vartype));
 	if (strat != BTGreaterEqualStrategyNumber && strat != BTGreaterStrategyNumber &&
 		strat != BTLessStrategyNumber && strat != BTLessEqualStrategyNumber)
 		return false;
