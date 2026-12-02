@@ -6,7 +6,11 @@
 
 #include "utils/memutils.h"
 
+#include "miscadmin.h"
+
 #include "col/f2/build/int.h"
+#include "col/f2/build/p1_summary.h"
+#include "col/f2/scope/scope.h"
 #include "col/f2/build/stream_write.h"
 #include "col/f2/del/delete.h"
 #include "col/f2/store/store.h"
@@ -175,6 +179,49 @@ sift_f2_build_record_part(SiftF2Build *bs, int range, const SiftPartDesc *desc,
 		MemoryContextSwitchTo(old);
 	}
 	bs->parts_written++;
+	if (bs->fuse != NULL)
+		sift_f2_scope_fuse_part(bs->fuse, range, bs->splits[range].id, desc);
+}
+
+void
+sift_f2_build_fuse_begin(SiftF2Build *bs)
+{
+	if (bs->fuse == NULL && sift_f2_scoped(bs->index) && !IsBinaryUpgrade)
+		bs->fuse = sift_f2_scope_fuse_begin(bs->heap, bs->index, bs->ranges);
+}
+
+SiftF2ScopeFuse *
+sift_f2_build_fuse_decide(SiftF2Build *bs, const SiftBuildSharedCodecs *sc, int nparticipants)
+{
+	if (bs->fuse != NULL && !sift_f2_scope_fuse_decide(bs->fuse, sc, nparticipants))
+	{
+		sift_f2_scope_fuse_end(bs->fuse);
+		bs->fuse = NULL;
+	}
+	return bs->fuse;
+}
+
+void
+sift_f2_build_fuse_attach(SiftF2Build *bs, void *at, FileSet *fs)
+{
+	bs->fuse = sift_f2_scope_fuse_attach(bs->heap, bs->index, at, fs);
+}
+
+void
+sift_f2_build_fuse_end(SiftF2Build *bs, bool leader, bool concurrent)
+{
+	if (bs->fuse == NULL)
+		return;
+	if (leader)
+		bs->scopes_fused = sift_f2_scope_fuse_finish(bs->fuse, concurrent ? SIFT_SCOPEREF_PREBUILT : SIFT_SCOPEREF_ACTIVE);
+	sift_f2_scope_fuse_end(bs->fuse);
+	bs->fuse = NULL;
+}
+
+bool
+sift_f2_build_scopes_fused(const SiftF2Build *bs)
+{
+	return bs->scopes_fused;
 }
 
 bool

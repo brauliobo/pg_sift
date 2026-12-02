@@ -547,6 +547,7 @@ typedef struct SiftScopeBuildSpec
 	uint64		schema_hash;
 	uint64		meta_epoch;
 	uint64		mem_budget;		/* bytes of open accumulators; 0: SIFT_SCOPE_BUILD_MEM_DEF */
+	uint64		pool_limit;		/* bytes of the level-0 and level-1 pools each before they spill to a file; 0: an eighth of maintenance_work_mem */
 	uint64		nrows;			/* the rows of the parts, when known (the depth of the rings follows it); 0: rings of SIFT_SCOPE_TOPK_CAP rows */
 	uint32		slice_base;		/* the number of the first level-0 slice this build writes (a refresh continues those of the object it extends) */
 	SiftScopeStampImage stamps[3];
@@ -583,6 +584,8 @@ extern void sift_scope_build_pass_list(SiftScopeBuild *b, const SiftScopeGranSou
 extern void sift_scope_build_note_homes(SiftScopeBuild *b, const SiftScopeGranSource *src, const uint32 *gidx, uint32 n);
 /* Writes the object to out (appended) and releases the builder */
 extern void sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *stats);
+/* The rows the ring of a key keeps (ring 0: the time leaf) in a build of spec over a pair map of nkeys keys */
+extern uint32 sift_scope_ring_depth(const SiftScopeBuildSpec *spec, uint32 nkeys, uint32 ring);
 
 typedef struct SiftScopeSection
 {
@@ -898,5 +901,25 @@ extern void sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScop
 
 /* The keys of old whose summary may hold one of the members, or whose pairs in pm now list one, each with the members that may touch it: the dirty set of a refresh */
 extern uint32 sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm, SiftScopeDirty **out);
+
+/* An object of the granules of a parallel build, or of one part written with its summary: built over the pair map and the spec of the merge, its granules gidx_shift below where the merge numbers them */
+typedef struct SiftScopeMergeSrc
+{
+	const SiftScopeMeta *meta;
+	uint32		gidx_shift;
+} SiftScopeMergeSrc;
+
+typedef struct SiftScopeMergeJob
+{
+	const SiftScopeBuildSpec *spec;	/* the spec of every source; its output takes the object */
+	const SiftScopePairMap *pm;
+	const SiftScopePartMapEntry *parts;	/* the part map of the object */
+	uint32		nparts;
+	const SiftScopeMergeSrc *src;	/* of disjoint granules */
+	uint32		nsrc;
+} SiftScopeMergeJob;
+
+/* The object of the granules of every source: a key of one source is copied as bytes, a key of several is joined from their nodes; the slices of each follow those of the one before */
+extern void sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out);
 
 #endif							/* SIFT_COL_SCOPE_META_H */

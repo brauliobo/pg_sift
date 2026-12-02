@@ -828,3 +828,17 @@ sift_ent_route_delta_merge(SiftScopeWrite *out, const SiftScopeSection *old_sec,
 	if (all != NULL)
 		pfree(all);
 }
+
+void
+sift_ent_route_union(SiftScopeWrite *out, const SiftScopeSection *secs, uint32 nsecs, uint64 max_part_gen)
+{
+	SiftEntRoutePartRec *all = NULL;
+	uint64		n = 0,
+				cap = 0;
+
+	for (uint32 i = 0; i < nsecs; i++)
+		extract_part_recs(&secs[i], NULL, 0, max_part_gen, &all, &n, &cap);
+	sift_ent_route_write_parts(out, all, n, max_part_gen);
+	if (all != NULL)
+		pfree(all);
+}

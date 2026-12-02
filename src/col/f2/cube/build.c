@@ -24,8 +24,8 @@
 #define RING_DEPTH_EXTRA	12
 
 /* STOR[STOR-SCOPE-02]: ring depth at keys >= 16: ring 0 32 or 16, extras 12 (12 B*depth*keys) */
-static uint32
-ring_depth(const SiftScopeBuildSpec *spec, uint32 nkeys, uint32 ring)
+uint32
+sift_scope_ring_depth(const SiftScopeBuildSpec *spec, uint32 nkeys, uint32 ring)
 {
 	if (spec->nrows == 0 || nkeys < RING_ADAPT_KEYS)
 		return SIFT_SCOPE_TOPK_CAP;
@@ -57,7 +57,7 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	b->pm = pm;
 	b->nrings = Max(spec->ntopk_rings, 1);
 	for (uint32 r = 0; r < b->nrings; r++)
-		b->depth[r] = ring_depth(spec, pm->nkeys, r);
+		b->depth[r] = sift_scope_ring_depth(spec, pm->nkeys, r);
 	SIFT_INVARIANT(!(spec->flags & SIFT_SMETA_CLUSTERED_11) || !(spec->flags & SIFT_SMETA_CLUSTERED_PP), "scope build: both clusterings");
 	SIFT_INVARIANT(!(spec->flags & SIFT_SMETA_MULTISET) || !(spec->flags & SIFT_SMETA_CLUSTERED), "scope build: a multiset scope is not clustered");
 	SIFT_INVARIANT(!(spec->flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) || spec->null_filter_leaf >= 0, "scope build: a null filter on leaf %d", spec->null_filter_leaf);
@@ -71,7 +71,7 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	b->open_size = MemoryContextAllocZero(cx, sizeof(Size) * Max(pm->nkeys, 1));
 	{
 		MemoryContext old = MemoryContextSwitchTo(cx);
-		uint64		pool_limit = sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
+		uint64		pool_limit = spec->pool_limit != 0 ? spec->pool_limit : sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
 
 		sift_scpool_init(&b->l0pool, cx, pool_limit);
 		sift_scpool_init(&b->l1pool, cx, pool_limit);
@@ -256,87 +256,22 @@ write_l1_node(SiftScopeBuild *b, KeyAcc *k)
 	SiftScopeL1Node *d = &n.d;
 	StringInfoData blk;
 	bool		coded = (b->spec.flags & SIFT_SMETA_CODED_MEM) && !k->members_unknown;
+	bool		excl = k->has_l1_excl && k->l1_excl_all.row_count > 0;
 
 	memset(&n, 0, sizeof(n));
 	initStringInfo(&blk);
-	d->nrefs = k->nrefs;
 	d->flags = k->impure ? SIFT_L1_HAS_IMPURE : SIFT_L1_ALL_PURE;
 	d->member_lo = k->mlo;
 	d->member_hi = k->mhi;
-	d->row_count = k->l1_all.row_count;
-	d->time_min = k->l1_all.has_time ? k->l1_all.time_min : 0;
-	d->time_max = k->l1_all.has_time ? k->l1_all.time_max : 0;
 	d->member_count = k->mcount;
-	d->ref_off = blk.len;
-	sift_put_refs(&blk, k->refs, k->nrefs);
-	d->ref_len = blk.len - d->ref_off;
 	if (coded && k->nmembers > 0)
-	{
-		qsort(k->members, k->nmembers, sizeof(int64), sift_cmp_i64);
-		{
-			uint32		u = 0;
-
-			for (uint32 i = 0; i < k->nmembers; i++)
-				if (u == 0 || k->members[u - 1] != k->members[i])
-					k->members[u++] = k->members[i];
-			k->nmembers = u;
-			d->member_count = u;
-		}
-		d->bloom_off = blk.len;
-		if (k->nmembers <= SIFT_SCOPE_EXACT_MEMBERS)
-		{
-			appendBinaryStringInfo(&blk, (char *) k->members, k->nmembers * sizeof(int64));
-			d->bloom_len = k->nmembers * sizeof(int64);
-		}
-		else
-		{
-			uint32		nb = sift_bloom_blocks(k->nmembers);
-			char	   *bits = palloc0((Size) nb * 32);
-
-			for (uint32 i = 0; i < k->nmembers; i++)
-				sift_bloom_add(bits, nb, k->members[i]);
-			appendBinaryStringInfo(&blk, bits, (Size) nb * 32);
-			d->bloom_len = nb * 32;
-			d->flags |= SIFT_L1_HAS_BLOOM;
-			pfree(bits);
-		}
-	}
-	d->all_cube_off = blk.len;
-	sift_scube_write(&blk, &k->l1_all);
-	d->all_cube_len = blk.len - d->all_cube_off;
+		k->nmembers = sift_i64_sort_unique(k->members, k->nmembers);
 	if (roll_day_to_month(b) && k->l1_days.n > 0)
 		sift_smonth_from_days(&k->l1_months, b->spec.shape, &k->l1_days);
 	sift_smonth_sort(&k->l1_months);
-	d->nmonths = k->l1_months.n;
+	sift_l1_encode(&blk, d, k->refs, k->nrefs, coded ? k->members : NULL, coded ? k->nmembers : 0, &k->l1_all, &k->l1_months, &k->l1_days,
+				   excl ? &k->l1_excl_all : NULL, &k->l1_excl_months, &k->l1_excl_days);
 	k->has_null_time |= b->spec.time_leaf >= 0 && !sift_scope_months_cover(&k->l1_months, d->row_count);
-	if (d->nmonths > 0)
-	{
-		SiftScopeMonthCell *cells = palloc(sizeof(*cells) * d->nmonths);
-
-		d->flags |= SIFT_L1_HAS_MONTHS;
-		for (uint32 i = 0; i < d->nmonths; i++)
-		{
-			uint32		at = blk.len;
-
-			sift_scube_write(&blk, &k->l1_months.e[i].cube);
-			cells[i] = (SiftScopeMonthCell) {k->l1_months.e[i].month_id, at, blk.len - at};
-		}
-		d->month_dir_off = blk.len;
-		appendBinaryStringInfo(&blk, (char *) cells, d->nmonths * sizeof(*cells));
-		pfree(cells);
-	}
-	if (k->l1_days.n > 0)
-	{
-		d->day_off = blk.len;
-		sift_l1_days_write(&k->l1_days, &blk);
-		d->day_len = blk.len - d->day_off;
-	}
-	if (k->has_l1_excl && k->l1_excl_all.row_count > 0)
-	{
-		d->excl_off = blk.len;
-		sift_l1_excl_write(&k->l1_excl_all, &k->l1_excl_months, &k->l1_excl_days, &blk);
-		d->excl_len = blk.len - d->excl_off;
-	}
 	n.block_off = b->l1pool.len;
 	n.block_len = blk.len;
 	sift_scpool_append(&b->l1pool, blk.data, blk.len);

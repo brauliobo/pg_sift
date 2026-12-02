@@ -105,6 +105,16 @@ extern void sift_f2_stage_merge_parallel(SiftF2Stage *st, SiftF2Build *bs, pg_at
 extern void sift_f2_stage_end(SiftF2Stage *st);
 
 /* Record finished partition part descriptor + pending deletes (batched at leader commit). */
+/*
+ * The summaries of the parts (col/f2/scope/scope.h sift_f2_scope_fuse_*) of a build: begun by the leader before its parallel mode, decided once the codecs are known (NULL: built after
+ * the parts), attached by a worker, ended by each participant, the leader finishing them under the flags of the build (scopes_fused: they were published)
+ */
+struct SiftF2ScopeFuse;
+extern void sift_f2_build_fuse_begin(SiftF2Build *bs);
+extern struct SiftF2ScopeFuse *sift_f2_build_fuse_decide(SiftF2Build *bs, const SiftBuildSharedCodecs *sc, int nparticipants);
+extern void sift_f2_build_fuse_attach(SiftF2Build *bs, void *at, FileSet *fs);
+extern void sift_f2_build_fuse_end(SiftF2Build *bs, bool leader, bool concurrent);
+extern bool sift_f2_build_scopes_fused(const SiftF2Build *bs);
 extern void sift_f2_build_record_part(SiftF2Build *bs, int range, const SiftPartDesc *desc,
 									  const SiftPendDelRec *ended, int nended);
 extern bool sift_f2_build_commit_ranged(SiftF2Build *bs);

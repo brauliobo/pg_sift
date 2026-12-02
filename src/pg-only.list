@@ -417,6 +417,8 @@ col/f2/scope/hot_cache.h
 col/f2/scope/map_meas.c
 col/f2/scope/map_meas.h
 col/f2/scope/pack_par.c
+col/f2/scope/build_par.c
+col/f2/scope/build_fused.c
 col/f2/scope/ent_batch.c
 col/f2/scope/int.h
 col/f2/scope/mem.c
@@ -660,6 +662,8 @@ col/scope/memo.h
 col/scope/parse.c
 col/f2/cube/access.h
 col/f2/cube/assemble.c
+col/f2/cube/join.c
+col/f2/cube/merge.c
 col/f2/cube/build.c
 col/f2/cube/build_end.c
 col/f2/cube/build_int.h
@@ -704,6 +708,7 @@ col/f2/cube/test/shape.c
 col/f2/cube/test/truth.c
 col/f2/cube/test/world.c
 col/f2/cube/test/world.h
+col/f2/cube/test/merge.c
 col/f2/cube/topk.c
 col/f2/cube/tstride.c
 col/f2/cube/wire.h

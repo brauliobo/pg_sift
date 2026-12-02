@@ -128,25 +128,32 @@ phys_direct(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf)
 	return s->map == NULL || s->map->mode[leaf] == SIFT_CMAP_DIRECT ? phys : -1;
 }
 
+void
+sift_f2s_maps_sort_put(void *arg, const SiftScopeMapMeasure *m, uint64 count)
+{
+	union
+	{
+		int32		align;
+		char		bytes[VARHDRSZ + sizeof(*m) + sizeof(count)];
+	} row;
+
+	SET_VARSIZE(row.bytes, sizeof(row.bytes));
+	memcpy(VARDATA(row.bytes), m, sizeof(*m));
+	memcpy(VARDATA(row.bytes) + sizeof(*m), &count, sizeof(count));
+	tuplesort_putdatum(arg, PointerGetDatum(row.bytes), false);
+}
+
 static void
-put_candidate(Tuplesortstate *sort, const SiftScopeMapMeasure *m, const SiftPartDict *dict, uint32 code, uint64 count)
+put_candidate(SiftF2sMapSink sink, void *arg, const SiftScopeMapMeasure *m, const SiftPartDict *dict, uint32 code, uint64 count)
 {
 	const char *key = dict->bytes + dict->off[code];
 	const uint32 len = dict->off[code + 1] - dict->off[code];
 	SiftScopeMapMeasure entry = *m;
-	union
-	{
-		int32		align;
-		char		bytes[VARHDRSZ + sizeof(entry) + sizeof(count)];
-	} row;
 
 	if (len >= sizeof(entry.key) || pg_encoding_verifymbstr(PG_UTF8, key, len) != len)
 		return;
 	memcpy(entry.key, key, len);
-	SET_VARSIZE(row.bytes, sizeof(row.bytes));
-	memcpy(VARDATA(row.bytes), &entry, sizeof(entry));
-	memcpy(VARDATA(row.bytes) + sizeof(entry), &count, sizeof(count));
-	tuplesort_putdatum(sort, PointerGetDatum(row.bytes), false);
+	sink(arg, &entry, count);
 }
 
 static int
@@ -164,7 +171,7 @@ element_cube(const SiftPreaggPart *pp, int leaf)
 }
 
 static bool
-put_cells(Relation rel, const SiftPreaggPart *pp, int cube, Tuplesortstate *sort, const SiftScopeMapMeasure *m, const SiftPartDict *dict)
+put_cells(Relation rel, const SiftPreaggPart *pp, int cube, SiftF2sMapSink sink, void *arg, const SiftScopeMapMeasure *m, const SiftPartDict *dict)
 {
 	const SiftPreaggCubeDesc *cd = &pp->cube[cube];
 	bool		covered = false;
@@ -181,15 +188,15 @@ put_cells(Relation rel, const SiftPreaggPart *pp, int cube, Tuplesortstate *sort
 			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran.cells, i);
 
 			if (grp->row_count > 0 && grp->dim_null_mask == 0 && grp->keys[0] >= 0 && grp->keys[0] < dict->n)
-				put_candidate(sort, m, dict, grp->keys[0], grp->row_count);
+				put_candidate(sink, arg, m, dict, grp->keys[0], grp->row_count);
 		}
 		pfree(gran.cells);
 	}
 	return covered;
 }
 
-static void
-part_candidates(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, Tuplesortstate *sort)
+void
+sift_f2s_maps_count(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftF2sMapSink sink, void *arg)
 {
 	SiftPart   *part = sift_part_open_desc(p->rel, &s->d, (uint32) s->part_id);
 	const SiftPreaggPart *pp = sift_preagg_part_open(p->rel, part);
@@ -209,9 +216,9 @@ part_candidates(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, Tuplesortstate *sort)
 		if (dict == NULL)
 			continue;
 		cube = element_cube(pp, k);
-		count = cube >= 0 && put_cells(p->rel, pp, cube, sort, &m, dict) ? 0 : 1;
+		count = cube >= 0 && put_cells(p->rel, pp, cube, sink, arg, &m, dict) ? 0 : 1;
 		for (uint32 code = 0; code < dict->n; code++)
-			put_candidate(sort, &m, dict, code, count);
+			put_candidate(sink, arg, &m, dict, code, count);
 	}
 }
 
@@ -269,37 +276,47 @@ rank_candidates(Tuplesortstate *sort, MapCount *top, int cap)
 	return n;
 }
 
-void
-sift_f2s_maps_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
+Tuplesortstate *
+sift_f2s_maps_sort(void)
 {
-	const int	free_slots = SIFT_SCOPE_MEAS_CAP - cfg->shape.nmeas;
+	return tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8) / 1024, NULL, TUPLESORT_NONE);
+}
+
+void
+sift_f2s_maps_pick(Tuplesortstate *sort, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
+{
 	MapCount	top[SIFT_SCOPE_MEAS_CAP];
-	int			n;
-	Tuplesortstate *sort;
-	MemoryContext cx;
-	const int	budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8) / 1024;
+	int			n = rank_candidates(sort, top, SIFT_SCOPE_MEAS_CAP - cfg->shape.nmeas);
 
-	if (!sift_f2s_maps_possible(p->store, cfg))
-		return;
-	sort = tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, budget, NULL, TUPLESORT_NONE);
-	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope map discovery");
-	for (int s = 0; s < p->n; s++)
-	{
-		MemoryContext old = MemoryContextSwitchTo(cx);
-
-		part_candidates(p, &p->s[s], sort);
-		MemoryContextSwitchTo(old);
-		MemoryContextReset(cx);
-	}
-	n = rank_candidates(sort, top, free_slots);
 	tuplesort_end(sort);
-	MemoryContextDelete(cx);
 	for (int i = 0; i < n; i++)
 	{
 		top[i].m.slot = cfg->shape.nmeas + i;
 		maps->entry[maps->n++] = top[i].m;
 	}
-	bind_maps(cfg, p->store, maps);
+	bind_maps(cfg, store, maps);
+}
+
+void
+sift_f2s_maps_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
+{
+	Tuplesortstate *sort;
+	MemoryContext cx;
+
+	if (!sift_f2s_maps_possible(p->store, cfg))
+		return;
+	sort = sift_f2s_maps_sort();
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope map discovery");
+	for (int s = 0; s < p->n; s++)
+	{
+		MemoryContext old = MemoryContextSwitchTo(cx);
+
+		sift_f2s_maps_count(p, &p->s[s], sift_f2s_maps_sort_put, sort);
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(cx);
+	}
+	MemoryContextDelete(cx);
+	sift_f2s_maps_pick(sort, p->store, cfg, maps);
 }
 
 static int

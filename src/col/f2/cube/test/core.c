@@ -38,6 +38,7 @@ extern void scope_scenario_nullfilter(TCheck *t);
 extern void scope_scenario_mapedit(TCheck *t);
 extern void scope_scenario_monthtz(TCheck *t);
 extern void scope_scenario_ceilings(TCheck *t);
+extern void scope_scenario_merge(TCheck *t);
 
 static const TWorldSpec spec_small = {.nmembers = 60, .maxrows = 90, .long_pct = 15, .granule_rows = 64, .nparts = 3, .months = 14,
 	.nkeys = 9, .keys_per_member = 3};
@@ -969,7 +970,7 @@ static const Scenario scenarios[] = {
 	{"primary", scope_scenario_primary}, {"route", scope_scenario_route}, {"rings", scope_scenario_rings}, {"union", scope_scenario_union}, {"probed", scope_scenario_probed},
 	{"f8", scope_scenario_f8}, {"monthtz", scope_scenario_monthtz}, {"inline", scope_scenario_inline},
 	{"nullfilter", scope_scenario_nullfilter}, {"mapedit", scope_scenario_mapedit},
-	{"ceilings", scope_scenario_ceilings},
+	{"ceilings", scope_scenario_ceilings}, {"merge", scope_scenario_merge},
 };
 
 /* sift._test_scope_summary(scenario text, seed int8): the lines of one scenario, the last one "failures=N" */
