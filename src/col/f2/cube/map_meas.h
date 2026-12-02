@@ -12,6 +12,8 @@ typedef struct SiftScopeMapMeasure
 	uint16		val_leaf;
 	uint16		key_leaf;
 	char		key[SIFT_SCOPE_MAP_KEY_BYTES];
+	uint8		has_bins;
+	double		bin_cut[2];
 } SiftScopeMapMeasure;
 
 typedef struct SiftScopeMapMeasures

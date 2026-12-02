@@ -12,6 +12,7 @@
 #include "col/f2/store/ops_int.h"
 #include "col/f2/agg/bridge.h"
 #include "col/f2/agg/scan.h"
+#include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/unnest/run.h"
 
 static int
@@ -111,5 +112,6 @@ const SiftJsonbOps sift_f2_jsonb_ops = {
 	.table_elems = true,
 	.unnest_run = sift_agg_unnest_run,
 	.unnest_arms = sift_agg_unnest_run_arms,
+	.unnest_two_level = sift_agg_unnest_two_level,
 	.unnest_par = &sift_f2_unnest_par_ops
 };

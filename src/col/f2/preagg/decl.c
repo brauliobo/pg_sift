@@ -8,10 +8,13 @@
  * Names are those of the columns of the relation, double quoted when they need it. A rollup names leaves of the elements of a list (items[].kind), its entries `dimension, ... [: measure, ...]`
  * separated by ';': the cubes of the elements of the lists it names are the declared ones. A calendar names date buckets that a part of Format 2.0 keeps no cells of: it is read for its syntax
  * and left at that.
+ *
+ * The option buckets: entry { ';' entry }, entry := leaf ':' '[' c0 ',' c1 ']', c0 < c1 finite numbers (integers for an integer leaf), the leaf one of the elements of a map or a list.
  */
 #include "postgres.h"
 
 #include <ctype.h>
+#include <math.h>
 
 #include "col/f2/f2.h"
 #include "col/f2/preagg/v2.h"
@@ -254,6 +257,93 @@ sift_preagg_decl_parse(const char *opt, const SiftColSchema *schema, bool strict
 		skip_ws(&c);
 	} while (*c.p != '\0');
 	return NULL;
+}
+
+/* A finite number at the cursor */
+static bool
+number(Cur *c, double *v)
+{
+	char	   *end;
+
+	skip_ws(c);
+	*v = strtod(c->p, &end);
+	if (end == c->p || !isfinite(*v))
+		return false;
+	c->p = end;
+	return true;
+}
+
+/* The cuts of an entry, after its ':' */
+static const char *
+cuts(Cur *c, double *cut)
+{
+	if (!eat(c, '[') || !number(c, &cut[0]) || !eat(c, ',') || !number(c, &cut[1]) || !eat(c, ']'))
+		return "expected [c0, c1] of two finite numbers after the leaf";
+	return cut[0] < cut[1] ? NULL : "the first cut must be below the second";
+}
+
+/* The leaf of an entry: a numeric leaf of the elements of a map or a list, whose cuts an integer leaf holds exactly; -1: no element leaf of that name */
+static const char *
+bucket_leaf(const SiftColSchema *s, const char *name, const double *cut, int *leaf)
+{
+	const SiftColDef *d;
+
+	*leaf = find_elem_leaf(s, name);
+	if (*leaf < 0)
+		return NULL;
+	d = &s->cols[*leaf];
+	if (d->store != SIFT_COLS_INT && d->store != SIFT_COLS_F4 && d->store != SIFT_COLS_F8)
+		return psprintf("bucket leaf \"%s\" is not a number", name);
+	if (d->store == SIFT_COLS_INT && (cut[0] != rint(cut[0]) || cut[1] != rint(cut[1]) || fabs(cut[0]) > 0x1p52 || fabs(cut[1]) > 0x1p52))
+		return psprintf("the cuts of the integer bucket leaf \"%s\" must be integers", name);
+	return NULL;
+}
+
+const char *
+sift_preagg_buckets_parse(const char *opt, const SiftColSchema *schema, bool strict, SiftPreaggDecl *decl)
+{
+	Cur			c = {opt != NULL ? opt : ""};
+
+	decl->nbuckets = 0;
+	skip_ws(&c);
+	while (*c.p != '\0')
+	{
+		const char *bad = NULL;
+		char	   *name = take_name(&c, &bad);
+		double		cut[2];
+		int			leaf = -1;
+
+		if (bad == NULL && *name == '\0')
+			bad = "a bucket leaf name is missing";
+		if (bad == NULL && !eat(&c, ':'))
+			bad = psprintf("expected : after bucket leaf \"%s\"", name);
+		if (bad == NULL)
+			bad = cuts(&c, cut);
+		if (bad == NULL && schema != NULL)
+			bad = bucket_leaf(schema, name, cut, &leaf);
+		if (bad == NULL && schema != NULL && leaf < 0 && strict)
+			bad = psprintf("bucket leaf \"%s\" is not a leaf of the elements of a map or a list", name);
+		if (bad == NULL && leaf >= 0 && listed(decl->bleaf, decl->nbuckets, leaf))
+			bad = psprintf("bucket leaf \"%s\" is named twice", name);
+		if (bad == NULL && leaf >= 0 && decl->nbuckets == SIFT_PREAGG_MAX_RLEAVES)
+			bad = psprintf("at most %d bucket leaves", SIFT_PREAGG_MAX_RLEAVES);
+		if (bad != NULL)
+			return bad;
+		if (leaf >= 0)
+		{
+			decl->bleaf[decl->nbuckets] = leaf;
+			memcpy(decl->bcut[decl->nbuckets++], cut, sizeof(cut));
+		}
+		if (!eat(&c, ';') && (skip_ws(&c), *c.p != '\0'))
+			return psprintf("expected ; between bucket entries, got \"%s\"", c.p);
+	}
+	return NULL;
+}
+
+bool
+sift_preagg_decl_any(const SiftPreaggDecl *decl)
+{
+	return decl->ndims > 0 || decl->nrdims > 0 || decl->nbuckets > 0;
 }
 
 bool

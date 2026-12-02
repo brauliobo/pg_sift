@@ -191,6 +191,7 @@ build_claimed(SiftF2ScopeParts *p, ParShared *sh, SiftScopePairMap *pm, BufFile 
 	ParItem		it;
 
 	spec.map_meas = &maps;
+	spec.shape.bin_cut = p->sc->shape.bin_cut;
 	spec.output = &out;
 	b = sift_scope_build_begin(&spec, pm);
 	for (uint32 i = 0; i < sh->nparts; i++)
@@ -432,6 +433,7 @@ sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf
 		hdr.maps = *cfg->map_meas;
 	hdr.spec = *spec;
 	hdr.spec.map_meas = NULL;
+	hdr.spec.shape.bin_cut = NULL;
 	hdr.spec.output = hdr.spec.scratch = NULL;
 	hdr.spec.mem_budget = spec->mem_budget / np;
 	hdr.spec.pool_limit = Max(hdr.spec.mem_budget / 8, (uint64) BLCKSZ);

@@ -51,6 +51,7 @@ struct SiftAggTopNSource;
 struct SiftAggTopNSpec;
 struct SiftAggSpec;
 struct SiftAggVexpr;
+struct SiftTwoCellsPlan;
 
 /* Per-attribute descriptor returned by SiftStoreOps.schema */
 typedef struct SiftStoreAtt
@@ -181,6 +182,8 @@ typedef struct SiftScopeLayout
 	int			meas_col[SIFT_SCOPE_LAYOUT_MEAS];
 	int			meas_path[SIFT_SCOPE_LAYOUT_MEAS];	/* 1 + the leaf of a shredded measure, 0 for an attribute */
 	char		meas_key[SIFT_SCOPE_LAYOUT_MEAS][64];
+	uint32		bin_meas;
+	double		bin_cut[SIFT_SCOPE_LAYOUT_MEAS][2];
 	uint8		meas_scale[SIFT_SCOPE_LAYOUT_MEAS];	/* a numeric measure: the digits after the point of its scaled integer */
 } SiftScopeLayout;
 
@@ -372,6 +375,10 @@ typedef struct SiftJsonbOps
 							   const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, struct SiftAggStarRun *star);
 	/* the unnests of the arms of a cohort of the index over one pass (agg/fuse/fuse.h); alone[i]: arm i read the index on its own after the pass. NULL: each arm scans alone */
 	void		(*unnest_arms) (struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
+	/* Two-level aggregate over an unnest arm: clean granules answered from preagg per-fact cubes into outer_group; dirty/L0 granules run into inner_group (returns true if handled) */
+	bool		(*unnest_two_level) (const struct SiftAggSpec *outer_spec, struct SiftAggGroup *outer_group, const struct SiftTwoCellsPlan *plan,
+									 const struct SiftAggSpec *inner_spec, struct SiftAggGroup *inner_group, Relation heap, Relation index, ScanKey keys, int nkeys,
+									 Snapshot snap, const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, bool *used_fallback);
 	const SiftStoreParOps *unnest_par;	/* the unnest of an index in the participants of a parallel run, NULL: it runs in one process */
 } SiftJsonbOps;
 

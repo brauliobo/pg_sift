@@ -228,3 +228,115 @@ sift_agg_scope_key_filter(ScopePlan *p)
 	p->spec.key_array = type_is_array(exprType((Node *) rhs));
 	return true;
 }
+
+static bool
+const_double(const Const *c, double *out)
+{
+	if (c->constisnull)
+		return false;
+	switch (c->consttype)
+	{
+		case FLOAT8OID:
+			*out = DatumGetFloat8(c->constvalue);
+			return true;
+		case FLOAT4OID:
+			*out = (double) DatumGetFloat4(c->constvalue);
+			return true;
+		case INT2OID:
+			*out = (double) DatumGetInt16(c->constvalue);
+			return true;
+		case INT4OID:
+			*out = (double) DatumGetInt32(c->constvalue);
+			return true;
+		case INT8OID:
+			*out = (double) DatumGetInt64(c->constvalue);
+			return true;
+		default:
+			return false;
+	}
+}
+
+bool
+sift_agg_scope_bin_filter(ScopePlan *p, const Node *n, int *meas, int *mask)
+{
+	if (IsA(n, NullTest))
+	{
+		const NullTest *nt = (const NullTest *) n;
+		const int	m = nt->argisrow ? -1 : sift_agg_scope_measure_of(p, nt->arg);
+
+		if (m < 0 || !((p->layout.bin_meas >> m) & 1))
+			return false;
+		*meas = m;
+		*mask = nt->nulltesttype == IS_NULL ? 32 : 31;
+		return true;
+	}
+	if (IsA(n, OpExpr))
+	{
+		const OpExpr *op = (const OpExpr *) n;
+		const Node *l, *r;
+		const char *nm;
+		double		v;
+		int			m, ci, flip = 0;
+
+		if (list_length(op->args) != 2)
+			return false;
+		l = linitial(op->args);
+		r = lsecond(op->args);
+		if (IsA(l, Const))
+		{
+			const Node *t = l;
+
+			l = r;
+			r = t;
+			flip = 1;
+		}
+		if (!IsA(r, Const) || !const_double((const Const *) r, &v))
+			return false;
+		m = sift_agg_scope_measure_of(p, (const Expr *) l);
+		if (m < 0 || !((p->layout.bin_meas >> m) & 1))
+			return false;
+		ci = v == p->layout.bin_cut[m][0] ? 0 : v == p->layout.bin_cut[m][1] ? 1 : -1;
+		if (ci < 0 || (nm = get_opname(op->opno)) == NULL)
+			return false;
+		*meas = m;
+		if (strcmp(nm, "=") == 0)
+			*mask = ci == 0 ? 0x02 : 0x08;
+		else if (strcmp(nm, "<>") == 0)
+			*mask = ci == 0 ? 0x1D : 0x17;
+		else if (strcmp(nm, flip ? ">" : "<") == 0)
+			*mask = ci == 0 ? 0x01 : 0x07;
+		else if (strcmp(nm, flip ? ">=" : "<=") == 0)
+			*mask = ci == 0 ? 0x03 : 0x0F;
+		else if (strcmp(nm, flip ? "<" : ">") == 0)
+			*mask = ci == 0 ? 0x1C : 0x10;
+		else if (strcmp(nm, flip ? "<=" : ">=") == 0)
+			*mask = ci == 0 ? 0x1E : 0x18;
+		else
+			return false;
+		return true;
+	}
+	if (IsA(n, BoolExpr))
+	{
+		const BoolExpr *be = (const BoolExpr *) n;
+		int			acc = be->boolop == AND_EXPR ? 63 : 0,
+					m0 = -1;
+
+		if (be->boolop != AND_EXPR && be->boolop != OR_EXPR)
+			return false;
+		foreach_ptr(Node, arg, be->args)
+		{
+			int			m, bm;
+
+			if (!sift_agg_scope_bin_filter(p, arg, &m, &bm) || (m0 >= 0 && m != m0))
+				return false;
+			m0 = m;
+			acc = be->boolop == AND_EXPR ? (acc & bm) : (acc | bm);
+		}
+		if (m0 < 0)
+			return false;
+		*meas = m0;
+		*mask = acc;
+		return true;
+	}
+	return false;
+}

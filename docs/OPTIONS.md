@@ -58,10 +58,11 @@
 Passed in `CREATE INDEX ... WITH (...)` or modified with `ALTER INDEX ... SET (...)`.
 
 <!-- sift-reloptions:start -->
-### Column Index (`sift_col`) — 13 Reloptions
+### Column Index (`sift_col`) — 14 Reloptions
 
 | Option | Default | Values | Purpose |
 |---|---|---|---|
+| `buckets` | `''` | `'target: [c0, c1]; ...'` | Disjoint threshold bins on pre-aggregated measures for zero-scan FILTER bucket counts and distincts ([ANALYTICS.md](ANALYTICS.md#3-pre-aggregates-preagg)) |
 | `compression` | `''` | `auto`, `lz4`, `zstd`, `none`, `col=codec` | Compression codec override for L1/L2 parts ([ARCHITECTURE.md](ARCHITECTURE.md#2-two-tier-adaptive-compression-and-shared-value-store)) |
 | `connect` | `''` | `'fk -> [schema.]parent(key)'` | Connect up to 32 parent sift_col indexes for heap-free parent joins ([ANALYTICS.md](ANALYTICS.md#5-joins-set-filters-and-connect)) |
 | `dead_rewrite_pct` | `0` | `0..100` | Dead-row percentage triggering compaction (0 inherits sift.dead_rewrite_pct, 100 = never) ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |

@@ -93,6 +93,8 @@ extern void sift_agg_pipe_semi_reset(SiftAggPipe *p);
 extern void sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs);
 /* The cells of a pre-aggregate bs keeps, a batch of the fact side with no dimension: fact[i] is slot i, acc[c * naggs + j] the state of aggregate j of cell c (sift_agg_group_update_cells) */
 extern void sift_agg_pipe_cells(SiftAggPipe *p, SiftVec *const *fact, const SiftBatchSel *bs, const AggAcc *acc);
+/* The distinct values of a pre-aggregate bs keeps for COUNT(DISTINCT) aggregate agg, with FILTER columns from fact and value vector dist_arg */
+extern void sift_agg_pipe_dist_cells(SiftAggPipe *p, int agg, SiftVec *const *fact, const SiftBatchSel *bs, SiftVec *dist_arg);
 /* The fact side has ended: the rows of the dimensions of a RIGHT or FULL join that no row matched go through the dimensions after them, with a NULL fact side */
 extern void sift_agg_pipe_finish(SiftAggPipe *p);
 /* The rows of dim, a table of dimension d of a RIGHT or FULL join, that no row matched go through the dimensions after d, with a NULL fact side */

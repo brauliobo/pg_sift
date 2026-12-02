@@ -124,6 +124,12 @@ measure_of(ScopePlan *p, const Expr *arg)
 	return -1;
 }
 
+int
+sift_agg_scope_measure_of(ScopePlan *p, const Expr *arg)
+{
+	return measure_of(p, arg);
+}
+
 static bool
 is_int(Oid typid)
 {
@@ -144,21 +150,47 @@ add_col(ScopePlan *p, Expr *e, int what)
 static bool
 compile_agg(ScopePlan *p, Aggref *a)
 {
-	SiftAggCall	g = {.restype = a->aggtype};
+	SiftAggCall g = {.restype = a->aggtype};
 	const Expr *arg;
 	int			m;
 
-	if (!sift_agg_agg_kind(a, &g.kind) || sift_agg_kind_distinct(g.kind) || p->spec.ncols == SCOPE_COLS_MAX)
+	if (p->spec.ncols == SCOPE_COLS_MAX)
 		return false;
-	if (g.kind != SAGG_COUNT_STAR)
+	if (a->aggfilter != NULL)
 	{
-		arg = list_length(a->args) == 1 ? ((TargetEntry *) linitial(a->args))->expr : NULL;
-		if (arg == NULL || (m = measure_of(p, arg)) < 0)
+		Aggref		plain = *a;
+		int			bmask;
+
+		plain.aggfilter = NULL;
+		if (!sift_agg_agg_kind(&plain, &g.kind) || (g.kind != SAGG_COUNT_STAR && g.kind != SAGG_COUNT))
 			return false;
-		g.arg = (SiftAggCol) {.attno = m,.typid = exprType((const Node *) arg),.scale = p->layout.meas_scale[m]};
-		if (g.kind != SAGG_COUNT && !is_int(g.arg.typid) && g.arg.typid != NUMERICOID &&
-			(sift_agg_class(g.arg.typid) != SAGG_C_F64 || (sift_agg_exact_float && (g.kind == SAGG_SUM || g.kind == SAGG_AVG))))
+		if (!sift_agg_scope_bin_filter(p, (const Node *) a->aggfilter, &m, &bmask))
 			return false;
+		if (g.kind == SAGG_COUNT)
+		{
+			arg = list_length(a->args) == 1 ? ((TargetEntry *) linitial(a->args))->expr : NULL;
+			if (arg == NULL || sift_agg_scope_measure_of(p, arg) != m)
+				return false;
+			bmask &= 31;
+		}
+		g.kind = SAGG_COUNT;
+		g.arg = (SiftAggCol) {.attno = m,.typid = INT8OID};
+		g.fclause = bmask + 1;
+	}
+	else
+	{
+		if (!sift_agg_agg_kind(a, &g.kind) || sift_agg_kind_distinct(g.kind))
+			return false;
+		if (g.kind != SAGG_COUNT_STAR)
+		{
+			arg = list_length(a->args) == 1 ? ((TargetEntry *) linitial(a->args))->expr : NULL;
+			if (arg == NULL || (m = sift_agg_scope_measure_of(p, arg)) < 0)
+				return false;
+			g.arg = (SiftAggCol) {.attno = m,.typid = exprType((const Node *) arg),.scale = p->layout.meas_scale[m]};
+			if (g.kind != SAGG_COUNT && !is_int(g.arg.typid) && g.arg.typid != NUMERICOID &&
+				(sift_agg_class(g.arg.typid) != SAGG_C_F64 || (sift_agg_exact_float && (g.kind == SAGG_SUM || g.kind == SAGG_AVG))))
+				return false;
+		}
 	}
 	if (p->spec.naggs == p->cap_aggs)
 	{
@@ -875,7 +907,10 @@ sift_agg_scope_spec_pack(const ScopeSpec *s)
 	for (int i = 0; i < s->nlo + s->nhi; i++)
 		ints = lappend_int(ints, s->bound_strat[i]);
 	for (int j = 0; j < s->naggs; j++)
+	{
 		ints = list_concat(ints, list_make5_int(s->agg[j].kind, s->agg[j].arg.attno, (int) s->agg[j].arg.typid, (int) s->agg[j].restype, s->agg[j].arg.scale));
+		ints = lappend_int(ints, s->agg[j].fclause);
+	}
 	return list_make2(ints, s->map_meas);
 }
 
@@ -925,8 +960,8 @@ sift_agg_scope_spec_unpack(const List *packed)
 			s->bound_strat[i] = list_nth_int(ints, at++);
 	}
 	s->agg = palloc(Max(s->naggs, 1) * sizeof(SiftAggCall));
-	for (int j = 0; j < s->naggs; j++, at += 5)
+	for (int j = 0; j < s->naggs; j++, at += 6)
 		s->agg[j] = (SiftAggCall) {.kind = list_nth_int(ints, at),.arg = {.attno = list_nth_int(ints, at + 1),.typid = (Oid) list_nth_int(ints, at + 2),.scale = list_nth_int(ints, at + 4)},
-		.restype = (Oid) list_nth_int(ints, at + 3)};
+		.restype = (Oid) list_nth_int(ints, at + 3),.fclause = list_nth_int(ints, at + 5)};
 	return s;
 }

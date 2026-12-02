@@ -372,7 +372,7 @@ extern void group_filter_free(SiftAggGroup *g);
 static inline bool
 group_row_takes(const SiftAggGroup *g, const SiftAggCall *a, uint16 r)
 {
-	return a->fclause == 0 || ((g->frows[r] >> (a->fclause - 1)) & 1);
+	return a->fclause == 0 || g->frows == NULL || ((g->frows[r] >> (a->fclause - 1)) & 1);
 }
 
 /* The hash a group of a set of keys has in the table of the set (the one its records are partitioned by) */
@@ -440,6 +440,7 @@ extern void group_dist_unfuse(SiftAggGroup *g);
 extern void group_dist_tiered_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n);
 extern void group_dist_fused_group(SiftAggGroup *g, AggSet *set, int f, SiftVec *const *argvec, uint16 n);
 extern void group_dist_fused_plain(SiftAggGroup *g, AggSet *set, int f, const SiftBatchSel *bs, SiftVec *const *argvec);
+extern void group_dist_fused_plain_single(SiftAggGroup *g, AggSet *set, int j, uint16 n_raw, const uint64 *take, SiftVec *const *argvec);
 extern void group_dist_fused_single(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n);
 extern void group_dist_flush_set(SiftAggGroup *g, AggSet *set);
 extern void group_dist_tiered_finish(SiftAggGroup *g, AggSet *set);
@@ -464,5 +465,7 @@ extern void sift_agg_group_merge_cells(SiftAggGroup *g, SiftVec *const *keyvec, 
 extern void sift_agg_group_update_cells(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc);
 /* n rows of the keys with a value of the COUNT(DISTINCT) aggregate agg each */
 extern void sift_agg_group_merge_dist(SiftAggGroup *g, int agg, SiftVec *const *keyvec, SiftVec *arg, uint16 n);
+/* The distinct values bs keeps for COUNT(DISTINCT) aggregate agg, optionally evaluating FILTER clauses from argvec across every grouping set */
+extern void sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, bool filters);
 
 #endif							/* SIFT_AGG_GROUP_INT_H */

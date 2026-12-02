@@ -623,6 +623,20 @@ sift_agg_pipe_cells(SiftAggPipe *p, SiftVec *const *fact, const SiftBatchSel *bs
 }
 
 void
+sift_agg_pipe_dist_cells(SiftAggPipe *p, int agg, SiftVec *const *fact, const SiftBatchSel *bs, SiftVec *dist_arg)
+{
+	const SiftAggSpec *spec = p->spec;
+
+	SIFT_INVARIANT(p->ndims == 0 && p->njoined == 0 && p->sink == NULL && p->rows == NULL, "the distinct cells of relation %u reached a pipe whose rows go elsewhere than to its groups", spec->relid);
+	for (int i = 0; i < spec->nkeys; i++)
+		p->keyvec[i] = fact[p->key_slot[i]];
+	for (int j = 0; j < sift_agg_spec_nvec(spec); j++)
+		p->argvec[j] = p->arg_slot[j] < 0 ? NULL : fact[p->arg_slot[j]];
+	p->argvec[agg] = dist_arg;
+	sift_agg_group_update_dist_cells(p->group, agg, bs, p->keyvec, p->argvec, true);
+}
+
+void
 sift_agg_pipe_unmatched(SiftAggPipe *p, int d, const SiftStarDim *dim)
 {
 	uint32		next = 0,

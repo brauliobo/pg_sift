@@ -500,6 +500,40 @@ spine_private(const TwoPlan *t)
 					  list_make2(sp->match_quals, sp->post_quals));
 }
 
+/* 1-based output column of arm 0 that is a single non-null unique row id, or 0 */
+static int
+arm_id_attno(const TwoPlan *t)
+{
+	const TwoArm *a;
+	const Node *id_expr;
+	const Var  *v;
+	const RelOptInfo *rel;
+
+	if (t->narms != 1 || list_length(t->arm[0].id) != 1)
+		return 0;
+	a = &t->arm[0];
+	id_expr = (const Node *) linitial(a->id);
+	v = row_column((Node *) id_expr);
+	if (v == NULL || v->varno < 1 || v->varno >= a->sub->simple_rel_array_size)
+		return 0;
+	rel = a->sub->simple_rel_array[v->varno];
+	if (rel == NULL || rel->reloptkind != RELOPT_BASEREL)
+		return 0;
+	if (!bms_is_member(v->varattno, rel->notnullattnums))
+	{
+		NullTest   *nn = makeNode(NullTest);
+
+		nn->arg = (Expr *) v;
+		nn->nulltesttype = IS_NOT_NULL;
+		if (!predicate_implied_by(list_make1(nn), rel->baserestrictinfo, false))
+			return 0;
+	}
+	foreach_ptr(Node, col, a->cols)
+		if (equal(col, id_expr))
+			return foreach_current_index(col) + 1;
+	return 0;
+}
+
 /*
  * The arms as they cost, and the fold of their cells into the outer groups: a hash lookup and a fold for each key and aggregate, as PostgreSQL's grouping prices them, without
  * the Append and the grouping node above the arms
@@ -543,7 +577,9 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	cp->methods = &sift_agg_two_path_methods;
 	cp->custom_paths = arms;
 	t->spec->groups_est = (uint32) Min(groups, (double) INT_MAX);
-	cp->custom_private = list_make5(sift_agg_spec_pack(t->spec), t->scan_tlist, having, t->inputs, list_make3(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t)));
+	cp->custom_private = list_make5(sift_agg_spec_pack(t->spec), t->scan_tlist, having, t->inputs,
+									list_make4(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t),
+											   makeInteger(arm_id_attno(t))));
 	sift_agg_arm_priced(TWO_ARM, cp->path.total_cost, normal);
 	sift_agg_force_price(&cp->path);
 	add_path(output_rel, &cp->path);
@@ -635,7 +671,7 @@ two_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist,
 	cs->flags = best->flags;
 	cs->custom_scan_tlist = lsecond(best->custom_private);
 	cs->custom_plans = custom_plans;
-	cs->custom_private = list_make5(linitial(best->custom_private), inputs, linitial(rest), lsecond(rest), spine);
+	cs->custom_private = lappend(list_make5(linitial(best->custom_private), inputs, linitial(rest), lsecond(rest), spine), lfourth(rest));
 	cs->scan.plan.qual = lthird(best->custom_private);
 	cs->methods = &sift_agg_two_plan_methods;
 	return &cs->scan.plan;

@@ -101,6 +101,9 @@ put_payload(StringInfo out, const SiftScopeCubeAcc *a)
 		wire_put_var128(out, wire_zig128(l->sum));
 		if (l->zflags & SIFT_SLA_FLOAT)
 			appendBinaryStringInfo(out, (char *) &l->sum_f, sizeof(double));
+		if (l->zflags & SIFT_SLA_BINS)
+			for (int b = 0; b < 5; b++)
+				wire_put_var(out, l->bin_n[b]);
 	}
 	for (uint32 i = 0; i < s.ndims + s.nrollups; i++)
 		put_dim(out, a, i);
@@ -295,6 +298,12 @@ get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCu
 		{
 			wire_get_bytes(&c, &l->sum_f, sizeof(double));
 			a->shape.float_meas |= 1U << m;
+		}
+		if (l->zflags & SIFT_SLA_BINS)
+		{
+			a->shape.bin_meas |= 1U << m;
+			for (int b = 0; b < 5; b++)
+				l->bin_n[b] = (uint32) wire_get_var(&c);
 		}
 	}
 	for (uint32 i = 0; i < s.ndims + s.nrollups && !c.bad; i++)

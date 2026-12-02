@@ -135,6 +135,25 @@ sift_f2_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const
 		sift_agg_pipe_cells(u->pipe, u->out, bs, acc);
 }
 
+void
+sift_f2_unnest_emit_dist_cells(UnRun *u, int agg, const SiftVec *ev, const uint64 *keep, SiftVec *dist_arg, uint32 m)
+{
+	SiftBatchSel *bs = &u->obs;
+
+	for (uint32 i = 0; i < m; i++)
+		u->eidx[i] = i;
+	for (int c = 0; c < u->nel; c++)
+		if (u->eused[c])
+			sift_vec_gather(u->out[u->ncols + c], u->out_valid[u->ncols + c], u->out_data[u->ncols + c], &ev[c], u->eidx, m);
+	*bs = (SiftBatchSel) {.n_raw = (uint16) m};
+	for (uint32 w = 0; w < (m + 63) / 64; w++)
+		bs->n_active += (uint16) sift_pc64(bs->mask[w] = keep[w]);
+	bs->all_active = bs->n_active == m;
+	sift_f2_unnest_derive_pairs(u, m);
+	if (bs->n_active > 0)
+		sift_agg_pipe_dist_cells(u->pipe, agg, u->out, bs, dist_arg);
+}
+
 /* the pairs of (row, element) into the vectors of the pairs, and on to the groups: pidx[i] names the row of fact and eidx[i] the element of elems of pair i (SIFT_GATHER_NONE: a NULL one) */
 void
 sift_f2_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m)

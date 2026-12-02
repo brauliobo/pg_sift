@@ -244,17 +244,44 @@ meas_matches(const SiftPreaggMeasure *pm, const OMeas *o, bool is_float)
 
 /* The distinct values the cell holds against the oracle's: an overflowed set holds more than the budget */
 static bool
-dist_matches(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDistRef *ref, const OGrp *o, int d)
+dist_matches(Relation rel, const SiftPreaggPart *pp, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *gh, const OGrp *o, int d)
 {
 	int64		vals[SIFT_GRANULE_ROWS];
-	uint32		n;
+	uint32		n = 0;
 	int64	   *want;
+	const int	nb = cd->bin_meas != 0 ? SIFT_PAG_NBINS + 1 : 1;
 
-	if (ref->mode == SIFT_PDIST_OVERFLOW)
-		return o->nd[d] > SIFT_PAG_DIST_LIST_MAX;
-	n = sift_preagg_dist_values(ref, sift_preagg_dist_read(rel, pp, ref), vals, SIFT_GRANULE_ROWS);
+	for (int b = 0; b < nb; b++)
+	{
+		const SiftPreaggDistRef *ref = cd->bin_meas != 0 ? sift_pag_bin_dist(cd, gh, d, b) : sift_pag_dist(cd, gh, d);
+		int64		bvals[SIFT_GRANULE_ROWS];
+		uint32		bn;
+
+		if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_OVERFLOW)
+			return o->nd[d] > SIFT_PAG_DIST_LIST_MAX;
+		if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
+			continue;
+		bn = sift_preagg_dist_values(ref, sift_preagg_dist_read(rel, pp, ref), bvals, SIFT_GRANULE_ROWS);
+		if (bn > SIFT_GRANULE_ROWS)
+			return false;
+		for (uint32 i = 0; i < bn; i++)
+		{
+			bool		seen = false;
+
+			for (uint32 j = 0; j < n && !seen; j++)
+				seen = vals[j] == bvals[i];
+			if (!seen)
+			{
+				if (n == SIFT_GRANULE_ROWS)
+					return false;
+				vals[n++] = bvals[i];
+			}
+		}
+	}
 	if (n != (uint32) o->nd[d])
 		return false;
+	if (n > 1)
+		qsort(vals, n, sizeof(int64), cmp_i64);
 	want = o->nd[d] > 0 ? memcpy(palloc(o->nd[d] * sizeof(int64)), o->dv[d], o->nd[d] * sizeof(int64)) : NULL;
 	if (n > 0)
 		qsort(want, n, sizeof(int64), cmp_i64);
@@ -293,7 +320,7 @@ cube_diff(Relation rel, const SiftPreaggPart *pp, int k, const SiftPreaggGran *g
 		for (int m = 0; m < cd->nmeasures; m++)
 			bad += !meas_matches(sift_pag_measure(cd, gh, m), &o->m[m], cd->meas_kind[m] >= SIFT_PMEAS_F4);
 		for (int d = 0; excluded == NULL && d < cd->ndistinct; d++)
-			bad += !dist_matches(rel, pp, sift_pag_dist(cd, gh, d), o, d);
+			bad += !dist_matches(rel, pp, cd, gh, o, d);
 	}
 	return bad + abs(cells - ng);
 }

@@ -201,7 +201,7 @@ sift_scube_init(SiftScopeCubeAcc *a, SiftScopeShape shape)
 	memset(a, 0, sizeof(*a));
 	a->shape = shape;
 	for (uint32 m = 0; m < shape.nmeas; m++)
-		a->leaf[m].zflags = is_float(a, m) ? SIFT_SLA_FLOAT : 0;
+		a->leaf[m].zflags = (is_float(a, m) ? SIFT_SLA_FLOAT : 0) | ((shape.bin_meas >> m & 1) ? SIFT_SLA_BINS : 0);
 	for (uint32 d = 0; d < shape.ndims; d++)
 		a->dim[d].nk = 1;
 	for (uint32 r = 0; r < shape.nrollups; r++)
@@ -456,6 +456,7 @@ sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, cons
 				l->min = v;
 			if (first || meas_less(a, m, l->max, v))
 				l->max = v;
+			sift_scube_leaf_bin_add(a, l, m, v);
 		}
 	}
 	if (r->time != NULL && (r->time_null == NULL || !r->time_null[row]))
@@ -558,6 +559,7 @@ sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftS
 		l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
 		if (__builtin_add_overflow(l->sumsq, o->sumsq, &l->sumsq))
 			l->zflags |= SIFT_SLA_SUMSQ_OVF;
+		sift_scube_leaf_bin_merge(l, o);
 	}
 	if (src->has_time)
 	{
@@ -665,6 +667,7 @@ sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32
 		l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
 		if (has && is_float(dst, m) && float_cancelled(gross, l->sum_f))
 			mask |= SIFT_SUB_FLOAT;
+		sift_scube_leaf_bin_sub(l, o);
 	}
 	if (src->has_time && dst->has_time && (src->time_min == dst->time_min || src->time_max == dst->time_max))
 		mask |= SIFT_SUB_BOUNDS;
@@ -984,13 +987,11 @@ sift_smonth_bytes(const SiftScopeMonthTable *t)
 {
 	return t->bytes + (Size) t->ht_cap * sizeof(uint16);
 }
-
 /* What sift_smonth_bytes must equal: the sum over the cubes, for the tests of the accounting */
 Size
 sift_smonth_bytes_sum(const SiftScopeMonthTable *t)
 {
 	Size		n = (Size) t->cap * sizeof(*t->e) + (Size) t->ht_cap * sizeof(uint16);
-
 	for (uint32 i = 0; i < t->n; i++)
 		n += sift_scube_bytes(&t->e[i].cube) - sizeof(t->e[i].cube);
 	return n;

@@ -15,6 +15,6 @@ extern bool sift_pag_dict_codes_kept(const SiftColIn *c, const struct SiftDictEn
  * A cube of the elements of each map (its `#key` leaf) and each array of objects or strings (each of its string leaves whose codes the part keeps, and each of its integer leaves of few values),
  * and of an array the cube of all those leaves together when the groups of its first granule fit; the numeric leaves of the same elements are the measures of each
  */
-extern void sift_pag_add_elem_cubes(const SiftRows *rows, const struct SiftDictEnc *const *dicts, SiftPreaggPlan *plan, const uint32 *rank);
+extern void sift_pag_add_elem_cubes(const SiftRows *rows, const struct SiftDictEnc *const *dicts, SiftPreaggPlan *plan, const uint32 *rank, const int *dist, int ndist);
 
 #endif							/* SIFT_PREAGG_ELEM_H */

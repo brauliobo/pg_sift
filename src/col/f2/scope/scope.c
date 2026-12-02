@@ -603,6 +603,12 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 
 		out->meas_path[m->slot] = m->val_leaf + 1;
 		memcpy(out->meas_key[m->slot], m->key, sizeof(m->key));
+		if (m->has_bins)
+		{
+			out->bin_meas |= 1U << m->slot;
+			out->bin_cut[m->slot][0] = m->bin_cut[0];
+			out->bin_cut[m->slot][1] = m->bin_cut[1];
+		}
 	}
 	return true;
 }

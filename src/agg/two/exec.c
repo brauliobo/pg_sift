@@ -7,14 +7,18 @@
 
 #include "commands/explain.h"
 #include "executor/executor.h"
+#include "executor/nodeIndexscan.h"
 #include "nodes/extensible.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/memutils.h"
 #include "utils/tuplesort.h"
 
 #include "agg/engine.h"
+#include "agg/exec/int.h"
 #include "agg/explain.h"
+#include "agg/qual/qual.h"
 #include "agg/two/fold.h"
+#include "agg/unnest/cells.h"
 #include "core/memtrack.h"
 #include "agg/two/hash.h"
 #include "agg/two/int.h"
@@ -36,7 +40,9 @@ typedef struct TwoState
 	SiftAggGroup *group;
 	Tuplesortstate *sorted;		/* the groups in the order of the GROUP BY, when the plan asks for it */
 	TupleTableSlot *sorted_slot;
+	int			id_attno;
 	uint64		cells;
+	uint64		preagg_grans;
 	bool		ran;
 } TwoState;
 
@@ -51,6 +57,7 @@ two_begin(CustomScanState *node, EState *estate, int eflags)
 	st->labels = lthird(cs->custom_private);
 	st->sort = lfourth(cs->custom_private);
 	st->spine = copyObject((List *) list_nth(cs->custom_private, 4));
+	st->id_attno = list_length(cs->custom_private) >= 6 ? intVal(list_nth(cs->custom_private, 5)) : 0;
 	fix_opfuncids((Node *) st->inputs);
 	if (st->spine != NIL)
 	{
@@ -168,6 +175,119 @@ sort_groups(TwoState *st)
 	tuplesort_performsort(st->sorted);
 }
 
+static bool
+two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
+{
+	PlanState  *arm;
+	SubqueryScanState *sub = NULL;
+	List	   *sub_tlist = NIL;
+	CustomScanState *css;
+	SiftAggState *ist;
+	SiftTwoCellsPlan plan;
+	SiftAggSpec outer_spec;
+	SiftAggCall *outer_aggs;
+	TwoFold    *fold;
+	uint64		grans0;
+
+	if (st->spine != NIL || list_length(st->arms) != 1)
+		return false;
+	arm = linitial(st->arms);
+	if (IsA(arm, SubqueryScanState))
+	{
+		sub = (SubqueryScanState *) arm;
+		if (sub->subplan == NULL || !IsA(sub->subplan, CustomScanState) || sub->ss.ps.qual != NULL)
+			return false;
+		sub_tlist = arm->plan->targetlist;
+		css = (CustomScanState *) sub->subplan;
+	}
+	else if (IsA(arm, CustomScanState))
+		css = (CustomScanState *) arm;
+	else
+		return false;
+	if (css->methods == NULL || css->methods->CustomName == NULL || strcmp(css->methods->CustomName, "Sift Aggregate") != 0 || css->ss.ps.qual != NULL)
+		return false;
+	ist = (SiftAggState *) css;
+	if (ist->spec == NULL || ist->spec->ext == NULL || !ist->spec->ext->unnest || ist->spec->ext->ndims != 0 || ist->spec->par_strategy != 0 ||
+		OidIsValid(ist->spec->text_indexoid) || ist->spec->rows || ist->spec->topk != 0 || ist->nsources < 1)
+		return false;
+	for (int k = 0; k < ist->nsources; k++)
+		if (ist->sources[k].ops == NULL || ist->sources[k].ops->jsonb == NULL || ist->sources[k].ops->jsonb->unnest_two_level == NULL)
+			return false;
+	if (!sift_agg_two_cells_plan(st->spec, st->inputs, ist->spec, sub_tlist, css->ss.ps.plan->targetlist, st->id_attno, &plan))
+		return false;
+	outer_spec = *st->spec;
+	outer_aggs = palloc(Max(outer_spec.naggs, 1) * sizeof(SiftAggCall));
+	memcpy(outer_aggs, st->spec->agg, Max(outer_spec.naggs, 1) * sizeof(SiftAggCall));
+	for (int j = 0; j < outer_spec.naggs; j++)
+		if ((plan.rewrite_dist_id >> j) & 1)
+			outer_aggs[j].kind = plan.agg[j].src == STWO_AGG_FACT_COUNT ? SAGG_COUNT_STAR : SAGG_COUNT;
+	outer_spec.agg = outer_aggs;
+	fold = sift_two_fold_new(&outer_spec, st->inputs, estate, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+	grans0 = ist->stats.grans_preagg;
+	for (int k = 0; k < ist->nsources; k++)
+	{
+		SiftAggScanSrc *src = &ist->sources[k];
+		MemoryContext icx = sift_mem_allocset_create(st->gcx, "sift agg two inner fallback");
+		TupleTableSlot *iscan = css->ss.ss_ScanTupleSlot;
+		SiftAggGroup *igroup = sift_agg_group_new(src->spec, icx, iscan->tts_tupleDescriptor);
+		bool		used_fallback = false;
+		bool		ok;
+
+		if (src->nrt > 0)
+			ExecIndexEvalRuntimeKeys(css->ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
+		ok = src->ops->jsonb->unnest_two_level(&outer_spec, sift_two_fold_group(fold), &plan, src->spec, igroup,
+											   src->heap, src->index, src->keys, src->nkeys, estate->es_snapshot,
+											   src->router, &ist->stats, &used_fallback);
+		if (!ok)
+		{
+			if (k == 0 && ist->stats.grans_preagg == grans0)
+			{
+				sift_agg_group_free(igroup);
+				MemoryContextDelete(icx);
+				sift_agg_group_free(sift_two_fold_group(fold));
+				MemoryContextReset(st->gcx);
+				return false;
+			}
+			src->ops->jsonb->unnest_run(src->spec, igroup, src->heap, src->index, src->keys, src->nkeys, estate->es_snapshot,
+										src->router, &ist->stats, NULL);
+			used_fallback = true;
+		}
+		if (used_fallback)
+		{
+			ExprContext *icontext = css->ss.ps.ps_ExprContext;
+			ExprContext *scontext = sub != NULL ? sub->ss.ps.ps_ExprContext : NULL;
+
+			sift_agg_group_finish(igroup);
+			for (ExecClearTuple(iscan); sift_agg_group_next(igroup, iscan->tts_values, iscan->tts_isnull); ExecClearTuple(iscan))
+			{
+				TupleTableSlot *mid = ExecStoreVirtualTuple(iscan);
+				TupleTableSlot *out_slot;
+
+				if (css->ss.ps.ps_ProjInfo != NULL)
+				{
+					ResetExprContext(icontext);
+					icontext->ecxt_scantuple = mid;
+					mid = ExecProject(css->ss.ps.ps_ProjInfo);
+				}
+				if (sub != NULL && sub->ss.ps.ps_ProjInfo != NULL)
+				{
+					ResetExprContext(scontext);
+					scontext->ecxt_scantuple = mid;
+					out_slot = ExecProject(sub->ss.ps.ps_ProjInfo);
+				}
+				else
+					out_slot = mid;
+				sift_two_fold_cell(fold, out_slot, NULL);
+			}
+		}
+		sift_agg_group_free(igroup);
+		MemoryContextDelete(icx);
+	}
+	st->preagg_grans = ist->stats.grans_preagg - grans0;
+	*fold_out = fold;
+	return true;
+}
+
 static void
 two_run(TwoState *st, EState *estate)
 {
@@ -175,8 +295,12 @@ two_run(TwoState *st, EState *estate)
 	TwoFold    *fold;
 
 	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg two groups");
-	fold = sift_two_fold_new(st->spec, st->inputs, estate, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
-	fold_arms(st, fold, estate);
+	st->preagg_grans = 0;
+	if (!two_run_preagg(st, estate, &fold))
+	{
+		fold = sift_two_fold_new(st->spec, st->inputs, estate, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+		fold_arms(st, fold, estate);
+	}
 	st->group = sift_two_fold_finish(fold);
 	st->cells = sift_two_fold_cells(fold);
 	st->ran = true;
@@ -276,7 +400,11 @@ two_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (aggs != NIL)
 		ExplainPropertyList("Aggregates", aggs, es);
 	if (es->analyze)
+	{
 		ExplainPropertyUInteger("Intermediate Groups", NULL, st->cells, es);
+		if (st->preagg_grans > 0)
+			ExplainPropertyUInteger("Pre-Aggregated Granules", NULL, st->preagg_grans, es);
+	}
 }
 
 static const CustomExecMethods two_exec_methods = {

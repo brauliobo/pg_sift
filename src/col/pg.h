@@ -175,6 +175,7 @@ typedef struct SiftColOptions
 	int			paths;			/* offset of the shredder's "paths" string, 0 = none */
 	int			compression;	/* offset of the "compression" string, 0 = auto */
 	int			preagg;			/* offset of the "preagg" string (docs/COL-PREAGG.md), 0 = default */
+	int			buckets;		/* offset of the "buckets" string (the bins of the element cubes, format major 2), 0 = none */
 	int			rollup;			/* the older name of rollup_leaves: am_col_amoptions copies its offset to rollup_leaves when that is empty */
 	int			rollup_leaves;	/* offset of the "rollup_leaves" string (the dims of the element rollups, docs/COL-PREAGG.md), 0 = automatic */
 	int			calendar_columns;	/* offset of the "calendar_columns" string (the date and timestamp columns that get calendar cells in every unit, docs/COL-PREAGG.md section 2; column format minor 8), 0 = none */
@@ -233,6 +234,7 @@ extern const SiftColOptions *sift_col_options(Relation index);
 extern const char *sift_col_options_paths(Relation index);	/* "" when none; the shredder parses it */
 extern const char *sift_col_options_compression(Relation index);	/* "" when none (auto) */
 extern const char *sift_col_options_preagg(Relation index);	/* "" when none (default) */
+extern const char *sift_col_options_buckets(Relation index);	/* "" when none */
 extern const char *sift_col_options_rollup_leaves(Relation index);	/* "" when none (automatic) */
 extern const char *sift_col_options_rollup_columns(Relation index);	/* "" when none */
 extern const char *sift_col_options_calendar_columns(Relation index);	/* "" when none */
