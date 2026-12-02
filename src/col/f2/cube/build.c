@@ -838,7 +838,17 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 			granule_whole(b, src, gidx, &h, b->pm->key_ordinals + lo, (uint32) (hi - lo), false);
 		}
 		else
+		{
+			if (em_want(b, gidx))
+			{
+				SiftScopeGranCube gc = {0};
+
+				SRC_CALL(b, src->cube(src->arg, gidx, &gc));
+				b->stats.cube_reads++;
+				em_fold_gran_cube(b, h.member.min, &gc, false);
+			}
 			b->stats.skipped++;
+		}
 	}
 	else if ((b->spec.flags & SIFT_SMETA_CLUSTERED) && h.has_key_zone && h.key.nnull == 0 && h.key.min == h.key.max)
 	{
@@ -860,11 +870,20 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 			b->stats.impure++;
 			granule_cut(b, src, gidx, &h, (fit & SIFT_HOMES_LACK) ? UINT32_MAX : o);
 		}
-		else if (ord < 0)
-			b->stats.skipped++;
+		else
+		{
+			if (ord < 0)
+				b->stats.skipped++;
+			if (em_want(b, gidx))
+				sift_em_drop(b->em);
+		}
 	}
 	else if (h.member.has_min_max && !sift_spm_range_hits(b->pm, h.member.min, h.member.max))
+	{
 		b->stats.skipped++;
+		if (em_want(b, gidx))
+			sift_em_drop(b->em);
+	}
 	else
 	{
 		b->stats.impure++;
