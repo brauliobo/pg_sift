@@ -358,22 +358,7 @@ slice_rows(Sink *s, int nrows, int left)
 	Size		used = sift_mem_used(s->mem);
 	Size		limit = s->cut_deferred ? s->mem->budget : s->flush_bytes;
 	Size		room = used < limit ? limit - used : 0;
-
-	if (s->cut_deferred)
-		room /= 2;
-	else if (held < s->flush_bytes / 2)
-	{
-		Size		need = s->flush_bytes / 2 - held + s->row_bytes;
-		Size		cap = used < s->mem->budget ? (s->mem->budget - used) / 2 : 0;
-		uint64		seen = s->res->rows_in,
-					drop = s->res->dead_dropped + s->res->aborted_dropped,
-					live = seen > drop ? seen - drop : 0;
-
-		/* Scale by the live ratio so dropped dead rows do not shrink slices geometrically. */
-		if (seen > 0)
-			need = (live == 0 || (double) need * seen >= (double) cap * live) ? cap : Min(cap, (Size) ((double) need * seen / live) + s->row_bytes);
-		room = Max(room, Min(need, cap));
-	}
+	room = s->cut_deferred ? room / 2 : Max(room, held < s->flush_bytes / 2 ? s->flush_bytes / 2 - held : 0);
 	return Min(row_cap, (int) Min((Size) left, Max(room / s->row_bytes, 1)));
 }
 
