@@ -309,6 +309,8 @@ tap-shell-agg/oom_hotpath
 # Format 2.0 core SHM/lease tests (Batch 12A).
 installcheck-core/lease_retired_eviction installcheck-core/shm_manifest_leak_ddl
 
+# Format 1 prices its scope arm above the single arm and the plain join: these plan-choice tests assert the Format 2 scope reads.
+installcheck-agg/scope/refusals installcheck-agg/scope/small_key_choice installcheck-agg/scope/unread
 # These fixtures select their format explicitly and run in the Format 2 plan.
 difftest-col difftest-col-tbl f2-perf-gate installcheck-agg/hybrid/partial_preds installcheck-agg/hybrid/wide_keep_row
 installcheck-agg/topn/plan_keys
