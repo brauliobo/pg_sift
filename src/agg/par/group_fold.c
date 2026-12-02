@@ -770,12 +770,12 @@ par_local_presize(void *local, uint64 n)
 	ParLocal   *l = local;
 	SiftAggGroup *g = l->g;
 	MemoryContext old = MemoryContextSwitchTo(g->cx);
-	const uint64 room = (g->budget - g->dist_budget) / 4 / (sizeof(SiftAggSlot64) + 1 + g->stride);
+	const uint64 room = g->budget > g->dist_budget ? (g->budget - g->dist_budget) / 4 / (sizeof(SiftAggSlot64) + 1 + g->stride) : 0;
 
 	if (g->ndist == 0 && !l->env->lean)
 		for (int s = 0; s < g->nsets; s++)
 			if (g->set[s].nk > 0)
-				sift_ht_presize(&g->set[s].ht, (uint32) Min(Min(n, room), 16384));
+				sift_ht_presize(&g->set[s].ht, (uint32) Min(Min(n, room), UINT32_MAX));
 	MemoryContextSwitchTo(old);
 }
 

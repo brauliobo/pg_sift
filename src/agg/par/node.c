@@ -144,7 +144,7 @@ count_distinct(const SiftAggSpec *spec)
 
 /*
  * What the partitions of the run take at most before their records go to files: the records the participants hand over, each group once for every participant that saw it. A COUNT(DISTINCT) sends
- * its values too. Each partition can end in a partly full chunk. The estimated total is capped at the hash memory budget.
+ * its values too. Each partition can end in a partly full chunk. The estimated total is capped at the lesser of the hash memory budget and SIFT_RADIX_DSM_POOL_MAX_BYTES so /dev/shm stays bounded.
  */
 static double
 chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
@@ -168,7 +168,7 @@ chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
 	else
 		bytes = rows * (sizeof(SiftAggDistRec) + 8 * (spec->nkeys + 2)) + group_recs * rec_size;
 	bytes = bytes * (groups >= SIFT_PAR_POOL_BIG_GROUPS ? SIFT_PAR_POOL_BIG : SIFT_PAR_POOL_SAFETY) + (double) radix_nparts * SIFT_RADIX_CHUNK_SIZE;
-	return Min((double) get_hash_memory_limit(), bytes);
+	return Min(Min((double) get_hash_memory_limit(), (double) SIFT_RADIX_DSM_POOL_MAX_BYTES), bytes);
 }
 
 /* The units of every source, one after the other, each tagged with its source, and the deletes of the transaction of every source with where each starts */

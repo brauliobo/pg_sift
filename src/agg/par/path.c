@@ -310,11 +310,13 @@ par_total(const CostPick *c, int nworkers, bool forced)
 	return (c->serial_total - c->once_total) * (forced ? Min(share, PAR_MIN_GAIN) : share) + c->once_total;
 }
 
-/* The compute threads of the backend take the scan: a shape they run, and for the threads of agg/par/run.h the granules that are worth their start */
+/* The compute threads of the backend take the scan: a shape they run, and the granules that are worth their start */
 static bool
 threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
 {
-	return sift_agg_pin_wanted(spec) || (sift_agg_par_wanted(spec) && sift_agg_granule_rows(root, rel, spec, groups) / GRANULE_ROWS >= SIFT_PAR_ITEMS_MIN);
+	const double granules = sift_agg_granule_rows(root, rel, spec, groups) / GRANULE_ROWS;
+
+	return (sift_agg_pin_wanted(spec) && granules >= 2.0) || (sift_agg_par_wanted(spec) && granules >= SIFT_PAR_ITEMS_MIN);
 }
 
 /* The threads split the scan as the participants of a Gather do, with no launch; the waits for memory of a large table stay the backend's */

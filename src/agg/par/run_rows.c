@@ -5,6 +5,7 @@
  */
 #include "postgres.h"
 
+#include "miscadmin.h"
 #include "utils/lsyscache.h"
 
 #include "agg/par/run_int.h"
@@ -50,9 +51,13 @@ rows_shape(const SiftAggSpec *sp, const int *first, ParShape *sh)
 static void
 rows_sizes(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, ParSizes *sz)
 {
-	sz->scratch = 8u << 20;
-	sz->work = 8u << 20;
-	sz->state_min = sz->state_want = 1u << 20;
+	const uint64 each = (uint64) work_mem * 1024 / nthreads;
+	const size_t merge_min = 4096 + (size_t) nthreads * (128 + 2 * (size_t) sh->rs.k * sizeof(void *));
+
+	sz->scratch = Min(8u << 20, each / 4);
+	sz->work = Min(8u << 20, each / 4);
+	sz->state_min = Max(merge_min, (size_t) (256u << 10));
+	sz->state_want = Max(sz->state_min, (size_t) (1u << 20));
 }
 
 #define ROWS_SERIAL_HEAD	2
@@ -97,14 +102,17 @@ rows_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, SiftP
 	for (int j = 0; j < nk; j++)
 	{
 		if (sh->rs.str[j])
-			str[j] = sift_arena_alloc(scratch, ld.nact * sizeof(SiftStrRef), 8);
+		{
+			if ((str[j] = sift_arena_alloc(scratch, ld.nact * sizeof(SiftStrRef), 8)) == NULL)
+				return par_arena_full(scratch, err);
+		}
 		else
 		{
 			key[j] = sift_arena_alloc(scratch, ld.nact * sizeof(int64), 8);
 			isnull[j] = sift_arena_alloc(scratch, ld.nact, 8);
+			if (key[j] == NULL || isnull[j] == NULL)
+				return par_arena_full(scratch, err);
 		}
-		if (str[j] == NULL && key[j] == NULL)
-			return par_arena_full(scratch, err);
 	}
 	PAR_EACH_ROW(&ld, r, i)
 	{

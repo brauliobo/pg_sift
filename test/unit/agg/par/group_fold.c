@@ -21,6 +21,12 @@ static ParLocal local;
 static uint64 put_bytes;
 static uint32 put_count;
 
+void
+sift_mem_release_os(Size bytes)
+{
+	(void) bytes;
+}
+
 static void
 put(void *arg, const uint8 *rec, uint32 len)
 {
@@ -126,6 +132,22 @@ test_multi_text_winners_stream_over_1gb(void)
 	pgshim_reset();
 }
 
+static void
+test_presize_not_clamped_at_16384(void)
+{
+	spec = (SiftAggSpec) {.nkeys = 1,.naggs = 1,.agg = agg};
+	agg[0] = (SiftAggCall) {.kind = SAGG_COUNT_STAR};
+	env = (ParEnv) {.spec = &spec,.lean = false};
+	set = (AggSet) {.owner = &group,.nk = 1};
+	group = (SiftAggGroup) {.spec = &spec,.cx = CurrentMemoryContext,.nsets = 1,.set = &set,.budget = 64u << 20,.stride = sizeof(AggAcc)};
+	sift_ht_init(&set.ht, SIFT_HT_MIN_SLOTS);
+	local = (ParLocal) {.env = &env,.g = &group,.cx = CurrentMemoryContext};
+	par_local_presize(&local, 65536);
+	SIFT_CHECKF(set.ht.capacity >= 65536, "par_local_presize capacity=%u, expected >= 65536", set.ht.capacity);
+	sift_ht_destroy(&set.ht);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
@@ -133,5 +155,6 @@ main(void)
 	test_export_gives_back_its_buffers();
 	test_record_over_1gb_fails_before_it_grows();
 	test_multi_text_winners_stream_over_1gb();
+	test_presize_not_clamped_at_16384();
 	return sift_check_summary();
 }

@@ -52,11 +52,13 @@ sift_par_coord_size_custom(uint32 max_chunks)
 	return SIFT_PAR_SHM_ALIGN + COORD_HDR + MORSEL_SPAN + mul_size(SIFT_RADIX_CHUNK_SIZE, max_chunks);
 }
 
-/* MEM[MEM-AGG-18]: parallel radix worker mq + stage (a worker's stage is n_parts * SIFT_RADIX_STAGE bytes besides its local table; the chunks of the pool are half of hash memory) */
+/* MEM[MEM-AGG-18]: parallel radix worker mq + stage (a worker's stage is n_parts * SIFT_RADIX_STAGE bytes besides its local table; the chunks of the pool stay within half of hash memory and the DSM cap) */
 uint32
 sift_par_budget_chunks(void)
 {
-	return (uint32) Max(1, (get_hash_memory_limit() / 2) / SIFT_RADIX_CHUNK_SIZE);
+	const uint64 budget = Min(get_hash_memory_limit() / 2, (uint64) SIFT_RADIX_DSM_POOL_MAX_BYTES);
+
+	return (uint32) Max(1, budget / SIFT_RADIX_CHUNK_SIZE);
 }
 
 static void
@@ -247,9 +249,7 @@ struct SiftRadixLocal
 	uint64	   *part_items;		/* the records pushed to each partition: added to est_rows when the scan is done */
 	uint32		pool_next;		/* the chunks of the pool this participant took and has not used: [pool_next, pool_end) */
 	uint32		pool_end;
-	BufFile    *spill;
-	uint64		spill_bytes;
-	uint64		spill_head[SIFT_MAX_RADIX_PARTS];
+	BufFile    *spill[SIFT_MAX_RADIX_PARTS];
 	SiftRecBuf	rec;			/* the record being built */
 	bool		has_ht;			/* false: the caller keeps the groups (sift_radix_local_new_raw) */
 };
@@ -344,36 +344,26 @@ reserve(SiftRadixLocal *l, SiftRadixPart *part, uint32 len, uint32 *chunk, uint3
 	}
 }
 
-typedef struct SiftRadixSpillBlock
-{
-	uint64		prev;
-	uint32		len;
-	uint32		pad;
-} SiftRadixSpillBlock;
-
 static void
-spill_name(char *name, Size size, const SiftParCoord *c, uint32 worker)
+spill_name(char *name, Size size, const SiftParCoord *c, uint32 worker, uint32 part)
 {
-	snprintf(name, size, "g%u_w%u", c->rescan_gen, worker);
+	snprintf(name, size, "g%u_w%u_p%u", c->rescan_gen, worker, part);
 }
 
 static void
 spill_block(SiftRadixLocal *l, uint32 p, const void *block, uint32 len)
 {
-	const SiftRadixSpillBlock hdr = {.prev = l->spill_head[p], .len = len};
 	SiftRadixPart *part = &l->coord->parts[p];
 
-	if (l->spill == NULL)
+	if (l->spill[p] == NULL)
 	{
-		char		name[32];
+		char		name[48];
 
-		spill_name(name, sizeof(name), l->coord, sift_par_participant());
-		l->spill = BufFileCreateFileSet(&l->coord->spill_files.fs, name);
+		spill_name(name, sizeof(name), l->coord, sift_par_participant(), p);
+		l->spill[p] = BufFileCreateFileSet(&l->coord->spill_files.fs, name);
 	}
-	l->spill_head[p] = l->spill_bytes + 1;
-	BufFileWrite(l->spill, &hdr, sizeof(hdr));
-	BufFileWrite(l->spill, block, len);
-	l->spill_bytes += sizeof(hdr) + len;
+	BufFileWrite(l->spill[p], &len, sizeof(len));
+	BufFileWrite(l->spill[p], block, len);
 	if (pg_atomic_read_u32(&part->spilled) == 0)
 		pg_atomic_write_u32(&part->spilled, 1);
 }
@@ -546,11 +536,9 @@ sift_radix_local_finish(SiftRadixLocal *l)
 		if (l->part_items[p])
 			pg_atomic_fetch_add_u64(&l->coord->parts[p].est_rows, l->part_items[p]);
 	}
-	if (l->spill != NULL)
-	{
-		BufFileWrite(l->spill, l->spill_head, l->coord->n_parts * sizeof(uint64));
-		BufFileClose(l->spill);
-	}
+	for (uint32 p = 0; p < l->coord->n_parts; p++)
+		if (l->spill[p] != NULL)
+			BufFileClose(l->spill[p]);
 	if (l->has_ht)
 		sift_ht_destroy(&l->ht);
 	pfree(l->stage);
@@ -565,13 +553,6 @@ sift_radix_local_finish(SiftRadixLocal *l)
 /* ---- Phase 2: the merge of a partition ---- */
 
 static void
-spill_seek(BufFile *f, uint64 offset)
-{
-	if (BufFileSeekBlock(f, offset / BLCKSZ) != 0 || BufFileSeek(f, 0, offset % BLCKSZ, SEEK_CUR) != 0)
-		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in parallel aggregate spill file")));
-}
-
-static void
 scan_spill(SiftParCoord *c, uint32 part, SiftRadixBlockFn fn, void *arg)
 {
 	uint32		cap = SIFT_RADIX_PAYLOAD;
@@ -579,34 +560,28 @@ scan_spill(SiftParCoord *c, uint32 part, SiftRadixBlockFn fn, void *arg)
 
 	for (uint32 w = 0; w < c->n_participants; w++)
 	{
-		char		name[32];
+		char		name[48];
 		BufFile    *f;
-		uint64		head;
+		uint32		len;
 
-		spill_name(name, sizeof(name), c, w);
+		spill_name(name, sizeof(name), c, w, part);
 		f = BufFileOpenFileSet(&c->spill_files.fs, name, O_RDONLY, true);
 		if (f == NULL)
 			continue;
-		spill_seek(f, BufFileSize(f) - (c->n_parts - part) * sizeof(uint64));
-		BufFileReadExact(f, &head, sizeof(head));
-		while (head != 0)
+		while (BufFileReadMaybeEOF(f, &len, sizeof(len), true) == sizeof(len))
 		{
-			SiftRadixSpillBlock hdr;
-
 			CHECK_FOR_INTERRUPTS();
-			spill_seek(f, head - 1);
-			BufFileReadExact(f, &hdr, sizeof(hdr));
-			if (hdr.len > cap)
+			if (len > cap)
 			{
-				cap = hdr.len;
+				cap = len;
 				/* check-memory: allow single spill block read buffer bounded by uint32 block length */
 				buf = repalloc_huge(buf, cap);
 			}
-			BufFileReadExact(f, buf, hdr.len);
-			fn(arg, buf, hdr.len);
-			head = hdr.prev;
+			BufFileReadExact(f, buf, len);
+			fn(arg, buf, len);
 		}
 		BufFileClose(f);
+		BufFileDeleteFileSet(&c->spill_files.fs, name, true);
 	}
 	pfree(buf);
 }
