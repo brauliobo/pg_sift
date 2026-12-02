@@ -7,7 +7,9 @@
 #include "access/xact.h"
 #include "storage/bufmgr.h"
 #include "storage/lmgr.h"
+#include "utils/memutils.h"
 #include "utils/rel.h"
+#include "utils/resowner.h"
 
 #include "col/f2/meta.h"
 #include "core/compat.h"
@@ -56,6 +58,90 @@ vm_forget_size(Relation rel)
 	RelationGetSmgr(rel)->smgr_cached_nblocks[VISIBILITYMAP_FORKNUM] = InvalidBlockNumber;
 }
 
+#define VM_LOCKED_INLINE 8
+
+StaticAssertDecl(SIFT_VM_LOCK_SLOTS <= 32, "vm stripe mask fits in uint32");
+
+typedef struct VmLockedStripes
+{
+	RelFileLocator locator;
+	uint32		stripes;
+} VmLockedStripes;
+
+static VmLockedStripes vm_locked_inline[VM_LOCKED_INLINE];
+static VmLockedStripes *vm_locked = vm_locked_inline;
+static int	vm_locked_n = 0;
+static int	vm_locked_cap = VM_LOCKED_INLINE;
+static bool vm_release_registered = false;
+
+/*
+ * Publish vm_changes after XACT_EVENT_PRE_COMMIT / PRE_PREPARE flushed staged
+ * changes to disk, while ShareLock(SIFT_VM_LOCK_BASE + stripe) is still held
+ * (RESOURCE_RELEASE_BEFORE_LOCKS runs before RESOURCE_RELEASE_LOCKS). Any VACUUM
+ * that sampled vm_changes before the flush cannot then set VM bits over the
+ * newly flushed changes once the lock is released.
+ */
+static void
+vm_clear_release(ResourceReleasePhase phase, bool isCommit, bool isTopLevel, void *arg)
+{
+	if (phase != RESOURCE_RELEASE_BEFORE_LOCKS || (!isTopLevel && isCommit))
+		return;
+	for (int i = 0; i < vm_locked_n; i++)
+	{
+		uint32		mask = vm_locked[i].stripes;
+
+		for (uint32 s = 0; mask != 0; s++, mask >>= 1)
+			if (mask & UINT32_C(1))
+				(void) sift_shm_tid_vm_changes(&vm_locked[i].locator, s, true);
+	}
+	clear_batch.cleared = 0;
+	if (isTopLevel)
+	{
+		vm_locked = vm_locked_inline;
+		vm_locked_n = 0;
+		vm_locked_cap = VM_LOCKED_INLINE;
+	}
+}
+
+static bool
+vm_record_locked(const RelFileLocator *locator, uint32 stripe)
+{
+	const uint32 bit = UINT32_C(1) << stripe;
+
+	if (!vm_release_registered)
+	{
+		RegisterResourceReleaseCallback(vm_clear_release, NULL);
+		vm_release_registered = true;
+	}
+	for (int i = 0; i < vm_locked_n; i++)
+		if (RelFileLocatorEquals(vm_locked[i].locator, *locator))
+		{
+			if (vm_locked[i].stripes & bit)
+				return false;
+			vm_locked[i].stripes |= bit;
+			return true;
+		}
+	if (vm_locked_n == vm_locked_cap)
+	{
+		int			new_cap = vm_locked_cap * 2;
+
+		if (vm_locked == vm_locked_inline)
+		{
+			/* check-memory: allow bounded by relations modified in one transaction */
+			VmLockedStripes *p = MemoryContextAlloc(TopTransactionContext, (Size) new_cap * sizeof(*p));
+
+			memcpy(p, vm_locked_inline, (Size) vm_locked_n * sizeof(*p));
+			vm_locked = p;
+		}
+		else
+			/* check-memory: allow bounded by relations modified in one transaction */
+			vm_locked = repalloc(vm_locked, (Size) new_cap * sizeof(*vm_locked));
+		vm_locked_cap = new_cap;
+	}
+	vm_locked[vm_locked_n++] = (VmLockedStripes) {.locator = *locator,.stripes = bit};
+	return true;
+}
+
 static void
 vm_lock_writer(Relation rel, uint32 stripe)
 {
@@ -66,8 +152,11 @@ vm_lock_writer(Relation rel, uint32 stripe)
 	{
 		LockPage(rel, SIFT_VM_LOCK_BASE + stripe, ShareLock);
 		(void) sift_shm_tid_vm_changes(&rel->rd_locator, stripe, true);
+		(void) vm_record_locked(&rel->rd_locator, stripe);
 		clear_batch.cleared = 0;
 	}
+	else if (vm_record_locked(&rel->rd_locator, stripe))
+		(void) sift_shm_tid_vm_changes(&rel->rd_locator, stripe, true);
 }
 
 void
