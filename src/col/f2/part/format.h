@@ -32,7 +32,7 @@ StaticAssertDecl(sizeof(SiftSecDirEntry) == 24, "SiftSecDirEntry must be 24 byte
 #define SIFT_SEC_FLAG_REQUIRED	(UINT16_C(1) << 0)	/* a reader that does not know the tag refuses the part */
 #define SIFT_SEC_FLAG_INLINE	(UINT16_C(1) << 1)
 #define SIFT_SEC_FLAG_COMPRESSED (UINT16_C(1) << 2)
-#define SIFT_INLINE_EXTENT_RESERVE	256	/* the bytes of the header page the sections left for extents: 32 of them */
+#define SIFT_INLINE_EXTENT_RESERVE	256	/* the most bytes of the header page the sections leave for extents: 32 of them */
 #define SIFT_SEC_FLAG_NO_CRC	(UINT16_C(1) << 3)	/* a large stream section whose granules carry their own sums */
 
 #define SIFT_PART_FLAG_UNFROZEN	(UINT32_C(1) << 0)	/* some inserter is not frozen: SEC_VERS holds the transactions of the granules that are not of one transaction and command */
@@ -137,6 +137,10 @@ extern void sift_part_release_preferred(Relation rel);
 
 /* One block of the preferred extents for a page of the manifest; false when none is preferred (the allocator is then asked) */
 extern bool sift_part_take_preferred_page(Relation rel, BlockNumber *blk);
+
+/* Whether extents of the relation file are preferred, and up to *want of their blocks in extents of at most chunk blocks (col/f2/part/preferred.c) */
+extern bool sift_part_preferred_of(Relation rel);
+extern int	sift_part_take_preferred(Relation rel, uint64 *want, uint64 chunk, SiftExtent *out);
 
 /* The extents preferred for the relation file are forgotten, not released: the file they are blocks of is gone (core/f2/fsm/cache.c) */
 extern void sift_part_discard_preferred(const RelFileLocator *locator);

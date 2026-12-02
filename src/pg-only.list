@@ -535,6 +535,7 @@ col/f2/l0/stage_part.c
 col/f2/l0/stage_int.h
 col/f2/l0/stage_test.c
 col/f2/part/format.c
+col/f2/part/preferred.c
 col/f2/part/format.h
 col/f2/part/tags.h
 col/f2/part/read.c

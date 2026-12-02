@@ -33,111 +33,6 @@ secin_cmp(const void *a, const void *b)
 	return (int) ((const SiftSecInput *) a)->tag - (int) ((const SiftSecInput *) b)->tag;
 }
 
-/* The extents the next writes of this backend take their blocks from before the allocator is asked (sift_part_prefer_extents): of one relation file, for the length of the move that asked; the first of them is the one taken from, the memory of the rest stays the transaction's */
-static SiftExtent *preferred = NULL;
-static int	npreferred = 0;
-static RelFileLocator preferred_locator;
-static bool preferred_callback_registered;
-
-static void
-preferred_clear(void)
-{
-	preferred = NULL;
-	npreferred = 0;
-}
-
-static bool
-preferred_of(Relation rel)
-{
-	return npreferred > 0 && RelFileLocatorEquals(preferred_locator, rel->rd_locator);
-}
-
-/* The extents live in the memory of the transaction that took them: at its end, or at the abort of the subtransaction that was running the move, they are gone whatever the move did */
-static void
-preferred_xact_end(XactEvent event, void *arg)
-{
-	if (event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT)
-		preferred_clear();
-}
-
-static void
-preferred_subxact_end(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg)
-{
-	if (event == SUBXACT_EVENT_ABORT_SUB)
-		preferred_clear();
-}
-void
-sift_part_prefer_extents(Relation rel, const SiftExtent *ext, int n)
-{
-	sift_xact_touch();
-	if (!preferred_callback_registered)
-	{
-		sift_xact_callback(preferred_xact_end, NULL);
-		sift_subxact_callback(preferred_subxact_end, NULL);
-		preferred_callback_registered = true;
-	}
-	preferred = MemoryContextAlloc(TopTransactionContext, Max(n, 1) * sizeof(SiftExtent));
-	memcpy(preferred, ext, n * sizeof(SiftExtent));
-	npreferred = n;
-	preferred_locator = rel->rd_locator;
-}
-
-void
-sift_part_discard_preferred(const RelFileLocator *locator)
-{
-	if (npreferred > 0 && RelFileLocatorEquals(preferred_locator, *locator))
-		preferred_clear();
-}
-
-void
-sift_part_release_preferred(Relation rel)
-{
-	if (preferred_of(rel))
-	{
-		SiftExtent *held = preferred;
-		int			n = npreferred;
-
-		preferred_clear();
-		sift_fsm_release(rel, held, n, InvalidFullTransactionId);
-	}
-}
-
-/* Blocks of the preferred extents for up to want blocks: the rest of an extent that is not all used stays preferred; returns the extents written */
-static int
-take_preferred(Relation rel, uint64 *want, uint64 chunk, SiftExtent *out)
-{
-	int			n = 0;
-
-	while (*want > 0 && preferred_of(rel))
-	{
-		uint64		take = Min(Min((uint64) preferred[0].nblocks, *want), chunk);
-
-		out[n++] = (SiftExtent) {preferred[0].start, (uint32) take};
-		*want -= take;
-		preferred[0].start += take;
-		preferred[0].nblocks -= take;
-		if (preferred[0].nblocks == 0)
-		{
-			preferred++;
-			if (--npreferred == 0)
-				preferred = NULL;
-		}
-	}
-	return n;
-}
-
-bool
-sift_part_take_preferred_page(Relation rel, BlockNumber *blk)
-{
-	uint64		want = 1;
-	SiftExtent	one;
-
-	if (!preferred_of(rel) || take_preferred(rel, &want, 1, &one) == 0)
-		return false;
-	*blk = one.start;
-	return true;
-}
-
 /* The stream as pages: each is made from the sections that cover it (a section that has a fill is asked for its bytes, the checksum of its whole made as they go by) */
 static void
 write_stream(Relation rel, const SiftPartIn *in, const SiftSecInput *secs, SiftSecDirEntry *dir, int nsec, uint64 stream_bytes, const SiftExtent *ext, int next, bool pre_extended)
@@ -238,11 +133,23 @@ len_cmp(const void *a, const void *b)
 	return x < y ? -1 : x > y;
 }
 
+/* The bytes the header page keeps for the extents of the stream: a stream takes at most one extent a page, so a short one needs fewer than SIFT_INLINE_EXTENT_RESERVE */
+static uint64
+extent_reserve(const SiftSecInput *secs, int nsec)
+{
+	uint64		stream = 0;
+
+	for (int i = 0; i < nsec; i++)
+		if (!secs[i].inline_in_header)
+			stream += MAXALIGN(secs[i].len);
+	return Min((uint64) SIFT_INLINE_EXTENT_RESERVE, SIFT_PAYLOAD_PAGES(stream) * sizeof(SiftExtent));
+}
+
 /* STOR[STOR-COL-01]: greedy inline of the small metadata sections in SIFT_PT_PARTHDR (reclaims ~7.3 KB of header slack and a tail page per part) */
 static void
 inline_small_sections(SiftSecInput *secs, int nsec)
 {
-	uint64		room = SIFT_PAGE_PAYLOAD - sizeof(SiftPartHeaderData) - (uint64) nsec * sizeof(SiftSecDirEntry) - SIFT_INLINE_EXTENT_RESERVE;
+	uint64		room = SIFT_PAGE_PAYLOAD - sizeof(SiftPartHeaderData) - (uint64) nsec * sizeof(SiftSecDirEntry) - extent_reserve(secs, nsec);
 	/* check-memory: allow one pointer for each section of the part */
 	const SiftSecInput **cand = palloc(Max(nsec, 1) * sizeof(*cand));
 	int			n = 0;
@@ -381,11 +288,11 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	npages = SIFT_PAYLOAD_PAGES(stream_bytes);
 	remaining = npages;
 	ext = palloc((npages + 1) * sizeof(SiftExtent));
-	while (remaining > 0 && preferred_of(rel))
+	while (remaining > 0 && sift_part_preferred_of(rel))
 	{
 		uint64		want = remaining;
 
-		next += take_preferred(rel, &want, chunk, ext + next);
+		next += sift_part_take_preferred(rel, &want, chunk, ext + next);
 		remaining = want;
 	}
 	taken = next;
