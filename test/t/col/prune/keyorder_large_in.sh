@@ -135,9 +135,9 @@ SET random_page_cost = 1000;
 SET plan_cache_mode = force_generic_plan;
 SET sift.enable_agg = on;
 PREPARE scoped(int) AS
-	SELECT count(*), sum(metric) FROM events JOIN pairs USING (entity_id) WHERE group_id = $1 AND cat = 2;
+	SELECT count(*), sum(metric) FROM events JOIN pairs USING (entity_id) WHERE group_id = $1 AND id > 0 AND cat = 2;
 DO $$ BEGIN PERFORM pg_temp.measure('EXECUTE scoped(1)',
-	'SELECT count(*), sum(metric) FROM events JOIN pairs USING (entity_id) WHERE group_id = 1 AND cat = 2',
+	'SELECT count(*), sum(metric) FROM events JOIN pairs USING (entity_id) WHERE group_id = 1 AND id > 0 AND cat = 2',
 	'member scan', 'Sift Scope Scan', NULL); END $$;
 SQL
 ) || bail "fixture or query failed: $out"

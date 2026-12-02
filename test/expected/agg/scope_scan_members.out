@@ -34,9 +34,9 @@ CREATE FUNCTION matrix() RETURNS TABLE (tenant int, result text) LANGUAGE sql AS
 	FROM generate_series(1, 10) t ORDER BY t $$;
 SELECT probe($$SELECT kind, count(*), sum(e.amount) FROM events e JOIN links s ON s.dim_a_id = e.dim_a_id
 	WHERE s.tenant_id = ANY (ARRAY[3,1,3,NULL,2,1]) AND s.deleted_at IS NULL AND e.region = 'r3' GROUP BY 1$$);
-          probe          
--------------------------
- same scope, Member scan
+           probe            
+----------------------------
+ same scope, Stored summary
 (1 row)
 
 SELECT probe($$SELECT count(*), sum(e.amount) FROM events e JOIN links s ON s.dim_a_id = e.dim_a_id
@@ -47,18 +47,18 @@ SELECT probe($$SELECT count(*), sum(e.amount) FROM events e JOIN links s ON s.di
 (1 row)
 
 SELECT * FROM matrix();
- tenant |         result          
---------+-------------------------
-      1 | same scope, Member scan
-      2 | same scope, Member scan
-      3 | same scope, Member scan
-      4 | same scope, Member scan
-      5 | same scope, Member scan
-      6 | same scope, Member scan
-      7 | same scope, Member scan
-      8 | same scope, Member scan
-      9 | same scope, Member scan
-     10 | same scope, Member scan
+ tenant |           result           
+--------+----------------------------
+      1 | same scope, Stored summary
+      2 | same scope, Stored summary
+      3 | same scope, Stored summary
+      4 | same scope, Stored summary
+      5 | same scope, Stored summary
+      6 | same scope, Stored summary
+      7 | same scope, Stored summary
+      8 | same scope, Stored summary
+      9 | same scope, Stored summary
+     10 | same scope, Stored summary
 (10 rows)
 
 -- pairs change
@@ -66,34 +66,34 @@ UPDATE links SET deleted_at = now() WHERE id % 29 = 0;
 UPDATE links SET tenant_id = 1 + tenant_id % 9 WHERE id % 31 = 1 AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM links l WHERE l.dim_a_id = links.dim_a_id AND l.tenant_id = 1 + links.tenant_id % 9 AND l.deleted_at IS NULL);
 INSERT INTO links SELECT 5000 + i, 1 + (i * 11) % 400, 4, NULL FROM generate_series(1, 30) i ON CONFLICT DO NOTHING;
 SELECT * FROM matrix();
- tenant |         result          
---------+-------------------------
-      1 | same scope, Member scan
-      2 | same scope, Member scan
-      3 | same scope, Member scan
-      4 | same scope, Member scan
-      5 | same scope, Member scan
-      6 | same scope, Member scan
-      7 | same scope, Member scan
-      8 | same scope, Member scan
-      9 | same scope, Member scan
-     10 | same scope, Member scan
+ tenant |           result           
+--------+----------------------------
+      1 | same scope, Stored summary
+      2 | same scope, Stored summary
+      3 | same scope, Stored summary
+      4 | same scope, Stored summary
+      5 | same scope, Stored summary
+      6 | same scope, Stored summary
+      7 | same scope, Stored summary
+      8 | same scope, Stored summary
+      9 | same scope, Stored summary
+     10 | same scope, Stored summary
 (10 rows)
 
 VACUUM events, links;
 SELECT * FROM matrix();
- tenant |         result          
---------+-------------------------
-      1 | same scope, Member scan
-      2 | same scope, Member scan
-      3 | same scope, Member scan
-      4 | same scope, Member scan
-      5 | same scope, Member scan
-      6 | same scope, Member scan
-      7 | same scope, Member scan
-      8 | same scope, Member scan
-      9 | same scope, Member scan
-     10 | same scope, Member scan
+ tenant |           result           
+--------+----------------------------
+      1 | same scope, Stored summary
+      2 | same scope, Stored summary
+      3 | same scope, Stored summary
+      4 | same scope, Stored summary
+      5 | same scope, Stored summary
+      6 | same scope, Stored summary
+      7 | same scope, Stored summary
+      8 | same scope, Stored summary
+      9 | same scope, Stored summary
+     10 | same scope, Stored summary
 (10 rows)
 
 DROP FUNCTION matrix(), probe(text);

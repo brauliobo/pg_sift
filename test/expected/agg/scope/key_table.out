@@ -144,7 +144,7 @@ SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name COL
  IN, nested IN, no keys                                  | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
  IN, nested IN, one key                                  | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
  IN, nested IN, partitioned table                        | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
- join, a semi join of one key                            | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ join, a semi join of one key                            | scope read, (InitPlan 1).col1, Once per matching key and member                                                                                             | t
  join, one key a user                                    | join, the table of keys may hold a key more than once, and the join counts a row for each of them                                                           | t
  join, one key a user, the table in the middle           | join, the table of keys may hold a key more than once, and the join counts a row for each of them                                                           | t
  join, one key, a NULL key                               | join, the table of keys may hold a key more than once, and the join counts a row for each of them                                                           | t
@@ -168,7 +168,7 @@ SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name COL
  miss: the key bound twice                               | join, the scope key is bound more than once                                                                                                                 | t
  miss: view                                              | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
  miss: volatile condition                                | join, no SiftAgg scan of "events" is planned, so its join to the scope relation runs as written (the arms index and single say why the scan is not planned) | t
- semi join of several keys, a row for each pair          | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
+ semi join of several keys, a row for each pair          | scope read, (InitPlan 1).col1, Once per matching key and member                                                                                             | t
  top 5 ids, nested IN                                    | join, the normal plan is estimated cheaper than the scan                                                                                                    | t
 (38 rows)
 
@@ -184,8 +184,8 @@ SELECT name, label(q) FROM forms WHERE name IN ('IN, nested IN', 'join, one key 
 RESET sift.agg_scope;
 -- the keys the run read (NULLs and the repeats of the table are no keys), and the reader's verdict
 SELECT name, run_of(q) AS run FROM forms WHERE name LIKE 'IN, %' OR name LIKE 'join, %' AND name NOT LIKE '%sub-select%' ORDER BY name COLLATE "C";
-                     name                      | run  
------------------------------------------------+------
+                     name                      |     run      
+-----------------------------------------------+--------------
  IN, nested IN                                 | join
  IN, nested IN, NULL keys                      | join
  IN, nested IN, a CTE of keys                  | join
@@ -197,7 +197,7 @@ SELECT name, run_of(q) AS run FROM forms WHERE name LIKE 'IN, %' OR name LIKE 'j
  IN, nested IN, no keys                        | join
  IN, nested IN, one key                        | join
  IN, nested IN, partitioned table              | join
- join, a semi join of one key                  | join
+ join, a semi join of one key                  | Key Count: 1
  join, one key a user                          | join
  join, one key a user, the table in the middle | join
  join, one key, a NULL key                     | join

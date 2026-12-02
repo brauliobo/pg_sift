@@ -625,7 +625,7 @@ compile_topk(ScopePlan *p, const PathTarget *target)
 		p->fact_tlist = NIL;
 		ok = sift_agg_scope_matches(p, ord) && sift_agg_scope_key_filter(p) && sift_agg_scope_key_bound(p) &&
 			topk_why(p, !p->spec.key_array, "the newest rows are read from the ring of one scope key: a list of keys runs the join") &&
-			topk_why(p, compile_fact_quals(p) && !p->spec.ranged, "the newest rows of a key are read from its ring alone: a condition on the facts runs the join") &&
+			topk_why(p, compile_fact_quals(p) && !p->spec.ranged && p->spec.ndim_filters == 0, "the newest rows of a key are read from its ring alone: a condition on the facts runs the join") &&
 			topk_why(p, topk_order(p, linitial_node(SortGroupClause, p->root->parse->sortClause)), "the ORDER BY is not a leaf the scope keeps a ring of, newest first") &&
 			topk_why(p, list_length(p->root->parse->sortClause) == 1 || topk_tie(p, lsecond_node(SortGroupClause, p->root->parse->sortClause)),
 					 "the second ORDER BY column is not an integer or a time that is never NULL") &&
