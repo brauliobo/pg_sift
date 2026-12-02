@@ -11,7 +11,8 @@
 
 #include "core/host.h"
 
-#define SIFT_PF_MIN_PAGES		16		/* a scan that reads fewer pages than this is not prefetched */
+#define SIFT_PF_MIN_PAGES			2		/* multi-granule/routed scans below this are not prefetched */
+#define SIFT_PF_SINGLE_MIN_PAGES	16		/* a 1-granule window below this skips ReadStream overhead */
 #define SIFT_PF_MAX_GAP_PAGES	2		/* the pages between two runs that are read through */
 #define SIFT_PF_BUDGET_PAGES	8192	/* 64 MB of the stream */
 #define SIFT_PF_BATCH_PAGES		256		/* the blocks one stream asks for at a time: 2 MB */
@@ -51,8 +52,8 @@ extern bool sift_pf_window_wanted(uint32 window_index, bool dense);
 typedef bool (*SiftPfRange) (void *ctx, uint32 g, uint64 *off, uint32 *len);
 
 /*
- * The plan for the spans [spans[i][0], spans[i][1]) of granules, whose records are bytes of the stream from section_off on (the offsets range gives are from it). NULL when the spans take fewer
- * than SIFT_PF_MIN_PAGES pages: a stream for them would cost more than it saves.
+ * The plan for the spans [spans[i][0], spans[i][1]) of granules, whose records are bytes of the stream from section_off on (the offsets range gives are from it). NULL when a multi-granule
+ * window takes fewer than SIFT_PF_MIN_PAGES pages, or a 1-granule window takes fewer than SIFT_PF_SINGLE_MIN_PAGES pages: a stream for them would cost more than it saves.
  */
 extern SiftPfPlan *sift_pf_plan(SiftPfRange range, void *ctx, uint64 section_off, uint32 page_payload, const uint32 spans[][2], int nspans);
 

@@ -37,6 +37,7 @@ sift_pf_plan(SiftPfRange range, void *ctx, uint64 section_off, uint32 page_paylo
 {
 	SiftPfPlan *plan = palloc0(sizeof(SiftPfPlan));
 	uint32		cap = 0;
+	uint32		ngranules = 0;
 
 	for (int i = 0; i < nspans; i++)
 		for (uint32 g = spans[i][0]; g < spans[i][1]; g++)
@@ -48,6 +49,7 @@ sift_pf_plan(SiftPfRange range, void *ctx, uint64 section_off, uint32 page_paylo
 
 			if (!range(ctx, g, &off, &len) || len == 0)
 				continue;
+			ngranules++;
 			first = (section_off + off) / page_payload;
 			last = (section_off + off + len - 1) / page_payload;
 			if (plan->nruns > 0 && first <= plan->runs[plan->nruns - 1].first + plan->runs[plan->nruns - 1].npages + SIFT_PF_MAX_GAP_PAGES)
@@ -72,7 +74,7 @@ sift_pf_plan(SiftPfRange range, void *ctx, uint64 section_off, uint32 page_paylo
 				goto done;
 		}
 done:
-	if (plan->total_pages < SIFT_PF_MIN_PAGES)
+	if (plan->total_pages < (ngranules <= 1 ? SIFT_PF_SINGLE_MIN_PAGES : SIFT_PF_MIN_PAGES))
 	{
 		sift_pf_free(plan);
 		return NULL;
