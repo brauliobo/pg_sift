@@ -28,8 +28,8 @@ fast_gate_jobs() {
 		local id lanes
 		for id in fast-gate-assert-a fast-gate-assert-b; do
 			if ! kept "$id"; then kept fast-gate-assert && ! skipped "$id" || continue; fi
-			if [[ $id == *-a ]]; then lanes=1,2,3,6,9; W_PLAN[$id]=256; J_AFTER[$id]='1/3 1/2'
-			else lanes=4,7,8; W_PLAN[$id]=262; J_AFTER[$id]='2/3 last'; fi
+			if [[ $id == *-a ]]; then lanes=1,2,3,6,9; W_PLAN[$id]=271; J_AFTER[$id]='1/3 1/2'
+			else lanes=4,7,8; W_PLAN[$id]=212; J_AFTER[$id]='2/3 last'; fi
 			queue "$id" fast-gate 0 "$S/fast-gate.sh" --format f2 --assert --lanes "$lanes"
 			EST_MB[$id]=800
 		done

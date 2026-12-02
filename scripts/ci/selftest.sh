@@ -495,7 +495,7 @@ if [[ $MODE == --selftest ]]; then
 				(
 					SIFT_CI_ASSERT=1
 					source "$REPO/scripts/ci/weights.sh"
-					W_PLAN[fast-gate-assert-a]=256 W_PLAN[fast-gate-assert-b]=262
+					W_PLAN[fast-gate-assert-a]=271 W_PLAN[fast-gate-assert-b]=212
 					lo='' hi=0 empty=0
 					for (( k = 1; k <= n; k++ )); do
 						l=0 nj=0
