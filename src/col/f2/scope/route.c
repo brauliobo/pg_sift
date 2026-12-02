@@ -98,7 +98,7 @@ typedef struct RouteMetaSlot
 	SiftScopeMeta meta;
 	RouteScopeReader *reader;
 	uint64		used;
-	bool		in_use;
+	int			pins;
 	bool		stale;
 	bool		cached;
 } RouteMetaSlot;
@@ -321,7 +321,7 @@ route_meta_oldest_slot(bool vacant)
 				return slot;
 			continue;
 		}
-		if (!slot->in_use && (oldest == NULL || slot->used < oldest->used))
+		if (slot->pins == 0 && (oldest == NULL || slot->used < oldest->used))
 			oldest = slot;
 	}
 	return oldest;
@@ -350,7 +350,7 @@ static void
 route_meta_evict_all(void)
 {
 	for (int i = 0; i < lengthof(route_meta_cache); i++)
-		if (route_meta_cache[i].cx != NULL && !route_meta_cache[i].in_use)
+		if (route_meta_cache[i].cx != NULL && route_meta_cache[i].pins == 0)
 			route_slot_drop(&route_meta_cache[i]);
 }
 
@@ -363,7 +363,7 @@ route_meta_invalidate(uint32 hashvalue)
 
 		if (slot->cx != NULL && sift_f2_inval_hits(slot->relhash, hashvalue))
 		{
-			if (!slot->in_use)
+			if (slot->pins == 0)
 				route_slot_drop(slot);
 			else
 				slot->stale = true;
@@ -394,10 +394,10 @@ route_meta_acquire(Relation rel, const SiftManifestScopeRef *ref, RouteMetaSlot 
 	for (int i = 0; i < lengthof(route_meta_cache); i++)
 	{
 		slot = &route_meta_cache[i];
-		if (slot->cx != NULL && !slot->stale && slot->relid == relid && RelFileLocatorEquals(slot->locator, rel->rd_locator) &&
+		if (slot->cx != NULL && !slot->stale && RelFileLocatorEquals(slot->locator, rel->rd_locator) &&
 			slot->scope_ord == ref->scope_ord && slot->meta_gen == ref->meta_gen && slot->header_blk == ref->header_blk)
 		{
-			slot->in_use = true;
+			slot->pins++;
 			slot->used = sift_cache_tick();
 			if (slot->reader != NULL)
 				slot->reader->rel = rel;
@@ -433,7 +433,7 @@ route_meta_acquire(Relation rel, const SiftManifestScopeRef *ref, RouteMetaSlot 
 			.meta = meta,
 			.reader = reader,
 			.used = sift_cache_tick(),
-			.in_use = true,
+			.pins = 1,
 			.cached = true
 		};
 		sift_cache_adopt(cx);
@@ -447,7 +447,7 @@ route_meta_acquire(Relation rel, const SiftManifestScopeRef *ref, RouteMetaSlot 
 		}
 		return slot;
 	}
-	*local = (RouteMetaSlot) {.cx = cx,.meta = meta,.reader = reader,.in_use = true,.cached = false};
+	*local = (RouteMetaSlot) {.cx = cx,.meta = meta,.reader = reader,.pins = 1,.cached = false};
 	return local;
 }
 
@@ -456,13 +456,17 @@ route_meta_release(RouteMetaSlot *slot)
 {
 	if (slot == NULL)
 		return;
-	slot->in_use = false;
-	if (slot->reader != NULL)
-		slot->reader->rel = NULL;
-	if (slot->meta.chunk_rebind != NULL && slot->meta.chunk_reader != NULL)
-		slot->meta.chunk_rebind(slot->meta.chunk_reader, NULL);
-	if (!slot->cached || slot->stale)
-		route_slot_drop(slot);
+	if (slot->pins > 0)
+		slot->pins--;
+	if (slot->pins == 0)
+	{
+		if (slot->reader != NULL)
+			slot->reader->rel = NULL;
+		if (slot->meta.chunk_rebind != NULL && slot->meta.chunk_reader != NULL)
+			slot->meta.chunk_rebind(slot->meta.chunk_reader, NULL);
+		if (!slot->cached || slot->stale)
+			route_slot_drop(slot);
+	}
 }
 
 /* A router earns its cost when the keys take at most this share of the granules; above it the scan reads nearly all of them anyway */
@@ -686,33 +690,121 @@ typedef struct MemberAsk
 	uint32		n;
 } MemberAsk;
 
-/* The keys the pairs of the summary give the members, ascending and distinct, and the members of no key (their rows are in the granules of no key) */
+static inline uint64
+mroute_pad8(uint64 n)
+{
+	return (n + 7) & ~UINT64CONST(7);
+}
+
+/* Batch sorted SEC_SCOPE_MEMBER_KEYS lookups over one open header, monotonic fence cursor, and cached 256-id block */
 static void
 members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *nkeys, int64 **keyless, uint32 *nkeyless)
 {
+	const SiftScopeSection *s = &m->member_keys;
+	SiftEntRouteHeader h;
+	uint64		keys_off, fences_off, ids_off, refs_off, over_off, base_len;
 	uint32		cap = Max(a->n, 16);
+	uint32		cur_f = 0, blk_f = UINT32_MAX, blk_cnt = 0;
+	int64		blk_ids[SIFT_ENT_ROUTE_FENCE];
 
 	/* check-memory: allow the members of one IN list of the statement and the keys the summary gives them */
 	*keys = palloc(cap * sizeof(int64));
 	/* check-memory: allow the members of one IN list of the statement */
 	*keyless = palloc(Max(a->n, 1) * sizeof(int64));
 	*nkeys = *nkeyless = 0;
+	if (a->n == 0)
+		return;
+	if (s->len < sizeof(h))
+		goto all_keyless;
+	sift_scope_bytes_read(s, 0, sizeof(h), &h);
+	base_len = sizeof(h) + (uint64) 8 * h.nhome_keys + (uint64) 8 * h.nfences + (uint64) 8 * h.nentities +
+		mroute_pad8((uint64) 4 * h.nentities) + mroute_pad8((uint64) 4 * h.noverflow);
+	if (h.magic != SIFT_ENT_ROUTE_MAGIC || h.version != SIFT_ENT_ROUTE_VER ||
+		(h.flags & ~SIFT_ENT_ROUTE_HAS_PARTS) != 0 || h.nentities == 0 ||
+		h.nfences != ((uint64) h.nentities + SIFT_ENT_ROUTE_FENCE - 1) / SIFT_ENT_ROUTE_FENCE ||
+		((h.flags & SIFT_ENT_ROUTE_HAS_PARTS) ? base_len + sizeof(SiftEntRoutePartsHdr) > s->len : base_len != s->len))
+		goto all_keyless;
+	keys_off = sizeof(h);
+	fences_off = keys_off + (uint64) 8 * h.nhome_keys;
+	ids_off = fences_off + (uint64) 8 * h.nfences;
+	refs_off = ids_off + (uint64) 8 * h.nentities;
+	over_off = refs_off + mroute_pad8((uint64) 4 * h.nentities);
 	for (uint32 i = 0; i < a->n; i++)
 	{
-		uint32		got = sift_scope_member_keys(m, a->members[i], *keys + *nkeys, cap - *nkeys);
+		const int64 mem = a->members[i];
+		uint32		lo = cur_f, hi = h.nfences, f, b_lo, b_hi;
 
-		if (got > cap - *nkeys)
+		while (lo < hi)
 		{
-			cap = 2 * cap + got;
-			/* check-memory: allow the keys the summary gives the members of one IN list */
-			*keys = repalloc(*keys, cap * sizeof(int64));
-			got = sift_scope_member_keys(m, a->members[i], *keys + *nkeys, cap - *nkeys);
+			const uint32 mid = lo + (hi - lo) / 2;
+			int64		fence;
+
+			sift_scope_bytes_read(s, fences_off + (uint64) mid * 8, 8, &fence);
+			if (fence <= mem)
+				lo = mid + 1;
+			else
+				hi = mid;
 		}
-		if (got == 0)
-			(*keyless)[(*nkeyless)++] = a->members[i];
-		*nkeys += got;
+		if (lo == 0)
+		{
+			(*keyless)[(*nkeyless)++] = mem;
+			continue;
+		}
+		f = cur_f = lo - 1;
+		if (f != blk_f)
+		{
+			blk_cnt = Min((uint32) SIFT_ENT_ROUTE_FENCE, h.nentities - f * SIFT_ENT_ROUTE_FENCE);
+			sift_scope_bytes_read(s, ids_off + (uint64) f * SIFT_ENT_ROUTE_FENCE * 8, (uint64) blk_cnt * 8, blk_ids);
+			blk_f = f;
+		}
+		b_lo = 0;
+		b_hi = blk_cnt;
+		while (b_lo < b_hi)
+		{
+			const uint32 mid = b_lo + (b_hi - b_lo) / 2;
+
+			if (blk_ids[mid] < mem)
+				b_lo = mid + 1;
+			else
+				b_hi = mid;
+		}
+		if (b_lo == blk_cnt || blk_ids[b_lo] != mem)
+		{
+			(*keyless)[(*nkeyless)++] = mem;
+			continue;
+		}
+		{
+			const uint32 at = f * SIFT_ENT_ROUTE_FENCE + b_lo;
+			uint32		ref, cnt = 1, off = 0;
+
+			sift_scope_bytes_read(s, refs_off + (uint64) at * 4, 4, &ref);
+			if (ref & SIFT_ENT_ROUTE_MULTI)
+			{
+				off = ref & ~SIFT_ENT_ROUTE_MULTI;
+				sift_scope_bytes_read(s, over_off + (uint64) off++ * 4, 4, &cnt);
+			}
+			if (*nkeys + cnt > cap)
+			{
+				cap = 2 * cap + cnt;
+				/* check-memory: allow the keys the summary gives the members of one IN list */
+				*keys = repalloc(*keys, cap * sizeof(int64));
+			}
+			for (uint32 q = 0; q < cnt; q++)
+			{
+				uint32		k = ref;
+
+				if (ref & SIFT_ENT_ROUTE_MULTI)
+					sift_scope_bytes_read(s, over_off + (uint64) (off + q) * 4, 4, &k);
+				sift_scope_bytes_read(s, keys_off + (uint64) k * 8, 8, &(*keys)[(*nkeys)++]);
+			}
+		}
 	}
 	*nkeys = sift_i64_sort_unique(*keys, *nkeys);
+	return;
+
+all_keyless:
+	for (uint32 i = 0; i < a->n; i++)
+		(*keyless)[(*nkeyless)++] = a->members[i];
 }
 
 /*

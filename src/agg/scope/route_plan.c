@@ -5,7 +5,6 @@
 /* check-memory: allow-allocs the constant keys of one statement */
 #include "postgres.h"
 
-#include "access/genam.h"
 #include "catalog/pg_type_d.h"
 #include "common/int.h"
 #include "lib/qunique.h"
@@ -13,7 +12,6 @@
 #include "nodes/nodeFuncs.h"
 #include "utils/array.h"
 #include "utils/lsyscache.h"
-#include "utils/snapmgr.h"
 
 #include "agg/cost/card.h"
 #include "agg/ext.h"
@@ -21,7 +19,6 @@
 #include "agg/scope/route.h"
 #include "agg/vexpr.h"
 #include "col/scope/scope.h"
-#include "core/memtrack.h"
 
 /* Matches ROUTE_MAX_SHARE_PCT in the scope router: above this share, routing does not activate and every granule is read. */
 #define ROUTE_SHARE_MAX		0.60
@@ -103,58 +100,52 @@ const_int_keys(const Expr *expr, int64 *stk, int stk_cap, int64 **out)
 	return (int) qunique(keys, k, sizeof(int64), cmp_i64);
 }
 
-/* Fallback granule share from card metadata when keys are not constant integers at plan time */
+/* Estimate granule share from manifest/card stats without opening the scope chunk tree at plan time */
 static double
-card_route_share(Oid indexoid, int member_col, double join_share)
+card_route_share(const SiftCardStatsView *v, Oid indexoid, int member_col, double row_share)
 {
-	const SiftCardStatsView *v = sift_agg_rel_card_view(indexoid, false);
 	const int	leaf = member_col > 0 ? sift_agg_rel_card_leaf(indexoid, member_col - 1) : -1;
 	const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(v, (uint32) leaf) : NULL;
 	double		est;
 
-	if (v == NULL || cs == NULL || v->total_granules == 0 || join_share <= 0.0 || join_share >= 1.0)
+	if (v == NULL || cs == NULL || v->total_granules == 0 || row_share < 0.0 || row_share >= 1.0)
 		return 1.0;
 	if (cs->zone_overlap_ratio >= ROUTE_SHARE_MAX)
 		return 1.0;
-	est = Min(join_share + Max(cs->zone_overlap_ratio, 1.0 / (double) v->total_granules), 1.0);
+	est = Min(row_share + Max(cs->zone_overlap_ratio, 1.0 / (double) v->total_granules), 1.0);
 	return est > ROUTE_SHARE_MAX ? 1.0 : est;
 }
 
 double
 sift_agg_scope_route_share(const SiftStoreOps *ops, Oid indexoid, int ord, const Expr *keys, int member_col, double join_share)
 {
+	const SiftCardStatsView *v;
 	int64		stk[64];
 	int64	   *k = NULL;
-	int			n = 0;
+	int			n;
 
 	if (ops == NULL || ops->scope == NULL || ops->scope->build_router == NULL || ops->scope->router_counts == NULL || !OidIsValid(indexoid))
 		return 1.0;
-	if (ActiveSnapshotSet() && (n = const_int_keys(keys, stk, lengthof(stk), &k)) >= 0)
+	v = sift_agg_rel_card_view(indexoid, false);
+	if ((n = const_int_keys(keys, stk, lengthof(stk), &k)) >= 0)
 	{
 		double		share = 1.0;
 
-		if (n > 0)
+		if (n > 0 && ord == 0 && v != NULL && v->n_scope > 0 && v->total_live_rows > 0)
 		{
-			Relation	index = index_open(indexoid, AccessShareLock);
-			MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope route share");
-			const struct SiftScopeRouter *r = ops->scope->build_router(index, ord, GetActiveSnapshot(), k, n, cx);
+			bool		exact = false;
+			double		rows = sift_card_scope_rows(v, (const uint64 *) k, (uint32) n, &exact);
+			double		key_share = Min(Max(rows / (double) v->total_live_rows, 0.0), 1.0);
 
-			if (r != NULL)
-			{
-				int64		kept = 0,
-							total = 0;
-
-				ops->scope->router_counts(r, &kept, &total);
-				share = total > 0 ? Min(Max((double) kept / (double) total, 0.0), 1.0) : 1.0;
-			}
-			MemoryContextDelete(cx);
-			index_close(index, NoLock);
+			share = card_route_share(v, indexoid, member_col, key_share);
 		}
+		else if (n > 0 && join_share > 0.0)
+			share = card_route_share(v, indexoid, member_col, join_share);
 		if (k != stk)
 			pfree(k);
 		return share;
 	}
-	return card_route_share(indexoid, member_col, join_share);
+	return join_share > 0.0 ? card_route_share(v, indexoid, member_col, join_share) : 1.0;
 }
 
 double

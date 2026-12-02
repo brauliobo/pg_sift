@@ -148,7 +148,8 @@ pack_subs_core(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, co
 	/* check-memory: allow a sub-chunk of scratch for each thread */
 	planes = MemoryContextAllocHuge(CurrentMemoryContext, (Size) nthreads * SIFT_SCOPE_CHUNK_BYTES);
 	subs = palloc(wsubs * sizeof(PackedSub));
-	INIT_CRC32C(full_crc);
+	if (raw_crc_out != NULL)
+		INIT_CRC32C(full_crc);
 	if (wr_out != NULL)
 	{
 		base_off = wr_out->len;
@@ -179,7 +180,8 @@ pack_subs_core(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, co
 			memcpy(raw, raw_obj->p + start + off, len);
 		else
 			raw_obj->read(raw_obj->arg, raw_obj->off + start + off, len, raw);
-		COMP_CRC32C(full_crc, raw, len);
+		if (raw_crc_out != NULL && nsub > 1)
+			COMP_CRC32C(full_crc, raw, len);
 		pack_window(&w, Min(nthreads, (int) w.nsub));
 		CHECK_FOR_INTERRUPTS();
 		for (uint32 i = 0; i < w.nsub; i++)
@@ -202,9 +204,16 @@ pack_subs_core(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, co
 			}
 		}
 	}
-	FIN_CRC32C(full_crc);
 	if (raw_crc_out != NULL)
-		*raw_crc_out = full_crc;
+	{
+		if (nsub == 1)
+			*raw_crc_out = index[0].crc;
+		else
+		{
+			FIN_CRC32C(full_crc);
+			*raw_crc_out = full_crc;
+		}
+	}
 	pfree(subs);
 	pfree(planes);
 	pfree(slots);

@@ -143,6 +143,18 @@ sift_scope_hot_put_chunk(ScopeHotEntry *e, uint16 c, const char *bytes, uint32 l
 {
 }
 
+const char *
+sift_scope_hot_sub_get(const ScopeHotSubKey *key, uint32 *len)
+{
+	return NULL;
+}
+
+bool
+sift_scope_hot_sub_put(const ScopeHotSubKey *key, uint32 relhash, const char *bytes, uint32 len)
+{
+	return false;
+}
+
 uint32
 sift_crc32c(const void *data, Size len)
 {
