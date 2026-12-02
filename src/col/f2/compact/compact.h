@@ -127,6 +127,7 @@ extern bool sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPart
 
 extern void sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const int *slots, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
 									   FullTransactionId horizon, SiftCompactResult *res);
+extern void sift_compact_drop_dead_outputs(SiftPartDesc *out, int *nout, int from, SiftEpochSink *es);
 
 /* The parts of a partition whose dead rows are at least sift.dead_rewrite_pct of their rows: their generations, in the order of the list */
 extern uint64 *sift_compact_candidates(const SiftPartDesc *parts, int nparts, int *n);

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The memory, the temporary files, the file size and the time of what VACUUM, autovacuum, CREATE INDEX and a bulk UPDATE do to a Format 2.0 relation do not grow with its rows: every case is run at
-# three sizes (the column cases 16384, 32768 and 65536 rows for manual vacuum, 32768 to 524288 for autovacuum and bulk delete, and up to 65536 for table cases) of text that compresses about 9 times, with the build run at a budget far above the one the maintenance runs at (a 128 MB build writes one compressed
+# three sizes (the column cases 32768, 65536 and 131072 rows for manual vacuum, 32768 to 524288 for autovacuum and bulk delete, and up to 65536 for table cases) of text that compresses about 9 times, with the build run at a budget far above the one the maintenance runs at (a 128 MB build writes one compressed
 # part that holds the whole table, a 2 MB VACUUM must not read it back into memory) and with temp_file_limit = 1MB, so that a file in pgsql_tmp fails the case. The resident anonymous memory of the
 # process is sampled every millisecond (scripts/mem/rss-peak.py); the bytes the compaction counts are read from sift._test_mem_highwater(). Autovacuum never analyzes the measured tables: the 30000 rows its ANALYZE copies would be in the peak or not as the sampler stops.
 #   alpha_mem  = peak(largest) / peak(smallest)                     <= 1.15
@@ -13,7 +13,7 @@ REPO=${SIFT_REPO:?}
 
 [[ -r /proc/self/status ]] || { echo '1..0 # SKIP needs /proc'; exit 0; }
 SCALES=(32768 131072 524288)
-VACUUM_SCALES=(16384 32768 65536)
+VACUUM_SCALES=(32768 65536 131072)
 TABLE_SCALES=(8192 16384 32768)
 S1=${SCALES[0]}
 S4=${SCALES[2]}

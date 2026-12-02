@@ -136,11 +136,14 @@ static void
 join_open(Sink *s, int b)
 {
 	SiftEpochSinkSlot *sl = &s->es.items[b];
+	int			first = sl->join_count > 1 ? sl->join_slots[1] : -1;
 
 	if (sl->join_count > 1)
 		sift_compact_join_outputs(s->rel, s->part_id, s->out, sl->join_slots, sl->join_count, s->spec, s->cut, s->bounds_hold, s->horizon, s->res);
 	sl->join_count = 0;
 	sl->join_bytes = 0;
+	if (first >= 0 && s->out[first].nrows == 0)
+		sift_compact_drop_dead_outputs(s->out, &s->nout, first, &s->es);
 }
 
 static void

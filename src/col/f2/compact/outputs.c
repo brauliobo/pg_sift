@@ -82,7 +82,7 @@ sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const
 	if (done)
 		sift_fsm_release(rel, given, ngiven, InvalidFullTransactionId);
 	MemoryContextSwitchTo(old);
-	MemoryContextDelete(scratch);
+	sift_mem_delete_release(scratch);
 	if (done)
 	{
 		res->bytes_out += joined.nbytes;
@@ -91,6 +91,38 @@ sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const
 		for (int i = 1; i < n; i++)
 			out[slots[i]].nrows = 0;
 	}
+}
+
+void
+sift_compact_drop_dead_outputs(SiftPartDesc *out, int *nout, int from, SiftEpochSink *es)
+{
+	int			n = *nout;
+	int			live = from;
+	int		   *map = es->nbuckets > 1 ? palloc((Size) (n - from) * sizeof(int)) : NULL;
+
+	for (int i = from; i < n; i++)
+	{
+		if (out[i].nrows == 0)
+			continue;
+		if (map != NULL)
+			map[i - from] = live;
+		if (live != i)
+			out[live] = out[i];
+		live++;
+	}
+	if (map != NULL)
+	{
+		for (int k = 0; k < es->nbuckets; k++)
+		{
+			SiftEpochSinkSlot *ok = &es->items[k];
+
+			for (int j = 0; j < ok->join_count; j++)
+				if (ok->join_slots[j] >= from)
+					ok->join_slots[j] = map[ok->join_slots[j] - from];
+		}
+		pfree(map);
+	}
+	*nout = live;
 }
 
 static int
