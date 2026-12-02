@@ -26,6 +26,7 @@
 
 #include "agg/agg.h"
 #include "agg/plan/int.h"
+#include "agg/scope/route.h"
 #include "agg/cost/card.h"
 #include "agg/dim_keys.h"
 #include "agg/ext.h"
@@ -800,12 +801,27 @@ join_add(AggPlan *p, const void *arg)
 				xt = sift_agg_join_lookup_cost(p->root, js->sh, js->input_rel, &xs);
 	List	   *children = NIL;
 
+	key_prune(p, js->sh);
+	if (js->topk == 0)
+	{
+		sift_agg_scope_route_attach(p);
+		if (p->spec.route != NULL && p->spec.key_runs == 0)
+		{
+			const double denom = Max(p->rel->rows * (p->elem_rel != NULL ? Max(p->elem_rel->tuples, 1.0) : 1.0), 1.0);
+			const double rshare = sift_agg_scope_plan_route_share(p, Min(js->input_rel->rows / denom, 1.0));
+
+			if (rshare < p->spec.key_share)
+			{
+				p->spec.key_share = rshare;
+				p->spec.key_runs = 1.0;
+			}
+		}
+	}
 	if (js->sh->elem != NULL)
 		xt += js->sh->series != NULL ? sift_agg_series_cost(js->input_rel->rows) : sift_agg_unnest_pairs_cost(p, js->input_rel);
 	for (int d = 0; d < js->sh->nd; d++)
 		children = lappend(children, js->sh->dim[d].path);
 	p->lift_rows = js->lift_rows;
-	key_prune(p, js->sh);
 	if (js->topk > 0)
 	{
 		Cost		open,

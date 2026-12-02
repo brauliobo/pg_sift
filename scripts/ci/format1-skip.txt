@@ -290,7 +290,7 @@ installcheck-agg/kll/nonfinite_temporal_part
 
 # Shredded paths, scope summaries, native table options and shared Format 2 dictionaries.
 installcheck-agg/preagg/shredded_path_dims_and_maps installcheck-agg/scope/shredded_path_float4_numeric
-installcheck-agg/scope/shredded_path_preagg_summary installcheck-agg/scope/router_time_window installcheck-agg/scope/member_router
+installcheck-agg/scope/shredded_path_preagg_summary installcheck-agg/scope/router_time_window installcheck-agg/scope/member_router installcheck-agg/scope/join_unnest_cost
 installcheck-agg/unnest/dict_map_and_par_each
 installcheck-agg/scope/low_io_sparse_scan
 installcheck-agg/path_exists_leaves

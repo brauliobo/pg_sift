@@ -22,6 +22,8 @@ typedef struct SiftAggScopeRoute
 	int			ord;			/* the scope of the index whose summary routes the scan */
 	Expr	   *keys;			/* the key the statement binds the pairs to, or an array of keys: integers */
 	bool		once;			/* a semi join: a fact counts once, whatever the pairs of its member */
+	int			member_col;		/* the planner's: 1-based index column of the member (not packed) */
+	double		share;			/* the planner's: kept granule share; < 0 before computed (not packed) */
 	const struct SiftScopeRouter *router;	/* the run's: NULL when the summary cannot route */
 	int64		kept;
 	int64		total;
@@ -29,6 +31,8 @@ typedef struct SiftAggScopeRoute
 
 /* route_plan.c: the route of p->spec from a dimension of its join that is the pairs of a scope of p->index (NULL: none) */
 extern void sift_agg_scope_route_attach(struct AggPlan *p);
+extern double sift_agg_scope_route_share(const struct SiftStoreOps *ops, Oid indexoid, int ord, const Expr *keys, int member_col, double join_share);
+extern double sift_agg_scope_plan_route_share(const struct AggPlan *p, double join_share);
 extern List *sift_agg_scope_route_pack(const SiftAggScopeRoute *r);
 extern SiftAggScopeRoute *sift_agg_scope_route_unpack(const List *l);
 
