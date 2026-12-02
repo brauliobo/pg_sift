@@ -1,0 +1,72 @@
+Parsed test spec with 4 sessions
+
+starting permutation: s0l s1b s1off s3v s0u s1c s3ios s3tbl
+step s0l: SELECT pg_advisory_lock(1);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step s1b: BEGIN ISOLATION LEVEL SERIALIZABLE;
+step s1off: DELETE FROM vm_f WHERE shift = 7 AND doc = 1 AND (SELECT count(*) FROM vm_f WHERE shift = 7) + (SELECT 0 FROM pg_advisory_xact_lock(1)) >= 2; <waiting ...>
+step s3v: VACUUM vm_f;
+step s0u: SELECT pg_advisory_unlock(1);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step s1off: <... completed>
+step s1c: COMMIT;
+step s3ios: SELECT count(*) AS on_shift FROM vm_f WHERE shift = 7;
+on_shift
+--------
+       1
+(1 row)
+
+step s3tbl: SELECT count(*) AS on_shift FROM vm_f WHERE shift + 0 = 7;
+on_shift
+--------
+       1
+(1 row)
+
+
+starting permutation: s0l s1b s2b s1off s3v s0u s1c s2off s2c s3ios s3tbl
+step s0l: SELECT pg_advisory_lock(1);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step s1b: BEGIN ISOLATION LEVEL SERIALIZABLE;
+step s2b: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step s1off: DELETE FROM vm_f WHERE shift = 7 AND doc = 1 AND (SELECT count(*) FROM vm_f WHERE shift = 7) + (SELECT 0 FROM pg_advisory_xact_lock(1)) >= 2; <waiting ...>
+step s3v: VACUUM vm_f;
+step s0u: SELECT pg_advisory_unlock(1);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step s1off: <... completed>
+step s1c: COMMIT;
+step s2off: DELETE FROM vm_f WHERE shift = 7 AND doc = 2 AND (SELECT count(*) FROM vm_f WHERE shift = 7) >= 2;
+ERROR:  could not serialize access due to read/write dependencies among transactions
+step s2c: COMMIT;
+step s3ios: SELECT count(*) AS on_shift FROM vm_f WHERE shift = 7;
+on_shift
+--------
+       1
+(1 row)
+
+step s3tbl: SELECT count(*) AS on_shift FROM vm_f WHERE shift + 0 = 7;
+on_shift
+--------
+       1
+(1 row)
+
