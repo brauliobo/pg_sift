@@ -692,6 +692,8 @@ col/f2/cube/dim.c
 col/f2/cube/cubewire.c
 col/f2/cube/delta.c
 col/f2/cube/emit.c
+col/f2/cube/emit_stream.c
+col/f2/cube/emit_stream.h
 col/f2/cube/ent_month.c
 col/f2/cube/ent_month_int.h
 col/f2/cube/ent_month_read.c
