@@ -160,7 +160,6 @@ section_find(const SiftScopeSection *obj, uint64 len, const SiftScopeSecEntry *d
 	return false;
 }
 
-/* The footer of a counted section: {count, pad, pool bytes} in its last 16 bytes; false when the section cannot hold what it says */
 static bool
 footer_read(const SiftScopeSection *s, uint32 *count, uint64 *pool, uint64 rec_size, uint64 *recs_off)
 {
@@ -177,7 +176,20 @@ footer_read(const SiftScopeSection *s, uint32 *count, uint64 *pool, uint64 rec_s
 	return *recs_off >= *pool;
 }
 
-/* The null_filter leaf of a header: none without SIFT_SMETA_NULL_FILTERED or SIFT_SMETA_DUAL_EXCL, else a leaf number */
+static bool
+footer_open(const SiftScopeSection *s, uint32 expect, uint64 rec_size, uint64 *off, bool lazy)
+{
+	uint32		cnt;
+	uint64		pool;
+
+	if (!lazy)
+		return footer_read(s, &cnt, &pool, rec_size, off) && cnt == expect;
+	if (s->len < 16 || (uint64) expect * rec_size + 16 > s->len)
+		return false;
+	*off = s->len - 16 - (uint64) expect * rec_size;
+	return true;
+}
+
 static bool
 filter_valid(const SiftScopeMetaHeader *h)
 {
@@ -185,18 +197,10 @@ filter_valid(const SiftScopeMetaHeader *h)
 }
 
 int
-sift_scope_null_filter_leaf(const SiftScopeMeta *m)
-{
-	return (m->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) ? (int) m->hdr.reserved[1] : -1;
-}
+sift_scope_null_filter_leaf(const SiftScopeMeta *m) { return (m->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) ? (int) m->hdr.reserved[1] : -1; }
 
 bool
-sift_scope_serves_null_filter(const SiftScopeMeta *m, int is_null_leaf)
-{
-	if (m->hdr.flags & SIFT_SMETA_DUAL_EXCL)
-		return true;
-	return !(m->hdr.flags & SIFT_SMETA_NULL_FILTERED) || is_null_leaf == sift_scope_null_filter_leaf(m);
-}
+sift_scope_serves_null_filter(const SiftScopeMeta *m, int is_null_leaf) { return (m->hdr.flags & SIFT_SMETA_DUAL_EXCL) || !(m->hdr.flags & SIFT_SMETA_NULL_FILTERED) || is_null_leaf == sift_scope_null_filter_leaf(m); }
 
 /* The description of the rings of a header: none without SIFT_SMETA_MULTI_TOPK, else 2..SIFT_SCOPE_TOPK_RINGS_CAP rings of leaves that are there */
 static bool
@@ -264,21 +268,19 @@ sift_scope_meta_close(SiftScopeMeta *m)
 		MemoryContextDelete(m->owner);
 	else if (m->topk_cx != NULL && m->topk.read == sift_scope_topk_read_blocks)
 		MemoryContextDelete(m->topk_cx);
+	else if (m->topk.read == sift_scope_topk_read_blocks && m->topk.arg != NULL)
+		pfree(m->topk.arg);
 	else if (m->topk_raw != NULL)
 		pfree(m->topk_raw);
-	m->hot_pin = NULL;
-	m->hot_unpin = NULL;
-	m->chunk_reader = NULL;
-	m->chunk_close = NULL;
-	m->owner = NULL;
-	m->topk_raw = NULL;
+	m->hot_pin = m->chunk_reader = NULL;
+	m->hot_unpin = m->chunk_close = NULL;
+	m->owner = m->topk_cx = NULL;
+	m->topk.read = NULL;
+	m->topk.arg = m->topk_raw = NULL;
 }
 
 bool
-sift_scope_meta_open(SiftScopeMeta *m, const char *base, uint64 len)
-{
-	return sift_scope_meta_open_ex(m, base, len, 0);
-}
+sift_scope_meta_open(SiftScopeMeta *m, const char *base, uint64 len) { return sift_scope_meta_open_ex(m, base, len, 0); }
 
 bool
 sift_scope_meta_ensure_topk(SiftScopeMeta *m)
@@ -287,10 +289,15 @@ sift_scope_meta_ensure_topk(SiftScopeMeta *m)
 
 	if (m->topk_packed)
 	{
-		MemoryContext old = MemoryContextSwitchTo(m->topk_cx);
+		if (m->topk.read == sift_scope_topk_read_blocks)
+			ok = sift_scope_topk_open_blocks(m, false);
+		else
+		{
+			MemoryContext old = MemoryContextSwitchTo(m->topk_cx);
 
-		ok = topk_unpack(m, true);
-		MemoryContextSwitchTo(old);
+			ok = topk_unpack(m, true);
+			MemoryContextSwitchTo(old);
+		}
 		m->topk_packed = !ok;
 	}
 	return ok;
@@ -309,10 +316,9 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	SiftScopeSecEntry dir[SIFT_SCOPE_SECTIONS_CAP];
 	uint64		len = obj->len;
 	SiftScopeSection hdr, maps;
-	uint32		cnt;
-	uint64		pool,
-				off;
+	uint64		off;
 	uint32		topk_flags = 0;
+	const bool	lazy = obj->p == NULL && (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0;
 
 	memset(m, 0, sizeof(*m));
 	if (len < sizeof(tr))
@@ -347,10 +353,11 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 		!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_DICT, &m->dict))
 		return false;
 	if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_ENT_ROUTE, &m->ent_route) &&
-		(!(m->hdr.flags & SIFT_SMETA_CLUSTERED_PP) || !sift_ent_route_check(&m->ent_route)))
+		(!(m->hdr.flags & SIFT_SMETA_CLUSTERED_PP) ||
+		 (lazy ? m->ent_route.len < sizeof(SiftEntRouteHeader) : !sift_ent_route_check(&m->ent_route))))
 		return false;
 	if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_MEMBER_KEYS, &m->member_keys) &&
-		!sift_ent_route_check(&m->member_keys))
+		(lazy ? m->member_keys.len < sizeof(SiftEntRouteHeader) : !sift_ent_route_check(&m->member_keys)))
 		return false;
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_DAYBLOCKS, &m->dayblocks);
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_L2_YEAR, &m->l2_year);
@@ -377,17 +384,17 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 		if (m->nrollups_meta > 0)
 			sift_scope_bytes_read(&m->dims_meta, doff, (uint64) m->nrollups_meta * sizeof(SiftScopeRollupDef), m->rollup_def);
 	}
-	if (!footer_read(&m->l0, &cnt, &pool, sizeof(SiftScopeL0SliceEntry), &off) || cnt != m->hdr.nl0_slices)
+	if (!footer_open(&m->l0, m->hdr.nl0_slices, sizeof(SiftScopeL0SliceEntry), &off, lazy))
 		return false;
 	m->slices_off = off;
 	if (m->l0.p != NULL)
 		m->slices = (const SiftScopeL0SliceEntry *) (m->l0.p + off);
-	if (!footer_read(&m->l1, &cnt, &pool, sizeof(SiftScopeL1Node), &off) || cnt != m->hdr.nl1_nodes)
+	if (!footer_open(&m->l1, m->hdr.nl1_nodes, sizeof(SiftScopeL1Node), &off, lazy))
 		return false;
 	m->nodes_off = off;
 	if (m->l1.p != NULL)
 		m->nodes = (const SiftScopeL1Node *) (m->l1.p + off);
-	if (!footer_read(&m->l2, &cnt, &pool, sizeof(SiftScopeL2Root), &off) || cnt != m->hdr.nkeys)
+	if (!footer_open(&m->l2, m->hdr.nkeys, sizeof(SiftScopeL2Root), &off, lazy))
 		return false;
 	m->roots_off = off;
 	if (m->l2.p != NULL)
@@ -402,7 +409,10 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 			return false;
 	}
 	if (topk_flags == SIFT_SEC_TOPK_BLOCKS || topk_flags == SIFT_SEC_TOPK_BLOCKS64)
+	{
+		m->topk_packed = (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0;
 		return sift_scope_topk_open_blocks(m, topk_flags == SIFT_SEC_TOPK_BLOCKS64);
+	}
 	if (topk_flags != 0 && topk_flags != SIFT_SEC_LZ4)
 		return false;
 

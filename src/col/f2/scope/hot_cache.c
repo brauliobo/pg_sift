@@ -5,6 +5,7 @@
  */
 #include "postgres.h"
 
+#include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/hot_cache.h"
 #include "col/f2/store/store.h"
 #include "core/cachebudget.h"
@@ -12,7 +13,6 @@
 typedef enum HotSlotKind
 {
 	HOT_EMPTY = 0,
-	HOT_SCOPE_STREAM,
 	HOT_EXACT_MASK
 } HotSlotKind;
 
@@ -22,22 +22,29 @@ struct ScopeHotEntry
 	RelFileLocator locator;
 	uint32		relhash;
 	bool		has_relhash;
-	bool		stale;
-	int			ord;
 	uint64		meta_gen;
 	uint64		used;
-	int			pins;
 	MemoryContext cx;
-	/* HOT_SCOPE_STREAM */
-	char	   *hot_hdr;
-	uint32		hot_hdr_len;
-	uint32		hot_hdr_crc;
-	uint16		nchunks;
-	char	  **chunks;
-	uint32	   *chunk_len;
-	/* HOT_EXACT_MASK */
 	uint64		exact_mask;
 };
+
+#define HOT_SUB_SLOTS		1024
+#define HOT_SUB_BUCKETS		2048
+#define HOT_SUB_NONE		(-1)
+
+typedef struct SubChunkSlot
+{
+	bool		in_use;
+	ScopeHotSubKey key;
+	uint32		relhash;
+	uint32		len;
+	uint64		used;
+	MemoryContext cx;
+	char	   *bytes;
+	int16		hash_next;
+	int16		lru_prev;
+	int16		lru_next;
+} SubChunkSlot;
 
 typedef struct DvSlot
 {
@@ -81,10 +88,133 @@ typedef struct LiveCubeSlot
 #define HOT_LIVE_SLOTS		64
 
 static ScopeHotEntry hot_slots[HOT_STREAM_SLOTS];
+static SubChunkSlot sub_slots[HOT_SUB_SLOTS];
+static int16 sub_buckets[HOT_SUB_BUCKETS];
+static bool sub_init = false;
+static int16 sub_lru_head = HOT_SUB_NONE;
+static int16 sub_lru_tail = HOT_SUB_NONE;
+static int16 sub_free_head = HOT_SUB_NONE;
 static DvSlot dv_slots[HOT_DV_SLOTS];
 static SlabSlot slab_slots[HOT_SLAB_SLOTS];
 static LiveCubeSlot live_slots[HOT_LIVE_SLOTS];
 static bool hot_registered = false;
+
+static void
+sub_ensure_init(void)
+{
+	if (sub_init)
+		return;
+	for (int i = 0; i < HOT_SUB_BUCKETS; i++)
+		sub_buckets[i] = HOT_SUB_NONE;
+	for (int i = 0; i < HOT_SUB_SLOTS; i++)
+		sub_slots[i].hash_next = (i + 1 < HOT_SUB_SLOTS) ? (int16) (i + 1) : HOT_SUB_NONE;
+	sub_free_head = 0;
+	sub_lru_head = HOT_SUB_NONE;
+	sub_lru_tail = HOT_SUB_NONE;
+	sub_init = true;
+}
+
+static uint32
+sub_hash(const ScopeHotSubKey *k)
+{
+	uint64		h = ((uint64) k->locator.relNumber << 32) ^ k->locator.dbOid ^ ((uint64) k->locator.spcOid << 16);
+
+	h ^= k->part_gen * UINT64CONST(0x9e3779b97f4a7c15);
+	h ^= ((uint64) k->stream_id << 32) | k->sub_idx;
+	h ^= h >> 30;
+	h *= UINT64CONST(0xbf58476d1ce4e5b9);
+	h ^= h >> 27;
+	h *= UINT64CONST(0x94d049bb133111eb);
+	h ^= h >> 31;
+	return (uint32) (h & (HOT_SUB_BUCKETS - 1));
+}
+
+static bool
+sub_key_eq(const ScopeHotSubKey *a, const ScopeHotSubKey *b)
+{
+	return RelFileLocatorEquals(a->locator, b->locator) &&
+		a->part_gen == b->part_gen && a->stream_id == b->stream_id && a->sub_idx == b->sub_idx;
+}
+
+static void
+sub_lru_unlink(int16 idx)
+{
+	SubChunkSlot *s = &sub_slots[idx];
+
+	if (s->lru_prev != HOT_SUB_NONE)
+		sub_slots[s->lru_prev].lru_next = s->lru_next;
+	else
+		sub_lru_head = s->lru_next;
+	if (s->lru_next != HOT_SUB_NONE)
+		sub_slots[s->lru_next].lru_prev = s->lru_prev;
+	else
+		sub_lru_tail = s->lru_prev;
+	s->lru_prev = HOT_SUB_NONE;
+	s->lru_next = HOT_SUB_NONE;
+}
+
+static void
+sub_lru_push_head(int16 idx)
+{
+	SubChunkSlot *s = &sub_slots[idx];
+
+	s->lru_prev = HOT_SUB_NONE;
+	s->lru_next = sub_lru_head;
+	if (sub_lru_head != HOT_SUB_NONE)
+		sub_slots[sub_lru_head].lru_prev = idx;
+	else
+		sub_lru_tail = idx;
+	sub_lru_head = idx;
+}
+
+static void
+sub_drop(int16 idx)
+{
+	SubChunkSlot *s = &sub_slots[idx];
+	uint32		b;
+	int16	   *pp;
+	MemoryContext cx;
+
+	if (!s->in_use)
+		return;
+	b = sub_hash(&s->key);
+	pp = &sub_buckets[b];
+	while (*pp != HOT_SUB_NONE)
+	{
+		if (*pp == idx)
+		{
+			*pp = s->hash_next;
+			break;
+		}
+		pp = &sub_slots[*pp].hash_next;
+	}
+	sub_lru_unlink(idx);
+	cx = s->cx;
+	memset(s, 0, sizeof(*s));
+	s->hash_next = sub_free_head;
+	s->lru_prev = HOT_SUB_NONE;
+	s->lru_next = HOT_SUB_NONE;
+	sub_free_head = idx;
+	if (cx != NULL)
+		sift_cache_delete_context(cx);
+}
+
+static int16
+sub_find(const ScopeHotSubKey *key)
+{
+	int16		idx;
+
+	if (!sub_init)
+		return HOT_SUB_NONE;
+	idx = sub_buckets[sub_hash(key)];
+	while (idx != HOT_SUB_NONE)
+	{
+		if (sub_key_eq(&sub_slots[idx].key, key))
+			return idx;
+		idx = sub_slots[idx].hash_next;
+	}
+	return HOT_SUB_NONE;
+}
 
 static void
 hot_drop(ScopeHotEntry *e)
@@ -123,8 +253,10 @@ hot_oldest(void)
 {
 	uint64		oldest = UINT64_MAX;
 
+	if (sub_lru_tail != HOT_SUB_NONE && sub_slots[sub_lru_tail].used < oldest)
+		oldest = sub_slots[sub_lru_tail].used;
 	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-		if (hot_slots[i].kind != HOT_EMPTY && hot_slots[i].pins == 0 && hot_slots[i].used < oldest)
+		if (hot_slots[i].kind != HOT_EMPTY && hot_slots[i].used < oldest)
 			oldest = hot_slots[i].used;
 	for (int i = 0; i < HOT_DV_SLOTS; i++)
 		if (dv_slots[i].in_use && dv_slots[i].used < oldest)
@@ -145,8 +277,14 @@ hot_evict_one(void)
 	int			best_idx = -1;
 	uint64		oldest = UINT64_MAX;
 
+	if (sub_lru_tail != HOT_SUB_NONE && sub_slots[sub_lru_tail].used < oldest)
+	{
+		oldest = sub_slots[sub_lru_tail].used;
+		best_pool = 4;
+		best_idx = sub_lru_tail;
+	}
 	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-		if (hot_slots[i].kind != HOT_EMPTY && hot_slots[i].pins == 0 && hot_slots[i].used < oldest)
+		if (hot_slots[i].kind != HOT_EMPTY && hot_slots[i].used < oldest)
 		{
 			oldest = hot_slots[i].used;
 			best_pool = 0;
@@ -173,7 +311,9 @@ hot_evict_one(void)
 			best_pool = 3;
 			best_idx = i;
 		}
-	if (best_pool == 0)
+	if (best_pool == 4)
+		sub_drop((int16) best_idx);
+	else if (best_pool == 0)
 		hot_drop(&hot_slots[best_idx]);
 	else if (best_pool == 1)
 		dv_drop(&dv_slots[best_idx]);
@@ -189,8 +329,10 @@ hot_evict_one(void)
 static void
 hot_evict_all(void)
 {
+	while (sub_lru_tail != HOT_SUB_NONE)
+		sub_drop(sub_lru_tail);
 	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-		if (hot_slots[i].kind != HOT_EMPTY && hot_slots[i].pins == 0)
+		if (hot_slots[i].kind != HOT_EMPTY)
 			hot_drop(&hot_slots[i]);
 	for (int i = 0; i < HOT_DV_SLOTS; i++)
 		if (dv_slots[i].in_use)
@@ -206,17 +348,18 @@ hot_evict_all(void)
 static void
 hot_invalidate(uint32 hashvalue)
 {
+	if (sub_init)
+	{
+		for (int i = 0; i < HOT_SUB_SLOTS; i++)
+			if (sub_slots[i].in_use && sift_f2_inval_hits(sub_slots[i].relhash, hashvalue))
+				sub_drop((int16) i);
+	}
 	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
 	{
 		ScopeHotEntry *e = &hot_slots[i];
 
 		if (e->kind != HOT_EMPTY && (!e->has_relhash || sift_f2_inval_hits(e->relhash, hashvalue)))
-		{
-			if (e->pins == 0)
-				hot_drop(e);
-			else
-				e->stale = true;
-		}
+			hot_drop(e);
 	}
 	for (int i = 0; i < HOT_DV_SLOTS; i++)
 		if (dv_slots[i].in_use && (!dv_slots[i].key.has_relhash || sift_f2_inval_hits(dv_slots[i].key.relhash, hashvalue)))
@@ -295,8 +438,94 @@ need_covers(SiftScopeNeedMask have, SiftScopeNeedMask want)
 		(have.map_mask & want.map_mask) == want.map_mask;
 }
 
+const char *
+sift_scope_hot_sub_get(const ScopeHotSubKey *key, uint32 *len)
+{
+	int16		idx = sub_find(key);
+
+	if (idx == HOT_SUB_NONE)
+		return NULL;
+	sub_slots[idx].used = sift_cache_tick();
+	if (sub_lru_head != idx)
+	{
+		sub_lru_unlink(idx);
+		sub_lru_push_head(idx);
+	}
+	*len = sub_slots[idx].len;
+	return sub_slots[idx].bytes;
+}
+
+bool
+sift_scope_hot_sub_put(const ScopeHotSubKey *key, uint32 relhash, const char *bytes, uint32 len)
+{
+	MemoryContext cx;
+	char	   *copy;
+	int16		idx;
+	uint32		b;
+
+	ensure_registered();
+	sub_ensure_init();
+	idx = sub_find(key);
+	if (idx != HOT_SUB_NONE)
+	{
+		if (sub_slots[idx].len == len)
+		{
+			sub_slots[idx].used = sift_cache_tick();
+			if (sub_lru_head != idx)
+			{
+				sub_lru_unlink(idx);
+				sub_lru_push_head(idx);
+			}
+			return true;
+		}
+		sub_drop(idx);
+	}
+	if (!sift_cache_room(Max(len, 1)))
+		return false;
+	/* Allocate and populate before touching any slot so OOM cannot leak or corrupt a slot */
+	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope hot stream");
+	copy = MemoryContextAlloc(cx, Max(len, 1));
+	if (len > 0)
+		memcpy(copy, bytes, len);
+	if (sub_free_head == HOT_SUB_NONE)
+		sub_drop(sub_lru_tail);
+	idx = sub_free_head;
+	sub_free_head = sub_slots[idx].hash_next;
+	b = sub_hash(key);
+	sub_slots[idx] = (SubChunkSlot) {
+		.in_use = true,
+		.key = *key,
+		.relhash = relhash,
+		.len = len,
+		.used = sift_cache_tick(),
+		.cx = cx,
+		.bytes = copy,
+		.hash_next = sub_buckets[b],
+		.lru_prev = HOT_SUB_NONE,
+		.lru_next = HOT_SUB_NONE
+	};
+	sub_buckets[b] = idx;
+	sub_lru_push_head(idx);
+	sift_cache_adopt(cx);
+	if (!sift_cache_commit())
+	{
+		sub_drop(idx);
+		return false;
+	}
+	return true;
+}
+
+/* Legacy hot_cache.h stream API compat stubs (superseded by per-sub-chunk cache) */
+ScopeHotEntry *sift_scope_hot_acquire(const RelFileLocator *locator, int ord, uint64 meta_gen, uint16 nchunks, uint32 hot_hdr_crc) { return NULL; }
+void sift_scope_hot_set_relhash(ScopeHotEntry *e, uint32 relhash) {}
+void sift_scope_hot_unpin(void *entry) {}
+const char *sift_scope_hot_get_hdr(ScopeHotEntry *e, uint32 *len) { return NULL; }
+void sift_scope_hot_put_hdr(ScopeHotEntry *e, const char *bytes, uint32 len) {}
+const char *sift_scope_hot_get_chunk(ScopeHotEntry *e, uint16 c, uint32 *len) { return NULL; }
+void sift_scope_hot_put_chunk(ScopeHotEntry *e, uint16 c, const char *bytes, uint32 len) {}
+
 static ScopeHotEntry *
-alloc_stream_slot(const char *name)
+alloc_stream_slot(MemoryContext cx)
 {
 	ScopeHotEntry *victim = NULL;
 
@@ -310,128 +539,13 @@ alloc_stream_slot(const char *name)
 	if (victim == NULL)
 	{
 		for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-			if (hot_slots[i].pins == 0 && (victim == NULL || hot_slots[i].used < victim->used))
+			if (victim == NULL || hot_slots[i].used < victim->used)
 				victim = &hot_slots[i];
-		if (victim == NULL)
-			return NULL;
 		hot_drop(victim);
 	}
-	victim->cx = sift_cache_create_context_in(CurrentMemoryContext, name);
+	victim->cx = cx;
 	victim->used = sift_cache_tick();
 	return victim;
-}
-
-ScopeHotEntry *
-sift_scope_hot_acquire(const RelFileLocator *locator, int ord, uint64 meta_gen, uint16 nchunks, uint32 hot_hdr_crc)
-{
-	ScopeHotEntry *e;
-
-	ensure_registered();
-	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-	{
-		e = &hot_slots[i];
-		if (e->kind == HOT_SCOPE_STREAM && !e->stale && RelFileLocatorEquals(e->locator, *locator) &&
-			e->ord == ord && e->meta_gen == meta_gen && e->nchunks == nchunks && e->hot_hdr_crc == hot_hdr_crc)
-		{
-			e->used = sift_cache_tick();
-			e->pins++;
-			return e;
-		}
-	}
-	if (!sift_cache_room(sizeof(ScopeHotEntry) + (Size) nchunks * (sizeof(char *) + sizeof(uint32))))
-		return NULL;
-	e = alloc_stream_slot("sift cache scope hot stream");
-	if (e == NULL)
-		return NULL;
-	e->kind = HOT_SCOPE_STREAM;
-	e->locator = *locator;
-	e->ord = ord;
-	e->meta_gen = meta_gen;
-	e->nchunks = nchunks;
-	e->hot_hdr_crc = hot_hdr_crc;
-	e->pins = 1;
-	if (nchunks > 0)
-	{
-		e->chunks = MemoryContextAllocZero(e->cx, sizeof(char *) * nchunks);
-		e->chunk_len = MemoryContextAllocZero(e->cx, sizeof(uint32) * nchunks);
-	}
-	sift_cache_adopt(e->cx);
-	if (!sift_cache_commit())
-	{
-		e->pins = 0;
-		hot_drop(e);
-		return NULL;
-	}
-	return e;
-}
-
-void
-sift_scope_hot_set_relhash(ScopeHotEntry *e, uint32 relhash)
-{
-	if (e != NULL)
-	{
-		e->relhash = relhash;
-		e->has_relhash = true;
-	}
-}
-
-void
-sift_scope_hot_unpin(void *entry)
-{
-	ScopeHotEntry *e = entry;
-
-	if (e != NULL && e->pins > 0)
-	{
-		e->pins--;
-		if (e->pins == 0 && e->stale)
-			hot_drop(e);
-	}
-}
-
-const char *
-sift_scope_hot_get_hdr(ScopeHotEntry *e, uint32 *len)
-{
-	if (e == NULL || e->hot_hdr == NULL)
-		return NULL;
-	e->used = sift_cache_tick();
-	*len = e->hot_hdr_len;
-	return e->hot_hdr;
-}
-
-void
-sift_scope_hot_put_hdr(ScopeHotEntry *e, const char *bytes, uint32 len)
-{
-	if (e == NULL || e->hot_hdr != NULL || !sift_cache_room(len))
-		return;
-	e->hot_hdr = MemoryContextAlloc(e->cx, Max(len, 1));
-	if (len > 0)
-		memcpy(e->hot_hdr, bytes, len);
-	e->hot_hdr_len = len;
-	e->used = sift_cache_tick();
-	(void) sift_cache_commit();
-}
-
-const char *
-sift_scope_hot_get_chunk(ScopeHotEntry *e, uint16 c, uint32 *len)
-{
-	if (e == NULL || c >= e->nchunks || e->chunks == NULL || e->chunks[c] == NULL)
-		return NULL;
-	e->used = sift_cache_tick();
-	*len = e->chunk_len[c];
-	return e->chunks[c];
-}
-
-void
-sift_scope_hot_put_chunk(ScopeHotEntry *e, uint16 c, const char *bytes, uint32 len)
-{
-	if (e == NULL || c >= e->nchunks || e->chunks == NULL || e->chunks[c] != NULL || !sift_cache_room(len))
-		return;
-	e->chunks[c] = MemoryContextAlloc(e->cx, Max(len, 1));
-	if (len > 0)
-		memcpy(e->chunks[c], bytes, len);
-	e->chunk_len[c] = len;
-	e->used = sift_cache_tick();
-	(void) sift_cache_commit();
 }
 
 bool
@@ -441,7 +555,7 @@ sift_scope_exact_cache_get(const RelFileLocator *locator, uint64 part_gen, uint6
 	{
 		ScopeHotEntry *e = &hot_slots[i];
 
-		if (e->kind == HOT_EXACT_MASK && !e->stale && RelFileLocatorEquals(e->locator, *locator) && e->meta_gen == part_gen)
+		if (e->kind == HOT_EXACT_MASK && RelFileLocatorEquals(e->locator, *locator) && e->meta_gen == part_gen)
 		{
 			e->used = sift_cache_tick();
 			*mask = e->exact_mask;
@@ -454,10 +568,11 @@ sift_scope_exact_cache_get(const RelFileLocator *locator, uint64 part_gen, uint6
 void
 sift_scope_exact_cache_put(const RelFileLocator *locator, uint64 part_gen, uint64 mask)
 {
+	MemoryContext cx;
 	ScopeHotEntry *e;
 
 	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-		if (hot_slots[i].kind == HOT_EXACT_MASK && !hot_slots[i].stale && RelFileLocatorEquals(hot_slots[i].locator, *locator) &&
+		if (hot_slots[i].kind == HOT_EXACT_MASK && RelFileLocatorEquals(hot_slots[i].locator, *locator) &&
 			hot_slots[i].meta_gen == part_gen)
 		{
 			hot_slots[i].exact_mask = mask;
@@ -466,9 +581,8 @@ sift_scope_exact_cache_put(const RelFileLocator *locator, uint64 part_gen, uint6
 		}
 	if (!sift_cache_room(sizeof(ScopeHotEntry)))
 		return;
-	e = alloc_stream_slot("sift cache scope exact mask");
-	if (e == NULL)
-		return;
+	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope exact mask");
+	e = alloc_stream_slot(cx);
 	e->kind = HOT_EXACT_MASK;
 	e->locator = *locator;
 	e->meta_gen = part_gen;
@@ -820,14 +934,15 @@ sift_scope_live_cube_put(const SiftLiveCubeKey *key, Snapshot snap, bool settled
 void
 sift_scope_hot_cache_forget(const RelFileLocator *locator)
 {
+	if (sub_init)
+	{
+		for (int i = 0; i < HOT_SUB_SLOTS; i++)
+			if (sub_slots[i].in_use && RelFileLocatorEquals(sub_slots[i].key.locator, *locator))
+				sub_drop((int16) i);
+	}
 	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
 		if (hot_slots[i].kind != HOT_EMPTY && RelFileLocatorEquals(hot_slots[i].locator, *locator))
-		{
-			if (hot_slots[i].pins == 0)
-				hot_drop(&hot_slots[i]);
-			else
-				hot_slots[i].stale = true;
-		}
+			hot_drop(&hot_slots[i]);
 	for (int i = 0; i < HOT_DV_SLOTS; i++)
 		if (dv_slots[i].in_use && RelFileLocatorEquals(dv_slots[i].key.locator, *locator))
 			dv_drop(&dv_slots[i]);

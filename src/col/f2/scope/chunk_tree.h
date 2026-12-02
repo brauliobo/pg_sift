@@ -19,13 +19,32 @@
 #define SIFT_SCOPE_CTREE_VER		4
 #define SIFT_SCOPE_CTREE_MAX_CHUNKS	128
 #define SIFT_SCOPE_CHUNK_BYTES		(64U * 1024)
-#define SIFT_SCOPE_DICT_FULL_CAP	(1U << 20)
-#define SIFT_SCOPE_DICT_CACHE_SLOTS	4
+#define SIFT_SCOPE_SUB_LRU_SLOTS	24
+#define SIFT_SCOPE_IDX_WIN_SLOTS	8
+#define SIFT_SCOPE_IDX_WIN_LEN		64
 /* STOR[STOR-SCOPE-05]: scope object zstd level 19 (level 22 measured equal at 160k rows), for the streams that may pack into one page; the larger ones take the bulk level */
 #define SIFT_SCOPE_PACK_LEVEL		19
 #define SIFT_SCOPE_BULK_LEVEL		3
 
 #define SIFT_SCOPE_SUB_PLANES		(UINT32_C(1) << 31)
+
+#define SIFT_SCOPE_STREAM_HOT_BASE	0U
+#define SIFT_SCOPE_STREAM_COLD_BASE	128U
+#define SIFT_SCOPE_STREAM_DICT		256U
+#define SIFT_SCOPE_STREAM_EM		257U
+#define SIFT_SCOPE_STREAM_ROUTE		258U
+#define SIFT_SCOPE_STREAM_HOT_HDR	259U
+
+typedef struct ScopeHotSubKey
+{
+	RelFileLocator locator;
+	uint64		part_gen;
+	uint32		stream_id;
+	uint32		sub_idx;
+} ScopeHotSubKey;
+
+extern const char *sift_scope_hot_sub_get(const ScopeHotSubKey *key, uint32 *len);
+extern bool sift_scope_hot_sub_put(const ScopeHotSubKey *key, uint32 relhash, const char *bytes, uint32 len);
 
 /* The index entry of one SIFT_SCOPE_CHUNK_BYTES sub-chunk of a packed range: where its bytes are in the blob, their length, the checksum of the raw bytes */
 typedef struct ScopeSubChunk
@@ -83,13 +102,6 @@ extern void sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrit
 /* Open chunked Hot/Cold SEC_SCOPE_HDR part into SiftScopeMeta (with hot_cache LRU) */
 extern bool sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
 
-/* Chunk-aware lookup helpers when m->chunk_reader != NULL */
-extern int	sift_ctree_chunk_for_key(const SiftScopeMeta *m, int64 scope_key);
-extern int	sift_ctree_chunk_for_ord(const SiftScopeMeta *m, uint32 key_ord);
-extern const SiftScopeMeta *sift_ctree_hot(const SiftScopeMeta *m, int chunk_idx, uint32 *local_ord);
-extern const SiftScopeMeta *sift_ctree_cold(const SiftScopeMeta *m, int chunk_idx);
-extern const SiftScopeMeta *sift_ctree_cold_for_node(const SiftScopeMeta *m, uint32 node_id, uint32 *local_node);
-extern const SiftScopeMeta *sift_ctree_cold_for_slice(const SiftScopeMeta *m, uint32 slice_id, uint32 *local_slice);
 extern void sift_ctree_close(void *reader);
 extern void sift_ctree_set_rel(void *reader, void *rel);
 
@@ -108,13 +120,33 @@ typedef struct ScopeSubIndexPatch
 	ScopeSubChunk *index;
 } ScopeSubIndexPatch;
 
+typedef struct ScopeSubLruSlot
+{
+	uint32		stream_id;
+	uint32		sub_idx;
+	uint32		len;
+	uint64		used;
+	char	   *bytes;
+} ScopeSubLruSlot;
+
+typedef struct ScopeSubIdxWin
+{
+	uint32		stream_id;
+	uint32		first_idx;
+	uint32		count;
+	uint32		nsub;
+	uint64		used;
+	ScopeSubChunk entries[SIFT_SCOPE_IDX_WIN_LEN];
+} ScopeSubIdxWin;
+
 struct ScopeChunkReader
 {
 	Relation	rel;
+	RelFileLocator locator;
+	uint32		relhash;
 	const SiftPart *part;
 	const SiftSecDirEntry *sec;
 	MemoryContext cx;
-	MemoryContextCallback cleanup_cb;
 	ScopeChunkTreeHdr hdr;
 	ScopeKeyRangeChunk *chunks;
 	ScopePlaneSpan spans[SIFT_SCOPE_SECTIONS_CAP];
@@ -130,20 +162,12 @@ struct ScopeChunkReader
 	uint64		route_start;
 	uint64		tail_start;
 	uint64		rawlen;
-	ScopeHotEntry *hot_pin;
-	/* In-session decompressed buffers */
+	/* Fallback hot_hdr copy when hot_cache declines, plus bounded per-reader 64 KiB LRU and index windows */
 	char	   *hot_hdr_raw;
-	char	   *tail_raw;
-	char	  **hot_buf;
-	char	  **cold_buf;
-	char	   *dict_buf;
-	ScopeSubChunk *dict_subs;
-	uint32		dict_nsub;
-	uint32		dict_cache_idx[SIFT_SCOPE_DICT_CACHE_SLOTS];
-	char	   *dict_cache_buf[SIFT_SCOPE_DICT_CACHE_SLOTS];
-	uint32		dict_cache_next;
-	char	   *em_buf;
-	char	   *route_buf;
+	uint64		lru_clock;
+	uint64		idx_clock;
+	ScopeSubLruSlot lru[SIFT_SCOPE_SUB_LRU_SLOTS];
+	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
 };
 
 extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *spans);

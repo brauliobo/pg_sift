@@ -278,46 +278,52 @@ static uint32
 put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, uint32 rlen, const ScopePlaneSpan *spans, uint32 nspans, int level,
 		  ScopeChunkReader *old, uint64 old_off, uint32 old_len, uint32 old_crc, uint64 *off, uint32 *crc, ScopeSubIndexPatch *patch)
 {
+	uint32	   *pack_crc = crc;
+
 	*off = out->len;
 	*crc = 0;
 	*patch = (ScopeSubIndexPatch) {0};
 	if (rlen == 0)
 		return 0;
-	*crc = raw_range_crc(raw_obj, start, rlen);
-	if (old_len > 0 && old_crc == *crc)
+	if (old != NULL && old_len > 0)
 	{
-		if (old_len <= SIFT_PAGE_PAYLOAD)
+		*crc = raw_range_crc(raw_obj, start, rlen);
+		pack_crc = NULL;
+		if (old_crc == *crc)
 		{
-			char	   *buf = palloc(old_len);
-
-			sift_part_read_section_bytes(old->rel, old->part, old->sec, old_off, old_len, buf);
-			*off = write_chunk(out, buf, old_len);
-			pfree(buf);
-		}
-		else
-		{
-			char	   *buf = palloc(SIFT_SCOPE_CHUNK_BYTES);
-			uint32		at = 0;
-
-			*off = out->len;
-			while (at < old_len)
+			if (old_len <= SIFT_PAGE_PAYLOAD)
 			{
-				uint32		n = Min(SIFT_SCOPE_CHUNK_BYTES, old_len - at);
+				char	   *buf = palloc(old_len);
 
-				sift_part_read_section_bytes(old->rel, old->part, old->sec, old_off + at, n, buf);
-				sift_scope_write(out, buf, n);
-				at += n;
+				sift_part_read_section_bytes(old->rel, old->part, old->sec, old_off, old_len, buf);
+				*off = write_chunk(out, buf, old_len);
+				pfree(buf);
 			}
-			pfree(buf);
+			else
+			{
+				char	   *buf = palloc(SIFT_SCOPE_CHUNK_BYTES);
+				uint32		at = 0;
+
+				*off = out->len;
+				while (at < old_len)
+				{
+					uint32		n = Min(SIFT_SCOPE_CHUNK_BYTES, old_len - at);
+
+					sift_part_read_section_bytes(old->rel, old->part, old->sec, old_off + at, n, buf);
+					sift_scope_write(out, buf, n);
+					at += n;
+				}
+				pfree(buf);
+			}
+			return old_len;
 		}
-		return old_len;
 	}
 	if (rlen <= SIFT_SCOPE_CHUNK_BYTES)
 	{
 		StringInfoData blob;
 		uint32		blen;
 
-		sift_scope_pack_subs(raw_obj, start, rlen, spans, nspans, level, &blob, NULL);
+		sift_scope_pack_subs(raw_obj, start, rlen, spans, nspans, level, &blob, pack_crc);
 		blen = (uint32) blob.len;
 		*off = write_chunk(out, blob.data, blen);
 		pfree(blob.data);
@@ -327,7 +333,7 @@ put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, ui
 		uint64		plen;
 
 		*off = out->len;
-		plen = sift_scope_pack_subs_to(raw_obj, start, rlen, spans, nspans, level, out, NULL, patch);
+		plen = sift_scope_pack_subs_to(raw_obj, start, rlen, spans, nspans, level, out, pack_crc, patch);
 		if (plen > UINT32_MAX)
 			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 							errmsg("scope summary packed chunk exceeds 4 GiB limit"),
