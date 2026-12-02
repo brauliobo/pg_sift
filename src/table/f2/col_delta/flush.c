@@ -16,6 +16,7 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
+#include "col/f2/col_delta/idx.h"
 #include "col/f2/meta.h"
 #include "core/crash_point.h"
 #include "core/f2/gate.h"
@@ -63,7 +64,7 @@ rehome(SiftColDeltaStage *cd, SiftStageColDelta *it, const SiftPartitionEntry *t
  * took is gone, and its record with it. The stage is the one being flushed and still holds the row: the lookup leaves it alone (a lookup that flushes a stage holding its address would flush this one
  * again). Returns the records that left for another partition: the run is not the run of the partition any more */
 static int
-relocate_stale(Relation rel, SiftF2Store *store, SiftColDeltaStage *cd, const int *ord, int lo, int hi, const SiftPartDesc *parts, int nparts)
+relocate_stale(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage *cd, const int *ord, int lo, int hi, const SiftPartDesc *parts, int nparts)
 {
 	SiftU64Set	gens;
 	int			moved = 0;
@@ -74,12 +75,16 @@ relocate_stale(Relation rel, SiftF2Store *store, SiftColDeltaStage *cd, const in
 		SiftStageColDelta *it = &cd->items[ord[k]];
 		SiftColDeltaEntryHdr h;
 		SiftF2Loc	loc;
+		bool		found;
 
 		CHECK_FOR_INTERRUPTS();
 		memcpy(&h, it->rec, sizeof(h));
 		if (sift_u64set_has(&gens, h.part_gen))
 			continue;
-		if (!sift_f2_locate_published(rel, store, sift_col_delta_hdr_tid(&h), &loc))
+		found = rel->rd_rel->relkind == RELKIND_INDEX ?
+			sift_cdi_locate_published(rel, store, st, sift_col_delta_hdr_tid(&h), &loc) :
+			sift_f2_locate_published(rel, store, sift_col_delta_hdr_tid(&h), &loc);
+		if (!found)
 		{
 			sift_col_delta_stage_release(cd, ord[k]);
 			continue;
@@ -392,7 +397,7 @@ append_shared(Relation rel, SiftColDeltaStage *cd, const int *ord, int lo, int h
  * under the lock every part the run names must still be a part of the partition, or a compaction, a split or a merge rewrote them and the work is made again (a part another writer added, or the
  * chain it appended to, moves the manifest generation of the partition and leaves the run as it is) */
 static int
-flush_part(Relation rel, SiftF2Store *store, SiftColDeltaStage *cd, const int *ord, int lo, int hi, FullTransactionId next)
+flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage *cd, const int *ord, int lo, int hi, FullTransactionId next)
 {
 	uint64		part_id = cd->items[ord[lo]].part_id;
 	const uint8 *key_lo = cd->items[ord[lo]].key_lo;
@@ -410,7 +415,7 @@ flush_part(Relation rel, SiftF2Store *store, SiftColDeltaStage *cd, const int *o
 
 		if (sift_manifest_find_entry(rel, part_id, key_lo, &e))
 			parts = sift_manifest_read_parts(rel, &e, &nparts);
-		moved = relocate_stale(rel, store, cd, ord, lo, hi, parts, nparts);
+		moved = relocate_stale(rel, store, st, cd, ord, lo, hi, parts, nparts);
 		if (moved != 0 || parts == NULL)
 			break;
 		b = run_batch(cd, ord, lo, hi, next);
@@ -487,7 +492,7 @@ staged_delta_pages(const SiftColDeltaStage *cd, const int *ord, int nlive, int *
 }
 
 static void
-flush_stage(Relation rel, SiftColDeltaStage *cd)
+flush_stage(Relation rel, SiftTxnStage *st, SiftColDeltaStage *cd)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	FullTransactionId next = ReadNextFullTransactionId();
@@ -507,7 +512,7 @@ flush_stage(Relation rel, SiftColDeltaStage *cd)
 			CHECK_FOR_INTERRUPTS();
 			for (hi = lo; hi < nlive && cd->items[ord[hi]].part_id == part_id; hi++)
 				;
-			if (flush_part(rel, store, cd, ord, lo, hi, next) == 0)
+			if (flush_part(rel, store, st, cd, ord, lo, hi, next) == 0)
 				continue;
 			if (++regroups > SIFT_COL_DELTA_REGROUPS)
 				ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE), errmsg("sift: the partitions of \"%s\" were merged %d times while a transaction flushed its column deltas",
@@ -555,14 +560,14 @@ sift_col_delta_stage_event(Relation rel, SiftTxnStage *st, SiftStageEvent ev, Su
 				break;
 			sift_col_delta_stage_normalize_top(cd, GetTopTransactionId());
 			(void) sift_col_delta_stage_coalesce(cd);
-			flush_stage(rel, cd);
+			flush_stage(rel, st, cd);
 			st->host_pending = 0;
 			break;
 		/* STOR[STOR-TBL-07]: mid-txn col_delta stage coalesce (eliminates dup >=40B recs before 32-page cap) */
 		case SIFT_STAGE_FLUSH:
 			if (cd->flushing)
 				break;
-			flush_stage(rel, cd);
+			flush_stage(rel, st, cd);
 			st->host_pending = 0;
 			break;
 	}

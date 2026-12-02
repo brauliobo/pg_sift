@@ -18,6 +18,7 @@
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/part_lock.h"
 #include "core/xid_cache.h"
 
 /* An array of n of width bytes, as many as the deletes of a bulk delete or of the adoption of a compaction, which are more than one allocation holds */
@@ -553,7 +554,8 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 	SiftU64Set	remapped;
 	SiftCdRemapMap *rm;
 	LockfreePartWork *work;
-	uint64		gen = 0;
+	uint64		gen = 0,
+				cd_appends;
 	SiftPartDesc *updated;
 	SiftExtent *rel_ext;
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo};
@@ -569,6 +571,7 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 		memcpy(recs, recs_in, n_in * sizeof(SiftPendDelRec));
 	n = drop_aborted(recs, sift_pend_del_unpair(recs, n_in, 0, &keep, &nkeep));
 	done = del_array(Max(n, 1), sizeof(bool), MCXT_ALLOC_ZERO);
+	cd_appends = sift_part_appends(&rel->rd_locator, (uint32) part_id);
 	rm = sift_cdi_remap_load(rel, &entry);
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
 	cs = cand_set(recs, n);
@@ -640,7 +643,7 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 	if (!sift_manifest_find_entry(rel, part_id, key_lo, &now_entry) ||
 		now_entry.manifest_blk != entry.manifest_blk || now_entry.manifest_gen != entry.manifest_gen ||
 		now_entry.l0_slab_blk != InvalidBlockNumber || (fold && now_entry.pend_del_blk != InvalidBlockNumber) ||
-		now_entry.flags != entry.flags)
+		now_entry.flags != entry.flags || sift_part_appends(&rel->rd_locator, (uint32) part_id) != cd_appends)
 		raced = true;
 	for (int p = 0; !raced && p < nparts; p++)
 		if (work[p].has_marks && work[p].orig.dv_blk != InvalidBlockNumber &&
