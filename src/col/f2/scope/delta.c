@@ -11,7 +11,7 @@ SiftScopeServeMode
 sift_f2_scope_mode(const SiftF2Scope *sc)
 {
 	SiftF2ScopeParts *p = sc->entity.arg;
-	bool		dirty = sc->nchanged > 0 || p->added != NULL || p->any_dirty;
+	bool		dirty = sc->nchanged > 0 || p->added != NULL || p->any_dirty || p->has_slabs;
 	return dirty ? SIFT_SERVE_DELTA_CUBE : SIFT_SERVE_CLEAN_CUBE;
 }
 
@@ -56,13 +56,39 @@ sift_f2_scope_key_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q,
 	*exact = true;
 	if (sc->nchanged == 0)
 	{
+		SiftF2ScopeParts *mp = sc->entity.arg;
 		SiftScopeDeltaStats stats = {0};
-		bool		have;
+		bool		have = false;
 
 		if (r == NULL)
 			return sc->entity.added_cube != NULL && sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_month(qq.month), out);
-		have = sift_scope_cube_live(&sc->meta, r, &qq, &sc->entity, out, &stats);
-		*exact = !stats.aborted;
+		if (!sift_f2s_live_cube_lookup(mp, key, qq.month, qq.unfiltered_excl, out, &have))
+		{
+			have = sift_scope_object_cube_live(&sc->meta, r, &qq, &sc->entity, out, &stats);
+			*exact = !stats.aborted;
+			if (!*exact)
+				return false;
+			if (stats.node_descents > 0 || stats.granule_scans > 0 || stats.surgical > 0)
+				sift_f2s_live_cube_store(mp, key, qq.month, qq.unfiltered_excl, have ? out : NULL);
+		}
+		if (sc->entity.added_cube != NULL)
+		{
+			SiftScopeCubeAcc added;
+
+			if (sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_month(qq.month), &added))
+			{
+				if (have)
+				{
+					sift_scube_merge(out, &added, NULL);
+					sift_scube_free(&added);
+				}
+				else
+				{
+					*out = added;
+					have = true;
+				}
+			}
+		}
 		return have;
 	}
 	sift_scope_overlay_classify(&sc->meta, r, key, &sc->entity, sc->changed, NULL, sc->nchanged, &ed);

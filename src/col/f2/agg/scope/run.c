@@ -333,18 +333,10 @@ month_whole(const SiftScopeMonthWindow *w, int32 month)
 static bool
 cube_at(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *out)
 {
-	SiftScopeDeltaStats stats = {0};
 	bool		exact;
 	bool		has;
 
-	if (sc->nchanged == 0)
-	{
-		if (root == NULL)
-			return sc->entity.added_cube != NULL && sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_month(q->month), out);
-		has = sift_scope_cube_live(&sc->meta, root, q, &sc->entity, out, &stats);
-		st->inexact |= stats.aborted;
-		return has;
-	}
+	(void) root;
 	has = sift_f2_scope_key_cube(sc, key, q, out, &exact);
 	st->inexact |= !exact;
 	return has;

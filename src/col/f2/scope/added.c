@@ -101,10 +101,12 @@ sift_f2_scope_added_keys(const SiftF2Scope *sc, int64 **keys)
 }
 
 uint32
-sift_f2_scope_added_top(const SiftF2Scope *sc, int64 key, uint32 n, SiftF2ScopeAdded **out)
+sift_f2_scope_added_top_ring(const SiftF2Scope *sc, int64 key, int ring, uint32 n, SiftF2ScopeAdded **out)
 {
 	SiftF2ScopeParts *p = sc->entity.arg;
 	const struct SiftF2ScopeRowSet *a = p->added;
+	const int64 *val;
+	const uint8 *vnull;
 	uint32		nruns,
 				nh = 0,
 				found = 0,
@@ -114,20 +116,34 @@ sift_f2_scope_added_top(const SiftF2Scope *sc, int64 key, uint32 n, SiftF2ScopeA
 	int64		cut;
 
 	*out = NULL;
-	if (a == NULL || a->time == NULL || n == 0)
+	if (a == NULL || n == 0)
+		return 0;
+	if (ring == 0)
+	{
+		val = a->time;
+		vnull = a->time_null;
+	}
+	else if (ring > 0 && ring < p->sc->nrings)
+	{
+		val = a->ring[ring - 1];
+		vnull = a->ring_null[ring - 1];
+	}
+	else
+		return UINT32_MAX;
+	if (val == NULL)
 		return 0;
 	runs = sift_f2s_key_runs(p, (struct SiftF2ScopeRowSet *) a, key, &nruns);
 	heap = palloc(n * sizeof(int64));
 	for (uint32 r = 0; r < nruns; r++)
 		for (uint32 i = a->run_first[runs[r]]; i < a->run_first[runs[r] + 1]; i++)
-			if (!a->time_null[i])
-				heap_offer(heap, &nh, n, a->time[i]);
+			if (!vnull[i])
+				heap_offer(heap, &nh, n, val[i]);
 	cut = nh < n ? PG_INT64_MIN : heap[0];
 	cap = Min(ADDED_TOP_MAX, Max(nh, 1) + 16);
 	*out = palloc(cap * sizeof(SiftF2ScopeAdded));
 	for (uint32 r = 0; r < nruns; r++)
 		for (uint32 i = a->run_first[runs[r]]; i < a->run_first[runs[r] + 1]; i++)
-			if (!a->time_null[i] && a->time[i] >= cut)
+			if (!vnull[i] && val[i] >= cut)
 			{
 				if (found == cap)
 				{
@@ -142,12 +158,21 @@ sift_f2_scope_added_top(const SiftF2Scope *sc, int64 key, uint32 n, SiftF2ScopeA
 					cap = Min(ADDED_TOP_MAX, cap * 2);
 					*out = repalloc(*out, cap * sizeof(**out));
 				}
-				(*out)[found++] = (SiftF2ScopeAdded) {a->time[i], a->src[i], a->g[i], a->row[i]};
+				(*out)[found++] = (SiftF2ScopeAdded) {
+					val[i], a->src[i], a->g[i],
+					(a->src[i] & SIFT_F2S_SRC_CACHED_SLAB) ? i : a->row[i]
+				};
 			}
 	pfree(runs);
 	pfree(heap);
 	qsort(*out, found, sizeof(SiftF2ScopeAdded), newest_first);
 	return found;
+}
+
+uint32
+sift_f2_scope_added_top(const SiftF2Scope *sc, int64 key, uint32 n, SiftF2ScopeAdded **out)
+{
+	return sift_f2_scope_added_top_ring(sc, key, 0, n, out);
 }
 
 static int
@@ -195,6 +220,16 @@ sift_f2_scope_added_cells(SiftF2Scope *sc, const SiftF2ScopeAdded *rows, int nro
 	{
 		for (e = k; e < nrows && order[e]->src == order[k]->src && order[e]->g == order[k]->g; e++)
 			;
+		if (order[k]->src & SIFT_F2S_SRC_CACHED_SLAB)
+		{
+			const SiftF2CachedSlabRef *ref = &p->added->cslabs[order[k]->src & ~SIFT_F2S_SRC_CACHED_SLAB];
+			MemoryContext old = MemoryContextSwitchTo(cx);
+
+			sift_f2s_cached_slab_cells(p, ref, order + k, e - k, rows, leaves, nleaves, cells, out);
+			MemoryContextSwitchTo(old);
+			MemoryContextReset(cx);
+			continue;
+		}
 		if (!(order[k]->src & SIFT_F2S_SRC_PART))
 		{
 			for (int q = k; q < e; q++)

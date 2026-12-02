@@ -67,6 +67,8 @@ typedef struct SiftF2ScopeSlot
 	bool		dirty;
 	SiftDv	   *dv;
 	bool		dv_read;
+	bool		dv_stamp_read;
+	SiftChainStamp dv_stamp;
 	const SiftPendDelIndex *px;	/* the pending deletes of its partition that the snapshot sees, NULL: none */
 	SiftTidIndexEntry *tix;
 	bool		unseen;			/* a row of it may be one the snapshot does not see: its partition has pending deletes, or its inserters are not settled */
@@ -113,6 +115,7 @@ typedef struct SiftF2ScopeParts
 	int			nadd;			/* the parts the summary does not name, after the n it does (f2_scope_over.c) */
 	int			cap;
 	bool		any_dirty;
+	bool		has_slabs;
 	MemoryContext gcx;
 	MemoryContext xcx;
 	MemoryContext scx;		/* the strides of the granule asked for last: the caller reads them while it decodes the rows of others, which reset gcx */
@@ -172,9 +175,21 @@ typedef struct SiftF2ScopeParts
 	const SiftPendDelIndex **px_part;	/* the pending deletes of each partition of mr that the snapshot sees, built when first asked for (sift_f2s_slot_px) */
 	bool	   *px_built;
 	bool		gone_read;
+	bool		live_sig_ready;
+	uint64		live_dv_sig;
+	bool		live_all_settled;
+	FullTransactionId live_settled_after;
 } SiftF2ScopeParts;
 
 #define SIFT_F2S_SRC_PART 0x80000000U
+#define SIFT_F2S_SRC_CACHED_SLAB 0x40000000U
+
+typedef struct SiftF2CachedSlabRef
+{
+	uint64		part_id;
+	BlockNumber slab_blk;
+	bool		is_href;
+} SiftF2CachedSlabRef;
 
 struct SiftF2ScopeRowSet
 {
@@ -183,6 +198,10 @@ struct SiftF2ScopeRowSet
 	int64	   *member;
 	int64	   *time;
 	uint8	   *time_null;
+	bool		want_rings;
+	int64	   *ring[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
+	uint8	   *ring_null[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
+	uint64	   *tid;
 	int64	   *dim[SIFT_SCOPE_DIMS_CAP];
 	int64	   *meas[SIFT_SCOPE_MEAS_CAP];
 	uint8	   *meas_null[SIFT_SCOPE_MEAS_CAP];
@@ -196,11 +215,13 @@ struct SiftF2ScopeRowSet
 	SiftScopeShape shape;		/* the rows are kept for other statements: nothing here points into the one that read them */
 	const SiftF2ScopeCfg *sc;
 	SiftScopeNeedMask need;
-	uint32	   *src;			/* where the cells of the row are: SIFT_F2S_SRC_PART | slot of the entity part (then g and row: the granule and the row of it), else the index in bufs (then row) */
+	uint32	   *src;			/* where the cells of the row are: SIFT_F2S_SRC_PART | slot, SIFT_F2S_SRC_CACHED_SLAB | cslab idx, else index in bufs */
 	uint32	   *g;
 	uint32	   *row;
 	struct SiftRowBuf **bufs;	/* the slabs the rows were read from, kept for the cells of the rows (the context of the rows) */
 	uint32		nbufs;
+	SiftF2CachedSlabRef *cslabs;
+	uint32		ncslabs;
 	int			cur_slot;		/* while the rows of a granule are added: its slot and its index in the part */
 	uint32		cur_g;
 	SiftF2ScopeParts *only_keys;	/* a statement's own rows: only those whose member owns one of the keys it asks for (p->fkeys) are kept */
@@ -342,5 +363,15 @@ extern void sift_f2s_gone_cache_put(const SiftF2ScopeParts *p, int64 key, SiftSc
 extern bool sift_f2s_slot_dirty(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern bool sift_f2s_slot_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern uint32 sift_f2s_added_months(void *arg, int64 scope_key, const int32 **months);
+
+/* over_delta.c: MVCC-safe per-L0-slab, per-dirty-part DV, and rebuilt live-cube mini-delta caching */
+extern void sift_f2s_added_slab_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const struct SiftRowBuf *rb, const SiftPendDelIndex *px, uint32 buf);
+extern bool sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty);
+extern bool sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows);
+extern void sift_f2s_cached_slab_cells(SiftF2ScopeParts *p, const SiftF2CachedSlabRef *ref, const SiftF2ScopeAdded *const *order, int count, const SiftF2ScopeAdded *base,
+									   const int *leaves, int nleaves, SiftF2ScopeCell *cells, MemoryContext out);
+extern bool sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *have);
+extern bool sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, SiftScopeCubeAcc *out, bool *have);
+extern void sift_f2s_live_cube_store(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, const SiftScopeCubeAcc *cube);
 
 #endif							/* SIFT_F2_SCOPE_INT_H */

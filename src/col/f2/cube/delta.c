@@ -317,8 +317,8 @@ gone_taken_out(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScope
 	return false;
 }
 
-static bool
-object_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeCubeAcc *out, SiftScopeDeltaStats *st)
+bool
+sift_scope_object_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeCubeAcc *out, SiftScopeDeltaStats *st)
 {
 	uint32		nrefs;
 	SiftScopeGranRef *refs;
@@ -418,7 +418,7 @@ sift_scope_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const Sif
 	bool		have;
 
 	st = st != NULL ? st : &local;
-	have = object_cube_live(m, r, q, e, out, st);
+	have = sift_scope_object_cube_live(m, r, q, e, out, st);
 	if (st->aborted)
 		return false;
 

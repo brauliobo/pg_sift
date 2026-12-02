@@ -44,7 +44,7 @@ installcheck-col/f2/preagg_buckets installcheck-col/f2/preagg_delta_cliffs insta
 installcheck-col/f2/prune installcheck-col/f2/pull_prune installcheck-col/f2/quarantine
 installcheck-col/f2/reloptions_deprecated installcheck-col/f2/rowbuf_flush_cap installcheck-col/f2/scan_rescan_mem_leak
 installcheck-col/f2/scope_anykey installcheck-col/f2/scope_assemble_stream installcheck-col/f2/scope_build_evict_l1pool installcheck-col/f2/scope_coded_refresh_and_edit installcheck-col/f2/scope_live
-installcheck-col/f2/scope_live_new_key installcheck-col/f2/scope_member_anykey installcheck-col/f2/size
+installcheck-col/f2/scope_live_new_key installcheck-col/f2/scope_member_anykey installcheck-col/f2/scope_minidelta_warm installcheck-col/f2/size
 installcheck-col/f2/status_heapref_slab
 installcheck-col/f2/stor_mem installcheck-col/f2/storage_codec_suite installcheck-col/f2/tiering
 installcheck-col/f2/tiering_ttl installcheck-col/f2/topn_tied_first_key installcheck-col/f2/track_seal_and_dirty_granules installcheck-col/f2/track_unchanged_cap

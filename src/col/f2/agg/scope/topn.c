@@ -212,7 +212,7 @@ sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key
 	not_null = sp->leaf_not_null || (ring == 0 && sp->nulls_first && time_never_null(sc, root, key, excluded));
 	if (!sift_scope_ring_serves(&sc->meta, ring, sp->nulls_first, not_null))
 		return false;
-	if (ring != 0 && sift_f2_scope_added_rank(sc, key, ring, sp->limit, NULL))
+	if (ring != 0 && edited && sift_f2_scope_added_rank(sc, key, ring, sp->limit, NULL))
 		return false;
 	if (root != NULL)
 		n = (int) sift_scope_latest_ring(&sc->meta, root, ring, want, false, &sc->entity, rows, &from_ring, sp->tie_col > 0 ? &tie_at_cut : NULL);
@@ -223,7 +223,7 @@ sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key
 		total = owned_rows(sc, key, flat, total);
 	if (edited && n == want && total < sp->limit)
 		return false;
-	if (ring == 0 && (nadded = sift_f2_scope_added_top(sc, key, sp->limit, &added)) == UINT32_MAX)
+	if ((nadded = sift_f2_scope_added_top_ring(sc, key, ring, sp->limit, &added)) == UINT32_MAX)
 		return false;
 	c = palloc(Max(total + nadded, 1) * sizeof(TopRow));
 	if (sp->tie_col > 0)

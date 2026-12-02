@@ -272,10 +272,20 @@ sift_f2_scope_prepare_exclusions(SiftF2Scope *sc, SiftScopeSpan span)
 SiftScopeGone
 sift_f2s_gone_span_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out)
 {
+	const bool	cacheable = gone_cacheable(p);
+	SiftScopeGone cached;
 	bool		have;
 
 	if (!p->any_dirty)
 		return SIFT_GONE_NONE;
+	if (cacheable && sift_f2s_gone_cache_get(p, scope_key, span, out, &cached))
+		return cached;
+	if (!p->gone_read && sift_f2s_dv_delta_cube(p, scope_key, span, out, &have))
+	{
+		if (cacheable)
+			sift_f2s_gone_cache_put(p, scope_key, span, have ? out : NULL);
+		return have ? SIFT_GONE_ROWS : SIFT_GONE_NONE;
+	}
 	if (!p->gone_read)
 	{
 		if (p->gone_span.all || (!span.all && p->gone_span.lo <= span.lo && span.hi <= p->gone_span.hi))
@@ -289,6 +299,8 @@ sift_f2s_gone_span_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span
 	if (p->gone_many)
 		return SIFT_GONE_ABORT;
 	have = p->gone != NULL && sift_f2s_rowset_cube(p, p->gone, scope_key, span, out);
+	if (cacheable)
+		sift_f2s_gone_cache_put(p, scope_key, span, have ? out : NULL);
 	return have ? SIFT_GONE_ROWS : SIFT_GONE_NONE;
 }
 
@@ -304,6 +316,12 @@ sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *ou
 
 	if (cacheable && sift_f2s_gone_cache_get(p, scope_key, req_span, out, &cached))
 		return cached;
+	if (!p->gone_read && sift_f2s_dv_delta_cube(p, scope_key, req_span, out, &have))
+	{
+		if (cacheable)
+			sift_f2s_gone_cache_put(p, scope_key, req_span, have ? out : NULL);
+		return have ? SIFT_GONE_ROWS : SIFT_GONE_NONE;
+	}
 	if (!p->gone_read)
 		gone_open(p);
 	if (p->gone_many)
