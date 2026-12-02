@@ -71,6 +71,7 @@ typedef struct SiftHybridOutGran
 {
 	bool		is_pass;
 	bool		remapped;
+	bool		key_cut;
 	uint16		src_part;		/* input index when is_pass */
 	uint32		src_g;			/* input granule index when is_pass */
 	int64		epoch_id;
@@ -116,7 +117,7 @@ typedef struct SiftHybridCtx
 } SiftHybridCtx;
 
 extern bool sift_compact_hybrid_parts_disjoint(const SiftPartDesc *const *at, int ngens);
-extern void sift_hybrid_row_key_bytes(const SiftHybridCtx *hx, const SiftRowBuf *rb, int r, uint8 *out);
+extern void sift_hybrid_row_key_bytes(const SiftHybridCtx *hx, const SiftRowBuf *rb, int r, uint8 *out, bool *cut_out);
 extern void sift_hybrid_granule_key_bounds(const SiftHybridCtx *hx, const SiftHybridIn *in, uint32 g, uint8 *lo, uint8 *hi);
 
 extern bool sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *const *at, SiftPart *const *parts_in,
@@ -131,6 +132,8 @@ extern void sift_hybrid_emit_side(SiftHybridCtx *hx, SiftHybridOutGran *grans, u
 
 extern bool sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom_has_pass,
 										const bool *part_has_pass);
+extern bool sift_hybrid_granule_codec_bad(Relation rel, const SiftPart *part, const SiftGranuleDesc *gd,
+										  const uint8 *codec_diff, int ncols);
 extern void sift_hybrid_remap_pass_granule(SiftHybridCtx *hx, int p, uint32 g, SiftHybridOutGran *og,
 										   SiftCompactResult *res);
 
@@ -142,5 +145,7 @@ extern void *sift_hybrid_splice_marks(const SiftHybridCtx *hx, const SiftHybridO
 extern void *sift_hybrid_splice_col_stats(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len);
 extern bool sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 										  const struct SiftAuxBudget *aux, SiftPartBuf *out);
+extern bool sift_hybrid_rebuild_point_dir(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
+										  uint64 nrows, uint64 part_bytes, SiftPartBuf *out);
 
 #endif							/* SIFT_COMPACT_HYBRID_H */

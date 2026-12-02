@@ -97,11 +97,13 @@ sift_col_meta_set_heard(Relation rel, bool heard, uint32 witness, TransactionId 
 }
 
 void
-sift_col_meta_set_probed(Relation rel)
+sift_col_meta_set_probed(Relation rel, uint32 witness)
 {
 	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
+	const SiftColMetaPageData *cur = SIFT_COL_META(BufferGetPage(buf));
 
-	if ((SIFT_COL_META(BufferGetPage(buf))->state_flags & SIFT_META_FLAG_TRACK_PROBED) != 0)
+	if ((cur->state_flags & SIFT_META_FLAG_TRACK_PROBED) != 0 && cur->track_witness == witness &&
+		(cur->state_flags & SIFT_META_FLAG_DELETES_HEARD) == 0)
 	{
 		UnlockReleaseBuffer(buf);
 		return;
@@ -111,7 +113,9 @@ sift_col_meta_set_probed(Relation rel)
 		Page		page = sift_xlog_register(&x, buf, 0);
 		SiftColMetaPageData *m = SIFT_COL_META(page);
 
-		m->state_flags |= SIFT_META_FLAG_TRACK_PROBED;
+		m->state_flags = (m->state_flags | SIFT_META_FLAG_TRACK_PROBED) & ~SIFT_META_FLAG_DELETES_HEARD;
+		m->track_witness = witness;
+		m->track_xid = InvalidTransactionId;
 		sift_meta_seal(page, m->common.struct_size);
 		sift_xlog_done(&x);
 	}

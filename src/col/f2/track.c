@@ -494,6 +494,12 @@ trigger_whole(Relation heap, Relation index, uint32 *witness)
 	return h[0].ok && h[1].ok && h[0].witness == h[1].witness;
 }
 
+bool
+sift_f2_track_trigger_witness(Relation heap, Relation index, uint32 *witness)
+{
+	return trigger_whole(heap, index, witness);
+}
+
 /*
  * What the build vouches for: it held the writers out (CREATE INDEX and REINDEX hold the table in a mode that conflicts with theirs, so a concurrent build never gets here), read every row the heap
  * keeps for a snapshot and wrote those it knows ended as pending deletes, and left the trigger in place. Every version a statement ends from now on is told to the index by that trigger, and
@@ -577,11 +583,8 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, TimestampTz enqueued_a
 		table_close(heap, NoLock);
 		return SIFT_MSTEP_BUSY;
 	}
-	if (!(m.state_flags & SIFT_META_FLAG_TRACK_PROBED))
-	{
+	if (!(m.state_flags & SIFT_META_FLAG_TRACK_PROBED) || witness == 0 || m.track_witness != witness)
 		sift_f2_track_probe_heap(index, heap);
-		sift_col_meta_set_probed(index);
-	}
 	sift_col_meta_set_heard(index, true, witness, GetTopTransactionId());
 	table_close(heap, NoLock);
 	return SIFT_MSTEP_DONE;

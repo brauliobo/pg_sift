@@ -350,6 +350,7 @@ locate_via_tid_hash(Relation rel, const SiftPart *part, const SiftGranuleDesc *d
 	}
 	if (nt == 0)
 	{
+		pfree(ctx.hits);
 		pfree(targets);
 		return true;
 	}
@@ -555,6 +556,7 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 	SiftCdRemapMap *rm;
 	LockfreePartWork *work;
 	uint64		gen = 0,
+				gen_end = 0,
 				cd_appends;
 	SiftPartDesc *updated;
 	SiftExtent *rel_ext;
@@ -618,8 +620,13 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 				SiftDvStream stream;
 				SiftPartDesc *outp = &work[p].out;
 
-				if (gen == 0)
-					gen = sift_manifest_new_gen(rel, nparts - p);
+				if (gen == gen_end)
+				{
+					uint64		nwant = (uint64) (nparts - p);
+
+					gen = sift_manifest_new_gen(rel, nwant);
+					gen_end = gen + nwant;
+				}
 				stream.dv_gen = gen++;
 				stream.bytes = sift_dv_image_merge(dead_rows.img, work[p].mk.v, work[p].mk.n, d->part_gen, stream.dv_gen, part->hdr.ngranules, work[p].grows, &stream.len);
 				*outp = *d;
@@ -684,8 +691,13 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 				SiftDvStream stream;
 				SiftPartDesc *outp = &updated[nupdated++];
 
-				if (gen == 0)
-					gen = sift_manifest_new_gen(rel, nparts - p);
+				if (gen == gen_end)
+				{
+					uint64		nwant = (uint64) (nparts - p);
+
+					gen = sift_manifest_new_gen(rel, nwant);
+					gen_end = gen + nwant;
+				}
 				stream.dv_gen = gen++;
 				stream.bytes = sift_dv_image_merge(img, w->mk.v, w->mk.n, d->part_gen, stream.dv_gen, w->ngranules, w->grows, &stream.len);
 				*outp = *d;
