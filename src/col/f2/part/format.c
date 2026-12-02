@@ -455,9 +455,10 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	{
 		ErrorData  *e;
 
-		MemoryContextSwitchTo(cx);
+		MemoryContextSwitchTo(CurTransactionContext);
 		e = CopyErrorData();
 		FlushErrorState();
+		MemoryContextSwitchTo(cx);
 		part_abandon(rel, in, ext + taken, next - taken, extlist, next - (int) ninline, hdr_blk);
 		ReThrowError(e);
 	}
