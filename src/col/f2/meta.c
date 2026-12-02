@@ -11,6 +11,7 @@
 #include "core/extlock.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
+#include "core/meta_peek.h"
 #include "core/page_io.h"
 #include "core/sift.h"
 
@@ -172,7 +173,7 @@ build_pages(Page p0, Page p1, Page p2, SiftAmKind am, uint64 compat_flags, uint3
 
 	sift_page_init_part(p0, SIFT_PT_META, 0, 0);
 	m = SIFT_COL_META(p0);
-	m->common = (SiftMetaCommon) {.magic = SIFT_MAGIC,.format_major = SIFT_FORMAT2_MAJOR,.format_minor = SIFT_FORMAT2_MINOR,.am_kind = am,
+	m->common = (SiftMetaCommon) {.magic = SIFT_MAGIC,.format_major = SIFT_FORMAT2_MAJOR,.format_minor = sift_new_relation_format_minor(),.am_kind = am,
 	.compat_flags = compat_flags | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_TIME_BOUNDS};
 	m->schema_hash = schema_hash;
 	m->state_flags = state_flags;
@@ -255,6 +256,45 @@ sift_col_meta_set_schema_hash(Relation rel, uint32 schema_hash)
 	m->schema_hash = schema_hash;
 	sift_meta_seal(p0, m->common.struct_size);
 	sift_xlog_done(&x);
+}
+
+void
+sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat_flags)
+{
+	Buffer		buf;
+	const SiftColMetaPageData *cur;
+
+	if (target_minor > SIFT_FORMAT2_MINOR)
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						errmsg("sift: target format minor %u exceeds supported %u.%u",
+							   target_minor, SIFT_FORMAT2_MAJOR, SIFT_FORMAT2_MINOR)));
+	if ((add_compat_flags & ~SIFT_KNOWN_COMPAT_MASK) != 0)
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						errmsg("sift: unknown format capability bits 0x%llx",
+							   (unsigned long long) (add_compat_flags & ~SIFT_KNOWN_COMPAT_MASK))));
+
+	buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
+	cur = SIFT_COL_META(BufferGetPage(buf));
+	if (cur->common.format_minor >= target_minor && (cur->common.compat_flags & add_compat_flags) == add_compat_flags)
+	{
+		UnlockReleaseBuffer(buf);
+		return;
+	}
+	{
+		SiftXlog	x = sift_xlog_start(rel);
+		Page		p0 = sift_xlog_register(&x, buf, 0);
+		SiftColMetaPageData *m = SIFT_COL_META(p0);
+		SiftShmIndexMeta shm_meta;
+
+		if (m->common.format_minor < target_minor)
+			m->common.format_minor = target_minor;
+		m->common.compat_flags |= add_compat_flags;
+		sift_meta_seal(p0, m->common.struct_size);
+		shm_meta = sift_col_meta_shm(rel, m);
+		sift_xlog_done(&x);
+		sift_meta_memo_inval(rel);
+		sift_shm_manifest_publish(&shm_meta, NULL);
+	}
 }
 
 const SiftColMetaPageData *

@@ -31,8 +31,8 @@ REINDEX INDEX CONCURRENTLY tk_idx;
 SELECT r::text, f.major || '.' || f.minor AS format FROM unnest(ARRAY['tc_idx', 'tk_idx']::regclass[]) r, LATERAL sift.index_format(r) f ORDER BY 1;
    r    | format 
 --------+--------
- tc_idx | 2.0
- tk_idx | 2.0
+ tc_idx | 2.1
+ tk_idx | 2.1
 (2 rows)
 
 UPDATE tc SET v = v + 1 WHERE id % 10 = 0;
@@ -69,8 +69,8 @@ SELECT same('SELECT id, v FROM tc WHERE g = 3 AND v > 40') AS tc_same, same('SEL
 SELECT relation::text, format, state, health FROM sift.indexes WHERE relation IN ('tc_idx'::regclass, 'tk_idx'::regclass) ORDER BY 1;
  relation | format | state | health 
 ----------+--------+-------+--------
- tc_idx   | 2.0    | ready | ok
- tk_idx   | 2.0    | ready | ok
+ tc_idx   | 2.1    | ready | ok
+ tk_idx   | 2.1    | ready | ok
 (2 rows)
 
 SELECT count(*) AS errors FROM sift.health() WHERE severity = 'error';

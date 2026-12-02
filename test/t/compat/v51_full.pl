@@ -123,43 +123,43 @@ is_deeply(formats($node, @FORMAT1, $BM25), $formats0, '6.0 maintenance on Format
 	$holder->quit;
 	$reindex->quit;
 }
-is(format_of($node, 'ev_col'), '2.0', 'ev_col is Format 2.0 after REINDEX INDEX CONCURRENTLY');
+is(format_of($node, 'ev_col'), '2.1', 'ev_col is Format 2.1 after REINDEX INDEX CONCURRENTLY');
 is(sql($node, "SELECT count(*) FROM pg_class WHERE relname ~ '_cc(new|old)'"), '0', 'REINDEX left no _ccnew or _ccold index');
 is(sql($node, "SELECT indisvalid AND indisready FROM pg_index WHERE indexrelid = 'ev_col'::regclass"), 't', 'ev_col is valid');
-agree_with_heap($node, 'ev_col Format 2.0');
+agree_with_heap($node, 'ev_col Format 2.1');
 
 sql($node, "REINDEX INDEX CONCURRENTLY $_") for qw(ev_trk pairs_journal sc_idx);
-is(format_of($node, $_), '2.0', "$_ is Format 2.0 after REINDEX INDEX CONCURRENTLY") for qw(ev_trk sc_idx);
+is(format_of($node, $_), '2.1', "$_ is Format 2.1 after REINDEX INDEX CONCURRENTLY") for qw(ev_trk sc_idx);
 is(format_of($node, 'pairs_journal'), $formats0->{pairs_journal}, 'pairs_journal, the journal of the scope of sc_idx, stays Format 1 after REINDEX INDEX CONCURRENTLY');
 is(format_of($node, $BM25), $formats0->{$BM25}, "$BM25 stays on the Format 1 minor v5.1.0 wrote");
-agree_with_heap($node, 'every sift_col Format 2.0');
-same_on_standby('sift_col Format 2.0');
-is(format_of($standby, 'ev_col'), '2.0', 'the standby has ev_col on Format 2.0');
+agree_with_heap($node, 'every sift_col Format 2.1');
+same_on_standby('sift_col Format 2.1');
+is(format_of($standby, 'ev_col'), '2.1', 'the standby has ev_col on Format 2.1');
 
 # ------------------------------------------------------------------ online upgrade of sift_table
 is(sql($node, "SELECT sift.upgrade_table('st')"), 't', 'sift.upgrade_table() rewrites the Format 1 sift_table');
-is(format_of($node, 'st'), '2.0', 'st is Format 2.0 after sift.upgrade_table()');
+is(format_of($node, 'st'), '2.1', 'st is Format 2.1 after sift.upgrade_table()');
 $node->psql('postgres', "SELECT sift.upgrade_table('st')", stdout => \my $again, stderr => \my $notice);
-is($again, 'f', 'sift.upgrade_table() of a Format 2.0 table does nothing');
+is($again, 'f', 'sift.upgrade_table() of a Format 2 table does nothing');
 like($notice, qr/already on Format 2\.0/, 'and says so');
-agree_with_heap($node, 'st Format 2.0');
+agree_with_heap($node, 'st Format 2.1');
 is(sql($node, "SELECT count(*) FROM pg_index WHERE indrelid = 'st'::regclass AND indisvalid"), '2', 'the primary key and the btree on st were rebuilt and are valid');
 
 sql($node, 'VACUUM FULL st_vf');
-is(format_of($node, 'st_vf'), '2.0', 'VACUUM FULL moves st_vf to Format 2.0');
+is(format_of($node, 'st_vf'), '2.1', 'VACUUM FULL moves st_vf to Format 2.1');
 is(sql($node, q{SELECT count(*)::text || ':' || sum(v) FROM st_vf}), $st_vf0, 'VACUUM FULL keeps the rows of st_vf');
 
 # ------------------------------------------------------------------ the upgraded relations and the BM25 index take writes
 sql($node, dml(3, @ALL_DML));
 vacuum_all($node);
-agree_with_heap($node, 'Format 2.0 and Format 1 writes');
+agree_with_heap($node, 'Format 2.1 and Format 1 writes');
 is(sql($node, "SELECT count(*) FROM sift.check(NULL, true)"), '0', 'sift.check(heapallindexed) finds no problem after the upgrades');
 my %format1 = map { $_ => 1 } ($BM25, 'pairs_journal');
-is(sql($node, 'SELECT count(*) FROM sift.health()'), '0', 'sift.health() reports nothing: every Format 1 relation but the BM25 index and the journal of the scope is Format 2.0');
+is(sql($node, 'SELECT count(*) FROM sift.health()'), '0', 'sift.health() reports nothing: every Format 1 relation but the BM25 index and the journal of the scope is Format 2');
 is(sql($node, "SELECT string_agg(relation::text || ' ' || format, ',' ORDER BY relation::text) FROM sift.indexes"),
-	join(',', map { "$_ " . ($format1{$_} ? $formats0->{$_} : '2.0') } sort(@FORMAT1, $BM25)), 'sift.indexes: Format 2.0 everywhere, the v5.1.0 minor for the BM25 index and the journal');
-same_on_standby('Format 2.0 and Format 1 writes');
-for my $rel (@FORMAT1) { is(format_of($standby, $rel), $format1{$rel} ? $formats0->{$rel} : '2.0', "the standby has $rel on " . ($format1{$rel} ? 'its Format 1 minor' : 'Format 2.0')) }
+	join(',', map { "$_ " . ($format1{$_} ? $formats0->{$_} : '2.1') } sort(@FORMAT1, $BM25)), 'sift.indexes: Format 2.1 everywhere, the v5.1.0 minor for the BM25 index and the journal');
+same_on_standby('Format 2.1 and Format 1 writes');
+for my $rel (@FORMAT1) { is(format_of($standby, $rel), $format1{$rel} ? $formats0->{$rel} : '2.1', "the standby has $rel on " . ($format1{$rel} ? 'its Format 1 minor' : 'Format 2.1')) }
 
 $standby->stop;
 $node->stop;

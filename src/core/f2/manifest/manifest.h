@@ -199,6 +199,11 @@ typedef struct SiftPartDesc
 #define SIFT_PART_DESC_EXACT_MASK (UINT32_C(1) << 2)
 #define SIFT_PART_DESC_MEMBER_BLOOM (UINT32_C(1) << 3)
 #define SIFT_PART_DESC_DV_META (UINT32_C(1) << 4)
+/* Format 2.1 per-part descriptor capability bits (0 on Format 2.0 parts; mixed 2.0 + 2.1 parts coexist in one manifest) */
+#define SIFT_PART_DESC_F21_FORMAT21 (UINT32_C(1) << 8)
+#define SIFT_PART_DESC_F21_WIDE (UINT32_C(1) << 9)
+#define SIFT_PART_DESC_F21_DYN_JSONB (UINT32_C(1) << 10)
+#define SIFT_PART_DESC_F21_COPART_HYBRID (UINT32_C(1) << 11)
 
 #define SIFT_PARTDESC_LEGACY_SIZE 224
 #define SIFT_PARTLIST_FLAG_GRANULES (UINT16_C(1) << 1)

@@ -750,6 +750,7 @@ TESTING_REGRESS += compat/f1/unified_gorder_cursor
 TESTING_REGRESS += compat/f1/unified_jsonb_leaf
 TESTING_REGRESS += compat/f1/unified_jsonb_member
 TESTING_REGRESS += compat/f1/vacuum_cap
+TESTING_REGRESS += compat/format_20_21
 TESTING_REGRESS += compat/format_f1_f2
 TESTING_REGRESS += core/cache_budget
 TESTING_REGRESS += core/cache_discard_all

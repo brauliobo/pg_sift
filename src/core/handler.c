@@ -126,6 +126,13 @@ int			sift_maintenance_naptime = 2000;
 int			sift_maintenance_cost_delay = 0;
 int			sift_maintenance_wal_rate = 0;
 int			sift_vacuum_rewrite_limit = 0;
+int			sift_format_version = SIFT_F2_FMT_2_1;
+
+static const struct config_enum_entry format_version_options[] = {
+	{"2.0", SIFT_F2_FMT_2_0, false},
+	{"2.1", SIFT_F2_FMT_2_1, false},
+	{NULL, 0, false}
+};
 
 static relopt_kind sift_relopt_kind;
 static SiftCatalog catalog;
@@ -215,6 +222,11 @@ define_gucs(void)
 							"into free blocks below it, which holds the table or index under an exclusive lock, copies at most this much.",
 							&sift_vacuum_rewrite_limit, 0, 0, INT_MAX,
 							PGC_SUSET, GUC_UNIT_MB, NULL, NULL, NULL);
+	DefineCustomEnumVariable("sift.format_version",
+							 "On-disk Format Major 2 version written for new relations (2.1 or 2.0).",
+							 "Existing Format 2.0 relations preserve 2.0 on-disk until explicitly upgraded.",
+							 &sift_format_version, SIFT_F2_FMT_2_1, format_version_options,
+							 PGC_USERSET, 0, NULL, NULL, NULL);
 #ifdef SIFT_TESTING
 	sift_handler_test_gucs();
 #endif

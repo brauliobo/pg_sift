@@ -22,15 +22,15 @@ CLUSTER r2 USING r2_pkey;
 SELECT r::text, f.major || '.' || f.minor AS format FROM unnest(ARRAY['r1', 'r2']::regclass[]) r, LATERAL sift.index_format(r) f ORDER BY 1;
  r  | format 
 ----+--------
- r1 | 2.0
- r2 | 2.0
+ r1 | 2.1
+ r2 | 2.1
 (2 rows)
 
 SELECT relation::text, format FROM sift.indexes WHERE relation IN ('r1'::regclass, 'r2'::regclass) ORDER BY 1;
  relation | format 
 ----------+--------
- r1       | 2.0
- r2       | 2.0
+ r1       | 2.1
+ r2       | 2.1
 (2 rows)
 
 SELECT count(*), sum(g), min(id), max(id) FROM r1;
@@ -69,14 +69,14 @@ VACUUM FULL r3;
 SELECT f.major || '.' || f.minor AS format FROM sift.index_format('r3') f;
  format 
 --------
- 2.0
+ 2.1
 (1 row)
 
 CLUSTER r3 USING r3_pkey;
 SELECT f.major || '.' || f.minor AS format FROM sift.index_format('r3') f;
  format 
 --------
- 2.0
+ 2.1
 (1 row)
 
 SELECT count(*), sum(g), min(id), max(id) FROM r3;

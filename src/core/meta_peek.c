@@ -222,15 +222,30 @@ sift_new_relation_format_major(void)
 	return SIFT_NEW_FORMAT_MAJOR;
 }
 
-/* The format major of a file never changes once its block 0 is a metapage, so it is kept by file, and a plan that asks for the format of each index of a table reads no block 0 */
+uint16
+sift_new_relation_format_minor(void)
+{
+	return (uint16) sift_format_version;
+}
+
+/* The format major/minor of a file is kept by file (invalidated on in-place minor upgrade), so planning and part writes avoid re-reading block 0 */
 #define MAJOR_MEMO_N 16
 static struct MajorMemo
 {
 	Oid			relid;
 	RelFileNumber file;
 	uint16		major;
+	uint16		minor;
 } major_memo[MAJOR_MEMO_N];
 static SiftRing major_memo_ring;
+
+void
+sift_meta_memo_inval(Relation rel)
+{
+	for (int i = 0; i < MAJOR_MEMO_N; i++)
+		if (major_memo[i].relid == RelationGetRelid(rel) && major_memo[i].file == rel->rd_locator.relNumber)
+			major_memo[i].relid = InvalidOid;
+}
 
 /*
  * The format of a relation with no block: the file of a table that Format 2 makes holds its metapage from the start (a temporary one gets it at its first open), so an empty table file that
@@ -246,22 +261,32 @@ empty_major(Relation rel)
 	return sift_new_relation_format_major();
 }
 
-uint16
-sift_meta_resolve_major(Relation rel)
+static bool
+resolve_meta_version(Relation rel, uint16 *major, uint16 *minor)
 {
 	SiftMetaPeek peek;
 
 	for (int i = 0; i < MAJOR_MEMO_N; i++)
 		if (major_memo[i].relid == RelationGetRelid(rel) && major_memo[i].file == rel->rd_locator.relNumber)
-			return major_memo[i].major;
+		{
+			*major = major_memo[i].major;
+			*minor = major_memo[i].minor;
+			return true;
+		}
 	peek = sift_meta_peek_format(rel);
 	switch (peek.status)
 	{
 		case SIFT_FMT_EMPTY:
-			return empty_major(rel);
+			*major = empty_major(rel);
+			*minor = *major == SIFT_FORMAT2_MAJOR ? sift_new_relation_format_minor() : 0;
+			return true;
 		case SIFT_FMT_KNOWN:
-			major_memo[SIFT_RING_SLOT(major_memo_ring, MAJOR_MEMO_N)] = (struct MajorMemo) {RelationGetRelid(rel), rel->rd_locator.relNumber, peek.major};
-			return peek.major;
+			major_memo[SIFT_RING_SLOT(major_memo_ring, MAJOR_MEMO_N)] = (struct MajorMemo) {
+				RelationGetRelid(rel), rel->rd_locator.relNumber, peek.major, peek.minor
+			};
+			*major = peek.major;
+			*minor = peek.minor;
+			return true;
 		case SIFT_FMT_OTHER:
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 							errmsg("sift index \"%s\" has format major %u, which this build (pg_sift %s) does not read",
@@ -271,5 +296,25 @@ sift_meta_resolve_major(Relation rel)
 			break;
 	}
 	SIFT_CORRUPT(rel, "Block 0 is not a metapage.");
-	return 0;
+	return false;
+}
+
+uint16
+sift_meta_resolve_major(Relation rel)
+{
+	uint16		major = 0,
+				minor = 0;
+
+	(void) resolve_meta_version(rel, &major, &minor);
+	return major;
+}
+
+uint16
+sift_meta_resolve_minor(Relation rel)
+{
+	uint16		major = 0,
+				minor = 0;
+
+	(void) resolve_meta_version(rel, &major, &minor);
+	return minor;
 }

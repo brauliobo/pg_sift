@@ -72,7 +72,7 @@ sql($src, dml(0, @ALL_DML));
 sql($src, 'ANALYZE');
 my $want = everything($src);
 
-for my $rel (@SIFT_COL, qw(ev3_a ev3_b ev3_c ev_ts_col), @TABLES) { is(format_of($src, $rel), '2.0', "$rel is Format 2.0") }
+for my $rel (@SIFT_COL, qw(ev3_a ev3_b ev3_c ev_ts_col), @TABLES) { is(format_of($src, $rel), '2.1', "$rel is Format 2.1") }
 my $bm25_format = format_of($src, $BM25);
 like($bm25_format, qr/^1\.[67]$/, "$BM25 is Format 1");
 
@@ -197,7 +197,7 @@ for my $move (
 	$before = everything($src);
 }
 $checks->quit;
-for my $rel (@SIFT_COL, @TABLES) { is(format_of($src, $rel), '2.0', "EXT-17: $rel is still Format 2.0") }
+for my $rel (@SIFT_COL, @TABLES) { is(format_of($src, $rel), '2.1', "EXT-17: $rel is still Format 2.1") }
 
 sql($src, 'CHECKPOINT');
 sql($src, dml(++$phase, @ALL_DML));

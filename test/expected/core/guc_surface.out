@@ -18,6 +18,7 @@ INSERT INTO release_gucs VALUES
 	('sift.enable_scan'),
 	('sift.explain_refusals'),
 	('sift.filter_pushdown'),
+	('sift.format_version'),
 	('sift.gpu'),
 	('sift.gpu_cache_mb'),
 	('sift.gpu_device'),
@@ -50,6 +51,7 @@ ORDER BY name COLLATE "C";
  sift.enable_scan            | on         | on
  sift.explain_refusals       | off        | off
  sift.filter_pushdown        | on         | on
+ sift.format_version         | 2.1        | 2.1
  sift.gpu                    | off        | off
  sift.gpu_cache_mb           | 256        | 256
  sift.gpu_device             |            | 
@@ -67,16 +69,16 @@ ORDER BY name COLLATE "C";
  sift.simd                   | auto       | auto
  sift.standby_conflicts      | on         | on
  sift.vacuum_rewrite_limit   | 0          | 0
-(27 rows)
+(28 rows)
 
-SELECT count(*) = 27 AS the_27_settings_are_registered FROM pg_settings WHERE name IN (SELECT name FROM release_gucs);
- the_27_settings_are_registered 
+SELECT count(*) = 28 AS the_28_settings_are_registered FROM pg_settings WHERE name IN (SELECT name FROM release_gucs);
+ the_28_settings_are_registered 
 --------------------------------
  t
 (1 row)
 
-SELECT :'testing_build'::bool OR (SELECT count(*) = 27 FROM pg_settings WHERE name LIKE 'sift.%') AS the_release_registers_only_27;
- the_release_registers_only_27 
+SELECT :'testing_build'::bool OR (SELECT count(*) = 28 FROM pg_settings WHERE name LIKE 'sift.%') AS the_release_registers_only_28;
+ the_release_registers_only_28 
 -------------------------------
  t
 (1 row)

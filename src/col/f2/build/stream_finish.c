@@ -443,15 +443,17 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 		w->hdr_blk = hdr_blk;
 		sift_page_init_part(page, SIFT_PT_PARTHDR, w->part_gen, w->part_id);
 		h = STREAM_PHDR(page);
+		uint16		hdr_ver = sift_part_write_version(w->rel, 0);
+
 		*h = (SiftPartHeaderData) {
-			.magic = SIFT_PARTHDR_MAGIC,.version = SIFT_PARTHDR_VERSION,.nsec = (uint16) nsec,
+			.magic = SIFT_PARTHDR_MAGIC,.version = hdr_ver,.nsec = (uint16) nsec,
 			.flags = part_flags,.part_gen = w->part_gen,.part_id = w->part_id,.level = w->level,
 			.ncols = (uint16) nc,.nrows = w->total_rows,.stream_bytes = w->stream_off,
 			.ngranules = w->ngranules,.granule_rows = (uint32) sift_f2_granule_rows(),
 			.min_xid = w->pmin,.max_xid = w->pmax,.total_extents = (uint32) w->nextents,
 			.ninline_extents = ninline,.extlist_blk = extlist,.secdir_off = sizeof(SiftPartHeaderData),
 			.extents_off = fixed,.inline_meta_off = inline_bytes > 0 ? fixed + ninline * sizeof(SiftExtent) : 0,
-			.inline_meta_len = inline_bytes
+			.inline_meta_len = inline_bytes,.fmt21_flags = 0
 		};
 		for (int i = 0; i < nsec; i++)
 			if (secs[i].inline_in_header)
@@ -476,7 +478,9 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			.header_blk = hdr_blk,.dv_blk = InvalidBlockNumber,.col_delta_blk = InvalidBlockNumber,
 			.tid_min = w->tid_min,.tid_max = w->tid_max,.min_xid = w->pmin,.max_xid = w->pmax,
 			.dv_max_xid = InvalidFullTransactionId,.nrows = w->total_rows,.nbytes = w->stream_off,
-			.ngranules = w->ngranules,.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | (w->excs.len > 0 ? SIFT_PART_DESC_VARIANT_EXC : 0)
+			.ngranules = w->ngranules,
+			.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(hdr_ver, 0) |
+				(w->excs.len > 0 ? SIFT_PART_DESC_VARIANT_EXC : 0)
 		};
 	}
 

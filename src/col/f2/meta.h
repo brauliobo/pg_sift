@@ -151,6 +151,9 @@ extern void sift_col_meta_init_fork(Relation rel, SiftAmKind am, uint64 compat_f
 /* The hash of the leaves the parts were written for, as the leaves are named now (a renamed column): the parts are the same */
 extern void sift_col_meta_set_schema_hash(Relation rel, uint32 schema_hash);
 
+/* Raises format_minor monotonically (e.g. 2.0 -> 2.1) and optionally sets Format 2.1 compat_flags in one WAL record without rewriting existing 2.0 parts */
+extern void sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat_flags);
+
 /*
  * The metapage of an index a scan, an insert or a vacuum is about to use, as a copy in *out: an index of column format major 1 (pg_sift 5.x) is refused with
  * ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE and the hint to REINDEX it, a damaged page is SIFT_CORRUPT.

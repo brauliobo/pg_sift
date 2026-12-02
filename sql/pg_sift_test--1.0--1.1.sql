@@ -287,3 +287,10 @@ CREATE FUNCTION sift._test_f2_compact_stats(reset bool DEFAULT false, OUT calls 
 CREATE FUNCTION sift._test_f2_l0_stats(reset bool DEFAULT false, OUT slab_flushes int8, OUT href_flushes int8, OUT cold_href_flushes int8, OUT direct_l1_writes int8,
 									   OUT storm_defers int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_l0_stats' LANGUAGE C STRICT;
+-- src/col/f2/format_test.c: Format 2.0 / 2.1 versioning, capability flags and per-part header version inspection
+CREATE FUNCTION sift._test_f2_upgrade_format(rel regclass, target_minor int4, add_compat_flags int8 DEFAULT 0) RETURNS text
+	AS 'MODULE_PATHNAME', 'sift_test_f2_upgrade_format' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_meta_caps(rel regclass, OUT format_major int4, OUT format_minor int4, OUT compat_flags int8, OUT ro_compat_flags int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_meta_caps' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_part_versions(rel regclass, OUT part_gen int8, OUT hdr_version int4, OUT fmt21_flags int4, OUT desc_f21 bool) RETURNS SETOF record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_part_versions' LANGUAGE C STRICT;

@@ -13,6 +13,7 @@
 
 #include "core/page.h"
 #include "core/part_lock.h"
+#include "core/sift.h"
 #include "core/xlog.h"
 
 
@@ -38,7 +39,14 @@ typedef enum SiftAmKind
 #define SIFT_COMPAT_REMOTE_PARTS	(UINT64CONST(1) << 5)	/* a reader must know how to fetch the parts that live in remote storage (set only while the relation has one) */
 #define SIFT_COMPAT_NATIVE_STRINGS	(UINT64CONST(1) << 6)	/* sift_table stores headerless UTF-8/name/bytea/uuid matching sift_col */
 #define SIFT_COMPAT_COL_DELTA_DIR	(UINT64CONST(1) << 7)	/* partition delta anchor may reference SIFT_PT_COL_DELTA_DIR */
-#define SIFT_KNOWN_COMPAT_MASK		(SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_NATIVE_MVCC | SIFT_COMPAT_TRACK_DELETES | SIFT_COMPAT_SCOPES | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_REMOTE_PARTS | SIFT_COMPAT_NATIVE_STRINGS | SIFT_COMPAT_COL_DELTA_DIR)
+/* Format 2.1 manifest/relation capability bits (required to read once enabled on a 2.1 relation) */
+#define SIFT_F21_WIDE_PARTS			(UINT64CONST(1) << 8)	/* wide per-column stream parts alongside 2.0 PAX parts */
+#define SIFT_F21_LOG_MANIFEST		(UINT64CONST(1) << 9)	/* append-only log-structured manifest deltas + checkpoints */
+#define SIFT_F21_DYN_JSONB			(UINT64CONST(1) << 10)	/* dynamic per-part JSONB subcolumn shredding */
+#define SIFT_F21_BM25_64BIT			(UINT64CONST(1) << 11)	/* 64-bit BM25 segments, 128-doc BMW, FST dict, wbuf positions */
+#define SIFT_F21_COPART_HYBRID		(UINT64CONST(1) << 12)	/* co-partitioned BM25 + f2 columnar parts sharing local uint32 rowids */
+#define SIFT_F21_COMPAT_MASK		(SIFT_F21_WIDE_PARTS | SIFT_F21_LOG_MANIFEST | SIFT_F21_DYN_JSONB | SIFT_F21_BM25_64BIT | SIFT_F21_COPART_HYBRID)
+#define SIFT_KNOWN_COMPAT_MASK		(SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_NATIVE_MVCC | SIFT_COMPAT_TRACK_DELETES | SIFT_COMPAT_SCOPES | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_REMOTE_PARTS | SIFT_COMPAT_NATIVE_STRINGS | SIFT_COMPAT_COL_DELTA_DIR | SIFT_F21_COMPAT_MASK)
 
 /* Required to write: a bit this build does not know leaves the index readable and refuses a write or maintenance step */
 #define SIFT_ROCOMPAT_PREAGG_V2		(UINT64CONST(1) << 0)
@@ -72,6 +80,18 @@ typedef struct SiftMetaCommon
 
 StaticAssertDecl(sizeof(SiftMetaCommon) == 32, "SiftMetaCommon must be 32 bytes");
 StaticAssertDecl(offsetof(SiftMetaCommon, format_major) == 4, "format_major stays where the metapage of major 1 has it");
+
+static inline bool
+sift_meta_is_f21(const SiftMetaCommon *hdr)
+{
+	return hdr->format_major == SIFT_FORMAT2_MAJOR && hdr->format_minor >= SIFT_F2_FMT_2_1;
+}
+
+static inline bool
+sift_meta_has_f21_cap(const SiftMetaCommon *hdr, uint64 cap)
+{
+	return sift_meta_is_f21(hdr) && (hdr->compat_flags & cap) != 0;
+}
 
 #define SIFT_META_CRC_FROM		offsetof(SiftMetaCommon, compat_flags)
 

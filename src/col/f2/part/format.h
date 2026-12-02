@@ -16,7 +16,15 @@
 #include "core/f2/manifest/manifest.h"
 
 #define SIFT_PARTHDR_MAGIC		0x50484432U		/* "PHD2" */
-#define SIFT_PARTHDR_VERSION	1
+#define SIFT_PARTHDR_VERSION_2_0 1
+#define SIFT_PARTHDR_VERSION_2_1 2
+#define SIFT_PARTHDR_VERSION	SIFT_PARTHDR_VERSION_2_0
+
+/* Format 2.1 per-part feature capability bits stored in SiftPartHeaderData.fmt21_flags (0 on Format 2.0 parts) */
+#define SIFT_PART_F21_WIDE			(UINT32_C(1) << 0)
+#define SIFT_PART_F21_DYN_JSONB		(UINT32_C(1) << 1)
+#define SIFT_PART_F21_COPART_HYBRID	(UINT32_C(1) << 2)
+#define SIFT_PART_F21_KNOWN_MASK	(SIFT_PART_F21_WIDE | SIFT_PART_F21_DYN_JSONB | SIFT_PART_F21_COPART_HYBRID)
 
 typedef struct SiftSecDirEntry
 {
@@ -86,7 +94,7 @@ typedef struct SiftPartHeaderData
 	uint32		inline_meta_len;
 	uint32		secdir_off;
 	uint32		extents_off;
-	uint32		pad;
+	uint32		fmt21_flags;	/* Format 2.1 per-part capability bits (SIFT_PART_F21_*); 0 in Format 2.0 parts */
 } SiftPartHeaderData;
 
 StaticAssertDecl(sizeof(SiftPartHeaderData) == 104, "SiftPartHeaderData must be 104 bytes");
@@ -126,7 +134,13 @@ typedef struct SiftPartIn
 	int			inline_extent_cap;	/* the extents kept in the header page; < 0: as many as fit */
 	uint32		max_extent_blocks;	/* the most blocks one extent of the stream takes; 0: the largest class */
 	bool		bulk_tail;		/* the pages of the stream past the end of the file are written with smgr_bulk_write (core/extlock.h): a part that is written once, whole, by one backend */
+	uint32		fmt21_flags;	/* Format 2.1 per-part capability bits (SIFT_PART_F21_*); 0 for default */
 } SiftPartIn;
+
+/* Part header version (SIFT_PARTHDR_VERSION_2_0 or _2_1) to write for rel: preserves 2.0 on existing 2.0 relations unless upgraded or fmt21_flags != 0 */
+extern uint16 sift_part_write_version(Relation rel, uint32 fmt21_flags);
+/* Maps SIFT_PART_F21_* + header version to SiftPartDesc.section_flags Format 2.1 bits */
+extern uint32 sift_part_desc_f21_flags(uint16 hdr_version, uint32 fmt21_flags);
 
 /*
  * The next parts this backend writes take the blocks of their streams from these extents first (the allocator gives the rest): what moves a part to blocks below its own, which it asked
