@@ -18,6 +18,7 @@ max_connections = 80
 max_worker_processes = 24
 sift.maintenance_naptime = 200
 deadlock_timeout = '100ms'
+max_standby_streaming_delay = '5s'
 $LOAD_CONF"
 node_start lp || bail "start failed"
 
@@ -38,7 +39,7 @@ export -f $(compgen -A function)
 export TAPDIR TAP_SCRIPTS SIFT_PORT LS_LEAKS=$TAPDIR/ls.leaks
 : >"$LS_LEAKS"
 S=$(dir ls)
-LOAD_STANDBY_HOST=$S/sock LOAD_STANDBY_PORT=$(port ls) LOAD_PROMOTE="pg_ctl -D '$S/data' -w promote >/dev/null" LOAD_RESTANDBY=". '$TAP_SCRIPTS/mem/leakcheck.sh'; restandby" \
+LOAD_SCALE=$(knob LOAD_SCALE 1 0.65) LOAD_STANDBY_HOST=$S/sock LOAD_STANDBY_PORT=$(port ls) LOAD_PROMOTE="pg_ctl -D '$S/data' -w promote >/dev/null" LOAD_RESTANDBY=". '$TAP_SCRIPTS/mem/leakcheck.sh'; restandby" \
 	load_suite lp --suite repl --log "$S/postgres.log" --log "$LS_LEAKS"
 done_testing
 finish

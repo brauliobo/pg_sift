@@ -14,6 +14,7 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 set -uo pipefail
 BASE=$1
+STATS_SLEEP=${STATS_SLEEP:-5}
 declare -A peak lane_peak job_peak lane_size
 total_peak=0 rss_peak=0 at_peak= other_at_peak=
 
@@ -99,7 +100,7 @@ while [[ ! -e $BASE/logs/stats.stop ]]; do
 	running_jobs
 	rss=$(pss_mb)
 	(( rss > rss_peak )) && rss_peak=$rss
-	sleep 5 &
+	sleep "$STATS_SLEEP" &
 	SLEEP_PID=$!
 	wait "$SLEEP_PID" 2>/dev/null || true
 	SLEEP_PID=

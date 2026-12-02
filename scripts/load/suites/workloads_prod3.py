@@ -332,12 +332,15 @@ def repl_logical_rif_pk_ddl(ctx):
         raise RuntimeError('the case needs wal_level = logical')
     db.run(f"{r_tables()}; DROP PUBLICATION IF EXISTS load_pub_rif; CREATE PUBLICATION load_pub_rif FOR TABLE r_full, r_pk; "
            "SELECT 1 FROM pg_create_logical_replication_slot('load_rif', 'pgoutput'); DROP DATABASE IF EXISTS load_case_rsub WITH (FORCE); CREATE DATABASE load_case_rsub")
-    sub, end = ctx.sessions(1, "SET lock_timeout = '5s'", db='load_case_rsub', path='public')[0], time.monotonic() + CAP
+    sub, dsub = ctx.sessions(2, "SET lock_timeout = '5s'", db='load_case_rsub', path='public')
+    end = time.monotonic() + CAP
     try:
         sub.run(f"CREATE EXTENSION pg_sift; CREATE SCHEMA load_case; {r_tables(False)}; CREATE SUBSCRIPTION load_sub_rif CONNECTION '{conninfo()}' "
                 "PUBLICATION load_pub_rif WITH (create_slot = false, slot_name = 'load_rif')")
         synced = settled(end, lambda: sub.val("SELECT count(*) FROM pg_subscription_rel WHERE srsubstate <> 'r'") == '0')
         ws = ctx.sessions(3)
+        # Bound the in-phase wait below ctx.cap(2.5) and keep ddl on its own subscriber session (dsub) so a stalled apply worker never shares sub's pipe with the main thread.
+        ddl_end = min(end, time.monotonic() + 2.5 * ctx.a.scale + ctx.cap(2.5) * 0.5)
 
         def full(w, i):
             w.ids = getattr(w, 'ids', [])
@@ -358,14 +361,14 @@ def repl_logical_rif_pk_ddl(ctx):
         def ddl(w, i):
             n, cols = i // 2, ('r_full', 'r_pk')
             if i % 2 == 0:
-                sub.run('; '.join(f'ALTER TABLE load_case.{t} ADD COLUMN c{n} int DEFAULT {n}' for t in cols))
+                dsub.run('; '.join(f'ALTER TABLE load_case.{t} ADD COLUMN c{n} int DEFAULT {n}' for t in cols))
                 w.do('; '.join(f'ALTER TABLE {t} ADD COLUMN c{n} int DEFAULT {n}' for t in cols))
             else:
                 w.do('; '.join(f'ALTER TABLE {t} DROP COLUMN c{n}' for t in cols) + f"; INSERT INTO r_pk (id, grp, v, body) VALUES ({R_MARK + n}, 0, 0, 'mark')")
-                if settled(end, lambda: sub.val(f'SELECT count(*) FROM load_case.r_pk WHERE id = {R_MARK + n}') == '1'):
+                if settled(ddl_end, lambda: dsub.val(f'SELECT count(*) FROM load_case.r_pk WHERE id = {R_MARK + n}') == '1'):
                     w.ledger += 1
                     return False
-                sub.run('; '.join(f'ALTER TABLE load_case.{t} DROP COLUMN c{n}' for t in cols))
+                dsub.run('; '.join(f'ALTER TABLE load_case.{t} DROP COLUMN c{n}' for t in cols))
             time.sleep(DUTY * max(w.lat[-1:] or [12.5]) / 1000)
 
         busy = ctx.phase({'w': (ws[:1], full), 'k': (ws[1:2], keyed), 'd': (ws[2:], ddl)}, 2.5)
