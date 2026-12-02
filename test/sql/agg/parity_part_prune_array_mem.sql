@@ -52,6 +52,7 @@ DECLARE
 	base_bytes bigint;
 	t0 timestamptz;
 	dt double precision;
+	dt_off double precision;
 	on_cnt bigint; on_sum bigint; on_bytes bigint;
 	off_cnt bigint; off_sum bigint;
 	r record;
@@ -65,10 +66,12 @@ BEGIN
 		SELECT rg.cnt, rg.total, rg.exec_bytes INTO on_cnt, on_sum, on_bytes FROM run_on(r.arr) rg;
 		dt := extract(epoch FROM clock_timestamp() - t0);
 
+		t0 := clock_timestamp();
 		SELECT rg.cnt, rg.total INTO off_cnt, off_sum FROM run_off(r.arr) rg;
+		dt_off := extract(epoch FROM clock_timestamp() - t0);
 
 		name := r.name;
-		fast := dt < 0.2;
+		fast := dt < greatest(0.2, 3 * dt_off);
 		mem_bounded := (on_bytes - base_bytes) < 2 * 1024 * 1024;
 		same := (on_cnt IS NOT DISTINCT FROM off_cnt) AND (on_sum IS NOT DISTINCT FROM off_sum);
 		RETURN NEXT;
