@@ -453,6 +453,9 @@ col/f2/agg/datum.c
 col/f2/agg/source.c
 col/f2/agg/topn.c
 col/f2/agg/zones.c
+col/f2/agg/unnest/dict_emit.c
+col/f2/agg/unnest/dict_int.h
+col/f2/agg/unnest/dict_map.c
 col/f2/agg/unnest/emit.c
 col/f2/agg/unnest/json.c
 col/f2/agg/unnest/member.c
@@ -460,6 +463,8 @@ col/f2/agg/unnest/morsel.c
 col/f2/agg/unnest/int.h
 col/f2/agg/unnest/par.c
 col/f2/agg/unnest/par.h
+col/f2/agg/unnest/par_gen.c
+col/f2/agg/unnest/par_int.h
 col/f2/agg/unnest/path.c
 col/f2/vacuum/vm.c
 col/f2/vacuum/vm.h

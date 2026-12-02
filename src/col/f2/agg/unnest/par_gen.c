@@ -1,0 +1,592 @@
+/*
+ * col/f2/agg/unnest/par_gen.c - generalized compute-thread plan, worker fill (pure C, zero PG calls),
+ * and leader fold for SAGG_E_EACH / SAGG_E_EACH_TEXT, dict-derived expressions, and broadcast LEFT JOIN dims.
+ */
+/* check-memory: allow-allocs the workers follow the threads of the pool and the columns of one statement, never the rows of the table */
+#include "postgres.h"
+
+#include "catalog/pg_type_d.h"
+
+#include "agg/fsum.h"
+#include "agg/par/pinrun.h"
+#include "agg/settings.h"
+#include "agg/star/dense.h"
+#include "agg/vexpr/str.h"
+#include "col/f2/agg/unnest/par_int.h"
+#include "core/popcount.h"
+
+static inline bool
+bit_at(const uint64 *m, uint32 i)
+{
+	return m == NULL || ((m[i >> 6] >> (i & 63)) & 1);
+}
+
+static bool
+slot_to_src(const UnRun *u, int pipe_slot, Oid typid, UnParSrc *out)
+{
+	const SiftAggPipe *p = u->pipe;
+
+	if (pipe_slot < 0)
+		return false;
+	if (pipe_slot < u->ncols)
+	{
+		if (u->cols[pipe_slot].month || u->cols[pipe_slot].json || u->cols[pipe_slot].mask > 0)
+			return false;
+		*out = (UnParSrc) {.kind = UPS_ATTR,.slot = pipe_slot,.typid = typid};
+		return true;
+	}
+	if (pipe_slot < u->ncols + u->nel)
+	{
+		*out = (UnParSrc) {.kind = UPS_ELEM,.slot = pipe_slot - u->ncols,.typid = typid};
+		return true;
+	}
+	if (pipe_slot < u->ncols + u->nel + u->spec->nderive)
+	{
+		const int	dk = pipe_slot - (u->ncols + u->nel);
+
+		if (!sift_f2_unnest_dict_drv_active(u, dk))
+			return false;
+		*out = (UnParSrc) {.kind = UPS_DERIVE,.slot = dk,.typid = typid};
+		return true;
+	}
+	for (int d = 0; d < p->ndims; d++)
+	{
+		const int	pay0 = p->pay_slot[d];
+		const int	npay = u->x->dim[d].npay;
+
+		if (pipe_slot >= pay0 && pipe_slot < pay0 + npay)
+		{
+			const SiftAggClass cls = sift_agg_class(typid);
+
+			if (cls != SAGG_C_I32 && cls != SAGG_C_I64 && cls != SAGG_C_BOOL && cls != SAGG_C_F64 && cls != SAGG_C_TEXT)
+				return false;
+			*out = (UnParSrc) {.kind = UPS_DIM,.slot = d,.pay = pipe_slot - pay0,.typid = typid};
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool
+src_type_int_class(Oid typid)
+{
+	const SiftAggClass cls = sift_agg_class(typid);
+
+	return cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL;
+}
+
+bool
+sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *plan)
+{
+	const SiftAggSpec *sp;
+	const SiftAggPipe *p;
+	const SiftAggExt *x;
+
+	if (u == NULL || u->pipe == NULL)
+		return false;
+	sp = u->spec;
+	p = u->pipe;
+	x = u->x;
+	if (sp->is_table || sp->nparts != 0 || sp->rows || sp->nsets != 0 || sp->nbins != 0 ||
+		sp->nfilters != 0 || sp->lock_k != 0 || sp->affine || sp->jsonqual != NIL || OidIsValid(sp->text_indexoid) ||
+		sp->naggs < 1 || sp->naggs > SIFT_PAR_WORD_AGGS || sp->topk != 0 || sp->nkeys > SIFT_PAR_GROUP_MAX_KEYS ||
+		x->series.lo > 0 || x->elem.semi || x->resid != NIL || x->jexpr != NIL || x->ndims > SIFT_STAR_MAX_DIMS ||
+		p->rows != NULL || u->ncols > SIFT_UN_COLS_MAX)
+		return false;
+	*sh = (SiftParWordShape) {.nk = sp->nkeys};
+	*plan = (UnParPlan) {.active = true,.ndims = x->ndims};
+	for (int d = 0; d < x->ndims; d++)
+	{
+		const SiftAggXDim *xd = &x->dim[d];
+
+		if ((xd->mode != SAGG_J_LEFT_EQUI && xd->mode != SAGG_J_INNER_EQUI) || x->on[d] != NIL ||
+			p->found[d] != NULL || p->nparts[d] != 1 || p->dim[d] == NULL ||
+			sift_star_period(xd->mode) || xd->first_row || xd->probed)
+			return false;
+		plan->dim[d] = p->dim[d];
+		plan->dmode[d] = xd->mode;
+		plan->dnkeys[d] = xd->nkeys;
+		if (d == 0 && sift_f2_unnest_dict_dim_1key(u))
+		{
+			plan->dict_dim0 = true;
+			continue;
+		}
+		for (int k = 0; k < xd->nkeys; k++)
+		{
+			if (xd->kx[k] == 0)
+			{
+				if (!slot_to_src(u, p->fslot[d][k], xd->ftype[k], &plan->dkey[d][k]))
+					return false;
+			}
+			else
+			{
+				int			aslot,
+							ak,
+							ek;
+
+				if (d != 0 || !sift_f2_unnest_dict_dim_2key(u, &aslot, &ak, &ek) || k != ek)
+					return false;
+				plan->dkey[d][k] = (UnParSrc) {.kind = UPS_DIM_KEXPR,.typid = xd->ftype[k]};
+			}
+		}
+	}
+	for (int i = 0; i < sp->nkeys; i++)
+	{
+		const SiftAggCol *c = &sp->key[i];
+		const SiftAggClass cls = sift_agg_class(c->typid);
+
+		if (sift_agg_key_generic(sp, c) || !slot_to_src(u, p->key_slot[i], c->typid, &plan->key[i]))
+			return false;
+		if (cls == SAGG_C_TEXT)
+			sh->gs.strs |= 1 << i;
+		else if (!src_type_int_class(c->typid))
+			return false;
+	}
+	for (int j = 0; j < sp->naggs; j++)
+	{
+		const SiftAggCall *a = &sp->agg[j];
+		UnParAgg   *pa = &plan->agg[j];
+
+		sh->n_slot[j] = sh->v_slot[j] = -1;
+		if (a->fclause != 0 || a->nxcols != 0)
+			return false;
+		pa->kind = a->kind;
+		pa->n_slot = pa->v_slot = -1;
+		if (a->kind == SAGG_COUNT_STAR)
+			continue;
+		if (!slot_to_src(u, p->arg_slot[j], a->arg.typid, &pa->src))
+			return false;
+		if (a->kind == SAGG_COUNT)
+		{
+			if (sh->nsum + 1 > SIFT_PAR_GROUP_MAX_SUM)
+				return false;
+			pa->n_slot = sh->n_slot[j] = sh->nsum++;
+			continue;
+		}
+		if (a->kind != SAGG_SUM && a->kind != SAGG_AVG)
+			return false;
+		if (a->arg.typid == FLOAT8OID)
+		{
+			if (sift_agg_exact_float || sh->nsum + 4 > SIFT_PAR_GROUP_MAX_SUM)
+				return false;
+			pa->is_float = true;
+			pa->v_slot = sh->v_slot[j] = sh->nsum;
+			sh->gs.float_sums |= (uint16) (1u << sh->nsum);
+			sh->nsum += 4;
+		}
+		else if (a->arg.typid == INT8OID)
+		{
+			if (sh->nsum + 3 > SIFT_PAR_GROUP_MAX_SUM)
+				return false;
+			pa->is_wide = true;
+			pa->n_slot = sh->n_slot[j] = sh->nsum++;
+			pa->v_slot = sh->v_slot[j] = sh->nsum;
+			sh->gs.wide_sums |= (uint16) (1u << sh->nsum);
+			sh->nsum += 2;
+		}
+		else if (a->arg.typid == INT2OID || a->arg.typid == INT4OID)
+		{
+			if (sh->nsum + 2 > SIFT_PAR_GROUP_MAX_SUM)
+				return false;
+			pa->n_slot = sh->n_slot[j] = sh->nsum++;
+			pa->v_slot = sh->v_slot[j] = sh->nsum++;
+		}
+		else
+			return false;
+	}
+	sh->gs.nk = Max(sp->nkeys, 1);
+	sh->gs.nsum = sh->nsum;
+	return sift_par_group_spec_holds(&sh->gs);
+}
+
+bool
+sift_f2_unnest_par_ok(const UnRun *u)
+{
+	SiftParWordShape sh;
+	UnParPlan	plan;
+
+	return sift_par_unnest_shape(u->spec, &sh) || sift_f2_unnest_par_build_plan(u, &sh, &plan);
+}
+
+UnParWorker *
+sift_f2_unnest_par_worker_new(MemoryContext cx, const SiftParWordShape *sh)
+{
+	UnParWorker *w = MemoryContextAllocAligned(cx, sizeof(UnParWorker), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+
+	for (int j = 0; j < sh->gs.nk; j++)
+		if (sift_par_group_is_str(&sh->gs, j))
+			w->str[j] = MemoryContextAlloc(cx, (size_t) SIFT_UN_PAIRS_MAX * sizeof(SiftStrRef));
+		else
+			w->key[j] = MemoryContextAlloc(cx, (size_t) SIFT_UN_PAIRS_MAX * sizeof(uint64));
+	for (int m = 0; m < sh->nsum; m++)
+		w->arg[m] = MemoryContextAlloc(cx, (size_t) SIFT_UN_PAIRS_MAX * sizeof(uint64));
+	return w;
+}
+
+static inline void
+read_src_cell(const UnParPlan *plan, const UnParSlot *sl, const UnParSrc *s, uint32 pidx, uint32 eidx, const uint32 match[SIFT_STAR_MAX_DIMS],
+			  bool *valid_out, int64 *i_out, double *f_out, SiftStrRef *str_out)
+{
+	const SiftVec *v;
+	uint32		idx;
+
+	switch (s->kind)
+	{
+		case UPS_ATTR:
+			v = &sl->base.col[s->slot];
+			idx = pidx;
+			*valid_out = v->all_valid || bit_at(v->valid, idx);
+			break;
+		case UPS_ELEM:
+			if (eidx == SIFT_UNNEST_NONE)
+			{
+				*valid_out = false;
+				return;
+			}
+			v = &sl->base.elem[s->slot];
+			idx = eidx;
+			*valid_out = v->all_valid || bit_at(v->valid, idx);
+			break;
+		case UPS_DERIVE:
+			{
+				const uint32 code = eidx == SIFT_UNNEST_NONE ? sl->dict_n : sl->dict_codes[eidx];
+				const SiftVecType t = sl->drv_type[s->slot];
+
+				*valid_out = ((sl->drv_valid[s->slot][code >> 6] >> (code & 63)) & 1) != 0;
+				if (!*valid_out)
+					return;
+				if (t == SVEC_STRVIEW)
+				{
+					const SiftStrView *sv = &((const SiftStrView *) sl->drv_data[s->slot])[code];
+
+					*str_out = (SiftStrRef) {(const uint8 *) sift_vstr_bytes(sv), sv->len};
+				}
+				else if (t == SVEC_F64)
+					*f_out = ((const double *) sl->drv_data[s->slot])[code];
+				else if (t == SVEC_I32)
+					*i_out = ((const int32 *) sl->drv_data[s->slot])[code];
+				else if (t == SVEC_BOOL)
+					*i_out = ((const uint8 *) sl->drv_data[s->slot])[code];
+				else
+					*i_out = ((const int64 *) sl->drv_data[s->slot])[code];
+				return;
+			}
+		case UPS_DIM:
+			{
+				const SiftStarDim *dim = plan->dim[s->slot];
+				const uint32 row = match[s->slot];
+				const int	pay = s->pay;
+
+				if (row == 0 || sift_star_pay_null(dim, pay, row - 1))
+				{
+					*valid_out = false;
+					return;
+				}
+				*valid_out = true;
+				if (dim->shape.pcls[pay] == SSC_STR)
+				{
+					const uint64 off = sift_star_pay_bits(dim, pay, row - 1);
+					const uint32 len = sift_star_pay_len(dim, pay, row - 1);
+
+					*str_out = (SiftStrRef) {(const uint8 *) (dim->arena + off), len};
+				}
+				else if (dim->shape.pcls[pay] == SSC_F64)
+				{
+					const uint64 bits = sift_star_pay_bits(dim, pay, row - 1);
+
+					memcpy(f_out, &bits, sizeof(double));
+				}
+				else
+					*i_out = (int64) sift_star_pay_bits(dim, pay, row - 1);
+				return;
+			}
+		default:
+			*valid_out = false;
+			return;
+	}
+	if (!*valid_out)
+		return;
+	if (v->type == SVEC_STRVIEW)
+	{
+		const SiftStrView *sv = &((const SiftStrView *) v->data)[idx];
+
+		*str_out = (SiftStrRef) {(const uint8 *) sift_vstr_bytes(sv), sv->len};
+	}
+	else if (v->type == SVEC_F64)
+		*f_out = ((const double *) v->data)[idx];
+	else if (v->type == SVEC_I32)
+		*i_out = ((const int32 *) v->data)[idx];
+	else if (v->type == SVEC_BOOL)
+		*i_out = ((const uint8 *) v->data)[idx];
+	else
+		*i_out = ((const int64 *) v->data)[idx];
+}
+
+static bool
+build_probe_vec(const UnParPlan *plan, UnParWorker *w, const UnParSlot *sl, int k, const UnParSrc *src, uint32 m)
+{
+	SiftVec	   *v = &w->dkey_v[k];
+	uint64	   *valid = w->dkey_valid[k];
+	bool		all_valid = true;
+
+	memset(valid, 0, SIFT_VEC_WORDS * sizeof(uint64));
+	if (src->kind == UPS_DIM_KEXPR)
+	{
+		const size_t kw = sl->kexpr_width;
+		const bool	is_str = sl->kexpr_type == SVEC_STRVIEW;
+
+		if (!sl->has_kexpr)
+			return false;
+		for (uint32 i = 0; i < m; i++)
+		{
+			const uint32 e = w->eidx[i];
+			const uint32 code = e == SIFT_UNNEST_NONE ? sl->dict_n : sl->dict_codes[e];
+
+			if ((sl->kexpr_valid[code >> 6] >> (code & 63)) & 1)
+			{
+				valid[i >> 6] |= UINT64CONST(1) << (i & 63);
+				if (is_str)
+					w->dkey_s[k][i] = ((const SiftStrView *) sl->kexpr_data)[code];
+				else if (sl->kexpr_type == SVEC_I32)
+					w->dkey_i[k][i] = ((const int32 *) sl->kexpr_data)[code];
+				else if (sl->kexpr_type == SVEC_BOOL)
+					w->dkey_i[k][i] = ((const uint8 *) sl->kexpr_data)[code];
+				else
+					memcpy(&w->dkey_i[k][i], (const char *) sl->kexpr_data + (size_t) code * kw, Min(kw, sizeof(int64)));
+			}
+			else
+				all_valid = false;
+		}
+		*v = (SiftVec) {.type = is_str ? SVEC_STRVIEW : SVEC_I64,.data = is_str ? (void *) w->dkey_s[k] : (void *) w->dkey_i[k],
+			.valid = valid,.len = (uint16) m,.all_valid = all_valid,.dense = true};
+		return true;
+	}
+	if (src->kind == UPS_ATTR || src->kind == UPS_ELEM || src->kind == UPS_DERIVE)
+	{
+		const SiftAggClass cls = sift_agg_class(src->typid);
+		const bool	is_str = cls == SAGG_C_TEXT;
+		uint32		dummy[SIFT_STAR_MAX_DIMS] = {0};
+
+		for (uint32 i = 0; i < m; i++)
+		{
+			bool		ok = false;
+			int64		iv = 0;
+			double		fv = 0;
+			SiftStrRef	sr = {0};
+
+			read_src_cell(plan, sl, src, w->pidx[i], w->eidx[i], dummy, &ok, &iv, &fv, &sr);
+			if (ok)
+			{
+				valid[i >> 6] |= UINT64CONST(1) << (i & 63);
+				if (is_str)
+					w->dkey_s[k][i] = sift_vstr_make((const char *) sr.p, sr.len);
+				else
+					w->dkey_i[k][i] = iv;
+			}
+			else
+				all_valid = false;
+		}
+		*v = (SiftVec) {.type = is_str ? SVEC_STRVIEW : SVEC_I64,.data = is_str ? (void *) w->dkey_s[k] : (void *) w->dkey_i[k],
+			.valid = valid,.len = (uint16) m,.all_valid = all_valid,.dense = true};
+		return true;
+	}
+	return false;
+}
+
+bool
+sift_f2_unnest_par_gen_fill(const SiftAggSpec *spec, const SiftParWordShape *sh, const UnParPlan *plan,
+							bool left, UnParWorker *w, const UnParSlot *sl, SiftParGroupBatch *out, SiftErr *err)
+{
+	const SiftArrayLayout lay = {.n_parents = sl->base.n,.n_elems = sl->base.nelems,
+		.block_elem_off = sl->base.block_off,.lengths = sl->base.lengths,.offsets = sl->base.offsets};
+	const SiftUnnestIn in = {.lay = &lay,.parent_mask = sl->base.mask,.elem_mask = sl->base.emask,
+		.doc_valid = sl->base.doc_valid,.left = left};
+	SiftUnnestCursor cur = {0};
+	uint64		none[SIFT_VEC_WORDS];
+	uint32		out_n = 0;
+
+	if (sl->serial_only)
+		return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "non-dict granule"), false;
+	while (!sift_unnest_done(&in, &cur))
+	{
+		const uint32 m = sift_unnest_expand(&in, &cur, w->pidx, w->eidx, SIFT_VEC_LEN, none);
+		const uint32 words = (m + 63) / 64;
+
+		if (m == 0)
+			continue;
+		memset(w->active, 0, sizeof(w->active));
+		for (uint32 i = 0; i < m; i++)
+			w->active[i >> 6] |= UINT64CONST(1) << (i & 63);
+		for (int d = 0; d < plan->ndims; d++)
+		{
+			const SiftStarDim *dim = plan->dim[d];
+
+			if (d == 0 && plan->dict_dim0)
+			{
+				if (!sl->has_dict_dim)
+					return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "missing dict dim"), false;
+				for (uint32 i = 0; i < m; i++)
+				{
+					const uint32 e = w->eidx[i];
+					const uint32 code = e == SIFT_UNNEST_NONE ? sl->dict_n : sl->dict_codes[e];
+
+					w->match[0][i] = sl->dim_row[code];
+					if (sl->dim_multi[code])
+						return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "multi-match dimension key"), false;
+				}
+			}
+			else
+			{
+				SiftStarProbe pr = {.n = (uint16) m,.active = w->active};
+
+				for (int k = 0; k < plan->dnkeys[d]; k++)
+				{
+					if (!build_probe_vec(plan, w, sl, k, &plan->dkey[d][k], m))
+						return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "unsupported probe key"), false;
+					pr.key[k] = &w->dkey_v[k];
+				}
+				sift_star_probe(dim, &pr, w->match[d]);
+				if (!dim->unique_keys)
+				{
+					for (uint32 i = 0; i < m; i++)
+						if (w->match[d][i] != 0 && dim->next[w->match[d][i] - 1] != 0)
+							return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "multi-match dimension key"), false;
+				}
+			}
+			if (plan->dmode[d] == SAGG_J_INNER_EQUI)
+				for (uint32 i = 0; i < m; i++)
+					if (w->match[d][i] == 0)
+						w->active[i >> 6] &= ~(UINT64CONST(1) << (i & 63));
+		}
+		for (uint32 ww = 0; ww < words; ww++)
+			for (uint64 bits = w->active[ww]; bits != 0; bits &= bits - 1)
+			{
+				const uint32 i = ww * 64 + (uint32) __builtin_ctzll(bits);
+				uint32		pmatch[SIFT_STAR_MAX_DIMS];
+
+				if (out_n >= SIFT_UN_PAIRS_MAX)
+					return sift_err_fill(err, SIFT_ERR_ARENA_FULL, 0, 0, "the pairs of the item are more than the sink holds"), false;
+				for (int d = 0; d < plan->ndims; d++)
+					pmatch[d] = w->match[d][i];
+				if (sh->nk == 0)
+					w->key[0][out_n] = 0;
+				for (int j = 0; j < sh->nk; j++)
+				{
+					bool		ok = false;
+					int64		iv = 0;
+					double		fv = 0;
+					SiftStrRef	sr = {0};
+
+					read_src_cell(plan, sl, &plan->key[j], w->pidx[i], w->eidx[i], pmatch, &ok, &iv, &fv, &sr);
+					if (sift_par_group_is_str(&sh->gs, j))
+						w->str[j][out_n] = ok ? sr : (SiftStrRef) {NULL, SIFT_STR_NULL};
+					else
+					{
+						const uint64 kw = ok ? ((uint64) iv ^ SIGN_FLIP) : NULL_WORD;
+
+						if (ok && kw == NULL_WORD)
+							return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "the NULL key word is the scan's"), false;
+						w->key[j][out_n] = kw;
+					}
+				}
+				for (int a = 0; a < spec->naggs; a++)
+				{
+					const UnParAgg *pa = &plan->agg[a];
+					bool		ok = false;
+					int64		iv = 0;
+					double		fv = 0;
+					SiftStrRef	sr = {0};
+
+					if (pa->kind == SAGG_COUNT_STAR)
+						continue;
+					read_src_cell(plan, sl, &pa->src, w->pidx[i], w->eidx[i], pmatch, &ok, &iv, &fv, &sr);
+					if (pa->kind == SAGG_COUNT)
+					{
+						w->arg[pa->n_slot][out_n] = ok ? 1 : 0;
+						continue;
+					}
+					if (pa->is_float)
+					{
+						AggAcc		acc = {0};
+
+						if (ok)
+						{
+							acc.n = 1;
+							fsum_add(&acc, fv);
+						}
+						w->arg[pa->v_slot + 0][out_n] = (uint64) acc.n;
+						w->arg[pa->v_slot + 1][out_n] = acc.v0;
+						w->arg[pa->v_slot + 2][out_n] = (uint64) acc.v1;
+						w->arg[pa->v_slot + 3][out_n] = (uint64) acc.aux;
+					}
+					else
+					{
+						w->arg[pa->n_slot][out_n] = ok ? 1 : 0;
+						w->arg[pa->v_slot][out_n] = ok ? (uint64) iv : 0;
+						if (pa->is_wide)
+							w->arg[pa->v_slot + 1][out_n] = ok ? (uint64) (iv >> 63) : 0;
+					}
+				}
+				out_n++;
+			}
+	}
+	out->n = out_n;
+	for (int j = 0; j < SIFT_PAR_GROUP_MAX_KEYS; j++)
+	{
+		out->key[j] = w->key[j];
+		out->str[j] = w->str[j];
+	}
+	for (int m = 0; m < sh->nsum; m++)
+		out->arg[m] = w->arg[m];
+	return true;
+}
+
+void
+sift_f2_unnest_par_gen_fold(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParWordShape *sh,
+							const UnParPlan *plan, const SiftParGroupRow *row)
+{
+	int64		key[SIFT_AGG_MAX_KEYS] = {0};
+	SiftAggStrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
+	SiftAggAccIn acc[SIFT_PAR_WORD_AGGS];
+	uint64		nulls = 0;
+
+	for (int i = 0; i < sh->nk; i++)
+	{
+		const bool	text = sift_par_group_is_str(&sh->gs, i);
+		const bool	null = text ? row->str[i].len == SIFT_STR_NULL : row->key[i] == NULL_WORD;
+
+		nulls |= (uint64) null << i;
+		if (text)
+			str[i] = (SiftAggStrIn) {(const char *) row->str[i].p, row->str[i].len};
+		else
+			key[i] = null ? 0 : (int64) (row->key[i] ^ SIGN_FLIP);
+	}
+	for (int j = 0; j < spec->naggs; j++)
+	{
+		const UnParAgg *pa = &plan->agg[j];
+
+		acc[j] = (SiftAggAccIn) {.n = (int64) (pa->n_slot >= 0 ? row->sum[pa->n_slot] : row->count)};
+		if (pa->v_slot >= 0)
+		{
+			if (pa->is_float)
+			{
+				acc[j].n = (int64) row->sum[pa->v_slot + 0];
+				acc[j].v0 = row->sum[pa->v_slot + 1];
+				acc[j].v1 = (int64) row->sum[pa->v_slot + 2];
+				acc[j].aux = (int64) row->sum[pa->v_slot + 3];
+				acc[j].fsum = true;
+			}
+			else if (pa->is_wide)
+			{
+				acc[j].v0 = row->sum[pa->v_slot];
+				acc[j].v1 = (int64) row->sum[pa->v_slot + 1];
+			}
+			else
+			{
+				acc[j].v0 = row->sum[pa->v_slot];
+				acc[j].v1 = (int64) acc[j].v0 < 0 ? -1 : 0;
+			}
+		}
+	}
+	sift_agg_group_fold_rec(g, key, str, nulls, acc);
+}
