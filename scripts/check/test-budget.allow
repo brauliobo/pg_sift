@@ -12,7 +12,6 @@ sql	agg/combo/row.sql	1	predates the budget of test/README.md
 sql	agg/correlated/fanout.sql	1	predates the budget of test/README.md
 sql	agg/cost/speed.sql	1	predates the budget of test/README.md
 sql	agg/ctas_event_trigger.sql	1	predates the budget of test/README.md
-sql	agg/cte/scalar_consumers.sql	1	predates the budget of test/README.md
 sql	agg/cte/scope_lineage.sql	1	predates the budget of test/README.md
 sql	agg/derived_correlation.sql	1	predates the budget of test/README.md
 sql	agg/dict/blocks_lazy.sql	1	predates the budget of test/README.md
@@ -98,7 +97,6 @@ sql	agg/stats.sql	1	predates the budget of test/README.md
 sql	agg/subplan_lookup_cost.sql	2	predates the budget of test/README.md
 sql	agg/sum/int_expr.sql	1	predates the budget of test/README.md
 sql	agg/topn/cost_plan_suite.sql	2	predates the budget of test/README.md
-sql	agg/topn/offset_ties_suite.sql	1	predates the budget of test/README.md
 sql	agg/unique_key_in_list.sql	1	predates the budget of test/README.md
 sql	agg/core_suite.sql	2	predates the budget of test/README.md
 sql	agg/par/topk_ext.sql	1	predates the budget of test/README.md
@@ -225,7 +223,6 @@ sql	col/range_count_dirty.sql	1	predates the budget of test/README.md
 sql	col/range_order.sql	1	predates the budget of test/README.md
 sql	col/rewrite_cut.sql	1	predates the budget of test/README.md
 sql	col/rewrite_roll.sql	2	predates the budget of test/README.md
-sql	col/scan/key_range.sql	2	predates the budget of test/README.md
 sql	col/scope/build_rule.sql	1	predates the budget of test/README.md
 sql	col/scope/par_estimate.sql	1	predates the budget of test/README.md
 sql	col/scope/patch/members.sql	1	predates the budget of test/README.md
@@ -302,7 +299,6 @@ sql	table/bulk/runs.sql	1	predates the budget of test/README.md
 sql	table/filter.sql	1	predates the budget of test/README.md
 sql	table/hot_sift_index.sql	1	predates the budget of test/README.md
 sql	table/key_order.sql	2	predates the budget of test/README.md
-sql	table/key.sql	1	predates the budget of test/README.md
 sql	table/lists_runs.sql	1	predates the budget of test/README.md
 sql	table/maintain.sql	4	predates the budget of test/README.md
 sql	table/partitions.sql	1	predates the budget of test/README.md

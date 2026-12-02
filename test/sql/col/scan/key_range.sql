@@ -9,19 +9,19 @@ SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
 SET sift.async_maintenance = off;
-SET sift.test_col_segment_kb = 1024;
-SET sift.test_col_partition_kb = 64;
+SET sift.test_col_segment_kb = 256;
+SET sift.test_col_partition_kb = 12;
 SET sift.test_col_net = off;
 SET statement_timeout = '120s';
 
 CREATE FUNCTION make(depth int) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE t text := 'k' || depth;
 BEGIN
-	EXECUTE format('CREATE TABLE %I (id int PRIMARY KEY, a int NOT NULL, b int NOT NULL, c int NOT NULL, d int NOT NULL, v int, w int) WITH (autovacuum_enabled = false)', t);
+	EXECUTE format('CREATE TABLE %I (id int PRIMARY KEY, a int NOT NULL, b int NOT NULL, c int NOT NULL, d int NOT NULL, v int, w int) WITH (autovacuum_enabled = false, fillfactor = 12)', t);
 	EXECUTE format($i$INSERT INTO %I SELECT g, 1 + g %% 3, 1 + (g::bigint * 7919 %% 5)::int, (g::bigint * 2654435761 %% 4294967296 / 65536)::int %% 4000, g %% 7, g %% 100,
-		(g::bigint * 40503 %% 1000003)::int FROM generate_series(1, 80000) g$i$, t);
-	EXECUTE format('INSERT INTO %I SELECT 80000 + g, 4, 1, g, 0, 0, g FROM generate_series(1, 2000) g', t);
-	EXECUTE format('INSERT INTO %I SELECT 100000 + g, 5, 1, 1, g %% 7, g %% 100, g FROM generate_series(1, 32000) g', t);
+		(g::bigint * 40503 %% 1000003)::int FROM generate_series(1, 22000) g$i$, t);
+	EXECUTE format('INSERT INTO %I SELECT 80000 + g, 4, 1, g, 0, 0, g FROM generate_series(1, 600) g', t);
+	EXECUTE format('INSERT INTO %I SELECT 100000 + g, 5, 1, 1, g %% 7, g %% 100, g FROM generate_series(1, 8000) g', t);
 	EXECUTE format('CREATE INDEX %I ON %I USING sift_col (id, a, b, c, d, v, w) WITH (key_cut = %L, dead_rewrite_pct = 100)', t || '_ix', t,
 		(SELECT string_agg(l, ', ') FROM unnest((ARRAY['a', 'b', 'c', 'd'])[1:depth]) l));
 	EXECUTE format('DELETE FROM %I WHERE id %% 50 = 7', t);
@@ -30,7 +30,7 @@ CREATE FUNCTION settle(depth int) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE t text := 'k' || depth;
 BEGIN
 	PERFORM sift.col_maintain(t || '_ix');
-	EXECUTE format('INSERT INTO %I SELECT 200000 + g, 1 + g %% 3, 2, g %% 4000, g %% 7, 1, g FROM generate_series(1, 3000) g', t);
+	EXECUTE format('INSERT INTO %I SELECT 200000 + g, 1 + g %% 3, 2, g %% 4000, g %% 7, 1, g FROM generate_series(1, 600) g', t);
 END $$;
 SELECT make(d) FROM generate_series(1, 4) d;
 SELECT format('VACUUM (FREEZE, DISABLE_PAGE_SKIPPING, INDEX_CLEANUP ON, ANALYZE) k%s', d) FROM generate_series(1, 4) d \gexec
@@ -123,11 +123,11 @@ END $$;
 SELECT depth, n, same_as_full, same_as_heap, via_index FROM joined ORDER BY depth, n;
 
 -- float and numeric keys: a NaN (which sorts after every number, and is stored as a NULL) and the two zeros answer as the heap does
-CREATE TABLE kf (id int PRIMARY KEY, f float8 NOT NULL, n numeric(12, 2) NOT NULL, w int) WITH (autovacuum_enabled = false);
+CREATE TABLE kf (id int PRIMARY KEY, f float8 NOT NULL, n numeric(12, 2) NOT NULL, w int) WITH (autovacuum_enabled = false, fillfactor = 20);
 INSERT INTO kf SELECT g, CASE WHEN g % 97 = 0 THEN 'NaN'::float8 WHEN g % 3 = 0 THEN '-0'::float8 WHEN g % 3 = 1 THEN 0::float8 ELSE (g % 50 + 1)::float8 END,
-	CASE WHEN g % 83 = 0 THEN 'NaN'::numeric ELSE (g % 40)::numeric END, g FROM generate_series(1, 100000) g;
+	CASE WHEN g % 83 = 0 THEN 'NaN'::numeric ELSE (g % 40)::numeric END, g FROM generate_series(1, 20000) g;
 CREATE INDEX kf_f ON kf USING sift_col (id, f, w) WITH (key_cut = 'f');
-CREATE TABLE kn (id int PRIMARY KEY, f float8 NOT NULL, n numeric(12, 2) NOT NULL, w int) WITH (autovacuum_enabled = false);
+CREATE TABLE kn (id int PRIMARY KEY, f float8 NOT NULL, n numeric(12, 2) NOT NULL, w int) WITH (autovacuum_enabled = false, fillfactor = 20);
 INSERT INTO kn SELECT * FROM kf;
 CREATE INDEX kn_n ON kn USING sift_col (id, n, w) WITH (key_cut = 'n');
 VACUUM (FREEZE, ANALYZE) kf;
@@ -145,6 +145,7 @@ SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
 SET min_parallel_index_scan_size = 0;
+SET sift.test_agg_par_min_rows = 0;
 CREATE FUNCTION in_workers(q text, open_all bool, OUT workers bool, OUT rows text) LANGUAGE plpgsql AS $$
 DECLARE line text;
 BEGIN

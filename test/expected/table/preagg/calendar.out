@@ -3,8 +3,8 @@
 -- (date_trunc, extract, ::date), a range on the column or a test of its calendar parts is answered from them. Every query runs three ways, which must give
 -- the same rows: from the pre-aggregates, scanning every unit (sift.agg_preagg off), and the plain plan (sift.enable_agg off). `pre` says how many units
 -- the first one answered from metadata: all, some, none of those it reads (a unit its zones rule out is not read; 'scan': no Sift Aggregate node).
--- Size, 16 s of CPU: tcy has 150000 rows (8 units in more than one segment) so that a range that cuts a day leaves some units without rows in it, which is 'some' of shapes 24, 27
--- and 46, and tcm has them too; tcd has 60000, which is as many units as it needs.
+-- Size: a pad column widens vblocks so multi-unit tables need ~4x fewer rows; tcy has 32000 rows (multi-unit across segments) so that a range that cuts a day leaves some units without rows in it, which is 'some' of shapes 24, 27
+-- and 46, and tcm has them too; tcd has 15000, which is as many units as it needs.
 -- A heap snapshot supplies the plain answers for each table, data version and time zone. VACUUM and rollback reuse answers for unchanged rows.
 -- The states of the data below (write buffer, tombstones, a transaction's rows) re-check 15 of the 48 shapes.
 SET client_min_messages = warning;
@@ -14,9 +14,9 @@ SET sift.test_create_format1 = on;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET cpu_tuple_cost = 0.5;
-CREATE TABLE tcd (id int, ts timestamp, d date, tz timestamptz, cat int, amt numeric(10,2), qty int, f float8) USING sift_table;
-CREATE TABLE tcm (LIKE tcd) USING sift_table;
-CREATE TABLE tcy (LIKE tcd) USING sift_table;
+CREATE TABLE tcd (id int, ts timestamp, d date, tz timestamptz, cat int, amt numeric(10,2), qty int, f float8, pad text DEFAULT repeat('x', 240)) USING sift_table;
+CREATE TABLE tcm (LIKE tcd INCLUDING DEFAULTS) USING sift_table;
+CREATE TABLE tcy (id int, ts timestamp, d date, tz timestamptz, cat int, amt numeric(10,2), qty int, f float8, pad bytea DEFAULT 'x'::bytea) USING sift_table;
 CREATE FUNCTION pm_rows(q text, pre bool, push bool) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.rows_agg_preagg_and_pushdown(q, pre, push) $$;
 -- the granules the Sift Aggregate node reads (scanned or answered from the pre-aggregates, not those its zones rule out) and those it answered from the pre-aggregates (NULL: no Sift Aggregate,
 -- or the query fails)
@@ -38,19 +38,28 @@ EXCEPTION WHEN OTHERS THEN
 	pre := NULL;
 END $$;
 -- the rows of a table in a window of days from a day: a timestamp, a date and a timestamptz of the same instants, NULLs in every column
-CREATE FUNCTION pm_fill(tbl regclass, base timestamp, span int, lo int, hi int) RETURNS void LANGUAGE plpgsql AS $$
+CREATE FUNCTION pm_fill(tbl regclass, base timestamp, span int, lo int, hi int, step int DEFAULT 1, pad_expr text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
-	EXECUTE format($q$INSERT INTO %s SELECT i,
-		CASE WHEN i %% 23 = 0 THEN NULL ELSE %L::timestamp + (i::bigint * 20011 %% (%s::bigint * 86400)) * interval '1 second' END,
-		CASE WHEN i %% 29 = 0 THEN NULL ELSE %L::date + (i::bigint * 7919 %% %s)::int END,
-		CASE WHEN i %% 31 = 0 THEN NULL ELSE (%L::timestamp AT TIME ZONE 'UTC') + (i::bigint * 10007 %% (%s::bigint * 86400)) * interval '1 second' END,
-		i %% 10, CASE WHEN i %% 37 = 0 THEN NULL ELSE ((i::bigint * 37) %% 100000)::numeric / 100 END, i %% 7, i / 8.0
-		FROM generate_series(%s, %s) i$q$, tbl, base, span, base, span, base, span, lo, hi);
+	IF pad_expr IS NULL THEN
+		EXECUTE format($q$INSERT INTO %s (id, ts, d, tz, cat, amt, qty, f) SELECT i,
+			CASE WHEN i %% 23 = 0 THEN NULL ELSE %L::timestamp + (i::bigint * 20011 %% (%s::bigint * 86400)) * interval '1 second' END,
+			CASE WHEN i %% 29 = 0 THEN NULL ELSE %L::date + (i::bigint * 7919 %% %s)::int END,
+			CASE WHEN i %% 31 = 0 THEN NULL ELSE (%L::timestamp AT TIME ZONE 'UTC') + (i::bigint * 10007 %% (%s::bigint * 86400)) * interval '1 second' END,
+			i %% 10, CASE WHEN i %% 37 = 0 THEN NULL ELSE ((i::bigint * 37) %% 100000)::numeric / 100 END, i %% 7, i / 8.0
+			FROM generate_series(%s, %s, %s) i$q$, tbl, base, span, base, span, base, span, lo, hi, step);
+	ELSE
+		EXECUTE format($q$INSERT INTO %s SELECT i,
+			CASE WHEN i %% 23 = 0 THEN NULL ELSE %L::timestamp + (i::bigint * 20011 %% (%s::bigint * 86400)) * interval '1 second' END,
+			CASE WHEN i %% 29 = 0 THEN NULL ELSE %L::date + (i::bigint * 7919 %% %s)::int END,
+			CASE WHEN i %% 31 = 0 THEN NULL ELSE (%L::timestamp AT TIME ZONE 'UTC') + (i::bigint * 10007 %% (%s::bigint * 86400)) * interval '1 second' END,
+			i %% 10, CASE WHEN i %% 37 = 0 THEN NULL ELSE ((i::bigint * 37) %% 100000)::numeric / 100 END, i %% 7, i / 8.0, %s
+			FROM generate_series(%s, %s, %s) i$q$, tbl, base, span, base, span, base, span, pad_expr, lo, hi, step);
+	END IF;
 END $$;
 -- the leap days of 1900 (not), 2000 and 2024, the weeks that belong to the year before or after (ISO years 2015 to 2021), century ends
 CREATE FUNCTION pm_edges(tbl regclass, lo timestamp, hi timestamp) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
-	EXECUTE format($q$INSERT INTO %s SELECT 800000 + row_number() OVER (ORDER BY t), t, t::date, t AT TIME ZONE 'UTC', 1, 1.5, 1, 1.5
+	EXECUTE format($q$INSERT INTO %s (id, ts, d, tz, cat, amt, qty, f) SELECT 800000 + row_number() OVER (ORDER BY t), t, t::date, t AT TIME ZONE 'UTC', 1, 1.5, 1, 1.5
 		FROM unnest(ARRAY['1899-12-31 23:59:59.999999', '1900-02-28 23:59:59', '1900-03-01', '1999-12-31 23:59:59', '2000-01-01', '2000-01-02', '2000-01-03', '2000-02-28 12:00',
 			'2000-02-29 23:59:59', '2000-03-01', '2000-12-31 23:59:59', '2001-01-01', '2001-12-30', '2001-12-31', '2015-12-31', '2016-01-01', '2016-01-03',
 			'2016-01-04', '2019-12-29', '2019-12-30', '2019-12-31', '2020-01-01', '2020-12-31', '2021-01-01', '2021-01-03', '2021-01-04', '2024-02-29',
@@ -107,7 +116,7 @@ INSERT INTO pm_q VALUES
 	(47, 'tz at UTC, range',  'SELECT date_trunc(''quarter'', tz AT TIME ZONE ''UTC'')::date, count(*) FROM %s WHERE tz >= ''2000-01-01+00'' GROUP BY 1'),
 	(48, 'tz 3-arg UTC',      'SELECT date_trunc(''month'', tz, ''UTC''), count(*), sum(amt) FROM %s GROUP BY 1');
 -- the shapes n of lo..hi but those in skip (keep: just those, when it is not empty)
-CREATE TEMP TABLE pm_heap (LIKE tcd) USING heap;
+CREATE TEMP TABLE pm_heap (id int, ts timestamp, d date, tz timestamptz, cat int, amt numeric(10,2), qty int, f float8) USING heap;
 CREATE TEMP TABLE pm_plain (tbl text, version int, zone text, n int, result text, PRIMARY KEY (tbl, version, zone, n));
 CREATE FUNCTION pm_check(tbl text, lo int DEFAULT 1, hi int DEFAULT 100, skip int[] DEFAULT '{}', keep int[] DEFAULT '{}', version int DEFAULT 0)
 RETURNS TABLE (n int, shape text, pre text, same bool) LANGUAGE plpgsql AS $$
@@ -120,7 +129,7 @@ BEGIN
 	AND NOT EXISTS (SELECT FROM pm_plain p WHERE (p.tbl, p.version, p.zone, p.n) = (pm_check.tbl, pm_check.version, zone_name, z.n));
 	IF missing IS NOT NULL THEN
 		TRUNCATE pm_heap;
-		EXECUTE format('INSERT INTO pm_heap SELECT * FROM %I', tbl);
+		EXECUTE format('INSERT INTO pm_heap SELECT id, ts, d, tz, cat, amt, qty, f FROM %I', tbl);
 		INSERT INTO pm_plain
 		SELECT tbl, version, zone_name, z.n, pm_rows(format(z.q, 'pm_heap'), false, false)
 		FROM pm_q z WHERE z.n = ANY (missing);
@@ -136,19 +145,19 @@ BEGIN
 END $$;
 -- three windows of data: 45 days (a unit has a few dozen days: cells of days), 3 years (months), 40 years (years); a cell costs a few dozen bytes of the
 -- 5% a unit may spend on cells, and rows of other years in the last unit (the edges) do not take its cells from the others
-SELECT pm_fill('tcd', '2000-02-10', 45, 1, 60000);
+SELECT pm_fill('tcd', '2000-02-10', 45, 1, 15000);
  pm_fill 
 ---------
  
 (1 row)
 
-SELECT pm_fill('tcm', '1999-01-31 23:59:59', 1100, 1, 150000);
+SELECT pm_fill('tcm', '1999-01-31 23:59:59', 1100, 1, 32000);
  pm_fill 
 ---------
  
 (1 row)
 
-SELECT pm_fill('tcy', '1980-01-01', 14600, 1, 150000);
+SELECT pm_fill('tcy', '1980-01-01', 14600, 1, 160000, 5, $p$repeat('x', 180)::bytea || sha256(i::text::bytea)$p$);
  pm_fill 
 ---------
  
@@ -297,7 +306,7 @@ SELECT * FROM pm_check('tcm');
  43 | tz at UTC, year     | all  | t
  44 | tz session: scan    | none | t
  45 | tz, range           | all  | t
- 46 | tz, range at +03    | none | t
+ 46 | tz, range at +03    | some | t
  47 | tz at UTC, range    | all  | t
  48 | tz 3-arg UTC        | all  | t
 (48 rows)
@@ -360,7 +369,7 @@ SELECT * FROM pm_check('tcy');
 -- a test of a dim, the refused shapes (min, float, two keys) and the zones; section 1 to 3 and 8 to 10 run all of them
 CREATE FUNCTION pm_dirty() RETURNS int[] LANGUAGE sql AS $$ SELECT ARRAY[1, 5, 9, 12, 20, 23, 24, 26, 29, 30, 33, 35, 42, 44, 45] $$;
 -- 4. rows in the write buffer: their superblocks are scanned, the others answer
-INSERT INTO tcm SELECT 200000 + i, timestamp '2024-02-28' + i * interval '97 minutes', date '2024-02-28' + i / 8, timestamptz '2024-02-28+00' + i * interval '97 minutes', i % 10, i % 997, i % 7, i FROM generate_series(1, 3000) i;
+INSERT INTO tcm (id, ts, d, tz, cat, amt, qty, f) SELECT 200000 + i, timestamp '2024-02-28' + i * interval '97 minutes', date '2024-02-28' + i / 3, timestamptz '2024-02-28+00' + i * interval '97 minutes', i % 10, i % 997, i % 7, i FROM generate_series(1, 1000) i;
 SELECT * FROM pm_check('tcm', keep => pm_dirty(), version => 1);
  n  |      shape       | pre  | same 
 ----+------------------+------+------
@@ -471,7 +480,7 @@ SELECT * FROM pm_check('tcm', keep => pm_dirty(), version => 3);
 
 -- 7. a transaction's own rows (not final: their units are scanned), then its rollback
 BEGIN;
-INSERT INTO tcm SELECT 400000 + i, timestamp '2030-07-01' + i * interval '3 hours', date '2030-07-01' + i / 8, timestamptz '2030-07-01+00' + i * interval '3 hours', i % 10, i, i % 7, i FROM generate_series(1, 500) i;
+INSERT INTO tcm (id, ts, d, tz, cat, amt, qty, f) SELECT 400000 + i, timestamp '2030-07-01' + i * interval '3 hours', date '2030-07-01' + i / 8, timestamptz '2030-07-01+00' + i * interval '3 hours', i % 10, i, i % 7, i FROM generate_series(1, 300) i;
 DELETE FROM tcm WHERE id % 37 = 0;
 SELECT * FROM pm_check('tcm', keep => pm_dirty(), version => 4);
  n  |      shape       | pre  | same 
@@ -515,14 +524,14 @@ SELECT * FROM pm_check('tcm', keep => pm_dirty(), version => 3);
 (15 rows)
 
 -- 8. infinities and the ends of the range: a column of a unit that holds one has no cells, the others keep theirs (shape 6 casts the extract of an infinity to integer, which raises)
-CREATE TABLE tci (LIKE tcd) USING sift_table;
-SELECT pm_fill('tci', '2015-03-10', 60, 1, 40000);
+CREATE TABLE tci (LIKE tcd INCLUDING DEFAULTS) USING sift_table;
+SELECT pm_fill('tci', '2015-03-10', 60, 1, 12000);
  pm_fill 
 ---------
  
 (1 row)
 
-INSERT INTO tci VALUES (500001, 'infinity', 'infinity', 'infinity', 1, 1.5, 1, 1), (500002, '-infinity', '-infinity', '-infinity', 2, 2.5, 2, 2),
+INSERT INTO tci (id, ts, d, tz, cat, amt, qty, f) VALUES (500001, 'infinity', 'infinity', 'infinity', 1, 1.5, 1, 1), (500002, '-infinity', '-infinity', '-infinity', 2, 2.5, 2, 2),
 	(500003, '4713-01-01 BC', '4713-01-01 BC', '4713-01-01 BC', 3, 3.5, 3, 3), (500004, '294276-12-31', '294276-12-31', '294276-12-31', 4, 4.5, 4, 4);
 -- the planner keeps a lookup table off a date key when the statistics of the column span more than 4 million days, and the statistics are a sample of the table
 -- (40,004 rows against 30,000 sampled): the sample leaves out the three rows that make the span in 4 analyses of 100, and the shapes then use the cells of the
@@ -654,7 +663,7 @@ SELECT * FROM pm_check('tcm', 35, 48, version => 3);
  43 | tz at UTC, year     | all  | t
  44 | tz session: scan    | none | t
  45 | tz, range           | all  | t
- 46 | tz, range at +03    | none | t
+ 46 | tz, range at +03    | some | t
  47 | tz at UTC, range    | all  | t
  48 | tz 3-arg UTC        | all  | t
 (14 rows)
@@ -713,17 +722,17 @@ SELECT * FROM pm_units('SELECT date_trunc(''month'', ts)::date, sum(amt) FROM tc
 SELECT * FROM pm_units('SELECT extract(isoyear FROM ts), sum(amt) FROM tcm GROUP BY 1');
  units | pre 
 -------+-----
-    10 |   1
+     8 |   1
 (1 row)
 
 SELECT * FROM pm_units('SELECT extract(isoyear FROM ts), sum(amt) FROM tcy GROUP BY 1');
  units | pre 
 -------+-----
-     8 |   0
+     6 |   0
 (1 row)
 
 DROP TABLE tcd, tcm, tcy, tci;
-DROP FUNCTION pm_dirty(), pm_check(text, int, int, int[], int[], int), pm_units(text), pm_rows(text, bool, bool), pm_fill(regclass, timestamp, int, int, int), pm_edges(regclass, timestamp, timestamp);
+DROP FUNCTION pm_dirty(), pm_check(text, int, int, int[], int[], int), pm_units(text), pm_rows(text, bool, bool), pm_fill(regclass, timestamp, int, int, int, int, text), pm_edges(regclass, timestamp, timestamp);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test, pg_sift CASCADE;
 DROP TABLE pm_q, pm_plain, pm_heap;
