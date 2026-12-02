@@ -279,8 +279,9 @@ static uint64
 weight_capacity(const ScopeScanSource *source)
 {
 	const uint64 n = source->members.n;
+	const bool	unnest = source->scan_spec->ext != NULL && source->scan_spec->ext->unnest;
 
-	return n > 0 && (source->spec->is_table || (!source->spec->once && source->pairs > n)) ?
+	return n > 0 && (source->spec->is_table || unnest || (!source->spec->once && source->pairs > n)) ?
 		Min(pg_nextpower2_64(2 * n), UINT64CONST(1) << 32) : 0;
 }
 
@@ -333,15 +334,25 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 		*spec = *source->scan_spec;
 		spec->scope_weights = &weights;
 	}
+	const bool	unnest = source->scan_spec->ext != NULL && source->scan_spec->ext->unnest;
+
 	if (source->spec->is_table)
 	{
-		source->ops->zone->scan_table(spec, st->group, source->rel, source->table_quals, estate->es_snapshot, NULL, 0, &st->stats, NULL, NULL, NULL);
+		if (unnest)
+			source->ops->jsonb->unnest_run(spec, st->group, source->rel, NULL, NULL, 0, estate->es_snapshot, source->router, &st->stats, NULL);
+		else
+			source->ops->zone->scan_table(spec, st->group, source->rel, source->table_quals, estate->es_snapshot, NULL, 0, &st->stats, NULL, NULL, NULL);
 		return;
 	}
 	ArrayType  *members = construct_array(m->member, m->n, att->atttypid, att->attlen, att->attbyval, att->attalign);
 	SiftAggScanSrc src = {.spec = spec,.heap = source->heap,.index = source->rel,.router = source->router,.keys = source->keys,.nkeys = source->nkeys + 1,.nrt = source->nrt,.ops = source->ops};
 
 	sift_agg_scope_member_key(&src.keys[source->nkeys], source->spec->member_col, members);
+	if (unnest)
+	{
+		source->ops->jsonb->unnest_run(spec, st->group, source->heap, source->rel, src.keys, src.nkeys, estate->es_snapshot, source->router, &st->stats, NULL);
+		return;
+	}
 	if (st->parallel_safe && spec->scope_weights == NULL)
 		st->workers = sift_agg_par_run(&src, st->group, members, source->spec->member_col, estate->es_snapshot, &st->stats);
 	if (st->workers == 0)
@@ -515,6 +526,8 @@ scan_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (st->workers > 0)
 		ExplainPropertyInteger("Workers Launched", NULL, st->workers, es);
 	ExplainPropertyUInteger("Rows Checked Against Heap", NULL, st->stats.heap_vet_rows, es);
+	if ((src->scan_spec->ext != NULL && src->scan_spec->ext->unnest) || st->stats.heap_reread_rows > 0)
+		ExplainPropertyUInteger("Rows Reread From Heap", NULL, st->stats.heap_reread_rows, es);
 }
 
 static const CustomExecMethods scan_exec_methods = {

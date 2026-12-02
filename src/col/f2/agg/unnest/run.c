@@ -9,6 +9,7 @@
 
 #include "agg/pg_exec.h"
 #include "agg/qual/qual.h"
+#include "agg/scope/scope.h"
 #include "col/am/preds.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/agg/unnest/run.h"
@@ -200,6 +201,7 @@ static void
 setup_cols(UnRun *u, const UnLeaves *r)
 {
 	attr_cols(u->spec, add_col, &(ColsOf) {u, r});
+	u->scope_col = u->spec->scope_weights != NULL ? sift_f2_unnest_col_index(u, r, &u->spec->scope_weights->col, false) : -1;
 	for (int k = 0; k < u->ntests; k++)
 	{
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
@@ -275,6 +277,11 @@ setup_pipe(UnRun *u, const UnLeaves *r, SiftAggGroup *g, const SiftAggStarRun *s
 	if (u->x->elem.semi)
 		type[u->row_slot = nslots - 1] = SVEC_I64;
 	u->pipe = sift_agg_pipe_new(CurrentMemoryContext, spec, g, NULL, nslots, type);
+	if (spec->scope_weights != NULL)
+	{
+		u->pipe->sink = sift_f2_unnest_scope_sink;
+		u->pipe->sink_arg = u;
+	}
 	if (u->row_slot >= 0)
 		sift_agg_pipe_semi(u->pipe, u->row_slot);
 	if (star != NULL)
@@ -438,14 +445,15 @@ decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 		if (b->elem[s].layout.n_parents < (uint32) b->n)
 			return;
 		elem_vecs(u, s, &b->elem[s], ev[s]);
-		if (s == 0 && ev[0][0].type == SVEC_DICT32)
+		if (s == 0 && ev[0][0].type == SVEC_DICT32 && !sift_f2_unnest_xtest_active(u))
 			sift_f2_unnest_dict_materialize_str(&b->elem[0], &ev[0][0], u->bcx);
 		in[s] = (SiftAggStreamIn) {.lay = &b->elem[s].layout,.doc_valid = b->elem[s].doc_valid,.ev = ev[s]};
 	}
 	for (uint32 w = 0; w < words; w++)
 		u->held[w] = u->bs.mask[w] & ~b->elem->poison[w];
 	sift_f2_unnest_path_recheck(u, b);
-	sift_agg_row_tests_eval(u->tests, in, b->col, u->outer_slot, u->held, u->yes, u->known);
+	if (!sift_f2_unnest_xtest_eval(u, b, in))
+		sift_agg_row_tests_eval(u->tests, in, b->col, u->outer_slot, u->held, u->yes, u->known);
 	for (int k = 0; k < u->ntests; k++)
 	{
 		const SiftAggXTest *xt = &u->x->test[k];
@@ -523,6 +531,8 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 	memcpy(bs->mask, b->live, words * sizeof(uint64));
 	if (n & 63)
 		bs->mask[words - 1] &= (UINT64CONST(1) << (n & 63)) - 1;
+	if (u->scope_col >= 0 && !sift_f2_unnest_scope_filter(u, b))
+		return;
 	if (u->ntests > 0)
 	{
 		decide_tests(u, b);
@@ -594,7 +604,7 @@ par_plain(const UnRun *u)
 	const SiftAggElemFn fn = u->x->elem.fn;
 
 	if ((fn != SAGG_E_UNNEST && fn != SAGG_E_RECORDSET && fn != SAGG_E_EACH && fn != SAGG_E_EACH_TEXT) ||
-		u->ntests > 0 || u->bq != NULL || u->row_slot >= 0 ||
+		u->ntests > 0 || u->bq != NULL || u->row_slot >= 0 || u->spec->scope_weights != NULL ||
 		(u->eev != NULL && sift_agg_elem_eval_pg(u->eev)))
 		return false;
 	for (int i = 0; i < u->ncols; i++)
@@ -883,6 +893,7 @@ sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *since)
 void
 sift_f2_unnest_close(UnRun *u)
 {
+	sift_f2_unnest_xtest_close(u);
 	sift_f2_unnest_dict_close(u);
 	sift_agg_pipe_finish(u->pipe);
 	sift_agg_vet_end(&u->vet);
@@ -952,7 +963,8 @@ sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Rel
 
 	sift_f2_unnest_open(u, spec, g, heap, index, keys, nkeys, snap, stats, star);
 	u->ps.router = router;
-	map = sift_agg_map_preagg_begin(u);
+	sift_f2_unnest_xtest_open(u, router);
+	map = spec->scope_weights == NULL ? sift_agg_map_preagg_begin(u) : NULL;
 	u->ps.gran_sink = map != NULL ? sift_agg_map_preagg_try_granule : NULL;
 	u->ps.gran_arg = map;
 	u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);

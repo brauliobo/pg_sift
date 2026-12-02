@@ -188,6 +188,8 @@ typedef struct UnRun
 	SiftMemTracker rmt;			/* a row read from the heap, taken apart (agg_unnest_heap_row): its array or document and the rows of its function, reset after each row */
 	MemoryContext ccx;			/* a chunk of the elements of that row, at most SIFT_VEC_LEN, reset after each */
 	struct UnDictMap *dict_map;	/* dictionary-level derivation and LEFT JOIN mapping cache for SAGG_E_EACH* */
+	int			scope_col;		/* the column of the batch holding the scope member (spec->scope_weights), -1: none */
+	struct UnXTest *xtest;		/* dict-bitmask SIMD evaluator for simple == / != element row tests */
 } UnRun;
 
 /* the attribute of the heap a column of the host is: of the index, or the table's own */
@@ -268,5 +270,13 @@ extern void sift_f2_unnest_row_numbers(UnRun *u, uint32 m);
 
 /* par.c */
 extern bool sift_f2_unnest_par_ok(const UnRun *u);
+
+/* xtest.c: scope member filter/sink and dict-bitmask SIMD row-test evaluation */
+extern bool sift_f2_unnest_scope_filter(UnRun *u, const SiftF2ExtBatch *b);
+extern void sift_f2_unnest_scope_sink(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args);
+extern void sift_f2_unnest_xtest_open(UnRun *u, const struct SiftScopeRouter *router);
+extern void sift_f2_unnest_xtest_close(UnRun *u);
+extern bool sift_f2_unnest_xtest_active(const UnRun *u);
+extern bool sift_f2_unnest_xtest_eval(UnRun *u, const SiftF2ExtBatch *b, const SiftAggStreamIn *in);
 
 #endif							/* SIFT_COL_F2_AGG_UNNEST_INT_H */
