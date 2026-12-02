@@ -11,6 +11,7 @@ plan 4
 node_init cs 29 "autovacuum = off"
 node_start cs || bail "start failed"
 D=$(dir cs)
+sql cs "CREATE EXTENSION IF NOT EXISTS pg_sift" >/dev/null || bail "extension failed"
 # the file has statements that fail by design, so no ON_ERROR_STOP
 sed -n '1,/^SELECT dm_answers() = dm_ref_answers() AS batches_same;/p' "$REPO/test/sql/bm25/lang_config.sql" | sed '$d' |
 	psql -X -q -At -h "$(node_sock cs)" -p "$(port cs)" -U postgres -d "$(node_db cs)" >/dev/null 2>&1
