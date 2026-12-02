@@ -167,8 +167,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 |---|---|---|---|---|
 | the distinct values of a wide column (a numeric past 18 digits, an unconstrained numeric, money, an interval) in the rows of one unit of a sift_table, as the scan keeps them to compare and group | `1,073,741,823 (~1024 MiB) bytes` | ERROR 54000 naming the column | — | `table/f1/reader_read.c` |
 | virtual blocks of TIDs of a sift_table, never reused (sift.table_space: vblocks_left) | `4,294,967,294 blocks` | ERROR 54000, VACUUM FULL renumbers them | — | `table/f1/wbuf.c` |
-| frames of 256 values of the strings and doubles of sift_table the cache of a backend keeps | `512 frames` | the oldest frame is dropped and inflated again when a row asks for it | — | `table/f2/gcache.h` `SIFT_F2_GCACHE_MAX_FRAMES` |
-| decoded granules of sift_table the cache of a backend keeps | `64 granules` | the oldest granule is dropped and read again when needed | — | `table/f2/gcache.h` `SIFT_F2_GCACHE_MAX_GRANULES` |
 | row locks held for a partition before escalation | `32,768 rows` | the transaction can lock the partition | — | `table/f2/lock/esc.h` `SIFT_ROWLOCK_ESCALATE_AT` |
 | smallest Format 1 table write buffer option | `2,048 (2 MiB) kB` | a smaller option is rejected | — | `table/f1/table.h` `SIFT_TBL_WBUF_MIN_KB` |
 | pages of one partition's column delta chain before updates fall back to delete and insert | `60,000 pages` | updates fall back to regular delete and insert | — | `table/f2/col_delta/col_delta.h` `SIFT_COL_DELTA_MAX_PAGES` |

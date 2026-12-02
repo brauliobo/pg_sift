@@ -532,7 +532,7 @@ sift_col_delta_writers_of(Relation rel, const SiftF2Loc *loc, uint64 tid, const 
 		return w;
 	t = target_of(loc, tid);
 	anchor = sift_manifest_read_col_delta(rel, &loc->entry);
-	if (!sift_col_delta_log_fits(&anchor))
+	if (!sift_col_delta_log_fits(rel, &loc->entry, &anchor))
 		return sift_col_delta_foreign_writers(rel, &loc->entry, &anchor, &t, ops);
 	log = sift_col_delta_log(rel, &loc->entry);
 	for (int i = log == NULL ? -1 : sift_col_delta_log_newest(log, tid); i >= 0; i = sift_col_delta_log_prev(log, i))

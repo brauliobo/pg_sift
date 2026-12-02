@@ -254,7 +254,6 @@ FIRST_MAX_LEVEL	levels (4) of repartitioning of the groups of a DISTINCT ON firs
 TWO_HASH_MAX_LEVEL	levels (4) of recursive repartitioning of a spilled two-level spine hash (agg/two/hash.c): past it the partition falls back to chunked join, the rows are the same
 KEYED_MAX_FRACTION	share (0.5) of the distinct keys a list of keys may be for the planner to take it as selective (agg/dim_keys.c): a cost heuristic, no count is refused
 KEYED_SAMPLE_ENTRIES	bound on B-tree entries inspected to price an unanalyzed lookup
-SEEN_PATCH_LIMIT	patches kept in the column delta compaction cache before it evicts the oldest entry (table/f2/col_delta/compact.c)
 ORACLE_MAX_GROUPS	groups (8192) of the oracle of the cube tests (col/f2/preagg/test.c): a bound of the test, built only in a SIFT_TESTING build
 PAG_AUTO_DIM_MAX_CARD	distinct values (256) up to which a column is made a dimension of an automatic cube (col/f2/preagg/v2.c): a column with more is left out; no count is refused
 PAG_AUTO_DIST_MAX_CARD	distinct values (4096) up to which a column is one whose distinct values an automatic cube counts (col/f2/preagg/v2.c): a column with more is left out; no count is refused

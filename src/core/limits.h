@@ -329,12 +329,6 @@
 	X(maint_workers, "SIFT_MAINT_MAX_WORKERS", "core/maint/sched.h", SIFT_MAINT_MAX_WORKERS, "workers", \
 	  "background maintenance workers the scheduler runs at one time", \
 	  "a larger sift.max_maint_workers runs this many", "sift.max_maint_workers", 0) \
-	X(gcache_frames, "SIFT_F2_GCACHE_MAX_FRAMES", "table/f2/gcache.h", SIFT_F2_GCACHE_MAX_FRAMES, "frames", \
-	  "frames of 256 values of the strings and doubles of sift_table the cache of a backend keeps", \
-	  "the oldest frame is dropped and inflated again when a row asks for it", "-", 0) \
-	X(gcache_granules, "SIFT_F2_GCACHE_MAX_GRANULES", "table/f2/gcache.h", SIFT_F2_GCACHE_MAX_GRANULES, "granules", \
-	  "decoded granules of sift_table the cache of a backend keeps", \
-	  "the oldest granule is dropped and read again when needed", "-", 0) \
 	X(zstd_dict_bytes, "SIFT_ZSTD_DICT_MAX_BYTES", "col/compress.h", SIFT_ZSTD_DICT_MAX_BYTES, "bytes", \
 	  "the dictionary of the zstd compression of a part", \
 	  "a larger dictionary is not written; the part is compressed without it", "-", 0) \

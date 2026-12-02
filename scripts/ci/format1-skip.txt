@@ -196,7 +196,7 @@ installcheck-table/f2/cluster_held_horizon installcheck-table/f2/dml_error_relea
 installcheck-table/f2/key_change_reads installcheck-table/f2/owner_sql_search_path
 installcheck-table/f2/parallel_seq_prune installcheck-table/f2/promote_open_cursor installcheck-table/f2/seq_row_filter installcheck-table/f2/set_am_tiered
 installcheck-table/f2/stage_budget installcheck-table/f2/store_scan_col_prune installcheck-table/f2/ttl_drop_acid
-installcheck-table/f2/ttl_drop_not_null_constraint installcheck-table/f2/vacuum_full_settled installcheck-table/f2/vacuum_no_double_index_scan
+installcheck-table/f2/ttl_drop_not_null_constraint installcheck-table/f2/vacuum_full_settled installcheck-table/f2/vacuum_no_double_index_scan installcheck-table/f2/vm_coldelta_gcache_scale
 tap-col/f2/connect_journal tap-col/f2/hot_slab_flush_storm tap-col/f2/logical_toast_identity tap-shell-col/f2/compact_scope_split_retry
 tap-shell-col/f2/encoding tap-shell-col/f2/fsm_claim_slab_error tap-shell-col/f2/fsm_slab_chain
 tap-shell-col/f2/index_vacuum_writers tap-shell-col/f2/l0_hot_promote tap-shell-col/f2/l0_hot_vacuum_reuse
@@ -207,7 +207,7 @@ tap-shell-table/f2/foreign_log tap-shell-table/f2/key_change_restore tap-shell-t
 tap-shell-table/f2/returning_old_concurrent tap-shell-table/f2/rowlock_raise tap-shell-table/f2/staged_rows_race
 tap-shell-table/f2/tier_col_delta tap-shell-table/f2/tier_commit_col_delta tap-shell-table/f2/tier_rebind_s3
 tap-shell-table/f2/ttl_drop_standby tap-shell-table/f2/ttl_drop_vm tap-shell-table/f2/vacuum_chunk
-tap-shell-table/f2/vacuum_no_double_index_scan tap-shell-table/f2/vblock_vacuum_lease
+tap-shell-table/f2/vacuum_no_double_index_scan tap-shell-table/f2/vblock_vacuum_lease tap-shell-table/f2/vm_non_poison
 installcheck-core/maint_covered_fastpath
 tap-table/f2/dur_unlogged_wal_cdc tap-table/f2/standby_horizon_vacuum tap-table/f2/vm_col_delta_xid tap-table/f2/vm_frozen_standby
 

@@ -3,6 +3,10 @@
  *
  * The area is made by the first stripe that fills, pinned, and lives as long as the server: the entries of a prepared transaction outlive its backend. A backend maps it the first time it locks
  * a row once it exists, and keeps the mapping until it exits.
+ *
+ * A stripe with a single overflow chunk stores a plain SiftRowLockChunk at hdr[si].overflow. Once it approaches a second chunk, hdr[si].overflow promotes to an 8 KB OvfRoot holding a packed
+ * array of chunk pointers (inline + 8 KB directory pages) and a resizable power-of-two array of 8 KB open-addressing hash pages so lookup, reset, and removal stay O(1) under stripe LWLock.
+ * Every structure is an 8 KB block taken one spare at a time before locking the stripe, and every block returns to the area when the stripe drains.
  */
 #include "postgres.h"
 
@@ -17,9 +21,59 @@
 #include "table/f2/lock/esc.h"
 #include "table/f2/lock/ovf.h"
 
+#define OVF_ROOT_MAGIC			0x524C4F56U
+#define OVF_HPAGE_SHIFT			11
+#define OVF_HPAGE_CAP			(1U << OVF_HPAGE_SHIFT)
+#define OVF_HPAGE_MASK			(OVF_HPAGE_CAP - 1)
+#define OVF_DIR_CAP				1024U
+#define OVF_ROOT_HASH_PAGES		512U
+#define OVF_ROOT_INLINE_CHUNKS	256U
+#define OVF_ROOT_DIR_PAGES		248U
+
+/* Occupied hash slot: (chunk_id << 14) | (tag << 6) | (entry_idx + 1). Low 6 bits are 1..63, never 0. */
+#define OVF_SLOT_EMPTY			0U
+#define OVF_SLOT_TOMB			64U
+#define OVF_SLOT_PACK(cid, tg, idx)	(((uint32) (cid) << 14) | ((uint32) (tg) << 6) | (uint32) ((idx) + 1))
+#define OVF_SLOT_CID(s)			((s) >> 14)
+#define OVF_SLOT_TAG(s)			(((s) >> 6) & 0xFFU)
+#define OVF_SLOT_IDX(s)			(((s) & 0x3FU) - 1U)
+
+typedef struct OvfHashPage
+{
+	uint32		slots[OVF_HPAGE_CAP];
+} OvfHashPage;
+
+typedef struct OvfChunkDirPage
+{
+	dsa_pointer chunks[OVF_DIR_CAP];
+} OvfChunkDirPage;
+
+typedef struct OvfRoot
+{
+	dsa_pointer free_next;		/* offset 0: matches SiftRowLockChunk.next for emptied list */
+	uint32		magic;			/* offset 8: OVF_ROOT_MAGIC (> SIFT_ROWLOCK_CHUNK_ENTRIES) */
+	uint32		nchunks;
+	uint32		nentries;
+	uint32		nhash_pages;
+	uint32		nalloc_hash;
+	uint32		nused;
+	uint32		ntomb;
+	uint32		ndir_pages;
+	uint32		hash_full;		/* fallback flag if single-stripe entries ever exceed 1M hash slots */
+	uint32		_pad[5];
+	dsa_pointer hash_pages[OVF_ROOT_HASH_PAGES];
+	dsa_pointer chunks[OVF_ROOT_INLINE_CHUNKS];
+	dsa_pointer chunk_dirs[OVF_ROOT_DIR_PAGES];
+} OvfRoot;
+
+StaticAssertDecl(sizeof(OvfHashPage) == sizeof(SiftRowLockChunk), "OvfHashPage must fit one spare chunk");
+StaticAssertDecl(sizeof(OvfChunkDirPage) == sizeof(SiftRowLockChunk), "OvfChunkDirPage must fit one spare chunk");
+StaticAssertDecl(sizeof(OvfRoot) == sizeof(SiftRowLockChunk), "OvfRoot must fit one spare chunk");
+StaticAssertDecl(offsetof(OvfRoot, magic) == offsetof(SiftRowLockChunk, n), "OvfRoot.magic must overlay SiftRowLockChunk.n");
+
 SIFT_BACKEND_LOCAL dsa_area *area = NULL;
-SIFT_BACKEND_LOCAL dsa_pointer emptied = InvalidDsaPointer;	/* the chunks removes emptied under the stripe lock, linked by next */
-SIFT_BACKEND_LOCAL dsa_pointer spare = InvalidDsaPointer;	/* the chunk a request took for a full stripe before it locked it */
+SIFT_BACKEND_LOCAL dsa_pointer emptied = InvalidDsaPointer;	/* the blocks removes emptied under the stripe lock, linked at offset 0 */
+SIFT_BACKEND_LOCAL dsa_pointer spare = InvalidDsaPointer;	/* the block a request took for a full stripe before it locked it */
 SIFT_BACKEND_LOCAL SiftRowLockTable *owner = NULL;	/* the table of the area */
 
 static dsa_handle
@@ -50,8 +104,8 @@ static dsa_area *
 area_try(SiftRowLockTable *t, bool make)
 {
 	MemoryContext cx = CurrentMemoryContext;
-	ResourceOwner owner = CurrentResourceOwner,
-				attempt = ResourceOwnerCreate(owner, "sift row lock area");
+	ResourceOwner res = CurrentResourceOwner,
+				attempt = ResourceOwnerCreate(res, "sift row lock area");
 	dsa_area   *a = NULL;
 	uint32		holdoff = InterruptHoldoffCount;
 
@@ -88,7 +142,7 @@ area_try(SiftRowLockTable *t, bool make)
 		a = NULL;
 	}
 	PG_END_TRY();
-	CurrentResourceOwner = owner;
+	CurrentResourceOwner = res;
 	ResourceOwnerDelete(attempt);
 	return a;
 }
@@ -136,7 +190,6 @@ area_of(SiftRowLockTable *t, bool create)
 	return area;
 }
 
-/* An attach that finds no memory maps nothing: the backend then attaches when it reads a chunk, as one does that was started before the area was made */
 void
 sift_rowlock_area_map(SiftRowLockTable *t)
 {
@@ -150,11 +203,6 @@ sift_rowlock_area_mapped(void)
 	return area != NULL;
 }
 
-/*
- * The stripe locked, with the area of its chunks mapped before: an attach takes the lock of the dynamic shared memory of the server and maps a segment, never under a stripe lock. The end
- * of a transaction (commit, abort, prepare) attaches nothing: an error there is a PANIC of the server, and the area it needs is one this backend mapped already when an entry of it is in a
- * chunk (an entry moves from a chunk to the table, never the other way). A backend that maps none holds all its entries in the table, and the chunks it does not see belong to others.
- */
 void
 sift_rowlock_stripe_acquire(SiftRowLockTable *t, int si, LWLockMode mode)
 {
@@ -166,10 +214,205 @@ sift_rowlock_stripe_acquire(SiftRowLockTable *t, int si, LWLockMode mode)
 	LWLockAcquire(&t->hdr[si].lock, mode);
 }
 
-static SiftRowLockChunk *
+static inline SiftRowLockChunk *
 chunk_at(dsa_area *a, dsa_pointer p)
 {
 	return dsa_get_address(a, p);
+}
+
+static inline bool
+is_root(const void *p)
+{
+	return ((const OvfRoot *) p)->magic == OVF_ROOT_MAGIC;
+}
+
+static inline void
+push_emptied(dsa_area *a, dsa_pointer p)
+{
+	*(dsa_pointer *) dsa_get_address(a, p) = emptied;
+	emptied = p;
+}
+
+static inline uint32
+ovf_hash(const SiftRowLockKey *k)
+{
+	uint64		h = (k->tid ^ ((uint64) k->locator.relNumber << 32) ^ ((uint64) k->locator.dbOid << 16)) * UINT64CONST(0x9E3779B97F4A7C15);
+
+	h ^= h >> 33;
+	h *= UINT64CONST(0xFF51AFD7ED558CCD);
+	h ^= h >> 33;
+	return (uint32) h;
+}
+
+static inline dsa_pointer
+root_chunk_dp(dsa_area *a, const OvfRoot *r, uint32 cid)
+{
+	if (cid < OVF_ROOT_INLINE_CHUNKS)
+		return r->chunks[cid];
+	return ((const OvfChunkDirPage *) dsa_get_address(a, r->chunk_dirs[(cid - OVF_ROOT_INLINE_CHUNKS) / OVF_DIR_CAP]))->chunks[(cid - OVF_ROOT_INLINE_CHUNKS) % OVF_DIR_CAP];
+}
+
+static inline void
+root_chunk_set(dsa_area *a, OvfRoot *r, uint32 cid, dsa_pointer dp)
+{
+	if (cid < OVF_ROOT_INLINE_CHUNKS)
+		r->chunks[cid] = dp;
+	else
+		((OvfChunkDirPage *) dsa_get_address(a, r->chunk_dirs[(cid - OVF_ROOT_INLINE_CHUNKS) / OVF_DIR_CAP]))->chunks[(cid - OVF_ROOT_INLINE_CHUNKS) % OVF_DIR_CAP] = dp;
+}
+
+static inline SiftRowLockChunk *
+root_chunk(dsa_area *a, const OvfRoot *r, uint32 cid)
+{
+	return chunk_at(a, root_chunk_dp(a, r, cid));
+}
+
+static inline uint32
+root_chunk_cap(const OvfRoot *r)
+{
+	return OVF_ROOT_INLINE_CHUNKS + r->ndir_pages * OVF_DIR_CAP;
+}
+
+static void
+ovf_hash_insert(dsa_area *a, OvfRoot *r, const SiftRowLockKey *k, uint32 cid, uint32 idx, uint8 tg)
+{
+	uint32		cap = r->nhash_pages << OVF_HPAGE_SHIFT;
+	uint32		mask = cap - 1;
+	uint32		pos = ovf_hash(k) & mask;
+	uint32		first_tomb = UINT32_MAX;
+	uint32		cur_pg = UINT32_MAX;
+	OvfHashPage *hp = NULL;
+
+	if (r->nused >= cap - 1)
+	{
+		r->hash_full = 1;
+		return;
+	}
+	for (uint32 step = 0; step < cap; step++)
+	{
+		uint32		p = (pos + step) & mask;
+		uint32		pg = p >> OVF_HPAGE_SHIFT;
+		uint32		slot;
+
+		if (pg != cur_pg)
+		{
+			cur_pg = pg;
+			hp = dsa_get_address(a, r->hash_pages[pg]);
+		}
+		slot = hp->slots[p & OVF_HPAGE_MASK];
+		if (slot == OVF_SLOT_EMPTY)
+		{
+			if (first_tomb != UINT32_MAX)
+			{
+				p = first_tomb;
+				pg = p >> OVF_HPAGE_SHIFT;
+				if (pg != cur_pg)
+					hp = dsa_get_address(a, r->hash_pages[pg]);
+				r->ntomb--;
+			}
+			hp->slots[p & OVF_HPAGE_MASK] = OVF_SLOT_PACK(cid, tg, idx);
+			r->nused++;
+			return;
+		}
+		if (slot == OVF_SLOT_TOMB && first_tomb == UINT32_MAX)
+			first_tomb = p;
+	}
+	if (first_tomb != UINT32_MAX)
+	{
+		hp = dsa_get_address(a, r->hash_pages[first_tomb >> OVF_HPAGE_SHIFT]);
+		hp->slots[first_tomb & OVF_HPAGE_MASK] = OVF_SLOT_PACK(cid, tg, idx);
+		r->ntomb--;
+		r->nused++;
+	}
+	else
+		r->hash_full = 1;
+}
+
+static void
+ovf_hash_rebuild(dsa_area *a, OvfRoot *r, uint32 new_pages)
+{
+	r->nhash_pages = new_pages;
+	r->nused = 0;
+	r->ntomb = 0;
+	r->hash_full = 0;
+	for (uint32 p = 0; p < new_pages; p++)
+		memset(dsa_get_address(a, r->hash_pages[p]), 0, sizeof(OvfHashPage));
+	for (uint32 cid = 0; cid < r->nchunks; cid++)
+	{
+		SiftRowLockChunk *c = root_chunk(a, r, cid);
+
+		for (uint32 i = 0; i < c->n; i++)
+			ovf_hash_insert(a, r, &c->entries[i].key, cid, i, c->tags[i]);
+	}
+}
+
+static SiftRowLockEntry *
+ovf_hash_find(dsa_area *a, const OvfRoot *r, const SiftRowLockKey *k, uint32 *out_pos, uint32 *out_cid, uint32 *out_idx, uint8 **tag)
+{
+	uint32		cap = r->nhash_pages << OVF_HPAGE_SHIFT;
+	uint32		mask = cap - 1;
+	uint32		pos = ovf_hash(k) & mask;
+	uint8		tg = sift_rowlock_tag(k);
+	uint32		cur_pg = UINT32_MAX;
+	OvfHashPage *hp = NULL;
+
+	for (uint32 step = 0; step < cap; step++)
+	{
+		uint32		p = (pos + step) & mask;
+		uint32		pg = p >> OVF_HPAGE_SHIFT;
+		uint32		slot;
+
+		if (pg != cur_pg)
+		{
+			cur_pg = pg;
+			hp = dsa_get_address(a, r->hash_pages[pg]);
+		}
+		slot = hp->slots[p & OVF_HPAGE_MASK];
+		if (slot == OVF_SLOT_EMPTY)
+			return NULL;
+		if (slot == OVF_SLOT_TOMB || OVF_SLOT_TAG(slot) != tg)
+			continue;
+		{
+			uint32		cid = OVF_SLOT_CID(slot);
+			uint32		idx = OVF_SLOT_IDX(slot);
+			SiftRowLockChunk *c = root_chunk(a, r, cid);
+
+			if (memcmp(&c->entries[idx].key, k, sizeof(*k)) == 0)
+			{
+				if (out_pos != NULL)
+					*out_pos = p;
+				if (out_cid != NULL)
+					*out_cid = cid;
+				if (out_idx != NULL)
+					*out_idx = idx;
+				if (tag != NULL)
+					*tag = &c->tags[idx];
+				return &c->entries[idx];
+			}
+		}
+	}
+	return NULL;
+}
+
+static void
+ovf_hash_delete_pos(dsa_area *a, OvfRoot *r, uint32 p)
+{
+	OvfHashPage *hp = dsa_get_address(a, r->hash_pages[p >> OVF_HPAGE_SHIFT]);
+
+	hp->slots[p & OVF_HPAGE_MASK] = OVF_SLOT_TOMB;
+	r->nused--;
+	r->ntomb++;
+}
+
+static bool
+ovf_hash_delete_key(dsa_area *a, OvfRoot *r, const SiftRowLockKey *k, uint32 *out_cid, uint32 *out_idx)
+{
+	uint32		pos;
+
+	if (ovf_hash_find(a, r, k, &pos, out_cid, out_idx, NULL) == NULL)
+		return false;
+	ovf_hash_delete_pos(a, r, pos);
+	return true;
 }
 
 #define TAG_ONES	UINT64CONST(0x0101010101010101)
@@ -202,20 +445,46 @@ find_tagged(uint8 *tags, uint32 n, SiftRowLockEntry *entries, const SiftRowLockK
 	return NULL;
 }
 
+static SiftRowLockEntry *
+root_linear_find(dsa_area *a, const OvfRoot *r, const SiftRowLockKey *k, uint8 **tag)
+{
+	for (uint32 cid = 0; cid < r->nchunks; cid++)
+	{
+		SiftRowLockChunk *c = root_chunk(a, r, cid);
+		SiftRowLockEntry *e = find_tagged(c->tags, c->n, c->entries, k, tag);
+
+		if (e != NULL)
+			return e;
+	}
+	return NULL;
+}
+
 SiftRowLockEntry *
 sift_rowlock_find_tagged(SiftRowLockTable *t, int si, const SiftRowLockKey *k, uint8 **tag)
 {
 	SiftRowLockEntry *e = find_tagged(t->hdr[si].tags, t->hdr[si].table_n, t->stripes[si].entries, k, tag);
-	dsa_area   *a = t->hdr[si].overflow != InvalidDsaPointer ? area : NULL;
+	dsa_pointer ovf = t->hdr[si].overflow;
+	void	   *p;
 
-	for (dsa_pointer p = t->hdr[si].overflow; e == NULL && a != NULL && p != InvalidDsaPointer;)
+	if (e != NULL || ovf == InvalidDsaPointer || area == NULL)
+		return e;
+	p = dsa_get_address(area, ovf);
+	if (!is_root(p))
 	{
-		SiftRowLockChunk *c = chunk_at(a, p);
+		SiftRowLockChunk *c = p;
 
-		e = find_tagged(c->tags, c->n, c->entries, k, tag);
-		p = c->next;
+		return find_tagged(c->tags, c->n, c->entries, k, tag);
 	}
-	return e;
+	{
+		const OvfRoot *r = p;
+
+		if (r->nhash_pages == 0)
+			return root_linear_find(area, r, k, tag);
+		e = ovf_hash_find(area, r, k, NULL, NULL, NULL, tag);
+		if (e == NULL && r->hash_full)
+			e = root_linear_find(area, r, k, tag);
+		return e;
+	}
 }
 
 SiftRowLockEntry *
@@ -224,11 +493,37 @@ sift_rowlock_find(SiftRowLockTable *t, int si, const SiftRowLockKey *k)
 	return sift_rowlock_find_tagged(t, si, k, NULL);
 }
 
+static bool
+root_needs_dir_spare(const OvfRoot *r)
+{
+	return r->nchunks + 1 >= root_chunk_cap(r) && r->ndir_pages < OVF_ROOT_DIR_PAGES;
+}
+
+static bool
+root_needs_hash_spare(const OvfRoot *r)
+{
+	return r->nhash_pages == 0 ||
+		(r->nhash_pages < OVF_ROOT_HASH_PAGES && r->nentries >= r->nhash_pages * (OVF_HPAGE_CAP / 2) && r->nalloc_hash < 2 * r->nhash_pages);
+}
+
 bool
 sift_rowlock_has_room(SiftRowLockTable *t, int si)
 {
-	return t->hdr[si].table_n < SIFT_ROWLOCK_BUCKETS ||
-		(t->hdr[si].overflow != InvalidDsaPointer && chunk_at(area, t->hdr[si].overflow)->n < SIFT_ROWLOCK_CHUNK_ENTRIES);
+	dsa_pointer ovf = t->hdr[si].overflow;
+	void	   *p;
+	const OvfRoot *r;
+
+	if (t->hdr[si].table_n < SIFT_ROWLOCK_BUCKETS)
+		return true;
+	if (ovf == InvalidDsaPointer || area == NULL)
+		return false;
+	p = dsa_get_address(area, ovf);
+	if (!is_root(p))
+		return ((const SiftRowLockChunk *) p)->n < SIFT_ROWLOCK_CHUNK_ENTRIES - 2;
+	r = p;
+	if (r->nchunks == 0 || root_chunk(area, r, r->nchunks - 1)->n >= SIFT_ROWLOCK_CHUNK_ENTRIES)
+		return false;
+	return !root_needs_dir_spare(r) && !root_needs_hash_spare(r);
 }
 
 bool
@@ -277,16 +572,33 @@ in_table(const SiftRowLockStripe *s, const SiftRowLockEntry *e)
 static uint8 *
 tag_of(SiftRowLockTable *t, int si, const SiftRowLockEntry *e)
 {
-	SiftRowLockChunk *c;
+	void	   *p;
+	uint8	   *tg = NULL;
 
 	if (in_table(&t->stripes[si], e))
 		return &t->hdr[si].tags[e - t->stripes[si].entries];
-	for (dsa_pointer p = t->hdr[si].overflow;; p = c->next)
+	p = dsa_get_address(area, t->hdr[si].overflow);
+	if (!is_root(p))
 	{
-		c = chunk_at(area, p);
-		if (e >= c->entries && e < c->entries + SIFT_ROWLOCK_CHUNK_ENTRIES)
-			return &c->tags[e - c->entries];
+		SiftRowLockChunk *c = p;
+
+		return &c->tags[e - c->entries];
 	}
+	{
+		const OvfRoot *r = p;
+
+		if (r->nhash_pages > 0 && ovf_hash_find(area, r, &e->key, NULL, NULL, NULL, &tg) == e)
+			return tg;
+		for (uint32 cid = 0; cid < r->nchunks; cid++)
+		{
+			SiftRowLockChunk *c = root_chunk(area, r, cid);
+
+			if (e >= c->entries && e < c->entries + SIFT_ROWLOCK_CHUNK_ENTRIES)
+				return &c->tags[e - c->entries];
+		}
+	}
+	SIFT_INVARIANT(false, "row lock entry not found in stripe overflow");
+	return NULL;
 }
 
 static void
@@ -300,43 +612,234 @@ reset_tagged(SiftRowLockEntry *e, uint8 *tag, const SiftRowLockKey *k)
 void
 sift_rowlock_reset(SiftRowLockTable *t, int si, SiftRowLockEntry *e, const SiftRowLockKey *k)
 {
+	void	   *p = !in_table(&t->stripes[si], e) && t->hdr[si].overflow != InvalidDsaPointer && area != NULL ? dsa_get_address(area, t->hdr[si].overflow) : NULL;
+	OvfRoot    *r = p != NULL && is_root(p) ? p : NULL;
+	uint32		cid,
+				idx;
+
+	if (r != NULL && r->nhash_pages > 0 && ovf_hash_delete_key(area, r, &e->key, &cid, &idx))
+	{
+		SiftRowLockChunk *c = root_chunk(area, r, cid);
+
+		reset_tagged(e, &c->tags[idx], k);
+		ovf_hash_insert(area, r, k, cid, idx, c->tags[idx]);
+		if ((r->nused + r->ntomb) * 4 >= (r->nhash_pages << OVF_HPAGE_SHIFT) * 3)
+			ovf_hash_rebuild(area, r, r->nhash_pages);
+		return;
+	}
 	reset_tagged(e, tag_of(t, si, e), k);
+}
+
+static dsa_pointer
+ovf_take_spare(void)
+{
+	dsa_pointer p = spare;
+
+	Assert(p != InvalidDsaPointer);
+	spare = InvalidDsaPointer;
+	return p;
+}
+
+static SiftRowLockEntry *
+root_add(OvfRoot *r, const SiftRowLockKey *k)
+{
+	SiftRowLockChunk *head = r->nchunks > 0 ? root_chunk(area, r, r->nchunks - 1) : NULL;
+	uint32		cid,
+				idx;
+	SiftRowLockEntry *e;
+
+	if (head == NULL || head->n >= SIFT_ROWLOCK_CHUNK_ENTRIES)
+	{
+		dsa_pointer dp = ovf_take_spare();
+
+		head = chunk_at(area, dp);
+		Assert((uintptr_t) head % PG_CACHE_LINE_SIZE == 0);
+		head->next = InvalidDsaPointer;
+		head->n = 0;
+		root_chunk_set(area, r, r->nchunks++, dp);
+	}
+	else if (r->nhash_pages == 0)
+	{
+		r->hash_pages[0] = ovf_take_spare();
+		r->nalloc_hash = 1;
+		ovf_hash_rebuild(area, r, 1);
+	}
+	else if (root_needs_dir_spare(r) && r->ndir_pages < OVF_ROOT_DIR_PAGES)
+	{
+		r->chunk_dirs[r->ndir_pages++] = ovf_take_spare();
+	}
+	else if (root_needs_hash_spare(r) && r->nalloc_hash < OVF_ROOT_HASH_PAGES)
+	{
+		r->hash_pages[r->nalloc_hash++] = ovf_take_spare();
+		if (r->nalloc_hash == 2 * r->nhash_pages)
+			ovf_hash_rebuild(area, r, r->nalloc_hash);
+	}
+	if (r->nhash_pages > 0 && (r->nused + r->ntomb) * 4 >= (r->nhash_pages << OVF_HPAGE_SHIFT) * 3)
+		ovf_hash_rebuild(area, r, r->nhash_pages);
+	cid = r->nchunks - 1;
+	idx = head->n++;
+	e = &head->entries[idx];
+	reset_tagged(e, &head->tags[idx], k);
+	r->nentries++;
+	if (r->nhash_pages > 0)
+		ovf_hash_insert(area, r, k, cid, idx, head->tags[idx]);
+	return e;
 }
 
 SiftRowLockEntry *
 sift_rowlock_add(SiftRowLockTable *t, int si, const SiftRowLockKey *k)
 {
 	SiftRowLockStripeHdr *h = &t->hdr[si];
-	SiftRowLockChunk *c;
 	SiftRowLockEntry *e;
-	uint8	   *tag;
 
 	if (h->table_n < SIFT_ROWLOCK_BUCKETS)
 	{
 		uint16		idx = h->table_n++;
 
 		e = &t->stripes[si].entries[idx];
-		tag = &h->tags[idx];
+		reset_tagged(e, &h->tags[idx], k);
+	}
+	else if (h->overflow == InvalidDsaPointer)
+	{
+		dsa_pointer dp = ovf_take_spare();
+		SiftRowLockChunk *c = chunk_at(area, dp);
+
+		Assert((uintptr_t) c % PG_CACHE_LINE_SIZE == 0);
+		c->next = InvalidDsaPointer;
+		c->n = 1;
+		h->overflow = dp;
+		e = &c->entries[0];
+		reset_tagged(e, &c->tags[0], k);
 	}
 	else
 	{
-		if (!sift_rowlock_has_room(t, si))
+		void	   *p = dsa_get_address(area, h->overflow);
+
+		if (!is_root(p))
 		{
-			Assert(spare != InvalidDsaPointer);
-			c = chunk_at(area, spare);
-			Assert((uintptr_t) c % PG_CACHE_LINE_SIZE == 0);
-			c->next = h->overflow;
-			c->n = 0;
-			h->overflow = spare;
-			spare = InvalidDsaPointer;
+			SiftRowLockChunk *c = p;
+
+			if (c->n < SIFT_ROWLOCK_CHUNK_ENTRIES - 2)
+			{
+				uint32		idx = c->n++;
+
+				e = &c->entries[idx];
+				reset_tagged(e, &c->tags[idx], k);
+			}
+			else
+			{
+				dsa_pointer rdp = ovf_take_spare();
+				OvfRoot    *r = dsa_get_address(area, rdp);
+				uint32		idx = c->n++;
+
+				memset(r, 0, offsetof(OvfRoot, hash_pages));
+				r->magic = OVF_ROOT_MAGIC;
+				r->nchunks = 1;
+				r->nentries = c->n;
+				r->chunks[0] = h->overflow;
+				h->overflow = rdp;
+				e = &c->entries[idx];
+				reset_tagged(e, &c->tags[idx], k);
+			}
 		}
-		c = chunk_at(area, h->overflow);
-		e = &c->entries[c->n];
-		tag = &c->tags[c->n++];
+		else
+			e = root_add(p, k);
 	}
-	reset_tagged(e, tag, k);
 	count_entry(t, si, 1);
 	return e;
+}
+
+static void
+root_drain_all(SiftRowLockStripeHdr *h, OvfRoot *r)
+{
+	dsa_pointer rdp = h->overflow;
+
+	for (uint32 i = 0; i < r->nalloc_hash; i++)
+		push_emptied(area, r->hash_pages[i]);
+	for (uint32 i = 0; i < r->ndir_pages; i++)
+		push_emptied(area, r->chunk_dirs[i]);
+	h->overflow = InvalidDsaPointer;
+	push_emptied(area, rdp);
+}
+
+static void
+root_maybe_shrink(OvfRoot *r)
+{
+	while (r->ndir_pages > 0 && r->nchunks + 1 < root_chunk_cap(r) - OVF_DIR_CAP)
+		push_emptied(area, r->chunk_dirs[--r->ndir_pages]);
+	if (r->nhash_pages > 1 && r->nalloc_hash == r->nhash_pages && r->nentries * 8 < (r->nhash_pages << OVF_HPAGE_SHIFT))
+	{
+		uint32		half = r->nhash_pages / 2;
+
+		for (uint32 i = half; i < r->nalloc_hash; i++)
+			push_emptied(area, r->hash_pages[i]);
+		r->nalloc_hash = half;
+		ovf_hash_rebuild(area, r, half);
+	}
+	else if (r->nhash_pages > 0 && (r->nused + r->ntomb) * 4 >= (r->nhash_pages << OVF_HPAGE_SHIFT) * 3)
+		ovf_hash_rebuild(area, r, r->nhash_pages);
+}
+
+static void
+remove_from_root(SiftRowLockTable *t, int si, OvfRoot *r, SiftRowLockEntry *e, uint8 *tag)
+{
+	SiftRowLockStripeHdr *h = &t->hdr[si];
+	bool		e_in_tbl = in_table(&t->stripes[si], e);
+	uint32		last_cid = r->nchunks - 1;
+	SiftRowLockChunk *head = root_chunk(area, r, last_cid);
+	uint32		last_idx;
+	SiftRowLockEntry *last;
+	uint32		e_cid = 0,
+				e_idx = 0;
+	bool		have_e_loc = false;
+
+	if (head->n == 0 || head->n > SIFT_ROWLOCK_CHUNK_ENTRIES)
+		return;
+	last_idx = head->n - 1;
+	last = &head->entries[last_idx];
+	if (r->nhash_pages > 0)
+	{
+		if (!e_in_tbl)
+			have_e_loc = ovf_hash_delete_key(area, r, &e->key, &e_cid, &e_idx);
+		if (e != last)
+			(void) ovf_hash_delete_key(area, r, &last->key, NULL, NULL);
+	}
+	head->n--;
+	r->nentries--;
+	if (e != last)
+	{
+		*e = *last;
+		*tag = head->tags[last_idx];
+		if (r->nhash_pages > 0 && !e_in_tbl)
+		{
+			for (uint32 cid = 0; !have_e_loc && cid < r->nchunks; cid++)
+			{
+				SiftRowLockChunk *c = root_chunk(area, r, cid);
+
+				if (e >= c->entries && e < c->entries + SIFT_ROWLOCK_CHUNK_ENTRIES)
+				{
+					e_cid = cid;
+					e_idx = (uint32) (e - c->entries);
+					have_e_loc = true;
+				}
+			}
+			ovf_hash_insert(area, r, &e->key, e_cid, e_idx, *tag);
+		}
+	}
+	count_entry(t, si, -1);
+	if (head->n == 0)
+	{
+		dsa_pointer hdp = root_chunk_dp(area, r, last_cid);
+
+		r->nchunks--;
+		push_emptied(area, hdp);
+		if (r->nchunks == 0)
+		{
+			root_drain_all(h, r);
+			return;
+		}
+	}
+	root_maybe_shrink(r);
 }
 
 static void
@@ -349,7 +852,19 @@ remove_tagged(SiftRowLockTable *t, int si, SiftRowLockEntry *e, uint8 *tag)
 	SiftRowLockEntry *last;
 
 	Assert(in_table(s, e) || head != InvalidDsaPointer);
-	c = head == InvalidDsaPointer ? NULL : chunk_at(area, head);
+	if (head != InvalidDsaPointer)
+	{
+		void	   *p = dsa_get_address(area, head);
+
+		if (is_root(p))
+		{
+			remove_from_root(t, si, p, e, tag);
+			return;
+		}
+		c = p;
+	}
+	else
+		c = NULL;
 	last = c != NULL ? &c->entries[--c->n] : &s->entries[--h->table_n];
 	if (e != last)
 	{
@@ -360,8 +875,7 @@ remove_tagged(SiftRowLockTable *t, int si, SiftRowLockEntry *e, uint8 *tag)
 	if (c != NULL && c->n == 0)
 	{
 		h->overflow = c->next;
-		c->next = emptied;
-		emptied = head;
+		push_emptied(area, head);
 	}
 }
 
@@ -384,7 +898,7 @@ sift_rowlock_free_emptied(void)
 	{
 		dsa_pointer p = emptied;
 
-		emptied = chunk_at(area, p)->next;
+		emptied = *(dsa_pointer *) dsa_get_address(area, p);
 		give_back(p);
 	}
 }
@@ -442,24 +956,22 @@ sift_rowlock_sweep(SiftRowLockTable *t, int si, SiftRowLockSweepFn drop, void *a
 		else
 			note_kept(&t->stripes[si].entries[i++], &oldest);
 	a = t->hdr[si].overflow != InvalidDsaPointer ? area : NULL;
-	for (dsa_pointer p = t->hdr[si].overflow; a != NULL && p != InvalidDsaPointer;)
+	if (a != NULL && t->hdr[si].overflow != InvalidDsaPointer)
 	{
-		SiftRowLockChunk *c = chunk_at(a, p);
-		dsa_pointer next = c->next;
+		void	   *p = dsa_get_address(a, t->hdr[si].overflow);
+		OvfRoot    *r = is_root(p) ? p : NULL;
+		uint32		nc = r != NULL ? r->nchunks : 1;
 
-		for (uint32 i = 0; c != NULL && i < c->n;)
+		for (uint32 cid = 0; t->hdr[si].overflow != InvalidDsaPointer && cid < (r != NULL ? r->nchunks : nc); cid++)
 		{
-			bool		is_head = t->hdr[si].overflow == p;
+			SiftRowLockChunk *c = r != NULL ? root_chunk(a, r, cid) : p;
 
-			if (!drop(&c->entries[i], arg))
-				note_kept(&c->entries[i++], &oldest);
-			else
-			{
-				remove_tagged(t, si, &c->entries[i], &c->tags[i]);
-				c = is_head && t->hdr[si].overflow != p ? NULL : c;
-			}
+			for (uint32 i = 0; t->hdr[si].overflow != InvalidDsaPointer && (r == NULL || cid < r->nchunks) && i < c->n;)
+				if (!drop(&c->entries[i], arg))
+					note_kept(&c->entries[i++], &oldest);
+				else
+					remove_tagged(t, si, &c->entries[i], &c->tags[i]);
 		}
-		p = next;
 	}
 	if (a != NULL || t->hdr[si].overflow == InvalidDsaPointer)
 		pg_atomic_write_u64(&t->kept[si], t->hdr[si].overflow == InvalidDsaPointer ? 0 : U64FromFullTransactionId(oldest));
@@ -469,15 +981,13 @@ SiftRowLockCount
 sift_rowlock_count(SiftRowLockTable *t, int si)
 {
 	SiftRowLockCount n = {.in_table = t->hdr[si].table_n};
-	dsa_area   *a = t->hdr[si].overflow != InvalidDsaPointer ? area : NULL;
+	dsa_pointer ovf = t->hdr[si].overflow;
+	void	   *p;
 
-	for (dsa_pointer p = t->hdr[si].overflow; a != NULL && p != InvalidDsaPointer;)
-	{
-		SiftRowLockChunk *c = chunk_at(a, p);
-
-		n.in_chunks += c->n;
-		n.chunks++;
-		p = c->next;
-	}
+	if (ovf == InvalidDsaPointer || area == NULL)
+		return n;
+	p = dsa_get_address(area, ovf);
+	n.in_chunks = is_root(p) ? ((const OvfRoot *) p)->nentries : ((const SiftRowLockChunk *) p)->n;
+	n.chunks = is_root(p) ? ((const OvfRoot *) p)->nchunks : 1;
 	return n;
 }

@@ -42,6 +42,7 @@
 #include "core/u64set.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/lock/mxid.h"
+#include "table/f2/vac_order.h"
 #include "col/f2/f2.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/scope/scope.h"
@@ -475,49 +476,6 @@ compact_group(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, con
 	return res.bytes_out;
 }
 
-/* Keep a small overlapping part in the same chunk as its oldest host. */
-static void
-order_chunks(const SiftPartDesc **chosen, int n, bool *attached)
-{
-	const SiftPartDesc **by_age = memcpy(palloc(Max(n, 1) * sizeof(*chosen)), chosen, n * sizeof(*chosen));
-	int		   *first = palloc(Max(n, 1) * sizeof(int));
-	int		   *next = palloc(Max(n, 1) * sizeof(int));
-	bool	   *child = palloc0(Max(n, 1) * sizeof(bool));
-	int			k = 0;
-
-	for (int i = 0; i < n; i++)
-		first[i] = next[i] = -1;
-	for (int s = n - 1; s >= 0; s--)
-	{
-		if (by_age[s]->nbytes >= SIFT_COMPACT_STRAY_BYTES)
-			continue;
-		for (int i = 0; i < n; i++)
-			if (by_age[i]->nbytes >= SIFT_COMPACT_STRAY_BYTES && sift_compact_parts_overlap(by_age[s], by_age[i]))
-			{
-				next[s] = first[i];
-				first[i] = s;
-				child[s] = true;
-				break;
-			}
-	}
-	for (int i = 0; i < n; i++)
-	{
-		if (child[i])
-			continue;
-		attached[k] = false;
-		chosen[k++] = by_age[i];
-		for (int s = first[i]; s >= 0; s = next[s])
-		{
-			attached[k] = true;
-			chosen[k++] = by_age[s];
-		}
-	}
-	pfree(by_age);
-	pfree(first);
-	pfree(next);
-	pfree(child);
-}
-
 /*
  * The parts to compact, the oldest transaction first, in groups that a half of the budget holds (a part that is more than it holds goes alone), each group in one commit of the partition:
  * a crash or a cancel between two keeps what the commits before it did, and the oldest transaction a partition holds only goes up. Once the pass has written sift.vacuum_rewrite_limit
@@ -541,7 +499,7 @@ compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, co
 			chosen[n++] = &parts[i];
 	sift_u64set_free(&want);
 	qsort(chosen, n, sizeof(SiftPartDesc *), by_age);
-	order_chunks(chosen, n, attached);
+	sift_vac_order_chunks(chosen, n, attached);
 	for (int i = 0; i < n && *rewrite_left > 0;)
 	{
 		uint64		mem = 0,

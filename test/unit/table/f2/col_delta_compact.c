@@ -25,6 +25,14 @@ enum { PART = 7, RUNNING_FROM = 100 };
 
 volatile sig_atomic_t InterruptPending = false;
 static int	interrupts;
+static Size mock_maint_budget = 64 * 1024 * 1024;
+
+Size
+sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
+{
+	(void) cls;
+	return mock_maint_budget / (Size) Max(nparticipants * noperators, 1);
+}
 
 void
 ProcessInterrupts(void)
@@ -136,6 +144,37 @@ test_wide_superseded(void)
 	pfree(chain.arena);
 }
 
+static void
+test_large_budget_superseded(void)
+{
+	enum { PAGES = 64, ROWS = 3000, PER_PAGE = 50 };
+	SiftColDeltaChain chain = {.npages = PAGES * 2,.arena = palloc0(BLCKSZ * PAGES * 2)};
+	SiftColDeltaHorizon hz = {.status = status_of};
+	SiftColDeltaCompactPlan plan;
+	SiftColDeltaCol cols[2] = {
+		{.attnum = 7,.kind = SIFT_CELL_INT,.cell.i = 8},
+		{.attnum = 9,.kind = SIFT_CELL_INT,.cell.i = 12}
+	};
+	uint64		live = PART;
+
+	/* 3000 rows x 2 cols = 6000 witnesses (> old fixed 4096 SEEN_PATCH_LIMIT) */
+	for (int pass = 0; pass < 2; pass++)
+		for (int p = 0; p < PAGES; p++)
+		{
+			Chain		c = {.page = chain.arena + (pass * PAGES + p) * BLCKSZ,.used = sizeof(SiftColDeltaPageData)};
+
+			SiftPageSetUsed(c.page, c.used);
+			for (int r = p * PER_PAGE; r < Min(ROWS, (p + 1) * PER_PAGE); r++)
+				put_cols(&c, PART, r, 10 + pass, cols, 2);
+		}
+	sift_col_delta_compact_plan(&chain, NULL, 0, &live, 1, &hz, UINT32_MAX, &plan);
+	SIFT_CHECKF(plan.ndropped == ROWS && plan.ncarry == ROWS,
+				"expected all %d superseded rows (6000 witnesses > 4096) dropped, got ndropped=%d ncarry=%d",
+				ROWS, plan.ndropped, plan.ncarry);
+	sift_col_delta_compact_plan_free(&plan);
+	pfree(chain.arena);
+}
+
 typedef struct MeasuredChain
 {
 	ChainSource	source;
@@ -172,7 +211,9 @@ test_superseded_memory(void)
 		for (int i = 0; i < PER_PAGE; i++)
 			put(&c, p * PER_PAGE + i, 11, 0x1fe);
 	}
+	mock_maint_budget = 4 * 1024 * 1024;
 	sift_col_delta_compact_stream(&src, NULL, 0, &live, 1, &hz, UINT32_MAX, &plan);
+	mock_maint_budget = 64 * 1024 * 1024;
 	SIFT_CHECK(plan.ndropped == PAGES && plan.ncarry == PAGES * PER_PAGE);
 	SIFT_CHECKF(measured.peak - baseline <= 384 * 1024, "supersession planning used %zu bytes", measured.peak - baseline);
 	sift_col_delta_compact_plan_free(&plan);
@@ -315,7 +356,7 @@ moved_map_fn(void *arg)
 static void
 test_moved_map_bound(void)
 {
-	int			nmoved = (int) (MaxAllocSize / sizeof(Moved)) + 1;
+	int			nmoved = (PG_INT32_MAX / 2) + 1;
 
 	SIFT_CHECKF(!pgshim_try(moved_map_fn, &nmoved), "a map of %d moves is not allocated", nmoved);
 	SIFT_CHECKF(pgshim_sqlstate == ERRCODE_PROGRAM_LIMIT_EXCEEDED && strstr(pgshim_errmsg, "column delta chain") != NULL, "%d: %s", pgshim_sqlstate, pgshim_errmsg);
@@ -328,6 +369,7 @@ main(void)
 	if (unit_wants("compact_superseded"))
 		test_superseded();
 	test_wide_superseded();
+	test_large_budget_superseded();
 	if (unit_wants("compact_superseded_memory"))
 		test_superseded_memory();
 	if (unit_wants("compact_carry"))
