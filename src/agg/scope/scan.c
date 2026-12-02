@@ -23,6 +23,8 @@
 
 #include "agg/agg.h"
 #include "agg/datum.h"
+#include "agg/group/int.h"
+#include "agg/group/nan.h"
 #include "agg/qual/qual.h"
 #include "agg/scan_src.h"
 #include "agg/scope/scope.h"
@@ -220,11 +222,153 @@ row_weight(const SiftScopeWeights *w, const SiftVec *member, uint16 row)
 	return count;
 }
 
+typedef enum WeightMode
+{
+	WEIGHT_IDEMPOTENT,
+	WEIGHT_SCALABLE,
+	WEIGHT_LOOP
+} WeightMode;
+
+static WeightMode
+weight_mode(const SiftAggCall *a)
+{
+	switch (a->kind)
+	{
+		case SAGG_MIN:
+		case SAGG_MAX:
+		case SAGG_COUNT_DISTINCT:
+		case SAGG_SUM_DISTINCT:
+		case SAGG_AVG_DISTINCT:
+		case SAGG_BOOL_OR:
+		case SAGG_BOOL_AND:
+		case SAGG_ARG_MAX:
+		case SAGG_ARG_MIN:
+		case SAGG_GROUPING:
+			return WEIGHT_IDEMPOTENT;
+		case SAGG_COUNT_STAR:
+		case SAGG_COUNT:
+			return WEIGHT_SCALABLE;
+		case SAGG_SUM:
+		case SAGG_AVG:
+			return (sift_agg_class(a->arg.typid) == SAGG_C_F64 && sift_agg_exact_float) ? WEIGHT_LOOP : WEIGHT_SCALABLE;
+		default:
+			return WEIGHT_LOOP;
+	}
+}
+
+static void
+scale_wide_add(AggAcc *dst, const SiftVec *v, uint16 r, uint32 mult)
+{
+	AggAcc		step = {.n = 1};
+
+	switch (v->type)
+	{
+		case SVEC_NUM256:
+			acc_wide_add_i256(&step, &((const SiftI256 *) v->data)[r]);
+			break;
+		case SVEC_NUM128:
+			acc_wide_add_i128(&step, ((const SiftI128 *) v->data)[r]);
+			break;
+		default:
+			acc_wide_add_i64(&step, int_at(v, r));
+			break;
+	}
+	for (uint32 m = mult; m != 0; m >>= 1)
+	{
+		if (m & 1)
+			acc_wide_combine(dst, &step);
+		if (m > 1)
+		{
+			AggAcc		dbl = step;
+
+			acc_wide_combine(&step, &dbl);
+		}
+	}
+}
+
+static void
+scale_agg_cell(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r, uint32 extra)
+{
+	if (a->kind == SAGG_COUNT_STAR)
+	{
+		acc->n = extra;
+		return;
+	}
+	if (!is_valid(v, r))
+	{
+		if (sift_agg_agg_takes_nan(a) && acc_nan_row(v, r))
+		{
+			if (group_sum_wide(a))
+				acc_wide_set_nan(acc);
+			else
+				acc->aux = extra;
+		}
+		return;
+	}
+	if (a->kind == SAGG_COUNT)
+	{
+		acc->n = extra;
+		return;
+	}
+	if (v->type == SVEC_F64)
+	{
+		fsum_add(acc, ((const double *) v->data)[r]);
+		if (fsum_top(acc) >= 0)
+		{
+			int64		c[3];
+
+			fsum_cols(acc, c);
+			for (int k = 0; k < 3; k++)
+				c[k] *= (int64) extra;
+			fsum_set_cols(acc, c);
+		}
+		acc->n = (int64) (((uint64) acc->n & ~SIFT_AGG_FSUM_COUNT_MASK) | (uint64) extra);
+	}
+	else if (group_sum_wide(a))
+		scale_wide_add(acc, v, r, extra);
+	else
+	{
+		unsigned __int128 u;
+
+		if (v->type == SVEC_NUM128)
+		{
+			const SiftI128 x = ((const SiftI128 *) v->data)[r];
+
+			u = ((unsigned __int128) (uint64) x.hi << 64) | x.lo;
+		}
+		else
+			u = (unsigned __int128) (__int128) int_at(v, r);
+		u *= (unsigned __int128) extra;
+		acc_set_i128(acc, (SiftI128) {.lo = (uint64) u,.hi = (int64) (u >> 64)});
+		acc->n = extra;
+	}
+}
+
+static void
+decrement_weights(SiftBatchSel *active, uint32 *weight, uint16 n_raw)
+{
+	for (uint16 block = 0; block < (n_raw + 63) / 64; block++)
+		for (uint64 remaining = active->mask[block]; remaining != 0; remaining &= remaining - 1)
+		{
+			unsigned	bit = pg_rightmost_one_pos64(remaining);
+
+			if (--weight[block * 64 + bit] == 0)
+			{
+				active->mask[block] &= ~(UINT64CONST(1) << bit);
+				active->n_active--;
+			}
+		}
+}
+
 void
 sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)
 {
 	uint32		weight[SIFT_VEC_LEN] = {0};
 	SiftBatchSel active = {.n_raw = bs->n_raw};
+	uint32		max_weight = 0;
+	const int	naggs = group->spec->naggs;
+	bool		need_extra = false;
+	bool		can_scale;
 
 	for (uint16 row = 0; row < bs->n_raw; row++)
 		if (bs->mask[row >> 6] & (UINT64CONST(1) << (row & 63)))
@@ -234,23 +378,71 @@ sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGro
 			{
 				active.mask[row >> 6] |= UINT64CONST(1) << (row & 63);
 				active.n_active++;
+				if (weight[row] > max_weight)
+					max_weight = weight[row];
 			}
 		}
+	if (active.n_active == 0)
+		return;
+	/* Fold every active row once: creates groups, runs idempotent aggs (MIN/MAX/DISTINCT) and the 1st copy of linear aggs. */
+	active.all_active = active.n_active == active.n_raw;
+	sift_agg_group_update(group, &active, keys, args);
+	if (max_weight <= 1)
+		return;
+	can_scale = sift_agg_group_takes_cells(group);
+	for (int j = 0; j < naggs; j++)
+	{
+		const WeightMode m = weight_mode(&group->spec->agg[j]);
+
+		if (m == WEIGHT_IDEMPOTENT)
+			continue;
+		need_extra = true;
+		if (m != WEIGHT_SCALABLE)
+			can_scale = false;
+	}
+	if (!need_extra)
+		return;
+	if (can_scale)
+	{
+		SiftBatchSel extra_bs = {.n_raw = bs->n_raw};
+		uint16		last_row = 0;
+		AggAcc	   *cells;
+
+		for (uint16 block = 0; block < (bs->n_raw + 63) / 64; block++)
+			for (uint64 rem = active.mask[block]; rem != 0; rem &= rem - 1)
+			{
+				const uint16 r = (uint16) (block * 64 + pg_rightmost_one_pos64(rem));
+
+				if (weight[r] > 1)
+				{
+					extra_bs.mask[r >> 6] |= UINT64CONST(1) << (r & 63);
+					extra_bs.n_active++;
+					last_row = r;
+				}
+			}
+		extra_bs.all_active = extra_bs.n_active == extra_bs.n_raw;
+		cells = palloc((Size) (last_row + 1) * (Size) naggs * sizeof(AggAcc));
+		for (uint16 block = 0; block < (bs->n_raw + 63) / 64; block++)
+			for (uint64 rem = extra_bs.mask[block]; rem != 0; rem &= rem - 1)
+			{
+				const uint16 r = (uint16) (block * 64 + pg_rightmost_one_pos64(rem));
+				AggAcc	   *row_acc = &cells[(Size) r * naggs];
+
+				memset(row_acc, 0, (Size) naggs * sizeof(AggAcc));
+				for (int j = 0; j < naggs; j++)
+					if (weight_mode(&group->spec->agg[j]) == WEIGHT_SCALABLE)
+						scale_agg_cell(&group->spec->agg[j], &row_acc[j], args[j], r, weight[r] - 1);
+			}
+		sift_agg_group_update_cells(group, &extra_bs, keys, args, cells);
+		pfree(cells);
+		return;
+	}
+	decrement_weights(&active, weight, bs->n_raw);
 	while (active.n_active != 0)
 	{
 		active.all_active = active.n_active == active.n_raw;
 		sift_agg_group_update(group, &active, keys, args);
-		for (uint16 block = 0; block < (bs->n_raw + 63) / 64; block++)
-			for (uint64 remaining = active.mask[block]; remaining != 0; remaining &= remaining - 1)
-			{
-				unsigned bit = pg_rightmost_one_pos64(remaining);
-
-				if (--weight[block * 64 + bit] == 0)
-				{
-					active.mask[block] &= ~(UINT64CONST(1) << bit);
-					active.n_active--;
-				}
-			}
+		decrement_weights(&active, weight, bs->n_raw);
 	}
 }
 

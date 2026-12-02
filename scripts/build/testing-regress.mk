@@ -184,6 +184,7 @@ TESTING_REGRESS += agg/scope/twohop_recognition
 TESTING_REGRESS += agg/scope/union_group
 TESTING_REGRESS += agg/scope/virtual_leaf
 TESTING_REGRESS += agg/scope/walk_kept
+TESTING_REGRESS += agg/scope/wide_weight_part
 TESTING_REGRESS += agg/scope/window_buffers_key_order
 TESTING_REGRESS += agg/scope/window_parity
 TESTING_REGRESS += agg/scope_topk

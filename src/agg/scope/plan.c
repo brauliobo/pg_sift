@@ -144,6 +144,11 @@ add_col(ScopePlan *p, Expr *e, int what)
 		if (equal(te->expr, e))
 			return;
 	p->scan_tlist = lappend(p->scan_tlist, makeTargetEntry(copyObject(e), list_length(p->scan_tlist) + 1, NULL, false));
+	if (p->spec.ncols == p->cap_cols)
+	{
+		p->cap_cols = p->cap_cols == 0 ? 16 : p->cap_cols * 2;
+		SIFT_REGROW(p->spec.col, (Size) p->cap_cols * sizeof(int));
+	}
 	p->spec.col[p->spec.ncols++] = what;
 }
 
@@ -167,8 +172,6 @@ compile_agg(ScopePlan *p, Aggref *a)
 	const Expr *arg;
 	int			m;
 
-	if (p->spec.ncols == SCOPE_COLS_MAX)
-		return false;
 	if (a->aggfilter != NULL)
 	{
 		Aggref		plain = *a;
@@ -331,13 +334,18 @@ compile_groups(ScopePlan *p)
 static void
 order_like_target(ScopePlan *p, const PathTarget *target)
 {
+	const int	ncols = p->spec.ncols;
 	List	   *sorted = NIL;
-	bool		taken[SCOPE_COLS_MAX] = {false};
-	int			col[SCOPE_COLS_MAX],
+	bool	   *taken;
+	int		   *col,
 				n = 0;
 
+	if (ncols <= 0)
+		return;
+	taken = palloc0((Size) ncols * sizeof(bool));
+	col = palloc((Size) ncols * sizeof(int));
 	foreach_ptr(Expr, e, target->exprs)
-		for (int i = 0; i < p->spec.ncols; i++)
+		for (int i = 0; i < ncols; i++)
 			if (equal(((TargetEntry *) list_nth(p->scan_tlist, i))->expr, e))
 			{
 				if (!taken[i])
@@ -348,7 +356,7 @@ order_like_target(ScopePlan *p, const PathTarget *target)
 				}
 				break;
 			}
-	for (int i = 0; i < p->spec.ncols; i++)
+	for (int i = 0; i < ncols; i++)
 		if (!taken[i])
 		{
 			col[n++] = p->spec.col[i];
@@ -356,7 +364,9 @@ order_like_target(ScopePlan *p, const PathTarget *target)
 		}
 	for (int i = 0; i < n; i++)
 		((TargetEntry *) list_nth(sorted, i))->resno = i + 1;
-	memcpy(p->spec.col, col, n * sizeof(int));
+	memcpy(p->spec.col, col, (Size) n * sizeof(int));
+	pfree(col);
+	pfree(taken);
 	p->scan_tlist = sorted;
 }
 
@@ -417,7 +427,7 @@ static void
 reset_spec(ScopePlan *p, int ord)
 {
 	p->spec = (ScopeSpec) {.relid = RelationGetRelid(p->irel),.is_table = p->index == NULL,.ord = ord,.key_type = p->spec.key_type,.group_dim = -1,.use_rollup = -1};
-	p->cap_aggs = 0;
+	p->cap_aggs = p->cap_cols = 0;
 	p->key_expr = p->month_expr = p->dim_group_expr = NULL;
 	p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = NIL;
 	p->scan_tlist = NIL;
@@ -462,7 +472,6 @@ typedef enum ScopeMode
 	SCOPE_SCAN,
 	SCOPE_EITHER
 } ScopeMode;
-
 
 static bool
 compile_on(ScopePlan *p, const ScopePlan *like, GroupPathExtraData *extra, RelOptInfo *out, ScopeMode mode)
@@ -567,20 +576,9 @@ topk_tie(ScopePlan *p, SortGroupClause *sgc)
 	const int	col = IsA(v, Var) ? sift_agg_scope_index_col(p, v) : -1;
 	const int	strat = col > 0 ? get_op_opfamily_strategy(sgc->sortop, sift_agg_scope_opfamily(p, col)) : 0;
 
-	if (col < 1 || !bms_is_member(v->varattno, p->fact->notnullattnums) || (strat != BTLessStrategyNumber && strat != BTGreaterStrategyNumber))
+	if (col < 1 || !bms_is_member(v->varattno, p->fact->notnullattnums) || (strat != BTLessStrategyNumber && strat != BTGreaterStrategyNumber) ||
+		(!is_int(v->vartype) && v->vartype != DATEOID && v->vartype != TIMESTAMPOID && v->vartype != TIMESTAMPTZOID))
 		return false;
-	switch (v->vartype)
-	{
-		case INT2OID:
-		case INT4OID:
-		case INT8OID:
-		case DATEOID:
-		case TIMESTAMPOID:
-		case TIMESTAMPTZOID:
-			break;
-		default:
-			return false;
-	}
 	p->spec.tie_col = col;
 	p->spec.tie_desc = strat == BTGreaterStrategyNumber;
 	return true;
@@ -890,15 +888,16 @@ scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 	return &cs->scan.plan;
 }
 
-static void
-add_scope_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra)
+void
+sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra)
 {
 	ScopePlan  *p = linitial(parts);
 	CustomPath *cp = makeNode(CustomPath);
 	List	   *scopes = NIL,
 			   *scans = NIL,
 			   *prices = NIL;
-	const double groups = p->spec.scan ? (p->scan_spec.nkeys == 0 ? 1.0 : clamp_row_est(Min(p->leaf == NULL ? p->fact->rows : input_rel->rows, 1000.0))) :
+	List	   *gexprs = p->spec.scan && p->scan_spec.nkeys > 0 ? sift_agg_group_exprs_of(p->root) : NIL;
+	const double groups = p->spec.scan ? (gexprs == NIL ? 1.0 : clamp_row_est(estimate_num_groups(p->root, gexprs, input_rel->rows, NULL, NULL))) :
 		sift_agg_scope_summary_groups(p);
 
 	cp->path.pathtype = T_CustomScan;
@@ -935,12 +934,6 @@ add_scope_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExt
 	add_path(out, &cp->path);
 }
 
-void
-sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra)
-{
-	add_scope_path(parts, input_rel, out, extra);
-}
-
 List *
 sift_agg_scope_spec_pack(const ScopeSpec *s)
 {
@@ -948,13 +941,12 @@ sift_agg_scope_spec_pack(const ScopeSpec *s)
 
 	ints = list_concat(ints, list_make5_int(s->ranged, s->nlo, s->nhi, (int) s->time_type, s->grouped_const));
 	ints = list_concat(ints, list_make5_int(s->by_month, (int) s->month_type, s->excl_col, s->ncols, s->naggs));
-	ints = lappend_int(ints, s->is_table);
-	ints = list_concat(ints, list_make2_int(s->scan, s->member_col));
+	ints = list_concat(ints, list_make3_int(s->is_table, s->scan, s->member_col));
 	ints = list_concat(ints, list_make5_int(s->topk, s->ring_col, s->nulls_first, s->leaf_not_null, s->limit));
 	ints = list_concat(ints, list_make5_int(s->key_array, s->tie_col, s->tie_desc, s->once, s->month_utc));
 	ints = lappend_int(ints, s->month_zoned);
 	for (int i = 0; i < s->ncols; i++)
-		ints = lappend_int(ints, s->col[i]);
+		ints = lappend_int(ints, s->col != NULL ? s->col[i] : 0);
 	for (int i = 0; i < s->nlo + s->nhi; i++)
 		ints = lappend_int(ints, s->bound_strat[i]);
 	for (int j = 0; j < s->naggs; j++)
@@ -972,6 +964,7 @@ sift_agg_scope_spec_unpack(const List *packed)
 	ScopeSpec  *s = palloc0(sizeof(ScopeSpec));
 	int			at = 29;
 
+	SIFT_INVARIANT(list_length(ints) >= at, "corrupt packed scope spec header");
 	s->map_meas = lsecond(packed);
 	sift_agg_scope_dim_unpack(list_length(packed) >= 3 ? lthird(packed) : NIL, s);
 	s->relid = (Oid) list_nth_int(ints, 0), s->ord = list_nth_int(ints, 1), s->by_key = list_nth_int(ints, 2), s->key_type = (Oid) list_nth_int(ints, 3), s->key_given = list_nth_int(ints, 4);
@@ -980,8 +973,15 @@ sift_agg_scope_spec_unpack(const List *packed)
 	s->is_table = list_nth_int(ints, 15), s->scan = list_nth_int(ints, 16), s->member_col = list_nth_int(ints, 17), s->topk = list_nth_int(ints, 18), s->ring_col = list_nth_int(ints, 19);
 	s->nulls_first = list_nth_int(ints, 20), s->leaf_not_null = list_nth_int(ints, 21), s->limit = list_nth_int(ints, 22), s->key_array = list_nth_int(ints, 23), s->tie_col = list_nth_int(ints, 24);
 	s->tie_desc = list_nth_int(ints, 25), s->once = list_nth_int(ints, 26), s->month_utc = list_nth_int(ints, 27), s->month_zoned = list_nth_int(ints, 28);
-	for (int i = 0; i < s->ncols; i++)
-		s->col[i] = list_nth_int(ints, at++);
+	SIFT_INVARIANT(s->ncols >= 0 && s->nlo >= 0 && s->nhi >= 0 && s->naggs >= 0 &&
+				   (int64) at + s->ncols + s->nlo + s->nhi + (int64) s->naggs * 6 <= list_length(ints),
+				   "corrupt packed scope spec");
+	if (s->ncols > 0)
+	{
+		s->col = palloc((Size) s->ncols * sizeof(int));
+		for (int i = 0; i < s->ncols; i++)
+			s->col[i] = list_nth_int(ints, at++);
+	}
 	if (s->nlo + s->nhi > 0)
 	{
 		s->bound_strat = palloc((Size) (s->nlo + s->nhi) * sizeof(int));
