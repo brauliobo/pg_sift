@@ -27,6 +27,7 @@ sigjmp_buf *PG_exception_stack;
 
 static uint64 fake_dict_ring_bytes;
 static uint64 fake_leaf_ring_bytes;
+static uint64 dsm_list_calls;
 static void *dsm_segs[8];
 static char dsm_names[8][SIFT_DSM_NAME_LEN];
 static Size dsm_sizes[8];
@@ -54,6 +55,7 @@ sift_dsm_try(const char *name, Size size, SiftDsmInit init)
 bool
 sift_dsm_list(int i, char name[SIFT_DSM_NAME_LEN], uint64 *size)
 {
+	dsm_list_calls++;
 	if (i == 0)
 	{
 		if (fake_dict_ring_bytes > 0)
@@ -193,7 +195,10 @@ test_fixed_ring_accounting(void)
 	sift_shared_cache_kb = 4096;	/* 4 MiB total */
 	fake_dict_ring_bytes = sift_shm_pool_bytes(SIFT_SHM_COL_DICT);	/* 42% = 1761607 B */
 	fake_leaf_ring_bytes = sift_shm_pool_bytes(SIFT_SHM_COL_LEAF);	/* 16% = 671088 B */
+	sift_shm_fixed_add(SIFT_SHM_COL_DICT, fake_dict_ring_bytes);
+	sift_shm_fixed_add(SIFT_SHM_COL_LEAF, fake_leaf_ring_bytes);
 
+	dsm_list_calls = 0;
 	sift_shm_pool_stat(SIFT_SHM_COL_DICT, &dict_st);
 	sift_shm_pool_stat(SIFT_SHM_COL_LEAF, &leaf_st);
 	SIFT_CHECKF(dict_st.used_bytes >= fake_dict_ring_bytes,
@@ -220,9 +225,16 @@ test_fixed_ring_accounting(void)
 	SIFT_CHECKF(sift_shm_reserve_shared(SIFT_SHM_MANIFEST, 1024 * 1024),
 				"manifest reservation within remaining budget must succeed");
 	sift_shm_release_shared(SIFT_SHM_MANIFEST, 1024 * 1024);
+	SIFT_CHECKF(dsm_list_calls == 0,
+				"fixed-ring accounting must never call sift_dsm_list() (got %llu)",
+				(unsigned long long) dsm_list_calls);
 
+	sift_shm_fixed_sub(SIFT_SHM_COL_DICT, fake_dict_ring_bytes);
+	sift_shm_fixed_sub(SIFT_SHM_COL_LEAF, fake_leaf_ring_bytes);
 	fake_dict_ring_bytes = 0;
 	fake_leaf_ring_bytes = 0;
+	SIFT_CHECKF(sift_shm_total_bytes() == 0,
+				"releasing fixed rings returns total bytes to 0 (got %zu)", sift_shm_total_bytes());
 }
 
 /* Tight shared_cache_kb must evict cold snapshots (clock/LRU) when reserve_shared fails so new publications succeed. */

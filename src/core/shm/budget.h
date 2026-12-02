@@ -60,4 +60,20 @@ extern void sift_shm_pool_stat(SiftShmPoolId pool, SiftShmPoolStat *out);
 /* a pool gave count entries back to make room for others */
 extern void sift_shm_note_eviction(SiftShmPoolId pool, uint64 count);
 
+/* Classifies a DSM table name to its fixed-ring pool, or SIFT_SHM_NPOOL if not a fixed ring. */
+static inline SiftShmPoolId
+sift_shm_fixed_pool(const char *name)
+{
+	if (strncmp(name, "sift_col_dict_ring", 18) == 0 && (name[18] == '\0' || name[18] == '_'))
+		return SIFT_SHM_COL_DICT;
+	if (strncmp(name, "sift_col_leaf_stats", 19) == 0 && (name[19] == '\0' || name[19] == '_'))
+		return SIFT_SHM_COL_LEAF;
+	return SIFT_SHM_NPOOL;
+}
+
+/* Fixed DSM ring accounting (maintained atomically by col/dsmreg.c on create/destroy). */
+extern void sift_shm_fixed_prepare(void);
+extern void sift_shm_fixed_add(SiftShmPoolId pool, Size bytes);
+extern void sift_shm_fixed_sub(SiftShmPoolId pool, Size bytes);
+
 #endif

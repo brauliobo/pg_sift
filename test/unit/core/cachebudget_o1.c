@@ -1,0 +1,361 @@
+/*
+ * test/unit/core/cachebudget_o1.c - Verify O(1) incremental byte tracking in core/cachebudget.c
+ * (zero O(N) MemoryContextMemAllocated(cache_root, true) walks during high churn) and safe auto-sizing.
+ */
+#include "postgres.h"
+
+#undef printf
+#undef fprintf
+#undef snprintf
+#undef qsort
+
+#include "access/xact.h"
+#include "utils/guc.h"
+#include "utils/memutils.h"
+#include "test/common/bench.h"
+
+/* Real tree-structured MemoryContext shim that tracks recursive walks on cache_root. */
+typedef struct FakeCtx
+{
+	MemoryContextData hdr;
+} FakeCtx;
+
+static FakeCtx top_ctx = {.hdr = {.name = "TopMemoryContext"}};
+MemoryContext TopMemoryContext = &top_ctx.hdr;
+int			MaxConnections = 100;
+ErrorContextCallback *error_context_stack;
+sigjmp_buf *PG_exception_stack;
+
+void
+pg_re_throw(void)
+{
+	siglongjmp(*PG_exception_stack, 1);
+}
+
+static uint64 root_tree_walks;
+static uint64 total_nodes_walked;
+static MemoryContext watched_root;
+
+static Size
+ground_truth_bytes(MemoryContext cx)
+{
+	Size		sum;
+
+	if (cx == NULL)
+		return 0;
+	sum = cx->mem_allocated;
+	for (MemoryContext ch = cx->firstchild; ch != NULL; ch = ch->nextchild)
+		sum += ground_truth_bytes(ch);
+	return sum;
+}
+
+static MemoryContext
+fake_create_ctx(MemoryContext parent, const char *name, Size minsz, Size initsz, Size maxsz)
+{
+	FakeCtx    *c = calloc(1, sizeof(FakeCtx));
+
+	SIFT_CHECK(c != NULL);
+	c->hdr.name = name;
+	c->hdr.mem_allocated = Max(initsz, (Size) 1024);
+	c->hdr.parent = parent;
+	if (parent != NULL)
+	{
+		c->hdr.nextchild = parent->firstchild;
+		if (parent->firstchild != NULL)
+			parent->firstchild->prevchild = &c->hdr;
+		parent->firstchild = &c->hdr;
+	}
+	return &c->hdr;
+}
+
+static void
+fake_set_parent(MemoryContext cx, MemoryContext new_parent)
+{
+	if (cx->parent != NULL)
+	{
+		if (cx->prevchild != NULL)
+			cx->prevchild->nextchild = cx->nextchild;
+		else
+			cx->parent->firstchild = cx->nextchild;
+		if (cx->nextchild != NULL)
+			cx->nextchild->prevchild = cx->prevchild;
+	}
+	cx->parent = new_parent;
+	cx->prevchild = NULL;
+	if (new_parent != NULL)
+	{
+		cx->nextchild = new_parent->firstchild;
+		if (new_parent->firstchild != NULL)
+			new_parent->firstchild->prevchild = cx;
+		new_parent->firstchild = cx;
+	}
+	else
+		cx->nextchild = NULL;
+}
+
+static void
+fake_delete_ctx(MemoryContext cx)
+{
+	while (cx->firstchild != NULL)
+		fake_delete_ctx(cx->firstchild);
+	while (cx->reset_cbs != NULL)
+	{
+		MemoryContextCallback *cb = cx->reset_cbs;
+
+		cx->reset_cbs = cb->next;
+		cb->func(cb->arg);
+	}
+	fake_set_parent(cx, NULL);
+	free(cx);
+}
+
+static void
+fake_register_cb(MemoryContext cx, MemoryContextCallback *cb)
+{
+	cb->next = cx->reset_cbs;
+	cx->reset_cbs = cb;
+}
+
+static Size
+fake_mem_allocated(MemoryContext cx, bool recurse)
+{
+	Size		sum;
+
+	if (cx == NULL)
+		return 0;
+	if (recurse && cx == watched_root)
+		root_tree_walks++;
+	total_nodes_walked++;
+	sum = cx->mem_allocated;
+	if (recurse)
+		for (MemoryContext ch = cx->firstchild; ch != NULL; ch = ch->nextchild)
+			sum += fake_mem_allocated(ch, true);
+	return sum;
+}
+
+static void *
+fake_mcxt_alloc_zero(MemoryContext cx, Size n)
+{
+	void	   *p = calloc(1, n);
+
+	SIFT_CHECK(p != NULL);
+	return p;
+}
+
+#define AllocSetContextCreateInternal fake_create_ctx
+#define MemoryContextSetParent fake_set_parent
+#define MemoryContextDelete fake_delete_ctx
+#define MemoryContextRegisterResetCallback fake_register_cb
+#define MemoryContextMemAllocated fake_mem_allocated
+#define MemoryContextAllocZero fake_mcxt_alloc_zero
+#define sift_cache_delete_context unit_sift_cache_delete_context
+#define sift_cache_free unit_sift_cache_free
+
+#include "core/cachebudget.c"
+
+#undef AllocSetContextCreateInternal
+#undef MemoryContextSetParent
+#undef MemoryContextDelete
+#undef MemoryContextRegisterResetCallback
+#undef MemoryContextMemAllocated
+#undef MemoryContextAllocZero
+
+void *guc_malloc(int elevel, size_t size) { (void) elevel; return malloc(size); }
+void sift_xact_callback(XactCallback cb, void *arg) {}
+void sift_mem_note_freed(Size freed) {}
+void sift_mem_release_os(Size freed) {}
+bool sift_mem_idle_trim_due(void) { return false; }
+void sift_mem_trim_if_free(Size min_free) {}
+void sift_mem_trim_os(void) {}
+void sift_colz_thread_fini(void) {}
+Size sift_mem_budget_bytes(SiftBudgetClass cls, int np, int no) { return 4 * 1024 * 1024; }
+void DefineCustomIntVariable(const char *name, const char *short_desc, const char *long_desc,
+							 int *valueAddr, int bootValue, int minValue, int maxValue,
+							 GucContext context, int flags, GucIntCheckHook check_hook,
+							 GucIntAssignHook assign_hook, GucShowHook show_hook) {}
+
+/* Dummy cache holding up to 1024 child contexts under a container context. */
+typedef struct DummyEnt
+{
+	MemoryContext cx;
+	uint64		tick;
+} DummyEnt;
+
+static DummyEnt ents[1024];
+static int	nents;
+static MemoryContext dummy_container;
+
+static uint64
+dummy_oldest(void)
+{
+	uint64		best = UINT64_MAX;
+
+	for (int i = 0; i < nents; i++)
+		if (ents[i].tick < best)
+			best = ents[i].tick;
+	return best;
+}
+
+static bool
+dummy_evict_one(void)
+{
+	int			victim = -1;
+
+	for (int i = 0; i < nents; i++)
+		if (victim < 0 || ents[i].tick < ents[victim].tick)
+			victim = i;
+	if (victim < 0)
+		return false;
+	sift_cache_delete_context(ents[victim].cx);
+	ents[victim] = ents[--nents];
+	return true;
+}
+
+static void
+dummy_evict_all(void)
+{
+	while (dummy_evict_one())
+		;
+}
+
+static const SiftCacheKind dummy_kind = {"dummy_o1", dummy_oldest, dummy_evict_one, dummy_evict_all};
+
+static void
+test_o1_churn_and_zero_drift(void)
+{
+	sift_backend_cache_kb = 4096;	/* 4 MiB = 512 entries of 8 KiB */
+	backend_cache_explicit = true;
+	watched_root = sift_cache_root_context();
+	dummy_container = sift_cache_create_context("dummy container");
+	sift_cache_register(&dummy_kind);
+
+	/* Fill 400 child contexts (3.2 MiB) */
+	for (int i = 0; i < 400; i++)
+	{
+		MemoryContext cx = fake_create_ctx(TopMemoryContext, "entry", 0, 8192, 65536);
+
+		sift_cache_room(8192);
+		sift_cache_adopt(cx);
+		ents[nents++] = (DummyEnt) {cx, sift_cache_tick()};
+		sift_cache_commit();
+	}
+
+	/* Measure walks during 500 high-churn insert + eviction cycles */
+	root_tree_walks = 0;
+	total_nodes_walked = 0;
+	for (int i = 0; i < 500; i++)
+	{
+		MemoryContext cx = fake_create_ctx(TopMemoryContext, "entry", 0, 8192, 65536);
+
+		SIFT_CHECK(sift_cache_room(8192));
+		if (i % 2 == 0)
+			sift_cache_adopt(cx);
+		else
+			fake_set_parent(cx, dummy_container);
+		ents[nents++] = (DummyEnt) {cx, sift_cache_tick()};
+		SIFT_CHECK(sift_cache_commit());
+	}
+
+	SIFT_CHECKF(root_tree_walks == 0,
+				"500 cache insert/eviction cycles performed %llu full cache_root tree walks (expected 0)",
+				(unsigned long long) root_tree_walks);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"drift detected: tracked=%zu vs actual=%zu",
+				sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	SIFT_CHECKF(sift_cache_total_bytes() <= (Size) sift_backend_cache_kb * 1024,
+				"total bytes %zu exceeded budget %zu",
+				sift_cache_total_bytes(), (Size) sift_backend_cache_kb * 1024);
+
+	dummy_evict_all();
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"post-evict-all drift: tracked=%zu vs actual=%zu",
+				sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+}
+
+static void
+test_adopt_in_and_resync(void)
+{
+	MemoryContext cx = fake_create_ctx(TopMemoryContext, "resync_entry", 0, 4096, 65536);
+
+	root_tree_walks = 0;
+	sift_cache_adopt_in(cx, dummy_container);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after adopt_in: tracked=%zu actual=%zu",
+				sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+
+	/* Simulate lazy in-place growth followed by sift_cache_resync_context() */
+	cx->mem_allocated += 16384;
+	sift_cache_resync_context(cx);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after resync: tracked=%zu actual=%zu",
+				sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	SIFT_CHECKF(root_tree_walks == 0, "adopt_in + resync performed %llu full walks",
+				(unsigned long long) root_tree_walks);
+
+	sift_cache_delete_context(cx);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after delete: tracked=%zu actual=%zu",
+				sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+}
+
+static void
+test_auto_cap_and_explicit_override(void)
+{
+	const uint64 mb = 1024ULL * 1024ULL;
+	const uint64 gb = 1024ULL * mb;
+	int			cap;
+	int			val = 32 * 1024;
+	void	   *extra = NULL;
+
+	/* 512 MB host with 200 connections: 128 MB / 200 = 655 KB per backend (<= 25% RAM total) */
+	cap = sift_cache_auto_cap_kb(32 * 1024, 512 * mb, 200);
+	SIFT_CHECKF(cap == 655, "512MB/200conns expected 655 KB, got %d", cap);
+	SIFT_CHECKF((uint64) cap * 1024 * 200 <= 512 * mb / 4, "512MB/200conns must stay <= 25%% RAM");
+
+	/* 1 GB host with 200 connections: 256 MB / 200 = 1310 KB */
+	cap = sift_cache_auto_cap_kb(32 * 1024, 1 * gb, 200);
+	SIFT_CHECKF(cap == 1310, "1GB/200conns expected 1310 KB, got %d", cap);
+
+	/* 4 GB host with 200 connections: 1 GB / 200 = 5242 KB */
+	cap = sift_cache_auto_cap_kb(32 * 1024, 4 * gb, 200);
+	SIFT_CHECKF(cap == 5242, "4GB/200conns expected 5242 KB, got %d", cap);
+
+	/* 512 MB host with 1000 connections: hits 256 KB floor */
+	cap = sift_cache_auto_cap_kb(32 * 1024, 512 * mb, 1000);
+	SIFT_CHECKF(cap == 256, "512MB/1000conns expected floor 256 KB, got %d", cap);
+
+	/* 64 GB host with 200 connections: 16 GB / 200 = 83886 KB -> keeps full 32 MB default */
+	cap = sift_cache_auto_cap_kb(32 * 1024, 64 * gb, 200);
+	SIFT_CHECKF(cap == 32 * 1024, "64GB/200conns expected full 32768 KB, got %d", cap);
+
+	/* Verify check/assign hooks distinguish PGC_S_DEFAULT from explicit user SET */
+	SIFT_CHECK(backend_cache_check(&val, &extra, PGC_S_DEFAULT));
+	backend_cache_assign(val, extra);
+	SIFT_CHECK(!backend_cache_explicit);
+	free(extra);
+	extra = NULL;
+
+	/* Even with huge MaxConnections, explicit SET preserves exact configured limit */
+	MaxConnections = 100000;
+	sift_backend_cache_kb = 32 * 1024;
+	SIFT_CHECKF(sift_cache_limit_bytes() < (Size) 32 * 1024 * 1024,
+				"default GUC with extreme MaxConnections must auto-cap (got %zu)",
+				sift_cache_limit_bytes());
+
+	SIFT_CHECK(backend_cache_check(&val, &extra, PGC_S_SESSION));
+	backend_cache_assign(val, extra);
+	SIFT_CHECK(backend_cache_explicit);
+	SIFT_CHECKF(sift_cache_limit_bytes() == (Size) 32 * 1024 * 1024,
+				"explicit SET must preserve exact 32 MiB limit (got %zu)",
+				sift_cache_limit_bytes());
+	free(extra);
+}
+
+int
+main(void)
+{
+	test_o1_churn_and_zero_drift();
+	test_adopt_in_and_resync();
+	test_auto_cap_and_explicit_override();
+	return sift_check_summary();
+}

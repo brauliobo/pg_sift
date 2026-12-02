@@ -15,6 +15,7 @@
 
 int			MaxBackends = 128;
 BackendType MyBackendType = B_BG_WORKER;
+Oid			MyDatabaseId = InvalidOid;
 PgBackendStatus *MyBEEntry = NULL;
 int			sift_maintenance_cost_delay = 0;
 int			sift_maintenance_naptime = 1000;

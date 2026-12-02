@@ -47,9 +47,16 @@ typedef struct ChunkFd
 	uint64		used;
 } ChunkFd;
 
+typedef struct TierCacheCleanup
+{
+	MemoryContextCallback cb;
+	SiftTierCache *cache;
+} TierCacheCleanup;
+
 struct SiftTierCache
 {
 	MemoryContext cx;			/* where the cache was opened: the index of chunks lives there, whatever statement reads */
+	TierCacheCleanup *cleanup;
 	char		dir[480];
 	uint64		budget;
 	uint32		chunk_bytes;
@@ -390,6 +397,19 @@ fetched(SiftTierCache *c, uint64 bytes)
 		evict_to_budget(c);
 }
 
+static void
+tier_cache_reset_cb(void *arg)
+{
+	TierCacheCleanup *cl = arg;
+	SiftTierCache *c = cl->cache;
+
+	if (c == NULL)
+		return;
+	cl->cache = NULL;
+	for (int i = 0; i < CACHE_FDS; i++)
+		close_chunk_fd(&c->fds[i]);
+}
+
 SiftTierCache *
 sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, SiftTierErr *err)
 {
@@ -422,6 +442,10 @@ sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, S
 			}
 			*p = '/';
 		}
+	c->cleanup = MemoryContextAllocZero(c->cx, sizeof(TierCacheCleanup));
+	c->cleanup->cb = (MemoryContextCallback) {tier_cache_reset_cb, c->cleanup, NULL};
+	c->cleanup->cache = c;
+	MemoryContextRegisterResetCallback(c->cx, &c->cleanup->cb);
 	sync_directory(c, true);
 	return c;
 }
@@ -429,6 +453,8 @@ sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, S
 void
 sift_tier_cache_close(SiftTierCache *c)
 {
+	if (c->cleanup != NULL)
+		c->cleanup->cache = NULL;
 	forget_index(c);
 	pfree(c->buckets);
 	pfree(c);
@@ -468,22 +494,38 @@ chunk_fd(SiftTierCache *c, Chunk *e, char **scratch)
 		ReleaseExternalFD();
 		return NULL;
 	}
-	*oldest = (ChunkFd) {e, fd, ++c->fd_clock};
 	if (fstat(fd, &st) != 0 || st.st_size != (off_t) (e->bytes + sizeof(t)))
+	{
+		close(fd);
+		ReleaseExternalFD();
 		return NULL;
+	}
 	if (!e->verified || e->dev != st.st_dev || e->ino != st.st_ino)
 	{
 		if (*scratch == NULL)
-			*scratch = palloc(c->chunk_bytes);
+		{
+			*scratch = MemoryContextAllocExtended(CurrentMemoryContext, c->chunk_bytes, MCXT_ALLOC_NO_OOM);
+			if (*scratch == NULL)
+			{
+				close(fd);
+				ReleaseExternalFD();
+				ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
+			}
+		}
 		if (pread(fd, *scratch, e->bytes, 0) != (ssize_t) e->bytes ||
 			pread(fd, &t, sizeof(t), e->bytes) != sizeof(t) || t.magic != CHUNK_MAGIC ||
 			t.crc32c != sift_tier_crc32c_extend(0, *scratch, e->bytes))
+		{
+			close(fd);
+			ReleaseExternalFD();
 			return NULL;
+		}
 		e->verified = true;
 		e->dev = st.st_dev;
 		e->ino = st.st_ino;
 	}
 	e->mtime = sift_stat_mtime(&st);
+	*oldest = (ChunkFd) {e, fd, ++c->fd_clock};
 	return oldest;
 }
 
