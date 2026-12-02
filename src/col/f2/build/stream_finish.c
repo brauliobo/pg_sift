@@ -7,6 +7,7 @@
 #include "postgres.h"
 
 #include "lib/stringinfo.h"
+#include "miscadmin.h"
 #include "utils/memutils.h"
 
 #include "col/f2/build/stream_int.h"
@@ -502,6 +503,9 @@ sift_part_stream_abort(SiftPartStreamWriter *w)
 	}
 	if (w->fallback_open)
 	{
+		/* errfinish() zeroes InterruptHoldoffCount on the error path; restore enough holdoff for the locked fallback buffers. */
+		if (w->fallback_w.n > 0 && InterruptHoldoffCount < (uint32) w->fallback_w.n)
+			InterruptHoldoffCount = (uint32) w->fallback_w.n;
 		for (int i = 0; i < w->fallback_w.n; i++)
 			UnlockReleaseBuffer(w->fallback_w.buf[i]);
 		w->fallback_w.n = 0;

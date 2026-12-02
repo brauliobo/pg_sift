@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "miscadmin.h"
 #include "storage/bulk_write.h"
 
 #include "core/extlock.h"
@@ -131,6 +132,7 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 {
 	FsmCtx		c = {.rel = rel,.buf0 = InvalidBuffer};
 	bool volatile ctx_open = false;
+	uint32 volatile holdoff = 0;
 	BlockNumber volatile eof = 0;
 
 	if (want_blocks == 0 || !sift_bulk_run_eligible(rel))
@@ -149,6 +151,7 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 
 		c = sift_fsm_ctx_open(rel);
 		ctx_open = true;
+		holdoff = InterruptHoldoffCount;
 		hw = sift_fsm_high_water(&c);
 		if ((uint64) hw + want_blocks >= SIFT_F2_LOCK_FLOOR)
 			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -175,7 +178,12 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 	PG_FINALLY();
 	{
 		if (ctx_open)
+		{
+			/* errfinish() zeroes InterruptHoldoffCount before PG_FINALLY() runs; restore it so UnlockReleaseBuffer() releases c.buf0 cleanly. */
+			if (InterruptHoldoffCount < holdoff)
+				InterruptHoldoffCount = holdoff;
 			sift_fsm_ctx_close(&c);
+		}
 		if (sift_extension_held())
 			sift_extension_unlock(rel);
 	}

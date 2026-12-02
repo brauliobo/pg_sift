@@ -109,12 +109,12 @@ delta_attnum(const SiftF2Store *store, int leaf)
 
 /* The columns the summary reads or may be asked to read, as the bloom of attributes a column delta page keeps */
 static uint64
-read_bloom(const SiftF2Store *store, const SiftF2ScopeCfg *sc)
+read_bloom(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout)
 {
 	uint64		bloom = 0;
 
 	for (int l = 0; l < store->ncols; l++)
-		if (sift_f2s_is_table(store) ? l == sc->member_leaf || l == sc->time_leaf || sift_f2s_kept(store, sc->spec, l) || sift_f2s_map_reads(store, sc, l) : sift_f2s_reads_leaf(store, sc, l))
+		if (sift_f2s_is_table(store) ? l == sc->member_leaf || l == sc->time_leaf || sift_f2s_kept(store, sc->spec, l) || sift_f2s_map_reads(store, sc, l) : sift_f2s_reads_leaf(store, sc, layout, l))
 			bloom |= sift_cd_att_bit(delta_attnum(store, l));
 	return bloom;
 }
@@ -123,10 +123,13 @@ bool
 sift_f2s_deltas_clear(Relation rel, const SiftF2Store *store, int ord, const SiftManifestRead *mr)
 {
 	SiftF2ScopeCfg sc;
+	SiftF2ScopeLayout l;
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	const SiftF2ScopeLayout *layout = (sift_f2_scope_ref(plan, ord) != NULL && sift_f2_scope_layout(rel, ord, &l)) ? &l : NULL;
 	uint64		bloom;
 
 	sift_f2s_cfg(rel, store, ord, &sc);
-	bloom = read_bloom(store, &sc);
+	bloom = read_bloom(store, &sc, layout);
 	for (int k = 0; k < mr->n; k++)
 	{
 		SiftColDeltaChain chain;

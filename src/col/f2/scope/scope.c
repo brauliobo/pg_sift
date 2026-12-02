@@ -185,32 +185,57 @@ sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc
 	sc->shape.minmax = true;
 }
 
+static bool
+layout_dim_reads_leaf(const SiftF2Store *store, const SiftF2ScopeLayout *l, int leaf)
+{
+	for (int d = 0; d < l->ndims; d++)
+	{
+		const SiftScopeLayoutDim *ld = &l->dims[d];
+		const int	dl = ld->path > 0 ? ld->path - 1 : store->att_first[ld->col];
+
+		if (dl == leaf)
+			return true;
+		if (ld->kind == SIFT_SDIM_ARR_FLAGS && dl >= 0 && dl < store->ncols &&
+			store->schema->cols[dl].parent == leaf)
+			return true;
+	}
+	return false;
+}
+
 /* The leaves a summary reads or may be asked to read: the member key, the time and the key order leaves, the leaves of the cubes (measures and flags) and those that can order a ring */
 bool
-sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *sc, int leaf)
+sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout, int leaf)
 {
 	const SiftColDef *d = &store->schema->cols[leaf];
 
 	if (leaf == sc->member_leaf || leaf == sc->time_leaf || key_order_leaf(store, leaf) || (d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE)))
 		return true;
-	return sift_f2s_map_reads(store, sc, leaf) || sift_f2s_dim_reads(store, sc, leaf) ||
-		(sift_f2s_kept(store, sc->spec, leaf) && (measure_leaf(d) || sift_f2s_ring_kind(d) != 0 || (sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL)));
+	if (sift_f2s_map_reads(store, sc, leaf))
+		return true;
+	if (layout != NULL ? layout_dim_reads_leaf(store, layout, leaf) : sift_f2s_dim_reads(store, sc, leaf))
+		return true;
+	return sift_f2s_kept(store, sc->spec, leaf) && (measure_leaf(d) || sift_f2s_ring_kind(d) != 0 || (sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL));
 }
 
 bool
 sift_f2_scope_reads_any(Relation rel, const int16 *leaves, int n)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
 
 	for (int ord = 0; ord < sift_f2s_nscopes(store); ord++)
 	{
 		SiftF2ScopeCfg sc;
+		SiftF2ScopeLayout l;
+		const SiftF2ScopeLayout *layout = NULL;
 
 		if (!sift_f2s_supported(rel, store, ord))
 			return true;
 		sift_f2s_cfg(rel, store, ord, &sc);
+		if (sift_f2_scope_ref(plan, ord) != NULL && sift_f2_scope_layout(rel, ord, &l))
+			layout = &l;
 		for (int i = 0; i < n; i++)
-			if (sift_f2s_reads_leaf(store, &sc, leaves[i]))
+			if (sift_f2s_reads_leaf(store, &sc, layout, leaves[i]))
 				return true;
 	}
 	return false;
