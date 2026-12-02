@@ -54,7 +54,7 @@ SELECT i,
            'm02', ((i % 29) + 1) * 1.0,
            'm03', ((i % 23) + 1) * 0.75
        )
-FROM generate_series(1, 80000) i;
+FROM generate_series(1, 80000) i; -- 80k rows forces multi-worker stage spill under 2MB maintenance_work_mem to verify temp/parts ratio and seek reduction
 VACUUM (FREEZE, ANALYZE) facts;
 SET max_parallel_maintenance_workers = 2;
 SET min_parallel_table_scan_size = 0;

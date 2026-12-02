@@ -297,3 +297,6 @@ SIFT_SCOPE_DIM_JOIN_MAX_KEYS	maximum small-dimension join keys (256) materialize
 SIFT_DV_MAX_EXTENTS	derived from the directory page layout (col/f2/del/delvec_delta.h): covers over 8 GiB of deletion-vector stream blocks, exceeding the 32-bit stream length
 VRUN_MAX_BYTES	internal 256 MiB serialized run size target for keystore runs (col/keystore/run.c): bounds each run below PostgreSQL's 1 GiB StringInfoData limit, splitting larger writes across multiple runs; no key count is refused
 SIFT_SCOPE_DICT_CACHE_SLOTS	slots in the per-reader decompressed 64 KiB dictionary sub-chunk cache (fixed ring window; does not bound dictionary size)
+SIFT_LZ4F_CACHE_SLOTS	LRU cache slots (8) for decompressed 64 KiB blocks in SiftLz4Reader (col/f2/scope/lz4file.h): evicts least-recently-used block on miss; does not bound file size
+SIFT_SCPOOL_CACHE_SLOTS	LRU cache slots (8) for decompressed 64 KiB blocks in SiftScopePool (col/f2/cube/int.h): evicts least-recently-used block on miss; does not bound pool size
+P1_FAST_SLOTS	direct-mapped L1 fast-lookup cache slots (512) for low-card Phase 1 string hashing (col/f2/build/p1_summary.c): falls back to full dictionary hash table on miss; does not bound cardinality
