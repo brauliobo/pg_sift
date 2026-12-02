@@ -22,9 +22,9 @@ sift_f2_tid_range_excludes(uint64 lo, uint64 hi, bool remapped, uint64 tid_min, 
 }
 
 bool
-sift_f2_bridge_granule_excluded(const SiftTidBridge *br, bool have_tix, bool remapped, uint64 tid_min, uint64 tid_max, uint64 blk_bloom)
+sift_f2_bridge_granule_excluded(const SiftTidBridge *br, bool remapped, uint64 tid_min, uint64 tid_max, uint64 blk_bloom)
 {
-	return have_tix && !remapped && !sift_tidbridge_granule_may_match(br, tid_min, tid_max, blk_bloom);
+	return br != NULL && !remapped && !sift_tidbridge_granule_may_match(br, tid_min, tid_max, blk_bloom);
 }
 
 int

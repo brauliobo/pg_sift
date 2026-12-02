@@ -421,7 +421,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 		bool		pp_ok = true;
 		SiftDv	   *dv = NULL;
 		bool		dv_loaded = d->dv_blk == InvalidBlockNumber;
-		bool		need_tstride = false;
+		int			stride_pred = -1;
 		int			stride_leaf = -1;
 		int64		stride_lo = 0,
 					stride_hi = 0;
@@ -503,7 +503,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 			{
 				sift_part_read_section_bytes(rel, part, ts, (uint64) g * sizeof(SiftTidIndexEntry), sizeof(SiftTidIndexEntry), &tix[i]);
 				has_tix[i] = true;
-				if (sift_f2_bridge_granule_excluded(s->bridge, true, sift_cdi_scan_remaps(s, g), tix[i].tid_min, tix[i].tid_max, tix[i].blk_bloom))
+				if (sift_f2_bridge_granule_excluded(s->bridge, sift_cdi_scan_remaps(s, g), tix[i].tid_min, tix[i].tid_max, tix[i].blk_bloom))
 				{
 					F2_GRANS(s, pruned_search);
 					if (s->bridge_skipped)
@@ -560,7 +560,9 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 				pp.stride_leaf = stride_leaf;
 				pp.stride_lo = stride_lo;
 				pp.stride_hi = stride_hi;
-				need_tstride = true;
+				for (int k = 0; k < s->npreds; k++)
+					if (s->preds[k].col == stride_leaf)
+						stride_pred = k;
 			}
 		}
 
@@ -619,7 +621,6 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 			uint16		cand[SIFT_GRANULE_ROWS / SIFT_NULL_SPARSE_MAX_DIV + 1];
 			int			ncand;
 			SiftLazyGranule lg;
-			SiftZone	sz;
 			const SiftZone *szp = NULL;
 			bool	   *gdec;
 
@@ -666,8 +667,8 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 				if (answered)
 					continue;
 			}
-			if (need_tstride && point_zone(rel, part, zs, stride_leaf, g, &sz))
-				szp = &sz;
+			if (stride_pred >= 0 && has_pred_z[i * np + stride_pred])
+				szp = &pred_z[i * np + stride_pred];
 			gold = MemoryContextSwitchTo(gcx);
 			sift_cfstr_memo_open(gcx);
 			gdec = memcpy(palloc((Size) np), &decided[i * np], (Size) np);

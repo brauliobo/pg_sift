@@ -36,8 +36,8 @@ extern bool sift_f2_tid_range_excludes(uint64 lo, uint64 hi, bool remapped, uint
  */
 extern bool sift_f2_bridge_part_excluded(const SiftTidBridge *br, uint64 part_tid_min, uint64 part_tid_max, bool remapped);
 
-/* The granule is ruled out by the bridge: the TID index is known (have_tix), no row of the granule has moved (remapped), and the envelope, blocks and pages of the granule miss the bridge */
-extern bool sift_f2_bridge_granule_excluded(const SiftTidBridge *br, bool have_tix, bool remapped, uint64 tid_min, uint64 tid_max, uint64 blk_bloom);
+/* The granule is ruled out by the bridge (NULL: a scan without one rules out nothing): no row of the granule has moved (remapped), and the envelope, blocks and pages of the granule miss it */
+extern bool sift_f2_bridge_granule_excluded(const SiftTidBridge *br, bool remapped, uint64 tid_min, uint64 tid_max, uint64 blk_bloom);
 
 /*
  * active (a bit for each of the n rows whose addresses are tids) keeps the rows that are alive and in the bridge: dead (bit r: row r is deleted; NULL for none) and pend_dead (a pending
