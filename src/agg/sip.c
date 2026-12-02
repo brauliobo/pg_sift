@@ -176,6 +176,8 @@ count_prune(SiftSipStats *st, bool keep)
 	return keep;
 }
 
+#define SIFT_SIP_BLOOM_RANGE_MAX	64
+
 bool
 sift_sip_probe_granule(const SiftSipFilter *sip, int64 zmin, int64 zmax, SiftSipStats *st)
 {
@@ -204,8 +206,16 @@ sift_sip_probe_granule(const SiftSipFilter *sip, int64 zmin, int64 zmax, SiftSip
 		}
 		return count_prune(st, lo < sip->n_exact && sip->exact_keys[lo] <= zmax);
 	}
-	if (zmin == zmax && (f & SIFT_SIP_FLAG_HAS_BLOOM))
-		return count_prune(st, sift_sbbf_probe_scalar(sift_sip_blocks(sip), sip->n_blocks, sift_aggk_hash1((uint64) zmin)));
+	if ((f & SIFT_SIP_FLAG_HAS_BLOOM) && (uint64) zmax - (uint64) zmin <= SIFT_SIP_BLOOM_RANGE_MAX)
+	{
+		const SiftSbbfBlock *blocks = sift_sip_blocks(sip);
+		const uint32 span = (uint32) ((uint64) zmax - (uint64) zmin);
+
+		for (uint32 off = 0; off <= span; off++)
+			if (sift_sbbf_probe_scalar(blocks, sip->n_blocks, sift_aggk_hash1((uint64) (zmin + (int64) off))))
+				return count_prune(st, true);
+		return count_prune(st, false);
+	}
 	return count_prune(st, true);
 }
 

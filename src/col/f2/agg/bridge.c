@@ -12,6 +12,7 @@
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 
+#include "agg/sip.h"
 #include "col/am.h"
 #include "col/f2/f2.h"
 #include "col/f2/marks.h"
@@ -102,6 +103,7 @@ typedef struct F2Run
 	bool		live;
 	bool		opened;
 	SiftZone  **zones;			/* per bound, the zones of its leaf over the granules; NULL: the part keeps none */
+	SiftZone   *sip_zones;		/* zones of the join-filter key leaf; NULL: no runtime SIP filter */
 } F2Run;
 
 struct F2Src
@@ -123,6 +125,7 @@ struct F2Src
 	int			leaf[SIFT_AGG_MAX_COLS];
 	int			mleaf[SIFT_AGG_MAX_MASKS];
 	int			bound_leaf[SIFT_AGG_MAX_BOUNDS];
+	int			sip_leaf;		/* leaf id of the runtime SIP join key, or -1 */
 	SiftF2TimeWin win;
 	SiftF2KeySet keys;			/* the integers of the lead key the bounds of the quals leave */
 	SiftKeyPlan keyplan;		/* and the ranges of the whole key they leave */
@@ -249,6 +252,7 @@ leaves_of(F2Src *s, const SiftColRel *r, const SiftF2Rel *f)
 		s->leaves[s->nleaves++] = f->key_cols[k];
 	for (int b = 0; b < s->quals.nbounds; b++)
 		s->bound_leaf[b] = s->leaf[s->quals.bound[b].slot];
+	s->sip_leaf = s->in.sip != NULL && s->in.sip_slot >= 0 && s->in.sip_slot < s->in.ncols ? s->leaf[s->in.sip_slot] : -1;
 }
 
 /* The window of the time columns the quals' bounds leave */
@@ -324,6 +328,12 @@ run_next_granule(F2Src *s, F2Run *r)
 			s->skips.granules++;
 			continue;
 		}
+		if (r->sip_zones != NULL && sift_zone_has_int_range(&r->sip_zones[g]) &&
+			!sift_sip_probe_granule(s->in.sip, r->sip_zones[g].min, r->sip_zones[g].max, s->in.sip_stats))
+		{
+			s->skips.granules++;
+			continue;
+		}
 		old = MemoryContextSwitchTo(r->cx);
 		f2agg_granule(s->c, r->part, g, s->leaves, s->nleaves, &r->cur);
 		MemoryContextSwitchTo(old);
@@ -346,6 +356,7 @@ run_close(F2Src *s, F2Run *r)
 		pfree(r->zones);
 		r->zones = NULL;
 	}
+	r->sip_zones = NULL;
 	if (r->cx != NULL)
 	{
 		if (r->cx == s->gran_cx)
@@ -369,6 +380,7 @@ run_open(F2Src *s, F2Run *r, MemoryContext owner, MemoryContext gran_cx)
 		r->zones = MemoryContextAllocZero(owner, Max(s->quals.nbounds, 1) * sizeof(SiftZone *));
 		for (int b = 0; b < s->quals.nbounds; b++)
 			r->zones[b] = f2agg_zones(s->c, r->part, s->bound_leaf[b]);
+		r->sip_zones = s->sip_leaf >= 0 ? f2agg_zones(s->c, r->part, s->sip_leaf) : NULL;
 		r->nspans = sift_f2_granule_spans(s->c->index, r->part->part, s->c->f, &s->keys, &s->keyplan, &r->spans, owner);
 	}
 	r->cx = gran_cx;

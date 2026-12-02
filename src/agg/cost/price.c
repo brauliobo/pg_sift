@@ -904,6 +904,7 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 	price_addresses(&b, ix);
 	price.in = scan_inputs(&b);
 	price.in.n_groups = Max(groups, 1.0);
+	price.in.f_join = sift_agg_join_fanout(root, rel, spec);
 	price.in.qual_row = pg_qual_cost(root, ix, spec->vqual) + in_lists_cost(b.view, ix, true, spec->indexqual) +
 		image_ops(root, rel, ix, bms_union(filter, measure), true) * cpu_operator_cost;
 	price.selectivity = Min(b.surv / (price.in.g_eff * sift_f2_granule_rows()), 1.0);
@@ -963,14 +964,14 @@ sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 Cost
 sift_agg_group_spill_cost(const SiftAggSpec *spec, double groups, double rows, double *need_bytes)
 {
-	const double per_group = sizeof(SiftAggSlot64) + 1 + Max(spec->naggs, 1) * sizeof(AggAcc),
+	const double per_group = sizeof(SiftAggSlot64) + 1 + Max(spec->nkeys - 1, 0) * sizeof(int64) + Max(spec->naggs, 1) * sizeof(AggAcc),
 				budget = (double) get_hash_memory_limit(),
 				held = budget / (per_group * SIFT_AGG_GROUP_HEADROOM),
 				spilled = groups > held ? rows * (1.0 - held / groups) : 0,
 				pages = spilled * (SIFT_AGG_SPILL_ROW_FIXED + SIFT_AGG_SPILL_VALUE_BYTES * (spec->nkeys + spec->naggs)) / BLCKSZ;
 
 	*need_bytes = groups * per_group;
-	if (*need_bytes <= budget || spec->nkeys != 1 || spec->nsets > 1)
+	if (*need_bytes <= budget || spec->nkeys == 0 || spec->nsets > 1)
 		return 0;
 	return pages * 2.0 * (random_page_cost + seq_page_cost) + spilled * 2.0 * cpu_tuple_cost;
 }
