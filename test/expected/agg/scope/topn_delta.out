@@ -89,7 +89,7 @@ SELECT * FROM probe()
 ---+-----------------------------+---------+---------------
  1 | latest 20                   | same    | Stored Top-N
  2 | latest 20, an output        | same    | Stored Top-N
- 3 | by id, an output            | same    | Join
+ 3 | by id, an output            | same    | Stored Top-N
  4 | oldest 20, mixed directions | same    | no scope read
  5 | two tenants                 | same    | no scope read
  6 | an offset                   | same    | Stored Top-N

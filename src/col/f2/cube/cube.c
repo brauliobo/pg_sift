@@ -665,7 +665,9 @@ sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32
 		l->sum_f -= o->sum_f;
 		l->sumsq -= o->sumsq;
 		l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
-		if (has && is_float(dst, m) && float_cancelled(gross, l->sum_f))
+		if (dst->row_count - src->row_count == l->nnull)
+			l->sum_f = 0.0;
+		else if (has && is_float(dst, m) && float_cancelled(gross, l->sum_f))
 			mask |= SIFT_SUB_FLOAT;
 		sift_scube_leaf_bin_sub(l, o);
 	}
