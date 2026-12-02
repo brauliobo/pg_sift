@@ -131,7 +131,6 @@ typedef struct BuildRows
 	uint64		budget;
 	uint32		added;
 	bool		where_exc;		/* a row holds a value its WHERE could not judge, or a key, measure or FILTER of it an exception tag: the part is read from its base part */
-	bool		over;			/* what the part holds in memory passed the budget of the refresh */
 } BuildRows;
 
 static void
@@ -212,7 +211,6 @@ flush_cube(BuildRows *b)
 	b->cube = sift_proj_cube_new(b->spec, b->cols);
 	MemoryContextSwitchTo(old);
 	b->added = 0;
-	b->over = false;
 	sift_mem_release_os(b->budget);
 }
 
@@ -259,11 +257,12 @@ build_row(BuildRows *b, const SiftRowBuf *rows, int r)
 	{
 		SiftCell   *kept = palloc(b->pps->nlay * sizeof(SiftCell));
 
+		if (b->out->n > 0 && b->out->mem_bytes >= b->budget)
+			flush_out_part(b);
 		for (int i = 0; i < b->pps->nlay; i++)
 			kept[i] = b->cells[b->pps->lay[i].leaf];
 		add_out_row(b, rows->tid[r], kept);
 		pfree(kept);
-		b->over = b->out->mem_bytes > b->budget;
 	}
 }
 
@@ -275,8 +274,8 @@ has_schema_of_store(Relation rel, const SiftF2Store *store, const SiftPartDesc *
 }
 
 /*
- * The projection part(s) of one base part, written and their links made, in the memory context the caller resets after it. An AGG projection flushes and splits into parts when its cube
- * reaches the budget; a SORT projection returns false when it passes the budget (until a compaction cuts the base part).
+ * The projection part(s) of one base part, written and their links made, in the memory context the caller resets after it. Both AGG and SORT projections flush and split into parts
+ * whenever their in-memory buffer reaches the budget, so large base parts are never abandoned and re-scanned.
  */
 static void
 write_part(Relation rel, const SiftF2Store *store, const SiftManifestProjRef *ref, const SiftProjSpec *spec, const SiftProjColumns *cols, const SiftProjPartSpec *pps,
@@ -297,19 +296,19 @@ write_part(Relation rel, const SiftF2Store *store, const SiftManifestProjRef *re
 		b.cube = sift_proj_cube_new(spec, cols);
 		MemoryContextSwitchTo(old);
 	}
-	while (!b.over && sift_proj_cursor_next(cur, &rows, &r))
+	while (sift_proj_cursor_next(cur, &rows, &r))
 		build_row(&b, rows, r);
 	sift_proj_cursor_close(cur);
 	if (b.cube != NULL)
 	{
 		if (sift_proj_cube_size(b.cube) > 0)
 			flush_cube(&b);
-		if (b.where_exc)
-			for (int i = start_n; i < built->n; i++)
-				built->links[i].flags |= SIFT_PROJLINK_HAS_WHERE_EXC;
 	}
-	else if (!b.over && b.out->n > 0)
+	else if (b.out->n > 0)
 		flush_out_part(&b);
+	if (b.where_exc)
+		for (int i = start_n; i < built->n; i++)
+			built->links[i].flags |= SIFT_PROJLINK_HAS_WHERE_EXC;
 }
 
 static void

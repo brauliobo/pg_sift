@@ -48,6 +48,7 @@
 #define VRUN_MAGIC			0x4e555256	/* 'VRUN' */
 #define VRUN_MERGE_ABOVE	12			/* runs above which the appender merges the smallest adjacent ones */
 #define VRUN_MERGE_WIDTH	4
+#define VRUN_MAX_BYTES		(UINT64CONST(256) << 20)	/* bounded run ceiling well below 1 GiB StringInfoData MaxAllocSize */
 
 typedef struct VRunHead
 {
@@ -364,12 +365,46 @@ dir_edit(SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra, void *arg)
 	dir->nsegs = k;
 }
 
+static inline uint64
+vrun_est_bytes(uint64 n, uint64 str_bytes)
+{
+	return sizeof(VRunHead) + 32 + str_bytes + n * 8;
+}
+
+/* Raw string bytes covered by codes [lo, lo + n) in the loaded view */
+static uint64
+view_range_bytes(const KeyStoreView *v, uint64 lo, uint64 n)
+{
+	uint64		bytes = 0;
+	uint64		cur = lo;
+	uint64		end = lo + n;
+
+	if (n == 0 || v->npiece == 0 || lo >= v->total)
+		return 0;
+	for (int pi = view_piece_at(v, lo); pi < v->npiece && cur < end; pi++)
+	{
+		const ViewPiece *pc = &v->piece[pi];
+		uint64		p_end = pi + 1 < v->npiece ? v->piece[pi + 1].lo : v->total;
+		uint64		take_end = Min(end, p_end);
+
+		if (take_end > cur)
+		{
+			uint32		a = (uint32) (cur - pc->dbase);
+			uint32		b = (uint32) (take_end - pc->dbase);
+
+			bytes += (uint64) pc->d->off[b] - pc->d->off[a];
+			cur = take_end;
+		}
+	}
+	return bytes;
+}
+
 /*
- * Writes the strings [from, from + n) of src (of the view's pieces by code when src is NULL) as one run that starts at code lo, and publishes it,
+ * Writes the strings [from, from + n) of src (of the view's pieces by code when src is NULL) as one bounded run (< 1 GiB) that starts at code lo, and publishes it,
  * replacing the entries in old (nold may be 0)
  */
 static void
-write_run(SiftKeyStore *ks, const SiftCDict *src, uint32 from, uint32 lo, uint32 n, const SiftCcPolicy *pol, const SiftSegEntry *old, int nold)
+write_one_run(SiftKeyStore *ks, const SiftCDict *src, uint32 from, uint32 lo, uint32 n, const SiftCcPolicy *pol, const SiftSegEntry *old, int nold)
 {
 	Relation	rel = ks->rel;
 	uint32		hi = lo + n;
@@ -428,6 +463,40 @@ write_run(SiftKeyStore *ks, const SiftCDict *src, uint32 from, uint32 lo, uint32
 }
 
 /*
+ * Writes [from, from + n) as one or more bounded runs (each <= VRUN_MAX_BYTES < 1 GiB StringInfoData ceiling).
+ * A merge (nold > 0) is already bounded by merge_runs and writes one replacement run; an append (nold == 0) splits large batches.
+ */
+static void
+write_run(SiftKeyStore *ks, const SiftCDict *src, uint32 from, uint32 lo, uint32 n, const SiftCcPolicy *pol, const SiftSegEntry *old, int nold)
+{
+	uint32		pos = 0;
+
+	if (nold > 0 || n == 0)
+	{
+		write_one_run(ks, src, from, lo, n, pol, old, nold);
+		return;
+	}
+	while (pos < n)
+	{
+		uint32		cnt = 0;
+		uint64		str_bytes = 0;
+
+		while (pos + cnt < n)
+		{
+			uint32		len;
+
+			(void) (src ? sift_cdict_str(src, from + pos + cnt, &len) : sift_keystore_string(ks, from + pos + cnt, &len));
+			if (cnt > 0 && vrun_est_bytes((uint64) cnt + 1, str_bytes + len) > VRUN_MAX_BYTES)
+				break;
+			str_bytes += len;
+			cnt++;
+		}
+		write_one_run(ks, src, from + pos, lo + pos, cnt, pol, NULL, 0);
+		pos += cnt;
+	}
+}
+
+/*
  * The one session that appends codes: the codes it hands out start at the end of the store it read under this lock, and its run is published before the lock goes. The relation
  * extension lock, because it is the only heavyweight lock that conflicts between the members of a lock group too (src/backend/storage/lmgr/README, LockCheckConflicts: every other
  * lock of a group is shared): the members of a parallel build intern concurrently. Under it nothing may take a heavyweight lock: the xid is assigned first (the catalog the directory
@@ -440,34 +509,46 @@ lock_extend(SiftKeyStore *ks)
 	sift_extension_lock(ks->rel);
 }
 
-/* The smallest window of adjacent runs, merged into one (the codes do not change) */
+/* The smallest window of adjacent runs that stays within VRUN_MAX_BYTES, merged into one (the codes do not change) */
 static void
 merge_runs(SiftKeyStore *ks, const SiftCcPolicy *pol, const SiftDirSnapshot *snap)
 {
 	SiftSegEntry *runs = palloc(Max(snap->nsegs, 1) * sizeof(SiftSegEntry));
-	int			n = dir_runs(snap, ks->view->key.epoch, runs),
-				best = 0;
-	uint64		best_bytes = UINT64_MAX;
+	int			n = dir_runs(snap, ks->view->key.epoch, runs);
 
 	if (n <= VRUN_MERGE_ABOVE)
 	{
 		pfree(runs);
 		return;
 	}
-	for (int i = 0; i + VRUN_MERGE_WIDTH <= n; i++)
+	for (int width = VRUN_MERGE_WIDTH; width >= 2; width--)
 	{
-		uint64		bytes = 0;
+		int			best = -1;
+		uint64		best_bytes = UINT64_MAX;
+		uint32		best_n = 0;
 
-		for (int j = 0; j < VRUN_MERGE_WIDTH; j++)
-			bytes += runs[i + j].bytes;
-		if (bytes < best_bytes)
+		for (int i = 0; i + width <= n; i++)
 		{
+			uint64		bytes = 0;
+			uint64		lo = runs[i].sum_dl;
+			uint64		total_n = runs[i + width - 1].sum_dl + runs[i + width - 1].ndocs - lo;
+
+			for (int j = 0; j < width; j++)
+				bytes += runs[i + j].bytes;
+			if (bytes > VRUN_MAX_BYTES || bytes >= best_bytes)
+				continue;
+			if (vrun_est_bytes(total_n, view_range_bytes(ks->view, lo, total_n)) > VRUN_MAX_BYTES)
+				continue;
 			best_bytes = bytes;
 			best = i;
+			best_n = (uint32) total_n;
+		}
+		if (best >= 0)
+		{
+			write_run(ks, NULL, runs[best].sum_dl, runs[best].sum_dl, best_n, pol, &runs[best], width);
+			break;
 		}
 	}
-	write_run(ks, NULL, runs[best].sum_dl, runs[best].sum_dl,
-			  runs[best + VRUN_MERGE_WIDTH - 1].sum_dl + runs[best + VRUN_MERGE_WIDTH - 1].ndocs - runs[best].sum_dl, pol, &runs[best], VRUN_MERGE_WIDTH);
 	pfree(runs);
 }
 

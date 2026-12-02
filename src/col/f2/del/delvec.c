@@ -361,15 +361,137 @@ sift_dv_write(Relation rel, const SiftDv *dv, uint32 part_id, SiftPartDesc *desc
 	return (SiftExtent) {desc->dv_blk, desc->dv_nblocks};
 }
 
+int
+sift_dv_extents(Relation rel, const SiftPartDesc *d, SiftExtent **out)
+{
+	SiftExtent *exts;
+
+	if (d->dv_blk == InvalidBlockNumber)
+	{
+		*out = NULL;
+		return 0;
+	}
+	if (d->dv_nblocks > SIFT_FSM_MAX_EXTENT)
+	{
+		Buffer		buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_SHARE);
+		Page		pg = BufferGetPage(buf);
+		const SiftDvHeaderData *h = (const SiftDvHeaderData *) SiftPageGetData(pg);
+
+		sift_page_expect(rel, pg, d->dv_blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
+		if (SiftPageGetUsed(pg) >= sizeof(*h) && h->nextents > 1 && h->nextents <= SIFT_DV_MAX_EXTENTS &&
+			SiftPageGetUsed(pg) >= sizeof(*h) + (uint64) h->nextents * sizeof(SiftExtent))
+		{
+			uint32		next = h->nextents;
+
+			exts = palloc((Size) (next + 1) * sizeof(SiftExtent));
+			exts[0] = (SiftExtent) {d->dv_blk, 1};
+			memcpy(exts + 1, SiftPageGetData(pg) + sizeof(*h), (Size) next * sizeof(SiftExtent));
+			UnlockReleaseBuffer(buf);
+			*out = exts;
+			return (int) (next + 1);
+		}
+		UnlockReleaseBuffer(buf);
+	}
+	exts = palloc(sizeof(SiftExtent));
+	exts[0] = (SiftExtent) {d->dv_blk, d->dv_nblocks};
+	*out = exts;
+	return 1;
+}
+
+void
+sift_dv_release(Relation rel, const SiftPartDesc *d)
+{
+	SiftExtent *exts;
+	int			n = sift_dv_extents(rel, d, &exts);
+
+	if (n > 0)
+	{
+		sift_fsm_release(rel, exts, n, InvalidFullTransactionId);
+		pfree(exts);
+	}
+}
+
+void
+sift_dv_extents_push(Relation rel, const SiftPartDesc *d, SiftExtent **v, int *n, int *cap)
+{
+	SiftExtent *exts;
+	int			ne = sift_dv_extents(rel, d, &exts);
+
+	if (ne <= 0)
+		return;
+	if (*n + ne > *cap)
+	{
+		*cap = Max(*cap * 2, *n + ne);
+		*v = *v != NULL ? repalloc(*v, (Size) *cap * sizeof(SiftExtent)) : palloc((Size) *cap * sizeof(SiftExtent));
+	}
+	memcpy(*v + *n, exts, (Size) ne * sizeof(SiftExtent));
+	*n += ne;
+	pfree(exts);
+}
+
 static char *
 read_stream(Relation rel, const SiftPartDesc *desc, uint32 *len)
 {
 	Buffer		buf = sift_blk_read(rel, desc->dv_blk, BUFFER_LOCK_SHARE);
+	Page		pg = BufferGetPage(buf);
+	const SiftDvHeaderData *h;
+	uint32		nextents;
 	char	   *bytes;
 
-	*len = ((const SiftDvHeaderData *) SiftPageGetData(BufferGetPage(buf)))->stream_len;
+	sift_page_expect(rel, pg, desc->dv_blk, SIFT_PT_DELVEC, desc->dv_gen, SIFT_PART_ID_ANY);
+	if (SiftPageGetUsed(pg) < sizeof(SiftDvHeaderData))
+	{
+		UnlockReleaseBuffer(buf);
+		SIFT_SEG_CORRUPT(rel, desc->part_gen, "The deletion vector at block %u is shorter than its header.", desc->dv_blk);
+	}
+	h = (const SiftDvHeaderData *) SiftPageGetData(pg);
+	*len = h->stream_len;
+	nextents = h->nextents;
+	if (nextents > 1)
+	{
+		SiftExtent *exts;
+		uint64		data_blocks = 0,
+					from = 0;
+
+		if (nextents > SIFT_DV_MAX_EXTENTS ||
+			SiftPageGetUsed(pg) < sizeof(SiftDvHeaderData) + (uint64) nextents * sizeof(SiftExtent))
+		{
+			UnlockReleaseBuffer(buf);
+			SIFT_SEG_CORRUPT(rel, desc->part_gen, "The deletion vector at block %u has an invalid extent count %u.", desc->dv_blk, nextents);
+		}
+		exts = palloc((Size) nextents * sizeof(SiftExtent));
+		memcpy(exts, SiftPageGetData(pg) + sizeof(SiftDvHeaderData), (Size) nextents * sizeof(SiftExtent));
+		UnlockReleaseBuffer(buf);
+		for (uint32 e = 0; e < nextents; e++)
+			data_blocks += exts[e].nblocks;
+		if (*len < sizeof(SiftDvHeaderData) || data_blocks + 1 != desc->dv_nblocks ||
+			(uint64) *len > SIFT_PAYLOAD_BYTES(data_blocks))
+		{
+			pfree(exts);
+			SIFT_SEG_CORRUPT(rel, desc->part_gen, "The deletion vector at block %u claims %u bytes in %u blocks.", desc->dv_blk, *len, desc->dv_nblocks);
+		}
+		/* check-memory: allow the deletion vector stream of one part */
+		bytes = MemoryContextAllocHuge(CurrentMemoryContext, *len);
+		for (uint32 e = 0; e < nextents && from < *len; e++)
+		{
+			for (uint32 p = 0; p < exts[e].nblocks && from < *len; p++, from += SIFT_PAGE_PAYLOAD)
+			{
+				BlockNumber blk = (BlockNumber) ((uint64) exts[e].start + p);
+				Buffer		dbuf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
+
+				sift_page_expect(rel, BufferGetPage(dbuf), blk, SIFT_PT_DELVEC, desc->dv_gen, SIFT_PART_ID_ANY);
+				memcpy(bytes + from, SiftPageGetData(BufferGetPage(dbuf)), Min((uint64) *len - from, (uint64) SIFT_PAGE_PAYLOAD));
+				UnlockReleaseBuffer(dbuf);
+			}
+		}
+		pfree(exts);
+		return bytes;
+	}
 	if (*len < sizeof(SiftDvHeaderData) || (uint64) *len > SIFT_PAYLOAD_BYTES(desc->dv_nblocks))
+	{
+		UnlockReleaseBuffer(buf);
 		SIFT_SEG_CORRUPT(rel, desc->part_gen, "The deletion vector at block %u claims %u bytes in %u blocks.", desc->dv_blk, *len, desc->dv_nblocks);
+	}
 	/* check-memory: allow the deletion vector stream of one part */
 	bytes = MemoryContextAllocHuge(CurrentMemoryContext, *len);
 	for (uint64 from = 0, p = 0; from < *len; from += SIFT_PAGE_PAYLOAD, p++)

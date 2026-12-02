@@ -4,6 +4,7 @@
 #include "core/host.h"
 
 #include "col/f2/compact/compact.h"
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/part/idx.h"
 #include "col/f2/preagg/v2.h"
 #include "core/cmp.h"
@@ -45,8 +46,7 @@ sift_compact_preagg_slack(const SiftPartDesc *parts, int nparts, const uint64 *g
 void
 sift_compact_release_outputs_dv(Relation rel, const SiftPartDesc *out)
 {
-	if (out->dv_blk != InvalidBlockNumber)
-		sift_fsm_release(rel, &(SiftExtent) {out->dv_blk, out->dv_nblocks}, 1, InvalidFullTransactionId);
+	sift_dv_release(rel, out);
 }
 
 void

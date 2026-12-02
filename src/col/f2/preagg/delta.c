@@ -560,17 +560,24 @@ typedef struct SubFactAcc
 	int64		isum_hi[SIFT_PREAGG_MAX_MEAS];
 } SubFactAcc;
 
-static SubFactAcc *
-sub_fact_for(SubFactAcc **sfa, int *nsfa, int *cap, uint32 cidx)
+typedef struct SubFactSlot
 {
-	for (int i = 0; i < *nsfa; i++)
-		if ((*sfa)[i].cidx == cidx)
-			return &(*sfa)[i];
+	int			stamp;			/* row index i + 1 owning idx, 0: none */
+	int			idx;
+} SubFactSlot;
+
+static SubFactAcc *
+sub_fact_for(SubFactAcc **sfa, int *nsfa, int *cap, SubFactSlot *sf_map, uint32 cidx, int stamp)
+{
+	if (sf_map[cidx].stamp == stamp)
+		return &(*sfa)[sf_map[cidx].idx];
 	if (*nsfa == *cap)
 	{
 		*cap = *cap == 0 ? 16 : *cap * 2;
 		*sfa = *sfa == NULL ? palloc(*cap * sizeof(SubFactAcc)) : repalloc(*sfa, *cap * sizeof(SubFactAcc));
 	}
+	sf_map[cidx].stamp = stamp;
+	sf_map[cidx].idx = *nsfa;
 	(*sfa)[*nsfa] = (SubFactAcc) {.cidx = cidx};
 	return &(*sfa)[(*nsfa)++];
 }
@@ -759,6 +766,8 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 	char	   *work = palloc(Max(gran->ncells, 1) * (uint64) size);
 	DistWork  **dw = reads->dist != 0 && nd > 0 ? palloc0(Max(gran->ncells, 1) * (Size) nd * sizeof(DistWork *)) : NULL;
 	SubFactAcc *sfa = NULL;
+	/* check-memory: allow bounded to one granule */
+	SubFactSlot *sf_map = per_fact ? palloc0(Max(gran->ncells, 1) * sizeof(SubFactSlot)) : NULL;
 	int			sfa_cap = 0;
 
 	if (elements && cd->ndims > 0)
@@ -831,7 +840,7 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 				for (int d = 0; d < cd->ndims; d++)
 					di[d] = edim[d] ? e_i : i;
 				grp = indexed_group_at(cd, work, &ix, &rv, di, 0, &cidx);
-				if (!subtract_cell_entry(cd, gran, grp, cidx, &rv, reads, emeas, edist, dw, per_fact ? sub_fact_for(&sfa, &nsfa, &sfa_cap, cidx) : NULL, i, e_i))
+				if (!subtract_cell_entry(cd, gran, grp, cidx, &rv, reads, emeas, edist, dw, per_fact && grp != NULL ? sub_fact_for(&sfa, &nsfa, &sfa_cap, sf_map, cidx, i + 1) : NULL, i, e_i))
 					return false;
 			}
 			if (per_fact && nsfa > 0 && !subtract_row_facts(cd, work, reads, sfa, nsfa))

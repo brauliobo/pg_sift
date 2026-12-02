@@ -52,6 +52,8 @@ typedef struct Grp
 	DistAcc    *d;
 	SiftPreaggBins bins;
 	SiftPreaggBins fact_bins;
+	int			rf_row;			/* row index r + 1 owning rf_slot, 0: none */
+	int			rf_slot;
 } Grp;
 
 typedef struct RowFactAcc
@@ -171,6 +173,13 @@ dist_add(DistAcc *a, int64 v, const SiftDictEnc *dict)
 {
 	if (dict != NULL)
 	{
+		if (a->over)
+			return;
+		if (dict->n > SIFT_PAG_DIST_BM_BITS || (uint64) v >= dict->n)
+		{
+			a->over = true;
+			return;
+		}
 		if (a->bm == NULL)
 			a->bm = palloc0((dict->n + 7) / 8);
 		a->bm[v >> 3] |= (uint8) (1 << (v & 7));
@@ -393,6 +402,11 @@ put_dist(SiftPartBuf *dist, DistAcc *a, const SiftDictEnc *dict)
 		uint32		cnt = 0;
 		uint32		codes[SIFT_PAG_DIST_LIST_MAX];
 
+		if (a->over)
+		{
+			ref.mode = SIFT_PDIST_OVERFLOW;
+			return ref;
+		}
 		for (uint32 i = 0; a->bm != NULL && i < bytes; i++)
 			cnt += pg_popcount32(a->bm[i]);
 		if (cnt == 0)
@@ -407,10 +421,15 @@ put_dist(SiftPartBuf *dist, DistAcc *a, const SiftDictEnc *dict)
 			sift_part_buf_append(dist, codes, (uint64) cnt * sizeof(uint32));
 			ref.mode = SIFT_PDIST_U32_LIST;
 		}
-		else
+		else if (bytes <= UINT16_MAX)
 		{
 			sift_part_buf_append(dist, a->bm, bytes);
 			ref.mode = SIFT_PDIST_DICT_BM;
+		}
+		else
+		{
+			a->over = true;
+			ref.mode = SIFT_PDIST_OVERFLOW;
 		}
 	}
 	else if (a->over)
@@ -434,6 +453,7 @@ put_dist(SiftPartBuf *dist, DistAcc *a, const SiftDictEnc *dict)
 		ref.mode = SIFT_PDIST_I64_LIST;
 		ref.count = (uint8) a->n;
 	}
+	SIFT_INVARIANT(dist->len - ref.off <= UINT16_MAX, "preagg distinct set length fits uint16");
 	ref.len = (uint16) (dist->len - ref.off);
 	return ref;
 }
@@ -443,6 +463,7 @@ put_group(SiftPartBuf *cells, SiftPartBuf *dist, const GranCtx *x, Grp *g)
 {
 	const SiftPreaggCubeDesc *cd = x->cd;
 	const uint32 nd = sift_pag_cell_ndist(cd);
+	const uint64 gh_off = cells->len;
 	SiftPreaggGroupHdr gh = {.row_count = g->rows,.dim_null_mask = g->nullmask};
 
 	memcpy(gh.keys, g->key, sizeof(gh.keys));
@@ -497,6 +518,8 @@ put_group(SiftPartBuf *cells, SiftPartBuf *dist, const GranCtx *x, Grp *g)
 		const int	d = cd->bin_meas != 0 ? (int) (slot / (SIFT_PAG_NBINS + 1)) : (int) slot;
 		const SiftPreaggDistRef ref = put_dist(dist, &g->d[slot], x->cols[cd->dist_leaf[d]].kind == SIFT_CELL_STR ? x->dicts[cd->dist_leaf[d]] : NULL);
 
+		if (ref.mode == SIFT_PDIST_OVERFLOW)
+			((SiftPreaggGroupHdr *) (cells->data + gh_off))->flags |= SIFT_PGRP_DIST_OVERFLOW;
 		sift_part_buf_append(cells, &ref, sizeof(ref));
 	}
 }
@@ -560,16 +583,17 @@ cube_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int n
 }
 
 static RowFactAcc *
-row_fact_for(RowFactAcc **rfa, int *nrfa, int *cap, Grp *g)
+row_fact_for(RowFactAcc **rfa, int *nrfa, int *cap, Grp *g, int stamp)
 {
-	for (int i = 0; i < *nrfa; i++)
-		if ((*rfa)[i].g == g)
-			return &(*rfa)[i];
+	if (g->rf_row == stamp)
+		return &(*rfa)[g->rf_slot];
 	if (*nrfa == *cap)
 	{
 		*cap = *cap == 0 ? 16 : *cap * 2;
 		*rfa = *rfa == NULL ? palloc(*cap * sizeof(RowFactAcc)) : repalloc(*rfa, *cap * sizeof(RowFactAcc));
 	}
+	g->rf_row = stamp;
+	g->rf_slot = *nrfa;
 	(*rfa)[*nrfa] = (RowFactAcc) {.g = g};
 	return &(*rfa)[(*nrfa)++];
 }
@@ -606,7 +630,7 @@ fold_rows(GranCtx *x, const SiftColIn *len, int nrows, bool *full)
 			if (g != NULL && e < first)
 				g->rows++;
 			else if (g != NULL)
-				fold_row(x, r, e, g, per_fact ? row_fact_for(&rfa, &nrfa, &rfa_cap, g) : NULL);
+				fold_row(x, r, e, g, per_fact ? row_fact_for(&rfa, &nrfa, &rfa_cap, g, r + 1) : NULL);
 		}
 		if (per_fact && !*full && nrfa > 0)
 			flush_row_facts(cd, rfa, nrfa);

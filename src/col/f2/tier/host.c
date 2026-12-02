@@ -7,6 +7,7 @@
 #include "storage/lmgr.h"
 #include "utils/rel.h"
 
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/part/idx.h"
 #include "col/f2/tier/host.h"
 #include "col/f2/part/format.h"
@@ -215,8 +216,8 @@ sift_tier_release_extents(Relation rel, uint64 part_id, const SiftPartDesc *part
 			for (int k = 0; k < nb; k++)
 				v = extents_add(v, &n, &cap, blocks[k]);
 		}
-		if (dropped && d->dv_blk != InvalidBlockNumber)
-			v = extents_add(v, &n, &cap, (SiftExtent) {d->dv_blk, d->dv_nblocks});
+		if (dropped)
+			sift_dv_extents_push(rel, d, &v, &n, &cap);
 	}
 	if (dropped)
 		v = packed_pages_add(rel, part_id, &by_gen, gens, ngens, v, &n, &cap);

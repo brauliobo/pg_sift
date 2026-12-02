@@ -1,0 +1,1 @@
+col/f2/preagg_proj_scale	src/col/f2/agg/proj/proj.c:sift_agg_proj_choose src/col/f2/agg/proj/sort_exec.c:sift_agg_proj_sort_begin src/col/f2/preagg/delta.c:sift_preagg_v2_subtract src/col/f2/preagg/plan.c:sift_preagg_v2_plan src/col/f2/preagg/v2.c:sift_preagg_v2_add_granule src/col/f2/proj/build.c:sift_proj_refresh

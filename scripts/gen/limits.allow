@@ -292,3 +292,5 @@ SIFT_RADIX_DSM_POOL_MAX_CHUNKS	chunk count derived from SIFT_RADIX_DSM_POOL_MAX_
 SIFT_F2S_DIM_MAX_CARD	distinct-value discovery cap (64) per low-cardinality scope summary dimension (col/f2/scope/dims.h): higher-cardinality columns are skipped and answered by the scan or join, the rows are the same
 SIFT_F2S_ROLLUP_MAX_PROD	maximum cardinality product (256) of a two-dimension scope summary rollup pair (col/f2/scope/dims.h): larger pairs are omitted and answered by the scan or join, the rows are the same
 SIFT_SCOPE_DIM_JOIN_MAX_KEYS	maximum small-dimension join keys (256) materialized for scope summary composition (col/f2/agg/scope/int.h): larger dimension sides fall back to the child join plan, the rows are the same
+SIFT_DV_MAX_EXTENTS	derived from the directory page layout (col/f2/del/delvec_delta.h): covers over 8 GiB of deletion-vector stream blocks, exceeding the 32-bit stream length
+VRUN_MAX_BYTES	internal 256 MiB serialized run size target for keystore runs (col/keystore/run.c): bounds each run below PostgreSQL's 1 GiB StringInfoData limit, splitting larger writes across multiple runs; no key count is refused

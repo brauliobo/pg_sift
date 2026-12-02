@@ -244,17 +244,23 @@ open_stream(SiftAggSortScan *s, SiftProjRead *read, const PartDead *dead, const 
 	sift_proj_merge_add(s->merge, (SiftProjStream) {part_next, p});
 }
 
-/* One stream of each served part for each value of the statement's list, or one stream of each part when it has none */
+/* One stream of each projection part of served base part i for each value of the statement's list, or one stream per projection part when it has none */
 static void
 open_part_streams(SiftAggSortScan *s, int i, const SiftProjPred *const *streams, int nstreams)
 {
 	const SiftAggProjHost *h = s->ctx.h;
-	PartDead   *dead = part_dead(s, i, sift_proj_link_of(&s->src->parts, s->ctx.base.part[i].part_gen));
-	SiftProjRead *read = sift_proj_read_open(h->rel, sift_agg_proj_part_of(s->src, s->src->serve[i].proj_gen), SIFT_PROJ_PART_ID);
+	const SiftProjLink *l = sift_proj_link_of(&s->src->parts, s->ctx.base.part[i].part_gen);
+	const SiftProjLink *end = s->src->parts.links + s->src->parts.nlinks;
+	PartDead   *dead = part_dead(s, i, l);
 
-	s->nparts++;
-	for (int v = 0; v < nstreams; v++)
-		open_stream(s, read, dead, streams[v]);
+	for (; l != NULL && l < end && l->src_gen == s->ctx.base.part[i].part_gen; l++)
+	{
+		SiftProjRead *read = sift_proj_read_open(h->rel, sift_agg_proj_part_of(s->src, l->proj_gen), SIFT_PROJ_PART_ID);
+
+		s->nparts++;
+		for (int v = 0; v < nstreams; v++)
+			open_stream(s, read, dead, streams[v]);
+	}
 }
 
 /* false: the rest of the relation could not be read as cells, or its rows would not fit in work_mem */
@@ -273,8 +279,20 @@ open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 	int			nleaves = rest_leaves(q, spec, leaves),
 				nskip;
 	uint64	   *skip = sift_agg_proj_served_gens(&s->ctx, s->src, &nskip);
-	const uint64 slots = (uint64) Max(nskip, 1) * nvals;
+	uint64		nproj = 0;
+	uint64		slots;
 	const uint64 copies = in_idx >= 0 ? (uint64) h->npreds * nvals : 0;
+
+	for (int i = 0; i < s->ctx.base.n; i++)
+		if (s->src->serve[i].serve != SPS_BASE)
+		{
+			const SiftProjLink *l = sift_proj_link_of(&s->src->parts, s->ctx.base.part[i].part_gen);
+			const SiftProjLink *end = s->src->parts.links + s->src->parts.nlinks;
+
+			for (; l != NULL && l < end && l->src_gen == s->ctx.base.part[i].part_gen; l++)
+				nproj++;
+		}
+	slots = Max(nproj, 1) * nvals;
 
 	if (slots > MaxAllocSize / sizeof(PartStream) || copies > MaxAllocSize / sizeof(SiftProjPred))
 		return false;

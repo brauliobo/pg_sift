@@ -903,15 +903,16 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	sift_part_gen_idx_free(&by_gen);
 	if (parts == NULL || (delta.n > 0 && !sift_compact_adopt_deletes(rel, part_id, &delta, out, nout)))
 		return abandon(rel, part_id, out, nout, packed, fold);
-	rel_ext = repalloc(rel_ext, (nrel + 2 * ngens + 1) * sizeof(SiftExtent));
+	int			rel_cap = nrel + 2 * ngens + 1;
+
+	rel_ext = repalloc(rel_ext, (Size) rel_cap * sizeof(SiftExtent));
 	res->promoted = nout > 0;
+	nrel += sift_compact_release_packed_pages(rel, part_id, (const char *) &in[0].d, sizeof(in[0]), ngens, rel_ext + nrel);
 	for (int i = 0; i < ngens; i++)
 	{
 		res->promoted = res->promoted && out[0].level > in[i].d.level;
-		if (in[i].d.dv_blk != InvalidBlockNumber)
-			rel_ext[nrel++] = (SiftExtent) {in[i].d.dv_blk, in[i].d.dv_nblocks};
+		sift_dv_extents_push(rel, &in[i].d, &rel_ext, &nrel, &rel_cap);
 	}
-	nrel += sift_compact_release_packed_pages(rel, part_id, (const char *) &in[0].d, sizeof(in[0]), ngens, rel_ext + nrel);
 	if (fold != NULL && !sift_compact_fold->commit(fold, &entry, parts, nparts, out, nout, &e, &rel_ext, &nrel, &res->stripped))
 		return abandon(rel, part_id, out, nout, packed, fold);
 	e.nadd = nout;
