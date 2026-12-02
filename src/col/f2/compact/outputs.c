@@ -79,6 +79,14 @@ sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const
 	for (int i = 0; i < n; i++)
 		at[i] = &out[slots[i]];
 	done = sift_compact_join_parts(rel, part_id, at, n, spec, cut, bounds_hold, horizon, &given, &ngiven, &result, &joined);
+	if (!done && n > 2)
+	{
+		ngiven = 0;
+		result = (SiftCompactResult) {0};
+		done = sift_compact_join_parts(rel, part_id, at, n - 1, spec, cut, bounds_hold, horizon, &given, &ngiven, &result, &joined);
+		if (done)
+			n--;
+	}
 	if (done)
 		sift_fsm_release(rel, given, ngiven, InvalidFullTransactionId);
 	MemoryContextSwitchTo(old);
