@@ -244,7 +244,7 @@ SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name;
  join, a left join                               | join, the scope relation is not joined by an inner or semi join (IN, EXISTS)                                                                                                                                 | t
  join, a tenant with no pair                     | scope read, 1 keys, Once per matching key and member                                                                                                                                                         | t
  join, barrier view                              | scope read, 1 keys, Once per matching key and member                                                                                                                                                         | t
- join, every key                                 | join, the scope key is not bound by an equality or an IN list of constants or parameters                                                                                                                     | t
+ join, every key                                 | scope read, All keys, Once per matching key and member                                                                                                                                                       | t
  join, group by the key                          | scope read, All keys, Once per matching key and member                                                                                                                                                       | t
  join, key in an arm and above                   | scope read, 1 keys, Once per matching key and member                                                                                                                                                         | t
  join, key in the arms                           | scope read, 1 keys, Once per matching key and member                                                                                                                                                         | t
@@ -305,236 +305,236 @@ CREATE FUNCTION states(note text) RETURNS TABLE (state text, name text, plan tex
 		'join, two keys', 'join, every key', 'join, group by the key') ORDER BY f.name
 $$;
 SELECT * FROM states('built');
- state |             name             |                                           plan                                           | same_rows 
--------+------------------------------+------------------------------------------------------------------------------------------+-----------
- built | IN                           | scope read, 1 keys, Once per member                                                      | t
- built | IN, a tenant with no pair    | scope read, 1 keys, Once per member                                                      | t
- built | IN, two keys                 | scope read, 2 keys, Once per member                                                      | t
- built | IN, view                     | scope read, 1 keys, Once per member                                                      | t
- built | function                     | scope read, 1 keys, Once per member                                                      | t
- built | join, every key              | join, the scope key is not bound by an equality or an IN list of constants or parameters | t
- built | join, group by the key       | scope read, All keys, Once per matching key and member                                   | t
- built | join, key in the arms        | scope read, 1 keys, Once per matching key and member                                     | t
- built | join, member alone, two keys | scope read, 2 keys, Once per member                                                      | t
- built | join, two keys               | scope read, 2 keys, Once per matching key and member                                     | t
- built | join, view                   | scope read, 1 keys, Once per matching key and member                                     | t
- built | top 5, view                  | scope read, 1 keys, Once per member                                                      | t
+ state |             name             |                          plan                          | same_rows 
+-------+------------------------------+--------------------------------------------------------+-----------
+ built | IN                           | scope read, 1 keys, Once per member                    | t
+ built | IN, a tenant with no pair    | scope read, 1 keys, Once per member                    | t
+ built | IN, two keys                 | scope read, 2 keys, Once per member                    | t
+ built | IN, view                     | scope read, 1 keys, Once per member                    | t
+ built | function                     | scope read, 1 keys, Once per member                    | t
+ built | join, every key              | scope read, All keys, Once per matching key and member | t
+ built | join, group by the key       | scope read, All keys, Once per matching key and member | t
+ built | join, key in the arms        | scope read, 1 keys, Once per matching key and member   | t
+ built | join, member alone, two keys | scope read, 2 keys, Once per member                    | t
+ built | join, two keys               | scope read, 2 keys, Once per matching key and member   | t
+ built | join, view                   | scope read, 1 keys, Once per matching key and member   | t
+ built | top 5, view                  | scope read, 1 keys, Once per member                    | t
 (12 rows)
 
 INSERT INTO grants (id, tenant_id, dim_a_id) VALUES (20, 1, 30), (21, 9, 31), (22, 9, 32);
 SELECT * FROM states('direct grants inserted');
-         state          |             name             |                                           plan                                           | same_rows 
-------------------------+------------------------------+------------------------------------------------------------------------------------------+-----------
- direct grants inserted | IN                           | scope read, 1 keys, Once per member                                                      | t
- direct grants inserted | IN, a tenant with no pair    | scope read, 1 keys, Once per member                                                      | t
- direct grants inserted | IN, two keys                 | scope read, 2 keys, Once per member                                                      | t
- direct grants inserted | IN, view                     | scope read, 1 keys, Once per member                                                      | t
- direct grants inserted | function                     | scope read, 1 keys, Once per member                                                      | t
- direct grants inserted | join, every key              | join, the scope key is not bound by an equality or an IN list of constants or parameters | t
- direct grants inserted | join, group by the key       | scope read, All keys, Once per matching key and member                                   | t
- direct grants inserted | join, key in the arms        | scope read, 1 keys, Once per matching key and member                                     | t
- direct grants inserted | join, member alone, two keys | scope read, 2 keys, Once per member                                                      | t
- direct grants inserted | join, two keys               | scope read, 2 keys, Once per matching key and member                                     | t
- direct grants inserted | join, view                   | scope read, 1 keys, Once per matching key and member                                     | t
- direct grants inserted | top 5, view                  | scope read, 1 keys, Once per member                                                      | t
+         state          |             name             |                          plan                          | same_rows 
+------------------------+------------------------------+--------------------------------------------------------+-----------
+ direct grants inserted | IN                           | scope read, 1 keys, Once per member                    | t
+ direct grants inserted | IN, a tenant with no pair    | scope read, 1 keys, Once per member                    | t
+ direct grants inserted | IN, two keys                 | scope read, 2 keys, Once per member                    | t
+ direct grants inserted | IN, view                     | scope read, 1 keys, Once per member                    | t
+ direct grants inserted | function                     | scope read, 1 keys, Once per member                    | t
+ direct grants inserted | join, every key              | scope read, All keys, Once per matching key and member | t
+ direct grants inserted | join, group by the key       | scope read, All keys, Once per matching key and member | t
+ direct grants inserted | join, key in the arms        | scope read, 1 keys, Once per matching key and member   | t
+ direct grants inserted | join, member alone, two keys | scope read, 2 keys, Once per member                    | t
+ direct grants inserted | join, two keys               | scope read, 2 keys, Once per matching key and member   | t
+ direct grants inserted | join, view                   | scope read, 1 keys, Once per matching key and member   | t
+ direct grants inserted | top 5, view                  | scope read, 1 keys, Once per member                    | t
 (12 rows)
 
 UPDATE grants SET deleted_at = now() WHERE id = 2;
 SELECT * FROM states('a direct grant soft deleted');
-            state            |             name             |                                           plan                                           | same_rows 
------------------------------+------------------------------+------------------------------------------------------------------------------------------+-----------
- a direct grant soft deleted | IN                           | scope read, 1 keys, Once per member                                                      | t
- a direct grant soft deleted | IN, a tenant with no pair    | scope read, 1 keys, Once per member                                                      | t
- a direct grant soft deleted | IN, two keys                 | scope read, 2 keys, Once per member                                                      | t
- a direct grant soft deleted | IN, view                     | scope read, 1 keys, Once per member                                                      | t
- a direct grant soft deleted | function                     | scope read, 1 keys, Once per member                                                      | t
- a direct grant soft deleted | join, every key              | join, the scope key is not bound by an equality or an IN list of constants or parameters | t
- a direct grant soft deleted | join, group by the key       | scope read, All keys, Once per matching key and member                                   | t
- a direct grant soft deleted | join, key in the arms        | scope read, 1 keys, Once per matching key and member                                     | t
- a direct grant soft deleted | join, member alone, two keys | scope read, 2 keys, Once per member                                                      | t
- a direct grant soft deleted | join, two keys               | scope read, 2 keys, Once per matching key and member                                     | t
- a direct grant soft deleted | join, view                   | scope read, 1 keys, Once per matching key and member                                     | t
- a direct grant soft deleted | top 5, view                  | scope read, 1 keys, Once per member                                                      | t
+            state            |             name             |                          plan                          | same_rows 
+-----------------------------+------------------------------+--------------------------------------------------------+-----------
+ a direct grant soft deleted | IN                           | scope read, 1 keys, Once per member                    | t
+ a direct grant soft deleted | IN, a tenant with no pair    | scope read, 1 keys, Once per member                    | t
+ a direct grant soft deleted | IN, two keys                 | scope read, 2 keys, Once per member                    | t
+ a direct grant soft deleted | IN, view                     | scope read, 1 keys, Once per member                    | t
+ a direct grant soft deleted | function                     | scope read, 1 keys, Once per member                    | t
+ a direct grant soft deleted | join, every key              | scope read, All keys, Once per matching key and member | t
+ a direct grant soft deleted | join, group by the key       | scope read, All keys, Once per matching key and member | t
+ a direct grant soft deleted | join, key in the arms        | scope read, 1 keys, Once per matching key and member   | t
+ a direct grant soft deleted | join, member alone, two keys | scope read, 2 keys, Once per member                    | t
+ a direct grant soft deleted | join, two keys               | scope read, 2 keys, Once per matching key and member   | t
+ a direct grant soft deleted | join, view                   | scope read, 1 keys, Once per matching key and member   | t
+ a direct grant soft deleted | top 5, view                  | scope read, 1 keys, Once per member                    | t
 (12 rows)
 
 UPDATE grants SET deleted_at = NULL WHERE id = 2;
 SELECT * FROM states('a direct grant restored');
-          state          |             name             |                                           plan                                           | same_rows 
--------------------------+------------------------------+------------------------------------------------------------------------------------------+-----------
- a direct grant restored | IN                           | scope read, 1 keys, Once per member                                                      | t
- a direct grant restored | IN, a tenant with no pair    | scope read, 1 keys, Once per member                                                      | t
- a direct grant restored | IN, two keys                 | scope read, 2 keys, Once per member                                                      | t
- a direct grant restored | IN, view                     | scope read, 1 keys, Once per member                                                      | t
- a direct grant restored | function                     | scope read, 1 keys, Once per member                                                      | t
- a direct grant restored | join, every key              | join, the scope key is not bound by an equality or an IN list of constants or parameters | t
- a direct grant restored | join, group by the key       | scope read, All keys, Once per matching key and member                                   | t
- a direct grant restored | join, key in the arms        | scope read, 1 keys, Once per matching key and member                                     | t
- a direct grant restored | join, member alone, two keys | scope read, 2 keys, Once per member                                                      | t
- a direct grant restored | join, two keys               | scope read, 2 keys, Once per matching key and member                                     | t
- a direct grant restored | join, view                   | scope read, 1 keys, Once per matching key and member                                     | t
- a direct grant restored | top 5, view                  | scope read, 1 keys, Once per member                                                      | t
+          state          |             name             |                          plan                          | same_rows 
+-------------------------+------------------------------+--------------------------------------------------------+-----------
+ a direct grant restored | IN                           | scope read, 1 keys, Once per member                    | t
+ a direct grant restored | IN, a tenant with no pair    | scope read, 1 keys, Once per member                    | t
+ a direct grant restored | IN, two keys                 | scope read, 2 keys, Once per member                    | t
+ a direct grant restored | IN, view                     | scope read, 1 keys, Once per member                    | t
+ a direct grant restored | function                     | scope read, 1 keys, Once per member                    | t
+ a direct grant restored | join, every key              | scope read, All keys, Once per matching key and member | t
+ a direct grant restored | join, group by the key       | scope read, All keys, Once per matching key and member | t
+ a direct grant restored | join, key in the arms        | scope read, 1 keys, Once per matching key and member   | t
+ a direct grant restored | join, member alone, two keys | scope read, 2 keys, Once per member                    | t
+ a direct grant restored | join, two keys               | scope read, 2 keys, Once per matching key and member   | t
+ a direct grant restored | join, view                   | scope read, 1 keys, Once per matching key and member   | t
+ a direct grant restored | top 5, view                  | scope read, 1 keys, Once per member                    | t
 (12 rows)
 
 UPDATE grants SET group_id = 1 WHERE id = 3;
 SELECT * FROM states('a group grant moved to another group');
-                state                 |             name             |                                           plan                                           | same_rows 
---------------------------------------+------------------------------+------------------------------------------------------------------------------------------+-----------
- a group grant moved to another group | IN                           | scope read, 1 keys, Once per member                                                      | t
- a group grant moved to another group | IN, a tenant with no pair    | scope read, 1 keys, Once per member                                                      | t
- a group grant moved to another group | IN, two keys                 | scope read, 2 keys, Once per member                                                      | t
- a group grant moved to another group | IN, view                     | scope read, 1 keys, Once per member                                                      | t
- a group grant moved to another group | function                     | scope read, 1 keys, Once per member                                                      | t
- a group grant moved to another group | join, every key              | join, the scope key is not bound by an equality or an IN list of constants or parameters | t
- a group grant moved to another group | join, group by the key       | scope read, All keys, Once per matching key and member                                   | t
- a group grant moved to another group | join, key in the arms        | scope read, 1 keys, Once per matching key and member                                     | t
- a group grant moved to another group | join, member alone, two keys | scope read, 2 keys, Once per member                                                      | t
- a group grant moved to another group | join, two keys               | scope read, 2 keys, Once per matching key and member                                     | t
- a group grant moved to another group | join, view                   | scope read, 1 keys, Once per matching key and member                                     | t
- a group grant moved to another group | top 5, view                  | scope read, 1 keys, Once per member                                                      | t
+                state                 |             name             |                          plan                          | same_rows 
+--------------------------------------+------------------------------+--------------------------------------------------------+-----------
+ a group grant moved to another group | IN                           | scope read, 1 keys, Once per member                    | t
+ a group grant moved to another group | IN, a tenant with no pair    | scope read, 1 keys, Once per member                    | t
+ a group grant moved to another group | IN, two keys                 | scope read, 2 keys, Once per member                    | t
+ a group grant moved to another group | IN, view                     | scope read, 1 keys, Once per member                    | t
+ a group grant moved to another group | function                     | scope read, 1 keys, Once per member                    | t
+ a group grant moved to another group | join, every key              | scope read, All keys, Once per matching key and member | t
+ a group grant moved to another group | join, group by the key       | scope read, All keys, Once per matching key and member | t
+ a group grant moved to another group | join, key in the arms        | scope read, 1 keys, Once per matching key and member   | t
+ a group grant moved to another group | join, member alone, two keys | scope read, 2 keys, Once per member                    | t
+ a group grant moved to another group | join, two keys               | scope read, 2 keys, Once per matching key and member   | t
+ a group grant moved to another group | join, view                   | scope read, 1 keys, Once per matching key and member   | t
+ a group grant moved to another group | top 5, view                  | scope read, 1 keys, Once per member                    | t
 (12 rows)
 
 INSERT INTO grants (id, tenant_id, group_id) VALUES (23, 9, 3);
 SELECT * FROM states('a group granted');
-      state      |             name             |                                           plan                                           | same_rows 
------------------+------------------------------+------------------------------------------------------------------------------------------+-----------
- a group granted | IN                           | scope read, 1 keys, Once per member                                                      | t
- a group granted | IN, a tenant with no pair    | scope read, 1 keys, Once per member                                                      | t
- a group granted | IN, two keys                 | scope read, 2 keys, Once per member                                                      | t
- a group granted | IN, view                     | scope read, 1 keys, Once per member                                                      | t
- a group granted | function                     | scope read, 1 keys, Once per member                                                      | t
- a group granted | join, every key              | join, the scope key is not bound by an equality or an IN list of constants or parameters | t
- a group granted | join, group by the key       | scope read, All keys, Once per matching key and member                                   | t
- a group granted | join, key in the arms        | scope read, 1 keys, Once per matching key and member                                     | t
- a group granted | join, member alone, two keys | scope read, 2 keys, Once per member                                                      | t
- a group granted | join, two keys               | scope read, 2 keys, Once per matching key and member                                     | t
- a group granted | join, view                   | scope read, 1 keys, Once per matching key and member                                     | t
- a group granted | top 5, view                  | scope read, 1 keys, Once per member                                                      | t
+      state      |             name             |                          plan                          | same_rows 
+-----------------+------------------------------+--------------------------------------------------------+-----------
+ a group granted | IN                           | scope read, 1 keys, Once per member                    | t
+ a group granted | IN, a tenant with no pair    | scope read, 1 keys, Once per member                    | t
+ a group granted | IN, two keys                 | scope read, 2 keys, Once per member                    | t
+ a group granted | IN, view                     | scope read, 1 keys, Once per member                    | t
+ a group granted | function                     | scope read, 1 keys, Once per member                    | t
+ a group granted | join, every key              | scope read, All keys, Once per matching key and member | t
+ a group granted | join, group by the key       | scope read, All keys, Once per matching key and member | t
+ a group granted | join, key in the arms        | scope read, 1 keys, Once per matching key and member   | t
+ a group granted | join, member alone, two keys | scope read, 2 keys, Once per member                    | t
+ a group granted | join, two keys               | scope read, 2 keys, Once per matching key and member   | t
+ a group granted | join, view                   | scope read, 1 keys, Once per matching key and member   | t
+ a group granted | top 5, view                  | scope read, 1 keys, Once per member                    | t
 (12 rows)
 
 UPDATE grants SET deleted_at = now() WHERE id = 23;
 SELECT * FROM states('a group grant soft deleted');
-           state            |             name             |                                           plan                                           | same_rows 
-----------------------------+------------------------------+------------------------------------------------------------------------------------------+-----------
- a group grant soft deleted | IN                           | scope read, 1 keys, Once per member                                                      | t
- a group grant soft deleted | IN, a tenant with no pair    | scope read, 1 keys, Once per member                                                      | t
- a group grant soft deleted | IN, two keys                 | scope read, 2 keys, Once per member                                                      | t
- a group grant soft deleted | IN, view                     | scope read, 1 keys, Once per member                                                      | t
- a group grant soft deleted | function                     | scope read, 1 keys, Once per member                                                      | t
- a group grant soft deleted | join, every key              | join, the scope key is not bound by an equality or an IN list of constants or parameters | t
- a group grant soft deleted | join, group by the key       | scope read, All keys, Once per matching key and member                                   | t
- a group grant soft deleted | join, key in the arms        | scope read, 1 keys, Once per matching key and member                                     | t
- a group grant soft deleted | join, member alone, two keys | scope read, 2 keys, Once per member                                                      | t
- a group grant soft deleted | join, two keys               | scope read, 2 keys, Once per matching key and member                                     | t
- a group grant soft deleted | join, view                   | scope read, 1 keys, Once per matching key and member                                     | t
- a group grant soft deleted | top 5, view                  | scope read, 1 keys, Once per member                                                      | t
+           state            |             name             |                          plan                          | same_rows 
+----------------------------+------------------------------+--------------------------------------------------------+-----------
+ a group grant soft deleted | IN                           | scope read, 1 keys, Once per member                    | t
+ a group grant soft deleted | IN, a tenant with no pair    | scope read, 1 keys, Once per member                    | t
+ a group grant soft deleted | IN, two keys                 | scope read, 2 keys, Once per member                    | t
+ a group grant soft deleted | IN, view                     | scope read, 1 keys, Once per member                    | t
+ a group grant soft deleted | function                     | scope read, 1 keys, Once per member                    | t
+ a group grant soft deleted | join, every key              | scope read, All keys, Once per matching key and member | t
+ a group grant soft deleted | join, group by the key       | scope read, All keys, Once per matching key and member | t
+ a group grant soft deleted | join, key in the arms        | scope read, 1 keys, Once per matching key and member   | t
+ a group grant soft deleted | join, member alone, two keys | scope read, 2 keys, Once per member                    | t
+ a group grant soft deleted | join, two keys               | scope read, 2 keys, Once per matching key and member   | t
+ a group grant soft deleted | join, view                   | scope read, 1 keys, Once per matching key and member   | t
+ a group grant soft deleted | top 5, view                  | scope read, 1 keys, Once per member                    | t
 (12 rows)
 
 INSERT INTO memberships (group_id, dim_a_id) VALUES (1, 59), (2, 60);
 SELECT * FROM states('memberships added to groups');
-            state            |             name             |                                           plan                                           | same_rows 
------------------------------+------------------------------+------------------------------------------------------------------------------------------+-----------
- memberships added to groups | IN                           | scope read, 1 keys, Once per member                                                      | t
- memberships added to groups | IN, a tenant with no pair    | scope read, 1 keys, Once per member                                                      | t
- memberships added to groups | IN, two keys                 | scope read, 2 keys, Once per member                                                      | t
- memberships added to groups | IN, view                     | scope read, 1 keys, Once per member                                                      | t
- memberships added to groups | function                     | scope read, 1 keys, Once per member                                                      | t
- memberships added to groups | join, every key              | join, the scope key is not bound by an equality or an IN list of constants or parameters | t
- memberships added to groups | join, group by the key       | scope read, All keys, Once per matching key and member                                   | t
- memberships added to groups | join, key in the arms        | scope read, 1 keys, Once per matching key and member                                     | t
- memberships added to groups | join, member alone, two keys | scope read, 2 keys, Once per member                                                      | t
- memberships added to groups | join, two keys               | scope read, 2 keys, Once per matching key and member                                     | t
- memberships added to groups | join, view                   | scope read, 1 keys, Once per matching key and member                                     | t
- memberships added to groups | top 5, view                  | scope read, 1 keys, Once per member                                                      | t
+            state            |             name             |                          plan                          | same_rows 
+-----------------------------+------------------------------+--------------------------------------------------------+-----------
+ memberships added to groups | IN                           | scope read, 1 keys, Once per member                    | t
+ memberships added to groups | IN, a tenant with no pair    | scope read, 1 keys, Once per member                    | t
+ memberships added to groups | IN, two keys                 | scope read, 2 keys, Once per member                    | t
+ memberships added to groups | IN, view                     | scope read, 1 keys, Once per member                    | t
+ memberships added to groups | function                     | scope read, 1 keys, Once per member                    | t
+ memberships added to groups | join, every key              | scope read, All keys, Once per matching key and member | t
+ memberships added to groups | join, group by the key       | scope read, All keys, Once per matching key and member | t
+ memberships added to groups | join, key in the arms        | scope read, 1 keys, Once per matching key and member   | t
+ memberships added to groups | join, member alone, two keys | scope read, 2 keys, Once per member                    | t
+ memberships added to groups | join, two keys               | scope read, 2 keys, Once per matching key and member   | t
+ memberships added to groups | join, view                   | scope read, 1 keys, Once per matching key and member   | t
+ memberships added to groups | top 5, view                  | scope read, 1 keys, Once per member                    | t
 (12 rows)
 
 UPDATE memberships SET deleted_at = now() WHERE group_id = 2 AND dim_a_id = 7;
 SELECT * FROM states('a member soft deleted from a group');
-               state                |             name             |                                           plan                                           | same_rows 
-------------------------------------+------------------------------+------------------------------------------------------------------------------------------+-----------
- a member soft deleted from a group | IN                           | scope read, 1 keys, Once per member                                                      | t
- a member soft deleted from a group | IN, a tenant with no pair    | scope read, 1 keys, Once per member                                                      | t
- a member soft deleted from a group | IN, two keys                 | scope read, 2 keys, Once per member                                                      | t
- a member soft deleted from a group | IN, view                     | scope read, 1 keys, Once per member                                                      | t
- a member soft deleted from a group | function                     | scope read, 1 keys, Once per member                                                      | t
- a member soft deleted from a group | join, every key              | join, the scope key is not bound by an equality or an IN list of constants or parameters | t
- a member soft deleted from a group | join, group by the key       | scope read, All keys, Once per matching key and member                                   | t
- a member soft deleted from a group | join, key in the arms        | scope read, 1 keys, Once per matching key and member                                     | t
- a member soft deleted from a group | join, member alone, two keys | scope read, 2 keys, Once per member                                                      | t
- a member soft deleted from a group | join, two keys               | scope read, 2 keys, Once per matching key and member                                     | t
- a member soft deleted from a group | join, view                   | scope read, 1 keys, Once per matching key and member                                     | t
- a member soft deleted from a group | top 5, view                  | scope read, 1 keys, Once per member                                                      | t
+               state                |             name             |                          plan                          | same_rows 
+------------------------------------+------------------------------+--------------------------------------------------------+-----------
+ a member soft deleted from a group | IN                           | scope read, 1 keys, Once per member                    | t
+ a member soft deleted from a group | IN, a tenant with no pair    | scope read, 1 keys, Once per member                    | t
+ a member soft deleted from a group | IN, two keys                 | scope read, 2 keys, Once per member                    | t
+ a member soft deleted from a group | IN, view                     | scope read, 1 keys, Once per member                    | t
+ a member soft deleted from a group | function                     | scope read, 1 keys, Once per member                    | t
+ a member soft deleted from a group | join, every key              | scope read, All keys, Once per matching key and member | t
+ a member soft deleted from a group | join, group by the key       | scope read, All keys, Once per matching key and member | t
+ a member soft deleted from a group | join, key in the arms        | scope read, 1 keys, Once per matching key and member   | t
+ a member soft deleted from a group | join, member alone, two keys | scope read, 2 keys, Once per member                    | t
+ a member soft deleted from a group | join, two keys               | scope read, 2 keys, Once per matching key and member   | t
+ a member soft deleted from a group | join, view                   | scope read, 1 keys, Once per matching key and member   | t
+ a member soft deleted from a group | top 5, view                  | scope read, 1 keys, Once per member                    | t
 (12 rows)
 
 UPDATE memberships SET deleted_at = NULL WHERE group_id = 2 AND dim_a_id = 7;
 SELECT * FROM states('a member restored to a group');
-            state             |             name             |                                           plan                                           | same_rows 
-------------------------------+------------------------------+------------------------------------------------------------------------------------------+-----------
- a member restored to a group | IN                           | scope read, 1 keys, Once per member                                                      | t
- a member restored to a group | IN, a tenant with no pair    | scope read, 1 keys, Once per member                                                      | t
- a member restored to a group | IN, two keys                 | scope read, 2 keys, Once per member                                                      | t
- a member restored to a group | IN, view                     | scope read, 1 keys, Once per member                                                      | t
- a member restored to a group | function                     | scope read, 1 keys, Once per member                                                      | t
- a member restored to a group | join, every key              | join, the scope key is not bound by an equality or an IN list of constants or parameters | t
- a member restored to a group | join, group by the key       | scope read, All keys, Once per matching key and member                                   | t
- a member restored to a group | join, key in the arms        | scope read, 1 keys, Once per matching key and member                                     | t
- a member restored to a group | join, member alone, two keys | scope read, 2 keys, Once per member                                                      | t
- a member restored to a group | join, two keys               | scope read, 2 keys, Once per matching key and member                                     | t
- a member restored to a group | join, view                   | scope read, 1 keys, Once per matching key and member                                     | t
- a member restored to a group | top 5, view                  | scope read, 1 keys, Once per member                                                      | t
+            state             |             name             |                          plan                          | same_rows 
+------------------------------+------------------------------+--------------------------------------------------------+-----------
+ a member restored to a group | IN                           | scope read, 1 keys, Once per member                    | t
+ a member restored to a group | IN, a tenant with no pair    | scope read, 1 keys, Once per member                    | t
+ a member restored to a group | IN, two keys                 | scope read, 2 keys, Once per member                    | t
+ a member restored to a group | IN, view                     | scope read, 1 keys, Once per member                    | t
+ a member restored to a group | function                     | scope read, 1 keys, Once per member                    | t
+ a member restored to a group | join, every key              | scope read, All keys, Once per matching key and member | t
+ a member restored to a group | join, group by the key       | scope read, All keys, Once per matching key and member | t
+ a member restored to a group | join, key in the arms        | scope read, 1 keys, Once per matching key and member   | t
+ a member restored to a group | join, member alone, two keys | scope read, 2 keys, Once per member                    | t
+ a member restored to a group | join, two keys               | scope read, 2 keys, Once per matching key and member   | t
+ a member restored to a group | join, view                   | scope read, 1 keys, Once per matching key and member   | t
+ a member restored to a group | top 5, view                  | scope read, 1 keys, Once per member                    | t
 (12 rows)
 
 DELETE FROM memberships WHERE group_id = 1 AND dim_a_id = 59;
 SELECT * FROM states('a membership deleted');
-        state         |             name             |                                           plan                                           | same_rows 
-----------------------+------------------------------+------------------------------------------------------------------------------------------+-----------
- a membership deleted | IN                           | scope read, 1 keys, Once per member                                                      | t
- a membership deleted | IN, a tenant with no pair    | scope read, 1 keys, Once per member                                                      | t
- a membership deleted | IN, two keys                 | scope read, 2 keys, Once per member                                                      | t
- a membership deleted | IN, view                     | scope read, 1 keys, Once per member                                                      | t
- a membership deleted | function                     | scope read, 1 keys, Once per member                                                      | t
- a membership deleted | join, every key              | join, the scope key is not bound by an equality or an IN list of constants or parameters | t
- a membership deleted | join, group by the key       | scope read, All keys, Once per matching key and member                                   | t
- a membership deleted | join, key in the arms        | scope read, 1 keys, Once per matching key and member                                     | t
- a membership deleted | join, member alone, two keys | scope read, 2 keys, Once per member                                                      | t
- a membership deleted | join, two keys               | scope read, 2 keys, Once per matching key and member                                     | t
- a membership deleted | join, view                   | scope read, 1 keys, Once per matching key and member                                     | t
- a membership deleted | top 5, view                  | scope read, 1 keys, Once per member                                                      | t
+        state         |             name             |                          plan                          | same_rows 
+----------------------+------------------------------+--------------------------------------------------------+-----------
+ a membership deleted | IN                           | scope read, 1 keys, Once per member                    | t
+ a membership deleted | IN, a tenant with no pair    | scope read, 1 keys, Once per member                    | t
+ a membership deleted | IN, two keys                 | scope read, 2 keys, Once per member                    | t
+ a membership deleted | IN, view                     | scope read, 1 keys, Once per member                    | t
+ a membership deleted | function                     | scope read, 1 keys, Once per member                    | t
+ a membership deleted | join, every key              | scope read, All keys, Once per matching key and member | t
+ a membership deleted | join, group by the key       | scope read, All keys, Once per matching key and member | t
+ a membership deleted | join, key in the arms        | scope read, 1 keys, Once per matching key and member   | t
+ a membership deleted | join, member alone, two keys | scope read, 2 keys, Once per member                    | t
+ a membership deleted | join, two keys               | scope read, 2 keys, Once per matching key and member   | t
+ a membership deleted | join, view                   | scope read, 1 keys, Once per matching key and member   | t
+ a membership deleted | top 5, view                  | scope read, 1 keys, Once per member                    | t
 (12 rows)
 
 UPDATE facts SET dim_a_id = 59 WHERE id <= 40;
 SELECT * FROM states('facts moved to an added member, write buffer');
-                    state                     |             name             |                                           plan                                           | same_rows 
-----------------------------------------------+------------------------------+------------------------------------------------------------------------------------------+-----------
- facts moved to an added member, write buffer | IN                           | scope read, 1 keys, Once per member                                                      | t
- facts moved to an added member, write buffer | IN, a tenant with no pair    | scope read, 1 keys, Once per member                                                      | t
- facts moved to an added member, write buffer | IN, two keys                 | scope read, 2 keys, Once per member                                                      | t
- facts moved to an added member, write buffer | IN, view                     | scope read, 1 keys, Once per member                                                      | t
- facts moved to an added member, write buffer | function                     | scope read, 1 keys, Once per member                                                      | t
- facts moved to an added member, write buffer | join, every key              | join, the scope key is not bound by an equality or an IN list of constants or parameters | t
- facts moved to an added member, write buffer | join, group by the key       | scope read, All keys, Once per matching key and member                                   | t
- facts moved to an added member, write buffer | join, key in the arms        | scope read, 1 keys, Once per matching key and member                                     | t
- facts moved to an added member, write buffer | join, member alone, two keys | scope read, 2 keys, Once per member                                                      | t
- facts moved to an added member, write buffer | join, two keys               | scope read, 2 keys, Once per matching key and member                                     | t
- facts moved to an added member, write buffer | join, view                   | scope read, 1 keys, Once per matching key and member                                     | t
- facts moved to an added member, write buffer | top 5, view                  | scope read, 1 keys, Once per member                                                      | t
+                    state                     |             name             |                          plan                          | same_rows 
+----------------------------------------------+------------------------------+--------------------------------------------------------+-----------
+ facts moved to an added member, write buffer | IN                           | scope read, 1 keys, Once per member                    | t
+ facts moved to an added member, write buffer | IN, a tenant with no pair    | scope read, 1 keys, Once per member                    | t
+ facts moved to an added member, write buffer | IN, two keys                 | scope read, 2 keys, Once per member                    | t
+ facts moved to an added member, write buffer | IN, view                     | scope read, 1 keys, Once per member                    | t
+ facts moved to an added member, write buffer | function                     | scope read, 1 keys, Once per member                    | t
+ facts moved to an added member, write buffer | join, every key              | scope read, All keys, Once per matching key and member | t
+ facts moved to an added member, write buffer | join, group by the key       | scope read, All keys, Once per matching key and member | t
+ facts moved to an added member, write buffer | join, key in the arms        | scope read, 1 keys, Once per matching key and member   | t
+ facts moved to an added member, write buffer | join, member alone, two keys | scope read, 2 keys, Once per member                    | t
+ facts moved to an added member, write buffer | join, two keys               | scope read, 2 keys, Once per matching key and member   | t
+ facts moved to an added member, write buffer | join, view                   | scope read, 1 keys, Once per matching key and member   | t
+ facts moved to an added member, write buffer | top 5, view                  | scope read, 1 keys, Once per member                    | t
 (12 rows)
 
 REINDEX INDEX facts_col;
 SELECT * FROM states('rebuilt');
-  state  |             name             |                                           plan                                           | same_rows 
----------+------------------------------+------------------------------------------------------------------------------------------+-----------
- rebuilt | IN                           | scope read, 1 keys, Once per member                                                      | t
- rebuilt | IN, a tenant with no pair    | scope read, 1 keys, Once per member                                                      | t
- rebuilt | IN, two keys                 | scope read, 2 keys, Once per member                                                      | t
- rebuilt | IN, view                     | scope read, 1 keys, Once per member                                                      | t
- rebuilt | function                     | scope read, 1 keys, Once per member                                                      | t
- rebuilt | join, every key              | join, the scope key is not bound by an equality or an IN list of constants or parameters | t
- rebuilt | join, group by the key       | scope read, All keys, Once per matching key and member                                   | t
- rebuilt | join, key in the arms        | scope read, 1 keys, Once per matching key and member                                     | t
- rebuilt | join, member alone, two keys | scope read, 2 keys, Once per member                                                      | t
- rebuilt | join, two keys               | scope read, 2 keys, Once per matching key and member                                     | t
- rebuilt | join, view                   | scope read, 1 keys, Once per matching key and member                                     | t
- rebuilt | top 5, view                  | scope read, 1 keys, Once per member                                                      | t
+  state  |             name             |                          plan                          | same_rows 
+---------+------------------------------+--------------------------------------------------------+-----------
+ rebuilt | IN                           | scope read, 1 keys, Once per member                    | t
+ rebuilt | IN, a tenant with no pair    | scope read, 1 keys, Once per member                    | t
+ rebuilt | IN, two keys                 | scope read, 2 keys, Once per member                    | t
+ rebuilt | IN, view                     | scope read, 1 keys, Once per member                    | t
+ rebuilt | function                     | scope read, 1 keys, Once per member                    | t
+ rebuilt | join, every key              | scope read, All keys, Once per matching key and member | t
+ rebuilt | join, group by the key       | scope read, All keys, Once per matching key and member | t
+ rebuilt | join, key in the arms        | scope read, 1 keys, Once per matching key and member   | t
+ rebuilt | join, member alone, two keys | scope read, 2 keys, Once per member                    | t
+ rebuilt | join, two keys               | scope read, 2 keys, Once per matching key and member   | t
+ rebuilt | join, view                   | scope read, 1 keys, Once per matching key and member   | t
+ rebuilt | top 5, view                  | scope read, 1 keys, Once per member                    | t
 (12 rows)
 
 -- the privileges of the statement: the plan of the scope read has no scan of the tables of the arms, and the role still needs what the join needs, as the owner of a view it reads through

@@ -59,12 +59,12 @@ END $$;
 SELECT c.n, c.label, r.* FROM cases c, LATERAL probe(c.stmt) r ORDER BY c.n;
  n  |               label               | same |     route      
 ----+-----------------------------------+------+----------------
-  1 | count by score, big key           | t    | 
-  2 | count and sum by kind, big key    | t    | 
+  1 | count by score, big key           | t    | Stored summary
+  2 | count and sum by kind, big key    | t    | Stored summary
   3 | min and max by score, big key     | t    | 
   4 | sum, no group, two keys           | t    | 
   5 | count in a date range, big key    | t    | Stored summary
-  6 | count by kind, small key          | t    | Member scan
+  6 | count by kind, small key          | t    | Stored summary
   7 | latest 20, big key                | t    | Stored Top-N
   8 | latest 20 with a column, mid key  | t    | Stored Top-N
   9 | latest 20, small key              | t    | Stored Top-N
@@ -80,12 +80,12 @@ INSERT INTO events_t SELECT 100000 + i, 1 + (i * 31) % 67, date '2022-01-01' + i
 SELECT c.n, r.same, r.route FROM cases c, LATERAL probe(c.stmt) r ORDER BY c.n;
  n  | same |     route      
 ----+------+----------------
-  1 | t    | 
-  2 | t    | 
+  1 | t    | Stored summary
+  2 | t    | Stored summary
   3 | t    | 
   4 | t    | 
   5 | t    | Stored summary
-  6 | t    | Member scan
+  6 | t    | Stored summary
   7 | t    | Stored Top-N
   8 | t    | Stored Top-N
   9 | t    | Stored Top-N
@@ -103,12 +103,12 @@ SELECT sift.col_promote('events_col') IS NOT NULL AND sift.col_promote('events_t
 SELECT c.n, r.same, r.route FROM cases c, LATERAL probe(c.stmt) r ORDER BY c.n;
  n  | same |     route      
 ----+------+----------------
-  1 | t    | 
-  2 | t    | 
+  1 | t    | Stored summary
+  2 | t    | Stored summary
   3 | t    | 
   4 | t    | 
   5 | t    | Stored summary
-  6 | t    | Join
+  6 | t    | Stored summary
   7 | t    | Stored Top-N
   8 | t    | Stored Top-N
   9 | t    | Stored Top-N

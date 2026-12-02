@@ -646,7 +646,7 @@ sift_agg_scope_outer_join(const PlannerInfo *root)
 bool
 sift_agg_scope_semi_ok(ScopePlan *p)
 {
-	return !p->semi || (sift_agg_scope_key_bound(p) && (!p->spec.key_array || p->spec.scan) && !p->spec.by_key);
+	return !(p->semi || p->once) || (sift_agg_scope_key_bound(p) && (!p->spec.key_array || p->spec.scan) && !p->spec.by_key);
 }
 
 /*

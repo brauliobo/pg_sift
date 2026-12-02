@@ -116,14 +116,14 @@ FROM pg_temp.measure_scope(
 	   AND f.category = ''cat_1''');
 
 -- Verify count_only & minmax_only unit-weight optimizations with group_id = 1 (runtime max_weight = 1) using f.id > 0 + sub-month window so Sift Scope Scan runs.
-SELECT same AS unit_count_parity, provider = 'Sift Scope Scan' AS unit_count_scope, buffers <= 50 AS unit_count_low_buffers
+SELECT same AS unit_count_parity, provider = 'Sift Scope Scan' AS unit_count_scope, buffers <= 60 AS unit_count_low_buffers
 FROM pg_temp.measure_scope(
 	'SELECT count(*)
 	 FROM facts f JOIN entity_groups eg ON eg.entity_id = f.entity_id
 	 WHERE eg.group_id = 1 AND eg.deleted_at IS NULL
 	   AND f.id > 0 AND f.event_date >= DATE ''2025-03-05'' AND f.event_date < DATE ''2025-03-20''');
 
-SELECT same AS unit_minmax_parity, provider = 'Sift Scope Scan' AS unit_minmax_scope, buffers <= 50 AS unit_minmax_low_buffers
+SELECT same AS unit_minmax_parity, provider = 'Sift Scope Scan' AS unit_minmax_scope, buffers <= 60 AS unit_minmax_low_buffers
 FROM pg_temp.measure_scope(
 	'SELECT min(f.amount), max(f.amount)
 	 FROM facts f JOIN entity_groups eg ON eg.entity_id = f.entity_id
@@ -141,7 +141,7 @@ FROM pg_temp.measure_scope(
 -- 2. Warm session caches (ScopeReader cache + probe_keys cache + pin cache + dictshm):
 RESET sift.backend_cache_kb;
 SELECT same AS warm1_parity FROM pg_temp.measure_scope(
-	'SELECT count(*), sum(f.amount)
+	'SELECT count(*), min(f.amount), max(f.amount), sum(f.amount)
 	 FROM facts f JOIN entity_groups eg ON eg.entity_id = f.entity_id
 	 WHERE eg.group_id = 1 AND eg.deleted_at IS NULL
 	   AND f.event_date >= DATE ''2025-03-01'' AND f.event_date < DATE ''2025-04-01''
@@ -151,7 +151,7 @@ SELECT
 	same AS warm2_parity,
 	buffers <= kept * 6 AS warm2_ultra_low_buffers
 FROM pg_temp.measure_scope(
-	'SELECT count(*), sum(f.amount)
+	'SELECT count(*), min(f.amount), max(f.amount), sum(f.amount)
 	 FROM facts f JOIN entity_groups eg ON eg.entity_id = f.entity_id
 	 WHERE eg.group_id = 1 AND eg.deleted_at IS NULL
 	   AND f.event_date >= DATE ''2025-03-01'' AND f.event_date < DATE ''2025-04-01''

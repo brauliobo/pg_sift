@@ -256,20 +256,20 @@ ORDER BY section, name COLLATE "C";
  1_cte   | pos: non-scannable filter CTE shared        | t      | Append | ->  Custom Scan (Sift Aggregate) | Lookup Joins: dims | ->  Custom Scan (Sift Aggregate) | Lookup Joins: dims
  1_cte   | pos: shared across CTEs                     | t      | Nested Loop | ->  Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups | ->  Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f_1 | Lookup Joins: entity_groups
  1_cte   | pos: shared across UNION ALL                | t      | Append | ->  Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups | ->  Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f_1 | Lookup Joins: entity_groups
- 1_cte   | pos: single join                            | t      | Custom Scan (Sift Scope Scan) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
+ 1_cte   | pos: single join                            | t      | Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
  2_pk    | neg: LEFT JOIN entities refused             | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e (left)
  2_pk    | neg: extra column of entities selected      | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e, eg | ->  Nested Loop
  2_pk    | neg: extra filter on entities refused       | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e, eg | ->  Nested Loop
  2_pk    | neg: unvalidated FK refused                 | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e
- 2_pk    | pos: IN (entities JOIN entity_groups)       | t      | Custom Scan (Sift Scope Scan) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
- 2_pk    | pos: facts->entities + IN semi-join         | t      | Custom Scan (Sift Scope Scan) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
- 2_pk    | pos: facts->entities->entity_groups scan    | t      | Custom Scan (Sift Scope Scan) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
+ 2_pk    | pos: IN (entities JOIN entity_groups)       | t      | Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
+ 2_pk    | pos: facts->entities + IN semi-join         | t      | Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
+ 2_pk    | pos: facts->entities->entity_groups scan    | t      | Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
  2_pk    | pos: facts->entities->entity_groups summary | t      | Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
  2_pk    | pos: nullable FK adds IS NOT NULL           | t      | Custom Scan (Sift Aggregate)
  2_pk    | pos: redundant PK join + bridged key        | t      | Custom Scan (Sift Streaming Aggregate)
  3_dist  | neg: DISTINCT ON preserved                  | t      | Custom Scan (Sift Distinct On) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
- 3_dist  | pos: DISTINCT + PK strip combined           | t      | Custom Scan (Sift Scope Scan) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
- 3_dist  | pos: DISTINCT IN entity_groups              | t      | Custom Scan (Sift Scope Scan) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
+ 3_dist  | pos: DISTINCT + PK strip combined           | t      | Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
+ 3_dist  | pos: DISTINCT IN entity_groups              | t      | Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
  3_dist  | pos: DISTINCT group_id summary              | t      | ->  Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
  3_dist  | pos: DISTINCT join entity_groups            | t      | Custom Scan (Sift Scope Scan) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
  3_dist  | pos: DISTINCT ordered with NULLs            | t      | Custom Scan (Sift Aggregate) | Lookup Joins: eg

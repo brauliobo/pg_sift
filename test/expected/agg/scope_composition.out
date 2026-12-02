@@ -101,9 +101,9 @@ SELECT * FROM pg_temp.check_comp('overlapping_soft_del', $q$
     WHERE g.group_id IN (1, 2, 5) AND g.deleted_at IS NULL AND f.deleted_at IS NULL
     GROUP BY g.group_id, f.kind ORDER BY g.group_id, f.kind
 $q$);
-      case_name       |    provider    | parity | temp_w 
-----------------------+----------------+--------+--------
- overlapping_soft_del | Sift Aggregate | t      |      0
+      case_name       |      provider      | parity | temp_w 
+----------------------+--------------------+--------+--------
+ overlapping_soft_del | Sift Scope Summary | t      |      0
 (1 row)
 
 SELECT * FROM pg_temp.check_comp('star_dim_join', $q$
@@ -130,9 +130,9 @@ SELECT * FROM pg_temp.check_comp('cte_union_all', $q$
     SELECT 'kind'::text AS grain, kind AS bucket, count(*) AS n, sum(amount) AS total FROM base GROUP BY 2
     ORDER BY 1, 2
 $q$);
-   case_name   | provider  | parity | temp_w 
----------------+-----------+--------+--------
- cte_union_all | Sift Sort | t      |      0
+   case_name   |    provider     | parity | temp_w 
+---------------+-----------------+--------+--------
+ cte_union_all | Sift Scope Scan | t      |      0
 (1 row)
 
 SELECT * FROM pg_temp.check_comp('lateral_key_mappings', $q$

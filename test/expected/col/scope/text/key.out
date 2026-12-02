@@ -124,7 +124,7 @@ SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name COL
  IN, no key the store has                  | scope read  | t
  IN, one key                               | scope read  | t
  IN, the empty key                         | scope read  | t
- group by the key and a column             | SiftAgg     | t
+ group by the key and a column             | scope read  | t
  group by the key, a list                  | scope read  | t
  group by the key, a table of keys         | SiftAgg     | t
  group by the key, every key               | scope read  | t
