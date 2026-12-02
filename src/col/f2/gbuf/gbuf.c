@@ -132,8 +132,8 @@ pin_evict_one(void)
 static void
 pin_trim(void)
 {
-	Size		limit = (Size) sift_backend_cache_kb * 1024 / 2;
-	Size		scan_limit = sift_cache_scan_bytes() / 2;
+	Size		limit = (Size) sift_backend_cache_kb * 1024 / 8;
+	Size		scan_limit = sift_cache_scan_bytes() / 8;
 	Size		before = pins.lookup.bytes + pins.scan.bytes;
 
 	while (pins.scan.bytes > scan_limit)
