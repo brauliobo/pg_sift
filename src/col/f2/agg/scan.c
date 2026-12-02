@@ -405,7 +405,7 @@ sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, Sif
 
 	s->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg scan");
 	old = MemoryContextSwitchTo(s->cx);
-	s->defs = defs; s->star = star;
+	s->defs = defs; s->star = star; s->grans0 = s->stats != NULL ? s->stats->grans : 0;
 	s->first = first;
 	s->cols = palloc0((spec->nkeys + nvec + (spec->scope_weights != NULL) + spec->nderive * (1 + SIFT_AGG_MAX_CASE) + sift_agg_spec_pg_inputs(spec) + (x != NULL ? x->ndims * SIFT_STAR_MAX_KEYS + x->nrcol : 0) + (spec->vqual != NIL ? SIFT_AGG_MAX_COLS : 0)) * SIFT_COL_MAX_LANES * sizeof(AggCol));
 	s->keyvec = palloc(Max(spec->nkeys, 1) * sizeof(SiftVec *));
@@ -623,6 +623,7 @@ sift_f2_agg_flush_grans(AggScan *s)
 	s->stats->grans_pruned_skip += s->grans.pruned_skip; s->stats->grans_pruned_search += s->grans.pruned_search;
 	s->stats->bridge_rows += s->grans.bridge_rows; s->stats->point_rows += s->grans.point_rows;
 	s->stats->aio_batches += s->grans.aio_batches; s->stats->aio_blocks += s->grans.aio_blocks;
+	s->stats->dirty_rows += s->grans.dirty_rows;
 	s->grans = (SiftF2GranCounts) {0};
 }
 
@@ -788,8 +789,7 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 		sift_agg_colstat_end(s->stat);
 	sift_agg_vis_free(&s->vis);
 	sift_agg_vet_end(&s->vet);
-	if (s->preagg != NULL)
-		sift_agg_preagg_end(s->preagg);
+	sift_agg_preagg_finish(s->preagg, s->spec, index, s->scope_member == NULL && s->emit == NULL && s->rows == NULL && s->pipe == NULL && s->gate == NULL && next_chunk == NULL && s->group != NULL, s->stats->grans - s->grans0);
 	sift_f2_agg_scan_end(s);
 }
 
@@ -894,8 +894,7 @@ sift_agg_scan_unmatched(SiftAggScan *s)
 void
 sift_agg_scan_end(SiftAggScan *s)
 {
-	if (s->preagg != NULL)
-		sift_agg_preagg_end(s->preagg);
+	sift_agg_preagg_finish(s->preagg, s->spec, s->scan != NULL ? s->host : NULL, s->emit != NULL && s->rows == NULL && !sift_agg_spec_distinct(s->spec), s->stats->grans - s->grans0);
 	if (s->scan == NULL)
 		sift_f2_store_scan_close(s->store_scan);
 	else

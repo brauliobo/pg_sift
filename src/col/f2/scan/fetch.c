@@ -10,6 +10,7 @@
 
 #include "col/f2/scope/route.h"
 #include "col/f2/scan/rescan_cache.h"
+#include "agg/stats.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/scan/stream.h"
 #include "core/errctx.h"
@@ -195,6 +196,8 @@ sift_f2_amendscan(IndexScanDesc scan)
 {
 	F2Scan	   *s = scan->opaque;
 
+	if (s->dirty_rows > 0 && s->grans == NULL)
+		sift_stat_add(SIFT_STAT_ROWS_DIRTY, (int64) s->dirty_rows);
 	sift_f2_scan_sort_end(s);
 	sift_rescan_end(s);
 	MemoryContextDelete(s->cx);

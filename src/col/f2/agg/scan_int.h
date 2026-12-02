@@ -157,6 +157,7 @@ struct SiftAggScan
 	struct SiftAggParScan *par;	/* the granules of the scan that the compute threads of the backend fold (agg/par/run.h) */
 	struct SiftAggPinRun *pin;	/* the same for the statements of par/pinrun.h */
 	SiftF2GranCounts grans;		/* the granules of the index scan, added to stats after each pass and morsel */
+	uint64		grans0;			/* stats->grans when scan began, to count scanned units without preagg */
 };
 
 typedef struct SiftAggScan AggScan;

@@ -43,6 +43,7 @@ typedef struct SiftAggParSummary
 	uint64		aio_blocks;
 	uint64		topk_dropped;
 	uint64		workers;
+	uint64		dirty_rows;
 } SiftAggParSummary;
 
 /* star: the lookup tables of the joins of the scan (NULL: none), which the leader reads once and the workers map from the shared block */

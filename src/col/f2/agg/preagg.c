@@ -12,6 +12,7 @@
 #include "utils/memutils.h"
 
 #include "agg/agg.h"
+#include "agg/stats.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "agg/group/int.h"
@@ -48,7 +49,35 @@ struct SiftAggPreagg
 	SiftVec		dvec;
 	void	   *ddata;
 	int64	   *scratch;
+	Oid			relid;
+	struct
+	{
+		const char *slug;
+		bool		fixable;
+		int64		units;
+	}			misses[8];
+	int			nmisses;
 };
+
+static void
+note_miss(SiftAggPreagg *pa, Relation rel, const char *slug, bool fixable)
+{
+	if (!OidIsValid(pa->relid) && rel != NULL)
+		pa->relid = RelationGetRelid(rel);
+	for (int i = 0; i < pa->nmisses; i++)
+		if (pa->misses[i].fixable == fixable && strcmp(pa->misses[i].slug, slug) == 0)
+		{
+			pa->misses[i].units++;
+			return;
+		}
+	if (pa->nmisses < lengthof(pa->misses))
+	{
+		pa->misses[pa->nmisses].slug = slug;
+		pa->misses[pa->nmisses].fixable = fixable;
+		pa->misses[pa->nmisses].units = 1;
+		pa->nmisses++;
+	}
+}
 
 static bool
 def_plain(const SiftColDef *d)
@@ -143,8 +172,35 @@ sift_agg_preagg_set_group(SiftAggPreagg *pa, SiftAggGroup *g)
 void
 sift_agg_preagg_end(SiftAggPreagg *pa)
 {
+	int64		total_miss = 0;
+
+	for (int i = 0; i < pa->nmisses; i++)
+	{
+		sift_stats_rollup_miss(pa->relid, pa->misses[i].slug, pa->misses[i].fixable, 1, pa->misses[i].units);
+		total_miss += pa->misses[i].units;
+	}
+	if (total_miss > 0)
+		sift_stat_add(SIFT_STAT_UNITS_NO_ROLLUP, total_miss);
 	MemoryContextDelete(pa->pcx);
 	MemoryContextDelete(pa->gcx);
+}
+
+void
+sift_agg_preagg_finish(SiftAggPreagg *pa, const SiftAggSpec *spec, Relation index, bool elig, uint64 scanned)
+{
+	const char *slug;
+
+	if (pa != NULL)
+	{
+		sift_agg_preagg_end(pa);
+		return;
+	}
+	if (!elig || index == NULL || scanned == 0)
+		return;
+	slug = spec->tid_range ? "tid_range" : spec->nfilters != 0 ? "filter_clause" :
+		!sift_agg_spec_cubeable(spec, false, true) ? "query_not_in_cube" : "qual_not_in_cube";
+	sift_stats_rollup_miss(RelationGetRelid(index), slug, false, 1, (int64) scanned);
+	sift_stat_add(SIFT_STAT_UNITS_NO_ROLLUP, (int64) scanned);
 }
 
 /* ---- the cube of a part ---- */
@@ -838,19 +894,54 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		return true;
 	}
 	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG))
+	{
+		note_miss(pa, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
 		return false;
+	}
 	if ((!pb->bound || pb->gen != o->desc->part_gen) && !bind_part(pa, o))
+	{
+		note_miss(pa, o->rel, "no_matching_cube", true);
 		return false;
-	if (!pb->usable || !sift_agg_preagg_preds_answerable(pb, o) || !patch_answerable(pa, pb, o) || !granule_vis_ok(pa, o) ||
-		(nexcl = sift_preagg_excl_rows(o, excl)) < 0)
+	}
+	if (!pb->usable)
+	{
+		note_miss(pa, o->rel, "no_matching_cube", true);
 		return false;
+	}
+	if (!sift_agg_preagg_preds_answerable(pb, o))
+	{
+		note_miss(pa, o->rel, "pred_not_in_cube", true);
+		return false;
+	}
+	if (!patch_answerable(pa, pb, o))
+	{
+		note_miss(pa, o->rel, "col_delta_patch", false);
+		return false;
+	}
+	if (!granule_vis_ok(pa, o))
+	{
+		note_miss(pa, o->rel, "unsettled_visibility", true);
+		return false;
+	}
+	if ((nexcl = sift_preagg_excl_rows(o, excl)) < 0)
+	{
+		note_miss(pa, o->rel, "too_many_dead_rows", true);
+		return false;
+	}
 	if (nexcl > 0 && ((pb->has_dist && has_text_dist(pa, pb)) || (pb->reads.float_sum != 0 && sift_agg_exact_float)))
+	{
+		note_miss(pa, o->rel, "dead_rows_unsubtractable", true);
 		return false;
+	}
 	MemoryContextReset(pa->gcx);
 	old = MemoryContextSwitchTo(pa->gcx);
 	sift_preagg_gran_read(o->rel, pb->pp, pb->cube, o->g, &gran);
-	if (gran.ncells > 0 && paths_exact(pa, pb, o) && (nexcl == 0 || correct_cells(pa, pb, o, &gran, excl, nexcl)) &&
-		(o->patch == NULL || repatch_cells(pa, pb, o, &gran, excl, nexcl)))
+	if (gran.ncells == 0)
+		note_miss(pa, o->rel, "granule_skipped", false);
+	else if (!paths_exact(pa, pb, o))
+		note_miss(pa, o->rel, "variant_overflow", false);
+	else if ((nexcl == 0 || correct_cells(pa, pb, o, &gran, excl, nexcl)) &&
+			 (o->patch == NULL || repatch_cells(pa, pb, o, &gran, excl, nexcl)))
 	{
 		if (pb->map_dim >= 0)
 		{
@@ -866,7 +957,11 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		}
 		else
 			done = fold_cells(pa, pb, o, &gran);
+		if (!done)
+			note_miss(pa, o->rel, "subtract_fallback", false);
 	}
+	else
+		note_miss(pa, o->rel, "subtract_fallback", false);
 	MemoryContextSwitchTo(old);
 	if (done)
 	{

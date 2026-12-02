@@ -9,11 +9,8 @@
 #include "core/cmp.h"
 #include "core/popcount.h"
 
-#if defined(__x86_64__)
-#include <immintrin.h>
-#endif
-
 #include "col/granule/cfilt/kern.h"
+#include "col/granule/cfilt/simd.h"
 
 #define BLOCK			64
 
@@ -165,44 +162,6 @@ DEFINE_WIDTH_RANGE(16, uint16)
 DEFINE_WIDTH_RANGE(32, uint32)
 DEFINE_WIDTH_RANGE(64, uint64)
 
-#if defined(__x86_64__)
-/* Bytes: 32 offsets a compare, the unsigned minimum with the span equal to the difference says it is not above it, a bit for each from the mask of the bytes */
-SIFT_TARGET_AVX2 static void
-cf_range_w8_avx2(const uint8 *p, uint32 n, uint8 a, uint8 span, uint64 *out)
-{
-	const __m256i va = _mm256_set1_epi8((char) a),
-				vs = _mm256_set1_epi8((char) span);
-	uint32		full = n / 64;
-
-	for (uint32 w = 0; w < full; w++)
-	{
-		uint64		m[2];
-
-		for (int h = 0; h < 2; h++)
-		{
-			__m256i		d = _mm256_sub_epi8(_mm256_loadu_si256((const __m256i *) (p + (size_t) w * 64 + h * 32)), va);
-
-			m[h] = (uint32) _mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_min_epu8(d, vs), d));
-		}
-		out[w] = m[0] | m[1] << 32;
-	}
-	if (n % 64)
-	{
-		uint8		tmp[64];
-
-		memset(tmp, 0, sizeof(tmp));
-		memcpy(tmp, p + (size_t) full * 64, n % 64);
-		{
-			uint64		m = 0;
-
-			for (uint32 j = 0; j < n % 64; j++)
-				m |= (uint64) ((uint8) (tmp[j] - a) <= span) << j;
-			out[full] = m;
-		}
-	}
-}
-#endif
-
 /* The offsets of one block of cnt values, 64 bits each at most: p is the start of the block, avail the bytes of the chunk from there */
 static void
 unpack_block(const uint8 *p, size_t avail, uint32 bits, uint32 cnt, uint64 *out)
@@ -239,16 +198,13 @@ unpack_block(const uint8 *p, size_t avail, uint32 bits, uint32 cnt, uint64 *out)
 static void
 offsets_in_range(const uint8 *packed, uint32 bits, uint32 n, uint64 a, uint64 span, uint64 *out)
 {
+	uint32		done = 0;
+
 	switch (bits)
 	{
 		case 8:
-#if defined(__x86_64__)
-			if (sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
-			{
-				cf_range_w8_avx2(packed, n, (uint8) a, (uint8) span, out);
+			if (sift_cf_simd_w8(packed, n, (uint8) a, (uint8) span, out))
 				return;
-			}
-#endif
 			cf_range_w8(packed, n, (uint8) a, (uint8) span, out);
 			return;
 		case 16:
@@ -263,10 +219,11 @@ offsets_in_range(const uint8 *packed, uint32 bits, uint32 n, uint64 a, uint64 sp
 		default:
 			break;
 	}
+	done = sift_cf_simd_range_hpack(packed, bits, n, (uint32) a, (uint32) span, out);
 	{
 		size_t		total = ((size_t) n * bits + 7) / 8;
 
-		for (uint32 w = 0; w < words_of(n); w++)
+		for (uint32 w = done / 64; w < words_of(n); w++)
 		{
 			uint64		u[BLOCK],
 						m = 0;
@@ -365,8 +322,48 @@ sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 *out)
 		size_t		total = ((size_t) c->n * c->bits + 7) / 8;
 		uint64		lim = 0;
 		uint64	   *bm = set_bitmap(t, c->base, width_mask(c->bits), &c->range, &lim);
+		uint32		done = 0;
 
-		for (uint32 w = 0; w < words_of(c->n); w++)
+		if (bm != NULL)
+			done = sift_cf_simd_bitmap_hpack(c->packed, c->bits, c->n, bm, lim, out);
+		else if ((t->kind == SIFT_CFT_SET || t->kind == SIFT_CFT_NSET) && c->bits <= 32 && t->nset <= 16)
+		{
+			uint32		vals[16],
+						nvals = 0;
+			uint64		wmask = width_mask(c->bits);
+
+			for (uint32 i = 0; i < t->nset; i++)
+			{
+				uint64		off = (uint64) t->set[i] - (uint64) c->base;
+
+				if (off <= wmask)
+					vals[nvals++] = (uint32) off;
+			}
+			if (nvals == 0)
+				return t->kind == SIFT_CFT_SET ? SIFT_CF_FALSE : SIFT_CF_TRUE;
+			done = sift_cf_simd_set_hpack(c->packed, c->bits, c->n, vals, nvals, out);
+			for (uint32 w = done / 64; w < words_of(c->n); w++)
+			{
+				uint64		u[BLOCK],
+							m = 0;
+				uint32		cnt = Min(BLOCK, c->n - w * BLOCK);
+				size_t		off = (size_t) w * c->bits * 8;
+
+				unpack_block(c->packed + off, total - off, c->bits, cnt, u);
+				for (uint32 j = 0; j < cnt; j++)
+					for (uint32 k = 0; k < nvals; k++)
+						if (u[j] == vals[k])
+						{
+							m |= UINT64CONST(1) << j;
+							break;
+						}
+				out[w] = m;
+			}
+			if (t->kind == SIFT_CFT_NSET)
+				invert(out, c->n);
+			return finish(out, c->n);
+		}
+		for (uint32 w = done / 64; w < words_of(c->n); w++)
 		{
 			uint64		u[BLOCK],
 						m = 0;
@@ -400,7 +397,9 @@ sift_cf_delta(const SiftCfDelta *c, const SiftCfTest *t, uint64 *out)
 	SiftCfResult res;
 	uint64		v;
 	size_t		total;
-	uint32		nd;
+	uint32		nd,
+				done = 0;
+	bool		stopped = false;
 
 	if (c->bits > 64)
 		return SIFT_CF_UNSUPPORTED;
@@ -409,22 +408,28 @@ sift_cf_delta(const SiftCfDelta *c, const SiftCfTest *t, uint64 *out)
 	res = bounds_verdict(t, &c->range);
 	if (res != SIFT_CF_BITS)
 		return res;
+	if (is_range(t) && t->lo > t->hi)
+		return t->kind == SIFT_CFT_RANGE ? SIFT_CF_FALSE : SIFT_CF_TRUE;
 	memset(out, 0, words_of(c->n) * sizeof(uint64));
 	v = (uint64) c->first;
 	if (sift_cf_test_value(t, c->first))
 		out[0] |= 1;
 	nd = c->n - 1;
 	total = ((size_t) nd * c->bits + 7) / 8;
-	for (uint32 blk = 0; blk * BLOCK < nd; blk++)
+	if (is_range(t))
+		done = sift_cf_simd_delta_range(c->packed, c->bits, nd, c->monotone, t->kind == SIFT_CFT_NRANGE, t->lo, (uint64) t->hi - (uint64) t->lo, &v, out, &stopped);
+	else if ((t->kind == SIFT_CFT_SET || t->kind == SIFT_CFT_NSET) && t->nset > 0 && t->nset <= 16)
+		done = sift_cf_simd_delta_set(c->packed, c->bits, nd, c->monotone, t->kind == SIFT_CFT_NSET, t->set, t->nset, &v, out);
+	for (uint32 pos = done; pos < nd;)
 	{
 		uint64		u[BLOCK];
-		uint32		cnt = Min(BLOCK, nd - blk * BLOCK);
-		size_t		off = (size_t) blk * c->bits * 8;
+		uint32		cnt = Min(BLOCK, nd - pos);
+		size_t		off = (size_t) (pos / 8) * c->bits;
 
 		unpack_block(c->packed + off, total - off, c->bits, cnt, u);
 		for (uint32 j = 0; j < cnt; j++)
 		{
-			uint32		i = blk * BLOCK + j + 1;
+			uint32		i = pos + j + 1;
 
 			v += c->monotone ? u[j] : (u[j] >> 1) ^ (~(u[j] & 1) + 1);
 			if (c->monotone && t->kind == SIFT_CFT_RANGE && (int64) v > t->hi)
@@ -432,6 +437,7 @@ sift_cf_delta(const SiftCfDelta *c, const SiftCfTest *t, uint64 *out)
 			if (sift_cf_test_value(t, (int64) v))
 				out[i >> 6] |= UINT64CONST(1) << (i & 63);
 		}
+		pos += cnt;
 	}
 	return finish(out, c->n);
 }
@@ -647,17 +653,21 @@ sift_cf_dict(const SiftCfDict *c, uint64 *out)
 		return finish(out, c->n);
 	}
 	total = ((size_t) c->n * c->bits + 7) / 8;
-	for (uint32 w = 0; w < words_of(c->n); w++)
 	{
-		uint64		u[BLOCK],
-					m = 0;
-		uint32		cnt = Min(BLOCK, c->n - w * BLOCK);
-		size_t		off = (size_t) w * c->bits * 8;
+		uint32		done = sift_cf_simd_bitmap_hpack(c->packed, c->bits, c->n, c->match, c->dict_n - 1, out);
 
-		unpack_block(c->packed + off, total - off, c->bits, cnt, u);
-		for (uint32 j = 0; j < cnt; j++)
-			m |= (uint64) code_matches(c->match, c->dict_n, u[j]) << j;
-		out[w] = m;
+		for (uint32 w = done / 64; w < words_of(c->n); w++)
+		{
+			uint64		u[BLOCK],
+						m = 0;
+			uint32		cnt = Min(BLOCK, c->n - w * BLOCK);
+			size_t		off = (size_t) w * c->bits * 8;
+
+			unpack_block(c->packed + off, total - off, c->bits, cnt, u);
+			for (uint32 j = 0; j < cnt; j++)
+				m |= (uint64) code_matches(c->match, c->dict_n, u[j]) << j;
+			out[w] = m;
+		}
 	}
 	return finish(out, c->n);
 }

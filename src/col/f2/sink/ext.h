@@ -131,6 +131,7 @@ typedef struct SiftF2PullStats
 	int64		child_chunks;			/* the chunks of element columns asked of the storage: none when the spec names the lengths and no element column, or the granule has no element */
 	int64		child_dict_granules;	/* element columns decoded as dictionary codes, and as strings in a granule whose chunk is no dictionary */
 	int64		child_str_granules;
+	int64		dirty_rows;
 } SiftF2PullStats;
 
 typedef struct SiftF2Pull SiftF2Pull;

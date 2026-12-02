@@ -54,6 +54,7 @@ typedef struct SiftPlanSnapshot
 	uint32		card_nparts;		/* total parts across partitions when card_view was built */
 	int			card_npart_gens;	/* number of sampled parts in card_part_gens */
 	uint64		card_part_gens[16];	/* part_gen of parts sampled in card_view */
+	uint64		checked_plan;		/* am_leaf_plan sequence that last validated this snapshot */
 	bool		slabs_in_memory;	/* a copy made for a statement of a standby: its partitions list their micro-slabs as parts (col/f2/slab_view.h), so nothing is kept of it */
 	MemoryContext cx;
 	Size		size;

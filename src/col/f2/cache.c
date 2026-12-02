@@ -10,6 +10,7 @@
 #include "utils/hsearch.h"
 #include "utils/memutils.h"
 
+#include "agg/stats.h"
 #include "col/f2/meta.h"
 #include "col/f2/cache.h"
 #include "col/f2/cube/map_meas.h"
@@ -353,8 +354,10 @@ read_directory(Relation rel, const SiftShmIndexMeta *meta, bool *shared, SiftMan
 		*scopes = d.scopes;
 		*nscopes = d.nscopes;
 		PLAN_STAT(shm_loads, 1);
+		sift_stat_add(SIFT_STAT_LEAF_SHARED, 1);
 		return d.mr;
 	}
+	sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1);
 	mr = sift_manifest_read_range(rel, NULL, NULL);
 	*scopes = sift_manifest_read_scope_dir(rel, meta->scope_dir_blk, meta->nscopes, meta->scope_dir_gen, nscopes);
 	*shared = false;

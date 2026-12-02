@@ -9,6 +9,7 @@
 #include "storage/bufmgr.h"
 #include "utils/memutils.h"
 
+#include "agg/stats.h"
 #include "col/am.h"
 #include "col/f2/del/delvec.h"
 #include "core/f2/col_delta_anchor.h"
@@ -52,6 +53,8 @@ f2agg_begin(MemoryContext cx, Snapshot snap, Oid indexoid)
 void
 f2agg_end(F2AggCtx *c)
 {
+	if (c->dirty_rows > 0)
+		sift_stat_add(SIFT_STAT_ROWS_DIRTY, (int64) c->dirty_rows);
 	if (BufferIsValid(c->vmbuf))
 		ReleaseBuffer(c->vmbuf);
 	ExecDropSingleTupleTableSlot(c->slot);
@@ -229,6 +232,8 @@ f2agg_granule_begin(F2AggCtx *c, const F2AggPart *p, uint32 g, F2AggGranState *s
 		sift_cdi_remap_tids(gm, st->gran.tid, st->gran.n);
 	if (dg != NULL)
 		any_dead = sift_dv_mask64(dg, c->snap, dead) > 0;
+	if (any_dead)
+		c->dirty_rows += st->gran.n;
 	st->gran.live = palloc((st->gran.n + 63) / 64 * sizeof(uint64));
 	live_rows(st->gran.live, st->gran.n, any_dead ? dead : NULL, p->px, st->gran.tid,
 			  p->px != NULL && (remapped || sift_pdel_idx_may_hit_granule(p->px, &p->tix[g])));

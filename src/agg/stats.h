@@ -66,4 +66,7 @@ sift_stat_add(SiftStat s, int64 n)
 /* a query kept the normal plan for the refusal why (AggRefusal, agg/refuse.h), for the limit lim (SIFT_LIM_*) when it is -1 or more */
 extern void sift_stats_refusal(int why, int lim);
 
+/* records a session rollup/preagg fallback for sift.col_rollup_misses() */
+extern void sift_stats_rollup_miss(Oid rel, const char *slug, bool fixable, int64 scans, int64 units);
+
 #endif

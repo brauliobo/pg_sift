@@ -267,6 +267,8 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 	pend_hit |= sift_cdi_scan_patch(s, schema, g, views, tids, n, gcx) && px != NULL;
 	if (dg != NULL)
 		any_dead = sift_dv_mask64(dg, snap, dead) > 0;
+	if (any_dead)
+		f2_note_dirty_granule(s, (uint32) n);
 	MemoryContextSwitchTo(outer_cx);
 	if (s->sink != NULL && s->npreds == 0 && !any_dead && !pend_hit && !few)
 		memcpy(sink_live, active, (n + 63) / 64 * sizeof(uint64));

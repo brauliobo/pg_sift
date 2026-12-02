@@ -135,6 +135,7 @@ typedef struct ColAcc
 	uint64		nulls;
 	uint64		bytes;
 	uint32		exact_ndv;
+	uint32		chunks[5];
 	bool		exact;
 	EncBytes	enc[ENC_TRACK];
 	int			nenc;
@@ -193,13 +194,15 @@ enc_add(ColAcc *a, uint16 enc, uint32 bytes)
 }
 
 void
-sift_col_stats_granule(SiftColStatsBuilder *b, int c, uint32 nrows, uint32 nnull, uint32 chunk_bytes, uint16 enc)
+sift_col_stats_granule(SiftColStatsBuilder *b, int c, uint32 nrows, uint32 nnull, uint32 chunk_bytes, uint16 enc, uint8 codec_class)
 {
 	ColAcc	   *a = &b->col[c];
 
 	a->rows += nrows;
 	a->nulls += nnull;
 	a->bytes += chunk_bytes;
+	if (codec_class < 5)
+		a->chunks[codec_class]++;
 	enc_add(a, enc, chunk_bytes);
 }
 
@@ -237,6 +240,7 @@ sift_col_stats_finish(SiftColStatsBuilder *b, uint32 ngranules, uint64 *len)
 		st.dominant_enc = a->nenc > 0 ? a->enc[best].enc : 0;
 		st.est_ndv = (uint32) Min(Max(ndv, nonnull > 0 ? 1 : 0), Min(nonnull, PG_UINT32_MAX));
 		st.flags = (a->rows > 0 && a->nulls == a->rows ? SIFT_COLSTAT_ALL_NULL : 0) | (a->exact ? SIFT_COLSTAT_NDV_EXACT : 0);
+		memcpy(st.chunks, a->chunks, sizeof(st.chunks));
 		memcpy(recs + (size_t) c * sizeof(st), &st, sizeof(st));
 		if (has_nulls)
 			memcpy(nulls + (size_t) c * sizeof(uint64), &a->nulls, sizeof(uint64));
@@ -299,6 +303,8 @@ sift_col_stats_merge(const void *const *blobs, const uint64 *lens, int n, uint64
 			acc.flags = i == 0 ? (st.flags & SIFT_COLSTAT_ALL_NULL) : (acc.flags & st.flags & SIFT_COLSTAT_ALL_NULL);
 			acc.total_bytes += st.total_bytes;
 			acc.est_ndv = Max(acc.est_ndv, st.est_ndv);
+			for (int k = 0; k < 5; k++)
+				acc.chunks[k] += st.chunks[k];
 			acc_nulls += nulls;
 			memcpy(rec, &acc, sizeof(acc));
 			memcpy(nl, &acc_nulls, sizeof(acc_nulls));

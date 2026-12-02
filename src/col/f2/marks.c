@@ -9,6 +9,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/pred/pred.h"
 #include "col/granule/part/int.h"
+#include "core/f2/progress.h"
 #include "core/page_io.h"
 
 StaticAssertDecl(SIFT_KEYCOL_DESC == SIFT_KEY_DESC && SIFT_KEYCOL_NULLS_FIRST == SIFT_KEY_NULLS_FIRST, "the key column flags are those of core/range.h");
@@ -337,7 +338,7 @@ sift_f2_col_stats_granule(SiftColStatsBuilder *b, int c, const SiftColIn *col, i
 {
 	SiftNdvSketch *ndv = sift_col_stats_ndv(b, c);
 
-	sift_col_stats_granule(b, c, nrows, nnull, ref->len, ref->enc);
+	sift_col_stats_granule(b, c, nrows, nnull, ref->len, ref->enc, (uint8) sift_f2_codec_class(ref));
 	if (dict != NULL)
 		return;
 	for (int r = 0; r < nrows; r++)
