@@ -208,6 +208,23 @@ sift_cdi_slot_exceptions(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const Si
 	return out;
 }
 
+const SiftVariantExcSummary *
+sift_cdi_scan_patches(const F2Scan *s, const SiftColSchema *schema, int *npatch)
+{
+	MemoryContext old;
+	const SiftVariantExcSummary *out;
+
+	if (s->cd == NULL || s->cd->map == NULL)
+	{
+		*npatch = 0;
+		return NULL;
+	}
+	old = MemoryContextSwitchTo(s->cx);
+	out = sift_cdi_exceptions(s->cd->map, NULL, 0, s->cd->pruned_leaf, schema->ncols, npatch);
+	MemoryContextSwitchTo(old);
+	return out;
+}
+
 const SiftColDeltaGranMap *
 sift_cdi_scan_granule_map(const F2Scan *s, uint32 g)
 {

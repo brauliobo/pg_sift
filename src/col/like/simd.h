@@ -65,6 +65,9 @@ extern uint32 sift_like_dict(const SiftLikeNeedle *nd, uint32 n, const uint32 *o
 /* Whether a block has a byte above 0x7F */
 extern bool sift_like_has_high(const uint8 *p, size_t len);
 
+/* Folds ASCII 'A'..'Z' to 'a'..'z' from src[0..len) to dst[0..len); returns true if any byte >= 0x80 is present */
+extern bool sift_like_fold_ascii(const uint8 *src, uint8 *dst, size_t len);
+
 /*
  * The shape of the pattern of a LIKE: the literal of '%lit%' (contains), 'lit%' (prefix), '%lit' (suffix) and 'lit' (equal), with the escapes taken out (`\%`, `\_`, `\\`) and the runs of `%`
  * at an end taken as one; any other pattern (an `_`, a `%` inside) is OTHER. lit is room for len bytes; *litlen is the literal's length.
@@ -86,8 +89,10 @@ extern bool sift_like_shape_holds(SiftLikeShape shape, const SiftLikeNeedle *lit
 /* The kernels of an instruction set (like_simd_x86.c, like_simd_neon.c) */
 extern int64 sift_like_find_avx2(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);
 extern bool sift_like_has_high_avx2(const uint8 *p, size_t len);
+extern bool sift_like_fold_ascii_avx2(const uint8 *src, uint8 *dst, size_t len);
 extern int64 sift_like_find_neon(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);
 extern bool sift_like_has_high_neon(const uint8 *p, size_t len);
+extern bool sift_like_fold_ascii_neon(const uint8 *src, uint8 *dst, size_t len);
 
 /* Whether the needle verifies at hay[pos .. pos + len) (the bytes between the first and the last): shared by the kernels */
 extern bool sift_like_verify(const SiftLikeNeedle *nd, const uint8 *at);

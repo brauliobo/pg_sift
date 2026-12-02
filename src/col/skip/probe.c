@@ -170,7 +170,7 @@ sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPre
 	{
 		const SiftColValue *v = &p->vals[0];
 
-		if (dict != NULL && (p->op <= SIFT_COLOP_NOTIN || p->op == SIFT_COLOP_IPREFIX || p->op == SIFT_COLOP_IEQ || (SIFT_COLOP_SCANS(p->op) && !SIFT_COLOP_IS_EXT(p->op)) || p->op == SIFT_COLOP_PREFIX) && !sift_f2_undecided(def, p))
+		if (dict != NULL && (p->op <= SIFT_COLOP_NOTIN || p->op == SIFT_COLOP_IPREFIX || p->op == SIFT_COLOP_IEQ || p->op == SIFT_COLOP_IIN || (SIFT_COLOP_SCANS(p->op) && !SIFT_COLOP_IS_EXT(p->op)) || p->op == SIFT_COLOP_PREFIX) && !sift_f2_undecided(def, p))
 		{
 			q->ent[SIFT_SKIP_DICT_BITSET] = find_entry(r, p->col, SIFT_SKIP_DICT_BITSET);
 			if (q->ent[SIFT_SKIP_DICT_BITSET] >= 0)

@@ -723,7 +723,7 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 	sift_f2_scan_set_dict_leaves(scan, sift_f2_agg_dict_leaves(s));
 	sift_f2_scan_set_pin_win(scan, s->par != NULL ? sift_agg_par_window(s->par) : s->pin != NULL ? sift_agg_pinrun_window(s->pin) : window);
 	sift_f2_scan_count_granules(scan, &s->grans);
-	sift_f2_scan_set_zones(scan, zones, nzones);
+	sift_f2_scan_set_zones(scan, zones, nzones); sift_f2_agg_scan_set_ext(scan, s->spec, index);
 	sift_f2_scan_sink(scan, sift_f2_agg_sink, s, leaves, s->ncols);
 	if (window != NULL)
 		sift_pin_win_drain(window, &s->stats->window_granules, &s->stats->window_parts, &s->stats->window_batches);
@@ -831,7 +831,7 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 	sift_f2_scan_set_dict_leaves(s->scan, sift_f2_agg_dict_leaves(s));
 	sift_f2_scan_count_granules(s->scan, &s->grans);
 	zones = sift_f2_agg_zone_tests(spec, index, star, &nzones, stats);
-	sift_f2_scan_set_zones(s->scan, zones, nzones);
+	sift_f2_scan_set_zones(s->scan, zones, nzones); sift_f2_agg_scan_set_ext(s->scan, spec, index);
 	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
 	s->preagg = s->emit != NULL && !spec->tid_range && !sift_agg_spec_distinct(spec) ? sift_agg_preagg_begin(spec, NULL, sift_col_rel(index)->first, &s->vet, &s->vis, stats) : NULL;
 	if (s->preagg != NULL)

@@ -142,7 +142,11 @@ ZoneVerdict
 sift_f2_zone_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, uint32 nrows, bool exceptions, SiftPredSet *ps)
 {
 	if (p->op == SIFT_COLOP_KEY_EXISTS)
-		return exceptions ? Z_MAYBE : (z->flags & SIFT_ZONE_KEY_ALL_ABSENT) ? Z_NONE : (z->flags & SIFT_ZONE_KEY_ALL_PRESENT) ? Z_ALL : Z_MAYBE;
+	{
+		if (exceptions || !(z->flags & SIFT_ZONE_KEY_EXACT))
+			return Z_MAYBE;
+		return (z->flags & SIFT_ZONE_KEY_ALL_ABSENT) ? Z_NONE : (z->flags & SIFT_ZONE_KEY_ALL_PRESENT) ? Z_ALL : Z_MAYBE;
+	}
 	if (p->op == SIFT_COLOP_JSON_TYPE)
 	{
 		bool		own = (p->vals[0].v.i >> sift_f2_leaf_type(d)) & 1;

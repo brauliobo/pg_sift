@@ -73,4 +73,34 @@ sift_like_has_high_neon(const uint8 *p, size_t len)
 	return false;
 }
 
+bool
+sift_like_fold_ascii_neon(const uint8 *src, uint8 *dst, size_t len)
+{
+	const uint8x16_t va = vdupq_n_u8('A'),
+				vz = vdupq_n_u8('Z'),
+				b20 = vdupq_n_u8(0x20);
+	uint8x16_t	any_hi = vdupq_n_u8(0);
+	size_t		i = 0;
+
+	for (; i + 16 <= len; i += 16)
+	{
+		uint8x16_t	v = vld1q_u8(src + i);
+		uint8x16_t	is_up = vandq_u8(vcgeq_u8(v, va), vcleq_u8(v, vz));
+		uint8x16_t	folded = vorrq_u8(v, vandq_u8(is_up, b20));
+
+		any_hi = vorrq_u8(any_hi, v);
+		vst1q_u8(dst + i, folded);
+	}
+	bool		hi = (vmaxvq_u8(any_hi) & 0x80) != 0;
+
+	for (; i < len; i++)
+	{
+		uint8		b = src[i];
+
+		hi |= (b & 0x80) != 0;
+		dst[i] = (b >= 'A' && b <= 'Z') ? (uint8) (b | 0x20) : b;
+	}
+	return hi;
+}
+
 #endif

@@ -96,4 +96,34 @@ sift_like_has_high_avx2(const uint8 *p, size_t len)
 	return false;
 }
 
+SIFT_TARGET_AVX2 bool
+sift_like_fold_ascii_avx2(const uint8 *src, uint8 *dst, size_t len)
+{
+	const __m256i sub_a = _mm256_set1_epi8((char) ('A' - 128));
+	const __m256i bound = _mm256_set1_epi8((char) (-128 + 26));
+	const __m256i bit20 = _mm256_set1_epi8(0x20);
+	__m256i		any_hi = _mm256_setzero_si256();
+	size_t		i = 0;
+
+	for (; i + 32 <= len; i += 32)
+	{
+		__m256i		v = _mm256_loadu_si256((const __m256i *) (src + i));
+		__m256i		is_up = _mm256_cmpgt_epi8(bound, _mm256_sub_epi8(v, sub_a));
+		__m256i		folded = _mm256_or_si256(v, _mm256_and_si256(is_up, bit20));
+
+		any_hi = _mm256_or_si256(any_hi, v);
+		_mm256_storeu_si256((__m256i *) (dst + i), folded);
+	}
+	bool		hi = _mm256_movemask_epi8(any_hi) != 0;
+
+	for (; i < len; i++)
+	{
+		uint8		b = src[i];
+
+		hi |= (b & 0x80) != 0;
+		dst[i] = (b >= 'A' && b <= 'Z') ? (uint8) (b | 0x20) : b;
+	}
+	return hi;
+}
+
 #endif

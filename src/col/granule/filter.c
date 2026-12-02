@@ -6,6 +6,7 @@
 
 #include <math.h>
 
+#include "col/f2/pred/ext.h"
 #include "col/f2/pred/pred.h"
 #include "col/fsst.h"
 #include "col/granule/cfilt/cc.h"
@@ -156,21 +157,29 @@ sift_dict_pred_prepare(const SiftColPred *p, uint32 n, const uint32 *off, const 
 			break;
 		case SIFT_COLOP_IPREFIX:
 		case SIFT_COLOP_IEQ:
+		case SIFT_COLOP_IIN:
 		case SIFT_COLOP_ARR_OVERLAP:
 		case SIFT_COLOP_ARR_CONTAINS:
 			r->maybe_bits = sift_alloc0((r->nwords64 + 1) * sizeof(uint64));
-			for (uint32 c = 0; c < n; c++)
+			if (p->op == SIFT_COLOP_IIN)
 			{
-				SiftLikeVerdict lv = sift_f2_str_verdict(p, bytes + off[c], off[c + 1] - off[c]);
-
-				if (lv == SIFT_LIKE_YES)
-					set_codes(r, c, c + 1);
-				else if (lv == SIFT_LIKE_MAYBE)
-				{
-					r->maybe_bits[c >> 6] |= UINT64CONST(1) << (c & 63);
-					r->n_maybe++;
-				}
+				sift_f2_iin_dict(p, n, off, (const uint8 *) bytes, r->bits, r->maybe_bits);
+				for (uint32 w = 0; w < r->nwords64; w++)
+					r->n_maybe += sift_pc64(r->maybe_bits[w]);
 			}
+			else
+				for (uint32 c = 0; c < n; c++)
+				{
+					SiftLikeVerdict lv = sift_f2_str_verdict(p, bytes + off[c], off[c + 1] - off[c]);
+
+					if (lv == SIFT_LIKE_YES)
+						set_codes(r, c, c + 1);
+					else if (lv == SIFT_LIKE_MAYBE)
+					{
+						r->maybe_bits[c >> 6] |= UINT64CONST(1) << (c & 63);
+						r->n_maybe++;
+					}
+				}
 			break;
 		default:
 			for (uint32 c = 0; c < n; c++)
@@ -204,14 +213,30 @@ bool
 sift_cfilt_compile(SiftCfiltPred *cp, const SiftColDef *def, const SiftColPred *p)
 {
 	*cp = (SiftCfiltPred) {.def = def,.pred = p};
-	if (def->parent >= 0 || def->lane > 0 || sift_col_def_is_wide(def))
+	if (def->parent >= 0 || def->lane > 0)
+		return false;
+	if (p->op == SIFT_COLOP_KEY_EXISTS)
+	{
+		if (p->col < 0)
+			return false;
+		cp->key_exists = true;
+		return true;
+	}
+	if (sift_col_def_is_wide(def))
 		return false;
 	if (p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL)
 	{
 		cp->nulltest = true;
 		return true;
 	}
-	if (p->op == SIFT_COLOP_KEY_EXISTS || p->op == SIFT_COLOP_JSON_TYPE || SIFT_COLOP_IS_EXT(p->op) || sift_f2_undecided(def, p))
+	if (p->op == SIFT_COLOP_IIN || p->op == SIFT_COLOP_IEQ)
+	{
+		if (def->store != SIFT_COLS_STR || sift_f2_undecided(def, p))
+			return false;
+		cp->str = true;
+		return true;
+	}
+	if (p->op == SIFT_COLOP_JSON_TYPE || SIFT_COLOP_IS_EXT(p->op) || sift_f2_undecided(def, p))
 		return false;
 	if (def->store == SIFT_COLS_INT || def->store == SIFT_COLS_F4 || def->store == SIFT_COLS_F8)
 	{
@@ -416,7 +441,9 @@ dict_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
 	sift_chunk_dict(c, &d, &codes, &codes_len);
 	if (!(c->ref->enc & SIFT_ENC_PART_DICT) || dc == NULL || dc->dict_n != d.n)
 		dc = own = sift_dict_pred_prepare(cp->pred, d.n, d.off, d.bytes);
-	if (dc->n_matches == 0)
+	if (dc->n_maybe > 0)
+		res = SIFT_CFILT_UNSUPPORTED;
+	else if (dc->n_matches == 0)
 		res = SIFT_CFILT_ALL_FALSE;
 	else if (dc->is_all)
 		res = SIFT_CFILT_ALL_TRUE;
@@ -432,6 +459,8 @@ dict_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
 	}
 	if (own != NULL)
 	{
+		if (own->maybe_bits != NULL)
+			sift_free(own->maybe_bits);
 		sift_free(own->bits);
 		sift_free(own);
 	}
@@ -771,6 +800,62 @@ dense_rows(SiftStrMemo *memo, const SiftCfiltPred *cp, const SiftChunk *c, const
 }
 
 static SiftCfiltResult
+key_exists_rows(const SiftChunk *c, uint64 *out_mask)
+{
+	uint32		nrows = c->nrows,
+				nw = (nrows + 63) / 64,
+				hits = 0;
+
+	if (!(c->ref->enc & SIFT_ENC_KEY_ANY))
+		return SIFT_CFILT_UNSUPPORTED;
+	if (c->ref->enc & SIFT_ENC_KEY_ALL_ABSENT)
+		return SIFT_CFILT_ALL_FALSE;
+	if (c->ref->enc & SIFT_ENC_KEY_ALL_PRESENT)
+		return SIFT_CFILT_ALL_TRUE;
+	if (c->ref->enc & SIFT_ENC_KEY_EQ_VALID)
+	{
+		if (c->validity == NULL)
+			return SIFT_CFILT_ALL_TRUE;
+		validity_words(c, out_mask);
+	}
+	else
+	{
+		const SiftKeyPresentHdr *kp = c->keyp;
+		const uint16 *rows;
+
+		if (kp == NULL)
+			return SIFT_CFILT_UNSUPPORTED;
+		if (kp->npresent == 0)
+			return SIFT_CFILT_ALL_FALSE;
+		if (kp->npresent == nrows)
+			return SIFT_CFILT_ALL_TRUE;
+		memset(out_mask, 0, sizeof(uint64) * nw);
+		if (kp->mode == SIFT_KP_BITMAP)
+			memcpy(out_mask, kp + 1, ((size_t) nrows + 7) / 8);
+		else if (kp->mode == SIFT_KP_ARRAY16)
+		{
+			rows = (const uint16 *) (kp + 1);
+			for (uint32 i = 0; i < kp->count; i++)
+				if (rows[i] < nrows)
+					out_mask[rows[i] >> 6] |= UINT64CONST(1) << (rows[i] & 63);
+		}
+		else
+		{
+			memset(out_mask, 0xFF, sizeof(uint64) * nw);
+			rows = (const uint16 *) (kp + 1);
+			for (uint32 i = 0; i < kp->count; i++)
+				if (rows[i] < nrows)
+					out_mask[rows[i] >> 6] &= ~(UINT64CONST(1) << (rows[i] & 63));
+		}
+		if (nrows & 63)
+			out_mask[nw - 1] &= (UINT64CONST(1) << (nrows & 63)) - 1;
+	}
+	for (uint32 w = 0; w < nw; w++)
+		hits += sift_pc64(out_mask[w]);
+	return hits == 0 ? SIFT_CFILT_ALL_FALSE : hits == nrows ? SIFT_CFILT_ALL_TRUE : SIFT_CFILT_BITS;
+}
+
+static SiftCfiltResult
 filter_opened(SiftStrMemo *memo, const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *live, uint64 *out_mask)
 {
 	uint64		dense[DENSE_WORDS];
@@ -778,6 +863,8 @@ filter_opened(SiftStrMemo *memo, const SiftCfiltPred *cp, const SiftChunk *c, co
 	uint32		nrows = c->nrows;
 	SiftCfiltResult res;
 
+	if (cp->key_exists)
+		return key_exists_rows(c, out_mask);
 	if (c->ref->flags & SIFT_CHUNK_ALL_NULL)
 		return cp->pred->op == SIFT_COLOP_ISNULL ? SIFT_CFILT_ALL_TRUE : SIFT_CFILT_ALL_FALSE;
 	if (cp->nulltest)
@@ -815,7 +902,8 @@ sift_granule_filter_in(SiftStrMemo *memo, const SiftGranuleView *v, const SiftCf
 	SiftChunk	c;
 	SiftCfiltResult res;
 
-	if (col < 0 || col + 1 >= v->hdr->nchunks || (v->hdr->chunks[col + 1].flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_ELEMS)))
+	if (col < 0 || col + 1 >= v->hdr->nchunks ||
+		(!cp->key_exists && (v->hdr->chunks[col + 1].flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_ELEMS))))
 		return SIFT_CFILT_UNSUPPORTED;
 	sift_chunk_open(v, col + 1, &c);
 	res = filter_opened(memo, cp, &c, live, out_mask);

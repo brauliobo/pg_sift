@@ -313,16 +313,36 @@ sift_hybrid_qual_pushable(IndexOptInfo *ix, Relation indexrel, Expr *clause, Sif
 		case T_ScalarArrayOpExpr:
 			{
 				ScalarArrayOpExpr *sa = (ScalarArrayOpExpr *) clause;
-				int			col = store_column(ix, linitial(sa->args));
-				Node	   *r = lsecond(sa->args);
+				Node	   *l = linitial(sa->args),
+						   *r = lsecond(sa->args);
+				int			col;
 
-				if (!sa->useOr || col < 0 || opfamily_strategy(sa->opno, ix->opfamily[col]) != BTEqualStrategyNumber ||
-					!std_exact(indexrel, leaf_def(indexrel, col), exprType(strip(linitial(sa->args))), sa->inputcollid, BTEqualStrategyNumber, r, true) ||
-					!sift_hybrid_type_usable(get_element_type(exprType(r))))
+				if (!sa->useOr)
 					return false;
-				*qual = (SiftHybQual) {SHQ_STD, col, false};
-				*norm = clause;
-				return true;
+				if ((col = store_column(ix, l)) >= 0)
+				{
+					if (opfamily_strategy(sa->opno, ix->opfamily[col]) != BTEqualStrategyNumber ||
+						!std_exact(indexrel, leaf_def(indexrel, col), exprType(strip(l)), sa->inputcollid, BTEqualStrategyNumber, r, true) ||
+						!sift_hybrid_type_usable(get_element_type(exprType(r))))
+						return false;
+					*qual = (SiftHybQual) {SHQ_STD, col, false};
+					*norm = clause;
+					return true;
+				}
+				if ((col = folded_column(ix, l)) >= 0 && is_text(exprType(strip(linitial(((FuncExpr *) l)->args)))))
+				{
+					Oid			collid = ((FuncExpr *) l)->inputcollid;
+					Oid			elem = get_element_type(exprType(r));
+
+					if (sa->opno != TextEqualOperator || !is_text(elem) || !runtime_value(r) ||
+						!OidIsValid(collid) || !sift_ctype_is_c(collid) ||
+						!OidIsValid(sa->inputcollid) || !get_collation_isdeterministic(sa->inputcollid))
+						return false;
+					*qual = (SiftHybQual) {SHQ_IIN, col, false};
+					*norm = clause;
+					return true;
+				}
+				return false;
 			}
 		default:
 			return false;
@@ -334,16 +354,30 @@ sift_hybrid_qual_pushable(IndexOptInfo *ix, Relation indexrel, Expr *clause, Sif
 SiftHybExt *
 sift_hybrid_ext_init(PlanState *ps, const SiftHybQual *q, Expr *clause, int leaf)
 {
-	OpExpr	   *op = (OpExpr *) clause;
 	SiftHybExt *e = palloc0(sizeof(SiftHybExt));
-	Oid			lt = exprType(strip(linitial(op->args)));
+	Expr	   *rhs_expr;
 
 	e->qual = *q;
 	e->leaf = leaf;
-	e->collid = q->kind == SHQ_IEQ || q->kind == SHQ_IPREFIX ? fold_collation(commuted(op)) : op->inputcollid;
-	e->akind = lt == INT4ARRAYOID ? SIFT_ARR_INT4 : lt == INT8ARRAYOID ? SIFT_ARR_INT8 : SIFT_ARR_TEXT;
-	e->op = q->kind == SHQ_CARD ? btree_op(opfamily_strategy(op->opno, int_family())) : 0;
-	e->rhs = ExecInitExpr(lsecond(op->args), ps);
+	if (q->kind == SHQ_IIN)
+	{
+		ScalarArrayOpExpr *sa = (ScalarArrayOpExpr *) clause;
+		FuncExpr   *fn = (FuncExpr *) linitial(sa->args);
+
+		e->collid = fn->inputcollid;
+		rhs_expr = (Expr *) lsecond(sa->args);
+	}
+	else
+	{
+		OpExpr	   *op = (OpExpr *) clause;
+		Oid			lt = exprType(strip(linitial(op->args)));
+
+		e->collid = q->kind == SHQ_IEQ || q->kind == SHQ_IPREFIX ? fold_collation(commuted(op)) : op->inputcollid;
+		e->akind = lt == INT4ARRAYOID ? SIFT_ARR_INT4 : lt == INT8ARRAYOID ? SIFT_ARR_INT8 : SIFT_ARR_TEXT;
+		e->op = q->kind == SHQ_CARD ? btree_op(opfamily_strategy(op->opno, int_family())) : 0;
+		rhs_expr = (Expr *) lsecond(op->args);
+	}
+	e->rhs = ExecInitExpr(rhs_expr, ps);
 	return e;
 }
 
@@ -401,6 +435,50 @@ eval_string(SiftHybExt *e, Datum d, MemoryContext cx)
 	e->vals[0][1] = (SiftColValue) {.v.i = 0};
 	op = shape == SIFT_LIKE_EQUAL ? SIFT_COLOP_IEQ : shape == SIFT_LIKE_PREFIX ? SIFT_COLOP_IPREFIX : SIFT_COLOP_ICONTAINS;
 	e->pred[0] = (SiftColPred) {.col = e->leaf,.op = op,.nvals = op == SIFT_COLOP_ICONTAINS ? 1 : 2,.vals = e->vals[0],.collid = e->collid};
+	e->npreds = 1;
+}
+
+static void
+eval_iin(SiftHybExt *e, Datum d, MemoryContext cx)
+{
+	ArrayType  *a = DatumGetArrayTypeP(d);
+	Datum	   *el;
+	bool	   *nulls;
+	int			n,
+				m = 0;
+	MemoryContext old = MemoryContextSwitchTo(cx);
+
+	deconstruct_array(a, ARR_ELEMTYPE(a), -1, false, TYPALIGN_INT, &el, &nulls, &n);
+	e->iin_vals = palloc0(Max(n, 1) * sizeof(SiftColValue));
+	for (int i = 0; i < n; i++)
+	{
+		text	   *t;
+		uint32		len;
+		const char *s;
+
+		if (nulls[i])
+			continue;
+		t = DatumGetTextPP(el[i]);
+		len = VARSIZE_ANY_EXHDR(t);
+		s = VARDATA_ANY(t);
+		for (uint32 k = 0; k < len; k++)
+			if ((uint8) s[k] >= 0x80)
+			{
+				MemoryContextSwitchTo(old);
+				e->to_heap = true;
+				return;
+			}
+		if (has_upper_or_high(s, len))
+			continue;
+		e->iin_vals[m++] = (SiftColValue) {.v.s = memcpy(palloc(Max(len, 1)), s, len),.len = len};
+	}
+	MemoryContextSwitchTo(old);
+	if (m == 0)
+	{
+		e->unsat = true;
+		return;
+	}
+	e->pred[0] = (SiftColPred) {.col = e->leaf,.op = SIFT_COLOP_IIN,.nvals = m,.vals = e->iin_vals,.collid = e->collid};
 	e->npreds = 1;
 }
 
@@ -493,6 +571,9 @@ sift_hybrid_ext_eval(SiftHybExt *e, ExprContext *econtext, MemoryContext cx)
 		case SHQ_IPREFIX:
 		case SHQ_IEQ:
 			eval_string(e, d, cx);
+			break;
+		case SHQ_IIN:
+			eval_iin(e, d, cx);
 			break;
 		case SHQ_ARR_OVERLAP:
 		case SHQ_ARR_CONTAINS:

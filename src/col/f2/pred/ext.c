@@ -62,6 +62,248 @@ sift_f2_iprefix_dict(uint32 n, const uint32 *off, const uint8 *bytes, const uint
 	return found;
 }
 
+/* ---- lower(col) IN ('a', 'b', ...) ---- */
+
+#define IIN_HASH_MIN	8
+
+struct SiftIinSet
+{
+	bool		has_high;
+	uint32		n;
+	const uint8 **ptr;
+	uint32	   *len;
+	uint32		min_len;
+	uint32		max_len;
+	uint64		len_mask;
+	bool		has_long;
+	uint32		nslots;
+	uint32	   *slots;
+};
+
+static bool
+iin_has_upper(const uint8 *s, uint32 len)
+{
+	for (uint32 i = 0; i < len; i++)
+		if (s[i] >= 'A' && s[i] <= 'Z')
+			return true;
+	return false;
+}
+
+static uint64
+iin_hash(const uint8 *p, uint32 len)
+{
+	uint64		h = UINT64CONST(0xcbf29ce484222325);
+
+	for (uint32 i = 0; i < len; i++)
+		h = (h ^ p[i]) * UINT64CONST(0x100000001b3);
+	return h;
+}
+
+static bool
+iin_len_ok(const SiftIinSet *set, uint32 len)
+{
+	if (len < set->min_len || len > set->max_len)
+		return false;
+	return len < 64 ? ((set->len_mask >> len) & 1) != 0 : set->has_long;
+}
+
+static bool
+iin_set_has(const SiftIinSet *set, const uint8 *s, uint32 len)
+{
+	if (set->nslots == 0)
+	{
+		for (uint32 i = 0; i < set->n; i++)
+			if (set->len[i] == len && (len == 0 || memcmp(set->ptr[i], s, len) == 0))
+				return true;
+		return false;
+	}
+	for (uint32 slot = (uint32) iin_hash(s, len) & (set->nslots - 1); set->slots[slot] != 0; slot = (slot + 1) & (set->nslots - 1))
+	{
+		uint32		idx = set->slots[slot] - 1;
+
+		if (set->len[idx] == len && (len == 0 || memcmp(set->ptr[idx], s, len) == 0))
+			return true;
+	}
+	return false;
+}
+
+static void
+iin_set_add(SiftIinSet *set, const uint8 *s, uint32 len)
+{
+	if (iin_set_has(set, s, len))
+		return;
+	set->ptr[set->n] = s;
+	set->len[set->n] = len;
+	set->min_len = Min(set->min_len, len);
+	set->max_len = Max(set->max_len, len);
+	if (len < 64)
+		set->len_mask |= UINT64CONST(1) << len;
+	else
+		set->has_long = true;
+	set->n++;
+	if (set->nslots != 0)
+	{
+		uint32		slot = (uint32) iin_hash(s, len) & (set->nslots - 1);
+
+		while (set->slots[slot] != 0)
+			slot = (slot + 1) & (set->nslots - 1);
+		set->slots[slot] = set->n;
+	}
+}
+
+SiftIinSet *
+sift_f2_iin_set_new(const SiftColPred *p)
+{
+	SiftIinSet *set = palloc0(sizeof(SiftIinSet));
+	int			n = Max(p->nvals, 1);
+
+	set->min_len = UINT32_MAX;
+	for (int j = 0; j < p->nvals; j++)
+		if (!p->vals[j].isnull && sift_like_has_high((const uint8 *) p->vals[j].v.s, p->vals[j].len))
+		{
+			set->has_high = true;
+			return set;
+		}
+	set->ptr = palloc(n * sizeof(uint8 *));
+	set->len = palloc(n * sizeof(uint32));
+	if (p->nvals > IIN_HASH_MIN)
+	{
+		set->nslots = 32;
+		while (set->nslots < 2 * (uint32) p->nvals)
+			set->nslots *= 2;
+		set->slots = palloc0(set->nslots * sizeof(uint32));
+	}
+	for (int j = 0; j < p->nvals; j++)
+		if (!p->vals[j].isnull && !iin_has_upper((const uint8 *) p->vals[j].v.s, p->vals[j].len))
+			iin_set_add(set, (const uint8 *) p->vals[j].v.s, p->vals[j].len);
+	return set;
+}
+
+void
+sift_f2_iin_set_free(SiftIinSet *set)
+{
+	if (set == NULL)
+		return;
+	if (set->ptr != NULL)
+		pfree(set->ptr);
+	if (set->len != NULL)
+		pfree(set->len);
+	if (set->slots != NULL)
+		pfree(set->slots);
+	pfree(set);
+}
+
+static bool
+iin_fold_match(const SiftIinSet *set, const uint8 *s, uint32 len, uint8 *scratch, uint32 scratch_cap)
+{
+	uint8	   *folded;
+	bool		hit;
+
+	if (len == 0)
+		return iin_set_has(set, s, 0);
+	folded = len <= scratch_cap ? scratch : palloc(len);
+	(void) sift_like_fold_ascii(s, folded, len);
+	hit = iin_set_has(set, folded, len);
+	if (folded != scratch)
+		pfree(folded);
+	return hit;
+}
+
+SiftLikeVerdict
+sift_f2_iin_test(const SiftIinSet *set, const char *s, uint32 len)
+{
+	uint8		buf[4096];
+
+	if (set->has_high || (len > 0 && sift_like_has_high((const uint8 *) s, len)))
+		return SIFT_LIKE_MAYBE;
+	if (set->n == 0 || !iin_len_ok(set, len))
+		return SIFT_LIKE_NO;
+	return iin_fold_match(set, (const uint8 *) s, len, buf, sizeof(buf)) ? SIFT_LIKE_YES : SIFT_LIKE_NO;
+}
+
+uint32
+sift_f2_iin_dict(const SiftColPred *p, uint32 n, const uint32 *off, const uint8 *bytes, uint64 *yes, uint64 *maybe)
+{
+	uint32		nw = (n + 63) / 64,
+				found = 0;
+	SiftIinSet *set = sift_f2_iin_set_new(p);
+	size_t		total = n > 0 ? off[n] : 0;
+	uint8		fold_buf[4096];
+
+	memset(yes, 0, nw * sizeof(uint64));
+	memset(maybe, 0, nw * sizeof(uint64));
+	if (set->has_high)
+	{
+		if (n >= 64)
+			memset(maybe, 0xFF, (n / 64) * sizeof(uint64));
+		if (n & 63)
+			maybe[n >> 6] = (UINT64CONST(1) << (n & 63)) - 1;
+		sift_f2_iin_set_free(set);
+		return n;
+	}
+	if (set->n == 0)
+	{
+		sift_f2_iin_set_free(set);
+		return 0;
+	}
+	if (total > 0 && sift_like_has_high(bytes, total))
+	{
+		for (uint32 c = 0; c < n; c++)
+		{
+			uint32		elen = off[c + 1] - off[c];
+			const uint8 *s = bytes + off[c];
+
+			if (elen > 0 && sift_like_has_high(s, elen))
+			{
+				maybe[c >> 6] |= UINT64CONST(1) << (c & 63);
+				found++;
+			}
+			else if (iin_len_ok(set, elen) && iin_fold_match(set, s, elen, fold_buf, sizeof(fold_buf)))
+			{
+				yes[c >> 6] |= UINT64CONST(1) << (c & 63);
+				found++;
+			}
+		}
+		sift_f2_iin_set_free(set);
+		return found;
+	}
+	for (uint32 c = 0; c < n;)
+	{
+		uint32		start_off = off[c],
+					elen0 = off[c + 1] - start_off;
+
+		if (elen0 > sizeof(fold_buf))
+		{
+			if (iin_len_ok(set, elen0) && iin_fold_match(set, bytes + start_off, elen0, fold_buf, sizeof(fold_buf)))
+			{
+				yes[c >> 6] |= UINT64CONST(1) << (c & 63);
+				found++;
+			}
+			c++;
+			continue;
+		}
+		uint32		end = c + 1;
+
+		while (end < n && off[end + 1] - start_off <= sizeof(fold_buf))
+			end++;
+		if (off[end] > start_off)
+			(void) sift_like_fold_ascii(bytes + start_off, fold_buf, off[end] - start_off);
+		for (uint32 k = c; k < end; k++)
+		{
+			uint32		elen = off[k + 1] - off[k];
+
+			if (iin_len_ok(set, elen) && iin_set_has(set, fold_buf + (off[k] - start_off), elen))
+			{
+				yes[k >> 6] |= UINT64CONST(1) << (k & 63);
+				found++;
+			}
+		}
+		c = end;
+	}
+	sift_f2_iin_set_free(set);
+	return found;
+}
+
 /* ---- the right hand side of && and @> ---- */
 
 static uint64

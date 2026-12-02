@@ -537,6 +537,19 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 				z->flags |= SIFT_ZONE_KEY_ALL_ABSENT;
 			if (ref->enc & SIFT_ENC_KEY_ALL_PRESENT)
 				z->flags |= SIFT_ZONE_KEY_ALL_PRESENT;
+			if (gcols[c].key_leaf && (ref->enc & SIFT_ENC_KEY_ANY))
+			{
+				bool		key_exact = true;
+
+				for (int r = 0; gcols[c].tag != NULL && r < nv; r++)
+					if (gcols[c].tag[r] == SIFT_COLTAG_UNSURE)
+					{
+						key_exact = false;
+						break;
+					}
+				if (key_exact)
+					z->flags |= SIFT_ZONE_KEY_EXACT;
+			}
 			sift_f2_col_stats_granule(stats, c, &gcols[c], nv, z->nnull, ref, dicts != NULL ? dicts[c] : NULL);
 		}
 		if (range_types != NULL)

@@ -284,7 +284,7 @@ sift_pin_win_take(SiftPinWin *w, Relation rel, F2Scan *s, const SiftColSchema *s
 		!w->part_ok(w->part_arg, &pin->desc))
 		return false;
 	for (int k = 0; k < s->npreds; k++)
-		if (!decided[k] && (!s->cf_ok[k] || sift_f2_exc_has(pp->exc, pp->nexc, g, s->preds[k].col)))
+		if (!decided[k] && (!s->cf_ok[k] || (s->preds[k].op != SIFT_COLOP_KEY_EXISTS && sift_f2_exc_has(pp->exc, pp->nexc, g, s->preds[k].col))))
 			return false;
 	if (!list_granule(w, rel, schema, pin, pp, s->preds, s->npreds, s->tids_unneeded, NULL, g, decided))
 		return false;
