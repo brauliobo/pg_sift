@@ -474,6 +474,23 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 	}
 }
 
+/* Level-2 parts past the target that together stay under the floor: one small rewrite makes them one part, which the next plan leaves alone */
+static void
+plan_l2_small(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, const bool *taken, bool cold, const SiftPartDesc **at, const EpochFilter *ef)
+{
+	int			n = 0;
+	uint64		bytes = 0;
+
+	for (int i = 0; i < nparts; i++)
+		if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) && !(parts[i].flags & SIFT_PART_FLAG_UNFROZEN) && ef_match(ef, parts, &parts[i]))
+		{
+			at[n++] = &parts[i];
+			bytes += parts[i].nbytes;
+		}
+	if (n > SIFT_L2_TARGET_PARTS && bytes < SIFT_COMPACT_FLOOR_BYTES)
+		add_group(out, ngroups, cap, at, n, false, NULL);
+}
+
 static void
 plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, uint64 budget,
 			const SiftCompactCut *cut, const SiftCompactChain *chain, Strays *sx, const SiftPartDesc **at, bool *taken,
@@ -531,7 +548,13 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 		if (n > 0)
 			(void) append_group(out, ngroups, cap, at, n, budget, sx);
 	}
-	plan_join(out, ngroups, cap, parts, nparts, taken, level, cold, sx, budget, ef);
+	{
+		int			before_join = *ngroups;
+
+		plan_join(out, ngroups, cap, parts, nparts, taken, level, cold, sx, budget, ef);
+		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join)
+			plan_l2_small(out, ngroups, cap, parts, nparts, taken, cold, at, ef);
+	}
 }
 
 /*
