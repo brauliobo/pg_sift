@@ -123,22 +123,19 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 		return;
 	}
 	c = sift_fsm_ctx_open(rel);
-	hw = sift_fsm_high_water(&c);
-	if ((uint64) hw + want_blocks >= SIFT_F2_LOCK_FLOOR)
-	{
-		sift_fsm_ctx_close(&c);
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-						errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(rel), SIFT_F2_LOCK_FLOOR),
-						errhint("Split the table, or partition it, so that each index is smaller.")));
-	}
-	sift_test_check_disk_full(hw + want_blocks);
-	eof = sift_main_nblocks(rel);
-	if (eof < hw)
-		UnlockReleaseBuffer(sift_extend_zeroed_to(rel, hw));
-	smgr = RelationGetSmgr(rel);
-	sift_extension_lock(rel);
 	PG_TRY();
 	{
+		hw = sift_fsm_high_water(&c);
+		if ((uint64) hw + want_blocks >= SIFT_F2_LOCK_FLOOR)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(rel), SIFT_F2_LOCK_FLOOR),
+							errhint("Split the table, or partition it, so that each index is smaller.")));
+		sift_test_check_disk_full(hw + want_blocks);
+		eof = sift_main_nblocks(rel);
+		if (eof < hw)
+			UnlockReleaseBuffer(sift_extend_zeroed_to(rel, hw));
+		smgr = RelationGetSmgr(rel);
+		sift_extension_lock(rel);
 		eof = smgrnblocks(smgr, MAIN_FORKNUM);
 		if ((uint64) eof + want_blocks >= SIFT_F2_LOCK_FLOOR)
 			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),

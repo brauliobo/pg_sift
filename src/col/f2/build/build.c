@@ -791,8 +791,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 			sift_f2_build_refresh_budget(bs, 1, index->rd_index->indisunique);
 			if (bs->ranges > 1)
 			{
-				Size		pool_cap = sift_f2_stage_pool_cap(bs->budget);
-				bool		direct_spill = temp_file_limit != 0 && bs->est_comp_bytes > (double) pool_cap * 0.8;
+				bool		direct_spill = sift_f2_stage_direct_spill(bs->est_comp_bytes, sift_f2_stage_pool_cap(bs->budget));
 
 				sift_f2_build_stage_begin(bs, false, direct_spill, (Size) bs->est_comp_bytes,
 										  0, 1, NULL, NULL, NULL, NULL
