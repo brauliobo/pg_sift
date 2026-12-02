@@ -1,13 +1,13 @@
-removed	test/expected/agg/scope/recognition_1.out	17 18 18-arm64 19	
 removed	test/expected/agg_child_predicates_1.out	17 18 18-arm64 19	
 removed	test/expected/agg_exists_elements_1.out	17 18 18-arm64 19	
 removed	test/expected/agg_group_order_1.out	17 18 18-arm64 19	
+removed	test/expected/agg/scope/recognition_1.out	17 18 18-arm64 19	
 removed	test/expected/agg_semi_lut_1.out	17 18 18-arm64 19	
+removed	test/expected/col_gorder_group_range_1.out	17 18 18-arm64 19	
 removed	test/expected/col/scope/stamp_1.out	17 18 18-arm64 19	
 removed	test/expected/col/scope/text/key_1.out	17 18 18-arm64 19	
 removed	test/expected/col/scope/text/member_1.out	17 18 18-arm64 19	
 removed	test/expected/col/scope/text/member_collide_1.out	17 18 18-arm64 19	
-removed	test/expected/col_gorder_group_range_1.out	17 18 18-arm64 19	
 removed	test/expected/col_topn_join_1.out	17 18 18-arm64 19	
 removed	test/expected/json_build_object_1.out	17 18 18-arm64 19	
 removed	test/expected/lang_config_1.out	17 18 18-arm64 19	
@@ -46,6 +46,7 @@ test/expected/agg/explain_sift_1.out	df3ae642918652e8f74e9d4f55af3adc1b0215cd	17
 test/expected/agg/explain_sift_1.out	e70e54a335cde70ccc9def63921b30deb4e20cfa	17	sift_lines
 test/expected/agg/explain_sift_1.out	f7480ee6316af30a0e7029c5b8f0b129ab9339f6	17	t              | t
 test/expected/agg/first_row_dup_1.out	a58f6662c4ab61b31097259e2c3489cdf00ad151	17	t      |           0 | t
+test/expected/agg/fuse/arms_1.out	e8bcc6d18e007b972769812b3c4da0722a579439	18	3 | t                  | t                    | t
 test/expected/agg/hybrid/or_direct_1.out	0ab1ea516d9b55d232dde0557d6e18b55c75f9dc	18	10 | da_col | Sift Hybrid Aggregate OR |    1 |    0
 test/expected/agg/hybrid/or_direct_1.out	0cccf54bcfdd698814f9a365bdf4b28870dc5c33	18	10 | da_col | Sift Hybrid Aggregate OR |    1 |    0
 test/expected/agg/hybrid/or_direct_1.out	54aa3a4f12a9427c81b2b54a967d820c50ce58c0	18	5 | da_tbl | none                     |    1 |    0
@@ -53,6 +54,13 @@ test/expected/agg/hybrid/score_1.out	2d29fc6c094e3e1322dfb18ac6966efea0238d49	18
 test/expected/agg/hybrid/score_1.out	af2740c93a8012c9fd08b8c057461fd0a5a2557d	18	Sift Hybrid Aggregate Columnar filter first | Sift Hybrid Aggregate BM25 search
 test/expected/agg/jsonb/cast_order_1.out	20357c606bbb91d84b854fb5bb55515443b39a6d	17	n |                           outcome
 test/expected/agg/jsonb/cast_order_1.out	435e8b17885a467f6b57b01eede229213261d6c1	17	5 | error: cannot cast jsonb string to type double precision why
+test/expected/agg/jsonb_each_key_map_1.out	001be1fb5cfa2a44600fc4dfd9fc3a141466d133	17	5 | same | t    | t
+test/expected/agg/jsonb_each_key_map_1.out	24e5adfa6de17b3d77b06f72ae735c45c5ab8543	17	10 | same | t    | t
+test/expected/agg/jsonb_each_key_map_1.out	65e68a0f361373a54beec446c5a2677eba2b0379	17	1 | same | t    | t
+test/expected/agg/jsonb_each_key_map_1.out	8911085bcfe68d929308e8743f585407237fa498	17	8 | same | t    | t
+test/expected/agg/jsonb_each_key_map_1.out	ac27de949a87492106bd9e7065ab031ee4bc570c	17	same | t
+test/expected/agg/jsonb_each_map_1.out	21e67e0b9a19336b2cdf032196fe22790c5e5d1e	17	same
+test/expected/agg/jsonb_each_map_1.out	5cd799a641ff3a6bc14ff1cc16e1bee1dec9f364	17	same node ok SELECT kv.key, avg(kv.value::float8) FROM en o, jsonb_each(o.metri
 test/expected/agg/jsonb/int_cast_1.out	13ff0310cf3812baccceab28076b9f899189716e	17	filter 7 | t    | t    | [{"count": 2668}]
 test/expected/agg/jsonb/int_cast_1.out	246646463402127ff913ed470fcad86ee27ae58c	17	bigint | t    | t    | [{"count": 4446}]
 test/expected/agg/jsonb/int_cast_1.out	249395a7a0b8aa79ebc878b0ab78f9f030e18185	17	join  | t    | t    | [{"n": 1721, "ids": 1721, "kind": "b"}, {"n": 723, "ids":
@@ -97,13 +105,6 @@ test/expected/agg/jsonb/key_read_f1_1.out	b4220fcef9852f2de04187c5de0ae5fbcb39ff
 test/expected/agg/jsonb/key_read_f1_1.out	cd75b5d52fc4af95331939aa2e63207bdae010fe	17	ko        | 38 | guard and jsonb cast       | scan same
 test/expected/agg/jsonb/key_read_f1_1.out	dc4c680efd320983b687599f4e99c7d692bec425	17	after vacuum | kb_text |     43 |         0 |     7
 test/expected/agg/jsonb/key_read_f1_1.out	fc35df84194c86575b59db2aece614347774d488	17	kb_text   | 38 | guard and jsonb cast       | scan same
-test/expected/agg/jsonb_each_key_map_1.out	001be1fb5cfa2a44600fc4dfd9fc3a141466d133	17	5 | same | t    | t
-test/expected/agg/jsonb_each_key_map_1.out	24e5adfa6de17b3d77b06f72ae735c45c5ab8543	17	10 | same | t    | t
-test/expected/agg/jsonb_each_key_map_1.out	65e68a0f361373a54beec446c5a2677eba2b0379	17	1 | same | t    | t
-test/expected/agg/jsonb_each_key_map_1.out	8911085bcfe68d929308e8743f585407237fa498	17	8 | same | t    | t
-test/expected/agg/jsonb_each_key_map_1.out	ac27de949a87492106bd9e7065ab031ee4bc570c	17	same | t
-test/expected/agg/jsonb_each_map_1.out	21e67e0b9a19336b2cdf032196fe22790c5e5d1e	17	same
-test/expected/agg/jsonb_each_map_1.out	5cd799a641ff3a6bc14ff1cc16e1bee1dec9f364	17	same node ok SELECT kv.key, avg(kv.value::float8) FROM en o, jsonb_each(o.metri
 test/expected/agg/jsonb_map_keyread_1.out	037aa4c0ada0392d3e71dee50bfc856f3213981a	17	same node ok SELECT attributes['channel'] #>> '{}', avg((metrics['m_total'])::f
 test/expected/agg/jsonb_map_keyread_1.out	28b3388e177383583944c1d378c6b3f4c4ddcf8c	17	same
 test/expected/agg/jsonb_map_keyread_1.out	5608ff9a86b8a545a41f5adadfb7188e3d83b604	17	Custom Scan (Sift Aggregate)
@@ -126,9 +127,9 @@ test/expected/agg/natural_cost_1.out	4d5fe00f9133c0037b601097b3c8235205f49ea5	17
 test/expected/agg/natural_cost_1.out	5b0e8ace259f103e17e6cd0494cc84bcfd5705dc	17	plan   | result_rows | vs_normal_plan
 test/expected/agg/partial_index_1.out	33b7a1fbb9d5fa58aca5ec63aea3a9edfa0e958e	17	path                   | t    | t    | [{"k": 0, "count": 2150}, {"k": 1, "coun
 test/expected/agg/partial_index_1.out	38327ccd089607e70f461e2dc9a905c4e1b0b61c	17	path                   | t    | t    | [{"k": 0, "count": 1430}, {"k": 1, "coun
+test/expected/agg/plan_inval_1.out	cc4291731ad24fd99ca85e6cab630162386ada92	17	answer | agg same
 test/expected/agg/plan/tables_1.out	a1de4d3fcc0ea5fe62a6f71958da8515d3e1bd6e	19	Lookup Joins: ANY_subquery (subquery) (semi)
 test/expected/agg/plan/tables_1.out	e27dc9de096ede2f9088587ed6eb69289afab2e5	19	plan                  | result_rows | vs_normal_plan
-test/expected/agg/plan_inval_1.out	cc4291731ad24fd99ca85e6cab630162386ada92	17	answer | agg same
 test/expected/agg/preserved_where_1.out	1620e547ae2fe412ad843d6cd7e06295e86c80a1	17	t      | t        |           0
 test/expected/agg/raw_value_children_1.out	1f21d12106ba3b329111872ee90eea29f789855a	17	int out of range | t    | t    | 22003 integer out of range
 test/expected/agg/raw_value_children_1.out	2353af1f3580ca0f26d0af68254ac3453f5275e8	17	union all, filter, key | t    | t    | [{"k": 0, "n": 1554, "category": "low"},
@@ -184,8 +185,8 @@ test/expected/agg/scope/virtual_leaf_1.out	6953d6953f4e7eaf7ce941f82f670edae6bc8
 test/expected/agg/scope/virtual_leaf_1.out	85bcd02130e3285b7589cd782f7000b6686de6da	17	write buffer | member of an object    | t    | scope read | read
 test/expected/agg/scope/virtual_leaf_1.out	b554fa5d1940b59969ec11de079d4eb838edd4e0	17	pairs moved | member of an object    | t    | scope read | read
 test/expected/agg/semi_same_table_1.out	acd646fad5b5064d8b12e1fac7cc927ed7357775	17 19	0 | f
-test/expected/agg/spill/contexts_1.out	a1a88f183c421b68450005b5a927dbb44c767626	17	kind     | select_ | insert_ | volatile_
 test/expected/agg/spill_context_1.out	b5baa3c8ff9473ed7d1774d9f629ee41e3d38c5f	17	spill_over_the_li
+test/expected/agg/spill/contexts_1.out	a1a88f183c421b68450005b5a927dbb44c767626	17	kind     | select_ | insert_ | volatile_
 test/expected/agg/subplan_lut_1.out	01841054a351688288ac808012bbf7f61517a2a1	19	plan          | result_rows | vs_normal_plan
 test/expected/agg/subplan_lut_1.out	0325ecb9d89bcdc3f1c778018c4afc131bc4260d	19	SubPlan 1
 test/expected/agg/subplan_lut_1.out	14041d7151598025fefce12ddffde531149e5982	19	not_in
