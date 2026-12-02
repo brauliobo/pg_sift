@@ -242,11 +242,12 @@ strip_relabel_node(const Node *e)
 }
 
 static int
-lower_col_leaf(const SiftColSchema *schema, const int *first, const Node *e, Oid *collid)
+lower_col_leaf(const SiftColSchema *schema, const int *first, const SiftAggInput *in, const Node *e, Oid *collid)
 {
 	const FuncExpr *fn;
 	const Var  *v;
-	int			leaf;
+	int			att,
+				leaf;
 	const SiftColDef *d;
 
 	e = strip_relabel_node(e);
@@ -259,7 +260,17 @@ lower_col_leaf(const SiftColSchema *schema, const int *first, const Node *e, Oid
 	if (v == NULL || !IsA(v, Var) || v->varno != SIFT_AGG_BQ_RELID || v->varlevelsup != 0 ||
 		v->varattno <= 0 || !is_text_type(v->vartype))
 		return -1;
-	leaf = first[v->varattno];
+	if (in != NULL)
+	{
+		const int	col = index_col(in, v->varattno);
+
+		if (col < 0 || col >= in->nkeys)
+			return -1;
+		att = col + 1;
+	}
+	else
+		att = v->varattno;
+	leaf = first[att];
 	if (leaf < 0 || leaf >= schema->ncols)
 		return -1;
 	d = &schema->cols[leaf];
@@ -307,7 +318,8 @@ str_has_upper_or_high(const char *s, uint32 len, bool *has_high)
 }
 
 static bool
-extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, const Node *clause, SiftColPred *pred)
+extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, const SiftAggInput *in,
+				 const Node *clause, SiftColPred *pred)
 {
 	Oid			collid = InvalidOid,
 				opcoll = InvalidOid;
@@ -327,9 +339,9 @@ extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int
 			return false;
 		a = linitial(op->args);
 		b = lsecond(op->args);
-		if ((leaf = lower_col_leaf(schema, first, a, &collid)) >= 0)
+		if ((leaf = lower_col_leaf(schema, first, in, a, &collid)) >= 0)
 			r = b;
-		else if ((leaf = lower_col_leaf(schema, first, b, &collid)) >= 0)
+		else if ((leaf = lower_col_leaf(schema, first, in, b, &collid)) >= 0)
 			r = a;
 		else
 			return false;
@@ -343,7 +355,7 @@ extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int
 
 		if (!sa->useOr || sa->opno != TextEqualOperator || list_length(sa->args) != 2)
 			return false;
-		leaf = lower_col_leaf(schema, first, linitial(sa->args), &collid);
+		leaf = lower_col_leaf(schema, first, in, linitial(sa->args), &collid);
 		if (leaf < 0)
 			return false;
 		r = lsecond(sa->args);
@@ -420,8 +432,8 @@ extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int
 	}
 }
 
-void
-sift_f2_agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, SiftColPred **out, int *nout)
+static void
+agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, const SiftAggInput *in, SiftColPred **out, int *nout)
 {
 	SiftColPred *preds;
 	int			n = 0;
@@ -432,19 +444,27 @@ sift_f2_agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, cons
 		return;
 	preds = palloc(list_length(spec->vqual) * sizeof(SiftColPred));
 	foreach_ptr(Node, clause, spec->vqual)
-		if (extract_iin_pred(spec, schema, first, clause, &preds[n]))
+		if (extract_iin_pred(spec, schema, first, in, clause, &preds[n]))
 			n++;
 	*out = preds;
 	*nout = n;
 }
 
 void
+sift_f2_agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, SiftColPred **out, int *nout)
+{
+	agg_ext_preds(spec, schema, first, NULL, out, nout);
+}
+
+void
 sift_f2_agg_scan_set_ext(IndexScanDesc scan, const SiftAggSpec *spec, Relation index)
 {
+	SiftAggInput in = {0};
 	SiftColPred *ext;
 	int			next;
 
-	sift_f2_agg_ext_preds(spec, sift_col_rel(index)->schema, sift_col_rel(index)->first, &ext, &next);
+	sift_agg_input_init_rel(&in, index);
+	agg_ext_preds(spec, sift_col_rel(index)->schema, sift_col_rel(index)->first, &in, &ext, &next);
 	if (next > 0)
 	{
 		sift_f2_scan_set_ext_preds(scan, ext, next, NULL);

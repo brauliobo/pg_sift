@@ -338,7 +338,7 @@ scope_key_cte(const CommonTableExpr *cte, const Query *owner, Query *top)
 
 	if (cte->cterecursive || cte->ctematerialized != CTEMaterializeDefault || cte->cterefcount <= 1)
 		return false;
-	if (body->commandType != CMD_SELECT || body->hasModifyingCTE || body->rowMarks != NIL || body->hasRowSecurity ||
+	if (body->commandType != CMD_SELECT || body->hasModifyingCTE || body->hasSubLinks || body->rowMarks != NIL || body->hasRowSecurity ||
 		body->limitCount != NULL || body->limitOffset != NULL || body->hasTargetSRFs || body->hasWindowFuncs ||
 		body->hasDistinctOn || body->distinctClause != NIL || body->hasAggs || body->groupClause != NIL ||
 		body->groupingSets != NIL || body->havingQual != NULL || body->setOperations != NULL || body->cteList != NIL ||

@@ -582,7 +582,7 @@ fold_dist(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGran 
 				if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
 					continue;
 				bytes = sift_preagg_gran_dist_read(gran->rel, gran, ref);
-				nv = sift_preagg_dist_values(ref, bytes, ctx->dvals, cap);
+				nv = Min(sift_preagg_dist_values(ref, bytes, ctx->dvals, cap), cap);
 				for (uint32 v = 0; v < nv; v++)
 				{
 					cell_dims(ctx, grp, n);

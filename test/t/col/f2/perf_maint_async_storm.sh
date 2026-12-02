@@ -105,17 +105,23 @@ sql mas \
 	"SET sift.test_limits = 'f2_granule_rows=512'" \
 	"SET maintenance_work_mem = '512kB'" \
 	"CREATE TABLE orders_cap (id int PRIMARY KEY, tenant_id int NOT NULL, label text NOT NULL) WITH (autovacuum_enabled = false, parallel_workers = 2)" \
-	"INSERT INTO orders_cap SELECT g, 1 + (g * 773) % 240, md5(g::text) || md5((g * 11)::text) FROM generate_series(1, 24000) g" \
+	"INSERT INTO orders_cap SELECT g, 1 + (5 - (g - 1) / 8000) * 50 + ((g * 773) % 50), md5(g::text) || md5((g * 3)::text) || md5((g * 7)::text) || md5((g * 11)::text) FROM generate_series(1, 48000) g" \
+	"VACUUM (FREEZE) orders_cap" \
 	"SET max_parallel_maintenance_workers = 2; SET min_parallel_table_scan_size = 0;" \
-	"CREATE INDEX orders_cap_idx ON orders_cap USING sift_col (id, tenant_id, label) WITH (key_order = 'tenant_id, id')" \
-	"VACUUM (FREEZE) orders_cap" >/dev/null || bail "4h setup failed"
+	"CREATE INDEX orders_cap_idx ON orders_cap USING sift_col (id, tenant_id, label) WITH (key_order = 'tenant_id, id')" >/dev/null || bail "4h setup failed"
 
 sql mas "DELETE FROM orders_cap WHERE id % 4 = 0" >/dev/null
-# Run VACUUM with a tight 64kB rewrite limit: defers excess bytes while leaving index clean.
-sql mas "SET sift.vacuum_rewrite_limit = '64kB'" "VACUUM orders_cap" >/dev/null || bail "4h capped vacuum failed"
+# Run autovacuum with a 1MB rewrite limit: defers excess parts while leaving index clean.
+sql mas "ALTER SYSTEM SET autovacuum = on" "ALTER SYSTEM SET autovacuum_naptime = '1s'" "ALTER SYSTEM SET sift.vacuum_rewrite_limit = 1" >/dev/null
+pg_ctl -D "$D/data" reload >/dev/null
+wait_for "[[ \$(sql mas 'SHOW sift.vacuum_rewrite_limit') == 1MB ]]" 10 || bail "vacuum_rewrite_limit reload failed"
+sql mas "ALTER TABLE orders_cap SET (autovacuum_enabled = true, autovacuum_vacuum_threshold = 1, autovacuum_vacuum_scale_factor = 0)" >/dev/null
+wait_for "[[ \$(sql mas \"SELECT last_autovacuum IS NOT NULL FROM pg_stat_user_tables WHERE relname = 'orders_cap'\") == t ]]" 30 || bail "4h autovacuum did not finish"
+sql mas "ALTER TABLE orders_cap SET (autovacuum_enabled = false)" "ALTER SYSTEM SET autovacuum = off" "ALTER SYSTEM SET sift.vacuum_rewrite_limit = 0" >/dev/null
+pg_ctl -D "$D/data" reload >/dev/null
 dead_after_cap=$(sql mas "SELECT dead_rows FROM sift.status('orders_cap_idx')")
 check_after_cap=$(sql mas "SELECT count(*) FROM sift.check('orders_cap_idx', true)")
-diag "4h after 64kB capped VACUUM: dead_rows=$dead_after_cap check_problems=$check_after_cap"
+diag "4h after 1MB capped autovacuum: dead_rows=$dead_after_cap check_problems=$check_after_cap"
 
 # Uncapped maintain finishes remaining rewrites and drops dead_rows to 0 with 0 orphans.
 sql mas "SET sift.vacuum_rewrite_limit = 0" "SELECT sift.maintain('orders_cap_idx')" "SELECT sift.maintain('orders_cap_idx')" >/dev/null || bail "4h maintain failed"
@@ -123,9 +129,9 @@ dead_after_maint=$(sql mas "SELECT dead_rows FROM sift.status('orders_cap_idx')"
 sweep_after_maint=$(sql mas "SELECT sift._test_f2_sweep('orders_cap_idx')")
 diag "4h after maintain: dead_rows=$dead_after_maint sweep=$sweep_after_maint"
 
-check "4h: capped VACUUM left index sound (problems=$check_after_cap)" test "$check_after_cap" -eq 0
-check "4h: uncapped maintain cleared all dead rows (before=$dead_after_cap, after=$dead_after_maint)" \
-	test "$dead_after_maint" -eq 0 -a "$dead_after_cap" -ge "$dead_after_maint"
+check "4h: capped autovacuum left index sound (problems=$check_after_cap)" test "$check_after_cap" -eq 0
+check "4h: capped autovacuum deferred work and uncapped maintain cleared all dead rows (before=$dead_after_cap, after=$dead_after_maint)" \
+	test "$dead_after_cap" -gt 0 -a "$dead_after_maint" -eq 0
 check "4h: sweep reports 0 orphans after deferred rewrites" test "$sweep_after_maint" -eq 0
 check "4h: sift.check clean after maintain" \
 	test "$(sql mas "SELECT count(*) FROM sift.check('orders_cap_idx', true)")" = "0"

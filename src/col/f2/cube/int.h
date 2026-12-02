@@ -46,9 +46,11 @@ sift_scube_leaf_bin_add(const SiftScopeCubeAcc *a, SiftScopeLeafAgg *l, uint32 m
 static inline void
 sift_scube_leaf_bin_merge(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
 {
-	if (!(o->zflags & SIFT_SLA_BINS))
+	if (!(l->zflags & SIFT_SLA_BINS) || !(o->zflags & SIFT_SLA_BINS))
+	{
+		l->zflags &= ~SIFT_SLA_BINS;
 		return;
-	l->zflags |= SIFT_SLA_BINS;
+	}
 	for (int b = 0; b < 5; b++)
 		l->bin_n[b] += o->bin_n[b];
 }
@@ -56,8 +58,11 @@ sift_scube_leaf_bin_merge(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
 static inline void
 sift_scube_leaf_bin_sub(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
 {
-	if (!(o->zflags & SIFT_SLA_BINS))
+	if (!(l->zflags & SIFT_SLA_BINS) || !(o->zflags & SIFT_SLA_BINS))
+	{
+		l->zflags &= ~SIFT_SLA_BINS;
 		return;
+	}
 	for (int b = 0; b < 5; b++)
 		l->bin_n[b] -= o->bin_n[b];
 }

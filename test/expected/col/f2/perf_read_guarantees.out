@@ -157,15 +157,15 @@ BEGIN
 	) s;
 	check_name := tag || '_I2_parts_per_partition'; ok := i2_ok; RETURN NEXT;
 
-	-- I3: Granule fill >= 75% of effective granule cap (array-element capped max nrows) on non-tail granules, <= 1 tail granule per part.
+	-- I3: Granule fill >= 75% of fixed array-adjusted granule cap (256 = 512 / 2 items) on non-tail granules, <= 1 tail granule per part, max <= 512.
 	WITH g AS (
 		SELECT part_id, part_gen, granule, nrows,
-		       max(granule) OVER (PARTITION BY part_id, part_gen) AS last_g,
-		       max(nrows) OVER () AS eff_cap
+		       max(granule) OVER (PARTITION BY part_id, part_gen) AS last_g
 		FROM sift.col_granules('events_idx')
 	)
-	SELECT coalesce(avg(nrows) FILTER (WHERE granule < last_g), 0) >= max(eff_cap) * 0.75
-	   AND coalesce((SELECT max(tails) FROM (SELECT count(*) FILTER (WHERE nrows < eff_cap) AS tails FROM g GROUP BY part_id, part_gen) t), 0) <= 1
+	SELECT coalesce(avg(nrows) FILTER (WHERE granule < last_g), 0) >= 256 * 0.75
+	   AND coalesce(max(nrows), 0) <= 512
+	   AND coalesce((SELECT max(tails) FROM (SELECT count(*) FILTER (WHERE nrows < 256) AS tails FROM g GROUP BY part_id, part_gen) t), 0) <= 1
 	INTO i3_ok FROM g;
 	check_name := tag || '_I3_granule_fill'; ok := i3_ok; RETURN NEXT;
 
@@ -176,9 +176,9 @@ BEGIN
 	WHERE p.level = 2;
 	check_name := tag || '_I4_tstride_present'; ok := i4_tstride; RETURN NEXT;
 
-	-- I5: Dictionary efficiency (dicts retained on low-card text leaf, dicts share bounded).
+	-- I5: Dictionary efficiency (dicts retained on low-card text leaf, non-empty dicts share bounded).
 	SELECT (SELECT count(*) >= 1 FROM sift.col_leaves('events_idx') WHERE path IN ('status', 'code') AND dict_bytes > 0)
-	   AND coalesce((SELECT pct_of_total < 25 FROM sift.index_size_breakdown('events_idx') WHERE category = 'dicts'), true)
+	   AND coalesce((SELECT pct_of_total < 25 FROM sift.index_size_breakdown('events_idx') WHERE category = 'dicts'), false)
 	INTO i5_ok;
 	check_name := tag || '_I5_dict_efficiency'; ok := i5_ok; RETURN NEXT;
 
@@ -195,18 +195,8 @@ BEGIN
 	SELECT clustered AND dirty_keys = 0 INTO i7_ok FROM sift.scope_stats('events_idx');
 	check_name := tag || '_I7_scope_clustered_clean'; ok := i7_ok; RETURN NEXT;
 
-	-- Exact parity across Q1..Q5 (including shredded array unnest) vs SeqScan.
-	check_name := tag || '_parity_q1_q5';
-	ok := sift_helpers.agg_check('SELECT count(*) AS n, round(sum(value_num)::numeric, 2) AS s FROM events WHERE tenant_id = 42') = 0
-	  AND sift_helpers.agg_check('SELECT tenant_id, count(*) AS n, round(sum(value_num)::numeric, 2) AS s FROM events WHERE tenant_id BETWEEN 40 AND 44 AND event_date >= date ''2025-03-01'' AND event_date < date ''2025-04-01'' GROUP BY tenant_id') = 0
-	  AND sift_helpers.agg_check('SELECT doc->>''kind'' AS k, count(*) AS n FROM events WHERE (doc->>''val'')::int BETWEEN 10 AND 19 GROUP BY 1') = 0
-	  AND sift_helpers.agg_check('SELECT it.type, count(*) AS n FROM events e CROSS JOIN LATERAL jsonb_to_recordset(e.doc->''items'') AS it(type text) WHERE it.type = ''t-3'' GROUP BY 1') = 0
-	  AND sift_helpers.agg_check('SELECT status, count(*) AS n, round(sum(value_num)::numeric, 2) AS s FROM events GROUP BY status') = 0
-	  AND sift_helpers.agg_check('SELECT count(*) AS n, round(sum(e.value_num)::numeric, 2) AS s FROM events e JOIN dim_a d ON d.tenant_id = e.tenant_id WHERE d.grp_id = 3') = 0
-	  AND sift_helpers.agg_check('SELECT e.id, e.event_ts FROM events e JOIN dim_a d ON d.tenant_id = e.tenant_id WHERE d.grp_id = 3 ORDER BY e.event_ts DESC LIMIT 10') = 0;
-	RETURN NEXT;
-
-	-- Q1 (Point): parts_read <= 2, granules_scanned <= 2 out of >= 60 total (>95% pruned), buffers <= 0.15 * T0, heap_rereads = 0.
+	-- Q1 (Point): run cold before parity checks so I8 measures real cold-vs-warm cache hit.
+	-- parts_read <= 2, granules_scanned <= 2 out of >= 60 total (>95% pruned), buffers <= 0.15 * T0, heap_rereads = 0.
 	PERFORM sift._test_f2_scan_counters(true);
 	PERFORM sift._test_f2_prune_counters(true);
 	q1_buf := query_buffers('SELECT count(*), sum(value_num) FROM events WHERE tenant_id = 42');
@@ -220,12 +210,23 @@ BEGIN
 	  AND sift_helpers.plan_heap_rereads_forced_on('SELECT count(*), sum(value_num) FROM events WHERE tenant_id = 42') = 0;
 	RETURN NEXT;
 
-	-- I8: Repeated Q1 hits backend/SHM caches with zero SHM pool refusals and <= cold buffers.
+	-- I8: Repeated Q1 hits backend/SHM caches with strictly fewer buffers and zero SHM pool refusals.
 	q1_buf_warm := query_buffers('SELECT count(*), sum(value_num) FROM events WHERE tenant_id = 42');
-	SELECT q1_buf_warm <= q1_buf
-	   AND coalesce((SELECT sum(refusals) = 0 FROM sift.shared_memory_pools()), true)
+	SELECT q1_buf_warm < q1_buf
+	   AND (SELECT count(*) > 0 AND coalesce(sum(refusals), 1) = 0 FROM sift.shared_memory_pools())
 	INTO i8_ok;
 	check_name := tag || '_I8_pin_cache_and_pools'; ok := i8_ok; RETURN NEXT;
+
+	-- Exact parity across Q1..Q5 (including shredded array unnest) vs SeqScan.
+	check_name := tag || '_parity_q1_q5';
+	ok := sift_helpers.agg_check('SELECT count(*) AS n, round(sum(value_num)::numeric, 2) AS s FROM events WHERE tenant_id = 42') = 0
+	  AND sift_helpers.agg_check('SELECT tenant_id, count(*) AS n, round(sum(value_num)::numeric, 2) AS s FROM events WHERE tenant_id BETWEEN 40 AND 44 AND event_date >= date ''2025-03-01'' AND event_date < date ''2025-04-01'' GROUP BY tenant_id') = 0
+	  AND sift_helpers.agg_check('SELECT doc->>''kind'' AS k, count(*) AS n FROM events WHERE (doc->>''val'')::int BETWEEN 10 AND 19 GROUP BY 1') = 0
+	  AND sift_helpers.agg_check('SELECT it.type, count(*) AS n FROM events e CROSS JOIN LATERAL jsonb_to_recordset(e.doc->''items'') AS it(type text) WHERE it.type = ''t-3'' GROUP BY 1') = 0
+	  AND sift_helpers.agg_check('SELECT status, count(*) AS n, round(sum(value_num)::numeric, 2) AS s FROM events GROUP BY status') = 0
+	  AND sift_helpers.agg_check('SELECT count(*) AS n, round(sum(e.value_num)::numeric, 2) AS s FROM events e JOIN dim_a d ON d.tenant_id = e.tenant_id WHERE d.grp_id = 3') = 0
+	  AND sift_helpers.agg_check('SELECT e.id, e.event_ts FROM events e JOIN dim_a d ON d.tenant_id = e.tenant_id WHERE d.grp_id = 3 ORDER BY e.event_ts DESC LIMIT 10') = 0;
+	RETURN NEXT;
 
 	-- Q2 (Range + Date): parts_read <= 2, <= 6 granules scanned (>90% pruned), buffers <= 0.20 * T0, heap_rereads = 0.
 	PERFORM sift._test_f2_scan_counters(true);
@@ -295,9 +296,9 @@ T1_I4_tstride_present|t
 T1_I5_dict_efficiency|t
 T1_I6_preagg_and_frozen_l2|t
 T1_I7_scope_clustered_clean|t
-T1_parity_q1_q5|t
 T1_Q1_point_prune_and_buffers|t
 T1_I8_pin_cache_and_pools|t
+T1_parity_q1_q5|t
 T1_Q2_range_date_prune_and_buffers|t
 T1_Q3_jsonb_shredded_buffers|t
 T1_Q4_preagg_rollup|t
@@ -367,9 +368,9 @@ T2_I4_tstride_present|t
 T2_I5_dict_efficiency|t
 T2_I6_preagg_and_frozen_l2|t
 T2_I7_scope_clustered_clean|t
-T2_parity_q1_q5|t
 T2_Q1_point_prune_and_buffers|t
 T2_I8_pin_cache_and_pools|t
+T2_parity_q1_q5|t
 T2_Q2_range_date_prune_and_buffers|t
 T2_Q3_jsonb_shredded_buffers|t
 T2_Q4_preagg_rollup|t
