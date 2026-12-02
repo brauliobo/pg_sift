@@ -290,6 +290,63 @@ merge_round(TCheck *t, TWorld *w, const SiftScopeBuildSpec *spec, SiftScopePairM
 		sift_scope_meta_close(&metas[s]);
 }
 
+/* Two-source merge where one source drops SIFT_SMETA_ENTITY_MONTH and the other keeps it, in both orders */
+static void
+check_mixed_em(TCheck *t)
+{
+	const TWorldSpec ws = {.nmembers = 120,.maxrows = 200,.long_pct = 2,.granule_rows = 64,.nparts = 5,.months = 4,.nkeys = 12,.keys_per_member = 2,.clustered_pp = true,.nrings = 1};
+	TWorld		w;
+	SiftScopeBuildSpec spec;
+	SiftScopePairMap *pm;
+	StringInfoData ser;
+	SiftScopeMeta s;
+	SiftScopePartMapEntry *parts;
+
+	tw_gen(&w, t, &ws);
+	pm = tw_pm(&w);
+	tw_spec(&w, &spec, SIFT_SMETA_ENTITY_MONTH);
+	initStringInfo(&ser);
+	tw_build(&w, &spec, pm, false, &ser, NULL);
+	tw_open(t, &ser, &s);
+	parts = palloc(sizeof(*parts) * w.nparts);
+	for (uint32 p = 0; p < w.nparts; p++)
+		parts[p] = (SiftScopePartMapEntry) {w.part_gen[p], w.part_base[p], w.part_n[p]};
+	for (uint32 ord = 0; ord < 2; ord++)
+	{
+		const uint32 cut = ord == 0 ? w.nparts - 1 : 1;
+		const uint32 lo[2] = {0, cut},
+					hi[2] = {cut, w.nparts};
+		SiftScopeMergeSrc src[2];
+		SiftScopeMeta metas[2];
+		StringInfoData objs[2];
+		StringInfoData out;
+		SiftScopeMeta m;
+		bool		have[2];
+
+		memset(metas, 0, sizeof(metas));
+		memset(objs, 0, sizeof(objs));
+
+		for (uint32 i = 0; i < 2; i++)
+		{
+			build_parts(&w, &spec, pm, lo[i], hi[i], false, &objs[i]);
+			tw_open(t, &objs[i], &metas[i]);
+			src[i] = (SiftScopeMergeSrc) {&metas[i], w.part_base[lo[i]]};
+			have[i] = (metas[i].hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0;
+		}
+		TCHK(t, have[0] != have[1], "mixed_em/%u: expected mixed entity_month flags (%d, %d)", ord, have[0], have[1]);
+		initStringInfo(&out);
+		sift_scope_merge(&(SiftScopeMergeJob) {.spec = &spec,.pm = pm,.parts = parts,.nparts = w.nparts,.src = src,.nsrc = 2}, &out);
+		tw_open(t, &out, &m);
+		w.cur_pm = pm;
+		check_like_serial(t, &w, &s, &m, pm, 2, ord == 0 ? "mixed_em/drop_first" : "mixed_em/keep_first");
+		sift_scope_meta_close(&m);
+		for (uint32 i = 0; i < 2; i++)
+			sift_scope_meta_close(&metas[i]);
+	}
+	sift_scope_meta_close(&s);
+	tw_free(&w);
+}
+
 void
 scope_scenario_merge(TCheck *t)
 {
@@ -322,6 +379,8 @@ scope_scenario_merge(TCheck *t)
 			tw_free(&w);
 			rounds++;
 		}
+	reseed(t, base, 99);
+	check_mixed_em(t);
 	OUTL(t, "merge rounds=%u participants_like_serial=1 parts_like_serial=1", rounds);
 }
 

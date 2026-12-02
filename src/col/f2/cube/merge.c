@@ -15,7 +15,7 @@
 #include "col/f2/cube/wire.h"
 
 /* What the writer of an object decides from its size, not from the spec */
-#define LAYOUT_FLAGS	(SIFT_SMETA_TOPK_WIDE | SIFT_SMETA_OFF64 | SIFT_SMETA_DICT64)
+#define LAYOUT_FLAGS	(SIFT_SMETA_TOPK_WIDE | SIFT_SMETA_OFF64 | SIFT_SMETA_DICT64 | SIFT_SMETA_ENTITY_MONTH)
 
 typedef struct MergeL0
 {
@@ -171,12 +171,15 @@ sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out)
 	SiftEmit	em;
 	uint32		nrecs,
 				nroutes = 0;
+	bool		all_em = true;
 
 	for (uint32 s = 0; s < job->nsrc; s++)
 	{
 		SIFT_INVARIANT(job->src[s].meta->ntopk_rings == m0->ntopk_rings && ((job->src[s].meta->hdr.flags ^ m0->hdr.flags) & ~LAYOUT_FLAGS) == 0,
 					   "scope merge: source %u has another shape (flags %x, %x)", s, job->src[s].meta->hdr.flags, m0->hdr.flags);
 		SIFT_INVARIANT(sift_scope_sections_equal(&job->src[s].meta->dict, &m0->dict), "scope merge: source %u has another dictionary", s);
+		if (!(job->src[s].meta->hdr.flags & SIFT_SMETA_ENTITY_MONTH))
+			all_em = false;
 		if (job->src[s].meta->ent_route.len > 0)
 			routes[nroutes++] = job->src[s].meta->ent_route;
 	}
@@ -202,9 +205,9 @@ sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out)
 	em.dict = m0->dict;
 	em.route_union = routes;
 	em.route_nunion = nroutes;
-	if (m0->hdr.flags & SIFT_SMETA_ENTITY_MONTH)
+	if (all_em)
 		em.entity_month = merge_entity_months(job, &em_buf);
-	if (!entity_months_kept(&em.entity_month, job->spec->nrows))
+	if (!all_em || !entity_months_kept(&em.entity_month, job->spec->nrows))
 	{
 		em.entity_month = (SiftScopeSection) {0};
 		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
