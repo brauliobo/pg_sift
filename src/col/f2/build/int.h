@@ -1,0 +1,66 @@
+/*
+ * col/f2/build/int.h - shared state between build.c and commit.c.
+ */
+#ifndef SIFT_F2_BUILD_INT_H
+#define SIFT_F2_BUILD_INT_H
+
+#include "col/f2/build/par.h"
+#include "col/f2/build/stage.h"
+#include "col/f2/del/pend.h"
+#include "col/f2/f2.h"
+#include "col/f2/uniq/unique.h"
+#include "core/f2/progress.h"
+
+#define SIFT_BUILD_LEVEL			SIFT_MAX_PART_LEVEL
+#define SIFT_BUILD_TIER				SIFT_TIER_COLD_L2
+#define SIFT_BUILD_MAX_PARTS		65536
+#define SIFT_BUILD_SAMPLE_ROWS		8192
+#define SIFT_BUILD_SAMPLE_RANGES	32
+#define SIFT_BUILD_TARGET_PART_BYTES ((double) (128u << 20))
+#define SIFT_BUILD_PART_FLOOR_BYTES	((double) (1u << 20))
+
+struct SiftF2Build
+{
+	Relation	heap;
+	Relation	index;
+	SiftF2Rel  *f;
+	SiftRowBuf *rb;
+	SiftCell   *cells;
+	SiftCell  **elem;
+	MemoryContext cx;
+	MemoryContext runcx;		/* what writing one run allocates: the part, its sections and the commit; reset after each run */
+	MemoryContext rowcxt;
+	TupleTableSlot *slot;
+	SiftPendDelRec *ended;		/* the rows of the run the heap has deleted but a snapshot may still see: deleted in the part once it is committed */
+	int			nended;
+	int			capended;
+	SiftPartDesc written[SIFT_PARTLIST_CAP];	/* the parts of the runs not yet in the manifest: one commit takes a page of them */
+	int			nwritten;
+	uint64		budget;
+	uint64		rows;
+	SiftF2RowTicker tick;
+	int			nparticipants;
+	SiftF2UniqueBuild *unique;	/* the rows of a unique index by key, to find two of one key (NULL: the index is not unique) */
+	SiftF2BuildHand *hand;		/* a participant of a parallel build: where the parts it ends with wait for the commit of the leader (NULL: it commits them) */
+	SiftF2BuildGens *gens;		/* the generations the leader reserved for the runs of the participants */
+	int			ranges;
+	int			range;
+	const SiftF2BuildRange *splits;
+	double		est_comp_bytes;
+	SiftF2BuildRangeOut *range_out;
+	SiftPartDesc *ranged_parts;
+	bool	   *ranged_has_part;
+	SiftPendDelRec **ranged_dels;
+	int		   *ranged_ndels;
+	SiftF2Stage *stage;
+	bool		presorted;
+	bool		keys_cover_order;
+	bool		tiny;			/* a part of the build is small enough for sift_compact_pack_tails */
+	int			parts_written;
+#ifdef SIFT_TESTING
+	SiftF2StageStats stage_stats;
+#endif
+};
+typedef struct SiftF2Build BuildState;
+
+#endif							/* SIFT_F2_BUILD_INT_H */

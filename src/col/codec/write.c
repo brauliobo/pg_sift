@@ -779,6 +779,44 @@ emit_leaf(const CcW *w, StringInfo out, const int64 *v, uint32 n, const CcStats 
 	return tag;
 }
 
+extern void sift_cc_cold_pin(uint8 tag);
+extern uint8 sift_cc_cold_last_tag(void);
+
+extern void sift_cc_cold_pin(uint8 tag);
+extern uint8 sift_cc_cold_last_tag(void);
+extern void sift_cc_plan_begin(uint8 outer_mode, uint8 leaf_mode);
+extern void sift_cc_plan_end(uint8 *outer_out, uint8 *leaf_out);
+
+static bool cc_plan_active = false;
+static uint8 cc_plan_outer = 0;
+static uint8 cc_plan_leaf = 0;
+static uint8 cc_last_outer = 0;
+static uint8 cc_last_leaf = 0;
+
+void
+sift_cc_plan_begin(uint8 outer_mode, uint8 leaf_mode)
+{
+	cc_plan_active = true;
+	cc_plan_outer = outer_mode;
+	cc_plan_leaf = leaf_mode;
+	cc_last_outer = 1;
+	cc_last_leaf = 0;
+	sift_cc_cold_pin(outer_mode == 1 ? leaf_mode : 0);
+}
+
+void
+sift_cc_plan_end(uint8 *outer_out, uint8 *leaf_out)
+{
+	if (outer_out != NULL)
+		*outer_out = cc_last_outer;
+	if (leaf_out != NULL)
+		*leaf_out = cc_last_leaf;
+	cc_plan_active = false;
+	cc_plan_outer = 0;
+	cc_plan_leaf = 0;
+	sift_cc_cold_pin(0);
+}
+
 /* Appends the best node for v[0..n) to out; returns its tag before any wrapper */
 int
 enc_node(const CcW *w, StringInfo out, const int64 *v, uint32 n, int depth, CcRole role)
@@ -788,6 +826,8 @@ enc_node(const CcW *w, StringInfo out, const int64 *v, uint32 n, int depth, CcRo
 	StringInfoData cand;
 	int			tag = SIFT_CCN_FORBYTE;
 	uint32		W;
+	bool		top_plan = cc_plan_active && depth == SIFT_CC_MAXDEPTH - 1 && w->kind == SIFT_CC_INT;
+	uint8		pin_outer = top_plan ? cc_plan_outer : 0;
 
 	if (n == 0)
 	{
@@ -836,26 +876,36 @@ enc_node(const CcW *w, StringInfo out, const int64 *v, uint32 n, int depth, CcRo
 		}
 	}
 	/* the cascades: children are nodes chosen the same way one level down */
-	if (depth > 0 && n >= 8)
+	if (depth > 0 && n >= 8 && pin_outer != 1)
 	{
-		if (best.size > 3 * CC_NHDR && enc_allowed(w, SIFT_CCN_RLE) && (uint64) st.nruns * 2 <= n)
+		if ((pin_outer == 0 || pin_outer == SIFT_CCN_RLE) && best.size > 3 * CC_NHDR && enc_allowed(w, SIFT_CCN_RLE) && (uint64) st.nruns * 2 <= n)
 		{
 			rle_build(w, &cand, v, n, st.nruns, depth, role);
 			offer(&best, &cand);
 		}
-		if (best.size > 3 * CC_NHDR && enc_allowed(w, SIFT_CCN_DICT) && dict_build(w, &cand, v, n, &st, depth, role))
+		if ((pin_outer == 0 || pin_outer == SIFT_CCN_DICT) && best.size > 3 * CC_NHDR && enc_allowed(w, SIFT_CCN_DICT) && dict_build(w, &cand, v, n, &st, depth, role))
 			offer(&best, &cand);
-		if (best.size > 2 * CC_NHDR + 16 && w->kind != SIFT_CC_INT && enc_allowed(w, SIFT_CCN_ALP) && alp_build(w, &cand, v, n, depth, role))
+		if (pin_outer == 0 && best.size > 2 * CC_NHDR + 16 && w->kind != SIFT_CC_INT && enc_allowed(w, SIFT_CCN_ALP) && alp_build(w, &cand, v, n, depth, role))
 			offer(&best, &cand);
-		if (best.size > CC_NHDR + 24 && enc_allowed(w, SIFT_CCN_SCALE) && scale_build(w, &cand, v, n, &st, depth, role))
+		if ((pin_outer == 0 || pin_outer == SIFT_CCN_SCALE) && best.size > CC_NHDR + 24 && enc_allowed(w, SIFT_CCN_SCALE) && scale_build(w, &cand, v, n, &st, depth, role))
 			offer(&best, &cand);
 	}
 	if (best.node.data)
 	{
 		tag = (uint8) best.node.data[0];
+		if (top_plan)
+			cc_last_outer = (uint8) tag;
 		sift_sb_append(out, best.node.data, best.node.len);
 		sift_free(best.node.data);
 		return tag;
+	}
+	if (top_plan)
+	{
+		int			ltag = emit_leaf(w, out, v, n, &st, tag, W, role);
+
+		cc_last_outer = 1;
+		cc_last_leaf = cc_cold_active(w, role) ? sift_cc_cold_last_tag() : (uint8) ltag;
+		return ltag;
 	}
 	return emit_leaf(w, out, v, n, &st, tag, W, role);
 }

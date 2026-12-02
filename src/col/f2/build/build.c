@@ -24,8 +24,10 @@
 #include "col/f2/f2.h"
 #include "col/pg.h"
 #include "col/f2/agg/colstat.h"
+#include "col/f2/build/int.h"
 #include "col/f2/build/par.h"
 #include "col/f2/build/stage.h"
+#include "col/f2/build/stream_write.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/connect.h"
 #include "col/f2/compact/compact.h"
@@ -51,20 +53,6 @@
 #include "core/shm/manifest.h"
 #include "core/visibility/visibility.h"
 
-/* The rows of a build are cold, immutable data: each run is written as the part a compaction of the level below would write, so the cold codecs (zstd, part dictionaries) apply at once */
-#define SIFT_BUILD_LEVEL		SIFT_MAX_PART_LEVEL
-#define SIFT_BUILD_TIER			SIFT_TIER_COLD_L2
-#define SIFT_BUILD_MAX_PARTS	65536
-#define SIFT_BUILD_SAMPLE_ROWS	8192
-#define SIFT_BUILD_SAMPLE_RANGES 32
-#define SIFT_BUILD_TARGET_PART_BYTES ((double) (128u << 20))
-#define SIFT_BUILD_PART_FLOOR_BYTES  ((double) (1u << 20))
-
-typedef struct BuildKey
-{
-	uint8		bytes[SIFT_BOUND_BYTES];
-} BuildKey;
-
 #ifdef SIFT_TESTING
 typedef struct BuildStats
 {
@@ -79,44 +67,6 @@ typedef struct BuildStats
 
 static BuildStats last_build_stats;
 #endif
-
-struct SiftF2Build
-{
-	Relation	heap;
-	Relation	index;
-	SiftF2Rel  *f;
-	SiftRowBuf *rb;
-	SiftCell   *cells;
-	SiftCell  **elem;
-	MemoryContext cx;
-	MemoryContext runcx;		/* what writing one run allocates: the part, its sections and the commit; reset after each run */
-	MemoryContext rowcxt;
-	TupleTableSlot *slot;
-	SiftPendDelRec *ended;		/* the rows of the run the heap has deleted but a snapshot may still see: deleted in the part once it is committed */
-	int			nended;
-	int			capended;
-	SiftPartDesc written[SIFT_PARTLIST_CAP];	/* the parts of the runs not yet in the manifest: one commit takes a page of them */
-	int			nwritten;
-	uint64		budget;
-	uint64		rows;
-	SiftF2RowTicker tick;
-	int			nparticipants;
-	SiftF2UniqueBuild *unique;	/* the rows of a unique index by key, to find two of one key (NULL: the index is not unique) */
-	SiftF2BuildHand *hand;		/* a participant of a parallel build: where the parts it ends with wait for the commit of the leader (NULL: it commits them) */
-	SiftF2BuildGens *gens;		/* the generations the leader reserved for the runs of the participants */
-	int			ranges;
-	int			range;
-	const SiftF2BuildRange *splits;
-	SiftF2Stage *stage;
-	bool		presorted;
-	bool		keys_cover_order;
-	bool		tiny;			/* a part of the build is small enough for sift_compact_pack_tails */
-	int			parts_written;
-#ifdef SIFT_TESTING
-	SiftF2StageStats stage_stats;
-#endif
-};
-typedef struct SiftF2Build BuildState;
 
 /* STOR[STOR-COL-02]: a run ends at its share of memory, at the whole granule that would overshoot it, or before rowbuf hits its row/element cap */
 static bool
@@ -302,11 +252,17 @@ add_row(BuildState *bs, ItemPointer tid, Datum *values, bool *isnull, Transactio
 static void
 flush_stage_work(BuildState *bs)
 {
-	if (bs->rb->n == 0)
+	Size		alloc_bytes;
+
+	if (bs->rb == NULL || bs->rb->n == 0)
 		return;
+	alloc_bytes = bs->rb->mem_bytes;
 	sift_f2_stage_flush_work(bs->stage, bs->rb, bs->ended, bs->nended);
 	bs->nended = 0;
-	reset_rowbuf(bs);
+	sift_build_rowbuf_reset(bs->rb);
+	sift_col_shred_reset_keys(sift_col_rel(bs->index)->shred);
+	if (alloc_bytes > bs->rb->mem_bytes)
+		sift_mem_release_os(alloc_bytes - bs->rb->mem_bytes);
 }
 
 static void
@@ -336,6 +292,11 @@ build_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool tupl
 		sift_f2_progress_phase(SIFT_F2_PHASE_SCAN);
 	}
 }
+
+typedef struct BuildKey
+{
+	uint8		bytes[SIFT_BOUND_BYTES];
+} BuildKey;
 
 static int
 build_key_cmp(const void *a, const void *b)
@@ -522,8 +483,8 @@ build_ranges(BuildState *bs, IndexInfo *info)
 
 	est_mem_bytes = tuples * mem_bpr;
 	est_comp_bytes = tuples * comp_bpr;
+	bs->est_comp_bytes = est_comp_bytes;
 
-	/* Fast path 1: shredded rows fit in the working build budget across participants. */
 	total_work_budget = Min((double) sift_mem_maint_kb() * 1024.0 * 0.75, (double) bs->budget * bs->nparticipants);
 	if (est_mem_bytes <= total_work_budget)
 	{
@@ -531,7 +492,6 @@ build_ranges(BuildState *bs, IndexInfo *info)
 		MemoryContextDelete(sample_cx);
 		return;
 	}
-	/* Fast path 2: heap order is already monotonic in key_order. */
 	if (sample_is_monotonic(&sample))
 	{
 		MemoryContextSwitchTo(old);
@@ -573,117 +533,10 @@ build_ranges(BuildState *bs, IndexInfo *info)
 		splits[i].id = sift_manifest_split(bs->index, splits[i - 1].id, splits[i - 1].lo, splits[i].lo);
 }
 
-int
-sift_f2_build_ranges(const SiftF2Build *bs, const SiftF2BuildRange **ranges)
+uint64
+sift_f2_build_next_gen(SiftF2Build *bs)
 {
-	*ranges = bs->splits;
-	return bs->ranges;
-}
-
-void
-sift_f2_build_use_ranges(SiftF2Build *bs, const SiftF2BuildRange *ranges, int n)
-{
-	pfree((void *) bs->splits);
-	bs->splits = ranges;
-	bs->ranges = n;
-}
-
-void
-sift_f2_build_refresh_budget(SiftF2Build *bs, int nparticipants, bool is_unique)
-{
-	bs->nparticipants = nparticipants;
-	bs->budget = sift_f2_build_budget(nparticipants, is_unique ? 2 : 1);
-}
-
-void
-sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, int worker_id, int nparticipants,
-						  dsa_area *dsa, SharedFileSet *fileset, SiftF2StageWorkerSlot *slots,
-						  pg_atomic_uint64 *shared_pool_used
-#ifdef SIFT_TESTING
-						  ,SiftF2StageStats *stats
-#endif
-)
-{
-	MemoryContext old = MemoryContextSwitchTo(bs->cx);
-
-	bs->stage = sift_f2_stage_begin(bs->f, bs->splits, bs->ranges, bs->budget, parallel,
-									worker_id, nparticipants, dsa, fileset, slots,
-									shared_pool_used
-#ifdef SIFT_TESTING
-									,stats
-#endif
-		);
-	MemoryContextSwitchTo(old);
-}
-
-void
-sift_f2_build_stage_merge(SiftF2Build *bs, pg_atomic_uint32 *next_part)
-{
-	if (bs->stage == NULL)
-		return;
-	if (next_part != NULL)
-		sift_f2_stage_merge_parallel(bs->stage, bs, next_part);
-	else
-		sift_f2_stage_merge_serial(bs->stage, bs);
-}
-
-void
-sift_f2_build_stage_end(SiftF2Build *bs)
-{
-	if (bs->stage != NULL)
-	{
-		sift_f2_stage_end(bs->stage);
-		bs->stage = NULL;
-	}
-}
-
-void
-sift_f2_build_begin_range(SiftF2Build *bs, int range)
-{
-	bs->range = range;
-	bs->presorted = true;
-}
-
-static bool
-same_lead_key(const SiftRowBuf *rb, const SiftPartSpec *spec, const SiftCell *cells)
-{
-	int			c;
-	int			last = rb->n - 1;
-	const SiftCell *cell;
-
-	if (spec->nsort == 0 || rb->n == 0)
-		return false;
-	c = spec->sort_cols[0];
-	cell = &cells[c];
-	if (rb->isnull[c][last] || cell->isnull)
-		return rb->isnull[c][last] == cell->isnull;
-	if (rb->kinds[c] == SIFT_CELL_INT)
-		return rb->i[c][last] == cell->i;
-	if (rb->kinds[c] == SIFT_CELL_F8)
-		return rb->f[c][last] == cell->f;
-	return rb->slen[c][last] == cell->slen &&
-		memcmp(rb->s[c][last], cell->s, cell->slen) == 0;
-}
-
-void
-sift_f2_build_emit_row(SiftF2Build *bs, uint64 tid, uint32 xmin, uint32 cmin, const uint8 *key,
-					   const SiftCell *cells, const SiftCell *const *elem, const SiftPendDelRec *del)
-{
-	if (bs->rb->n > 0 && (sift_rowbuf_at_cap(bs->rb, 0) ||
-						  (run_full(bs) && (!bs->presorted || bs->rb->n % sift_f2_granule_rows() == 0 ||
-											bs->rb->mem_bytes >= 2 * bs->budget || !same_lead_key(bs->rb, &bs->f->spec, cells)))))
-		write_run(bs);
-	if (del != NULL)
-		add_ended(bs, *del);
-	sift_rowbuf_add(bs->rb, tid, xmin, cmin, 0, key, cells, elem);
-}
-
-void
-sift_f2_build_finish_range(SiftF2Build *bs)
-{
-	write_run(bs);
-	commit_written(bs);
-	bs->presorted = false;
+	return next_gen(bs);
 }
 
 uint64
@@ -731,7 +584,14 @@ sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool pr
 	sift_f2_progress_rows_flush(&bs->tick);
 	if (bs->stage != NULL)
 	{
+		Size		rb_freed;
+
 		flush_stage_work(bs);
+		rb_freed = MemoryContextMemAllocated(bs->rb->cx, true);
+		sift_rowbuf_free(bs->rb);
+		bs->rb = NULL;
+		sift_col_shred_reset_keys(sift_col_rel(bs->index)->shred);
+		sift_mem_release_os(rb_freed);
 		sift_f2_stage_scan_done(bs->stage);
 		return reltuples;
 	}
@@ -928,17 +788,29 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 		{
 			sift_f2_build_refresh_budget(bs, 1, index->rd_index->indisunique);
 			if (bs->ranges > 1)
-				sift_f2_build_stage_begin(bs, false, 0, 1, NULL, NULL, NULL, NULL
+			{
+				Size		pool_cap = sift_f2_stage_pool_cap(bs->budget);
+				bool		direct_spill = temp_file_limit != 0 && bs->est_comp_bytes > (double) pool_cap * 0.8;
+
+				sift_f2_build_stage_begin(bs, false, direct_spill, (Size) bs->est_comp_bytes,
+										  0, 1, NULL, NULL, NULL, NULL
 #ifdef SIFT_TESTING
 										  ,&bs->stage_stats
 #endif
 					);
+			}
 			SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);
 			res->heap_tuples = sift_f2_build_scan(bs, info, NULL, true, NULL);
 			if (bs->stage != NULL)
 			{
+				SiftP1WorkerSummary *p1 = sift_f2_stage_p1_summary(bs->stage);
+				SiftBuildSharedCodecs *sc;
+
 				sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
+				sc = sift_p1_build_shared_codecs(bs->f, SIFT_BUILD_TIER, &p1, NULL, NULL, 1);
+				sift_f2_stage_set_shared_codecs(bs->stage, sc);
 				sift_f2_build_stage_merge(bs, NULL);
+				(void) sift_f2_build_commit_ranged(bs);
 			}
 #ifdef SIFT_TESTING
 			sift_f2_build_set_stats((int64) pg_atomic_read_u64(&bs->stage_stats.temp_bytes), (int64) pg_atomic_read_u64(&bs->stage_stats.temp_files),

@@ -207,9 +207,37 @@ sift_mem_trim_if_free(Size min_free_bytes)
 }
 
 void
+sift_mem_delete_release(MemoryContext cx)
+{
+	Size		freed = MemoryContextMemAllocated(cx, true);
+
+	MemoryContextDelete(cx);
+	sift_mem_release_os(freed);
+}
+
+void
 sift_mem_release_os(Size freed_bytes)
 {
+	Size		maint_bytes = (Size) sift_mem_maint_kb() * 1024;
+	Size		peak_thresh = maint_bytes <= ((Size) 4 << 20)
+		? Max((Size) 256 * 1024, maint_bytes / 4)
+		: Max(TRIM_PEAK_BYTES, Min((Size) 16 * 1024 * 1024, maint_bytes / 16));
+	Size		accum_thresh = maint_bytes <= ((Size) 4 << 20)
+		? peak_thresh * 2
+		: Max(TRIM_ACCUM_BYTES, peak_thresh * 2);
+
+	if (freed_bytes == 0)
+		return;
 	trim_accum += freed_bytes;
-	if (freed_bytes >= TRIM_PEAK_BYTES || trim_accum >= TRIM_ACCUM_BYTES)
+	if (freed_bytes >= peak_thresh || trim_accum >= accum_thresh)
+	{
+#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 33)
+		if (maint_bytes <= ((Size) 4 << 20) || mallinfo2().fordblks >= TRIM_PEAK_BYTES)
+			sift_mem_trim_os();
+		else
+			trim_accum = 0;
+#else
 		sift_mem_trim_os();
+#endif
+	}
 }

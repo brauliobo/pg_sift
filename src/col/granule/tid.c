@@ -329,13 +329,60 @@ put_blk_bitmap(StringInfo s, const uint32 *blk, int n, const SiftChunkOpts *opt,
 	return true;
 }
 
+extern void sift_tid_plan_begin(uint8 mode, uint8 guessed);
+extern void sift_tid_plan_end(uint8 *mode_out, uint8 *guessed_out);
+
+static bool tid_plan_active = false;
+static uint8 tid_plan_mode = 0;
+static uint8 tid_plan_guessed = 0;
+static uint8 tid_last_mode = 0;
+static uint8 tid_last_guessed = 0;
+
+void
+sift_tid_plan_begin(uint8 mode, uint8 guessed)
+{
+	tid_plan_active = true;
+	tid_plan_mode = mode;
+	tid_plan_guessed = guessed;
+	tid_last_mode = 0;
+	tid_last_guessed = 0;
+}
+
+void
+sift_tid_plan_end(uint8 *mode_out, uint8 *guessed_out)
+{
+	if (mode_out != NULL)
+		*mode_out = tid_last_mode;
+	if (guessed_out != NULL)
+		*guessed_out = tid_last_guessed;
+	tid_plan_active = false;
+	tid_plan_mode = 0;
+	tid_plan_guessed = 0;
+}
+
 static void
 put_offsets(StringInfo s, const uint32 *blk, const int64 *offs, int n, const SiftChunkOpts *opt, uint8 *flags)
 {
 	StringInfoData raw,
 				guessed;
-	int64	   *miss = sift_alloc(n * sizeof(int64));
+	int64	   *miss;
 
+	if (tid_plan_active && tid_plan_mode >= 1 && tid_plan_mode <= 5 && tid_plan_mode != 4)
+	{
+		if (tid_plan_guessed)
+		{
+			miss = sift_alloc(n * sizeof(int64));
+			for (int i = 0; i < n; i++)
+				miss[i] = (int64) sift_zigzag(offs[i] - offset_guess(blk, offs, i));
+			sift_put_cc_ints(s, miss, n, opt);
+			*flags |= SIFT_TID_OFFS_GUESSED;
+			sift_free(miss);
+		}
+		else
+			sift_put_cc_ints(s, offs, n, opt);
+		return;
+	}
+	miss = sift_alloc(n * sizeof(int64));
 	for (int i = 0; i < n; i++)
 		miss[i] = (int64) sift_zigzag(offs[i] - offset_guess(blk, offs, i));
 	sift_sb_init(&raw);
@@ -394,7 +441,8 @@ sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, c
 		blk[i] = (uint32) (tid[i] >> 16);
 	}
 	sift_sb_init(&tail);
-	put_offsets(&tail, blk, offs, n, opt, &oflags);
+	if (!(tid_plan_active && tid_plan_mode == 4))
+		put_offsets(&tail, blk, offs, n, opt, &oflags);
 	for (int k = 0; k < TID_NMODES; k++)
 	{
 		sift_sb_init(&m[k].body);
@@ -405,7 +453,12 @@ sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, c
 	}
 	m[3].ok = cold;
 	m[4].ok = cold;
-	if (opt->tier == SIFT_TIER_HOT_L0)
+	if (tid_plan_active && tid_plan_mode >= 1 && tid_plan_mode <= TID_NMODES)
+	{
+		for (int k = 0; k < TID_NMODES; k++)
+			m[k].ok = (k == (int) tid_plan_mode - 1) && (k < 3 || cold);
+	}
+	else if (opt->tier == SIFT_TIER_HOT_L0)
 	{
 		bool		clustered = adjacent_blocks(blk, n) * 10 >= (n - 1) * 7;
 
@@ -438,6 +491,17 @@ sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, c
 			best = sz;
 		}
 	}
+	if (pick < 0)
+	{
+		pick = 2;
+		m[2].ok = true;
+		m[2].hdr.param0 = SIFT_TID_MINI;
+		put_pfor_mini(&m[2].body, blk, n, &m[2].hdr.n_patches);
+		if (cold && zstd_frames(&m[2].body))
+			m[2].hdr.flags |= SIFT_TID_PFOR_ZSTD;
+	}
+	tid_last_mode = (uint8) (pick + 1);
+	tid_last_guessed = (oflags & SIFT_TID_OFFS_GUESSED) ? 1 : 0;
 	m[3].hdr.flags &= (uint8) ~SIFT_TID_OFFS_GUESSED;
 	sift_sb_append(s, (char *) &m[pick].hdr, sizeof(SiftTidBlockHeader));
 	sift_sb_append(s, m[pick].body.data, m[pick].body.len);

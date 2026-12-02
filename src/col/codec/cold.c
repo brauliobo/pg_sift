@@ -253,6 +253,24 @@ delta_stats(const int64 *v, uint32 n, int64 *dmin, uint64 *drange)
 	*drange = (uint64) hi - (uint64) lo;
 }
 
+extern void sift_cc_cold_pin(uint8 tag);
+extern uint8 sift_cc_cold_last_tag(void);
+
+static uint8 pinned_cold_leaf = 0;
+static uint8 last_cold_tag = 0;
+
+void
+sift_cc_cold_pin(uint8 tag)
+{
+	pinned_cold_leaf = tag;
+}
+
+uint8
+sift_cc_cold_last_tag(void)
+{
+	return last_cold_tag;
+}
+
 /*
  * The leaf node at out->data[start..] (frame of reference of W bits, plain bytes or vertical delta) is final or replaced by the byte-aligned twin, a byte-wise delta or the byte planes,
  * whichever is the smallest after the wrapper of the policy; then wrapped. Returns the tag of the node before any wrapper.
@@ -266,6 +284,7 @@ cc_cold_leaf(const CcW *w, StringInfo out, int start, const int64 *v, uint32 n, 
 	uint32		B = width_of(range);
 	/* STOR[STOR-CODEC-06]: the deepest cold level (no fast decode) takes a byte-wise delta or byte planes for a 3% gain, the others for 8% (granule_int/num) */
 	int			gain = w->pol->fast_decode ? CC_COLD_GAIN_PCT : CC_COLD_GAIN_L2_PCT;
+	uint8		pin = pinned_cold_leaf;
 
 	sift_sb_init(&pk.node);
 	sift_sb_append(&pk.node, out->data + start, out->len - start);
@@ -280,7 +299,38 @@ cc_cold_leaf(const CcW *w, StringInfo out, int start, const int64 *v, uint32 n, 
 			pk.size = CC_NHDR + CC_RUP8(z.len);
 		}
 	}
-	if (tag == SIFT_CCN_FORBIT && (W <= 16 || (more && range <= 0xFFFFFFFFu)))
+	if (pin != 0 && pin != tag)
+	{
+		if (pin == SIFT_CCN_FORBYTE && tag == SIFT_CCN_FORBIT && (W <= 16 || (more && range <= 0xFFFFFFFFu)))
+		{
+			sift_sb_init(&cand);
+			cc_emit_forbyte(&cand, v, n, min, B);
+			pick_offer(&pk, &cand, SIFT_CCN_FORBYTE, W <= 16 ? 0 : gain, false);
+			goto done;
+		}
+		if (pin == SIFT_CCN_DELTA_BYTE && more)
+		{
+			int64		dmin;
+			uint64		drange;
+
+			delta_stats(v, n, &dmin, &drange);
+			if (drange <= 0xFFFFFFFFu)
+			{
+				dbyte_node(&cand, v, n, dmin, width_of(drange));
+				pick_offer(&pk, &cand, SIFT_CCN_DELTA_BYTE, gain, true);
+				goto done;
+			}
+		}
+		if (pin == SIFT_CCN_BSS && more && B >= 2)
+		{
+			bss_node(&cand, v, n, min, B);
+			pick_offer(&pk, &cand, SIFT_CCN_BSS, gain, true);
+			goto done;
+		}
+	}
+	if (pin == tag && pin != 0)
+		goto done;
+	if (tag == SIFT_CCN_FORBIT && ((W > 4 && W <= 16) || (more && W > 4 && range <= 0xFFFFFFFFu)))
 	{
 		sift_sb_init(&cand);
 		cc_emit_forbyte(&cand, v, n, min, B);
@@ -292,7 +342,7 @@ cc_cold_leaf(const CcW *w, StringInfo out, int start, const int64 *v, uint32 n, 
 		uint64		drange;
 
 		delta_stats(v, n, &dmin, &drange);
-		if (drange <= 0xFFFFFFFFu)
+		if (drange <= 0xFFFFFFFFu && width_of(drange) < B)
 		{
 			dbyte_node(&cand, v, n, dmin, width_of(drange));
 			pick_offer(&pk, &cand, SIFT_CCN_DELTA_BYTE, gain, true);
@@ -303,6 +353,8 @@ cc_cold_leaf(const CcW *w, StringInfo out, int start, const int64 *v, uint32 n, 
 			pick_offer(&pk, &cand, SIFT_CCN_BSS, gain, true);
 		}
 	}
+done:
+	last_cold_tag = (uint8) pk.tag;
 	out->len = start;
 	out->data[start] = 0;
 	if (pk.z.buf)

@@ -114,6 +114,12 @@ StaticAssertDecl(sizeof(SiftPointHdr) == 8, "the point directory header is 8 byt
 StaticAssertDecl(sizeof(SiftPointCol) == 32, "a key of the point directory is 32 bytes");
 StaticAssertDecl(offsetof(SiftPointCol, key_kind) == 8 && offsetof(SiftPointCol, log2_buckets) == 12 && offsetof(SiftPointCol, off_entries) == 24, "the layout of a key of the point directory");
 
+/* The bytes of a key of n rows in the section, its SiftPointCol included */
+extern uint64 sift_point_col_bytes(uint32 n);
+
+/* Appends the buckets and entries of a key of n rows (their hashes and refs) to out, and sets the offsets, sizes and flags of col */
+extern void sift_point_col_put(const uint64 *hashes, const uint32 *refs, uint32 n, StringInfo out, SiftPointCol *col);
+
 /* Whether adding cost bytes to spent bytes stays within both SIFT_POINT_MAX_PCT of part_bytes and MaxAllocSize - 1024 */
 extern bool sift_point_dir_fits(uint64 spent, uint64 cost, uint64 part_bytes, int out_len);
 

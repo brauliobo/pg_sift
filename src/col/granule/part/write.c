@@ -370,14 +370,18 @@ sample_f8_codecs(const SiftRows *rows, const int *gstart, int ng, SiftCompressTi
 	for (int c = 0; c < rows->ncols; c++)
 	{
 		const SiftColIn *col = &rows->cols[c];
+		const uint32 *eoff = col->group1 > 0 ? rows->cols[col->group1 - 1].eoff : NULL;
+		int			n0 = eoff != NULL ? (int) (eoff[gstart[1]] - eoff[0]) : gstart[1];
+		int			last_from = eoff != NULL ? (int) eoff[gstart[ng - 1]] : gstart[ng - 1];
+		int			last_n = eoff != NULL ? (int) (eoff[gstart[ng]] - eoff[gstart[ng - 1]]) : (gstart[ng] - gstart[ng - 1]);
 		SiftColIn	last;
 		uint8		first;
 
-		if (col->kind != SIFT_CELL_F8 || col->group1 > 0)
+		if (col->kind != SIFT_CELL_F8)
 			continue;
-		first = sift_granule_sample_f8(col, gstart[1], tier, rows->compress_alg);
-		last = sift_colin_slice(col, gstart[ng - 1]);
-		if (first != 0 && first == sift_granule_sample_f8(&last, gstart[ng] - gstart[ng - 1], tier, rows->compress_alg))
+		first = sift_granule_sample_f8(col, n0, tier, rows->compress_alg);
+		last = sift_colin_slice(col, last_from);
+		if (first != 0 && first == sift_granule_sample_f8(&last, last_n, tier, rows->compress_alg))
 			codec[c] = first;
 	}
 	return codec;
@@ -651,7 +655,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	if (rows->defaults_len > 0)
 		sift_part_add_section(secs, &nsec, SEC_SCHEMA_DEFAULTS, 0, rows->defaults, rows->defaults_len, false);
 	sift_part_add_section(secs, &nsec, SEC_GRANULE_DIR, SIFT_SEC_FLAG_REQUIRED, dir, (uint64) ng * sizeof(SiftGranuleDesc), false);
-	sift_part_add_section(secs, &nsec, SEC_GRANULES, SIFT_SEC_FLAG_REQUIRED, gdata.data, gdata.len, false);
+	sift_part_add_section(secs, &nsec, SEC_GRANULES, SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_NO_CRC, gdata.data, gdata.len, false);
 	if (dictsec.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_DICTS, SIFT_SEC_FLAG_REQUIRED, dictsec.data, dictsec.len, false);
 	if (vers.len > 0)

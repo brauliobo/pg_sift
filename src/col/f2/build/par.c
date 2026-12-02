@@ -12,10 +12,13 @@
 #include "col/am.h"
 #include "col/dsmreg.h"
 #include "col/granule/granule.h"
+#include "col/f2/build/p1_summary.h"
 #include "col/f2/build/par.h"
 #include "col/f2/build/stage.h"
+#include "col/f2/build/stream_write.h"
 #include "col/f2/uniq/unique.h"
 #include "core/f2/gate.h"
+#include "core/f2/manifest/manifest.h"
 #include "core/f2/progress.h"
 #include "core/memtrack.h"
 #include "core/parbuild.h"
@@ -28,12 +31,18 @@ typedef struct F2BuildShared
 	int			nparticipants;
 	Size		sort_offset;
 	Size		range_offset;
+	Size		range_parts_offset;
 	Size		dsa_offset;
 	Size		dsa_size;
 	int			dsa_tranche;
 	int			range_count;
+	Size		est_worker_stage_bytes;
+	bool		direct_spill;
 	int			launched;
 	int			scanned;
+	bool		codecs_ready;
+	dsa_pointer shared_codecs_dp;
+	Size		shared_codecs_len;
 	bool		tiny;
 	SiftF2BuildGens gens;
 	SharedFileSet fileset;
@@ -51,6 +60,7 @@ typedef struct F2BuildShared
 } F2BuildShared;
 
 #define SCAN_OF(sh) ((ParallelTableScanDesc) ((char *) (sh) + BUFFERALIGN(sizeof(F2BuildShared))))
+#define RANGE_OUT_OF(sh) ((SiftF2BuildRangeOut *) ((char *) (sh) + (sh)->range_parts_offset))
 
 /* The slot of the participant in the hands of the build: the leader's is the first */
 static SiftF2BuildHand *
@@ -99,6 +109,78 @@ await(F2BuildShared *sh, const int *count, bool scanning)
 	ConditionVariableCancelSleep();
 }
 
+static void
+leader_publish_codecs(F2BuildShared *sh, SiftF2Build *leader, SiftF2StageWorkerSlot *slots, dsa_area *dsa)
+{
+	int			npart = sh->launched + 1;
+	SiftP1WorkerSummary **local_sums = palloc0((Size) npart * sizeof(SiftP1WorkerSummary *));
+	const void **blobs = palloc0((Size) npart * sizeof(const void *));
+	Size	   *lens = palloc0((Size) npart * sizeof(Size));
+	SiftBuildSharedCodecs *sc;
+	void	   *sc_blob;
+	Size		sc_len = 0;
+	dsa_pointer sc_dp;
+
+	local_sums[0] = sift_f2_build_stage_p1_summary(leader);
+	for (int w = 1; w < npart; w++)
+	{
+		if (slots[w].p1_dp != InvalidDsaPointer)
+		{
+			blobs[w] = dsa_get_address(dsa, slots[w].p1_dp);
+			lens[w] = slots[w].p1_len;
+		}
+	}
+	sc = sift_p1_build_shared_codecs(sift_f2_build_rel(leader), SIFT_TIER_COLD_L2,
+									 local_sums, blobs, lens, npart);
+	for (int w = 1; w < npart; w++)
+	{
+		if (slots[w].p1_dp != InvalidDsaPointer)
+		{
+			dsa_free(dsa, slots[w].p1_dp);
+			slots[w].p1_dp = InvalidDsaPointer;
+		}
+	}
+	pfree(local_sums);
+	pfree(blobs);
+	pfree(lens);
+	sc_blob = sift_shared_codecs_serialize(sc, &sc_len);
+	sc_dp = dsa_allocate(dsa, sc_len);
+	memcpy(dsa_get_address(dsa, sc_dp), sc_blob, sc_len);
+	pfree(sc_blob);
+	sift_f2_build_stage_set_shared_codecs(leader, sc);
+
+	SpinLockAcquire(&sh->mutex);
+	sh->shared_codecs_dp = sc_dp;
+	sh->shared_codecs_len = sc_len;
+	sh->codecs_ready = true;
+	SpinLockRelease(&sh->mutex);
+	ConditionVariableBroadcast(&sh->ready_cv);
+}
+
+static void
+worker_await_codecs(F2BuildShared *sh, SiftF2Build *bs, dsa_area *dsa)
+{
+	SiftBuildSharedCodecs *sc;
+
+	ConditionVariablePrepareToSleep(&sh->ready_cv);
+	for (;;)
+	{
+		bool		done;
+
+		SpinLockAcquire(&sh->mutex);
+		done = sh->codecs_ready;
+		SpinLockRelease(&sh->mutex);
+		if (done)
+			break;
+		ConditionVariableSleep(&sh->ready_cv, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+	}
+	ConditionVariableCancelSleep();
+	sc = sift_shared_codecs_deserialize(sift_f2_build_rel(bs),
+										dsa_get_address(dsa, sh->shared_codecs_dp),
+										sh->shared_codecs_len);
+	sift_f2_build_stage_set_shared_codecs(bs, sc);
+}
+
 /* A synchronized scan starts in the middle of the heap: the participants take blocks in the order of the heap whatever else is reading it */
 static void
 init_scan(Relation heap, F2BuildShared *sh, Snapshot snapshot)
@@ -141,6 +223,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	int			nranges = sift_f2_build_ranges(leader, &ranges);
 	bool		ranged = nranges > 1;
 	Size		range_offset;
+	Size		range_parts_offset;
 	Size		dsa_offset;
 	Size		dsa_size = 0;
 	Size		shared_size;
@@ -154,7 +237,8 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	ldr = sift_par_enter(info->ii_Concurrent);
 	scan_end = BUFFERALIGN(add_size(BUFFERALIGN(sizeof(F2BuildShared)), table_parallelscan_estimate(heap, ldr->snapshot)));
 	range_offset = MAXALIGN(add_size(scan_end, sort_bytes));
-	dsa_offset = MAXALIGN(add_size(range_offset, ranged ? mul_size(nranges, sizeof(*ranges)) : 0));
+	range_parts_offset = MAXALIGN(add_size(range_offset, ranged ? mul_size(nranges, sizeof(*ranges)) : 0));
+	dsa_offset = MAXALIGN(add_size(range_parts_offset, ranged ? mul_size(nranges, sizeof(SiftF2BuildRangeOut)) : 0));
 	if (ranged)
 		dsa_size = MAXALIGN(Max((Size) (64 * 1024), dsa_minimum_size()));
 	shared_size = add_size(dsa_offset, dsa_size);
@@ -165,20 +249,35 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		.common = {RelationGetRelid(heap), RelationGetRelid(index), info->ii_Concurrent},
 		.nparticipants = nworkers + 1,
 		.range_offset = range_offset,
+		.range_parts_offset = range_parts_offset,
 		.dsa_offset = dsa_offset,
 		.dsa_size = dsa_size,
-		.range_count = nranges
+		.range_count = nranges,
+		.shared_codecs_dp = InvalidDsaPointer
 	};
 	SpinLockInit(&sh->mutex);
 	ConditionVariableInit(&sh->ready_cv);
 	if (ranged)
 	{
 		void	   *dsa_place = (char *) sh + dsa_offset;
-		Size		pool_cap = sift_f2_stage_pool_cap(sift_f2_build_budget(sh->nparticipants, info->ii_Unique ? 2 : 1));
+		Size		worker_budget = sift_f2_build_budget(sh->nparticipants, info->ii_Unique ? 2 : 1);
+		Size		pool_cap = sift_f2_stage_pool_cap(worker_budget);
+		Size		total_pool_cap = Min(pool_cap * (Size) sh->nparticipants,
+										 Max((Size) 64 * 1024, (Size) sift_mem_maint_kb() * 1024 * 3 / 4));
+		double		est_comp = sift_f2_build_est_comp_bytes(leader);
 		Size		init_seg = Max(DSA_MIN_SEGMENT_SIZE, Min(DSA_DEFAULT_INIT_SEGMENT_SIZE, pool_cap));
 		dsa_area   *init_dsa;
+		uint64		first_gen;
 
-		memcpy((char *) sh + range_offset, ranges, nranges * sizeof(*ranges));
+		sh->direct_spill = temp_file_limit != 0 && est_comp > (double) total_pool_cap * 0.8;
+		sh->est_worker_stage_bytes = (Size) (est_comp / (double) sh->nparticipants);
+		first_gen = sift_manifest_new_gen(index, nranges);
+		pg_atomic_init_u64(&sh->gens.next, first_gen);
+		sh->gens.end = first_gen + (uint64) nranges;
+		memcpy((char *) sh + range_offset, ranges, (Size) nranges * sizeof(*ranges));
+		memset(RANGE_OUT_OF(sh), 0, (Size) nranges * sizeof(SiftF2BuildRangeOut));
+		for (int i = 0; i < nranges; i++)
+			RANGE_OUT_OF(sh)[i].dels_dp = InvalidDsaPointer;
 		memset(ldr->parts, 0, parts_size);
 		SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
 		pg_atomic_init_u32(&sh->next_part, 0);
@@ -214,7 +313,10 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		if (ranged)
 		{
 			dsa = dsa_attach_in_place((char *) sh + dsa_offset, ldr->pcxt->seg);
-			sift_f2_build_stage_begin(leader, true, 0, sh->nparticipants, dsa, &sh->fileset, ldr->parts, &sh->pool_used
+			sift_f2_build_share(leader, NULL, &sh->gens);
+			sift_f2_build_use_range_out(leader, RANGE_OUT_OF(sh));
+			sift_f2_build_stage_begin(leader, true, sh->direct_spill, sh->est_worker_stage_bytes,
+									  0, sh->nparticipants, dsa, &sh->fileset, ldr->parts, &sh->pool_used
 #ifdef SIFT_TESTING
 									  ,&sh->stage_stats
 #endif
@@ -233,6 +335,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 			arrive(sh, &sh->scanned);
 			await(sh, &sh->scanned, true);
 			sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
+			leader_publish_codecs(sh, leader, ldr->parts, dsa);
 			sift_f2_build_stage_merge(leader, &sh->next_part);
 			if (sift_f2_build_tiny(leader))
 			{
@@ -250,7 +353,15 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		}
 		sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 		if (ranged)
+		{
+			(void) sift_f2_build_commit_ranged(leader);
+			if (sh->shared_codecs_dp != InvalidDsaPointer)
+			{
+				dsa_free(dsa, sh->shared_codecs_dp);
+				sh->shared_codecs_dp = InvalidDsaPointer;
+			}
 			sift_f2_build_note_tiny(leader, sh->tiny);
+		}
 		else
 			sift_f2_build_commit_hands(leader, ldr->parts, sh->nparticipants);
 		res->heap_tuples = reltuples + sh->reltuples;
@@ -303,10 +414,13 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 		if (ranged)
 		{
 			sift_f2_build_use_ranges(bs, (const SiftF2BuildRange *) ((const char *) sh + sh->range_offset), sh->range_count);
+			sift_f2_build_use_range_out(bs, RANGE_OUT_OF(sh));
+			sift_f2_build_share(bs, NULL, &sh->gens);
 			SharedFileSetAttach(&sh->fileset, seg);
 			sift_tranche_register(sh->dsa_tranche, SIFT_STAGE_DSA_TRANCHE);
 			dsa = dsa_attach_in_place((char *) sh + sh->dsa_offset, seg);
-			sift_f2_build_stage_begin(bs, true, ParallelWorkerNumber + 1, sh->nparticipants, dsa, &sh->fileset, w.parts, &sh->pool_used
+			sift_f2_build_stage_begin(bs, true, sh->direct_spill, sh->est_worker_stage_bytes,
+									  ParallelWorkerNumber + 1, sh->nparticipants, dsa, &sh->fileset, w.parts, &sh->pool_used
 #ifdef SIFT_TESTING
 									  ,&sh->stage_stats
 #endif
@@ -327,6 +441,7 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 		{
 			arrive(sh, &sh->scanned);
 			await(sh, &sh->scanned, true);
+			worker_await_codecs(sh, bs, dsa);
 			sift_f2_build_stage_merge(bs, &sh->next_part);
 			if (sift_f2_build_tiny(bs))
 			{

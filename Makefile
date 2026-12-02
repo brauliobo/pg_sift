@@ -23,7 +23,7 @@ regress-results-dirs: ; @mkdir -p $(sort $(addprefix test/results/,$(dir $(REGRE
 
 # Portable baseline: SIMD kernels opt in per function with target attributes.
 # -ffp-contract=off keeps scalar and SIMD scores bit-identical.
-# -MMD records header dependencies (a .d beside each object) so a header edit rebuilds its users.
+# -MMD -MP records header dependencies (a .d beside each object) so a header edit rebuilds its users and a removed header does not stop the build.
 # SIFT_FAST_DEBUG=1 builds with -g1 (line tables, enough for backtraces) instead of -g: smaller objects, a faster link; the optimization is the same.
 # SIFT_CCACHE=auto (default): compile through ccache when it is installed; SIFT_CCACHE=0 runs the compiler itself. The checkout and the build directory are always mapped
 # to fixed prefixes, so that the debug info and __FILE__ do not tell the checkouts apart or hold the path of the machine that built the library.
@@ -34,7 +34,7 @@ SIFT_CCACHE ?= auto
 SIFT_USE_CCACHE := $(and $(filter-out 0,$(SIFT_CCACHE)),$(shell command -v ccache 2>/dev/null))
 export CCACHE_BASEDIR ?= $(CURDIR)
 SIFT_PREFIX_MAP = -ffile-prefix-map=$(abspath $(SIFT_SRCDIR))=.
-PG_CFLAGS = -O2 $(if $(filter-out 0,$(SIFT_FAST_DEBUG)),-g1,-g) $(SIFT_PREFIX_MAP) -ffp-contract=off -MMD -Wno-declaration-after-statement -Werror=implicit-function-declaration -pthread $(SIFT_BASE_ISA)
+PG_CFLAGS = -O2 $(if $(filter-out 0,$(SIFT_FAST_DEBUG)),-g1,-g) $(SIFT_PREFIX_MAP) -ffp-contract=off -MMD -MP -Wno-declaration-after-statement -Werror=implicit-function-declaration -pthread $(SIFT_BASE_ISA)
 SHLIB_LINK += -pthread
 # PGXS inherits -flto=auto from some distributions' pg_config: a link step that starts one job per core.
 # Off by default; SIFT_LTO=1 enables it with at most 4 jobs. Switching it needs `make clean`.

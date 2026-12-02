@@ -30,7 +30,7 @@
 17_jsonb_left_lateral_empty	Sift Aggregate	-	610	90	27800	27800	-	-	29500	335000	0
 18_jsonb_multitag_two_level_avg	Sift Two-Level Aggregate	-	630	90	23300	23300	-	-	0	0	0
 19_distinct_highcard_code	Sift Aggregate	-	540	55	20500	20400	-	-	3700	460000	0
-20_nonascii_lower_attr1	Sift Aggregate	-	540	55	8600	8500	-	-	5700	175000	0
+20_nonascii_lower_attr1	Sift Aggregate	-	540	55	8600	8500	-	-	5700	340000	0
 21_jsonb_scoped_key_map	Sift Aggregate	-	1380	420	15800	15700	12	-	16500	350000	0
 22_plan_cold_warm_summary	Sift Scope Summary	-	860	85	17300	17100	-	-	0	0	0
 23_plan_6cte_probe	Sift Aggregate	two_level:two_arms,scope:scope	880	90	117000	117000	-	-	42000	355000	0

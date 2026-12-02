@@ -88,6 +88,8 @@ extern MemoryContext sift_mem_generation_create(MemoryContext parent, const char
 
 /* after a context tree that held freed_bytes is deleted: gives the heap back to the system once enough has been freed, never inside a loop */
 extern void sift_mem_release_os(Size freed_bytes);
+/* deletes cx and gives the heap it held back to the system as sift_mem_release_os does */
+extern void sift_mem_delete_release(MemoryContext cx);
 /* hands the free heap of the process back to the system now */
 extern void sift_mem_trim_os(void);
 /* the same when the process heap holds at least min_free_bytes of free chunks (glibc; elsewhere nothing) */

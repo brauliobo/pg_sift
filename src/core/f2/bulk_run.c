@@ -4,6 +4,7 @@
 
 #include "core/extlock.h"
 #include "core/f2/bulk_run.h"
+#include "core/f2/fsm/int.h"
 #include "core/maint/maint.h"
 
 struct SiftBulkRun
@@ -86,6 +87,79 @@ extend_run_extents(Relation rel, const SiftExtent *ext, int next, SiftExtent *fr
 	}
 	pfree(sorted);
 	return nfresh;
+}
+
+SiftBulkRun *
+sift_bulk_run_start_fresh(Relation rel, const SiftExtent *ext, int next)
+{
+	SiftBulkRun *run;
+	SiftExtent *fresh;
+
+	if (next <= 0 || RelationUsesLocalBuffers(rel) || !sift_maint_file_is_new(rel))
+		return NULL;
+	fresh = palloc(next * sizeof(SiftExtent));
+	memcpy(fresh, ext, next * sizeof(SiftExtent));
+	run = palloc0(sizeof(SiftBulkRun));
+	run->fresh = fresh;
+	run->nfresh = next;
+	run->state = smgr_bulk_start_rel(rel, MAIN_FORKNUM);
+	return run;
+}
+
+void
+sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, SiftBulkRun **run_out)
+{
+	FsmCtx		c;
+	BlockNumber hw;
+	BlockNumber eof;
+	SMgrRelation smgr;
+	SiftXlog	x;
+
+	if (want_blocks == 0 || RelationUsesLocalBuffers(rel) || !sift_maint_file_is_new(rel))
+	{
+		*out = want_blocks > 0 ? sift_fsm_alloc(rel, want_blocks) : (SiftExtent) {0};
+		if (run_out != NULL)
+			*run_out = NULL;
+		return;
+	}
+	c = sift_fsm_ctx_open(rel);
+	hw = sift_fsm_high_water(&c);
+	if ((uint64) hw + want_blocks >= SIFT_F2_LOCK_FLOOR)
+	{
+		sift_fsm_ctx_close(&c);
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(rel), SIFT_F2_LOCK_FLOOR),
+						errhint("Split the table, or partition it, so that each index is smaller.")));
+	}
+	sift_test_check_disk_full(hw + want_blocks);
+	eof = sift_main_nblocks(rel);
+	if (eof < hw)
+		UnlockReleaseBuffer(sift_extend_zeroed_to(rel, hw));
+	smgr = RelationGetSmgr(rel);
+	sift_extension_lock(rel);
+	PG_TRY();
+	{
+		eof = smgrnblocks(smgr, MAIN_FORKNUM);
+		if ((uint64) eof + want_blocks >= SIFT_F2_LOCK_FLOOR)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(rel), SIFT_F2_LOCK_FLOOR),
+							errhint("Split the table, or partition it, so that each index is smaller.")));
+		sift_test_check_disk_full(eof + want_blocks);
+		smgrzeroextend(smgr, MAIN_FORKNUM, eof, want_blocks, false);
+		x = sift_xlog_start(rel);
+		sift_fsm_set_high_water(&c, &x, eof + want_blocks);
+		sift_xlog_finish(&x);
+	}
+	PG_FINALLY();
+	{
+		if (sift_extension_held())
+			sift_extension_unlock(rel);
+		sift_fsm_ctx_close(&c);
+	}
+	PG_END_TRY();
+	*out = (SiftExtent) {.start = eof,.nblocks = want_blocks};
+	if (run_out != NULL)
+		*run_out = sift_bulk_run_start_fresh(rel, out, 1);
 }
 
 SiftBulkRun *
