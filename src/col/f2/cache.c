@@ -14,6 +14,7 @@
 #include "col/f2/meta.h"
 #include "col/f2/cache.h"
 #include "col/f2/cube/map_meas.h"
+#include "col/f2/scope/scope.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 #include "core/cachebudget.h"
@@ -28,6 +29,10 @@ typedef struct SiftPlanScopeMap
 	uint64		meta_gen;
 	uint32		schema_hash;
 	SiftScopeMapMeasures maps;
+	int			ndims;
+	SiftScopeLayoutDim dims[SIFT_SCOPE_LAYOUT_DIMS];
+	int			nrollups;
+	SiftScopeLayoutRollup rollups[SIFT_SCOPE_LAYOUT_ROLLUPS];
 } SiftPlanScopeMap;
 
 #ifdef SIFT_TESTING
@@ -688,7 +693,7 @@ sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view,
 }
 
 bool
-sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, SiftScopeMapMeasures *out)
+sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, SiftScopeMapMeasures *out, SiftF2ScopeLayout *dims_out)
 {
 	if (snap->scope_maps == NULL)
 		return false;
@@ -700,6 +705,13 @@ sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 		{
 			*schema_hash = m->schema_hash;
 			*out = m->maps;
+			if (dims_out != NULL)
+			{
+				dims_out->ndims = m->ndims;
+				memcpy(dims_out->dims, m->dims, sizeof(m->dims));
+				dims_out->nrollups = m->nrollups;
+				memcpy(dims_out->rollups, m->rollups, sizeof(m->rollups));
+			}
 			return true;
 		}
 	}
@@ -707,7 +719,7 @@ sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 }
 
 void
-sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const SiftScopeMapMeasures *maps)
+sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const SiftScopeMapMeasures *maps, const SiftF2ScopeLayout *dims)
 {
 	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
 
@@ -724,6 +736,13 @@ sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 		{
 			s->scope_maps[i] = (SiftPlanScopeMap) {.scope_ord = (uint16) ord,.loaded = true,.meta_gen = meta_gen,
 			.schema_hash = schema_hash,.maps = *maps};
+			if (dims != NULL)
+			{
+				s->scope_maps[i].ndims = dims->ndims;
+				memcpy(s->scope_maps[i].dims, dims->dims, sizeof(dims->dims));
+				s->scope_maps[i].nrollups = dims->nrollups;
+				memcpy(s->scope_maps[i].rollups, dims->rollups, sizeof(dims->rollups));
+			}
 			return;
 		}
 }

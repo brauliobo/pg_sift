@@ -85,6 +85,17 @@ typedef struct SiftScopeEntityMonthEntry
 #define SIFT_ENT_MONTH_FENCE	256
 #define SIFT_ENT_MONTH_MIN_ROWS	64		/* the rows of a full build each entry of the summary must stand for on average, or reading them costs less */
 
+#define SIFT_SCOPE_DIM_NULL		PG_INT64_MIN
+#define SIFT_SCOPE_DIM_DICT_NULL	(-1)
+#define SIFT_SCOPE_DIM_DICT_UNSEEN	(-2)
+
+typedef struct SiftScopeDimsMetaHdr
+{
+	uint16		ndims;
+	uint16		nrollups;
+	uint32		pad;
+} SiftScopeDimsMetaHdr;
+
 typedef struct SiftScopeDimDesc
 {
 	int16		leaf;
@@ -339,6 +350,7 @@ StaticAssertDecl(sizeof(SiftScopeExclKey) == 56, "SiftScopeExclKey size");
 StaticAssertDecl(sizeof(SiftScopeExclFooter) == 48, "SiftScopeExclFooter size");
 StaticAssertDecl(sizeof(SiftScopeEntityMonthHeader) == 40, "SiftScopeEntityMonthHeader size");
 StaticAssertDecl(sizeof(SiftScopeEntityMonthEntry) == 24, "SiftScopeEntityMonthEntry size");
+StaticAssertDecl(sizeof(SiftScopeDimsMetaHdr) == 8, "SiftScopeDimsMetaHdr size");
 StaticAssertDecl(sizeof(SiftScopeDimDesc) == 24, "SiftScopeDimDesc size");
 
 #endif							/* SIFT_COL_CUBE_RECORD_H */

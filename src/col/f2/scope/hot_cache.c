@@ -484,7 +484,7 @@ dv_key_base_eq(const SiftDvDeltaKey *a, const SiftDvDeltaKey *b)
 	return RelFileLocatorEquals(a->locator, b->locator) &&
 		a->part_gen == b->part_gen && a->dv_gen == b->dv_gen &&
 		a->dv_lsn == b->dv_lsn && a->dv_count == b->dv_count && a->dv_pages == b->dv_pages &&
-		a->ord == b->ord && a->excl_key == b->excl_key;
+		a->ord == b->ord && a->meta_gen == b->meta_gen && a->excl_key == b->excl_key;
 }
 
 static Size
@@ -601,7 +601,7 @@ slab_key_eq(const SiftSlabCacheKey *a, const SiftSlabCacheKey *b)
 		a->slab_lsn == b->slab_lsn && a->slab_count == b->slab_count && a->slab_pages == b->slab_pages &&
 		a->pend_del_blk == b->pend_del_blk && a->pd_lsn == b->pd_lsn &&
 		a->pd_count == b->pd_count && a->pd_pages == b->pd_pages &&
-		a->ord == b->ord && a->excl_leaf == b->excl_leaf;
+		a->ord == b->ord && a->meta_gen == b->meta_gen && a->excl_leaf == b->excl_leaf;
 }
 
 static Size

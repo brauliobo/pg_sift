@@ -103,7 +103,7 @@ struct SiftF2Scope
  */
 extern SiftF2Scope *sift_f2_scope_open(Relation rel, int ord, Snapshot snap, int excl_col);
 /* Opened for the statement's snapshot with what the summary lacks (the parts it does not name, slabs) or counts too many (pending deletes, inserters not settled) read from the parts; NULL when the scope has no summary, the journals cannot name the pair edits, or those rows are more than a read is worth. A read of the scope keys keys[0..nkeys) (ascending, distinct): the pairs of those keys may have been edited since the summary (at most SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS members, named by the journal), which sift_f2_scope_key_cube overlays; nkeys 0: any key, and no edit is tolerated. km: the map of the codes of the scope key the keys are in (NULL: an integer key), the statement's own */
-extern SiftF2Scope *sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, const List *maps, SiftScopeSpan span);
+extern SiftF2Scope *sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span);
 extern SiftScopeNeedMask sift_f2_scope_need(const SiftF2Scope *sc);
 /* How the opened summary is served */
 extern bool sift_f2_scope_prepare_exclusions(SiftF2Scope *sc, SiftScopeSpan span);
@@ -207,6 +207,8 @@ extern bool sift_f2_scope_current(Relation rel, int ord);
  */
 extern bool sift_f2_scope_servable(Relation rel, int ord, Snapshot snap);
 
+#include "core/store/ops.h"
+
 /* The columns of the relation (1-based attributes) a summary is made of: the member, the time (0: none) and the measures of its cubes in the order the cubes keep them; false when the scope is not summarized */
 typedef struct SiftF2ScopeLayout
 {
@@ -220,6 +222,10 @@ typedef struct SiftF2ScopeLayout
 	uint32		bin_meas;
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	uint8		meas_scale[SIFT_SCOPE_MEAS_CAP];	/* a numeric measure: the digits after the point of its scaled integer */
+	int			ndims;
+	SiftScopeLayoutDim dims[SIFT_SCOPE_LAYOUT_DIMS];
+	int			nrollups;
+	SiftScopeLayoutRollup rollups[SIFT_SCOPE_LAYOUT_ROLLUPS];
 } SiftF2ScopeLayout;
 
 extern bool sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out);

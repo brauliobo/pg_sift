@@ -84,9 +84,10 @@ extern const struct SiftCardStatsView *sift_plan_card_get(const SiftPlanSnapshot
 extern void sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view, MemoryContext card_cx,
 							   uint32 schema_hash, const SiftPlanCardPart *sampled, int nsampled);
 
-/* Decoded map_meas cached per (scope_ord, meta_gen) in the plan snapshot */
-extern bool sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out);
-extern void sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const struct SiftScopeMapMeasures *maps);
+/* Decoded map_meas + dim layout cached per (scope_ord, meta_gen) in the plan snapshot */
+struct SiftF2ScopeLayout;
+extern bool sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out);
+extern void sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const struct SiftScopeMapMeasures *maps, const struct SiftF2ScopeLayout *dims);
 
 /* Drops every snapshot nobody pins */
 extern void sift_plan_cache_evict_all(void);

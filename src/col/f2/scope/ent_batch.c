@@ -38,7 +38,8 @@ zone_meets_span(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const SiftSco
 }
 
 static void
-fold_granule(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const int64 *members, const uint16 *ht, SiftScopeSpan span, SiftScopeCubeAcc *out)
+fold_granule(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const int64 *members, const uint16 *ht,
+			 SiftScopeSpan span, SiftScopeCubeAcc *out, MemoryContext out_cx)
 {
 	const uint16 *gone;
 	const uint32 ngone = sift_f2s_granule_excl(p, s, g, &gone);
@@ -67,15 +68,17 @@ fold_granule(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const int64 *mem
 	}
 	if (n > 0)
 		sift_f2s_decode_cols(p, s, g, rows, n, SIFT_F2S_NEED_ALL & ~SIFT_F2S_NEED_MEMBER, &r);
-	MemoryContextSwitchTo(old);
+	MemoryContextSwitchTo(out_cx);
 	for (uint32 i = 0; i < n; i++)
 		if (span.all || sift_scope_span_has(&span, r.time[i], r.time_null[i]))
 			sift_scube_add_row(&out[owners[i]], &r, i, NULL);
+	MemoryContextSwitchTo(old);
 }
 
 static void
 fold_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftF2Rel *f, const SiftF2KeySet *keys, const SiftKeyPlan *plan,
-		  SiftColPred pred, SiftPredSet *ps, const int64 *members, const uint16 *ht, SiftScopeSpan span, SiftScopeCubeAcc *out)
+		  SiftColPred pred, SiftPredSet *ps, const int64 *members, const uint16 *ht, SiftScopeSpan span,
+		  SiftScopeCubeAcc *out, MemoryContext out_cx)
 {
 	const SiftColDef *def = &p->store->schema->cols[pred.col];
 	const int	leaf = sift_f2s_slot_phys(p, s, pred.col);
@@ -121,7 +124,7 @@ fold_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftF2Rel *f, const Sif
 				continue;
 			if (query != NULL && sift_skip_probe(p->rel, part, skip, query, g, false) == SIFT_SKIP_PRUNE)
 				continue;
-			fold_granule(p, s, g, members, ht, span, out);
+			fold_granule(p, s, g, members, ht, span, out, out_cx);
 		}
 	sift_f2_spans_release(&spans);
 }
@@ -192,13 +195,15 @@ sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan 
 	SiftF2TimeWin time = {0};
 	SiftKeyPlan plan;
 	SiftPredSet ps = {.cx = CurrentMemoryContext};
+	MemoryContext out_cx = CurrentMemoryContext;
 	MemoryContext cx;
 
 	SIFT_INVARIANT(n <= BATCH_MAX, "scope entity: a batch of %u members", n);
 	if (n == 0)
 		return;
 	if (!p->any_dirty && p->meta != NULL && (p->meta->hdr.flags & SIFT_SMETA_ENTITY_MONTH) &&
-		p->meta->entity_month.len > 0 && !sift_f2s_is_table(p->store))
+		p->meta->entity_month.len > 0 && !sift_f2s_is_table(p->store) &&
+		p->sc->shape.ndims == 0 && p->sc->shape.nrollups == 0 && p->sc->shape.ndsets == 0)
 	{
 		int32		mo_lo = INT32_MIN,
 					mo_hi = INT32_MAX;
@@ -255,7 +260,7 @@ sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan 
 			if (s->part_gen == 0 || !sift_f2_part_overlaps(&s->d, &keys) || !sift_f2_part_meets_time(&s->d, &time))
 				continue;
 			old = MemoryContextSwitchTo(cx);
-			fold_part(p, s, &f, &keys, &plan, pred, &ps, members, ht, span, out);
+			fold_part(p, s, &f, &keys, &plan, pred, &ps, members, ht, span, out, out_cx);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(cx);
 		}

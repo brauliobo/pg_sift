@@ -173,6 +173,33 @@ typedef struct SiftProjOps
 
 /* The leaves of the facts the summary of a scope keeps, as columns of the relation that keeps it (the attribute of a table, the position in an index) */
 #define SIFT_SCOPE_LAYOUT_MEAS	16
+#define SIFT_SCOPE_LAYOUT_DIMS	8
+#define SIFT_SCOPE_LAYOUT_ROLLUPS 4
+#define SIFT_SCOPE_LAYOUT_FLAGS	3
+#define SIFT_SCOPE_LAYOUT_FLAG_LEN 64
+
+typedef enum SiftScopeLayoutDimKind
+{
+	SIFT_SLDIM_INT = 0,
+	SIFT_SLDIM_DICT = 1,
+	SIFT_SLDIM_KEY_EXISTS = 2,
+	SIFT_SLDIM_ARR_FLAGS = 3
+} SiftScopeLayoutDimKind;
+
+typedef struct SiftScopeLayoutDim
+{
+	int			col;			/* 1-based relation column (index pos or table attno) */
+	int			path;			/* 1 + leaf id for shredded path/child, 0 for plain column */
+	uint8		kind;			/* SiftScopeLayoutDimKind */
+	uint8		nflags;			/* for SIFT_SLDIM_ARR_FLAGS: 1..3 */
+	char		flags[SIFT_SCOPE_LAYOUT_FLAGS][SIFT_SCOPE_LAYOUT_FLAG_LEN];
+} SiftScopeLayoutDim;
+
+typedef struct SiftScopeLayoutRollup
+{
+	uint8		nd;
+	uint8		dim[3];
+} SiftScopeLayoutRollup;
 
 typedef struct SiftScopeLayout
 {
@@ -185,6 +212,10 @@ typedef struct SiftScopeLayout
 	uint32		bin_meas;
 	double		bin_cut[SIFT_SCOPE_LAYOUT_MEAS][2];
 	uint8		meas_scale[SIFT_SCOPE_LAYOUT_MEAS];	/* a numeric measure: the digits after the point of its scaled integer */
+	int			ndims;
+	SiftScopeLayoutDim dims[SIFT_SCOPE_LAYOUT_DIMS];
+	int			nrollups;
+	SiftScopeLayoutRollup rollups[SIFT_SCOPE_LAYOUT_ROLLUPS];
 } SiftScopeLayout;
 
 /*

@@ -419,8 +419,13 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 
 	if (em->ndims_meta > 0 && em->dim_desc != NULL)
 	{
+		SiftScopeDimsMetaHdr dmh = {.ndims = em->ndims_meta,.nrollups = em->rollup_def != NULL ? em->nrollups_meta : 0};
+
 		s = begin_section(out, dir, &nsec, SEC_SCOPE_DIMS_META);
-		sift_scope_write(out, (char *) em->dim_desc, (uint64) em->ndims_meta * sizeof(SiftScopeDimDesc));
+		sift_scope_write(out, (char *) &dmh, sizeof(dmh));
+		sift_scope_write(out, (char *) em->dim_desc, (uint64) dmh.ndims * sizeof(SiftScopeDimDesc));
+		if (dmh.nrollups > 0)
+			sift_scope_write(out, (char *) em->rollup_def, (uint64) dmh.nrollups * sizeof(SiftScopeRollupDef));
 		end_section(out, dir, &nsec, s);
 	}
 

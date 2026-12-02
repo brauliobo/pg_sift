@@ -21,6 +21,7 @@
 #include "core/memtrack.h"
 
 #include "col/f2/scope/int.h"
+#include "col/f2/scope/dims.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/store/jsonb_path.h"
@@ -232,7 +233,7 @@ sift_f2s_added_slab_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const
 				}
 		for (int d = 0; d < sc->shape.ndims; d++)
 			if (a->dim[d] != NULL)
-				a->dim[d][k] = rb->isnull[sc->dim_leaf[d]][r] ? -1 : rb->i[sc->dim_leaf[d]][r];
+				a->dim[d][k] = sift_f2s_dim_slab(p, rb, r, d);
 		for (int m = 0; m < sc->shape.nmeas; m++)
 		{
 			const int	leaf = sc->meas_leaf[m];

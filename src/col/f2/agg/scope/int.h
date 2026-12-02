@@ -36,6 +36,24 @@ typedef struct SiftScopeMonthWindow
 extern bool sift_f2_scope_month_window(ExprContext *ec, const ScopeSpec *spec, ExprState *const *lo, const Oid *lo_type,
 									   ExprState *const *hi, const Oid *hi_type, SiftScopeMonthWindow *w);
 
+#define SIFT_SCOPE_DIM_JOIN_MAX_KEYS 256
+
+typedef struct SiftScopeDimExec
+{
+	bool		prepared;
+	bool		ok;
+	int			njoin_keys[SCOPE_DIM_JOINS_MAX];
+	int64	   *join_keys[SCOPE_DIM_JOINS_MAX];
+	int64		str_code[SCOPE_DIM_FILTERS_MAX];
+	bool		str_missing[SCOPE_DIM_FILTERS_MAX];
+} SiftScopeDimExec;
+
+typedef void (*SiftScopeEmitRow) (void *arg, Datum *vals, bool *nulls);
+
+extern bool sift_f2_scope_dim_prepare(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc, SiftScopeDimExec *dx);
+extern void sift_f2_scope_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx, const SiftScopeCubeAcc *cube,
+								   Datum key, int32 month, SiftScopeEmitRow emit, void *arg, bool *inexact);
+
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_plan_methods;
 
 #endif							/* SIFT_COL_F2_AGG_SCOPE_INT_H */

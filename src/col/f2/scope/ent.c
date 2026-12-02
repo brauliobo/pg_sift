@@ -22,6 +22,7 @@
 #include "table/f2/tbl.h"
 
 #include "col/f2/scope/int.h"
+#include "col/f2/scope/dims.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/map_meas.h"
 
@@ -161,9 +162,8 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 		want[sc->time_leaf] |= (need & SIFT_F2S_NEED_TIME) != 0;
 	if (excl_phys >= 0)
 		want[excl_phys] = true;
-	for (int d = 0; d < sc->shape.ndims; d++)
-		if ((need & SIFT_F2S_NEED_DIMS) && (mask.dim_mask >> d & 1))
-			want[sc->dim_leaf[d]] = true;
+	if (need & SIFT_F2S_NEED_DIMS)
+		sift_f2s_dims_want(p, s, mask.dim_mask, want);
 	if (need & SIFT_F2S_NEED_MEAS)
 	{
 		for (int m = 0; m < sift_f2s_base_measures(sc); m++)
@@ -194,18 +194,8 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	for (int q = 1; q < sc->nrings; q++)
 		if (want_extra >> (q - 1) & 1)
 			r->extra[q - 1] = scaled_ints(&v, sc->ring_leaf[q - 1], sel, sc->ring_unit[q - 1], &r->extra_null[q - 1]);
-	for (int d = 0; d < sc->shape.ndims && (need & SIFT_F2S_NEED_DIMS); d++)
-	{
-		const uint8 *nl;
-		int64	   *c;
-
-		if (!(mask.dim_mask >> d & 1))
-			continue;
-		c = (int64 *) col_ints(&v, sc->dim_leaf[d], sel, &nl);
-		for (uint32 i = 0; i < sel.n; i++)
-			c[i] = nl[i] ? -1 : c[i];
-		r->dim[d] = c;
-	}
+	if (need & SIFT_F2S_NEED_DIMS)
+		sift_f2s_dims_decode(p, s, &v, at, sel.n, mask.dim_mask, r);
 	for (int m = 0; m < sift_f2s_base_measures(sc) && (need & SIFT_F2S_NEED_MEAS); m++)
 	{
 		const int	phys = sc->meas_leaf[m];

@@ -19,6 +19,7 @@
 #include "core/page_io.h"
 
 #include "col/f2/scope/build_int.h"
+#include "col/f2/scope/dims.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/map_meas.h"
 
@@ -239,6 +240,7 @@ sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const Si
 	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
 
 	sift_f2s_cfg_rings_of(&cfg, store, old);
+	sift_f2s_dims_of(&cfg, store, old);
 	gen = sift_manifest_new_gen(rel, 1);
 	sift_f2s_spec_init(rel, store, &cfg, snap, gen, &spec);
 	spec.flags |= old->hdr.flags & (SIFT_SMETA_CLUSTERED | SIFT_SMETA_CODED_MEM |
@@ -263,6 +265,7 @@ sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const Si
 		}
 	}
 	p = refresh_parts(heap, rel, store, &cfg, snap, pm, mr, old);
+	p->meta = old;
 	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
 		p->excl_leaf = spec.null_filter_leaf;
 	src = sift_f2s_source(p);

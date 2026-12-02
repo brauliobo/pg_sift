@@ -34,12 +34,14 @@ scope_layout(Relation rel, int ord, SiftScopeLayout *out)
 
 	if (!sift_f2_scope_layout(rel, ord, &l))
 		return false;
-	*out = (SiftScopeLayout) {.member_col = l.member_col,.time_col = l.time_col,.nmeas = l.nmeas,.bin_meas = l.bin_meas};
+	*out = (SiftScopeLayout) {.member_col = l.member_col,.time_col = l.time_col,.nmeas = l.nmeas,.bin_meas = l.bin_meas,.ndims = l.ndims,.nrollups = l.nrollups};
 	memcpy(out->meas_col, l.meas_col, sizeof(l.meas_col));
 	memcpy(out->meas_path, l.meas_path, sizeof(l.meas_path));
 	memcpy(out->meas_key, l.meas_key, sizeof(l.meas_key));
 	memcpy(out->bin_cut, l.bin_cut, sizeof(l.bin_cut));
 	memcpy(out->meas_scale, l.meas_scale, sizeof(l.meas_scale));
+	memcpy(out->dims, l.dims, sizeof(l.dims));
+	memcpy(out->rollups, l.rollups, sizeof(l.rollups));
 	return true;
 }
 

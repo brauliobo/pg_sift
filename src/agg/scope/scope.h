@@ -17,12 +17,36 @@
 #include "col/scope/scope.h"
 #include "core/store/ops.h"
 
-/* The columns of the tuple the node leaves, in the order of its scan tlist: the scope key, the calendar month of the time leaf, or the aggregate of that number */
+/* The columns of the tuple the node leaves, in the order of its scan tlist: the scope key, the calendar month of the time leaf, a scope dim, or the aggregate of that number */
 #define SCOPE_COL_KEY		(-1)
 #define SCOPE_COL_MONTH		(-2)
+#define SCOPE_COL_DIM		(-3)
 
 #define SCOPE_TOPK_MAX	1000
 #define SCOPE_COLS_MAX		(2 * SIFT_AGG_MAX_KEYS)
+#define SCOPE_DIM_FILTERS_MAX 4
+#define SCOPE_DIM_JOINS_MAX	2
+#define SCOPE_FCLAUSE_ARR_FLAG 0x1000
+
+typedef enum ScopeDimFilterOp
+{
+	SDFLT_EQ_INT = 0,
+	SDFLT_EQ_STR = 1,
+	SDFLT_KEY_EXISTS = 2,
+	SDFLT_ARR_FLAG_HAS = 3,
+	SDFLT_JOIN_KEYS = 4,
+	SDFLT_IS_NULL = 5,
+	SDFLT_IS_NOT_NULL = 6
+} ScopeDimFilterOp;
+
+typedef struct ScopeDimFilter
+{
+	int			dim;
+	uint8		op;
+	uint8		neg;
+	int64		ival;
+	int			str_idx;
+} ScopeDimFilter;
 
 typedef struct ScopeSpec
 {
@@ -59,6 +83,15 @@ typedef struct ScopeSpec
 	List	   *map_meas;
 	int			naggs;
 	SiftAggCall  *agg;
+	int			group_dim;		/* -1: none, else 0..SIFT_SCOPE_LAYOUT_DIMS-1 */
+	Oid			group_dim_type;
+	int			use_rollup;		/* -1: single dim, else 0..SIFT_SCOPE_LAYOUT_ROLLUPS-1 */
+	int			ndim_filters;
+	ScopeDimFilter dim_filters[SCOPE_DIM_FILTERS_MAX];
+	int			ndim_joins;
+	uint32		dim_mask;
+	bool		has_dim_usage;
+	List	   *dim_strs;		/* List of String* for SDFLT_EQ_STR */
 } ScopeSpec;
 
 typedef struct SiftScopeMemberWeight
@@ -112,6 +145,12 @@ typedef struct ScopePlan
 	bool		outer;			/* the pairs are joined by an outer or an anti join */
 	const char *why;			/* why the pairs side the statement names is not the scope: the first reason a check found (sift.explain_why, arm scope) */
 	bool		once;			/* the statement wrote IN or EXISTS over the pairs (a semi join, or the inner join PostgreSQL made of it): a fact counts once */
+	Expr	   *dim_group_expr;
+	int			ndim_rels;
+	RelOptInfo *dim_rels[SCOPE_DIM_JOINS_MAX];
+	AttrNumber	dim_pk_att[SCOPE_DIM_JOINS_MAX];
+	AttrNumber	dim_fk_att[SCOPE_DIM_JOINS_MAX];
+	Oid			dim_pk_type[SCOPE_DIM_JOINS_MAX];
 } ScopePlan;
 
 /* keys.c: the key the statement binds the pairs to, and the attribute of the pairs relation a Var of the pairs side is */
@@ -149,8 +188,23 @@ extern int	sift_agg_scope_index_col(const ScopePlan *p, const Var *v);
 extern int	sift_agg_scope_measure_of(ScopePlan *p, const Expr *arg);
 extern Oid	sift_agg_scope_opfamily(const ScopePlan *p, int col);
 extern AttrNumber sift_agg_scope_fact_attno(const ScopePlan *p, int col);
+extern bool sift_agg_scope_fact_ok(PlannerInfo *root, RelOptInfo *rel);
+extern bool sift_agg_scope_compile_summary_rel(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out);
+extern void sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
 extern List *sift_agg_scope_spec_pack(const ScopeSpec *s);
 extern ScopeSpec *sift_agg_scope_spec_unpack(const List *ints);
+
+/* dim_compose.c: non-BOOL scope dims, rollups, and small-dim join composition */
+extern bool sift_agg_scope_try_dim_compose(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
+extern bool sift_agg_scope_compile_dim_joins(ScopePlan *p);
+extern List *sift_agg_scope_dim_join_paths(ScopePlan *p);
+extern bool sift_agg_scope_compile_dim_group(ScopePlan *p, Node *g);
+extern bool sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause);
+extern bool sift_agg_scope_compile_arr_filter(ScopePlan *p, const Node *filter, int *fclause_out);
+extern bool sift_agg_scope_is_dim_col(const ScopePlan *p, int col);
+extern bool sift_agg_scope_finalize_dims(ScopePlan *p);
+extern List *sift_agg_scope_dim_pack(const ScopeSpec *s);
+extern void sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s);
 
 /* The paths of the scope aggregate over the relations of the format whose scopes are scope, for SiftScopeOps.upper_paths, .topk_paths and .route_key */
 extern List *sift_agg_scope_exprs(const ScopePlan *p);

@@ -141,6 +141,13 @@ sift_scope_build_seed_dict(SiftScopeBuild *b, const SiftScopeMeta *old)
 }
 
 void
+sift_scope_build_seed_strs(SiftScopeBuild *b, const char *const *strs, const uint32 *lens, uint32 n)
+{
+	for (uint32 i = 0; i < n; i++)
+		(void) sift_sdict_intern(&b->dict, strs[i], lens != NULL ? lens[i] : (uint32) strlen(strs[i]));
+}
+
+void
 sift_scope_build_set_mask(SiftScopeBuild *b, const SiftScopeGranMask *mask)
 {
 	b->mask = mask;

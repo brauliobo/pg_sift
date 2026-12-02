@@ -25,6 +25,7 @@
 #include "core/page_io.h"
 
 #include "col/f2/scope/build_int.h"
+#include "col/f2/scope/dims.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
@@ -201,7 +202,7 @@ sift_f2s_spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg 
 	for (int q = 1; q < sc->nrings; q++)
 		spec->extra_leaf[q - 1] = (int16) sc->ring_leaf[q - 1];
 	for (int d = 0; d < sc->shape.ndims; d++)
-		spec->dim_desc[d] = (SiftScopeDimDesc) {.leaf = (int16) sc->dim_leaf[d], .kind = SIFT_SDIM_INT};
+		spec->dim_desc[d] = sc->dim_desc[d];
 	build_stamps(rel, sc->ord, sc->spec, snap, spec);
 	if (sc->time_leaf >= 0)
 		spec->flags |= SIFT_SMETA_ENTITY_MONTH;
@@ -389,11 +390,13 @@ sift_f2s_parts_rows(const SiftF2ScopeParts *p)
 
 /* The granules of every part summarized by one builder */
 static void
-build_serial(SiftF2ScopeParts *p, SiftScopePairMap *pm, const SiftScopeBuildSpec *spec, StringInfo out)
+build_serial(SiftF2ScopeParts *p, SiftScopePairMap *pm, const SiftScopeBuildSpec *spec, const SiftScopeDimPlan *dim_plan, StringInfo out)
 {
 	SiftScopeBuild *b = sift_scope_build_begin(spec, pm);
 	SiftScopeGranSource src = sift_f2s_source(p);
 
+	p->dim_plan = dim_plan;
+	sift_f2s_dims_seed(b, dim_plan);
 	for (int i = 0; i < p->n; i++)
 		(void) sift_scope_build_add_part(b, p->s[i].part_gen, p->s[i].ng);
 	sift_scope_build_pass2(b, &src);
@@ -429,17 +432,20 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 		sift_f2s_maps_infer(p, &cfg, &maps);
 	sift_f2s_spec_init(rel, store, &cfg, snap, gen, &spec);
 	spec.flags |= cfg.mem != NULL ? SIFT_SMETA_CODED_MEM : 0;
+	SiftScopeDimPlan dim_plan = {0};
+
 	shapes = sift_f2s_parts_shapes(p);
 	excl_leaf = sift_f2s_decide(&shapes, &cfg, store, sift_f2s_clustering(p, pm), &spec);
 	p->excl_leaf = excl_leaf;
+	sift_f2s_dims_infer(p, &cfg, &spec, &dim_plan);
 	spec.nrows = sift_f2s_parts_rows(p);
 	initStringInfo(&out.bytes);
 	spec.output = &output;
-	if (par != NULL && sift_f2s_par_build(par, &cfg, excl_leaf, &spec, &out.bytes))
+	if (par != NULL && sift_f2s_par_build(par, &cfg, excl_leaf, &spec, &dim_plan, &out.bytes))
 		SIFT_SCOPE_NOTE("parallel", false);
 	else
 	{
-		build_serial(p, pm, &spec, &out.bytes);
+		build_serial(p, pm, &spec, &dim_plan, &out.bytes);
 		SIFT_SCOPE_NOTE("build", true);
 	}
 	for (int i = 0; i < p->n; i++)

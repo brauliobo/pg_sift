@@ -264,6 +264,8 @@ typedef struct SiftEmit
 	const SiftScopeMapMeasures *map_meas;
 	const SiftScopeDimDesc *dim_desc;
 	uint16		ndims_meta;
+	const SiftScopeRollupDef *rollup_def;
+	uint8		nrollups_meta;
 	const SiftScopePartMapEntry *parts;
 	SiftScopeSection l0;		/* the level-0 blob pool and the entries, as the builder or the old object hold them */
 	const SiftScopeL0SliceEntry *l0_entries;

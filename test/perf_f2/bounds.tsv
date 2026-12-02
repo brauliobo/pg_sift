@@ -16,7 +16,7 @@
 11_scan_entity_range_join	Sift Aggregate	-	770	25	14200	14100	-	-	400	50000	0
 12_scan_lateral_key_mappings	Sift Aggregate	-	1380	420	15800	15700	12	-	16500	330000	0
 13_scan_cte_union_all	Sift Scope Scan	-	770	135	84000	8800	24	-	1500	0	0
-14_scan_overlapping_soft_del	Sift Aggregate	-	770	55	5100	5000	20	-	600	175000	16
+14_scan_overlapping_soft_del	Sift Scope Summary	-	770	55	4800	100	-	-	0	0	0
 15_jsonb_num_str_ambiguity	Sift Aggregate	-	530	52	46800	46600	-	-	11200	175000	0
 16_jsonb_array_null_empty	Sift Aggregate	-	600	90	35400	35400	-	-	38000	350000	0
 17_jsonb_left_lateral_empty	Sift Aggregate	-	610	90	27800	27800	-	-	29500	335000	0

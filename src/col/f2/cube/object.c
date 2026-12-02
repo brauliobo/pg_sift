@@ -108,6 +108,37 @@ sift_scope_dict_get(const SiftScopeMeta *m, uint32 code, uint32 *len, char **own
 	return sift_scope_bytes_view(s, 4 + ((uint64) n + 1) * off_sz + a, *len, owned);
 }
 
+uint32
+sift_scope_dict_count(const SiftScopeMeta *m)
+{
+	uint32		n = 0;
+
+	if (m->dict.len < 4)
+		return 0;
+	sift_scope_bytes_read(&m->dict, 0, 4, &n);
+	return n;
+}
+
+int64
+sift_scope_dict_find(const SiftScopeMeta *m, const char *s, uint32 len)
+{
+	const uint32 n = sift_scope_dict_count(m);
+
+	for (uint32 code = 0; code < n; code++)
+	{
+		char	   *owned = NULL;
+		uint32		clen = 0;
+		const char *p = sift_scope_dict_get(m, code, &clen, &owned);
+		const bool	match = p != NULL && clen == len && (len == 0 || memcmp(p, s, len) == 0);
+
+		if (owned != NULL)
+			pfree(owned);
+		if (match)
+			return (int64) code;
+	}
+	return -1;
+}
+
 /* ---------------------------------------------------------------------------
  * 2. Reader
  * ------------------------------------------------------------------------- */
@@ -327,9 +358,24 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_ENTITY_MONTH, &m->entity_month);
 	if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_DIMS_META, &m->dims_meta))
 	{
-		m->ndims_meta = (uint16) Min(m->dims_meta.len / sizeof(SiftScopeDimDesc), SIFT_SCOPE_DIMS_CAP);
+		SiftScopeDimsMetaHdr dmh = {0};
+		uint64		doff = sizeof(dmh);
+
+		if (m->dims_meta.len < sizeof(dmh))
+			return false;
+		sift_scope_bytes_read(&m->dims_meta, 0, sizeof(dmh), &dmh);
+		if (dmh.ndims > SIFT_SCOPE_DIMS_CAP || dmh.nrollups > SIFT_SCOPE_ROLLUPS_CAP ||
+			doff + (uint64) dmh.ndims * sizeof(SiftScopeDimDesc) + (uint64) dmh.nrollups * sizeof(SiftScopeRollupDef) > m->dims_meta.len)
+			return false;
+		m->ndims_meta = dmh.ndims;
+		m->nrollups_meta = (uint8) dmh.nrollups;
 		if (m->ndims_meta > 0)
-			sift_scope_bytes_read(&m->dims_meta, 0, (uint64) m->ndims_meta * sizeof(SiftScopeDimDesc), m->dim_desc);
+		{
+			sift_scope_bytes_read(&m->dims_meta, doff, (uint64) m->ndims_meta * sizeof(SiftScopeDimDesc), m->dim_desc);
+			doff += (uint64) m->ndims_meta * sizeof(SiftScopeDimDesc);
+		}
+		if (m->nrollups_meta > 0)
+			sift_scope_bytes_read(&m->dims_meta, doff, (uint64) m->nrollups_meta * sizeof(SiftScopeRollupDef), m->rollup_def);
 	}
 	if (!footer_read(&m->l0, &cnt, &pool, sizeof(SiftScopeL0SliceEntry), &off) || cnt != m->hdr.nl0_slices)
 		return false;
