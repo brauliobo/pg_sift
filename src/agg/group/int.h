@@ -429,6 +429,7 @@ extern const SiftAggSlot64 **group_dist_slots_by_gid(const SiftSaltedHT *ht);
 
 /* dist_tiered.c */
 extern void group_dist_fused_init(SiftAggGroup *g);
+extern void group_dist_unfuse(SiftAggGroup *g);
 extern void group_dist_tiered_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n);
 extern void group_dist_fused_group(SiftAggGroup *g, AggSet *set, int f, SiftVec *const *argvec, uint16 n);
 extern void group_dist_fused_plain(SiftAggGroup *g, AggSet *set, int f, const SiftBatchSel *bs, SiftVec *const *argvec);

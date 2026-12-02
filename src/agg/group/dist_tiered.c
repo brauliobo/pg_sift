@@ -82,6 +82,15 @@ group_dist_fused_init(SiftAggGroup *g)
 	}
 }
 
+/* A participant of a parallel run of no keys hands its values over from the flat sets (agg/par/dist.c): no arm goes to a fused table */
+void
+group_dist_unfuse(SiftAggGroup *g)
+{
+	g->nfused = 0;
+	for (int k = 0; k < g->ndist; k++)
+		g->dfused[k] = g->dfused_arm[k] = -1;
+}
+
 static uint64
 avail_dist_budget(const SiftAggGroup *g, uint64 self_bytes)
 {
