@@ -18,6 +18,8 @@
 #include "agg/acc.h"
 #include "agg/dictseen.h"
 #include "agg/distinct/distinct.h"
+#include "agg/distinct/fused.h"
+#include "agg/distinct/tiered.h"
 #include "agg/distinct/u64.h"
 #include "agg/filter/eval.h"
 #include "agg/filter/pivot.h"
@@ -65,6 +67,12 @@ typedef struct AggSet
 	bool	   *flat_moved;
 	SiftDu64G **gflat;			/* a set of keys: the grouped flat set of each integer COUNT(DISTINCT), NULL once its pairs moved to dist */
 	bool	   *gflat_moved;
+	SiftTieredSet **tiered;		/* a set of keys: Tier 1/2 slab/bitset pool per distinct slot (NULL while Tier 0 suffices) */
+	bool	   *tiered_active;	/* per distinct slot: tiered path ran on this set */
+	bool	   *tiered_in_dist; /* per distinct slot: pairs were flushed to dist on spill or budget */
+	SiftFusedDistinct **fused;	/* fused distinct tables per fused group (0..nfused-1) */
+	bool	   *fused_moved;
+	bool	   *fused_in_dist;
 	SiftGroupSpillIter *it;		/* the partitions of its spill read back, one at a time (group_spill_next): out is the table of the one it returns the groups of */
 	const SiftSaltedHT *out;
 	struct SiftCompact *cmp;	/* the compact group table the set has until something it cannot hold comes (agg/group/compact.h) */
@@ -103,6 +111,16 @@ typedef struct AggDistBatch
 	uint16		row[SIFT_VEC_LEN];
 } AggDistBatch;
 
+typedef struct AggFusedGroup
+{
+	int			narms;
+	int			aggs[SIFT_FUSED_MAX_ARMS];
+	uint32		dslots[SIFT_FUSED_MAX_ARMS];
+	uint64		unfiltered_mask;
+	uint64		fclause_mask;
+	uint64		clause_arms[SIFT_AGG_MAX_FILTERS];
+} AggFusedGroup;
+
 struct SiftAggGroup
 {
 	const SiftAggSpec *spec;
@@ -124,6 +142,10 @@ struct SiftAggGroup
 	bool		dist_only;		/* the one aggregate is a COUNT(DISTINCT) of integers: a group has no state until the set of pairs is finished, and the set is where its existence is kept (slot ndist) */
 	bool		dist_done;		/* the sets of pairs are finished and have handed their counts to the groups */
 	int		   *dslot;			/* the slot of each aggregate in a distinct set (-1 for the others) */
+	int			nfused;			/* fused COUNT(DISTINCT) groups sharing a target column */
+	AggFusedGroup *fused_plan;
+	int		   *dfused;			/* per distinct slot k: fused group index, or -1 */
+	int		   *dfused_arm;		/* per distinct slot k: arm index within fused group */
 	uint64		dist_budget;	/* of budget: what the distinct sets of all the sets of keys may hold; the groups have the rest */
 	uint64		dist_peak_bytes;	/* peak distinct state bytes held across live and freed distinct structures */
 	uint64		dist_spill_puts;	/* the records and bytes the distinct sets wrote to temporary files, kept when the sets are freed */
@@ -394,9 +416,27 @@ extern bool group_dist_dict_fits(const SiftDictSrc *src);
 extern void group_dist_dict_part(SiftAggGroup *g, int attno, const SiftDictSrc *src);
 /* The sets resolve their partitions: the counts of the groups reach their accumulators */
 extern void group_dist_finish(SiftAggGroup *g);
+extern uint64 group_dist_live_bytes(const SiftAggGroup *g);
 extern uint64 group_dist_bytes(const SiftAggGroup *g);
 extern void group_dist_note_peak(SiftAggGroup *g);
 extern void group_dist_free(SiftAggGroup *g);
+
+/* dist.c helpers shared with dist_tiered.c */
+extern SiftDistinct *group_dist_dist_of(SiftAggGroup *g, AggSet *set);
+extern void group_dist_add_pair(SiftAggGroup *g, AggSet *set, uint32 slot, SiftDistinctKey *k, const SiftAggSlot64 *s, int64 value);
+extern void group_dist_row_to_dist(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 r, const SiftAggSlot64 *s);
+extern const SiftAggSlot64 **group_dist_slots_by_gid(const SiftSaltedHT *ht);
+
+/* dist_tiered.c */
+extern void group_dist_fused_init(SiftAggGroup *g);
+extern void group_dist_tiered_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n);
+extern void group_dist_fused_group(SiftAggGroup *g, AggSet *set, int f, SiftVec *const *argvec, uint16 n);
+extern void group_dist_fused_plain(SiftAggGroup *g, AggSet *set, int f, const SiftBatchSel *bs, SiftVec *const *argvec);
+extern void group_dist_fused_single(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n);
+extern void group_dist_flush_set(SiftAggGroup *g, AggSet *set);
+extern void group_dist_tiered_finish(SiftAggGroup *g, AggSet *set);
+extern void group_dist_tiered_free_set(AggSet *set);
+extern uint64 group_dist_tiered_live_bytes(const SiftAggGroup *g, const AggSet *set);
 
 /* group_rec.c: the bulk records of sift_agg_group_bulk_begin. settle: when the group table holds groups too (or K best are asked), the records go to the table; else they are the groups */
 extern void group_bulk_settle(SiftAggGroup *g);

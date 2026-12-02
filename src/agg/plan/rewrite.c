@@ -4,6 +4,7 @@
 /* check-memory: allow-allocs every node here follows the expressions of one statement, not the rows of the table */
 #include "postgres.h"
 
+#include "access/stratnum.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_namespace_d.h"
 #include "common/int.h"
@@ -13,10 +14,12 @@
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
+#include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/paths.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/restrictinfo.h"
+#include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 
 #include "agg/expr/num.h"
@@ -143,16 +146,136 @@ sift_agg_collapse_offset_sums(Node *expr)
 
 /* ---- count(x) of every row ---- */
 
-/* the column of x is a NOT NULL key of a unique index of rel: no two rows have its value */
 static bool
-unique_key(const RelOptInfo *rel, const Var *x)
+widen_cast(Oid fn)
+{
+	return fn == F_INT4_INT2 || fn == F_INT8_INT2 || fn == F_INT8_INT4 ||
+		fn == F_INT2_NUMERIC || fn == F_INT4_NUMERIC || fn == F_INT8_NUMERIC || fn == F_FLOAT8_FLOAT4;
+}
+
+/* Unwraps strict, error-free 1:1 injective casts/relabels around a Var, preserving NULL iff the Var is NULL. */
+static const Var *
+injective_var(const Expr *e, bool *mapped)
+{
+	for (*mapped = false; e != NULL; *mapped = true)
+	{
+		if (IsA(e, Var))
+			return (const Var *) e;
+		if (IsA(e, RelabelType))
+		{
+			const Oid	c = exprCollation((const Node *) e);
+
+			if (OidIsValid(c) && c != exprCollation((const Node *) ((const RelabelType *) e)->arg) && !get_collation_isdeterministic(c))
+				return NULL;
+			e = ((const RelabelType *) e)->arg;
+		}
+		else if (IsA(e, FuncExpr) && list_length(((const FuncExpr *) e)->args) == 1 && widen_cast(((const FuncExpr *) e)->funcid))
+			e = linitial(((const FuncExpr *) e)->args);
+		else if (IsA(e, CoerceViaIO))
+		{
+			const CoerceViaIO *io = (const CoerceViaIO *) e;
+			const Oid	src = exprType((const Node *) io->arg);
+
+			if ((src != INT2OID && src != INT4OID && src != INT8OID && src != UUIDOID) ||
+				(io->resulttype != TEXTOID && io->resulttype != VARCHAROID) || (OidIsValid(io->resultcollid) && !get_collation_isdeterministic(io->resultcollid)))
+				return NULL;
+			e = io->arg;
+		}
+		else
+			return NULL;
+	}
+	return NULL;
+}
+
+static bool
+is_rel_var(const Expr *e, Index relid, AttrNumber att, bool *mapped)
+{
+	const Var  *v = injective_var(e, mapped);
+
+	return v != NULL && v->varlevelsup == 0 && bms_is_empty(v->varnullingrels) && v->varno == relid && v->varattno == att;
+}
+
+static bool
+fixed_by_restrict(const RelOptInfo *rel, AttrNumber att, Oid opfamily, Oid coll)
+{
+	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
+	{
+		const OpExpr *op = (const OpExpr *) ri->clause;
+		bool		m;
+		const Expr *other;
+
+		if (!IsA(op, OpExpr) || list_length(op->args) != 2 || !op_strict(op->opno))
+			continue;
+		other = is_rel_var(linitial(op->args), rel->relid, att, &m) ? lsecond(op->args) :
+			is_rel_var(lsecond(op->args), rel->relid, att, &m) ? linitial(op->args) : NULL;
+		if (other == NULL || contain_var_clause((Node *) other) || contain_volatile_functions((Node *) other))
+			continue;
+		if (!m && OidIsValid(opfamily) && get_op_opfamily_strategy(op->opno, opfamily) == BTEqualStrategyNumber && (!OidIsValid(coll) || op->inputcollid == coll))
+			return true;
+		if (m && (op_mergejoinable(op->opno, exprType((const Node *) other)) || op_hashjoinable(op->opno, exprType((const Node *) other))))
+			return true;
+	}
+	return false;
+}
+
+static bool
+in_all_sets(const List *sets, int ref)
+{
+	foreach_ptr(List, set, sets)
+		if (!list_member_int(set, ref))
+			return false;
+	return true;
+}
+
+static bool
+col_fixed(const PlannerInfo *root, const RelOptInfo *rel, AttrNumber att, Oid opfamily, Oid coll, bool nulls_not_distinct)
+{
+	if (fixed_by_restrict(rel, att, opfamily, coll))
+		return true;
+	if (root == NULL)
+		return false;
+	foreach_node(EquivalenceClass, ec, root->eq_classes)
+		if (ec->ec_has_const && !ec->ec_has_volatile && list_member_oid(ec->ec_opfamilies, opfamily) && (!OidIsValid(coll) || ec->ec_collation == coll))
+			foreach_node(EquivalenceMember, em, ec->ec_members)
+			{
+				bool		m;
+
+				if (!em->em_is_child && bms_equal(em->em_relids, rel->relids) && is_rel_var(em->em_expr, rel->relid, att, &m) && !m)
+					return true;
+			}
+	if (!nulls_not_distinct && !bms_is_member(att, rel->notnullattnums))
+		return false;
+	foreach_node(SortGroupClause, sgc, root->processed_groupClause)
+	{
+		const Expr *e = (const Expr *) get_sortgroupclause_expr(sgc, root->parse->targetList);
+		bool		m;
+
+		if (is_rel_var(e, rel->relid, att, &m) && in_all_sets(root->parse->groupingSets, (int) sgc->tleSortGroupRef) &&
+			(m || (OidIsValid(sgc->eqop) && get_op_opfamily_strategy(sgc->eqop, opfamily) == BTEqualStrategyNumber && (!OidIsValid(coll) || exprCollation((const Node *) e) == coll))))
+			return true;
+	}
+	return false;
+}
+
+/* the column of x is a NOT NULL key of a unique index of rel (or composite PK with all other key columns fixed per group): no two rows in a group have its value */
+static bool
+unique_key(const PlannerInfo *root, const RelOptInfo *rel, const Var *x)
 {
 	if (!bms_is_member(x->varattno, rel->notnullattnums))
 		return false;
 	foreach_node(IndexOptInfo, ix, rel->indexlist)
-		if (ix->unique && ix->immediate && !ix->hypothetical && ix->nkeycolumns == 1 && ix->indexkeys[0] == x->varattno &&
-			(ix->indpred == NIL || (ix->predOK && predicate_implied_by(ix->indpred, extract_actual_clauses(rel->baserestrictinfo, false), false))))
+	{
+		bool		has_x = false, ok = true;
+
+		if (!ix->unique || !ix->immediate || ix->hypothetical || ix->nkeycolumns < 1 ||
+			!(ix->indpred == NIL || (ix->predOK && predicate_implied_by(ix->indpred, extract_actual_clauses(rel->baserestrictinfo, false), false))))
+			continue;
+		for (int k = 0; k < ix->nkeycolumns && ok; k++)
+			ok = ix->indexkeys[k] > 0 && (ix->indexkeys[k] == x->varattno ? (has_x = true) :
+				col_fixed(root, rel, (AttrNumber) ix->indexkeys[k], ix->opfamily[k], ix->indexcollations[k], ix->nullsnotdistinct));
+		if (ok && has_x)
 			return true;
+	}
 	return false;
 }
 
@@ -160,27 +283,33 @@ bool
 sift_agg_count_counts_rows(PlannerInfo *root, const Aggref *a)
 {
 	const Expr *arg = list_length(a->args) == 1 ? ((const TargetEntry *) linitial(a->args))->expr : NULL;
-	const Var  *x = (const Var *) arg;
+	bool		mapped = false;
+	const Var  *x;
 	const RelOptInfo *rel;
 
 	if (arg != NULL && IsA(arg, Const))
 		return a->aggdistinct == NIL && !((const Const *) arg)->constisnull;
-	if (arg == NULL || !IsA(arg, Var) || x->varlevelsup != 0 || !bms_is_empty(x->varnullingrels) || a->aggorder != NIL || x->varno >= root->simple_rel_array_size)
+	x = injective_var(arg, &mapped);
+	if (x == NULL || x->varlevelsup != 0 || !bms_is_empty(x->varnullingrels) || a->aggorder != NIL || x->varno >= root->simple_rel_array_size)
 		return false;
-	rel = root->simple_rel_array[x->varno];
-	if (rel == NULL || rel->rtekind != RTE_RELATION || x->varattno < 0)
+	if ((rel = root->simple_rel_array[x->varno]) == NULL || rel->rtekind != RTE_RELATION || x->varattno < 0)
 		return false;
 	if (a->aggdistinct != NIL)
-		return bms_membership(root->all_baserels) == BMS_SINGLETON && unique_key(rel, x);
-	return x->varattno == 0 || bms_is_member(x->varattno, rel->notnullattnums);
+		return bms_membership(root->all_baserels) == BMS_SINGLETON && x->varattno > 0 && unique_key(root, rel, x);
+	return (!mapped && x->varattno == 0) || bms_is_member(x->varattno, rel->notnullattnums);
 }
 
 bool
 sift_agg_distinct_key_of_row(const Aggref *a, const RelOptInfo *rel)
 {
-	const Var  *x = list_length(a->args) == 1 ? (const Var *) ((const TargetEntry *) linitial(a->args))->expr : NULL;
+	const Expr *arg = list_length(a->args) == 1 ? ((const TargetEntry *) linitial(a->args))->expr : NULL;
+	const Var  *x;
 
-	return a->aggdistinct != NIL && a->aggorder == NIL && x != NULL && IsA(x, Var) && x->varlevelsup == 0 && x->varno == rel->relid && x->varattno > 0 && unique_key(rel, x);
+	while (arg != NULL && IsA(arg, RelabelType))
+		arg = ((const RelabelType *) arg)->arg;
+	x = (const Var *) arg;
+	return a->aggdistinct != NIL && a->aggorder == NIL && x != NULL && IsA(x, Var) && x->varlevelsup == 0 &&
+		x->varno == rel->relid && x->varattno > 0 && unique_key(NULL, rel, x);
 }
 
 /* the columns of rel a strict equality of the ON clause of an outer join that nulls it reads: a row the join keeps of rel passed the equality, a row it completes has them NULL */

@@ -47,10 +47,12 @@ TESTS    += agg/group/topk
 AUTOSTUB += agg/group/topk
 LIB_agg/group/topk = agg/group/topk.c
 
-TESTS    += agg/distinct/u64 agg/distinct/set
-AUTOSTUB += agg/distinct/u64 agg/distinct/set
-XFLAGS_agg/distinct/u64      = -Wno-unused-function
-XFLAGS_agg/distinct/set      = -Wno-unused-function
+TESTS    += agg/distinct/u64 agg/distinct/set agg/distinct/tiered_fused
+AUTOSTUB += agg/distinct/u64 agg/distinct/set agg/distinct/tiered_fused
+XFLAGS_agg/distinct/u64          = -Wno-unused-function
+XFLAGS_agg/distinct/set          = -Wno-unused-function
+XFLAGS_agg/distinct/tiered_fused = -Wno-unused-function
+LIB_agg/distinct/tiered_fused    = agg/distinct/u64.c
 
 TESTS    += agg/star/exec agg/ht/rec agg/group/fast agg/dictseen agg/par/scan
 AUTOSTUB += agg/star/exec agg/ht/rec agg/group/fast agg/dictseen agg/par/scan

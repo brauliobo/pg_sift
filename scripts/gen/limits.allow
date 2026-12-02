@@ -272,3 +272,6 @@ RANK_MAX_KEYS	sort keys (8) past which the Sort of PostgreSQL is not replaced by
 RANK_MAX_ROWS	rows (40 million) a SiftSort ranks in memory (agg/order/rank.c): past them it hands what it read to a tuplesort; the rows are the same
 SPILL_STAGE_SLOTS	write buffers reused among the partitions of a spill set
 TOPN_MAX_OPEN_PARTS	max parts held pinned simultaneously in LRU order during Top-N scan (col/f2/agg/topn.c); evicted parts re-open on demand, no statement is refused
+SIFT_FUSED_MAX_ARMS	arms per fused distinct table (64 bits of uint64 mask); statements with more split into multiple fused tables, no statement is refused
+SIFT_TIER2_MAX_BITS	maximum span in bits (8192) of a Tier 2 per-group dense bitset before promoting to SiftDu64G; no count is refused
+TIER_MAX_CHUNK	maximum chunk size (64 kB) of a Tier 1/2 slab pool; internal allocation granularity, not a user limit

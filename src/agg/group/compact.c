@@ -170,7 +170,7 @@ compact_plan(const SiftAggGroup *g, const AggSet *set, SiftCompact *c)
 {
 	const SiftAggSpec *spec = g->spec;
 
-	if (spec->nsets != 0 || g->nfilters != 0 || set->nk == 0 || set->ht.lock_at != 0 || g->gkeys != NULL)
+	if (spec->nsets != 0 || g->nfilters != 0 || g->ndist > 0 || set->nk == 0 || set->ht.lock_at != 0 || g->gkeys != NULL)
 		return false;
 	for (int j = 0; j < spec->naggs; j++)
 	{
