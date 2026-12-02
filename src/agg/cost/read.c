@@ -142,7 +142,7 @@ dim_price(const Path *child, bool keyed)
 {
 	const RelOptInfo *rel = child->parent;
 	const Path *sub = passed_on(child);
-	const IndexPath *ip = keyed && child->param_info == NULL ? btree_scan_of(child) : NULL;
+	const IndexPath *ip = child->param_info == NULL ? btree_scan_of(child) : NULL;
 	Cost		spc_seq;
 
 	if (sub != NULL)
@@ -159,7 +159,9 @@ dim_price(const Path *child, bool keyed)
 		return dim_price(outer, keyed) + dim_price(inner, keyed) + child->total_cost - outer->total_cost - inner->total_cost;
 	}
 	if (ip != NULL && in_list_keys(ip) > 1)
-		return cached_index_cost(child, child->rows, Min(in_list_keys(ip), Max((double) ip->indexinfo->pages, 1.0)));
+		return keyed ? cached_index_cost(child, child->rows, Min(in_list_keys(ip), Max((double) ip->indexinfo->pages, 1.0))) : child->total_cost;
+	if (ip != NULL)
+		return cached_index_cost(child, child->rows, 1);
 	if (child->pathtype != T_SeqScan)
 		return child->total_cost;
 	get_tablespace_page_costs(rel->reltablespace, NULL, &spc_seq);
