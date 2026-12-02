@@ -32,6 +32,18 @@ version() { # version REF: the tag without "v" (which must match mariadb/VERSION
 	fi
 }
 
+pull_image() { # pull_image IMAGE: retry transient registry/TLS failures before docker run
+	local image=$1 attempt delay=2
+	if docker image inspect "$image" >/dev/null 2>&1; then return 0; fi
+	for attempt in 1 2 3 4; do
+		if docker pull "$image"; then return 0; fi
+		(( attempt < 4 )) || return 1
+		echo "mariadb.sh: docker pull $image failed (attempt $attempt/4); retrying in ${delay}s" >&2
+		sleep "$delay"
+		delay=$((delay * 2))
+	done
+}
+
 build() { # build REF OUTDIR
 	local ref=$1 out ver epoch src work name s; mkdir -p "$2" && out=$(cd "$2" && pwd)
 	ver=$(version "$ref"); epoch=$(git -C "$REPO" log -1 --format=%ct "$ref"); name=sift-mariadb-$ver-linux-$ARCH
@@ -43,6 +55,7 @@ build() { # build REF OUTDIR
 		apt_args=(-v "$(cd "$APT_CACHE_DIR" && pwd):/var/cache/apt/archives")
 	fi
 	for s in $SERIES; do
+		pull_image "mariadb:$s"
 		docker run --rm --cpus "${DOCKER_CPUS:-$("$REPO/scripts/build/docker-cpus.sh")}" --entrypoint bash -e SERIES="$s" -e VER="$ver" -e ARCH="$ARCH" -e HOST_UID="$(id -u)" \
 			-v "$REPO/packaging/mariadb:/pkg:ro" -v "$REPO/packaging/net.sh:/net.sh:ro" -v "$src:/src:ro" -v "$work:/out" ${apt_args[@]+"${apt_args[@]}"} "mariadb:$s" /pkg/container.sh build
 	done
@@ -60,6 +73,7 @@ test_tarball() { # test_tarball TARBALL [SERIES...]
 	local tarball base ver s list; tarball=$(realpath "$1"); shift
 	base=$(basename "$tarball" .tar.gz); ver=${base#sift-mariadb-}; ver=${ver%-linux-*}; list=${*:-$SERIES}
 	for s in $list; do
+		pull_image "mariadb:$s"
 		docker run --rm --entrypoint bash -e SERIES="$s" -e VER="$ver" -e ARCH="$ARCH" -e TARBALL="$(basename "$tarball")" \
 			-v "$REPO/packaging/mariadb:/pkg:ro" -v "$REPO/packaging/net.sh:/net.sh:ro" -v "$REPO/mariadb:/mdb:ro" -v "$(dirname "$tarball"):/out:ro" "mariadb:$s" /pkg/container.sh test
 	done
