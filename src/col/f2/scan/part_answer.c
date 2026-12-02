@@ -51,6 +51,24 @@ sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftCo
 	return ok;
 }
 
+/* Whether the scan loads every chunk of the granules it reads: the prefetch reads whole granule records, the lazy reads of a narrower scan take only its chunks */
+static bool
+reads_whole_granules(const F2Scan *s, const SiftColSchema *schema)
+{
+	bool	   *used = palloc0(schema->ncols);
+	int			n = 0;
+
+	for (int k = 0; k < s->npreds; k++)
+		for (int c = s->preds[k].col; c < s->preds[k].col + sift_f2_pred_nleaves(schema->cols, &s->preds[k]); c++)
+			n += !used[c] && (used[c] = true);
+	for (int j = 0; j < s->nret; j++)
+		n += !used[s->ret_leaf[j]] && (used[s->ret_leaf[j]] = true);
+	for (int j = 0; j < s->nsink_leaves; j++)
+		n += !used[s->sink_leaves[j]] && (used[s->sink_leaves[j]] = true);
+	pfree(used);
+	return n == schema->ncols;
+}
+
 /* Offer surviving granules of the window to gran_sink (SEC_PREAGG) before prefetching SEC_GRANULES for the ones left */
 void
 sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftColSchema *schema, const SiftGranuleDesc *dir,
@@ -92,7 +110,7 @@ sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftC
 				w->skipped[i] = true;
 		}
 	}
-	if (s->survey || dir == NULL || !sift_pf_window_wanted(w->base - g0, sift_afilt_dense(&s->lf.af)))
+	if (s->survey || dir == NULL || !sift_pf_window_wanted(w->base - g0, sift_afilt_dense(&s->lf.af)) || !reads_whole_granules(s, schema))
 		return;
 	ns = sift_pf_survivor_spans(w->skipped, w->base, wn, spans);
 	if (ns > 0)
