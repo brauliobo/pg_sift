@@ -719,7 +719,7 @@ sift_mf_apply_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, const Sif
 	before = *ent;
 	if (relist)
 		edit_parts(rel, t, ch, ent, e, &ep);
-	if (e->nupdate_scopes > 0)
+	if (e->nupdate_scopes > 0 || e->relist_scopes)
 		sift_mf_build_scopes(rel, t, ch, e, created);
 	if (e->update_projs != NULL || e->ndrop > 0)
 		sift_mf_build_commit_projs(rel, t, ch, e->update_projs, e->drop_gens, e->ndrop, created);
@@ -741,8 +741,11 @@ build_commit(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 
 	sift_mf_read_leaves(rel, t, sift_mf_find_leaf(t, e->key_lo), 1, ch, 2);
 	sift_mf_apply_edit(rel, t, ch, created, e);
-	ch->release = e->release;
-	ch->nrelease = e->nrelease;
+	if (e->scope_applied == NULL || *e->scope_applied)
+	{
+		ch->release = e->release;
+		ch->nrelease = e->nrelease;
+	}
 }
 
 uint64

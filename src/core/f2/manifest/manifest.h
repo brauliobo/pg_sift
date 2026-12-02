@@ -289,6 +289,9 @@ typedef struct SiftManifestEdit
 	int			nrelease;
 	const SiftManifestScopeRef *update_scopes;	/* swapped into the metapage by scope_ord in the same record */
 	int			nupdate_scopes;
+	const SiftManifestScopeRef *expect_scopes;	/* NULL, or nupdate_scopes refs that must match current scope dir (for online tail moves) */
+	bool	   *scope_applied;	/* if non-NULL with expect_scopes, set to whether every expected ref matched */
+	bool		relist_scopes;	/* rewrite the scope directory chain in place even if refs are unchanged (for slab rehoming) */
 	const struct SiftManifestProjUpdate *update_projs;	/* the projection directory changed in the same record (core/f2/proj.h); the parts the edit drops take their projection parts with them */
 	const SiftTierPartRef *set_tier;	/* added to the tier directory, or replacing the ref of their part_gen, in the same record */
 	int			nset_tier;
@@ -359,6 +362,7 @@ extern uint64 sift_manifest_commit_many(Relation rel, const SiftManifestEdit *ed
  * anew, in the lowest free pages of the slabs) brings them below it: the partitions whose part list is there, and for each page of the directory there the first partition under it
  */
 extern SiftManifestRead sift_manifest_pages_from(Relation rel, BlockNumber lo);
+extern bool sift_manifest_scopedir_from(Relation rel, BlockNumber lo);
 
 /* Cuts the new partition [split_key, key_hi) off the end of a partition none of whose parts reaches split_key; returns its id */
 extern uint64 sift_manifest_split(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *split_key);

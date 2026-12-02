@@ -62,6 +62,24 @@ sift_manifest_read_scope_dir(Relation rel, BlockNumber scope_dir_blk, uint32 nsc
 	return read_scope_chain(rel, &dir, nread, NULL, NULL);
 }
 
+bool
+sift_manifest_scopedir_from(Relation rel, BlockNumber lo)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	int			n;
+	BlkVec		blocks = {0};
+	SiftManifestScopeRef *cur = read_scope_chain(rel, &meta, &n, &blocks, NULL);
+	bool		high = false;
+
+	for (int i = 0; i < blocks.n && !high; i++)
+		high = blocks.v[i] >= lo;
+	if (cur != NULL)
+		pfree(cur);
+	if (blocks.v != NULL)
+		pfree(blocks.v);
+	return high;
+}
+
 static BlockNumber
 write_scopedir(Relation rel, uint64 gen, uint64 version, const SiftManifestScopeRef *refs, int n, BlkVec *created)
 {
@@ -133,6 +151,37 @@ sift_mf_build_scopes(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *
 				ci = 0;
 	uint64		new_version = t->meta.manifest_version + 1;
 
+	if (e->expect_scopes != NULL)
+	{
+		bool		ok = true;
+
+		for (int i = 0; i < e->nupdate_scopes && ok; i++)
+		{
+			const SiftManifestScopeRef *exp = &e->expect_scopes[i];
+			bool		found = false;
+
+			for (int j = 0; j < n; j++)
+				if (cur[j].scope_ord == exp->scope_ord)
+				{
+					found = cur[j].flags == exp->flags &&
+						cur[j].header_blk == exp->header_blk &&
+						cur[j].meta_gen == exp->meta_gen;
+					break;
+				}
+			ok = found;
+		}
+		if (e->scope_applied != NULL)
+			*e->scope_applied = ok;
+		if (!ok)
+		{
+			ch->old.n = old_start;
+			if (cur != NULL)
+				pfree(cur);
+			pfree(all);
+			pfree(upd);
+			return;
+		}
+	}
 	for (int i = 0; i < e->nupdate_scopes; i++)
 	{
 		if (e->update_scopes[i].scope_ord > SIFT_SCOPE_ORD_MAX)
@@ -157,15 +206,17 @@ sift_mf_build_scopes(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *
 	while (ci < n)
 		all[nall++] = cur[ci++];
 	pfree(upd);
-	if (nall == n && memcmp(cur, all, n * sizeof(SiftManifestScopeRef)) == 0)
+	if (!e->relist_scopes && nall == n && memcmp(cur, all, n * sizeof(SiftManifestScopeRef)) == 0)
 		ch->old.n = old_start;
-	else
+	else if (nall > 0)
 	{
 		ch->set_scopes = true;
 		ch->nscopes = nall;
 		ch->scope_dir_gen = sift_manifest_new_gen(rel, 1);
 		ch->scope_dir_blk = write_scopedir(rel, ch->scope_dir_gen, new_version, all, nall, created);
 	}
+	else
+		ch->old.n = old_start;
 	if (cur != NULL)
 		pfree(cur);
 	pfree(all);

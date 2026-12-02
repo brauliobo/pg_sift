@@ -63,6 +63,8 @@ extern int	sift_f2_scope_refresh(Relation rel);
 
 /* The summary of scope ord written again as it is into the extents sift_part_prefer_extents holds, the blocks it was in released: the move of the part that holds the end of the file */
 extern void sift_f2_scope_move(Relation rel, int ord);
+/* Move the stream blocks of scope ord at or above cut into to[0..nto) and rewrite its header/extlist; returns false and releases new blocks if the scope changed concurrently */
+extern bool sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto);
 
 /* The blocks of the summary of scope ord (the extents of its part), and the rows of its part header: false when the scope has none */
 extern bool sift_f2_scope_blocks(Relation rel, int ord, SiftExtent **ext, int *n);
