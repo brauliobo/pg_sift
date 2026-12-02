@@ -423,6 +423,7 @@ static double
 sort_cost(const SiftAggProjInput *in, const SiftAggProjCand *c, const SiftAggSortUse *use, const SiftAggSortUse *base_use, int *served)
 {
 	const SiftAggProjQuery *q = in->q;
+	const SiftProjLink *end = c->parts->links + c->parts->nlinks;
 	double		cost = 0,
 				served_rows = 0,
 				base_rows;
@@ -430,16 +431,24 @@ sort_cost(const SiftAggProjInput *in, const SiftAggProjCand *c, const SiftAggSor
 	*served = 0;
 	for (int i = 0; i < in->nbase; i++)
 	{
-		const SiftPartDesc *pp = c->serve[i].serve == SPS_BASE ? NULL : proj_part(c->parts, c->serve[i].proj_gen);
-		Stream		s = {.col_frac = Min(1.0, (double) Max(q->nread, 1) / Max(c->spec->all_columns ? in->ncols : c->spec->nkeys + c->spec->ninclude, 1)),
-		.prune = use->prefix_sel,.order_ok = use->order,.width = width_of(q)};
+		const SiftProjLink *l;
 
-		if (pp == NULL)
+		if (c->serve[i].serve == SPS_BASE)
 			continue;
-		s.rows = (double) pp->nrows;
-		s.bytes = (double) pp->nbytes;
-		cost += stream_cost(in, &s);
-		served_rows += s.rows * s.prune;
+		l = sift_proj_link_of(c->parts, in->base[i].part_gen);
+		for (; l != NULL && l < end && l->src_gen == in->base[i].part_gen; l++)
+		{
+			const SiftPartDesc *pp = proj_part(c->parts, l->proj_gen);
+			Stream		s = {.col_frac = Min(1.0, (double) Max(q->nread, 1) / Max(c->spec->all_columns ? in->ncols : c->spec->nkeys + c->spec->ninclude, 1)),
+			.prune = use->prefix_sel,.order_ok = use->order,.width = width_of(q)};
+
+			if (pp == NULL)
+				continue;
+			s.rows = (double) pp->nrows;
+			s.bytes = (double) pp->nbytes;
+			cost += stream_cost(in, &s);
+			served_rows += s.rows * s.prune;
+		}
 		(*served)++;
 	}
 	cost += base_cost(in, c->serve, base_use, &base_rows);

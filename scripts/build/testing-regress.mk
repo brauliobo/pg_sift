@@ -418,6 +418,7 @@ TESTING_REGRESS += col/f2/perf_scope_build_refresh
 TESTING_REGRESS += col/f2/pin_prefetch_retention
 TESTING_REGRESS += col/f2/point_v2
 TESTING_REGRESS += col/f2/preagg_delta_cliffs
+TESTING_REGRESS += col/f2/preagg_proj_scale
 TESTING_REGRESS += col/f2/preagg_skip_proj_limits
 TESTING_REGRESS += col/f2/preagg_table_par
 TESTING_REGRESS += col/f2/prepare_inval

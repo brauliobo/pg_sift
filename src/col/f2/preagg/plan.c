@@ -440,8 +440,13 @@ plan_holds(const SiftRows *rows, const SiftDictEnc *const *dicts, const SiftPrea
 			if (!leaf_holds(rows, dicts, cd->meas_leaf[m], false, cd->meas_kind[m] >= SIFT_PMEAS_F4))
 				return false;
 		for (int d = 0; d < cd->ndistinct; d++)
-			if (cd->dist_leaf[d] >= rows->ncols || !leaf_holds(rows, dicts, cd->dist_leaf[d], rows->cols[cd->dist_leaf[d]].kind == SIFT_CELL_STR, false))
+		{
+			const int	leaf = cd->dist_leaf[d];
+			const bool	is_str = leaf < rows->ncols && rows->cols[leaf].kind == SIFT_CELL_STR;
+
+			if (!leaf_holds(rows, dicts, leaf, is_str, false) || (is_str && dicts[leaf]->n > SIFT_PAG_DIST_BM_BITS))
 				return false;
+		}
 	}
 	return true;
 }

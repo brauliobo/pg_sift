@@ -528,8 +528,8 @@ static void
 release_staged_dvs(Relation rel, const LockfreePartWork *work, int nparts)
 {
 	for (int p = 0; p < nparts; p++)
-		if (work[p].stream_written && work[p].out.dv_blk != InvalidBlockNumber)
-			sift_fsm_release(rel, &(SiftExtent) {work[p].out.dv_blk, work[p].out.dv_nblocks}, 1, InvalidFullTransactionId);
+		if (work[p].stream_written)
+			sift_dv_release(rel, &work[p].out);
 }
 
 static bool
@@ -663,54 +663,56 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 		return false;
 	}
 	updated = palloc(Max(nparts, 1) * sizeof(*updated));
-	rel_ext = palloc((nparts + 1) * sizeof(*rel_ext));
-	for (int p = 0; p < nparts; p++)
 	{
-		LockfreePartWork *w = &work[p];
-		SiftPartDesc *d = &parts[p];
+		int			rel_cap = nparts + 1;
 
-		if (!w->has_marks)
-			continue;
-		if (w->can_append)
+		rel_ext = palloc((Size) rel_cap * sizeof(*rel_ext));
+		for (int p = 0; p < nparts; p++)
 		{
-			bool		unaborted = false;
-			const SiftDvImage *img = sift_dv_image_read(rel, d, w->grows, &unaborted);
+			LockfreePartWork *w = &work[p];
+			SiftPartDesc *d = &parts[p];
 
-			if (!unaborted && img != NULL && sift_dv_append_delta(rel, d, img, w->mk.v, w->mk.n))
-			{
-				const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
-
-				if ((d->flags & flags) != flags)
-				{
-					updated[nupdated] = *d;
-					updated[nupdated++].flags |= flags;
-				}
+			if (!w->has_marks)
 				continue;
-			}
+			if (w->can_append)
 			{
-				SiftDvStream stream;
-				SiftPartDesc *outp = &updated[nupdated++];
+				bool		unaborted = false;
+				const SiftDvImage *img = sift_dv_image_read(rel, d, w->grows, &unaborted);
 
-				if (gen == gen_end)
+				if (!unaborted && img != NULL && sift_dv_append_delta(rel, d, img, w->mk.v, w->mk.n))
 				{
-					uint64		nwant = (uint64) (nparts - p);
+					const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
 
-					gen = sift_manifest_new_gen(rel, nwant);
-					gen_end = gen + nwant;
+					if ((d->flags & flags) != flags)
+					{
+						updated[nupdated] = *d;
+						updated[nupdated++].flags |= flags;
+					}
+					continue;
 				}
-				stream.dv_gen = gen++;
-				stream.bytes = sift_dv_image_merge(img, w->mk.v, w->mk.n, d->part_gen, stream.dv_gen, w->ngranules, w->grows, &stream.len);
-				*outp = *d;
-				sift_dv_write_streams(rel, (uint32) part_id, &stream, &outp, 1);
-				if (d->dv_blk != InvalidBlockNumber)
-					rel_ext[nrel++] = (SiftExtent) {d->dv_blk, d->dv_nblocks};
+				{
+					SiftDvStream stream;
+					SiftPartDesc *outp = &updated[nupdated++];
+
+					if (gen == gen_end)
+					{
+						uint64		nwant = (uint64) (nparts - p);
+
+						gen = sift_manifest_new_gen(rel, nwant);
+						gen_end = gen + nwant;
+					}
+					stream.dv_gen = gen++;
+					stream.bytes = sift_dv_image_merge(img, w->mk.v, w->mk.n, d->part_gen, stream.dv_gen, w->ngranules, w->grows, &stream.len);
+					*outp = *d;
+					sift_dv_write_streams(rel, (uint32) part_id, &stream, &outp, 1);
+					sift_dv_extents_push(rel, d, &rel_ext, &nrel, &rel_cap);
+				}
 			}
-		}
-		else if (w->stream_written)
-		{
-			updated[nupdated++] = w->out;
-			if (d->dv_blk != InvalidBlockNumber)
-				rel_ext[nrel++] = (SiftExtent) {d->dv_blk, d->dv_nblocks};
+			else if (w->stream_written)
+			{
+				updated[nupdated++] = w->out;
+				sift_dv_extents_push(rel, d, &rel_ext, &nrel, &rel_cap);
+			}
 		}
 	}
 	e.update_parts = updated;
@@ -797,8 +799,14 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 	rm = sift_cdi_remap_load(rel, &entry);
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
 	cs = cand_set(recs, n);
+	int			rel_cap = nparts + npend_pages + nsettled_pages + 1;
+
 	updated = palloc(Max(nparts, 1) * sizeof(*updated));
-	rel_ext = palloc((nparts + npend_pages + nsettled_pages + 1) * sizeof(*rel_ext));
+	rel_ext = palloc((Size) rel_cap * sizeof(*rel_ext));
+	for (int i = npin; i < npend_pages; i++)
+		rel_ext[nrel++] = (SiftExtent) {pend_pages[i], 1};
+	for (int i = 0; i < nsettled_pages; i++)
+		rel_ext[nrel++] = (SiftExtent) {settled_pages[i], 1};
 	sift_u64_set_init(&remapped, rm != NULL ? rm->n : 0);
 	for (int i = 0; rm != NULL && i < rm->n; i++)
 		sift_u64_set_add(&remapped, rm->slot[i].part_gen);
@@ -846,8 +854,7 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 			stream.bytes = sift_dv_image_merge(dead_rows.img, mk.v, mk.n, d->part_gen, stream.dv_gen, part->hdr.ngranules, grows, &stream.len);
 			*out = *d;
 			sift_dv_write_streams(rel, (uint32) part_id, &stream, &out, 1);
-			if (d->dv_blk != InvalidBlockNumber)
-				rel_ext[nrel++] = (SiftExtent) {d->dv_blk, d->dv_nblocks};
+			sift_dv_extents_push(rel, d, &rel_ext, &nrel, &rel_cap);
 		}
 		resolved += mk.n;
 		remaining -= mk.n;
@@ -859,10 +866,6 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 	sift_u64_set_free(&remapped);
 	sift_cd_remap_free(rm);
 	nwaiting = unresolved_waiting(rel, recs, n, done, &waiting);
-	for (int i = npin; i < npend_pages; i++)
-		rel_ext[nrel++] = (SiftExtent) {pend_pages[i], 1};
-	for (int i = 0; i < nsettled_pages; i++)
-		rel_ext[nrel++] = (SiftExtent) {settled_pages[i], 1};
 	e.update_parts = updated;
 	e.nupdate = nupdated;
 	e.new_pend_del_blk = fold ? sift_pend_del_settle(rel, part_id, npin > 0 ? pend_pages[npin - 1] : settled, keep + nin_recs, nsettle - nin_recs) : InvalidBlockNumber;

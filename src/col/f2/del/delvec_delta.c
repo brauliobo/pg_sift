@@ -563,22 +563,69 @@ sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStream *streams,
 		const uint32 len = streams[i].len;
 		const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
 		uint32		npages = (uint32) SIFT_PAYLOAD_PAGES((uint64) len);
-		uint32		capacity = npages + (npages > 1 && npages < SIFT_FSM_MAX_EXTENT);
-		SiftExtent	ext = capacity == 1 ? (SiftExtent) {sift_fsm_alloc_meta_page(rel), 1} : sift_fsm_alloc(rel, capacity);
 
-		for (uint32 p = 0; p < capacity; p++)
+		if (npages > SIFT_FSM_MAX_EXTENT)
 		{
-			uint32		from = (uint32) Min((uint64) len, SIFT_PAYLOAD_BYTES(p));
+			BlockNumber dir_blk = sift_fsm_alloc_meta_page(rel);
+			SiftExtent *exts = palloc(SIFT_DV_MAX_EXTENTS * sizeof(SiftExtent));
+			int			next = sift_fsm_alloc_stream(rel, npages, exts, SIFT_DV_MAX_EXTENTS);
+			uint32		dir_len = (uint32) (sizeof(SiftDvHeaderData) + (Size) next * sizeof(SiftExtent));
+			char	   *dir_pay = palloc(dir_len);
+			SiftDvHeaderData hdir = *h;
+			uint32		total_blocks = 1;
+			uint64		from = 0;
 
-			if (nq == MAX_GENERIC_XLOG_PAGES)
+			if (nq > 0)
 			{
 				write_queued(rel, q, nq);
 				nq = 0;
 			}
-			q[nq++] = (QPage) {ext.start + p, bytes + from, (uint32) Min((uint64) len - from, (uint64) SIFT_PAGE_PAYLOAD), streams[i].dv_gen, part_id};
+			hdir.nextents = (uint32) next;
+			hdir.flags &= ~SIFT_DV_FLAG_DELTA_TAIL;
+			memcpy(dir_pay, &hdir, sizeof(hdir));
+			memcpy(dir_pay + sizeof(hdir), exts, (Size) next * sizeof(SiftExtent));
+			q[0] = (QPage) {dir_blk, dir_pay, dir_len, streams[i].dv_gen, part_id};
+			write_queued(rel, q, 1);
+			pfree(dir_pay);
+			for (int e = 0; e < next; e++)
+			{
+				total_blocks += exts[e].nblocks;
+				for (uint32 p = 0; p < exts[e].nblocks; p++)
+				{
+					uint32		chunk = from < len ? (uint32) Min((uint64) len - from, (uint64) SIFT_PAGE_PAYLOAD) : 0;
+
+					if (nq == MAX_GENERIC_XLOG_PAGES)
+					{
+						write_queued(rel, q, nq);
+						nq = 0;
+					}
+					q[nq++] = (QPage) {exts[e].start + p, bytes + from, chunk, streams[i].dv_gen, part_id};
+					from += chunk;
+				}
+			}
+			pfree(exts);
+			descs[i]->dv_blk = dir_blk;
+			descs[i]->dv_nblocks = total_blocks;
 		}
-		descs[i]->dv_blk = ext.start;
-		descs[i]->dv_nblocks = ext.nblocks;
+		else
+		{
+			uint32		capacity = npages + (npages > 1 && npages < SIFT_FSM_MAX_EXTENT);
+			SiftExtent	ext = capacity == 1 ? (SiftExtent) {sift_fsm_alloc_meta_page(rel), 1} : sift_fsm_alloc(rel, capacity);
+
+			for (uint32 p = 0; p < capacity; p++)
+			{
+				uint32		from = (uint32) Min((uint64) len, SIFT_PAYLOAD_BYTES(p));
+
+				if (nq == MAX_GENERIC_XLOG_PAGES)
+				{
+					write_queued(rel, q, nq);
+					nq = 0;
+				}
+				q[nq++] = (QPage) {ext.start + p, bytes + from, (uint32) Min((uint64) len - from, (uint64) SIFT_PAGE_PAYLOAD), streams[i].dv_gen, part_id};
+			}
+			descs[i]->dv_blk = ext.start;
+			descs[i]->dv_nblocks = ext.nblocks;
+		}
 		descs[i]->dv_gen = streams[i].dv_gen;
 		descs[i]->dv_max_xid = h->xid_max;
 		descs[i]->ndead = h->ndead_total;
@@ -827,7 +874,9 @@ folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int 
 		SiftPartGenIndex by_gen;
 		SiftPartDesc *updated = palloc(n * sizeof(*updated));
 		SiftPartDesc **descs = palloc(n * sizeof(*descs));
-		SiftExtent *release = palloc(n * sizeof(*release));
+		SiftExtent *release = NULL;
+		int			nrel = 0,
+					rel_cap = 0;
 		SiftDvStream *streams = palloc(n * sizeof(*streams));
 
 		sift_part_gen_idx_init(&by_gen, parts, np);
@@ -839,12 +888,12 @@ folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int 
 				continue;
 			updated[out] = *now;
 			descs[out] = &updated[out];
-			release[out] = (SiftExtent) {now->dv_blk, now->dv_nblocks};
+			sift_dv_extents_push(rel, now, &release, &nrel, &rel_cap);
 			streams[out++] = folds[i].stream;
 		}
 		if (out > 0)
 		{
-			SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.update_parts = updated,.nupdate = out,.release = release,.nrelease = out};
+			SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.update_parts = updated,.nupdate = out,.release = release,.nrelease = nrel};
 
 			sift_dv_write_streams(rel, (uint32) part_id, streams, descs, out);
 			sift_manifest_commit(rel, &e);
@@ -853,7 +902,8 @@ folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int 
 		pfree(parts);
 		pfree(updated);
 		pfree(descs);
-		pfree(release);
+		if (release != NULL)
+			pfree(release);
 		pfree(streams);
 	}
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);

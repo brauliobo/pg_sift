@@ -4,6 +4,7 @@
 #include "lib/stringinfo.h"
 
 #include "col/f2/del/delvec_delta.h"
+#include "core/f2/fsm/fsm.h"
 #include "core/page_io.h"
 
 static int
@@ -144,6 +145,8 @@ sift_dv_append_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img
 	SiftDvMark *sorted;
 	bool fits;
 
+	if (d->dv_nblocks > SIFT_FSM_MAX_EXTENT)
+		return false;
 	if ((uint64) d->dv_blk + d->dv_nblocks > InvalidBlockNumber)
 		SIFT_SEG_CORRUPT(rel, d->part_gen, "The deletion vector extent at block %u is outside the relation.", d->dv_blk);
 	if ((uint64) oldlen + pad + (uint64) n * sizeof(uint16) > limit)

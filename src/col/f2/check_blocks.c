@@ -21,6 +21,7 @@
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/part/format.h"
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/del/pend.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
@@ -212,7 +213,13 @@ claim_part(BlockMap *m, const SiftPartDesc *d, uint32 part_id)
 	if (d->ext_flags & SIFT_PART_EXT_REMOTE)
 		return;
 	if (d->dv_blk != InvalidBlockNumber)
-		claim(m, OWN_DV, d->dv_blk, d->dv_nblocks);
+	{
+		SiftExtent *exts;
+		int			next = sift_dv_extents(m->rel, d, &exts);
+
+		claim_extents(m, OWN_DV, exts, next);
+		pfree(exts);
+	}
 	old = MemoryContextSwitchTo(m->open_cx);
 	claim_opened(m, OWN_PART, sift_part_open_desc(m->rel, d, part_id));
 	claim_wide(m, d, part_id);

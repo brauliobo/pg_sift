@@ -23,6 +23,7 @@
 #define SIFT_DV_DELTA_MAX_MARKS		2048
 #define SIFT_DV_DELTA_SETTLED		UINT16_C(1)			/* chunk_flags: the rows are plain dead rows (xmax and cmax are 0) */
 #define SIFT_DVG_RLE_MAX_UNIQ		32
+#define SIFT_DV_MAX_EXTENTS			((SIFT_PAGE_PAYLOAD - sizeof(SiftDvHeaderData)) / sizeof(SiftExtent))
 
 typedef struct SiftDvDeltaChunkHdr
 {
@@ -122,6 +123,11 @@ typedef struct SiftDvStream
 
 /* Writes the streams into extents of their own and fills in the dv fields of the descriptors: up to MAX_GENERIC_XLOG_PAGES one-page vectors to a record; the extents they replace are the caller's to release */
 extern void sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftPartDesc **descs, int n);
+
+/* Extents occupied by a deletion vector (1 extent for single-extent vectors, 1 + nextents for multi-extent vectors); palloc'd in *out */
+extern int	sift_dv_extents(Relation rel, const SiftPartDesc *d, SiftExtent **out);
+extern void sift_dv_release(Relation rel, const SiftPartDesc *d);
+extern void sift_dv_extents_push(Relation rel, const SiftPartDesc *d, SiftExtent **v, int *n, int *cap);
 
 /* Writes the vectors whole, up to MAX_GENERIC_XLOG_PAGES one-page vectors to a record; dv_gen of each is its own, from one sift_manifest_new_gen(rel, n) the caller made; the extents it replaces are the caller's to release */
 extern void sift_dv_write_batch(Relation rel, uint32 part_id, const SiftDv *const *dvs, SiftPartDesc **descs, int n);
