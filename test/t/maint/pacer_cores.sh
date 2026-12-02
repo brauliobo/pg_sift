@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # Two running queries on a host with at least 16 CPUs leave maintenance at full speed even when max_parallel_workers is two.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
@@ -20,3 +21,4 @@ wait
 out=$modes
 scales 8 "two running queries leave maintenance at full speed ($modes)" eval '[[ $modes == full ]]'
 check "the pacer is full again once they end" wait_for "[[ \$(sql pc 'SELECT pacer_mode FROM sift_internal.maint_pacer()') == full ]]" 10
+finish

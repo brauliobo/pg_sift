@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # sift.maintain of a Format 1.7 BM25 index beside TRUNCATE of its table: the call locks the table before the index, in the order of TRUNCATE, so a TRUNCATE that comes while the call stops
 # at the injection point sift-maint-before-table-lock (PostgreSQL built with --enable-injection-points: scripts/build/pg-assert.sh --inject) waits for it, and both end with no deadlock.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -29,5 +30,5 @@ wait "$mp"
 check "sift.maintain ends" test $? == 0
 wait "$tp"
 check "TRUNCATE ends" test $? == 0
-check "no deadlock, no error" test "$(grep -cE 'deadlock detected|ERROR|TRAP' "$D/postgres.log" "$D/maintain.out" "$D/truncate.out" | awk -F: '{ s += $NF } END { print s }')" == 0
+check "no deadlock, no error" test "$({ node_log ml; cat "$D/maintain.out" "$D/truncate.out"; } | grep -cE 'deadlock detected|ERROR|TRAP')" == 0
 finish

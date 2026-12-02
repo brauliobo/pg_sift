@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # Groups of the aggregate pushdown with a text search (SiftAgg) against the groups of the heap in the same REPEATABLE READ snapshot, while
 # deletes, updates, inserts, VACUUM and merges of a second session: they are equal. The column index of the table is created before the
 # BM25 index, so a VACUUM cleans it first and a scan that begins between the two passes reads the match set of the second before it
@@ -11,7 +12,7 @@ ROWS=10000
 plan 3
 node_init vg 19 "autovacuum = off
 max_worker_processes = 16
-shared_buffers = 256MB"
+shared_buffers = 64MB"
 node_start vg || bail "start failed"
 D=$(dir vg)
 sql vg "CREATE EXTENSION pg_sift" "CREATE TABLE st (id serial, body text, cat text, n int)" \

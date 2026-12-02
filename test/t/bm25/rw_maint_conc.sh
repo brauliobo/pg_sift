@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # Readers, writers and maintenance of a BM25 index do not wait for one another: a SELECT of an open write buffer writes no WAL, the writers of a UNIQUE index
 # never stall behind a promotion of their own, a promotion does not wait for a merge of the worker, and a VACUUM that is slow to merge holds back no promotion.
 # The merge and the VACUUM are held by sift.test_merge_gate and sift.test_cleanup_gate (a testing build): they wait for an advisory lock the test holds, so no timing is involved.
@@ -10,8 +11,7 @@ node_init rw 5 "autovacuum = off
 sift.async_maintenance = on
 deadlock_timeout = 5ms
 log_lock_waits = on
-shared_buffers = 64MB
-max_wal_size = 512MB"
+shared_buffers = 64MB"
 node_start rw || bail "start failed"
 D=$(dir rw)
 sql rw "CREATE EXTENSION pg_sift_test CASCADE" "CREATE EXTENSION pg_walinspect" "CREATE TABLE t (id serial, body text)" \
@@ -21,7 +21,7 @@ sql rw "CREATE EXTENSION pg_sift_test CASCADE" "CREATE EXTENSION pg_walinspect" 
 
 # 1. a SELECT of 500 documents of an open write buffer: no record of the index is written, however many clients read
 printf '%s\n' "SELECT count(*) FROM t WHERE body @@> 'w7';" >"$D/read.sql"
-PGOPTIONS="-c enable_seqscan=off" pgbench -n -h "$D/sock" -p "$(port rw)" -U postgres -c 8 -j 4 -T 1 -f "$D/read.sql" postgres >/dev/null 2>&1
+PGOPTIONS="-c enable_seqscan=off" pgbench -n -h "$(node_sock rw)" -p "$(port rw)" -U postgres -c 8 -j 4 -T 1 -f "$D/read.sql" "$(node_db rw)" >/dev/null 2>&1
 sql rw "CHECKPOINT" >/dev/null
 l0=$(sql rw "SELECT pg_current_wal_insert_lsn()")
 PGOPTIONS="-c enable_seqscan=off" pgbench_bg rw 32 "$SECS" -f "$D/read.sql"
@@ -37,16 +37,16 @@ sql rw "CREATE TABLE u (id bigserial, body text)" "ALTER TABLE u ALTER body SET 
 	"CREATE UNIQUE INDEX u_idx ON u USING sift (body) WITH (write_buffer_limit = 64)" >/dev/null || bail "unique setup failed"
 printf '%s\n' "\\set n random(1, 9223372036854775806)" \
 	"INSERT INTO u (body) SELECT string_agg(md5(:n::text || g::text), ' ') FROM generate_series(1, 120) g;" >"$D/write.sql"
-first=$(wc -l <"$D/postgres.log")
+first=$(node_log rw | wc -l)
 PGOPTIONS="-c sift.async_maintenance=off" pgbench_bg rw 16 "$SECS" -f "$D/write.sql"
 wait "$PGBENCH_PID"
 diag "$(grep -E "^(number of transactions actually|tps)" "$D/pgbench.log")"
-stalls=$(tail -n +"$((first + 1))" "$D/postgres.log" | grep -c "still waiting for ExclusiveLock on tuple .* of relation $(sql rw "SELECT 'u_idx'::regclass::oid")")
+stalls=$(node_log rw | tail -n +"$((first + 1))" | grep -c "still waiting for ExclusiveLock on tuple .* of relation $(sql rw "SELECT 'u_idx'::regclass::oid")")
 check "no writer waited 5 ms for the key lock of another ($stalls waits)" test "$stalls" == 0
 check "no write failed" grep -q "number of failed transactions: 0 " "$D/pgbench.log"
 
 # 3. a promotion does not wait for the merge of the worker: it is held at its gate, and the buffer that is sealed meanwhile is promoted all the same
-sql rw "CREATE TABLE m (id serial, body text)" "ALTER DATABASE postgres SET sift.test_merge_gate = on" \
+sql rw "CREATE TABLE m (id serial, body text)" "ALTER DATABASE $(node_db rw) SET sift.test_merge_gate = on" \
 	"CREATE INDEX m_idx ON m USING sift (body) WITH (write_buffer_limit = 64)" >/dev/null || bail "merge setup failed"
 DOCS="INSERT INTO m (body) SELECT string_agg(md5(g::text || j::text), ' ') FROM generate_series(1, %s) g, generate_series(1, 30) j GROUP BY g"
 SEALED="SELECT count(*) FROM sift.segments('m_idx') WHERE kind = 'sealed buffer'"
@@ -63,7 +63,7 @@ sql rw "$(printf "$DOCS" 100)" >/dev/null || bail "insert failed"
 check "the buffer sealed while the worker holds its merge is promoted" wait_for "[[ \$(sql rw \"$SEALED\") == 0 ]]" 20
 touch "$D/release"
 wait "$hp"
-sql rw "ALTER DATABASE postgres RESET sift.test_merge_gate" "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE backend_type LIKE 'sift %'" >/dev/null
+sql rw "ALTER DATABASE $(node_db rw) RESET sift.test_merge_gate" "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE backend_type LIKE 'sift %'" >/dev/null
 
 # 4. a VACUUM that waits after its merges (the gate of its cleanup) holds back no promotion: the writers promote the buffers they seal themselves
 sql rw "DELETE FROM m WHERE id % 3 = 0" >/dev/null

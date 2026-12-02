@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # A pooled backend is steady (scripts/mem/slope-legacy.py idle, test/mem/idle-series.tsv): one backend runs 25 kinds of statements (aggregates, lookup joins, count distinct, search, partitions,
 # writes, VACUUM, merges, verify, index builds) in turn, and measures the exact bytes of its memory contexts after warm-up.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -8,7 +9,6 @@ REPO=${SIFT_REPO:?}
 node_init is 34 "autovacuum = off
 max_parallel_workers_per_gather = 0
 shared_buffers = 64MB
-max_wal_size = 1GB
 sift.async_maintenance = off"
 node_start is || bail "start failed"
 sql is "CREATE EXTENSION pg_sift" >/dev/null || bail "extension failed"

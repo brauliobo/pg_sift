@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # A sift_table through schema changes, bulk loads, wide values and unique checks: a COPY keeps the deletes its transaction staged before it, an empty string default and a numeric(p,s)
 # widened in place leave the parts readable and compactable, ALTER TABLE on a partitioned parent reaches its sift_table partitions, a wide value outlives an ADD COLUMN, a concurrent
 # UPDATE or INSERT that would duplicate a key of an expression, partial or sift UNIQUE index waits and fails, and an AFTER ROW trigger reads the rows of one long transaction without
@@ -8,7 +9,6 @@
 
 plan 11
 node_init s105 2 "autovacuum = off
-shared_buffers = 32MB
 max_parallel_workers_per_gather = 0
 ${SIFT_TESTING:+sift.test_create_format1 = off}"
 node_start s105 || bail "start failed"

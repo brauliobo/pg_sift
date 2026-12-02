@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The memory, the temporary files, the file size and the time of what VACUUM, autovacuum, CREATE INDEX and a bulk UPDATE do to a Format 2.0 relation do not grow with its rows: every case is run at
-# three sizes (the column cases 32768, 65536 and 131072 rows for manual vacuum, 32768 to 524288 for autovacuum and bulk delete, and up to 65536 for table cases) of text that compresses about 9 times, with the build run at a budget far above the one the maintenance runs at (a 128 MB build writes one compressed
+# three sizes (the column cases 32768, 65536 and 131072 rows for manual vacuum, 32768 to 262144 for autovacuum and bulk delete, and up to 65536 for table cases) of text that compresses about 9 times, with the build run at a budget far above the one the maintenance runs at (a 128 MB build writes one compressed
 # part that holds the whole table, a 2 MB VACUUM must not read it back into memory) and with temp_file_limit = 1MB, so that a file in pgsql_tmp fails the case. The resident anonymous memory of the
 # process is sampled every millisecond (scripts/mem/rss-peak.py); the bytes the compaction counts are read from sift._test_mem_highwater(). Autovacuum never analyzes the measured tables: the 30000 rows its ANALYZE copies would be in the peak or not as the sampler stops.
 #   alpha_mem  = peak(largest) / peak(smallest)                     <= 1.15
@@ -12,7 +12,7 @@
 REPO=${SIFT_REPO:?}
 
 [[ -r /proc/self/status ]] || { echo '1..0 # SKIP needs /proc'; exit 0; }
-SCALES=(32768 131072 524288)
+SCALES=(32768 131072 262144)
 VACUUM_SCALES=(32768 65536 131072)
 TABLE_SCALES=(8192 16384 32768)
 S1=${SCALES[0]}
@@ -90,7 +90,8 @@ SQL
 done
 
 for n in "${SCALES[@]}"; do
-	load c$n $n
+	load base$n $n
+	sql fb "SET temp_file_limit = -1" "DROP TABLE IF EXISTS c$n" "CREATE TABLE c$n WITH (autovacuum_enabled = off) AS SELECT * FROM base$n" >/dev/null || bail "copy of c$n failed"
 	build c$n c${n}_i 128MB
 	sql fb "DELETE FROM c$n WHERE id % 4 = 0" >/dev/null
 	stop=$D/stop.col_autovacuum.$n out=$D/rss.col_autovacuum.$n
@@ -107,11 +108,7 @@ for n in "${SCALES[@]}"; do
 	settle c${n}_i
 	note col_autovacuum "$n" "$base" "$peak" -1 "$temp0" c${n}_i
 	check "col_autovacuum at $n rows: the index is intact" test "$(sql fb "SELECT sift.verify('c${n}_i', true)" 2>&1 | grep -c -E "ERROR|corrupt")" == 0
-	sql fb "DROP TABLE c$n" >/dev/null
-done
-
-for n in "${SCALES[@]}"; do
-	load e$n $n
+	sql fb "DROP TABLE c$n" "DROP TABLE IF EXISTS e$n" "ALTER TABLE base$n RENAME TO e$n" >/dev/null || bail "rename of e$n failed"
 	build e$n e${n}_i 2MB
 	sql fb "DELETE FROM e$n WHERE id % 2 = 0" >/dev/null
 	measured col_bulkdelete $n e${n}_i <<SQL

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 # A transaction that fetches rows of a sift_table by address keeps the map of the column deltas it read for the next fetch, and uses it again while what it was made for holds. A READ COMMITTED
 # reader is the one whose snapshot changes the least: with another transaction holding the oldest xmin and a later one that has completed, the xmin, the xmax and the address of the snapshot of
 # its next statement are those of the last. What the map says changes in two ways, and the reader must see both: a writer appends a record to the head page of the chain and commits (on an UNLOGGED
@@ -51,4 +52,6 @@ scenario UNLOGGED after
 check "UNLOGGED: a record appended to the chain after the first fetch shows in the next" test "$before" == 10 -a "$after" == 7777
 scenario "" before
 check "a writer that commits after the first fetch shows in the next, its records written before it" test "$before" == 10 -a "$after" == 7777
+exec {PIN[1]}>&- {WRITER[1]}>&- {READER[1]}>&-
+wait
 finish

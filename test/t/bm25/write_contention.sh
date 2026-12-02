@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # The writers of a BM25 index cost what their docs do: 50 ranked searches that meet dead docs, each followed by DISCARD ALL, leave at most one cache of dead docs; a plain INSERT reads no heap
 # page besides the one it writes (only an ON CONFLICT statement asks the heap whether a doc is speculative); one INSERT of docs interleaved over 32 partitions logs at most 0.05 records and 80 B of
@@ -11,9 +12,7 @@ SECS=$(knob SIFT_WC_SECS 4 2)
 
 node_init wc 87 "autovacuum = off
 sift.async_maintenance = off
-shared_buffers = 64MB
-max_wal_size = 2GB
-checkpoint_timeout = 1h"
+shared_buffers = 64MB"
 node_start wc || bail "start failed"
 D=$(dir wc)
 sql wc "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_walinspect" >/dev/null || bail "extension failed"
@@ -55,7 +54,7 @@ printf '%s\n' "INSERT INTO cw (body) SELECT string_agg('w' || (random() * 5000):
 printf '%s\n' "\\set t random(1, 5000)" "SELECT id FROM cw WHERE body @@> ('w' || :t) ORDER BY sift.score(ctid) DESC LIMIT 10;" >"$D/r.sql"
 pgbench_bg wc 16 "$SECS" -f "$D/w.sql"
 wpid=$PGBENCH_PID
-pgbench -n -h "$D/sock" -p "$(port wc)" -U postgres -c 8 -j 4 -T "$SECS" -f "$D/r.sql" postgres >"$D/read.log" 2>&1
+pgbench -n -h "$(node_sock wc)" -p "$(port wc)" -U postgres -c 8 -j 4 -T "$SECS" -f "$D/r.sql" "$(node_db wc)" >"$D/read.log" 2>&1
 wait "$wpid"
 diag "writers: $(grep -E '^tps' "$D/pgbench.log"); searchers: $(grep -E '^(tps|latency average)' "$D/read.log" | tr '\n' ' ')"
 check "16 writers beside 8 searchers leave an index that verifies" sql wc "SELECT sift.verify('cw_i', true)"

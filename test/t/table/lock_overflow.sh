@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # The row locks of a sift_table past the 256 stripes of 64 entries of shared memory: writers on disjoint rows hold more entries than the stripes take, the entries of a full stripe go to chunks of
 # dynamic shared memory (sift._test_rowlock_stats), and no writer holds the relation to wait for another. Two writers in one transaction each hold 8,400 rows of two tables (16,800 entries, more than
@@ -11,7 +12,7 @@ plan 20
 node_init lo 50 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
-max_prepared_transactions = 4
+max_prepared_transactions = 8
 deadlock_timeout = 200ms"
 node_start lo || bail "start failed"
 D=$(dir lo)
@@ -54,7 +55,7 @@ wait "$s1"; r1=$?
 wait "$s2"; r2=$?
 check "the first writer commits" test "$r1" -eq 0 -a -z "$(grep ERROR "$D/s1.out")"
 check "the second writer commits" test "$r2" -eq 0 -a -z "$(grep ERROR "$D/s2.out")"
-check "no deadlock" test "$(grep -c 'deadlock detected' "$D/postgres.log")" -eq 0
+check "no deadlock" test "$(node_log lo | grep -c 'deadlock detected')" -eq 0
 check "the entries of 16,800 rows overflow the stripes into chunks" test "$chunk_entries" -gt 0
 check "the rows of the first writer are skipped, in the table and in the chunks (a)" test "$skip_a" -eq 7800
 check "the rows of the first writer are skipped, in the table and in the chunks (b)" test "$skip_b" -eq 7800
@@ -98,7 +99,7 @@ check "the prepared transaction changes its rows" test "$out" == "14600 14600 56
 # they have while a writer of 100 rows holds them. The rates are the medians of three windows of each, taken in turns on the same rows (a rollback to the savepoint gives the chunks back)
 printf '\\set k 6001 + :client_id * 187 + random(0, 186)\nUPDATE c SET v = v + 1 WHERE k = :k;\n' >"$D/disjoint.pgb"
 BENCH_SECS=$(knob SIFT_LOCK_OVERFLOW_BENCH_SECS 3 2)
-rate() { pgbench -n -c 32 -j 4 -T "$BENCH_SECS" -f "$D/disjoint.pgb" -h "$D/sock" -p "$(port lo)" -U postgres -d postgres 2>&1 | sed -n 's/^tps = \([0-9.]*\) .*/\1/p'; }
+rate() { pgbench -n -c 32 -j 4 -T "$BENCH_SECS" -f "$D/disjoint.pgb" -h "$(node_sock lo)" -p "$(port lo)" -U postgres -d "$(node_db lo)" 2>&1 | sed -n 's/^tps = \([0-9.]*\) .*/\1/p'; }
 median() { printf '%s\n' "$@" | sort -g | sed -n 2p; }
 sess_open lo ho
 sess_say ho "BEGIN; $(bump a 1 100); \\echo small"
@@ -130,5 +131,5 @@ diag "$out"
 check "32 writers of disjoint rows keep 60% of their rate while the stripes have chunks" awk -v a="$base_tps" -v b="$ovf_tps" 'BEGIN { exit !(b >= 0.6 * a) }'
 sess_say ho "ROLLBACK;"
 sess_close ho; sess_close wr
-check "no backend died" test "$(grep -ac 'terminated by signal' "$D/postgres.log")" -eq 0
+check "no backend died" test "$(node_log lo | grep -ac 'terminated by signal')" -eq 0
 finish

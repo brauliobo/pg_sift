@@ -2,7 +2,7 @@
 # The fast high-level gate (Spec 84): the differential, plan, fuzz and lifecycle suites that see the whole product, the same for CI and for a developer's or an agent's verification.
 # Each lane reuses one cluster. The column corpus, plan gate and lifecycle run in lane 1, the column differential in lane 2 and
 # the transaction and table twin fuzzers in lane 3. Lane 4 runs the SQL function and DDL sweep.
-# Lane 5 is Format 1 regression, lanes 6 and 7 run the table corpus/plan and differential, and lane 8 runs the shape matrix. Under assertions, lane 9 runs its second chunk.
+# Lane 5 is Format 1 regression, lanes 6 and 7 run the table corpus/plan and differential, and lane 8 runs the shape matrix. Under assertions, lanes 9 and 10 run its second and third chunks.
 # Every lane ends with the leak gate of its cluster (scripts/pgtest.sh stop).
 #
 #   scripts/fast-gate.sh [--format f2|f1|release] [--diff BASE | --files PATH... | --area AREA[,AREA]] [--include-sql] [--assert] [--quick|--full] [--root DIR] [--lanes N[,N]] [--skip-shapes] [--keep] [--dry-run]
@@ -32,7 +32,7 @@
 #
 # A harness is given --format F when its usage has it, and --table, --fast, --ddl or the multi-glob `--only GLOB|GLOB` when it has them: a stage whose harness has not got what the
 # format needs says so and is skipped, not failed (the release library has no test-only hooks, so a harness without --format is skipped there); a corpus --only it cannot union
-# runs the whole corpus. Exit 1 when a step fails. The clusters listen on SIFT_PORT (default 56130) + 1 to + 9.
+# runs the whole corpus. Exit 1 when a step fails. The clusters listen on SIFT_PORT (default 56130) + 1 to + 10.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 set -uo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -56,7 +56,7 @@ parse() {
 			--quick) TIER=quick ;;
 			--full) TIER=full ;;
 			--root) ROOT_ARG=${2:-}; shift ;;
-			--lanes) [[ ${2:-} =~ ^[1-9](,[1-9])*$ ]] || { echo "fast-gate: --lanes needs comma-separated numbers from 1 to 9" >&2; exit 2; }; LANES=$2; shift ;;
+			--lanes) [[ ${2:-} =~ ^([1-9]|10)(,([1-9]|10))*$ ]] || { echo "fast-gate: --lanes needs comma-separated numbers from 1 to 10" >&2; exit 2; }; LANES=$2; shift ;;
 			--skip-shapes) SKIP_SHAPES=1 ;;
 			--keep) KEEP=1 ;;
 			--dry-run) DRY=1 ;;
@@ -280,9 +280,11 @@ build_plan() {
 			(( ${#kept[@]} )) && a+=(--facts "$(IFS=,; echo "${kept[*]}")")
 		fi
 		if [[ -n $ASSERT ]]; then
-			add_step shapes_matrix-2 9 test/fuzz/shapes_matrix.py - "${a[@]}" --chunk 1/2 --jobs 2
+			add_step shapes_matrix-2 9 test/fuzz/shapes_matrix.py - "${a[@]}" --chunk 1/3 --jobs 2
 			[[ $facts == ALL || ${#kept[@]} -gt 0 ]] || S_SKIP[-1]="shapes_matrix.py has no fact $facts yet"
-			a+=(--chunk 0/2 --jobs 2)
+			add_step shapes_matrix-3 10 test/fuzz/shapes_matrix.py - "${a[@]}" --chunk 2/3 --jobs 2
+			[[ $facts == ALL || ${#kept[@]} -gt 0 ]] || S_SKIP[-1]="shapes_matrix.py has no fact $facts yet"
+			a+=(--chunk 0/3 --jobs 2)
 		fi
 		add_step shapes_matrix 8 test/fuzz/shapes_matrix.py - "${a[@]}"
 		[[ $facts == ALL || ${#kept[@]} -gt 0 ]] || S_SKIP[-1]="shapes_matrix.py has no fact $facts yet"
@@ -557,11 +559,11 @@ selftest() {
 	out=$("$0" --dry-run --format f2); [[ $out == *'test_create_format1 = off'* ]] || fail "f2 does not say sift.test_create_format1 = off"
 	out=$("$0" --dry-run --format f1); [[ $out == *'test_create_format1 = on'* ]] || fail "f1 does not say sift.test_create_format1 = on"
 	out=$("$0" --dry-run --format f2 --assert); [[ $out == *'assertions'* ]] || fail "--assert says nothing of assertions"
-	[[ $out == *'steps:     corpus corpus-table plangate plangate-table lifecycle coldiff coldiff-table surface_sweep shapes_matrix-2 shapes_matrix txn_fuzz txn_fuzz-table tbl_twin_fuzz'* &&
+	[[ $out == *'steps:     corpus corpus-table plangate plangate-table lifecycle coldiff coldiff-table surface_sweep shapes_matrix-2 shapes_matrix-3 shapes_matrix txn_fuzz txn_fuzz-table tbl_twin_fuzz'* &&
 	   $out == *'--lane stock,stock-4t'* && $out == *'skipped:   -'* ]] || fail "--assert does not plan all quick steps without skips"
 	local expected actual part
 	expected=$(sed -n 's/^steps: *//p' <<<"$out" | tr ' ' '\n' | sort)
-	actual=$(for part in 1,2,3,9 4,6,7,8; do "$0" --dry-run --assert --lanes "$part" | sed -n 's/^steps: *//p'; done | tr ' ' '\n' | sort)
+	actual=$(for part in 1,2,8 3,6,9 4,7,10; do "$0" --dry-run --assert --lanes "$part" | sed -n 's/^steps: *//p'; done | tr ' ' '\n' | sort)
 	[[ $expected == "$actual" ]] || fail "the assertion lanes do not cover the whole gate exactly once"
 	out=$("$0" --dry-run --format f1 --skip-shapes)
 	[[ $out == *'lifecycle '* && $out != *' surface_sweep '* && $out != *' shapes_matrix '* ]] || fail "--skip-shapes omits only the standalone shape suites"
