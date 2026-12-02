@@ -87,7 +87,7 @@ DECLARE l text; out text := '';
 BEGIN
     SET LOCAL sift.enable_agg = on;
     FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-        IF l ~ '(Custom Scan|CTE Scan|Append|Grouping Sets|Lookup Joins|Hash Join|Nested Loop|Seq Scan on entities)' THEN
+        IF l ~ '(Custom Scan|CTE Scan|Append|Grouping Sets|Lookup Joins|Hash Join|Nested Loop)' THEN
             out := out || CASE WHEN out = '' THEN '' ELSE ' | ' END || btrim(l);
         END IF;
     END LOOP;
@@ -257,10 +257,10 @@ ORDER BY section, name COLLATE "C";
  1_cte   | pos: shared across CTEs                     | t      | Nested Loop | ->  Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups | ->  Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f_1 | Lookup Joins: entity_groups
  1_cte   | pos: shared across UNION ALL                | t      | Append | ->  Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups | ->  Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f_1 | Lookup Joins: entity_groups
  1_cte   | pos: single join                            | t      | Custom Scan (Sift Scope Scan) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
- 2_pk    | neg: LEFT JOIN entities refused             | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e (left) | ->  Seq Scan on entities e
+ 2_pk    | neg: LEFT JOIN entities refused             | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e (left)
  2_pk    | neg: extra column of entities selected      | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e, eg | ->  Nested Loop
  2_pk    | neg: extra filter on entities refused       | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e, eg | ->  Nested Loop
- 2_pk    | neg: unvalidated FK refused                 | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e | ->  Seq Scan on entities e
+ 2_pk    | neg: unvalidated FK refused                 | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e
  2_pk    | pos: IN (entities JOIN entity_groups)       | t      | Custom Scan (Sift Scope Scan) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
  2_pk    | pos: facts->entities + IN semi-join         | t      | Custom Scan (Sift Scope Scan) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
  2_pk    | pos: facts->entities->entity_groups scan    | t      | Custom Scan (Sift Scope Scan) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups

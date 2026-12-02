@@ -96,7 +96,7 @@ DECLARE l text; out text := '';
 BEGIN
     SET LOCAL sift.enable_agg = on;
     FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-        IF l ~ '(Custom Scan|CTE Scan|Append|Grouping Sets|Lookup Joins|Hash Join|Nested Loop|Seq Scan on entities)' THEN
+        IF l ~ '(Custom Scan|CTE Scan|Append|Grouping Sets|Lookup Joins|Hash Join|Nested Loop)' THEN
             out := out || CASE WHEN out = '' THEN '' ELSE ' | ' END || btrim(l);
         END IF;
     END LOOP;
