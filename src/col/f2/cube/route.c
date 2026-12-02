@@ -354,6 +354,12 @@ sift_scope_ent_route(const SiftScopeMeta *m, int64 entity_id, int64 *homes, uint
 	return *nhomes == 0 ? SIFT_ROUTE_NONE : *nhomes == 1 ? SIFT_ROUTE_PURE : SIFT_ROUTE_SPILL;
 }
 
+uint32
+sift_scope_member_keys(const SiftScopeMeta *m, int64 member, int64 *keys, uint32 max)
+{
+	return sift_ent_route_lookup(&m->member_keys, member, keys, max);
+}
+
 static uint32
 pair_keys(const SiftScopePairMap *pm, uint32 member)
 {

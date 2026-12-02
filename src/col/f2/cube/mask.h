@@ -29,4 +29,7 @@ extern bool sift_rmask_want_span(const SiftScopeReadMask *k, uint32 first, uint3
  */
 extern void sift_scope_rmask_build(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeGranSource *src, const SiftScopeSpan *span, SiftScopeReadMask *out);
 
+/* The granules of exactly keys (ascending, distinct; none when nkeys is 0) and every granule whose member zone holds one of members (ascending; src gives the zones, NULL when there are none) */
+extern void sift_scope_rmask_members(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *members, uint32 nmembers, const SiftScopeGranSource *src, SiftScopeReadMask *out);
+
 #endif							/* SIFT_COL_SCOPE_RMASK_H */

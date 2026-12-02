@@ -9,6 +9,7 @@
 
 #include "col/scope/scope.h"
 #include "col/f2/cube/mask.h"
+#include "col/col.h"
 
 typedef struct SiftScopeRoutePart
 {
@@ -31,6 +32,13 @@ typedef struct SiftScopeRouter
  * journal cannot say which members changed, or the keys take more than 60% of the granules (a router prunes little then): the scan reads every granule.
  */
 extern SiftScopeRouter *sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, MemoryContext mcxt);
+
+/*
+ * The router of a scan that keeps the rows of some members of a scope (an IN list of its member column among preds: ascending codes of an integer member, NULLs no member): the granules the summary
+ * names for the keys of the members, and for a member of no key those whose member zone holds it; NULL when no scope of rel routes such a list (no summary, no pairs kept with it, a column delta on
+ * its leaves) or the members take more than 60% of the granules. A part the summary does not name and every slab are read whole.
+ */
+extern SiftScopeRouter *sift_f2_scope_member_router(Relation rel, Snapshot snap, const SiftColPred *preds, int npreds, MemoryContext mcxt);
 
 extern uint32 sift_scope_router_nparts(const SiftScopeRouter *r);
 extern bool sift_scope_router_wants_part(const SiftScopeRouter *r, uint64 part_gen);

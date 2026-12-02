@@ -717,6 +717,8 @@ typedef enum SiftEntRouteKind
 extern SiftEntRouteKind sift_scope_ent_route(const SiftScopeMeta *m, int64 entity_id, int64 *homes, uint32 max, uint32 *nhomes);
 /* The parts the route covers: the rows of a part of a later generation are not in it */
 extern bool sift_scope_ent_route_gen(const SiftScopeMeta *m, uint64 *max_part_gen);
+/* The keys the pairs of the summary give member (SEC_SCOPE_MEMBER_KEYS) into keys[0..min(max, n)); n is how many it has, 0 for a member of no key */
+extern uint32 sift_scope_member_keys(const SiftScopeMeta *m, int64 member, int64 *keys, uint32 max);
 
 extern uint32 sift_tstride_build(const int64 *time, const uint8 *time_null, uint32 nrows, SiftTimeStride *out);
 /* The strides of the granules as one section body: offsets (padded to 8), then each granule's strides delta coded and bit-packed */

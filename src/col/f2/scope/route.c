@@ -7,6 +7,7 @@
 #include "utils/memutils.h"
 
 #include "core/cachebudget.h"
+#include "core/cmp.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/popcount.h"
@@ -19,6 +20,7 @@
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/route.h"
+#include "col/f2/store/ops_int.h"
 #include "col/f2/store/store.h"
 
 #define ROUTE_PACK_CHUNKED		3
@@ -554,46 +556,77 @@ route_time_safe(Relation rel, const SiftPlanSnapshot *plan)
 	return false;
 }
 
-static bool
-route_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, int ord, Snapshot snap,
-		   const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, SiftScopeReadMask *mask)
+/* The parts the summary names, opened for the zones of their granules; NULL (the table closed) when one of them is gone */
+static SiftF2ScopeParts *
+named_parts_open(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, const SiftF2ScopeCfg *cfg, Snapshot snap, Relation *heap)
 {
+	SiftF2ScopeParts *p;
+
+	*heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
+	p = sift_f2s_parts_new(rel, store, *heap, cfg, snap, NULL, m->hdr.nparts);
+	if (sift_f2s_named_parts(p, plan, m) == 0)
+		return p;
+	if (*heap != rel)
+		table_close(*heap, NoLock);
+	return NULL;
+}
+
+static void
+named_parts_close(Relation rel, Relation heap)
+{
+	if (heap != rel)
+		table_close(heap, NoLock);
+}
+
+static bool
+mask_worth(const SiftScopeReadMask *mask)
+{
+	return mask->kept * 100 <= (uint64) mask->n * ROUTE_MAX_SHARE_PCT;
+}
+
+typedef struct KeyAsk
+{
+	const int64 *keys;
+	uint32		nkeys;
+	SiftKeyMap *km;
+	const SiftScopeSpan *span;
+} KeyAsk;
+
+typedef bool (*RouteMaskFn) (Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, int ord, Snapshot snap, const void *ask, SiftScopeReadMask *mask);
+
+static bool
+route_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, int ord, Snapshot snap, const void *arg, SiftScopeReadMask *mask)
+{
+	const KeyAsk *a = arg;
 	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	const SiftScopeSpan all = SIFT_SPAN_ALL;
+	const SiftScopeSpan *span = a->span;
 	SiftF2ScopeCfg cfg;
 	int64	   *changed;
 	uint32		nchanged;
 
-	if (!sift_f2s_deltas_clear(rel, store, ord, &mr) || !sift_f2s_pair_edits(rel, ord, m, snap, keys, nkeys, km, &changed, &nchanged))
+	if (!sift_f2s_deltas_clear(rel, store, ord, &mr) || !sift_f2s_pair_edits(rel, ord, m, snap, a->keys, a->nkeys, a->km, &changed, &nchanged))
 		return false;
 	if (!span->all && !route_time_safe(rel, plan))
 		span = &all;
 	if (nchanged == 0)
-		sift_scope_rmask_build(m, keys, nkeys, NULL, 0, NULL, span, mask);
+		sift_scope_rmask_build(m, a->keys, a->nkeys, NULL, 0, NULL, span, mask);
 	else
 	{
 		SiftF2ScopeParts *p;
 		Relation	heap;
-		uint64		missing;
 
 		sift_f2s_cfg(rel, store, ord, &cfg);
-		if (sift_f2s_mem_leaf(&store->schema->cols[cfg.member_leaf]))
+		if (sift_f2s_mem_leaf(&store->schema->cols[cfg.member_leaf]) || (p = named_parts_open(rel, store, plan, m, &cfg, snap, &heap)) == NULL)
 			return false;
-		heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
-		p = sift_f2s_parts_new(rel, store, heap, &cfg, snap, NULL, m->hdr.nparts);
-		missing = sift_f2s_named_parts(p, plan, m);
-		if (missing == 0)
-			sift_f2s_read_mask(p, m, keys, nkeys, changed, nchanged, span, mask);
-		if (heap != rel)
-			table_close(heap, NoLock);
-		if (missing != 0)
-			return false;
+		sift_f2s_read_mask(p, m, a->keys, a->nkeys, changed, nchanged, span, mask);
+		named_parts_close(rel, heap);
 	}
-	return mask->kept * 100 <= (uint64) mask->n * ROUTE_MAX_SHARE_PCT;
+	return mask_worth(mask);
 }
 
-SiftScopeRouter *
-sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, MemoryContext mcxt)
+static SiftScopeRouter *
+build_router(Relation rel, int ord, Snapshot snap, RouteMaskFn fn, const void *ask, MemoryContext mcxt)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	MemoryContext scratch,
@@ -615,7 +648,7 @@ sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *ke
 		ref = sift_f2_scope_ref(plan, ord);
 		if (ref != NULL)
 			slot = route_meta_acquire(rel, ref, &local_slot);
-		if (slot != NULL && sift_f2s_schema_matches(store, &slot->meta) && route_mask(rel, store, plan, &slot->meta, ord, snap, keys, nkeys, km, span, &mask))
+		if (slot != NULL && sift_f2s_schema_matches(store, &slot->meta) && fn(rel, store, plan, &slot->meta, ord, snap, ask, &mask))
 		{
 			const Size bytes = Max((mask.n + UINT64CONST(63)) / 64, 1) * sizeof(uint64);
 
@@ -631,6 +664,124 @@ sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *ke
 		MemoryContextDelete(scratch);
 	}
 	PG_END_TRY();
+	return r;
+}
+
+SiftScopeRouter *
+sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, MemoryContext mcxt)
+{
+	const KeyAsk ask = {keys, nkeys, km, span};
+
+	return build_router(rel, ord, snap, route_mask, &ask, mcxt);
+}
+
+typedef struct MemberAsk
+{
+	const int64 *members;
+	uint32		n;
+} MemberAsk;
+
+/* The keys the pairs of the summary give the members, ascending and distinct, and the members of no key (their rows are in the granules of no key) */
+static void
+members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *nkeys, int64 **keyless, uint32 *nkeyless)
+{
+	uint32		cap = Max(a->n, 16);
+
+	/* check-memory: allow the members of one IN list of the statement and the keys the summary gives them */
+	*keys = palloc(cap * sizeof(int64));
+	/* check-memory: allow the members of one IN list of the statement */
+	*keyless = palloc(Max(a->n, 1) * sizeof(int64));
+	*nkeys = *nkeyless = 0;
+	for (uint32 i = 0; i < a->n; i++)
+	{
+		uint32		got = sift_scope_member_keys(m, a->members[i], *keys + *nkeys, cap - *nkeys);
+
+		if (got > cap - *nkeys)
+		{
+			cap = 2 * cap + got;
+			/* check-memory: allow the keys the summary gives the members of one IN list */
+			*keys = repalloc(*keys, cap * sizeof(int64));
+			got = sift_scope_member_keys(m, a->members[i], *keys + *nkeys, cap - *nkeys);
+		}
+		if (got == 0)
+			(*keyless)[(*nkeyless)++] = a->members[i];
+		*nkeys += got;
+	}
+	*nkeys = sift_i64_sort_unique(*keys, *nkeys);
+}
+
+/*
+ * The granules that may hold a row of the members: those of their keys (a granule holds a row of a member of a key only where the summary names it for the key), and for a member of no key every
+ * granule whose member zone holds it. Only for an integer member, every row in the summary (no null filter) and the pairs kept with it.
+ */
+static bool
+member_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, int ord, Snapshot snap, const void *arg, SiftScopeReadMask *mask)
+{
+	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
+	SiftF2ScopeCfg cfg;
+	int64	   *keys,
+			   *keyless;
+	uint32		nkeys,
+				nkeyless;
+
+	sift_f2s_cfg(rel, store, ord, &cfg);
+	if (m->member_keys.len == 0 || (m->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_CODED_MEM)) || store->schema->cols[cfg.member_leaf].store != SIFT_COLS_INT ||
+		!sift_f2s_deltas_clear(rel, store, ord, &mr))
+		return false;
+	members_keys(m, arg, &keys, &nkeys, &keyless, &nkeyless);
+	if (nkeyless == 0)
+		sift_scope_rmask_members(m, keys, nkeys, NULL, 0, NULL, mask);
+	else
+	{
+		Relation	heap;
+		SiftF2ScopeParts *p = named_parts_open(rel, store, plan, m, &cfg, snap, &heap);
+
+		if (p == NULL)
+			return false;
+		sift_scope_rmask_members(m, keys, nkeys, keyless, nkeyless, &(SiftScopeGranSource) {.arg = p,.head = member_head}, mask);
+		named_parts_close(rel, heap);
+	}
+	return mask_worth(mask);
+}
+
+/* The router of scope ord for the members of an IN list (pred) of its member leaf; NULL when it is another leaf's or the scope does not route it */
+static SiftScopeRouter *
+member_list_router(Relation rel, SiftF2Store *store, int ord, Snapshot snap, const SiftColPred *pred, MemoryContext mcxt)
+{
+	SiftF2ScopeCfg cfg;
+	MemberAsk	ask = {0};
+	int64	   *members;
+	SiftScopeRouter *r;
+
+	if (pred->op != SIFT_COLOP_IN || !sift_f2s_supported(rel, store, ord))
+		return NULL;
+	sift_f2s_cfg(rel, store, ord, &cfg);
+	if (cfg.member_leaf != pred->col)
+		return NULL;
+	/* check-memory: allow the constants of one IN list of the statement */
+	members = palloc(Max(pred->nvals, 1) * sizeof(int64));
+	for (int v = 0; v < pred->nvals; v++)
+		if (!pred->vals[v].isnull)
+			members[ask.n++] = pred->vals[v].v.i;
+	ask.members = members;
+	ask.n = sift_i64_sort_unique(members, ask.n);
+	r = build_router(rel, ord, snap, member_mask, &ask, mcxt);
+	pfree(members);
+	return r;
+}
+
+SiftScopeRouter *
+sift_f2_scope_member_router(Relation rel, Snapshot snap, const SiftColPred *preds, int npreds, MemoryContext mcxt)
+{
+	SiftF2Store *store;
+	SiftScopeRouter *r = NULL;
+
+	if (!sift_f2_scope_ops.readable(rel))
+		return NULL;
+	store = sift_f2_store_open(rel);
+	for (int i = 0; r == NULL && i < npreds; i++)
+		for (int ord = 0; r == NULL && ord < sift_f2s_nscopes(store); ord++)
+			r = member_list_router(rel, store, ord, snap, &preds[i], mcxt);
 	return r;
 }
 
