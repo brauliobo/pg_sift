@@ -9,9 +9,11 @@
 #include "storage/read_stream.h"
 
 #include "col/compress.h"
+#include "col/dictshm/dictshm.h"
 #include "col/fsst.h"
 #include "col/granule/part/int.h"
 #include "col/f2/preagg/delta.h"
+#include "agg/stats.h"
 #include "core/cachebudget.h"
 #include "core/compat.h"
 #include "core/f2/io_stream.h"
@@ -156,6 +158,27 @@ sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind ki
 			continue;
 		if (d->n != 0)
 			return d;
+		if (kind == SIFT_DICT_KIND_STR && rel != NULL && part->hdr.part_gen != 0)
+		{
+			DictKey		k = {0};
+			SiftCDict  *shared;
+
+			k.rel = rel->rd_locator;
+			k.header_blk = part->header_blk;
+			k.gen = part->hdr.part_gen;
+			k.ndocs = part->hdr.nrows;
+			k.col = col;
+			k.unit = UINT32_MAX;
+			shared = sift_dictshm_read_cached(&k, GetMemoryChunkContext((void *) part));
+			if (shared != NULL && shared->n == e->n)
+			{
+				sift_stat_add(SIFT_STAT_DICT_SHARED_HITS, 1);
+				d->off = shared->off;
+				d->bytes = shared->bytes;
+				d->n = shared->n;
+				return d;
+			}
+		}
 		sec = sift_part_section(part, SEC_DICTS);
 		cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache f2 part dictionary");
 		old = MemoryContextSwitchTo(cx);
@@ -178,6 +201,30 @@ sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind ki
 		if (kind != SIFT_DICT_KIND_ZSTD)
 			pfree(bytes);
 		MemoryContextSwitchTo(old);
+		if (kind == SIFT_DICT_KIND_STR && rel != NULL && part->hdr.part_gen != 0 && decoded.n > 0)
+		{
+			DictKey		k = {0};
+			SiftCDict	cd = {.n = decoded.n,.cap = decoded.n,.off = decoded.off,.nbytes = decoded.off[decoded.n],
+				.bytescap = decoded.off[decoded.n],.bytes = decoded.bytes};
+			SiftCDict  *shared;
+
+			k.rel = rel->rd_locator;
+			k.header_blk = part->header_blk;
+			k.gen = part->hdr.part_gen;
+			k.ndocs = part->hdr.nrows;
+			k.col = col;
+			k.unit = UINT32_MAX;
+			if (sift_dictshm_write(&k, &cd) == SIFT_DICTSHM_KEPT &&
+				(shared = sift_dictshm_read_cached(&k, GetMemoryChunkContext((void *) part))) != NULL &&
+				shared->n == e->n)
+			{
+				MemoryContextDelete(cx);
+				d->off = shared->off;
+				d->bytes = shared->bytes;
+				d->n = shared->n;
+				return d;
+			}
+		}
 		MemoryContextSetParent(cx, GetMemoryChunkContext((void *) part));
 		d->off = decoded.off;
 		d->bytes = decoded.bytes;

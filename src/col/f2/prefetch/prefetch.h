@@ -11,7 +11,7 @@
 
 #include "core/host.h"
 
-#define SIFT_PF_MIN_PAGES		16		/* a scan that reads fewer pages than this is not prefetched */
+#define SIFT_PF_MIN_PAGES		2		/* a scan that reads fewer pages than this is not prefetched */
 #define SIFT_PF_MAX_GAP_PAGES	2		/* the pages between two runs that are read through */
 #define SIFT_PF_BUDGET_PAGES	8192	/* 64 MB of the stream */
 #define SIFT_PF_BATCH_PAGES		256		/* the blocks one stream asks for at a time: 2 MB */

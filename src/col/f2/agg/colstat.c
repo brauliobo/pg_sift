@@ -3,8 +3,11 @@
  */
 #include "postgres.h"
 
+#include "access/visibilitymap.h"
+#include "catalog/pg_am_d.h"
 #include "catalog/pg_type_d.h"
 #include "port/pg_bitutils.h"
+#include "storage/bufmgr.h"
 
 #include "agg/group/int.h"
 #include "col/am.h"
@@ -17,7 +20,13 @@
 void
 sift_agg_vis_init(AggVisMap *m, MemoryContext cx)
 {
-	*m = (AggVisMap) {.cx = cx};
+	*m = (AggVisMap) {.cx = cx,.vmbuf = InvalidBuffer};
+}
+
+void
+sift_agg_vis_set_sparse(AggVisMap *m, bool sparse)
+{
+	m->sparse = sparse;
 }
 
 static void
@@ -31,6 +40,21 @@ vis_build(AggVisMap *m, Relation heap)
 	sift_vm_dirty_build(&m->dirty, heap, false);
 	MemoryContextSwitchTo(old);
 	m->built = true;
+}
+
+static bool
+vis_range_lazy(AggVisMap *m, Relation heap, BlockNumber lo, BlockNumber hi, BlockNumber max_blocks)
+{
+	if (heap == NULL || heap->rd_rel->relam != HEAP_TABLE_AM_OID || hi < lo || hi - lo > max_blocks)
+		return false;
+	for (BlockNumber b = lo;; b++)
+	{
+		if ((visibilitymap_get_status(heap, b, &m->vmbuf) & VISIBILITYMAP_ALL_VISIBLE) == 0)
+			return false;
+		if (b == hi)
+			break;
+	}
+	return true;
 }
 
 void
@@ -53,6 +77,8 @@ sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, uint64 tid_min, uint
 {
 	if (tid_max == 0 || tid_max < tid_min)
 		return false;
+	if (m->sparse)
+		return vis_range_lazy(m, heap, (BlockNumber) (tid_min >> 16), (BlockNumber) (tid_max >> 16), 4096);
 	vis_build(m, heap);
 	return !sift_vm_dirty_overlaps(&m->dirty, (BlockNumber) (tid_min >> 16), (BlockNumber) (tid_max >> 16));
 }
@@ -60,12 +86,21 @@ sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, uint64 tid_min, uint
 bool
 sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d)
 {
+	if (d->tid_max == 0 || d->tid_max < d->tid_min)
+		return false;
+	if (m->sparse)
+		return vis_range_lazy(m, heap, (BlockNumber) (d->tid_min >> 16), (BlockNumber) (d->tid_max >> 16), 256);
 	return sift_agg_vis_range_all_visible(m, heap, d->tid_min, d->tid_max);
 }
 
 void
 sift_agg_vis_free(AggVisMap *m)
 {
+	if (BufferIsValid(m->vmbuf))
+	{
+		ReleaseBuffer(m->vmbuf);
+		m->vmbuf = InvalidBuffer;
+	}
 	if (m->built)
 		sift_vm_dirty_free(&m->dirty);
 	m->built = false;

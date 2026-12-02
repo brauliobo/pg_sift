@@ -36,6 +36,7 @@ extern uint32 sift_scope_router_nparts(const SiftScopeRouter *r);
 extern bool sift_scope_router_wants_part(const SiftScopeRouter *r, uint64 part_gen);
 extern int sift_scope_router_filter_spans(const SiftScopeRouter *r, uint64 part_gen, uint32 spans[][2], int nspans);
 extern bool sift_scope_router_sparse(const SiftScopeRouter *r, uint64 part_gen, uint32 ngranules);
+extern uint32 sift_scope_router_part_granules(const SiftScopeRouter *r, uint64 part_gen, uint32 ngranules, uint32 *out, uint32 max);
 extern bool sift_scope_router_wants(const SiftScopeRouter *r, uint64 part_gen, uint32 granule);
 
 /* The scan reads only the granules of the router (it must outlive the scan; NULL: every one); call it after the rescan */

@@ -107,6 +107,7 @@ extern void sift_f2_gbuf_forget(Relation rel);
 
 /* The part of the descriptor opened once (cached under sift.backend_cache_kb) and given back; the pin of a granule is held until it is released */
 extern SiftF2PartPin *sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);
+extern bool sift_f2_pin_is_cached(Relation rel, const SiftF2Store *store, const SiftPartDesc *d);
 
 extern const SiftDv *sift_f2_pin_dv(Relation rel, SiftF2PartPin *pin);
 extern const SiftDvGran *sift_f2_pin_dv_granule(Relation rel, SiftF2PartPin *pin, uint32 g);

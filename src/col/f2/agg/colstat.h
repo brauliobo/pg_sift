@@ -13,20 +13,25 @@
 
 #include "utils/rel.h"
 
+#include "access/visibilitymap.h"
 #include "agg/engine.h"
 #include "agg/vet.h"
 #include "col/f2/sink/sink.h"
 #include "col/f2/vacuum/vm.h"
+#include "storage/buf.h"
 
-/* The all-visible heap blocks of a relation, read once for a scan */
+/* The all-visible heap blocks of a relation, read once for a scan (or lazily per block on sparse routed scans) */
 typedef struct AggVisMap
 {
 	SiftVmDirtySet dirty;
 	MemoryContext cx;
+	Buffer		vmbuf;
 	bool		built;
+	bool		sparse;
 } AggVisMap;
 
 extern void sift_agg_vis_init(AggVisMap *m, MemoryContext cx);
+extern void sift_agg_vis_set_sparse(AggVisMap *m, bool sparse);
 extern bool sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, uint64 tid_min, uint64 tid_max);
 /* Whether every heap block of the addresses of the part is all-visible: then no row of it needs the heap */
 extern bool sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d);

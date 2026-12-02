@@ -329,6 +329,7 @@ col/f2/dv_join.h
 col/f2/gbuf/gbuf.c
 col/f2/gbuf/gbuf.h
 col/f2/gbuf/int.h
+col/f2/gbuf/pin.c
 col/f2/granules.c
 col/f2/inspect.c
 col/f2/journal.c
@@ -371,6 +372,7 @@ col/f2/rel_ops.c
 col/f2/rel_ops.h
 col/f2/rel.c
 col/f2/scan/scan.c
+col/f2/scan/sparse_part.c
 col/f2/scan/stride.c
 col/f2/scope/scope.c
 col/f2/scope/scope.h
@@ -393,6 +395,7 @@ col/f2/scope/over_cache.c
 col/f2/scope/over_dv.c
 col/f2/scope/pack.c
 col/f2/scope/pairs.c
+col/f2/scope/probe_cache.c
 col/f2/scope/route.c
 col/f2/scope/route.h
 col/f2/scope/slot.c
@@ -407,6 +410,7 @@ col/f2/slab_view.c
 col/f2/slab_view.h
 col/f2/store/store.c
 col/f2/store/store.h
+col/f2/store/prefetch.c
 col/f2/store/prune.c
 col/f2/store/quals.c
 col/f2/store/scan.c

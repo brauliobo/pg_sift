@@ -41,20 +41,56 @@ mark_months(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeSpa
 static void
 mark_key(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeSpan *span, SiftScopeReadMask *k)
 {
-	const uint32 nrefs = sift_scope_key_refs(m, r, NULL);
 	const uint32 nmonths = span->all ? 0 : sift_scope_monthmap_nmonths(m, r);
-	SiftScopeGranRef *refs = palloc(sizeof(*refs) * Max(nrefs, 1));
 
-	sift_scope_key_refs(m, r, refs);
-	if (nmonths > 0)
+	if (nmonths == 0)
 	{
-		if (span->lo < span->hi)
-			mark_months(m, r, span, nmonths, refs, k);
+		SiftScopeGranRef stk[128];
+		uint32		cap = lengthof(stk);
+		SiftScopeGranRef *buf = stk;
+
+		for (uint32 i = 0; i < r->l1_count; i++)
+		{
+			SiftScopeL1Node scratch;
+			const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + i, &scratch);
+
+			if (nd->nrefs > cap)
+			{
+				if (buf != stk)
+					pfree(buf);
+				cap = nd->nrefs;
+				buf = palloc(sizeof(*buf) * cap);
+			}
+			sift_scope_node_refs(m, nd, buf);
+			for (uint32 j = 0; j < nd->nrefs; j++)
+				set_bit(k->want, buf[j].global_granule_idx);
+		}
+		if (buf != stk)
+			pfree(buf);
+		return;
 	}
-	else
-		for (uint32 i = 0; i < nrefs; i++)
-			set_bit(k->want, refs[i].global_granule_idx);
-	pfree(refs);
+	if (span->lo < span->hi)
+	{
+		uint32		nrefs = 0;
+		uint32		cap = Max(r->l1_count * 64, 64);
+		SiftScopeGranRef *refs = palloc(sizeof(*refs) * cap);
+
+		for (uint32 i = 0; i < r->l1_count; i++)
+		{
+			SiftScopeL1Node scratch;
+			const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + i, &scratch);
+
+			if (nrefs + nd->nrefs > cap)
+			{
+				cap = Min(Max(cap * 2, nrefs + nd->nrefs), (uint32) (MaxAllocSize / sizeof(*refs)));
+				refs = repalloc(refs, sizeof(*refs) * cap);
+			}
+			sift_scope_node_refs(m, nd, refs + nrefs);
+			nrefs += nd->nrefs;
+		}
+		mark_months(m, r, span, nmonths, refs, k);
+		pfree(refs);
+	}
 }
 
 static bool

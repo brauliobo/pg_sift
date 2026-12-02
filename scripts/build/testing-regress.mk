@@ -156,6 +156,7 @@ TESTING_REGRESS += agg/scope/group_key
 TESTING_REGRESS += agg/scope/key_table
 TESTING_REGRESS += agg/scope/key_table_choice
 TESTING_REGRESS += agg/scope/live_overlay
+TESTING_REGRESS += agg/scope/low_io_sparse_scan
 TESTING_REGRESS += agg/scope/member_array_limit
 TESTING_REGRESS += agg/scope/overlay_cache_need_mask
 TESTING_REGRESS += agg/scope/overlay_parity
