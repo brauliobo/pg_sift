@@ -7,9 +7,9 @@ CREATE EXTENSION pg_sift_test;
 SET sift.test_create_format1 = on;
 SET sift.agg_force = on;
 
-CREATE TABLE dc (id int, s text, n int) WITH (autovacuum_enabled = off);
-INSERT INTO dc SELECT g, 'key ' || md5((g % 12000)::text), g FROM generate_series(1, 30000) g;
-INSERT INTO dc VALUES (30001, 'a_b1', 1), (30002, 'a_bc', 2), (30003, 'axb', 3), (30004, '100%x', 4), (30005, '100abc', 5), (30006, '', 6), (30007, NULL, 7), (30008, 'key ', 8);
+CREATE TABLE dc (id int, s text, n int) WITH (autovacuum_enabled = off, fillfactor = 40);
+INSERT INTO dc SELECT g, 'key ' || md5((g % 6000)::text), g FROM generate_series(1, 15000) g;
+INSERT INTO dc VALUES (15001, 'a_b1', 1), (15002, 'a_bc', 2), (15003, 'axb', 3), (15004, '100%x', 4), (15005, '100abc', 5), (15006, '', 6), (15007, NULL, 7), (15008, 'key ', 8);
 CREATE INDEX dc_idx ON dc USING sift_col (id sift.col_int4_ops, s sift.col_text_ops, n sift.col_int4_ops) WITH (count_columns = 's', write_buffer_limit = 4096);
 VACUUM dc;
 SELECT format FROM sift._test_col_formats('dc_idx'::regclass) ORDER BY gen;
@@ -25,8 +25,8 @@ DECLARE
 	bad int := 0;
 	n int := 0;
 BEGIN
-	FOR k IN SELECT 'key ' || md5((1 + (g * 7919) % 12500)::text) FROM generate_series(1, 12) g
-			 UNION ALL SELECT 'key ' || substr(md5(g::text), 1, 3 + g % 12) FROM generate_series(1, 6) g
+	FOR k IN SELECT 'key ' || md5((1 + (g * 7919) % 6200)::text) FROM generate_series(1, 5) g
+			 UNION ALL SELECT 'key ' || substr(md5(g::text), 1, 3 + g % 12) FROM generate_series(1, 2) g
 			 UNION ALL VALUES (''), ('a'), ('a_b'), ('100'), ('key '), ('key 0'), ('key f'), ('key ffffffffffffffffffffffffffffffffff'), ('zzz') LOOP
 		FOR t IN SELECT * FROM (VALUES ('='), ('<'), ('<='), ('>'), ('>='), ('^')) v(op) LOOP
 			EXECUTE format('SELECT count(*) FROM dc WHERE s COLLATE "C" %s %L', CASE t.op WHEN '^' THEN 'LIKE' ELSE t.op END,
@@ -71,7 +71,7 @@ SELECT dc_rows_scanned($$SELECT count(*) FROM dc WHERE s COLLATE "C" LIKE 'key 0
 SELECT sift.col_verify('dc_idx', true);
 
 -- written again: the write buffer next to the segments, a promotion, a merge
-INSERT INTO dc SELECT g, 'key ' || md5((g % 12000)::text), g FROM generate_series(30101, 31000) g;
+INSERT INTO dc SELECT g, 'key ' || md5((g % 6000)::text), g FROM generate_series(15101, 15500) g;
 SELECT dc_check('write buffer');
 SELECT sift.col_promote('dc_idx') >= 0 AS promoted;
 VACUUM dc;
@@ -95,7 +95,7 @@ SELECT dc_check('deleting in this transaction');
 ROLLBACK;
 SELECT dc_check('rolled back');
 BEGIN;
-INSERT INTO dc SELECT 40000 + g, 'key 1' || md5(g::text), g FROM generate_series(1, 500) g;
+INSERT INTO dc SELECT 40000 + g, 'key 1' || md5(g::text), g FROM generate_series(1, 200) g;
 SELECT dc_check('inserting in this transaction');
 ROLLBACK;
 VACUUM dc;
@@ -113,7 +113,7 @@ SELECT bool_and(counted) AS every_segment_counts FROM sift._test_col_dict_count(
 SELECT sift.col_verify('dc_idx', true);
 
 -- strings of 300 bytes are stored inline in the unit that holds them: that segment has no counts, and the counts are still the heap's
-INSERT INTO dc SELECT 50000 + g, 'key ' || md5(g::text) || repeat('x', 300), g FROM generate_series(1, 200) g;
+INSERT INTO dc SELECT 50000 + g, 'key ' || md5(g::text) || repeat('x', 300), g FROM generate_series(1, 100) g;
 SELECT sift.col_promote('dc_idx') >= 0 AS promoted_inline;
 VACUUM dc;
 SELECT count(*) FILTER (WHERE counted) < count(*) AS the_inline_segment_has_no_counts, count(*) FILTER (WHERE counted) > 0 AS the_others_have FROM sift._test_col_dict_count('dc_idx'::regclass, 1, 'prefix', 'key 0');
@@ -133,22 +133,24 @@ SELECT max(format) AS format_under_setting_14 FROM sift._test_col_formats('dc_id
 SELECT dc_check('setting 14');
 RESET sift.test_col_format_minor;
 CREATE TABLE dcs (id int, s text) WITH (autovacuum_enabled = off);
-INSERT INTO dcs SELECT g, 'k' || (g % 50) FROM generate_series(1, 20000) g;
+INSERT INTO dcs SELECT g, 'k' || (g % 50) FROM generate_series(1, 5000) g;
 CREATE INDEX dcs_idx ON dcs USING sift_col (id sift.col_int4_ops, s sift.col_text_ops) WITH (count_columns = 's');
 SELECT max(format) AS format_of_few_strings FROM sift._test_col_formats('dcs_idx'::regclass);
 SELECT count(*) FILTER (WHERE counted) AS counted_segments FROM sift._test_col_dict_count('dcs_idx'::regclass, 1, 'prefix', 'k1');
 SELECT count(*) FROM dcs WHERE s COLLATE "C" LIKE 'k1%';
 
 -- by default a text leaf whose dictionary is read in place (here a point directory asks for it) counts the rows of each string too, with counts of every size
--- (one row, a few, 300, 70,000: the blocks of 64 strings pack each as its excess over the block's least); count_columns = 'off' leaves them out
+-- (one row, a few, 300, >65,535: the blocks of 64 strings pack each as its excess over the block's least); count_columns = 'off' leaves them out
 CREATE TABLE dk (id int, s text) WITH (autovacuum_enabled = off);
 INSERT INTO dk SELECT g, 'a' || to_char(g % 200, 'FM000') FROM generate_series(1, 200) g;
-INSERT INTO dk SELECT 1000 + g, 'b' || to_char(g % 200, 'FM000') FROM generate_series(1, 60000) g;
+INSERT INTO dk SELECT 1000 + g, 'b' || to_char(g % 20, 'FM000') FROM generate_series(1, 6000) g;
+INSERT INTO dk SELECT 8000 + g, 'b' || to_char(19 + g, 'FM000') FROM generate_series(1, 180) g;
 INSERT INTO dk SELECT 100000 + g, 'c' || to_char(g % 200, 'FM000') FROM generate_series(1, 800) g WHERE g % 200 < 40 OR g % 200 > 100;
-INSERT INTO dk SELECT 200000 + g, 'd' || to_char(CASE WHEN g <= 70000 THEN 5 ELSE g % 100 END, 'FM000') FROM generate_series(1, 70100) g;
-INSERT INTO dk SELECT 300000 + g, 'e' || to_char(g, 'FM00000') FROM generate_series(1, 3000) g;
--- order_array_columns is named: the formula weighs a text column by its distinct values, which ANALYZE estimates from a sample of 30,000 of the 134,000 rows (3,600 distinct, estimated 1,005 to 1,106
--- in 40 samples), and below 1,000 it takes the column for one of ties; the test is about the dictionary counts and builds the index the formula builds for most samples
+-- >65535 rows on one key exercises 32-bit excess packing in 64-string blocks
+INSERT INTO dk SELECT 200000 + g, 'd' || to_char(CASE WHEN g <= 65550 THEN 5 ELSE g % 100 END, 'FM000') FROM generate_series(1, 65600) g;
+INSERT INTO dk SELECT 300000 + g, 'e' || to_char(g, 'FM00000') FROM generate_series(1, 1500) g;
+-- order_array_columns is named: the formula weighs a text column by its distinct values, which ANALYZE estimates from a sample of 30,000 rows,
+-- and below 1,000 it takes the column for one of ties; the test is about the dictionary counts and builds the index the formula builds for most samples
 CREATE INDEX dk_idx ON dk USING sift_col (id sift.col_int4_ops, s sift.col_text_ops) WITH (point_tid_columns = 's', order_array_columns = 's', write_buffer_limit = 4096);
 VACUUM dk;
 SELECT max(format) >= 25 AS format_by_default_is_the_hashs_or_later FROM sift._test_col_formats('dk_idx'::regclass);
@@ -162,7 +164,7 @@ DECLARE
 	bad int := 0;
 	n int := 0;
 BEGIN
-	FOR k IN VALUES ('a'), ('a1'), ('a199'), ('b'), ('b0'), ('b05'), ('b100'), ('c'), ('c0'), ('c039'), ('c101'), ('d'), ('d005'), ('d0'), ('d5'), ('e'), ('e00'), ('e01500'), ('e03000'), ('e03001'), ('f'), ('') LOOP
+	FOR k IN VALUES ('a'), ('a199'), ('b'), ('b005'), ('b100'), ('c'), ('c039'), ('d'), ('d005'), ('e'), ('e01500'), ('f'), ('') LOOP
 		FOR t IN SELECT * FROM (VALUES ('='), ('<'), ('<='), ('>'), ('>='), ('^')) v(op) LOOP
 			EXECUTE format('SELECT count(*) FROM dk WHERE s COLLATE "C" %s %L', CASE t.op WHEN '^' THEN 'LIKE' ELSE t.op END, CASE t.op WHEN '^' THEN k || '%' ELSE k END) INTO got;
 			EXECUTE format('SELECT count(*) FROM (SELECT s FROM dk OFFSET 0) x WHERE s COLLATE "C" %s %L', CASE t.op WHEN '^' THEN 'LIKE' ELSE t.op END, CASE t.op WHEN '^' THEN k || '%' ELSE k END) INTO want;

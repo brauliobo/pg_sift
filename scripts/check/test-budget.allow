@@ -13,7 +13,6 @@ sql	agg/correlated/fanout.sql	1	predates the budget of test/README.md
 sql	agg/cost/speed.sql	1	predates the budget of test/README.md
 sql	agg/ctas_event_trigger.sql	1	predates the budget of test/README.md
 sql	agg/cte/scope_lineage.sql	1	predates the budget of test/README.md
-sql	agg/derived_correlation.sql	1	predates the budget of test/README.md
 sql	agg/dict/blocks_lazy.sql	1	predates the budget of test/README.md
 sql	agg/dict/lazy_map.sql	1	predates the budget of test/README.md
 sql	agg/dict/slots.sql	1	predates the budget of test/README.md
@@ -29,7 +28,6 @@ sql	agg/explain_why_limit.sql	1	predates the budget of test/README.md
 sql	agg/explain_why_scan.sql	1	predates the budget of test/README.md
 sql	agg/few_keys_pick.sql	1	predates the budget of test/README.md
 sql	agg/filter_hashed_subplan_price.sql	1	predates the budget of test/README.md
-sql	agg/flat_rewrites_consolidated.sql	1	predates the budget of test/README.md
 sql	agg/force.sql	1	predates the budget of test/README.md
 sql	agg/group/cost_keys_suite.sql	4	predates the budget of test/README.md
 sql	agg/group/nospill_order_suite.sql	1	predates the budget of test/README.md
@@ -140,7 +138,6 @@ sql	col/cut_aligned.sql	1	predates the budget of test/README.md
 sql	col/dead_rewrite.sql	2	predates the budget of test/README.md
 sql	col/decide_scale.sql	1	predates the budget of test/README.md
 sql	col/delvec_delta_chunks.sql	1	predates the budget of test/README.md
-sql	col/dict/count.sql	2	predates the budget of test/README.md
 sql	col/dir_lineage.sql	1	predates the budget of test/README.md
 sql	col/dir_nested.sql	1	predates the budget of test/README.md
 sql	col/dir_past_policy.sql	1	predates the budget of test/README.md
@@ -187,9 +184,7 @@ sql	col/key_cut/switch_spill.sql	1	predates the budget of test/README.md
 sql	col/key_cut/switched.sql	1	predates the budget of test/README.md
 sql	col/key_cut/units.sql	1	predates the budget of test/README.md
 sql	col/key_cut/unrecorded.sql	1	predates the budget of test/README.md
-sql	col/key/presence.sql	1	predates the budget of test/README.md
 sql	col/key/runs.sql	3	predates the budget of test/README.md
-sql	col/key/table.sql	4	predates the budget of test/README.md
 sql	col/keycols_rows.sql	3	predates the budget of test/README.md
 sql	col/leaf_stats.sql	1	predates the budget of test/README.md
 sql	col/list_equality.sql	1	predates the budget of test/README.md

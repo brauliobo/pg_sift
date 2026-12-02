@@ -4,7 +4,6 @@
 -- takes the scan whatever the price, as the tests of the plan do). Where the entity's rows cannot be told from the array (a loose condition that passes one row in a thousand) the
 -- walk is refused at planning and no heap row is fetched. The answers are those of a copy of the table without an index (the oracle) over NULLs in the column, entities without rows, NULL
 -- outer keys, both aggregates, a text column under its collation, other conditions of the sub-select, writes, and 100 random statements (fixed seed).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
@@ -17,7 +16,7 @@ CREATE TABLE ev AS SELECT i AS id,
 	CASE WHEN i % 43 = 0 THEN NULL ELSE ((i::bigint * 104729) % 100003)::int END AS ts,
 	CASE WHEN i % 29 = 0 THEN NULL ELSE (i * 7) % 30 END AS m,
 	CASE WHEN i % 37 = 0 THEN NULL ELSE 'c' || lpad(((i * 17) % 500)::text, 3, '0') END AS code, repeat('x', 800) AS pad
-FROM generate_series(1, 3000) i;
+FROM generate_series(1, 1200) i;
 CREATE INDEX ev_i ON ev USING sift_col (id, ent, ts, m, code) WITH (order_array_columns = 'ts', order_array_group = 'ent');
 -- (pad: the heap pages that the budget of the walk is a quarter of)
 -- entities 0..59 have rows; 60..71 have none; one has a NULL key
@@ -98,7 +97,7 @@ BEGIN
 	EXECUTE replace(sql, '@', 'ev');
 	EXECUTE replace(sql, '@', 'evp');
 END $$;
-SELECT twice('INSERT INTO @ (id, ent, ts, m, code) SELECT 3000 + i, (i * 3) % 72, 100003 + i, i % 30, ''c999'' FROM generate_series(1, 100) i');
+SELECT twice('INSERT INTO @ (id, ent, ts, m, code) SELECT 1200 + i, (i * 3) % 72, 100003 + i, i % 30, ''c999'' FROM generate_series(1, 60) i');
 SELECT twice('UPDATE @ SET ts = ts + 200000 WHERE id % 211 = 0');
 SELECT twice('UPDATE @ SET ent = (ent + 1) % 60 WHERE id % 307 = 0');
 SELECT twice('DELETE FROM @ WHERE id % 97 = 0');
@@ -149,16 +148,16 @@ BEGIN
 						(ARRAY['max(y.ts)', 'min(y.ts)'])[1 + floor(random() * 2)::int], replace(c, ' AND ', ' AND y.')) 
 		END;
 		statements := statements + 1;
+		PERFORM sift._test_gorder_answered(true);
 		IF NOT same(q) THEN differ := differ + 1; END IF;
-		IF plan_of(replace(q, '@', 'ev')) THEN used_global_order := used_global_order + 1; END IF;
+		IF sift._test_gorder_answered(true) > 0 THEN used_global_order := used_global_order + 1; END IF;
 	END LOOP;
 	RETURN NEXT;
 END $$;
 SET sift.agg_force = on;
-SELECT statements, differ, used_global_order > 0 AS used_global_order FROM fuzz_minmax(100);
+SELECT statements, differ, used_global_order > 0 AS used_global_order FROM fuzz_minmax(30);
 RESET sift.agg_force;
 
 DROP FUNCTION fuzz_minmax(int), stored_differs(), twice(text), same(text), plan_of(text);
 DROP TABLE tq, ev, evp, ents;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

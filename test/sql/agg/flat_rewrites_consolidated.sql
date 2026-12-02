@@ -1,6 +1,5 @@
 -- The flat rewrites of src/agg/flat that decorrelate, split, factor, defer and push down aggregates, one segment each, in a schema of its own. Every query runs as the rewrite and as the
 -- normal plan (sift.enable_agg off): the plan label and the answers are asserted. Replaces twelve tests of one fixture each.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 
 -- >>> agg_decor_lookup
@@ -14,17 +13,17 @@ SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE tenants (id int PRIMARY KEY, region int, name text NOT NULL, UNIQUE (region, id));
-INSERT INTO tenants SELECT g, CASE WHEN g % 7 = 0 THEN NULL ELSE 1 + g % 5 END, 'tenant_' || g FROM generate_series(1, 1500) g;
+INSERT INTO tenants SELECT g, CASE WHEN g % 7 = 0 THEN NULL ELSE 1 + g % 5 END, 'tenant_' || g FROM generate_series(1, 800) g;
 CREATE UNIQUE INDEX tenants_name ON tenants (name);
 CREATE TABLE codes (a int, b int, label text, PRIMARY KEY (a, b));
 INSERT INTO codes SELECT g % 20, g / 20, 'code_' || g FROM generate_series(0, 399) g;
 CREATE TABLE marks (tenant_id int NOT NULL, weight int);
-INSERT INTO marks SELECT 1 + (g * 17) % 2000, g % 5 FROM generate_series(1, 3000) g;
+INSERT INTO marks SELECT 1 + (g * 17) % 1000, g % 5 FROM generate_series(1, 1500) g;
 CREATE INDEX marks_tenant ON marks (tenant_id);
--- tenant_id: NULL for a tenth of the rows, and 3001 to 3100 are tenants that do not exist
+-- tenant_id: NULL for a tenth of the rows, and 1501 to 1550 are tenants that do not exist
 CREATE TABLE events (id int PRIMARY KEY, tenant_id int, category_id int NOT NULL, a int NOT NULL, b int NOT NULL, amount numeric(10,2)) WITH (autovacuum_enabled = false);
-INSERT INTO events SELECT g, CASE WHEN g % 10 = 0 THEN NULL WHEN g % 13 = 0 THEN 3001 + g % 100 ELSE 1 + (g * 7919) % 3000 END, 1 + g % 6, g % 20, g % 19,
-       CASE WHEN g % 11 = 0 THEN NULL ELSE (g % 500) / 5.0 END FROM generate_series(1, 20000) g;
+INSERT INTO events SELECT g, CASE WHEN g % 10 = 0 THEN NULL WHEN g % 13 = 0 THEN 1501 + g % 50 ELSE 1 + (g * 7919) % 1500 END, 1 + g % 6, g % 20, g % 19,
+       CASE WHEN g % 11 = 0 THEN NULL ELSE (g % 500) / 5.0 END FROM generate_series(1, 10000) g;
 CREATE INDEX events_col ON events USING sift_col (id, tenant_id, category_id, a, b, amount);
 VACUUM (FREEZE, ANALYZE) events, tenants, codes, marks;
 
@@ -222,14 +221,14 @@ SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
 CREATE TABLE key_sets (id int PRIMARY KEY, grp int, k int, k2 int, tx text, dd date, k8 bigint) WITH (autovacuum_enabled = false);
--- k repeats (duplicate outer rows), is NULL for some; ids above 1500 own nothing; k2, tx, dd and k8 are NULL for some
-INSERT INTO key_sets SELECT i, i % 7, CASE WHEN i % 13 = 0 THEN NULL ELSE i % 1500 END, CASE WHEN i % 11 = 0 THEN NULL ELSE i % 5 END,
+-- k repeats (duplicate outer rows), is NULL for some; ids above 600 own nothing; k2, tx, dd and k8 are NULL for some
+INSERT INTO key_sets SELECT i, i % 7, CASE WHEN i % 13 = 0 THEN NULL ELSE i % 600 END, CASE WHEN i % 11 = 0 THEN NULL ELSE i % 5 END,
        CASE WHEN i % 17 = 0 THEN NULL ELSE 't' || i % 60 END, CASE WHEN i % 19 = 0 THEN NULL ELSE date '2024-01-01' + i % 400 END, CASE WHEN i % 23 = 0 THEN NULL ELSE i % 900 END
-FROM generate_series(1, 2000) i;
+FROM generate_series(1, 800) i;
 CREATE TABLE items (id int PRIMARY KEY, set_id int, owner_k2 int, cat int, amt int, txt text, d date, k8 bigint) WITH (autovacuum_enabled = false);
-INSERT INTO items SELECT i, CASE WHEN i % 17 = 0 THEN NULL ELSE i % 1200 END, CASE WHEN i % 19 = 0 THEN NULL ELSE i % 5 END, i % 9, CASE WHEN i % 23 = 0 THEN NULL ELSE (i * 7) % 100 END,
+INSERT INTO items SELECT i, CASE WHEN i % 17 = 0 THEN NULL ELSE i % 480 END, CASE WHEN i % 19 = 0 THEN NULL ELSE i % 5 END, i % 9, CASE WHEN i % 23 = 0 THEN NULL ELSE (i * 7) % 100 END,
        CASE WHEN i % 29 = 0 THEN NULL ELSE 't' || i % 40 END, date '2024-01-01' + i % 300, CASE WHEN i % 31 = 0 THEN NULL ELSE i % 700 END
-FROM generate_series(1, 30000) i;
+FROM generate_series(1, 10000) i;
 CREATE INDEX items_col ON items USING sift_col (id, set_id, owner_k2, cat, amt, txt, d, k8);
 CREATE INDEX items_owner ON items (set_id);
 CREATE TABLE nothing (id int, set_id int, amt int);
@@ -282,7 +281,7 @@ SELECT * FROM check_query('the same sub-select twice, a different condition', $q
 SELECT * FROM check_query('an empty table', $q$ SELECT o.id, EXISTS (SELECT 1 FROM nothing n WHERE n.set_id = o.k) AS has, NOT EXISTS (SELECT 1 FROM nothing n WHERE n.set_id = o.k) AS none FROM key_sets o $q$);
 SELECT * FROM check_query('a condition that no row meets', $q$ SELECT o.id, EXISTS (SELECT 1 FROM items i WHERE i.set_id = o.k AND i.amt > 1000) AS has FROM key_sets o $q$);
 SELECT * FROM check_query('an outer join in the FROM list', $q$
- SELECT o.id, p.id AS pid, EXISTS (SELECT 1 FROM items i WHERE i.set_id = p.k) AS has FROM key_sets o LEFT JOIN key_sets p ON p.id = o.id + 1500 $q$);
+ SELECT o.id, p.id AS pid, EXISTS (SELECT 1 FROM items i WHERE i.set_id = p.k) AS has FROM key_sets o LEFT JOIN key_sets p ON p.id = o.id + 600 $q$);
 SELECT * FROM check_query('a join of the outer tables', $q$
  SELECT o.id, p.tx, EXISTS (SELECT 1 FROM items i WHERE i.set_id = p.k AND i.cat = 2) AS has FROM key_sets o JOIN key_sets p ON p.id = o.id + 1 $q$);
 -- a few outer rows: the lookups; many: the scan; a WHERE that makes a join of it stays one
@@ -328,12 +327,12 @@ SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 CREATE TABLE dim_a (id int PRIMARY KEY, label text NOT NULL);
-INSERT INTO dim_a SELECT g, 'a' || (g * 7919) % 1000 FROM generate_series(1, 500) g;
+INSERT INTO dim_a SELECT g, 'a' || (g * 7919) % 1000 FROM generate_series(1, 120) g;
 CREATE TABLE links_a (id int PRIMARY KEY, tenant_id int NOT NULL, dim_a_id int, group_id int, set_id int, deleted_at timestamp);
-INSERT INTO links_a SELECT g, CASE WHEN g % 6 = 0 THEN 1 + g % 3 ELSE 4 END, CASE WHEN g % 3 <> 0 THEN 1 + (g * 13) % 500 END, CASE WHEN g % 3 = 0 THEN g % 9 END,
-       CASE WHEN g % 7 = 0 THEN 1 + (g * 31) % 500 END, CASE WHEN g % 11 = 0 THEN timestamp '2025-05-01' END FROM generate_series(1, 497) g;
+INSERT INTO links_a SELECT g, CASE WHEN g % 6 = 0 THEN 1 + g % 3 ELSE 4 END, CASE WHEN g % 3 <> 0 THEN 1 + (g * 13) % 120 END, CASE WHEN g % 3 = 0 THEN g % 9 END,
+       CASE WHEN g % 7 = 0 THEN 1 + (g * 31) % 120 END, CASE WHEN g % 11 = 0 THEN timestamp '2025-05-01' END FROM generate_series(1, 120) g;
 CREATE TABLE group_links (id int PRIMARY KEY, group_id int NOT NULL, dim_a_id int, deleted_at timestamp);
-INSERT INTO group_links SELECT g, g % 9, CASE WHEN g % 17 <> 0 THEN 1 + (g * 29) % 500 END, CASE WHEN g % 13 = 0 THEN timestamp '2025-05-01' END FROM generate_series(1, 150) g;
+INSERT INTO group_links SELECT g, g % 9, CASE WHEN g % 17 <> 0 THEN 1 + (g * 29) % 120 END, CASE WHEN g % 13 = 0 THEN timestamp '2025-05-01' END FROM generate_series(1, 40) g;
 VACUUM (FREEZE, ANALYZE) dim_a, links_a, group_links;
 
 CREATE TABLE forms (name text PRIMARY KEY, pred text);
@@ -390,13 +389,13 @@ SET client_min_messages = warning;
 CREATE TABLE par (id int PRIMARY KEY, a text, b text, c text, lat float8, lon float8) WITH (autovacuum_enabled = false);
 INSERT INTO par SELECT i, CASE WHEN i % 3 = 0 THEN NULL ELSE 'a' || i END, CASE WHEN i % 5 = 0 THEN '  ' ELSE 'b' END,
 	CASE WHEN i % 7 = 0 THEN '' ELSE 'c' END, CASE WHEN i % 11 = 0 THEN NULL ELSE i END, CASE WHEN i % 13 = 0 THEN NULL ELSE i END
-FROM generate_series(1, 15625) i;
+FROM generate_series(1, 3000) i;
 CREATE INDEX par_col ON par USING sift_col (id, (nullif(btrim(a), '') IS NOT NULL), (nullif(btrim(b), '') IS NOT NULL), (nullif(btrim(c), '') IS NOT NULL),
 	(lat IS NOT NULL AND lon IS NOT NULL));
 CREATE TABLE grp (id int PRIMARY KEY, name text) WITH (autovacuum_enabled = false);
 INSERT INTO grp SELECT i, 'grp' || i FROM generate_series(1, 20) i;
 CREATE TABLE child (id int, foreign_id int, par_id int, v int) WITH (autovacuum_enabled = false);
-INSERT INTO child SELECT i, 1 + i % 20, 1 + (i * 7) % 500000, i % 11 FROM generate_series(1, 31250) i;
+INSERT INTO child SELECT i, 1 + i % 20, 1 + (i * 7) % 10000, i % 11 FROM generate_series(1, 6000) i;
 CREATE INDEX child_col ON child USING sift_col (id, foreign_id, par_id, v);
 VACUUM (FREEZE, ANALYZE) par, grp, child;
 
@@ -457,7 +456,7 @@ INSERT INTO kinds_dup SELECT g % 30, g / 8.0 FROM generate_series(1, 60) g;
 CREATE TABLE events (id int PRIMARY KEY, tenant_id int NOT NULL, kind_id int, status int NOT NULL, amount numeric(10,2), loose numeric, f float8) WITH (autovacuum_enabled = false);
 -- kinds 41 to 45 are not in the lookup, a tenth of the rows have no kind
 INSERT INTO events SELECT g, 1 + (g * 7919) % 300, CASE WHEN g % 10 = 0 THEN NULL ELSE 1 + (g * 31) % 45 END, 1 + g % 4, CASE WHEN g % 13 = 0 THEN NULL ELSE (g % 500) / 5.0 END,
-       CASE WHEN g % 997 = 0 THEN 'NaN'::numeric WHEN g % 7 = 0 THEN NULL ELSE (g % 300) / (CASE WHEN g % 3 = 0 THEN 7.0 ELSE 70.0 END) END, g / 3.0 FROM generate_series(1, 60000) g;
+       CASE WHEN g % 997 = 0 THEN 'NaN'::numeric WHEN g % 7 = 0 THEN NULL ELSE (g % 300) / (CASE WHEN g % 3 = 0 THEN 7.0 ELSE 70.0 END) END, g / 3.0 FROM generate_series(1, 14000) g;
 -- a tenant with rows of kinds 41 to 45 only
 INSERT INTO events SELECT 100000 + g, 301, 41 + g % 5, 1, g, g, g FROM generate_series(1, 50) g;
 INSERT INTO tenants VALUES (301, 7, 'orphans');
@@ -523,4 +522,3 @@ RESET client_min_messages;
 -- <<< agg_eager_lookup
 
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

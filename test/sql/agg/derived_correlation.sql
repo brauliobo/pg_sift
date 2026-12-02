@@ -1,5 +1,4 @@
 -- A correlated LIMIT child that reads a document only through a non-raising call (key presence) takes the call's value as its parameter.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET default_statistics_target = 10000;
 SET max_parallel_workers_per_gather = 0;
@@ -16,7 +15,7 @@ SELECT i, i % 50, CASE WHEN i % 2 = 0 THEN 'a' ELSE 'b' END,
    ELSE '[{"category":"catg_l","val":"","dir_a":"up","score":9},{"category":"catg_a","val":"x","dir_a":"down","score":3},{"category":"zzz","val":"","dir_a":"flat","score":null}]'::jsonb END)
   || CASE WHEN i % 5 = 0 THEN '{"flag_a":false}'::jsonb WHEN i % 11 = 0 THEN '{"flag_a":null}'::jsonb ELSE '{}'::jsonb END,
  repeat('payload', 50)
-FROM generate_series(1, 60000) i;
+FROM generate_series(1, 12000) i;
 CREATE INDEX facts_col ON facts USING sift_col (id, dim_a_id, kind, document, jsonb_exists(document, 'flag_a'))
  WITH (paths = 'document.parts[]{category text,val text,score float8,dir_a text}');
 -- Documents whose root is not an object: key presence on them is the PostgreSQL rule for arrays and scalars.
@@ -25,7 +24,7 @@ INSERT INTO odd_facts
 SELECT i, CASE WHEN i % 2 = 0 THEN 'a' ELSE 'b' END,
  CASE i % 8 WHEN 0 THEN NULL WHEN 1 THEN '[]' WHEN 2 THEN '"flag_a"' WHEN 3 THEN '["flag_a"]' WHEN 4 THEN 'null' WHEN 5 THEN '{"flag_a":true}' WHEN 6 THEN '["x"]' ELSE '{}' END::jsonb,
  repeat('payload', 50)
-FROM generate_series(1, 40000) i;
+FROM generate_series(1, 8000) i;
 CREATE INDEX odd_facts_col ON odd_facts USING sift_col (id, kind, document, jsonb_exists(document, 'flag_a')) WITH (paths = 'document.flag_a astext');
 -- The same table without the indexed call: the child needs the whole document, which the index does not hold.
 CREATE TABLE plain_facts AS SELECT id, kind, document, payload FROM facts;
@@ -144,4 +143,3 @@ SELECT * FROM check_query($q$
 $q$);
 DROP FUNCTION check_query(text);
 DROP TABLE facts, odd_facts, plain_facts, ops_facts, dim_a, mappings;
-DROP EXTENSION pg_sift;
