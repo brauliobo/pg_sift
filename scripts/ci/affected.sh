@@ -53,13 +53,62 @@ ASSERT_JOBS='^(installcheck-(agg/cte/.*|agg/hybrid/.*|agg/par/.*|agg/plan/.*|bm2
 ASSERT_SKIP='^installcheck-(agg/cte/inline_band|agg/cte/inline_rows|agg/cte/scope_lineage|agg/flat_rewrites_consolidated|agg/flat_rewrites_consolidated_2|agg/join/flip_probe_consolidated|agg/natural_cost|agg/two_level_rows_consolidated_2)$'
 # the Format 1 lane: the fast gate on Format 1 and the upgrade tests of the v5 formats (SIFT_CI_JOBS='$COMPAT_F1_JOBS' runs just those)
 COMPAT_F1_JOBS='^(compat-f1-fast-gate|tap-(compat/v51_full)|tap-(compat/dump_restore_tablespace))$'
-# What a push runs on the compatibility entries (PostgreSQL 17, PostgreSQL 19, AArch64), the one shard each: what depends on the major or the architecture, the regression tests
-# (the SQL surface, the planner and executor hooks, the NEON kernels), the isolation specs, the crash, standby and upgrade tests, the corpus and the plan bands. The differential tests, the fuzzers,
-# the soaks and the slopes run on the PostgreSQL 18 x86 entry
-COMPAT_JOBS='^(installcheck-|isolation-[0-9]+$|isolation-emulated$|tap-(bm25/crash|bm25/parallel_crash|bm25/standby|bm25/wal_minimal|col/f2/minimal_wal|col/f2/wal|compat/v51_full|compat/dump_restore_tablespace|table/basic|table/logical)$|tap-shell-(bm25/index/build_crash|bm25/store/crash|bm25/store/replica|col/crash_matrix|col/dict/shared_shm|col/index_crash|col/index_replica|compat/pg_upgrade/basic|core/leakcheck_gate|core/replication|core/storage_bpr|fault/matrix-smoke|maint/standby|table/load_workers|table/replica_mixed)$|plan-gate(-table)?$|corpus$|difftest-col(-tbl|-selftest)?$|isa-baseline$|tools-build$|simd-level$)'
+# What a dispatch runs on the compatibility entries (PostgreSQL 17, PostgreSQL 19, AArch64): full regression SQL plus what depends on the major or architecture
+# (the isolation specs, the crash, standby and upgrade tests, the corpus, the plan bands and the pushdown differential). On regular pushes, compat_jobs_push
+# narrows the SQL to the high-signal version/arch/planner-hook/SIMD/DDL/storage subset while keeping every non-SQL compat job. The fuzzers, soaks and slopes run on PostgreSQL 18 x86.
+COMPAT_NON_SQL='isolation-[0-9]+|isolation-emulated|tap-(bm25/crash|bm25/parallel_crash|bm25/standby|bm25/wal_minimal|col/f2/minimal_wal|col/f2/wal|compat/v51_full|compat/dump_restore_tablespace|table/basic|table/logical)|tap-shell-(bm25/index/build_crash|bm25/store/crash|bm25/store/replica|col/crash_matrix|col/dict/shared_shm|col/index_crash|col/index_replica|compat/pg_upgrade/basic|core/leakcheck_gate|core/replication|core/storage_bpr|fault/matrix-smoke|maint/standby|table/load_workers|table/replica_mixed)|plan-gate(-table)?|corpus|difftest-col(-tbl|-selftest)?|isa-baseline|tools-build|simd-level'
+COMPAT_JOBS="^(installcheck-|($COMPAT_NON_SQL)\$)"
 # the entry of PostgreSQL 19 runs all of it; 17 has no pg_upgrade job (it upgrades from the major before 18), and AArch64 no mixed-version replication job, which builds the older release it replicates
 # from: only the PostgreSQL 18 x86 entry reads the history of the release tags
 COMPAT_JOBS_17=${COMPAT_JOBS/compat\/pg_upgrade\/basic|/} COMPAT_JOBS_ARM=${COMPAT_JOBS_17/|table\/replica_mixed)/)}
+COMPAT_PUSH_PREFIXES='core/.*|bm25/.*|table/f2/.*|col/f2/.*|agg/plan/.*|agg/par/.*|col/codec/.*'
+# compat_push_sql: ERE over SQL test names (without installcheck-) kept by push-mode compatibility shards
+compat_push_sql() {
+	local smoke extra
+	smoke=${STOCK_SMOKE:-$(sed -n 's/^STOCK_SMOKE="\([^"]*\)".*/\1/p' "$REPO/scripts/ci/weights.sh")}
+	extra=$({
+		# shellcheck disable=SC2086  # word-split the space-separated test names
+		printf '%s\n' $smoke
+		{ grep -rlE --include='*.sql' 'server_version_num|PG1[6789]|pg1[6789]|PG_VERSION|server_version' "$REPO/test/sql" || true; } |
+			sed "s|^$REPO/test/sql/||; s|\.sql\$||"
+		awk -F'\t' '$1 != "removed" && $1 ~ /^test\/expected\/.*_[0-9]+\.out$/ && $3 ~ /(^| )(17|19|18-arm64)( |$)/ {
+			sub(/^test\/expected\//, "", $1); sub(/_[0-9]+\.out$/, "", $1); print $1
+		}' "$REPO/scripts/check/alternates.allow"
+	} | { grep -vE "^($COMPAT_PUSH_PREFIXES)$" || true; } | LC_ALL=C sort -u | paste -sd'|' -)
+	printf '(%s%s)' "$COMPAT_PUSH_PREFIXES" "${extra:+|$extra}"
+}
+compat_jobs_push() { printf '^(installcheck-%s$|%s)\n' "$(compat_push_sql)" "$COMPAT_NON_SQL"; }
+compat_push_affected() {
+	local re=$1 push_sql p f match all_ok covered='' sql_parts=() other_parts=() all_sql=() parts=()
+	push_sql=$(compat_push_sql)
+	[[ $re != . ]] || { printf '^(installcheck-%s$|%s)\n' "$push_sql" "$COMPAT_NON_SQL"; return; }
+	mapfile -t all_sql < <(tests sql .sql)
+	for p in core bm25 table/f2 col/f2 agg/plan agg/par col/codec; do
+		match=0 all_ok=1
+		for f in "${all_sql[@]}"; do
+			[[ $f == "$p/"* ]] || continue
+			if [[ installcheck-$f =~ $re ]]; then match=1; else all_ok=0; break; fi
+		done
+		if (( match && all_ok )); then
+			sql_parts+=("$p/.*")
+			covered+="${covered:+|}$p/.*"
+		fi
+	done
+	for f in "${all_sql[@]}"; do
+		[[ -z $covered || ! $f =~ ^($covered)$ ]] || continue
+		[[ installcheck-$f =~ ^installcheck-$push_sql$ && installcheck-$f =~ $re ]] && sql_parts+=("$f")
+	done
+	for f in ${PICK[@]+"${PICK[@]}"}; do
+		[[ $f =~ ^($COMPAT_NON_SQL)$ ]] && other_parts+=("$f")
+	done
+	(( ! ${#sql_parts[@]} )) || parts+=("installcheck-($(printf '%s\n' "${sql_parts[@]}" | paste -sd'|' -))")
+	(( ! ${#other_parts[@]} )) || parts+=("$(printf '%s\n' "${other_parts[@]}" | paste -sd'|' -)")
+	if (( ${#parts[@]} )); then
+		printf '^(%s)$\n' "$(printf '%s\n' "${parts[@]}" | paste -sd'|' -)"
+	else
+		echo '^$'
+	fi
+}
 if [[ $MODE == affected ]]; then
 	shift
 	OUT=pick
@@ -131,6 +180,7 @@ if [[ $MODE == affected ]]; then
 			echo "compat=$COMPAT_JOBS"
 			echo "compat17=$COMPAT_JOBS_17"
 			echo "compatarm=$COMPAT_JOBS_ARM"
+			echo "compatpush=$(compat_push_affected "$RE")"
 			echo "pg=$( (( ${#PICK[@]} )) && echo true || echo false)"
 			for f in sqlite mariadb replication macos musl f1; do echo "$f=$(flag $f)"; done
 			echo "hardened=$([[ " ${PICK[*]} " == *' hardened '* ]] && echo true || echo false)"

@@ -22,11 +22,11 @@ name: ci
 # The `cassert` job is PostgreSQL 18 built with assertions, on the regression tests that run workers (`ASSERT_JOBS` of scripts/ci/affected.sh), for a pull request that
 # changes a source that starts workers or handles snapshots (`ASSERT_MARK`) or carries the label `assertions`; a push and a dispatch run the family in two shards on Format 2.0 and two on Format 1.0.
 # The shards share the server cache and the extension artifact from `cassert-build`.
-# Build once, test thin: each PostgreSQL major on x86_64 calls ci-pg-build.yml then ci-pg-test.yml (`pg17-build`/`pg17`, `pg18-build`/`pg18`+`pg18-upgrade`, `pg19-build`/`pg19`) so each major builds and fails independently while pg18-upgrade/pg19 can reuse pg17/pg18 testing, and `pg-arm` calls ci-pg.yml on AArch64; each build stage compiles the flavors of the entry once (scripts/ci/build.sh: the test library and the release library,
+# Build once, test thin: each PostgreSQL major and architecture calls ci-pg-build.yml then ci-pg-test.yml (`pg17-build`/`pg17`, `pg18-build`/`pg18`+`pg18-upgrade`, `pg19-build`/`pg19`, `pg-arm-build`/`pg-arm`) so each entry builds and fails independently while pg18-upgrade/pg19 can reuse pg17/pg18 testing; each build stage compiles the flavors of the entry once (scripts/ci/build.sh: the test library and the release library,
 # each on a runner of its own, on every core, through ccache and lld) into one archive each, and whose test shards install them without compiling (a shallow checkout; the compiler, the tag history and the compiler
 # caches only where a job of the shard needs them, `scripts/ci.sh --toolchain`, `--history`). The shards of an entry wait for the build of that entry, not for the slowest one of the run.
-# A push runs the PostgreSQL 18 x86 entry in six shards of Format 2.0 and four of Format 1.0, and three shards each of the compatibility entries (17, 19, AArch64: `COMPAT_JOBS` of scripts/ci/affected.sh: the regression
-# tests, isolation, the crash and standby tests, the corpus and the plan bands; pg_upgrade only on the entry of 19, so that 17 and AArch64 compile and fetch nothing).
+# A push runs the PostgreSQL 18 x86 entry in six shards of Format 2.0 and three of Format 1.0, and two shards each of the compatibility entries (17, 19, AArch64: high-signal compat SQL plus isolation,
+# crash, standby, corpus, plan bands and pushdown differential; pg_upgrade only on 19, so that 17 and AArch64 compile and fetch nothing). A workflow_dispatch runs three shards of full SQL on each compatibility entry.
 # The shards keep their scratch in RAM (/dev/shm) when the runner has the room for it, else on their disk.
 # No scheduled run is enabled in this repository: dispatch the workflow to run it.
 on:
@@ -97,7 +97,8 @@ jobs:
       pg19_builds: ${{ steps.matrix.outputs.pg19_builds }}
       pg19_tests: ${{ steps.matrix.outputs.pg19_tests }}
       pg19_prev: ${{ steps.matrix.outputs.pg19_prev }}
-      pg_arm: ${{ steps.matrix.outputs.pg_arm }}
+      pg_arm_builds: ${{ steps.matrix.outputs.pg_arm_builds }}
+      pg_arm_tests: ${{ steps.matrix.outputs.pg_arm_tests }}
       cassert: ${{ steps.matrix.outputs.cassert }}
     steps:
       # a pull request is checked out as the merge of its head into the base: its first parent is the base the diff is taken from, so two commits are all it needs. A push compares with the
@@ -172,14 +173,15 @@ jobs:
           COMPAT: ${{ steps.scope.outputs.compat }}
           COMPAT17: ${{ steps.scope.outputs.compat17 }}
           COMPATARM: ${{ steps.scope.outputs.compatarm }}
+          COMPATPUSH: ${{ steps.scope.outputs.compatpush }}
           LABEL_ASSERTIONS: ${{ contains(github.event.pull_request.labels.*.name, 'assertions') }}
         run: |
           # The entries of `postgresql` (`tests`) and of `cassert`, one per runner. A pull request: one PostgreSQL 18 job, the regression tests of the areas the diff touches (`jobs`, narrower than the push's: scripts/ci/areas.tsv
-          # `fast:` rows) and the tests it touches (`only`, SIFT_CI_JOBS), and the same on Format 1.0 when the diff touches a format (`f1`). A push: PostgreSQL 18 in six shards of Format 2.0 and four of Format 1.0
-          # (the jobs of 17 that install a library flavor run one after the other, apart from the pool, scripts/ci.sh, and the 4 cores of a hosted x86 runner take 16 to 18 minutes for a third of the 18 quick tier,
-          # hosted run 42152410447), three shards of each compatibility entry (17, 19, AArch64: 511 to 520 jobs, two shards ran into the limit of 40 minutes), and the assertions family in three shards of Format 2.0 and two of Format 1.0. Format 1.0 installs the build of Format 2.0
+          # `fast:` rows) and the tests it touches (`only`, SIFT_CI_JOBS), and the same on Format 1.0 when the diff touches a format (`f1`). A push: PostgreSQL 18 in six shards of Format 2.0 and three of Format 1.0,
+          # two shards of each compatibility entry (17, 19, AArch64) with the high-signal compat SQL subset (`compatpush`; workflow_dispatch runs three shards with 100% full SQL), and the assertions family in three shards
+          # of Format 2.0 and two of Format 1.0. Format 1.0 installs the build of Format 2.0.
           set -o pipefail   # a jq error must fail the step: an empty matrix skips every test job and the gate passes
-          m=$(jq -nc --arg compat "$COMPAT" --arg compat17 "$COMPAT17" --arg compatarm "$COMPATARM" --argjson n "${NSHARDS:-1}" --arg cipr "$CIPR" --arg cassert "$CASSERT" --arg cassertjobs "$CASSERTJOBS" --arg label "$LABEL_ASSERTIONS" --arg pg "$PG" --arg fastpg "$FASTPG" --arg f1 "${F1:-false}" --arg jobs "$JOBS" --arg fast "$FAST" --arg fastjobs "$FASTJOBS" --arg event "$EVENT" --arg versions "$VERSIONS" --arg formats "${FORMATS:-2 1}" --arg only "$ONLY" --arg arm "${ARM:-true}" '
+          m=$(jq -nc --arg compat "$COMPAT" --arg compat17 "$COMPAT17" --arg compatarm "$COMPATARM" --arg compatpush "$COMPATPUSH" --argjson n "${NSHARDS:-1}" --arg cipr "$CIPR" --arg cassert "$CASSERT" --arg cassertjobs "$CASSERTJOBS" --arg label "$LABEL_ASSERTIONS" --arg pg "$PG" --arg fastpg "$FASTPG" --arg f1 "${F1:-false}" --arg jobs "$JOBS" --arg fast "$FAST" --arg fastjobs "$FASTJOBS" --arg event "$EVENT" --arg versions "$VERSIONS" --arg formats "${FORMATS:-2 1}" --arg only "$ONLY" --arg arm "${ARM:-true}" '
             def runs($pgs; $m; $rest): [range(1; $m + 1) as $s | ({pg: $pgs, shard: $s, n: $m, tier: "quick"} + $rest)];
             (if $only != "" then
               {tests: ([($versions | split(" ")[] | tonumber) as $v | {pg: $v, shard: 1, n: 1, tier: "fast", jobs: ".", only: $only, format: 2, long: true}] + [{pg: 18, arm: true, shard: 1, n: 1, tier: "fast", jobs: ".", only: $only, format: 2, long: true}]), cassert: []}
@@ -188,12 +190,17 @@ jobs:
                 + (if $fastpg == "true" and $f1 == "true" then [{pg: 18, shard: 1, n: 1, tier: "fast", jobs: $fastjobs, only: $fast, format: 1}] else [] end)),
                cassert: (if $cassert == "true" or $label == "true" then [{pg: 18, shard: 1, n: 1, tier: "quick", jobs: $cassertjobs, format: 2}] else [] end)}
             else
+              ($event == "workflow_dispatch") as $dispatch |
+              (if $dispatch then 3 else 2 end) as $cn |
+              (if $dispatch then $jobs else $compatpush end) as $cjobs |
               {tests: (if $pg == "true" then
                     runs(18; (if $n > 1 then 6 else $n end); {jobs: $jobs, format: 2})
-                    + (if $f1 == "true" then runs(18; (if $n > 1 then 4 else 1 end); {jobs: $jobs, format: 1}) else [] end)
-                    + runs(17; 3; {jobs: $jobs, only: $compat17, format: 2})
-                    + runs(19; 3; {jobs: $jobs, only: $compat, format: 2})
-                    + runs(18; 3; {jobs: $jobs, only: $compatarm, arm: true, format: 2}) else [] end),
+                    + (if $f1 == "true" then runs(18; (if $n > 1 then 3 else 1 end); {jobs: $jobs, format: 1}) else [] end)
+                    + (if $dispatch or $compatpush != "^$" then
+                        runs(17; $cn; {jobs: $cjobs, only: $compat17, format: 2})
+                        + runs(19; $cn; {jobs: $cjobs, only: $compat, format: 2})
+                        + runs(18; $cn; {jobs: $cjobs, only: $compatarm, arm: true, format: 2})
+                      else [] end) else [] end),
                cassert: (if $pg == "true" then runs(18; 3; {jobs: $cassertjobs, format: 2}) + (if $f1 == "true" then runs(18; 2; {jobs: $cassertjobs, format: 1}) else [] end) else [] end)}
             end)
             | def keep: select(($versions == "" or ((.pg | tostring) as $p | ($versions | split(" ") | index($p)) != null)) and ((.format | tostring) as $f | ($formats | split(" ") | index($f)) != null));
@@ -235,6 +242,7 @@ jobs:
             by_bin("pg17-x86_64") as $p17 |
             by_bin("pg18-x86_64") as $p18 |
             by_bin("pg19-x86_64") as $p19 |
+            by_bin("pg18-arm64") as $parm |
             ($p18.prev_bin != "") as $u18 |
             "pg17_builds=" + ($p17.builds | tojson),
             "pg17_tests=" + ($p17.tests | tojson),
@@ -244,7 +252,8 @@ jobs:
             "pg19_builds=" + ($p19.builds | tojson),
             "pg19_tests=" + ($p19.tests | tojson),
             "pg19_prev=" + $p19.prev_bin,
-            "pg_arm=" + (map(select(.arm)) | tojson)
+            "pg_arm_builds=" + ($parm.builds | tojson),
+            "pg_arm_tests=" + ($parm.tests | tojson)
           ' <<<"$pg_entries" | tee -a "$GITHUB_OUTPUT"
 
   # no PostgreSQL: the syntax of every script, the portable core, the map of areas against the tests, the workflows
@@ -263,7 +272,7 @@ jobs:
       - name: actionlint
         run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 && ./actionlint
 
-  # each PostgreSQL major on x86_64 builds and tests independently via ci-pg-build.yml and ci-pg-test.yml; pg18-upgrade and pg19 reuse pg17/pg18 testing when present
+  # each PostgreSQL major and architecture builds and tests independently via ci-pg-build.yml and ci-pg-test.yml; pg18-upgrade and pg19 reuse pg17/pg18 testing when present
   pg17-build:
     name: Build pg17-x86_64
     needs: changes
@@ -347,22 +356,28 @@ jobs:
       tests: ${{ needs.changes.outputs.pg19_tests }}
       prev_bin: ${{ needs.changes.outputs.pg19_prev }}
 
-  pg-arm:
-    name: ${{ matrix.bin }}
+  pg-arm-build:
+    name: Build pg18-arm64
     needs: changes
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg_arm != '[]' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.changes.outputs.pg_arm) }}
-    uses: ./.github/workflows/ci-pg.yml
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg_arm_builds != '[]' }}
+    uses: ./.github/workflows/ci-pg-build.yml
     with:
-      pg: ${{ matrix.pg }}
-      arm: ${{ matrix.arm }}
-      bin: ${{ matrix.bin }}
-      builds: ${{ toJSON(matrix.builds) }}
-      tests: ${{ toJSON(matrix.tests) }}
-      prev_bin: ${{ matrix.prev_bin }}
+      pg: 18
+      arm: true
+      bin: pg18-arm64
+      builds: ${{ needs.changes.outputs.pg_arm_builds }}
+
+  pg-arm:
+    name: pg18-arm64
+    needs: [changes, pg-arm-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg-arm-build.result == 'success' && needs.changes.outputs.pg_arm_tests != '[]' }}
+    uses: ./.github/workflows/ci-pg-test.yml
+    with:
+      pg: 18
+      arm: true
+      bin: pg18-arm64
+      builds: ${{ needs.changes.outputs.pg_arm_builds }}
+      tests: ${{ needs.changes.outputs.pg_arm_tests }}
 
   cassert-build:
     name: Build PostgreSQL 18 assertions flavor
@@ -798,9 +813,9 @@ jobs:
             SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg17/root-testing" make check
           (cd "$RUNNER_TEMP/bin-pg17/root-testing" && find . -path ./.checks -prune -o \( -type f -o -type l \) ! -path ./.flavor -print) | while IFS= read -r f; do rm -f "/${f#./}"; done
 
-      # the README install (a tap, brew install, brew test) on this checkout: the formula is copied into a tap of its own, in the runner's prefix. The stable formula is
-      # installed from the real archive of its tag (the url and sha256 of the file are what a user gets) only when the diff changes Formula/pg_sift.rb: the compile of an archive that is not
-      # the tree under test checks nothing else. The HEAD one is installed from this checkout every time; style and audit read the formula as it is in the file
+      # the README install (a tap, brew install, brew test) on this checkout: the formula is copied into a tap of its own, in the runner's prefix. The stable formula,
+      # `brew style` and `brew audit --strict --online` run when the diff changes Formula/pg_sift.rb (style/audit also on workflow_dispatch); the HEAD formula is installed
+      # and tested from this checkout on every push with SIFT_FAST_DEBUG=1 and a realpath CCACHE_BASEDIR so ccache hits across runs.
       - name: Formula (brew style, brew audit, brew install, brew test)
         env:
           FORMULA_CHANGED: ${{ needs.changes.outputs.formula_file_changed }}
@@ -812,8 +827,10 @@ jobs:
           tap_formula="$(brew --repository local/ci)/Formula/pg_sift.rb"
           mkdir -p "$(dirname "$tap_formula")"
           cp Formula/pg_sift.rb "$tap_formula"
-          brew style local/ci/pg_sift
-          brew audit --strict --online local/ci/pg_sift
+          if [ "$FORMULA_CHANGED" = true ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            brew style local/ci/pg_sift
+            brew audit --strict --online local/ci/pg_sift
+          fi
           python3 - "$tap_formula" "$(brew --prefix ccache)/bin/ccache" <<'PYTHON'
           import json
           import os
@@ -825,10 +842,11 @@ jobs:
           # Superenv filters the caller's PATH and CCACHE_* settings.
           settings = {k: v for k, v in os.environ.items() if k.startswith("CCACHE_")}
           lines = [f"    ENV[{json.dumps(k)}] = {json.dumps(v)}" for k, v in sorted(settings.items())]
-          lines.append('    ENV["CCACHE_BASEDIR"] = buildpath.to_s')
+          # Resolve /tmp -> /private/tmp so CCACHE_BASEDIR matches Makefile's $(abspath .).
+          lines.append('    ENV["CCACHE_BASEDIR"] = buildpath.realpath.to_s')
           text = text.replace("  def install\n", "  def install\n" + "\n".join(lines) + "\n", 1)
           text = text.replace('      system "make", *args',
-                              f'      args << "CC={sys.argv[2]} #{{ENV.fetch(\"CC\")}}"\n      system "make", *args', 1)
+                              f'      args << "SIFT_FAST_DEBUG=1"\n      args << "CC={sys.argv[2]} #{{ENV.fetch(\"CC\")}}"\n      system "make", *args', 1)
           formula.write_text(text)
           PYTHON
           if [ "$FORMULA_CHANGED" = true ]; then
@@ -858,7 +876,7 @@ jobs:
   # the one name for a branch ruleset to require: the shard names of the jobs above change with the diff and the event, this one does not.
   # A job that did not run (skipped) passes; a failed or cancelled one fails the gate
   gate:
-    needs: [changes, lint, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm, cassert-build, cassert, hardened, replication, sqlite, mariadb, macos, musl]
+    needs: [changes, lint, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, replication, sqlite, mariadb, macos, musl]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
