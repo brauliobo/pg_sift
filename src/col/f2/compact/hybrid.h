@@ -80,7 +80,7 @@ typedef struct SiftHybridOutGran
 	uint32		tid_end;
 	uint8		key_lo[SIFT_KEY_BYTES_MAX];
 	uint8		key_hi[SIFT_KEY_BYTES_MAX];
-	char	   *rec;			/* non-NULL when re-encoded OR dict-code remapped */
+	char	   *rec;			/* non-NULL when !is_pass (re-encoded); pass-through remaps lazily in hyb_fill_cb */
 	SiftZone   *zones;			/* ncols when !is_pass (pass-through reads in[src_part].zones) */
 	uint64	   *tids;			/* nrows when !is_pass (avoids re-reading _tid for SEC_TID_HASH) */
 	SiftRowVer *vers;			/* non-NULL when !is_pass && !(gd.flags & ALL_FROZEN/SINGLE_XACT) */
@@ -134,8 +134,9 @@ extern bool sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *
 										const bool *part_has_pass);
 extern bool sift_hybrid_granule_codec_bad(Relation rel, const SiftPart *part, const SiftGranuleDesc *gd,
 										  const uint8 *codec_diff, int ncols);
-extern void sift_hybrid_remap_pass_granule(SiftHybridCtx *hx, int p, uint32 g, SiftHybridOutGran *og,
-										   SiftCompactResult *res);
+extern bool sift_hybrid_remap_pass_granule(const SiftHybridCtx *hx, int p, uint32 g,
+										   SiftGranuleDesc *gd_out, uint32 *tid_end_out,
+										   char **rec_out, SiftCompactResult *res);
 
 extern SiftPartBuf sift_hybrid_build_dicts_section(const SiftHybridCtx *hx);
 extern char *sift_hybrid_tid_hash_single_pass(const SiftHybridCtx *hx, const SiftHybridOutGran *grans,

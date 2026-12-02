@@ -419,7 +419,6 @@ sift_f2_marks_join(Relation rel, SiftPart *const *src, int n, SiftSecInput *secs
 	static const uint16 tags[2] = {SEC_KEY_MARKS, SEC_COL_STATS};
 	static const uint8 flags[2] = {SIFT_PART_EXT_KEY_MARKS, SIFT_PART_EXT_COL_STATS};
 
-	*ext_flags = 0;
 	for (int t = 0; t < 2; t++)
 	{
 		const void **blobs = palloc(n * sizeof(void *));

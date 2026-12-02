@@ -271,7 +271,7 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	uint64		len,
 				dict_len = 0,
 				deflen;
-	uint8		ext_flags;
+	uint8		ext_flags = 0;
 	void	   *schema,
 			   *defaults,
 			   *dicts,

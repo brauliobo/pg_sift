@@ -6,7 +6,6 @@
 #include "core/host.h"
 
 #include "access/transam.h"
-#include "lib/stringinfo.h"
 #include "miscadmin.h"
 
 #include "col/f2/aux_budget.h"
@@ -17,10 +16,10 @@
 
 typedef struct HybFill
 {
-	Relation	rel;
-	const SiftHybridIn *in;
+	const SiftHybridCtx *hx;
 	const SiftHybridOutGran *grans;
 	const SiftGranuleDesc *dir;
+	SiftCompactResult *res;
 	uint32		ng;
 	uint32		at;
 	char	   *rec;
@@ -62,11 +61,21 @@ hyb_fill_cb(void *arg, uint64 off, uint64 n, char *out)
 					f->rec = og->rec;
 					f->own_rec = false;
 				}
+				else if (og->remapped)
+				{
+					SiftGranuleDesc gd;
+					bool		ok;
+
+					ok = sift_hybrid_remap_pass_granule(f->hx, og->src_part, og->src_g, &gd, NULL, &f->rec, f->res);
+					Assert(ok && f->rec != NULL && gd.data_len == f->dir[f->at].data_len && gd.crc32c == f->dir[f->at].crc32c);
+					(void) ok;
+					f->own_rec = true;
+				}
 				else
 				{
 					SiftGranuleDesc gd;
 
-					f->rec = sift_part_read_granule(f->rel, f->in[og->src_part].part, og->src_g, &gd);
+					f->rec = sift_part_read_granule(f->hx->rel, f->hx->in[og->src_part].part, og->src_g, &gd);
 					f->own_rec = true;
 				}
 				f->held_max = Max(f->held_max, f->dir[f->at].data_len);
@@ -160,6 +169,8 @@ bound_of_granule_row(const SiftHybridCtx *hx, const SiftHybridOutGran *og, int r
 	bool		want[128] = {false};
 	bool	   *wantp;
 	SiftGranuleView v;
+	const SiftGranuleDesc *gdp = &og->gd;
+	SiftGranuleDesc src_gd;
 	char	   *rec = og->rec;
 	bool		own = false;
 	uint32		nr = og->gd.nrows;
@@ -174,12 +185,11 @@ bound_of_granule_row(const SiftHybridCtx *hx, const SiftHybridOutGran *og, int r
 		wantp[spec->sort_cols[k]] = true;
 	if (rec == NULL)
 	{
-		SiftGranuleDesc gd;
-
-		rec = sift_part_read_granule_cols(hx->rel, hx->in[og->src_part].part, og->src_g, wantp, &gd);
+		rec = sift_part_read_granule_cols(hx->rel, hx->in[og->src_part].part, og->src_g, wantp, &src_gd);
+		gdp = &src_gd;
 		own = true;
 	}
-	v = sift_granule_open(hx->rel, rec, og->gd.data_len, &og->gd);
+	v = sift_granule_open(hx->rel, rec, gdp->data_len, gdp);
 	if (og->tids != NULL)
 		tid = og->tids[row_idx];
 	else
@@ -269,10 +279,10 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	SiftPartBuf excs = {0},
 				tstrides = {0},
 				rz = {0},
+				vers = {0},
 				skipsec = {0},
 				pointsec = {0},
 				dictsec = sift_hybrid_build_dicts_section(hx);
-	StringInfoData vers;
 	uint64		gtotal = 0,
 				nrows = 0,
 				len;
@@ -289,15 +299,16 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	uint64		marks_len = 0,
 				stats_len = 0;
 	uint8		ext_flags = 0;
-	HybFill		fill = {.rel = hx->rel,.in = hx->in,.grans = grans,.dir = dir,.ng = ng};
+	HybFill		fill = {.hx = hx,.grans = grans,.dir = dir,.res = res,.ng = ng};
 	SiftPartIn	in = {0};
 	SiftPartDesc d;
 	uint64		gen = sift_manifest_new_gen(hx->rel, 1);
 	int64		tmin[SIFT_MANIFEST_TIME_COLS] = {0},
 				tmax[SIFT_MANIFEST_TIME_COLS] = {0};
 	uint32		time_flags = 0;
+	int		   *exc_cur = palloc0(Max(hx->ngens, 1) * sizeof(int));
+	int		   *rz_cur = palloc0(Max(hx->ngens, 1) * sizeof(int));
 
-	initStringInfo(&vers);
 	for (uint32 g = 0; g < ng; g++)
 	{
 		const SiftHybridOutGran *og = &grans[g];
@@ -318,30 +329,36 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 		{
 			unfrozen = true;
 			if (!(gd->flags & SIFT_GDESC_SINGLE_XACT) && og->vers != NULL)
-				appendBinaryStringInfo(&vers, (const char *) og->vers, gd->nrows * sizeof(SiftRowVer));
+				sift_part_buf_append(&vers, og->vers, (uint64) gd->nrows * sizeof(SiftRowVer));
 		}
 		if (og->is_pass)
 		{
 			const SiftHybridIn *hin = &hx->in[og->src_part];
+			int			e = exc_cur[og->src_part],
+						r = rz_cur[og->src_part];
 
 			for (int c = 0; c < nc; c++)
 				zones[(Size) c * ng + g] = hin->zones[(Size) c * hin->ngranules + og->src_g];
-			for (int e = 0; e < hin->nexcs; e++)
-				if (hin->excs[e].granule == og->src_g)
-				{
-					SiftVariantExcSummary es = hin->excs[e];
+			while (e < hin->nexcs && hin->excs[e].granule < og->src_g)
+				e++;
+			while (e < hin->nexcs && hin->excs[e].granule == og->src_g)
+			{
+				SiftVariantExcSummary es = hin->excs[e++];
 
-					es.granule = g;
-					sift_part_buf_append(&excs, &es, sizeof(es));
-				}
-			for (int r = 0; r < hin->nrz; r++)
-				if (hin->rz[r].granule == og->src_g)
-				{
-					SiftRangeZone zr = hin->rz[r];
+				es.granule = g;
+				sift_part_buf_append(&excs, &es, sizeof(es));
+			}
+			exc_cur[og->src_part] = e;
+			while (r < hin->nrz && hin->rz[r].granule < og->src_g)
+				r++;
+			while (r < hin->nrz && hin->rz[r].granule == og->src_g)
+			{
+				SiftRangeZone zr = hin->rz[r++];
 
-					zr.granule = g;
-					sift_part_buf_append(&rz, &zr, sizeof(zr));
-				}
+				zr.granule = g;
+				sift_part_buf_append(&rz, &zr, sizeof(zr));
+			}
+			rz_cur[og->src_part] = r;
 			if (hx->has_tstride && hin->tstride_sec != NULL)
 			{
 				const SiftTStrideHeader *th = (const SiftTStrideHeader *) hin->tstride_sec;
@@ -384,6 +401,8 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 			}
 		}
 	}
+	pfree(exc_cur);
+	pfree(rz_cur);
 	schema = sift_part_read_section(hx->rel, hx->in[hx->dp.dominant].part, SEC_SCHEMA, &len);
 	sift_part_add_section(secs, &nsec, SEC_SCHEMA, SIFT_SEC_FLAG_REQUIRED, schema, len, false);
 	defaults = sift_part_read_section(hx->rel, hx->in[hx->dp.dominant].part, SEC_SCHEMA_DEFAULTS, &len);
