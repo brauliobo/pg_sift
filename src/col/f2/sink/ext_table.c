@@ -268,7 +268,7 @@ sift_f2_pull_table_begin(SiftF2Pull *p)
 {
 	SiftF2Store *store = sift_f2_store_open(p->index);
 	PullTable  *t = palloc0(sizeof(PullTable));
-	int		   *leaves = palloc((SIFT_F2_PULL_MAX_COLS + SIFT_F2_PULL_MAX_GROUPS * (1 + SIFT_F2_PULL_MAX_CHILD)) * sizeof(int));
+	int		   *leaves = palloc(Max(p->spec.ncols + p->spec.ngroups * (1 + SIFT_F2_PULL_MAX_CHILD), 1) * sizeof(int));
 
 	SIFT_INVARIANT(p->spec.nmasks == 0, "the pull of a sift_table reads no mask");
 	t->o = (SiftStoreScanOpts) {.rel = p->index,.store = store,.snap = p->snap,.leaves = leaves,.nleaves = spec_leaves(&p->spec, leaves),.gran_sink = p->spec.gran_sink,

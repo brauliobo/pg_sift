@@ -50,6 +50,8 @@ typedef struct GroupCell
 typedef struct Test
 {
 	SiftF2PullSpec spec;
+	SiftF2PullCol col_buf[16];
+	SiftF2PullGroup grp_buf[1];
 	SiftColPred rpred[TP_MAX];
 	SiftColPred epred[TP_MAX];
 	SiftColValue vals[2 * TP_MAX];
@@ -540,6 +542,8 @@ sift_test_f2_pull(PG_FUNCTION_ARGS)
 	Datum		v[16];
 	bool		n[16] = {0};
 
+	t->spec.col = t->col_buf;
+	t->spec.group = t->grp_buf;
 	t->first_int_child = -1;
 	setup(t, sift_col_rel(index), PG_ARGISNULL(3) ? NULL : PG_GETARG_ARRAYTYPE_P(3), PG_GETARG_INT32(4), PG_ARGISNULL(5) ? NULL : PG_GETARG_ARRAYTYPE_P(5),
 		  PG_ARGISNULL(6) ? NULL : PG_GETARG_ARRAYTYPE_P(6), PG_GETARG_BOOL(2));

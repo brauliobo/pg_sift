@@ -13,6 +13,30 @@
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/unnest/int.h"
 
+void
+sift_f2_unnest_grow_cols(UnRun *u)
+{
+	int			cap;
+
+	if (u->ncols < u->cols_cap)
+		return;
+	cap = u->cols_cap == 0 ? 16 : u->cols_cap * 2;
+	u->cols = u->cols == NULL ? palloc0(cap * sizeof(UnCol)) : repalloc0(u->cols, u->cols_cap * sizeof(UnCol), cap * sizeof(UnCol));
+	u->cols_cap = cap;
+}
+
+void
+sift_f2_unnest_grow_maps(UnRun *u)
+{
+	int			cap;
+
+	if (u->nmaps < u->maps_cap)
+		return;
+	cap = u->maps_cap == 0 ? 4 : u->maps_cap * 2;
+	u->map = u->map == NULL ? palloc0(cap * sizeof(UnMap)) : repalloc0(u->map, u->maps_cap * sizeof(UnMap), cap * sizeof(UnMap));
+	u->maps_cap = cap;
+}
+
 /* the map whose values are leaf value, among those the pull reads */
 static int
 map_of(UnRun *u, const UnLeaves *r, int value)
@@ -27,9 +51,7 @@ map_of(UnRun *u, const UnLeaves *r, int value)
 		if (r->schema->cols[l].parent == group && strstr(r->schema->cols[l].path, "#key") != NULL)
 			m.key = l;
 	SIFT_INVARIANT(m.key >= 0, "the map of a member the scan reads has a leaf of its keys");
-	if (u->nst + u->nmaps == SIFT_F2_PULL_MAX_GROUPS)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the aggregate scan of an unnest reads at most %d arrays and maps of a row", SIFT_F2_PULL_MAX_GROUPS),
-						errhint("Read the members of fewer maps of the table that is unnested.")));
+	sift_f2_unnest_grow_maps(u);
 	u->map[u->nmaps] = m;
 	return u->nmaps++;
 }
@@ -46,9 +68,7 @@ sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftAggCol *c)
 	for (int i = 0; i < u->ncols; i++)
 		if (u->cols[i].member && u->cols[i].leaf == leaf && u->cols[i].jsonb_cast == c->jsonb_cast && u->cols[i].typid == c->typid && strcmp(u->cols[i].key, key) == 0)
 			return i;
-	if (u->ncols == SIFT_F2_PULL_MAX_COLS)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the aggregate scan of an unnest reads at most %d columns of the table", SIFT_F2_PULL_MAX_COLS),
-						errhint("Aggregate fewer columns of the table that is unnested.")));
+	sift_f2_unnest_grow_cols(u);
 	u->cols[u->ncols] = (UnCol) {.leaf = leaf,.cls = sift_agg_class(c->typid),.json = true,.typid = c->typid,.read = true,.jsonb_cast = c->jsonb_cast,
 		.heap_att = heap_attno(u, c->attno),.key = key,.keylen = strlen(key),.member = true,.map = map,.path = path,.length = length};
 	return u->ncols++;

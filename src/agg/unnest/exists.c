@@ -107,13 +107,15 @@ test_node(const Node *c, bool table, bool *negated)
 }
 
 static TestCand *
-cand_of(const PlannerInfo *root, const Node *clause, bool table, const RestrictInfo *where)
+cand_of(const PlannerInfo *root, const Node *clause, bool table, const RestrictInfo *where, const SiftAggRel *aggrel)
 {
 	TestCand   *c = palloc0(sizeof(TestCand));
 
 	c->node = test_node(clause, table, &c->negated);
 	c->where = where;
 	if (c->node == NULL || (IsA(c->node, SubPlan) && (c->sp = exists_subplan(root, c->node, &c->sub)) == NULL))
+		return NULL;
+	if (aggrel != NULL && c->sp == NULL && sift_agg_json_presence(aggrel, (const Expr *) c->node) != InvalidAttrNumber)
 		return NULL;
 	return c;
 }
@@ -148,22 +150,22 @@ collect_filters(Node *n, FilterWalk *w)
 	return expression_tree_walker(n, collect_filters, w);
 }
 
-static List *member_cands(PlannerInfo *root, Node *clause, bool table, List *cands);
+static List *member_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const SiftAggRel *aggrel);
 
 /* the tests among the conjuncts of a FILTER, the arms of its ORs and the members of its containments, added to cands (a clause equal to one already found is the same test) */
 static List *
-filter_cands(PlannerInfo *root, Node *clause, bool table, List *cands)
+filter_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const SiftAggRel *aggrel)
 {
 	foreach_ptr(Node, conjunct, make_ands_implicit((Expr *) clause))
 	{
-		TestCand   *c = is_orclause(conjunct) ? NULL : cand_of(root, conjunct, table, NULL);
+		TestCand   *c = is_orclause(conjunct) ? NULL : cand_of(root, conjunct, table, NULL, aggrel);
 		bool		seen = false;
 
 		if (is_orclause(conjunct))
 			foreach_ptr(Node, arm, ((const BoolExpr *) conjunct)->args)
-				cands = filter_cands(root, arm, table, cands);
+				cands = filter_cands(root, arm, table, cands, aggrel);
 		else if (c == NULL)
-			cands = member_cands(root, conjunct, table, cands);
+			cands = member_cands(root, conjunct, table, cands, aggrel);
 		foreach_ptr(TestCand, o, cands)
 			seen |= c != NULL && o->where == NULL && o->bind == NULL && equal(o->node, c->node);
 		if (c != NULL && !seen)
@@ -174,9 +176,9 @@ filter_cands(PlannerInfo *root, Node *clause, bool table, List *cands)
 
 /* the tests of the arms of an OR of the WHERE: the calls alone, which a row read from the heap evaluates with the whole clause (a sub-plan has no parent plan there) */
 static List *
-where_or_cands(PlannerInfo *root, Node *clause, bool table, List *cands)
+where_or_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const SiftAggRel *aggrel)
 {
-	foreach_ptr(TestCand, c, filter_cands(root, clause, table, NIL))
+	foreach_ptr(TestCand, c, filter_cands(root, clause, table, NIL, aggrel))
 	{
 		bool		seen = c->sp != NULL;
 
@@ -258,6 +260,7 @@ typedef struct MemberWalk
 	PlannerInfo *root;
 	bool		table;
 	List	   *cands;
+	const SiftAggRel *aggrel;
 } MemberWalk;
 
 /* the tests of the lists of strings among the members of the pattern of a containment anywhere in a clause, whose flags the clause reads (sift_agg_tests_split) */
@@ -268,14 +271,14 @@ member_walker(Node *n, MemberWalk *w)
 	List	   *members = n != NULL ? sift_agg_unnest_path_members(n, &rest) : NIL;
 
 	if (members != NIL)
-		w->cands = filter_cands(w->root, (Node *) make_ands_explicit(members), w->table, w->cands);
+		w->cands = filter_cands(w->root, (Node *) make_ands_explicit(members), w->table, w->cands, w->aggrel);
 	return n != NULL && members == NIL && expression_tree_walker(n, member_walker, w);
 }
 
 static List *
-member_cands(PlannerInfo *root, Node *clause, bool table, List *cands)
+member_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const SiftAggRel *aggrel)
 {
-	MemberWalk	w = {root, table, cands};
+	MemberWalk	w = {root, table, cands, aggrel};
 
 	(void) member_walker(clause, &w);
 	return w.cands;
@@ -283,12 +286,12 @@ member_cands(PlannerInfo *root, Node *clause, bool table, List *cands)
 
 /* the tests of a split: its EXISTS with each constant of its CASE */
 static List *
-split_cands(PlannerInfo *root, const List *splits, bool table, List *cands)
+split_cands(PlannerInfo *root, const List *splits, bool table, List *cands, const SiftAggRel *aggrel)
 {
 	foreach_ptr(SiftAggExistsSplit, sx, splits)
 		foreach_node(Const, value, sift_agg_exists_split_values(sx))
 		{
-			TestCand   *c = cand_of(root, (const Node *) sx->sp, table, NULL);
+			TestCand   *c = cand_of(root, (const Node *) sx->sp, table, NULL, aggrel);
 
 			if (c == NULL)
 				return NIL;
@@ -302,30 +305,30 @@ split_cands(PlannerInfo *root, const List *splits, bool table, List *cands)
 /* the tests the WHERE and the FILTERs of the statement have (a SELECT DISTINCT has no extra, and no FILTER): a WHERE that is a test, the tests of the arms of an OR of the WHERE where the scan reads their flags
  * (agg/plan/filter.c), and those of the splits of its join */
 static List *
-collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtraData *extra, bool or_arms, bool table, const List *splits)
+collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtraData *extra, bool or_arms, bool table, const List *splits, const SiftAggRel *aggrel)
 {
 	List	   *cands = NIL;
 	FilterWalk	w = {0};
 
 	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
 	{
-		TestCand   *c = ri->pseudoconstant ? NULL : cand_of(root, (Node *) ri->clause, table, ri);
+		TestCand   *c = ri->pseudoconstant ? NULL : cand_of(root, (Node *) ri->clause, table, ri, aggrel);
 
 		if (c != NULL)
 			cands = lappend(cands, c);
 		else if (or_arms && !ri->pseudoconstant && is_orclause(ri->clause))
-			cands = member_cands(root, (Node *) ri->clause, table, where_or_cands(root, (Node *) ri->clause, table, cands));
+			cands = member_cands(root, (Node *) ri->clause, table, where_or_cands(root, (Node *) ri->clause, table, cands, aggrel), aggrel);
 		else if (or_arms && !ri->pseudoconstant)
-			cands = member_cands(root, (Node *) ri->clause, table, cands);
+			cands = member_cands(root, (Node *) ri->clause, table, cands, aggrel);
 	}
 	collect_filters((Node *) out->reltarget->exprs, &w);
 	if (extra != NULL)
 		collect_filters(extra->havingQual, &w);
 	foreach_ptr(Expr, filter, w.filters)
-		cands = member_cands(root, (Node *) filter, table, filter_cands(root, (Node *) filter, table, cands));
-	if (splits != NIL && (cands = split_cands(root, splits, table, cands)) == NIL)
+		cands = member_cands(root, (Node *) filter, table, filter_cands(root, (Node *) filter, table, cands, aggrel), aggrel);
+	if (splits != NIL && (cands = split_cands(root, splits, table, cands, aggrel)) == NIL)
 		return NIL;
-	return list_length(cands) <= SIFT_AGG_XTESTS ? cands : NIL;
+	return aggrel == NULL || list_length(cands) <= SIFT_AGG_XTESTS ? cands : NIL;
 }
 
 /* ---- the columns of the elements the tests of the plan read, and one test's comparisons with the columns of its row ---- */
@@ -674,7 +677,8 @@ sift_agg_unnest_tests_beside(AggPlan *p, const SiftAggElemRte *own, RelOptInfo *
 {
 	SiftAggTestStreams st = {.n = 1,.nfixed = 1,.rte = {*own}};
 	const bool	streams = source_streams(p);
-	const List *cands = collect_cands(p->root, p->rel, out, extra, where_flags(p), p->is_table, splits);
+	const SiftAggRel aggrel = sift_agg_plan_rel(p);
+	const List *cands = collect_cands(p->root, p->rel, out, extra, where_flags(p), p->is_table, splits, &aggrel);
 	SiftAggExt  *x = p->xseed;
 
 	if (cands == NIL || (streams && build_tests(p, cands, &st) && seed_streams(p, &st) && build_exists_quals(p) && store_tests(p)))
@@ -895,7 +899,8 @@ bool
 sift_agg_unnest_tests_seed(AggPlan *p, GroupPathExtraData *extra, const List *splits)
 {
 	SiftAggTestStreams st = {0};
-	const List *cands = collect_cands(p->root, p->rel, p->out, extra, where_flags(p), p->is_table, splits);
+	const SiftAggRel aggrel = sift_agg_plan_rel(p);
+	const List *cands = collect_cands(p->root, p->rel, p->out, extra, where_flags(p), p->is_table, splits, &aggrel);
 
 	if (cands == NIL)
 		return true;
@@ -951,6 +956,6 @@ sift_agg_unnest_exists_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out
 		return;
 	src = sift_agg_rel_sources_alloc(root, rel, &nsrc);
 	for (int i = 0; i < nsrc; i++)
-		if (collect_cands(root, rel, out, extra, true, src[i].is_table, NIL) != NIL)
+		if (collect_cands(root, rel, out, extra, true, src[i].is_table, NIL, NULL) != NIL)
 			try_source(root, rel, out, extra, group_exprs, &src[i]);
 }

@@ -29,10 +29,7 @@
 #include "core/scan_types.h"
 #include "core/f2/par_part.h"
 
-#define SIFT_F2_PULL_MAX_COLS	SIFT_VEXPR_MAX_REGS
-#define SIFT_F2_PULL_MAX_MASKS	SIFT_VEXPR_MAX_MASKS
 #define SIFT_F2_PULL_MAX_CHILD	16
-#define SIFT_F2_PULL_MAX_GROUPS	4
 
 /* A leaf the consumer wants: its decoding. An element leaf of text may ask for SVEC_DICT32: the codes of its dictionary where the granule holds it as one, its strings (SVEC_STRVIEW) where it does not */
 typedef struct SiftF2PullCol
@@ -67,11 +64,11 @@ typedef struct SiftF2PullGroup
 typedef struct SiftF2PullSpec
 {
 	int			ncols;
-	SiftF2PullCol col[SIFT_F2_PULL_MAX_COLS];
+	SiftF2PullCol *col;			/* [ncols], caller-owned */
 	int			nmasks;
-	SiftF2PullMask mask[SIFT_F2_PULL_MAX_MASKS];
+	SiftF2PullMask *mask;		/* [nmasks], caller-owned */
 	int			ngroups;
-	SiftF2PullGroup group[SIFT_F2_PULL_MAX_GROUPS];
+	SiftF2PullGroup *group;		/* [ngroups], caller-owned */
 	/*
 	 * What the rows the consumer keeps satisfy, ANDed, on the leaves of the rows (npred) and on the element leaves of group 0 (nelem_pred, on the same element). The arrays are the consumer's and
 	 * live as long as the pull. elem_pred only when a row none of whose elements passes gives the consumer nothing (an inner join, EXISTS), not for a left join: a granule in which no element

@@ -72,9 +72,7 @@ presence_col(UnRun *u, const UnLeaves *r, int leaf)
 	for (int i = 0; i < u->ncols; i++)
 		if (u->cols[i].mask > 0 && u->cols[i].leaf == leaf)
 			return i;
-	if (u->ncols == SIFT_F2_PULL_MAX_COLS || u->nmasks == SIFT_F2_PULL_MAX_MASKS)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the aggregate scan of an unnest reads at most %d columns and %d keys of the table", SIFT_F2_PULL_MAX_COLS, SIFT_F2_PULL_MAX_MASKS),
-						errhint("Test fewer keys of the documents of the table that is unnested.")));
+	sift_f2_unnest_grow_cols(u);
 	u->cols[u->ncols] = (UnCol) {.leaf = leaf,.cls = leaf_class(&r->schema->cols[leaf]),.typid = BOOLOID,.read = true,.mask = ++u->nmasks};
 	return u->ncols++;
 }
@@ -99,9 +97,7 @@ sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool 
 	for (int i = 0; i < u->ncols; i++)
 		if (u->cols[i].leaf == leaf && !u->cols[i].member && u->cols[i].mask == 0 && u->cols[i].month == month && u->cols[i].jint == c->jint)
 			return i;
-	if (u->ncols == SIFT_F2_PULL_MAX_COLS)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the aggregate scan of an unnest reads at most %d columns of the table", SIFT_F2_PULL_MAX_COLS),
-						errhint("Aggregate fewer columns of the table that is unnested.")));
+	sift_f2_unnest_grow_cols(u);
 	u->cols[u->ncols] = (UnCol) {.leaf = leaf,.cls = sift_agg_unnest_class(c->typid),.month = month,.json = (c->jleaf > 0 || sift_agg_vatt_is_json(c->attno)) && !sift_col_def_arrlen_lane(&r->schema->cols[leaf]),.typid = c->typid,
 		.jint = c->jint || sift_agg_vatt_is_int_cast(c->attno),.read = true};
 	if (r->key_leaf[leaf] && sift_f2_def_top_key(&r->schema->cols[leaf], &key, &keylen))
@@ -222,6 +218,9 @@ pull_spec(const UnRun *u)
 	SiftF2PullSpec ps = {.ncols = u->ncols,.nmasks = u->nmasks,.ngroups = u->nst};
 	const int	nst = ps.ngroups;
 
+	ps.col = u->ncols > 0 ? palloc0(u->ncols * sizeof(SiftF2PullCol)) : NULL;
+	ps.mask = u->nmasks > 0 ? palloc0(u->nmasks * sizeof(SiftF2PullMask)) : NULL;
+	ps.group = (u->nst + u->nmaps) > 0 ? palloc0((u->nst + u->nmaps) * sizeof(SiftF2PullGroup)) : NULL;
 	for (int i = 0; i < u->ncols; i++)
 	{
 		ps.col[i] = (SiftF2PullCol) {.leaf = u->cols[i].leaf,.type = !u->cols[i].member ? vec_type(u->cols[i].cls) : u->cols[i].map > 0 || u->cols[i].length ? SVEC_I64 : SVEC_F64};
@@ -263,8 +262,14 @@ static void
 setup_pipe(UnRun *u, const UnLeaves *r, SiftAggGroup *g, const SiftAggStarRun *star)
 {
 	const SiftAggSpec *spec = u->spec;
-	SiftVecType type[OUT_SLOTS];
 	const int	nslots = u->ncols + u->nel + spec->nderive + u->ntests + (u->x->elem.semi ? 1 : 0);
+	SiftVecType *type = palloc(Max(nslots, 1) * sizeof(SiftVecType));
+
+	u->nslots = nslots;
+	u->out = palloc0(Max(nslots, 1) * sizeof(SiftVec *));
+	u->out_valid = palloc0(Max(nslots, 1) * sizeof(uint64 *));
+	u->out_data = palloc0(Max(nslots, 1) * sizeof(void *));
+	u->outv = palloc0(Max(nslots, 1) * sizeof(SiftVec));
 
 	for (int i = 0; i < u->ncols; i++)
 		type[i] = u->cols[i].mask > 0 ? SVEC_I64 : vec_type(u->cols[i].cls);
@@ -329,6 +334,7 @@ setup_pipe(UnRun *u, const UnLeaves *r, SiftAggGroup *g, const SiftAggStarRun *s
 		u->out_valid[s] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
 		u->out[s] = &u->outv[s];
 	}
+	pfree(type);
 }
 
 /* the month of a date the way PostgreSQL finds it: date_trunc('month', date)::date, asked in the batch context and kept in the slot of the date (a zeroed slot holds day 0, which
@@ -437,7 +443,10 @@ decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 	const uint32 words = (b->n + 63) / 64;
 	SiftVec		ev[SIFT_AGG_XSTREAMS][SIFT_AGG_XELEM_COLS];
 	SiftAggStreamIn in[SIFT_AGG_XSTREAMS];
+	uint32		handled;
+	uint32		rem;
 
+	MemoryContextReset(u->bcx);
 	memset(u->held, 0, sizeof(u->held));
 	memset(u->failed, 0, sizeof(u->failed));
 	for (int s = 0; s < u->nst; s++)
@@ -445,15 +454,18 @@ decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 		if (b->elem[s].layout.n_parents < (uint32) b->n)
 			return;
 		elem_vecs(u, s, &b->elem[s], ev[s]);
-		if (s == 0 && ev[0][0].type == SVEC_DICT32 && !sift_f2_unnest_xtest_active(u))
-			sift_f2_unnest_dict_materialize_str(&b->elem[0], &ev[0][0], u->bcx);
 		in[s] = (SiftAggStreamIn) {.lay = &b->elem[s].layout,.doc_valid = b->elem[s].doc_valid,.ev = ev[s]};
 	}
 	for (uint32 w = 0; w < words; w++)
 		u->held[w] = u->bs.mask[w] & ~b->elem->poison[w];
 	sift_f2_unnest_path_recheck(u, b);
-	if (!sift_f2_unnest_xtest_eval(u, b, in))
-		sift_agg_row_tests_eval(u->tests, in, b->col, u->outer_slot, u->held, u->yes, u->known);
+	handled = sift_f2_unnest_xtest_eval(u, b, in);
+	rem = ((UINT32_C(1) << u->ntests) - 1) & ~handled;
+	if (rem != 0)
+	{
+		sift_f2_unnest_xtest_materialize_rem(u, b, ev, rem);
+		sift_agg_row_tests_eval_mask(u->tests, in, b->col, u->outer_slot, u->held, rem, u->yes, u->known);
+	}
 	for (int k = 0; k < u->ntests; k++)
 	{
 		const SiftAggXTest *xt = &u->x->test[k];
@@ -858,6 +870,14 @@ unrun_init(UnRun *u, const SiftAggSpec *spec, Relation heap, SiftAggScanStats *s
 static void
 unrun_buffers(UnRun *u)
 {
+	const int	nc = Max(u->ncols, 1);
+
+	u->fv = palloc0(nc * sizeof(SiftVec));
+	u->mdata = palloc0(nc * sizeof(int64 *));
+	u->mvalid = palloc0(nc * sizeof(uint64 *));
+	u->jdata = palloc0(nc * sizeof(void *));
+	u->jvalid = palloc0(nc * sizeof(uint64 *));
+	u->pcol = palloc0(nc * sizeof(int));
 	for (int i = 0; i < u->ncols; i++)
 	{
 		if (u->cols[i].month)
@@ -963,7 +983,7 @@ sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Rel
 
 	sift_f2_unnest_open(u, spec, g, heap, index, keys, nkeys, snap, stats, star);
 	u->ps.router = router;
-	sift_f2_unnest_xtest_open(u, router);
+	sift_f2_unnest_xtest_open(u);
 	map = spec->scope_weights == NULL ? sift_agg_map_preagg_begin(u) : NULL;
 	u->ps.gran_sink = map != NULL ? sift_agg_map_preagg_try_granule : NULL;
 	u->ps.gran_arg = map;
