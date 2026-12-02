@@ -87,6 +87,7 @@ extern const SiftScopeMeta *sift_ctree_cold(const SiftScopeMeta *m, int chunk_id
 extern const SiftScopeMeta *sift_ctree_cold_for_node(const SiftScopeMeta *m, uint32 node_id, uint32 *local_node);
 extern const SiftScopeMeta *sift_ctree_cold_for_slice(const SiftScopeMeta *m, uint32 slice_id, uint32 *local_slice);
 extern void sift_ctree_close(void *reader);
+extern void sift_ctree_set_rel(void *reader, void *rel);
 
 /* Plane transposition helper shared with pack.c */
 typedef struct ScopePlaneSpan
@@ -96,13 +97,21 @@ typedef struct ScopePlaneSpan
 	uint32		width;
 } ScopePlaneSpan;
 
+typedef struct ScopeSubIndexPatch
+{
+	uint64		idx_off;
+	uint32		nsub;
+	ScopeSubChunk *index;
+} ScopeSubIndexPatch;
+
 extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *spans);
 /*
  * [start, start + raw_len) of the raw object as a blob of ZSTD sub-chunks of SIFT_SCOPE_CHUNK_BYTES (each transposed by spans when they cover it): the count, the index, the bytes. The
  * sub-chunks are compressed at the zstd level on the compute threads of the backend (pack_par.c), a window of them at a time within the maintenance memory; *raw_crc_out: the checksum of the whole range
  */
-extern void sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, uint32 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, StringInfo out, uint32 *raw_crc_out);
-extern bool sift_scope_chunk_planes(char *to, const char *from, uint32 off, uint32 len,
+extern void sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, StringInfo out, uint32 *raw_crc_out);
+extern uint64 sift_scope_pack_subs_to(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, SiftScopeWrite *out, uint32 *raw_crc_out, ScopeSubIndexPatch *patch);
+extern bool sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint32 len,
 									const ScopePlaneSpan *spans, uint32 nspans, bool put);
 
 #endif							/* SIFT_F2_SCOPE_CHUNK_TREE_H */

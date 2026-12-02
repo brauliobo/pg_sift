@@ -18,6 +18,7 @@ typedef struct ScopeHotEntry ScopeHotEntry;
 
 /* Pin or create a Hot cache entry for (locator, scope_ord, meta_gen); caller must unpin on close */
 extern ScopeHotEntry *sift_scope_hot_acquire(const RelFileLocator *locator, int ord, uint64 meta_gen, uint16 nchunks, uint32 hot_hdr_crc);
+extern void sift_scope_hot_set_relhash(ScopeHotEntry *e, uint32 relhash);
 extern void sift_scope_hot_unpin(void *entry);
 
 extern const char *sift_scope_hot_get_hdr(ScopeHotEntry *e, uint32 *len);

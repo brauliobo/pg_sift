@@ -146,7 +146,9 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	em.hdr.time_leaf = b->spec.time_leaf;
 	em.hdr.nparts = b->nparts;
 	em.hdr.total_granules = b->total_granules;
-	em.hdr.max_part_gen = b->nparts > 0 ? b->parts[b->nparts - 1].part_gen : 0;
+	em.hdr.max_part_gen = 0;
+	for (uint32 i = 0; i < b->nparts; i++)
+		em.hdr.max_part_gen = Max(em.hdr.max_part_gen, b->parts[i].part_gen);
 	em.hdr.schema_hash = b->spec.schema_hash;
 	em.hdr.meta_epoch = b->spec.meta_epoch;
 	memcpy(em.hdr.stamps, b->spec.stamps, sizeof(em.hdr.stamps));

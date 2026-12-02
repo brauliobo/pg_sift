@@ -432,6 +432,7 @@ TESTING_REGRESS += col/f2/scope_ddl
 TESTING_REGRESS += col/f2/scope_live
 TESTING_REGRESS += col/f2/scope_par_fused
 TESTING_REGRESS += col/f2/scope_prebuilt
+TESTING_REGRESS += col/f2/scope_regress
 TESTING_REGRESS += col/f2/size
 TESTING_REGRESS += col/f2/stage_multiflush_partitions
 TESTING_REGRESS += col/f2/stage_spec_abort

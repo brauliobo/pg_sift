@@ -529,6 +529,7 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 		st->keys_read++;
 		if (!read_cube(st, sc, root, key, *q, w, &c))
 			continue;
+		sift_scube_flatten_leaves(&c);
 		if (any)
 		{
 			sift_scube_merge(&all, &c, NULL);
