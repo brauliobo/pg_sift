@@ -14,6 +14,10 @@
 uint64
 sift_block_end(const SiftScopeL1Node *n)
 {
+	if (n->excl_len > 0)
+		return (uint64) n->excl_off + n->excl_len;
+	if (n->day_len > 0)
+		return (uint64) n->day_off + n->day_len;
 	return n->nmonths > 0 ? (uint64) n->month_dir_off + (uint64) n->nmonths * sizeof(SiftScopeMonthCell) :
 		(uint64) n->all_cube_off + n->all_cube_len;
 }
@@ -312,13 +316,11 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 			d.all_cube_off = sift_scope_shift_u32(d.all_cube_off, delta, "scope level-1 cube");
 			if (d.nmonths > 0)
 				d.month_dir_off = sift_scope_shift_u32(d.month_dir_off, delta, "scope level-1 month directory");
+			if (d.day_len > 0)
+				d.day_off = sift_scope_shift_u32(d.day_off, delta, "scope level-1 days");
+			if (d.excl_len > 0)
+				d.excl_off = sift_scope_shift_u32(d.excl_off, delta, "scope level-1 excl");
 			descs[nnodes++] = d;
-		}
-		if (r->root.flags & SIFT_L2_SINGLE_L1)
-		{
-			r->root.all_cube_off = descs[r->root.l1_first].all_cube_off;
-			r->root.all_cube_len = descs[r->root.l1_first].all_cube_len;
-			r->root.month_dir_off = descs[r->root.l1_first].month_dir_off;
 		}
 	}
 	pool = out->len - s;
@@ -393,34 +395,32 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 	}
 	end_section(out, dir, &nsec, s);
 
+	if (hdr.time_leaf >= 0)
+	{
+		s = begin_section(out, dir, &nsec, SEC_SCOPE_L2_YEAR);
+		sift_emit_years(out, recs, nrecs);
+		end_section(out, dir, &nsec, s);
+
+		s = begin_section(out, dir, &nsec, SEC_SCOPE_DAYBLOCKS);
+		sift_emit_dayblocks(out, recs, nrecs);
+		end_section(out, dir, &nsec, s);
+	}
+	if (hdr.flags & SIFT_SMETA_DUAL_EXCL)
+	{
+		s = begin_section(out, dir, &nsec, SEC_SCOPE_EXCL);
+		sift_emit_excl(out, recs, nrecs);
+		end_section(out, dir, &nsec, s);
+	}
+
 	s = begin_section(out, dir, &nsec, SEC_SCOPE_KEYDIR);
 	for (uint32 i = 0; i < nrecs; i += SIFT_SCOPE_KEY_BLOCK)
 		sift_scope_write(out, (char *) &recs[i].root.scope_key, sizeof(int64));
 	end_section(out, dir, &nsec, s);
 
-	if (em->route_homes != NULL)
+	if (em->ndims_meta > 0 && em->dim_desc != NULL)
 	{
-		s = begin_section(out, dir, &nsec, SEC_SCOPE_ENT_ROUTE);
-		sift_ent_route_write_stream(out, em->route_homes, em->route_nhomes, hdr.max_part_gen);
-		end_section(out, dir, &nsec, s);
-	}
-	else if (em->route_merge)
-	{
-		s = begin_section(out, dir, &nsec, SEC_SCOPE_ENT_ROUTE);
-		sift_ent_route_merge_stream(out, &em->route_a, &em->route_b, em->route_max_gen);
-		end_section(out, dir, &nsec, s);
-	}
-	else if (em->route_len > 0)
-	{
-		s = begin_section(out, dir, &nsec, SEC_SCOPE_ENT_ROUTE);
-		sift_scope_write(out, em->route, em->route_len);
-		end_section(out, dir, &nsec, s);
-	}
-
-	if (em->pairs != NULL && em->pairs->probe == NULL)
-	{
-		s = begin_section(out, dir, &nsec, SEC_SCOPE_MEMBER_KEYS);
-		sift_ent_route_write_pairs(out, em->pairs, hdr.max_part_gen);
+		s = begin_section(out, dir, &nsec, SEC_SCOPE_DIMS_META);
+		sift_scope_write(out, (char *) em->dim_desc, (uint64) em->ndims_meta * sizeof(SiftScopeDimDesc));
 		end_section(out, dir, &nsec, s);
 	}
 
@@ -460,6 +460,45 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 	sift_scope_write(out, (char *) &hdr, sizeof(hdr));
 	sift_scope_write(out, (char *) em->parts, (uint64) hdr.nparts * sizeof(SiftScopePartMapEntry));
 	end_section(out, dir, &nsec, s);
+
+	if ((hdr.flags & SIFT_SMETA_ENTITY_MONTH) && em->entity_month.len > 0)
+	{
+		s = begin_section(out, dir, &nsec, SEC_SCOPE_ENTITY_MONTH);
+		stream_range(out, &em->entity_month, 0, em->entity_month.len);
+		end_section(out, dir, &nsec, s);
+	}
+
+	if (em->route_parts != NULL && !em->route_merge)
+	{
+		s = begin_section(out, dir, &nsec, SEC_SCOPE_ENT_ROUTE);
+		sift_ent_route_write_parts(out, em->route_parts, em->route_nparts, hdr.max_part_gen);
+		end_section(out, dir, &nsec, s);
+	}
+	else if (em->route_homes != NULL && !em->route_merge)
+	{
+		s = begin_section(out, dir, &nsec, SEC_SCOPE_ENT_ROUTE);
+		sift_ent_route_write_stream(out, em->route_homes, em->route_nhomes, hdr.max_part_gen);
+		end_section(out, dir, &nsec, s);
+	}
+	else if (em->route_merge)
+	{
+		s = begin_section(out, dir, &nsec, SEC_SCOPE_ENT_ROUTE);
+		sift_ent_route_delta_merge(out, &em->route_a, &em->route_b, em->retired_gens, em->nretired_gens, em->route_max_gen);
+		end_section(out, dir, &nsec, s);
+	}
+	else if (em->route_len > 0)
+	{
+		s = begin_section(out, dir, &nsec, SEC_SCOPE_ENT_ROUTE);
+		sift_scope_write(out, em->route, em->route_len);
+		end_section(out, dir, &nsec, s);
+	}
+
+	if (em->pairs != NULL && em->pairs->probe == NULL)
+	{
+		s = begin_section(out, dir, &nsec, SEC_SCOPE_MEMBER_KEYS);
+		sift_ent_route_write_pairs(out, em->pairs, hdr.max_part_gen);
+		end_section(out, dir, &nsec, s);
+	}
 
 	sift_scope_write_pad(out);
 	tr = (SiftScopeTrailer) {SIFT_SCOPE_META_MAGIC, nsec, out->len};

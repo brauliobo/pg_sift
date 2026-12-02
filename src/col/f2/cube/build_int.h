@@ -37,8 +37,18 @@ typedef struct KeyAcc
 	uint32		first_arrival;
 	SiftScopeCubeAcc l1_all;
 	SiftScopeMonthTable l1_months;
+	SiftScopeDayTable l1_days;
 	SiftScopeCubeAcc l2_all;
 	SiftScopeMonthTable l2_months;
+	SiftScopeDayTable l2_days;
+	SiftScopeCubeAcc l1_excl_all;
+	SiftScopeMonthTable l1_excl_months;
+	SiftScopeDayTable l1_excl_days;
+	bool		has_l1_excl;
+	SiftScopeCubeAcc excl_all;
+	SiftScopeMonthTable excl_months;
+	SiftScopeDayTable excl_days;
+	bool		has_excl;
 	uint64		member_total;
 	SiftTopKHeap *ring;			/* the rings of the key: ring 0 of the time leaf, then the extra order leaves */
 	SiftMonthMapAcc mmap;
@@ -97,6 +107,7 @@ struct SiftScopeBuild
 	uint32		nrings;
 	uint32		depth[SIFT_SCOPE_TOPK_RINGS_CAP];	/* the rows each ring keeps for a key */
 	SiftHomeSet homes;			/* the entity runs of the granule in hand and the homes of every entity so far (a scope clustered by primary key) */
+	SiftEntityMonthAcc *em;		/* shared per-entity monthly summary accumulator */
 };
 
 #define IN_BUILD(b)	MemoryContext old_cx_ = MemoryContextSwitchTo((b)->mcxt); (b)->caller = old_cx_

@@ -102,6 +102,13 @@ sift_rings_write(const SiftTopKHeap *rings, uint32 nrings, uint32 partial, bool 
 	root->flags |= SIFT_L2_HAS_TOPK | (partial & 1 ? SIFT_L2_TOPK_PARTIAL : 0);
 }
 
+void
+sift_rings_excl_masks(const SiftTopKHeap *rings, uint32 nrings, uint64 *masks)
+{
+	for (uint32 r = 0; r < SIFT_SCOPE_TOPK_RINGS_CAP; r++)
+		masks[r] = r < nrings ? sift_topk_excl_mask(&rings[r]) : 0;
+}
+
 bool
 sift_scope_ring_present(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring)
 {
@@ -325,7 +332,7 @@ static uint32
 monthmap_cells(const SiftScopeMeta *m, const SiftScopeL2Root *r)
 {
 	if ((r->flags & SIFT_L2_HAS_MONTHMAP) || !(r->flags & SIFT_L2_HAS_MONTHS) || r->l1_count != 1 || sift_scope_node_at(m, r->l1_first, &(SiftScopeL1Node) {0})->nrefs != 1 ||
-		(uint64) r->month_dir_off + (uint64) r->nmonths * sizeof(SiftScopeMonthCell) > m->l1.len)
+		(uint64) r->month_dir_off + (uint64) r->nmonths * sizeof(SiftScopeMonthCell) > m->l2.len)
 		return 0;
 	return r->nmonths;
 }
@@ -372,7 +379,7 @@ sift_scope_monthmap_buckets(const SiftScopeMeta *m, const SiftScopeL2Root *r, Si
 	{
 		SiftScopeMonthCell c;
 
-		sift_scope_bytes_read(&m->l1, r->month_dir_off + (uint64) (ncells - 1 - i) * sizeof(c), sizeof(c), &c);
+		sift_scope_bytes_read(&m->l2, r->month_dir_off + (uint64) (ncells - 1 - i) * sizeof(c), sizeof(c), &c);
 		out[i] = (SiftScopeMonthBucket) {c.month_id, SIFT_MMAP_LIST16, 1, 0};
 	}
 	return n;
@@ -461,7 +468,7 @@ sift_scope_monthmap_granules(const SiftScopeMeta *m, const SiftScopeL2Root *r, i
 			uint32		mid = lo + (hi - lo) / 2;
 			SiftScopeMonthCell c;
 
-			sift_scope_bytes_read(&m->l1, r->month_dir_off + (uint64) mid * sizeof(c), sizeof(c), &c);
+			sift_scope_bytes_read(&m->l2, r->month_dir_off + (uint64) mid * sizeof(c), sizeof(c), &c);
 			if (c.month_id == month)
 			{
 				out[0] = 0;
@@ -619,17 +626,24 @@ scan_months(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeEnt
 	pfree(rows);
 }
 
-const SiftScopeNewest *
-sift_scope_ring_next_live(const SiftScopeEntity *e, const SiftScopeNewest *rows, uint32 n, uint32 *at)
+static const SiftScopeNewest *
+ring_next_live_masked(const SiftScopeEntity *e, const SiftScopeNewest *rows, uint32 n, uint64 excl_mask, uint32 *at)
 {
 	while (*at < n)
 	{
-		const SiftScopeNewest *row = &rows[(*at)++];
+		const uint32 idx = (*at)++;
+		const SiftScopeNewest *row = &rows[idx];
 
-		if (e->live(e->arg, row->gidx, row->row_ord))
+		if (((excl_mask >> idx) & 1) == 0 && e->live(e->arg, row->gidx, row->row_ord))
 			return row;
 	}
 	return NULL;
+}
+
+const SiftScopeNewest *
+sift_scope_ring_next_live(const SiftScopeEntity *e, const SiftScopeNewest *rows, uint32 n, uint32 *at)
+{
+	return ring_next_live_masked(e, rows, n, 0, at);
 }
 
 uint32
@@ -647,11 +661,12 @@ sift_scope_latest(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 n, bo
 	{
 		SiftScopeNewest ring[SIFT_SCOPE_TOPK_CAP];
 		uint32		k = sift_scope_topk_get(m, r, ring);
+		const uint64 excl_mask = e->meta_excl_covered ? sift_scope_ring_excl_mask(m, r, 0) : 0;
 
 		uint32		at = 0;
 		const SiftScopeNewest *row;
 
-		while (set.n < n && (row = sift_scope_ring_next_live(e, ring, k, &at)) != NULL)
+		while (set.n < n && (row = ring_next_live_masked(e, ring, k, excl_mask, &at)) != NULL)
 			out[set.n++] = *row;
 		if (at > 0)
 			last = ring[at - 1];
@@ -752,11 +767,12 @@ ring_latest(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring, uint3
 	{
 		SiftScopeNewest slot[SIFT_SCOPE_TOPK_CAP];
 		uint32		k = sift_scope_topk_get_ring(m, r, ring, slot);
+		const uint64 excl_mask = e->meta_excl_covered ? sift_scope_ring_excl_mask(m, r, ring) : 0;
 
 		uint32		at = 0;
 		const SiftScopeNewest *row;
 
-		while (set.n < n && (row = sift_scope_ring_next_live(e, slot, k, &at)) != NULL)
+		while (set.n < n && (row = ring_next_live_masked(e, slot, k, excl_mask, &at)) != NULL)
 			out[set.n++] = *row;
 		if (at > 0)
 			last = slot[at - 1];

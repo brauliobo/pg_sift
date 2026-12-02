@@ -39,7 +39,7 @@ rows_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranR
 	bool		impure = ref->slice_id != SIFT_SCOPE_PURE_GRANULE;
 
 	memset(&rows, 0, sizeof(rows));
-	rows.want_filter = (m->hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
+	rows.want_filter = (m->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 && !q->unfiltered_excl;
 	rows.has_need = q->has_need;
 	rows.need = q->need;
 	if (mode == ROWS_DEAD)
@@ -95,7 +95,7 @@ granule_gross(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeG
 			sift_scube_free(&c);
 		}
 	}
-	else if (month == SIFT_SCOPE_NO_MONTH && SIFT_SCOPE_REF_SLICED(ref->slice_id) && sift_scope_slice_cube(m, ref->slice_id, &c))
+	else if (month == SIFT_SCOPE_NO_MONTH && SIFT_SCOPE_REF_SLICED(ref->slice_id) && !q->unfiltered_excl && sift_scope_slice_cube(m, ref->slice_id, &c))
 		*out = c;
 	else
 		rows_cube(m, r, ref, q, e, ROWS_ALL, shape, out);
@@ -156,7 +156,7 @@ granule_contribution(const SiftScopeMeta *m, const SiftScopeL2Root *r, const Sif
 		sift_scube_free(&c);
 		return;
 	}
-	if (ndead == 0 && SIFT_SCOPE_REF_SLICED(ref->slice_id) && month == SIFT_SCOPE_NO_MONTH && sift_scope_slice_cube(m, ref->slice_id, &c))
+	if (ndead == 0 && SIFT_SCOPE_REF_SLICED(ref->slice_id) && month == SIFT_SCOPE_NO_MONTH && !q->unfiltered_excl && sift_scope_slice_cube(m, ref->slice_id, &c))
 	{
 		sift_scube_merge(acc, &c, NULL);
 		sift_scube_free(&c);
@@ -168,13 +168,82 @@ granule_contribution(const SiftScopeMeta *m, const SiftScopeL2Root *r, const Sif
 	sift_scube_free(&c);
 }
 
+/* The cube of the node for the query: primary, plus L1 excl block when unfiltered on a DUAL_EXCL summary */
+bool
+sift_scope_node_gross_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *out)
+{
+	bool		have = sift_scope_node_cube(m, n, q->month, out);
+
+	if (q->unfiltered_excl && (m->hdr.flags & SIFT_SMETA_DUAL_EXCL) && n->excl_len > 0)
+	{
+		char	   *owned;
+		const char *bytes;
+		SiftScopeCubeAcc ea;
+		SiftScopeMonthTable em;
+		SiftScopeDayTable ed;
+		const SiftScopeCubeAcc *ex = NULL;
+
+		if (sift_scope_bytes_fit(&m->l1, n->excl_off, n->excl_len))
+		{
+			bytes = sift_scope_bytes_view(&m->l1, n->excl_off, n->excl_len, &owned);
+			if (sift_l1_excl_read(bytes, n->excl_len, &ea, &em, &ed))
+			{
+				ex = q->month == SIFT_SCOPE_NO_MONTH ? &ea : sift_smonth_find(&em, q->month);
+				if (ex != NULL && ex->row_count > 0)
+				{
+					if (have)
+						sift_scube_merge(out, ex, NULL);
+					else
+					{
+						sift_scube_copy(out, ex);
+						have = true;
+					}
+				}
+				sift_scube_free(&ea);
+				sift_smonth_free(&em);
+				sift_sday_free(&ed);
+			}
+			if (owned != NULL)
+				pfree(owned);
+		}
+	}
+	return have;
+}
+
+bool
+sift_scope_key_gross_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *out)
+{
+	bool		have = sift_scope_key_cube(m, r, q->month, out);
+
+	if (q->unfiltered_excl && (m->hdr.flags & SIFT_SMETA_DUAL_EXCL) && m->excl.len > 0)
+	{
+		SiftScopeCubeAcc ex;
+		uint32		ord = sift_scope_root_ordinal(m, r);
+
+		if (ord != UINT32_MAX && sift_scope_excl_cube(m, ord, q->month, &ex))
+		{
+			if (have)
+			{
+				sift_scube_merge(out, &ex, NULL);
+				sift_scube_free(&ex);
+			}
+			else
+			{
+				*out = ex;
+				have = true;
+			}
+		}
+	}
+	return have;
+}
+
 /* The level-1 node of a key with its dead rows out: from its cube when few, else rebuilt from its granules. false: the node has no row in the month */
 static bool
 node_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Node *nd, const SiftScopeGranRef *refs, const uint8 *want, const uint32 *dc, const uint32 *nr, uint64 ndead, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeCubeAcc *out, SiftScopeDeltaStats *st)
 {
 	bool		ok = ndead <= SIFT_SCOPE_DELTA_NODE_MAX;
 
-	if (!sift_scope_node_cube(m, nd, q->month, out))
+	if (!sift_scope_node_gross_cube(m, nd, q, out))
 		return false;
 	for (uint32 i = 0; ok && i < nd->nrefs; i++)
 		if (dc[i] > 0)
@@ -210,7 +279,7 @@ sum_nodes(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranR
 
 		for (uint32 i = 0; i < nd->nrefs; i++)
 			nd_dead += dc[at + i];
-		if (nd_dead == 0 ? sift_scope_node_cube(m, nd, q->month, &nc) : node_live(m, r, nd, refs + at, want != NULL ? want + at : NULL, dc + at, nr + at, nd_dead, q, e, &nc, st))
+		if (nd_dead == 0 ? sift_scope_node_gross_cube(m, nd, q, &nc) : node_live(m, r, nd, refs + at, want != NULL ? want + at : NULL, dc + at, nr + at, nd_dead, q, e, &nc, st))
 		{
 			sift_scube_merge(sum, &nc, NULL);
 			sift_scube_free(&nc);
@@ -243,7 +312,7 @@ gone_taken_out(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScope
 		if (ok)
 			return true;
 		sift_scube_free(out);
-		(void) sift_scope_key_cube(m, r, q->month, out);
+		(void) sift_scope_key_gross_cube(m, r, q, out);
 	}
 	return false;
 }
@@ -259,7 +328,7 @@ object_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftSco
 	bool		ok = true;
 
 	memset(st, 0, sizeof(*st));
-	if (!sift_scope_key_cube(m, r, q->month, out))
+	if (!sift_scope_key_gross_cube(m, r, q, out))
 		return false;
 	if (e->any_dirty != NULL && !e->any_dirty(e->arg))
 	{
@@ -371,16 +440,30 @@ sift_scope_months_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const S
 	const uint32 nm = sift_scope_monthmap_nmonths(m, r);
 	const int32 *more = NULL;
 	const uint32 nmore = e->added_months != NULL ? e->added_months(e->arg, r->scope_key, &more) : 0;
+	int32	   *excl_m = NULL;
+	uint32		nexcl = 0;
 	SiftScopeMonthBucket *bk = palloc(Max(nm, 1) * sizeof(SiftScopeMonthBucket));
-	int32	   *all = palloc(Max(nm + nmore, 1) * sizeof(int32));
+	int32	   *all;
 	uint32		n = 0,
 				u = 0;
 
+	if ((m->hdr.flags & SIFT_SMETA_DUAL_EXCL) && m->excl.len > 0)
+	{
+		uint32		ord = sift_scope_root_ordinal(m, r);
+
+		if (ord != UINT32_MAX)
+			nexcl = sift_scope_excl_months(m, ord, &excl_m);
+	}
+	all = palloc(Max(nm + nmore + nexcl, 1) * sizeof(int32));
 	(void) sift_scope_monthmap_buckets(m, r, bk, nm);
 	for (uint32 i = 0; i < nm; i++)
 		all[n++] = bk[i].month_id;
 	for (uint32 i = 0; i < nmore; i++)
 		all[n++] = more[i];
+	for (uint32 i = 0; i < nexcl; i++)
+		all[n++] = excl_m[i];
+	if (excl_m != NULL)
+		pfree(excl_m);
 	qsort(all, n, sizeof(int32), sift_cmp_i32);
 	for (uint32 i = 0; i < n; i++)
 		if (u == 0 || all[u - 1] != all[i])

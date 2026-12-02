@@ -45,9 +45,13 @@ key_cube_compute(SiftF2Scope *sc, const SiftScopeL2Root *r, int64 key, const Sif
 bool
 sift_f2_scope_key_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *out, bool *exact)
 {
+	const SiftF2ScopeParts *p = sc->entity.arg;
 	const SiftScopeL2Root *r = sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0});
+	SiftScopeQueryNeeds qq = *q;
 	SiftScopeEdit ed;
 	bool		has;
+
+	qq.unfiltered_excl = p->meta_dual_excl && !p->meta_excl_covered;
 
 	*exact = true;
 	if (sc->nchanged == 0)
@@ -56,13 +60,13 @@ sift_f2_scope_key_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q,
 		bool		have;
 
 		if (r == NULL)
-			return sc->entity.added_cube != NULL && sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_month(q->month), out);
-		have = sift_scope_cube_live(&sc->meta, r, q, &sc->entity, out, &stats);
+			return sc->entity.added_cube != NULL && sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_month(qq.month), out);
+		have = sift_scope_cube_live(&sc->meta, r, &qq, &sc->entity, out, &stats);
 		*exact = !stats.aborted;
 		return have;
 	}
 	sift_scope_overlay_classify(&sc->meta, r, key, &sc->entity, sc->changed, NULL, sc->nchanged, &ed);
-	has = key_cube_compute(sc, r, key, q, &ed, out, exact);
+	has = key_cube_compute(sc, r, key, &qq, &ed, out, exact);
 	sift_scope_edit_free(&ed);
 	return has;
 }
@@ -124,6 +128,206 @@ sift_f2_scope_window_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds 
 	if (rest * SIFT_SCOPE_REST_RATIO <= hi - lo)
 		has = month_less_rest(sc, key, *q, lo, hi, out, &served);
 	return served ? has : slice_cube(sc, key, q, lo, hi, out);
+}
+
+static void
+fold_into(SiftScopeCubeAcc *dst, bool *have, SiftScopeCubeAcc *src)
+{
+	sift_scube_flatten_leaves(src);
+	if (!*have)
+	{
+		*dst = *src;
+		*have = true;
+	}
+	else
+	{
+		sift_scube_merge(dst, src, NULL);
+		sift_scube_free(src);
+	}
+}
+
+bool
+sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q,
+						 bool ranged, bool has_lo, bool hi_max, int64 lo, int64 hi,
+						 SiftScopeCubeAcc *out, bool *served)
+{
+	SiftF2ScopeParts *p = sc->entity.arg;
+	const SiftScopeMeta *m = &sc->meta;
+	SiftScopeQueryNeeds qq = *q;
+	const int64 safe_min = INT64CONST(-200000000000000000);
+	const int64 safe_max = INT64CONST(9000000000000000000);
+	SiftScopeL2Root scratch;
+	const SiftScopeL2Root *r;
+	int64		c_lo = lo,
+				c_hi = hi;
+	int32		d_lo,
+				d_hi,
+				w_dlo,
+				w_dhi;
+	int64		whole_lo,
+				whole_hi;
+	bool		have = false;
+	bool		exact = true;
+
+	qq.unfiltered_excl = p->meta_dual_excl && !p->meta_excl_covered;
+	if (!ranged)
+	{
+		bool		res = sift_f2_scope_key_cube(sc, key, &qq, out, &exact);
+
+		*served = exact;
+		return res;
+	}
+	if (sc->nchanged > 0 || p->need_summary_excl || m->hdr.time_leaf < 0 || m->dayblocks.len == 0)
+	{
+		*served = false;
+		return false;
+	}
+	r = sift_scope_l2_find(m, key, &scratch);
+	if (!has_lo || hi_max)
+	{
+		SiftScopeCubeAcc all;
+		SiftScopeQueryNeeds aq = {.month = SIFT_SCOPE_NO_MONTH,.has_need = qq.has_need,.need = qq.need,.unfiltered_excl = qq.unfiltered_excl};
+
+		if (!sift_f2_scope_key_cube(sc, key, &aq, &all, &exact) || !all.has_time)
+		{
+			*served = exact;
+			return false;
+		}
+		if (!has_lo)
+			c_lo = all.time_min >= safe_min ? sift_scope_day_start(sift_scope_day_of(all.time_min)) : all.time_min;
+		if (hi_max)
+			c_hi = all.time_max <= safe_max ? sift_scope_day_end(sift_scope_day_of(all.time_max)) : PG_INT64_MAX;
+		sift_scube_free(&all);
+	}
+	if (c_lo >= c_hi)
+	{
+		*served = true;
+		return false;
+	}
+	if (c_lo < safe_min || c_hi > safe_max)
+	{
+		*served = false;
+		return false;
+	}
+
+	d_lo = sift_scope_day_of(c_lo);
+	w_dlo = (c_lo == sift_scope_day_start(d_lo)) ? d_lo : d_lo + 1;
+	d_hi = sift_scope_day_of(c_hi - 1);
+	w_dhi = (c_hi >= sift_scope_day_end(d_hi)) ? d_hi : d_hi - 1;
+	whole_lo = sift_scope_day_start(w_dlo);
+	whole_hi = sift_scope_day_end(w_dhi);
+
+	/* 1. Summary Years + Months + DayBlocks across [w_dlo .. w_dhi] */
+	if (w_dlo <= w_dhi)
+	{
+		if (r != NULL)
+		{
+			uint32		key_ord = sift_scope_root_ordinal(m, r);
+			int32		cur = w_dlo;
+
+			while (cur <= w_dhi)
+			{
+				int32		m_id = sift_scope_month_of(sift_scope_day_start(cur));
+				int32		yr = sift_scope_year_of(m_id);
+				int32		yr_d0 = sift_scope_day_of(sift_scope_year_start(yr));
+				int32		yr_d1 = sift_scope_day_of(sift_scope_year_end(yr) - 1);
+				int32		mo_d0 = sift_scope_day_of(sift_scope_month_start(m_id));
+				int32		mo_d1 = sift_scope_day_of(sift_scope_month_end(m_id) - 1);
+				SiftScopeCubeAcc c;
+
+				if (m->l2_year.len > 0 && cur == yr_d0 && w_dhi >= yr_d1)
+				{
+					if (sift_scope_key_year_cube(m, key_ord, yr, &c))
+						fold_into(out, &have, &c);
+					if (qq.unfiltered_excl && m->excl.len > 0 && sift_scope_excl_year_cube(m, key_ord, yr, &c))
+						fold_into(out, &have, &c);
+					cur = yr_d1 + 1;
+				}
+				else if (cur == mo_d0 && w_dhi >= mo_d1)
+				{
+					if (sift_scope_key_cube(m, r, m_id, &c))
+						fold_into(out, &have, &c);
+					if (qq.unfiltered_excl && m->excl.len > 0 && sift_scope_excl_cube(m, key_ord, m_id, &c))
+						fold_into(out, &have, &c);
+					cur = mo_d1 + 1;
+				}
+				else
+				{
+					int32		sub_hi = Min(w_dhi, mo_d1);
+
+					if (sift_scope_key_dayrange_cube(m, key_ord, cur, sub_hi, &c))
+						fold_into(out, &have, &c);
+					if (qq.unfiltered_excl && m->excl.len > 0 && sift_scope_excl_dayrange_cube(m, key_ord, cur, sub_hi, &c))
+						fold_into(out, &have, &c);
+					cur = sub_hi + 1;
+				}
+			}
+		}
+		if (have && p->any_dirty)
+		{
+			SiftScopeCubeAcc gone;
+			SiftScopeSpan wspan = {.lo = whole_lo,.hi = whole_hi};
+			SiftScopeGone wg = sift_f2s_gone_span_cube(p, key, wspan, &gone);
+
+			if (wg == SIFT_GONE_ABORT || wg == SIFT_GONE_MANY)
+			{
+				sift_scube_free(out);
+				*served = false;
+				return false;
+			}
+			if (wg == SIFT_GONE_ROWS)
+			{
+				bool		ok;
+
+				sift_scube_flatten_leaves(&gone);
+				ok = sift_scope_cube_take_out(out, &gone, &qq);
+
+				sift_scube_free(&gone);
+				if (!ok)
+				{
+					sift_scube_free(out);
+					*served = false;
+					return false;
+				}
+			}
+		}
+		if (sc->entity.added_cube != NULL)
+		{
+			SiftScopeCubeAcc added;
+			SiftScopeSpan wspan = {.lo = whole_lo,.hi = whole_hi};
+
+			if (sc->entity.added_cube(sc->entity.arg, key, wspan, &added))
+				fold_into(out, &have, &added);
+		}
+	}
+
+	/* 2. At most 2 single partial-day slices when endpoints are sub-day */
+	if (w_dlo > d_lo)
+	{
+		int64		sub_hi = Min(c_hi, sift_scope_day_end(d_lo));
+		SiftScopeCubeAcc c;
+
+		if (c_lo < sub_hi && slice_cube(sc, key, &qq, c_lo, sub_hi, &c))
+			fold_into(out, &have, &c);
+	}
+	if (w_dhi < d_hi)
+	{
+		int64		sub_lo = Max(c_lo, sift_scope_day_start(d_hi));
+
+		if (w_dlo <= d_lo || sub_lo >= sift_scope_day_end(d_lo))
+		{
+			SiftScopeCubeAcc c;
+
+			if (sub_lo < c_hi && slice_cube(sc, key, &qq, sub_lo, c_hi, &c))
+				fold_into(out, &have, &c);
+		}
+	}
+	*served = true;
+	if (have && out->row_count > 0)
+		return true;
+	if (have)
+		sift_scube_free(out);
+	return false;
 }
 
 bool

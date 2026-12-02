@@ -139,13 +139,26 @@ sift_topk_wants(SiftTopKHeap *h, int64 time)
 	return wants;
 }
 
-static void
-newest_swap(SiftScopeNewest *a, SiftScopeNewest *b)
+static inline void
+heap_swap(SiftTopKHeap *h, uint32 i, uint32 j)
 {
-	const SiftScopeNewest t = *a;
+	const SiftScopeNewest t = h->e[i];
+	const uint64 bi = (h->excl_bits >> i) & 1;
+	const uint64 bj = (h->excl_bits >> j) & 1;
 
-	*a = *b;
-	*b = t;
+	h->e[i] = h->e[j];
+	h->e[j] = t;
+	if (bi != bj)
+		h->excl_bits ^= (UINT64_C(1) << i) | (UINT64_C(1) << j);
+}
+
+static inline void
+heap_set_excl(SiftTopKHeap *h, uint32 i, bool excl)
+{
+	if (excl)
+		h->excl_bits |= UINT64_C(1) << i;
+	else
+		h->excl_bits &= ~(UINT64_C(1) << i);
 }
 
 static void
@@ -163,13 +176,13 @@ heap_sift_down(SiftTopKHeap *h, uint32 i)
 			m = r;
 		if (m == i)
 			return;
-		newest_swap(&h->e[i], &h->e[m]);
+		heap_swap(h, i, m);
 		i = m;
 	}
 }
 
 void
-sift_topk_offer(SiftTopKHeap *h, int64 time, uint32 gidx, uint32 row_ord)
+sift_topk_offer_excl(SiftTopKHeap *h, int64 time, uint32 gidx, uint32 row_ord, bool excl)
 {
 	const SiftScopeNewest c = {time, gidx, row_ord};
 
@@ -184,8 +197,9 @@ sift_topk_offer(SiftTopKHeap *h, int64 time, uint32 gidx, uint32 row_ord)
 			h->e = h->e == NULL ? palloc(h->cap * sizeof(*h->e)) : repalloc(h->e, h->cap * sizeof(*h->e));
 		}
 		h->e[i] = c;
+		heap_set_excl(h, i, excl);
 		for (; i > 0 && sift_newest_cmp(&h->e[i], &h->e[(i - 1) / 2]) < 0; i = (i - 1) / 2)
-			newest_swap(&h->e[i], &h->e[(i - 1) / 2]);
+			heap_swap(h, i, (i - 1) / 2);
 	}
 	else
 	{
@@ -193,9 +207,16 @@ sift_topk_offer(SiftTopKHeap *h, int64 time, uint32 gidx, uint32 row_ord)
 		if (sift_newest_cmp(&c, &h->e[0]) > 0)
 		{
 			h->e[0] = c;
+			heap_set_excl(h, 0, excl);
 			heap_sift_down(h, 0);
 		}
 	}
+}
+
+void
+sift_topk_offer(SiftTopKHeap *h, int64 time, uint32 gidx, uint32 row_ord)
+{
+	sift_topk_offer_excl(h, time, gidx, row_ord, false);
 }
 
 void
@@ -205,12 +226,42 @@ sift_topk_release(SiftTopKHeap *h)
 		pfree(h->e);
 	h->e = NULL;
 	h->n = h->cap = 0;
+	h->excl_bits = 0;
 }
 
 static int
 newest_desc(const void *a, const void *b)
 {
 	return -sift_newest_cmp(a, b);
+}
+
+typedef struct TopKIdx
+{
+	SiftScopeNewest e;
+	uint8		excl;
+} TopKIdx;
+
+static int
+topk_idx_desc(const void *a, const void *b)
+{
+	return -sift_newest_cmp(&((const TopKIdx *) a)->e, &((const TopKIdx *) b)->e);
+}
+
+uint64
+sift_topk_excl_mask(const SiftTopKHeap *h)
+{
+	TopKIdx		s[SIFT_SCOPE_TOPK_CAP];
+	uint64		mask = 0;
+
+	if (h->excl_bits == 0 || h->n == 0)
+		return 0;
+	for (uint32 i = 0; i < h->n; i++)
+		s[i] = (TopKIdx) {h->e[i], (uint8) ((h->excl_bits >> i) & 1)};
+	qsort(s, h->n, sizeof(TopKIdx), topk_idx_desc);
+	for (uint32 i = 0; i < h->n; i++)
+		if (s[i].excl)
+			mask |= UINT64_C(1) << i;
+	return mask;
 }
 
 static inline uint32

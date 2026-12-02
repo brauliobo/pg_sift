@@ -26,7 +26,7 @@ typedef __int128 SiftCI128 __attribute__((aligned(8)));
 typedef struct SiftScopeMeta SiftScopeMeta;
 
 #define SIFT_SCOPE_META_MAGIC		0x53434D36U
-#define SIFT_SCOPE_META_VER			1
+#define SIFT_SCOPE_META_VER			2
 
 #define SIFT_SMETA_CODED_KEY		(1U << 0)
 #define SIFT_SMETA_CODED_MEM		(1U << 1)
@@ -42,6 +42,9 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_MAP_MEAS		(1U << 11)
 #define SIFT_SMETA_OFF64		(1U << 12)	/* monthmap_off high 32 bits in SiftScopeL2Root.reserved1[1] */
 #define SIFT_SMETA_DICT64		(1U << 13)	/* SEC_SCOPE_DICT uses uint64 offsets */
+#define SIFT_SMETA_DUAL_EXCL	(1U << 14)	/* primary holds Live (excl IS NULL), SEC_SCOPE_EXCL holds sparse Excluded (excl IS NOT NULL) */
+#define SIFT_SMETA_ENTITY_MONTH	(1U << 15)	/* SEC_SCOPE_ENTITY_MONTH shared per-entity monthly summary is present */
+#define SIFT_SMETA_CHUNKED		(1U << 16)	/* chunked Hot/Cold page-tree layout */
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
@@ -49,7 +52,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SCOPE_TOPK_RINGS_CAP	4			/* ring 0 is the time leaf, rings 1..3 the extra order leaves */
 #define SIFT_SCOPE_RING_NONNULL_PCT	50			/* an order leaf is a ring candidate when at least this share of its rows is not NULL */
 #define SIFT_SCOPE_RING_RISING_PCT	80			/* an integer leaf is a ring candidate when at least this share of its granule zones start above the zone before */
-#define SIFT_SCOPE_SECTIONS_CAP		16
+#define SIFT_SCOPE_SECTIONS_CAP		32
 
 /* SiftScopeGranRef.slice_id: a level-0 slice below SIFT_SCOPE_INLINE_SCAN; PURE_GRANULE: the key owns the whole granule; INLINE_SCAN: it owns fewer than SIFT_SCOPE_MIN_SLICE_ROWS rows, no slice is stored and a read of them decodes the rows */
 #define SIFT_SCOPE_PURE_GRANULE		UINT32_MAX
@@ -122,7 +125,7 @@ sift_scope_min_slice_rows(uint32 nrows)
 /* The rows a read decodes to answer for the snapshot what the object does not hold (added rows) or holds too many (inserters not settled): a tenth of the object's, at least a few granules, at most 2^19; and the pending deletes it looks up */
 #define SIFT_SCOPE_OVERLAY_PCT		10
 #define SIFT_SCOPE_OVERLAY_MIN_ROWS	16384
-#define SIFT_SCOPE_OVERLAY_MAX_ROWS	(1 << 19)
+#define SIFT_SCOPE_OVERLAY_MAX_ROWS	(4 << 20)
 #define SIFT_SCOPE_OVERLAY_PEND_MAX	4096
 #define SIFT_SCOPE_PATCH_MEMBERS	64
 #define SIFT_SCOPE_OVERLAP_CAP		256
@@ -236,6 +239,51 @@ typedef struct SiftScopeDictMap
 	uint32		nmap[SIFT_SCOPE_DIMS_CAP];
 } SiftScopeDictMap;
 
+typedef enum SiftScopeDimKind
+{
+	SIFT_SDIM_INT = 0,
+	SIFT_SDIM_DICT = 1,
+	SIFT_SDIM_KEY_EXISTS = 2,
+	SIFT_SDIM_ARR_FLAGS = 3
+} SiftScopeDimKind;
+
+typedef struct SiftScopeDayEntry
+{
+	int32		day_id;
+	bool		has_time;
+	uint32		slot;
+	uint64		row_count;
+	int64		time_min;
+	int64		time_max;
+} SiftScopeDayEntry;
+
+typedef struct SiftScopeDayTable
+{
+	uint32		n;
+	uint32		cap;
+	uint32		last;
+	bool		unsorted;
+	SiftScopeShape shape;
+	uint16	   *ht;
+	uint32		ht_cap;
+	Size		bytes;
+	SiftScopeDayEntry *e;
+	SiftScopeLeafAgg *meas;
+} SiftScopeDayTable;
+
+typedef struct SiftScopeYearEntry
+{
+	int32		year;
+	SiftScopeCubeAcc cube;
+} SiftScopeYearEntry;
+
+typedef struct SiftScopeYearTable
+{
+	uint32		n;
+	uint32		cap;
+	SiftScopeYearEntry *e;
+} SiftScopeYearTable;
+
 typedef struct SiftScopeMonthEntry
 {
 	int32		month_id;
@@ -279,6 +327,12 @@ typedef struct SiftScopeRows
 extern int32 sift_scope_month_of(int64 pg_timestamp);
 extern int64 sift_scope_month_start(int32 month_id);
 extern int64 sift_scope_month_end(int32 month_id);		/* the first microsecond of the next month */
+extern int32 sift_scope_day_of(int64 pg_timestamp);
+extern int64 sift_scope_day_start(int32 day_id);
+extern int64 sift_scope_day_end(int32 day_id);
+extern int32 sift_scope_year_of(int32 month_id);
+extern int64 sift_scope_year_start(int32 year);
+extern int64 sift_scope_year_end(int32 year);
 /* Month cells are UTC months: a read by local month of a timestamptz asks sift_scope_monthmap_tz_safe(zoned, tz_is_utc) first, and when it is false takes only the cells sift_scope_months_inside gives and scans the rest. The ring/month map of ORDER BY ts LIMIT needs no guard */
 extern bool sift_scope_monthmap_tz_safe(bool zoned, bool tz_is_utc);
 extern bool sift_scope_months_inside(int64 lo, int64 hi, int32 *first, int32 *last);
@@ -286,6 +340,7 @@ extern bool sift_scope_months_inside(int64 lo, int64 hi, int32 *first, int32 *la
 extern void sift_scube_init(SiftScopeCubeAcc *a, SiftScopeShape shape);
 extern void sift_scube_clear(SiftScopeCubeAcc *a);
 extern void sift_scube_free(SiftScopeCubeAcc *a);
+extern void sift_scube_flatten_leaves(SiftScopeCubeAcc *a);
 extern void sift_scube_copy(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src);
 extern Size sift_scube_bytes(const SiftScopeCubeAcc *a);
 extern void sift_scube_add_rows(SiftScopeCubeAcc *a, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
@@ -320,6 +375,19 @@ extern void sift_smonth_add_rows(SiftScopeMonthTable *t, SiftScopeShape shape, c
 extern void sift_smonth_merge(SiftScopeMonthTable *dst, SiftScopeShape shape, const SiftScopeMonthTable *src, const SiftScopeDictMap *map);
 extern Size sift_smonth_bytes(const SiftScopeMonthTable *t);
 extern Size sift_smonth_bytes_sum(const SiftScopeMonthTable *t);
+
+extern void sift_sday_init(SiftScopeDayTable *t);
+extern void sift_sday_free(SiftScopeDayTable *t);
+extern void sift_sday_clear(SiftScopeDayTable *t);
+extern void sift_sday_sort(const SiftScopeDayTable *t);
+extern void sift_sday_merge_cube(SiftScopeDayTable *t, SiftScopeShape shape, int32 day_id, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map);
+extern void sift_sday_add_rows(SiftScopeDayTable *t, SiftScopeShape shape, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
+extern void sift_sday_merge(SiftScopeDayTable *dst, SiftScopeShape shape, const SiftScopeDayTable *src, const SiftScopeDictMap *map);
+extern Size sift_sday_bytes(const SiftScopeDayTable *t);
+extern Size sift_sday_bytes_sum(const SiftScopeDayTable *t);
+extern void sift_syear_from_months(SiftScopeYearTable *y, SiftScopeShape shape, const SiftScopeMonthTable *months);
+extern void sift_syear_free(SiftScopeYearTable *y);
+extern uint64 sift_scope_inline_pool_cap(uint64 maint_eighth);
 
 /* ---------------------------------------------------------------------------
  * 3. The pair map
@@ -425,6 +493,7 @@ typedef struct SiftScopeGranCube
 {
 	const SiftScopeCubeAcc *all;
 	const SiftScopeMonthTable *months;
+	const SiftScopeDayTable *days;
 	const SiftScopeDictMap *map;
 } SiftScopeGranCube;
 
@@ -480,6 +549,7 @@ typedef struct SiftScopeBuildSpec
 	uint64		nrows;			/* the rows of the parts, when known (the depth of the rings follows it); 0: rings of SIFT_SCOPE_TOPK_CAP rows */
 	uint32		slice_base;		/* the number of the first level-0 slice this build writes (a refresh continues those of the object it extends) */
 	SiftScopeStampImage stamps[3];
+	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];
 	struct SiftScopeWrite *output, *scratch;
 } SiftScopeBuildSpec;
 
@@ -539,7 +609,16 @@ struct SiftScopeMeta
 				keydir,
 				dict,
 				ent_route,		/* len is zero when the object has none */
-				member_keys;
+				member_keys,
+				dayblocks,
+				l2_year,
+				excl,
+				entity_month,
+				dims_meta;
+	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];
+	SiftScopeRollupDef rollup_def[SIFT_SCOPE_ROLLUPS_CAP];
+	uint16		ndims_meta;
+	uint8		nrollups_meta;
 	uint32		ntopk_rings;	/* the rings of a key: 1, or the count of the header's SiftScopeTopKDesc */
 	char	   *topk_raw;		/* topk.p when the section is stored LZ4-compressed: the bytes it was unpacked to */
 	uint64		topk_stored;	/* the bytes the section takes in the object */
@@ -548,6 +627,10 @@ struct SiftScopeMeta
 	const SiftScopeL2Root *roots;
 	const SiftScopeL1Node *nodes;
 	const SiftScopeL0SliceEntry *slices;
+	void	   *chunk_reader;	/* non-NULL when opened from chunked Hot/Cold v2 part */
+	void	  (*chunk_close) (void *arg);
+	void	   *hot_pin;		/* pinned entry in cross-query hot LRU cache */
+	void	  (*hot_unpin) (void *pin);
 };
 #include "col/f2/cube/access.h"
 
@@ -571,6 +654,15 @@ extern bool sift_scope_node_has_member(const SiftScopeMeta *m, const SiftScopeL1
 extern const char *sift_scope_dict_get(const SiftScopeMeta *m, uint32 code, uint32 *len, char **owned);
 /* The cube of a key (month SIFT_SCOPE_NO_MONTH: all time): false when the key has no rows in that month */
 extern bool sift_scope_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeCubeAcc *out);
+extern bool sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeCubeAcc *out);
+extern bool sift_scope_key_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out);
+extern bool sift_scope_excl_cube(const SiftScopeMeta *m, uint32 key_ord, int32 month, SiftScopeCubeAcc *out);
+extern bool sift_scope_excl_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeCubeAcc *out);
+extern bool sift_scope_excl_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out);
+extern uint32 sift_scope_excl_months(const SiftScopeMeta *m, uint32 key_ord, int32 **months);
+extern bool sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi, bool include_live, bool include_excl, SiftScopeShape shape, SiftScopeCubeAcc *out);
+extern uint32 sift_scope_entity_months(const SiftScopeMeta *m, int64 entity_id, bool include_live, bool include_excl, int32 *months, uint32 max);
+extern uint32 sift_scope_root_ordinal(const SiftScopeMeta *m, const SiftScopeL2Root *r);
 extern bool sift_scope_node_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out);
 extern bool sift_scope_slice_cube(const SiftScopeMeta *m, uint32 slice_id, SiftScopeCubeAcc *out);
 /* GROUP BY scope_key: one call for each key ascending, the cube of the month or of all time */
@@ -659,6 +751,7 @@ typedef struct SiftScopeEntity
 	/* Returns true when the base can tell whether the member belonged to the key. */
 	bool		(*old_owns) (void *arg, int64 member, int64 scope_key, bool *owns);
 	bool		(*any_dirty) (void *arg);
+	bool		meta_excl_covered;
 } SiftScopeEntity;
 
 /* The ring of a key, decoded from the compact or the wide slot: the entries newest first in out[0..SIFT_SCOPE_TOPK_CAP), the rest zero; returns how many are set */
@@ -678,6 +771,7 @@ extern uint32 sift_scope_latest(const SiftScopeMeta *m, const SiftScopeL2Root *r
 
 /* The ring of order leaf ring (0: the time leaf) of a key: the entries largest first, the rest zero; returns how many are set */
 extern uint32 sift_scope_topk_get_ring(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring, SiftScopeNewest *out);
+extern uint64 sift_scope_ring_excl_mask(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring);
 /* Every ring is ORDER BY leaf DESC NULLS LAST: a query that does not say NULLS LAST is served by a ring only when the leaf cannot be NULL (leaf_not_null, the planner's proof) */
 extern bool sift_scope_ring_nulls_last(const SiftScopeMeta *m, uint32 ring);
 extern bool sift_scope_ring_serves(const SiftScopeMeta *m, uint32 ring, bool nulls_first, bool leaf_not_null);
@@ -737,6 +831,7 @@ typedef struct SiftScopeQueryNeeds
 	bool		distinct;		/* the query reads a COUNT(DISTINCT) of a declared set */
 	bool		has_need;		/* when true, only measures/dims/maps in need are read */
 	SiftScopeNeedMask need;
+	bool		unfiltered_excl; /* true when reading Live+Excluded merged on SIFT_SMETA_DUAL_EXCL */
 } SiftScopeQueryNeeds;
 
 typedef struct SiftScopeDeltaStats
@@ -753,6 +848,8 @@ typedef struct SiftScopeDeltaStats
 extern uint32 sift_scope_excl_union(const uint16 *a, uint32 na, const uint16 *b, uint32 nb, uint16 *out, uint32 cap);
 
 /* The cube of a key with the dead rows of the entity parts taken out, valid for the query's needs; false when the key has no live row in the month */
+extern bool sift_scope_key_gross_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *out);
+extern bool sift_scope_node_gross_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *out);
 extern bool sift_scope_cube_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeCubeAcc *out, SiftScopeDeltaStats *st);
 /* The months of a key as the object and the rows it lacks hold them: ascending, distinct, palloc'd; the count is returned */
 extern uint32 sift_scope_months_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeEntity *e, int32 **months);

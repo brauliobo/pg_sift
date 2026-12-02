@@ -27,6 +27,7 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
+#include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/map_meas.h"
@@ -85,8 +86,6 @@ write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32
 	return (SiftManifestScopeRef) {.scope_ord = ord,.flags = SIFT_SCOPEREF_ACTIVE,.header_blk = d.header_blk,.meta_gen = gen};
 }
 
-#define SCOPE_INLINE_OBJECT (16 * 1024 * 1024)
-
 typedef struct ScopeObjectOutput
 {
 	StringInfoData bytes;
@@ -123,33 +122,61 @@ object_read(void *arg, uint64 off, uint64 len, void *dst)
 		memcpy(dst, obj->bytes.data + off, len);
 }
 
-static SiftManifestScopeRef
-write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys)
+static void
+object_write_at(void *arg, uint64 off, const void *bytes, uint64 n)
 {
-	SiftSecInput section = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
-	StringInfoData packed = {0};
-	BufFile    *file = NULL;
-	SiftManifestScopeRef ref;
+	ScopeObjectOutput *obj = arg;
 
 	if (obj->file != NULL)
 	{
-		file = sift_f2_scope_pack_file(obj->file, len, &section.len);
+		if (BufFileSeek(obj->file, 0, off, SEEK_SET) != 0)
+			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in scope summary file: %m")));
+		BufFileWrite(obj->file, bytes, (Size) n);
+	}
+	else
+		memcpy(obj->bytes.data + off, bytes, n);
+}
+
+static uint64
+object_inline_limit(void)
+{
+	return sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
+}
+
+static SiftManifestScopeRef
+write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys,
+			 ScopeChunkReader *old_ctree, const bool *chunk_dirty)
+{
+	SiftSecInput section = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
+	ScopeObjectOutput packed = {.limit = obj->limit};
+	SiftScopeSection raw = obj->file != NULL
+		? (SiftScopeSection) {.len = len, .read = object_read, .arg = obj}
+		: (SiftScopeSection) {.p = obj->bytes.data, .len = (uint64) obj->bytes.len};
+	SiftScopeWrite pw = {.append = object_append, .arg = &packed, .read = object_read, .write_at = object_write_at};
+	SiftManifestScopeRef ref;
+
+	initStringInfo(&packed.bytes);
+	sift_scope_ctree_pack(&raw, &pw, old_ctree, chunk_dirty);
+	if (obj->file != NULL)
 		BufFileClose(obj->file);
+	else
+		pfree(obj->bytes.data);
+	if (packed.file != NULL)
+	{
+		section.len = pw.len;
 		section.fill = sift_f2_scope_file_read;
-		section.fill_arg = file;
+		section.fill_arg = packed.file;
 	}
 	else
 	{
-		sift_f2_scope_pack(&obj->bytes, &packed);
-		pfree(obj->bytes.data);
-		section.data = packed.data;
-		section.len = packed.len;
+		section.data = packed.bytes.data;
+		section.len = packed.bytes.len;
 	}
 	ref = write_summary(rel, ord, &section, gen, nkeys);
-	if (file != NULL)
-		BufFileClose(file);
+	if (packed.file != NULL)
+		BufFileClose(packed.file);
 	else
-		pfree(packed.data);
+		pfree(packed.bytes.data);
 	return ref;
 }
 
@@ -174,9 +201,59 @@ spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, Snap
 	memset(spec->extra_leaf, 0xFF, sizeof(spec->extra_leaf));
 	for (int q = 1; q < sc->nrings; q++)
 		spec->extra_leaf[q - 1] = (int16) sc->ring_leaf[q - 1];
+	for (int d = 0; d < sc->shape.ndims; d++)
+		spec->dim_desc[d] = (SiftScopeDimDesc) {.leaf = (int16) sc->dim_leaf[d], .kind = SIFT_SDIM_INT};
 	build_stamps(rel, sc->ord, sc->spec, snap, spec);
+	if (sc->time_leaf >= 0)
+		spec->flags |= SIFT_SMETA_ENTITY_MONTH;
 	if (sift_scope_pairs_multiset(rel, sc->spec))
 		spec->flags |= SIFT_SMETA_MULTISET;
+}
+
+static bool
+is_key_order_leaf(const SiftF2Store *store, int leaf)
+{
+	for (int k = 0; k < store->nkey; k++)
+		if (store->key_cols[k] == leaf)
+			return true;
+	return false;
+}
+
+/* Auto-detect sparse exclusion column (>= 90% NULLs) for Dual Live + Excluded summary */
+static int16
+detect_dual_excl_leaf(SiftF2ScopeParts *p, const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
+{
+	int16		best = -1;
+	uint64		best_nonnull = UINT64_MAX;
+
+	for (int i = 0; i < store->ncols; i++)
+	{
+		const SiftColDef *d = &store->schema->cols[i];
+		SiftF2LeafShape sh;
+		uint64		nonnull;
+		bool		is_ts;
+
+		if (i == cfg->member_leaf || i == cfg->time_leaf || is_key_order_leaf(store, i) ||
+			!sift_f2s_kept(store, cfg->spec, i) || !sift_f2s_plain_leaf(d) || d->store != SIFT_COLS_INT)
+			continue;
+		is_ts = d->type == SIFT_COLT_TIMESTAMPTZ || d->type == SIFT_COLT_TIMESTAMP || d->type == SIFT_COLT_DATE;
+		if (!is_ts && d->type != SIFT_COLT_BOOL)
+			continue;
+		if (!sift_f2s_leaf_direct(p, i))
+			continue;
+		sift_f2s_leaf_shape(p, i, &sh);
+		if (sh.nrows == 0 || sh.nnull == 0)
+			continue;
+		nonnull = sh.nrows - sh.nnull;
+		if (!is_ts && nonnull == 0)
+			continue;
+		if (nonnull * 100 <= sh.nrows * 10 && (best < 0 || nonnull < best_nonnull))
+		{
+			best_nonnull = nonnull;
+			best = (int16) i;
+		}
+	}
+	return best;
 }
 
 /* The order leaves of the rings: the ones of the leaves of the relation that the zones of the parts say are set in enough rows; an integer column only when its zones rise, as a key or a sequence does, not a hash or a measure */
@@ -277,10 +354,11 @@ build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg 
 	SiftF2ScopeParts *p;
 	SiftScopeBuild *b;
 	SiftScopeGranSource src;
-	ScopeObjectOutput out = {.limit = Min(SCOPE_INLINE_OBJECT, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1))};
+	ScopeObjectOutput out = {.limit = object_inline_limit()};
 	SiftScopeWrite output = {.append = object_append, .arg = &out};
 	uint64		gen = sift_manifest_new_gen(rel, 1);
 	SiftManifestScopeRef ref;
+	int16		excl_leaf;
 
 	cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, true);
@@ -293,6 +371,13 @@ build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg 
 	spec.flags |= cfg.mem != NULL ? SIFT_SMETA_CODED_MEM : 0;
 	pick_rings(p, &cfg, store, &spec);
 	spec.flags |= physical_clustering(p, pm);
+	excl_leaf = detect_dual_excl_leaf(p, store, &cfg);
+	if (excl_leaf >= 0)
+	{
+		spec.flags |= SIFT_SMETA_DUAL_EXCL;
+		spec.null_filter_leaf = excl_leaf;
+		p->excl_leaf = excl_leaf;
+	}
 	spec.nrows = 0;
 	for (int i = 0; i < p->n; i++)
 		spec.nrows += p->s[i].d.nrows;
@@ -304,7 +389,7 @@ build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg 
 	src = sift_f2s_source(p);
 	sift_scope_build_pass2(b, &src);
 	sift_scope_build_end(b, &out.bytes, NULL);
-	ref = write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys);
+	ref = write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, NULL, NULL);
 	sift_spm_free(pm);
 	MemoryContextDelete(p->gcx);
 	return ref;
@@ -600,7 +685,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 	SiftScopePairMap *pm;
 	SiftF2ScopeParts *p;
 	SiftScopeGranSource src;
-	ScopeObjectOutput out = {.limit = Min(SCOPE_INLINE_OBJECT, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1))};
+	ScopeObjectOutput out = {.limit = object_inline_limit()};
 	SiftScopeWrite output = {.append = object_append, .arg = &out};
 	ScopeObjectOutput rebuilt = {.limit = out.limit};
 	SiftScopeWrite scratch = {.append = object_append, .arg = &rebuilt, .read = object_read};
@@ -633,7 +718,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		sift_scope_meta_close(&old);
 		return (SiftManifestScopeRef) {0};
 	}
-	if (!known || (changed.n == 0 && diff.nretired == 0 && diff.nadded == 0) || rebuild_smaller(&diff))
+	if (!known || rebuild_smaller(&diff))
 	{
 		sift_scope_meta_close(&old);
 		sift_f2_scope_refreshes.full++;
@@ -642,7 +727,13 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 	sift_f2s_cfg_rings_of(&cfg, store, &old);
 	gen = sift_manifest_new_gen(rel, 1);
 	spec_init(rel, store, &cfg, snap, gen, &spec);
-	spec.flags |= old.hdr.flags & (SIFT_SMETA_CLUSTERED | SIFT_SMETA_CODED_MEM);
+	spec.flags |= old.hdr.flags & (SIFT_SMETA_CLUSTERED | SIFT_SMETA_CODED_MEM |
+								   SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL |
+								   SIFT_SMETA_ENTITY_MONTH);
+	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
+		spec.null_filter_leaf = sift_scope_null_filter_leaf(&old);
+	if (old.ndims_meta > 0)
+		memcpy(spec.dim_desc, old.dim_desc, (Size) Min(old.ndims_meta, SIFT_SCOPE_DIMS_CAP) * sizeof(SiftScopeDimDesc));
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, true);
 	pm = sift_f2s_load_pairs(heap, rel, &cfg, snap, sift_f2s_key_map(heap, rel, cfg.spec, true), true);
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, false);
@@ -658,6 +749,8 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		}
 	}
 	p = refresh_parts(heap, rel, store, &cfg, snap, pm, mr, &old);
+	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
+		p->excl_leaf = spec.null_filter_leaf;
 	src = sift_f2s_source(p);
 	initStringInfo(&out.bytes);
 	initStringInfo(&rebuilt.bytes);
@@ -668,7 +761,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		BufFileClose(rebuilt.file);
 	else
 		pfree(rebuilt.bytes.data);
-	ref = write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys);
+	ref = write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, (ScopeChunkReader *) old.chunk_reader, NULL);
 	sift_spm_free(pm);
 	MemoryContextDelete(p->gcx);
 	sift_scope_meta_close(&old);

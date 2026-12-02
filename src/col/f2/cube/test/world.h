@@ -61,6 +61,7 @@ typedef struct TGran
 	bool		retired;		/* its part was compacted away: nothing refers to it any more */
 	SiftScopeCubeAcc cube;
 	SiftScopeMonthTable months;
+	SiftScopeDayTable days;
 	SiftTimeStride *str;
 	uint32		nstr;
 } TGran;

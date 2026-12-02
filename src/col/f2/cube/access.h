@@ -27,6 +27,7 @@ typedef struct SiftScopeWrite
 	void	   *arg;
 	uint64		len;
 	void		(*read) (void *arg, uint64 off, uint64 n, void *dst);
+	void		(*write_at) (void *arg, uint64 off, const void *bytes, uint64 n);
 } SiftScopeWrite;
 
 static inline void

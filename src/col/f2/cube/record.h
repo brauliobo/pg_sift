@@ -8,6 +8,110 @@
 
 #include "col/f2/part/tags.h"
 
+#define SEC_SCOPE_DAYBLOCKS		0x040C
+#define SEC_SCOPE_L2_YEAR		0x040D
+#define SEC_SCOPE_EXCL			0x040E
+#define SEC_SCOPE_ENTITY_MONTH	0x040F
+#define SEC_SCOPE_DIMS_META		0x0410
+
+#define SIFT_DAYBLOCK_LZ4		(UINT8_C(1) << 0)
+
+typedef struct SiftScopeDayBlockEntry
+{
+	uint32		key_ord;
+	int32		month_id;
+	uint32		day_mask;		/* bit d (0..30): day_in_month has active rows */
+	uint32		off;			/* byte offset in SEC_SCOPE_DAYBLOCKS payload */
+	uint32		len;			/* stored bytes (LZ4 if SIFT_DAYBLOCK_LZ4) */
+	uint32		raw_len;		/* uncompressed bytes */
+	uint8		flags;			/* SIFT_DAYBLOCK_LZ4 */
+	uint8		pad[7];
+} SiftScopeDayBlockEntry;
+
+typedef struct SiftScopeYearCell
+{
+	uint32		key_ord;
+	int32		year;
+	uint32		cube_off;
+	uint32		cube_len;
+} SiftScopeYearCell;
+
+typedef struct SiftScopeExclKey
+{
+	uint32		key_ord;
+	uint32		all_off;
+	uint32		all_len;
+	uint16		nyears;
+	uint16		nmonths;
+	uint32		year_dir_off;
+	uint32		month_dir_off;
+	uint64		ring_excl_mask[4];	/* bit j set if entry j of ring r is excluded */
+} SiftScopeExclKey;
+
+typedef struct SiftScopeExclFooter
+{
+	uint32		nkeys;
+	uint32		nyears;
+	uint32		nmonths;
+	uint32		ndayblocks;
+	uint64		keys_off;
+	uint64		years_off;
+	uint64		months_off;
+	uint64		dayblocks_off;
+} SiftScopeExclFooter;
+
+typedef struct SiftScopeEntityMonthHeader
+{
+	uint32		magic;
+	uint32		nentries;
+	uint32		nfences;
+	uint32		pad;
+	uint64		fences_off;
+	uint64		entries_off;
+	uint64		cubes_off;
+} SiftScopeEntityMonthHeader;
+
+typedef struct SiftScopeEntityMonthEntry
+{
+	int64		entity_id;
+	int32		month_id;
+	uint8		is_excl;
+	uint8		pad[3];
+	uint32		cube_off;
+	uint32		cube_len;
+} SiftScopeEntityMonthEntry;
+
+#define SIFT_ENT_MONTH_MAGIC	0x454D4E32U
+#define SIFT_ENT_MONTH_FENCE	256
+
+typedef struct SiftScopeDimDesc
+{
+	int16		leaf;
+	uint8		kind;			/* SiftScopeDimKind */
+	uint8		nflag_codes;
+	uint32		pad;
+	uint32		flag_codes[3];
+	uint32		pad2;
+} SiftScopeDimDesc;
+
+#define SIFT_ENT_ROUTE_HAS_PARTS (UINT16_C(1) << 0)
+#define SIFT_ENT_ROUTE_PARTS_MAGIC 0x45525032U
+
+typedef struct SiftEntRoutePartsHdr
+{
+	uint32		magic;
+	uint32		nparts;			/* unique part_gens in table */
+	uint32		nentries;		/* (entity_idx, home_idx, part_idx) triples */
+	uint32		pad;
+} SiftEntRoutePartsHdr;
+
+typedef struct SiftEntRoutePartTriple
+{
+	uint32		entity_idx;
+	uint32		home_idx;
+	uint32		part_idx;
+} SiftEntRoutePartTriple;
+
 typedef struct SiftScopeStampImage
 {
 	uint8		raw[24];		/* the byte image of the SiftConnStamp of one journal */
@@ -95,6 +199,10 @@ typedef struct SiftScopeL1Node
 	uint32		all_cube_len;
 	uint32		month_dir_off;
 	uint32		member_count;
+	uint32		day_off;		/* compressed L1 day cubes inside block (0 if none) */
+	uint32		day_len;
+	uint32		excl_off;		/* compressed L1 excluded cubes inside block (0 if none) */
+	uint32		excl_len;
 } SiftScopeL1Node;
 
 typedef struct SiftScopeL2Root
@@ -211,7 +319,7 @@ StaticAssertDecl(sizeof(SiftScopeGranRef) == 8, "SiftScopeGranRef size");
 StaticAssertDecl(sizeof(SiftScopeL0SliceEntry) == 32, "SiftScopeL0SliceEntry size");
 StaticAssertDecl(sizeof(SiftScopeCubeHeader) == 24, "SiftScopeCubeHeader size");
 StaticAssertDecl(sizeof(SiftScopeMonthCell) == 12, "SiftScopeMonthCell size");
-StaticAssertDecl(sizeof(SiftScopeL1Node) == 88, "SiftScopeL1Node size");
+StaticAssertDecl(sizeof(SiftScopeL1Node) == 104, "SiftScopeL1Node size");
 StaticAssertDecl(sizeof(SiftScopeL2Root) == 104, "SiftScopeL2Root size");
 StaticAssertDecl(sizeof(SiftScopeTopKEntry) == 12, "SiftScopeTopKEntry size");
 StaticAssertDecl(sizeof(SiftScopeTopKEntry) * SIFT_SCOPE_TOPK_CAP == 768, "the ring is 768 bytes");
@@ -224,5 +332,12 @@ StaticAssertDecl(sizeof(SiftEntRouteHeader) == 32, "SiftEntRouteHeader size");
 StaticAssertDecl(SEC_SCOPE_ENT_ROUTE == SEC_SCOPE_KEYDIR + 1, "the route follows the key directory");
 StaticAssertDecl(sizeof(SiftScopeMonthMapHeader) == 8, "SiftScopeMonthMapHeader size");
 StaticAssertDecl(sizeof(SiftScopeMonthBucket) == 12, "SiftScopeMonthBucket size");
+StaticAssertDecl(sizeof(SiftScopeDayBlockEntry) == 32, "SiftScopeDayBlockEntry size");
+StaticAssertDecl(sizeof(SiftScopeYearCell) == 16, "SiftScopeYearCell size");
+StaticAssertDecl(sizeof(SiftScopeExclKey) == 56, "SiftScopeExclKey size");
+StaticAssertDecl(sizeof(SiftScopeExclFooter) == 48, "SiftScopeExclFooter size");
+StaticAssertDecl(sizeof(SiftScopeEntityMonthHeader) == 40, "SiftScopeEntityMonthHeader size");
+StaticAssertDecl(sizeof(SiftScopeEntityMonthEntry) == 24, "SiftScopeEntityMonthEntry size");
+StaticAssertDecl(sizeof(SiftScopeDimDesc) == 24, "SiftScopeDimDesc size");
 
 #endif							/* SIFT_COL_CUBE_RECORD_H */

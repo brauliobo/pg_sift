@@ -907,7 +907,7 @@ sift_smonth_get(SiftScopeMonthTable *t, int32 month_id, SiftScopeShape shape)
 	{
 		Size		old = (Size) t->cap * sizeof(*t->e);
 
-		t->cap = t->cap == 0 ? 8 : t->cap * 2;
+		t->cap = t->cap == 0 ? 1 : t->cap * 2;
 		t->e = t->e == NULL ? palloc(t->cap * sizeof(*t->e)) : repalloc(t->e, t->cap * sizeof(*t->e));
 		t->bytes += (Size) t->cap * sizeof(*t->e) - old;
 	}

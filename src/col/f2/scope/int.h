@@ -69,6 +69,8 @@ typedef struct SiftF2ScopeSlot
 	bool		exc_read;
 	uint32		nexc;
 	const struct SiftVariantExcSummary *exc;	/* the leaves the part keeps exceptions of (SEC_VARIANT_EXC), read once */
+	const struct SiftPreaggPart *preagg;
+	bool		preagg_read;
 } SiftF2ScopeSlot;
 
 /* part_gen -> a small integer (the slot of the part, its index in a manifest, ...): open-addressed, load at most one half; a gen of 0 is no key */
@@ -84,6 +86,7 @@ typedef struct SiftF2ScopeExcl
 {
 	int			slot;			/* -1: none */
 	uint32		g;
+	bool		for_summary;
 	uint32		n;
 	uint16	   *rows;
 } SiftF2ScopeExcl;
@@ -129,7 +132,21 @@ typedef struct SiftF2ScopeParts
 	uint64		pair_gen;		/* the generation of the object whose pairs are the current ones: the map is the backend's (f2_scope_pairs.c); 0: read it from the pair relation */
 	SiftScopeCubeAcc all;
 	SiftScopeMonthTable months;
+	SiftScopeDayTable days;
 	bool		cube_live;
+	MemoryContext last_cx;
+	uint32		last_gidx;
+	bool		has_last_gidx;
+	SiftScopeRows last_rows;
+	MemoryContext batch_cx;
+	int			batch_slot;
+	uint32		batch_g0;
+	uint32		batch_g1;
+	char	  **batch_rec;
+	uint32	   *batch_len;
+	bool		meta_dual_excl;
+	bool		meta_excl_covered;
+	bool		need_summary_excl;
 	uint32		path_meas;
 	uint32		map_meas;
 	SiftScopeNeedMask need;
@@ -240,6 +257,10 @@ extern void sift_f2s_gen_map_put(SiftGenMap *gm, uint64 gen, uint32 val);
 extern bool sift_f2s_gen_map_find(const SiftGenMap *gm, uint64 gen, uint32 *val);
 /* The part's exceptions of leaves (SEC_VARIANT_EXC), read once; NULL: none */
 extern const struct SiftVariantExcSummary *sift_f2s_slot_exc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 *n);
+extern bool sift_f2s_slot_leaf_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int phys);
+extern const struct SiftPreaggPart *sift_f2s_slot_preagg(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
+extern char *sift_f2s_slot_granule_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const bool *want, SiftGranuleDesc *gd);
+extern bool sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days);
 /* What a decode of a granule reads: the leaves of the member, the time, the dimensions, the measures (the rings the row asks for in want_extra) */
 enum { SIFT_F2S_NEED_MEMBER = 1, SIFT_F2S_NEED_TIME = 2, SIFT_F2S_NEED_DIMS = 4, SIFT_F2S_NEED_MEAS = 8, SIFT_F2S_NEED_ALL = 15 };
 extern void sift_f2s_decode_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, uint32 need, SiftScopeRows *r);
@@ -257,6 +278,7 @@ extern void sift_f2s_granule_cells(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint
 /* The rows of granule g, or only the ascending rows at[0..nat) when at is given; member_only: their members and nothing else */
 extern void sift_f2s_decode_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, bool member_only, SiftScopeRows *r);
 extern uint32 sift_f2s_granule_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 **rows);
+extern uint32 sift_f2s_granule_gone(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 **rows);
 
 /* f2_scope_over.c: the rows a summary lacks or counts too many, for the snapshot */
 extern uint32 sift_f2s_unseen_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n);
@@ -301,6 +323,7 @@ extern uint64 sift_f2s_overlay_cap(const SiftF2ScopeParts *p);
 extern void sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, bool gone);
 extern bool sift_f2s_added_cube(void *arg, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
 extern SiftScopeGone sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *out);
+extern SiftScopeGone sift_f2s_gone_span_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
 extern bool sift_f2s_gone_cache_has(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span);
 extern bool sift_f2s_gone_cache_get(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span, SiftScopeCubeAcc *out, SiftScopeGone *result);
 extern void sift_f2s_gone_cache_put(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span, const SiftScopeCubeAcc *cube);

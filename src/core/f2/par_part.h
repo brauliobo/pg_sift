@@ -20,10 +20,10 @@ typedef struct SiftParPartRef
 	uint32		entry_flags;	/* SIFT_PARTENTRY_* of its partition: a participant reads the column delta chain the partition has, as the serial scan does */
 	uint64		manifest_gen;	/* where the chain's anchor is read: the partition's list (core/f2/manifest/manifest.h) */
 	BlockNumber manifest_blk;
-	uint32		pad2[11];
+	uint32		pad2[7];
 } SiftParPartRef;
 
 StaticAssertDecl(offsetof(SiftParPartRef, hdr) == 0, "the scheduler reads the header at the start of a ref");
-StaticAssertDecl(sizeof(SiftParPartRef) == 320, "a scan unit is five cache lines");
+StaticAssertDecl(sizeof(SiftParPartRef) == 384, "a scan unit is six cache lines");
 
 #endif

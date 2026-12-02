@@ -25,6 +25,7 @@
 #include "col/f2/cube/probe.h"
 #include "core/cmp.h"
 #include "core/compat.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 
 typedef struct IntOps
@@ -366,9 +367,15 @@ sift_f2s_build_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 	int64	   *keys;
 	uint32		nkeys;
 
+	const bool	pair_fit_csr =
+		(rel->rd_rel->reltuples > 0.0
+		 ? (uint64) rel->rd_rel->reltuples * 24ULL
+		 : (uint64) RelationGetNumberOfBlocks(rel) * 160ULL * 24ULL) <=
+		(uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1);
+
 	if (sc->spec->joined != NULL || sift_f2s_mem_map(sc->mem) != NULL || !sift_f2s_int_type(TupleDescAttr(rel->rd_att, member - 1)->atttypid) ||
 		!sift_f2s_pair_types(TupleDescAttr(rel->rd_att, member - 1)->atttypid, TupleDescAttr(rel->rd_att, key - 1)->atttypid) ||
-		!member_leads(btree, member))
+		!member_leads(btree, member) || pair_fit_csr)
 	{
 		table_close(rel, NoLock);
 		return sift_f2s_load_pairs(heap, index, sc, snap, km, true);

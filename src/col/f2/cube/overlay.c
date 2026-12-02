@@ -132,7 +132,7 @@ scan_node(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Nod
 		const SiftScopeDictMap *map = NULL;
 
 		memset(&rows, 0, sizeof(rows));
-		rows.want_filter = (m->hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
+		rows.want_filter = (m->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 && !q->unfiltered_excl;
 		rows.has_need = q->has_need;
 		rows.need = q->need;
 		e->granule_rows(e->arg, refs[g].global_granule_idx, &rows, &dead, &map);
@@ -182,7 +182,7 @@ nodes_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeShape shap
 
 		if (node_touched(m, nd, ed) || node_has_dead(m, nd, e))
 			scan_node(m, r, nd, q, e, ed, own_rows, out);
-		else if (sift_scope_node_cube(m, nd, q->month, &c))
+		else if (sift_scope_node_gross_cube(m, nd, q, &c))
 		{
 			sift_scube_merge(out, &c, NULL);
 			sift_scube_free(&c);
@@ -269,7 +269,7 @@ sift_scope_overlay_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, Si
 	}
 	if (ed->exact && nedit <= SIFT_SCOPE_PATCH_MEMBERS && (r == NULL || parts_clean(m, r, e)))
 	{
-		have = r != NULL && sift_scope_key_cube(m, r, q->month, out);
+		have = r != NULL && sift_scope_key_gross_cube(m, r, q, out);
 		if (!have)
 			sift_scube_init(out, shape);
 		if (sift_scope_cube_patch(out, q, e, ed->added, ed->nadded, ed->removed, ed->nremoved) == SIFT_PATCH_OK)
@@ -381,7 +381,7 @@ key_granules_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftS
 		if (!strides_overlap(e, gidx, span))
 			continue;
 		memset(&rows, 0, sizeof(rows));
-		rows.want_filter = (m->hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
+		rows.want_filter = (m->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 && !q->unfiltered_excl;
 		if (q != NULL && q->has_need)
 		{
 			rows.has_need = true;

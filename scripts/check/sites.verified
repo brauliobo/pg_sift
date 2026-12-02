@@ -153,3 +153,6 @@ src/col/f1_engine/gorder_walk.c	btree_strategy	guarded	the type is the vartype o
 src/agg/osa/mode.c	countable	guarded	the type is the resolved sort expression type of the ordered-set aggregate; lookup_type_cache raises for an unknown type, and the returned operators are compared with sortop
 src/col/f2/uniq/unique.c	key_init	guarded	the type comes from a key column of the open index; lookup_type_cache raises for an unknown type, and the index validates its supported key types
 src/bm25/unique.c	same_key	guarded	the type comes from the open unique index; lookup_type_cache raises for an unknown type and eq_opr is checked immediately
+src/col/f2/scope/pairs.c	edited_one_hop	guarded	the heap and index of the scope are held open and locked by the statement, so the recorded pair relation and its btree are locked and cannot be dropped concurrently
+src/col/f2/scope/twohop.c	scan_pairs	guarded	the pair relation and its recorded btree are opened and locked under the scope index's lock held by the caller
+src/col/f2/scope/twohop.c	key_index	guarded	the pair relation and its recorded btree are opened and locked under the scope index's lock held by the caller

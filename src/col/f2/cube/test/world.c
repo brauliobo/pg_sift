@@ -206,6 +206,8 @@ gran_finish(TWorld *w, TGran *g)
 	sift_smonth_init(&g->months);
 	sift_scube_add_rows(&g->cube, &r, NULL, g->n, NULL);
 	sift_smonth_add_rows(&g->months, w->shape, &r, NULL, g->n, NULL);
+	sift_sday_init(&g->days);
+	sift_sday_add_rows(&g->days, w->shape, &r, NULL, g->n, NULL);
 	g->str = palloc(sizeof(SiftTimeStride) * ((g->n + SIFT_TSTRIDE_ROWS - 1) / SIFT_TSTRIDE_ROWS + 1));
 	g->nstr = sift_tstride_build(g->time, g->tnull, g->n, g->str);
 }
@@ -556,6 +558,7 @@ src_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 	map->nmap[0] = TW_NSTR;
 	c->all = &g->cube;
 	c->months = &g->months;
+	c->days = &g->days;
 	c->map = map;
 }
 
