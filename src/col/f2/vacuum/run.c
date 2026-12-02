@@ -27,6 +27,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/del/slab.h"
 #include "col/f2/proj/proj.h"
+#include "col/f2/scope/bridge.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
 #include "col/f2/tier/host.h"
@@ -174,6 +175,21 @@ replan_due(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon,
  * with nothing done. MORE: the budget or the pacer stopped it with groups left, or (in a worker) the groups it wrote leave parts to be planned again, as the plan makes one group of a tier, as
  * many parts as the budget holds; DEFERRED: a group found a deletion that is not settled, or the partition under another compaction, and is planned again by a later step.
  */
+static int
+group_old_descs(const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, SiftPartDesc *out)
+{
+	int			n = 0;
+
+	for (int i = 0; i < ngens; i++)
+		for (int j = 0; j < np; j++)
+			if (parts[j].part_gen == gens[i])
+			{
+				out[n++] = parts[j];
+				break;
+			}
+	return n;
+}
+
 static SiftMaintStep
 compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget, uint64 *written, bool paced,
 				  bool all, bool *progress)
@@ -184,11 +200,14 @@ compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 	SiftCompactGroup *groups = plan_partition(rel, e, parts, np, horizon, cut, !paced && !AmAutoVacuumWorkerProcess(), all, &ngroups);
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	uint64		before = *written;
+	const bool	scoped = sift_f2_scoped(rel);
 
 	for (int k = 0; k < ngroups; k++)
 	{
 		MemoryContext old = MemoryContextSwitchTo(cx);
 		SiftCompactResult res;
+		int			bslot = -1;
+		bool		ok = false;
 
 		if (*written >= budget || (paced && *written > 0 && sift_pacer_should_yield(sift_maint_kind_tier(SIFT_MK_COMPACT_PART), GetCurrentTimestamp())))
 		{
@@ -196,10 +215,36 @@ compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 			return SIFT_MSTEP_MORE;
 		}
 		sift_vacuum_delay_point();
-		if (!(groups[k].join ? sift_partition_join_cut_online : sift_partition_cut_online) (rel, e->part_id, e->key_lo, groups[k].gens, groups[k].n, spec, cut, horizon, &res))
+		if (scoped && groups[k].n > 0)
+		{
+			SiftPartDesc *old_descs = palloc((Size) groups[k].n * sizeof(SiftPartDesc));
+			int			nold = group_old_descs(parts, np, groups[k].gens, groups[k].n, old_descs);
+
+			if (nold == groups[k].n)
+				bslot = sift_f2s_bridge_begin(rel, e->part_id, old_descs, nold);
+			pfree(old_descs);
+		}
+		PG_TRY();
+		{
+			ok = (groups[k].join ? sift_partition_join_cut_online : sift_partition_cut_online) (rel, e->part_id, e->key_lo, groups[k].gens, groups[k].n, spec, cut, horizon, &res);
+		}
+		PG_CATCH();
+		{
+			sift_f2s_bridge_abort(bslot);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
+		if (!ok)
+		{
+			sift_f2s_bridge_abort(bslot);
 			r = SIFT_MSTEP_DEFERRED;
-		else if (progress != NULL)
-			*progress |= res.promoted || res.dead_dropped > 0 || res.aborted_dropped > 0 || (res.nparts_out > 0 && res.nparts_out < groups[k].n);
+		}
+		else
+		{
+			sift_f2s_bridge_finish(bslot, rel, e->part_id, e->key_lo, &res, parts, np);
+			if (progress != NULL)
+				*progress |= res.promoted || res.dead_dropped > 0 || res.aborted_dropped > 0 || (res.nparts_out > 0 && res.nparts_out < groups[k].n);
+		}
 		*written += res.bytes_out;
 		sift_f2_trace_step(1, res.bytes_out);
 		MemoryContextSwitchTo(old);
@@ -429,11 +474,11 @@ claimed_wanted(const SiftPartitionEntry *e, void *claim)
 
 /* What a compaction that wrote leaves to do: the scope summaries when a refresh is due, the neighbours that are small now and the file that ended shorter */
 static void
-chain_after_compaction(Relation rel, int npartitions)
+chain_after_compaction(Relation rel, int npartitions, bool scope_refreshed)
 {
 	if (npartitions > 1 || sift_proj_relation_has(rel))
 		(void) sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0);
-	if (sift_f2_scoped(rel))
+	if (sift_f2_scoped(rel) && !scope_refreshed)
 		(void) sift_f2_scope_request_refresh(rel);
 	(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 }
@@ -443,6 +488,43 @@ static SiftMaintStep
 later_of(SiftMaintStep a, SiftMaintStep b)
 {
 	return a == SIFT_MSTEP_MORE || b == SIFT_MSTEP_MORE ? SIFT_MSTEP_MORE : a == SIFT_MSTEP_DEFERRED ? a : b;
+}
+
+static SiftMaintStep
+compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, const SiftManifestRead *mr, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 *written, bool *progress)
+{
+	const bool	scoped = sift_f2_scoped(rel);
+	bool		refreshed = false;
+	SiftMaintStep r = SIFT_MSTEP_DONE;
+
+	if (scoped)
+		sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		for (int i = 0; i < mr->n && r != SIFT_MSTEP_MORE; i++)
+			if (claimed(claim, &mr->entries[i]))
+				r = later_of(r, compact_partition(rel, spec, &mr->entries[i], horizon, cut, cx, UINT64_MAX, written, true, false, progress));
+		if (*written > 0 || *progress)
+		{
+			seal_parts(rel, horizon, claim->part_id);
+			if (scoped)
+			{
+				(void) sift_f2_scope_refresh(rel);
+				refreshed = true;
+			}
+			chain_after_compaction(rel, mr->n, refreshed);
+		}
+	}
+	PG_FINALLY();
+	{
+		if (scoped)
+		{
+			sift_f2s_bridge_clear_rel(rel);
+			sift_horizon_vacuum_read_end(rel);
+		}
+	}
+	PG_END_TRY();
+	return r;
 }
 
 /* One request of a worker for a sift_col index: the kinds it is asked, one partition or one pass of the relation for each */
@@ -480,14 +562,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				sift_f2_maint_note_parts(rel, mr.entries, mr.n, claimed_wanted, (void *) claim);
 				break;
 			case SIFT_MK_COMPACT_PART:
-				for (int i = 0; i < mr.n && r != SIFT_MSTEP_MORE; i++)
-					if (claimed(claim, &mr.entries[i]))
-						r = later_of(r, compact_partition(rel, spec, &mr.entries[i], horizon, cut, cx, UINT64_MAX, &written, true, false, &progress));
-				if (written > 0 || progress)
-				{
-					seal_parts(rel, horizon, claim->part_id);
-					chain_after_compaction(rel, mr.n);
-				}
+				r = compact_part_step(rel, spec, claim, &mr, horizon, cut, cx, &written, &progress);
 				break;
 			case SIFT_MK_MERGE_PART:
 				(void) sift_compact_merge_neighbours(rel);
@@ -598,6 +673,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			{
 				sift_f2_trace_phase(&tr, "scope");
 				(void) sift_f2_scope_refresh(rel);
+				sift_f2s_bridge_clear_rel(rel);
 			}
 			if (within)
 				(void) sift_compact_pack_tails(rel);
@@ -618,6 +694,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 	}
 	PG_FINALLY();
 	{
+		sift_f2s_bridge_clear_rel(rel);
 		sift_maint_ring = prev_ring;
 	}
 	PG_END_TRY();

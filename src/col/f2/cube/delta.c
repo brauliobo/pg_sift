@@ -150,17 +150,46 @@ granule_contribution(const SiftScopeMeta *m, const SiftScopeL2Root *r, const Sif
 	const int32 month = q->month;
 	bool		pure = ref->slice_id == SIFT_SCOPE_PURE_GRANULE;
 
-	if (ndead == 0 && pure && e->granule_cube(e->arg, ref->global_granule_idx, month, &c, &map))
+	if (ndead == 0 && pure && e->granule_cube != NULL)
 	{
-		sift_scube_merge(acc, &c, map);
-		sift_scube_free(&c);
+		if (e->granule_cube(e->arg, ref->global_granule_idx, month, &c, &map))
+		{
+			sift_scube_merge(acc, &c, map);
+			sift_scube_free(&c);
+		}
 		return;
 	}
-	if (ndead == 0 && SIFT_SCOPE_REF_SLICED(ref->slice_id) && month == SIFT_SCOPE_NO_MONTH && !q->unfiltered_excl && sift_scope_slice_cube(m, ref->slice_id, &c))
+	if (ndead == 0 && SIFT_SCOPE_REF_SLICED(ref->slice_id) && !q->unfiltered_excl && sift_scope_slice_cube(m, ref->slice_id, &c))
 	{
-		sift_scube_merge(acc, &c, NULL);
+		if (month == SIFT_SCOPE_NO_MONTH)
+		{
+			sift_scube_merge(acc, &c, NULL);
+			sift_scube_free(&c);
+			return;
+		}
+		if (!c.has_time)
+		{
+			sift_scube_free(&c);
+			return;
+		}
+		{
+			const int32 lo_m = sift_scope_month_of(c.time_min);
+			const int32 hi_m = sift_scope_month_of(c.time_max);
+
+			if (hi_m < month || lo_m > month)
+			{
+				sift_scube_free(&c);
+				return;
+			}
+			if (lo_m == month && hi_m == month &&
+				(r->flags & SIFT_L2_NULL_TIME_KNOWN) && !(r->flags & SIFT_L2_HAS_NULL_TIME))
+			{
+				sift_scube_merge(acc, &c, NULL);
+				sift_scube_free(&c);
+				return;
+			}
+		}
 		sift_scube_free(&c);
-		return;
 	}
 	rows_cube(m, r, ref, q, e, ROWS_LIVE, shape, &c);
 	st->granule_scans++;

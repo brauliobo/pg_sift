@@ -261,7 +261,7 @@ sift_f2_scope_prepare_exclusions(SiftF2Scope *sc, SiftScopeSpan span)
 		p->gone_read = true;
 		return true;
 	}
-	if (p->excl_leaf < 0)
+	if (!p->need_summary_excl)
 		return true;
 	if (cache_covers_exclusions(p, span))
 		return true;
@@ -325,7 +325,7 @@ sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *ou
 	if (!p->gone_read)
 		gone_open(p);
 	if (p->gone_many)
-		return p->excl_leaf >= 0 ? SIFT_GONE_ABORT : SIFT_GONE_MANY;
+		return p->need_summary_excl ? SIFT_GONE_ABORT : SIFT_GONE_MANY;
 	have = p->gone != NULL && sift_f2s_rowset_cube(p, p->gone, scope_key, req_span, out);
 	if (cacheable)
 		sift_f2s_gone_cache_put(p, scope_key, req_span, have ? out : NULL);

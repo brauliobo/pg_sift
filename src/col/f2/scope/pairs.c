@@ -182,13 +182,81 @@ patch_members(SiftF2ScopeParts *p, const PairsCache *slot)
 	}
 }
 
+static bool key_asked(const int64 *keys, uint32 nkeys, int64 key);
+static SiftScopePairMap *patch_with(const SiftScopePairMap *object, const int64 *changed, uint32 nchanged, SiftScopeMemberKey *now, uint32 n);
+static void now_add(SiftScopeMemberKey **now, uint32 *n, uint32 *cap, int64 member, int64 key);
+
+static SiftScopePairMap *
+object_pairs_from_meta(SiftF2ScopeParts *p, const SiftScopePairMap *live, bool probed, const int64 *changed, uint32 nchanged, bool *exact)
+{
+	SiftScopeMemberKey *old_pairs = NULL;
+	uint32		n = 0,
+				cap = 0;
+	int64		stack_keys[64];
+	int64	   *kbuf = stack_keys;
+	uint32		kcap = lengthof(stack_keys);
+	SiftScopeMemberKey *flat;
+	uint64		total = 0;
+	SiftScopePairMap *out;
+
+	*exact = false;
+	if (nchanged == 0)
+	{
+		*exact = true;
+		return (SiftScopePairMap *) live;
+	}
+	if (live == NULL || live->base != NULL || live->probe != NULL ||
+		p->meta == NULL || p->meta->member_keys.len == 0 || sift_scope_pairs_multiset(p->rel, p->sc->spec))
+		return (SiftScopePairMap *) live;
+	for (uint32 i = 0; i < nchanged; i++)
+	{
+		int64		member = changed[i];
+		uint32		nk = sift_scope_member_keys(p->meta, member, kbuf, kcap);
+
+		if (nk > kcap)
+		{
+			if (kbuf != stack_keys)
+				pfree(kbuf);
+			kcap = nk;
+			kbuf = palloc(kcap * sizeof(int64));
+			nk = sift_scope_member_keys(p->meta, member, kbuf, kcap);
+		}
+		for (uint32 j = 0; j < nk; j++)
+			if (!probed || key_asked(p->fkeys, p->nfkeys, kbuf[j]))
+				now_add(&old_pairs, &n, &cap, member, kbuf[j]);
+	}
+	if (kbuf != stack_keys)
+		pfree(kbuf);
+	/* check-memory: allow flat object pair map follows the live pair map size */
+	flat = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(*flat) * Max(live->npairs + (uint64) n, (uint64) 1));
+	for (uint32 i = 0; i < live->nmembers; i++)
+	{
+		const int64 member = live->member_ids[i];
+
+		if (bsearch(&member, changed, nchanged, sizeof(int64), sift_cmp_i64) != NULL)
+			continue;
+		for (uint64 q = live->offsets[i]; q < live->offsets[i + 1]; q++)
+			flat[total++] = (SiftScopeMemberKey) {member, live->scope_keys[live->key_ordinals[q]]};
+	}
+	for (uint32 i = 0; i < n; i++)
+		flat[total++] = old_pairs[i];
+	if (old_pairs != NULL)
+		pfree(old_pairs);
+	out = sift_spm_build(flat, total, false);
+	pfree(flat);
+	*exact = true;
+	return out;
+}
+
 static void
-cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *pm, bool probed)
+cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *pm, bool probed, bool exact_obj)
 {
 	int64	   *all_changed;
-	const int64 *unknown = p->changed;
-	uint32		nunknown = p->nchanged;
+	const int64 *unknown = exact_obj ? NULL : p->changed;
+	uint32		nunknown = exact_obj ? 0 : p->nchanged;
 	const uint32 nkeys = probed ? p->nfkeys : 0;
+	const SiftScopePairMap *store_pm = pm;
+	SiftScopePairMap *rebuilt = NULL;
 	PairsCache *slot;
 
 	if (sift_f2s_mem_transient(p->sc->mem) || (p->km != NULL && sift_keymap_transient_n(p->km) > 0))
@@ -198,18 +266,44 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *pm, bool probed)
 		if (!sift_f2s_all_pair_edits(p, &all_changed, &nunknown))
 			return;
 		unknown = all_changed;
+		if (nunknown > 0)
+		{
+			bool		rebuilt_exact = false;
+
+			rebuilt = object_pairs_from_meta(p, pm, false, all_changed, nunknown, &rebuilt_exact);
+			if (rebuilt_exact)
+			{
+				store_pm = rebuilt;
+				unknown = NULL;
+				nunknown = 0;
+			}
+		}
 	}
 	if (nunknown > 0 && sift_scope_pairs_multiset(p->rel, p->sc->spec))
+	{
+		if (rebuilt != NULL && rebuilt != pm)
+			sift_spm_free(rebuilt);
 		return;
+	}
 	/* MEM[MEM-SCOPE-02]: cached pair map charged to the cache budget (room, then commit) */
-	if (!sift_cache_room(map_bytes(pm) + (nkeys + nunknown) * sizeof(int64)))
+	if (!sift_cache_room(map_bytes(store_pm) + (nkeys + nunknown) * sizeof(int64)))
+	{
+		if (rebuilt != NULL && rebuilt != pm)
+			sift_spm_free(rebuilt);
 		return;
+	}
 	slot = cache_victim(true);
 	if (slot == NULL)
+	{
+		if (rebuilt != NULL && rebuilt != pm)
+			sift_spm_free(rebuilt);
 		return;
+	}
 	cache_drop(slot);
 	slot->cx = sift_cache_create_context("sift cache scope pairs");
-	slot->pm = copy_map(pm, slot->cx);
+	slot->pm = copy_map(store_pm, slot->cx);
+	if (rebuilt != NULL && rebuilt != pm)
+		sift_spm_free(rebuilt);
 	slot->index = RelationGetRelid(p->rel);
 	slot->relnumber = p->rel->rd_locator.relNumber;
 	slot->gen = p->pair_gen;
@@ -409,8 +503,17 @@ sift_f2s_object_pairs(SiftF2ScopeParts *p)
 	}
 	else
 	{
+		bool		exact_obj = false;
+		SiftScopePairMap *obj_pm;
+
 		pm = read_pairs(p, &probed);
-		cache_keep(p, pm, probed);
+		p->pair_changed = p->changed;
+		p->npair_changed = p->nchanged;
+		obj_pm = object_pairs_from_meta(p, pm, probed, p->changed, p->nchanged, &exact_obj);
+		p->pm_object = obj_pm;
+		p->pair_unknown = exact_obj ? NULL : p->changed;
+		p->npair_unknown = exact_obj ? 0 : p->nchanged;
+		cache_keep(p, probed ? obj_pm : pm, probed, exact_obj);
 	}
 	MemoryContextSwitchTo(old);
 	return pm;
