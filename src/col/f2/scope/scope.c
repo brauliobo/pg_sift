@@ -404,7 +404,17 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" describes part %llu, which a compaction has replaced", ord,
 																					RelationGetRelationName(rel), (unsigned long long) missing),
 						errhint("Run VACUUM on the table: it builds the summary again.")));
-	if (live && (!sift_f2s_deltas_clear(rel, store, ord, &mr) || !sift_f2s_pair_edits(rel, ord, &sc->meta, snap, keys, nkeys, km, &sc->changed, &sc->nchanged)))
+	if (live && !sift_f2s_deltas_clear(rel, store, ord, &mr))
+		return scope_abandon(cx, old, rel, heap);
+	if (!sift_scope_serves_null_filter(&sc->meta, p->excl_leaf))
+	{
+		if (live)
+			return scope_abandon(cx, old, rel, heap);
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						errmsg("the summary of scope %d of \"%s\" does not serve that NULL filter", ord, RelationGetRelationName(rel)),
+						errhint("Run VACUUM on the table: it builds the summary again.")));
+	}
+	if (live && !sift_f2s_pair_edits(rel, ord, &sc->meta, snap, keys, nkeys, km, &sc->changed, &sc->nchanged))
 		return scope_abandon(cx, old, rel, heap);
 	p->pair_gen = live ? ref->meta_gen : 0;
 	p->meta = &sc->meta;
@@ -444,7 +454,11 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 		return scope_abandon(cx, old, rel, heap);
 	if (!live)
 		sift_f2s_stored_visibility(p, &mr);
-	p->any_dirty = p->excl_leaf >= 0;
+	p->meta_dual_excl = (sc->meta.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
+	p->meta_excl_covered = (p->meta_dual_excl || (sc->meta.hdr.flags & SIFT_SMETA_NULL_FILTERED)) &&
+		p->excl_leaf >= 0 && p->excl_leaf == sift_scope_null_filter_leaf(&sc->meta);
+	p->need_summary_excl = p->excl_leaf >= 0 && !p->meta_excl_covered;
+	p->any_dirty = p->need_summary_excl;
 	for (int i = 0; i < p->n; i++)
 	{
 		SiftF2ScopeSlot *slot = &p->s[i];

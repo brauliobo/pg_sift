@@ -71,6 +71,7 @@ typedef struct SiftTopKHeap
 	uint32		cap;
 	uint32		depth;
 	bool		dropped;		/* a row went by that the heap did not keep */
+	uint64		excl_bits;
 	SiftScopeNewest *e;
 } SiftTopKHeap;
 
@@ -99,6 +100,8 @@ extern int sift_newest_cmp(const SiftScopeNewest *a, const SiftScopeNewest *b);
 /* Whether a row of time is kept; a row that is not marks the heap as having dropped one */
 extern bool sift_topk_wants(SiftTopKHeap *h, int64 time);
 extern void sift_topk_offer(SiftTopKHeap *h, int64 time, uint32 gidx, uint32 row_ord);
+extern void sift_topk_offer_excl(SiftTopKHeap *h, int64 time, uint32 gidx, uint32 row_ord, bool excl);
+extern uint64 sift_topk_excl_mask(const SiftTopKHeap *h);
 extern void sift_topk_release(SiftTopKHeap *h);
 /* A ring that kept fewer than SIFT_SCOPE_TOPK_CAP rows and dropped one: the read must say it is partial, for a reader takes a full ring only at the cap */
 extern bool sift_topk_truncated(const SiftTopKHeap *h);
@@ -121,6 +124,7 @@ sift_root_extra(const SiftScopeL2Root *r)
 
 /* The rings of one key as one block, ring 0 first and each ring its set entries; sets topk_count, the extra counts and the flags of root. partial: bit r for ring r */
 extern void sift_rings_write(const SiftTopKHeap *rings, uint32 nrings, uint32 partial, bool wide, StringInfo out, SiftScopeL2Root *root);
+extern void sift_rings_excl_masks(const SiftTopKHeap *rings, uint32 nrings, uint64 *masks);
 /* The entries set in ring of a root */
 extern uint32 sift_ring_count(const SiftScopeL2Root *r, uint32 ring);
 /* Where ring starts in the block of its key, and how long the block of nrings rings is: the sums of the counts of the rings before it */
@@ -139,7 +143,8 @@ typedef struct SiftKeyNodeRec
 	const char *block;			/* ref_off .. the end of the month directory, one run of the source pool */
 	uint32		block_len;
 	uint64		block_off;		/* offset in the source pool or section */
-	const SiftScopeMeta *from;	/* the object the block is in, when it came from one (a refresh): its refs are read there */
+	const SiftScopeMeta *from;
+	uint32		from_ord;	/* the object the block is in, when it came from one (a refresh): its refs are read there */
 	const SiftScopeSection *sec;	/* non-NULL when block bytes are read from a spilled pool section */
 } SiftKeyNodeRec;
 
@@ -152,9 +157,18 @@ typedef struct SiftKeyRec
 	bool		topk_wide;		/* the entries at topk are of the wide ring */
 	const char *monthmap;
 	const SiftScopeMeta *from;
+	uint32		from_ord;
 	const char *l2block;		/* the level-2 cubes of the key, one run of the source pool (SIFT_L2_SINGLE_L1: none) */
 	uint32		l2block_len;
 	uint32		l2block_off;
+	SiftScopeYearTable *l2_years;
+	SiftScopeDayTable *l2_days;
+	bool		has_excl;
+	SiftScopeCubeAcc excl_all;
+	SiftScopeYearTable excl_years;
+	SiftScopeMonthTable excl_months;
+	SiftScopeDayTable excl_days;
+	uint64		ring_excl_mask[SIFT_SCOPE_TOPK_RINGS_CAP];
 } SiftKeyRec;
 
 #define SIFT_SCOPE_POOL_INLINE	(16 * 1024 * 1024)
@@ -177,10 +191,19 @@ extern void sift_scpool_close(SiftScopePool *p);
 
 typedef struct SiftScopeDict SiftScopeDict;
 
+typedef struct SiftEntRoutePartRec
+{
+	int64		entity_id;
+	int64		home;
+	uint64		part_gen;
+} SiftEntRoutePartRec;
+
 typedef struct SiftEmit
 {
 	SiftScopeMetaHeader hdr;
 	const SiftScopeMapMeasures *map_meas;
+	const SiftScopeDimDesc *dim_desc;
+	uint16		ndims_meta;
 	const SiftScopePartMapEntry *parts;
 	SiftScopeSection l0;		/* the level-0 blob pool and the entries, as the builder or the old object hold them */
 	const SiftScopeL0SliceEntry *l0_entries;
@@ -191,11 +214,16 @@ typedef struct SiftEmit
 	uint64		route_len;
 	SiftEntHome *route_homes;
 	uint32		route_nhomes;
+	SiftEntRoutePartRec *route_parts;
+	uint32		route_nparts;
 	bool		route_merge;
 	SiftScopeSection route_a;
 	SiftScopeSection route_b;
 	uint64		route_max_gen;
+	const uint64 *retired_gens;
+	uint32		nretired_gens;
 	const SiftScopePairMap *pairs;
+	SiftScopeSection entity_month;
 } SiftEmit;
 
 /* What a build of a clustered scope keeps of the entity runs: those of the granule in hand, and (clustered by primary key) the homes of every entity so far */
@@ -207,6 +235,9 @@ typedef struct SiftHomeSet
 	SiftEntHome *homes;			/* repeats of the last one left out */
 	uint32		nhomes;
 	uint32		caphomes;
+	SiftEntRoutePartRec *part_recs;
+	uint32		npart_recs;
+	uint32		cap_part_recs;
 } SiftHomeSet;
 
 extern void sift_homes_init(SiftHomeSet *s, MemoryContext mcxt);
@@ -273,9 +304,8 @@ typedef struct SiftRefreshJob
 	uint32		all_hi;
 	const uint32 *pass;			/* ascending: the granules the rebuild passes over */
 	uint32		npass;
-	bool		route_rebuild;	/* the route is made again from the granules of the live parts: homes_pass are the ones pass does not name */
-	const uint32 *homes_pass;	/* ascending */
-	uint32		nhomes_pass;
+	const uint64 *retired_gens;
+	uint32		nretired_gens;
 } SiftRefreshJob;
 
 /* Decodes the nodes that go of a plan: fills drop and dead_slices */
@@ -329,5 +359,38 @@ extern void sift_sdict_init(SiftScopeDict *d, MemoryContext mcxt);
 extern uint32 sift_sdict_intern(SiftScopeDict *d, const char *s, uint32 len);
 extern void sift_sdict_write(const SiftScopeDict *d, StringInfo out);
 extern void sift_sdict_write_stream(SiftScopeWrite *out, const SiftScopeDict *d, bool *wide);
+
+/* dayblock.c */
+extern void sift_dayblock_pack_month(uint32 key_ord, int32 month_id, const SiftScopeDayTable *dt, uint32 start, uint32 nentries,
+									 StringInfo payload, SiftScopeDayBlockEntry *out);
+extern void sift_sday_write_cube(const SiftScopeDayTable *t, uint32 idx, StringInfo out);
+extern void sift_smonth_from_days(SiftScopeMonthTable *months, SiftScopeShape shape, const SiftScopeDayTable *days);
+extern bool sift_day_time_ok(int64 ts);
+extern bool sift_dayblock_unpack_mask(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask,
+									  SiftScopeCubeAcc *out, bool *any);
+extern bool sift_dayblock_unpack_to_table(const char *bytes, const SiftScopeDayBlockEntry *entry, SiftScopeDayTable *dst);
+extern void sift_l1_days_write(const SiftScopeDayTable *days, StringInfo out);
+extern bool sift_l1_days_read(const char *bytes, uint32 len, SiftScopeDayTable *dst);
+extern void sift_l1_excl_write(const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months, const SiftScopeDayTable *days, StringInfo out);
+extern bool sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days);
+extern void sift_emit_years(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs);
+extern void sift_emit_dayblocks(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs);
+extern void sift_emit_excl(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs);
+
+/* ent_month.c */
+typedef struct SiftEntityMonthAcc SiftEntityMonthAcc;
+extern SiftEntityMonthAcc *sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, Size budget);
+extern void sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src);
+extern void sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, uint32 row, uint8 is_excl);
+extern void sift_em_finish(SiftEntityMonthAcc *a, StringInfo out);
+extern void sift_em_merge_sections(const SiftScopeSection *sa, const SiftScopeSection *sb, StringInfo out);
+
+/* route.c delta provenance */
+extern void sift_homes_keep_part(SiftHomeSet *s, uint64 part_gen);
+extern void sift_ent_route_write_parts(SiftScopeWrite *out, SiftEntRoutePartRec *recs, uint64 n, uint64 max_part_gen);
+extern void sift_ent_route_delta_merge(SiftScopeWrite *out, const SiftScopeSection *old_sec,
+									   const SiftScopeSection *new_sec,
+									   const uint64 *retired_gens, uint32 nretired,
+									   uint64 max_part_gen);
 
 #endif							/* SIFT_COL_SCOPE_INT_H */

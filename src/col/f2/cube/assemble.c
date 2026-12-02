@@ -16,6 +16,7 @@
 
 #include "core/cmp.h"
 #include "core/limits.h"
+#include "core/memtrack.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/wire.h"
 
@@ -75,10 +76,11 @@ sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p)
  * ------------------------------------------------------------------------- */
 
 static void
-rec_from_meta(const SiftScopeMeta *m, const SiftScopeL2Root *root, SiftKeyRec *rec)
+rec_from_meta(const SiftScopeMeta *m, uint32 ord, const SiftScopeL2Root *root, SiftKeyRec *rec)
 {
 	memset(rec, 0, sizeof(*rec));
 	rec->root = *root;
+	rec->from_ord = ord;
 	rec->nnodes = root->l1_count;
 	rec->nodes = palloc0(sizeof(SiftKeyNodeRec) * Max(root->l1_count, 1));
 	for (uint32 i = 0; i < root->l1_count; i++)
@@ -95,7 +97,6 @@ rec_from_meta(const SiftScopeMeta *m, const SiftScopeL2Root *root, SiftKeyRec *r
 	SIFT_INVARIANT(!m->topk_packed, "scope refresh: the rings of the summary were not unpacked");
 	rec->from = m;
 	rec->topk_wide = (m->hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
-	if (!(root->flags & SIFT_L2_SINGLE_L1))
 	{
 		uint32		end = root->nmonths > 0 ? root->month_dir_off + root->nmonths * (uint32) sizeof(SiftScopeMonthCell) : root->all_cube_off + root->all_cube_len;
 
@@ -162,6 +163,7 @@ join_ring(const SiftScopeMeta *old, const SiftScopeL2Root *oroot, const SiftScop
 	SiftScopeNewest cand[2 * SIFT_SCOPE_TOPK_CAP],
 				slot[SIFT_SCOPE_TOPK_CAP],
 				limit = {0};
+	bool		cand_excl[2 * SIFT_SCOPE_TOPK_CAP];
 	uint32		n = 0;
 	bool		limited = false,
 				none_valid = false;
@@ -169,6 +171,7 @@ join_ring(const SiftScopeMeta *old, const SiftScopeL2Root *oroot, const SiftScop
 	if (oroot != NULL)
 	{
 		uint32		k = sift_scope_topk_get_ring(old, oroot, ring, slot);
+		uint64		o_excl = sift_scope_ring_excl_mask(old, oroot, ring);
 
 		if (k == SIFT_SCOPE_TOPK_CAP || (sift_scope_ring_present(old, oroot, ring) && sift_scope_ring_partial(oroot, ring)))
 		{
@@ -178,11 +181,15 @@ join_ring(const SiftScopeMeta *old, const SiftScopeL2Root *oroot, const SiftScop
 		}
 		for (uint32 i = 0; i < k; i++)
 			if (!in_sorted(plan->drop, plan->ndrop, slot[i].gidx))
+			{
+				cand_excl[n] = (o_excl >> i) & 1;
 				cand[n++] = slot[i];
+			}
 	}
 	if (froot != NULL)
 	{
 		uint32		k = sift_scope_topk_get_ring(fresh, froot, ring, slot);
+		uint64		f_excl = sift_scope_ring_excl_mask(fresh, froot, ring);
 
 		if (k == SIFT_SCOPE_TOPK_CAP || (k > 0 && sift_scope_ring_present(fresh, froot, ring) && sift_scope_ring_partial(froot, ring)))
 		{
@@ -191,11 +198,14 @@ join_ring(const SiftScopeMeta *old, const SiftScopeL2Root *oroot, const SiftScop
 			limited = true;
 		}
 		for (uint32 i = 0; i < k; i++)
+		{
+			cand_excl[n] = (f_excl >> i) & 1;
 			cand[n++] = slot[i];
+		}
 	}
 	for (uint32 i = 0; i < n && !none_valid; i++)
 		if (!limited || sift_newest_cmp(&cand[i], &limit) >= 0)
-			sift_topk_offer(h, cand[i].time, cand[i].gidx, cand[i].row_ord);
+			sift_topk_offer_excl(h, cand[i].time, cand[i].gidx, cand[i].row_ord, cand_excl[i]);
 	return limited && h->n < SIFT_SCOPE_TOPK_CAP;
 }
 
@@ -220,6 +230,7 @@ join_rings(const SiftScopeMeta *old, const SiftScopeL2Root *oroot, const SiftSco
 	{
 		initStringInfo(&slot);
 		sift_rings_write(h, nrings, partial, wide, &slot, &rec->root);
+		sift_rings_excl_masks(h, nrings, rec->ring_excl_mask);
 		rec->topk = slot.data;
 		rec->topk_wide = wide;
 	}
@@ -349,13 +360,7 @@ join_key(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPla
 	if (job->spec.time_leaf >= 0)
 		rec->root.flags |= SIFT_L2_NULL_TIME_KNOWN | (sift_scope_months_cover(&months, all.row_count) ? 0 : SIFT_L2_HAS_NULL_TIME);
 	if (n == 1)
-	{
 		rec->root.flags |= SIFT_L2_SINGLE_L1;
-		rec->root.nmonths = ns[0].nd.nmonths;
-		if (ns[0].nd.nmonths > 0)
-			rec->root.flags |= SIFT_L2_HAS_MONTHS;
-	}
-	else
 	{
 		StringInfoData l2;
 
@@ -370,6 +375,64 @@ join_key(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPla
 	}
 	join_rings(old, oroot, fresh, froot, plan, wide, rec);
 	join_monthmap(old, oroot, fresh, froot, ns, n, rec);
+	if (job->spec.time_leaf >= 0)
+	{
+		SiftScopeDayTable *days = palloc(sizeof(SiftScopeDayTable));
+
+		sift_sday_init(days);
+		for (uint32 i = 0; i < n; i++)
+		{
+			const SiftScopeL1Node *nd = &ns[i].nd;
+
+			if (nd->day_len > 0)
+			{
+				char	   *owned;
+				const char *bytes = sift_scope_bytes_view(&ns[i].meta->l1, nd->day_off, nd->day_len, &owned);
+
+				SIFT_INVARIANT(sift_l1_days_read(bytes, nd->day_len, days), "scope refresh: damaged L1 day block");
+				if (owned != NULL)
+					pfree(owned);
+			}
+		}
+		rec->l2_years = palloc(sizeof(SiftScopeYearTable));
+		sift_syear_from_months(rec->l2_years, job->spec.shape, &months);
+		rec->l2_days = days;
+	}
+	if (job->spec.flags & SIFT_SMETA_DUAL_EXCL)
+	{
+		for (uint32 i = 0; i < n; i++)
+		{
+			const SiftScopeL1Node *nd = &ns[i].nd;
+
+			if (nd->excl_len > 0)
+			{
+				char	   *owned;
+				const char *bytes = sift_scope_bytes_view(&ns[i].meta->l1, nd->excl_off, nd->excl_len, &owned);
+				SiftScopeCubeAcc ea;
+				SiftScopeMonthTable em;
+				SiftScopeDayTable ed;
+
+				if (!rec->has_excl)
+				{
+					sift_scube_init(&rec->excl_all, job->spec.shape);
+					sift_smonth_init(&rec->excl_months);
+					sift_sday_init(&rec->excl_days);
+					rec->has_excl = true;
+				}
+				SIFT_INVARIANT(sift_l1_excl_read(bytes, nd->excl_len, &ea, &em, &ed), "scope refresh: damaged L1 excl block");
+				sift_scube_merge(&rec->excl_all, &ea, NULL);
+				sift_smonth_merge(&rec->excl_months, job->spec.shape, &em, NULL);
+				sift_sday_merge(&rec->excl_days, job->spec.shape, &ed, NULL);
+				sift_scube_free(&ea);
+				sift_smonth_free(&em);
+				sift_sday_free(&ed);
+				if (owned != NULL)
+					pfree(owned);
+			}
+		}
+		if (rec->has_excl)
+			sift_syear_from_months(&rec->excl_years, job->spec.shape, &rec->excl_months);
+	}
 	sift_scube_free(&all);
 	sift_smonth_free(&months);
 	pfree(ns);
@@ -416,6 +479,10 @@ renumber_node(SiftKeyNodeRec *nr, const uint32 *rank, uint32 base, uint32 live_o
 			memcpy(at, &c, sizeof(c));
 		}
 	}
+	if (nr->node.day_len > 0)
+		nr->node.day_off = sift_scope_shift_u32(nr->node.day_off, shift, "scope level-1 days");
+	if (nr->node.excl_len > 0)
+		nr->node.excl_off = sift_scope_shift_u32(nr->node.excl_off, shift, "scope level-1 excl");
 	nr->block = copy;
 	nr->block_len = blk.len;
 	pfree(refs);
@@ -456,17 +523,16 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	bool		own_scratch = bs.scratch == NULL;
 	SiftScopePool pool;
 	SiftScopeMeta fresh;
-	const SiftScopeSection no_route = {0};
 	SiftScopeGranMask mask;
 	SiftKeyRec *recs;
 	SiftScopeL0SliceEntry *entries;
 	uint32		nentries = 0;
 	SiftEmit	em;
-	uint64		pool_inline = (uint64) sift_limit(scope_pool_inline, SIFT_SCOPE_POOL_INLINE);
+	uint64		pool_inline = sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
 
 	SIFT_INVARIANT(Max(job->spec.ntopk_rings, 1) == old->ntopk_rings, "scope refresh: %u rings against the %u of the object", job->spec.ntopk_rings, old->ntopk_rings);
-	SIFT_INVARIANT((job->spec.flags & SIFT_SMETA_NULL_FILTERED) == (old->hdr.flags & SIFT_SMETA_NULL_FILTERED) &&
-				   ((job->spec.flags & SIFT_SMETA_NULL_FILTERED) == 0 || job->spec.null_filter_leaf == sift_scope_null_filter_leaf(old)),
+	SIFT_INVARIANT((job->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) == (old->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) &&
+				   ((job->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) == 0 || job->spec.null_filter_leaf == sift_scope_null_filter_leaf(old)),
 				   "scope refresh: the null filter of the spec is not the object's");
 	for (uint32 i = 0; i < nl0; i++)
 		dead[i] = sift_scope_slice_at(old, i, &(SiftScopeL0SliceEntry) {0})->cube_len == 0;
@@ -500,6 +566,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	mask = (SiftScopeGranMask) {off, mgidx, job->all_lo, job->all_hi};
 
 	bs.slice_base = base;
+	if (job->nretired_gens > 0 && job->npass < job->total_granules)
+		bs.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	if (own_scratch)
 	{
 		sift_scpool_init(&scratch_pool, CurrentMemoryContext, pool_inline);
@@ -514,8 +582,6 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		sift_scope_build_add_part(b, job->parts[i].part_gen, job->parts[i].ngranules);
 	sift_scope_build_set_mask(b, &mask);
 	sift_scope_build_pass_list(b, src, job->pass, job->npass);
-	if (job->route_rebuild)
-		sift_scope_build_note_homes(b, src, job->homes_pass, job->nhomes_pass);
 	sift_scope_build_end(b, NULL, stats);
 	const SiftScopeSection rebuilt = {.len = bs.output->len, .read = bs.output->read, .arg = bs.output->arg};
 	SIFT_INVARIANT(sift_scope_meta_open_range(&fresh, &rebuilt, 0), "scope refresh: the rebuilt nodes do not open");
@@ -528,19 +594,20 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 
 		if (pl == NULL || (o != NULL && o->scope_key < pl->key))
 		{
-			rec_from_meta(old, o, &recs[nrecs++]);
+			rec_from_meta(old, ik, o, &recs[nrecs++]);
 			ik++;
 		}
 		else
 		{
 			const SiftScopeL2Root *f = sift_scope_l2_find(&fresh, pl->key, &(SiftScopeL2Root) {0});
 			const bool	same = o != NULL && o->scope_key == pl->key;
+			const uint32 o_ord = ik;
 
 			if (same)
 				ik++;
 			ip++;
 			if (same && f == NULL && pl->ndrop == 0)
-				rec_from_meta(old, o, &recs[nrecs++]);
+				rec_from_meta(old, o_ord, o, &recs[nrecs++]);
 			else if (join_key(job, &fresh, pl, f, wide, &recs[nrecs]))
 				nrecs++;
 		}
@@ -601,14 +668,38 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	em.l0_entries = entries;
 	em.l0_nentries = nentries;
 	em.dict = fresh.dict;
+	em.dim_desc = old->dim_desc;
+	em.ndims_meta = old->ndims_meta;
 	if (old->ent_route.len != 0 || fresh.ent_route.len != 0)
 	{
 		em.route_merge = true;
-		em.route_a = job->route_rebuild ? no_route : old->ent_route;
+		em.route_a = old->ent_route;
 		em.route_b = fresh.ent_route;
+		em.retired_gens = job->retired_gens;
+		em.nretired_gens = job->nretired_gens;
 		em.route_max_gen = job->max_part_gen;
 	}
-	sift_emit_object(out, job->spec.output, &em, recs, nrecs);
+	{
+		StringInfoData em_buf = {0};
+
+		if (old->hdr.flags & SIFT_SMETA_ENTITY_MONTH)
+		{
+			if (job->nretired_gens == 0 && fresh.entity_month.len > 0)
+			{
+				sift_em_merge_sections(&old->entity_month, &fresh.entity_month, &em_buf);
+				em.entity_month = (SiftScopeSection) {.p = em_buf.data, .len = em_buf.len};
+			}
+			else if (job->nretired_gens == 0)
+				em.entity_month = old->entity_month;
+			else if (job->npass == job->total_granules && fresh.entity_month.len > 0)
+				em.entity_month = fresh.entity_month;
+			else
+				em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+		}
+		sift_emit_object(out, job->spec.output, &em, recs, nrecs);
+		if (em_buf.data != NULL)
+			pfree(em_buf.data);
+	}
 	sift_scpool_close(&pool);
 	sift_scope_meta_close(&fresh);
 	if (own_scratch)

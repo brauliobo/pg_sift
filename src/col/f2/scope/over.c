@@ -899,14 +899,9 @@ slot_paths_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	if (p->excl_leaf >= 0 && sift_f2s_is_table(p->store))
 	{
 		int			phys = sift_f2s_slot_phys(p, s, p->excl_leaf);
-		uint32		nexc;
-		const SiftVariantExcSummary *ex = sift_f2s_slot_exc(p, s, &nexc);
 
-		if (phys < 0 || (s->map != NULL && s->map->mode[p->excl_leaf] != SIFT_CMAP_DIRECT))
+		if (phys < 0 || (s->map != NULL && s->map->mode[p->excl_leaf] != SIFT_CMAP_DIRECT) || !sift_f2s_slot_leaf_exact(p, s, phys))
 			return false;
-		for (uint32 e = 0; e < nexc; e++)
-			if (ex[e].col == phys)
-				return false;
 	}
 	for (int j = 0; p->map_meas != 0 && j < maps->n; j++)
 		if (p->map_meas >> maps->entry[j].slot & 1 && !sift_f2s_map_part_exact(p, s, &maps->entry[j]))

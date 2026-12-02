@@ -366,6 +366,13 @@ read_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 ke
 
 	if (w->empty)
 		return false;
+	{
+		bool		served = false;
+		bool		has = sift_f2_scope_range_cube(sc, key, &q, w->ranged, w->has_lo, w->hi_max, w->lo, w->hi, out, &served);
+
+		if (served)
+			return has;
+	}
 	if (!w->ranged)
 		return cube_at(st, sc, root, key, &q, out);
 	if ((!w->has_lo || w->hi_max) && sc->nchanged > 0)
@@ -548,7 +555,13 @@ window_span(const SiftScopeMonthWindow *w)
 static bool
 read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys)
 {
-	const SiftScopeQueryNeeds q = {.minmax = needs_minmax(st->spec),.month = SIFT_SCOPE_NO_MONTH,.has_need = true,.need = sift_f2_scope_need(sc)};
+	const SiftScopeQueryNeeds q = {
+		.minmax = needs_minmax(st->spec),
+		.month = SIFT_SCOPE_NO_MONTH,
+		.has_need = true,
+		.need = sift_f2_scope_need(sc),
+		.unfiltered_excl = st->spec->excl_col == 0 && (sc->meta.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0
+	};
 	const SiftScopeSpan span = window_span(w);
 	bool		ok = true;
 
@@ -680,6 +693,8 @@ topk_read(ScopeState *st, SiftF2Scope *sc)
 	const int64 key = key_value(st, &no_key);
 	SiftF2ScopeCell *cells;
 
+	if (st->spec->excl_col == 0 && (sc->meta.hdr.flags & SIFT_SMETA_NULL_FILTERED))
+		return false;
 	if (st->limit != NULL)
 	{
 		bool		isnull;

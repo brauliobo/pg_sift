@@ -90,6 +90,29 @@ sift_homes_keep(SiftHomeSet *s)
 		home_note(s, s->runs[i].entity_id, s->runs[i].home);
 }
 
+void
+sift_homes_keep_part(SiftHomeSet *s, uint64 part_gen)
+{
+	sift_homes_keep(s);
+	for (uint32 i = 0; i < s->nruns; i++)
+	{
+		if (s->npart_recs > 0)
+		{
+			const SiftEntRoutePartRec *last = &s->part_recs[s->npart_recs - 1];
+
+			if (last->entity_id == s->runs[i].entity_id && last->home == s->runs[i].home && last->part_gen == part_gen)
+				continue;
+		}
+		if (s->npart_recs == s->cap_part_recs)
+		{
+			s->cap_part_recs = s->cap_part_recs == 0 ? 256 : s->cap_part_recs * 2;
+			/* check-memory: allow entity part provenance follows clustered entity homes */
+			s->part_recs = s->part_recs == NULL ? MemoryContextAllocHuge(s->mcxt, (Size) s->cap_part_recs * sizeof(SiftEntRoutePartRec)) : repalloc_huge(s->part_recs, (Size) s->cap_part_recs * sizeof(SiftEntRoutePartRec));
+		}
+		s->part_recs[s->npart_recs++] = (SiftEntRoutePartRec) {s->runs[i].entity_id, s->runs[i].home, part_gen};
+	}
+}
+
 uint32
 sift_homes_fit(const SiftHomeSet *s, SiftScopePairMap *pm, uint32 ord)
 {
@@ -130,8 +153,8 @@ route_write_flat(void *arg, const void *bytes, uint64 n)
 	appendBinaryStringInfo(arg, bytes, (int) n);
 }
 
-void
-sift_ent_route_write_stream(SiftScopeWrite *out, SiftEntHome *h, uint64 n, uint64 max_part_gen)
+static void
+write_route_body(SiftScopeWrite *out, SiftEntHome *h, uint64 n, uint64 max_part_gen, uint16 hdr_flags)
 {
 	uint64		u = 0,
 				nent = 0,
@@ -139,7 +162,7 @@ sift_ent_route_write_stream(SiftScopeWrite *out, SiftEntHome *h, uint64 n, uint6
 	uint32		nkeys = 0,
 				overflow = 0;
 	int64	   *keys;
-	SiftEntRouteHeader hd = {SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, 0, 0, 0, 0, 0, max_part_gen};
+	SiftEntRouteHeader hd = {SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, hdr_flags, 0, 0, 0, 0, max_part_gen};
 
 	if (n > 0)
 		qsort(h, n, sizeof(*h), home_cmp);
@@ -225,11 +248,24 @@ sift_ent_route_write_stream(SiftScopeWrite *out, SiftEntHome *h, uint64 n, uint6
 }
 
 void
+sift_ent_route_write_stream(SiftScopeWrite *out, SiftEntHome *h, uint64 n, uint64 max_part_gen)
+{
+	write_route_body(out, h, n, max_part_gen, 0);
+}
+
+void
 sift_ent_route_write(StringInfo out, SiftEntHome *h, uint64 n, uint64 max_part_gen)
 {
 	SiftScopeWrite local = {.append = route_write_flat, .arg = out, .len = (uint64) out->len};
 
 	sift_ent_route_write_stream(&local, h, n, max_part_gen);
+}
+
+static uint64
+route_base_len(const SiftEntRouteHeader *h)
+{
+	return sizeof(*h) + 8 * ((uint64) h->nhome_keys + h->nfences + h->nentities) + pad8((uint64) 4 * h->nentities) +
+		pad8((uint64) 4 * h->noverflow);
 }
 
 static bool
@@ -240,12 +276,24 @@ view_open(const SiftScopeSection *s, RouteView *v)
 	if (s->len < sizeof(v->h))
 		return false;
 	sift_scope_bytes_read(s, 0, sizeof(v->h), &v->h);
-	if (v->h.magic != SIFT_ENT_ROUTE_MAGIC || v->h.version != SIFT_ENT_ROUTE_VER || v->h.flags != 0 ||
+	if (v->h.magic != SIFT_ENT_ROUTE_MAGIC || v->h.version != SIFT_ENT_ROUTE_VER ||
+		(v->h.flags & ~SIFT_ENT_ROUTE_HAS_PARTS) != 0 ||
 		v->h.nfences != ((uint64) v->h.nentities + SIFT_ENT_ROUTE_FENCE - 1) / SIFT_ENT_ROUTE_FENCE)
 		return false;
-	len = sizeof(v->h) + 8 * ((uint64) v->h.nhome_keys + v->h.nfences + v->h.nentities) + pad8((uint64) 4 * v->h.nentities) +
-		pad8((uint64) 4 * v->h.noverflow);
-	if (len != s->len)
+	len = route_base_len(&v->h);
+	if (v->h.flags & SIFT_ENT_ROUTE_HAS_PARTS)
+	{
+		SiftEntRoutePartsHdr ph;
+		uint64		tail;
+
+		if (len + sizeof(ph) > s->len)
+			return false;
+		sift_scope_bytes_read(s, len, sizeof(ph), &ph);
+		tail = sizeof(ph) + (uint64) ph.nparts * sizeof(uint64) + (uint64) ph.nentries * sizeof(SiftEntRoutePartTriple);
+		if (ph.magic != SIFT_ENT_ROUTE_PARTS_MAGIC || len + pad8(tail) != s->len)
+			return false;
+	}
+	else if (len != s->len)
 		return false;
 	v->s = s;
 	v->keys = sizeof(v->h);
@@ -514,4 +562,245 @@ sift_ent_route_merge(const SiftScopeSection *a, const SiftScopeSection *b, uint6
 	SiftScopeWrite local = {.append = route_write_flat, .arg = out, .len = (uint64) out->len};
 
 	sift_ent_route_merge_stream(&local, a, b, max_part_gen);
+}
+
+static int
+part_rec_cmp(const void *a, const void *b)
+{
+	const SiftEntRoutePartRec *x = a,
+			   *y = b;
+
+	if (x->entity_id != y->entity_id)
+		return x->entity_id < y->entity_id ? -1 : 1;
+	if (x->home != y->home)
+		return x->home < y->home ? -1 : 1;
+	return (x->part_gen > y->part_gen) - (x->part_gen < y->part_gen);
+}
+
+static uint32
+u64_index(const uint64 *v, uint32 n, uint64 x)
+{
+	uint32		lo = 0,
+				hi = n;
+
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+
+		if (v[mid] < x)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	SIFT_INVARIANT(lo < n && v[lo] == x, "scope route: part_gen missing from table");
+	return lo;
+}
+
+static uint32
+i64_index(const int64 *v, uint32 n, int64 x)
+{
+	uint32		lo = 0,
+				hi = n;
+
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+
+		if (v[mid] < x)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	SIFT_INVARIANT(lo < n && v[lo] == x, "scope route: home key missing from table");
+	return lo;
+}
+
+void
+sift_ent_route_write_parts(SiftScopeWrite *out, SiftEntRoutePartRec *recs, uint64 n, uint64 max_part_gen)
+{
+	SiftEntHome *homes;
+	uint64		u = 0,
+				nh = 0;
+	uint64	   *pgens;
+	uint32		np = 0;
+	SiftEntRoutePartsHdr ph = {.magic = SIFT_ENT_ROUTE_PARTS_MAGIC};
+	int64	   *keys,
+			   *eids;
+	uint32		nk = 0,
+				ne = 0,
+				e_idx = 0;
+
+	if (n == 0)
+	{
+		SiftEntRouteHeader hd = {SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_ENT_ROUTE_HAS_PARTS, 0, 0, 0, 0, max_part_gen};
+
+		sift_scope_write(out, &hd, sizeof(hd));
+		sift_scope_write(out, &ph, sizeof(ph));
+		sift_scope_write_pad(out);
+		return;
+	}
+	qsort(recs, n, sizeof(*recs), part_rec_cmp);
+	for (uint64 i = 0; i < n; i++)
+		if (i == 0 || part_rec_cmp(&recs[i - 1], &recs[i]) != 0)
+			recs[u++] = recs[i];
+	n = u;
+	homes = MemoryContextAllocHuge(CurrentMemoryContext, (Size) n * sizeof(*homes));	/* check-memory: allow bounded by route part provenance */
+	pgens = MemoryContextAllocHuge(CurrentMemoryContext, (Size) n * sizeof(uint64));	/* check-memory: allow bounded by route part provenance */
+	keys = MemoryContextAllocHuge(CurrentMemoryContext, (Size) n * sizeof(int64));	/* check-memory: allow bounded by route part provenance */
+	eids = MemoryContextAllocHuge(CurrentMemoryContext, (Size) n * sizeof(int64));	/* check-memory: allow bounded by route part provenance */
+	for (uint64 i = 0; i < n; i++)
+	{
+		if (nh == 0 || homes[nh - 1].entity_id != recs[i].entity_id || homes[nh - 1].home != recs[i].home)
+			homes[nh++] = (SiftEntHome) {recs[i].entity_id, recs[i].home};
+		pgens[i] = recs[i].part_gen;
+		keys[i] = recs[i].home;
+		if (ne == 0 || eids[ne - 1] != recs[i].entity_id)
+			eids[ne++] = recs[i].entity_id;
+	}
+	qsort(pgens, n, sizeof(uint64), sift_cmp_u64);
+	for (uint64 i = 0; i < n; i++)
+		if (np == 0 || pgens[np - 1] != pgens[i])
+			pgens[np++] = pgens[i];
+	qsort(keys, n, sizeof(int64), sift_cmp_i64);
+	for (uint64 i = 0; i < n; i++)
+		if (nk == 0 || keys[nk - 1] != keys[i])
+			keys[nk++] = keys[i];
+
+	write_route_body(out, homes, nh, max_part_gen, SIFT_ENT_ROUTE_HAS_PARTS);
+	ph.nparts = np;
+	ph.nentries = (uint32) n;
+	sift_scope_write(out, &ph, sizeof(ph));
+	sift_scope_write(out, pgens, (uint64) np * sizeof(uint64));
+	for (uint64 i = 0; i < n; i++)
+	{
+		while (e_idx + 1 < ne && eids[e_idx] < recs[i].entity_id)
+			e_idx++;
+		SiftEntRoutePartTriple tr = {
+			.entity_idx = e_idx,
+			.home_idx = i64_index(keys, nk, recs[i].home),
+			.part_idx = u64_index(pgens, np, recs[i].part_gen)
+		};
+
+		sift_scope_write(out, &tr, sizeof(tr));
+	}
+	sift_scope_write_pad(out);
+	pfree(homes);
+	pfree(pgens);
+	pfree(keys);
+	pfree(eids);
+}
+
+static bool
+gen_in_sorted(const uint64 *sorted, uint32 n, uint64 g)
+{
+	return n > 0 && bsearch(&g, sorted, n, sizeof(uint64), sift_cmp_u64) != NULL;
+}
+
+static uint32
+extract_part_recs(const SiftScopeSection *sec, const uint64 *retired_gens, uint32 nretired, uint64 fallback_gen,
+				  SiftEntRoutePartRec **out, uint64 *n, uint64 *cap)
+{
+	RouteView	v;
+	uint64	   *ret_sorted = NULL;
+
+	if (sec == NULL || sec->len == 0 || !view_open(sec, &v))
+		return 0;
+	if (nretired > 0)
+	{
+		ret_sorted = memcpy(palloc(nretired * sizeof(uint64)), retired_gens, nretired * sizeof(uint64));
+		qsort(ret_sorted, nretired, sizeof(uint64), sift_cmp_u64);
+	}
+	if (v.h.flags & SIFT_ENT_ROUTE_HAS_PARTS)
+	{
+		uint64		tail_off = route_base_len(&v.h);
+		SiftEntRoutePartsHdr ph;
+		uint64	   *pgens;
+		bool	   *is_ret;
+		int64	   *keys,
+				   *eids;
+		SiftEntRoutePartTriple *tr;
+		uint32		added = 0;
+
+		sift_scope_bytes_read(sec, tail_off, sizeof(ph), &ph);
+		pgens = palloc(Max(ph.nparts, 1) * sizeof(uint64));
+		is_ret = palloc0(Max(ph.nparts, 1));
+		keys = palloc(Max(v.h.nhome_keys, 1) * sizeof(int64));
+		eids = MemoryContextAllocHuge(CurrentMemoryContext, Max(v.h.nentities, 1) * sizeof(int64));	/* check-memory: allow bounded by old route section */
+		tr = MemoryContextAllocHuge(CurrentMemoryContext, Max(ph.nentries, 1) * sizeof(SiftEntRoutePartTriple));	/* check-memory: allow bounded by old route section */
+
+		if (ph.nparts > 0)
+			sift_scope_bytes_read(sec, tail_off + sizeof(ph), (uint64) ph.nparts * sizeof(uint64), pgens);
+		for (uint32 i = 0; i < ph.nparts; i++)
+			is_ret[i] = gen_in_sorted(ret_sorted, nretired, pgens[i]);
+		if (v.h.nhome_keys > 0)
+			sift_scope_bytes_read(sec, v.keys, (uint64) v.h.nhome_keys * sizeof(int64), keys);
+		if (v.h.nentities > 0)
+			sift_scope_bytes_read(sec, v.ids, (uint64) v.h.nentities * sizeof(int64), eids);
+		if (ph.nentries > 0)
+			sift_scope_bytes_read(sec, tail_off + sizeof(ph) + (uint64) ph.nparts * sizeof(uint64),
+								  (uint64) ph.nentries * sizeof(SiftEntRoutePartTriple), tr);
+
+		if (*n + ph.nentries > *cap)
+		{
+			*cap = Max(*cap * 2, *n + ph.nentries);
+			*out = *out == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) *cap * sizeof(**out)) :	/* check-memory: allow bounded by route delta merge */
+				repalloc_huge(*out, (Size) *cap * sizeof(**out));	/* check-memory: allow bounded by route delta merge */
+		}
+		for (uint32 i = 0; i < ph.nentries; i++)
+			if (!is_ret[tr[i].part_idx])
+			{
+				(*out)[(*n)++] = (SiftEntRoutePartRec) {
+					.entity_id = eids[tr[i].entity_idx],
+					.home = keys[tr[i].home_idx],
+					.part_gen = pgens[tr[i].part_idx]
+				};
+				added++;
+			}
+		pfree(pgens);
+		pfree(is_ret);
+		pfree(keys);
+		pfree(eids);
+		pfree(tr);
+		if (ret_sorted != NULL)
+			pfree(ret_sorted);
+		return added;
+	}
+	else
+	{
+		SiftEntHome *eh = NULL;
+		uint64		neh = 0,
+					eh_cap = 0;
+
+		view_expand(&v, &eh, &neh, &eh_cap);
+		if (*n + neh > *cap)
+		{
+			*cap = Max(*cap * 2, *n + neh);
+			*out = *out == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) *cap * sizeof(**out)) :	/* check-memory: allow bounded by route delta merge */
+				repalloc_huge(*out, (Size) *cap * sizeof(**out));	/* check-memory: allow bounded by route delta merge */
+		}
+		for (uint64 i = 0; i < neh; i++)
+			(*out)[(*n)++] = (SiftEntRoutePartRec) {eh[i].entity_id, eh[i].home, fallback_gen};
+		if (eh != NULL)
+			pfree(eh);
+		if (ret_sorted != NULL)
+			pfree(ret_sorted);
+		return (uint32) neh;
+	}
+}
+
+void
+sift_ent_route_delta_merge(SiftScopeWrite *out, const SiftScopeSection *old_sec,
+						   const SiftScopeSection *new_sec,
+						   const uint64 *retired_gens, uint32 nretired,
+						   uint64 max_part_gen)
+{
+	SiftEntRoutePartRec *all = NULL;
+	uint64		n = 0,
+				cap = 0;
+
+	extract_part_recs(old_sec, retired_gens, nretired, max_part_gen, &all, &n, &cap);
+	extract_part_recs(new_sec, NULL, 0, max_part_gen, &all, &n, &cap);
+	sift_ent_route_write_parts(out, all, n, max_part_gen);
+	if (all != NULL)
+		pfree(all);
 }

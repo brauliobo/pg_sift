@@ -341,33 +341,6 @@ in_ranges(const Range *r, uint32 n, uint32 g)
 	return lo < n && g >= r[lo].lo;
 }
 
-/* The route of a compaction is made again from the granules of the parts that stay: the homes of the ones a rebuilt node does not pass over are noted alone */
-static void
-route_homes_pass(SiftRefreshJob *job, uint32 nold_parts, const uint32 *passed, uint32 npassed)
-{
-	uint32	   *homes = palloc(sizeof(uint32) * Max(job->all_lo, 1));
-	uint32		n = 0,
-				p = 0;
-
-	for (uint32 i = 0; i < nold_parts; i++)
-	{
-		const SiftScopePartMapEntry *part = &job->parts[i];
-
-		if (part->part_gen == 0)
-			continue;
-		for (uint32 g = part->base_granule_idx; g < part->base_granule_idx + part->ngranules; g++)
-		{
-			while (p < npassed && passed[p] < g)
-				p++;
-			if (!(p < npassed && passed[p] == g))
-				homes[n++] = g;
-		}
-	}
-	job->route_rebuild = true;
-	job->homes_pass = homes;
-	job->nhomes_pass = n;
-}
-
 static int
 zone_cmp(const void *a, const void *b)
 {
@@ -601,8 +574,8 @@ sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 		pass[npass++] = g;
 	job.pass = pass;
 	job.npass = npass;
-	if (old->ent_route.len != 0)
-		route_homes_pass(&job, old->hdr.nparts, pass, npass - (job.all_hi - job.all_lo));
+	job.retired_gens = swap->old_gens;
+	job.nretired_gens = swap->nold;
 	sift_refresh_run(&job, src, out, stats);
 	sift_spm_free(job.sub);
 }
@@ -729,8 +702,8 @@ sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 		pass[npass++] = g;
 	job.pass = pass;
 	job.npass = npass;
-	if (old->ent_route.len != 0 && (swap->nold > 0 || swap->nadded > 0))
-		route_homes_pass(&job, old->hdr.nparts, pass, npass - (job.all_hi - job.all_lo));
+	job.retired_gens = swap->old_gens;
+	job.nretired_gens = swap->nold;
 	sift_refresh_run(&job, src, out, stats);
 	sift_spm_free(job.sub);
 }

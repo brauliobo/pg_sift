@@ -116,7 +116,24 @@ sift_mf_apply_updates(Relation rel, const SiftPartitionEntry *ent, SiftPartDesc 
 		sift_mf_check_added(rel, ent, &e->update_parts[i]);
 		if (e->expect_parts != NULL)
 			check_expected(rel, &parts[at], &e->expect_parts[i]);
-		parts[at] = e->update_parts[i];
+		{
+			SiftPartDesc prev = parts[at];
+			SiftPartDesc upd = e->update_parts[i];
+
+			if (!(upd.section_flags & SIFT_PART_DESC_EXACT_MASK) && (prev.section_flags & SIFT_PART_DESC_EXACT_MASK))
+			{
+				upd.section_flags |= SIFT_PART_DESC_EXACT_MASK;
+				upd.variant_exact_mask = prev.variant_exact_mask;
+			}
+			if (!(upd.section_flags & SIFT_PART_DESC_MEMBER_BLOOM) && (prev.section_flags & SIFT_PART_DESC_MEMBER_BLOOM))
+			{
+				upd.section_flags |= SIFT_PART_DESC_MEMBER_BLOOM;
+				upd.member_min = prev.member_min;
+				upd.member_max = prev.member_max;
+				memcpy(upd.member_bloom, prev.member_bloom, sizeof(upd.member_bloom));
+			}
+			parts[at] = upd;
+		}
 	}
 }
 

@@ -197,6 +197,33 @@ sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan 
 	SIFT_INVARIANT(n <= BATCH_MAX, "scope entity: a batch of %u members", n);
 	if (n == 0)
 		return;
+	if (!p->any_dirty && p->meta != NULL && (p->meta->hdr.flags & SIFT_SMETA_ENTITY_MONTH) &&
+		p->meta->entity_month.len > 0 && !sift_f2s_is_table(p->store))
+	{
+		int32		mo_lo = INT32_MIN,
+					mo_hi = INT32_MAX;
+		bool		span_ok = span.all;
+
+		if (!span.all)
+		{
+			mo_lo = sift_scope_month_of(span.lo);
+			mo_hi = sift_scope_month_of(span.hi - 1);
+			span_ok = (span.lo <= sift_scope_month_start(mo_lo)) && (span.hi >= sift_scope_month_end(mo_hi));
+		}
+		if (span_ok)
+		{
+			const bool	incl_excl = p->excl_leaf < 0;
+
+			for (uint32 i = 0; i < n; i++)
+			{
+				sift_scube_init(&out[i], p->sc->shape);
+				has[i] = sift_scope_entity_month_cube(p->meta, members[i], mo_lo, mo_hi, true, incl_excl, p->sc->shape, &out[i]);
+				if (!has[i])
+					sift_scube_free(&out[i]);
+			}
+			return;
+		}
+	}
 	if (mem != NULL)
 		sift_f2s_mem_hold(mem);
 	for (uint32 i = 0; i < n; i++)

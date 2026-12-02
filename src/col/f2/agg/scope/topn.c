@@ -95,17 +95,23 @@ gained_rank(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, int64 cut)
 static bool
 time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, bool stored)
 {
-	SiftScopeQueryNeeds q = {.month = SIFT_SCOPE_NO_MONTH,.has_need = true,.need = sift_f2_scope_need(sc)};
+	SiftScopeQueryNeeds q = {
+		.month = SIFT_SCOPE_NO_MONTH,
+		.has_need = true,
+		.need = sift_f2_scope_need(sc),
+		.unfiltered_excl = !stored && (sc->meta.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0
+	};
 	SiftScopeCubeAcc c;
 	int32	   *months;
 	uint32		nm;
 	uint64		all,
 				in_months = 0;
 	bool		exact;
+	bool		dual_unfiltered = !stored && (sc->meta.hdr.flags & SIFT_SMETA_DUAL_EXCL) && !(sc->meta.hdr.flags & SIFT_SMETA_NULL_FILTERED);
 
 	if (root == NULL || (stored && (sc->nchanged > 0 || sc->entity.added_cube != NULL)))
 		return false;
-	if (sc->nchanged == 0 && (root->flags & SIFT_L2_NULL_TIME_KNOWN))
+	if (sc->nchanged == 0 && (root->flags & SIFT_L2_NULL_TIME_KNOWN) && (!dual_unfiltered || sc->meta.excl.len == 0))
 		return !(root->flags & SIFT_L2_HAS_NULL_TIME) && !sift_f2_scope_added_null_time(sc, key);
 	if (stored)
 		all = root->row_count;

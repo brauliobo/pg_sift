@@ -7,6 +7,7 @@
 #include "access/xact.h"
 
 #include "col/f2/cube/mask.h"
+#include "col/f2/scope/hot_cache.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/tier/host.h"
@@ -35,7 +36,7 @@ static bool
 collect_granule(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, struct GoneGranule **gran, uint32 *ngran, uint32 *cap, uint64 max, uint32 *total)
 {
 	const uint16 *rows;
-	uint32		n = sift_f2s_granule_excl(p, s, g, &rows);
+	uint32		n = sift_f2s_granule_gone(p, s, g, &rows);
 
 	if (n == 0)
 		return true;
@@ -67,10 +68,13 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 
 		if (s->part_gen == 0 || !sift_rmask_want_span(&mask, s->base, s->ng) || !sift_f2s_slot_dirty(p, s))
 			continue;
-		if (!s->unseen && (p->excl_leaf < 0 || !sift_f2s_slot_excl(p, s)))
+		if (!s->unseen && !p->need_summary_excl)
 		{
 			const SiftDv *dv;
 
+			if (!p->gone_span.all && (s->d.section_flags & SIFT_PART_DESC_DV_META) &&
+				(s->d.dv_nrows == 0 || s->d.dv_time_max < p->gone_span.lo || s->d.dv_time_min >= p->gone_span.hi))
+				continue;
 			(void) sift_f2s_slot_dv(p, s, 0);
 			dv = s->dv;
 			if (dv == NULL)
@@ -137,11 +141,13 @@ gone_rows(SiftF2ScopeParts *p, const struct GoneGranule *gran, uint32 ngran, uin
 		MemoryContextReset(p->gcx);
 		old = MemoryContextSwitchTo(p->gcx);
 		sift_f2s_slot_part(p, gran[k].s)->read_page = page;
+		r.want_filter = p->meta_excl_covered;
 		sift_f2s_decode_rows(p, gran[k].s, gran[k].g, gran[k].rows, gran[k].n, false, &r);
 		MemoryContextSwitchTo(old);
 		sift_f2s_rowset_room(a, gran[k].n);
 		for (uint32 i = 0; i < gran[k].n; i++)
-			sift_f2s_rowset_append(a, &r, i, gran[k].rows[i]);
+			if (r.excluded == NULL || !r.excluded[i])
+				sift_f2s_rowset_append(a, &r, i, gran[k].rows[i]);
 	}
 	sift_f2s_rowset_finish(p, a);
 	return a;
@@ -250,12 +256,40 @@ sift_f2_scope_prepare_exclusions(SiftF2Scope *sc, SiftScopeSpan span)
 	SiftF2ScopeParts *p = sc->entity.arg;
 
 	p->gone_span = span;
+	if (!p->any_dirty)
+	{
+		p->gone_read = true;
+		return true;
+	}
 	if (p->excl_leaf < 0)
 		return true;
 	if (cache_covers_exclusions(p, span))
 		return true;
 	gone_open(p);
 	return !p->gone_many;
+}
+
+SiftScopeGone
+sift_f2s_gone_span_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out)
+{
+	bool		have;
+
+	if (!p->any_dirty)
+		return SIFT_GONE_NONE;
+	if (!p->gone_read)
+	{
+		if (p->gone_span.all || (!span.all && p->gone_span.lo <= span.lo && span.hi <= p->gone_span.hi))
+			gone_open(p);
+		else
+		{
+			p->gone_span = span;
+			gone_open(p);
+		}
+	}
+	if (p->gone_many)
+		return SIFT_GONE_ABORT;
+	have = p->gone != NULL && sift_f2s_rowset_cube(p, p->gone, scope_key, span, out);
+	return have ? SIFT_GONE_ROWS : SIFT_GONE_NONE;
 }
 
 SiftScopeGone

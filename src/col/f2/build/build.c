@@ -32,6 +32,7 @@
 #include "col/f2/connect.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delete.h"
+#include "col/f2/scope/hot_cache.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
 #include "col/f2/tier/host.h"
@@ -744,6 +745,7 @@ sift_f2_forget_file(Relation rel)
 	sift_uniq_parts_forget(loc);
 	sift_uniq_slab_forget(loc);
 	sift_uniq_shm_release(loc);
+	sift_scope_hot_cache_forget(loc);
 }
 
 IndexBuildResult *
