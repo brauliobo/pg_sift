@@ -218,6 +218,7 @@ compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEn
 	SiftMaintStep step = SIFT_MSTEP_DONE;
 	bool		progress;
 
+	LockPage(rel, SIFT_COMPACT_LOCK_BLKNO(initial->part_id), ExclusiveLock);
 	do
 	{
 		MemoryContext old = MemoryContextSwitchTo(plan_cx);
@@ -228,6 +229,7 @@ compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEn
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(plan_cx);
 	} while (progress && step == SIFT_MSTEP_DONE);
+	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(initial->part_id), ExclusiveLock);
 	MemoryContextDelete(plan_cx);
 	return step;
 }
