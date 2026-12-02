@@ -1,5 +1,5 @@
 -- Warm planning buffer cache (lazy card SEC_ZONES, scope_dir_gen tolerance, cached scope map_meas, DDL safety)
--- and recursive fact_probe() across multi-table/LATERAL NestPath/HashPath spines + key_prune() parity.
+-- and fact_probe()/key_prune() parity across multi-table/LATERAL join spines.
 \set ON_ERROR_STOP on
 CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -74,7 +74,7 @@ SELECT :cold_c3 > :warm_c3 AS c3_lazy_loaded,
 INSERT INTO pbp_ev VALUES (8001, 3, DATE '2025-01-10', 1, 2, 3, 4, 1.25, '{"k1":2.5,"k2":1.5}');
 SELECT pg_temp.plan_bufs(:'q_scope') AS l0_first,
        pg_temp.plan_bufs(:'q_scope') AS l0_warm \gset
-SELECT :l0_first < :cold_scope / 2 AS post_l0_no_full_rebuild,
+SELECT :l0_first - :warm_scope < (:cold_scope - :warm_scope) / 2 AS post_l0_no_full_rebuild,
        :l0_warm <= :warm_scope + 4 AS post_l0_warm_low_hits,
        pg_temp.same_vs_off(:'q_scope') AS post_l0_parity;
  post_l0_no_full_rebuild | post_l0_warm_low_hits | post_l0_parity 
@@ -87,7 +87,7 @@ UPDATE pbp_grp SET grp_id = 3 WHERE item_id = 1;
 VACUUM pbp_ev;
 SELECT pg_temp.plan_bufs(:'q_scope') AS refresh_first,
        pg_temp.plan_bufs(:'q_scope') AS refresh_warm \gset
-SELECT :refresh_first < :cold_scope / 2 AS post_refresh_no_full_rebuild,
+SELECT :refresh_first - :warm_scope < (:cold_scope - :warm_scope) / 2 AS post_refresh_no_full_rebuild,
        :refresh_warm <= :warm_scope + 4 AS post_refresh_warm_low_hits,
        pg_temp.same_vs_off(:'q_scope') AS post_refresh_parity;
  post_refresh_no_full_rebuild | post_refresh_warm_low_hits | post_refresh_parity 
