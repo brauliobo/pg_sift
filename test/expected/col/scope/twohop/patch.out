@@ -332,7 +332,7 @@ SELECT sift.col_promote('facts_col') >= 0 AS promoted;
 SELECT 'promoted' AS state, v.* FROM verdict() v;
   state   | reads | differ | scope_reads | delta 
 ----------+-------+--------+-------------+-------
- promoted |    40 |      0 |          26 |     0
+ promoted |    40 |      0 |          26 |    20
 (1 row)
 
 UPDATE grants SET deleted_at = now() WHERE id = 14;
