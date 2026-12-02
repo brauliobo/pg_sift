@@ -190,8 +190,11 @@ key_members(ScopeScanState *st, ScopeScanSource *src, EState *estate, const Datu
 	if (nkeys == 0)
 		return;
 	src->ops->scope->key_members(src->heap, src->rel, src->spec->ord, estate->es_snapshot, st->key_type, keys, nkeys, att->atttypid, src->keys, src->nkeys, st->gcx, m, &src->router);
-	for (uint32 i = 0; i < m->n; i++)
-		src->pairs += m->nkeys[i];
+	if (m->n > 0 && m->member == NULL)
+		src->pairs = m->n;
+	else
+		for (uint32 i = 0; i < m->n; i++)
+			src->pairs += m->nkeys[i];
 	st->members += src->pairs;
 }
 
@@ -467,13 +470,23 @@ source_price(const ScopeScanSource *source)
 	return source->open + share * source->body + parts * source->part_cost + source->out;
 }
 
+#define SCOPE_HASH_MEMBERS_MIN 4096
+
+static bool
+use_hash_filter(const ScopeScanSource *source)
+{
+	const bool	unnest = source->scan_spec->ext != NULL && source->scan_spec->ext->unnest;
+
+	return source->members.n > SCOPE_HASH_MEMBERS_MIN && !source->spec->is_table && !unnest;
+}
+
 static uint64
 weight_capacity(const ScopeScanSource *source)
 {
 	const uint64 n = source->members.n;
 	const bool	unnest = source->scan_spec->ext != NULL && source->scan_spec->ext->unnest;
 
-	return n > 0 && (source->spec->is_table || unnest || (!source->spec->once && source->pairs > n)) ?
+	return n > 0 && (source->spec->is_table || unnest || use_hash_filter(source) || (!source->spec->once && source->pairs > n)) ?
 		Min(pg_nextpower2_64(2 * n), UINT64CONST(1) << 32) : 0;
 }
 
@@ -482,8 +495,14 @@ member_bytes(const ScopeScanSource *source, Size *array_bytes)
 {
 	const SiftScopeMembers *m = &source->members;
 	const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(source->rel), source->spec->member_col - 1);
+	const bool	hash_only = source->spec->is_table || use_hash_filter(source);
 	Size		elem = 0;
 
+	if (m->n > 0 && m->member == NULL)
+	{
+		*array_bytes = 0;
+		return (Size) m->n * (sizeof(Datum) + sizeof(uint32));
+	}
 	if (!att->attbyval)
 	{
 		for (uint32 i = 0; i < m->n; i++)
@@ -492,9 +511,9 @@ member_bytes(const ScopeScanSource *source, Size *array_bytes)
 			elem = att_align_nominal(elem, att->attalign);
 		}
 	}
-	else if (!source->spec->is_table)
+	else if (!hash_only)
 		elem = (Size) m->n * att_align_nominal(att->attlen, att->attalign);
-	*array_bytes = source->spec->is_table ? 0 : elem;
+	*array_bytes = hash_only ? 0 : elem;
 	return (Size) m->n * (sizeof(Datum) + sizeof(uint32)) + (att->attbyval ? 0 : elem) +
 		(Size) weight_capacity(source) * sizeof(SiftScopeMemberWeight);
 }
@@ -534,6 +553,12 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 			source->ops->jsonb->unnest_run(spec, st->group, source->rel, NULL, NULL, 0, estate->es_snapshot, source->router, &st->stats, NULL);
 		else
 			source->ops->zone->scan_table(spec, st->group, source->rel, source->table_quals, estate->es_snapshot, NULL, 0, &st->stats, NULL, NULL, NULL);
+		return;
+	}
+	/* Large member sets stream via the hash filter without materializing a huge PG ArrayType */
+	if (use_hash_filter(source))
+	{
+		source->ops->zone->scan_run(spec, st->group, source->heap, source->rel, source->keys, source->nkeys, estate->es_snapshot, NULL, 0, source->router, &st->stats, NULL, NULL, NULL);
 		return;
 	}
 	ArrayType  *members = construct_array(m->member, m->n, att->atttypid, att->attlen, att->attbyval, att->attalign);
