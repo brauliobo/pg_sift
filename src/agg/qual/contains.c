@@ -18,9 +18,11 @@
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/jsonb.h"
+#include "utils/jsonpath.h"
 #include "utils/lsyscache.h"
 #include "utils/numeric.h"
 
+#include "agg/jsonpath.h"
 #include "agg/qual/contains.h"
 #include "col/col.h"
 #include "col/am.h"
@@ -296,6 +298,198 @@ lower_negated(Lower *l, const Expr *clause)
 	return true;
 }
 
+/* ---------------------------------------------------------------------------
+ * doc @? 'strict $.k1..kn ? (@ == literal)' (or !=) and jsonb_path_exists(doc, .., silent => true), read for their truth
+ *
+ * In strict mode the path names a value only where the document and every key before the last are objects (else an error that @? and silent make NULL): exactly the rows whose leaf of
+ * k1..kn holds a value. The filter compares it with the literal: of one JSON type by value, of two types it holds only for != with a null on one side (an array or an object compares only with a
+ * null). The leaves decide every row: the JSON type, the text of a string or a boolean, the integer of an integer leaf (a number it does not hold is no integer of its range: never equal to a literal of that range).
+ * A lax path unwraps the arrays of a document the leaves do not see, and an order of numbers needs the number a leaf may not hold: both stay PostgreSQL's.
+ * ------------------------------------------------------------------------- */
+
+typedef struct PathTest
+{
+	List	   *keys;
+	bool		ne;
+	Lit			lit;
+} PathTest;
+
+static bool
+is_current(JsonPathItem *v)
+{
+	return v->type == jpiCurrent && !jspHasNext(v);
+}
+
+/* the keys and the literal of a strict path $.k1..kn ? (@ == literal), != or the literal first, n >= 1 */
+static bool
+path_test(const JsonPath *jp, const Jsonb *vars, PathTest *t)
+{
+	JsonPathItem v,
+				next,
+				cmp,
+				lhs,
+				rhs;
+	bool		more;
+
+	if (jp->header & JSONPATH_LAX)
+		return false;
+	jspInit(&v, unconstify(JsonPath *, jp));
+	t->keys = NIL;
+	while ((more = jspGetNext(&v, &next)) && next.type == jpiKey)
+	{
+		int32		len;
+		const char *key = jspGetString(&next, &len);
+
+		t->keys = lappend(t->keys, makeString(pnstrdup(key, len)));
+		v = next;
+	}
+	if (!more || v.type == jpiRoot || next.type != jpiFilter || jspHasNext(&next))
+		return false;
+	jspGetArg(&next, &cmp);
+	if (cmp.type != jpiEqual && cmp.type != jpiNotEqual)
+		return false;
+	t->ne = cmp.type == jpiNotEqual;
+	jspGetLeftArg(&cmp, &lhs);
+	jspGetRightArg(&cmp, &rhs);
+	return (is_current(&lhs) && jsonpath_lit(&rhs, vars, &t->lit)) || (is_current(&rhs) && jsonpath_lit(&lhs, vars, &t->lit));
+}
+
+static bool
+const_true(const Node *n)
+{
+	n = strip_relabel(unconstify(Node *, n));
+	return IsA(n, Const) && !((const Const *) n)->constisnull && DatumGetBool(((const Const *) n)->constvalue);
+}
+
+/* the document, the path constant and the vars constant of @? or of a silent jsonb_path_exists (NULL: not one this file lowers) */
+static const JsonPath *
+path_call(const Expr *e, const Expr **doc, const Jsonb **vars)
+{
+	const List *args = IsA(e, OpExpr) ? ((const OpExpr *) e)->args : IsA(e, FuncExpr) ? ((const FuncExpr *) e)->args : NIL;
+	const Oid	fid = IsA(e, OpExpr) ? get_opcode(((const OpExpr *) e)->opno) : IsA(e, FuncExpr) ? ((const FuncExpr *) e)->funcid : InvalidOid;
+	const Const *path;
+	bool		ok = true;
+
+	if (!((fid == F_JSONB_PATH_EXISTS_OPR && list_length(args) == 2) || (fid == F_JSONB_PATH_EXISTS && list_length(args) == 4 && const_true(lfourth(args)))))
+		return NULL;
+	*vars = list_length(args) == 4 ? jsonpath_vars(lthird(args), &ok) : NULL;
+	path = (const Const *) strip(lsecond(args));
+	*doc = linitial(args);
+	return ok && IsA(path, Const) && !path->constisnull ? DatumGetJsonPathP(path->constvalue) : NULL;
+}
+
+static Expr *
+not_null(Expr *e)
+{
+	NullTest   *nt = makeNode(NullTest);
+
+	*nt = (NullTest) {.xpr.type = T_NullTest,.arg = e,.nulltesttype = IS_NOT_NULL,.location = -1};
+	return (Expr *) nt;
+}
+
+/* v <> value, or v = value */
+static Expr *
+compare(Var *v, bool ne, Datum value)
+{
+	OpExpr	   *e = (OpExpr *) equals(v, value);
+
+	if (ne)
+	{
+		e->opno = get_negator(e->opno);
+		e->opfuncid = InvalidOid;
+		set_opfuncid(e);
+	}
+	return (Expr *) e;
+}
+
+typedef struct PathCase
+{
+	Lower	   *l;
+	int			leaf;
+	CaseExpr   *c;
+} PathCase;
+
+static void
+arm(PathCase *pc, const char *type, Expr *cond, Expr *result)
+{
+	CaseWhen   *w = makeNode(CaseWhen);
+	Expr	   *is_type = equals(vatt(pc->l, SIFT_AGG_JTYPE_VATT, pc->leaf, TEXTOID), CStringGetTextDatum(type));
+
+	w->expr = cond == NULL ? is_type : make_andclause(list_make2(is_type, cond));
+	w->result = result;
+	w->location = -1;
+	pc->c->args = lappend(pc->c->args, w);
+}
+
+/* the arms of the literal's own type: false when the leaf does not hold values of that type exactly */
+static bool
+own_arms(PathCase *pc, const PathTest *t)
+{
+	const SiftColDef *d = &sift_agg_rel_leaves(pc->l->rel)->cols[pc->leaf];
+	const bool	text_leaf = d->store == SIFT_COLS_STR || (d->store == SIFT_COLS_INT && d->type == SIFT_COLT_BOOL);
+	const bool	int_leaf = d->store == SIFT_COLS_INT && (d->type == SIFT_COLT_INT2 || d->type == SIFT_COLT_INT4 || d->type == SIFT_COLT_INT8);
+	int64		iv;
+
+	switch (t->lit.kind)
+	{
+		case 'z':
+			arm(pc, "null", NULL, (Expr *) makeBoolConst(!t->ne, false));
+			arm(pc, "array", NULL, (Expr *) makeBoolConst(t->ne, false));
+			arm(pc, "object", NULL, (Expr *) makeBoolConst(t->ne, false));
+			return true;
+		case 's':
+		case 'b':
+			if (!text_leaf)
+				return false;
+			arm(pc, t->lit.kind == 's' ? "string" : "boolean", NULL, compare(vatt(pc->l, SIFT_AGG_JTEXT_VATT, pc->leaf, TEXTOID), t->ne, t->lit.kind == 's' ?
+												  PointerGetDatum(cstring_to_text_with_len(t->lit.s, t->lit.len)) : CStringGetTextDatum(t->lit.b ? "true" : "false")));
+			return true;
+		default:
+			if (!int_leaf || !leaf_int(d, t->lit.num, &iv))
+				return false;
+			{
+				Var		   *held = vatt(pc->l, SIFT_AGG_JHELD_VATT, pc->leaf, INT8OID);
+
+				arm(pc, "number", not_null((Expr *) copyObject(held)), compare(held, t->ne, Int64GetDatum(iv)));
+				arm(pc, "number", NULL, (Expr *) makeBoolConst(t->ne, false));
+			}
+			return true;
+	}
+}
+
+static const char *
+lit_type(char kind)
+{
+	return kind == 's' ? "string" : kind == 'n' ? "number" : kind == 'b' ? "boolean" : "null";
+}
+
+/* CASE on the JSON type of the leaf: of the literal's type the comparison, of another scalar type whether it is != with a null, no value NULL */
+static bool
+lower_path_exists(Lower *l, const Expr *e)
+{
+	static const char *const scalars[] = {"string", "number", "boolean", "null"};
+	const Expr *doc;
+	const Jsonb *vars;
+	const JsonPath *jp = path_call(e, &doc, &vars);
+	PathTest	t;
+	List	   *path;
+	PathCase	pc = {.l = l};
+
+	if (jp == NULL || !path_test(jp, vars, &t) || !doc_path(l, doc, &path) || (pc.leaf = path_leaf(l, list_concat(path, t.keys))) < 0)
+		return false;
+	pc.c = makeNode(CaseExpr);
+	pc.c->casetype = BOOLOID;
+	pc.c->defresult = (Expr *) makeBoolConst(false, true);
+	pc.c->location = -1;
+	if (!own_arms(&pc, &t))
+		return false;
+	for (int i = 0; i < lengthof(scalars); i++)
+		if (strcmp(scalars[i], lit_type(t.lit.kind)) != 0)
+			arm(&pc, scalars[i], NULL, (Expr *) makeBoolConst(t.ne && (t.lit.kind == 'z' || strcmp(scalars[i], "null") == 0), false));
+	l->tests = list_make1(pc.c);
+	return true;
+}
+
 /* the containment, its NOT, or IS TRUE, IS FALSE or IS NOT TRUE of it */
 static bool
 lower_clause(Lower *l, const Expr *clause)
@@ -306,11 +500,11 @@ lower_clause(Lower *l, const Expr *clause)
 	if (is_notclause(e))
 		return lower_negated(l, get_notclausearg(e));
 	if (bt == NULL)
-		return lower_positive(l, e);
+		return lower_path_exists(l, e) || lower_positive(l, e);
 	switch (bt->booltesttype)
 	{
 		case IS_TRUE:
-			return lower_positive(l, bt->arg);
+			return lower_path_exists(l, strip(bt->arg)) || lower_positive(l, bt->arg);
 		case IS_FALSE:
 			return lower_negated(l, bt->arg);
 		case IS_NOT_TRUE:

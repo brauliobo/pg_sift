@@ -134,24 +134,58 @@ mark_changed(const SiftScopeMeta *m, const int64 *changed, uint32 nchanged, cons
 	}
 }
 
-void
-sift_scope_rmask_build(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeGranSource *src, const SiftScopeSpan *span, SiftScopeReadMask *out)
+static void
+rmask_new(const SiftScopeMeta *m, SiftScopeReadMask *out)
 {
 	const uint32 words = (uint32) ((m->hdr.total_granules + 63) / 64);
 
 	*out = (SiftScopeReadMask) {.n = (uint32) m->hdr.total_granules,.want = palloc0(sizeof(uint64) * Max(words, 1))};
-	for (uint32 i = 0; i < (nkeys > 0 ? nkeys : m->hdr.nkeys); i++)
+}
+
+static void
+mark_keys(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const SiftScopeSpan *span, SiftScopeReadMask *out)
+{
+	for (uint32 i = 0; i < nkeys; i++)
 	{
 		SiftScopeL2Root scratch;
-		const SiftScopeL2Root *r = nkeys > 0 ? sift_scope_l2_find(m, keys[i], &scratch) : sift_scope_root_at(m, i, &scratch);
+		const SiftScopeL2Root *r = sift_scope_l2_find(m, keys[i], &scratch);
 
 		if (r != NULL)
 			mark_key(m, r, span, out);
 	}
+}
+
+static void
+rmask_count(SiftScopeReadMask *out)
+{
+	for (uint32 w = 0; w < (out->n + 63) / 64; w++)
+		out->kept += (uint64) sift_pc64(out->want[w]);
+}
+
+void
+sift_scope_rmask_build(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeGranSource *src, const SiftScopeSpan *span, SiftScopeReadMask *out)
+{
+	rmask_new(m, out);
+	if (nkeys > 0)
+		mark_keys(m, keys, nkeys, span, out);
+	else
+		for (uint32 i = 0; i < m->hdr.nkeys; i++)
+			mark_key(m, sift_scope_root_at(m, i, &(SiftScopeL2Root) {0}), span, out);
 	if (nchanged > 0)
 		mark_changed(m, changed, nchanged, src, *span, out);
-	for (uint32 w = 0; w < words; w++)
-		out->kept += (uint64) sift_pc64(out->want[w]);
+	rmask_count(out);
+}
+
+void
+sift_scope_rmask_members(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *members, uint32 nmembers, const SiftScopeGranSource *src, SiftScopeReadMask *out)
+{
+	const SiftScopeSpan all = SIFT_SPAN_ALL;
+
+	rmask_new(m, out);
+	mark_keys(m, keys, nkeys, &all, out);
+	if (nmembers > 0)
+		mark_changed(m, members, nmembers, src, all, out);
+	rmask_count(out);
 }
 
 bool

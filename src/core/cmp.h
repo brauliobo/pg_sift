@@ -7,6 +7,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* defines the qsort/bsearch comparator NAME of an array of TYPE */
@@ -28,6 +29,19 @@ SIFT_DEFINE_CMP(sift_cmp_i64, int64_t)
 SIFT_DEFINE_CMP(sift_cmp_u64, uint64_t)
 SIFT_DEFINE_CMP(sift_cmp_u32, uint32_t)
 SIFT_DEFINE_CMP(sift_cmp_f64, double)
+
+/* v sorted ascending with each value once, in place: how many are left */
+static inline uint32_t
+sift_i64_sort_unique(int64_t *v, uint32_t n)
+{
+	uint32_t	m = 0;
+
+	qsort(v, n, sizeof(int64_t), sift_cmp_i64);
+	for (uint32_t i = 0; i < n; i++)
+		if (m == 0 || v[i] != v[m - 1])
+			v[m++] = v[i];
+	return m;
+}
 
 /* -1, 0 or 1 in the order of PostgreSQL's float8: a NaN is above every number, +Infinity included, and equals a NaN; -0.0 equals 0.0 */
 static inline int

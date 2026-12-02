@@ -55,13 +55,9 @@ key_codes_of(Oid key_type, SiftKeyMap *km, const Datum *keys, int nkeys, uint32 
 {
 	int64	   *codes = palloc(Max(nkeys, 1) * sizeof(int64));
 
-	*n = 0;
 	for (int i = 0; i < nkeys; i++)
 		codes[i] = sift_scope_key_code(key_type, km, keys[i]);
-	qsort(codes, nkeys, sizeof(int64), sift_cmp_i64);
-	for (int i = 0; i < nkeys; i++)
-		if (*n == 0 || codes[i] != codes[*n - 1])
-			codes[(*n)++] = codes[i];
+	*n = sift_i64_sort_unique(codes, (uint32) nkeys);
 	return codes;
 }
 
