@@ -31,7 +31,7 @@
 #ifdef SIFT_TESTING
 #define F2_STAT_ADD(field, n)	(sift_f2_scan_stats.field += (n))
 #else
-#define F2_STAT_ADD(field, n)	((void) 0)
+#define F2_STAT_ADD(field, n)	((void) (n))
 #endif
 #define F2_STAT(field)	F2_STAT_ADD(field, 1)
 #define F2_GRANS(s, field)	((s)->grans != NULL ? (void) (s)->grans->field++ : (void) 0)

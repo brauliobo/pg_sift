@@ -139,9 +139,13 @@ SELECT (s -> 'Granules' ->> 'Answered From Stored Aggregates')::bigint > 0 AS us
        (s -> 'I/O and Memory' ->> 'Async Read Blocks')::bigint = 0 AS no_prefetch_blocks
 FROM explain_json('SELECT grp, count(*), sum(blk) FROM f2c GROUP BY grp') AS s;
 
--- Non-preagg scan over multi-page windows triggers ReadStream prefetch and reports AIO stats
+-- A non-preagg scan of every column over multi-page windows prefetches whole granules through a ReadStream and reports AIO stats
 SELECT (s -> 'I/O and Memory' ->> 'Async Read Batches')::bigint > 0 AS aio_batches_gt0,
        (s -> 'I/O and Memory' ->> 'Async Read Blocks')::bigint >= 16 AS aio_blocks_ge16
+FROM explain_json($$SELECT blk % 3, count(*), sum(rnd), sum(id), sum(grp), max(lbl) FROM f2c WHERE pad LIKE '%a%' GROUP BY blk % 3$$) AS s;
+
+-- A scan of some of the columns reads only their chunks: no prefetch of whole granules
+SELECT (s -> 'I/O and Memory' ->> 'Async Read Batches')::bigint = 0 AS no_prefetch_batches
 FROM explain_json($$SELECT blk % 3, count(*), sum(rnd) FROM f2c WHERE pad LIKE '%a%' GROUP BY blk % 3$$) AS s;
 
 -- 5b. Separate rows_log_vetted vs rows_heap_vetted in EXPLAIN
