@@ -1,6 +1,6 @@
 # Options and Tuning
 
-`pg_sift` 6.0 ships **63 total configuration knobs**: 27 server settings (`sift.*`, 4 of them for the opt-in [Vulkan backend](GPU.md)), 12 `sift_col` reloptions, 14 `sift` (BM25) reloptions, and 10 `sift_table` options (5 core storage options plus the 5 analytical options it shares with `sift_col`: `scope`, `connect`, `preagg`, `sketches`, `skip_index`). Most workloads run well with defaults, and most tables set none.
+`pg_sift` 6.0 ships **65 total configuration knobs**: 27 server settings (`sift.*`, 4 of them for the opt-in [Vulkan backend](GPU.md)), 13 `sift_col` reloptions, 14 `sift` (BM25) reloptions, and 11 `sift_table` options (5 core storage options plus the 6 analytical options it shares with `sift_col`: `scope`, `connect`, `preagg`, `sketches`, `skip_index`, `time_slice`). Most workloads run well with defaults, and most tables set none.
 
 **Everything that is strictly better is automatic and has no knob:** compression codec choice (FSST, ALP, byte-stream-split, dictionaries, sparse and 1-bit encodings), late materialization and direct-on-compressed filtering, per-granule skipping indexes (dictionary, small-integer bitset, exact set, and medium-cardinality Bloom), hybrid heap/column scans (including `Sift Hybrid Scan` of a `sift` BM25 index with a `sift_col` index or a `sift_table`) and runtime join filters, parallel build and compaction sizing, read streams and asynchronous I/O batching, time-bound pruning, range partitioning by `key_order` (the 5.x `key_cut` option is gone), change tracking by heap address on any table (no primary key needed), and primary-parent scope clustering. `sift.parallel_scan` is `on` by default and is only a kill switch.
 
@@ -58,7 +58,7 @@
 Passed in `CREATE INDEX ... WITH (...)` or modified with `ALTER INDEX ... SET (...)`.
 
 <!-- sift-reloptions:start -->
-### Column Index (`sift_col`) — 12 Reloptions
+### Column Index (`sift_col`) — 13 Reloptions
 
 | Option | Default | Values | Purpose |
 |---|---|---|---|
@@ -72,6 +72,7 @@ Passed in `CREATE INDEX ... WITH (...)` or modified with `ALTER INDEX ... SET (.
 | `scope` | `''` | `'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'` | Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering ([SCOPES.md](SCOPES.md#1-declaring-a-scope)) |
 | `sketches` | `''` | `'hll(col, ...); kll(col, ...)'` | Opt-in approximate sketches for sift.approx_count_distinct() and quantiles ([ANALYTICS.md](ANALYTICS.md#8-approximate-distinct-counts-siftapprox_count_distinct)) |
 | `skip_index` | `''` | `'column: bloom'`, `'column: trigram'`, comma separated | High-cardinality skipping index per column: Bloom for equality and IN, trigram for LIKE and ILIKE ([ANALYTICS.md](ANALYTICS.md#1-designing-a-sift_col-index)) |
+| `time_slice` | `''` | `'off'`, `'[N] day|week|month|quarter|year'` | Partition Format Major 2 parts by deterministic calendar or interval time epochs while keeping key_order ([ANALYTICS.md](ANALYTICS.md#2-physical-sort-and-partitioning-key_order)) |
 | `track_changes` | `'auto'` | `auto`, `off` | Heap-address (ctid) change tracking for COW deletion vectors; works on any table, no primary key needed ([ANALYTICS.md](ANALYTICS.md#9-change-tracking-track_changes)) |
 | `vacuum_truncate` | `true` | `true`, `false` | Truncate reclaimed trailing blocks during VACUUM ([OPERATIONS.md](OPERATIONS.md#34-space-free-extents-and-vblocks_left-siftspace)) |
 
@@ -102,16 +103,17 @@ Set per table via `SELECT sift.table_set_option(rel, name, value);`, read with `
 <!-- sift-table-options:start -->
 | Option | Default | Values | Purpose |
 |---|---|---|---|
-| `auto_defrag` | `on` | `true`, `false` | Background compaction toggle (inherits sift.async_maintenance) ([TABLES.md](TABLES.md#3-per-table-options-10-options)) |
-| `compression` | `''` | `auto`, `lz4`, `zstd`, `none`, `col=codec` | Per-table or per-column compression codec override ([TABLES.md](TABLES.md#3-per-table-options-10-options)) |
-| `connect` | `''` | `'fk -> [schema.]parent(key)'` | Connect up to 32 parent sift_col indexes for heap-free parent joins ([TABLES.md](TABLES.md#3-per-table-options-10-options)) |
-| `dead_rewrite_pct` | `0` | `0..100` | Dead-row percentage triggering partition compaction (0 inherits sift.dead_rewrite_pct) ([TABLES.md](TABLES.md#3-per-table-options-10-options)) |
+| `auto_defrag` | `on` | `true`, `false` | Background compaction toggle (inherits sift.async_maintenance) ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
+| `compression` | `''` | `auto`, `lz4`, `zstd`, `none`, `col=codec` | Per-table or per-column compression codec override ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
+| `connect` | `''` | `'fk -> [schema.]parent(key)'` | Connect up to 32 parent sift_col indexes for heap-free parent joins ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
+| `dead_rewrite_pct` | `0` | `0..100` | Dead-row percentage triggering partition compaction (0 inherits sift.dead_rewrite_pct) ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
 | `key_order` | `''` | `'c1 [DESC], ...'` (1..8) | Online physical sort and partition key ([TABLES.md](TABLES.md#4-online-key_order-and-partition-management)) |
-| `paths` | `''` | `auto` or path spec | JSONB shredding paths ([TABLES.md](TABLES.md#3-per-table-options-10-options)) |
-| `preagg` | `''` | `auto`, `off`, `cube(...); rollup(...); calendar(...)` | Granule pre-aggregate cube, rollup, and calendar definitions ([TABLES.md](TABLES.md#3-per-table-options-10-options)) |
-| `scope` | `''` | `'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'` | Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering ([TABLES.md](TABLES.md#3-per-table-options-10-options)) |
-| `sketches` | `''` | `'hll(col, ...); kll(col, ...)'` | Opt-in approximate sketches for sift.approx_count_distinct() and quantiles ([TABLES.md](TABLES.md#3-per-table-options-10-options)) |
-| `skip_index` | `''` | `'column: bloom'`, `'column: trigram'`, comma separated | High-cardinality skipping index per column: Bloom for equality and IN, trigram for LIKE and ILIKE ([TABLES.md](TABLES.md#3-per-table-options-10-options)) |
+| `paths` | `''` | `auto` or path spec | JSONB shredding paths ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
+| `preagg` | `''` | `auto`, `off`, `cube(...); rollup(...); calendar(...)` | Granule pre-aggregate cube, rollup, and calendar definitions ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
+| `scope` | `''` | `'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'` | Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
+| `sketches` | `''` | `'hll(col, ...); kll(col, ...)'` | Opt-in approximate sketches for sift.approx_count_distinct() and quantiles ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
+| `skip_index` | `''` | `'column: bloom'`, `'column: trigram'`, comma separated | High-cardinality skipping index per column: Bloom for equality and IN, trigram for LIKE and ILIKE ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
+| `time_slice` | `''` | `'off'`, `'[N] day|week|month|quarter|year'` | Partition Format Major 2 parts by deterministic calendar or interval time epochs while preserving key_order ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
 <!-- sift-table-options:end -->
 
 `sift_table` has no `track_changes`, `projection`, or `vacuum_truncate` option: it tracks its own changes natively, and `VACUUM` truncates reclaimed tail blocks by default. 5.1 had 17 table options; the ones not listed above are automatic in 6.0 and still accepted (see [Deprecated & Format 1 Compatibility Options](#deprecated--format-1-compatibility-options)).

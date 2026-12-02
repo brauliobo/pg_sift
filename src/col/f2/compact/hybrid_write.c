@@ -226,7 +226,7 @@ sift_hybrid_granule_key_bounds(const SiftHybridCtx *hx, const SiftHybridIn *in, 
 }
 
 static SiftPartDesc
-emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, int side,
+emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, int64 epoch_id,
 			 SiftCompactResult *res)
 {
 	int			nc = hx->spec->ncols;
@@ -453,7 +453,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	in.level = SIFT_MAX_PART_LEVEL;
 	in.ncols = nc;
 	in.flags = SIFT_PART_FLAG_BUILT | (unfrozen ? SIFT_PART_FLAG_UNFROZEN : SIFT_PART_FLAG_ALL_VISIBLE) |
-		(!hx->split || !hx->cut->tier ? 0 : side ? SIFT_PART_FLAG_TIME_COLD : SIFT_PART_FLAG_TIME_HOT) | time_flags;
+		(hx->split ? sift_epoch_part_flag(hx->cut, epoch_id) : 0) | time_flags;
 	in.nrows = nrows;
 	in.ngranules = ng;
 	in.granule_rows = hx->in[hx->dp.dominant].part->hdr.granule_rows;
@@ -519,7 +519,7 @@ sift_compact_hybrid_parts_disjoint(const SiftPartDesc *const *at, int ngens)
 }
 
 void
-sift_hybrid_emit_side(SiftHybridCtx *hx, SiftHybridOutGran *grans, uint32 ng, int side,
+sift_hybrid_emit_side(SiftHybridCtx *hx, SiftHybridOutGran *grans, uint32 ng, int64 epoch_id,
 					  SiftCompactResult *res, SiftPartDesc **out, int *nout)
 {
 	uint32		split_at = choose_subrange_split(hx, grans, ng);
@@ -527,9 +527,9 @@ sift_hybrid_emit_side(SiftHybridCtx *hx, SiftHybridOutGran *grans, uint32 ng, in
 
 	if (split_at < ng)
 	{
-		arr[(*nout)++] = emit_subpart(hx, grans, split_at, side, res);
-		arr[(*nout)++] = emit_subpart(hx, grans + split_at, ng - split_at, side, res);
+		arr[(*nout)++] = emit_subpart(hx, grans, split_at, epoch_id, res);
+		arr[(*nout)++] = emit_subpart(hx, grans + split_at, ng - split_at, epoch_id, res);
 	}
 	else
-		arr[(*nout)++] = emit_subpart(hx, grans, ng, side, res);
+		arr[(*nout)++] = emit_subpart(hx, grans, ng, epoch_id, res);
 }

@@ -254,6 +254,7 @@ extern void sift_col_validate_connect(const char *value);
 extern void sift_col_validate_scope(const char *value);
 extern void sift_col_validate_projection(const char *value);
 extern void sift_col_validate_key_order(const char *value);
+extern void sift_col_validate_time_slice(const char *value);
 
 /* One column of key_order: "name [ASC | DESC] [NULLS FIRST | NULLS LAST]"; flags as SIFT_KEY_* of core/range.h (NULLs go where PostgreSQL puts them when not said: last for ASC, first for DESC) */
 typedef struct SiftKeyOrderItem

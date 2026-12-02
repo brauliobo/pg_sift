@@ -79,16 +79,6 @@ sift_compact_open_input(Relation rel, const SiftPartDesc *d, uint32 part_id, Mem
 	return part;
 }
 
-static int
-row_side(const SiftPartSpec *spec, const SiftRowBuf *rb, int r, const SiftCompactCut *cut)
-{
-	int			c = spec->time_cols[cut->slot] - 1;
-
-	return c >= 0 && cut->at != PG_INT64_MIN && !rb->isnull[c][r] && rb->i[c][r] < cut->at;
-}
-
-#define JOIN_OUTPUT_MAX 16
-
 typedef struct Sink
 {
 	Relation	rel;
@@ -106,11 +96,7 @@ typedef struct Sink
 	bool		bounds_hold;
 	FullTransactionId horizon;
 	bool		folding;		/* the compaction folds column-delta records: its outputs stay as written, joining them left the chain unfolded */
-	int			join_slots[2][JOIN_OUTPUT_MAX];
-	int			join_count[2];
-	uint64		join_bytes[2];
-	SiftPreaggShare preagg[2];	/* the cubes of the outputs of each side */
-	SiftRowBuf *rb[2];
+	SiftEpochSink es;
 	SiftPartDesc *out;
 	int			nout;
 	int			cap;
@@ -119,6 +105,27 @@ typedef struct Sink
 	MemoryContext cx;
 } Sink;
 
+static SiftRowBuf *
+sink_new_rb(void *ctx, const SiftPartSpec *spec)
+{
+	Sink	   *s = ctx;
+	MemoryContext old = MemoryContextSwitchTo(s->cx);
+	SiftRowBuf *rb = sift_rowbuf_new(spec);
+
+	MemoryContextSwitchTo(old);
+	return rb;
+}
+
+static SiftRowBuf *
+sink_slot_rb(Sink *s, int b)
+{
+	SiftEpochSinkSlot *sl = &s->es.items[b];
+
+	if (sl->rb == NULL)
+		sl->rb = sink_new_rb(s, s->spec);
+	return sl->rb;
+}
+
 #ifdef SIFT_TESTING
 int			sift_test_compact_delete = 0;
 #endif
@@ -126,21 +133,23 @@ int			sift_test_compact_delete = 0;
 static SiftPartDesc write_side(Relation rel, uint32 part_id, uint16 level, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftDictMerge *dm, uint32 tier, const SiftPartDicts *adopt, SiftPreaggShare *preagg, SiftCompactResult *res);
 
 static void
-join_open(Sink *s, int side)
+join_open(Sink *s, int b)
 {
-	int n = s->join_count[side];
+	SiftEpochSinkSlot *sl = &s->es.items[b];
 
-	if (n > 1)
-		sift_compact_join_outputs(s->rel, s->part_id, s->out, s->join_slots[side], n, s->spec, s->cut, s->bounds_hold, s->horizon, s->res);
-	s->join_count[side] = 0;
-	s->join_bytes[side] = 0;
+	if (sl->join_count > 1)
+		sift_compact_join_outputs(s->rel, s->part_id, s->out, sl->join_slots, sl->join_count, s->spec, s->cut, s->bounds_hold, s->horizon, s->res);
+	sl->join_count = 0;
+	sl->join_bytes = 0;
 }
 
 static void
-sink_output(Sink *s, int side, SiftPartDesc d)
+sink_output(Sink *s, int b, SiftPartDesc d)
 {
-	if (s->join_count[side] == JOIN_OUTPUT_MAX || s->join_bytes[side] + d.nbytes >= SIFT_COMPACT_FLOOR_BYTES)
-		join_open(s, side);
+	SiftEpochSinkSlot *sl = &s->es.items[b];
+
+	if (sl->join_count == SIFT_EPOCH_JOIN_MAX || sl->join_bytes + d.nbytes >= SIFT_COMPACT_FLOOR_BYTES)
+		join_open(s, b);
 	if (s->nout == s->cap)
 	{
 		s->cap = Max(8, s->cap * 2);
@@ -148,44 +157,52 @@ sink_output(Sink *s, int side, SiftPartDesc d)
 	}
 	if (!s->folding && d.nbytes < SIFT_COMPACT_FLOOR_BYTES)
 	{
-		s->join_slots[side][s->join_count[side]++] = s->nout;
-		s->join_bytes[side] += d.nbytes;
+		sl->join_slots[sl->join_count++] = s->nout;
+		sl->join_bytes += d.nbytes;
 	}
 	s->out[s->nout++] = d;
 }
 
 /* At the last level, a budget cut is consolidated even if it compresses to a small part. */
 static void
-sink_flush(Sink *s, int side, bool whole)
+sink_flush(Sink *s, int b, bool whole)
 {
+	SiftEpochSinkSlot *sl = &s->es.items[b];
 	MemoryContext scratch = sift_mem_allocset_create(s->cx, "sift compact output");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
-	uint32		flags = (!s->split || !s->cut->tier ? 0 : side ? SIFT_PART_FLAG_TIME_COLD : SIFT_PART_FLAG_TIME_HOT) |
+	uint32		flags = (s->split ? sift_epoch_part_flag(s->cut, sl->epoch_id) : 0) |
 		(whole && s->level + 1 >= SIFT_MAX_PART_LEVEL ? SIFT_PART_FLAG_BUILT : 0);
-	SiftPartDesc d = write_side(s->rel, s->part_id, s->level, s->rb[side], s->spec, s->dm, flags, s->adopt, &s->preagg[side], s->res);
-	Size		freed = MemoryContextMemAllocated(s->rb[side]->cx, true) + MemoryContextMemAllocated(scratch, true);
+	SiftPartDesc d = write_side(s->rel, s->part_id, s->level, sl->rb, s->spec, s->dm, flags, s->adopt, &sl->preagg, s->res);
+	Size		freed = MemoryContextMemAllocated(sl->rb->cx, true) + MemoryContextMemAllocated(scratch, true);
 
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
-	s->res->rows_out += s->rb[side]->n;
-	sift_rowbuf_free(s->rb[side]);
+	s->res->rows_out += sl->rb->n;
+	sift_rowbuf_free(sl->rb);
+	sl->rb = NULL;
 	sift_mem_release_os(freed);
-	sink_output(s, side, d);
-	old = MemoryContextSwitchTo(s->cx);
-	s->rb[side] = sift_rowbuf_new(s->spec);
-	MemoryContextSwitchTo(old);
+	sink_output(s, b, d);
 }
 
 static Size
 sink_held(const Sink *s)
 {
-	return s->rb[0]->mem_bytes + (s->split ? s->rb[1]->mem_bytes : 0);
+	return sift_epoch_sink_held(&s->es);
 }
 
 static bool
 side_at_cap(const SiftRowBuf *rb, int extra_rows)
 {
 	return rb != NULL && rb->n > 0 && sift_rowbuf_at_cap(rb, extra_rows);
+}
+
+static bool
+sink_any_at_cap(const Sink *s, int extra_rows)
+{
+	for (int b = 0; b < s->es.nbuckets; b++)
+		if (side_at_cap(s->es.items[b].rb, extra_rows))
+			return true;
+	return false;
 }
 
 static bool
@@ -213,20 +230,20 @@ sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge, Size inc
 	s->cut_deferred = false;
 	if (s->reorder != NULL)
 		return;
-	for (int side = 0; side < (s->split ? 2 : 1); side++)
-		if (side_at_cap(s->rb[side], incoming_rows))
-			sink_flush(s, side, true);
+	for (int b = 0; b < s->es.nbuckets; b++)
+		if (side_at_cap(s->es.items[b].rb, incoming_rows))
+			sink_flush(s, b, true);
 	for (Size used; ((used = sift_mem_used(s->mem)) >= s->flush_bytes ||
 					 used + 2 * incoming >= s->mem->budget) && sink_held(s) >= least_held;)
 	{
-		int			side = s->split && s->rb[1]->mem_bytes > s->rb[0]->mem_bytes ? 1 : 0;
+		int			b = sift_epoch_sink_largest(&s->es);
 
-		if (s->rb[side]->n == 0)
+		if (b < 0)
 			return;
-		s->cut_deferred = merge != NULL && used < s->mem->budget && sift_compact_merge_under(merge, s->rb[side]);
+		s->cut_deferred = merge != NULL && used < s->mem->budget && sift_compact_merge_under(merge, s->es.items[b].rb);
 		if (s->cut_deferred)
 			return;
-		sink_flush(s, side, true);
+		sink_flush(s, b, true);
 	}
 }
 
@@ -272,10 +289,10 @@ sink_take(Sink *sink, SiftRowBuf *one)
 {
 	if (sink->reorder != NULL)
 		sift_compact_reorder_add(sink->reorder, one);
-	else if (!sink->split && sink->rb[0]->n == 0)
+	else if (!sink->split && sink_slot_rb(sink, 0)->n == 0)
 	{
-		sift_rowbuf_free(sink->rb[0]);
-		sink->rb[0] = one;
+		sift_rowbuf_free(sink->es.items[0].rb);
+		sink->es.items[0].rb = one;
 		return;
 	}
 	else
@@ -285,12 +302,16 @@ sink_take(Sink *sink, SiftRowBuf *one)
 
 		for (int r = 0; r < one->n; r++)
 		{
-			int			side = row_side(sink->spec, one, r, sink->cut);
-			SiftRowBuf *dst = sink->rb[side];
+			int64		ep = sink->split ? sift_epoch_of_row(sink->cut, sink->spec, one, r) : 0;
+			int			b = sift_epoch_sink_ensure(&sink->es, ep);
+			SiftRowBuf *dst = sink_slot_rb(sink, b);
 
 			if (dst->n > 0 && (dst->n >= max_rows || !row_fits_elems(dst, one, r, max_elems)))
-				sink_flush(sink, side, true);
-			sift_rowbuf_copy_row(sink->rb[side], one, r, one->xmin[r], one->cmin[r], 0);
+			{
+				sink_flush(sink, b, true);
+				dst = sink_slot_rb(sink, b);
+			}
+			sift_rowbuf_copy_row(dst, one, r, one->xmin[r], one->cmin[r], 0);
 		}
 	}
 	sift_rowbuf_free(one);
@@ -386,8 +407,7 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 
 		sift_vacuum_delay_point();
 		sift_f2_pace_pay();
-		if ((incoming > 0 && incoming <= sink->flush_bytes) ||
-			side_at_cap(sink->rb[0], gd->nrows) || side_at_cap(sink->rb[1], gd->nrows))
+		if ((incoming > 0 && incoming <= sink->flush_bytes) || sink_any_at_cap(sink, gd->nrows))
 			sink_flush_due(sink, 1, merge, incoming, gd->nrows);
 		char	   *rec = palloc(gd->data_len);
 
@@ -543,7 +563,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	SiftPartSpec mspec;
 	Sink		sink;
 	SiftPartDesc joined;
-	bool		split = spec->time_cols[cut->slot] > 0 && cut->at != PG_INT64_MIN;
+	bool		split = sift_epoch_cut_splits(cut, spec);
 	uint16		level = 0;
 	uint64		total_rows = 0,
 				best_rows = 0;
@@ -609,10 +629,11 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	for (int i = 0; i < ngens; i++)
 		if (remap[i] != NULL && remap[i]->incomplete)
 			mspec.col_ids = sift_f2_unnamed_path_ids(sift_f2_store_open(rel));
-	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.spec = &mspec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folds_any(fold, at, ngens),.preagg = {{.budget.slack = slack}, {.budget.slack = slack}},
+	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.spec = &mspec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folds_any(fold, at, ngens),
 		.res = res,.cx = CurrentMemoryContext};
-	sink.rb[0] = sift_rowbuf_new(&mspec);
-	sink.rb[1] = split ? sift_rowbuf_new(&mspec) : NULL;
+	sift_epoch_sink_init(&sink.es, sink.cx, slack);
+	if (!split)
+		(void) sink_slot_rb(&sink, sift_epoch_sink_ensure(&sink.es, 0));
 	if (reorder)
 		sink.reorder = sift_compact_reorder_begin(&mspec, mem->budget / 4);
 	merge = sift_compact_merge_begin(at, ngens, reorder);
@@ -637,32 +658,40 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	if (reorder)
 	{
 		sift_compact_reorder_sort(sink.reorder);
-		while (sift_compact_reorder_next(sink.reorder, sink.rb, cut))
+		while (sift_compact_reorder_next(sink.reorder, &sink.es, cut, sink_new_rb, &sink))
 		{
 			if (sink_held(&sink) >= sink.flush_bytes)
-				sink_flush(&sink, split && sink.rb[1]->mem_bytes > sink.rb[0]->mem_bytes, true);
-			for (int side = 0; side < (split ? 2 : 1); side++)
-				if (side_at_cap(sink.rb[side], 0))
-					sink_flush(&sink, side, true);
+			{
+				int			b = sift_epoch_sink_largest(&sink.es);
+
+				if (b >= 0)
+					sink_flush(&sink, b, true);
+			}
+			for (int b = 0; b < sink.es.nbuckets; b++)
+				if (side_at_cap(sink.es.items[b].rb, 0))
+					sink_flush(&sink, b, true);
 		}
 		sift_compact_reorder_end(sink.reorder);
 	}
-	for (int side = 0; side < (split ? 2 : 1); side++)
+	for (int b = 0; b < sink.es.nbuckets; b++)
 	{
-		if (sink.rb[side]->n > 0)
-			sink_flush(&sink, side, true);
-		join_open(&sink, side);
-		sift_rowbuf_free(sink.rb[side]);
+		if (sink.es.items[b].rb != NULL && sink.es.items[b].rb->n > 0)
+			sink_flush(&sink, b, true);
+		join_open(&sink, b);
+		if (sink.es.items[b].rb != NULL)
+			sift_rowbuf_free(sink.es.items[b].rb);
 	}
 	if (dominant >= 0)
 		MemoryContextDelete(in[dominant].cx);
-	int live = 0;
+	{
+		int			live = 0;
 
-	for (int i = 0; i < sink.nout; i++)
-		if (sink.out[i].nrows > 0)
-			sink.out[live++] = sink.out[i];
-	*out = sink.out;
-	*nout = live;
+		for (int i = 0; i < sink.nout; i++)
+			if (sink.out[i].nrows > 0)
+				sink.out[live++] = sink.out[i];
+		*out = sink.out;
+		*nout = live;
+	}
 	return true;
 }
 
@@ -786,47 +815,6 @@ any_packed_slot(const CompactIn *in, int ngens)
 	return false;
 }
 
-static int
-ref_by_gen(const void *a, const void *b)
-{
-	uint64		x = ((const SiftPartRef *) a)->part_gen,
-				y = ((const SiftPartRef *) b)->part_gen;
-
-	return x < y ? -1 : x > y;
-}
-
-/* The packed pages that no part is a slot of once the inputs are gone, written to out as the extents the commit releases; how many: the manifest is read once for all of them */
-static int
-release_packed_pages(Relation rel, uint64 part_id, const CompactIn *in, int ngens, SiftExtent *out)
-{
-	SiftPartRef *leaving = palloc(Max(ngens, 1) * sizeof(SiftPartRef));
-	BlockNumber *pages = palloc(Max(ngens, 1) * sizeof(BlockNumber));
-	int			nleaving = 0,
-				npages = 0,
-				n = 0;
-	SiftLivePackedSet live;
-
-	for (int i = 0; i < ngens; i++)
-		if (in[i].d.flags & SIFT_PART_FLAG_PACKED_SLOT)
-		{
-			leaving[nleaving++] = (SiftPartRef) {(uint32) part_id, in[i].d.part_gen};
-			pages[npages++] = in[i].d.header_blk;
-		}
-	if (npages > 0)
-	{
-		qsort(leaving, nleaving, sizeof(SiftPartRef), ref_by_gen);
-		sift_sort_u32(pages, npages);
-		sift_live_packed_set_build(rel, &live);
-		for (int i = 0; i < npages; i++)
-			if ((i == 0 || pages[i] != pages[i - 1]) && sift_packed_unreferenced_in(rel, pages[i], leaving, nleaving, &live))
-				out[n++] = (SiftExtent) {pages[i], 1};
-		sift_live_packed_set_free(&live);
-	}
-	pfree(pages);
-	pfree(leaving);
-	return n;
-}
-
 /*
  * Compacts the parts of one partition in three steps. The rows are read and the output written with no lock held (readers and writers go on, new parts and deletes included), under
  * the compaction lock of the partition that only another compaction of it waits on; then, under the partition lock for the length of one commit, the manifest is read again: the
@@ -923,7 +911,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 		if (in[i].d.dv_blk != InvalidBlockNumber)
 			rel_ext[nrel++] = (SiftExtent) {in[i].d.dv_blk, in[i].d.dv_nblocks};
 	}
-	nrel += release_packed_pages(rel, part_id, in, ngens, rel_ext + nrel);
+	nrel += sift_compact_release_packed_pages(rel, part_id, (const char *) &in[0].d, sizeof(in[0]), ngens, rel_ext + nrel);
 	if (fold != NULL && !sift_compact_fold->commit(fold, &entry, parts, nparts, out, nout, &e, &rel_ext, &nrel, &res->stripped))
 		return abandon(rel, part_id, out, nout, packed, fold);
 	e.nadd = nout;
@@ -981,4 +969,11 @@ sift_partition_cut_online(Relation rel, uint64 part_id, const uint8 *key_lo, con
 						  SiftCompactResult *res)
 {
 	return compact_budgeted(rel, part_id, key_lo, gens, ngens, spec, cut, horizon, false, res);
+}
+
+bool
+sift_partition_join_cut_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon,
+							   SiftCompactResult *res)
+{
+	return compact_budgeted(rel, part_id, key_lo, gens, ngens, spec, cut, horizon, true, res);
 }

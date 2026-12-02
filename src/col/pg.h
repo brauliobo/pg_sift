@@ -189,6 +189,7 @@ typedef struct SiftColOptions
 	int			hll_columns;	/* offset of the "hll_columns" string, 0 = none */
 	int			sketches;		/* offset of the "sketches" string (format major 2: kll and hll groups), 0 = none */
 	int			skip_index;		/* offset of the "skip_index" string (format major 2: the columns that get a Bloom or trigram skipping index), 0 = none */
+	int			time_slice;		/* offset of the "time_slice" string (format major 2: N-epoch partitioning interval), 0 = off */
 	int			point_columns;	/* ignored since 5.0: parsed so that a stored value and a dump load, never read */
 	int			count_columns;	/* offset of the "count_columns" string, 0 = none */
 	int			point_tid_columns;	/* offset of the "point_tid_columns" string, 0 = none */
@@ -249,6 +250,7 @@ extern const char *sift_col_options_key_order(Relation index);	/* "" when none *
 extern const char *sift_col_options_hll_columns(Relation index);	/* "" when none */
 extern const char *sift_col_options_sketches(Relation index);	/* "" when none */
 extern const char *sift_col_options_skip_index(Relation index);	/* "" when none */
+extern const char *sift_col_options_time_slice(Relation index);	/* "" when none (off) */
 extern void sift_col_warn_f2_deprecated_relopts(Relation index, Datum before);
 extern void sift_col_warn_f2_build_relopts(Relation heap, Relation index);
 extern const char *sift_col_options_return_columns(Relation index);	/* "" when none */

@@ -1,4 +1,4 @@
-# One row per option: 103 in pg_sift 6.0 (63 documented knobs: 27 GUCs, 12 sift_col, 14 sift, 10 sift_table; 40 deprecated or Format 1 compatibility options).
+# One row per option: 105 in pg_sift 6.0 (65 documented knobs: 27 GUCs, 13 sift_col, 14 sift, 11 sift_table; 40 deprecated or Format 1 compatibility options).
 # key<TAB>applies<TAB>values<TAB>purpose<TAB>link<TAB>since<TAB>replacement (deprecated options only)
 sift.agg_exact_float	sift_col, sift_table	`on`, `off`	Force bit-identical row-order float8 summation instead of parallel IEEE-754 sums	ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-sift-aggregate	6.0	
 sift.async_maintenance	all	`on`, `off`	Run the background maintenance scheduler: L0 flush, compaction, scope refresh, and sift_table defrag	OPERATIONS.md#5-emergency-switches	1.0	
@@ -37,6 +37,7 @@ sift_col(projection)	sift_col	tag string	Named projection registry tag	REFERENCE
 sift_col(scope)	sift_col	`'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'`	Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering	SCOPES.md#1-declaring-a-scope	5.0	
 sift_col(skip_index)	sift_col	`'column: bloom'`, `'column: trigram'`, comma separated	High-cardinality skipping index per column: Bloom for equality and IN, trigram for LIKE and ILIKE	ANALYTICS.md#1-designing-a-sift_col-index	6.0	
 sift_col(sketches)	sift_col	`'hll(col, ...); kll(col, ...)'`	Opt-in approximate sketches for sift.approx_count_distinct() and quantiles	ANALYTICS.md#8-approximate-distinct-counts-siftapprox_count_distinct	6.0	
+sift_col(time_slice)	sift_col	`'off'`, `'[N] day|week|month|quarter|year'`	Partition Format Major 2 parts by deterministic calendar or interval time epochs while keeping key_order	ANALYTICS.md#2-physical-sort-and-partitioning-key_order	6.0	
 sift_col(track_changes)	sift_col	`auto`, `off`	Heap-address (ctid) change tracking for COW deletion vectors; works on any table, no primary key needed	ANALYTICS.md#9-change-tracking-track_changes	3.4	
 sift_col(vacuum_truncate)	sift_col	`true`, `false`	Truncate reclaimed trailing blocks during VACUUM	OPERATIONS.md#34-space-free-extents-and-vblocks_left-siftspace	1.2	
 sift(accent_folding)	BM25	`true`, `false`	Fold diacritics (defaults off with pg_ts_config)	SEARCH.md#5-analyzers-stemmers-and-prefixes	1.0	
@@ -53,16 +54,17 @@ sift(stemmer)	BM25	`'en'` or `pg_ts_config` name	Snowball English or any Postgre
 sift(vacuum_segments)	BM25	`1..128`	Target BM25 segment count after VACUUM	OPERATIONS.md#2-disk-compression-and-wal-sizing	1.1	
 sift(vacuum_truncate)	BM25	`true`, `false`	Truncate reclaimed trailing blocks during VACUUM	OPERATIONS.md#34-space-free-extents-and-vblocks_left-siftspace	1.2	
 sift(write_buffer_limit)	BM25	`64..1048576` kB	Write-buffer flush threshold before sealing an immutable segment	SEARCH.md#1-creating-a-sift-index-and-include-filters	1.0	
-sift_table(auto_defrag)	sift_table	`true`, `false`	Background compaction toggle (inherits sift.async_maintenance)	TABLES.md#3-per-table-options-10-options	4.2	
-sift_table(compression)	sift_table	`auto`, `lz4`, `zstd`, `none`, `col=codec`	Per-table or per-column compression codec override	TABLES.md#3-per-table-options-10-options	4.2	
-sift_table(dead_rewrite_pct)	sift_table	`0..100`	Dead-row percentage triggering partition compaction (0 inherits sift.dead_rewrite_pct)	TABLES.md#3-per-table-options-10-options	4.2	
+sift_table(auto_defrag)	sift_table	`true`, `false`	Background compaction toggle (inherits sift.async_maintenance)	TABLES.md#3-per-table-options-11-options	4.2	
+sift_table(compression)	sift_table	`auto`, `lz4`, `zstd`, `none`, `col=codec`	Per-table or per-column compression codec override	TABLES.md#3-per-table-options-11-options	4.2	
+sift_table(dead_rewrite_pct)	sift_table	`0..100`	Dead-row percentage triggering partition compaction (0 inherits sift.dead_rewrite_pct)	TABLES.md#3-per-table-options-11-options	4.2	
 sift_table(key_order)	sift_table	`'c1 [DESC], ...'` (1..8)	Online physical sort and partition key	TABLES.md#4-online-key_order-and-partition-management	4.3	
-sift_table(paths)	sift_table	`auto` or path spec	JSONB shredding paths	TABLES.md#3-per-table-options-10-options	6.0	
-sift_table(scope)	sift_table	`'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'`	Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering	TABLES.md#3-per-table-options-10-options	6.0	
-sift_table(connect)	sift_table	`'fk -> [schema.]parent(key)'`	Connect up to 32 parent sift_col indexes for heap-free parent joins	TABLES.md#3-per-table-options-10-options	6.0	
-sift_table(preagg)	sift_table	`auto`, `off`, `cube(...); rollup(...); calendar(...)`	Granule pre-aggregate cube, rollup, and calendar definitions	TABLES.md#3-per-table-options-10-options	6.0	
-sift_table(sketches)	sift_table	`'hll(col, ...); kll(col, ...)'`	Opt-in approximate sketches for sift.approx_count_distinct() and quantiles	TABLES.md#3-per-table-options-10-options	6.0	
-sift_table(skip_index)	sift_table	`'column: bloom'`, `'column: trigram'`, comma separated	High-cardinality skipping index per column: Bloom for equality and IN, trigram for LIKE and ILIKE	TABLES.md#3-per-table-options-10-options	6.0	
+sift_table(paths)	sift_table	`auto` or path spec	JSONB shredding paths	TABLES.md#3-per-table-options-11-options	6.0	
+sift_table(scope)	sift_table	`'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'`	Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering	TABLES.md#3-per-table-options-11-options	6.0	
+sift_table(connect)	sift_table	`'fk -> [schema.]parent(key)'`	Connect up to 32 parent sift_col indexes for heap-free parent joins	TABLES.md#3-per-table-options-11-options	6.0	
+sift_table(preagg)	sift_table	`auto`, `off`, `cube(...); rollup(...); calendar(...)`	Granule pre-aggregate cube, rollup, and calendar definitions	TABLES.md#3-per-table-options-11-options	6.0	
+sift_table(sketches)	sift_table	`'hll(col, ...); kll(col, ...)'`	Opt-in approximate sketches for sift.approx_count_distinct() and quantiles	TABLES.md#3-per-table-options-11-options	6.0	
+sift_table(skip_index)	sift_table	`'column: bloom'`, `'column: trigram'`, comma separated	High-cardinality skipping index per column: Bloom for equality and IN, trigram for LIKE and ILIKE	TABLES.md#3-per-table-options-11-options	6.0	
+sift_table(time_slice)	sift_table	`'off'`, `'[N] day|week|month|quarter|year'`	Partition Format Major 2 parts by deterministic calendar or interval time epochs while preserving key_order	TABLES.md#3-per-table-options-11-options	6.0	
 sift_col(write_buffer_limit)	sift_col		Write-buffer size before it is sealed for promotion; the base of the merge tiers	ANALYTICS.md#1-designing-a-sift_col-index	3.3	automatic in Format 2.0
 sift_col(rollup_on_demand)	sift_col		A scan that reads units for lack of their rollups asks the worker to rebuild them	ANALYTICS.md#1-designing-a-sift_col-index	4.0	preagg
 sift_col(cluster_advice)	sift_col		Let sift.cluster_advice() recommend a physical order or key_cut, and CREATE INDEX suggest key_cut	ANALYTICS.md#1-designing-a-sift_col-index	3.4	automatic in Format 2.0
@@ -90,16 +92,16 @@ sift_col(rollup)	sift_col		Deprecated alias of rollup_leaves, which wins when bo
 sift_col(rollup_leaves)	sift_col	`leaf, leaf`, `auto`, `off`	Name the leaves of array elements and map values that the rollup of every unit groups by	ANALYTICS.md#1-designing-a-sift_col-index	4.1	preagg
 sift(mutable_limit)	BM25		Deprecated alias of write_buffer_limit, accepted forever	SEARCH.md#1-creating-a-sift-index-and-include-filters	1.0	write_buffer_limit
 sift(build_segments)	BM25		Segments written by CREATE INDEX (0: one per build participant); a diagnostic that turns the parallel build off	SEARCH.md#1-creating-a-sift-index-and-include-filters	1.0	none (diagnostic)
-sift_table(write_buffer_limit)	sift_table		Row-format write buffer size before it is closed and promoted into columns	TABLES.md#3-per-table-options-10-options	3.3	automatic in Format 2.0
-sift_table(wide_rows)	sift_table	`on`, `off`	Write a row that does not fit a write buffer (up to 1 GB) instead of refusing it	TABLES.md#3-per-table-options-10-options	3.3	automatic in Format 2.0
-sift_table(inline_promote)	sift_table	`on`, `off`	Promote closed write buffers into columns in the writer while rows are inserted	TABLES.md#3-per-table-options-10-options	3.3	automatic in Format 2.0
-sift_table(async_promote)	sift_table	`on`, `off`	Ask a worker to promote a closed buffer so the pass stays out of the statement	TABLES.md#3-per-table-options-10-options	3.3	automatic in Format 2.0
-sift_table(backpressure)	sift_table	`0..99`	A writer that needs a new buffer first waits for maintenance and merges once the directory passes this percent	TABLES.md#3-per-table-options-10-options	3.3	automatic in Format 2.0
-sift_table(hot_update)	sift_table	`on`, `off`	An UPDATE that keeps the indexed columns adds no index entries; old entries lead to the new version	TABLES.md#3-per-table-options-10-options	3.3	automatic in Format 2.0
-sift_table(bulk_groups)	sift_table	`on`, `off`	COPY, CREATE TABLE AS and REFRESH MATERIALIZED VIEW write straight into column groups	TABLES.md#3-per-table-options-10-options	3.3	automatic in Format 2.0
-sift_table(dict_lookup)	sift_table	`on`, `off`	Test strings against a dictionary of 1,024 strings or more in place, without loading it whole	TABLES.md#3-per-table-options-10-options	3.5	automatic in Format 2.0
-sift_table(key_table)	sift_table	`on`, `off`	Answer count, sum, min and max for a key = x, IN, range or GROUP BY of the key from per-key lists	TABLES.md#3-per-table-options-10-options	4.2	automatic in Format 2.0
-sift_table(auto_defrag_free_pct)	sift_table	`1..100`	Free-space percent of a table that makes background defrag start	TABLES.md#3-per-table-options-10-options	5.0	auto_defrag
-sift_table(auto_defrag_budget)	sift_table	`0..1048576` MB	Megabytes a background defrag pass may rewrite	TABLES.md#3-per-table-options-10-options	5.0	auto_defrag
-sift_table(auto_defrag_coalesce)	sift_table	`on`, `off`	Let background defrag merge neighbouring small parts into one	TABLES.md#3-per-table-options-10-options	5.0	auto_defrag
-sift_table(auto_defrag_indexes)	sift_table	`on`, `off`	Let background defrag rebuild the secondary indexes of the table	TABLES.md#3-per-table-options-10-options	5.0	auto_defrag
+sift_table(write_buffer_limit)	sift_table		Row-format write buffer size before it is closed and promoted into columns	TABLES.md#3-per-table-options-11-options	3.3	automatic in Format 2.0
+sift_table(wide_rows)	sift_table	`on`, `off`	Write a row that does not fit a write buffer (up to 1 GB) instead of refusing it	TABLES.md#3-per-table-options-11-options	3.3	automatic in Format 2.0
+sift_table(inline_promote)	sift_table	`on`, `off`	Promote closed write buffers into columns in the writer while rows are inserted	TABLES.md#3-per-table-options-11-options	3.3	automatic in Format 2.0
+sift_table(async_promote)	sift_table	`on`, `off`	Ask a worker to promote a closed buffer so the pass stays out of the statement	TABLES.md#3-per-table-options-11-options	3.3	automatic in Format 2.0
+sift_table(backpressure)	sift_table	`0..99`	A writer that needs a new buffer first waits for maintenance and merges once the directory passes this percent	TABLES.md#3-per-table-options-11-options	3.3	automatic in Format 2.0
+sift_table(hot_update)	sift_table	`on`, `off`	An UPDATE that keeps the indexed columns adds no index entries; old entries lead to the new version	TABLES.md#3-per-table-options-11-options	3.3	automatic in Format 2.0
+sift_table(bulk_groups)	sift_table	`on`, `off`	COPY, CREATE TABLE AS and REFRESH MATERIALIZED VIEW write straight into column groups	TABLES.md#3-per-table-options-11-options	3.3	automatic in Format 2.0
+sift_table(dict_lookup)	sift_table	`on`, `off`	Test strings against a dictionary of 1,024 strings or more in place, without loading it whole	TABLES.md#3-per-table-options-11-options	3.5	automatic in Format 2.0
+sift_table(key_table)	sift_table	`on`, `off`	Answer count, sum, min and max for a key = x, IN, range or GROUP BY of the key from per-key lists	TABLES.md#3-per-table-options-11-options	4.2	automatic in Format 2.0
+sift_table(auto_defrag_free_pct)	sift_table	`1..100`	Free-space percent of a table that makes background defrag start	TABLES.md#3-per-table-options-11-options	5.0	auto_defrag
+sift_table(auto_defrag_budget)	sift_table	`0..1048576` MB	Megabytes a background defrag pass may rewrite	TABLES.md#3-per-table-options-11-options	5.0	auto_defrag
+sift_table(auto_defrag_coalesce)	sift_table	`on`, `off`	Let background defrag merge neighbouring small parts into one	TABLES.md#3-per-table-options-11-options	5.0	auto_defrag
+sift_table(auto_defrag_indexes)	sift_table	`on`, `off`	Let background defrag rebuild the secondary indexes of the table	TABLES.md#3-per-table-options-11-options	5.0	auto_defrag

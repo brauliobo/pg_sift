@@ -541,8 +541,9 @@ f2_maintenance_due(FunctionCallInfo fcinfo)
 		int			np,
 					n;
 		SiftPartDesc *pd = sift_manifest_read_parts(index, &mr.entries[i], &np);
+		SiftCompactCut cut = sift_f2_rel_cut(f);
 
-		(void) sift_compact_plan(pd, np, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), sift_f2_hot_cut(f), &n);
+		(void) sift_compact_plan_cut(pd, np, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), &cut, &n);
 		groups += n;
 	}
 	index_close(index, AccessShareLock);

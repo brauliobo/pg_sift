@@ -274,6 +274,8 @@ col/f2/compact/compact.h
 col/f2/compact/dead.c
 col/f2/compact/dead.h
 col/f2/compact/dict.c
+col/f2/compact/epoch.c
+col/f2/compact/epoch.h
 col/f2/compact/hybrid.c
 col/f2/compact/hybrid.h
 col/f2/compact/hybrid_dict.c

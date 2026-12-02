@@ -187,31 +187,59 @@ reset_rowbuf(BuildState *bs)
 	MemoryContextSwitchTo(old);
 }
 
-static void
-write_run(BuildState *bs)
+static SiftRowBuf *
+build_new_rb(void *ctx pg_attribute_unused(), const SiftPartSpec *spec)
 {
-	SiftColIn  *cols;
-	SiftRows	rows;
-	MemoryContext old;
+	return sift_rowbuf_new(spec);
+}
 
-	if (bs->rb->n == 0)
-		return;
-	sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
-	SIFT_F2_GATE(SIFT_F2_GATE_BUILD_WRITE);
-	old = MemoryContextSwitchTo(bs->runcx);
-	cols = palloc(bs->f->ncols * sizeof(SiftColIn));
-	if (!bs->presorted)
-		sift_rowbuf_sort(bs->rb, &bs->f->spec);
-	sift_rowbuf_cluster(bs->rb, &bs->f->spec, SIFT_BUILD_TIER);
-	rows = sift_rowbuf_rows(bs->rb, cols, &bs->f->spec);
-	rows.part_flags = SIFT_PART_FLAG_BUILT;
+static void
+write_part_rb(BuildState *bs, SiftRowBuf *rb, uint32 flags)
+{
+	SiftColIn  *cols = palloc(bs->f->ncols * sizeof(SiftColIn));
+	SiftRows	rows;
+
+	sift_rowbuf_cluster(rb, &bs->f->spec, SIFT_BUILD_TIER);
+	rows = sift_rowbuf_rows(rb, cols, &bs->f->spec);
+	rows.part_flags = flags;
 	/* STOR[STOR-WAL-02]: enable bulk_tail on F2 build (32-page smgr_bulk_write; F6 CIC WAL 26.45 -> 26.43 B/row measured) */
 	rows.bulk_tail = true;
 	SIFT_INVARIANT(bs->nwritten < SIFT_PARTLIST_CAP, "a build commits its parts before the list of them is full");
 	bs->written[bs->nwritten] = sift_part_write_rows(bs->index, (uint32) bs->splits[bs->range].id, next_gen(bs), SIFT_BUILD_LEVEL, SIFT_BUILD_TIER, &rows);
 	bs->parts_written++;
 	bs->tiny |= bs->written[bs->nwritten++].nbytes <= SIFT_PACKED_SLOT_MAX_BYTES;
-	if (bs->nwritten == SIFT_PARTLIST_CAP || bs->nended > 0)
+	if (bs->nwritten == SIFT_PARTLIST_CAP)
+		commit_written(bs);
+}
+
+static void
+write_run(BuildState *bs)
+{
+	MemoryContext old;
+	SiftCompactCut cut = sift_f2_rel_cut(bs->f);
+	SiftEpochSink es;
+	int64		single_ep = 0;
+
+	if (bs->rb->n == 0)
+		return;
+	sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
+	SIFT_F2_GATE(SIFT_F2_GATE_BUILD_WRITE);
+	old = MemoryContextSwitchTo(bs->runcx);
+	if (!bs->presorted)
+		sift_rowbuf_sort(bs->rb, &bs->f->spec);
+	if (cut.epoch_kind != SIFT_EPOCH_NONE && sift_epoch_cut_splits(&cut, &bs->f->spec) &&
+		(sift_epoch_sink_init(&es, bs->runcx, 0), sift_epoch_split_rb(&cut, &bs->f->spec, bs->rb, &es, build_new_rb, bs, &single_ep)))
+	{
+		for (int b = 0; b < es.nbuckets; b++)
+			if (es.items[b].rb != NULL && es.items[b].rb->n > 0)
+			{
+				write_part_rb(bs, es.items[b].rb, SIFT_PART_FLAG_BUILT | sift_epoch_part_flag(&cut, es.items[b].epoch_id));
+				sift_rowbuf_free(es.items[b].rb);
+			}
+	}
+	else
+		write_part_rb(bs, bs->rb, SIFT_PART_FLAG_BUILT | (cut.epoch_kind != SIFT_EPOCH_NONE && sift_epoch_cut_splits(&cut, &bs->f->spec) ? sift_epoch_part_flag(&cut, single_ep) : 0));
+	if (bs->nended > 0 && bs->nwritten > 0)
 		commit_written(bs);
 	write_ended(bs);
 	{
@@ -767,15 +795,9 @@ void
 sift_f2_build_set_stats(int64 temp_bytes, int64 temp_files, int32 partitions, int32 parts_written,
 						int32 workers_launched, int64 peak_stage_bytes, int64 spilled_slices)
 {
-	last_build_stats = (BuildStats) {
-		.ambuild_temp_bytes = temp_bytes,
-		.ambuild_temp_files = temp_files,
-		.partitions = partitions,
-		.parts_written = parts_written,
-		.workers_launched = workers_launched,
-		.peak_stage_bytes = peak_stage_bytes,
-		.spilled_slices = spilled_slices
-	};
+	last_build_stats = (BuildStats) {.ambuild_temp_bytes = temp_bytes,.ambuild_temp_files = temp_files,
+		.partitions = partitions,.parts_written = parts_written,.workers_launched = workers_launched,
+		.peak_stage_bytes = peak_stage_bytes,.spilled_slices = spilled_slices};
 }
 
 PG_FUNCTION_INFO_V1(sift_test_build_stats);
@@ -919,12 +941,8 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 				sift_f2_build_stage_merge(bs, NULL);
 			}
 #ifdef SIFT_TESTING
-			sift_f2_build_set_stats((int64) pg_atomic_read_u64(&bs->stage_stats.temp_bytes),
-									(int64) pg_atomic_read_u64(&bs->stage_stats.temp_files),
-									bs->ranges,
-									bs->parts_written,
-									0,
-									(int64) pg_atomic_read_u64(&bs->stage_stats.peak_bytes),
+			sift_f2_build_set_stats((int64) pg_atomic_read_u64(&bs->stage_stats.temp_bytes), (int64) pg_atomic_read_u64(&bs->stage_stats.temp_files),
+									bs->ranges, bs->parts_written, 0, (int64) pg_atomic_read_u64(&bs->stage_stats.peak_bytes),
 									(int64) pg_atomic_read_u64(&bs->stage_stats.spilled_slices));
 #endif
 		}

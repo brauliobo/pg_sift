@@ -166,6 +166,8 @@ COL_OPT_STR(sift_col_options_connect, connect, "")
 
 COL_OPT_STR(sift_col_options_scope, scope, "")
 
+COL_OPT_STR(sift_col_options_time_slice, time_slice, "")
+
 /* whether the user wrote a key_order that names an order: what the build chose with key_cut ('auto: a, b' in key_order) is decided again with it */
 bool
 sift_col_options_key_order_user(Relation index)

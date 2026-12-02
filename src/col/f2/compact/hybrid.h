@@ -72,7 +72,7 @@ typedef struct SiftHybridOutGran
 	bool		remapped;
 	uint16		src_part;		/* input index when is_pass */
 	uint32		src_g;			/* input granule index when is_pass */
-	uint8		side;
+	int64		epoch_id;
 	SiftGranuleDesc gd;
 	SiftTidIndexEntry tix;
 	uint8		key_lo[SIFT_KEY_BYTES_MAX];
@@ -124,10 +124,10 @@ extern bool sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPa
 									  SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
 									  SiftPartDesc **out, int *nout);
 
-extern void sift_hybrid_emit_side(SiftHybridCtx *hx, SiftHybridOutGran *grans, uint32 ng, int side,
+extern void sift_hybrid_emit_side(SiftHybridCtx *hx, SiftHybridOutGran *grans, uint32 ng, int64 epoch_id,
 								  SiftCompactResult *res, SiftPartDesc **out, int *nout);
 
-extern bool sift_hybrid_build_dict_plan(SiftHybridCtx *hx, SiftRowBuf *const rew_rb[2], bool dom_has_pass,
+extern bool sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom_has_pass,
 										const bool *part_has_pass);
 extern void sift_hybrid_remap_pass_granule(SiftHybridCtx *hx, int p, uint32 g, SiftHybridOutGran *og,
 										   SiftCompactResult *res);

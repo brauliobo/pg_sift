@@ -661,7 +661,9 @@ sift_test_f2_compact(PG_FUNCTION_ARGS)
 	sift_compact_dict_remap = PG_NARGS() < 6 || PG_GETARG_BOOL(5);
 	PG_TRY();
 	{
-		done = sift_partition_compact_online(rel, PG_GETARG_INT64(1), f2t_arg_bound(fcinfo, 2, lo), gens, ng, &spec, (sift_col_is_index(rel) && sift_col_format_major(rel) == SIFT_FORMAT2_MAJOR) ? sift_f2_hot_cut(sift_f2_rel(rel)) : PG_INT64_MIN, sift_horizon(rel), &res);
+		SiftCompactCut cut = (sift_col_is_index(rel) && sift_col_format_major(rel) == SIFT_FORMAT2_MAJOR) ? sift_f2_rel_cut(sift_f2_rel(rel)) : SIFT_COMPACT_HOT_CUT(PG_INT64_MIN);
+
+		done = sift_partition_cut_online(rel, PG_GETARG_INT64(1), f2t_arg_bound(fcinfo, 2, lo), gens, ng, &spec, cut, sift_horizon(rel), &res);
 	}
 	PG_FINALLY();
 	{
@@ -897,7 +899,8 @@ sift_test_f2_plan(PG_FUNCTION_ARGS)
 	int			n,
 				ng;
 	SiftPartDesc *parts = f2t_find_parts(rel, fcinfo, 1, 2, &n, &entry);
-	SiftCompactGroup *groups = sift_compact_plan(parts, n, (uint64) sift_mem_maint_kb() * 1024 / 4, (sift_col_is_index(rel) && sift_col_format_major(rel) == SIFT_FORMAT2_MAJOR) ? sift_f2_hot_cut(sift_f2_rel(rel)) : PG_INT64_MIN, &ng);
+	SiftCompactCut cut = (sift_col_is_index(rel) && sift_col_format_major(rel) == SIFT_FORMAT2_MAJOR) ? sift_f2_rel_cut(sift_f2_rel(rel)) : SIFT_COMPACT_HOT_CUT(PG_INT64_MIN);
+	SiftCompactGroup *groups = sift_compact_plan_cut(parts, n, (uint64) sift_mem_maint_kb() * 1024 / 4, &cut, &ng);
 	StringInfoData out;
 
 	initStringInfo(&out);

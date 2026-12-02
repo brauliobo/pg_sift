@@ -136,7 +136,7 @@ sift_compact_reorder_sort(SiftCompactReorder *s)
 }
 
 bool
-sift_compact_reorder_next(SiftCompactReorder *s, SiftRowBuf **out, const SiftCompactCut *cut)
+sift_compact_reorder_next(SiftCompactReorder *s, SiftEpochSink *es, const SiftCompactCut *cut, SiftEpochNewRbFn new_rb, void *rb_ctx)
 {
 	Datum		datum;
 	bool		isnull;
@@ -145,7 +145,10 @@ sift_compact_reorder_next(SiftCompactReorder *s, SiftRowBuf **out, const SiftCom
 	ReorderVersion ver;
 	const SiftPartSpec *spec = s->spec;
 	int			time_col = spec->time_cols[cut->slot] - 1;
-	int			side;
+	bool		split = sift_epoch_cut_splits(cut, spec);
+	int64		ep = 0;
+	int			b;
+	SiftRowBuf *dst;
 
 	if (!tuplesort_getdatum(s->sort, true, false, &datum, &isnull, NULL))
 		return false;
@@ -166,8 +169,18 @@ sift_compact_reorder_next(SiftCompactReorder *s, SiftRowBuf **out, const SiftCom
 			for (uint32 j = 0; j < n; j++)
 				s->elem[c][j] = get_cell(&ptr, spec->kinds[c]);
 		}
-	side = out[1] != NULL && !s->cells[time_col].isnull && s->cells[time_col].i < cut->at;
-	sift_rowbuf_add(out[side], ver.tid, ver.xmin, ver.cmin, 0, key, s->cells, (const SiftCell *const *) s->elem);
+	if (split)
+	{
+		if (cut->epoch_kind == SIFT_EPOCH_NONE)
+			ep = (!s->cells[time_col].isnull && s->cells[time_col].i < cut->at) ? 1 : 0;
+		else
+			ep = s->cells[time_col].isnull ? SIFT_EPOCH_NULL : sift_epoch_of(cut, s->cells[time_col].i);
+	}
+	b = sift_epoch_sink_ensure(es, ep);
+	if (es->items[b].rb == NULL)
+		es->items[b].rb = new_rb(rb_ctx, spec);
+	dst = es->items[b].rb;
+	sift_rowbuf_add(dst, ver.tid, ver.xmin, ver.cmin, 0, key, s->cells, (const SiftCell *const *) s->elem);
 	MemoryContextReset(s->rowcx);
 	return true;
 }

@@ -76,6 +76,7 @@ load_options(Relation rel, SiftF2Store *s, MemoryContext cx)
 
 	o->key_order = o->paths = o->compression = o->scope = o->connect = o->preagg = o->sketches = MemoryContextStrdup(cx, "");
 	o->skip_index = MemoryContextStrdup(cx, sift_col_options_skip_index(rel));
+	o->time_slice = MemoryContextStrdup(cx, sift_col_options_time_slice(rel));
 	o->auto_maint = true;
 	o->vacuum_truncate = true;
 	o->track_changes = sift_col_track_on(rel);
@@ -88,6 +89,8 @@ load_options(Relation rel, SiftF2Store *s, MemoryContext cx)
 	s->parent = copy_of(cx, f->parent, f->ncols * sizeof(int16));
 	s->has_groups = f->has_groups;
 	memcpy(s->time_unit, f->time_unit, sizeof(s->time_unit));
+	s->epoch_kind = f->epoch_kind;
+	s->epoch_mult = f->epoch_mult;
 	define_attributes(r, s, cx);
 	define_keys(f, s, cx);
 	s->spec = f->spec;

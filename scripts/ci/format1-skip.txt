@@ -186,7 +186,7 @@ installcheck-col/f2/scope_ddl installcheck-col/f2/scope_delta_leaf installcheck-
 installcheck-col/f2/stage_subxact installcheck-col/f2/storage_swap_staged installcheck-col/f2/tier_drop_remote
 installcheck-col/f2/tier_orphans installcheck-col/f2/tier_policy_cache installcheck-col/f2/tier_privileges
 installcheck-col/f2/tier_reindex_concurrently installcheck-col/f2/tier_template_db installcheck-col/f2/tier_wide
-installcheck-col/f2/time_dirty_window installcheck-col/f2/trunc_caches installcheck-col/f2/wide_part
+installcheck-col/f2/time_dirty_window installcheck-col/f2/time_slice installcheck-col/f2/trunc_caches installcheck-col/f2/wide_part
 installcheck-table/f2/abort_scan_refs installcheck-table/f2/autottl_rekey installcheck-table/f2/blob_stream_fragmented
 installcheck-table/f2/cic_validate_budget installcheck-table/f2/cic_validate_single_pass installcheck-table/f2/cluster_big_budget installcheck-table/f2/cluster_cid
 installcheck-table/f2/cluster_held_horizon installcheck-table/f2/dml_error_release
