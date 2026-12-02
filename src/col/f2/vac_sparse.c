@@ -12,6 +12,7 @@
 #include "core/memtrack.h"
 
 #define SIFT_SPARSE_VACUUM_BLOCKS	250000
+#define SIFT_SPARSE_DIRTY_SHARE		16
 #define SIFT_SPARSE_HASH_BATCH		16384
 #define SIFT_SPARSE_SLOT_WINDOW		(16u << 20)
 
@@ -70,7 +71,7 @@ sift_vac_sparse_collect(const SiftVmDirtySet *vm, IndexBulkDeleteCallback callba
 {
 	Size		dirty_budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1);
 	int			max_dirty = (int) Min((Size) SIFT_SPARSE_VACUUM_BLOCKS,
-									  Min((Size) vm->nheap_blocks, Max(64, dirty_budget / sizeof(BlockNumber))));
+									  Min((Size) vm->nheap_blocks / SIFT_SPARSE_DIRTY_SHARE, Max(64, dirty_budget / sizeof(BlockNumber))));
 	BlockNumber *dirty_blks;
 	int			ndirty;
 	Size		dead_budget;
