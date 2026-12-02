@@ -104,3 +104,20 @@ sift_scpool_close(SiftScopePool *p)
 	}
 	p->len = 0;
 }
+
+bool
+sift_scope_sections_equal(const SiftScopeSection *a, const SiftScopeSection *b)
+{
+	char	   *oa,
+			   *ob;
+	bool		eq;
+
+	if (a->len != b->len || a->len == 0)
+		return a->len == b->len;
+	eq = memcmp(sift_scope_bytes_view(a, 0, a->len, &oa), sift_scope_bytes_view(b, 0, b->len, &ob), a->len) == 0;
+	if (oa != NULL)
+		pfree(oa);
+	if (ob != NULL)
+		pfree(ob);
+	return eq;
+}

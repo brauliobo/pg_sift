@@ -480,6 +480,12 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 		sift_ent_route_write_stream(out, em->route_homes, em->route_nhomes, hdr.max_part_gen);
 		end_section(out, dir, &nsec, s);
 	}
+	else if (em->route_nunion > 0)
+	{
+		s = begin_section(out, dir, &nsec, SEC_SCOPE_ENT_ROUTE);
+		sift_ent_route_union(out, em->route_union, em->route_nunion, hdr.max_part_gen);
+		end_section(out, dir, &nsec, s);
+	}
 	else if (em->route_merge)
 	{
 		s = begin_section(out, dir, &nsec, SEC_SCOPE_ENT_ROUTE);

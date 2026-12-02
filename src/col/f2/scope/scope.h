@@ -27,6 +27,23 @@ extern int	sift_f2_nscopes(Relation rel);
 extern void sift_f2s_key_members(Relation heap, Relation index, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, struct SiftScopeMembers *out);
 extern bool sift_f2_scoped(Relation rel);
 
+/*
+ * The summaries an index build writes with its parts (build_fused.c): begun by the leader before the parallel mode of the build (the pairs, NULL when a scope is built after the
+ * parts), decided from the rows of the first phase before the parts are written (false: built after them), placed in shared memory for the participants of a parallel build, fed each part a participant wrote, and finished by the leader once the parts are in the manifest:
+ * published under flags, or false when the parts decide otherwise and the summaries are built after them.
+ */
+typedef struct SiftF2ScopeFuse SiftF2ScopeFuse;
+struct SiftBuildSharedCodecs;
+struct FileSet;
+extern SiftF2ScopeFuse *sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges);
+extern bool sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const struct SiftBuildSharedCodecs *codecs, int nparticipants);
+extern Size sift_f2_scope_fuse_size(const SiftF2ScopeFuse *fz);
+extern void sift_f2_scope_fuse_share(SiftF2ScopeFuse *fz, void *at, struct FileSet *fs);
+extern SiftF2ScopeFuse *sift_f2_scope_fuse_attach(Relation heap, Relation index, void *at, struct FileSet *fs);
+extern void sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_id, const SiftPartDesc *d);
+extern bool sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags);
+extern void sift_f2_scope_fuse_end(SiftF2ScopeFuse *fz);
+
 /* Does a scope of the index read one of the leaves: a column delta that patches none of them leaves every summary as it is */
 extern bool sift_f2_scope_reads_any(Relation rel, const int16 *leaves, int n);
 
@@ -151,6 +168,11 @@ typedef struct SiftF2ScopeRefreshes
 	int			prebuilt_flipped;	/* a prebuilt summary the validation pass found unchanged: its header stamped, every chunk copied */
 	int			prebuilt_patched;	/* a prebuilt summary patched by the validation pass of a concurrent build */
 	int			prebuilt_rebuilt;	/* a prebuilt summary the validation pass could not patch, built again */
+	int			par_built;		/* summaries built by the participants of a parallel build */
+	int			par_workers;	/* the workers of the last of them */
+	int			fused;			/* summaries an index build took from the parts it wrote, with no read of them */
+	int			fused_declined;	/* index builds whose summaries were built after the parts: the decisions of the write did not hold */
+	int64		reread_granules;	/* granules a build of a summary read from parts written before it (none for the summaries written with the parts) */
 } SiftF2ScopeRefreshes;
 
 extern SiftF2ScopeRefreshes sift_f2_scope_refreshes;

@@ -59,6 +59,30 @@ extern SiftManifestScopeRef sift_f2s_build_one(Relation heap, Relation rel, Sift
 /* one(...) in a memory context of its own: the reference to the part it wrote is all that stays */
 extern SiftManifestScopeRef sift_f2s_build_scratch(ScopeBuilder one, Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap);
 extern void sift_f2s_commit_scopes(Relation rel, const SiftManifestRead *mr, SiftManifestScopeRef *refs, int nrefs);
+/* What the decisions of a build read of the leaves: whether each reads as the cubes need, and its rows, NULLs and zones; of the parts, or of the rows a build is about to write */
+typedef struct SiftF2sShapes
+{
+	void	   *arg;
+	bool		(*direct) (void *arg, int leaf);
+	void		(*shape) (void *arg, int leaf, SiftF2LeafShape *sh);
+} SiftF2sShapes;
+
+extern SiftF2sShapes sift_f2s_parts_shapes(SiftF2ScopeParts *p);
+/* The rings, the clustering (cluster: its flags) and the leaf whose non-NULL rows go to the excluded cubes (returned, -1 for none) of a summary, set in cfg and spec */
+extern int16 sift_f2s_decide(const SiftF2sShapes *shapes, SiftF2ScopeCfg *cfg, const SiftF2Store *store, uint32 cluster, SiftScopeBuildSpec *spec);
+/* The clustering flags the granules of the parts bear out (STOR[STOR-SCOPE-03]) */
+extern uint32 sift_f2s_clustering(SiftF2ScopeParts *p, const SiftScopePairMap *pm);
+extern uint64 sift_f2s_parts_rows(const SiftF2ScopeParts *p);
+
+/* The bytes the builders of a summary take together: maintenance_work_mem, half of it when PostgreSQL's sort of the addresses holds the rest (the validation of a concurrent build) */
+extern uint64 sift_f2s_build_mem(const SiftF2ScopeCfg *cfg);
+
+/* build_par.c: the build by the participants of a parallel index build; NULL from begin, or false from a step, when the leader builds alone */
+typedef struct SiftF2ScopePar SiftF2ScopePar;
+extern SiftF2ScopePar *sift_f2s_par_begin(Relation heap, Relation rel, const SiftF2ScopeCfg *cfg, const SiftScopePairMap *pm, const SiftF2ScopeParts *p, Snapshot snap);
+extern bool sift_f2s_par_maps(SiftF2ScopePar *par, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps);
+extern bool sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftScopeBuildSpec *spec, StringInfo out);
+
 /* The summary of a concurrent build, validated: the prebuilt one patched with what changed since the first pass, or built again */
 extern SiftManifestScopeRef sift_f2s_validate_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap);
 

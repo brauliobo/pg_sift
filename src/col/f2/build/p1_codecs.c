@@ -509,11 +509,15 @@ sift_p1_build_shared_codecs(const SiftF2Rel *f, SiftCompressTier tier,
 	sc->codecs->raw = palloc0((Size) nc * sizeof(uint8 *));
 	sc->codecs->rawlen = palloc0((Size) nc * sizeof(uint32));
 	sc->f8_codec = palloc0((Size) nc);
+	sc->total_rows = total_rows;
+	sc->non_null = palloc0((Size) nc * sizeof(uint64));
 
 	for (int c = 0; c < f->ncols; c++)
 	{
 		MergeColState *m = &mc[c];
 		uint64		ndv = sift_p1_hll_estimate(m->hll);
+
+		sc->non_null[c] = m->non_null_count;
 
 		if (m->kind == SIFT_CELL_STR && m->hint == SIFT_CHINT_AUTO)
 			sc->dicts[c] = build_shared_dict(m);

@@ -6,14 +6,20 @@
 
 #ifdef SIFT_TESTING
 
+#include "access/table.h"
+#include "common/md5.h"
+
 #include "col/f2/scope/scope.h"
 #include "col/f2/test_int.h"
+#include "core/cmp.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_keys);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_latest);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_info);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_current);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_refresh);
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_rebuild);
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_digest);
 
 static double
 measure_sum(const SiftScopeCubeAcc *c, uint32 m)
@@ -99,11 +105,14 @@ sift_test_f2_scope_info(PG_FUNCTION_ARGS)
 
 	if (sc == NULL)
 		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("index \"%s\" has no summary for scope %d", RelationGetRelationName(rel), PG_GETARG_INT32(1))));
-	t = cstring_to_text(psprintf("keys=%u parts=%u granules=%llu flags=%x rings=%u bytes=%llu refreshes=%d/%d/%d combined=%d prebuilt=%d/%d/%d sections=l0:%llu l1:%llu topk:%llu monthmap:%llu l2:%llu keydir:%llu dict:%llu route:%llu",
+	t = cstring_to_text(psprintf("keys=%u parts=%u granules=%llu flags=%x rings=%u bytes=%llu refreshes=%d/%d/%d combined=%d prebuilt=%d/%d/%d parallel=%d workers=%d fused=%d declined=%d reread_granules=%lld sections=l0:%llu l1:%llu topk:%llu monthmap:%llu l2:%llu keydir:%llu dict:%llu route:%llu",
 								 sc->meta.hdr.nkeys, sc->meta.hdr.nparts,
 								 (unsigned long long) sc->meta.hdr.total_granules, sc->meta.hdr.flags, sc->meta.ntopk_rings, (unsigned long long) sc->meta.len,
 								 sift_f2_scope_refreshes.full, sift_f2_scope_refreshes.parts, sift_f2_scope_refreshes.dirty, sift_f2_scope_refreshes.combined,
 								 sift_f2_scope_refreshes.prebuilt_flipped, sift_f2_scope_refreshes.prebuilt_patched, sift_f2_scope_refreshes.prebuilt_rebuilt,
+								 sift_f2_scope_refreshes.par_built, sift_f2_scope_refreshes.par_workers,
+								 sift_f2_scope_refreshes.fused, sift_f2_scope_refreshes.fused_declined,
+								 (long long) sift_f2_scope_refreshes.reread_granules,
 								 (unsigned long long) sc->meta.l0.len, (unsigned long long) sc->meta.l1.len, (unsigned long long) sc->meta.topk.len,
 								 (unsigned long long) sc->meta.monthmap.len, (unsigned long long) sc->meta.l2.len, (unsigned long long) sc->meta.keydir.len,
 								 (unsigned long long) sc->meta.dict.len, (unsigned long long) sc->meta.ent_route.len));
@@ -131,6 +140,129 @@ sift_test_f2_scope_refresh(PG_FUNCTION_ARGS)
 
 	index_close(rel, NoLock);
 	PG_RETURN_INT32(n);
+}
+
+/* (index): the summaries built again as CREATE INDEX builds them (max_parallel_maintenance_workers), with its locks; the workers of the last one */
+Datum
+sift_test_f2_scope_rebuild(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, AccessExclusiveLock);
+	Relation	heap = table_open(rel->rd_index->indrelid, ShareLock);
+
+	sift_f2_scope_refreshes.par_workers = 0;
+	sift_f2_scope_build(heap, rel);
+	table_close(heap, NoLock);
+	index_close(rel, NoLock);
+	PG_RETURN_INT32(sift_f2_scope_refreshes.par_workers);
+}
+
+static void
+put_cube(StringInfo d, const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month)
+{
+	SiftScopeCubeAcc c;
+
+	if (!sift_scope_key_cube(m, r, month, &c))
+		return;
+	appendBinaryStringInfo(d, (const char *) &month, sizeof(month));
+	sift_scube_write(d, &c);
+	sift_scube_free(&c);
+}
+
+/* The granules of each month of a key by granule index, ascending: what a read of the month map gets whatever the nodes */
+static void
+put_month_granules(StringInfo d, const SiftScopeMeta *m, const SiftScopeL2Root *r)
+{
+	uint32		nref = sift_scope_key_refs(m, r, NULL),
+				nb = sift_scope_monthmap_ngranules(m, r) == 0 ? 0 : sift_scope_monthmap_nmonths(m, r),
+				n = 0;
+	SiftScopeGranRef *refs = palloc(sizeof(*refs) * Max(nref, 1));
+	SiftScopeMonthBucket *bk = palloc(sizeof(*bk) * Max(nb, 1));
+	uint32	   *ords = palloc(sizeof(uint32) * Max(nref, 1));
+	uint64	   *g = palloc(sizeof(uint64) * Max((Size) nref * Max(nb, 1), 1));
+
+	(void) sift_scope_key_refs(m, r, refs);
+	nb = nb == 0 ? 0 : sift_scope_monthmap_buckets(m, r, bk, nb);
+	for (uint32 i = 0; i < nb; i++)
+	{
+		uint32		ng = sift_scope_monthmap_bucket_granules(m, r, &bk[i], ords, nref);
+
+		for (uint32 j = 0; j < ng; j++)
+			if (ords[j] < nref)
+				g[n++] = (uint64) (uint32) bk[i].month_id << 32 | refs[ords[j]].global_granule_idx;
+	}
+	qsort(g, n, sizeof(uint64), sift_cmp_u64);
+	if (n > 1)
+		appendBinaryStringInfo(d, (const char *) g, n * sizeof(uint64));
+}
+
+static void
+put_section(StringInfo d, const SiftScopeSection *s)
+{
+	if (s->len > 0)
+		sift_scope_bytes_append(d, s, 0, (uint32) s->len);
+}
+
+/* (index, scope): the md5 of what a read gets of the summary: per key its rows, time, cubes of all time, of each month and year and of its days, rings, and the granules of each month; the route, the pairs and the per-entity months. Two builds of one index over the same parts give the same digest however their nodes and slices lie */
+Datum
+sift_test_f2_scope_digest(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	SiftF2Scope *sc = sift_f2_scope_open(rel, PG_GETARG_INT32(1), GetActiveSnapshot(), 0);
+	const SiftScopeMeta *m;
+	StringInfoData d;
+	char		hex[33];
+	const char *err;
+	uint32		flags;
+
+	if (sc == NULL || !sift_f2_scope_rings(sc))
+		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("index \"%s\" has no summary for scope %d", RelationGetRelationName(rel), PG_GETARG_INT32(1))));
+	m = &sc->meta;
+	initStringInfo(&d);
+	flags = m->hdr.flags & ~SIFT_SMETA_OFF64;
+	appendStringInfo(&d, "%u %x %llu %u %u|", m->hdr.nkeys, flags, (unsigned long long) m->hdr.total_granules, m->hdr.nparts, m->ntopk_rings);
+	for (uint32 k = 0; k < m->hdr.nkeys; k++)
+	{
+		const SiftScopeL2Root *r = sift_scope_root_at(m, k, &(SiftScopeL2Root) {0});
+		SiftScopeCubeAcc c;
+
+		appendStringInfo(&d, "%lld %llu %lld %lld %u %x|", (long long) r->scope_key, (unsigned long long) r->row_count, (long long) r->time_min, (long long) r->time_max,
+						 r->nmonths, r->flags & ~(SIFT_L2_SINGLE_L1 | SIFT_L2_HAS_MONTHMAP));
+		put_cube(&d, m, r, SIFT_SCOPE_NO_MONTH);
+		for (uint32 i = 0; i < r->nmonths; i++)
+		{
+			SiftScopeMonthCell cell;
+
+			sift_scope_bytes_read(&m->l2, r->month_dir_off + (Size) i * sizeof(cell), sizeof(cell), &cell);
+			put_cube(&d, m, r, cell.month_id);
+			if (sift_scope_key_year_cube(m, k, sift_scope_year_of(cell.month_id), &c))
+			{
+				sift_scube_write(&d, &c);
+				sift_scube_free(&c);
+			}
+		}
+		if (m->hdr.time_leaf >= 0 && sift_scope_key_dayrange_cube(m, k, PG_INT32_MIN / 2, PG_INT32_MAX / 2, &c))
+		{
+			sift_scube_write(&d, &c);
+			sift_scube_free(&c);
+		}
+		for (uint32 ring = 0; ring < m->ntopk_rings; ring++)
+		{
+			SiftScopeNewest e[SIFT_SCOPE_TOPK_CAP];
+			uint32		n = sift_scope_ring_present(m, r, ring) ? sift_scope_topk_get_ring(m, r, ring, e) : 0;
+
+			appendStringInfo(&d, "r%u:%u:%d:%llx|", ring, n, n > 0 && sift_scope_ring_partial(r, ring), (unsigned long long) sift_scope_ring_excl_mask(m, r, ring));
+			appendBinaryStringInfo(&d, (const char *) e, n * sizeof(*e));
+		}
+		put_month_granules(&d, m, r);
+	}
+	put_section(&d, &m->ent_route);
+	put_section(&d, &m->member_keys);
+	put_section(&d, &m->entity_month);
+	if (!pg_md5_hash(d.data, d.len, hex, &err))
+		elog(ERROR, "could not compute the digest of the summary: %s", err);
+	sift_f2_scope_close(sc);
+	index_close(rel, NoLock);
+	PG_RETURN_TEXT_P(cstring_to_text(hex));
 }
 
 #endif							/* SIFT_TESTING */

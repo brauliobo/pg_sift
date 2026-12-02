@@ -16,6 +16,7 @@
 #include "col/f2/build/par.h"
 #include "col/f2/build/stage.h"
 #include "col/f2/build/stream_write.h"
+#include "col/f2/scope/scope.h"
 #include "col/f2/uniq/unique.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
@@ -44,6 +45,7 @@ typedef struct F2BuildShared
 	dsa_pointer shared_codecs_dp;
 	Size		shared_codecs_len;
 	bool		tiny;
+	dsa_pointer fuse_dp;		/* the summaries written with the parts (col/f2/scope/build_fused.c), InvalidDsaPointer: built after them */
 	SiftF2BuildGens gens;
 	SharedFileSet fileset;
 	pg_atomic_uint32 next_part;
@@ -117,6 +119,7 @@ leader_publish_codecs(F2BuildShared *sh, SiftF2Build *leader, SiftF2StageWorkerS
 	const void **blobs = palloc0((Size) npart * sizeof(const void *));
 	Size	   *lens = palloc0((Size) npart * sizeof(Size));
 	SiftBuildSharedCodecs *sc;
+	struct SiftF2ScopeFuse *fz;
 	void	   *sc_blob;
 	Size		sc_len = 0;
 	dsa_pointer sc_dp;
@@ -148,6 +151,12 @@ leader_publish_codecs(F2BuildShared *sh, SiftF2Build *leader, SiftF2StageWorkerS
 	memcpy(dsa_get_address(dsa, sc_dp), sc_blob, sc_len);
 	pfree(sc_blob);
 	sift_f2_build_stage_set_shared_codecs(leader, sc);
+	fz = sift_f2_build_fuse_decide(leader, sc, npart);
+	if (fz != NULL)
+	{
+		sh->fuse_dp = dsa_allocate(dsa, sift_f2_scope_fuse_size(fz));
+		sift_f2_scope_fuse_share(fz, dsa_get_address(dsa, sh->fuse_dp), &sh->fileset.fs);
+	}
 
 	SpinLockAcquire(&sh->mutex);
 	sh->shared_codecs_dp = sc_dp;
@@ -179,6 +188,8 @@ worker_await_codecs(F2BuildShared *sh, SiftF2Build *bs, dsa_area *dsa)
 										dsa_get_address(dsa, sh->shared_codecs_dp),
 										sh->shared_codecs_len);
 	sift_f2_build_stage_set_shared_codecs(bs, sc);
+	if (sh->fuse_dp != InvalidDsaPointer)
+		sift_f2_build_fuse_attach(bs, dsa_get_address(dsa, sh->fuse_dp), &sh->fileset.fs);
 }
 
 /* A synchronized scan starts in the middle of the heap: the participants take blocks in the order of the heap whatever else is reading it */
@@ -232,6 +243,8 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 
 	if (nworkers < 1)
 		return false;
+	if (ranged)
+		sift_f2_build_fuse_begin(leader);
 	parts_size = ranged ? mul_size(sizeof(SiftF2StageWorkerSlot), nworkers + 1) : mul_size(sizeof(SiftF2BuildHand), nworkers + 1);
 	sort_bytes = info->ii_Unique ? tuplesort_estimate_shared(nworkers + 1) : 0;
 	ldr = sift_par_enter(info->ii_Concurrent);
@@ -253,7 +266,8 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		.dsa_offset = dsa_offset,
 		.dsa_size = dsa_size,
 		.range_count = nranges,
-		.shared_codecs_dp = InvalidDsaPointer
+		.shared_codecs_dp = InvalidDsaPointer,
+		.fuse_dp = InvalidDsaPointer
 	};
 	SpinLockInit(&sh->mutex);
 	ConditionVariableInit(&sh->ready_cv);
@@ -355,6 +369,9 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		if (ranged)
 		{
 			(void) sift_f2_build_commit_ranged(leader);
+			sift_f2_build_fuse_end(leader, true, info->ii_Concurrent);
+			if (sh->fuse_dp != InvalidDsaPointer)
+				dsa_free(dsa, sh->fuse_dp);
 			if (sh->shared_codecs_dp != InvalidDsaPointer)
 			{
 				dsa_free(dsa, sh->shared_codecs_dp);
@@ -460,6 +477,7 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 	}
 	PG_FINALLY();
 	{
+		sift_f2_build_fuse_end(bs, false, false);
 		sift_f2_build_stage_end(bs);
 		if (dsa != NULL)
 			dsa_detach(dsa);

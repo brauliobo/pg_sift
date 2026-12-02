@@ -184,11 +184,19 @@ build_stamps(Relation rel, int ord, const SiftScopeSpec *sp, Snapshot snap, Sift
 		memcpy(&spec->stamps[j], &stamp[j], sizeof(SiftConnStamp));
 }
 
+uint64
+sift_f2s_build_mem(const SiftF2ScopeCfg *cfg)
+{
+	uint64		maint = (uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) >> (cfg->run != NULL && cfg->run->sort_resident);
+
+	return Max(maint, (uint64) sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN));
+}
+
 void
 sift_f2s_spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, Snapshot snap, uint64 gen, SiftScopeBuildSpec *spec)
 {
 	*spec = (SiftScopeBuildSpec) {.shape = sc->shape,.map_meas = sc->map_meas,.scope_ord = sc->ord,.member_leaf = sc->member_leaf,.time_leaf = sc->time_leaf,.ntopk_rings = sc->nrings,
-	.schema_hash = store->schema->hash,.mem_budget = Max((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1), (uint64) sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN)),.meta_epoch = gen};
+	.schema_hash = store->schema->hash,.mem_budget = sift_f2s_build_mem(sc),.meta_epoch = gen};
 	memset(spec->extra_leaf, 0xFF, sizeof(spec->extra_leaf));
 	for (int q = 1; q < sc->nrings; q++)
 		spec->extra_leaf[q - 1] = (int16) sc->ring_leaf[q - 1];
@@ -212,7 +220,7 @@ is_key_order_leaf(const SiftF2Store *store, int leaf)
 
 /* Auto-detect sparse exclusion column (>= 90% NULLs) for Dual Live + Excluded summary */
 static int16
-detect_dual_excl_leaf(SiftF2ScopeParts *p, const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
+detect_dual_excl_leaf(const SiftF2sShapes *shapes, const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
 {
 	int16		best = -1;
 	uint64		best_nonnull = UINT64_MAX;
@@ -230,9 +238,9 @@ detect_dual_excl_leaf(SiftF2ScopeParts *p, const SiftF2Store *store, const SiftF
 		is_ts = d->type == SIFT_COLT_TIMESTAMPTZ || d->type == SIFT_COLT_TIMESTAMP || d->type == SIFT_COLT_DATE;
 		if (!is_ts && d->type != SIFT_COLT_BOOL)
 			continue;
-		if (!sift_f2s_leaf_direct(p, i))
+		if (!shapes->direct(shapes->arg, i))
 			continue;
-		sift_f2s_leaf_shape(p, i, &sh);
+		shapes->shape(shapes->arg, i, &sh);
 		if (sh.nrows == 0 || sh.nnull == 0)
 			continue;
 		nonnull = sh.nrows - sh.nnull;
@@ -249,7 +257,7 @@ detect_dual_excl_leaf(SiftF2ScopeParts *p, const SiftF2Store *store, const SiftF
 
 /* The order leaves of the rings: the ones of the leaves of the relation that the zones of the parts say are set in enough rows; an integer column only when its zones rise, as a key or a sequence does, not a hash or a measure */
 static void
-pick_rings(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, const SiftF2Store *store, SiftScopeBuildSpec *spec)
+pick_rings(const SiftF2sShapes *shapes, SiftF2ScopeCfg *cfg, const SiftF2Store *store, SiftScopeBuildSpec *spec)
 {
 	SiftScopeRingCand *cand = palloc(Max(store->ncols, 1) * sizeof(SiftScopeRingCand));
 	uint32		n = 0;
@@ -262,9 +270,9 @@ pick_rings(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, const SiftF2Store *store, S
 		SiftScopeRingCand c = {.leaf = (int16) i,.kind = (uint8) kind};
 		SiftF2LeafShape sh;
 
-		if (kind == 0 || i == cfg->member_leaf || i == cfg->time_leaf || !sift_f2s_kept(store, cfg->spec, i) || !sift_f2s_leaf_direct(p, i))
+		if (kind == 0 || i == cfg->member_leaf || i == cfg->time_leaf || !sift_f2s_kept(store, cfg->spec, i) || !shapes->direct(shapes->arg, i))
 			continue;
-		sift_f2s_leaf_shape(p, i, &sh);
+		shapes->shape(shapes->arg, i, &sh);
 		if (kind == SIFT_RING_KIND_ORDINAL && sh.nrise * 100 < sh.nzones * SIFT_SCOPE_RING_RISING_PCT)
 			continue;
 		c.nrows = sh.nrows;
@@ -278,6 +286,40 @@ pick_rings(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, const SiftF2Store *store, S
 		cfg->ring_unit[q - 1] = store->schema->cols[cfg->ring_leaf[q - 1]].type == SIFT_COLT_DATE ? USECS_PER_DAY : 1;
 	}
 	pfree(cand);
+}
+
+int16
+sift_f2s_decide(const SiftF2sShapes *shapes, SiftF2ScopeCfg *cfg, const SiftF2Store *store, uint32 cluster, SiftScopeBuildSpec *spec)
+{
+	int16		excl_leaf;
+
+	pick_rings(shapes, cfg, store, spec);
+	spec->flags |= cluster;
+	excl_leaf = detect_dual_excl_leaf(shapes, store, cfg);
+	if (excl_leaf >= 0)
+	{
+		spec->flags |= SIFT_SMETA_DUAL_EXCL;
+		spec->null_filter_leaf = excl_leaf;
+	}
+	return excl_leaf;
+}
+
+static bool
+parts_direct(void *arg, int leaf)
+{
+	return sift_f2s_leaf_direct(arg, leaf);
+}
+
+static void
+parts_shape(void *arg, int leaf, SiftF2LeafShape *sh)
+{
+	sift_f2s_leaf_shape(arg, leaf, sh);
+}
+
+SiftF2sShapes
+sift_f2s_parts_shapes(SiftF2ScopeParts *p)
+{
+	return (SiftF2sShapes) {p, parts_direct, parts_shape};
 }
 
 #define CLUSTER_SAMPLE_GRANULES	16
@@ -298,8 +340,8 @@ distinct_homes(const SiftEntHome *runs, uint32 n)
 }
 
 /* STOR[STOR-SCOPE-03]: entity route kept only if granules are clustered (<= max 2 or keys/8 homes) */
-static uint32
-physical_clustering(SiftF2ScopeParts *p, const SiftScopePairMap *pm)
+uint32
+sift_f2s_clustering(SiftF2ScopeParts *p, const SiftScopePairMap *pm)
 {
 	const uint32 want = sift_spm_cluster_auto(pm);
 	const SiftScopeGranSource src = sift_f2s_source(p);
@@ -335,6 +377,29 @@ sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2
 	return ok;
 }
 
+uint64
+sift_f2s_parts_rows(const SiftF2ScopeParts *p)
+{
+	uint64		n = 0;
+
+	for (int i = 0; i < p->n; i++)
+		n += p->s[i].d.nrows;
+	return n;
+}
+
+/* The granules of every part summarized by one builder */
+static void
+build_serial(SiftF2ScopeParts *p, SiftScopePairMap *pm, const SiftScopeBuildSpec *spec, StringInfo out)
+{
+	SiftScopeBuild *b = sift_scope_build_begin(spec, pm);
+	SiftScopeGranSource src = sift_f2s_source(p);
+
+	for (int i = 0; i < p->n; i++)
+		(void) sift_scope_build_add_part(b, p->s[i].part_gen, p->s[i].ng);
+	sift_scope_build_pass2(b, &src);
+	sift_scope_build_end(b, out, NULL);
+}
+
 /* keep_pairs: the summary keeps the pairs even when a read can probe them in their btree, for the validation of a concurrent build to diff them (prebuilt.c) */
 static SiftManifestScopeRef
 build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap, bool keep_pairs)
@@ -344,8 +409,8 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	SiftScopeBuildSpec spec;
 	SiftScopePairMap *pm;
 	SiftF2ScopeParts *p;
-	SiftScopeBuild *b;
-	SiftScopeGranSource src;
+	SiftF2ScopePar *par;
+	SiftF2sShapes shapes;
 	ScopeObjectOutput out = {.limit = sift_f2s_obj_limit()};
 	SiftScopeWrite output = {.append = sift_f2s_obj_append, .arg = &out};
 	uint64		gen = sift_manifest_new_gen(rel, 1);
@@ -359,29 +424,21 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, false);
 	p = sift_f2s_parts_new(rel, store, heap, &cfg, snap, pm, sift_f2s_parts_in_manifest(mr));
 	sift_f2s_parts_of_manifest(p, mr);
-	sift_f2s_maps_infer(p, &cfg, &maps);
+	par = sift_f2s_par_begin(heap, rel, &cfg, pm, p, snap);
+	if (par == NULL || !sift_f2s_maps_possible(store, &cfg) || !sift_f2s_par_maps(par, store, &cfg, &maps))
+		sift_f2s_maps_infer(p, &cfg, &maps);
 	sift_f2s_spec_init(rel, store, &cfg, snap, gen, &spec);
 	spec.flags |= cfg.mem != NULL ? SIFT_SMETA_CODED_MEM : 0;
-	pick_rings(p, &cfg, store, &spec);
-	spec.flags |= physical_clustering(p, pm);
-	excl_leaf = detect_dual_excl_leaf(p, store, &cfg);
-	if (excl_leaf >= 0)
-	{
-		spec.flags |= SIFT_SMETA_DUAL_EXCL;
-		spec.null_filter_leaf = excl_leaf;
-		p->excl_leaf = excl_leaf;
-	}
-	spec.nrows = 0;
-	for (int i = 0; i < p->n; i++)
-		spec.nrows += p->s[i].d.nrows;
+	shapes = sift_f2s_parts_shapes(p);
+	excl_leaf = sift_f2s_decide(&shapes, &cfg, store, sift_f2s_clustering(p, pm), &spec);
+	p->excl_leaf = excl_leaf;
+	spec.nrows = sift_f2s_parts_rows(p);
 	initStringInfo(&out.bytes);
 	spec.output = &output;
-	b = sift_scope_build_begin(&spec, pm);
+	if (par == NULL || !sift_f2s_par_build(par, &cfg, excl_leaf, &spec, &out.bytes))
+		build_serial(p, pm, &spec, &out.bytes);
 	for (int i = 0; i < p->n; i++)
-		(void) sift_scope_build_add_part(b, p->s[i].part_gen, p->s[i].ng);
-	src = sift_f2s_source(p);
-	sift_scope_build_pass2(b, &src);
-	sift_scope_build_end(b, &out.bytes, NULL);
+		sift_f2_scope_refreshes.reread_granules += p->s[i].ng;
 	ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, NULL, NULL);
 	sift_spm_free(pm);
 	MemoryContextDelete(p->gcx);
@@ -474,7 +531,7 @@ sift_f2s_commit_scopes(Relation rel, const SiftManifestRead *mr, SiftManifestSco
 
 /* Every supported scope summarized by one, published under flags in one commit */
 static void
-build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags)
+build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const SiftF2ScopeRun *run)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	const int	nscope = sift_f2s_nscopes(store);
@@ -490,6 +547,7 @@ build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags)
 		if (!sift_f2s_supported(rel, store, s))
 			continue;
 		sift_f2s_cfg(rel, store, s, &sc);
+		sc.run = run;
 		refs[nrefs] = sift_f2s_build_scratch(one, heap, rel, store, &sc, &mr, snap);
 		refs[nrefs++].flags = flags;
 	}
@@ -500,19 +558,19 @@ build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags)
 void
 sift_f2_scope_build(Relation heap, Relation rel)
 {
-	build_all(heap, rel, sift_f2s_build_one, SIFT_SCOPEREF_ACTIVE);
+	build_all(heap, rel, sift_f2s_build_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {0});
 }
 
 void
 sift_f2_scope_prebuild(Relation heap, Relation rel)
 {
-	build_all(heap, rel, prebuild_one, SIFT_SCOPEREF_PREBUILT);
+	build_all(heap, rel, prebuild_one, SIFT_SCOPEREF_PREBUILT, &(SiftF2ScopeRun) {.concurrent = true});
 }
 
 void
 sift_f2_scope_validate(Relation heap, Relation rel)
 {
-	build_all(heap, rel, sift_f2s_validate_one, SIFT_SCOPEREF_ACTIVE);
+	build_all(heap, rel, sift_f2s_validate_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {.concurrent = true,.sort_resident = true});
 }
 
 bool

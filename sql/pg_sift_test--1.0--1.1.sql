@@ -255,3 +255,6 @@ CREATE FUNCTION sift._test_build_stats(OUT ambuild_temp_bytes int8, OUT ambuild_
 	AS 'MODULE_PATHNAME', 'sift_test_build_stats' LANGUAGE C STRICT;
 -- src/col/f2/tid/offsets_test.c: SEC_TID_OFFSETS of every entity part against the headers of its granules
 CREATE FUNCTION sift._test_f2_tid_offsets(index regclass) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_tid_offsets' LANGUAGE C STRICT;
+-- src/col/f2/scope/test.c: the summaries of an index built again as CREATE INDEX builds them (the workers of the last one), and the digest of what a read gets of one
+CREATE FUNCTION sift._test_f2_scope_rebuild(index regclass) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_scope_rebuild' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_scope_digest(index regclass, scope_ord int4) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_scope_digest' LANGUAGE C STRICT;

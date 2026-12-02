@@ -756,7 +756,8 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	SiftF2Build *volatile bs = NULL;
 	TimestampTz start = GetCurrentTimestamp();
 	SiftF2Choices choices;
-	bool		tiny;
+	bool		tiny,
+				fused;
 
 #ifdef SIFT_TESTING
 	memset(&last_build_stats, 0, sizeof(last_build_stats));
@@ -810,8 +811,11 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 				sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 				sc = sift_p1_build_shared_codecs(bs->f, SIFT_BUILD_TIER, &p1, NULL, NULL, 1);
 				sift_f2_stage_set_shared_codecs(bs->stage, sc);
+				sift_f2_build_fuse_begin(bs);
+				(void) sift_f2_build_fuse_decide(bs, sc, 1);
 				sift_f2_build_stage_merge(bs, NULL);
 				(void) sift_f2_build_commit_ranged(bs);
+				sift_f2_build_fuse_end(bs, true, info->ii_Concurrent);
 			}
 #ifdef SIFT_TESTING
 			sift_f2_build_set_stats((int64) pg_atomic_read_u64(&bs->stage_stats.temp_bytes), (int64) pg_atomic_read_u64(&bs->stage_stats.temp_files),
@@ -829,8 +833,9 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	PG_END_TRY();
 	res->index_tuples += bs->rows;
 	tiny = bs->tiny;
+	fused = bs->scopes_fused;
 	sift_f2_build_end(bs);
-	if (sift_f2_scoped(index) && !IsBinaryUpgrade)
+	if (sift_f2_scoped(index) && !IsBinaryUpgrade && !fused)
 	{
 		sift_f2_progress_scopes(heap, index);
 		if (info->ii_Concurrent)

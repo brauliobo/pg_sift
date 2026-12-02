@@ -88,6 +88,8 @@ typedef struct SiftBuildSharedCodecs
 	uint64		skip_colmask;
 	SiftPartBuf dictsec;		/* pre-encoded SEC_DICTS payload shared across partitions */
 	bool		has_dictsec;
+	uint64		total_rows;		/* the rows every participant staged, and of each column those that are not NULL: what the parts will hold (the leader's merge only) */
+	uint64	   *non_null;
 } SiftBuildSharedCodecs;
 
 extern SiftP1WorkerSummary *sift_p1_summary_begin(const SiftF2Rel *f, Size budget, uint64 seed);

@@ -63,7 +63,7 @@ qsort-in-loop	src/bm25/build/runs.c	1	one sort of a fresh temporary array per ou
 qsort-in-loop	src/bm25/eval/eval.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/bm25/runs/runs.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/col/f2/rowbuf/cluster.c	2	one sort of a fresh temporary array per outer bucket
-qsort-in-loop	src/col/f2/cube/assemble.c	1	one sort of a fresh temporary array per outer bucket
+qsort-in-loop	src/col/f2/cube/join.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/col/f2/cube/topk.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/core/f1/space/space.c	1	one sort of a fresh temporary array per outer bucket
 repalloc-additive	sqlite/auxfn_facets.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites

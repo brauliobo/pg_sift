@@ -188,6 +188,8 @@ extern void sift_scpool_append_section(SiftScopePool *p, const SiftScopeSection 
 extern void sift_scpool_read(void *arg, uint64 off, uint64 len, void *dst);
 extern SiftScopeSection sift_scpool_section(const SiftScopePool *p);
 extern void sift_scpool_close(SiftScopePool *p);
+/* The two sections hold the same bytes */
+extern bool sift_scope_sections_equal(const SiftScopeSection *a, const SiftScopeSection *b);
 
 typedef struct SiftScopeDict SiftScopeDict;
 
@@ -219,6 +221,8 @@ typedef struct SiftEmit
 	bool		route_merge;
 	SiftScopeSection route_a;
 	SiftScopeSection route_b;
+	const SiftScopeSection *route_union;	/* the routes of objects of disjoint granules, written as one */
+	uint32		route_nunion;
 	uint64		route_max_gen;
 	const uint64 *retired_gens;
 	uint32		nretired_gens;
@@ -308,6 +312,32 @@ typedef struct SiftRefreshJob
 	uint32		nretired_gens;
 } SiftRefreshJob;
 
+/* join.c: one key of a new object from the nodes of the key in several objects */
+typedef struct SiftJoinSrc
+{
+	const SiftScopeMeta *meta;
+	const SiftScopeL2Root *root;	/* the key in meta, NULL: the key is not there */
+	const bool *dirty_node;		/* for each node of root: it goes (NULL: none goes) */
+	const uint32 *drop;			/* ascending: the granules whose ring entries go */
+	uint32		ndrop;
+	uint32		gidx_shift;		/* the granules of meta are this much further in the result */
+	uint32		slice_base;		/* and its level-0 slices */
+} SiftJoinSrc;
+
+typedef SiftScopeGranRef (*SiftJoinRefFn) (void *arg, SiftScopeGranRef ref);
+
+/* The record of key ord of m copied as bytes */
+extern void sift_join_rec_copy(const SiftScopeMeta *m, uint32 ord, const SiftScopeL2Root *root, SiftKeyRec *rec);
+/* The refs of a node written again by fn, the offsets of the block following */
+extern void sift_join_node_refs(SiftKeyNodeRec *nr, SiftJoinRefFn fn, void *arg);
+/* The record of the key from the nodes that stay of every source; depth: the rows of each ring (NULL: SIFT_SCOPE_TOPK_CAP); false when no node is left */
+extern bool sift_join_key(const SiftScopeBuildSpec *spec, int64 key, const SiftJoinSrc *src, uint32 nsrc, const uint32 *depth, uint32 nrings, bool wide, bool coalesce_nodes,
+						  SiftKeyRec *rec);
+/* The block of a level-1 node from ref_off 0: its refs, its members (ascending, distinct; NULL: not listed), its cubes (excl_all NULL: no excluded rows); sets the counts and offsets of d */
+extern void sift_l1_encode(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *refs, uint32 nrefs, const int64 *members, uint32 nmembers, const SiftScopeCubeAcc *all,
+						   const SiftScopeMonthTable *months, const SiftScopeDayTable *days, const SiftScopeCubeAcc *excl_all, const SiftScopeMonthTable *excl_months,
+						   const SiftScopeDayTable *excl_days);
+
 /* Decodes the nodes that go of a plan: fills drop and dead_slices */
 extern void sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p);
 extern void sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
@@ -390,6 +420,8 @@ extern void sift_em_merge_sections(const SiftScopeSection *sa, const SiftScopeSe
 /* route.c delta provenance */
 extern void sift_homes_keep_part(SiftHomeSet *s, uint64 part_gen);
 extern void sift_ent_route_write_parts(SiftScopeWrite *out, SiftEntRoutePartRec *recs, uint64 n, uint64 max_part_gen);
+/* The routes of objects of disjoint granules as one: the homes and the parts of every entity in all of them */
+extern void sift_ent_route_union(SiftScopeWrite *out, const SiftScopeSection *secs, uint32 nsecs, uint64 max_part_gen);
 extern void sift_ent_route_delta_merge(SiftScopeWrite *out, const SiftScopeSection *old_sec,
 									   const SiftScopeSection *new_sec,
 									   const uint64 *retired_gens, uint32 nretired,

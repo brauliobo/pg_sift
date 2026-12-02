@@ -32,7 +32,15 @@ typedef struct SiftF2ScopeCfg
 	uint32		path_meas;
 	const SiftScopeMapMeasures *map_meas;
 	int			dim_leaf[SIFT_SCOPE_DIMS_CAP];
+	const struct SiftF2ScopeRun *run;	/* how an index build runs the build of the summary (NULL: alone, as a refresh does) */
 } SiftF2ScopeCfg;
+
+/* An index build: the workers the summary may take, with the locks of a concurrent build, and whether PostgreSQL's sort of the addresses holds the memory of the build at the same time */
+typedef struct SiftF2ScopeRun
+{
+	bool		concurrent;
+	bool		sort_resident;
+} SiftF2ScopeRun;
 
 static inline int
 sift_f2s_base_measures(const SiftF2ScopeCfg *cfg)
