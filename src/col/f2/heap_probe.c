@@ -405,8 +405,6 @@ sift_heap_probe_flush(SiftHeapProbe *pr, SiftHeapProbeDeadBatch apply, void *arg
 					}
 					hits[nhits++] = (SiftProbeDeadHit) {
 						.part_slot = pr->entries[j].part_slot,
-						.p_idx = pr->entries[j].p_idx,
-						.gran_row = pr->entries[j].gran_row,
 						.rec = rec,
 					};
 #ifdef SIFT_TESTING
@@ -435,8 +433,7 @@ sift_heap_probe_flush(SiftHeapProbe *pr, SiftHeapProbeDeadBatch apply, void *arg
 }
 
 void
-sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot, uint16 p_idx, uint32 gran_row,
-					SiftHeapProbeDeadBatch apply, void *arg)
+sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot, SiftHeapProbeDeadBatch apply, void *arg)
 {
 	BlockNumber blk = (BlockNumber) (tid >> 16);
 
@@ -458,8 +455,6 @@ sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot, uint16 p_id
 	pr->entries[pr->nentries++] = (SiftProbeEntry) {
 		.tid = tid,
 		.part_slot = part_slot,
-		.p_idx = p_idx,
-		.gran_row = gran_row,
 	};
 	if (pr->nentries == pr->max_entries)
 		sift_heap_probe_flush(pr, apply, arg);
