@@ -1,7 +1,6 @@
 -- The byte budget of the cube counts what a kept dimension holds (all its measures, min and max) and is 40% of the unit's encoded bytes, at least 8 kB:
 -- an index of 15 columns whose 8 dimensions have 50 values keeps every dimension in every unit that is not the small last one, where the 2% of the
 -- first three measures kept two. The query of the last dimension is answered from the units' histograms, as the scan and the plain plan give it.
-CREATE EXTENSION pg_sift;
 -- Format 1: the byte budget of the 16-dimension cube of a unit is Format 1 storage (Format 2 cubes have their own, agg/preagg_v2).
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -37,4 +36,3 @@ FROM (VALUES ('SELECT d8, count(*), sum(m1) FROM cb GROUP BY d8')) t(q), LATERAL
 DROP TABLE cb;
 DROP FUNCTION pa_rows(text, bool, bool), pa_units(text);
 DROP PROCEDURE pa_settle();
-DROP EXTENSION pg_sift;

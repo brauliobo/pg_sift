@@ -1,7 +1,6 @@
 -- agg(CASE WHEN p THEN x [ELSE NULL | 0] END) gives the rows of agg(x) FILTER (WHERE p). Every
 -- statement runs with sift on and off and the rows are compared (md5 of the sorted rows), and the plan says whether the scan ran. The shapes are the ones where the two forms could differ: a group where p never holds, NULL values and NULL conditions, an empty input, ELSE 0
 -- (a sum of zeros is not NULL), a filter of the aggregate, a simple CASE, and a value that raises where p does not hold.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
@@ -87,4 +86,3 @@ SELECT * FROM shape_check($q$SELECT k, count(*) FILTER (WHERE f), sum(x) FILTER 
 DROP TABLE cb;
 DROP FUNCTION shape_check(text);
 DROP TABLE shapes, cf;
-DROP EXTENSION pg_sift;

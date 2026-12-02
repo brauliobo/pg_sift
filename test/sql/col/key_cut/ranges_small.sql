@@ -1,6 +1,5 @@
 -- A table of a run or two past the memory of a run (under three of them) is built by ranges of the key as a larger one is: its runs do not overlap, so a key is
 -- in one unit and nothing is due after the build (sift_col build spill.c). The runs of the table's order (the setting off) overlap and are rewritten.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: key_cut runs and the units they read are Format 1 segments.
 SET sift.test_create_format1 = on;
@@ -49,4 +48,3 @@ RESET sift.test_col_segment_kb;
 DROP TABLE ks;
 DROP FUNCTION ks_units(regclass), ks_same();
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

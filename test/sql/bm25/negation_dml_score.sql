@@ -2,7 +2,6 @@
 -- index serves. NOT x matches every row with a text that x does not: through the count, the unordered scan, the ranked scan and the sequential
 -- evaluation alike, across the write buffer, deletes, VACUUM and a merge. A score is the one the index gives: the statements read it from the
 -- scan that matched the row, and a scan of the heap computes it from the rows that pass the security quals.
-CREATE EXTENSION pg_sift;
 \set VERBOSITY terse
 
 CREATE FUNCTION nd_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
@@ -260,4 +259,3 @@ DROP TABLE sp, sr, sr_own, su, sd_ix, sd_u1, sd_u2, sd_u3, sd_d, sd_m, sd_src, s
 DROP OWNED BY sift_t_nd_user;
 DROP ROLE sift_t_nd_user;
 DROP FUNCTION su_same(text), sd_copy(text, boolean), nd_err(text), nd_plan(text);
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- Scope route: a scoped join of entity_groups composed with dimension joins, LATERAL JSONB unnests, key_mappings,
 -- grouping sets, periodic filters and two-level aggregates prunes the fact granules by the scope summary while the
 -- join keeps the exact multiplicity of overlapping groups (or once per member for a semi join).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -238,4 +237,3 @@ RESET sift.enable_agg;
 DEALLOCATE rc_keys;
 RESET plan_cache_mode;
 DROP TABLE rc_routed, rc_facts, rc_groups, rc_dims, rc_key_mappings CASCADE;
-DROP EXTENSION pg_sift;

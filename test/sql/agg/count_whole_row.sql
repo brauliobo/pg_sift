@@ -2,7 +2,6 @@
 -- `e IS NULL` is true for it), so count(e) is count(*) as long as no outer join nulls the table (its rows are then missing) or preserves rows of another table that have no row of it.
 -- Where one does, count(e) counts the rows of the table the join keeps: those that pass the strict equality of its ON clause (a row it completes has NULL there). A FULL JOIN keeps
 -- the normal plan. With the table scans off, `scan same` says the scan node runs and its rows are those of sift off, `plain same` that the normal plan runs (and gives the same rows).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -60,4 +59,3 @@ RESET enable_indexonlyscan;
 
 DROP TABLE cases, cw, cw_empty, lk;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

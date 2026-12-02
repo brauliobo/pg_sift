@@ -1,7 +1,6 @@
 -- The completeness record of a tombstone log is in the header page of the log, and a header written before the record has fewer used bytes: whatever the page holds past them is
 -- not a record. A page can hold one nonetheless (a page that held a complete log before and is given to another header), and a log taken for complete on its word would make a read
 -- skip the heap for deletes it never heard. The oracle is the heap: the reads are the same with and without the log's say.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log is Format 1.
 SET sift.test_create_format1 = on;
@@ -35,4 +34,3 @@ SELECT * FROM sift._test_tomb_header('events_c');
 SELECT track_changes, triggers, complete, heap_free FROM sift.col_tracking('events_c');
 DROP TABLE events;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

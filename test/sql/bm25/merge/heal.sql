@@ -1,7 +1,6 @@
 -- An index whose segments were promoted without positions (3.7.0 did) heals by itself: a merge that finds an input without positions
 -- analyzes its documents again from the heap, so the segment it writes has them and the index is the size of a fresh build and decides
 -- its phrases from the positions as the fresh one does.
-CREATE EXTENSION pg_sift;
 SELECT setseed(0.5);
 
 CREATE TABLE src (id int PRIMARY KEY, body text);
@@ -77,4 +76,3 @@ SELECT sift.verify('damaged_idx', true) IS NOT NULL AS verified;
 
 DROP TABLE src, fresh1, fresh2, damaged, phrases;
 DROP FUNCTION idx_bytes(regclass), heap_checks(regclass, text), top_ids(regclass, text), other_phrases(regclass, regclass);
-DROP EXTENSION pg_sift;

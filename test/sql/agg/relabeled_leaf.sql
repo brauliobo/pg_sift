@@ -1,5 +1,4 @@
 -- One column read twice under binary-compatible types (as itself and relabeled for a comparison with a char column) is one input of an expression key.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE countries (iso2 char(2) PRIMARY KEY, name text);
@@ -26,4 +25,3 @@ SELECT * FROM check_query('key and filter', $q$
 $q$);
 DROP FUNCTION check_query(text, text), outcome(text, bool), runs_in_scan(text), pushed, runq;
 DROP TABLE facts, countries;
-DROP EXTENSION pg_sift;

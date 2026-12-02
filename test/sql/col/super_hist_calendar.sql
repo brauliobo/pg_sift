@@ -1,7 +1,6 @@
 -- The histogram of a date column asked of a superunit summary (a table of more than one unit) is that of its calendar cells, a dim past the columns of the
 -- schema: the check that a dim does not belong to a list read the columns array at that dim, which an address sanitizer reports (this table, with its
 -- units and the layout of its schema, is the one it reports on). count(DISTINCT) of the date, global and by group, on the scan and as the normal plan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET enable_hashagg = off;
@@ -36,4 +35,3 @@ RESET sift.enable_agg;
 SELECT count(*) AS different FROM ((TABLE got EXCEPT TABLE want) UNION ALL (TABLE want EXCEPT TABLE got)) d;
 
 DROP TABLE got, want, nr;
-DROP EXTENSION pg_sift;

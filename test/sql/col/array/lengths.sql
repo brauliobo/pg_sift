@@ -1,7 +1,6 @@
 -- the lengths of an array column: cardinality(x), array_length(x, 1) and x IS [NOT] NULL of an array that an index keeps
 -- as two integer lanes are read without the arrays. Every query runs with and without the pushdown and the rows must be the same; the shapes with
 -- 'scan' read the lanes. The index with array_lengths = off is the index of a release before the option: the same answers from the images.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
@@ -146,4 +145,3 @@ DROP TABLE ar;
 DROP TABLE al;
 DROP FUNCTION chk(text), shapes(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

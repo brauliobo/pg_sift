@@ -2,7 +2,6 @@
 -- it has are another projection: the answers stay the table's and the next maintenance builds it again; sift.create_projection and sift.drop_projection follow ROLLBACK, ROLLBACK TO SAVEPOINT and PREPARE
 -- TRANSACTION as the catalog row of the definition does, so a rolled-back create leaves no projection and a rolled-back drop leaves it whole. Every check prints t.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET max_parallel_workers_per_gather = 0;
 
@@ -104,4 +103,3 @@ SELECT sift.drop_projection('t', 'by_c');
 
 DROP TABLE t;
 DROP FUNCTION same_rows(text, text), uses_projection(text), projections();
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- ORDER BY k, id LIMIT n over a Format 2.0 index: the first rows of the scan fill the heap, and a granule whose smallest k equals the heap's worst k can still hold a row with a smaller id, so it is
 -- read. The rows of the scan are those of the heap, after an INSERT and after a DELETE, ascending and descending.
 \set ON_ERROR_STOP on
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -106,4 +105,3 @@ SELECT parity AS nullable_parity FROM tn_slot_check();
 
 DROP FUNCTION tn_slot_check();
 DROP TABLE tn_slot;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- sift.table_maintain: VACUUM's work on the column segments and the file without the indexes. On the same churn the table that is
 -- maintained keeps every row and answer, drops the dead rows from its segments and gives the space back like the table that is vacuumed,
 -- less the tombstone log, which only a VACUUM that has been through the indexes can shorten; a VACUUM after it ends at the same size.
-CREATE EXTENSION pg_sift;
 -- Format 1: the tombstone and column segments sift.table_maintain works on are Format 1
 SET sift.test_create_format1 = on;
 \set SHOW_CONTEXT never
@@ -232,4 +231,3 @@ REVOKE USAGE ON SCHEMA sift FROM tbl_maintain_user;
 DROP ROLE tbl_maintain_user;
 DROP VIEW sizes;
 DROP TABLE mt, mv, mn, mh;
-DROP EXTENSION pg_sift;

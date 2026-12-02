@@ -1,5 +1,4 @@
 -- mutable_limit, the reloption of 1.x and 2.0, stays accepted as an alias of write_buffer_limit
-CREATE EXTENSION pg_sift;
 CREATE TABLE wa (id serial PRIMARY KEY, body text);
 CREATE INDEX wa_old ON wa USING sift (body) WITH (mutable_limit = 64);
 CREATE INDEX wa_new ON wa USING sift (body) WITH (write_buffer_limit = 64);
@@ -28,4 +27,3 @@ SELECT count(*) FILTER (WHERE kind IN ('sealed buffer', 'immutable')) = 0 AS def
 SELECT count(*) FILTER (WHERE kind IN ('sealed buffer', 'immutable')) = 0 AS both_default_wins FROM sift.segments('wa_both');
 SELECT count(*) FILTER (WHERE kind IN ('sealed buffer', 'immutable')) > 0 AS both_small_wins FROM sift.segments('wa_both_small');
 DROP TABLE wa;
-DROP EXTENSION pg_sift;

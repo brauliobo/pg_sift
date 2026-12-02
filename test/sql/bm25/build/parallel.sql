@@ -2,7 +2,6 @@
 -- their share, and an error or a cancel in the middle of a merge pass (a worker's or the leader's, in a
 -- cascade merge or in the segment writer) leaves no temporary file or shared fileset behind.
 -- sift.test_fail_merge cancels the nth merge of the participants sift.test_fail_who selects.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_maintenance_workers = 0;
 SET maintenance_work_mem = '64MB';
@@ -76,4 +75,3 @@ SELECT answers() = a AS after_same, leftovers() AS leftovers FROM ref;
 
 DROP TABLE bp, ref;
 DROP FUNCTION answers(), leftovers();
-DROP EXTENSION pg_sift;

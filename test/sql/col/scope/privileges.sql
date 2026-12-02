@@ -3,7 +3,6 @@
 -- that hides rows from it; the error names the column and the GRANT. A statement that reads the scope is checked as the join as written is: PostgreSQL keeps the relation of the pairs in
 -- the range table of the statement, so a role without SELECT on it (also one whose SELECT was revoked after the build, or that has it on some columns only) gets permission denied
 -- from the scope read and from the join alike, and a role the policies of the relation apply to reads the join as written.
-CREATE EXTENSION pg_sift;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -135,4 +134,3 @@ DROP FUNCTION try(text), read_as_join(text, text);
 DROP TABLE sp_events, sp_pairs, sp_soft, sp_rls CASCADE;
 DROP OWNED BY sp_owner, sp_reader;
 DROP ROLE sp_owner, sp_reader;
-DROP EXTENSION pg_sift;

@@ -1,5 +1,4 @@
 -- dead_rewrite_pct: the percent of dead documents above which maintenance rewrites a lone segment (default 25), changed with ALTER INDEX and no REINDEX.
-CREATE EXTENSION pg_sift;
 SET enable_seqscan = off;
 SET sift.async_maintenance = off;
 CREATE TABLE dr (id serial, body text) WITH (autovacuum_enabled = off);
@@ -41,4 +40,3 @@ ALTER INDEX dr_idx SET (dead_rewrite_pct = 101);
 ALTER INDEX dr_idx RESET (dead_rewrite_pct);
 SELECT sift.verify('dr_idx');
 DROP TABLE dr;
-DROP EXTENSION pg_sift;

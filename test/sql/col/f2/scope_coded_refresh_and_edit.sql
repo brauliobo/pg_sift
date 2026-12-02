@@ -1,6 +1,5 @@
 -- Coded text member scope refresh & pair-edit fast paths:
 -- 2,000 groups / 20,000 text codes; append 50 rows to 1 group + VACUUM; edit 1 pair and run 50 point queries.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -98,4 +97,3 @@ SELECT explain_source(2) AS edited_grp2, explain_source(3) AS edited_grp3, expla
 
 DROP FUNCTION check_grp(int), bench_edits(), explain_source(int);
 DROP TABLE facts, grp_map;
-DROP EXTENSION pg_sift;

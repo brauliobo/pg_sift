@@ -1,6 +1,5 @@
 -- Scope aggregate time windows across DATE/TIMESTAMP/TIMESTAMPTZ: runtime-stable expressions, $1/$2 params, cross-type bounds,
 -- multiple bounds / BETWEEN / commuted ops, empty intersections, NULL, -infinity/infinity, DST boundaries, and date_trunc('month', ...)::date.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -231,4 +230,3 @@ SELECT label, (wd_check(q)).* FROM (VALUES
 SET TimeZone = 'UTC';
 DROP FUNCTION wd_check(text), wd_param_check(text, text, text), wd_stable_date(text), wd_null_date();
 DROP TABLE wd_d, wd_ts, wd_tz, wd_pairs;
-DROP EXTENSION pg_sift;

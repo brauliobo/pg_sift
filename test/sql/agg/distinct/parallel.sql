@@ -3,7 +3,6 @@
 -- gives them its own ids and counts or adds each number once per group. The rows are those of the normal plan, with NULLs, NaN, duplicates,
 -- a FILTER, a small work_mem (the sets go through a sort), the leader out of the scan, and a global aggregate. mode: parallel (workers planned
 -- in the SiftAgg node), serial (SiftAgg alone), none (the normal plan).
-CREATE EXTENSION pg_sift;
 SET work_mem = '256MB';
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
@@ -101,5 +100,4 @@ SELECT mode_of('SELECT grp, string_agg(DISTINCT kind, '','') FROM facts GROUP BY
 
 DROP TABLE facts, shapes;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;
 DROP FUNCTION mode_of, rows_of, serial_because;

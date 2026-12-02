@@ -1,7 +1,6 @@
 -- A write buffer that holds no batch (a transaction that inserted and rolled back, the only row of the buffer) has no batch array: the aggregate scan asks the buffer
 -- for its batches all the same, and a copy of zero bytes from a NULL pointer is undefined (UBSan halts the backend and the server restarts: the sanitizer build of the full
 -- tier fails on it, and so does every job that runs in the cluster while it recovers).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.enable_agg = on;
@@ -22,4 +21,3 @@ SELECT g, count(*), sum(v) FROM we WHERE g < 3 GROUP BY g ORDER BY g;
 SELECT count(*), sum(v) FROM we WHERE g = 4;
 
 DROP TABLE we;
-DROP EXTENSION pg_sift;

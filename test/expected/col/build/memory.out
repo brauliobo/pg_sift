@@ -4,7 +4,6 @@
 -- and CREATE INDEX CONCURRENTLY). For each kind the peak stays within the working set (a few superblocks of rows, their dictionaries and the encoded segment) above 1.25 times maintenance_work_mem, and the
 -- peak of the larger table exceeds that of the smaller by at most a few MB once the rows fill the budget (the two largest sizes; the concurrent scope of 3 entries a row is also built with 8 MB): nothing is kept for each row, entry or run in a context that outlives the run that made it.
 -- The answers of the scope index built this way are the join's (the entries are the multiset of (address, scope key) of the heap and the pairs), and the index is verified.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -218,4 +217,3 @@ DROP FUNCTION steps(plan, boolean);
 DROP FUNCTION lab(int, int);
 DROP TABLE plan, peaks, events, tenant_scope;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

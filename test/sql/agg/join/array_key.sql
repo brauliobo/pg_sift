@@ -2,7 +2,6 @@
 -- being equal to a NULL, so each element of an integer, date or text type that equals a column of the joined table is a hash key of the lookup
 -- (a NULL key finds the rows whose key is NULL); the other elements stay a condition of the table's rows. Every query runs as the scan and as the
 -- normal plan, and the rows must be the same.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -78,4 +77,3 @@ SELECT * FROM each_join('f.kind = b.kind AND f.ts = b.ts');
 SELECT * FROM each_join('jsonb_build_array(f.kind, f.ts) = jsonb_build_array(b.kind, b.ts)', 'b.label, f.ts');
 DROP FUNCTION each_join, outcome, pushed, report, runq, runs_in_scan, same;
 DROP TABLE buckets, facts;
-DROP EXTENSION pg_sift;

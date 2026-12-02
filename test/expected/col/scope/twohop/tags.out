@@ -3,7 +3,6 @@
 -- its journal says changed since the summary (a group granted to the key and then left changes the dim_a_id values of the key as the grant does). A journal made before the scope (an older one, of
 -- no tags) is tagged by the scope index that finds it. Table-driven: each state (they accumulate) read for each key: the rows are the join's, and the keys read with the delta cube are those whose
 -- pairs changed. Counts only, no timings.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -202,4 +201,3 @@ DROP FUNCTION read_key(int8);
 DROP VIEW pair_oracle;
 DROP TABLE facts, grants, memberships;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

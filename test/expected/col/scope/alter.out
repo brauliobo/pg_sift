@@ -1,7 +1,6 @@
 -- ALTER INDEX .. SET (scope = ..) on a sift_col index would leave it with another leaf list than the one its metapage was written with, and every scan of it would stop until a REINDEX (the plans
 -- of the table go without it). It is refused, and the index goes on serving: the replacement is made beside it (CREATE INDEX CONCURRENTLY, then DROP INDEX). So is RESET (scope). A Format 2.0
 -- index that holds no row has nothing written under the old list: it takes the scope, and its rows are read through it once they come.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -143,4 +142,3 @@ SELECT * FROM plan_of('SELECT kind_amount, count(*) FROM (SELECT amount AS kind_
 DROP TABLE facts, pairs;
 DROP FUNCTION try(text), plan_of(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

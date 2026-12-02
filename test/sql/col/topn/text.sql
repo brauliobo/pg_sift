@@ -2,7 +2,6 @@
 -- comparison (the collation of the query for text). Every query runs twice, the plain plan as the reference (sift.enable_agg off) and the pushed one,
 -- and the rows are compared in order: asc and desc, NULLs first and last, ties, empty and long strings, multi-byte characters, a locale collation,
 -- the heap, the sort of every row (a deep page, a heap of keys wider than work_mem, a spilling tuplesort), workers, rows in the write buffer.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION pg_sift_test;
 -- Format 2.0: a top-N with a parameter of the outer row, and over a key past the string budget, is the scan on Format 2.0 only; the testing library builds new indexes in Format 1.0 when told to
@@ -130,5 +129,4 @@ DROP FUNCTION tx_check, tx_coll, tx_mode;
 DROP TABLE tx, tx_q, tr, tv;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;
 DROP COLLATION tx_nd;

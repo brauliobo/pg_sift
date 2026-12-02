@@ -3,7 +3,6 @@
 -- and reads the CTE alone: the table of the scope is read by the CTE of the list once, not again by the lookup of every aggregate. What is not an exact
 -- restatement (an outer join, a DISTINCT ON, a LIMIT, a window, an aggregate, a volatile function, another constant, a CTE of the scope) keeps its conjunct.
 -- The rows are the normal plan's for each of them, and for a series of generated scopes, keys and shapes.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 CREATE TABLE things (id int PRIMARY KEY, kind int NOT NULL);
@@ -147,4 +146,3 @@ SELECT count(*) AS combinations, count(*) FILTER (WHERE agg_nodes >= 1) > 100 AS
 FROM generated;
 DROP TABLE generated, shapes, facts, things, grants, dim_b;
 DROP FUNCTION scope_query(text, text, text, text, text, text), plan_scans(text), rows_equal(text), keep_stable(int), keep_volatile(int);
-DROP EXTENSION pg_sift;

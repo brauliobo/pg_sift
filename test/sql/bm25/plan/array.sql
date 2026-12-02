@@ -1,7 +1,6 @@
 -- @@> against an array (ANY, ALL, NOT ANY, prepared) plans and answers like the SQL it stands for: ANY is one scan of the OR of its queries
 -- (a Sift BM25 Search, a Sift BM25 Count, the score), the bitmap scan with one index scan per element stays as sift.enable_scan = off; array_any_score
 -- tests the scores and the ranking
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE a (id int, body text);
 INSERT INTO a SELECT i, 'alpha beta ' || i || CASE WHEN i % 5 = 0 THEN ' gamma' ELSE '' END FROM generate_series(1, 2000) i;
@@ -68,4 +67,3 @@ SELECT id FROM a WHERE body @@> ANY (ARRAY['7', 'gamma']) ORDER BY sift.score(ct
 RESET sift.enable_scan;
 
 DROP TABLE a;
-DROP EXTENSION pg_sift;

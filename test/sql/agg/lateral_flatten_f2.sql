@@ -1,7 +1,6 @@
 SET client_min_messages = warning;
 -- A lateral sub-select that PostgreSQL leaves in place on the nullable side of an outer join (a CTE read by `dates LEFT JOIN cte`) is pulled up
 -- inside its own query level, so that the scan reads the unnested document and the mapping table instead of a correlated child.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE sources (id int PRIMARY KEY, enabled bool);
@@ -109,4 +108,3 @@ SELECT * FROM check_query('cast out of range', $q$
 $q$);
 DROP FUNCTION check_query(text, text), outcome(text, bool), runs_in_scan(text), pushed, runq;
 DROP TABLE entries, labels, sources;
-DROP EXTENSION pg_sift;

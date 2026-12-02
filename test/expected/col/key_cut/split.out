@@ -1,7 +1,6 @@
 -- key_cut with a second key: a key of at least 8,192 rows is cut into units of 4,096, so a window of the second key skips most of its units (a unit of the whole aim
 -- spans most of the key's dates); a smaller key keeps the units it had. The answers are those of the table (sift.enable_agg off) after updates, deletes, a promotion,
 -- a merge and a REINDEX: integers and numeric exact, float8 within rounding, NULL keys and NULL dates included.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
 SET sift.test_create_format1 = on;
@@ -182,4 +181,3 @@ SELECT sift.col_verify('ks_idx', true);
 DROP TABLE kq, ks;
 DROP FUNCTION kread(text), kuse(text), kres(bool), kwhole(bool), kcheck(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

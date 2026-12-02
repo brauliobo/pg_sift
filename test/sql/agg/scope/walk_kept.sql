@@ -1,7 +1,6 @@
 -- A latest-N read of a scope key (ORDER BY a time that does not follow the table, LIMIT) is the ring of the key in the summary of the scope. The time may be NULL and the statement puts
 -- the NULLs first: no ring keeps a NULL, so the ring answers a key only when every row of it the snapshot sees has a time, and the join answers the others. Every tenant's latest 5 rows, read
 -- by the join as written and then from the scope, are those of stock PostgreSQL, before and after the rows of a member lose their time.
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -70,4 +69,3 @@ SELECT t = 2 AS null_tenant, bool_and(scope_read) AS scope_read, bool_and(ring_r
 DROP VIEW tenant_pairs;
 DROP FUNCTION latest_plan(int), latest_ids(int), latest_stmt(int);
 DROP TABLE stock, joined, scoped, stock_null, scoped_null, facts, grants, memberships;
-DROP EXTENSION pg_sift;

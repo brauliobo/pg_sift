@@ -1,7 +1,6 @@
 -- A scan whose plan asked for workers and got none (the pool of parallel workers is spent) runs in the leader alone: the rows of a correlated child
 -- that the processes would have shared lived in the segment of the parallel context, which is gone, so the leader runs the child itself and its rows
 -- are those of the normal plan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
@@ -65,4 +64,3 @@ SELECT n_rows(true, 1) = n_rows(false, 1) AS one_worker_equal;
 
 DROP FUNCTION n_rows(bool, int), n_plan(int);
 DROP TABLE n_q, fl, l_d;
-DROP EXTENSION pg_sift;

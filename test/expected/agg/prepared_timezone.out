@@ -2,7 +2,6 @@
 -- the same plans are run under several zones across the DST transitions of America/New_York, America/Sao_Paulo, Asia/Kathmandu (+05:45) and Australia/Lord_Howe (a 30 minute shift), and every answer is the heap twin's.
 -- requires: build col
 \set ON_ERROR_STOP on
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE SCHEMA tzs;
@@ -233,4 +232,3 @@ SELECT engine('SELECT date_trunc(''day'', ts), count(*), sum(v) FROM tzt GROUP B
 
 RESET search_path;
 DROP SCHEMA tzs CASCADE;
-DROP EXTENSION pg_sift;

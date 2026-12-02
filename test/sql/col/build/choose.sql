@@ -2,7 +2,6 @@
 -- the order of a btree on the key, or the index a REINDEX replaces. Each path is priced and the cheapest taken; sift.col_build_source = heap takes the heap. Every path gives the
 -- same rows and the key in one unit; the path that reads a btree or the old index writes no temporary file, and the old index reads no block of the heap.
 -- sift.test_col_build_source_used says which path the last build took (0 the heap, 1 a btree, 2 the old index); the mutants plant a defect in the choice that a step must catch.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the build paths and spools are Format 1.
 SET sift.test_create_format1 = on;
@@ -331,4 +330,3 @@ RESET sift.test_col_segment_kb;
 DROP TABLE ch_sorted, ch_noisy, ch_plain, ch_mark;
 DROP FUNCTION ch_path(), ch_start(), ch_note(), ch_same(regclass), ch_units(regclass);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

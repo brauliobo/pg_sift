@@ -2,7 +2,6 @@
 -- with the k-th. The scan under it is told by the finished plan, and its first search keeps the k best hits and every hit that ties with the k-th, then the
 -- scan is at its end: one search, however large the group. The rows must be those of the sort of every match, across segments, write buffers, dead rows,
 -- cutoffs of the score, phrases and prefixes (whose scores the text decides: those candidates are verified as they come) and a consumer that drops hits.
-CREATE EXTENSION pg_sift;
 \ir test/common/sql/bm25/plan.sql
 -- no worker merges the promoted segments before the count of them below (a slow runner let it)
 SET sift.async_maintenance = off;
@@ -87,4 +86,3 @@ ROLLBACK;
 
 DROP FUNCTION tg_top(int), unlimited(text, int, int, text), limited(text, int, int, text), scan_node(text, int, int, text), sift_plan(text), tg_doc(int);
 DROP TABLE tg, cases;
-DROP EXTENSION pg_sift;

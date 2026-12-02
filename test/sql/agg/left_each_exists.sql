@@ -1,6 +1,5 @@
 -- The member of `LEFT JOIN LATERAL jsonb_each(doc) r ON r.key = 'k'` belongs to the query's own FROM list: an EXISTS over the members of another document
 -- is compiled on its own (the scan used to resolve its elements as that member and crash).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE facts (id int, dim_a_id int, metrics jsonb, extra jsonb);
@@ -18,4 +17,3 @@ SELECT same($q$
 $q$) AS exists_members;
 DROP FUNCTION same(text), outcome(text, bool), runs_in_scan(text), pushed, runq;
 DROP TABLE facts;
-DROP EXTENSION pg_sift;

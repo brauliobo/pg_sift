@@ -1,7 +1,6 @@
 -- The index option track_changes names the column that identifies a row across updates: it must be a column of the index that a unique index of its own covers and that cannot be NULL.
 -- On by default (auto: the primary key when the index holds it, else off with a NOTICE); named, or auto, it creates the tombstone log with the index and turns the point directory of the column on;
 -- 'off' keeps the index as it was before 4.0 (no log segment, no option written).
-CREATE EXTENSION pg_sift;
 -- Format 1: the tombstone log and the row queue of track_changes are Format 1.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -79,4 +78,3 @@ DROP INDEX t_cic;
 ALTER INDEX t_c RESET (track_changes);
 SELECT o AS track_changes_after_reset FROM pg_class c, unnest(c.reloptions) o WHERE c.relname = 't_c' AND o ~ '^track_changes';
 DROP TABLE t;
-DROP EXTENSION pg_sift;

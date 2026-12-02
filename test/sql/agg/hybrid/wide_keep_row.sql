@@ -2,7 +2,6 @@
 -- Verifies pre-grow budget check triggers need_heap before doubling vals/nulls past work_mem / 2,
 -- keeps huge work_mem safe, and preserves exact 32-column result parity vs sift.enable_agg = off and sift.enable_scan = off.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 
 CREATE TABLE items (
@@ -146,4 +145,3 @@ RESET effective_cache_size;
 
 DROP FUNCTION chunk_mem(), hy_strategy(text), hy_parity(text);
 DROP TABLE items, t_items;
-DROP EXTENSION pg_sift;

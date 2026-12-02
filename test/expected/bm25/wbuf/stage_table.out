@@ -1,6 +1,5 @@
 -- A statement that inserts into a sift_table writes the docs of its rows to the write buffer in batches, as on a heap: WAL records of the
 -- index grow with the batches, not one per row; under ON CONFLICT each doc is written at once
-CREATE EXTENSION pg_sift;
 CREATE TABLE a (id int, body text) USING sift_table;
 CREATE TABLE b (id int, body text) USING sift_table;
 CREATE INDEX b_idx ON b USING sift (body);
@@ -48,4 +47,3 @@ SELECT * FROM sift.check('u_idx');
 
 DROP TABLE a, b, u;
 DROP FUNCTION wal_records;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- run with the aggregate on and off and the rows must be the same: an inner join on a key the small side holds once, an inner join that the small side may repeat (no key: PostgreSQL's join stays),
 -- the semi-join of an IN (sub-select), grouped and not, with a filter on the fact and a HAVING, and a small side with no row. The statements the node answered are counted.
 \set ON_ERROR_STOP on
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 DROP TABLE IF EXISTS jt_ev, jt_pr CASCADE;
@@ -59,4 +58,3 @@ VACUUM jt_ev;
 SELECT pg_temp.check_shapes();
 SELECT shape, sum(tried) AS tried, sum(pushed) AS pushed, sum(bad) AS mismatches FROM jt_result GROUP BY shape ORDER BY shape;
 DROP TABLE jt_ev, jt_pr CASCADE;
-DROP EXTENSION pg_sift;

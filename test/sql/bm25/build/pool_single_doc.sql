@@ -1,6 +1,5 @@
 -- CREATE INDEX with a single 50 KB document whose distinct terms exceed sift.test_pool_blocks:
 -- an empty inverted buffer allocates past pool_max() and spills immediately instead of crashing.
-CREATE EXTENSION pg_sift;
 SET max_parallel_maintenance_workers = 0;
 SET maintenance_work_mem = '64MB';
 
@@ -32,4 +31,3 @@ SELECT sift.verify('docs_two_idx', true);
 SELECT count(*) = 2 AS two_docs_indexed FROM docs WHERE body @@> (substr(md5('1'), 1, 9) || ' OR ' || substr(md5('10001'), 1, 9));
 
 DROP TABLE docs, ref;
-DROP EXTENSION pg_sift;

@@ -3,7 +3,6 @@
 -- the entries with numeric_cmp. Every query runs twice, the plain plan as the reference (sift.enable_agg off) and the pushed one, and the rows, spelling included
 -- (1.0 and 1.00 are equal and shown as stored), are compared in order, after the build, with more segments, with rows in the write buffer, after updates and
 -- deletes, a merge and VACUUM, with a dictionary cache that keeps almost nothing, with workers and a spilling sort, on a sift_table and a partitioned table.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION pg_sift_test;
 SET sift.async_maintenance = off;
@@ -147,4 +146,3 @@ DROP FUNCTION nm_check, nm_mode, nm_rows, nm_stage;
 DROP TABLE nm, nm_q, np, nt, nv;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- A text column added after the column groups were written has no dictionary in them: the top-N of its values, and a filter on them, read the column as all NULL
 -- (or the constant of ADD COLUMN .. DEFAULT) without a dictionary of the segment.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE absent_t USING sift_table AS SELECT g AS id FROM generate_series(1, 20000) g;
 ALTER TABLE absent_t ADD COLUMN sku text;
@@ -37,4 +36,3 @@ SELECT agg_pushed(q) AS pushed, agg_rows(q, true) = agg_rows(q, false) AS same F
 
 DROP TABLE absent_q, absent_t;
 DROP FUNCTION agg_pushed(text), agg_rows(text, bool);
-DROP EXTENSION pg_sift;

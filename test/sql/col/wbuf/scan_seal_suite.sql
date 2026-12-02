@@ -1,5 +1,4 @@
 -- The write buffer of a sift_col index. The tests that were one file each, one segment for each, each in a schema of its own with the settings reset between them; every segment runs as its test did.
-CREATE EXTENSION pg_sift;
 -- Format 1: the write buffer is a Format 1 structure; Format 2.0 ignores write_buffer_limit.
 SET sift.test_create_format1 = on;
 
@@ -125,4 +124,3 @@ DROP SCHEMA s3 CASCADE;
 RESET client_min_messages;
 -- <<< col_wbuf_swap
 
-DROP EXTENSION pg_sift;

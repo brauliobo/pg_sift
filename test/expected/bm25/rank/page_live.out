@@ -1,7 +1,6 @@
 -- A block is scored on the pages that can lift a document over the k-th best score: a page counts the terms that have postings on it (block_live).
 -- The k best of a ranked search come out with the scores a search that keeps every match has (k above the number of matches: nothing is pruned),
 -- for queries whose terms sit on different pages, with a filter, and after deletes and VACUUM.
-CREATE EXTENSION pg_sift;
 -- 200,000 rows on about 2,100 heap pages (8 superblocks): a term in every row, seven terms in 28,000 rows, 500 terms in 400 rows, 'hot' in 20 rows of every
 -- thousand with tf 1 to 9, and rows of 3 to 30 tokens, so the bounds differ from page to page
 CREATE TABLE src AS
@@ -48,4 +47,3 @@ DROP FUNCTION compare();
 DROP FUNCTION top(text, int, bool, int);
 DROP FUNCTION qs();
 DROP TABLE src;
-DROP EXTENSION pg_sift;

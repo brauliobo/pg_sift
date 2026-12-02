@@ -1,6 +1,5 @@
 -- A group written by a committed COPY carries its writer's xid; VACUUM freezes it (the owner clears the flag of the version section, the section
 -- stays in the file). sift._test_tbl_verify then has no versions to check, and the scans read the group as frozen: the answers are the heap's.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the xid of the version section of a group is Format 1
 SET sift.test_create_format1 = on;
@@ -31,4 +30,3 @@ SELECT count(*) AS differing_groups FROM (
 DROP TABLE t, twin;
 DROP FUNCTION answers(regclass);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

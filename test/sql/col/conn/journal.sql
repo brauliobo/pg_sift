@@ -1,6 +1,5 @@
 -- The key journal of a connected parent index (src/col/f1/conn/conn.c, docs/COL-CONNECT.md): once a child index is connected, the parent keeps a record (key, transaction) for every
 -- entry an UPDATE, DELETE or key change ended, and sift_conn_changed(stamp) returns the keys of the records at or after the stamp's horizon, or says why it cannot.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the connection stamps and journals are Format 1.
 SET sift.test_create_format1 = on;
@@ -87,4 +86,3 @@ CREATE INDEX dim_b_col ON dim_b USING sift_col (code, category_id);
 SELECT sift._test_conn_enable('dim_b_col');
 DROP TABLE dim_a, dim_b;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

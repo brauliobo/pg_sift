@@ -1,6 +1,5 @@
 -- A forced merge of a key-cut index leaves segments that its writer cut where it cuts and that are apart in the key: those are the minimum, and a second forced merge in a backend
 -- that does not remember the first changes none of them (the same generations).
-CREATE EXTENSION pg_sift;
 -- Format 1: the segment merges are Format 1.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -32,4 +31,3 @@ SELECT a.gens = b.gens AS same_generations FROM gens a, gens b WHERE a.step = 'f
 SELECT sift.col_verify('t_cut', true);
 RESET sift.test_col_segment_kb;
 DROP TABLE t, gens;
-DROP EXTENSION pg_sift;

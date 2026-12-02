@@ -2,7 +2,6 @@
 -- the scan of a column index of format major 2) must grow as the algorithm says: a point or a short range lookup reads the same index blocks, a scan reads each row once (rows scanned and
 -- aggregated are the row counts, exactly) and its blocks grow no faster than its rows, a high-cardinality group holds one group for each key, a filter keeps exactly the rows that pass,
 -- a BM25 top-k search reads far fewer blocks than 8 times the ones of the small index. A return to a quadratic or per-row-linear step in these paths changes a counter, not a time.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
@@ -81,4 +80,3 @@ SELECT (SELECT count(*) FROM d16k WHERE body @@> 'w3') = (SELECT count(*) FROM d
 
 DROP TABLE t2k, t16k, d2k, d16k;
 DROP FUNCTION index_scan(text), granules(text), memory(text), topk_blocks(text), counter(text, text[]), blocks(text), plan_of(text);
-DROP EXTENSION pg_sift;

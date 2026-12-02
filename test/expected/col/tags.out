@@ -1,6 +1,5 @@
 -- The JSON type of the values a leaf cannot hold: chunks of column format minor 4 keep it for every overflow
 -- value, in segments and in the write buffer; a value written under minor 3 has none, and a merge carries that over.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the column format minors this test reads are Format 1.
 SET sift.test_create_format1 = on;
@@ -338,4 +337,3 @@ DROP TABLE d, w, z, pages;
 DROP FUNCTION expect(text);
 DROP FUNCTION doc(int), fmt(regclass), types(regclass, int, text[], int, bool), all_types(regclass), unit_kinds(regclass), z_types(regclass);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

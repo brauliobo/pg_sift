@@ -1,7 +1,6 @@
 -- Foreign keys on a sift_table, as the referencing table and as the referenced one: INSERT, UPDATE and DELETE of either side, and the actions (NO ACTION,
 -- CASCADE, SET NULL), give what the same statements give on heap tables. The integrity trigger asks the slot of the old row whether the current transaction made
 -- it, so the slot has to say. The rows are in the write buffers (set u) or in column groups (set f).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
 -- the outcome of a statement: the rows it changed and what the tables hold after it, or the error; always rolled back
@@ -98,4 +97,3 @@ BEGIN
 END $$;
 DROP TABLE fk_stmt, fk_pair, fk_action;
 DROP FUNCTION fk_try(text, text), fk_run(text, text, int, int), fk_compare();
-DROP EXTENSION pg_sift;

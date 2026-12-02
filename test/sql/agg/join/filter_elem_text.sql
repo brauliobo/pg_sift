@@ -1,7 +1,6 @@
 -- An inner or semi lookup join on a text field of the elements of an array (jsonb_to_recordset(tags->'items') joined to a table by o.sub) of Custom Scan (SiftAgg)
 -- tests the elements against the keys of the table ("Join Key Filters" of EXPLAIN ANALYZE): a unit in which no element can hold one of them is not read.
 -- Every statement is run twice and with sift.enable_agg = off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- the key filters of the elements are the ones of the Format 2.0 pull
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -116,4 +115,3 @@ DROP FUNCTION same(text), plan_of(text);
 DROP TABLE ev, ks, k10, k200, kmany, kall, knone;
 DROP COLLATION ci_nd;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

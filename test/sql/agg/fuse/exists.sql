@@ -1,6 +1,5 @@
 -- UNION ALL arms that test an EXISTS over the elements of an array (a lookup per element of the entity's kind) share one pass over the index:
 -- the test and its lookup run once for the arms together, and an arm that has a test the others lack applies it to its own set.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -55,4 +54,3 @@ SELECT same(:'no_group') AS no_group_same;
 DROP FUNCTION arms_shared(text), same(text);
 DROP TABLE facts, dim_a, mappings;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- A segment never changes, so what opening it checks and parses from its header page, the schema and the directory of its units, is kept by the
 -- backend for the next query (col/dictcache.c): the second scan of a segment reads neither, a rewritten segment has its own, a cache with no
 -- room reads it every time, and the answers do not depend on any of it.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the segment heads this test reads are Format 1.
 SET sift.test_create_format1 = on;
@@ -50,4 +49,3 @@ SELECT count(*) AS rows, sum(grp) AS total FROM sh WHERE grp BETWEEN 3 AND 9;
 
 DROP TABLE sh;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

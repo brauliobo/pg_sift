@@ -3,7 +3,6 @@
 -- of one statement pin two buffers each, not one for every step of a search over 250 groups and the pages of the checks. The count is the extra over the same statement on an index of 2 groups, at most 2 (the reader keeps its 8 most recent pages: 2 groups cost 0.2 lookups a probe, 250 groups 1.3)
 -- (a build with CATCACHE_FORCE_RELEASE reads the catalog again at every lookup: some 6 buffers a probe more than a release build, for 2 groups as for 250). The answers are those of the heap (a scan without the engine) through the same changes between probes as agg_topn_rescan: deleted and updated rows, rows in the write
 -- buffer, VACUUM, a promotion in the middle of the statement, a cursor read both ways, a generic plan.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
@@ -230,4 +229,3 @@ SELECT rkp_rows(true) = rkp_rows(false) AS same_rows_after_writes;
 DROP FUNCTION probe_buffers(text), probe_extra(text), rk_rows(bool), rk_check(text), rk_mut(int), rkp_q(bool), rkp_rows(bool), rkp_plan();
 DROP TABLE rk, rk_o, rk2, rk2_o, rk_step, rkp, rkp_o;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

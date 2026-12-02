@@ -1,7 +1,6 @@
 -- The unit that holds the rows of a heap block (sift_cseg_unit_of_block): a segment cut by superblock answers the unit of the block's superblock, or none; a segment cut by key
 -- has no unit by block and says unknown, whatever the block. A caller that took the address of a row for a superblock got the wrong unit in the released 3.6.0 and
 -- 3.6.1 (rows missing from bitmap and index scans); every reader of the mapping goes through this answer now.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the segments and units this test reads are Format 1.
 SET sift.test_create_format1 = on;
@@ -46,4 +45,3 @@ SELECT blk, seg, keyed, unit, outcome FROM unnest(ARRAY[0, 255, 256, 511, 512, 1
 
 DROP TABLE ub;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

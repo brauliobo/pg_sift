@@ -1,7 +1,6 @@
 -- count(DISTINCT x) of an integer column whose values are spread over a domain far wider than the values a group holds: the bitmaps of the sets (a chunk of 512 bytes and
 -- 8 kB of directory for each group, for the 20 values it holds) give way to hash sets, and the pairs that outgrow even those go through a sort in runs on disk. The counts are
 -- the plain plan's with the memory of the hash set from 64kB to 4GB, for a dense column (the bitmaps stay), NULLs and values that repeat inside a group.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
 SET client_min_messages = warning;
@@ -30,4 +29,3 @@ SELECT c.* FROM (VALUES ('64kB'), ('1MB'), ('4MB'), ('64MB'), ('4GB')) m (mem), 
 
 DROP FUNCTION sparse_case(text, text);
 DROP TABLE sp;
-DROP EXTENSION pg_sift;

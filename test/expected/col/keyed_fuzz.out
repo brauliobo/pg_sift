@@ -1,7 +1,6 @@
 -- A differential over the layouts of a column index: random predicates on a date, a timestamp, a key and a nullable column, answered by a bitmap scan, an index scan and the
 -- aggregate pushdown, against the heap, for an index cut by a key with order arrays and for one cut by superblock, in the states the segments go through (built,
 -- dirty, promoted, vacuumed, merged, reindexed). The statements come from a fixed seed; the output counts only the statements that differ, which is none.
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 SET max_parallel_maintenance_workers = 0;
 SET max_parallel_workers_per_gather = 0;
@@ -161,4 +160,3 @@ SELECT * FROM fz_state('by superblock: promoted');
 DROP PROCEDURE fz_layout(text);
 DROP FUNCTION fz_state(text), fz_run(int), fz_pred(), fz_agg(text), fz_uses(text), fz_rows(text, text);
 DROP TABLE kc;
-DROP EXTENSION pg_sift;

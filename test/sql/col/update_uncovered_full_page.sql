@@ -2,7 +2,6 @@
 -- indexUnchanged = true, the same values at a new address, while the old version stays until VACUUM. A reader that trusted the visibility map and the stored counts counted both
 -- (1,007,754 rows for 1,000,000 in a measurement of the report that found it): the counts, the sums and the index-only reads stay those of the heap, with the pre-aggregates on,
 -- before and after the VACUUM, after a second update of rows already updated and after a delete.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE u (id int, g int, v int, pad text) WITH (fillfactor = 100, autovacuum_enabled = false);
@@ -51,4 +50,3 @@ SELECT answers('heap') AS heap_answers;
 DROP FUNCTION exact();
 DROP FUNCTION answers(text);
 DROP TABLE u;
-DROP EXTENSION pg_sift;

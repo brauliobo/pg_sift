@@ -1,7 +1,6 @@
 -- The delta tail of a deletion vector (src/col/f2/del/delvec_delta.h) holds at most SIFT_DV_DELTA_MAX_MARKS marks in a chunk: a DELETE that kills more rows of one granule than that, once an
 -- earlier DELETE gave the part a vector that takes deltas, writes the marks of the granule as several chunks. The vector reads back whole, VACUUM does not quarantine the index, and the
 -- aggregate and the heap agree before and after it.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -59,4 +58,3 @@ SELECT dv_same();
 DROP TABLE dv;
 DROP FUNCTION dv_state();
 DROP FUNCTION dv_same();
-DROP EXTENSION pg_sift;

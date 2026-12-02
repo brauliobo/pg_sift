@@ -1,7 +1,6 @@
 -- Wide leaf types of the sift_col index: numeric(p <= 38, s) as two lanes, numeric of any other shape as an image and
 -- its display scale, money and interval. Differential: the column source API (sift._test_col_*) against plain SQL on the same table, the
 -- values read back against the heap's text, through the write buffer, promotion, merge, VACUUM and REINDEX.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the leaves of the segments are Format 1.
 SET sift.test_create_format1 = on;
@@ -300,4 +299,3 @@ DROP TABLE wt;
 DROP TABLE w;
 DROP FUNCTION col_cmp(regclass, text, text, int), col_back(regclass, int, text, int);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

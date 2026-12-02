@@ -1,7 +1,6 @@
 -- The aggregates of a column of the scanned table under a RIGHT or FULL join to a lookup run on the column's own kernels: the rows of the lookup that nothing matched join a unit whose leaves are NULL,
 -- which a count does not count and a sum, min or max does not see, and a group made of them has count 0 and NULL for the rest, as in the normal plan. The rows must be those of the normal plan, with no worker and
 -- with three, for columns that hold NULL, keys that are NULL, keys with no row in the lookup and lookup rows with no key in the table.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_exact_float = on;
@@ -76,4 +75,3 @@ SELECT n, label, pres_plan(q) AS plan, pres_rows(q, false, 0) <> '' AS has_rows,
 DROP FUNCTION pres_plan(text);
 DROP FUNCTION pres_rows(text, bool, int);
 DROP TABLE pres_q, facts, dims;
-DROP EXTENSION pg_sift;

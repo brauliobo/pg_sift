@@ -1,7 +1,6 @@
 -- The leader merges the values an ordered-set aggregate keeps (percentile, mode) one by one, as costly as the worker was to insert them: 40 ns a
 -- distinct (group, value) pair, 25 ms of the leader for the 600,000 pairs of two percentiles over 300,000 rows, which the scan alone does in 70 ms.
 -- Priced at the pairs, a scan with workers costs more than the scan alone when the values are all different, and stays cheap when a column has few.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 
@@ -41,4 +40,3 @@ DROP FUNCTION ow_rows(text, bool);
 DROP FUNCTION ow_plan(text);
 DROP TABLE ow_q, ow;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

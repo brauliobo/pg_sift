@@ -1,7 +1,6 @@
 -- A statement whose normal plan costs under half of the least the scan costs (a point lookup, a keyset page) is planned by PostgreSQL alone: no arm of the scan
 -- is priced. The plan and the rows must be those of the arms, a statement the normal plan does not make cheap must keep the scan, and sift.explain_why
 -- still plans every arm.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE cn (id int PRIMARY KEY, a int, b int, ts timestamp);
@@ -59,4 +58,3 @@ SELECT arm, used, slug FROM sift.explain_why($$SELECT sum(b), count(*) FROM cn W
 
 DROP FUNCTION cn_plan(text), cn_rows(text, bool);
 DROP TABLE cn_q, cn;
-DROP EXTENSION pg_sift;

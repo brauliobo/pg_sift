@@ -1,5 +1,4 @@
 -- count(DISTINCT) of thousands of groups, and of a few groups of thousands of pairs each, with workers asked for: the rows are those of the normal plan.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 
@@ -31,4 +30,3 @@ FROM shapes s ORDER BY s.n;
 DROP FUNCTION rows_of(text, int), oracle(text);
 DROP TABLE facts, shapes;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

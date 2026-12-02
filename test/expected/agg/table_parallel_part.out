@@ -1,7 +1,6 @@
 -- A sift_table answers aggregates through Sift Aggregate under a Gather (workers steal the granules of its parts with the table's own versions), a partitioned table of sift_tables, or of sift_tables and heaps
 -- with a sift_col index, is one Sift Aggregate over its partitions, and so is the parallel one that steals granules across all of them. Every answer is the heap twin's, also with rows, deletes and updates
 -- of the open transaction (and of a savepoint it rolled back) that the workers see through the transaction's own versions.
-CREATE EXTENSION pg_sift;
 SET sift.test_limits = 'f2_granule_rows=512';
 CREATE EXTENSION pg_sift_helpers;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -326,4 +325,3 @@ ROLLBACK;
 DROP TABLE ts, th, pp, ph, pm, pmh;
 DROP FUNCTION parity(text, text, text), same_rows_serial(text, text), plan_has(text, text), launched(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

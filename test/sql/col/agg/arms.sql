@@ -1,7 +1,6 @@
 -- SiftAgg over a sift_col index, per-item aggregates under an outer aggregate (the arms of a UNION ALL over a shared CTE) with a FILTER on a
 -- text leaf: the predicate of an inner aggregate is evaluated through the dictionary of the leaf like the one of a top level aggregate.
 -- Every query runs with and without the pushdown; the plan has the scan and the rows must be the same.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
@@ -64,4 +63,3 @@ DROP SCHEMA public CASCADE;
 CREATE SCHEMA public;
 GRANT USAGE ON SCHEMA public TO PUBLIC;
 RESET client_min_messages;
-DROP EXTENSION pg_sift;

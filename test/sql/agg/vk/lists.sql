@@ -1,7 +1,6 @@
 -- The device against the CPU on the two shapes where a list of values meets it: a constant array whose elements are narrower than an int4 or are instants (int2[], int8[] with a NULL,
 -- timestamptz[]) read as the set of the scan, and a COUNT(DISTINCT) of thousands of groups whose table does not fit work_mem and spills. The test prints only whether the two agree,
 -- so the output is the same on a build without the backend, on one without a device, and on one with a device.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = error;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -63,4 +62,3 @@ SELECT same_both($$SELECT g, count(DISTINCT q) FROM gx GROUP BY g$$) AS distinct
 
 DROP TABLE gi, gj, gx, gt;
 DROP FUNCTION same(text), same_both(text);
-DROP EXTENSION pg_sift;

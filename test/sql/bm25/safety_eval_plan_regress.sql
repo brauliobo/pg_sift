@@ -1,7 +1,6 @@
 -- Regression tests for Batch 20D: C6 (seek_limit leak), C11 (multi-field chr(29) gap overflow),
 -- H13 (LIMIT/OFFSET int64 overflow & double->int64 UB), H14 (add_field_name 20-col collision),
 -- T4-7 (multi-segment phrase DF ordering), T4-17 (read_semi dedup, >1024 INCLUDE IN-list, match reset).
-CREATE EXTENSION pg_sift;
 
 -- 1. C6: statement_timeout inside sift_seek_eq must not leak seek_limit to later queries in the same session.
 CREATE TABLE c6_docs (id int PRIMARY KEY, body text, pad text) WITH (autovacuum_enabled = off, fillfactor = 70);
@@ -205,4 +204,3 @@ CREATE INDEX h14_idx ON h14_wide USING sift (
 );
 DROP TABLE h14_wide;
 
-DROP EXTENSION pg_sift;

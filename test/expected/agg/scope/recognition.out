@@ -2,7 +2,6 @@
 -- FROM list and its conditions the scope conjunct of the scan (EXPLAIN: Scope Index), the same through a view, a security barrier view over the relation and an inlined SQL function;
 -- the prices choose between the two plans. Every statement returns the rows of the statement with sift.agg_scope off and of the normal plan, after the build and after each change of the
 -- pairs. Each near miss keeps the join and names its reason (sift.explain_why, arm scope); a run that cannot answer from the summary says why (Scope Fallback of EXPLAIN ANALYZE).
-CREATE EXTENSION pg_sift;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
@@ -272,4 +271,3 @@ DROP TABLE forms;
 DROP VIEW scope_view, scope_barrier, scope_barrier_live, scope_barrier_distinct, events_barrier;
 DROP FUNCTION events_of_in(int), events_of_join(int), events_of_volatile(int), scope_ids(int);
 DROP TABLE events, tenant_scope, my_tenants;
-DROP EXTENSION pg_sift;

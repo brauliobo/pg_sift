@@ -1,6 +1,5 @@
 -- Parallel ranked search with shared-DSA Unit[] & streaming tie-spill under tight work_mem,
 -- wide-term (> 16 terms) disjunctive and conjunctive parity, and compact multi-field bimodal gap position blocks.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 \ir test/common/sql/bm25/plan.sql
 \set ECHO none
@@ -151,4 +150,3 @@ SELECT
 DROP FUNCTION sift_plan(text), run_mode(text, int, text), run_all(text, int), rpt_doc(int);
 DROP TABLE rpt, mf, mf3, mf4, mfo;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The newest rows of every key of a scope come out of the ring as the join and the sort give them: every key, several limits, offsets, directions of the second key.
 -- The same statement runs with the aggregate off (the heap decides) and on; the rows must be the same, row for row.
 \set ON_ERROR_STOP on
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 CREATE TABLE ev_s11 (id bigint PRIMARY KEY, entity_id int NOT NULL, event_ts timestamp NOT NULL, amount numeric(12,2) NOT NULL, qty int NOT NULL);
@@ -35,4 +34,3 @@ BEGIN
 END $$;
 SELECT count(*) AS mismatches FROM topn_bad;
 DROP TABLE ev_s11, pr_s11;
-DROP EXTENSION pg_sift;

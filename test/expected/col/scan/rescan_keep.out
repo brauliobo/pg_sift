@@ -2,7 +2,6 @@
 -- key still current under the same snapshot, and begins on them again: the directory and the headers of the segments are not read for every key. The 200 probes of one statement pin eight buffers
 -- each through the point directory (an Index Scan, a Bitmap Heap Scan, the heap page of the row among them), not the twelve of a scan that opens the index every time. The rows are the heap's through the changes between probes: rows
 -- in the write buffer, deleted and updated rows, VACUUM, a promotion in the middle of the statement.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.async_maintenance = off;
@@ -131,4 +130,3 @@ END $$;
 WARNING:  writes in the statement: the rows of the snapshot
 DROP FUNCTION inner_buffers(text), probe_q(text), sk_rows(bool), sk_check(text), sk_mut(int);
 DROP TABLE sk, sk_o, sk_step;
-DROP EXTENSION pg_sift;

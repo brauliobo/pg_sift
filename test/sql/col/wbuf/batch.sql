@@ -2,7 +2,6 @@
 -- row got into the transaction (one statement of many rows, one by one, COPY, an update's new version, ON CONFLICT, a savepoint that rolled back, a
 -- second index), the transaction reads it at once through the pushdown, the index scan and the catalog functions of the index, and the table is the same
 -- after COMMIT and after ROLLBACK. DDL on the index or the table in the transaction drops the rows that the index no longer holds.
-CREATE EXTENSION pg_sift;
 -- Format 1: the write buffer is a Format 1 structure; Format 2.0 ignores write_buffer_limit.
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
@@ -226,4 +225,3 @@ SELECT sift.col_verify('w2_a', true)::text = '' AS a, sift.col_verify('w2_b', tr
 SELECT (SELECT sum(rows) FROM sift.col_segments('w2_a')) AS rows_a, (SELECT sum(rows) FROM sift.col_segments('w2_b')) AS rows_b, (SELECT sum(rows) FROM sift.col_segments('w3_a')) AS rows_c;
 DROP TABLE w2, w3;
 DROP FUNCTION agree(text, bool, text);
-DROP EXTENSION pg_sift;

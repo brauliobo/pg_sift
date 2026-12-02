@@ -2,7 +2,6 @@
 -- work_mem that one allocation bounds: a large work_mem neither makes a table larger than an allocation holds (an error on a table of 1 row) nor wraps the size of the table to a few
 -- slots that the rows of the store fill (a loop that never ends). Each result is compared with the plan the hybrid node refuses (a volatile qual is added).
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 CREATE TABLE ow (id int PRIMARY KEY, tenant int NOT NULL, price float8 NOT NULL, body text NOT NULL);
 INSERT INTO ow VALUES (1, 5, 1.5, 'seven tok');
 CREATE INDEX ow_text ON ow USING sift (body);
@@ -46,4 +45,3 @@ RESET work_mem;
 
 DROP FUNCTION ow_check;
 DROP TABLE ow;
-DROP EXTENSION pg_sift;

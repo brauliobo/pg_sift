@@ -2,7 +2,6 @@
 -- way the strings are stored (a dictionary read in the stream and then parsed, strings inline in the unit, the write buffer, a sift_table), for needles at the
 -- edges (a string boundary inside the dictionary's bytes, the whole string, longer than any string, NUL-free multibyte text), and for the patterns that stay
 -- with the executor (a wildcard or an escape inside the part, ILIKE, NOT LIKE of a prefix or a suffix, a suffix); NOT LIKE '%part%' is the complement of the same test (NULL rows stay out).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
@@ -145,4 +144,3 @@ DROP TABLE ct_pat, ct, ctt;
 DROP FUNCTION agg_pushed(text), agg_rows(text, bool);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

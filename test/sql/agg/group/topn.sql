@@ -2,7 +2,6 @@
 -- tuples, and PostgreSQL's sort and limit above keep the rest. Every query runs pushed down and on the normal plan: the rows must be the same, for sums
 -- and averages of every kind, counts, ASC and DESC, NULLS FIRST and LAST, a second sort key, an OFFSET, NaN and infinities, groups that tie with the
 -- n-th (the key values of the rows must be the same, the groups among the ties may differ), and queries the pushdown must leave alone.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET work_mem = '256MB';
 SET max_parallel_workers_per_gather = 0;
@@ -124,4 +123,3 @@ SELECT * FROM all_same();
 RESET ALL;
 DROP TABLE gt;
 DROP FUNCTION all_same(), same(text), same_keys(text, text), pushed(text);
-DROP EXTENSION pg_sift;

@@ -3,7 +3,6 @@
 -- that a simple deletion's row is gone. The rows updated here keep their index keys, so every secondary index fills with versions that
 -- only the deletion passes remove; the tables must answer as a heap twin does throughout, and the indexes must stay bounded (the passes
 -- find the dead versions).
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE t (id int, k int, grp int, v int, note text) USING sift_table WITH (autovacuum_enabled = false);
 CREATE TABLE h (id int, k int, grp int, v int, note text) WITH (autovacuum_enabled = false);
@@ -107,4 +106,3 @@ SELECT same();
 
 DROP TABLE t, h;
 DROP FUNCTION same(), idx_pages(regclass);
-DROP EXTENSION pg_sift;

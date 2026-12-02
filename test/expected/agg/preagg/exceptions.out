@@ -2,7 +2,6 @@
 -- the element rollups of the few rows where it is not, with the dims and measures of its own, and a scan with `WHERE stamp IS NULL` answers the unit as its pre-aggregates minus
 -- those. Every query runs three ways, which must give the same rows (text): with the pre-aggregates, without (sift.agg_preagg off), by the plain plan (sift.enable_agg off).
 -- `pre` says how many units the first one answered from metadata, `net` how many of them net of exceptions and `scan` how many units with exceptions it had to scan.
-CREATE EXTENSION pg_sift;
 -- Format 1: exceptions (minor 19) are Format 1 storage.
 SET sift.test_create_format1 = on;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
@@ -358,4 +357,3 @@ DROP TABLE ex_cut;
 DROP TABLE ex, ex_old, ex_many, ex_out, pa_q;
 DROP FUNCTION pa_rows(text, bool, bool), pa_units(text), pa_check(text);
 DROP PROCEDURE pa_settle();
-DROP EXTENSION pg_sift;

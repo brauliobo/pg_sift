@@ -1,6 +1,5 @@
 -- Rows that hold a value a typed leaf cannot store, read again from the heap by the workers of a parallel aggregate scan: the plan is a Gather
 -- over SiftAgg with two workers, the rows are the rows of the normal plan and the error a worker raises is the error of the normal plan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
 CREATE TABLE r_t (id int, grp int, doc jsonb) WITH (fillfactor = 10, autovacuum_enabled = false);
@@ -59,4 +58,3 @@ DROP FUNCTION r_check(text);
 DROP FUNCTION r_mode(text);
 DROP FUNCTION r_rows(text, bool);
 DROP TABLE r_t;
-DROP EXTENSION pg_sift;

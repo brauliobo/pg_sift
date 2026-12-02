@@ -1,5 +1,4 @@
 -- W12: an OR of matches of one index is one scan of the query "a OR b", so sift.score() of a row is the score of that query.
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 
 CREATE TABLE os (id int PRIMARY KEY, body text, grp int);
@@ -73,4 +72,3 @@ SELECT sift.verify('os_idx', true);
 DROP TABLE os;
 DROP FUNCTION same_scores(text, text);
 DROP FUNCTION uses_scan(int);
-DROP EXTENSION pg_sift;

@@ -1,5 +1,4 @@
 -- Format 2.0 O(1) diagnostics (sift.col_leaves, sift.col_index_info), F2 telemetry in sift.stats(), and sift.col_rollup_misses().
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION IF NOT EXISTS dblink;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -137,4 +136,3 @@ SELECT stat('units_no_rollup') >= 6 AS has_units_no_rollup;
 DROP TABLE facts_small, facts, facts_json, facts_np;
 DROP FUNCTION stat(text), idx_fetches(regclass, text);
 DROP EXTENSION dblink;
-DROP EXTENSION pg_sift;

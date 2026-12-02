@@ -1,7 +1,6 @@
 -- A numeric without a precision is stored as an image and read through a dictionary of numerics built from the images' digits: the entries must be the
 -- very values numeric_in gives (digits, weight and display scale), whatever the shape of the number. Every aggregate is run with the scan forced and
 -- with sift.enable_agg = off and the binary forms of the results compared.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -61,4 +60,3 @@ SELECT differences('SELECT g, sum(x) FILTER (WHERE x > 0), min(x) FILTER (WHERE 
 DROP FUNCTION differences(text), scanned(text);
 DROP TABLE shapes;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

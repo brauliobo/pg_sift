@@ -2,7 +2,6 @@
 -- for the dim_a_id of each batch, the reader lists the pairs of the keys by probing the btree by key, from the leaves of the journal index, or from the relation. A pair that is thousands of rows (runs
 -- of one value that span many leaf pages of the btree, with deduplication off so that each row is an entry), a btree in either order, a partial one: the entries are the join over the DISTINCT pairs,
 -- each pair once, and every read is md5 equal through sift and through the normal plan. sift.test_conn_fill picks the way the fill knows the pairs: 1 the relation read once, 2 the btree probed.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the fill of the scope units (col/f1/scope/fill.c) is this format's
 SET sift.test_create_format1 = on;
@@ -278,4 +277,3 @@ DROP FUNCTION ms_run(text);
 DROP TABLE events_ab, events_ba, events_soft;
 DROP TABLE pairs_ab, pairs_ba, pairs_soft;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

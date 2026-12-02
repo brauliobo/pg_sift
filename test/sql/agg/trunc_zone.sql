@@ -3,7 +3,6 @@
 -- do inside the data (daylight saving time that moves the clock by 30 or 60 minutes, offsets of 30 and 45 minutes and of seconds before 1900, the days before the Gregorian
 -- calendar, the infinities, NULL), after SET TIME ZONE, from a plan that was made in another zone, and with parallel workers. A call or a unit that is not a step of the clock
 -- (epoch, seconds with fractions, julian, a zone named in the call) keeps the normal plan and gives the same rows too.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET work_mem = '256MB';
 SET max_parallel_workers_per_gather = 0;
@@ -116,4 +115,3 @@ SELECT count(*) FILTER (WHERE run('extract(hour from ts) * 100 + extract(minute 
 
 DROP FUNCTION run(text, text, int, bool), stepped(text), by_day_push(text), by_day_native(text);
 DROP TABLE tz, zones, exprs;
-DROP EXTENSION pg_sift;

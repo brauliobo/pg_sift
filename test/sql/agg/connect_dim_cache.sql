@@ -1,7 +1,6 @@
 -- The dimension of a star join of Sift Aggregate is kept for the next statement when its table keeps a key journal (it is the parent of a connection): EXPLAIN ANALYZE says "Lookup Cache: N hit, M built"
 -- and the transaction's count of scans of the dimension shows that a hit reads nothing. Every write of the table, committed or not, and every DDL makes the next statement read the table again; every answer
 -- is compared with the heap's (sift.enable_agg = off). A table under row level security, a table of another user and a table that keeps no journal are never served from another statement's read.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -156,4 +155,3 @@ DROP ROLE dcache_a, dcache_b;
 DROP FUNCTION report(text, int), engaged(text), cache(text), scans(regclass);
 DROP TABLE shapes, ev, plain, dim, rdim;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

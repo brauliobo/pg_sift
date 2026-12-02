@@ -1,6 +1,5 @@
 -- EXISTS and NOT EXISTS of a period that holds a column of the fact table (fact.col <@ dim.range): the periods are a dimension of the scan, which keeps a row once when one of
 -- them holds its value (semi) or when none does (anti). A NULL value is held by no period, a NULL period holds no value, and an empty set of periods keeps no row (semi) or every row (anti).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -44,4 +43,3 @@ EXPLAIN (COSTS OFF) SELECT v, count(*) FROM f WHERE EXISTS (SELECT 1 FROM p WHER
 
 DROP FUNCTION check_query(text);
 DROP TABLE f, p;
-DROP EXTENSION pg_sift;

@@ -4,7 +4,6 @@
 -- PostgreSQL 18.0 to 18.6 (18.7 and PostgreSQL 19 keep the relation as an inner join and the scan reads both conditions: the rows are the same, pushed or not,
 -- and agg_semi_same_table_1.out is the output of 18.7); one EXISTS, an anti join and a semi join of two tables are pushed down as before. Every query runs with and without the scan:
 -- the rows must be the same.
-CREATE EXTENSION pg_sift;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -68,4 +67,3 @@ FROM sift.explain_why('SELECT kind, count(*) FROM events WHERE id IN (SELECT id 
 
 DROP TABLE events, items, others;
 DROP FUNCTION check_same(text);
-DROP EXTENSION pg_sift;

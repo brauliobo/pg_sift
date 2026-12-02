@@ -1,6 +1,5 @@
 -- A key-cut segment names its units by sequence, a heap address names none. Every maintenance path that reads or rewrites units must keep the index equal to its heap:
 -- verification (heap-all-indexed), promotion, merge, tombstones and VACUUM, REINDEX, for an index with and without an order array, against a heap twin without any index.
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 SET max_parallel_maintenance_workers = 0;
 SET max_parallel_workers_per_gather = 0;
@@ -195,4 +194,3 @@ SELECT * FROM km_check('by superblock: reindexed');
 DROP FUNCTION km_check(text);
 DROP FUNCTION km_count(text, text);
 DROP TABLE km, km_heap;
-DROP EXTENSION pg_sift;

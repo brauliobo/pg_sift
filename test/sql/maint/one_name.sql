@@ -2,7 +2,6 @@
 -- any other index is refused as before
 \set SHOW_CONTEXT never
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE mo (id int PRIMARY KEY, g int, body text) WITH (autovacuum_enabled = off);
 CREATE INDEX mo_col ON mo USING sift_col (id, g) WITH (key_cut = g);
@@ -24,4 +23,3 @@ SELECT sift.col_merge('mo_bm');
 SELECT sift.verify('mo');
 
 DROP TABLE mo;
-DROP EXTENSION pg_sift;

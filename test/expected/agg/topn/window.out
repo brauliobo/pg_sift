@@ -3,7 +3,6 @@
 -- row that passes, besides the heap of the n best. Every query runs twice, the plain plan as the reference (sift.enable_agg off) and the pushed one,
 -- on a sift_col index and on a sift_table, and the rows are compared in order: after the build and after each kind of write. Any other window
 -- keeps the normal plan, with its reason.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET sift.async_maintenance = off;
 SET client_min_messages = warning;
@@ -223,4 +222,3 @@ SELECT tag, pw_check(replace(q, '{t}', 'pw')) AS sift_col, pw_check(replace(q, '
 DROP TABLE pw, pw_q, pw_r, pw_t;
 DROP FUNCTION pw_check(text), pw_mode(boolean), pw_why(text), pw_output(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

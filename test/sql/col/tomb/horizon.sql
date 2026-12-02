@@ -1,7 +1,6 @@
 -- A tombstone names the transaction that deleted its row, and the commit log is truncated up to what the tables are frozen up to: a tombstone (and the transaction that made the log
 -- complete) may outlive its transaction's entry in the log. A read never asks the log about such a transaction: it goes to the heap for the pages the tombstone is on, and VACUUM writes a
 -- tombstone of a committed transaction older than every snapshot as a frozen one and drops the tombstones of the transactions that aborted.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log is Format 1.
@@ -101,4 +100,3 @@ DROP FUNCTION answer(bool);
 DROP TABLE events;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

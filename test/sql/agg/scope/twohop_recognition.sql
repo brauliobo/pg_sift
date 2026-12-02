@@ -3,7 +3,6 @@
 -- two selects, each over the relation of its path with the predicate of the btree that defines its rows and the key binding and no other condition, both for the same key; a join counts a
 -- member once for each pair, so only a UNION (distinct) is a join's pair set. Every other union keeps the plan that was always exact, and says why. Each statement returns the rows of the
 -- join as written (sift.agg_scope = off) and of the normal plan, after the build and after each change of the pairs.
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -351,4 +350,3 @@ DROP FUNCTION label(text), rows_md5(text), same(text), states(text), facts_of(in
 DROP TABLE forms;
 DROP VIEW tenant_pairs, tenant_pairs_all, tenant_pairs_barrier, tenant_pairs_keyfirst;
 DROP TABLE facts, grants, memberships, my_tenants;
-DROP EXTENSION pg_sift;

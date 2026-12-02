@@ -1,5 +1,4 @@
 -- a word over a term long (255 bytes) is its start, U+FFFF and a hash of all of it: words that share their start stay apart
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE lt (id int, body text);
 INSERT INTO lt VALUES (1, repeat('a', 280) || 'one'), (2, repeat('a', 280) || 'two'), (3, 'other'),
@@ -31,5 +30,4 @@ SELECT lt_ids(repeat('a', 280) || 'one'), lt_ids(repeat('a', 280) || 'two');
 SELECT sift.verify('lt_idx', true);
 
 DROP TABLE lt;
-DROP EXTENSION pg_sift;
 DROP FUNCTION lt_ids(text), lt_ids_seq(text);

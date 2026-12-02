@@ -2,7 +2,6 @@
 -- now() - interval '30 days', a parameter) is the same range of the leaf as with a constant: the operand is evaluated when the scan starts, so the
 -- rolling window of a dashboard is a comparison of the zones and not a function run for every timestamp. Every statement returns the rows of the normal plan,
 -- in the time zones whose clocks jump; one transaction fixes now() for both plans.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
@@ -121,4 +120,3 @@ DROP FUNCTION by_instant(timestamptz);
 DROP FUNCTION by_year(numeric, date, timestamptz), by_year_ref(numeric, date, timestamptz), edge_rows(), same_rows();
 DROP TABLE cs_edge;
 DROP TABLE cs_shape, cs;
-DROP EXTENSION pg_sift;

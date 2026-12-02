@@ -2,7 +2,6 @@
 -- chunk of the sorted keys that holds it and the rows of the unit (13 to 18 us measured at 300,000 rows, 17 to 18 at 1,000,000), and the hash join reads the table (12 ms at 300,000
 -- rows). The seek of a probe was priced as one shared by the probes of the loop (a thousandth of a seek each) and as the chunks of two bounds for an equality, 3.8 units a probe
 -- against the 14 measured: the nested loop of 1,000 probes was chosen and ran 17 ms to the hash join's 13. Each probe pays for its seek, which reads one chunk.
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 SET max_parallel_maintenance_workers = 0;
 SET max_parallel_workers_per_gather = 0;
@@ -29,4 +28,3 @@ SELECT 'many' AS probes, count(*) AS rows, join_path('many') AS path FROM many;
 
 DROP FUNCTION join_path(text);
 DROP TABLE ev, few, many;
-DROP EXTENSION pg_sift;

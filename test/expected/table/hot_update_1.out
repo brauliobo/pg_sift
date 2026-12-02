@@ -2,7 +2,6 @@
 -- entries of the old one lead to it (a chain on the tombstone log). The table must answer as a heap twin does through every scan the
 -- indexes give (index, bitmap, lossy bitmap), across updates that do and do not keep the indexed columns, rollbacks, repeated updates of
 -- a row, VACUUM (the chain collapses, then goes with its last version), CREATE INDEX over the chains and REINDEX.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE t (id int PRIMARY KEY, grp int, status text, v int, note text) USING sift_table WITH (autovacuum_enabled = false);
 CREATE TABLE h (id int PRIMARY KEY, grp int, status text, v int, note text) WITH (autovacuum_enabled = false);
@@ -275,4 +274,3 @@ SELECT (SELECT count(*) FROM (SELECT * FROM t EXCEPT ALL SELECT * FROM h) x) = 0
 DROP FUNCTION same_all();
 DROP FUNCTION same(text);
 DROP TABLE t, h, t2, h2;
-DROP EXTENSION pg_sift;

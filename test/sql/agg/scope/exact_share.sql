@@ -1,7 +1,6 @@
 -- A read of a scope key (count and sum of the rows of a member's tenant) must not turn to the join for the hours between two VACUUMs: rows inserted since the last VACUUM make
 -- the pages of their slice of time not all-visible, and the scope of a time-cut index and of one without a time cut is read as before, with the rows of the normal plan.
 -- An index whose format keeps a scope summary (sift.scope_stats) is read through it, fresh rows or not.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.test_limits = 'f2_granule_rows=1024';
@@ -42,4 +41,3 @@ SELECT tbl, (scope_read(tbl)).* FROM unnest(ARRAY['timed', 'untimed']) tbl ORDER
 
 DROP FUNCTION scope_read(text);
 DROP TABLE timed, untimed, tenant_scope;
-DROP EXTENSION pg_sift;

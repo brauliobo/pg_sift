@@ -1,7 +1,6 @@
 -- = <> IN and NOT IN of a uuid, bytea, inet, cidr, macaddr, macaddr8, bit or varbit column, an OR, a NULL test, an ordering operator, an array of an image type
 -- and a cast are filters of Sift Aggregate: the rows are those of the normal plan, with duplicates, NULLs, the empty and the zero byte values, a mask length that makes
 -- two values of one address, both families, constants of a list that are NULL or absent.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 \ir test/common/sql/agg/base.sql
@@ -76,4 +75,3 @@ SELECT name FROM im_q WHERE NOT filtered(q) ORDER BY name;
 DROP FUNCTION filtered(text);
 DROP FUNCTION outcome(text, bool), pushed(text), runq(text, bool), runs_in_scan(text);
 DROP TABLE im_q, im;
-DROP EXTENSION pg_sift;

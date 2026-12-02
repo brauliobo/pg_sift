@@ -1,6 +1,5 @@
 -- Low work_mem exercises the external sorts of distinct facet values, ranked hits, and tied
 -- rows in a keyed search. The optimizer can still decline a keyed scan whose key heap is too large.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
 -- the message of a statement past its budget, with the sizes taken out
@@ -74,4 +73,3 @@ SELECT count(*) AS rows, (SELECT count(*) FROM (SELECT * FROM refused EXCEPT SEL
 
 DROP TABLE refused, offered, items;
 DROP FUNCTION over_budget(text), plan_sort(text);
-DROP EXTENSION pg_sift;

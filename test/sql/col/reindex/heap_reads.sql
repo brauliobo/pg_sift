@@ -1,7 +1,6 @@
 -- REINDEX of a sift_col index from the index it replaces reads no block of the table: with every buffer of the table evicted first, the build accesses none (sift.test_col_build_table_buffers)
 -- and none of the main fork is in the cache afterwards. PostgreSQL itself may read a page of the visibility map after the build (17 does), so the other forks are only allowed to be that.
 -- A build from the heap, which the same steps must tell from it, reads the pages.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_buffercache;
 -- Format 1: the REINDEX from the replaced index reads Format 1 segments.
 SET sift.test_create_format1 = on;
@@ -41,4 +40,3 @@ SELECT main_fork_blocks > 0 AS main_fork_read FROM rh_cached();
 DROP TABLE rh_t CASCADE;
 DROP FUNCTION rh_cached(), rh_evict();
 DROP EXTENSION pg_buffercache;
-DROP EXTENSION pg_sift;

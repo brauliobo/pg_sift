@@ -1,6 +1,5 @@
 -- SiftAgg over a sift_table: a WHERE conjunct on numeric(p > 18), unconstrained numeric, money and interval is tested in the source on the
 -- exact values. Every query runs with and without the pushdown; the results must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET cpu_tuple_cost = 0.5;
@@ -173,4 +172,3 @@ SELECT * FROM wd_compare();
 DROP TABLE wd, wd_q;
 DROP FUNCTION wd_rows, wd_pushed, wd_compare;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

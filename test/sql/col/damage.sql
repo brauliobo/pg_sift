@@ -4,7 +4,6 @@
 -- keep what the format promises in what it accepts. The indexes cover what 3.2 and 3.3 added to the sections: chunks with overflow values, their
 -- type tags and the kinds (JSON nulls, the types of an astext leaf; column format minor 6), the leaves of wide values and the new type tags (minor 5:
 -- lanes in the leaf list), the cube with the minimum and maximum (minor 7, sift._test_col_cube_damage).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the damage probes read Format 1 segments.
 SET sift.test_create_format1 = on;
@@ -63,4 +62,3 @@ FROM sift._test_col_cube_damage('dc_col', 2);
 DROP TABLE dm, dw, dc;
 DROP TYPE dw_lvl3;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

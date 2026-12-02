@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
@@ -395,4 +394,3 @@ SELECT n, (rp_b_prun(q, h)).* FROM rp_b_pq WHERE n IN (1, 3, 5, 7, 9, 12) ORDER 
 DROP FUNCTION rp_b_run(text, bool), rp_b_check(text), rp_b_prun(text, text);
 DROP TABLE rp_b_q, rp_b_a, rp_b_d, rp_b_pq, rp_b_p;
 
-DROP EXTENSION pg_sift;

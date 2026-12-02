@@ -1,6 +1,5 @@
 -- The shredder a table keeps for its declared paths gives back, at the next document, the payloads of a document whose values its leaves could not hold:
 -- a wide string where an int4 is declared, and a list of many strings where int4 elements are declared (a document of small values keeps under 1 MiB)
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN
 	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
@@ -28,4 +27,3 @@ SELECT shred_bytes() <= 1024 * 1024 AS small_after_many_payloads;
 SELECT id, doc->>'a' IS NOT NULL AS a, jsonb_array_length(doc->'b') AS b FROM wide ORDER BY id;
 DROP TABLE wide;
 DROP FUNCTION shred_bytes();
-DROP EXTENSION pg_sift;

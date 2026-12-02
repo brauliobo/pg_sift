@@ -1,7 +1,6 @@
 -- A maximum of a CASE (ELSE 0: an aggregate with a filter only for an integer measure, see agg_case_filter and agg_case_filter_else) over a column of a lookup table and a numeric measure is evaluated by PostgreSQL once per distinct pair of the
 -- tuple's key and measure (nearly every tuple when the measure has many values): the scan is priced with those entries and loses to
 -- the normal plan, while the same CASE over an integer measure, which runs as a maximum with a filter and evaluates no entries, keeps the scan.
-CREATE EXTENSION pg_sift;
 SET default_statistics_target = 10000;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -27,4 +26,3 @@ SELECT m AS measure, scan_used(format('SELECT d.week, s.store, max(CASE WHEN d.n
 FROM (VALUES ('price'), ('qty')) v(m) ORDER BY 1;
 DROP FUNCTION scan_used(text);
 DROP TABLE sales, days;
-DROP EXTENSION pg_sift;

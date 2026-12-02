@@ -2,7 +2,6 @@
 -- soft deleted holds it. Soft deleting one of two rows keeps the pair, soft deleting both ends it, restoring one brings it back; the journal index is plain and lists the soft deleted rows too, so the
 -- pairs of a changed dim_a_id are those of the btree. Table-driven: each state by each read shape, every cell md5 equal through the scope node, sift with sift.agg_scope off and the normal plan
 -- over the active rows.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -327,4 +326,3 @@ DROP TABLE shapes, states;
 DROP FUNCTION ms_run(text);
 DROP TABLE events;
 DROP TABLE soft_pairs;
-DROP EXTENSION pg_sift;

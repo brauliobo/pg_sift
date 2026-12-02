@@ -1,6 +1,5 @@
 -- Which sift_table qualifies for the bulk load into column groups: a table nothing reads while the load runs.
 -- The refusal names why a table keeps the write buffers; a publication is covered by test/t/table/bulk_groups.pl (wal_level = logical).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 CREATE TABLE plain (id int, v text) USING sift_table;
@@ -57,4 +56,3 @@ DROP FUNCTION nothing();
 DROP DOMAIN positive;
 DROP FUNCTION user_f(int);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The joined table of a lookup join of Custom Scan (SiftAgg) is loaded for the scan: the rows its own conditions (group_id = 3, country = 5) cannot match are
 -- not read (PostgreSQL's plan of the table scans a btree on them) or not kept (the filter runs while loading). Every statement is run with the scan and with
 -- sift.enable_agg = off (the normal plan): the rows must be the same.
-CREATE EXTENSION pg_sift;
 SET work_mem = '64MB';
 CREATE EXTENSION pg_sift_helpers;
 SET default_statistics_target = 10000;
@@ -98,4 +97,3 @@ DROP FUNCTION same(text);
 DROP FUNCTION plan_of(text);
 DROP TABLE ev, dim_b, members_bare, dims;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

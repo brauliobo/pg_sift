@@ -1,6 +1,5 @@
 -- A text index built by parallel workers over a sift_table ends the scan of every participant: a scan left open is reported as "resource was not closed: relation" for the table in the server log,
 -- which the leak check of the run fails on, and the index answers like the table
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_maintenance_workers = 2;
 SET min_parallel_table_scan_size = 0;
@@ -13,4 +12,3 @@ SELECT count(*) FROM tp WHERE memo @@> 'cable wire';
 SELECT count(*) FROM tp WHERE memo @@> 'cable';
 
 DROP TABLE tp;
-DROP EXTENSION pg_sift;

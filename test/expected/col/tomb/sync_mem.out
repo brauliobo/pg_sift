@@ -2,7 +2,6 @@
 -- spills the rest to sorted runs. The batch is a quarter of the entries the limit lets it keep, and a page: the scope tomb_sync_batch (test/mem-budgets.tsv, the limit and 16 kB) holds
 -- the same bytes at every size of the log (a per-row term of 0). It had a floor of 1024 entries, so a limit under 64 kB was not kept: at the smallest limit (16 kB) the batch was 4 times
 -- the limit, and the budget fails on it. The rows a scan reads are the same at 1 GB (the whole log in one batch) and at 16 kB (in runs).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log is Format 1.
 SET sift.test_create_format1 = on;
@@ -72,4 +71,3 @@ SELECT md5(string_agg(id || ':' || g || ':' || v, ',' ORDER BY id)) = :'rows_in_
 
 DROP TABLE census, f4, f8, f12, f16;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

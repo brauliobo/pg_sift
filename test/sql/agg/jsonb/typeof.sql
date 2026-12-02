@@ -2,7 +2,6 @@
 -- rows whose value has the type, the stored values by the type of the leaf and the values the leaf cannot hold by the type its chunk kept for them,
 -- and the rows of any other type are dropped without the error that a read of such a value raises. Every query runs with and without the
 -- pushdown, the rows must be the same, and `pushed` says whether the plan is a Custom Scan (SiftAgg).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
@@ -348,4 +347,3 @@ DROP TABLE t, t_q, e, e_q;
 DROP FUNCTION t_rows(text, bool), t_pushed(text), t_outcome(text, bool), t_check(text), t_compare(), doc(int), num(int, int);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

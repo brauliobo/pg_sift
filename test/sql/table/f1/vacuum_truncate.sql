@@ -1,6 +1,5 @@
 -- Format 1 sift_table VACUUM: a plain VACUUM cuts the free tail of the file when most of the rows are gone, the group of a column segment with no live row is dropped
 -- whether or not it was frozen, and vacuum_truncate = false keeps the file. Every check prints one row (name, ok).
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -26,4 +25,3 @@ SELECT 'it is a format 1 table', count(*) > 0 AS ok FROM sift.table_segments('f1
 SELECT 'the table takes rows again', count(*) = 1000 AS ok FROM f1_t;
 
 DROP TABLE f1_t, f1_k;
-DROP EXTENSION pg_sift;

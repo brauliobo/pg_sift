@@ -1,7 +1,6 @@
 -- ORDER BY <columns> LIMIT n OFFSET m beyond what the top-N heap holds (100000 rows, 4 sort keys): the scan keeps every row that passes in a
 -- sort of keys and TIDs (work_mem, then disk), and the plan is priced with that sort. Every query runs twice, the plain plan as the reference
 -- (sift.enable_agg off) and the pushed one, and the rows are compared in order.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
@@ -160,4 +159,3 @@ END $$;
 DROP FUNCTION cd_check, cd_choice, cd_mode, cd_plan, cd_stat, cd_workers;
 DROP TABLE cd, cd_q;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

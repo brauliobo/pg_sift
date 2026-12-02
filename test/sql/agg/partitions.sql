@@ -1,6 +1,5 @@
 -- A partitioned table is one source of Custom Scan (SiftAgg) when every partition PostgreSQL keeps carries a sift_col index of the same
 -- layout (docs/AGG.md, "Partitioned tables"). Every statement is run with the pushdown and with sift.enable_agg = off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
@@ -504,4 +503,3 @@ DROP FUNCTION plan_of(text);
 DROP FUNCTION pt_fill(int, int);
 DROP TABLE pt, pn, pt_n, pt_q, pl, pl_n, ih_a, ih, ph, phm, phx;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

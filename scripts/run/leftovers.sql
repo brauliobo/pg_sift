@@ -2,6 +2,10 @@
 -- left behind. Run it with psql -X -qAt as a superuser (scripts/pgtest.sh leftovers); -v cluster=on adds the objects the cluster itself holds
 -- (roles, ALTER SYSTEM), which other jobs on the same cluster change too.
 -- Built-in objects have an oid below 16384, which is also why plpgsql is not listed.
+\if :{?preinstalled}
+\else
+\set preinstalled off
+\endif
 WITH o(classid, oid) AS (
 	-- the indexes of the extension's own tables are the extension's
 	SELECT 'pg_class'::regclass, c.oid FROM pg_class c WHERE c.relkind <> 't' AND c.relnamespace <> 'pg_toast'::regnamespace
@@ -13,7 +17,7 @@ WITH o(classid, oid) AS (
 	-- CREATE EXTENSION makes the schemas sift and sift_helpers and DROP EXTENSION keeps them; a test empties public with DROP SCHEMA public CASCADE; CREATE SCHEMA public,
 	-- which gives it an oid past the built-in ones
 	UNION ALL SELECT 'pg_namespace'::regclass, oid FROM pg_namespace WHERE nspname NOT IN ('sift', 'sift_helpers', 'public') AND nspname !~ '^pg_(toast_)?temp_'
-	UNION ALL SELECT 'pg_extension'::regclass, oid FROM pg_extension
+	UNION ALL SELECT 'pg_extension'::regclass, oid FROM pg_extension WHERE NOT (:'preinstalled' = 'on' AND extname = 'pg_sift')
 	UNION ALL SELECT 'pg_operator'::regclass, oid FROM pg_operator
 	UNION ALL SELECT 'pg_cast'::regclass, oid FROM pg_cast
 	UNION ALL SELECT 'pg_collation'::regclass, oid FROM pg_collation
@@ -38,6 +42,7 @@ UNION ALL
 SELECT 'database setting ' || s FROM pg_db_role_setting, unnest(setconfig) s
 WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())
   AND s !~ '^(lc_messages|lc_monetary|lc_numeric|lc_time|bytea_output|timezone_abbreviations)='
+  AND NOT (:'preinstalled' = 'on' AND s = 'session_preload_libraries=pg_sift')
 UNION ALL
 -- a test that recreates public (DROP SCHEMA public CASCADE; CREATE SCHEMA public) ends with GRANT USAGE ON SCHEMA public TO PUBLIC: without it the roles of the tests after it do not see their tables
 SELECT 'schema public without USAGE for PUBLIC' WHERE NOT EXISTS (

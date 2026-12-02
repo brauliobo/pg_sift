@@ -1,7 +1,6 @@
 -- The caches of a few entries that replace the oldest entry in turn (core/ring.h) count their slots in 32 unsigned bits: a signed count passed INT_MAX into undefined behavior and then
 -- indexed the array of a memo before its start. sift._test_ring_walk takes slots of a ring across 2^31 and 2^32 for each size in use; sift._test_ring_start puts the count of every ring three slots
 -- from the wrap of 32 bits, and the statements that fill each cache past its size follow: the answers are those of the plain statements, and every ring that took slots crossed the wrap.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
@@ -113,4 +112,3 @@ DROP FUNCTION scope_same(text);
 DROP TABLE s, t, bm, facts, grants, memberships;
 DO $$ BEGIN FOR g IN 1..10 LOOP EXECUTE format('DROP TABLE events%1$s, pairs%1$s', g); END LOOP; END $$;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

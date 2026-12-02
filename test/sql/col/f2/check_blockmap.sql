@@ -1,6 +1,5 @@
 -- sift.check names the owner of every block below the high-water mark: a block that a live part and a free list both name, and one that nothing names, are problems; and the sections of a part
 -- (SEC_POINT, SEC_PREAGG), its deletion vector, its column delta chain and its micro-slab are read, not trusted.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 SET sift.test_create_format1 = off;
@@ -90,4 +89,3 @@ SELECT count(*) FROM sl1;
 
 DROP TABLE ix, tb, ix2, tb2, sp0, sp1, sa0, sa1, dv, cd, sl0, sl1;
 DROP FUNCTION problems(regclass, text), dec_own(regclass, int), dec_damage(regclass, int), dec_section(regclass, int);
-DROP EXTENSION pg_sift;

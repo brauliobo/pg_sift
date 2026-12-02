@@ -1,7 +1,6 @@
 -- The fill of the found flags knows the keys of a parent by reading it (the key set) or by asking its btree for the keys of the rows it fills (the probe), whichever is cheaper
 -- (docs/COL-CONNECT.md). Both give the flags of the normal plan, on parents with deleted, updated and NULL keys, and a parent whose keys do not fit maintenance_work_mem is resolved
 -- by the probe.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the connection stamps and journals are Format 1.
 SET sift.test_create_format1 = on;
@@ -106,4 +105,3 @@ DROP FUNCTION make_child(text, text, bigint, int, int, boolean);
 DROP TABLE ev, ev8, evw, dim, dim8, dimw;
 DROP FUNCTION found_run(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

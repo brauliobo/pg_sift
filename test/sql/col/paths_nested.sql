@@ -1,7 +1,6 @@
 -- Arrays inside arrays in the paths of a jsonb column (the sift_col `paths` option, sift.table_set_paths, sift.table_set_option(..., 'paths', ...)): the declaration is accepted, the arrays of
 -- the first level are leaves of the index, the member that holds a second array is one more leaf whose arrays overflow with their exact bytes, and every query answers as the heap does.
 -- `node` says the plan is the scan of the index, the second word whether the answer is the heap's with the node and the third without it.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -139,4 +138,3 @@ SELECT same(q) FROM unnest(ARRAY[
 
 DROP TABLE nh, nc1, nc2, nt1, nt2;
 DROP FUNCTION same(text), answer(text);
-DROP EXTENSION pg_sift;

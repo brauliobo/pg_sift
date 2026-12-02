@@ -1,7 +1,6 @@
 -- The 6.0 Vulkan path against the CPU: sift.gpu = on (every scan the router may send to the device, no cost model) must give the rows the CPU gives, on
 -- a sift_col index and on a sift_table alike, and so must the shapes the device leaves to the CPU. The test prints only whether the two agree, so the output
 -- is the same on a build without the backend, on one without a device, and on one with a device. The WARNINGs of sift.gpu = on are not shown.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = error;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -201,4 +200,3 @@ DROP FUNCTION headless(text, text);
 
 DROP FUNCTION same_both(text), same(text), same_error(text), error_of(text), rejects(text, text);
 DROP TABLE gt, gx;
-DROP EXTENSION pg_sift;

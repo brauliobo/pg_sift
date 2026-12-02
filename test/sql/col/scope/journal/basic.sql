@@ -1,7 +1,6 @@
 -- The journal of the scope relation (src/col/scope/journal.c, INTERFACE section 5, docs/COL-CONNECT.md "The rule"): a sift_col index of the relation with track_changes = 'ctid' and the
 -- member key first keeps a KEYCHG record for the member of every pair an UPDATE, DELETE or key change ended and a KEYADD record for the member of every pair inserted; the scope segments
 -- carry its stamp. Every state of the journal reads the same answer as the join. The verdicts are the journal's.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the journal index (its key log, col/scope/guard.c) and the stamps of the scope segments are this format's
 SET sift.test_create_format1 = on;
@@ -243,4 +242,3 @@ SELECT sift.col_verify('events_col', true);
 DROP TABLE shapes, events, tenant_scope, tenant_scope_copy;
 DROP FUNCTION phase(), verdict(), scope_run(text, text), try(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

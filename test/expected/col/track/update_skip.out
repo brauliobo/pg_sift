@@ -2,7 +2,6 @@
 -- other ways an UPDATE ends an entry? A partial index gets no entry for a version outside its predicate; an expression, a covered column, an equal value (HOT), a row inserted and
 -- updated in one transaction, several updates of a row in one transaction, an upsert, a change of the key itself and a row that moves to another partition. Every case: the
 -- heap-free read, the read that checks every page and no sift plan give one answer.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -239,4 +238,3 @@ DROP FUNCTION one_xact(text);
 DROP FUNCTION same_key(text);
 DROP TABLE hp, t_plain, t_part, t_expr;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

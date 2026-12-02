@@ -1,5 +1,4 @@
 -- Parity suite for lower(col) IN / = ANY(...) and jsonb_exists / ? edge cases across Format 1 and Format 2.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -59,4 +58,3 @@ SELECT name, same_as_heap(q, false) AS hybrid_or_scan_same, same_as_heap(q, true
 DROP FUNCTION same_as_heap(text, bool);
 DROP TABLE facts, facts_heap;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

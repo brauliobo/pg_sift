@@ -1,7 +1,6 @@
 -- A Format 2.0 sift_table keeps text, varchar, char(n), bytea and name as bare bytes and a uuid as its 16 bytes, as a sift_col index does (SIFT_COMPAT_NATIVE_STRINGS): their leaves are exact, so the
 -- aggregate engine of Format 2.0 (Sift Aggregate) reads them. Every check runs the same statement on the table and on a heap twin and compares the rows.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION IF NOT EXISTS pageinspect;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
@@ -472,4 +471,3 @@ DROP TABLE ns, nh, n2, n3;
 DROP VIEW src;
 DROP FUNCTION same(text, text), twin(text), plan(text), delta_pages(regclass);
 DROP EXTENSION pageinspect;
-DROP EXTENSION pg_sift;

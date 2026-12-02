@@ -2,7 +2,6 @@
 -- read is overwritten), so the old ones are the free end; VACUUM leaves that end to a rewrite that is due, and the rewrite did not cut it, so the file
 -- stayed at the size of both until a VACUUM found no rewrite due. The merge of the segments of a stream of small batches cuts the end it leaves as well: a merge
 -- writes its output into the lowest free blocks, and the segments it replaced, the last ones of the file, are the free end.
-CREATE EXTENSION pg_sift;
 -- Format 1: the segments and units this test reads are Format 1.
 SET sift.test_create_format1 = on;
 SET sift.test_col_net = off;	-- this test is of the dirty units and their rewrite (col_net_agg is of the sidecar VACUUM writes for them)
@@ -192,4 +191,3 @@ DROP TABLE stream;
 DROP TABLE events;
 DROP PROCEDURE churn(int);
 DROP FUNCTION free_end();
-DROP EXTENSION pg_sift;

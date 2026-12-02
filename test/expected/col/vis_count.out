@@ -1,7 +1,6 @@
 -- The all-visible pages the planner and the aggregate scan count are those of the visibility map, for a heap of any number of pages (the map is read a word at
 -- a time, with a partial word at the end of the last map page used). A page holds one row, VACUUM sets every bit and the DELETE clears those of the pages of the
 -- rows it removes, so the share is known: (rows - deleted) / rows.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the leaf statistics this test reads are those of a Format 1 index.
 SET sift.test_create_format1 = on;
@@ -47,4 +46,3 @@ FROM unnest(ARRAY['vc1', 'vc7', 'vc31', 'vc33', 'vc255', 'vc4001']::regclass[]) 
 
 DROP TABLE vc1, vc7, vc31, vc33, vc255, vc4001;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

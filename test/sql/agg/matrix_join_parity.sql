@@ -2,7 +2,6 @@
 -- ON true, an expression of columns), a condition of the ON clause of an outer join that no key says, a WHERE over both sides of a RIGHT or FULL join, a dimension that is a function, a
 -- FULL join of a second dimension, and a group key or argument computed from columns beside a semi or anti join: the rows must be those of sift.enable_agg = off, with NULL keys on both sides,
 -- keys that match many rows or none, dimension rows no fact row matches, fact rows no dimension row matches, and more fact rows than one batch holds.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN
 	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF;
 END $$;
@@ -122,4 +121,3 @@ ROLLBACK;
 
 DROP FUNCTION same(text);
 DROP TABLE stmts, f, d, d2;
-DROP EXTENSION pg_sift;

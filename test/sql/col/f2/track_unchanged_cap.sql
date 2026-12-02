@@ -2,7 +2,6 @@
 -- trigger that follows takes the note back. The notes are held in memory until the statement ends, so a bulk UPDATE would hold one for each row it changes: the table of the notes is bounded by
 -- work_mem, and a row whose note was not kept is compared with its old version instead (the answer is the same). The table keeps the memory its notes had at the most, which the memory
 -- contexts of the backend show.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN
 	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
 		PERFORM set_config('sift.test_create_format1', 'off', false);
@@ -37,4 +36,3 @@ DELETE FROM tch WHERE id % 4 = 0;
 SELECT (SELECT count(*) FROM tc WHERE v < 7) = (SELECT count(*) FROM tch WHERE v < 7) AS same_after_delete;
 
 DROP TABLE tc, tch;
-DROP EXTENSION pg_sift;

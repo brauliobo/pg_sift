@@ -1,7 +1,6 @@
 -- The elements of the kept rows are found a row at a time (a range of elements each) when few rows are kept, and an element at a time (the owner of
 -- each element looked up) when many are. Rows of 0 to 130 elements put the ranges across the 64 bit words of the bitmap; the answers stay the heap's whether
 -- 0.5 %, 5 %, 30 % or 80 % of the rows are kept, with a conjunct on the elements, and for a left lateral (rows with no element).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 
@@ -68,4 +67,3 @@ RESET sift.enable_agg;
 DROP FUNCTION s_scan(text), s_diff(text), s_granules(text);
 DROP TABLE s_q, ev, ev2, ur_p;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

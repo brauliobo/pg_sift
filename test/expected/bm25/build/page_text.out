@@ -2,7 +2,6 @@
 -- reports the tid of its root, which can be below the ones before it). A page of large documents does not
 -- hold them all: what is buffered is analyzed when the page's text passes sift.test_page_text, and a
 -- document that is larger is analyzed at once. The documents that come after with a lower tid start a run.
-CREATE EXTENSION pg_sift;
 SET max_parallel_maintenance_workers = 0;
 CREATE TABLE pt (id int, body text) WITH (fillfactor = 40);
 INSERT INTO pt SELECT i, 'w' || i || ' common g' || (i % 10) FROM generate_series(1, 3000) i;
@@ -58,4 +57,3 @@ SELECT answers() = a AS each_same FROM ref;
 
 DROP TABLE pt, ref;
 DROP FUNCTION answers();
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- A partitioned table of more than 1024 partitions is one source of Custom Scan (SiftAgg) (docs/AGG.md, "Partitioned tables"): a bound a stable function
 -- gives leaves a few of them, the scan opens only those, and a scan of all of them reads one after the other without keeping their pages pinned.
 -- Every statement is run with the pushdown and with sift.enable_agg = off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000; SET random_page_cost = 10000;
@@ -274,4 +273,3 @@ DROP FUNCTION plan_kb(text, bool);
 DROP TABLE pi;
 DROP FUNCTION many_scan(text);
 DROP TABLE pm, pm_days, pc;
-DROP EXTENSION pg_sift;

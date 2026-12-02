@@ -1,7 +1,6 @@
 -- sift.agg_force takes the aggregate scan wherever the planner can build it, whatever the plans cost, to time the plan the cost model refused: a probe
 -- of one key keeps its index scan by cost, and a shared CTE of a few rows that two scalar subqueries read stays shared; forced, both take the scan. A statement the scan
 -- cannot compute stays refused for its shape. The answers are those of the normal plan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -67,4 +66,3 @@ RESET sift.agg_force;
 
 DROP FUNCTION plan_of(text), same(text), probe(), shared(), workers_of(text);
 DROP TABLE events;
-DROP EXTENSION pg_sift;

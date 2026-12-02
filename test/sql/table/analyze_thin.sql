@@ -1,7 +1,6 @@
 -- ANALYZE of a sift_table gives the statistics of the rows the table holds although it hands the sampler only a share of the rows of a large
 -- table (the sampler keeps 30,000 of them): the row count, the distinct values of a small domain, the most common value and the correlation
 -- of a column in the order of the table are those of a heap twin
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE t (id int, grp int, status text, v int) USING sift_table WITH (autovacuum_enabled = false);
 CREATE TABLE h (LIKE t) WITH (autovacuum_enabled = false);
@@ -57,4 +56,3 @@ SELECT format(v.stmt, n) FROM unnest(ARRAY[40000, 80000, 119000, 121000]) n, (VA
 SELECT n, what, ok FROM res ORDER BY n, what;
 SELECT count(*) FILTER (WHERE NOT ok) AS failed, count(*) AS checks FROM res;
 DROP TABLE res;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- while the statement's triggers fire (a plpgsql trigger function that evaluates an expression does) moves it past the id of the statement, and the statement then ends without taking
 -- another: the next statement of the transaction ran at the id the records carry and did not see them, so a Top-N read the replaced versions of the rows. A BEFORE UPDATE trigger may also
 -- change an indexed column the SET list does not name, which PostgreSQL does not tell the index (indexUnchanged): the new version was read as the old one.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -69,4 +68,3 @@ FROM unnest(ARRAY['SELECT tenant, count(*), sum(amount), min(amount), max(amount
 
 DROP TABLE ta, tb;
 DROP FUNCTION answer(text, bool), scan_planned(text), ta_trg(), tb_trg();
-DROP EXTENSION pg_sift;

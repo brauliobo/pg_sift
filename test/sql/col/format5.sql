@@ -1,7 +1,6 @@
 -- Column format minor 5: only a segment of an index with wide leaves (lanes, money, interval) is written as minor 5,
 -- whatever sift.test_col_format_minor says; an index of the older types keeps writing the setting's minor, so 3.1 still opens it. fmt lists the
 -- minors of the segments, oldest first.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the segment formats it lowers are Format 1.
 SET sift.test_create_format1 = on;
@@ -78,4 +77,3 @@ SELECT leaf, path, type FROM sift.col_leaves('g_all') ORDER BY leaf;
 DROP TABLE g;
 DROP FUNCTION fmt(regclass), same(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

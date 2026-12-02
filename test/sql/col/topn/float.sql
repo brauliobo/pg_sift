@@ -2,7 +2,6 @@
 -- kernels. Every value the order of float8 has a rule for (NaN, both infinities, +0 and -0 which tie, subnormals, the largest finite values, long
 -- ties), a column that follows the table, one that does not, one of few values and one with many NULLs, both directions, NULLS FIRST and LAST, under
 -- filters that leave most, some and few rows of a unit, compared with the plain plan; again after deletes, moved rows and rows in the write buffer.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET sift.async_maintenance = off;
 
@@ -70,4 +69,3 @@ DROP FUNCTION tf_run(text);
 DROP FUNCTION tf_mode(bool);
 DROP TABLE tf;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

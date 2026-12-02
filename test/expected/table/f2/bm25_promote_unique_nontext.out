@@ -1,5 +1,4 @@
 -- Windowed sift_table BM25 promotion must keep UNIQUE keys (including NULLS NOT DISTINCT) and handle non-text columns.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE TABLE items (
 	id int PRIMARY KEY,
 	code text,
@@ -105,4 +104,3 @@ SELECT cnt_mode('items_nd', 'code @@> ''nd''', true) = cnt_mode('items_nd', 'cod
 
 DROP FUNCTION try_insert(text), cnt_mode(text, text, boolean);
 DROP TABLE items, items_nd;
-DROP EXTENSION pg_sift;

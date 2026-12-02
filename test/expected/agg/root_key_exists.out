@@ -3,7 +3,6 @@
 -- reads those rows again from the heap. Every query runs with and without the pushdown and the rows must be the same, for the documents of every JSON type at the root, for the
 -- keys present, absent and JSON null (?& and ?| of keys that are leaves are several ?, a key that is no leaf keeps the normal plan; agg_jsonb_key_forms has the forms), through writes, UPDATE and DELETE, in a segment written before the segments flagged the string roots (sift.test_no_roots), next to one that
 -- is, and after the VACUUM that flags the old ones.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
 SET client_min_messages = warning;
@@ -449,4 +448,3 @@ DROP FUNCTION hk_run(text), hk_check(text), hk_rows(text, bool), hk_flags(regcla
 DROP TABLE hk, ho, hm, hc;
 DROP FUNCTION shape(int), shape_nostr(int);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

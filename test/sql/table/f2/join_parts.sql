@@ -1,7 +1,6 @@
 -- The VACUUM of a sift_table that has an index joins the small parts that a compaction under a small maintenance budget wrote one granule each: the granules are copied as they are, the address hash
 -- directory of the joined part is built again from the addresses of its rows, and the rows stay where the index finds them. Every check prints t.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 -- a testing build creates Format 1 relations unless told otherwise; a release build has no such setting
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET maintenance_work_mem = '4MB';
@@ -31,4 +30,3 @@ SELECT count(*) = 1000 AS index_fetches_by_address FROM generate_series(1, 1000)
 SELECT count(*) = 32768 AS index_scan_reads_every_row FROM jp WHERE id >= 8193;
 
 DROP TABLE jp;
-DROP EXTENSION pg_sift;

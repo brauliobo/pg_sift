@@ -1,5 +1,4 @@
 -- track_changes names its column in quotes ("Order Id", "a""b"): the index keeps that column, and asking whether an index tracks a key holds no memory per ask
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
@@ -15,4 +14,3 @@ SELECT i.relname, sift._test_row_key_bytes(i.oid, 1000) = sift._test_row_key_byt
 FROM pg_class i WHERE i.relname IN ('q_plain', 'q_quoted', 'q_escaped') ORDER BY 1;
 DROP TABLE q;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

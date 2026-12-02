@@ -2,7 +2,6 @@
 -- rows of one inserting transaction share an xmin, a row's xmin is its inserter (a subtransaction included), an updated row has a new xmin,
 -- a locked or deleted row has the xmax of its locker or deleter, VACUUM FREEZE leaves FrozenTransactionId. The command ids are the same
 -- for the same statements of one transaction. Every statement runs on both tables; the groups printed are the heap's and must be the twin's.
-CREATE EXTENSION pg_sift;
 CREATE TABLE h (id int PRIMARY KEY, v text) USING heap;
 CREATE TABLE s (id int PRIMARY KEY, v text) USING sift_table;
 -- the ids that share a value of the column of the table, groups separated by '|'; the twin must print the same
@@ -380,4 +379,3 @@ DROP FUNCTION pushed(text);
 DROP FUNCTION same(text);
 DROP FUNCTION groups(regclass, text);
 DROP TABLE h, s;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- PostgreSQL 17 raises when casting a JSON null to a number or boolean. A direct leaf cast keeps the native plan there. The map scan evaluates a JSON null
 -- member in PostgreSQL, and the text extraction `->>` yields SQL NULL on both versions.
 -- Every result below is the same with the scan off and on; the columns say what differs by version: `scan` (pushed as the version allows) and `raises`.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE docs (id int, doc jsonb);
@@ -103,4 +102,3 @@ SELECT runs_in_scan(q) = (current_setting('server_version_num')::int >= 180000) 
 FROM (VALUES ($q$SELECT count(*) AS n FROM bdocs WHERE (doc -> 'ok')::bool$q$)) v(q);
 DROP FUNCTION check_query(text, text, bool, bool), outcome(text, bool), runs_in_scan(text);
 DROP TABLE docs, dim_b, late, tdocs, idocs, bdocs;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- else holds. After each VACUUM of a sift_col index and of a sift_table the file ends at the high-water mark, every free block is
 -- reusable, the free blocks are a small share of the file, a second VACUUM changes nothing, and both count and sum what a heap table
 -- that took the same statements holds. The sequence is the same on every run.
-CREATE EXTENSION pg_sift;
 SET sift.test_col_net = off;	-- this test is of the dirty units and their rewrite (col_net_agg is of the sidecar VACUUM writes for them)
 SET sift.async_maintenance = off;	-- a worker that merges or promotes between a VACUUM and its check moves the blocks the check counts
 -- Format 1: key_cut and order_array_columns are Format 1, and Format 2.0 keeps released blocks in its quarantine until the horizon passes.
@@ -83,4 +82,3 @@ SELECT sift.col_verify('fz_col_idx', true);
 
 DROP TABLE fz_ref, fz_col, fz_tbl, fz_step, fz_bad, fz_prev;
 DROP FUNCTION fz_check(text, int), fz_settled(text, int), fz_space(text), fz_draw(int, int, int);
-DROP EXTENSION pg_sift;

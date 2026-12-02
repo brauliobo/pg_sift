@@ -1,6 +1,5 @@
 -- The three walks of a ranked search over its units (batches by bound, seeded sweep, sweep of a conjunction) are one result: the K best rows of every query
 -- shape, with ties, across segments, write buffers, dead rows, a filter and a phrase, are those of the sort of every match, whatever the mode
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 
 -- a skewed vocabulary, as rank_prune.sql: queries mix common and rare terms; the repetitions vary tf and the lengths the norms
@@ -66,4 +65,3 @@ RESET sift.test_rank_mode;
 DROP FUNCTION rm_rows(text, int, text, bool);
 DROP TABLE rm;
 DROP FUNCTION rm_doc(int);
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- Values a zone or a numeric key cannot hold, answered as the heap answers them: a numeric(p, s) column refuses an infinity before the table sees it (PostgreSQL does), a numeric without a precision
 -- keeps NaN and both infinities, and a text that a granule holds as a date or a timestamp (an astext leaf of a jsonb path) is found under a nondeterministic collation by the spellings that collation
 -- equates with it ('t' and 'z' for 'T' and 'Z'), not rules out for lacking the canonical spelling.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 CREATE COLLATION exotic_ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
@@ -27,4 +26,3 @@ SELECT count(*) AS other_case_with_key FROM stamps WHERE id > 0 AND doc->>'ts' =
 
 DROP TABLE amounts, amounts_heap, stamps;
 DROP COLLATION exotic_ci;
-DROP EXTENSION pg_sift;

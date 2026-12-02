@@ -4,7 +4,6 @@
 -- hold, a partial index, an INCLUDE column, a collation that is not the index's), a key that is not an integer, a join that keeps the table (LEFT), a byte table that is refused, and the rows of pages the
 -- visibility map does not hold all-visible (read from the heap) or an insert of the transaction. Every statement is run with the scan (serial, with workers that build their own table and with workers that share one) and with
 -- sift.enable_agg = off: the rows must be the same; the Lookup line of EXPLAIN shows the rows read and loaded (a NULL key is read and not loaded) and the heap fetches.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -121,4 +120,3 @@ ROLLBACK;
 
 DROP FUNCTION same(text, text);
 DROP TABLE cases, ev, pair, pair2, pair3, pair_part, pair_inc, pair_kg, pair_c, pair_dup;
-DROP EXTENSION pg_sift;

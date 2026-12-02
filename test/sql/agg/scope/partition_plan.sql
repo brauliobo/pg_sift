@@ -1,7 +1,6 @@
 -- A denormalised copy partitioned by its tenant (a list partition for each tenant) has one sift_col index per partition. A statement on one key reads one partition and is priced
 -- for that partition, not for the whole copy: the largest tenant (the one most likely to be priced like the table) keeps the scan for every class, the small ones follow the cost
 -- of their own size, and every answer equals the normal plan's. Plans and rows only.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
@@ -59,4 +58,3 @@ FROM classes c WHERE c.n = 1;
 DROP FUNCTION plan_kind(text);
 DROP TABLE classes, facts_by_tenant, facts, pairs;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

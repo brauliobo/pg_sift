@@ -2,7 +2,6 @@
 \pset format unaligned
 SET client_min_messages = warning;
 SET statement_timeout = '2s';
-CREATE EXTENSION pg_sift;
 CREATE TABLE docs (id int, body text);
 CREATE TABLE facts (LIKE docs);
 CREATE UNIQUE INDEX docs_search ON docs USING sift (body);
@@ -33,4 +32,3 @@ GROUP BY candidate.body ORDER BY min(i);
 INSERT INTO facts SELECT i, 'alpha' || i % 2600 FROM generate_series(2601, 5400) i ON CONFLICT DO NOTHING;
 SELECT NOT EXISTS (TABLE docs EXCEPT ALL TABLE facts) AND NOT EXISTS (TABLE facts EXCEPT ALL TABLE docs) AS matching;
 DROP TABLE docs, facts;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- SiftAgg over a sift_col index whose text is longer than a dictionary entry: units that store it inline, mixed with units that use
 -- the dictionary, the write buffer, a merge. Every query runs with and without the pushdown; the results must be the same.
-CREATE EXTENSION pg_sift;
 -- Format 1: the inline and dictionary units this test reads are Format 1.
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
@@ -48,4 +47,3 @@ SELECT query, pushed, same FROM (SELECT q AS query, agg_pushed(q) AS pushed, agg
 
 DROP TABLE ag, agg_q;
 DROP FUNCTION agg_rows, agg_pushed;
-DROP EXTENSION pg_sift;

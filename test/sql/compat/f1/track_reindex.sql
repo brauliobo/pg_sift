@@ -1,6 +1,5 @@
 -- A Format 1 sift_col index with track_changes (ctid and a key) moved to Format 2.0 by REINDEX INDEX CONCURRENTLY: its Format 1 triggers stay with the index, and UPDATE, DELETE and
 -- the reads that follow answer as the heap.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 
@@ -45,4 +44,3 @@ SELECT count(*) AS errors FROM sift.health() WHERE severity = 'error';
 SELECT relation::text, failures FROM sift.workers WHERE relation IN ('tc_idx'::regclass, 'tk_idx'::regclass) ORDER BY 1;
 DROP TABLE tc, tk;
 DROP FUNCTION same(text);
-DROP EXTENSION pg_sift;

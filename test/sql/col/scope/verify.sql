@@ -2,7 +2,6 @@
 -- sift.test_no_track: the statement triggers of the pairs' journal write no record, as a bug of the tracking would) gives 'differs' for the keys whose answer changed and for those only;
 -- a rebuild repairs it; a key not read from the stored units (a CREATE INDEX CONCURRENTLY makes unstamped segments) is 'unverified' with the reason, not clean.
 -- One path (plain and soft deleted pairs) and two paths are verified; the keys are drawn from the pairs or named.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -115,4 +114,3 @@ SELECT * FROM sift.col_scope_verify('events_pkey');
 
 DROP TABLE facts, grants, group_members, events, memberships, tenant_pairs, tenant_scope, text_pairs, uuid_pairs;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

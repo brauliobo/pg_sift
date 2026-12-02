@@ -2,7 +2,6 @@
 -- scope key of their member, each unit holding the rows of one scope key or the whole runs of several small ones, never an address twice. The multiset of (address, scope key) of the scope segments is the join of the fact rows with the scope relation,
 -- for members in 0..6 keys, rows with a NULL or an unknown member, skewed members; the segments of the entities are as without the scope (rows counted once). Keys of a few rows
 -- The scope relation carries its journal index (a scope index needs it); the stamps are not looked at here.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the scope segments, their units and entries (col/f1/scope) are this format's; Format 2.0 keeps a scope summary (col/f2/scope_*)
 SET sift.test_create_format1 = on;
@@ -151,4 +150,3 @@ DROP FUNCTION shape();
 DROP FUNCTION keys_per_fact();
 DROP TABLE shapes;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

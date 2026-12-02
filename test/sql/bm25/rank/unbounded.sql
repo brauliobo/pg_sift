@@ -6,7 +6,6 @@
 --
 -- The check is the heap checks of EXPLAIN ANALYZE against the 30000 matches: a verification of each and a fetch of each
 -- row handed up make 2 per match; a search that holds a few hits makes a few hundred.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 
 CREATE FUNCTION heap_checks(q text) RETURNS bigint LANGUAGE plpgsql AS $$
@@ -55,4 +54,3 @@ RESET plan_cache_mode;
 DROP FUNCTION heap_checks(text), limit_hint(text);
 DROP TABLE ub;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

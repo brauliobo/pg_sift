@@ -1,6 +1,5 @@
 -- A joined table no journal vouches for (no index connects to it) is read again by every statement, settled, written, with workers or with the caches off: the
 -- Lookup Cache of Sift Aggregate keeps only a journaled parent (docs/ARCHITECTURE.md), and the answers are those of the normal plan.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -65,4 +64,3 @@ SELECT * FROM report('caches off');
 DROP FUNCTION report(text), got(text);
 DROP TABLE shapes, ev, dd;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

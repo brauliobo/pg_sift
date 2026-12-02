@@ -2,7 +2,6 @@
 -- through their local tables, the shared partitions and the parallel merge; the groups that come back are compared field by field with a sorted reference.
 -- Modes: 0 inline key, 1 wide key, 2 count(DISTINCT) per group, 3 ungrouped count(DISTINCT). A small local table forces many
 -- flushes into the partitions; a budget of two chunks (or of work_mem at its minimum) sends partitions to the files of the SharedFileSet.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers = 8;
 
@@ -38,4 +37,3 @@ SELECT r.bad AS wrong, r.spilled > 0 AS spilled, r.out_groups FROM sift._test_ra
 SELECT r.bad AS wrong, r.spilled > 0 AS spilled, r.out_groups FROM sift._test_radix_par(13, 2, 12, 20000, 2, 128, 0) r;
 
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

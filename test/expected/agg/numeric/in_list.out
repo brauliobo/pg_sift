@@ -1,6 +1,5 @@
 -- A numeric IN list, short or long: NaN equal to NaN and to no number, NULL as in the normal plan, and constants no stored value can equal (a scale the column does not
 -- have, a number beyond its digits). Every list runs as the scan and as the normal plan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 LOAD 'pg_sift';
 SET max_parallel_workers_per_gather = 0;
@@ -105,4 +104,3 @@ SELECT same('SELECT g, count(*) FROM nn WHERE n IN (' || (SELECT string_agg(quot
 
 DROP FUNCTION runs(), same(text), plan_has(text, text);
 DROP TABLE lists, nn;
-DROP EXTENSION pg_sift;

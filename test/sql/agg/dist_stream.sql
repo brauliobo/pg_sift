@@ -2,7 +2,6 @@
 -- zone minimum of x, and drops from its sets the values below the minimum of the superblocks to come when the sets would outgrow hash memory:
 -- the answer is the normal plan's, with the sweep, without it, with rows written after the build, with rows moved by an update, and when the
 -- table of the groups outgrows hash memory and the sweep is given up. work_mem 256kB with hash_mem_multiplier 1 holds the sets of a superblock, not those of the table.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET statement_timeout = '60s';
 SET client_min_messages = warning;
@@ -78,4 +77,3 @@ SELECT * FROM stream_case('SELECT g, count(DISTINCT x) AS d FROM many GROUP BY g
 
 DROP TABLE got, plain, want, events, many;
 DROP FUNCTION stream_case(text);
-DROP EXTENSION pg_sift;

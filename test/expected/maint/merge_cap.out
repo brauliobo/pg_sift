@@ -1,6 +1,5 @@
 -- One merge reads at most sift.test_merge_max_kb of segments (16 GB): its output stays within what a
 -- segment header can list, whatever sift.merge(index, true) was asked. Segments past the cap stay.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.async_maintenance = off;
 SET enable_seqscan = off;
@@ -86,4 +85,3 @@ SELECT sift.verify('mc_idx', true);
 
 DROP TABLE mc;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

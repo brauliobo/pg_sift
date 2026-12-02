@@ -3,7 +3,6 @@
 --      repartitioning for oversized/skewed spine partitions (INNER, LEFT, IS NOT DISTINCT FROM).
 --   2. Tight-budget COUNT(DISTINCT) spilling cleanly for both fused multi-arm FILTER
 --      (SiftFusedDistinct) and grouped integer distinct (SiftDu64G).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 
 SET client_min_messages = warning;
@@ -153,4 +152,3 @@ RESET client_min_messages;
 DROP FUNCTION same(text);
 DROP TABLE dist_items, spine_rows, events;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

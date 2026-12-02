@@ -1,7 +1,6 @@
 -- The guards the planners of the aggregation share (src/agg/safety.c) and the bridges of Sift Aggregate (src/agg/): the Top-N tournament, the window functions and DISTINCT ON, the stream of
 -- groups, the join filter, the cardinality estimate and the expression machine, each held to PostgreSQL's own answer to the same query over the same rows. The test format reads a table through an
 -- index whose name ends in _agg, with its rows sorted by the columns of the index. The data is made by arithmetic, so that the output does not depend on the version.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET timezone = 'UTC';
@@ -355,4 +354,3 @@ DROP TABLE rls_plain, rls_policy, rls_forced;
 DROP OWNED BY sift_agg_reader;
 DROP ROLE sift_agg_reader;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

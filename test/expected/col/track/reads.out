@@ -1,7 +1,6 @@
 -- What the default (track_changes = 'auto', a primary key) gives a read, in the real scenario: updates, key changes and hard deletes, then the same aggregate on a table whose index has the option
 -- off and on the heap (no sift plan). The rows are the same three ways, and only the tracked index leaves the heap out: after each statement the plans are asserted to be SiftAgg plans, the tracked read
 -- visits no heap page and the one of the index with the option off visits them.
-CREATE EXTENSION pg_sift;
 -- Format 1: the tombstone log and the row queue of track_changes are Format 1.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -105,4 +104,3 @@ SELECT * FROM chk('vacuumed again');
 
 DROP FUNCTION answer(text, bool), pages(text), chk(text);
 DROP TABLE ev, ev_off;
-DROP EXTENSION pg_sift;

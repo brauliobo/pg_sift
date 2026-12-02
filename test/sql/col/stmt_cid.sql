@@ -3,7 +3,6 @@
 -- reads them with a snapshot of the statement's command (sift_col_stmt_cid, col/am/am.c). With the current command id the probe of every row after the function's first call
 -- no longer saw the version the UPDATE ended, kept its entry, and a read counted the row twice. Every case runs the statements in a transaction, and the aggregate through the
 -- index (heap-free and checked) gives the rows of the heap (the oracle) after each statement and after the commit.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
@@ -97,4 +96,3 @@ DROP FUNCTION chk(text), answer(int), bump(), f_perform(), f_execute(), f_define
 DROP TABLE tk;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

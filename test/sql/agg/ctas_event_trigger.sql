@@ -1,7 +1,6 @@
 -- A statement the hook plans as it is and pulled up (one plan loses, and its memory is deleted) leaves the tree of the statement that called the planner as it was:
 -- CREATE TABLE AS plans its query in place and the event triggers (the extension has some) copy the statement afterwards, which failed with "unrecognized node type"
 -- the first time a statement was planned whose pulled-up plan won. The table has the rows of the normal plan, for a dimension without rows and for one with.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -33,4 +32,3 @@ SELECT slug, made(sql, true) = made(sql, false) AS same_rows FROM shapes ORDER B
 
 DROP FUNCTION made(text, bool);
 DROP TABLE shapes, ce_dim, ce_fact;
-DROP EXTENSION pg_sift;

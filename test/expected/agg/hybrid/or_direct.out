@@ -2,7 +2,6 @@
 -- with no tuple handed to a HashAggregate. Every result is compared with the same query that the hybrid node refuses (a volatile qual is added), and the node is read from EXPLAIN.
 -- The statements run on a sift_col of a heap and on a sift_table, with committed, updated, inserted and deleted rows, and again in the transaction that changed them.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 CREATE TABLE da_col (id int PRIMARY KEY, tenant int NOT NULL, category int NOT NULL, region text NOT NULL, price float8 NOT NULL, amt numeric(10, 2) NOT NULL, body text NOT NULL);
 INSERT INTO da_col
 SELECT i, 1 + i % 400, 1 + i % 20, 'r' || (i % 6), (i % 97) * 1.5, (i % 53) * 2.25,
@@ -175,4 +174,3 @@ SELECT sift.verify('da_col_text', true);
 
 DROP TABLE da_col, da_tbl, da_q;
 DROP FUNCTION da_node(text), da_cmp(text, text), da_same(text);
-DROP EXTENSION pg_sift;

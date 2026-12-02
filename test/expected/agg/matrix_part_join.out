@@ -3,7 +3,6 @@
 -- dimension's column over the join. Every answer is the heap twin's, which has the same rows and no sift relation. A key or an argument computed from columns of a join is the computed value.
 -- Every check prints t.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
@@ -200,4 +199,3 @@ SELECT name, plan_has(q, 'Partitions Considered: ') AS reads_the_partitions FROM
 DROP TABLE cases, pf, ph, pc, pch, pd, pdup, pd2;
 DROP FUNCTION on_table(text, boolean), parity(text), plan_has(text, text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

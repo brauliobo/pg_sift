@@ -1,7 +1,6 @@
 -- A BM25 index of a temporary table through ON COMMIT DELETE ROWS and a TRUNCATE in the transaction that made the table: both build the index again in its
 -- truncated file, where the generations of the segments start again, so nothing the backend keeps of the segments before is read again. Every batch answers
 -- what its rows give, with as many documents and words as the batch before it or not.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 SET enable_seqscan = off;
@@ -137,4 +136,3 @@ SELECT count(*) FROM t_n WHERE body @@> 'lime';
 
 COMMIT;
 DROP TABLE t_b;
-DROP EXTENSION pg_sift;

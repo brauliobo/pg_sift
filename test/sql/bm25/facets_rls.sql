@@ -2,7 +2,6 @@
 -- restrictive policies, a policy with a sub-select, FORCE ROW LEVEL SECURITY, a heap and a sift_table, rows updated and deleted (HOT chains, other versions), a role that bypasses the policies.
 -- Every comparison prints the rows of the two answers that differ: none.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE ROLE fr_alice;
 CREATE ROLE fr_bob;
@@ -105,4 +104,3 @@ REVOKE USAGE ON SCHEMA sift FROM fr_alice, fr_bob, fr_admin;
 DROP ROLE fr_alice;
 DROP ROLE fr_bob;
 DROP ROLE fr_admin;
-DROP EXTENSION pg_sift;

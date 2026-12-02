@@ -1,6 +1,5 @@
 -- A bulk load writes a run of superblocks as one segment: each segment repeats the dictionaries of its columns, so the table is smaller the fewer
 -- segments a load leaves. Rows of about 330 bytes are 6500 to a write buffer of 2 MB: 40000 rows are one run, one segment; 100000 rows need more.
-CREATE EXTENSION pg_sift;
 -- Format 1: the runs of superblocks a bulk load writes are Format 1
 SET sift.test_create_format1 = on;
 
@@ -23,4 +22,3 @@ SELECT same_rows('big', 'twin');
 
 DROP TABLE small, small_twin, big, twin;
 DROP FUNCTION same_rows(regclass, regclass);
-DROP EXTENSION pg_sift;

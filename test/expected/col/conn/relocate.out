@@ -1,7 +1,6 @@
 -- The stamps of a connected index are in the schema of each segment, so what writes the segment's header again without writing its rows keeps them (docs/COL-CONNECT.md): VACUUM writing a
 -- net pre-aggregate sidecar, and the space step moving a large segment down into free blocks (a relocation copies its pages under a new generation). The segments keep their stamps and
 -- the fill state, and the found-flag plan answers with the rows of the normal plan after each.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the connection stamps and journals are Format 1.
 SET sift.test_create_format1 = on;
@@ -149,4 +148,3 @@ DROP FUNCTION check_all();
 DROP TABLE ev, dim;
 DROP FUNCTION found_run(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

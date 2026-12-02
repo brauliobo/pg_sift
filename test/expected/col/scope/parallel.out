@@ -2,7 +2,6 @@
 -- all and merges the scope runs by the range of their key), and on a partitioned table (each partition builds its own scope segments from the shared scope relation). After each build
 -- the scope read is the plain join (md5) from the scope segments, every live row has the entries of its member, and col_verify is clean. The pair relation has its journal index; the first
 -- scope index of the relation starts the journal, so it is built twice (the REINDEX takes the stamps) and the builds after it are stamped.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the parallel build of the scope segments (col/f1/build) is this format's
 SET sift.test_create_format1 = on;
@@ -236,4 +235,3 @@ DROP FUNCTION union_entries(regclass);
 DROP TABLE pevents, events, tenant_scope;
 DROP FUNCTION check_index(regclass, regclass);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

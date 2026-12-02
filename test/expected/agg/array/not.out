@@ -3,7 +3,6 @@
 -- index, forced onto it, with the rows of the normal plan, in every state of the index (built, write buffer, promoted, updated, merged, reindexed) and for both
 -- layouts of an array column (the lengths and the lists of elements the build chooses; the image with the lists only). NULL and empty arrays, NULL elements,
 -- duplicates, multidimensional arrays and a lower bound other than 1 are among the rows.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE ec (id int PRIMARY KEY, k int, a int4[], b int8[], t text[]);
@@ -155,4 +154,3 @@ DROP FUNCTION matrix(text);
 DROP FUNCTION rows_scan(text), rows_plain(text), rows_md5(text);
 DROP FUNCTION fill(int, int);
 DROP TABLE shapes, ec, ec2;
-DROP EXTENSION pg_sift;

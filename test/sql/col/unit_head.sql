@@ -1,7 +1,6 @@
 -- The head of a unit (its row directory and chunk table) is read in 2 kB and the rest of it when the directory ends beyond: a unit of dense pages fits, a unit whose pages
 -- hold the rows of every other offset has a bitmap for each page and does not (256 pages of 140 rows: 9 kB). A key-cut unit has its chunk table first and reads its directory when a
 -- scan needs the pages or the TIDs. The answers are those of the normal plan in all of them, before and after the changes of a unit.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the segments and units this test reads are Format 1.
 SET sift.test_create_format1 = on;
@@ -60,4 +59,3 @@ SELECT sift.col_verify('uh_sparse_i', true);
 DROP FUNCTION same(text);
 DROP TABLE q, uh_dense, uh_sparse, uh_cut;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- (a) a table whose pair relation is empty at the build (facts before grants): the reads are exact at once, before and after the pairs arrive;
 -- (b) an index with many entity segments whose members have no pair, then grants and the first rows of members with pairs: the members granted later are read, after every step;
 -- (c) the rows that had pairs are deleted and VACUUM cleans their parts: the rows that stay, whose members are granted later, are read exactly.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -95,4 +94,3 @@ SELECT sift.col_verify('events_col', true);
 DROP TABLE events, tenant_scope;
 DROP FUNCTION reads();
 DROP FUNCTION scope_run(text, text), scope_group_run(text), scope_reason_ok(text), scope_read(text);
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- A calendar expression of a timestamp leaf that is not a range (extract(dow|hour|minute|month|doy ..) = constant, several of them in an OR or an AND) is evaluated once for each day, hour or
 -- minute that the data holds (the step of the finest calendar function in it, "per day" in EXPLAIN) and not once for each distinct timestamp. The rows are those of the normal plan in the zones whose clocks jump,
 -- for operands that no row has, infinite timestamps, NULL, and a mix of steps; a text format has no step and keeps its expression evaluated for each value.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET default_statistics_target = 10000;
@@ -90,4 +89,3 @@ DROP FUNCTION count_of(text, bool);
 DROP FUNCTION stepped(text);
 DROP TABLE st_result, st_case, si, st;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

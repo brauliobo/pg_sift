@@ -3,7 +3,6 @@
 -- (Sift BM25 Count, Sift BM25 Search, Bitmap Heap Scan) returns what a sequential evaluation does. Run without word
 -- positions (the heap decides every phrase) and with them (the heap decides only the documents the
 -- positions do not cover, including write buffers).
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE s (id int PRIMARY KEY, body text, grp int);
 INSERT INTO s SELECT i, (ARRAY['quick brown fox', 'fox quick', 'lazy dog', 'the quick red fox', 'brown dog quick',
@@ -112,4 +111,3 @@ RESET sift.parallel_scan;
 
 DROP FUNCTION report(), via_count(text), via_rows(text), via_bitmap(text), via_seq(text), rechecked(text);
 DROP TABLE s;
-DROP EXTENSION pg_sift;

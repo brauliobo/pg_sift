@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET enable_seqscan = off;
 
@@ -22,4 +21,3 @@ BEGIN
   END LOOP;
 END $$;
 DROP TABLE rx;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- sift_table: the table access method end to end in one session. DML, MVCC under rollback and savepoints, row locks,
 -- btree indexes on it, VACUUM, ANALYZE, TRUNCATE, CLUSTER-style rewrites. Differential counterpart: tbl_diff.
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE orders (id int, store text, total numeric, items jsonb, note text) USING sift_table;
 SELECT amname, amtype FROM pg_am WHERE amname = 'sift_table';
@@ -183,4 +182,3 @@ SELECT sift.table_maintain('nk') IS NOT NULL AS sealed;
 SELECT (SELECT count(*) FROM (SELECT * FROM nk EXCEPT SELECT * FROM nh) x) AS only_in_table, (SELECT count(*) FROM (SELECT * FROM nh EXCEPT SELECT * FROM nk) y) AS only_in_twin,
        (SELECT sum(a + b + c + d) FROM nk) = (SELECT sum(a + b + c + d) FROM nh) AS same_sum;
 DROP TABLE nk, nh;
-DROP EXTENSION pg_sift;

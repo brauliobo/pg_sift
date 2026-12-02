@@ -3,7 +3,6 @@
 -- (aarch64, or x86-64 for a newer CPU) rounds `lo + p * (hi - lo)` and `p * (n - 1) - first` once, one built without it twice, and its function for an array of
 -- fractions may differ from the scalar one: the scan finds out how this server does each (agg/osa/round.c). A sum next to a percentile is not compared: the normal
 -- plan sorts the rows of the group by the percentile's argument, and the order of the rows is that of the sum.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
@@ -65,4 +64,3 @@ SELECT ord, kind, sql FROM fe_res WHERE NOT same ORDER BY ord LIMIT 5;
 
 DROP FUNCTION fe_check(text);
 DROP TABLE fe_res, q, fe_frac, fe_t;
-DROP EXTENSION pg_sift;

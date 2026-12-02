@@ -1,7 +1,6 @@
 -- The scan of the facts of a scope key (a statement that conditions a leaf no cube holds) takes as the members of the key those of the pairs of the scope: the rows of the pairs relation that its
 -- unique btree and the predicate of it give, not every row that has the key. Each line is a statement over the members of one tenant: whether its rows are those of the join as written
 -- (sift.enable_agg = off) and what the plan read, before and after pairs are soft deleted, revoked and granted again.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -51,4 +50,3 @@ SELECT * FROM matrix();
 
 DROP FUNCTION matrix(), probe(text);
 DROP TABLE events, links;
-DROP EXTENSION pg_sift;

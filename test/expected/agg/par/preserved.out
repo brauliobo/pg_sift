@@ -2,7 +2,6 @@
 -- tuples matched, a worker sends them to the leader with its tables, and the leader adds the rows nobody matched once every worker has told. The rows are
 -- those of the normal plan, with float sums (to 4 decimals: the scan adds in another order), a FILTER, a condition that matches no row, the leader out of the scan, rows in the
 -- write buffer and updated tuples. mode: parallel (workers planned in the SiftAgg node), serial (SiftAgg alone), none (the normal plan).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 CREATE TABLE dates (day date PRIMARY KEY, label text);
@@ -131,5 +130,4 @@ FROM shapes s ORDER BY s.n;
 
 DROP TABLE facts, laned, dates, dates_nullable, dims, links, shapes;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;
 DROP FUNCTION mode_of, rows_of;

@@ -2,7 +2,6 @@
 -- whose inserters it knows committed before the snapshot, as the index that tracks a key does (col_heapfree_xmin): the tombstone log is written by row triggers, with the address of each version a
 -- statement ends. Every case runs the same aggregate three ways: the heap-free read, the same index with sift.test_no_heapfree (the heap checks every page) and no sift plan at all (the
 -- oracle). A read must give the oracle's rows in every case; a mutant that ignores the tombstones must not.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log and the row queue of track_changes are Format 1.
@@ -412,4 +411,3 @@ DROP FUNCTION answer(bool);
 DROP TABLE events;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

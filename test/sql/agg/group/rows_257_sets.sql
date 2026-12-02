@@ -1,5 +1,4 @@
 -- Frozen row spill with >= 256 grouping sets (257 sets) must preserve set index 256+ without truncating to set 0.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET hash_mem_multiplier = 1;
@@ -46,4 +45,3 @@ SELECT (SELECT count(*) FROM want) AS rows,
 DROP TABLE got, want;
 DROP FUNCTION sets_pushed(text);
 DROP TABLE facts;
-DROP EXTENSION pg_sift;

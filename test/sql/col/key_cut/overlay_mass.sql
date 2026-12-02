@@ -1,7 +1,6 @@
 -- The segments that promotions and merges of new rows leave over the keys of a key_cut index in partitions are each as large as a partition once they hold half of one, and
 -- overlap every partition as the runs of a build do. They are the build's rewrite only when they are most of the index: until then the rewrite that takes them in writes all
 -- the partitions they meet for the rows they hold, and is churn, which sift.col_maintain rewrites on request however many of them there are.
-CREATE EXTENSION pg_sift;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -42,4 +41,3 @@ SELECT sift.col_verify('om_idx', true);
 SELECT * FROM om_state();
 DROP FUNCTION om_promote(int), om_state();
 DROP TABLE om;
-DROP EXTENSION pg_sift;

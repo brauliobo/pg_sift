@@ -2,7 +2,6 @@
 -- their dictionaries filled, for the rows it left (a url NOT LIKE tested on a few rows of a unit, not on every distinct url of the segment). The
 -- answers stay the heap's whether a unit keeps none of its rows, a few, or most, for a leaf of strings of its own in each unit and a leaf of a few
 -- values, with NULLs and empty strings, and when the same leaf is read again for other rows of the unit.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 
@@ -42,4 +41,3 @@ RESET sift.enable_agg;
 DROP FUNCTION s_scan(text), s_diff(text);
 DROP TABLE s_q, pg;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- The page checks of a sift_table must accept every page the writers can leave, at the edge of its capacity: a tombstone page that fills up
 -- (the reader resumes inside the page it read before, then follows the chain) and a write buffer whose header lists its largest page count.
-CREATE EXTENSION pg_sift;
 CREATE TABLE tomb (id int, v text) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO tomb SELECT g, 'v' || g FROM generate_series(1, 1500) g;
 -- every delete is read back at once: the tombstone log is synced with 1, 2, ... entries on its page, at its capacity and across it
@@ -23,4 +22,3 @@ INSERT INTO wide SELECT g, repeat('x', 1000) || g FROM generate_series(1, 12000)
 SELECT count(*), sum(length(v)) FROM wide;
 SELECT count(*) AS wrong FROM wide WHERE v <> repeat('x', 1000) || id;
 DROP TABLE tomb, wide;
-DROP EXTENSION pg_sift;

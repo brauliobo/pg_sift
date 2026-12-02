@@ -4,7 +4,6 @@
 -- scan and without it and the rows (or the error) must be the same; `scan` says that the plan is the scan, `plain` that it stays the normal one.
 -- The documents: objects with the key as a number, a number in a string, null, an array, an object and a boolean; objects without the key; arrays that hold the key and arrays that do not;
 -- a string equal to the key and one that is not; scalars; JSON null; the empty object and array; and a SQL NULL. The tables differ in the value that cannot be stored, all of it in group 4.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 -- Format 2 (with the test library the index is Format 2 on every run); agg/jsonb/key_read_f1 runs the same statements on Format 1.
@@ -565,4 +564,3 @@ FROM (VALUES ('kp'), ('kq')) t(tbl), shapes, LATERAL (SELECT sift_helpers.agg_ch
 DROP TABLE shapes, tbls, kr, kb_text, kb_bool, kb_array, kb_object, kb_range, ko, ko_text, kp, kq;
 DROP FUNCTION kr_make(text, jsonb, int), kr_doc(int, jsonb);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

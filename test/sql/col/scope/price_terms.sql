@@ -3,7 +3,6 @@
 -- changed pairs that join leaves it, so that a read that has more refuses before it lists them. The terms are those of the cells of three shapes (instructions of the backend, warm, one backend, the scope read forced:
 -- 30 keys of 111 rows, 500 of 3 rows, 110 of 55 rows with a tenth of them in two keys; the cells with changed pairs: 300,000 events of 2,500 members, 110 keys of 4,250 pairs, read at 1 and 30 keys), and the
 -- arm the price takes is the one that was cheaper when measured.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -144,4 +143,3 @@ SELECT cap, why, count(key) AS changed FROM unnest(ARRAY[700, 699]) cap, LATERAL
 DROP TABLE events, tenant_scope, base, cells CASCADE;
 DROP FUNCTION price, term, rows_md5, outcome, churn;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

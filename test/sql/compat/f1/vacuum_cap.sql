@@ -1,6 +1,5 @@
 -- A VACUUM someone runs of a Format 1 sift_table (the 5.x layout) merges every dirty segment in one pass, whatever sift.vacuum_rewrite_limit says: the limit holds back an autovacuum pass
 -- only, and the passes of VACUUM FREEZE and of a VACUUM of a person are never cut short. 40,000 rows a batch: one segment of about 0.9 MB and one of 0.2 MB.
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
 SET client_min_messages = warning;
@@ -22,4 +21,3 @@ SELECT count(*) FILTER (WHERE gen NOT IN (SELECT gen FROM before)) > 0 AS rewrot
   FROM sift.table_segments('cap') WHERE kind = 'columns';
 SELECT count(*), sum(id) FROM cap;
 DROP TABLE cap;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 \set ON_ERROR_STOP on
 \pset format unaligned
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 
 CREATE TABLE facts (
@@ -34,4 +33,3 @@ SET sift.enable_scan = off;
 SELECT count(*), sum(value_num) FROM facts WHERE ref_id >= 'c';
 
 DROP TABLE facts;
-DROP EXTENSION pg_sift;

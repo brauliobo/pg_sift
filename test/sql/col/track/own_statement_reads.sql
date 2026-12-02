@@ -4,7 +4,6 @@
 -- read through the index (heap-free, a count by a group of cells, a filtered count, an order walk) gave other rows than the heap. The index reads the heap for the table while a
 -- statement that changes it runs (sift_col_ends_rows). Every case runs the statement with a trigger or function that reads three ways (through the index, through the index with
 -- the heap checked, the heap) inside the statement or the transaction, and the answers must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
 SET client_min_messages = warning;
@@ -152,4 +151,3 @@ DROP FUNCTION rebuild(), delete_then_read(), read_third_call(text), read_trigger
 DROP SEQUENCE ins;
 DROP TABLE stmts, readers, rd, ev;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -4,7 +4,6 @@
 -- table at every size, for CREATE INDEX and CREATE INDEX CONCURRENTLY (whose second pass fills the scope segments); with a key_cut the rows of the entities go to files as well: 200 bytes, and the key
 -- of the cut is in one unit as well. The rows of the files are the compressed rows of the entries (the table has an incompressible column of 64 bytes and 1.43 entries a row). The key_cut of the other
 -- builds is off: the automatic decision of the key reads a sample through temporary files of its own. Maintenance memory and segments are small on purpose so that every build writes temporary files.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the scope segments, their units and entries (col/f1/scope) are this format's; Format 2.0 keeps a scope summary (col/f2/scope_*)
 SET sift.test_create_format1 = on;
@@ -146,4 +145,3 @@ RESET sift.test_limits;
 DROP TABLE sb_res, sb_pairs;
 DROP FUNCTION sb_note(int, text, bool, bigint, int);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

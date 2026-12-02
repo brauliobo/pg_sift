@@ -2,7 +2,6 @@
 -- The shared plan was priced as if it did no work (the cost of the subplans no CteScan names is taken off as the cost of CTEs nobody reads, and the
 -- aggregates of the subqueries were not looked at), so the scans lost to it however much it costs: here the plan with the CTE shared reads the
 -- table twice, and the scans cost a fraction of it.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 100;
@@ -28,4 +27,3 @@ FROM unnest(ARRAY[8000, 20000]) w ORDER BY w;
 DROP FUNCTION scans_of(text);
 DROP TABLE sc_rows;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

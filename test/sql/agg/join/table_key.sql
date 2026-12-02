@@ -1,7 +1,6 @@
 -- A key of the joined table that is an expression of its columns (`dims.at::date = facts.ts`, a cast of a column) is a hash key of the lookup, evaluated for
 -- each row loaded, as a column is; without it every row of the table was tested for every distinct input of the scan. An expression that can raise or is not
 -- immutable stays a condition of the rows. Every query runs as the scan and as the normal plan, and the rows must be the same.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -98,4 +97,3 @@ DROP TABLE bfacts, bdims;
 
 DROP FUNCTION key_filters(text), each_join(text, text), report(bool, text, text, text), same(text), pushed(text), outcome, runq, runs_in_scan;
 DROP TABLE facts, dims;
-DROP EXTENSION pg_sift;

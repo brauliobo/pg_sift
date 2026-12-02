@@ -3,7 +3,6 @@
 -- promotion and merge; the statements over the keys (count(DISTINCT id) by month, a month a test cuts, a key through a zone that skips a day, a sum, a text leaf, the ids of changed pairs) are md5
 -- equal to the plan with sift off. Counts and hashes only.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the key groups and their id sets are this format's
 SET sift.test_create_format1 = on;
@@ -121,4 +120,3 @@ SELECT c.n, r.same FROM cases c, LATERAL probe(c.stmt) r ORDER BY c.n;
 DROP TABLE events, events_z, events_s, events_rs, tenant_scope, cases, cases_z;
 DROP FUNCTION probe(text), probe_zone(text, text);
 DROP EXTENSION pg_sift_test CASCADE;
-DROP EXTENSION pg_sift;

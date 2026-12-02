@@ -1,5 +1,4 @@
 -- CREATE INDEX CONCURRENTLY validation scans a sift_table in a single pass via tuplesort_begin_datum, even at minimum maintenance_work_mem and sparse virtual blocks.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
@@ -51,4 +50,3 @@ RESET enable_seqscan;
 RESET enable_bitmapscan;
 
 DROP TABLE events;
-DROP EXTENSION pg_sift;

@@ -4,7 +4,6 @@
 -- It compares the scans with what the shared plan spends on the same work, not the totals of the two plans: the plan above them (a join of the arms to the
 -- spine on an expression key, a window) is priced from the rows each plan expects of the arms, and the inline plan expects more. At 100,000 rows the
 -- totals alone keep the shared CTE, which takes three times as long.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 \set rows 100000
 \ir test/common/sql/agg/cte_inline.sql
@@ -27,4 +26,3 @@ SELECT scan_nodes(series_query()) AS scan_nodes, differences(series_query()) AS 
 
 DROP FUNCTION differences, scan_nodes, series_query;
 DROP TABLE events, dims, maps;
-DROP EXTENSION pg_sift;

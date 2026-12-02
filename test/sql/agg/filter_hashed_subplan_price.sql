@@ -2,7 +2,6 @@
 -- 68 ns a value), and each tuple of a value met before finds the value's entry in a table of the values that misses the cache once they are many: 1,000,000
 -- rows of 1,000 values run in 16 ms, of 100,000 values in 51 ms and of 632,000 values (in random order) in 199 ms, which the normal plan does in 125 to 176 ms.
 -- The scan is priced for that, so it keeps the statement for a column of few values and leaves it to the normal plan for one of many. The answers are those of the normal plan.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SELECT setseed(0.5);
@@ -42,4 +41,3 @@ SELECT slug, answer(sql, true) = answer(sql, false) AS same_answers FROM shapes 
 
 DROP FUNCTION plan_of(text), answer(text, bool);
 DROP TABLE shapes, hs_fact, hs_keys;
-DROP EXTENSION pg_sift;

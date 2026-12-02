@@ -3,7 +3,6 @@
 -- predicate from that one summary. Every query runs three ways, which must give the same rows (text): with the superunits, from the units' own
 -- pre-aggregates, and by the plain plan (sift.enable_agg off). `pre` says how many units the first one answered from metadata and `sup` whether
 -- a group of them did: none for an index without the option, a group some page of which was written since the last VACUUM, or a shape the summary lacks.
-CREATE EXTENSION pg_sift;
 -- Format 1: superunits (minor 12) are Format 1 storage.
 SET sift.test_create_format1 = on;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
@@ -197,4 +196,3 @@ CREATE INDEX su_bad3 ON su USING sift_col (id, kind) WITH (rollup_columns = 'off
 DROP TABLE su, su_off, su_two, su_big, su_old, pa_q;
 DROP FUNCTION pa_rows(text, bool, bool, bool), pa_units(text), pa_check(text, int, int), pa_sum(text);
 DROP PROCEDURE pa_settle();
-DROP EXTENSION pg_sift;

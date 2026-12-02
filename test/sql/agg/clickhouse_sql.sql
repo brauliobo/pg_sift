@@ -1,6 +1,5 @@
 -- The analytical SQL of ClickHouse in Sift Aggregate: sift.arg_max and sift.arg_min, exact COUNT(DISTINCT) of wide and of several columns above work_mem,
 -- a FILTER pivot of sixteen branches, date_bin(), and AVG of NUMERIC under a window with FILTER, each held to the SQL of the server that defines it. The data is made by arithmetic, so that the output does not depend on the version.
-CREATE EXTENSION pg_sift;
 SET timezone = 'UTC';
 SET datestyle = 'ISO, MDY';
 SET max_parallel_workers = 4;
@@ -147,4 +146,3 @@ DROP TABLE quotes;
 DROP TABLE trades;
 DROP TABLE tie;
 DROP TABLE ev;
-DROP EXTENSION pg_sift;

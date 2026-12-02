@@ -2,7 +2,6 @@
 -- of the plain twin, with the sums that are worth keeping (the integer columns that are not keys), written as 'auto: a, b: m' and said by CREATE INDEX; the key groups keep that rollup.
 -- The default (no option) writes none for a scope index, an explicit list is kept as written and 'off' writes none. Counts and booleans only.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: rollup_columns and the rollup the scope units and key groups keep are this format's; Format 2.0 ignores rollup_columns
 SET sift.test_create_format1 = on;
@@ -99,4 +98,3 @@ SELECT supers > 0 AS has_blocks, damaged > 0 AS damages_made, refused = damaged 
 DROP TABLE ev_plain, ev_default, ev_auto, ev_explicit, ev_other, ev_off, ev_n, ev_s, tenant_scope, cases;
 DROP FUNCTION make_events(text, boolean, int), make_index(text, text, boolean), rollup_option(text), scope_preagg(text), probe(text);
 DROP EXTENSION pg_sift_test CASCADE;
-DROP EXTENSION pg_sift;

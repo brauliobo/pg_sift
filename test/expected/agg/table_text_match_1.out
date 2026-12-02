@@ -3,7 +3,6 @@
 -- keeps the text query out of the scan) and asserts the node that read the table and, where the text intake is the point, the text index it names. A scan of an unnest or a star join takes no
 -- text intake. Sift Aggregate can still group the right side of a semi join to get its distinct keys. A text query that hits no row or a few rows is left to the text index's own scan.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 \pset format unaligned
@@ -128,4 +127,3 @@ region|count
 (7 rows)
 DROP TABLE tm, tm_q;
 DROP FUNCTION node_of(text), text_same(text);
-DROP EXTENSION pg_sift;

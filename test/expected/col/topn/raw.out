@@ -2,7 +2,6 @@
 -- segment stores, not through a dictionary of datums per unit (EXPLAIN shows "stored dictionary"). Every query runs twice, the plain plan as the reference
 -- (sift.enable_agg off) and the pushed one, and the rows are compared in order, after the build, after promotions that make more segments, with rows in the write
 -- buffer, after updates and deletes, a merge and VACUUM, with a dictionary cache that keeps almost nothing, with workers and a spilling sort.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 2.0: a top-N with a parameter of the outer row, and over a key past the string budget, is the scan on Format 2.0 only; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -374,4 +373,3 @@ SELECT oc_check($q$SELECT id, b FROM ov ORDER BY b DESC, id LIMIT 10$q$) AS over
 DROP FUNCTION oc_check, oc_mode, oc_rows, oc_stage;
 DROP TABLE oc, oc_q, ov, ob, op;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

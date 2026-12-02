@@ -1,6 +1,5 @@
 -- An IN or NOT IN list of 32 integer-like keys or more is tested with a hash table of its members in each chunk of a unit that has about as many rows: the answers
 -- are the heap's for lists around that size, repeated members, a key that is the smallest integer (the table's free-slot marker is another key), NULLs, NOT IN, and a chunk with fewer rows than keys.
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 SET max_parallel_maintenance_workers = 0;
 
@@ -102,4 +101,3 @@ DROP FUNCTION sh_idx(text, text);
 DROP FUNCTION sh_seq(text, text);
 DROP FUNCTION sh_cnt_agg(text, text);
 DROP FUNCTION sh_cnt_seq(text, text);
-DROP EXTENSION pg_sift;

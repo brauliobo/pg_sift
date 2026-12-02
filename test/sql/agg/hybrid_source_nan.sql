@@ -2,7 +2,6 @@
 -- heap's rows (the point path). Every statement is run as the hybrid node and as PostgreSQL's own plan (sift.enable_agg off): the answers are the same, with NULLs and rows of the write buffer among them.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET max_parallel_workers_per_gather = 0;
 SET enable_nestloop = off;
@@ -59,4 +58,3 @@ FROM cases c, (VALUES ('hn'), ('ht')) rel(name) ORDER BY c.n, rel.name;
 
 DROP TABLE hn, ht, cases CASCADE;
 DROP FUNCTION answer(text, boolean), shape(text);
-DROP EXTENSION pg_sift;

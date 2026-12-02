@@ -120,6 +120,10 @@ def split_sql(path):
     r = subprocess.run([*psql, '-d', 'postgres', '-c', 'CREATE DATABASE ' + db], capture_output=True, text=True)
     if r.returncode:
         sys.exit('pdtm: no server to run %s on (the PG* environment: eval "$(scripts/pgtest.sh env)"): %s' % (path, r.stderr.strip()))
+    sql_text = open(path, encoding='utf-8', errors='replace').read()
+    if not re.search(r'(?im)^\s*(?:(?:CREATE|DROP)\s+EXTENSION\s+.*pg_sift(?:[^_a-z0-9]|$)|CREATE\s+EXTENSION\s+.*pg_sift_test.*CASCADE)', sql_text) and not path.endswith(('core/ext_recreate.sql', 'bm25/reference.sql')):
+        subprocess.run([*psql, '-d', db, '-c', 'CREATE EXTENSION pg_sift'], capture_output=True, check=True)
+        subprocess.run([*psql, '-d', 'postgres', '-c', f"ALTER DATABASE {db} SET session_preload_libraries TO 'pg_sift'"], capture_output=True, check=True)
     boot = time.perf_counter() - t
     try:
         with tempfile.TemporaryFile('w+') as out, tempfile.NamedTemporaryFile('w', suffix='.sql') as pro, tempfile.NamedTemporaryFile('w', suffix='.sql') as epi:

@@ -1,7 +1,6 @@
 -- A write buffer of many rows (here 4,500 against the 4,096 the order once gave up at) is sorted for the order like a segment's entries: an ordered read of a written index
 -- stays on the global order, with the buffer's rows among the entries. Every ordered read answers what the table does (a copy without an index is the oracle): ASC and DESC,
 -- NULLs, ties, LIMIT and OFFSET, bounds, then rows of the buffer deleted, updated, rolled back, and the buffer promoted.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
@@ -143,4 +142,3 @@ DROP FUNCTION on_the_order(), global_order(text), same(text), quant(text, text, 
 DROP TABLE shapes, p, t;
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

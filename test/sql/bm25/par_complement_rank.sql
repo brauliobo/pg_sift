@@ -1,5 +1,4 @@
 -- Parallel ranked complement queries (alpha OR NOT missing) must not double-score units or emit duplicate rows.
-CREATE EXTENSION pg_sift;
 \ir test/common/sql/bm25/plan.sql
 
 CREATE TABLE docs (id int PRIMARY KEY, body text, pad text)
@@ -80,4 +79,3 @@ ORDER BY q;
 
 DROP FUNCTION run_mode(text, text), sift_plan(text);
 DROP TABLE docs;
-DROP EXTENSION pg_sift;

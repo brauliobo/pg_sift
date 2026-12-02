@@ -3,7 +3,6 @@
 -- plan with the scan node, `having_on_groups` that the node tests the condition on the aggregated groups, `where_in_scan` that a condition of the rows went to the scan
 -- (a key condition of a HAVING does: PostgreSQL moves it to the WHERE), `rows_same` that the rows are those of sift off. A group whose aggregate is NULL is dropped
 -- (NULL is not true), count is never NULL, and a group with no row is no group.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 \ir test/common/sql/agg/having.sql
@@ -125,4 +124,3 @@ SELECT q.idea, q.name, c.* FROM q, LATERAL having_run(q.sql) c ORDER BY q.ord;
 
 DROP TABLE q, hv_events, hv_tenants, hv_empty;
 DROP FUNCTION having_plan(text), having_rows(text, bool, bool), having_run(text, bool), having_same(text, text, text), hv_big(bigint), hv_big_vol(bigint);
-DROP EXTENSION pg_sift;

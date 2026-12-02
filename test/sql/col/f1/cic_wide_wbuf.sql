@@ -1,7 +1,6 @@
 -- F1 sift_table: IN / NOT IN lists over wide leaves (numeric, interval) are decided by a binary search of the sorted distinct values, with the SQL meaning of NULL, and equal values
 -- of different spellings (0.0 and 0.00, 12 hours and 0.5 day); a table with write buffer rows, updates and deletes gives the same rows with the source filter and without; and
 -- CREATE INDEX CONCURRENTLY on a table whose index entries do not fit in maintenance_work_mem gives an index that holds every row.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -68,4 +67,3 @@ SELECT (SELECT count(*) FROM oc WHERE k >= 0) = (SELECT count(*) FROM oc) AS sam
 
 DROP TABLE ow, oc, ow_q;
 DROP FUNCTION same(text), in_source(text);
-DROP EXTENSION pg_sift;

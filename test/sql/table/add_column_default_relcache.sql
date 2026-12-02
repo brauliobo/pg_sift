@@ -1,6 +1,5 @@
 -- A column added with a default reads that default on the rows of the parts written before it, and the reads go on after the relation cache reloads the descriptor the default came from (a change of
 -- the defaults of the table builds a new descriptor and frees the old one, which a server built with assertions overwrites).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
 CREATE TABLE tickets USING sift_table AS SELECT g AS id, g % 7 AS kind FROM generate_series(1, 300) g;
@@ -19,4 +18,3 @@ INSERT INTO tickets (id, kind) VALUES (301, 1);
 SELECT label, ratio, token FROM tickets WHERE id = 301;
 SELECT label, count(*) FROM tickets WHERE kind = 1 GROUP BY label ORDER BY 2 DESC, 1 LIMIT 2;
 DROP TABLE tickets;
-DROP EXTENSION pg_sift;

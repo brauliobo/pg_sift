@@ -1,6 +1,5 @@
 -- Relative buffer/cost bounds for Sift Scope Summary vs Join/native plans, and
 -- parameterized/generic prepared plans with scalar and array group bounds (> 256 members).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -120,4 +119,3 @@ DEALLOCATE sr_p_arr;
 RESET plan_cache_mode;
 
 DROP TABLE sr_facts, sr_groups CASCADE;
-DROP EXTENSION pg_sift;

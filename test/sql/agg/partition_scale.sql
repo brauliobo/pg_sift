@@ -2,7 +2,6 @@
 -- after narrow updates that go to the column delta: the memory the backend holds for sift stays under 64 MB, and the statement takes no lock on a relation outside the partitioned table (PostgreSQL takes one on each partition).
 -- requires: build col
 \set ON_ERROR_STOP on
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -46,4 +45,3 @@ FROM pg_locks l WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND l
 COMMIT;
 DROP TABLE sp, sph;
 DROP FUNCTION same(text);
-DROP EXTENSION pg_sift;

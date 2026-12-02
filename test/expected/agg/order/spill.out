@@ -2,7 +2,6 @@
 -- a mode() on the same argument and groups that have no value. A statement whose states of generic aggregates may pass the hash memory limit keeps the normal plan.
 -- (percentile_cont is asked for multiples of 1/4 of values that are multiples of 1/8: the server's own interpolation may be built with fused multiply-adds,
 -- which this library is not)
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -66,4 +65,3 @@ DROP TABLE sp_q;
 DROP FUNCTION sp_rows(text, bool), sp_same(text), sp_plan(text);
 DROP TABLE sp;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

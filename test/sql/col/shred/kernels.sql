@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 -- The same documents shredded at every level: slots, parents (the column table's expand_parents), counts and min/max (the summaries) agree
@@ -28,4 +27,3 @@ FROM unnest(ARRAY['state_counts', 'state_bits', 'minmax_i64', 'minmax_f64', 'exp
 SELECT sift._test_shred_kern_rate('nope', 16, 1);
 DROP TABLE d, r_scalar, s_scalar, r_avx2, s_avx2, r_avx512, s_avx512;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

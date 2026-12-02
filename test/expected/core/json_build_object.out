@@ -1,6 +1,5 @@
 -- sift.json_build_object writes the bytes of json_build_object, for every type of argument, key and error; its type lookups are made once per call
 -- site and made again after a change of a type or a cast
-CREATE EXTENSION pg_sift;
 SET TimeZone = 'UTC';
 SET DateStyle = 'ISO, MDY';
 SET extra_float_digits = 1;
@@ -384,4 +383,3 @@ DROP TYPE jb_nest, jb_pair CASCADE;
 DROP TYPE jb_opaque, jb_late;
 DROP DOMAIN jb_posint, jb_label, jb_doc, jb_dom;
 DROP TYPE jb_lvl3;
-DROP EXTENSION pg_sift;

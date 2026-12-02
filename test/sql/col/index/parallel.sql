@@ -1,7 +1,6 @@
 -- Parallel CREATE INDEX / REINDEX of a sift_col index: the participants claim whole superblocks and write buffers of
 -- their own, so the column data must equal the serial build's whatever the segment boundaries. sift.test_col_workers is the number of
 -- workers the last build launched.
-CREATE EXTENSION pg_sift;
 -- Format 1: superblocks claimed by the participants and the leaves of the segments are Format 1 structures (Format 2.0: col/f2/parallel_conc).
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -156,4 +155,3 @@ SELECT current_setting('sift.test_col_workers') AS workers, (SELECT count(*) FRO
 DROP TABLE li, li_small;
 DROP FUNCTION col_same(regclass, regclass), col_cmp(regclass, text, text), col_verified(regclass), col_shape(regclass);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

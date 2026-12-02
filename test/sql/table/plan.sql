@@ -1,7 +1,6 @@
 -- The planner prices a scan of a sift_table by the work of building its rows (twice the heap pages of the rows), not by the compressed
 -- blocks of the file: a table that VACUUM gave back its space (a tenth of the rows' heap size) must still plan an aggregate as SiftAgg,
 -- which reads the columns, and not as a sequential scan that has to build every row.
-CREATE EXTENSION pg_sift;
 CREATE TABLE pl (id bigint NOT NULL, customer_id int NOT NULL, country text NOT NULL, category text NOT NULL, status text NOT NULL,
 	amount numeric(10,2) NOT NULL, quantity smallint NOT NULL, created_at timestamp NOT NULL, title text NOT NULL)
 	USING sift_table WITH (autovacuum_enabled = false);
@@ -23,5 +22,4 @@ SELECT plan_of('SELECT country, count(*) FROM pl GROUP BY country') ~ 'Custom Sc
 SELECT plan_of('SELECT status, sum(amount) FROM pl WHERE country = ''DE'' GROUP BY status') ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' AS filtered_sum_pushed_down;
 SELECT country, count(*) FROM pl GROUP BY country ORDER BY country;
 DROP TABLE pl;
-DROP EXTENSION pg_sift;
 DROP FUNCTION plan_of(text);

@@ -1,6 +1,5 @@
 -- The space step of VACUUM moves the highest runs of a segment larger than sift.vacuum_rewrite_limit down into the free blocks below it, a round at a time,
 -- and cuts the file: a merge writes its one segment above the blocks of the segments it replaced, and the file stays twice the live bytes until then.
-CREATE EXTENSION pg_sift;
 -- Format 1: the segments, sections and space step it counts are Format 1.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -123,4 +122,3 @@ SELECT (SELECT count(*) FROM sh2) = 120200 AS answers;
 
 DROP TABLE sh, sh2;
 DROP FUNCTION sh_state();
-DROP EXTENSION pg_sift;

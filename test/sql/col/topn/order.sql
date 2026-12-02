@@ -2,7 +2,6 @@
 -- values (the blocks in no order), a random one, and one with many ties and NULLs. A bounded differential fuzz (fixed seed, queries made from
 -- hashes) compares the pushed top-N with the plain plan (sift.enable_agg off) in order: both directions and NULLS placements, ties with and
 -- without a tie-break, offsets, filters, and after deletes, moved rows, rows in the write buffer and the promotion of the buffer.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
@@ -100,4 +99,3 @@ SELECT * FROM ow_fuzz('promoted', 14, 120);
 DROP TABLE ow;
 DROP FUNCTION ow_mode(bool), ow_run(text), ow_query(int, int), ow_fuzz(text, int, int);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

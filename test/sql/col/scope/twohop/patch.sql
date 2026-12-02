@@ -2,7 +2,6 @@
 -- keyed by member. What changed since the scope summary is the members of the first and the third and the members the memberships list for each group of the second; the summary reads a key
 -- with those changes (Summary Coverage: Corrected with changes). Every state below is built again (REINDEX), edited once in the way that exercises one of the dependencies, and read in the shapes a scope has (IN,
 -- EXISTS, GROUP BY, a join counting each pair, one key and several, top-N): the answers are the join's through the scope node, through sift with sift.agg_scope off and through the normal plan.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -149,4 +148,3 @@ SELECT sift.col_verify('facts_col', true);
 
 DROP TABLE facts, grants, memberships, shapes, key_sets, reads, states, parallel_states CASCADE;
 DROP FUNCTION verdict(), scope_run(text, text), scope_group_run(text), scope_reason_ok(text), scope_read(text);
-DROP EXTENSION pg_sift;

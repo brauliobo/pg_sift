@@ -3,7 +3,6 @@
 -- the plan of a child that runs per combination of leaves (the rows it returned are shared with the other processes) and the hashed sub-plans of the
 -- keys and conditions. A query with a function that is unsafe or restricted in a worker, a sub-plan that holds one and the output of an ARRAY
 -- sub-select keep one process.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 
@@ -147,4 +146,3 @@ FROM zones z WHERE z.id < 5 ORDER BY z.id;
 DROP TABLE ev, zones, labels, p_q;
 DROP FUNCTION p_rows(text, bool, int), p_mode(text), p_shared(text), p_compare(), unsafe_id(int), restricted_imm(int);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

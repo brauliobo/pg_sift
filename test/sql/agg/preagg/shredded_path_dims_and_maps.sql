@@ -1,5 +1,4 @@
 \pset format unaligned
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
@@ -113,4 +112,3 @@ EXECUTE path_avg(1);
 
 DEALLOCATE path_avg;
 DROP TABLE facts;
-DROP EXTENSION pg_sift;

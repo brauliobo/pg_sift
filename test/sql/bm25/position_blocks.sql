@@ -3,7 +3,6 @@
 -- merges with a segment of format 3 and terms staged in temporary files. The terms hold what a block codes: one occurrence at every width of
 -- first position, runs of adjacent occurrences (Rice parameter 0), gaps of thousands among adjacent ones (unary codes of several words), and counts
 -- from 2 to 60.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 CREATE TABLE pb AS
@@ -108,4 +107,3 @@ SELECT count(*) AS queries, count(*) FILTER (WHERE cnt('ps', q) = cnt('pso', q) 
 DROP FUNCTION diffs(), qs(), cnt(text, text), top(text, text);
 DROP TABLE pb, pb3, pb4, pbo, pm, pmo, ps, pso;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

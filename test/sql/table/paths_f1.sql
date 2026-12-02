@@ -1,6 +1,5 @@
 -- Declared paths of a jsonb column of a sift_table (sift.table_set_paths): the path leaves are written next to the exact bytes, and a query that
 -- reads a path runs as SiftAgg once every segment has them, with the rows of the plan without it.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the statements of table/paths on a Format 1 table, whose answers are the same and whose pushdown differs: Format 1 reads no integer cast of a path,
 -- and a value of another type than its leaf's keeps the normal plan for the queries that read the leaf.
@@ -104,4 +103,3 @@ SELECT count(*) FROM sift.table_paths;
 DROP TABLE ph, pt_q;
 DROP FUNCTION pt_rows, pt_plan, pt_compare;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

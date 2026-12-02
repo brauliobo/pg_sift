@@ -1,7 +1,6 @@
 -- A connected index whose write buffer holds rows (inserted, updated and deleted since the last segment) while the parent changes: the rows of the found-flag plan are those of the
 -- normal plan before the promotion, after it (the promotion fills the flags of the buffered rows under a new stamp), and after the parent changed again. Differential: every step
 -- compares the joins with sift.enable_agg = off, whichever way the buffer keeps its rows.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -132,4 +131,3 @@ DROP FUNCTION check_all();
 DROP TABLE ev, dim;
 DROP FUNCTION found_run(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

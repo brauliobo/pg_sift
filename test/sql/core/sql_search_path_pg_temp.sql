@@ -1,6 +1,5 @@
 -- The SQL functions of the extension fix their search_path with pg_temp last: a temporary table named like a catalog view is not found before it (PostgreSQL searches the temporary schema first
 -- for relations and types unless the path names it), and every function that sets a path sets one that ends in pg_temp. The two quantile functions set one too.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 
@@ -19,4 +18,3 @@ ORDER BY p.oid::regprocedure::text COLLATE "C";
 SELECT p.proname, p.proconfig FROM pg_proc p WHERE p.pronamespace = 'sift'::regnamespace AND p.proname IN ('approx_percentile', 'approx_quantiles') ORDER BY 1;
 
 DROP TABLE facts;
-DROP EXTENSION pg_sift;

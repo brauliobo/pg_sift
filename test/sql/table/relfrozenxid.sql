@@ -1,6 +1,5 @@
 -- The transaction ids a sift_table holds (the versions of its rows, its tombstones, the xids of its groups) are what PostgreSQL's anti-wraparound VACUUM reads as relfrozenxid: VACUUM freezes
 -- what is committed and older than the horizon and moves relfrozenxid past every id the table wrote, so that the table never holds an id a wrap of the counter would turn into the future
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 
 CREATE TABLE t (id int, v text) USING sift_table;
@@ -28,4 +27,3 @@ SELECT relfrozenxid::text::bigint > :x1 + 2 AS passed_the_later_writes FROM pg_c
 SELECT count(*) AS rows, sum(id) AS ids FROM t;
 
 DROP TABLE t;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- A sift_table answers aggregates through Sift Aggregate, the projections and the hybrid scan from its own store, row for row as its heap twin does: numeric(p <= 18, s) as scaled integers (NaN kept),
 -- FILTER, date_bin, IN lists, null tests, rows updated by column deltas and rows deleted. A NaN is read back as it was written; a statement whose quals or columns meet a NaN is refused by the aggregate engine (sift.enable_agg = off lets the heap decide), so the row is deleted before the other checks. Every check prints t. Run: psql -X -v ON_ERROR_STOP=1 -f this file, on a build with sift_table.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- a testing build creates Format 1 relations unless told otherwise; a release build has no such setting
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
@@ -141,4 +140,3 @@ SELECT parity('SELECT grp, count(*), sum(qty) FROM @T GROUP BY grp') AS after_ma
 DROP TABLE ut, uh;
 DROP FUNCTION parity(text), plan_has(text, text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

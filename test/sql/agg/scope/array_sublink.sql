@@ -2,7 +2,6 @@
 -- plans the statement also with the ARRAY as IN (SELECT ..), the same condition, which the scope read takes, and keeps the cheaper plan. Each statement returns the rows of the join as
 -- written (sift.agg_scope = off) and of the normal plan, after the build and after each change of the pairs, with generic and custom plans; the forms that cannot be read as IN keep the plan
 -- that was always exact and say why.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET default_statistics_target = 1000;
@@ -147,4 +146,3 @@ DROP FUNCTION states(text), same(text), rows_md5(text), label(text), arr_stmt(te
 DROP TABLE forms;
 DROP VIEW tenant_pairs;
 DROP TABLE facts, grants, memberships, my_tenants;
-DROP EXTENSION pg_sift;

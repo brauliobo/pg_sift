@@ -3,7 +3,6 @@
 -- NULL where the join finds no row, so the cast of a map value is the float leaf: avg is the leaf aggregate and the FILTER a comparison of the
 -- decoded values. A constant, a non-strict expression (coalesce, CASE) or a volatile one keeps the placeholder: it is not NULL where the join
 -- finds no row (or not known to be), and the results must stay those of the normal plan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -68,4 +67,3 @@ SELECT * FROM check_query($q$SELECT r.key, round(avg((r.value #>> '{}')::float8 
 DROP TABLE cases;
 DROP FUNCTION report(text, text), pushed(text), none_rows(text), check_query(text);
 DROP TABLE facts;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- sift.col_maintenance_status of a connected index recommends REINDEX for a stale connection only when parent keys really changed or parent rows really came in (docs/COL-CONNECT.md): updates of other
 -- columns of the parent and the maintenance of its index never do (the stamps of the child hold the insert horizon of the parent, which merges leave alone), and the reads give the rows of the normal plan either way.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the connection stamps of the child segments and the insert horizon of the parent (sift.test_conn_no_horizon) are Format 1; a Format 2.0 child keeps no
 -- connection state, the key journal of the parent vouches for the dimension at read time (col/f2/connect.h).
@@ -278,4 +277,3 @@ SELECT sift.col_maintenance_due('facts_col', true) AS due, advice('facts_col') <
 DROP TABLE trail, facts, dim_a CASCADE;
 DROP FUNCTION advice(regclass), same_rows();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

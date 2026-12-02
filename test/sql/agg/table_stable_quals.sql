@@ -2,7 +2,6 @@
 -- the rows are those of the heap twin for every type of the column. Every check prints the engine that answered and whether the rows are the twin's.
 -- requires: build col
 \set ON_ERROR_STOP on
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
@@ -91,4 +90,3 @@ RESET max_parallel_workers_per_gather; RESET parallel_setup_cost; RESET parallel
 RESET enable_hashjoin; RESET enable_mergejoin; RESET enable_material;
 DROP TABLE sq, sqh, sd, sdh CASCADE;
 DROP FUNCTION same(text);
-DROP EXTENSION pg_sift;

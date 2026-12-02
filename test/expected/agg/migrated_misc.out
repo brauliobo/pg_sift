@@ -1,5 +1,4 @@
 -- Semi joins by an int8 key, uncorrelated scalar sub-selects, count(DISTINCT) over the rows of aggregate scans and the dead rows of a unit, each held to the normal plan.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 \set VERBOSITY terse
@@ -813,4 +812,3 @@ DROP SCHEMA m6 CASCADE;
 -- <<< net_sidecar
 DROP FUNCTION mig_same(text), mig_run(text, bool);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

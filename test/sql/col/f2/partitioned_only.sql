@@ -2,7 +2,6 @@
 -- statement over the partitions still answers from their indexes.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET seq_page_cost = 10000;
 SET random_page_cost = 10000;
@@ -23,4 +22,3 @@ SET sift.enable_agg = off;
 SELECT count(*) AS n, sum(qty) AS q FROM ONLY po;
 SELECT count(*) AS n, sum(qty) AS q FROM po;
 DROP TABLE po;
-DROP EXTENSION pg_sift;

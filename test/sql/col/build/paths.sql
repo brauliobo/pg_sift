@@ -3,7 +3,6 @@
 -- CONCURRENTLY, REINDEX, REINDEX CONCURRENTLY, the rewrite of the maintenance, a forced merge). A serial build writes its blocks around the buffers and its metapage last: the state of the index that
 -- another read of the metapage built (the entry of REINDEX CONCURRENTLY is reloaded while it builds) left a zero page in the buffers, which the publish of a build of several segments found ("invalid
 -- page layout"). After every step each index of the table verifies against the heap and answers what the heap answers.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the build paths and spools are Format 1.
 SET sift.test_create_format1 = on;
@@ -107,4 +106,3 @@ SELECT format('DROP TABLE bp_%s', grp) FROM bp_group ORDER BY grp \gexec
 DROP TABLE bp_group;
 DROP FUNCTION bp_answers(regclass), bp_check(regclass, text), bp_maintain(regclass), bp_steps(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

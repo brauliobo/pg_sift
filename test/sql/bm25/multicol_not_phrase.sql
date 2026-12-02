@@ -1,5 +1,4 @@
 -- Multi-column BM25 scope_to_field must scope SQ_PHRASE to the target column so NOT "phrase" does not drop rows matching in another column.
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE docs (id int PRIMARY KEY, title text, body text) WITH (autovacuum_enabled = off);
 INSERT INTO docs VALUES
@@ -60,4 +59,3 @@ SELECT run_bm('title @@> ''hello NOT "foo bar"''') IS NOT DISTINCT FROM run_seq(
 
 DROP FUNCTION run_bm(text), run_seq(text);
 DROP TABLE docs;
-DROP EXTENSION pg_sift;

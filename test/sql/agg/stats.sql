@@ -1,6 +1,5 @@
 -- sift.stats(local => true) holds what the Custom Scan (SiftAgg) scans of the session did, folded in when a scan ends from the counters EXPLAIN ANALYZE shows (its Granules):
 -- each figure is compared with the one of the statement that made it, and the rows decoded with whether the statement scanned a granule.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000; SET random_page_cost = 10000;
 
@@ -79,4 +78,3 @@ SELECT stat('scans') AS scans_after_error;
 
 DROP TABLE ev, dims, bare;
 DROP FUNCTION stat(text), compare(text);
-DROP EXTENSION pg_sift;

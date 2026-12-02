@@ -1,7 +1,6 @@
 -- What any role may ask of the server: the memory knobs of wide prefixes are superuser settings, a regex
 -- cannot back-reference (the one feature that makes a match exponential), and a scan of a big dictionary
 -- obeys statement_timeout and cancel.
-CREATE EXTENSION pg_sift;
 CREATE ROLE sift_dos_user;
 GRANT USAGE ON SCHEMA sift TO sift_dos_user;
 SET ROLE sift_dos_user;
@@ -74,4 +73,3 @@ SELECT count(*) FROM dos WHERE body @@> '*q*';
 DROP TABLE dos;
 REVOKE USAGE ON SCHEMA sift FROM sift_dos_user;
 DROP ROLE sift_dos_user;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- The rewrite that keeps the found flags of a connected index near their parents (docs/COL-CONNECT.md): a segment is rewritten when it was never filled, when its parent index was
 -- rebuilt, or when the keys changed since its stamp are sift.test_col_conn_refresh_pct percent of the parent's rows; a few changed keys are left to the reads.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the connection stamps and journals are Format 1.
 SET sift.test_create_format1 = on;
@@ -74,4 +73,3 @@ RESET maintenance_work_mem;
 DROP TABLE big_events, dim_big, events, dim_a CASCADE;
 DROP FUNCTION found_wrong(), found_filled();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

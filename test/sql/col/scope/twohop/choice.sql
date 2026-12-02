@@ -2,7 +2,6 @@
 -- it as its changes, or through the join when the summary is not exact: the pairs are a view that unions the grants of a member with the join of the grants of a group to its members. Table-driven:
 -- each state of the pairs (they accumulate) read for a key with many members and for one with few; the Scope Source of each read and whether its rows are the join's. Counts only, no timings
 -- (200,000 facts).
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -78,4 +77,3 @@ DROP TABLE states;
 DROP FUNCTION read_key(int);
 DROP VIEW tenant_pairs;
 DROP TABLE facts, grants, memberships;
-DROP EXTENSION pg_sift;

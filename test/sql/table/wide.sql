@@ -1,6 +1,5 @@
 -- Rows above half a page keep their overflow pages in the write buffer of their record, also when the segment fills up in the middle
 -- of a row (the bytes used to land in the next segment and the read failed with a generation error).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the overflow pages of the write buffer are Format 1
 SET sift.test_create_format1 = on;
@@ -50,4 +49,3 @@ INSERT INTO wide VALUES (0, repeat('x', 5000000));
 SELECT count(*) FROM wide;
 DROP TABLE wide;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

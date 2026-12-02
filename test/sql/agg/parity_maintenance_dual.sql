@@ -1,7 +1,6 @@
 \set ON_ERROR_STOP on
 \pset format unaligned
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 SET lock_timeout = '500ms';
 SET statement_timeout = '3s';
@@ -78,4 +77,3 @@ SET random_page_cost = 10000;
 SELECT tenant_id, count(*), sum(id) FROM events WHERE tenant_id IN (0, 7) GROUP BY tenant_id ORDER BY tenant_id;
 
 DROP TABLE events, facts, orders;
-DROP EXTENSION pg_sift;

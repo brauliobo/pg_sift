@@ -1,7 +1,6 @@
 -- A fuzzy leaf scans the dictionary under its first character and seeks past the terms that start with a prefix more than k edits from
 -- every prefix of the query: the terms it finds are the ones the per-term matcher accepts (a heap scan evaluates that matcher on the
 -- documents), and it reads a small part of the blocks of that range (sift._test_read_stats counts them).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 CREATE FUNCTION hits(tbl regclass, query text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE n bigint;
@@ -97,4 +96,3 @@ WHERE hits('fl', t.q) <> hits_seq('fl', t.q);
 DROP FUNCTION hits(regclass, text), hits_seq(regclass, text);
 DROP TABLE fs, fl;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

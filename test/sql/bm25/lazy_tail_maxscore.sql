@@ -3,7 +3,6 @@
 -- alone decodes its own tf (each one is compared with the tf of its whole group by sift.test_block_tf_check).
 -- A wide leaf reads its top terms first, then settles in one of three ways: tier 0, the K-th score is out of reach of the terms left out and none is read; tier 1,
 -- only a few terms can lift a document past it and they are read as they are; tier 2, more can and they are read as one union (the others are not in it).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 CREATE TABLE lt (id int PRIMARY KEY, body text);
@@ -95,4 +94,3 @@ DROP TABLE lb;
 DROP FUNCTION lt_run(text, int, int, text);
 DROP TABLE lt_res, lt_q, lt;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

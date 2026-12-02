@@ -1,6 +1,5 @@
 -- The window rewrites of src/agg/win/window.c, one segment each, in a schema of its own: row_number() = 1 as DISTINCT ON, row_number() <= N as an array cut,
 -- and the tie order under lag() and lead(). Every query runs as the rewrite and as the normal plan (sift.enable_agg off). Replaces four tests of one fixture each.
-CREATE EXTENSION pg_sift;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
 -- >>> agg_latest_per_group
 CREATE SCHEMA s1;
@@ -842,4 +841,3 @@ SET client_min_messages = warning;
 DROP SCHEMA s4 CASCADE;
 RESET client_min_messages;
 -- <<< agg_window_ties
-DROP EXTENSION pg_sift;

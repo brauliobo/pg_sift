@@ -1,6 +1,5 @@
 -- S119-16: a star join whose dimension key is computed by a stable function (timestamptz::date follows TimeZone) is never served from the dimension another statement kept:
 -- after SET TimeZone the answer is the heap's (sift.enable_agg = off).
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET enable_hashagg = off;
@@ -60,4 +59,3 @@ SELECT answer(:'q', true) = answer(:'q', false) AS kiritimati_again;
 RESET TimeZone;
 DROP FUNCTION engaged(text), answer(text, bool);
 DROP TABLE dk_ev, dk_dim;
-DROP EXTENSION pg_sift;

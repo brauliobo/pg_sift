@@ -4,7 +4,6 @@
 -- when the statement ran as Sift Aggregate.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET cpu_tuple_cost = 0.5;
@@ -167,4 +166,3 @@ SELECT sift_helpers.same_rows('SELECT count(*) FROM tt WHERE a > 1', 'SELECT cou
 DROP FUNCTION parity(text), plan_ok(text), plan_index(text), parity_text(text), refused(text);
 DROP TABLE th, tc, tt;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

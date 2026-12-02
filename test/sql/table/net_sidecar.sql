@@ -1,6 +1,5 @@
 -- VACUUM of a sift_table writes the pre-aggregates of the units that kept a dead row net of it, so that the units answer from them again: the aggregates equal
 -- those of the scan with the pre-aggregates off, before the VACUUM (the tombstones), after it (the sidecar), and after more deletes that the sidecar does not know.
-CREATE EXTENSION pg_sift;
 CREATE TABLE t (id int, g int, n int) USING sift_table WITH (autovacuum_enabled = false, vacuum_truncate = false);
 INSERT INTO t SELECT i, i % 7, i % 100 FROM generate_series(1, 18000) i;
 VACUUM t;
@@ -37,4 +36,3 @@ SELECT count(*), sum(n) FROM t;
 DROP FUNCTION answered_net(text), pa_units(text);
 DROP FUNCTION same(text);
 DROP TABLE t;
-DROP EXTENSION pg_sift;

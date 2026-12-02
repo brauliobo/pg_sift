@@ -2,7 +2,6 @@
 -- the group for each source. The pairs are the DISTINCT union of the direct pairs and of the joined ones, whatever the btrees hold twice: a pair reached by both paths and by several rows of
 -- each is one pair in every read. Table-driven: each state of the three relations (they accumulate) by each read shape; every cell md5 equal to the oracle (the UNION) through the scope
 -- node, sift with sift.agg_scope off and the normal plan, a read for each pair of one key counting a fact once for each distinct pair.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -434,4 +433,3 @@ DROP TABLE shapes, states;
 DROP VIEW pair_oracle;
 DROP TABLE facts;
 DROP TABLE grants, memberships;
-DROP EXTENSION pg_sift;

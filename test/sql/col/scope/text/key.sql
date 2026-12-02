@@ -1,7 +1,6 @@
 -- A scope key may be text, varchar or uuid (docs/COL-SCOPE.md "Key types"): the scope summary is cut by the code of the key in the scope key store of the key column of the pairs, and every read
 -- (IN, EXISTS, join, ANY, a list, a parameter, a table of keys) translates the keys it is given through the map of its statement. The rows are those of the join in every state the integer
 -- key is exact in: after pairs are added, removed and re-keyed, for a key the store has never seen (the summary has none of it, and its pairs are all delta), and for a key that left every pair.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
@@ -173,4 +172,3 @@ SELECT sift.col_verify('events_col', true), sift.col_verify('var_events_col', tr
 DROP FUNCTION states(), same(text), run_of(text), label(text);
 DROP TABLE forms, events, tenant_scope, var_events, var_scope, uuid_events, uuid_scope, my_tenants CASCADE;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

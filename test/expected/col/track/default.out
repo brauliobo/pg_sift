@@ -3,7 +3,6 @@
 -- an index whose options were written by an earlier release (none) stays inert until a REINDEX. The lifecycle of the triggers: made by CREATE INDEX, REINDEX and ALTER INDEX .. SET, dropped by DROP INDEX
 -- and by turning the option off. Their names are sift_track_update_<index> and sift_track_delete_<index> with the oid of the trigger itself appended (PostgreSQL does it for an internal trigger; the oid
 -- of the index is the trigger's argument), so a recreated trigger has another name.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log and the row queue of track_changes are Format 1.
 SET sift.test_create_format1 = on;
@@ -275,4 +274,3 @@ DROP TABLE t CASCADE;
 DROP FUNCTION triggers_of(regclass);
 DROP TABLE olds;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

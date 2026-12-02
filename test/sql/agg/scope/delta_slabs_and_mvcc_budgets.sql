@@ -1,6 +1,5 @@
 -- Unmerged L0 slabs, 15% dirty DML, MVCC rollback/savepoint isolation, and heap_free
 -- visibility budgets on Format 2 scoped and plain sift_col indexes.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -105,4 +104,3 @@ SELECT parity AS post_vac_parity, heap_vet = 0 AS zero_heap_vet_after_vac
 FROM pg_temp.check_ds('SELECT kind, count(*), sum(amount) FROM ds_facts WHERE deleted_at IS NULL GROUP BY kind');
 
 DROP TABLE ds_facts, ds_groups CASCADE;
-DROP EXTENSION pg_sift;

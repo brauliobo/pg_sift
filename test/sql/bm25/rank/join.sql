@@ -1,7 +1,6 @@
 -- sift.score() through joins: the score the ranked scan produces reaches the joins, aggregates and sorts above
 -- a join tree of any depth (semi, anti, outer, lateral, self joins) whatever the join methods, on tables,
 -- partitioned and inheritance parents, with and without parallel scans and filter pushdown
-CREATE EXTENSION pg_sift;
 
 \ir test/common/sql/bm25/plan.sql
 
@@ -161,4 +160,3 @@ RESET sift.enable_scan;
 
 DROP FUNCTION join_check(text), join_shapes(text), sift_plan(text);
 DROP TABLE jd, jp, ji, ji1, ji2, jo, js, jt;
-DROP EXTENSION pg_sift;

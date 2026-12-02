@@ -1,7 +1,6 @@
 -- The refresh of a summary after a compaction, a flush and an edit of the pairs, all at once. VACUUM builds again only what changed: the nodes that hold a retired granule or a changed member and the
 -- granules of the new parts, in one pass (the "both" counter of the refreshes), and never the whole summary again when the journal names the members, even for a bulk synchronisation of
 -- thousands of members. A summary opened while a compaction commits is read again, and when its parts are gone the read is the join's: no statement fails. Every key's rows are those of the join.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -87,4 +86,3 @@ DROP TABLE text_facts, text_pairs;
 DROP TABLE facts, members;
 DROP FUNCTION answer(text), counters(regclass), key_diff(regclass);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

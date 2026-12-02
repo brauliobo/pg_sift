@@ -1,6 +1,5 @@
 -- VACUUM of a table that was never analyzed rewrites the segments of its sift_col index and chooses the order arrays again; the choice needs statistics and
 -- must not run ANALYZE inside the VACUUM (PostgreSQL refuses it): it chooses from what is known, and the statement ends
-CREATE EXTENSION pg_sift;
 -- Format 1: the segments and order arrays VACUUM rewrites are Format 1.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -13,4 +12,3 @@ VACUUM (FREEZE) events;
 SELECT count(*) < 8 AS merged FROM sift.col_segments('events_col');
 SELECT count(*) AS rows FROM events WHERE dim_a_id = 5;
 DROP TABLE events;
-DROP EXTENSION pg_sift;

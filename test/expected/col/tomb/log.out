@@ -1,7 +1,6 @@
 -- The tombstone log of a heap column index (directory kind SIFT_SEG_TOMB): a lane chain of entries, one for a heap address that stopped being live, kept apart from the write
 -- buffers. It is created with the segment, appended to by transactions, listed in log order, dropped entry by entry when VACUUM removes the entry's row from the index (the heap may
 -- then give the address to another row), and it does not disturb the reads, the counts or the checks of the index.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log is Format 1.
 SET sift.test_create_format1 = on;
@@ -128,4 +127,3 @@ DROP FUNCTION answers();
 DROP TABLE olds;
 DROP TABLE t CASCADE;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

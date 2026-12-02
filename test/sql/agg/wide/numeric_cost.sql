@@ -3,7 +3,6 @@
 -- which follows from the column's distinct values and the rows of a unit, and against the parallel plan of PostgreSQL, which the leader-only sum does not
 -- match on a large table. A column of precision 30 is a wide leaf too (its entries are built from a 128-bit lane): the same rule. Every statement is also
 -- run with sift.enable_agg = off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 2;
@@ -32,4 +31,3 @@ FROM (VALUES ('typed'), ('many'), ('few'), ('wmany'), ('wfew')) v(c) ORDER BY c;
 DROP FUNCTION plan_of(text), differences(text);
 DROP TABLE items;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

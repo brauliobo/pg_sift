@@ -1,7 +1,6 @@
 -- VACUUM of a sift_table reads the rows of a write buffer page by the slots of its header, 291 at most. A page whose row count is over that is damaged: VACUUM refuses
 -- it where it read a record from beyond the page and set a flag in it.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the row count of a write buffer page is Format 1
 SET sift.test_create_format1 = on;
@@ -21,4 +20,3 @@ SELECT sift._test_poke('pr', :blk, 24 + 4, 10, 2);
 SELECT count(*) AS live FROM pr;
 DROP TABLE pr;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

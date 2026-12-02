@@ -3,7 +3,6 @@
 -- with the scan and without it and the rows must be the same text (scale of a numeric and sign of a zero included).
 -- The shapes where the two forms could differ: groups where p never holds, always holds, or holds only for NULL values; NULL conditions; negative values (min and max against the zero); an empty
 -- input; a filter of the aggregate, and a filter that is IS [NOT] TRUE or FALSE of a comparison (the rows of a NULL condition); the types that stay as written (a numeric for min and max, a float for avg with an ELSE that is not a zero), DISTINCT and a value that raises.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -106,4 +105,3 @@ SELECT avg(CASE WHEN p = 'a' THEN i ELSE 0 END) a, min(CASE WHEN p = 'a' THEN i 
 
 DROP TABLE shapes, cfe;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

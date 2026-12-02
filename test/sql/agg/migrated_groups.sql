@@ -1,5 +1,4 @@
 -- The groups of an aggregate over every kind of key, held to the normal plan: a table that outgrows hash memory (work_mem 64kB), NULL keys, a group much larger than the rest, count(DISTINCT) sets, one to five integer keys, the ends of every integer type, floats that are not finite and keys that are a function of a float.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 \set VERBOSITY terse
@@ -567,5 +566,4 @@ DROP SCHEMA m7 CASCADE;
 
 DROP FUNCTION mig_same_at(text, text), mig_digest(text, bool, text), mig_same(text), mig_run(text, bool);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;
 

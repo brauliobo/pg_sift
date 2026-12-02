@@ -4,7 +4,6 @@
 -- (extra group keys, HAVING, ORDER BY the key, a top-N over the groups, a list of keys, count(DISTINCT), no group) by each key type, in each state of the pairs and the events (clean, buffered
 -- rows, pairs inserted, ended and moved, promoted); each is md5 equal to the join under sift.agg_scope = off and to the normal plan, says how it was planned (Scope Key Count, Scope Group Key) and what the
 -- group column's type is. The refusals say their reason (sift.explain_why, slug scope).
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -198,4 +197,3 @@ DROP VIEW sd_active;
 DROP TABLE sd_events, sd_pairs;
 DROP FUNCTION gk(text), probe(text), why(text), keys_of(text, int[]), rows_md5(text);
 DROP TABLE events, pairs2, pairs4, pairs8, pairsc, tenants;
-DROP EXTENSION pg_sift;

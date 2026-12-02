@@ -3,7 +3,6 @@
 --     updated in between;
 -- (b) a build with a small segment size writes many entity segments.
 -- Every read (the join of one key or of several, a row for each pair, and IN, a fact once) is md5 equal through the scope node, through sift with sift.agg_scope off and through the normal plan.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -130,4 +129,3 @@ SELECT sift.col_verify('events_col', true);
 DROP TABLE events, tenant_scope;
 DROP FUNCTION reads(regclass);
 DROP FUNCTION scope_run(text, text), scope_group_run(text), scope_reason_ok(text), scope_read(text);
-DROP EXTENSION pg_sift;

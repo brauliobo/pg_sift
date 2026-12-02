@@ -1,6 +1,5 @@
 -- A sift index key of any type: the text its output function writes is the document, `col @@> 'token'` reads the column the same way (sift.any_ops);
 -- and UNIQUE on a sift index: the exact key of a row, whatever its words, is one posting of the row, which finds the rows that may have it.
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE nt (id int PRIMARY KEY, v varchar(30), c char(12), nm name, i4 int, i8 bigint, u uuid, j jsonb, d date, num numeric, tsv tsvector, ts timestamp);
 INSERT INTO nt
@@ -173,4 +172,3 @@ INSERT INTO ue VALUES (7, 'dup', 14, 'c');
 DROP TABLE ut, ud, un, ue;
 DROP TABLE nt;
 DROP FUNCTION cnt(text, boolean), preds();
-DROP EXTENSION pg_sift;

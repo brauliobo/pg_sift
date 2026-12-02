@@ -1,6 +1,5 @@
 -- ORDER BY .. LIMIT .. OFFSET under, at and past the rows that pass, with ties, NULLs, NaN, numerics, expressions and up to seven keys, and for a generic plan:
 -- the pushed plan and the plain plan give the same rows in the same order.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET sift.async_maintenance = off;
 
@@ -75,4 +74,3 @@ RESET plan_cache_mode;
 DROP FUNCTION cl_generic(bigint, bigint), cl_check(text), cl_mode(bool);
 DROP TABLE cl, cl_q;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

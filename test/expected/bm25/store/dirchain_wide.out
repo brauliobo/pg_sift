@@ -1,7 +1,6 @@
 -- A directory of more entries than block 1 holds is a chain of pages that every caller reads, edits and merges whole: with block 1 and the
 -- leaves cut small, an index of 90 segments of the search method and one of 80 segments of the column method are read, queried, deleted from,
 -- vacuumed, merged, shrunk and verified
-CREATE EXTENSION pg_sift;
 -- Format 1 only: the test is the chained directory of Format 1 column segments (sift._test_dir_info, col_segments), a structure Format 2 does not have
 SET sift.test_create_format1 = on;
 CREATE EXTENSION pg_sift_test;
@@ -198,4 +197,3 @@ SELECT sift._test_dir_check('cw_idx') > 0 AS chain_holds;
 DROP PROCEDURE fill_wide(int), fill_cw(int);
 DROP TABLE wide, cw;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -4,7 +4,6 @@
 -- and that the threads ran it (or that they did not, for the shapes that stay with the serial node), the third that the answer is not empty.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 3;
 SET jit = off;
 SET work_mem = '256MB';
@@ -155,4 +154,3 @@ SELECT count(*) = 0 AS no_temp_files FROM pg_ls_tmpdir();
 
 DROP FUNCTION check_win(text, text, bool), win_rows(text, bool), win_threads(text);
 DROP TABLE ws_h, ws_p, ws_r, ws_e, wt_h, wt_p, wb_h, wb_p, wn_h, wn_p, wo_p, win_q;
-DROP EXTENSION pg_sift;

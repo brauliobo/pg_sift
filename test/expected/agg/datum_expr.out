@@ -4,7 +4,6 @@
 -- Every statement runs over the index and over a heap twin that has none (the truth) and the two answers are compared; each prints whether it ran as Sift Aggregate.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
@@ -208,4 +207,3 @@ SELECT generic_same(1), generic_same(2), generic_same(1);
 RESET plan_cache_mode;
 DROP TABLE dx, dc;
 DROP FUNCTION same(text), generic_same(int);
-DROP EXTENSION pg_sift;

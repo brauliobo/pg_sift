@@ -1,7 +1,6 @@
 -- The docs of a write buffer are matched and scored from their records (bm25/wbind.c): the same docs in a promoted segment must give the same ids and the same
 -- scores, for a plain term, AND, OR, NOT, a phrase, a prefix, a wildcard and a fuzzy term, with docs that repeat a term; with deleted docs the ids are the same (a buffer
 -- counts the docs it holds deleted in its statistics, so the scores differ)
-CREATE EXTENSION pg_sift;
 CREATE TABLE docs_buf (id int PRIMARY KEY, body text);
 INSERT INTO docs_buf
 SELECT g, 'alpha' || g % 7 || ' beta' || g % 11 || ' gamma ' || repeat('delta ', g % 4) || CASE WHEN g % 5 = 0 THEN 'epsilon zeta ' ELSE '' END ||
@@ -70,4 +69,3 @@ SELECT q FROM q WHERE ids('docs_buf', q) IS DISTINCT FROM ids('docs_seg', q) ORD
 
 DROP FUNCTION answer(text, text), ids(text, text);
 DROP TABLE q, docs_buf, docs_seg;
-DROP EXTENSION pg_sift;

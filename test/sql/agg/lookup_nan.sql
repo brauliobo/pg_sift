@@ -4,7 +4,6 @@
 -- The fact tables have no unique key, so that PostgreSQL does not remove the self join.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
@@ -86,4 +85,3 @@ SELECT 'table, table dimension, 4 workers' AS plan, n, same FROM report('ln_t', 
 
 DROP TABLE ln_h, ln_i, ln_t, ln_d, ln_dt, cases;
 DROP FUNCTION report(text, text), answer(text, text, text), engine(text);
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- A virtual generated column (PostgreSQL 18, the default of GENERATED ALWAYS AS) stores nothing: the planner replaces each reference to it by its expression, so a sift_table gives the rows a heap table
 -- gives, the aggregate scan reads the columns the expression names, and no sift_col index can hold the column (PostgreSQL refuses it). Where the rows themselves are read, as sift.suggest_paths reads the
 -- documents of a jsonb column, the column is refused: its NULLs are not its values. Before 18 the same columns are stored ones, and every line below gives the same answer.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET cpu_tuple_cost = 0.5;
@@ -106,4 +105,3 @@ END $$;
 DROP TABLE vg, vgh, vgc, vj, vg_q;
 DROP FUNCTION vg_same(text), vg_compare();
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

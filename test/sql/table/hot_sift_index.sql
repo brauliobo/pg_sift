@@ -2,7 +2,6 @@
 -- those of the first version of the chain, and the visibility of a TID the BM25 index hands out is that of the chain (sift_tbl_filter_page). The table must answer
 -- as a heap twin with the same indexes does through the BM25 scans (index, bitmap, count pushdown), across HOT and other updates,
 -- rollback, VACUUM, an index built over chains and REINDEX.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE t (id int PRIMARY KEY, grp int, price int, body text, v int, note text) USING sift_table WITH (autovacuum_enabled = false);
 CREATE TABLE h (id int PRIMARY KEY, grp int, price int, body text, v int, note text) WITH (autovacuum_enabled = false);
@@ -169,4 +168,3 @@ DROP FUNCTION same_all();
 DROP FUNCTION same(text);
 DROP TABLE t, h;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

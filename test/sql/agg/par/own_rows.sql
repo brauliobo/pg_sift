@@ -1,7 +1,6 @@
 -- The workers of a parallel aggregate read the pages of the write buffer of a sift_col index; the rows a transaction has inserted after its first one are held back
 -- in the backend until it reads the index (col/f1/wbuf/pending.c), and a worker has none of its own to flush. With the leader not scanning, nothing flushed them: the
 -- transaction's own rows were missing from the answer of the workers, from the second transaction of a session on (the first read of a session flushed them).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 CREATE TABLE own (id int PRIMARY KEY, g int NOT NULL, v int NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO own SELECT i, i % 5, i FROM generate_series(1, 20000) i;
@@ -76,4 +75,3 @@ ROLLBACK;
 DROP TABLE pt;
 
 DROP TABLE own;
-DROP EXTENSION pg_sift;

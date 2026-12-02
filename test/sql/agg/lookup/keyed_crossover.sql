@@ -2,7 +2,6 @@
 -- an entry (178 ns), the table read whole 1,000 a row (90 ns), so the index wins up to about half the rows of the table and the table read whole beyond it (calibration
 -- table in docs/AGG.md). The statements pin both sides of that crossover for a unique key and for twenty rows a key, in a table never analyzed (the rows a key has are
 -- counted in the index for a few of the keys), analyzed and vacuumed: the same plan in the three states.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
@@ -50,4 +49,3 @@ SELECT * FROM crossovers();
 
 DROP FUNCTION crossovers(), crossover(text, int), loaded(text);
 DROP TABLE ev, dm_u, dm_n;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- A term lookup in a dictionary whose terms share their first 8 bytes (fixed-width ids, 'ord-0000' + 8 digits) finds
 -- its block by bisection, not by reading every block of the run (sift._test_read_stats counts the blocks read).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 
@@ -25,4 +24,3 @@ SELECT :probes > 0 AS probed, :probes < 400 * 16 AS bisected;
 
 DROP TABLE ri;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- sift.test_limits lowers the leaves a sift_table or a sift_col index holds, so that the guards run on a few columns: CREATE TABLE and the
 -- ALTER TABLE that would pass the limit are refused alike, DROP COLUMN is not checked
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: col_leaves is the Format 1 limit; col/f2/limits covers Format 2.0.
 SET sift.test_create_format1 = on;
@@ -31,4 +30,3 @@ RESET sift.test_limits;
 ALTER TABLE five ADD COLUMN g int;
 DROP TABLE five, items;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

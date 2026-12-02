@@ -1,7 +1,6 @@
 -- sift.col_merge(index, true) merges to the minimum count of segments: the partitions the live bytes make of sift.test_col_partition_kb. An index
 -- that is there (every segment a partition, none dirty, no more of them than the merge would write) is left as it is, so a second force does nothing: the
 -- same segments, no WAL. A segment with a dead row, or a smaller one beside the partitions, is merged again.
-CREATE EXTENSION pg_sift;
 -- Format 1: the segment merges are Format 1.
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
@@ -175,4 +174,3 @@ SELECT sift.col_verify('items_col', true);
 DROP TABLE items;
 DROP FUNCTION im_segments();
 DROP FUNCTION im_lsn();
-DROP EXTENSION pg_sift;

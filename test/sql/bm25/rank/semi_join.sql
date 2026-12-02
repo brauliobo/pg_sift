@@ -4,7 +4,6 @@
 -- A join that keeps enough of the matches takes them from the scan with a Nested Loop Semi Join, which stops at the
 -- limit; one that keeps few drains the scan, and a hash or merge join is cheaper. The answers (rows, scores, ties)
 -- are those of the scan without a join under every plan.
-CREATE EXTENSION pg_sift;
 
 \ir test/common/sql/bm25/plan.sql
 
@@ -139,4 +138,3 @@ DROP TABLE sd, names;
 DROP FUNCTION tenant_base(int, text), tenant_rows(text, int, text, text), tenant_shape(text, int, text), tenant_query(text, int, text),
 	scan_cost(text, text), est_ratio(text), sift_plan(text);
 DROP TABLE items, items_plain, accounts, catalogs;
-DROP EXTENSION pg_sift;

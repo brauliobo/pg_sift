@@ -1,7 +1,6 @@
 -- A backend reads the tombstone log of a Format 1 sift_table (the 5.x layout) in batches of work_mem and keeps it as a cache of sift.backend_cache_kb, the rest in sorted runs: a whole-table
 -- UPDATE or DELETE of an upgraded table is read within the working memory of the statement, and held within the cache setting of every backend that reads it afterwards.
 -- 30,000 updated rows: a log of about 1 MB, read at work_mem 64 kB and kept under a cache of 256 kB.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
@@ -25,4 +24,3 @@ SELECT count(*), sum(v) FROM tw;
 SELECT coalesce(sum(total_bytes), 0) < 512 * 1024 AS table_cache_within_setting FROM pg_backend_memory_contexts WHERE name = 'sift cache table';
 DROP TABLE tw;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

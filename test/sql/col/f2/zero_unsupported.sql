@@ -3,7 +3,6 @@
 -- written after the ALTER mix with the old ones. Every check raises on failure and prints one row (name, ok); a heap twin is the oracle.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -67,4 +66,3 @@ SELECT sift_helpers.assert_eq('rows verified', sift.table_verify('tb'), (SELECT 
 DROP TABLE tb, th;
 DROP FUNCTION same(text, regclass, regclass), on_both(text), aggs_same(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

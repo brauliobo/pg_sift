@@ -2,7 +2,6 @@
 -- aggregates of a table with deletes and updates not yet vacuumed equal those of the same statements with the pre-aggregates off,
 -- for the snapshot of a statement, of a cursor that is older than the delete of its own transaction, and of a snapshot that is older
 -- than a committed delete.
-CREATE EXTENSION pg_sift;
 CREATE TABLE t (id int, g int, n int) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO t SELECT i, i % 7, i % 100 FROM generate_series(1, 12000) i;
 VACUUM t;
@@ -136,4 +135,3 @@ SELECT count(*), sum(n) FROM t;
 
 DROP FUNCTION same(text);
 DROP TABLE t;
-DROP EXTENSION pg_sift;

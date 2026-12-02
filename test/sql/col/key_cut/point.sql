@@ -2,7 +2,6 @@
 -- point directories of such a segment list the rows of the segment instead. The access method's answers (an index scan, an index-only scan, a bitmap scan) are
 -- the heap's for an equality and an IN list on the key-cut column and on the others, through the write buffer, DML, VACUUM, a merge and a REINDEX, and
 -- sift.col_verify accepts the segments.
-CREATE EXTENSION pg_sift;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
@@ -81,4 +80,3 @@ DROP INDEX kpt_off;
 
 DROP FUNCTION kp_run(text, text, text), kp_check(text);
 DROP TABLE kpt;
-DROP EXTENSION pg_sift;

@@ -4,7 +4,6 @@
 -- as an uncompressed column chunk (8 bytes for each of the 13 numeric leaves and the codes and elements of the rest). A budget that holds no chunk for each range packs the rows, in blocks that share the budget between the ranges: those must be
 -- under 60% of the packed row (98 bytes a row at 6,000 rows, 130 at 24,000: the more ranges, the smaller the blocks). A budget that holds the chunks writes columns: under 48 bytes a row (the cascade codecs alone make 25), whatever the number of rows, the chunk size or the layer;
 -- a build that does not run the cascade (layer 4) takes the 130 and fails the bound. The rows of the index are the table's and a key is in one unit, at every size.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the build paths and spools are Format 1.
 SET sift.test_create_format1 = on;
@@ -130,4 +129,3 @@ DROP TABLE sp_sizes, sp_all, sp_t24000, sp_t48000, sp_t96000;
 DROP PROCEDURE sp_build(int, int, int, int);
 DROP FUNCTION sp_same(regclass);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

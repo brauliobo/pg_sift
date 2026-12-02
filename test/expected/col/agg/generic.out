@@ -1,7 +1,6 @@
 -- A generic plan (a prepared statement after its custom plans, or plan_cache_mode = force_generic_plan) guesses the selectivity of a
 -- comparison with a bound parameter: a narrow guess made the scan over the unnested elements look dearer than the normal plan, which
 -- reads every row of the heap whatever the parameter holds. The scan is chosen as with literals, and the rows are the same.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE g_t (id int PRIMARY KEY, grp int, created date, kind text, doc jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO g_t
@@ -100,4 +99,3 @@ SELECT (SELECT count(*) FROM r_null_list) AS null_list_rows, (SELECT count(*) FR
 DEALLOCATE ALL;
 DROP TABLE g_t;
 DROP FUNCTION plan_uses_scan(text);
-DROP EXTENSION pg_sift;

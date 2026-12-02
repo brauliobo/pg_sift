@@ -1,6 +1,5 @@
 -- CREATE INDEX on a sift_table decodes only the columns the index uses (keys, included columns, expressions, the predicate): the index of a table
 -- of column groups answers as the heap twin's does, for keys on late columns, an expression, a partial index and an INCLUDE column
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE t (id int, a int, b text, c text, d numeric(8,2), e timestamp, f text) USING sift_table WITH (autovacuum_enabled = false);
 CREATE TABLE h (LIKE t) WITH (autovacuum_enabled = false);
@@ -34,4 +33,3 @@ RESET enable_seqscan;
 RESET enable_bitmapscan;
 SELECT (SELECT count(*) FROM pg_index WHERE indrelid = 't'::regclass AND indisvalid) = 5 AS five_valid_indexes;
 DROP TABLE t, h;
-DROP EXTENSION pg_sift;

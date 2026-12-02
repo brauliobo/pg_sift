@@ -1,7 +1,6 @@
 -- Segment formats 2 and 3 side by side: the same corpus indexed in each format holds the same postings and answers
 -- every query alike, an index of format 2 only keeps the metapage at 1.2 (the 3.0 library reads it), a format 3 segment raises it to 1.3, and an index
 -- of both is verified, queried, vacuumed and merged into one segment of format 3.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- the write buffers of format 0: a buffer of format 6 raises the metapage to 1.6, which these formats are not about
 SET sift.test_wbuf_narrow = on;
@@ -150,4 +149,3 @@ DROP FUNCTION answers(regclass, bool);
 DROP FUNCTION posts(regclass, regclass);
 DROP TABLE src, t2, t3, tm;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- The tombstone log of an index is cached by the backend that reads it, one context for each index. The cache must follow the life of the indexes: a backend that creates, uses and
 -- drops indexes over and over (in one transaction, in many, with a rollback) keeps the entries of the indexes that exist, not one for every index it ever saw. The mutant keeps them.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log is Format 1.
 SET sift.test_create_format1 = on;
@@ -119,4 +118,3 @@ DROP TABLE chained;
 
 DROP TABLE live;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

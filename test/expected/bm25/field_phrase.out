@@ -1,5 +1,4 @@
 -- Fields: name:"a b" is a phrase of that section only, and a phrase never holds across the boundary of two sections.
-CREATE EXTENSION pg_sift;
 CREATE FUNCTION sections(name text, city text, rest text) RETURNS text LANGUAGE sql IMMUTABLE AS
 	$$ SELECT coalesce(name, '') || chr(29) || coalesce(city, '') || chr(29) || coalesce(rest, '') $$;
 CREATE TABLE fp (id int PRIMARY KEY, name text, city text, rest text);
@@ -140,4 +139,3 @@ DROP TABLE fp, fq, fn;
 DROP FUNCTION ids(text, text);
 DROP FUNCTION seqids(text, text);
 DROP FUNCTION sections(text, text, text);
-DROP EXTENSION pg_sift;

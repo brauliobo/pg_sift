@@ -1,7 +1,6 @@
 -- A joined table of one int4 key is a lookup join of Sift Aggregate whatever its columns take: few or many tuples of values, a key twice, a negative key, a text column,
 -- the key itself read by an inner join (shape 10) or a left join (shapes 11 and 12). The answers are those of the normal plan (keys the table has no row for, NULL
 -- columns, rows the transaction changed, a left join, a distinct count by a column of the table, workers).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -98,4 +97,3 @@ SELECT * FROM report('workers');
 
 DROP FUNCTION report(text), lookup(text), answer(text, bool);
 DROP TABLE shapes, ev, dd, dr, dn, dw, dt;
-DROP EXTENSION pg_sift;

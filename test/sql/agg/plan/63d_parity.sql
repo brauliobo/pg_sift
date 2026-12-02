@@ -1,6 +1,5 @@
 -- The planner and the nodes it builds take the same answers as stock PostgreSQL where the work of a statement grows with the size of its lists: an IN list of
 -- thousands of values, the arms of a UNION ALL that read one index, an ORDER BY of a wide select list, a join to a table of periods, a count of distinct strings.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 \set VERBOSITY terse
@@ -64,4 +63,3 @@ SELECT same_answer($$SELECT r.grp, count(*) AS c, count(DISTINCT e.tag) AS t FRO
 
 DROP FUNCTION same_answer(text), in_list(int);
 DROP TABLE ev, ref, period;
-DROP EXTENSION pg_sift;

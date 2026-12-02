@@ -1,6 +1,5 @@
 -- A lookup table read whole is priced by its rows and by the share of its pages that neither shared buffers nor effective_cache_size hold (sift_agg_cold_share): a
 -- table of a thousand pages, which shared buffers hold, costs the same whatever a page costs.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET cpu_tuple_cost = 0.1;
@@ -39,4 +38,3 @@ RESET random_page_cost;
 SELECT (SELECT cost FROM capped WHERE seq = 100) = (SELECT cost FROM capped WHERE seq = 4) AS capped_at_random;
 
 DROP TABLE page_costs, capped, ev, dims;
-DROP EXTENSION pg_sift;

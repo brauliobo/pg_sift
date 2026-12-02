@@ -1,5 +1,4 @@
 -- Parallel Sift plans and the restrictions reported by EXPLAIN VERBOSE.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 -- Format 2: a Top-N of the rows joined to a lookup table is a scan of the index there (Format 1 plans a join of two scans)
 DO $$ BEGIN
@@ -91,4 +90,3 @@ SELECT n, name, scan_workers(q) FROM shapes WHERE n <= 4 ORDER BY n;
 
 DROP FUNCTION scan_workers(text), unsafe_k(int), restricted_k(int), restricted_dim(int);
 DROP TABLE shapes, f, d;
-DROP EXTENSION pg_sift;

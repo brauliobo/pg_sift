@@ -1,6 +1,5 @@
 -- Wide vectorized expressions (20-arg COALESCE, 40-branch CASE WHEN) and > 8 text/calendar batch quals (agg/vexpr/compile.c, agg/qual/bqual.c):
 -- verify vectorized execution (no refusal/fallback to PG due to op/arg/reg/bqual caps) and 100% parity vs sift.enable_agg = off.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
@@ -214,4 +213,3 @@ FROM regexp_matches(
 
 DROP FUNCTION vw_check(text, text, text), vw_rows(text, bool), vw_plan(text);
 DROP TABLE vw_tbl;
-DROP EXTENSION pg_sift;

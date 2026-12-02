@@ -2,7 +2,6 @@
 -- btree (the primary key) may stay beside it. Each state of the relation is read by the join on the active rows, through sift and through the normal plan:
 -- soft delete, restore, insert, move, delete, an update of a column no index holds, the rebuild of the btree. The choice of the btree, the journal that must hear of every pair, and the
 -- dependency that keeps it.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -135,4 +134,3 @@ SELECT try('CREATE UNIQUE INDEX memberships_timed ON memberships (dim_a_id, grou
 DROP TABLE facts, memberships, states;
 DROP FUNCTION try(text), compare(), journal();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

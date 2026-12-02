@@ -3,7 +3,6 @@
 -- read those units as they are: a leaf with no chunk is NULL in every row and is not a corruption. Each subset of columns (with and without the primary key, the member key, the time
 -- column, a text and a float column) takes deletes and updates and then every maintenance step; after each one the scope read has the md5 of the plain join, the scope segments cover the
 -- rows, and col_verify is clean. The pair relation has its journal index; REINDEX of the scope index follows its creation (it takes the stamps).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the scope segments, their units and entries (col/f1/scope) are this format's; Format 2.0 keeps a scope summary (col/f2/scope_*)
 SET sift.test_create_format1 = on;
@@ -95,4 +94,3 @@ SELECT * FROM results WHERE NOT (same_md5 AND covered AND verified);
 DROP TABLE events, shapes, subsets, edits, steps, results, tenant_scope;
 DROP FUNCTION state();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

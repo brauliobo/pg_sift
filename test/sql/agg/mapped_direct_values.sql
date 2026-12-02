@@ -1,7 +1,6 @@
 -- min, max, sum and avg of a column of a joined table (the lookup of a join) take the value of each tuple as it comes, with no set of the distinct values of each group:
 -- the rows are those of the normal plan for integer, date, timestamp and float8 columns, NULL values, children whose parent is gone or has no key, groups with no tuple, ties, and a NaN and
 -- an infinity among the floats.
-CREATE EXTENSION pg_sift;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
 
 SET client_min_messages = warning;
@@ -60,4 +59,3 @@ SELECT slug, mv_scan(sql) AS scan, mv_answer(sql, true) = mv_answer(sql, false) 
 
 DROP FUNCTION mv_answer(text, bool), mv_scan(text);
 DROP TABLE mv_q, mv_child, mv_parent;
-DROP EXTENSION pg_sift;

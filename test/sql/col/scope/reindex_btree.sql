@@ -1,6 +1,5 @@
 -- REINDEX writes the scope segments under the btree the index recorded: a btree made since, even one the rule prefers (a partial unique btree beats a plain one), cannot change which rows are
 -- pairs. The record is the dependency of the index on the btree; REINDEX CONCURRENTLY of the scope index keeps it too, and using names a btree on purpose.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the scope segments REINDEX writes (col/f1/scope) are this format's; Format 2.0 keeps a scope summary (col/f2/scope_*)
 SET sift.test_create_format1 = on;
@@ -78,4 +77,3 @@ SELECT edges(), pred();
 DROP TABLE facts, memberships;
 DROP FUNCTION group_read(int), try(text), edges(), pred();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

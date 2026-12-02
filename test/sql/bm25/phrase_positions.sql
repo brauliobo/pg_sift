@@ -1,7 +1,6 @@
 -- Word positions: a required phrase is decided by the index, which reads no heap text. Counts and
 -- ranked results with their scores equal positions = off (heap recheck) and sift.match, through
 -- write buffers, promotion, merge, deletes and VACUUM.
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE po (id int PRIMARY KEY, body text);
 CREATE TABLE pf (id int PRIMARY KEY, body text);
@@ -151,4 +150,3 @@ FROM qs() q WHERE (SELECT count(*) FROM pt WHERE body @@> q) <> (SELECT count(*)
 
 DROP TABLE po, pf, pt;
 DROP FUNCTION qs(), cnt(text, text), oracle(text, text), top(text, text, int), diffs(), heap_checks(text, text);
-DROP EXTENSION pg_sift;

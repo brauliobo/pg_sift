@@ -2,7 +2,6 @@
 -- next copies it. sift.test_col_dict_shared = 1 shares every dictionary, sift.shared_cache_kb = 0 none. Every shape must return the rows of the dictionaries parsed from the
 -- segment and of the stock plan, whichever backend parsed them, and a segment a merge or VACUUM rewrote (a new generation) must never be read from the bytes
 -- of the old one. \c is a new backend.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the dictionary segments are Format 1.
 SET sift.test_create_format1 = on;
@@ -261,4 +260,3 @@ SELECT shape FROM seen WHERE label IN ('stock', 'no_table') GROUP BY shape HAVIN
 DROP FUNCTION snap(text), shared(), explain_has(text, text);
 DROP TABLE seen, shapes, ds;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

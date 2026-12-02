@@ -3,7 +3,6 @@
 -- query runs twice, the plain plan as the reference (sift.enable_agg off) and the pushed one, and the rows, spelling included, are compared in order, after the build,
 -- with more segments, with rows in the write buffer, after updates and deletes, a merge and VACUUM, with a dictionary cache that keeps almost nothing, with workers and a
 -- spilling sort, on a sift_table and a partitioned table.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION pg_sift_test;
 SET sift.async_maintenance = off;
@@ -127,4 +126,3 @@ DROP FUNCTION iv_check, iv_mode, iv_rows, iv_stage;
 DROP TABLE iv, iv_q, ip, it;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

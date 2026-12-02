@@ -1,7 +1,6 @@
 -- A projection of a sift_table whose old parts are in the object store: the projection is built over the parts that left for the store as it is over the others, and answers as the table does.
 -- Every check prints t.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -36,4 +35,3 @@ SELECT count(*) AS problems FROM sift.check('ev');
 
 DROP TABLE ev;
 DROP FUNCTION same_rows(text, text);
-DROP EXTENSION pg_sift;

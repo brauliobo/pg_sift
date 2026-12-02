@@ -1,6 +1,5 @@
 -- SiftAgg under a window function: PostgreSQL plans the window above the grouping, so the grouping stage is the scan's whether the
 -- query has a window function or not. Every query runs with and without the pushdown; the results must be the same.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
 SET max_parallel_workers_per_gather = 0;
@@ -67,4 +66,3 @@ FROM (VALUES ('SELECT id, grp, row_number() OVER (PARTITION BY grp ORDER BY ts D
 
 DROP TABLE wn, wu, agg_q;
 DROP FUNCTION agg_rows, agg_pushed, agg_plan;
-DROP EXTENSION pg_sift;

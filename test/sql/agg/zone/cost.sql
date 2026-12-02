@@ -2,7 +2,6 @@
 -- are counted on the real min and max of the units of the index (the parent and the ts of a row both grow with it, so a window on
 -- either leaves a share of the units, and two windows that meet in other rows leave about none). Every statement is also run with
 -- sift.enable_agg = off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -57,4 +56,3 @@ SELECT (plan_of(query_of('r.parent_id <= 100 AND r.ts >= date ''2025-01-01''')))
 
 DROP FUNCTION query_of(text), plan_of(text), same(text);
 DROP TABLE zc_facts;
-DROP EXTENSION pg_sift;

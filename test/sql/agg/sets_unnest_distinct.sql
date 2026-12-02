@@ -1,6 +1,5 @@
 -- count(DISTINCT id) of a unique id over the elements of an array of the row counts each row once in every group, so the group of a coarser grouping set (a ROLLUP's
 -- total) is not the sum of the finer groups: a row with two elements of different kinds is in two of them and in the total once.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 -- Format 2 (with the test library the index is Format 2 on every run); agg/sets_unnest_distinct_f1 runs the same statements on Format 1.
 SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
@@ -51,4 +50,3 @@ RESET random_page_cost;
 
 DROP FUNCTION su_scan(text), su_q();
 DROP TABLE su_orders;
-DROP EXTENSION pg_sift;

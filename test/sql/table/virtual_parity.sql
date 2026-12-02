@@ -3,7 +3,6 @@
 -- heap does, through sift_col, sift_table and the sift BM25 index; stored generated columns and expression indexes are indexed and
 -- written like other columns. parity() runs a query through the indexes and through the heap alone; same() runs two queries.
 
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
@@ -120,4 +119,3 @@ SELECT count(*) = 0 AS expression_check_is_clean FROM sift.check('ex_col');
 DROP TABLE vg, vgb, vgh, vgt;
 DROP TABLE ex;
 DROP FUNCTION parity(text), same(text, text), ddl_state(text);
-DROP EXTENSION pg_sift;

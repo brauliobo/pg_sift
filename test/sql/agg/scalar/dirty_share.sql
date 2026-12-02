@@ -1,7 +1,6 @@
 -- The share of the rows that hold a value a typed path leaf cannot store (a numeric string where a float8 is declared): 0.1%, 3% and 50% of 20,000
 -- rows, spread over every unit of the index. The scan reads those rows again from the heap and answers as the normal plan, whatever the share;
 -- the normal plan is the one the planner prefers when the rows read again cost more than it does (sift.explain_why names the slug).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 2 (with the test library the index is Format 2 on every run); agg/scalar/dirty_share_f1 runs the same statements on Format 1, whose rows and errors are the same and whose
 -- pushdown and reads differ.
@@ -69,4 +68,3 @@ DROP FUNCTION pushed(text);
 DROP FUNCTION same(text);
 DROP FUNCTION runq(text, bool), outcome, runs_in_scan;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- sift.explain_why names the step of the compile that refused the statement and the expression it refused, instead of the "where" or "no_source" of the
 -- index row: a GROUP BY key or an output (key), an aggregate (aggregate), a key read for its JSON type and its value (jsonb), a cast that can raise before a
 -- FILTER would drop its row (json_order), a condition (where). A statement on a sift_table has a source. Every refused statement gives the rows of the normal plan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
@@ -51,4 +50,3 @@ SELECT n, w.arm, w.used, w.slug FROM eu_q, LATERAL sift.explain_why(q) w ORDER B
 SELECT n, er_rows(q, true) = er_rows(q, false) AS same_rows FROM eu_q ORDER BY n;
 DROP FUNCTION er_rows(text, bool);
 DROP TABLE er, et, eu, eu_dim, eu_q;
-DROP EXTENSION pg_sift;

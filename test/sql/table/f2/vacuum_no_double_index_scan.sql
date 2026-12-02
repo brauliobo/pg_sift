@@ -1,5 +1,4 @@
 -- VACUUM skips index orphan sweeps on clean zero-dead-row/zero-abort appends and combines dead-TID deletion with orphan sweeps into a single index pass.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
@@ -51,4 +50,3 @@ SELECT ios_zero_fetches('SELECT k FROM events WHERE k BETWEEN 500 AND 600') AS i
 
 DROP TABLE events;
 DROP FUNCTION ios_zero_fetches(text);
-DROP EXTENSION pg_sift;

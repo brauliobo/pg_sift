@@ -2,7 +2,6 @@
 -- and not the units. Every query runs with and without the pushdown and the rows must be the same; the shapes with 'scan' ran the pushdown. The same after every kind of write, and col_verify checks the
 -- directory against the chunks each time.
 -- First on Format 2.0 indexes, then on Format 1 ones.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -289,4 +288,3 @@ SELECT * FROM reads($q$SELECT count(*) FROM ld WHERE doc @> '{"tags": ["zz"]}'$q
 DROP TABLE ld;
 DROP FUNCTION gen(int, int), chk(text), shapes(text, text), reads(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

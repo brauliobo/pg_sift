@@ -3,7 +3,6 @@
 -- at the page, so the blocks it reads do not grow with the rows that match. Each statement gives the rows of the plan without the extension, in order.
 -- The plans are chosen over indexes of Format 2: over Format 1 the normal plan probes the index by its first key and is the faster one for a page of a table joined by it (0.73 ms against
 -- 1.79) and the scan the slower for a list of keys (1.60 ms against 0.65), so the indexes of Format 1 are checked at the end for the rows of the top-N alone.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -254,4 +253,3 @@ SELECT name, topn_plan(q, true) AS forced, rows_equal(q) AS rows_equal FROM form
 
 DROP FUNCTION fill(int), scope(int), page(text, text, text, text), topn_plan(text, bool), rows_equal(text), blocks(text);
 DROP TABLE reads, forms, notes, events, links_a, group_dim_a, dim_a, dim_c, dim_d;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- sift_table against heap twins on what PostgreSQL 17 and 18 added or leave untested: MERGE ... WHEN NOT MATCHED BY SOURCE, COPY ... ON_ERROR ignore, a row that moves to another partition
 -- and a partition detached CONCURRENTLY, a domain with CHECK constraints (and one added later), and classic INHERITS.
-CREATE EXTENSION pg_sift;
 
 CREATE FUNCTION digest(tbl regclass) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE r text;
@@ -135,4 +134,3 @@ SELECT count(*), sum(v) FROM inh_p;
 DROP TABLE inh_c, inh_p, ihh_c, ihh_p;
 
 DROP FUNCTION same(regclass, regclass), digest(regclass);
-DROP EXTENSION pg_sift;

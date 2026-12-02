@@ -1,6 +1,5 @@
 -- sift.scope_follow_trg runs as the owner of the extension. A role that follows its own table and puts the trigger function on a trigger that declares no transition
 -- table must not make it read a relation of pg_temp named new_rows or old_rows (S116-03): the trigger refuses, and a follow made by scope_follow_pairs still works.
-CREATE EXTENSION pg_sift;
 \set VERBOSITY sqlstate
 SET client_min_messages = warning;
 DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sfs_atk') THEN DROP OWNED BY sfs_atk CASCADE; DROP ROLE sfs_atk; END IF; END $$;
@@ -62,4 +61,3 @@ SELECT count(*) AS ran FROM ran;
 RESET SESSION AUTHORIZATION;
 DROP OWNED BY sfs_atk CASCADE;
 DROP ROLE sfs_atk;
-DROP EXTENSION pg_sift;

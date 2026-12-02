@@ -1,7 +1,6 @@
 -- The rewrite of the overlapping runs of a build is paced: a pass (sift.col_maintain, a VACUUM's worker) rewrites about sift.test_col_pass_kb of them, a window
 -- of the runs that meet in the key at a time, and the next pass goes on from the directory this one left. Each pass leaves the index valid and equal to the heap's,
 -- changes made between the passes are kept, and the passes end with the key range cut into partitions: a key in one unit.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
 SET sift.test_create_format1 = on;
@@ -104,4 +103,3 @@ SELECT kp_same() AS same_end;
 DROP TABLE kp, kp_log, kp_before;
 DROP FUNCTION kp_same(), kp_units();
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

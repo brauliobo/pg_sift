@@ -1,5 +1,4 @@
 -- phrase rechecks of the Sift BM25 Search / Sift BM25 Count executor read the indexed expression of the heap tuple
-CREATE EXTENSION pg_sift;
 CREATE TABLE r (id int, a text, b text);
 INSERT INTO r SELECT i, 'one two ' || i % 3 || ' three', (ARRAY['x', 'y', NULL])[1 + i % 3] FROM generate_series(1, 300) i;
 CREATE INDEX r_idx ON r USING sift ((a || ' ' || coalesce(b, '')));
@@ -41,4 +40,3 @@ SELECT id, sift.score(ctid) > 0 AS scored FROM r WHERE (a || ' ' || coalesce(b, 
 (3 rows)
 
 DROP TABLE r;
-DROP EXTENSION pg_sift;

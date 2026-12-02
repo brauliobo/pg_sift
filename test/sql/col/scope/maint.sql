@@ -3,7 +3,6 @@
 -- address in every key, a rewrite fills them again when they are stale or an entity segment lost its flag, and REINDEX builds them anew. After each state the scope read is the plain join
 -- (md5), it reads the scope segments (the verdict is "covered", not a fallback), every live row has the entries of its member (no more, no fewer), and col_verify is clean. The pair relation has its
 -- journal index; the first scope index of a relation starts the journal at the end of its build, so a REINDEX of the scope index follows its creation (it takes the stamps).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the scope segments and their maintenance (col/f1/scope) are this format's; Format 2.0 keeps a scope summary (col/f2/scope_*)
 SET sift.test_create_format1 = on;
@@ -141,4 +140,3 @@ SELECT sift.col_verify('events_col', true);
 DROP TABLE shapes, events, tenant_scope, stamps_before, stamps_vac;
 DROP FUNCTION state(text), entries(), scope_run(text, text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The statistics of a column index are validated against its directory once in a planning, not at every call: the cost estimate of each partition's index asks
 -- for them three times and the source another, and each validation reads the metapage and the directory page under share locks (leaf_stats_checked). A group by over
 -- 12 partitions validates each index once or twice (the first plan of a backend may build them), and the plan after a write sees it.
-CREATE EXTENSION pg_sift;
 -- Format 1: the leaf statistics are those of a Format 1 index.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -33,4 +32,3 @@ SELECT checked('SELECT kind, count(*), sum(amount) FROM pv WHERE deleted_at IS N
 
 DROP FUNCTION checked(text);
 DROP TABLE pv;
-DROP EXTENSION pg_sift;

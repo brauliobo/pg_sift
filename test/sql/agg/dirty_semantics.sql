@@ -1,7 +1,6 @@
 -- A value a typed leaf cannot store is read again from the heap, and only where the query reads it: the member of the key a query picks, the
 -- elements of a list that an EXISTS conjunct tests. Every query runs with and without the pushdown; the rows, or the error (message and SQLSTATE),
 -- must be the same, and a dirty value that the query does not read must not keep the scan from answering.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -264,4 +263,3 @@ DROP FUNCTION iq(text, text, text);
 DROP FUNCTION pushed(text);
 DROP FUNCTION same(text, bool);
 DROP FUNCTION runq(text, bool), outcome, runs_in_scan;
-DROP EXTENSION pg_sift;

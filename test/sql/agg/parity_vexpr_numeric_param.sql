@@ -1,5 +1,4 @@
 -- Regression test for numeric column vs $1 or InitPlan PARAM_EXEC plan/exec type invariance.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
@@ -94,4 +93,3 @@ ORDER BY name;
 DEALLOCATE ALL;
 DROP FUNCTION same_rows(text), same_exec(text, text);
 DROP TABLE items, keys;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- A lateral child, or a sub-select the scan asks once, that reads a column of a query above the aggregate's own stays on the normal plan: the scan would
 -- never see the parameter.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE facts (id int, kind text, payload text);
@@ -151,4 +150,3 @@ $q$);
 DROP FUNCTION check_query(text);
 DROP FUNCTION run_query(text, bool);
 DROP TABLE facts, plain_facts, lookup_values, region_kinds, regions;
-DROP EXTENSION pg_sift;

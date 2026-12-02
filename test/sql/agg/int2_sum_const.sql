@@ -2,7 +2,6 @@
 -- units as mul * sum + add * count (no value is decoded for a unit the filters keep whole), as the same of a bigint column are: the integer operation cannot raise for
 -- any smallint when the constant is within 2^31 - 2^15 (or 65,535 for a product), so the program is the exact 128-bit one, and the sum a bigint as int4_sum gives it.
 -- A constant outside that range, a smallint constant (the operator is int2pl, which raises past smallint) and an integer column keep the generic aggregate. The rows are the normal plan's.
-CREATE EXTENSION pg_sift;
 SET default_statistics_target = 10000;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -60,4 +59,3 @@ SET sift.agg_force = on;
 SELECT sum(x + 2147483647) FROM w WHERE id IN (6);
 DROP FUNCTION differences(text), granules_scanned(text);
 DROP TABLE w, w2;
-DROP EXTENSION pg_sift;

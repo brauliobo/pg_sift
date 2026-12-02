@@ -1,6 +1,5 @@
 -- Each partition a scan reads is opened, its first unit decoded: 39 to 51 us measured, 17 units, for each (count(*) of 20,000 rows over 16 and 64 partitions 0.70 and 2.56 ms against
 -- 1.79 and 2.0 ms for the normal plan). 64 partitions of 300 rows are a normal plan's (the Append of their sequential scans), 4 of 50,000 rows the scan's; the rows are the same either way.
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -44,4 +43,3 @@ SELECT t, pp_plan(q) AS plan, pp_same(q) AS rows_same FROM (VALUES
 
 DROP TABLE pp_few, pp_many;
 DROP FUNCTION pp_plan(text), pp_same(text);
-DROP EXTENSION pg_sift;

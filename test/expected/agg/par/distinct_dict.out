@@ -2,7 +2,6 @@
 -- aggregate with 0, 1, 2 and 4 workers. The columns are coded three ways: tc by a dictionary of the part (few distinct strings), tf by no dictionary (every string almost unique), tm by a dictionary
 -- in the first parts and by none in the rest; rows in the L0 slab, updated rows and deleted rows (so that the heap is asked about them) are in the data, and NULLs in every column. The data is made by
 -- arithmetic, so that the output does not depend on the version.
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET sift.test_limits = 'f2_granule_rows=1024';
 SET max_parallel_maintenance_workers = 0;
@@ -119,4 +118,3 @@ DROP FUNCTION parity(text);
 DROP FUNCTION plan_facts(int, text);
 DROP VIEW v_all, v_grouped, v_key, v_minmax, v_pair, v_qual_k, v_qual_none, v_qual_t, v_sets, v_tc, v_tf, v_tm, v_twice;
 DROP TABLE pd;
-DROP EXTENSION pg_sift;

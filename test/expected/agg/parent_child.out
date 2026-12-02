@@ -2,7 +2,6 @@
 -- IN, HAVING on the number of children, a lateral top-1 child, distinct values of a child column, a list of parents with a child filter) over a parent and a child table that
 -- each have a sift_col index: the answers are those of the normal plan, whatever plan each side takes. The baseline of the 4.3 connected indexes; the same statements are the
 -- bench cases parent_child_* at 1,000,000 child rows of 100,000 parents.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -56,4 +55,3 @@ SELECT n, answer(sql, 'on') = answer(sql, 'off') AS same_answers, answer(sql, 'f
 
 DROP FUNCTION answer(text, text);
 DROP TABLE shapes, pc_child, pc_parent;
-DROP EXTENSION pg_sift;

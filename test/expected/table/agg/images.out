@@ -1,7 +1,6 @@
 -- SiftAgg over a sift_table: keys, aggregates and conjuncts of the columns the table keeps as exact images (numeric(p > 18), interval, uuid, bytea,
 -- inet, arrays) or by size (money, time, enum) are read through a dictionary of the datums, as the column index reads them. Every query runs with
 -- and without the pushdown; the results must be the same, in column groups, in write buffers, after DML and in segments that lack a column.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET cpu_tuple_cost = 0.5;
 CREATE TYPE im_lvl3 AS ENUM ('lo', 'ok', 'hi');
@@ -211,4 +210,3 @@ SELECT * FROM im_compare();
 DROP TABLE im, im_q;
 DROP TYPE im_lvl3;
 DROP FUNCTION im_rows, im_pushed, im_compare;
-DROP EXTENSION pg_sift;

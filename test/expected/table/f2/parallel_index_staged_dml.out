@@ -1,6 +1,5 @@
 -- sift_table: a parallel index scan, bitmap scan or single-copy Gather of a transaction sees what the transaction staged, as a serial one does: its deletes
 -- and one version of each row it updated. The leader writes its staged rows and its staged deletes before the workers start (S117-05).
-CREATE EXTENSION pg_sift;
 CREATE TABLE t (id int PRIMARY KEY, v text) USING sift_table;
 INSERT INTO t SELECT g, 'old' FROM generate_series(1, 2000) g;
 CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE plpgsql AS $$
@@ -56,4 +55,3 @@ SELECT id, v FROM t WHERE id IN (1, 2, 3) ORDER BY id;
 
 DROP FUNCTION plan_of(text);
 DROP TABLE t;
-DROP EXTENSION pg_sift;

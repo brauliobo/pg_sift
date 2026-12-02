@@ -1,6 +1,5 @@
 -- The pacer of the maintenance worker (core/maint/pacer.h): how long a step sleeps for the pages it writes, whether a step of space or structure starts, and which worker leaves for a request of a
 -- tier before its own, all from the load of the foreground. The law and the priority run on the loads and the times the test gives: no clock, no sleep.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SELECT sift._test_pacer_reset();
 
@@ -26,4 +25,3 @@ SELECT sift._test_pacer_reset();
 -- what a worker last sampled (sift_pacer_snapshot, which sift_internal.maint_pacer reports): the mode, the running backends and the sleep of a P1 step; FULL, 0 and 0 before the first look
 SELECT sift._test_pacer_snapshot() AS before_the_first_look;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

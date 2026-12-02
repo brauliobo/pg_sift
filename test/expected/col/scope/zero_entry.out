@@ -1,7 +1,6 @@
 -- A build of rows none of whose members has a pair, and the pairs of those members arriving after it, then rows of members that have pairs promoted: the read of the key takes the pairs that
 -- changed since the summary (the read once lost those rows, 650 for 5,650). The same when VACUUM took away the rows that had pairs (they were deleted) and the rows that stay have none.
 -- Every read is the join's, before and after the maintenance step. The test col_scope_stamp has the other states.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -108,4 +107,3 @@ SELECT sift.col_verify('events_col', true);
 DROP TABLE events, tenant_scope;
 DROP FUNCTION reads();
 DROP FUNCTION scope_run(text, text), scope_group_run(text), scope_reason_ok(text), scope_read(text);
-DROP EXTENSION pg_sift;

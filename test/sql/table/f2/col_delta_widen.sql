@@ -1,6 +1,5 @@
 -- The backend's map of a part's column deltas, made for the few columns of an aggregate, serves a later scan of every column: the pages a later UPDATE adds to the chain for another
 -- column are read for it, and the scan reads the new values back as the heap twin does (fuzz txn seed 95 --table).
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 
@@ -31,4 +30,3 @@ SELECT stale() AS stale_after_commit;
 
 DROP TABLE w, wh;
 DROP FUNCTION stale();
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- VACUUM FULL and CLUSTER of a sift_table under a maintenance_work_mem past 4 GB: the versions the rewrite holds before it writes their deletes stay in one palloc
 -- (MaxAllocSize), and a CLUSTER inside the transaction that deleted rows keeps them for its own snapshots.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 
@@ -22,4 +21,3 @@ SELECT count(*) AS check_problems FROM sift.check('cb'::regclass);
 RESET maintenance_work_mem;
 
 DROP TABLE cb;
-DROP EXTENSION pg_sift;

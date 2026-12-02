@@ -1,7 +1,6 @@
 -- sift.drop_parts_before takes the parts out of the table for good, as VACUUM does: a transaction block, a savepoint and a function that may roll back cannot promise rows back that are gone, so
 -- the call is refused there and loses nothing. A partitioned parent is no sift_table: the calls that need one say so and name the partitions. Every check prints t.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 CREATE TABLE dp (id int, at timestamptz NOT NULL, payload text) USING sift_table WITH (autovacuum_enabled = false);
 \o /dev/null
@@ -101,4 +100,3 @@ ERROR:  "pt" is a partitioned table, which holds no parts
 HINT:  Run it on the partitions of "pt".
 DROP TABLE dp, pt;
 DROP FUNCTION drop_in_function();
-DROP EXTENSION pg_sift;

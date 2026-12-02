@@ -1,7 +1,6 @@
 -- The zone flag of a JSON null (SIFT_COLZ_JNULL) is a column format minor 6 flag: a segment written for readers of 3.1 (sift.test_col_format_minor 4, or 5 with
 -- wide leaves) must not carry it, because the zone check of 3.1 compares the stored flags exactly and would call the index corrupt. Minor 6 and the
 -- default minor of the build carry it.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the zones of the segment units are Format 1.
 SET sift.test_create_format1 = on;
@@ -30,4 +29,3 @@ SELECT sift.col_verify('zj_m3', true), sift.col_verify('zj_m4', true), sift.col_
 
 DROP TABLE zj;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

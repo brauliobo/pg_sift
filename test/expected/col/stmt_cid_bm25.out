@@ -3,7 +3,6 @@
 -- statement, with no function of the user in it. The tombstones and the probe of the sift_col index read the command id of the statement (sift_col_stmt_cid, col_stmt_cid): the
 -- aggregate through the index (heap-free and checked) gives the heap's rows (the oracle) after each statement and after the commit. Without the statement's command id every row
 -- after the first step was counted twice.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
@@ -65,4 +64,3 @@ DROP FUNCTION chk(text), answer(int);
 DROP TABLE tk;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

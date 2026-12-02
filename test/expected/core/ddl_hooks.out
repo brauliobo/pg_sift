@@ -1,6 +1,5 @@
 -- sift.ddl_hooks lists the event triggers of the extension; sift.ddl_hooks_enable(false) turns every one of them off, the DDL each one guards then runs unguarded, and
 -- enabling turns them on again and sweeps what the drops left behind.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SELECT name, event, tags, enabled, effect IS NOT NULL AS described FROM sift.ddl_hooks;
              name              |       event       |                            tags                             | enabled | described 
@@ -146,4 +145,3 @@ DROP ROLE dh_user;
 DROP TABLE dh_s, dh_wide;
 DROP FUNCTION dh_guarded(), dh_add_extra();
 DROP SCHEMA dh_repack CASCADE;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- decode of the store gives it the values as PostgreSQL holds them). Every check runs the statement on the table and on a heap twin holding the same rows and compares the rows as text (so the
 -- padding of a char(n) and the display scale of a numeric(30,5) are compared too); the plan of the table is asserted to be Sift Aggregate.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -215,4 +214,3 @@ SELECT plan_of('SELECT u, count(*) FROM @T@ GROUP BY u') LIKE '%Table: wt%' AS r
 DROP TABLE wt, wh;
 DROP VIEW bulk, edge;
 DROP FUNCTION plan_of(text), same(text, text, boolean, boolean), on_both(text), mutated(text);
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- A WHERE on a numeric column of the table beside the unnest of its documents is a qual of the batches PostgreSQL's own functions decide over the numeric datums: the scan of the unnest over
 -- Format 1 reads the column as datums (a NaN and a value of any digits are what they are) and gives the rows of the normal plan, on an index and on a sift_table, instead of refusing at execution.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
@@ -31,4 +30,3 @@ FROM q, (VALUES ('nq'), ('nq_t')) t(rel) ORDER BY 1, 2;
 
 DROP TABLE q, nq, nq_t;
 DROP FUNCTION runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text);
-DROP EXTENSION pg_sift;

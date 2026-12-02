@@ -1,6 +1,5 @@
 -- Ranked top-k scans: exact BM25 scores through the custom scan, ties by ctid,
 -- plan shapes and the statements sift.score() may appear in
-CREATE EXTENSION pg_sift;
 
 \ir test/common/sql/bm25/plan.sql
 CREATE FUNCTION sift_scan_node(q text) RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -165,4 +164,3 @@ DROP TABLE jg;
 
 DROP FUNCTION sift_plan(text), sift_scan_node(text), ids_scan(text), ids_seq(text);
 DROP TABLE r;
-DROP EXTENSION pg_sift;

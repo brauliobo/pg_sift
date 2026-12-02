@@ -5,7 +5,6 @@
 SET max_parallel_maintenance_workers = 0;
 SET max_parallel_workers_per_gather = 0;
 SET statement_timeout = '60s';
-CREATE EXTENSION pg_sift;
 -- Format 1: the cube and rollup limits of the build are Format 1.
 SET sift.test_create_format1 = on;
 
@@ -49,4 +48,3 @@ REINDEX INDEX caps_a;
 ALTER INDEX caps_c SET (preagg = 'cube(few: id; many: id)');
 SELECT * FROM sift.col_refresh('caps_c');
 DROP TABLE caps, caps_cal, caps_dates;
-DROP EXTENSION pg_sift;

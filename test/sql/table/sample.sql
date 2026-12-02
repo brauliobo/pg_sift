@@ -1,5 +1,4 @@
 -- TABLESAMPLE over write buffer rows and column groups, and the rows that deletes and updates leave behind.
-CREATE EXTENSION pg_sift;
 CREATE TABLE sm (id int PRIMARY KEY, v text) USING sift_table;
 INSERT INTO sm SELECT g, 'row ' || g FROM generate_series(1, 20000) g;
 SELECT count(*) AS bernoulli_all, count(DISTINCT id) AS distinct_ids FROM sm TABLESAMPLE BERNOULLI (100);
@@ -15,4 +14,3 @@ SELECT count(*) AS live_after_vacuum, count(*) FILTER (WHERE v = 'u') AS updated
 SELECT count(*) AS system_after_vacuum FROM sm TABLESAMPLE SYSTEM (100);
 SELECT count(*) BETWEEN 1000 AND 2000 AS about_a_tenth FROM sm TABLESAMPLE SYSTEM (10) REPEATABLE (5) WHERE true OR id > 0;
 DROP TABLE sm;
-DROP EXTENSION pg_sift;

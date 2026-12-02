@@ -1,7 +1,6 @@
 -- The entries of a sift_col index lead to the first version of a HOT chain, as the entries of every index do: an UPDATE that keeps the indexed columns links the new version to the old one, and the
 -- address of the row stays the one of the first version (a redirect once VACUUM has pruned it), not the address the heap scan of the table reports for the live version. The scope summary counts
 -- each row of the entity parts once whatever built them (CREATE INDEX, a promotion, a pair that changes) and whatever happened to the table since: a scope read is the join.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -146,4 +145,3 @@ DROP TABLE events, tenant_scope;
 DROP FUNCTION reads();
 DROP FUNCTION scope_run(text, text), scope_group_run(text), scope_reason_ok(text), scope_read(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- sum() and avg() of float8 raise PostgreSQL's overflow error where a plain double sum would hide it as Infinity, and not when an input is itself infinite or NaN;
 -- the guard reads the selected rows through the kernel of the largest absolute value. Rows a FILTER or a NULL hides do not count. Every query runs as the scan and as
 -- the normal plan (outcome: the rows, or the error), and the answers must be the same; `scan` says the plan is the scan's.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_exact_float = on;
 SET sift.agg_force = on;
@@ -40,4 +39,3 @@ FROM (SELECT w, format('SELECT %s FROM fg WHERE %s', sel, cond) AS q
 
 DROP FUNCTION outcome, runq, runs_in_scan, pushed;
 DROP TABLE fg;
-DROP EXTENSION pg_sift;

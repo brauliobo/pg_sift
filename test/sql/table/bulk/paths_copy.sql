@@ -1,6 +1,5 @@
 -- COPY into a sift_table with declared paths packs many rows before it stages them: the text of a row's leaves and list elements is its own, not the
 -- shredder's buffer that the next row overwrites. The rows of the elements are compared with the aggregate scan off and on, on both formats.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -38,4 +37,3 @@ SELECT t, (SELECT bool_or(used) FROM sift.explain_why(q(t))) AS pushed FROM unne
 
 DROP TABLE ev2, ev1;
 DROP FUNCTION wrong(regclass), rows_of(regclass, bool), q(regclass), load(regclass), gen(int, int);
-DROP EXTENSION pg_sift;

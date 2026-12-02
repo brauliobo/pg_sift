@@ -1,7 +1,6 @@
 -- ALTER INDEX .. SET (key_cut) changes the cut of the units written from now on and leaves the segments as they are. A merge that meets a segment cut by another
 -- key than the index's now (or by none: the units of the floor are cut by TID range) sorts its rows again: it must not read the units as a stream in the order of
 -- the key or of the TIDs, which they are not in ("Segment N is not in the order of the TIDs" from every VACUUM of the table).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
 SET sift.test_create_format1 = on;
@@ -251,4 +250,3 @@ SELECT sift_helpers.differences_agg('SELECT count(*) AS n, sum(a2) AS s FROM ks 
 
 DROP TABLE ks;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

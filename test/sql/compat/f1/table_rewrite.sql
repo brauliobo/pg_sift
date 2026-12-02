@@ -1,6 +1,5 @@
 -- A Format 1 sift_table (the 5.x layout) rewritten by VACUUM FULL or CLUSTER while new relations take Format 2.0 comes out as Format 2.0 with every row;
 -- a Format 2.0 table rewritten while new relations take Format 1 stays Format 2.0.
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = on;
 CREATE TABLE r1 (id int PRIMARY KEY, g int NOT NULL, s text NOT NULL) USING sift_table;
 CREATE TABLE r2 (id int PRIMARY KEY, g int NOT NULL, s text NOT NULL) USING sift_table;
@@ -40,4 +39,3 @@ INSERT INTO r3 VALUES (3001, 1, 'new');
 SELECT count(*) FROM r3;
 RESET sift.test_create_format1;
 DROP TABLE r1, r2, r3;
-DROP EXTENSION pg_sift;

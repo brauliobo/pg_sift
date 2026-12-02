@@ -1,7 +1,6 @@
 -- What the read side allocates per query: a cursor over a sparse term decodes into a buffer the size of its
 -- rows, not the 32 kB of a group of a frequent term, so a leaf with hundreds of terms over many segments
 -- does not allocate hundreds of times 32 kB per segment (sift._test_read_stats counts the bytes).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 CREATE TABLE ra (id serial, body text);
@@ -54,4 +53,3 @@ DROP TABLE ht;
 DROP FUNCTION ra_q(text);
 DROP TABLE ra;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- codes of the dictionary the segment stores, and the rows of a unit are compared with the bar by the order code of that dictionary (its first 8 bytes, or its
 -- position in byte order once it is sorted). Every query runs twice, the plain plan as the reference (sift.enable_agg off) and the pushed one, and the rows are
 -- compared in order, after the build, after promotions that make more segments, with rows in the write buffer, after updates and deletes, a merge and VACUUM.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
@@ -576,4 +575,3 @@ DROP FUNCTION oc_check, oc_mode, oc_path, oc_rows, oc_stage;
 DROP TABLE oc, oc_q, ov, ox, ot, otd, ob;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

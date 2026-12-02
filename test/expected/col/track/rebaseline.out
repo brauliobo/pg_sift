@@ -2,7 +2,6 @@
 -- that take it for complete count those versions. A VACUUM re-baselines it (a tombstone for every address no version is live for) and marks it (flags 3); until then the reads check the heap.
 -- The damage is made with the mutants that write no tombstone (the effect of the bug), and the flags are set as the old library left them (sift._test_log_chan).
 -- Serial and on a quiet cluster: the heap-free reads depend on the xmin horizon.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log and the row queue of track_changes are Format 1.
 SET sift.test_create_format1 = on;
@@ -290,4 +289,3 @@ SELECT * FROM report();
 DROP TABLE t;
 DROP FUNCTION ans(int), plan_is_sift(), report();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

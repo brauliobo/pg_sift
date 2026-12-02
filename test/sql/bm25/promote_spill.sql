@@ -1,6 +1,5 @@
 -- A write buffer larger than maintenance_work_mem is promoted through a sort that spills to disk, in key order, and
 -- the immutable segment answers like the write buffer did.
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 SET maintenance_work_mem = '1MB';
 SET enable_seqscan = off;
@@ -20,4 +19,3 @@ SELECT count(*) FROM ps WHERE body @@> 't5 AND u3';
 SELECT count(*) FROM ps WHERE body @@> 't1000 OR t1999';
 SELECT sift.verify('ps_idx', true);
 DROP TABLE ps;
-DROP EXTENSION pg_sift;

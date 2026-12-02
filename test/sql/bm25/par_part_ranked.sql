@@ -1,7 +1,6 @@
 -- The ranked scans of the partitions under a Merge Append under a LIMIT of k rows share one floor (sift.parallel_scan): the k-th best score of the
 -- partition searched first, which the searches after it start above, so their blocks that cannot beat it are never scored. The k best rows are those of the
 -- serial plan (every partition searching alone), for every k, with write buffers, dead rows, a rescan, and the plans that must not share (ties by key, no limit, one partition).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.parallel_scan = on;
 
@@ -95,4 +94,3 @@ SET sift.parallel_scan = on;
 DROP TABLE pp, pp_q;
 DROP FUNCTION pp_scores(text, int, bool), pp_plan(text), pp_candidates(bool), pp_top(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

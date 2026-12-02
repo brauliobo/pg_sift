@@ -1,7 +1,6 @@
 -- The 6.0 Vulkan path under churn: a table that has had deletes, updates and inserts since its index was built must give, with sift.gpu = on, the rows the CPU gives and the rows
 -- a heap without the index gives. The parts the deletes touch are read by the device with their dead rows masked, the parts the writes left unsettled by the CPU, and the groups of both
 -- are one answer. The test prints only whether the three agree, so the output is the same on a build without the backend, on one without a device, and on one with a device.
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET client_min_messages = error;
 SET max_parallel_workers_per_gather = 0;
@@ -165,4 +164,3 @@ SELECT * FROM gpu_lines();
 \endif
 DROP FUNCTION agree_all(), agree(text), gpu_lines(), rows_of(text, text, text), dml(text);
 DROP TABLE ch, chh;
-DROP EXTENSION pg_sift;

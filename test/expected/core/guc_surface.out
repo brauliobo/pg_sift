@@ -2,7 +2,6 @@
 -- 27 sift.* settings, written as the server reports them, sift.parallel_scan on by default, no setting of the 90 that 5.1 had and 6.0 removed, and none of the testing settings.
 -- The testing library has more settings (the sift.test_* ones and the switches the release turns into constants): there the check of the
 -- count and of the testing settings is skipped, and the 27 below are the same.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
@@ -187,4 +186,3 @@ SELECT NOT EXISTS (SELECT 1 FROM pg_settings WHERE name LIKE 'sift.%' AND contex
  t
 (1 row)
 
-DROP EXTENSION pg_sift;

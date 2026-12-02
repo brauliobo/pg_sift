@@ -1,7 +1,6 @@
 -- order_array_columns = 'auto' weighs a column of fewer than 1,000 values by the default formula too: ORDER BY d, id LIMIT n OFFSET m over 365 dates takes the rows of the group the
 -- offset ends in from the array, where the units read every row; a column of 3 values (groups of a third of the table) or a column that is mostly NULL gains nothing and is left out.
 -- The rows are the table's without the index (a copy is the oracle).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
@@ -45,4 +44,3 @@ DROP TABLE t, p;
 DROP FUNCTION global_order(text), same(text);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

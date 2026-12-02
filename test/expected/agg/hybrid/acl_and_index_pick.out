@@ -1,5 +1,4 @@
 -- Hybrid >4096 ACL/IN pushdown scaled from work_mem and best covering F2 sift_col index selection (T4-8).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -123,4 +122,3 @@ FROM ha_check('SELECT grp, count(*), sum(val) FROM ha_multi WHERE body @@> ''com
 RESET work_mem;
 DROP FUNCTION ha_check(text), ha_uses_index(text, text);
 DROP TABLE ha_docs, ha_acl, ha_multi;
-DROP EXTENSION pg_sift;

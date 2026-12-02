@@ -2,7 +2,6 @@
 \pset format unaligned
 \pset tuples_only on
 SET client_min_messages = error;
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -46,4 +45,3 @@ SELECT NOT EXISTS ((TABLE orders EXCEPT ALL TABLE actual)
                    UNION ALL (TABLE actual EXCEPT ALL TABLE orders)) AS topk_matches;
 t
 DROP TABLE facts, events, orders;
-DROP EXTENSION pg_sift;

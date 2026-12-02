@@ -2,7 +2,6 @@
 -- (BM25) index and a sift_col index. Every case runs three times: the facet function with the column scan forced (the plans that are not
 -- SiftAgg disabled), the facet function with the planner's own plan (sift.enable_agg off), and a hand-written GROUP BY of the same
 -- snapshot as the oracle; the three results are compared as sets of rows, after the build and after each kind of write.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET sift.async_maintenance = off;
@@ -248,4 +247,3 @@ SELECT * FROM fc_stage('parallel');
 DROP FUNCTION fc_mode(bool), fc_terms(text, text, text, int, bool), fc_check(regclass, text, jsonb, text, text, text), fc_stage(text, regclass);
 DROP TABLE fc, fc_q, fcn, fct;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

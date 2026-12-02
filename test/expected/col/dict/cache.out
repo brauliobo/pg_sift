@@ -1,7 +1,6 @@
 -- The dictionary of a string leaf is one compressed blob that every scan reading the leaf inflates and indexes whole. A segment never
 -- changes, so the backend keeps the parsed dictionary for the next query (col/dictcache.c): the second scan parses none, a rewritten
 -- segment has its own, and the answers do not depend on it.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the dictionary segments are Format 1.
 SET sift.test_create_format1 = on;
@@ -353,4 +352,3 @@ SELECT (SELECT count(*) FROM ((TABLE lc_small2 EXCEPT TABLE lc_off) UNION ALL (T
 RESET sift.backend_cache_kb;
 DROP TABLE lc;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- (two integers, two dates): the arrays are equal exactly when their texts are. An integer against a numeric has no key (5 and 5.0 are equal arrays, not equal texts): the scan
 -- tests every row of the table for every row of the lookup, and each test builds two jsonb values in PostgreSQL's executor. The scan is priced for the builds, and the normal
 -- plan (a merge join) keeps the statement; the keyed form uses the scan. The statements run with enable_agg on and off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -25,4 +24,3 @@ SELECT differences(days_query(false)) AS differences_unkeyed, differences(days_q
 DROP FUNCTION days_query(boolean), differences(text);
 DROP TABLE ev;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

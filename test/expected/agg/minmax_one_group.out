@@ -1,7 +1,6 @@
 -- min() and max() of a column with no GROUP BY take the extreme of a chunk of rows from a vector kernel, where a loop went through the group ids: the integer, date,
 -- timestamp and float columns, NULLs, NaN and a zero of either sign, filters that keep none, some or all of the rows, and a FILTER on the aggregate. Every query
 -- runs as the scan and as the normal plan (outcome), and the rows (a row as text, so the sign of a zero shows) must be the same; `scan` says the plan is the scan's.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 -- z holds only +0 and zn only -0 (a column of both signs gives the last of the zeros in PostgreSQL, the first in the scan: no shape depends on it); f has NULLs and NaN; k is a small key
@@ -73,4 +72,3 @@ FROM (SELECT w, q FROM unnest(ARRAY[
 
 DROP FUNCTION outcome, runq, runs_in_scan, pushed;
 DROP TABLE mo;
-DROP EXTENSION pg_sift;

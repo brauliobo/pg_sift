@@ -1,7 +1,6 @@
 -- The default merge_fanin (4) keeps the segment count of an index that takes batches low: 40 batches of 300 documents, each promoted and
 -- merged by the policy, leave 1 to 3 segments at any time (the fourth equal segment merges) and 2 on average, where merge_fanin = 8 keeps up to 7 and 3.9 (a
 -- segment costs a query 0.3 to 0.9 M instructions, docs/OPTIONS.md); the segments the merges write stay under 3x those of the promotions.
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 CREATE FUNCTION ingest_slope(tbl regclass, idx regclass, OUT counts int[], OUT promoted bigint, OUT merged bigint) LANGUAGE plpgsql AS $$
 DECLARE
@@ -63,4 +62,3 @@ SELECT sift.verify('fanin_default_idx', true) IS NOT NULL AS verified;
 
 DROP TABLE fanin_default, fanin_8;
 DROP FUNCTION ingest_slope(regclass, regclass);
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- A DELETE of a Format 1 sift_table (the 5.x layout) keeps the scans of the superblocks it fetched from within work_mem: the memory it leaves in the backend does not follow the rows
 -- of the table. This DELETE touches several superblocks; 64 kB leaves room for at most one cached point scan.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
@@ -25,4 +24,3 @@ SELECT count(*), max(id) FROM tc;
 
 DROP TABLE tc;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

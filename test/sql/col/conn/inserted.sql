@@ -1,6 +1,5 @@
 -- sift_conn_inserted_since(stamp): could a row have been inserted into the parent index by a transaction at or after the stamp's horizon? False only when every segment says its
 -- inserters finished before the horizon and the write buffer holds no live record from the horizon on (an aborted transaction does not count; the caller's own insert does).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the connection stamps and journals are Format 1.
 SET sift.test_create_format1 = on;
@@ -67,4 +66,3 @@ SELECT ins(:lin2, :'hor2') AS after_merge_and_insert;
 DROP FUNCTION ins(int8, xid);
 DROP TABLE dim_a;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

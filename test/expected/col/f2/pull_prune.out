@@ -6,7 +6,6 @@
 --   codes    SVEC_DICT32 children counted in direct cells, and a text child no dictionary codes
 --   semi     EXISTS over the elements and the NULL, empty and non-array documents it must leave alone
 -- with a deletion vector, pending deletes, the deletes of the transaction itself and the rows of the slab.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.test_create_format1 = off;
@@ -296,4 +295,3 @@ DROP TABLE o;
 DROP FUNCTION pull(text, bool, text[], int, int[], text[]);
 DROP FUNCTION chk(text, bool);
 DROP FUNCTION sift._test_f2_pull(regclass, text, bool, text[], int4, int4[], text[]);
-DROP EXTENSION pg_sift;

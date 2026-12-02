@@ -1,6 +1,5 @@
 -- The found flag of a connected index is filled when a segment is written (build, promotion, merge), from the parent rows visible to a snapshot, and the segment keeps
 -- the stamp of that snapshot (docs/COL-CONNECT.md). What a segment holds is then as of its stamp; the parent keys that changed since are in the journal of the parent index.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the connection stamps and journals are Format 1.
 SET sift.test_create_format1 = on;
@@ -251,4 +250,3 @@ RESET sift.test_col_rel_inval;
 DROP TABLE big_events, dim_big, events, dim_a CASCADE;
 DROP FUNCTION found_wrong(), found_filled();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

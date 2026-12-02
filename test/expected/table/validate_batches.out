@@ -1,7 +1,6 @@
 -- CREATE INDEX CONCURRENTLY on a sift_table: the second pass looks every row up among the TIDs the first found, which it holds a batch at a time within
 -- maintenance_work_mem (6 bytes a row) and scans the table once for each batch, a row being looked for in the batch of its TID only. At the smallest
 -- budget 30,000 rows are three batches; a unique index shows a row looked for in the wrong batch (it would be inserted twice).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 CREATE TABLE vb (id int, v int) USING sift_table;
 INSERT INTO vb SELECT i, i FROM generate_series(1, 20000) i;
@@ -42,4 +41,3 @@ SELECT count(*) AS by_scan, sum(id), sum(v) FROM vb;
 (1 row)
 
 DROP TABLE vb;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- sift.merge(index, true) of a Format 2.0 sift_col index: every part of a partition is compacted, of any level, though its policy picks none (two parts, under one in ten rows dead), the dead rows
 -- are dropped and the part written keeps the cubes of the elements of the list; without force the policy decides, and a forced merge of one part with no dead row writes nothing.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN
 	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
 		PERFORM set_config('sift.test_create_format1', 'off', false);
@@ -44,4 +43,3 @@ SELECT * FROM sift.check('mf_col');
 
 DROP TABLE mf;
 DROP FUNCTION mf_rows(text, bool);
-DROP EXTENSION pg_sift;

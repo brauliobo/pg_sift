@@ -1,6 +1,5 @@
 -- Ranked top-k through a partitioned parent: each partition runs its own ranked Sift BM25 Search with its own index
 -- statistics and a MergeAppend takes the global top k. The reference is the same query on every leaf partition, merged by score.
-CREATE EXTENSION pg_sift;
 
 CREATE FUNCTION rp_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
@@ -248,4 +247,3 @@ DROP TABLE rx;
 DROP TABLE rp;
 DROP FUNCTION rp_plan(text), rp_top(regclass, text, text, int, text, text), rp_scores(regclass, text, text, int, text, text),
 	rp_ref(regclass, text, text, int, bool), rp_check(regclass, text, text, text, text), ro_same(text, int);
-DROP EXTENSION pg_sift;

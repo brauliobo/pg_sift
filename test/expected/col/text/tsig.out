@@ -1,6 +1,5 @@
 -- The dictionary of a text leaf stored in blocks also holds a trigram signature of each block (column format minor 29): a substring test of three bytes or more reads
 -- only the blocks whose signature has the bit of every trigram, and the rows are the normal plan's for every needle, through promotion, merge, delete and REINDEX.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the trigram signatures of dictionary blocks are Format 1 (column format minor 29).
 SET sift.test_create_format1 = on;
@@ -289,4 +288,3 @@ DROP FUNCTION tg_check(text);
 DROP TABLE tg_pat, tg;
 DROP FUNCTION agg_pushed(text), agg_rows(text, bool);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -3,7 +3,6 @@
 -- when the lock is free: nothing reads or writes it, so what the VACUUM itself released is reusable at once) and then cuts the free end.
 -- An emptied and refilled table stays the size it had, an update-heavy table returns to about its live size, and VACUUM FULL does not
 -- grow it. vacuum_truncate = false keeps the file as it was.
-CREATE EXTENSION pg_sift;
 -- Format 1: the write buffers that VACUUM converts to column segments are Format 1
 SET sift.test_create_format1 = on;
 CREATE TABLE sp (id int, v bigint, t text) USING sift_table WITH (autovacuum_enabled = false);
@@ -89,4 +88,3 @@ VACUUM sb;
 SELECT free_blocks * 20 < relation_blocks AS little_free, relation_blocks = high_water AS at_mark FROM sift.table_space('sb');
 SELECT count(*), sum(v) FROM sb;
 DROP TABLE sb;
-DROP EXTENSION pg_sift;

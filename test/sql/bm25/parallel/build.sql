@@ -1,6 +1,5 @@
 -- Parallel CREATE INDEX: every participant scans its share of the heap into sorted runs, the leader
 -- merges them into the segments a serial build writes.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET maintenance_work_mem = '128MB';
 SET max_parallel_maintenance_workers = 2;
@@ -80,4 +79,3 @@ SELECT sift.verify('pw_idx', true);
 SELECT count(*) FROM pw WHERE body @@> 'w7';
 
 DROP TABLE pb, pw, ranked_ser, segs_ser;
-DROP EXTENSION pg_sift;

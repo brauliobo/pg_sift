@@ -1,7 +1,6 @@
 -- The zones and scope statistics a planning takes from the facts of an index are copies the planning owns until a later planning reads the facts again; no plan keeps them. A statement
 -- prepared and run on a generic plan, a plan kept by plpgsql, a cursor open across the re-read, and a plan with workers give the rows of the normal plan after each change that makes
 -- the next planning read the facts again (rows inserted, a merge, ANALYZE, ALTER INDEX SET, ALTER TABLE SET, COMMENT, REINDEX).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 -- Format 2 (with the test library the index is Format 2 on every run): the scope node reads Format 2 indexes.
@@ -144,4 +143,3 @@ SELECT after_change($$REINDEX INDEX zr_col$$) AS reindexed;
 DROP TABLE zr, tenant_scope;
 DROP FUNCTION normal_rows, window_q, scope_q, kept_window, kept_scope, prepared_rows, plan_has, kept_plans_same, cursor_across, after_change;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

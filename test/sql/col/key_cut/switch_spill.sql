@@ -1,7 +1,6 @@
 -- ALTER INDEX .. SET (key_cut) leaves the segments cut the old way, and a merge sorts their rows again. Rows that do not fit maintenance_work_mem are sorted
 -- by a sort that spills to temporary files (as a sort of the executor does), not held whole: the merge stops with no error, whatever the size of the input,
 -- and writes what it writes when the rows fit. The sizes here are small: maintenance_work_mem is lowered to 1 MB so that 30,000 rows do not fit (a row of the sort takes about 100 bytes).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
@@ -127,4 +126,3 @@ DROP TABLE rl;
 DROP FUNCTION sp_check(regclass), sp_churn(int), sp_segments(regclass);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

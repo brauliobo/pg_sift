@@ -2,7 +2,6 @@
 -- the cost of each path, the index path), and the index remembers the last answers. An answer holds while the
 -- directory of the index is the one it was computed from: a promotion, a merge or a new file (REINDEX) and a
 -- different query are estimated again
-CREATE EXTENSION pg_sift;
 
 CREATE FUNCTION plan_rows(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE
@@ -60,4 +59,3 @@ SELECT plan_rows('SELECT id FROM em WHERE body @@> ''delta''') < 300 AS after_va
 
 DROP FUNCTION promote_between(), plan_rows(text);
 DROP TABLE em;
-DROP EXTENSION pg_sift;

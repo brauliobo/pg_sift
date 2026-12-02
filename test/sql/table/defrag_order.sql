@@ -1,7 +1,6 @@
 -- The segments that are mostly dead are rewritten the most dead first: a pass that stops early (the byte budget of the background worker) has
 -- freed the most it could for the bytes it copied. A rewrite makes a new segment with the next generation, so the order of the generations of
 -- the rewritten segments is the order of the rewrites; each is told by the rows it keeps.
-CREATE EXTENSION pg_sift;
 -- Format 1: the generations of the segments a rewrite makes are Format 1
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
@@ -24,4 +23,3 @@ SELECT array_agg(rows ORDER BY gen) AS rows_by_rewrite, sum(dead_rows) AS dead_l
 	FROM sift.table_segments('od') WHERE kind = 'columns';
 SELECT grp, count(*) FROM od GROUP BY grp ORDER BY grp;
 DROP TABLE od;
-DROP EXTENSION pg_sift;

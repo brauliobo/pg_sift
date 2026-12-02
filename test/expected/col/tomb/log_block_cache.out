@@ -2,7 +2,6 @@
 -- answered from the scan, not from the log. The answer must be the log's: every case runs the same aggregate through the index and through the heap (the oracle), over rows
 -- updated and deleted since the last VACUUM, and says whether asks were served from what the scan kept. A mutant that keeps the answer of one block for another, or of an older
 -- snapshot, must give the oracle's rows no more.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log is Format 1.
 SET sift.test_create_format1 = on;
@@ -126,4 +125,3 @@ SELECT * FROM bc_chk('after VACUUM');
 DROP FUNCTION bc_chk(text), bc_answer(text);
 DROP TABLE bc;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

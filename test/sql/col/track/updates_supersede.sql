@@ -1,7 +1,6 @@
 -- An UPDATE of a row of a table whose sift_col index has track_changes writes a tombstone for the entry of the version it replaced, in the transaction and command of the update: the log
 -- holds exactly the addresses the updates of committed transactions left behind in the index, and the statement triggers of the option add the ones a delete and a change of the key
 -- leave. A HOT update, an insert and a COPY write none. The oracle is the heap: the address a row had before each statement.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log and the row queue of track_changes are Format 1.
 SET sift.test_create_format1 = on;
@@ -138,4 +137,3 @@ DROP FUNCTION log_matches();
 DROP FUNCTION log_entries();
 DROP TABLE t;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

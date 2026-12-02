@@ -1,7 +1,6 @@
 -- The rows an ordered index-only scan sorts itself (an order with compact chunks, or the ends only), the rows it keeps for a merge join's restore and the groups
 -- of an ordered pair are bounded by work_mem: the sort moves from arrays to a tuplesort that spills, the kept rows from an array to a temporary file, and the
 -- groups are merged as they are read. The rows are the heap's, in the order of the heap's sort, under the default work_mem and under 64 kB.
-CREATE EXTENSION pg_sift;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
@@ -87,4 +86,3 @@ SELECT sift.col_verify('pc_i', true);
 DROP FUNCTION check_all();
 DROP FUNCTION run(text, bool);
 DROP TABLE queries, oc, od, oe, pc, pb;
-DROP EXTENSION pg_sift;

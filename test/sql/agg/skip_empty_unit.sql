@@ -1,7 +1,6 @@
 -- A unit whose rows the executor's own conjuncts all reject (an expression of the zone cannot refuse, an OR the source cannot apply) is left after the
 -- conjuncts without reading the counts, owners and chunks of its element group. The answers stay those of the heap: a group by, a left lateral
 -- (rows with no element), a distinct count and an aggregate with no group, when some units, none or every unit is emptied.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 
@@ -42,4 +41,3 @@ RESET sift.enable_agg;
 DROP FUNCTION s_scan(text), s_diff(text);
 DROP TABLE s_q, ev;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

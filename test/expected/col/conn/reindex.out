@@ -1,6 +1,5 @@
 -- A parent index with a connected child index never loses its key journal: CREATE INDEX of the connection makes it, REINDEX and REINDEX CONCURRENTLY make it again for the index they
 -- build (the stamps of the old one are another lineage, so nothing derived before is read), and the child index depends on the parent index.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the connection stamps and journals are Format 1.
 SET sift.test_create_format1 = on;
@@ -132,4 +131,3 @@ DROP INDEX dim_a_col;
 DROP TABLE events, dim_a;
 DROP FUNCTION lineage_of(regclass);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

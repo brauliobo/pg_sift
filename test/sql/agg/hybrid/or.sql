@@ -2,7 +2,6 @@
 -- from one scan of the store and the matches they do not take follow, so no index on the other column is needed. Every result is compared with the same query that the hybrid node refuses
 -- (a volatile qual is added) and the node is read from EXPLAIN. The statements run on tables with committed, updated, inserted and deleted rows, and again in the transaction that changed them.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE oc_col (id int PRIMARY KEY, tenant int NOT NULL, category int NOT NULL, region text NOT NULL, body text NOT NULL);
 INSERT INTO oc_col
@@ -100,4 +99,3 @@ ROLLBACK;
 
 DROP TABLE oc_q, oc_col, oc_tbl;
 DROP FUNCTION oc_node, oc_cmp, oc_same;
-DROP EXTENSION pg_sift;

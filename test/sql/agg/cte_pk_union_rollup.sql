@@ -1,5 +1,4 @@
 -- Planner Track P5: scope_key_cte inlining, 1:1 FK-verified PK entity stripping and SELECT DISTINCT semi-scope.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -263,4 +262,3 @@ ORDER BY section, name COLLATE "C";
 DROP TABLE p5_cases;
 DROP FUNCTION parity_ok(text), plan_summary(text);
 DROP TABLE facts_null, facts_unval, facts, dims, entity_groups, entities;
-DROP EXTENSION pg_sift;

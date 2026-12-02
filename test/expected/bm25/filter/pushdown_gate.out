@@ -2,7 +2,6 @@
 -- enough documents to need it (the bound query is known when the scan starts): a rare query is answered by checking the
 -- filter after the ranker, a common one by the mask, and the rows, scores and ties are those of the literal query either way
 --
-CREATE EXTENSION pg_sift;
 -- 24000 rows, 'common' in 3 of 5, the 5% of the rows with grp = 7 spread over the heap; 'zzrare' in 3 rows
 CREATE TABLE fg (id int PRIMARY KEY, grp int, body text, pad text) WITH (autovacuum_enabled = off);
 INSERT INTO fg
@@ -85,4 +84,3 @@ SELECT fg_has_bitmap() AS bitmap_child;
 
 DROP FUNCTION fg_mask(text), fg_top(text), fg_lit(text), fg_has_bitmap();
 DROP TABLE fg;
-DROP EXTENSION pg_sift;

@@ -1,5 +1,4 @@
 -- EXPLAIN shows the plan of a correlated lookup under its node; the statement-level Settings and Query Identifier are printed once, at the top.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET compute_query_id = on;
@@ -34,4 +33,3 @@ SELECT * FROM explain_lines('VERBOSE, FORMAT JSON', '"Query Identifier"');
 SELECT * FROM explain_lines('VERBOSE, SETTINGS', 'Settings:');
 DROP FUNCTION explain_lines(text, text);
 DROP TABLE facts, lookup_values;
-DROP EXTENSION pg_sift;

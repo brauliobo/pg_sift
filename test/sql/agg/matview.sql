@@ -2,7 +2,6 @@
 -- (which writes the difference of the old and the new rows into the view). Every check prints the engine that answered and whether the rows are the twin's.
 -- requires: build col
 \set ON_ERROR_STOP on
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
@@ -73,4 +72,3 @@ SELECT * FROM checks();
 DROP MATERIALIZED VIEW mvt, mvh;
 DROP TABLE mb, md;
 DROP FUNCTION checks(), same(text);
-DROP EXTENSION pg_sift;

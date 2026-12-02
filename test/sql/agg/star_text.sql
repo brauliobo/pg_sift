@@ -2,7 +2,6 @@
 -- a row Top-N reads them on every pass of the dimensions as the groups do.
 -- Each statement returns what the same statement does with a volatile qual (the plan of PostgreSQL), and the plan column says whether the scan has a Search and Lookup Joins together.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE st_docs (id int PRIMARY KEY, tenant int NOT NULL, region int NOT NULL, body text NOT NULL);
 -- 120000 documents: half say common (60000 hits) and a twentieth say mid (6000 hits), for hit sets of different sizes
@@ -54,4 +53,3 @@ SELECT name, st_plan(q) AS plan, st_diff(q) AS diff FROM st_q ORDER BY name;
 SELECT region, count(*) FROM st_docs c WHERE c.body @@> 'mid' AND NOT EXISTS (SELECT 1 FROM st_acl a WHERE a.tenant_id = 1 AND a.item_id = c.id) GROUP BY region ORDER BY region;
 DROP FUNCTION st_plan(text), st_diff(text);
 DROP TABLE st_docs, st_acl, st_q;
-DROP EXTENSION pg_sift;

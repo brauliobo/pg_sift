@@ -1,7 +1,6 @@
 \set ON_ERROR_STOP on
 \pset format unaligned
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 
 CREATE TABLE pairs_a (member_id int, scope_key int, PRIMARY KEY (member_id, scope_key));
@@ -29,4 +28,3 @@ VACUUM facts;
 SELECT scope_name, dirty_keys FROM sift.scope_stats('facts') ORDER BY scope_ord;
 
 DROP TABLE facts, scope_source, pairs_a, pairs_b;
-DROP EXTENSION pg_sift;

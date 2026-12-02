@@ -1,7 +1,6 @@
 -- The shapes of the ClickBench queries and of the second analytical suite (a date-bucketed star join, a BM25 search with a facet), on 4,000 rows of the ClickBench columns:
 -- each one is planned with the column index (the node that runs it is named) and its answer is the one of the normal plan (sift.enable_agg off), so that a change of plan or of an
 -- answer in any of the core analytical patterns is a diff of this test and not a result of a benchmark.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
@@ -72,4 +71,3 @@ SELECT n, label, node_of(sql) AS node, answer_on(sql) = answer_off(sql) AS same_
 
 DROP FUNCTION node_of(text), answer_on(text), answer_off(text);
 DROP TABLE shapes, hits, regions;
-DROP EXTENSION pg_sift;

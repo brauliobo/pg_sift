@@ -1,6 +1,5 @@
 -- Parallel CREATE INDEX: the participants also write the segment, each a range of the terms; the leader
 -- stitches the ranges. The index is the one a serial build writes, byte for byte.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pageinspect;
 SET client_min_messages = warning;
 SET maintenance_work_mem = '64MB';
@@ -147,4 +146,3 @@ DROP FUNCTION layouts();
 DROP TABLE br;
 DROP FUNCTION idx_digest(regclass);
 DROP EXTENSION pageinspect;
-DROP EXTENSION pg_sift;

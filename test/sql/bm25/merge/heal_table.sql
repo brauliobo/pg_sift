@@ -1,6 +1,5 @@
 -- A healing merge on a sift_table (S119-02): the docs of a segment without positions are read again in the order of the segment, not
 -- through the read-ahead window of a promotion, and the merged segment decides its phrases from the positions as a fresh build does.
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 
 CREATE TABLE docs (id int, body text) USING sift_table;
@@ -20,4 +19,3 @@ SELECT count(*) AS beta_alpha FROM docs WHERE body @@> '"beta alpha"';
 SELECT sift.verify('docs_idx', true) IS NOT NULL AS verified;
 
 DROP TABLE docs;
-DROP EXTENSION pg_sift;

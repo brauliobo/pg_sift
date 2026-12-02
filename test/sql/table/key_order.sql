@@ -1,6 +1,5 @@
 -- The key_order option of a sift_table: VACUUM FULL writes the rows in the order of the key, the table says how far its rows are from it, and every
 -- other statement (CLUSTER by an index, a table without the option) is unchanged.
-CREATE EXTENSION pg_sift;
 -- Format 1: sift.table_layouts and the units per key of the column groups are Format 1; table/f2/key_order_check and table/f2/vacuum_full_key cover Format 2.0
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -102,4 +101,3 @@ SELECT (SELECT count(*) FROM (SELECT id, lag(id) OVER (ORDER BY ctid) AS prev FR
 
 DROP TABLE ko, ko_heap, ko_plain;
 DROP FUNCTION ko_err(text);
-DROP EXTENSION pg_sift;

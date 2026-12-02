@@ -1,6 +1,5 @@
 -- A rewrite of a Format 2.0 sift_table (VACUUM FULL, CLUSTER) writes its parts under the key order of the relation that survives it: its primary key, which the new heap does not have yet.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 
@@ -28,4 +27,3 @@ VACUUM FULL kt;
 SELECT count(*) AS check_problems_time_key FROM sift.check('kt'::regclass);
 
 DROP TABLE kv, kt;
-DROP EXTENSION pg_sift;

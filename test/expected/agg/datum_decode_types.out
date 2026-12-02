@@ -3,7 +3,6 @@
 -- columns of a sift_table. Every statement runs over the heap twin (the truth), the index and the table; each prints whether the three answer alike and whether the index and the table ran as Sift Aggregate.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
@@ -131,4 +130,3 @@ SELECT n, answer('dd', q) = answer('di', q) AS index_same, answer('dd', q) = ans
 DROP TABLE dd, di, dt, cases CASCADE;
 DROP FUNCTION answer(text, text), ran(text, text);
 DROP TYPE dd_color;
-DROP EXTENSION pg_sift;

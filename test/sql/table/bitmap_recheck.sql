@@ -1,6 +1,5 @@
 -- A bitmap heap scan of a sift_table (both formats) whose bitmap goes lossy (work_mem of 64kB) rechecks every row of a page it returns, not only the first: the rows of the
 -- vblocks are those of the qual, as the heap's are, through SELECT, UPDATE and DELETE.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE brc_h (id int PRIMARY KEY, tag int, v int);
@@ -60,4 +59,3 @@ DROP TABLE brc_slab;
 
 DROP TABLE brc_h, brc_f2, brc_f1;
 DROP FUNCTION brc_lossy(text);
-DROP EXTENSION pg_sift;

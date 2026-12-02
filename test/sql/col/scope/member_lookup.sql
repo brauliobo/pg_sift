@@ -1,6 +1,5 @@
 -- The members whose pairs changed since the scope summary are found by member key, and a text, varchar or uuid member is found as an integer one is, a long one (249 bytes) too: the read of the key
 -- takes them as the changes since the summary (Summary Coverage: Corrected with changes). Every read returns the rows of the join, through the scope node, through sift with sift.agg_scope off and through the normal plan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 -- the scope summary is Format 2.0 (its key store holds a member of up to 255 bytes); the testing library builds new indexes in Format 1.0 when told to
@@ -120,4 +119,3 @@ SELECT label, distinct_same(events, pairs, 11) FROM (VALUES
 DROP FUNCTION distinct_same(text, text, int);
 DROP FUNCTION patch_read(text, text, int);
 DROP TABLE i_events, i_pairs, t_events, t_pairs, v_events, u_events, u_pairs, l_events, l_pairs, x_events, x_pairs CASCADE;
-DROP EXTENSION pg_sift;

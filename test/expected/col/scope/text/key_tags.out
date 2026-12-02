@@ -1,7 +1,6 @@
 -- The journal of a scope relation tags each record with the scope key of its row, so that a read of one key is not charged for the pairs that changed in other keys. A text, varchar or uuid key is
 -- tagged by the word of its bytes, as an integer key is by its value: the scope summary reads a key whose pairs changed with the changes since it (Summary Coverage: Corrected with changes), and every other key as it is
 -- (clean). Each state (they accumulate) is read for each key: the rows are the heap's (sift.enable_agg = off), and the Scope Source and Summary Coverage of the node say how it read the key.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -146,4 +145,3 @@ DROP FUNCTION tag_states(text);
 DROP FUNCTION tag_read(text, text);
 DROP VIEW both_pairs;
 DROP TABLE facts, u_facts, pairs, var_pairs, u_pairs, grants, group_grants, memberships CASCADE;
-DROP EXTENSION pg_sift;

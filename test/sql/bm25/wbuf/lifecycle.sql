@@ -1,7 +1,6 @@
 -- Inserts land in write buffers, promotion and merge turn them into immutable ones,
 -- VACUUM clears liveness bits; verify checks every stage. The maintenance worker may promote
 -- on its own, so segment counts are only checked after merge.
-CREATE EXTENSION pg_sift;
 CREATE TABLE ml (id serial PRIMARY KEY, body text);
 CREATE INDEX ml_idx ON ml USING sift (body) WITH (write_buffer_limit = 64);
 
@@ -54,4 +53,3 @@ SELECT sift.verify('ru_idx', true);
 
 DROP TABLE ml, ru;
 DROP FUNCTION ml_state();
-DROP EXTENSION pg_sift;

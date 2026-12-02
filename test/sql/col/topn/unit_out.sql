@@ -1,7 +1,6 @@
 -- ORDER BY <column> LIMIT n over a sift_col index whose units hold every column of the output: the rows come from the units, no heap row is fetched
 -- (Heap Fetches 0), and they are the rows of the plain plan when the table has changed since the build: updates that move an output column (a new index
 -- entry), deletes, inserts that are still in the write buffer, an update of a column the index does not hold (a HOT chain), an aborted update, and a column that is NULL.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
@@ -64,4 +63,3 @@ SELECT * FROM uo_run();
 
 DROP TABLE uo;
 DROP FUNCTION uo_check(text), uo_run();
-DROP EXTENSION pg_sift;

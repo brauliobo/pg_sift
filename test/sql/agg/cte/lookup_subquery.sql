@@ -1,5 +1,4 @@
 -- The rows a lookup of a CTE yields are read down its plan, through the sub-selects it joins: a sub-select's paths belong to the range table of its own planner root.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE sites (id int PRIMARY KEY, kind int NOT NULL);
@@ -13,4 +12,3 @@ WITH ids AS MATERIALIZED (SELECT s.id FROM sites s WHERE s.id IN (1)),
 	rival AS (SELECT s.* FROM (SELECT DISTINCT t.id FROM sites t JOIN rivals r ON r.to_id = t.id JOIN base b ON b.id = r.from_id) c JOIN sites s ON s.id = c.id)
 SELECT b.id, (SELECT count(*) FROM rival) AS rivals FROM base b;
 DROP TABLE rivals, sites;
-DROP EXTENSION pg_sift;

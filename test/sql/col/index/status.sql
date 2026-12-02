@@ -1,7 +1,6 @@
 -- sift.col_index_status: the sizes, the dead rows, the write buffer and the reason a rewrite is due, from a fresh index through a DELETE and
 -- VACUUM to the rewrite, and only for the indexes whose table the caller can read. The statistics of the table (last VACUUM, rows changed) lag
 -- the statements and are the test of sift.col_maintenance_status's.
-CREATE EXTENSION pg_sift;
 -- Format 1: the segments and write buffer of sift.col_index_status are Format 1.
 SET sift.test_create_format1 = on;
 SET sift.test_col_net = off;	-- this test is of the dirty units and their rewrite (col_net_agg is of the sidecar VACUUM writes for them)
@@ -37,4 +36,3 @@ RESET ROLE;
 DROP ROLE cis_non;
 
 DROP TABLE cis;
-DROP EXTENSION pg_sift;

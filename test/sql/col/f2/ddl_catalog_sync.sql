@@ -1,7 +1,6 @@
 -- DDL that changes what the policies of a sift_table name: the TTL and the projections follow a renamed column, the TTL keeps its NOT NULL column, a projection keeps its columns, and the scope
 -- and connect options of other tables follow a renamed or moved pair table. Every check prints t.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET max_parallel_workers_per_gather = 0;
 
@@ -48,4 +47,3 @@ SELECT sift.table_get_option('facts', 'scope') AS scope_after_member_rename;
 
 DROP TABLE tt, facts, archive.pairs_v2;
 DROP SCHEMA archive;
-DROP EXTENSION pg_sift;

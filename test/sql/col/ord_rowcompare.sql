@@ -1,6 +1,5 @@
 -- (a, b) > ($1, $2) ORDER BY a, b LIMIT n reads a sift_col index of format major 2 as one range of its key: every ordered operator family carries the btree comparison function the executor wants
 -- for a row comparison (FUNCTION 1), so a fresh install and an update from 5.1 both give the planner the keyset page without an operator family written by hand. Every probe gives the rows of the heap.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET timezone = 'UTC';
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -88,4 +87,3 @@ EXECUTE rc_kp(18, 3);
 DEALLOCATE rc_kp;
 DROP FUNCTION rc_page(text, text, int, int, bool), rc_native(text, text), rc_explain(text);
 DROP TABLE rc_types, rc_int2, rc_int4, rc_int8, rc_date, rc_timestamp, rc_timestamptz, rc_text, rc_numeric, rc_float8, rc_uuid;
-DROP EXTENSION pg_sift;

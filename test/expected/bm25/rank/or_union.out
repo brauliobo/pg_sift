@@ -1,7 +1,6 @@
 -- The candidates of a ranked OR are the union of the groups its terms have in the block being scored: the ids a search returns, its k best scores
 -- and the k best scores of one that keeps every match are the ones computed from the text, for terms that sit in few, many and every superblock,
 -- before and after deletes and VACUUM.
-CREATE EXTENSION pg_sift;
 -- Two tables with the same terms: 20,000 rows of 900 bytes on about 2,100 heap pages (8 superblocks, as 200,000 narrow rows have; the groups of its pages have a mask of a few bytes) and
 -- 20,000 narrow rows on about 200 pages (the groups have a mask of 8 bytes or more, which the union reads in words). 'common' in every row, seven terms in 2,800, 500 terms in 40,
 -- 'rare' in 200, 'x y' in 1,500, 'early' in the first 30 rows, 'mid' in 41 rows, 'late' in the last 500; the terms with 2,000 rows or more are posting groups, the others lists.
@@ -94,4 +93,3 @@ DROP FUNCTION mk(text, int);
 DROP TABLE cases;
 DROP TABLE words;
 DROP TABLE wide, wide_tok, narrow, narrow_tok;
-DROP EXTENSION pg_sift;

@@ -1,5 +1,4 @@
 -- analyzer = keyword: the whole value is one term, folded like a word or kept byte for byte
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE k (id int, v text);
 INSERT INTO k VALUES (1, 'Alpha'), (2, 'alpha'), (3, 'CAFÉ'), (4, 'cafe'), (5, 'gamma delta'), (6, ''), (7, NULL),
@@ -68,4 +67,3 @@ SELECT sift.verify('k_fold');
 
 DROP TABLE k;
 DROP FUNCTION k_ids(text), k_ids_seq(text);
-DROP EXTENSION pg_sift;

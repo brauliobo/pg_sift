@@ -2,7 +2,6 @@
 -- rows on under 2% of the heap pages PostgreSQL skips the vacuuming of the indexes (ambulkdelete), so the index never learns that the rows are
 -- dead. The VACUUM of the index (amvacuumcleanup) finds the dead rows that hold the values and the pushdown is back; a unit that still has a live
 -- row with such a value keeps its flag. Plain VACUUM throughout (no INDEX_CLEANUP on). Every query runs with and without the pushdown.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -104,4 +103,3 @@ CREATE SCHEMA public;
 GRANT USAGE ON SCHEMA public TO PUBLIC;
 RESET client_min_messages;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The rows a transaction updates are flushed to the index of Format 2.0 when it commits, with the index expressions computed again from the heap: an expression that calls an SQL function
 -- (not inlined: a subselect with an aggregate) needs a snapshot, which the commit does not have unless the flush takes one. The UPDATE of rows that are still in the buffer of the index
 -- commits, and the index answers as the heap does.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -32,4 +31,3 @@ SELECT count(*), sum(g) FROM xp;
 DROP TABLE xp;
 DROP FUNCTION same(text);
 DROP FUNCTION norm(jsonb);
-DROP EXTENSION pg_sift;

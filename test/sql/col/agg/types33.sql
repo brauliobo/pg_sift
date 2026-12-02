@@ -2,7 +2,6 @@
 -- datum and SiftAgg reads it as a dictionary of datums, so a key, an aggregate, a conjunct, an OR, a FILTER or an expression is PostgreSQL's own
 -- function on the value (equality, hash and order are the type's; only a bit or varbit key, which has no hash, is grouped by image). Every query runs with and without the
 -- pushdown and the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the leaves, lanes and segment format minors this test reads are Format 1.
 SET sift.test_create_format1 = on;
@@ -143,4 +142,3 @@ DROP TABLE rt;
 DROP TABLE nt;
 DROP FUNCTION chk(text), shapes(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

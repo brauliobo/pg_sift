@@ -2,7 +2,6 @@
 -- (8 bytes a mark, however many marks the log held), and holds a chunk of them now: as many keys as half of maintenance_work_mem has bytes, the rest in a temp file in the same order, cleared a
 -- chunk at a time. The scope col_fold_keys stays under that half whatever the size of the log. The rows cleared, what is left of the log and what a scan reads are the same in one chunk (1 GB)
 -- and at the default.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log and its folds are Format 1.
 SET sift.test_create_format1 = on;
@@ -106,4 +105,3 @@ SELECT sift.col_verify('f16w_c') AS verifies_after_one_chunk;
 
 DROP TABLE census, f4, f8, f12, f16, f16w;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

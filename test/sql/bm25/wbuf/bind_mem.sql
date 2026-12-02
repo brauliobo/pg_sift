@@ -1,6 +1,5 @@
 -- A ranked scan over write buffer docs keeps the best tf of each scoring leaf a matching doc has, not a copy of the doc: 200 docs of 4000
 -- distinct terms each (about 8 MB of terms) bind in a few hundred kB, and score as before
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 CREATE TABLE w (id int, body text) WITH (autovacuum_enabled = off);
 CREATE INDEX w_idx ON w USING sift (body) WITH (write_buffer_limit = 65536);
@@ -14,4 +13,3 @@ SELECT scope, peak < 1024 * 1024 AS bounded FROM sift._test_mem_highwater() WHER
 RESET work_mem;
 DROP TABLE w;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

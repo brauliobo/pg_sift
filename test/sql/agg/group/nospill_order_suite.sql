@@ -1,5 +1,4 @@
 -- The grouping of an aggregate scan. The tests that were one file each, one segment for each, each in a schema of its own with the settings reset between them; every segment runs as its test did.
-CREATE EXTENSION pg_sift;
 
 -- >>> agg_group_nospill_count
 CREATE SCHEMA s1;
@@ -534,4 +533,3 @@ DROP SCHEMA s5 CASCADE;
 RESET client_min_messages;
 -- <<< agg_group_spill_order
 
-DROP EXTENSION pg_sift;

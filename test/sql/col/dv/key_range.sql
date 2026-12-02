@@ -1,6 +1,5 @@
 -- The lookup of the dead addresses of a statement reads the units of the partitions that may hold a key of the rows it deleted (col/f1/track/dv.c): the segments it opens are those of the keys between
 -- the least and the greatest of them, a statement that spans every key opens every segment, and rows without a key and rows that changed key end up as the heap says.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the deletion vectors of key ranges are Format 1 segments.
 SET sift.test_create_format1 = on;
@@ -73,4 +72,3 @@ DROP TABLE events;
 DROP FUNCTION segments();
 DROP FUNCTION same_as_heap();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

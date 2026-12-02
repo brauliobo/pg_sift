@@ -1,6 +1,5 @@
 -- EXPLAIN and EXPLAIN VERBOSE of every kind of Sift Window plan: the partitions read sorted by the keys and the order, sorted by the keys, put together in memory, DISTINCT ON,
 -- and a Sort, a projection or an outer query over the window output. PostgreSQL 18 prints a window function only under its WindowAgg; the scan prints it as the call.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET enable_seqscan = off;
@@ -51,4 +50,3 @@ SELECT * FROM win_plan('SELECT grp, id, count(*) OVER (PARTITION BY grp ORDER BY
 
 DROP TABLE we, wp, wg;
 DROP FUNCTION agg_rows, agg_pushed, win_plan;
-DROP EXTENSION pg_sift;

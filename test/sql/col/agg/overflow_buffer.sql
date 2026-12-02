@@ -1,7 +1,6 @@
 -- SiftAgg when a value the index cannot store (a JSON string in a float8 path, a text over its declared length) is written after the query was
 -- planned, or is still in the write buffer: the rows are the normal plan's, for a prepared statement with a generic plan too. A query that
 -- reads other leaves stays on the scan. Every query runs with and without the pushdown; the rows must be the same.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
@@ -73,4 +72,3 @@ DROP SCHEMA public CASCADE;
 CREATE SCHEMA public;
 GRANT USAGE ON SCHEMA public TO PUBLIC;
 RESET client_min_messages;
-DROP EXTENSION pg_sift;

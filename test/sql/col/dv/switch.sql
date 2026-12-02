@@ -2,7 +2,6 @@
 -- again under the new one (sift_col_dv_rekey), for the units it copies as they are, and carries the records of the units it cuts again to marks. The step here is a relocation, which copies
 -- every page of a segment (the units of the new generation are those of the old with the same numbers); the hook cuts unit 1 again, as a split of a partition that re-cuts one unit does.
 -- Every state is compared with the answer of the heap: records of a statement in progress, committed ones, and after the fold.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the deletion vectors of segments are Format 1.
 SET sift.test_create_format1 = on;
@@ -83,4 +82,3 @@ SELECT * FROM chk('folded after the second switch');
 DROP TABLE events;
 DROP FUNCTION chk(text), marks();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

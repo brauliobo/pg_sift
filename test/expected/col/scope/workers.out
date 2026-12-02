@@ -1,6 +1,5 @@
 -- A scope read with parallel workers allowed: the rows are those of the same read in one process, of the join without the scope node and of the plain plan, for integer, text and uuid keys and
 -- members, one path and two, in every state of the facts and the pairs; EXPLAIN says how the scope node read each and whether workers started, and a small read keeps one process.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET jit = off;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
@@ -218,4 +217,3 @@ SELECT (launched($q$SELECT kind, count(*) AS n FROM events e WHERE e.dim_a_id IN
 DROP FUNCTION state(text), run_form(text), launched(text), rows_md5(text);
 DROP VIEW pair_set;
 DROP TABLE forms, events, gevents, t_events, u_events, tenant_scope, grants, memberships, t_pairs, u_pairs CASCADE;
-DROP EXTENSION pg_sift;

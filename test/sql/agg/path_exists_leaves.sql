@@ -1,7 +1,6 @@
 -- doc @? 'strict $.k ? (@ == literal)' (or !=, the literal first, a nested path, a $var) and jsonb_path_exists(doc, .., silent => true) on the shredded leaves of a document: the scan
 -- decides each row from the JSON type of the leaf and its text or integer, without the document. A lax path, an order of numbers, a literal the leaf does not hold exactly
 -- and a NOT of the test keep the normal plan (a NULL test is not a false one there). Every document shape (no object, an array at the path, a number the leaf cannot hold, a JSON null, a missing key) gives what the heap gives.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 LOAD 'pg_sift';
 SET max_parallel_workers_per_gather = 0;
@@ -70,7 +69,6 @@ SELECT t.q, (scan_same(t.q)).* FROM (VALUES
 
 DROP TABLE analysis, paths;
 DROP FUNCTION scan_same(text);
-DROP EXTENSION pg_sift;
 RESET max_parallel_workers_per_gather;
 RESET seq_page_cost;
 RESET random_page_cost;

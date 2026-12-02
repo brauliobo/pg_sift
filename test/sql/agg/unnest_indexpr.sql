@@ -1,7 +1,6 @@
 -- Sift Aggregate over jsonb_to_recordset(index expression -> 'key'): the list of objects that a key of an index expression holds is read from the index (a column of the index is an expression, its leaves
 -- those of the key), the rows whose document the leaves cannot hold are evaluated from the heap row (the expression is evaluated, then the key taken), and the cast of a text element column runs in
 -- PostgreSQL's executor. Each statement runs with the cost settings of the coverage proofs (a page costs 10000) and with sift.enable_agg = off, and the rows must be the same.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET TimeZone = 'UTC';
@@ -156,4 +155,3 @@ SELECT failure('SELECT i.category, sum(i.score::float8) FILTER (WHERE i.score <>
 
 DROP TABLE stmts, ux, px;
 DROP FUNCTION same(text), failure(text), ux_norm(jsonb), ux_txt(jsonb);
-DROP EXTENSION pg_sift;

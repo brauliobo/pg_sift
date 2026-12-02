@@ -1,5 +1,4 @@
 -- The rollups of elements and rows and the wide keys of the column index held to the normal plan: every query gives the rows of the plain plan whichever units answer it from metadata.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 \set VERBOSITY terse
@@ -1797,4 +1796,3 @@ DROP PROCEDURE pa_settle();
 DROP FUNCTION pa_sum(text, int, int), pa_check(text, int, int), pa_plain(text, int, text), pa_rows(text, bool);
 DROP FUNCTION mig_same(text), mig_run(text, bool);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

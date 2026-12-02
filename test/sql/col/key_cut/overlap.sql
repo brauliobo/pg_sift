@@ -1,7 +1,6 @@
 -- The runs a build writes when the rows of the table outgrow the memory of its segment writer are each sorted by the key of a key_cut index, and each holds rows
 -- of every key: a lookup of one key reads a unit in each run. On an index larger than sift.vacuum_rewrite_limit runs as large as the partitions of a rewrite were
 -- taken for partitions, so nothing ever merged them: the rewrite is due while two of them overlap in the key, and cuts the key range into partitions that do not.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
 SET sift.test_create_format1 = on;
@@ -57,4 +56,3 @@ SELECT sift.col_maintain('ko_idx') AS rewritten_again;
 DROP TABLE ko;
 DROP FUNCTION ko_same(), ko_units(), ko_plan();
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

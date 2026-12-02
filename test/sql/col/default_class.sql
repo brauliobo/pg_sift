@@ -1,7 +1,6 @@
 -- A column of the default class sift.col_ops (what CREATE INDEX .. USING sift_col (col) gives) is read by the planner as the class of its type, so one plain index
 -- serves the aggregates and the filters that return rows (docs/COL-SCAN.md): equality, IN, range, LIKE 'abc%', IS NULL, index-only scans, for the types that have
 -- a class; a type that has none (an interval) and a column that names a class keep their behaviour. The rows are the heap's in every case.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
 
@@ -74,4 +73,3 @@ SELECT dc_rows('d = date ''2000-01-01'' + 4999 AND small < 3000', true) = dc_row
 
 DROP TABLE dc, dc_q;
 DROP FUNCTION dc_scan(text, text), dc_rows(text, bool);
-DROP EXTENSION pg_sift;

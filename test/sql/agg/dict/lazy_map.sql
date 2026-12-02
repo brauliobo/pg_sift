@@ -1,7 +1,6 @@
 -- The ids of a dictionary's entries (the key of a group by a text column, the values count(DISTINCT) counts) are made when a tuple first reads the entry, not for the whole
 -- dictionary at the start of the statement. The rows must be those of the normal plan with NULLs, empty strings, long strings, a dictionary of one entry, codes that
 -- the first chunk does not read (the later ones do) and groups that only a filter keeps.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -37,4 +36,3 @@ EXPLAIN (COSTS OFF) SELECT word, count(*) FROM ev GROUP BY 1;
 DROP FUNCTION same(text);
 DROP TABLE ev;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

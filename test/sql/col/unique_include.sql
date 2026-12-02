@@ -1,6 +1,5 @@
 -- sift_col (format major 2): INCLUDE columns and UNIQUE indexes. An INCLUDE column is stored and returned like a key column and is no key; a unique index refuses a second live row of a key at the
 -- build and at each write (23505), waits for the transaction of a row that is not out of doubt, and knows NULLs as PostgreSQL does (distinct unless NULLS NOT DISTINCT).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_maintenance_workers = 0;
 SET max_parallel_workers_per_gather = 0;
@@ -235,4 +234,3 @@ CREATE TABLE ur_dup AS SELECT * FROM ur WHERE id = 7;
 INSERT INTO ur SELECT * FROM ur_dup;
 SELECT count(*) FROM ur WHERE id = 7;
 DROP TABLE ur, ur_dup, u;
-DROP EXTENSION pg_sift;

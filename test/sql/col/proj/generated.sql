@@ -1,7 +1,6 @@
 -- A value derived once, as a stored generated column of the table, is an ordinary column to a sift_col index: the aggregate scan reads it as a leaf (group by, filter, sums), an
 -- index-only scan returns it, a projection names it like any column, and the rows follow the updates of the column it derives from. A query that repeats the expression instead
 -- of naming the column does not use that leaf.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -41,4 +40,3 @@ SELECT count(*) AS stale_values FROM events WHERE bucket <> qty / 10;
 DROP TABLE events, classes;
 TRUNCATE sift.projections;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

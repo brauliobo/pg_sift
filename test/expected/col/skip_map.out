@@ -2,7 +2,6 @@
 -- scan and are not begun. The rows are those of the normal plan, and the units read and pruned are counted as a begin over each would count them, for a table
 -- that stays in order and for one with stray rows (every 50th row has the k of a far unit, as between two pg_repack runs: each stray row keeps its unit alive
 -- for a request on its k, and nothing more). A page holds one row, so unit n holds the rows 256 * n .. 256 * n + 255 (k = n, except the stray rows).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the units, superblocks and small-set summaries it counts are those of Format 1.
 SET sift.test_create_format1 = on;
@@ -94,4 +93,3 @@ SELECT t, a, n, cond, s.* FROM (VALUES ('sm_o'), ('sm'), ('sm_z')) tt(t), (VALUE
 DROP FUNCTION same(text, text, text), units_of(text);
 DROP TABLE sm_q, sm, sm_o, sm_z;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

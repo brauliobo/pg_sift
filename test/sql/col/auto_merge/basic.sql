@@ -2,7 +2,6 @@
 -- spread over the table puts a dead row in every unit while far fewer than dead_rewrite_pct percent of the rows are dead, so VACUUM rewrites nothing.
 -- The rule is on what a rewrite changes: units with a dead row, units listed per superblock covered, rows
 -- in the write buffer. Nothing starts the rewrite but sift.col_maintain; the end state after it is the one of a REINDEX of the same table, and the answers never change.
-CREATE EXTENSION pg_sift;
 -- Format 1: the dirty units the rewrite takes are Format 1.
 SET sift.test_create_format1 = on;
 SET sift.test_col_net = off;	-- this test is of the dirty units and their rewrite (col_net_agg is of the sidecar VACUUM writes for them)
@@ -163,4 +162,3 @@ DROP FUNCTION fa_state(text);
 DROP FUNCTION fa_index(regclass);
 DROP FUNCTION fa_due(regclass, numeric, numeric);
 DROP PROCEDURE fa_churn(int);
-DROP EXTENSION pg_sift;

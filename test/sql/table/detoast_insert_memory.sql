@@ -1,6 +1,5 @@
 -- INSERT ... SELECT of toasted rows into a published sift_table: each row is detoasted to be written and logged, and the detoasted values go with the row. The memory of
 -- the statement stays flat whatever the rows it inserts (it held every value it detoasted until the statement ended: 4 MB here, 40 GB for a load of 40 GB).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 
@@ -37,4 +36,3 @@ SELECT count(*), sum(length(body)) FROM dtm_f1;
 DROP PUBLICATION dtm_pub;
 DROP TABLE dtm_f2, dtm_f1, dtm_src, dtm_peak;
 DROP FUNCTION dtm_note();
-DROP EXTENSION pg_sift;

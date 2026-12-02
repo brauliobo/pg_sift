@@ -1,6 +1,5 @@
 -- A statement that rewrites a sift_table (SET TABLESPACE, SET UNLOGGED, SET LOGGED) sees the rows the transaction wrote before it: the inserts, the updates and, but for SET TABLESPACE, the deletes it
 -- staged are in the table that the rewrite leaves, and the ones that follow it too.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET allow_in_place_tablespaces = on;
 CREATE TABLESPACE rewrite_ts LOCATION '';
@@ -34,4 +33,3 @@ SELECT count(*), sum(quantity), count(*) FILTER (WHERE id = 9) AS deleted, max(q
 
 DROP TABLE orders;
 DROP TABLESPACE rewrite_ts;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- the range of the values. Evaluating the expression for every value of the range costs a thousand instructions a value: a unit whose few rows are spread over many values (a
 -- tenant's hundreds of rows over years of days) evaluates the expression for the distinct values of its rows in a hash that lives for the unit, and leaves the table to the units that
 -- fill it. The groups are those of the plain plan, the NULL rows too (also for an expression that gives a value for NULL), whatever unit takes the hash and whatever the table holds.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -31,4 +30,3 @@ SELECT * FROM same_rows('SELECT coalesce(d, date ''2000-01-01'') AS k, count(*) 
 DROP FUNCTION same_rows(text);
 DROP TABLE gs_facts;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

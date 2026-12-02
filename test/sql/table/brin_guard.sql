@@ -1,5 +1,4 @@
 -- BRIN indexes on sift_table are rejected on CREATE INDEX ... USING brin and ALTER TABLE ... SET ACCESS METHOD sift_table (both Format 1 and Format 2.0).
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 SET client_min_messages = warning;
 
 CREATE TABLE items_f2 (k int, v int) USING sift_table;
@@ -53,4 +52,3 @@ BEGIN
 END $$;
 
 DROP TABLE items_f2, items_heap;
-DROP EXTENSION pg_sift;

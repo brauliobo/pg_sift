@@ -1,6 +1,5 @@
 -- A build opens the tombstone log of an index only when it reads the column format of the log: a log of a newer format may hold records an older build would not keep when it
 -- appended, so the older build stops with an error and a hint instead (sift.test_col_log_max_read stands in for the older build).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log and its column format are Format 1.
 SET sift.test_create_format1 = on;
@@ -40,4 +39,3 @@ SELECT count(*) AS entries FROM sift._test_col_log_entries('t_c');
 
 DROP TABLE t;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

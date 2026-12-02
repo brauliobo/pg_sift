@@ -222,7 +222,7 @@ start() {
 		EOF
 	fi
 	reset_auto_conf "$DATA"
-	( sanitizer_env; pg_ctl -D "$DATA" -l "$TMP/postgres.log" -o "$(tree_options)" -w start >/dev/null )
+	( sanitizer_env; pg_ctl -D "$DATA" -l "$TMP/postgres.log" -o "-p $PORT $(tree_options)" -w start >/dev/null )
 	createdb -U postgres "$DB" 2>/dev/null || true
 	leak_baseline "$DATA"
 }
@@ -232,12 +232,16 @@ stop() {
 	PGUSER=postgres leak_end "$DATA" "$TMP" pg_ctl -D "$DATA" -m fast -w stop >/dev/null
 }
 
-# run CMD...: start, CMD with the libpq environment of the cluster, stop; the leak gate of stop fails the run
+# run CMD... | TEST...: start, run CMD with the libpq environment (or regress TEST... when $1 names a test/sql/*.sql), stop; the leak gate of stop fails the run
 run() {
 	local rc=0
 	export SIFT_PORT=$((PORT + 1))
 	"$0" start || return 1
-	( eval "$("$0" env)"; "$@" ) || rc=$?
+	if (( $# >= 1 )) && [[ -f "${SIFT_REGRESS_DIR:-$REPO/test}/sql/$1.sql" ]] && ! command -v "$1" >/dev/null 2>&1; then
+		"$0" regress "$@" || rc=$?
+	else
+		( eval "$("$0" env)"; "$@" ) || rc=$?
+	fi
 	"$0" stop || rc=1
 	return $rc
 }
@@ -255,17 +259,75 @@ ready() {
 	return 1
 }
 
-# clean: drops every database but the template ones, postgres and the test database: what a job created
+# clean: drops every database but the template ones, postgres, tpl_sift and the test database: what a job created
 clean() {
 	local d
 	ready || return 1
-	for d in $(psql -U postgres -d postgres -X -qAt -c "SELECT datname FROM pg_database WHERE datname NOT IN ('postgres', 'template0', 'template1', '$DB')"); do
+	for d in $(psql -U postgres -d postgres -X -qAt -c "SELECT datname FROM pg_database WHERE datname NOT IN ('postgres', 'template0', 'template1', 'tpl_sift', '$DB')"); do
 		dropdb -U postgres --force "$d"
 	done
 	psql -U postgres -d postgres -X -qAt -c CHECKPOINT >/dev/null   # the WAL of the job goes with its databases (no recycling: a checkpoint removes it; scripts/ci.sh counts the cluster in the scratch of the lane)
 }
 
-# regress [TEST...]: without names, make installcheck (the Makefile's database and test list). With names, ONE pg_regress run for all of them in one
+# test_needs_preinstall TEST: 0 when TEST runs against a database with pg_sift pre-installed (no CREATE/DROP EXTENSION pg_sift in its SQL),
+# 1 when it manages the extension itself, tests lifecycle/roles, or belongs to a custom SIFT_REGRESS_DIR fixture directory.
+test_needs_preinstall() {
+	local f="$REPO/test/sql/$1.sql"
+	[[ -z ${SIFT_REGRESS_DIR:-} && -f $f ]] || return 1
+	case $1 in core/ext_recreate|core/roles/*|bm25/reference) return 1 ;; esac
+	! grep -iE '^[[:space:]]*((CREATE|DROP)[[:space:]]+EXTENSION[[:space:]].*pg_sift([^_a-z0-9]|$)|CREATE[[:space:]]+EXTENSION[[:space:]].*pg_sift_test.*CASCADE)' "$f" >/dev/null 2>&1
+}
+
+# ensure_tpl_sift: lazily create tpl_sift once per cluster with pg_sift installed, so pre-installed batches clone it via FILE_COPY instead of running CREATE EXTENSION per test.
+ensure_tpl_sift() {
+	local has tmpdb
+	has=$(psql -U postgres -d postgres -X -qAt -c "SELECT 1 FROM pg_database WHERE datname = 'tpl_sift'" 2>/dev/null || true)
+	[[ $has != 1 ]] || return 0
+	(
+		exec 9>"$TMP/tpl_sift.lock"
+		if command -v flock >/dev/null 2>&1; then flock 9; fi
+		has=$(psql -U postgres -d postgres -X -qAt -c "SELECT 1 FROM pg_database WHERE datname = 'tpl_sift'" 2>/dev/null || true)
+		[[ $has != 1 ]] || exit 0
+		tmpdb=tpl_sift_init_$$
+		psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 \
+			-c "DROP DATABASE IF EXISTS $tmpdb" \
+			-c "CREATE DATABASE $tmpdb TEMPLATE template0" >/dev/null || exit 1
+		if ! psql -U postgres -d "$tmpdb" -X -qAt -v ON_ERROR_STOP=1 -c "CREATE EXTENSION pg_sift" >/dev/null; then
+			dropdb -U postgres --force --if-exists "$tmpdb" >/dev/null 2>&1 || true
+			exit 1
+		fi
+		leak_wait_backends "$DATA" "$tmpdb" || true
+		psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 \
+			-c "ALTER DATABASE $tmpdb RENAME TO tpl_sift" >/dev/null
+	)
+}
+
+# create_preinstalled_db DB: clone tpl_sift via STRATEGY FILE_COPY (PG15+, works on PG17/18/19) with pg_regress's locale settings and
+# session_preload_libraries = 'pg_sift' so GUC lookups (SHOW, pg_settings, current_setting) see pg_sift before the first sift function call.
+create_preinstalled_db() {
+	local db=$1
+	ensure_tpl_sift || return 1
+	psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 \
+		-c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" \
+		-c "CREATE DATABASE \"$db\" TEMPLATE tpl_sift STRATEGY FILE_COPY" \
+		-c "ALTER DATABASE \"$db\" SET lc_messages TO 'C'; ALTER DATABASE \"$db\" SET lc_monetary TO 'C'; ALTER DATABASE \"$db\" SET lc_numeric TO 'C'; ALTER DATABASE \"$db\" SET lc_time TO 'C'; ALTER DATABASE \"$db\" SET bytea_output TO 'hex'; ALTER DATABASE \"$db\" SET timezone_abbreviations TO 'Default'; ALTER DATABASE \"$db\" SET session_preload_libraries TO 'pg_sift'" >/dev/null
+}
+
+# all_regress_tests: every test/sql/*.sql eligible for the current SIFT_TESTING setting (mirrors Makefile REGRESS filtering)
+all_regress_tests() {
+	local t p pats=()
+	if [[ -z $SIFT_TESTING && -f $REPO/scripts/build/testing-regress.mk ]]; then
+		while IFS= read -r p; do [[ -z $p ]] || pats+=("$p"); done < <(sed -En 's/^TESTING_REGRESS \+?= //p' "$REPO/scripts/build/testing-regress.mk" | tr ' ' '\n')
+	fi
+	for t in $(cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./||; s|\.sql$||' | LC_ALL=C sort); do
+		if (( ${#pats[@]} )); then
+			for p in "${pats[@]}"; do [[ $t == ${p//%/*} ]] && continue 2; done
+		fi
+		printf '%s\n' "$t"
+	done
+}
+
+# regress [TEST...]: without names, every test eligible for the build. With names, ONE pg_regress run per mode (pre-installed pg_sift from tpl_sift vs clean DB) in one
 # fresh database (contrib_regression_<first>, the output in $TMP/regress/<first>), then ONE look at the server log (leak_after) and ONE at what the
 # run left in the database (scripts/run/leftovers.sql; scripts/run/leftovers.allow gives the objects a test may leave, and why). A run that finds a leak or a
 # leftover is cut in halves, each in a fresh database, until the single tests that fail are named; a run that only differs runs the tests that differ alone (name_failures):
@@ -273,7 +335,17 @@ clean() {
 # regression.diffs and report): a cut keeps its output in $TMP/regress/cut/ and drops its database at once, so that a batch of failures does not fill the scratch
 # directory of the lane (the watchdog of scripts/ci/scratch.sh stops every server of the run when it passes its cap).
 regress() {
-	if (( ! $# )); then make -C "$REPO" USE_PGXS=1 installcheck PGUSER=postgres; return; fi
+	if (( ! $# )); then set -- $(all_regress_tests); fi
+	local t pre=() clean=() rc=0
+	for t in "$@"; do
+		if test_needs_preinstall "$t"; then pre+=("$t"); else clean+=("$t"); fi
+	done
+	if (( ${#pre[@]} )); then REGRESS_PREINSTALL=1 regress_mode "${pre[@]}" || rc=1; fi
+	if (( ${#clean[@]} )); then REGRESS_PREINSTALL= regress_mode "${clean[@]}" || rc=1; fi
+	return $rc
+}
+
+regress_mode() {
 	batch_run "$@" && return 0
 	if (( $# == 1 )); then batch_report "$(batch_key "$1")" "$1"; return 1; fi
 	name_failures "$@"
@@ -361,8 +433,13 @@ batch_checks() {
 	shift 2
 	out=$TMP/regress/$key report=$TMP/regress/$key.report unit=regress-${key//\//-}
 	mkdir -p "$(dirname "$out")"; : >"$report"
+	if [[ -n ${REGRESS_PREINSTALL:-} ]]; then
+		ensure_tpl_sift 2>>"$report" || return 1
+	fi
 	leak_before "$unit" "$TMP/postgres.log"
-	if ! if [[ -n ${REGRESS_CUT:-} ]]; then pg_regress "$out" "$db" "$@" >/dev/null; else pg_regress "$out" "$db" "$@"; fi; then
+	if [[ -n ${REGRESS_PREINSTALL:-} ]] && ! create_preinstalled_db "$db" 2>>"$report"; then
+		rc=1
+	elif ! if [[ -n ${REGRESS_CUT:-} ]]; then pg_regress "$out" "$db" "$@" >/dev/null; else pg_regress "$out" "$db" "$@"; fi; then
 		rc=1; cat "$out/regression.diffs" >>"$report" 2>/dev/null
 	fi
 	leak_after "$unit" "$DATA" "$db" 2>>"$report" || { rc=1; echo "not ok - leaks memory or resources" >>"$report"; }
@@ -404,12 +481,17 @@ cut_batch() {
 }
 
 # db_left DB: what scripts/run/leftovers.sql finds in DB (the objects of the database, not those of the cluster)
-db_left() { psql -U postgres -d "$1" -X -qAt -v cluster=off -f "$REPO/scripts/run/leftovers.sql"; }
+db_left() {
+	local pre=off
+	[[ -z ${REGRESS_PREINSTALL:-} ]] || pre=on
+	psql -U postgres -d "$1" -X -qAt -v cluster=off -v preinstalled="$pre" -f "$REPO/scripts/run/leftovers.sql"
+}
 
-# pg_regress OUTDIR DB TEST...: pg_regress in a database it creates, the output in a fresh OUTDIR
+# pg_regress OUTDIR DB TEST...: pg_regress in a database it creates (or uses when REGRESS_PREINSTALL=1), the output in a fresh OUTDIR
 pg_regress() {
-	local out=$1 db=$2 t
+	local out=$1 db=$2 t extra=()
 	shift 2
+	[[ -z ${REGRESS_PREINSTALL:-} ]] || extra=(--use-existing)
 	rm -rf "$out" && mkdir -p "$out"
 	for t; do [[ $t != */* ]] || mkdir -p "$out/results/${t%/*}"; done
 	# SIFT_FRESH: a psql that connects anew before every statement outside a transaction (scripts/run/fresh-psql.py) stands first in PATH, in this subshell only
@@ -420,19 +502,25 @@ pg_regress() {
 			FRESH_PSQL=$(command -v psql)
 			export FRESH_PSQL FRESH_STATS=$out/fresh-stats PATH=$TMP/fresh-bin:$PATH
 		fi
-		PGUSER=postgres "$(dirname "$(pg_config --pgxs)")/../test/regress/pg_regress" --inputdir="${SIFT_REGRESS_DIR:-$REPO/test}" --outputdir="$out" --bindir= --dbname="$db" "$@"
+		PGUSER=postgres "$(dirname "$(pg_config --pgxs)")/../test/regress/pg_regress" --inputdir="${SIFT_REGRESS_DIR:-$REPO/test}" --outputdir="$out" --bindir= --dbname="$db" "${extra[@]}" "$@"
 	)
 }
 
 # leftovers [TEST...]: each test alone in a database of its own (all of test/sql without names); prints "TEST: object" for what it left behind
 # (scripts/run/leftovers.sql: relations, functions, types, schemas, extensions, roles, ALTER SYSTEM...) and exits 1 when any test left something
 leftovers() {
-	local t safe db bad=0 before now left
+	local t safe db bad=0 before now left REGRESS_PREINSTALL=
 	(( $# )) || set -- $(cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./||; s|\.sql$||' | LC_ALL=C sort)
-	cluster_left() { psql -U postgres -d postgres -X -qAt -v cluster=on -f "$REPO/scripts/run/leftovers.sql" | { grep -E '^(role|ALTER SYSTEM) ' || true; }; }
+	cluster_left() { psql -U postgres -d postgres -X -qAt -v cluster=on -v preinstalled=off -f "$REPO/scripts/run/leftovers.sql" | { grep -E '^(role|ALTER SYSTEM) ' || true; }; }
 	before=$(cluster_left)
 	for t in "$@"; do
 		safe=$(safe_id "$t") db=contrib_regression_$safe
+		if test_needs_preinstall "$t"; then
+			REGRESS_PREINSTALL=1
+			create_preinstalled_db "$db" >/dev/null 2>&1 || echo "$t: FAILED to prepare preinstalled database"
+		else
+			REGRESS_PREINSTALL=
+		fi
 		pg_regress "$TMP/regress/$safe" "$db" "$t" >/dev/null 2>&1 || echo "$t: FAILED, what it left may come from that (diffs in $TMP/regress/$safe)"
 		now=$(cluster_left)
 		left=$(db_left "$db"; grep -vxFf <(echo "$before") <<<"$now" || true)

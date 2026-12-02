@@ -1,6 +1,5 @@
 -- Arms of a UNION ALL that differ only in the reason their scan has no workers (EXPLAIN VERBOSE: Parallel Restriction) are still one pass: the reason is text for
 -- EXPLAIN, not part of the shape the arms must share. The widest arm sorts its aggregate inputs in one process, the others have too few granules for workers.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 2;
@@ -39,4 +38,3 @@ SELECT sift_helpers.agg_arms_in_one_pass(string_agg(q, ' UNION ALL ' ORDER BY n)
 DROP FUNCTION reason(text);
 DROP TABLE arms, ev;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

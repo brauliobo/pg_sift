@@ -1,6 +1,5 @@
 -- The units that deletion records end rows of cost the scans that read them what their fold would spare (col/f1/scan/dvec.c): the reads pay for the fold of the records as they do for marks,
 -- and the fold is due when what they paid comes to half of what it costs (col/f1/maint/fold.c). The fold of records is priced by the rows they name, not by one mark for each record.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log and the reads it pays are Format 1.
 SET sift.test_create_format1 = on;
@@ -31,4 +30,3 @@ SELECT (SELECT count(*) FROM sift._test_col_log_records('r_c')) AS records_after
 SELECT count(*) = :count AND sum(v) = :sum AS same_rows FROM r WHERE g = 3;
 DROP TABLE r;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

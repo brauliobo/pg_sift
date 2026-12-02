@@ -1,7 +1,6 @@
 -- A statement with no aggregate, group, window, DISTINCT or top-N shape is planned as PostgreSQL plans it: sift.agg_planner has nothing to rewrite or cost for it, and the checks it makes of
 -- the statement (the column indexes of its tables, the calls it could rewrite) read a cache or nothing at all. The plan of each of the 20 statements below is the same with sift.enable_agg
 -- on and off, and the statements that have a shape of the scan (aggregates, groups, a top-N, DISTINCT ON, a set of keys) still run in it.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE ft (id int PRIMARY KEY, g int NOT NULL, a int, note text NOT NULL, doc jsonb) WITH (autovacuum_enabled = false);
@@ -70,4 +69,3 @@ SELECT name, in_scan(q) AS in_scan FROM scan_q ORDER BY ord;
 
 DROP FUNCTION plan_text(text), plan_same(text), in_scan(text);
 DROP TABLE plain_q, scan_q, ft, fd;
-DROP EXTENSION pg_sift;

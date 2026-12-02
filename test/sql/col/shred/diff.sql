@@ -2,7 +2,6 @@
 -- jsonb_array_elements / jsonb_typeof and the jsonb casts decides every slot and list, for clean and for dirty documents (wrong
 -- types, wrong shapes, out of range numbers, long text); clean documents are also compared with jsonb_to_recordset,
 -- jsonb_path_query and SQL aggregates, and the kernel summaries with SQL aggregates of the slots.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SELECT setseed(0.4242);
 \set ndocs 1500
@@ -316,4 +315,3 @@ DROP TABLE docs, got, want, cols, ovf_got, ovf_want, piv, rec, summ, summ_want;
 DROP FUNCTION rint(bigint, bigint), pick(text[]), gv(text, bool), el(jsonb), obj(VARIADIC jsonb[]), odd(jsonb, bool), noise(int), arr_of(int, text, bool), gen(bool),
 	walk(jsonb, VARIADIC text[]), fit(jsonb, bool, text), lst(jsonb, bool, text), efield(jsonb, text, text), oracle(jsonb);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

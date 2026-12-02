@@ -1,6 +1,5 @@
 -- The join flips and the probe rewrites of src/agg/plan and src/agg/flat (invert, partial, probe), one segment each, in a schema of its own: anti joins, the child-first gate,
 -- disabled-node ranking, the scan side of an inner join, LEFT JOIN child scans, partial joins, btree probes (also partial and unvacuumed) and sift_table probes. Replaces ten tests.
-CREATE EXTENSION pg_sift;
 -- >>> agg_anti_flip
 CREATE SCHEMA s1;
 GRANT USAGE ON SCHEMA s1 TO PUBLIC;
@@ -1270,4 +1269,3 @@ SET client_min_messages = warning;
 DROP SCHEMA s10 CASCADE;
 RESET client_min_messages;
 -- <<< agg_probe_unvacuumed
-DROP EXTENSION pg_sift;

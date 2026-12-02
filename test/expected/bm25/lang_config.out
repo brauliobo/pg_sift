@@ -2,7 +2,6 @@
 -- stems, the same stop words dropped, stop words keeping their position), for German, French, Spanish, Russian, English,
 -- 'simple' and a configuration created here; phrases, prefixes, maintenance, INCLUDE columns and builds with workers
 -- answer as to_tsvector @@ (plain|phrase)to_tsquery does.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 CREATE TEXT SEARCH CONFIGURATION lang_de2 (COPY = pg_catalog.german);
 CREATE TABLE lw (cfg text, w text);
@@ -516,4 +515,3 @@ SELECT sift.verify('dw_idx', true);
 DROP SCHEMA public CASCADE;
 CREATE SCHEMA public;
 GRANT USAGE ON SCHEMA public TO PUBLIC;
-DROP EXTENSION pg_sift;

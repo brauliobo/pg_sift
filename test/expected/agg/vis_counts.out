@@ -1,7 +1,6 @@
 -- The planner reads the visibility map of a table twice for its statistics (the all-visible pages, and the superblocks whose pages all are: the units that
 -- pre-aggregates may answer) and once more for the stamp that tells whether the facts it kept are stale: one pass over the map counts both. The function
 -- sift._test_vis_counts gives {all-visible pages, clean superblocks} by that pass, and the same two numbers page by page from visibilitymap_get_status.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 -- wide rows: a few per page, so the table has hundreds of pages and several superblocks (256 pages), the last one partial
@@ -124,4 +123,3 @@ SELECT * FROM vc_check('default kernel');
 DROP FUNCTION vc_check;
 DROP TABLE vc_t;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

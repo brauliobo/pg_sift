@@ -1,6 +1,5 @@
 -- count(*) over the index (Sift BM25 Count): visibility map pages from bitmaps, other pages through
 -- the heap, equal to a sequential count under dead, deleted and aborted rows
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE c (id int PRIMARY KEY, body text, grp int);
 INSERT INTO c SELECT i, (ARRAY['quick brown fox', 'lazy dog', 'the quick fox', 'brown dog', 'fox'])[1 + i % 5]
@@ -95,4 +94,3 @@ SELECT * FROM all_same();
 
 DROP TABLE c CASCADE;
 DROP FUNCTION via_scan(text), sift_plan(text), all_same();
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The write buffer of a BM25 index in format 6 (SIFT_WBUF_FORMAT_WIDE) has a bloom of 8,192 bits for each full page, filled when the page is full, where format 0 has 256 bits for
 -- the page, which a page of 120 terms a document fills: a term in no document of the buffer then reads every page. The rows are those of the buffer of format 0, of a buffer being appended to
 -- (its pages have the small bloom), of the segments after the promotion, and of the heap; a buffer keeps the format it was opened with, and VACUUM, verify and deletes read both.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
@@ -71,4 +70,3 @@ SELECT sift.verify('ww_body'), sift.verify('wn_body');
 DROP FUNCTION ww_doc(int), ww_walk(text, text), ww_rows(text, text);
 DROP TABLE ww, wn, ww_q;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

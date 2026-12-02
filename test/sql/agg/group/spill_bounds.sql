@@ -2,7 +2,6 @@
 -- and the strings of MIN and MAX of text leave the memory with the groups, so that the table spills as often as the groups of integer keys do; a spill is read back one partition at a time
 -- and the only thing the statement writes but for the partitions that do not fit the memory, which are split once, so that a LIMIT writes no more than the full statement and the temp_file_limit is that of the spill; an aggregate whose groups the planner
 -- underestimated spills instead of stopping; the values of percentile_cont over the elements of a JSON array are the values of PostgreSQL's aggregate; no file is left in the temporary directory.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET statement_timeout = '120s';
 SET client_min_messages = warning;
@@ -244,4 +243,3 @@ FROM ((TABLE got EXCEPT ALL TABLE pg_parallel) UNION ALL (TABLE pg_parallel EXCE
 DROP VIEW parallel_strings, string_groups;
 DROP FUNCTION sift_string_plan(text);
 DROP TABLE pg_parallel, pg_groups, pg_states, sift_states, strings;
-DROP EXTENSION pg_sift;

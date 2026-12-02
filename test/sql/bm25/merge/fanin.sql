@@ -1,5 +1,4 @@
 -- merge_fanin: segments of a tier that trigger a merge (default 4, 2 to 32), read at merge time: ALTER INDEX, no REINDEX.
-CREATE EXTENSION pg_sift;
 SET enable_seqscan = off;
 CREATE TABLE mf (id serial, body text) WITH (autovacuum_enabled = off);
 INSERT INTO mf (body) SELECT 'k' || (i % 7) || ' g' || (i % 1000) || ' common' FROM generate_series(1, 6000) i;
@@ -49,4 +48,3 @@ SELECT count(*) AS fanins, bool_and(segments < fanin) AS settled, bool_and(segme
 	bool_and(segments < 112) AS room, bool_and(hits = 6000) AS complete, min(built) AS built_min FROM sweep;
 SELECT fanin, built, merges, segments FROM sweep WHERE fanin IN (2, 3, 8, 16, 17, 31, 32) ORDER BY fanin;
 DROP TABLE mf;
-DROP EXTENSION pg_sift;

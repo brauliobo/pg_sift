@@ -1,7 +1,6 @@
 -- A search on a table whose units are cut by a key (column format minor 17): the matches are heap addresses, and the scan keeps of each unit the rows at those addresses
 -- from the packed directory of the unit's pages (the rows of a heap page lie in many units). The rows are those of the normal plan for a word in a few rows, in a fifth of
 -- them and in all but a few (the filter keeps whole pages), after rows in a write buffer, a promotion, deletes and updates, VACUUM and a merge.
-CREATE EXTENSION pg_sift;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -64,4 +63,3 @@ SELECT sift.col_verify('ks_col', true);
 
 DROP FUNCTION kscheck(text);
 DROP TABLE ks;
-DROP EXTENSION pg_sift;

@@ -4,7 +4,6 @@
 -- Whatever happens to the tables, the answers are those of the normal plan, the rows of keys the table has no row for (orphans, NULL keys) included.
 -- Shape 4 reads the join key from the fact and shares the table shape 1 built.
 -- Shape 8 reads the columns of dim that shape 3 reads (its FILTERs run over them after the join): it shares the table shape 3 built.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Pin the format that reads dim as a lookup for both grouped join directions.
 SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing,
@@ -100,4 +99,3 @@ SELECT * FROM report('workers');
 DROP FUNCTION report(text), maps(text);
 DROP TABLE shapes, ev, dim, dim2;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

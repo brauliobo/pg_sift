@@ -1,7 +1,6 @@
 -- ORDER BY sift.score(ctid) DESC, id LIMIT k under workers: every participant keeps, with its k best hits, the hits that tie with its k-th, and the merge of
 -- the participants' hits ends with the whole group tied with the k-th of all of them. The rows are those of the serial plan and of the sort of every match,
 -- for the leader alone, with the workers only, and under write buffers, dead rows and updates.
-CREATE EXTENSION pg_sift;
 \ir test/common/sql/bm25/plan.sql
 SELECT sift.version() IS NOT NULL AS library_loaded;
 
@@ -65,4 +64,3 @@ ORDER BY 1, 2;
 
 DROP FUNCTION sift_plan(text), pt_plan(text, int, text), pt_all(text, int), pt_top(text, int, text), pt_set(text), pt_doc(int);
 DROP TABLE pt, qs;
-DROP EXTENSION pg_sift;

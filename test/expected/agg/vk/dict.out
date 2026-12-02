@@ -1,7 +1,6 @@
 -- A text column on the device as the codes of the dictionaries of its parts, and the granules the key marks and the zones leave out: sift.gpu = on must give the rows
 -- the CPU gives for text filters, text keys and COUNT(DISTINCT) over a table of several parts, with the constant in some dictionaries and not in others, on a build with or
 -- without a device (the test prints only whether the two agree).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = error;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -163,4 +162,3 @@ SELECT same($$SELECT count(*) FROM dx WHERE k < 2 AND d <= DATE '2020-02-01'$$) 
 
 DROP FUNCTION same(text);
 DROP TABLE dx;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- What a scope declaration needs of its relations and its journals is said when the index is made or altered, not when it is first read: a temporary table of pairs, a relation with
 -- row-level security, a scope of two paths without its journals (refused), a partition, an ALTER INDEX that declares or gives up a scope the segments do not hold (refused), a journal
 -- that is not one, and an ALTER INDEX that would take the journal away.
-CREATE EXTENSION pg_sift;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -206,4 +205,3 @@ SELECT try('ALTER INDEX tenant_scope_journal SET (track_changes = ''ctid'')') AS
 DROP INDEX altered_col;
 DROP TABLE events, tenant_scope, pairs_unjournaled, pairs_rls, grants, memberships CASCADE;
 DROP FUNCTION try(text);
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- `LEFT JOIN LATERAL jsonb_each(doc) r ON r.key = 'k'` is the member k of each row: a row without it stays, with NULL columns. Its value is read at the
 -- row level (or by a correlated child through casts), with PostgreSQL's results and errors; the scan rechecks JSON null members with PostgreSQL's cast when it raises.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE facts (id int, dim_a_id int, metrics jsonb);
@@ -66,4 +65,3 @@ SELECT * FROM check_query('array document', $q$SELECT count(*), sum(CAST(r.value
 SELECT * FROM check_query('string member', $q$SELECT count(*), sum(CAST(r.value AS float)) FROM facts f LEFT JOIN LATERAL jsonb_each(f.metrics) r ON r.key = 'm_total' WHERE f.id = 20005$q$);
 DROP FUNCTION check_query(text, text), outcome(text, bool), runs_in_scan(text), pushed, runq;
 DROP TABLE facts;
-DROP EXTENSION pg_sift;

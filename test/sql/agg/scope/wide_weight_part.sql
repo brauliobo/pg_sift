@@ -1,6 +1,5 @@
 \set ON_ERROR_STOP on
 \pset format unaligned
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -214,4 +213,3 @@ SELECT jsonb_path_exists(pg_temp.plan_of(:'q_t415'), '$.**."Custom Plan Provider
        pg_temp.same(:'q_t415' || ' ORDER BY f.grp') AS t415_parity;
 
 DROP TABLE part_facts, wide_facts, scope_pairs;
-DROP EXTENSION pg_sift;

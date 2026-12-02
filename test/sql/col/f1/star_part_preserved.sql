@@ -1,5 +1,4 @@
 -- Format 1: a RIGHT or FULL join of a partitioned table to a table that keeps its rows gives each row no partition matched once, after the last partition, not once per partition.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
@@ -43,4 +42,3 @@ SELECT s.kind, count(t.id) AS n, count(*) AS tuples FROM fact t RIGHT JOIN dim s
 
 DROP FUNCTION plan_of, same;
 DROP TABLE fact, dim;
-DROP EXTENSION pg_sift;

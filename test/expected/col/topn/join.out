@@ -3,7 +3,6 @@
 -- unique index on its join column (no row of the scan matches twice), one join column of an integer or text type, and conditions that read the table's columns alone.
 -- The columns of the table that the result reads are taken from the rows the scan loaded. Everything else keeps the normal plan. A bounded differential fuzz (fixed seed, queries made from
 -- hashes) compares the pushed top-N with the plain plan (sift.enable_agg off) in order, and the refused shapes are checked one by one.
-CREATE EXTENSION pg_sift;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
@@ -254,4 +253,3 @@ DEALLOCATE jt_gen;
 COMMIT;
 DROP TABLE jf, jd, jd2, jn, jl;
 DROP FUNCTION jt_mode(bool), jt_is_topn(text), jt_run(text), jt_query(int, int), jt_fuzz(text, int, int);
-DROP EXTENSION pg_sift;

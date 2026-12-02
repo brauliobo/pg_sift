@@ -1,7 +1,6 @@
 -- The live views of dirty segments are part of the work_mem budget of sift.facets(): each view keeps only the query's pages
 -- where its segment has live docs, so disjoint segments fit in the least work_mem, and segments that all hold every page
 -- (one view of the whole query per segment) stop at the budget instead of growing past it
-CREATE EXTENSION pg_sift;
 CREATE TABLE d (id int PRIMARY KEY, body text, cat text, pad text) WITH (autovacuum_enabled = off, fillfactor = 50);
 CREATE INDEX d_body ON d USING sift (body);
 CREATE INDEX d_cat ON d USING sift (cat) WITH (analyzer = keyword, vacuum_segments = 128, dead_rewrite_pct = 100);
@@ -406,4 +405,3 @@ SELECT count(*) FROM sift.facets('fw_body', 'fw_cat', 'common', NULL);
 RESET work_mem;
 DROP TABLE fw;
 DROP TABLE d;
-DROP EXTENSION pg_sift;

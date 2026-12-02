@@ -1,7 +1,6 @@
 -- The rows a statement or a transaction buffers for a sift_col index (the first goes in at once, the others wait in the backend until pre-commit) reach it
 -- in a temporary table too, and when something in the same transaction rebuilds, empties, drops or moves the index: it holds the rows its heap has. A
 -- rebuild reads the heap, which holds the buffered rows; a move of the file (ALTER INDEX SET TABLESPACE) copies the pages, which do not.
-CREATE EXTENSION pg_sift;
 -- Format 1: the write buffer is a Format 1 structure; Format 2.0 ignores write_buffer_limit.
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
@@ -121,4 +120,3 @@ SELECT count(*) AS heap_rows FROM s;
 DROP TABLE s;
 DROP FUNCTION chk(text, text, text);
 DROP TABLESPACE wbuf_slots_ts;
-DROP EXTENSION pg_sift;

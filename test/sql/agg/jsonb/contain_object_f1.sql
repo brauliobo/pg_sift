@@ -3,7 +3,6 @@
 -- statement runs with sift on and off and the rows are compared (md5 of the sorted rows); `engaged` says the scan ran. jd holds documents that are no object (an array, a
 -- string, a number, a JSON null) and values of another type than the leaf says: the rows must still be the same. A path no leaf of the index holds is refused as
 -- a condition of the WHERE the scan cannot test (where), naming it.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 -- Format 1: the statements of agg/jsonb/contain_object on a Format 1 index.
 SET sift.test_create_format1 = on;
@@ -85,4 +84,3 @@ RESET sift.explain_refusals;
 
 DROP FUNCTION shape_check(text);
 DROP TABLE shapes, jc, jd;
-DROP EXTENSION pg_sift;

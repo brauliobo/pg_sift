@@ -1,6 +1,5 @@
 -- The reloption connect of a child sift_col index: 'fk -> [schema.]parent(key)'. CREATE INDEX, REINDEX and ALTER INDEX resolve it: the child index
 -- depends on the sift_col index of the parent table that tracks the key, and that index keeps the key journal. The text is the record (pg_dump writes it).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the connection stamps and journals are Format 1.
 SET sift.test_create_format1 = on;
@@ -76,4 +75,3 @@ DROP TABLE events;
 DROP FUNCTION edges(regclass);
 DROP FUNCTION journal_of(regclass);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

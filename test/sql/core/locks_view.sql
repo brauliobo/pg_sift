@@ -1,5 +1,4 @@
 -- sift.locks names the locks of pg_sift: the advisory locks of the extension, and nothing else (the page locks of an index are read in test/t/col/worker/busy_lock.sh, which holds one)
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 CREATE TABLE lk (id int PRIMARY KEY, body text, g int);
 INSERT INTO lk SELECT g, 'alpha ' || g, g % 3 FROM generate_series(1, 500) g;
@@ -24,4 +23,3 @@ SELECT pg_advisory_unlock_all();
 DROP ROLE lk_none;
 
 DROP TABLE lk;
-DROP EXTENSION pg_sift;

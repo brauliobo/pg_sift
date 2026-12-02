@@ -1,7 +1,6 @@
 -- A block of 32 terms of the dictionary of a BM25 segment keeps its length in two bytes (docs/LIMITS.md, dict_block_bytes). A block over the bound is an error at
 -- the build, never a length cut to 16 bits: the bound is lowered until the build passes, and the longest block passes while one byte less does not.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 CREATE TABLE dl (id int PRIMARY KEY, body text);
 INSERT INTO dl SELECT i, string_agg('term' || ((i * 7 + k * 13) % 400), ' ') FROM generate_series(1, 300) i, generate_series(1, 6) k GROUP BY i;
@@ -44,4 +43,3 @@ DROP TABLE dl;
 DROP FUNCTION one_byte_under();
 DROP FUNCTION longest_block();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

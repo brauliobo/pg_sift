@@ -1,7 +1,6 @@
 -- sift.gpu = on against the CPU: every aggregate the Vulkan path may take (docs/GPU.md) must give the rows the CPU gives, and so must the shapes it
 -- leaves to the CPU. The test prints only whether the two agree, so it has the same output on a build without the backend, on one without a device, and
 -- on one with a device. The WARNINGs of sift.gpu = on (no backend, no device, a device that failed) are not shown.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = error;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -312,4 +311,3 @@ RESET sift.gpu;
 DO $$ BEGIN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT g, count(*) FROM gx GROUP BY g'; END $$;
 DROP FUNCTION same(text);
 DROP TABLE gx;
-DROP EXTENSION pg_sift;

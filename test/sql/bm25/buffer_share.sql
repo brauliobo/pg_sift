@@ -1,7 +1,6 @@
 -- VACUUM seals the open write buffer of a BM25 index once it holds 8 pages, whatever its write_buffer_limit, and the
 -- rows are promoted: a search reads every document of the open buffer, so the 4 MB a buffer may reach cost a search many times what a small index needs
 -- (300,000 documents, 16 MB: 684 blocks and 1.6 ms for a search with the buffer left, 186 blocks and 0.54 ms when the VACUUM of each round seals it).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
 CREATE TABLE docs (id int PRIMARY KEY, body text) WITH (autovacuum_enabled = off);
@@ -28,4 +27,3 @@ SELECT count(*) FROM docs WHERE body @@> 'w3';
 SELECT count(*) FROM docs_kept WHERE body @@> 'w3';
 SELECT sift.verify('docs_ix', true);
 DROP TABLE docs, docs_kept;
-DROP EXTENSION pg_sift;

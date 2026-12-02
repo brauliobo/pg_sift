@@ -1,7 +1,6 @@
 -- sift.score() in the RETURNING of DELETE and UPDATE: the score of the row the statement matched, which the scan that matched it computed (an index scan, or the
 -- scan of the heap on a table no sift index serves). Equal to the score a SELECT gives the same row before the statement, for every row, in a partitioned table, with a
 -- FROM table, in a CTE, and next to other returned columns.
-CREATE EXTENSION pg_sift;
 \set VERBOSITY terse
 
 CREATE TABLE rs (id int PRIMARY KEY, body text, n int DEFAULT 0);
@@ -66,4 +65,3 @@ MERGE INTO rs t USING (VALUES (901, 'wire')) v(id, body) ON t.id = v.id WHEN NOT
 
 SELECT sift.verify('rs_body', true), sift.verify('rs_other_body', true);
 DROP TABLE rs, rs_before, rs_heap, rs_other, rp;
-DROP EXTENSION pg_sift;
