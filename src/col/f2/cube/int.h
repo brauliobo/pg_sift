@@ -471,6 +471,7 @@ typedef struct SiftEntityMonthAcc SiftEntityMonthAcc;
 extern SiftEntityMonthAcc *sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, Size budget, uint64 nrows);
 extern void sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src);
 extern void sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, uint32 row, uint8 is_excl);
+extern void sift_em_drop(SiftEntityMonthAcc *a);
 /* The summary into out; false and nothing when it has more entries than the rows of its build are worth */
 extern bool sift_em_finish(SiftEntityMonthAcc *a, StringInfo out);
 extern void sift_em_merge_sections(const SiftScopeSection *sa, const SiftScopeSection *sb, StringInfo out);

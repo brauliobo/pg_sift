@@ -299,14 +299,21 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 
 		if (old->hdr.flags & SIFT_SMETA_ENTITY_MONTH)
 		{
-			if (job->nretired_gens == 0 && fresh.entity_month.len > 0)
-			{
-				sift_em_merge_sections(&old->entity_month, &fresh.entity_month, &em_buf);
-				em.entity_month = (SiftScopeSection) {.p = em_buf.data, .len = em_buf.len};
-			}
-			else if (job->nretired_gens == 0)
+			if (job->nretired_gens == 0 && job->all_lo == job->all_hi)
 				em.entity_month = old->entity_month;
-			else if (job->npass == job->total_granules && fresh.entity_month.len > 0)
+			else if (job->nretired_gens == 0 && (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH))
+			{
+				if (fresh.entity_month.len > 0 && old->entity_month.len > 0)
+				{
+					sift_em_merge_sections(&old->entity_month, &fresh.entity_month, &em_buf);
+					em.entity_month = (SiftScopeSection) {.p = em_buf.data, .len = em_buf.len};
+				}
+				else if (fresh.entity_month.len > 0)
+					em.entity_month = fresh.entity_month;
+				else
+					em.entity_month = old->entity_month;
+			}
+			else if (job->npass == job->total_granules && (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH))
 				em.entity_month = fresh.entity_month;
 			else
 				em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;

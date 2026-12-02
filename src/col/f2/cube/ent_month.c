@@ -115,10 +115,12 @@ sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, Size budget, uint64 nrow
 	return a;
 }
 
-/* The entries hold too few rows each to be worth their bytes: the summary is dropped, and the rows are read instead */
-static void
-em_drop(SiftEntityMonthAcc *a)
+/* The entries hold too few rows each or a granule was skipped: drop the summary so reads scan the parts */
+void
+sift_em_drop(SiftEntityMonthAcc *a)
 {
+	if (a == NULL || a->sparse)
+		return;
 	for (uint32 i = 0; i < a->n; i++)
 		sift_scube_free(&a->slots[i].cube);
 	a->n = 0;
@@ -139,7 +141,7 @@ em_spill(SiftEntityMonthAcc *a)
 		return;
 	if (temp_file_limit == 0)
 	{
-		em_drop(a);
+		sift_em_drop(a);
 		return;
 	}
 	old = MemoryContextSwitchTo(a->mcxt);
@@ -196,7 +198,7 @@ em_get(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl)
 	}
 	if (a->n == a->max_entries)
 	{
-		em_drop(a);
+		sift_em_drop(a);
 		return NULL;
 	}
 	if (a->n == a->cap)
