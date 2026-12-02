@@ -324,7 +324,7 @@ sparse_prefetch_granules(Relation rel, F2Scan *s, const SiftPart *part, const Si
 	uint64		pages[SPARSE_PART_MAX_GRANULES * 16];
 	uint32		np = 0;
 
-	if (s->survey || gs == NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) || nsurv == 0)
+	if (s->survey || gs == NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) || part->remote != NULL || nsurv == 0)
 		return;
 	for (int i = 0; i < nsurv && np < lengthof(pages); i++)
 	{
