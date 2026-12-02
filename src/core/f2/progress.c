@@ -114,7 +114,8 @@ void
 sift_f2_say_build(Relation heap, Relation index, TimestampTz start, uint64 rows, SiftF2Choices choices)
 {
 	int64		us = GetCurrentTimestamp() - start;
-	bool		client = sift_ux_should_emit_build(us, rows, sift_f2_ux_chose(&choices), false);
+	bool		client = message_level_is_interesting(NOTICE) &&
+					sift_ux_should_emit_build(us, rows, sift_f2_ux_chose(&choices), false);
 	bool		server = sift_f2_ux_log_due(us, sift_log_min_duration);
 	SiftF2Census census;
 	SiftUxOp	op;

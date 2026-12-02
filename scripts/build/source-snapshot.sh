@@ -2,7 +2,14 @@
 # Copy current tracked and nonignored untracked sources without Git history.
 # The caller owns the destination and its lifecycle.
 copy_git_sources() {
-	( cd "$1" && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf - ) | tar -C "$2" -xf -
+	local tar_bin=tar
+	command -v gtar >/dev/null 2>&1 && tar_bin=gtar
+	# On macOS, bsdtar -xf stops at the EOF zero blocks before draining the
+	# rest of the 10 KB blocking buffer, causing bsdtar -cf to hit EPIPE
+	# ("tar: Write error") under pipefail. Prefer gtar when installed, disable
+	# AppleDouble xattrs, and drain any trailing padding before closing stdin.
+	( cd "$1" && git ls-files -z --cached --others --exclude-standard | COPYFILE_DISABLE=1 "$tar_bin" --null -T - -cf - ) |
+		( rc=0; "$tar_bin" -C "$2" -xf - || rc=$?; cat >/dev/null; exit "$rc" )
 }
 # drop_build DIR: the objects and the module a private copy of the tree built, once its library is installed under the job's root: 110 MB of the scratch for each flavor
 # (hardened, the release library) that nothing reads again

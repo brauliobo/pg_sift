@@ -72,3 +72,22 @@ sift_extend_zeroed_to(Relation rel, BlockNumber nblocks)
 {
 	return sift_extend_zeroed_to_bas(rel, nblocks, sift_maint_ring);
 }
+
+BlockNumber
+sift_extend_zeroed_locked_to(Relation rel, BlockNumber eof, BlockNumber nblocks)
+{
+	sift_test_check_disk_full(nblocks);
+	while (eof < nblocks)
+	{
+		Buffer		bufs[64];
+		uint32		want = Min(nblocks - eof, (uint32) lengthof(bufs));
+		uint32		got = 0;
+
+		ExtendBufferedRelBy(BMR_REL(rel), MAIN_FORKNUM, sift_maint_ring,
+							EB_SKIP_EXTENSION_LOCK, want, bufs, &got);
+		for (uint32 i = 0; i < got; i++)
+			ReleaseBuffer(bufs[i]);
+		eof += got;
+	}
+	return eof;
+}

@@ -43,5 +43,7 @@ sift_main_nblocks(Relation rel)
 extern Buffer sift_extend_zeroed_to(Relation rel, BlockNumber nblocks);
 /* The same through a buffer access strategy (a bulk write ring keeps the extension of a big build out of the shared buffers) */
 extern Buffer sift_extend_zeroed_to_bas(Relation rel, BlockNumber nblocks, BufferAccessStrategy bas);
+/* Extend [eof, nblocks) through shared buffers when the caller already holds sift_extension_lock(rel) and NOT Block 0; returns the new EOF */
+extern BlockNumber sift_extend_zeroed_locked_to(Relation rel, BlockNumber eof, BlockNumber nblocks);
 
 #endif							/* SIFT_EXTLOCK_H */

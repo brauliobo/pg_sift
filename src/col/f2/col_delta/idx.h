@@ -110,11 +110,14 @@ extern bool sift_cd_remap_supersedes(const SiftCdRemapMap *m, uint64 part_gen, u
 extern bool sift_cd_remap_part_in_dirty(const SiftCdRemapMap *m, uint64 part_gen, const SiftVmDirtySet *ds);
 extern bool sift_cd_remap_granule_in_dirty(const SiftCdRemapMap *m, uint64 part_gen, uint32 granule_id, const SiftVmDirtySet *ds);
 
+/* The live published row of an index that still holds tid (skipping rows whose address already moved in a column delta chain) */
+struct SiftF2Loc;
+struct SiftF2Store;
+extern bool sift_cdi_locate_published(Relation index, struct SiftF2Store *store, struct SiftTxnStage *st, uint64 tid, struct SiftF2Loc *loc);
+
 #ifndef SIFT_S49_STANDALONE
 struct F2Scan;
 struct SiftColSchema;
-struct SiftF2Loc;
-struct SiftF2Store;
 typedef struct SiftCdiScan SiftCdiScan;
 
 /*
@@ -170,8 +173,6 @@ extern SiftColDeltaPartMap *sift_cdi_part_map(Relation rel, const SiftPartitionE
 extern void sift_cdi_proj_leaves_forget(const RelFileLocator *locator);
 /* The address changes of the committed writers and the transaction itself in the partition's chain; NULL when the partition has none (f2_col_delta_srv.c) */
 extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry);
-/* The live published row of an index that still holds tid (skipping rows whose address already moved in a column delta chain) */
-extern bool sift_cdi_locate_published(Relation index, struct SiftF2Store *store, struct SiftTxnStage *st, uint64 tid, struct SiftF2Loc *loc);
 #endif
 
 /* ---- what a scan lays over a part ---- */

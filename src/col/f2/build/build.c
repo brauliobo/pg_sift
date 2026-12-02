@@ -41,7 +41,6 @@
 #include "col/scope/scope.h"
 #include "core/compat.h"
 #include "core/dispatch.h"
-#include "core/f2/bulk_run.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
@@ -736,7 +735,6 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 {
 	IndexBuildResult *res = palloc0(sizeof(IndexBuildResult));
 	Oid			outer = sift_col_building;
-	Oid			outer_bulk = InvalidOid;
 	SiftF2Build *volatile bs = NULL;
 	TimestampTz start = GetCurrentTimestamp();
 	SiftF2Choices choices;
@@ -759,7 +757,6 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	if (!info->ii_Concurrent && sift_f2_scoped(index))
 		sift_scope_start(heap, index, true);
 	sift_col_building = RelationGetRelid(index);
-	outer_bulk = sift_bulk_run_set_building(RelationGetRelid(index));
 	PG_TRY();
 	{
 		uint32		pending;
@@ -815,7 +812,6 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 			sift_f2_build_fuse_end(bs, false, false);
 			sift_f2_build_stage_end(bs);
 		}
-		sift_bulk_run_set_building(outer_bulk);
 		sift_col_building = outer;
 	}
 	PG_END_TRY();

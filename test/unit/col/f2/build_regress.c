@@ -163,6 +163,17 @@ UnlockReleaseBuffer(Buffer buffer)
 }
 
 BlockNumber
+sift_extend_zeroed_locked_to(Relation rel, BlockNumber eof, BlockNumber nblocks)
+{
+	SIFT_CHECK(mock_ext_held);
+	if (mock_block0_held)
+		mock_extend_under_b0 = true;
+	if (mock_eof < nblocks)
+		mock_eof = nblocks;
+	return mock_eof;
+}
+
+BlockNumber
 smgrnblocks(SMgrRelation reln, ForkNumber forknum)
 {
 	return mock_eof;
@@ -321,19 +332,23 @@ test_p0_4_bulk_run_locks_and_invalid_buf(void)
 	if (run != NULL)
 		sift_bulk_run_end(run);
 
-	/* T-P1-1: bulk_building_relid makes CIC / parallel worker eligible even when !sift_maint_file_is_new */
+	/* T-P1-1: CIC (!file_is_new) bulk-extends without smgr_bulk_write; parallel worker (bulk_building_relid) enables smgr_bulk_write */
 	{
 		Oid			prev;
 
 		mock_file_is_new = false;
 		SIFT_CHECK(!sift_bulk_run_eligible(&mock_rel));
-		prev = sift_bulk_run_set_building(RelationGetRelid(&mock_rel));
-		SIFT_CHECK(sift_bulk_run_eligible(&mock_rel));
 		mock_hw = 36;
 		mock_eof = 36;
 		run = NULL;
 		sift_fsm_alloc_bulk_extent(&mock_rel, 8, &ext, &run);
-		SIFT_CHECK(ext.start == 36 && ext.nblocks == 8 && mock_hw == 44 && run != NULL);
+		SIFT_CHECK(ext.start == 36 && ext.nblocks == 8 && mock_hw == 44 && run == NULL);
+
+		prev = sift_bulk_run_set_building(RelationGetRelid(&mock_rel));
+		SIFT_CHECK(sift_bulk_run_eligible(&mock_rel));
+		run = NULL;
+		sift_fsm_alloc_bulk_extent(&mock_rel, 8, &ext, &run);
+		SIFT_CHECK(ext.start == 44 && ext.nblocks == 8 && mock_hw == 52 && run != NULL);
 		if (run != NULL)
 			sift_bulk_run_end(run);
 		sift_bulk_run_set_building(prev);
