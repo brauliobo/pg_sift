@@ -272,7 +272,7 @@ unique_key(const PlannerInfo *root, const RelOptInfo *rel, const Var *x)
 			continue;
 		for (int k = 0; k < ix->nkeycolumns && ok; k++)
 			ok = ix->indexkeys[k] > 0 && (ix->indexkeys[k] == x->varattno ? (has_x = true) :
-				col_fixed(root, rel, (AttrNumber) ix->indexkeys[k], ix->opfamily[k], ix->indexcollations[k], ix->nullsnotdistinct));
+				col_fixed(root, rel, (AttrNumber) ix->indexkeys[k], ix->opfamily[k], ix->indexcollations[k], sift_index_nulls_not_distinct(ix)));
 		if (ok && has_x)
 			return true;
 	}

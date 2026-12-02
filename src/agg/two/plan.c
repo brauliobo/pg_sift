@@ -99,11 +99,7 @@ static List *
 index_id(const RelOptInfo *rel, const IndexOptInfo *ix, const List *groups)
 {
 	List	   *id = NIL;
-#if PG_VERSION_NUM >= 180000
-	const bool	nnd = ix->nullsnotdistinct;
-#else
-	const bool	nnd = false;
-#endif
+	const bool	nnd = sift_index_nulls_not_distinct(ix);
 
 	if (!ix->unique || !ix->immediate || ix->hypothetical || (ix->indpred != NIL && !ix->predOK))
 		return NIL;

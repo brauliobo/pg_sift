@@ -141,6 +141,17 @@ sift_plan_disabled(const Plan *plan, double *cost)
 }
 #endif
 
+/* A unique index's NULLS NOT DISTINCT, which the planner sees from 18 on: before it the NULLs of the index count as distinct, which proves fewer keys */
+static inline bool
+sift_index_nulls_not_distinct(const IndexOptInfo *ix)
+{
+#if PG_VERSION_NUM >= 180000
+	return ix->nullsnotdistinct;
+#else
+	return false;
+#endif
+}
+
 /* The penalty in the cost of a Sort path an enable_sort that is off adds: 17 adds disable_cost to its startup cost, 18 counts it in disabled_nodes */
 #if PG_VERSION_NUM >= 180000
 #define sift_sort_disabled_cost()	0.0
