@@ -255,9 +255,9 @@ FROM vac_stats(true);
 
 SELECT sift._test_f2_check('facts_cic_idx') AS check_cic_after_vac,
 	   sift._test_f2_check('facts_conc_idx') AS check_conc_after_vac;
-          check_cic_after_vac           |          check_conc_after_vac           
-----------------------------------------+-----------------------------------------
- parts=4 quarantined=0/0 meta_free=9/16 | parts=5 quarantined=0/0 meta_free=15/25
+           check_cic_after_vac           |          check_conc_after_vac          
+-----------------------------------------+----------------------------------------
+ parts=3 quarantined=0/0 meta_free=12/18 | parts=4 quarantined=0/0 meta_free=7/14
 (1 row)
 
 SELECT sift.col_verify('facts_cic_idx', true) IS NOT NULL AS verify_cic_after_vac,
