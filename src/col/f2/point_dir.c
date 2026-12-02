@@ -114,16 +114,29 @@ static int
 key_nnz(const SiftRows *rows, const PointKey *k)
 {
 	int			nnz = 0;
-	uint64		h;
 
 	for (int r = 0; r < rows->nrows; r++)
-		nnz += row_hash(rows, k, r, &h);
+	{
+		bool		ok = true;
+
+		for (int i = 0; i < k->nleaves; i++)
+		{
+			const SiftColIn *c = &rows->cols[k->leaf[i]];
+
+			if (c->isnull != NULL && c->isnull[r])
+			{
+				ok = false;
+				break;
+			}
+		}
+		nnz += ok;
+	}
 	return nnz;
 }
 
 /* The buckets of a table of nnz values */
 static uint32
-column_buckets(int nnz)
+column_buckets(uint32 nnz)
 {
 	uint32		log2_buckets = 4;
 
@@ -133,22 +146,18 @@ column_buckets(int nnz)
 }
 
 /* STOR[STOR-COL-07]: SEC_POINT raw uint32 hash directory (~8 B/row capped by SIFT_POINT_MAX_PCT) */
-static uint64
-column_bytes(int nnz)
+uint64
+sift_point_col_bytes(uint32 nnz)
 {
-	return ((UINT64CONST(1) << column_buckets(nnz)) + 1) * sizeof(uint32) + (uint64) nnz * sizeof(uint32) + 2 * sizeof(uint64);
+	return sizeof(SiftPointCol) + ((UINT64CONST(1) << column_buckets(nnz)) + 1) * sizeof(uint32) + (uint64) nnz * sizeof(uint32) + 2 * sizeof(uint64);
 }
 
-/* Whether the rows of a bucket (ascending refs) hold no two equal keys: equal hashes are taken for equal keys, so a bucket of more than 64 is not told apart */
+/* Whether the rows of a bucket hold no two equal keys: equal hashes are taken for equal keys, so a bucket of more than 64 is not told apart */
 static bool
-bucket_unique(const SiftRows *rows, const PointKey *k, const int *gstart, const uint32 *ref, uint32 cnt)
+bucket_unique(uint64 *hashes, uint32 cnt)
 {
-	uint64		hashes[64];
-
-	if (cnt > lengthof(hashes))
+	if (cnt > 64)
 		return false;
-	for (uint32 i = 0; i < cnt; i++)
-		(void) row_hash(rows, k, gstart[ref[i] >> SIFT_POINT_ROW_BITS] + (int) (ref[i] & ((1 << SIFT_POINT_ROW_BITS) - 1)), &hashes[i]);
 	qsort(hashes, cnt, sizeof(uint64), uint64_cmp);
 	for (uint32 i = 1; i < cnt; i++)
 		if (hashes[i] == hashes[i - 1])
@@ -156,34 +165,35 @@ bucket_unique(const SiftRows *rows, const PointKey *k, const int *gstart, const 
 	return true;
 }
 
-static void
-put_column(const SiftRows *rows, const PointKey *k, const int *gstart, int ng, int nnz, StringInfo out, SiftPointCol *col)
+void
+sift_point_col_put(const uint64 *hashes, const uint32 *refs, uint32 n, StringInfo out, SiftPointCol *col)
 {
-	const uint32 log2_buckets = column_buckets(nnz),
+	const uint32 log2_buckets = column_buckets(n),
 				nb = UINT32_C(1) << log2_buckets;
 	/* check-memory: allow the bucket offsets of one key of the point directory, bounded by the part */
-	uint32	   *start = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) nb + 1) * sizeof(uint32));
+	uint32	   *start = MemoryContextAllocExtended(CurrentMemoryContext, ((Size) nb + 1) * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	/* check-memory: allow the candidate refs of one key of the point directory, bounded by the part */
-	uint32	   *ref = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(nnz, 1) * sizeof(uint32));
+	uint32	   *ref = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(n, 1) * sizeof(uint32));
 	/* check-memory: allow the bucket cursors of one key of the point directory, bounded by the part */
 	uint32	   *at = MemoryContextAllocHuge(CurrentMemoryContext, (Size) nb * sizeof(uint32));
+	/* check-memory: allow bucket-ordered hashes of one key of the point directory, bounded by the part */
+	uint64	   *b_h = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(n, 1) * sizeof(uint64));
 	bool		unique = true;
-	uint64		h;
 
-	memset(start, 0, ((Size) nb + 1) * sizeof(uint32));
-	for (int g = 0; g < ng; g++)
-		for (int r = gstart[g]; r < gstart[g + 1]; r++)
-			if (row_hash(rows, k, r, &h))
-				start[sift_point_bucket(h, log2_buckets) + 1]++;
+	for (uint32 i = 0; i < n; i++)
+		start[sift_point_bucket(hashes[i], log2_buckets) + 1]++;
 	for (uint32 b = 0; b < nb; b++)
 		start[b + 1] += start[b];
 	memcpy(at, start, (Size) nb * sizeof(uint32));
-	for (int g = 0; g < ng; g++)
-		for (int r = gstart[g]; r < gstart[g + 1]; r++)
-			if (row_hash(rows, k, r, &h))
-				ref[at[sift_point_bucket(h, log2_buckets)]++] = ((uint32) g << SIFT_POINT_ROW_BITS) | (uint32) (r - gstart[g]);
+	for (uint32 i = 0; i < n; i++)
+	{
+		uint32		pos = at[sift_point_bucket(hashes[i], log2_buckets)]++;
+
+		ref[pos] = refs[i];
+		b_h[pos] = hashes[i];
+	}
 	for (uint32 b = 0; b < nb && unique; b++)
-		unique = start[b + 1] - start[b] < 2 || bucket_unique(rows, k, gstart, ref + start[b], start[b + 1] - start[b]);
+		unique = start[b + 1] - start[b] < 2 || bucket_unique(b_h + start[b], start[b + 1] - start[b]);
 	while (out->len % 8 != 0)
 		appendStringInfoChar(out, '\0');
 	col->off_buckets = out->len;
@@ -191,13 +201,32 @@ put_column(const SiftRows *rows, const PointKey *k, const int *gstart, int ng, i
 	while (out->len % 8 != 0)
 		appendStringInfoChar(out, '\0');
 	col->off_entries = out->len;
-	appendBinaryStringInfo(out, (char *) ref, (int) ((Size) nnz * sizeof(uint32)));
+	appendBinaryStringInfo(out, (char *) ref, (int) ((Size) n * sizeof(uint32)));
 	col->log2_buckets = log2_buckets;
-	col->nentries = nnz;
+	col->nentries = n;
 	col->flags = unique ? SIFT_PCOL_UNIQUE : 0;
+	pfree(b_h);
 	pfree(start);
 	pfree(ref);
 	pfree(at);
+}
+
+static void
+put_column(const SiftRows *rows, const PointKey *k, const int *gstart, int ng, int nnz, StringInfo out, SiftPointCol *col)
+{
+	/* check-memory: allow precomputed hashes of one key of the point directory, bounded by the part */
+	uint64	   *raw_h = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(nnz, 1) * sizeof(uint64));
+	/* check-memory: allow row refs of one key of the point directory, bounded by the part */
+	uint32	   *raw_r = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(nnz, 1) * sizeof(uint32));
+	uint32		nseen = 0;
+
+	for (int g = 0; g < ng; g++)
+		for (int r = gstart[g]; r < gstart[g + 1]; r++)
+			if (row_hash(rows, k, r, &raw_h[nseen]))
+				raw_r[nseen++] = ((uint32) g << SIFT_POINT_ROW_BITS) | (uint32) (r - gstart[g]);
+	sift_point_col_put(raw_h, raw_r, nseen, out, col);
+	pfree(raw_r);
+	pfree(raw_h);
 }
 
 /* The keys, most distinct values first, the keys of fewer columns before those of more */
@@ -319,7 +348,7 @@ sift_point_dir_build(const SiftRows *rows, const int *gstart, int ng, uint64 par
 	for (int i = 0; i < nkeys && nkeep < SIFT_POINT_MAX_COLS; i++)
 	{
 		const int	n = key_nnz(rows, &keys[i]);
-		const uint64 cost = sizeof(SiftPointCol) + column_bytes(n);
+		const uint64 cost = sift_point_col_bytes((uint32) n);
 
 		if (sift_point_dir_fits(spent, cost, part_bytes, out->len))
 		{

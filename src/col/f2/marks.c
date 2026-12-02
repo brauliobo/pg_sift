@@ -143,16 +143,38 @@ tuple_cmp(const SiftKeySpec *spec, const SiftKeyVal *a, const SiftKeyVal *b)
 static bool
 rows_sorted(const SiftRows *rows, const SiftKeySpec *spec)
 {
-	SiftKeyVal	prev[SIFT_KEY_COLS_MAX],
-				cur[SIFT_KEY_COLS_MAX];
+	SiftKeyVal	buf[2][SIFT_KEY_COLS_MAX];
 
+	if (spec->ncols == 1 && spec->cols[0].kind == SIFT_KK_INT8 &&
+		(spec->cols[0].flags & (SIFT_KEYCOL_DESC | SIFT_KEYCOL_NULLS_FIRST)) == 0)
+	{
+		const SiftColIn *c = &rows->cols[rows->sort_cols[0]];
+		bool		seen_null = false;
+		int64		prev = 0;
+		bool		have = false;
+
+		for (int r = 0; r < rows->nrows; r++)
+		{
+			if (c->isnull != NULL && c->isnull[r])
+				seen_null = true;
+			else
+			{
+				if (seen_null || (have && c->i[r] < prev))
+					return false;
+				prev = c->i[r];
+				have = true;
+			}
+		}
+		return true;
+	}
 	for (int r = 0; r < rows->nrows; r++)
 	{
+		SiftKeyVal *cur = buf[r & 1];
+
 		for (int k = 0; k < spec->ncols; k++)
 			cur[k] = cell_val(&rows->cols[rows->sort_cols[k]], r);
-		if (r > 0 && tuple_cmp(spec, prev, cur) > 0)
+		if (r > 0 && tuple_cmp(spec, buf[(r - 1) & 1], cur) > 0)
 			return false;
-		memcpy(prev, cur, sizeof(cur));
 	}
 	return true;
 }

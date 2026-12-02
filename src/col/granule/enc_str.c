@@ -158,6 +158,30 @@ put_block_frame(StringInfo frame, int first, int cnt, void *arg)
 	sift_free(blob.data);
 }
 
+extern void sift_str_plan_begin(uint8 mode);
+extern void sift_str_plan_end(uint8 *mode_out);
+
+static bool str_plan_active = false;
+static uint8 str_plan_mode = 0;
+static uint8 str_last_mode = 0;
+
+void
+sift_str_plan_begin(uint8 mode)
+{
+	str_plan_active = true;
+	str_plan_mode = mode;
+	str_last_mode = 0;
+}
+
+void
+sift_str_plan_end(uint8 *mode_out)
+{
+	if (mode_out != NULL)
+		*mode_out = str_last_mode;
+	str_plan_active = false;
+	str_plan_mode = 0;
+}
+
 /* The strings as the codec's list: the offsets as a cascade and the bytes wrapped when the cold rule says so, in frames of a part of a sift_table; the modifiers of the encoding it needs */
 static uint16
 put_block(StringInfo s, const char *const *p, const uint32 *len, const bool *isnull, int n, int nn, const SiftChunkOpts *opt)
@@ -190,8 +214,16 @@ put_block(StringInfo s, const char *const *p, const uint32 *len, const bool *isn
 		return SIFT_ENC_FRAMED;
 	}
 	sift_sb_init(&blob);
+	if (str_plan_active && str_plan_mode == 2 && opt->cdict != NULL)
+	{
+		if (sift_cc_encode_strs_dict(&blob, off, bytes, nn, &pol, opt->cdict))
+		{
+			mods = SIFT_ENC_PART_DICT;
+			goto emit;
+		}
+	}
 	sift_cc_encode_strs(&blob, off, bytes, nn, &pol, NULL);
-	if (opt->cdict != NULL)
+	if (opt->cdict != NULL && !(str_plan_active && str_plan_mode == 3))
 	{
 		StringInfoData zblob;
 
@@ -205,6 +237,7 @@ put_block(StringInfo s, const char *const *p, const uint32 *len, const bool *isn
 		else
 			sift_free(zblob.data);
 	}
+emit:
 	sift_cc_blob_put(s, &blob);
 	sift_free(off);
 	sift_free(bytes);
@@ -475,6 +508,29 @@ sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 		sift_free(c);
 		return;
 	}
+	if (str_plan_active && str_plan_mode != 0 && cold && !fixed)
+	{
+		if (str_plan_mode == 1 && opt->fsst != NULL && nn > 0 && put_part_fsst(s, col, n, nn, opt))
+		{
+			ref->enc |= SIFT_CENC_STR_FSST | SIFT_ENC_PART_DICT;
+			str_last_mode = 1;
+			return;
+		}
+		if (str_plan_mode == 2 || str_plan_mode == 3)
+		{
+			uint16		mods = put_block(s, col->s, col->slen, col->isnull, n, nn, opt);
+
+			ref->enc |= SIFT_CENC_STR_BLOCK | mods;
+			str_last_mode = (mods & SIFT_ENC_PART_DICT) ? 2 : 3;
+			return;
+		}
+		if (str_plan_mode == 4 && opt->alg >= 0 && put_fsst(s, col, n, nn, opt))
+		{
+			ref->enc |= SIFT_CENC_STR_FSST;
+			str_last_mode = 4;
+			return;
+		}
+	}
 	if (nn >= 8)
 	{
 		code = sift_alloc(nn * sizeof(uint32));
@@ -502,7 +558,7 @@ sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 						block;
 			uint16		mods = 0;
 
-			if (cold && (uint64) nd * DICT_TRIAL_DIV > (uint64) nn)
+			if (cold && (uint64) nd * DICT_TRIAL_DIV > (uint64) nn && !(str_plan_active && str_plan_mode == 5))
 			{
 				sift_sb_init(&dict);
 				sift_sb_init(&block);
@@ -516,6 +572,7 @@ sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 			else
 				put_dict(s, col->s, col->slen, code, first, nd, nn, opt);
 			ref->enc |= block_wins ? SIFT_CENC_STR_BLOCK | mods : SIFT_CENC_DICT_CODE;
+			str_last_mode = block_wins ? ((mods & SIFT_ENC_PART_DICT) ? 2 : 3) : 5;
 			sift_free(code);
 			sift_free(first);
 			return;
@@ -538,11 +595,13 @@ sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 			{
 				sift_sb_append(s, part.data, part.len);
 				ref->enc |= SIFT_CENC_STR_FSST | SIFT_ENC_PART_DICT;
+				str_last_mode = 1;
 			}
 			else
 			{
 				sift_sb_append(s, block.data, block.len);
 				ref->enc |= SIFT_CENC_STR_BLOCK | mods;
+				str_last_mode = (mods & SIFT_ENC_PART_DICT) ? 2 : 3;
 			}
 			sift_free(part.data);
 			sift_free(block.data);
@@ -554,6 +613,7 @@ sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 	else if (opt->fsst != NULL && !fixed && nn > 0 && put_part_fsst(s, col, n, nn, opt))
 	{
 		ref->enc |= SIFT_CENC_STR_FSST | SIFT_ENC_PART_DICT;
+		str_last_mode = 1;
 		return;
 	}
 	if (fixed)
@@ -572,7 +632,12 @@ sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 		}
 	}
 	else if (cold)
-		ref->enc |= put_cold_strs(s, col, n, nn, opt);
+	{
+		uint16		cenc = put_cold_strs(s, col, n, nn, opt);
+
+		ref->enc |= cenc;
+		str_last_mode = (cenc & SIFT_ENC_MASK) == SIFT_CENC_STR_FSST ? 4 : ((cenc & SIFT_ENC_PART_DICT) ? 2 : 3);
+	}
 	else
 	{
 		put_inline(s, col->s, col->slen, col->isnull, n);

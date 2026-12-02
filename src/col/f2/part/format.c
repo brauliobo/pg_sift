@@ -13,6 +13,7 @@
 #include "core/f2/extent.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/io_stream.h"
+#include "core/maint/maint.h"
 #include "col/f2/tier/tier.h"
 #include "core/hash.h"
 #include "core/page_io.h"
@@ -139,13 +140,13 @@ sift_part_take_preferred_page(Relation rel, BlockNumber *blk)
 
 /* The stream as pages: each is made from the sections that cover it (a section that has a fill is asked for its bytes, the checksum of its whole made as they go by) */
 static void
-write_stream(Relation rel, const SiftPartIn *in, const SiftSecInput *secs, SiftSecDirEntry *dir, int nsec, uint64 stream_bytes, const SiftExtent *ext, int next)
+write_stream(Relation rel, const SiftPartIn *in, const SiftSecInput *secs, SiftSecDirEntry *dir, int nsec, uint64 stream_bytes, const SiftExtent *ext, int next, bool pre_extended)
 {
 	uint64		npages = SIFT_PAYLOAD_PAGES(stream_bytes),
 				g = 0;
 	pg_crc32c  *crc = palloc(Max(nsec, 1) * sizeof(pg_crc32c));
 	SiftPartBulkWriter w;
-	SiftBulkRun *run = in->bulk_tail ? sift_bulk_run_begin(rel, ext, next) : NULL;
+	SiftBulkRun *run = pre_extended ? sift_bulk_run_start_fresh(rel, ext, next) : in->bulk_tail ? sift_bulk_run_begin(rel, ext, next) : NULL;
 
 	for (int i = 0; i < nsec; i++)
 		INIT_CRC32C(crc[i]);
@@ -333,23 +334,17 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	int			nsec = in->nsections;
 	SiftSecInput *secs = palloc(Max(nsec, 1) * sizeof(SiftSecInput));
 	SiftSecDirEntry *dir = palloc0(Max(nsec, 1) * sizeof(SiftSecDirEntry));
-	uint64		stream_bytes = 0;
-	uint32		inline_bytes = 0;
-	bool		inline_stream;
-	uint64		npages,
-				remaining;
+	uint64		stream_bytes = 0, npages, remaining;
+	uint32		inline_bytes = 0, ninline, fixed;
+	bool		inline_stream, pre_extended = false;
 	SiftExtent *ext;
-	int			next = 0;
+	int			next = 0, taken;
 	uint64		chunk = in->max_extent_blocks > 0 ? in->max_extent_blocks : SIFT_FSM_MAX_EXTENT;
 	PGAlignedBlock img;
 	Page		page = img.data;
 	SiftPartHeaderData *h;
-	uint32		ninline,
-				fixed;
-	BlockNumber extlist = InvalidBlockNumber;
+	BlockNumber extlist = InvalidBlockNumber, hdr_blk;
 	SiftXlog	x;
-	BlockNumber hdr_blk;
-	int			taken;
 	MemoryContext cx;
 
 	memcpy(secs, in->sections, nsec * sizeof(SiftSecInput));
@@ -394,11 +389,15 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 		remaining = want;
 	}
 	taken = next;
+	pre_extended = remaining > 0 && taken == 0 && in->bulk_tail && sift_maint_file_is_new(rel) && !RelationUsesLocalBuffers(rel);
 	while (remaining > 0)
 	{
 		uint64		want = Min(remaining, chunk);
 
-		next += sift_fsm_alloc_stream(rel, want, ext + next, (int) (npages + 1) - next);
+		if (pre_extended)
+			sift_fsm_alloc_bulk_extent(rel, (uint32) want, &ext[next++], NULL);
+		else
+			next += sift_fsm_alloc_stream(rel, want, ext + next, (int) (npages + 1) - next);
 		remaining -= want;
 	}
 	ninline = (SIFT_PAGE_PAYLOAD - fixed - inline_bytes) / sizeof(SiftExtent);
@@ -413,7 +412,7 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	PG_TRY();
 	{
 		if (npages > 0)
-			write_stream(rel, in, secs, dir, nsec, stream_bytes, ext, next);
+			write_stream(rel, in, secs, dir, nsec, stream_bytes, ext, next, pre_extended);
 		sift_page_init_part(page, SIFT_PT_PARTHDR, in->part_gen, in->part_id);
 		h = PHDR(page);
 		h->magic = SIFT_PARTHDR_MAGIC;

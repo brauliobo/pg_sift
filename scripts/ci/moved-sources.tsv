@@ -1146,3 +1146,6 @@ src/table/f2/vm/clear.c	src/table/f2/vm/vm.c
 src/table/f2/sample.c	src/table/f2/scan.c	
 src/col/f2/cube/emit.c	src/col/f2/cube/object.c	
 src/col/f2/scope/over_dv.c	src/col/f2/scope/over.c	
+src/col/f2/build/commit.c	src/col/f2/build/build.c	
+src/col/f2/build/stage_cursor.c	src/col/f2/build/stage_slice.c	
+src/col/f2/build/loser.c	src/col/f2/build/stage.c	

@@ -215,6 +215,23 @@ SELECT sift_helpers.f2_same('SELECT id FROM events_arr WHERE doc->''items'' @> '
        sift_helpers.f2_same('SELECT id FROM events_arr WHERE tenant_id = 77');
 DROP TABLE events_arr;
 
+-- 5. Time bounds of parts of several granules: a day past the first granule of a part keeps its 1440 rows (aggregate and bitmap paths)
+CREATE TABLE events_time (created_at timestamp, id bigint, tenant_id int);
+INSERT INTO events_time
+SELECT timestamp '2025-01-01' + i * interval '1 minute', i, i / 1000 FROM generate_series(1, 40000) i ORDER BY (i * 7919) % 40000;
+VACUUM (FREEZE, ANALYZE) events_time;
+SET max_parallel_maintenance_workers = 0;
+SET maintenance_work_mem = '2MB';
+CREATE INDEX events_time_idx ON events_time USING sift_col (created_at, id, tenant_id) WITH (key_order = 'tenant_id, created_at');
+SELECT bool_or(granules > 1) AS multi_granule_parts FROM sift.parts('events_time_idx');
+SET enable_seqscan = off;
+SELECT count(*) AS day_rows FROM events_time WHERE created_at >= '2025-01-27' AND created_at < '2025-01-28';
+SET sift.enable_agg = off;
+SELECT count(*) AS day_rows_bitmap FROM events_time WHERE created_at >= '2025-01-27' AND created_at < '2025-01-28';
+RESET sift.enable_agg;
+RESET enable_seqscan;
+DROP TABLE events_time;
+
 DROP FUNCTION disjoint_parts(regclass, bigint);
 RESET maintenance_work_mem;
 RESET min_parallel_table_scan_size;

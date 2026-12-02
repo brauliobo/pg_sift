@@ -1,6 +1,6 @@
 /*
- * col/f2/build/stage_slice.c - compact columnar slice encoding and chunked cursor decoding
- * for Format 2 build staging.
+ * col/f2/build/stage_slice.c - zero-permute 256 KiB LZ4 slice encoding and
+ * permutation/delete-hash helpers for Format 2 build staging.
  */
 #include "postgres.h"
 
@@ -13,44 +13,22 @@
 #include "col/codec/codec.h"
 #include "col/compress.h"
 #include "col/f2/build/stage_int.h"
-
-#define STAGE_SLICE_MAGIC		0x53544732U /* "STG2" */
-
-#define STAGE_CHUNK_ALL_FROZEN	(UINT8_C(1) << 0)
-
-#define STAGE_COL_EMPTY			(UINT8_C(1) << 0)
-#define STAGE_COL_ALL_NULL		(UINT8_C(1) << 1)
-#define STAGE_COL_ALL_VALID		(UINT8_C(1) << 2)
-#define STAGE_COL_HAS_TAG		(UINT8_C(1) << 3)
-#define STAGE_COL_HAS_XPAY		(UINT8_C(1) << 4)
-#define STAGE_COL_EMPTY_GROUP	(UINT8_C(1) << 5)
-
-typedef struct StageSliceHdr
-{
-	uint32		magic;
-	uint32		nchunks;
-	uint32		nrows;
-	uint32		ndels;
-} StageSliceHdr;
-
-typedef struct StageChunkHdr
-{
-	uint32		comp_len;
-	uint32		raw_len;
-	uint32		nrows;
-	uint32		ndels;
-	uint8		alg;
-	uint8		pad[3];
-} StageChunkHdr;
+#include "core/hash.h"
 
 static int
 pick_stage_alg(void)
 {
-	if (sift_colz_available(SIFT_CC_ALG_ZSTD))
-		return SIFT_CC_ALG_ZSTD;
 	if (sift_colz_available(SIFT_CC_ALG_LZ4))
 		return SIFT_CC_ALG_LZ4;
+	if (sift_colz_available(SIFT_CC_ALG_ZSTD))
+		return SIFT_CC_ALG_ZSTD;
 	return SIFT_CC_ALG_NONE;
+}
+
+static inline int
+row_at(const int *perm, int pos)
+{
+	return perm != NULL ? perm[pos] : pos;
 }
 
 static uint64
@@ -95,7 +73,158 @@ row_raw_est(const SiftRowBuf *rb, int r)
 }
 
 static void
-write_col_slice(const SiftRowBuf *rb, int c, uint32 v0, uint32 nvals, bool empty_group, StringInfo out)
+write_compact_u32s(const uint32 *vals, const bool *isnull, const int *perm, int lo, int hi, StringInfo out)
+{
+	uint32		nvals = (uint32) (hi - lo);
+	uint32		first = 0,
+				max_v = 0;
+	bool		have = false,
+				same = true;
+
+	for (int k = lo; k < hi; k++)
+	{
+		int			idx = row_at(perm, k);
+
+		if (isnull != NULL && isnull[idx])
+			continue;
+		if (!have)
+		{
+			first = vals[idx];
+			have = true;
+		}
+		else if (vals[idx] != first)
+			same = false;
+		if (vals[idx] > max_v)
+			max_v = vals[idx];
+	}
+	if (same)
+	{
+		appendStringInfoChar(out, STAGE_ENC_CONST);
+		appendBinaryStringInfo(out, (const char *) &first, sizeof(uint32));
+	}
+	else if (max_v <= PG_UINT8_MAX)
+	{
+		appendStringInfoChar(out, STAGE_ENC_U8);
+		enlargeStringInfo(out, (int) nvals);
+		for (int k = lo; k < hi; k++)
+			out->data[out->len++] = (char) ((uint8) vals[row_at(perm, k)]);
+	}
+	else if (max_v <= PG_UINT16_MAX)
+	{
+		appendStringInfoChar(out, STAGE_ENC_U16);
+		enlargeStringInfo(out, (int) (nvals * sizeof(uint16)));
+		for (int k = lo; k < hi; k++)
+		{
+			uint16		v = (uint16) vals[row_at(perm, k)];
+
+			memcpy(out->data + out->len, &v, sizeof(uint16));
+			out->len += sizeof(uint16);
+		}
+	}
+	else
+	{
+		appendStringInfoChar(out, STAGE_ENC_RAW);
+		if (perm == NULL)
+			appendBinaryStringInfo(out, (const char *) (vals + lo), (int) (nvals * sizeof(uint32)));
+		else
+		{
+			enlargeStringInfo(out, (int) (nvals * sizeof(uint32)));
+			for (int k = lo; k < hi; k++)
+			{
+				memcpy(out->data + out->len, &vals[perm[k]], sizeof(uint32));
+				out->len += sizeof(uint32);
+			}
+		}
+	}
+}
+
+static void
+write_compact_ints(const int64 *vals, const bool *isnull, const int *perm, int lo, int hi, StringInfo out)
+{
+	uint32		nvals = (uint32) (hi - lo);
+	int64		min_v = PG_INT64_MAX,
+				max_v = PG_INT64_MIN;
+	uint64		span;
+
+	for (int k = lo; k < hi; k++)
+	{
+		int			idx = row_at(perm, k);
+
+		if (isnull != NULL && isnull[idx])
+			continue;
+		if (vals[idx] < min_v)
+			min_v = vals[idx];
+		if (vals[idx] > max_v)
+			max_v = vals[idx];
+	}
+	if (min_v > max_v)
+		min_v = max_v = 0;
+	span = (uint64) max_v - (uint64) min_v;
+	if (span == 0)
+	{
+		appendStringInfoChar(out, STAGE_ENC_CONST);
+		appendBinaryStringInfo(out, (const char *) &min_v, sizeof(int64));
+	}
+	else if (span <= PG_UINT8_MAX)
+	{
+		appendStringInfoChar(out, STAGE_ENC_U8);
+		appendBinaryStringInfo(out, (const char *) &min_v, sizeof(int64));
+		enlargeStringInfo(out, (int) nvals);
+		for (int k = lo; k < hi; k++)
+		{
+			int			idx = row_at(perm, k);
+			uint64		d = (isnull != NULL && isnull[idx]) ? 0 : (uint64) vals[idx] - (uint64) min_v;
+
+			out->data[out->len++] = (char) ((uint8) d);
+		}
+	}
+	else if (span <= PG_UINT16_MAX)
+	{
+		appendStringInfoChar(out, STAGE_ENC_U16);
+		appendBinaryStringInfo(out, (const char *) &min_v, sizeof(int64));
+		enlargeStringInfo(out, (int) (nvals * sizeof(uint16)));
+		for (int k = lo; k < hi; k++)
+		{
+			int			idx = row_at(perm, k);
+			uint16		d = (uint16) ((isnull != NULL && isnull[idx]) ? 0 : (uint64) vals[idx] - (uint64) min_v);
+
+			memcpy(out->data + out->len, &d, sizeof(uint16));
+			out->len += sizeof(uint16);
+		}
+	}
+	else if (span <= PG_UINT32_MAX)
+	{
+		appendStringInfoChar(out, STAGE_ENC_U32);
+		appendBinaryStringInfo(out, (const char *) &min_v, sizeof(int64));
+		enlargeStringInfo(out, (int) (nvals * sizeof(uint32)));
+		for (int k = lo; k < hi; k++)
+		{
+			int			idx = row_at(perm, k);
+			uint32		d = (uint32) ((isnull != NULL && isnull[idx]) ? 0 : (uint64) vals[idx] - (uint64) min_v);
+
+			memcpy(out->data + out->len, &d, sizeof(uint32));
+			out->len += sizeof(uint32);
+		}
+	}
+	else
+	{
+		appendStringInfoChar(out, STAGE_ENC_RAW);
+		if (perm == NULL)
+			appendBinaryStringInfo(out, (const char *) (vals + lo), (int) (nvals * sizeof(int64)));
+		else
+		{
+			enlargeStringInfo(out, (int) (nvals * sizeof(int64)));
+			for (int k = lo; k < hi; k++)
+			{
+				memcpy(out->data + out->len, &vals[perm[k]], sizeof(int64));
+				out->len += sizeof(int64);
+			}
+		}
+	}
+}
+
+static void
+write_col_slice_contig(const SiftRowBuf *rb, int c, uint32 v0, uint32 nvals, bool empty_group, StringInfo out)
 {
 	uint8		flags = empty_group ? STAGE_COL_EMPTY_GROUP : 0;
 	bool		all_null = true;
@@ -135,12 +264,12 @@ write_col_slice(const SiftRowBuf *rb, int c, uint32 v0, uint32 nvals, bool empty
 	if (!all_null)
 	{
 		if (rb->kinds[c] == SIFT_CELL_INT)
-			appendBinaryStringInfo(out, (const char *) (rb->i[c] + v0), (int) (nvals * sizeof(int64)));
+			write_compact_ints(rb->i[c], all_valid ? NULL : rb->isnull[c], NULL, (int) v0, (int) (v0 + nvals), out);
 		else if (rb->kinds[c] == SIFT_CELL_F8)
 			appendBinaryStringInfo(out, (const char *) (rb->f[c] + v0), (int) (nvals * sizeof(double)));
 		else
 		{
-			appendBinaryStringInfo(out, (const char *) (rb->slen[c] + v0), (int) (nvals * sizeof(uint32)));
+			write_compact_u32s(rb->slen[c], all_valid ? NULL : rb->isnull[c], NULL, (int) v0, (int) (v0 + nvals), out);
 			for (uint32 i = 0; i < nvals; i++)
 			{
 				uint32		idx = v0 + i;
@@ -164,7 +293,252 @@ write_col_slice(const SiftRowBuf *rb, int c, uint32 v0, uint32 nvals, bool empty
 }
 
 static void
-encode_chunk(const SiftRowBuf *rb, int lo, int hi, int row_base, const SiftF2StageDel *dels, int ndels,
+write_col_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, int c, bool empty_group, StringInfo out)
+{
+	uint32		nvals = (uint32) (hi - lo);
+	uint8		flags = empty_group ? STAGE_COL_EMPTY_GROUP : 0;
+	bool		all_null = true;
+	bool		all_valid = true;
+	bool		has_tag = false;
+	bool		has_xpay = false;
+
+	if (perm == NULL)
+	{
+		write_col_slice_contig(rb, c, (uint32) lo, nvals, empty_group, out);
+		return;
+	}
+	if (nvals == 0)
+	{
+		appendStringInfoChar(out, (char) (flags | STAGE_COL_EMPTY));
+		return;
+	}
+	for (int k = lo; k < hi; k++)
+	{
+		int			idx = perm[k];
+		bool		nu = rb->isnull[c][idx];
+
+		all_null &= nu;
+		all_valid &= !nu;
+		has_tag |= rb->tag[c][idx] != 0;
+		if (rb->xpay[c] != NULL && rb->xplen[c][idx] > 0)
+			has_xpay = true;
+	}
+	if (all_null)
+		flags |= STAGE_COL_ALL_NULL;
+	else if (all_valid)
+		flags |= STAGE_COL_ALL_VALID;
+	if (has_tag)
+		flags |= STAGE_COL_HAS_TAG;
+	if (has_xpay)
+		flags |= STAGE_COL_HAS_XPAY;
+	appendStringInfoChar(out, (char) flags);
+	if (!all_null && !all_valid)
+	{
+		enlargeStringInfo(out, (int) nvals);
+		for (int k = lo; k < hi; k++)
+			out->data[out->len++] = (char) rb->isnull[c][perm[k]];
+	}
+	if (has_tag)
+	{
+		enlargeStringInfo(out, (int) nvals);
+		for (int k = lo; k < hi; k++)
+			out->data[out->len++] = (char) rb->tag[c][perm[k]];
+	}
+	if (!all_null)
+	{
+		if (rb->kinds[c] == SIFT_CELL_INT)
+			write_compact_ints(rb->i[c], all_valid ? NULL : rb->isnull[c], perm, lo, hi, out);
+		else if (rb->kinds[c] == SIFT_CELL_F8)
+		{
+			enlargeStringInfo(out, (int) (nvals * sizeof(double)));
+			for (int k = lo; k < hi; k++)
+			{
+				memcpy(out->data + out->len, &rb->f[c][perm[k]], sizeof(double));
+				out->len += sizeof(double);
+			}
+		}
+		else
+		{
+			write_compact_u32s(rb->slen[c], all_valid ? NULL : rb->isnull[c], perm, lo, hi, out);
+			for (int k = lo; k < hi; k++)
+			{
+				int			idx = perm[k];
+
+				if (!rb->isnull[c][idx] && rb->slen[c][idx] > 0)
+					appendBinaryStringInfo(out, rb->s[c][idx], (int) rb->slen[c][idx]);
+			}
+		}
+	}
+	if (has_xpay)
+	{
+		enlargeStringInfo(out, (int) (nvals * sizeof(uint32)));
+		for (int k = lo; k < hi; k++)
+		{
+			memcpy(out->data + out->len, &rb->xplen[c][perm[k]], sizeof(uint32));
+			out->len += sizeof(uint32);
+		}
+		for (int k = lo; k < hi; k++)
+		{
+			int			idx = perm[k];
+
+			if (rb->xplen[c][idx] > 0)
+				appendBinaryStringInfo(out, rb->xpay[c][idx], (int) rb->xplen[c][idx]);
+		}
+	}
+}
+
+static void
+write_child_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, int c, int g, StringInfo out)
+{
+	uint32		nvals = 0;
+	bool		all_null = true;
+	bool		all_valid = true;
+	bool		has_tag = false;
+	bool		has_xpay = false;
+	uint8		flags = 0;
+
+	if (perm == NULL)
+	{
+		uint32		e0 = rb->estart[g][lo];
+		uint32		e1 = rb->estart[g][hi];
+
+		write_col_slice_contig(rb, c, e0, e1 - e0, false, out);
+		return;
+	}
+	for (int k = lo; k < hi; k++)
+	{
+		int			r = perm[k];
+		uint32		e0 = rb->estart[g][r];
+		uint32		e1 = rb->estart[g][r + 1];
+
+		nvals += e1 - e0;
+		for (uint32 j = e0; j < e1; j++)
+		{
+			bool		nu = rb->isnull[c][j];
+
+			all_null &= nu;
+			all_valid &= !nu;
+			has_tag |= rb->tag[c][j] != 0;
+			if (rb->xpay[c] != NULL && rb->xplen[c][j] > 0)
+				has_xpay = true;
+		}
+	}
+	if (nvals == 0)
+	{
+		appendStringInfoChar(out, (char) STAGE_COL_EMPTY);
+		return;
+	}
+	if (all_null)
+		flags |= STAGE_COL_ALL_NULL;
+	else if (all_valid)
+		flags |= STAGE_COL_ALL_VALID;
+	if (has_tag)
+		flags |= STAGE_COL_HAS_TAG;
+	if (has_xpay)
+		flags |= STAGE_COL_HAS_XPAY;
+	appendStringInfoChar(out, (char) flags);
+	if (!all_null && !all_valid)
+	{
+		for (int k = lo; k < hi; k++)
+		{
+			int			r = perm[k];
+			uint32		e0 = rb->estart[g][r],
+						e1 = rb->estart[g][r + 1];
+
+			if (e1 > e0)
+				appendBinaryStringInfo(out, (const char *) (rb->isnull[c] + e0), (int) (e1 - e0));
+		}
+	}
+	if (has_tag)
+	{
+		for (int k = lo; k < hi; k++)
+		{
+			int			r = perm[k];
+			uint32		e0 = rb->estart[g][r],
+						e1 = rb->estart[g][r + 1];
+
+			if (e1 > e0)
+				appendBinaryStringInfo(out, (const char *) (rb->tag[c] + e0), (int) (e1 - e0));
+		}
+	}
+	if (!all_null)
+	{
+		if (rb->kinds[c] == SIFT_CELL_INT)
+		{
+			appendStringInfoChar(out, STAGE_ENC_RAW);
+			for (int k = lo; k < hi; k++)
+			{
+				int			r = perm[k];
+				uint32		e0 = rb->estart[g][r],
+							e1 = rb->estart[g][r + 1];
+
+				if (e1 > e0)
+					appendBinaryStringInfo(out, (const char *) (rb->i[c] + e0), (int) ((e1 - e0) * sizeof(int64)));
+			}
+		}
+		else if (rb->kinds[c] == SIFT_CELL_F8)
+		{
+			for (int k = lo; k < hi; k++)
+			{
+				int			r = perm[k];
+				uint32		e0 = rb->estart[g][r],
+							e1 = rb->estart[g][r + 1];
+
+				if (e1 > e0)
+					appendBinaryStringInfo(out, (const char *) (rb->f[c] + e0), (int) ((e1 - e0) * sizeof(double)));
+			}
+		}
+		else
+		{
+			appendStringInfoChar(out, STAGE_ENC_RAW);
+			for (int k = lo; k < hi; k++)
+			{
+				int			r = perm[k];
+				uint32		e0 = rb->estart[g][r],
+							e1 = rb->estart[g][r + 1];
+
+				if (e1 > e0)
+					appendBinaryStringInfo(out, (const char *) (rb->slen[c] + e0), (int) ((e1 - e0) * sizeof(uint32)));
+			}
+			for (int k = lo; k < hi; k++)
+			{
+				int			r = perm[k];
+				uint32		e0 = rb->estart[g][r],
+							e1 = rb->estart[g][r + 1];
+
+				for (uint32 j = e0; j < e1; j++)
+					if (!rb->isnull[c][j] && rb->slen[c][j] > 0)
+						appendBinaryStringInfo(out, rb->s[c][j], (int) rb->slen[c][j]);
+			}
+		}
+	}
+	if (has_xpay)
+	{
+		for (int k = lo; k < hi; k++)
+		{
+			int			r = perm[k];
+			uint32		e0 = rb->estart[g][r],
+						e1 = rb->estart[g][r + 1];
+
+			if (e1 > e0)
+				appendBinaryStringInfo(out, (const char *) (rb->xplen[c] + e0), (int) ((e1 - e0) * sizeof(uint32)));
+		}
+		for (int k = lo; k < hi; k++)
+		{
+			int			r = perm[k];
+			uint32		e0 = rb->estart[g][r],
+						e1 = rb->estart[g][r + 1];
+
+			for (uint32 j = e0; j < e1; j++)
+				if (rb->xplen[c][j] > 0)
+					appendBinaryStringInfo(out, rb->xpay[c][j], (int) rb->xplen[c][j]);
+		}
+	}
+}
+
+static void
+encode_chunk(const SiftRowBuf *rb, const int *perm, int lo, int hi, int row_base,
+			 const SiftF2StageDel *dels, int ndels,
 			 StringInfo raw, StringInfo comp_tmp, StageChunkHdr *hdr, StringInfo payloads)
 {
 	uint32		nrows = (uint32) (hi - lo);
@@ -173,8 +547,10 @@ encode_chunk(const SiftRowBuf *rb, int lo, int hi, int row_base, const SiftF2Sta
 	int			alg;
 
 	resetStringInfo(raw);
-	for (int r = lo; r < hi; r++)
+	for (int k = lo; k < hi; k++)
 	{
+		int			r = row_at(perm, k);
+
 		if (rb->xmin[r] != FrozenTransactionId || rb->cmin[r] != 0)
 		{
 			all_frozen = false;
@@ -184,39 +560,73 @@ encode_chunk(const SiftRowBuf *rb, int lo, int hi, int row_base, const SiftF2Sta
 	if (all_frozen)
 		cflags |= STAGE_CHUNK_ALL_FROZEN;
 	appendStringInfoChar(raw, (char) cflags);
-	appendBinaryStringInfo(raw, (const char *) rb->keys[lo], (int) (nrows * SIFT_BOUND_BYTES));
-	appendBinaryStringInfo(raw, (const char *) (rb->tid + lo), (int) (nrows * sizeof(uint64)));
-	if (!all_frozen)
+	write_compact_ints((const int64 *) rb->tid, NULL, perm, lo, hi, raw);
+	if (perm == NULL)
 	{
-		appendBinaryStringInfo(raw, (const char *) (rb->xmin + lo), (int) (nrows * sizeof(uint32)));
-		appendBinaryStringInfo(raw, (const char *) (rb->cmin + lo), (int) (nrows * sizeof(uint32)));
+		if (!all_frozen)
+		{
+			appendBinaryStringInfo(raw, (const char *) (rb->xmin + lo), (int) (nrows * sizeof(uint32)));
+			appendBinaryStringInfo(raw, (const char *) (rb->cmin + lo), (int) (nrows * sizeof(uint32)));
+		}
+	}
+	else
+	{
+		if (!all_frozen)
+		{
+			enlargeStringInfo(raw, (int) (nrows * sizeof(uint32) * 2));
+			for (int k = lo; k < hi; k++)
+			{
+				memcpy(raw->data + raw->len, &rb->xmin[perm[k]], sizeof(uint32));
+				raw->len += sizeof(uint32);
+			}
+			for (int k = lo; k < hi; k++)
+			{
+				memcpy(raw->data + raw->len, &rb->cmin[perm[k]], sizeof(uint32));
+				raw->len += sizeof(uint32);
+			}
+		}
 	}
 	for (int c = 0; c < rb->ncols; c++)
 	{
 		if (!sift_rowbuf_is_child(rb, c))
 		{
 			bool		is_grp = sift_rowbuf_is_group(rb, c);
-			bool		empty_grp = is_grp && rb->estart[c][hi] == rb->estart[c][lo];
+			bool		empty_grp = is_grp;
 
-			write_col_slice(rb, c, (uint32) lo, nrows, empty_grp, raw);
+			if (is_grp)
+			{
+				if (perm == NULL)
+					empty_grp = rb->estart[c][hi] == rb->estart[c][lo];
+				else
+				{
+					for (int k = lo; k < hi; k++)
+					{
+						int			r = perm[k];
+
+						if (rb->estart[c][r + 1] > rb->estart[c][r])
+						{
+							empty_grp = false;
+							break;
+						}
+					}
+				}
+			}
+			write_col_slice_perm(rb, perm, lo, hi, c, empty_grp, raw);
 			if (is_grp && !empty_grp)
 			{
-				for (int r = lo; r < hi; r++)
+				enlargeStringInfo(raw, (int) (nrows * sizeof(uint32)));
+				for (int k = lo; k < hi; k++)
 				{
+					int			r = row_at(perm, k);
 					uint32		cnt = rb->estart[c][r + 1] - rb->estart[c][r];
 
-					appendBinaryStringInfo(raw, (const char *) &cnt, sizeof(uint32));
+					memcpy(raw->data + raw->len, &cnt, sizeof(uint32));
+					raw->len += sizeof(uint32);
 				}
 			}
 		}
 		else
-		{
-			int			g = rb->parent[c];
-			uint32		e0 = rb->estart[g][lo];
-			uint32		e1 = rb->estart[g][hi];
-
-			write_col_slice(rb, c, e0, e1 - e0, false, raw);
-		}
+			write_child_slice_perm(rb, perm, lo, hi, c, rb->parent[c], raw);
 	}
 	appendBinaryStringInfo(raw, (const char *) &ndels, sizeof(uint32));
 	for (int i = 0; i < ndels; i++)
@@ -241,7 +651,20 @@ encode_chunk(const SiftRowBuf *rb, int lo, int hi, int row_base, const SiftF2Sta
 		{
 			enlargeStringInfo(comp_tmp, (int) bound);
 			clen = sift_colz_compress(alg, 1, raw->data, (Size) raw->len, comp_tmp->data, bound);
-			if (clen > 0 && clen < (Size) raw->len)
+			if (alg == SIFT_CC_ALG_LZ4 && (clen == 0 || clen * 10 > (Size) raw->len * 7) &&
+				sift_colz_available(SIFT_CC_ALG_ZSTD))
+			{
+				Size		zbound = sift_colz_bound(SIFT_CC_ALG_ZSTD, (Size) raw->len);
+
+				if (zbound > 0 && zbound <= MaxAllocSize)
+				{
+					enlargeStringInfo(comp_tmp, (int) zbound);
+					clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, 1, raw->data, (Size) raw->len, comp_tmp->data, zbound);
+					if (clen > 0)
+						alg = SIFT_CC_ALG_ZSTD;
+				}
+			}
+			if (clen > 0 && clen * 10 < (Size) raw->len * 9)
 			{
 				hdr->alg = (uint8) alg;
 				hdr->comp_len = (uint32) clen;
@@ -255,8 +678,8 @@ encode_chunk(const SiftRowBuf *rb, int lo, int hi, int row_base, const SiftF2Sta
 }
 
 void
-sift_f2_stage_encode_slice(const SiftRowBuf *rb, int lo, int hi, const SiftPartSpec *spec pg_attribute_unused(),
-						   const SiftF2StageDel *dels, int ndels, StringInfo out)
+sift_f2_stage_encode_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, const SiftPartSpec *spec pg_attribute_unused(),
+								const SiftF2StageDel *dels, int ndels, StringInfo out)
 {
 	int			total_rows = hi - lo;
 	int			max_chunks = Max(1, total_rows);
@@ -279,7 +702,7 @@ sift_f2_stage_encode_slice(const SiftRowBuf *rb, int lo, int hi, const SiftPartS
 
 		while (c_hi < hi && (c_hi - c_lo) < SIFT_STAGE_CHUNK_ROWS)
 		{
-			uint64		add = row_raw_est(rb, c_hi);
+			uint64		add = row_raw_est(rb, row_at(perm, c_hi));
 
 			if (c_hi > c_lo && est + add > SIFT_STAGE_CHUNK_TARGET_RAW)
 				break;
@@ -288,7 +711,7 @@ sift_f2_stage_encode_slice(const SiftRowBuf *rb, int lo, int hi, const SiftPartS
 		}
 		while (d_at < ndels && dels[d_at].row_idx < (uint32) (c_hi - lo))
 			d_at++;
-		encode_chunk(rb, c_lo, c_hi, lo, dels + d_start, d_at - d_start, &raw, &comp_tmp, &hdrs[nchunks++], &payloads);
+		encode_chunk(rb, perm, c_lo, c_hi, lo, dels + d_start, d_at - d_start, &raw, &comp_tmp, &hdrs[nchunks++], &payloads);
 		c_lo = c_hi;
 	}
 	shdr.nchunks = (uint32) nchunks;
@@ -300,6 +723,13 @@ sift_f2_stage_encode_slice(const SiftRowBuf *rb, int lo, int hi, const SiftPartS
 	pfree(raw.data);
 	pfree(comp_tmp.data);
 	pfree(payloads.data);
+}
+
+void
+sift_f2_stage_encode_slice(const SiftRowBuf *rb, int lo, int hi, const SiftPartSpec *spec,
+						   const SiftF2StageDel *dels, int ndels, StringInfo out)
+{
+	sift_f2_stage_encode_slice_perm(rb, NULL, lo, hi, spec, dels, ndels, out);
 }
 
 Size
@@ -341,7 +771,7 @@ sift_f2_stage_stream_chunk(const SiftRowBuf *rb, const SiftF2StageDel *dels, int
 	initStringInfo(&raw);
 	initStringInfo(&comp_tmp);
 	initStringInfo(&payload);
-	encode_chunk(rb, 0, rb->n, 0, dels, ndels, &raw, &comp_tmp, &hdr, &payload);
+	encode_chunk(rb, NULL, 0, rb->n, 0, dels, ndels, &raw, &comp_tmp, &hdr, &payload);
 	BufFileWrite(out, &hdr, sizeof(hdr));
 	BufFileWrite(out, payload.data, payload.len);
 	written = sizeof(hdr) + (Size) payload.len;
@@ -360,462 +790,137 @@ sift_f2_stage_stream_end(BufFile *out)
 	return sizeof(sentinel);
 }
 
-/* ---- Chunked cursor for Phase 2 k-way merge ---- */
+/* ---- Phase 1 permutation sort & delete-routing helpers ---- */
 
-typedef struct StageColView
+StageDelHash
+sift_stage_del_hash_build(const SiftPendDelRec *ended, int nended)
 {
-	const bool *isnull;
-	const uint8 *tag;
-	const int64 *i;
-	const double *f;
-	const char **s;
-	const uint32 *slen;
-	const char **xpay;
-	const uint32 *xplen;
-	uint32	   *estart;			/* nrows + 1 for group columns; NULL otherwise */
-} StageColView;
+	size_t		size = pg_nextpower2_64(2 * (uint64) Max(nended, 1));
+	StageDelHash dh = {.ended = ended,.slots = palloc0(size * sizeof(uint32)),.mask = size - 1}; /* check-memory: allow bounded by working SiftRowBuf cap */
 
-typedef struct StageSliceCursor
-{
-	const SiftF2StageSlice *slice;
-	const SiftPartSpec *spec;
-	MemoryContext chunk_cx;
-	const char *mem_base;		/* non-NULL for in-RAM/DSA slice */
-	BufFile    *spill_file;		/* non-NULL for spilled slice */
-	int			next_fileno;
-	int64		next_offset;
-	Size		mem_off;
-	uint32		nchunks;
-	uint32		chunk_idx;
-	StageChunkHdr *chunk_hdrs;
-	bool		streaming;
+	for (int i = 0; i < nended; i++)
+	{
+		size_t		h = sift_fmix64(ended[i].tid) & dh.mask;
 
-	/* Current decoded chunk */
-	char	   *raw_buf;
-	uint32		chunk_nrows;
-	uint32		row;
-	const uint8 (*keys)[SIFT_BOUND_BYTES];
-	const uint64 *tid;
-	const uint32 *xmin;
-	const uint32 *cmin;
-	StageColView *cols;
-	uint32		ndels;
-	uint32		del_at;
-	const SiftF2StageDel *dels;
-	bool		all_frozen;
-	bool		done;
-} StageSliceCursor;
-
-static void
-read_bytes(const char **p, const char *end, void *dst, Size n)
-{
-	SIFT_INVARIANT((Size) (end - *p) >= n, "sift: staged build chunk truncated");
-	memcpy(dst, *p, n);
-	*p += n;
+		while (dh.slots[h] != 0)
+			h = (h + 1) & dh.mask;
+		dh.slots[h] = (uint32) (i + 1);
+	}
+	return dh;
 }
 
-static const char *
-take_bytes(const char **p, const char *end, Size n)
+const SiftPendDelRec *
+sift_stage_del_hash_find(const StageDelHash *dh, uint64 tid)
 {
-	const char *res = *p;
+	size_t		h = sift_fmix64(tid) & dh->mask;
 
-	SIFT_INVARIANT((Size) (end - *p) >= n, "sift: staged build chunk truncated");
-	*p += n;
-	return res;
+	while (dh->slots[h] != 0)
+	{
+		uint32		idx = dh->slots[h] - 1;
+
+		if (dh->ended[idx].tid == tid)
+			return &dh->ended[idx];
+		h = (h + 1) & dh->mask;
+	}
+	return NULL;
 }
 
-static void
-decode_col_view(StageSliceCursor *cur, int c, uint32 nvals, const char **p, const char *end, bool *empty_group)
+typedef struct PermSortCtx
 {
-	StageColView *cv = &cur->cols[c];
-	uint8		flags;
-	bool	   *nu;
-	uint8	   *tg;
+	const SiftRowBuf *rb;
+	const uint16 *cols;
+	const uint8 *flags;
+	int			ncols;
+} PermSortCtx;
 
-	read_bytes(p, end, &flags, 1);
-	*empty_group = (flags & STAGE_COL_EMPTY_GROUP) != 0;
-	if ((flags & STAGE_COL_EMPTY) != 0 || nvals == 0)
-		return;
-	nu = MemoryContextAllocZero(cur->chunk_cx, nvals * sizeof(bool));	/* check-memory: allow bounded to one chunk */
-	tg = MemoryContextAllocZero(cur->chunk_cx, nvals);
-	if ((flags & STAGE_COL_ALL_NULL) != 0)
-		memset(nu, 1, nvals);
-	else if ((flags & STAGE_COL_ALL_VALID) == 0)
-		memcpy(nu, take_bytes(p, end, nvals), nvals);
-	if ((flags & STAGE_COL_HAS_TAG) != 0)
-		memcpy(tg, take_bytes(p, end, nvals), nvals);
-	cv->isnull = nu;
-	cv->tag = tg;
-
-	if ((flags & STAGE_COL_ALL_NULL) == 0)
-	{
-		if (cur->spec->kinds[c] == SIFT_CELL_INT)
-			cv->i = (const int64 *) take_bytes(p, end, (Size) nvals * sizeof(int64));
-		else if (cur->spec->kinds[c] == SIFT_CELL_F8)
-			cv->f = (const double *) take_bytes(p, end, (Size) nvals * sizeof(double));
-		else
-		{
-			const uint32 *lens = (const uint32 *) take_bytes(p, end, (Size) nvals * sizeof(uint32));
-			const char **sp = MemoryContextAlloc(cur->chunk_cx, nvals * sizeof(char *));	/* check-memory: allow bounded to one chunk */
-
-			for (uint32 i = 0; i < nvals; i++)
-			{
-				if (nu[i])
-					sp[i] = NULL;
-				else if (lens[i] == 0)
-					sp[i] = "";
-				else
-					sp[i] = take_bytes(p, end, lens[i]);
-			}
-			cv->s = sp;
-			cv->slen = lens;
-		}
-	}
-	if ((flags & STAGE_COL_HAS_XPAY) != 0)
-	{
-		const uint32 *xlens = (const uint32 *) take_bytes(p, end, (Size) nvals * sizeof(uint32));
-		const char **xp = MemoryContextAlloc(cur->chunk_cx, nvals * sizeof(char *));	/* check-memory: allow bounded to one chunk */
-
-		for (uint32 i = 0; i < nvals; i++)
-			xp[i] = xlens[i] > 0 ? take_bytes(p, end, xlens[i]) : NULL;
-		cv->xpay = xp;
-		cv->xplen = xlens;
-	}
-}
-
-static bool
-load_chunk(StageSliceCursor *cur)
+typedef struct PermKeyed
 {
-	StageChunkHdr hdr;
-	char	   *comp_src;
-	const char *p;
-	const char *end;
-	uint8		cflags;
-	uint32		nrows;
-
-	if (!cur->streaming && cur->chunk_idx >= cur->nchunks)
-	{
-		cur->done = true;
-		return false;
-	}
-	MemoryContextReset(cur->chunk_cx);
-	if (cur->streaming)
-	{
-		if (BufFileSeek(cur->spill_file, cur->next_fileno, cur->next_offset, SEEK_SET) != 0)
-			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("sift: staged build spill seek failed")));	/* check-errors: allow */
-		BufFileReadExact(cur->spill_file, &hdr, sizeof(hdr));
-		if (hdr.nrows == 0)
-		{
-			cur->done = true;
-			return false;
-		}
-		comp_src = hdr.alg == SIFT_CC_ALG_NONE ? NULL : MemoryContextAlloc(cur->chunk_cx, hdr.comp_len);
-		if (hdr.alg == SIFT_CC_ALG_NONE)
-		{
-			cur->raw_buf = MemoryContextAlloc(cur->chunk_cx, hdr.raw_len);
-			BufFileReadExact(cur->spill_file, cur->raw_buf, hdr.raw_len);
-		}
-		else
-			BufFileReadExact(cur->spill_file, comp_src, hdr.comp_len);
-		BufFileTell(cur->spill_file, &cur->next_fileno, &cur->next_offset);
-	}
-	else
-	{
-		hdr = cur->chunk_hdrs[cur->chunk_idx++];
-		if (cur->mem_base != NULL)
-		{
-			comp_src = unconstify(char *, cur->mem_base + cur->mem_off);
-			cur->mem_off += hdr.comp_len;
-		}
-		else
-		{
-			comp_src = hdr.alg == SIFT_CC_ALG_NONE ? NULL : MemoryContextAlloc(cur->chunk_cx, hdr.comp_len);
-			if (BufFileSeek(cur->spill_file, cur->next_fileno, cur->next_offset, SEEK_SET) != 0)
-				ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("sift: staged build spill seek failed")));	/* check-errors: allow */
-			if (hdr.alg == SIFT_CC_ALG_NONE)
-			{
-				cur->raw_buf = MemoryContextAlloc(cur->chunk_cx, hdr.raw_len);
-				BufFileReadExact(cur->spill_file, cur->raw_buf, hdr.raw_len);
-			}
-			else
-				BufFileReadExact(cur->spill_file, comp_src, hdr.comp_len);
-			BufFileTell(cur->spill_file, &cur->next_fileno, &cur->next_offset);
-		}
-	}
-	if (hdr.alg == SIFT_CC_ALG_NONE)
-	{
-		if (cur->mem_base != NULL)
-			cur->raw_buf = comp_src;
-	}
-	else
-	{
-		bool		decompressed;
-
-		cur->raw_buf = MemoryContextAlloc(cur->chunk_cx, hdr.raw_len);
-		decompressed = sift_colz_decompress(hdr.alg, comp_src, hdr.comp_len, cur->raw_buf, hdr.raw_len);
-		SIFT_INVARIANT(decompressed, "sift: staged build chunk decompression failed");
-		if (cur->mem_base == NULL)
-			pfree(comp_src);
-	}
-
-	p = cur->raw_buf;
-	end = cur->raw_buf + hdr.raw_len;
-	nrows = hdr.nrows;
-	cur->chunk_nrows = nrows;
-	cur->row = 0;
-	read_bytes(&p, end, &cflags, 1);
-	cur->all_frozen = (cflags & STAGE_CHUNK_ALL_FROZEN) != 0;
-	cur->keys = (const uint8 (*)[SIFT_BOUND_BYTES]) take_bytes(&p, end, (Size) nrows * SIFT_BOUND_BYTES);
-	cur->tid = (const uint64 *) take_bytes(&p, end, (Size) nrows * sizeof(uint64));
-	if (!cur->all_frozen)
-	{
-		cur->xmin = (const uint32 *) take_bytes(&p, end, (Size) nrows * sizeof(uint32));
-		cur->cmin = (const uint32 *) take_bytes(&p, end, (Size) nrows * sizeof(uint32));
-	}
-	else
-	{
-		cur->xmin = NULL;
-		cur->cmin = NULL;
-	}
-	cur->cols = MemoryContextAllocZero(cur->chunk_cx, (Size) cur->spec->ncols * sizeof(StageColView));
-	for (int c = 0; c < cur->spec->ncols; c++)
-	{
-		bool		empty_grp = false;
-
-		if (cur->spec->parent == NULL || cur->spec->parent[c] < 0)
-		{
-			bool		is_grp = false;
-
-			if (cur->spec->parent != NULL)
-			{
-				for (int j = 0; j < cur->spec->ncols; j++)
-					if (cur->spec->parent[j] == c)
-					{
-						is_grp = true;
-						break;
-					}
-			}
-			decode_col_view(cur, c, nrows, &p, end, &empty_grp);
-			if (is_grp)
-			{
-				uint32	   *es = MemoryContextAlloc(cur->chunk_cx, (Size) (nrows + 1) * sizeof(uint32));	/* check-memory: allow bounded to one chunk */
-
-				es[0] = 0;
-				if (empty_grp)
-					memset(es + 1, 0, (Size) nrows * sizeof(uint32));
-				else
-				{
-					const uint32 *cnts = (const uint32 *) take_bytes(&p, end, (Size) nrows * sizeof(uint32));
-
-					for (uint32 r = 0; r < nrows; r++)
-						es[r + 1] = es[r] + cnts[r];
-				}
-				cur->cols[c].estart = es;
-			}
-		}
-		else
-		{
-			int			g = cur->spec->parent[c];
-			uint32		nelem = cur->cols[g].estart[nrows];
-
-			decode_col_view(cur, c, nelem, &p, end, &empty_grp);
-		}
-	}
-	read_bytes(&p, end, &cur->ndels, sizeof(uint32));
-	cur->del_at = 0;
-	cur->dels = cur->ndels > 0 ? (const SiftF2StageDel *) take_bytes(&p, end, (Size) cur->ndels * sizeof(SiftF2StageDel)) : NULL;
-	return true;
-}
-
-StageSliceCursor *
-sift_f2_stage_cursor_open(MemoryContext merge_cx, const SiftF2StageSlice *slice, const SiftPartSpec *spec,
-						  const void *mem_base, BufFile *spill_file)
-{
-	StageSliceCursor *cur = MemoryContextAllocZero(merge_cx, sizeof(StageSliceCursor));
-	StageSliceHdr shdr;
-
-	cur->slice = slice;
-	cur->spec = spec;
-	cur->chunk_cx = AllocSetContextCreate(merge_cx, "sift f2 stage chunk", ALLOCSET_SMALL_SIZES);
-	cur->mem_base = mem_base;
-	cur->spill_file = spill_file;
-	if (mem_base != NULL)
-	{
-		memcpy(&shdr, cur->mem_base, sizeof(shdr));
-		cur->mem_off = sizeof(shdr);
-	}
-	else
-	{
-		if (BufFileSeek(spill_file, slice->fileno, slice->offset, SEEK_SET) != 0)
-			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("sift: staged build spill seek failed")));	/* check-errors: allow */
-		BufFileReadExact(spill_file, &shdr, sizeof(shdr));
-	}
-	SIFT_INVARIANT(shdr.magic == STAGE_SLICE_MAGIC, "sift: staged build slice header corrupt");
-	cur->nchunks = shdr.nchunks;
-	cur->streaming = shdr.nchunks == 0;
-	if (!cur->streaming)
-	{
-		cur->chunk_hdrs = MemoryContextAlloc(merge_cx, (Size) shdr.nchunks * sizeof(StageChunkHdr));
-		if (mem_base != NULL)
-		{
-			memcpy(cur->chunk_hdrs, cur->mem_base + cur->mem_off, (Size) shdr.nchunks * sizeof(StageChunkHdr));
-			cur->mem_off += (Size) shdr.nchunks * sizeof(StageChunkHdr);
-		}
-		else
-		{
-			BufFileReadExact(spill_file, cur->chunk_hdrs, (Size) shdr.nchunks * sizeof(StageChunkHdr));
-			BufFileTell(spill_file, &cur->next_fileno, &cur->next_offset);
-		}
-	}
-	else
-		BufFileTell(spill_file, &cur->next_fileno, &cur->next_offset);
-	(void) load_chunk(cur);
-	return cur;
-}
-
-void
-sift_f2_stage_cursor_close(StageSliceCursor *cur)
-{
-	if (cur->chunk_cx != NULL)
-		MemoryContextDelete(cur->chunk_cx);
-	if (cur->chunk_hdrs != NULL)
-		pfree(cur->chunk_hdrs);
-	pfree(cur);
-}
+	int64		key;
+	int			row;
+} PermKeyed;
 
 static int
-cursor_cmp_col(const StageSliceCursor *a, uint32 ra, const StageSliceCursor *b, uint32 rb, int c)
+perm_row_cmp(const void *a, const void *b, void *arg)
 {
-	const StageColView *ca = &a->cols[c];
-	const StageColView *cb = &b->cols[c];
+	const PermSortCtx *x = arg;
+	const SiftRowBuf *rb = x->rb;
+	int			r1 = *(const int *) a,
+				r2 = *(const int *) b;
 
-	if (a->spec->kinds[c] == SIFT_CELL_INT)
-		return ca->i[ra] < cb->i[rb] ? -1 : ca->i[ra] > cb->i[rb];
-	if (a->spec->kinds[c] == SIFT_CELL_F8)
-		return ca->f[ra] < cb->f[rb] ? -1 : ca->f[ra] > cb->f[rb];
+	for (int k = 0; k < x->ncols; k++)
 	{
-		int			m = memcmp(ca->s[ra], cb->s[rb], Min(ca->slen[ra], cb->slen[rb]));
-
-		return m != 0 ? (m < 0 ? -1 : 1) : (ca->slen[ra] < cb->slen[rb] ? -1 : ca->slen[ra] > cb->slen[rb]);
-	}
-}
-
-int
-sift_f2_stage_cursor_cmp(const StageSliceCursor *a, const StageSliceCursor *b, bool keys_cover_order)
-{
-	uint32		ra = a->row;
-	uint32		rb = b->row;
-	int			c = memcmp(a->keys[ra], b->keys[rb], SIFT_BOUND_BYTES);
-
-	if (c != 0 || keys_cover_order)
-		return c;
-	for (int k = 0; k < a->spec->nsort; k++)
-	{
-		int			col = a->spec->sort_cols[k];
-		bool		n1 = a->cols[col].isnull == NULL || a->cols[col].isnull[ra];
-		bool		n2 = b->cols[col].isnull == NULL || b->cols[col].isnull[rb];
-		int			cmp;
+		int			c = x->cols[k];
+		bool		n1 = rb->isnull[c][r1],
+					n2 = rb->isnull[c][r2];
+		int			cmp = 0;
 
 		if (n1 || n2)
-			cmp = n1 == n2 ? 0 : ((n1 ? 1 : -1) * ((a->spec->sort_flags[k] & SIFT_KEY_NULLS_FIRST) ? -1 : 1));
+			cmp = n1 == n2 ? 0 : ((n1 ? 1 : -1) * ((x->flags[k] & SIFT_KEY_NULLS_FIRST) ? -1 : 1));
 		else
-			cmp = cursor_cmp_col(a, ra, b, rb, col) * ((a->spec->sort_flags[k] & SIFT_KEY_DESC) ? -1 : 1);
+			cmp = sift_rowbuf_cmp_val(rb, c, r1, r2) * ((x->flags[k] & SIFT_KEY_DESC) ? -1 : 1);
 		if (cmp != 0)
 			return cmp;
 	}
-	return a->tid[ra] < b->tid[rb] ? -1 : a->tid[ra] > b->tid[rb];
+	return rb->tid[r1] < rb->tid[r2] ? -1 : rb->tid[r1] > rb->tid[r2];
 }
 
-static SiftCell
-col_view_cell(const StageColView *cv, SiftCellKind kind, uint32 idx)
+static int
+perm_keyed_cmp(const PermKeyed *a, const PermKeyed *b, const PermSortCtx *ctx)
 {
-	SiftCell	cell = {.isnull = cv->isnull ? cv->isnull[idx] : true,.tag = cv->tag ? cv->tag[idx] : 0};
-
-	if (!cell.isnull)
-	{
-		if (kind == SIFT_CELL_INT)
-			cell.i = cv->i[idx];
-		else if (kind == SIFT_CELL_F8)
-			cell.f = cv->f[idx];
-		else
-		{
-			cell.s = cv->s[idx];
-			cell.slen = cv->slen[idx];
-		}
-	}
-	if (cv->xpay != NULL)
-	{
-		cell.xp = cv->xpay[idx];
-		cell.xplen = cv->xplen[idx];
-	}
-	return cell;
+	if (a->key != b->key)
+		return a->key < b->key ? -1 : 1;
+	return perm_row_cmp(&a->row, &b->row, (void *) ctx);
 }
+
+#define ST_SORT sort_perm_keyed
+#define ST_ELEMENT_TYPE PermKeyed
+#define ST_COMPARE_ARG_TYPE PermSortCtx
+#define ST_COMPARE(a, b, ctx) perm_keyed_cmp((a), (b), (ctx))
+#define ST_SCOPE static
+#define ST_DEFINE
+#include "lib/sort_template.h"
 
 void
-sift_f2_stage_cursor_emit(StageSliceCursor *cur, SiftCell *cells, SiftCell **elem, uint32 *elem_cap,
-						  MemoryContext scratch_cx, SiftRowBuf *dst_rb, SiftF2StageDel *del_out,
-						  bool *has_del_out, SiftF2Build *bs)
+sift_stage_sort_perm(const SiftRowBuf *rb, const SiftPartSpec *spec, int *perm)
 {
-	const SiftPartSpec *spec = cur->spec;
-	uint32		r = cur->row;
-	uint64		tid = cur->tid[r];
-	uint32		xmin = cur->all_frozen ? FrozenTransactionId : cur->xmin[r];
-	uint32		cmin = cur->all_frozen ? 0 : cur->cmin[r];
-	SiftPendDelRec del = {0};
-	bool		has_del = false;
+	PermSortCtx ctx = {rb, spec->sort_cols, spec->sort_flags, spec->nsort};
 
-	for (int c = 0; c < spec->ncols; c++)
+	if (ctx.ncols > 0 && rb->kinds[ctx.cols[0]] == SIFT_CELL_INT)
 	{
-		if (spec->parent == NULL || spec->parent[c] < 0)
-			cells[c] = col_view_cell(&cur->cols[c], spec->kinds[c], r);
+		/* check-memory: allow bounded by working SiftRowBuf cap */
+		PermKeyed  *keyed = MemoryContextAllocHuge(CurrentMemoryContext, (Size) rb->n * sizeof(PermKeyed));
+		int			c0 = ctx.cols[0];
+		bool		nf = (ctx.flags[0] & SIFT_KEY_NULLS_FIRST) != 0;
+		bool		desc = (ctx.flags[0] & SIFT_KEY_DESC) != 0;
+
+		for (int r = 0; r < rb->n; r++)
+		{
+			int64		k = rb->isnull[c0][r] ? (nf ? PG_INT64_MIN : PG_INT64_MAX) : (desc ? ~rb->i[c0][r] : rb->i[c0][r]);
+
+			keyed[r] = (PermKeyed) {k, r};
+		}
+		sort_perm_keyed(keyed, rb->n, &ctx);
+		for (int r = 0; r < rb->n; r++)
+			perm[r] = keyed[r].row;
+		pfree(keyed);
+		return;
+	}
+	for (int r = 0; r < rb->n; r++)
+		perm[r] = r;
+	qsort_arg(perm, rb->n, sizeof(int), perm_row_cmp, &ctx);
+}
+
+int
+sift_stage_find_split_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, const uint8 *bound)
+{
+	while (lo < hi)
+	{
+		int			mid = lo + (hi - lo) / 2;
+
+		if (memcmp(rb->keys[perm[mid]], bound, SIFT_BOUND_BYTES) < 0)
+			lo = mid + 1;
 		else
-		{
-			int			g = spec->parent[c];
-			uint32		e0 = cur->cols[g].estart[r];
-			uint32		cnt = cur->cols[g].estart[r + 1] - e0;
-
-			if (cnt > elem_cap[c])
-			{
-				elem_cap[c] = Max(cnt, Max(16, elem_cap[c] * 2));
-				elem[c] = elem[c] ? repalloc(elem[c], (Size) elem_cap[c] * sizeof(SiftCell))
-					: MemoryContextAlloc(scratch_cx, (Size) elem_cap[c] * sizeof(SiftCell));
-			}
-			for (uint32 j = 0; j < cnt; j++)
-				elem[c][j] = col_view_cell(&cur->cols[c], spec->kinds[c], e0 + j);
-		}
+			hi = mid;
 	}
-	if (cur->del_at < cur->ndels && cur->dels[cur->del_at].row_idx == r)
-	{
-		del = (SiftPendDelRec) {.tid = tid,.xmax = cur->dels[cur->del_at].xmax,.cmax = cur->dels[cur->del_at].cmax};
-		cur->del_at++;
-		has_del = true;
-	}
-	if (bs != NULL)
-		sift_f2_build_emit_row(bs, tid, xmin, cmin, cur->keys[r], cells, (const SiftCell *const *) elem, has_del ? &del : NULL);
-	else
-	{
-		if (has_del && del_out != NULL && has_del_out != NULL)
-		{
-			*del_out = (SiftF2StageDel) {.row_idx = (uint32) dst_rb->n,.xmax = del.xmax,.cmax = del.cmax};
-			*has_del_out = true;
-		}
-		else if (has_del_out != NULL)
-			*has_del_out = false;
-		sift_rowbuf_add(dst_rb, tid, xmin, cmin, 0, cur->keys[r], cells, (const SiftCell *const *) elem);
-	}
-}
-
-bool
-sift_f2_stage_cursor_advance(StageSliceCursor *cur)
-{
-	cur->row++;
-	if (cur->row < cur->chunk_nrows)
-		return true;
-	return load_chunk(cur);
-}
-
-const SiftF2StageSlice *
-sift_f2_stage_cursor_slice(const StageSliceCursor *cur)
-{
-	return cur->slice;
+	return lo;
 }

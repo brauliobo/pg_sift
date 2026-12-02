@@ -345,7 +345,9 @@ tag_root_keys(const SiftF2Rel *f, int natts, MemoryContext rowcxt, const Datum *
 		int			a = f->key_attno[c] - 1;
 		JsonbValue	key;
 
-		if (!f->key_leaf[c] || !cells[c].isnull || (cells[c].tag != 0 && cells[c].tag != SIFT_COLTAG_NONE) || isnull[a])
+		if (!f->key_leaf[c] || !cells[c].isnull ||
+			(cells[c].tag != SIFT_COLTAG_NONE && (!sift_test_no_roots || cells[c].tag != 0)) ||
+			isnull[a])
 			continue;
 		if (docs == NULL)
 			docs = palloc0(natts * sizeof(Jsonb *));
@@ -387,14 +389,42 @@ sift_f2_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointe
 	/* check-memory: allow the row is made from the entry before anything is read */
 	SiftColRel *r = sift_col_rel(index);
 	SiftColRow	row;
+	const Datum *vals = values;
+	Datum		detoast_buf[INDEX_MAX_KEYS];
 
-	sift_col_make_row(r, (ItemPointer) tid, values, isnull, &row, rowcxt);
-	keep_datums(index, r, rowcxt, values, isnull, &row);
+	if (f->has_keys && r->natts <= INDEX_MAX_KEYS)
+	{
+		bool		copied = false;
+		MemoryContext old = NULL;
+
+		for (int a = 1; a <= r->natts; a++)
+		{
+			if (!r->json[a] || isnull[a - 1] || TupleDescAttr(index->rd_att, a - 1)->atttypid != JSONBOID)
+				continue;
+			if (VARATT_IS_EXTENDED(DatumGetPointer(values[a - 1])))
+			{
+				if (!copied)
+				{
+					memcpy(detoast_buf, values, (Size) r->natts * sizeof(Datum));
+					old = MemoryContextSwitchTo(rowcxt);
+					copied = true;
+				}
+				detoast_buf[a - 1] = JsonbPGetDatum(DatumGetJsonbP(values[a - 1]));
+			}
+		}
+		if (copied)
+		{
+			MemoryContextSwitchTo(old);
+			vals = detoast_buf;
+		}
+	}
+	sift_col_make_row(r, (ItemPointer) tid, vals, isnull, &row, rowcxt);
+	keep_datums(index, r, rowcxt, vals, isnull, &row);
 	for (int c = 0; c < f->ncols; c++)
 		if (f->parent[c] < 0)
 			cells[c] = sift_f2_value_cell(f->kinds[c], &row.val[c]);
 	if (f->has_keys)
-		tag_root_keys(f, r->natts, rowcxt, values, isnull, cells);
+		tag_root_keys(f, r->natts, rowcxt, vals, isnull, cells);
 	if (f->has_groups)
 		sift_f2_overflow_large_groups(r->schema, f->ncols, cells);
 	for (int c = 0; c < f->ncols; c++)

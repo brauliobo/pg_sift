@@ -16,6 +16,7 @@
 typedef struct SiftBulkRun SiftBulkRun;
 
 extern SiftBulkRun *sift_bulk_run_begin(Relation rel, const SiftExtent *ext, int next);
+extern SiftBulkRun *sift_bulk_run_start_fresh(Relation rel, const SiftExtent *ext, int next);
 extern bool sift_bulk_run_fresh(const SiftBulkRun *run, BlockNumber blk);
 
 /* A zeroed page to build, for sift_bulk_run_write */
