@@ -7,6 +7,7 @@
 #include "nodes/value.h"
 #include "utils/tuplesort.h"
 
+#include "col/f2/build/p1_summary.h"
 #include "col/f2/f2.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/scope/map_meas.h"
@@ -289,13 +290,9 @@ sift_f2s_maps_sort(void)
 	return tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8) / 1024, NULL, TUPLESORT_NONE);
 }
 
-void
-sift_f2s_maps_pick(Tuplesortstate *sort, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
+static void
+finish_maps_pick(MapCount *top, int n, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
 {
-	MapCount	top[SIFT_SCOPE_MEAS_CAP];
-	int			n = rank_candidates(sort, top, SIFT_SCOPE_MEAS_CAP - cfg->shape.nmeas);
-
-	tuplesort_end(sort);
 	for (int i = 0; i < n; i++)
 	{
 		const SiftPreaggDecl *dc = store->spec.preagg_decl;
@@ -313,6 +310,62 @@ sift_f2s_maps_pick(Tuplesortstate *sort, const SiftF2Store *store, SiftF2ScopeCf
 		maps->entry[maps->n++] = top[i].m;
 	}
 	bind_maps(cfg, store, maps);
+}
+
+void
+sift_f2s_maps_pick(Tuplesortstate *sort, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
+{
+	MapCount	top[SIFT_SCOPE_MEAS_CAP];
+	int			n = rank_candidates(sort, top, SIFT_SCOPE_MEAS_CAP - cfg->shape.nmeas);
+
+	tuplesort_end(sort);
+	finish_maps_pick(top, n, store, cfg, maps);
+}
+
+bool
+sift_f2s_maps_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *codecs, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
+{
+	MapCount	top[SIFT_SCOPE_MEAS_CAP];
+	int			n = 0;
+	int			cap;
+
+	memset(maps, 0, sizeof(*maps));
+	if (!sift_f2s_maps_possible(store, cfg))
+		return true;
+	if (codecs == NULL || codecs->scope_cols == NULL || codecs->ncols != store->ncols)
+		return false;
+	cap = SIFT_SCOPE_MEAS_CAP - cfg->shape.nmeas;
+	for (int v = 0; v < store->ncols; v++)
+	{
+		const int	key = map_key_leaf(store, v);
+		const SiftP1ScopeCol *kc;
+
+		if (key < 0 || !sift_f2s_kept(store, cfg->spec, v))
+			continue;
+		kc = &codecs->scope_cols[key];
+		if (kc->dict_overflow)
+			return false;
+		if (codecs->dicts[key] == NULL)
+			continue;
+		for (uint32 code = 0; code < kc->dict_n; code++)
+		{
+			const char *kstr = kc->dict_str[code];
+			const uint32 klen = kc->dict_len[code];
+			const uint64 freq = kc->dict_freq[code];
+			MapCount	cand = {0};
+
+			if (freq == 0 || klen >= sizeof(cand.m.key) || pg_encoding_verifymbstr(PG_UTF8, kstr, (int) klen) != (int) klen)
+				continue;
+			cand.count = freq;
+			cand.m.val_leaf = (uint16) v;
+			cand.m.key_leaf = (uint16) key;
+			if (klen > 0)
+				memcpy(cand.m.key, kstr, klen);
+			rank_add(top, &n, cap, &cand);
+		}
+	}
+	finish_maps_pick(top, n, store, cfg, maps);
+	return true;
 }
 
 void

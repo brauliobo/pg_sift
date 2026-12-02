@@ -2,12 +2,12 @@
  * col/f2/scope/build_fused.c - the summaries of an index written with its parts: each participant of the build summarizes a part as soon as it wrote it, while its
  * granules are in cache, so the build of the summaries reads no part again when the index is done.
  *
- * What a summary needs before its first granule is decided up front: the pairs are read, the rings and the leaf of the excluded rows are chosen from the rows of
- * the first phase of the build (SiftBuildSharedCodecs: their count and the share of each column that is not NULL; an integer leaf is taken as rising when it leads
- * the key order) and the clustering from the pairs (a scope clustered when the member leads the key order). Each part gets an object of its own, its granules
- * numbered from 0. Once the parts are in the manifest the leader takes the same decisions from them as a build after the parts would: when they are the ones
- * the parts were summarized with, the objects of the parts are joined in the order of the manifest (sift_scope_merge) and published; else (and for a scope with
- * map measures, coded members or probed pairs) the summaries are built after the parts, by the participants of a parallel build.
+ * What a summary needs before its first granule is decided up front: the pairs are read, and map measures, dimensions, rollups, rings, and the leaf of the
+ * excluded rows are chosen from the first phase of the build (SiftBuildSharedCodecs: exact row/non-null counts, bounded dict frequencies, bounded integer
+ * cardinalities, key-presence flags, and variant-exception flags) and the clustering from the pairs (a scope clustered when the member leads the key order).
+ * Each part gets an object of its own, its granules numbered from 0. Once the parts are in the manifest the leader verifies that those decisions hold on the
+ * written parts; when they do, the objects of the parts are joined in the order of the manifest (sift_scope_merge) and published; else (e.g. Phase 1 dict
+ * overflow, coded members, or probed pairs) the summaries are built after the parts by the participants of a parallel build.
  */
 #include "postgres.h"
 
@@ -27,6 +27,9 @@
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/scope/mem.h"
 
+#define FUSE_DICT_CAP	SIFT_F2S_DIM_CELL_BUDGET
+#define FUSE_DICT_BYTES (SIFT_F2S_DIM_CELL_BUDGET * SIFT_F2S_DIM_STR_MAX)
+
 typedef struct FuseScope
 {
 	int			ord;
@@ -35,7 +38,12 @@ typedef struct FuseScope
 	int64		ring_unit[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
 	int			excl_leaf;
 	uint64		gen;
-	SiftScopeBuildSpec spec;	/* no pointers: the map measures, the output and the scratch are the builder's */
+	SiftScopeMapMeasures maps;
+	SiftScopeBuildSpec spec;	/* no pointers: the map measures, bin cuts, output, scratch and em_dropped are the builder's */
+	uint32		em_dropped;		/* atomic flag: any participant dropped sparse entity_month */
+	uint32		dict_n;
+	uint16		dict_off[FUSE_DICT_CAP + 1];
+	char		dict_data[FUSE_DICT_BYTES];
 	uint32		pm_nkeys;
 	uint32		pm_nmembers;
 	uint64		pm_npairs;
@@ -119,7 +127,7 @@ prepare(Relation heap, Relation index, SiftF2Store *store, int ord, Snapshot sna
 {
 	sift_f2s_cfg(index, store, ord, cfg);
 	cfg->nrings = cfg->time_leaf >= 0 ? 1 : 0;
-	if (sift_f2s_mem_open(heap, index, store, cfg, true) != NULL || sift_f2s_maps_possible(store, cfg))
+	if (sift_f2s_mem_open(heap, index, store, cfg, true) != NULL)
 		return false;
 	*pm = sift_f2s_build_pairs(heap, index, cfg, snap, sift_f2s_key_map(heap, index, cfg->spec, true));
 	if ((*pm)->probe != NULL)
@@ -252,31 +260,96 @@ sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges)
 	return fz;
 }
 
+static bool
+pack_dim_plan(FuseScope *fs, const SiftScopeDimPlan *plan)
+{
+	uint32		off = 0;
+
+	fs->dict_n = 0;
+	fs->dict_off[0] = 0;
+	if (plan->ndict > FUSE_DICT_CAP)
+		return false;
+	for (uint32 k = 0; k < plan->ndict; k++)
+	{
+		if (off + plan->dict_len[k] > FUSE_DICT_BYTES)
+			return false;
+		if (plan->dict_len[k] > 0)
+			memcpy(fs->dict_data + off, plan->dict_str[k], plan->dict_len[k]);
+		off += plan->dict_len[k];
+		fs->dict_off[k + 1] = (uint16) off;
+	}
+	fs->dict_n = plan->ndict;
+	return true;
+}
+
+static void
+unpack_dim_plan(const FuseScope *fs, SiftScopeDimPlan *plan, char **str_buf, uint32 *len_buf)
+{
+	plan->ndict = fs->dict_n;
+	plan->dict_str = fs->dict_n > 0 ? str_buf : NULL;
+	plan->dict_len = fs->dict_n > 0 ? len_buf : NULL;
+	for (uint32 k = 0; k < fs->dict_n; k++)
+	{
+		str_buf[k] = (char *) (fs->dict_data + fs->dict_off[k]);
+		len_buf[k] = (uint32) (fs->dict_off[k + 1] - fs->dict_off[k]);
+	}
+}
+
 bool
 sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const SiftBuildSharedCodecs *codecs, int nparticipants)
 {
 	SiftF2Store *store = sift_f2_store_open(fz->index);
 	CodecShapes cs = {codecs, store};
 	const SiftF2sShapes shapes = {&cs, codec_direct, codec_shape};
+	MemoryContext dcx;
+	MemoryContext old;
+	bool		ok = true;
 
-	if (codecs->non_null == NULL || codecs->ncols != store->ncols)
+	if (codecs->non_null == NULL || codecs->scope_cols == NULL || codecs->ncols != store->ncols)
 	{
 		sift_f2_scope_refreshes.fused_declined++;
 		return false;
 	}
+	dcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope fused decide");
+	old = MemoryContextSwitchTo(dcx);
 	for (int s = 0; s < fz->h->nscopes; s++)
 	{
 		FuseScope  *fs = &fz->h->scope[s];
 		SiftScopePairMap pm = pm_view(fz->h, fs);
 		SiftF2ScopeCfg cfg;
+		SiftScopeDimPlan dim_plan = {0};
 
 		sift_f2s_cfg(fz->index, store, fs->ord, &cfg);
 		cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
+		if (!sift_f2s_maps_from_p1(store, codecs, &cfg, &fs->maps))
+		{
+			ok = false;
+			break;
+		}
 		fs->excl_leaf = sift_f2s_decide(&shapes, &cfg, store, store->key_cols[0] == cfg.member_leaf ? sift_spm_cluster_auto(&pm) : 0, &fs->spec);
+		if (!sift_f2s_dims_from_p1(store, codecs, &cfg, fs->excl_leaf, &fs->spec, &dim_plan) ||
+			!pack_dim_plan(fs, &dim_plan))
+		{
+			ok = false;
+			break;
+		}
+		fs->spec.map_meas = NULL;
+		fs->spec.shape.bin_cut = NULL;
+		fs->spec.output = fs->spec.scratch = NULL;
+		fs->spec.em_dropped = NULL;
+		fs->em_dropped = 0;
 		fs->nrings = cfg.nrings;
 		memcpy(fs->ring_leaf, cfg.ring_leaf, sizeof(fs->ring_leaf));
 		memcpy(fs->ring_unit, cfg.ring_unit, sizeof(fs->ring_unit));
 		fs->spec.nrows = codecs->total_rows;
+		MemoryContextReset(dcx);
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(dcx);
+	if (!ok)
+	{
+		sift_f2_scope_refreshes.fused_declined++;
+		return false;
 	}
 	fz->h->mem_budget = Max(fz->h->scope[0].spec.mem_budget / 2 / Max(nparticipants, 1), (uint64) BLCKSZ * 16);
 	return true;
@@ -355,19 +428,32 @@ fused_cfg(const SiftF2ScopeFuse *fz, const SiftF2Store *store, const FuseScope *
 	cfg->nrings = fs->nrings;
 	memcpy(cfg->ring_leaf, fs->ring_leaf, sizeof(cfg->ring_leaf));
 	memcpy(cfg->ring_unit, fs->ring_unit, sizeof(cfg->ring_unit));
+	SIFT_INVARIANT(sift_f2s_bind_maps(cfg, store, &fs->maps), "scope fused build: the map measures of the leader do not bind");
+	cfg->shape.ndims = fs->spec.shape.ndims;
+	cfg->shape.nrollups = fs->spec.shape.nrollups;
+	memcpy(cfg->shape.rollup, fs->spec.shape.rollup, sizeof(cfg->shape.rollup));
+	for (uint16 d = 0; d < cfg->shape.ndims; d++)
+	{
+		cfg->dim_desc[d] = fs->spec.dim_desc[d];
+		cfg->dim_leaf[d] = fs->spec.dim_desc[d].leaf;
+	}
 }
 
 /* One part summarized for scope s: its granules numbered from 0 */
 static uint64
 fuse_one(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, int range, uint64 part_id, const SiftPartDesc *d, SiftPart *part)
 {
-	const FuseScope *fs = &fz->h->scope[s];
+	FuseScope  *fs = &fz->h->scope[s];
 	SiftScopePairMap pm = pm_view(fz->h, fs);
 	SiftScopeBuildSpec spec = fs->spec;
+	SiftScopeMapMeasures maps = fs->maps;
 	BufFile    *f = obj_create(fz, s, range);
 	SiftLz4Writer lz4w;
 	SiftScopeWrite out = {.append = sift_lz4w_write,.arg = &lz4w};
 	SiftF2ScopeCfg cfg;
+	SiftScopeDimPlan dim_plan = {0};
+	char	   *dstr[FUSE_DICT_CAP];
+	uint32		dlen[FUSE_DICT_CAP];
 	SiftF2ScopeParts *p;
 	SiftScopeGranSource src;
 	SiftScopeBuild *b;
@@ -375,14 +461,20 @@ fuse_one(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, int range, uint64 part_
 
 	sift_lz4w_init(&lz4w, f);
 	fused_cfg(fz, store, fs, &cfg);
+	unpack_dim_plan(fs, &dim_plan, dstr, dlen);
 	p = sift_f2s_parts_new(fz->index, store, fz->heap, &cfg, fz->snap, &pm, 1);
 	sift_f2s_parts_add(p, d, part_id, 0, part->hdr.ngranules)->part = part;
 	p->excl_leaf = fs->excl_leaf;
+	p->dim_plan = &dim_plan;
 	src = sift_f2s_source(p);
+	spec.map_meas = &maps;
+	spec.shape.bin_cut = cfg.shape.bin_cut;
 	spec.output = &out;
+	spec.em_dropped = &fs->em_dropped;
 	spec.mem_budget = fz->h->mem_budget;
 	spec.pool_limit = Max(fz->h->mem_budget / 8, (uint64) BLCKSZ);
 	b = sift_scope_build_begin(&spec, &pm);
+	sift_f2s_dims_seed(b, &dim_plan);
 	(void) sift_scope_build_add_part(b, d->part_gen, part->hdr.ngranules);
 	sift_scope_build_pass2(b, &src);
 	sift_scope_build_end(b, NULL, NULL);
@@ -423,21 +515,19 @@ holds(SiftF2ScopeFuse *fz, SiftF2Store *store, const FuseScope *fs, SiftF2ScopeP
 {
 	SiftF2ScopeCfg cfg;
 	SiftScopeBuildSpec spec;
-	SiftScopeDimPlan dim_plan = {0};
 	SiftF2sShapes shapes = sift_f2s_parts_shapes(p);
 	int16		excl;
 
 	sift_f2s_cfg(fz->index, store, fs->ord, &cfg);
 	cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
+	if (!sift_f2s_bind_maps(&cfg, store, &fs->maps))
+		return false;
 	sift_f2s_spec_init(fz->index, store, &cfg, fz->snap, fs->gen, &spec);
 	excl = sift_f2s_decide(&shapes, &cfg, store, sift_f2s_clustering(p, pm), &spec);
 	p->excl_leaf = excl;
-	sift_f2s_dims_infer(p, &cfg, &spec, &dim_plan);
 	if (excl != fs->excl_leaf || spec.flags != fs->spec.flags || spec.ntopk_rings != fs->spec.ntopk_rings ||
-		spec.shape.ndims != fs->spec.shape.ndims || spec.shape.nrollups != fs->spec.shape.nrollups ||
-		(spec.shape.ndims > 0 && memcmp(spec.dim_desc, fs->spec.dim_desc, spec.shape.ndims * sizeof(SiftScopeDimDesc)) != 0) ||
-		(spec.shape.nrollups > 0 && memcmp(spec.shape.rollup, fs->spec.shape.rollup, spec.shape.nrollups * sizeof(SiftScopeRollupDef)) != 0) ||
-		memcmp(spec.extra_leaf, fs->spec.extra_leaf, sizeof(spec.extra_leaf)) != 0 || sift_f2s_parts_rows(p) != fs->spec.nrows)
+		memcmp(spec.extra_leaf, fs->spec.extra_leaf, sizeof(spec.extra_leaf)) != 0 ||
+		sift_f2s_parts_rows(p) != fs->spec.nrows || !sift_f2s_dims_hold(p, &cfg, &fs->spec))
 		return false;
 	for (int i = 0; i < p->n; i++)
 		if (range_of(fz, p->s[i].part_gen) < 0)
@@ -458,6 +548,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 	ScopeObjectOutput out;
 	SiftScopeWrite output = {.append = sift_f2s_obj_append,.arg = &out};
 	SiftScopeBuildSpec spec = fs->spec;
+	SiftScopeMapMeasures maps = fs->maps;
 	SiftManifestScopeRef ref;
 
 	for (int i = 0; i < p->n; i++)
@@ -473,6 +564,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 		parts[i] = (SiftScopePartMapEntry) {p->s[i].part_gen, p->s[i].base, p->s[i].ng};
 	}
 	sift_f2s_obj_init(&out, sift_f2s_obj_limit());
+	spec.map_meas = &maps;
 	spec.output = &output;
 	sift_scope_merge(&(SiftScopeMergeJob) {.spec = &spec,.pm = pm,.parts = parts,.nparts = (uint32) p->n,.src = src,.nsrc = (uint32) p->n}, NULL);
 	for (int i = 0; i < p->n; i++)

@@ -25,6 +25,12 @@ typedef struct SiftScopeDimPlan
 
 /* Discover low-cardinality dims + rollups from the parts of p; updates cfg, spec and plan */
 extern void sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan);
+/* Discover low-cardinality dims + rollups from Phase 1 summary (build_fused.c); false when Phase 1 cannot decide exactly */
+struct SiftBuildSharedCodecs;
+extern bool sift_f2s_dims_from_p1(const SiftF2Store *store, const struct SiftBuildSharedCodecs *codecs,
+								  SiftF2ScopeCfg *cfg, int excl_leaf, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan);
+/* Verify that spec's inferred dims remain exact and valid on the written parts p without reading granules */
+extern bool sift_f2s_dims_hold(SiftF2ScopeParts *p, const SiftF2ScopeCfg *cfg, const SiftScopeBuildSpec *spec);
 /* Seed b->dict with the canonical dictionary built by sift_f2s_dims_infer */
 extern void sift_f2s_dims_seed(SiftScopeBuild *b, const SiftScopeDimPlan *plan);
 /* Bind cfg's dims and rollups from a stored SiftScopeMeta (used on open and refresh) */

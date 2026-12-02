@@ -22,6 +22,15 @@ typedef struct MergeColState
 	uint8		group1;
 	bool		astext;
 	bool		dict_overflow;
+	bool		has_exc;
+	bool		any_key_present;
+	bool		any_key_absent;
+	bool		has_int_range;
+	bool		int_overflow;
+	uint8		int_ndist;
+	int64		int_min;
+	int64		int_max;
+	int64		int_seen[SIFT_P1_INT_CARD_CAP];
 	uint64		non_null_count;
 	uint64		total_str_bytes;
 	uint64		hll[64];
@@ -38,6 +47,43 @@ typedef struct MergeColState
 } MergeColState;
 
 static void
+merge_int_stats(MergeColState *m, bool has_range, int64 imin, int64 imax, bool ovf, const int64 *seen, uint8 ndist)
+{
+	if (has_range)
+	{
+		if (!m->has_int_range)
+		{
+			m->int_min = imin;
+			m->int_max = imax;
+			m->has_int_range = true;
+		}
+		else
+		{
+			if (imin < m->int_min)
+				m->int_min = imin;
+			if (imax > m->int_max)
+				m->int_max = imax;
+		}
+	}
+	if (ovf)
+		m->int_overflow = true;
+	for (uint8 i = 0; !m->int_overflow && i < ndist; i++)
+	{
+		bool		found = false;
+
+		for (uint8 j = 0; j < m->int_ndist && !found; j++)
+			found = m->int_seen[j] == seen[i];
+		if (!found)
+		{
+			if (m->int_ndist >= SIFT_P1_INT_CARD_CAP)
+				m->int_overflow = true;
+			else
+				m->int_seen[m->int_ndist++] = seen[i];
+		}
+	}
+}
+
+static void
 merge_from_local(MergeColState *mc, const SiftP1WorkerSummary *sum, uint32 str_cap, uint32 f8_cap)
 {
 	for (int c = 0; c < sum->ncols; c++)
@@ -49,6 +95,10 @@ merge_from_local(MergeColState *mc, const SiftP1WorkerSummary *sum, uint32 str_c
 
 		m->non_null_count += cs->non_null_count;
 		m->total_str_bytes += cs->total_str_bytes;
+		m->has_exc |= cs->has_exc;
+		m->any_key_present |= cs->any_key_present;
+		m->any_key_absent |= cs->any_key_absent;
+		merge_int_stats(m, cs->has_int_range, cs->int_min, cs->int_max, cs->int_overflow, cs->int_seen, cs->int_ndist);
 		for (int i = 0; i < P1_HLL_REGS; i++)
 			if (src_hll[i] > dst_hll[i])
 				dst_hll[i] = src_hll[i];
@@ -66,7 +116,7 @@ merge_from_local(MergeColState *mc, const SiftP1WorkerSummary *sum, uint32 str_c
 				uint32		len = cs->dict_len[i];
 				uint32		h = hash_bytes((const unsigned char *) p, (int) len);
 
-				sift_p1_dict_set_insert(&m->dict_acc, p, len, h);
+				sift_p1_dict_set_insert(&m->dict_acc, p, len, h, cs->dict_freq[i]);
 			}
 			m->dict_overflow = m->dict_acc.dict_overflow;
 		}
@@ -106,6 +156,15 @@ merge_from_blob(MergeColState *mc, int ncols, const void *blob, Size len, uint64
 		MergeColState *m = &mc[c];
 		uint8		kind;
 		bool		ovf;
+		bool		has_exc,
+					any_kp,
+					any_ka,
+					has_ir,
+					int_ovf;
+		uint8		int_nd;
+		int64		imin,
+					imax;
+		int64		iseen[SIFT_P1_INT_CARD_CAP];
 		uint64		nn,
 					sb;
 		uint64		hll[64];
@@ -117,11 +176,26 @@ merge_from_blob(MergeColState *mc, int ncols, const void *blob, Size len, uint64
 
 		sift_p1_rd_bytes(&p, end, &kind, 1);
 		sift_p1_rd_bytes(&p, end, &ovf, 1);
+		sift_p1_rd_bytes(&p, end, &has_exc, 1);
+		sift_p1_rd_bytes(&p, end, &any_kp, 1);
+		sift_p1_rd_bytes(&p, end, &any_ka, 1);
+		sift_p1_rd_bytes(&p, end, &has_ir, 1);
+		sift_p1_rd_bytes(&p, end, &int_ovf, 1);
+		sift_p1_rd_bytes(&p, end, &int_nd, 1);
+		SIFT_INVARIANT(int_nd <= SIFT_P1_INT_CARD_CAP, "sift: corrupt p1 int_ndist");
+		imin = (int64) sift_p1_rd_u64(&p, end);
+		imax = (int64) sift_p1_rd_u64(&p, end);
+		if (int_nd > 0)
+			sift_p1_rd_bytes(&p, end, iseen, (Size) int_nd * sizeof(int64));
 		nn = sift_p1_rd_u64(&p, end);
 		sb = sift_p1_rd_u64(&p, end);
 		sift_p1_rd_bytes(&p, end, hll, sizeof(hll));
 		m->non_null_count += nn;
 		m->total_str_bytes += sb;
+		m->has_exc |= has_exc;
+		m->any_key_present |= any_kp;
+		m->any_key_absent |= any_ka;
+		merge_int_stats(m, has_ir, imin, imax, int_ovf, iseen, int_nd);
 		for (int i = 0; i < P1_HLL_REGS; i++)
 			if (src_hll[i] > dst_hll[i])
 				dst_hll[i] = src_hll[i];
@@ -135,21 +209,31 @@ merge_from_blob(MergeColState *mc, int ncols, const void *blob, Size len, uint64
 		}
 		if (dn > 0)
 		{
-			const uint32 *doff = (const uint32 *) p;
-			const uint32 *dlen;
+			const char *doff_p = p;
+			const char *dlen_p;
+			const char *dfreq_p;
 			const char *ddata;
 
 			p += (Size) dn * sizeof(uint32);
-			dlen = (const uint32 *) p;
+			dlen_p = p;
 			p += (Size) dn * sizeof(uint32);
+			dfreq_p = p;
+			p += (Size) dn * sizeof(uint64);
 			ddata = p;
 			p += dbytes;
 			SIFT_INVARIANT(p <= end, "sift: p1 dict truncated");
 			for (uint32 i = 0; i < dn && !m->dict_acc.dict_overflow; i++)
 			{
-				uint32		h = hash_bytes((const unsigned char *) (ddata + doff[i]), (int) dlen[i]);
+				uint32		off_i,
+							len_i;
+				uint64		freq_i;
+				uint32		h;
 
-				sift_p1_dict_set_insert(&m->dict_acc, ddata + doff[i], dlen[i], h);
+				memcpy(&off_i, doff_p + (Size) i * sizeof(uint32), sizeof(uint32));
+				memcpy(&len_i, dlen_p + (Size) i * sizeof(uint32), sizeof(uint32));
+				memcpy(&freq_i, dfreq_p + (Size) i * sizeof(uint64), sizeof(uint64));
+				h = hash_bytes((const unsigned char *) (ddata + off_i), (int) len_i);
+				sift_p1_dict_set_insert(&m->dict_acc, ddata + off_i, len_i, h, freq_i);
 			}
 			m->dict_overflow = m->dict_acc.dict_overflow;
 		}
@@ -228,15 +312,16 @@ build_dict_lookup(const SiftDictEnc *d, SiftDictLookup *lk)
 }
 
 static SiftDictEnc *
-build_shared_dict(const MergeColState *m)
+build_shared_dict(const MergeColState *m, SiftP1ScopeCol *scol)
 {
 	const SiftP1ColSummary *acc = &m->dict_acc;
 	uint32		maxnd = sift_part_dict_max(m->non_null_count);
 	uint32	   *order;
 	DictSortIdx ctx;
-	SiftDictEnc *d;
+	SiftDictEnc *d = NULL;
+	bool		use_part_dict;
 
-	if (m->dict_overflow || acc->dict_n == 0 || maxnd == 0 || acc->dict_n > maxnd ||
+	if (m->dict_overflow || acc->dict_n == 0 ||
 		acc->dict_n > SIFT_P1_GLOBAL_DICT_CAP || acc->dict_bytes.len > SIFT_P1_GLOBAL_BYTES_CAP)
 		return NULL;
 	order = palloc((Size) acc->dict_n * sizeof(uint32));
@@ -244,10 +329,15 @@ build_shared_dict(const MergeColState *m)
 		order[i] = i;
 	ctx = (DictSortIdx) {acc->dict_bytes.data, acc->dict_off, acc->dict_len};
 	qsort_arg(order, acc->dict_n, sizeof(uint32), dict_idx_cmp, &ctx);
+	use_part_dict = maxnd > 0 && acc->dict_n <= maxnd;
 	d = palloc0(sizeof(SiftDictEnc));
 	d->n = acc->dict_n;
 	d->p = palloc((Size) d->n * sizeof(char *));
 	d->len = palloc((Size) d->n * sizeof(uint32));
+	scol->dict_n = d->n;
+	scol->dict_str = (const char **) d->p;
+	scol->dict_len = d->len;
+	scol->dict_freq = palloc((Size) d->n * sizeof(uint64));
 	for (uint32 i = 0; i < d->n; i++)
 	{
 		uint32		id = order[i];
@@ -255,8 +345,14 @@ build_shared_dict(const MergeColState *m)
 
 		d->len[i] = len;
 		d->p[i] = len > 0 ? memcpy(palloc(len), acc->dict_bytes.data + acc->dict_off[id], len) : "";
+		scol->dict_freq[i] = acc->dict_freq[id];
 	}
 	pfree(order);
+	if (!use_part_dict)
+	{
+		pfree(d);
+		return NULL;
+	}
 	return d;
 }
 
@@ -511,16 +607,29 @@ sift_p1_build_shared_codecs(const SiftF2Rel *f, SiftCompressTier tier,
 	sc->f8_codec = palloc0((Size) nc);
 	sc->total_rows = total_rows;
 	sc->non_null = palloc0((Size) nc * sizeof(uint64));
+	sc->scope_cols = palloc0((Size) nc * sizeof(SiftP1ScopeCol));
 
 	for (int c = 0; c < f->ncols; c++)
 	{
 		MergeColState *m = &mc[c];
+		SiftP1ScopeCol *scol = &sc->scope_cols[c];
 		uint64		ndv = sift_p1_hll_estimate(m->hll);
 
 		sc->non_null[c] = m->non_null_count;
+		scol->dict_overflow = m->dict_overflow || (m->kind == SIFT_CELL_STR && m->hint != SIFT_CHINT_AUTO);
+		scol->has_exc = m->has_exc;
+		scol->any_key_present = m->any_key_present;
+		scol->any_key_absent = m->any_key_absent;
+		scol->has_int_range = m->has_int_range;
+		scol->int_overflow = m->int_overflow;
+		scol->int_ndist = m->int_ndist;
+		scol->int_min = m->int_min;
+		scol->int_max = m->int_max;
+		if (m->int_ndist > 0)
+			memcpy(scol->int_seen, m->int_seen, (Size) m->int_ndist * sizeof(int64));
 
 		if (m->kind == SIFT_CELL_STR && m->hint == SIFT_CHINT_AUTO)
-			sc->dicts[c] = build_shared_dict(m);
+			sc->dicts[c] = build_shared_dict(m, scol);
 		if (m->kind == SIFT_CELL_STR && m->astext && m->n_str >= 64)
 		{
 			SiftColIn	scol = {.kind = SIFT_CELL_STR,.s = (const char *const *) m->str_p,.slen = m->str_len,
