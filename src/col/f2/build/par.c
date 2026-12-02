@@ -27,6 +27,16 @@
 
 #define SIFT_STAGE_DSA_TRANCHE	"sift_f2_build_dsa"
 
+static int
+stage_dsa_tranche(void)
+{
+	static int	tranche = 0;
+
+	if (tranche <= 0)
+		tranche = sift_tranche_shared(SIFT_STAGE_DSA_TRANCHE);
+	return tranche;
+}
+
 typedef struct F2BuildShared
 {
 	SiftParCommon common;
@@ -300,8 +310,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
 		pg_atomic_init_u32(&sh->next_part, 0);
 		pg_atomic_init_u64(&sh->pool_used, 0);
-		sh->dsa_tranche = sift_tranche_new(SIFT_STAGE_DSA_TRANCHE);
-		sift_tranche_register(sh->dsa_tranche, SIFT_STAGE_DSA_TRANCHE);
+		sh->dsa_tranche = stage_dsa_tranche();
 		init_dsa = dsa_create_in_place_ext(dsa_place, dsa_size, sh->dsa_tranche, ldr->pcxt->seg, init_seg, DSA_MAX_SEGMENT_SIZE);
 		dsa_detach(init_dsa);
 	}

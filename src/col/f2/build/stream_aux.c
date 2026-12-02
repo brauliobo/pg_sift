@@ -129,6 +129,45 @@ km_tuple_cmp(const SiftKeySpec *spec, const SiftKeyVal *a, const SiftKeyVal *b)
 	return 0;
 }
 
+static void
+km_save_prev(SiftPartStreamWriter *w, const SiftKeyVal *last)
+{
+	static const uint8 empty_byte = 0;
+	uint64		off[SIFT_KEY_COLS_MAX] = {0};
+	uint64		total = 0;
+
+	for (int k = 0; k < w->km_spec.ncols; k++)
+	{
+		if (!last[k].isnull && last[k].p != NULL && last[k].len > 0)
+		{
+			off[k] = total;
+			total += last[k].len;
+		}
+	}
+	if (total > 0)
+	{
+		MemoryContext old = w->cx != NULL ? MemoryContextSwitchTo(w->cx) : CurrentMemoryContext;
+
+		sift_part_buf_reset(&w->prev_km_buf);
+		sift_part_buf_reserve(&w->prev_km_buf, total);
+		for (int k = 0; k < w->km_spec.ncols; k++)
+			if (!last[k].isnull && last[k].p != NULL && last[k].len > 0)
+				sift_part_buf_append(&w->prev_km_buf, last[k].p, last[k].len);
+		if (w->cx != NULL)
+			MemoryContextSwitchTo(old);
+	}
+	memcpy(w->prev_km, last, (Size) w->km_spec.ncols * sizeof(SiftKeyVal));
+	for (int k = 0; k < w->km_spec.ncols; k++)
+	{
+		if (w->prev_km[k].isnull || w->prev_km[k].p == NULL)
+			continue;
+		w->prev_km[k].p = w->prev_km[k].len > 0
+			? (const uint8 *) w->prev_km_buf.data + off[k]
+			: &empty_byte;
+	}
+	w->has_prev_km = true;
+}
+
 void
 sift_stream_km_add(SiftPartStreamWriter *w, const SiftColIn *gcols, int cnt)
 {
@@ -159,8 +198,7 @@ sift_stream_km_add(SiftPartStreamWriter *w, const SiftColIn *gcols, int cnt)
 		w->km_broken = true;
 		return;
 	}
-	memcpy(w->prev_km, last, sizeof(last));
-	w->has_prev_km = true;
+	km_save_prev(w, last);
 	sift_key_marks_add(w->km_builder, first, last);
 }
 

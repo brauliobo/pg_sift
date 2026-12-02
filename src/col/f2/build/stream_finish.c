@@ -70,21 +70,27 @@ sift_stream_emit_page(SiftPartStreamWriter *w, const char *payload, uint32 used,
 void
 sift_stream_write_bytes(SiftPartStreamWriter *w, const void *data, uint64 len, bool finishing, uint64 tail_pages)
 {
+	uint64		pos = 0;
+	uint64		rem;
+
 	sift_part_buf_append(&w->stream_buf, data, len);
 	w->stream_off += len;
 	if (!w->streaming_started && w->stream_buf.len >= SIFT_STREAM_STAGE_BYTES)
 		w->streaming_started = true;
 	if (!w->streaming_started)
 		return;
-	while (w->stream_buf.len >= SIFT_PAGE_PAYLOAD)
+	while (w->stream_buf.len - pos >= SIFT_PAGE_PAYLOAD)
 	{
-		uint64		rem_pages = finishing ? SIFT_PAYLOAD_PAGES(w->stream_buf.len) + tail_pages : 64;
+		uint64		avail = w->stream_buf.len - pos;
+		uint64		rem_pages = finishing ? SIFT_PAYLOAD_PAGES(avail) + tail_pages : 64;
 
-		sift_stream_emit_page(w, w->stream_buf.data, SIFT_PAGE_PAYLOAD, finishing, rem_pages);
-		w->stream_buf.len -= SIFT_PAGE_PAYLOAD;
-		if (w->stream_buf.len > 0)
-			memmove(w->stream_buf.data, w->stream_buf.data + SIFT_PAGE_PAYLOAD, w->stream_buf.len);
+		sift_stream_emit_page(w, w->stream_buf.data + pos, SIFT_PAGE_PAYLOAD, finishing, rem_pages);
+		pos += SIFT_PAGE_PAYLOAD;
 	}
+	rem = w->stream_buf.len - pos;
+	if (pos > 0 && rem > 0)
+		memmove(w->stream_buf.data, w->stream_buf.data + pos, rem);
+	w->stream_buf.len = rem;
 }
 
 void
@@ -248,7 +254,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	if (dict_len > 0)
 		sift_part_add_section(secs, &nsec, SEC_DICTS, SIFT_SEC_FLAG_REQUIRED, w->shared->dictsec.data, dict_len, false);
 	if (w->vers.len > 0)
-		sift_part_add_section(secs, &nsec, SEC_VERS, SIFT_SEC_FLAG_REQUIRED, w->vers.data, (uint64) w->vers.len, false);
+		sift_part_add_section(secs, &nsec, SEC_VERS, SIFT_SEC_FLAG_REQUIRED, w->vers.data, w->vers.len, false);
 	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, w->tix, (uint64) w->ngranules * sizeof(SiftTidIndexEntry), false);
 	sift_part_add_section(secs, &nsec, SEC_TID_OFFSETS, 0, w->tid_end, (uint64) w->ngranules * sizeof(uint32), false);
 	if (w->pa != NULL)

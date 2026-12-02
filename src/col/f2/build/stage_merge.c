@@ -403,23 +403,31 @@ collect_part_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out,
 		{
 			const SiftF2StageWorkerSlot *slot = &st->slots[w];
 			const SiftF2StageSlice *ws;
+			const uint32 *part_off;
+			uint32		lo,
+						hi,
+						add;
 
 			if (slot->nslices == 0)
 				continue;
 			ws = dsa_get_address(st->dsa, slot->slices_dp);
-			for (uint32 i = 0; i < slot->nslices; i++)
+			part_off = (const uint32 *) (ws + slot->nslices);
+			lo = part_off[part_idx];
+			hi = part_off[part_idx + 1];
+			add = hi - lo;
+			if (add == 0)
+				continue;
+			if (n + (int) add > cap)
 			{
-				if ((int) ws[i].part_idx != part_idx)
-					continue;
-				if (n == cap)
-				{
-					Size		bytes = sift_alloc_grow((Size) cap * sizeof(SiftF2StageSlice),
-														(Size) (n + 1) * sizeof(SiftF2StageSlice),
-														"staged partition slices");
+				Size		bytes = sift_alloc_grow((Size) cap * sizeof(SiftF2StageSlice),
+													(Size) (n + (int) add) * sizeof(SiftF2StageSlice),
+													"staged partition slices");
 
-					cap = (int) (bytes / sizeof(SiftF2StageSlice));
-					arr = repalloc(arr, (Size) cap * sizeof(SiftF2StageSlice));
-				}
+				cap = (int) (bytes / sizeof(SiftF2StageSlice));
+				arr = repalloc(arr, (Size) cap * sizeof(SiftF2StageSlice));
+			}
+			for (uint32 i = lo; i < hi; i++)
+			{
 				arr[n++] = ws[i];
 				total_rows += ws[i].nrows;
 				est_bytes += ws[i].comp_len;

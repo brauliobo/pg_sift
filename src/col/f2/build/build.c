@@ -364,10 +364,36 @@ sample_is_monotonic(const BuildSample *sample)
 	return boundary_inversions == 0 && inversions * 200 <= sample->n;
 }
 
+static double
+build_part_target_bytes(Size budget)
+{
+	return Min(SIFT_BUILD_TARGET_PART_BYTES, Max(SIFT_BUILD_PART_FLOOR_BYTES, (double) budget / 2.0));
+}
+
+static int
+build_sample_capacity(double est_bytes, Size budget)
+{
+	double		part_target = build_part_target_bytes(budget);
+	uint64		mem_cap = Max((uint64) 64, (uint64) (budget / (4 * sizeof(BuildKey))));
+	uint64		max_cap = (uint64) SIFT_BUILD_MAX_PARTS * 2;
+	uint64		want = SIFT_BUILD_SAMPLE_ROWS;
+	double		est_parts = ceil(est_bytes / part_target);
+
+	if (est_parts > (double) (SIFT_BUILD_SAMPLE_ROWS / 2))
+	{
+		uint64		scaled = est_parts >= (double) SIFT_BUILD_MAX_PARTS
+			? max_cap
+			: (uint64) est_parts * 2;
+
+		want = Max(want, scaled);
+	}
+	return (int) Min(Min(want, max_cap), mem_cap);
+}
+
 static int
 build_target_parts(double est_comp_bytes, double est_mem_bytes, double tuples, Size budget, int nparticipants, double mem_bpr, int capacity)
 {
-	double		part_target = Min(SIFT_BUILD_TARGET_PART_BYTES, Max(SIFT_BUILD_PART_FLOOR_BYTES, (double) budget / 2.0));
+	double		part_target = build_part_target_bytes(budget);
 	int			max_parts = (int) Min((Size) SIFT_BUILD_MAX_PARTS, Min((Size) (capacity / 2), MaxAllocSize / sizeof(SiftF2BuildRange)));
 	int			target;
 
@@ -415,7 +441,7 @@ build_ranges(BuildState *bs, IndexInfo *info)
 		return;
 	sift_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
 
-	capacity = (int) Min((uint64) SIFT_BUILD_SAMPLE_ROWS, Max((uint64) 64, bs->budget / (4 * sizeof(BuildKey))));
+	capacity = build_sample_capacity((double) pages * BLCKSZ, bs->budget);
 	ranges = Min(pages, SIFT_BUILD_SAMPLE_RANGES);
 	sample_cx = sift_mem_allocset_create(bs->cx, "sift f2 build sample");
 	old = MemoryContextSwitchTo(sample_cx);
@@ -435,7 +461,7 @@ build_ranges(BuildState *bs, IndexInfo *info)
 		BlockNumber len = (BlockNumber) Min(end - start, Max(1, ceil((double) capacity * pages / (ranges * tuples))));
 
 		sample.cur_range = i;
-		sample.limit = Min(capacity, sample.n + capacity / ranges);
+		sample.limit = Min(capacity, sample.n + (capacity + ranges - 1) / ranges);
 		(void) table_index_build_range_scan(bs->heap, bs->index, info, false, false, false, start, len, sample_cb, &sample, NULL);
 	}
 	if (sample.rb->n == 0 || sample.n < 2)

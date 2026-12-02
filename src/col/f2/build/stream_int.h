@@ -97,7 +97,7 @@ struct SiftPartStreamWriter
 	SiftPartBuf tstride;
 	uint32	   *tstride_off;
 	SiftPartBuf excs;
-	StringInfoData vers;
+	SiftPartBuf vers;
 	bool		unfrozen;
 	FullTransactionId pmin;
 	FullTransactionId pmax;
@@ -115,6 +115,7 @@ struct SiftPartStreamWriter
 	bool		km_broken;
 	bool		has_prev_km;
 	SiftKeyVal	prev_km[SIFT_KEY_COLS_MAX];
+	SiftPartBuf prev_km_buf;
 
 	/* Skip streaming */
 	bool		want_skip;

@@ -34,6 +34,9 @@ sift_tranche_new(const char *name pg_attribute_unused())
 #define sift_tranche_register(tranche, name)	LWLockRegisterTranche((tranche), (name))
 #endif
 
+/* A named LWLock tranche allocated once per postmaster in shared memory and registered in this backend */
+extern int	sift_tranche_shared(const char *name);
+
 /*
  * The table, or NULL where it cannot be had: the directory is full, it is not the directory of this library, or the system has no memory for the segment of the table or of the
  * directory (no room in /dev/shm, no more segments; sift_dsm_why says which). Never an error for a shortage, wherever it is called (a parallel worker, a background worker and a statement that writes cannot start the
