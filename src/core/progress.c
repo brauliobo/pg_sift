@@ -2,15 +2,17 @@
  * core/progress.c - see progress.h
  *
  * The slots are a table of the directory of the shared memory (col/dsmreg.c), made by the first job that reports, so a server that never runs a maintenance job has none.
- * A backend owns at most one slot, and clears it when its job ends, when the subtransaction that began the job (or the one it went to on commit) aborts and when it exits; the layout is in the name of the table.
+ * A backend owns at most one slot, claimed locklessly via per-slot atomics and read via a per-slot seqlock; it clears the slot when its job ends, when the subtransaction
+ * that began the job (or the one it went to on commit) aborts and when it exits; the layout is in the name of the table.
  */
 #include "postgres.h"
 
 #include "access/xact.h"
 #include "funcapi.h"
 #include "miscadmin.h"
+#include "port/atomics.h"
 #include "storage/ipc.h"
-#include "storage/spin.h"
+#include "storage/s_lock.h"
 #include "utils/timestamp.h"
 #include "utils/tuplestore.h"
 
@@ -25,13 +27,27 @@
 
 PG_FUNCTION_INFO_V1(sift_progress_rows);
 
-#define PROGRESS_NAME	"sift_progress_1"
-#define PROGRESS_SLOTS	64
+#define PROGRESS_NAME	"sift_progress_2"
+#define PROGRESS_SLOTS	256
 #define PHASE_LEN		24
 
 typedef struct ProgressSlot
 {
-	int			pid;			/* 0: free */
+	pg_atomic_uint32 seq;		/* even = stable, odd = writer updating */
+	pg_atomic_uint32 pid;		/* 0: free */
+	Oid			db;
+	Oid			index;
+	int			job;
+	char		phase[PHASE_LEN];
+	pg_atomic_uint64 done;
+	pg_atomic_uint64 total;
+	pg_atomic_uint64 bytes;
+	TimestampTz started;
+} ProgressSlot;
+
+typedef struct ProgressRow
+{
+	int			pid;
 	Oid			db;
 	Oid			index;
 	int			job;
@@ -40,18 +56,17 @@ typedef struct ProgressSlot
 	int64		total;
 	uint64		bytes;
 	TimestampTz started;
-} ProgressSlot;
+} ProgressRow;
 
 typedef struct Progress
 {
-	slock_t		mutex;
 	ProgressSlot slot[PROGRESS_SLOTS];
 } Progress;
 
 static Progress *shared;
 static bool unavailable;
 static ProgressSlot *mine;
-static SubTransactionId mine_subid;	/* the subtransaction the job of mine belongs to */
+static SubTransactionId mine_subid; /* the subtransaction the job of mine belongs to */
 static bool hooked;
 
 #ifdef SIFT_TESTING
@@ -65,27 +80,62 @@ progress_init(SIFT_DSM_INIT_ARGS)
 	Progress   *p = ptr;
 
 	memset(p, 0, sizeof(*p));
-	SpinLockInit(&p->mutex);
+	for (int i = 0; i < PROGRESS_SLOTS; i++)
+	{
+		pg_atomic_init_u32(&p->slot[i].seq, 0);
+		pg_atomic_init_u32(&p->slot[i].pid, 0);
+		pg_atomic_init_u64(&p->slot[i].done, 0);
+		pg_atomic_init_u64(&p->slot[i].total, 0);
+		pg_atomic_init_u64(&p->slot[i].bytes, 0);
+	}
 }
 
 static Progress *
 table(void)
 {
 	if (shared == NULL && !unavailable)
-		/* MEM[MEM-SHM-10]: DSM maintenance progress table (4616 B fixed; 64x72 B slots) */
+		/* MEM[MEM-SHM-10]: DSM maintenance progress table (~20 kB fixed; 256 lockless per-slot atomic slots) */
 		unavailable = (shared = sift_dsm_try(PROGRESS_NAME, sizeof(Progress), progress_init)) == NULL;
 	return shared;
+}
+
+static inline uint32
+slot_write_begin(ProgressSlot *s)
+{
+	uint32		seq = pg_atomic_read_u32(&s->seq);
+
+	pg_atomic_write_u32(&s->seq, seq + 1);
+	pg_write_barrier();
+	return seq;
+}
+
+static inline void
+slot_write_end(ProgressSlot *s, uint32 seq)
+{
+	pg_write_barrier();
+	pg_atomic_write_u32(&s->seq, seq + 2);
 }
 
 static void
 release(void)
 {
+	uint32		seq;
+
 	if (mine == NULL)
 		return;
 	SIFT_TEST_MUTANT(1, return);
-	SpinLockAcquire(&shared->mutex);
-	memset(mine, 0, sizeof(*mine));
-	SpinLockRelease(&shared->mutex);
+	seq = slot_write_begin(mine);
+	mine->db = InvalidOid;
+	mine->index = InvalidOid;
+	mine->job = 0;
+	mine->phase[0] = '\0';
+	pg_atomic_write_u64(&mine->done, 0);
+	pg_atomic_write_u64(&mine->total, 0);
+	pg_atomic_write_u64(&mine->bytes, 0);
+	mine->started = 0;
+	slot_write_end(mine, seq);
+	pg_write_barrier();
+	pg_atomic_write_u32(&mine->pid, 0);
 	mine = NULL;
 }
 
@@ -126,6 +176,8 @@ sift_progress_begin(Relation index, SiftJob job)
 {
 	Progress   *p;
 	TimestampTz now;
+	uint32		start;
+	uint32		pid;
 
 	if (mine != NULL || (p = table()) == NULL)
 		return false;
@@ -138,14 +190,35 @@ sift_progress_begin(Relation index, SiftJob job)
 	}
 	sift_xact_touch();
 	now = GetCurrentTimestamp();
-	SpinLockAcquire(&p->mutex);
-	for (int i = 0; i < PROGRESS_SLOTS && mine == NULL; i++)
-		if (p->slot[i].pid == 0)
+	pid = (uint32) MyProcPid;
+	if (pid == 0)
+		return false;
+	start = pid % PROGRESS_SLOTS;
+	for (int k = 0; k < PROGRESS_SLOTS; k++)
+	{
+		int			i = (int) ((start + (uint32) k) % PROGRESS_SLOTS);
+		uint32		expected = 0;
+
+		if (pg_atomic_read_u32(&p->slot[i].pid) != 0)
+			continue;
+		if (pg_atomic_compare_exchange_u32(&p->slot[i].pid, &expected, pid))
 		{
-			mine = &p->slot[i];
-			*mine = (ProgressSlot) {.pid = MyProcPid,.db = MyDatabaseId,.index = RelationGetRelid(index),.job = job,.started = now};
+			ProgressSlot *s = &p->slot[i];
+			uint32		seq = slot_write_begin(s);
+
+			s->db = MyDatabaseId;
+			s->index = RelationGetRelid(index);
+			s->job = job;
+			s->phase[0] = '\0';
+			pg_atomic_write_u64(&s->done, 0);
+			pg_atomic_write_u64(&s->total, 0);
+			pg_atomic_write_u64(&s->bytes, 0);
+			s->started = now;
+			slot_write_end(s, seq);
+			mine = s;
+			break;
 		}
-	SpinLockRelease(&p->mutex);
+	}
 	mine_subid = GetCurrentSubTransactionId();
 #ifdef SIFT_TESTING
 	phases_entered = 0;
@@ -157,15 +230,16 @@ void
 sift_progress_phase(Relation index, const char *phase)
 {
 	int64		total;
+	uint32		seq;
 
 	if (mine == NULL)
 		return;
 	total = phase_total(index, phase);
-	SpinLockAcquire(&shared->mutex);
+	seq = slot_write_begin(mine);
 	strlcpy(mine->phase, phase, PHASE_LEN);
-	mine->done = 0;
-	mine->total = total;
-	SpinLockRelease(&shared->mutex);
+	pg_atomic_write_u64(&mine->done, 0);
+	pg_atomic_write_u64(&mine->total, (uint64) total);
+	slot_write_end(mine, seq);
 #ifdef SIFT_TESTING
 	if (sift_test_progress_gate > 0 && ++phases_entered == sift_test_progress_gate && MyBackendType == B_BG_WORKER)
 		sift_test_wait(12);
@@ -177,10 +251,8 @@ sift_progress_step(int64 done, uint64 bytes)
 {
 	if (mine == NULL)
 		return;
-	SpinLockAcquire(&shared->mutex);
-	mine->done += done;
-	mine->bytes += bytes;
-	SpinLockRelease(&shared->mutex);
+	pg_atomic_write_u64(&mine->done, (uint64) ((int64) pg_atomic_read_u64(&mine->done) + done));
+	pg_atomic_write_u64(&mine->bytes, pg_atomic_read_u64(&mine->bytes) + bytes);
 }
 
 void
@@ -202,17 +274,52 @@ sift_progress_rows(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	Progress   *p;
-	ProgressSlot copy[PROGRESS_SLOTS];
+	ProgressRow *copy;
 	int			n = 0;
 
 	InitMaterializedSRF(fcinfo, 0);
 	if ((p = sift_dsm_find(PROGRESS_NAME, NULL)) == NULL)
 		return (Datum) 0;
-	SpinLockAcquire(&p->mutex);
+	copy = (ProgressRow *) palloc(PROGRESS_SLOTS * sizeof(*copy));
 	for (int i = 0; i < PROGRESS_SLOTS; i++)
-		if (p->slot[i].pid != 0 && p->slot[i].db == MyDatabaseId)
-			copy[n++] = p->slot[i];
-	SpinLockRelease(&p->mutex);
+	{
+		if (pg_atomic_read_u32(&p->slot[i].pid) == 0)
+			continue;
+		for (int tries = 0; tries < 64; tries++)
+		{
+			uint32		s1 = pg_atomic_read_u32(&p->slot[i].seq);
+			uint32		pid;
+			ProgressRow r;
+
+			if ((s1 & 1u) != 0)
+			{
+				pg_spin_delay();
+				continue;
+			}
+			pg_read_barrier();
+			pid = pg_atomic_read_u32(&p->slot[i].pid);
+			if (pid == 0)
+				break;
+			r.pid = (int) pid;
+			r.db = p->slot[i].db;
+			r.index = p->slot[i].index;
+			r.job = p->slot[i].job;
+			memcpy(r.phase, p->slot[i].phase, PHASE_LEN);
+			r.phase[PHASE_LEN - 1] = '\0';
+			r.done = (int64) pg_atomic_read_u64(&p->slot[i].done);
+			r.total = (int64) pg_atomic_read_u64(&p->slot[i].total);
+			r.bytes = pg_atomic_read_u64(&p->slot[i].bytes);
+			r.started = p->slot[i].started;
+			pg_read_barrier();
+			if (pg_atomic_read_u32(&p->slot[i].seq) == s1 &&
+				pg_atomic_read_u32(&p->slot[i].pid) == pid)
+			{
+				if (r.db == MyDatabaseId && n < PROGRESS_SLOTS)
+					copy[n++] = r;
+				break;
+			}
+		}
+	}
 	for (int i = 0; i < n; i++)
 	{
 		Datum		v[8];
@@ -231,5 +338,6 @@ sift_progress_rows(PG_FUNCTION_ARGS)
 		v[7] = TimestampTzGetDatum(copy[i].started);
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
 	}
+	pfree(copy);
 	return (Datum) 0;
 }

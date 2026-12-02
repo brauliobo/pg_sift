@@ -66,6 +66,7 @@ sift_maint_shmem_init(SiftMaintShmem *m, int tranche_id, uint32 max_workers, uin
 	pg_atomic_init_u64(&m->last_reap_us, 0);
 	memset(m->hash_idx, 0xFF, sizeof(m->hash_idx));
 	memset(m->free_bits, 0xFF, sizeof(m->free_bits));
+	sift_maint_idx_init(m);
 	m->naptime_ms = naptime_ms;
 	m->tranche = tranche_id;
 	m->magic = MAINT_MAGIC;
@@ -165,6 +166,7 @@ remove_active(SiftMaintShmem *m, SiftMaintSlot *s, uint16 *index, uint32 *count)
 static void
 dequeue(SiftMaintShmem *m, SiftMaintSlot *s)
 {
+	sift_maint_idx_remove(m, (int) (s - m->slot));
 	m->queued_tier[s->tier]--;
 	if (sift_maint_part_parallel(s->kind, s->part_id))
 		m->npart_queued--;
@@ -175,26 +177,6 @@ void
 sift_maint_unclaim(SiftMaintShmem *m, SiftMaintSlot *s)
 {
 	remove_active(m, s, m->claimed, &m->nclaimed);
-}
-
-/* The queued request that gives way to one of score: the lowest score below it, the youngest of those */
-static int
-eviction_victim(const SiftMaintShmem *m, uint32 score)
-{
-	int			victim = -1;
-
-	for (uint32 at = 0; at < m->nqueued; at++)
-	{
-		int			i = m->queued[at];
-		const SiftMaintSlot *s = &m->slot[i];
-
-		if (s->score >= score)
-			continue;
-		if (victim < 0 || s->score < m->slot[victim].score ||
-			(s->score == m->slot[victim].score && (s->enqueued_at > m->slot[victim].enqueued_at || (s->enqueued_at == m->slot[victim].enqueued_at && i < victim))))
-			victim = i;
-	}
-	return victim;
 }
 
 static void
@@ -209,6 +191,8 @@ slot_free(SiftMaintShmem *m, int i)
 void
 sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before)
 {
+	int			idx = (int) (s - m->slot);
+
 	s->state = SIFT_SLOT_QUEUED;
 	s->pid = 0;
 	s->rerun = 0;
@@ -217,10 +201,11 @@ sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before)
 	if (not_before == 0)
 		s->backoff_hits = 0;
 	s->active_pos = m->nqueued;
-	m->queued[m->nqueued++] = s - m->slot;
+	m->queued[m->nqueued++] = idx;
 	m->queued_tier[s->tier]++;
 	if (sift_maint_part_parallel(s->kind, s->part_id))
 		m->npart_queued++;
+	sift_maint_idx_insert(m, idx);
 }
 
 static SiftPacerTier
@@ -288,11 +273,14 @@ collapse_parallel(SiftMaintShmem *m)
 		if (j >= 0)
 		{
 			SiftMaintSlot *d = &m->slot[j];
+			bool		d_queued = d->state == SIFT_SLOT_QUEUED;
 
+			if (d_queued)
+				sift_maint_idx_remove(m, j);
 			if (s->score > d->score)
 			{
 				d->score = s->score;
-				if (d->state == SIFT_SLOT_QUEUED)
+				if (d_queued)
 				{
 					m->queued_tier[d->tier]--;
 					m->queued_tier[s->tier]++;
@@ -303,6 +291,8 @@ collapse_parallel(SiftMaintShmem *m)
 			d->enqueued_at = Min(d->enqueued_at, s->enqueued_at);
 			d->not_before = Min(d->not_before, s->not_before);
 			d->rerun |= d->state == SIFT_SLOT_CLAIMED;
+			if (d_queued)
+				sift_maint_idx_insert(m, j);
 			dequeue(m, s);
 			slot_free(m, i);
 			m->stats.coalesced++;
@@ -344,9 +334,14 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	}
 	if (i >= 0)
 	{
+		bool		reidx;
+
 		s = &m->slot[i];
 		m->stats.coalesced++;
 		res = score > s->score && tier < (SiftPacerTier) s->tier ? SIFT_ENQ_UPGRADED : SIFT_ENQ_COALESCED;
+		reidx = s->state == SIFT_SLOT_QUEUED && (score > s->score || s->not_before > 0);
+		if (reidx)
+			sift_maint_idx_remove(m, i);
 		if (score > s->score)
 		{
 			s->score = score;
@@ -375,12 +370,14 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 			s->not_before = 0;
 			s->backoff_hits = 0;
 		}
+		if (reidx)
+			sift_maint_idx_insert(m, i);
 		s->rerun = s->state == SIFT_SLOT_CLAIMED;
 		return res;
 	}
 	if ((i = first_free(m)) < 0)
 	{
-		if ((i = eviction_victim(m, score)) < 0)
+		if ((i = sift_maint_evict_victim(m, score)) < 0)
 		{
 			m->stats.overflowed++;
 			refuse(m, &eff, tier, score, now);
@@ -594,21 +591,6 @@ sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPha
 	sift_maint_end(m);
 }
 
-static bool
-has_cold(const SiftMaintShmem *m, Oid db, TimestampTz now)
-{
-	if (m->queued_tier[SIFT_TIER_P2] + m->queued_tier[SIFT_TIER_P3] == 0)
-		return false;
-	for (uint32 at = 0; at < m->nqueued; at++)
-	{
-		const SiftMaintSlot *s = &m->slot[m->queued[at]];
-
-		if (s->tier > SIFT_TIER_P1 && sift_maint_runnable(s, db, true, now))
-			return true;
-	}
-	return false;
-}
-
 /* The pacer is asked whether P2 and P3 wait only when one of them is there to wait: a table with none is no load for it to measure */
 static bool
 cold_allowed(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, TimestampTz now)
@@ -616,7 +598,7 @@ cold_allowed(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, TimestampTz n
 	bool		cold;
 
 	sift_shm_lock(&m->lock);
-	cold = has_cold(m, db, now);
+	cold = sift_maint_has_cold_idx(m, db, now);
 	sift_shm_unlock(&m->lock);
 	return !cold || !host->defer_cold();
 }
@@ -681,11 +663,10 @@ bool
 sift_maint_due_soon(SiftMaintShmem *m, const SiftMaintHost *host, Oid db)
 {
 	TimestampTz horizon = host->now() + SIFT_MAINT_DEFER_US;
-	bool		found = false;
+	bool		found;
 
 	sift_shm_lock(&m->lock);
-	for (uint32 at = 0; at < m->nqueued && !found; at++)
-		found = sift_maint_runnable(&m->slot[m->queued[at]], db, true, horizon);
+	found = sift_maint_due_soon_idx(m, db, horizon);
 	sift_shm_unlock(&m->lock);
 	return found;
 }
@@ -841,22 +822,41 @@ sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, Sift
 
 /* The queued requests of db (of its relation rel, when valid) and the refused ones are dropped; the slots go to the requests refused for other relations */
 static void
+purge_slot(SiftMaintShmem *m, int i)
+{
+	dequeue(m, &m->slot[i]);
+	slot_free(m, i);
+}
+
+static void
 purge(SiftMaintShmem *m, Oid db, Oid rel)
 {
 	uint32		kept = 0;
 
 	sift_maint_begin(m);
-	for (int at = (int) m->nqueued - 1; at >= 0; at--)
+	if (OidIsValid(rel))
 	{
-		int			i = m->queued[at];
-		SiftMaintSlot *s = &m->slot[i];
-
-		if (s->db == db && (!OidIsValid(rel) || s->rel == rel))
+		for (int i = m->rel_head[sift_maint_rel_bucket(db, rel)], next; i >= 0; i = next)
 		{
-			dequeue(m, s);
-			slot_free(m, i);
+			next = m->slot[i].rel_next;
+			if (m->slot[i].db == db && m->slot[i].rel == rel)
+				purge_slot(m, i);
 		}
 	}
+	else if (m->db_dir_overflow == 0)
+	{
+		int			d = sift_maint_db_dir_find(m, db);
+
+		for (int i = d >= 0 ? m->db_dir[d].head : -1, next; i >= 0; i = next)
+		{
+			next = m->slot[i].db_next;
+			purge_slot(m, i);
+		}
+	}
+	else
+		for (int at = (int) m->nqueued - 1; at >= 0; at--)
+			if (m->slot[m->queued[at]].db == db)
+				purge_slot(m, m->queued[at]);
 	for (uint32 k = 0; k < m->nrefused; k++)
 		if (m->refused[k].db != db || (OidIsValid(rel) && m->refused[k].rel != rel))
 			m->refused[kept++] = m->refused[k];

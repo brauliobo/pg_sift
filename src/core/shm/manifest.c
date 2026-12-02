@@ -95,6 +95,7 @@ table_init(SIFT_DSM_INIT_ARGS)
 		pg_atomic_init_u64(&epoch_mask(t)[i], 0);
 	t->area_handle = DSA_HANDLE_INVALID;
 	pg_atomic_init_u64(&t->clock, 1);
+	pg_atomic_init_u32(&t->evict_hand, 0);
 	pg_atomic_init_u32(&t->snaps_live, 0);
 	pg_atomic_init_u64(&t->snap_bytes, 0);
 	pg_atomic_init_u64(&t->list_copies, 0);
@@ -264,7 +265,6 @@ sift_shm_area_attach(Table *t, bool create)
 	return a;
 }
 
-
 dsa_pointer
 sift_shm_slot_set_snap(SiftShmIndexSlot *s, dsa_pointer dp)
 {
@@ -358,8 +358,8 @@ reclaim_free(dsa_area *a, const dsa_pointer *batch, int n)
 		sift_shm_snap_free(a, dsa_get_address(a, batch[i]));
 }
 
-static void
-reclaim_now(Table *t, dsa_area *a, bool everything)
+void
+sift_shm_reclaim_now(Table *t, dsa_area *a, bool everything)
 {
 	dsa_pointer batch[RECLAIM_BATCH];
 	int			n;
@@ -396,7 +396,7 @@ sift_shm_snap_retire(Table *t, dsa_area *a, dsa_pointer dp)
 	LWLockRelease(&t->retire_lock);
 	reclaim_free(a, batch, n);
 	if (n == RECLAIM_BATCH)
-		reclaim_now(t, a, false);
+		sift_shm_reclaim_now(t, a, false);
 }
 
 /* A reader lets go of its count: the last one has the snapshot freed. The slot holds a count until it retires the snapshot, so a count of 0 is a retired one that another backend may free at once */
@@ -406,7 +406,7 @@ snap_decref(dsa_area *a, dsa_pointer dp)
 	SiftShmManifestSnap *snap = dsa_get_address(a, dp);
 
 	if (pg_atomic_sub_fetch_u32(&snap->refcount, 1) == 0)
-		reclaim_now(table, a, false);
+		sift_shm_reclaim_now(table, a, false);
 }
 
 void
@@ -456,7 +456,7 @@ area_leave(int code, Datum arg)
 			if (dp != InvalidDsaPointer)
 				sift_shm_snap_retire(t, area, dp);
 		}
-		reclaim_now(t, area, true);
+		sift_shm_reclaim_now(t, area, true);
 		t->area_handle = DSA_HANDLE_INVALID;
 	}
 	dsa_detach(area);
@@ -480,7 +480,7 @@ sift_shm_snap_build(Table *t, dsa_area *a, const RelFileLocator *locator, const 
 	dsa_pointer self;
 	SiftShmManifestSnap *snap;
 
-	if (!sift_shm_reserve_shared(SIFT_SHM_MANIFEST, total))
+	if (!sift_shm_reserve_shared(SIFT_SHM_MANIFEST, total) && !sift_shm_snap_evict(t, a, locator, total))
 		return InvalidDsaPointer;
 	/* MEM[MEM-SHM-04]: DSA manifest snapshot single contiguous alloc (charged to SIFT_SHM_MANIFEST) */
 	self = dsa_allocate_extended(a, total, DSA_ALLOC_ZERO | DSA_ALLOC_NO_OOM);
@@ -965,7 +965,7 @@ sift_shm_snap_part_list_install(const SiftShmManifestSnap *snapshot, uint32 p, c
 
 	if (pg_atomic_read_u64(slot) != InvalidDsaPointer || !pg_atomic_compare_exchange_u64(slot, &none, SIFT_LIST_INSTALLING))
 		return true;
-	if (!sift_shm_reserve_shared(SIFT_SHM_MANIFEST, total))
+	if (!sift_shm_reserve_shared(SIFT_SHM_MANIFEST, total) && !sift_shm_snap_evict(table, area, &snap->locator, total))
 		return list_give_up(slot, 0);
 	installing = slot;
 	installing_bytes = total;

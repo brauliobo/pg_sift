@@ -69,6 +69,15 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_YIELD_CHECK_US	(100 * 1000)
 #define SIFT_MAINT_STARVED_NAPS		2
 #define SIFT_MAINT_REFUSED			64
+#define SIFT_MAINT_REL_BUCKETS		16384
+#define SIFT_MAINT_DB_DIR_CAP		2048
+#define SIFT_MAINT_DB_DIR_HASH		(2 * SIFT_MAINT_DB_DIR_CAP)
+#define SIFT_MAINT_DB_DIR_WORDS		(SIFT_MAINT_DB_DIR_CAP / 64)
+#define SIFT_MAINT_DBSTATE_HASH		(2 * SIFT_MAINT_DBSTATE)
+#define SIFT_MAINT_NO_POS			UINT16_MAX
+#define SIFT_HEAP_IN_READY			0x01
+#define SIFT_HEAP_IN_DELAY			0x02
+#define SIFT_HEAP_COLD				0x04
 
 typedef enum SiftMaintKind
 {
@@ -188,7 +197,16 @@ typedef struct SiftMaintSlot
 	uint64		total;
 	uint64		bytes_written;
 	uint32		backoff_hits;	/* coalesced L0 drain requests while backed off */
-	uint8		pad1[28];
+	int32		rel_prev;		/* intrusive (db, rel) hash bucket dlist (-1 = none) */
+	int32		rel_next;
+	int32		db_prev;		/* intrusive per-db queued dlist (-1 = none) */
+	int32		db_next;
+	uint16		evict_pos;		/* position in evict_heap (SIFT_MAINT_NO_POS = none) */
+	uint16		ready_pos;		/* position in ready_max[bucket] or delay_heap */
+	uint16		age_pos;		/* position in ready_age[bucket] */
+	uint16		db_dir_idx;		/* index in db_dir[] (SIFT_MAINT_NO_POS = none) */
+	uint8		heap_flags;		/* SIFT_HEAP_* membership flags */
+	uint8		pad1[3];
 } SiftMaintSlot;
 
 typedef struct SiftMaintWorkerSlot
@@ -252,7 +270,15 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintCoalesced
 	pg_atomic_uint64 n;
 } SiftMaintCoalesced;
 
-typedef struct SiftMaintShmem
+typedef struct SiftMaintDbDir
+{
+	Oid			db;
+	uint32		count;			/* queued slots for this db */
+	uint32		cold_count;		/* queued P2..P3 slots for this db */
+	int32		head;			/* head of intrusive db_prev/db_next dlist (-1 = empty) */
+} SiftMaintDbDir;
+
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 {
 	union
 	{
@@ -311,7 +337,22 @@ typedef struct SiftMaintShmem
 	SiftMaintDbState dbstate[SIFT_MAINT_DBSTATE];
 	uint32		nrefused;		/* the requests of refused[] that wait for a free slot */
 	SiftMaintRefused refused[SIFT_MAINT_REFUSED];
-	uint8		pad5[36];
+	/* O(log N) priority/age/delay/eviction heaps and O(1) (db, rel) + per-db indexes */
+	uint32		nevict;
+	uint32		ndelay;
+	uint32		nready_max[2];	/* 0 = hot (P0..P1), 1 = cold (P2..P3) */
+	uint32		nready_age[2];
+	uint32		db_dir_overflow;
+	uint32		dbstate_active;
+	uint16		evict_heap[SIFT_MAINT_SLOTS];
+	uint16		ready_max[2][SIFT_MAINT_SLOTS];
+	uint16		ready_age[2][SIFT_MAINT_SLOTS];
+	uint16		delay_heap[SIFT_MAINT_SLOTS];
+	int32		rel_head[SIFT_MAINT_REL_BUCKETS];
+	SiftMaintDbDir db_dir[SIFT_MAINT_DB_DIR_CAP];
+	int16		db_dir_hash[SIFT_MAINT_DB_DIR_HASH];
+	uint64		db_dir_free[SIFT_MAINT_DB_DIR_WORDS];
+	int16		dbstate_hash[SIFT_MAINT_DBSTATE_HASH];
 } SiftMaintShmem;
 
 typedef struct SiftMaintRow
