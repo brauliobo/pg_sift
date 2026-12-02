@@ -33,9 +33,22 @@ fast_build_env() { # SRC: exports what makes a build quicker: a compiler cache k
 	if command -v ccache >/dev/null; then
 		# Keep pgtest's RAM cache selection from overriding the directory CI restores.
 		export CCACHE_DIR="${CCACHE_DIR:-$(ccache --get-config cache_dir)}"
-		export CCACHE_NOHASHDIR=1 CCACHE_BASEDIR=$1 CCACHE_COMPRESSLEVEL=1 CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-2G}
+		export CCACHE_NOHASHDIR=1 CCACHE_BASEDIR=$1 CCACHE_COMPRESS=1 CCACHE_COMPRESSLEVEL=${CCACHE_COMPRESSLEVEL:-6} CCACHE_COMPILERCHECK=${CCACHE_COMPILERCHECK:-content} CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-500M}
 	fi
 	[[ -n ${SIFT_LTO:-} ]] || ! command -v ld.lld >/dev/null || export PG_LDFLAGS="${PG_LDFLAGS:-} -fuse-ld=lld"
+}
+
+bundle_pgtools() { # OUT: bundle pg_config, pgxs.mk and pgxs/src/test (pg_regress, pg_isolation_regress, isolationtester, perl TAP modules) so thin test shards skip postgresql-server-dev
+	local out=$1 bindir pgxs_makefiles pgxs_src sub
+	bindir=$(pg_config --bindir)
+	pgxs_makefiles=$(dirname "$(pg_config --pgxs)")
+	pgxs_src=$(dirname "$pgxs_makefiles")
+	mkdir -p "$out/pgtools$bindir" "$out/pgtools$pgxs_makefiles" "$out/pgtools$pgxs_src/test"
+	cp -aL "$bindir/pg_config" "$out/pgtools$bindir/"
+	[[ ! -f $pgxs_makefiles/pgxs.mk ]] || cp -aL "$pgxs_makefiles/pgxs.mk" "$out/pgtools$pgxs_makefiles/"
+	for sub in regress isolation perl; do
+		[[ ! -d $pgxs_src/test/$sub ]] || cp -aL "$pgxs_src/test/$sub" "$out/pgtools$pgxs_src/test/"
+	done
 }
 
 build_failure() { # FLAVOR LOG: the lines that name the failure (compiler and linker errors, the check that failed, the make rule), then the end of the log
@@ -94,8 +107,8 @@ if [[ ${1:-} == --selftest ]]; then
 	[[ $(build_failure selftest "$d/log" | grep -c "call to undeclared function") == 1 ]] || { echo "selftest: the failure report lacks the compiler error that precedes 200 lines of noise"; exit 1; }
 	# the compiler cache keys an object by its content and the linker is lld, unless SIFT_LTO links through the compiler's own plugin
 	if command -v ccache >/dev/null; then
-		[[ $(unset CCACHE_BASEDIR CCACHE_NOHASHDIR; fast_build_env /src/tree; echo "$CCACHE_BASEDIR $CCACHE_NOHASHDIR") == '/src/tree 1' ]] ||
-			{ echo "selftest: the build does not key the compiler cache by content (CCACHE_BASEDIR, CCACHE_NOHASHDIR)"; exit 1; }
+		[[ $(unset CCACHE_BASEDIR CCACHE_NOHASHDIR CCACHE_COMPRESS CCACHE_COMPRESSLEVEL CCACHE_COMPILERCHECK CCACHE_MAXSIZE; fast_build_env /src/tree; echo "$CCACHE_BASEDIR $CCACHE_NOHASHDIR $CCACHE_COMPRESS $CCACHE_COMPRESSLEVEL $CCACHE_COMPILERCHECK $CCACHE_MAXSIZE") == '/src/tree 1 1 6 content 500M' ]] ||
+			{ echo "selftest: the build does not configure ccache defaults (CCACHE_BASEDIR, CCACHE_NOHASHDIR, CCACHE_COMPRESS, CCACHE_COMPRESSLEVEL, CCACHE_COMPILERCHECK, CCACHE_MAXSIZE)"; exit 1; }
 	fi
 	if command -v ld.lld >/dev/null; then
 		[[ $(unset SIFT_LTO; PG_LDFLAGS=; fast_build_env /src/tree; echo "$PG_LDFLAGS") == *-fuse-ld=lld* ]] || { echo "selftest: the library is not linked with lld"; exit 1; }
@@ -117,6 +130,17 @@ if [[ ${1:-} == --selftest ]]; then
 	git -C "$d/repo" add scripts
 	"$d/repo/scripts/ci/build.sh" "$d/out" testing >"$d/run.log" 2>&1 && { echo "selftest: a failed isa_check.sh was reported as staged"; exit 1; }
 	grep -q "calls a libgcc popcount helper" "$d/run.log" || { echo "selftest: a failed isa_check.sh does not print its findings"; cat "$d/run.log"; exit 1; }
+	# bundle_pgtools stages pg_config, pgxs.mk and pgxs/src/test/{regress,isolation,perl} under OUT/pgtools
+	mkdir -p "$d/pg/bin" "$d/pg/lib/pgxs/src/makefiles" "$d/pg/lib/pgxs/src/test/regress" "$d/pg/lib/pgxs/src/test/isolation" "$d/pg/lib/pgxs/src/test/perl/PostgreSQL/Test"
+	printf '#!/bin/sh\ncase $1 in --bindir) echo "%s/pg/bin" ;; --pgxs) echo "%s/pg/lib/pgxs/src/makefiles/pgxs.mk" ;; esac\n' "$d" "$d" >"$d/pg/bin/pg_config"
+	printf '#!/bin/sh\nexit 0\n' >"$d/pg/lib/pgxs/src/test/regress/pg_regress"
+	printf '#!/bin/sh\nexit 0\n' >"$d/pg/lib/pgxs/src/test/isolation/pg_isolation_regress"
+	printf '#!/bin/sh\nexit 0\n' >"$d/pg/lib/pgxs/src/test/isolation/isolationtester"
+	touch "$d/pg/lib/pgxs/src/makefiles/pgxs.mk" "$d/pg/lib/pgxs/src/test/perl/PostgreSQL/Test/Cluster.pm"
+	chmod +x "$d/pg/bin/pg_config" "$d/pg/lib/pgxs/src/test/regress/pg_regress" "$d/pg/lib/pgxs/src/test/isolation/pg_isolation_regress" "$d/pg/lib/pgxs/src/test/isolation/isolationtester"
+	PATH="$d/pg/bin:$PATH" bundle_pgtools "$d/out"
+	[[ -x $d/out/pgtools$d/pg/bin/pg_config && -f $d/out/pgtools$d/pg/lib/pgxs/src/makefiles/pgxs.mk && -x $d/out/pgtools$d/pg/lib/pgxs/src/test/regress/pg_regress && -x $d/out/pgtools$d/pg/lib/pgxs/src/test/isolation/pg_isolation_regress && -x $d/out/pgtools$d/pg/lib/pgxs/src/test/isolation/isolationtester && -f $d/out/pgtools$d/pg/lib/pgxs/src/test/perl/PostgreSQL/Test/Cluster.pm ]] ||
+		{ echo "selftest: bundle_pgtools missed expected pgtools files"; exit 1; }
 	echo "ci-build selftest ok"
 	exit 0
 fi
@@ -130,5 +154,9 @@ for f in "$@"; do build_flavor "$out" "$f" || { rm -rf "${SIFT_SRC_DIR:-$out/src
 rm -rf "${SIFT_SRC_DIR:-$out/src}"
 roots=("${@/#/root-}")
 [[ -z ${SIFT_ROOT_NAME:-} || $# -ne 1 ]] || roots=("root-$SIFT_ROOT_NAME")
+if [[ -n ${SIFT_BUNDLE_PGTOOLS:-} ]]; then
+	bundle_pgtools "$out"
+	roots+=(pgtools)
+fi
 tar -C "$out" -cf - "${roots[@]}" | zstd -T4 -3 -q -o "$out/sift-bin.tar.zst" -f
 echo "ci-build: $out/sift-bin.tar.zst ($(du -k "$out/sift-bin.tar.zst" | cut -f1) kB): $*"
