@@ -750,6 +750,15 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 			*p = (SiftColPred) {.col = COL_JSON_TYPE_LEAF(DatumGetInt64(key->sk_argument)),.op = SIFT_COLOP_JSON_TYPE,.nvals = 1,.vals = v};
 			continue;
 		}
+		if (key->sk_strategy == COL_STRAT_JSONB_LENGTH)
+		{
+			const int64 arg = DatumGetInt64(key->sk_argument);
+			SiftColValue *v = palloc0(sizeof(SiftColValue));
+
+			v->v.i = COL_JSON_LENGTH_N(arg);
+			*p = (SiftColPred) {.col = COL_JSON_LENGTH_LEAF(arg),.op = strategy_op(COL_JSON_LENGTH_STRAT(arg)),.nvals = 1,.vals = v,.exc_pass = true};
+			continue;
+		}
 		if (att->atttypid == JSONBOID && !k->whole_jsonb && (key->sk_flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)))
 		{
 			json_null_pred(k, key, p);

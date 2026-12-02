@@ -733,6 +733,8 @@ StaticAssertDecl(sizeof(SiftZone) == 24, "SiftZone must be 24 bytes");
 #define SIFT_ZONE_FLOAT			(UINT32_C(1) << 5)	/* fmin/fmax valid over non-null non-NaN doubles */
 #define SIFT_ZONE_HAS_NAN		(UINT32_C(1) << 6)	/* at least one non-null value in granule is NaN */
 #define SIFT_ZONE_KEY_EXACT		(UINT32_C(1) << 7)	/* the key presence of the granule (SIFT_ZONE_KEY_ALL_*) is exact regardless of value-type exceptions */
+/* with SIFT_ZONE_FLOAT: every non-null value is an integral double below SIFT_F8_EXACT_INT (no NaN, no fraction), of a shredded float8 leaf exactly its JSON number; bit 24, past the bits of SIFT_ZONE_PROMO */
+#define SIFT_ZONE_ALL_INT_EXACT	(UINT32_C(1) << 24)
 
 /* Whether min and max hold the least and the greatest integer of the column (and not the doubles of fmin and fmax, or nothing) */
 static inline bool

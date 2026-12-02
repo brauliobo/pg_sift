@@ -137,16 +137,42 @@ numeric_member_test(const Lower *l, const List *path, const JsonbValue *v)
 		InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
 }
 
+/*
+ * an integer below 2^53 that the float8 leaf d holds of the member at the path is exactly the member's number (col/shred/dec.c): the test of its value, which the member the scan reads
+ * decides (numeric_member_match), for a top-level path or the member of a map
+ */
+static bool
+float_int_test(Lower *l, const List *path, const SiftColDef *d, const JsonbValue *v, bool containment)
+{
+	int64		iv;
+
+	if (!containment || l->rel->table != NULL || d->store != SIFT_COLS_F8 || l->doc->varattno >= SIFT_AGG_IXPR_VATT ||
+		!leaf_int(d, v->val.numeric, &iv) || iv < -(INT64CONST(1) << 53) || iv > (INT64CONST(1) << 53))
+		return false;
+	l->tests = lappend(l->tests, numeric_member_test(l, path, v));
+	return true;
+}
+
+/* the leaf of the values of the map whose member the path names (doc.a.* for doc -> 'a' -> 'k'), -1: none */
+static int
+map_value_leaf(const Lower *l, const List *path)
+{
+	const int	leaf = l->rel->ops->jsonb->member_leaf(l->rel->reloid, l->att, path);
+
+	return leaf >= 0 && sift_agg_rel_leaves(l->rel)->cols[leaf].parent >= 0 ? leaf : -1;
+}
+
 static bool
 lower_scalar(Lower *l, const List *path, const JsonbValue *v, bool containment)
 {
 	const int	leaf = path_leaf(l, path);
 	const SiftColDef *d = leaf >= 0 ? &sift_agg_rel_leaves(l->rel)->cols[leaf] : NULL;
 	const bool	text_leaf = d != NULL && (d->store == SIFT_COLS_STR || (d->store == SIFT_COLS_INT && d->type == SIFT_COLT_BOOL));
+	int			map;
 	int64		iv;
 
 	if (d == NULL)
-		return false;
+		return v->type == jbvNumeric && (map = map_value_leaf(l, path)) >= 0 && float_int_test(l, path, &sift_agg_rel_leaves(l->rel)->cols[map], v, containment);
 	switch (v->type)
 	{
 		case jbvNull:
@@ -161,12 +187,8 @@ lower_scalar(Lower *l, const List *path, const JsonbValue *v, bool containment)
 												PointerGetDatum(cstring_to_text_with_len(v->val.string.val, v->val.string.len)) : CStringGetTextDatum(v->val.boolean ? "true" : "false")));
 			return true;
 		case jbvNumeric:
-			if (containment && l->rel->table == NULL && d->store == SIFT_COLS_F8 && l->doc->varattno < SIFT_AGG_IXPR_VATT &&
-				leaf_int(d, v->val.numeric, &iv) && iv >= -(INT64CONST(1) << 53) && iv <= (INT64CONST(1) << 53))
-			{
-				l->tests = lappend(l->tests, numeric_member_test(l, path, v));
+			if (float_int_test(l, path, d, v, containment))
 				return true;
-			}
 			if (d->store != SIFT_COLS_INT || (d->type != SIFT_COLT_INT2 && d->type != SIFT_COLT_INT4 && d->type != SIFT_COLT_INT8) || !leaf_int(d, v->val.numeric, &iv))
 				return false;
 			l->tests = lappend(l->tests, equals(vatt(l, SIFT_AGG_JHELD_VATT, leaf, INT8OID), Int64GetDatum(iv)));

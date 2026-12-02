@@ -61,6 +61,7 @@ typedef struct SiftColPred
 	int			nvals;
 	const SiftColValue *vals;
 	uint32		collid;			/* STR: the collation the constants are compared by; 0: the bytes */
+	bool		exc_pass;		/* a row the leaf holds as an exception passes: a qual of the batches decides it, the predicate only prunes (COL_STRAT_JSONB_LENGTH) */
 } SiftColPred;
 
 /* A bound of a range: the two of one leaf are tested together (a range found in a sorted run, scan_filter.c) */

@@ -423,7 +423,7 @@ sift_f2_pred_row(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, con
 	if (isnull && cv->tag != NULL && cv->tag[r] == SIFT_COLTAG_UNSURE && d->type == SIFT_COLT_NUMERIC)
 		return numeric_nan_verdict(p->op);
 	if (isnull && cv->tag != NULL && cv->tag[r] != 0)
-		return V_MAYBE;
+		return p->exc_pass ? V_YES : V_MAYBE;
 	if (p->op == SIFT_COLOP_ISNULL)
 		return isnull ? V_YES : V_NO;
 	if (p->op == SIFT_COLOP_NOTNULL)

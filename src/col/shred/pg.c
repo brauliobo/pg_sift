@@ -159,7 +159,7 @@ walk_number(SiftShred *sh, Numeric num)
 	{
 		f = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, value));
 
-		if (!isfinite(f) || (f == 0 && !sift_col_numeric_key_exact(0, value, &i)))
+		if (!isfinite(f) || (sift_f8_exact_int(f) && !sift_col_numeric_key_exact(0, value, &i)))
 			sift_shred_number_range(sh);
 		else
 			sift_shred_value_f64(sh, f == 0 ? 0.0 : f);
