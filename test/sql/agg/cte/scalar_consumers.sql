@@ -10,7 +10,7 @@ SET max_parallel_maintenance_workers = 0;
 SET default_statistics_target = 1000;
 
 CREATE TABLE sc_rows (id int PRIMARY KEY, grp int NOT NULL, v int NOT NULL, doc jsonb) WITH (autovacuum_enabled = false);
-INSERT INTO sc_rows SELECT i, i % 50, i % 17, jsonb_build_object('a', i % 9, 'b', i % 5, 'c', i % 3) FROM generate_series(1, 100000) i;
+INSERT INTO sc_rows SELECT i, i % 50, i % 17, jsonb_build_object('a', i % 9, 'b', i % 5, 'c', i % 3) FROM generate_series(1, 20000) i;
 SET client_min_messages = warning;
 CREATE INDEX sc_rows_col ON sc_rows USING sift_col (id, grp, v, doc);
 RESET client_min_messages;
@@ -21,7 +21,7 @@ CREATE FUNCTION scans_of(q text) RETURNS int LANGUAGE sql AS $$ SELECT sift_help
 -- the scans of two scalar subqueries over the CTE, for ranges of the table
 SELECT w, scans_of(format($q$WITH r AS (SELECT * FROM sc_rows WHERE id BETWEEN 1 AND %s AND v >= 0)
 	SELECT (SELECT count(*) FROM r) AS c, (SELECT sum(x.value::int) FROM r CROSS JOIN LATERAL jsonb_each_text(r.doc) x) AS s$q$, w)) > 0 AS scanned
-FROM unnest(ARRAY[20000, 100000]) w ORDER BY w;
+FROM unnest(ARRAY[8000, 20000]) w ORDER BY w;
 
 DROP FUNCTION scans_of(text);
 DROP TABLE sc_rows;

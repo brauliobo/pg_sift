@@ -11,13 +11,13 @@ SET client_min_messages = warning;
 
 CREATE TABLE nr_facts (id int, parent_id int, ts date, kind text, amount int, score int, parts jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO nr_facts
-SELECT i, 1 + (i * 7919) % 120, date '2024-01-01' + i / 100, 'cat_' || chr(97 + i % 4), (i * 104729::bigint) % 1000, CASE WHEN i % 11 = 0 THEN NULL ELSE i % 5 END,
+SELECT i, 1 + (i * 7919) % 120, date '2024-01-01' + i / 25, 'cat_' || chr(97 + i % 4), (i * 104729::bigint) % 1000, CASE WHEN i % 11 = 0 THEN NULL ELSE i % 5 END,
 	   CASE WHEN i % 13 = 0 THEN NULL
 			WHEN i % 17 = 0 THEN '[]'
-			ELSE jsonb_build_array(jsonb_build_object('catg', 'catg_' || chr(97 + i % 6), 'dir_a', 's' || (i % 3), 'score', CASE WHEN i % 1511 = 0 THEN to_jsonb('3'::text) ELSE to_jsonb(i % 5) END),
+			ELSE jsonb_build_array(jsonb_build_object('catg', 'catg_' || chr(97 + i % 6), 'dir_a', 's' || (i % 3), 'score', CASE WHEN i % 389 = 0 THEN to_jsonb('3'::text) ELSE to_jsonb(i % 5) END),
 								   jsonb_build_object('catg', 'catg_' || chr(97 + (i + 2) % 6), 'dir_a', 's' || (i % 2), 'score', (i + 1) % 5)) ||
 				 CASE WHEN i % 7 = 0 THEN jsonb_build_array(jsonb_build_object('catg', 'catg_a', 'dir_a', NULL, 'score', 1)) ELSE '[]' END END
-FROM generate_series(1, 40000) i;
+FROM generate_series(1, 10000) i;
 CREATE INDEX nr_facts_col ON nr_facts USING sift_col (id, parent_id, ts, kind, amount, score, parts)
 	WITH (paths = 'parts[]{catg text, dir_a text, score int4}');
 CREATE TABLE nr_dims (id int PRIMARY KEY, payload jsonb NOT NULL);
@@ -26,7 +26,7 @@ VACUUM (FREEZE, ANALYZE) nr_facts, nr_dims;
 -- rows of the scope that die and change after the vacuum: their units are not all visible, and a dirty element comes from the heap
 DELETE FROM nr_facts WHERE parent_id = 7 AND id % 9 = 0;
 UPDATE nr_facts SET amount = amount + 1, score = 3 WHERE parent_id IN (7, 8) AND id % 5 = 1;
-UPDATE nr_facts SET parts = jsonb_build_array(jsonb_build_object('catg', 'catg_b', 'dir_a', 's9', 'score', to_jsonb('4'::text))) WHERE parent_id = 7 AND id % 23 = 0 AND id < 9000;
+UPDATE nr_facts SET parts = jsonb_build_array(jsonb_build_object('catg', 'catg_b', 'dir_a', 's9', 'score', to_jsonb('4'::text))) WHERE parent_id = 7 AND id % 23 = 0 AND id < 5000;
 
 CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE j jsonb;

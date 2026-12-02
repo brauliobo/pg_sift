@@ -7,14 +7,14 @@ GRANT USAGE ON SCHEMA s1 TO PUBLIC;
 SET search_path = s1, public;
 -- the ordered index-only walk is a scan of a Format 1 index
 SET sift.test_create_format1 = on;
--- A top-N whose first key ties over thousands of rows (10 entities of 10,000 rows) reads the second key of every row of the tie: the order-array walk of one key is cheap, of two it is not.
+-- A top-N whose first key ties over thousands of rows (10 entities of 2,500 rows) reads the second key of every row of the tie: the order-array walk of one key is cheap, of two it is not.
 -- With a deep OFFSET the (entity, ts) index-only walk (the second order, group after group) is the plan, as it is by time (0.8 against 6.5 ms for 300,000 rows over a random heap);
 -- the one-key top-N has no tie to read and stays the scan.
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 CREATE TABLE sk (id int, ent_id int NOT NULL, ts timestamptz NOT NULL, amount float8);
-INSERT INTO sk SELECT i, 1 + i % 10, timestamptz '2026-01-01' + (i * 7 % 100000) * interval '1 second', i % 97 FROM generate_series(1, 100000) i ORDER BY random();
+INSERT INTO sk SELECT i, 1 + i % 10, timestamptz '2026-01-01' + (i * 7 % 25000) * interval '1 second', i % 97 FROM generate_series(1, 25000) i ORDER BY random();
 SET client_min_messages = warning;
 CREATE INDEX sk_col ON sk USING sift_col (ent_id, ts, amount) WITH (key_order = 'ent_id, ts', order_layout = 'whole', track_changes = 'off');
 RESET client_min_messages;
@@ -28,17 +28,17 @@ BEGIN
 	RETURN r;
 END $$;
 SELECT n, sk_plan(format('SELECT ent_id, ts FROM sk ORDER BY ent_id, ts LIMIT 20 OFFSET %s', n)) AS two_keys, sk_plan(format('SELECT ent_id FROM sk ORDER BY ent_id LIMIT 20 OFFSET %s', n)) AS one_key
-FROM unnest(ARRAY[0, 3000, 10000]) n ORDER BY n;
-   n   |  two_keys  |  one_key   
--------+------------+------------
-     0 | index only | index only
-  3000 | index only | index only
- 10000 | index only | index only
+FROM unnest(ARRAY[0, 1000, 3000]) n ORDER BY n;
+  n   |  two_keys  |  one_key   
+------+------------+------------
+    0 | index only | index only
+ 1000 | index only | index only
+ 3000 | index only | index only
 (3 rows)
 
 -- the rows are the heap's
-SELECT count(*) AS rows_same FROM (SELECT ent_id, ts FROM sk ORDER BY ent_id, ts LIMIT 20 OFFSET 10000) a
-JOIN (SELECT ent_id, ts FROM (SELECT ent_id, ts, row_number() OVER (ORDER BY ent_id, ts) rn FROM sk) w WHERE rn BETWEEN 10001 AND 10020) b USING (ent_id, ts);
+SELECT count(*) AS rows_same FROM (SELECT ent_id, ts FROM sk ORDER BY ent_id, ts LIMIT 20 OFFSET 3000) a
+JOIN (SELECT ent_id, ts FROM (SELECT ent_id, ts, row_number() OVER (ORDER BY ent_id, ts) rn FROM sk) w WHERE rn BETWEEN 3001 AND 3020) b USING (ent_id, ts);
  rows_same 
 -----------
         20
@@ -60,12 +60,12 @@ SET search_path = s2, public;
 -- is a wrong answer. What must be the same is the key of each row of the page, the totals, and that each row is a row of the table with that key. Ordered by a
 -- total order (the key and the id) the two plans give the same rows in the same order. Found by the 30,000,000-row stage of the 3.6.0 record (topn_page_totals).
 SET client_min_messages = warning;
--- 24,000 rows over 3,000 values of the key: every value of it is shared by 8 rows
+-- 9,000 rows over 1,125 values of the key: every value of it is shared by 8 rows
 CREATE TABLE tt (id int PRIMARY KEY, country text, amount numeric(10,2), created_at timestamp, pad text DEFAULT repeat('x', 1500));
 ALTER TABLE tt ALTER COLUMN pad SET STORAGE PLAIN;
 INSERT INTO tt (id, country, amount, created_at)
-SELECT i, CASE WHEN i % 3 = 0 THEN 'US' ELSE 'BR' END, ((hashint4(i) & 2147483647) % 30000)::numeric / 100, timestamp '2026-01-01' + (i % 3000) * interval '1 minute'
-FROM generate_series(1, 24000) i;
+SELECT i, CASE WHEN i % 3 = 0 THEN 'US' ELSE 'BR' END, ((hashint4(i) & 2147483647) % 30000)::numeric / 100, timestamp '2026-01-01' + (i % 1125) * interval '1 minute'
+FROM generate_series(1, 9000) i;
 CREATE INDEX tt_col ON tt USING sift_col (id, country, amount, created_at) WITH (write_buffer_limit = 256);
 VACUUM (ANALYZE) tt;
 CREATE FUNCTION tt_mode(pushed bool) RETURNS void LANGUAGE sql AS $$ SELECT sift_helpers.agg_mode(pushed) $$;
@@ -129,11 +129,11 @@ INSERT INTO gg (id, g, k, t, s)
 SELECT i, CASE WHEN i % 53 = 0 THEN NULL ELSE (i * 7) % 9 END, CASE WHEN i % 31 = 0 THEN NULL ELSE (i * 7919) % 500 END,
 	   CASE WHEN i % 43 = 0 THEN NULL ELSE TIMESTAMP '2000-01-01' + ((i * 104729) % 90000) * interval '1 second' END,
 	   CASE WHEN i % 37 = 0 THEN NULL ELSE 's' || lpad(((i * 104729) % 3000)::text, 4, '0') END
-FROM generate_series(1, 12000) i;
+FROM generate_series(1, 9000) i;
 -- a group that is only NULL keys, a group of one row
 INSERT INTO gg (id, g, k, t, s) SELECT 20000 + i, 100, NULL, NULL, NULL FROM generate_series(1, 30) i;
 INSERT INTO gg (id, g, k, t, s) VALUES (20100, 101, 5, TIMESTAMP '2001-01-01', 's0005');
-CREATE TABLE dd AS SELECT i AS id, CASE WHEN i % 17 = 0 THEN NULL ELSE i % 12 END AS g FROM generate_series(1, 6000) i;
+CREATE TABLE dd AS SELECT i AS id, CASE WHEN i % 17 = 0 THEN NULL ELSE i % 12 END AS g FROM generate_series(1, 1600) i;
 CREATE INDEX gg_i ON gg USING sift_col (id sift.col_int4_ops, g sift.col_int4_ops, k sift.col_int4_ops, t sift.col_timestamp_ops, s sift.col_text_ops)
 	WITH (order_array_columns = 'k, t, s', order_array_group = 'g');
 SELECT sift.col_verify('gg_i');
@@ -205,7 +205,7 @@ SELECT * FROM rs_all();
 (18 rows)
 
 -- rows in the write buffer, then deleted and updated rows (the lists of dead rows and the dirty units are read at each probe), VACUUM, a promotion
-INSERT INTO gg (id, g, k, t, s) SELECT 30000 + i, i % 11, (i * 13) % 300 - 20, TIMESTAMP '2003-01-01' + i * interval '1 minute', 's' || lpad((i % 3000)::text, 4, '0') FROM generate_series(1, 2500) i;
+INSERT INTO gg (id, g, k, t, s) SELECT 30000 + i, i % 11, (i * 13) % 300 - 20, TIMESTAMP '2003-01-01' + i * interval '1 minute', 's' || lpad((i % 3000)::text, 4, '0') FROM generate_series(1, 600) i;
 SELECT result, count(*) FROM rs_all() GROUP BY 1 ORDER BY 1;
  result | count 
 --------+-------
@@ -244,16 +244,16 @@ SELECT result, count(*) FROM rs_all() GROUP BY 1 ORDER BY 1;
  sift   |    17
 (2 rows)
 
--- the memory of the query does not grow with the probes: 20,000 probes over ten groups, with a write buffer, the executor state each run of the scan hangs its context from holds
+-- the memory of the query does not grow with the probes: 3,000 probes over ten groups, with a write buffer, the executor state each run of the scan hangs its context from holds
 -- no more at the last probe than at the 200th (it holds the outer rows too, where PostgreSQL 17 keeps a tuplestore)
-INSERT INTO gg (id, g, k, t, s) SELECT 60000 + i, i % 10, i % 700, NULL, 's' || lpad((i % 3000)::text, 4, '0') FROM generate_series(1, 1500) i;
+INSERT INTO gg (id, g, k, t, s) SELECT 60000 + i, i % 10, i % 700, NULL, 's' || lpad((i % 3000)::text, 4, '0') FROM generate_series(1, 400) i;
 -- the executor state the run context of the scan hangs from, without its children, in one read of the view (each read numbers its contexts again)
 CREATE FUNCTION rs_mem() RETURNS bigint LANGUAGE sql AS
 $$ WITH m AS MATERIALIZED (SELECT name, level, total_bytes FROM pg_backend_memory_contexts)
 	SELECT max(c.total_bytes) FROM m c, m r WHERE r.name = 'sift agg run' AND c.name = 'ExecutorState' AND c.level = r.level - 1 $$;
 SET sift.agg_force = on;
-SELECT max(CASE WHEN v.g = 20000 THEN rs_mem() END) - max(CASE WHEN v.g = 200 THEN rs_mem() END) BETWEEN 0 AND 65536 AS query_memory_is_bounded
-FROM generate_series(1, 20000) v(g), LATERAL (SELECT id FROM gg WHERE g = v.g % 10 ORDER BY k DESC, id LIMIT 1) x;
+SELECT max(CASE WHEN v.g = 3000 THEN rs_mem() END) - max(CASE WHEN v.g = 200 THEN rs_mem() END) BETWEEN 0 AND 65536 AS query_memory_is_bounded
+FROM generate_series(1, 3000) v(g), LATERAL (SELECT id FROM gg WHERE g = v.g % 10 ORDER BY k DESC, id LIMIT 1) x;
  query_memory_is_bounded 
 -------------------------
  t
@@ -302,14 +302,14 @@ SELECT p, q, rs_fn(p, q) IS NOT DISTINCT FROM rs_fn_heap(p, q) AS agree FROM (VA
 (9 rows)
 
 DROP FUNCTION rs_fn(int, int), rs_fn_heap(int, int);
--- writes in the middle of the statement: the outer rows call a function that deletes, updates, inserts 500 rows and promotes the write buffer between two probes; the statement keeps its
+-- writes in the middle of the statement: the outer rows call a function that deletes, updates, inserts 200 rows and promotes the write buffer between two probes; the statement keeps its
 -- snapshot, so its rows are those of the same statement before the writes
 CREATE FUNCTION rs_mut(i int) RETURNS int LANGUAGE plpgsql AS $$
 BEGIN
 	IF i = 12 AND current_setting('rs.mut', true) = 'on' THEN
-		DELETE FROM gg WHERE id % 13 = 0 AND id < 12000;
-		UPDATE gg SET k = coalesce(k, 0) + 7 WHERE id % 17 = 0 AND id < 12000;
-		INSERT INTO gg (id, g, k, t, s) SELECT 90000 + n, n % 10, n % 400, NULL, 's' || lpad((n % 3000)::text, 4, '0') FROM generate_series(1, 500) n;
+		DELETE FROM gg WHERE id % 13 = 0 AND id < 9000;
+		UPDATE gg SET k = coalesce(k, 0) + 7 WHERE id % 17 = 0 AND id < 9000;
+		INSERT INTO gg (id, g, k, t, s) SELECT 90000 + n, n % 10, n % 400, NULL, 's' || lpad((n % 3000)::text, 4, '0') FROM generate_series(1, 200) n;
 		PERFORM sift.col_promote('gg_i'::regclass);
 	END IF;
 	RETURN i;

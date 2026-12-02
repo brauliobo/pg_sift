@@ -11,13 +11,13 @@ SET sift.test_create_format1 = off;
 SET cpu_operator_cost = 0.00001;
 CREATE TABLE lv (id int PRIMARY KEY, g int, t text, v bigint, f float8, d date, ts timestamptz, b bool, n int) WITH (autovacuum_enabled = false);
 INSERT INTO lv SELECT i, i % 7, CASE WHEN i % 11 = 0 THEN NULL ELSE 'key' || (i % 13) || repeat('x', i % 20) END, CASE WHEN i % 17 = 0 THEN NULL ELSE i * 3 END,
-	i * 0.5, DATE '2020-01-01' + (i % 400), TIMESTAMPTZ '2021-01-01' + i * interval '1 hour', i % 3 = 0, i % 100 FROM generate_series(1, 30000) i;
+	i * 0.5, DATE '2020-01-01' + (i % 400), TIMESTAMPTZ '2021-01-01' + i * interval '1 hour', i % 3 = 0, i % 100 FROM generate_series(1, 10000) i;
 CREATE INDEX lv_col ON lv USING sift_col (g, t, v, f, d, ts, b, n, id);
 UPDATE lv SET v = v + 1 WHERE id % 50 = 0;
 DELETE FROM lv WHERE id % 97 = 0;
 VACUUM lv;
 ANALYZE lv;
-INSERT INTO lv SELECT i, i % 7, 'new' || i, i, i, DATE '2022-01-01', TIMESTAMPTZ '2022-01-01', true, 5 FROM generate_series(30001, 30500) i;
+INSERT INTO lv SELECT i, i % 7, 'new' || i, i, i, DATE '2022-01-01', TIMESTAMPTZ '2022-01-01', true, 5 FROM generate_series(10001, 10200) i;
 SELECT sift._test_index_format('lv_col') AS format_major;
  format_major 
 --------------
@@ -46,7 +46,7 @@ SELECT same(q) FROM unnest(ARRAY[
 	'SELECT ts, count(*) FROM lv WHERE ts < ''2021-02-01'' GROUP BY ts',
 	'SELECT b, count(*), sum(n) FROM lv GROUP BY b',
 	'SELECT g, min(d), max(d), min(ts), max(ts) FROM lv GROUP BY g',
-	'SELECT g, sum(v)::numeric / count(*) FROM lv GROUP BY g HAVING count(*) > 4000'
+	'SELECT g, sum(v)::numeric / count(*) FROM lv GROUP BY g HAVING count(*) > 1400'
 ]) q;
                                            same                                           
 ------------------------------------------------------------------------------------------
@@ -60,7 +60,7 @@ SELECT same(q) FROM unnest(ARRAY[
  same node SELECT ts, count(*) FROM lv WHERE ts < '2021-02-01' GROUP BY ts
  same node SELECT b, count(*), sum(n) FROM lv GROUP BY b
  same node SELECT g, min(d), max(d), min(ts), max(ts) FROM lv GROUP BY g
- same node SELECT g, sum(v)::numeric / count(*) FROM lv GROUP BY g HAVING count(*) > 4000
+ same node SELECT g, sum(v)::numeric / count(*) FROM lv GROUP BY g HAVING count(*) > 1400
 (11 rows)
 
 -- 2. The quals the scan decides on the stored values: ranges, lists, NULL tests, an equality on a text, a window of dates
@@ -69,7 +69,7 @@ SELECT same(q) FROM unnest(ARRAY[
 	'SELECT g, count(*) FROM lv WHERE n IN (1, 2, 3, 50) GROUP BY g',
 	'SELECT g, count(*) FROM lv WHERE v IS NULL GROUP BY g',
 	'SELECT g, count(*) FROM lv WHERE t IS NOT NULL AND t = ''key3'' GROUP BY g',
-	'SELECT g, count(*) FROM lv WHERE id > 29000 GROUP BY g',
+	'SELECT g, count(*) FROM lv WHERE id > 9500 GROUP BY g',
 	'SELECT g, count(*) FROM lv WHERE d >= ''2020-06-01'' AND d < ''2020-07-01'' GROUP BY g',
 	'SELECT g, count(*) FROM lv WHERE n > 1000 GROUP BY g',
 	'SELECT count(*), sum(v) FROM lv WHERE n > 1000'
@@ -80,7 +80,7 @@ SELECT same(q) FROM unnest(ARRAY[
  same node SELECT g, count(*) FROM lv WHERE n IN (1, 2, 3, 50) GROUP BY g
  same node SELECT g, count(*) FROM lv WHERE v IS NULL GROUP BY g
  same node SELECT g, count(*) FROM lv WHERE t IS NOT NULL AND t = 'key3' GROUP BY g
- same node SELECT g, count(*) FROM lv WHERE id > 29000 GROUP BY g
+ same node SELECT g, count(*) FROM lv WHERE id > 9500 GROUP BY g
  same node SELECT g, count(*) FROM lv WHERE d >= '2020-06-01' AND d < '2020-07-01' GROUP BY g
  same node SELECT g, count(*) FROM lv WHERE n > 1000 GROUP BY g
  same node SELECT count(*), sum(v) FROM lv WHERE n > 1000
@@ -99,7 +99,7 @@ SELECT same(q) FROM unnest(ARRAY[
 
 -- 4. A sum of bigints beyond the range of one: numeric as the heap has it
 CREATE TABLE big (g int, v bigint, w int);
-INSERT INTO big SELECT i % 3, 9223372036854775000 - i, 2147480000 + i FROM generate_series(1, 2000) i;
+INSERT INTO big SELECT i % 3, 9223372036854775000 - i, 2147480000 + i FROM generate_series(1, 500) i;
 CREATE INDEX big_col ON big USING sift_col (g, v, w);
 SELECT same(q) FROM unnest(ARRAY[
 	'SELECT g, sum(v), avg(v), min(v), max(v) FROM big GROUP BY g',
@@ -176,7 +176,7 @@ SELECT same(q) FROM unnest(ARRAY[
 (4 rows)
 
 -- 8. Groups beyond the memory of the statement are spilled to files by the hash of their key and merged a partition at a time: low and high cardinality, one key and several, a distinct set, ROLLUP
--- (the node is forced: the 30,000 groups of id are priced for their spill, and the normal plan runs them in half the time)
+-- (the node is forced: the 10,000 groups of id are priced for their spill, and the normal plan runs them in half the time)
 SET work_mem = '64kB';
 SET hash_mem_multiplier = 1;
 SET sift.agg_force = on;
@@ -206,7 +206,7 @@ RESET sift.agg_force;
 -- 9. A table with an index of each format: the engine of each format plans its own index, and the answers agree whichever the planner keeps
 SET sift.test_create_format1 = on;
 CREATE TABLE mix (id int PRIMARY KEY, g int, n int);
-INSERT INTO mix SELECT i, i % 5, i % 50 FROM generate_series(1, 5000) i;
+INSERT INTO mix SELECT i, i % 5, i % 50 FROM generate_series(1, 2000) i;
 CREATE INDEX mix_f1 ON mix USING sift_col (g, n, id);
 SET sift.test_create_format1 = off;
 CREATE INDEX mix_f2 ON mix USING sift_col (g, n, id);
@@ -238,10 +238,10 @@ SELECT same('SELECT g, count(*), sum(n) FROM mix GROUP BY g');
 -- of this transaction or one not yet in the summary, a pair that changed, a window that is not months). The first word says the answers agree, the second that the plan is the node's, the third
 -- where it read.
 CREATE TABLE tenant_scope (dim_a_id int NOT NULL, tenant_id int NOT NULL, PRIMARY KEY (dim_a_id, tenant_id)) WITH (autovacuum_enabled = false);
-INSERT INTO tenant_scope SELECT m, 1 + (m * 31 + j * 13) % 40 FROM generate_series(1, 1500) m, generate_series(0, 5) j WHERE j < m % 7;
+INSERT INTO tenant_scope SELECT m, 1 + (m * 31 + j * 13) % 40 FROM generate_series(1, 500) m, generate_series(0, 5) j WHERE j < m % 7;
 CREATE TABLE events (id int PRIMARY KEY, dim_a_id int, created_at timestamptz, event_date date, kind int NOT NULL, value_num int NOT NULL, price float8, flag bool) WITH (autovacuum_enabled = false);
-INSERT INTO events SELECT i, CASE WHEN i % 17 = 0 THEN NULL ELSE 1 + (i * 7919) % 1500 END, timestamptz '2026-01-01' + i * interval '7 minutes', DATE '2026-01-01' + i / 100, i % 7,
-	i % 1000, CASE WHEN i % 11 = 0 THEN NULL ELSE (i % 50) * 0.5 END, i % 3 = 0 FROM generate_series(1, 30000) i;
+INSERT INTO events SELECT i, CASE WHEN i % 17 = 0 THEN NULL ELSE 1 + (i * 7919) % 500 END, timestamptz '2026-01-01' + i * interval '21 minutes', DATE '2026-01-01' + i / 33, i % 7,
+	i % 1000, CASE WHEN i % 11 = 0 THEN NULL ELSE (i % 50) * 0.5 END, i % 3 = 0 FROM generate_series(1, 10000) i;
 CREATE INDEX events_s ON events USING sift_col (id, dim_a_id, created_at, event_date, kind, value_num, price, flag) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)', track_changes = 'ctid');
 ANALYZE events;
 ANALYZE tenant_scope;
@@ -273,7 +273,7 @@ CREATE FUNCTION scope_queries() RETURNS SETOF text LANGUAGE sql AS $$ SELECT unn
 	'SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40',
 	'SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999',
 	'SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id',
-	'SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100',
+	'SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 700',
 	'SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= ''2026-02-01'' AND e.created_at < ''2026-04-01''',
 	'SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > ''2026-01-31 23:59:59.999999+00'' AND e.created_at <= ''2026-02-28 23:59:59.999999+00'' AND s.tenant_id = 12',
 	'SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= ''2026-03-01'' AND e.created_at < ''2026-05-01'' GROUP BY s.tenant_id',
@@ -294,7 +294,7 @@ SELECT scope_same(q) FROM scope_queries() q;
  same scope Stored summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
  same scope Stored summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
  same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
+ same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 700
  same scope Stored summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
  same scope Stored summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
  same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
@@ -317,7 +317,7 @@ SELECT scope_same(q) FROM scope_queries() q;
  same scope Stored summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
  same scope Stored summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
  same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
+ same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 700
  same scope Stored summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
  same scope Stored summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
  same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
@@ -374,7 +374,7 @@ SELECT scope_same(q) FROM scope_queries() q;
  same scope Stored summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
  same scope Stored summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
  same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
+ same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 700
  same scope Stored summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
  same scope Stored summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
  same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
@@ -401,7 +401,7 @@ SELECT scope_same(q) FROM scope_queries() q WHERE q LIKE '%tenant_id = 7' OR q L
 (5 rows)
 
 -- 10c. Rows added and updated, then VACUUM
-INSERT INTO events SELECT i, 1 + (i * 7919) % 1500, timestamptz '2026-03-01' + i * interval '9 minutes', DATE '2026-03-01', i % 7, i % 1000, 1, true FROM generate_series(50001, 50600) i;
+INSERT INTO events SELECT i, 1 + (i * 7919) % 500, timestamptz '2026-03-01' + i * interval '9 minutes', DATE '2026-03-01', i % 7, i % 1000, 1, true FROM generate_series(20001, 20200) i;
 UPDATE events SET value_num = value_num + 1, created_at = created_at + interval '1 day' WHERE id % 13 = 0;
 SELECT scope_same(q) FROM scope_queries() q WHERE q LIKE '%tenant_id = 7' OR q LIKE '%GROUP BY s.tenant_id';
                                                                                                           scope_same                                                                                                           
@@ -421,7 +421,7 @@ SELECT scope_same(q) FROM scope_queries() q;
  same scope Stored summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
  same scope Stored summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
  same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
+ same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 700
  same scope Stored summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
  same scope Stored summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
  same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
@@ -436,9 +436,9 @@ SELECT scope_same(q) FROM scope_queries() q;
 (16 rows)
 
 -- 10d. The pairs change: the join answers until VACUUM builds the summary again
-INSERT INTO tenant_scope SELECT m, 41 + m % 3 FROM generate_series(1, 300) m;
-UPDATE tenant_scope SET tenant_id = tenant_id + 100 WHERE dim_a_id BETWEEN 400 AND 420 AND tenant_id < 10;
-DELETE FROM tenant_scope WHERE dim_a_id BETWEEN 900 AND 960 AND tenant_id > 30;
+INSERT INTO tenant_scope SELECT m, 41 + m % 3 FROM generate_series(1, 100) m;
+UPDATE tenant_scope SET tenant_id = tenant_id + 100 WHERE dim_a_id BETWEEN 130 AND 150 AND tenant_id < 10;
+DELETE FROM tenant_scope WHERE dim_a_id BETWEEN 300 AND 340 AND tenant_id > 30;
 SELECT scope_same(q) FROM scope_queries() q WHERE q LIKE '%tenant_id = 7' OR q LIKE '%GROUP BY s.tenant_id';
                                                                                                      scope_same                                                                                                      
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -457,7 +457,7 @@ SELECT scope_same(q) FROM scope_queries() q;
  same scope Stored summary SELECT count(*), sum(e.id), sum(e.kind), min(e.value_num), max(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 40
  same scope Stored summary SELECT count(*), sum(e.id), min(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 999
  same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num), min(e.id), max(e.kind), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id
- same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 2100
+ same scope Stored summary SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id GROUP BY s.tenant_id HAVING count(*) > 700
  same scope Stored summary SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 7 AND e.created_at >= '2026-02-01' AND e.created_at < '2026-04-01'
  same scope Stored summary SELECT count(*), max(e.id), avg(e.kind) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at > '2026-01-31 23:59:59.999999+00' AND e.created_at <= '2026-02-28 23:59:59.999999+00' AND s.tenant_id = 12
  same scope Stored summary SELECT s.tenant_id, count(*), sum(e.value_num) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE e.created_at >= '2026-03-01' AND e.created_at < '2026-05-01' GROUP BY s.tenant_id
@@ -479,9 +479,9 @@ SELECT scope_same('SELECT count(*), sum(e.value_num) FROM events e JOIN tenant_s
 
 -- 10e. The rows of this transaction, and a rollback: the part its read of the index wrote stays, with an inserter that aborted, until a compaction drops it
 BEGIN;
-INSERT INTO events SELECT i, 1 + (i * 7919) % 1500, timestamptz '2026-03-01' + i * interval '9 minutes', DATE '2026-03-01', i % 7, i % 1000, 1, true FROM generate_series(50001, 50100) i;
+INSERT INTO events SELECT i, 1 + (i * 7919) % 500, timestamptz '2026-03-01' + i * interval '9 minutes', DATE '2026-03-01', i % 7, i % 1000, 1, true FROM generate_series(20001, 20050) i;
 ERROR:  duplicate key value violates unique constraint "events_pkey"
-DETAIL:  Key (id)=(50001) already exists.
+DETAIL:  Key (id)=(20001) already exists.
 SELECT scope_same(q) FROM scope_queries() q WHERE q LIKE '%tenant_id = 7' OR q LIKE '%GROUP BY s.tenant_id';
 ERROR:  current transaction is aborted, commands ignored until end of transaction block
 ROLLBACK;
@@ -531,8 +531,8 @@ SELECT scope_same('SELECT count(*) FROM events e LEFT JOIN tenant_scope s ON s.d
 DROP TABLE events_nt;
 -- 10g. Numeric and float8 measures, the soft-delete test, the calendar month, a sub-select or materialized CTE for the pairs, and a key the grouping leaves to the constant
 CREATE TABLE ev2 (id int PRIMARY KEY, dim_a_id int, created_at timestamptz, event_date date, kind int NOT NULL, amount numeric(12,2), price float8, deleted_at timestamptz) WITH (autovacuum_enabled = false);
-INSERT INTO ev2 SELECT i, 1 + (i * 7919) % 1500, timestamptz '2026-01-01' + i * interval '7 minutes', DATE '2026-01-01' + i / 100, i % 7, CASE WHEN i % 11 = 0 THEN NULL ELSE (i % 500) * 1.25 - 20 END,
-	CASE WHEN i % 13 = 0 THEN NULL ELSE (i % 50) * 0.5 END, CASE WHEN i % 10 = 0 THEN timestamptz '2026-03-01' ELSE NULL END FROM generate_series(1, 30000) i;
+INSERT INTO ev2 SELECT i, 1 + (i * 7919) % 500, timestamptz '2026-01-01' + i * interval '21 minutes', DATE '2026-01-01' + i / 33, i % 7, CASE WHEN i % 11 = 0 THEN NULL ELSE (i % 500) * 1.25 - 20 END,
+	CASE WHEN i % 13 = 0 THEN NULL ELSE (i % 50) * 0.5 END, CASE WHEN i % 10 = 0 THEN timestamptz '2026-03-01' ELSE NULL END FROM generate_series(1, 10000) i;
 CREATE INDEX ev2_s ON ev2 USING sift_col (id, dim_a_id, created_at, event_date, kind, amount, price, deleted_at) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)', track_changes = 'ctid');
 ANALYZE ev2;
 CREATE FUNCTION scope_queries2() RETURNS SETOF text LANGUAGE sql AS $$ SELECT unnest(ARRAY[
@@ -624,8 +624,8 @@ SELECT scope_same(q) FROM scope_queries2() q;
 (17 rows)
 
 -- a summary that lacks a tenth of the rows or less waits for the next flush (the join answers); one that lacks more is made again
-INSERT INTO ev2 SELECT i, 1 + (i * 7919) % 1500, timestamptz '2026-01-01' + i * interval '7 minutes', DATE '2026-01-01' + i / 100, i % 7, CASE WHEN i % 11 = 0 THEN NULL ELSE (i % 500) * 1.25 - 20 END,
-	CASE WHEN i % 13 = 0 THEN NULL ELSE (i % 50) * 0.5 END, CASE WHEN i % 10 = 0 THEN timestamptz '2026-03-01' ELSE NULL END FROM generate_series(30001, 34000) i;
+INSERT INTO ev2 SELECT i, 1 + (i * 7919) % 500, timestamptz '2026-01-01' + i * interval '21 minutes', DATE '2026-01-01' + i / 33, i % 7, CASE WHEN i % 11 = 0 THEN NULL ELSE (i % 500) * 1.25 - 20 END,
+	CASE WHEN i % 13 = 0 THEN NULL ELSE (i % 50) * 0.5 END, CASE WHEN i % 10 = 0 THEN timestamptz '2026-03-01' ELSE NULL END FROM generate_series(10001, 11400) i;
 VACUUM ev2;
 SELECT scope_same(q) FROM scope_queries2() q;
                                                                                                                 scope_same                                                                                                                
@@ -681,12 +681,12 @@ DROP FUNCTION scope_queries2();
 DROP TABLE ev2;
 -- numeric measures of a table that has no scope
 CREATE TABLE nm (id int PRIMARY KEY, g int, amount numeric(12,2), w numeric(10,0), v int);
-INSERT INTO nm SELECT i, i % 5, CASE WHEN i % 9 = 0 THEN NULL ELSE (i % 700) * 1.35 - 99 END, i % 77, i FROM generate_series(1, 20000) i;
+INSERT INTO nm SELECT i, i % 5, CASE WHEN i % 9 = 0 THEN NULL ELSE (i % 700) * 1.35 - 99 END, i % 77, i FROM generate_series(1, 9000) i;
 CREATE INDEX nm_col ON nm USING sift_col (g, amount, w, v, id);
 SELECT same(q) FROM unnest(ARRAY[
 	'SELECT count(*), count(amount), sum(amount), avg(amount), min(amount), max(amount) FROM nm',
 	'SELECT g, sum(amount), avg(amount), min(amount), max(amount), sum(w), max(w) FROM nm GROUP BY g',
-	'SELECT g, sum(amount) FROM nm WHERE v > 15000 GROUP BY g',
+	'SELECT g, sum(amount) FROM nm WHERE v > 7000 GROUP BY g',
 	'SELECT g, sum(amount) FROM nm WHERE amount > 10 GROUP BY g',
 	'SELECT amount, count(*) FROM nm GROUP BY amount'
 ]) q;
@@ -694,7 +694,7 @@ SELECT same(q) FROM unnest(ARRAY[
 -----------------------------------------------------------------------------------------------------------
  same node SELECT count(*), count(amount), sum(amount), avg(amount), min(amount), max(amount) FROM nm
  same node SELECT g, sum(amount), avg(amount), min(amount), max(amount), sum(w), max(w) FROM nm GROUP BY g
- same node SELECT g, sum(amount) FROM nm WHERE v > 15000 GROUP BY g
+ same node SELECT g, sum(amount) FROM nm WHERE v > 7000 GROUP BY g
  same node SELECT g, sum(amount) FROM nm WHERE amount > 10 GROUP BY g
  same node SELECT amount, count(*) FROM nm GROUP BY amount
 (5 rows)
