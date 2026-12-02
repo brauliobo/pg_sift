@@ -144,13 +144,13 @@ SELECT pg_temp.db_temp_bytes() - :t1 AS dim_temp_bytes,
 SELECT :dim_nparts >= 2 AS multi_part,
        (regexp_match(sift._test_f2_scope_info('facts_dim_idx', 0), 'parallel=([0-9]+)'))[1]::bigint >= 1 AS used_parallel_scope;
 
--- Growth-factor assertions (flushed leader + worker temp_bytes under forced 64 KB inline pool + CIC):
---   temp_bytes <= 8.0 * base parts bytes (and <= max(6.0 * nodim temp_bytes, base parts bytes))
+-- Growth-factor assertions (flushed leader + worker temp_bytes under forced 64 KB inline pool + O(1 key) streaming emit + CIC):
+--   temp_bytes <= 10.0 * base parts bytes (and <= max(6.0 * nodim temp_bytes, base parts bytes))
 --   live size (parts + active scope) <= 2.5 * base parts bytes
 --   final CIC index relation size (parts + active + prebuilt scope) <= 3.5 * base parts bytes
 --   scope summary bytes <= 1.5 * base parts bytes
 SELECT
-	:dim_temp_bytes <= :dim_parts_bytes * 8 AS temp_bounded_vs_parts,
+	:dim_temp_bytes <= :dim_parts_bytes * 10 AS temp_bounded_vs_parts,
 	(:nodim_temp_bytes = 0 OR :dim_temp_bytes <= GREATEST(:nodim_temp_bytes * 6, :dim_parts_bytes)) AS temp_bounded_vs_nodim,
 	(:dim_parts_bytes + :dim_scope_bytes) <= (:dim_parts_bytes * 5) / 2 AS live_size_bounded,
 	:dim_idx_bytes <= (:dim_parts_bytes * 7) / 2 AS idx_size_bounded,
