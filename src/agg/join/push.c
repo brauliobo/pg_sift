@@ -362,14 +362,11 @@ sift_agg_push_small_side(PlannerInfo *root, RelOptInfo *rel)
 }
 
 
-/* The scan of the fact a path probes once for each key of a join (across nested loops, hash/merge join spines, aggregations, sorts, and projections): NULL for any other */
+/* The scan of the fact a path probes once for each key of a join (a nested loop, under aggregation, sorts, projections, materialization, memoization and gathers): NULL for any other */
 static const Path *
 fact_probe(const Path *p, const RelOptInfo *fact, double *loops)
 {
 	for (;;)
-	{
-		if (p == NULL)
-			return NULL;
 		switch (nodeTag(p))
 		{
 			case T_AggPath:
@@ -403,37 +400,15 @@ fact_probe(const Path *p, const RelOptInfo *fact, double *loops)
 				{
 					const JoinPath *join = (const JoinPath *) p;
 					const Path *inner = join->innerjoinpath;
-					const Path *probe;
-					double		sub_loops;
 
 					if (IsA(inner, MemoizePath))
 						inner = ((const MemoizePath *) inner)->subpath;
-					if ((IsA(inner, IndexPath) || IsA(inner, BitmapHeapPath)) && inner->param_info != NULL && inner->parent == fact)
-					{
-						*loops = join->outerjoinpath->rows;
-						return inner;
-					}
-					if ((probe = fact_probe(join->outerjoinpath, fact, loops)) != NULL)
-						return probe;
-					if ((probe = fact_probe(join->innerjoinpath, fact, &sub_loops)) != NULL)
-					{
-						*loops = join->outerjoinpath->rows * sub_loops;
-						return probe;
-					}
-					return NULL;
-				}
-			case T_HashPath:
-			case T_MergePath:
-				{
-					const JoinPath *join = (const JoinPath *) p;
-					const Path *probe = fact_probe(join->outerjoinpath, fact, loops);
-
-					return probe != NULL ? probe : fact_probe(join->innerjoinpath, fact, loops);
+					*loops = join->outerjoinpath->rows;
+					return (IsA(inner, IndexPath) || IsA(inner, BitmapHeapPath)) && inner->param_info != NULL && inner->parent == fact ? inner : NULL;
 				}
 			default:
 				return NULL;
 		}
-	}
 }
 
 /* The keys a query passes own this many times the mean rows of a key and no fewer than twice it: a statistics sample and a mild unevenness of a column are not skew */
