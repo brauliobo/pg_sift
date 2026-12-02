@@ -11,7 +11,7 @@ COMPAT_SHARD_JOBS='^tap-(shell-)?compat/'
 # The CPU-bound jobs (fast gates, differential tests, hardened build, fuzzers, release library runs, load and memory slope tests) run 1.5 to 2 times their weight when several share the 4 cores of a
 # runner: in a hosted run the shard with four of them took 3568 lane seconds where its weights said 4600 and the shard with none 2082. They are spread first, to the shard with the fewest of them
 # (the lightest load breaks a tie), and the rest is cut by weight around them.
-HEAVY_JOBS='^(fast-gate-assert-|fast-gate-release|compat-f1-fast-gate|difftest|hardened|fuzz|release-library-regress|tap-shell-core/load_|tap-shell-mem/slope-)'
+HEAVY_JOBS='^(fast-gate-assert-|fast-gate-release|compat-f1-fast-gate|difftest|hardened|fuzz|release-library-regress|tap-shell-col/f2/stream_budget$|tap-shell-core/load_|tap-shell-mem/slope-)'
 # shard_loads N: SHARD_OF[job] (0-based shard) and LOAD[k], placing exclusive jobs before balancing the pool
 declare -A SHARD_OF
 shard_loads() {
