@@ -5,8 +5,8 @@ name: ci
 # repository are finite), adds the fast tier on PostgreSQL 17, 19 and AArch64, macOS, and the SQLite, MariaDB and replication jobs its diff can break. A push to main or to an
 # `integration/` branch runs everything the diff can break, PostgreSQL 17, 18 and 19, the TAP, differential and
 # release-library stages and the other jobs; its base is the last green run of that branch, so a red or cancelled push is not forgotten by the next one.
-# A dispatch (of main, or of a branch before the merge of a risky change) runs every job of the quick tier ("Full scope" in the first job is
-# the mark the release tool looks for); `versions` filters every job, `formats` the formats. Every PostgreSQL 18 job installs pg_repack (PGDG ships 1.5.3) and pg_squeeze (PGDG ships 1.9.4, a few seconds), so test/t/col/pg_repack.sh and test/t/col/pg_squeeze.sh run in the shard that holds them and skip on 17 and 19.
+# A dispatch (of main, or of a branch before the merge of a risky change) defaults to `scope=full` and runs every job of the quick tier ("Full scope" in the first job is
+# the mark the release tool looks for); `scope=push` narrows the compatibility entries (17, 19, AArch64) to 2 high-signal shards and `scope=diff` also scopes from the last green run of the branch; `versions` filters every job, `formats` the formats. Every PostgreSQL 18 job installs pg_repack (PGDG ships 1.5.3) and pg_squeeze (PGDG ships 1.9.4, a few seconds), so test/t/col/pg_repack.sh and test/t/col/pg_squeeze.sh run in the shard that holds them and skip on 17 and 19.
 # PostgreSQL 19 (the PGDG packages, like 17 and 18) runs whatever PostgreSQL 17 and 18 run, in the same shards, and fails the run like them.
 # Linux on AArch64 (`arm: true` entries, a hosted ubuntu-24.04-arm runner) runs the PostgreSQL 18 entries again: the fast tier of a `ci-full` pull request, the quick tier
 # of a push and a dispatch.
@@ -36,6 +36,14 @@ on:
     types: [opened, reopened, synchronize, labeled]
   workflow_dispatch:
     inputs:
+      scope:
+        description: 'Dispatch scope: full (all quick jobs, 3 compat shards), push (all PG18 + 2 high-signal compat shards), diff (diff-scoped from last green run + 2 high-signal compat shards)'
+        type: choice
+        default: full
+        options:
+          - full
+          - push
+          - diff
       versions:
         description: 'The PostgreSQL majors of the quick tier, e.g. 18 for a branch with a large diff'
         default: '17 18 19'
@@ -113,14 +121,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CIPR: ${{ startsWith(github.head_ref, 'integration/') || contains(github.event.pull_request.labels.*.name, 'ci-full') }}
           ONLY: ${{ inputs.only }}
+          SCOPE: ${{ inputs.scope }}
           BEFORE: ${{ github.event.before }}
           EXTRAS: ${{ github.event_name == 'workflow_dispatch' && inputs.extras == false && 'false' || 'true' }}
         run: |
           base=all
-          case "$GITHUB_EVENT_NAME" in
-            pull_request) base=$(git rev-parse HEAD^1) ;;
-            push)
-              # the newest green run of main whose commit is an ancestor of this one: what it checked is not checked again
+          case "$GITHUB_EVENT_NAME:${SCOPE:-full}" in
+            pull_request:*) base=$(git rev-parse HEAD^1) ;;
+            push:*|workflow_dispatch:diff)
+              # the newest green run of the branch whose commit is an ancestor of this one: what it checked is not checked again
               for sha in $(gh run list --workflow ci.yml --branch "$GITHUB_REF_NAME" --status success --limit 20 --json headSha --jq '.[].headSha'); do
                 git merge-base --is-ancestor "$sha" HEAD 2>/dev/null && { base=$sha; break; }
               done ;;
@@ -150,7 +159,7 @@ jobs:
 
       # the mark of a run that covered everything (the release tool reads it from the API)
       - name: Full scope
-        if: ${{ steps.scope.outputs.full == 'true' }}
+        if: ${{ steps.scope.outputs.full == 'true' && (github.event_name != 'workflow_dispatch' || inputs.scope == 'full') }}
         run: echo "every job of the quick tier ran"
 
       - id: matrix
@@ -165,6 +174,7 @@ jobs:
           VERSIONS: ${{ inputs.versions }}
           FORMATS: ${{ inputs.formats }}
           ONLY: ${{ inputs.only }}
+          SCOPE: ${{ inputs.scope }}
           ARM: ${{ github.event_name == 'workflow_dispatch' && inputs.arm == false && 'false' || 'true' }}
           EVENT: ${{ github.event_name }}
           CIPR: ${{ startsWith(github.head_ref, 'integration/') || contains(github.event.pull_request.labels.*.name, 'ci-full') }}
@@ -177,11 +187,11 @@ jobs:
           LABEL_ASSERTIONS: ${{ contains(github.event.pull_request.labels.*.name, 'assertions') }}
         run: |
           # The entries of `postgresql` (`tests`) and of `cassert`, one per runner. A pull request: one PostgreSQL 18 job, the regression tests of the areas the diff touches (`jobs`, narrower than the push's: scripts/ci/areas.tsv
-          # `fast:` rows) and the tests it touches (`only`, SIFT_CI_JOBS), and the same on Format 1.0 when the diff touches a format (`f1`). A push: PostgreSQL 18 in six shards of Format 2.0 and three of Format 1.0,
-          # two shards of each compatibility entry (17, 19, AArch64) with the high-signal compat SQL subset (`compatpush`; workflow_dispatch runs three shards with 100% full SQL), and the assertions family in three shards
+          # `fast:` rows) and the tests it touches (`only`, SIFT_CI_JOBS), and the same on Format 1.0 when the diff touches a format (`f1`). A push (or a dispatch with scope=push/diff): PostgreSQL 18 in six shards of Format 2.0 and three of Format 1.0,
+          # two shards of each compatibility entry (17, 19, AArch64) with the high-signal compat SQL subset (`compatpush`; workflow_dispatch with scope=full runs three shards with 100% full SQL), and the assertions family in three shards
           # of Format 2.0 and two of Format 1.0. Format 1.0 installs the build of Format 2.0.
           set -o pipefail   # a jq error must fail the step: an empty matrix skips every test job and the gate passes
-          m=$(jq -nc --arg compat "$COMPAT" --arg compat17 "$COMPAT17" --arg compatarm "$COMPATARM" --arg compatpush "$COMPATPUSH" --argjson n "${NSHARDS:-1}" --arg cipr "$CIPR" --arg cassert "$CASSERT" --arg cassertjobs "$CASSERTJOBS" --arg label "$LABEL_ASSERTIONS" --arg pg "$PG" --arg fastpg "$FASTPG" --arg f1 "${F1:-false}" --arg jobs "$JOBS" --arg fast "$FAST" --arg fastjobs "$FASTJOBS" --arg event "$EVENT" --arg versions "$VERSIONS" --arg formats "${FORMATS:-2 1}" --arg only "$ONLY" --arg arm "${ARM:-true}" '
+          m=$(jq -nc --arg compat "$COMPAT" --arg compat17 "$COMPAT17" --arg compatarm "$COMPATARM" --arg compatpush "$COMPATPUSH" --argjson n "${NSHARDS:-1}" --arg cipr "$CIPR" --arg cassert "$CASSERT" --arg cassertjobs "$CASSERTJOBS" --arg label "$LABEL_ASSERTIONS" --arg pg "$PG" --arg fastpg "$FASTPG" --arg f1 "${F1:-false}" --arg jobs "$JOBS" --arg fast "$FAST" --arg fastjobs "$FASTJOBS" --arg event "$EVENT" --arg scope "${SCOPE:-full}" --arg versions "$VERSIONS" --arg formats "${FORMATS:-2 1}" --arg only "$ONLY" --arg arm "${ARM:-true}" '
             def runs($pgs; $m; $rest): [range(1; $m + 1) as $s | ({pg: $pgs, shard: $s, n: $m, tier: "quick"} + $rest)];
             (if $only != "" then
               {tests: ([($versions | split(" ")[] | tonumber) as $v | {pg: $v, shard: 1, n: 1, tier: "fast", jobs: ".", only: $only, format: 2, long: true}] + [{pg: 18, arm: true, shard: 1, n: 1, tier: "fast", jobs: ".", only: $only, format: 2, long: true}]), cassert: []}
@@ -190,13 +200,13 @@ jobs:
                 + (if $fastpg == "true" and $f1 == "true" then [{pg: 18, shard: 1, n: 1, tier: "fast", jobs: $fastjobs, only: $fast, format: 1}] else [] end)),
                cassert: (if $cassert == "true" or $label == "true" then [{pg: 18, shard: 1, n: 1, tier: "quick", jobs: $cassertjobs, format: 2}] else [] end)}
             else
-              ($event == "workflow_dispatch") as $dispatch |
-              (if $dispatch then 3 else 2 end) as $cn |
-              (if $dispatch then $jobs else $compatpush end) as $cjobs |
+              ($event == "workflow_dispatch" and $scope == "full") as $full_dispatch |
+              (if $full_dispatch then 3 else 2 end) as $cn |
+              (if $full_dispatch then $jobs else $compatpush end) as $cjobs |
               {tests: (if $pg == "true" then
                     runs(18; (if $n > 1 then 6 else $n end); {jobs: $jobs, format: 2})
                     + (if $f1 == "true" then runs(18; (if $n > 1 then 3 else 1 end); {jobs: $jobs, format: 1}) else [] end)
-                    + (if $dispatch or $compatpush != "^$" then
+                    + (if $full_dispatch or $compatpush != "^$" then
                         runs(17; $cn; {jobs: $cjobs, only: $compat17, format: 2})
                         + runs(19; $cn; {jobs: $cjobs, only: $compat, format: 2})
                         + runs(18; $cn; {jobs: $cjobs, only: $compatarm, arm: true, format: 2})

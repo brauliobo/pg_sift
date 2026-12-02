@@ -40,7 +40,7 @@ job_peaks() {
 }
 watchdog() { # stops every postmaster under $BASE once the scratch directory passes the cap
 	local peak=0 mb
-	while sleep 2 && kill -0 "$MAIN" 2>/dev/null; do   # the lanes and these loops end with the run, also when it was killed without a trap
+	while sleep 5 && kill -0 "$MAIN" 2>/dev/null; do   # the lanes and these loops end with the run, also when it was killed without a trap
 		job_peaks
 		mb=$(dir_mb "$BASE")
 		(( mb > peak )) && { peak=$mb; echo "$peak" >"$LOG/peak_mb"; }

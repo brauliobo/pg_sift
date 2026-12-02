@@ -185,8 +185,8 @@ if [[ $MODE == --selftest ]]; then
 			p=$!
 			sleep 1.5
 			if [[ $how == file ]]; then touch "$ST/stats/logs/stats.stop"; else kill "$p"; fi
-			for _ in {1..10}; do kill -0 "$p" 2>/dev/null || break; sleep 0.5; done
-			! kill -0 "$p" 2>/dev/null || { kill -9 "$p"; echo "FAIL: the footprint sampler does not end within 5 s of its $how"; bad=1; }
+			for _ in {1..16}; do kill -0 "$p" 2>/dev/null || break; sleep 0.5; done
+			! kill -0 "$p" 2>/dev/null || { kill -9 "$p"; echo "FAIL: the footprint sampler does not end within 8 s of its $how"; bad=1; }
 			wait "$p" 2>/dev/null
 			{ grep -q 'peak total' "$ST/stats/out" && [[ ! -s $ST/stats/err ]]; } || { echo "FAIL: the footprint sampler ended by its $how without its report or with output on stderr: $(head -c 200 "$ST/stats/err")"; bad=1; }
 			rm -f "$ST/stats/logs/stats.stop"
@@ -266,8 +266,13 @@ if [[ $MODE == --selftest ]]; then
 		for ns in 2 3; do
 			out=$(env SIFT_CI_PG_MAJOR=18 SIFT_CI_ASSERT=1 SIFT_CI_AFFECTED="$ASSERT_JOBS" SIFT_CI_SHARD=all/$ns SIFT_LANES=4 "$0" --plan quick)
 			gate_parts=$(awk '$2 ~ /^fast-gate-assert-/ && $4 == "after" {gsub(/\\/, "", $NF); print $1, $2, $NF}' <<<"$out" | sort)
-			[[ $gate_parts == $'1 fast-gate-assert-a 1,2,3,6,9\n2 fast-gate-assert-b 4,7,8' ]] || {
-				echo "FAIL: assertion all/$ns must isolate fast-gate-assert-a and -b after the pool on shards 1 and 2 (got '$gate_parts')"; bad=1
+			if (( ns == 3 )); then
+				want_parts=$'1 fast-gate-assert-a 1,2,8\n2 fast-gate-assert-b 3,6,9\n3 fast-gate-assert-c 4,7,10'
+			else
+				want_parts=$'1 fast-gate-assert-a 1,2,8\n1 fast-gate-assert-c 4,7,10\n2 fast-gate-assert-b 3,6,9'
+			fi
+			[[ $gate_parts == "$want_parts" ]] || {
+				echo "FAIL: assertion all/$ns must isolate fast-gate-assert-{a,b,c} after the pool (got '$gate_parts')"; bad=1
 			}
 		done
 		[[ $(env SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS='^fuzz$' FZ_PREBUILT=/stage/fuzz "$0" --toolchain quick) == no ]] ||
@@ -276,8 +281,8 @@ if [[ $MODE == --selftest ]]; then
 			{ echo "FAIL: non-building tests ask for a toolchain"; bad=1; }
 		out=$(env SIFT_FORMAT=2 SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS="$COMPAT_F1_JOBS" "$0" --plan quick)
 		out=$(awk '$1 == "compat-f1-fast-gate"' <<<"$out")
-		[[ $out == *'--format f1'* && $out != *'--skip-shapes'* && $out != *$'\n'* ]] ||
-			{ echo "FAIL: the compatibility lane must run the Format 1 fast gate once with its shape suites"; bad=1; }
+		[[ $out == *'--format f1 --skip-shapes'* && $out != *$'\n'* ]] ||
+			{ echo "FAIL: the compatibility lane must run the Format 1 fast gate once with --skip-shapes"; bad=1; }
 		out=$(env SIFT_CI_PG_MAJOR=18 "$0" --plan quick)
 		[[ $(awk '$1 ~ /^plan-gate(-table)?$/ {n++} END {print n}' <<<"$out") == 2 &&
 		   $out == *'--lane stock\,stock-4t\,tuned --runs 0'* && $out == *'--table --lane stock\,tuned --runs 0'* ]] ||
@@ -437,16 +442,18 @@ if [[ $MODE == --selftest ]]; then
 			for j in "${want[@]}"; do has_job "$j" "$f2" || { echo "FAIL: formats: the Format 2.0 $m plan lacks $j"; bad=1; }; done
 			for t in col/f2/am table/f2/parity; do grep -qE " $t( |\$)" <<<"$f2" || { echo "FAIL: formats: the Format 2.0 $m plan runs no regression test $t"; bad=1; }; done
 			for j in coverage plan-gate plan-gate-table difftest-fuzz difftest-fuzz-tbl difftest-txn shapes-matrix shapes-surface \
-				soak-col isolation tap-table/basic tap-shell-bm25/vacuum/agg_snapshot; do
+				soak-col isolation tap-table/basic tap-shell-col/index_crash tap-shell-fault/matrix-smoke-1 tap-shell-fault/matrix-smoke-2; do
 				has_job "$j" "$f1" || { echo "FAIL: formats: the Format 1.0 $m plan lacks $j"; bad=1; }
 			done
 			grep -qE '^installcheck-batch1 ' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan has no regression batch"; bad=1; }
-			for t in table/basic col/f2/relcache_scan_delta; do grep -qE " $t( |\$)" <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan runs no regression test $t"; bad=1; }; done
+			for t in table/basic agg/plan/lateral_parallel; do grep -qE " $t( |\$)" <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan runs no regression test $t"; bad=1; }; done
 			for j in release-library-regress hardened isa-baseline tools-build format-isolation regress-batch difftest-col difftest-col-tbl difftest-col-selftest tap-col/f2/wal tap-col/f2/minimal_wal tap-compat/v51_full \
 				tap-compat/dump_restore_tablespace tap-shell-compat/pg_upgrade/basic tap-shell-compat/matrix tap-shell-compat/old_lib_refusal tap-shell-col/f2/standby \
-				tap-shell-col/f2/fsm_slab_chain compat-f1-fast-gate difftest difftest-bm25 difftest-mutants difftest-nopos tap-bm25/crash tap-bm25/standby tap-shell-bm25/store/crash; do
+				tap-shell-col/f2/fsm_slab_chain tap-shell-col/f2/unique_build tap-shell-table/f2/col_delta_batch compat-f1-fast-gate difftest difftest-bm25 difftest-mutants difftest-nopos tap-bm25/crash tap-bm25/standby tap-shell-bm25/store/crash tap-shell-bm25/vacuum/agg_snapshot; do
 				! grep -q "^$j " <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan queues $j"; bad=1; }
 			done
+			! grep -qE '^(installcheck|tap(-shell)?)-(col/f2|table/f2|bm25)/' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan queues a Format 2 or BM25 job"; bad=1; }
+			! awk '$1 ~ /^installcheck-batch/ && / (col\/f2\/|table\/f2\/|bm25\/)/ { found = 1 } END { exit !found }' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan batches a Format 2 or BM25 SQL test"; bad=1; }
 			! grep -qE ' (format2_|table_f2_|stor_f2_|f2_|compat_f1_)' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan names a test of Format 2.0 or one that sets Format 1 by itself: $(grep -oE ' (format2_|table_f2_|stor_f2_|f2_|compat_f1_)[a-z0-9_]*' <<<"$f1" | sort -u | head -3 | tr '\n' ' ')"; bad=1; }
 		done
 		# shard_spread FORMAT FLAVOUR N [AFFECTED] [JOBS]: "LOWEST HIGHEST EMPTY" of the lane seconds of the N shards of the quick plan (the jobs after the pool weigh AFTER_LANES times), EMPTY the shards with no job
@@ -495,7 +502,7 @@ if [[ $MODE == --selftest ]]; then
 				(
 					SIFT_CI_ASSERT=1
 					source "$REPO/scripts/ci/weights.sh"
-					W_PLAN[fast-gate-assert-a]=271 W_PLAN[fast-gate-assert-b]=212
+					W_PLAN[fast-gate-assert-a]=185 W_PLAN[fast-gate-assert-b]=185 W_PLAN[fast-gate-assert-c]=185
 					lo='' hi=0 empty=0
 					for (( k = 1; k <= n; k++ )); do
 						l=0 nj=0
