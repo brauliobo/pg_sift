@@ -20,6 +20,7 @@ TESTING_REGRESS += agg/datum_expr
 TESTING_REGRESS += agg/dict/blocks_lazy
 TESTING_REGRESS += agg/dim_unnest_aggs
 TESTING_REGRESS += agg/distinct/narrow
+TESTING_REGRESS += agg/distinct/tiered_and_fused
 TESTING_REGRESS += agg/eligibility_survey
 TESTING_REGRESS += agg/exists_dirty_lists_f1
 TESTING_REGRESS += agg/f1_jsonb_array_parity

@@ -277,7 +277,7 @@ typedef SiftDuPair DuPair;
 #define DU64G_BUCKET_BITS	6
 #define DU64G_BUCKETS		(1 << DU64G_BUCKET_BITS)
 #define DU64G_RADIX_CAP		(UINT64CONST(1) << 17)
-#define DU64G_DEDUP_SHIFT	3		/* the pairs that make a first deduplication worth it: this many table fulls */
+#define DU64G_DEDUP_SHIFT	1		/* tighter dedup threshold: 2 * radix_cap fresh pairs instead of 8 * radix_cap */
 #define DU64G_BUCKET_FIRST	256
 
 typedef struct DuBucket
@@ -337,6 +337,12 @@ SiftDu64G *
 sift_du64g_create(MemoryContext cx, uint64 budget_bytes)
 {
 	return sift_du64g_create_ex(cx, budget_bytes, DU64G_RADIX_CAP);
+}
+
+void
+sift_du64g_set_budget(SiftDu64G *d, uint64 budget_bytes)
+{
+	d->budget = budget_bytes;
 }
 
 /* room for the counter of group gid: false when that passes the budget */

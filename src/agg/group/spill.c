@@ -70,8 +70,15 @@ dist_live_bytes(const SiftAggGroup *g)
 		for (int k = 0; set->dict != NULL && k < g->ndist; k++)
 			if (set->dict[k].seen != NULL)
 				bytes += sift_dictseen_bytes(set->dict[k].seen);
+		bytes += group_dist_tiered_live_bytes(g, set);
 	}
 	return bytes;
+}
+
+uint64
+group_dist_live_bytes(const SiftAggGroup *g)
+{
+	return dist_live_bytes(g);
 }
 
 void
@@ -559,6 +566,7 @@ group_spill_set(SiftAggGroup *g, AggSet *set)
 {
 	if (set->nk == 0 || set->ht.count == 0 || set->ht.lock_at != 0)
 		return;
+	group_dist_flush_set(g, set);
 	if (!group_dist_groups_in_pairs(g, set))
 	{
 		if (set->spill == NULL)

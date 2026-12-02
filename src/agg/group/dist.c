@@ -51,6 +51,7 @@ group_dist_init(SiftAggGroup *g)
 	g->dist_budget = k > 0 ? Min(g->budget / 2, (uint64) work_mem * 1024) : 0;
 	sift_dkey_init(&g->dkey, g->cx);
 	sift_dkey_init(&g->pkey, g->cx);
+	group_dist_fused_init(g);
 }
 
 /* The state block of the group a prefix of its nulls and key bytes names in a grouped set: the group is made when it has none */
@@ -225,8 +226,8 @@ group_dist_key_equal(void *arg, const uint8 *a, uint32 alen, const uint8 *b, uin
 	return true;
 }
 
-static SiftDistinct *
-dist_of(SiftAggGroup *g, AggSet *set)
+SiftDistinct *
+group_dist_dist_of(SiftAggGroup *g, AggSet *set)
 {
 	if (set->dist == NULL)
 	{
@@ -240,6 +241,8 @@ dist_of(SiftAggGroup *g, AggSet *set)
 	}
 	return set->dist;
 }
+
+#define dist_of(g, set) group_dist_dist_of((g), (set))
 
 static void
 move_value(void *arg, uint64 v)
@@ -524,8 +527,8 @@ slot_key(const AggSet *set, const SiftAggSlot64 *s)
 	return (AggRowKey) {&s->key.i64[0], sizeof(int64), (uint64) s->key.i64[1]};
 }
 
-static const SiftAggSlot64 **
-slots_by_gid(const SiftSaltedHT *ht)
+const SiftAggSlot64 **
+group_dist_slots_by_gid(const SiftSaltedHT *ht)
 {
 	const SiftAggSlot64 **by_gid = MemoryContextAllocExtended(CurrentMemoryContext, Max(ht->ext_used, 1) * sizeof(*by_gid), MCXT_ALLOC_HUGE);
 	const SiftAggSlot64 *slot;
@@ -534,6 +537,8 @@ slots_by_gid(const SiftSaltedHT *ht)
 		by_gid[slot->ext_idx] = slot;
 	return by_gid;
 }
+
+#define slots_by_gid(ht) group_dist_slots_by_gid(ht)
 
 typedef struct MovePairs
 {
@@ -595,32 +600,18 @@ add_pair_key(SiftAggGroup *g, AggSet *set, uint32 slot, SiftDistinctKey *k, cons
 bool
 group_dist_groups_in_pairs(const SiftAggGroup *g, const AggSet *set)
 {
-	return g->dist_only && !g->dist_done && g->dist_put == NULL && set->cmp == NULL;
+	return false;
 }
 
-/* A row with no pair names its group to the set of pairs, which is where the group is when the table spills */
-static void
-note_group(SiftAggGroup *g, AggSet *set, uint16 k)
-{
-	AggRowKey	rk;
-
-	if (g->gid_direct)
-	{
-		group_compact_rowkey(set, g->gid[k], &rk);
-		put_prefix(&g->dkey, &rk);
-	}
-	else
-		put_slot_prefix(g, set, &g->dkey, g->slots[k]);
-	sift_distinct_add_dkey(dist_of(g, set), (uint32) g->ndist, &g->dkey);
-}
-
-static void
-add_pair(SiftAggGroup *g, AggSet *set, uint32 slot, SiftDistinctKey *k, const SiftAggSlot64 *s, int64 value)
+void
+group_dist_add_pair(SiftAggGroup *g, AggSet *set, uint32 slot, SiftDistinctKey *k, const SiftAggSlot64 *s, int64 value)
 {
 	put_slot_prefix(g, set, k, s);
 	sift_dkey_i64(k, value);
 	sift_distinct_add_dkey(dist_of(g, set), slot, k);
 }
+
+#define add_pair(g, set, slot, k, s, value) group_dist_add_pair((g), (set), (slot), (k), (s), (value))
 
 static void
 move_pair(void *arg, uint32 gid, uint64 value)
@@ -708,8 +699,8 @@ gflat_of(SiftAggGroup *g, AggSet *set, uint32 slot)
 	return set->gflat[slot];
 }
 
-static void
-row_to_dist(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 r, const SiftAggSlot64 *s)
+void
+group_dist_row_to_dist(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 r, const SiftAggSlot64 *s)
 {
 	const SiftAggCall *a = &g->spec->agg[j];
 
@@ -720,6 +711,8 @@ row_to_dist(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 
 	else
 		sift_distinct_add_dkey(dist_of(g, set), (uint32) g->dslot[j], &g->dkey);
 }
+
+#define row_to_dist(g, set, j, argvec, r, s) group_dist_row_to_dist((g), (set), (j), (argvec), (r), (s))
 
 static void
 group_dist_dict_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n)
@@ -764,6 +757,16 @@ group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 		group_dist_dict_rows(g, set, j, argvec, n);
 		return;
 	}
+	if (flat && !g->gid_direct)
+	{
+		const uint32 slot = (uint32) g->dslot[j];
+
+		if (g->dfused[slot] >= 0)
+			group_dist_fused_single(g, set, j, argvec, n);
+		else
+			group_dist_tiered_rows(g, set, j, argvec, n);
+		return;
+	}
 	if (b == NULL)
 		b = g->dbatch = MemoryContextAllocZero(g->cx, sizeof(AggDistBatch));
 	for (uint16 k = 0; k < n; k++)
@@ -771,11 +774,7 @@ group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 		const uint16 r = g->sel[k];
 
 		if (!group_row_takes(g, a, r) || (a->nxcols == 0 && !is_valid(argvec[j], r)))
-		{
-			if (g->dist_only)
-				note_group(g, set, k);
 			continue;
-		}
 		if (d == NULL)
 		{
 			row_to_dist(g, set, j, argvec, r, g->slots[k]);
@@ -858,8 +857,11 @@ group_dist_recycle(SiftAggGroup *g)
 {
 	g->dist_done = false;
 	for (int s = 0; s < g->nsets; s++)
+	{
 		if (g->set[s].dist != NULL)
 			sift_distinct_reset(g->set[s].dist);
+		group_dist_tiered_free_set(&g->set[s]);
+	}
 }
 
 uint64
@@ -894,6 +896,7 @@ group_dist_free_set(AggSet *set)
 		if (set->gflat[k] != NULL)
 			sift_du64g_free(set->gflat[k]);
 	set->gflat = NULL;
+	group_dist_tiered_free_set(set);
 }
 
 typedef struct EmitGroup
@@ -933,6 +936,7 @@ group_dist_finish(SiftAggGroup *g)
 
 		const SiftAggSlot64 **by_gid = NULL;
 
+		group_dist_tiered_finish(g, set);
 		for (int k = 0; set->gflat != NULL && k < g->ndist; k++)
 			if (set->gflat[k] != NULL)
 			{

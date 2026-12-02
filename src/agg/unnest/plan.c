@@ -19,6 +19,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/bytes.h"
+#include "agg/distinct/fused.h"
 #include "agg/filter/pg.h"
 #include "agg/plan/int.h"
 #include "agg/cost/card.h"
@@ -443,9 +444,27 @@ sift_agg_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
 				keys = Max(clauselist_selectivity(p->root, quals_of(p->key_quals, false), 0, JOIN_INNER, NULL), sel),
 				pairs = sift_agg_unnest_rows(p, input_rel->rows) / sel;
 	int			heavy = 0;
+	int			fused_cols = 0;
 
 	for (int j = 0; p->spec.nkeys > 0 && j < p->spec.naggs; j++)
-		heavy += sift_agg_kind_distinct(p->spec.agg[j].kind) || p->spec.agg[j].kind == SAGG_OSA;
+	{
+		const SiftAggCall *a = &p->spec.agg[j];
+
+		if (sift_agg_distinct_fusable(a))
+		{
+			int			same = 0;
+
+			for (int prev = 0; prev < j; prev++)
+				if (sift_agg_distinct_fusable(&p->spec.agg[prev]) && sift_agg_col_same(&p->spec.agg[prev].arg, &a->arg))
+					same++;
+			/* Up to SIFT_FUSED_MAX_ARMS fusable COUNT(DISTINCT col) share one fused distinct probe */
+			if (same % SIFT_FUSED_MAX_ARMS == 0)
+				fused_cols++;
+		}
+		else
+			heavy += sift_agg_kind_distinct(a->kind) || a->kind == SAGG_OSA;
+	}
+	heavy += fused_cols;
 	return (pairs * Min(keys, read) * (1 + HEAVY_AGG_PAIR_FACTOR * heavy) + read * guess * p->rel->tuples * PULL_ROW_OPS) * cpu_operator_cost + reread_cost(p);
 }
 

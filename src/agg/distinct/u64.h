@@ -71,6 +71,7 @@ typedef void (*SiftDu64GPair) (void *arg, uint32 gid, uint64 value);
 extern SiftDu64G *sift_du64g_create(MemoryContext cx, uint64 budget_bytes);
 /* The same, with the number of table entries at which the pairs go to the buckets of the radix mode (below) in place of a larger table */
 extern SiftDu64G *sift_du64g_create_ex(MemoryContext cx, uint64 budget_bytes, uint64 radix_cap);
+extern void sift_du64g_set_budget(SiftDu64G *d, uint64 budget_bytes);
 extern bool sift_du64g_add(SiftDu64G *d, uint32 gid, uint64 value);
 /*
  * The n pairs (gids[i], vals[i]), the entries prefetched ahead. Returns n, or the index of the first pair that is new and does not fit the budget: the pairs before it are in the set, and the
