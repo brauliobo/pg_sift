@@ -54,6 +54,13 @@ float_sat(SiftColOp op, double c, double lo, double hi)
 	}
 }
 
+/* a constant no value of a granule of integers equals (SIFT_ZONE_ALL_INT_EXACT): a fraction, a NaN or a number past them */
+static bool
+misses_ints(const SiftZone *z, double c)
+{
+	return (z->flags & SIFT_ZONE_ALL_INT_EXACT) && !sift_f8_exact_int(c);
+}
+
 /* What the zone of a float column says of a comparison: a zone of a part written before the zones of floats has no SIFT_ZONE_FLOAT and says nothing */
 static ZoneVerdict
 float_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, uint32 nrows)
@@ -72,11 +79,16 @@ float_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, uint
 		{
 			FloatSat	s = float_sat(SIFT_COLOP_EQ, p->vals[j].v.f, has_range ? z->fmin : 0, has_range ? z->fmax : 0);
 
-			if (p->vals[j].isnull)
+			if (p->vals[j].isnull || misses_ints(z, p->vals[j].v.f))
 				continue;
 			none &= (!has_range || s.none) && (!has_nan || !s.nan);
 			all |= (!has_range || s.all) && (!has_nan || s.nan) && (has_range || has_nan);
 		}
+	}
+	else if ((p->op == SIFT_COLOP_EQ || p->op == SIFT_COLOP_NE) && !p->vals[0].isnull && misses_ints(z, p->vals[0].v.f))
+	{
+		none = p->op == SIFT_COLOP_EQ;
+		all = !none;
 	}
 	else if (p->op >= SIFT_COLOP_EQ && p->op <= SIFT_COLOP_GE && !p->vals[0].isnull)
 	{

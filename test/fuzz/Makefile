@@ -45,7 +45,7 @@ LDLIBS   = -lm $(COLZ) $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS)
 
 # every source the three targets decode with (the portable core, SRC/portable-col.list and portable.list members), and the stand-ins
 CORE     = col/codec/codec col/codec/filter col/codec/get col/codec/policy col/codec/write col/codec/parse col/codec/blob col/codec/cold col/codec/kern col/codec/avx2 col/codec/avx512 col/codec/neon col/compress core/par/arena col/f1/kern/kern col/f1/kern/avx2 \
-           col/f1/kern/avx512 col/f1/kern/neon col/f1/enc/enc col/schema col/f1/dict/dict col/f1/dict/order col/f1/dict/parse col/f1/dict/serialize col/f1/batch/batch col/f1/batch/unit col/f1/chunk col/f1/ctest col/f1/unit col/f1/unit_find col/shred/shred col/shred/spec col/shred/kern col/shred/avx2 col/shred/avx512 col/shred/neon \
+           col/f1/kern/avx512 col/f1/kern/neon col/f1/enc/enc col/schema col/f1/dict/dict col/f1/dict/order col/f1/dict/parse col/f1/dict/serialize col/f1/batch/batch col/f1/batch/unit col/f1/chunk col/f1/ctest col/f1/unit col/f1/unit_find col/shred/shred col/shred/dec col/shred/spec col/shred/kern col/shred/avx2 col/shred/avx512 col/shred/neon \
            bm25/kernels/kernels bm25/kernels/avx2 bm25/kernels/avx512 bm25/kernels/neon bm25/analyze/analyze bm25/analyze/config bm25/analyze/stem bm25/posting/posting bm25/postw bm25/posblk bm25/pos bm25/bitmap/bitmap bm25/blob bm25/bitmap/scalar \
            bm25/bitmap/avx2 bm25/bitmap/avx512 bm25/bitmap/neon core/span core/par/arena
 OBJ      = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(CORE))) $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/c/shim.o

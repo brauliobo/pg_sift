@@ -364,15 +364,19 @@ sift_agg_index_qual(AggPlan *p, Expr *clause)
 }
 
 /* a qual no scan key says (a column against a column, an OR, a numeric against a constant): the scan runs it over the columns of each batch (agg/qual/bqual.h) */
-/* the index qual a batch qual implies: the scan prunes its units by it too */
+/* the index qual a batch qual implies, and the key of the lengths of a list it compares: the scan prunes its units by them too */
 static void
 add_implied_qual(AggPlan *p, Expr *clause)
 {
+	const SiftAggRel rel = sift_agg_plan_rel(p);
 	Expr	   *implied = p->ops == NULL || p->ops->zone == NULL ? NULL : sift_agg_implied_qual(p->root, clause);
 	Expr	   *q = implied == NULL ? NULL : sift_agg_index_qual(p, implied);
+	List	   *length = p->ops == NULL || p->ops->zone == NULL || sift_agg_plan_unnest_keys(p) ? NIL : sift_agg_json_length_qual(&rel, clause);
 
 	if (q != NULL)
 		p->spec.indexqual = lappend(p->spec.indexqual, q);
+	if (length != NIL)
+		p->spec.jsonqual = lappend(p->spec.jsonqual, length);
 }
 
 /*

@@ -27,7 +27,10 @@
 static void
 zone_add_float(SiftZone *z, double v)
 {
-	z->flags |= SIFT_ZONE_FLOAT;
+	if (!(z->flags & SIFT_ZONE_FLOAT))
+		z->flags |= SIFT_ZONE_FLOAT | SIFT_ZONE_ALL_INT_EXACT;
+	if (!sift_f8_exact_int(v))
+		z->flags &= ~SIFT_ZONE_ALL_INT_EXACT;
 	if (isnan(v))
 		z->flags |= SIFT_ZONE_HAS_NAN;
 	else if (z->flags & SIFT_ZONE_NONE)
@@ -42,7 +45,7 @@ zone_add_float(SiftZone *z, double v)
 	}
 }
 
-/* The least and the greatest of the integers of a column over nv values, the same of its floats (a NaN is no bound: it only sets SIFT_ZONE_HAS_NAN, and -0 is 0), and how many values are null */
+/* The least and the greatest of the integers of a column over nv values, the same of its floats (a NaN is no bound: it only sets SIFT_ZONE_HAS_NAN, and -0 is 0) and whether they are all integers, and how many values are null */
 static void
 zone_of_values(SiftZone *z, const SiftColIn *col, int nv)
 {

@@ -28,4 +28,15 @@ extern void sift_agg_qual_scankeys(PlanState *ps, List *jsonqual, Relation index
 /* The scan keys of the jsonb quals of the index or the sift_table reloid written at keys[*nkeys], which has room for list_length(jsonqual) more (agg/qual/jsonb.c) */
 extern void sift_agg_json_append_scankeys(List *jsonqual, Oid reloid, bool is_table, ScanKey keys, int *nkeys);
 
+/* The kinds of the elements of SiftAggSpec.jsonqual (agg/qual/jsonb.c): (kind, att, key, types) of a key's presence or JSON type, (kind, att, leaf, strategy, n) of a list's length */
+#define JQ_EXISTS	1
+#define JQ_TYPE		2
+#define JQ_LENGTH	3
+
+struct SiftAggRel;
+
+/* jsonb_array_length of a declared list compared with an int4 constant, as an element of jsonqual (agg/qual/jsonb_len.c); NIL: the clause is no such comparison */
+extern List *sift_agg_json_length_qual(const struct SiftAggRel *rel, const Expr *clause);
+extern ScanKeyData sift_agg_json_length_key(const List *q);
+
 #endif							/* SIFT_AGG_QUAL_QUAL_H */

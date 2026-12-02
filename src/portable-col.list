@@ -100,6 +100,7 @@ col/like/neon.c
 col/like/x86.c
 col/schema.c
 col/shred/shred.c
+col/shred/dec.c
 col/shred/shred.h
 col/shred/int.h
 col/shred/kern.c

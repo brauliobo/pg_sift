@@ -19,6 +19,18 @@ typedef struct SiftCPaggCol
 				hi;
 } SiftCPaggCol;
 
+/*
+ * Below this magnitude every integer is a double. An integral double below it of a float8 leaf a shredder fills is exactly its JSON number (col/shred/dec.c, col/shred/pg.c): the zone of a granule says
+ * when every value is one (SIFT_ZONE_ALL_INT_EXACT), and a comparison with an integer reads the value without the payload of the row.
+ */
+#define SIFT_F8_EXACT_INT	9007199254740992.0
+
+static inline bool
+sift_f8_exact_int(double v)
+{
+	return v > -SIFT_F8_EXACT_INT && v < SIFT_F8_EXACT_INT && v == (double) (int64) v;
+}
+
 typedef enum SiftColKind
 {
 	SIFT_COLK_SCALAR = 1,

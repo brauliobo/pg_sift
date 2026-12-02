@@ -26,9 +26,6 @@
 #include "col/am.h"
 #include "core/errctx.h"
 
-#define JQ_EXISTS	1
-#define JQ_TYPE		2
-
 static const Expr *
 strip(const Expr *e)
 {
@@ -652,11 +649,11 @@ numeric_member_match(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, List
 		return false;
 	doc = sift_agg_doc_chain(linitial(args), path);
 	if (doc == NULL || *path == NIL || doc->varattno >= SIFT_AGG_IXPR_VATT || !doc_of(rel, (const Expr *) doc, &att) ||
-		(leaf = path_leaf(rel, att, *path)) < 0)
+		(leaf = rel->ops->jsonb->member_leaf(rel->reloid, att, *path)) < 0)
 		return false;
 	d = &sift_agg_rel_leaves(rel)->cols[leaf];
 	num = sift_numeric_int8(val.val.numeric, &err);
-	if (d->store != SIFT_COLS_F8 || d->kind != SIFT_COLK_SCALAR || d->parent >= 0 || err ||
+	if (d->store != SIFT_COLS_F8 || d->kind != SIFT_COLK_SCALAR || err ||
 		num < -(INT64CONST(1) << 53) || num > (INT64CONST(1) << 53) ||
 		!DatumGetBool(DirectFunctionCall2(numeric_eq, NumericGetDatum(val.val.numeric), NumericGetDatum(int64_to_numeric(num)))))
 		return false;
@@ -972,12 +969,12 @@ sift_agg_json_append_scankeys(List *jsonqual, Oid reloid, bool is_table, ScanKey
 	ops = sift_store_ops_for_oid(reloid, is_table)->jsonb;
 	foreach_ptr(List, q, jsonqual)
 	{
-		const char *key = strVal(lthird(q));
+		const char *key = intVal(linitial(q)) == JQ_LENGTH ? NULL : strVal(lthird(q));
 		const int	att = intVal(lsecond(q));
-		const int	leaf = ops->key_leaf(reloid, is_table, att, list_make1(makeString(pstrdup(key))));
+		const int	leaf = key == NULL ? intVal(lthird(q)) : ops->key_leaf(reloid, is_table, att, list_make1(makeString(pstrdup(key))));
 
 		SIFT_INVARIANT(leaf >= 0, "the key of a jsonb qual of the aggregate scan is a leaf of the relation");
-		keys[(*nkeys)++] = intVal(linitial(q)) == JQ_EXISTS ?
+		keys[(*nkeys)++] = key == NULL ? sift_agg_json_length_key(q) : intVal(linitial(q)) == JQ_EXISTS ?
 			(ScanKeyData) {.sk_attno = att,.sk_strategy = COL_STRAT_JSONB_EXISTS,.sk_argument = CStringGetTextDatum(key)} :
 			(ScanKeyData) {.sk_attno = att,.sk_strategy = COL_STRAT_JSONB_TYPE,.sk_argument = Int64GetDatum(COL_JSON_TYPE_ARG(leaf, (uint32) intVal(lfourth(q))))};
 	}

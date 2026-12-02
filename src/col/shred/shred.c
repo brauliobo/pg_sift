@@ -43,95 +43,6 @@ intern_key(SiftShred *sh, const char *key, uint32 len)
 	return sift_cdict_intern(sh->dict, key, len);
 }
 
-typedef struct Dec
-{
-	bool		neg;
-	const char *ip;				/* integer digits */
-	int			nint;
-	const char *fp;				/* fraction digits */
-	int			nfrac;
-	long		ex;				/* exponent, clamped to +-100000 */
-} Dec;
-
-#define ISDIG(c)	((c) >= '0' && (c) <= '9')
-
-/* [+-]digits[.digits][(e|E)[+-]digits] covering the whole text, at least one digit */
-static bool
-dec_parse(const char *s, int len, Dec *d)
-{
-	const char *p = s,
-			   *e = s + len;
-
-	memset(d, 0, sizeof(*d));
-	if (p < e && (*p == '-' || *p == '+'))
-		d->neg = *p++ == '-';
-	d->ip = p;
-	while (p < e && ISDIG(*p))
-		p++;
-	d->nint = p - d->ip;
-	d->fp = p;
-	if (p < e && *p == '.')
-	{
-		d->fp = ++p;
-		while (p < e && ISDIG(*p))
-			p++;
-		d->nfrac = p - d->fp;
-	}
-	if (d->nint + d->nfrac == 0)
-		return false;
-	if (p < e && (*p == 'e' || *p == 'E'))
-	{
-		bool		eneg = false;
-
-		p++;
-		if (p < e && (*p == '+' || *p == '-'))
-			eneg = *p++ == '-';
-		if (p >= e || !ISDIG(*p))
-			return false;
-		for (; p < e && ISDIG(*p); p++)
-			if (d->ex < 100000)
-				d->ex = d->ex * 10 + (*p - '0');
-		if (eneg)
-			d->ex = -d->ex;
-	}
-	return p == e;
-}
-
-/* The magnitude when the number is an integer below 10^19; false for a fraction or a larger number */
-static bool
-dec_integral(const Dec *d, uint64 *mag)
-{
-	int			total = d->nint + d->nfrac,
-				lead = 0,
-				end;
-	long		scale;
-
-	if (d->ex == 0 && d->nfrac == 0 && d->nint <= 18)
-	{
-		*mag = 0;
-		for (int i = 0; i < d->nint; i++)
-			*mag = *mag * 10 + (d->ip[i] - '0');
-		return true;
-	}
-#define DIG(i)	((i) < d->nint ? d->ip[i] : d->fp[(i) - d->nint])
-	while (lead < total && DIG(lead) == '0')
-		lead++;
-	*mag = 0;
-	if (lead == total)
-		return true;
-	for (end = total; DIG(end - 1) == '0'; end--)
-		;
-	scale = d->ex - d->nfrac + (total - end);
-	if (scale < 0 || (end - lead) + scale > 19)
-		return false;
-	for (int i = lead; i < end; i++)
-		*mag = *mag * 10 + (DIG(i) - '0');
-	for (long k = 0; k < scale; k++)
-		*mag *= 10;
-#undef DIG
-	return true;
-}
-
 static bool
 int_fits(SiftShredType t, bool neg, uint64 mag, int64 *out)
 {
@@ -140,41 +51,6 @@ int_fits(SiftShredType t, bool neg, uint64 mag, int64 *out)
 	if (mag > (uint64) max[t] + neg)
 		return false;
 	*out = neg ? (mag == 0 ? 0 : -(int64) (mag - 1) - 1) : (int64) mag;
-	return true;
-}
-
-/*
- * float4 / float8 of the decimal text: the correctly rounded value strtof / strtod give, which is what float4in / float8in return
- * (the backend keeps LC_NUMERIC at "C"). Like them, a result that is infinite or rounds to zero is out of range; denormals are not.
- * Short decimals that are exact in the type skip the library.
- */
-static bool
-dec_float(const Dec *d, const char *text, int len, bool is4, double *out)
-{
-	double		v;
-	char	   *end;
-
-	/* up to 15 digits are exact in a double and so are the powers of ten up to 10^22: one division is the correctly rounded value strtod gives (a float4 only for an integer) */
-	if (d->ex == 0 && d->nint + d->nfrac <= 15 && (!is4 || d->nfrac == 0))
-	{
-		static const double pow10[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
-		uint64		m = 0;
-
-		for (int i = 0; i < d->nint; i++)
-			m = m * 10 + (d->ip[i] - '0');
-		for (int i = 0; i < d->nfrac; i++)
-			m = m * 10 + (d->fp[i] - '0');
-		if (!is4 || m <= (UINT64CONST(1) << 24))
-		{
-			*out = m == 0 ? 0.0 : (d->neg ? -(double) m : (double) m) / pow10[d->nfrac];
-			return true;
-		}
-	}
-	errno = 0;
-	v = is4 ? (double) strtof(text, &end) : strtod(text, &end);
-	if (end != text + len || isinf(v) || (errno == ERANGE && v == 0))
-		return false;
-	*out = v == 0 ? 0.0 : v;
 	return true;
 }
 
@@ -920,15 +796,15 @@ static void
 leaf_number(SiftShred *sh, NodeP t, const char *text, int len)
 {
 	SiftShredVal *v = &sh->doc.col[t->col].val[sh->doc.grp[t->group].n - 1];
-	Dec			d;
+	SiftShredDec d;
 	uint64		mag;
 
 	if (t->type == SIFT_SHRED_ASTEXT && text != NULL)
 		leaf_text(sh, t, text, len);
-	else if (!IS_NUMERIC(t->type) || text == NULL || !dec_parse(text, len, &d))
+	else if (!IS_NUMERIC(t->type) || text == NULL || !sift_shred_dec_parse(text, len, &d))
 		leaf_overflow(sh, t, SIFT_SHRED_OVF_TYPE, sh->evtag);
-	else if (t->type <= SIFT_SHRED_INT8 ? !(dec_integral(&d, &mag) && int_fits(t->type, d.neg, mag, &v->i))
-			 : !dec_float(&d, text, len, t->type == SIFT_SHRED_FLOAT4, &v->f))
+	else if (t->type <= SIFT_SHRED_INT8 ? !(sift_shred_dec_integral(&d, &mag) && int_fits(t->type, d.neg, mag, &v->i))
+			 : !sift_shred_dec_float(&d, text, len, t->type == SIFT_SHRED_FLOAT4, &v->f))
 		leaf_overflow(sh, t, SIFT_SHRED_OVF_RANGE, sh->evtag);
 	else
 		leaf_set(sh, t, SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);

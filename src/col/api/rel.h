@@ -441,5 +441,11 @@ extern int64 sift_col_vet_offsets;	/* the row offsets decoded to check rows agai
 #define COL_JSON_TYPE_ARG(leaf, mask)	((((int64) (leaf)) << 16) | (mask))
 #define COL_JSON_TYPE_LEAF(arg)			((int) ((arg) >> 16))
 #define COL_JSON_TYPE_MASK(arg)			((uint32) ((arg) & 0xFFFF))
+/* Not an operator of a class either: the key of the aggregate scan of format major 2 for jsonb_array_length(document [-> key]) <op> n, an int8 made by COL_JSON_LENGTH_ARG of the group leaf of the list, the b-tree strategy (COL_STRAT_NE for <>) and the int4 n */
+#define COL_STRAT_JSONB_LENGTH	33
+#define COL_JSON_LENGTH_ARG(leaf, strat, n)	((((int64) (leaf)) << 36) | (((int64) (strat)) << 32) | (int64) (uint32) (n))
+#define COL_JSON_LENGTH_LEAF(arg)			((int) ((arg) >> 36))
+#define COL_JSON_LENGTH_STRAT(arg)			((int) (((arg) >> 32) & 0xF))
+#define COL_JSON_LENGTH_N(arg)				((int32) (uint32) (arg))
 
 #endif							/* SIFT_COL_REL_H */

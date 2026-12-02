@@ -22,6 +22,7 @@
 typedef enum CellKind
 {
 	MC_NULL,
+	MC_JNULL,					/* a JSON null the leaf holds: NULL as a value, a value no number equals */
 	MC_FLOAT,					/* f: the number a float8 leaf holds */
 	MC_INT,						/* i: the integer an integer leaf holds */
 	MC_TEXT,					/* str: the string a text leaf holds */
@@ -58,7 +59,7 @@ sift_f2_agg_member_new(const AggScan *s, const SiftAggCol *c)
 	for (int l = 0; m->group >= 0 && l < sch->ncols; l++)
 		if (sch->cols[l].parent == m->group && strstr(sch->cols[l].path, "#key") != NULL)
 			m->key = l;
-	if (c->typid == BOOLOID && !c->jsonb_cast)
+	if (c->typid == BOOLOID && !c->jsonb_cast && numeric_match == NULL)
 		m->key_datum = cstring_to_text(name);
 	SIFT_INVARIANT(m->group < 0 || m->key >= 0, "the map of a member the scan reads has a leaf of its keys");
 	return m;
@@ -125,10 +126,11 @@ row_doc(AggScan *s, const AggCol *c, uint64 tid)
 	return jb;
 }
 
+/* the column is whether the map has the member (`doc -> 'a' ? 'k'`), not the equality of its number with an integer */
 static bool
 tests_key(const AggCol *c)
 {
-	return c->member->group >= 0 && c->typid == BOOLOID && !c->jsonb_cast;
+	return c->member->group >= 0 && c->member->key_datum != NULL;
 }
 
 static Cell
@@ -170,7 +172,9 @@ leaf_cell(const AggScan *s, const ColView *v, uint32 i)
 		return (Cell) {.kind = MC_TEXT,.str = sift_f2_agg_text_view(v, (int) i, s->is_table)};
 	if (!v->isnull[i])
 		return v->kind == SIFT_CELL_F8 ? (Cell) {.kind = MC_FLOAT,.f = v->f[i]} : (Cell) {.kind = MC_INT,.i = v->i[i]};
-	return v->xpay != NULL && v->xpay[i] != NULL ? (Cell) {.kind = MC_JSONB,.pay = v->xpay[i],.plen = v->xplen[i]} : (Cell) {.kind = MC_NULL};
+	if (v->xpay != NULL && v->xpay[i] != NULL)
+		return (Cell) {.kind = MC_JSONB,.pay = v->xpay[i],.plen = v->xplen[i]};
+	return (Cell) {.kind = v->tag != NULL && v->tag[i] == SIFT_COLTAG_JNULL ? MC_JNULL : MC_NULL};
 }
 
 /* a JSON value of the type of the tag that is no array: jsonb_array_length of it raises PostgreSQL's error for an object or for a scalar */
@@ -231,7 +235,10 @@ leaves_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 fir
 	return lost ? row_cell(s, c, tid) : tests_key(c) ? (Cell) {.kind = MC_INT} : (Cell) {.kind = MC_NULL};
 }
 
-/* the member of row r: the one of its document when the integer the cast gives of the number its leaf holds is not known from the leaf */
+/*
+ * the member of row r: the one of its document when the integer the cast gives of the number its leaf holds is not known from the leaf; of an equality with an integer, a float8 value
+ * below SIFT_F8_EXACT_INT that is the integer is exactly its number (col/shred/dec.c), and only one past it is read from the document
+ */
 static Cell
 member_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 first, uint32 n, uint64 tid)
 {
@@ -241,11 +248,11 @@ member_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 fir
 	if (c->member->numeric_match != NULL)
 	{
 		const int64 wanted = DatumGetInt64(c->member->numeric_match->constvalue);
-		const Cell value = m.kind == MC_FLOAT && m.f == (double) wanted ? row_cell(s, c, tid) : m;
+		const Cell value = m.kind == MC_FLOAT && m.f == (double) wanted && !sift_f8_exact_int(m.f) ? row_cell(s, c, tid) : m;
 		int64		number;
-		bool		equal = false;
+		bool		equal = value.kind == MC_FLOAT && value.f == (double) wanted;
 
-		if (value.kind == MC_NULL && (views[c->leaf].tag == NULL || views[c->leaf].tag[r] != SIFT_COLTAG_JNULL))
+		if (value.kind == MC_NULL)
 			return value;
 		if (value.kind == MC_JSONB)
 		{
