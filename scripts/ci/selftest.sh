@@ -48,12 +48,18 @@ if [[ $MODE == --selftest ]]; then
 		done
 	fi
 	if st_on flavors; then
-		# COMPAT_JOBS (affected.sh): what the compatibility entries of a push run is a plan with the regression batches, a crash test, a standby test, the isolation specs and the
-		# upgrade test, on each major and architecture, and every name in it is a job
+		# COMPAT_JOBS (dispatch: full SQL) and compat_jobs_push (push: high-signal compat SQL) keep regression batches, crash, standby, isolation and upgrade on each major/arch
+		compat_push=$(compat_jobs_push)
 		for fl in 17 arm 19; do
 			out=$(env SIFT_CI_JOBS="$COMPAT_JOBS" SIFT_CI_PG_MAJOR="${fl/arm/18}" FLAVOUR="$fl" "$0" --plan quick | awk '{ print $1 }') || { echo "FAIL: --plan quick with COMPAT_JOBS on $fl"; bad=1; continue; }
+			out_push=$(env SIFT_CI_AFFECTED="$compat_push" SIFT_CI_JOBS="$COMPAT_JOBS" SIFT_CI_PG_MAJOR="${fl/arm/18}" FLAVOUR="$fl" "$0" --plan quick) || { echo "FAIL: --plan quick with compat_jobs_push on $fl"; bad=1; continue; }
+			push_ids=$(awk '{ print $1 }' <<<"$out_push")
 			for want in installcheck-batch1 isolation-1 tap-bm25/crash tap-bm25/standby tap-shell-compat/pg_upgrade/basic; do
 				grep -qx "$want" <<<"$out" || { echo "FAIL: COMPAT_JOBS on $fl: the plan has no $want"; bad=1; }
+				grep -qx "$want" <<<"$push_ids" || { echo "FAIL: compat_jobs_push on $fl: the plan has no $want"; bad=1; }
+			done
+			for t in $STOCK_SMOKE core/cache_budget agg/explain_sift table/virtual_generated col/f2/limits_ios table/f2/parity; do
+				grep -qE "( |^installcheck-)$t( |$)" <<<"$out_push" || { echo "FAIL: compat_jobs_push on $fl: the plan misses $t"; bad=1; }
 			done
 		done
 	fi
@@ -434,14 +440,19 @@ if [[ $MODE == --selftest ]]; then
 			done
 			! grep -qE ' (format2_|table_f2_|stor_f2_|f2_|compat_f1_)' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan names a test of Format 2.0 or one that sets Format 1 by itself: $(grep -oE ' (format2_|table_f2_|stor_f2_|f2_|compat_f1_)[a-z0-9_]*' <<<"$f1" | sort -u | head -3 | tr '\n' ' ')"; bad=1; }
 		done
-		# shard_spread FORMAT FLAVOUR N [JOBS]: "LOWEST HIGHEST EMPTY" of the lane seconds of the N shards of the quick plan (the jobs after the pool weigh AFTER_LANES times), EMPTY the shards with no job
+		# shard_spread FORMAT FLAVOUR N [AFFECTED] [JOBS]: "LOWEST HIGHEST EMPTY" of the lane seconds of the N shards of the quick plan (the jobs after the pool weigh AFTER_LANES times), EMPTY the shards with no job
 		shard_spread() {
-			local out k j where l lo='' hi=0 empty=0 n
-			out=$(env SIFT_FORMAT="$1" SIFT_CI_JOBS="${4:-}" SIFT_CI_PG_MAJOR="${2/arm/18}" FLAVOUR="$2" SIFT_CI_SHARD="all/$3" "$0" --plan quick) || return 1
+			local out k j where rest s l lo='' hi=0 empty=0 n
+			out=$(env SIFT_FORMAT="$1" ${4:+SIFT_CI_AFFECTED="$4"} ${5:+SIFT_CI_JOBS="$5"} SIFT_CI_PG_MAJOR="${2/arm/18}" FLAVOUR="$2" SIFT_CI_SHARD="all/$3" "$0" --plan quick) || return 1
 			for (( k = 1; k <= $3; k++ )); do
 				l=0 n=0
-				while read -r _ j _ where _; do
-					weight_of "$j" "$2"
+				while read -r _ j _ where rest; do
+					if [[ $j == installcheck-batch* && -n ${4:-} ]]; then
+						s=$(for t in ${rest#*regress }; do echo "${REGRESS_SECS[$t]:-$REGRESS_TEST_SECS}"; done | LC_ALL=C awk '{ s += $1 } END { printf "%.1f", s }')
+						batch_weight "$s"; WEIGHT=$BATCH_W
+					else
+						weight_of "$j" "$2"
+					fi
 					[[ $where == after ]] && l=$(( l + WEIGHT * AFTER_LANES )) || l=$(( l + WEIGHT ))
 					n=$(( n + 1 ))
 				done < <(awk -v k=$k '$1 == k' <<<"$out")
@@ -452,14 +463,17 @@ if [[ $MODE == --selftest ]]; then
 			echo "$lo $hi $empty"
 		}
 		# the plans below are independent and seconds each: they run side by side, their answers are read in the order of the list
-		spreads=(2:18:6: 2:18:4: 1:18:4: 1:18:3: 2:17:3:$COMPAT_JOBS_17 2:19:3:$COMPAT_JOBS 2:arm:3:$COMPAT_JOBS_ARM) pids=()
+		compat_push=$(compat_jobs_push)
+		spreads=(2:18:6:: 2:18:4:: 1:18:4:: 1:18:3::
+			2:17:3::$COMPAT_JOBS_17 2:19:3::$COMPAT_JOBS 2:arm:3::$COMPAT_JOBS_ARM
+			2:17:2:$compat_push:$COMPAT_JOBS_17 2:19:2:$compat_push:$COMPAT_JOBS 2:arm:2:$compat_push:$COMPAT_JOBS_ARM) pids=()
 		for i in "${!spreads[@]}"; do
-			IFS=: read -r fmt fl n re <<<"${spreads[i]}"
-			shard_spread "$fmt" "$fl" "$n" "$re" >"$ST/spread.$i" & pids+=($!)
+			IFS=: read -r fmt fl n aff re <<<"${spreads[i]}"
+			shard_spread "$fmt" "$fl" "$n" "$aff" "$re" >"$ST/spread.$i" & pids+=($!)
 		done
 		wait "${pids[@]}"
 		for i in "${!spreads[@]}"; do
-			IFS=: read -r fmt fl n re <<<"${spreads[i]}"
+			IFS=: read -r fmt fl n aff re <<<"${spreads[i]}"
 			read -r lo hi empty <"$ST/spread.$i" || { echo "FAIL: formats: --plan of Format $fmt on $fl in $n shards"; bad=1; continue; }
 			(( empty == 0 )) || { echo "FAIL: formats: $empty of the $n shards of the quick plan of Format $fmt on $fl have no job"; bad=1; }
 			(( hi * 100 <= lo * 105 )) || { echo "FAIL: formats: the $n shards of the quick plan of Format $fmt on $fl are unbalanced by the weights (heaviest $hi s, lightest $lo s)"; bad=1; }
