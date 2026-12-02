@@ -27,6 +27,7 @@
 #include "col/am/int.h"
 #include "col/f1/conn/conn.h"
 #include "col/f2/compact/epoch.h"
+#include "col/f2/preagg/v2.h"
 #include "col/scope/scope.h"
 #include "core/f2/io_stream.h"
 #include "core/f1/lane.h"
@@ -140,6 +141,7 @@ SYNTAX_VALIDATOR(order_array_columns, order_array_syntax(value))
 SYNTAX_VALIDATOR(hll_columns, sift_hll_syntax(value))
 SYNTAX_VALIDATOR(sketches, sift_kll_spec_parse(value, NULL, 0, &(uint32) {0}))
 SYNTAX_VALIDATOR(time_slice, sift_epoch_parse(value, NULL, NULL))
+SYNTAX_VALIDATOR(buckets, sift_preagg_buckets_parse(value, NULL, false, &(SiftPreaggDecl) {0}))
 SYNTAX_VALIDATOR(count_columns, sift_cpoint_syntax(value))
 SYNTAX_VALIDATOR(point_tid_columns, sift_cpoint_syntax(value))
 
@@ -582,6 +584,9 @@ sift_col_init(void)
 	add_string_reloption(col_relopt_kind, "preagg",
 						 "pre-aggregates of every unit: default, off, or cube(dim: measure, ...; dim2: ...)",
 						 "", sift_col_validate_preagg, ShareUpdateExclusiveLock);
+	add_string_reloption(col_relopt_kind, "buckets",
+						 "Format 2.0: the numeric leaves of map values and list elements whose values every element cube counts in five bins around two cuts, so that count(*) FILTER (WHERE value >= c1) and the like read the cubes: 'metrics.*: [6.0, 8.0]; items[].weight: [1, 5]' (default none)",
+						 "", sift_col_validate_buckets, ShareUpdateExclusiveLock);
 	add_bool_reloption(col_relopt_kind, "rollup_on_demand",
 					   "Format 1 only (deprecated in 6.0; replaced by preagg in Format 2.0): A scan that reads units for lack of their rollups asks the background worker to rebuild them (default on)",
 					   true, ShareUpdateExclusiveLock);
@@ -689,6 +694,7 @@ static const relopt_parse_elt col_relopt_tab[] = {
 	{"paths", RELOPT_TYPE_STRING, offsetof(SiftColOptions, paths)},
 	{"compression", RELOPT_TYPE_STRING, offsetof(SiftColOptions, compression)},
 	{"preagg", RELOPT_TYPE_STRING, offsetof(SiftColOptions, preagg)},
+	{"buckets", RELOPT_TYPE_STRING, offsetof(SiftColOptions, buckets)},
 	{"rollup", RELOPT_TYPE_STRING, offsetof(SiftColOptions, rollup)},
 	{"rollup_dims", RELOPT_TYPE_STRING, offsetof(SiftColOptions, rollup_dims)},
 	{"rollup_leaves", RELOPT_TYPE_STRING, offsetof(SiftColOptions, rollup_leaves)},

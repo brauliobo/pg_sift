@@ -73,6 +73,13 @@ bind_maps(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMapMeasu
 		cfg->meas_leaf[m->slot] = m->val_leaf;
 		if (type == SIFT_COLS_F4 || type == SIFT_COLS_F8)
 			cfg->shape.float_meas |= 1U << m->slot;
+		if (m->has_bins)
+		{
+			cfg->shape.bin_meas |= 1U << m->slot;
+			cfg->bin_cut[m->slot][0] = m->bin_cut[0];
+			cfg->bin_cut[m->slot][1] = m->bin_cut[1];
+			cfg->shape.bin_cut = cfg->bin_cut;
+		}
 		cfg->shape.nmeas++;
 	}
 }
@@ -291,7 +298,18 @@ sift_f2s_maps_pick(Tuplesortstate *sort, const SiftF2Store *store, SiftF2ScopeCf
 	tuplesort_end(sort);
 	for (int i = 0; i < n; i++)
 	{
+		const SiftPreaggDecl *dc = store->spec.preagg_decl;
+
 		top[i].m.slot = cfg->shape.nmeas + i;
+		top[i].m.has_bins = 0;
+		for (int b = 0; dc != NULL && b < dc->nbuckets; b++)
+			if (dc->bleaf[b] == top[i].m.val_leaf)
+			{
+				top[i].m.has_bins = 1;
+				top[i].m.bin_cut[0] = dc->bcut[b][0];
+				top[i].m.bin_cut[1] = dc->bcut[b][1];
+				break;
+			}
 		maps->entry[maps->n++] = top[i].m;
 	}
 	bind_maps(cfg, store, maps);

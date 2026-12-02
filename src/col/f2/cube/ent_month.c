@@ -58,6 +58,8 @@ em_shape(SiftScopeShape s)
 	return (SiftScopeShape) {
 		.nmeas = s.nmeas,
 		.float_meas = s.float_meas,
+		.bin_meas = s.bin_meas,
+		.bin_cut = s.bin_cut,
 		.minmax = s.minmax
 	};
 }

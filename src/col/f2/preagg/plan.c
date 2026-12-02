@@ -86,7 +86,7 @@ sift_pag_sample_distinct(const SiftColIn *col, int n, uint32 cap)
 bool
 sift_pag_dict_codes_kept(const SiftColIn *c, const SiftDictEnc *d)
 {
-	return d != NULL && (c->pdict != NULL || d->row_codes != NULL);
+	return d != NULL && (c->dcode != NULL || c->pdict != NULL || d->row_codes != NULL);
 }
 
 static void
@@ -376,7 +376,30 @@ plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gsta
 
 		map_rank[k] = row->ndims != 1 ? UINT32_MAX : row->dim_kind[0] == SIFT_PDIM_NULLFLAG ? 0 : ci[row->dim_leaf[0]].card + 1;
 	}
-	sift_pag_add_elem_cubes(rows, dicts, plan, map_rank);
+	{
+		int			nedist = ranked(ci, nc, false, 2, dist);
+
+		while (nedist < 2)
+		{
+			int			best = -1;
+
+			for (int c = 0; c < nc; c++)
+				if (ci[c].dist && !listed(dist, nedist, c) && (best < 0 || ci[c].card > ci[best].card))
+					best = c;
+			if (best < 0)
+				break;
+			dist[nedist++] = best;
+		}
+		for (int c = 0; c < nc && nedist < 2 && ng > 0; c++)
+		{
+			const SiftColIn *col = &rows->cols[c];
+
+			if (col_plain(col) && col->kind == SIFT_CELL_INT && col->hint != SIFT_CHINT_NUM64 && col->hint != SIFT_CHINT_NUM128 &&
+				!listed(dist, nedist, c) && sift_pag_sample_distinct(col, gstart[1] - gstart[0], SIFT_PAG_DIST_LIST_MAX) <= SIFT_PAG_DIST_LIST_MAX)
+				dist[nedist++] = c;
+		}
+		sift_pag_add_elem_cubes(rows, dicts, plan, map_rank, dist, nedist);
+	}
 	for (int k = 0; k < plan->ncubes; k++)
 		plan->exempt |= (uint32) sift_preagg_cube_declared(rows->preagg_decl, &plan->cube[k]) << k;
 	pfree(ci);

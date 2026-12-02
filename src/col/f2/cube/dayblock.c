@@ -177,9 +177,9 @@ sday_slot(SiftScopeDayTable *t, int32 day_id, SiftScopeShape shape)
 				slot;
 
 	if (t->shape.nmeas == 0 && shape.nmeas > 0)
-		t->shape = (SiftScopeShape) {.nmeas = shape.nmeas, .float_meas = shape.float_meas, .minmax = shape.minmax};
+		t->shape = (SiftScopeShape) {.nmeas = shape.nmeas, .float_meas = shape.float_meas, .bin_meas = shape.bin_meas, .bin_cut = shape.bin_cut, .minmax = shape.minmax};
 	else if (t->n == 0 && t->cap == 0)
-		t->shape = (SiftScopeShape) {.nmeas = shape.nmeas, .float_meas = shape.float_meas, .minmax = shape.minmax};
+		t->shape = (SiftScopeShape) {.nmeas = shape.nmeas, .float_meas = shape.float_meas, .bin_meas = shape.bin_meas, .bin_cut = shape.bin_cut, .minmax = shape.minmax};
 	if (t->last < t->n && t->e[t->last].day_id == day_id)
 		return &t->e[t->last];
 	if (t->unsorted)
@@ -228,8 +228,8 @@ sday_slot(SiftScopeDayTable *t, int32 day_id, SiftScopeShape shape)
 
 		memset(leaf, 0, (Size) t->shape.nmeas * sizeof(SiftScopeLeafAgg));
 		for (uint32 m = 0; m < t->shape.nmeas; m++)
-			if ((t->shape.float_meas >> m) & 1)
-				leaf[m].zflags = SIFT_SLA_FLOAT;
+			leaf[m].zflags = ((t->shape.float_meas >> m) & 1 ? SIFT_SLA_FLOAT : 0) |
+				((t->shape.bin_meas >> m) & 1 ? SIFT_SLA_BINS : 0);
 	}
 	if (t->unsorted && t->n * 2 > t->ht_cap)
 		sift_idix_rebuild(&t->ht, &t->ht_cap, t->e, sizeof(*t->e), t->n);
@@ -276,6 +276,7 @@ sday_add_leaf_row(SiftScopeDayTable *t, SiftScopeDayEntry *de, const SiftScopeRo
 				l->min = v;
 			if (first || day_meas_less(t->shape, m, l->max, v))
 				l->max = v;
+			sift_scube_shape_bin_add(&t->shape, l, m, v);
 		}
 	}
 	{
@@ -337,6 +338,7 @@ sday_merge_leaves(SiftScopeDayTable *t, SiftScopeDayEntry *de, uint64 src_rows, 
 		l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
 		if (__builtin_add_overflow(l->sumsq, o->sumsq, &l->sumsq))
 			l->zflags |= SIFT_SLA_SUMSQ_OVF;
+		sift_scube_leaf_bin_merge(l, o);
 	}
 	if (src_has_time)
 	{
@@ -388,7 +390,7 @@ sift_sday_bytes_sum(const SiftScopeDayTable *t)
 void
 sift_smonth_from_days(SiftScopeMonthTable *months, SiftScopeShape shape, const SiftScopeDayTable *days)
 {
-	SiftScopeShape cshape = {.nmeas = shape.nmeas, .float_meas = shape.float_meas, .minmax = shape.minmax};
+	SiftScopeShape cshape = {.nmeas = shape.nmeas, .float_meas = shape.float_meas, .bin_meas = shape.bin_meas, .minmax = shape.minmax};
 
 	for (uint32 i = 0; i < days->n; i++)
 	{
@@ -454,7 +456,7 @@ sift_sday_write_cube(const SiftScopeDayTable *t, uint32 idx, StringInfo out)
 	const SiftScopeDayEntry *de = &t->e[idx];
 	SiftScopeCubeAcc acc = {0};
 
-	acc.shape = (SiftScopeShape) {.nmeas = t->shape.nmeas, .float_meas = t->shape.float_meas, .minmax = t->shape.minmax};
+	acc.shape = (SiftScopeShape) {.nmeas = t->shape.nmeas, .float_meas = t->shape.float_meas, .bin_meas = t->shape.bin_meas, .minmax = t->shape.minmax};
 	acc.row_count = de->row_count;
 	acc.has_time = de->has_time;
 	acc.time_min = de->time_min;
@@ -869,7 +871,7 @@ sift_dayblock_unpack_to_table(const char *bytes, const SiftScopeDayBlockEntry *e
 void
 sift_scube_flatten_leaves(SiftScopeCubeAcc *a)
 {
-	SiftScopeShape flat = {.nmeas = a->shape.nmeas, .float_meas = a->shape.float_meas, .minmax = a->shape.minmax};
+	SiftScopeShape flat = {.nmeas = a->shape.nmeas, .float_meas = a->shape.float_meas, .bin_meas = a->shape.bin_meas, .minmax = a->shape.minmax};
 
 	if (a->shape.ndims == 0 && a->shape.nrollups == 0 && a->shape.ndsets == 0)
 		return;

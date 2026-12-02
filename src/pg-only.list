@@ -568,6 +568,8 @@ col/f2/agg/preagg_map.c
 col/f2/agg/preagg_pred.c
 col/f2/agg/map_preagg.c
 col/f2/agg/map_preagg.h
+col/f2/agg/two_preagg.c
+col/f2/agg/two_preagg.h
 col/f2/pull_prune_test.c
 col/f2/rowbuf/rowbuf.c
 col/f2/rowbuf/rowbuf.h

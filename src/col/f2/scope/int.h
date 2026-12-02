@@ -31,6 +31,7 @@ typedef struct SiftF2ScopeCfg
 	int			meas_leaf[SIFT_SCOPE_MEAS_CAP];
 	uint32		path_meas;
 	const SiftScopeMapMeasures *map_meas;
+	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	int			dim_leaf[SIFT_SCOPE_DIMS_CAP];
 	const struct SiftF2ScopeRun *run;	/* how an index build runs the build of the summary (NULL: alone, as a refresh does) */
 } SiftF2ScopeCfg;

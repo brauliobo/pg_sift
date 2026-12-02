@@ -5,9 +5,62 @@
 #ifndef SIFT_COL_SCOPE_INT_H
 #define SIFT_COL_SCOPE_INT_H
 
+#include <math.h>
 #include "storage/buffile.h"
 
 #include "col/f2/cube/meta.h"
+
+static inline void
+sift_scube_shape_bin_add(const SiftScopeShape *sh, SiftScopeLeafAgg *l, uint32 m, int64 v)
+{
+	const double *cut;
+	int			b;
+
+	if (!((sh->bin_meas >> m) & 1) || sh->bin_cut == NULL)
+		return;
+	cut = sh->bin_cut[m];
+	if ((sh->float_meas >> m) & 1)
+	{
+		double		d;
+
+		memcpy(&d, &v, sizeof(d));
+		b = isnan(d) || d > cut[1] ? 4 : d == cut[1] ? 3 : d > cut[0] ? 2 : d == cut[0] ? 1 : 0;
+	}
+	else
+	{
+		const int64 c0 = (int64) cut[0],
+					c1 = (int64) cut[1];
+
+		b = v > c1 ? 4 : v == c1 ? 3 : v > c0 ? 2 : v == c0 ? 1 : 0;
+	}
+	l->zflags |= SIFT_SLA_BINS;
+	l->bin_n[b]++;
+}
+
+static inline void
+sift_scube_leaf_bin_add(const SiftScopeCubeAcc *a, SiftScopeLeafAgg *l, uint32 m, int64 v)
+{
+	sift_scube_shape_bin_add(&a->shape, l, m, v);
+}
+
+static inline void
+sift_scube_leaf_bin_merge(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
+{
+	if (!(o->zflags & SIFT_SLA_BINS))
+		return;
+	l->zflags |= SIFT_SLA_BINS;
+	for (int b = 0; b < 5; b++)
+		l->bin_n[b] += o->bin_n[b];
+}
+
+static inline void
+sift_scube_leaf_bin_sub(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
+{
+	if (!(o->zflags & SIFT_SLA_BINS))
+		return;
+	for (int b = 0; b < 5; b++)
+		l->bin_n[b] -= o->bin_n[b];
+}
 
 /* The records of a dim or a rollup: nk keys, the row count, then one SiftScopeGroupM for each measure (nk 1 is a SiftScopeGroup) */
 static inline Size

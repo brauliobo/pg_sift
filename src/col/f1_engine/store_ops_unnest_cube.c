@@ -65,6 +65,8 @@ leaf_meas(const SiftSrcRollup *r, int leaf)
 static bool
 bind_agg(UnCube *c, const SiftSrcRollup *r, const SiftAggCall *a, int *meas)
 {
+	if (a->kind == SAGG_COUNT_DISTINCT || (a->kind != SAGG_COUNT_STAR && a->arg.src != SAGG_SRC_ELEM))
+		return false;
 	const int	leaf = a->kind == SAGG_COUNT_STAR ? -1 : c->u->x->elem.col_leaf[a->arg.slot];
 	const bool	flt = sift_agg_class(a->arg.typid) == SAGG_C_F64;
 	const int	d = leaf >= 0 ? leaf_dim(r, leaf) : -1;

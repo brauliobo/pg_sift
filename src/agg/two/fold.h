@@ -20,6 +20,7 @@ extern TwoFold *sift_two_fold_new(const SiftAggSpec *spec, List *inputs, EState 
 extern void sift_two_fold_cell(TwoFold *f, TupleTableSlot *cell, TupleTableSlot *spine);
 /* the last cells folded: the groups, done */
 extern SiftAggGroup *sift_two_fold_finish(TwoFold *f);
+extern SiftAggGroup *sift_two_fold_group(TwoFold *f);
 extern uint64 sift_two_fold_cells(const TwoFold *f);
 
 #endif							/* SIFT_AGG_TWO_FOLD_H */

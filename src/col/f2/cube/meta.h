@@ -151,6 +151,8 @@ typedef struct SiftScopeShape
 	uint16		nmeas;
 	uint16		ndims;
 	uint32		float_meas;		/* bit per measure: its value is the bit pattern of a float8 */
+	uint32		bin_meas;		/* bit per measure: leaf[m].bin_n[5] holds counts for the 5 disjoint bins around bin_cut[m][0..1] */
+	const double (*bin_cut)[2];	/* transient build-time cut array [SIFT_SCOPE_MEAS_CAP][2] (NULL when read from disk) */
 	uint8		nrollups;		/* declared rollups: rollup[0..nrollups) */
 	uint8		ndsets;			/* declared distinct-id sets: COUNT(DISTINCT) of the rows of the cube without a scan */
 	bool		minmax;			/* the groups of the dims and rollups also keep the minimum and maximum of each measure */
@@ -160,6 +162,7 @@ typedef struct SiftScopeShape
 #define SIFT_SLA_FLOAT				1
 #define SIFT_SLA_SUMSQ_OVF			2
 #define SIFT_SLA_SKIP				4
+#define SIFT_SLA_BINS				8
 
 typedef struct SiftScopeNeedMask
 {
@@ -179,6 +182,7 @@ typedef struct SiftScopeLeafAgg
 	double		sum_f;
 	SiftCI128	sum;
 	SiftCI128	sumsq;
+	uint32		bin_n[5];
 } SiftScopeLeafAgg;
 
 typedef struct SiftScopeGroupM

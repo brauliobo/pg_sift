@@ -99,6 +99,7 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 				nc = w->f->ncols;
 	uint32		g = w->ngranules;
 	SiftGranuleIn gi;
+	SiftRows	rows0;
 	TransactionId lo = InvalidTransactionId,
 				hi = InvalidTransactionId;
 	bool		frozen = true;
@@ -118,7 +119,7 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 		(void) sift_rowbuf_cluster(rb, &w->f->spec, w->tier);
 
 	sift_stream_ensure_gran_arrays(w, g);
-	(void) sift_rowbuf_rows(rb, w->gcols, &w->f->spec);
+	rows0 = sift_rowbuf_rows(rb, w->gcols, &w->f->spec);
 	{
 		MemoryContext g_old = MemoryContextSwitchTo(w->granule_cx);
 
@@ -143,7 +144,6 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 	if (w->want_preagg && w->pa == NULL && g == 0)
 	{
 		SiftPreaggPlan pa_plan;
-		SiftRows	rows0 = sift_rowbuf_rows(rb, w->gcols, &w->f->spec);
 		int			gs0[2] = {0, cnt};
 
 		if (sift_preagg_v2_plan(&rows0, w->shared != NULL ? (const SiftDictEnc *const *) w->shared->dicts : NULL, gs0, 1, &pa_plan))

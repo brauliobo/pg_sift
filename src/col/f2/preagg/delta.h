@@ -62,9 +62,10 @@ typedef struct SiftPreaggReads
 	uint32		minmax;
 	uint32		float_sum;
 	uint32		dist;
+	bool		per_fact;
 } SiftPreaggReads;
 
-#define SIFT_PREAGG_READS_ALL	((SiftPreaggReads) {~UINT32_C(0), ~UINT32_C(0), 0, 0})
+#define SIFT_PREAGG_READS_ALL	((SiftPreaggReads) {~UINT32_C(0), ~UINT32_C(0), 0, 0, false})
 
 /*
  * Subtracts the rows of an ascending list (the dead/unseen rows, the rows a predicate excludes, or their union: the caller checks sift_preagg_excl_ok) from the groups of a cube of a granule; the group of a

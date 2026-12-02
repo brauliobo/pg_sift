@@ -8,10 +8,13 @@
  * columns carry a value the cube cannot keep (an exception), has no cells in that cube (cell_first[g] == cell_first[g + 1]): the reader scans that granule and no other.
  *
  * Layout: SiftPreaggSecHdr, SiftPreaggCubeDesc[ncubes] at cubes_off, then for each cube uint32 cell_first[ngranules + 1] at gran_dir_off and the cells at cells_off, each cell a
- * SiftPreaggGroupHdr, SiftPreaggMeasure[nmeasures] and SiftPreaggDistRef[ndistinct]; the sets of distinct values are one stream at dist_off. Every offset is from the start of the section.
+ * SiftPreaggGroupHdr, SiftPreaggMeasure[nmeasures], SiftPreaggBins when the cube has bins (bin_meas) and SiftPreaggDistRef[ndistinct]; the sets of distinct values are one stream at dist_off.
+ * Every offset is from the start of the section.
  */
 #ifndef SIFT_PREAGG_V2_H
 #define SIFT_PREAGG_V2_H
+
+#include <math.h>
 
 #include "core/host.h"
 
@@ -68,6 +71,11 @@ typedef enum SiftPreaggMeasKind
  * only when no leaf of the array holds a value of another kind in it (a JSON null is a NULL), so whichever of them a statement declares, it reads what the cells count.
  */
 #define SIFT_PCUBE_LIST			(UINT8_C(1) << 2)
+/*
+ * A list cube that also keeps per-fact accumulators per cell: fact_count (distinct rows contributing >=1 element to the cell), per-measure float8 stats of per-fact AVG, and (when bin_meas != 0)
+ * five disjoint bins of per-fact AVG around bin_cut[0..1]. Map cubes have unique keys per row so their element accumulators are already per-fact.
+ */
+#define SIFT_PCUBE_PER_FACT		(UINT8_C(1) << 3)
 #define SIFT_PCUBE_KIND			(SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_LIST)	/* the flags that say what a cube groups, not what its cells hold */
 
 typedef struct SiftPreaggCubeDesc
@@ -84,9 +92,12 @@ typedef struct SiftPreaggCubeDesc
 	uint16		meas_leaf[SIFT_PREAGG_MAX_MEAS];
 	uint16		dist_leaf[SIFT_PREAGG_MAX_DIST];
 	uint32		max_groups_per_gran;
+	uint8		bin_meas;		/* 1 + the measure whose values every cell counts in SiftPreaggBins, 0: none */
+	uint8		pad[7];
+	double		bin_cut[2];		/* the cuts c0 < c1 of the option buckets, finite (integers for an integer measure) */
 } SiftPreaggCubeDesc;
 
-StaticAssertDecl(sizeof(SiftPreaggCubeDesc) == 64, "SiftPreaggCubeDesc must be 64 bytes");
+StaticAssertDecl(sizeof(SiftPreaggCubeDesc) == 88, "SiftPreaggCubeDesc must be 88 bytes");
 
 #define SIFT_PM_HAS_NAN			(UINT32_C(1) << 0)
 #define SIFT_PM_HAS_PINF		(UINT32_C(1) << 1)
@@ -170,10 +181,82 @@ typedef struct SiftPreaggDistRef
 
 StaticAssertDecl(sizeof(SiftPreaggDistRef) == 8, "SiftPreaggDistRef must be 8 bytes");
 
+/*
+ * The values of the bin measure of a cell in five disjoint bins, by the comparison of PostgreSQL (a NaN above every number): < c0, = c0, between c0 and c1, = c1, > c1. The elements of the cell
+ * whose value is NULL are row_count less the five.
+ */
+#define SIFT_PAG_NBINS			5
+
+typedef struct SiftPreaggBins
+{
+	uint32		n[SIFT_PAG_NBINS];
+	uint32		pad;
+} SiftPreaggBins;
+
+StaticAssertDecl(sizeof(SiftPreaggBins) == 24, "SiftPreaggBins must be 24 bytes");
+
+/* The bin of a value of the measure: a NaN is above c1 */
+static inline int
+sift_pag_bin_f8(const double *cut, double v)
+{
+	return isnan(v) || v > cut[1] ? 4 : v == cut[1] ? 3 : v > cut[0] ? 2 : v == cut[0] ? 1 : 0;
+}
+
+static inline int
+sift_pag_bin_i64(const double *cut, int64 v)
+{
+	const int64 c0 = (int64) cut[0],
+				c1 = (int64) cut[1];
+
+	return v > c1 ? 4 : v == c1 ? 3 : v > c0 ? 2 : v == c0 ? 1 : 0;
+}
+
+/* The midpoint of the cuts, strictly between them for cuts that are not adjacent doubles */
+static inline double
+sift_pag_bin_mid(const double *cut)
+{
+	return cut[0] / 2 + cut[1] / 2;
+}
+
+/* A value of bin b that each comparison with a cut takes as it takes every value of the bin (bin 2 of a float measure: when sift_pag_bin_mid is between the cuts) */
+static inline double
+sift_pag_bin_rep_f8(const double *cut, int b)
+{
+	return b == 0 ? -INFINITY : b == 1 ? cut[0] : b == 2 ? sift_pag_bin_mid(cut) : b == 3 ? cut[1] : INFINITY;
+}
+
+/* Of an integer measure: bin 2 holds no value when the cuts are adjacent integers */
+static inline int64
+sift_pag_bin_rep_i64(const double *cut, int b)
+{
+	const int64 c0 = (int64) cut[0],
+				c1 = (int64) cut[1];
+
+	return b == 0 ? c0 - 1 : b == 1 ? c0 : b == 2 ? c0 + 1 : b == 3 ? c1 : c1 + 1;
+}
+
+static inline uint32
+sift_pag_bins_size(const SiftPreaggCubeDesc *c)
+{
+	return c->bin_meas != 0 ? sizeof(SiftPreaggBins) : 0;
+}
+
+static inline uint32
+sift_pag_fact_size(const SiftPreaggCubeDesc *c)
+{
+	return (c->flags & SIFT_PCUBE_PER_FACT) ? (uint32) (sizeof(uint64) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c)) : 0;
+}
+
+static inline uint32
+sift_pag_cell_ndist(const SiftPreaggCubeDesc *c)
+{
+	return (uint32) c->ndistinct * (c->bin_meas != 0 ? (SIFT_PAG_NBINS + 1) : 1);
+}
+
 static inline uint32
 sift_pag_cell_size(const SiftPreaggCubeDesc *c)
 {
-	return sizeof(SiftPreaggGroupHdr) + c->nmeasures * sizeof(SiftPreaggMeasure) + c->ndistinct * sizeof(SiftPreaggDistRef);
+	return sizeof(SiftPreaggGroupHdr) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c) + sift_pag_fact_size(c) + sift_pag_cell_ndist(c) * sizeof(SiftPreaggDistRef);
 }
 
 static inline const SiftPreaggGroupHdr *
@@ -188,10 +271,40 @@ sift_pag_measure(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, int
 	return (const SiftPreaggMeasure *) ((const char *) grp + sizeof(*grp)) + m;
 }
 
+static inline const SiftPreaggBins *
+sift_pag_bins(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp)
+{
+	return (const SiftPreaggBins *) ((const char *) grp + sizeof(*grp) + c->nmeasures * sizeof(SiftPreaggMeasure));
+}
+
+static inline const uint64 *
+sift_pag_fact_count(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp)
+{
+	return (const uint64 *) ((const char *) grp + sizeof(*grp) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c));
+}
+
+static inline const SiftPreaggMeasure *
+sift_pag_fact_meas(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, int m)
+{
+	return (const SiftPreaggMeasure *) ((const char *) sift_pag_fact_count(c, grp) + sizeof(uint64)) + m;
+}
+
+static inline const SiftPreaggBins *
+sift_pag_fact_bins(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp)
+{
+	return (const SiftPreaggBins *) ((const char *) sift_pag_fact_count(c, grp) + sizeof(uint64) + c->nmeasures * sizeof(SiftPreaggMeasure));
+}
+
 static inline const SiftPreaggDistRef *
 sift_pag_dist(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, int d)
 {
-	return (const SiftPreaggDistRef *) ((const char *) grp + sizeof(*grp) + c->nmeasures * sizeof(SiftPreaggMeasure)) + d;
+	return (const SiftPreaggDistRef *) ((const char *) grp + sizeof(*grp) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c) + sift_pag_fact_size(c)) + d;
+}
+
+static inline const SiftPreaggDistRef *
+sift_pag_bin_dist(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, int d, int b)
+{
+	return sift_pag_dist(c, grp, d * (SIFT_PAG_NBINS + 1) + b);
 }
 
 /* ---- writing ---- */
@@ -215,6 +328,9 @@ typedef struct SiftPreaggDecl
 	int			rdim[SIFT_PREAGG_MAX_RLEAVES];
 	int			nrmeas;
 	int			rmeas[SIFT_PREAGG_MAX_RLEAVES];
+	int			nbuckets;		/* the option buckets: the element leaves whose values the cubes that measure them count in bins, and the cuts of each */
+	int			bleaf[SIFT_PREAGG_MAX_RLEAVES];
+	double		bcut[SIFT_PREAGG_MAX_RLEAVES][2];
 } SiftPreaggDecl;
 
 struct SiftColSchema;
@@ -223,6 +339,13 @@ struct SiftColSchema;
  * schema is an error when strict and left out otherwise; no schema: the syntax alone is checked.
  */
 extern const char *sift_preagg_decl_parse(const char *opt, const struct SiftColSchema *schema, bool strict, SiftPreaggDecl *decl, bool *off);
+/*
+ * The option buckets ('leaf: [c0, c1]; ...', a leaf of the elements of a map or a list, metrics.* or items[].weight) into decl: NULL when it is valid, else why not. A name that is no element leaf
+ * is an error when strict and left out otherwise; no schema: the syntax alone is checked.
+ */
+extern const char *sift_preagg_buckets_parse(const char *opt, const struct SiftColSchema *schema, bool strict, SiftPreaggDecl *decl);
+/* The option declares something of the parts: cubes, rollups or buckets */
+extern bool sift_preagg_decl_any(const SiftPreaggDecl *decl);
 
 /* The cubes a part is written with: the columns of the rows it holds (a declaration of the rows, else chosen from the data) */
 typedef struct SiftPreaggPlan

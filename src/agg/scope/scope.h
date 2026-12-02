@@ -121,6 +121,7 @@ extern bool sift_agg_scope_key_filter(ScopePlan *p);
 extern bool sift_agg_scope_key_bound(ScopePlan *p);
 extern bool sift_agg_scope_runtime_stable_expr(Node *r);
 extern Node *sift_agg_strip_relabel(Node *n);
+extern bool sift_agg_scope_bin_filter(ScopePlan *p, const Node *n, int *meas, int *mask);
 
 /* window.c: time window predicates and date_trunc('month', ...) group expressions */
 extern bool sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op);
@@ -145,6 +146,7 @@ extern int sift_agg_par_run(const struct SiftAggScanSrc *src, SiftAggGroup *grou
 
 /* plan.c */
 extern int	sift_agg_scope_index_col(const ScopePlan *p, const Var *v);
+extern int	sift_agg_scope_measure_of(ScopePlan *p, const Expr *arg);
 extern Oid	sift_agg_scope_opfamily(const ScopePlan *p, int col);
 extern AttrNumber sift_agg_scope_fact_attno(const ScopePlan *p, int col);
 extern List *sift_agg_scope_spec_pack(const ScopeSpec *s);

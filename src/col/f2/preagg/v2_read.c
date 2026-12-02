@@ -32,6 +32,8 @@ check_cubes(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, con
 		const SiftPreaggCubeDesc *cd = &cube[k];
 
 		if (cd->ndims > SIFT_PREAGG_MAX_DIMS || cd->nmeasures > SIFT_PREAGG_MAX_MEAS || cd->ndistinct > SIFT_PREAGG_MAX_DIST ||
+			cd->bin_meas > cd->nmeasures ||
+			(cd->bin_meas != 0 && (!isfinite(cd->bin_cut[0]) || !isfinite(cd->bin_cut[1]) || !(cd->bin_cut[0] < cd->bin_cut[1]))) ||
 			(uint64) cd->gran_dir_off + ((uint64) hdr->ngranules + 1) * sizeof(uint32) > len || cd->cells_off > len)
 			CORRUPT(rel, part, "a cube");
 	}
@@ -189,10 +191,10 @@ sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 
 static bool
 same_cube(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b)
 {
-	return ((a->flags ^ b->flags) & SIFT_PCUBE_KIND) == 0 && a->ndims == b->ndims && a->nmeasures == b->nmeasures && a->ndistinct == b->ndistinct && a->max_groups_per_gran == b->max_groups_per_gran &&
+	return ((a->flags ^ b->flags) & (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT)) == 0 && a->ndims == b->ndims && a->nmeasures == b->nmeasures && a->ndistinct == b->ndistinct && a->max_groups_per_gran == b->max_groups_per_gran &&
 		memcmp(a->dim_leaf, b->dim_leaf, sizeof(a->dim_leaf)) == 0 && memcmp(a->dim_kind, b->dim_kind, sizeof(a->dim_kind)) == 0 &&
 		memcmp(a->meas_kind, b->meas_kind, sizeof(a->meas_kind)) == 0 && memcmp(a->meas_leaf, b->meas_leaf, sizeof(a->meas_leaf)) == 0 &&
-		memcmp(a->dist_leaf, b->dist_leaf, sizeof(a->dist_leaf)) == 0;
+		memcmp(a->dist_leaf, b->dist_leaf, sizeof(a->dist_leaf)) == 0 && a->bin_meas == b->bin_meas && memcmp(a->bin_cut, b->bin_cut, sizeof(a->bin_cut)) == 0;
 }
 
 /* The cells of granule g of a cube with the sets of distinct values they name, appended to cells and dist: the bytes they take in the section */
@@ -201,6 +203,7 @@ copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, con
 {
 	const SiftPreaggSecHdr *hdr = (const SiftPreaggSecHdr *) sec;
 	const uint32 size = sift_pag_cell_size(cd);
+	const uint32 nd = sift_pag_cell_ndist(cd);
 	const uint64 before = cells->len + dist->len;
 
 	for (uint32 i = pf[g]; i < pf[g + 1]; i++)
@@ -208,8 +211,8 @@ copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, con
 		SiftPreaggDistRef *ref;
 
 		sift_part_buf_append(cells, sec + cd->cells_off + (uint64) i * size, size);
-		ref = (SiftPreaggDistRef *) (cells->data + cells->len - cd->ndistinct * sizeof(SiftPreaggDistRef));
-		for (int d = 0; d < cd->ndistinct; d++)
+		ref = (SiftPreaggDistRef *) (cells->data + cells->len - nd * sizeof(SiftPreaggDistRef));
+		for (uint32 d = 0; d < nd; d++)
 		{
 			const uint32 off = ref[d].off;
 

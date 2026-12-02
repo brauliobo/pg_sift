@@ -210,6 +210,12 @@ sift_two_fold_finish(TwoFold *f)
 	return f->group;
 }
 
+SiftAggGroup *
+sift_two_fold_group(TwoFold *f)
+{
+	return f->group;
+}
+
 uint64
 sift_two_fold_cells(const TwoFold *f)
 {

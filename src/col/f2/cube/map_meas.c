@@ -1,5 +1,7 @@
 #include "postgres.h"
 
+#include <math.h>
+
 #include "mb/pg_wchar.h"
 
 #include "col/f2/cube/meta.h"
@@ -11,9 +13,11 @@ typedef struct MapMeasureWire
 	uint16		key_leaf;
 	uint16		key_len;
 	uint32		key_off;
+	uint32		flags;
+	double		bin_cut[2];
 } MapMeasureWire;
 
-StaticAssertDecl(sizeof(MapMeasureWire) == 12, "scope map measure wire size");
+StaticAssertDecl(sizeof(MapMeasureWire) == 32, "scope map measure wire size");
 
 void
 sift_scope_map_meas_write(StringInfo out, const SiftScopeMapMeasures *maps)
@@ -25,7 +29,15 @@ sift_scope_map_meas_write(StringInfo out, const SiftScopeMapMeasures *maps)
 	for (int i = 0; i < maps->n; i++)
 	{
 		const SiftScopeMapMeasure *m = &maps->entry[i];
-		const MapMeasureWire w = {m->slot, m->val_leaf, m->key_leaf, strlen(m->key), off};
+		const MapMeasureWire w = {
+			.slot = m->slot,
+			.val_leaf = m->val_leaf,
+			.key_leaf = m->key_leaf,
+			.key_len = strlen(m->key),
+			.key_off = off,
+			.flags = m->has_bins ? 1U : 0U,
+			.bin_cut = {m->bin_cut[0], m->bin_cut[1]}
+		};
 
 		appendBinaryStringInfo(out, (const char *) &w, sizeof(w));
 		off += w.key_len;
@@ -56,9 +68,16 @@ sift_scope_map_meas_read(SiftScopeMapMeasures *maps, const SiftScopeSection *sec
 		SiftScopeMapMeasure *m = &maps->entry[i];
 
 		if (w->slot >= SIFT_SCOPE_MEAS_CAP || w->slot != wire[0].slot + i || w->key_leaf == w->val_leaf ||
-			w->key_len >= sizeof(m->key) || w->key_off != off || w->key_len > sec->len - pool - off)
+			w->key_len >= sizeof(m->key) || w->key_off != off || w->key_len > sec->len - pool - off ||
+			(w->flags & ~1U) != 0 || ((w->flags & 1U) && (!isfinite(w->bin_cut[0]) || !isfinite(w->bin_cut[1]) || !(w->bin_cut[0] < w->bin_cut[1]))))
 			return false;
-		*m = (SiftScopeMapMeasure) {.slot = w->slot,.val_leaf = w->val_leaf,.key_leaf = w->key_leaf};
+		*m = (SiftScopeMapMeasure) {
+			.slot = w->slot,
+			.val_leaf = w->val_leaf,
+			.key_leaf = w->key_leaf,
+			.has_bins = (uint8) (w->flags & 1U),
+			.bin_cut = {w->bin_cut[0], w->bin_cut[1]}
+		};
 		sift_scope_bytes_read(sec, pool + off, w->key_len, m->key);
 		if (memchr(m->key, 0, w->key_len) != NULL || pg_encoding_verifymbstr(PG_UTF8, m->key, w->key_len) != w->key_len)
 			return false;

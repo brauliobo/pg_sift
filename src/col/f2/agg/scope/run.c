@@ -218,6 +218,16 @@ agg_datum(const SiftAggCall *a, const SiftScopeCubeAcc *c, bool *isnull)
 	const uint64 nn = l == NULL ? c->row_count : c->row_count - l->nnull;
 
 	*isnull = false;
+	if (a->fclause > 0)
+	{
+		const uint32 mask = (uint32) (a->fclause - 1);
+		uint64		cnt = (mask & 32) ? l->nnull : 0;
+
+		for (int b = 0; b < 5; b++)
+			if ((mask >> b) & 1)
+				cnt += l->bin_n[b];
+		return Int64GetDatum((int64) cnt);
+	}
 	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT)
 		return Int64GetDatum((int64) nn);
 	if (nn == 0)
@@ -267,7 +277,11 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 	bool	   *n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
 
 	for (int i = 0; i < sp->ncols; i++)
+	{
+		if (sp->col[i] >= 0 && sp->agg[sp->col[i]].fclause > 0 && !(c->leaf[sp->agg[sp->col[i]].arg.attno].zflags & SIFT_SLA_BINS))
+			st->inexact = true;
 		v[i] = sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? month_datum(sp, month) : agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
+	}
 	if (st->nrows == st->cap_rows)
 	{
 		st->cap_rows = st->cap_rows == 0 ? 64 : st->cap_rows * 2;

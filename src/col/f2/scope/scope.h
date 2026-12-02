@@ -216,6 +216,8 @@ typedef struct SiftF2ScopeLayout
 	int			meas_path[SIFT_SCOPE_MEAS_CAP];
 	char		meas_key[SIFT_SCOPE_MEAS_CAP][64];
 	uint32		float_meas;
+	uint32		bin_meas;
+	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	uint8		meas_scale[SIFT_SCOPE_MEAS_CAP];	/* a numeric measure: the digits after the point of its scaled integer */
 } SiftF2ScopeLayout;
 

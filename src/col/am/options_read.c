@@ -90,6 +90,7 @@ sift_col_sketch_columns(const char *sketches, SiftKllSpecCol *cols)
 }
 
 COL_OPT_STR(sift_col_options_preagg, preagg, "")
+COL_OPT_STR(sift_col_options_buckets, buckets, "")
 
 /*
  * No key column: the triggers of each row give the address of the version it ends (a column cannot be called ctid). That is track_changes = ctid, and every tracking of an index of

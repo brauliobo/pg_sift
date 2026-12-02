@@ -174,6 +174,7 @@ sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges)
 		*fs = (FuseScope) {.ord = ord[i],.excl_leaf = -1,.gen = spec[i].meta_epoch,.spec = spec[i],.pm_nkeys = pm[i]->nkeys,.pm_nmembers = pm[i]->nmembers,.pm_npairs = pm[i]->npairs,
 			.pm_from_btree = pm[i]->from_btree};
 		fs->spec.map_meas = NULL;
+		fs->spec.shape.bin_cut = NULL;
 		fs->spec.output = fs->spec.scratch = NULL;
 		fs->keys_off = size;
 		memcpy(AT(h, size), pm[i]->scope_keys, sizeof(int64) * pm[i]->nkeys);

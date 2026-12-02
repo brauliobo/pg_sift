@@ -285,7 +285,7 @@ refresh_wide(TCheck *t, TWorld *w, SiftScopePairMap *pm, const StringInfoData *w
 static void
 check_map_meas(TCheck *t, TWorld *w, SiftScopeBuildSpec spec)
 {
-	const SiftScopeMapMeasures maps = {.n = 2,.entry = {{0, 5, 4, ""}, {1, 5, 4, "k2"}}};
+	const SiftScopeMapMeasures maps = {.n = 2,.entry = {{0, 5, 4, "", 0, {0, 0}}, {1, 5, 4, "k2", 1, {6.0, 8.0}}}};
 	SiftScopeMeta m;
 	StringInfoData obj;
 	StringInfoData section;
@@ -296,9 +296,11 @@ check_map_meas(TCheck *t, TWorld *w, SiftScopeBuildSpec spec)
 	tw_open(t, &obj, &m);
 	TCHK(t, (section_tags(t, &obj) & (1U << (SEC_SCOPE_MAP_MEAS - SEC_SCOPE_HDR))) != 0, "the map measure section is present");
 	TCHK(t, (m.hdr.flags & SIFT_SMETA_MAP_MEAS) != 0 && m.map_meas.n == 2 &&
-		 m.map_meas.entry[0].slot == 0 && m.map_meas.entry[0].key[0] == 0 && m.map_meas.entry[1].slot == 1 &&
-		 m.map_meas.entry[1].val_leaf == 5 && m.map_meas.entry[1].key_leaf == 4 && strcmp(m.map_meas.entry[1].key, "k2") == 0,
-		 "map measure slots, leaves and names round trip");
+		 m.map_meas.entry[0].slot == 0 && m.map_meas.entry[0].key[0] == 0 && m.map_meas.entry[0].has_bins == 0 &&
+		 m.map_meas.entry[1].slot == 1 && m.map_meas.entry[1].val_leaf == 5 && m.map_meas.entry[1].key_leaf == 4 &&
+		 strcmp(m.map_meas.entry[1].key, "k2") == 0 && m.map_meas.entry[1].has_bins == 1 &&
+		 m.map_meas.entry[1].bin_cut[0] == 6.0 && m.map_meas.entry[1].bin_cut[1] == 8.0,
+		 "map measure slots, leaves, names and bin cuts round trip");
 
 	initStringInfo(&section);
 	sift_scope_map_meas_write(&section, &maps);

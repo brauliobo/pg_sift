@@ -59,8 +59,11 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 	{
 		const SiftAggCall *a = &g->spec->agg[j];
 		uint16		taken;
-		const uint64 *take = filters ? group_filter_take(g, a, bs, &taken) : bs->mask;
+		const uint64 *take;
 
+		if (sift_agg_kind_distinct(a->kind))
+			continue;
+		take = filters ? group_filter_take(g, a, bs, &taken) : bs->mask;
 		for (uint16 k = 0; k < n; k++)
 		{
 			const uint16 r = g->sel[k];
@@ -134,6 +137,54 @@ sift_agg_group_merge_dist(SiftAggGroup *g, int agg, SiftVec *const *keyvec, Sift
 	else
 		group_dist_group_rows(g, set, agg, argvec, n);
 	pfree(argvec);
+	group_spill_if_over(g);
+	MemoryContextSwitchTo(old);
+}
+
+void
+sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, bool filters)
+{
+	MemoryContext old;
+
+	SIFT_INVARIANT(!g->frozen, "distinct values of cells reached a table that sends the rows of its other groups away");
+	if (bs->n_active == 0)
+		return;
+	old = MemoryContextSwitchTo(g->cx);
+	if (filters)
+	{
+		group_filter_use(g, bs, argvec);
+		g->frows = g->nfilters > 0 ? sift_fmasks_rows(g->fmasks) : NULL;
+	}
+	else
+		g->frows = NULL;
+	if (g->spec->nkeys > 0)
+		keyvec = cell_keys(g, keyvec, bs);
+	for (int s = 0; s < g->nsets; s++)
+	{
+		AggSet	   *set = &g->set[s];
+
+		if (set->nk == 0)
+		{
+			uint16		taken;
+			const uint64 *take = filters ? group_filter_take(g, &g->spec->agg[agg], bs, &taken) : (taken = bs->n_active, bs->mask);
+
+			set->plain_row |= g->spec->constant_groups;
+			if (taken == 0)
+				continue;
+			if (group_dist_tiers(g) && g->dfused[g->dslot[agg]] >= 0)
+				group_dist_fused_plain_single(g, set, agg, bs->n_raw, take, argvec);
+			else
+				group_dist_plain(g, set, agg, bs->n_raw, take, argvec);
+		}
+		else
+		{
+			const uint16 n = sift_aggk->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
+
+			group_table_only(g, set);
+			group_grouped_slots(g, set, n, keyvec);
+			group_dist_group_rows(g, set, agg, argvec, n);
+		}
+	}
 	group_spill_if_over(g);
 	MemoryContextSwitchTo(old);
 }
