@@ -286,7 +286,13 @@ static uint32
 ht_ext_new(SiftSaltedHT *ht)
 {
 	if (ht->ext_used == ht->ext_cap)
+	{
+		if (ht->ext_cap > PG_UINT32_MAX / 2)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("an aggregate has more groups than one group table holds"),
+							errhint("Group by fewer keys, or run the statement with sift.enable_agg = off.")));
 		ext_resize(ht, ht->ext_cap ? ht->ext_cap << 1 : SIFT_HT_MIN_SLOTS);
+	}
 	memset(ht->ext_slab + (size_t) ht->ext_used * ht->ext_stride, 0, ht->ext_stride);
 	return ht->ext_used++;
 }

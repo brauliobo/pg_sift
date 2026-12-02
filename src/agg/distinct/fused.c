@@ -204,7 +204,7 @@ bucket_dedup(SiftFusedDistinct *f, FusedBucket *b)
 	return true;
 }
 
-static void
+static bool
 buckets_dedup(SiftFusedDistinct *f)
 {
 	uint64		kept = 0;
@@ -213,19 +213,23 @@ buckets_dedup(SiftFusedDistinct *f)
 	{
 		CHECK_FOR_INTERRUPTS();
 		if (!bucket_dedup(f, &f->bk[i]))
-			return;
+			return false;
 		kept += f->bk[i].n;
 	}
 	f->kept = kept;
 	f->fresh = 0;
+	return true;
 }
 
 static bool
 bucket_put(SiftFusedDistinct *f, uint32 gid, uint64 val, uint64 mask, uint64 h)
 {
 	FusedBucket *b = bucket_of(f, h);
-	const uint64 grow = b->n == b->cap ? (uint64) (Max(FUSED_BUCKET_FIRST, b->cap * 2) - b->cap) * sizeof(SiftFusedEntry) : 0;
+	uint64		grow;
 
+	if (f->fresh >= Max(f->radix_cap << FUSED_DEDUP_SHIFT, f->kept) && !buckets_dedup(f))
+		return false;
+	grow = b->n == b->cap ? (uint64) (Max(FUSED_BUCKET_FIRST, b->cap * 2) - b->cap) * sizeof(SiftFusedEntry) : 0;
 	if (grow > 0 && sift_fused_bytes(f) + grow > f->budget)
 	{
 		if (!bucket_dedup(f, b))
@@ -234,8 +238,7 @@ bucket_put(SiftFusedDistinct *f, uint32 gid, uint64 val, uint64 mask, uint64 h)
 			return false;
 	}
 	bucket_push(f, gid, val, mask, h);
-	if (++f->fresh >= Max(f->radix_cap << FUSED_DEDUP_SHIFT, f->kept))
-		buckets_dedup(f);
+	f->fresh++;
 	return true;
 }
 

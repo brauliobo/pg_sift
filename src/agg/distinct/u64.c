@@ -415,14 +415,18 @@ bucket_push(SiftDu64G *d, uint32 gid, uint64 value, uint64 h)
 	d->max_gid = Max(d->max_gid, gid);
 }
 
-/* the bucket without a pair twice, in a table that holds its pairs twice over: that is the size of a cache when the buckets are many */
-static void
+/* the bucket without a pair twice, in a table that holds its pairs twice over: false when growing scratch passes the budget */
+static bool
 bucket_dedup(SiftDu64G *d, DuBucket *b)
 {
 	const uint64 cap = pg_nextpower2_64(Max(64, (uint64) b->n * 2));
 
+	if (b->n == 0)
+		return true;
 	if (cap > d->scratch_cap)
 	{
+		if (sift_du64g_bytes(d) + (cap - d->scratch_cap) * sizeof(DuPair) > d->budget)
+			return false;
 		if (d->scratch != NULL)
 			pfree(d->scratch);
 		d->scratch = MemoryContextAllocExtended(d->cx, cap * sizeof(DuPair), MCXT_ALLOC_HUGE);
@@ -430,9 +434,10 @@ bucket_dedup(SiftDu64G *d, DuBucket *b)
 	}
 	memset(d->scratch, 0, cap * sizeof(DuPair));
 	b->n = sift_du64g_dedup_bucket(d->scratch, cap, b->p, b->n);
+	return true;
 }
 
-static void
+static bool
 buckets_dedup(SiftDu64G *d)
 {
 	uint64		kept = 0;
@@ -440,11 +445,31 @@ buckets_dedup(SiftDu64G *d)
 	for (int i = 0; i < DU64G_BUCKETS; i++)
 	{
 		CHECK_FOR_INTERRUPTS();
-		bucket_dedup(d, &d->bk[i]);
+		if (!bucket_dedup(d, &d->bk[i]))
+			return false;
 		kept += d->bk[i].n;
 	}
 	d->kept = kept;
 	d->fresh = 0;
+	return true;
+}
+
+static void
+bucket_dedup_final(SiftDu64G *d, DuBucket *b)
+{
+	const uint64 cap = pg_nextpower2_64(Max(64, (uint64) b->n * 2));
+	DuPair	   *tab;
+
+	if (b->n <= 1)
+		return;
+	if (cap <= d->scratch_cap)
+		tab = d->scratch;
+	else
+		tab = MemoryContextAllocExtended(d->cx, cap * sizeof(DuPair), MCXT_ALLOC_HUGE);
+	memset(tab, 0, cap * sizeof(DuPair));
+	b->n = sift_du64g_dedup_bucket(tab, cap, b->p, b->n);
+	if (tab != d->scratch)
+		pfree(tab);
 }
 
 /*
@@ -457,18 +482,20 @@ bucket_put(SiftDu64G *d, uint32 gid, uint64 value, uint64 h)
 {
 	DuBucket   *b = bucket_of(d, h);
 	const uint64 counters = gid > d->max_gid ? (uint64) (gid - d->max_gid) * sizeof(uint64) : 0;
-	const uint64 grow = b->n == b->cap ? (uint64) (Max(DU64G_BUCKET_FIRST, b->cap * 2) - b->cap) * sizeof(DuPair) : 0;
+	uint64		grow;
 
+	if (d->fresh >= Max(d->radix_cap << DU64G_DEDUP_SHIFT, d->kept) && !buckets_dedup(d))
+		return false;
+	grow = b->n == b->cap ? (uint64) (Max(DU64G_BUCKET_FIRST, b->cap * 2) - b->cap) * sizeof(DuPair) : 0;
 	if (grow + counters > 0 && sift_du64g_bytes(d) + grow + counters > d->budget)
 	{
-		if (grow > 0)
-			bucket_dedup(d, b);
+		if (grow > 0 && !bucket_dedup(d, b))
+			return false;
 		if (b->n > b->cap - b->cap / 4 || sift_du64g_bytes(d) + counters > d->budget)
 			return false;
 	}
 	bucket_push(d, gid, value, h);
-	if (++d->fresh >= Max(d->radix_cap << DU64G_DEDUP_SHIFT, d->kept))
-		buckets_dedup(d);
+	d->fresh++;
 	return true;
 }
 
@@ -568,10 +595,13 @@ sift_du64g_groups(SiftDu64G *d, SiftDu64GGroup fn, void *arg)
 	if (d->gcount != NULL)
 		pfree(d->gcount);
 	d->gcount = MemoryContextAllocExtended(d->cx, ((uint64) d->max_gid + 1) * sizeof(uint64), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-	buckets_dedup(d);
 	for (int i = 0; i < DU64G_BUCKETS; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
+		bucket_dedup_final(d, &d->bk[i]);
 		for (uint32 k = 0; k < d->bk[i].n; k++)
 			d->gcount[d->bk[i].p[k].gid1 - 1]++;
+	}
 	for (uint32 g = 0; g <= d->max_gid; g++)
 		if (d->gcount[g] != 0)
 			fn(arg, g, d->gcount[g]);
@@ -587,10 +617,13 @@ sift_du64g_pairs(SiftDu64G *d, SiftDu64GPair fn, void *arg)
 				fn(arg, d->tab[i].gid1 - 1, d->tab[i].val);
 		return;
 	}
-	buckets_dedup(d);
 	for (int i = 0; i < DU64G_BUCKETS; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
+		bucket_dedup_final(d, &d->bk[i]);
 		for (uint32 k = 0; k < d->bk[i].n; k++)
 			fn(arg, d->bk[i].p[k].gid1 - 1, d->bk[i].p[k].val);
+	}
 }
 
 void
