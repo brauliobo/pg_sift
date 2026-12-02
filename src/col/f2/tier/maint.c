@@ -281,8 +281,10 @@ commit_tiered(const Step *s, const SiftPartitionEntry *listed, const SiftPartDes
 					nup = 0;
 		SiftPartDesc *parts = sift_manifest_read_parts(s->rel, &e, &np);
 		SiftPartGenIndex by_gen;
-		SiftPartDesc remote[SIFT_TIER_BATCH];
-		uint64		gens[SIFT_TIER_BATCH];
+		/* check-memory: allow bounded by SIFT_TIER_BATCH_MAX */
+		SiftPartDesc *remote = palloc((Size) n * sizeof(*remote));
+		/* check-memory: allow bounded by SIFT_TIER_BATCH_MAX */
+		uint64	   *gens = palloc((Size) n * sizeof(*gens));
 		SiftExtent *rel_ext;
 
 		sift_part_gen_idx_init(&by_gen, parts, np);
@@ -308,6 +310,8 @@ commit_tiered(const Step *s, const SiftPartitionEntry *listed, const SiftPartDes
 			SIFT_CRASH_POINT(f2_tier_evict_post_p2);
 		}
 		sift_part_gen_idx_free(&by_gen);
+		pfree(remote);
+		pfree(gens);
 	}
 	sift_tier_unlock_part(s->rel, listed->part_id);
 	sift_tier_unlock_compaction(s->rel, listed->part_id);
@@ -376,11 +380,19 @@ tier_partition(const Step *s, const TierRun *t, const SiftPartitionEntry *listed
 	if (sift_manifest_find_entry(s->rel, listed->part_id, listed->key_lo, &e) && (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 	{
 		int			np,
-					n = 0;
+					n = 0,
+					cap;
 		SiftPartDesc *parts = sift_manifest_read_parts(s->rel, &e, &np);
-		const SiftPartDesc *uploaded[SIFT_TIER_BATCH];
-		SiftTierPartRef refs[SIFT_TIER_BATCH];
+		const SiftPartDesc **uploaded;
+		SiftTierPartRef *refs;
 
+		cap = Min(*budget, np);
+		if (cap <= 0)
+			return true;
+		/* check-memory: allow bounded by SIFT_TIER_BATCH_MAX */
+		uploaded = palloc((Size) cap * sizeof(*uploaded));
+		/* check-memory: allow bounded by SIFT_TIER_BATCH_MAX */
+		refs = palloc((Size) cap * sizeof(*refs));
 		for (int i = 0; i < np && !failed && *budget > 0; i++)
 			if (sift_tier_part_eligible(&parts[i], t->slot, t->cutoff))
 			{
@@ -388,13 +400,15 @@ tier_partition(const Step *s, const TierRun *t, const SiftPartitionEntry *listed
 
 				if (move == TIER_UPLOADED)
 				{
-					Assert(n < lengthof(uploaded));
+					Assert(n < cap);
 					uploaded[n++] = &parts[i];
 					(*budget)--;
 				}
 				failed = move == TIER_STORE_FAILED;
 			}
 		commit_tiered(s, &e, uploaded, refs, n);
+		pfree(uploaded);
+		pfree(refs);
 	}
 	return !failed;
 }
@@ -479,13 +493,35 @@ sift_f2_tier_reclaim(Relation rel, const SiftTierPolicy *pol)
 	return tally.marked + tally.waiting;
 }
 
+static uint64
+tier_backlog_estimate(Relation rel, const SiftManifestRead *all, int slot, int64 cutoff)
+{
+	uint32		has_time = slot == 0 ? SIFT_PARTENTRY_HAS_TIME0 : SIFT_PARTENTRY_HAS_TIME1;
+	uint64		cand = 0;
+	int			ntiered = 0;
+
+	for (int i = 0; i < all->n; i++)
+	{
+		const SiftPartitionEntry *e = &all->entries[i];
+
+		if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+			continue;
+		if ((e->flags & has_time) != 0 && e->time_min[slot] >= cutoff)
+			continue;
+		if (e->nparts > e->l0_count)
+			cand += (uint64) (e->nparts - e->l0_count);
+	}
+	(void) sift_tier_refs(rel, &ntiered);
+	return cand > (uint64) ntiered ? cand - (uint64) ntiered : 0;
+}
+
 static void
 tier_step(const Step *s, const SiftTierPolicy *pol, int slot)
 {
 	TierRun		t = {.pol = *pol,.slot = slot};
 	SiftTierErr err = {0};
 	SiftManifestRead all;
-	int			budget = SIFT_TIER_BATCH;
+	int			budget;
 	SiftF2Store *store = sift_f2_store_open(s->rel);
 
 	if (policy_of_other_db(pol))
@@ -504,6 +540,7 @@ tier_step(const Step *s, const SiftTierPolicy *pol, int slot)
 	t.cutoff = sift_tier_cutoff(store, slot, s->now, pol->move_after_us);
 	delete_due(s);
 	all = partitions(s->rel);
+	budget = sift_tier_batch_size(tier_backlog_estimate(s->rel, &all, slot, t.cutoff));
 	for (int i = 0; i < all.n && budget > 0; i++)
 	{
 		if (!tier_partition(s, &t, &all.entries[i], &budget))

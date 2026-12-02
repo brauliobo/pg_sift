@@ -97,16 +97,22 @@ StaticAssertDecl(offsetof(SiftFsmChainPageData, slabs) == 16, "SiftFsmChainPageD
 #define SIFT_FSM_CHAIN_SLABS	((SIFT_PAGE_PAYLOAD - offsetof(SiftFsmChainPageData, slabs.slab)) / sizeof(SiftFsmSlab))
 
 /*
- * The slabs of the root and of its chain as one list, read under the lock of the root that the caller holds (the pages of the chain only change under its exclusive lock): slab[k] is
- * on page on[k] (0 the root, which the caller holds, the others copies). A writer gives the record its changes go to (core/f2/fsm/int.h), which registers a page of the chain the first time it changes it.
+ * The slabs of the root and of its chain as one list sorted by ascending slab->start (base), read under the lock of the root that the caller holds (the pages of the chain only change under its
+ * exclusive lock): slab[k] is on page on[k] (0 the root, which the caller holds, the others copies). has_free_bits and lowest_free maintain O(1) lowest-address free slab lookup alongside O(log S)
+ * binary search in sift_fsm_dir_find. A writer gives the record its changes go to (core/f2/fsm/int.h), which registers a page of the chain the first time it changes it.
  */
+#define SIFT_FSM_DIR_INDEXED	1
+
 typedef struct SiftFsmSlabDir
 {
 	Relation	rel;
 	SiftXlog   *x;
 	uint32		n;
-	SiftFsmSlab **slab;
+	SiftFsmSlab **slab;			/* sorted in ascending slab->start order */
 	int		   *on;
+	uint64	   *has_free_bits;	/* 1 bit per slab k (0..n-1): set iff slab[k] has a free block */
+	uint32		has_free_words;
+	int			lowest_free;	/* lowest k with has_free_bits[k] set, or -1 */
 	int			npages;
 	int			maxpages;
 	BlockNumber *blk;			/* blk[0] is the root */

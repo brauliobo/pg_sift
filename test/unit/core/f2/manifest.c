@@ -164,28 +164,85 @@ sift_blk_read(Relation rel, BlockNumber blk, int lockmode)
 	}
 	if (mock_mode == MOCK_TIER_STREAM)
 	{
+		/* Synthesize a deterministic 4-level CoW tree for mock_stream_total refs */
+		const uint32 cap = (uint32) SIFT_TIERDIR_CAP;
+		const uint32 icap = (uint32) SIFT_TIERDIR_INT_CAP;
+		const uint32 nleaves = (mock_stream_total + cap - 1) / cap;
+		const uint32 nl1 = (nleaves + icap - 1) / icap;
+		const uint32 nl2 = (nl1 + icap - 1) / icap;
+		const BlockNumber l2_base = 2;
+		const BlockNumber l1_base = 10;
+		const BlockNumber leaf_base = 1000;
 		char	   *pg = BufferBlocks;
-		uint32		cnt = Min(mock_stream_rem, (uint32) SIFT_TIERDIR_CAP);
-		SiftTierDirPageData *d = (SiftTierDirPageData *) SiftPageGetData(pg);
 
-		sift_page_init_part(pg, SIFT_PT_TIERDIR, 1, 0);
-		d->magic = SIFT_TIERDIR_MAGIC;
-		d->version = SIFT_TIERDIR_VERSION;
-		d->nentries = cnt;
-		d->tier_dir_gen = 1;
-		d->next_blk = mock_stream_rem > cnt ? blk + 1 : InvalidBlockNumber;
-		for (uint32 i = 0; i < cnt; i++)
+		if (blk == 1)
 		{
-			d->refs[i] = (SiftTierPartRef) {
-				.part_gen = mock_stream_gen++,
-				.part_id = 1,
-				.flags = SIFT_TIER_REMOTE_ONLY,
-				.byte_len = 1024,
-				.header_len = 64
-			};
+			SiftTierDirKey keys[SIFT_TIERDIR_INT_CAP];
+
+			for (uint32 k = 0; k < nl2; k++)
+			{
+				uint32		first_leaf = k * icap * icap;
+				uint32		end_leaf = Min((k + 1) * icap * icap, nleaves);
+				uint64		lo = (uint64) first_leaf * cap + 1;
+				uint64		hi = Min((uint64) end_leaf * cap, (uint64) mock_stream_total);
+
+				keys[k] = (SiftTierDirKey) {lo, hi, l2_base + k, (uint32) (hi - lo + 1)};
+			}
+			sift_tier_int_page_fill(pg, 1, 1, 3, keys, (int) nl2);
 		}
-		SiftPageSetUsed(pg, offsetof(SiftTierDirPageData, refs) + cnt * sizeof(SiftTierPartRef));
-		mock_stream_rem -= cnt;
+		else if (blk >= l2_base && blk < l2_base + nl2)
+		{
+			SiftTierDirKey keys[SIFT_TIERDIR_INT_CAP];
+			uint32		k = blk - l2_base;
+			uint32		j0 = k * icap;
+			uint32		jn = Min(j0 + icap, nl1);
+
+			for (uint32 j = j0; j < jn; j++)
+			{
+				uint32		first_leaf = j * icap;
+				uint32		end_leaf = Min((j + 1) * icap, nleaves);
+				uint64		lo = (uint64) first_leaf * cap + 1;
+				uint64		hi = Min((uint64) end_leaf * cap, (uint64) mock_stream_total);
+
+				keys[j - j0] = (SiftTierDirKey) {lo, hi, l1_base + j, (uint32) (hi - lo + 1)};
+			}
+			sift_tier_int_page_fill(pg, 1, 1, 2, keys, (int) (jn - j0));
+		}
+		else if (blk >= l1_base && blk < l1_base + nl1)
+		{
+			SiftTierDirKey keys[SIFT_TIERDIR_INT_CAP];
+			uint32		j = blk - l1_base;
+			uint32		i0 = j * icap;
+			uint32		in = Min(i0 + icap, nleaves);
+
+			for (uint32 i = i0; i < in; i++)
+			{
+				uint64		lo = (uint64) i * cap + 1;
+				uint64		hi = Min(lo + cap - 1, (uint64) mock_stream_total);
+
+				keys[i - i0] = (SiftTierDirKey) {lo, hi, leaf_base + i, (uint32) (hi - lo + 1)};
+			}
+			sift_tier_int_page_fill(pg, 1, 1, 1, keys, (int) (in - i0));
+		}
+		else
+		{
+			uint32		leaf = blk - leaf_base;
+			uint64		lo = (uint64) leaf * cap + 1;
+			uint32		cnt = (uint32) Min((uint64) cap, (uint64) mock_stream_total - lo + 1);
+			SiftTierPartRef refs[SIFT_TIERDIR_CAP];
+
+			for (uint32 i = 0; i < cnt; i++)
+			{
+				refs[i] = (SiftTierPartRef) {
+					.part_gen = lo + i,
+					.part_id = 1,
+					.flags = SIFT_TIER_REMOTE_ONLY,
+					.byte_len = 1024,
+					.header_len = 64
+				};
+			}
+			sift_tier_page_fill(pg, 1, 1, InvalidBlockNumber, refs, (int) cnt);
+		}
 		return 1;
 	}
 	if (mock_mode == MOCK_PARTLIST_STREAM)

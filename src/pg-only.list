@@ -943,6 +943,7 @@ core/f2/manifest/projdir.c
 core/f2/manifest/release.c
 core/f2/manifest/scopedir.c
 core/f2/manifest/tierdir.c
+core/f2/manifest/tierdir.h
 core/f2/manifest/tree_io.c
 core/f2/meta.c
 core/f2/meta.h

@@ -457,6 +457,7 @@ TESTING_REGRESS += col/f2/tier_privileges
 TESTING_REGRESS += col/f2/tier_reindex_concurrently
 TESTING_REGRESS += col/f2/tier_template_db
 TESTING_REGRESS += col/f2/tier_wide
+TESTING_REGRESS += col/f2/tierdir_cow_scale
 TESTING_REGRESS += col/f2/tiering
 TESTING_REGRESS += col/f2/tiering_ttl
 TESTING_REGRESS += col/f2/time_dirty_window
