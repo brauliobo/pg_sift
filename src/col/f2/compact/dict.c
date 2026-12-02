@@ -134,66 +134,81 @@ part_dict(Relation rel, const SiftPart *part, const SiftColRemap *remap, int c)
 	return pc >= 0 ? sift_part_dict_load(rel, part, pc, SIFT_DICT_KIND_STR) : NULL;
 }
 
-/* The columns every input codes by a dictionary, with what their dictionaries take together, found one input at a time: only the input that is read is open */
-static Size *
-dict_sizes(Relation rel, uint32 part_id, const SiftPartDesc *const *at, int nparts, const SiftPartSpec *spec, const SiftColRemap *const *remaps, bool *candidate)
+/* Drop a column from the copy pool and reclaim its partial copies immediately. */
+static void
+drop_candidate_col(SiftPartDict *copy, bool *merged, int c, int k, int nparts)
 {
-	Size	   *size = palloc0(Max(spec->ncols, 1) * sizeof(Size));
-
-	for (int k = 0; k < nparts; k++)
+	merged[c] = false;
+	for (int p = 0; p <= k; p++)
 	{
-		MemoryContext icx;
-		SiftPart   *part = sift_compact_open_input(rel, at[k], part_id, &icx);
+		SiftPartDict *cd = &copy[c * nparts + p];
 
-		for (int c = 0; c < spec->ncols; c++)
-		{
-			const SiftPartDict *d = candidate[c] ? part_dict(rel, part, remaps != NULL ? remaps[k] : NULL, c) : NULL;
-
-			candidate[c] = d != NULL;
-			size[c] += d != NULL ? (Size) d->off[d->n] + 2 * sizeof(uint32) * d->n : 0;
-		}
-		MemoryContextDelete(icx);
+		if (cd->off != NULL)
+			pfree(cd->off);
+		if (cd->bytes != NULL)
+			pfree(cd->bytes);
+		memset(cd, 0, sizeof(*cd));
 	}
-	return size;
 }
 
-/* The dictionaries of the columns that are merged, copied out of the inputs one at a time: in[c * nparts + k] is that of column c of input k */
+/*
+ * Single-pass dictionary load across all nparts inputs: each input part is opened once, its candidate column dictionaries are loaded and copied incrementally while enforcing the
+ * greedy per-column budget (drop any column whose running size exceeds remaining max_bytes so columns after it can still fit).
+ */
 static SiftPartDict *
-copy_dicts(Relation rel, uint32 part_id, const SiftPartDesc *const *at, int nparts, int ncols, const SiftColRemap *const *remaps, const bool *merged)
+collect_dicts(Relation rel, uint32 part_id, const SiftPartDesc *const *at, SiftPart *const *opened, int nparts, int ncols,
+			  const SiftColRemap *const *remaps, bool *merged, Size max_bytes)
 {
 	SiftPartDict *copy = palloc0(Max(ncols * nparts, 1) * sizeof(SiftPartDict));
+	Size	   *size = palloc0(Max(ncols, 1) * sizeof(Size));
 
 	for (int k = 0; k < nparts; k++)
 	{
-		MemoryContext icx;
-		SiftPart   *part = sift_compact_open_input(rel, at[k], part_id, &icx);
+		MemoryContext icx = NULL;
+		SiftPart   *part = opened != NULL && opened[k] != NULL ? opened[k] : sift_compact_open_input(rel, at[k], part_id, &icx);
+		Size		held = 0;
 
 		for (int c = 0; c < ncols; c++)
 		{
-			const SiftPartDict *d = merged[c] ? part_dict(rel, part, remaps != NULL ? remaps[k] : NULL, c) : NULL;
-			SiftPartDict *to = &copy[c * nparts + k];
+			const SiftPartDict *d;
+			SiftPartDict *to;
+			Size		col_sz;
 
-			if (d != NULL)
+			if (!merged[c])
+				continue;
+			d = part_dict(rel, part, remaps != NULL ? remaps[k] : NULL, c);
+			if (d == NULL)
 			{
-				*to = *d;
-				to->off = memcpy(palloc((d->n + 1) * sizeof(uint32)), d->off, (d->n + 1) * sizeof(uint32));
-				to->bytes = memcpy(palloc(Max(d->off[d->n], 1)), d->bytes, d->off[d->n]);
+				drop_candidate_col(copy, merged, c, k - 1, nparts);
+				continue;
 			}
+			col_sz = (Size) d->off[d->n] + 2 * sizeof(uint32) * d->n;
+			if (col_sz > MaxAllocSize || size[c] + col_sz > MaxAllocSize || held + size[c] + col_sz > max_bytes)
+			{
+				drop_candidate_col(copy, merged, c, k - 1, nparts);
+				continue;
+			}
+			size[c] += col_sz;
+			held += size[c];
+			to = &copy[c * nparts + k];
+			*to = *d;
+			to->off = memcpy(palloc((d->n + 1) * sizeof(uint32)), d->off, (d->n + 1) * sizeof(uint32));
+			to->bytes = memcpy(palloc(Max(d->off[d->n], 1)), d->bytes, d->off[d->n]);
 		}
-		MemoryContextDelete(icx);
+		if (icx != NULL)
+			MemoryContextDelete(icx);
 	}
+	pfree(size);
 	return copy;
 }
 
 SiftDictMerge *
-sift_dict_merge_plan(Relation rel, uint32 part_id, const SiftPartDesc *const *at, int nparts, const SiftPartSpec *spec, const bool *keep_strings,
-					 const SiftColRemap *const *remaps, Size max_bytes)
+sift_dict_merge_plan_from(Relation rel, uint32 part_id, const SiftPartDesc *const *at, SiftPart *const *opened, int nparts, const SiftPartSpec *spec,
+						  const bool *keep_strings, const SiftColRemap *const *remaps, Size max_bytes)
 {
-	Size		held = 0;
 	SiftDictMerge *m = palloc0(sizeof(SiftDictMerge));
 	bool	   *merged = palloc0(Max(spec->ncols, 1));
 	const SiftPartDict **in = palloc(Max(nparts, 1) * sizeof(SiftPartDict *));
-	Size	   *size;
 	SiftPartDict *copy;
 	bool		any = false;
 
@@ -203,15 +218,11 @@ sift_dict_merge_plan(Relation rel, uint32 part_id, const SiftPartDesc *const *at
 	m->dict = palloc0(Max(spec->ncols, 1) * sizeof(SiftPartDict));
 	m->map = palloc0(Max(nparts * spec->ncols, 1) * sizeof(SiftCodeMap));
 	for (int c = 0; c < spec->ncols; c++)
-		merged[c] = sift_compact_dict_remap && (keep_strings == NULL || !keep_strings[c]) && !is_sort_col(spec, c) && spec->kinds[c] == SIFT_CELL_STR && nparts > 0;
-	size = dict_sizes(rel, part_id, at, nparts, spec, remaps, merged);
-	for (int c = 0; c < spec->ncols; c++)
 	{
-		merged[c] = merged[c] && size[c] <= MaxAllocSize && held + size[c] <= max_bytes;
-		held += merged[c] ? size[c] : 0;
+		merged[c] = sift_compact_dict_remap && (keep_strings == NULL || !keep_strings[c]) && !is_sort_col(spec, c) && spec->kinds[c] == SIFT_CELL_STR && nparts > 0;
 		any |= merged[c];
 	}
-	copy = any ? copy_dicts(rel, part_id, at, nparts, spec->ncols, remaps, merged) : NULL;
+	copy = any ? collect_dicts(rel, part_id, at, opened, nparts, spec->ncols, remaps, merged, max_bytes) : NULL;
 	for (int c = 0; c < spec->ncols; c++)
 	{
 		if (!merged[c])
@@ -226,8 +237,18 @@ sift_dict_merge_plan(Relation rel, uint32 part_id, const SiftPartDesc *const *at
 			pfree(copy[c * nparts + k].bytes);
 		}
 	}
+	if (copy != NULL)
+		pfree(copy);
+	pfree(merged);
 	pfree(in);
 	return m;
+}
+
+SiftDictMerge *
+sift_dict_merge_plan(Relation rel, uint32 part_id, const SiftPartDesc *const *at, int nparts, const SiftPartSpec *spec, const bool *keep_strings,
+					 const SiftColRemap *const *remaps, Size max_bytes)
+{
+	return sift_dict_merge_plan_from(rel, part_id, at, NULL, nparts, spec, keep_strings, remaps, max_bytes);
 }
 
 SiftPartSpec

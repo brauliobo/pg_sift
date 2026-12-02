@@ -8,10 +8,12 @@
 
 #include "col/f2/compact/adopt.h"
 #include "col/f2/compact/dead.h"
+#include "col/f2/compact/hybrid.h"
 #include "col/f2/compact/merge.h"
 #include "col/f2/compact/par.h"
 #include "col/f2/compact/reorder.h"
 #include "col/f2/part/idx.h"
+#include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "col/f2/del/delete.h"
 #include "col/f2/del/delvec_delta.h"
@@ -543,11 +545,14 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	SiftPartDesc joined;
 	bool		split = spec->time_cols[cut->slot] > 0 && cut->at != PG_INT64_MIN;
 	uint16		level = 0;
-	uint64		total_rows = 0;
+	uint64		total_rows = 0,
+				best_rows = 0;
 	const SiftPartDicts *adopt = NULL;
 	MemoryContext granule_cx;
 	int			dominant = -1;
 	const SiftColRemap **remap = palloc0(Max(ngens, 1) * sizeof(SiftColRemap *));
+	SiftPart  **opened;
+	SiftCompactDead *deads;
 	bool		reorder,
 				mapped = false;
 	SiftCompactParResult par;
@@ -576,22 +581,34 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	for (int i = 0; i < ngens; i++)
 		if (in[i].dead.unsettled)
 			return false;
-	if (!reorder && !slice && !mapped && !folds_any(fold, at, ngens) && (par = par_written(rel, part_id, in, sift_compact_key_order(at, ngens), ngens, cut, bounds_hold, hc->horizon, res, rel_ext, nrel, out, nout)) != SIFT_COMPACT_PAR_OFF)
+	if (!reorder && !slice && !mapped && !folds_any(fold, at, ngens) &&
+		(spec->nsort == 0 || sift_compact_hybrid_parts_disjoint(at, ngens)) &&
+		(par = par_written(rel, part_id, in, sift_compact_key_order(at, ngens), ngens, cut, bounds_hold, hc->horizon, res, rel_ext, nrel, out, nout)) != SIFT_COMPACT_PAR_OFF)
 		return par == SIFT_COMPACT_PAR_DONE;
+	opened = palloc0(Max(ngens, 1) * sizeof(SiftPart *));
+	deads = palloc(Max(ngens, 1) * sizeof(SiftCompactDead));
+	for (int i = 0; i < ngens; i++)
+		deads[i] = in[i].dead;
+	if (!slice && !mapped && !folds_any(fold, at, ngens) &&
+		sift_compact_hybrid_write(rel, part_id, at, opened, remap, deads, ngens, spec, cut, bounds_hold, hc, slack, mem, res, rel_ext, nrel, out, nout))
+		return true;
 	for (int i = 0; i < ngens; i++)
 		res->stripped = sift_fxid_max(res->stripped, in[i].dead.stripped);
-	dm = sift_dict_merge_plan(rel, (uint32) part_id, at, ngens, spec, fold != NULL ? sift_compact_fold->folded_leaves(fold) : NULL, remap, mem->budget / SIFT_COMPACT_DICT_SHARE);
+	for (int i = 0; i < ngens; i++)
+		total_rows += at[i]->nrows;
+	for (int i = 0; i < ngens; i++)
+		if (remap[i] == NULL && (at[i]->nrows * 4 >= total_rows || at[i]->nrows >= 500000) && at[i]->nrows > best_rows)
+		{
+			best_rows = at[i]->nrows;
+			dominant = i;
+		}
+	if (dominant >= 0)
+		adopt = sift_part_codec_dicts(rel, opened[dominant] = in[dominant].part = sift_compact_open_input(rel, at[dominant], (uint32) part_id, &in[dominant].cx));
+	dm = sift_dict_merge_plan_from(rel, (uint32) part_id, at, opened, ngens, spec, fold != NULL ? sift_compact_fold->folded_leaves(fold) : NULL, remap, mem->budget / SIFT_COMPACT_DICT_SHARE);
 	mspec = sift_dict_merge_spec(dm, spec);
 	for (int i = 0; i < ngens; i++)
 		if (remap[i] != NULL && remap[i]->incomplete)
 			mspec.col_ids = sift_f2_unnamed_path_ids(sift_f2_store_open(rel));
-	for (int i = 0; i < ngens; i++)
-		total_rows += at[i]->nrows;
-	for (int i = 0; i < ngens; i++)
-		if (remap[i] == NULL && at[i]->nrows * 10 >= total_rows * 6)
-			dominant = i;
-	if (dominant >= 0)
-		adopt = sift_part_codec_dicts(rel, in[dominant].part = sift_compact_open_input(rel, at[dominant], (uint32) part_id, &in[dominant].cx));
 	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.spec = &mspec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folds_any(fold, at, ngens),.preagg = {{.budget.slack = slack}, {.budget.slack = slack}},
 		.res = res,.cx = CurrentMemoryContext};
 	sink.rb[0] = sift_rowbuf_new(&mspec);
@@ -633,7 +650,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	for (int side = 0; side < (split ? 2 : 1); side++)
 	{
 		if (sink.rb[side]->n > 0)
-			sink_flush(&sink, side, false);
+			sink_flush(&sink, side, true);
 		join_open(&sink, side);
 		sift_rowbuf_free(sink.rb[side]);
 	}
@@ -666,7 +683,7 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 
 	for (int i = 0; i < nin; i++)
 		gens[i] = in[i].part_gen;
-	sift_mem_init(&mem, "f2_compact", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 2 * nparticipants, 1);
+	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_create(CurrentMemoryContext, "f2_compact"), true, sift_maint_worker_budget_bytes(2 * nparticipants, 1));
 	old = MemoryContextSwitchTo(mem.root_cx);
 	memset(res, 0, sizeof(*res));
 	sift_xid_horizon_init(&hc, horizon);
@@ -937,7 +954,7 @@ compact_budgeted(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64
 	MemoryContext old;
 	bool		done;
 
-	sift_mem_init(&mem, "f2_compact", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 2, 1);
+	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_create(CurrentMemoryContext, "f2_compact"), true, sift_maint_worker_budget_bytes(2, 1));
 	old = MemoryContextSwitchTo(mem.root_cx);
 	done = compact_online(rel, part_id, key_lo, gens, ngens, spec, &cut, horizon, join_only, res, &mem);
 	MemoryContextSwitchTo(old);

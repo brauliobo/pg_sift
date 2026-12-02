@@ -427,7 +427,7 @@ extern void sift_maint_end(SiftMaintShmem *m);
 static inline bool
 sift_maint_part_parallel(SiftMaintKind kind, uint64 part_id)
 {
-	return part_id != 0 && (kind == SIFT_MK_SLAB_FLUSH || kind == SIFT_MK_PEND_DEL_FOLD);
+	return part_id != 0 && (kind == SIFT_MK_SLAB_FLUSH || kind == SIFT_MK_PEND_DEL_FOLD || kind == SIFT_MK_COMPACT_PART);
 }
 
 extern void sift_maint_unclaim(SiftMaintShmem *m, SiftMaintSlot *s);
@@ -495,6 +495,8 @@ extern void sift_maint_assign_naptime(int newval, void *extra);
 extern SiftMaintStep sift_maint_step(const SiftMaintClaim *claim, void *arg);
 extern SiftMaintStep sift_maint_storage_step(Relation rel, const SiftMaintClaim *claim);
 extern void sift_maint_rescan_db(void);
+extern int	sift_pacer_wal_rate_kbps(uint64 window_wal_bytes, int64 elapsed_ms);
+extern Size sift_maint_worker_budget_bytes(int nparticipants, int noperators);
 #endif
 
 #endif							/* SIFT_MAINT_SCHED_H */

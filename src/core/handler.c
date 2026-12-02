@@ -205,9 +205,8 @@ define_gucs(void)
 							NULL, &sift_maintenance_cost_delay, 0, 0, 100,
 							PGC_SUSET, GUC_UNIT_MS, NULL, NULL, NULL);
 	DefineCustomIntVariable("sift.maintenance_wal_rate",
-							"Kilobytes of WAL per second the merges of the maintenance worker may write, 0 for no limit.",
-							"A merge waits before the page that would pass the rate, so that its WAL leaves room for the writes of the queries and inserts and for the standbys "
-							"to replay it; it adds to sift.maintenance_cost_delay.",
+							"Kilobytes of WAL per second the merges of the maintenance worker may write, 0 for adaptive ceiling.",
+							"When 0, maintenance uses an adaptive WAL rate ceiling (32 MB/s burst, 16 MB/s steady, scaling down under OLTP pressure) so its WAL leaves room for foreground queries and standbys.",
 							&sift_maintenance_wal_rate, 0, 0, 1048576,
 							PGC_SUSET, GUC_UNIT_KB, NULL, NULL, NULL);
 	DefineCustomIntVariable("sift.vacuum_rewrite_limit",

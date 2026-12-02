@@ -17,7 +17,7 @@ can_freeze(const SiftPartDesc *part, FullTransactionId horizon)
 {
 	SiftXidHorizonCache hc;
 
-	if (!(part->flags & SIFT_PART_FLAG_UNFROZEN) || (part->ext_flags & SIFT_PART_EXT_TID_HASH) ||
+	if (!(part->flags & SIFT_PART_FLAG_UNFROZEN) ||
 		part->dv_blk != InvalidBlockNumber || !FullTransactionIdEquals(part->min_xid, part->max_xid) || !FullTransactionIdPrecedes(part->max_xid, horizon))
 		return false;
 	sift_xid_horizon_init(&hc, horizon);

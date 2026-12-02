@@ -18,7 +18,9 @@
 
 #include "col/dsmreg.h"
 #include "core/maint/pacer.h"
+#include "core/maint/sched.h"
 #include "core/hash.h"
+#include "core/memtrack.h"
 #include "core/sift.h"
 #include "core/waits.h"
 #include "core/worker.h"
@@ -432,14 +434,66 @@ sift_pacer_pause(SiftPacerTier tier, Oid rel)
 void
 sift_maint_ring_open(void)
 {
+	static BufferAccessStrategy cached_ring;
 	MemoryContext old;
 
 	if (sift_maint_ring != NULL)
 		return;
+	if (cached_ring != NULL)
+	{
+		sift_maint_ring = cached_ring;
+		return;
+	}
 	/* MEM[MEM-IDLE-21]: cachebudget singleton maintenance ring ctx (1 KB; BAS_VACUUM strategy) */
 	old = MemoryContextSwitchTo(sift_cache_create_context("sift cache maintenance ring"));
-	sift_maint_ring = GetAccessStrategy(BAS_VACUUM);
+	cached_ring = GetAccessStrategy(BAS_VACUUM);
+	sift_maint_ring = cached_ring;
 	MemoryContextSwitchTo(old);
+}
+
+#define SIFT_DEFAULT_WAL_STEADY_KBPS	16384
+#define SIFT_DEFAULT_WAL_BURST_KBPS		32768
+#define SIFT_DEFAULT_WAL_MIN_KBPS		4096
+#define SIFT_DEFAULT_WAL_BURST_BYTES	((uint64) 16 * 1024 * 1024)
+#define SIFT_MAINT_GLOBAL_RSS_CAP		((Size) 256 * 1024 * 1024)
+
+int
+sift_pacer_wal_rate_kbps(uint64 window_wal_bytes, int64 elapsed_ms)
+{
+	SiftPaceDecision d;
+
+	if (sift_maintenance_wal_rate > 0)
+		return sift_maintenance_wal_rate;
+	d = current(telemetry(), false);
+	switch (d.mode)
+	{
+		case SIFT_PACE_FULL:
+			if (elapsed_ms <= 1000 && window_wal_bytes <= SIFT_DEFAULT_WAL_BURST_BYTES)
+				return SIFT_DEFAULT_WAL_BURST_KBPS;
+			return SIFT_DEFAULT_WAL_STEADY_KBPS;
+		case SIFT_PACE_MODERATE:
+			return lerp(SIFT_DEFAULT_WAL_STEADY_KBPS, SIFT_DEFAULT_WAL_STEADY_KBPS / 2, d.share_pm);
+		case SIFT_PACE_THROTTLED:
+		case SIFT_PACE_DEFERRED:
+			return lerp(SIFT_DEFAULT_WAL_STEADY_KBPS / 2, SIFT_DEFAULT_WAL_MIN_KBPS, d.share_pm);
+	}
+	return SIFT_DEFAULT_WAL_STEADY_KBPS;
+}
+
+Size
+sift_maint_worker_budget_bytes(int nparticipants, int noperators)
+{
+	Size		raw = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
+	Size		cap;
+	int			workers;
+	Size		per_worker;
+
+	if (!sift_worker_paced())
+		return sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nparticipants, noperators);
+	cap = Min(raw, SIFT_MAINT_GLOBAL_RSS_CAP);
+	workers = Max(sift_maint_active_workers(), 1);
+	per_worker = cap / ((Size) workers * (Size) Max(nparticipants, 1) * (Size) Max(noperators, 1));
+	return Max(per_worker, Min(raw, SIFT_MEM_MIN_MAINT_BYTES));
 }
 
 #ifdef SIFT_TESTING

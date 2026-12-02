@@ -271,6 +271,11 @@ col/f2/compact/compact.h
 col/f2/compact/dead.c
 col/f2/compact/dead.h
 col/f2/compact/dict.c
+col/f2/compact/hybrid.c
+col/f2/compact/hybrid.h
+col/f2/compact/hybrid_dict.c
+col/f2/compact/hybrid_splice.c
+col/f2/compact/hybrid_write.c
 col/f2/compact/join.c
 col/f2/compact/merge.c
 col/f2/compact/merge.h

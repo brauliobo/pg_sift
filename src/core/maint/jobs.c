@@ -21,7 +21,7 @@ static const struct
 	[SIFT_MK_SLAB_FLUSH] = {"slab_flush", SIFT_TIER_P0, 0},
 	[SIFT_MK_PEND_DEL_FOLD] = {"pend_del", SIFT_TIER_P0, 0},
 	[SIFT_MK_COMPACT_PART] = {"compact_l1", SIFT_TIER_P1, 0},
-	[SIFT_MK_SCOPE_REFRESH] = {"scope_refresh", SIFT_TIER_P1, 0},
+	[SIFT_MK_SCOPE_REFRESH] = {"scope_refresh", SIFT_TIER_P2, 0},
 	[SIFT_MK_BM25_MERGE] = {"bm25_merge", SIFT_TIER_P1, 0},
 	[SIFT_MK_SPLIT_PART] = {"split", SIFT_TIER_P2, 0},
 	[SIFT_MK_MERGE_PART] = {"merge", SIFT_TIER_P2, 0},

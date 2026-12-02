@@ -11,6 +11,7 @@
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/del/slab.h"
 #include "col/f2/part/idx.h"
+#include "col/f2/tid/hash.h"
 #include "col/f2/vacuum/run.h"
 #include "core/compat.h"
 #include "core/hash.h"
@@ -237,18 +238,161 @@ mark_granule(const SiftPart *part, uint32 g, const uint64 *tids, int nrows, cons
 	}
 }
 
+typedef struct HashProbeTarget
+{
+	uint32		bucket;
+	int			ord_idx;
+} HashProbeTarget;
+
+static int
+by_bucket_cmp(const void *a, const void *b)
+{
+	const HashProbeTarget *x = a,
+			   *y = b;
+
+	if (x->bucket != y->bucket)
+		return x->bucket < y->bucket ? -1 : 1;
+	return x->ord_idx < y->ord_idx ? -1 : (x->ord_idx > y->ord_idx);
+}
+
+typedef struct HashMatchHit
+{
+	uint32		granule;
+	uint32		target;
+	uint16		row;
+} HashMatchHit;
+
+static int
+by_gran_target_cmp(const void *a, const void *b)
+{
+	const HashMatchHit *x = a,
+			   *y = b;
+
+	if (x->granule != y->granule)
+		return x->granule < y->granule ? -1 : 1;
+	return x->target < y->target ? -1 : (x->target > y->target);
+}
+
+typedef struct HashMatchCtx
+{
+	const SiftPart *part;
+	const DelOrder *o;
+	const DeadRows *dead_rows;
+	const SiftCdRemapMap *rm;
+	bool	   *done;
+	int			cur_ord;
+	uint64		cur_tid;
+	HashMatchHit *hits;
+	int			nhits;
+	int			cap;
+} HashMatchCtx;
+
+static void
+hash_match_cb(void *arg, uint32 g, uint16 row)
+{
+	HashMatchCtx *ctx = arg;
+	const DelOrder *o = ctx->o;
+
+	if ((ctx->rm != NULL && sift_cd_remap_supersedes(ctx->rm, ctx->part->hdr.part_gen, g, row, ctx->cur_tid)) ||
+		row_dead(ctx->dead_rows, g, row))
+		return;
+	for (int c = ctx->cur_ord; c < o->n && o->recs[o->ord[c]].tid == ctx->cur_tid; c++)
+	{
+		uint32		i = o->ord[c];
+
+		if (ctx->done[i])
+			continue;
+		ctx->done[i] = true;
+		if (ctx->nhits < ctx->cap)
+			ctx->hits[ctx->nhits++] = (HashMatchHit) {g, i, row};
+		break;
+	}
+}
+
+/* Sparse bulk-delete probe via SEC_TID_HASH in bucket order without scanning every granule's _tid chunk. */
+static bool
+locate_via_tid_hash(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const CandSet *cs, bool *done,
+					int remaining, Marks *mk, const DeadRows *dead_rows, const SiftCdRemapMap *rm)
+{
+	const SiftSecDirEntry *se;
+	const DelOrder *o = &cs->order;
+	SiftTidHashHdr hdr;
+	HashProbeTarget *targets;
+	int			nt = 0;
+	SiftTidHashProbe probe = {0};
+	HashMatchCtx ctx = {.part = part,.o = o,.dead_rows = dead_rows,.rm = rm,.done = done,.cap = remaining};
+
+	if (remaining <= 0 || part->hdr.nrows < SIFT_TID_HASH_MIN_ROWS ||
+		(uint64) remaining * 32 >= part->hdr.nrows)
+		return false;
+	se = sift_part_section(part, SEC_TID_HASH);
+	if (se == NULL || se->len < sizeof(hdr))
+		return false;
+	sift_part_read_section_bytes(rel, part, se, 0, sizeof(hdr), &hdr);
+	if (hdr.magic != SIFT_TID_HASH_MAGIC || hdr.nrows != part->hdr.nrows || hdr.log2_buckets == 0 || hdr.log2_buckets > 30)
+		return false;
+	targets = del_array(Max(remaining, 1), sizeof(HashProbeTarget), 0);
+	ctx.hits = del_array(Max(remaining, 1), sizeof(HashMatchHit), 0);
+	for (int k = 0; k < o->n;)
+	{
+		uint64		tid = o->recs[o->ord[k]].tid;
+		int			first_unresolved = -1;
+
+		while (k < o->n && o->recs[o->ord[k]].tid == tid)
+		{
+			if (!done[o->ord[k]] && first_unresolved < 0)
+				first_unresolved = k;
+			k++;
+		}
+		if (first_unresolved >= 0)
+			targets[nt++] = (HashProbeTarget) {sift_tid_hash_bucket(tid, hdr.log2_buckets), first_unresolved};
+	}
+	if (nt == 0)
+	{
+		pfree(targets);
+		return true;
+	}
+	qsort(targets, nt, sizeof(*targets), by_bucket_cmp);
+	probe.hdr = hdr;
+	probe.granule = UINT32_MAX;
+	for (int i = 0; i < nt; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
+		ctx.cur_ord = targets[i].ord_idx;
+		ctx.cur_tid = o->recs[o->ord[ctx.cur_ord]].tid;
+		sift_tid_hash_probe(rel, part, dir, part->hdr.nrows, ctx.cur_tid, &probe, hash_match_cb, &ctx);
+	}
+	if (probe.tids != NULL)
+		pfree(probe.tids);
+	pfree(targets);
+	if (ctx.nhits > 1)
+		qsort(ctx.hits, ctx.nhits, sizeof(*ctx.hits), by_gran_target_cmp);
+	for (int h = 0; h < ctx.nhits; h++)
+	{
+		const SiftPendDelRec *rec = &o->recs[ctx.hits[h].target];
+
+		marks_add(mk, (SiftDvMark) {ctx.hits[h].granule, ctx.hits[h].row, rec->xmax, rec->cmax});
+	}
+	if (ctx.hits != NULL)
+		pfree(ctx.hits);
+	return true;
+}
+
 static void
 locate_ordered(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const CandSet *cs, bool *done, int remaining, Marks *mk,
 			   const DeadRows *dead_rows, const SiftCdRemapMap *rm)
 {
 	const DelOrder *o = &cs->order;
 	uint64		len;
-	const SiftTidIndexEntry *tix = sift_part_read_section(rel, part, SEC_TID_INDEX, &len);
+	const SiftTidIndexEntry *tix;
 	DelHit	   *hits = NULL;
 	int			cap = 0;
 
 	if (rm != NULL)
 		locate_remapped(part, rm, o->recs, o->n, done, mk, dead_rows);
+	if (locate_via_tid_hash(rel, part, dir, cs, done, remaining - mk->n, mk, dead_rows, rm))
+		return;
+	tix = sift_part_read_section(rel, part, SEC_TID_INDEX, &len);
 	if (tix == NULL || len != (uint64) part->hdr.ngranules * sizeof(*tix))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The part has no usable TID index.");
 	for (uint32 g = 0; g < part->hdr.ngranules && mk->n < remaining; g++)
@@ -365,8 +509,213 @@ unresolved_waiting(Relation rel, const SiftPendDelRec *recs, int n, const bool *
 	return k;
 }
 
+typedef struct LockfreePartWork
+{
+	SiftPartDesc orig;
+	SiftPartDesc out;
+	Marks		mk;
+	uint16	   *grows;
+	uint32		ngranules;
+	uint32		orig_stream_len;
+	bool		has_marks;
+	bool		can_append;
+	bool		stream_written;
+} LockfreePartWork;
+
+static void
+release_staged_dvs(Relation rel, const LockfreePartWork *work, int nparts)
+{
+	for (int p = 0; p < nparts; p++)
+		if (work[p].stream_written && work[p].out.dv_blk != InvalidBlockNumber)
+			sift_fsm_release(rel, &(SiftExtent) {work[p].out.dv_blk, work[p].out.dv_nblocks}, 1, InvalidFullTransactionId);
+}
+
+static bool
+lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in,
+				 bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved_out)
+{
+	SiftPartitionEntry entry,
+				now_entry;
+	SiftPartDesc *parts;
+	int			nparts,
+				n,
+				nkeep,
+				nwaiting,
+				nupdated = 0,
+				nrel = 0,
+				resolved = 0,
+				remaining = 0;
+	SiftPendDelRec *recs,
+			   *keep,
+			   *waiting = NULL;
+	bool	   *done;
+	CandSet		cs;
+	SiftU64Set	remapped;
+	SiftCdRemapMap *rm;
+	LockfreePartWork *work;
+	uint64		gen = 0;
+	SiftPartDesc *updated;
+	SiftExtent *rel_ext;
+	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo};
+	MemoryContext part_cx;
+	bool		raced = false;
+
+	if (!sift_manifest_find_entry(rel, part_id, key_lo, &entry) ||
+		entry.l0_slab_blk != InvalidBlockNumber || (fold && entry.pend_del_blk != InvalidBlockNumber))
+		return false;
+	(void) spec;
+	recs = del_array(Max(n_in, 1), sizeof(SiftPendDelRec), 0);
+	if (n_in > 0)
+		memcpy(recs, recs_in, n_in * sizeof(SiftPendDelRec));
+	n = drop_aborted(recs, sift_pend_del_unpair(recs, n_in, 0, &keep, &nkeep));
+	done = del_array(Max(n, 1), sizeof(bool), MCXT_ALLOC_ZERO);
+	rm = sift_cdi_remap_load(rel, &entry);
+	parts = sift_manifest_read_parts(rel, &entry, &nparts);
+	cs = cand_set(recs, n);
+	work = palloc0(Max(nparts, 1) * sizeof(LockfreePartWork));
+	part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift del bulk lockfree part");
+	sift_u64_set_init(&remapped, rm != NULL ? rm->n : 0);
+	for (int i = 0; rm != NULL && i < rm->n; i++)
+		sift_u64_set_add(&remapped, rm->slot[i].part_gen);
+	for (int i = 0; i < n; i++)
+		remaining += !done[i];
+	for (int p = 0; p < nparts && remaining > 0; p++)
+	{
+		MemoryContext outer;
+		SiftPartDesc *d = &parts[p];
+		SiftPart   *part;
+		SiftGranuleDesc *dir;
+		DeadRows	dead_rows = {0};
+		bool		unaborted = false;
+
+		CHECK_FOR_INTERRUPTS();
+		if (!sift_u64_set_has(&remapped, d->part_gen) && !part_may_hold(&cs.order, d, done))
+			continue;
+		outer = MemoryContextSwitchTo(part_cx);
+		part = sift_part_open_desc(rel, d, (uint32) part_id);
+		dir = sift_part_granule_dir(rel, part);
+		work[p].orig = *d;
+		work[p].ngranules = part->hdr.ngranules;
+		work[p].grows = memcpy(MemoryContextAlloc(GetMemoryChunkContext(work), Max(part->hdr.ngranules, 1) * sizeof(uint16)),
+							   granule_rows(dir, part->hdr.ngranules), Max(part->hdr.ngranules, 1) * sizeof(uint16));
+		work[p].mk.cx = GetMemoryChunkContext(work);
+		if (d->dv_blk != InvalidBlockNumber)
+		{
+			work[p].orig_stream_len = sift_dv_stream_len(rel, d->dv_blk);
+			dead_rows.img = sift_dv_image_read(rel, d, work[p].grows, &unaborted);
+		}
+		locate_ordered(rel, part, dir, &cs, done, remaining, &work[p].mk, &dead_rows, rm);
+		if (work[p].mk.n > 0)
+		{
+			work[p].has_marks = true;
+			if (!unaborted && sift_dvd_part_takes(d) && dead_rows.img != NULL && work[p].mk.n <= SIFT_DV_DELTA_MAX_MARKS)
+				work[p].can_append = true;
+			else
+			{
+				SiftDvStream stream;
+				SiftPartDesc *outp = &work[p].out;
+
+				if (gen == 0)
+					gen = sift_manifest_new_gen(rel, nparts - p);
+				stream.dv_gen = gen++;
+				stream.bytes = sift_dv_image_merge(dead_rows.img, work[p].mk.v, work[p].mk.n, d->part_gen, stream.dv_gen, part->hdr.ngranules, work[p].grows, &stream.len);
+				*outp = *d;
+				sift_dv_write_streams(rel, (uint32) part_id, &stream, &outp, 1);
+				work[p].stream_written = true;
+			}
+			resolved += work[p].mk.n;
+			remaining -= work[p].mk.n;
+		}
+		MemoryContextSwitchTo(outer);
+		(void) sift_mem_used(mem);
+		MemoryContextReset(part_cx);
+	}
+	MemoryContextDelete(part_cx);
+	sift_u64_set_free(&remapped);
+	sift_cd_remap_free(rm);
+	nwaiting = unresolved_waiting(rel, recs, n, done, &waiting);
+
+	/* Microsecond validation + atomic DV-tail/manifest swap under SIFT_PART_LOCK_BLKNO */
+	sift_manifest_lock_pair(rel, part_id, part_id, true);
+	if (!sift_manifest_find_entry(rel, part_id, key_lo, &now_entry) ||
+		now_entry.manifest_blk != entry.manifest_blk || now_entry.manifest_gen != entry.manifest_gen ||
+		now_entry.l0_slab_blk != InvalidBlockNumber || (fold && now_entry.pend_del_blk != InvalidBlockNumber) ||
+		now_entry.flags != entry.flags)
+		raced = true;
+	for (int p = 0; !raced && p < nparts; p++)
+		if (work[p].has_marks && work[p].orig.dv_blk != InvalidBlockNumber &&
+			sift_dv_stream_len(rel, work[p].orig.dv_blk) != work[p].orig_stream_len)
+			raced = true;
+	if (raced)
+	{
+		sift_manifest_lock_pair(rel, part_id, part_id, false);
+		release_staged_dvs(rel, work, nparts);
+		return false;
+	}
+	updated = palloc(Max(nparts, 1) * sizeof(*updated));
+	rel_ext = palloc((nparts + 1) * sizeof(*rel_ext));
+	for (int p = 0; p < nparts; p++)
+	{
+		LockfreePartWork *w = &work[p];
+		SiftPartDesc *d = &parts[p];
+
+		if (!w->has_marks)
+			continue;
+		if (w->can_append)
+		{
+			bool		unaborted = false;
+			const SiftDvImage *img = sift_dv_image_read(rel, d, w->grows, &unaborted);
+
+			if (!unaborted && img != NULL && sift_dv_append_delta(rel, d, img, w->mk.v, w->mk.n))
+			{
+				const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
+
+				if ((d->flags & flags) != flags)
+				{
+					updated[nupdated] = *d;
+					updated[nupdated++].flags |= flags;
+				}
+				continue;
+			}
+			{
+				SiftDvStream stream;
+				SiftPartDesc *outp = &updated[nupdated++];
+
+				if (gen == 0)
+					gen = sift_manifest_new_gen(rel, nparts - p);
+				stream.dv_gen = gen++;
+				stream.bytes = sift_dv_image_merge(img, w->mk.v, w->mk.n, d->part_gen, stream.dv_gen, w->ngranules, w->grows, &stream.len);
+				*outp = *d;
+				sift_dv_write_streams(rel, (uint32) part_id, &stream, &outp, 1);
+				if (d->dv_blk != InvalidBlockNumber)
+					rel_ext[nrel++] = (SiftExtent) {d->dv_blk, d->dv_nblocks};
+			}
+		}
+		else if (w->stream_written)
+		{
+			updated[nupdated++] = w->out;
+			if (d->dv_blk != InvalidBlockNumber)
+				rel_ext[nrel++] = (SiftExtent) {d->dv_blk, d->dv_nblocks};
+		}
+	}
+	e.update_parts = updated;
+	e.nupdate = nupdated;
+	e.release = rel_ext;
+	e.nrelease = nrel;
+	if (e.nupdate > 0 || e.nrelease > 0)
+		sift_manifest_commit(rel, &e);
+	if (nkeep > 0)
+		(void) sift_pend_del_append(rel, part_id, key_lo, keep, nkeep);
+	if (nwaiting > 0)
+		(void) sift_pend_del_append(rel, part_id, key_lo, waiting, nwaiting);
+	(void) sift_mem_used(mem);
+	sift_manifest_lock_pair(rel, part_id, part_id, false);
+	*resolved_out = resolved;
+	return true;
+}
+
 static int
-del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem)
+del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem)
 {
 	SiftPartitionEntry entry,
 				locked;
@@ -515,6 +864,36 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	(void) sift_mem_used(mem);
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	return resolved;
+}
+
+#define SIFT_DEL_LOCKFREE_RETRIES 4
+
+static int
+del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem)
+{
+	if (n_in > 0 && spec != NULL)
+	{
+		for (int attempt = 0; attempt < SIFT_DEL_LOCKFREE_RETRIES; attempt++)
+		{
+			SiftPartitionEntry probe;
+			MemoryContext attempt_cx;
+			MemoryContext prev_cx;
+			int			resolved = 0;
+			bool		ok;
+
+			if (!sift_manifest_find_entry(rel, part_id, key_lo, &probe) ||
+				probe.l0_slab_blk != InvalidBlockNumber || (fold && probe.pend_del_blk != InvalidBlockNumber))
+				break;
+			attempt_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift del bulk attempt");
+			prev_cx = MemoryContextSwitchTo(attempt_cx);
+			ok = lockfree_attempt(rel, part_id, key_lo, recs_in, n_in, fold, spec, mem, &resolved);
+			MemoryContextSwitchTo(prev_cx);
+			MemoryContextDelete(attempt_cx);
+			if (ok)
+				return resolved;
+		}
+	}
+	return del_bulk_locked(rel, part_id, key_lo, recs_in, n_in, fold, spec, mem);
 }
 
 /* The rows are located and the vectors made in a context of their own, under the maintenance budget: what a flush of a bulk delete allocates is gone with it, whatever context the caller is in */

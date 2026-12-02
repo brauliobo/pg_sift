@@ -34,7 +34,6 @@ sift_parts_joinable(Relation rel, SiftPart *const *src, int n, bool freeze)
 			ok = false;
 		for (int t = 0; ok && t < lengthof(never); t++)
 			ok = sift_part_section(src[i], never[t]) == NULL;
-		ok = ok && (n == 1 || sift_part_section(src[i], SEC_POINT) == NULL);
 		for (int t = 0; ok && i > 0 && t < lengthof(same); t++)
 		{
 			uint64		b = 0;
@@ -57,6 +56,8 @@ joined_built(const SiftPartDesc *sdesc, int n, uint16 level)
 {
 	bool		all = level > 0;
 
+	if (level >= 2)
+		return SIFT_PART_FLAG_BUILT;
 	for (int i = 0; i < n && all; i++)
 		all = (sdesc[i].flags & SIFT_PART_FLAG_BUILT) != 0;
 	return all ? SIFT_PART_FLAG_BUILT : 0;
@@ -99,72 +100,82 @@ any_tid_hash(SiftPart *const *src, int n)
 	return false;
 }
 
-/* One pass over the addresses of the rows of the joined part, the granule at a time: what each of the two passes of the directory reads */
-static void
-each_address(Relation rel, SiftPart *const *src, int n, const uint32 *first, const SiftGranuleDesc *dir, void (*visit) (void *arg, uint64 tid, const SiftGranuleDesc *gd, uint32 granule, uint32 row),
-			 void *arg)
-{
-	for (int i = 0; i < n; i++)
-	{
-		const SiftGranuleDesc *pdir = sift_part_granule_dir(rel, src[i]);
-
-		for (uint32 g = 0; g < src[i]->hdr.ngranules; g++)
-		{
-			uint64	   *tids = sift_part_read_tids(rel, src[i], pdir, g);
-
-			for (uint32 r = 0; r < dir[first[i] + g].nrows; r++)
-				visit(arg, tids[r], &dir[first[i] + g], first[i] + g, r);
-			pfree(tids);
-		}
-	}
-}
-
-typedef struct HashBuild
-{
-	uint32		log2_buckets;
-	uint32	   *start;
-	SiftTidHashSlotV2 *slots2;
-	SiftTidHashSlotV3 *slots3;
-	bool		v3;
-} HashBuild;
-
-static void
-count_address(void *arg, uint64 tid, const SiftGranuleDesc *gd pg_attribute_unused(), uint32 granule pg_attribute_unused(), uint32 row pg_attribute_unused())
-{
-	HashBuild  *b = arg;
-
-	b->start[sift_tid_hash_bucket(tid, b->log2_buckets) + 1]++;
-}
-
-static void
-place_address(void *arg, uint64 tid, const SiftGranuleDesc *gd, uint32 granule, uint32 row)
-{
-	HashBuild  *b = arg;
-	uint32		idx = b->start[sift_tid_hash_bucket(tid, b->log2_buckets)]++;
-
-	if (b->v3)
-		b->slots3[idx] = (SiftTidHashSlotV3) {(uint32) (gd->row_base + row), granule, sift_tid_hash_fp(tid), 0};
-	else
-		b->slots2[idx] = (SiftTidHashSlotV2) {(uint32) (gd->row_base + row), sift_tid_hash_fp(tid), (uint16) granule};
-}
-
-/* The directory of the joined part as sift_tid_hash_build makes it from the rows, the addresses read from the granules: its entries are the memory it takes, a granule's addresses the rest */
+/* The directory of the joined part built in a single pass over the _tid granules: row buckets and fingerprints are buffered once so _tid is never read twice */
 static char *
 join_tid_hash(Relation rel, SiftPart *const *src, int n, const uint32 *first, const SiftGranuleDesc *dir, uint32 ng, uint64 nrows, uint64 *len)
 {
 	SiftTidHashHdr *hdr = sift_tid_hash_alloc(nrows, ng, false, len);
 	uint32		nb = UINT32_C(1) << hdr->log2_buckets;
-	HashBuild	b = {.log2_buckets = hdr->log2_buckets,.start = (uint32 *) (hdr + 1),.v3 = hdr->version == SIFT_TID_HASH_VER_V3};
+	uint32		log2_buckets = hdr->log2_buckets;
+	uint32	   *start = (uint32 *) (hdr + 1);
+	const bool	v3 = hdr->version == SIFT_TID_HASH_VER_V3;
+	/* check-memory: allow single-pass bucket/fp staging for one joined part */
+	uint32	   *row_bkts = MemoryContextAllocHuge(CurrentMemoryContext, Max(nrows, 1) * sizeof(uint32));
+	/* check-memory: allow single-pass bucket/fp staging for one joined part */
+	uint16	   *row_fps = MemoryContextAllocHuge(CurrentMemoryContext, Max(nrows, 1) * sizeof(uint16));
+	uint64		pos = 0;
 
-	if (b.v3)
-		b.slots3 = (SiftTidHashSlotV3 *) (b.start + nb + 1);
-	else
-		b.slots2 = (SiftTidHashSlotV2 *) (b.start + nb + 1);
-	each_address(rel, src, n, first, dir, count_address, &b);
+	for (int i = 0; i < n; i++)
+	{
+		SiftGranuleDesc *pdir = sift_part_granule_dir(rel, src[i]);
+
+		for (uint32 g = 0; g < src[i]->hdr.ngranules; g++)
+		{
+			uint64	   *tids = sift_part_read_tids(rel, src[i], pdir, g);
+			uint32		gr_rows = dir[first[i] + g].nrows;
+
+			for (uint32 r = 0; r < gr_rows; r++)
+			{
+				uint32		bkt = sift_tid_hash_bucket(tids[r], log2_buckets);
+
+				row_bkts[pos] = bkt;
+				row_fps[pos] = sift_tid_hash_fp(tids[r]);
+				start[bkt + 1]++;
+				pos++;
+			}
+			pfree(tids);
+		}
+		pfree(pdir);
+	}
 	for (uint32 k = 0; k < nb; k++)
-		b.start[k + 1] += b.start[k];
-	each_address(rel, src, n, first, dir, place_address, &b);
-	sift_tid_hash_restore_offsets(b.start, nb);
+		start[k + 1] += start[k];
+	if (v3)
+	{
+		SiftTidHashSlotV3 *slots3 = (SiftTidHashSlotV3 *) (start + nb + 1);
+
+		for (uint32 g = 0; g < ng; g++)
+		{
+			uint64		base = dir[g].row_base;
+
+			for (uint32 r = 0; r < dir[g].nrows; r++)
+			{
+				uint64		p = base + r;
+				uint32		idx = start[row_bkts[p]]++;
+
+				slots3[idx] = (SiftTidHashSlotV3) {(uint32) p, g, row_fps[p], 0};
+			}
+		}
+	}
+	else
+	{
+		SiftTidHashSlotV2 *slots2 = (SiftTidHashSlotV2 *) (start + nb + 1);
+
+		for (uint32 g = 0; g < ng; g++)
+		{
+			uint64		base = dir[g].row_base;
+
+			for (uint32 r = 0; r < dir[g].nrows; r++)
+			{
+				uint64		p = base + r;
+				uint32		idx = start[row_bkts[p]]++;
+
+				slots2[idx] = (SiftTidHashSlotV2) {(uint32) p, row_fps[p], (uint16) g};
+			}
+		}
+	}
+	pfree(row_bkts);
+	pfree(row_fps);
+	sift_tid_hash_restore_offsets(start, nb);
 	return (char *) hdr;
 }
 

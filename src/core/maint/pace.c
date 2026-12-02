@@ -191,27 +191,35 @@ sift_standby_horizon_heartbeat(void)
 																	 GetOldestNonRemovableTransactionId(NULL)));
 }
 
-/* The WAL a paced worker wrote since it began is held to sift.maintenance_wal_rate: it sleeps, interruptibly, for what it is ahead of the rate */
+/* The WAL a paced worker wrote since it began is held to sift.maintenance_wal_rate (or the adaptive default ceiling when 0): it sleeps, interruptibly, for what it is ahead of the rate */
+static uint64 wal_base;
+static TimestampTz wal_t0;
+
 static void
 wal_pace(void)
 {
-	static uint64 wal_base;
-	static TimestampTz t0;
 	int64		wait;
 
-	if (sift_maintenance_wal_rate <= 0)
-		return;
-	if (t0 == 0)
+	if (wal_t0 == 0)
 	{
-		t0 = GetCurrentTimestamp();
+		wal_t0 = GetCurrentTimestamp();
 		wal_base = pgWalUsage.wal_bytes;
 		return;
 	}
-	while ((wait = sift_f2_wal_deficit_ms(pgWalUsage.wal_bytes - wal_base, sift_maintenance_wal_rate, (GetCurrentTimestamp() - t0) / 1000)) > 0)
-		sift_wait(SIFT_WAIT_MAINT_PACE, (long) Min(wait, 1000));
-	if (GetCurrentTimestamp() - t0 > (TimestampTz) SIFT_F2_PACE_WINDOW_SECS * USECS_PER_SEC)
+	for (;;)
 	{
-		t0 = GetCurrentTimestamp();
+		uint64		wal_bytes = pgWalUsage.wal_bytes - wal_base;
+		int64		elapsed_ms = Max((GetCurrentTimestamp() - wal_t0) / 1000, 0);
+		int			kbps = sift_pacer_wal_rate_kbps(wal_bytes, elapsed_ms);
+
+		wait = sift_f2_wal_deficit_ms(wal_bytes, kbps, elapsed_ms);
+		if (wait <= 0)
+			break;
+		sift_wait(SIFT_WAIT_MAINT_PACE, (long) Min(wait, 1000));
+	}
+	if (GetCurrentTimestamp() - wal_t0 > (TimestampTz) SIFT_F2_PACE_WINDOW_SECS * USECS_PER_SEC)
+	{
+		wal_t0 = GetCurrentTimestamp();
 		wal_base = pgWalUsage.wal_bytes;
 	}
 }
@@ -224,6 +232,8 @@ sift_f2_pace_reset(void)
 {
 	charged = 0;
 	owed = 0;
+	wal_t0 = 0;
+	wal_base = 0;
 }
 
 void

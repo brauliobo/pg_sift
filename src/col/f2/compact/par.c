@@ -29,8 +29,8 @@
 /* A participant is worth this many granules of the inputs: a group of fewer than two granules for each is compacted by one */
 #define SIFT_COMPACT_PAR_MIN_GRANULES	2
 
-/* The shares of the granules are this many for each participant, so that one that is slow does not keep the others waiting for a fourth of the list */
-#define SIFT_COMPACT_PAR_SHARES			2
+/* One share per participant aligned sequentially so parallel shares avoid 2 * nworkers fragmentation. */
+#define SIFT_COMPACT_PAR_SHARES			1
 
 typedef struct CompactParShared
 {
@@ -362,5 +362,29 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 	for (uint32 s = 0; s < nshares; s++)
 		res_add(res, &slot_at(ldr->parts, cap, s)->res);
 	sift_par_end(ldr);
+	if (stopped == 0 && *nout > SIFT_L2_TARGET_PARTS)
+	{
+		int		   *slots = palloc(*nout * sizeof(int));
+
+		for (int tier = 0; tier < 2; tier++)
+		{
+			int			cnt = 0;
+
+			for (int i = 0; i < *nout; i++)
+				if ((*out)[i].nrows > 0 && (((*out)[i].flags & SIFT_PART_FLAG_TIME_COLD) != 0) == tier)
+					slots[cnt++] = i;
+			if (cnt > SIFT_L2_TARGET_PARTS)
+				sift_compact_join_outputs(rel, part_id, *out, slots, cnt, spec_of(rel), cut, bounds_hold, horizon, res);
+		}
+		pfree(slots);
+		{
+			int			live = 0;
+
+			for (int i = 0; i < *nout; i++)
+				if ((*out)[i].nrows > 0)
+					(*out)[live++] = (*out)[i];
+			*nout = live;
+		}
+	}
 	return stopped != 0 ? SIFT_COMPACT_PAR_UNSETTLED : SIFT_COMPACT_PAR_DONE;
 }
