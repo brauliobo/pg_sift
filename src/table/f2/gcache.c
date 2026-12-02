@@ -1,7 +1,7 @@
 /*
  * table/f2/gcache.c - the point cache of a sift_table (f2_gcache.h) and the lookup of a row by address through it.
  *
- * check-memory: allow-allocs the cache holds at most SIFT_F2_GCACHE_MAX_GRANULES granules and SIFT_F2_GCACHE_MAX_FRAMES frames, and the budget of core/cachebudget.h bounds what they hold
+ * check-memory: allow-allocs the granule and frame caches are bounded by sift.backend_cache_kb and core/cachebudget.h
  */
 #include "postgres.h"
 
@@ -28,6 +28,7 @@ typedef struct GEntry
 	GKey		key;
 	uint32		relhash;		/* sift_f2_rel_hash of the relation, taken when the granule is cached */
 	SiftF2GranuleBuf *gb;
+	Size		bytes;
 	uint64		tick;
 	dlist_node	lru;			/* the least recently used first: the order of the ticks */
 } GEntry;
@@ -49,6 +50,7 @@ register_invalidator(void)
 static HTAB *gcache = NULL;
 static MemoryContext gcache_cx = NULL;
 static dlist_head gcache_lru = DLIST_STATIC_INIT(gcache_lru);
+static Size gcache_cached_bytes = 0;
 
 /* The least recently used granule that no scan holds */
 static GEntry *
@@ -71,6 +73,7 @@ drop_entry(GEntry *e)
 {
 	GKey		key = e->key;
 
+	gcache_cached_bytes -= Min(gcache_cached_bytes, e->bytes);
 	dlist_delete(&e->lru);
 	sift_f2_gbuf_unref(e->gb);
 	hash_search(gcache, &key, HASH_REMOVE, NULL);
@@ -126,7 +129,7 @@ gcache_init(void)
 
 	gcache_cx = sift_cache_create_context("sift cache f2 table granules");
 	ctl.hcxt = gcache_cx;
-	gcache = hash_create("sift cache f2 table granules", SIFT_F2_GCACHE_MAX_GRANULES * 2, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	gcache = hash_create("sift cache f2 table granules", 128, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	sift_cache_register(&gcache_kind);
 	register_invalidator();
 }
@@ -171,17 +174,6 @@ granule_bytes(const SiftF2GranuleBuf *gb)
 	return n;
 }
 
-static Size
-gcache_bytes(void)
-{
-	Size		n = 0;
-	dlist_iter	it;
-
-	dlist_foreach(it, &gcache_lru)
-		n += granule_bytes(dlist_container(GEntry, lru, it.cur)->gb);
-	return n;
-}
-
 SiftF2GranuleBuf *
 sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g)
 {
@@ -189,7 +181,7 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	GEntry	   *e;
 	SiftF2GranuleBuf *gb;
 	Size		limit = (Size) sift_backend_cache_kb * 1024 / 2;
-	Size		bytes;
+	Size		entry_bytes;
 
 	if (gcache == NULL)
 		gcache_init();
@@ -197,6 +189,10 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	e = pin->uncached ? NULL : hash_search(gcache, &key, HASH_FIND, NULL);
 	if (e != NULL && e->gb->pin == pin)
 	{
+		Size		now_bytes = granule_bytes(e->gb);
+
+		gcache_cached_bytes = gcache_cached_bytes - Min(gcache_cached_bytes, e->bytes) + now_bytes;
+		e->bytes = now_bytes;
 		e->tick = sift_cache_tick();
 		dlist_move_tail(&gcache_lru, &e->lru);
 		return sift_f2_gbuf_ref(e->gb);
@@ -205,19 +201,16 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	if (e != NULL)
 		drop_entry(e);
 	gb = sift_f2_gbuf_load_lazy(rel, store, pin, g, CurrentMemoryContext);
-	bytes = gcache_bytes();
-	while (sift_backend_cache_kb != 0 && (hash_get_num_entries(gcache) >= SIFT_F2_GCACHE_MAX_GRANULES || bytes > limit))
+	entry_bytes = granule_bytes(gb);
+	while (sift_backend_cache_kb != 0 && gcache_cached_bytes + entry_bytes > limit)
 	{
 		GEntry	   *v = victim();
-		Size		vb;
 
 		if (v == NULL)
 			break;
-		vb = granule_bytes(v->gb);
 		drop_entry(v);
-		bytes -= Min(bytes, vb);
 	}
-	if (sift_backend_cache_kb == 0 || pin->uncached || hash_get_num_entries(gcache) >= SIFT_F2_GCACHE_MAX_GRANULES || bytes > limit)
+	if (sift_backend_cache_kb == 0 || pin->uncached || gcache_cached_bytes + entry_bytes > limit)
 	{
 		MemoryContextSetParent(gb->cx, TopTransactionContext);
 		return gb;
@@ -226,8 +219,10 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	gb->cached = true;
 	e = hash_search(gcache, &key, HASH_ENTER, NULL);
 	e->gb = sift_f2_gbuf_ref(gb);
+	e->bytes = entry_bytes;
 	e->relhash = sift_f2_rel_hash(rel);
 	e->tick = sift_cache_tick();
+	gcache_cached_bytes += entry_bytes;
 	dlist_push_tail(&gcache_lru, &e->lru);
 	sift_cache_commit();
 	return gb;
@@ -247,8 +242,9 @@ typedef struct FEntry
 	FKey		key;
 	uint32		relhash;
 	uint64		tick;
+	Size		bytes;
 	uint32	   *off;			/* strings: nstr + 1 offsets into bytes */
-	char	   *bytes;
+	char	   *bytes_buf;
 	uint32		nstr;
 	double	   *f8;				/* doubles: SIFT_FRAME_ROWS values */
 	dlist_node	lru;
@@ -268,17 +264,31 @@ struct SiftF2Frame
 static HTAB *fcache = NULL;
 static MemoryContext fcache_cx = NULL;
 static dlist_head fcache_lru = DLIST_STATIC_INIT(fcache_lru);
+static Size fcache_cached_bytes = 0;
+
+static Size
+frame_entry_bytes(const FEntry *e)
+{
+	Size		n = sizeof(FEntry);
+
+	if (e->f8 != NULL)
+		n += SIFT_FRAME_ROWS * sizeof(double);
+	else if (e->off != NULL)
+		n += (Size) (e->nstr + 1) * sizeof(uint32) + (Size) e->off[e->nstr];
+	return n;
+}
 
 static void
 fdrop_entry(FEntry *e)
 {
 	FKey		key = e->key;
 
+	fcache_cached_bytes -= Min(fcache_cached_bytes, e->bytes);
 	dlist_delete(&e->lru);
-	if (e->bytes != NULL)
+	if (e->bytes_buf != NULL)
 	{
 		sift_cache_free(e->off);
-		sift_cache_free(e->bytes);
+		sift_cache_free(e->bytes_buf);
 	}
 	if (e->f8 != NULL)
 		sift_cache_free(e->f8);
@@ -340,7 +350,7 @@ fcache_init(void)
 
 	fcache_cx = sift_cache_create_context("sift cache f2 table frames");
 	ctl.hcxt = fcache_cx;
-	fcache = hash_create("sift cache f2 table frames", SIFT_F2_GCACHE_MAX_FRAMES * 2, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	fcache = hash_create("sift cache f2 table frames", 256, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	sift_cache_register(&fcache_kind);
 	register_invalidator();
 }
@@ -388,15 +398,21 @@ frame_get(Relation rel, const SiftF2GranuleBuf *gb, SiftCellKind kind, const FKe
 		sift_granule_frame_f8(&gb->view, key->col, key->frame, made.f8);
 	}
 	else
-		made.nstr = (uint32) sift_granule_frame_str(&gb->view, key->col, key->frame, &made.off, &made.bytes);
+		made.nstr = (uint32) sift_granule_frame_str(&gb->view, key->col, key->frame, &made.off, &made.bytes_buf);
 	MemoryContextSwitchTo(old);
-	while (hash_get_num_entries(fcache) >= SIFT_F2_GCACHE_MAX_FRAMES && fcache_evict_one())
-		;
+	made.bytes = frame_entry_bytes(&made);
+	{
+		Size		limit = (Size) sift_backend_cache_kb * 1024 / 2;
+
+		while (fcache_cached_bytes + made.bytes > limit && fcache_evict_one())
+			;
+	}
 	e = hash_search(fcache, key, HASH_ENTER, NULL);
 	made.key = *key;
 	made.relhash = sift_f2_rel_hash(rel);
 	made.tick = sift_cache_tick();
 	*e = made;
+	fcache_cached_bytes += e->bytes;
 	dlist_push_tail(&fcache_lru, &e->lru);
 	sift_cache_commit();
 	return e;
@@ -443,7 +459,7 @@ frame_copy(SiftF2Frame *f, const FEntry *e)
 	else
 	{
 		f->off = memcpy(MemoryContextAlloc(f->cx, (e->nstr + 1) * sizeof(uint32)), e->off, (e->nstr + 1) * sizeof(uint32));
-		f->bytes = memcpy(MemoryContextAlloc(f->cx, Max(e->off[e->nstr], 1)), e->bytes, e->off[e->nstr]);
+		f->bytes = memcpy(MemoryContextAlloc(f->cx, Max(e->off[e->nstr], 1)), e->bytes_buf, e->off[e->nstr]);
 	}
 	f->key = e->key;
 	f->valid = true;
@@ -465,7 +481,7 @@ frame_of(Relation rel, const SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, 
 		if (keep == NULL)
 		{
 			*off = e->off;
-			*bytes = e->bytes;
+			*bytes = e->bytes_buf;
 			*f8 = e->f8;
 			return true;
 		}

@@ -537,6 +537,8 @@ cd_read_newer(SiftColDeltaLog *l, const SiftColDeltaPageReader *reader, const Si
  * first of them and the newest of those is the page it was, so the records of the log stay and only what the chain gained is read and indexed. Pages are only ever added to the
  * newest end of a chain, and a chain that was folded or rewritten is made of pages of other generations. The slot is the current memory context.
  */
+static bool cd_entries_fit(uint32 npages, const SiftColDeltaDirEntry *ent);
+
 static bool
 cd_extend(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 {
@@ -557,8 +559,12 @@ cd_extend(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 	if (!sift_col_delta_anchor_sane(&a) || (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 || a.npages < held ||
 		sift_cddir_chain_entries(&a, &reader, 0, &ent, &dir_blks, &ndir) != NULL)
 		return false;
-	if (!sift_col_delta_log_fits(&a))
+	if (!cd_entries_fit(a.npages, ent))
+	{
+		pfree(ent);
+		pfree(dir_blks);
 		return false;
+	}
 	now = palloc(BLCKSZ);
 	if (!cd_read_newer(l, &reader, ent, a.npages, now))
 		return false;
@@ -609,10 +615,78 @@ cd_hit(Relation rel, const SiftPartitionEntry *entry, Slot *s, uint64 appends)
 #define LOG_BYTES_PER_ROW		100				/* its place, its links, its slot of the index and the record it was */
 #define LOG_BYTES_PER_PAGE		(BLCKSZ + LOG_ROWS_PER_PAGE * LOG_BYTES_PER_ROW)
 
-bool
-sift_col_delta_log_fits(const SiftColDeltaAnchor *anchor)
+typedef struct FitsMemo
 {
-	return anchor->npages <= Max(SIFT_CDDIR_FLAT_PAGES, (uint64) sift_backend_cache_kb * 1024 / (4 * LOG_BYTES_PER_PAGE));
+	RelFileLocator loc;
+	uint64		part_id;
+	BlockNumber head_blk;
+	uint32		npages;
+	uint64		appends;
+	uint64		budget;
+	bool		fits;
+	bool		valid;
+} FitsMemo;
+
+static FitsMemo fits_memo[4];
+static uint32 fits_memo_next = 0;
+
+static bool
+cd_entries_fit(uint32 npages, const SiftColDeltaDirEntry *ent)
+{
+	uint64		budget = (uint64) sift_backend_cache_kb * 1024 / 4;
+	uint64		rows = 0;
+
+	for (uint32 i = 0; i < npages; i++)
+		rows += ent[i].nrecs;
+	return (uint64) npages * BLCKSZ + rows * LOG_BYTES_PER_ROW <= budget;
+}
+
+bool
+sift_col_delta_log_fits(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor)
+{
+	uint64		budget = (uint64) sift_backend_cache_kb * 1024 / 4;
+	uint64		appends;
+	SiftColDeltaDiskReader d;
+	SiftColDeltaPageReader reader;
+	SiftColDeltaDirEntry *ent;
+	BlockNumber *dir_blks;
+	int			ndir;
+	bool		fits;
+
+	if (anchor->npages <= SIFT_CDDIR_FLAT_PAGES)
+		return true;
+	if ((uint64) anchor->npages * BLCKSZ > budget)
+		return false;
+	if (anchor->npages <= budget / LOG_BYTES_PER_PAGE)
+		return true;
+	if ((anchor->flags & SIFT_CDLA_INDEXED_DIR) == 0)
+		return false;
+	appends = !RecoveryInProgress() ? sift_part_appends(&rel->rd_locator, (uint32) entry->part_id) : 0;
+	if (!RecoveryInProgress())
+	{
+		for (int i = 0; i < 4; i++)
+		{
+			const FitsMemo *m = &fits_memo[i];
+
+			if (m->valid && RelFileLocatorEquals(m->loc, rel->rd_locator) && m->part_id == entry->part_id &&
+				m->head_blk == anchor->delta_head_blkno && m->npages == anchor->npages &&
+				m->appends == appends && m->budget == budget)
+				return m->fits;
+		}
+	}
+	d = (SiftColDeltaDiskReader) {.rel = rel,.part_id = (uint32) entry->part_id};
+	reader = sift_col_delta_disk_reader(&d);
+	if (sift_cddir_chain_entries(anchor, &reader, 0, &ent, &dir_blks, &ndir) != NULL)
+		return false;
+	fits = cd_entries_fit(anchor->npages, ent);
+	pfree(ent);
+	pfree(dir_blks);
+	if (!RecoveryInProgress())
+		fits_memo[fits_memo_next++ & 3] = (FitsMemo) {
+			.loc = rel->rd_locator,.part_id = entry->part_id,.head_blk = anchor->delta_head_blkno,
+			.npages = anchor->npages,.appends = appends,.budget = budget,.fits = fits,.valid = true
+		};
+	return fits;
 }
 
 const SiftColDeltaLog *

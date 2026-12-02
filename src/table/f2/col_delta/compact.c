@@ -14,16 +14,17 @@
 #include "utils/memutils.h"
 #include "common/hashfn.h"
 
+#include "core/memtrack.h"
 #include "table/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/col_delta.h"
 
-/* n entries of width bytes in one allocation, or the error that the chain is too long for one pass */
+/* n entries of width bytes in one huge allocation, or the error that the chain is too long for one pass */
 static void
 chain_bound(Size n, Size width)
 {
-	if (n > MaxAllocSize / width)
+	if (n > MaxAllocHugeSize / width)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a column delta chain is too long to be compacted in one pass"),
-						errdetail("It needs %zu entries of %zu bytes, more than one allocation of %zu bytes holds.", n, width, (Size) MaxAllocSize)));
+						errdetail("It needs %zu entries of %zu bytes, more than one allocation of %zu bytes holds.", n, width, (Size) MaxAllocHugeSize)));
 }
 
 static bool
@@ -134,11 +135,14 @@ blocked_add(SiftColDeltaPass *p, const SiftColDeltaEntryHdr *h)
 	{
 		BlockedRow *old = p->slot;
 		uint32		n = old == NULL ? 0 : p->mask + 1;
+		Size		next = Max((Size) n * 2, 64);
 
-		chain_bound(Max((Size) n * 2, 64), sizeof(BlockedRow));
-		p->mask = Max(n * 2, 64) - 1;
+		if (next > ((Size) 1 << 31))
+			chain_bound(MaxAllocHugeSize, 2);
+		chain_bound(next, sizeof(BlockedRow));
+		p->mask = (uint32) next - 1;
 		/* check-memory: allow a slot for each row that has a record that stays, twice over: what no later record of the row is folded under */
-		p->slot = palloc0(((Size) p->mask + 1) * sizeof(BlockedRow));
+		p->slot = MemoryContextAllocExtended(CurrentMemoryContext, next * sizeof(BlockedRow), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 		for (uint32 i = 0; i < n; i++)
 			if (old[i].used)
 			{
@@ -262,14 +266,17 @@ fate_set(SiftColDeltaCompactPlan *plan, uint32 seq, uint8 fate)
 
 	if (at >= plan->nfate)
 	{
-		uint32		cap = Max(1024, plan->nfate);
+		Size		cap = Max(1024, (Size) plan->nfate);
 
 		while (cap <= at)
 			cap *= 2;
+		if (cap > PG_UINT32_MAX)
+			chain_bound(MaxAllocHugeSize, 2);
+		chain_bound(cap, 1);
 		/* check-memory: allow a nibble for each record of the chain, 1/80 of the bytes of its records */
-		plan->fate = plan->fate != NULL ? repalloc(plan->fate, cap) : palloc(cap);
+		plan->fate = plan->fate != NULL ? repalloc_huge(plan->fate, cap) : MemoryContextAllocHuge(CurrentMemoryContext, cap);
 		memset(plan->fate + plan->nfate, 0, cap - plan->nfate);
-		plan->nfate = cap;
+		plan->nfate = (uint32) cap;
 	}
 	plan->fate[at] = (plan->fate[at] & ~(0xF << (seq % 2 * 4))) | (uint8) (fate << (seq % 2 * 4));
 }
@@ -280,9 +287,9 @@ want_add(SiftColDeltaCompactPlan *plan, Size *cap, uint64 tid)
 	if ((Size) plan->nwant == *cap)
 	{
 		chain_bound(*cap + 1, sizeof(uint64));
-		*cap = Min(Max(64, *cap * 2), MaxAllocSize / sizeof(uint64));
+		*cap = Min(Max(64, *cap * 2), MaxAllocHugeSize / sizeof(uint64));
 		/* check-memory: allow an address for each record that moves, which a writer that has not committed before the horizon made */
-		plan->want = plan->want != NULL ? repalloc(plan->want, sizeof(uint64) * *cap) : palloc(sizeof(uint64) * *cap);
+		plan->want = plan->want != NULL ? repalloc_huge(plan->want, sizeof(uint64) * *cap) : MemoryContextAllocHuge(CurrentMemoryContext, sizeof(uint64) * *cap);
 	}
 	plan->want[plan->nwant++] = tid;
 }
@@ -340,14 +347,24 @@ typedef struct SeenEntry
 #define SH_DEFINE
 #include "lib/simplehash.h"
 
-#define SEEN_PATCH_LIMIT 4096
-
 typedef struct SeenPatches
 {
 	seen_patches_hash *entries;
+	SeenPatch  *fifo;
+	uint32		cap;
+	uint32		fifo_cap;
 	uint32		next;
-	SeenPatch	fifo[SEEN_PATCH_LIMIT];
 } SeenPatches;
+
+static uint32
+seen_patch_budget_cap(void)
+{
+	Size		slice = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4) / 4;
+	Size		per = sizeof(SeenPatch) + sizeof(SeenEntry) * 2;
+	Size		cap = slice / per;
+
+	return (uint32) Min(Max(cap, (Size) 1024), (Size) (MaxAllocSize / sizeof(SeenEntry)) / 2);
+}
 
 /* Losing a witness to eviction leaves an older patch in the chain. */
 static bool
@@ -355,7 +372,7 @@ seen_patch(SeenPatches *seen, SeenPatch key)
 {
 	bool		found;
 
-	if (seen->entries->members == SEEN_PATCH_LIMIT)
+	if (seen->entries->members == seen->cap)
 	{
 		if (seen_patches_lookup(seen->entries, key) != NULL)
 			return true;
@@ -364,8 +381,16 @@ seen_patch(SeenPatches *seen, SeenPatch key)
 	seen_patches_insert(seen->entries, key, &found);
 	if (!found)
 	{
+		if (seen->next >= seen->fifo_cap)
+		{
+			uint32		ncap = Min(Max(seen->fifo_cap * 2, 256), seen->cap);
+
+			/* check-memory: allow witness FIFO bounded by seen->cap from maintenance_work_mem */
+			seen->fifo = seen->fifo ? repalloc(seen->fifo, sizeof(SeenPatch) * ncap) : palloc(sizeof(SeenPatch) * ncap);
+			seen->fifo_cap = ncap;
+		}
 		seen->fifo[seen->next] = key;
-		seen->next = (seen->next + 1) % SEEN_PATCH_LIMIT;
+		seen->next = (seen->next + 1) % seen->cap;
 	}
 	return found;
 }
@@ -415,11 +440,12 @@ walk_record(SeenPatches *seen, SiftColDeltaCompactPlan *plan, Size *want_cap, co
 static void
 walk_back(const SiftColDeltaPageSource *src, SiftColDeltaCompactPlan *plan)
 {
-	SeenPatches *seen = palloc(sizeof(*seen));
+	SeenPatches *seen = palloc0(sizeof(*seen));
 	uint32		end = plan->nrecords;
 	Size		want_cap = 0;
 
-	seen->entries = seen_patches_create(CurrentMemoryContext, SEEN_PATCH_LIMIT, NULL);
+	seen->cap = seen_patch_budget_cap();
+	seen->entries = seen_patches_create(CurrentMemoryContext, Min(seen->cap, 256), NULL);
 	seen->next = 0;
 	for (int i = src->npages - 1; i >= 0; i--)
 	{
@@ -463,6 +489,8 @@ walk_back(const SiftColDeltaPageSource *src, SiftColDeltaCompactPlan *plan)
 		pfree(off);
 	}
 	seen_patches_destroy(seen->entries);
+	if (seen->fifo != NULL)
+		pfree(seen->fifo);
 	pfree(seen);
 	plan->nwant = sort_unique(plan->want, plan->nwant);
 }
@@ -651,18 +679,24 @@ moved_to(const MovedMap *m, uint64 tid, SiftColDeltaEntryHdr *h)
 static void
 moved_map_reserve(MovedMap *m, int nmoved)
 {
-	int			n = m->nmv + Max(nmoved, 1);
+	uint64		need = (uint64) m->nmv + (uint64) Max(nmoved, 1);
+	int			n;
 	uint32		slots;
 	Moved	   *old = m->mv;
 	int			nold = m->nmv;
 
-	chain_bound(n, sizeof(Moved));
+	if (nmoved < 0 || need > (uint64) (PG_INT32_MAX / 2))
+		chain_bound(MaxAllocHugeSize, 2);
+	n = (int) need;
+	chain_bound((Size) n, sizeof(Moved));
 	slots = Max(pg_nextpower2_32(2 * (uint32) n), 32);
-	m->mv = palloc(sizeof(Moved) * n);
+	chain_bound((Size) slots, sizeof(int32));
+	/* check-memory: allow carried address changes of one compaction */
+	m->mv = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(Moved) * (Size) n);
 	if (m->slot != NULL)
 		pfree(m->slot);
 	/* check-memory: allow a slot for each carried address change of one compaction, twice over */
-	m->slot = palloc0(slots * sizeof(int32));
+	m->slot = MemoryContextAllocExtended(CurrentMemoryContext, (Size) slots * sizeof(int32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	m->mask = slots - 1;
 	m->nmv = 0;
 	for (int i = 0; i < nold; i++)

@@ -127,36 +127,74 @@ typedef struct FallbackTid
 {
 	uint64		orig;
 	uint64		cur;
+	bool		used;
 } FallbackTid;
 
-static uint64
-fallback_cur_tid(const FallbackTid *map, int n, uint64 orig, bool *moved)
+typedef struct FallbackTidMap
 {
-	for (int i = 0; i < n; i++)
-		if (map[i].orig == orig)
-		{
-			*moved = true;
-			return map[i].cur;
-		}
+	FallbackTid *slots;
+	uint32		mask;
+	uint32		n;
+} FallbackTidMap;
+
+static inline uint32
+fallback_slot(uint64 orig, uint32 mask)
+{
+	return (uint32) ((orig * UINT64CONST(0x9E3779B97F4A7C15)) >> 32) & mask;
+}
+
+static uint64
+fallback_cur_tid(const FallbackTidMap *m, uint64 orig, bool *moved)
+{
+	if (m->n > 0)
+		for (uint32 i = fallback_slot(orig, m->mask); m->slots[i].used; i = (i + 1) & m->mask)
+			if (m->slots[i].orig == orig)
+			{
+				*moved = true;
+				return m->slots[i].cur;
+			}
 	*moved = false;
 	return orig;
 }
 
 static void
-fallback_set_tid(FallbackTid **map, int *n, int *cap, uint64 orig, uint64 cur)
+fallback_set_tid(FallbackTidMap *m, uint64 orig, uint64 cur)
 {
-	for (int i = 0; i < *n; i++)
-		if ((*map)[i].orig == orig)
+	if ((uint64) (m->n + 1) * 2 > (m->slots == NULL ? 0 : (uint64) m->mask + 1))
+	{
+		FallbackTid *old = m->slots;
+		uint32		nold = old == NULL ? 0 : m->mask + 1;
+		uint32		nnew = Max(nold * 2, 32);
+
+		/* check-memory: allow open-addressing map bounded by fallback items in one transaction */
+		m->slots = palloc0(sizeof(FallbackTid) * (Size) nnew);
+		m->mask = nnew - 1;
+		for (uint32 i = 0; i < nold; i++)
+			if (old[i].used)
+			{
+				uint32		at = fallback_slot(old[i].orig, m->mask);
+
+				while (m->slots[at].used)
+					at = (at + 1) & m->mask;
+				m->slots[at] = old[i];
+			}
+		if (old != NULL)
+			pfree(old);
+	}
+	for (uint32 at = fallback_slot(orig, m->mask);; at = (at + 1) & m->mask)
+	{
+		if (!m->slots[at].used)
 		{
-			(*map)[i].cur = cur;
+			m->slots[at] = (FallbackTid) {orig, cur, true};
+			m->n++;
 			return;
 		}
-	if (*n == *cap)
-	{
-		*cap = Max(16, *cap * 2);
-		*map = *map != NULL ? repalloc(*map, sizeof(FallbackTid) * *cap) : palloc(sizeof(FallbackTid) * *cap);
+		if (m->slots[at].orig == orig)
+		{
+			m->slots[at].cur = cur;
+			return;
+		}
 	}
-	(*map)[(*n)++] = (FallbackTid) {orig, cur};
 }
 
 static void
@@ -199,9 +237,7 @@ fallback_delete_reinsert(Relation rel, SiftF2Store *store, const SiftColDeltaSta
 	MemoryContext rowcx = AllocSetContextCreate(CurrentMemoryContext, "sift col_delta fallback row", ALLOCSET_SMALL_SIZES);
 	SiftCell   *cells = palloc(sizeof(SiftCell) * Max(store->ncols, 1));
 	SiftCell  **elem = store->has_groups ? palloc(sizeof(SiftCell *) * store->ncols) : NULL;
-	FallbackTid *remapped = NULL;
-	int			nremapped = 0,
-				capremapped = 0;
+	FallbackTidMap remapped = {0};
 
 	InitResultRelInfo(rri, rel, 1, NULL, 0);
 	ExecOpenIndices(rri, false);
@@ -226,7 +262,7 @@ fallback_delete_reinsert(Relation rel, SiftF2Store *store, const SiftColDeltaSta
 		CHECK_FOR_INTERRUPTS();
 		memcpy(&h, it->rec, sizeof(h));
 		orig_tid = sift_col_delta_hdr_tid(&h);
-		cur_tid = fallback_cur_tid(remapped, nremapped, orig_tid, &moved);
+		cur_tid = fallback_cur_tid(&remapped, orig_tid, &moved);
 		if (moved)
 			sift_stage_flush(rel);
 		if (!sift_f2_locate_published(rel, store, cur_tid, &loc))
@@ -281,7 +317,7 @@ fallback_delete_reinsert(Relation rel, SiftF2Store *store, const SiftColDeltaSta
 		if (rri->ri_NumIndices > 0)
 			list_free(sift_exec_insert_index_tuples(rri, vslot, estate, false, false, NULL, NIL, false));
 		MemoryContextSwitchTo(old);
-		fallback_set_tid(&remapped, &nremapped, &capremapped, orig_tid, new_tid);
+		fallback_set_tid(&remapped, orig_tid, new_tid);
 		ExecClearTuple(f2slot);
 		ExecClearTuple(vslot);
 		MemoryContextReset(rowcx);
@@ -297,8 +333,8 @@ fallback_delete_reinsert(Relation rel, SiftF2Store *store, const SiftColDeltaSta
 	pfree(cells);
 	if (elem != NULL)
 		pfree(elem);
-	if (remapped != NULL)
-		pfree(remapped);
+	if (remapped.slots != NULL)
+		pfree(remapped.slots);
 }
 
 static SiftColDeltaBatch
