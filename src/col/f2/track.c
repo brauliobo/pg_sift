@@ -38,6 +38,7 @@
 #include "core/dispatch.h"
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
+#include "core/restrict.h"
 #include "core/sift.h"
 #include "core/visibility/visibility.h"
 #include "core/ring.h"
@@ -522,6 +523,8 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, TimestampTz enqueued_a
 
 	if (index->rd_rel->relkind != RELKIND_INDEX || !sift_col_track_on(index) || !index->rd_index->indisready)
 		return SIFT_MSTEP_DONE;
+	if (sift_xid_unassignable())
+		return SIFT_MSTEP_BUSY;
 	/* CIC validation commits before Phase 4 marks the index valid; wait briefly for Phase 4 rather than dropping the job. */
 	if (!index->rd_index->indisvalid)
 		return enqueued_at != 0 && GetCurrentTimestamp() - enqueued_at < INT64CONST(60) * USECS_PER_SEC ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DONE;
