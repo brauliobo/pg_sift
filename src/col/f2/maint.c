@@ -22,11 +22,14 @@
 #include "col/f2/compact/compact.h"
 #include "col/f2/f2.h"
 #include "col/f2/choices.h"
+#include "col/f2/marks.h"
+#include "col/f2/stats.h"
 #include "col/f2/vacuum/run.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/tier/host.h"
 #include "col/granule/int.h"
+#include "col/granule/part/int.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "core/catname.h"
 #include "core/check.h"
@@ -41,6 +44,7 @@
 #include "core/memtrack.h"
 #include "core/meta_peek.h"
 #include "core/ops.h"
+#include "core/page_io.h"
 #include "core/sql/sql.h"
 #include "core/worker.h"
 
@@ -218,18 +222,6 @@ f2_shrink_history(FunctionCallInfo fcinfo)
 	return sift_result_row(fcinfo, v, nulls);
 }
 
-/* The bytes of the cubes of a part (SEC_PREAGG) and its granules that have cells in them */
-static void
-preagg_cubes(Relation index, const SiftPart *part, int64 *bytes, int64 *units)
-{
-	const SiftSecDirEntry *sec = sift_part_section(part, SEC_PREAGG);
-	const SiftGranuleDesc *dir = sift_part_granule_dir(index, part);
-
-	*bytes += sec != NULL ? (int64) sec->len : 0;
-	for (uint32 g = 0; g < part->hdr.ngranules; g++)
-		*units += (dir[g].flags & SIFT_GDESC_HAS_PREAGG) != 0;
-}
-
 typedef struct F2IndexTally
 {
 	int64		granules;
@@ -240,15 +232,27 @@ typedef struct F2IndexTally
 static bool
 index_info_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np, void *arg)
 {
-	F2IndexTally  *info = arg;
+	F2IndexTally *info = arg;
 
 	for (int p = 0; p < np; p++)
 	{
-		SiftPart   *part = sift_part_open_desc(rel, &pd[p], (uint32) e->part_id);
+		SiftPart   *part;
+		const SiftSecDirEntry *sec;
+		uint32		ng;
 
-		info->granules += part->hdr.ngranules;
-		if (pd[p].ext_flags & SIFT_PART_EXT_PREAGG)
-			preagg_cubes(rel, part, &info->preagg_bytes, &info->preagg_units);
+		if (pd[p].ngranules > 0 && !(pd[p].ext_flags & SIFT_PART_EXT_PREAGG))
+		{
+			info->granules += pd[p].ngranules;
+			continue;
+		}
+		part = sift_part_open_desc(rel, &pd[p], (uint32) e->part_id);
+		ng = pd[p].ngranules > 0 ? pd[p].ngranules : part->hdr.ngranules;
+		info->granules += ng;
+		if ((pd[p].ext_flags & SIFT_PART_EXT_PREAGG) && (sec = sift_part_section(part, SEC_PREAGG)) != NULL)
+		{
+			info->preagg_bytes += (int64) sec->len;
+			info->preagg_units += (int64) part->hdr.ngranules;
+		}
 	}
 	return true;
 }
@@ -336,7 +340,7 @@ f2_segments(FunctionCallInfo fcinfo)
 	return (Datum) 0;
 }
 
-/* What each leaf holds: its chunks by the way they are coded, and the bytes of them */
+/* What each leaf holds: its chunks by the way they are coded, and the bytes of them and its dictionaries */
 typedef struct LeafCensus
 {
 	int64		nconst,
@@ -344,7 +348,8 @@ typedef struct LeafCensus
 				npack,
 				ncodec,
 				ninline,
-				bytes;
+				bytes,
+				dict_bytes;
 } LeafCensus;
 
 static void
@@ -356,6 +361,45 @@ census_chunk(LeafCensus *lc, const SiftChunkRef *ref)
 	(*count[sift_f2_codec_class(ref)])++;
 }
 
+/* Fallback for small parts without SEC_COL_STATS: read only the granule headers, never the chunk bodies */
+static void
+leaves_from_granule_hdrs(Relation index, const SiftPart *part, int ncols, LeafCensus *lc)
+{
+	const uint32 ng = part->hdr.ngranules;
+	const uint32 nchunks = part->hdr.ncols + 1;
+	const uint32 hdrlen = offsetof(SiftGranuleHeader, chunks) + nchunks * sizeof(SiftChunkRef);
+	const SiftSecDirEntry *gs = sift_part_section(part, SEC_GRANULES);
+	SiftGranuleDesc *dir;
+	SiftByteRange *ranges;
+	char	   *buf;
+
+	if (ng == 0)
+		return;
+	dir = sift_part_granule_dir(index, part);
+	ranges = palloc(ng * sizeof(SiftByteRange));
+	/* check-memory: allow one batch of granule headers (no chunk payloads) */
+	buf = palloc((Size) ng * hdrlen);
+	for (uint32 g = 0; g < ng; g++)
+	{
+		if (gs == NULL || dir[g].data_off + hdrlen > gs->len || hdrlen > dir[g].data_len)
+			SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "Granule %u of the part is outside its section.", g);
+		ranges[g] = (SiftByteRange) {.off = gs->off + dir[g].data_off,.len = hdrlen,.dst_off = g * hdrlen};
+	}
+	sift_part_read_ranges(index, part, ranges, (int) ng, buf, SIFT_IOS_SELECTIVE);
+	for (uint32 g = 0; g < ng; g++)
+	{
+		const SiftGranuleHeader *hdr = (const SiftGranuleHeader *) (buf + (Size) g * hdrlen);
+
+		if (hdr->magic != SIFT_GRANULE_MAGIC || hdr->nchunks != nchunks)
+			SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "Granule %u of the part does not start with its header.", g);
+		for (int c = 0; c < Min((int) hdr->nchunks - 1, ncols); c++)
+			census_chunk(&lc[c], &hdr->chunks[c + 1]);
+	}
+	pfree(ranges);
+	pfree(buf);
+	pfree(dir);
+}
+
 static Datum
 f2_leaves(FunctionCallInfo fcinfo)
 {
@@ -364,7 +408,7 @@ f2_leaves(FunctionCallInfo fcinfo)
 	const SiftColSchema *schema = sift_col_rel(index)->schema;
 	LeafCensus *lc = palloc0(Max(schema->ncols, 1) * sizeof(LeafCensus));
 	SiftManifestRead mr = sift_manifest_read_range(index, NULL, NULL);
-	MemoryContext granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift leaves granule");
+	MemoryContext part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift leaves part");
 
 	InitMaterializedSRF(fcinfo, 0);
 	for (int i = 0; i < mr.n; i++)
@@ -374,29 +418,41 @@ f2_leaves(FunctionCallInfo fcinfo)
 
 		for (int p = 0; p < np; p++)
 		{
+			MemoryContext old = MemoryContextSwitchTo(part_cx);
 			SiftPart   *part = sift_part_open_desc(index, &pd[p], (uint32) mr.entries[i].part_id);
+			const SiftPartDicts *ds = sift_part_dicts(index, part);
+			SiftColStats cs;
 
-			for (uint32 g = 0; g < part->hdr.ngranules; g++)
+			for (int k = 0; ds != NULL && k < ds->n; k++)
+				if (ds->dir[k].col < schema->ncols)
+					lc[ds->dir[k].col].dict_bytes += (int64) ds->dir[k].len;
+			if (sift_part_col_stats(index, part, &cs))
 			{
-				MemoryContext old = MemoryContextSwitchTo(granule_cx);
-				SiftGranuleDesc gd;
-				char	   *rec = sift_part_read_granule(index, part, g, &gd);
-				SiftGranuleView v = sift_granule_open_part(index, part, rec, gd.data_len, &gd);
+				for (int c = 0; c < Min((int) part->hdr.ncols, schema->ncols); c++)
+				{
+					SiftPartColStat st = sift_col_stats_get(&cs, c);
 
-				for (int c = 0; c < Min((int) v.hdr->nchunks - 1, schema->ncols); c++)
-					census_chunk(&lc[c], &v.hdr->chunks[c + 1]);
-				MemoryContextSwitchTo(old);
-				MemoryContextReset(granule_cx);
+					lc[c].nconst += st.chunks[SIFT_F2_CODEC_CONST];
+					lc[c].nfor += st.chunks[SIFT_F2_CODEC_DELTA];
+					lc[c].npack += st.chunks[SIFT_F2_CODEC_PACKED];
+					lc[c].ninline += st.chunks[SIFT_F2_CODEC_INLINE];
+					lc[c].ncodec += st.chunks[SIFT_F2_CODEC_CODED];
+					lc[c].bytes += (int64) st.total_bytes;
+				}
 			}
+			else
+				leaves_from_granule_hdrs(index, part, schema->ncols, lc);
+			MemoryContextSwitchTo(old);
+			MemoryContextReset(part_cx);
 		}
 	}
-	MemoryContextDelete(granule_cx);
+	MemoryContextDelete(part_cx);
 	for (int c = 0; c < schema->ncols; c++)
 	{
 		const SiftColDef *d = &schema->cols[c];
 		Datum		v[11] = {Int32GetDatum(c), CStringGetTextDatum(sift_col_leaf_path(index->rd_att, d)), CStringGetTextDatum(d->kind == SIFT_COLK_SCALAR ? "scalar" : "group"),
 		CStringGetTextDatum(sift_col_leaf_type(index->rd_att, d)), Int64GetDatum(lc[c].nconst), Int64GetDatum(lc[c].nfor), Int64GetDatum(lc[c].npack), Int64GetDatum(lc[c].ncodec),
-		Int64GetDatum(lc[c].ninline), Int64GetDatum(lc[c].bytes), Int64GetDatum(0)};
+		Int64GetDatum(lc[c].ninline), Int64GetDatum(lc[c].bytes), Int64GetDatum(lc[c].dict_bytes)};
 		bool		nulls[11] = {false};
 
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);

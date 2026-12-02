@@ -149,6 +149,7 @@ typedef struct F2Scan
 	const SiftColPrune *zones;	/* the zone tests beyond the predicates (sift_f2_scan_set_zones): a granule one of them rules out is not read */
 	int			nzones;
 	SiftF2GranCounts *grans;	/* not NULL: the granules the scan read and those it ruled out are counted here (sift_f2_scan_count_granules) */
+	uint64		dirty_rows;		/* rows of dirty granules read when grans == NULL */
 	struct SiftPinWin *pinwin;	/* the granules the compute threads of the backend filter and decode: the scan hands them over instead of reading them (col/f2/pin_win.h) */
 	const SiftPinReplayGranule *preloaded;
 } F2Scan;
@@ -281,6 +282,15 @@ sift_f2_pred_exc_has(const PartPreds *pp, uint32 g, const SiftColPred *p)
 {
 	return p->op == SIFT_COLOP_KEY_EXISTS ? sift_f2_exc_has(pp->patch, pp->npatch, g, p->col)
 										  : sift_f2_exc_has(pp->exc, pp->nexc, g, p->col);
+}
+
+static inline void
+f2_note_dirty_granule(F2Scan *s, uint32 nrows)
+{
+	if (s->grans != NULL)
+		s->grans->dirty_rows += nrows;
+	else
+		s->dirty_rows += nrows;
 }
 
 #endif

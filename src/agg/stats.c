@@ -161,6 +161,22 @@ sift_stats_refusal(int why, int lim)
 		pg_atomic_fetch_add_u64(&my_shard(t)->limit[lim], 1);
 }
 
+void
+sift_stats_rollup_miss(Oid rel, const char *slug, bool fixable, int64 scans, int64 units)
+{
+	if (!OidIsValid(rel) || slug == NULL || units <= 0)
+		return;
+	for (int i = 0; i < nmisses; i++)
+		if (misses[i].rel == rel && misses[i].fixable == fixable && strcmp(misses[i].slug, slug) == 0)
+		{
+			misses[i].scans += scans;
+			misses[i].units += units;
+			return;
+		}
+	if (nmisses < STATS_MISSES)
+		misses[nmisses++] = (Miss) {.rel = rel,.slug = slug,.fixable = fixable,.scans = scans,.units = units};
+}
+
 static void
 put_row(ReturnSetInfo *rsi, const char *name, int64 value)
 {

@@ -644,6 +644,8 @@ begin_granule(SiftF2Pull *p)
 	p->tids = tids;
 	if (dg != NULL)
 		any_dead = sift_dv_mask64(dg, p->snap, dead) > 0;
+	if (any_dead)
+		p->stats.dirty_rows += p->n;
 	finish_live(p, any_dead ? dead : NULL);
 	if (p->spec.ngroups > 0)
 		begin_layout(p);

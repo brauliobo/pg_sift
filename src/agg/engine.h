@@ -707,6 +707,7 @@ typedef struct SiftAggScanStats
 	uint64		heap_vet_rows;
 	uint64		log_vet_rows;
 	uint64		heap_rows_dead;
+	uint64		dirty_rows;
 	uint64		grans_preagg;	/* granules answered from their pre-aggregates (col/f2/agg/preagg.h) */
 	uint64		grans_preagg_delta;	/* ... of them, those corrected for dead rows */
 	uint64		grans_preagg_super;	/* the groups of them answered as one from the summary of the group */

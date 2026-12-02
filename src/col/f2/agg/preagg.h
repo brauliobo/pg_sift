@@ -32,6 +32,7 @@ extern bool sift_agg_preagg_count(const SiftAggSpec *spec, SiftAggGroup *group, 
 /* The groups the cells of the granules go into from now on: a participant of a parallel run folds into the state of the morsel it takes */
 extern void sift_agg_preagg_set_group(SiftAggPreagg *pa, SiftAggGroup *g);
 extern void sift_agg_preagg_end(SiftAggPreagg *pa);
+extern void sift_agg_preagg_finish(SiftAggPreagg *pa, const SiftAggSpec *spec, Relation index, bool elig, uint64 scanned);
 /* Whether every row of the granule is known to the snapshot without a look at the row: the heap pages of a sift_col index are all-visible, the inserters of a sift_table are settled */
 extern bool sift_agg_preagg_rows_known(const SiftAggVet *vet, AggVisMap *vis, const SiftF2GranOffer *o);
 /* The state of the aggregate a from the measure of a cell */

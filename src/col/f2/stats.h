@@ -34,9 +34,11 @@ typedef struct SiftPartColStat
 	uint32		est_ndv;
 	uint16		dominant_enc;	/* the encoding that took most of total_bytes */
 	uint16		flags;			/* SIFT_COLSTAT_* */
+	uint32		chunks[5];		/* chunk counts by SiftF2CodecClass */
+	uint32		pad;
 } SiftPartColStat;
 
-StaticAssertDecl(sizeof(SiftPartColStat) == 16, "SiftPartColStat must be 16 bytes");
+StaticAssertDecl(sizeof(SiftPartColStat) == 40, "SiftPartColStat must be 40 bytes");
 
 /* A section that passed sift_col_stats_open: pointers into its bytes */
 typedef struct SiftColStats
@@ -80,8 +82,8 @@ typedef struct SiftColStatsBuilder SiftColStatsBuilder;
 
 extern SiftColStatsBuilder *sift_col_stats_begin(uint16 ncols);
 
-/* The chunk of column c of one granule: its rows, the NULL ones, the bytes it takes, the encoding it is in */
-extern void sift_col_stats_granule(SiftColStatsBuilder *b, int c, uint32 nrows, uint32 nnull, uint32 chunk_bytes, uint16 enc);
+/* The chunk of column c of one granule: its rows, the NULL ones, the bytes it takes, the encoding it is in, and its SiftF2CodecClass */
+extern void sift_col_stats_granule(SiftColStatsBuilder *b, int c, uint32 nrows, uint32 nnull, uint32 chunk_bytes, uint16 enc, uint8 codec_class);
 
 /* The values of column c: each distinct one counts once; a column held as a dictionary reports its entries (exact: no value is repeated) */
 extern SiftNdvSketch *sift_col_stats_ndv(SiftColStatsBuilder *b, int c);

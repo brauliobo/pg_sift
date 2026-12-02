@@ -117,7 +117,7 @@ sift_agg_par_node_summary(const SiftAggParNode *pn, SiftAggParSummary *out)
 		.grans_preagg_super = pn->total.grans_preagg_super,.grans_preagg_net = pn->total.grans_preagg_net,.grans_except_read = pn->total.grans_except_read,
 		.point_rows = pn->total.point_rows,.heap_vet_rows = pn->total.heap_vet_rows,.log_vet_rows = pn->total.log_vet_rows,
 		.aio_batches = pn->total.aio_batches,.aio_blocks = pn->total.aio_blocks,
-		.topk_dropped = pn->total.topk_dropped,.workers = pn->total.workers};
+		.topk_dropped = pn->total.topk_dropped,.workers = pn->total.workers,.dirty_rows = pn->total.dirty_rows};
 }
 
 uint64
@@ -389,6 +389,7 @@ sift_agg_par_node_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *
 		work->log_vet_rows = stats->log_vet_rows;
 		work->aio_batches = stats->aio_batches;
 		work->aio_blocks = stats->aio_blocks;
+		work->dirty_rows = stats->dirty_rows;
 		work->workers = 1;
 	}
 	pfree(scan);

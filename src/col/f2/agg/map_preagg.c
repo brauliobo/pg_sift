@@ -7,6 +7,7 @@
 #include "utils/memutils.h"
 
 #include "agg/group/int.h"
+#include "agg/stats.h"
 #include "agg/unnest/cells.h"
 #include "agg/vexpr/str.h"
 #include "col/f2/f2.h"
@@ -44,7 +45,35 @@ struct SiftAggMapPreagg
 	MemoryContext gcx;			/* what a granule reads */
 	AggVisMap	vis;
 	MapBind		pb;
+	Oid			relid;
+	struct
+	{
+		const char *slug;
+		bool		fixable;
+		int64		units;
+	}			misses[8];
+	int			nmisses;
 };
+
+static void
+note_miss(SiftAggMapPreagg *m, Relation rel, const char *slug, bool fixable)
+{
+	if (!OidIsValid(m->relid) && rel != NULL)
+		m->relid = RelationGetRelid(rel);
+	for (int i = 0; i < m->nmisses; i++)
+		if (m->misses[i].fixable == fixable && strcmp(m->misses[i].slug, slug) == 0)
+		{
+			m->misses[i].units++;
+			return;
+		}
+	if (m->nmisses < lengthof(m->misses))
+	{
+		m->misses[m->nmisses].slug = slug;
+		m->misses[m->nmisses].fixable = fixable;
+		m->misses[m->nmisses].units = 1;
+		m->nmisses++;
+	}
+}
 
 /* The function takes apart a map (the cube of its members) or an array of objects or strings (a cube of SIFT_PCUBE_LIST) */
 static bool
@@ -83,6 +112,15 @@ sift_agg_map_preagg_begin(UnRun *u)
 void
 sift_agg_map_preagg_end(SiftAggMapPreagg *m)
 {
+	int64		total_miss = 0;
+
+	for (int i = 0; i < m->nmisses; i++)
+	{
+		sift_stats_rollup_miss(m->relid, m->misses[i].slug, m->misses[i].fixable, 1, m->misses[i].units);
+		total_miss += m->misses[i].units;
+	}
+	if (total_miss > 0)
+		sift_stat_add(SIFT_STAT_UNITS_NO_ROLLUP, total_miss);
 	sift_agg_vis_free(&m->vis);
 	MemoryContextDelete(m->pcx);
 	MemoryContextDelete(m->gcx);
@@ -307,13 +345,40 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	SiftPreaggGran gran;
 	bool		done = false;
 
-	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG) || o->patch != NULL || !sift_agg_group_takes_cells(m->u->pipe->group) ||
-		(m->spec->ext->where != NIL && !o->rows_pass))
+	if (!sift_agg_group_takes_cells(m->u->pipe->group))
 		return false;
+	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG))
+	{
+		note_miss(m, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
+		return false;
+	}
+	if (o->patch != NULL)
+	{
+		note_miss(m, o->rel, "col_delta_patch", false);
+		return false;
+	}
+	if (m->spec->ext->where != NIL && !o->rows_pass)
+	{
+		note_miss(m, o->rel, "pred_not_in_cube", true);
+		return false;
+	}
 	if (!pb->bound || pb->gen != o->desc->part_gen)
 		bind_part(m, o);
-	if (!pb->usable || !sift_agg_preagg_rows_known(&m->u->vet, &m->vis, o) || sift_preagg_dead_rows(o, dead) != 0)
+	if (!pb->usable)
+	{
+		note_miss(m, o->rel, "no_matching_cube", true);
 		return false;
+	}
+	if (!sift_agg_preagg_rows_known(&m->u->vet, &m->vis, o))
+	{
+		note_miss(m, o->rel, "unsettled_visibility", true);
+		return false;
+	}
+	if (sift_preagg_dead_rows(o, dead) != 0)
+	{
+		note_miss(m, o->rel, "dead_rows_in_granule", true);
+		return false;
+	}
 	MemoryContextReset(m->gcx);
 	old = MemoryContextSwitchTo(m->gcx);
 	sift_preagg_gran_read(o->rel, pb->pp, pb->cube, o->g, &gran);
@@ -322,6 +387,8 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		fold_cells(m, &pb->pp->cube[pb->cube], &gran);
 		done = true;
 	}
+	else
+		note_miss(m, o->rel, "granule_skipped", false);
 	MemoryContextSwitchTo(old);
 	m->u->stats->grans_preagg += done;
 	return done;

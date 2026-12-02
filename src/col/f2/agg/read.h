@@ -40,6 +40,7 @@ typedef struct F2AggCtx
 	Buffer		vmbuf;
 	BlockNumber vm_blk;
 	bool		vm_visible;
+	uint64		dirty_rows;
 	SiftXidCache xc;			/* the snapshot, for the column deltas of the partitions */
 } F2AggCtx;
 

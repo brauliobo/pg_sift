@@ -20,6 +20,7 @@
 #include "utils/rel.h"
 #include "utils/timestamp.h"
 
+#include "agg/stats.h"
 #include "col/f2/journal.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delvec_delta.h"
@@ -276,7 +277,12 @@ ask_queue(XactEvent event, void *arg pg_attribute_unused())
 		return;
 	if (event == XACT_EVENT_COMMIT)
 		foreach_ptr(SiftMaintReq, req, asked)
-			(void) sift_maint_enqueue_here(req);
+		{
+			SiftMaintEnq res = sift_maint_enqueue_here(req);
+
+			if (res == SIFT_ENQ_QUEUED || res == SIFT_ENQ_UPGRADED || res == SIFT_ENQ_EVICTED)
+				sift_stat_add(SIFT_STAT_MAINT_ASKS, 1);
+		}
 	MemoryContextReset(asked_cx);
 	asked = NIL;
 	asked_set = NULL;

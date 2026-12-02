@@ -391,8 +391,11 @@ sift_f2_scan_sink_bitmap(F2Scan *s, const SiftColSchema *schema, const SiftDvGra
 	const int	words = (n + 63) / 64;
 
 	if (dg != NULL && sift_dv_mask64(dg, snap, dead) > 0)
+	{
+		f2_note_dirty_granule(s, (uint32) n);
 		for (int w = 0; w < words; w++)
 			live[w] = active[w] & ~dead[w];
+	}
 	else
 		memcpy(live, active, words * sizeof(uint64));
 	sift_f2_call_sink(s, &(SiftF2Batch) {.views = palloc0(schema->ncols * sizeof(ColView)),.live = live,.maybe = maybe,.scores = s->bscores,.part = s->part,.n = n});
@@ -448,6 +451,8 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		dg = sift_f2_pin_dv_granule(rel, pin, g);
 		if (mask == NULL && s->pinwin != NULL && sift_pin_win_take(s->pinwin, rel, s, schema, pin, pp, g, win.decided + (Size) wi * np, px, snap))
 		{
+			if (dg != NULL && dg->ndead > 0)
+				f2_note_dirty_granule(s, dir[g].nrows);
 			F2_GRANS(s, scanned);
 			continue;
 		}

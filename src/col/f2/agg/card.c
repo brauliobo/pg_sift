@@ -7,7 +7,9 @@
 #include "access/relation.h"
 #include "utils/memutils.h"
 
+#include "agg/stats.h"
 #include "col/am.h"
+#include "col/am/int.h"
 #include "core/cachebudget.h"
 #include "core/memtrack.h"
 #include "col/f2/stats.h"
@@ -548,6 +550,11 @@ sift_f2_agg_card_view(Oid relid, bool is_table)
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
 	const CardRel cr = card_rel(rel, is_table);
 
+	if (am_leaf_plan == 0 || plan->checked_plan != am_leaf_plan)
+	{
+		sift_stat_add(SIFT_STAT_LEAF_CHECKED, 1);
+		((SiftPlanSnapshot *) plan)->checked_plan = am_leaf_plan;
+	}
 	if (!sift_plan_card_built(plan, cr.schema_hash))
 	{
 		MemoryContext card_cx = NULL;
@@ -559,6 +566,7 @@ sift_f2_agg_card_view(Oid relid, bool is_table)
 		{
 			card_cx = sift_cache_create_context_in(plan->cx, "sift cache card stats");
 			view = build_view(rel, &cr, plan, card_cx, gens, &ngens);
+			sift_stat_add(SIFT_STAT_LEAF_BUILT, 1);
 		}
 		sift_plan_card_put(plan, view, card_cx, cr.schema_hash, gens, ngens);
 	}

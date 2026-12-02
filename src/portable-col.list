@@ -87,6 +87,9 @@ col/fsst.c
 col/fsst.h
 col/granule/cfilt/kern.c
 col/granule/cfilt/kern.h
+col/granule/cfilt/simd.h
+col/granule/cfilt/simd_neon.c
+col/granule/cfilt/simd_x86.c
 col/hll.c
 col/hll.h
 col/kll.c

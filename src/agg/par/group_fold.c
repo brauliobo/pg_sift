@@ -409,6 +409,7 @@ par_scan_morsel(void *local, const SiftMorsel *m, SiftAggParWorkerStats *st)
 	st->heap_rows_dead += e->stats.heap_rows_dead - e->seen.heap_rows_dead;
 	st->aio_batches += e->stats.aio_batches - e->seen.aio_batches;
 	st->aio_blocks += e->stats.aio_blocks - e->seen.aio_blocks;
+	st->dirty_rows += e->stats.dirty_rows - e->seen.dirty_rows;
 	e->seen = e->stats;
 }
 
