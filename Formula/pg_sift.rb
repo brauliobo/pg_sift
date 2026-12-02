@@ -23,11 +23,15 @@ class PgSift < Formula
   def install
     postgresqls.each do |postgresql|
       args = ["USE_PGXS=1", "PG_CONFIG=#{postgresql.opt_bin}/pg_config"]
-      args << "SIFT_BUILD_DIR=#{buildpath/".sift-build"/postgresql.name}" if build.head?
+      build_dir = buildpath/".sift-build"/postgresql.name
+      pkglibdir = lib/postgresql.name
+      datadir = share/postgresql.name
+      pkgincludedir = include/postgresql.name
+      args << "SIFT_BUILD_DIR=#{build_dir}" if build.head?
       system "make", *args
-      system "make", "install", *args, "pkglibdir=#{lib/postgresql.name}",
-                                      "datadir=#{share/postgresql.name}",
-                                      "pkgincludedir=#{include/postgresql.name}"
+      system "make", "install", *args, "pkglibdir=#{pkglibdir}",
+                                      "datadir=#{datadir}",
+                                      "pkgincludedir=#{pkgincludedir}"
       system "make", "clean", *args unless build.head?
     end
     pkgshare.install "packaging/smoke.sql"
@@ -59,7 +63,11 @@ class PgSift < Formula
         args = ["-X", "-v", "ON_ERROR_STOP=1", "-h", testpath, "-p", port.to_s, "-d", "postgres"]
         control = (share/postgresql.name/"extension/pg_sift.control").read
         extension_version = control.match(/default_version = '([^']+)'/)[1]
-        expected_provider = (extension_version.to_i >= 6) ? "Sift Aggregate" : "SiftAgg"
+        expected_provider = if extension_version.to_i >= 6
+          "Sift Aggregate"
+        else
+          "SiftAgg"
+        end
         system psql, *args, "-v", "from=3.0", "-v", "to=#{extension_version}", "-f", pkgshare/"smoke.sql"
         column_sql = testpath/"column-#{postgresql.name}.sql"
         column_sql.write <<~SQL
