@@ -183,24 +183,31 @@ in_pred(SiftAggCardQuery *o, const ScalarArrayOpExpr *sa, Index relid, const Ind
 	}
 	if (IsA(arr, Const) && !((Const *) arr)->constisnull)
 	{
-		ArrayType  *a = DatumGetArrayTypeP(((Const *) arr)->constvalue);
+		const Datum raw = ((Const *) arr)->constvalue;
+		ArrayType  *a = DatumGetArrayTypeP(raw);
 		Datum	   *elems;
 		bool	   *nulls;
 		int			n;
 		const uint32 first = o->nvals;
 		int64		c;
+		bool		ok = false;
 
-		if (ARR_NDIM(a) > 1 || (uint64) o->nvals + ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a)) > o->cap)
-			return false;
-		sift_agg_array_elems(a, &elems, &nulls, &n);
-		if ((p = pred_add(o, SCP_IN, leaf)) == NULL)
-			return false;
-		for (int i = 0; i < n; i++)
-			if (!nulls[i] && leaf_value(ARR_ELEMTYPE(a), elems[i], &c))
-				o->vals[o->nvals++] = (uint64) c;
-		p->vals = &o->vals[first];
-		p->nvals = o->nvals - first;
-		return true;
+		if (ARR_NDIM(a) <= 1 && (uint64) o->nvals + ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a)) <= o->cap &&
+			(p = pred_add(o, SCP_IN, leaf)) != NULL)
+		{
+			sift_agg_array_elems(a, &elems, &nulls, &n);
+			for (int i = 0; i < n; i++)
+				if (!nulls[i] && leaf_value(ARR_ELEMTYPE(a), elems[i], &c))
+					o->vals[o->nvals++] = (uint64) c;
+			pfree(elems);
+			pfree(nulls);
+			p->vals = &o->vals[first];
+			p->nvals = o->nvals - first;
+			ok = true;
+		}
+		if ((Pointer) a != DatumGetPointer(raw))
+			pfree(a);
+		return ok;
 	}
 	return false;
 }
@@ -216,12 +223,18 @@ null_pred(SiftAggCardQuery *o, const NullTest *nt, Index relid, const IndexOptIn
 uint32
 sift_agg_const_array_len(const Node *e)
 {
-	const ArrayType *a;
+	Datum		raw;
+	ArrayType  *a;
+	uint32		n;
 
 	if (e == NULL || !IsA(e, Const) || ((Const *) e)->constisnull)
 		return 0;
-	a = DatumGetArrayTypeP(((Const *) e)->constvalue);
-	return ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
+	raw = ((Const *) e)->constvalue;
+	a = DatumGetArrayTypeP(raw);
+	n = ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
+	if ((Pointer) a != DatumGetPointer(raw))
+		pfree(a);
+	return n;
 }
 
 /* every equality and every constant list of the clauses fit one array of values: a list holds at most the elements of its array, and the array of values at most what one allocation holds (a list that does not fit is left to the executor) */
@@ -338,10 +351,16 @@ sift_agg_card_rel(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 	sift_agg_card_query(ix != NULL && ix->indpred != NIL && ix->predOK ? ix->indrestrictinfo : rel->baserestrictinfo, rel->relid, ix, &cq);
 	sift_card_estimate(view, &cq.q, &est);
 	if (est.confidence < SIFT_AGG_CARD_TRUST || pg_counted(root, rel, &cq, &est))
+	{
+		pfree(cq.vals);
+		list_free(cq.rest);
 		return false;
+	}
 	if (cq.rest != NIL)
 		rest_sel = clauselist_selectivity(root, cq.rest, 0, JOIN_INNER, NULL);
 	rel->rows = clamp_row_est(est.est_rows * rest_sel);
+	pfree(cq.vals);
+	list_free(cq.rest);
 	return true;
 }
 
@@ -358,6 +377,7 @@ sift_agg_card_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	}
 	sift_agg_card_query(clauses, rel->relid, ix, &cq);
 	sift_card_estimate(view, &cq.q, &est);
+	pfree(cq.vals);
 	*rest = cq.rest;
 	return est.g_total > 0 ? est.g_eff / est.g_total : -1;
 }
@@ -369,6 +389,8 @@ sift_agg_card_undecided(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *
 	SiftCardEst est;
 	double	   *keep;
 	uint32		n;
+	List	   *actual,
+			   *vars;
 
 	if (view == NULL || view->n_sample == 0 || may_leak(root, rel))
 		return NULL;
@@ -384,13 +406,19 @@ sift_agg_card_undecided(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *
 	for (uint32 i = 0; i < n; i++)
 		if (cq.q.preds[i].col < view->ncols)
 			keep[cq.q.preds[i].col] = Max(keep[cq.q.preds[i].col], 1.0 - est.decided[i]);
-	foreach_node(Var, v, pull_var_clause((Node *) extract_actual_clauses(cq.rest, false), PVC_RECURSE_PLACEHOLDERS))
+	actual = extract_actual_clauses(cq.rest, false);
+	vars = pull_var_clause((Node *) actual, PVC_RECURSE_PLACEHOLDERS);
+	foreach_node(Var, v, vars)
 	{
 		const int	leaf = leaf_of(ix, rel->relid, (Node *) v);
 
 		if (leaf >= 0 && (uint32) leaf < view->ncols)
 			keep[leaf] = 1.0;
 	}
+	list_free(vars);
+	list_free(actual);
+	pfree(cq.vals);
+	list_free(cq.rest);
 	return keep;
 }
 
@@ -399,6 +427,7 @@ static double
 own_quals_sel(PlannerInfo *root, RelOptInfo *rel, const Var *v)
 {
 	List	   *own = NIL;
+	double		sel;
 
 	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
 	{
@@ -406,8 +435,11 @@ own_quals_sel(PlannerInfo *root, RelOptInfo *rel, const Var *v)
 
 		if (list_length(vars) == 1 && ((Var *) linitial(vars))->varattno == v->varattno)
 			own = lappend(own, ri);
+		list_free(vars);
 	}
-	return clauselist_selectivity(root, own, 0, JOIN_INNER, NULL);
+	sel = clauselist_selectivity(root, own, 0, JOIN_INNER, NULL);
+	list_free(own);
+	return sel;
 }
 
 /* the microseconds a date or timestamp column spans from lo to hi under the quals of the table on it alone, its rows taken as spread over the span */
@@ -569,8 +601,16 @@ sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix,
 		const double g = key_groups(root, rel, ix, view, &cq.q, strip_relabel(e), rows);
 
 		if (g < 0)
+		{
+			if (cq.vals != NULL)
+				pfree(cq.vals);
+			list_free(cq.rest);
 			return -1;
+		}
 		d[n++] = g;
 	}
+	if (cq.vals != NULL)
+		pfree(cq.vals);
+	list_free(cq.rest);
 	return n == 0 ? 1.0 : sift_card_ndv_multi(d, n, rows, 0);
 }

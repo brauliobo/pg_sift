@@ -23,7 +23,6 @@
 #define SCOPE_COL_DIM		(-3)
 
 #define SCOPE_TOPK_MAX	1000
-#define SCOPE_COLS_MAX		(2 * SIFT_AGG_MAX_KEYS)
 #define SCOPE_DIM_FILTERS_MAX 4
 #define SCOPE_DIM_JOINS_MAX	2
 #define SCOPE_FCLAUSE_ARR_FLAG 0x1000
@@ -79,7 +78,7 @@ typedef struct ScopeSpec
 	int			tie_col;		/* topk: the second ORDER BY leaf (never NULL, an integer or a time), 0: none */
 	bool		tie_desc;
 	int			ncols;
-	int			col[SCOPE_COLS_MAX];
+	int		   *col;
 	List	   *map_meas;
 	int			naggs;
 	SiftAggCall  *agg;
@@ -141,6 +140,7 @@ typedef struct ScopePlan
 	SiftAggSpec	scan_spec;				/* a scan of the facts: its spec and the columns of its tuple */
 	List	   *fact_tlist;
 	int			cap_aggs;
+	int			cap_cols;
 	bool		semi;			/* the pairs are the right side of a semi join: IN or EXISTS over them */
 	bool		outer;			/* the pairs are joined by an outer or an anti join */
 	const char *why;			/* why the pairs side the statement names is not the scope: the first reason a check found (sift.explain_why, arm scope) */

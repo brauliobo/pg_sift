@@ -20,6 +20,7 @@
 #include "utils/memutils.h"
 
 #include "agg/safety.h"
+#include "agg/node_hash.h"
 #include "agg/plan/int.h"
 #include "agg/part_prune.h"
 #include "agg/cost/card.h"
@@ -99,6 +100,8 @@ sift_agg_index_as_parent(PlannerInfo *root, const RelOptInfo *leaf, Index top, c
 
 	*as_parent = *ix;
 	as_parent->indpred = (List *) var_to_top((Node *) ix->indpred, &t);
+	if (t.ok && ix->indexprs != NIL)
+		as_parent->indexprs = (List *) var_to_top((Node *) ix->indexprs, &t);
 	if (!t.ok)
 		return NULL;
 	as_parent->indexkeys = palloc(sizeof(int) * ix->ncolumns);
@@ -251,6 +254,8 @@ typedef struct PartSignature
 	struct PartSignature *next;
 	int			len;
 	bool		alike;
+	List	   *indexprs;
+	List	   *indpred;
 	char		data[FLEXIBLE_ARRAY_MEMBER];
 } PartSignature;
 
@@ -261,14 +266,115 @@ typedef struct PartSignatureGroup
 } PartSignatureGroup;
 
 static void
+sig_append_str(StringInfo sig, const char *s)
+{
+	const int32 len = s != NULL ? (int32) strlen(s) : -1;
+
+	appendBinaryStringInfo(sig, (const char *) &len, sizeof(len));
+	if (len > 0)
+		appendBinaryStringInfo(sig, s, len);
+}
+
+static void
+sig_append_jsonb(const AggPlan *p, const SiftColSchema *schema, StringInfo sig)
+{
+	const uint8 has_first = p->sch.att_first != NULL;
+	const uint8 has_nleaves = p->sch.att_nleaves != NULL;
+	const uint8 has_kinds = p->sch.leaf_kinds != NULL;
+	const uint8 has_hints = p->sch.leaf_hints != NULL;
+	const uint8 has_leaves = p->leaves.schema != NULL;
+
+	appendBinaryStringInfo(sig, (const char *) &p->sch.has_jsonb, sizeof(p->sch.has_jsonb));
+	appendBinaryStringInfo(sig, (const char *) &p->sch.natts, sizeof(p->sch.natts));
+	appendBinaryStringInfo(sig, (const char *) &has_first, sizeof(has_first));
+	if (has_first && p->sch.natts > 0)
+		appendBinaryStringInfo(sig, (const char *) p->sch.att_first, (p->sch.natts + 1) * sizeof(int));
+	appendBinaryStringInfo(sig, (const char *) &has_nleaves, sizeof(has_nleaves));
+	if (has_nleaves && p->sch.natts > 0)
+		appendBinaryStringInfo(sig, (const char *) p->sch.att_nleaves, (p->sch.natts + 1) * sizeof(int));
+	appendBinaryStringInfo(sig, (const char *) &has_kinds, sizeof(has_kinds));
+	if (has_kinds)
+		appendBinaryStringInfo(sig, (const char *) p->sch.leaf_kinds, schema->ncols * sizeof(SiftCellKind));
+	appendBinaryStringInfo(sig, (const char *) &has_hints, sizeof(has_hints));
+	if (has_hints)
+		appendBinaryStringInfo(sig, (const char *) p->sch.leaf_hints, schema->ncols * sizeof(uint8));
+	appendBinaryStringInfo(sig, (const char *) &has_leaves, sizeof(has_leaves));
+	if (has_leaves)
+	{
+		const int	n = p->colrel != NULL ? p->colrel->natts : p->sch.natts;
+
+		appendBinaryStringInfo(sig, (const char *) &n, sizeof(n));
+		if (n > 0 && p->leaves.first != NULL && p->leaves.nleaves != NULL && p->leaves.json != NULL)
+		{
+			appendBinaryStringInfo(sig, (const char *) (p->leaves.first + 1), n * sizeof(int));
+			appendBinaryStringInfo(sig, (const char *) (p->leaves.nleaves + 1), n * sizeof(int));
+			appendBinaryStringInfo(sig, (const char *) (p->leaves.json + 1), n * sizeof(bool));
+		}
+	}
+	for (int i = 0; i < schema->ncols; i++)
+		sig_append_str(sig, schema->cols[i].name);
+}
+
+static void
+sig_append_scope(const AggPlan *p, Relation rel, StringInfo sig)
+{
+	const SiftScopeOps *scope = p->ops != NULL ? p->ops->scope : NULL;
+	const uint8 has_scope = scope != NULL;
+	const uint8 readable = has_scope && scope->readable(rel);
+	const int	nscopes = readable ? scope->nscopes(rel) : 0;
+
+	appendBinaryStringInfo(sig, (const char *) &has_scope, sizeof(has_scope));
+	appendBinaryStringInfo(sig, (const char *) &readable, sizeof(readable));
+	appendBinaryStringInfo(sig, (const char *) &nscopes, sizeof(nscopes));
+	for (int ord = 0; ord < nscopes; ord++)
+	{
+		SiftScopeLayout lay = {0};
+		const uint8 has_lay = scope->layout(rel, ord, &lay);
+
+		appendBinaryStringInfo(sig, (const char *) &has_lay, sizeof(has_lay));
+		if (!has_lay)
+			continue;
+		appendBinaryStringInfo(sig, (const char *) &lay.member_col, sizeof(lay.member_col));
+		appendBinaryStringInfo(sig, (const char *) &lay.time_col, sizeof(lay.time_col));
+		appendBinaryStringInfo(sig, (const char *) &lay.nmeas, sizeof(lay.nmeas));
+		appendBinaryStringInfo(sig, (const char *) &lay.bin_meas, sizeof(lay.bin_meas));
+		for (int m = 0; m < lay.nmeas; m++)
+		{
+			appendBinaryStringInfo(sig, (const char *) &lay.meas_col[m], sizeof(lay.meas_col[m]));
+			appendBinaryStringInfo(sig, (const char *) &lay.meas_path[m], sizeof(lay.meas_path[m]));
+			appendBinaryStringInfo(sig, (const char *) &lay.meas_scale[m], sizeof(lay.meas_scale[m]));
+			appendBinaryStringInfo(sig, (const char *) lay.bin_cut[m], sizeof(lay.bin_cut[m]));
+			sig_append_str(sig, lay.meas_key[m]);
+		}
+		appendBinaryStringInfo(sig, (const char *) &lay.ndims, sizeof(lay.ndims));
+		for (int d = 0; d < lay.ndims; d++)
+		{
+			const SiftScopeLayoutDim *dm = &lay.dims[d];
+
+			appendBinaryStringInfo(sig, (const char *) &dm->col, sizeof(dm->col));
+			appendBinaryStringInfo(sig, (const char *) &dm->path, sizeof(dm->path));
+			appendBinaryStringInfo(sig, (const char *) &dm->kind, sizeof(dm->kind));
+			appendBinaryStringInfo(sig, (const char *) &dm->nflags, sizeof(dm->nflags));
+			for (uint8 f = 0; f < dm->nflags; f++)
+				sig_append_str(sig, dm->flags[f]);
+		}
+		appendBinaryStringInfo(sig, (const char *) &lay.nrollups, sizeof(lay.nrollups));
+		for (int r = 0; r < lay.nrollups; r++)
+		{
+			appendBinaryStringInfo(sig, (const char *) &lay.rollups[r].nd, sizeof(lay.rollups[r].nd));
+			appendBinaryStringInfo(sig, (const char *) lay.rollups[r].dim, lay.rollups[r].nd);
+		}
+	}
+}
+
+static void
 source_signature(const AggPlan *p, Relation rel, StringInfo sig)
 {
 	const IndexOptInfo *ix = p->index;
 	const SiftColSchema *schema = p->sch.leaves;
 	const TupleDesc desc = RelationGetDescr(rel);
 
-	if (schema == NULL || p->sch.has_jsonb || schema->connected || schema->scoped ||
-		(ix != NULL && (ix->indexprs != NIL || ix->indpred != NIL)) ||
+	if (schema == NULL || schema->connected ||
 		(p->is_table && desc->constr != NULL && desc->constr->has_generated_stored))
 		return;
 	initStringInfo(sig);
@@ -277,11 +383,18 @@ source_signature(const AggPlan *p, Relation rel, StringInfo sig)
 	appendBinaryStringInfo(sig, (const char *) &desc->natts, sizeof(desc->natts));
 	if (ix != NULL)
 	{
+		const uint64 expr_h = sift_list_hash(ix->indexprs);
+		const uint64 pred_h = sift_list_hash(ix->indpred);
+
+		appendBinaryStringInfo(sig, (const char *) &ix->ncolumns, sizeof(ix->ncolumns));
 		appendBinaryStringInfo(sig, (const char *) &ix->nkeycolumns, sizeof(ix->nkeycolumns));
+		appendBinaryStringInfo(sig, (const char *) &ix->predOK, sizeof(ix->predOK));
 		appendBinaryStringInfo(sig, (const char *) ix->indexkeys, ix->ncolumns * sizeof(int));
 		appendBinaryStringInfo(sig, (const char *) ix->opfamily, ix->nkeycolumns * sizeof(Oid));
 		appendBinaryStringInfo(sig, (const char *) ix->opcintype, ix->nkeycolumns * sizeof(Oid));
 		appendBinaryStringInfo(sig, (const char *) ix->indexcollations, ix->nkeycolumns * sizeof(Oid));
+		appendBinaryStringInfo(sig, (const char *) &expr_h, sizeof(expr_h));
+		appendBinaryStringInfo(sig, (const char *) &pred_h, sizeof(pred_h));
 	}
 	else
 	{
@@ -300,16 +413,20 @@ source_signature(const AggPlan *p, Relation rel, StringInfo sig)
 		appendBinaryStringInfo(sig, (const char *) &attr->atttypmod, sizeof(int32));
 	}
 	sift_cschema_serialize(schema, sig);
+	sig_append_jsonb(p, schema, sig);
+	sig_append_scope(p, rel, sig);
 	if (rel->rd_options != NULL)
 		appendBinaryStringInfo(sig, (const char *) rel->rd_options, VARSIZE_ANY(rel->rd_options));
 }
 
 static PartSignature *
-signature_entry(const PartPlan *pp, const StringInfoData *sig, bool *found)
+signature_entry(const PartPlan *pp, const StringInfoData *sig, const IndexOptInfo *ix, bool *found)
 {
 	PartSignatureGroup *group;
 	PartSignature *entry;
-	uint64 hash;
+	List	   *indexprs = ix != NULL ? ix->indexprs : NIL;
+	List	   *indpred = ix != NULL ? ix->indpred : NIL;
+	uint64		hash;
 
 	*found = false;
 	if (sig->len == 0)
@@ -319,17 +436,25 @@ signature_entry(const PartPlan *pp, const StringInfoData *sig, bool *found)
 	if (!*found)
 		group->entries = NULL;
 	for (entry = group->entries; entry != NULL; entry = entry->next)
-		if (entry->len == sig->len && memcmp(entry->data, sig->data, entry->len) == 0)
+		if (entry->len == sig->len && memcmp(entry->data, sig->data, entry->len) == 0 &&
+			equal(entry->indexprs, indexprs) && equal(entry->indpred, indpred))
 		{
 			*found = true;
 			return entry;
 		}
 	*found = false;
-	entry = MemoryContextAlloc(pp->signatures, offsetof(PartSignature, data) + sig->len);
-	entry->next = group->entries;
-	entry->len = sig->len;
-	memcpy(entry->data, sig->data, sig->len);
-	group->entries = entry;
+	{
+		MemoryContext old = MemoryContextSwitchTo(pp->signatures);
+
+		entry = palloc(offsetof(PartSignature, data) + sig->len);
+		entry->next = group->entries;
+		entry->len = sig->len;
+		entry->indexprs = copyObject(indexprs);
+		entry->indpred = copyObject(indpred);
+		memcpy(entry->data, sig->data, sig->len);
+		group->entries = entry;
+		MemoryContextSwitchTo(old);
+	}
 	return entry;
 }
 
@@ -383,7 +508,7 @@ compiles_alike(const PartPlan *pp, const SiftAggRelSource *s, List *layout)
 	if (ok)
 	{
 		bool found;
-		PartSignature *entry = signature_entry(pp, &sig, &found);
+		PartSignature *entry = signature_entry(pp, &sig, p.index, &found);
 
 		ok = found ? entry->alike : compile_source(pp, s, &p) && equal(layout_of(&p), layout);
 		if (entry != NULL && !found)
@@ -431,7 +556,7 @@ compile_alike(PartPlan *pp, const LeafSources *leaves, int nleaves, const SiftAg
 	pp->signatures = sift_mem_allocset_create(pp->attempt, "sift partition signatures");
 	ctl.hcxt = pp->signatures;
 	pp->compiled = hash_create("sift partition source layouts", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-	entry = signature_entry(pp, &sig, &found);
+	entry = signature_entry(pp, &sig, first->index, &found);
 	if (entry != NULL)
 		entry->alike = true;
 	for (int at = 0; at < nleaves; at++)
