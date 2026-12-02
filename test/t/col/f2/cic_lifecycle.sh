@@ -57,7 +57,7 @@ wait_for "gate_waiting 8" 30 || bail "cic did not reach gate 8"
 sre_count=$(sql cl "SELECT count(*) FROM pg_locks WHERE relation = 'facts'::regclass AND mode = 'ShareRowExclusiveLock'")
 check "no ShareRowExclusiveLock on facts at gate 8 before track_install (got $sre_count)" test "$sre_count" = "0"
 
-dml_ok=$(sql cl "SET lock_timeout = '2s'" "INSERT INTO facts VALUES (90001, 1, timestamptz '2026-06-01', 10); DELETE FROM facts WHERE id = 90001; SELECT 'ok'" | tail -n 1)
+dml_ok=$(sql cl "SET lock_timeout = '2s'" "INSERT INTO facts VALUES (90001, 1, timestamptz '2026-06-01', 10); DELETE FROM facts WHERE id = 90001; SELECT 'ok'" | tail -n 1) # timeout-ok: CIC must never block concurrent DML before track_install
 check "concurrent DML on facts succeeds without blocking before track_install" test "$dml_ok" = "ok"
 
 # Release gate 8; wait for gate 20 (Phase 1 committed, Phase 2 before scope_validated).

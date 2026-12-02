@@ -40,16 +40,16 @@ check "a clean database exits 0" test $rc -eq 0
 check "every finding is ok: the extension and each of the $objects objects" test "$(findings "$out" ok)" == "$((objects + 1))"
 check "no finding is a warning, a blocker or an info" test "$(findings "$out" 'warn|blocker|info|action')" == 0
 check "a BM25 index reports its metapage format and that it needs nothing" grep -q -E '^ok +public\.docs_idx +index +format 1\.[0-9]+ +read and written as before' <<<"$out"
-check "a column index reports Format 2.0" grep -q -E '^ok +public\.facts_col +index +format 2\.0 *$' <<<"$out"
-check "a table reports Format 2.0, written or not" test "$(grep -c -E '^ok +public\.(tbl|unwritten) +table +format 2\.0 *$' <<<"$out")" == 2
+check "a column index reports Format 2.1" grep -q -E '^ok +public\.facts_col +index +format 2\.1 *$' <<<"$out"
+check "a table reports Format 2.1, written or not" test "$(grep -c -E '^ok +public\.(tbl|unwritten) +table +format 2\.1 *$' <<<"$out")" == 2
 check "the check leaves no function in the database" test "$(q clean "SELECT count(*) FROM pg_proc WHERE pronamespace = 'sift'::regnamespace")" == "$procs"
 check "the installed sift.upgrade_check stays a member of the extension" test "$(q clean "SELECT count(*) FROM pg_depend WHERE refclassid = 'pg_extension'::regclass AND deptype = 'e' AND objid = 'sift.upgrade_check(text)'::regprocedure")" == 1
 
 # what an older release cannot read: Format 2.0 (a relation of Format Major 1 and a BM25 index are read as before)
 out=$(uc --to 5.1 clean); rc=$?
 check "to 5.1: exit 1" test $rc -eq 1
-check "to 5.1: a column index of Format 2.0 is a blocker that says to build it again with that release" grep -q -E '^blocker +public\.facts_col +index +format 2\.0 +5\.1 cannot read Format 2\.0: drop the index and build it again' <<<"$out"
-check "to 5.1: a table of Format 2.0 is a blocker and its advice is SET ACCESS METHOD heap" grep -q -E '^blocker +public\.tbl +table +format 2\.0 +5\.1 cannot read Format 2\.0: ALTER TABLE public\.tbl SET ACCESS METHOD heap' <<<"$out"
+check "to 5.1: a column index of Format 2.1 is a blocker that says to build it again with that release" grep -q -E '^blocker +public\.facts_col +index +format 2\.1 +5\.1 cannot read Format 2\.0: drop the index and build it again' <<<"$out"
+check "to 5.1: a table of Format 2.1 is a blocker and its advice is SET ACCESS METHOD heap" grep -q -E '^blocker +public\.tbl +table +format 2\.1 +5\.1 cannot read Format 2\.0: ALTER TABLE public\.tbl SET ACCESS METHOD heap' <<<"$out"
 check "to 5.1: a table never written is a blocker too" test -n "$(row "$out" blocker public.unwritten)"
 check "to 5.1: the BM25 index is ok" test -n "$(row "$out" ok public.docs_idx)"
 check "to 3.2: the same three are the blockers, and nothing else" test "$(findings "$(uc --to 3.2 clean)" blocker)/$(grep -c -E '^blocker +public\.(facts_col|tbl|unwritten) ' <<<"$(uc --to 3.2 clean)")" == 3/3
@@ -79,8 +79,8 @@ check "the BM25 index is ok" grep -q -E '^ok +public\.docs_mut +index +format 1\
 check "sift.upgrade_commands lists the REINDEX of the index and the upgrade of the table, none of them required" test "$(q f1 "SELECT string_agg(kind || ' ' || required::text, ' ' ORDER BY object::text) FROM sift.upgrade_commands() WHERE kind IN ('reindex', 'rewrite')")" == "reindex false rewrite false"
 q f1 "REINDEX INDEX CONCURRENTLY public.facts_col" "SELECT * FROM sift.upgrade_table('public.tbl')" >/dev/null
 out=$(uc f1)
-check "after the REINDEX the index is Format 2.0" grep -q -E '^ok +public\.facts_col +index +format 2\.0 *$' <<<"$out"
-check "after the upgrade the table is Format 2.0" grep -q -E '^ok +public\.tbl +table +format 2\.0 *$' <<<"$out"
+check "after the REINDEX the index is Format 2.1" grep -q -E '^ok +public\.facts_col +index +format 2\.1 *$' <<<"$out"
+check "after the upgrade the table is Format 2.1" grep -q -E '^ok +public\.tbl +table +format 2\.1 *$' <<<"$out"
 out=$(q f1 "SELECT object, kind, command FROM sift.upgrade_commands() WHERE kind IN ('reindex', 'rewrite')")
 check "no REINDEX or upgrade is listed any more" test -z "$out"
 q f1 "ALTER INDEX facts_col RESET (cube_minmax, superunit)" >/dev/null

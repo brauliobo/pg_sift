@@ -4,6 +4,7 @@
 -- 3. Mixed 2.0 + 2.1 parts answer identically to heap, verify cleanly, and compact cleanly into 2.1 parts.
 -- 4. New relations under default sift.format_version = '2.1' initialize directly at 2.1 with 2.1 parts.
 CREATE EXTENSION pg_sift_test CASCADE;
+SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 

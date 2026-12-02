@@ -131,7 +131,7 @@ DROP TABLE k;
 -- a sift_table with declared paths: the call decides each row of a table, so a group written under minor 3 is a SiftAgg plan as one of minor 6 is
 -- the minors of its column segments are want (the columns of a table of another format have no minor, 0, so its rows test none)
 CREATE FUNCTION tfmt(t regclass, want text) RETURNS bool LANGUAGE sql AS
-$$ SELECT coalesce(string_agg(least(format, 15)::text, ',' ORDER BY format), want) = want FROM sift.table_segments(t) WHERE kind = 'columns' AND format > 0 $$;
+$$ SELECT coalesce(string_agg(least(format, 15)::text, ',' ORDER BY format), want) = want FROM sift.table_segments(t) WHERE (SELECT major FROM sift.index_format(t)) = 1 AND kind = 'columns' AND format > 0 $$;
 CREATE TABLE kt (id int, grp int, doc jsonb) USING sift_table;
 SELECT sift.table_set_paths('kt', 'doc', 'doc[]{s text, n int4, b bool}');
 SET sift.test_col_format_minor = 3;

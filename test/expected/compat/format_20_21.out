@@ -5,6 +5,7 @@
 -- 4. New relations under default sift.format_version = '2.1' initialize directly at 2.1 with 2.1 parts.
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"
+SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 SHOW sift.format_version;

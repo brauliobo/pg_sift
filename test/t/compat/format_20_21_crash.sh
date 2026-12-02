@@ -8,6 +8,7 @@
 node_init f21c 91 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.async_maintenance = off
+sift.test_create_format1 = off
 sift.format_version = '2.0'"
 node_start f21c || bail "start failed"
 
