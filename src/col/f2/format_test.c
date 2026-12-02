@@ -17,7 +17,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_part_versions);
 Datum
 sift_test_f2_upgrade_format(PG_FUNCTION_ARGS)
 {
-	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), ShareUpdateExclusiveLock);
+	Relation	rel = f2t_open_index(fcinfo, ShareUpdateExclusiveLock);
 	int32		target_minor = PG_GETARG_INT32(1);
 	int64		add_flags = PG_GETARG_INT64(2);
 	SiftColMetaPageData m;
@@ -38,7 +38,7 @@ sift_test_f2_upgrade_format(PG_FUNCTION_ARGS)
 Datum
 sift_test_f2_meta_caps(PG_FUNCTION_ARGS)
 {
-	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
 	SiftColMetaPageData m = sift_col_meta_read(rel);
 	Datum		v[4] = {
 		Int32GetDatum(m.common.format_major),
@@ -56,7 +56,7 @@ sift_test_f2_meta_caps(PG_FUNCTION_ARGS)
 Datum
 sift_test_f2_part_versions(PG_FUNCTION_ARGS)
 {
-	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
 	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 

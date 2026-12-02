@@ -267,11 +267,14 @@ sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat
 	if (target_minor > SIFT_FORMAT2_MINOR)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 						errmsg("sift: target format minor %u exceeds supported %u.%u",
-							   target_minor, SIFT_FORMAT2_MAJOR, SIFT_FORMAT2_MINOR)));
+							   target_minor, SIFT_FORMAT2_MAJOR, SIFT_FORMAT2_MINOR),
+						errhint("Upgrade pg_sift or pass a supported Format Major %u minor up to %u.",
+								SIFT_FORMAT2_MAJOR, SIFT_FORMAT2_MINOR)));
 	if ((add_compat_flags & ~SIFT_KNOWN_COMPAT_MASK) != 0)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 						errmsg("sift: unknown format capability bits 0x%llx",
-							   (unsigned long long) (add_compat_flags & ~SIFT_KNOWN_COMPAT_MASK))));
+							   (unsigned long long) (add_compat_flags & ~SIFT_KNOWN_COMPAT_MASK)),
+						errhint("Pass only capability bits supported by this pg_sift release.")));
 
 	buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
 	cur = SIFT_COL_META(BufferGetPage(buf));

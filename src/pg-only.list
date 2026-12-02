@@ -294,6 +294,7 @@ col/f2/compact/reorder.c
 col/f2/compact/reorder.h
 col/f2/compact/stats_test.c
 col/f2/core_test.c
+col/f2/format_test.c
 col/f2/decoders_test.c
 col/f2/del/delete.c
 col/f2/del/delete.h
