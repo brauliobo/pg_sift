@@ -7,6 +7,7 @@
 
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delvec_delta.h"
+#include "col/f2/del/pend.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/meta.h"
 #include "col/f2/part/format.h"
@@ -15,8 +16,10 @@
 #include "core/compat.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/inspect.h"
+#include "core/granule_rows.h"
 #include "core/memtrack.h"
 #include "core/ops.h"
+#include "core/popcount.h"
 #include "core/shm/lease.h"
 #include "core/sql/inspect_ops.h"
 #include "table/dispatch.h"
@@ -218,6 +221,7 @@ typedef struct F2Tally
 	int32		cold_parts;
 	int32		scopes;
 	int64		granules;
+	int64		dirty_granules;
 	int64		dirty_rows;
 	int64		data_bytes;
 	int64		skip_bytes;
@@ -298,12 +302,17 @@ partition_due(F2Tally *t, Relation rel, const SiftPartitionEntry *e, const SiftP
 
 /* What waits for a flush or a fold: the rows of the slab, and the deletes of the pending chain (the successor record of an UPDATE is not one) */
 static int64
-partition_dirty_rows(Relation rel, const SiftPartitionEntry *e)
+partition_dirty_rows(Relation rel, const SiftPartitionEntry *e, uint32 *slab_rows)
 {
 	int64		dirty = 0;
+	uint32		srows = 0;
 
 	if (e->l0_slab_blk != InvalidBlockNumber)
-		dirty += (int64) sift_l0_slab_rows(rel, e->part_id, e->l0_slab_blk);
+	{
+		srows = sift_l0_slab_rows(rel, e->part_id, e->l0_slab_blk);
+		dirty += (int64) srows;
+	}
+	*slab_rows = srows;
 	if (e->pend_del_blk != InvalidBlockNumber)
 	{
 		int			n;
@@ -316,22 +325,109 @@ partition_dirty_rows(Relation rel, const SiftPartitionEntry *e)
 	return dirty;
 }
 
+static SiftPendDelIndex *
+partition_pend_index(Relation rel, const SiftPartitionEntry *e)
+{
+	int			n;
+	SiftPendDelRec *recs;
+	uint64	   *tids;
+	int			ntids = 0;
+	SiftPendDelIndex *px;
+
+	if (e->pend_del_blk == InvalidBlockNumber)
+		return NULL;
+	recs = sift_pend_del_read_live(rel, e->part_id, e->pend_del_blk, &n);
+	tids = palloc(Max(n, 1) * sizeof(uint64));
+	for (int i = 0; i < n; i++)
+		if ((recs[i].tid & SIFT_PD_TID_SUCC) == 0)
+			tids[ntids++] = recs[i].tid & SIFT_PD_TID_MASK;
+	px = ntids > 0 ? sift_pdel_idx_build(tids, ntids) : NULL;
+	pfree(tids);
+	pfree(recs);
+	return px;
+}
+
+static uint32
+part_dirty_granules(Relation rel, const SiftPartDesc *d, const SiftPart *part, const SiftPendDelIndex *pend_px)
+{
+	uint32		ng = part != NULL ? part->hdr.ngranules : d->ngranules;
+	bool		pend_hits = pend_px != NULL && !sift_part_tid_excludes(d, pend_px->tid_min, pend_px->tid_max);
+
+	if (ng == 0)
+		return 0;
+	if (d->level == 0)
+		return ng;
+	if (d->dv_blk == InvalidBlockNumber && !pend_hits)
+		return 0;
+	if (!pend_hits)
+		return sift_dv_dirty_granules(rel, d, NULL, ng, NULL);
+	{
+		uint32		words = (ng + 63) / 64;
+		uint64	   *bits = palloc0(words * sizeof(uint64));
+		uint32		dirty = 0;
+
+		if (d->dv_blk != InvalidBlockNumber)
+		{
+			uint16	   *grows = NULL;
+
+			if (d->dv_nblocks > 1 && part != NULL)
+			{
+				const SiftGranuleDesc *dir = sift_part_granule_dir(rel, part);
+
+				grows = palloc(ng * sizeof(uint16));
+				for (uint32 g = 0; g < ng; g++)
+					grows[g] = dir[g].nrows;
+			}
+			(void) sift_dv_dirty_granules(rel, d, grows, ng, bits);
+			if (grows != NULL)
+				pfree(grows);
+		}
+		if (ng == 1)
+			bits[0] |= 1;
+		else if (part != NULL)
+		{
+			uint64		len;
+			const SiftTidIndexEntry *tix = sift_part_read_section(rel, part, SEC_TID_INDEX, &len);
+
+			if (tix != NULL && len == (uint64) ng * sizeof(*tix))
+				for (uint32 g = 0; g < ng; g++)
+					if (!(bits[g >> 6] & (UINT64CONST(1) << (g & 63))) && sift_pdel_idx_may_hit_granule(pend_px, &tix[g]))
+						bits[g >> 6] |= UINT64CONST(1) << (g & 63);
+		}
+		for (uint32 w = 0; w < words; w++)
+			dirty += sift_pc64(bits[w]);
+		pfree(bits);
+		return dirty;
+	}
+}
+
 static bool
 tally_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np, void *arg)
 {
 	F2Tally	   *t = arg;
+	SiftPendDelIndex *pend_px = partition_pend_index(rel, e);
+	uint32		slab_rows = 0;
 
 	t->hot_parts += e->hot_parts;
-	t->dirty_rows += partition_dirty_rows(rel, e);
+	t->dirty_rows += partition_dirty_rows(rel, e, &slab_rows);
+	if (slab_rows > 0)
+		t->dirty_granules += (int64) ((slab_rows + SIFT_GRANULE_ROWS - 1) / SIFT_GRANULE_ROWS);
 	for (int p = 0; p < np; p++)
 	{
+		SiftPart   *part = NULL;
+
 		t->l0_parts += pd[p].level == 0;
 		t->l1_parts += pd[p].level == 1;
 		t->l2_parts += pd[p].level >= 2;
 		t->cold_parts += (pd[p].flags & SIFT_PART_FLAG_TIME_COLD) != 0;
 		if (!(pd[p].ext_flags & SIFT_PART_EXT_REMOTE))
-			part_sizes(sift_part_open_desc(rel, &pd[p], (uint32) e->part_id), t);
+		{
+			part = sift_part_open_desc(rel, &pd[p], (uint32) e->part_id);
+			part_sizes(part, t);
+		}
+		t->dirty_granules += part_dirty_granules(rel, &pd[p], part, pend_px);
 	}
+	sift_pdel_idx_free(pend_px);
 	partition_due(t, rel, e, pd, np);
 	return true;
 }
@@ -409,6 +505,7 @@ fill_f2(StatusRow *row, const SiftApiRel *r, const SiftApiSpace *sp)
 	put_i32(row, ST_MAINT_FAILURES, (int32) meta.failures_consec);
 	put_ts(row, ST_LAST_MAINT_AT, meta.maint_ok_at);
 	fill_shm(row, r->rel, meta.manifest_version);
+	put_i64(row, ST_DIRTY_GRANULES, t.dirty_granules);
 }
 
 /* What a step of Format 2.0 changed in the manifest: the dead rows and the parts counted by the metapage and the manifest */

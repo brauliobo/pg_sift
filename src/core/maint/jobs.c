@@ -26,6 +26,7 @@ static const struct
 	[SIFT_MK_SPLIT_PART] = {"split", SIFT_TIER_P2, 0},
 	[SIFT_MK_MERGE_PART] = {"merge", SIFT_TIER_P2, 0},
 	[SIFT_MK_TAIL_SHRINK] = {"tail_shrink", SIFT_TIER_P3, 0},
+	[SIFT_MK_TRACK_SEAL] = {"track_seal", SIFT_TIER_P0, 0},
 };
 
 SiftPacerTier
@@ -78,4 +79,19 @@ sift_maint_aged_score(uint32 score, SiftPacerTier tier, TimestampTz enqueued_at,
 		return score;
 	quanta = (uint64) (now - enqueued_at) / SIFT_MAINT_AGE_QUANTUM_US;
 	return (uint32) Max(score, Min((uint64) score + quanta * SIFT_MAINT_AGE_STEP, SIFT_MAINT_AGED_MAX));
+}
+
+TimestampTz
+sift_maint_kind_backoff_us(const SiftMaintShmem *m, SiftMaintKind kind, uint32 failures)
+{
+	uint64		cap = sift_maint_is_l0_drain(kind) ? SIFT_MAINT_L0_BACKOFF_MAX_MS : SIFT_MAINT_BACKOFF_MAX_MS;
+	uint64		ms = Min(((uint64) Max(m->naptime_ms, 1)) << Min(failures, 24), cap);
+
+	return (TimestampTz) ms * 1000;
+}
+
+TimestampTz
+sift_maint_backoff_us(const SiftMaintShmem *m, uint32 failures)
+{
+	return sift_maint_kind_backoff_us(m, SIFT_MK_COMPACT_PART, failures);
 }

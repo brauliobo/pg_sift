@@ -46,7 +46,7 @@ installcheck-col/f2/scope_anykey installcheck-col/f2/scope_assemble_stream insta
 installcheck-col/f2/scope_live_new_key installcheck-col/f2/scope_member_anykey installcheck-col/f2/size
 installcheck-col/f2/status_heapref_slab
 installcheck-col/f2/stor_mem installcheck-col/f2/storage_codec_suite installcheck-col/f2/tiering
-installcheck-col/f2/tiering_ttl installcheck-col/f2/topn_tied_first_key installcheck-col/f2/track_unchanged_cap
+installcheck-col/f2/tiering_ttl installcheck-col/f2/topn_tied_first_key installcheck-col/f2/track_seal_and_dirty_granules installcheck-col/f2/track_unchanged_cap
 installcheck-col/f2/ux_progress installcheck-col/f2/unique_parts_cache_thrash installcheck-col/f2/unique_slab_turnover installcheck-col/f2/vacuum_horizon installcheck-col/f2/wide_table
 installcheck-col/f2/zero_unsupported installcheck-col/f2/zero_unsupported_nan installcheck-compat/format_f1_f2
 installcheck-compat/f1/scan_cache installcheck-compat/f1/scan_dict_memory installcheck-compat/f1/table_rewrite
@@ -198,7 +198,7 @@ tap-col/f2/connect_journal tap-col/f2/hot_slab_flush_storm tap-col/f2/logical_to
 tap-shell-col/f2/encoding tap-shell-col/f2/fsm_claim_slab_error tap-shell-col/f2/fsm_slab_chain
 tap-shell-col/f2/index_vacuum_writers tap-shell-col/f2/l0_hot_promote tap-shell-col/f2/l0_hot_vacuum_reuse
 tap-shell-col/f2/many_runs tap-shell-col/f2/shrink_blocked_status tap-shell-col/f2/tiering_and_scope
-tap-shell-col/f2/topn_slab_writers tap-shell-col/f2/vacuum_parallel_xid tap-shell-col/f2/vacuum_writers
+tap-shell-col/f2/topn_slab_writers tap-shell-col/f2/track_seal_online tap-shell-col/f2/vacuum_parallel_xid tap-shell-col/f2/vacuum_writers
 tap-shell-table/f2/am_cdc tap-shell-table/f2/chain_log_error tap-shell-table/f2/cic_validate_race tap-shell-table/f2/col_delta_chain_cap tap-shell-table/f2/esc_scale
 tap-shell-table/f2/foreign_log tap-shell-table/f2/key_change_restore tap-shell-table/f2/multitenant_scale
 tap-shell-table/f2/returning_old_concurrent tap-shell-table/f2/rowlock_raise tap-shell-table/f2/staged_rows_race

@@ -32,9 +32,9 @@ RETURNS TABLE (relation regclass, table_name regclass, am text, format_major int
 			   data_bytes int8, meta_bytes int8, scope_bytes int8, skip_bytes int8, free_bytes int8, reusable_bytes int8, slack_bytes int8,
 			   partitions int4, l0_slabs int4, l0_parts int4, l1_parts int4, l2_parts int4, hot_parts int4, cold_parts int4, granules int8, scopes int2, vblocks_left int8,
 			   maint_running bool, maint_due text, maint_failures int4, last_maint_at timestamptz, last_shrink_at timestamptz, shrink_blocked_by text,
-			   shm_manifest_cached bool, shm_manifest_bytes int8, shm_hit_pct numeric(5,2))
+			   shm_manifest_cached bool, shm_manifest_bytes int8, shm_hit_pct numeric(5,2), dirty_granules int8)
 	AS 'MODULE_PATHNAME', 'sift_status' LANGUAGE C STABLE;
-COMMENT ON FUNCTION sift.status(regclass) IS 'The state of a sift index or sift_table (or of every one the caller may look at): format, state, rows, dead rows, footprint, the parts by level, the scopes, the maintenance state and the shared memory it holds. Reads the metapage and the directory only. NULL means not applicable or not known, 0 means measured zero.';
+COMMENT ON FUNCTION sift.status(regclass) IS 'The state of a sift index or sift_table (or of every one the caller may look at): format, state, rows, dead rows, footprint, the parts by level, the scopes, the maintenance state, the shared memory it holds and dirty granules. Reads the metapage and the directory only. NULL means not applicable or not known, 0 means measured zero.';
 
 -- The 8,192-row granules of a sift_col index or sift_table, one row each.
 CREATE OR REPLACE FUNCTION sift.col_granules(rel regclass)

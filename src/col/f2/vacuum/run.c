@@ -283,11 +283,12 @@ ask_queue(XactEvent event, void *arg pg_attribute_unused())
 }
 
 static bool
-maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id)
+maint_request_opts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, uint64 part_id, bool wake_backoff)
 {
 	static bool registered;
-	SiftMaintReq req = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = kind,.tier = tier,.part_id = part_id};
+	SiftMaintReq req = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = kind,.tier = tier,.urgency = urgency,.part_id = part_id,.wake_backoff = wake_backoff};
 	MemoryContext old;
+	SiftMaintReq *queued;
 	bool		found;
 
 	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || RecoveryInProgress() || IsParallelWorker() || !sift_maint_here_available())
@@ -305,17 +306,39 @@ maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id)
 								HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	(void) hash_search(asked_set, &(AskedKey) {req.rel, kind, part_id}, HASH_ENTER, &found);
 	if (found)
+	{
+		foreach_ptr(SiftMaintReq, prev, asked)
+			if (prev->rel == req.rel && prev->kind == kind && prev->part_id == part_id)
+			{
+				prev->wake_backoff |= wake_backoff;
+				prev->urgency = Max(prev->urgency, urgency);
+				break;
+			}
 		return true;
+	}
 	old = MemoryContextSwitchTo(asked_cx);
-	asked = lappend(asked, memcpy(palloc(sizeof(req)), &req, sizeof(req)));
+	queued = memcpy(palloc(sizeof(req)), &req, sizeof(req));
+	asked = lappend(asked, queued);
 	MemoryContextSwitchTo(old);
 	return true;
+}
+
+static bool
+maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id)
+{
+	return maint_request_opts(rel, kind, tier, 0, part_id, false);
 }
 
 bool
 sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id)
 {
-	return maint_request_tier(rel, kind, SIFT_MAINT_TIER_DEFAULT, part_id);
+	return maint_request_opts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 0, part_id, false);
+}
+
+bool
+sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id)
+{
+	return maint_request_opts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 1000, part_id, true);
 }
 
 /* Whether the rewriting of the partition is due by what its entry says: level-0 parts to merge, dead rows at the share that is rewritten, or a column-delta chain to fold */
@@ -356,6 +379,8 @@ sift_f2_rescan_rel(Relation rel)
 		(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_PEND_DEL_FOLD,.tier = SIFT_MAINT_TIER_DEFAULT});
 		(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_COMPACT_PART,.tier = SIFT_MAINT_TIER_DEFAULT});
 	}
+	if (rel->rd_rel->relkind == RELKIND_INDEX && sift_col_track_on(rel) && !(meta.state_flags & SIFT_META_FLAG_DELETES_HEARD))
+		(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_TRACK_SEAL,.tier = SIFT_MAINT_TIER_DEFAULT});
 }
 
 /* Requests what the rewriting of the index needs; false when the queue is not there (nothing is left half asked: the caller does it) */
@@ -470,6 +495,9 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					r = shrink.lock_skipped ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DONE;
 				}
 				break;
+			case SIFT_MK_TRACK_SEAL:
+				r = sift_f2_track_seal_step(rel, true, claim->enqueued_at);
+				break;
 			default:
 				break;
 		}
@@ -537,6 +565,8 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		mr = sift_manifest_read_range(rel, NULL, NULL);
 		sift_f2_trace_phase(&tr, "seal");
 		seal_parts(rel, horizon, 0);
+		if (rel->rd_index->indisvalid && sift_col_track_on(rel))
+			(void) sift_f2_track_seal_step(rel, false, 0);
 		sift_f2_tier_maintain(rel, sift_f2_store_open(rel), horizon);
 		here = full || !hand_off(rel, f, &mr, horizon, hot_cut);
 		if (here)

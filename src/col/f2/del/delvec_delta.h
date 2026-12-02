@@ -135,6 +135,8 @@ extern SiftChainStamp sift_dv_stamp(Relation rel, BlockNumber dv_blk);
 /* The dead rows of a part: its vector's count, which the marks of a delta tail are in and the descriptor does not hold until the vector is rewritten */
 extern uint64 sift_dv_part_ndead(Relation rel, const SiftPartDesc *d);
 extern uint32 sift_dv_refresh_desc(Relation rel, SiftPartDesc *d);
+/* Marks the granules with live entries in the part's deletion vector into dirty_bits (if non-NULL) and returns their count */
+extern uint32 sift_dv_dirty_granules(Relation rel, const SiftPartDesc *d, const uint16 *granule_rows, uint32 ngranules, uint64 *dirty_bits);
 
 /* Folds the delta tails of the parts of the partition into whole vectors (one manifest commit) before a compaction counts the dead rows: how many were folded */
 extern int	sift_dv_consolidate(Relation rel, uint64 part_id, const uint8 *key_lo);

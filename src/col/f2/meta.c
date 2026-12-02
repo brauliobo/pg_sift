@@ -88,11 +88,33 @@ sift_col_meta_set_heard(Relation rel, bool heard, uint32 witness, TransactionId 
 	Page		page = sift_xlog_register(&x, buf, 0);
 	SiftColMetaPageData *m = SIFT_COL_META(page);
 
-	m->state_flags = heard ? m->state_flags | SIFT_META_FLAG_DELETES_HEARD : m->state_flags & ~SIFT_META_FLAG_DELETES_HEARD;
+	m->state_flags = heard ? m->state_flags | SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED :
+		m->state_flags & ~(SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED);
 	m->track_witness = heard ? witness : 0;
 	m->track_xid = heard ? xid : InvalidTransactionId;
 	sift_meta_seal(page, m->common.struct_size);
 	sift_xlog_done(&x);
+}
+
+void
+sift_col_meta_set_probed(Relation rel)
+{
+	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
+
+	if ((SIFT_COL_META(BufferGetPage(buf))->state_flags & SIFT_META_FLAG_TRACK_PROBED) != 0)
+	{
+		UnlockReleaseBuffer(buf);
+		return;
+	}
+	{
+		SiftXlog	x = sift_xlog_start(rel);
+		Page		page = sift_xlog_register(&x, buf, 0);
+		SiftColMetaPageData *m = SIFT_COL_META(page);
+
+		m->state_flags |= SIFT_META_FLAG_TRACK_PROBED;
+		sift_meta_seal(page, m->common.struct_size);
+		sift_xlog_done(&x);
+	}
 }
 
 SiftColMetaPageData

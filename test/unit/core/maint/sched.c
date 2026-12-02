@@ -482,7 +482,7 @@ test_multitenant_queue(void)
 static void
 test_covered_fastpath_and_kick_seq(void)
 {
-	SiftMaintReq r = req(5, 1, SIFT_MK_COMPACT_PART);
+	SiftMaintReq r = req(5, 1, SIFT_MK_SPLIT_PART);
 	SiftMaintClaim c;
 	uint32 seq0;
 	uint64 locked0, fast0 = 0;
@@ -615,6 +615,77 @@ test_slots_65536_and_coalesce_75pct(void)
 	SIFT_CHECK(sift_maint_idle(m));
 }
 
+static void
+test_l0_backoff_and_watchdog(void)
+{
+	SiftMaintClaim c;
+	SiftMaintReq r;
+	TimestampTz l0_max;
+	TimestampTz compact_max;
+
+	fresh(4);
+	/* L0 drain kinds cap backoff at 30s; compaction caps at 3600s */
+	l0_max = (TimestampTz) SIFT_MAINT_L0_BACKOFF_MAX_MS * 1000;
+	compact_max = (TimestampTz) SIFT_MAINT_BACKOFF_MAX_MS * 1000;
+	SIFT_CHECK(sift_maint_kind_backoff_us(m, SIFT_MK_SLAB_FLUSH, 20) == l0_max);
+	SIFT_CHECK(sift_maint_kind_backoff_us(m, SIFT_MK_PEND_DEL_FOLD, 20) == l0_max);
+	SIFT_CHECK(sift_maint_kind_backoff_us(m, SIFT_MK_COMPACT_PART, 20) == compact_max);
+
+	/* SIFT_MK_TRACK_SEAL is P0 and named "track_seal" */
+	SIFT_CHECK(sift_maint_kind_tier(SIFT_MK_TRACK_SEAL) == SIFT_TIER_P0);
+	SIFT_CHECK(sift_maint_kind_of_name("track_seal") == SIFT_MK_TRACK_SEAL);
+
+	/* Compaction/scope backoff on rel 1 does not delay L0 drain on rel 1 */
+	SIFT_CHECK(enq(7, 1, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_COMPACT_PART);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_FAILED));
+	SIFT_CHECK(enq(7, 1, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(enq(7, 1, SIFT_MK_PEND_DEL_FOLD) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) &&
+			   (c.kind == SIFT_MK_SLAB_FLUSH || c.kind == SIFT_MK_PEND_DEL_FOLD));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) &&
+			   (c.kind == SIFT_MK_SLAB_FLUSH || c.kind == SIFT_MK_PEND_DEL_FOLD));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	/* Compact stays backed off until its backoff window elapses */
+	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
+
+	/* Backoff-hit watchdog wakes SLAB_FLUSH after SIFT_MAINT_L0_WATCHDOG_HITS coalesces */
+	fresh(4);
+	r = req(7, 2, SIFT_MK_SLAB_FLUSH);
+	r.part_id = 1;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_SLAB_FLUSH);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_FAILED));
+	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
+	for (int hit = 1; hit < SIFT_MAINT_L0_WATCHDOG_HITS; hit++)
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_SLAB_FLUSH);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+
+	/* Explicit wake_backoff immediately overrides active PEND_DEL_FOLD backoff */
+	r = req(7, 3, SIFT_MK_PEND_DEL_FOLD);
+	r.part_id = 1;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_PEND_DEL_FOLD);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_FAILED));
+	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
+	r.wake_backoff = true;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_PEND_DEL_FOLD);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+
+	/* TRACK_SEAL (P0) claims ahead of COMPACT_PART (P1) */
+	SIFT_CHECK(enq(7, 4, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(enq(7, 4, SIFT_MK_TRACK_SEAL) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_TRACK_SEAL);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_COMPACT_PART);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+}
+
 int
 main(void)
 {
@@ -635,6 +706,7 @@ main(void)
 	test_late_worker_no_hijack();
 	test_reaped_ticket_not_freed();
 	test_reused_pid_not_reaped();
+	test_l0_backoff_and_watchdog();
 #ifndef __SANITIZE_THREAD__
 	/* the read of covered() races the writer by design (a seqlock): ThreadSanitizer reports every one */
 	test_probe_while_freed();

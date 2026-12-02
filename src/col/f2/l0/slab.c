@@ -387,8 +387,13 @@ sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 	if (c.reverse && c.tail != anchor)
 		sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = c.tail});
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-	if (first)
-		sift_l0_slab_request_flush(rel, part_id);
+	{
+		bool		watchdog = c.rows >= (uint32) (sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) / 2) ||
+			c.pages >= SIFT_L0_SLAB_WATCHDOG_PAGES || c.sealed;
+
+		if (first || watchdog)
+			sift_l0_slab_request_flush_ex(rel, part_id, watchdog);
+	}
 	return SIFT_L0_APPENDED;
 }
 

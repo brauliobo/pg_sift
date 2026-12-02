@@ -23,6 +23,7 @@
 #define SIFT_L0_SLAB_HEAPREF	(UINT16_C(1) << 3)	/* the payload is SiftL0HeapRef[] (col/f2/l0/href.h) */
 #define SIFT_L0_SLAB_NOCRC_OPEN	(UINT16_C(1) << 4)	/* an open page keeps crc32c 0: the sum is made once, when the page is sealed */
 #define SIFT_L0_SLAB_MAX_PAGES	64
+#define SIFT_L0_SLAB_WATCHDOG_PAGES (SIFT_L0_SLAB_MAX_PAGES / 4)
 #define SIFT_L0_SLAB_FLUSH_ROWS	4096
 /* STOR[STOR-F2-01]: transactions under 256 rows share a micro-slab instead of one part and three metadata page copies each */
 #define SIFT_L0_MICRO_MIN		256

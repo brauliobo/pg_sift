@@ -153,6 +153,7 @@ SIFT_L0_GC_SLOTS	slots of a fixed internal table or shared array: a capacity of 
 SIFT_L0_HEAPREF_MAX_PAGES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_LOCK_PART_ESC_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_MAINT_BACKOFF_MAX_MS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
+SIFT_MAINT_L0_BACKOFF_MAX_MS	tuning bound of L0 slab flush and pending-delete fold backoff (30 s ceiling): keeps L0 drain responsive without changing query results
 SIFT_MAINT_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_MAX_RADIX_PARTS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_MC_MAX_BATCH	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
