@@ -17,7 +17,7 @@ volatile sig_atomic_t InterruptPending = false;
 static int	read_leaf;
 
 bool
-sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *sc, int leaf)
+sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout, int leaf)
 {
 	return leaf == read_leaf;
 }
@@ -38,7 +38,7 @@ member_bloom(SiftF2HostKind kind)
 	SiftF2ScopeCfg sc = {.member_leaf = 2,.time_leaf = -1};
 
 	read_leaf = 2;
-	return read_bloom(&store, &sc);
+	return read_bloom(&store, &sc, NULL);
 }
 
 int

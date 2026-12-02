@@ -2,8 +2,6 @@
  * test/unit/table/f2/col_delta_sub_abort.c - the books of the transaction stage after a rollback to a savepoint drops the column deltas of the subtransaction (table/f2/col_delta/flush.c,
  * SIFT_STAGE_SUB_ABORT): a stage left with no record has nothing pending for the next read of the relation, and the memory it tells the stages of the transaction is what it still holds.
  */
-#define SIFT_S49_STANDALONE 1
-
 #include "postgres.h"
 
 #undef printf
