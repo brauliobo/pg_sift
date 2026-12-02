@@ -783,7 +783,8 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 	const SiftF2Rel f = sift_f2_store_rel(p->store);
 	SiftF2KeySet ks;
 	bool		ks_empty = false;
-	const bool	use_ks = sift_f2s_slab_keyset(p, &f, &ks, &ks_empty);
+	bool		use_ks = false;
+	bool		any_slab = false;
 
 	*ok = true;
 	if (!p->added_span.all && p->added_span.lo >= p->added_span.hi)
@@ -801,9 +802,11 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 	for (int k = 0; k < mr->n; k++)
 		if (mr->entries[k].l0_slab_blk != InvalidBlockNumber)
 		{
-			p->has_slabs = true;
+			any_slab = true;
 			break;
 		}
+	if (any_slab)
+		use_ks = sift_f2s_slab_keyset(p, &f, &ks, &ks_empty);
 	for (int k = 0; *ok && !ks_empty && k < mr->n; k++)
 	{
 		if (mr->entries[k].l0_slab_blk == InvalidBlockNumber)

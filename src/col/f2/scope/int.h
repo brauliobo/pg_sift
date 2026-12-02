@@ -115,7 +115,6 @@ typedef struct SiftF2ScopeParts
 	int			nadd;			/* the parts the summary does not name, after the n it does (f2_scope_over.c) */
 	int			cap;
 	bool		any_dirty;
-	bool		has_slabs;
 	MemoryContext gcx;
 	MemoryContext xcx;
 	MemoryContext scx;		/* the strides of the granule asked for last: the caller reads them while it decodes the rows of others, which reset gcx */
