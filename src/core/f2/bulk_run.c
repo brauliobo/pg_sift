@@ -135,7 +135,7 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 	uint32 volatile holdoff = 0;
 	BlockNumber volatile eof = 0;
 
-	if (want_blocks == 0 || !sift_bulk_run_eligible(rel))
+	if (want_blocks == 0 || RelationUsesLocalBuffers(rel))
 	{
 		*out = want_blocks > 0 ? sift_fsm_alloc(rel, want_blocks) : (SiftExtent) {0};
 		if (run_out != NULL)
@@ -146,24 +146,26 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 	PG_TRY();
 	{
 		BlockNumber hw;
-		SMgrRelation smgr;
+		SMgrRelation smgr = RelationGetSmgr(rel);
 		SiftXlog	x;
 
-		c = sift_fsm_ctx_open(rel);
-		ctx_open = true;
-		holdoff = InterruptHoldoffCount;
-		hw = sift_fsm_high_water(&c);
-		if ((uint64) hw + want_blocks >= SIFT_F2_LOCK_FLOOR)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-							errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(rel), SIFT_F2_LOCK_FLOOR),
-							errhint("Split the table, or partition it, so that each index is smaller.")));
-		sift_test_check_disk_full(hw + want_blocks);
-		smgr = RelationGetSmgr(rel);
-		eof = smgrnblocks(smgr, MAIN_FORKNUM);
-		if (eof < hw)
+		for (;;)
 		{
-			smgrzeroextend(smgr, MAIN_FORKNUM, eof, hw - eof, false);
-			eof = hw;
+			c = sift_fsm_ctx_open(rel);
+			ctx_open = true;
+			holdoff = InterruptHoldoffCount;
+			hw = sift_fsm_high_water(&c);
+			if ((uint64) hw + want_blocks >= SIFT_F2_LOCK_FLOOR)
+				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+								errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(rel), SIFT_F2_LOCK_FLOOR),
+								errhint("Split the table, or partition it, so that each index is smaller.")));
+			sift_test_check_disk_full(hw + want_blocks);
+			eof = smgrnblocks(smgr, MAIN_FORKNUM);
+			if (eof >= hw)
+				break;
+			sift_fsm_ctx_close(&c);
+			ctx_open = false;
+			eof = sift_extend_zeroed_locked_to(rel, eof, hw);
 		}
 		if ((uint64) eof + want_blocks >= SIFT_F2_LOCK_FLOOR)
 			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -190,7 +192,7 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 	PG_END_TRY();
 	*out = (SiftExtent) {.start = eof,.nblocks = want_blocks};
 	if (run_out != NULL)
-		*run_out = sift_bulk_run_start_fresh(rel, out, 1);
+		*run_out = sift_bulk_run_eligible(rel) ? sift_bulk_run_start_fresh(rel, out, 1) : NULL;
 }
 
 SiftBulkRun *

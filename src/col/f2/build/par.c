@@ -22,6 +22,7 @@
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/progress.h"
+#include "core/maint/maint.h"
 #include "core/memtrack.h"
 #include "core/parbuild.h"
 
@@ -50,6 +51,7 @@ typedef struct F2BuildShared
 	int			range_count;
 	Size		est_worker_stage_bytes;
 	bool		direct_spill;
+	bool		file_is_new;	/* leader created the index file in this xact (false for CIC) */
 	int			launched;
 	int			scanned;
 	bool		codecs_ready;
@@ -272,6 +274,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	*sh = (F2BuildShared) {
 		.common = {RelationGetRelid(heap), RelationGetRelid(index), info->ii_Concurrent},
 		.nparticipants = nworkers + 1,
+		.file_is_new = sift_maint_file_is_new(index),
 		.range_offset = range_offset,
 		.range_parts_offset = range_parts_offset,
 		.dsa_offset = dsa_offset,
@@ -436,7 +439,7 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 	ranged = sh->range_count > 1;
 	outer_building = sift_col_building;
 	sift_col_building = RelationGetRelid(w.index);
-	outer_bulk = sift_bulk_run_set_building(RelationGetRelid(w.index));
+	outer_bulk = sift_bulk_run_set_building(sh->file_is_new ? RelationGetRelid(w.index) : InvalidOid);
 	bs = sift_f2_build_begin(w.heap, w.index, sh->nparticipants);
 	PG_TRY();
 	{

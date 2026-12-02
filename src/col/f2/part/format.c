@@ -296,7 +296,7 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 		remaining = want;
 	}
 	taken = next;
-	pre_extended = remaining > 0 && taken == 0 && in->bulk_tail && sift_maint_file_is_new(rel) && !RelationUsesLocalBuffers(rel);
+	pre_extended = remaining > 0 && taken == 0 && in->bulk_tail && sift_bulk_run_eligible(rel);
 	while (remaining > 0)
 	{
 		uint64		want = Min(remaining, chunk);

@@ -165,13 +165,16 @@ VACUUM (FREEZE, ANALYZE) bulk_facts;
 SET maintenance_work_mem = '1MB';
 SET min_parallel_table_scan_size = 0;
 
--- CIC streaming build (> 512KB per part): bulk extents bypass shared buffers (extends <= 5 vs 11 without fix)
+-- CIC streaming build (> 512KB per part): atomic bulk extents keep shared-buffer extended bytes < 25% of index size
+-- while data pages still go through shared buffers (portable across PG17 op_bytes and PG18+ extend_bytes).
 SET max_parallel_maintenance_workers = 0;
 SELECT pg_stat_reset_shared('io') IS NOT NULL AS p11_reset_cic;
 CREATE INDEX CONCURRENTLY bulk_facts_cic ON bulk_facts USING sift_col (grp, id, pad) WITH (key_order = 'grp, id');
 SELECT pg_stat_force_next_flush() IS NOT NULL AS p11_flush_cic;
-SELECT coalesce(sum(extends), 0) <= 5 AS p11_cic_used_bulk_extents
-FROM pg_stat_io WHERE object = 'relation' AND context = 'normal';
+SELECT coalesce(sum(coalesce((to_jsonb(io)->>'extend_bytes')::bigint,
+                             io.extends * coalesce((to_jsonb(io)->>'op_bytes')::bigint, 8192))), 0)
+       < pg_relation_size('bulk_facts_cic') / 4 AS p11_cic_used_bulk_extents
+FROM pg_stat_io io WHERE io.object = 'relation' AND io.context = 'normal';
 SELECT count(*) = 0 AS p11_cic_clean FROM sift.check('bulk_facts_cic', true);
 DROP INDEX bulk_facts_cic;
 
@@ -182,8 +185,10 @@ SELECT pg_stat_reset_shared('io') IS NOT NULL AS p11_reset_par;
 CREATE INDEX bulk_facts_par ON bulk_facts USING sift_col (grp, id, pad) WITH (key_order = 'grp, id');
 SELECT workers_launched > 0 AS p11_par_workers, partitions >= 2 AS p11_par_parts FROM sift._test_build_stats();
 SELECT pg_stat_force_next_flush() IS NOT NULL AS p11_flush_par;
-SELECT coalesce(sum(extends), 0) <= 6 AS p11_par_used_bulk_extents
-FROM pg_stat_io WHERE object = 'relation' AND context = 'normal';
+SELECT coalesce(sum(coalesce((to_jsonb(io)->>'extend_bytes')::bigint,
+                             io.extends * coalesce((to_jsonb(io)->>'op_bytes')::bigint, 8192))), 0)
+       < pg_relation_size('bulk_facts_par') / 4 AS p11_par_used_bulk_extents
+FROM pg_stat_io io WHERE io.object = 'relation' AND io.context = 'normal';
 SELECT count(*) = 0 AS p11_par_clean FROM sift.check('bulk_facts_par', true);
 DROP INDEX bulk_facts_par;
 RESET sift.test_limits;
