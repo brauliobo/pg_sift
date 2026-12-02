@@ -18,10 +18,10 @@
 static int
 pick_stage_alg(void)
 {
-	if (sift_colz_available(SIFT_CC_ALG_LZ4))
-		return SIFT_CC_ALG_LZ4;
 	if (sift_colz_available(SIFT_CC_ALG_ZSTD))
 		return SIFT_CC_ALG_ZSTD;
+	if (sift_colz_available(SIFT_CC_ALG_LZ4))
+		return SIFT_CC_ALG_LZ4;
 	return SIFT_CC_ALG_NONE;
 }
 
@@ -224,75 +224,6 @@ write_compact_ints(const int64 *vals, const bool *isnull, const int *perm, int l
 }
 
 static void
-write_col_slice_contig(const SiftRowBuf *rb, int c, uint32 v0, uint32 nvals, bool empty_group, StringInfo out)
-{
-	uint8		flags = empty_group ? STAGE_COL_EMPTY_GROUP : 0;
-	bool		all_null = true;
-	bool		all_valid = true;
-	bool		has_tag = false;
-	bool		has_xpay = false;
-
-	if (nvals == 0)
-	{
-		appendStringInfoChar(out, (char) (flags | STAGE_COL_EMPTY));
-		return;
-	}
-	for (uint32 i = 0; i < nvals; i++)
-	{
-		uint32		idx = v0 + i;
-		bool		nu = rb->isnull[c][idx];
-
-		all_null &= nu;
-		all_valid &= !nu;
-		has_tag |= rb->tag[c][idx] != 0;
-		if (rb->xpay[c] != NULL && rb->xplen[c][idx] > 0)
-			has_xpay = true;
-	}
-	if (all_null)
-		flags |= STAGE_COL_ALL_NULL;
-	else if (all_valid)
-		flags |= STAGE_COL_ALL_VALID;
-	if (has_tag)
-		flags |= STAGE_COL_HAS_TAG;
-	if (has_xpay)
-		flags |= STAGE_COL_HAS_XPAY;
-	appendStringInfoChar(out, (char) flags);
-	if (!all_null && !all_valid)
-		appendBinaryStringInfo(out, (const char *) (rb->isnull[c] + v0), (int) nvals);
-	if (has_tag)
-		appendBinaryStringInfo(out, (const char *) (rb->tag[c] + v0), (int) nvals);
-	if (!all_null)
-	{
-		if (rb->kinds[c] == SIFT_CELL_INT)
-			write_compact_ints(rb->i[c], all_valid ? NULL : rb->isnull[c], NULL, (int) v0, (int) (v0 + nvals), out);
-		else if (rb->kinds[c] == SIFT_CELL_F8)
-			appendBinaryStringInfo(out, (const char *) (rb->f[c] + v0), (int) (nvals * sizeof(double)));
-		else
-		{
-			write_compact_u32s(rb->slen[c], all_valid ? NULL : rb->isnull[c], NULL, (int) v0, (int) (v0 + nvals), out);
-			for (uint32 i = 0; i < nvals; i++)
-			{
-				uint32		idx = v0 + i;
-
-				if (!rb->isnull[c][idx] && rb->slen[c][idx] > 0)
-					appendBinaryStringInfo(out, rb->s[c][idx], (int) rb->slen[c][idx]);
-			}
-		}
-	}
-	if (has_xpay)
-	{
-		appendBinaryStringInfo(out, (const char *) (rb->xplen[c] + v0), (int) (nvals * sizeof(uint32)));
-		for (uint32 i = 0; i < nvals; i++)
-		{
-			uint32		idx = v0 + i;
-
-			if (rb->xplen[c][idx] > 0)
-				appendBinaryStringInfo(out, rb->xpay[c][idx], (int) rb->xplen[c][idx]);
-		}
-	}
-}
-
-static void
 write_col_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, int c, bool empty_group, StringInfo out)
 {
 	uint32		nvals = (uint32) (hi - lo);
@@ -302,11 +233,6 @@ write_col_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, int 
 	bool		has_tag = false;
 	bool		has_xpay = false;
 
-	if (perm == NULL)
-	{
-		write_col_slice_contig(rb, c, (uint32) lo, nvals, empty_group, out);
-		return;
-	}
 	if (nvals == 0)
 	{
 		appendStringInfoChar(out, (char) (flags | STAGE_COL_EMPTY));
@@ -314,7 +240,7 @@ write_col_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, int 
 	}
 	for (int k = lo; k < hi; k++)
 	{
-		int			idx = perm[k];
+		int			idx = row_at(perm, k);
 		bool		nu = rb->isnull[c][idx];
 
 		all_null &= nu;
@@ -334,15 +260,25 @@ write_col_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, int 
 	appendStringInfoChar(out, (char) flags);
 	if (!all_null && !all_valid)
 	{
-		enlargeStringInfo(out, (int) nvals);
-		for (int k = lo; k < hi; k++)
-			out->data[out->len++] = (char) rb->isnull[c][perm[k]];
+		if (perm == NULL)
+			appendBinaryStringInfo(out, (const char *) (rb->isnull[c] + lo), (int) nvals);
+		else
+		{
+			enlargeStringInfo(out, (int) nvals);
+			for (int k = lo; k < hi; k++)
+				out->data[out->len++] = (char) rb->isnull[c][perm[k]];
+		}
 	}
 	if (has_tag)
 	{
-		enlargeStringInfo(out, (int) nvals);
-		for (int k = lo; k < hi; k++)
-			out->data[out->len++] = (char) rb->tag[c][perm[k]];
+		if (perm == NULL)
+			appendBinaryStringInfo(out, (const char *) (rb->tag[c] + lo), (int) nvals);
+		else
+		{
+			enlargeStringInfo(out, (int) nvals);
+			for (int k = lo; k < hi; k++)
+				out->data[out->len++] = (char) rb->tag[c][perm[k]];
+		}
 	}
 	if (!all_null)
 	{
@@ -350,11 +286,16 @@ write_col_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, int 
 			write_compact_ints(rb->i[c], all_valid ? NULL : rb->isnull[c], perm, lo, hi, out);
 		else if (rb->kinds[c] == SIFT_CELL_F8)
 		{
-			enlargeStringInfo(out, (int) (nvals * sizeof(double)));
-			for (int k = lo; k < hi; k++)
+			if (perm == NULL)
+				appendBinaryStringInfo(out, (const char *) (rb->f[c] + lo), (int) (nvals * sizeof(double)));
+			else
 			{
-				memcpy(out->data + out->len, &rb->f[c][perm[k]], sizeof(double));
-				out->len += sizeof(double);
+				enlargeStringInfo(out, (int) (nvals * sizeof(double)));
+				for (int k = lo; k < hi; k++)
+				{
+					memcpy(out->data + out->len, &rb->f[c][perm[k]], sizeof(double));
+					out->len += sizeof(double);
+				}
 			}
 		}
 		else
@@ -362,7 +303,7 @@ write_col_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, int 
 			write_compact_u32s(rb->slen[c], all_valid ? NULL : rb->isnull[c], perm, lo, hi, out);
 			for (int k = lo; k < hi; k++)
 			{
-				int			idx = perm[k];
+				int			idx = row_at(perm, k);
 
 				if (!rb->isnull[c][idx] && rb->slen[c][idx] > 0)
 					appendBinaryStringInfo(out, rb->s[c][idx], (int) rb->slen[c][idx]);
@@ -371,15 +312,20 @@ write_col_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, int 
 	}
 	if (has_xpay)
 	{
-		enlargeStringInfo(out, (int) (nvals * sizeof(uint32)));
-		for (int k = lo; k < hi; k++)
+		if (perm == NULL)
+			appendBinaryStringInfo(out, (const char *) (rb->xplen[c] + lo), (int) (nvals * sizeof(uint32)));
+		else
 		{
-			memcpy(out->data + out->len, &rb->xplen[c][perm[k]], sizeof(uint32));
-			out->len += sizeof(uint32);
+			enlargeStringInfo(out, (int) (nvals * sizeof(uint32)));
+			for (int k = lo; k < hi; k++)
+			{
+				memcpy(out->data + out->len, &rb->xplen[c][perm[k]], sizeof(uint32));
+				out->len += sizeof(uint32);
+			}
 		}
 		for (int k = lo; k < hi; k++)
 		{
-			int			idx = perm[k];
+			int			idx = row_at(perm, k);
 
 			if (rb->xplen[c][idx] > 0)
 				appendBinaryStringInfo(out, rb->xpay[c][idx], (int) rb->xplen[c][idx]);
@@ -388,28 +334,127 @@ write_col_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, int 
 }
 
 static void
+write_child_raw(const SiftRowBuf *rb, const int *perm, int lo, int hi, int g, const void *base, Size elem_sz, StringInfo out)
+{
+	const char *p = (const char *) base;
+
+	for (int k = lo; k < hi; k++)
+	{
+		int			r = perm[k];
+		uint32		e0 = rb->estart[g][r],
+					e1 = rb->estart[g][r + 1];
+
+		if (e1 > e0)
+			appendBinaryStringInfo(out, p + (Size) e0 * elem_sz, (int) ((Size) (e1 - e0) * elem_sz));
+	}
+}
+
+static void
+write_child_compact_ints(const SiftRowBuf *rb, const int *perm, int lo, int hi, int c, int g,
+						 uint32 nvals, bool all_valid, int64 min_v, int64 max_v, StringInfo out)
+{
+	const int64 *iv = rb->i[c];
+	const bool *nu = all_valid ? NULL : rb->isnull[c];
+	uint64		span = min_v <= max_v ? (uint64) max_v - (uint64) min_v : 0;
+	uint8		enc;
+	Size		w;
+
+	if (min_v > max_v)
+		min_v = 0;
+	if (span == 0)
+	{
+		appendStringInfoChar(out, STAGE_ENC_CONST);
+		appendBinaryStringInfo(out, (const char *) &min_v, sizeof(int64));
+		return;
+	}
+	if (span > PG_UINT32_MAX)
+	{
+		appendStringInfoChar(out, STAGE_ENC_RAW);
+		write_child_raw(rb, perm, lo, hi, g, iv, sizeof(int64), out);
+		return;
+	}
+	enc = span <= PG_UINT8_MAX ? STAGE_ENC_U8 : (span <= PG_UINT16_MAX ? STAGE_ENC_U16 : STAGE_ENC_U32);
+	w = enc == STAGE_ENC_U8 ? 1 : (enc == STAGE_ENC_U16 ? 2 : 4);
+	appendStringInfoChar(out, (char) enc);
+	appendBinaryStringInfo(out, (const char *) &min_v, sizeof(int64));
+	enlargeStringInfo(out, (int) ((Size) nvals * w));
+	for (int k = lo; k < hi; k++)
+	{
+		int			r = perm[k];
+
+		for (uint32 j = rb->estart[g][r]; j < rb->estart[g][r + 1]; j++)
+		{
+			uint32		d = (uint32) ((nu != NULL && nu[j]) ? 0 : (uint64) iv[j] - (uint64) min_v);
+
+			memcpy(out->data + out->len, &d, w);
+			out->len += (int) w;
+		}
+	}
+}
+
+static void
+write_child_compact_lens(const SiftRowBuf *rb, const int *perm, int lo, int hi, int c, int g,
+						 uint32 nvals, bool all_valid, uint32 first_l, uint32 max_l, bool same_l, StringInfo out)
+{
+	const uint32 *lv = rb->slen[c];
+	const bool *nu = all_valid ? NULL : rb->isnull[c];
+	Size		w;
+
+	if (same_l)
+	{
+		appendStringInfoChar(out, STAGE_ENC_CONST);
+		appendBinaryStringInfo(out, (const char *) &first_l, sizeof(uint32));
+		return;
+	}
+	if (max_l > PG_UINT16_MAX)
+	{
+		appendStringInfoChar(out, STAGE_ENC_RAW);
+		write_child_raw(rb, perm, lo, hi, g, lv, sizeof(uint32), out);
+		return;
+	}
+	w = max_l <= PG_UINT8_MAX ? 1 : 2;
+	appendStringInfoChar(out, (char) (w == 1 ? STAGE_ENC_U8 : STAGE_ENC_U16));
+	enlargeStringInfo(out, (int) ((Size) nvals * w));
+	for (int k = lo; k < hi; k++)
+	{
+		int			r = perm[k];
+
+		for (uint32 j = rb->estart[g][r]; j < rb->estart[g][r + 1]; j++)
+		{
+			uint32		v = (nu != NULL && nu[j]) ? 0 : lv[j];
+
+			memcpy(out->data + out->len, &v, w);
+			out->len += (int) w;
+		}
+	}
+}
+
+static void
 write_child_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, int c, int g, StringInfo out)
 {
 	uint32		nvals = 0;
-	bool		all_null = true;
-	bool		all_valid = true;
-	bool		has_tag = false;
-	bool		has_xpay = false;
+	bool		all_null = true,
+				all_valid = true,
+				has_tag = false,
+				has_xpay = false;
 	uint8		flags = 0;
+	int64		min_v = PG_INT64_MAX,
+				max_v = PG_INT64_MIN;
+	uint32		first_l = 0,
+				max_l = 0;
+	bool		have_l = false,
+				same_l = true;
 
 	if (perm == NULL)
 	{
-		uint32		e0 = rb->estart[g][lo];
-		uint32		e1 = rb->estart[g][hi];
-
-		write_col_slice_contig(rb, c, e0, e1 - e0, false, out);
+		write_col_slice_perm(rb, NULL, (int) rb->estart[g][lo], (int) rb->estart[g][hi], c, false, out);
 		return;
 	}
 	for (int k = lo; k < hi; k++)
 	{
 		int			r = perm[k];
-		uint32		e0 = rb->estart[g][r];
-		uint32		e1 = rb->estart[g][r + 1];
+		uint32		e0 = rb->estart[g][r],
+					e1 = rb->estart[g][r + 1];
 
 		nvals += e1 - e0;
 		for (uint32 j = e0; j < e1; j++)
@@ -421,6 +466,29 @@ write_child_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, in
 			has_tag |= rb->tag[c][j] != 0;
 			if (rb->xpay[c] != NULL && rb->xplen[c][j] > 0)
 				has_xpay = true;
+			if (!nu && rb->kinds[c] == SIFT_CELL_INT)
+			{
+				int64		v = rb->i[c][j];
+
+				if (v < min_v)
+					min_v = v;
+				if (v > max_v)
+					max_v = v;
+			}
+			else if (!nu && rb->kinds[c] == SIFT_CELL_STR)
+			{
+				uint32		lv = rb->slen[c][j];
+
+				if (!have_l)
+				{
+					first_l = lv;
+					have_l = true;
+				}
+				else if (lv != first_l)
+					same_l = false;
+				if (lv > max_l)
+					max_l = lv;
+			}
 		}
 	}
 	if (nvals == 0)
@@ -428,85 +496,27 @@ write_child_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, in
 		appendStringInfoChar(out, (char) STAGE_COL_EMPTY);
 		return;
 	}
-	if (all_null)
-		flags |= STAGE_COL_ALL_NULL;
-	else if (all_valid)
-		flags |= STAGE_COL_ALL_VALID;
-	if (has_tag)
-		flags |= STAGE_COL_HAS_TAG;
-	if (has_xpay)
-		flags |= STAGE_COL_HAS_XPAY;
+	flags |= all_null ? STAGE_COL_ALL_NULL : (all_valid ? STAGE_COL_ALL_VALID : 0);
+	flags |= (has_tag ? STAGE_COL_HAS_TAG : 0) | (has_xpay ? STAGE_COL_HAS_XPAY : 0);
 	appendStringInfoChar(out, (char) flags);
 	if (!all_null && !all_valid)
-	{
-		for (int k = lo; k < hi; k++)
-		{
-			int			r = perm[k];
-			uint32		e0 = rb->estart[g][r],
-						e1 = rb->estart[g][r + 1];
-
-			if (e1 > e0)
-				appendBinaryStringInfo(out, (const char *) (rb->isnull[c] + e0), (int) (e1 - e0));
-		}
-	}
+		write_child_raw(rb, perm, lo, hi, g, rb->isnull[c], 1, out);
 	if (has_tag)
-	{
-		for (int k = lo; k < hi; k++)
-		{
-			int			r = perm[k];
-			uint32		e0 = rb->estart[g][r],
-						e1 = rb->estart[g][r + 1];
-
-			if (e1 > e0)
-				appendBinaryStringInfo(out, (const char *) (rb->tag[c] + e0), (int) (e1 - e0));
-		}
-	}
+		write_child_raw(rb, perm, lo, hi, g, rb->tag[c], 1, out);
 	if (!all_null)
 	{
 		if (rb->kinds[c] == SIFT_CELL_INT)
-		{
-			appendStringInfoChar(out, STAGE_ENC_RAW);
-			for (int k = lo; k < hi; k++)
-			{
-				int			r = perm[k];
-				uint32		e0 = rb->estart[g][r],
-							e1 = rb->estart[g][r + 1];
-
-				if (e1 > e0)
-					appendBinaryStringInfo(out, (const char *) (rb->i[c] + e0), (int) ((e1 - e0) * sizeof(int64)));
-			}
-		}
+			write_child_compact_ints(rb, perm, lo, hi, c, g, nvals, all_valid, min_v, max_v, out);
 		else if (rb->kinds[c] == SIFT_CELL_F8)
-		{
-			for (int k = lo; k < hi; k++)
-			{
-				int			r = perm[k];
-				uint32		e0 = rb->estart[g][r],
-							e1 = rb->estart[g][r + 1];
-
-				if (e1 > e0)
-					appendBinaryStringInfo(out, (const char *) (rb->f[c] + e0), (int) ((e1 - e0) * sizeof(double)));
-			}
-		}
+			write_child_raw(rb, perm, lo, hi, g, rb->f[c], sizeof(double), out);
 		else
 		{
-			appendStringInfoChar(out, STAGE_ENC_RAW);
+			write_child_compact_lens(rb, perm, lo, hi, c, g, nvals, all_valid, first_l, max_l, same_l, out);
 			for (int k = lo; k < hi; k++)
 			{
 				int			r = perm[k];
-				uint32		e0 = rb->estart[g][r],
-							e1 = rb->estart[g][r + 1];
 
-				if (e1 > e0)
-					appendBinaryStringInfo(out, (const char *) (rb->slen[c] + e0), (int) ((e1 - e0) * sizeof(uint32)));
-			}
-			for (int k = lo; k < hi; k++)
-			{
-				int			r = perm[k];
-				uint32		e0 = rb->estart[g][r],
-							e1 = rb->estart[g][r + 1];
-
-				for (uint32 j = e0; j < e1; j++)
+				for (uint32 j = rb->estart[g][r]; j < rb->estart[g][r + 1]; j++)
 					if (!rb->isnull[c][j] && rb->slen[c][j] > 0)
 						appendBinaryStringInfo(out, rb->s[c][j], (int) rb->slen[c][j]);
 			}
@@ -514,22 +524,12 @@ write_child_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, in
 	}
 	if (has_xpay)
 	{
+		write_child_raw(rb, perm, lo, hi, g, rb->xplen[c], sizeof(uint32), out);
 		for (int k = lo; k < hi; k++)
 		{
 			int			r = perm[k];
-			uint32		e0 = rb->estart[g][r],
-						e1 = rb->estart[g][r + 1];
 
-			if (e1 > e0)
-				appendBinaryStringInfo(out, (const char *) (rb->xplen[c] + e0), (int) ((e1 - e0) * sizeof(uint32)));
-		}
-		for (int k = lo; k < hi; k++)
-		{
-			int			r = perm[k];
-			uint32		e0 = rb->estart[g][r],
-						e1 = rb->estart[g][r + 1];
-
-			for (uint32 j = e0; j < e1; j++)
+			for (uint32 j = rb->estart[g][r]; j < rb->estart[g][r + 1]; j++)
 				if (rb->xplen[c][j] > 0)
 					appendBinaryStringInfo(out, rb->xpay[c][j], (int) rb->xplen[c][j]);
 		}
@@ -615,14 +615,63 @@ encode_chunk(const SiftRowBuf *rb, const int *perm, int lo, int hi, int row_base
 			write_col_slice_perm(rb, perm, lo, hi, c, empty_grp, raw);
 			if (is_grp && !empty_grp)
 			{
-				enlargeStringInfo(raw, (int) (nrows * sizeof(uint32)));
+				uint32		first_c = 0,
+							max_c = 0;
+				bool		same_c = true;
+
 				for (int k = lo; k < hi; k++)
 				{
 					int			r = row_at(perm, k);
 					uint32		cnt = rb->estart[c][r + 1] - rb->estart[c][r];
 
-					memcpy(raw->data + raw->len, &cnt, sizeof(uint32));
-					raw->len += sizeof(uint32);
+					if (k == lo)
+						first_c = cnt;
+					else if (cnt != first_c)
+						same_c = false;
+					if (cnt > max_c)
+						max_c = cnt;
+				}
+				if (same_c)
+				{
+					appendStringInfoChar(raw, STAGE_ENC_CONST);
+					appendBinaryStringInfo(raw, (const char *) &first_c, sizeof(uint32));
+				}
+				else if (max_c <= PG_UINT8_MAX)
+				{
+					appendStringInfoChar(raw, STAGE_ENC_U8);
+					enlargeStringInfo(raw, (int) nrows);
+					for (int k = lo; k < hi; k++)
+					{
+						int			r = row_at(perm, k);
+
+						raw->data[raw->len++] = (char) ((uint8) (rb->estart[c][r + 1] - rb->estart[c][r]));
+					}
+				}
+				else if (max_c <= PG_UINT16_MAX)
+				{
+					appendStringInfoChar(raw, STAGE_ENC_U16);
+					enlargeStringInfo(raw, (int) (nrows * sizeof(uint16)));
+					for (int k = lo; k < hi; k++)
+					{
+						int			r = row_at(perm, k);
+						uint16		cnt = (uint16) (rb->estart[c][r + 1] - rb->estart[c][r]);
+
+						memcpy(raw->data + raw->len, &cnt, sizeof(uint16));
+						raw->len += sizeof(uint16);
+					}
+				}
+				else
+				{
+					appendStringInfoChar(raw, STAGE_ENC_RAW);
+					enlargeStringInfo(raw, (int) (nrows * sizeof(uint32)));
+					for (int k = lo; k < hi; k++)
+					{
+						int			r = row_at(perm, k);
+						uint32		cnt = rb->estart[c][r + 1] - rb->estart[c][r];
+
+						memcpy(raw->data + raw->len, &cnt, sizeof(uint32));
+						raw->len += sizeof(uint32);
+					}
 				}
 			}
 		}
@@ -643,29 +692,17 @@ encode_chunk(const SiftRowBuf *rb, const int *perm, int lo, int hi, int row_base
 
 	alg = pick_stage_alg();
 	*hdr = (StageChunkHdr) {.raw_len = (uint32) raw->len,.nrows = nrows,.ndels = (uint32) ndels,.alg = SIFT_CC_ALG_NONE};
-	if (alg != SIFT_CC_ALG_NONE)
+	if (alg != SIFT_CC_ALG_NONE && raw->len >= 64)
 	{
 		Size		bound = sift_colz_bound(alg, (Size) raw->len);
-		Size		clen = 0;
 
 		if (bound > 0 && bound <= MaxAllocSize)
 		{
+			Size		clen;
+
 			enlargeStringInfo(comp_tmp, (int) bound);
 			clen = sift_colz_compress(alg, 1, raw->data, (Size) raw->len, comp_tmp->data, bound);
-			if (alg == SIFT_CC_ALG_LZ4 && (clen == 0 || clen * 10 > (Size) raw->len * 7) &&
-				sift_colz_available(SIFT_CC_ALG_ZSTD))
-			{
-				Size		zbound = sift_colz_bound(SIFT_CC_ALG_ZSTD, (Size) raw->len);
-
-				if (zbound > 0 && zbound <= MaxAllocSize)
-				{
-					enlargeStringInfo(comp_tmp, (int) zbound);
-					clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, 1, raw->data, (Size) raw->len, comp_tmp->data, zbound);
-					if (clen > 0)
-						alg = SIFT_CC_ALG_ZSTD;
-				}
-			}
-			if (clen > 0 && clen * 10 < (Size) raw->len * 9)
+			if (clen > 0 && clen * 20 < (Size) raw->len * 19)
 			{
 				hdr->alg = (uint8) alg;
 				hdr->comp_len = (uint32) clen;
@@ -683,8 +720,8 @@ sift_f2_stage_encode_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, i
 								const SiftF2StageDel *dels, int ndels, StringInfo out)
 {
 	int			total_rows = hi - lo;
-	int			max_chunks = Max(1, total_rows);
-	StageChunkHdr *hdrs = palloc((Size) max_chunks * sizeof(StageChunkHdr)); /* check-memory: allow bounded by working SiftRowBuf cap */
+	int			hdr_cap = Max(16, total_rows / 64);
+	StageChunkHdr *hdrs = palloc((Size) hdr_cap * sizeof(StageChunkHdr)); /* check-memory: allow bounded by working SiftRowBuf cap */
 	StringInfoData raw;
 	StringInfoData comp_tmp;
 	StringInfoData payloads;
@@ -712,6 +749,11 @@ sift_f2_stage_encode_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, i
 		}
 		while (d_at < ndels && dels[d_at].row_idx < (uint32) (c_hi - lo))
 			d_at++;
+		if (nchunks == hdr_cap)
+		{
+			hdr_cap = Max(hdr_cap * 2, nchunks + 1);
+			hdrs = repalloc(hdrs, (Size) hdr_cap * sizeof(StageChunkHdr));
+		}
 		encode_chunk(rb, perm, c_lo, c_hi, lo, dels + d_start, d_at - d_start, &raw, &comp_tmp, &hdrs[nchunks++], &payloads);
 		c_lo = c_hi;
 	}

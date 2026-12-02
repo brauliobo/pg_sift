@@ -520,7 +520,11 @@ build_ranges(BuildState *bs, IndexInfo *info)
 		return;
 	}
 
-	target = build_target_parts(est_comp_bytes, est_mem_bytes, tuples, bs->budget, bs->nparticipants, mem_bpr, capacity);
+	/*
+	 * Calibrate stage Zstd-1 sample size to final cold L2 part size (which adds global
+	 * dicts, FSST/Zstd-3, and FOR/bitpacking) so build_target_parts targets final part size.
+	 */
+	target = build_target_parts(est_comp_bytes * 0.70, est_mem_bytes, tuples, bs->budget, bs->nparticipants, mem_bpr, capacity);
 	if (target < 2)
 	{
 		MemoryContextSwitchTo(old);
@@ -730,6 +734,20 @@ sift_f2_forget_file(Relation rel)
 	sift_scope_hot_cache_forget(loc);
 }
 
+#ifdef SIFT_TESTING
+#include "storage/lmgr.h"
+
+static bool last_cic_tail_held_sre = false;
+
+PG_FUNCTION_INFO_V1(sift_test_f2_build_tail_held_sre);
+
+Datum
+sift_test_f2_build_tail_held_sre(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_BOOL(last_cic_tail_held_sre);
+}
+#endif
+
 IndexBuildResult *
 sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 {
@@ -819,7 +837,8 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	tiny = bs->tiny;
 	fused = bs->scopes_fused;
 	sift_f2_build_end(bs);
-	if (sift_f2_scoped(index) && !IsBinaryUpgrade && !fused)
+	if (sift_f2_scoped(index) && !IsBinaryUpgrade && !fused &&
+		(!info->ii_Concurrent || sift_f2_scope_prebuildable(index)))
 	{
 		sift_f2_progress_scopes(heap, index);
 		if (info->ii_Concurrent)
@@ -831,7 +850,24 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	SIFT_F2_GATE(SIFT_COL_GATE_TAIL);
 	if (info->ii_Concurrent && sift_f2_scoped(index))
 		sift_scope_resolve(heap, index, true, SIFT_JOURNAL_EMPTY);
+	/*
+	 * Finish index-local tail work and cross-table journal setup BEFORE sift_f2_track_install()
+	 * upgrades the fact-table lock to ShareRowExclusiveLock (track_hear.c:lock_to_arm), and mark
+	 * swept_start on fresh init so tail_shrink never triggers a full orphan sweep while holding locks.
+	 */
+	sift_fsm_mark_clean_init(index);
+	if (tiny || sift_f2_scoped(index))
+		(void) sift_compact_pack_tails(index);
+	(void) sift_fsm_tail_shrink(index, false);
+#ifdef SIFT_TESTING
+	if (info->ii_Concurrent)
+		last_cic_tail_held_sre = CheckRelationLockedByMe(heap, ShareRowExclusiveLock, true);
+#endif
+	sift_f2_say_build(heap, index, start, res->index_tuples, choices);
 	SIFT_TEST_GATE(sift_test_build_gate, 8);
+	sift_scope_start(heap, index, info->ii_Concurrent);
+	if (info->ii_Concurrent)
+		sift_f2_connect_build(heap, index);
 	if (sift_col_track_on(index) && !sift_col_track_awaits_update())
 	{
 		sift_f2_progress_phase(SIFT_F2_PHASE_TRACK);
@@ -839,12 +875,8 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 		if (!info->ii_Concurrent)
 			sift_f2_track_seal(heap, index);
 	}
-	sift_f2_connect_build(heap, index);
-	sift_scope_start(heap, index, info->ii_Concurrent);
-	sift_f2_say_build(heap, index, start, res->index_tuples, choices);
-	if (tiny || sift_f2_scoped(index))
-		(void) sift_compact_pack_tails(index);
-	(void) sift_fsm_tail_shrink(index, false);
+	if (!info->ii_Concurrent)
+		sift_f2_connect_build(heap, index);
 	return res;
 }
 

@@ -52,6 +52,8 @@ extern bool sift_f2_scope_reads_any(Relation rel, const int16 *leaves, int n);
 extern void sift_f2_scope_build(Relation heap, Relation rel);
 /* The first pass of a concurrent build: the summaries are written as SIFT_SCOPEREF_PREBUILT, which no read opens */
 extern void sift_f2_scope_prebuild(Relation heap, Relation rel);
+/* True when at least one scope of rel can be patched/flipped in CIC Phase 2 (not unconditionally rejected by patchable()) */
+extern bool sift_f2_scope_prebuildable(Relation rel);
 /* The validation pass: each prebuilt summary patched with the parts and the pairs that changed since (sift_spm_diff), or built again, and published active */
 extern void sift_f2_scope_validate(Relation heap, Relation rel);
 /* A refresh asked of the maintenance queue when a summary is due (P2) or urgent (P1); false when the queue is not there */

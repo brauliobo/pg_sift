@@ -1,9 +1,9 @@
 /*
- * col/f2/scope/chunk_tree.c - Reader for Chunked/Page-Tree scope_meta with Hot/Cold Stream Split:
- *   - Hot Stream: LZ4 hot_hdr, then ZSTD + byte-plane transposition key-range Hot chunks
- *   - Cold Stream: ZSTD + byte-plane transposition key-range Cold chunks
- *   - Independent sub-chunked ZSTD sections: SEC_SCOPE_DICT, SEC_SCOPE_ENTITY_MONTH, SEC_SCOPE_ENT_ROUTE / SEC_SCOPE_MEMBER_KEYS
- *   - Cross-query Hot LRU Cache integration (hot_cache.h)
+ * col/f2/scope/chunk_tree.c - Unified 64 KiB Sub-Chunk Reader for Chunked/Page-Tree scope_meta:
+ *   - Hot Stream: LZ4 hot_hdr, then ZSTD + byte-plane transposition key-range Hot chunks (64 KiB sub-chunks)
+ *   - Cold Stream: ZSTD + byte-plane transposition key-range Cold chunks (64 KiB sub-chunks)
+ *   - Independent 64 KiB sub-chunked ZSTD sections: SEC_SCOPE_DICT, SEC_SCOPE_ENTITY_MONTH, SEC_SCOPE_ENT_ROUTE / SEC_SCOPE_MEMBER_KEYS
+ *   - Cross-query per-sub-chunk Hot LRU Cache (hot_cache.c) with bounded per-reader LRU fallback
  */
 #include "postgres.h"
 
@@ -16,79 +16,39 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
-static bool
-zstd_unpack_range(Relation rel, const SiftPart *part, const char *blob, uint64 blob_len,
-				  uint64 base_off, uint64 raw_len, const ScopePlaneSpan *spans, uint32 nspans, char *dst)
+static void
+reader_hot_hdr_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 {
-	uint32		nsub;
-	char	   *planes = NULL;
-	uint64		at = 0;
-
-	if (raw_len == 0)
-		return true;
-	if (blob_len < sizeof(nsub))
-		return false;
-	memcpy(&nsub, blob, sizeof(nsub));
-	if (blob_len < sizeof(nsub) + (uint64) nsub * sizeof(ScopeSubChunk))
-		return false;
-	for (uint32 i = 0; i < nsub; i++)
-	{
-		ScopeSubChunk sub;
-		uint32		len = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES, raw_len - at);
-		uint32		clen;
-		bool		transposed;
-
-		memcpy(&sub, blob + sizeof(nsub) + (uint64) i * sizeof(sub), sizeof(sub));
-		clen = sub.len & ~SIFT_SCOPE_SUB_PLANES;
-		transposed = (sub.len & SIFT_SCOPE_SUB_PLANES) != 0;
-
-		if (sub.off > blob_len || clen == 0 || clen > len || clen > blob_len - sub.off || (transposed && clen == len))
-			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Invalid scope chunk entry.");
-		if (clen == len)
-			memcpy(dst + at, blob + sub.off, len);
-		else
-		{
-			if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, blob + sub.off, clen, dst + at, len))
-				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Invalid compressed scope chunk.");
-			if (transposed)
-			{
-				if (planes == NULL)
-					planes = palloc(SIFT_SCOPE_CHUNK_BYTES);
-				memcpy(planes, dst + at, len);
-				if (!sift_scope_chunk_planes(dst + at, planes, base_off + at, len, spans, nspans, false))
-					SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Invalid scope chunk plane layout.");
-			}
-		}
-		if (sub.crc != sift_crc32c(dst + at, len))
-			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Scope chunk checksum mismatch.");
-		at += len;
-	}
-	if (planes != NULL)
-		pfree(planes);
-	return at == raw_len;
-}
-
-static const char *
-reader_hot_hdr(ScopeChunkReader *r)
-{
+	ScopeHotSubKey key = {
+		.locator = r->locator,
+		.part_gen = r->part->hdr.part_gen,
+		.stream_id = SIFT_SCOPE_STREAM_HOT_HDR,
+		.sub_idx = r->hdr.hot_hdr_crc
+	};
 	const char *cached;
-	uint32		clen;
+	uint32		clen = 0;
 	char	   *raw;
-	char	   *packed;
 
+	if (len == 0)
+		return;
 	if (r->hot_hdr_raw != NULL)
-		return r->hot_hdr_raw;
-	if (r->hot_pin != NULL && (cached = sift_scope_hot_get_hdr(r->hot_pin, &clen)) != NULL && clen == r->hdr.hot_hdr_raw_len)
 	{
-		r->hot_hdr_raw = (char *) cached;
-		return r->hot_hdr_raw;
+		memcpy(dst, r->hot_hdr_raw + local, len);
+		return;
 	}
-	raw = MemoryContextAlloc(r->cx, Max(r->hdr.hot_hdr_raw_len, 1));
+	cached = sift_scope_hot_sub_get(&key, &clen);
+	if (cached != NULL && clen == r->hdr.hot_hdr_raw_len)
+	{
+		memcpy(dst, cached + local, len);
+		return;
+	}
+	raw = palloc(Max(r->hdr.hot_hdr_raw_len, 1));
 	if (r->hdr.hot_hdr_len == r->hdr.hot_hdr_raw_len)
 		sift_part_read_section_bytes(r->rel, r->part, r->sec, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, raw);
 	else
 	{
-		packed = palloc(r->hdr.hot_hdr_len);
+		char	   *packed = palloc(r->hdr.hot_hdr_len);
+
 		sift_part_read_section_bytes(r->rel, r->part, r->sec, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, packed);
 		if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, packed, r->hdr.hot_hdr_len, raw, r->hdr.hot_hdr_raw_len))
 			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope hot header.");
@@ -96,196 +56,195 @@ reader_hot_hdr(ScopeChunkReader *r)
 	}
 	if (r->hdr.hot_hdr_crc != sift_crc32c(raw, r->hdr.hot_hdr_raw_len))
 		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope hot header checksum mismatch.");
-	sift_scope_hot_put_hdr(r->hot_pin, raw, r->hdr.hot_hdr_raw_len);
-	r->hot_hdr_raw = raw;
-	return raw;
-}
-
-/* The raw_len bytes of the chunk of len bytes at off, which start at base_off of the object, into raw */
-static void
-read_chunk(ScopeChunkReader *r, uint64 off, uint32 len, uint64 base_off, uint32 raw_len, char *raw)
-{
-	char	   *packed;
-
-	if (raw_len == 0)
-		return;
-	packed = palloc(len);
-	sift_part_read_section_bytes(r->rel, r->part, r->sec, off, len, packed);
-	if (!zstd_unpack_range(r->rel, r->part, packed, len, base_off, raw_len, r->spans, r->nspans, raw))
-		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope chunk.");
-	pfree(packed);
-}
-
-static const char *
-reader_hot_chunk(ScopeChunkReader *r, uint16 c)
-{
-	const ScopeKeyRangeChunk *ch = &r->chunks[c];
-	const char *cached;
-	uint32		clen;
-	char	   *raw;
-
-	if (r->hot_buf[c] != NULL)
-		return r->hot_buf[c];
-	if (r->hot_pin != NULL && (cached = sift_scope_hot_get_chunk(r->hot_pin, c, &clen)) != NULL && clen == ch->hot_raw_len)
-	{
-		r->hot_buf[c] = (char *) cached;
-		return r->hot_buf[c];
-	}
-	raw = MemoryContextAlloc(r->cx, Max(ch->hot_raw_len, 1));
-	read_chunk(r, ch->hot_off, ch->hot_len, r->cold_end + ((r->hot_hdr_start - r->cold_end) * c) / r->hdr.nchunks, ch->hot_raw_len, raw);
-	sift_scope_hot_put_chunk(r->hot_pin, c, raw, ch->hot_raw_len);
-	r->hot_buf[c] = raw;
-	return raw;
-}
-
-static const char *
-reader_cold_chunk(ScopeChunkReader *r, uint16 c)
-{
-	const ScopeKeyRangeChunk *ch = &r->chunks[c];
-
-	if (r->cold_buf[c] == NULL)
-	{
-		r->cold_buf[c] = MemoryContextAlloc(r->cx, Max(ch->cold_raw_len, 1));
-		read_chunk(r, ch->cold_off, ch->cold_len, (r->cold_end * c) / r->hdr.nchunks, ch->cold_raw_len, r->cold_buf[c]);
-	}
-	return r->cold_buf[c];
-}
-
-static const char *
-reader_route(ScopeChunkReader *r)
-{
-	uint64		raw_len = r->tail_start - r->route_start;
-	uint64		off = r->hdr.reserved[0],
-				len = r->hdr.reserved[1];
-	char	   *packed;
-
-	if (r->route_buf != NULL || raw_len == 0)
-		return r->route_buf;
-	/* check-memory: allow route section of one scope summary */
-	r->route_buf = MemoryContextAllocHuge(r->cx, raw_len);
-	/* check-memory: allow compressed route chunk freed immediately after unpack */
-	packed = MemoryContextAllocHuge(CurrentMemoryContext, Max(len, 1));
-	sift_part_read_section_bytes(r->rel, r->part, r->sec, off, len, packed);
-	if (!zstd_unpack_range(r->rel, r->part, packed, len, 0, raw_len, NULL, 0, r->route_buf))
-		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope route chunk.");
-	pfree(packed);
-	return r->route_buf;
-}
-
-static const char *
-reader_em(ScopeChunkReader *r)
-{
-	uint64		raw_len = r->route_start - r->em_start;
-	char	   *packed;
-
-	if (r->em_buf != NULL || raw_len == 0)
-		return r->em_buf;
-	/* check-memory: allow entity_month section of one scope summary */
-	r->em_buf = MemoryContextAllocHuge(r->cx, raw_len);
-	/* check-memory: allow compressed entity_month chunk freed immediately after unpack */
-	packed = MemoryContextAllocHuge(CurrentMemoryContext, Max(r->em_len, 1));
-	sift_part_read_section_bytes(r->rel, r->part, r->sec, r->em_off, r->em_len, packed);
-	if (!zstd_unpack_range(r->rel, r->part, packed, r->em_len, 0, raw_len, NULL, 0, r->em_buf))
-		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope entity_month chunk.");
-	pfree(packed);
-	return r->em_buf;
-}
-
-static const char *
-reader_dict_sub(ScopeChunkReader *r, uint32 idx, uint64 dict_raw_len)
-{
-	uint32		slot;
-	uint32		raw_len;
-	uint32		clen;
-	char	   *dst;
-
-	if (r->dict_subs == NULL)
-	{
-		uint32		nsub;
-		uint64		want_nsub = (dict_raw_len + SIFT_SCOPE_CHUNK_BYTES - 1) / SIFT_SCOPE_CHUNK_BYTES;
-
-		if (r->dict_len < sizeof(nsub))
-			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated scope dictionary chunk.");
-		sift_part_read_section_bytes(r->rel, r->part, r->sec, r->dict_off, sizeof(nsub), (char *) &nsub);
-		if ((uint64) nsub != want_nsub ||
-			r->dict_len < sizeof(nsub) + (uint64) nsub * sizeof(ScopeSubChunk))
-			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope dictionary sub-chunk index.");
-		/* check-memory: allow dictionary sub-chunk index array for lazy 64 KiB reads */
-		r->dict_subs = MemoryContextAllocHuge(r->cx, Max((Size) nsub, 1) * sizeof(ScopeSubChunk));
-		sift_part_read_section_bytes(r->rel, r->part, r->sec, r->dict_off + sizeof(nsub),
-									 (uint64) nsub * sizeof(ScopeSubChunk), (char *) r->dict_subs);
-		r->dict_nsub = nsub;
-	}
-	if (idx >= r->dict_nsub)
-		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope dictionary sub-chunk index out of range.");
-	for (slot = 0; slot < SIFT_SCOPE_DICT_CACHE_SLOTS; slot++)
-		if (r->dict_cache_idx[slot] == idx)
-			return r->dict_cache_buf[slot];
-	slot = r->dict_cache_next;
-	r->dict_cache_next = (slot + 1) % SIFT_SCOPE_DICT_CACHE_SLOTS;
-	if (r->dict_cache_buf[slot] == NULL)
-		r->dict_cache_buf[slot] = MemoryContextAlloc(r->cx, SIFT_SCOPE_CHUNK_BYTES);
-	dst = r->dict_cache_buf[slot];
-	raw_len = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES, dict_raw_len - (uint64) idx * SIFT_SCOPE_CHUNK_BYTES);
-	clen = r->dict_subs[idx].len & ~SIFT_SCOPE_SUB_PLANES;
-	if ((r->dict_subs[idx].len & SIFT_SCOPE_SUB_PLANES) != 0 ||
-		r->dict_subs[idx].off > r->dict_len || clen == 0 || clen > raw_len ||
-		clen > r->dict_len - r->dict_subs[idx].off)
-		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope dictionary chunk entry.");
-	if (clen == raw_len)
-		sift_part_read_section_bytes(r->rel, r->part, r->sec, r->dict_off + r->dict_subs[idx].off, raw_len, dst);
+	memcpy(dst, raw + local, len);
+	if (sift_scope_hot_sub_put(&key, r->relhash, raw, r->hdr.hot_hdr_raw_len))
+		pfree(raw);
 	else
 	{
-		char	   *packed = palloc(clen);
-
-		sift_part_read_section_bytes(r->rel, r->part, r->sec, r->dict_off + r->dict_subs[idx].off, clen, packed);
-		if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, packed, clen, dst, raw_len))
-			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope dictionary chunk.");
-		pfree(packed);
+		r->hot_hdr_raw = MemoryContextAlloc(r->cx, Max(r->hdr.hot_hdr_raw_len, 1));
+		if (r->hdr.hot_hdr_raw_len > 0)
+			memcpy(r->hot_hdr_raw, raw, r->hdr.hot_hdr_raw_len);
+		pfree(raw);
 	}
-	if (r->dict_subs[idx].crc != sift_crc32c(dst, raw_len))
-		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope dictionary chunk checksum mismatch.");
-	r->dict_cache_idx[slot] = idx;
-	return dst;
 }
 
+/* Fetch one ScopeSubChunk descriptor via a small 64-entry (1 KiB) cached index window */
 static void
-reader_dict_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
+reader_sub_entry(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 blob_len,
+				 uint64 stream_raw_len, uint32 sub_idx, ScopeSubChunk *out)
 {
-	uint64		raw_len = r->em_start - r->dict_start;
+	const uint64 want_nsub = (stream_raw_len + SIFT_SCOPE_CHUNK_BYTES - 1) / SIFT_SCOPE_CHUNK_BYTES;
+	const uint32 win_first = (sub_idx / SIFT_SCOPE_IDX_WIN_LEN) * SIFT_SCOPE_IDX_WIN_LEN;
+	ScopeSubIdxWin *victim = &r->idx_win[0];
+	uint32		nsub = 0;
+	uint32		cnt;
 
-	if (len == 0 || raw_len == 0)
-		return;
-	if (raw_len <= SIFT_SCOPE_DICT_FULL_CAP)
+	if ((uint64) sub_idx >= want_nsub)
+		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope sub-chunk index out of range.");
+	for (uint32 i = 0; i < SIFT_SCOPE_IDX_WIN_SLOTS; i++)
 	{
-		if (r->dict_buf == NULL)
-		{
-			char	   *packed;
+		ScopeSubIdxWin *w = &r->idx_win[i];
 
-			/* check-memory: allow dictionary buffer bounded by SIFT_SCOPE_DICT_FULL_CAP */
-			r->dict_buf = MemoryContextAllocHuge(r->cx, raw_len);
-			/* check-memory: allow compressed dictionary chunk freed immediately after unpack */
-			packed = MemoryContextAllocHuge(CurrentMemoryContext, Max(r->dict_len, 1));
-			sift_part_read_section_bytes(r->rel, r->part, r->sec, r->dict_off, r->dict_len, packed);
-			if (!zstd_unpack_range(r->rel, r->part, packed, r->dict_len, 0, raw_len, NULL, 0, r->dict_buf))
-				SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope dictionary chunk.");
-			pfree(packed);
+		if (w->count > 0 && w->stream_id == stream_id && w->first_idx == win_first)
+		{
+			w->used = ++r->idx_clock;
+			*out = w->entries[sub_idx - win_first];
+			return;
 		}
-		memcpy(dst, r->dict_buf + local, len);
-		return;
+		if (w->used < victim->used)
+			victim = w;
 	}
+	if (blob_len < sizeof(nsub) || blob_len - sizeof(nsub) < want_nsub * sizeof(ScopeSubChunk))
+		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated scope sub-chunk index.");
+	cnt = (uint32) Min((uint64) SIFT_SCOPE_IDX_WIN_LEN, want_nsub - win_first);
+	if (win_first == 0)
+	{
+		char		buf[sizeof(uint32) + SIFT_SCOPE_IDX_WIN_LEN * sizeof(ScopeSubChunk)];
+		const uint64 rlen = sizeof(nsub) + (uint64) cnt * sizeof(ScopeSubChunk);
+
+		sift_part_read_section_bytes(r->rel, r->part, r->sec, blob_off, rlen, buf);
+		memcpy(&nsub, buf, sizeof(nsub));
+		if ((uint64) nsub != want_nsub)
+			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope sub-chunk count.");
+		memcpy(victim->entries, buf + sizeof(nsub), (Size) cnt * sizeof(ScopeSubChunk));
+	}
+	else
+	{
+		sift_part_read_section_bytes(r->rel, r->part, r->sec, blob_off, sizeof(nsub), (char *) &nsub);
+		if ((uint64) nsub != want_nsub)
+			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope sub-chunk count.");
+		sift_part_read_section_bytes(r->rel, r->part, r->sec,
+									 blob_off + sizeof(nsub) + (uint64) win_first * sizeof(ScopeSubChunk),
+									 (uint64) cnt * sizeof(ScopeSubChunk), (char *) victim->entries);
+	}
+	victim->stream_id = stream_id;
+	victim->first_idx = win_first;
+	victim->count = cnt;
+	victim->nsub = nsub;
+	victim->used = ++r->idx_clock;
+	*out = victim->entries[sub_idx - win_first];
+}
+
+/* Unified 64 KiB sub-chunk reader for Hot, Cold, Dict, EM, and Route streams */
+static void
+reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 blob_len,
+				uint64 stream_raw_len, uint64 plane_base_off, bool use_planes,
+				uint64 local, uint64 len, char *dst)
+{
+	if (len == 0 || stream_raw_len == 0)
+		return;
 	while (len > 0)
 	{
-		uint32		idx = (uint32) (local / SIFT_SCOPE_CHUNK_BYTES);
-		uint32		in_sub = (uint32) (local % SIFT_SCOPE_CHUNK_BYTES);
-		uint64		take = Min(len, (uint64) (SIFT_SCOPE_CHUNK_BYTES - in_sub));
-		const char *sub = reader_dict_sub(r, idx, raw_len);
+		const uint32 sub_idx = (uint32) (local / SIFT_SCOPE_CHUNK_BYTES);
+		const uint32 in_sub = (uint32) (local % SIFT_SCOPE_CHUNK_BYTES);
+		const uint64 take = Min(len, (uint64) (SIFT_SCOPE_CHUNK_BYTES - in_sub));
+		const uint32 sub_raw_len = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES,
+												stream_raw_len - (uint64) sub_idx * SIFT_SCOPE_CHUNK_BYTES);
+		const ScopeHotSubKey key = {
+			.locator = r->locator,
+			.part_gen = r->part->hdr.part_gen,
+			.stream_id = stream_id,
+			.sub_idx = sub_idx
+		};
+		uint32		clen = 0;
+		const char *cached = sift_scope_hot_sub_get(&key, &clen);
 
-		memcpy(dst, sub + in_sub, take);
+		if (cached != NULL && clen == sub_raw_len)
+			memcpy(dst, cached + in_sub, take);
+		else
+		{
+			ScopeSubLruSlot *victim = &r->lru[0];
+			ScopeSubLruSlot *hit = NULL;
+
+			for (uint32 s = 0; s < SIFT_SCOPE_SUB_LRU_SLOTS; s++)
+			{
+				ScopeSubLruSlot *sl = &r->lru[s];
+
+				if (sl->used != 0 && sl->stream_id == stream_id && sl->sub_idx == sub_idx && sl->len == sub_raw_len)
+				{
+					hit = sl;
+					break;
+				}
+				if (sl->used < victim->used)
+					victim = sl;
+			}
+			if (hit != NULL)
+			{
+				hit->used = ++r->lru_clock;
+				memcpy(dst, hit->bytes + in_sub, take);
+			}
+			else
+			{
+				ScopeSubChunk sub;
+				uint32		packed_len;
+				bool		transposed;
+				char	   *raw;
+
+				reader_sub_entry(r, stream_id, blob_off, blob_len, stream_raw_len, sub_idx, &sub);
+				packed_len = sub.len & ~SIFT_SCOPE_SUB_PLANES;
+				transposed = (sub.len & SIFT_SCOPE_SUB_PLANES) != 0;
+				if (sub.off > blob_len || packed_len == 0 || packed_len > sub_raw_len ||
+					packed_len > blob_len - sub.off || (transposed && (packed_len == sub_raw_len || !use_planes)))
+					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope sub-chunk entry.");
+				raw = palloc(sub_raw_len);
+				if (packed_len == sub_raw_len)
+					sift_part_read_section_bytes(r->rel, r->part, r->sec, blob_off + sub.off, sub_raw_len, raw);
+				else
+				{
+					char	   *packed = palloc(packed_len);
+
+					sift_part_read_section_bytes(r->rel, r->part, r->sec, blob_off + sub.off, packed_len, packed);
+					if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, packed, packed_len, raw, sub_raw_len))
+						SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope sub-chunk.");
+					pfree(packed);
+					if (transposed)
+					{
+						char	   *planes = palloc(sub_raw_len);
+
+						memcpy(planes, raw, sub_raw_len);
+						if (!sift_scope_chunk_planes(raw, planes,
+													 plane_base_off + (uint64) sub_idx * SIFT_SCOPE_CHUNK_BYTES,
+													 sub_raw_len, r->spans, r->nspans, false))
+							SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope sub-chunk plane layout.");
+						pfree(planes);
+					}
+				}
+				if (sub.crc != sift_crc32c(raw, sub_raw_len))
+					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope sub-chunk checksum mismatch.");
+				memcpy(dst, raw + in_sub, take);
+				if (sift_scope_hot_sub_put(&key, r->relhash, raw, sub_raw_len))
+					pfree(raw);
+				else
+				{
+					if (victim->bytes == NULL)
+						victim->bytes = MemoryContextAlloc(r->cx, SIFT_SCOPE_CHUNK_BYTES);
+					memcpy(victim->bytes, raw, sub_raw_len);
+					pfree(raw);
+					victim->stream_id = stream_id;
+					victim->sub_idx = sub_idx;
+					victim->len = sub_raw_len;
+					victim->used = ++r->lru_clock;
+				}
+			}
+		}
 		local += take;
 		dst += take;
 		len -= take;
 	}
+}
+
+static uint16
+chunk_index_for_off(uint64 total, uint16 nchunks, uint64 rel_off, uint64 *s0_out, uint64 *s1_out)
+{
+	uint16		c = (uint16) Min((rel_off * nchunks) / Max(total, 1), nchunks - 1);
+
+	while (c + 1 < nchunks && (total * (c + 1)) / nchunks <= rel_off)
+		c++;
+	while (c > 0 && (total * c) / nchunks > rel_off)
+		c--;
+	*s0_out = (total * c) / nchunks;
+	*s1_out = (total * (c + 1)) / nchunks;
+	return c;
 }
 
 static void
@@ -300,77 +259,57 @@ ctree_read(void *arg, uint64 off, uint64 len, void *out)
 
 		if (off >= r->tail_start)
 		{
-			const char *hh = reader_hot_hdr(r);
 			uint64		local = (r->dict_start - r->hot_hdr_start) + (off - r->tail_start);
 
 			take = Min(len, r->rawlen - off);
-			memcpy(dst, hh + local, take);
+			reader_hot_hdr_read(r, local, take, dst);
 		}
 		else if (off >= r->route_start)
 		{
-			const char *rb = reader_route(r);
-			uint64		local = off - r->route_start;
-
 			take = Min(len, r->tail_start - off);
-			memcpy(dst, rb + local, take);
+			reader_sub_read(r, SIFT_SCOPE_STREAM_ROUTE, r->hdr.reserved[0], r->hdr.reserved[1],
+							r->tail_start - r->route_start, 0, false, off - r->route_start, take, dst);
 		}
 		else if (off >= r->em_start)
 		{
-			const char *eb = reader_em(r);
-			uint64		local = off - r->em_start;
-
 			take = Min(len, r->route_start - off);
-			memcpy(dst, eb + local, take);
+			reader_sub_read(r, SIFT_SCOPE_STREAM_EM, r->em_off, r->em_len,
+							r->route_start - r->em_start, 0, false, off - r->em_start, take, dst);
 		}
 		else if (off >= r->dict_start)
 		{
 			take = Min(len, r->em_start - off);
-			reader_dict_read(r, off - r->dict_start, take, dst);
+			reader_sub_read(r, SIFT_SCOPE_STREAM_DICT, r->dict_off, r->dict_len,
+							r->em_start - r->dict_start, 0, false, off - r->dict_start, take, dst);
 		}
 		else if (off >= r->hot_hdr_start)
 		{
-			const char *hh = reader_hot_hdr(r);
-			uint64		local = off - r->hot_hdr_start;
-
 			take = Min(len, r->dict_start - off);
-			memcpy(dst, hh + local, take);
+			reader_hot_hdr_read(r, off - r->hot_hdr_start, take, dst);
 		}
 		else if (off >= r->cold_end)
 		{
-			uint64		hot_len = r->hot_hdr_start - r->cold_end;
-			uint64		rel_off = off - r->cold_end;
-			uint16		c = (uint16) Min((rel_off * r->hdr.nchunks) / Max(hot_len, 1), r->hdr.nchunks - 1);
+			const uint64 hot_len = r->hot_hdr_start - r->cold_end;
+			const uint64 rel_off = off - r->cold_end;
 			uint64		s0,
 						s1;
-			const char *hb;
+			const uint16 c = chunk_index_for_off(hot_len, r->hdr.nchunks, rel_off, &s0, &s1);
+			const ScopeKeyRangeChunk *ch = &r->chunks[c];
 
-			while (c + 1 < r->hdr.nchunks && (hot_len * (c + 1)) / r->hdr.nchunks <= rel_off)
-				c++;
-			while (c > 0 && (hot_len * c) / r->hdr.nchunks > rel_off)
-				c--;
-			s0 = (hot_len * c) / r->hdr.nchunks;
-			s1 = (hot_len * (c + 1)) / r->hdr.nchunks;
-			hb = reader_hot_chunk(r, c);
 			take = Min(len, s1 - rel_off);
-			memcpy(dst, hb + (rel_off - s0), take);
+			reader_sub_read(r, SIFT_SCOPE_STREAM_HOT_BASE + c, ch->hot_off, ch->hot_len,
+							ch->hot_raw_len, r->cold_end + s0, true, rel_off - s0, take, dst);
 		}
 		else
 		{
-			uint64		cold_len = r->cold_end;
-			uint16		c = (uint16) Min((off * r->hdr.nchunks) / Max(cold_len, 1), r->hdr.nchunks - 1);
 			uint64		c0,
 						c1;
-			const char *cb;
+			const uint16 c = chunk_index_for_off(r->cold_end, r->hdr.nchunks, off, &c0, &c1);
+			const ScopeKeyRangeChunk *ch = &r->chunks[c];
 
-			while (c + 1 < r->hdr.nchunks && (cold_len * (c + 1)) / r->hdr.nchunks <= off)
-				c++;
-			while (c > 0 && (cold_len * c) / r->hdr.nchunks > off)
-				c--;
-			c0 = (cold_len * c) / r->hdr.nchunks;
-			c1 = (cold_len * (c + 1)) / r->hdr.nchunks;
-			cb = reader_cold_chunk(r, c);
 			take = Min(len, c1 - off);
-			memcpy(dst, cb + (off - c0), take);
+			reader_sub_read(r, SIFT_SCOPE_STREAM_COLD_BASE + c, ch->cold_off, ch->cold_len,
+							ch->cold_raw_len, c0, true, off - c0, take, dst);
 		}
 		off += take;
 		dst += take;
@@ -381,13 +320,7 @@ ctree_read(void *arg, uint64 off, uint64 len, void *out)
 void
 sift_ctree_close(void *arg)
 {
-	ScopeChunkReader *r = arg;
-
-	if (r != NULL && r->hot_pin != NULL)
-	{
-		sift_scope_hot_unpin(r->hot_pin);
-		r->hot_pin = NULL;
-	}
+	(void) arg;
 }
 
 void
@@ -396,7 +329,14 @@ sift_ctree_set_rel(void *arg, void *rel)
 	ScopeChunkReader *r = arg;
 
 	if (r != NULL)
+	{
 		r->rel = (Relation) rel;
+		if (r->rel != NULL)
+		{
+			r->locator = r->rel->rd_locator;
+			r->relhash = sift_f2_rel_hash(r->rel);
+		}
+	}
 }
 
 bool
@@ -437,16 +377,14 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	}
 	r = palloc0(sizeof(*r));
 	r->rel = rel;
+	r->locator = rel->rd_locator;
+	r->relhash = sift_f2_rel_hash(rel);
 	r->part = part;
 	r->sec = sec;
 	r->cx = CurrentMemoryContext;
 	r->hdr = hdr;
 	r->rawlen = hdr.raw_total_len;
 	r->chunks = palloc(hdr.nchunks * sizeof(ScopeKeyRangeChunk));
-	r->hot_buf = palloc0(hdr.nchunks * sizeof(char *));
-	r->cold_buf = palloc0(hdr.nchunks * sizeof(char *));
-	for (uint32 i = 0; i < SIFT_SCOPE_DICT_CACHE_SLOTS; i++)
-		r->dict_cache_idx[i] = UINT32_MAX;
 	r->nspans = nspans_i;
 	if (nspans_i > 0)
 		memcpy(r->spans, hbuf + sizeof(hdr), nspans_i * sizeof(ScopePlaneSpan));
@@ -477,20 +415,9 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 		r->em_start > r->route_start || r->route_start > r->tail_start || r->tail_start > r->rawlen)
 		return false;
 
-	r->hot_pin = sift_scope_hot_acquire(&rel->rd_locator, 0, part->hdr.part_gen, hdr.nchunks, hdr.hot_hdr_crc);
-	if (r->hot_pin != NULL)
-	{
-		sift_scope_hot_set_relhash(r->hot_pin, sift_f2_rel_hash(rel));
-		r->cleanup_cb.func = sift_ctree_close;
-		r->cleanup_cb.arg = r;
-		MemoryContextRegisterResetCallback(r->cx, &r->cleanup_cb);
-	}
 	obj = (SiftScopeSection) {.len = r->rawlen, .read = ctree_read, .arg = r};
 	if (!sift_scope_meta_open_range(m, &obj, flags))
-	{
-		sift_ctree_close(r);
 		return false;
-	}
 	m->chunk_reader = r;
 	m->chunk_close = sift_ctree_close;
 	m->chunk_rebind = sift_ctree_set_rel;

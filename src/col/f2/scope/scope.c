@@ -15,6 +15,7 @@
 
 #include "col/f2/del/delvec.h"
 #include "col/f2/cache.h"
+#include "col/f2/scope/bridge.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/schema.h"
 #include "col/f2/part/vis.h"
@@ -348,7 +349,32 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 		if (e->part_gen == 0)
 			continue;
 		if (!sift_f2s_gen_map_find(&plan_map, e->part_gen, &at))
-			return e->part_gen;
+		{
+			SiftPartDesc bdesc;
+			uint64		bpart_id;
+			uint64		new_gens[SIFT_BRIDGE_MAX_NEW];
+			uint32		nnew = 0;
+
+			if (!sift_f2s_bridge_lookup(p->rel, e->part_gen, &bdesc, &bpart_id, new_gens, &nnew))
+				return e->part_gen;
+			/* Bail safely if a replacement part already received its own folded DV */
+			for (uint32 n = 0; n < nnew; n++)
+			{
+				uint32		nat;
+
+				if (sift_f2s_gen_map_find(&plan_map, new_gens[n], &nat))
+				{
+					int			nk = (int) plan_where[2 * nat];
+					int			nj = (int) plan_where[2 * nat + 1];
+
+					if (plan->partlists[nk].parts[nj].dv_blk != InvalidBlockNumber)
+						return e->part_gen;
+				}
+			}
+			sift_f2s_bridge_mark_replacements(p, GetMemoryChunkContext(p), new_gens, nnew);
+			(void) sift_f2s_parts_add(p, &bdesc, bpart_id, e->base_granule_idx, e->ngranules);
+			continue;
+		}
 		k = (int) plan_where[2 * at];
 		j = (int) plan_where[2 * at + 1];
 		(void) sift_f2s_parts_add(p, &plan->partlists[k].parts[j], plan->partitions[k].part_id, e->base_granule_idx, e->ngranules);
@@ -381,6 +407,9 @@ static SiftF2Scope *
 scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
+	bool		retried = false;
+
+retry_manifest:;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope reader");
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, cx);
 	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
@@ -430,7 +459,17 @@ scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const 
 	p->km = km;
 	missing = sift_f2s_named_parts(p, plan, &sc->meta);
 	if (missing != 0 && live)
+	{
+		if (!retried && sift_col_meta_read(rel).manifest_version != plan->manifest_version)
+		{
+			retried = true;
+			sift_scope_meta_close(&sc->meta);
+			(void) scope_abandon(cx, old, rel, heap);
+			goto retry_manifest;
+		}
+		sift_scope_meta_close(&sc->meta);
 		return scope_abandon(cx, old, rel, heap);
+	}
 	if (missing != 0)
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" describes part %llu, which a compaction has replaced", ord,
 																					RelationGetRelationName(rel), (unsigned long long) missing),

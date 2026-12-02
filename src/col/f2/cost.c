@@ -38,6 +38,7 @@
 #include "optimizer/paths.h"
 #include "optimizer/plancat.h"
 #include "parser/parsetree.h"
+#include "storage/bufmgr.h"
 #include "utils/syscache.h"
 
 #define F2_RETURN_ROW_FACTOR	3.0
@@ -285,6 +286,48 @@ lead_correlation(PlannerInfo *root, const IndexOptInfo *index)
 	return index->reverse_sort[0] ? -corr : corr;
 }
 
+/* Scattered IN list on the leading key column hits granules at rate 1 - (1 - sel)^granule_rows */
+static double
+scattered_in_mark(PlannerInfo *root, const IndexPath *path, const SiftColSchema *schema, uint16 lead_leaf,
+				  double f_mark, double parts_surv, double total_granules)
+{
+	const int	lead_col = schema->cols[lead_leaf].attno - 1;
+	const Oid	family = path->indexinfo->opfamily[lead_col];
+	List	   *lead_clauses = clauses_on(path, lead_col);
+	double		max_in = 0.0;
+	bool		has_eq = false;
+	bool		has_in = false;
+
+	foreach_node(RestrictInfo, ri, lead_clauses)
+	{
+		const Expr *clause = ri->clause;
+
+		if (IsA(clause, OpExpr) && get_op_opfamily_strategy(((const OpExpr *) clause)->opno, family) == BTEqualStrategyNumber)
+			has_eq = true;
+		else if (IsA(clause, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) clause)->useOr &&
+				 get_op_opfamily_strategy(((const ScalarArrayOpExpr *) clause)->opno, family) == BTEqualStrategyNumber)
+		{
+			const Node *arr = (const Node *) lsecond(((const ScalarArrayOpExpr *) clause)->args);
+			double		nvals = IsA(arr, Const) ? (double) sift_agg_const_array_len(arr) :
+								(double) estimate_array_length(root, (Node *) arr);
+
+			if (nvals > 1.0)
+			{
+				has_in = true;
+				max_in = Max(max_in, nvals);
+			}
+		}
+	}
+	if (!has_in || has_eq)
+		return f_mark;
+	{
+		const double hit = sift_scattered_in_hit(f_mark);
+		const double sorted_cap = (max_in * Max(parts_surv, 1.0)) / Max(total_granules, 1.0) + f_mark;
+
+		return Max(f_mark, Min(hit, sorted_cap));
+	}
+}
+
 void
 sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Cost *indexStartupCost, Cost *indexTotalCost, Selectivity *indexSelectivity, double *indexCorrelation,
 					   double *indexPages)
@@ -297,12 +340,13 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	const SiftColRel *r = sift_col_rel_private(rel, CurrentMemoryContext);
 	const SiftF2Rel *f = sift_f2_rel(rel);
 	const double rows = Max((double) plan->total_rows - (double) plan->total_dead, 1.0),
-				f_time = time_selectivity(root, path, r, f),
-				f_mark = f->nkey > 0 ? prefix_selectivity(root, path, r->schema, f->key_cols, f->nkey) : 1.0;
+				f_time = time_selectivity(root, path, r, f);
+	double		f_mark = f->nkey > 0 ? prefix_selectivity(root, path, r->schema, f->key_cols, f->nkey) : 1.0;
 	const bool	index_only = path->path.pathtype == T_IndexOnlyScan;
 	const int	lookups = rows >= SIFT_POINT_MIN_ROWS ? point_lookups(root, path, f->nkey > 0 ? r->schema->cols[f->key_cols[0]].attno - 1 : -1) : 0;
 	double		lead;
-	SiftScanCostIn in = {.seq_page_cost = seq_page_cost,.cpu_operator_cost = cpu_operator_cost,.cpu_index_tuple_cost = cpu_index_tuple_cost,.block_size = BLCKSZ,.total_rows = rows,
+	SiftScanCostIn in = {.seq_page_cost = seq_page_cost,.random_page_cost = random_page_cost,.shared_buffers = (double) NBuffers,
+	.cpu_operator_cost = cpu_operator_cost,.cpu_index_tuple_cost = cpu_index_tuple_cost,.block_size = BLCKSZ,.total_rows = rows,
 	.total_bytes = Max((double) plan->total_bytes, 1.0),.total_granules = Max(ceil(rows / SIFT_COST_GRANULE_ROWS), 1.0),.sel = sel,.io_reuse = 1.0,.index_only = index_only};
 	SiftScanCost c;
 	int			nparts = 0;
@@ -310,6 +354,8 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	for (int i = 0; i < plan->npartitions; i++)
 		nparts += plan->partlists[i].nparts;
 	in.parts_surv = Max(1.0, ceil(nparts * f_time));
+	if (f->nkey > 0)
+		f_mark = scattered_in_mark(root, path, r->schema, f->key_cols[0], f_mark, in.parts_surv, in.total_granules);
 	in.f_prune = sift_f_prune(rows * in.parts_surv / Max(nparts, 1), rows, f_mark, in.total_granules);
 	const int	n_filt = filter_columns(root, path, index_only, &lead, &in.filt_ops, &lists);
 	in.n_rest = returned_columns(path);

@@ -1,0 +1,43 @@
+/*
+ * col/f2/scope/bridge.h - shared-memory compaction bridge for live scope summaries.
+ *
+ * While a compaction or tail rewrite retires parts named by the active scope summary and before
+ * sift_f2_scope_refresh publishes the replacement summary, the compactor holds a read horizon
+ * (pinning the retired blocks intact) and publishes the retired SiftPartDescs and their
+ * replacement part_gens here. Live queries resolve retired parts from the bridge and skip their
+ * replacements in add_unnamed_parts so scope_abandon() never fires during compaction.
+ */
+#ifndef SIFT_F2_SCOPE_BRIDGE_H
+#define SIFT_F2_SCOPE_BRIDGE_H
+
+#include "postgres.h"
+
+#include "utils/rel.h"
+
+#include "col/f2/compact/compact.h"
+#include "core/f2/manifest/manifest.h"
+
+#define SIFT_BRIDGE_MAX_NEW		8
+
+/* Publish retired part descriptors before compact_online commits; returns slot index or -1 */
+extern int	sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_parts, int nold);
+
+/* Record replacement part_gens once compact_online commits; marks entry ready (or unsafe on unexpected DV drift) */
+extern void sift_f2s_bridge_finish(int slot, Relation rel, uint64 part_id, const uint8 *key_lo,
+								   const SiftCompactResult *res, const SiftPartDesc *before_parts, int nbefore);
+
+/* Drop an uncommitted bridge slot when compaction defers or aborts */
+extern void sift_f2s_bridge_abort(int slot);
+
+/* Clear all bridge entries owned by this backend for rel after sift_f2_scope_refresh commits */
+extern void sift_f2s_bridge_clear_rel(Relation rel);
+
+/* Look up a retired part_gen for rel; briefly waits if compaction is mid-commit */
+extern bool sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
+								   uint64 *out_part_id, uint64 *out_new_gens, uint32 *out_nnew);
+
+/* Per-query backend-local skip set for replacement part_gens (auto-freed on MemoryContext reset/delete) */
+extern void sift_f2s_bridge_mark_replacements(const void *owner, MemoryContext cx, const uint64 *new_gens, uint32 nnew);
+extern bool sift_f2s_bridge_is_replacement(const void *owner, uint64 part_gen);
+
+#endif							/* SIFT_F2_SCOPE_BRIDGE_H */

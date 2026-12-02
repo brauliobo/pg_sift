@@ -1,0 +1,375 @@
+/*
+ * col/f2/scope/bridge.c - shared-memory compaction bridge so live scope queries never
+ * hit scope_abandon() between a compaction manifest commit and sift_f2_scope_refresh().
+ */
+#include "postgres.h"
+
+#include "miscadmin.h"
+#include "storage/lwlock.h"
+#include "storage/procarray.h"
+#include "utils/memutils.h"
+
+#include "col/dsmreg.h"
+#include "col/f2/scope/bridge.h"
+
+#define SIFT_BRIDGE_NAME		"sift_scope_bridge_1"
+#define SIFT_BRIDGE_SLOTS		32
+#define SIFT_BRIDGE_MAX_OLD		32
+#define SIFT_BRIDGE_WAIT_ITERS	100
+#define SIFT_BRIDGE_WAIT_US		500
+
+typedef struct BridgeEntry
+{
+	bool		in_use;
+	bool		ready;
+	bool		unsafe;
+	int			owner_pid;
+	RelFileLocator locator;
+	uint64		part_id;
+	uint64		sum_old_ndead;
+	uint32		nold;
+	uint32		nnew;
+	SiftPartDesc old_parts[SIFT_BRIDGE_MAX_OLD];
+	uint64		new_gens[SIFT_BRIDGE_MAX_NEW];
+} BridgeEntry;
+
+typedef struct BridgeShm
+{
+	int			tranche;
+	LWLock		lock;
+	BridgeEntry entries[SIFT_BRIDGE_SLOTS];
+} BridgeShm;
+
+static BridgeShm *bridge_shm = NULL;
+static BridgeShm bridge_local;
+static bool bridge_local_init = false;
+
+static void
+bridge_init(SIFT_DSM_INIT_ARGS)
+{
+	BridgeShm  *s = ptr;
+
+	memset(s, 0, sizeof(*s));
+	s->tranche = sift_tranche_new("sift_scope_bridge");
+	LWLockInitialize(&s->lock, s->tranche);
+}
+
+static BridgeShm *
+bridge_get(void)
+{
+	if (bridge_shm != NULL)
+		return bridge_shm;
+	bridge_shm = sift_dsm_try(SIFT_BRIDGE_NAME, sizeof(BridgeShm), bridge_init);
+	if (bridge_shm != NULL)
+	{
+		sift_tranche_register(bridge_shm->tranche, "sift_scope_bridge");
+		return bridge_shm;
+	}
+	if (!bridge_local_init)
+	{
+		memset(&bridge_local, 0, sizeof(bridge_local));
+		bridge_local_init = true;
+	}
+	return &bridge_local;
+}
+
+static inline bool
+bridge_shared(const BridgeShm *s)
+{
+	return s != &bridge_local;
+}
+
+static void
+bridge_reap_dead(BridgeShm *s)
+{
+	for (int i = 0; i < SIFT_BRIDGE_SLOTS; i++)
+	{
+		BridgeEntry *e = &s->entries[i];
+
+		if (e->in_use && e->owner_pid != MyProcPid && BackendPidGetProc(e->owner_pid) == NULL)
+			e->in_use = false;
+	}
+}
+
+int
+sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_parts, int nold)
+{
+	BridgeShm  *s;
+	int			slot = -1;
+	uint64		sum_ndead = 0;
+
+	if (nold <= 0 || nold > SIFT_BRIDGE_MAX_OLD)
+		return -1;
+	for (int i = 0; i < nold; i++)
+		sum_ndead += old_parts[i].ndead;
+	s = bridge_get();
+	if (bridge_shared(s))
+		LWLockAcquire(&s->lock, LW_EXCLUSIVE);
+	bridge_reap_dead(s);
+	for (int i = 0; i < SIFT_BRIDGE_SLOTS; i++)
+	{
+		if (!s->entries[i].in_use)
+		{
+			BridgeEntry *e = &s->entries[i];
+
+			e->in_use = true;
+			e->ready = false;
+			e->unsafe = false;
+			e->owner_pid = MyProcPid;
+			e->locator = rel->rd_locator;
+			e->part_id = part_id;
+			e->sum_old_ndead = sum_ndead;
+			e->nold = (uint32) nold;
+			e->nnew = 0;
+			memcpy(e->old_parts, old_parts, (Size) nold * sizeof(SiftPartDesc));
+			slot = i;
+			break;
+		}
+	}
+	if (bridge_shared(s))
+		LWLockRelease(&s->lock);
+	return slot;
+}
+
+static bool
+gen_in_parts(uint64 gen, const SiftPartDesc *parts, int np)
+{
+	for (int i = 0; i < np; i++)
+		if (parts[i].part_gen == gen)
+			return true;
+	return false;
+}
+
+void
+sift_f2s_bridge_finish(int slot, Relation rel, uint64 part_id, const uint8 *key_lo,
+					   const SiftCompactResult *res, const SiftPartDesc *before_parts, int nbefore)
+{
+	BridgeShm  *s;
+	SiftPartitionEntry fresh;
+	uint64		new_gens[SIFT_BRIDGE_MAX_NEW];
+	uint32		nnew = 0;
+	bool		ok = true;
+
+	if (slot < 0 || slot >= SIFT_BRIDGE_SLOTS)
+		return;
+	if (sift_manifest_find_entry(rel, part_id, key_lo, &fresh))
+	{
+		int			np = 0;
+		SiftPartDesc *after = sift_manifest_read_parts(rel, &fresh, &np);
+
+		for (int i = 0; i < np; i++)
+		{
+			if (!gen_in_parts(after[i].part_gen, before_parts, nbefore))
+			{
+				if (nnew < SIFT_BRIDGE_MAX_NEW)
+					new_gens[nnew++] = after[i].part_gen;
+				else
+					ok = false;
+			}
+		}
+		if (after != NULL)
+			pfree(after);
+	}
+	else
+		ok = false;
+
+	s = bridge_get();
+	if (bridge_shared(s))
+		LWLockAcquire(&s->lock, LW_EXCLUSIVE);
+	{
+		BridgeEntry *e = &s->entries[slot];
+
+		if (e->in_use && e->owner_pid == MyProcPid)
+		{
+			if (!ok || res->dead_dropped > e->sum_old_ndead)
+				e->unsafe = true;
+			e->nnew = nnew;
+			if (nnew > 0)
+				memcpy(e->new_gens, new_gens, nnew * sizeof(uint64));
+			e->ready = true;
+		}
+	}
+	if (bridge_shared(s))
+		LWLockRelease(&s->lock);
+}
+
+void
+sift_f2s_bridge_abort(int slot)
+{
+	BridgeShm  *s;
+
+	if (slot < 0 || slot >= SIFT_BRIDGE_SLOTS)
+		return;
+	s = bridge_get();
+	if (bridge_shared(s))
+		LWLockAcquire(&s->lock, LW_EXCLUSIVE);
+	if (s->entries[slot].in_use && s->entries[slot].owner_pid == MyProcPid)
+		s->entries[slot].in_use = false;
+	if (bridge_shared(s))
+		LWLockRelease(&s->lock);
+}
+
+void
+sift_f2s_bridge_clear_rel(Relation rel)
+{
+	BridgeShm  *s = bridge_get();
+	const RelFileLocator loc = rel->rd_locator;
+
+	if (bridge_shared(s))
+		LWLockAcquire(&s->lock, LW_EXCLUSIVE);
+	for (int i = 0; i < SIFT_BRIDGE_SLOTS; i++)
+	{
+		BridgeEntry *e = &s->entries[i];
+
+		if (e->in_use && e->owner_pid == MyProcPid && RelFileLocatorEquals(e->locator, loc))
+			e->in_use = false;
+	}
+	if (bridge_shared(s))
+		LWLockRelease(&s->lock);
+}
+
+bool
+sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
+					   uint64 *out_part_id, uint64 *out_new_gens, uint32 *out_nnew)
+{
+	BridgeShm  *s = bridge_get();
+	const RelFileLocator loc = rel->rd_locator;
+
+	for (int iter = 0; iter < SIFT_BRIDGE_WAIT_ITERS; iter++)
+	{
+		bool		pending = false;
+		bool		found = false;
+
+		if (bridge_shared(s))
+			LWLockAcquire(&s->lock, LW_SHARED);
+		for (int i = 0; i < SIFT_BRIDGE_SLOTS && !found; i++)
+		{
+			const BridgeEntry *e = &s->entries[i];
+
+			if (!e->in_use || !RelFileLocatorEquals(e->locator, loc))
+				continue;
+			for (uint32 j = 0; j < e->nold; j++)
+			{
+				if (e->old_parts[j].part_gen != old_gen)
+					continue;
+				if (!e->ready)
+				{
+					if (e->owner_pid == MyProcPid || BackendPidGetProc(e->owner_pid) != NULL)
+						pending = true;
+					break;
+				}
+				if (!e->unsafe)
+				{
+					*out_desc = e->old_parts[j];
+					*out_part_id = e->part_id;
+					*out_nnew = e->nnew;
+					if (e->nnew > 0)
+						memcpy(out_new_gens, e->new_gens, e->nnew * sizeof(uint64));
+					found = true;
+				}
+				break;
+			}
+		}
+		if (bridge_shared(s))
+			LWLockRelease(&s->lock);
+		if (found)
+			return true;
+		if (!pending)
+			return false;
+		CHECK_FOR_INTERRUPTS();
+		pg_usleep(SIFT_BRIDGE_WAIT_US);
+	}
+	return false;
+}
+
+/* ---- Per-query backend-local skip set for replacement part_gens ---- */
+
+typedef struct BridgeSkipSet
+{
+	const void *owner;
+	uint64	   *gens;
+	uint32		n;
+	uint32		cap;
+	MemoryContextCallback cb;
+	struct BridgeSkipSet *next;
+} BridgeSkipSet;
+
+static BridgeSkipSet *skip_head = NULL;
+
+static void
+skip_unlink(void *arg)
+{
+	BridgeSkipSet *target = arg;
+	BridgeSkipSet **pp = &skip_head;
+
+	while (*pp != NULL)
+	{
+		if (*pp == target)
+		{
+			*pp = target->next;
+			return;
+		}
+		pp = &(*pp)->next;
+	}
+}
+
+void
+sift_f2s_bridge_mark_replacements(const void *owner, MemoryContext cx, const uint64 *new_gens, uint32 nnew)
+{
+	BridgeSkipSet *set = NULL;
+
+	if (nnew == 0)
+		return;
+	for (BridgeSkipSet *it = skip_head; it != NULL; it = it->next)
+		if (it->owner == owner)
+		{
+			set = it;
+			break;
+		}
+	if (set == NULL)
+	{
+		set = MemoryContextAllocZero(cx, sizeof(*set));
+		set->owner = owner;
+		set->cb.func = skip_unlink;
+		set->cb.arg = set;
+		MemoryContextRegisterResetCallback(cx, &set->cb);
+		set->next = skip_head;
+		skip_head = set;
+	}
+	for (uint32 i = 0; i < nnew; i++)
+	{
+		bool		dup = false;
+
+		for (uint32 j = 0; j < set->n; j++)
+			if (set->gens[j] == new_gens[i])
+			{
+				dup = true;
+				break;
+			}
+		if (dup)
+			continue;
+		if (set->n == set->cap)
+		{
+			set->cap = Max(set->cap * 2, 16);
+			set->gens = set->gens == NULL
+				? MemoryContextAlloc(cx, set->cap * sizeof(uint64))
+				: repalloc(set->gens, set->cap * sizeof(uint64));
+		}
+		set->gens[set->n++] = new_gens[i];
+	}
+}
+
+bool
+sift_f2s_bridge_is_replacement(const void *owner, uint64 part_gen)
+{
+	for (BridgeSkipSet *it = skip_head; it != NULL; it = it->next)
+	{
+		if (it->owner != owner)
+			continue;
+		for (uint32 i = 0; i < it->n; i++)
+			if (it->gens[i] == part_gen)
+				return true;
+		return false;
+	}
+	return false;
+}

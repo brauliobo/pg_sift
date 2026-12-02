@@ -120,19 +120,42 @@ dict_set_rehash(SiftP1ColSummary *cs, uint32 new_slot_cap)
 	cs->dict_slot_cap = new_slot_cap;
 }
 
-void
-sift_p1_dict_set_insert(SiftP1ColSummary *cs, const char *s, uint32 len, uint32 hash, uint64 freq)
+#define P1_FAST_SLOTS 512
+
+static inline uint32
+p1_fast_str_slot(const char *s, uint32 len)
+{
+	uint32		h = len * UINT32_C(2654435761);
+
+	if (len >= sizeof(uint32))
+	{
+		uint32		a,
+					b;
+
+		memcpy(&a, s, sizeof(uint32));
+		memcpy(&b, s + len - sizeof(uint32), sizeof(uint32));
+		h ^= a * UINT32_C(2246822519) ^ b * UINT32_C(3266489917);
+	}
+	else if (len > 0)
+		h ^= ((uint32) (uint8) s[0] << 16) | ((uint32) (uint8) s[len >> 1] << 8) | (uint8) s[len - 1];
+	return (h ^ (h >> 16)) & (P1_FAST_SLOTS - 1);
+}
+
+static int32
+dict_set_insert_id(SiftP1ColSummary *cs, const char *s, uint32 len, uint32 hash, uint64 freq, bool *is_new)
 {
 	uint32		mask;
 	uint32		at;
 
+	if (is_new != NULL)
+		*is_new = false;
 	if (cs->dict_overflow)
-		return;
+		return -1;
 	if (len > P1_DICT_ENTRY_MAX || (uint64) cs->dict_bytes.len + len > cs->dict_bytes_max)
 	{
 		cs->dict_overflow = true;
 		sift_p1_dict_set_free(cs);
-		return;
+		return -1;
 	}
 	if (cs->dict_slots == NULL)
 	{
@@ -154,7 +177,7 @@ sift_p1_dict_set_insert(SiftP1ColSummary *cs, const char *s, uint32 len, uint32 
 		if (cs->dict_len[id] == len && (len == 0 || memcmp(cs->dict_bytes.data + cs->dict_off[id], s, len) == 0))
 		{
 			cs->dict_freq[id] += freq;
-			return;
+			return id;
 		}
 		at = (at + 1) & mask;
 	}
@@ -162,7 +185,7 @@ sift_p1_dict_set_insert(SiftP1ColSummary *cs, const char *s, uint32 len, uint32 
 	{
 		cs->dict_overflow = true;
 		sift_p1_dict_set_free(cs);
-		return;
+		return -1;
 	}
 	if (cs->dict_n == cs->dict_cap)
 	{
@@ -176,7 +199,16 @@ sift_p1_dict_set_insert(SiftP1ColSummary *cs, const char *s, uint32 len, uint32 
 	cs->dict_freq[cs->dict_n] = freq;
 	if (len > 0)
 		appendBinaryStringInfo(&cs->dict_bytes, s, (int) len);
-	cs->dict_slots[at] = (int32) cs->dict_n++;
+	cs->dict_slots[at] = (int32) cs->dict_n;
+	if (is_new != NULL)
+		*is_new = true;
+	return (int32) cs->dict_n++;
+}
+
+void
+sift_p1_dict_set_insert(SiftP1ColSummary *cs, const char *s, uint32 len, uint32 hash, uint64 freq)
+{
+	(void) dict_set_insert_id(cs, s, len, hash, freq, NULL);
 }
 
 SiftP1WorkerSummary *
@@ -186,8 +218,9 @@ sift_p1_summary_begin(const SiftF2Rel *f, Size budget, uint64 seed)
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftP1WorkerSummary *sum = palloc0(sizeof(SiftP1WorkerSummary));
 	int			nc = Max(f->ncols, 1);
-	uint32		dict_max = (uint32) Min((Size) SIFT_P1_DICT_CAP, Max((Size) 128, budget / (128 * (Size) nc)));
-	uint32		dict_bytes_max = (uint32) Min((Size) SIFT_P1_DICT_BYTES_CAP, Max((Size) 8192, budget / (4 * (Size) nc)));
+	/* Global merge rejects dicts above SIFT_P1_GLOBAL_DICT_CAP / SIFT_P1_GLOBAL_BYTES_CAP; overflow early per worker. */
+	uint32		dict_max = (uint32) Min((Size) SIFT_P1_GLOBAL_DICT_CAP, Max((Size) 128, budget / (128 * (Size) nc)));
+	uint32		dict_bytes_max = (uint32) Min((Size) SIFT_P1_GLOBAL_BYTES_CAP, Max((Size) 8192, budget / (4 * (Size) nc)));
 	uint32		str_cap = (uint32) Min((Size) SIFT_P1_STR_SAMPLES, Max((Size) 64, budget / (256 * (Size) nc)));
 	uint32		f8_cap = (uint32) Min((Size) SIFT_P1_F8_SAMPLES, Max((Size) 64, budget / (128 * (Size) nc)));
 
@@ -380,30 +413,86 @@ sift_p1_summary_observe_rowbuf(SiftP1WorkerSummary *sum, const SiftRowBuf *rb)
 			const uint32 *slen = rb->slen[c];
 			bool		track_dict = !cs->dict_overflow && cs->hint == SIFT_CHINT_AUTO;
 			uint32		step = track_dict ? 1 : Max(1, nv / 64);
+			uint32		samp_mask = (cs->non_null_count > 65536 && cs->nsamples >= cs->sample_cap) ? 1023U : 15U;
+			int32		fast[P1_FAST_SLOTS];
+			bool		use_fast = track_dict && nv >= 32;
+			int32		last_id = -1;
+			uint32		last_len = 0;
+			uint32		last_off = 0;
+			const char *ddata = cs->dict_bytes.data;
 
+			if (use_fast)
+				memset(fast, 0xFF, sizeof(fast));
 			for (uint32 i = 0; i < nv; i += step)
 			{
-				uint32		h;
-				uint64		h64;
+				const char *s;
+				uint32		len;
 
 				if (isnull != NULL && isnull[i])
 					continue;
+				s = sv[i];
+				len = slen[i];
 				cs->non_null_count += step;
-				cs->total_str_bytes += (uint64) slen[i] * step;
-				h = hash_bytes((const unsigned char *) sv[i], (int) slen[i]);
-				h64 = sift_fmix64(((uint64) h << 32) | slen[i]);
-				hll_add(cs->distinct_est_hll, h64);
+				cs->total_str_bytes += (uint64) len * step;
 				if (track_dict)
 				{
-					sift_p1_dict_set_insert(cs, sv[i], slen[i], h, 1);
-					if (cs->dict_overflow)
+					/*
+					 * L1-resident MRU + direct-mapped cache avoids hash_bytes(), HLL, and hash-table
+					 * probes on low-card hits while keeping exact dict_freq and never missing a late key.
+					 */
+					if (last_id >= 0 && last_len == len &&
+						(len == 0 || memcmp(ddata + last_off, s, len) == 0))
+						cs->dict_freq[last_id]++;
+					else
 					{
-						track_dict = false;
-						step = Max(1, nv / 64);
+						uint32		slot = use_fast ? p1_fast_str_slot(s, len) : 0;
+						int32		fid = use_fast ? fast[slot] : -1;
+
+						if (fid >= 0 && cs->dict_len[fid] == len &&
+							(len == 0 || memcmp(ddata + cs->dict_off[fid], s, len) == 0))
+						{
+							cs->dict_freq[fid]++;
+							last_id = fid;
+							last_len = len;
+							last_off = cs->dict_off[fid];
+						}
+						else
+						{
+							uint32		h = hash_bytes((const unsigned char *) s, (int) len);
+							bool		is_new = false;
+							int32		id = dict_set_insert_id(cs, s, len, h, 1, &is_new);
+
+							if (is_new || cs->dict_overflow)
+								hll_add(cs->distinct_est_hll, sift_fmix64(((uint64) h << 32) | len));
+							if (cs->dict_overflow)
+							{
+								track_dict = false;
+								step = Max(1, nv / 64);
+							}
+							else
+							{
+								ddata = cs->dict_bytes.data;
+								last_id = id;
+								last_len = len;
+								last_off = cs->dict_off[id];
+								if (use_fast)
+									fast[slot] = id;
+							}
+						}
 					}
 				}
-				if (cs->sample_cap > 0 && (step > 1 || (i & 15) == 0))
-					observe_str_sample(sum, cs, sv[i], slen[i], tag != NULL ? tag[i] : 0);
+				else
+				{
+					uint32		h = hash_bytes((const unsigned char *) s, (int) len);
+
+					hll_add(cs->distinct_est_hll, sift_fmix64(((uint64) h << 32) | len));
+				}
+				if (cs->sample_cap > 0 && (step > 1 || (i & samp_mask) == 0))
+				{
+					observe_str_sample(sum, cs, s, len, tag != NULL ? tag[i] : 0);
+					if (cs->non_null_count > 65536 && cs->nsamples >= cs->sample_cap)
+						samp_mask = 1023U;
+				}
 			}
 		}
 	}

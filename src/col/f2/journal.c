@@ -234,39 +234,134 @@ held_cmp(const void *a, const void *b)
 	return (x->slot > y->slot) - (x->slot < y->slot);
 }
 
-/* Appends n records of one slot to its page, counting each page's in held.flushed once it is written; a full page is emptied first and its trim says which transactions' records went */
+typedef struct XidMemo
+{
+	TransactionId xid[64];
+	bool		aborted[64];
+} XidMemo;
+
+static bool
+xid_aborted(XidMemo *m, TransactionId xid)
+{
+	int			s = xid % lengthof(m->xid);
+
+	if (m->xid[s] != xid)
+	{
+		m->aborted[s] = !TransactionIdIsCurrentTransactionId(xid) && !TransactionIdIsInProgress(xid) && !TransactionIdDidCommit(xid);
+		m->xid[s] = xid;
+	}
+	return m->aborted[s];
+}
+
+static TransactionId
+slot_latest_xid(const SiftKeyJrnlPage *jp)
+{
+	TransactionId last = InvalidTransactionId;
+
+	for (int i = 0; i < jp->nrec; i++)
+		last = later(last, jp->rec[i].xid);
+	return last;
+}
+
+static int
+write_into_slot(Relation index, Buffer buf, const SiftKeyJrnlHeader *h, const Held *run, int n, bool compact, TransactionId horizon, XidMemo *memo, bool evict)
+{
+	SiftXlog	x = sift_xlog_start(index);
+	Page		pg = sift_xlog_register(&x, buf, 0);
+	SiftKeyJrnlPage *jp = JP(pg);
+	int			take;
+
+	if (jp->lineage != h->lineage)
+	{
+		jp->nrec = 0;
+		jp->trim = InvalidTransactionId;
+		jp->lineage = h->lineage;
+	}
+	if (jp->nrec == SIFT_KJ_CAP && compact)
+	{
+		int			kept = 0;
+		bool		has_aged = false;
+
+		for (int i = 0; i < jp->nrec; i++)
+		{
+			if (TransactionIdPrecedes(jp->rec[i].xid, horizon))
+				has_aged = true;
+			else if (!xid_aborted(memo, jp->rec[i].xid))
+				jp->rec[kept++] = jp->rec[i];
+		}
+		if (has_aged)
+			jp->trim = later(jp->trim, horizon);
+		jp->nrec = kept;
+	}
+	if (jp->nrec == SIFT_KJ_CAP)
+	{
+		if (!evict)
+		{
+			sift_xlog_abort(&x);
+			UnlockReleaseBuffer(buf);
+			return 0;
+		}
+		TransactionId last = slot_latest_xid(jp);
+
+		TransactionIdAdvance(last);
+		jp->trim = later(jp->trim, last);
+		jp->nrec = 0;
+	}
+	take = Min(n, (int) SIFT_KJ_CAP - jp->nrec);
+	for (int i = 0; i < take; i++)
+		jp->rec[jp->nrec + i] = (SiftKeyJrnlRec) {.key = run[i].key,.xid = run[i].xid,.kind = run[i].kind};
+	jp->nrec += take;
+	slot_seal(pg);
+	sift_xlog_done(&x);
+	return take;
+}
+
+/* Appends n records starting at start_slot and spilling across all SIFT_KJ_SLOTS pages before compacting dead/aged entries or evicting the oldest full slot */
 static void
-append_run(Relation index, const SiftKeyJrnlHeader *h, uint32 slot, const Held *run, int n)
+append_run(Relation index, const SiftKeyJrnlHeader *h, uint32 start_slot, const Held *run, int n)
 {
 	for (int done = 0; done < n;)
 	{
-		SiftXlog	x = sift_xlog_start(index);
-		Page		pg = sift_xlog_register(&x, lock_page(index, h->slot_blk[slot], BUFFER_LOCK_EXCLUSIVE), 0);
-		SiftKeyJrnlPage *jp = JP(pg);
-		int			take;
+		int			victim = -1,
+					take = 0;
+		TransactionId victim_last = InvalidTransactionId;
 
-		if (jp->lineage != h->lineage)
+		for (int probe = 0; probe < SIFT_KJ_SLOTS; probe++)
 		{
-			jp->nrec = 0;
-			jp->trim = InvalidTransactionId;
-			jp->lineage = h->lineage;
-		}
-		if (jp->nrec == SIFT_KJ_CAP)
-		{
-			TransactionId last = InvalidTransactionId;
+			uint32		s = (start_slot + (uint32) probe) % SIFT_KJ_SLOTS;
+			Buffer		buf = lock_page(index, h->slot_blk[s], BUFFER_LOCK_EXCLUSIVE);
+			const SiftKeyJrnlPage *jp = JP(BufferGetPage(buf));
 
-			for (int i = 0; i < jp->nrec; i++)
-				last = later(last, jp->rec[i].xid);
-			TransactionIdAdvance(last);
-			jp->trim = later(jp->trim, last);
-			jp->nrec = 0;
+			if (jp->lineage != h->lineage || jp->nrec < SIFT_KJ_CAP)
+			{
+				take = write_into_slot(index, buf, h, run + done, n - done, false, InvalidTransactionId, NULL, false);
+				if (take > 0)
+					break;
+				continue;
+			}
+			TransactionId last = slot_latest_xid(jp);
+
+			if (victim < 0 || TransactionIdPrecedes(last, victim_last))
+			{
+				victim = (int) s;
+				victim_last = last;
+			}
+			UnlockReleaseBuffer(buf);
 		}
-		take = Min(n - done, (int) SIFT_KJ_CAP - jp->nrec);
-		for (int i = 0; i < take; i++)
-			jp->rec[jp->nrec + i] = (SiftKeyJrnlRec) {.key = run[done + i].key,.xid = run[done + i].xid,.kind = run[done + i].kind};
-		jp->nrec += take;
-		slot_seal(pg);
-		sift_xlog_done(&x);
+		if (take == 0)
+		{
+			TransactionId horizon = ReadNextTransactionId() - SIFT_KJ_AGE_MAX;
+			XidMemo		memo = {{0}};
+
+			for (int probe = 0; probe < SIFT_KJ_SLOTS && take == 0; probe++)
+			{
+				uint32		s = (start_slot + (uint32) probe) % SIFT_KJ_SLOTS;
+
+				take = write_into_slot(index, lock_page(index, h->slot_blk[s], BUFFER_LOCK_EXCLUSIVE), h, run + done, n - done, true, horizon, &memo, false);
+			}
+		}
+		if (take == 0)
+			take = write_into_slot(index, lock_page(index, h->slot_blk[victim >= 0 ? (uint32) victim : start_slot], BUFFER_LOCK_EXCLUSIVE), h, run + done, n - done, false, InvalidTransactionId, NULL, true);
 		done += take;
 		held.flushed += take;
 	}
@@ -566,26 +661,6 @@ sift_f2_journal_enable(Relation heap, Relation index)
 }
 
 /* ---- reading: the verdicts of col/f1/conn/conn.h ---- */
-
-typedef struct XidMemo
-{
-	TransactionId xid[64];
-	bool		aborted[64];
-} XidMemo;
-
-/* A transaction that is neither running, nor committed, nor this one: its records are void */
-static bool
-xid_aborted(XidMemo *m, TransactionId xid)
-{
-	int			s = xid % lengthof(m->xid);
-
-	if (m->xid[s] != xid)
-	{
-		m->aborted[s] = !TransactionIdIsCurrentTransactionId(xid) && !TransactionIdIsInProgress(xid) && !TransactionIdDidCommit(xid);
-		m->xid[s] = xid;
-	}
-	return m->aborted[s];
-}
 
 static bool
 aged(TransactionId xmin)

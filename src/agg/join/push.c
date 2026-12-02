@@ -45,6 +45,7 @@
 #include "agg/join/push.h"
 #include "agg/qual/qual.h"
 #include "agg/scope/route.h"
+#include "agg/scope/scope.h"
 #include "agg/source_rel.h"
 #include "agg/vexpr.h"
 #include "col/am.h"
@@ -52,12 +53,22 @@
 #include "core/store/ops.h"
 #include "core/compat.h"
 #include "core/cpu.h"
+#include "core/hash.h"
 #include "core/memtrack.h"
+#include "port/pg_bitutils.h"
 #include "table/dispatch.h"
 #include "core/cmp.h"
 
-/* A small side of more rows than this stays with the join: the array is a key of the scan */
-#define PUSH_ROWS_MAX	50000
+#define PUSH_HASH_MIN_VALS 4096
+
+/* Small-side key limit bounded by work_mem instead of a hardcoded constant */
+static double
+push_rows_max(void)
+{
+	const uint64 lim = ((uint64) work_mem * 1024) / (4 * sizeof(int64));
+
+	return (double) Max(lim, UINT64CONST(1024));
+}
 
 typedef struct PushJoin
 {
@@ -359,7 +370,7 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 bool
 sift_agg_push_small_side(PlannerInfo *root, RelOptInfo *rel)
 {
-	return plain_table(root, rel) && rel->cheapest_total_path != NULL && rel->rows <= PUSH_ROWS_MAX;
+	return plain_table(root, rel) && rel->cheapest_total_path != NULL && rel->rows <= push_rows_max();
 }
 
 
@@ -418,7 +429,7 @@ fact_probe(const Path *p, const RelOptInfo *fact, double *loops)
 double
 sift_agg_skew_charge(PlannerInfo *root, RelOptInfo *fact, AttrNumber att, const RelOptInfo *small, double input_rows)
 {
-	if (small->rows > PUSH_ROWS_MAX)
+	if (small->rows > push_rows_max())
 		return 1.0;
 	return Min(Max(sift_agg_key_skew(root, fact, att) / PUSH_SKEW_FLOOR, 1.0), Max(fact->rows / Max(input_rows, 1.0), 1.0));
 }
@@ -684,13 +695,72 @@ push_scan(PushState *st, EState *estate, MemoryContext cx, ArrayType *ids)
 	}
 }
 
+/* Stream large small-side key sets via an O(1) hash filter without materializing a huge PG ArrayType */
+static void
+push_scan_hash(PushState *st, EState *estate, MemoryContext cx, const int64 *v, int n)
+{
+	const Var  *fvar = (const Var *) linitial(st->key->args);
+	const Oid	ftype = fvar->vartype;
+	const uint64 cap = Min(pg_nextpower2_64(2 * (uint64) Max(n, 1)), UINT64CONST(1) << 31);
+	SiftScopeWeights weights = {
+		.col = {.attno = fvar->varattno,.typid = ftype},
+		.byval = true,
+		.mask = (uint32) (cap - 1),
+	};
+	SiftAggSpec spec = *st->spec;
+	uint32		added = 0;
+
+	weights.entries = MemoryContextAllocExtended(cx, (Size) cap * sizeof(*weights.entries), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	for (int i = 0; i < n; i++)
+	{
+		Datum		d;
+		uint32		h;
+
+		if (ftype == INT2OID && (v[i] < PG_INT16_MIN || v[i] > PG_INT16_MAX))
+			continue;
+		if ((ftype == INT4OID || ftype == DATEOID) && (v[i] < PG_INT32_MIN || v[i] > PG_INT32_MAX))
+			continue;
+		d = datum_of(ftype, v[i]);
+		h = (uint32) sift_fmix64(d) & weights.mask;
+		while (weights.entries[h].count != 0 && weights.entries[h].member != d)
+			h = (h + 1) & weights.mask;
+		if (weights.entries[h].count == 0)
+		{
+			weights.entries[h] = (SiftScopeMemberWeight) {d, 1};
+			added++;
+		}
+	}
+	if (added == 0)
+		return;
+	spec.scope_weights = &weights;
+	if (spec.is_table)
+	{
+		struct SiftStoreQuals *sq = st->ops->zone->compile_quals(st->heap, spec.indexqual, spec.jsonqual, cx);
+
+		st->ops->zone->bind_quals(st->heap, sq, st->css.ss.ps.ps_ExprContext);
+		st->ops->zone->scan_table(&spec, st->group, st->heap, sq, estate->es_snapshot, NULL, 0, &st->stats, NULL, NULL, NULL);
+	}
+	else
+	{
+		IndexRuntimeKeyInfo *rtkeys = NULL;
+		ScanKey		keys;
+		int			nkeys,
+					nrt = 0;
+
+		sift_agg_qual_scankeys(&st->css.ss.ps, spec.jsonqual, st->index, spec.indexqual, 0, &keys, &nkeys, &rtkeys, &nrt);
+		if (nrt > 0)
+			ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, rtkeys, nrt);
+		st->ops->zone->scan_run(&spec, st->group, st->heap, st->index, keys, nkeys, estate->es_snapshot, NULL, 0, st->router, &st->stats, NULL, NULL, NULL);
+	}
+}
+
 static void
 push_run(PushState *st, EState *estate)
 {
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
 	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
 	MemoryContext chunk_cx;
-	const int	chunk = Min(PUSH_ROWS_MAX * 2, (uint64) work_mem * 1024 / (4 * sizeof(Datum)));
+	const int	chunk = (int) Min((uint64) 65536, Max((uint64) work_mem * 1024 / (4 * sizeof(Datum)), UINT64CONST(1024)));
 	SiftMemTracker mt;
 	int64	   *v;
 	int			n;
@@ -705,11 +775,14 @@ push_run(PushState *st, EState *estate)
 	st->group = sift_agg_group_new(st->spec, st->gcx, desc);
 	chunk_cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg push chunk");
 	MemoryContextSwitchTo(chunk_cx);
-	for (int from = 0; from < n; from += chunk)
-	{
-		MemoryContextReset(chunk_cx);
-		push_scan(st, estate, chunk_cx, values_array(st, v + from, Min(chunk, n - from)));
-	}
+	if (n > PUSH_HASH_MIN_VALS && (st->spec->ext == NULL || !st->spec->ext->unnest))
+		push_scan_hash(st, estate, chunk_cx, v, n);
+	else
+		for (int from = 0; from < n; from += chunk)
+		{
+			MemoryContextReset(chunk_cx);
+			push_scan(st, estate, chunk_cx, values_array(st, v + from, Min(chunk, n - from)));
+		}
 	MemoryContextSwitchTo(estate->es_query_cxt);
 	MemoryContextDelete(chunk_cx);
 	sift_mem_end(&mt);

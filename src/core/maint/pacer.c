@@ -30,6 +30,7 @@
 #define SAMPLE_US			(250 * INT64CONST(1000))
 #define LOCK_YIELD_US		(2 * USECS_PER_SEC)
 #define LOCK_YIELD_SLOTS	64
+#define PACER_DB_SLOTS		64
 #define LAT_FLOOR_US		1000						/* the slow average is never taken below 1 ms: a faster scan is not a spike */
 #define DEFER_MIN_MS		5000						/* the backoff of a deferred step, by how far into the heavy regime the load is */
 #define DEFER_SPAN_MS		25000
@@ -69,10 +70,18 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftPacerLockYield
 	TimestampTz at;
 } SiftPacerLockYield;
 
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftPacerDbSlot
+{
+	pg_atomic_uint32 db;		/* database Oid, InvalidOid when unused */
+	SiftPacerForeground fg;
+	SiftPacerWorker w;
+} SiftPacerDbSlot;
+
 typedef struct SiftPacerTelemetry
 {
 	SiftPacerForeground fg;
 	SiftPacerWorker w;
+	SiftPacerDbSlot dbs[PACER_DB_SLOTS];
 	SiftPacerLockYield yield[LOCK_YIELD_SLOTS];
 } SiftPacerTelemetry;
 
@@ -81,21 +90,32 @@ uint32		sift_pacer_fg_ops = 15;
 static Oid	queue_rel;
 
 static void
+slot_counters_init(SiftPacerForeground *fg, SiftPacerWorker *w)
+{
+	pg_atomic_init_u64(&fg->fg_lat_ewma_us, 0);
+	pg_atomic_init_u64(&fg->fg_lat_base_us, 0);
+	pg_atomic_init_u64(&fg->last_fg_ts, 0);
+	pg_atomic_init_u64(&w->last_sample_ts, 0);
+	pg_atomic_init_u64(&w->defer_until, 0);
+	pg_atomic_init_u64(&w->deferred_since, 0);
+	pg_atomic_init_u64(&w->defer_logged_at, 0);
+	for (int i = 0; i < SIFT_TIERS; i++)
+		pg_atomic_init_u64(&w->starved_at[i], 0);
+	pg_atomic_init_u32(&w->active_oltp, 0);
+	pg_atomic_init_u32(&w->pacer_mode, SIFT_PACE_FULL);
+	pg_atomic_init_u32(&w->share_pm, 0);
+	pg_atomic_init_u32(&w->eff_delay_ms, 0);
+}
+
+static void
 telemetry_counters_init(SiftPacerTelemetry *t)
 {
-	pg_atomic_init_u64(&t->fg.fg_lat_ewma_us, 0);
-	pg_atomic_init_u64(&t->fg.fg_lat_base_us, 0);
-	pg_atomic_init_u64(&t->w.last_sample_ts, 0);
-	pg_atomic_init_u64(&t->fg.last_fg_ts, 0);
-	pg_atomic_init_u64(&t->w.defer_until, 0);
-	pg_atomic_init_u64(&t->w.deferred_since, 0);
-	pg_atomic_init_u64(&t->w.defer_logged_at, 0);
-	for (int i = 0; i < SIFT_TIERS; i++)
-		pg_atomic_init_u64(&t->w.starved_at[i], 0);
-	pg_atomic_init_u32(&t->w.active_oltp, 0);
-	pg_atomic_init_u32(&t->w.pacer_mode, SIFT_PACE_FULL);
-	pg_atomic_init_u32(&t->w.share_pm, 0);
-	pg_atomic_init_u32(&t->w.eff_delay_ms, 0);
+	slot_counters_init(&t->fg, &t->w);
+	for (int i = 0; i < PACER_DB_SLOTS; i++)
+	{
+		pg_atomic_init_u32(&t->dbs[i].db, InvalidOid);
+		slot_counters_init(&t->dbs[i].fg, &t->dbs[i].w);
+	}
 }
 
 static void
@@ -226,83 +246,152 @@ cpu_slots(void)
 	return Max((int) sysconf(_SC_NPROCESSORS_ONLN), 1);
 }
 
-static SiftPaceDecision
-current(SiftPacerTelemetry *t, bool observer)
+static SiftPacerDbSlot *
+db_slot(SiftPacerTelemetry *t, Oid db, bool create)
 {
-	TimestampTz now = GetCurrentTimestamp();
-	uint64		last = pg_atomic_read_u64(&t->w.last_sample_ts);
+	uint32		start = sift_fmix32(db) % PACER_DB_SLOTS;
 
-	if (now - (TimestampTz) last >= SAMPLE_US && pg_atomic_compare_exchange_u64(&t->w.last_sample_ts, &last, now))
+	for (uint32 k = 0; k < PACER_DB_SLOTS; k++)
 	{
-		uint32		running = (uint32) sift_pacer_running_backends(InvalidOid);
+		SiftPacerDbSlot *s = &t->dbs[(start + k) % PACER_DB_SLOTS];
+		uint32		cur = pg_atomic_read_u32(&s->db);
+
+		if (cur == db)
+			return s;
+		if (cur == InvalidOid)
+		{
+			if (!create)
+				return NULL;
+			if (pg_atomic_compare_exchange_u32(&s->db, &cur, db) || cur == db)
+				return s;
+		}
+	}
+	return create ? &t->dbs[start] : NULL;
+}
+
+static bool
+slot_ptrs(SiftPacerTelemetry *t, Oid db, bool create, SiftPacerForeground **fg, SiftPacerWorker **w)
+{
+	SiftPacerDbSlot *s;
+
+	*fg = &t->fg;
+	*w = &t->w;
+	if (!OidIsValid(db))
+		return true;
+	s = db_slot(t, db, create);
+	if (s == NULL)
+		return false;
+	*fg = &s->fg;
+	*w = &s->w;
+	return true;
+}
+
+static SiftPaceDecision
+current_for_db(SiftPacerTelemetry *t, Oid db, bool observer)
+{
+	SiftPacerForeground *fg;
+	SiftPacerWorker *w;
+	TimestampTz now = GetCurrentTimestamp();
+	uint64		last;
+
+	(void) slot_ptrs(t, db, true, &fg, &w);
+	last = pg_atomic_read_u64(&w->last_sample_ts);
+	if (now - (TimestampTz) last >= SAMPLE_US && pg_atomic_compare_exchange_u64(&w->last_sample_ts, &last, now))
+	{
+		uint32		running = (uint32) sift_pacer_running_backends(db);
 		uint32		active = running - (observer && running > 0);
 		int			cpus = cpu_slots();
 		SiftPaceLoad load;
 		SiftPaceDecision d;
 
-		if (now - (TimestampTz) pg_atomic_read_u64(&t->fg.last_fg_ts) >= (active == 0 ? FG_QUIET_US : FG_IDLE_US))
-			pg_atomic_write_u64(&t->fg.fg_lat_ewma_us, pg_atomic_read_u64(&t->fg.fg_lat_base_us));
+		if (now - (TimestampTz) pg_atomic_read_u64(&fg->last_fg_ts) >= (active == 0 ? FG_QUIET_US : FG_IDLE_US))
+			pg_atomic_write_u64(&fg->fg_lat_ewma_us, pg_atomic_read_u64(&fg->fg_lat_base_us));
 		load = (SiftPaceLoad) {
 			.active_oltp = active,
 			.cpu_slots = Max(2, cpus - 1),
-			.lat_ewma_us = pg_atomic_read_u64(&t->fg.fg_lat_ewma_us),
-			.lat_base_us = pg_atomic_read_u64(&t->fg.fg_lat_base_us)
+			.lat_ewma_us = pg_atomic_read_u64(&fg->fg_lat_ewma_us),
+			.lat_base_us = pg_atomic_read_u64(&fg->fg_lat_base_us)
 		};
 		d = sift_pacer_decide(&load);
-		if (d.mode == SIFT_PACE_THROTTLED && now < (TimestampTz) pg_atomic_read_u64(&t->w.defer_until))
+		if (d.mode == SIFT_PACE_THROTTLED && now < (TimestampTz) pg_atomic_read_u64(&w->defer_until))
 			d.mode = SIFT_PACE_DEFERRED;
 		if (d.mode < SIFT_PACE_THROTTLED)
 		{
-			pg_atomic_write_u64(&t->w.deferred_since, 0);
-			pg_atomic_write_u64(&t->w.defer_until, 0);
+			pg_atomic_write_u64(&w->deferred_since, 0);
+			pg_atomic_write_u64(&w->defer_until, 0);
 		}
-		pg_atomic_write_u32(&t->w.active_oltp, load.active_oltp);
-		pg_atomic_write_u32(&t->w.share_pm, d.share_pm);
-		pg_atomic_write_u32(&t->w.pacer_mode, d.mode);
-		pg_atomic_write_u32(&t->w.eff_delay_ms, Max(0, sift_pacer_delay_ms(&d, SIFT_TIER_P1, sift_maintenance_cost_delay)));
+		pg_atomic_write_u32(&w->active_oltp, load.active_oltp);
+		pg_atomic_write_u32(&w->share_pm, d.share_pm);
+		pg_atomic_write_u32(&w->pacer_mode, d.mode);
+		pg_atomic_write_u32(&w->eff_delay_ms, Max(0, sift_pacer_delay_ms(&d, SIFT_TIER_P1, sift_maintenance_cost_delay)));
 	}
-	return (SiftPaceDecision) {pg_atomic_read_u32(&t->w.pacer_mode), (int) pg_atomic_read_u32(&t->w.share_pm)};
+	return (SiftPaceDecision) {pg_atomic_read_u32(&w->pacer_mode), (int) pg_atomic_read_u32(&w->share_pm)};
+}
+
+void
+sift_pacer_snapshot_db(Oid db, SiftPacerSnapshot *out)
+{
+	SiftPacerTelemetry *t = telemetry();
+	SiftPacerForeground *fg;
+	SiftPacerWorker *w;
+	uint64		last;
+
+	if (!slot_ptrs(t, db, false, &fg, &w))
+	{
+		*out = (SiftPacerSnapshot) {0, SIFT_PACE_FULL, 0};
+		return;
+	}
+	last = pg_atomic_read_u64(&w->last_sample_ts);
+	if (last != 0 && GetCurrentTimestamp() - (TimestampTz) last >= 2 * SAMPLE_US)
+		(void) current_for_db(t, db, MyBackendType == B_BACKEND);
+	out->active_oltp = pg_atomic_read_u32(&w->active_oltp);
+	out->mode = (SiftPacerMode) pg_atomic_read_u32(&w->pacer_mode);
+	out->delay_ms = (int) pg_atomic_read_u32(&w->eff_delay_ms);
 }
 
 void
 sift_pacer_snapshot(SiftPacerSnapshot *out)
 {
-	SiftPacerTelemetry *t = telemetry();
-	uint64		last = pg_atomic_read_u64(&t->w.last_sample_ts);
-
-	if (last != 0 && GetCurrentTimestamp() - (TimestampTz) last >= 2 * SAMPLE_US)
-		(void) current(t, MyBackendType == B_BACKEND);
-	out->active_oltp = pg_atomic_read_u32(&t->w.active_oltp);
-	out->mode = (SiftPacerMode) pg_atomic_read_u32(&t->w.pacer_mode);
-	out->delay_ms = (int) pg_atomic_read_u32(&t->w.eff_delay_ms);
+	sift_pacer_snapshot_db(MyDatabaseId, out);
 }
 
 static TimestampTz fg_recorded_at;
+static Oid	fg_recorded_db;
 static uint32 fg_scans;
 
 /* An operation of the foreground that took usecs ended at now: a backend feeds the averages at most once per FG_RECORD_EVERY_US */
 static void
-feed_foreground(int64 usecs, TimestampTz now)
+feed_foreground(Oid db, int64 usecs, TimestampTz now)
 {
 	SiftPacerTelemetry *t = telemetry();
+	SiftPacerForeground *fg;
+	SiftPacerWorker *w;
 	uint64		ewma,
 				base;
 
-	if (now - fg_recorded_at < FG_RECORD_EVERY_US)
+	if (db == fg_recorded_db && now - fg_recorded_at < FG_RECORD_EVERY_US)
 		return;
 	fg_recorded_at = now;
-	ewma = pg_atomic_read_u64(&t->fg.fg_lat_ewma_us);
-	base = pg_atomic_read_u64(&t->fg.fg_lat_base_us);
+	fg_recorded_db = db;
+	(void) slot_ptrs(t, db, true, &fg, &w);
+	ewma = pg_atomic_read_u64(&fg->fg_lat_ewma_us);
+	base = pg_atomic_read_u64(&fg->fg_lat_base_us);
 
-	pg_atomic_write_u64(&t->fg.fg_lat_ewma_us, ewma == 0 ? (uint64) usecs : (ewma * 15 + usecs) >> 4);
-	pg_atomic_write_u64(&t->fg.fg_lat_base_us, base == 0 ? Max((uint64) usecs, LAT_FLOOR_US) : Max((base * 255 + Min((uint64) usecs, base * 2)) >> 8, LAT_FLOOR_US));
-	pg_atomic_write_u64(&t->fg.last_fg_ts, now);
+	pg_atomic_write_u64(&fg->fg_lat_ewma_us, ewma == 0 ? (uint64) usecs : (ewma * 15 + usecs) >> 4);
+	pg_atomic_write_u64(&fg->fg_lat_base_us, base == 0 ? Max((uint64) usecs, LAT_FLOOR_US) : Max((base * 255 + Min((uint64) usecs, base * 2)) >> 8, LAT_FLOOR_US));
+	pg_atomic_write_u64(&fg->last_fg_ts, now);
+}
+
+void
+sift_pacer_record_foreground_db(Oid db, int64 usecs)
+{
+	feed_foreground(db, usecs, GetCurrentTimestamp());
 }
 
 void
 sift_pacer_record_foreground(int64 usecs)
 {
-	feed_foreground(usecs, GetCurrentTimestamp());
+	feed_foreground(MyDatabaseId, usecs, GetCurrentTimestamp());
 }
 
 void
@@ -313,9 +402,9 @@ sift_pacer_note_foreground(int64 usecs)
 }
 
 static SiftPacerLockYield *
-yield_entry(SiftPacerTelemetry *t, Oid rel)
+yield_entry(SiftPacerTelemetry *t, Oid db, Oid rel)
 {
-	uint64		key = ((uint64) MyDatabaseId << 32) | rel;
+	uint64		key = ((uint64) db << 32) | rel;
 
 	return &t->yield[sift_fmix64(key) % LOCK_YIELD_SLOTS];
 }
@@ -323,7 +412,7 @@ yield_entry(SiftPacerTelemetry *t, Oid rel)
 void
 sift_pacer_note_lock_yield(Oid rel)
 {
-	SiftPacerLockYield *y = yield_entry(telemetry(), rel);
+	SiftPacerLockYield *y = yield_entry(telemetry(), MyDatabaseId, rel);
 	TimestampTz now = GetCurrentTimestamp();
 
 	SpinLockAcquire(&y->lock);
@@ -334,16 +423,16 @@ sift_pacer_note_lock_yield(Oid rel)
 }
 
 static bool
-relation_yielded(SiftPacerTelemetry *t, Oid rel, TimestampTz now)
+relation_yielded(SiftPacerTelemetry *t, Oid db, Oid rel, TimestampTz now)
 {
 	SiftPacerLockYield *y;
 	bool		recent;
 
 	if (!OidIsValid(rel))
 		return false;
-	y = yield_entry(t, rel);
+	y = yield_entry(t, db, rel);
 	SpinLockAcquire(&y->lock);
-	recent = y->db == MyDatabaseId && y->rel == rel && now - y->at < LOCK_YIELD_US;
+	recent = y->db == db && y->rel == rel && now - y->at < LOCK_YIELD_US;
 	SpinLockRelease(&y->lock);
 	return recent;
 }
@@ -373,51 +462,60 @@ sift_pacer_should_yield(SiftPacerTier tier, TimestampTz now)
 }
 
 static void
-say_deferral(SiftPacerTelemetry *t, TimestampTz now)
+say_deferral(SiftPacerWorker *w, TimestampTz now)
 {
-	uint64		since = pg_atomic_read_u64(&t->w.deferred_since);
-	uint64		logged = pg_atomic_read_u64(&t->w.defer_logged_at);
+	uint64		since = pg_atomic_read_u64(&w->deferred_since);
+	uint64		logged = pg_atomic_read_u64(&w->defer_logged_at);
 	bool		long_enough = since != 0 && now - (TimestampTz) since >= DEFER_LOG_AFTER_US &&
-		now - (TimestampTz) logged >= DEFER_LOG_EVERY_US && pg_atomic_compare_exchange_u64(&t->w.defer_logged_at, &logged, now);
+		now - (TimestampTz) logged >= DEFER_LOG_EVERY_US && pg_atomic_compare_exchange_u64(&w->defer_logged_at, &logged, now);
 
 	if (since == 0)
-		pg_atomic_write_u64(&t->w.deferred_since, now);
+		pg_atomic_write_u64(&w->deferred_since, now);
 	ereport(long_enough ? LOG : DEBUG1,
 			(errmsg("sift maintenance pacer defers background space and structural work (%u client backends running, a step of the worker sleeps %u ms)",
-					pg_atomic_read_u32(&t->w.active_oltp), pg_atomic_read_u32(&t->w.eff_delay_ms))));
+					pg_atomic_read_u32(&w->active_oltp), pg_atomic_read_u32(&w->eff_delay_ms))));
+}
+
+bool
+sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel)
+{
+	SiftPacerTelemetry *t = telemetry();
+	SiftPacerForeground *fg;
+	SiftPacerWorker *w;
+	SiftPaceDecision d;
+	TimestampTz now = GetCurrentTimestamp();
+
+	if (tier < SIFT_TIER_P2 || !OidIsValid(db))
+		return false;
+	if (relation_yielded(t, db, rel, now))
+		return true;
+	d = current_for_db(t, db, false);
+	(void) slot_ptrs(t, db, true, &fg, &w);
+	if (now >= (TimestampTz) pg_atomic_read_u64(&w->defer_until))
+	{
+		if (d.mode != SIFT_PACE_THROTTLED)
+			return false;
+		pg_atomic_write_u64(&w->defer_until, now + (int64) (DEFER_MIN_MS + (int64) DEFER_SPAN_MS * d.share_pm / 1000) * 1000);
+	}
+	pg_atomic_write_u32(&w->pacer_mode, SIFT_PACE_DEFERRED);
+	say_deferral(w, now);
+	return true;
 }
 
 bool
 sift_pacer_defer(SiftPacerTier tier, Oid rel)
 {
-	SiftPacerTelemetry *t = telemetry();
-	SiftPaceDecision d;
-	TimestampTz now = GetCurrentTimestamp();
-
-	if (tier < SIFT_TIER_P2)
-		return false;
-	if (relation_yielded(t, rel, now))
-		return true;
-	d = current(t, false);
-	if (now >= (TimestampTz) pg_atomic_read_u64(&t->w.defer_until))
-	{
-		if (d.mode != SIFT_PACE_THROTTLED)
-			return false;
-		pg_atomic_write_u64(&t->w.defer_until, now + (int64) (DEFER_MIN_MS + (int64) DEFER_SPAN_MS * d.share_pm / 1000) * 1000);
-	}
-	pg_atomic_write_u32(&t->w.pacer_mode, SIFT_PACE_DEFERRED);
-	say_deferral(t, now);
-	return true;
+	return sift_pacer_defer_db(MyDatabaseId, tier, rel);
 }
 
 void
 sift_pacer_pause(SiftPacerTier tier, Oid rel)
 {
 	SiftPacerTelemetry *t = telemetry();
-	SiftPaceDecision d = current(t, false);
+	SiftPaceDecision d = current_for_db(t, MyDatabaseId, false);
 	int			ms;
 
-	if (d.mode < SIFT_PACE_THROTTLED && relation_yielded(t, OidIsValid(rel) ? rel : queue_rel, GetCurrentTimestamp()))
+	if (d.mode < SIFT_PACE_THROTTLED && relation_yielded(t, MyDatabaseId, OidIsValid(rel) ? rel : queue_rel, GetCurrentTimestamp()))
 		d = (SiftPaceDecision) {SIFT_PACE_THROTTLED, 0};
 	ms = sift_pacer_delay_ms(&d, tier, sift_maintenance_cost_delay);
 
@@ -461,7 +559,7 @@ sift_pacer_wal_rate_kbps(uint64 window_wal_bytes, int64 elapsed_ms)
 
 	if (sift_maintenance_wal_rate > 0)
 		return sift_maintenance_wal_rate;
-	d = current(telemetry(), false);
+	d = current_for_db(telemetry(), MyDatabaseId, false);
 	switch (d.mode)
 	{
 		case SIFT_PACE_FULL:
@@ -494,9 +592,17 @@ void
 sift_pacer_test_state(uint64 *ewma_us, uint64 *base_us)
 {
 	SiftPacerTelemetry *t = telemetry();
+	SiftPacerForeground *fg;
+	SiftPacerWorker *w;
 
-	*ewma_us = pg_atomic_read_u64(&t->fg.fg_lat_ewma_us);
-	*base_us = pg_atomic_read_u64(&t->fg.fg_lat_base_us);
+	if (!slot_ptrs(t, MyDatabaseId, false, &fg, &w))
+	{
+		*ewma_us = 0;
+		*base_us = 0;
+		return;
+	}
+	*ewma_us = pg_atomic_read_u64(&fg->fg_lat_ewma_us);
+	*base_us = pg_atomic_read_u64(&fg->fg_lat_base_us);
 }
 
 /* A scan of the foreground took usecs, the window of the last record past: the averages a test feeds do not depend on how fast it runs */
@@ -504,7 +610,7 @@ void
 sift_pacer_test_note_foreground(int64 usecs)
 {
 	if (++fg_scans % FOREGROUND_EVERY == 0)
-		feed_foreground(usecs, Max(GetCurrentTimestamp(), fg_recorded_at + FG_RECORD_EVERY_US));
+		feed_foreground(MyDatabaseId, usecs, Max(GetCurrentTimestamp(), fg_recorded_at + FG_RECORD_EVERY_US));
 }
 
 void
@@ -522,6 +628,7 @@ sift_pacer_test_reset(void)
 		SpinLockRelease(&y->lock);
 	}
 	fg_recorded_at = 0;
+	fg_recorded_db = InvalidOid;
 	fg_scans = 0;
 }
 #endif

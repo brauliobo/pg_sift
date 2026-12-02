@@ -18,6 +18,7 @@
 #include <sys/file.h>
 
 #include "test/common/bench.h"
+#include "test/common/pgshim.h"
 
 static int	dir_scans,
 			dir_reads,
@@ -26,6 +27,18 @@ static int	dir_scans,
 
 static size_t read_bytes;
 static int checksum_calls;
+static bool fail_next_mcxt_alloc;
+
+static void *
+test_mcxt_alloc_ext(MemoryContext c, Size n, int flags)
+{
+	if (fail_next_mcxt_alloc && (flags & MCXT_ALLOC_NO_OOM))
+	{
+		fail_next_mcxt_alloc = false;
+		return NULL;
+	}
+	return MemoryContextAllocExtended(c, n, flags);
+}
 
 static ssize_t
 counted_pread(int fd, void *dst, size_t bytes, off_t off)
@@ -43,23 +56,29 @@ counted_opendir(const char *path)
 
 #define opendir counted_opendir
 #define pread counted_pread
+#define MemoryContextAllocExtended test_mcxt_alloc_ext
 
 #include "col/f2/tier/cache.c"
 
 #undef opendir
 #undef pread
+#undef MemoryContextAllocExtended
 
 volatile sig_atomic_t InterruptPending = 0;
+
+static int external_fds_live;
 
 bool
 AcquireExternalFD(void)
 {
+	external_fds_live++;
 	return true;
 }
 
 void
 ReleaseExternalFD(void)
 {
+	external_fds_live--;
 }
 
 void
@@ -319,6 +338,101 @@ test_multi_part_prime(void)
 	scratch_drop(c, dir);
 }
 
+/* Error paths in chunk_fd() must close the opened fd before returning NULL, and context cleanup must release open FDs. */
+typedef struct OomCall
+{
+	SiftTierCache *c;
+	Chunk	   *e;
+	char	  **scratch;
+} OomCall;
+
+static void
+call_chunk_fd_oom(void *arg)
+{
+	OomCall    *o = arg;
+
+	(void) chunk_fd(o->c, o->e, o->scratch);
+}
+
+static void
+test_fd_hygiene_on_error_and_context_reset(void)
+{
+	char		dir[] = "/tmp/sift-unit-tier-cache-XXXXXX";
+	SiftTierCache *c = scratch_cache(dir, 32);
+	SiftTierBackend be = {.ops = &fake_ops};
+	SiftTierPartRef ref = {.byte_len = 2 * CHUNK, .obj_hash = {0x99, 0xaa}};
+	SiftTierErr err = {0};
+	char		buf[CHUNK];
+	char		path[600];
+	char	   *scratch = NULL;
+	Chunk	   *e;
+	int			fd;
+
+	external_fds_live = 0;
+	SIFT_CHECKF(sift_tier_cache_read(c, &be, "k", &ref, 0, CHUNK, buf, &err) == SIFT_TIER_OK, "prime chunk");
+	e = find(c, ref.obj_hash[0], ref.obj_hash[1], 0);
+	SIFT_CHECK(e != NULL);
+
+	/* OOM while allocating verification scratch must close fd and release external FD before ereport(ERROR). */
+	close_chunk(c, e);
+	e->verified = false;
+	fail_next_mcxt_alloc = true;
+	{
+		OomCall		call = {c, e, &scratch};
+
+		SIFT_CHECKF(!pgshim_try(call_chunk_fd_oom, &call), "OOM in chunk_fd raises ERROR");
+		SIFT_CHECKF(pgshim_sqlstate == ERRCODE_OUT_OF_MEMORY, "OOM sqlstate matches");
+	}
+	SIFT_CHECKF(external_fds_live == 0,
+				"OOM in chunk_fd() must not leak external FD (live=%d)", external_fds_live);
+	for (int i = 0; i < CACHE_FDS; i++)
+		SIFT_CHECKF(c->fds[i].chunk == NULL, "OOM in chunk_fd() must not leave slot populated");
+
+	/* Corrupt the cached chunk file on disk and clear verified so chunk_fd() fails CRC. */
+	close_chunk(c, e);
+	SIFT_CHECKF(external_fds_live == 0, "closing chunk releases external fd (live=%d)", external_fds_live);
+	chunk_path(c, e, path, sizeof(path));
+	fd = open(path, O_WRONLY);
+	SIFT_CHECK(fd >= 0);
+	buf[0] ^= 0xff;
+	SIFT_CHECK(pwrite(fd, buf, 1, 0) == 1);
+	close(fd);
+	e->verified = false;
+
+	SIFT_CHECKF(chunk_fd(c, e, &scratch) == NULL, "corrupt chunk fails verification");
+	SIFT_CHECKF(external_fds_live == 0,
+				"failed chunk_fd() CRC must not leak external FD (live=%d)", external_fds_live);
+	for (int i = 0; i < CACHE_FDS; i++)
+		SIFT_CHECKF(c->fds[i].chunk == NULL, "failed chunk_fd() must not leave slot populated");
+	if (scratch != NULL)
+		pfree(scratch);
+
+	/* Truncate chunk file so fstat size check fails. */
+	SIFT_CHECK(truncate(path, 16) == 0);
+	scratch = NULL;
+	SIFT_CHECKF(chunk_fd(c, e, &scratch) == NULL, "truncated chunk fails fstat size check");
+	SIFT_CHECKF(external_fds_live == 0,
+				"failed chunk_fd() fstat must not leak external FD (live=%d)", external_fds_live);
+	if (scratch != NULL)
+		pfree(scratch);
+
+	/* Re-populate chunk 1 and verify warm hit holds an external FD, then reset context without close(). */
+	SIFT_CHECK(sift_tier_cache_read(c, &be, "k", &ref, CHUNK, CHUNK, buf, &err) == SIFT_TIER_OK);
+	SIFT_CHECK(sift_tier_cache_read(c, &be, "k", &ref, CHUNK, CHUNK, buf, &err) == SIFT_TIER_OK);
+	SIFT_CHECKF(external_fds_live > 0, "warm hit keeps cached fd open (live=%d)", external_fds_live);
+
+	/* Simulate context reset/delete unwind without sift_tier_cache_close(). */
+	pgshim_reset();
+	SIFT_CHECKF(external_fds_live == 0,
+				"MemoryContextCallback must close all cached FDs on context reset/unwind (live=%d)", external_fds_live);
+	{
+		char		cmd[64];
+
+		snprintf(cmd, sizeof(cmd), "rm -rf %s", dir);
+		SIFT_CHECKF(system(cmd) == 0, "the scratch directory goes");
+	}
+}
+
 int
 main(void)
 {
@@ -329,5 +443,6 @@ main(void)
 	test_directory_that_cannot_be_opened_is_not_read();
 	test_adjacent_fill_and_slice_hits();
 	test_multi_part_prime();
+	test_fd_hygiene_on_error_and_context_reset();
 	return sift_check_summary();
 }

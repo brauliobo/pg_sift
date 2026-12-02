@@ -15,6 +15,7 @@
 #include "col/f2/compact/compact.h"
 #include "col/f2/f2.h"
 #include "col/f2/proj/proj.h"
+#include "col/f2/scope/bridge.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
 #include "col/f2/tail_plan.h"
@@ -243,13 +244,52 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 
 	switch (kind)
 	{
-	case TAIL_PART:
-	{
-		SiftCompactCut cut = store->host->host_kind == SIFT_F2_HOST_INDEX ? sift_f2_rel_cut(sift_f2_rel(rel)) : sift_f2_store_cut(store);
+		case TAIL_PART:
+			{
+				SiftCompactCut cut = store->host->host_kind == SIFT_F2_HOST_INDEX ? sift_f2_rel_cut(sift_f2_rel(rel)) : sift_f2_store_cut(store);
+				const bool	scoped = sift_f2_scoped(rel);
+				SiftManifestRead mr = {0};
+				SiftPartDesc *before = NULL;
+				int			nbefore = 0,
+							at = 0,
+							bslot = -1;
+				bool		ok = false;
 
-		(void) hot_cut;
-		return sift_partition_cut_online(rel, it->entry->part_id, it->entry->key_lo, &gen, 1, &store->spec, cut, horizon, &res);
-	}
+				(void) hot_cut;
+				if (scoped)
+				{
+					SiftPartitionEntry fresh;
+
+					if (sift_manifest_find_entry(rel, it->entry->part_id, it->entry->key_lo, &fresh))
+					{
+						before = sift_manifest_read_parts(rel, &fresh, &nbefore);
+						for (at = 0; at < nbefore && before[at].part_gen != gen; at++)
+							;
+						if (at < nbefore)
+							bslot = sift_f2s_bridge_begin(rel, it->entry->part_id, &before[at], 1);
+					}
+					(void) mr;
+				}
+				PG_TRY();
+				{
+					ok = sift_partition_cut_online(rel, it->entry->part_id, it->entry->key_lo, &gen, 1, &store->spec, cut, horizon, &res);
+				}
+				PG_CATCH();
+				{
+					sift_f2s_bridge_abort(bslot);
+					if (before != NULL)
+						pfree(before);
+					PG_RE_THROW();
+				}
+				PG_END_TRY();
+				if (ok)
+					sift_f2s_bridge_finish(bslot, rel, it->entry->part_id, it->entry->key_lo, &res, before, nbefore);
+				else
+					sift_f2s_bridge_abort(bslot);
+				if (before != NULL)
+					pfree(before);
+				return ok;
+			}
 		case TAIL_SCOPE:
 			sift_f2_scope_move(rel, it->scope_ord);
 			break;
@@ -265,12 +305,12 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 
 /* The holder is rewritten into blocks below max_blk, which the allocator reserves first: when the free space under it does not hold it, the file would be no shorter and nothing is rewritten */
 static bool
-move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, const TailItem *it, const SiftTailPick *pick, FullTransactionId horizon, int64 hot_cut)
+move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, const TailItem *it, const SiftTailPick *pick, FullTransactionId horizon, int64 hot_cut, bool *any_rewritten)
 {
 	int			max = (int) (span->blocks / SIFT_FSM_MAX_EXTENT + SIFT_FSM_NCLASSES + 1);
 	SiftExtent *ext = palloc(max * sizeof(SiftExtent));
 	int			n = sift_fsm_alloc_below(rel, span->blocks, pick->below_part, false, ext, max);
-	bool		rewritten;
+	bool		rewritten = false;
 
 	if (n == 0)
 		n = sift_fsm_alloc_below(rel, span->blocks, pick->below_cut, false, ext, max);
@@ -287,7 +327,7 @@ move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, con
 	}
 	PG_END_TRY();
 	if (rewritten)
-		(void) sift_f2_scope_refresh(rel);
+		*any_rewritten = true;
 	return true;
 }
 
@@ -523,6 +563,40 @@ relocate_pieces(Relation rel, const Tail *t, BlockNumber hw, uint64 free_blocks)
 	return false;
 }
 
+static void
+refresh_scopes_below(Relation rel, const Tail *t, BlockNumber high_water)
+{
+	uint64		scope_blocks = 0;
+	SiftExtent *ext = NULL;
+	int			n = 0;
+
+	for (int i = 0; i < t->n; i++)
+		if (t->span[i].kind == TAIL_SCOPE)
+			scope_blocks += t->span[i].blocks;
+	if (scope_blocks > 0)
+	{
+		int			max = (int) (scope_blocks / SIFT_FSM_MAX_EXTENT + SIFT_FSM_NCLASSES + 1);
+
+		ext = palloc(max * sizeof(SiftExtent));
+		n = sift_fsm_alloc_below(rel, scope_blocks, high_water, false, ext, max);
+	}
+	if (n > 0)
+		sift_part_prefer_extents(rel, ext, n);
+	PG_TRY();
+	{
+		(void) sift_f2_scope_refresh(rel);
+	}
+	PG_FINALLY();
+	{
+		if (n > 0)
+			sift_part_release_preferred(rel);
+		sift_f2s_bridge_clear_rel(rel);
+	}
+	PG_END_TRY();
+	if (ext != NULL)
+		pfree(ext);
+}
+
 static bool
 relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass)
 {
@@ -533,6 +607,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	int			left = -1;
 	bool		pieces = false;
 	bool		changed = false;
+	bool		any_rewritten = false;
 
 	sift_horizon_vacuum_read_begin(rel);
 	MemoryContextSwitchTo(pass);
@@ -555,7 +630,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 
 		moved = part->nstream > 0 && part->dv_hi == 0 ?
 			move_pieces(rel, t.span[pick.top].kind, it, part, 0, &pick) == PIECES_MOVED :
-			move_below(rel, store, &t.span[pick.top], it, &pick, horizon, hot_cut);
+			move_below(rel, store, &t.span[pick.top], it, &pick, horizon, hot_cut, &any_rewritten);
 		if (!moved)
 			break;
 		changed = true;
@@ -569,6 +644,8 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 		sift_vacuum_delay_point();
 		sift_f2_pace_pay();
 	}
+	if (any_rewritten)
+		refresh_scopes_below(rel, &t, meta.high_water);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(move);
 	sift_horizon_vacuum_read_end(rel);

@@ -296,6 +296,16 @@ SIFT_F2S_AUTO_ROLLUPS_CAP	auto-inferred two-dimension rollup count cap (3) per s
 SIFT_SCOPE_DIM_JOIN_MAX_KEYS	maximum small-dimension join keys (256) materialized for scope summary composition (col/f2/agg/scope/int.h): larger dimension sides fall back to the child join plan, the rows are the same
 SIFT_DV_MAX_EXTENTS	derived from the directory page layout (col/f2/del/delvec_delta.h): covers over 8 GiB of deletion-vector stream blocks, exceeding the 32-bit stream length
 VRUN_MAX_BYTES	internal 256 MiB serialized run size target for keystore runs (col/keystore/run.c): bounds each run below PostgreSQL's 1 GiB StringInfoData limit, splitting larger writes across multiple runs; no key count is refused
-SIFT_SCOPE_DICT_CACHE_SLOTS	slots in the per-reader decompressed 64 KiB dictionary sub-chunk cache (fixed ring window; does not bound dictionary size)
+HOT_SUB_SLOTS	sub-chunk hot_cache slot count (1024) in col/f2/scope/hot_cache.c: LRU evicts oldest 64 KiB sub-chunk on fill; does not bound summary size
+SIFT_SCOPE_IDX_WIN_SLOTS	per-reader cached 1 KiB sub-chunk index window slots (8) in col/f2/scope/chunk_tree.h: LRU evicts oldest window on miss; does not bound chunk count
+SIFT_SCOPE_SUB_LRU_SLOTS	per-reader fallback 64 KiB decompressed sub-chunk LRU slots (24) in col/f2/scope/chunk_tree.h: evicts least-recently-used sub-chunk on miss; does not bound summary size
 SIFT_LZ4F_CACHE_SLOTS	LRU cache slots (8) for decompressed 64 KiB blocks in SiftLz4Reader (col/f2/scope/lz4file.h): evicts least-recently-used block on miss; does not bound file size
 SIFT_SCPOOL_CACHE_SLOTS	LRU cache slots (8) for decompressed 64 KiB blocks in SiftScopePool (col/f2/cube/int.h): evicts least-recently-used block on miss; does not bound pool size
+P1_FAST_SLOTS	direct-mapped L1 fast-lookup cache slots (512) for low-card Phase 1 string hashing (col/f2/build/p1_summary.c): falls back to full dictionary hash table on miss; does not bound cardinality
+SCOPE_TOPK_MAX_KEYS	maximum explicit key list size (64) handled by the scope Top-K fast path (agg/scope/ext.h, col/f2/agg/scope/topn.c): larger key lists fall back to the columnar scan, the rows are the same
+SIFT_SCOPE_DIM_EXT_MAX_KEYS	maximum small-dimension table keys (4096) materialized for extended scope summary dim execution (col/f2/agg/scope/run_ext.c): larger dimension tables fall back to the child join plan, the rows are the same
+SIFT_BRIDGE_SLOTS	shared compaction-bridge table capacity (32 active compactions in col/f2/scope/bridge.c): full table falls back to standard scope open/fallback without refusing statements
+SIFT_BRIDGE_MAX_OLD	retired parts recorded per compaction-bridge entry (32 in col/f2/scope/bridge.c): larger batches omit the bridge and fall back safely, the rows are the same
+SIFT_BRIDGE_MAX_NEW	replacement parts recorded per compaction-bridge entry (8 in col/f2/scope/bridge.h): larger batches omit the bridge and fall back safely, the rows are the same
+CACHE_MAX_CONTAINERS	fixed table of tracked cache parent MemoryContexts (SIFT_CACHE_MAX_KINDS + 16 in core/cachebudget.c): sizes internal O(1) accounting slots, never refuses statements
+PACER_DB_SLOTS	per-database foreground pacer slots (64 in core/maint/pacer.c): isolates per-database load tracking; hash collisions conservatively share deferral state without refusing statements

@@ -1,0 +1,60 @@
+/*
+ * col/f2/agg/scope/topn_ext.h - multi-key Top-N k-way merge and extended runtime helpers
+ * for col/f2/agg/scope/{run.c,run_ext.c,topn.c}.
+ */
+#ifndef SIFT_COL_F2_AGG_SCOPE_TOPN_EXT_H
+#define SIFT_COL_F2_AGG_SCOPE_TOPN_EXT_H
+
+#include "agg/scope/ext.h"
+#include "col/f2/agg/scope/int.h"
+
+/* Multi-key Top-N k-way merge: returns up to sp->limit rows across keys[0..nkeys), with each row's winning scope key in *keys_out */
+extern bool sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const int64 *keys, uint32 nkeys,
+									  int tie_leaf, const int *leaves, int nleaves,
+									  SiftF2ScopeCell **out, int64 **keys_out, int *nout);
+
+/* Extended dim executor state: handles FILTER (WHERE dim ...), JOIN dims GROUP BY d.name, and F8/INT cast emit */
+typedef struct SiftScopeDimExt
+{
+	bool		use_ext;
+	int			out_join_idx;			/* index 0..ndim_joins-1 of the 2-col (pk, out_val) dim join, or -1 */
+	Oid			out_type;
+	int16		out_typlen;
+	bool		out_typbyval;
+	FmgrInfo   *out_eq;
+	FmgrInfo   *out_hash;
+	uint32		pk_mask;
+	int64	   *pk_keys;
+	uint8	   *pk_used;
+	Datum	   *pk_vals;
+	bool	   *pk_nulls;
+	int64	   *fclause_code;			/* per-agg resolved dict code or int64 value for SCOPE_FCLAUSE_DIM_* */
+	bool	   *fclause_missing;		/* per-agg dict string not found in canonical dict */
+} SiftScopeDimExt;
+
+extern bool sift_f2_scope_dim_ext_needed(CustomScanState *css, const ScopeSpec *sp);
+extern bool sift_f2_scope_dim_ext_prepare(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
+										  SiftScopeDimExec *dx, SiftScopeDimExt *ext);
+extern void sift_f2_scope_dim_ext_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx,
+									   const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube,
+									   Datum key, int32 bucket, ScopeTimeGrain grain,
+									   SiftScopeEmitRow emit, void *arg, bool *inexact);
+
+/* Collect live months of a key including pair-edited owned members */
+extern uint32 sift_f2_scope_key_months(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
+									   const SiftScopeQueryNeeds *q, int32 **months_out);
+
+/* Read year-bucketed and day-bucketed cubes for GROUP BY date_trunc('year'|'day', event_date) */
+typedef void (*SiftScopeEmitBucket) (void *arg, const SiftScopeCubeAcc *cube, int64 key, int32 bucket);
+
+extern bool sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
+									 SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
+									 SiftScopeEmitBucket emit, void *arg, bool *inexact);
+extern bool sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
+									SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
+									SiftScopeEmitBucket emit, void *arg, bool *inexact);
+
+/* Emit one aggregate datum from a cube (handles F8<->numeric and INT<->float8 casts) */
+extern Datum sift_f2_scope_agg_datum(const SiftAggCall *a, const SiftScopeCubeAcc *c, bool *isnull);
+
+#endif							/* SIFT_COL_F2_AGG_SCOPE_TOPN_EXT_H */

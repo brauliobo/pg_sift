@@ -90,6 +90,7 @@ sift_pacer_fg_sample_begin(TimestampTz *t0)
 
 /* An operation of the foreground took usecs: feeds both averages and marks the foreground as seen now */
 extern void sift_pacer_record_foreground(int64 usecs);
+extern void sift_pacer_record_foreground_db(Oid db, int64 usecs);
 
 /* A step of a worker could not take a lock that the foreground holds and gave way */
 extern void sift_pacer_note_lock_yield(Oid rel);
@@ -103,6 +104,7 @@ extern bool sift_pacer_should_yield(SiftPacerTier tier, TimestampTz now);
 
 /* Must a step of a worker of this tier wait for a quieter moment? True for P2 and P3 under THROTTLED, and then they ask again after the backoff */
 extern bool sift_pacer_defer(SiftPacerTier tier, Oid rel);
+extern bool sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel);
 
 /* A worker paid for 16 pages of I/O: sleeps what the load asks, under the wait event SiftMaintenancePace */
 extern void sift_pacer_pause(SiftPacerTier tier, Oid rel);
@@ -133,6 +135,7 @@ typedef struct SiftPacerSnapshot
 } SiftPacerSnapshot;
 
 extern void sift_pacer_snapshot(SiftPacerSnapshot *out);
+extern void sift_pacer_snapshot_db(Oid db, SiftPacerSnapshot *out);
 
 /* The ring a paced worker reads and writes through, NULL for any other process */
 extern PGDLLIMPORT BufferAccessStrategy sift_maint_ring;

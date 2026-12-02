@@ -268,7 +268,7 @@ write_l1_node(SiftScopeBuild *b, KeyAcc *k)
 	NodeRec		n;
 	SiftScopeL1Node *d = &n.d;
 	StringInfoData blk;
-	bool		coded = (b->spec.flags & SIFT_SMETA_CODED_MEM) && !k->members_unknown;
+	bool		has_members = !k->members_unknown;
 	bool		excl = k->l1_excl != NULL && k->l1_excl->all.row_count > 0;
 
 	memset(&n, 0, sizeof(n));
@@ -277,13 +277,13 @@ write_l1_node(SiftScopeBuild *b, KeyAcc *k)
 	d->member_lo = k->mlo;
 	d->member_hi = k->mhi;
 	d->member_count = k->mcount;
-	if (coded && k->nmembers > 0)
+	if (has_members && k->nmembers > 0)
 		k->nmembers = sift_i64_sort_unique(k->members, k->nmembers);
 	sift_sbld_l1_materialize(b, k);
 	if (roll_day_to_month(b) && k->l1_days.n > 0)
 		sift_smonth_from_days(&k->l1_months, b->spec.shape, &k->l1_days);
 	sift_smonth_sort(&k->l1_months);
-	sift_l1_encode(&blk, d, k->refs, k->nrefs, coded ? k->members : NULL, coded ? k->nmembers : 0, &k->l1_all, &k->l1_months, &k->l1_days,
+	sift_l1_encode(&blk, d, k->refs, k->nrefs, has_members ? k->members : NULL, has_members ? k->nmembers : 0, &k->l1_all, &k->l1_months, &k->l1_days,
 				   excl ? &k->l1_excl->all : NULL, excl ? &k->l1_excl->months : NULL, excl ? &k->l1_excl->days : NULL);
 	k->has_null_time |= b->spec.time_leaf >= 0 && !sift_scope_months_cover(&k->l1_months, d->row_count);
 	n.block_off = b->l1pool.len;
@@ -461,8 +461,7 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 	SiftScopeTail tail[SIFT_SCOPE_TOPK_RINGS_CAP][SIFT_SCOPE_TOPK_CAP];
 	uint32		nt[SIFT_SCOPE_TOPK_RINGS_CAP] = {0};
 	bool		tail_read[SIFT_SCOPE_TOPK_RINGS_CAP] = {false},
-				cube_read = false,
-				coded = (b->spec.flags & SIFT_SMETA_CODED_MEM) != 0;
+				cube_read = false;
 	bool		single = h->member.has_min_max && h->member.nnull == 0 && h->member.min == h->member.max;
 
 	memset(&gc, 0, sizeof(gc));
@@ -522,7 +521,7 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 			}
 		}
 		if (single)
-			member_note(k, h->member.min, coded);
+			member_note(k, h->member.min, !k->members_unknown);
 		else
 		{
 			k->mlo = k->nrefs == 0 ? h->member.min : Min(k->mlo, h->member.min);
@@ -585,7 +584,6 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	uint64		lo = 0,
 				hi = 0;
 	bool		have = false,
-				coded = (b->spec.flags & SIFT_SMETA_CODED_MEM) != 0,
 				dual = (b->spec.flags & SIFT_SMETA_DUAL_EXCL) != 0,
 				want_em = em_want(b, gidx);
 
@@ -677,7 +675,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 
 					if (rows.member_null != NULL && rows.member_null[r])
 						continue;
-					member_note(k, rows.member[r], coded);
+					member_note(k, rows.member[r], !k->members_unknown);
 					if (has_time(b) && !(b->spec.flags & SIFT_SMETA_MULTISET) && (rows.time_null == NULL || !rows.time_null[r]) &&
 						sift_topk_wants(&k->ring[0], rows.time[r]))
 						sift_topk_offer_excl(&k->ring[0], rows.time[r], gidx, r, true);
@@ -766,7 +764,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 
 			if (rows.member_null != NULL && rows.member_null[r])
 				continue;
-			member_note(k, rows.member[r], coded);
+			member_note(k, rows.member[r], !k->members_unknown);
 			if (has_time(b) && !(b->spec.flags & SIFT_SMETA_MULTISET) && (rows.time_null == NULL || !rows.time_null[r]) &&
 				sift_topk_wants(&k->ring[0], rows.time[r]))
 				sift_topk_offer(&k->ring[0], rows.time[r], gidx, r);

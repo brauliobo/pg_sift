@@ -121,8 +121,8 @@ FROM cforms f, (VALUES (1), (10), (30)) k(n), (VALUES ('force_generic_plan'), ('
 ORDER BY f.name COLLATE "C", k.n, m.mode;
                    name                   | keys |        mode        |                    chosen                    |  why  | same_rows 
 ------------------------------------------+------+--------------------+----------------------------------------------+-------+-----------
- IN, ANY ($1)                             |    1 | force_custom_plan  | scope read, Once per member                  | read  | t
- IN, ANY ($1)                             |    1 | force_generic_plan | push                                         | read  | t
+ IN, ANY ($1)                             |    1 | force_custom_plan  | push                                         | cost  | t
+ IN, ANY ($1)                             |    1 | force_generic_plan | push                                         | cost  | t
  IN, ANY ($1)                             |   10 | force_custom_plan  | push                                         | cost  | t
  IN, ANY ($1)                             |   10 | force_generic_plan | push                                         | cost  | t
  IN, ANY ($1)                             |   30 | force_custom_plan  | push                                         | cost  | t
@@ -219,10 +219,10 @@ BEGIN
 	RETURN NEXT;
 END $$;
 SELECT * FROM rescanned(1) UNION ALL SELECT * FROM rescanned(30) ORDER BY n;
- n  |             run             | same_rows 
-----+-----------------------------+-----------
-  1 | scope read, Once per member | t
- 30 | push                        | t
+ n  | run  | same_rows 
+----+------+-----------
+  1 | push | t
+ 30 | push | t
 (2 rows)
 
 -- the pairs change: the keys of a tenant leave and return (the changed pairs of its items), the items of many tenants do, the items have
@@ -252,7 +252,7 @@ END $$;
 SELECT * FROM states('built');
  state |                form                 | tenants |                    chosen                    |  why  | same_rows 
 -------+-------------------------------------+---------+----------------------------------------------+-------+-----------
- built | IN, ANY ($1)                        | 1 (22)  | push                                         | read  | t
+ built | IN, ANY ($1)                        | 1 (22)  | push                                         | cost  | t
  built | IN, ANY ($1)                        | 4       | push                                         | cost  | t
  built | IN, ANY ($1)                        | 30      | push                                         | cost  | t
  built | join, ANY ($1), a row for each pair | 1 (22)  | scope read, Once per matching key and member | read  | t

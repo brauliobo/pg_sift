@@ -365,12 +365,25 @@ sift_col_hear_plan_empty(const HearPlan *plan)
 	return plan->make == NIL && plan->enable == NIL && plan->drop == NIL;
 }
 
-/* The heap of the index is waited for (a concurrent build holds it in ShareUpdateExclusiveLock and its writers do not stop; the wait queues them behind it, as CREATE TRIGGER does), any other table briefly */
+#define HEAP_ARM_DRAIN_TRIES	2
+
+/*
+ * Lock relid ShareRowExclusiveLock to install/enable a trigger. Other tables (parents) are only tried briefly. For the index's heap, if already held return immediately; during CIC, try briefly
+ * and drain active writers (WaitForLockers, no queued lock) so a long writer never creates a ShareRowExclusiveLock convoy before falling back to a blocking lock only under sustained saturation.
+ */
 static bool
 lock_to_arm(Relation heap, Oid relid)
 {
 	if (relid != RelationGetRelid(heap))
 		return sift_col_hear_lock_briefly(relid, ShareRowExclusiveLock);
+	if (CheckRelationLockedByMe(heap, ShareRowExclusiveLock, true))
+		return true;
+	for (int tries = 0; tries < HEAP_ARM_DRAIN_TRIES; tries++)
+	{
+		if (sift_col_hear_lock_briefly(relid, ShareRowExclusiveLock))
+			return true;
+		sift_col_drain_writers(relid, ShareRowExclusiveLock);
+	}
 	LockRelationOid(relid, ShareRowExclusiveLock);
 	return true;
 }

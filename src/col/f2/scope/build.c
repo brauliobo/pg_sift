@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "storage/buffile.h"
+#include "storage/bufmgr.h"
 
 #include "port/pg_crc32c.h"
 
@@ -21,6 +22,7 @@
 #include "core/f2/gate.h"
 #include "core/cmp.h"
 #include "core/limits.h"
+#include "core/maint/pacer.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -72,16 +74,28 @@ unnamed_written(Relation rel)
 	unnamed = rel->rd_locator;
 }
 
-/* The part a summary is kept in: one section, the object */
+/* The part a summary is kept in: one section, the object (written through BAS_BULKWRITE ring to avoid shared_buffers pollution) */
 static SiftManifestScopeRef
 write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys)
 {
 	SiftPartIn	in = {.part_id = 0,.part_gen = gen,.level = 0,.ncols = 0,.flags = SIFT_PART_FLAG_SCOPE,.nrows = nkeys,.ngranules = 0,.granule_rows = SIFT_GRANULE_ROWS,
 	.min_xid = sift_xid_to_fxid(FrozenTransactionId),.max_xid = sift_xid_to_fxid(FrozenTransactionId),.sections = sec,.nsections = 1,.inline_extent_cap = -1,.bulk_tail = true};
-	SiftPartDesc d;
+	BufferAccessStrategy ring = GetAccessStrategy(BAS_BULKWRITE);
+	BufferAccessStrategy prev_ring = sift_maint_ring;
+	SiftPartDesc d = {0};
 
 	unnamed_written(rel);
-	d = sift_part_write(rel, &in);
+	sift_maint_ring = ring;
+	PG_TRY();
+	{
+		d = sift_part_write(rel, &in);
+	}
+	PG_FINALLY();
+	{
+		sift_maint_ring = prev_ring;
+		FreeAccessStrategy(ring);
+	}
+	PG_END_TRY();
 	return (SiftManifestScopeRef) {.scope_ord = ord,.flags = SIFT_SCOPEREF_ACTIVE,.header_blk = d.header_blk,.meta_gen = gen};
 }
 

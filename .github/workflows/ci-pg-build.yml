@@ -37,6 +37,10 @@ jobs:
     env:
       BUILD_PG: ${{ matrix.pg || inputs.pg }}
       CACHE_FLAVOR: ${{ matrix.name == 'prev-pg' && format('prev-pg{0}', matrix.pg) || matrix.name }}
+      CCACHE_COMPRESS: 1
+      CCACHE_COMPRESSLEVEL: 6
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@v6
 
@@ -121,6 +125,7 @@ jobs:
           SIFT_SRC_DIR: ${{ runner.temp }}/sift-src
           SIFT_SKIP_BUILD_CHECKS: ${{ (matrix.name == 'prev-pg' || inputs.bin != 'pg18-x86_64') && '1' || '' }}
           SIFT_ROOT_NAME: ${{ matrix.name == 'prev-pg' && 'prev-pg' || '' }}
+          SIFT_BUNDLE_PGTOOLS: ${{ matrix.name == 'testing' && '1' || '' }}
         run: |
           read -ra flavor_list <<<"$FLAVORS"
           scripts/ci/build.sh "$RUNNER_TEMP/bin" "${flavor_list[@]}"
@@ -137,7 +142,9 @@ jobs:
 
       - name: Compiler cache statistics
         if: ${{ !cancelled() && steps.postgres.outputs.available == 'true' }}
-        run: ccache -s
+        run: |
+          ccache -c >/dev/null || true
+          ccache -s
 
       - name: Keep the compiler cache
         if: ${{ steps.ccache-cache.outcome == 'success' && steps.ccache-cache.outputs.cache-hit != 'true' }}

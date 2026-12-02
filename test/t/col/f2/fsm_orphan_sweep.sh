@@ -39,6 +39,8 @@ agree() { # the plans give the same rows
 }
 
 # 1. a session that holds the index may be between an allocation and its commit: the sweep gives up, and frees when the session is gone
+# Restart so the server start is newer than CREATE INDEX's clean-init swept_start.
+node_stop "$p" && node_start "$p" || bail "restart before section 1 failed"
 sql "$p" "SELECT sift._test_f2_reclaim('h_col')" >/dev/null
 base=$(used)
 coproc HOLD { psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock "$p")" -p "$(port "$p")" -U postgres -d "$(node_db "$p")"; }
@@ -123,7 +125,9 @@ check "a sift_table with a column of variable length (its wide values are named 
 
 # 4. the first sweep after the start gives up (the orphans are over half of a small index); once the index has grown past them, the next VACUUM sweeps and frees them, with no restart
 sql "$p" "$F2" "CREATE TABLE g (id int, a bigint)" "INSERT INTO g SELECT x, x FROM generate_series(1, 2000) x" "CREATE INDEX g_col ON g USING sift_col (id, a)" \
-	"SELECT count(*) FROM sift._test_f2_alloc_stream('g_col', 32)" "VACUUM g" >/dev/null || bail "the small index failed"
+	"SELECT count(*) FROM sift._test_f2_alloc_stream('g_col', 32)" >/dev/null || bail "the small index failed"
+node_stop "$p" && node_start "$p" || bail "restart before section 4 failed"
+sql "$p" "VACUUM g" >/dev/null || bail "the first vacuum of the small index failed"
 gused() { sql "$p" "SELECT used_blocks FROM sift.space('g_col')"; }
 gave_up=$(gused)
 sql "$p" "INSERT INTO g SELECT x, x FROM generate_series(2001, 600000) x" >/dev/null

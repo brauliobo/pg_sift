@@ -515,6 +515,23 @@ sift_f2_track_seal(Relation heap, Relation index)
 		sift_col_meta_set_heard(index, true, witness, GetTopTransactionId());
 }
 
+/* True when another backend holds ShareUpdateExclusiveLock (or stronger) on relid (e.g. CIC Phase 3/4). */
+static bool
+cic_lock_held(Oid relid)
+{
+	LOCKTAG		tag;
+	int			holders = 0;
+	VirtualTransactionId *vxids;
+
+	if (!OidIsValid(relid))
+		return false;
+	SET_LOCKTAG_RELATION(tag, MyDatabaseId, relid);
+	vxids = GetLockConflicts(&tag, ShareUpdateExclusiveLock, &holders);
+	if (vxids != NULL)
+		pfree(vxids);
+	return holders > 0;
+}
+
 /*
  * Advances and seals DELETES_HEARD online once the trigger is whole, older writers and snapshots from before the trigger have cleared, and any pre-trigger dead rows have been probed against
  * the heap. Caller already holds ShareUpdateExclusiveLock on heap and index (never AccessExclusiveLock).
@@ -531,9 +548,13 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, TimestampTz enqueued_a
 		return SIFT_MSTEP_DONE;
 	if (sift_xid_unassignable())
 		return SIFT_MSTEP_BUSY;
-	/* CIC validation commits before Phase 4 marks the index valid; wait briefly for Phase 4 rather than dropping the job. */
+	/* CIC validation commits before Phase 4 marks the index valid; keep waiting while CIC holds ShareUpdateExclusiveLock or within the brief grace window. */
 	if (!index->rd_index->indisvalid)
+	{
+		if (cic_lock_held(RelationGetRelid(index)) || cic_lock_held(index->rd_index->indrelid))
+			return SIFT_MSTEP_BUSY;
 		return enqueued_at != 0 && GetCurrentTimestamp() - enqueued_at < INT64CONST(60) * USECS_PER_SEC ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DONE;
+	}
 	heap = try_table_open(index->rd_index->indrelid, NoLock);
 	if (heap == NULL)
 		return SIFT_MSTEP_GONE;
@@ -733,3 +754,25 @@ sift_f2_track_reconcile(Relation index)
 	}
 	table_close(heap, NoLock);
 }
+
+#ifdef SIFT_TESTING
+#include "utils/builtins.h"
+
+PG_FUNCTION_INFO_V1(sift_test_f2_track_seal_step);
+
+Datum
+sift_test_f2_track_seal_step(PG_FUNCTION_ARGS)
+{
+	Oid			idxoid = PG_GETARG_OID(0);
+	int64		age_sec = PG_GETARG_INT64(1);
+	Relation	index = index_open(idxoid, AccessShareLock);
+	TimestampTz enqueued_at = age_sec >= 0 ? GetCurrentTimestamp() - age_sec * USECS_PER_SEC : 0;
+	SiftMaintStep step = sift_f2_track_seal_step(index, false, enqueued_at);
+	const char *name = step == SIFT_MSTEP_BUSY ? "busy" :
+		step == SIFT_MSTEP_DONE ? "done" :
+		step == SIFT_MSTEP_MORE ? "more" : "other";
+
+	index_close(index, AccessShareLock);
+	PG_RETURN_TEXT_P(cstring_to_text(name));
+}
+#endif

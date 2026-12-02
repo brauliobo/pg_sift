@@ -32,8 +32,8 @@ permissions:
   actions: read
 
 jobs:
-  # The test shards. One that installs the staged roots has a shallow checkout and the packages of the server (the server's development
-  # package ships pg_config, pg_regress and pg_isolation_regress, not only headers) and compiles nothing; the compiler, the headers of the codecs, the history of the tags and the
+  # The test shards. One that installs the staged roots has a shallow checkout and the server package (thin shards skip postgresql-server-dev and unpack bundled
+  # pgtools — pg_config, pg_regress, pg_isolation_regress, isolationtester, test/perl and pgxs.mk — from the testing archive) and compiles nothing; the server-dev headers, the compiler, the headers of the codecs, the history of the tags and the
   # caches of the compiler and of the older releases are there only when a job of the shard needs them (`scripts/ci.sh --toolchain`: the fuzz harnesses, the analyzers, pg_upgrade's
   # target, the 8-page flavour; `scripts/ci.sh --history`: the tests that build an older release from its tag). The shards of Format 1.0 (`format: 1`) install the archive of the Format 2.0 shards
   # of the same major, and have no job that builds an older release. The entries with assertions are the `cassert` job, and the hardened flavor is the `hardened` job (ci.yml).
@@ -53,6 +53,10 @@ jobs:
       SIFT_CI_PG_MAJOR: ${{ matrix.pg }}
       SIFT_FORMAT: ${{ matrix.format }}
       SIFT_CI_SKIP: ${{ inputs.bin != 'pg18-x86_64' && '^(hardened|isa-baseline|tools-build)$' || '^hardened$' }}
+      CCACHE_COMPRESS: 1
+      CCACHE_COMPRESSLEVEL: 6
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 500M
       # the scratch the running jobs may need together and the cap of the run (scripts/ci/config.sh): a hosted runner has 16 GB of RAM and 7.8 GB of /dev/shm, the jobs of a lane peak at 2.4 GB
       CI_BUDGET_MB: 3600
       CI_MAX_MB: 5120
@@ -64,10 +68,10 @@ jobs:
       - name: Staged roots
         run: |
           echo "SIFT_PREBUILT_ROOT=$RUNNER_TEMP/bin/root-testing" >> "$GITHUB_ENV"
-          if [[ "${{ contains(fromJSON(inputs.builds).*.name, 'release') }}" == true ]]; then
+          if [[ "${{ contains(format(' {0} ', join(fromJSON(inputs.builds).*.flavors, ' ')), ' release ') }}" == true ]]; then
             echo "SIFT_PREBUILT_RELEASE=$RUNNER_TEMP/bin/root-release" >> "$GITHUB_ENV"
           fi
-          if [[ "${{ contains(fromJSON(inputs.builds).*.name, 'sb8') }}" == true ]]; then
+          if [[ "${{ contains(format(' {0} ', join(fromJSON(inputs.builds).*.flavors, ' ')), ' sb8 ') }}" == true ]]; then
             echo "SIFT_SB_DIR=$RUNNER_TEMP/bin/root-sb8" >> "$GITHUB_ENV"
           fi
           if [[ -n "${{ inputs.prev_bin }}" ]]; then
@@ -142,7 +146,7 @@ jobs:
       - name: Install PostgreSQL ${{ matrix.pg }}
         timeout-minutes: 10
         run: |
-          scripts/build/apt-install.sh postgresql-${{ matrix.pg }} postgresql-server-dev-${{ matrix.pg }} libipc-run-perl zstd ${{ steps.needs.outputs.toolchain == 'yes' && 'liblz4-dev libzstd-dev libicu-dev ccache lld' || '' }} ${{ matrix.pg == 18 && 'postgresql-18-squeeze postgresql-18-repack' || '' }}
+          scripts/build/apt-install.sh postgresql-${{ matrix.pg }} libipc-run-perl zstd ${{ steps.needs.outputs.toolchain == 'yes' && format('postgresql-server-dev-{0} liblz4-dev libzstd-dev libicu-dev ccache lld', matrix.pg) || '' }} ${{ matrix.pg == 18 && 'postgresql-18-squeeze postgresql-18-repack' || '' }}
           echo /usr/lib/postgresql/${{ matrix.pg }}/bin >> "$GITHUB_PATH"
           ${{ steps.needs.outputs.toolchain == 'yes' && 'echo /usr/lib/ccache >> "$GITHUB_PATH"' || '' }}
 
@@ -189,6 +193,13 @@ jobs:
           archives+=("$RUNNER_TEMP"/bin-archive/*/sift-bin.tar.zst)
           (( ${#archives[@]} > 0 )) || { echo "no staged archives in $RUNNER_TEMP/bin-archive" >&2; exit 1; }
           for a in "${archives[@]}"; do zstd -dc "$a" | tar -C "$RUNNER_TEMP/bin" -xf -; done
+          if [[ "${{ steps.needs.outputs.toolchain }}" != yes ]]; then
+            [[ -d "$RUNNER_TEMP/bin/pgtools" ]] || { echo "missing bundled pgtools in staged testing archive" >&2; exit 1; }
+            tar -C "$RUNNER_TEMP/bin/pgtools" -cf - . | sudo tar -C / --no-same-owner --no-overwrite-dir -xf -
+            pgxs_src=$(dirname "$(dirname "$(pg_config --pgxs)")")
+            [[ -x "$pgxs_src/test/regress/pg_regress" && -x "$pgxs_src/test/isolation/pg_isolation_regress" && -f "$pgxs_src/test/perl/PostgreSQL/Test/Cluster.pm" ]] ||
+              { echo "bundled pgtools incomplete under $pgxs_src" >&2; exit 1; }
+          fi
           if [[ -f "$RUNNER_TEMP/bin-prev-archive/sift-bin.tar.zst" ]]; then
             mkdir -p "$RUNNER_TEMP/bin-prev"
             zstd -dc "$RUNNER_TEMP/bin-prev-archive/sift-bin.tar.zst" | tar -C "$RUNNER_TEMP/bin-prev" -xf -

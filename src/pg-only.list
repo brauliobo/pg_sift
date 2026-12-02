@@ -119,6 +119,7 @@ agg/scope/marker.h
 agg/scope/match.c
 agg/scope/path.c
 agg/scope/plan.c
+agg/scope/plan_ext.c
 agg/scope/rewrite.c
 agg/scope/route.c
 agg/scope/route.h
@@ -408,6 +409,8 @@ col/f2/scope/spool.c
 col/f2/scope/spool.h
 col/f2/scope/stats_test.c
 col/f2/scope/added.c
+col/f2/scope/bridge.c
+col/f2/scope/bridge.h
 col/f2/scope/build.c
 col/f2/scope/build_int.h
 col/f2/scope/cells.c
@@ -1198,6 +1201,8 @@ col/f2/agg/scope/dim_run.c
 col/f2/agg/scope/int.h
 col/f2/agg/scope/merge.c
 col/f2/agg/scope/run.c
+col/f2/agg/scope/run_ext.c
+col/f2/agg/scope/run_time.c
 col/f2/agg/scope/topn.c
 col/f2/agg/scope/window.c
 col/f2/agg/unnest/arms.c
