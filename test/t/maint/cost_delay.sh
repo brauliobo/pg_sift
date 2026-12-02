@@ -14,6 +14,8 @@ node_init delay 13 "autovacuum = off
 sift.async_maintenance = on"
 node_start delay || bail "start failed"
 sql delay "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "setup failed"
+# Pooled clusters share cluster-wide pacer telemetry across tests; clear any prior foreground latency spike.
+sql delay "SELECT sift._test_pacer_reset()" >/dev/null || bail "pacer reset failed"
 
 BATCH="INSERT INTO %s (body) SELECT string_agg(md5((g * %s + j)::text), ' ') FROM generate_series(1, 600) g, generate_series(1, 6) j GROUP BY g"
 DELAY_MS=30
