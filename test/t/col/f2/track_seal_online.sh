@@ -62,7 +62,9 @@ check "CIC index seals DELETES_HEARD online via SIFT_MK_TRACK_SEAL" \
 	test "$(sql ts "SELECT triggers AND complete AND heap_free FROM sift.col_tracking('facts_cic_idx')")" = "t"
 
 # Check dirty_granules reflects dirty rows and clears after full maintenance.
-sql ts "VACUUM facts" "SELECT sift.merge('facts_idx', true)" >/dev/null || bail "clean failed"
+# Disable async maintenance so a background worker cannot drain/compact the DML before check 7.
+sql ts "ALTER SYSTEM SET sift.async_maintenance = off" "SELECT pg_reload_conf()" \
+	"VACUUM facts" "SELECT sift.merge('facts_idx', true)" >/dev/null || bail "clean failed"
 check "dirty_granules is 0 on clean F2 index" \
 	test "$(sql ts "SELECT dirty_granules FROM sift.status('facts_idx')")" = "0"
 
