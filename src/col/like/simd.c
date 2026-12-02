@@ -255,6 +255,28 @@ sift_like_has_high(const uint8 *p, size_t len)
 	return false;
 }
 
+bool
+sift_like_fold_ascii(const uint8 *src, uint8 *dst, size_t len)
+{
+#if defined(__x86_64__)
+	if (sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+		return sift_like_fold_ascii_avx2(src, dst, len);
+#elif defined(__aarch64__)
+	if (sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
+		return sift_like_fold_ascii_neon(src, dst, len);
+#endif
+	bool		hi = false;
+
+	for (size_t i = 0; i < len; i++)
+	{
+		uint8		b = src[i];
+
+		hi |= (b & 0x80) != 0;
+		dst[i] = (b >= 'A' && b <= 'Z') ? (uint8) (b | 0x20) : b;
+	}
+	return hi;
+}
+
 SiftLikeVerdict
 sift_like_test(const SiftLikeNeedle *nd, const uint8 *s, uint32 len)
 {

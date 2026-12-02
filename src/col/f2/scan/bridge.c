@@ -118,6 +118,12 @@ sift_f2_scan_set_ext_preds(IndexScanDesc scan, const SiftColPred *preds, int npr
 }
 
 void
+sift_f2_scan_set_ext_recheck(IndexScanDesc scan)
+{
+	((F2Scan *) scan->opaque)->ext_recheck = true;
+}
+
+void
 sift_f2_scan_set_heap_decide(IndexScanDesc scan)
 {
 	((F2Scan *) scan->opaque)->heap_decide = true;

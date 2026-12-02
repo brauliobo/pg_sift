@@ -128,6 +128,7 @@ typedef struct F2Scan
 	float4	   *bscores;		/* the scores of the rows of the granule or slab last probed against the bridge */
 	const SiftColPred *ext_preds;	/* the predicates of a hybrid scan, appended to the index quals' (bridge.c) */
 	int			n_ext_preds;
+	bool		ext_recheck;	/* SiftAgg keeps vqual in bq: V_MAYBE on ext_preds passes to bq instead of erroring */
 	bool		heap_decide;	/* a sink that takes undecided rows (sift_f2_scan_sink_maybe): the few rows a bridge leaves in a granule are left to the heap, their columns not decoded */
 	bool		survey;			/* count the granules the zones and the skipping indexes leave, read none (sift_f2_scan_survey) */
 	uint64		survey_granules;
@@ -160,6 +161,8 @@ typedef struct PartPreds
 	SiftCfiltPred *cf;			/* a copy of the scan's, with the dictionary of the part tested once */
 	const SiftVariantExcSummary *exc;	/* the leaves of the part that hold a value the chunks cannot judge, with those a column patch rewrites */
 	int			nexc;
+	const SiftVariantExcSummary *patch;	/* column delta patches only (no SEC_VARIANT_EXC): key-exists checks these alone */
+	int			npatch;
 	int			stride_leaf;
 	int64		stride_lo;
 	int64		stride_hi;
@@ -271,6 +274,13 @@ sift_f2_batch_rows(const SiftF2Batch *b)
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 		n += sift_pc64(b->live[w] | b->maybe[w]);
 	return n;
+}
+
+static inline bool
+sift_f2_pred_exc_has(const PartPreds *pp, uint32 g, const SiftColPred *p)
+{
+	return p->op == SIFT_COLOP_KEY_EXISTS ? sift_f2_exc_has(pp->patch, pp->npatch, g, p->col)
+										  : sift_f2_exc_has(pp->exc, pp->nexc, g, p->col);
 }
 
 #endif

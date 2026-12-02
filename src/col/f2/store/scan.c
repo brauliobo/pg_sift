@@ -58,7 +58,7 @@ row_verdict(const SiftStorePart *p, int r)
 
 		if (v == V_NO)
 			return V_NO;
-		all = v == V_MAYBE ? V_MAYBE : all;
+		all = v == V_MAYBE && !(s->o->ext_recheck && pr->op == SIFT_COLOP_IIN) ? V_MAYBE : all;
 	}
 	return all;
 }

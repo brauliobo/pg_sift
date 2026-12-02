@@ -732,6 +732,7 @@ StaticAssertDecl(sizeof(SiftZone) == 24, "SiftZone must be 24 bytes");
 #define SIFT_ZONE_PROMO_EXC		(UINT32_C(1) << 4)
 #define SIFT_ZONE_FLOAT			(UINT32_C(1) << 5)	/* fmin/fmax valid over non-null non-NaN doubles */
 #define SIFT_ZONE_HAS_NAN		(UINT32_C(1) << 6)	/* at least one non-null value in granule is NaN */
+#define SIFT_ZONE_KEY_EXACT		(UINT32_C(1) << 7)	/* the key presence of the granule (SIFT_ZONE_KEY_ALL_*) is exact regardless of value-type exceptions */
 
 /* Whether min and max hold the least and the greatest integer of the column (and not the doubles of fmin and fmax, or nothing) */
 static inline bool

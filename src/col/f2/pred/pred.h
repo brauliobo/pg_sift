@@ -32,6 +32,7 @@ typedef struct SiftPredSet
 	int64	   *ivals;
 	uint32		nivals;
 	uint32	   *slots;			/* the place in vals plus one, 0: empty */
+	struct SiftIinSet *iin;
 } SiftPredSet;
 
 /* What the predicate p on the leaf d says of row r of the stored values cv (and of the views after it, sift_f2_pred_nleaves): yes, no, or undecided for the heap (ps: its set of constants, or NULL); the one verdict of every scan of the format */
@@ -82,6 +83,7 @@ sift_f2_card_lane(const SiftColDef *d)
 
 /* What a predicate of any operator says of a string leaf's stored bytes: the verdicts of sift_f2_str_pred, and MAYBE for what the bytes of an array image or of a case folded string cannot decide (col/f2/pred/ext.h) */
 extern SiftLikeVerdict sift_f2_str_verdict(const SiftColPred *p, const char *s, uint32 len);
+extern SiftLikeVerdict sift_f2_str_verdict_in(SiftPredSet *ps, const SiftColPred *p, const char *s, uint32 len);
 
 /* A value the leaf holds in a form the test cannot judge (a wide number, the image of an array or a range, a pattern that folds case): the heap decides */
 extern bool sift_f2_undecided(const SiftColDef *d, const SiftColPred *p);

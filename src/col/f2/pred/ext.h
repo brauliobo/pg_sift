@@ -23,6 +23,15 @@ extern SiftLikeVerdict sift_f2_iprefix_test(const char *s, uint32 len, const uin
 /* The entries of a dictionary of n strings (n + 1 offsets into bytes) that pass the test, as bits of yes, and those that may, as bits of maybe: ceil(n / 64) words each, written whole; returns yes + maybe */
 extern uint32 sift_f2_iprefix_dict(uint32 n, const uint32 *off, const uint8 *bytes, const uint8 *pat, uint32 plen, bool exact_eq, uint64 *yes, uint64 *maybe);
 
+/* ---- lower(col) IN ('a', 'b', ...): ASCII case-folded set with non-ASCII fallback ---- */
+
+typedef struct SiftIinSet SiftIinSet;
+
+extern SiftIinSet *sift_f2_iin_set_new(const SiftColPred *p);
+extern void sift_f2_iin_set_free(SiftIinSet *set);
+extern SiftLikeVerdict sift_f2_iin_test(const SiftIinSet *set, const char *s, uint32 len);
+extern uint32 sift_f2_iin_dict(const SiftColPred *p, uint32 n, const uint32 *off, const uint8 *bytes, uint64 *yes, uint64 *maybe);
+
 /* ---- && and @> over the stored image of an array ---- */
 
 /*

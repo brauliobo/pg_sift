@@ -184,8 +184,9 @@ zones_rule_out(const SiftF2PullPrune *pr, int from, int n, uint32 g, uint32 nrow
 	for (int k = from; k < from + n; k++)
 	{
 		const SiftColPred *p = k < pr->npred ? &pr->pred[k] : &pr->elem[k - pr->npred];
+		const bool	exc = p->op == SIFT_COLOP_KEY_EXISTS ? names(pr->patch, pr->npatch, g, p->col) : has_exception(pr, g, p->col);
 
-		if (pr->zones[k] != NULL && sift_f2_zone_verdict(&sift_col_rel(pr->index)->schema->cols[p->col], p, &pr->zones[k][g], nrows, has_exception(pr, g, p->col), &pr->psets[k]) == Z_NONE)
+		if (pr->zones[k] != NULL && sift_f2_zone_verdict(&sift_col_rel(pr->index)->schema->cols[p->col], p, &pr->zones[k][g], nrows, exc, &pr->psets[k]) == Z_NONE)
 			return true;
 	}
 	return false;
@@ -225,8 +226,9 @@ sift_f2_pull_prune_rows(const SiftF2PullPrune *pr, const SiftLazyGranule *lg, co
 	for (int k = 0; k < pr->npred; k++)
 	{
 		SiftCfiltResult res;
+		const bool	exc = pr->pred[k].op == SIFT_COLOP_KEY_EXISTS ? names(pr->patch, pr->npatch, g, pr->pred[k].col) : has_exception(pr, g, pr->pred[k].col);
 
-		if (!pr->cf_ok[k] || !lg->loaded[pr->pred[k].col + 1] || has_exception(pr, g, pr->pred[k].col))
+		if (!pr->cf_ok[k] || !lg->loaded[pr->pred[k].col + 1] || exc)
 			continue;
 		res = sift_granule_filter_compressed_live(v, &pr->cf[k], rows, mask);
 		if (res == SIFT_CFILT_ALL_FALSE)
@@ -264,9 +266,13 @@ bool
 sift_f2_pull_prune_all(const SiftF2PullPrune *pr, uint32 g)
 {
 	for (int k = 0; k < pr->npred; k++)
+	{
+		const bool	exc = pr->pred[k].op == SIFT_COLOP_KEY_EXISTS ? names(pr->patch, pr->npatch, g, pr->pred[k].col) : has_exception(pr, g, pr->pred[k].col);
+
 		if (pr->zones[k] == NULL || sift_f2_zone_verdict(&sift_col_rel(pr->index)->schema->cols[pr->pred[k].col], &pr->pred[k], &pr->zones[k][g], pr->dir[g].nrows,
-														 has_exception(pr, g, pr->pred[k].col), &pr->psets[k]) != Z_ALL)
+														 exc, &pr->psets[k]) != Z_ALL)
 			return false;
+	}
 	return true;
 }
 

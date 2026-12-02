@@ -121,6 +121,7 @@ typedef struct SiftCdiScan SiftCdiScan;
  */
 extern const SiftVariantExcSummary *sift_cdi_scan_exceptions(struct F2Scan *s, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPart *part, Snapshot snap,
 															 const SiftVariantExcSummary *exc, int *nexc);
+extern const SiftVariantExcSummary *sift_cdi_scan_patches(const struct F2Scan *s, const struct SiftColSchema *schema, int *npatch);
 
 /* The overlay of one part a reader keeps, built in cx: a scan keeps one, and each cursor of an ordered scan one of its own, so that a merge of parts builds the overlay of each part once */
 typedef struct SiftCdiMapSlot

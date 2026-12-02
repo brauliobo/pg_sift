@@ -22,6 +22,7 @@ typedef enum SiftHybQualKind
 	SHQ_STD,					/* an index qual: a comparison, = ANY, IS [NOT] NULL on a column; the access method makes its predicate */
 	SHQ_IPREFIX,				/* lower(col) LIKE rhs, col ILIKE rhs: a prefix, or the whole string when rhs has no wildcard */
 	SHQ_IEQ,					/* lower(col) = rhs */
+	SHQ_IIN,					/* lower(col) = ANY(rhs) / lower(col) IN (...) */
 	SHQ_ARR_OVERLAP,			/* col && rhs */
 	SHQ_ARR_CONTAINS,			/* col @> rhs */
 	SHQ_CARD,					/* cardinality(col) <op> rhs */
@@ -68,6 +69,7 @@ typedef struct SiftHybExt
 	int			npreds;
 	SiftColPred pred[2];
 	SiftColValue vals[2][2];
+	SiftColValue *iin_vals;
 	SiftArrQuery *aq;
 } SiftHybExt;
 

@@ -176,5 +176,6 @@ extern void sift_f2_scan_set_plan(IndexScanDesc scan, const struct SiftPlanSnaps
 /* The predicates of a hybrid scan that no index qual makes (SIFT_COLOP_IS_EXT: lower(col) LIKE 'p%', array && and @>) join those of the index quals; *parts_skipped counts the parts the bridge's key envelope rules out */
 struct SiftColPred;
 extern void sift_f2_scan_set_ext_preds(IndexScanDesc scan, const struct SiftColPred *preds, int npreds, uint64 *parts_skipped);
+extern void sift_f2_scan_set_ext_recheck(IndexScanDesc scan);
 
 #endif							/* SIFT_COL_F2_SINK_H */

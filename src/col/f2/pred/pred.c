@@ -278,13 +278,33 @@ sift_f2_json_type(const SiftColDef *d, bool isnull, uint8 tag)
 }
 
 SiftLikeVerdict
-sift_f2_str_verdict(const SiftColPred *p, const char *s, uint32 len)
+sift_f2_str_verdict_in(SiftPredSet *ps, const SiftColPred *p, const char *s, uint32 len)
 {
 	switch (p->op)
 	{
 		case SIFT_COLOP_IPREFIX:
 		case SIFT_COLOP_IEQ:
 			return sift_f2_iprefix_test(s, len, (const uint8 *) p->vals[0].v.s, p->vals[0].len, p->op == SIFT_COLOP_IEQ, p->vals[1].v.i != 0);
+		case SIFT_COLOP_IIN:
+			if (ps != NULL)
+			{
+				if (ps->iin == NULL)
+				{
+					MemoryContext old = MemoryContextSwitchTo(ps->cx);
+
+					ps->iin = sift_f2_iin_set_new(p);
+					MemoryContextSwitchTo(old);
+				}
+				return sift_f2_iin_test(ps->iin, s, len);
+			}
+			else
+			{
+				SiftIinSet *set = sift_f2_iin_set_new(p);
+				SiftLikeVerdict v = sift_f2_iin_test(set, s, len);
+
+				sift_f2_iin_set_free(set);
+				return v;
+			}
 		case SIFT_COLOP_ARR_OVERLAP:
 		case SIFT_COLOP_ARR_CONTAINS:
 			return sift_f2_arr_match((SiftArrQuery *) p->vals[0].v.s, (const uint8 *) s, len, p->op == SIFT_COLOP_ARR_CONTAINS);
@@ -293,12 +313,27 @@ sift_f2_str_verdict(const SiftColPred *p, const char *s, uint32 len)
 	}
 }
 
+SiftLikeVerdict
+sift_f2_str_verdict(const SiftColPred *p, const char *s, uint32 len)
+{
+	return sift_f2_str_verdict_in(NULL, p, s, len);
+}
+
 /* The operators of the hybrid scan the stored bytes decide: an array operator on the head of an array that keeps its image, compared by its bytes or a deterministic collation, a case folded prefix or equality under a collation whose lower() folds the ASCII capitals and no other character */
 static bool
 ext_decided(const SiftColDef *d, const SiftColPred *p)
 {
 	if (p->op == SIFT_COLOP_ARR_OVERLAP || p->op == SIFT_COLOP_ARR_CONTAINS)
 		return sift_col_def_arrlen_head(d) && !(d->flags & SIFT_COLD_NOIMAGE) && (p->collid == InvalidOid || sift_collation_deterministic(p->collid));
+	if (p->op == SIFT_COLOP_IIN)
+	{
+		if (d->store != SIFT_COLS_STR || sift_col_def_is_wide(d) || d->lane != 0 || (p->collid != InvalidOid && !sift_ctype_is_c(p->collid)))
+			return false;
+		for (int j = 0; j < p->nvals; j++)
+			if (!p->vals[j].isnull && sift_like_has_high((const uint8 *) p->vals[j].v.s, p->vals[j].len))
+				return false;
+		return true;
+	}
 	return d->store == SIFT_COLS_STR && !sift_col_def_is_wide(d) && d->lane == 0 && p->collid != InvalidOid && sift_ctype_is_c(p->collid);
 }
 
@@ -400,7 +435,7 @@ sift_f2_pred_row(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, con
 	if (sift_f2_undecided(d, p))
 		return V_MAYBE;
 	if (cv->kind == SIFT_CELL_STR)
-		return (Verdict) (p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN ? (sift_f2_str_pred_in(ps, p, cv->s[r], cv->slen[r]) ? SIFT_LIKE_YES : SIFT_LIKE_NO) : sift_f2_str_verdict(p, cv->s[r], cv->slen[r]));
+		return (Verdict) (p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN ? (sift_f2_str_pred_in(ps, p, cv->s[r], cv->slen[r]) ? SIFT_LIKE_YES : SIFT_LIKE_NO) : sift_f2_str_verdict_in(ps, p, cv->s[r], cv->slen[r]));
 	if (p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN)
 		return (cv->kind == SIFT_CELL_INT ? sift_f2_in_i64(ps, p, cv->i[r]) : sift_f2_in_f8(ps, p, cv->f[r])) == (p->op == SIFT_COLOP_IN) ? V_YES : V_NO;
 	return sift_f2_cmp_op(p->op, cv->kind == SIFT_CELL_INT ? (cv->i[r] < p->vals[0].v.i ? -1 : cv->i[r] > p->vals[0].v.i) : sift_f2_f8_cmp(cv->f[r], p->vals[0].v.f)) ? V_YES : V_NO;

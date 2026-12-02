@@ -96,6 +96,7 @@ typedef struct SiftCfiltPred
 	const SiftColDef *def;
 	const SiftColPred *pred;
 	bool		nulltest;		/* IS NULL, IS NOT NULL */
+	bool		key_exists;		/* SIFT_COLOP_KEY_EXISTS */
 	bool		numeric;		/* ct: the predicate as a test of the keys of the leaf */
 	SiftCTest	ct;
 	bool		str;

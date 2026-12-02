@@ -5,7 +5,14 @@
 /* check-memory: allow-allocs the zone tests follow the quals and dimensions of one statement */
 #include "postgres.h"
 
+#include "catalog/pg_operator_d.h"
+#include "catalog/pg_type_d.h"
+#include "executor/executor.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
+#include "utils/array.h"
+#include "utils/builtins.h"
+#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
 #include "agg/pg_exec.h"
@@ -16,6 +23,7 @@
 #include "col/f2/agg/scan_int.h"
 #include "col/f2/sink/sink.h"
 #include "col/f2/store/store.h"
+#include "core/compat.h"
 
 /* a range as the AND of the comparisons of its bounds, on the leaves of the index */
 static bool
@@ -217,4 +225,229 @@ sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, const SiftAggStar
 	}
 	star_zone_tests(star, schema, first, table, zones, n);
 	return zones;
+}
+
+static bool
+is_text_type(Oid t)
+{
+	return t == TEXTOID || t == VARCHAROID;
+}
+
+static const Node *
+strip_relabel_node(const Node *e)
+{
+	while (e != NULL && IsA(e, RelabelType))
+		e = (const Node *) ((const RelabelType *) e)->arg;
+	return e;
+}
+
+static int
+lower_col_leaf(const SiftColSchema *schema, const int *first, const Node *e, Oid *collid)
+{
+	const FuncExpr *fn;
+	const Var  *v;
+	int			leaf;
+	const SiftColDef *d;
+
+	e = strip_relabel_node(e);
+	if (e == NULL || !IsA(e, FuncExpr))
+		return -1;
+	fn = (const FuncExpr *) e;
+	if (fn->funcid != F_LOWER_TEXT || list_length(fn->args) != 1)
+		return -1;
+	v = (const Var *) strip_relabel_node(linitial(fn->args));
+	if (v == NULL || !IsA(v, Var) || v->varno != SIFT_AGG_BQ_RELID || v->varlevelsup != 0 ||
+		v->varattno <= 0 || !is_text_type(v->vartype))
+		return -1;
+	leaf = first[v->varattno];
+	if (leaf < 0 || leaf >= schema->ncols)
+		return -1;
+	d = &schema->cols[leaf];
+	if (d->store != SIFT_COLS_STR || sift_col_def_is_wide(d) || d->lane != 0 || d->parent >= 0 || d->path[0] != '\0')
+		return -1;
+	*collid = fn->inputcollid;
+	return leaf;
+}
+
+static bool
+eval_const_or_runtime(const SiftAggSpec *spec, const Node *r, Datum *out, bool *isnull)
+{
+	PlanState  *ps = spec->exec != NULL ? spec->exec->ps : NULL;
+
+	if (IsA(r, Const))
+	{
+		*isnull = ((const Const *) r)->constisnull;
+		*out = ((const Const *) r)->constvalue;
+		return true;
+	}
+	if (ps != NULL && !contain_var_clause((Node *) r) && !contain_volatile_functions((Node *) r))
+	{
+		ExprState  *es = ExecInitExpr((Expr *) r, ps);
+
+		*out = ExecEvalExprSwitchContext(es, GetPerTupleExprContext(ps->state), isnull);
+		return true;
+	}
+	return false;
+}
+
+static bool
+str_has_upper_or_high(const char *s, uint32 len, bool *has_high)
+{
+	bool		up = false;
+
+	*has_high = false;
+	for (uint32 i = 0; i < len; i++)
+	{
+		if ((uint8) s[i] >= 0x80)
+			*has_high = true;
+		else if (s[i] >= 'A' && s[i] <= 'Z')
+			up = true;
+	}
+	return up;
+}
+
+static bool
+extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, const Node *clause, SiftColPred *pred)
+{
+	Oid			collid = InvalidOid,
+				opcoll = InvalidOid;
+	int			leaf = -1;
+	const Node *r = NULL;
+	bool		is_arr = false,
+				isnull = false;
+	Datum		d = 0;
+
+	if (IsA(clause, OpExpr))
+	{
+		const OpExpr *op = (const OpExpr *) clause;
+		const Node *a,
+				   *b;
+
+		if (list_length(op->args) != 2 || op->opno != TextEqualOperator)
+			return false;
+		a = linitial(op->args);
+		b = lsecond(op->args);
+		if ((leaf = lower_col_leaf(schema, first, a, &collid)) >= 0)
+			r = b;
+		else if ((leaf = lower_col_leaf(schema, first, b, &collid)) >= 0)
+			r = a;
+		else
+			return false;
+		if (!is_text_type(exprType(r)))
+			return false;
+		opcoll = op->inputcollid;
+	}
+	else if (IsA(clause, ScalarArrayOpExpr))
+	{
+		const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) clause;
+
+		if (!sa->useOr || sa->opno != TextEqualOperator || list_length(sa->args) != 2)
+			return false;
+		leaf = lower_col_leaf(schema, first, linitial(sa->args), &collid);
+		if (leaf < 0)
+			return false;
+		r = lsecond(sa->args);
+		if (!is_text_type(get_element_type(exprType(r))))
+			return false;
+		opcoll = sa->inputcollid;
+		is_arr = true;
+	}
+	else
+		return false;
+
+	if (!OidIsValid(collid) || !sift_ctype_is_c(collid) || !OidIsValid(opcoll) || !get_collation_isdeterministic(opcoll))
+		return false;
+	if (!eval_const_or_runtime(spec, r, &d, &isnull))
+		return false;
+	if (isnull)
+	{
+		*pred = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_IIN,.nvals = 0,.collid = collid};
+		return true;
+	}
+	if (!is_arr)
+	{
+		text	   *t = DatumGetTextPP(d);
+		uint32		len = VARSIZE_ANY_EXHDR(t);
+		const char *s = VARDATA_ANY(t);
+		bool		hi,
+					up = str_has_upper_or_high(s, len, &hi);
+		SiftColValue *v;
+
+		if (hi)
+			return false;
+		if (up)
+		{
+			*pred = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_IIN,.nvals = 0,.collid = collid};
+			return true;
+		}
+		v = palloc0_object(SiftColValue);
+		v->v.s = memcpy(palloc(Max(len, 1)), s, len);
+		v->len = len;
+		*pred = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_IIN,.nvals = 1,.vals = v,.collid = collid};
+		return true;
+	}
+	{
+		ArrayType  *a = DatumGetArrayTypeP(d);
+		Datum	   *el;
+		bool	   *nulls;
+		int			n,
+					m = 0;
+		SiftColValue *vals;
+
+		deconstruct_array(a, ARR_ELEMTYPE(a), -1, false, TYPALIGN_INT, &el, &nulls, &n);
+		vals = palloc0(Max(n, 1) * sizeof(SiftColValue));
+		for (int i = 0; i < n; i++)
+		{
+			text	   *t;
+			uint32		len;
+			const char *s;
+			bool		hi,
+						up;
+
+			if (nulls[i])
+				continue;
+			t = DatumGetTextPP(el[i]);
+			len = VARSIZE_ANY_EXHDR(t);
+			s = VARDATA_ANY(t);
+			up = str_has_upper_or_high(s, len, &hi);
+			if (hi)
+				return false;
+			if (!up)
+				vals[m++] = (SiftColValue) {.v.s = memcpy(palloc(Max(len, 1)), s, len),.len = len};
+		}
+		*pred = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_IIN,.nvals = m,.vals = vals,.collid = collid};
+		return true;
+	}
+}
+
+void
+sift_f2_agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, SiftColPred **out, int *nout)
+{
+	SiftColPred *preds;
+	int			n = 0;
+
+	*out = NULL;
+	*nout = 0;
+	if (spec->vqual == NIL)
+		return;
+	preds = palloc(list_length(spec->vqual) * sizeof(SiftColPred));
+	foreach_ptr(Node, clause, spec->vqual)
+		if (extract_iin_pred(spec, schema, first, clause, &preds[n]))
+			n++;
+	*out = preds;
+	*nout = n;
+}
+
+void
+sift_f2_agg_scan_set_ext(IndexScanDesc scan, const SiftAggSpec *spec, Relation index)
+{
+	SiftColPred *ext;
+	int			next;
+
+	sift_f2_agg_ext_preds(spec, sift_col_rel(index)->schema, sift_col_rel(index)->first, &ext, &next);
+	if (next > 0)
+	{
+		sift_f2_scan_set_ext_preds(scan, ext, next, NULL);
+		sift_f2_scan_set_ext_recheck(scan);
+	}
 }

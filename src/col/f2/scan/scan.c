@@ -313,7 +313,7 @@ granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2Pa
 	bool	   *exceptions = palloc0(Max(s->npreds, 1));
 
 	for (int k = 0; k < s->npreds; k++)
-		exceptions[k] = sift_f2_exc_has(exc, nexc, g, s->preds[k].col);
+		exceptions[k] = sift_f2_pred_exc_has(pp, g, &s->preds[k]);
 	for (int k = 0; k < s->npreds && !skip; k++)
 	{
 		ZoneVerdict zv;
@@ -456,7 +456,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		decided = memcpy(palloc((Size) np), s->preloaded != NULL && s->preloaded->decided != NULL ? s->preloaded->decided : win.decided + (Size) wi * np, np);
 		exceptions = palloc0(np);
 		for (int k = 0; k < s->npreds; k++)
-			exceptions[k] = sift_f2_exc_has(exc, nexc, g, s->preds[k].col);
+			exceptions[k] = sift_f2_pred_exc_has(pp, g, &s->preds[k]);
 		F2_STAT(read);
 		ncand = s->preloaded != NULL ? -1 : s->cands != NULL ? sift_point_cands_rows(s->cands, g, cand, lengthof(cand)) : sift_f2_scan_sparse_rows(rel, s, schema, part, dir != NULL ? &dir[g] : NULL, exceptions, decided, cand);
 		if (ncand >= 0)
@@ -551,8 +551,8 @@ part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartit
 	const bool	patched = (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
 
 	cx->pin = pin;
-	cx->pp.exc = sift_f2_pin_exc(rel, pin, &cx->pp.nexc);
-	cx->pp.exc = sift_cdi_scan_exceptions(s, rel, schema, e, pin->part, snap, cx->pp.exc, &cx->pp.nexc);
+	cx->pp.exc = sift_cdi_scan_exceptions(s, rel, schema, e, pin->part, snap, sift_f2_pin_exc(rel, pin, &cx->pp.nexc), &cx->pp.nexc);
+	cx->pp.patch = sift_cdi_scan_patches(s, schema, &cx->pp.npatch);
 	if (!sift_f2_scan_part_preds(rel, s, schema, pin->part, cx->pp.exc, cx->pp.nexc, &cx->pp))
 	{
 		F2_STAT(part_pruned);

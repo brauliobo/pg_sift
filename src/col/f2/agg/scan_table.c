@@ -42,6 +42,26 @@ table_dict_leaves(const AggScan *s, int nleaves)
 	return dict;
 }
 
+static void
+table_merge_ext(const SiftAggSpec *spec, const SiftF2Store *store, SiftStoreScanOpts *o)
+{
+	SiftColPred *ext;
+	int			next;
+
+	sift_f2_agg_ext_preds(spec, store->schema, store->att_first, &ext, &next);
+	if (next > 0)
+	{
+		SiftColPred *all = palloc((o->npreds + next) * sizeof(SiftColPred));
+
+		if (o->npreds > 0)
+			memcpy(all, o->preds, o->npreds * sizeof(SiftColPred));
+		memcpy(all + o->npreds, ext, next * sizeof(SiftColPred));
+		o->preds = all;
+		o->npreds += next;
+		o->ext_recheck = true;
+	}
+}
+
 void
 sift_f2_agg_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *quals, Snapshot snap, SiftAggStarRun *star)
 {
@@ -56,6 +76,7 @@ sift_f2_agg_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *q
 	s->leaves = sift_f2_agg_scan_leaves(s);
 	*o = (SiftStoreScanOpts) {.rel = rel,.store = store,.snap = snap,.preds = quals->preds,.npreds = quals->npreds,.leaves = s->leaves,.nleaves = s->ncols,
 		.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols),.grans = &s->grans};
+	table_merge_ext(s->spec, store, o);
 	o->zones = sift_f2_agg_zone_tests(s->spec, rel, star, &o->nzones, s->stats);
 	s->preagg = s->emit != NULL && !s->spec->tid_range && !sift_agg_spec_distinct(s->spec) ? sift_agg_preagg_begin(s->spec, NULL, store->att_first, NULL, NULL, s->stats) : NULL;
 	o->gran_sink = s->preagg != NULL ? sift_agg_preagg_try_granule : NULL;
@@ -162,6 +183,7 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 	reads = use_quals->possible && (s->pipe == NULL || !sift_agg_star_joins_none(star));
 	o.leaves = sift_f2_agg_scan_leaves(s);
 	o.zones = sift_f2_agg_zone_tests(s->spec, rel, star, &o.nzones, s->stats);
+	table_merge_ext(s->spec, store, &o);
 	o.nleaves = s->ncols;
 	o.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols);
 	o.dict_leaves = s->rows != NULL ? table_dict_leaves(s, store->ncols) : NULL;
