@@ -830,10 +830,13 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	res->index_tuples += bs->rows;
 	tiny = bs->tiny;
 	sift_f2_build_end(bs);
-	if (sift_f2_scoped(index) && !info->ii_Concurrent && !IsBinaryUpgrade)
+	if (sift_f2_scoped(index) && !IsBinaryUpgrade)
 	{
 		sift_f2_progress_scopes(heap, index);
-		sift_f2_scope_build(heap, index);
+		if (info->ii_Concurrent)
+			sift_f2_scope_prebuild(heap, index);
+		else
+			sift_f2_scope_build(heap, index);
 		sift_f2_progress_scopes_done(heap, index);
 	}
 	SIFT_F2_GATE(SIFT_COL_GATE_TAIL);

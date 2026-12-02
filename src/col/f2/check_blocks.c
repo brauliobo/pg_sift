@@ -296,7 +296,7 @@ claim_scopes(BlockMap *m)
 	if (m->meta.scope_dir_blk != InvalidBlockNumber)
 		claim_chain(m, OWN_SCOPE, m->meta.scope_dir_blk, &SCOPE_DIR);
 	for (int i = 0; i < n; i++)
-		if ((refs[i].flags & SIFT_SCOPEREF_ACTIVE) && refs[i].header_blk != InvalidBlockNumber)
+		if ((refs[i].flags & SIFT_SCOPEREF_HELD) && refs[i].header_blk != InvalidBlockNumber)
 		{
 			MemoryContext old = MemoryContextSwitchTo(m->open_cx);
 

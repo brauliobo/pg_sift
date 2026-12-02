@@ -41,7 +41,7 @@
 typedef struct SiftManifestScopeRef
 {
 	uint16		scope_ord;		/* 0..SIFT_SCOPE_ORD_MAX */
-	uint8		flags;			/* SIFT_SCOPEREF_ACTIVE or 0 */
+	uint8		flags;			/* SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_PREBUILT or 0 */
 	uint8		pad;
 	BlockNumber header_blk;		/* the header page of the SIFT_PART_FLAG_SCOPE part, or InvalidBlockNumber */
 	uint64		meta_gen;		/* part_gen of that part */
@@ -50,6 +50,8 @@ typedef struct SiftManifestScopeRef
 StaticAssertDecl(sizeof(SiftManifestScopeRef) == 16, "SiftManifestScopeRef is 16 bytes");
 
 #define SIFT_SCOPEREF_ACTIVE	1
+#define SIFT_SCOPEREF_PREBUILT	2		/* built by the first pass of a concurrent build: no read opens it, the validation pass patches it into the active one */
+#define SIFT_SCOPEREF_HELD		(SIFT_SCOPEREF_ACTIVE | SIFT_SCOPEREF_PREBUILT)	/* the ref owns the blocks of its part */
 #define SIFT_SCOPE_ORD_MAX		65534
 
 #define SIFT_SCOPEDIR_MAGIC		0x53435044U		/* "SCPD" */

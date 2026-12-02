@@ -539,6 +539,30 @@ view_expand(const RouteView *v, SiftEntHome **out, uint64 *n, uint64 *cap)
 		pfree(over_owned);
 }
 
+SiftScopePairMap *
+sift_scope_member_pairmap(const SiftScopeMeta *m)
+{
+	SiftEntHome *all = NULL;
+	uint64		n = 0,
+				cap = 0;
+	RouteView	v;
+	SiftScopeMemberKey *pairs;
+	SiftScopePairMap *pm;
+
+	if (!view_open(&m->member_keys, &v))
+		return NULL;
+	view_expand(&v, &all, &n, &cap);
+	/* check-memory: allow the pairs of one summary, which its member keys section holds */
+	pairs = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(n, 1) * sizeof(SiftScopeMemberKey));
+	for (uint64 i = 0; i < n; i++)
+		pairs[i] = (SiftScopeMemberKey) {all[i].entity_id, all[i].home};
+	if (all != NULL)
+		pfree(all);
+	pm = sift_spm_build(pairs, n, false);
+	pfree(pairs);
+	return pm;
+}
+
 void
 sift_ent_route_merge_stream(SiftScopeWrite *out, const SiftScopeSection *a, const SiftScopeSection *b, uint64 max_part_gen)
 {

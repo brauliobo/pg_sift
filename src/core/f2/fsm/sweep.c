@@ -409,7 +409,7 @@ hold_scopes(Sweep *s)
 			return false;
 	}
 	for (int i = 0; i < n; i++)
-		if ((refs[i].flags & SIFT_SCOPEREF_ACTIVE) && refs[i].header_blk != InvalidBlockNumber)
+		if ((refs[i].flags & SIFT_SCOPEREF_HELD) && refs[i].header_blk != InvalidBlockNumber)
 		{
 			open_part_begin(s);
 			hold_opened(s, NAMED_SCOPE, sift_part_open(s->rel, refs[i].header_blk, refs[i].meta_gen, 0));

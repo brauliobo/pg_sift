@@ -118,6 +118,7 @@ sift_stream_ensure_gran_arrays(SiftPartStreamWriter *w, uint32 g)
 		w->tix = w->tix ? repalloc(w->tix, (Size) new_cap * sizeof(SiftTidIndexEntry))
 			: palloc0((Size) new_cap * sizeof(SiftTidIndexEntry));
 		memset(w->tix + old_cap, 0, (Size) (new_cap - old_cap) * sizeof(SiftTidIndexEntry));
+		w->tid_end = w->tid_end ? repalloc(w->tid_end, (Size) new_cap * sizeof(uint32)) : palloc((Size) new_cap * sizeof(uint32));
 		w->zones = w->zones ? repalloc(w->zones, sift_part_zones_bytes(nc, new_cap))
 			: palloc0(sift_part_zones_bytes(nc, new_cap));
 		memset(w->zones + (Size) old_cap * Max(nc, 1), 0, sift_part_zones_bytes(nc, new_cap - old_cap));
@@ -157,7 +158,7 @@ sec_len_cmp(const void *a, const void *b)
 static bool
 stream_inlinable(uint16 tag)
 {
-	return tag == SEC_SCHEMA || tag == SEC_GRANULE_DIR || tag == SEC_DICTS || tag == SEC_TID_INDEX ||
+	return tag == SEC_SCHEMA || tag == SEC_GRANULE_DIR || tag == SEC_DICTS || tag == SEC_TID_INDEX || tag == SEC_TID_OFFSETS ||
 		tag == SEC_GRANULE_TSTRIDE || tag == SEC_VARIANT_EXC || tag == SEC_PREAGG || tag == SEC_POINT ||
 		tag == SEC_SKIP_INDEX || tag == SEC_KLL || tag == SEC_KEY_MARKS || tag == SEC_COL_STATS ||
 		tag == SEC_SCHEMA_DEFAULTS || tag == SEC_ZONES || tag == SEC_RANGE_ZONES;
@@ -167,7 +168,7 @@ SiftPartDesc
 sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_out, int *nended_out)
 {
 	MemoryContext old = MemoryContextSwitchTo(w->cx);
-	SiftSecInput secs[21];
+	SiftSecInput secs[22];
 	SiftSecDirEntry dir[21] = {{0}};
 	int			nsec = 0;
 	const SiftPartSpec *spec = &w->f->spec;
@@ -249,6 +250,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	if (w->vers.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_VERS, SIFT_SEC_FLAG_REQUIRED, w->vers.data, (uint64) w->vers.len, false);
 	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, w->tix, (uint64) w->ngranules * sizeof(SiftTidIndexEntry), false);
+	sift_part_add_section(secs, &nsec, SEC_TID_OFFSETS, 0, w->tid_end, (uint64) w->ngranules * sizeof(uint32), false);
 	if (w->pa != NULL)
 	{
 		pa_sec = sift_stream_shrink_preagg(w->pa, w->ngranules, &pa_len);

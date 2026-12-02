@@ -13,13 +13,6 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
-typedef struct ColdSubChunk
-{
-	uint64		off;
-	uint32		len;			/* high bit SIFT_COLD_SUB_PLANES if transposed */
-	uint32		crc;
-} ColdSubChunk;
-
 struct ScopeChunkReader
 {
 	Relation	rel;
@@ -214,62 +207,6 @@ lz4_pack_block(const char *raw, uint32 len, StringInfo out)
 		appendBinaryStringInfo(out, packed, (int) clen);
 	else
 		appendBinaryStringInfo(out, raw, (int) len);
-	if (packed != NULL)
-		pfree(packed);
-}
-
-/* Compress [start, start + raw_len) into 64 KiB ZSTD-3 + chunk_planes sub-chunks */
-static void
-zstd_pack_range(const SiftScopeSection *raw_obj, uint64 start, uint32 raw_len,
-				const ScopePlaneSpan *spans, uint32 nspans, StringInfo out, uint32 *raw_crc_out)
-{
-	uint32		nsub = raw_len == 0 ? 0 : (raw_len + SIFT_SCOPE_COLD_CHUNK_BYTES - 1) / SIFT_SCOPE_COLD_CHUNK_BYTES;
-	ColdSubChunk *subs = palloc0(Max(nsub, 1) * sizeof(ColdSubChunk));
-	char	   *raw = palloc(SIFT_SCOPE_COLD_CHUNK_BYTES);
-	char	   *planes = palloc(SIFT_SCOPE_COLD_CHUNK_BYTES);
-	Size		cap = sift_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_COLD_CHUNK_BYTES);
-	char	   *packed = cap != 0 ? palloc(cap) : NULL;
-	uint32		idx_off;
-	pg_crc32c	full_crc;
-
-	INIT_CRC32C(full_crc);
-	initStringInfo(out);
-	appendBinaryStringInfo(out, (char *) &nsub, sizeof(nsub));
-	idx_off = out->len;
-	for (uint32 i = 0; i < nsub; i++)
-		appendBinaryStringInfo(out, (char *) &subs[i], sizeof(subs[i]));
-	for (uint32 i = 0; i < nsub; i++)
-	{
-		uint32		off = i * SIFT_SCOPE_COLD_CHUNK_BYTES;
-		uint32		len = Min(SIFT_SCOPE_COLD_CHUNK_BYTES, raw_len - off);
-		bool		transposed;
-		Size		clen = 0;
-		bool		compressed;
-
-		CHECK_FOR_INTERRUPTS();
-		raw_read(raw_obj, start + off, len, raw);
-		COMP_CRC32C(full_crc, raw, len);
-		transposed = nspans > 0 && sift_scope_chunk_planes(planes, raw, (uint32) (start + off), len, spans, nspans, true);
-		if (packed != NULL)
-			clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_LEVEL, transposed ? planes : raw, len, packed, cap);
-		compressed = clen > 0 && clen < len;
-		subs[i] = (ColdSubChunk) {
-			.off = out->len,
-			.len = compressed ? (uint32) clen : len,
-			.crc = sift_crc32c(raw, len)
-		};
-		if (compressed && transposed)
-			subs[i].len |= SIFT_COLD_SUB_PLANES;
-		appendBinaryStringInfo(out, compressed ? packed : raw, compressed ? (int) clen : (int) len);
-	}
-	FIN_CRC32C(full_crc);
-	if (raw_crc_out != NULL)
-		*raw_crc_out = full_crc;
-	if (nsub > 0)
-		memcpy(out->data + idx_off, subs, nsub * sizeof(ColdSubChunk));
-	pfree(subs);
-	pfree(raw);
-	pfree(planes);
 	if (packed != NULL)
 		pfree(packed);
 }
@@ -560,7 +497,7 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		{
 			StringInfoData cold_blob;
 
-			zstd_pack_range(raw_obj, c0, rlen, spans, (uint32) nspans, &cold_blob, &crc);
+			sift_scope_pack_subs(raw_obj, c0, rlen, spans, (uint32) nspans, &cold_blob, &crc);
 			chunks[c].cold_off = out->len;
 			chunks[c].cold_len = cold_blob.len;
 			chunks[c].cold_raw_len = rlen;
@@ -575,7 +512,7 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	{
 		StringInfoData route_zstd;
 
-		zstd_pack_range(raw_obj, route_start, (uint32) route_raw_len, NULL, 0, &route_zstd, NULL);
+		sift_scope_pack_subs(raw_obj, route_start, (uint32) route_raw_len, NULL, 0, &route_zstd, NULL);
 		cth.reserved[0] = out->len;
 		cth.reserved[1] = route_zstd.len;
 		sift_scope_write(out, route_zstd.data, route_zstd.len);
@@ -585,7 +522,7 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	{
 		StringInfoData em_zstd;
 
-		zstd_pack_range(raw_obj, em_start, (uint32) em_raw_len, NULL, 0, &em_zstd, NULL);
+		sift_scope_pack_subs(raw_obj, em_start, (uint32) em_raw_len, NULL, 0, &em_zstd, NULL);
 		em_off = out->len;
 		em_len = em_zstd.len;
 		sift_scope_write(out, em_zstd.data, em_zstd.len);

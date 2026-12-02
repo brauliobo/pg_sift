@@ -86,6 +86,7 @@ struct SiftPartStreamWriter
 	uint64		total_rows;
 	SiftGranuleDesc *dir;
 	SiftTidIndexEntry *tix;
+	uint32	   *tid_end;		/* SEC_TID_OFFSETS */
 	SiftZone   *zones;
 	SiftPartBuf range_zones;
 	const Oid  *range_types;

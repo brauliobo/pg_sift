@@ -257,13 +257,14 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	uint64		nrows = 0;
 	SiftGranuleDesc *dir;
 	SiftTidIndexEntry *tix;
+	uint32	   *tid_end;
 	SiftZone   *zones;
 	uint32	   *tstride_off;
 	bool		has_tstride = sift_part_section(src[0], SEC_GRANULE_TSTRIDE) != NULL,
 				has_preagg = sift_part_section(src[0], SEC_PREAGG) != NULL;
 	FullTransactionId pmin = InvalidFullTransactionId,
 				pmax = InvalidFullTransactionId;
-	SiftSecInput secs[21];
+	SiftSecInput secs[22];
 	int			nsec = 0;
 	SiftPartIn in = {0};
 	SiftPartDesc d;
@@ -284,6 +285,8 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	dir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftGranuleDesc));
 	/* check-memory: allow one entry per granule of the joined part */
 	tix = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftTidIndexEntry));
+	/* check-memory: allow one entry per granule of the joined part */
+	tid_end = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(uint32));
 	/* check-memory: allow per-(column, granule) zones of one joined part */
 	zones = MemoryContextAllocExtended(CurrentMemoryContext, sift_part_zones_bytes((int) nc, ng), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	/* check-memory: allow one entry per granule of the joined part */
@@ -294,12 +297,13 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 		const SiftPart *p = src[i];
 		uint32		pg = p->hdr.ngranules;
 		SiftTidIndexEntry *ptix = sift_part_read_section(rel, p, SEC_TID_INDEX, &len);
+		uint32	   *ptid_end = sift_part_read_section(rel, p, SEC_TID_OFFSETS, &len);
 		SiftZone   *pz = sift_part_read_section(rel, p, SEC_ZONES, &len);
 		SiftVariantExcSummary *pe = sift_part_read_section(rel, p, SEC_VARIANT_EXC, &len);
 		uint64		nexc = pe ? len / sizeof(*pe) : 0;
 		char	   *pts = has_tstride ? sift_part_read_section(rel, p, SEC_GRANULE_TSTRIDE, &len) : NULL;
 
-		if (ptix == NULL || pz == NULL || (has_tstride && pts == NULL))
+		if (ptix == NULL || ptid_end == NULL || pz == NULL || (has_tstride && pts == NULL))
 			SIFT_SEG_CORRUPT(rel, p->hdr.part_gen, "The part lacks a section a join of parts copies.");
 		const SiftGranuleDesc *pdir = sift_part_granule_dir(rel, src[i]);
 
@@ -321,6 +325,7 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 			gtotal += TYPEALIGN(8, pdir[g].data_len);
 			nrows += pdir[g].nrows;
 			tix[goff + g] = ptix[g];
+			tid_end[goff + g] = ptid_end[g];
 			for (uint32 c = 0; c < nc; c++)
 				zones[(uint64) c * ng + goff + g] = pz[(uint64) c * pg + g];
 		}
@@ -361,6 +366,7 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	if (dicts != NULL)
 		sift_part_add_section(secs, &nsec, SEC_DICTS, SIFT_SEC_FLAG_REQUIRED, dicts, dict_len, false);
 	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, (uint64) ng * sizeof(SiftTidIndexEntry), false);
+	sift_part_add_section(secs, &nsec, SEC_TID_OFFSETS, 0, tid_end, (uint64) ng * sizeof(uint32), false);
 	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones, (uint64) nc * ng * sizeof(SiftZone), false);
 	if (has_preagg)
 	{

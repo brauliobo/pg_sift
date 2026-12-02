@@ -23,6 +23,14 @@
 
 #define SIFT_COLD_SUB_PLANES		(UINT32_C(1) << 31)
 
+/* The index entry of one SIFT_SCOPE_COLD_CHUNK_BYTES sub-chunk of a packed range: where its bytes are in the blob, their length, the checksum of the raw bytes */
+typedef struct ColdSubChunk
+{
+	uint64		off;
+	uint32		len;			/* high bit SIFT_COLD_SUB_PLANES if transposed */
+	uint32		crc;
+} ColdSubChunk;
+
 typedef struct ScopeKeyRangeChunk
 {
 	int64		key_lo;
@@ -89,6 +97,11 @@ typedef struct ScopePlaneSpan
 } ScopePlaneSpan;
 
 extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *spans);
+/*
+ * [start, start + raw_len) of the raw object as a blob of ZSTD-3 sub-chunks of SIFT_SCOPE_COLD_CHUNK_BYTES (each transposed by spans when they cover it): the count, the index, the bytes. The
+ * sub-chunks are compressed on the compute threads of the backend (pack_par.c), a window of them at a time within the maintenance memory; *raw_crc_out: the checksum of the whole range
+ */
+extern void sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, uint32 raw_len, const ScopePlaneSpan *spans, uint32 nspans, StringInfo out, uint32 *raw_crc_out);
 extern bool sift_scope_chunk_planes(char *to, const char *from, uint32 off, uint32 len,
 									const ScopePlaneSpan *spans, uint32 nspans, bool put);
 

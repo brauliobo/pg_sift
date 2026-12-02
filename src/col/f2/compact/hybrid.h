@@ -33,6 +33,7 @@ typedef struct SiftHybridIn
 	bool		km_ok;
 	const SiftZone *zones;
 	const SiftTidIndexEntry *tix;
+	const uint32 *tid_end;		/* SEC_TID_OFFSETS */
 	SiftPreaggPart *pp;
 	void	   *km_blob;
 	uint64		km_len;
@@ -75,6 +76,7 @@ typedef struct SiftHybridOutGran
 	int64		epoch_id;
 	SiftGranuleDesc gd;
 	SiftTidIndexEntry tix;
+	uint32		tid_end;
 	uint8		key_lo[SIFT_KEY_BYTES_MAX];
 	uint8		key_hi[SIFT_KEY_BYTES_MAX];
 	char	   *rec;			/* non-NULL when re-encoded OR dict-code remapped */

@@ -1,0 +1,432 @@
+/*
+ * col/f2/scope/refresh.c - the refresh of the summaries of a scope (f2_scope.h): the parts and the pairs that changed since a summary was written, when that is worth a rewrite (the reads
+ * overlay what was added up to a point), and the one pass that rebuilds only the nodes they touch.
+ */
+#include "postgres.h"
+
+#include "access/table.h"
+#include "commands/vacuum.h"
+#include "utils/snapmgr.h"
+
+#include "col/f2/scope/scope.h"
+#include "col/f2/vacuum/run.h"
+#include "col/scope/scope.h"
+#include "core/cmp.h"
+#include "core/dispatch.h"
+#include "core/limits.h"
+#include "core/maint/pace.h"
+#include "core/memtrack.h"
+#include "core/page_io.h"
+
+#include "col/f2/scope/build_int.h"
+#include "col/f2/scope/mem.h"
+#include "col/f2/scope/map_meas.h"
+
+SiftF2ScopeRefreshes sift_f2_scope_refreshes;
+
+#define SIFT_SCOPE_DUE_MIN_ROWS		(500 * 1000)
+#define SIFT_SCOPE_DUE_PERMILLE		5
+#define SIFT_SCOPE_URGENT_PCT		80
+
+/*
+ * When a summary is worth writing again. A part it names that is gone, or pair edits past what the reads of one key patch, leave the reads without it: urgent, as are added rows that
+ * fill most of the overlay. Any pair edit is due, since a read of every key does not patch one. Added parts the overlay serves wait for a share of the rows that pays for the rewrite.
+ */
+SiftScopeDue
+sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs)
+{
+	if (d->nretired > 0 || changed_pairs > SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS / 2 ||
+		d->added_rows * 100 >= sift_f2s_overlay_rows(d->kept_rows) * SIFT_SCOPE_URGENT_PCT)
+		return SIFT_SCOPE_URGENT;
+	if (changed_pairs > 0 || d->added_rows >= Max(SIFT_SCOPE_DUE_MIN_ROWS, (d->kept_rows + d->added_rows) * SIFT_SCOPE_DUE_PERMILLE / 1000))
+		return SIFT_SCOPE_DUE;
+	return SIFT_SCOPE_FRESH;
+}
+
+/* The granules and the rows of a part, read from its header in a context that goes at once: the parts of a relation are not kept open together */
+static void
+part_shape(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 *ngranules, uint64 *nrows)
+{
+	*ngranules = d->ngranules;
+	*nrows = d->nrows;
+	if (*ngranules != 0 || *nrows == 0)
+		return;
+	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift scope part shape");
+	MemoryContext old = MemoryContextSwitchTo(scratch);
+	const SiftPart *part = sift_part_open_desc(rel, d, part_id);
+
+	*ngranules = part->hdr.ngranules;
+	*nrows = part->hdr.nrows;
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(scratch);
+}
+
+void
+sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, SiftF2PartDiff *d)
+{
+	uint32		nman = (uint32) sift_f2s_parts_in_manifest(mr);
+	bool	   *seen = palloc0(Max(old->hdr.nparts, 1));
+	SiftGenMap	named;
+
+	sift_f2s_meta_map(old, &named);
+	*d = (SiftF2PartDiff) {.retired = palloc(Max(old->hdr.nparts, 1) * sizeof(uint64)),.added = palloc(Max(nman, 1) * sizeof(SiftScopeNewPart))};
+	for (int k = 0; k < mr->n; k++)
+	{
+		int			np;
+		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
+
+		for (int j = 0; j < np; j++)
+		{
+			uint32		ngranules,
+						at;
+			uint64		nrows;
+
+			part_shape(rel, &parts[j], (uint32) mr->entries[k].part_id, &ngranules, &nrows);
+			if (ngranules == 0)
+				continue;
+			if (!sift_f2s_gen_map_find(&named, parts[j].part_gen, &at))
+			{
+				d->added[d->nadded++] = (SiftScopeNewPart) {parts[j].part_gen, ngranules};
+				d->added_rows += nrows;
+			}
+			else
+			{
+				seen[at] = true;
+				d->kept_rows += nrows;
+			}
+		}
+		pfree(parts);
+	}
+	for (uint32 e = 0; e < old->hdr.nparts; e++)
+		{
+			uint64		gen = sift_scope_part_at(old, e, &(SiftScopePartMapEntry) {0})->part_gen;
+
+			if (gen != 0 && !seen[e])
+				d->retired[d->nretired++] = gen;
+		}
+	pfree(seen);
+}
+
+static int
+slot_by_base(const void *a, const void *b)
+{
+	const SiftF2ScopeSlot *x = a,
+			   *y = b;
+
+	return x->base < y->base ? -1 : x->base > y->base;
+}
+
+/* The parts of the manifest where the summary numbers their granules: the ones it names at their bases, the new ones after its last */
+static SiftF2ScopeParts *
+refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, Snapshot snap, SiftScopePairMap *pm, const SiftManifestRead *mr, const SiftScopeMeta *old)
+{
+	SiftF2ScopeParts *p = sift_f2s_parts_new(rel, store, heap, cfg, snap, pm, sift_f2s_parts_in_manifest(mr));
+	uint32		next = (uint32) old->hdr.total_granules;
+	SiftGenMap	named;
+
+	sift_f2s_meta_map(old, &named);
+	for (int k = 0; k < mr->n; k++)
+	{
+		int			np;
+		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
+
+		for (int j = 0; j < np; j++)
+		{
+			uint32		base = next,
+						ngranules,
+						at;
+			uint64		nrows;
+
+			part_shape(rel, &parts[j], (uint32) mr->entries[k].part_id, &ngranules, &nrows);
+			if (ngranules == 0)
+				continue;
+			if (sift_f2s_gen_map_find(&named, parts[j].part_gen, &at))
+				base = sift_scope_part_at(old, at, &(SiftScopePartMapEntry) {0})->base_granule_idx;
+			next += base == next ? ngranules : 0;
+			(void) sift_f2s_parts_add(p, &parts[j], mr->entries[k].part_id, base, ngranules);
+		}
+		pfree(parts);
+	}
+	qsort(p->s, p->n, sizeof(SiftF2ScopeSlot), slot_by_base);
+	return p;
+}
+
+/* The members of the journal, ascending and without repeats */
+static uint32
+sorted_members(int64 *v, uint32 n)
+{
+	uint32		u = 0;
+
+	qsort(v, n, sizeof(int64), sift_cmp_i64);
+	for (uint32 i = 0; i < n; i++)
+		if (u == 0 || v[u - 1] != v[i])
+			v[u++] = v[i];
+	return u;
+}
+
+/* The summary after a compaction, pair edits, or both at once: each takes the one pass that rebuilds only the nodes it touches */
+static void
+refresh_object(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftF2PartDiff *diff, const SiftConnKeys *changed, const SiftScopeGranSource *src, StringInfo out)
+{
+	SiftScopePartSwap swap = {.old_gens = diff->retired,.nold = diff->nretired,.added = diff->added,.nadded = diff->nadded};
+	SiftScopeDirty *dirty = NULL;
+	const bool	parts = diff->nretired > 0 || diff->nadded > 0;
+	uint32		nd = 0;
+
+	if (changed->n > 0)
+	{
+		int64	   *members = memcpy(palloc(changed->n * sizeof(int64)), changed->keys, changed->n * sizeof(int64));
+
+		nd = sift_scope_dirty_fast(old, pm, members, sorted_members(members, changed->n), &dirty);
+	}
+	if (parts && nd > 0)
+	{
+		sift_scope_refresh_combined(old, spec, pm, &swap, dirty, nd, src, out, NULL);
+		sift_f2_scope_refreshes.combined++;
+	}
+	else if (parts)
+	{
+		sift_scope_refresh_parts(old, spec, pm, &swap, src, out, NULL);
+		sift_f2_scope_refreshes.parts++;
+	}
+	else
+	{
+		sift_scope_refresh_dirty(old, spec, pm, dirty, nd, src, out, NULL);
+		sift_f2_scope_refreshes.dirty++;
+	}
+}
+
+static bool
+rebuild_smaller(const SiftF2PartDiff *d)
+{
+	return d->added_rows > d->kept_rows;
+}
+
+/* The pairs whose difference between the first pass of a concurrent build and now gives the members to refresh */
+static void
+changed_since(const SiftScopePairMap *then, const SiftScopePairMap *now, SiftConnKeys *changed)
+{
+	SiftScopeDirty *dirty;
+	uint32		nd = sift_spm_diff(then, now, &dirty);
+
+	*changed = (SiftConnKeys) {0};
+	for (uint32 i = 0; i < nd; i++)
+		changed->n += dirty[i].nmembers;
+	changed->keys = palloc(Max(changed->n, 1) * sizeof(int64));
+	changed->n = 0;
+	for (uint32 i = 0; i < nd; i++)
+		for (uint32 j = 0; j < dirty[i].nmembers; j++)
+			changed->keys[changed->n++] = dirty[i].members[j];
+}
+
+bool
+sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
+					   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, const SiftScopePairMap *then, SiftManifestScopeRef *ref)
+{
+	SiftF2ScopeCfg cfg = *of_old;
+	SiftScopeBuildSpec spec;
+	SiftScopePairMap *pm;
+	SiftF2ScopeParts *p;
+	SiftScopeGranSource src;
+	ScopeObjectOutput out = {.limit = sift_f2s_obj_limit()};
+	SiftScopeWrite output = {.append = sift_f2s_obj_append, .arg = &out};
+	ScopeObjectOutput rebuilt = {.limit = out.limit};
+	SiftScopeWrite scratch = {.append = sift_f2s_obj_append, .arg = &rebuilt, .read = sift_f2s_obj_read};
+	uint64		gen;
+	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
+
+	sift_f2s_cfg_rings_of(&cfg, store, old);
+	gen = sift_manifest_new_gen(rel, 1);
+	sift_f2s_spec_init(rel, store, &cfg, snap, gen, &spec);
+	spec.flags |= old->hdr.flags & (SIFT_SMETA_CLUSTERED | SIFT_SMETA_CODED_MEM |
+									SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL |
+									SIFT_SMETA_ENTITY_MONTH);
+	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
+		spec.null_filter_leaf = sift_scope_null_filter_leaf(old);
+	if (old->ndims_meta > 0)
+		memcpy(spec.dim_desc, old->dim_desc, (Size) Min(old->ndims_meta, SIFT_SCOPE_DIMS_CAP) * sizeof(SiftScopeDimDesc));
+	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, true);
+	pm = sift_f2s_load_pairs(heap, rel, &cfg, snap, sift_f2s_key_map(heap, rel, cfg.spec, true), true);
+	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, false);
+	if (then != NULL)
+		changed_since(then, pm, changed);
+	else if (cfg.mem != NULL && changed->n > 0)
+	{
+		changed->n = sorted_members(changed->keys, changed->n);
+		if (!sift_f2s_mem_translate(&cfg, &changed->keys, &changed->n, member_cap))
+		{
+			sift_spm_free(pm);
+			return false;
+		}
+	}
+	p = refresh_parts(heap, rel, store, &cfg, snap, pm, mr, old);
+	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
+		p->excl_leaf = spec.null_filter_leaf;
+	src = sift_f2s_source(p);
+	initStringInfo(&out.bytes);
+	initStringInfo(&rebuilt.bytes);
+	spec.output = &output;
+	spec.scratch = &scratch;
+	refresh_object(old, &spec, pm, diff, changed, &src, &out.bytes);
+	if (rebuilt.file != NULL)
+		BufFileClose(rebuilt.file);
+	else
+		pfree(rebuilt.bytes.data);
+	*ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, (ScopeChunkReader *) old->chunk_reader, NULL);
+	sift_spm_free(pm);
+	MemoryContextDelete(p->gcx);
+	return true;
+}
+
+/* The summary of a scope after what changed since it was written: none when the overlay of the reads still serves what was added, else patched in one pass, or built again */
+static SiftManifestScopeRef
+refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
+{
+	SiftScopeMeta old;
+	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS] = {0};
+	SiftConnKeys changed = {0};
+	SiftF2PartDiff diff;
+	SiftF2ScopeCfg cfg = *base;
+	SiftManifestScopeRef ref;
+	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
+	bool		known;
+
+	if (!sift_f2s_buildable(heap, rel, store, base, mr, snap))
+		return (SiftManifestScopeRef) {0};
+	if (!sift_f2s_object(rel, base->ord, &old, 0))
+	{
+		sift_f2_scope_refreshes.full++;
+		return sift_f2s_build_one(heap, rel, store, base, mr, snap);
+	}
+	if (old.hdr.schema_hash != store->schema->hash || !sift_f2s_maps_of(&cfg, store, &old) ||
+		sift_f2s_stored_measures(&cfg, &old) != cfg.shape.nmeas)
+	{
+		sift_scope_meta_close(&old);
+		sift_f2_scope_refreshes.full++;
+		return sift_f2s_build_one(heap, rel, store, base, mr, snap);
+	}
+	sift_f2s_diff_parts(rel, &old, mr, &diff);
+	for (int j = 0; j < sift_scope_njournals(base->spec); j++)
+		memcpy(&stamp[j], old.hdr.stamps[j].raw, sizeof(SiftConnStamp));
+	known = sift_scope_vouch(rel, base->ord, stamp, snap) == SIFT_CONN_OK &&
+		sift_scope_changed(rel, base->ord, stamp, snap, member_cap, NULL, 0, NULL, &changed) == SIFT_CONN_OK;
+	if (known && diff.nretired == 0 && diff.nadded > 0 && sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
+	{
+		sift_scope_meta_close(&old);
+		return (SiftManifestScopeRef) {0};
+	}
+	if (!known || rebuild_smaller(&diff))
+	{
+		sift_scope_meta_close(&old);
+		sift_f2_scope_refreshes.full++;
+		return sift_f2s_build_one(heap, rel, store, base, mr, snap);
+	}
+	if (!sift_f2s_refresh_write(heap, rel, store, &cfg, mr, snap, &old, &diff, &changed, NULL, &ref))
+	{
+		sift_f2_scope_refreshes.full++;
+		ref = sift_f2s_build_one(heap, rel, store, base, mr, snap);
+	}
+	sift_scope_meta_close(&old);
+	return ref;
+}
+
+int
+sift_f2_scope_refresh(Relation rel)
+{
+	SiftF2Store *store = sift_f2_store_open(rel);
+	const int	nscope = sift_f2s_nscopes(store);
+	SiftManifestScopeRef *news;
+	bool	   *needs_refresh;
+	SiftManifestRead mr;
+	Snapshot	snap;
+	Relation	heap;
+	int			stale = 0,
+				nnews = 0;
+
+	if (nscope == 0)
+		return 0;
+	needs_refresh = palloc(nscope * sizeof(bool));
+	for (int s = 0; s < nscope; s++)
+	{
+		needs_refresh[s] = sift_f2s_ready(rel, store, s) && !sift_f2_scope_current(rel, s);
+		stale += needs_refresh[s];
+	}
+	if (stale == 0)
+		return 0;
+	news = palloc(stale * sizeof(SiftManifestScopeRef));
+	heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
+	mr = sift_f2_settled_manifest(rel, &store->spec);
+	snap = sift_f2s_fresh_snapshot();
+	for (int s = 0; s < nscope; s++)
+	{
+		SiftF2ScopeCfg sc;
+		SiftManifestScopeRef ref;
+
+		if (!needs_refresh[s])
+			continue;
+		sift_vacuum_delay_point();
+		sift_f2_pace_pay();
+		sift_f2s_cfg(rel, store, s, &sc);
+		ref = sift_f2s_build_scratch(refresh_one, heap, rel, store, &sc, &mr, snap);
+		if (ref.flags & SIFT_SCOPEREF_ACTIVE)
+			news[nnews++] = ref;
+	}
+	sift_f2s_commit_scopes(rel, &mr, news, nnews);
+	UnregisterSnapshot(snap);
+	if (heap != rel)
+		table_close(heap, NoLock);
+	return nnews;
+}
+
+
+/* The members whose pairs changed since the summary was written, past what a read patches when the journals cannot tell */
+static uint32
+pair_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap)
+{
+	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS] = {0};
+	SiftConnKeys changed = {0};
+
+	for (int j = 0; j < sift_scope_njournals(sift_scope_specs(rel)->s[ord]); j++)
+		memcpy(&stamp[j], m->hdr.stamps[j].raw, sizeof(SiftConnStamp));
+	if (sift_scope_vouch(rel, ord, stamp, snap) != SIFT_CONN_OK ||
+		sift_scope_changed(rel, ord, stamp, snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, NULL, 0, NULL, &changed) != SIFT_CONN_OK)
+		return UINT32_MAX;
+	return changed.n;
+}
+
+/* The request of a refresh after a compaction or a flush: none while every summary waits (sift_f2s_due), at the tier the most pressing one asks for; false when the queue is not there */
+bool
+sift_f2_scope_request_refresh(Relation rel)
+{
+	SiftF2Store *store = sift_f2_store_open(rel);
+	const int	nscope = sift_f2s_nscopes(store);
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope refresh due"),
+				old = MemoryContextSwitchTo(cx);
+	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+	Snapshot	snap = RegisterSnapshot(GetLatestSnapshot());
+	SiftScopeDue due = SIFT_SCOPE_FRESH;
+	bool		ok = true;
+
+	for (int s = 0; s < nscope && due != SIFT_SCOPE_URGENT; s++)
+	{
+		SiftScopeMeta m;
+		SiftF2PartDiff d;
+
+		if (!sift_f2s_supported(rel, store, s))
+			continue;
+		if (!sift_f2s_object(rel, s, &m, SIFT_SMETA_OPEN_LAZY_TOPK))
+		{
+			due = SIFT_SCOPE_URGENT;
+			break;
+		}
+		sift_f2s_diff_parts(rel, &m, &mr, &d);
+		due = Max(due, sift_f2s_due(&d, pair_edits(rel, s, &m, snap)));
+		sift_scope_meta_close(&m);
+	}
+	UnregisterSnapshot(snap);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+	if (due != SIFT_SCOPE_FRESH)
+		ok = sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, due == SIFT_SCOPE_URGENT ? SIFT_TIER_P1 : SIFT_TIER_P2, 0);
+	return ok;
+}

@@ -331,8 +331,8 @@ maint_request_opts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, u
 	return true;
 }
 
-static bool
-maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id)
+bool
+sift_f2_maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id)
 {
 	return maint_request_opts(rel, kind, tier, 0, part_id, false);
 }
@@ -371,7 +371,7 @@ sift_f2_maint_note_parts(Relation rel, const SiftPartitionEntry *entries, int n,
 {
 	for (int i = 0; i < n; i++)
 		if (compaction_due(rel, &entries[i]) && (wanted == NULL || wanted(&entries[i], arg)))
-			(void) maint_request_tier(rel, SIFT_MK_COMPACT_PART, compact_tier_for(&entries[i]), entries[i].part_id);
+			(void) sift_f2_maint_request_tier(rel, SIFT_MK_COMPACT_PART, compact_tier_for(&entries[i]), entries[i].part_id);
 }
 
 void
@@ -407,10 +407,10 @@ hand_off(Relation rel, const SiftF2Rel *f, const SiftManifestRead *mr, FullTrans
 		(void) plan_partition(rel, e, parts, np, horizon, cut, false, false, &ngroups);
 		if (e->l0_slab_blk != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id))
 			return false;
-		if (ngroups > 0 && !maint_request_tier(rel, SIFT_MK_COMPACT_PART, compact_tier_for(e), e->part_id))
+		if (ngroups > 0 && !sift_f2_maint_request_tier(rel, SIFT_MK_COMPACT_PART, compact_tier_for(e), e->part_id))
 			return false;
 	}
-	return sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0) && (!sift_f2_scoped(rel) || sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0)) &&
+	return sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0) && (!sift_f2_scoped(rel) || sift_f2_scope_request_refresh(rel)) &&
 		sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 }
 
@@ -427,14 +427,14 @@ claimed_wanted(const SiftPartitionEntry *e, void *claim)
 	return claimed(claim, e);
 }
 
-/* What a compaction that wrote leaves to do: the scope summaries, the neighbours that are small now and the file that ended shorter */
+/* What a compaction that wrote leaves to do: the scope summaries when a refresh is due, the neighbours that are small now and the file that ended shorter */
 static void
 chain_after_compaction(Relation rel, int npartitions)
 {
 	if (npartitions > 1 || sift_proj_relation_has(rel))
 		(void) sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0);
 	if (sift_f2_scoped(rel))
-		(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0);
+		(void) sift_f2_scope_request_refresh(rel);
 	(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 }
 

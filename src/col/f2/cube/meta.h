@@ -813,6 +813,8 @@ extern SiftEntRouteKind sift_scope_ent_route(const SiftScopeMeta *m, int64 entit
 extern bool sift_scope_ent_route_gen(const SiftScopeMeta *m, uint64 *max_part_gen);
 /* The keys the pairs of the summary give member (SEC_SCOPE_MEMBER_KEYS) into keys[0..min(max, n)); n is how many it has, 0 for a member of no key */
 extern uint32 sift_scope_member_keys(const SiftScopeMeta *m, int64 member, int64 *keys, uint32 max);
+/* The pairs SEC_SCOPE_MEMBER_KEYS keeps, as a pair map (each pair once); NULL when the summary has no such section (its pairs were probed) */
+extern SiftScopePairMap *sift_scope_member_pairmap(const SiftScopeMeta *m);
 
 extern uint32 sift_tstride_build(const int64 *time, const uint8 *time_null, uint32 nrows, SiftTimeStride *out);
 /* The strides of the granules as one section body: offsets (padded to 8), then each granule's strides delta coded and bit-packed */

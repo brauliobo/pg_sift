@@ -405,6 +405,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 				schema;
 	SiftGranuleDesc *dir;
 	SiftTidIndexEntry *tix;
+	uint32	   *tid_end;
 	SiftZone   *zones;
 	SiftColIn  *gcols = palloc(Max(nc, 1) * sizeof(SiftColIn));
 	FullTransactionId pmin = InvalidFullTransactionId,
@@ -413,7 +414,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	bool		want_preagg = rows->preagg && level > 0;
 	SiftPreaggPlan pa_plan;
 	SiftPreaggBuild *pa = NULL;
-	SiftSecInput secs[21];
+	SiftSecInput secs[22];
 	const Oid  *range_types = sift_range_zone_types(rel, rows);
 	uint32	   *tstride_off;
 	int			nsec = 0;
@@ -459,6 +460,8 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	dir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftGranuleDesc));
 	/* check-memory: allow one entry per granule of the part */
 	tix = MemoryContextAllocExtended(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftTidIndexEntry), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	/* check-memory: allow one entry per granule of the part */
+	tid_end = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(uint32));
 	/* check-memory: allow per-(column, granule) zones of one part */
 	zones = MemoryContextAllocExtended(CurrentMemoryContext, sift_part_zones_bytes(nc, (uint32) ng), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	/* check-memory: allow one entry per granule of the part */
@@ -528,6 +531,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 			pmax = gi.max_xid;
 		tix[g].tid_min = dir[g].tid_min;
 		tix[g].tid_max = dir[g].tid_max;
+		tid_end[g] = sift_granule_tid_end(gdata.data + dir[g].data_off);
 		for (int r = 0; r < cnt; r++)
 			tix[g].blk_bloom |= sift_tid_block_bit(rows->tid[from + r]);
 		for (int c = 0; c < nc; c++)
@@ -661,6 +665,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	if (vers.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_VERS, SIFT_SEC_FLAG_REQUIRED, vers.data, vers.len, false);
 	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, (uint64) ng * sizeof(SiftTidIndexEntry), false);
+	sift_part_add_section(secs, &nsec, SEC_TID_OFFSETS, 0, tid_end, (uint64) ng * sizeof(uint32), false);
 	if (pa != NULL)
 	{
 		uint64		pa_len;

@@ -223,6 +223,7 @@ init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *p
 		in->km_ok = in->km_blob != NULL && sift_key_marks_open(in->km_blob, in->km_len, &hx->km_spec, in->ngranules, &in->km) == NULL && in->km.has_hi;
 		in->zones = sift_part_read_section(rel, in->part, SEC_ZONES, &len);
 		in->tix = sift_part_read_section(rel, in->part, SEC_TID_INDEX, &len);
+		in->tid_end = sift_part_read_section(rel, in->part, SEC_TID_OFFSETS, &len);
 		in->pp = sift_preagg_part_open(rel, in->part);
 		in->pa_blob = in->pp != NULL ? sift_part_read_section(rel, in->part, SEC_PREAGG, &in->pa_len) : NULL;
 		in->cs_blob = sift_part_read_section(rel, in->part, SEC_COL_STATS, &in->cs_len);
@@ -312,7 +313,7 @@ classify_granules(SiftHybridCtx *hx, ClassItem **out_items, uint32 *out_total)
 			bool		rew = in->force_rewrite || !in->km_ok || !preagg_ok ||
 				!(in->dir[g].flags & SIFT_GDESC_ALL_FROZEN) ||
 				granule_row_dead(&in->dead, g) ||
-				in->tix == NULL || in->zones == NULL ||
+				in->tix == NULL || in->tid_end == NULL || in->zones == NULL ||
 				(hx->has_tstride && in->tstride_sec == NULL);
 			int64		ep = granule_epoch_of(hx, p, g, &ep_ok);
 
@@ -639,6 +640,7 @@ encode_rew_slice(SiftHybridCtx *hx, SiftRowBuf *rb, int from, int to, int64 epoc
 	og->tids = memcpy(palloc(cnt * sizeof(uint64)), rows.tid + from, cnt * sizeof(uint64));
 	og->tix.tid_min = og->gd.tid_min;
 	og->tix.tid_max = og->gd.tid_max;
+	og->tid_end = sift_granule_tid_end(og->rec);
 	for (int r = 0; r < cnt; r++)
 		og->tix.blk_bloom |= sift_tid_block_bit(og->tids[r]);
 	og->zones = palloc0(Max(nc, 1) * sizeof(SiftZone));
@@ -841,6 +843,7 @@ interleave_side(SiftHybridCtx *hx, const ClassItem *items, uint32 total, SiftRow
 			memcpy(og->key_lo, it->lo, kb);
 			memcpy(og->key_hi, it->hi, kb);
 			sift_hybrid_remap_pass_granule(hx, it->p, it->g, og, res);
+			og->tid_end = og->rec != NULL ? sift_granule_tid_end(og->rec) : in->tid_end[it->g];
 			res->rows_in += og->gd.nrows;
 			res->granules_copied++;
 		}

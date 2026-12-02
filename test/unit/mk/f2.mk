@@ -23,7 +23,7 @@ LIB_col/f2/cube/ceilings = col/f2/cube/object.c col/f2/cube/emit.c col/f2/cube/t
 
 TESTS += col/f2/scope/pack
 AUTOSTUB += col/f2/scope/pack
-LIB_col/f2/scope/pack = col/f2/scope/chunk_tree.c col/f2/scope/hot_cache.c col/f2/cube/object.c col/f2/cube/emit.c col/f2/cube/topk.c col/f2/cube/heap.c col/f2/cube/ring_io.c col/f2/cube/route.c col/f2/cube/map_meas.c col/f2/cube/cubewire.c col/f2/cube/cube.c col/f2/cube/dim.c col/f2/cube/dayblock.c col/f2/cube/dayblock_emit.c col/f2/cube/ent_month.c col/f2/cube/pairmap.c col/f2/cube/pool.c col/compress.c
+LIB_col/f2/scope/pack = col/f2/scope/chunk_tree.c col/f2/scope/pack_par.c col/f2/scope/hot_cache.c col/f2/cube/object.c col/f2/cube/emit.c col/f2/cube/topk.c col/f2/cube/heap.c col/f2/cube/ring_io.c col/f2/cube/route.c col/f2/cube/map_meas.c col/f2/cube/cubewire.c col/f2/cube/cube.c col/f2/cube/dim.c col/f2/cube/dayblock.c col/f2/cube/dayblock_emit.c col/f2/cube/ent_month.c col/f2/cube/pairmap.c col/f2/cube/pool.c col/compress.c
 
 TESTS += col/granule/part/limits
 AUTOSTUB += col/granule/part/limits

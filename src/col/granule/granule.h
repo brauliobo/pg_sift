@@ -225,6 +225,15 @@ typedef struct SiftGranuleHeader
 
 StaticAssertDecl(offsetof(SiftGranuleHeader, chunks) == 16, "SiftGranuleHeader fixed prefix is 16 bytes");
 
+/* The end of the _tid chunk of an encoded granule record: what SEC_TID_OFFSETS keeps for it */
+static inline uint32
+sift_granule_tid_end(const char *rec)
+{
+	const SiftChunkRef *tid = &((const SiftGranuleHeader *) rec)->chunks[SIFT_COL_TID_IDX];
+
+	return tid->off + tid->len;
+}
+
 /* One column of rows in memory; isnull is NULL when no value is */
 typedef struct SiftColIn
 {
@@ -641,6 +650,9 @@ extern void sift_lazy_granule_open_batch(Relation rel, const SiftPart *part, con
 
 /* The chunks listed (n of them), those not yet loaded in one batched read */
 extern uint64 sift_lazy_granule_load(Relation rel, SiftLazyGranule *lg, const int *chunks, int n);
+
+/* SEC_TID_OFFSETS of an opened part: the end of the _tid chunk in the record of each granule */
+extern const uint32 *sift_part_tid_ends(Relation rel, const SiftPart *part);
 
 /* The _tid column of granule g (dir[g].nrows values), read without the chunks of the other columns */
 extern uint64 *sift_part_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g);

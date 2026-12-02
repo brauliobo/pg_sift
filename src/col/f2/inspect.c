@@ -93,6 +93,7 @@ section_cat(uint16 tag)
 	{
 		case SEC_GRANULE_DIR:
 		case SEC_TID_INDEX:
+		case SEC_TID_OFFSETS:
 		case SEC_TID_HASH:
 		case SEC_ROW_PACK:
 			return CAT_TID_INDEX;
@@ -258,7 +259,7 @@ size_census(Relation rel, const SiftColMetaPageData *meta, uint64 *bytes, uint64
 	}
 	scopes = sift_manifest_read_scopes(rel, meta, &nscopes);
 	for (int i = 0; i < nscopes; i++)
-		if ((scopes[i].flags & SIFT_SCOPEREF_ACTIVE) && scopes[i].header_blk != InvalidBlockNumber)
+		if ((scopes[i].flags & SIFT_SCOPEREF_HELD) && scopes[i].header_blk != InvalidBlockNumber)
 			live_pages += stream_bytes(rel, sift_part_open(rel, scopes[i].header_blk, scopes[i].meta_gen, 0), bytes, leaf, nleaf);
 	data_pages = census(rel, bytes);
 	bytes[CAT_FSM_FREE] += (data_pages - Min(data_pages, live_pages)) * BLCKSZ;

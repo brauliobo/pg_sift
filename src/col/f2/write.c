@@ -574,7 +574,7 @@ log_older_snapshots(const char *phase)
 	pfree(vxids);
 }
 
-/* The validation pass of a concurrent build (the only caller of ambulkdelete that asks for progress reports): the journals of the relations of the pairs are filled, and the summaries are built over the parts of the first pass, after the rows the heap ended since are deleted from them */
+/* The validation pass of a concurrent build (the only caller of ambulkdelete that asks for progress reports): the journals of the relations of the pairs are filled, and the summaries the first pass prebuilt are patched with what changed since */
 static void
 scope_validated(Relation rel)
 {
@@ -584,7 +584,7 @@ scope_validated(Relation rel)
 	sift_scope_journals_validate();
 	SIFT_F2_GATE(SIFT_COL_GATE_FILL);
 	sift_f2_progress_scopes(heap, rel);
-	sift_f2_scope_build(heap, rel);
+	sift_f2_scope_validate(heap, rel);
 	sift_f2_progress_scopes_done(heap, rel);
 	table_close(heap, NoLock);
 }

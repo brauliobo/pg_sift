@@ -253,3 +253,5 @@ CREATE FUNCTION sift._test_build_stats(OUT ambuild_temp_bytes int8, OUT ambuild_
 									  OUT parts_written int4, OUT workers_launched int4, OUT peak_stage_bytes int8,
 									  OUT spilled_slices int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_build_stats' LANGUAGE C STRICT;
+-- src/col/f2/tid/offsets_test.c: SEC_TID_OFFSETS of every entity part against the headers of its granules
+CREATE FUNCTION sift._test_f2_tid_offsets(index regclass) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_tid_offsets' LANGUAGE C STRICT;

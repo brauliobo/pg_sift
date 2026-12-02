@@ -268,6 +268,7 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 	w->tid_max = g == 0 ? w->dir[g].tid_max : Max(w->tid_max, w->dir[g].tid_max);
 	w->tix[g].tid_min = w->dir[g].tid_min;
 	w->tix[g].tid_max = w->dir[g].tid_max;
+	w->tid_end[g] = sift_granule_tid_end(w->granule_enc.data);
 	for (int r = 0; r < cnt; r++)
 		w->tix[g].blk_bloom |= sift_tid_block_bit(rb->tid[r]);
 
