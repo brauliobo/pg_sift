@@ -40,6 +40,6 @@
 27_dirty_facts_15pct_agg	Sift Aggregate	-	530	55	26000	25800	-	-	16800	175000	0
 28_dirty_facts_scoped_scan	Sift Scope Scan	-	880	85	15600	15500	-	-	8200	0	0
 29_dirty_facts_l0_slabs	Sift Aggregate	-	520	55	19200	19100	-	-	5800	170000	0
-30_quotes_heapfree_sparse_dead	Sift Aggregate	-	360	10	160	40	-	-	0	355000	0
+30_quotes_heapfree_sparse_dead	Sift Aggregate	-	360	10	160	40	-	-	0	18000	0
 31_quotes_heapfree_filtered_scan	Sift Aggregate	-	450	10	140	25	-	-	0	165000	0
 32_highcard_mem_bound	Sift Aggregate	-	560	55	10200	10100	-	-	6600	9300000	0

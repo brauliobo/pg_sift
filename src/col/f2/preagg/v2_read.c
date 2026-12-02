@@ -69,6 +69,7 @@ sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 
 	if (g >= pp->hdr.ngranules)
 		CORRUPT(rel, pp->part, "a granule number");
+	*out = (SiftPreaggGran) {.rel = rel,.pp = pp};
 	if (r->dir == NULL)
 	{
 		Size		bytes = ((Size) pp->hdr.ngranules + 1) * sizeof(uint32);
@@ -125,12 +126,20 @@ sift_preagg_dist_read(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDi
 	return out;
 }
 
+uint8 *
+sift_preagg_gran_dist_read(Relation rel, const SiftPreaggGran *gran, const SiftPreaggDistRef *ref)
+{
+	if ((ref->mode & SIFT_PDIST_PATCHED) != 0)
+		return ref->len > 0 ? (uint8 *) (gran->dist.data + ref->off) : NULL;
+	return sift_preagg_dist_read(rel, gran->pp, ref);
+}
+
 uint32
 sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap)
 {
 	uint32		n = 0;
 
-	switch (ref->mode)
+	switch (ref->mode & SIFT_PDIST_MODE_MASK)
 	{
 		case SIFT_PDIST_U32_LIST:
 			for (uint32 i = 0; i < ref->len / sizeof(uint32); i++)
@@ -144,13 +153,24 @@ sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 
 			}
 			break;
 		case SIFT_PDIST_I64_LIST:
-			for (uint32 i = 0; i < ref->len / sizeof(int64); i++)
 			{
-				if (n == cap)
+				const uint32 count = ref->count;
+				const uint32 mb = (count + 3) / 4;
+
+				if (count > SIFT_PAG_DIST_LIST_MAX || (uint64) count * sizeof(int64) + mb > ref->len)
 					return cap + 1;
-				memcpy(&out[n++], bytes + i * sizeof(int64), sizeof(int64));
+				for (uint32 i = 0; i < count; i++)
+				{
+					const uint8 m = (bytes[count * sizeof(int64) + (i >> 2)] >> ((i & 3) * 2)) & 3;
+
+					if (m == 0)
+						continue;
+					if (n == cap)
+						return cap + 1;
+					memcpy(&out[n++], bytes + i * sizeof(int64), sizeof(int64));
+				}
+				break;
 			}
-			break;
 		case SIFT_PDIST_DICT_BM:
 			for (uint32 i = 0; i < ref->len; i++)
 				for (uint32 bits = bytes[i]; bits != 0; bits &= bits - 1)
