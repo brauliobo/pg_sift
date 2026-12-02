@@ -218,10 +218,19 @@ if [[ $MODE == --selftest ]]; then
 	fi
 	if st_on spread; then
 		# the CPU-bound jobs (HEAVY_JOBS of scripts/ci/shards.sh) are spread: no shard has two more of them than another, in every tier and layout
+		heavy_re=$(sed -En "s/^HEAVY_JOBS='(.*)'$/\\1/p" "$REPO/scripts/ci/shards.sh")
+		[[ -n $heavy_re ]] || { echo "FAIL: could not read HEAVY_JOBS from scripts/ci/shards.sh"; bad=1; }
 		for lay in quick:3 quick:4 quick:6; do
-			counts=$(for k in $(seq 1 "${lay#*:}"); do plan_of "${lay%:*}" 18 $k/${lay#*:}; awk '$1 ~ /^(difftest|hardened|fuzz|release-library-regress)/ && $3 == "pool" {n++} END {print n + 0}' <<<"$PLAN_OUT"; done | sort -n)
+			counts=$(for k in $(seq 1 "${lay#*:}"); do plan_of "${lay%:*}" 18 $k/${lay#*:}; awk -v re="$heavy_re" '$1 ~ re && $3 == "pool" {n++} END {print n + 0}' <<<"$PLAN_OUT"; done | sort -n)
 			lo=$(head -1 <<<"$counts"); hi=$(tail -1 <<<"$counts")
 			(( hi - lo <= 1 )) || { echo "FAIL: the ${lay%:*} tier cut in ${lay#*:} shards has $lo to $hi CPU-bound jobs in a shard (at most one apart)"; bad=1; }
+		done
+		for spec in 2:6:/stage 1:4: 1:3:; do
+			IFS=: read -r fmt ns rel <<<"$spec"
+			out=$(env SIFT_FORMAT="$fmt" SIFT_CI_PG_MAJOR=18 FLAVOUR=18 ${rel:+SIFT_PREBUILT_RELEASE=$rel} SIFT_CI_SHARD="all/$ns" "$0" --plan quick)
+			counts=$(awk -v n="$ns" -v re="$heavy_re" '$2 ~ re && $4 == "pool" {c[$1]++} END {for (k=1;k<=n;k++) print c[k]+0}' <<<"$out" | sort -n)
+			lo=$(head -1 <<<"$counts"); hi=$(tail -1 <<<"$counts")
+			(( hi - lo <= 1 )) || { echo "FAIL: Format $fmt (${rel:-local}) in $ns shards has $lo to $hi CPU-bound jobs in a shard (at most one apart)"; bad=1; }
 		done
 	fi
 	if st_on shards-quick; then
