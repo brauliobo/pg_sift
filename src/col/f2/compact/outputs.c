@@ -4,7 +4,9 @@
 #include "core/host.h"
 
 #include "col/f2/compact/compact.h"
+#include "col/f2/part/idx.h"
 #include "col/f2/preagg/v2.h"
+#include "core/cmp.h"
 #include "core/memtrack.h"
 
 /* The blocks of a part, added to those a commit releases: its deletion vector is not among them, the commit releases the one the manifest holds when it is made */
@@ -89,4 +91,48 @@ sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const
 		for (int i = 1; i < n; i++)
 			out[slots[i]].nrows = 0;
 	}
+}
+
+static int
+ref_by_gen(const void *a, const void *b)
+{
+	uint64		x = ((const SiftPartRef *) a)->part_gen,
+				y = ((const SiftPartRef *) b)->part_gen;
+
+	return x < y ? -1 : x > y;
+}
+
+int
+sift_compact_release_packed_pages(Relation rel, uint64 part_id, const char *base, Size stride, int ngens, SiftExtent *out)
+{
+	SiftPartRef *leaving = palloc(Max(ngens, 1) * sizeof(SiftPartRef));
+	BlockNumber *pages = palloc(Max(ngens, 1) * sizeof(BlockNumber));
+	int			nleaving = 0,
+				npages = 0,
+				n = 0;
+	SiftLivePackedSet live;
+
+	for (int i = 0; i < ngens; i++)
+	{
+		const SiftPartDesc *d = (const SiftPartDesc *) (base + (Size) i * stride);
+
+		if (d->flags & SIFT_PART_FLAG_PACKED_SLOT)
+		{
+			leaving[nleaving++] = (SiftPartRef) {(uint32) part_id, d->part_gen};
+			pages[npages++] = d->header_blk;
+		}
+	}
+	if (npages > 0)
+	{
+		qsort(leaving, nleaving, sizeof(SiftPartRef), ref_by_gen);
+		sift_sort_u32(pages, npages);
+		sift_live_packed_set_build(rel, &live);
+		for (int i = 0; i < npages; i++)
+			if ((i == 0 || pages[i] != pages[i - 1]) && sift_packed_unreferenced_in(rel, pages[i], leaving, nleaving, &live))
+				out[n++] = (SiftExtent) {pages[i], 1};
+		sift_live_packed_set_free(&live);
+	}
+	pfree(pages);
+	pfree(leaving);
+	return n;
 }

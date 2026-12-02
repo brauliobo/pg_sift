@@ -52,11 +52,55 @@ part_is_cold(const SiftPartDesc *p)
 	return (p->flags & SIFT_PART_FLAG_TIME_COLD) != 0;
 }
 
-/* A hot part whose every row is older than the cut: it is rewritten so that its rows go cold. Its time bounds do not hold for rows a chain patches (SIFT_CDLA_DIRTY_TIME0) */
-static bool
-part_has_aged(const SiftPartDesc *p, int64 hot_cut, const SiftCompactChain *chain)
+typedef struct PartEpoch
 {
-	return (p->flags & SIFT_PART_FLAG_TIME_HOT) && (p->flags & SIFT_PART_FLAG_HAS_TIME0) && (chain == NULL || (chain->dirty_time & SIFT_CDLA_DIRTY_TIME0) == 0) && p->time_max[0] < hot_cut;
+	bool		pure;
+	bool		straddles;
+	int64		ep;
+} PartEpoch;
+
+typedef struct EpochFilter
+{
+	const PartEpoch *pe;
+	bool		has_pe;
+	bool		want_pure;
+	int64		ep;
+} EpochFilter;
+
+static bool
+ef_match(const EpochFilter *ef, const SiftPartDesc *parts, const SiftPartDesc *p)
+{
+	int			idx = (int) (p - parts);
+
+	if (ef == NULL || !ef->has_pe)
+		return true;
+	return ef->want_pure ? (ef->pe[idx].pure && ef->pe[idx].ep == ef->ep) : !ef->pe[idx].pure;
+}
+
+static int
+cmp_i64(const void *a, const void *b)
+{
+	int64		x = *(const int64 *) a,
+				y = *(const int64 *) b;
+
+	return x < y ? -1 : x > y;
+}
+
+static int
+collect_unique_epochs(const PartEpoch *pe, int nparts, int64 *eps)
+{
+	int			n = 0,
+				u = 0;
+
+	for (int i = 0; i < nparts; i++)
+		if (pe[i].pure)
+			eps[n++] = pe[i].ep;
+	if (n > 1)
+		qsort(eps, n, sizeof(int64), cmp_i64);
+	for (int i = 0; i < n; i++)
+		if (i == 0 || eps[i] != eps[i - 1])
+			eps[u++] = eps[i];
+	return u;
 }
 
 /* A part in object storage is never an input of a compaction: it is read by range and dropped whole (col/f2/ttl.h) */
@@ -166,14 +210,24 @@ typedef struct Strays
 {
 	const SiftPartDesc *parts;
 	int			nparts;
+	const PartEpoch *pe;
+	bool		epoch_mode;
 	bool	   *stray;
 	bool	   *free;
 	bool	   *planned;
 } Strays;
 
 static bool
-stray_host(const SiftPartDesc *host, const SiftPartDesc *stray)
+stray_host(const SiftPartDesc *host, const SiftPartDesc *stray, const Strays *sx)
 {
+	if (sx != NULL && sx->epoch_mode && sx->pe != NULL)
+	{
+		int			hi = (int) (host - sx->parts),
+					si = (int) (stray - sx->parts);
+
+		if (sx->pe[hi].pure && sx->pe[si].pure && sx->pe[hi].ep != sx->pe[si].ep)
+			return false;
+	}
 	return host->nbytes >= SIFT_COMPACT_STRAY_BYTES && plannable(host, SIFT_MAX_PART_LEVEL, part_is_cold(stray)) &&
 		memcmp(host->key_lo, stray->key_lo, SIFT_BOUND_BYTES) <= 0 && memcmp(host->key_hi, stray->key_hi, SIFT_BOUND_BYTES) >= 0;
 }
@@ -187,16 +241,16 @@ part_is_stray(const SiftPartDesc *parts, int nparts, int s)
 		(d->ext_flags & SIFT_PART_EXT_REMOTE) || d->nbytes >= SIFT_COMPACT_STRAY_BYTES)
 		return false;
 	for (int i = 0; i < nparts; i++)
-		if (stray_host(&parts[i], d))
+		if (stray_host(&parts[i], d, NULL))
 			return true;
 	return false;
 }
 
 static Strays
-strays_of(const SiftPartDesc *parts, int nparts, const SiftPartGenIndex *before)
+strays_of(const SiftPartDesc *parts, int nparts, const SiftPartGenIndex *before, const PartEpoch *pe, bool epoch_mode)
 {
 	Size		bytes = Max(nparts, 1) * sizeof(bool);
-	Strays		sx = {parts, nparts, palloc(bytes), palloc(bytes), palloc0(bytes)};
+	Strays		sx = {parts, nparts, pe, epoch_mode, palloc(bytes), palloc(bytes), palloc0(bytes)};
 
 	for (int i = 0; i < nparts; i++)
 		sx.stray[i] = sx.free[i] = sift_part_gen_idx_find(before, parts[i].part_gen) != NULL && part_is_stray(parts, nparts, i);
@@ -205,23 +259,29 @@ strays_of(const SiftPartDesc *parts, int nparts, const SiftPartGenIndex *before)
 
 /* The parts at hold a larger part of the last level of the stray's tier that it overlaps */
 static bool
-hosts(const SiftPartDesc *const *at, int n, const SiftPartDesc *stray)
+hosts(const SiftPartDesc *const *at, int n, const SiftPartDesc *stray, const Strays *sx)
 {
 	for (int i = 0; i < n; i++)
-		if (stray_host(at[i], stray))
+		if (stray_host(at[i], stray, sx))
 			return true;
 	return false;
 }
 
 /* The first taken of the parts as the next group of out, with the free strays of sx (NULL: none) they host */
 static void
-add_group(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *const *at, int taken, bool join, Strays *sx)
+add_group(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *const *at, int taken, bool join, Strays *sx)
 {
-	SiftCompactGroup *g = &out[(*ngroups)++];
+	SiftCompactGroup *g;
 	int			hosted = 0;
 
+	if (*ngroups == *cap)
+	{
+		*cap = Max(8, *cap * 2);
+		*out = repalloc(*out, (Size) *cap * sizeof(SiftCompactGroup));
+	}
+	g = &(*out)[(*ngroups)++];
 	for (int s = 0; sx != NULL && s < sx->nparts; s++)
-		hosted += sx->free[s] && hosts(at, taken, &sx->parts[s]);
+		hosted += sx->free[s] && hosts(at, taken, &sx->parts[s], sx);
 	g->gens = palloc((taken + hosted) * sizeof(uint64));
 	for (int i = 0; i < taken; i++)
 	{
@@ -231,7 +291,7 @@ add_group(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *const *at, in
 	}
 	g->n = taken;
 	for (int s = 0; hosted > 0 && s < sx->nparts; s++)
-		if (sx->free[s] && hosts(at, taken, &sx->parts[s]))
+		if (sx->free[s] && hosts(at, taken, &sx->parts[s], sx))
 		{
 			g->gens[g->n++] = sx->parts[s].part_gen;
 			sx->free[s] = false;
@@ -240,12 +300,12 @@ add_group(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *const *at, in
 }
 
 static bool
-plan_overlap(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int nparts, bool cold, const SiftPartDesc **at, uint64 budget)
+plan_overlap(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, bool cold, const SiftPartDesc **at, uint64 budget, const EpochFilter *ef)
 {
 	int			n = 0;
 
 	for (int i = 0; i < nparts; i++)
-		if (has_key_range(&parts[i]) && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold))
+		if (has_key_range(&parts[i]) && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) && ef_match(ef, parts, &parts[i]))
 			at[n++] = &parts[i];
 	if (!sift_compact_should_reorder(at, n))
 		return false;
@@ -259,7 +319,7 @@ plan_overlap(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int
 		fit = fit_budget(at + i, n - i, budget, 1);
 		if (fit >= 2)
 		{
-			add_group(out, ngroups, at + i, fit, false, NULL);
+			add_group(out, ngroups, cap, at + i, fit, false, NULL);
 			return true;
 		}
 	}
@@ -268,11 +328,11 @@ plan_overlap(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int
 
 /* The first of the parts that fit the budget (at least one) as the next group of out; how many it took */
 static int
-append_group(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *const *at, int n, uint64 budget, Strays *sx)
+append_group(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *const *at, int n, uint64 budget, Strays *sx)
 {
 	int			taken = fit_budget(at, n, budget, 1);
 
-	add_group(out, ngroups, at, taken, false, sx);
+	add_group(out, ngroups, cap, at, taken, false, sx);
 	return taken;
 }
 
@@ -287,13 +347,13 @@ part_is_joinable(const SiftPartDesc *d, bool rewrites)
 }
 
 static void
-plan_join(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int nparts, const bool *taken, int level, bool cold, Strays *sx, uint64 budget)
+plan_join(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, const bool *taken, int level, bool cold, Strays *sx, uint64 budget, const EpochFilter *ef)
 {
 	const SiftPartDesc **at = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
 	int			n = 0;
 
 	for (int i = 0; i < nparts; i++)
-		if (!taken[i] && plannable(&parts[i], level, cold) && part_is_joinable(&parts[i], sx != NULL))
+		if (!taken[i] && plannable(&parts[i], level, cold) && part_is_joinable(&parts[i], sx != NULL) && ef_match(ef, parts, &parts[i]))
 			at[n++] = &parts[i];
 	qsort(at, n, sizeof(SiftPartDesc *), by_key_lo);
 	for (int i = 0; i < n;)
@@ -305,7 +365,7 @@ plan_join(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int np
 			run++;
 		fit = run > 1 ? fit_budget(at + i, run, budget, 1) : 1;
 		if (fit > 1)
-			add_group(out, ngroups, at + i, fit, true, sx);
+			add_group(out, ngroups, cap, at + i, fit, true, sx);
 		i += fit;
 	}
 	pfree(at);
@@ -320,7 +380,7 @@ part_is_unsettled_small(const SiftPartDesc *d)
 
 /* Each unclaimed stray goes with the smallest unclaimed host that covers its keys. */
 static void
-plan_strays(SiftCompactGroup *out, int *ngroups, Strays *sx, uint64 budget)
+plan_strays(SiftCompactGroup **out, int *ngroups, int *cap, Strays *sx, uint64 budget)
 {
 	for (int s = 0; s < sx->nparts; s++)
 	{
@@ -330,21 +390,33 @@ plan_strays(SiftCompactGroup *out, int *ngroups, Strays *sx, uint64 budget)
 		if (!sx->free[s])
 			continue;
 		for (int i = 0; i < sx->nparts; i++)
-			if (!sx->planned[i] && stray_host(&sx->parts[i], d) && (host == NULL || sx->parts[i].nbytes < host->nbytes))
+			if (!sx->planned[i] && stray_host(&sx->parts[i], d, sx) && (host == NULL || sx->parts[i].nbytes < host->nbytes))
 				host = &sx->parts[i];
 		if (host != NULL && host->nbytes + d->nbytes <= budget)
 		{
 			const SiftPartDesc *at[] = {host, d};
 
 			sx->free[s] = false;
-			add_group(out, ngroups, at, lengthof(at), false, sx);
+			add_group(out, ngroups, cap, at, lengthof(at), false, sx);
 		}
 	}
 }
 
+static bool
+l2_overlap_epoch_ok(const EpochFilter *ef, const SiftPartDesc *parts, const SiftPartDesc *cand, bool have_trange, int64 tmin, int64 tmax)
+{
+	if (ef == NULL || !ef->has_pe)
+		return true;
+	if (ef->want_pure)
+		return ef_match(ef, parts, cand);
+	if (!have_trange || !(cand->flags & SIFT_PART_FLAG_HAS_TIME0) || cand->time_min[0] > cand->time_max[0])
+		return true;
+	return cand->time_max[0] >= tmin && cand->time_min[0] <= tmax;
+}
+
 static void
 attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken,
-				   const SiftPartDesc **at, int *n, uint64 budget)
+				   const SiftPartDesc **at, int *n, uint64 budget, const EpochFilter *ef)
 {
 	bool		keyed = true;
 	uint8		min_lo[SIFT_BOUND_BYTES],
@@ -352,6 +424,9 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 	uint64		grp_bytes = 0,
 				ov_bytes = 0;
 	int			nov = 0;
+	bool		have_trange = false;
+	int64		tmin = PG_INT64_MAX,
+				tmax = PG_INT64_MIN;
 
 	if (*n == 0)
 		return;
@@ -365,10 +440,17 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 			memcpy(min_lo, at[i]->key_lo, SIFT_BOUND_BYTES);
 		if (memcmp(at[i]->key_hi, max_hi, SIFT_BOUND_BYTES) > 0)
 			memcpy(max_hi, at[i]->key_hi, SIFT_BOUND_BYTES);
+		if ((at[i]->flags & SIFT_PART_FLAG_HAS_TIME0) && at[i]->time_min[0] <= at[i]->time_max[0])
+		{
+			have_trange = true;
+			tmin = Min(tmin, at[i]->time_min[0]);
+			tmax = Max(tmax, at[i]->time_max[0]);
+		}
 	}
 	for (int i = 0; keyed && i < nparts; i++)
 		if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) &&
 			!(parts[i].flags & SIFT_PART_FLAG_UNKEYED) && !(parts[i].flags & SIFT_PART_FLAG_UNFROZEN) &&
+			l2_overlap_epoch_ok(ef, parts, &parts[i], have_trange, tmin, tmax) &&
 			memcmp(parts[i].key_lo, max_hi, SIFT_BOUND_BYTES) <= 0 &&
 			memcmp(min_lo, parts[i].key_hi, SIFT_BOUND_BYTES) <= 0)
 		{
@@ -380,6 +462,7 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 		for (int i = 0; i < nparts; i++)
 			if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) &&
 				!(parts[i].flags & SIFT_PART_FLAG_UNKEYED) && !(parts[i].flags & SIFT_PART_FLAG_UNFROZEN) &&
+				l2_overlap_epoch_ok(ef, parts, &parts[i], have_trange, tmin, tmax) &&
 				memcmp(parts[i].key_lo, max_hi, SIFT_BOUND_BYTES) <= 0 &&
 				memcmp(min_lo, parts[i].key_hi, SIFT_BOUND_BYTES) <= 0)
 			{
@@ -391,13 +474,13 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 }
 
 static void
-plan_l2_excess(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, int nparts,
-			   const bool *taken, bool cold, const SiftPartDesc **at, uint64 budget)
+plan_l2_excess(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts,
+			   const bool *taken, bool cold, const SiftPartDesc **at, uint64 budget, const EpochFilter *ef)
 {
 	int			nl2 = 0;
 
 	for (int i = 0; i < nparts; i++)
-		if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) && !(parts[i].flags & SIFT_PART_FLAG_UNFROZEN))
+		if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) && !(parts[i].flags & SIFT_PART_FLAG_UNFROZEN) && ef_match(ef, parts, &parts[i]))
 			at[nl2++] = &parts[i];
 	if (nl2 > SIFT_L2_TARGET_PARTS)
 	{
@@ -406,7 +489,75 @@ plan_l2_excess(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, i
 		qsort(at, nl2, sizeof(SiftPartDesc *), by_size);
 		fit = fit_budget(at, nl2, budget, 1);
 		if (fit >= 2)
-			add_group(out, ngroups, at, fit, false, NULL);
+			add_group(out, ngroups, cap, at, fit, false, NULL);
+	}
+}
+
+static void
+plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, uint64 budget,
+			const SiftCompactCut *cut, const SiftCompactChain *chain, Strays *sx, const SiftPartDesc **at, bool *taken,
+			int maxlevel, int level, bool cold, const EpochFilter *ef)
+{
+	bool		rewrites = sx != NULL;
+	bool		dirty_time0 = chain != NULL && (chain->dirty_time & SIFT_CDLA_DIRTY_TIME0) != 0;
+	int			count = 0,
+				small = 0,
+				dead = 0,
+				aged = 0,
+				chained = 0,
+				straddle = 0,
+				n = 0;
+	uint64		level_bytes = 0;
+	bool		all;
+
+	if (!rewrites && level == SIFT_MAX_PART_LEVEL && plan_overlap(out, ngroups, cap, parts, nparts, cold, at, budget, ef))
+		return;
+	for (int i = 0; i < nparts; i++)
+		if (plannable(&parts[i], level, cold) && ef_match(ef, parts, &parts[i]))
+		{
+			count += !part_is_consolidated(&parts[i]);
+			small += rewrites ? part_is_unsettled_small(&parts[i]) : part_is_small(&parts[i]);
+			level_bytes += parts[i].nbytes;
+			dead += part_is_dead(&parts[i]);
+			aged += sift_epoch_part_aged(&parts[i], cut, dirty_time0);
+			chained += part_has_long_delta_chain(&parts[i], chain);
+			straddle += (ef != NULL && ef->has_pe && !ef->want_pure && ef->pe[i].straddles);
+		}
+	all = level == 0 ? l0_due(count, level_bytes, settled_bytes(parts, nparts, cold)) : level < SIFT_MAX_PART_LEVEL && count >= SIFT_COMPACT_FANOUT;
+	if (level == 0)
+		small = 0;
+	if (rewrites)
+	{
+		all = false;
+		dead = aged = chained = 0;
+	}
+	for (int i = 0; i < nparts; i++)
+		taken[i] = sx != NULL && sx->stray[i];
+	if (all || small >= 2 || dead > 0 || aged > 0 || chained > 0 || straddle > 0)
+	{
+		for (int i = 0; i < nparts; i++)
+			if (!taken[i] && plannable(&parts[i], level, cold) && ef_match(ef, parts, &parts[i]) &&
+				((all && !part_is_consolidated(&parts[i])) || (!rewrites && part_is_dead(&parts[i])) ||
+				 (!rewrites && sift_epoch_part_aged(&parts[i], cut, dirty_time0)) ||
+				 (!rewrites && part_has_long_delta_chain(&parts[i], chain)) ||
+				 (ef != NULL && ef->has_pe && !ef->want_pure && ef->pe[i].straddles) ||
+				 (small >= 2 && (rewrites ? part_is_unsettled_small(&parts[i]) : part_is_small(&parts[i])))))
+			{
+				taken[i] = true;
+				at[n++] = &parts[i];
+			}
+		qsort(at, n, sizeof(SiftPartDesc *), by_size);
+		if (!rewrites && level == 1 && maxlevel >= SIFT_MAX_PART_LEVEL)
+			attach_l2_overlaps(parts, nparts, cold, taken, at, &n, budget, ef);
+		if (n > 0)
+			(void) append_group(out, ngroups, cap, at, n, budget, sx);
+	}
+	{
+		int			before_join = *ngroups;
+
+		plan_join(out, ngroups, cap, parts, nparts, taken, level, cold, sx, budget, ef);
+		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join)
+			plan_l2_excess(out, ngroups, cap, parts, nparts, taken, cold, at, budget, ef);
 	}
 }
 
@@ -415,149 +566,208 @@ plan_l2_excess(SiftCompactGroup *out, int *ngroups, const SiftPartDesc *parts, i
  * (merged), the parts of a bulk insert to re-tier and the parts to join, and the strays present before this VACUUM rewrote the partition.
  */
 static SiftCompactGroup *
-plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, const SiftPartGenIndex *before, int *ngroups)
+plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, const SiftCompactChain *chain, const SiftPartGenIndex *before, int *ngroups)
 {
-	int			maxlevel = 0;
+	int			maxlevel = 0,
+				cap;
 	SiftCompactGroup *out;
 	const SiftPartDesc **at = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
 	bool	   *taken = palloc(Max(nparts, 1) * sizeof(bool));
 	bool		rewrites = before != NULL;
-	Strays		strays = rewrites ? strays_of(parts, nparts, before) : (Strays) {0};
+	bool		epoch_mode = cut != NULL && cut->epoch_kind != SIFT_EPOCH_NONE && cut->time_unit != 0;
+	bool		bounds_hold = chain == NULL || (chain->dirty_time & SIFT_CDLA_DIRTY_TIME0) == 0;
+	PartEpoch  *pe = epoch_mode ? palloc0(Max(nparts, 1) * sizeof(PartEpoch)) : NULL;
+	int64	   *eps = epoch_mode ? palloc(Max(nparts, 1) * sizeof(int64)) : NULL;
+	Strays		strays = rewrites ? strays_of(parts, nparts, before, pe, epoch_mode) : (Strays) {0};
 	Strays	   *sx = rewrites ? &strays : NULL;
 
+	int			nu_eps = 0;
+
 	for (int i = 0; i < nparts; i++)
+	{
 		maxlevel = Max(maxlevel, parts[i].level);
-	out = palloc((2 * (maxlevel + 1) + nparts) * sizeof(SiftCompactGroup));
+		if (epoch_mode)
+		{
+			pe[i].pure = sift_epoch_of_part(&parts[i], cut, bounds_hold, &pe[i].ep);
+			pe[i].straddles = parts[i].level > 0 && bounds_hold && (parts[i].flags & SIFT_PART_FLAG_HAS_TIME0) && !pe[i].pure;
+		}
+	}
+	if (epoch_mode)
+		nu_eps = collect_unique_epochs(pe, nparts, eps);
+	cap = Max(16, 2 * (maxlevel + 1) + nparts);
+	out = palloc((Size) cap * sizeof(SiftCompactGroup));
 	*ngroups = 0;
 	for (int tier = 0; tier < 2 * (maxlevel + 1); tier++)
 	{
-		int			level = tier / 2,
-					count = 0,
-					small = 0,
-					dead = 0,
-					aged = 0,
-					chained = 0,
-					n = 0;
+		int			level = tier / 2;
 		bool		cold = tier % 2;
-		uint64		level_bytes = 0;
-		bool		all;
 
-		if (!rewrites && level == SIFT_MAX_PART_LEVEL && plan_overlap(out, ngroups, parts, nparts, cold, at, budget))
-			continue;
-		for (int i = 0; i < nparts; i++)
-			if (plannable(&parts[i], level, cold))
-			{
-				count += !part_is_consolidated(&parts[i]);
-				small += rewrites ? part_is_unsettled_small(&parts[i]) : part_is_small(&parts[i]);
-				level_bytes += parts[i].nbytes;
-				dead += part_is_dead(&parts[i]);
-				aged += part_has_aged(&parts[i], hot_cut, chain);
-				chained += part_has_long_delta_chain(&parts[i], chain);
-			}
-		all = level == 0 ? l0_due(count, level_bytes, settled_bytes(parts, nparts, cold)) : level < SIFT_MAX_PART_LEVEL && count >= SIFT_COMPACT_FANOUT;
-		if (level == 0)
-			small = 0;
-		if (rewrites)
+		if (!epoch_mode || level == 0)
+			plan_bucket(&out, ngroups, &cap, parts, nparts, budget, cut, chain, sx, at, taken, maxlevel, level, cold, NULL);
+		else
 		{
-			all = false;
-			dead = aged = chained = 0;
-		}
-		for (int i = 0; i < nparts; i++)
-			taken[i] = sx != NULL && sx->stray[i];
-		if (all || small >= 2 || dead > 0 || aged > 0 || chained > 0)
-		{
-			for (int i = 0; i < nparts; i++)
-				if (!taken[i] && plannable(&parts[i], level, cold) &&
-					((all && !part_is_consolidated(&parts[i])) || part_is_dead(&parts[i]) || part_has_aged(&parts[i], hot_cut, chain) || part_has_long_delta_chain(&parts[i], chain) ||
-					 (small >= 2 && (rewrites ? part_is_unsettled_small(&parts[i]) : part_is_small(&parts[i])))))
-				{
-					taken[i] = true;
-					at[n++] = &parts[i];
-				}
-			qsort(at, n, sizeof(SiftPartDesc *), by_size);
-			if (!rewrites && level == 1 && maxlevel >= SIFT_MAX_PART_LEVEL)
-				attach_l2_overlaps(parts, nparts, cold, taken, at, &n, budget);
-			(void) append_group(out, ngroups, at, n, budget, sx);
-		}
-		{
-			int			before_join = *ngroups;
+			bool		has_straddle = false;
 
-			plan_join(out, ngroups, parts, nparts, taken, level, cold, sx, budget);
-			if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join)
-				plan_l2_excess(out, ngroups, parts, nparts, taken, cold, at, budget);
+			for (int u = 0; u < nu_eps; u++)
+				plan_bucket(&out, ngroups, &cap, parts, nparts, budget, cut, chain, sx, at, taken, maxlevel, level, cold,
+							&(EpochFilter) {.pe = pe,.has_pe = true,.want_pure = true,.ep = eps[u]});
+			for (int i = 0; i < nparts && !has_straddle; i++)
+				has_straddle = plannable(&parts[i], level, cold) && !pe[i].pure;
+			if (has_straddle)
+				plan_bucket(&out, ngroups, &cap, parts, nparts, budget, cut, chain, sx, at, taken, maxlevel, level, cold,
+							&(EpochFilter) {.pe = pe,.has_pe = true,.want_pure = false});
 		}
 	}
 	if (sx != NULL)
 	{
-		plan_strays(out, ngroups, sx, budget);
+		plan_strays(&out, ngroups, &cap, sx, budget);
 		pfree(sx->stray);
 		pfree(sx->free);
 		pfree(sx->planned);
 	}
+	if (pe != NULL)
+		pfree(pe);
+	if (eps != NULL)
+		pfree(eps);
 	pfree(at);
 	pfree(taken);
 	return out;
 }
 
 SiftCompactGroup *
-sift_compact_plan(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, int *ngroups)
+sift_compact_plan_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, int *ngroups)
 {
-	return plan_groups(parts, nparts, budget, hot_cut, NULL, NULL, ngroups);
+	return plan_groups(parts, nparts, budget, cut, NULL, NULL, ngroups);
 }
 
 SiftCompactGroup *
-sift_compact_plan_chained(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, int *ngroups)
+sift_compact_plan(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, int *ngroups)
+{
+	SiftCompactCut cut = SIFT_COMPACT_HOT_CUT(hot_cut);
+
+	return plan_groups(parts, nparts, budget, &cut, NULL, NULL, ngroups);
+}
+
+SiftCompactGroup *
+sift_compact_plan_chained_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, const SiftCompactChain *chain, int *ngroups)
 {
 	uint64	   *gens = memcpy(palloc(Max(chain->nfold, 1) * sizeof(uint64)), chain->fold_gens, chain->nfold * sizeof(uint64));
 	SiftCompactChain sorted = {.fold_gens = gens,.nfold = chain->nfold,.dirty_time = chain->dirty_time};
 	SiftCompactGroup *out;
 
 	qsort(gens, sorted.nfold, sizeof(uint64), sift_cmp_u64);
-	out = plan_groups(parts, nparts, budget, hot_cut, &sorted, NULL, ngroups);
+	out = plan_groups(parts, nparts, budget, cut, &sorted, NULL, ngroups);
 	pfree(gens);
+	return out;
+}
+
+SiftCompactGroup *
+sift_compact_plan_chained(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, int *ngroups)
+{
+	SiftCompactCut cut = SIFT_COMPACT_HOT_CUT(hot_cut);
+
+	return sift_compact_plan_chained_cut(parts, nparts, budget, &cut, chain, ngroups);
+}
+
+SiftCompactGroup *
+sift_compact_plan_rewrites_cut(const SiftPartDesc *parts, int nparts, const SiftPartDesc *before, int nbefore, uint64 budget, const SiftCompactCut *cut, int *ngroups)
+{
+	SiftPartGenIndex initial;
+	SiftCompactGroup *out;
+
+	sift_part_gen_idx_init(&initial, before, nbefore);
+	out = plan_groups(parts, nparts, budget, cut, NULL, &initial, ngroups);
+	sift_part_gen_idx_free(&initial);
 	return out;
 }
 
 SiftCompactGroup *
 sift_compact_plan_rewrites(const SiftPartDesc *parts, int nparts, const SiftPartDesc *before, int nbefore, uint64 budget, int *ngroups)
 {
-	SiftPartGenIndex initial;
-	SiftCompactGroup *out;
+	return sift_compact_plan_rewrites_cut(parts, nparts, before, nbefore, budget, NULL, ngroups);
+}
 
-	sift_part_gen_idx_init(&initial, before, nbefore);
-	out = plan_groups(parts, nparts, budget, PG_INT64_MIN, NULL, &initial, ngroups);
-	sift_part_gen_idx_free(&initial);
+SiftCompactGroup *
+sift_compact_plan_all_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, int *ngroups)
+{
+	int			cap = Max(8, nparts + 4);
+	SiftCompactGroup *out = palloc((Size) cap * sizeof(SiftCompactGroup));
+	const SiftPartDesc **all = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
+	const SiftPartDesc **at = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
+	bool		epoch_mode = cut != NULL && cut->epoch_kind != SIFT_EPOCH_NONE && cut->time_unit != 0;
+	PartEpoch  *pe = epoch_mode ? palloc0(Max(nparts, 1) * sizeof(PartEpoch)) : NULL;
+	int64	   *eps = epoch_mode ? palloc(Max(nparts, 1) * sizeof(int64)) : NULL;
+	int			n = 0,
+				nu_eps = 0;
+
+	for (int i = 0; i < nparts; i++)
+	{
+		if (epoch_mode)
+			pe[i].pure = sift_epoch_of_part(&parts[i], cut, true, &pe[i].ep);
+		if (!(parts[i].ext_flags & SIFT_PART_EXT_REMOTE))
+			all[n++] = &parts[i];
+	}
+	if (epoch_mode)
+		nu_eps = collect_unique_epochs(pe, nparts, eps);
+	qsort(all, n, sizeof(SiftPartDesc *), by_size);
+	*ngroups = 0;
+	for (int cold = 0; cold < 2; cold++)
+	{
+		if (!epoch_mode)
+		{
+			int			k = 0,
+						taken;
+
+			if (plan_overlap(&out, ngroups, &cap, parts, nparts, cold, at, budget, NULL))
+				continue;
+			for (int i = 0; i < n; i++)
+				if (part_is_cold(all[i]) == cold)
+					at[k++] = all[i];
+			taken = fit_budget(at, k, budget, 2);
+			if (taken > 1 || (taken == 1 && at[0]->ndead > 0))
+				add_group(&out, ngroups, &cap, at, taken, false, NULL);
+		}
+		else
+		{
+			int			ks = 0;
+
+			for (int u = 0; u < nu_eps; u++)
+			{
+				int			k = 0,
+							taken;
+				EpochFilter ef = {.pe = pe,.has_pe = true,.want_pure = true,.ep = eps[u]};
+
+				if (plan_overlap(&out, ngroups, &cap, parts, nparts, cold, at, budget, &ef))
+					continue;
+				for (int i = 0; i < n; i++)
+					if (part_is_cold(all[i]) == cold && ef_match(&ef, parts, all[i]))
+						at[k++] = all[i];
+				taken = fit_budget(at, k, budget, 2);
+				if (taken > 1 || (taken == 1 && at[0]->ndead > 0))
+					add_group(&out, ngroups, &cap, at, taken, false, NULL);
+			}
+			for (int i = 0; i < n; i++)
+				if (part_is_cold(all[i]) == cold && !pe[all[i] - parts].pure)
+					at[ks++] = all[i];
+			if (ks > 0)
+			{
+				int			taken = fit_budget(at, ks, budget, 1);
+
+				add_group(&out, ngroups, &cap, at, taken, false, NULL);
+			}
+		}
+	}
+	if (pe != NULL)
+		pfree(pe);
+	if (eps != NULL)
+		pfree(eps);
+	pfree(all);
+	pfree(at);
 	return out;
 }
 
 SiftCompactGroup *
 sift_compact_plan_all(const SiftPartDesc *parts, int nparts, uint64 budget, int *ngroups)
 {
-	SiftCompactGroup *out = palloc(2 * sizeof(SiftCompactGroup));
-	const SiftPartDesc **all = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
-	const SiftPartDesc **at = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
-	int			n = 0;
-
-	for (int i = 0; i < nparts; i++)
-		if (!(parts[i].ext_flags & SIFT_PART_EXT_REMOTE))
-			all[n++] = &parts[i];
-	qsort(all, n, sizeof(SiftPartDesc *), by_size);
-	*ngroups = 0;
-	for (int cold = 0; cold < 2; cold++)
-	{
-		int			k = 0,
-					taken;
-
-		if (plan_overlap(out, ngroups, parts, nparts, cold, at, budget))
-			continue;
-		for (int i = 0; i < n; i++)
-			if (part_is_cold(all[i]) == cold)
-				at[k++] = all[i];
-		taken = fit_budget(at, k, budget, 2);
-		if (taken > 1 || (taken == 1 && at[0]->ndead > 0))
-			add_group(out, ngroups, at, taken, false, NULL);
-	}
-	pfree(all);
-	pfree(at);
-	return out;
+	return sift_compact_plan_all_cut(parts, nparts, budget, NULL, ngroups);
 }

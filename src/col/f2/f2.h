@@ -18,6 +18,7 @@
 
 #include "col/am.h"
 #include "col/am/format_ops.h"
+#include "col/f2/compact/epoch.h"
 #include "col/f2/meta.h"
 #include "core/maint/sched.h"
 #include "core/scan_types.h"
@@ -43,6 +44,8 @@ typedef struct SiftF2Rel
 	bool		has_keys;
 	bool		has_groups;
 	int64		time_unit[SIFT_MANIFEST_TIME_COLS];	/* microseconds in one step of the time column: 1 for a timestamp, a day for a date; 0: no such time column */
+	SiftEpochKind epoch_kind;
+	uint32		epoch_mult;
 	/* MEM[MEM-COL-15]: SiftF2Rel 280 B; the 1 KB SiftF2KllCols is allocated only with the sketches option (-1028 B) */
 	SiftF2KllCols *kll;			/* the columns of the kll groups of the sketches option, as leaves */
 	SiftPartSpec spec;			/* spec.time_cols names the time columns */
@@ -142,6 +145,7 @@ extern bool sift_f2_part_meets_time(const SiftPartDesc *d, const SiftF2TimeWin *
 
 /* The first time column's value below which rows are cold (30 days before now, from a day boundary), in the unit of that column; PG_INT64_MIN when the index has no time column */
 extern int64 sift_f2_hot_cut(const SiftF2Rel *f);
+extern SiftCompactCut sift_f2_rel_cut(const SiftF2Rel *f);
 
 struct SiftF2Store;
 

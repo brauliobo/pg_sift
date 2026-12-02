@@ -8,6 +8,7 @@
 
 #include "core/host.h"
 
+#include "col/f2/compact/epoch.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/f2/manifest/manifest.h"
@@ -48,20 +49,6 @@ extern PGDLLIMPORT int sift_test_compact_delete;
  * compacted with cold parts only; a hot part that has aged past the cut is rewritten, its rows going cold.
  */
 #define SIFT_HOT_WINDOW_DAYS		30
-
-/*
- * Where a compaction cuts its rows in two: those whose time column of the manifest slot is older than at go to parts of their own, the others to the parts of the other side; at PG_INT64_MIN:
- * no cut. tier: the sides are the hot and the cold tier of the hot cut (SIFT_PART_FLAG_TIME_HOT / _COLD); a cut that is not a tier (the cutoff of a TTL) flags no output.
- */
-typedef struct SiftCompactCut
-{
-	int			slot;
-	int64		at;
-	bool		tier;
-} SiftCompactCut;
-
-/* The hot cut of the first time column */
-#define SIFT_COMPACT_HOT_CUT(hot_cut)	((SiftCompactCut) {.slot = 0,.at = (hot_cut),.tier = true})
 
 typedef struct SiftCompactResult
 {
@@ -122,6 +109,7 @@ typedef struct SiftCompactGroup
 
 /* The blocks of a part, added to those a commit releases: its deletion vector is not among them, the commit releases the one the manifest holds when it is made */
 extern void sift_compact_release_part(const SiftPart *part, SiftExtent **rel_ext, int *nrel);
+extern int	sift_compact_release_packed_pages(Relation rel, uint64 part_id, const char *base, Size stride, int ngens, SiftExtent *out);
 
 /* The output parts given back at once, as no manifest ever held them; the deletion vector an output carried over, which is replaced */
 extern void sift_compact_release_outputs(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout);
@@ -149,6 +137,7 @@ extern uint64 *sift_compact_candidates(const SiftPartDesc *parts, int nparts, in
  * planned apart from the others. A group holds at most budget bytes of parts (the smallest first).
  */
 extern SiftCompactGroup *sift_compact_plan(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, int *ngroups);
+extern SiftCompactGroup *sift_compact_plan_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, int *ngroups);
 
 /*
  * What the column-delta chain of the partition adds to the plan: the parts it has records for (fold_gens) are taken with the others of their level, and the time bounds of the parts do not hold
@@ -162,15 +151,18 @@ typedef struct SiftCompactChain
 } SiftCompactChain;
 
 extern SiftCompactGroup *sift_compact_plan_chained(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, int *ngroups);
+extern SiftCompactGroup *sift_compact_plan_chained_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, const SiftCompactChain *chain, int *ngroups);
 
 /*
  * What a merge someone forces takes (sift.merge with force): every part of a tier, of any level, as one group, the smallest first and as many as budget holds; a tier of one part when it has dead
  * rows. Compacted once, the group drops its dead rows and its outputs get the pre-aggregates the spec asks for now.
  */
 extern SiftCompactGroup *sift_compact_plan_all(const SiftPartDesc *parts, int nparts, uint64 budget, int *ngroups);
+extern SiftCompactGroup *sift_compact_plan_all_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, int *ngroups);
 
 /* What the VACUUM of a table adds to the parts it chose itself (those with dead rows, old or of level 0): the small parts that are not frozen merged, the parts of a bulk insert re-tiered, the parts joined */
 extern SiftCompactGroup *sift_compact_plan_rewrites(const SiftPartDesc *parts, int nparts, const SiftPartDesc *before, int nbefore, uint64 budget, int *ngroups);
+extern SiftCompactGroup *sift_compact_plan_rewrites_cut(const SiftPartDesc *parts, int nparts, const SiftPartDesc *before, int nbefore, uint64 budget, const SiftCompactCut *cut, int *ngroups);
 
 extern bool sift_compact_should_reorder(const SiftPartDesc *const *at, int n);
 
@@ -225,6 +217,8 @@ extern bool sift_partition_join_online(Relation rel, uint64 part_id, const uint8
 /* sift_partition_compact_online with the rows cut at cut: a part that holds rows on both sides of it is rewritten as one part of each side */
 extern bool sift_partition_cut_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon,
 									  SiftCompactResult *res);
+extern bool sift_partition_join_cut_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon,
+										   SiftCompactResult *res);
 
 /*
  * Neighbouring partitions that hold less than SIFT_PARTITION_MERGE_BYTES together and have no slab and no pending deletes become one partition (the manifest keeps the lower one), the

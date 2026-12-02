@@ -15,6 +15,7 @@
 #include "utils/relcache.h"
 #include "utils/snapshot.h"
 
+#include "col/f2/compact/epoch.h"
 #include "col/f2/meta.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/f2/manifest/manifest.h"
@@ -88,6 +89,7 @@ typedef struct SiftF2StoreOpts
 	char	   *preagg;
 	char	   *sketches;
 	char	   *skip_index;
+	char	   *time_slice;
 	int			dead_rewrite_pct;	/* 0: sift.dead_rewrite_pct */
 	bool		auto_maint;
 	bool		vacuum_truncate;
@@ -130,6 +132,8 @@ typedef struct SiftF2Store
 	uint16		key_cols[SIFT_KEY_ORDER_MAX];
 	int			nkey;
 	int64		time_unit[SIFT_MANIFEST_TIME_COLS];
+	SiftEpochKind epoch_kind;
+	uint32		epoch_mult;
 
 	int			nscopes;
 	struct SiftScopeDecl *scopes;
@@ -151,6 +155,7 @@ typedef struct SiftF2Store
 
 extern SiftF2Store *sift_f2_store_open(Relation rel);
 extern SiftF2Store *sift_f2_store_from_oid(Oid relid);
+extern SiftCompactCut sift_f2_store_cut(const SiftF2Store *s);
 
 /* The store of the relation if this backend has it built, else NULL: no relation is opened, no lock is taken, nothing is built */
 extern SiftF2Store *sift_f2_store_cached(Oid relid);

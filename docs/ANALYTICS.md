@@ -34,7 +34,7 @@ A `sift_col` index created by 5.x (Format Major 1) keeps serving queries and tak
 | Native columnar table, no heap copy | `sift_table` *(table)* | `CREATE TABLE ... USING sift_table` | Compressed columns only ([TABLES.md](TABLES.md)) |
 | Exact BM25 full-text search | `sift` *(index)* | `CREATE INDEX ... USING sift (body)` | Inverted index ([SEARCH.md](SEARCH.md)) |
 
-A `sift` index and a `sift_col` index on the same heap table cooperate automatically (`Sift Hybrid Scan`), so a text match and an aggregate run in one plan. The same holds on a `sift_table`, where the `sift` index shares the table's own row addresses and the combined plan needs no heap fetch. A `sift_col` index on a `sift_table` is refused: the table already runs `Sift Aggregate` natively, with every option of this page (`key_order`, `paths`, `preagg`, `connect`, `scope`, `sketches`, `skip_index`) set through `sift.table_set_option` ([TABLES.md](TABLES.md#3-per-table-options-10-options)).
+A `sift` index and a `sift_col` index on the same heap table cooperate automatically (`Sift Hybrid Scan`), so a text match and an aggregate run in one plan. The same holds on a `sift_table`, where the `sift` index shares the table's own row addresses and the combined plan needs no heap fetch. A `sift_col` index on a `sift_table` is refused: the table already runs `Sift Aggregate` natively, with every option of this page (`key_order`, `paths`, `preagg`, `connect`, `scope`, `sketches`, `skip_index`) set through `sift.table_set_option` ([TABLES.md](TABLES.md#3-per-table-options-11-options)).
 
 - **Keep B-trees for primary-key and OLTP point lookups.** `sift_col` excels at scans, aggregates, and multi-column filters; B-trees remain faster for single-row `WHERE id = $1` lookups.
 - **Omit high-churn, unqueried columns.** Updating a column outside `sift_col` stays a PostgreSQL HOT update with zero index write cost.
@@ -57,6 +57,7 @@ CREATE INDEX events_col ON events
 - **Time-series dashboards:** Put the timestamp or date column first (`key_order = 'created_at'`). Date-range queries prune entire partitions and 8,192-row granules via zone maps.
 - **Tenant-partitioned queries:** Lead with the filter key followed by time (`key_order = 'tenant_id, event_date'`). Single-tenant queries touch only that tenant's partitions and granules.
 - **Top-N acceleration:** Queries matching `key_order` (`ORDER BY created_at DESC LIMIT 50`) read granules from the relevant end and stop once the top-N bound is met.
+- **Time-epoch partitioning (`time_slice`):** Set `time_slice = '1 month'` (or `'off'`, or `'[N] day|week|month|quarter|year'`) to split Format Major 2 parts along calendar or interval epoch boundaries on the index's primary date/timestamp column while keeping exact `key_order` sort order and key marks inside each epoch part. Compaction consolidates and joins within each epoch independently so historical epochs stay immutable and out-of-window epochs prune at the part level.
 
 ### Composite Key Marks
 

@@ -13,6 +13,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/marks.h"
+#include "col/f2/store/store.h"
 
 /* The integers the predicates on the lead key column allow, and whether they want the NULLs (which sort after every integer, or before when key_order says NULLS FIRST) or nothing else */
 typedef struct LeadRange
@@ -535,4 +536,30 @@ sift_f2_hot_cut(const SiftF2Rel *f)
 	if (f->time_unit[0] == 0)
 		return PG_INT64_MIN;
 	return (now / USECS_PER_DAY - SIFT_HOT_WINDOW_DAYS) * USECS_PER_DAY / f->time_unit[0];
+}
+
+SiftCompactCut
+sift_f2_rel_cut(const SiftF2Rel *f)
+{
+	return (SiftCompactCut) {
+		.slot = 0,
+		.at = sift_f2_hot_cut(f),
+		.tier = true,
+		.epoch_kind = f->time_unit[0] != 0 ? f->epoch_kind : SIFT_EPOCH_NONE,
+		.epoch_mult = Max(f->epoch_mult, 1),
+		.time_unit = f->time_unit[0]
+	};
+}
+
+SiftCompactCut
+sift_f2_store_cut(const SiftF2Store *s)
+{
+	return (SiftCompactCut) {
+		.slot = 0,
+		.at = PG_INT64_MIN,
+		.tier = false,
+		.epoch_kind = s->time_unit[0] != 0 ? s->epoch_kind : SIFT_EPOCH_NONE,
+		.epoch_mult = Max(s->epoch_mult, 1),
+		.time_unit = s->time_unit[0]
+	};
 }

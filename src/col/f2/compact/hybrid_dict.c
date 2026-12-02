@@ -45,7 +45,7 @@ str_ref_cmp(const void *a, const void *b)
 }
 
 static bool
-build_dict_for_col(SiftHybridCtx *hx, int c, SiftRowBuf *const rew_rb[2], uint64 est_nn, bool need_pass_dict)
+build_dict_for_col(SiftHybridCtx *hx, int c, const SiftHybEpochs *he, uint64 est_nn, bool need_pass_dict)
 {
 	SiftHybridDictPlan *dp = &hx->dp;
 	const SiftPartDict **in_dicts = palloc0(hx->ngens * sizeof(SiftPartDict *));
@@ -70,9 +70,9 @@ build_dict_for_col(SiftHybridCtx *hx, int c, SiftRowBuf *const rew_rb[2], uint64
 		pfree(in_dicts);
 		return true;
 	}
-	for (int s = 0; s < (hx->split ? 2 : 1); s++)
-		if (rew_rb[s] != NULL)
-			total_cand += sift_rowbuf_values(rew_rb[s], c);
+	for (int e = 0; e < he->nbuckets; e++)
+		if (he->items[e].rb != NULL)
+			total_cand += sift_rowbuf_values(he->items[e].rb, c);
 	if (total_cand == 0)
 	{
 		pfree(in_dicts);
@@ -84,9 +84,9 @@ build_dict_for_col(SiftHybridCtx *hx, int c, SiftRowBuf *const rew_rb[2], uint64
 		if (in_dicts[p] != NULL)
 			for (uint32 i = 0; i < in_dicts[p]->n; i++)
 				all[nall++] = (HybStrRef) {in_dicts[p]->bytes + in_dicts[p]->off[i], in_dicts[p]->off[i + 1] - in_dicts[p]->off[i]};
-	for (int s = 0; s < (hx->split ? 2 : 1); s++)
+	for (int e = 0; e < he->nbuckets; e++)
 	{
-		const SiftRowBuf *rb = rew_rb[s];
+		const SiftRowBuf *rb = he->items[e].rb;
 		uint32		nv;
 
 		if (rb == NULL)
@@ -162,7 +162,7 @@ build_dict_for_col(SiftHybridCtx *hx, int c, SiftRowBuf *const rew_rb[2], uint64
 }
 
 bool
-sift_hybrid_build_dict_plan(SiftHybridCtx *hx, SiftRowBuf *const rew_rb[2], bool dom_has_pass, const bool *part_has_pass)
+sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom_has_pass, const bool *part_has_pass)
 {
 	SiftHybridDictPlan *dp = &hx->dp;
 	int			nc = hx->spec->ncols;
@@ -187,7 +187,7 @@ sift_hybrid_build_dict_plan(SiftHybridCtx *hx, SiftRowBuf *const rew_rb[2], bool
 		for (int p = 0; p < hx->ngens && !need_pass_dict; p++)
 			if (part_has_pass[p] && sift_part_dict_load(hx->rel, hx->in[p].part, c, SIFT_DICT_KIND_STR) != NULL)
 				need_pass_dict = true;
-		if (!build_dict_for_col(hx, c, rew_rb, total_rows, need_pass_dict))
+		if (!build_dict_for_col(hx, c, he, total_rows, need_pass_dict))
 			return false;
 	}
 	if (hx->in[dom].d.nrows * 4 >= total_rows || hx->in[dom].d.nrows >= 500000 || dom_has_pass)

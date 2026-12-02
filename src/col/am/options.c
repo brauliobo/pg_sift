@@ -26,6 +26,7 @@
 #include "col/f1/build.h"
 #include "col/am/int.h"
 #include "col/f1/conn/conn.h"
+#include "col/f2/compact/epoch.h"
 #include "col/scope/scope.h"
 #include "core/f2/io_stream.h"
 #include "core/f1/lane.h"
@@ -138,6 +139,7 @@ SYNTAX_VALIDATOR(order_layout, sift_cgord_layout_parse(value, NULL, NULL, NULL))
 SYNTAX_VALIDATOR(order_array_columns, order_array_syntax(value))
 SYNTAX_VALIDATOR(hll_columns, sift_hll_syntax(value))
 SYNTAX_VALIDATOR(sketches, sift_kll_spec_parse(value, NULL, 0, &(uint32) {0}))
+SYNTAX_VALIDATOR(time_slice, sift_epoch_parse(value, NULL, NULL))
 SYNTAX_VALIDATOR(count_columns, sift_cpoint_syntax(value))
 SYNTAX_VALIDATOR(point_tid_columns, sift_cpoint_syntax(value))
 
@@ -642,6 +644,9 @@ sift_col_init(void)
 	add_string_reloption(col_relopt_kind, "skip_index",
 						 "the columns of a format major 2 index that get a skipping index for high cardinality, written with every part from now on: 'column: bloom' (a Bloom filter of the values of each granule, for equality and IN) or 'column: trigram' (a filter of the three byte windows of a string, for LIKE and ILIKE), separated by commas (default none). The exact summaries of the columns with few distinct values are always written",
 						 "", sift_col_validate_skip_index, ShareUpdateExclusiveLock);
+	add_string_reloption(col_relopt_kind, "time_slice",
+						 "time interval for N-epoch partitioning of Format Major 2 parts ('off', or '[N] day|week|month|quarter|year'; default none)",
+						 "", sift_col_validate_time_slice, ShareUpdateExclusiveLock);
 	add_string_reloption(col_relopt_kind, "point_columns",
 						 "Deprecated and ignored; accepted so that an index that stores it, a dump and ALTER INDEX .. RESET keep working (point_tid_columns lists the heap addresses of the rows of a column)",
 						 "", NULL, ShareUpdateExclusiveLock);
@@ -705,6 +710,7 @@ static const relopt_parse_elt col_relopt_tab[] = {
 	{"hll_columns", RELOPT_TYPE_STRING, offsetof(SiftColOptions, hll_columns)},
 	{"sketches", RELOPT_TYPE_STRING, offsetof(SiftColOptions, sketches)},
 	{"skip_index", RELOPT_TYPE_STRING, offsetof(SiftColOptions, skip_index)},
+	{"time_slice", RELOPT_TYPE_STRING, offsetof(SiftColOptions, time_slice)},
 	{"key_cut", RELOPT_TYPE_STRING, offsetof(SiftColOptions, key_cut)},
 	{"key_cut_rows", RELOPT_TYPE_INT, offsetof(SiftColOptions, key_cut_rows)},
 	{"key_columns", RELOPT_TYPE_STRING, offsetof(SiftColOptions, key_columns)},

@@ -23,7 +23,7 @@
 #include "table/options_int.h"
 
 const char *const sift_tbl_f2_option_names[] = {
-	"compression", "key_order", "paths", "dead_rewrite_pct", "auto_defrag", "scope", "connect", "preagg", "sketches", "skip_index",
+	"compression", "key_order", "paths", "dead_rewrite_pct", "auto_defrag", "scope", "connect", "preagg", "sketches", "time_slice", "skip_index",
 };
 
 const char *const sift_tbl_f2_hidden_option_names[] = {
@@ -45,10 +45,10 @@ static const OptKind hidden_kinds[] = {
 };
 
 static const OptKind documented_kinds[] = {
-	OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_PCT, OPT_BOOL, OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_TEXT,
+	OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_PCT, OPT_BOOL, OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_TEXT,
 };
 
-StaticAssertDecl(lengthof(sift_tbl_f2_option_names) == SIFT_TBL_F2_OPTIONS, "ten documented sift_table options");
+StaticAssertDecl(lengthof(sift_tbl_f2_option_names) == SIFT_TBL_F2_OPTIONS, "eleven documented sift_table options");
 StaticAssertDecl(lengthof(sift_tbl_f2_hidden_option_names) == SIFT_TBL_F2_HIDDEN_OPTIONS, "thirteen hidden Format 1 options");
 StaticAssertDecl(lengthof(hidden_kinds) == SIFT_TBL_F2_HIDDEN_OPTIONS && lengthof(documented_kinds) == SIFT_TBL_F2_OPTIONS, "a kind for every option");
 
@@ -137,6 +137,8 @@ sift_tbl_f2_option_check(const char *name, const char *value, const char **why)
 		*why = "compression is a policy (auto, none, lz4[:level], zstd[:level]) or a list \"policy; column=policy; ...\"";
 		return false;
 	}
+	if (i == 9 && (*why = sift_epoch_parse(value, NULL, NULL)) != NULL)
+		return false;
 	return true;
 }
 
@@ -245,6 +247,9 @@ store_value(const char *name, const char *value, void *arg)
 			o->sketches = MemoryContextStrdup(cx, value);
 			break;
 		case 9:
+			o->time_slice = MemoryContextStrdup(cx, value);
+			break;
+		case 10:
 			o->skip_index = MemoryContextStrdup(cx, value);
 			break;
 		default:
@@ -255,7 +260,7 @@ store_value(const char *name, const char *value, void *arg)
 void
 sift_tbl_f2_read_options(Relation rel, SiftF2StoreOpts *o, MemoryContext cx)
 {
-	o->key_order = o->paths = o->compression = o->scope = o->connect = o->preagg = o->sketches = o->skip_index = MemoryContextStrdup(cx, "");
+	o->key_order = o->paths = o->compression = o->scope = o->connect = o->preagg = o->sketches = o->skip_index = o->time_slice = MemoryContextStrdup(cx, "");
 	o->auto_maint = true;
 	o->vacuum_truncate = true;
 	o->track_changes = true;
@@ -265,9 +270,14 @@ sift_tbl_f2_read_options(Relation rel, SiftF2StoreOpts *o, MemoryContext cx)
 void
 sift_tbl_f2_load_options(Relation rel, SiftF2Store *store, MemoryContext cx)
 {
+	const char *terr;
+
 	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP && RelationGetNumberOfBlocks(rel) == 0)
 		sift_tbl_f2_init_layout(rel);
 	sift_tbl_f2_read_options(rel, &store->opts, cx);
+	terr = sift_epoch_parse(store->opts.time_slice, &store->epoch_kind, &store->epoch_mult);
+	if (terr != NULL)
+		store->epoch_kind = SIFT_EPOCH_NONE;
 	sift_tbl_f2_define_leaves(rel, store);
 }
 

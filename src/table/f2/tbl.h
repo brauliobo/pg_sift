@@ -202,7 +202,7 @@ extern void sift_tbl_f2_guard_publication(Relation rel);
 
 /* ---- options (f2_options.c) ---- */
 
-#define SIFT_TBL_F2_OPTIONS			10	/* documented: the five of the storage and the five of the analytics that sift_col has under the same names */
+#define SIFT_TBL_F2_OPTIONS			11	/* documented: the five of the storage and the six of the analytics that sift_col has under the same names */
 #define SIFT_TBL_F2_HIDDEN_OPTIONS	13	/* of Format 1, accepted so that the scripts and the dumps of a table that was upgraded keep running */
 
 extern const char *const sift_tbl_f2_option_names[];

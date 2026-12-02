@@ -223,8 +223,13 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 
 	switch (kind)
 	{
-		case TAIL_PART:
-			return sift_partition_compact_online(rel, it->entry->part_id, it->entry->key_lo, &gen, 1, &store->spec, hot_cut, horizon, &res);
+	case TAIL_PART:
+	{
+		SiftCompactCut cut = store->host->host_kind == SIFT_F2_HOST_INDEX ? sift_f2_rel_cut(sift_f2_rel(rel)) : sift_f2_store_cut(store);
+
+		(void) hot_cut;
+		return sift_partition_cut_online(rel, it->entry->part_id, it->entry->key_lo, &gen, 1, &store->spec, cut, horizon, &res);
+	}
 		case TAIL_SCOPE:
 			sift_f2_scope_move(rel, it->scope_ord);
 			break;

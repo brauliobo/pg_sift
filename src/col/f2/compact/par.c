@@ -279,12 +279,14 @@ abort_shares(Relation rel, uint64 part_id, SiftParLeader *ldr, uint32 cap, uint3
 	ReThrowError(e);
 }
 
-/* Reserve for one flush per granule and side, plus the final flush. Sliced granules can write more. */
+/* Reserve for one flush per granule and side/epoch, plus the final flush. Sliced granules can write more. */
 static uint64
 slot_cap(Relation rel, const SiftCompactCut *cut, uint64 total, uint32 nshares)
 {
-	uint32		sides = spec_of(rel)->time_cols[cut->slot] > 0 && cut->at != PG_INT64_MIN ? 2 : 1;
+	uint32		sides = 1;
 
+	if (sift_epoch_cut_splits(cut, spec_of(rel)))
+		sides = cut->epoch_kind == SIFT_EPOCH_NONE ? 2 : 16;
 	return sides * ((total + nshares - 1) / nshares + 1);
 }
 
@@ -364,27 +366,40 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 	sift_par_end(ldr);
 	if (stopped == 0 && *nout > SIFT_L2_TARGET_PARTS)
 	{
+		const SiftPartSpec *sp = spec_of(rel);
+		bool		by_ep = sift_epoch_cut_splits(cut, sp);
 		int		   *slots = palloc(*nout * sizeof(int));
+		bool	   *used = palloc0(*nout * sizeof(bool));
+		int			live = 0;
 
-		for (int tier = 0; tier < 2; tier++)
+		for (int i = 0; i < *nout; i++)
 		{
+			int64		ep0 = 0;
 			int			cnt = 0;
 
-			for (int i = 0; i < *nout; i++)
-				if ((*out)[i].nrows > 0 && (((*out)[i].flags & SIFT_PART_FLAG_TIME_COLD) != 0) == tier)
-					slots[cnt++] = i;
-			if (cnt > SIFT_L2_TARGET_PARTS)
-				sift_compact_join_outputs(rel, part_id, *out, slots, cnt, spec_of(rel), cut, bounds_hold, horizon, res);
-		}
-		pfree(slots);
-		{
-			int			live = 0;
+			if (used[i] || (*out)[i].nrows == 0 || (by_ep && !sift_epoch_of_part(&(*out)[i], cut, bounds_hold, &ep0)))
+				continue;
+			for (int j = i; j < *nout; j++)
+			{
+				int64		epj = 0;
 
-			for (int i = 0; i < *nout; i++)
-				if ((*out)[i].nrows > 0)
-					(*out)[live++] = (*out)[i];
-			*nout = live;
+				if (used[j] || (*out)[j].nrows == 0)
+					continue;
+				if (!by_ep || (sift_epoch_of_part(&(*out)[j], cut, bounds_hold, &epj) && epj == ep0))
+				{
+					used[j] = true;
+					slots[cnt++] = j;
+				}
+			}
+			if (cnt > SIFT_L2_TARGET_PARTS)
+				sift_compact_join_outputs(rel, part_id, *out, slots, cnt, sp, cut, bounds_hold, horizon, res);
 		}
+		pfree(used);
+		pfree(slots);
+		for (int i = 0; i < *nout; i++)
+			if ((*out)[i].nrows > 0)
+				(*out)[live++] = (*out)[i];
+		*nout = live;
 	}
 	return stopped != 0 ? SIFT_COMPACT_PAR_UNSETTLED : SIFT_COMPACT_PAR_DONE;
 }

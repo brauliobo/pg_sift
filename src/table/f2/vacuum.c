@@ -468,7 +468,7 @@ compact_group(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, con
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftCompactResult res;
 
-	(void) (join ? sift_partition_join_online : sift_partition_compact_online) (rel, e->part_id, e->key_lo, gens, ngens, &store->spec, PG_INT64_MIN, oldest_fx, &res);
+	(void) (join ? sift_partition_join_cut_online : sift_partition_cut_online) (rel, e->part_id, e->key_lo, gens, ngens, &store->spec, sift_f2_store_cut(store), oldest_fx, &res);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	sift_mem_trim_os();
@@ -570,15 +570,14 @@ compact_planned(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand
 				ngroups;
 	SiftPartDesc *parts;
 	SiftCompactGroup *groups;
+	SiftCompactCut cut = sift_f2_store_cut(store);
 
 	if (!sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &e))
 		return;
 	parts = sift_manifest_read_parts(rel, &e, &np);
-	groups = sift_compact_plan_rewrites(parts, np, before, nbefore, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), &ngroups);
-	for (int k = 0; k < ngroups && *rewrite_left > 0; k++)
-	{
+	groups = sift_compact_plan_rewrites_cut(parts, np, before, nbefore, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), &cut, &ngroups);
+	for (int k = 0; k < ngroups && *rewrite_left > 0; k++) {
 		uint64		written = compact_group(rel, store, &e, groups[k].gens, groups[k].n, groups[k].join, oldest_fx);
-
 		*rewrite_left -= Min(written, *rewrite_left);
 	}
 }

@@ -1,6 +1,6 @@
 # Native Columnar Tables (`sift_table`)
 
-`sift_table` is a PostgreSQL Table Access Method (TAM) that stores table data directly in Format Major 2 compressed columns — with no separate heap copy. In `pg_sift` 6.0, `sift_table` and `sift_col` are two thin skins over **one Format Major 2 storage engine**: every compression codec, skip index, scope, pre-aggregate, and `SiftAgg` execution path of a `sift_col` index works identically on a `sift_table`, with no adapter layer and 10 documented options (section 3).
+`sift_table` is a PostgreSQL Table Access Method (TAM) that stores table data directly in Format Major 2 compressed columns — with no separate heap copy. In `pg_sift` 6.0, `sift_table` and `sift_col` are two thin skins over **one Format Major 2 storage engine**: every compression codec, skip index, scope, pre-aggregate, and `SiftAgg` execution path of a `sift_col` index works identically on a `sift_table`, with no adapter layer and 11 documented options (section 3).
 
 ## 1. Choosing Between `sift_table` and `sift_col`
 
@@ -88,7 +88,7 @@ ALTER TABLE events_archive SET ACCESS METHOD sift_table;
 
 `ALTER TABLE ... SET ACCESS METHOD` rewrites the relation once under `AccessExclusiveLock` and rebuilds secondary indexes automatically.
 
-## 3. Per-Table Options (10 Options)
+## 3. Per-Table Options (11 Options)
 
 Because PostgreSQL table access methods do not yet support `WITH (...)` reloptions, per-table settings live in `sift.table_option_values` and are managed via SQL functions (preserved across `pg_dump` / `pg_restore`):
 
@@ -99,7 +99,7 @@ SELECT sift.table_reset_option('events_col', 'compression');
 SELECT * FROM sift.table_options('events_col');   -- every option: value in force, source, built-in default
 ```
 
-Ten options are documented: 5 core storage options, and 5 analytical options that share their names, grammar, and parser with the `sift_col` reloptions of the same name, so there is nothing new to learn. 5.1 had 17; the rest are automatic in 6.0. Projections, tiering, and TTL add **no options**: they are `sift.*` functions (sections 8 and 9).
+Eleven options are documented: 5 core storage options, and 6 analytical options that share their names, grammar, and parser with the `sift_col` reloptions of the same name, so there is nothing new to learn. 5.1 had 17; the rest are automatic in 6.0. Projections, tiering, and TTL add **no options**: they are `sift.*` functions (sections 8 and 9).
 
 **Core storage options**
 
@@ -120,13 +120,14 @@ Ten options are documented: 5 core storage options, and 5 analytical options tha
 | `preagg` | `''` (auto) | `auto`, `off`, `cube(...); rollup(...); calendar(...)` | Granule pre-aggregates ([ANALYTICS.md](ANALYTICS.md#3-pre-aggregates-preagg)) |
 | `sketches` | `''` | `'hll(col, ...); kll(col, ...)'` | Opt-in approximate sketches: `hll` for `sift.approx_count_distinct()`, `kll` for `sift.approx_percentile()` and `sift.approx_quantiles()` ([ANALYTICS.md](ANALYTICS.md#8-approximate-distinct-counts-siftapprox_count_distinct)) |
 | `skip_index` | `''` | `'col:bloom, col:trigram'` | Opt-in high-cardinality skip indexes; the others are automatic |
+| `time_slice` | `''` (off) | `'off'`, `'[N] day\|week\|month\|quarter\|year'` | Partition Format Major 2 parts into deterministic time epochs while keeping `key_order` sort order inside each epoch ([ANALYTICS.md](ANALYTICS.md#2-physical-sort-and-partitioning-key_order)) |
 
 ```sql
 SELECT sift.table_set_option('events_col', 'scope', 'tenant: member_id -> tenant_members(member_id, tenant_id)');
 SELECT sift.table_set_option('events_col', 'sketches', 'hll(user_id)');
 ```
 
-`sift.table_set_paths(tbl, col, spec)` is the deprecated spelling of the `paths` option for one `jsonb` column; it still works. `track_changes`, `projection`, and `vacuum_truncate` are `sift_col` reloptions with no `sift_table` counterpart: the table tracks its own changes natively, and `VACUUM` truncates reclaimed tail blocks by default. The 13 retired 5.1 options (`write_buffer_limit`, `wide_rows`, `inline_promote`, `async_promote`, `backpressure`, `hot_update`, `bulk_groups`, `dict_lookup`, `key_table`, and the four `auto_defrag_*` tuning options) are hidden and deprecated: `pg_dump` / `pg_restore` and `sift.table_reset_option` accept them silently, `sift.table_set_option` accepts them with a deprecation `NOTICE` so 5.1 scripts keep running, a Format Major 1 table keeps applying its stored values, and a Format Major 2 table ignores them. Any other unknown name raises an error that lists the 10 documented options.
+`sift.table_set_paths(tbl, col, spec)` is the deprecated spelling of the `paths` option for one `jsonb` column; it still works. `track_changes`, `projection`, and `vacuum_truncate` are `sift_col` reloptions with no `sift_table` counterpart: the table tracks its own changes natively, and `VACUUM` truncates reclaimed tail blocks by default. The 13 retired 5.1 options (`write_buffer_limit`, `wide_rows`, `inline_promote`, `async_promote`, `backpressure`, `hot_update`, `bulk_groups`, `dict_lookup`, `key_table`, and the four `auto_defrag_*` tuning options) are hidden and deprecated: `pg_dump` / `pg_restore` and `sift.table_reset_option` accept them silently, `sift.table_set_option` accepts them with a deprecation `NOTICE` so 5.1 scripts keep running, a Format Major 1 table keeps applying its stored values, and a Format Major 2 table ignores them. Any other unknown name raises an error that lists the 11 documented options.
 
 Changing an option on a populated table is online: existing parts adopt it as compaction rewrites them, and setting `key_order` prints a `NOTICE` saying so. `SELECT * FROM sift.maintain('events_col');` rewrites them now.
 

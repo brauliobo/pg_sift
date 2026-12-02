@@ -37,13 +37,27 @@ part_follows(const SiftPartDesc *a, const SiftPartDesc *b)
 	return (a->flags & b->flags & SIFT_PART_FLAG_UNKEYED) != 0 || memcmp(a->key_hi, b->key_lo, SIFT_BOUND_BYTES) < 0;
 }
 
-/* The side of the cut every row of the part is on: SIFT_PART_FLAG_TIME_HOT (newer) or _COLD; 0 when it straddles the cut, has no bounds or its bounds do not hold (a chain patches the time column) */
-static uint32
-part_side(const SiftPartDesc *p, const SiftCompactCut *cut, bool bounds_hold)
+/* When N-epoch time_slice is active and a part has non-NULL bounds, verify no granule mixes NULLs in the cut time column. */
+static bool
+has_mixed_time_nulls(Relation rel, const SiftPartDesc *d, SiftPart *part, const SiftPartSpec *spec, const SiftCompactCut *cut)
 {
-	if (!bounds_hold || !(p->flags & (cut->slot == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1)))
-		return 0;
-	return p->time_min[cut->slot] >= cut->at ? SIFT_PART_FLAG_TIME_HOT : p->time_max[cut->slot] < cut->at ? SIFT_PART_FLAG_TIME_COLD : 0;
+	uint64		zlen = 0;
+	const SiftZone *zones;
+	int			tc = spec->time_cols[cut->slot] - 1;
+
+	if (tc < 0 || d->time_min[cut->slot] > d->time_max[cut->slot])
+		return false;
+	zones = sift_part_read_section(rel, part, SEC_ZONES, &zlen);
+	if (zones == NULL)
+		return true;
+	for (uint32 g = 0; g < part->hdr.ngranules; g++)
+		if (zones[(Size) tc * part->hdr.ngranules + g].nnull > 0)
+		{
+			pfree((void *) zones);
+			return true;
+		}
+	pfree((void *) zones);
+	return false;
 }
 
 /* The vectors of the parts joined, their granule numbers shifted, written for the new part; the deleters older than the horizon are made plain (res->stripped) */
@@ -73,8 +87,9 @@ static bool
 join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon, SiftExtent **rel_ext, int *nrel,
 		   SiftCompactResult *res, SiftPartDesc *out)
 {
-	bool		split = spec->time_cols[cut->slot] > 0 && cut->at != PG_INT64_MIN;
-	uint32		side = split ? part_side(at[0], cut, bounds_hold) : 0;
+	bool		split = sift_epoch_cut_splits(cut, spec);
+	int64		ep0 = 0;
+	uint32		side;
 	uint32		tier0 = at[0]->flags & (SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_TIME_COLD);
 	bool		freeze = n == 1 && can_freeze(at[0], horizon);
 
@@ -87,20 +102,25 @@ join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const S
 			   *nrows = palloc(n * sizeof(uint64)),
 			   *ndead = palloc(n * sizeof(uint64));
 
-	if (split && side == 0)
+	if (split && !sift_epoch_of_part(at[0], cut, bounds_hold, &ep0))
 		return false;
+	side = split ? sift_epoch_part_flag(cut, ep0) : 0;
 	qsort(at, n, sizeof(SiftPartDesc *), by_key);
 	for (int i = 0; i < n; i++)
 	{
 		uint32		tier = at[i]->flags & (SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_TIME_COLD);
+		int64		ep = 0;
 
-		if ((i > 0 && !part_follows(at[i - 1], at[i])) || (split && part_side(at[i], cut, bounds_hold) != side) ||
-			(split && cut->tier ? tier != 0 && tier != side : tier != tier0))
+		if ((i > 0 && !part_follows(at[i - 1], at[i])) ||
+			(split && (!sift_epoch_of_part(at[i], cut, bounds_hold, &ep) || ep != ep0)) ||
+			(split && cut->tier && cut->at != PG_INT64_MIN ? tier != 0 && tier != side : tier != tier0))
 			return false;
 		sorted[i] = *at[i];
-		sorted[i].flags = (sorted[i].flags & ~(SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_TIME_COLD)) | (cut->tier ? side : 0);
+		sorted[i].flags = (sorted[i].flags & ~(SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_TIME_COLD)) | side;
 		src[i] = sift_part_open(rel, at[i]->header_blk, at[i]->part_gen, (uint32) part_id);
 		src[i]->io_mode = SIFT_IOS_MAINT_SEQ;
+		if (split && cut->epoch_kind != SIFT_EPOCH_NONE && has_mixed_time_nulls(rel, at[i], src[i], spec, cut))
+			return false;
 		level = Max(level, at[i]->level);
 		nrows[i] = at[i]->nrows;
 		ndead[i] = at[i]->ndead;

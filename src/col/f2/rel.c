@@ -243,6 +243,13 @@ sift_f2_rel(Relation index)
 	time_leaves(f, r->schema);
 	if (r->nscope > 0 && sift_scope_time_leaf(r->schema->cols, n) >= 0)
 		f->spec.time_col = sift_scope_time_leaf(r->schema->cols, n) + 1;
+	{
+		const char *ts = sift_col_options_time_slice(index);
+		const char *terr = sift_epoch_parse(ts, &f->epoch_kind, &f->epoch_mult);
+
+		if (terr != NULL)
+			sift_col_option_error("time_slice", ts, terr);
+	}
 	MemoryContextSwitchTo(old);
 	r->f2 = f;
 	return f;
