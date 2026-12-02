@@ -150,6 +150,7 @@ tap-shell-compat/upgrade/check	11	11	11	11
 tap-shell-table/f2/multitenant_scale	11	11	11	11
 tap-table/basic	9	8	11	10
 difftest-fuzz-having	10	10	10	10
+f2-perf-gate	10	10	10	10
 tap-shell-agg/leaf_stats_shared	10	10	10	10
 tap-shell-bm25/index/build_crash	9	10	8	10
 tap-shell-bm25/store/concurrency	10	10	10	10

@@ -10,6 +10,8 @@ dev-check:
 	scripts/lint.sh complexity memory locks capacity file-size neutral format-isolation
 check-scaling-ops:
 	scripts/check/scaling-ops.sh
+f2-perf-gate:
+	scripts/run/f2-perf-gate.sh
 pg-assert:
 	nice scripts/build/pg-assert.sh $(if $(PG_ASSERT_MAJOR),--major $(PG_ASSERT_MAJOR))
 pg-valgrind:
