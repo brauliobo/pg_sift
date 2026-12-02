@@ -58,7 +58,7 @@
 #include "core/xid_cache.h"
 
 #define F2_TID_BATCH_GRANULES		1024
-#define CIC_SNAPSHOT_WARN_MS		5000
+#define CIC_SNAPSHOT_LOG_MS		5000
 
 #ifdef SIFT_TESTING
 typedef struct VacStatsAccum
@@ -712,9 +712,9 @@ offer_slab(Relation rel, const SiftPartitionEntry *e, const SiftPartSpec *spec, 
 	return live;
 }
 
-/* Emit a proactive WARNING if any backend holds an older snapshot long enough to stall WaitForOlderSnapshots. */
+/* Log the backends whose snapshot is old enough to stall WaitForOlderSnapshots: the wait of a concurrent build is normal, so it goes to the server log, as log_lock_waits does */
 static void
-warn_older_snapshots(const char *phase)
+log_older_snapshots(const char *phase)
 {
 	TransactionId limit_xmin = ActiveSnapshotSet() ? GetActiveSnapshot()->xmin : TransactionXmin;
 	VirtualTransactionId *vxids;
@@ -733,36 +733,14 @@ warn_older_snapshots(const char *phase)
 	now = GetCurrentTimestamp();
 	for (int i = 0; i < nvxids; i++)
 	{
-		int			pid = 0;
-		TimestampTz xact_start = 0;
-		char		app[NAMEDATALEN];
+		const PgBackendStatus *s = vxids[i].procNumber != INVALID_PROC_NUMBER ? pgstat_get_beentry_by_proc_number(vxids[i].procNumber) : NULL;
 
-		app[0] = '\0';
-		if (vxids[i].procNumber != INVALID_PROC_NUMBER && MyBEEntry != NULL)
-		{
-			const PgBackendStatus *s = &MyBEEntry[vxids[i].procNumber - MyProcNumber];
-			int			before,
-						after;
-
-			do
-			{
-				pgstat_begin_read_activity(s, before);
-				pid = s->st_procpid;
-				xact_start = s->st_xact_start_timestamp;
-				if (s->st_appname != NULL)
-					strlcpy(app, s->st_appname, sizeof(app));
-				pgstat_end_read_activity(s, after);
-				CHECK_FOR_INTERRUPTS();
-			} while (!pgstat_read_activity_complete(before, after));
-		}
-		if (pid > 0 && xact_start != 0 && TimestampDifferenceExceeds(xact_start, now, CIC_SNAPSHOT_WARN_MS))
-		{
-			long		age_s = (long) ((now - xact_start) / USECS_PER_SEC);
-
-			ereport(WARNING, (errmsg("CIC %s WaitForOlderSnapshots may block on PID %d (vxid %d/%u, app=%s, age=%lds)",
-									 phase, pid, vxids[i].procNumber, vxids[i].localTransactionId,
-									 app[0] ? app : "-", age_s)));
-		}
+		if (s != NULL && s->st_procpid > 0 && s->st_xact_start_timestamp != 0 &&
+			TimestampDifferenceExceeds(s->st_xact_start_timestamp, now, CIC_SNAPSHOT_LOG_MS))
+			ereport(LOG, (errmsg("CIC %s WaitForOlderSnapshots may block on PID %d (vxid %d/%u, app=%s, age=%lds)",
+								 phase, s->st_procpid, vxids[i].procNumber, vxids[i].localTransactionId,
+								 s->st_appname != NULL && s->st_appname[0] ? s->st_appname : "-",
+								 (long) ((now - s->st_xact_start_timestamp) / USECS_PER_SEC))));
 	}
 	pfree(vxids);
 }
@@ -773,7 +751,7 @@ scope_validated(Relation rel)
 {
 	Relation	heap = table_open(rel->rd_index->indrelid, AccessShareLock);
 
-	warn_older_snapshots("scope journal validation");
+	log_older_snapshots("scope journal validation");
 	sift_scope_journals_validate();
 	SIFT_F2_GATE(SIFT_COL_GATE_FILL);
 	sift_f2_progress_scopes(heap, rel);
@@ -928,7 +906,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 		SIFT_TEST_GATE(sift_test_build_gate, 20);
 		if (sift_f2_scoped(rel))
 			scope_validated(rel);
-		warn_older_snapshots("validation");
+		log_older_snapshots("validation");
 	}
 	sift_horizon_vacuum_read_end(rel);
 	sift_errctx_pop(&ctx);

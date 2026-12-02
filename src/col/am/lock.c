@@ -53,7 +53,7 @@ sift_col_drain_writers(Oid relid, LOCKMODE mode)
 		}
 		if (count > shown)
 			appendStringInfo(&buf, ", and %d more", count - shown);
-		ereport(WARNING, (errmsg("waiting for %d active writer(s) on %s: %s", count, sift_rel_label(relid), buf.data)));
+		ereport(LOG, (errmsg("waiting for %d active writer(s) on %s: %s", count, sift_rel_label(relid), buf.data)));
 		pfree(buf.data);
 	}
 	pfree(conflicts);
