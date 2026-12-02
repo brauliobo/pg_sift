@@ -2,7 +2,6 @@
 -- containment operators (col/shape.c) as values of the subtype: NULL for a NULL range, an empty range and an infinite bound, the date infinity as written. A column with a bound
 -- too large for a lane (an int8 near its limits, a timestamp infinity) is read from the image: the scan evaluates the function on the stored range. Each statement is run
 -- with the scan on and off; `scan` says the aggregate is in the scan, `same` that the rows are those of sift off. The tables are too small for the scan to win on cost.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
@@ -84,4 +83,3 @@ SELECT q.sql AS statement, c.* FROM q, LATERAL value_check(q.sql) c ORDER BY q.o
 
 DROP FUNCTION value_check(text), rows_md5(text);
 DROP TABLE q, rg, rgf;
-DROP EXTENSION pg_sift;

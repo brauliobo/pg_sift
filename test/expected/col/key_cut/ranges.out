@@ -3,7 +3,6 @@
 -- nothing is due after the build, the rows are the heap's for every kind of leaf (NULL keys, text, numeric, float, boolean, date, an array), and a build that
 -- the temp_file_limit or the disk does not allow is refused before it starts to write them (the testing setting sift.test_col_build_runs_overlap writes the runs of the
 -- table's order, as a key that is not a number does, to show what the ranges are against).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
 SET sift.test_create_format1 = on;
@@ -236,4 +235,3 @@ RESET sift.test_col_segment_kb;
 DROP TABLE kr;
 DROP FUNCTION kr_same(), kr_units(regclass);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

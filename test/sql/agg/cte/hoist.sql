@@ -2,7 +2,6 @@
 -- computes something (the keys with the most rows: two aggregates of the table) would then run once per copy: it becomes a CTE of the same WITH,
 -- which PostgreSQL computes once. Only an IN sub-select that reads nothing of the query around it moves; the CTEs it reads (periods) stay the ones
 -- of the WITH. The rows are the normal plan's.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
@@ -67,4 +66,3 @@ DROP TABLE ht;
 DROP TABLE events;
 DROP FUNCTION differences(text), plan_nodes(text), series_query(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

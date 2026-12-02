@@ -1,6 +1,5 @@
 -- sift_col over char(n), bpchar (char without a length) and name: the values read back from the index are the heap's, the aggregate
 -- plans over them give the plain plan's results, and the bpchar leaf is never used by a pushed predicate or group.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the segments and leaves read here are Format 1.
@@ -130,4 +129,3 @@ DROP TABLE ch, ch_q;
 DROP FUNCTION chars_rows, chars_pushed;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

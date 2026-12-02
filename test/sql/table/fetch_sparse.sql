@@ -1,6 +1,5 @@
 -- Fetching a row of a column group by its TID bisects the page directory of the unit (docs/COL-TAM.md): the rows are found, and the ones deleted,
 -- updated or vacuumed away are not, in units with gaps in their pages (a sparse page keeps a bitmap of its offsets), across several superblocks or granules
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SELECT current_setting('sift.test_limits', true) IS NOT NULL
     AND NOT current_setting('sift.test_create_format1', true)::bool AS small_granules \gset
@@ -41,4 +40,3 @@ RESET enable_seqscan;
 RESET enable_bitmapscan;
 SELECT (SELECT count(*) FROM t) = (SELECT count(*) FROM h) AS same_rows;
 DROP TABLE t, h;
-DROP EXTENSION pg_sift;

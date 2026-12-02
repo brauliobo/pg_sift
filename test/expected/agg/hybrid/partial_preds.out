@@ -2,7 +2,6 @@
 -- quals of the OR form keep a conjunct the predicate of the store implies, since the matches of the text index the store does not hold are read past it. Every result is compared with the
 -- same query that the hybrid node refuses (a volatile qual is added), and the node is read from EXPLAIN.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 CREATE TABLE pp_text (id int PRIMARY KEY, tenant int NOT NULL, category int NOT NULL, body text NOT NULL);
 INSERT INTO pp_text SELECT i, i % 3, i % 20, concat_ws(' ', CASE WHEN i % 500 = 0 THEN 'rareterm' END, 'tok' || i % 11) FROM generate_series(1, 20000) i;
 CREATE INDEX pp_text_body ON pp_text USING sift (body) WHERE tenant = 1;
@@ -64,4 +63,3 @@ SELECT q, c.* FROM (VALUES
 
 DROP TABLE pp_text, pp_col;
 DROP FUNCTION pp_node(text), pp_cmp(text);
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- A participant of the parallel Sift Aggregate counts the states of its generic aggregates (min of a text) in what it holds: past its share of work_mem it hands its groups to the partitions
 -- after a batch, not once at the end of its scan, and the answer is still the heap's.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers = 8;
 SET parallel_setup_cost = 0;
@@ -32,4 +31,3 @@ RESET sift.enable_agg;
 RESET work_mem;
 DROP FUNCTION exported_per_batch(text);
 DROP TABLE par, facts;
-DROP EXTENSION pg_sift;

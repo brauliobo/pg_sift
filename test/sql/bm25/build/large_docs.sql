@@ -2,7 +2,6 @@
 -- of 1 GB at most, so three documents of 360 MB (out of line, compressed in the heap) failed the build.
 -- Each document larger than what a build buffers (a quarter of its memory, at most 256 MB; sift.test_page_text
 -- lowers it to 1 MB) is analyzed on its own: three documents of 3.7 MB take less memory than their text.
-CREATE EXTENSION pg_sift;
 SET max_parallel_maintenance_workers = 0;
 SET sift.test_page_text = 1048576;
 
@@ -21,4 +20,3 @@ SELECT id FROM ld WHERE body @@> 'w2' ORDER BY id;
 SELECT count(*) AS docs FROM ld WHERE body @@> 'internationalization localization';
 
 DROP TABLE ld;
-DROP EXTENSION pg_sift;

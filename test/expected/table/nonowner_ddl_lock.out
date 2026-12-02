@@ -1,6 +1,5 @@
 -- ALTER TABLE, RENAME COLUMN and SET SCHEMA of a sift_table by a role that does not own it fail on the right to the statement before they wait for the lock of
 -- the table: a role with USAGE on the schema alone cannot queue an ACCESS EXCLUSIVE lock behind the readers of the table and block every query after it
-CREATE EXTENSION pg_sift;
 \set VERBOSITY terse
 SET client_min_messages = warning;
 DROP ROLE IF EXISTS sift_nol_other;
@@ -44,4 +43,3 @@ SELECT attname FROM pg_attribute WHERE attrelid = 'nol.facts'::regclass AND attn
 
 DROP SCHEMA nol CASCADE;
 DROP ROLE sift_nol_other;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- sift.drop_parts_before: the sealed parts whose newest row is older than the cutoff leave the table at once; a part that spans the cutoff stays whole; the arguments are checked. Every check prints t.
 -- One part for each day: a day is inserted and sealed by its own VACUUM (FREEZE), each in a transaction of its own (a young cluster freezes nothing else). Run: psql -X -v ON_ERROR_STOP=1 -f this file, on a build with sift_table and sql/17-drop-parts.sql.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 -- a testing build creates Format 1 relations unless told otherwise; a release build has no such setting
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 CREATE TABLE dp (id int, at timestamptz NOT NULL, payload text) USING sift_table WITH (autovacuum_enabled = false);
@@ -120,4 +119,3 @@ SELECT raises($$SELECT * FROM sift.drop_parts_before('dp', now(), 'payload')$$) 
 
 DROP TABLE dp, dp_heap, dp_nottime;
 DROP FUNCTION raises(text);
-DROP EXTENSION pg_sift;

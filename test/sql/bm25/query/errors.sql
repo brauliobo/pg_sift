@@ -1,5 +1,4 @@
 -- SiftQL errors: precise 1-based character positions, syntax vs limit codes
-CREATE EXTENSION pg_sift;
 \set VERBOSITY terse
 
 SELECT sift.parse_query('a OR (b');
@@ -86,4 +85,3 @@ SELECT q, perr(q) FROM (VALUES
 DROP TABLE qe;
 DROP FUNCTION ferr;
 DROP FUNCTION perr;
-DROP EXTENSION pg_sift;

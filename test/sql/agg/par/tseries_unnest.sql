@@ -2,7 +2,6 @@
 -- thread table holds (the groups go to the partitions of the threads, not to the scan), and LATERAL unnest with two keys (text among them), COUNT(col) and SUM(col) of columns with NULLs, and
 -- COUNT(element) of arrays with NULL elements (the NULLs are counted by the threads). Every query is run with the node on 4 threads and with the aggregate scan off, and the sorted rows are compared;
 -- the first word says they agree, the second that the plan is the node's, the third that the answer is not empty.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 3;
 SET jit = off;
@@ -76,4 +75,3 @@ SELECT * FROM check_par('count of the text element, NULL elements', $q$ SELECT f
 SELECT * FROM check_par('a group for every row and element', $q$ SELECT f.id, t, count(*) FROM un2_t f CROSS JOIN LATERAL unnest(f.tags) AS u(t) WHERE f.id <= 20000 GROUP BY 1, 2 $q$);
 DROP FUNCTION check_par(text, text), par_rows(text, bool);
 DROP TABLE hc_t, hd_t, un2_t;
-DROP EXTENSION pg_sift;

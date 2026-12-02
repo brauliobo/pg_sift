@@ -1,5 +1,4 @@
 -- The key cuts of a sift_col index. The tests that were one file each, one segment for each, each in a schema of its own with the settings reset between them; every segment runs as its test did.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
 SET sift.test_create_format1 = on;
@@ -289,4 +288,3 @@ RESET client_min_messages;
 -- <<< col_key_cut_second
 
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

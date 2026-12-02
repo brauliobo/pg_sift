@@ -1,7 +1,6 @@
 -- A fetch by address after the deletes of a transaction were folded into the deletion vector of a part, in the backend that wrote them: the granules it cached
 -- before the commit were decoded under an older pin of the part and must not answer for its new deletion vector. A row deleted, inserted again and deleted
 -- again by three MERGEs of one transaction is gone for the index, the bitmap and the scan of the table, as on the heap twin.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET client_min_messages = warning;
 CREATE TABLE t (k text PRIMARY KEY, tenant int NOT NULL, amount int NOT NULL) PARTITION BY HASH (k);
@@ -43,4 +42,3 @@ RESET enable_indexscan;
 SELECT count(*) AS deleted_row_left FROM t_p0 WHERE k = 'c3021';
 DROP TABLE t, h;
 DROP FUNCTION merge3(regclass), points(regclass);
-DROP EXTENSION pg_sift;

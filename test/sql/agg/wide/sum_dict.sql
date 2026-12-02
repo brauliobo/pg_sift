@@ -1,7 +1,6 @@
 -- sum and avg of a numeric without a precision (or of more than 18 digits) are added from the entries of the unit's dictionary: the integer and scale of an
 -- entry are decoded once, a row adds them. Every statement is run with the scan forced and with sift.enable_agg = off and the results compared as text, so
 -- that the display scale (the largest scale of the rows added) is compared too.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET work_mem = '256MB';
 SET default_statistics_target = 10000;
@@ -203,4 +202,3 @@ SELECT n, answer(q, true) = answer(q, false) AS same_answer FROM ushapes ORDER B
 
 DROP FUNCTION answer(text, bool), used(text), rnum(int, int), in_workers(text), same_rows(text), scan_workers(text);
 DROP TABLE shapes, s, rs, wp, wshapes, wu, ushapes;
-DROP EXTENSION pg_sift;

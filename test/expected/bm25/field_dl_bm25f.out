@@ -4,7 +4,6 @@
 -- with dl_f the tokens of the field in the doc and avgdl_f their average over the live docs. The score of sift is compared with that formula computed in
 -- SQL from the tokens of the live rows, for a built segment, the write buffer, a promoted one, vacuumed docs, a merge, and a segment of format 4 (which has
 -- no field lengths: its docs score the length of the whole text) that a merge rewrites as format 9.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.async_maintenance = off;
 CREATE FUNCTION sections(title text, body text) RETURNS text LANGUAGE sql IMMUTABLE AS
@@ -272,4 +271,3 @@ DROP TABLE bf, bl, bn;
 DROP FUNCTION bf_words(int, int), sections(text, text), bf_ref(text, text, text, bool), bf_sift(text, text), bf_diff(text, text, text, bool),
 	bf_all(text, bool);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

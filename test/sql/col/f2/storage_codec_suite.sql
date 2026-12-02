@@ -1,5 +1,4 @@
 -- Format major 2. The tests that were one file each, one segment for each, each in a schema of its own with the settings reset between them; every segment runs as its test did.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 -- >>> format2_build_runs
@@ -699,4 +698,3 @@ RESET client_min_messages;
 -- <<< format2_compressed_skip
 
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

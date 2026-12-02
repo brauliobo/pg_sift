@@ -1,7 +1,6 @@
 -- A Sort of many rows over the groups of a scan is done by a Sift Sort node: the distinct values of each sort key are sorted once with the comparator of the key
 -- (its sort operator, collation and nulls order), and the rows by the ranks. The rows come out in the order of the Sort they replace, for text, numeric, float, date
 -- and expression keys, DESC, NULLS FIRST and LAST, ties, a scroll cursor read backwards, a merge join, a rescan, with workers, and the Sort under a Limit stays.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET work_mem = '256MB';
 
@@ -155,4 +154,3 @@ DROP TABLE r_q2;
 DROP TABLE rc;
 DROP COLLATION r_ci;
 DROP TABLE r;
-DROP EXTENSION pg_sift;

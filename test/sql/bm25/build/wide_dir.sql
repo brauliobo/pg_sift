@@ -1,7 +1,6 @@
 -- CREATE INDEX keeps segment count within max_segments when lim.df allows, spills into wide
 -- chained directories beyond max_segments (and > 1024) when lim.blob/lim.dict requires it,
 -- and repetitive-token positions=on merges verify cleanly.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_maintenance_workers = 0;
 
@@ -77,4 +76,3 @@ SELECT sift.verify('items_pos_idx', true);
 SELECT count(*) = 1000 AS phrase_all_match FROM items WHERE body @@> '"rep rep rep"';
 
 DROP TABLE items, docs, ref;
-DROP EXTENSION pg_sift;

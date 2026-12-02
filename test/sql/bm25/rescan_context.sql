@@ -2,7 +2,6 @@
 -- the context of the scan, which deletes the contexts made inside it. The recheck context stood in it, and the next recheck (the phrase of the second row)
 -- worked in a context that was gone, which another context took the place of (the stem memo of the backend, reset by a recheck: a crash in the first
 -- statement of a backend, test/t/bm25/cold_stems.sh).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 CREATE TABLE pd (id int PRIMARY KEY, body text);
 INSERT INTO pd
@@ -19,4 +18,3 @@ FROM unnest(ARRAY['"Hund und Katze"', '"Katze die Straße"', 'Haus', '"Kinder la
 SELECT q, (SELECT count(*) FROM pd WHERE body @@> q) = (SELECT count(*) FROM pd WHERE to_tsvector('german', body) @@ phraseto_tsquery('german', btrim(q, '"'))) AS same
 FROM unnest(ARRAY['"Hund und Katze"', '"Katze die Straße"', '"Kinder laufen"']) q;
 DROP TABLE pd;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The scan of an index with a scope (WITH (scope = 'key: fk -> relation(member, scope_key)')) reads one scope key of the join to the scope relation from the scope summary, with the changes since it
 -- (a write buffer, deleted facts, pairs that changed), or the join when the summary is not exact for the snapshot (a journal that does not vouch for it); EXPLAIN says which (Scope Source). Every
 -- statement is md5 equal through the scope node, through sift with sift.agg_scope off and through the normal plan, in each state.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -122,4 +121,3 @@ SELECT * FROM phase();
 DROP TABLE small_events, small_scope;
 DROP TABLE shapes, events, tenant_scope;
 DROP FUNCTION phase(), scope_run(text);
-DROP EXTENSION pg_sift;

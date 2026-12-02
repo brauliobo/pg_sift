@@ -1,7 +1,6 @@
 -- A read of a scope key whose members got or lost pairs since the scope summary: members that have a pair now (a restore, a new pair) are changes since the summary, for an index whose parts are
 -- cut by the member and for one cut by time (every part holds rows of every member). Every read is md5 equal through the scope node, through sift with sift.agg_scope off and through the normal
 -- plan, and says how the node read it (Scope Source and Summary Coverage), through random edits of the pairs and the facts too.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -143,4 +142,3 @@ SELECT reads, mismatches, scope_reads > 0 AS some_scope_reads FROM fuzz_result;
 
 DROP TABLE fuzz_result, facts_member, facts_time, membership;
 DROP FUNCTION probe(int), scope_run(text, int);
-DROP EXTENSION pg_sift;

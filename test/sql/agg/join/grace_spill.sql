@@ -1,6 +1,5 @@
 -- The partitions of a Sift Hash Join that spilled are joined at the first level when their build files fit the budget: four times the rows write four times the bytes, not more.
 -- The spill check reads the join directly. The grouped query also checks the planner’s aggregate path against PostgreSQL.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET work_mem = '1MB';
@@ -35,4 +34,3 @@ RESET sift.agg_force;
 
 DROP TABLE gs_f32768, gs_d32768, gs_f131072, gs_d131072;
 DROP FUNCTION gs_tables(int), gs_spilled(int);
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- count(DISTINCT x) with a great deal of hash memory: the exact set holds every pair of a column of repeats and of a column of unique values in memory,
 -- with no spill. The counts are the plain plan's for both.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 -- the superblocks a parallel build gives each segment depend on which participant reads which blocks, so the share of order chunks that come out compact (the advice) varies from run to run
@@ -27,4 +26,3 @@ SELECT (SELECT count(*) FROM got) AS groups, (SELECT count(*) FROM (SELECT * FRO
        (SELECT count(*) FROM (SELECT * FROM want EXCEPT SELECT * FROM got) x) AS extra, (SELECT max(r) FROM got) AS repeats, (SELECT max(u) FROM got) AS uniques;
 DROP FUNCTION spills_of(text);
 DROP TABLE got, want, ev;
-DROP EXTENSION pg_sift;

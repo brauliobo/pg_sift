@@ -1,7 +1,6 @@
 -- The unique btree that defines the pairs of a scope is recorded when the scope segments are written (the index depends on it) and is the one every read uses: a btree made or rebuilt
 -- afterwards does not change which rows are pairs under segments already written. CREATE INDEX and REINDEX choose it (the lowest oid of those that qualify) and say which in a NOTICE;
 -- ALTER INDEX leaves it. Two plain unique btrees on the same columns have the same pairs, so what shows is the dependency.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -75,4 +74,3 @@ SELECT try('DROP INDEX pairs_b') AS drop_not_recorded;
 DROP TABLE facts, pairs;
 DROP FUNCTION group_read(int), try(text), edges();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

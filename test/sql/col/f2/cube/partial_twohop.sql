@@ -2,7 +2,6 @@
 -- summary only when the rows it reads from the pairs relation are those rows: it states the predicate and the key it binds (or the keys of an array), and adds no other condition. The scope of two paths
 -- (the grants a tenant has on a member and on the groups of the member) is written as a UNION of the two paths, or as a LEFT JOIN with COALESCE and DISTINCT over the polymorphic table; the facts may be
 -- in a partial index of their live rows. Each statement is asked of the summary and of the join as written, after the build and after each change of the pairs, and the two answers are compared.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -102,4 +101,3 @@ DROP OWNED BY s48_reader;
 DROP ROLE s48_reader;
 DROP TABLE events, facts, grants, links, memberships;
 DROP FUNCTION left_shape(integer), one_path(), same(text), two_paths(), union_shape(integer, text);
-DROP EXTENSION pg_sift;

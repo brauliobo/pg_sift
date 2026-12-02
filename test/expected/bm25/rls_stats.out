@@ -2,7 +2,6 @@
 -- Two tables hold the same visible rows (20 documents with "needle" owned by the role); the hidden rows of one repeat "needle" 3,000 times
 -- and those of the other never do. Before the scan and the match estimate learned to keep out of a relation with security quals, the
 -- statistics of the whole index made the plan, the estimated rows and the scores of the two tables differ for the role.
-CREATE EXTENSION pg_sift;
 \set VERBOSITY terse
 CREATE ROLE sift_t_rls;
 GRANT USAGE ON SCHEMA sift TO sift_t_rls;
@@ -168,4 +167,3 @@ DROP FUNCTION rls_plan(text);
 DROP TABLE rls_a, rls_b, rls_pt, rls_inh, rls_inh_c;
 DROP OWNED BY sift_t_rls;
 DROP ROLE sift_t_rls;
-DROP EXTENSION pg_sift;

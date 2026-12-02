@@ -2,7 +2,6 @@
 -- index state (the pushdown reads the index metadata and the zone sample while it plans, and a statement with a shared CTE is planned twice).
 -- Between PREPARE and EXECUTE: ALTER INDEX, REINDEX, a new write buffer, DROP and CREATE of the index with other columns, a table rewrite
 -- and DDL on the joined table. Every step compares the plan shape and the rows with sift.enable_agg = off.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 -- the table is small: page costs that keep the btree and bitmap plans from looking cheap as well
@@ -116,4 +115,3 @@ SELECT * FROM chk('rollback');
 
 DROP FUNCTION chk(text), diff_of(text), plan_of(text);
 DROP TABLE events, dims;
-DROP EXTENSION pg_sift;

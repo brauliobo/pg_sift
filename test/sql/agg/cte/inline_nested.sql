@@ -2,7 +2,6 @@
 -- select from the table itself: here it unnests the rows of another CTE of the same WITH (which PostgreSQL inlines, one query reads it), and that one
 -- selects from the table. The shared CTE is still a shared CTE over the table, so the arms are scans and the rows are the normal plan's. An explicit
 -- MATERIALIZED is planned both ways like the default (agg_cte_materialized): sift may compute a MATERIALIZED CTE as scans of the index, once for each aggregate that reads it, when they cost less than the shared copy; the rows are the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
@@ -55,4 +54,3 @@ SELECT differences(series_query('')) AS default_differences, differences(series_
 DROP TABLE dims, events;
 DROP FUNCTION differences(text), plan_nodes(text), series_query(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

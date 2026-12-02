@@ -1,6 +1,5 @@
 -- Keyword facets: sift.facets() counts per value of a keyword index equal GROUP BY count(*) over the
 -- rows the query matches, through updates, deletes, VACUUM, segment maintenance and write buffer rows
-CREATE EXTENSION pg_sift;
 -- testing builds also exercise bitmap (GROUPED) postings for the larger values; the pad spreads the rows over several superblocks
 SELECT current_setting('sift.grouped_min_df', true) IS NOT NULL AS testing \gset
 \if :testing
@@ -437,5 +436,4 @@ DROP TABLE d;
 DROP FUNCTION fac_summary(text), fac_all(regclass, text), fac_actual(regclass, text, int, bool),
 	fac_expected(text, regclass, text, int, bool);
 ERROR:  function fac_expected(text, regclass, text, integer, boolean) does not exist
-DROP EXTENSION pg_sift;
 DROP FUNCTION fac_actual(regclass,text,integer,boolean), fac_all(regclass,text), fac_expected(text,regclass,text,boolean), fac_summary(text);

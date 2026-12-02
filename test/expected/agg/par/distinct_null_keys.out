@@ -1,5 +1,4 @@
 -- count(DISTINCT text) of groups of two integer keys, some of them NULL, with workers: the values of a group reach the worker that owns its other aggregates, so each group is one row
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 CREATE TABLE facts (id int, a int, b int, k text) WITH (autovacuum_enabled = false);
 INSERT INTO facts SELECT i, CASE WHEN i % 13 = 0 THEN NULL ELSE i % 50 END, CASE WHEN i % 11 = 0 THEN NULL ELSE i % 7 END, 'k' || i % 3
@@ -47,4 +46,3 @@ SELECT n, name, par_scan(q) AS workers, diff_rows(q) AS rows_off FROM shapes ORD
 
 DROP FUNCTION par_scan(text), diff_rows(text);
 DROP TABLE facts, shapes;
-DROP EXTENSION pg_sift;

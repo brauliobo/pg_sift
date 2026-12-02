@@ -2,7 +2,6 @@
 -- far more than they do (a FULL JOIN of the two on a key the planner cannot estimate, a window over its rows, 100 rows assumed for each call of a
 -- set-returning function): it is the same in both plans, so it is not what decides the choice. Here the arms are a spine of buckets joined to the
 -- rows of the CTE by a jsonb array of keys, the two documents of each row aggregated as two series, and the series combined with a window.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 CREATE TABLE events (id int PRIMARY KEY, parent_id int NOT NULL, ts date NOT NULL, metrics jsonb NOT NULL, payload jsonb);
@@ -75,4 +74,3 @@ SELECT differences(series_query('')) AS shared_cte_differences, differences(seri
 
 DROP FUNCTION differences, scan_nodes, series_query;
 DROP TABLE events, dims;
-DROP EXTENSION pg_sift;

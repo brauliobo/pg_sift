@@ -1,6 +1,5 @@
 -- The docs a statement inserts are staged and written together (bm25/wbuf.c): the statement after them, a trigger, a rolled back subtransaction or transaction, a
 -- REINDEX or TRUNCATE of the same transaction and a lost ON CONFLICT leave the index as the heap says, and a read of an open buffer of 2,000 docs writes no WAL
-CREATE EXTENSION pg_sift;
 CREATE TABLE st (id serial PRIMARY KEY, body text);
 CREATE INDEX st_idx ON st USING sift (body);
 SET enable_seqscan = off;
@@ -120,4 +119,3 @@ SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), :'l0') AS read_wal_bytes;
 SELECT sift.verify('st_idx', true);
 DROP FUNCTION st_counts(), st_seen();
 DROP TABLE st, seen;
-DROP EXTENSION pg_sift;

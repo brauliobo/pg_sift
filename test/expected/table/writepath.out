@@ -5,7 +5,6 @@
 -- The directory limit is lowered here (a testing setting) so that a few write buffers of 32 kB are enough to reach the pressure.
 -- Each one-kilobyte row contributes to pressure on the 32 kB write buffers.
 -- Every statement runs on a heap twin as well: the answers must be the same in every state.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.test_create_format1 = on;
 SET sift.test_limits = 'tbl_wbuf_min_kb=32';
@@ -1512,4 +1511,3 @@ DROP FUNCTION digest(regclass), same(regclass, regclass), differ(regclass, regcl
 	upsert_all(regclass, int, int, bool), drain(refcursor), take(refcursor, int), tr_fn(),
 	plan_sql(text, regclass), plan_ref(text), plan_settings(text), plan_node(text), plan_run(regclass, text, bool), agree(regclass, regclass), plans(regclass);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

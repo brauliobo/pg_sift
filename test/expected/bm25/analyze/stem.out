@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 -- Snowball English (Porter2), from the published algorithm's examples
 SELECT w, (SELECT string_agg(token, ' ') FROM sift.tokenize(w, stemmer => 'en')) AS stem
   FROM unnest(ARRAY[
@@ -281,4 +280,3 @@ SELECT count(*) FROM sift.tokenize('running', stemmer => '');
 SELECT * FROM sift.tokenize('x', stemmer => 'klingon');
 ERROR:  unknown sift stemmer "klingon"
 HINT:  Valid stemmers are "en", "none" and the names of text search configurations (with their schema unless they are in pg_catalog).
-DROP EXTENSION pg_sift;

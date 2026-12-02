@@ -1,6 +1,5 @@
 -- A timestamptz column against a timestamp constant: PostgreSQL reads the timestamp in the session's zone, and so do the predicates the scan tests.
 -- Each query must return the rows of a heap copy, with and without the aggregate scan. The rows sit around midnight UTC and midnight of the zone, three hours apart.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET cpu_tuple_cost = 0.5;
 SET timezone = 'America/Bahia';
@@ -37,4 +36,3 @@ SELECT q, tvt_pushed(q) AS pushed, tvt_rows(q, true) = tvt_rows(replace(q, 'FROM
 
 DROP FUNCTION tvt_rows(text, bool), tvt_pushed(text);
 DROP TABLE tvt, tvt_heap, tvt_q;
-DROP EXTENSION pg_sift;

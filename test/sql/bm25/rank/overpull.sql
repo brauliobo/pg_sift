@@ -1,6 +1,5 @@
 -- A consumer that drops most rows pulls past the scan's k hint: the search repeats with more hits (16 times as
 -- many below 4096, 4 times beyond), and the rows and their order stay those of the full ranking
-CREATE EXTENSION pg_sift;
 
 \ir test/common/sql/bm25/plan.sql
 
@@ -70,4 +69,3 @@ RESET enable_hashjoin;
 RESET enable_mergejoin;
 DROP FUNCTION sift_plan(text), ov_fetch_all();
 DROP TABLE ov, ov_keep, ov_big, ov_big_keep;
-DROP EXTENSION pg_sift;

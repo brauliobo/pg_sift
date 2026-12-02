@@ -1,5 +1,4 @@
 -- Lookup, semi, anti and inner joins of an aggregate scan held to the normal plan: IN and range conditions on the joined table, keys of every integer type, a join that returns no column of the table, a lookup table keyed by three text columns, prepared statements and the keys of an IN list.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 \set VERBOSITY terse
@@ -533,4 +532,3 @@ SET client_min_messages = warning;
 DROP SCHEMA fx CASCADE;
 DROP FUNCTION mig_same(text), mig_run(text, bool);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

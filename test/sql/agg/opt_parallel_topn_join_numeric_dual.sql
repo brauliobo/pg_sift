@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
 CREATE TABLE facts (id int, dim_a_id int, category_id int, value_num numeric, counter_a int);
@@ -78,4 +77,3 @@ SELECT check_parallel('numeric key',
 
 DROP FUNCTION check_parallel(text, text, text);
 DROP TABLE facts, facts_col, facts_table, dim_a;
-DROP EXTENSION pg_sift;

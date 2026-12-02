@@ -1,6 +1,5 @@
 -- A sift_col index of a temporary table through its ON COMMIT actions and a TRUNCATE in the transaction that made the table: ON COMMIT DELETE ROWS truncates the file in place and
 -- builds the index again in it, so nothing the backend or the shared memory holds of the file's earlier contents is used again; every commit answers what the rows give and the index stays sound.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 SET enable_seqscan = off;
@@ -63,4 +62,3 @@ SELECT count(*), sum(v) FROM t_d WHERE id > 0;
 COMMIT;
 SELECT count(*) FROM pg_class WHERE relname IN ('t_d', 't_d_ix');
 DROP TABLE t_r, t_n;
-DROP EXTENSION pg_sift;

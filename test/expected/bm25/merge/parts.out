@@ -1,7 +1,6 @@
 -- A merge keeps everything a segment holds: after batches that are promoted and a forced merge, every part of the segment (dictionary,
 -- docmap, containers, tf and position streams, bounds, prefix terms) has the bytes and items of a fresh build of the same rows, and the
 -- scores and rows of word, prefix and phrase statements are the fresh index's.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 CREATE TABLE fresh (id int PRIMARY KEY, body text);
 CREATE TABLE churned (id int PRIMARY KEY, body text);
@@ -98,4 +97,3 @@ SELECT sift.verify('churned_idx', true) IS NOT NULL AS verified;
 DROP TABLE fresh, churned, qs;
 DROP FUNCTION top(regclass, text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The values of a column that is a dictionary of numbers (a few values, thousands of them, NULLs among them) are looked up for the rows a scan reads:
 -- the lookup of the 8-byte values by their codes is one gather of four values on AVX2 and the loop of the scalar table elsewhere, and every filter that
 -- keeps all the rows, a quarter, an eighth or none of them gives the rows of the normal plan at every SIMD level.
-CREATE EXTENSION pg_sift;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
 
 SET client_min_messages = warning;
@@ -45,4 +44,3 @@ FROM (SELECT slug, sql, dg_answer(sql, false, 'scalar') AS want FROM dg_q) q ORD
 
 DROP FUNCTION dg_answer(text, bool, text), dg_scan(text);
 DROP TABLE dg_q, dg;
-DROP EXTENSION pg_sift;

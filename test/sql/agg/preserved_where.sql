@@ -1,7 +1,6 @@
 -- A WHERE over the columns of the nullable side of a preserved join (a calendar LEFT JOIN rows): PostgreSQL moves it there from the output of a
 -- grouped sub-select. The calendar days nothing matched have NULL columns and must pass it, and a day whose matches it drops is no row (not
 -- a day of NULL columns), so the scan tests it on the matched tuples and on the NULL row of a day nothing matched.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE dates (day date PRIMARY KEY);
@@ -84,4 +83,3 @@ SELECT * FROM check_query($q$
 $q$);
 DROP FUNCTION check_query(text);
 DROP TABLE facts, dates;
-DROP EXTENSION pg_sift;

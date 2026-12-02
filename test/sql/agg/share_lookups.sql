@@ -1,7 +1,6 @@
 -- The Custom Scan (SiftAgg) nodes of one statement (UNION ALL arms, an inlined CTE read several times) that join the same table with the same columns and
 -- conditions share the rows the first one loaded (sift.agg_share_lookups; "Shared Lookup Relations" of EXPLAIN ANALYZE). The rows are the statement's snapshot,
 -- never kept for another statement. Every statement is run shared, with sift.agg_share_lookups = off and with sift.enable_agg = off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 SET default_statistics_target = 10000;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -89,4 +88,3 @@ RESET sift.enable_agg;
 DROP FUNCTION same(text);
 DROP FUNCTION plan_of(text);
 DROP TABLE ev, ents, srcs, grades;
-DROP EXTENSION pg_sift;

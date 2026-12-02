@@ -1,7 +1,6 @@
 -- Ranked top-k pruning: the best-first search with a threshold (blocks and leaves skipped once they cannot reach the
 -- k-th best score) must return what the unpruned search (no limit, so no threshold) ranks first, scores and ties
 -- included, for every query shape and every k; the reference BM25 comparison is the reference and differential tests'
-CREATE EXTENSION pg_sift;
 -- a skewed vocabulary: word i is drawn with a frequency falling with i, so queries mix common and rare terms; the
 -- repetitions give varied tf and the lengths vary the document length norms
 CREATE TABLE rp (id int PRIMARY KEY, body text, grp int);
@@ -84,4 +83,3 @@ GROUP BY k ORDER BY k;
 
 DROP FUNCTION rp_rows(text, int, text, bool);
 DROP TABLE rp;
-DROP EXTENSION pg_sift;

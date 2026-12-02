@@ -1,7 +1,6 @@
 -- key_cut on a table of narrow rows: a superblock holds tens of thousands of such rows, and the units of the key cut are as large (up to 32,768 rows) with
 -- the summaries of groups of units, so that a scan that does not use the key reads about the units of the page cut and answers from the same pre-aggregates,
 -- and a lookup of the key still reads a unit or two. Four integer columns, 400,000 rows in a random order of the key.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
 SET sift.test_create_format1 = on;
@@ -145,4 +144,3 @@ SELECT nunits('SELECT sum(amt) FROM nk') AS sum_units_after;
 DROP FUNCTION nunits(text);
 DROP TABLE nu, nk;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

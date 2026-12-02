@@ -2,7 +2,6 @@
 -- batches and across groups, while an infinity among the values is the sum Infinity (and an Infinity with its opposite NaN) with no error. The AVG is tried where the sum decides (PostgreSQL's
 -- float8_accum also keeps a sum of squares, which the node does not). Every query is run with the node and without it (sift.enable_agg) and the two outcomes are compared; the first word says
 -- they agree, the second that the plan is the node's.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -56,4 +55,3 @@ SELECT same(q) FROM unnest(ARRAY[
 DROP TABLE fl;
 DROP FUNCTION same(text);
 DROP FUNCTION outcome(text);
-DROP EXTENSION pg_sift;

@@ -1,5 +1,4 @@
 -- Sift BM25 Search on materialized views; the statements that cannot use it say so; LIMIT $1 of a generic plan; SERIALIZABLE; RLS
-CREATE EXTENSION pg_sift;
 \set VERBOSITY terse
 CREATE TABLE pc (id int, owner text, body text);
 INSERT INTO pc SELECT i, CASE WHEN i % 2 = 0 THEN 'sift_t_even' ELSE 'sift_t_odd' END,
@@ -219,4 +218,3 @@ DROP MATERIALIZED VIEW pcm;
 DROP TABLE pc;
 DROP OWNED BY sift_t_even, sift_t_odd;
 DROP ROLE sift_t_even, sift_t_odd;
-DROP EXTENSION pg_sift;

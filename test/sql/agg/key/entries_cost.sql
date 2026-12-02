@@ -2,7 +2,6 @@
 -- many groups, which costs the scan more than the integer key of the same groups (about 1.8 times in time for 100,000 rows, and the estimate prices its bytes above the
 -- integer's), and the scan is still the plan taken where it is not slower than the normal plan; a key of a few values has few groups and costs what an integer key does.
 -- The statements run with enable_agg on and off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -35,4 +34,3 @@ FROM (VALUES ('near-unique text key', 'tag'), ('17 text values', 'cat')) v(key, 
 DROP FUNCTION scan_cost(text), scan_used(text), differences(text);
 DROP TABLE items;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

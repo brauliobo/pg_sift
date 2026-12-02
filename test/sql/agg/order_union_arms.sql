@@ -1,5 +1,4 @@
 -- the arms of a UNION ALL under an ORDER BY or a window: each arm gives its groups in the order the parent asks for and the parent merges them, with no Sort
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 CREATE TABLE ua (id int, g int, h int, d date, v int);
@@ -28,4 +27,3 @@ SELECT (SELECT count(*) FROM ua_scan) AS rows, (SELECT count(*) FROM (SELECT * F
        (SELECT count(*) FROM (SELECT * FROM ua_norm EXCEPT SELECT * FROM ua_scan) x) AS only_norm;
 DROP TABLE ua_scan, ua_norm, ua;
 DROP FUNCTION plan(text);
-DROP EXTENSION pg_sift;

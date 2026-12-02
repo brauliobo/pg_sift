@@ -1,7 +1,6 @@
 -- Why a query kept the normal plan. The planner of Custom Scan (SiftAgg) gives up silently for the shapes it does not prove; with
 -- sift.explain_refusals on it names the first reason each candidate path (arm) gave up for, as a notice, and sift.explain_why plans a SELECT
 -- without running it and returns the same as rows. One table asserts the slug of every refusal shape; the setting changes no plan.
-CREATE EXTENSION pg_sift;
 SET work_mem = '64MB';
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
@@ -228,4 +227,3 @@ DEALLOCATE ALL;
 DROP TABLE shapes, guarded, events, dims, plain, parted, ticks, facts;
 DROP FUNCTION arms(), spine_q(text, text, text), repeated(int), plan_of(text, bool);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

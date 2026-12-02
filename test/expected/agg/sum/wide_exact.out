@@ -1,6 +1,5 @@
 -- The sum of a decimal expression of up to 38 digits is kept in 128 bits plus the number of times it wrapped: a group whose sum passes 2^127 (1.7e38) and one whose
 -- partial sums cancel out are exact, as are the average, a parallel scan and a grouped scan. Every statement runs with sift.enable_agg = off as well: the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 CREATE TABLE lines (id int PRIMARY KEY, g int NOT NULL, a numeric(18, 0) NOT NULL, b numeric(18, 0) NOT NULL, c numeric(2, 0) NOT NULL, price numeric(12, 2) NOT NULL, disc numeric(12, 2) NOT NULL, tax numeric(12, 2) NOT NULL);
@@ -78,4 +77,3 @@ SELECT differences('SELECT sum(a * b * c) AS s, avg(a * b * c) FROM lines') AS p
 DROP FUNCTION differences(text), scanned(text);
 DROP TABLE lines;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

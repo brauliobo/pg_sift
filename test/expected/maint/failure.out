@@ -1,6 +1,5 @@
 -- A promotion or merge that fails (injected after a few pages) gives its blocks back, never fails
 -- VACUUM or an insert, and backs off instead of being retried at once.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.async_maintenance = off;
 SET enable_seqscan = off;
@@ -247,4 +246,3 @@ SELECT sift.verify('mr_idx', true);
 DROP TABLE mf, mr;
 DROP FUNCTION big(int);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

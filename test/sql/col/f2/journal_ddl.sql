@@ -1,6 +1,5 @@
 -- The key journal of a connected parent index (SIFT_PT_KEYJRNL) survives REINDEX INDEX CONCURRENTLY, and a rolled-back savepoint writes nothing into it. Every check prints t.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
@@ -32,4 +31,3 @@ UPDATE dim SET b = 2 WHERE k = 1;
 SELECT records > :before_records AS a_commit_writes FROM sift.col_connection_state('dim_col');
 
 DROP TABLE ev, dim;
-DROP EXTENSION pg_sift;

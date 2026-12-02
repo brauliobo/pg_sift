@@ -3,7 +3,6 @@
 SET client_min_messages = warning;
 SET statement_timeout = '2s';
 SET max_parallel_maintenance_workers = 0;
-CREATE EXTENSION pg_sift;
 CREATE TABLE docs (id int, body text);
 INSERT INTO docs SELECT i, 'alpha ' || md5(i::text) FROM generate_series(1, 4000) i;
 CREATE INDEX docs_search ON docs USING sift (body) WITH (build_segments = 2, merge_fanin = 2, dead_rewrite_pct = 100);
@@ -19,4 +18,3 @@ SELECT count(*) = 2 AND coalesce(sum(dead_docs), 0) = 0 AS rewritten FROM sift.s
 SELECT count(*) = (SELECT count(*) FROM docs WHERE to_tsvector('simple', body) @@ 'alpha'::tsquery) AS matching
 FROM docs WHERE body @@> 'alpha';
 DROP TABLE docs;
-DROP EXTENSION pg_sift;

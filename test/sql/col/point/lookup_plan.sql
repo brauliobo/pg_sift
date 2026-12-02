@@ -3,7 +3,6 @@
 -- chunk of each key, the index scan a heap page. A group by, a range, a column the index does not look up, or a longer list is SiftAgg's, as before. The answers are the
 -- heap's over NULLs, duplicates, DML and the write buffer. The plan is asked with SiftAgg off: it is then the paths the index offers that show (an index or bitmap scan, or
 -- the sequential scan that their absence leaves), whatever the size of the table; which of SiftAgg and the index scan wins is a matter of the cost, the gate of the planner and the bench cases.
-CREATE EXTENSION pg_sift;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
@@ -81,4 +80,3 @@ SELECT * FROM pl_check();
 
 DROP TABLE pl, pl_keys, pl_where;
 DROP FUNCTION pl_path(text), pl_run(text, boolean), pl_rows(text, boolean), pl_check();
-DROP EXTENSION pg_sift;

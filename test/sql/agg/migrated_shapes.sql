@@ -1,5 +1,4 @@
 -- The aggregate shapes the column-source stub tests (aggstub_*) held to the normal plan: generic and ordered-set aggregates, jsonb leaves, existential tests over arrays of objects, grouping sets, float keys, expressions, lookup joins and parallel scans.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 \set VERBOSITY terse
@@ -753,5 +752,4 @@ DROP SCHEMA m8 CASCADE;
 
 DROP FUNCTION mig_same(text), mig_run(text, bool);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;
 

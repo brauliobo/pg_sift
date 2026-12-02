@@ -2,7 +2,6 @@
 -- clauses over numbers, and the clauses over text narrow the batches the source gives (agg/source_quals.h). Every check runs the statement on the table and on a heap twin holding the
 -- same rows, compares the rows as text, and asserts the node that read the table.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 \pset format unaligned
@@ -81,4 +80,3 @@ SELECT same('text <> after dml', 'SELECT * FROM (SELECT g, id, row_number() OVER
 DROP TABLE wt, wh;
 DROP VIEW wbulk;
 DROP FUNCTION plan_of(text), text_of(text), same(text, text);
-DROP EXTENSION pg_sift;

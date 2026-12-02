@@ -2,7 +2,6 @@
 -- the scan goes on with those rows alone, renumbered as for a match set (the leaves, the elements of a list, the dead and updated rows, the
 -- distinct counts and the rows PostgreSQL reads again from the heap). Every statement is also run with sift.enable_agg = off: the rows must be the same,
 -- and the plan of each is SiftAgg.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -62,4 +61,3 @@ SELECT n, shape, s.* FROM nr_q, LATERAL same(scope(n, $f$d.payload ->> 'k' = 'no
 DROP FUNCTION scope(int, text), same(text), plan_of(text);
 DROP TABLE nr_q, nr_facts, nr_dims;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

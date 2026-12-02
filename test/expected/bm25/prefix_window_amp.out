@@ -1,6 +1,5 @@
 -- Wide prefix expansion under tight work_mem spills in a single pass into
 -- superblock-range BufFile partitions without re-opening term posting blobs per window.
-CREATE EXTENSION pg_sift;
 CREATE TABLE docs (
 	id int PRIMARY KEY,
 	body text,
@@ -95,4 +94,3 @@ BEGIN
 	END IF;
 END $$;
 DROP TABLE top20_64mb, top20_64kb, docs;
-DROP EXTENSION pg_sift;

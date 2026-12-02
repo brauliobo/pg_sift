@@ -1,6 +1,5 @@
 -- A DELETE that kills more rows of one granule than a chunk of a deletion vector holds (2048) is written as several chunks, and the table reads back and vacuums without a damaged vector.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET work_mem = '32MB';
@@ -17,4 +16,3 @@ SELECT count(*) AS rows_after_vacuum, sum(id) = (SELECT sum(id) FROM dh) AS sum_
 SELECT count(*) AS check_problems FROM sift.check('dc'::regclass);
 
 DROP TABLE dc, dh;
-DROP EXTENSION pg_sift;

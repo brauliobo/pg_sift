@@ -1,7 +1,6 @@
 -- The key lists of the integer columns an index keeps in its units (key_columns = auto) follow the data of each partition: one partition keeps the
 -- list of a column and its neighbour does not. That is no other layout: a unit without a list is read by its rows, so the table is one source and the
 -- scan counts on the lists every partition keeps (and on the measures that the key table of a column adds to its dim in the partitions that keep one). The statements run with enable_agg on and off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -51,4 +50,3 @@ DROP TABLE queries;
 DROP FUNCTION why(text), differences(text);
 DROP TABLE pk;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

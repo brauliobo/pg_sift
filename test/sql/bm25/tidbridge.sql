@@ -1,7 +1,6 @@
 -- A ranked search restricted to a bridge of TIDs (core/tidbridge.h) returns what the same query returns among those TIDs: the bridge only decides which superblocks are
 -- read (its own, when they are few), which pages of a superblock are looked at before the docmap, and which offsets of a block are scored; its lossy pages and its
 -- empty and point sets give the same hits.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 CREATE TABLE tb (id int PRIMARY KEY, body text);
@@ -62,4 +61,3 @@ FROM sift._test_bridge_search('tb_idx'::regclass, 'w1', (SELECT tids FROM bt_set
 DROP FUNCTION bt_diff(text, tid[], int8, int), bt_ref(text, tid[], int8);
 DROP TABLE bt_q, bt_sets, tb;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

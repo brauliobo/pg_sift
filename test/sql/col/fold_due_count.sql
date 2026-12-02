@@ -3,7 +3,6 @@
 -- a fraction of the cost of a fold of that many marks (1,100 instructions each), so the log is counted once and again only when the reads have paid half of the fold of what it counted: the
 -- count of the last pass is a floor, since entries are added and only become clearable. Once the fold is due it stays so for the log, and no read counts it again. The mutants count at every scan
 -- (80 times) and, when the fold is due, at every scan that comes after.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log and its folds are Format 1.
 SET sift.test_create_format1 = on;
@@ -30,4 +29,3 @@ SELECT sift._test_col_marks_paid('r_c') > 40000000 AS reads_paid_half_a_fold, si
 SELECT count(*) = :rows_read AND sum(v) = :sum_read AS same_rows FROM r WHERE id < 20000 AND g IN (3, 4);
 DROP TABLE r;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

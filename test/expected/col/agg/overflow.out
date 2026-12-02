@@ -2,7 +2,6 @@
 -- text over its declared length). The normal plan reads those values from the heap, the scan cannot, so a query that reads such a leaf
 -- keeps the normal plan and gives its rows; a query that reads other leaves is pushed down. A VACUUM rewrites the segment whose
 -- overflow values are all in dead rows, and the leaf is read by the scan again. Every query runs with and without the pushdown; the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -132,4 +131,3 @@ CREATE SCHEMA public;
 GRANT USAGE ON SCHEMA public TO PUBLIC;
 RESET client_min_messages;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

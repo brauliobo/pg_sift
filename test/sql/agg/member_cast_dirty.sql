@@ -2,7 +2,6 @@
 -- (a string, a boolean, an object, an array) is an overflow value of the leaf. The cast raises for it in the normal plan, for the rows that reach it
 -- and nowhere else, so a flagged leaf does not keep the scan from answering the queries whose rows hold none: the scan raises the same error for a
 -- row that reaches the cast with such a value. Every query runs with and without the pushdown; the rows, or the error, must be the same.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -136,4 +135,3 @@ DROP FUNCTION pushed(text);
 DROP FUNCTION same(text);
 DROP FUNCTION runq(text, bool), outcome, runs_in_scan;
 DROP TABLE m_t, m_src;
-DROP EXTENSION pg_sift;

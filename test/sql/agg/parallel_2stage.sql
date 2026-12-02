@@ -1,7 +1,6 @@
 -- The parallel Sift Aggregate (Spec 44: src/agg/par/, the F2 morsel scan of src/col/f2/scan/scan.c): every shape the planner gives a parallel strategy, run with no worker and with
 -- four, returns the same rows. The data is made by arithmetic with NULL keys and values, so that the output does not depend on the version. The plans themselves (a Gather over Sift Aggregate,
 -- Parallel Strategy in EXPLAIN) are asserted in agg/parallel_2stage_robust.sql, which needs the extension.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers = 8;
@@ -112,4 +111,3 @@ RESET sift.agg_exact_float;
 DROP FUNCTION different_rows(regclass, regclass);
 DROP VIEW v_filter, v_float, v_grouped_distinct, v_having, v_low, v_q4, v_q5, v_sets, v_ungrouped;
 DROP TABLE p0_q4, p0_q5, p_filter, p_float, p_grouped_distinct, p_having, p_lim, p_low, p_q4, p_q5, p_sets, p_ungrouped, pe, pf_float, pl_low, pl_q4, pl_q5, ps_gd, ps_q4, ps_q5, r_filter, r_float, r_grouped_distinct, r_having, r_lim, r_low, r_q4, r_q5, r_sets, r_ungrouped;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- superblocks that fit sift.test_prefix_gather, and a superblock that alone does not fit sums its postings
 -- on the spot: the memory of a pass is bounded by the budget, the matches and the scores are those of the
 -- unbounded build.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 -- 40k documents on about 200 pages per 256: several superblocks; every document has 3 words of the prefix
@@ -50,4 +49,3 @@ SELECT key, value > 0 AS nonzero, value * 4 <= 64 * 1024 AS within_budget FROM s
 DROP FUNCTION rb_answer(text);
 DROP TABLE rb;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

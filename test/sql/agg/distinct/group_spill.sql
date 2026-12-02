@@ -1,6 +1,5 @@
 -- The groups of a COUNT(DISTINCT) of integers that outgrow work_mem come back with the counts of PostgreSQL's own plan, the groups whose every value is NULL (a count of 0) and the groups
 -- a FILTER leaves no value among them.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -27,4 +26,3 @@ SELECT (SELECT count(*) FROM got_filtered WHERE c = 0) AS empty_filtered,
 SELECT got_total.c = want_total.c AS total_same FROM got_total, want_total;
 
 DROP TABLE got, got_filtered, got_total, want, want_filtered, want_total, gd;
-DROP EXTENSION pg_sift;

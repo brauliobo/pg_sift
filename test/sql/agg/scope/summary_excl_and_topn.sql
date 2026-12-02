@@ -1,6 +1,5 @@
 \set ON_ERROR_STOP on
 \pset format unaligned
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -119,4 +118,3 @@ SELECT jsonb_path_exists(:'unbound', '$.**."Scope Source" ? (@ == "Stored summar
 	AND pg_temp.same(:'unbound_sql') AS unbound_monthly_exclusion;
 
 DROP TABLE fact, grp;
-DROP EXTENSION pg_sift;

@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -32,4 +31,3 @@ SELECT sift_helpers.agg_arms_in_one_pass(:'two') AS pair,
 
 DROP TABLE gc_fact, gc_dim;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

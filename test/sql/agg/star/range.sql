@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
@@ -39,4 +38,3 @@ DROP TABLE rs_points, rs_periods;
 
 DROP TABLE rs_fact, rs_dim;
 DROP FUNCTION runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text);
-DROP EXTENSION pg_sift;

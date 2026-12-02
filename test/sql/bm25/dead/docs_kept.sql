@@ -1,7 +1,6 @@
 -- A delete leaves the document in its segment until a VACUUM of the index clears it, and a ranked search verifies in the heap every document that outscores its K-th hit: with the
 -- best documents deleted, every statement read their heap pages again. A document whose row is dead to every snapshot is kept by the backend, so the next searches leave it out;
 -- the rows are the heap's, with the dead documents verified or not, and after the VACUUM that clears them and the inserts that take their TIDs.
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 
 CREATE TABLE d (id int PRIMARY KEY, body text) WITH (autovacuum_enabled = off);
@@ -44,4 +43,3 @@ SELECT count(*) FROM d WHERE body @@> 'alpha' AND id > 100000;
 
 DROP FUNCTION heap_checks(text), top20(), top20_heap();
 DROP TABLE d;
-DROP EXTENSION pg_sift;

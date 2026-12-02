@@ -2,7 +2,6 @@
 -- reached directly and through several groups is one pair, so a fact row is in the units of a key once. Every way to know the pairs (relations read once, btrees probed) writes the entries
 -- of the SQL UNION; so do promotion and merge. The answers are those of the join, IN and EXISTS in every state of the relations, read from the units or as written
 -- (col_scope_twohop_patch reads the units of the changed members).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the scope segments, their units and entries (col/f1/scope) are this format's; Format 2.0 keeps a scope summary (col/f2/scope_*)
 SET sift.test_create_format1 = on;
@@ -207,4 +206,3 @@ SELECT count(*) AS entries, count(DISTINCT tid) AS fact_rows FROM sift._test_col
 DROP TABLE facts, facts_hot, grants, memberships, states CASCADE;
 DROP FUNCTION try(text), entries_vs_oracle(), reads();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -3,7 +3,6 @@
 -- cursor and a generic plan. mode: parallel (workers planned), serial (SiftAgg alone), none (the normal plan); it is shown for the shapes with few
 -- groups, which plan workers. A scan that makes a group of each element is priced for the groups its workers send to the leader and usually stays
 -- in one process, so its mode is not shown: what is checked there is that the rows are the same whatever the workers allowed.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 
@@ -140,5 +139,4 @@ DEALLOCATE by_bucket;
 
 DROP TABLE facts, shapes;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;
 DROP FUNCTION check_all, check_rows, cursor_rows, generic_rows, mode_of, rescan_rows, rows_of;

@@ -2,7 +2,6 @@
 -- of the version a statement ends: for a member of a chain, the address of its root (the roots of a page are read once for the versions of it a statement ends); a HOT update writes nothing,
 -- because the entry stays right. Each case runs the same aggregate through the heap-free read, through the heap check (sift.test_no_heapfree) and with no sift plan (the oracle), and the
 -- mutants that tombstone the member, or nothing, must give other rows.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log of the chain roots and the row queue of track_changes are Format 1 (col/f1/track, col/f1/tomblog.c).
 SET sift.test_create_format1 = on;
@@ -307,4 +306,3 @@ DROP FUNCTION answer(bool);
 DROP FUNCTION bump();
 DROP TABLE chains;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

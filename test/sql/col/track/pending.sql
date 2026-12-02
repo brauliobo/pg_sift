@@ -1,7 +1,6 @@
 -- track_changes names a column (the default 'auto' is stored as the primary key's name): a dump restores the index before the key when pg_restore runs in parallel and when pg_upgrade does, so
 -- CREATE INDEX must accept a column whose unique index is not there yet. A read takes the log for complete only with the unique index, and a statement that could not find its rows by
 -- the key (no unique index then) ends the completeness: the key made later does not bring back what was not heard.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the tombstone log and the row queue of track_changes are Format 1.
 SET sift.test_create_format1 = on;
@@ -73,4 +72,3 @@ CREATE INDEX d_x ON d USING sift_col (id, g, v, n) WITH (track_changes = 'nope')
 DROP TABLE a, b, c, d;
 DROP FUNCTION same_groups(regclass);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

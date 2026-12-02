@@ -1,5 +1,4 @@
 -- the limit registry (src/core/limits.h): sift._test_limits() lists it, sift.test_limits lowers a hooked limit and refuses the rest
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_limits() ORDER BY id;
@@ -43,4 +42,3 @@ RESET sift.test_limits;
 
 DROP TABLE items;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

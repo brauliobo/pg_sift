@@ -1,7 +1,6 @@
 -- The defaults the build chooses from the statistics of the table count its rows first. pg_class holds what the last VACUUM or ANALYZE counted, and a CREATE INDEX before the
 -- sift_col one left its own count on PostgreSQL 17 and nothing on 18, so the same table was one of 100,000 rows to one version and 1,000,000 to the other and the defaults
 -- differed. The rows are now those of the pages and the density of a sample of them, and both versions choose alike.
-CREATE EXTENSION pg_sift;
 -- Format 1: the automatic rollup and key options are Format 1.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -30,4 +29,3 @@ CREATE INDEX kg_col ON kg USING sift_col (id, k, v);
 SELECT reloptions FROM pg_class WHERE relname = 'kg_col';
 
 DROP TABLE kw, kn, kg;
-DROP EXTENSION pg_sift;

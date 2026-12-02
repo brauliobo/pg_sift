@@ -1,7 +1,6 @@
 -- The two settings that the regression tests of the release library set are ordinary settings, not test ones (scripts/check/test-settings.sh keeps every
 -- other sift.test_ setting out of the release library); the settings that only the background workers read cannot be set by a session; sift_table has no
 -- setting for its per-table key_order.
-CREATE EXTENSION pg_sift;
 SELECT name, context, short_desc LIKE 'Testing%' OR short_desc LIKE '%(test only)' AS says_test
 FROM pg_settings WHERE name IN ('sift.test_col_unit_rows', 'sift.test_search_chunk_sbs') ORDER BY name;
             name            | context | says_test 
@@ -36,4 +35,3 @@ DETAIL:  "sift" is a reserved prefix.
 SET sift.table_key_order = 'k';
 ERROR:  invalid configuration parameter name "sift.table_key_order"
 DETAIL:  "sift" is a reserved prefix.
-DROP EXTENSION pg_sift;

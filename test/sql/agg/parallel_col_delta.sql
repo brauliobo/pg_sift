@@ -3,7 +3,6 @@
 -- answers are compared; the first word of a plan row says the node is the parallel Sift Aggregate. Every check prints t.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 SET sift.test_create_format1 = off;
 SET sift.test_limits = 'f2_granule_rows=1024';
 SET sift.test_agg_par_min_rows = 0;
@@ -91,4 +90,3 @@ VACUUM ev;
 SELECT * FROM check_all('vacuumed');
 DROP TABLE entity_parents, ev, evh;
 DROP FUNCTION answer(text), check_all(text), dead(), parallel_node(text), shapes();
-DROP EXTENSION pg_sift;

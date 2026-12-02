@@ -1,6 +1,5 @@
 -- Per-table options of a sift_table (sift.table_set_option and its companions): the value is checked as the setting of the same name is, the table's option
 -- beats the setting whatever its source, and the rows follow the table through RENAME, SET SCHEMA, rewrites and DROP.
-CREATE EXTENSION pg_sift;
 -- Format 1: the options of the write buffer, the hot updates and the segments that ot and ot2 take are Format 1; ot3 is a table of Format 2.0
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -137,7 +136,6 @@ SELECT rel, name FROM sift.table_option_values ORDER BY 1, 2;
 DROP OWNED BY opt_owner;
 SELECT count(*) AS rows_after_drop_owned FROM sift.table_option_values;
 
-DROP EXTENSION pg_sift;
 DROP ROLE opt_owner;
 DROP ROLE opt_reader;
 DROP ROLE opt_other;

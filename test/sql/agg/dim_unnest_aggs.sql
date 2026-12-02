@@ -5,7 +5,6 @@
 -- The float statistics are rounded: the last digits of an accumulation depend on the order of the rows.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
@@ -84,4 +83,3 @@ SELECT n, answer('du_h', q) = answer('du_i', q) AS same, ran('du_i', q) AS uses_
 
 DROP TABLE du_h, du_i, du_tenants, du_vals, du_nums, cases CASCADE;
 DROP FUNCTION answer(text, text), ran(text, text);
-DROP EXTENSION pg_sift;

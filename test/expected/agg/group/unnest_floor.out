@@ -2,7 +2,6 @@
 -- the floor it gives the lookup (one) times the 100 of the function, a handful of rows where the elements of the table's rows are many and the groups
 -- are as many as the distinct values of the key. The scan reports the groups of the distinct values the index holds for the key, no more than the
 -- elements: within a factor of two of the groups it returns, where PostgreSQL's rows are a tenth of them.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
 SET random_page_cost = 10000;
@@ -44,4 +43,3 @@ $q$);
 
 DROP FUNCTION groups_of(text), est_rows(text), ug_ids();
 DROP TABLE ug_rows;
-DROP EXTENSION pg_sift;

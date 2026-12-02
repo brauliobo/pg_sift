@@ -1,7 +1,6 @@
 -- A connection holds the key mapping and nothing of the parent's columns: a statement that reads a parent column through it reads the leaves of the parent's own sift_col index (no
 -- heap fetch of the parent), whether the scan is of the child (the parent as the lookup) or the parent's columns decide the child's rows, and a column of the child is read from the leaves of
 -- the child's index in both directions. The rows are those of the normal plan.
-CREATE EXTENSION pg_sift;
 -- Format 1: the connection stamps and journals are Format 1.
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
@@ -63,4 +62,3 @@ SELECT parent_index FROM reads((SELECT sql FROM shapes WHERE n = 4));
 
 DROP TABLE fact, dim, shapes CASCADE;
 DROP FUNCTION reads(text);
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The rows of 100 keys joined to a wide table (40 integer columns) that has a sift_col index and no b-tree: the hash join over a full index-only scan of the 20,000 rows
 -- was priced 600 against 790 for the scan of the heap, and takes 8 ms where the heap takes 0.8. An index-only scan forms a tuple of the columns for each row it gives,
 -- 0.21 us measured (the TID of the bitmap node takes 10 ns), where it was priced 3 ns.
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 SET max_parallel_maintenance_workers = 0;
 SET max_parallel_workers_per_gather = 0;
@@ -34,4 +33,3 @@ SELECT scan_of_wide('SELECT t.k, t.n FROM wide t WHERE t.k < 50') AS selective_s
 
 DROP FUNCTION scan_of_wide(text);
 DROP TABLE wide, kk;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- The sift_col index: DDL and refusals, build equivalence with the heap for every type and operator, the SIMD levels
 -- and the visibility rule. Differential: the column source API (sift._test_col_*) against plain SQL on the same table.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the column source API, the refusals and the space it reads are those of Format 1.
@@ -810,4 +809,3 @@ DROP TABLE col_checks;
 DROP TABLE col_digest;
 DROP FUNCTION col_cmp(regclass, text, text, int);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

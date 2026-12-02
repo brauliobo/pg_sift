@@ -1,7 +1,6 @@
 -- Top-N sort keys the scan orders as the normal plan does (sift.enable_agg off): a char(n), name or cidr column, a text column under a nondeterministic collation,
 -- a stable expression (now(), concat, to_char, a timestamptz plus an interval), a wide numeric, an interval, and an array, an interval or a jsonb result.
 -- Every query runs twice and the rows are compared in order: ascending and descending, NULLs first and last, ties, a deep page, a spilling sort, workers.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET sift.async_maintenance = off;
 CREATE COLLATION kt_nd (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
@@ -83,4 +82,3 @@ DROP FUNCTION kt_plan(text), kt_check(text, int);
 DROP FUNCTION kt_mode(bool, int);
 DROP COLLATION kt_nd;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

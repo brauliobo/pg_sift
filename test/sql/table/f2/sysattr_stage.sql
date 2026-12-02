@@ -1,7 +1,6 @@
 -- sift_table system columns of a row the statement just wrote or locked, against a heap twin: RETURNING xmin, xmax, cmin and tableoid of an INSERT,
 -- an UPDATE that is a column delta (the address stays) and a wide UPDATE; the locker's xmax after COMMIT, after ROLLBACK and once VACUUM FREEZE cleared it.
 -- The two tables run the same statements, each in a transaction of its own, so that their command ids are the same.
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE h (id int PRIMARY KEY, v int, w text) USING heap;
 CREATE TABLE s (id int PRIMARY KEY, v int, w text) USING sift_table;
@@ -58,4 +57,3 @@ DELETE FROM s WHERE id = 1 RETURNING xmax = pg_current_xact_id()::xid AS deleter
 ROLLBACK;
 
 DROP TABLE h, s;
-DROP EXTENSION pg_sift;

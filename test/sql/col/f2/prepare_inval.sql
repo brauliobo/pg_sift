@@ -3,7 +3,6 @@
 -- quals, so every answer is the heap twin's and no backend crashes.
 -- requires: build col
 \set ON_ERROR_STOP on
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
@@ -48,4 +47,3 @@ RESET enable_seqscan;
 RESET sift.test_col_rel_inval;
 DROP TABLE ph, pc;
 DROP FUNCTION checks(), same(text);
-DROP EXTENSION pg_sift;

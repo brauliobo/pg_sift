@@ -1,7 +1,6 @@
 -- A semi, anti or inner join by an integer key is a lookup of Sift Aggregate that loads the rows of the joined table its condition keeps. Each statement runs twice in a
 -- row, after the rows of the table change, and with a key that repeats in the table (an inner join repeats a tuple, a semi join does not): the rows must be those
 -- of the normal plan, and the lookup loads the rows of the table the statement sees.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -89,4 +88,3 @@ SELECT * FROM check_all('unique again');
 DROP FUNCTION check_all(text), run(text, bool), lookup_of(text);
 DROP TABLE q, ev, dim_b;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

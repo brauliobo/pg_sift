@@ -2,7 +2,6 @@
 -- to a temporary file, and the answers are those of a build from the heap at every state of the table (rows inserted, deleted and updated since the index was built, in the write
 -- buffer or in segments, vacuumed or not). Whatever the old index cannot give (no key, a scope, a rewrite of the table, rows this transaction has buffered) is built from the heap.
 -- sift.test_col_from_index_used says which; sift.test_col_from_index_off forces the heap, and sift.test_col_from_index_mutant plants a defect that a step must catch.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: a build from the replaced index reads the segments and the tombstone log of Format 1.
@@ -268,4 +267,3 @@ DROP FUNCTION chk(text);
 DROP TABLE events;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

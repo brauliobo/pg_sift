@@ -1,6 +1,5 @@
 -- An index entry of a version that a committed transaction deleted or updated long ago is marked dead by the scan that finds it (kill_prior_tuple):
 -- the table AM says the version is dead for every snapshot (all_dead), so the b-tree does not fetch it again
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pageinspect;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE t (id int PRIMARY KEY, v int, note text) USING sift_table WITH (autovacuum_enabled = false);
@@ -25,4 +24,3 @@ RESET enable_bitmapscan;
 DROP TABLE t;
 DROP FUNCTION dead_entries();
 DROP EXTENSION pageinspect;
-DROP EXTENSION pg_sift;

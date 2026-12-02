@@ -4,7 +4,6 @@
 -- the presence leaf, which tells a NULL document from a missing key). Every query runs with and without the scan and the rows (or the error) must be the same, for documents of every JSON type
 -- at the root, a JSON null and a NULL document, keys with a null value, nested keys (not a match), the empty key, a key of non ASCII letters, values the leaf cannot hold and
 -- large documents. The empty key cannot be declared as a path: its tests keep the normal plan.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 -- Format 2 (with the test library the index is Format 2 on every run); agg/jsonb/key_forms_f1 runs the same statements on Format 1.
@@ -166,4 +165,3 @@ DROP FUNCTION kf_run(text), kf_check(text, bool, bool), kf_rows(text, bool), kf_
 DROP TABLE kn, kc, ko, kp;
 DROP FUNCTION shape(int);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

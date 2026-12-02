@@ -2,7 +2,6 @@
 -- returns a second column (the partner of the listed row) joined to the parents of the facts on that column has keys of its own: the list says
 -- nothing of them, so the scan of an index whose parts are sorted by the key is priced for the keys PostgreSQL expects there, not for the one of the list.
 -- The cost of the scan is the price sift.explain_why gives it. Every statement is also run with sift.enable_agg = off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 -- Format 1: the statements of agg/list_key_column on a Format 1 index, whose units key_cut cuts by the parent. Only the listed column supplies a known key to the estimator.
 -- The partner column is priced using the estimated keys, so its scan costs more even when both joins choose SiftAgg.
 SET sift.test_create_format1 = on;
@@ -55,4 +54,3 @@ FROM lk_costs ORDER BY key_col;
 
 DROP FUNCTION lk_q(text), lk_cost(text), lk_same(text);
 DROP TABLE lk_facts, lk_dims;
-DROP EXTENSION pg_sift;

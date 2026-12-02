@@ -1,7 +1,6 @@
 -- A typed path cast in the head of a star join, `sum((doc ->> 'v')::float8)`, over fact rows whose value is no number. PostgreSQL casts only the rows the join
 -- keeps: an inner join that drops them raises nothing, a left join that keeps them raises. The scan of format major 2 raises the error of a row only when the row
 -- reaches the groups through the join, so every join keeps the scan. Every query runs with and without the pushdown; the rows, or the error, must be the same.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -41,4 +40,3 @@ SELECT n, CASE WHEN pushed(q) THEN 'scan' ELSE 'normal' END AS plan, outcome(q) 
 DROP TABLE q, facts, dim_a;
 DROP FUNCTION outcome(text);
 DROP FUNCTION runq(text, bool), outcome, runs_in_scan, pushed;
-DROP EXTENSION pg_sift;

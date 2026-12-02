@@ -2,7 +2,6 @@
 -- (a canonical image), money and interval. A conjunct of the query on one of them is tested by the column engine on its stored lanes; every
 -- other use of their values (a key, an aggregate, an OR, a FILTER, an expression) reads them as a dictionary of the unit's distinct values
 -- (col_agg_wide_keys). Every query runs with and without the pushdown and the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -341,4 +340,3 @@ SELECT same($$SELECT count(*), sum(qty) FROM wa WHERE n38 > 1234.5 AND m < '900.
 DROP TABLE wa;
 DROP FUNCTION same(text), wide_in_source(text), scanned(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- S119-13: the hybrid node decides lower(col) and ILIKE from the stored bytes only under a collation whose lower() folds the ASCII capitals and no other character. The builtin
 -- C.UTF-8 (pg_c_utf8) orders by bytes but lowers the Kelvin sign to k: every answer is the one of the same query that the node leaves to the heap (a volatile qual is added).
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE fc_docs (id int PRIMARY KEY, tenant int NOT NULL, label text COLLATE pg_c_utf8 NOT NULL, body text NOT NULL);
 INSERT INTO fc_docs SELECT i, (i - 1) / 100, CASE (i / 2) % 4 WHEN 0 THEN U&'\212A' WHEN 1 THEN 'K' WHEN 2 THEN U&'\212Aey' ELSE 'key' || i END,
@@ -49,4 +48,3 @@ ORDER BY name;
 
 DROP FUNCTION fc_node(text), fc_rows(text);
 DROP TABLE fc_docs;
-DROP EXTENSION pg_sift;

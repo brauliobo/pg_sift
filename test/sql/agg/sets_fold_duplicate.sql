@@ -1,7 +1,6 @@
 -- A grouping set written twice is summed from its twin: ((), ()) has no set of keys to sum from, its second total is the first one's. The rows equal those of the
 -- normal plan on a sift_col index (whose pre-aggregates answer the sets of country) and a sift_table, with a lookup joined (LEFT and inner), HAVING, an empty input
 -- and workers.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE sd_dims (k int PRIMARY KEY, tag text) WITH (autovacuum_enabled = off);
@@ -59,4 +58,3 @@ SELECT t, sd_plan(q, 'Workers Launched') > 0 AS workers FROM sd_cases WHERE n = 
 DROP VIEW sd_cases;
 DROP FUNCTION sd_plan, sd_rows;
 DROP TABLE sd_queries, sd_col, sd_tbl, sd_dims;
-DROP EXTENSION pg_sift;

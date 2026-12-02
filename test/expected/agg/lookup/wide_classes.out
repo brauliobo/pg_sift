@@ -1,6 +1,5 @@
 -- A joined table's uuid, interval, numeric of many digits, bytea and inet columns are the columns of a lookup join of Sift Aggregate: a group by, a filter and a
 -- distinct count over them give the normal plan's answers, NULLs and numerics of other scales included, however many values a column takes.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET work_mem = '256MB';
 SET max_parallel_workers_per_gather = 0;
@@ -57,4 +56,3 @@ SELECT n, got(sql), sift_helpers.answer(sql, true) = sift_helpers.answer(sql, fa
 DROP FUNCTION got(text);
 DROP TABLE shapes, wf, wd;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

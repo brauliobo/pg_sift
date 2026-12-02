@@ -2,7 +2,6 @@
 -- every unit holds rows of every page of the heap, and 5% of the pages updated at the end of the table or spread over it leave no unit clean. The count of a month (300,000
 -- rows) took 0.2 ms clean against 0.7 ms dirty on Format 1, 15.6 against 24.7 million instructions on Format 2 (each row's address decoded), and was priced the same in all
 -- three states: each dirty state now costs more.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE events (id int PRIMARY KEY, kind_id int NOT NULL, ts date NOT NULL, amount float8 NOT NULL) WITH (autovacuum_enabled = false);
@@ -36,4 +35,3 @@ SELECT (SELECT cost FROM costs WHERE state = 'dirt at the end') > 1.5 * (SELECT 
 
 DROP FUNCTION month_cost(bool);
 DROP TABLE costs, events;
-DROP EXTENSION pg_sift;

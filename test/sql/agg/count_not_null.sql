@@ -1,7 +1,6 @@
 -- count(x) of a column the table declares NOT NULL is count(*) for the scan, whether or not the sift_col index holds the column: a primary key outside the index
 -- no longer keeps the grouped count of a statement in the normal plan. A column that may be NULL outside the index, and a column on the nullable side of an outer join
 -- (NULL for a row the join pads), are counted as before. Every statement gives the rows of the plan without the extension.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -32,4 +31,3 @@ SELECT * FROM check_query('count DISTINCT of the primary key', $q$ SELECT dim_a_
 
 DROP TABLE events, dim_a;
 DROP FUNCTION check_query(text,text), outcome(text,boolean), runs_in_scan(text), runq(text,boolean), pushed(text);
-DROP EXTENSION pg_sift;

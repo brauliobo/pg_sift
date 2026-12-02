@@ -1,7 +1,6 @@
 -- A scope read of a key with many rows: the scope summary answers an aggregate over the whole key (a count, a sum, a minimum, a count in a range of days) and its ring the newest or oldest rows
 -- of a key, on several sort keys too (the rows tied on the first key with the last row taken are read as well). Every statement is md5 equal to the join with the sift plan off, and says how the
 -- scope node read it (Scope Source). Counts and hashes only.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -76,4 +75,3 @@ SELECT sift.col_verify('events_col', true), sift.col_verify('events_t_col', true
 DROP FUNCTION probe(text);
 DROP TABLE cases, events, events_t;
 DROP TABLE tenant_scope;
-DROP EXTENSION pg_sift;

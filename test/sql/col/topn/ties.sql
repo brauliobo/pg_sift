@@ -1,7 +1,6 @@
 -- ORDER BY one column LIMIT n over a column with ties (NULLs under NULLS FIRST, the default of DESC; a few values): rows that tie with the n-th row do not
 -- improve a one-key result (the SQL order does not say which of them comes), so a unit whose best row only ties with it is not read. The keys of the rows are those
 -- of the normal plan, after the build, a write buffer, deletes, an OFFSET and a VACUUM; a two-key order still reads the tied units for the second key.
-CREATE EXTENSION pg_sift;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -71,4 +70,3 @@ SELECT reason FROM sift.explain_why('SELECT * FROM tk WHERE (k, id) > (500, 10) 
 
 DROP TABLE tt, tq, tk;
 DROP FUNCTION read_units(text), chk(text);
-DROP EXTENSION pg_sift;

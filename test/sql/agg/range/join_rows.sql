@@ -1,7 +1,6 @@
 -- A join of a column with the ranges of a list (`event_date <@ periods.range`) is estimated by PostgreSQL at a constant 0.001 of the product of the two relations,
 -- whatever the ranges hold: two ranges over a table of 30,000 rows are 60 rows where thousands come out, and the plans above are priced for 60. With the ranges
 -- constants the library takes the selectivity of the join from the statistics of the column, the mean over the ranges of the share of the rows they take.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 CREATE TABLE events (id int PRIMARY KEY, set_id int NOT NULL, event_date date NOT NULL, pad text NOT NULL DEFAULT repeat('x', 100));
@@ -33,4 +32,3 @@ SELECT planned < actual / 10 AS stock_is_low FROM join_rows(q(''));
 RESET sift.enable_agg;
 DROP FUNCTION q(text), join_rows(text);
 DROP TABLE events;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- Ranked scans with a huge LIMIT or OFFSET: the top-k heap grows with the hits found, not with the
 -- limit, so LIMIT 2147483647 ("all") and an OFFSET of tens of millions work (they raised
 -- "invalid memory alloc request size" above 67 million rows)
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE TABLE rl (id int PRIMARY KEY, body text);
 INSERT INTO rl SELECT i, 'common w' || i % 100 || ' x' || i % 7 FROM generate_series(1, 20000) i;
@@ -46,4 +45,3 @@ FROM (SELECT row_number() OVER () AS pos, id FROM
 DROP FUNCTION rl_plan(text);
 DROP TABLE rl, rl_ref;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

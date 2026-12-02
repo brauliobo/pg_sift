@@ -1,6 +1,5 @@
 -- The map of a part's column deltas is laid in layers over the map the backend cached: statements of one transaction that patch overlapping rows and columns, with a savepoint rolled back and
 -- commits in between, read back as the heap twin does after each statement, through scans and through the row fetches of the updates.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 
@@ -44,4 +43,3 @@ SELECT same() AS settled, count(*) AS check_problems FROM sift.check('l'::regcla
 
 DROP TABLE l, lh;
 DROP FUNCTION same(), twin(text);
-DROP EXTENSION pg_sift;

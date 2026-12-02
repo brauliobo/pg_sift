@@ -2,7 +2,6 @@
 -- containment operator is answered in the scan (in its Filters, no Filter of PostgreSQL above it), and the rows must be the heap's: every operator against every constant,
 -- before and after writes, a merge and a REINDEX. The bounds that do not fit a lane (2^62 and beyond, timestamp infinity) and an IPv6 mask over 62
 -- bits are decided by PostgreSQL's operator.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 
@@ -216,4 +215,3 @@ DROP FUNCTION rechecked(text);
 
 DROP TABLE rt, nt, nr, ranges, rconst, econst, nconst;
 DROP FUNCTION same(text), range_matrix(), net_matrix(), eq_matrix();
-DROP EXTENSION pg_sift;

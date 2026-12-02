@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
 SELECT used_bytes AS baseline FROM sift.shared_memory_pools() WHERE pool = 'manifest' \gset
@@ -52,4 +51,3 @@ SELECT used_bytes - :baseline AS leaked_bytes, used_bytes = :baseline AS no_mani
 FROM sift.shared_memory_pools()
 WHERE pool = 'manifest';
 
-DROP EXTENSION pg_sift;

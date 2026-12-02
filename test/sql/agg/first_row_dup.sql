@@ -1,7 +1,6 @@
 -- A correlated LIMIT 1 lookup of a table that may hold a key more than once (no unique index on it) is read as a lookup table cut to the first row of each key,
 -- the one the child's own plan meets first (an index scan in the order of its entries, a sequential or bitmap heap scan in the order of the heap). A condition the
 -- child tests of its parameters alone is tested for the input, one of the row before the cut.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET enable_nestloop = off;
@@ -79,4 +78,3 @@ SELECT * FROM fd_check($q$
   FROM fd_facts f LEFT JOIN LATERAL (SELECT v FROM fd_hot WHERE fd_hot.k = f.k AND f.g <> 2 AND fd_hot.v > 0 LIMIT 1) m ON true GROUP BY 1 $q$);
 DROP FUNCTION fd_check(text);
 DROP TABLE fd_cases, fd_facts, fd_map, fd_hot;
-DROP EXTENSION pg_sift;

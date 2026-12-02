@@ -1,7 +1,6 @@
 -- The vectorized execution engines of the aggregation (src/core/sbbf.c, src/agg/sip.c, window.c, vexpr.c), each held to PostgreSQL's own
 -- evaluation of the same query over the same rows: NULLs, edge values, ties, empty partitions, errors.
 -- The data is made by arithmetic, so that the output does not depend on the version.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET extra_float_digits = 1;
 
@@ -367,4 +366,3 @@ FROM (SELECT vals, gr, (SELECT min((i - 1) / gr) FROM unnest(vals) WITH ORDINALI
 DROP TABLE wsrc_u, wsrc_t, wsrc_p, wsrc_g, wsrc_b, bcase, wd, wcase, dcase, vd, vda, vprog, vgenerated;
 DROP FUNCTION diff(text, text), wrows(text), vexpr_run(text, int[]), vdiff(text, text), vexpr_error(text), lcg(), vgen(text, int, bool);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

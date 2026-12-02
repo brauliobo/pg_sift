@@ -3,7 +3,6 @@
 -- distinct pairs changed, so a duplicate that is inserted or deleted is a change since the scope summary and never a wrong answer. Table-driven: each state of the pairs (the states accumulate) by each read
 -- shape; every cell is md5 equal through the scope node, through sift with sift.agg_scope off and through the normal plan, and says how the node read it. A semi join (IN, EXISTS) counts a fact once, a join
 -- and a read grouped by the key a fact for each row of its pairs. Counts only, no timings.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -154,4 +153,3 @@ DROP FUNCTION plan_of(text), rows_md5(text), same_rows(text), ms_run(text);
 DROP TABLE decl_facts, decl_pairs, decl_unique, decl_soft, decl_bad CASCADE;
 DROP TABLE events;
 DROP TABLE tenant_pairs;
-DROP EXTENSION pg_sift;

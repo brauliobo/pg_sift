@@ -1,7 +1,6 @@
 -- The strings of a text leaf stored inline (a string over 255 bytes) are wrapped by the default formula: LZ4 where it reads 3 times fewer instructions for the
 -- bytes it adds (words of a skewed vocabulary, LZ4 1.5 times the zstd bytes), zstd where it adds too many (hex, which LZ4 cannot shrink); one NOTICE per CREATE INDEX names the columns
 -- that took LZ4 and the ones that kept zstd when the formula was close (mid, a vocabulary of 2,200 words: B 23 against C 28), with the numbers and the off switch, and the rows are the normal plan's with each wrapper.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the wrap of inline text leaves and its notice are Format 1.
 SET sift.test_create_format1 = on;
@@ -174,4 +173,3 @@ DROP TABLE sw_dict;
 DROP TABLE sw, sw_pat;
 DROP FUNCTION sw_check(text), agg_pushed(text), agg_rows(text, bool);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

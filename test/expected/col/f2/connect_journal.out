@@ -1,6 +1,5 @@
 -- connect = 'fk -> parent(key)' on indexes of Format 2.0: the parent keeps a key journal (SIFT_PT_KEYJRNL) that the writes of the parent append to and the writes of the child do not, and the child
 -- (also with UNIQUE and INCLUDE) is built in Format 2.0. Every answer is compared with the heap's (sift.enable_agg = off) after the writes of the parent and the child.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -406,4 +405,3 @@ SELECT count(*) AS child_indexes FROM pg_class WHERE relname IN ('ev_col', 'ev_u
 DROP FUNCTION report(text), journaled(text), engaged(text), problems(), state();
 DROP TABLE shapes, seen, ev;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

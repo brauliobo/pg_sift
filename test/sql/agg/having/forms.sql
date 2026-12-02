@@ -5,7 +5,6 @@
 -- What must stay on the groups: a condition that reads an aggregate (alone or in its sub-select), grouping sets (a key is NULL in the rows of a super-aggregate, and the condition
 -- tests the NULL; a WHERE would first drop the rows and so change the totals), and no GROUP BY (the one group is there when no row is). For those the two forms differ BY DESIGN
 -- (a_vs_b is differs, as_expected t) and the HAVING statement is the same as the fenced form that groups first and filters after.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 \ir test/common/sql/agg/having.sql
@@ -144,4 +143,3 @@ SELECT served, rows_same, n FROM having_run($q$SELECT k, count(*) AS c FROM hv_s
 
 DROP TABLE pairs, hv_events, hv_tenants, hv_empty, hv_scaled;
 DROP FUNCTION having_plan(text), having_rows(text, bool, bool), having_run(text, bool), having_same(text, text, text);
-DROP EXTENSION pg_sift;

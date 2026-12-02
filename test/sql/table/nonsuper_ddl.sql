@@ -1,6 +1,5 @@
 -- DDL by a role that is neither a superuser nor the extension's owner and has no privilege on the sift schema: the event triggers of the
 -- extension fire for it on every DROP and ALTER TABLE (3.2.0 and 3.2.1: every DROP failed with "permission denied for schema sift")
-CREATE EXTENSION pg_sift;
 \set VERBOSITY terse
 SET client_min_messages = warning;
 DROP ROLE IF EXISTS sift_nsd_owner, sift_nsd_other;
@@ -85,4 +84,3 @@ SELECT count(*) AS paths_left FROM sift.table_paths;
 DROP FUNCTION nsd_run(text[]);
 DROP OWNED BY sift_nsd_owner, sift_nsd_other;
 DROP ROLE sift_nsd_owner, sift_nsd_other;
-DROP EXTENSION pg_sift;

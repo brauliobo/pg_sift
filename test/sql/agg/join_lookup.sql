@@ -1,7 +1,6 @@
 -- The joins of Custom Scan (Sift Aggregate) that look a key up in a relation that may hold it more than once or be any plan: every statement runs on the node and with sift.enable_agg = off,
 -- and the rows must be the same. inner, left, right, full, semi and anti joins, an inequality beside the key, VALUES, CTE, sub-select and join-tree dimensions, a composite key,
 -- and the same dimensions under the unnest of a jsonb array; keys and arguments that are expressions of the columns of the joined rows.
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -104,4 +103,3 @@ SELECT (arms(q)).* FROM (VALUES
 
 DROP FUNCTION same(text), arms(text);
 DROP TABLE stmts, f, d, e, m;
-DROP EXTENSION pg_sift;

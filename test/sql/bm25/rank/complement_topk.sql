@@ -2,7 +2,6 @@
 \pset format unaligned
 SET client_min_messages = warning;
 SET statement_timeout = '2s';
-CREATE EXTENSION pg_sift;
 CREATE FUNCTION pg_temp.search_work(q text, name text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE
 	plan jsonb;
@@ -60,4 +59,3 @@ SELECT bool_and(abs(score - ln(1 + 0.5 / (n + 0.5)) * 2.2 * (1 + id % 11) /
 FROM ranked, stats;
 SELECT sift.verify('docs_fields', true);
 DROP TABLE docs;
-DROP EXTENSION pg_sift;

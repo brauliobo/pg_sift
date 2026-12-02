@@ -2,7 +2,6 @@
 -- the parent or a level between): the leaf has its two statement triggers and so has each table above it. Updates, key changes, row movements between partitions, deletes, MERGE and
 -- INSERT ON CONFLICT leave the reads of every partition free of the heap, and equal to the heap's. The triggers follow the index and the partition tree: DROP INDEX, DROP TABLE of a partition, REINDEX,
 -- CREATE INDEX CONCURRENTLY, ALTER INDEX .. SET (track_changes), and a tree attached under another.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the tombstone log and the row queue of track_changes are Format 1.
 SET sift.test_create_format1 = on;
@@ -729,4 +728,3 @@ SELECT * FROM heard;
 DROP FUNCTION partitions_read(regclass);
 DROP VIEW heard;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

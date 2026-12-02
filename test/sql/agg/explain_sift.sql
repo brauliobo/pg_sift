@@ -1,7 +1,6 @@
 -- EXPLAIN (SIFT), PostgreSQL 18 and later: after the plan, the candidate paths that were not used, with the slug and sentence of sift.explain_why, and for the scan
 -- of a sift or sift_col index what the index holds (segments, rows in write buffers, dead rows). Nothing is printed without the option. PostgreSQL 17 has no
 -- extension options for EXPLAIN: explain_sift_1.out is the same test where each call says so (sift.explain_refusals is the way there).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 -- the option exists once the library is loaded
 SELECT sift.version() IS NOT NULL AS loaded;
@@ -98,4 +97,3 @@ SELECT said_sift('SELECT c, sum(v) FROM plain GROUP BY c', '') AS plain_explain,
 
 DROP FUNCTION said_sift(text, text), sift_refusal_plan(text), sift_refusals(text, text), nested(), sift_lines(text, text);
 DROP TABLE d, o, plain;
-DROP EXTENSION pg_sift;

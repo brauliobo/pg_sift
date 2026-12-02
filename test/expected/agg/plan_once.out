@@ -1,6 +1,5 @@
 -- plan_statement() plans once when only rewrites that plan no worse fire (scope-key CTEs inline, 1:1 FK-verified key tables stripped) and the rewritten statement runs the aggregate scan;
 -- it plans the original too when the rewritten one runs no aggregate scan, or a priced rewrite fired. plan_tick() is folded once per planning, so its notices count the plannings.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -89,4 +88,3 @@ NOTICE:  planned
 RESET client_min_messages;
 DROP FUNCTION parity_ok(text), plan_tick(int);
 DROP TABLE cases, facts, dims, entity_groups, entities;
-DROP EXTENSION pg_sift;

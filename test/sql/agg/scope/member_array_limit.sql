@@ -1,6 +1,5 @@
 -- ScopeScan falls back cleanly when serialized text members exceed the array allocation limit
 -- (even when work_mem holds them), and accounts for !attbyval member bytes against work_mem.
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -60,4 +59,3 @@ SET work_mem = '64kB';
 SELECT pg_temp.plan_info(:'q_big') AS work_mem_plan, pg_temp.same_rows(:'q_big') AS work_mem_parity;
 
 DROP TABLE fact_items, scope_pairs;
-DROP EXTENSION pg_sift;

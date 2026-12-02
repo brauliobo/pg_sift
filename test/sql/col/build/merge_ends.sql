@@ -1,7 +1,6 @@
 -- The merges after a parallel build of a scope index end. The rewrite is due for the scope segments (the runs of the participants each hold every scope key); an index without key_cut
 -- (a table clustered by its key) has no end state of its own for the entity segments, and the merge, whose writer cuts its output at the memory it was given (maintenance_work_mem 4 MB: a budget
 -- of 1.6 MB), wrote as many segments as it read and was chosen again, for each of the 128 steps of the rewrite.
-CREATE EXTENSION pg_sift;
 -- Format 1: the build paths and spools are Format 1.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -27,4 +26,3 @@ SELECT max(gen) < 64 AS still_ends FROM sift.col_segments('facts_col') WHERE kin
 SELECT sift.col_verify('facts_col', true);
 
 DROP TABLE facts, pairs;
-DROP EXTENSION pg_sift;

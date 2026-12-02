@@ -3,7 +3,6 @@
 -- the time) keeps the tombstone path, and the scope summary equals the heap after it. VACUUM folds the deltas; every state is checked against the heap twin. Every check prints t.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
@@ -70,4 +69,3 @@ SELECT NOT quarantined AS index_not_quarantined FROM sift.status('ev_sift');
 DROP TABLE ev, evh, entity_parents;
 DROP FUNCTION scoped(), scope_plan(), dead(), parity(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

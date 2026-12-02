@@ -2,7 +2,6 @@
 -- superblocks, reads them in the order of the zones and gives the groups below the zone of the next one as they are final: no spill, no hash of partitions and no Sort
 -- follow the scan, and a batch is the groups of a stretch of the key. The rows and their order are the normal plan's with the memory of the hash set from 64kB to
 -- 4GB, for NULL keys, either direction, rows of the write buffer, updated and deleted rows, and a scan whose zones overlap (it gives up the stream for the spill).
-CREATE EXTENSION pg_sift;
 -- Format 1: the units are the superblocks of the heap and the key_cut ranges, which Format 2.0 ignores, and a write buffer leaves its superblock with no zone.
 SET sift.test_create_format1 = on;
 SET default_statistics_target = 10000;
@@ -116,4 +115,3 @@ DROP FUNCTION stream_case(text, text, text, text, text, text, text);
 DROP TABLE gs;
 DROP TABLE gr;
 DROP TABLE gh;
-DROP EXTENSION pg_sift;

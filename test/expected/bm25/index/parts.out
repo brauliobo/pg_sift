@@ -1,6 +1,5 @@
 -- The byte accounting of sift._test_segment_parts: the parts add up to the bytes of the segment, nothing
 -- is left unexplained but the page headers, and the positions, tf and bound parts are where the options put them.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 CREATE TABLE d (id int, body text);
 INSERT INTO d SELECT g, concat_ws(' ', 'common', 'w' || g % 50, CASE WHEN g % 3 = 0 THEN 'common' END, 'u' || g) FROM generate_series(1, 20000) g;
@@ -39,4 +38,3 @@ SELECT (SELECT bytes FROM sift._test_segment_parts('d_pos') WHERE part = 'segmen
 DROP TABLE d;
 DROP FUNCTION part(regclass, text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

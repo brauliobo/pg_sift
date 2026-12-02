@@ -2,7 +2,6 @@
 -- reads again the rows whose document holds a value such a column refuses (a string where it is a float8); when a conjunct of the rows reads the same list
 -- it cannot, as the error would come before the conjunct drops the row, so the query keeps its plan instead of failing with the scan's own error for a
 -- document PostgreSQL never gives to the function. Only whether the results agree is printed.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE docs (id int, doc jsonb);
@@ -29,4 +28,3 @@ SELECT outcome($q$
 $q$, true) AS error;
 DROP FUNCTION same(text), outcome(text, bool), runs_in_scan(text), pushed, runq;
 DROP TABLE docs;
-DROP EXTENSION pg_sift;

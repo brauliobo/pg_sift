@@ -1,7 +1,6 @@
 -- The statements that join the scanned table to the UNION of the two paths of a scope and count a row for each pair: several keys, every key, the key as a group key, a key by a parameter.
 -- Every statement returns the rows of the join as
 -- written (sift.agg_scope = off) and of the normal plan in every state of the pairs, with generic and custom plans.
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -151,4 +150,3 @@ DROP FUNCTION states(text), same(text), rows_md5(text), label(text);
 DROP TABLE forms;
 DROP VIEW tenant_pairs, tenant_pairs_all, tenant_pairs_barrier;
 DROP TABLE facts, grants, memberships, my_tenants;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- A partitioned table with a sift_col index, read through a subquery, whose rows a NOT IN or IN list of a VALUES query filters, grouped by GROUPING SETS, ROLLUP or
 -- CUBE: the restriction of the table holds a PlaceHolderVar, and the planner that reads which partition columns a condition mentions failed with XX000
 -- "PlaceHolderVar found where not expected". The rows are those of sift.enable_agg off.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE pph_events (id int, dim_a_id int, tenant_id int, flag bool, amount numeric(10,2)) PARTITION BY HASH (id);
 CREATE TABLE pph_events_0 PARTITION OF pph_events FOR VALUES WITH (MODULUS 2, REMAINDER 0);
@@ -37,4 +36,3 @@ SELECT count(*) > 0 AS has_rows, (SELECT count(*) FROM (SELECT * FROM pph_with E
 
 DROP FUNCTION pph_rows(int);
 DROP TABLE pph_with, pph_without, pph_events;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The sum and the average of floats on the Vulkan path against the CPU: finite values that overflow raise "value out of range: overflow" (22003), and an infinity the table holds
 -- is a value, with sift.gpu on and off alike. The test prints what the CPU gives and whether the device agrees, so the output is the same on a build without the backend, on
 -- one without a device, and on one with a device.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = error;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -54,4 +53,3 @@ SELECT cpu('SELECT max(s) FROM (SELECT k, sum(x) AS s FROM fo WHERE k IN (0, 3, 
 
 DROP FUNCTION device(text), cpu(text), outcome(text, text);
 DROP TABLE fo;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- sift.explain_why for ORDER BY .. LIMIT: a b-tree that delivers the order reads only the rows asked for, so its plan beats the scan's top-N path after the LIMIT
 -- is costed; the reason names the two costs (before, the row said the scan was used while the plan was the b-tree's).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE readings AS
@@ -18,4 +17,3 @@ SELECT * FROM topn_why($q$ SELECT ts, value FROM readings WHERE device = 7 ORDER
 SELECT * FROM topn_why($q$ SELECT device, ts, value FROM readings ORDER BY value DESC, ts LIMIT 100 $q$);
 DROP FUNCTION topn_why(text), outcome(text, bool), runs_in_scan(text), pushed(text), runq(text, bool);
 DROP TABLE readings;
-DROP EXTENSION pg_sift;

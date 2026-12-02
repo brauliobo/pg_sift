@@ -1,5 +1,4 @@
 \pset format unaligned
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
@@ -89,4 +88,3 @@ SELECT check_measures(:'score', :'row', 'Granules: [1-9][0-9]* scanned') AS map_
 DROP FUNCTION check_measures(text, text, text, text[]);
 DROP FUNCTION check_query(text, text);
 DROP TABLE fact, grp;
-DROP EXTENSION pg_sift;

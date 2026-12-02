@@ -1,7 +1,6 @@
 -- PostgreSQL prices a row of a hash aggregate at one operator whatever the groups, though a table past the cache of a core misses the memory for the bucket and the
 -- stored key of every row (200,000 text groups: 103 ms for the normal plan, 24 ms for the scan). The scan is priced under the normal plan for them: a near-unique key
 -- over the whole table takes the scan, as the 17 values do, while a selective filter that leaves the few groups of the rows it passes keeps the normal plan (agg_key_entries_cost).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET work_mem = '64MB';
@@ -23,4 +22,3 @@ SELECT * FROM why('SELECT tag, count(*) AS c FROM items WHERE id < 2000 GROUP BY
 
 DROP FUNCTION why(text);
 DROP TABLE items;
-DROP EXTENSION pg_sift;

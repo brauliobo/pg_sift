@@ -1,7 +1,6 @@
 -- Adaptive execution (src/core/adapt_pipe.c, src/agg/sip.c) and the
 -- multi-core paths they stand on (src/agg/par/{morsel,radix}.c): each held to the same work with no limit, to PostgreSQL's own evaluation of the same query, or to
 -- the invariant it exists for. The data is made by arithmetic, so that the output does not depend on the version.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers = 8;
 SET max_parallel_workers_per_gather = 8;
@@ -27,4 +26,3 @@ FROM (VALUES (8, 0), (8, 1), (8, 2), (8, 3)) AS v(w, m), LATERAL sift._test_radi
 
 DROP TABLE ap;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

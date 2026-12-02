@@ -2,7 +2,6 @@
 -- a write buffer cannot become a frozen column group while it runs; once the directory is half full a write buffer that one command wrote
 -- becomes a group that carries its writer (xid and command) and is invisible to everybody else until the writer commits, like the rows it
 -- holds. The limit is lowered here (a testing setting) to reach it with a few write buffers of 2 MB.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.test_create_format1 = on;
 SET sift.table_max_segments = 8;
@@ -433,4 +432,3 @@ RESET max_parallel_workers_per_gather;
 DROP TABLE ins_t, ins_h, copy_t, rb_t, sp_t, sp_h, ud_t, ud_h, par_t;
 DROP FUNCTION digest(regclass), same(regclass, regclass), nsegs(regclass), load(regclass, int, int), rewrite(regclass);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

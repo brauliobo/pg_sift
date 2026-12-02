@@ -1,7 +1,6 @@
 -- A LATERAL sub-select of one table cut to one row (LIMIT 1) is the dimension of a join on Format 2.0, also inside an EXISTS over the elements of an array: each statement runs with the cost settings of the coverage proofs (a page costs 10000,
 -- no Memoize) and with sift.enable_agg = off, and the rows must be the same. The engine column is the plan of the first run: Sift Aggregate for a sub-select the node reads whole, normal for one
 -- whose rows depend on the row it is joined to (an OFFSET, an inequality, a join) or that is not the first of a table.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET TimeZone = 'UTC';
@@ -165,4 +164,3 @@ SELECT count(*) FILTER (WHERE plan_of ~ 'Custom Scan \(Sift Aggregate\)') AS nod
 DROP FUNCTION same(text);
 DROP FUNCTION plan_of(text, text);
 DROP TABLE stmts, o, u, tie, tie_ix, pair, gone, d, mp, ut;
-DROP EXTENSION pg_sift;

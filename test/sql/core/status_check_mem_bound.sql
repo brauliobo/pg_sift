@@ -1,5 +1,4 @@
 -- sift.status(NULL) and sift.check(NULL) bound per-relation memory growth across 100 sift_table relations and obey statement_timeout cleanly on both Format 1 and Format 2.0.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
 CREATE ROLE sift_status_user LOGIN;
@@ -49,4 +48,3 @@ BEGIN
 END $$;
 REVOKE USAGE ON SCHEMA sift FROM sift_status_user;
 DROP ROLE sift_status_user;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- of their rows and the delta): the prices are pure (instructions, and the WAL of the entries as instructions), for the entity rows and the entries the rewrite writes, a read with the changed
 -- members and the units they fall in. A pair edit of one member leaves the segments as they are: the stamps unchanged, every read of the keys md5 equal to the plain join. Counts and md5 only,
 -- no timings.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the refill of the scope segments and its price (col/f1/maint) are this format's
 SET sift.test_create_format1 = on;
@@ -91,4 +90,3 @@ SELECT sift.col_verify('events_col', true);
 DROP TABLE events, tenant_scope CASCADE;
 DROP FUNCTION changed_members(), same_as_join();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

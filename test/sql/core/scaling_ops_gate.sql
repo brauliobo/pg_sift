@@ -3,7 +3,6 @@
 -- A row is `PASS | shape | node_ok | temp | ratio_ok`: the plan has the node the shape is about, nothing spilled, and the buffers of 16,000 rows are at most the ceiling of the shape (8 blocks
 -- of slack) times those of 2,000. A shape whose code is not there yet says PENDING and the lane that makes it meet its ceiling: it must stay over it until that lane lands, then
 -- the row says STALE and the mark is removed (the same two-sided ratchet as scripts/check/complexity.allow).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -154,4 +153,3 @@ SELECT pg_temp.gate('star range join', 'SELECT d.cat, count(*), sum(f.val) FROM 
 SELECT pg_temp.gate('bm25 terms', pg_temp.terms(2, 16), pg_temp.terms(16, 128), 'Sift BM25 Search', 11.5);
 
 DROP TABLE pt2k, pt16k, ev16k, ev128k, ep16k, ep128k, tb2k, tb16k, fx2k, fx16k, dm2k, dm16k, bm2k, bm16k;
-DROP EXTENSION pg_sift;

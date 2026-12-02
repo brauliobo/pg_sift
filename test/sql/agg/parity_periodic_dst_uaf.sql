@@ -1,5 +1,4 @@
 -- Regression test for periodic calendar DST clock cuts UAF and silent row-drop on fall-back DST.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
@@ -48,4 +47,3 @@ SELECT * FROM same_agg('SELECT count(*), sum(v) FROM events WHERE to_char(ts, ''
 
 DROP FUNCTION uses_sift_agg(text), same_agg(text);
 DROP TABLE events;
-DROP EXTENSION pg_sift;

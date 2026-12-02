@@ -1,7 +1,6 @@
 -- Filter pushdown (sift.filter_pushdown) and parallel scans (sift.parallel_scan) together: the bitmap of a pushed-down
 -- filter is built once by the first participant of a parallel ranked scan and shared by the others (bm25_par_dsm_part).
 -- Every combination of the two GUCs answers what both off answer.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 
 CREATE FUNCTION pp_plan(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.plan_text(q) $$;
@@ -107,6 +106,5 @@ FROM (VALUES ('common', 'tenant = 7'), ('common w3', 'tenant = 7'), ('common w3 
 
 DROP TABLE pp;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;
 DROP TABLE pp_modes;
 DROP FUNCTION pp_check(text,text), pp_count(text,text,text,text), pp_ids(text,text,text,text), pp_kind(text), pp_kinds(text,text), pp_plan(text), pp_set(text,text), pp_top(text,text,integer,text,text);

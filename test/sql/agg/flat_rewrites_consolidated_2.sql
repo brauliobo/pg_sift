@@ -1,6 +1,5 @@
 -- The flat rewrites of src/agg/flat that decorrelate, split, factor, defer and push down aggregates, one segment each, in a schema of its own. Every query runs as the rewrite and as the
 -- normal plan (sift.enable_agg off): the plan label and the answers are asserted. Replaces twelve tests of one fixture each.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 
 -- >>> agg_factor_constant
@@ -622,4 +621,3 @@ RESET client_min_messages;
 -- <<< agg_union_partial_agg
 
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

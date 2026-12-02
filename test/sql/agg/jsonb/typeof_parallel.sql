@@ -2,7 +2,6 @@
 -- Scan (SiftAgg) with two workers (sift.test_agg_par_min_rows = 0: the 20,000 rows are three granules, whose split into parts differs from build to build), and its rows must be the rows of the normal plan. mode: parallel (Gather over SiftAgg), serial (SiftAgg alone),
 -- none (the normal plan). The workers filter their units by type as the leader does; a value a selected row holds that the leaf cannot store
 -- raises in a worker as it does in the leader.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 
@@ -93,4 +92,3 @@ SELECT n, mode, same FROM p_compare();
 DROP TABLE p_t, p_q;
 DROP FUNCTION p_rows(text, bool), p_mode(text), p_outcome(text, bool), p_compare();
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- An error in the middle of a write to a sift_table (here a statement timeout while the write waits at a gate a prepared transaction holds) leaves nothing in the contexts the
 -- table keeps for the session: the detoasted values and the elements of declared paths of the rows it was packing are released, so a session that fails its writes keeps no memory.
 -- A COPY releases the values of each pack of its rows once the pack is staged, not every 1024 rows: a call of 1000 wide rows never holds them all.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 \set VERBOSITY terse
@@ -69,4 +68,3 @@ SELECT der_kept('sift cache bulk insert batch') AS batch_released;
 
 DROP TABLE der, der_src;
 DROP FUNCTION der_kept(text);
-DROP EXTENSION pg_sift;

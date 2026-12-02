@@ -2,7 +2,6 @@
 -- on a table whose columns follow the heap order a search with a test scans the superblocks of the range only. The answers must stay those of the same
 -- search on a copy of the table whose index has no INCLUDE columns, with NULL stretches, rows of the write buffer, updated and deleted rows, a promotion,
 -- a merge, a VACUUM and a REINDEX; a superblock with a doc whose heap tuple was gone when its segment was written is read whatever its range.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
 -- 40,000 rows of about 13 to a page: 12 superblocks of 256 pages, each column ascending with id
@@ -119,4 +118,3 @@ SELECT * FROM answer_diffs('dim_a3 AND w7');
 
 DROP FUNCTION top_of(regclass, text, text, int), answer_diffs(text), scan_of(text), scan_gaps(text, regclass);
 DROP TABLE docs, docs_plain, preds;
-DROP EXTENSION pg_sift;

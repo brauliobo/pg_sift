@@ -1,7 +1,6 @@
 -- COUNT(DISTINCT) of a text column read as dictionary codes (src/agg/dictseen.c) where the plan does not run to its end or runs again: a rescan of the node under a nested loop, a LIMIT, a statement
 -- cancelled while a worker waits to enter the scan, a node with no worker launched. After every one the session answers with the heap's own aggregate, and no temporary
 -- file or backend of the cancelled statement is left.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION dblink;
 SET sift.test_limits = 'f2_granule_rows=512';
 SET sift.test_create_format1 = off;
@@ -105,4 +104,3 @@ SELECT (SELECT count(*) FROM (SELECT * FROM ref_dist EXCEPT ALL SELECT * FROM p0
 DROP TABLE p0_dist, pr, ref_dist, ref_grp;
 DROP FUNCTION cancelled_then_sound(text,regclass), plan_of(text);
 DROP EXTENSION dblink;
-DROP EXTENSION pg_sift;

@@ -3,7 +3,6 @@
 -- damaged, and it follows writes, deletes, VACUUM, promotion and merge; an aggregate by id, a top of ids, a count by kind or a range of days over a key is md5 equal to the join with the sift plan
 -- off. Counts and hashes only.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the key groups of the scope segments are this format's
 SET sift.test_create_format1 = on;
@@ -126,4 +125,3 @@ SELECT c.n, r.same FROM cases_r c, LATERAL probe(c.stmt) r ORDER BY c.n;
 DROP TABLE events, events_s, events_r, events_rs, tenant_scope, cases, cases_r;
 DROP FUNCTION probe(text);
 DROP EXTENSION pg_sift_test CASCADE;
-DROP EXTENSION pg_sift;

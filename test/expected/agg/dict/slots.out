@@ -1,6 +1,5 @@
 -- the dictionaries a chunk uses keep their slots until the chunk is done: a wide leaf (numeric beyond 64 bits, interval, money) read for the selected rows of a unit makes a
 -- dictionary of its own for every unit, and the round robin of the eight slots gave a slot whose key map was in use to such a dictionary: rows went to other groups, or the backend crashed
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 CREATE TABLE ds (id int, org int, kind text, n numeric, iv interval, m money) WITH (autovacuum_enabled = false);
@@ -25,4 +24,3 @@ SELECT (SELECT count(*) FROM (SELECT * FROM r_on EXCEPT ALL SELECT * FROM r_off)
 (1 row)
 
 DROP TABLE ds;
-DROP EXTENSION pg_sift;

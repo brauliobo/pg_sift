@@ -1,7 +1,6 @@
 -- An aggregate whose groups the planner underestimates by more than hash memory allows (statistics that predate a bulk load) returns the rows the
 -- normal plan returns: the groups of its table, or the rows of the groups it has no room for, go to partitions on disk (grouping sets, a generic aggregate
 -- with a combine function, an ordered scan on a text key, an ordered-set aggregate, an aggregate that sorts its input).
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 
@@ -97,4 +96,3 @@ DROP TABLE hot;
 
 DROP FUNCTION stale_case(text);
 DROP TABLE stale;
-DROP EXTENSION pg_sift;

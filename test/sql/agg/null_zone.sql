@@ -2,7 +2,6 @@
 -- (no NULL for IS NOT NULL, only NULLs for IS NULL) is answered from its pre-aggregates, as a unit inside a comparison is. A page holds one row, so unit n holds the rows
 -- 256 * n .. 256 * n + 255 of 20 units: a_all is NULL in the units 0..9 and set in the others, mixed in every seventh row, tx in the units that are multiples of 3,
 -- nu holds a NaN in unit 5 (a NaN is stored as a NULL slot with a flag: it is not NULL) and NULLs in unit 6, ts is NULL in the units 15 to 19.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 -- Format 1: its units are superblocks of 256 pages (a Format 2 granule holds all 5120 rows)
 SET sift.test_create_format1 = on;
@@ -60,4 +59,3 @@ SELECT n, left(q, 90) AS query, c.* FROM nz_q, LATERAL chk(q) c ORDER BY n;
 DROP FUNCTION chk(text);
 DROP TABLE nz_q;
 DROP TABLE nz;
-DROP EXTENSION pg_sift;

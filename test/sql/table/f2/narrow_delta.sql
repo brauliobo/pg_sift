@@ -1,6 +1,5 @@
 -- An UPDATE of one column of a table of two or three columns is patched in place (SIFT_PT_COL_DELTA) and reads back as the heap twin does; the rows keep their address and the statement stays cheap.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION IF NOT EXISTS pageinspect;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
@@ -47,4 +46,3 @@ SELECT count(*) AS n3_check_problems FROM sift.check('n3'::regclass);
 DROP TABLE n2, n3, h2, h3;
 DROP FUNCTION delta_pages(regclass), same(regclass, regclass);
 DROP EXTENSION pageinspect;
-DROP EXTENSION pg_sift;

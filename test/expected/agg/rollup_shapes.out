@@ -1,7 +1,6 @@
 -- Which shapes of an analytics query over the elements of a list the rollups of the units answer (the Granules line of Sift Aggregate). Every shape runs three ways
 -- that must agree: from the rollups, scanning every unit (sift.agg_preagg off) and the plain plan (sift.enable_agg off).
 -- `pre` says how many of the granules the first one answered from the rollups: all, some or none ('-': no Sift Aggregate node).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 -- these tests are about the rollup path: it answers whatever the cost of its tuples (agg_rollup_cost has its own test)
 SET max_parallel_workers_per_gather = 0;
@@ -300,4 +299,3 @@ SELECT * FROM pa_check('ev');
 DROP TABLE ev, ev_dim, pa_q;
 DROP FUNCTION pa_rows(text, bool, bool), pa_units(text), pa_check(text, int, int);
 DROP PROCEDURE pa_settle;
-DROP EXTENSION pg_sift;

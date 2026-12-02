@@ -1,7 +1,6 @@
 -- Word positions survive the write path: documents inserted after the build get their positions when the write buffer is promoted,
 -- and a merge keeps the positions of every input, so an index after batches and a forced merge has the size of a fresh build of the
 -- same rows and decides the same phrases from its positions (the heap checks of a phrase statement are the fresh index's).
-CREATE EXTENSION pg_sift;
 SELECT setseed(0.5);
 
 CREATE TABLE fresh (id int PRIMARY KEY, body text);
@@ -73,4 +72,3 @@ SELECT count(*) AS phrase_rows FROM worker_docs WHERE body @@> '"v1 v2"';
 RESET sift.async_maintenance;
 DROP TABLE fresh, churned, phrases, worker_docs;
 DROP FUNCTION idx_bytes(regclass), heap_checks(regclass, text), top_ids(regclass, text);
-DROP EXTENSION pg_sift;

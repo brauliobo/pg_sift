@@ -5,7 +5,6 @@
 -- The plans are steered to the engine (prices of the stock plans raised), so that a cell asserts what the engine offers and not what it costs. The matrix is printed as
 -- op | type | expect | plan_ok | rows_ok; the cells are the ones of the EXPLAIN & parity matrix of the integration notes. Parallel cells also assert that workers were launched.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers = 8;
@@ -273,4 +272,3 @@ SELECT plan_of('SELECT id, n FROM @T ORDER BY n, id LIMIT 7') LIKE '%Table: ft%S
 
 DROP TABLE ft, fh, dt, dh, pp, ph, pm, pmh;
 DROP FUNCTION tw(text, boolean), plan_of(text), launched(text), same(text, text), same_serial(text, text), cell(text, text, text, text, text, boolean), fill(text, boolean), fill_all(text), edge(text, bigint);
-DROP EXTENSION pg_sift;

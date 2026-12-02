@@ -1,7 +1,6 @@
 -- The rows of the key ranges of a build are spooled as columnar chunks whatever they hold: NULL keys, a number the key leaf cannot hold, strings over 255 bytes (not for a dictionary) and
 -- of 3,000, the elements of arrays, nested paths and values of the wrong type for a typed path (overflow). Every way a sift_col index is built (CREATE INDEX, REINDEX, CREATE INDEX CONCURRENTLY,
 -- REINDEX CONCURRENTLY) writes columnar chunks for them, the index has the rows of the table and answers as the plain scan does, and sift.col_verify finds every row of the heap in it.
-CREATE EXTENSION pg_sift;
 -- Format 1: the build paths and spools are Format 1.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -94,4 +93,3 @@ RESET sift.test_col_spool_share_kb;
 DROP TABLE sv, sv_runs;
 DROP FUNCTION sv_same();
 DROP FUNCTION sv_note(text);
-DROP EXTENSION pg_sift;

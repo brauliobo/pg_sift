@@ -3,7 +3,6 @@
 -- as the heap does. A LIMIT over the window and an error raised while the spill is open leave no temp file behind. Every check prints t.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN
 	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
 		PERFORM set_config('sift.test_create_format1', 'off', false);
@@ -125,4 +124,3 @@ DEALLOCATE ALL;
 SELECT tmp_files() AS tmp_after_error;
 DROP TABLE sh, sr;
 DROP FUNCTION tmp_files(), plan_ok(text), parity(text), spilled_text(text, text, text), rows_text(text);
-DROP EXTENSION pg_sift;

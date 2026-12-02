@@ -1,7 +1,6 @@
 -- A search over a sift index counts in pg_stat_user_indexes (idx_scan, idx_tup_read) as a scan of any other index does, so that a report of unused indexes
 -- does not list the index that serves every search: the bitmap scan, and the custom scans (ranked, heap order, count). The counts of a backend are
 -- flushed with pg_stat_force_next_flush, in a statement of their own, before they are read.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE d (id int PRIMARY KEY, cat int, body text);
 INSERT INTO d SELECT i, i % 5, 'common word' || i % 10 || ' tail' || i FROM generate_series(1, 5000) i;
@@ -146,4 +145,3 @@ SELECT idx_scan, idx_tup_read FROM pg_stat_user_indexes WHERE indexrelname = 'd_
 
 DROP FUNCTION plan_nodes(text);
 DROP TABLE d;
-DROP EXTENSION pg_sift;

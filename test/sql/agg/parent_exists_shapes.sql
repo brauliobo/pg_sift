@@ -1,7 +1,6 @@
 -- A statement driven by the parent table with a condition on its children (EXISTS, IN, an anti join by a left join, a left, right or full join) and a GROUP BY of a
 -- parent column is answered by the scan of the parent with the child as its lookup table when both tables have a sift_col index. The answers are those of the normal
 -- plan, for children with a NULL key, children whose parent is gone and parents with none.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET work_mem = '64MB';
 SET max_parallel_workers_per_gather = 0;
@@ -45,4 +44,3 @@ SELECT slug, plan(sql), sift_helpers.answer(sql, true) = sift_helpers.answer(sql
 DROP FUNCTION plan(text);
 DROP TABLE shapes, child, parent;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

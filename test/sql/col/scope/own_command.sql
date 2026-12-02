@@ -2,7 +2,6 @@
 -- earlier command, an open savepoint) are changes of its next reads and are read through the pairs under its snapshot; those of a savepoint that rolled back, or of a transaction that rolled back, are
 -- void; a cursor opened before a change reads the pairs and the events as they were at its command. Every read is md5 equal to the join with the scope off and to the plain plan, says how the scope
 -- node read it (Scope Source), and the changes move the answer (the join answer differs from that of the committed state), so a read that ignored them would fail here. Counts and hashes only, no timings.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -164,4 +163,3 @@ SELECT sift.col_verify('events_col', true);
 
 DROP TABLE shapes, own_base, events, tenant_scope;
 DROP FUNCTION own_hash(text, boolean, boolean), own_route(text), own_rebase(), own_probe(text), own_cursor(text, text);
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- INSERT ... ON CONFLICT on a UNIQUE BM25 index: the executor asks the index for the rows that hold the key of the row to insert (amgettuple), the index answers from the
 -- key's own posting and the heap says which of them are live. DO NOTHING and DO UPDATE, with and without an inference target, for keys of any type, several columns, rows
 -- in the write buffer and in segments, and keys that are free again after a delete or a rollback.
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE oc (id int PRIMARY KEY, code text, n int DEFAULT 0);
 CREATE UNIQUE INDEX oc_code ON oc USING sift (code);
@@ -76,4 +75,3 @@ EXPLAIN (COSTS OFF) SELECT id FROM oc WHERE code @@> 'code7';
 
 SELECT sift.verify('oc_code', true), sift.verify('oc_k_k', true), sift.verify('oc_k_ab', true), sift.verify('oc_n_a', true);
 DROP TABLE oc, oc_k, oc_n;
-DROP EXTENSION pg_sift;

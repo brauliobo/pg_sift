@@ -1,7 +1,6 @@
 -- The sidecar of VACUUM (docs/COL-PREAGG.md section 13) is written for a segment only when one of its dirty units can have net pre-aggregates. The elements of a list (a jsonb
 -- array of objects, read through paths) have none, so a segment with such a leaf got a sidecar of notes that answered nothing and was written again by each VACUUM that cleared a bit.
 -- The answers never change: from the units' pre-aggregates, from their rows (sift.agg_preagg off) and with the scan planner off they are the same, with or without the list leaf.
-CREATE EXTENSION pg_sift;
 -- Format 1: the sidecar of VACUUM is one of a Format 1 index.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -95,4 +94,3 @@ SELECT ne_same('SELECT grp, count(*), sum(qty), min(qty), max(qty) FROM nx GROUP
 
 DROP FUNCTION ne_net(text), ne_same(text);
 DROP TABLE ne, nf, nx, ne_q;
-DROP EXTENSION pg_sift;

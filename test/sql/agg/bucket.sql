@@ -1,6 +1,5 @@
 -- Calendar keys of a timestamp column (date_trunc, ::date, extract) are evaluated once per second, minute, hour or day the key depends
 -- on, not once per distinct timestamp. Every query runs with and without the pushdown; the results must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET cpu_tuple_cost = 0.5;
@@ -112,4 +111,3 @@ SELECT date_bin('1 month', ts, timestamp '2000-01-01') AS k, count(*) FROM b_t G
 DROP TABLE b_t, b_h, b_q;
 DROP FUNCTION b_rows(text, bool), b_keys(text), b_compare();
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

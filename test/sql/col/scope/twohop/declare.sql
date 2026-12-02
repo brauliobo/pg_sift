@@ -1,7 +1,6 @@
 -- A scope of two paths: 'key: fk -> rel(member, key) | rel2(via, key) via vrel(via, member)'. Its pairs are the distinct union of the rows of the first relation and of the joined ones (a member of
 -- a via value, with each key of that value). The declaration records the unique btree of each of the three relations (the edges are told apart by their columns), says which in a NOTICE, and
 -- needs the journal indexes of its three relations (without them it is refused, as a scope of one path is). What is wrong with a declaration, the recording rules (sticky ALTER, DROP refused, REINDEX CONCURRENTLY keeps the edge), a scope of one path unchanged, the legs.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -176,4 +175,3 @@ SELECT * FROM sift._test_scope_legs('facts_col', 0) ORDER BY leg;
 DROP TABLE facts, grants, memberships, grants_text, grants_plain, grants_key8, memberships_via8, memberships_member8, pairs_one, bad_scopes, bad_decls CASCADE;
 DROP FUNCTION try(text), edges(regclass);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

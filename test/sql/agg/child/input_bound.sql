@@ -1,7 +1,6 @@
 -- A correlated child reads a column of another joined table that has several rows for each scanned row, or the scanned table's own column: the fan-out of
 -- the first runs in the scan while the joined table fits the share of the hash memory the scan reads it into (past it the passes over its chunks cost more
 -- than the normal plan, explain_why: cost), the one of the second is the join of its arms' numbers, which Sift Aggregate runs.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE facts (id int, dim_a_id int, amount float8);
@@ -46,4 +45,3 @@ SELECT plan_has_scan($q$
 $q$) AS scanned_column;
 DROP FUNCTION plan_has_scan(text);
 DROP TABLE facts, items;
-DROP EXTENSION pg_sift;

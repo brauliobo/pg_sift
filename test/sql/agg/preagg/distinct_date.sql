@@ -2,7 +2,6 @@
 -- before it took them) still has its calendar cells in the units, and a cell is a month or a year of days: the count of the cells is not the count of the days.
 -- Every query runs three ways, which must give the same rows: from the pre-aggregates, scanning every unit (sift.agg_preagg off), and the plain plan
 -- (sift.enable_agg off). `pre` says how many units the first one answered from metadata.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -46,4 +45,3 @@ RESET enable_seqscan; RESET enable_indexscan; RESET enable_indexonlyscan; RESET 
 DROP TABLE dc, pl;
 DROP FUNCTION pa_rows(text, bool, bool), pa_units(text);
 DROP PROCEDURE pa_settle();
-DROP EXTENSION pg_sift;

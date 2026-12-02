@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 2;
 SET min_parallel_table_scan_size = 0;
@@ -25,4 +24,3 @@ SELECT count(*) = 16000 AND sum(id) = 128008000 AS exact
 FROM morsel_rows WHERE v <= 16000;
 
 DROP TABLE morsel_rows;
-DROP EXTENSION pg_sift;

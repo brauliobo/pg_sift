@@ -1,5 +1,4 @@
 -- promote, merge, verify, segments, segment_postings and index_info are for the table's owner or a role with MAINTAIN
-CREATE EXTENSION pg_sift;
 \set VERBOSITY terse
 DROP ROLE IF EXISTS sift_t_owner, sift_t_reader, sift_t_maint;
 NOTICE:  role "sift_t_owner" does not exist, skipping
@@ -120,4 +119,3 @@ RESET ROLE;
 DROP TABLE pr;
 DROP OWNED BY sift_t_owner, sift_t_reader, sift_t_maint;
 DROP ROLE sift_t_owner, sift_t_reader, sift_t_maint;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- sift.scope_refresh_pairs / scope_follow_pairs: a table of unique (member, scope key) pairs kept equal to a view over links_a and group membership. Member ids belong to 0 to 6
 -- scope keys, one of them through a direct assignment and through a group at once; every edit below leaves the pair table equal to the view.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE group_members (group_id int NOT NULL, dim_a_id int NOT NULL, deleted_at timestamptz, PRIMARY KEY (group_id, dim_a_id)) WITH (autovacuum_enabled = false);
 CREATE TABLE links_a (id serial PRIMARY KEY, tenant_id int NOT NULL, group_id int, dim_a_id int, deleted_at timestamptz, expires_at timestamptz,
@@ -184,4 +183,3 @@ DELETE FROM links_a WHERE tenant_id = 8;
 SELECT edit, pairs_differing FROM state('a source change after the unfollow is not seen');
 DROP FUNCTION run_edits(), state(text), seed(), random_edits(int);
 DROP TABLE edits, scope_pairs, links_a, group_members CASCADE;
-DROP EXTENSION pg_sift;

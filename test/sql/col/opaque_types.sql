@@ -1,6 +1,5 @@
 -- sift_col (format major 2) holds a column of any type: a type with no leaf of its own (point, tsvector, json, xml, the geometric types, oid, tid, a composite, a domain of one) is kept as the image of its datum, returned
 -- by an index-only scan as it was written, and every qual on it is the heap's. The index never refuses a type at CREATE INDEX.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_maintenance_workers = 0;
 SET max_parallel_workers_per_gather = 0;
@@ -144,4 +143,3 @@ DROP FUNCTION o_rows(text, text, int, int), o_plan(text), o_counts(text);
 DROP DOMAIN dpair;
 DROP DOMAIN dpt;
 DROP TYPE pair;
-DROP EXTENSION pg_sift;

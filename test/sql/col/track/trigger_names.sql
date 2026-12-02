@@ -1,7 +1,6 @@
 -- The names of the triggers of an index with track_changes: PostgreSQL gives an internal trigger the name "<name>_<oid of the trigger>" in a buffer of NAMEDATALEN bytes, so the name this library
 -- gives must leave room for the oid, or two indexes of one table whose names share a long prefix get the same name and the second CREATE INDEX fails on pg_trigger_tgrelid_tgname_index. Both formats:
 -- one trigger of both events for an index of format major 2, a trigger for each event for any other.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -94,4 +93,3 @@ DROP TABLE t1, t2;
 SELECT count(*) AS triggers_left FROM pg_trigger WHERE tgname LIKE 'sift_track_%';
 DROP FUNCTION names(regclass), same_answers(), log_matches(regclass);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

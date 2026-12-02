@@ -2,7 +2,6 @@
 -- query reads none of it again, and no query is ever answered with the blob of another segment, of another index of the same
 -- layout, or of an index that was rebuilt. The budget (sift.backend_cache_kb) only decides what is kept: a backend that keeps
 -- nothing and one that keeps less than its working set (blobs evicted, others in use) answer alike.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 CREATE FUNCTION body(g int) RETURNS text LANGUAGE sql IMMUTABLE AS
 $$ SELECT 'dim_a' || g % 6 || ' dim_a' || (g + 1) % 6 || ' dim_a' || (g + 2) % 6 || ' w' || g % 50 $$;
@@ -230,4 +229,3 @@ DROP FUNCTION found();
 DROP FUNCTION top(regclass, text, bool);
 DROP FUNCTION body(int);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The peers of a parallel key_cut build (each holds every key) are merged by the rewrite that ends the build, whatever share of the heap each participant took:
 -- the participants take superblocks as fast as they can, so their ranges are of different lengths (one of them may end a superblock short of the other), and the
 -- rewrite must not wait for ranges of the same length. Twelve builds of the same table, none of which may leave its peers.
-CREATE EXTENSION pg_sift;
 -- Format 1: the build paths and spools are Format 1.
 SET sift.test_create_format1 = on;
 
@@ -31,4 +30,3 @@ SELECT pu_unmerged_builds(12) AS builds_that_left_peers;
 
 DROP FUNCTION pu_unmerged_builds(int);
 DROP TABLE pu;
-DROP EXTENSION pg_sift;

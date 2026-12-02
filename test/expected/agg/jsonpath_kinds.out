@@ -3,7 +3,6 @@
 -- none, so a query that needs them keeps the normal plan (it used to be planned and to raise the REINDEX error), a query that does not (`==`)
 -- and a segment with no NULL slot are not in the way. Every query runs with and without the pushdown: `same` is a SiftAgg plan with the rows
 -- of the normal plan, `not pushed` the normal plan.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
@@ -603,4 +602,3 @@ DROP FUNCTION doc, doc_full, fmt, t_check, t_outcome, t_pushed, t_rows, tfmt;
 DROP TABLE q;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

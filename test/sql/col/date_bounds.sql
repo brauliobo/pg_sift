@@ -1,7 +1,6 @@
 -- A date column compared with a timestamp or timestamptz (d < x + interval '1 day', d >= now() - interval '30 days'), and a timestamp or timestamptz column compared with
 -- a date, are index quals of a plain sift_col index: the bound is the column's own (a date is its midnight, in the session's zone against a timestamptz), the rows are those
 -- of the heap. Each comparison runs on an indexed table and on a copy with no index, in zones with a midnight that does not exist (America/Sao_Paulo, 2018-11-04).
-CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
 SET TimeZone = 'America/Sao_Paulo';
 
@@ -74,4 +73,3 @@ SELECT (SELECT count(*) FROM xb_d WHERE d = ANY ('{"2018-11-04 00:00","2018-11-0
        (SELECT count(*) FROM xr_d WHERE d = ANY ('{"2018-11-04 00:00","2018-11-05 12:00"}'::timestamp[])) AS list_of_timestamps;
 DROP TABLE xb_d, xb_ts, xb_tz, xr_d, xr_ts, xr_tz;
 DROP FUNCTION xb_check(text), xb_plan(text);
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- A wildcard path (m.*) keeps a dictionary of at most 65,536 distinct keys per index. The keys past it, and their values, are stored as overflow and
 -- read from the heap; CREATE INDEX says how many units hold one. sift.test_limits lowers the dictionary so that a few thousand documents pass it.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the key dictionary and the overflow units this test reads are Format 1.
 SET sift.test_create_format1 = on;
@@ -55,5 +54,4 @@ RESET sift.test_limits;
 DROP TABLE jw;
 DROP FUNCTION runq(text, bool), same(text), pushed(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;
 DROP FUNCTION outcome(text,boolean), runs_in_scan(text);

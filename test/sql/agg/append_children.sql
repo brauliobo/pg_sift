@@ -1,5 +1,4 @@
 -- A joined UNION ALL of sub-selects is a plan child: its rows are PostgreSQL's plan of the arms, read once when the scan starts.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET default_statistics_target = 10000;
 SET max_parallel_workers_per_gather = 0;
@@ -68,4 +67,3 @@ SELECT * FROM check_query($q$
 $q$);
 DROP FUNCTION check_query(text);
 DROP TABLE facts, dates, left_names, right_names;
-DROP EXTENSION pg_sift;

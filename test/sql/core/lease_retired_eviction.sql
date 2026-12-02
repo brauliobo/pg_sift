@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
 CREATE FUNCTION pg_temp.create_batch(t int, nidx int) RETURNS int LANGUAGE plpgsql AS $$
@@ -95,4 +94,3 @@ DROP FUNCTION pg_temp.promote_batch(int, int);
 DROP PROCEDURE pg_temp.fill_indexes(int, int);
 DROP PROCEDURE pg_temp.rewrite_and_check(int);
 DROP PROCEDURE pg_temp.drop_tables(int);
-DROP EXTENSION pg_sift;

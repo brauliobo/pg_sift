@@ -2,7 +2,6 @@
 -- several keys that means "a pair with any of them" (IN, EXISTS) counts a fact once; a join counts it once for each pair. Every state is md5 equal through the scope node, through sift with
 -- sift.agg_scope off and through the normal plan (INTERFACE section 6b), and says how the node read it: members moved between keys, facts deleted and updated, two scopes of one index, a list
 -- of many keys and a small work_mem.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 -- members in up to six keys on purpose: above the default limit of the multiplicity
 SET jit = off;
@@ -136,4 +135,3 @@ DROP TABLE heavy_facts, heavy_pairs;
 
 DROP TABLE sets, facts, membership;
 DROP FUNCTION scope_run(text);
-DROP EXTENSION pg_sift;

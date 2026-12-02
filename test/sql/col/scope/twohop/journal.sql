@@ -3,7 +3,6 @@
 -- are those of the three journals from the first build. A journal rebuilt (another lineage) leaves the stamps of the others standing and the scope unvouched until its own REINDEX. Refresh counts the members a
 -- changed group has as it counts the changed members. An index whose scopes all have one path keeps column format 45 and one stamp for each scope, one with two paths writes 49 and three, and a
 -- segment whose stamps are not those of the scope as declared now asks for its refill.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the journals of a scope (their records and the stamps they give the scope segments, col/scope/journal.c) and the scope segments are this format's
 SET sift.test_create_format1 = on;
@@ -172,4 +171,3 @@ SELECT sift.col_verify('facts_one', true);
 DROP TABLE facts, grants, memberships, pairs_one, journal_ddl, scope_ddl CASCADE;
 DROP FUNCTION probe(), journals();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

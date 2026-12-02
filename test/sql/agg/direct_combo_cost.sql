@@ -2,7 +2,6 @@
 -- expression and its operator (2.0 ms for the maximum of a column of 60,000 rows, 4.9 ms for the maximum of the difference of two columns of 10 distinct pairs, 6.1 ms
 -- for 60,000 distinct pairs, whose columns take more bytes), so the scan costs more than twice the maximum of a column, and the distinct pairs no less than the few.
 -- The estimates are compared with each other, not with a time. Every statement is also run with sift.enable_agg = off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -25,4 +24,3 @@ DROP FUNCTION differences(text);
 DROP FUNCTION scan_cost(text);
 DROP TABLE spans;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

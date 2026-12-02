@@ -1,7 +1,6 @@
 -- doc @> '{...}' on a jsonb attribute whose paths are leaves of the index: the members of the object are tests of the leaves (a scalar equals the leaf, a nested object is the same
 -- of its members, an array is contained by the array leaf), as the heap's containment has them. A clean table runs as the scan; a table with every wrong type, a root that is no
 -- object, a JSON null and a scalar where a container is expected gives the rows of the normal plan whichever plan takes it.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 LOAD 'pg_sift';
 SET max_parallel_workers_per_gather = 0;
@@ -180,4 +179,3 @@ SELECT g, count(*), sum(id) FROM co_clean WHERE doc @> '{"o": {"a": 1}, "tags": 
 RESET sift.enable_agg;
 DROP FUNCTION scan_same(text);
 DROP TABLE patterns, co_clean, co_dirty;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- of PostgreSQL's plan of it. A key the table can repeat is read the same way where PostgreSQL's plan of the child meets the rows of a key in an order the
 -- lookup can follow: ties of an order it reads by a backward index scan cannot be followed. Such ties, a condition that can raise or reads the outer row, or
 -- an OFFSET keep PostgreSQL's plan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET work_mem = '256MB';
 SET max_parallel_workers_per_gather = 0;
@@ -297,4 +296,3 @@ SELECT * FROM check_first($q$
 $q$);
 DROP FUNCTION check_first(text);
 DROP TABLE facts, dims, dims_text, dims3, dims_dup, dims_id, dims_wide, vers, vers_null, vers_null_key, vers_dup, pick, dims_label, fr_docs, fr_map;
-DROP EXTENSION pg_sift;

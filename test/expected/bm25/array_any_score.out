@@ -1,6 +1,5 @@
 -- body @@> ANY (array) is the OR of its queries: the scan answers it as one query, with the BM25 scores and the ranking of the
 -- same OR written in one query text
-CREATE EXTENSION pg_sift;
 CREATE TABLE t (id int, body text);
 INSERT INTO t
 SELECT i, 'alpha ' || (ARRAY['beta', 'gamma', 'delta', 'epsilon', 'zeta'])[1 + i % 5] || ' w' || i % 11
@@ -488,4 +487,3 @@ DROP TABLE ref;
 DROP TABLE t;
 DROP FUNCTION score_same(text[], text);
 DROP FUNCTION rank_same(text[], text, int);
-DROP EXTENSION pg_sift;

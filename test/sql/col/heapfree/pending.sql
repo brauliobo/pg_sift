@@ -3,7 +3,6 @@
 -- for transactions that all committed is stamped by the next maintenance step (a promotion, even when none is due) or by the merge that takes it in; one whose transaction rolled
 -- back stays unstamped, as one that never had a stamp. A read must give the oracle's rows in every state, whatever the stamp says: the heap-free read, the same index with
 -- sift.test_no_heapfree (the heap checks every page) and no sift plan at all agree, in every state below.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log and the segment stamps are Format 1 (col/f1/tomblog.c, xstamp.h).
@@ -178,4 +177,3 @@ DROP FUNCTION answer(bool);
 DROP TABLE events;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -1,5 +1,4 @@
 -- The shredder (docs/COL-SHRED.md): absent versus null, empty arrays, mixed types, nesting, numbers, text, limits
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 CREATE FUNCTION sh(doc jsonb, spec text, max_elems int DEFAULT 0, max_bytes int DEFAULT 0)
@@ -107,4 +106,3 @@ FROM (VALUES (1, '{"items":[{"category":"x","qty":1},{"category":"y","qty":2},{"
 			 (2, '{}'), (3, '{"tags":["c"]}'), (4, '{"items":[{"qty":9}]}'), (5, '[1]'), (6, '{"m":{"a":1}}')) v(id, doc) ORDER BY id;
 DROP FUNCTION sh(jsonb, text, int, int);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

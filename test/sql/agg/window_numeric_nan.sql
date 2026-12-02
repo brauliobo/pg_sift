@@ -4,7 +4,6 @@
 -- does not take stay with PostgreSQL and answer the same, on a sift_col index and on a sift_table. Every check prints t; plan_ok prints t when the statement ran as Sift Window.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 DO $$ BEGIN
 	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
@@ -124,4 +123,3 @@ SELECT parity('SELECT id, row_number() OVER (PARTITION BY grp ORDER BY n DESC, i
 DROP TABLE wh, wr, wg, wt;
 DROP FUNCTION plan_ok(text), parity(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- parent row was found (docs/COL-CONNECT.md, "Found"), less the keys that changed in the parent since the oldest stamp. Whatever happens to either table the rows are those
 -- of the normal plan: every state the flag cannot answer for (a write buffer, a segment without a stamp, a parent row inserted since)
 -- is read by the ordinary join, and EXPLAIN says why.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the connection stamps and journals are Format 1.
 SET sift.test_create_format1 = on;
@@ -268,4 +267,3 @@ DROP TABLE facts_p, dim_p, tc, tp, big_events, dim_big, events, dim_a, facts, di
 DROP TABLE c_int2, c_int4, c_int8, p_int2, p_int4, p_int8 CASCADE;
 DROP FUNCTION found_run(text), phase(), phase2(), tphase();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

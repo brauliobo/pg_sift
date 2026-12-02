@@ -3,7 +3,6 @@
 -- to several keys (the join answers), clean and after edits.
 -- Each statement runs with the aggregate on and off; the rows must be the same.
 \set ON_ERROR_STOP on
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 DROP TABLE IF EXISTS in_ev, in_ev2, in_ev3, in_pr, in_pm, in_pp CASCADE;
@@ -161,4 +160,3 @@ RESET plan_cache_mode;
 RESET random_page_cost;
 RESET seq_page_cost;
 DROP TABLE in_ev, in_ev2, in_ev3, in_pr, in_pm, in_pp, in_pf, in_pk CASCADE;
-DROP EXTENSION pg_sift;

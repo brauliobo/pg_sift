@@ -1,7 +1,6 @@
 -- The filters of a statement are applied by the table source on the encoded chunks, as the sift_col index does (the Filters of Sift Aggregate), and give the
 -- rows of the normal plan: comparisons, ranges, IN and NOT IN lists, NULL tests, on a table with write buffer rows, tombstones, a numeric column
 -- holding NaN, and a column added after the first groups were written (those groups read it as NULL, or as the default of ADD COLUMN .. DEFAULT).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -67,4 +66,3 @@ SELECT regexp_replace(q, '^.* FROM tf WHERE ', '') AS q, in_source(q) AS in_sour
 
 DROP TABLE tf_q, tf;
 DROP FUNCTION agg_pushed(text), agg_rows(text, bool), in_source(text);
-DROP EXTENSION pg_sift;

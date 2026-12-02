@@ -1,7 +1,6 @@
 -- Rewrites (VACUUM FULL, CLUSTER) write the kept rows straight into column segments: CLUSTER in the order of a btree index by a sort,
 -- of another index by an index scan; VACUUM FULL over column segments of two layouts; and in the transaction that deleted or updated
 -- rows, which stay deleted.
-CREATE EXTENSION pg_sift;
 -- Format 1: the rewrites write column segments of Format 1.
 SET sift.test_create_format1 = on;
 -- a rewrite in the transaction that deleted and updated rows: they stay deleted, with or without the commit
@@ -109,4 +108,3 @@ SELECT id, v FROM o WHERE v = 'v' || ((1000 * 7919) % 3001);
 
 RESET enable_seqscan;
 DROP TABLE o;
-DROP EXTENSION pg_sift;

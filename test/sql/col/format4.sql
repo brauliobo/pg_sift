@@ -1,6 +1,5 @@
 -- Column format minor 4 beside minor 3: an index reads the segments of both, whatever sift.test_col_format_minor is
 -- when they are written, and a merge or a VACUUM rewrite writes the setting's minor. fmt lists the minors of the segments, oldest first.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the segment formats it lowers are Format 1.
 SET sift.test_create_format1 = on;
@@ -72,4 +71,3 @@ SELECT kind, format, count(*) FROM sift.table_segments('ft') GROUP BY 1, 2 ORDER
 DROP TABLE f, ft;
 DROP FUNCTION fmt(regclass), same(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

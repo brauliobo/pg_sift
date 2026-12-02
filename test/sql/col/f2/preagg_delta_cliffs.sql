@@ -3,7 +3,6 @@
 --   2. map_dim >= 0 JSONB map-key / dimension-grouped delta subtraction
 --   3. 2-bit saturating multiplicity in SIFT_PDIST_I64_LIST (<= 64 distinct values)
 --   4. SIFT_GVIS_PER_ROW (unsettled inserter XIDs alongside dead rows) delta subtraction
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION dblink;
 SET client_min_messages = warning;
 SET jit = off;
@@ -179,4 +178,3 @@ SELECT dblink_disconnect('reader');
 DROP TABLE facts_f, events_map, entities, facts_tbl, facts_tbl2;
 DROP FUNCTION check_delta(text);
 DROP EXTENSION dblink;
-DROP EXTENSION pg_sift;

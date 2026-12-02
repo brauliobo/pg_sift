@@ -1,5 +1,4 @@
 -- Generic aggregates referencing columns of a preserved outer-join side (including a pulled-up CTE with an outer join and COALESCE key, and a materialized CTE) must deparse their Parallel Restriction reason against the query range table without a bogus varno error.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
 CREATE TABLE dim_b (set_id int, value_num int);
@@ -104,4 +103,3 @@ $q$) AS preserved_agg_serial_because;
 
 DROP FUNCTION parity_ok(text), serial_reason(text);
 DROP TABLE events_tbl, events, dim_a, dim_b;
-DROP EXTENSION pg_sift;

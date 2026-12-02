@@ -4,7 +4,6 @@
 -- `outcome` says whether the aggregate is in the scan and that the rows are those of sift off (a float sum is rounded: the scan adds in another order), `subplan` that a sub-select is a sub-plan of the
 -- plan (tested for each group, or for each row) and not a semi join. What must stay (NOT IN, NOT EXISTS, a cast or an expression of the key, an EXISTS with an aggregate or a limit, a correlated IN,
 -- an aggregate in the condition, a volatile function, grouping sets, no GROUP BY) keeps its HAVING and gives the same rows; a HAVING of several conditions moves the ones of the rows only.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
 SET client_min_messages = warning;
@@ -201,4 +200,3 @@ RESET sift.shared_cache_kb;
 DROP TABLE hv_big, hv_ids;
 DROP TABLE hv_q, hv_kinds, hv_events, hv_empty, hv_part;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

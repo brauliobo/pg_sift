@@ -1,6 +1,5 @@
 -- Format 1: the statements of agg/cost/losers on a Format 1 index. The planner compares walking the entity's global order with a b-tree walk and PostgreSQL's sort.
 -- Short limits keep the native plan. Larger limits can take the global order.
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
 -- one build process and the statistics of every row: the plans of the lists near a tie follow neither how workers split the rows of the build nor the rows ANALYZE samples
@@ -66,4 +65,3 @@ SELECT q, plan(q) AS plan FROM (VALUES
 
 DROP FUNCTION plan(text);
 DROP TABLE events;
-DROP EXTENSION pg_sift;

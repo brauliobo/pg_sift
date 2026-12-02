@@ -1,7 +1,6 @@
 -- What a text, varchar or uuid scope key does not take, and the reason each refusal names (docs/COL-SCOPE.md "Key types"): a column of another type, a nondeterministic collation
 -- (equal values may differ in their bytes, which the btree, the store and the codes agree on); the same for a member (a text member qualifies, a char(n), a domain, a nondeterministic collation,
 -- an integer paired with a string do not); a scope of two paths takes a text key or member when its three journals and its group column are integers or of one type; a condition under a nondeterministic collation keeps the join as written.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
@@ -99,4 +98,3 @@ DROP TABLE refusals, events, pairs_text, pairs_ci, pairs_char, pairs_bytea, pair
 DROP DOMAIN dom_text;
 DROP COLLATION ci;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

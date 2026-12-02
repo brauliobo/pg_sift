@@ -2,7 +2,6 @@
 -- its values, and the fill of a promotion reads it from the same rows. The parent's journal of changed keys (the tombstone log, written by the track hook) is not a buffer row and stays
 -- as it is: a twin pair of tables takes the same statements, the child with the setting on and the child with it off, and at every step the answers of the join shapes are the normal
 -- plan's, the journal of the parent has the same records in both pairs, and the buffers hold the same rows.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
 SET sift.async_maintenance = off;
@@ -124,4 +123,3 @@ DROP FUNCTION apply(int, text);
 DROP FUNCTION apply_tx(text);
 DROP FUNCTION found_run(text);
 DROP TABLE shapes, ev_a, ev_b, dim_a, dim_b;
-DROP EXTENSION pg_sift;

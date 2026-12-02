@@ -2,7 +2,6 @@
 -- without it is: the notes of each event are read once (jsonb_to_recordset, mapped through a table of codes) and grouped three ways, per event, per group and as a total.
 -- The plan must read the events through the scan and not through a copy of the notes; the rows must be the same with the scan on and off for each scope, before and
 -- after updates, deletes and a vacuum.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE tenants (id int PRIMARY KEY, name text NOT NULL);
@@ -101,4 +100,3 @@ DROP FUNCTION same(text);
 DROP FUNCTION plan_reads(text, bool);
 DROP FUNCTION notes_query(text);
 DROP TABLE scopes, events, dim_a, tenants;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- A parallel CREATE INDEX of a sift_col index launches a worker only for each further par_build_rows rows of the table (150,000): every participant writes segments of its own,
 -- which cost the index bytes and every statement its floor, so a table that two or three participants would split in pieces of fewer rows is built by fewer, down to the
 -- leader alone and one segment. The limit is lowered here (sift.test_limits) so that 12,000 rows show it; the rows are the heap's whatever the participants.
-CREATE EXTENSION pg_sift;
 -- Format 1: the build paths and spools are Format 1.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -65,4 +64,3 @@ SELECT sift.col_verify('pr_i', true);
 DROP FUNCTION pr_build(bigint);
 DROP TABLE pr;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

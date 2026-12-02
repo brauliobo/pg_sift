@@ -1,7 +1,6 @@
 -- A row of a sift_table that does not fit one write buffer (4 MB by default, 8 MB at most) used to be refused. With sift.table_wide_rows = on it is
 -- written to tail pages that the page table of the buffer does not list, up to PostgreSQL's 1 GB; the buffer that takes one is format 11, the
 -- others keep the layout of earlier versions. The rows survive an update, a delete, a rollback and the promotion into columns.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: sift.table_wide_rows and the tail pages of the write buffer are Format 1
 SET sift.test_create_format1 = on;
@@ -76,4 +75,3 @@ SELECT sift._test_tbl_ovf_piece(100000, 256);
 
 DROP TABLE wr, wn;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- A group key that is an expression of the key of an unnested jsonb map (split_part(key, '_', 1)), grouped by grouping sets below a left join, reaches the
 -- planner as a placeholder: PostgreSQL 18 marks the grouping step with a group RTE, before 18 the grouping sets expression is wrapped in a placeholder that
 -- carries no nulling of its own. The scan reads the expression in both (the arm single is used) and the rows equal those of the normal plan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE gs_events (id int PRIMARY KEY, dim_a_id int NOT NULL, d date NOT NULL, metrics_a jsonb NOT NULL);
@@ -32,4 +31,3 @@ SELECT bool_or(used) AS single_used FROM sift.explain_why(gs_query(7)) WHERE arm
 SELECT gs_rows(gs_query(7), true) = gs_rows(gs_query(7), false) AS same_rows, length(gs_rows(gs_query(7), false)) > 0 AS has_rows;
 DROP FUNCTION gs_rows, gs_query;
 DROP TABLE gs_events;
-DROP EXTENSION pg_sift;

@@ -5,7 +5,6 @@
 -- The later seeds count the narrow sets (columns of 5 and 200 values, one that widens late, one past the widest window), the last ones also dictionary
 -- columns (5 values, and values that differ from group to group, so that a partition lists its values in another order than the table that wrote them)
 -- and negative values.
-CREATE EXTENSION pg_sift;
 SET work_mem = '256MB';
 SET max_parallel_workers_per_gather = 0;
 -- the DO block of all the seeds is one statement: 35 to 67 s on the runners, 120 s was not enough on a loaded one
@@ -79,4 +78,3 @@ SELECT count(*) AS seeds, count(*) FILTER (WHERE spilled) >= 20 AS many_spilled,
 FROM fz_res;
 
 DROP TABLE fz_res, got, want, fz;
-DROP EXTENSION pg_sift;

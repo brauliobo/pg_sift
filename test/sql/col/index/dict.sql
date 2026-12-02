@@ -1,6 +1,5 @@
 -- The test of a predicate on a dictionary leaf (text, or a numeric of any shape stored as images) is made once per segment and predicate: the
 -- units of a segment share its dictionary, so a LUT over all of it per unit costs the scan its units times the dictionary.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the dictionaries of the segments are Format 1.
 SET sift.test_create_format1 = on;
@@ -33,4 +32,3 @@ SELECT rows FROM sift._test_col_counters('dt_idx', (SELECT string_agg('0:ne:key-
 SELECT count(*) FROM dt WHERE k NOT IN (SELECT 'key-' || lpad((i * 1000)::text, 6, '0') FROM generate_series(1, 24) i);
 DROP TABLE dt;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

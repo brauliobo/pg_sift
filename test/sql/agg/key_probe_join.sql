@@ -1,7 +1,6 @@
 -- The scans of PostgreSQL are off, as in the plan-choice gate, so that the node plans where it can. A dimension of a join of Custom Scan (Sift Aggregate) that the fact table's filter says the keys of (fact.k IN (...)) is read through its own index, one probe a key, and not whole.
 -- Inner, left, semi and anti joins: the rows must be those of sift.enable_agg = off, with NULL keys on both sides, keys the dimension does not have, a NULL in the list, a list that
 -- leaves no fact row, keys that match many dimension rows, a dimension changed by the transaction, and a list of most of the keys, which the node does not probe.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN
 	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF;
 END $$;
@@ -79,4 +78,3 @@ SELECT id, (same(q)).* FROM stmts WHERE id IN (1, 4) ORDER BY id;
 
 DROP FUNCTION same(text);
 DROP TABLE stmts, f, d;
-DROP EXTENSION pg_sift;

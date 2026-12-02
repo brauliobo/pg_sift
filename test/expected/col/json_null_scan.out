@@ -1,7 +1,6 @@
 -- doc IS NULL and doc IS NOT NULL on a jsonb column that declares paths are tests of the document, which the leaf "doc#present" holds, and not of the first path: an Index Scan and a
 -- Bitmap Index Scan of an index of format major 1 and of format major 2 return the rows of the heap, whatever JSON type the other documents are (a JSON null is a document), and so
 -- does an index built before the leaf (sift.test_col_no_present), which leaves the test to the heap. Before and after writes (INSERT, UPDATE to and from NULL, DELETE)
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -128,4 +127,3 @@ SELECT t, n, cond, jn_check(t, cond) FROM (VALUES ('f1'), ('f2'), ('f1_old'), ('
 DROP FUNCTION jn_check(text, text), jn_scan(text, text, text), jn_plan(text), jn_write(text), jn_make(text, bool, bool), jn_shape(int);
 DROP TABLE jn_cond, f1, f2, f1_old, f2_old;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

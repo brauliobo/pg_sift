@@ -1,6 +1,5 @@
 -- The same cache for a dimension that is the parent of a connection of Format 1 (the fact table's index is Format 2.0, the parent's index and its child are Format 1): the journal is asked through the
 -- same route, and every write or DDL of the parent makes the next statement read it again. Testing build only: only it can make a Format 1 index.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -155,4 +154,3 @@ SELECT * FROM report('refilled');
 DROP FUNCTION report(text, int), engaged(text), cache(text);
 DROP TABLE shapes, ev, kid, dim;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

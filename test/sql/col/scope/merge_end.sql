@@ -2,7 +2,6 @@
 -- not a reason to merge again. The merges that follow a CREATE INDEX CONCURRENTLY and sift.col_merge stopped only when no key lay in two segments, so a key too large for a segment (a segment
 -- is cut at the memory of its writer, or at the partition size of the bytes) was merged again and again, and the index grew with each merge. sift.test_col_scope_merge_limit stops a test
 -- that does not end; the merges, segments and bytes below are exact: the indexes take the encodings only, as the bytes of LZ4 and zstd depend on the version of the library.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the scope segments, their units and entries (col/f1/scope) are this format's; Format 2.0 keeps a scope summary (col/f2/scope_*)
 SET sift.test_create_format1 = on;
@@ -65,4 +64,3 @@ DROP INDEX events_col;
 DROP TABLE sizes, events, tenant_scope;
 DROP FUNCTION scope_state(), load_events(int, int);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

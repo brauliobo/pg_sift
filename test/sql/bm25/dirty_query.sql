@@ -4,7 +4,6 @@
 -- live rows give. Every query is compared with a predicate on the rows: the count, the unranked rows, and the ranked
 -- rows (where the matches of a length score alike, so the top rows are the first ids of the shorter rows, then of the
 -- rows with pad).
-CREATE EXTENSION pg_sift;
 SET enable_seqscan = off;
 
 -- two one-letter terms per row (b..h by id % 7, j..v by id % 13), and pad in one row of ten
@@ -131,4 +130,3 @@ RESET sift.simd;
 
 DROP TABLE dq, dq_cases, dq2, dq2_cases;
 DROP FUNCTION dq_check(), dq_text(int), dq2_check();
-DROP EXTENSION pg_sift;

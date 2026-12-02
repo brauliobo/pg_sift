@@ -3,7 +3,6 @@
 -- table (EXPLAIN: Scope Key is the output of the InitPlan below). A semi join counts a row once whichever keys the table gives; a join counts it once for each pair, so it is taken only when the table
 -- gives at most one key (a unique index whose columns the conditions all equate to constants or parameters). The table must be a plain table read as itself (no view, row-level security, inheritance,
 -- table the statement modifies) with conditions that read it only. Every near miss keeps the join and names its reason (sift.explain_why, arm scope). Rows are those of the join (sift.agg_scope = off) and of the normal plan.
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
@@ -365,4 +364,3 @@ DROP TABLE gforms, pforms, forms, facts, membership, my_groups, events, tenant_s
 DROP MATERIALIZED VIEW IF EXISTS my_tenants_mv;
 DROP ROLE kt_user;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

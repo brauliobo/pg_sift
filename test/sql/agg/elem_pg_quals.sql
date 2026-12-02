@@ -1,7 +1,6 @@
 -- A WHERE clause over the columns of the elements of an unnest that the scan has no comparison for (a regex, a function, a cast) is evaluated by PostgreSQL's executor for each
 -- element, in the order the normal plan runs the clauses: after the clauses of the table (a row they drop gives no element to a cast that would raise) and after the cheaper clauses of
 -- the element. Each statement runs with the scan off and on and the answers, or the errors, are compared; the second column says the plan runs the scan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -25,4 +24,3 @@ ORDER BY n;
 SELECT outcome($q$SELECT i.kind, count(*) FROM ep e, jsonb_to_recordset(e.items) i(kind text, val text) WHERE i.val::int > 3 GROUP BY 1$q$, true) AS error;
 DROP FUNCTION outcome(text, bool), runs_in_scan(text), pushed(text), runq(text, bool);
 DROP TABLE ep;
-DROP EXTENSION pg_sift;

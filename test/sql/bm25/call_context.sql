@@ -1,5 +1,4 @@
 -- The bm25 functions called with a context of their own: a cache across rows, no scan of a relation.
-CREATE EXTENSION pg_sift;
 
 -- @@> on a column of any type (S119-03): the cache of its output function outlives a new query on the next row. A long query first, then
 -- short ones, so the memory of the previous query is not handed out again (the valgrind lane reads a freed chunk there)
@@ -26,4 +25,3 @@ SELECT sift.score('(0,1)'::tid) AS typed_in_scores_zero;
 DROP AGGREGATE pg_temp.agg_score(tid), pg_temp.agg_max_score(tid);
 RESET client_min_messages;
 
-DROP EXTENSION pg_sift;

@@ -3,7 +3,6 @@
 -- here are checked as the dump and the restore see them: the definition of the index (pg_get_indexdef, with its options) is run again on the table as it is. A column whose leaves the
 -- segments keep under its name (an array with lengths, a jsonb with paths) is refused. The pairs a scope follows are kept by the oid of their tables: a rename or a move of the pair
 -- table or of the source table, and of the column of the source, does not stop the writes to the source.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the leaf names of the metapage and of the segments this test reads are Format 1.
 SET sift.test_create_format1 = on;
@@ -209,4 +208,3 @@ DROP TABLE fl_s.fl_src2;
 DROP SCHEMA fl_s;
 DROP FUNCTION fl_equal(regclass, regclass), rn_state(regclass), rn_reads_as(text, text, text), rn_leaves(regclass);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

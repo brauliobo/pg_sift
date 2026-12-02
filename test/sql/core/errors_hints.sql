@@ -1,6 +1,5 @@
 -- The limits a user can reach say what to do: SQLSTATE, message, detail and hint of each, with the test-only setting sift.test_limits lowering
 -- the limit so that a few rows reach it (src/core/limits.h). scripts/check/errors.sh proves that no 54000, 0A000 or 55000 lacks a hint or a detail.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 CREATE FUNCTION expect(q text) RETURNS text LANGUAGE plpgsql AS $$
@@ -73,4 +72,3 @@ RESET sift.test_create_format1;
 DROP TABLE one, many, tbl, docs, alt;
 DROP FUNCTION expect(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

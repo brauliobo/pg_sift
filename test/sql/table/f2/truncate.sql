@@ -1,7 +1,6 @@
 -- sift_table: TRUNCATE. A table made in the transaction keeps its file through the TRUNCATE, so the addresses its session reserved for the rows before it must not outlive it: the rows of
 -- another session after the commit, and of this one, never share an address. A table made earlier gets a new file, and a TRUNCATE that rolls back gives back the rows the transaction
 -- inserted before it. Heap twins say what the rows are.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
 -- made and truncated in one transaction: 100 rows, TRUNCATE, 10 rows
@@ -67,4 +66,3 @@ SELECT (SELECT md5(string_agg(x::text, ',' ORDER BY x::text)) FROM sp_t x) = (SE
 	   (SELECT count(*) FROM sp_t) AS rows_sift, (SELECT count(*) FROM sp_h) AS rows_heap;
 DROP TABLE sp_t, sp_h;
 
-DROP EXTENSION pg_sift;

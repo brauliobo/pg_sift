@@ -2,7 +2,6 @@
 -- index, the parent or pairs table, its columns, the btree they use), the paths of a document column, order_layout, and the definitions of sift.projections. pg_dump writes these
 -- options and a restore resolves them again, so a name left behind loses the index. Each rename here is checked as the dump and the restore see it: the definition of the index
 -- (pg_get_indexdef, with its options) is run again on the tables as they are, and the answers are those of the plan without the index.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
@@ -226,4 +225,3 @@ DROP TABLE nt_c, nt_a;
 DROP SCHEMA nt_s CASCADE;
 DROP FUNCTION nt_opt(regclass, text), nt_redo(regclass);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

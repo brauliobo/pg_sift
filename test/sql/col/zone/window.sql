@@ -2,7 +2,6 @@
 -- the whole segment made the scan quadratic in its units. Over a segment of 130 units (three words of the keep bitmap, the last one partial) SiftAgg reads the units
 -- the zones keep, for a range, an IN list, NULLs, an equality and an OR, under the vector kernels of the CPU and under the scalar ones, and its rows are those of
 -- the normal plan. A page holds one row, so unit n holds the rows 256 * n .. 256 * n + 255 (k = n, j = n % 17 and NULL in every third unit).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the 130 units of one segment it counts are those of Format 1.
 SET sift.test_create_format1 = on;
@@ -69,4 +68,3 @@ DROP FUNCTION same(text), units_of(text);
 DROP TABLE zw_q;
 DROP TABLE zw;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

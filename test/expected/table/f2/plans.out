@@ -1,7 +1,6 @@
 -- The plans a Format 2.0 sift_table gets: the aggregate engine of Format 2.0 (Sift Aggregate) reads the table itself, with the quals it decides on the stored values, the answer of a projection where a
 -- ready one stands for parts, and the same rows as the heap twin. The plans are those of EXPLAIN (COSTS off); a node that is not offered shows as the standard plan.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 CREATE TABLE pt (id int PRIMARY KEY, grp int, kind text, at timestamptz, qty int, amount numeric(12,2)) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO pt SELECT g, g % 17, 'k' || g % 4, timestamptz '2030-01-01' + g * interval '1 minute', g % 23, (g % 500) / 4.0 FROM generate_series(1, 50000) g;
@@ -74,4 +73,3 @@ SELECT plan('SELECT kind, count(*) FROM pt GROUP BY kind') AS text_key;
 
 DROP FUNCTION plan(text);
 DROP TABLE pt;
-DROP EXTENSION pg_sift;

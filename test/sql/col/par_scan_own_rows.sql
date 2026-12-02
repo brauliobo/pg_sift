@@ -1,7 +1,6 @@
 -- A plan that scans a sift_col index under a Gather runs the scan in a worker, which has none of the rows its leader holds back (col/f1/wbuf/pending.c: the rows a
 -- transaction inserts after its first, and the tombstones it has not logged). A plan that was made before the rows were inserted (a prepared statement) did not
 -- flush them either, and the worker's scan missed them.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 CREATE TABLE own (id int PRIMARY KEY, g int NOT NULL, v int NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO own SELECT i, i % 5, i FROM generate_series(1, 20000) i;
@@ -63,4 +62,3 @@ SELECT count(*) FROM own WHERE g = 2;
 
 DROP FUNCTION by_g();
 DROP TABLE own;
-DROP EXTENSION pg_sift;

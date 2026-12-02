@@ -1,7 +1,6 @@
 -- A pushed down filter is built once and shared by the participants of a parallel ranked scan: the first participant that
 -- needs it runs the bitmap and publishes its masks in the DSM area, the others read them in place. Whatever the filter keeps,
 -- the parallel scan returns what the serial one returns: rows, scores and ties.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 
 CREATE TABLE pd (id int PRIMARY KEY, tenant int, body text, pad text) WITH (autovacuum_enabled = off, fillfactor = 70, parallel_workers = 3);
@@ -81,4 +80,3 @@ SELECT (pd_rescan(3)).answer = (pd_rescan(0)).answer AS rescan_same_as_serial;
 DROP TABLE pd;
 DROP FUNCTION pd_set(int), pd_plan(text, text, int), pd_top(text, text, int, int), pd_rows(text, text, int, int), pd_rescan(int);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

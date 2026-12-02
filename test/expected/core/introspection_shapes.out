@@ -1,5 +1,4 @@
 -- An inspector given an index of another sift access method names the function that serves it, and sift.indexes lists every sift object once.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 CREATE TABLE ish (id int PRIMARY KEY, body text, g int, v float8) WITH (autovacuum_enabled = off);
 INSERT INTO ish SELECT g, 'alpha beta ' || g, g % 5, g FROM generate_series(1, 2000) g;
@@ -91,4 +90,3 @@ SELECT relation, state FROM sift.indexes WHERE relation = 'ish_bm'::regclass;
 (1 row)
 
 DROP TABLE ish, ish_t;
-DROP EXTENSION pg_sift;

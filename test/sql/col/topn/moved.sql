@@ -2,7 +2,6 @@
 -- (the pages that DELETE and VACUUM freed in the middle of the table), with a value that has nothing to do with its neighbours. The zones of a few
 -- superblocks must not decide that the rest hold nothing better. Every query runs twice, the plain plan as the reference (sift.enable_agg off)
 -- and the pushed one, and the rows are compared in order.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET sift.async_maintenance = off;
 
@@ -63,4 +62,3 @@ SELECT * FROM hc_stage('promoted');
 DROP TABLE hc_q, hc;
 DROP FUNCTION hc_mode(bool), hc_check(text), hc_stage(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

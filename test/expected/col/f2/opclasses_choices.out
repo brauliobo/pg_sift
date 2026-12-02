@@ -1,7 +1,6 @@
 -- Default operator classes of numeric, char(n), bpchar and text under a nondeterministic collation bind their typed classes and answer as the heap does (equality, ranges, IN, NaN and the infinities,
 -- UNIQUE and ON CONFLICT, ordered reads), and sift.index_choices, sift.col_sections and sift.index_size_breakdown answer for Format 2.0 (empty, slab, parts, object storage) without an error.
 -- Format 1 (the testing build only: its indexes need sift.test_create_format1) is checked in a block that prints nothing, so the output is the same on both builds.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -298,4 +297,3 @@ DROP FUNCTION oc_check(bool), oc_report(regclass);
 DROP COLLATION oc_nd;
 \set rm 'cat >/dev/null && rm -rf ' :tierdir
 COPY (SELECT 1) TO PROGRAM :'rm';
-DROP EXTENSION pg_sift;

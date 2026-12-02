@@ -1,7 +1,6 @@
 -- A key_cut build of a table of several runs reads the heap in the order of a btree on the key when that is cheaper than the key ranges (sift_col build btree.c,
 -- btree_pick.c): same rows, a key in the units the ranges give, no temporary file. The choice plays the heap blocks of the btree's entries through a cache and
 -- says what it would read; a btree that does not give the key's order (descending, another first column, a predicate, an expression, another type) is never used.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
 SET sift.test_create_format1 = on;
@@ -151,4 +150,3 @@ RESET sift.test_col_segment_kb;
 DROP TABLE bt_sorted, bt_noisy, bt_random, bt_gate;
 DROP FUNCTION bt_build(regclass, int), bt_same(regclass), bt_units(regclass);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

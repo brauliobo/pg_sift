@@ -3,7 +3,6 @@
 -- top k equals the exact reference's, scores and ties included, with the limit at 1 (every multi-term leaf is
 -- wide), at 4 (some are) and at its default (none is). That holds for a wide leaf next to an optional phrase,
 -- whose documents are scored again from their text.
-CREATE EXTENSION pg_sift;
 \set sift_ref_lib 1
 \ir test/sql/bm25/reference.sql
 -- Pure-SQL reference implementation of sift semantics: the correctness oracle.
@@ -210,4 +209,3 @@ DROP TABLE rw;
 SET client_min_messages = warning;
 DROP SCHEMA sift_ref CASCADE;
 RESET client_min_messages;
-DROP EXTENSION pg_sift;

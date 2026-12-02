@@ -2,7 +2,6 @@
 -- is scanned again for each row of the outer one. Every statement runs with sift.enable_agg on and off, and the rows must be the same: a run condition on a window (rn < $1 is rn <= $1 - 1),
 -- a join whose fact filter is a parameter (the scan keys are made when the statement runs), a Top-N, a window, a stream of groups and a join of a sub-select scanned again with another outer
 -- value or NULL, a numeric parameter that no column can hold, and a LIMIT of 0, NULL or past the rows.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -79,4 +78,3 @@ SELECT x.v, s.k FROM (VALUES (0), (NULL), (1), (2), (1)) x(v) LEFT JOIN LATERAL 
 DEALLOCATE ALL;
 DROP TABLE win, win_dim, jev, jdim;
 DROP FUNCTION engine(text), answer(text, bool), same(text);
-DROP EXTENSION pg_sift;

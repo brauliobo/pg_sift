@@ -2,7 +2,6 @@
 -- query that the hybrid node refuses (a volatile qual is added) and the node is read from EXPLAIN (the direction is the cost model's: both are folded and compared). The statements run on a table with committed, updated and deleted rows,
 -- and again inside the transaction that changed them.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE ha_docs (
 	id int PRIMARY KEY, tenant int NOT NULL, region int NOT NULL, amount int NOT NULL, active boolean NOT NULL, seen timestamptz NOT NULL, day date NOT NULL, note int, body text NOT NULL) USING sift_table;
@@ -84,4 +83,3 @@ SELECT (ha_same('SELECT body, count(*) FROM ha_docs WHERE tenant < 100 AND body 
 DROP FUNCTION ha_same(text), ha_cmp(text, text), ha_node(text);
 DROP TABLE ha_q;
 DROP TABLE ha_docs;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- that carry its key, so the tuples that reach the groups are the rows PostgreSQL expects of the join (500,000 here, not the 2,000 rows of the dimension), and each row of
 -- the plan costs the scan its tuple, a hash of the key and a copy of each numeric column (about 1,000 instructions a row with one numeric column, four times a count(*) over it).
 -- Seven numeric sums of a CASE over the day of the dimension take the scan 45 ms against the normal plan's 55 ms. The statements run with enable_agg on and off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 SET work_mem = '64MB';
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
@@ -41,4 +40,3 @@ $q$);
 DROP FUNCTION why(text), differences(text);
 DROP TABLE sp_dim, sp_a, sp_b;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

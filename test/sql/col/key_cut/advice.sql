@@ -1,7 +1,6 @@
 -- sift.cluster_advice names key_cut (and key_columns) for the key a workload looks rows up by, by the zone rule: it says so only when the key reads many units
 -- and no other leaf is ordered now, so the cut widens nothing. Three states of one table: arrival order (id and day follow the heap), clustered by the key,
 -- and clustered then refilled holes (UPDATE, VACUUM, INSERT), which widens the min/max zones of the key although pg_stats still says it is nearly sorted.
-CREATE EXTENSION pg_sift;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
@@ -61,4 +60,3 @@ SELECT reason ~ 'key_cut = ' AS names_key_cut FROM sift.cluster_advice('kt_refil
 
 DROP TABLE kt_arrival, kt_clustered, kt_refilled;
 DROP FUNCTION kt_fill(text, text);
-DROP EXTENSION pg_sift;

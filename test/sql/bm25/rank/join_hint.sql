@@ -1,7 +1,6 @@
 -- A join above a ranked scan keeps only some of the rows the scan hands up, so the scan is asked for more rows than the LIMIT: the
 -- fraction the other relations' restrictions leave, with a margin, in one search. With the limit as the hint the scan was drained past
 -- it, and every further search scored every block again (10, then 160, then 2560 hits).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 
 CREATE FUNCTION limit_hint(q text) RETURNS int LANGUAGE sql AS $$ SELECT sift_helpers.plan_limit_hint(q) $$;
@@ -35,4 +34,3 @@ FROM (SELECT q.w, q.r,
 DROP FUNCTION limit_hint(text);
 DROP TABLE jd, cat;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The fill of the found flags holds the keys of the parent in the least memory exact membership takes (a bitmap of a dense range, a sorted array of a sparse one), not 48 bytes a key:
 -- with maintenance_work_mem = 1MB (the fill may use half) a dense parent of 100,000 keys and a sparse one of 30,000 are resolved, which a table of 48 bytes a key refused at
 -- about 10,900 keys. The rows are those of the normal plan, and a parent whose sparse keys need more is looked up by its btree (col_conn_probe).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the connection stamps and journals are Format 1.
 SET sift.test_create_format1 = on;
@@ -74,4 +73,3 @@ DROP FUNCTION make_pair(parents);
 DROP TABLE dim_dense, ev_dense, dim_sparse, ev_sparse, dim_over, ev_over, dim_skew, ev_skew, parents;
 DROP FUNCTION found_run(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

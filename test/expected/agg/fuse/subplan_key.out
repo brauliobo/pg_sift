@@ -1,7 +1,6 @@
 -- The arms of a UNION ALL that run in one pass keep the output of a sub-select in a group key (x IN (SELECT ..)) while the key also reads a
 -- column of the lookup join: the columns of the join are renumbered over the pass, the sub-select's own parameter (numbered after those of the
 -- sub-selects in front of it) is not one of them.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -33,4 +32,3 @@ CREATE SCHEMA public;
 GRANT USAGE ON SCHEMA public TO PUBLIC;
 RESET client_min_messages;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

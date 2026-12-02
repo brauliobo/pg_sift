@@ -1,7 +1,6 @@
 -- Top-N of a BM25 match whose WHERE ORs searches of the index next to other conditions: a plain match ANDed with an OR (a AND (b OR c)), two ORs, an OR with
 -- column filters. The match set is the union of the arms, each the plain matches and one branch of every OR. Every statement runs with the pushdown and
 -- with sift.enable_agg = off and the rows are compared in order.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
@@ -59,4 +58,3 @@ EXPLAIN (COSTS OFF) SELECT id FROM oa WHERE memo @@> 'gift' AND (memo @@> 'cable
 DROP TABLE oa;
 DROP FUNCTION oa_check(text, int);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

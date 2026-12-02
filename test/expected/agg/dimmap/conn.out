@@ -1,7 +1,6 @@
 -- The dimension map of a dimension whose index keeps a journal of its changed keys (a child index is connected to it): the map is stamped with the horizon of the snapshot it
 -- was read under and a statement reads it when no row was inserted into the dimension since and no key was changed in it, so a write that nobody has vacuumed away only
 -- makes the next statement read the leaves again and keep a map of its own, where the pages of the table are the map's state otherwise. The answers are those of the normal plan.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -162,4 +161,3 @@ SELECT * FROM report('connection off, vacuumed');
 DROP FUNCTION report(text), maps(text);
 DROP TABLE shapes, ev, dim;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

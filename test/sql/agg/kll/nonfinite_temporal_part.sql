@@ -1,6 +1,5 @@
 -- KLL sketch build on a part >= SIFT_AUX_KLL_MIN_ROWS (32768) must skip DATE/TIMESTAMP/TIMESTAMPTZ +/-infinity sentinels.
 \set ON_ERROR_STOP on
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
 CREATE TABLE events (
@@ -40,4 +39,3 @@ FROM (VALUES ('d'), ('ts'), ('tstz')) c(col)
 ORDER BY c.col;
 
 DROP TABLE events;
-DROP EXTENSION pg_sift;

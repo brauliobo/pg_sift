@@ -2,7 +2,6 @@
 -- equality, a short range and the keys of an inner or semi lookup join: a unit that holds none is not read, and one that does goes on as those rows alone
 -- ("Units From Point Directory" of EXPLAIN ANALYZE). The directory lists the rows whose fingerprint matches, so every conjunct still runs on them: the rows are
 -- those of the normal plan over NULLs, duplicates, text, DML in and out of the transaction, VACUUM, the write buffer, a merge and parallel workers.
-CREATE EXTENSION pg_sift;
 -- Format 1: point_tid_columns is an option of a Format 1 index (Format 2 keeps a directory of the keys of a part whose values are nearly all distinct: agg/point_keys_f2)
 SET sift.test_create_format1 = on;
 SET default_statistics_target = 10000;
@@ -127,4 +126,3 @@ SELECT 'tids, parallel' AS dir, * FROM all_same('pk_t');
 RESET ALL;
 DROP TABLE src, dim, pk_t, pk_r, pk_n;
 DROP FUNCTION all_same(text), same(text), plan_of(text);
-DROP EXTENSION pg_sift;

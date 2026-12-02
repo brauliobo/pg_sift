@@ -1,7 +1,6 @@
 -- The order of the walk of a top-N over a key that does not follow the table is kept by the backend between queries (agg/topn/zone.c): the rows are those of the normal
 -- plan, and the units skipped are the same, when the walk is built and when it is found again, after rows in a write buffer, a promotion, a merge, deletes, a
 -- VACUUM and a REINDEX. A page holds one row, so a superblock is 256 rows and 60 of them make the walk (it starts from 10 superblocks).
-CREATE EXTENSION pg_sift;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -69,4 +68,3 @@ SELECT * FROM run_all('reindexed');
 
 DROP FUNCTION run_all(text), chk(text), skipped(text);
 DROP TABLE zc_q, zc;
-DROP EXTENSION pg_sift;

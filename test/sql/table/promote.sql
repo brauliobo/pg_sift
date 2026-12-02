@@ -1,6 +1,5 @@
 -- Promotion: the rows of a sift_table move from the row format write buffer to column segments with the same TIDs. Everything that works
 -- before must work after, against a heap twin: scans, indexes, updates and deletes of promoted rows, VACUUM, ANALYZE, rewrites, ALTER TABLE.
-CREATE EXTENSION pg_sift;
 -- Format 1: the promotion of write buffer rows to column segments is Format 1
 SET sift.test_create_format1 = on;
 
@@ -124,4 +123,3 @@ TRUNCATE s;
 SELECT count(*), promote_layout() FROM s;
 DROP TABLE s, h;
 DROP FUNCTION seal_fill(int, int), promote_compare(text), promote_layout();
-DROP EXTENSION pg_sift;

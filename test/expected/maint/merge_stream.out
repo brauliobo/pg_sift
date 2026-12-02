@@ -2,7 +2,6 @@
 -- term out of temporary files): at a budget where the docs of two superblocks do not fit and every term of 40 postings is
 -- staged, the segment it writes is the one a build of the live rows writes, with and without positions, from segments with dead
 -- documents.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.async_maintenance = off;
 SET sift.grouped_min_df = 16;
@@ -129,4 +128,3 @@ CREATE SCHEMA public;
 GRANT USAGE ON SCHEMA public TO PUBLIC;
 RESET client_min_messages;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

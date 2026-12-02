@@ -1,6 +1,5 @@
 -- The pull of an unnest decodes the elements of the rows the conditions of the table on its key columns leave, as their chunks store them, and no other: the rows are the normal
 -- plan's when those columns hold NULLs, after an UPDATE of them and a DELETE, and in parallel.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
@@ -31,4 +30,3 @@ SELECT n, s.* FROM fe_q, LATERAL same(q) s ORDER BY n;
 RESET ALL;
 DROP TABLE fe, fe_q;
 DROP FUNCTION same(text), outcome(text,boolean), runs_in_scan(text), runq(text,boolean), pushed(text);
-DROP EXTENSION pg_sift;

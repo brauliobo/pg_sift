@@ -1,6 +1,5 @@
 -- A text or varchar column under a nondeterministic collation takes sift.col_text_ops, the default class of its type, at CREATE INDEX: no class is named, as for any other
 -- column. The index answers equality, ranges, lists, order and groups as the heap does (the collation decides equality, not the bytes); only a UNIQUE key refuses the column.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -46,4 +45,3 @@ SELECT nd_rows('SELECT id FROM nd WHERE name = ''alpha3''', true) = nd_rows('SEL
 DROP TABLE nd;
 DROP FUNCTION nd_rows(text, bool);
 DROP COLLATION nd_ci;
-DROP EXTENSION pg_sift;

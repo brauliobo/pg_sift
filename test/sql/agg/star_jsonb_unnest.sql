@@ -1,7 +1,6 @@
 -- Sift Aggregate over an index of format major 2 beyond one table of plain columns: the shredded scalars of a jsonb column (doc->>'k' and (doc->>'k')::float8), star joins of the fact
 -- table with inner and left dimensions (unique or not, up to sixteen, and a dimension that does not fit work_mem in one pass), and LATERAL unnest of an array column.
 -- Every query is run with the node and without it (sift.enable_agg) and the two answers are compared; the first word says they agree, the second that the plan is the node's.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -187,4 +186,3 @@ DROP TABLE sf, d1, d2, d3, d4, dbig;
 DROP FUNCTION same(text);
 DROP FUNCTION answer(text);
 DROP FUNCTION passes(text);
-DROP EXTENSION pg_sift;

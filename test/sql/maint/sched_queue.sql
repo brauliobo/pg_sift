@@ -1,6 +1,5 @@
 -- The queue of the background maintenance (core/maint/sched.h): a request for an index of format major 2 is run by a worker of the server in a transaction of its own and leaves the queue empty;
 -- with sift.async_maintenance off nothing is queued.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
@@ -33,4 +32,3 @@ SELECT sift._test_maint_enqueue('ms_col', 3);
 DROP TABLE ms;
 DROP FUNCTION completed_by(int8, int);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

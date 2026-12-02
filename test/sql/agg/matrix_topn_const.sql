@@ -3,7 +3,6 @@
 -- plan_ok prints t when it ran as Sift Aggregate.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 SET sift.test_create_format1 = off;
 SET sift.agg_force = on;
 SET seq_page_cost = 10000;
@@ -115,4 +114,3 @@ SELECT n, parity(q) AS rows, plan_ok(q) AS plan FROM f_q ORDER BY n;
 
 DROP FUNCTION rows_of(text, boolean), parity(text), plan_ok(text), topn_lines(text);
 DROP TABLE mh, mc, mt, m0, m0t;
-DROP EXTENSION pg_sift;

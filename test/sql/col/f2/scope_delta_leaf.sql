@@ -2,7 +2,6 @@
 -- not read is the number of the attribute of the member. An UPDATE of that text column takes a column delta, and the summary still serves the scope read and equals the heap (S120-18). Every check prints t.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
@@ -43,4 +42,3 @@ SELECT scoped() AS scoped_equals_heap;
 SELECT same_rows('SELECT id, note FROM ev WHERE id % 10 = 0', 'SELECT id, note FROM evh WHERE id % 10 = 0') AS patched_rows_equal_heap;
 DROP TABLE ev, evh, parents;
 DROP FUNCTION scoped(), scope_read(), same_rows(text, text);
-DROP EXTENSION pg_sift;

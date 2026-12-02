@@ -1,7 +1,6 @@
 -- A table of keys (IN (SELECT tenant_id FROM user_keys ..)) is planned as the keys as constants are: the scope read of the members of the keys is priced against the star and the push of
 -- the facts with the pairs as a lookup, and the one priced cheapest runs. The members of the keys are spread over every granule, so the scope read scans what they scan and also pays the
 -- members of each key: it loses on cost (sift.explain_why says cost) for the small keys as for the 30 largest, from a table or as constants. Every answer is the normal plan's.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET default_statistics_target = 1000;
@@ -54,4 +53,3 @@ ORDER BY label;
 
 DROP FUNCTION key_table_sql(text), key_table_arm(text), key_table_rows(text, text);
 DROP TABLE events, tenant_scope, user_keys;
-DROP EXTENSION pg_sift;

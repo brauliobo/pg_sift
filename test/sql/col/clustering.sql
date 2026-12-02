@@ -1,6 +1,5 @@
 -- sift.col_clustering reports, per integer leaf, how many units an equality or a range touches on the zone maps of the index, and so whether sorting
 -- the table by the leaf would let the scans skip more. Its figures are those of Custom Scan (SiftAgg): the units read of a statement are checked against them.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: sift.col_clustering reads the units of a Format 1 index.
 SET sift.test_create_format1 = on;
@@ -117,4 +116,3 @@ SELECT count(*) AS rows FROM sift.cluster_advice('ev_bm25');
 DROP TABLE ev, empty_t, evs, evo, evv;
 DROP FUNCTION units_read(text), predicted(text, int[]);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

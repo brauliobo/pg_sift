@@ -4,7 +4,6 @@
 -- link table as a lookup keyed by the join key, many rows for a key, and runs the lateral sub-select once for each distinct entity. Every query runs with
 -- and without the scan: the rows must be the same. The data has links soft-deleted, links twice, a NULL key, entities in no group, a group with no
 -- member, a group of deleted members and entities with two groups. The forms the scan does not read keep the normal plan and say why.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
 SET client_min_messages = warning;
@@ -107,4 +106,3 @@ SELECT r.name, c.pushed, c.differences, w.slug FROM refused r, LATERAL sift_help
 
 DROP TABLE forms, refused, events, entity_keys, tenant_access, group_dim_a, groups, dim_a;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

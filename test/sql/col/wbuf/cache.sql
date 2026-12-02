@@ -1,7 +1,6 @@
 -- The batches a scan builds from the write buffer are kept by the backend for the next scan, which reads only the records appended since (col/f1/wbuf/batches.c). Every step
 -- is read through the column index and through the heap and must agree: a repeated read, rows appended, rows that take the address of rows VACUUM removed (below the ones
 -- already kept), an aborted insert, a read after a promotion, a cursor that holds the batches while rows are appended, and a rebuilt index.
-CREATE EXTENSION pg_sift;
 -- Format 1: the write buffer is a Format 1 structure; Format 2.0 ignores write_buffer_limit.
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
@@ -291,4 +290,3 @@ DROP EXTENSION pg_sift_test;
 
 DROP TABLE wc CASCADE;
 DROP FUNCTION wc_cursor(), wc_same(text), wc_rows(bool), wc_agg(bool);
-DROP EXTENSION pg_sift;

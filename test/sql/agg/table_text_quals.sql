@@ -2,7 +2,6 @@
 -- cell of the table as it does the key of a group, and the quals run over the batch. Every check runs the statement on the table and on a heap twin holding the same rows, compares the rows as text,
 -- and asserts the node that read the table (Sift Aggregate over the table, never a Seq Scan).
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 \pset format unaligned
@@ -141,4 +140,3 @@ RESET plan_cache_mode;
 DROP TABLE qt, qh;
 DROP VIEW qbulk, qedge;
 DROP FUNCTION plan_of(text), text_of(text), same(text, text);
-DROP EXTENSION pg_sift;

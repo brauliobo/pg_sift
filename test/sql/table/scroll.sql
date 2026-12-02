@@ -1,6 +1,5 @@
 -- Backward scans: a SCROLL cursor on a sift_table walks forward and backward over the write buffer pages and the column groups (several
 -- superblocks and layouts), with dead rows, changes of direction, both ends and a TID range. The model is the rows in forward order.
-CREATE EXTENSION pg_sift;
 -- Format 1: the write buffer pages and the column groups the cursor walks are Format 1
 SET sift.test_create_format1 = on;
 
@@ -113,5 +112,4 @@ FETCH ABSOLUTE 1 FROM c;
 COMMIT;
 
 DROP TABLE sc;
-DROP EXTENSION pg_sift;
 DROP FUNCTION scroll_walk(regclass,text);

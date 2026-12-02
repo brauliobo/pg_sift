@@ -1,6 +1,5 @@
 -- A conjunction of many terms of very different frequency: the cursors are ordered rarest first and
 -- skipped once the page intersection is empty; results equal the document-level evaluation
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 CREATE TABLE am (id serial, body text);
 INSERT INTO am (body)
@@ -34,4 +33,3 @@ SELECT count(*) AS ranked_nested, bool_and(id % 700 = 7 OR id % 700 = 8) AS nest
 SELECT sift.verify('am_idx', true);
 DROP TABLE am;
 DROP FUNCTION am_ids;
-DROP EXTENSION pg_sift;

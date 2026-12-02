@@ -1,7 +1,6 @@
 -- The entries a new row version replaces get a tombstone when the UPDATE writes it (track_changes). The addresses of the key come from the table's unique index (a b-tree probe), or from a scan
 -- of the sift index when the table has none, and the statement trigger of track_changes does not look at the rows of an UPDATE that leaves the key alone, since the replacement has
 -- covered them. The same operations on two tables, one for each way (the scan of the index, the unique index), must leave the same tombstones and the same answers as the heap.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log this test reads is Format 1.
 SET sift.test_create_format1 = on;
@@ -120,4 +119,3 @@ DROP FUNCTION ops(text);
 DROP FUNCTION mk(text);
 DROP TABLE events_scan, events_skip;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

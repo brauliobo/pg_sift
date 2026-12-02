@@ -1,7 +1,6 @@
 -- Named projections (sift.projection_create, sift.projection_index): a definition of what a sift_col index stores, written once, checked on an empty copy of the table,
 -- and turned into the indexes by one call that builds the index or says that an existing one already holds it. The names are listed in the index option projection,
 -- the definitions are a configuration table with a guard: a definition that an index lists cannot be deleted, nor change its table, columns or filter.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 \set VERBOSITY terse
@@ -108,4 +107,3 @@ SELECT sift.projection_drop(name) FROM sift.projections ORDER BY name;
 SELECT count(*) AS definitions FROM sift.projections;
 DROP TABLE events CASCADE;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

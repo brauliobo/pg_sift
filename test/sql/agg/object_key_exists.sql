@@ -1,7 +1,6 @@
 -- jsonb_exists(doc, 'k') of the document whose list is unnested: the rows of the list exist only for an object (the list is read from it), whose
 -- key the index holds as the type of the member k (a JSON null member exists, a missing one does not). Elsewhere a document may be an array
 -- holding the string or the string itself, which the index does not tell: those queries stay with PostgreSQL.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000; SET random_page_cost = 10000;
@@ -41,4 +40,3 @@ $q$);
 
 DROP FUNCTION check_query(text);
 DROP TABLE oe_docs;
-DROP EXTENSION pg_sift;

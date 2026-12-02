@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 100;
@@ -87,4 +86,3 @@ END
 $$;
 
 DROP TABLE events, facts, orders;
-DROP EXTENSION pg_sift;

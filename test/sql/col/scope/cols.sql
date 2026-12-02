@@ -3,7 +3,6 @@
 -- Every read of the index is the join's.
 -- The pair relations have their journal indexes; the first scope index of a relation starts its journal at the end of its build, so the first index on each (events_named for
 -- the tenants, events_two for the groups) has no stamps until a REINDEX takes them.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the scope segments, their units and the cols(..) they keep (col/f1/scope) are this format's; Format 2.0 ignores cols(..)
 SET sift.test_create_format1 = on;
@@ -174,4 +173,3 @@ DROP FUNCTION try(text);
 DROP FUNCTION scope_run(text, text);
 DROP FUNCTION scope_bytes(regclass);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

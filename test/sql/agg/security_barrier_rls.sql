@@ -3,7 +3,6 @@
 -- node (the aggregate, the Top-N, the window, a star join with a dimension that has a policy, EXISTS, LATERAL, a keyset page) and whatever the table (a sift_table, a sift_col index, a
 -- partitioned table whose partitions have policies, which PostgreSQL does not apply to a read of the parent). A table with no policy of the same shape is the control that the node answers it.
 -- A text column of a nondeterministic collation compares as the collation says in a FILTER, an IN list and a LIKE, as PostgreSQL does.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -134,4 +133,3 @@ RESET search_path;
 DROP SCHEMA sbr CASCADE;
 DROP OWNED BY sbr_alice;
 DROP ROLE sbr_alice;
-DROP EXTENSION pg_sift;

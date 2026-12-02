@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_maintenance_workers = 0;
 
@@ -18,4 +17,3 @@ SELECT sift.merge('ml_idx', true) = 1 AS merged;
 SELECT count(*) = 4000 AS all_rows FROM ml WHERE t @@> 'alpha';
 
 DROP TABLE ml;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- Open units (col/f1/build/open.c): a CREATE INDEX of a sift_col index with key_cut that has no room for the temporary files of the key ranges makes every range of the key an open unit: the rows
 -- are packed in memory and written as units as they fill, and no file is written, where the build was refused before. With room for the files they are used. Every path gives the rows of the heap.
 -- sift.test_col_open_stats says what the last build did; sift.test_col_open = 1 forces the open units, and the mutants plant a defect that a step must catch.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the build paths and spools are Format 1.
 SET sift.test_create_format1 = on;
@@ -172,4 +171,3 @@ RESET sift.test_col_open_mutant;
 DROP TABLE op_m;
 DROP FUNCTION op_same(regclass), op_pure_units(int);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

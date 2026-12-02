@@ -2,7 +2,6 @@
 -- or of any other shape, money and interval. The scan reads a wide leaf as a dictionary of the unit's distinct values and hands them to
 -- PostgreSQL's own functions, so a key, an aggregate, an OR, a FILTER, a CASE or an expression gives the rows of the normal plan, the
 -- spelling of equal values (1.0 and 1.00, 1 mon and 30 days) included: the one of the first row, as a hash aggregate shows it.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -174,4 +173,3 @@ SELECT chk($$SELECT grp AS g, count(*) AS c, sum(n38) AS s, min(iv) AS a FROM wa
 DROP TABLE wa;
 DROP FUNCTION chk(text), chk_typed(text), shape(text, bool), shapes(text, bool);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

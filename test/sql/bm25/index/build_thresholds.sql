@@ -1,7 +1,6 @@
 -- Representation thresholds: inline (df <= 2), LIST, GROUPED from
 -- sift.grouped_min_df (8192 by default), across superblocks, with
 -- block bounds and tf escapes; round trip against sift.tokenize.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 CREATE FUNCTION roundtrip(idx regclass, docs text)
@@ -79,4 +78,3 @@ SELECT sift.verify('g_list');
 DROP TABLE g;
 DROP FUNCTION roundtrip;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

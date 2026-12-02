@@ -2,7 +2,6 @@
 -- nothing, so only terms with a live posting count toward sift.max_expansions (shown with a
 -- wildcard, the leaf that still errors above it), and a forced merge drops them even from a lone
 -- segment. A prefix above the limit matches the live documents only.
-CREATE EXTENSION pg_sift;
 SET enable_seqscan = off;
 SET enable_indexscan = off;
 
@@ -45,4 +44,3 @@ SELECT count(*) FROM dt2 WHERE body @@> 'ri*';
 SELECT sift.verify('dt2_idx', true);
 
 DROP TABLE dt, dt2;
-DROP EXTENSION pg_sift;

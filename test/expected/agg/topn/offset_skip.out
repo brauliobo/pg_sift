@@ -2,7 +2,6 @@
 -- rows). The rows are the plan's without the extension, and the scan returns the LIMIT rows only, through ties, NULLs, ASC and DESC, an OFFSET of none, one, a few, thousands (the order array
 -- cuts the front of those) and past the end, the order array and the heap, a partitioned table, sub-selects, CTEs, UNION ALL arms, parameters, a NULL and a negative OFFSET, a scroll
 -- cursor (a Material between the scan and the Limit keeps the OFFSET in the Limit), and a second pass of the same scan.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET sift.async_maintenance = off;
 SET max_parallel_maintenance_workers = 0;
@@ -193,4 +192,3 @@ SELECT * FROM sk_all();
 DROP FUNCTION sk_chk(text), sk_all(), sk_param(int, int), sk_generic(int, int, bool), sk_twice(text);
 DROP TABLE sk, sh, sp;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

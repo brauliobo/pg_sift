@@ -1,7 +1,6 @@
 -- OLAP JSONB + Scope suite: "10" vs "10.0" numeric/string ambiguity,
 -- [{"kind":null}]/[{}]/[]/NULL arrays, multi-tag per-fact two-level avg,
 -- non-ASCII lower(attr1), and key_mappings normalization under F2 scoped index.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -165,4 +164,3 @@ SELECT * FROM pg_temp.check_oj('scoped_key_mappings', $q$
 $q$);
 
 DROP TABLE oj_facts, oj_groups, oj_key_mappings CASCADE;
-DROP EXTENSION pg_sift;

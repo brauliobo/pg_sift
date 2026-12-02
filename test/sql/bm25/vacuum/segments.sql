@@ -1,5 +1,4 @@
 -- vacuum_segments: the directory entries VACUUM merges an index down to (default 2), changed with ALTER INDEX and no REINDEX.
-CREATE EXTENSION pg_sift;
 SET enable_seqscan = off;
 CREATE TABLE vs (id serial, body text) WITH (autovacuum_enabled = off);
 INSERT INTO vs (body) SELECT 'k' || (i % 7) || ' g' || (i % 1000) || ' common word' || (i % 50) FROM generate_series(1, 30000) i;
@@ -66,4 +65,3 @@ SELECT count(*) AS segments, sum(ndocs) AS docs FROM sift.segments('vs_idx');
 SELECT count(*) AS hits FROM vs WHERE body @@> 'common';
 SELECT sift.verify('vs_idx', true);
 DROP TABLE vs;
-DROP EXTENSION pg_sift;

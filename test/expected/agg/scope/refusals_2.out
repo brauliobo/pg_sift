@@ -1,7 +1,6 @@
 -- Every statement that holds a relation of a scope of the index and is not read from the scope units says why (sift.explain_why, arm scope) and returns the rows of the join as written:
 -- the scope relation inside a join of the sub-select of a semi join, in a sub-select that is no select of it alone, in a plan of its own (NOT IN, OR, a scalar sub-select, a CTE kept as a plan,
 -- an aggregate argument, HAVING), joined twice, under a partitioned scan, or behind a view that also reads its child tables.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -106,4 +105,3 @@ DROP FUNCTION label(text), rows_md5(text), same(text);
 DROP TABLE forms;
 DROP VIEW scope_barrier;
 DROP TABLE tenant_scope_child, events, pe, tenant_scope;
-DROP EXTENSION pg_sift;

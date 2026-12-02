@@ -1,6 +1,5 @@
 -- A row comparison whose leading value has another temporal type than its column, (ts, id) < (date, int) or (d, id) > (timestamp, int), is no range of the key (a date counts days, a timestamp
 -- microseconds, and timestamptz against timestamp depends on the time zone): the ordered scan of a sift_col index of format major 2 gives the rows of the heap (S119-14)
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET timezone = 'America/Sao_Paulo';
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -40,4 +39,3 @@ SELECT n, rx_page(q, true) = rx_page(q, false) AS agree FROM rx_q ORDER BY n;
 
 DROP FUNCTION rx_page(text, bool);
 DROP TABLE rx_q, rx;
-DROP EXTENSION pg_sift;

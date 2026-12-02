@@ -4,7 +4,6 @@
 -- order (the table stays with PostgreSQL). The statements the node answered are counted, with the number of partitions it read for the pruned ones.
 \set ON_ERROR_STOP on
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 DROP TABLE IF EXISTS pa_t, pa_x CASCADE;
 CREATE TABLE pa_t (id bigint, k int NOT NULL, ts timestamp NOT NULL, v numeric(12,2) NOT NULL, kind text NOT NULL, payload text NOT NULL, PRIMARY KEY (id, ts)) PARTITION BY RANGE (ts);
@@ -70,4 +69,3 @@ SELECT pg_temp.check_phase('other column order');
 SELECT shape, count(*) AS phases, sum(served) AS served, sum(bad) AS mismatches FROM pa_result GROUP BY shape ORDER BY shape;
 SELECT phase, sum(served) AS served, sum(bad) AS mismatches FROM pa_result GROUP BY phase ORDER BY phase;
 DROP TABLE pa_t, pa_x CASCADE;
-DROP EXTENSION pg_sift;

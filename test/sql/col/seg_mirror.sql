@@ -2,7 +2,6 @@
 -- schema, the unit directory, the point directories, the order headers, the headers of the pre-aggregates. A read of a range takes the copy in place
 -- of the pages of the stream, sift.col_verify checks every range against the stream, and the damage of the copy or of the stream under it is
 -- refused. A segment without one (mirror_bytes = 0, the segments of older releases) is read from its stream with the same answers.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the segments and units this test reads are Format 1.
 SET sift.test_create_format1 = on;
@@ -95,4 +94,3 @@ RESET enable_seqscan; RESET enable_bitmapscan;
 DROP FUNCTION mirror_error(regclass, int8), mirror_poke(regclass, int, int, int8);
 DROP TABLE mr, mm;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

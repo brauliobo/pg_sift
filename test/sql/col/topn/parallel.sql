@@ -3,7 +3,6 @@
 -- heaps. The rows and their order must be those of the plain plan whatever the workers (0, 2, 4), for a key that follows the table, one in
 -- blocks of values (the walk), a random one and one with ties and NULLs, after deletes, moved rows, rows in the write buffer and the promotion;
 -- and for a text search, a generic plan, a node that is scanned again and a cursor.
-CREATE EXTENSION pg_sift;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
@@ -226,4 +225,3 @@ SELECT * FROM pw_fuzz('table, written', 27, 14, 'pwt');
 
 DROP TABLE pwt, pw;
 DROP FUNCTION pw_mode(bool, int), pw_rows(text), pw_kind(text, int), pw_check(text), pw_query(int, int, text), pw_fuzz(text, int, int, text), pw_gen_kind();
-DROP EXTENSION pg_sift;

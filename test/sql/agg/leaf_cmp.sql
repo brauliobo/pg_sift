@@ -2,7 +2,6 @@
 -- both columns by the cmp2 kernels of the SIMD level, not one expression resolved for each tuple. Every operator, int2, int4, int8, date, timestamp,
 -- float4 and float8 columns with NULLs, ties, NaN and infinities and -0, a table that is not a multiple of a vector long; each query is run by
 -- Custom Scan (SiftAgg) at every level and with sift.enable_agg off, and the results must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 LOAD 'pg_sift';
@@ -64,4 +63,3 @@ SELECT count(*) FILTER (WHERE same(q)) AS equal, count(*) FILTER (WHERE NOT same
 DROP TABLE cases, t;
 DROP FUNCTION same(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

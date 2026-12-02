@@ -2,7 +2,6 @@
 -- plan leaves (a phrase is the AND of its terms), above the 256 the score upper bounds were derived for.
 -- The top k must equal an exact float4 BM25 reference computed from the documents (the formulas and the
 -- order of the sum of the design notes), scores and ties included.
-CREATE EXTENSION pg_sift;
 
 -- documents hold whole phrases (all 100 terms in order) of the three, some of them, and filler words
 CREATE TABLE rleaf (id int PRIMARY KEY, body text);
@@ -66,4 +65,3 @@ FROM unnest(ARRAY[1, 3, 10, 30, 100, 500]) k, rl_q GROUP BY k ORDER BY k;
 
 DROP FUNCTION rl_diff(text, int), rl_want(real[]), rl_phrase(int);
 DROP TABLE rleaf;
-DROP EXTENSION pg_sift;

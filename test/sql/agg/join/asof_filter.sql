@@ -1,6 +1,5 @@
 -- Sift As-Of Join under a qual on the columns of the LATERAL subquery: the qual cannot go past its LIMIT 1, so it stays on the subquery's rel and the ASOF node is not the plan of the join.
 -- Every statement is compared with the rows of the normal plan (sift.enable_agg = off).
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET sift.async_maintenance = off;
 SET sift.test_create_format1 = off;
@@ -45,4 +44,3 @@ SELECT q, has_node(q, 'Sift As-Of Join') AS asof, s.* FROM (VALUES
 ) v(q), same_rows(q) s;
 DROP TABLE ad, af;
 DROP FUNCTION has_node(text, text), same_rows(text);
-DROP EXTENSION pg_sift;

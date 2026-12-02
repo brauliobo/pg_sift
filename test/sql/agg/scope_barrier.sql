@@ -1,7 +1,6 @@
 -- A security barrier view is the statement's own to evaluate, in its own order. A barrier view of the pairs is read from the scope: the scope node evaluates no function of the statement over its
 -- rows (its conditions are the predicate of the pairs, and the statement binds only the key). A barrier view of the facts is not: neither the scope node nor the aggregate scan answers it, and both
 -- answer the same statements over the views without the barrier. Each line is a statement: whether its rows are those of the join as written (sift.enable_agg = off) and what the plan read.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -60,4 +59,3 @@ SELECT view, form, probe(replace(replace(q, 'PAIRS', pairs), 'FACTS', facts)) FR
 DROP FUNCTION probe(text);
 DROP VIEW tenant_pairs, tenant_pairs_barrier, events_open, events_barrier;
 DROP TABLE events, grants, memberships;
-DROP EXTENSION pg_sift;

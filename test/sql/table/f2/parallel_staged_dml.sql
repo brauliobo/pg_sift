@@ -1,7 +1,6 @@
 -- sift_table: a parallel sequential scan of a transaction sees what the transaction staged, as a serial one does: its inserts, its deletes and the two
 -- versions of its wide updates. The workers have no stage: what the leader staged is written before the scan is sized (the leader does not scan, so that
 -- every row is read by a worker).
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE t (id int, v text) USING sift_table;
 INSERT INTO t SELECT g, 'old' FROM generate_series(1, 20000) g;
@@ -67,4 +66,3 @@ ROLLBACK;
 DROP FUNCTION shape();
 DROP FUNCTION parallel_plan(text);
 DROP TABLE t;
-DROP EXTENSION pg_sift;

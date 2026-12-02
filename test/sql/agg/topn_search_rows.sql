@@ -2,7 +2,6 @@
 -- match, ordered as the heap orders them, whatever the filters beside the match and the direction of the order, and the plan names the text index.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
@@ -48,4 +47,3 @@ SELECT parity('SELECT id, total FROM @T WHERE memo @@> ''cable'' ORDER BY id DES
 SELECT parity('SELECT id, total FROM @T WHERE memo @@> ''nosuchword'' ORDER BY placed_at DESC, id LIMIT 10') AS topn_no_hit;
 DROP TABLE th, tc;
 DROP FUNCTION plan_ok(text), parity(text), ordered_rows(text);
-DROP EXTENSION pg_sift;

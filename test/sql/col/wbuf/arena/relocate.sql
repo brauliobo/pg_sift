@@ -3,7 +3,6 @@
 -- The stamps of a connected index are in the schema of each segment, so what writes the segment's header again without writing its rows keeps them (docs/COL-CONNECT.md): VACUUM writing a
 -- net pre-aggregate sidecar, and the space step shifting the runs of a large segment down into free blocks. The segments keep their generation, their stamps and the fill state, and the
 -- found-flag plan answers with the rows of the normal plan after each.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the write buffer is a Format 1 structure; Format 2.0 ignores write_buffer_limit.
 SET sift.test_create_format1 = on;
@@ -93,4 +92,3 @@ DROP FUNCTION check_all();
 DROP TABLE ev, dim;
 DROP FUNCTION found_run(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

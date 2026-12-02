@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET sift.test_limits = 'f2_granule_rows=1024';
@@ -73,7 +72,6 @@ FROM pg_temp.measure(' AND (f.ts IS NULL OR f.ts >= date ''2025-12-01'')');
 
 DROP TABLE fact, grp;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;
 RESET sift.test_limits;
 RESET sift.agg_force;
 RESET work_mem;

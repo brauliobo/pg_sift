@@ -1,7 +1,6 @@
 -- A partial sift_col index that does not hold the columns of its predicate (CREATE INDEX .. (dim_a_id, kind, qty) WHERE status = 'open') answers a query whose
 -- conditions imply the predicate: every row of the index passes it, so the scan does not test the conditions the predicate implies. A query that does not imply
 -- the predicate, or that reads the predicate's column, keeps the normal plan. Results with the scan off and on are the same after every change of the heap.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE events (id int, dim_a_id int, kind int, status text, flag bool, qty float8);
@@ -107,4 +106,3 @@ SELECT * FROM check_query('partitions, other predicates', 'SELECT kind, count(*)
 SELECT * FROM check_query('partitions, one pruned', 'SELECT kind, count(*) FROM pev WHERE status = ''open'' AND dim_a_id < 10 GROUP BY kind');
 DROP FUNCTION check_prepared(text), check_all(), check_query(text, text), outcome(text, bool), runs_in_scan(text), pushed, runq;
 DROP TABLE events, kinds, pev;
-DROP EXTENSION pg_sift;

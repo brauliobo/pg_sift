@@ -1,7 +1,6 @@
 -- The merge of a key_cut index by slices (a worker and the backend each write the rows of a slice of the key range, col/f1/order/bound.c) cuts the slices between values of the first key leaf
 -- when a value that fits a slice is within the slack of the exact point: a value that fits is in one segment, and only a value bigger than the slack allows for is cut inside. The keys
 -- are of skewed sizes (the first is 29% of the rows, the second 12%), so that the exact points of the slices fall inside values; the answers and the rows never change.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the segments and units this test reads are Format 1.
 SET sift.test_create_format1 = on;
@@ -143,4 +142,3 @@ SELECT dim, count(*), sum(v) FROM sb WHERE dim IN (1, 2, 5) GROUP BY dim ORDER B
 
 DROP TABLE sb;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

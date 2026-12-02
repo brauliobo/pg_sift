@@ -3,7 +3,6 @@
 -- of an index with prefix_index. Its scores do not depend on the option either: every word of the prefix
 -- weighs the blended df of all of them and a document scores its best tf of one word, whether the limit
 -- keeps the words apart (1, 4, 512, 1000000) or reads them as one.
-CREATE EXTENSION pg_sift;
 CREATE FUNCTION pw_doc(i int) RETURNS text LANGUAGE sql IMMUTABLE AS $$
 	SELECT 'tk' || lpad((i % 1500)::text, 4, '0') || ' '
 		|| (ARRAY['honey', 'house honey', 'tkaa tkab', 'garden', 'harbour honey'])[1 + i % 5]
@@ -423,4 +422,3 @@ SELECT count(*) FROM (SELECT id FROM pp WHERE body @@> 'tk*' ORDER BY sift.score
 DROP TABLE pw, pg, ps, pf, pp;
 DROP FUNCTION qs(), lim_diff(text, text, text), top_lim(text, text, int, int, text), cnt(text, text, text), oracle(text, text, text), top(text, text, int, text), metrics_a(text, text, int),
 	pw_doc(int), sections(text, text);
-DROP EXTENSION pg_sift;

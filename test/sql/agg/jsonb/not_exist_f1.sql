@@ -3,7 +3,6 @@
 -- reverses) and returned the rows that match: on 6000 documents `NOT (doc @> '{"b": "x"}')` gave the 2668 rows that match where the normal plan gives the 3332 that do not. A column that may be
 -- NULL is read from the presence leaf (true, NULL where the document is SQL NULL): a NULL document, '{}' and a document of undeclared keys are
 -- three different rows. The index jo, built with sift.test_col_no_present, has the layout of a release before the leaf: the same answers from the normal plan.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
 SET client_min_messages = warning;
@@ -85,4 +84,3 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
 
 DROP TABLE qs, tests, forms, jx, jy, jo, jd;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

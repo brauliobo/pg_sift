@@ -1,7 +1,6 @@
 -- Row-level security around a BM25 index: the violation of a UNIQUE index names no key to a role that policies limit (the key may be a row it cannot see), and the read of
 -- sift.facets() that applies the caller's policies takes the equality of tid from pg_catalog whatever the search_path holds.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 CREATE ROLE rh_bob;
 CREATE SCHEMA rh;
 GRANT USAGE ON SCHEMA rh, sift TO rh_bob;
@@ -43,5 +42,4 @@ RESET search_path;
 DROP SCHEMA rh_evil CASCADE;
 DROP SCHEMA rh CASCADE;
 REVOKE USAGE ON SCHEMA sift FROM rh_bob;
-DROP EXTENSION pg_sift;
 DROP ROLE rh_bob;

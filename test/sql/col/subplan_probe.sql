@@ -2,7 +2,6 @@
 -- it for. PostgreSQL multiplies the price of one probe by its estimate of those rows to choose between that plan and a hashed subplan, and a few correlated filters put
 -- the estimate 1,000 times too low: the probe (0.3 ms) then ran 5,000 times against one pass of 90 ms. The probe is priced at 90% of the sequential scan of the table at
 -- the least, so the hashed subplan wins where it fits in memory and the probe is still the plan of each row where it does not (docs/COL-SCAN.md).
-CREATE EXTENSION pg_sift;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
@@ -49,4 +48,3 @@ SELECT sp_plan('SELECT cust FROM sp_f WHERE cust = 12345');
 
 DROP FUNCTION sp_plan(text), sp_count(text, bool);
 DROP TABLE sp_o, sp_d, sp_f;
-DROP EXTENSION pg_sift;

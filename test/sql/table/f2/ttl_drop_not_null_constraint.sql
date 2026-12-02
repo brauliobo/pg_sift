@@ -1,6 +1,5 @@
 -- sift_table: the NOT NULL of the TTL column stays when it is dropped as a constraint (PostgreSQL 18 catalogs it as one; 17 drops it with ALTER COLUMN), on the table and through the partitioned table above it: a row
 -- without a time would be dropped with an expired part. The NOT NULL of another column still drops. Every check prints t.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET client_min_messages = warning;
 \set VERBOSITY terse
@@ -41,4 +40,3 @@ SELECT not_null('pt_1', 'at') AS partition_ttl_column_stays_not_null;
 
 DROP TABLE tt, pt;
 DROP FUNCTION drop_not_nulls(regclass, name), not_null(regclass, name);
-DROP EXTENSION pg_sift;

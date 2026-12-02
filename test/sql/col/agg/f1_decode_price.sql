@@ -1,6 +1,5 @@
 -- A scan of a Format 1 index prices the values it decodes at the width of a decoded value, not at the bytes they are stored in: a date that a fraction of a byte
 -- of a row stores is decoded into a 64-bit lane. Priced at its stored bytes, a scan of every row came out at its opening cost.
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
 
@@ -32,4 +31,3 @@ RESET enable_bitmapscan;
 
 DROP FUNCTION fdp_cost(text);
 DROP TABLE fdp_events;
-DROP EXTENSION pg_sift;

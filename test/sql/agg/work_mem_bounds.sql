@@ -2,7 +2,6 @@
 -- is read in chunks of rows and a last pass of its distinct keys, and the rows the heap of an ORDER BY .. LIMIT of the groups copies move to a sort that writes to disk. A star join
 -- whose condition runs on the pairs, which no keys answer, fails naming work_mem.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
 CREATE TABLE facts (id int PRIMARY KEY, dim_a_id int, counter_a int, label text) WITH (autovacuum_enabled = false);
@@ -50,4 +49,3 @@ SELECT count(*), sum(length(m)) FROM (SELECT id % 1000 AS k, max(label) AS m FRO
 RESET work_mem;
 
 DROP TABLE facts, dim_a;
-DROP EXTENSION pg_sift;

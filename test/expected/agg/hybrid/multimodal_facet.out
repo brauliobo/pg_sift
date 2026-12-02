@@ -1,7 +1,6 @@
 -- Spec 51: Sift Hybrid Scan with runtime Params, the adaptive direction, array / case-folded predicates, residual quals, and a tenant EXISTS said as a key set.
 -- Every result is compared with the same query that the hybrid scan refuses (a volatile qual is added), and the node and its direction are read from EXPLAIN.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE mm_docs (
 	id int PRIMARY KEY, tenant int NOT NULL, region int NOT NULL, amount int NOT NULL, tags text[] NOT NULL,
@@ -510,4 +509,3 @@ SELECT (hy_cmp('SELECT id FROM mm_part WHERE live AND tenant = 8 AND body @@> ''
 
 DROP FUNCTION hy_cmp(text, text), hy_dir(text), hy_prop(text, text), hy_run(text), hy_same(text), hy_shape(text);
 DROP TABLE mm_docs, mm_part, mm_acl, mm_args, hy_acl, hy_q, hy_top;
-DROP EXTENSION pg_sift;

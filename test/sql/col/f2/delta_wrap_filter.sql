@@ -1,6 +1,5 @@
 -- 64-bit delta wraparound and signed overflow in delta block bounds (filter_delta and sift_cf_delta_vert):
 -- alternating 0 / INT64_MIN, alternating '2000-01-01' / '-infinity'::timestamp, and 3-cycle [-6148914691236517205, 0, 6148914691236517205].
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -78,4 +77,3 @@ SELECT label, same FROM (
 
 DROP FUNCTION check_parity(text, text);
 DROP TABLE items;
-DROP EXTENSION pg_sift;

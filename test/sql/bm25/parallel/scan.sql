@@ -2,7 +2,6 @@
 -- threshold, and every shape returns what the serial plan returns (rows, scores, ties by ctid),
 -- under write buffers, dead rows, HOT chains, uncommitted deletes and a rescanned Gather
 --
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 
 -- about a thousand rows per superblock: a few superblocks to hand out
@@ -181,4 +180,3 @@ SELECT sift.verify('ps_idx', true);
 DROP TABLE ps, pj;
 DROP FUNCTION ps_doc(int), ps_ids(text, text), ps_count(text, text), ps_top(text, int, text), ps_plan(text), ps_same(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

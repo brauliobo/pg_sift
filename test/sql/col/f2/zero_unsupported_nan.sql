@@ -3,7 +3,6 @@
 -- index and the table; each prints whether the three answer alike, and whether the index ran as Sift Aggregate.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
@@ -55,4 +54,3 @@ SELECT n, answer('zh', q) = answer('zi', q) AS index_agrees, answer('zh', q) = a
 
 DROP TABLE cases, zh, zi, zt;
 DROP FUNCTION answer(text, text), ran(text, text);
-DROP EXTENSION pg_sift;

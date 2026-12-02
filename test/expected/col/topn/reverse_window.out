@@ -1,7 +1,6 @@
 -- A top-N over a key that grows with the table and sorts descending starts from the last superblock and visits windows of up to 8 superblocks towards the first.
 -- The superblocks of a window are read from its best end, so a window holding the rows of the page reads one unit, not every unit of the window in table order.
 -- A page holds one row, so a superblock is 256 rows and 60 of them make the table.
-CREATE EXTENSION pg_sift;
 -- Format 2.0: the zones of its granules prune the top-N runs here; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
@@ -47,4 +46,3 @@ SELECT n, chk(q) FROM (VALUES
 
 DROP FUNCTION chk(text);
 DROP TABLE rw;
-DROP EXTENSION pg_sift;

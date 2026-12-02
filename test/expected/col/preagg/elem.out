@@ -2,7 +2,6 @@
 -- scalars, a map) whose rows are the elements, checked against direct SQL over jsonb_array_elements / jsonb_each after a build, DML, VACUUM,
 -- promote, merge and a parallel build, on minor 4, minor 3 and mixed indexes. Only units that are the single unit of their superblock and exact
 -- (clean, every page all-visible) are compared: the rule under which a consumer may use them.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
@@ -620,4 +619,3 @@ DROP TABLE pe, pe_heap;
 DROP FUNCTION pe_hist(regclass, regclass, text, text, text, text, text, bool), pe_battery(regclass), units_with(regclass, text, text),
               mk_items(int), mk_tags(int), mk_map(int), pa_sb(tid), fmt(regclass);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

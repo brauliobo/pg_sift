@@ -2,7 +2,6 @@
 -- elements passes is one tuple with NULL element columns. Every query runs with and without the scan: the rows must be the
 -- same, and the scan answers the query. Rows with no list, an empty list, a list whose elements all fail the lateral's conditions, NULL members,
 -- and rows the snapshot does not see (deleted, updated) are in the table; groups by the row id and by a column several rows share.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -84,4 +83,3 @@ SELECT * FROM check_same($q$SELECT i.parent_id, count(*) AS tuples
 DROP TABLE items;
 DROP FUNCTION check_same(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

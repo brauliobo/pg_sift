@@ -3,7 +3,6 @@
 -- a nested loop of index probes priced for that), while the lists the queries pass hold a good share of the table's parents. The normal plan's
 -- price is raised for the keys the distinct parents allow; a lookup whose filter PostgreSQL has
 -- statistics for keeps its estimate. Every statement is also run with sift.enable_agg = off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -81,4 +80,3 @@ SELECT plan = CASE WHEN current_setting('sift.test_create_format1', true) = 'on'
 \echo :expected_plan :result_rows :vs_normal_plan
 DROP FUNCTION in_scope(text, int), cte_scope(text, int), join_scope(text, int), plan_of(text), same(text);
 DROP TABLE sc_facts, sc_dims, sc_kinds;
-DROP EXTENSION pg_sift;

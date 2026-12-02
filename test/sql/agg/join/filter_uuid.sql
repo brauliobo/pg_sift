@@ -1,7 +1,6 @@
 -- An inner or semi lookup join on a uuid leaf of Custom Scan (SiftAgg) is keyed by the 16 bytes of the uuid, and the scan of the leaf takes the keys of the table as an IN list
 -- ("Join Key Filters" of EXPLAIN ANALYZE): a unit that holds none of the keys is not read and the rows of one that holds some are narrowed to those with a key of the table.
 -- Every statement is run twice and with sift.enable_agg = off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -129,4 +128,3 @@ SELECT * FROM same($$SELECT grp, count(*) AS n, sum(amount) AS s FROM ev WHERE a
 DROP FUNCTION same(text), plan_of(text), scanned(text);
 DROP TABLE ev, evt, evp, ks, kuniq, kfew, kmany, knone;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

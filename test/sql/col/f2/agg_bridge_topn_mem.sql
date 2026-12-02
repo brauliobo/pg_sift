@@ -1,5 +1,4 @@
 -- Test #28: bridge.c bounded per-run memory on cursor FETCH 5 and topn.c part release + pre-theta key_leaf[0]-first decode.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -130,4 +129,3 @@ RESET sift.enable_agg;
 
 DROP FUNCTION topn_blocks(text);
 DROP TABLE probe, items;
-DROP EXTENSION pg_sift;

@@ -3,7 +3,6 @@
 -- like a lossy one, keeps all its offsets, so the mask is never smaller than the bitmap and never reaches a page
 -- the bitmap does not. (A lossy chunk makes the first page of its range lossy too: a superset, so the exact
 -- answers below leave the pages 0, 256 and 512 out.)
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 -- three superblocks (blocks 0..767): tuples on some pages, some pages lossy, probes everywhere
@@ -49,4 +48,3 @@ FROM sift._test_filter(ARRAY['(0,291)', '(255,1)', '(256,291)']::tid[], ARRAY[30
 
 DROP FUNCTION filter_check(int8);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

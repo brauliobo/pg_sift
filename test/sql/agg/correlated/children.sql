@@ -1,6 +1,5 @@
 -- Correlated LIMIT 1 lookups retain native row selection and per-item weighting.
 -- Native correlated children are rescanned for each distinct indexed input tuple.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET work_mem = '256MB';
 SET max_parallel_workers_per_gather = 0;
@@ -140,4 +139,3 @@ SELECT * FROM check_query($q$
 $q$);
 DROP FUNCTION check_query(text);
 DROP TABLE events, lookup_values, wide_events, wide_lookup;
-DROP EXTENSION pg_sift;

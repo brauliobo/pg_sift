@@ -1,5 +1,4 @@
 -- sift.col_scope_verify on the library users get: it sets only the settings the build defines (the release library has no sift.agg_force nor sift.agg_scope) and gives them back.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -18,4 +17,3 @@ SELECT count(*) AS problems FROM sift.col_scope_verify('events_col', 6);
 SELECT current_setting('sift.enable_agg') AS enable_agg_after;
 
 DROP TABLE events, tenant_scope;
-DROP EXTENSION pg_sift;

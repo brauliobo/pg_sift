@@ -1,5 +1,4 @@
 -- Dictionary-level split_part(key, '_', ...) + LEFT JOIN key_mappings resolution and parallel SAGG_E_EACH execution.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET jit = off;
 SET seq_page_cost = 10000;
@@ -226,4 +225,3 @@ $q$, 2);
 
 DROP FUNCTION verify_each(text, text, int), query_rows(text, bool), plan_text(text);
 DROP TABLE facts, key_mappings_uniq, key_mappings, key_mappings_2d;
-DROP EXTENSION pg_sift;

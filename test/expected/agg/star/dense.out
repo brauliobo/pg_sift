@@ -1,7 +1,6 @@
 -- A dimension of a star join whose one integer key is unique and spans few more values than it has rows is held as its payload in the slot of each key (agg/star/dense.h): it is joined
 -- in one pass where its rows in the hash form would not fit. The answers are those of the normal plan: fact keys outside the keys of the table or NULL, NULL payload values, a left join, a text
 -- payload, keys that arrive out of order, rows the statistics do not know of (a key twice, a key far out, a NULL key: the table leaves the form) and rows the transaction deleted or changed.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -106,4 +105,3 @@ ROLLBACK;
 DROP VIEW dn_queries;
 DROP FUNCTION dn_check, dn_passes;
 DROP TABLE fx, dd, dt, ds;
-DROP EXTENSION pg_sift;

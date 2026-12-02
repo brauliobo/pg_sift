@@ -1,5 +1,4 @@
 -- Parallel SeqScan on a keyed Format 2.0 sift_table prunes partitions, granule spans, zone maps and vectorized rows just like a serial SeqScan, including in self-joins.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
@@ -43,4 +42,3 @@ JOIN (SELECT id FROM events WHERE id BETWEEN 30000 AND 30010) b ON a.id + 29900 
 
 DROP TABLE events;
 DROP FUNCTION plan_buffers(text);
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- A merge of segments by several processes: the participants write ranges of the terms straight from the dictionaries of the
 -- input segments and the process of the merge stitches them. The merged segment is the one a merge by one process writes, byte for byte.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pageinspect;
 SET maintenance_work_mem = '64MB';
 SET sift.test_range_bytes = 4000;
@@ -355,4 +354,3 @@ DROP FUNCTION merged(int, bool);
 DROP FUNCTION prep(text, text);
 DROP FUNCTION idx_digest(regclass);
 DROP EXTENSION pageinspect;
-DROP EXTENSION pg_sift;

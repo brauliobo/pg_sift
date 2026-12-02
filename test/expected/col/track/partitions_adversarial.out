@@ -2,7 +2,6 @@
 -- with what runs inside the statement: BEFORE ROW triggers and functions that read the table through the sift_col index before the statement is over (the counts must be the heap's: the
 -- versions the statement ended are not in the log yet), data-modifying CTEs, MERGE, COPY with reads in the same transaction, savepoints, prepared statements, attach and detach in a
 -- transaction and the parent of an inheritance tree. Every case runs as the first statement of a new backend, in the partitioned kinds: hash, range, list and two levels.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -395,4 +394,3 @@ SELECT 'inheritance' AS "case", sift_helpers.groups_differences_sift_vs_heap('ti
 DROP TABLE th, tr, tl, tm, ti0, ti, trlog;
 DROP FUNCTION read_sift, read_heap, log_reads, log_trigger, log_value, log_summary, leaves_differing;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

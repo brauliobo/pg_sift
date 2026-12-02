@@ -1,7 +1,6 @@
 -- Warm planning buffer cache (lazy card SEC_ZONES, scope_dir_gen tolerance, cached scope map_meas, DDL safety)
 -- and fact_probe()/key_prune() parity across multi-table/LATERAL join spines.
 \set ON_ERROR_STOP on
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -149,4 +148,3 @@ RESET enable_mergejoin;
 
 DROP FUNCTION pg_temp.plan_bufs(text), pg_temp.same_vs_off(text);
 DROP TABLE pbp_fact, pbp_d2, pbp_d1, pbp_ev, pbp_grp;
-DROP EXTENSION pg_sift;

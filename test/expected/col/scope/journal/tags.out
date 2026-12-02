@@ -2,7 +2,6 @@
 -- whose pairs changed with the changes since it (Summary Coverage: Corrected with changes) and every other key as it is (clean). Table-driven: each state of the pairs (they accumulate) read for each key and for a list
 -- of keys: the rows are the join's, and the keys read with the delta cube are those whose pairs changed. A scope of another column of the relation (the region) reads the changes of its own key.
 -- Counts only, no timings.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -188,4 +187,3 @@ DROP TABLE states;
 DROP FUNCTION state_line(), cube_of(text);
 DROP FUNCTION read_keys(text, text, int8[]);
 DROP TABLE events, events_region, tenant_scope;
-DROP EXTENSION pg_sift;

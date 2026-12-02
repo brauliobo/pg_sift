@@ -1,5 +1,4 @@
 -- sift_col takes the skip_index option: 'column: bloom' or 'column: trigram' items. The index answers as the heap does, and a bad item is refused when the index is made.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -26,4 +25,3 @@ CREATE INDEX sk_bad_item ON sk USING sift_col (id sift.col_int4_ops) WITH (skip_
 
 DROP FUNCTION sk_answer(text, bool);
 DROP TABLE sk;
-DROP EXTENSION pg_sift;

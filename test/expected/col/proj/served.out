@@ -2,7 +2,6 @@
 -- options, the same layout) is served by that index: sift.projection_index builds nothing and the index lists the name. The planner reads the index for the queries of the
 -- projection (the plan names it) and the rows are those of the heap path. An index that stops holding a projection, or goes, makes it broken in the status; the queries
 -- then take the normal plan, with the same rows.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -362,4 +361,3 @@ DROP TABLE events, tickets, classes, ticket_classes, atoms, preds, filters CASCA
 DROP FUNCTION answered(text), served_case(text, text, text, text[], text, text, jsonb, jsonb), unsound(text, text);
 TRUNCATE sift.projections;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

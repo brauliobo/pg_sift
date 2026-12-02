@@ -1,6 +1,5 @@
 -- A read of a key whose members got their pairs after the scope summary is the same for an integer, a text and a uuid member: the summary takes the members the journal names as the changes since
 -- it (Summary Coverage: Corrected with changes). Each read is md5 equal through the scope node, through sift with sift.agg_scope off and through the normal plan.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -66,4 +65,3 @@ SELECT t AS member_type, c.* FROM unnest(ARRAY['int', 'text', 'uuid']) t, LATERA
 
 DROP FUNCTION cell, tables;
 DROP TABLE facts_int, facts_text, facts_uuid, pairs_int, pairs_text, pairs_uuid CASCADE;
-DROP EXTENSION pg_sift;

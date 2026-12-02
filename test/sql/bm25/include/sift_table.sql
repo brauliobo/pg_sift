@@ -1,7 +1,6 @@
 -- The values of INCLUDE columns are read from the rows of the table when a segment is written (bm25/attr.c): the tuples of a heap table, the rows of a sift_table through its
 -- row fetch. A BM25 index with INCLUDE columns on a sift_table answers as the same index on a heap table does and as the sequential scan does, and the columns past the
 -- first eight are checked on the table.
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE t_empty (id int, body text, n int, d date) USING sift_table;
 CREATE INDEX t_empty_idx ON t_empty USING sift (body) INCLUDE (n, d);
@@ -70,4 +69,3 @@ SELECT sift.verify('t_wide_idx', true);
 
 DROP FUNCTION answers(text, text), preds();
 DROP TABLE t_empty, t_rows, t_heap, t_plain, t_wide, t_wide_heap;
-DROP EXTENSION pg_sift;

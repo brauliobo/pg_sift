@@ -1,5 +1,4 @@
 -- Parallel 40 COUNT(DISTINCT) aggregates (ungrouped & grouped) and 2 SUM(float8) aggregates on compute threads and Gather, with exact parity against sift.enable_agg = off.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers = 8;
 SET parallel_setup_cost = 0;
@@ -99,4 +98,3 @@ SELECT 'two_float8_threads_ok' AS status;
 
 DROP FUNCTION check_par_parity(text);
 DROP TABLE facts;
-DROP EXTENSION pg_sift;

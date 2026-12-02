@@ -1,5 +1,4 @@
 \pset format unaligned
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_visibility;
 SET sift.test_create_format1 = off;
 SET sift.test_limits = 'f2_granule_rows=256';
@@ -74,4 +73,3 @@ FROM plans, dirty;
 
 DROP TABLE fact, pairs;
 DROP EXTENSION pg_visibility;
-DROP EXTENSION pg_sift;

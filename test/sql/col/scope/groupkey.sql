@@ -2,7 +2,6 @@
 -- write buffers and the members whose pairs changed are the changes since the summary (Summary Coverage: Corrected with changes). Table-driven: each state of the facts and the pairs (the states accumulate) by each shape
 -- (aggregates, filters, members in one, three or no key); the statement is the join `f JOIN pairs m ON m.member = f.fk GROUP BY m.key` as an application writes it, and every read is md5 equal to the
 -- join under sift.agg_scope = off and to the normal plan (the group rows included); the route is the Scope Source of the node, none where the node does not take the statement.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 -- members in up to six keys on purpose: above the default limit of the multiplicity
 SET jit = off;
@@ -122,4 +121,3 @@ DROP FUNCTION sd_probe();
 
 DROP TABLE shapes, states, facts, membership;
 DROP FUNCTION probe(text, text), apply(int), scope_group_run(text), scope_run(text, text), scope_reason_ok(text), scope_read(text);
-DROP EXTENSION pg_sift;

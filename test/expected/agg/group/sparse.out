@@ -2,7 +2,6 @@
 -- indexed by the keys' ids together, so the room is the product of the keys' rooms, not the groups the data makes. Keys that follow one another
 -- (a date and the period and week it belongs to) make a few groups in a product of hundreds of thousands, and every doubling copied and zeroed the
 -- arrays of all of it. Past 4,096 slots, when the planner expects fewer than a quarter of them groups, the arrays go to the hash table from the start (seven keys start with 4^7 slots) or as soon as fewer than a sixteenth of the slots hold one. When most rows open a group of their own the table is the hash table from the start, sized for the groups the planner expects. The result is the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -87,4 +86,3 @@ SELECT * FROM same_rows('SELECT id % 5000 AS a, parent_id, count(*) AS n, sum(am
 DROP FUNCTION same_rows(text);
 DROP TABLE sp_facts, sp_nulls;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

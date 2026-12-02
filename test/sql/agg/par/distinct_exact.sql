@@ -1,6 +1,5 @@
 -- SUM(DISTINCT) and AVG(DISTINCT) in the parallel Sift Aggregate (the owner of a group adds each distinct value of it once, as it counts them for COUNT(DISTINCT)), and the float8 sum and average,
 -- which give the same bits for any order of the rows and any number of workers (the bins of src/agg/fsum.h): every answer of a parallel run is the heap's own, or, for a float, the same at 0, 1, 2 and 4 workers.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers = 8;
 SET parallel_setup_cost = 0;
@@ -122,4 +121,3 @@ EXCEPTION WHEN numeric_value_out_of_range THEN RAISE WARNING 'sum: %', SQLERRM;
 END $$;
 DROP TABLE big, sp, heap_sums, pe, ps;
 DROP FUNCTION plan_of(text), answer_of(text), held(text), workers_agree(text);
-DROP EXTENSION pg_sift;

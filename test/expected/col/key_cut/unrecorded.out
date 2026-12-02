@@ -1,7 +1,6 @@
 -- A segment written before the record of the cut does not record the leaves it was cut by (before the development builds of 5.0 it did not even say whether it was cut by a
 -- key or by TID range). A merge that meets one checks its units, and streams it when they are in the order the merge reads, whatever the key_cut was when it was written: it
 -- loads it whole and sorts it when they are not, and never fails with "is not in the order of the key" or "of the TIDs".
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
@@ -207,4 +206,3 @@ DROP PROCEDURE ku_case(int, text, text, int);
 DROP FUNCTION ku_check(), ku_churn(int), ku_cuts();
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

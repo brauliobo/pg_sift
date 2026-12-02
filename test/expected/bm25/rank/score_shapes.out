@@ -3,7 +3,6 @@
 -- ranked in a subquery that PostgreSQL leaves alone (OFFSET 0, the reference). The statements that change or lock the rows they read
 -- re-check them, which a scan cannot: a subquery or WITH query of such a statement is planned apart, and a score read straight from the
 -- relation the statement joins is an error that says what to write.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 \set VERBOSITY terse
 CREATE FUNCTION ss_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
@@ -246,4 +245,3 @@ DROP VIEW ss_scored, ss_ref;
 DROP TABLE ss_items, ss_other, ss_dst;
 DROP FUNCTION ss_same(text, text), ss_rows(text), ss_plan(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

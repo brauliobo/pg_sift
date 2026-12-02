@@ -1,7 +1,6 @@
 -- The top-N of a text column of a sift_table in byte order (COLLATE "C") reads the codes of the dictionary a granule keeps of the column, which lists its strings in that
 -- order: a row whose code cannot beat the worst row of the heap is left out without a look at its string, and the rows are those of the normal plan, also for the rows a
 -- write buffer, an update or a NULL adds. The codes are those of Format 2.0, whose granules hold the dictionaries.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -44,4 +43,3 @@ SELECT * FROM tn_stage();
 DROP FUNCTION coded_out(text), top_rows(text, bool), tn_stage();
 DROP TABLE tn, tn_q;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

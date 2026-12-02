@@ -2,7 +2,6 @@
 -- such tests (and of its join with a small table) must be the top k of the same search on a copy of the table whose index has no INCLUDE
 -- columns (the post-filter plan): the same scores, the same docs wherever the scores differ. NULLs, docs of the write buffer, deleted and
 -- updated rows, a VACUUM, a merge and a REINDEX are in the data.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SELECT setseed(0.42);
@@ -136,4 +135,3 @@ SELECT * FROM answer_diffs('dim_a3 AND w7 AND x1');
 DROP FUNCTION top_of(regclass, text, text, int), top_join(regclass, text, text, int), answer_diffs(text), plan_diffs(text), candidates_of(text), candidate_gaps(text), sift_plan(text);
 DROP TABLE docs, docs_plain, categories, preds, joins;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

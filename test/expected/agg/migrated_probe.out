@@ -1,5 +1,4 @@
 -- A correlated lookup child (LEFT JOIN LATERAL .. LIMIT 1 into a table with a btree) held to the normal plan: every key type and opclass, dead versions, HOT chains, duplicate keys, NULL keys, the rows of the transaction itself, savepoints, keys of several columns and a key beyond the range of the column.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 \set VERBOSITY terse
@@ -815,4 +814,3 @@ DROP SCHEMA m2, probe_fx CASCADE;
 -- <<< probe_columns
 DROP FUNCTION mig_same(text), mig_run(text, bool);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

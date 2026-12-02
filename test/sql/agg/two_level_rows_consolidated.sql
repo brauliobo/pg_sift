@@ -1,6 +1,5 @@
 -- The two-level aggregate of src/agg/two and the node that groups rows (Sift Ordered Scan), one segment each, in a schema of its own: arms per row and category, outer FILTERs, NULL arm columns,
 -- the spine, GROUPING SETS, a hashed subplan as key, parallel arms and the memory bound of the grouping. Every query runs as the scan and as the normal plan. Replaces fourteen tests.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 
 -- >>> agg_arm_cells
@@ -755,4 +754,3 @@ RESET client_min_messages;
 -- <<< agg_two_level_joins
 
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

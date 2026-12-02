@@ -2,7 +2,6 @@
 -- a value its declared path cannot hold, an array and a string that hold the key, a SQL NULL). The leaves of a table keep no presence of their key: ? is no test of the scan, the node
 -- reads it from the document. Each statement runs against a heap twin (the truth): the first word says that the answers agree, the second whether the plan is the node's.
 -- Format 2 (with the test library the table is Format 2 on every run); table/jsonb_exists_f1 runs the same statements on Format 1.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
 \if :testing
@@ -55,4 +54,3 @@ SELECT same(q, 't2') AS format2 FROM queries ORDER BY q;
 
 DROP TABLE heap_docs, t2;
 DROP FUNCTION same(text, text);
-DROP EXTENSION pg_sift;

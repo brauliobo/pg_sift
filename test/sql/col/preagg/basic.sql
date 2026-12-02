@@ -1,7 +1,6 @@
 -- Pre-aggregates of a unit (docs/COL-PREAGG.md): the exact sums of the integer leaves and the per-dimension histograms the segment writer computes,
 -- checked against direct SQL aggregates over the same rows after a build, DML, VACUUM, merge and a parallel build. Only units that are the
 -- single unit of their superblock and exact (clean, every page all-visible) are compared: the rule under which a consumer may use them.
-CREATE EXTENSION pg_sift;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
 SET sift.test_limits = 'par_build_rows=1';
@@ -211,4 +210,3 @@ SELECT * FROM sift.col_unit_agg('pa_col', 'nosuch');
 
 DROP TABLE pa, pz;
 DROP FUNCTION pa_battery(regclass), pa_hist(regclass, regclass, text, text, text, bool), pa_leaf(regclass, regclass, text, text, bool, bool), pa_sb(tid), pa_key_units(regclass, text, text, bool);
-DROP EXTENSION pg_sift;

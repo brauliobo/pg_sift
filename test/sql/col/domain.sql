@@ -1,7 +1,6 @@
 -- A column whose type is a domain is stored as its base type (the constraint is the table's business): the index builds, aggregates, filters, keys and writes
 -- read as the base type's, and every query returns the rows of the plan without the pushdown. A domain over a type the engine does not store, and an array of a domain, keep
 -- their own refusal or reading.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -88,4 +87,3 @@ DROP TABLE dm, dm_pt, dm_arr;
 DROP FUNCTION dm_cases(), dm_scans();
 DROP DOMAIN dom_pos2, dom_pos, dom_txt, dom_money, dom_day, dom_chr, dom_pt;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

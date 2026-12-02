@@ -1,6 +1,5 @@
 -- A stored generated column of a sift_table is a leaf, and a query that writes its expression reads the column (and its pre-aggregates):
 -- the same rows as the plain plan, with the group key (or the filter) the column.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET cpu_tuple_cost = 0.5;
@@ -57,4 +56,3 @@ SELECT * FROM gn_compare();
 DROP TABLE gn, gn_q;
 DROP FUNCTION gn_rows, gn_keys, gn_compare;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

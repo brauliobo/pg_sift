@@ -2,7 +2,6 @@
 -- decimals, 1e20, Infinity, NaN): the comparison has one result for every number, and NaN, which the index keeps apart, has its own. Every
 -- statement runs with and without the pushdown and the rows must be the same, also when the units answer from their pre-aggregates
 -- (an ungrouped aggregate, or grouped by one column) and when they are read.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 LOAD 'pg_sift';
 SET max_parallel_workers_per_gather = 0;
@@ -91,4 +90,3 @@ SELECT shape, same_rows(q) AS same FROM shapes WHERE NOT same_rows(q) ORDER BY i
 
 DROP TABLE nc, nf, shapes;
 DROP FUNCTION pushed(text), same_rows(text), outcome, runq, runs_in_scan;
-DROP EXTENSION pg_sift;

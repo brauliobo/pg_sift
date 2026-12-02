@@ -2,7 +2,6 @@
 -- the pairs as a lookup, the star (a filter of the member column by the pairs the scan tests) and the push (the members as an IN list of the member column), and runs the one priced cheapest.
 -- The members of every key are spread over every granule, so the scope read scans what the star and the push scan and also pays the members of each key: it loses on cost (sift.explain_why
 -- says cost, never a refusal) for one small key as for every key. Every answer is the normal plan's.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET default_statistics_target = 1000;
@@ -50,4 +49,3 @@ ORDER BY keys;
 
 DROP FUNCTION small_key_sql(text), small_key_arm(text), small_key_rows(text, text);
 DROP TABLE events, tenant_scope;
-DROP EXTENSION pg_sift;

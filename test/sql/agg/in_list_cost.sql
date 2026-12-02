@@ -1,6 +1,5 @@
 -- The planner prices the test of an IN list by the structure that makes it (docs/AGG.md): a small table in the cache costs a row next to nothing, a hash
 -- table of values spread over a wide range costs it several nanoseconds, so a short list of spread values keeps the btree plan that reads its few rows.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
@@ -29,4 +28,3 @@ SELECT (SELECT scan_cost FROM costs WHERE k = 'spread') > 1.3 * (SELECT scan_cos
 SELECT used, slug FROM sift.explain_why(in_query('spread', 200));
 DROP FUNCTION in_query(text, int);
 DROP TABLE costs, ev;
-DROP EXTENSION pg_sift;

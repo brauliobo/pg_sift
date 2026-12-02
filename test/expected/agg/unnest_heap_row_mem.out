@@ -1,6 +1,5 @@
 -- The rows of a lateral unnest that a Format 2 index cannot hold are taken apart one at a time in memory of their own (scope agg_unnest_heap_row of sift._test_mem_highwater()), which a chunk
 -- of their elements reuses: what the scan holds for them is one row's, not a batch's. 1,000 rows of the heap in one batch of the index, each a document of 100 kB.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
@@ -35,4 +34,3 @@ SELECT scope, peak BETWEEN 1 AND 4 * 1024 * 1024 AS one_row FROM sift._test_mem_
 
 DROP TABLE hm;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

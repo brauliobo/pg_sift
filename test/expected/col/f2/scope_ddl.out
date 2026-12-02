@@ -1,7 +1,6 @@
 -- A sift_table with a scope against metadata-only ALTER TABLE: the summary is of the columns the table had when it was built, so a query that runs after a column was added, dropped or changed in type
 -- is answered by the join over the table (a summary of another schema is never read) and gives what the heap tables give. Every check prints t.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE pairs (member_id int NOT NULL, scope_key int NOT NULL, PRIMARY KEY (member_id, scope_key));
@@ -82,4 +81,3 @@ SELECT scoped_queries_agree() AS after_vacuum;
 
 DROP TABLE facts, facts_heap, pairs;
 DROP FUNCTION same_answer(text), scoped_queries_agree();
-DROP EXTENSION pg_sift;

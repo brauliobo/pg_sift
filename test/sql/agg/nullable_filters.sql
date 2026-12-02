@@ -1,6 +1,5 @@
 -- Conditions of the nullable input of an outer join (a calendar LEFT JOIN a derived table) that are tests of the rows' arrays: an EXISTS
 -- over the elements, written with a sub-select that PostgreSQL pulls up, a jsonpath test, and the aggregate filters that read them.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 -- Format 2 (with the test library the index is Format 2 on every run); agg/nullable_filters_f1 runs the same statements on Format 1.
 SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
@@ -64,4 +63,3 @@ SELECT * FROM check_query($q$
 $q$);
 DROP FUNCTION check_query(text);
 DROP TABLE facts, dim_a, dates;
-DROP EXTENSION pg_sift;

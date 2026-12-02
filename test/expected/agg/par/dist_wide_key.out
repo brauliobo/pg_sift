@@ -1,5 +1,4 @@
 -- Parallel COUNT(DISTINCT) with 2,048 rows and 600 KB text keys: o->recs flushes mid-batch at 32 MiB instead of growing SiftBytes past 1 GiB.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers = 8;
 SET parallel_setup_cost = 0;
@@ -47,4 +46,3 @@ SELECT * FROM check_wide_dist('SELECT length(k) AS kl, dv, cnt FROM (SELECT k, c
 
 DROP FUNCTION check_wide_dist(text);
 DROP TABLE events;
-DROP EXTENSION pg_sift;

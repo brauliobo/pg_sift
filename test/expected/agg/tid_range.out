@@ -1,6 +1,5 @@
 -- ctid range predicates in the aggregate scan (docs/AGG.md, "ctid ranges"): the scan reads the parts and granules with a row on a block of the range and tests
 -- the TIDs of the rows of its edges. Every statement is run with the pushdown and with sift.enable_agg = off: the rows must be the same, after every kind of write.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 -- Format 2 (with the test library the index and the table are Format 2 on every run); agg/tid_range_f1 runs the same statements on Format 1, whose units are superblocks.
@@ -382,4 +381,3 @@ DROP FUNCTION same(text);
 DROP FUNCTION plan_of(text);
 DROP TABLE tp, tr_range, tt, th, th_before, th_dim, tg, tu;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

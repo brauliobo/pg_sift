@@ -1,7 +1,6 @@
 -- Postings round trip: every (term, tid, tf, dl) decoded from the index
 -- equals an independent computation from the heap through sift.tokenize,
 -- for one or several segments, in memory or through sorted runs.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 -- docs: a query returning (tid, body) of the indexed rows. The comparison runs in 4 batches of heap blocks, summed: the whole
@@ -84,4 +83,3 @@ SELECT * FROM roundtrip('u_idx', 'SELECT ctid AS tid, body FROM u');
 DROP TABLE z, u;
 DROP FUNCTION roundtrip;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

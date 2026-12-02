@@ -1,6 +1,5 @@
 -- The float4, float8, time and uuid columns of a joined table are those of a lookup join of Sift Aggregate. The values are those of the heap, the specials of the floats
 -- included (NaN, the infinities, -0, a denormal, NULL), serial, with workers and after writes.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET work_mem = '256MB';
@@ -72,4 +71,3 @@ SELECT * FROM report('written');
 DROP FUNCTION report(text), got(text);
 DROP TABLE shapes, pc, pf;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

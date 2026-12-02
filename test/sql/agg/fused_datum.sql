@@ -1,5 +1,4 @@
 -- A grouped scan of a column read as datums (macaddr, inet, timetz) that runs next to a scalar sub-select over the same index answers with the rows of PostgreSQL's own plan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -23,4 +22,3 @@ SELECT (SELECT count(*) FROM (TABLE got EXCEPT TABLE want) a) AS extra;
 SELECT count(*) AS mac_groups, (SELECT count(*) FROM (SELECT tz FROM fd GROUP BY tz) g) AS tz_groups FROM (SELECT mac FROM fd GROUP BY mac) g;
 
 DROP TABLE got, want, fd;
-DROP EXTENSION pg_sift;

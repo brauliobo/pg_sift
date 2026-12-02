@@ -1,6 +1,5 @@
 -- The parallel Sift Aggregate with ORDER BY .. LIMIT of the groups (every participant keeps its best K groups and only those cross the Gather) and with the aggregates whose states are not plain
 -- accumulators (min and max of text, stddev, variance, bool_or, bool_and): the answers of a parallel run equal the heap's own aggregate, in the order the query asks.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers = 8;
@@ -63,4 +62,3 @@ SELECT * FROM held('SELECT g, min(u), count(*) AS c FROM pk WHERE v < 500 AND k 
 SELECT count(*) AS limited FROM (SELECT g, min(u), count(*) FROM pk GROUP BY g LIMIT 10) AS q;
 DROP FUNCTION held(text), answer_of(text), plan_of(text);
 DROP TABLE pk;
-DROP EXTENSION pg_sift;

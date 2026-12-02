@@ -2,7 +2,6 @@
 -- every leaf and a sample of the zones) after its last section, so a backend's first plan reads the block, not the zones of every unit.
 -- sift.test_limits lowers the segment size from which the block is written, so a few units reach it. The index keeps the answers, the
 -- block is checked against the zones (sift.col_verify), and a segment too small for it, or an index that was built without it, reads the zones.
-CREATE EXTENSION pg_sift;
 SET default_statistics_target = 10000;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the leaf statistics block is written by Format 1 segments.
@@ -66,4 +65,3 @@ SELECT sift.col_verify('ls_col', true);
 DROP FUNCTION chk(text);
 DROP TABLE ls_facts;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

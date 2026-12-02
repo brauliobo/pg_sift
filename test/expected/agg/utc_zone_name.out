@@ -1,7 +1,6 @@
 -- A bare UTC or GMT in date_trunc(unit, timestamptz, 'UTC') and in timestamptz AT TIME ZONE 'UTC' is the abbreviation of the session's time zone when that zone
 -- has one of the name (the POSIX zone UTC+3 is -03 with the abbreviation UTC): the value is not the UTC clock's there. The scan must give the rows of the normal plan in
 -- every session, with the calendar cells of the units and without them, and from a plan that was made in another zone. The names with a slash (Etc/UTC) name the database zone.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
@@ -151,4 +150,3 @@ SELECT z, by_zone_day(z, true) = by_zone_day(z, false) AS same FROM unnest(ARRAY
 RESET plan_cache_mode;
 DROP FUNCTION run(text, text, bool, bool), run2(text, bool), per_day(text, text), by_day_scan(text), by_day_native(text), by_zone_day(text, bool);
 DROP TABLE uz, zones, exprs;
-DROP EXTENSION pg_sift;

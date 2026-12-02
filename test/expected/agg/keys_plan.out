@@ -2,7 +2,6 @@
 -- alone: the planner prices its load and its probes as that, and chooses the scan where it had kept PostgreSQL's hash join (3.6.0 priced them as a full lookup
 -- table and a hash probe: the normal plan at 200,000 rows of events and a table of 100,000 rows of which 90,000 are loaded). Each statement is planned as it is (no force, no parallel workers), and
 -- its rows are compared with sift.enable_agg off: with the lookup cache on, and off (the first statement of a backend).
-CREATE EXTENSION pg_sift;
 SET work_mem = '256MB';
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
@@ -58,4 +57,3 @@ SELECT name, plan_of(q) AS plan, differences(q) AS differences FROM queries ORDE
 DROP TABLE queries, dim_b, keyset, ev, items;
 DROP FUNCTION plan_of(text), differences(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

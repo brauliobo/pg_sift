@@ -4,7 +4,6 @@
 -- numbers in different spellings, arrays of scalars, unicode keys, a number as the document, two long documents, and in jd the values a leaf cannot store (overflow rows); jn is the same with a NOT NULL document. A NULL document makes the containment NULL: NOT of it keeps no row, IS NOT TRUE of it
 -- keeps the row: NOT and IS FALSE on the nullable column read the presence leaf (true, NULL for a NULL document), which the index of a release
 -- before the leaf does not have (agg_jsonb_not_exist keeps that index on the normal plan).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 -- Format 2 (with the test library the index is Format 2 on every run); agg/jsonb/wide_forms_f1 runs the same statements on Format 1.
@@ -100,4 +99,3 @@ SELECT count(*) FILTER (WHERE doc @> '{"b": "x"}') AS matches, count(*) FILTER (
 
 DROP TABLE qs, tests, forms, jw, jn, jd;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

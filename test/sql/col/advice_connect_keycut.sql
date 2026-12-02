@@ -1,6 +1,5 @@
 -- The advice of REINDEX for a connected index whose parent index is cut by key (key_cut) is the same as for any parent (col_advice_connect): the parent's insert horizon, which a stamp of the
 -- child holds, counts the rows that came in whatever its partitions were merged into, and the journal counts the keys that went. Updates of other columns and the maintenance of the parent never advise.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: key_cut partitions are Format 1.
 SET sift.test_create_format1 = on;
@@ -83,4 +82,3 @@ SELECT sift.col_maintenance_due('facts_col', true) AS due, advice('facts_col') <
 DROP TABLE trail, facts, dim_a CASCADE;
 DROP FUNCTION advice(regclass), same_rows();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

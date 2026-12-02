@@ -4,7 +4,6 @@
 --   3. col_segments.format = 2 on Format 2.0 indexes
 --   4. Format 2.0 sift.col_clustering metrics
 --   5. SEC_PREAGG checked before prefetching SEC_GRANULES, AIO stats, and log-vs-heap vetted stats in EXPLAIN
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET jit = off;
@@ -173,4 +172,3 @@ COMMIT;
 DROP FUNCTION explain_json(text), explain_has(text, text), cmp6_parity();
 DROP TABLE ht_diag, cmp6, f2c, f2_empty, f1v;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

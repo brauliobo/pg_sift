@@ -1,7 +1,6 @@
 -- Statements planned at the default work_mem and run at 64kB: the window frame of a tied peer group with LEAD, the generic aggregates that cannot spill (count(DISTINCT), top-K),
 -- the parallel aggregate over group keys and COUNT(DISTINCT) values longer than a chunk, the star join whose dimension holds 45,000 rows of one key, and the tournament of a Top-N with ties.
 -- Each runs with the result of the heap plan, no error, and no temporary file left behind (a LIMIT included).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET jit = off;
@@ -133,4 +132,3 @@ DROP FUNCTION tight_limit(text, text);
 DROP FUNCTION ties_try(text, text, int);
 DROP TABLE ev_win, ev, ev_long, ev_f, ev_dim;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

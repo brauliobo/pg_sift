@@ -1,7 +1,6 @@
 -- sift.table_find_stale_versions lists the primary key values that are on more than one row, reading the table by a sequential scan that neither the aggregate
 -- engine nor the primary key index can answer. A deferred primary key lets a transaction hold copies of a key, as the old versions of updated rows were after a VACUUM
 -- of 4.0.0 to 4.2.1 made them live again.
-CREATE EXTENSION pg_sift;
 CREATE TABLE sv_sift (id int PRIMARY KEY DEFERRABLE INITIALLY DEFERRED, v int) USING sift_table;
 CREATE TABLE sv_heap (id int PRIMARY KEY DEFERRABLE INITIALLY DEFERRED, v int);
 CREATE TABLE sv_comp (a int, b text, v int, PRIMARY KEY (a, b) DEFERRABLE INITIALLY DEFERRED) USING sift_table;
@@ -46,4 +45,3 @@ ROLLBACK;
 \set VERBOSITY terse
 SELECT * FROM sift.table_find_stale_versions('sv_nopk');
 DROP TABLE sv_sift, sv_heap, sv_comp, sv_part, sv_nopk;
-DROP EXTENSION pg_sift;

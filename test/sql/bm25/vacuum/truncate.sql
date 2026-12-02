@@ -1,7 +1,6 @@
 -- VACUUM gives the free blocks at the end of the index file back to the operating system, like it does for a
 -- heap: after a bulk delete, the merge that rewrites the surviving documents into the space in front of the old segments and the
 -- VACUUM that follows. vacuum_truncate = false keeps the file as it is.
-CREATE EXTENSION pg_sift;
 SET enable_seqscan = off;
 CREATE FUNCTION blocks(idx regclass) RETURNS bigint LANGUAGE sql
 	AS $$ SELECT relation_blocks FROM sift.index_info(idx) $$;
@@ -66,4 +65,3 @@ ALTER INDEX vt_idx RESET (vacuum_truncate);
 
 DROP TABLE vt, vt2;
 DROP FUNCTION blocks(regclass), sized(regclass);
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- sift.verify and sift.segments look the dl of the docs of a posting up in the superblocks the term touches, kept within maintenance_work_mem / 2 as
 -- the merge keeps them, and read the position records through a window: they need no array that follows the docs of the segment or the postings of
 -- a term. At the smallest budget a superblock does not stay for the next term, and the answers are those of the default.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_maintenance_workers = 0;
 
@@ -25,4 +24,3 @@ SELECT (SELECT count(*) FROM (SELECT * FROM vc_default EXCEPT SELECT * FROM vc_s
 	(SELECT count(*) FROM (SELECT * FROM vc_small EXCEPT SELECT * FROM vc_default) d) AS only_smallest;
 
 DROP TABLE vc, vc_default, vc_small;
-DROP EXTENSION pg_sift;

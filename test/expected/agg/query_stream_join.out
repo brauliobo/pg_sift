@@ -1,7 +1,6 @@
 -- The nodes of Sift Aggregate that give their rows as they make them (a stream of groups, a window, an ASOF join) read no more of their input than the statement takes, so a LIMIT writes no temporary file;
 -- a window sorts a partition larger than its slice of work_mem with files and not with an error, and with many columns at a small work_mem; a Grace hash join gives the rows of the partitions that
 -- went to files as it joins them. Every statement is compared with the rows of the normal plan (sift.enable_agg = off), and no temporary file is left after a LIMIT, a closed cursor or an error.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET sift.async_maintenance = off;
 SET sift.test_create_format1 = off;
@@ -471,4 +470,3 @@ SELECT leftover();
 RESET enable_sort;
 DROP TABLE sg, wg, wt, wn, rg, af_d, af, jp, jb, hp, hb, fg;
 DROP FUNCTION leftover(), has_node(text, text), same_rows(text), no_temp(text), regroup_spill();
-DROP EXTENSION pg_sift;

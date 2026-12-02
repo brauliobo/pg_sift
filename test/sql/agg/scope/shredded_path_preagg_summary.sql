@@ -1,4 +1,3 @@
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET TimeZone = 'UTC';
@@ -85,4 +84,3 @@ RESET sift.enable_agg;
 
 DROP FUNCTION check_query(text, text);
 DROP TABLE fact, grp;
-DROP EXTENSION pg_sift;

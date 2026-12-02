@@ -2,7 +2,6 @@
 -- the granule are not the answer of a granule a delta changes), a JSON null a delta wrote, the Top-N of a column a delta moved or emptied (the zones of the granule say nothing of the patched
 -- column), and a char(n) column read beside the elements (its chunk is a dictionary of codes, decoded as the strings they stand for). Every query runs over the index and over a heap twin
 -- the same statements ran on (no index): the answer must be the twin's.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -71,4 +70,3 @@ SELECT same(q, 'db', 'dbh') FROM unnest(ARRAY[
 
 DROP TABLE dm, dmh, zt, zth, db, dbh;
 DROP FUNCTION same(text, text, text);
-DROP EXTENSION pg_sift;

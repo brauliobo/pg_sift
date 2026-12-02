@@ -2,7 +2,6 @@
 -- scope options of the indexes that name it, and the metapage, which takes the hash of the leaves under the new names; no part is written again. The index is verified, answers as the table
 -- does and takes writes under the new names. And the commands of the tiering and of the TTL name the partitions when they are run on a partitioned parent.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE EXTENSION IF NOT EXISTS pg_sift_helpers;
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -242,4 +241,3 @@ SELECT sift_helpers.agg_equals_normal_all('SELECT category, count(*), sum(value_
 DROP TABLE rk, rk_doc, rk_fact, rk_dim, rk_events, rk_pairs;
 DROP FUNCTION rk_opt(regclass, text), rk_attrs(regclass), rk_sound(regclass), rk_redo(regclass);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

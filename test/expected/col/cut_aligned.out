@@ -1,6 +1,5 @@
 -- The writer of a merge that cuts its output into partitions by their share of the bytes waits for a value of the first key leaf to end, up to 12% of the share more, before it cuts
 -- (sift_colk_cut_near): a value that fits is in one segment, and a value bigger than the slack allows for is cut inside, at the first unit past it. The merge reads nothing more for it.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the segments a key cut aligns are Format 1.
 SET sift.test_create_format1 = on;
@@ -109,4 +108,3 @@ SELECT dim, count(*), sum(v) FROM ca WHERE dim IN (0, 14, 29, 100) GROUP BY dim 
 
 DROP TABLE ca;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

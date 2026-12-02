@@ -1,7 +1,6 @@
 -- The rows of one UPDATE that patch the same columns are written as batch records of the column delta chain (SIFT_CDENT_FLAG_BATCH): a sift_col index on a heap table (the new address of each row
 -- and its patched leaves), a sift_table (a string, and a NULL), and the rows are those of the heap twin the same UPDATEs ran on, before and after a VACUUM folds the chain.
 -- requires: build col
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
@@ -70,4 +69,3 @@ SELECT 'sift.check is clean' AS check, count(*) = 0 AS ok FROM sift.check('s'::r
 
 DROP TABLE c, ch, s, sh;
 DROP FUNCTION delta_bytes(regclass), same(regclass, regclass);
-DROP EXTENSION pg_sift;

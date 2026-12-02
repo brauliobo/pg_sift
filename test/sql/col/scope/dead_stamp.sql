@@ -1,6 +1,5 @@
 -- A pair arrives for a member whose rows the build counted with no key, rows of members with pairs are promoted after it, and the rows of the build are deleted but that one, so that a merge
 -- rewrites the parts that held them: the read of the key takes the pair that changed since the summary, before and after the maintenance step, and is the join's.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -35,4 +34,3 @@ SELECT sift.col_verify('events_col', true);
 DROP TABLE events, tenant_scope;
 DROP FUNCTION reads();
 DROP FUNCTION scope_run(text, text), scope_group_run(text), scope_reason_ok(text), scope_read(text);
-DROP EXTENSION pg_sift;

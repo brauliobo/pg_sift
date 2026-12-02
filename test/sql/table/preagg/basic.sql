@@ -2,7 +2,6 @@
 -- a unit whose superblock has no write buffer row and no tombstone. Every query runs three ways, which must give the same rows: from the
 -- pre-aggregates, scanning every unit (sift.agg_preagg off), and the plain plan (sift.enable_agg off). `pre` says how many units the first one
 -- answered from metadata: all, some, none ('scan': the shape has no pre-aggregate to use, '-': no SiftAgg).
-CREATE EXTENSION pg_sift;
 -- Format 1: the units of a sift_table and their pre-aggregates are Format 1 storage.
 SET sift.test_create_format1 = on;
 CREATE EXTENSION pg_sift_helpers;
@@ -129,4 +128,3 @@ SELECT * FROM pa_check('tr', 20, 21);
 DROP TABLE tp, tq, tr, pa_q;
 DROP FUNCTION pa_rows, pa_units, pa_check, pa_sum;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

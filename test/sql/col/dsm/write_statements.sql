@@ -3,7 +3,6 @@
 -- supersedes the entries of the old versions (track_changes on a text key, whose dictionary is read), the command id moved between two statements of one transaction and a row updated
 -- twice kept its middle version in the index: the read counted it twice. A table is attached by the next statement that reads now. Every case runs in a backend of its own, whose first
 -- statements write, and the aggregate through the index gives the heap's rows (the oracle) with the heap-free read and with the heap checked.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -86,4 +85,3 @@ SELECT * FROM tk_chk('copy in a subtransaction');
 DROP FUNCTION tk_chk(text), tk_answer(int);
 DROP TABLE tk;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

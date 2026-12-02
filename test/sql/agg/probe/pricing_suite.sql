@@ -1,5 +1,4 @@
 -- The joins and probes of an aggregate scan. The tests that were one file each, one segment for each, each in a schema of its own with the settings reset between them; every segment runs as its test did.
-CREATE EXTENSION pg_sift;
 
 -- >>> agg_probe_anti_price
 CREATE SCHEMA s1;
@@ -251,4 +250,3 @@ DROP SCHEMA s5 CASCADE;
 RESET client_min_messages;
 -- <<< agg_probe_run_crossover
 
-DROP EXTENSION pg_sift;

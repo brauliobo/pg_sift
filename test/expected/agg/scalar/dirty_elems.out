@@ -3,7 +3,6 @@
 -- answers, errors included, as the normal plan: the element raises the error of the cast where it reaches the aggregate. The scan keeps one error
 -- for a row, not for each of its elements, so a condition on the elements (which may drop the one that raises) keeps the normal plan.
 -- Every query runs with and without the pushdown; the rows, or the error, must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 2 (with the test library the index is Format 2 on every run); agg/scalar/dirty_elems_f1 runs the same statements on Format 1, whose rows and errors are the same and whose
 -- pushdown and reads differ.
@@ -196,4 +195,3 @@ DROP FUNCTION pushed(text);
 DROP FUNCTION outcome(text);
 DROP FUNCTION runq(text, bool), outcome, runs_in_scan;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

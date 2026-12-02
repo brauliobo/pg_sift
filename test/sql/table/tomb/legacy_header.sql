@@ -1,7 +1,6 @@
 -- The header page of a tombstone log has a completeness record since 4.0 (used by a column index with track_changes; a sift_table has none). A log written before it has a header with fewer
 -- used bytes, and the bytes past them are whatever the page held: the record is read only where the used bytes cover it. The log of a sift_table whose header is such a page keeps hiding
 -- its deleted rows, and the log VACUUM writes in its place has a header of the new length with an empty record.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the header page of the tombstone log is Format 1
 SET sift.test_create_format1 = on;
@@ -32,4 +31,3 @@ SELECT (SELECT count(*) || '/' || sum(v) FROM t) = (SELECT count(*) || '/' || su
 DROP TABLE t;
 DROP TABLE h;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

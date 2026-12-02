@@ -2,7 +2,6 @@
 -- col/granule/cfilt/kern.c): about 6 ns a level for each row it reads, so 256 keys spread over a range of a million cost the scan 7.5 ms of 200,000 rows where 8 keys
 -- cost it 0.4 ms. The scan is priced for the search, and a list on a small result keeps the index plan (0.2 ms), over a wide range or a narrow one.
 -- The statements run with enable_agg on and off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
@@ -74,4 +73,3 @@ DEALLOCATE ALL;
 DROP FUNCTION executions(int), key_list(int);
 DROP TABLE items;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The rollups of the elements of a jsonb list of a sift_table (docs/COL-PREAGG.md section 3): the units of a table that has the paths of the list declared keep, per list, the
 -- distinct tuples of the values of its low-cardinality leaves with their counts and sums, and a GROUP BY over the unnested elements adds the tuples up instead of reading
 -- the elements. The answers are the heap plan's, with deletes, updates, rows of the write buffer, a column added and one dropped (units of an older layout) in between.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -74,4 +73,3 @@ SELECT trr_most_units('SELECT e.k, count(*) FROM tr, jsonb_to_recordset(doc->''i
 DROP TABLE tr, trr_q;
 DROP FUNCTION trr_units(text), pa_units(text), trr_most_units(text), trr_compare();
 DROP FUNCTION check_query(text);
-DROP EXTENSION pg_sift;

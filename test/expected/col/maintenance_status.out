@@ -1,7 +1,6 @@
 -- sift.col_maintenance_status: where the VACUUM and the rewrite that keep a sift_col index answerable stand, and what blocks them (blocked_by is empty when
 -- nothing does). The statistics of a table (last VACUUM, rows changed) lag the statements that wrote them and are the TAP test's: here the table, the
 -- number that starts the VACUUM and the blockers.
-CREATE EXTENSION pg_sift;
 -- Format 1: the rewrite of segments that sift.col_maintenance_status reports is Format 1.
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = on;
@@ -53,4 +52,3 @@ SELECT * FROM sift.col_maintenance_status('ms_btree');
 ERROR:  "ms_btree" is not a sift_col index
 DROP TABLE ms_facts;
 DROP FUNCTION ms_status();
-DROP EXTENSION pg_sift;

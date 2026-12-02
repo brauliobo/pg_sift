@@ -1,6 +1,5 @@
 -- A role with no right runs no code as the owner of a table through the projections: sift.projection_filter_served is for the definer functions of the extension only (it folds a
 -- filter with the rights of the owner of the table and takes sift_col indexes only), and sift._projection_get reads and locks a definition for the owner of its table only.
-CREATE EXTENSION pg_sift;
 \set VERBOSITY terse
 SET client_min_messages = warning;
 DROP ROLE IF EXISTS s114_atk, s114_own, s114_read;
@@ -57,4 +56,3 @@ RESET ROLE;
 REVOKE ALL ON SCHEMA public FROM s114_own;
 REVOKE ALL ON SCHEMA sift FROM s114_atk, s114_own, s114_read;
 DROP ROLE s114_atk, s114_own, s114_read;
-DROP EXTENSION pg_sift;

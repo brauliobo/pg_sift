@@ -1,7 +1,6 @@
 -- A query that reads a table with a column index calls sift.json_build_object where it names json_build_object (the same text, the type
 -- lookups of an argument made once per call site); sift.enable_agg = off keeps the core function. A query that reads no such table, a call with no
 -- argument, jsonb_build_object, and a role that may not execute sift's function keep the core one.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 
@@ -58,4 +57,3 @@ DROP ROLE jsw_plain;
 DROP FUNCTION s_call(text), s_diff(text);
 DROP TABLE s_q, jt, jp;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

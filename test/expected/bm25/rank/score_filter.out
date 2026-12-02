@@ -1,7 +1,6 @@
 -- sift.score() compared with a constant in WHERE: a cutoff of the ranked scan. Every filtered query must return what the
 -- subquery that ranks and filters on the score above it returns (the reference); any other condition on the score is tested
 -- on the row the scan scores
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 CREATE FUNCTION sf_plan(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.plan_text(q) $$;
 -- the rows of the query in its order, as one document
@@ -880,4 +879,3 @@ DROP FUNCTION sf_same(text, text);
 DROP FUNCTION sf_rows(text);
 DROP FUNCTION sf_plan(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

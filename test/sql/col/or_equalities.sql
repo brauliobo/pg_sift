@@ -1,6 +1,5 @@
 -- `a = x OR a = y` on a network, a range or a numeric column is the test `a IN (x, y)` of the source: the same rows as the heap with or without the aggregate scan,
 -- after every kind of write, and the units that hold neither value are pruned.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_maintenance_workers = 0;
@@ -69,4 +68,3 @@ SELECT kept_share('SELECT count(*) FROM oq6 WHERE ip = ''20.5.7.9'' OR ip = ''20
 DROP FUNCTION oq_all(), same(text), kept_share(text);
 DROP TABLE oq, oq6, oq_q;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

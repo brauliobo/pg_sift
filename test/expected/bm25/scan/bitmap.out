@@ -1,5 +1,4 @@
 -- Bitmap scans over the index equal the document-level evaluation
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 -- the custom scan has its own tests (rank_scan); here the index answers through bitmaps
 SET sift.enable_scan = off;
@@ -267,4 +266,3 @@ SELECT sift.verify('d_idx');
 
 DROP FUNCTION via_index, via_seq, g_index, g_seq;
 DROP TABLE g, d;
-DROP EXTENSION pg_sift;

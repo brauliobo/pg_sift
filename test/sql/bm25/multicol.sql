@@ -1,6 +1,5 @@
 -- A sift index on several columns holds one section for each, named as its column: `col @@> q` searches the section of the column (the index, the
 -- seq scan and the recheck agree), sift.sections(a, b) @@> 'a:word b:word' searches by the names of the columns, and INCLUDE columns and UNIQUE work on it.
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE mc (id int PRIMARY KEY, title text, body text, n int);
 INSERT INTO mc
@@ -146,4 +145,3 @@ INSERT INTO mr VALUES (1, 'x', 'y'), (2, 'x', 'y');
 CREATE UNIQUE INDEX mr_idx ON mr USING sift (a, b);
 DROP TABLE mc, mq, mr, wide, odd;
 DROP FUNCTION cnt(text, boolean), scnt(text, boolean), preds();
-DROP EXTENSION pg_sift;

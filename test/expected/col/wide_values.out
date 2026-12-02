@@ -1,7 +1,6 @@
 -- The strings of one leaf in one column unit have a byte budget (1 GB). Past it the values are stored as overflow (NULL and flagged, read from
 -- the heap like a value the leaf cannot store) and a NOTICE names the leaf: CREATE INDEX, a merge and a promotion no longer raise. sift.test_limits
 -- lowers the budget so that a few thousand rows reach it. Every query runs as the normal plan and as the scan; the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.async_maintenance = off;
 SET sift.test_create_format1 = on;
@@ -144,5 +143,4 @@ RESET sift.test_limits;
 DROP TABLE wv, wm, ws, wsb;
 DROP FUNCTION runq(text, bool), same(text), pushed(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;
 DROP FUNCTION outcome(text,boolean), runs_in_scan(text);

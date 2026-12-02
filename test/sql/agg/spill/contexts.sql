@@ -3,7 +3,6 @@
 -- a limit, an ordered-set aggregate, a distinct count of a joined column, two levels of groups) writes its groups to partitions and reads them back, in a SELECT,
 -- a cursor, a function, a prepared statement, an INSERT and a statement that calls a volatile function alike, so none runs again as PostgreSQL plans it.
 -- A scan with workers spills in each process that holds the groups (what a worker spills is not in the leader's counter).
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE stale (id int, g int, v int, t text, dim_id int);
@@ -168,4 +167,3 @@ BEGIN
 END $$;
 DROP FUNCTION run_cell(text, text), stat(text), shape(text);
 DROP TABLE cells, kinds, ins_shape, dims, stale;
-DROP EXTENSION pg_sift;

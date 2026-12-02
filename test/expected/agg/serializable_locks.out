@@ -2,7 +2,6 @@
 -- writer of another transaction that adds a row the read would have counted is told about it, and one of the two fails with 40001 (two transactions that each sum a group and add a
 -- withdrawal, whose total goes negative, are the write skew). Each statement runs in a transaction of its own and lists the relations it holds the lock of: the table (and the index the
 -- scan read) of a sift_col index and of a sift_table, for the scan of the aggregate, the Top-N, the window and the join of a small side.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -120,4 +119,3 @@ ROLLBACK;
 DROP VIEW read_locks;
 DROP TABLE acct, hacct, adim;
 DROP FUNCTION engine(text);
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- the data proves no value leaves int64 and every multiplied operand fits int32; any other block goes through the int128 interpreter. Each query is run
 -- by Custom Scan (SiftAgg) and with sift.enable_agg off, and the rows must be the same: 38-digit programs (three factors of numeric(12,2)), few groups
 -- (private accumulators) and many (direct), NULLs, negatives, a NaN, FILTER, values on both sides of the int32 and 2^62 bounds inside one chunk.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 LOAD 'pg_sift';
@@ -61,4 +60,3 @@ SELECT name, same(q) FROM cases ORDER BY name;
 DROP TABLE cases, v;
 DROP FUNCTION same(text);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

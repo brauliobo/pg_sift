@@ -1,6 +1,5 @@
 -- A SeqScan of a Format 2.0 sift_table makes no slot for a row whose stored integer or float value a qual refuses: the rows of an UPDATE, a DELETE and a SELECT are those of a heap twin,
 -- with column deltas over the qual's column, NULLs, a NaN of a float and of a numeric, and a column added after the parts were written; the scan of one key removes no row by its Filter.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -53,4 +52,3 @@ SELECT NOT filter_removes('SELECT * FROM sf WHERE id = 777') AS select_no_slot_d
 
 DROP TABLE sf, sh;
 DROP FUNCTION same(text), filter_removes(text);
-DROP EXTENSION pg_sift;

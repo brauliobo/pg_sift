@@ -1,6 +1,5 @@
 -- sift.upgrade_check blocks every negative sift.backend_cache_kb however it is written (5.1 took -1 for unlimited; 6.0 starts no server with it), and names the default of this release.
 -- The settings of a database are rows of pg_db_role_setting that 5.1 accepted: they are written by hand here, each deleted again after the check.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 CREATE ROLE cache_kb_role;
 CREATE TEMP TABLE found (value text, statuses text, advice text);
@@ -22,4 +21,3 @@ SELECT quote_literal(value) AS value, statuses FROM found ORDER BY ctid;
 SELECT DISTINCT advice ~ '\(32768 is the default\)' AS names_default FROM found WHERE statuses = 'blocker';
 SELECT boot_val FROM pg_settings WHERE name = 'sift.backend_cache_kb';
 DROP ROLE cache_kb_role;
-DROP EXTENSION pg_sift;

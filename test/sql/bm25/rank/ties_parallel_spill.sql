@@ -1,6 +1,5 @@
 -- Parallel ranked scan with 100% score ties, unpromoted write buffer, and 500-term prefix expansion
 -- under tight work_mem: workers and emitter must spill ties/hits rather than failing work_mem or MaxAllocSize.
-CREATE EXTENSION pg_sift;
 \ir test/common/sql/bm25/plan.sql
 
 CREATE TABLE docs (id int PRIMARY KEY, body text, pad text) WITH (autovacuum_enabled = off, parallel_workers = 2);
@@ -63,4 +62,3 @@ ORDER BY 1, 2;
 
 DROP FUNCTION sift_plan(text), run_mode(text, int, text), run_all(text, int), doc_text(int);
 DROP TABLE docs;
-DROP EXTENSION pg_sift;

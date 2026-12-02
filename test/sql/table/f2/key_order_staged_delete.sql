@@ -1,6 +1,5 @@
 -- sift_table: a transaction that deleted or wide-updated rows and then changed the order the rows are keyed by (a primary key on another column gives the
 -- automatic key_order a new column) keeps its deletes: the stage is made again under the new order, and what the old one held goes to the table first, rows and deletes.
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE t (id int, k int, v text) USING sift_table;
 INSERT INTO t SELECT g, g, 'init' FROM generate_series(1, 20) g;
@@ -18,4 +17,3 @@ SELECT count(*) AS total, count(*) FILTER (WHERE id <= 5) AS deleted, count(*) F
 	count(*) FILTER (WHERE id = 21) AS inserted FROM t;
 
 DROP TABLE t;
-DROP EXTENSION pg_sift;

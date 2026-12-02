@@ -2,7 +2,6 @@
 -- rewrite, due at once, only when taking them out would leave most of the index: the bytes whose removal leaves none overlapping are half of it or more (two runs are each
 -- half). Below that, their rewrite takes the bytes of all the partitions they meet for the rows they hold: it is churn, which sift.col_maintenance_due still reports as the
 -- overlap and sift.col_maintain rewrites on request. One overlay at a time, from none to more than half of the index.
-CREATE EXTENSION pg_sift;
 -- Format 1: key_cut segments are Format 1; Format 2.0 ignores key_cut.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -39,4 +38,3 @@ SELECT count(*) FILTER (WHERE rows = 12000) AS overlays, coalesce(sift.col_maint
 SELECT count(*) = 40000 + 7 * 12000 AS rows_kept FROM oh;
 DROP FUNCTION oh_promote(), oh_state();
 DROP TABLE oh;
-DROP EXTENSION pg_sift;

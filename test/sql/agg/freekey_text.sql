@@ -1,6 +1,5 @@
 -- A text test on a member of a free-key object (`m.* text`, m->>'k1' = 'v4') runs in the aggregate pushdown: the rows are the rows of the
 -- normal plan, also with workers.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 
@@ -48,4 +47,3 @@ SELECT n, pushed, serial_same, parallel_same FROM k_compare();
 DROP TABLE k_t, k_q;
 DROP FUNCTION k_rows(text, bool), k_pushed(text), k_compare();
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

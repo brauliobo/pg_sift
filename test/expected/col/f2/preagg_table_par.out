@@ -1,6 +1,5 @@
 -- SEC_PREAGG version 2 on a sift_table and in the workers of a parallel aggregate, and the cubes a preagg option declares. Every answer is compared with a heap twin that has the same rows and is churned the same way; the
 -- second word of a check says whether granules of the answer came from the cubes (preagg) or none did (scan). A table with preagg = 'off' is the same query without cubes.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 SET client_min_messages = warning;
 SET jit = off;
 SET timezone = 'UTC';
@@ -502,4 +501,3 @@ WHERE k IN ('a','c','e','g','i','k','m','o','q','r','s','t') GROUP BY k$q$);
 
 DROP FUNCTION pa_span_check(text);
 DROP TABLE pa_span;
-DROP EXTENSION pg_sift;

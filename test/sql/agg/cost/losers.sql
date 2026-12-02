@@ -7,7 +7,6 @@
 -- The lists of 200 and 1,000 rows of entities of 2,000 rows and fewer take the Top-N scan: PostgreSQL prices the b-tree that reads them at a random page a row and takes its own
 -- sort instead, which the scan beats or matches (entity 10: 0.36 and 0.58 ms against 0.65 and 0.72; entity 40: 0.20 and 0.32 against 0.30 and 0.30; entities 120 and 300: 0.12 to 0.19 ms
 -- against 0.12 to 0.18).
-CREATE EXTENSION pg_sift;
 -- Format 2 (with the test library the index is Format 2 on every run); agg/cost/losers_f1 runs the same statements on Format 1.
 SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
 \if :testing
@@ -50,4 +49,3 @@ SELECT q, plan(q) AS plan FROM (VALUES
 
 DROP FUNCTION plan(text);
 DROP TABLE events;
-DROP EXTENSION pg_sift;

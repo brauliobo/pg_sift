@@ -1,6 +1,5 @@
 -- sift_table: a TRUNCATE rolled back with its savepoint gives back the rows as the transaction left them before it: a DELETE before the savepoint stays deleted, an UPDATE before it keeps
 -- the new version only, a DELETE inside the savepoint is undone with it. Heap twins say what the rows are.
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE ts_t (id int PRIMARY KEY, v text) USING sift_table;
 CREATE TABLE ts_h (id int PRIMARY KEY, v text);
@@ -23,4 +22,3 @@ SELECT (SELECT md5(string_agg(x::text, ',' ORDER BY x::text)) FROM ts_t x) = (SE
 	   (SELECT count(*) FROM ts_t) AS rows_sift, (SELECT count(*) FROM ts_h) AS rows_heap;
 DROP TABLE ts_t, ts_h;
 
-DROP EXTENSION pg_sift;

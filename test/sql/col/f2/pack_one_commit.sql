@@ -1,6 +1,5 @@
 -- The step that packs tiny parts swaps the descriptors of the parts of one partition in one commit of the manifest, not in one for each part: sixteen tiny parts of level 1 take at most two.
 -- requires: build col
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
@@ -45,4 +44,3 @@ SELECT sift._test_f2_pin_codec('dim_a_idx', 0) AS lazy_strings;
 DROP TABLE dim_a;
 RESET client_min_messages;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

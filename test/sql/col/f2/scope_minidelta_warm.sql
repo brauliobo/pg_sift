@@ -1,7 +1,6 @@
 -- Warm buffer drop & MVCC parity for dirty scope summaries and Top-K rings
 -- with 15% dirty UPDATE/DELETE + 4 unmerged L0 slabs (DV & L0 slab mini-delta caches).
 \set ON_ERROR_STOP on
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
@@ -222,4 +221,3 @@ SELECT
 
 DROP FUNCTION parity_ok(text), exec_buffers(text);
 DROP TABLE flt_facts, facts, entity_groups, unrelated_tick;
-DROP EXTENSION pg_sift;

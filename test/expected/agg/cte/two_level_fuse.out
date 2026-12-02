@@ -1,7 +1,6 @@
 -- A CTE that several aggregates read, at several granularities of one series, is planned inline when the scans cost less than the work they replace
 -- (agg/cte/hook.c), the arms read the index in one pass, and the rows are the normal plan's. The per-item form with two distinct counts (the rows, and another
 -- column of them that the arms group by) is one scan too.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -83,4 +82,3 @@ FROM (SELECT rid, pid, k, sum(n) AS a FROM b GROUP BY rid, pid, k UNION ALL SELE
 DROP FUNCTION check_query(text);
 DROP TABLE orders;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -2,7 +2,6 @@
 -- holds of the rows that the records end in the units it reads (col_dv_overlay), and what a fold holds to clear them and drop them (col_dv_settle). Each size is read by a backend of its own, so
 -- no size depends on the one before. The overlay holds the one unit a scan asked about last, so it does not follow the table; the statement's
 -- keys follow the rows it deletes up to a million; the fold does not follow either.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log and its folds are Format 1.
 SET sift.test_create_format1 = on;
@@ -118,4 +117,3 @@ SELECT sum(sift._test_col_fold_marks(format('m%s_c', n)::regclass)) = 0 AS nothi
 
 DROP TABLE census, m12000, m24000, m36000, m48000;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

@@ -1,5 +1,4 @@
 -- The owner of a sift_table, who is no superuser and has no right on sift.table_option_values, renames a column that its options name: the options follow the new name.
-CREATE EXTENSION pg_sift;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 \set VERBOSITY terse
@@ -21,4 +20,3 @@ SELECT name, value FROM sift.table_option_values WHERE rel = 'events'::regclass 
 DROP TABLE events;
 REVOKE CREATE ON SCHEMA public FROM rename_owner;
 DROP ROLE rename_owner;
-DROP EXTENSION pg_sift;

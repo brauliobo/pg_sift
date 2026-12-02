@@ -2,7 +2,6 @@
 -- delta). Table-driven: each state of the pairs and the events (the states accumulate) by each read shape; every read is md5 equal through the scope node, through sift with sift.agg_scope off and
 -- through the normal plan, and says how the node read it. The statements are the joins as an application writes them: every key by the key, one key or a list in an IN, a join with several keys.
 -- Counts only, no timings.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 -- dim_a_id in up to six keys on purpose: above the default limit of the multiplicity
 SET jit = off;
@@ -116,4 +115,3 @@ DROP FUNCTION sd_probe();
 
 DROP TABLE shapes, states, events, tenant_scope;
 DROP FUNCTION probe(text, text, text), cp_run(text);
-DROP EXTENSION pg_sift;

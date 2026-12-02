@@ -2,7 +2,6 @@
 -- has to cut down. It keeps the filter-mask bitmap as a child of the scan for the match counts at which the pushdown is
 -- cheaper (a selective filter), as for a literal common query, and a loose filter stays after the ranker; the rows,
 -- scores and ties are those of the plan with the literal query in every mode.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 
 -- the plan of a prepared query with a filter, as a generic plan (the query unknown) or a custom one (the query bound)
@@ -73,4 +72,3 @@ SELECT fp_kind('scat BETWEEN 1 AND 1200', true, 'off') AS off, fp_kind('scat BET
 
 DROP TABLE fp, fp_filters;
 DROP FUNCTION fp_kind(text, boolean, text), fp_top(text, boolean, text, int);
-DROP EXTENSION pg_sift;

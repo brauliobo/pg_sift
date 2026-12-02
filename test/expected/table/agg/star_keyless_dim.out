@@ -1,7 +1,6 @@
 -- A star join whose dimension has no key (a cross join that a range condition filters) and does not fit work_mem: parts cannot split
 -- such a dimension (every row is in part 0), so it is read in chunks, a few passes, and not in up to 65536 parts that each read it again.
 -- The planner prices those passes: with both tables sift_tables it reads the events as the fact; a heap of the events can only be the dimension.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET statement_timeout = '30s';
 CREATE TABLE skd_buckets (bucket date PRIMARY KEY, span text NOT NULL) USING sift_table;
@@ -48,4 +47,3 @@ FROM unnest(ARRAY['skd_events', 'skd_heap']) events, skd_plan(events);
 
 DROP FUNCTION skd_plan(text), skd_rows(text, bool);
 DROP TABLE skd_buckets, skd_events, skd_heap;
-DROP EXTENSION pg_sift;

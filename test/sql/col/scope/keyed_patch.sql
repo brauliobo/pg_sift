@@ -1,7 +1,6 @@
 -- The changes of a scope read are keyed: the pairs that changed since the scope summary name dim_a_id values (the journals', not keys), and the summary reads with the changes since it (Summary Coverage:
 -- delta) only the keys those dim_a_id values have a pair with, before or after the change: a change of a pair of another key leaves a key clean. Each state below is built again (REINDEX), edited
 -- once, and read for each key one at a time: the rows are the join's, every key is a scope read, and the keys read with the delta cube are those of the edit.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -119,4 +118,3 @@ SELECT 'region_id', r.* FROM scope_read('SELECT b.region_id, count(*), sum(e.v) 
 
 DROP TABLE facts, grants, group_dims, states, lines, facts1, tenant_scope, states1, lines1, events2, pairs_a, pairs_b CASCADE;
 DROP FUNCTION state_line(text), scope_run(text, text), scope_group_run(text), scope_reason_ok(text), scope_read(text);
-DROP EXTENSION pg_sift;

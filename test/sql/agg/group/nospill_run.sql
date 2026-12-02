@@ -2,7 +2,6 @@
 -- hash memory, and the scan raises an error when the table it holds passes the same bytes (the estimate
 -- of a plan made on old statistics, or of a prepared plan, is not the table): the statement then runs again as PostgreSQL plans it, unless it
 -- is a cursor that fetches some rows. The factor is lowered so that a few thousand groups reach it.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 
@@ -50,4 +49,3 @@ DEALLOCATE q;
 RESET plan_cache_mode;
 
 DROP TABLE events;
-DROP EXTENSION pg_sift;

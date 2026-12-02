@@ -3,7 +3,6 @@
 -- join keyed by columns of the fact table and of the elements. Documents the leaves cannot hold (a number or an object where text is declared, a string where an int is, NULL members, missing keys, a
 -- missing or empty array, SQL NULL) are in the data and are decided from the heap. Every statement runs over the index and over a heap twin (the truth): the first word says they agree, the second
 -- whether the plan is the node's; the traps keep the normal plan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
@@ -134,4 +133,3 @@ SELECT same(q) FROM unnest(ARRAY[
 DROP FUNCTION same(text);
 DROP TABLE uc, uh, ud, um;
 DROP FUNCTION pe_norm(jsonb);
-DROP EXTENSION pg_sift;

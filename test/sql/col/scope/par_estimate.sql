@@ -1,6 +1,5 @@
 -- The reads of one tenant over an index whose parts are ordered by the member and the time (a monthly sum with a bound, a sum by member, a count by score), with parallel workers allowed and every
 -- cost at zero: each is md5 equal to the same read in one process and to the normal plan, and says how the scope node read it and how many workers it planned and launched.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET jit = off;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
@@ -50,4 +49,3 @@ END $$;
 SELECT name, (plan_of(q)).* FROM reads ORDER BY name COLLATE "C";
 DROP FUNCTION plan_of(text), rows_md5(text);
 DROP TABLE reads, events, tenant_scope CASCADE;
-DROP EXTENSION pg_sift;

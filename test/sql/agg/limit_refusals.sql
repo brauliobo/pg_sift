@@ -1,7 +1,6 @@
 -- A statement past a fixed limit of Sift Aggregate (docs/LIMITS.md) keeps the normal plan with the rows of the normal plan, and sift.explain_why names a slug of the
 -- registry for it: the 65 FILTER clauses PostgreSQL evaluates of a statement are past the 64 expressions the scan computes (SIFT_AGG_MAX_DERIVE). Every slug of the registry has its
 -- action and its sift.help.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET statement_timeout = '30s';
 SET client_min_messages = warning;
@@ -45,4 +44,3 @@ SELECT * FROM sift.help('no-such-slug');
 RESET client_min_messages;
 DROP TABLE events;
 DROP FUNCTION keys_q(int), answer(text, bool);
-DROP EXTENSION pg_sift;

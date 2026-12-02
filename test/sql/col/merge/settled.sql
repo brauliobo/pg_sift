@@ -1,7 +1,6 @@
 -- A merge whose writer cuts at a lower memory than the writers of its inputs used writes more segments than it read, and the steps of sift.col_merge that follow do not merge
 -- those again as they are: the call ends, where each step wrote the index again (a tier of 16 segments into 16) until the disk was full. Rows in wide heap pages are sparse
 -- in the superblocks, so the writer cuts at its memory, here 64 kB.
-CREATE EXTENSION pg_sift;
 -- Format 1: the segment merges are Format 1.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -27,4 +26,3 @@ SELECT sift.col_merge('facts_col') AS next_call_has_nothing_to_do;
 RESET statement_timeout;
 SELECT sift.col_verify('facts_col', true);
 DROP TABLE facts;
-DROP EXTENSION pg_sift;

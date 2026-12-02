@@ -4,7 +4,6 @@
 -- made of the unmatched ones, an expression around it, a second scope, a key that is not a constant, a setting. The rows are those of the join to the scope relation in every shape.
 -- The test form of the conjunct is the marker sift.in_scope(index, key_name, fk, key); the statements are those of an application, not recognised joins. The members of a tenant are
 -- neighbours and the events of a member are, so the scan of the members of tenant 3 reads the granules that hold them and skips the others (Scope Storage Units Skipped). Format 2.0 routes them.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -90,4 +89,3 @@ RESET sift.agg_scope;
 DROP TABLE shapes, events, tenant_scope;
 DROP FUNCTION scope_run(text, text), plain_of(text, int), phase();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

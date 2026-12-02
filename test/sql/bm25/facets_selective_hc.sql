@@ -1,6 +1,5 @@
 -- Selective sift.facets() on a high-cardinality keyword index uses the forward
 -- heap-fetch fast path instead of scanning the full dictionary and all posting blobs.
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE docs (
 	id int PRIMARY KEY,
@@ -81,4 +80,3 @@ SELECT check_facets_parity('tok_rare', 100, false) AS parity_after_dml;
 
 DROP FUNCTION check_facets_parity(text, int, bool), facet_oracle(text, int, bool);
 DROP TABLE docs;
-DROP EXTENSION pg_sift;

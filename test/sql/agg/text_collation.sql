@@ -1,6 +1,5 @@
 -- The table of strings of the aggregation (src/agg/ht/ht.c) groups them by their bytes. That is PostgreSQL's grouping for every deterministic collation, and not
 -- for a nondeterministic one, which equates strings of different bytes: such a table is refused (0A000), so that the groups of PostgreSQL are never split.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 
 CREATE COLLATION agg_ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
@@ -38,4 +37,3 @@ DROP FUNCTION pg_groups(text);
 DROP TABLE ct;
 DROP COLLATION agg_ci, agg_ai;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

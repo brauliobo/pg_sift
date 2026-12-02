@@ -2,7 +2,6 @@
 -- have paid for it: the rows whose transaction every snapshot sees as committed are cleared and their tombstones dropped, which a VACUUM does for the rows the heap removed.
 -- A read then takes no page of a unit through the log. What the fold must not touch stays: a transaction in progress or aborted, the chain of a heap-only update, a row that
 -- took the address of a removed one.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log and its marks are Format 1.
 SET sift.test_create_format1 = on;
@@ -119,4 +118,3 @@ SELECT sift.col_verify('chains_c') IS NOT NULL AS verified;
 DROP TABLE chains;
 DROP FUNCTION chk(text, text), marks(), dead();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

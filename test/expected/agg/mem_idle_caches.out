@@ -1,6 +1,5 @@
 -- The caches an aggregate keeps for the next statement (the store of a format 2 index it read, the snapshot its plan priced) are under the backend cache budget:
 -- they exist after the statements that fill them, and sift.backend_cache_kb = 0 gives them back. The caches are the ones of format major 2.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN
 	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
@@ -46,4 +45,3 @@ SELECT * FROM idle_caches();
 RESET sift.backend_cache_kb;
 DROP FUNCTION idle_caches();
 DROP TABLE idle_t;
-DROP EXTENSION pg_sift;

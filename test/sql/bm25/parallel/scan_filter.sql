@@ -2,7 +2,6 @@
 -- and every shape returns what the serial plan returns (rows, scores, ties by id), under write buffers, dead rows, a lossy bitmap and a rescanned Gather. A partitioned table is scanned
 -- by Parallel Append of its partitions' scans; a ranked scan over partitions is a Merge Append that keeps the order of the ties.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE pfl (id int PRIMARY KEY, g int NOT NULL, body text, pad text) WITH (autovacuum_enabled = off, fillfactor = 70, parallel_workers = 3);
 ALTER TABLE pfl ALTER COLUMN pad SET STORAGE PLAIN;
@@ -133,4 +132,3 @@ DROP TABLE ppl;
 DROP TABLE pfl_q;
 DROP FUNCTION pfl_plan(text, text), pfl_ids(text, int, int, text), pfl_top(text, int, int, int, text), pfl_set(text), pfl_doc(int);
 DROP TABLE pfl;
-DROP EXTENSION pg_sift;

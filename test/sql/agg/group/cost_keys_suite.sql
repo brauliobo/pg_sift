@@ -1,5 +1,4 @@
 -- The grouping of an aggregate scan. The tests that were one file each, one segment for each, each in a schema of its own with the settings reset between them; every segment runs as its test did.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 
 -- >>> agg_group_estimates
@@ -256,4 +255,3 @@ RESET client_min_messages;
 -- <<< agg_group_open_cost
 
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

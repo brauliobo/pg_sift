@@ -1,7 +1,6 @@
 -- NOT IN (SELECT ..) and IN (SELECT ..) under OR or NOT are hashed SubPlans (a semi join is not possible for them). Custom Scan (SiftAgg) asks
 -- PostgreSQL's own SubPlan once for every distinct value of the leaf (a lookup table), so its NULL rule of IN and NOT IN is PostgreSQL's
 -- (docs/AGG.md, "Uncorrelated sub-selects"). Every statement is run with the pushdown and with sift.enable_agg = off: the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET default_statistics_target = 10000;
 SET client_min_messages = warning;
@@ -241,4 +240,3 @@ DROP FUNCTION plan_of(text, bool);
 DROP FUNCTION shape_of(text);
 DROP TABLE ev, tenants, blocked, blocked_null, nothing, regions_off, regions_off_null, holidays, dropme, tags, wide;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

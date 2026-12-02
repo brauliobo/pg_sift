@@ -3,7 +3,6 @@
 -- Keys: $1, and in a run the number of keys it had, and how it read them: Scope Source). A generic plan prices the key by the average pairs a key has (an array by the 10 keys PostgreSQL
 -- assumes). The rows are those of the join in every form, mode and state: after the pairs change between two executions of one cached plan, with a NULL, an empty array, many keys and a
 -- work_mem their members do not fit. Every near miss keeps the join and names its reason.
-CREATE EXTENSION pg_sift;
 -- the scope summary is Format 2.0; the testing library builds new indexes in Format 1.0 when told to
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
@@ -256,4 +255,3 @@ RESET plan_cache_mode;
 DROP FUNCTION states(text), arg_run(pforms, text), plan_of(pforms, text), same_rows(pforms, text, text), rows_of(pforms, text, text, text, text), rows_md5(text), run_of(text), label(text),
 	prepared(pforms, text), called(pforms, text, text);
 DROP TABLE pforms, events, tenant_scope, user_tenants, facts, membership;
-DROP EXTENSION pg_sift;

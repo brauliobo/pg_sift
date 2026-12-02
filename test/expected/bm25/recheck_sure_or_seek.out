@@ -1,5 +1,4 @@
 -- sift_seek_eq must not poison or_seek / or_seek_heap when a kid's next group lies past seek_limit.
-CREATE EXTENSION pg_sift;
 CREATE TABLE docs (id int PRIMARY KEY, body text, pad text) WITH (autovacuum_enabled = off, fillfactor = 70);
 ALTER TABLE docs ALTER COLUMN pad SET STORAGE PLAIN;
 INSERT INTO docs
@@ -61,4 +60,3 @@ ORDER BY q;
 
 DROP FUNCTION rechecked(text), via_count(text), via_seq(text);
 DROP TABLE docs;
-DROP EXTENSION pg_sift;

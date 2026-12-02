@@ -1,6 +1,5 @@
 -- The join filter of a dimension (Sift Join Filter) keeps the rows of the fact table whose key one of the dimension's rows has: the share of the keys its conditions keep,
 -- not the share of its rows. A condition that keeps a fifth of the rows of every parent keeps every key, filters nothing, and plans no filter.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE skk_facts (id int PRIMARY KEY, parent_id int NOT NULL, amount float8 NOT NULL);
 INSERT INTO skk_facts SELECT i, 1 + i % 2000, i % 97 FROM generate_series(1, 30000) i;
@@ -56,4 +55,3 @@ SELECT l.label, count(*) AS n, sum(f.amount) AS total FROM skk_facts f JOIN skk_
 
 DROP FUNCTION skk_sip_rows(text);
 DROP TABLE skk_facts, skk_links;
-DROP EXTENSION pg_sift;

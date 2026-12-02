@@ -1,7 +1,6 @@
 -- Maintenance gives the pre-aggregates back (docs/COL-PREAGG.md section 8): a unit with a dead row answers from its rows, not from the sums
 -- stored with it, so after DELETE and UPDATE traffic the units are exact again only when a rewrite drops the dead rows. VACUUM and the
 -- normal maintenance (promote, the merge policy) have to do it, without REINDEX and without a forced merge.
-CREATE EXTENSION pg_sift;
 -- Format 1: the options this test writes are of a Format 1 index (col/v1); a Format 2.0 index ignores them
 SET sift.test_create_format1 = on;
 SET sift.test_limits = 'par_build_rows=1';
@@ -61,4 +60,3 @@ SELECT 'never, after merge' AS step, * FROM pm_state('pm_off');
 
 DROP TABLE pm, pm_off;
 DROP FUNCTION pm_state(text);
-DROP EXTENSION pg_sift;

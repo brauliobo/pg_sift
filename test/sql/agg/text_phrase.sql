@@ -2,7 +2,6 @@
 -- those hits on the text of their rows in the heap, as the text index's own scan rechecks them, so that rows with the words in another order ('wire cable new') are left out, before and
 -- after the rows reach a segment. So do ANDed searches and the queries a generic plan takes as parameters. Every query is run with the node and without it (sift.enable_agg) and the
 -- two answers are compared in order; the first word says they agree, the second that the plan is the node's.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -79,4 +78,3 @@ DROP TABLE ph;
 DROP FUNCTION check_all();
 DROP FUNCTION same(text);
 DROP FUNCTION answer(text);
-DROP EXTENSION pg_sift;

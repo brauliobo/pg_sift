@@ -2,7 +2,6 @@
 -- the counts and the exact sums of the arms and takes the min or the max of theirs. Each statement runs with the scan and without it (sift.enable_agg off): pushed says the plan has a
 -- SiftAgg node, differences counts the rows that differ. Empty arms, NULL keys, HAVING, FILTER, a WHERE of the query, a key expression, an arm over a plain table and a parallel plan
 -- give the rows of the normal plan; a float sum, a DISTINCT aggregate and an average keep the normal plan.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE events (id bigint PRIMARY KEY, tenant_id int, status text, counter_a int, value_num numeric(12,2), value_f float8, flag_a bool, created_at timestamptz NOT NULL);
@@ -65,4 +64,3 @@ EXPLAIN (COSTS OFF) SELECT status, count(*) AS n FROM (SELECT status FROM events
 RESET sift.agg_force;
 DROP FUNCTION check_rows(text);
 DROP TABLE cases, events, facts;
-DROP EXTENSION pg_sift;

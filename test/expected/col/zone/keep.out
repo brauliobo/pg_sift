@@ -2,7 +2,6 @@
 -- tested its units again, so its cost grew with the units of the index and not with the units it kept). The rows are those of the normal plan, and the units read and
 -- pruned are the same as before the tree joined the cache. A page holds one row, so unit n holds the rows 256 * n .. 256 * n + 255 (k = n, except the stray rows, which
 -- keep their unit alive for an OR arm on their k); sm_k is cut by the key (a unit holds a stretch of k from the whole table).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 -- Format 1: the unit counts are of a Format 1 index (a page a row, 256 rows a unit).
 SET sift.test_create_format1 = on;
@@ -121,4 +120,3 @@ SELECT t, a, n, cond, s.* FROM (VALUES ('sm_o'), ('sm'), ('sm_k')) tt(t), (VALUE
 DROP FUNCTION same(text, text, text), units_of(text);
 DROP TABLE sm_q, sm, sm_o, sm_k;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

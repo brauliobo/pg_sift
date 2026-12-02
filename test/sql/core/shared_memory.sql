@@ -1,5 +1,4 @@
 -- sift.shared_memory(): the shape of the status of the shared tables, and what it says of the ones that are made
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SELECT a.name, format_type(a.typ, NULL) AS type
 FROM pg_proc p, unnest(p.proargnames, p.proargmodes, p.proallargtypes) WITH ORDINALITY a(name, mode, typ, ord)
@@ -22,4 +21,3 @@ SELECT configured_bytes BETWEEN pg_size_bytes(current_setting('sift.shared_cache
 FROM sift.shared_memory() WHERE name = 'sift_col_leaf_stats';
 
 DROP TABLE sm;
-DROP EXTENSION pg_sift;

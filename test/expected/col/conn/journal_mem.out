@@ -2,7 +2,6 @@
 -- sift.backend_cache_kb from its sorted runs, and hold one block of a run whatever the number of records. The scope of the walk (col_conn_changed) holds the same bytes at every
 -- size of the journal (the table of the distinct keys is the result's, 50 keys here), and the keys are the same in memory and in runs. A walk that gathers the records of the key
 -- into one array (sift_tomb_find) holds bytes a record: this test fails on it.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the connection stamps and journals are Format 1.
 SET sift.test_create_format1 = on;
@@ -143,4 +142,3 @@ SELECT count(*) AS keys_after_vacuum FROM sift._test_conn_changed('dim_col', :li
 DROP FUNCTION census_step;
 DROP TABLE census, dim;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

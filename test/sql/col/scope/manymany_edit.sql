@@ -2,7 +2,6 @@
 -- sixth key, loses its last one, an entity that comes back, a key emptied and filled again, a rolled back edit, the facts of a moved entity deleted or moved to another entity. After every edit
 -- a battery of reads (one key, sets of keys counted once, per pair, count/sum/top-N) is the plain join through the scope node, through sift with sift.agg_scope off and through the normal plan.
 -- The journal of the pairs says which entities changed: the scope summary takes them as the changes since it (Summary Coverage: Corrected with changes), never stamps taken on trust.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 -- members in up to six keys on purpose: above the default limit of the multiplicity
 SET jit = off;
@@ -161,4 +160,3 @@ SELECT b.same AS same_after_rebuild, b.scope_one_key AS scope_after_rebuild FROM
 DROP TABLE battery_q, shapes, preds, edits, edit_results, events, tenant_scope;
 DROP FUNCTION battery(), edit(int), run_edit(int);
 DROP FUNCTION scope_run(text, text), scope_group_run(text), scope_reason_ok(text), scope_read(text);
-DROP EXTENSION pg_sift;

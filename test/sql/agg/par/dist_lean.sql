@@ -1,6 +1,5 @@
 -- COUNT(DISTINCT integer column) in the parallel Sift Aggregate: a participant hands the values of its rows to the partitions as records (a query of no keys dedups them in a flat set first), the owner of a
 -- partition counts them in a flat set of its own, and a set that outgrows its memory moves to the exact generic set: every answer of a parallel run equals the heap's own aggregate.
-CREATE EXTENSION pg_sift;
 SET sift.test_create_format1 = off;
 SET sift.test_limits = 'f2_granule_rows=2048';
 SET client_min_messages = warning;
@@ -74,4 +73,3 @@ SELECT parallel, same FROM held('SELECT r, count(DISTINCT g) FROM dl GROUP BY r 
 SELECT * FROM held('SELECT x.r, x.d FROM (SELECT 1 AS a UNION ALL SELECT 2) y, LATERAL (SELECT r, count(DISTINCT g) AS d FROM dl WHERE s = y.a GROUP BY r ORDER BY d DESC, r LIMIT 2) x ORDER BY 1, 2');
 DROP FUNCTION held(text), answer_of(text), plan_of(text);
 DROP TABLE dl;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The astext path type: a leaf that holds the text `->>` gives for any scalar (a string as it is, a number as numeric_out prints it, true and
 -- false), so a regular expression or any text function on the text of a number runs on the column. Every query runs with and without the
 -- pushdown, the rows must be the same, and `pushed` says whether the plan is a Custom Scan (SiftAgg).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 -- Format 1: the statements of agg/jsonb/astext on a Format 1 index, whose answers are the same and whose pushdown differs.
@@ -92,4 +91,3 @@ SELECT doc->>'label', count(*) FROM a_bad GROUP BY 1 ORDER BY 1;
 DROP TABLE a_t, a_q, a_bad;
 DROP FUNCTION a_rows(text, bool), a_pushed(text), a_compare();
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -1,6 +1,5 @@
 -- ORDER BY .. LIMIT on a Format 1 index reads the head of its global order only when the heap row alone decides every qual: a NOT IN of a sub-query (a hashed
 -- SubPlan) or a parameter of the outer row sends the Top-N to the units. The rows equal those of the normal plan, also under a lateral join.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
@@ -41,4 +40,3 @@ SELECT n, os_scan(q) AS scan, os_rows(q, true) = os_rows(q, false) AS same_rows 
 
 DROP FUNCTION os_rows, os_scan;
 DROP TABLE os_queries, os_events, os_items;
-DROP EXTENSION pg_sift;

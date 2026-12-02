@@ -1,7 +1,6 @@
 -- A fact read for several scope keys at once with the meaning of IN / EXISTS counts once, though its member has pairs with several of the keys, and the join counts it once for each pair. An
 -- index of two scopes, members in up to six keys: every statement (IN, EXISTS, a top-N over several keys, a join to the relation of the other scope) is md5 equal through the scope node, through
 -- sift with sift.agg_scope off and through the normal plan, and says how the node read it.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 -- members in up to six keys on purpose: above the default limit of the multiplicity
 SET jit = off;
@@ -173,4 +172,3 @@ SELECT sift.col_verify('events_col', true);
 
 DROP TABLE sets, events, tenant_scope, group_scope;
 DROP FUNCTION once_phase(), join_phase(), scope_run(text);
-DROP EXTENSION pg_sift;

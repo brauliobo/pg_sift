@@ -1,5 +1,4 @@
 -- mutable_limit, the reloption of 1.x and 2.0, stays accepted as an alias of write_buffer_limit
-CREATE EXTENSION pg_sift;
 CREATE TABLE wa (id serial PRIMARY KEY, body text);
 CREATE INDEX wa_old ON wa USING sift (body) WITH (mutable_limit = 64);
 NOTICE:  reloption "mutable_limit" is the older name of "write_buffer_limit"
@@ -81,4 +80,3 @@ SELECT count(*) FILTER (WHERE kind IN ('sealed buffer', 'immutable')) > 0 AS bot
 (1 row)
 
 DROP TABLE wa;
-DROP EXTENSION pg_sift;

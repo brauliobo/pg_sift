@@ -1,7 +1,6 @@
 -- ORDER BY sift.score(ctid) DESC, id LIMIT k: the rows after the score are sorted by an Incremental Sort that reads the whole group of rows tied with
 -- the k-th and the row after it. The scan under it keeps that group itself (the finished plan tells it, planner_ties.c), so a group of any size is read by one search.
 -- The answers must be those of the sort of every match.
-CREATE EXTENSION pg_sift;
 \ir test/common/sql/bm25/plan.sql
 
 -- tie groups of every size: the score of a one-term search is a function of the length of the document, and the lengths are 3 to 8 words, many of them equal
@@ -41,4 +40,3 @@ SELECT k, hint_of('tie', k, ', id') AS sorted, hint_of('tie', k, '') AS alone FR
 
 DROP FUNCTION unlimited(text, int), hint_of(text, int, text), sift_plan(text);
 DROP TABLE docs, cases;
-DROP EXTENSION pg_sift;

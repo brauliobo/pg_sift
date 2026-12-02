@@ -3,7 +3,6 @@
 -- The testing library has more settings (the sift.test_* ones and the switches the release turns into constants): there the check of the
 -- count and of the testing settings is skipped, and the 27 below are the same.
 
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
@@ -121,4 +120,3 @@ SET sift.col_auto_merge = on;
 SET sift.table_auto_defrag = on;
 SET sift.table_backpressure = on;
 SELECT NOT EXISTS (SELECT 1 FROM pg_settings WHERE name LIKE 'sift.%' AND context = 'internal') AS no_internal_setting;
-DROP EXTENSION pg_sift;

@@ -1,7 +1,6 @@
 -- The TIDs of a sift_table carry virtual block numbers, not pages of its file: a table that has outgrown 1 GiB of them (131072 blocks, a
 -- second file segment) is read by the BM25 scan without any read of a block past the real end of the file (the scan prefetched the heap
 -- block of each match, and the file has no such segment). A testing setting moves the virtual blocks there without writing a gigabyte.
-CREATE EXTENSION pg_sift;
 -- Format 1: the virtual block numbering past 1 GiB of the write buffers and segments is Format 1
 SET sift.test_create_format1 = on;
 SET sift.table_vblock_floor = 140000;
@@ -36,4 +35,3 @@ SELECT vb_agree('express');
 SELECT vblocks_left BETWEEN 4294967294 - 140000 - 100000 AND 4294967294 - 140000 AS vblocks_left FROM sift.table_space('vb');
 DROP TABLE vb;
 DROP FUNCTION vb_agree;
-DROP EXTENSION pg_sift;

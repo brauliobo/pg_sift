@@ -1,7 +1,6 @@
 -- Planning a statement validates the statistics of each column index it considers against the directory of the index: the version of the directory page is read (one buffer
 -- access for each index), and the metapage and the segments only when the version is not the one the statistics were made for. The statistics follow every change of the directory:
 -- a write that is promoted, a REINDEX, an ALTER INDEX that changes the leaves the index keeps, a DROP INDEX. Counts of buffer accesses and of validations only, no timings.
-CREATE EXTENSION pg_sift;
 -- Format 1: the leaf statistics are those of a Format 1 index.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -59,4 +58,3 @@ SELECT dir_read = 0 AS then_not_read_new, built = 0 AS then_kept_new FROM plan_s
 
 DROP FUNCTION plan_stats(text);
 DROP TABLE pd;
-DROP EXTENSION pg_sift;

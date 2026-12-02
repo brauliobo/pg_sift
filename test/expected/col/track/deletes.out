@@ -1,7 +1,6 @@
 -- track_changes (default auto, a key) installs two internal statement triggers, AFTER UPDATE and AFTER DELETE: they tell the tombstone log of the rows a DELETE removed and of the rows an UPDATE gave another key, and the
 -- transaction that installs them first writes a tombstone for every version of the table that is dead then (the baseline). The log can be taken for complete (heap_free of
 -- sift.col_tracking) only while the triggers are the ones that made it so. The oracle is the heap: the address each row had before the statement.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the tombstone log and the row queue of track_changes are Format 1.
 SET sift.test_create_format1 = on;
@@ -452,4 +451,3 @@ DROP FUNCTION log_matches(regclass);
 DROP FUNCTION sift_triggers();
 DROP TABLE t;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

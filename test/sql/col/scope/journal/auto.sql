@@ -1,7 +1,6 @@
 -- The journal index of a relation of pairs is made by CREATE INDEX of the scope index when the relation has none (src/col/scope/make.c, docs/COL-SCOPE.md "The journal index"): named by the rule, owned by
 -- the owner of the table, marked by its comment, with the dependency of the scope index on it, and dropped with the last scope index that uses it. A journal made by hand, or whose comment was
 -- changed, is the user's and stays. A role that does not own the pairs cannot make it.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the journal index of a relation of pairs is a Format 1 sift_col (its key log is this format's, col/scope/guard.c), and only the testing library builds one by hand
 SET sift.test_create_format1 = on;
@@ -140,4 +139,3 @@ SELECT count(*) AS journals_after_drop FROM pg_index i JOIN pg_class c ON c.oid 
 DROP TABLE events, tenant_scope, grants, memberships CASCADE;
 DROP FUNCTION try(text), unfilled(regclass), same_as_join();
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

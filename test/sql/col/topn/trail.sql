@@ -2,7 +2,6 @@
 -- The rows that tie with the last wanted one on the first keys must all be there: the heap has room for the ties the statistics say, and a group larger than that
 -- starts the scan again with a heap 16 times larger, twice, then keeps every row. Every query runs twice, the plain plan as the reference (sift.enable_agg off)
 -- and the pushed one, and the rows are compared in order, after the build, with rows in the write buffer, after updates (a tie group the statistics do not know), deletes and VACUUM.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET sift.async_maintenance = off;
 
@@ -113,4 +112,3 @@ DROP FUNCTION tt_mode(bool);
 DROP FUNCTION tt_rows(int, int);
 DROP TABLE tt;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

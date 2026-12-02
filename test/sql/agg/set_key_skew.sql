@@ -4,7 +4,6 @@
 -- plan's estimate is a few times under the truth. The dimension's statistics say a table of 40 times its size (the estimate a planner starts from where a table
 -- was not analyzed again after it grew). Measured on 300,000 events of 2,000 entities, 12 keys: the hot set takes 109 million cycles with the normal plan and 7.3 with
 -- the scan, a set of cold keys 9.7 and 3.9.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
@@ -46,4 +45,3 @@ DROP FUNCTION plan(text);
 DROP FUNCTION same(text);
 DROP FUNCTION runq(text, bool), outcome, runs_in_scan, pushed;
 DROP TABLE ev, dim, dim_b;
-DROP EXTENSION pg_sift;

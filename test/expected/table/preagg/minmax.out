@@ -1,7 +1,6 @@
 -- The cube of a sift_table keeps the minimum and maximum of each integer measure per group, as the one of a sift_col index does (column format minor 7, docs/COL-PREAGG.md
 -- section 2): GROUP BY with min and max over whole units reads no row. The calendar cells of a date or timestamp column hold none (their bytes fit the share of the unit
 -- without them). Written by every writer of the groups; the answers are the heap plan's, with deletes, updates and rows of the write buffer in between.
-CREATE EXTENSION pg_sift;
 -- Format 1: the min and max of the groups (minor 7) of a sift_table are Format 1 storage.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -114,4 +113,3 @@ SELECT tmm_most_units('SELECT kind, min(val), max(val) FROM tm GROUP BY kind') A
 DROP TABLE tm, tm_six, tm_src, tmm_q;
 DROP FUNCTION tmm_units(text), pa_units(text), tmm_most_units(text), tmm_compare(text);
 DROP FUNCTION check_query(text);
-DROP EXTENSION pg_sift;

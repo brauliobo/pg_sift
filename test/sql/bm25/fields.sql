@@ -1,7 +1,6 @@
 -- fields = 'name,city': the indexed text holds sections split at chr(29); unqualified queries see
 -- the plain concatenation, name:word and name:(group) only the words of that section. The index,
 -- the document-level evaluation (seq scan) and the same query on the column alone must agree.
-CREATE EXTENSION pg_sift;
 
 CREATE FUNCTION sections(name text, city text, rest text) RETURNS text LANGUAGE sql IMMUTABLE AS
 	$$ SELECT coalesce(name, '') || chr(29) || coalesce(city, '') || chr(29) || coalesce(rest, '') $$;
@@ -293,4 +292,3 @@ SELECT sift.match_idx('alpha', 'nope:(alpha beta)', 'ft_idx'::regclass);
 DROP TABLE ft, fg, fn, fz;
 DROP FUNCTION fqs(), cnt(text, text), seqcnt(text, text), colcnt(text, text), bad(text), nrows(text), fcnt(text, text, text),
 	plan_index(text), plans(text, text), sections(text, text, text);
-DROP EXTENSION pg_sift;

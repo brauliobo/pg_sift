@@ -1,6 +1,5 @@
 -- The journal of a scope is a key log of Format 1 (docs/SCOPES.md): a REINDEX keeps it there while a scope index of either format depends on it, and sift.health() does not offer it
 -- an upgrade to Format 2.0, which would leave the scope without a journal it can read.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
@@ -20,4 +19,3 @@ SELECT count(*) FILTER (WHERE relation::text = 'facts_scope' AND format = '2.0')
 
 DROP TABLE facts, pairs;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

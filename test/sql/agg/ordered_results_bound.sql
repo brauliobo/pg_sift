@@ -1,6 +1,5 @@
 -- The results of an ORDER BY aggregate (string_agg, array_agg, jsonb_agg) are made group by group from its sort when the scan ends, and kept until the groups are returned: past the
 -- memory of the group table they go to a temporary file: the scan returns the rows of PostgreSQL, and its results hold no more than the memory while it returns them.
-CREATE EXTENSION pg_sift;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 
@@ -45,4 +44,3 @@ RESET hash_mem_multiplier;
 DROP FUNCTION results(boolean);
 DROP FUNCTION results_kb();
 DROP TABLE gr;
-DROP EXTENSION pg_sift;

@@ -6,7 +6,6 @@
 --
 -- The check is the rows the index scores ("Candidate Rows" of the ranked scans in EXPLAIN ANALYZE) against n, so that it
 -- holds for any plan that scores few rows; the answers are those of ranking every match and sorting afterwards.
-CREATE EXTENSION pg_sift;
 
 CREATE FUNCTION scored_rows(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE
@@ -83,4 +82,3 @@ DROP TABLE wide_keys;
 
 DROP FUNCTION scored_rows(text), answer(text);
 DROP TABLE shapes, group_items, items;
-DROP EXTENSION pg_sift;

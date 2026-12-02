@@ -1,7 +1,6 @@
 -- A semi join (EXISTS, IN) that PostgreSQL plans as the inner join of the distinct join keys of its right side: the scan makes them distinct (a group-by of the keys under the
 -- conditions of the right side) and the hash join takes them from it. Every query runs with and without the scan: the rows must be the same. The keys have NULLs and duplicates,
 -- a condition leaves none, a key is of another type than the column it is compared with, two keys join, and an EXISTS holds another EXISTS; then the same on parallel plans.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 -- Format 2.0: the plans printed are its costs' choices; the rows agree on either format
@@ -153,4 +152,3 @@ DROP FUNCTION check_semi(text);
 DROP FUNCTION plan_of(text);
 DROP TABLE dims, flags, events;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

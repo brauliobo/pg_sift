@@ -1,7 +1,6 @@
 -- The rows of a unit that hold a value a path cannot store (a container) keep it in the payload of their exception, so Sift Aggregate reads no row again from the heap for them whatever the
 -- conditions on the columns the stored unit holds, and the rows and the errors are those of the normal plan. "Rows Checked Against Heap" counts the fetches that remain (none here); the
 -- last column of each case counts the rows of the heap that hold a container and pass the conditions.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -110,4 +109,3 @@ DROP FUNCTION same(text);
 DROP FUNCTION runq(text, bool);
 DROP TABLE cases, events;
 DROP FUNCTION ev_payload(int), outcome, pushed, runs_in_scan;
-DROP EXTENSION pg_sift;

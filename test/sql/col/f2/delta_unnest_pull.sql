@@ -2,7 +2,6 @@
 -- are laid over the part. The pull of the index (sift_f2_pull, read by the unnest of Sift Aggregate) must read them as every other scan does: the rows an update moved are rows of the heap at their
 -- new address, a scalar an update changed is read at its new value, in the vectors and in the predicates the zones of the part are asked for. Every query runs through the node and on a heap
 -- twin the same UPDATEs ran on (no index, no sift settings); the first word says that the answers agree, the second that the plan is the node's.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -117,4 +116,3 @@ SELECT count(*) AS check_problems FROM sift.check('u_idx'::regclass);
 
 DROP TABLE u, uh, s, sh;
 DROP FUNCTION same(text), answer(text), twin(text), pull(text, bool, text[]), sift._test_f2_pull(regclass, text, bool, text[], int4, int4[], text[]);
-DROP EXTENSION pg_sift;

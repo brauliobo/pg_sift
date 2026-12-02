@@ -4,7 +4,6 @@
 -- once per row, spilling each time. The path reports the groups of the rows the lists can pass at the geometric mean of PostgreSQL's count
 -- and of every row (within a factor of 64 of the real groups, not of the guess), so the plan above keeps the copy (Materialize) and runs its
 -- aggregate once. The estimate is not part of the price: the choice of the scan does not move. A list PostgreSQL has statistics for keeps its count.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET work_mem = '256MB';
 SET max_parallel_workers_per_gather = 0;
@@ -93,4 +92,3 @@ DROP FUNCTION lifted_rows(text);
 
 DROP FUNCTION shape(text), scoped_shape(text);
 DROP TABLE gr_facts, gr_dims;
-DROP EXTENSION pg_sift;

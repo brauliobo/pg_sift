@@ -2,7 +2,6 @@
 -- group key, an aggregate argument, a WHERE and a FILTER, with the documents that are no object (NULL for pick), a number and a JSON null as the member, and a missing key. Every statement runs
 -- with the scan and without it and the rows must be the same; `scan` says that the plan is the scan. A key the paths do not declare keeps the normal plan; a cast of a text
 -- that is no number raises as PostgreSQL does.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -26,4 +25,3 @@ SELECT n, sift_helpers.agg_check_outcome(q) FROM (VALUES
 DROP TABLE xk;
 DROP FUNCTION pick(jsonb);
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

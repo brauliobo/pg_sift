@@ -1,7 +1,6 @@
 -- The strings of an index's options (point_tid_columns, order_array_columns, ...) live in its relcache entry, which a lock taken after they were read reloads
 -- and frees: the planner's check for a point lookup read them after its catalog lookups, and the choices of a build read them after the leaf statistics.
 -- sift.test_col_rel_inval overwrites the options and the cached state and reloads the entry at those points, so a caller that kept them reads garbage.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -41,4 +40,3 @@ SELECT (SELECT count(*) FROM ch_off) > 0 AS says_something,
 DROP TABLE ch_off, ch_on, ro;
 DROP FUNCTION plan_of(text);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

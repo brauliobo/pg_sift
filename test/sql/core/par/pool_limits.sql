@@ -1,6 +1,5 @@
 -- The compute threads of a backend (core/par/pool.h) follow the settings that turn parallelism down: sift.parallel_scan = off, max_parallel_workers = 0 and a smaller
 -- max_parallel_workers cap them, and a backend that has made its threads can still start a program (COPY ... PROGRAM).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 4;
 SET max_parallel_workers = 8;
@@ -28,4 +27,3 @@ SELECT * FROM pool_run(4) AS threads_after_program;
 
 DROP FUNCTION pool_run(int);
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

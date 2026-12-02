@@ -1,7 +1,6 @@
 -- count(x) of a column of a joined table needs whether x is NULL, not the id of its value: the scan keeps a flag for each joined tuple, with no table of the values
 -- (a column with a value in every row made a table of the size of the lookup table's rows). The aggregates that fold each value into a state (array_agg, count(DISTINCT); not min, max and sum, which are added tuple by tuple)
 -- cost more than a count, whatever the number of values of the column. The answers are those of the normal plan, the rows of the parents with no child and the NULLs included. count(x + y) has PostgreSQL evaluate the sum for each joined tuple, which costs more than count(x).
-CREATE EXTENSION pg_sift;
 SET work_mem = '256MB';
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -54,4 +53,3 @@ SELECT scan_cost('count(DISTINCT c.id)') > 1.5 * scan_cost('count(c.id)') AND sc
 
 DROP FUNCTION plan(text), answer(text, bool), scan_cost(text);
 DROP TABLE shapes, child, parent;
-DROP EXTENSION pg_sift;

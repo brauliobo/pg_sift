@@ -2,7 +2,6 @@
 -- decimal(15,2) is 47 digits; the digits proven are at most 48) multiplies each pair in 256 bits and keeps the sum in 128 bits plus the number of times it wrapped: values at the limit of the
 -- digits proven, mixed signs, a NaN, NULLs, the average, a filter, a grouped and a parallel scan are exact. Every statement runs with sift.enable_agg = off
 -- as well: the rows must be the same.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 CREATE TABLE p (id int PRIMARY KEY, g int NOT NULL, a numeric(16, 0), b numeric(16, 0), c numeric(16, 0), price numeric(15, 2), disc numeric(15, 2), tax numeric(15, 2));
@@ -228,4 +227,3 @@ DROP FUNCTION differences(text), scanned(text);
 DROP FUNCTION rnum(int, int);
 DROP TABLE p, rnd, tm;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

@@ -1,5 +1,4 @@
 \pset format unaligned
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET TimeZone = 'UTC';
 SET max_parallel_workers_per_gather = 0;
@@ -107,4 +106,3 @@ FROM (VALUES ('events'::regclass), ('facts'::regclass)) AS engines(fact);
 
 DROP FUNCTION check_scopes(regclass, text), check_result(text, text, text);
 DROP TABLE facts, events, key_sets;
-DROP EXTENSION pg_sift;

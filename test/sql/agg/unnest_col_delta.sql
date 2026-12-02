@@ -4,7 +4,6 @@
 -- Every check prints t.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN
 	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
 		PERFORM set_config('sift.test_create_format1', 'off', false);
@@ -85,4 +84,3 @@ VACUUM o;
 SELECT * FROM check_all('vacuumed');
 DROP TABLE o;
 DROP FUNCTION shapes(), answer(text, boolean, int), unnest_node(text), check_all(text);
-DROP EXTENSION pg_sift;

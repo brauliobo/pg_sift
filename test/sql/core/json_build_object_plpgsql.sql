@@ -1,5 +1,4 @@
 -- sift.json_build_object in PL/pgSQL: a key read from a variable is the value it has at each call, and a NULL one is an error, as json_build_object answers
-CREATE EXTENSION pg_sift;
 CREATE FUNCTION jbp_keys(fn text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE k text; i int := 0; r text;
 BEGIN
@@ -29,4 +28,3 @@ END $$;
 SELECT * FROM jbp_const();
 DROP FUNCTION jbp_keys(text);
 DROP FUNCTION jbp_const();
-DROP EXTENSION pg_sift;

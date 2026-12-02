@@ -2,7 +2,6 @@
 -- statement: pushed says the plan has a SiftAgg or Top-N node, differences counts the rows that differ from the normal plan (sift.enable_agg off), order_differs says
 -- whether a statement with an ORDER BY of its own returns its rows in another order, and why is the refusal slug (sift.explain_why) of one that keeps the normal plan.
 -- A row that is not pushed is a gap or a limit by design (docs/LIMITS.md); when a shape starts to be answered its row changes here.
-CREATE EXTENSION pg_sift;
 -- the shapes of the format a release builds
 SET sift.test_create_format1 = off;
 SET work_mem = '256MB';
@@ -510,4 +509,3 @@ DROP FUNCTION survey(text);
 DROP TABLE survey_q;
 DROP VIEW v_keys, v_counts;
 DROP TABLE events, tenants, dim_a;
-DROP EXTENSION pg_sift;

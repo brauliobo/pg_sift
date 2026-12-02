@@ -1,5 +1,4 @@
 -- Long regex literal prefixes (> SIFT_MAX_TERM_BYTES) must not overflow SiftDictIter.lo[256]
-CREATE EXTENSION pg_sift;
 
 CREATE TABLE items (id int PRIMARY KEY, body text);
 INSERT INTO items VALUES
@@ -43,4 +42,3 @@ SELECT id FROM docs WHERE sift.sections(title, body) @@> ('title:(' || repeat('a
 RESET enable_seqscan;
 
 DROP TABLE items, docs;
-DROP EXTENSION pg_sift;

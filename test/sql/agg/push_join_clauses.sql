@@ -3,7 +3,6 @@
 -- run with the node and without it (sift.enable_agg): the answers are the same rows, and not empty.
 -- requires: build col
 SET client_min_messages = warning;
-CREATE EXTENSION IF NOT EXISTS pg_sift;
 DO $$ BEGIN
 	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
 		PERFORM set_config('sift.test_create_format1', 'off', false);
@@ -61,4 +60,3 @@ SELECT shape, same(q) AS same FROM (VALUES
 
 DROP TABLE ev, dims, pairs;
 DROP FUNCTION answer(text), same(text);
-DROP EXTENSION pg_sift;

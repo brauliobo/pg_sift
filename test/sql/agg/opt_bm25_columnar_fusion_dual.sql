@@ -1,5 +1,4 @@
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
 CREATE TABLE docs (id int, parent_id int, category_id int, body text, deleted_at date);
 CREATE TABLE docs_col (LIKE docs);
 CREATE TABLE docs_table (LIKE docs) USING sift_table;
@@ -93,4 +92,3 @@ SELECT pg_temp.check_fusion(false) AS passed;
 ROLLBACK;
 
 DROP TABLE docs, docs_col, docs_table;
-DROP EXTENSION pg_sift;

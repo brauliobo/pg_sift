@@ -1,6 +1,5 @@
 -- date_trunc('month', ...) of a date time leaf groups by the months of the summary only when the date reaches date_trunc as PostgreSQL casts it to a timestamp or a timestamptz: another
 -- function of one date argument (here one that moves every date by 40 days) makes other months, so the statement runs the join and gives the rows of the heap.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET TimeZone = 'UTC';
@@ -36,4 +35,3 @@ FROM unnest(ARRAY['e.at::timestamp', 'e.at::timestamptz', 'md_later(e.at)']) f O
 
 DROP TABLE md_ev, md_pr;
 DROP FUNCTION md_check(text), md_later(date);
-DROP EXTENSION pg_sift;

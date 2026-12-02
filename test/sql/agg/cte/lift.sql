@@ -1,7 +1,6 @@
 -- The rows of the scan of a CTE are lifted toward the rows its body reads from a table with a column index (agg_cte_floor), because the joins in
 -- the body leave a row or two where the data keeps most of them. A body that aggregates, limits or combines sets does not return what it reads:
 -- its rows are its own estimate, one for each group, and the lift is not made for it.
-CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE kinds (id int PRIMARY KEY, label text);
@@ -29,4 +28,3 @@ SELECT cte_rows($$SELECT kind_id, count(*) AS n FROM (SELECT * FROM events WHERE
 SELECT cte_rows($$SELECT kind_id, amount AS n FROM events WHERE amount IS NOT NULL AND ts >= date '2025-03-01'$$) > 40 AS rows_lifted;
 DROP FUNCTION cte_rows;
 DROP TABLE events, kinds;
-DROP EXTENSION pg_sift;
