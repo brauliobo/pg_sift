@@ -69,6 +69,8 @@ typedef struct SiftPartRead
 	int			nspans;
 	int			span;
 	uint32		g;				/* the next granule of the span */
+	int			pf_span;		/* lookahead prefetch cursor across spans */
+	uint32		pf_g;
 	const int16 *phys;			/* a sift_table with a granule sink: the column of the part that holds each leaf as it is (SiftF2GranOffer.phys) */
 	const bool *phys_want;		/* the physical columns of the part needed by the scan */
 	SiftF2GranuleBuf *gb;
@@ -104,5 +106,7 @@ struct SiftStorePart
 extern void sift_store_scan_load_views(SiftStorePart *p, const bool *want, const uint64 *mask);
 extern void sift_store_scan_init_phys(SiftStorePart *p);
 extern void sift_store_scan_refuse_unsure(SiftStorePart *p);
+extern void sift_store_prefetch_window(SiftStorePart *p);
+extern void sift_store_prefetch_morsel(SiftStorePart *p, uint32 g_lo, uint32 g_hi);
 
 #endif							/* SIFT_COL_F2_STORE_SCAN_INT_H */

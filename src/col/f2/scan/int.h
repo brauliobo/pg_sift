@@ -205,6 +205,24 @@ extern int	sift_f2_scan_append_ext(F2Scan *s, int kept);
 /* The predicates that run on a chunk as it is stored, for the dictionaries of one part: cf (the compiled predicates of the scan, copied) gets the caches of the part; false when a predicate rules out every row of the part */
 extern bool sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int nexc, const SiftColPred *preds, int npreds, const bool *cf_ok,
 							   SiftCfiltPred *cf);
+extern bool sift_f2_scan_part_preds(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftVariantExcSummary *exc, int nexc, PartPreds *pp);
+extern void sift_f2_seed_filter(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftColPred *preds, int npreds, SiftAdaptiveFilter *af);
+extern void sift_f2_scan_emit(F2Scan *s, const SiftColSchema *schema, uint64 tid, Verdict v, const ColView *views, int r);
+extern bool *sift_f2_scan_decode_keyp(const SiftGranuleView *v, int c, int n);
+extern int	sift_f2_scan_sparse_rows(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftGranuleDesc *gd, bool exceptions[], bool *decided, uint16 *rows);
+extern int	sift_f2_scan_active_rows(const uint64 *active, uint32 live, int n, uint16 *rows);
+extern bool sift_f2_scan_bitmap_answers(const F2Scan *s, const bool *decided, bool pend_hit, bool few);
+extern void sift_f2_scan_sink_bitmap(F2Scan *s, const SiftColSchema *schema, const SiftDvGran *dg, Snapshot snap, const uint64 *active, int n);
+
+/* col/f2/scan/sparse_part.c */
+extern bool sift_f2_entry_meets_keys(const SiftPartitionEntry *e, const SiftF2KeySet *ks);
+extern bool sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e);
+extern void sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const PartPreds *pp, const SiftDvGran *dg,
+									 const SiftPendDelIndex *px, Snapshot snap, MemoryContext gcx, uint32 g, SiftLazyGranule *lg,
+									 bool *decided, const bool *exceptions, const uint64 *mask, int ncand, const uint16 *cand, bool pend_hit,
+									 const SiftZone *stride_zone, MemoryContext outer_cx);
+extern bool sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e,
+									 const SiftPartDesc *d, const SiftPendDelIndex *px, Snapshot snap);
 
 /* The views decoded from one granule for predicates, returned index-only columns, and sink leaves */
 extern ColView *sift_f2_scan_decode_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, const bool *decided, bool few, int n, const uint16 *rows, int nrows);

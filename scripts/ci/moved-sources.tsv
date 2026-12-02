@@ -26,6 +26,10 @@ src/agg/par/	src/agg/par.c
 src/agg/vk/	src/agg/vk.c	
 src/bm25/runs/	src/bm25/runs.c	runs_
 src/col/f1/maint/merge_pick.c	src/col/v1/maint/merge.c	maint_
+src/col/f2/gbuf/	src/col/f2/gbuf/gbuf.c	
+src/col/f2/agg/	src/col/f2/agg/scan.c	sift_f2_agg_
+src/col/f2/scan/	src/col/f2/scan/scan.c	
+src/col/f2/store/	src/col/f2/store/scan.c	
 src/agg/gpu/cfg.h	src/agg/gpu_cfg.h	
 src/agg/gpu/cost.c	src/agg/gpu_cost.c	
 src/agg/gpu/cost.h	src/agg/gpu_cost.h	

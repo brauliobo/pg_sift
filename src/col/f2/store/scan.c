@@ -550,8 +550,12 @@ part_load_granule(SiftStorePart *p)
 	if (!p->started)
 		part_open_pin(p);
 	while (p->r != NULL && part_next_granule_id(p, &g))
+	{
+		if (p->r->order == NULL && (p->r->pf_span < p->r->span || (p->r->pf_span == p->r->span && g >= p->r->pf_g)))
+			sift_store_prefetch_window(p);
 		if (granule_wanted(p, g) && granule_load(p, g))
 			return true;
+	}
 	part_release_pin(p);
 	return false;
 }
@@ -974,6 +978,7 @@ sift_f2_store_scan_morsel(SiftStoreScan *s, const SiftParPartRef *ref, uint32 fi
 	SiftStorePart *p = morsel_part(s, ref);
 	SiftF2Batch b;
 
+	sift_store_prefetch_morsel(p, ref->g_base + first, ref->g_base + first + n);
 	for (uint32 g = ref->g_base + first; g < ref->g_base + first + n; g++)
 	{
 		if (granule_load(p, g) && granule_batch(p, &b))

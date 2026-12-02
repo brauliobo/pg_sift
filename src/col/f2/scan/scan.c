@@ -55,8 +55,8 @@ sink_add(F2TbmSink *k, uint64 tid, bool maybe)
 	if (k->ne == F2_TID_BATCH || k->nm == F2_TID_BATCH)
 		sink_flush(k);
 }
-static void
-emit(F2Scan *s, const SiftColSchema *schema, uint64 tid, Verdict v, const ColView *views, int r)
+void
+sift_f2_scan_emit(F2Scan *s, const SiftColSchema *schema, uint64 tid, Verdict v, const ColView *views, int r)
 {
 	bool		maybe = v == V_MAYBE || s->recheck_all;
 
@@ -70,6 +70,7 @@ emit(F2Scan *s, const SiftColSchema *schema, uint64 tid, Verdict v, const ColVie
 		sift_f2_scan_sort_put(s, schema, tid, maybe, views, r);
 	s->ntids++;
 }
+#define emit sift_f2_scan_emit
 
 static int
 tid_cmp(const void *a, const void *b)
@@ -106,8 +107,8 @@ sift_f2_bound_excludes(const SiftF2Bound *b, const SiftZone *z, bool exceptions)
 }
 
 /* The rows of n of the leaf of a key that have it, from the rows the granule keeps of it */
-static bool *
-decode_keyp(const SiftGranuleView *v, int c, int n)
+bool *
+sift_f2_scan_decode_keyp(const SiftGranuleView *v, int c, int n)
 {
 	bool	   *kp = palloc0(n);
 
@@ -124,8 +125,8 @@ decode_keyp(const SiftGranuleView *v, int c, int n)
 }
 
 /* A column whose few values are listed in its chunk is not decoded for IS NOT NULL: the rows it lists are the ones to look at (at most 1/16 of the granule); -1: no predicate is of that kind */
-static int
-sparse_rows(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftGranuleDesc *gd, bool exceptions[], bool *decided, uint16 *rows)
+int
+sift_f2_scan_sparse_rows(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftGranuleDesc *gd, bool exceptions[], bool *decided, uint16 *rows)
 {
 	uint16		cap = gd != NULL ? gd->nrows / SIFT_NULL_SPARSE_MAX_DIV : 0;
 
@@ -243,8 +244,8 @@ sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftColSchema *sche
 }
 
 /* False when a predicate that no string of the dictionary of the part passes, on a leaf that no row of the part holds an exception of, rules out every row of the part */
-static bool
-part_preds(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftVariantExcSummary *exc, int nexc, PartPreds *pp)
+bool
+sift_f2_scan_part_preds(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftVariantExcSummary *exc, int nexc, PartPreds *pp)
 {
 	pp->skip = sift_skip_open(rel, part);
 	pp->sq = palloc0(Max(s->npreds, 1) * sizeof(SiftSkipQuery *));
@@ -352,8 +353,8 @@ prune_window(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPin
 		w->skipped[i] = granule_ruled_out(rel, s, schema, pin, pp, dir, zones, g0, wb + i, exc, nexc, tix, w->decided + i * np);
 }
 
-static int
-active_rows(const uint64 *active, uint32 live, int n, uint16 *rows)
+int
+sift_f2_scan_active_rows(const uint64 *active, uint32 live, int n, uint16 *rows)
 {
 	int			m = 0;
 
@@ -370,8 +371,8 @@ active_rows(const uint64 *active, uint32 live, int n, uint16 *rows)
 }
 
 /* Whether the rows the filter chunks left are the answer as they stand: a sink that reads no column and no address (count(*)), and every predicate decided */
-static bool
-bitmap_answers(const F2Scan *s, const bool *decided, bool pend_hit, bool few)
+bool
+sift_f2_scan_bitmap_answers(const F2Scan *s, const bool *decided, bool pend_hit, bool few)
 {
 	if (s->sink == NULL || s->nsink_leaves > 0 || s->bridge != NULL || !s->tids_unneeded || pend_hit || few)
 		return false;
@@ -381,8 +382,8 @@ bitmap_answers(const F2Scan *s, const bool *decided, bool pend_hit, bool few)
 	return true;
 }
 
-static void
-sink_bitmap(F2Scan *s, const SiftColSchema *schema, const SiftDvGran *dg, Snapshot snap, const uint64 *active, int n)
+void
+sift_f2_scan_sink_bitmap(F2Scan *s, const SiftColSchema *schema, const SiftDvGran *dg, Snapshot snap, const uint64 *active, int n)
 {
 	uint64		dead[SIFT_DV_MASK_WORDS],
 				live[SIFT_CFILT_WORDS + 2] = {0},
@@ -420,23 +421,9 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		bool	   *decided,
 				   *exceptions;
 		SiftLazyGranule lg;
-		SiftGranuleView v;
-		ColView    *views;
-		uint64	   *tids;
-		uint64		dead[SIFT_DV_MASK_WORDS],
-					active[SIFT_CFILT_WORDS + 2] = {0},
-					sink_live[SIFT_CFILT_WORDS + 2] = {0},
-					sink_maybe[SIFT_CFILT_WORDS + 2] = {0};
 		const SiftDvGran *dg;
-		bool		any_dead = false,
-					few;
 		bool		pend_hit = px != NULL && sift_pdel_idx_may_hit_granule(px, &tix[g]);
-		int			n,
-					ncand,
-					nrows;
-		uint32		live;
-		uint16		arows[SIFT_POINT_ROWS_MAX];
-		const uint16 *rows;
+		int			ncand;
 		const uint64 *mask = s->row_mask != NULL ? s->row_mask->rows(s->row_mask->arg, s->part->part_gen, g) : NULL;
 
 		CHECK_FOR_INTERRUPTS();
@@ -471,88 +458,14 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		for (int k = 0; k < s->npreds; k++)
 			exceptions[k] = sift_f2_exc_has(exc, nexc, g, s->preds[k].col);
 		F2_STAT(read);
-		ncand = s->preloaded != NULL ? -1 : s->cands != NULL ? sift_point_cands_rows(s->cands, g, cand, lengthof(cand)) : sparse_rows(rel, s, schema, part, dir != NULL ? &dir[g] : NULL, exceptions, decided, cand);
+		ncand = s->preloaded != NULL ? -1 : s->cands != NULL ? sift_point_cands_rows(s->cands, g, cand, lengthof(cand)) : sift_f2_scan_sparse_rows(rel, s, schema, part, dir != NULL ? &dir[g] : NULL, exceptions, decided, cand);
 		if (ncand >= 0)
 			F2_STAT(sparse);
 		if (s->preloaded != NULL)
 			lg = *s->preloaded->granule;
 		else
 			sift_lazy_granule_open_desc(rel, part, g, &dir[g], &lg);
-		v = sift_granule_open_part(rel, part, lg.rec, lg.gd.data_len, &lg.gd);
-		n = lg.gd.nrows;
-		if (ncand >= 0 && s->cands != NULL)
-		{
-			const int	chunk = s->cands->pred->col + 1;
-			sift_lazy_granule_load(rel, &lg, &chunk, 1);
-			ncand = sift_point_cands_verify(s->cands, &v, cand, ncand);
-			decided[s->cands->pred_idx] = true;
-			if (s->grans != NULL)
-				s->grans->point_rows += ncand;
-		}
-		if (ncand >= 0)
-			for (int i = 0; i < ncand; i++)
-				active[cand[i] >> 6] |= UINT64CONST(1) << (cand[i] & 63);
-		else
-		{
-			memset(active, 0xFF, n / 64 * sizeof(uint64));
-			if (n & 63)
-				active[n / 64] = (UINT64CONST(1) << (n & 63)) - 1;
-		}
-		sift_scan_mask_intersect(mask, active, n);
-		sift_f2_scan_stride_mask(rel, part, pp, g, n, active);
-		live = sift_f2_scan_bridge_probe(rel, s, g, &lg, &v, dg, px, pend_hit, snap, active) == 0 ? 0 : sift_f2_filter_chunks(rel, s, g, &lg, &v, pp, exceptions, decided, active);
-		if (live == 0)
-		{
-			F2_STAT(late_skipped);
-			goto next_g;
-		}
-		if (s->rowwin.hi != 0 && sift_f2_scan_window(s, active, n) == 0)
-			goto next_g;
-		few = s->heap_decide && s->bridge != NULL && sift_f2_scan_few_rows(active, n);
-		if (bitmap_answers(s, decided, pend_hit, few))
-		{
-			sink_bitmap(s, schema, dg, snap, active, n);
-			goto next_g;
-		}
-		if (!few)
-			load_rest(rel, s, schema, &lg, decided, !s->tids_unneeded || pend_hit);
-		nrows = active_rows(active, live, n, arows);
-		rows = nrows > 0 ? arows : NULL;
-		views = sift_f2_scan_decode_views(s, schema, &v, decided, few, n, rows, nrows);
-		for (int k = 0; k < s->npreds && !few; k++)
-			if (!decided[k] && s->preds[k].op == SIFT_COLOP_KEY_EXISTS && views[s->preds[k].col].keyp == NULL)
-				views[s->preds[k].col].keyp = decode_keyp(&v, s->preds[k].col, n);
-		tids = s->tids_unneeded && !pend_hit ? NULL : palloc(n * sizeof(uint64));
-		if (tids != NULL)
-			sift_granule_tids_head(&v, s->rowwin.fwd && s->cd == NULL ? sift_f2_scan_rows_to(active, n) : n, tids);
-		pend_hit |= sift_cdi_scan_patch(s, schema, g, views, tids, n, gcx) && px != NULL;
-		if (dg != NULL)
-			any_dead = sift_dv_mask64(dg, snap, dead) > 0;
-		MemoryContextSwitchTo(old);
-		if (s->sink != NULL && s->npreds == 0 && !any_dead && !pend_hit && !few)
-			memcpy(sink_live, active, (n + 63) / 64 * sizeof(uint64));
-		else
-			for (int w = 0; w < (n + 63) / 64; w++)
-				for (uint64 bits = active[w]; bits != 0; bits &= bits - 1)
-				{
-					int			r = w * 64 + __builtin_ctzll(bits);
-					Verdict		verdict;
-
-					if (any_dead && ((dead[r >> 6] >> (r & 63)) & 1))
-						continue;
-					if (pend_hit && sift_pdel_idx_has(px, tids[r]))
-						continue;
-					verdict = few ? sift_f2_heap_verdict(s, decided) : sift_f2_row_verdict(schema, s, views, decided, r);
-					if (s->sink != NULL)
-						sift_f2_sink_verdict(s, verdict, sink_live, sink_maybe, r);
-					else if (verdict != V_NO)
-						emit(s, schema, tids[r], verdict, views, r);
-				}
-		if (s->sink != NULL)
-			sift_f2_call_sink(s, &(SiftF2Batch) {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n});
-		MemoryContextReset(gcx);
-		continue;
-	next_g:
+		sift_f2_scan_run_granule(rel, s, schema, part, pp, dg, px, snap, gcx, g, &lg, decided, exceptions, mask, ncand, cand, pend_hit, NULL, old);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(gcx);
 	}
@@ -640,7 +553,7 @@ part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartit
 	cx->pin = pin;
 	cx->pp.exc = sift_f2_pin_exc(rel, pin, &cx->pp.nexc);
 	cx->pp.exc = sift_cdi_scan_exceptions(s, rel, schema, e, pin->part, snap, cx->pp.exc, &cx->pp.nexc);
-	if (!part_preds(rel, s, schema, pin->part, cx->pp.exc, cx->pp.nexc, &cx->pp))
+	if (!sift_f2_scan_part_preds(rel, s, schema, pin->part, cx->pp.exc, cx->pp.nexc, &cx->pp))
 	{
 		F2_STAT(part_pruned);
 		return false;
@@ -669,8 +582,12 @@ scan_pinned(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sc
 		nspans = sift_scope_router_filter_spans(s->router, pin->desc.part_gen, spans.items, nspans);
 	F2_STAT(parts_read);
 	if (nspans > 0 && part_open(rel, s, schema, e, pin, snap, &cx))
+	{
+		if (nspans > 1 && s->router != NULL && !s->survey && s->gran_sink == NULL)
+			(void) sift_f2_prefetch_spans(rel, pin->part, pin->gdir, (const uint32 (*)[2]) spans.items, Min(nspans, 32));
 		for (int i = 0; i < nspans; i++)
 			scan_span(rel, s, schema, pin, &cx.pp, spans.items[i][0], spans.items[i][1], px, snap);
+	}
 	sift_f2_spans_release(&spans);
 	s->cands = NULL;
 }
@@ -693,6 +610,8 @@ sift_f2_scan_set_bound(IndexScanDesc scan, int sink_leaf, const SiftF2Bound *bou
 static void
 scan_part(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px, Snapshot snap)
 {
+	if (sift_f2_sparse_part_scan(rel, s, f, schema, e, d, px, snap))
+		return;
 	SiftF2PartPin *pin = sift_f2_scan_pin(rel, d, (uint32) e->part_id);
 	MemoryContext old = CurrentMemoryContext;
 
@@ -843,7 +762,7 @@ walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap,
 		CHECK_FOR_INTERRUPTS();
 		if (!sift_manifest_overlaps(e->key_lo, e->key_hi, NULL, hi))
 			break;
-		if (!sift_f2_entry_overlaps(e, &s->keys))
+		if (!sift_f2_entry_meets_keys(e, &s->keys))
 			continue;
 		sift_f2_maint_note_parts(rel, e, 1, NULL, NULL);
 		if (!in_window && e->l0_slab_blk == InvalidBlockNumber)
@@ -866,7 +785,7 @@ walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap,
 			else
 				fn(s, rel, &(F2Unit) {e, &list->parts[p], px}, arg);
 		}
-		if (e->l0_slab_blk != InvalidBlockNumber && !s->survey)
+		if (e->l0_slab_blk != InvalidBlockNumber && !s->survey && sift_f2_slab_wanted(rel, s, e))
 			fn(s, rel, &(F2Unit) {e, NULL, px}, arg);
 		if (px != NULL)
 			sift_pdel_idx_release(px, staged_px);

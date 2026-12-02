@@ -132,8 +132,8 @@ pin_evict_one(void)
 static void
 pin_trim(void)
 {
-	Size		limit = (Size) sift_backend_cache_kb * 1024 / 8;
-	Size		scan_limit = sift_cache_scan_bytes() / 8;
+	Size		limit = (Size) sift_backend_cache_kb * 1024 / 2;
+	Size		scan_limit = sift_cache_scan_bytes() / 2;
 	Size		before = pins.lookup.bytes + pins.scan.bytes;
 
 	while (pins.scan.bytes > scan_limit)
@@ -392,6 +392,21 @@ sift_f2_pin_open_uncached(Relation rel, SiftF2Store *store, const SiftPartDesc *
 	return pin_uncached(pin_build(rel, store, d, part_id));
 }
 
+bool
+sift_f2_pin_is_cached(Relation rel, const SiftF2Store *store, const SiftPartDesc *d)
+{
+	PinKey		key;
+
+	if (pins.by_key == NULL || sift_f2_slab_desc(d))
+		return false;
+	memset(&key, 0, sizeof(key));
+	key.locator = rel->rd_locator;
+	key.part_gen = d->part_gen;
+	key.header_blk = d->header_blk;
+	key.schema_hash = store->schema_hash;
+	return hash_search(pins.by_key, &key, HASH_FIND, NULL) != NULL;
+}
+
 SiftF2PartPin *
 sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)
 {
@@ -467,34 +482,6 @@ sift_f2_pin_release(SiftF2PartPin *pin)
 		e->idle->bytes += e->idle_bytes;
 		pin_trim();
 	}
-}
-
-static void
-pin_hold_gone(Datum res)
-{
-	sift_f2_pin_release((SiftF2PartPin *) DatumGetPointer(res));
-}
-
-static const ResourceOwnerDesc pin_hold_desc = {
-	.name = "sift f2 part pin reference",
-	.release_phase = RESOURCE_RELEASE_AFTER_LOCKS,
-	.release_priority = RELEASE_PRIO_FIRST,
-	.ReleaseResource = pin_hold_gone
-};
-
-SiftF2PartPin *
-sift_f2_pin_hold(SiftF2PartPin *pin)
-{
-	ResourceOwnerEnlarge(CurrentResourceOwner);
-	ResourceOwnerRemember(CurrentResourceOwner, PointerGetDatum(pin), &pin_hold_desc);
-	return pin;
-}
-
-void
-sift_f2_pin_unhold(SiftF2PartPin *pin)
-{
-	ResourceOwnerForget(CurrentResourceOwner, PointerGetDatum(pin), &pin_hold_desc);
-	sift_f2_pin_release(pin);
 }
 
 static void
@@ -735,34 +722,6 @@ sift_f2_gbuf_unref(SiftF2GranuleBuf *gb)
 		sift_cache_delete_context(gb->cx);
 		sift_mem_release_os(freed);
 	}
-}
-
-static void
-gbuf_hold_gone(Datum res)
-{
-	sift_f2_gbuf_unref((SiftF2GranuleBuf *) DatumGetPointer(res));
-}
-
-static const ResourceOwnerDesc gbuf_hold_desc = {
-	.name = "sift f2 granule reference",
-	.release_phase = RESOURCE_RELEASE_AFTER_LOCKS,
-	.release_priority = RELEASE_PRIO_FIRST,
-	.ReleaseResource = gbuf_hold_gone
-};
-
-SiftF2GranuleBuf *
-sift_f2_gbuf_hold(SiftF2GranuleBuf *gb)
-{
-	ResourceOwnerEnlarge(CurrentResourceOwner);
-	ResourceOwnerRemember(CurrentResourceOwner, PointerGetDatum(gb), &gbuf_hold_desc);
-	return gb;
-}
-
-void
-sift_f2_gbuf_unhold(SiftF2GranuleBuf *gb)
-{
-	ResourceOwnerForget(CurrentResourceOwner, PointerGetDatum(gb), &gbuf_hold_desc);
-	sift_f2_gbuf_unref(gb);
 }
 
 const uint64 *

@@ -27,6 +27,7 @@
 #include "agg/pipe.h"
 #include "col/f2/agg/preagg.h"
 #include "agg/scope/scope.h"
+#include "col/dictshm/dictshm.h"
 #include "agg/star/run.h"
 #include "agg/vet.h"
 #include "agg/qual/bqual.h"
@@ -495,27 +496,6 @@ sift_f2_agg_batch_visible(const AggScan *s, const SiftF2Batch *b)
 	return s->vet.heap == NULL || s->all_visible || (b->part != NULL && b->part == s->visible_part);
 }
 
-/* The rows the stored values could not decide are the heap's to decide: they join the batch when the recheck keeps them */
-static uint16
-vet_maybe(AggScan *s, const uint64 *maybe, const uint64 *tid, int off, int n)
-{
-	SiftBatchSel *bs = &s->bs;
-
-	for (int w = 0; w < (n + 63) / 64; w++)
-		for (uint64 bits = maybe[off / 64 + w] & (n - w * 64 >= 64 ? ~UINT64CONST(0) : (UINT64CONST(1) << (n - w * 64)) - 1); bits != 0; bits &= bits - 1)
-		{
-			const int	r = w * 64 + __builtin_ctzll(bits);
-
-			if (s->recheck(s->recheck_arg, tid[off + r]))
-			{
-				bs->mask[w] |= UINT64CONST(1) << (r & 63);
-				bs->n_active++;
-			}
-		}
-	bs->all_active = bs->n_active == n;
-	return bs->n_active;
-}
-
 static bool
 part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unneeded)
 {
@@ -573,8 +553,8 @@ zone_offer(void *arg, const SiftPartDesc *d, const SiftF2PartZone *zone)
 }
 
 /* The columns of the n rows from off of a batch that vet_slice kept, folded into the groups, the pipe or the caller's emit */
-static void
-fold_slice(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n)
+void
+sift_f2_agg_fold_slice(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n)
 {
 	uint64	  **raises = sift_f2_agg_fill_cols(s, views, tid, score, part_gen, off, n);
 	AggRaises	r;
@@ -632,7 +612,7 @@ sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 		s->stats->batches++;
 		if (sift_f2_agg_vet_slice(s, b->live, b->tid, visible, off, n) == 0)
 			continue;
-		fold_slice(s, b->views, NULL, b->tid, b->part != NULL ? b->part->part_gen : 0, off, n);
+		sift_f2_agg_fold_slice(s, b->views, NULL, b->tid, b->part != NULL ? b->part->part_gen : 0, off, n);
 	}
 }
 
@@ -762,18 +742,27 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 		 void *chunk_arg)
 {
 	const SiftTidBridge *bridge = NULL;
+	SiftAggSpec unit_spec;
 	bool		reads;
 
+	if (s->spec->scope_weights != NULL && sift_f2_agg_unit_weights(s->spec->scope_weights) &&
+		sift_f2_agg_has_key(keys, nkeys, s->spec->scope_weights->col.attno))
+	{
+		unit_spec = *s->spec;
+		unit_spec.scope_weights = NULL;
+		s->spec = &unit_spec;
+	}
 	s->count_only = s->spec->scope_weights == NULL && s->rows == NULL && s->spec->ext == NULL && s->spec->vqual == NIL && sift_agg_spec_count_only(s->spec);
 	s->host = index;
 	sift_f2_agg_scan_setup(s, sift_col_rel(index)->schema->cols, sift_col_rel(index)->first, star);
 	s->minmax_only = s->scope_member == NULL && s->rows == NULL && s->pipe == NULL && sift_agg_spec_minmax_only(s->spec);
 	reads = s->pipe == NULL || !sift_agg_star_joins_none(star);
 	sift_agg_vet_begin(&s->vet, heap, snap, s->stats);
-	s->rows_rel = heap;
-	s->rows_snap = snap;
+	s->rows_rel = heap; s->rows_snap = snap;
 	sift_agg_vis_ask_index(&s->vet, index);
 	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
+	if (s->router != NULL)
+		sift_agg_vis_set_sparse(&s->vis, s->router->mask.kept <= 256 || s->router->mask.kept * 8 <= s->router->mask.n);
 	if (s->rows == NULL && s->pipe == NULL && s->emit == NULL && nkeys == 0 && !s->spec->tid_range)
 		s->stat = sift_agg_colstat_begin(s->spec, s->group, index, sift_col_rel(index)->first, CurrentMemoryContext);
 	if (s->scope_member == NULL && s->emit == NULL && s->rows == NULL && s->pipe == NULL && s->gate == NULL && next_chunk == NULL && s->group != NULL && !s->spec->tid_range)
@@ -811,66 +800,6 @@ sift_agg_scan_run_ext(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, R
 	AggScan		s = {.spec = spec,.group = g,.stats = stats,.router = router};
 
 	scan_run(&s, heap, index, keys, nkeys, snap, skip, nskip, star, next_chunk, chunk_arg);
-}
-
-SiftAggFold *
-sift_agg_fold_begin(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, Snapshot snap, SiftAggScanStats *stats, SiftAggRecheck recheck, void *recheck_arg)
-{
-	AggScan	   *s = sift_palloc0_aligned(AggScan, 1);
-
-	s->spec = spec;
-	s->group = g;
-	s->stats = stats;
-	s->recheck = recheck;
-	s->recheck_arg = recheck_arg;
-	s->host = index != NULL ? index : heap;
-	s->is_table = index == NULL;
-	sift_f2_agg_scan_setup(s, index != NULL ? sift_col_rel(index)->schema->cols : sift_f2_store_open(heap)->schema->cols,
-			   index != NULL ? sift_col_rel(index)->first : sift_f2_store_open(heap)->att_first, NULL);
-	sift_agg_vet_begin(&s->vet, heap, snap, stats);
-	s->rows_rel = heap;
-	s->rows_snap = snap;
-	s->pub = palloc(Max(s->ncols, 1) * sizeof(SiftAggFoldCol));
-	for (int i = 0; i < s->ncols; i++)
-		if (s->cols[i].attno != SIFT_AGG_SCORE_ATTNO)
-			s->pub[s->nstore++] = (SiftAggFoldCol) {s->cols[i].attno, s->cols[i].leaf, s->cols[i].cls, s->cols[i].scale};
-	return s;
-}
-
-const SiftAggFoldCol *
-sift_agg_fold_cols(const SiftAggFold *s, int *n)
-{
-	*n = s->nstore;
-	return s->pub;
-}
-
-void
-sift_agg_fold_batch_scored(SiftAggFold *s, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int total)
-{
-	for (int off = 0; off < total; off += SIFT_VEC_LEN)
-	{
-		const int	n = Min(SIFT_VEC_LEN, total - off);
-
-		s->stats->batches++;
-		sift_f2_agg_vet_slice(s, live, tid, false, off, n);
-		if (maybe != NULL)
-			vet_maybe(s, maybe, tid, off, n);
-		if (s->bs.n_active > 0)
-			fold_slice(s, views, score, tid, 0, off, n);
-	}
-}
-
-void
-sift_agg_fold_batch(SiftAggFold *s, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, int total)
-{
-	sift_agg_fold_batch_scored(s, tid, live, maybe, views, NULL, total);
-}
-
-void
-sift_agg_fold_end(SiftAggFold *s)
-{
-	sift_agg_vet_end(&s->vet);
-	sift_f2_agg_scan_end(s);
 }
 
 SiftAggScan *
@@ -915,6 +844,9 @@ sift_agg_scan_plan(SiftAggScan *s, const SiftScopeRouter *router, SiftParPlan *o
 {
 	if (s->scan != NULL)
 	{
+		(void) sift_dictshm_prepare();
+		if (router != NULL)
+			sift_agg_vis_set_sparse(&s->vis, router->mask.kept <= 256 || router->mask.kept * 8 <= router->mask.n);
 		sift_f2_scan_set_scope_router(s->scan, router);
 		sift_f2_par_plan_build(s->scan, out);
 	}

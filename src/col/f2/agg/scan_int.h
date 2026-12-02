@@ -192,8 +192,12 @@ extern void sift_f2_agg_derive_columns(AggScan *s);
 extern void sift_f2_agg_bin_keys(AggScan *s);
 /* The rows of the slice of n rows from off that are live and visible, in s->bs */
 extern uint16 sift_f2_agg_vet_slice(AggScan *s, const uint64 *live, const uint64 *tid, bool visible, int off, int n);
+extern void sift_f2_agg_fold_slice(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n);
 extern bool sift_f2_agg_batch_visible(const AggScan *s, const SiftF2Batch *b);
 /* col/f2/agg/scan_table.c */
+struct SiftScopeWeights;
+extern bool sift_f2_agg_unit_weights(const struct SiftScopeWeights *w);
+extern bool sift_f2_agg_has_key(const ScanKeyData *keys, int nkeys, AttrNumber attno);
 extern void sift_f2_agg_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *quals, Snapshot snap, struct SiftAggStarRun *star);
 extern void sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals, Snapshot snap, const uint64 *skip, int nskip, struct SiftAggStarRun *star,
 								  SiftAggChunkFn next_chunk, void *chunk_arg);
