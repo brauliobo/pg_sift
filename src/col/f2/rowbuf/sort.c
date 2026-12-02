@@ -1,9 +1,21 @@
 /*
  * col/f2/rowbuf/sort.c - the order of the rows of a part (col/f2/rowbuf/rowbuf.h, sift_rowbuf_sort): the sort columns in turn, then the address.
  */
+#include <math.h>
+
 #include "core/host.h"
 
 #include "col/f2/rowbuf/rowbuf.h"
+
+static inline int
+cmp_f8(double a, double b)
+{
+	if (isnan(a))
+		return isnan(b) ? 0 : 1;
+	if (isnan(b))
+		return -1;
+	return a < b ? -1 : a > b;
+}
 
 typedef struct SortCtx
 {
@@ -19,7 +31,7 @@ sift_rowbuf_cmp_val(const SiftRowBuf *rb, int c, int r1, int r2)
 	if (rb->kinds[c] == SIFT_CELL_INT)
 		return rb->i[c][r1] < rb->i[c][r2] ? -1 : rb->i[c][r1] > rb->i[c][r2];
 	if (rb->kinds[c] == SIFT_CELL_F8)
-		return rb->f[c][r1] < rb->f[c][r2] ? -1 : rb->f[c][r1] > rb->f[c][r2];
+		return cmp_f8(rb->f[c][r1], rb->f[c][r2]);
 	{
 		int			m = memcmp(rb->s[c][r1], rb->s[c][r2], Min(rb->slen[c][r1], rb->slen[c][r2]));
 

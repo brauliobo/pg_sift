@@ -7,6 +7,25 @@
 #include "core/f2/fsm/int.h"
 #include "core/maint/maint.h"
 
+static Oid	bulk_building_relid = InvalidOid;
+
+Oid
+sift_bulk_run_set_building(Oid relid)
+{
+	Oid			prev = bulk_building_relid;
+
+	bulk_building_relid = relid;
+	return prev;
+}
+
+bool
+sift_bulk_run_eligible(Relation rel)
+{
+	return !RelationUsesLocalBuffers(rel) &&
+		(sift_maint_file_is_new(rel) ||
+		 (OidIsValid(bulk_building_relid) && RelationGetRelid(rel) == bulk_building_relid));
+}
+
 struct SiftBulkRun
 {
 	BulkWriteState *state;
@@ -25,9 +44,9 @@ extent_start_cmp(const void *a, const void *b)
 }
 
 /*
- * Extend the file over the extents of the run without pushing any block before them (metadata slabs or concurrent writers' extents)
- * past EOF via smgrzeroextend: gaps before each extent go through shared buffers (sift_extend_zeroed_to), and only the blocks
- * actually extended for this run's extents are marked fresh for smgr_bulk_write.
+ * Extend the file over the extents of the run under sift_extension_lock without loading any gap block into shared buffers:
+ * gaps before each extent are zero-extended via smgrzeroextend (never marked fresh; their owners write via RBM_ZERO_AND_LOCK),
+ * and only the blocks extended for this run's extents are marked fresh for smgr_bulk_write.
  */
 static int
 extend_run_extents(Relation rel, const SiftExtent *ext, int next, SiftExtent *fresh)
@@ -64,17 +83,18 @@ extend_run_extents(Relation rel, const SiftExtent *ext, int next, SiftExtent *fr
 
 			if (eof >= end)
 				break;
-			if (eof < start)
-			{
-				UnlockReleaseBuffer(sift_extend_zeroed_to(rel, start));
-				continue;
-			}
 			sift_extension_lock(rel);
 			eof = smgrnblocks(smgr, MAIN_FORKNUM);
 			if (eof < start)
 			{
-				sift_extension_unlock(rel);
-				continue;
+				/*
+				 * Zero-extend any unextended gap before start via smgrzeroextend without touching shared buffers:
+				 * ExtendBufferedRelTo(start, RBM_ZERO_AND_LOCK) would read/cache block start-1 from disk if a
+				 * concurrent worker just extended [.., start-1] for smgr_bulk_write, poisoning shared buffers with
+				 * an all-zero page. Gap owners will see eof >= their end and write through shared buffers via RBM_ZERO_AND_LOCK.
+				 */
+				smgrzeroextend(smgr, MAIN_FORKNUM, eof, start - eof, false);
+				eof = start;
 			}
 			if (eof < end)
 			{
@@ -95,7 +115,7 @@ sift_bulk_run_start_fresh(Relation rel, const SiftExtent *ext, int next)
 	SiftBulkRun *run;
 	SiftExtent *fresh;
 
-	if (next <= 0 || RelationUsesLocalBuffers(rel) || !sift_maint_file_is_new(rel))
+	if (next <= 0 || !sift_bulk_run_eligible(rel))
 		return NULL;
 	fresh = palloc(next * sizeof(SiftExtent));
 	memcpy(fresh, ext, next * sizeof(SiftExtent));
@@ -109,34 +129,39 @@ sift_bulk_run_start_fresh(Relation rel, const SiftExtent *ext, int next)
 void
 sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, SiftBulkRun **run_out)
 {
-	FsmCtx		c;
-	BlockNumber hw;
-	BlockNumber eof;
-	SMgrRelation smgr;
-	SiftXlog	x;
+	FsmCtx		c = {.rel = rel,.buf0 = InvalidBuffer};
+	bool volatile ctx_open = false;
+	BlockNumber volatile eof = 0;
 
-	if (want_blocks == 0 || RelationUsesLocalBuffers(rel) || !sift_maint_file_is_new(rel))
+	if (want_blocks == 0 || !sift_bulk_run_eligible(rel))
 	{
 		*out = want_blocks > 0 ? sift_fsm_alloc(rel, want_blocks) : (SiftExtent) {0};
 		if (run_out != NULL)
 			*run_out = NULL;
 		return;
 	}
-	c = sift_fsm_ctx_open(rel);
+	sift_extension_lock(rel);
 	PG_TRY();
 	{
+		BlockNumber hw;
+		SMgrRelation smgr;
+		SiftXlog	x;
+
+		c = sift_fsm_ctx_open(rel);
+		ctx_open = true;
 		hw = sift_fsm_high_water(&c);
 		if ((uint64) hw + want_blocks >= SIFT_F2_LOCK_FLOOR)
 			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 							errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(rel), SIFT_F2_LOCK_FLOOR),
 							errhint("Split the table, or partition it, so that each index is smaller.")));
 		sift_test_check_disk_full(hw + want_blocks);
-		eof = sift_main_nblocks(rel);
-		if (eof < hw)
-			UnlockReleaseBuffer(sift_extend_zeroed_to(rel, hw));
 		smgr = RelationGetSmgr(rel);
-		sift_extension_lock(rel);
 		eof = smgrnblocks(smgr, MAIN_FORKNUM);
+		if (eof < hw)
+		{
+			smgrzeroextend(smgr, MAIN_FORKNUM, eof, hw - eof, false);
+			eof = hw;
+		}
 		if ((uint64) eof + want_blocks >= SIFT_F2_LOCK_FLOOR)
 			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 							errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(rel), SIFT_F2_LOCK_FLOOR),
@@ -149,9 +174,10 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 	}
 	PG_FINALLY();
 	{
+		if (ctx_open)
+			sift_fsm_ctx_close(&c);
 		if (sift_extension_held())
 			sift_extension_unlock(rel);
-		sift_fsm_ctx_close(&c);
 	}
 	PG_END_TRY();
 	*out = (SiftExtent) {.start = eof,.nblocks = want_blocks};
@@ -166,7 +192,7 @@ sift_bulk_run_begin(Relation rel, const SiftExtent *ext, int next)
 	SiftExtent *fresh;
 	int			nfresh;
 
-	if (next <= 0 || RelationUsesLocalBuffers(rel) || !sift_maint_file_is_new(rel))
+	if (next <= 0 || !sift_bulk_run_eligible(rel))
 		return NULL;
 	fresh = palloc(next * sizeof(SiftExtent));
 	nfresh = extend_run_extents(rel, ext, next, fresh);
@@ -217,7 +243,20 @@ void
 sift_bulk_run_abort(SiftBulkRun *run)
 {
 	if (run->written)
-		smgr_bulk_finish(run->state);
+	{
+		MemoryContext volatile old = CurrentMemoryContext;
+
+		PG_TRY();
+		{
+			smgr_bulk_finish(run->state);
+		}
+		PG_CATCH();
+		{
+			MemoryContextSwitchTo(old);
+			FlushErrorState();
+		}
+		PG_END_TRY();
+	}
 	pfree(run->fresh);
 	pfree(run);
 }

@@ -395,6 +395,8 @@ typedef struct SiftPreaggShare
 
 /* budget: the one the part shares with the parts written before it (NULL: its own) */
 extern SiftPreaggBuild *sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBudget *budget);
+/* Grow the per-cube granule directory capacity when a streaming part exceeds its initial granule estimate. */
+extern void sift_preagg_v2_grow(SiftPreaggBuild *b, uint32 new_ng);
 /* The granule g: its columns (nrows rows), the dictionaries of the part per column and its bytes. True when every cube holds it; false when one left it out (the caller marks SIFT_GDESC_PREAGG_SKIP) */
 extern bool sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes);
 /* The section, palloc'd in the context the build was begun in */

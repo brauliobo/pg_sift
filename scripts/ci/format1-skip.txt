@@ -30,7 +30,7 @@ installcheck-col/f2/delete_wal
 installcheck-col/f2/deep_compress installcheck-col/f2/default_nan_scan installcheck-col/f2/delta_chain
 installcheck-col/f2/delta_key_presence installcheck-col/f2/delta_pred_prune installcheck-col/f2/delta_pull_sink
 installcheck-col/f2/delta_unnest_pull installcheck-col/f2/diag_o1_stats installcheck-col/f2/dv_delta_chunks installcheck-col/f2/ext_safety
-installcheck-col/f2/float_zones installcheck-col/f2/flush_slab_turnover installcheck-col/f2/framed_chunks
+installcheck-col/f2/build_regress installcheck-col/f2/float_zones installcheck-col/f2/flush_slab_turnover installcheck-col/f2/framed_chunks
 installcheck-col/f2/fsm installcheck-col/f2/heapref_l0_wal installcheck-col/f2/hybrid_compact_and_lockfree_del installcheck-col/f2/iin_key_exact
 installcheck-col/f2/index_format_compat
 installcheck-col/f2/index_stats installcheck-col/f2/inspect_sql installcheck-col/f2/inval_truncate

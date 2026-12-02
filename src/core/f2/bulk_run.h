@@ -15,6 +15,8 @@
  */
 typedef struct SiftBulkRun SiftBulkRun;
 
+extern Oid	sift_bulk_run_set_building(Oid relid);
+extern bool sift_bulk_run_eligible(Relation rel);
 extern SiftBulkRun *sift_bulk_run_begin(Relation rel, const SiftExtent *ext, int next);
 extern SiftBulkRun *sift_bulk_run_start_fresh(Relation rel, const SiftExtent *ext, int next);
 extern bool sift_bulk_run_fresh(const SiftBulkRun *run, BlockNumber blk);

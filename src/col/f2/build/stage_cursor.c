@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include <math.h>
 #include "access/transam.h"
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
@@ -29,14 +30,54 @@ sift_stage_group_parents(MemoryContext cx, const SiftPartSpec *spec)
 	return is_grp;
 }
 
+static void
+cursor_free_ovf(StageSliceCursor *cur)
+{
+	StageScratchSlab *slab = cur->scratch_ovf;
+
+	while (slab != NULL)
+	{
+		StageScratchSlab *next = slab->next;
+
+		pfree(slab);
+		slab = next;
+	}
+	cur->scratch_ovf = NULL;
+	cur->scratch_ovf_bytes = 0;
+}
+
 static void *
 cursor_arena_alloc(StageSliceCursor *cur, Size bytes)
 {
-	void	   *ptr = cur->scratch_buf + cur->scratch_used;
+	Size		need = MAXALIGN(bytes);
 
-	cur->scratch_used += MAXALIGN(bytes);
-	SIFT_INVARIANT(cur->scratch_used <= cur->scratch_cap, "sift: staged cursor scratch overflow");
-	return ptr;
+	if (cur->scratch_used + need <= cur->scratch_cap)
+	{
+		void	   *ptr = cur->scratch_buf + cur->scratch_used;
+
+		cur->scratch_used += need;
+		return ptr;
+	}
+	/* Overflow into chained slab without invalidating pointers already issued for this chunk */
+	if (cur->scratch_ovf == NULL || cur->scratch_ovf->used + need > cur->scratch_ovf->cap)
+	{
+		Size		slab_cap = Max(need, Max((Size) 65536, cur->scratch_cap / 2));
+		StageScratchSlab *slab;
+
+		/* check-memory: allow bounded to decoded arrays of one 256 KiB chunk */
+		slab = MemoryContextAllocHuge(GetMemoryChunkContext(cur), offsetof(StageScratchSlab, data) + slab_cap);
+		slab->next = cur->scratch_ovf;
+		slab->cap = slab_cap;
+		slab->used = 0;
+		cur->scratch_ovf = slab;
+	}
+	{
+		void	   *ptr = cur->scratch_ovf->data + cur->scratch_ovf->used;
+
+		cur->scratch_ovf->used += need;
+		cur->scratch_ovf_bytes += need;
+		return ptr;
+	}
 }
 
 static void
@@ -395,13 +436,20 @@ load_chunk(StageSliceCursor *cur)
 
 	end = p + hdr.raw_len;
 	nrows = hdr.nrows;
-	need_scratch = MAXALIGN((Size) cur->spec->ncols * sizeof(StageColView)) +
-		MAXALIGN((Size) nrows * SIFT_BOUND_BYTES) +
-		MAXALIGN((Size) nrows * sizeof(uint64)) +
-		MAXALIGN((Size) nrows * sizeof(uint32)) * 2 +
-		(Size) cur->spec->ncols * (MAXALIGN((Size) (nrows + 1) * sizeof(uint32)) +
-								   MAXALIGN((Size) nrows * 16) + 64) +
-		(cur->spec->parent != NULL ? (Size) hdr.raw_len * 2 : 0) + 512;
+	{
+		Size		prev_demand = cur->scratch_used + cur->scratch_ovf_bytes;
+
+		cursor_free_ovf(cur);
+		need_scratch = MAXALIGN((Size) cur->spec->ncols * sizeof(StageColView)) +
+			MAXALIGN((Size) nrows * SIFT_BOUND_BYTES) +
+			MAXALIGN((Size) nrows * sizeof(uint64)) +
+			MAXALIGN((Size) nrows * sizeof(uint32)) * 2 +
+			MAXALIGN((Size) hdr.ndels * sizeof(SiftF2StageDel)) +
+			(Size) cur->spec->ncols * (MAXALIGN((Size) (nrows + 1) * sizeof(uint32)) +
+									   MAXALIGN((Size) nrows * 24) + 64) +
+			(cur->spec->parent != NULL ? (Size) hdr.raw_len * 2 : 0) + 512;
+		need_scratch = Max(need_scratch, prev_demand);
+	}
 	if (need_scratch > cur->scratch_cap)
 	{
 		cur->scratch_cap = Max(need_scratch, cur->scratch_cap * 2);
@@ -592,6 +640,7 @@ sift_f2_stage_cursor_close(StageSliceCursor *cur)
 		pfree(cur->comp_buf);
 	if (cur->raw_buf != NULL)
 		pfree(cur->raw_buf);
+	cursor_free_ovf(cur);
 	if (cur->scratch_buf != NULL)
 		pfree(cur->scratch_buf);
 	if (cur->chunk_hdrs != NULL)
@@ -608,7 +657,16 @@ cursor_cmp_col(const StageSliceCursor *a, uint32 ra, const StageSliceCursor *b, 
 	if (a->spec->kinds[c] == SIFT_CELL_INT)
 		return ca->i[ra] < cb->i[rb] ? -1 : ca->i[ra] > cb->i[rb];
 	if (a->spec->kinds[c] == SIFT_CELL_F8)
-		return ca->f[ra] < cb->f[rb] ? -1 : ca->f[ra] > cb->f[rb];
+	{
+		double		va = ca->f[ra];
+		double		vb = cb->f[rb];
+
+		if (isnan(va))
+			return isnan(vb) ? 0 : 1;
+		if (isnan(vb))
+			return -1;
+		return va < vb ? -1 : va > vb;
+	}
 	{
 		int			m = memcmp(ca->s[ra], cb->s[rb], Min(ca->slen[ra], cb->slen[rb]));
 
