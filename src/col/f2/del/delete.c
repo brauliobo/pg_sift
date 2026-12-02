@@ -955,9 +955,11 @@ sift_del_route(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPend
 	{
 		int			pages = sift_pend_del_append(rel, part_id, key_lo, recs, n);
 		bool		forced = pages >= 4 * SIFT_PEND_DEL_FOLD_PAGES;
+		bool		watchdog = pages >= 2 * SIFT_PEND_DEL_FOLD_PAGES;
 
 		if ((forced || (pages >= SIFT_PEND_DEL_FOLD_PAGES && sift_pend_del_foldable(rel, part_id, key_lo))) &&
-			(forced || !sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, part_id)))
+			(forced || !(watchdog ? sift_f2_maint_wake(rel, SIFT_MK_PEND_DEL_FOLD, part_id) :
+						 sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, part_id))))
 			(void) sift_del_bulk(rel, part_id, key_lo, NULL, 0, true, spec);
 	}
 	note_dead(rel, part_id, key_lo);

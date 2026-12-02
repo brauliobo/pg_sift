@@ -55,6 +55,8 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_LEASE_US			(30 * USECS_PER_SEC)
 #define SIFT_MAINT_BUSY_US			(500 * 1000)
 #define SIFT_MAINT_BACKOFF_MAX_MS	3600000
+#define SIFT_MAINT_L0_BACKOFF_MAX_MS 30000
+#define SIFT_MAINT_L0_WATCHDOG_HITS	16
 #define SIFT_MAINT_IDLE_NAPS		2
 #define SIFT_MAINT_DEFER_US			(5 * USECS_PER_SEC)
 #define SIFT_MAINT_TIER_DEFAULT		(-1)
@@ -79,6 +81,7 @@ typedef enum SiftMaintKind
 	SIFT_MK_SPLIT_PART,
 	SIFT_MK_MERGE_PART,
 	SIFT_MK_TAIL_SHRINK,
+	SIFT_MK_TRACK_SEAL,
 	SIFT_MK_N
 } SiftMaintKind;
 
@@ -144,6 +147,7 @@ typedef struct SiftMaintReq
 	int			tier;			/* SIFT_MAINT_TIER_DEFAULT: the tier of the kind */
 	uint32		urgency;		/* points above the floor of the tier, the heat of the relation scales them in P1 */
 	uint64		part_id;		/* 0: the whole relation */
+	bool		wake_backoff;	/* watchdog: clear active backoff on a queued L0 drain slot and wake now */
 } SiftMaintReq;
 
 typedef struct SiftMaintClaim
@@ -183,7 +187,8 @@ typedef struct SiftMaintSlot
 	uint64		done;
 	uint64		total;
 	uint64		bytes_written;
-	uint8		pad1[32];
+	uint32		backoff_hits;	/* coalesced L0 drain requests while backed off */
+	uint8		pad1[28];
 } SiftMaintSlot;
 
 typedef struct SiftMaintWorkerSlot
@@ -430,10 +435,17 @@ sift_maint_part_parallel(SiftMaintKind kind, uint64 part_id)
 	return part_id != 0 && (kind == SIFT_MK_SLAB_FLUSH || kind == SIFT_MK_PEND_DEL_FOLD || kind == SIFT_MK_COMPACT_PART);
 }
 
+static inline bool
+sift_maint_is_l0_drain(SiftMaintKind kind)
+{
+	return kind == SIFT_MK_SLAB_FLUSH || kind == SIFT_MK_PEND_DEL_FOLD;
+}
+
 extern void sift_maint_unclaim(SiftMaintShmem *m, SiftMaintSlot *s);
 extern void sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before);
 extern void sift_maint_worker_free(SiftMaintShmem *m, int w);
 extern TimestampTz sift_maint_backoff_us(const SiftMaintShmem *m, uint32 failures);
+extern TimestampTz sift_maint_kind_backoff_us(const SiftMaintShmem *m, SiftMaintKind kind, uint32 failures);
 /* Enqueue, then start or wake what drains it as the mode says */
 extern SiftMaintEnq sift_maint_request(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, const SiftMaintReq *req);
 

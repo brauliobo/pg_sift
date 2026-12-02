@@ -18,6 +18,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/page_io.h"
+#include "core/popcount.h"
 #include "core/horizon.h"
 #include "core/xid_cache.h"
 #endif
@@ -651,6 +652,123 @@ sift_dv_refresh_desc(Relation rel, SiftPartDesc *d)
 		((h->flags & SIFT_DV_FLAG_ALL_SETTLED) ? SIFT_PART_FLAG_DV_SETTLED : 0);
 	UnlockReleaseBuffer(buf);
 	return len;
+}
+
+static uint32
+count_bits(const uint64 *bits, uint32 ngranules)
+{
+	uint32		n = 0;
+
+	for (uint32 w = 0; w < (ngranules + 63) / 64; w++)
+		n += sift_pc64(bits[w]);
+	return n;
+}
+
+uint32
+sift_dv_dirty_granules(Relation rel, const SiftPartDesc *d, const uint16 *granule_rows, uint32 ngranules, uint64 *dirty_bits)
+{
+	Buffer		buf;
+	const char *bytes;
+	const SiftDvHeaderData *h;
+	uint32		ng;
+	uint64	   *bits = dirty_bits;
+	bool		own = false;
+
+	if (d->dv_blk == InvalidBlockNumber)
+		return 0;
+	buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_SHARE);
+	bytes = (const char *) DV_HDR(BufferGetPage(buf));
+	h = (const SiftDvHeaderData *) bytes;
+	ng = ngranules > 0 ? ngranules : h->ngranules;
+	if (dirty_bits == NULL && (h->flags & SIFT_DV_FLAG_DELTA_TAIL) == 0)
+	{
+		uint32		ndirty = h->ndirty_granules;
+
+		UnlockReleaseBuffer(buf);
+		return ndirty;
+	}
+	if (d->dv_nblocks > 1)
+	{
+		SiftDv	   *dv;
+		uint32		ndirty = h->ndirty_granules;
+
+		UnlockReleaseBuffer(buf);
+		if (granule_rows == NULL)
+			return ndirty;
+		dv = sift_dv_read(rel, d, 0, granule_rows);
+		if (dv == NULL)
+			return 0;
+		for (int i = 0; i < dv->ndirty; i++)
+		{
+			if (dirty_bits != NULL && dv->gran[i].granule_id < ng)
+				dirty_bits[dv->gran[i].granule_id >> 6] |= UINT64CONST(1) << (dv->gran[i].granule_id & 63);
+			sift_dv_gran_free(&dv->gran[i]);
+		}
+		ndirty = (uint32) dv->ndirty;
+		pfree(dv->gran);
+		pfree(dv);
+		return ndirty;
+	}
+	if (bits == NULL)
+	{
+		bits = palloc0(((ng + 63) / 64) * sizeof(uint64));
+		own = true;
+	}
+	{
+		const SiftDvGranuleEntry *ent = (const SiftDvGranuleEntry *) (bytes + sizeof(SiftDvHeaderData));
+		uint32		end = Min(h->stream_len, (uint32) SIFT_PAGE_PAYLOAD);
+		uint32		base_end = (h->flags & SIFT_DV_FLAG_DELTA_TAIL) ? Min(h->pad, end) : end;
+		uint32		max_ent = (base_end >= sizeof(SiftDvHeaderData)) ? (base_end - sizeof(SiftDvHeaderData)) / sizeof(SiftDvGranuleEntry) : 0;
+		uint32		nent = Min(h->ndirty_granules, max_ent);
+
+		for (uint32 i = 0; i < nent; i++)
+			if (ent[i].granule_id < ng)
+				bits[ent[i].granule_id >> 6] |= UINT64CONST(1) << (ent[i].granule_id & 63);
+		if ((h->flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 && h->pad >= sizeof(SiftDvHeaderData))
+		{
+			uint32		pos = h->pad;
+
+			while (pos + sizeof(uint16) <= end)
+			{
+				uint16		magic;
+				uint32		gid = UINT32_MAX,
+							need = 0;
+
+				memcpy(&magic, bytes + pos, sizeof(magic));
+				if (magic == SIFT_DV_DELTA_MAGIC && pos + sizeof(SiftDvDeltaChunkHdr) <= end)
+				{
+					SiftDvDeltaChunkHdr c;
+
+					memcpy(&c, bytes + pos, sizeof(c));
+					gid = c.granule_id;
+					need = SIFT_DV_CHUNK_BYTES(c.nmarks);
+				}
+				else if (magic == SIFT_DV_DELTA_MAGIC32 && pos + sizeof(SiftDvDeltaChunkHdr32) <= end)
+				{
+					SiftDvDeltaChunkHdr32 c;
+
+					memcpy(&c, bytes + pos, sizeof(c));
+					gid = c.granule_id;
+					need = SIFT_DV_CHUNK32_BYTES(c.nmarks);
+				}
+				else
+					break;
+				if (need == 0 || pos + need > end)
+					break;
+				if (gid < ng)
+					bits[gid >> 6] |= UINT64CONST(1) << (gid & 63);
+				pos += need;
+			}
+		}
+	}
+	UnlockReleaseBuffer(buf);
+	{
+		uint32		res = count_bits(bits, ng);
+
+		if (own)
+			pfree(bits);
+		return res;
+	}
 }
 
 #define SIFT_DV_CONSOLIDATE_TAIL_BYTES	1024

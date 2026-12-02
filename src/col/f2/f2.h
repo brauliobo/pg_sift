@@ -13,11 +13,13 @@
 #include "access/genam.h"
 #include "access/relscan.h"
 #include "commands/trigger.h"
+#include "datatype/timestamp.h"
 #include "nodes/tidbitmap.h"
 
 #include "col/am.h"
 #include "col/am/format_ops.h"
 #include "col/f2/meta.h"
+#include "core/maint/sched.h"
 #include "core/scan_types.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/rowbuf/rowbuf.h"
@@ -82,6 +84,8 @@ extern void sift_f2_track_install(Relation heap, Relation index, bool concurrent
 
 /* The build, which holds the writers out and left the trigger in place, tells the index that every delete from now on reaches it; a concurrent build never does */
 extern void sift_f2_track_seal(Relation heap, Relation index);
+extern SiftMaintStep sift_f2_track_seal_step(Relation index, bool allow_rearm, TimestampTz enqueued_at);
+extern void sift_f2_track_probe_heap(Relation rel, Relation heap);
 extern void sift_f2_track_state(Relation index, bool *triggers, bool *heard);
 
 /* Is every delete the snapshot sees committed in the deletion vectors and pending deletes of the index (SiftColFormatOps.deletes_heard) */

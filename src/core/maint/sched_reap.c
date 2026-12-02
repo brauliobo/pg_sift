@@ -25,7 +25,7 @@ release_pid_locked(SiftMaintShmem *m, const SiftMaintHost *host, int pid, bool f
 			s->failures++;
 			s->crashes++;
 		}
-		sift_maint_requeue(m, s, failed ? now + sift_maint_backoff_us(m, s->failures) : 0);
+		sift_maint_requeue(m, s, failed ? now + sift_maint_kind_backoff_us(m, (SiftMaintKind) s->kind, s->failures) : 0);
 		m->stats.reclaimed++;
 		n++;
 	}
@@ -137,7 +137,7 @@ reap_dead(SiftMaintShmem *m, TimestampTz now, const Pids *dead, const Owners *o)
 			sift_maint_unclaim(m, s);
 			s->failures++;
 			s->crashes++;
-			sift_maint_requeue(m, s, now + sift_maint_backoff_us(m, s->failures));
+			sift_maint_requeue(m, s, now + sift_maint_kind_backoff_us(m, (SiftMaintKind) s->kind, s->failures));
 			m->stats.reclaimed++;
 			n++;
 		}

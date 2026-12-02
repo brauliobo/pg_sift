@@ -128,6 +128,8 @@ extern SiftColMetaPageData sift_col_meta_read(Relation rel);
 
 /* Records (heard) or ends (!heard) the word of the build that every delete is told to the index: the identity of its trigger and its transaction; one generic WAL record */
 extern void sift_col_meta_set_heard(Relation rel, bool heard, uint32 witness, TransactionId xid);
+/* Records that every pre-trigger dead row of the index has been probed against the heap (validate_index or online track seal) */
+extern void sift_col_meta_set_probed(Relation rel);
 
 /* The metapage and the partition entries its inline summary keeps, in one read of block 0; *inline_entries is NULL, *n 0, when it keeps none */
 extern SiftColMetaPageData sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n);

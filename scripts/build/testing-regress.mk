@@ -440,6 +440,7 @@ TESTING_REGRESS += col/f2/tiering
 TESTING_REGRESS += col/f2/tiering_ttl
 TESTING_REGRESS += col/f2/time_dirty_window
 TESTING_REGRESS += col/f2/topn_tied_first_key
+TESTING_REGRESS += col/f2/track_seal_and_dirty_granules
 TESTING_REGRESS += col/f2/trunc_caches
 TESTING_REGRESS += col/f2/unique_parts_cache_thrash
 TESTING_REGRESS += col/f2/unique_slab_turnover

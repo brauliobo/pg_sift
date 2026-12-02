@@ -31,6 +31,7 @@ extern SiftMaintStep sift_f2_maint_step(Relation rel, const SiftMaintClaim *clai
 
 /* Asks the queue for the kind of work (part_id 0: the whole relation); false when there is no queue (the caller does the work), as for a temporary relation, which no other process can open */
 extern bool sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id);
+extern bool sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id);
 
 /*
  * A write or a read that finds a partition with SIFT_COMPACT_L0_FANOUT level-0 parts or more asks for their compaction: nothing waits for a VACUUM, which an append-only table never gets.

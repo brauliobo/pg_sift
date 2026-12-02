@@ -34,6 +34,7 @@
 #include "core/maint/maint.h"
 #include "core/maint/int.h"
 #include "core/maint/pacer.h"
+#include "core/maint/sched.h"
 #include "core/ops.h"
 #include "core/progress.h"
 #include "core/quarantine/quarantine.h"
@@ -277,20 +278,33 @@ sift_maint_replace(Relation index, SiftWriteTarget *wt, const uint64 *old, int n
 	sift_maint_replace_n(index, wt, old, nold, neu, neu ? 1 : 0, release, nrelease, what, start, docs);
 }
 
+static int64
+kind_backoff_ms(const SiftMetaPageData *meta, bool p0_drain)
+{
+	uint32		failures = meta->flags & SIFT_META_FAILURES_MASK;
+	int64		cap = p0_drain ? SIFT_MAINT_L0_BACKOFF_MAX_MS : BACKOFF_MAX_MS;
+
+	return Min((int64) sift_maintenance_naptime << Min(failures, 20), cap);
+}
+
 int64
 backoff_ms(const SiftMetaPageData *meta)
 {
-	uint32		failures = meta->flags & SIFT_META_FAILURES_MASK;
-
-	return Min((int64) sift_maintenance_naptime << Min(failures, 20), BACKOFF_MAX_MS);
+	return kind_backoff_ms(meta, false);
 }
 
-/* Failed steps double the time before the next one is attempted in the background, up to an hour */
+/* Failed steps double the time before the next one is attempted in the background, up to an hour (30 s for P0 drain) */
+static bool
+in_kind_backoff(const SiftMetaPageData *meta, bool p0_drain)
+{
+	return (meta->flags & SIFT_META_FAILURES_MASK) != 0 &&
+		GetCurrentTimestamp() - meta->maint_requested_at < kind_backoff_ms(meta, p0_drain) * INT64CONST(1000);
+}
+
 bool
 in_backoff(const SiftMetaPageData *meta)
 {
-	return (meta->flags & SIFT_META_FAILURES_MASK) != 0 &&
-		GetCurrentTimestamp() - meta->maint_requested_at < backoff_ms(meta) * INT64CONST(1000);
+	return in_kind_backoff(meta, false);
 }
 
 static bool make_room_locked(const SiftMaintOps *ops, Relation index);
@@ -634,12 +648,14 @@ sift_maint_request_worker(Relation index, SiftWorkerKind kind)
 	SiftDirSnapshot *snap;
 	TimestampTz now = GetCurrentTimestamp();
 	bool		stays = sift_worker_stays(kind);
+	bool		p0 = kind == SIFT_WK_COL_READ_PROMOTE || kind == SIFT_WK_BM25_READ_PROMOTE || kind == SIFT_WK_TBL_SETTLE;
 	bool		started;
 
 	if (stays && stay_alive(RelationGetRelid(index), kind))
 		return false;
 	snap = sift_dir_read(index);
-	started = (stays ? !in_backoff(&snap->meta) : now - snap->meta.maint_requested_at >= backoff_ms(&snap->meta) * INT64CONST(1000)) && !sift_index_out(index, snap->meta.flags);
+	started = (stays || p0 ? !in_kind_backoff(&snap->meta, p0) : now - snap->meta.maint_requested_at >= backoff_ms(&snap->meta) * INT64CONST(1000)) &&
+		!sift_index_out(index, snap->meta.flags);
 	pfree(snap);
 	if (!started)
 		return false;

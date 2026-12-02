@@ -459,22 +459,35 @@ chain_takes(Relation rel, uint64 part_id, BlockNumber tail, uint32 n)
 }
 
 /* A chain that has reached a limit is sealed, as a chain of batches is: the next write finds it so and writes a part. The record is opened only for a tail that is full */
-static void
+static bool
 seal_if_full(Relation rel, uint64 part_id, BlockNumber tail)
 {
-	Buffer		buf = sift_blk_read(rel, tail, BUFFER_LOCK_EXCLUSIVE);
+	Buffer		buf = sift_blk_read(rel, tail, BUFFER_LOCK_SHARE);
 	const SiftL0SlabPageData *sl = (const SiftL0SlabPageData *) SiftPageGetData(BufferGetPage(buf));
+	uint32		flush_rows = (uint32) sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS);
+	bool		full,
+				watchdog;
 	SiftXlog	x;
 
 	sift_page_expect(rel, BufferGetPage(buf), tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
-	if (sl->chain_rows < sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) && sl->chain_pages < SIFT_L0_HEAPREF_MAX_PAGES)
+	full = sl->chain_rows >= flush_rows || sl->chain_pages >= SIFT_L0_HEAPREF_MAX_PAGES;
+	watchdog = full || sl->chain_rows >= flush_rows / 2 || sl->chain_pages >= SIFT_L0_HEAPREF_MAX_PAGES / 2 ||
+		(sl->flags & SIFT_L0_SLAB_SEALED) != 0;
+	UnlockReleaseBuffer(buf);
+	if (!full)
+		return watchdog;
+	buf = sift_blk_read(rel, tail, BUFFER_LOCK_EXCLUSIVE);
+	sl = (const SiftL0SlabPageData *) SiftPageGetData(BufferGetPage(buf));
+	sift_page_expect(rel, BufferGetPage(buf), tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
+	if (sl->chain_rows < flush_rows && sl->chain_pages < SIFT_L0_HEAPREF_MAX_PAGES)
 	{
 		UnlockReleaseBuffer(buf);
-		return;
+		return watchdog;
 	}
 	x = sift_xlog_start(rel);
 	sift_l0_href_seal(sift_xlog_register(&x, buf, 0));
 	sift_xlog_done(&x);
+	return true;
 }
 
 SiftL0Append
@@ -549,10 +562,13 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 		if (tail != head)
 			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = tail});
 	}
-	seal_if_full(rel, part_id, tail);
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-	if (first)
-		sift_l0_slab_request_flush(rel, part_id);
+	{
+		bool		watchdog = seal_if_full(rel, part_id, tail);
+
+		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		if (first || watchdog)
+			sift_l0_slab_request_flush_ex(rel, part_id, watchdog);
+	}
 	return SIFT_L0_APPENDED;
 }
 

@@ -18,12 +18,15 @@
 #include "executor/executor.h"
 #include "miscadmin.h"
 #include "storage/bufmgr.h"
+#include "storage/lmgr.h"
+#include "storage/procarray.h"
 #include "storage/sinval.h"
 #include "utils/hsearch.h"
 #include "utils/inval.h"
 #include "utils/memutils.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
+#include "utils/timestamp.h"
 
 #include "col/f2/meta.h"
 #include "col/f2/f2.h"
@@ -31,9 +34,11 @@
 #include "col/f2/journal.h"
 #include "col/track_hear.h"
 #include "col/f2/l0/stage.h"
+#include "col/f2/vacuum/run.h"
 #include "core/dispatch.h"
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
+#include "core/sift.h"
 #include "core/visibility/visibility.h"
 #include "core/ring.h"
 
@@ -504,6 +509,82 @@ sift_f2_track_seal(Relation heap, Relation index)
 }
 
 /*
+ * Advances and seals DELETES_HEARD online once the trigger is whole, older writers and snapshots from before the trigger have cleared, and any pre-trigger dead rows have been probed against
+ * the heap. Caller already holds ShareUpdateExclusiveLock on heap and index (never AccessExclusiveLock).
+ */
+SiftMaintStep
+sift_f2_track_seal_step(Relation index, bool allow_rearm, TimestampTz enqueued_at)
+{
+	Relation	heap;
+	SiftColMetaPageData m;
+	uint32		witness;
+	TransactionId oldest_active;
+
+	if (index->rd_rel->relkind != RELKIND_INDEX || !sift_col_track_on(index) || !index->rd_index->indisready)
+		return SIFT_MSTEP_DONE;
+	/* CIC validation commits before Phase 4 marks the index valid; wait briefly for Phase 4 rather than dropping the job. */
+	if (!index->rd_index->indisvalid)
+		return enqueued_at != 0 && GetCurrentTimestamp() - enqueued_at < INT64CONST(60) * USECS_PER_SEC ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DONE;
+	heap = try_table_open(index->rd_index->indrelid, NoLock);
+	if (heap == NULL)
+		return SIFT_MSTEP_GONE;
+	if (sift_col_track_deaf(heap) != NULL)
+	{
+		table_close(heap, NoLock);
+		return SIFT_MSTEP_DONE;
+	}
+	if (!trigger_whole(heap, index, &witness))
+	{
+		HearPlan	plan;
+
+		if (!allow_rearm)
+		{
+			table_close(heap, NoLock);
+			return SIFT_MSTEP_DONE;
+		}
+		plan = sift_col_hear_plan(heap, index, sift_col_hear_find(index, true));
+		if (plan.bad || sift_col_hear_plan_empty(&plan) ||
+			!ConditionalLockRelationOid(RelationGetRelid(heap), ShareRowExclusiveLock))
+		{
+			bool		busy = !plan.bad && !sift_col_hear_plan_empty(&plan);
+
+			table_close(heap, NoLock);
+			return busy ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DONE;
+		}
+		if (!sift_col_hear_apply(heap, index, &plan))
+		{
+			table_close(heap, NoLock);
+			return SIFT_MSTEP_BUSY;
+		}
+		CommandCounterIncrement();
+		if (sift_col_meta_read(index).state_flags & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED))
+			sift_col_meta_set_heard(index, false, 0, InvalidTransactionId);
+		table_close(heap, NoLock);
+		return SIFT_MSTEP_MORE;
+	}
+	m = sift_col_meta_read(index);
+	if ((m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && m.track_witness == witness)
+	{
+		table_close(heap, NoLock);
+		return SIFT_MSTEP_DONE;
+	}
+	oldest_active = GetOldestNonRemovableTransactionId(heap);
+	if (TransactionIdIsNormal(witness) && !TransactionIdPrecedes(witness, oldest_active))
+	{
+		table_close(heap, NoLock);
+		return SIFT_MSTEP_BUSY;
+	}
+	if (!(m.state_flags & SIFT_META_FLAG_TRACK_PROBED))
+	{
+		sift_f2_track_probe_heap(index, heap);
+		sift_col_meta_set_probed(index);
+	}
+	sift_col_meta_set_heard(index, true, witness, GetTopTransactionId());
+	table_close(heap, NoLock);
+	return SIFT_MSTEP_DONE;
+}
+
+/*
  * What the catalogs say of the trigger of an index (the table can be heard, and the identity of the trigger when it is the one the option made): 70,000 instructions of scans of pg_depend,
  * pg_trigger and pg_subscription_rel, and the answer changes with DDL alone, which reaches a backend as a shared invalidation message and counts in SharedInvalidMessageCounter when the backend
  * accepts it. The answer is kept for the counter it was read at, after the backend accepted what is queued (the lock of a table it holds from an earlier statement takes none), and not at all
@@ -545,17 +626,41 @@ trigger_state(Relation heap, Relation index, uint32 *witness)
  * A read of a snapshot may leave the heap out when the index was told of every delete: the build vouched for it and ended before the snapshot, the trigger is still the one it left, no statement
  * of this transaction has ended versions of the table that the trigger has not heard (AfterTriggerPendingOnRel), and the snapshot is an MVCC one that no predicate lock follows.
  */
+static void
+track_seal_ask(Relation index, Relation heap)
+{
+	static Oid	asked = InvalidOid;
+	static TimestampTz asked_at = 0;
+	TimestampTz now;
+
+	if (!sift_async_maintenance || !IsUnderPostmaster || IsParallelWorker() || RecoveryInProgress() ||
+		index->rd_rel->relpersistence == RELPERSISTENCE_TEMP || !index->rd_index->indisvalid ||
+		!sift_col_track_on(index) || !sift_maint_here_available() || sift_col_track_deaf(heap) != NULL)
+		return;
+	now = GetCurrentTimestamp();
+	if (asked == RelationGetRelid(index) && now - asked_at < (int64) sift_maintenance_naptime * 1000)
+		return;
+	asked = RelationGetRelid(index);
+	asked_at = now;
+	(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(index),
+									 .kind = SIFT_MK_TRACK_SEAL,.tier = SIFT_MAINT_TIER_DEFAULT});
+}
+
 bool
 sift_f2_deletes_heard(Relation index, Relation heap, Snapshot snap)
 {
 	SiftColMetaPageData m;
 	uint32		witness;
+	bool		heard;
 
 	if (snap->snapshot_type != SNAPSHOT_MVCC || IsolationIsSerializable())
 		return false;
 	m = sift_col_meta_read(index);
-	return (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && TransactionIdIsNormal(m.track_xid) && TransactionIdPrecedes(m.track_xid, snap->xmin) &&
+	heard = (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && TransactionIdIsNormal(m.track_xid) && TransactionIdPrecedes(m.track_xid, snap->xmin) &&
 		!AfterTriggerPendingOnRel(RelationGetRelid(heap)) && !sift_quarantine_skips(index, SIFT_SKIP_WRITE) && trigger_state(heap, index, &witness) && witness == m.track_witness;
+	if (!heard && (!(m.state_flags & SIFT_META_FLAG_DELETES_HEARD) || (trigger_state(heap, index, &witness) && witness != m.track_witness)))
+		track_seal_ask(index, heap);
+	return heard;
 }
 
 /* sift.col_tracking: whether the trigger is the one the option made, and whether the word of the build that every delete reaches the index still holds for it */
@@ -591,9 +696,13 @@ void
 sift_f2_track_reconcile(Relation index)
 {
 	Relation	heap;
+	uint32		witness;
+	SiftColMetaPageData m;
 
 	if (!sift_col_track_on(index))
 	{
+		if (sift_col_meta_read(index).state_flags & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED))
+			sift_col_meta_set_heard(index, false, 0, InvalidTransactionId);
 		if (sift_col_hear_find(index, false) == NIL)
 			return;
 		heap = open_heap_briefly(index, AccessExclusiveLock);
@@ -603,5 +712,13 @@ sift_f2_track_reconcile(Relation index)
 	}
 	heap = open_heap_briefly(index, ShareRowExclusiveLock);
 	sift_f2_track_install(heap, index, false);
+	m = sift_col_meta_read(index);
+	if (!((m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && trigger_whole(heap, index, &witness) &&
+		  witness == m.track_witness && sift_col_track_deaf(heap) == NULL))
+	{
+		if (m.state_flags & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED))
+			sift_col_meta_set_heard(index, false, 0, InvalidTransactionId);
+		(void) sift_f2_maint_request(index, SIFT_MK_TRACK_SEAL, 0);
+	}
 	table_close(heap, NoLock);
 }
