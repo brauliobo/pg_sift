@@ -300,6 +300,7 @@ route_open_chunked(Relation rel, const SiftPart *part, SiftScopeMeta *m, RouteSc
 static void
 route_slot_drop(RouteMetaSlot *slot)
 {
+	sift_scope_meta_close(&slot->meta);
 	if (slot->cx != NULL)
 		sift_cache_delete_context(slot->cx);
 	*slot = (RouteMetaSlot) {0};
@@ -400,6 +401,8 @@ route_meta_acquire(Relation rel, const SiftManifestScopeRef *ref, RouteMetaSlot 
 			slot->used = sift_cache_tick();
 			if (slot->reader != NULL)
 				slot->reader->rel = rel;
+			if (slot->meta.chunk_rebind != NULL && slot->meta.chunk_reader != NULL)
+				slot->meta.chunk_rebind(slot->meta.chunk_reader, rel);
 			return slot;
 		}
 	}
@@ -456,6 +459,8 @@ route_meta_release(RouteMetaSlot *slot)
 	slot->in_use = false;
 	if (slot->reader != NULL)
 		slot->reader->rel = NULL;
+	if (slot->meta.chunk_rebind != NULL && slot->meta.chunk_reader != NULL)
+		slot->meta.chunk_rebind(slot->meta.chunk_reader, NULL);
 	if (!slot->cached || slot->stale)
 		route_slot_drop(slot);
 }

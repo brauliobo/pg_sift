@@ -347,6 +347,58 @@ check_mixed_em(TCheck *t)
 	tw_free(&w);
 }
 
+/* Parts ordered by partition key rather than part_gen (e.g. after compacting partition 0): max_part_gen must be Max(part_gen), not parts[nparts-1].part_gen */
+static void
+check_max_part_gen(TCheck *t)
+{
+	const TWorldSpec ws = {.nmembers = 90,.maxrows = 30,.long_pct = 2,.granule_rows = 32,.nparts = 3,.months = 3,.nkeys = 6,.keys_per_member = 2,.clustered_pp = true,.nrings = 1};
+	TWorld		w;
+	SiftScopeBuildSpec spec;
+	SiftScopePairMap *pm;
+	SiftScopePartMapEntry parts[3];
+	SiftScopeMergeSrc src[3];
+	SiftScopeMeta metas[3];
+	StringInfoData objs[3];
+	StringInfoData ser,
+				out;
+	SiftScopeMeta s,
+				m;
+	uint64		rgen = 0;
+
+	tw_gen(&w, t, &ws);
+	/* Make parts[0].part_gen strictly larger than parts[last].part_gen */
+	w.part_gen[0] = 500;
+	w.part_gen[1] = 10;
+	w.part_gen[2] = 20;
+	pm = tw_pm(&w);
+	tw_spec(&w, &spec, SIFT_SMETA_CLUSTERED_PP);
+	initStringInfo(&ser);
+	tw_build(&w, &spec, pm, false, &ser, NULL);
+	tw_open(t, &ser, &s);
+	TCHK(t, s.hdr.max_part_gen == 500, "build_end max_part_gen=%llu want 500", (unsigned long long) s.hdr.max_part_gen);
+	TCHK(t, sift_scope_ent_route_gen(&s, &rgen) && rgen == 500, "build_end route max_part_gen=%llu want 500", (unsigned long long) rgen);
+	memset(metas, 0, sizeof(metas));
+	memset(objs, 0, sizeof(objs));
+	for (uint32 p = 0; p < w.nparts; p++)
+	{
+		parts[p] = (SiftScopePartMapEntry) {w.part_gen[p], w.part_base[p], w.part_n[p]};
+		build_parts(&w, &spec, pm, p, p + 1, false, &objs[p]);
+		tw_open(t, &objs[p], &metas[p]);
+		src[p] = (SiftScopeMergeSrc) {&metas[p], w.part_base[p]};
+	}
+	initStringInfo(&out);
+	sift_scope_merge(&(SiftScopeMergeJob) {.spec = &spec,.pm = pm,.parts = parts,.nparts = w.nparts,.src = src,.nsrc = w.nparts}, &out);
+	tw_open(t, &out, &m);
+	TCHK(t, m.hdr.max_part_gen == 500, "merge max_part_gen=%llu want 500", (unsigned long long) m.hdr.max_part_gen);
+	rgen = 0;
+	TCHK(t, sift_scope_ent_route_gen(&m, &rgen) && rgen == 500, "merge route max_part_gen=%llu want 500", (unsigned long long) rgen);
+	sift_scope_meta_close(&m);
+	for (uint32 p = 0; p < w.nparts; p++)
+		sift_scope_meta_close(&metas[p]);
+	sift_scope_meta_close(&s);
+	tw_free(&w);
+}
+
 void
 scope_scenario_merge(TCheck *t)
 {
@@ -381,6 +433,8 @@ scope_scenario_merge(TCheck *t)
 		}
 	reseed(t, base, 99);
 	check_mixed_em(t);
+	reseed(t, base, 100);
+	check_max_part_gen(t);
 	OUTL(t, "merge rounds=%u participants_like_serial=1 parts_like_serial=1", rounds);
 }
 

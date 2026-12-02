@@ -637,6 +637,7 @@ struct SiftScopeMeta
 	const SiftScopeL0SliceEntry *slices;
 	void	   *chunk_reader;	/* non-NULL when opened from chunked Hot/Cold v2 part */
 	void	  (*chunk_close) (void *arg);
+	void	  (*chunk_rebind) (void *arg, void *rel);
 	void	   *hot_pin;		/* pinned entry in cross-query hot LRU cache */
 	void	  (*hot_unpin) (void *pin);
 };

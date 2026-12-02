@@ -190,7 +190,9 @@ sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out)
 	em.hdr = m0->hdr;
 	em.hdr.nparts = job->nparts;
 	em.hdr.total_granules = total;
-	em.hdr.max_part_gen = job->nparts > 0 ? job->parts[job->nparts - 1].part_gen : 0;
+	em.hdr.max_part_gen = 0;
+	for (uint32 i = 0; i < job->nparts; i++)
+		em.hdr.max_part_gen = Max(em.hdr.max_part_gen, job->parts[i].part_gen);
 	em.hdr.schema_hash = job->spec->schema_hash;
 	em.hdr.meta_epoch = job->spec->meta_epoch;
 	memcpy(em.hdr.stamps, job->spec->stamps, sizeof(em.hdr.stamps));

@@ -177,7 +177,7 @@ sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *
 		*served = exact;
 		return res;
 	}
-	if (sc->nchanged > 0 || p->need_summary_excl || m->hdr.time_leaf < 0 || m->dayblocks.len == 0)
+	if (q->distinct || sc->nchanged > 0 || p->need_summary_excl || m->hdr.time_leaf < 0 || m->dayblocks.len == 0)
 	{
 		*served = false;
 		return false;
@@ -187,9 +187,12 @@ sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *
 	{
 		SiftScopeCubeAcc all;
 		SiftScopeQueryNeeds aq = {.month = SIFT_SCOPE_NO_MONTH,.has_need = qq.has_need,.need = qq.need,.unfiltered_excl = qq.unfiltered_excl};
+		bool		has_all = sift_f2_scope_key_cube(sc, key, &aq, &all, &exact);
 
-		if (!sift_f2_scope_key_cube(sc, key, &aq, &all, &exact) || !all.has_time)
+		if (!has_all || !all.has_time)
 		{
+			if (has_all)
+				sift_scube_free(&all);
 			*served = exact;
 			return false;
 		}

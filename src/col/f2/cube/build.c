@@ -467,9 +467,16 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 			key_ensure_l1_excl(b, k);
 			sift_scube_merge(&k->l1_excl_all, gc.all, gc.map);
 			if (has_time(b) && gc.months != NULL)
+			{
 				sift_smonth_merge(&k->l1_excl_months, b->spec.shape, gc.months, gc.map);
+				months_note(k, gc.months, k->narrivals);
+			}
 			if (has_time(b) && gc.days != NULL)
+			{
 				sift_sday_merge(&k->l1_excl_days, b->spec.shape, gc.days, gc.map);
+				if (gc.months == NULL)
+					months_note_days(k, gc.days, k->narrivals);
+			}
 		}
 		else
 		{
@@ -519,7 +526,7 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 				}
 				tail_offer(b, k, r, tail[r], nt[r], gidx, all_excl);
 			}
-		ref_append(k, gidx, SIFT_SCOPE_PURE_GRANULE);
+		ref_append(k, gidx, all_excl ? SIFT_SCOPE_INLINE_SCAN : SIFT_SCOPE_PURE_GRANULE);
 		close_ref(b, k);
 	}
 }
@@ -634,6 +641,14 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 			{
 				sift_smonth_add_rows(&k->l1_excl_months, b->spec.shape, &rows, s->excl_rows, s->nexcl, map);
 				sift_sday_add_rows(&k->l1_excl_days, b->spec.shape, &rows, s->excl_rows, s->nexcl, map);
+				if (rows.time != NULL)
+					for (uint32 i = 0; i < s->nexcl; i++)
+					{
+						uint32		er = s->excl_rows[i];
+
+						if (rows.time_null == NULL || !rows.time_null[er])
+							sift_mmap_add(&k->mmap, sift_scope_month_of(rows.time[er]), k->narrivals);
+					}
 			}
 			if (dual && !(b->spec.flags & SIFT_SMETA_NULL_FILTERED))
 			{

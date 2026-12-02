@@ -7,6 +7,7 @@
 #include "utils/hsearch.h"
 
 #include "col/f2/scope/hot_cache.h"
+#include "col/f2/store/store.h"
 #include "core/cachebudget.h"
 
 typedef enum HotSlotKind
@@ -22,6 +23,9 @@ struct ScopeHotEntry
 {
 	HotSlotKind kind;
 	RelFileLocator locator;
+	uint32		relhash;
+	bool		has_relhash;
+	bool		stale;
 	int			ord;
 	uint64		meta_gen;
 	uint64		used;
@@ -103,6 +107,23 @@ hot_evict_all(void)
 }
 
 static void
+hot_invalidate(uint32 hashvalue)
+{
+	for (int i = 0; i < HOT_CACHE_SLOTS; i++)
+	{
+		ScopeHotEntry *e = &hot_slots[i];
+
+		if (e->kind != HOT_EMPTY && (!e->has_relhash || sift_f2_inval_hits(e->relhash, hashvalue)))
+		{
+			if (e->pins == 0)
+				hot_drop(e);
+			else
+				e->stale = true;
+		}
+	}
+}
+
+static void
 ensure_registered(void)
 {
 	static const SiftCacheKind kind = {"scope_hot", hot_oldest, hot_evict_one, hot_evict_all};
@@ -110,6 +131,7 @@ ensure_registered(void)
 	if (!hot_registered)
 	{
 		sift_cache_register(&kind);
+		sift_f2_invalidator_register(hot_invalidate);
 		hot_registered = true;
 	}
 }
@@ -149,7 +171,7 @@ sift_scope_hot_acquire(const RelFileLocator *locator, int ord, uint64 meta_gen, 
 	for (int i = 0; i < HOT_CACHE_SLOTS; i++)
 	{
 		e = &hot_slots[i];
-		if (e->kind == HOT_SCOPE_STREAM && RelFileLocatorEquals(e->locator, *locator) &&
+		if (e->kind == HOT_SCOPE_STREAM && !e->stale && RelFileLocatorEquals(e->locator, *locator) &&
 			e->ord == ord && e->meta_gen == meta_gen && e->nchunks == nchunks && e->hot_hdr_crc == hot_hdr_crc)
 		{
 			e->used = sift_cache_tick();
@@ -185,12 +207,26 @@ sift_scope_hot_acquire(const RelFileLocator *locator, int ord, uint64 meta_gen, 
 }
 
 void
+sift_scope_hot_set_relhash(ScopeHotEntry *e, uint32 relhash)
+{
+	if (e != NULL)
+	{
+		e->relhash = relhash;
+		e->has_relhash = true;
+	}
+}
+
+void
 sift_scope_hot_unpin(void *entry)
 {
 	ScopeHotEntry *e = entry;
 
 	if (e != NULL && e->pins > 0)
+	{
 		e->pins--;
+		if (e->pins == 0 && e->stale)
+			hot_drop(e);
+	}
 }
 
 const char *
@@ -246,7 +282,7 @@ sift_scope_exact_cache_get(const RelFileLocator *locator, uint64 part_gen, uint6
 	{
 		ScopeHotEntry *e = &hot_slots[i];
 
-		if (e->kind == HOT_EXACT_MASK && RelFileLocatorEquals(e->locator, *locator) && e->meta_gen == part_gen)
+		if (e->kind == HOT_EXACT_MASK && !e->stale && RelFileLocatorEquals(e->locator, *locator) && e->meta_gen == part_gen)
 		{
 			e->used = sift_cache_tick();
 			*mask = e->exact_mask;
@@ -262,7 +298,7 @@ sift_scope_exact_cache_put(const RelFileLocator *locator, uint64 part_gen, uint6
 	ScopeHotEntry *e;
 
 	for (int i = 0; i < HOT_CACHE_SLOTS; i++)
-		if (hot_slots[i].kind == HOT_EXACT_MASK && RelFileLocatorEquals(hot_slots[i].locator, *locator) &&
+		if (hot_slots[i].kind == HOT_EXACT_MASK && !hot_slots[i].stale && RelFileLocatorEquals(hot_slots[i].locator, *locator) &&
 			hot_slots[i].meta_gen == part_gen)
 		{
 			hot_slots[i].exact_mask = mask;
@@ -424,7 +460,11 @@ void
 sift_scope_hot_cache_forget(const RelFileLocator *locator)
 {
 	for (int i = 0; i < HOT_CACHE_SLOTS; i++)
-		if (hot_slots[i].kind != HOT_EMPTY && hot_slots[i].pins == 0 &&
-			RelFileLocatorEquals(hot_slots[i].locator, *locator))
-			hot_drop(&hot_slots[i]);
+		if (hot_slots[i].kind != HOT_EMPTY && RelFileLocatorEquals(hot_slots[i].locator, *locator))
+		{
+			if (hot_slots[i].pins == 0)
+				hot_drop(&hot_slots[i]);
+			else
+				hot_slots[i].stale = true;
+		}
 }
