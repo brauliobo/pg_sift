@@ -29,7 +29,6 @@
 #include "agg/plan/lineage.h"
 #include "agg/plan/pk_strip.h"
 #include "agg/plan/union_partial.h"
-#include "agg/plan/union_rollup.h"
 #include "agg/order/order.h"
 #include "agg/refuse.h"
 #include "agg/safety.h"
@@ -611,7 +610,6 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	priced |= sift_agg_first_value_distinct(alt, true);
 	keyed = sift_agg_key_push(alt, true);
 	rows |= sift_agg_pk_strip(alt, true);
-	priced |= sift_agg_union_rollup(alt, true);
 	scoped = sift_agg_scope && sift_agg_scope_rewrite(alt, true) && !priced;
 	priced |= sift_agg_distinct_semi_scope(alt, true);
 	priced |= scoped | keyed;
