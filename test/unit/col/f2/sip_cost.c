@@ -99,17 +99,6 @@ test_multikey_spill_cost_nonzero(void)
 static void
 test_scan_cost_fanout(void)
 {
-	SiftAggCostIn in = {
-		.open = 10.0,
-		.qual_row = 0.0,
-		.tuples = 100000.0,
-		.rows = 100000.0,
-		.pages = 1000.0,
-		.f_prune = 1.0,
-		.row_frac = 0.0,
-		.groups = 100.0,
-		.ncols_read = 2,
-	};
 	Cost s1 = 0, t1 = 0, s4 = 0, t4 = 0;
 
 	/* Verify model.c directly responds to f_join > 1.0 and scan_cost scales with fanout. */
@@ -120,7 +109,6 @@ test_scan_cost_fanout(void)
 	sift_agg_estimate_cost(&ci1, 1.0, false, false, 10.0, 0, &s1, &t1);
 	sift_agg_estimate_cost(&ci4, 1.0, false, false, 10.0, 0, &s4, &t4);
 	SIFT_CHECKF(t4 > t1, "4x join fanout total cost (%.2f) must exceed 1x (%.2f)", t4, t1);
-	(void) in;
 }
 
 int

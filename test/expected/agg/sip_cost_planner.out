@@ -10,9 +10,11 @@ INSERT INTO dims SELECT i, i % 10, 'd' || (i % 5) FROM generate_series(1, 500) i
 CREATE TABLE dims_fanout (id int NOT NULL, label text NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO dims_fanout SELECT (i - 1) / 4 + 1, 'f' || (i % 5) FROM generate_series(1, 2000) i;
 CREATE TABLE facts (id int PRIMARY KEY, dim_id int NOT NULL, event_date date NOT NULL, amount int NOT NULL) WITH (autovacuum_enabled = false);
+-- 100K rows spans 12+ 8192-row granules so SBBF SIP pruning skips multiple granules on sift_col
 INSERT INTO facts SELECT i, 1 + (i - 1) / 200, date '2025-01-01' + (i % 180), i % 100 FROM generate_series(1, 100000) i;
 CREATE INDEX facts_col ON facts USING sift_col (id, dim_id, event_date, amount) WITH (key_order = 'dim_id');
 CREATE TABLE facts_tbl (id int, dim_id int NOT NULL, event_date date NOT NULL, amount int NOT NULL) USING sift_table;
+-- 100K rows spans 12+ 8192-row granules so SBBF SIP and SSP_EXACT prune multiple granules on sift_table
 INSERT INTO facts_tbl SELECT i, 1 + (i - 1) / 200, date '2025-01-01' + ((i - 1) / 600), i % 100 FROM generate_series(1, 100000) i;
 VACUUM (FREEZE, ANALYZE) dims, dims_fanout, facts, facts_tbl;
 CREATE FUNCTION sip_check(q text)
@@ -99,6 +101,7 @@ SELECT 'tbl_ssp_exact' AS kind, * FROM star_tbl_check(
 
 -- 2. Cost inversions: point_cost startup <= total, full f2 scan beats SeqScan, B-tree wins 1-row lookup, multi-key spill > 0, fanout cost > 1:1
 CREATE TABLE entities (id bigint PRIMARY KEY, entity_key bigint NOT NULL, dim_id int NOT NULL, amount int NOT NULL, payload text NOT NULL) WITH (autovacuum_enabled = false);
+-- 100K wide rows creates enough heap pages to distinguish f2 Index Only Scan vs SeqScan and B-tree point cost
 INSERT INTO entities SELECT i, (i * 7919) % 1000003, i % 50, i % 1000, repeat('p', 96) FROM generate_series(1, 100000) i;
 CREATE INDEX entities_col ON entities USING sift_col (id, entity_key, dim_id, amount) WITH (key_order = 'id');
 VACUUM (FREEZE, ANALYZE) entities;
