@@ -12,7 +12,22 @@
 #include "col/f2/ttl.h"
 
 #define SIFT_TIER_CACHE_CHUNK	(1U << 20)
-#define SIFT_TIER_BATCH				8	/* parts one maintenance step moves: the next step moves the next ones */
+#define SIFT_TIER_BATCH_MIN		8		/* floor: parts one maintenance step moves for small backlogs */
+#define SIFT_TIER_BATCH_MAX		256		/* ceiling: cap per maintenance pass so large backlogs drain cleanly */
+#define SIFT_TIER_BATCH			SIFT_TIER_BATCH_MIN
+
+/* Dynamic per-step tiering budget: drains half the cold backlog per pass, clamped to [MIN, MAX]. */
+static inline int
+sift_tier_batch_size(uint64 backlog_parts)
+{
+	uint64		target = backlog_parts / 2;
+
+	if (target < SIFT_TIER_BATCH_MIN)
+		return SIFT_TIER_BATCH_MIN;
+	if (target > SIFT_TIER_BATCH_MAX)
+		return SIFT_TIER_BATCH_MAX;
+	return (int) target;
+}
 
 typedef struct SiftTierPolicy
 {

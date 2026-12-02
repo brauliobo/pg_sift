@@ -43,10 +43,37 @@ check_chain_page(Relation rel, Page page, BlockNumber blk)
 		SIFT_CORRUPT(rel, "The page of metadata slabs at block %u is damaged.", blk);
 }
 
+static bool
+has_free(const SiftFsmSlab *s)
+{
+	for (int w = 0; w < SIFT_FSM_META_SLAB / 64; w++)
+		if (s->free[w] != 0)
+			return true;
+	return false;
+}
+
+typedef struct SlabSlot
+{
+	SiftFsmSlab *slab;
+	int			on;
+} SlabSlot;
+
+static int
+slab_slot_cmp(const void *a, const void *b)
+{
+	BlockNumber x = ((const SlabSlot *) a)->slab->start,
+				y = ((const SlabSlot *) b)->slab->start;
+
+	return x < y ? -1 : x > y;
+}
+
+/* Rebuild sorted slab index (ascending base/start) and O(1) free-slab bitmap/min-index. */
 static void
 index_slabs(SiftFsmSlabDir *d)
 {
 	uint32		k = 0;
+	bool		sorted = true;
+	uint32		words;
 
 	d->n = 0;
 	for (int p = 0; p < d->npages; p++)
@@ -56,8 +83,39 @@ index_slabs(SiftFsmSlabDir *d)
 	for (int p = 0; p < d->npages; p++)
 		for (uint32 i = 0; i < table_of(d, p)->nslabs; i++)
 		{
-			d->slab[k] = &table_of(d, p)->slab[i];
+			SiftFsmSlab *s = &table_of(d, p)->slab[i];
+
+			if (k > 0 && d->slab[k - 1]->start > s->start)
+				sorted = false;
+			d->slab[k] = s;
 			d->on[k++] = p;
+		}
+	if (!sorted && d->n > 1)
+	{
+		/* check-memory: allow one temporary slot per allocator slab during sort */
+		SlabSlot   *tmp = palloc((Size) d->n * sizeof(SlabSlot));
+
+		for (uint32 i = 0; i < d->n; i++)
+			tmp[i] = (SlabSlot) {d->slab[i], d->on[i]};
+		qsort(tmp, d->n, sizeof(SlabSlot), slab_slot_cmp);
+		for (uint32 i = 0; i < d->n; i++)
+		{
+			d->slab[i] = tmp[i].slab;
+			d->on[i] = tmp[i].on;
+		}
+		pfree(tmp);
+	}
+	words = (d->n + 63) / 64;
+	d->has_free_words = words;
+	d->has_free_bits = repalloc(d->has_free_bits, Max(words, 1) * sizeof(uint64));
+	memset(d->has_free_bits, 0, Max(words, 1) * sizeof(uint64));
+	d->lowest_free = -1;
+	for (uint32 i = 0; i < d->n; i++)
+		if (has_free(d->slab[i]))
+		{
+			d->has_free_bits[i >> 6] |= UINT64CONST(1) << (i & 63);
+			if (d->lowest_free < 0)
+				d->lowest_free = (int) i;
 		}
 }
 
@@ -101,13 +159,14 @@ read_copy(Relation rel, BlockNumber blk)
 SiftFsmSlabDir
 sift_fsm_dir_read(Relation rel, Page root, SiftXlog *x)
 {
-	SiftFsmSlabDir d = {.rel = rel,.x = x,.maxpages = 4};
+	SiftFsmSlabDir d = {.rel = rel,.x = x,.lowest_free = -1,.maxpages = 4};
 
 	d.blk = palloc(d.maxpages * sizeof(BlockNumber));
 	d.page = palloc(d.maxpages * sizeof(Page));
 	d.own = palloc(d.maxpages * sizeof(bool));
 	d.slab = palloc(sizeof(SiftFsmSlab *));
 	d.on = palloc(sizeof(int));
+	d.has_free_bits = palloc0(sizeof(uint64));
 	add_page(&d, SIFT_FSM_BLKNO, root, false);
 	for (BlockNumber blk = SLABS(root)->chain; blk != 0; blk = table_of(&d, d.npages - 1)->chain)
 	{
@@ -132,6 +191,7 @@ sift_fsm_dir_free(SiftFsmSlabDir *d)
 	pfree(d->own);
 	pfree(d->slab);
 	pfree(d->on);
+	pfree(d->has_free_bits);
 }
 
 /* The table of page p to change: a page of the chain is registered in the record the first time (a directory with no record changes its copies) */
@@ -141,12 +201,18 @@ writable(SiftFsmSlabDir *d, int p)
 	if (d->x != NULL && d->own[p])
 	{
 		Buffer		buf = sift_blk_read(d->rel, d->blk[p], BUFFER_LOCK_EXCLUSIVE);
+		Page		old_page = d->page[p];
+		SiftFsmSlabTable *old_t = table_of(d, p);
+		SiftFsmSlabTable *new_t;
 
 		check_chain_page(d->rel, BufferGetPage(buf), d->blk[p]);
-		pfree(d->page[p]);
 		d->page[p] = sift_xlog_register(d->x, buf, 0);
 		d->own[p] = false;
-		index_slabs(d);
+		new_t = table_of(d, p);
+		for (uint32 k = 0; k < d->n; k++)
+			if (d->on[k] == p)
+				d->slab[k] = &new_t->slab[d->slab[k] - old_t->slab];
+		pfree(old_page);
 	}
 	return table_of(d, p);
 }
@@ -158,12 +224,25 @@ changed(SiftFsmSlabDir *d, int p)
 		sift_fsm_slab_page_seal(d->page[p]);
 }
 
+/* O(log S) binary search over d->slab[0..d->n) sorted by ascending start (base). */
 int
 sift_fsm_dir_find(const SiftFsmSlabDir *d, BlockNumber blk)
 {
-	for (uint32 k = 0; k < d->n; k++)
-		if (blk >= d->slab[k]->start && blk < d->slab[k]->start + d->slab[k]->nblocks)
-			return (int) k;
+	uint32		lo = 0,
+				hi = d->n;
+
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+		const SiftFsmSlab *s = d->slab[mid];
+
+		if (blk < s->start)
+			hi = mid;
+		else if (blk >= s->start + s->nblocks)
+			lo = mid + 1;
+		else
+			return (int) mid;
+	}
 	return -1;
 }
 
@@ -175,7 +254,7 @@ sift_fsm_dir_fits(const SiftFsmSlabDir *d, BlockNumber blk)
 	return k < 0 || d->on[k] == 0 || !d->own[d->on[k]] || d->x->n < MAX_GENERIC_XLOG_PAGES;
 }
 
-/* The bit of blk in slab k set (free) or cleared, with the count of the root */
+/* The bit of blk in slab k set (free) or cleared, with the count of the root and O(1) free-slab index */
 static void
 flip(SiftFsmSlabDir *d, int k, BlockNumber blk, bool free)
 {
@@ -193,9 +272,30 @@ flip(SiftFsmSlabDir *d, int k, BlockNumber blk, bool free)
 		SIFT_CORRUPT(d->rel, "Metadata block %u is taken while in use.", blk);
 	*w ^= bit;
 	if (free)
+	{
 		FSMM(d->page[0])->meta_free_count++;
+		d->has_free_bits[(uint32) k >> 6] |= UINT64CONST(1) << ((uint32) k & 63);
+		if (d->lowest_free < 0 || k < d->lowest_free)
+			d->lowest_free = k;
+	}
 	else
+	{
 		FSMM(d->page[0])->meta_free_count--;
+		if (!has_free(s))
+		{
+			d->has_free_bits[(uint32) k >> 6] &= ~(UINT64CONST(1) << ((uint32) k & 63));
+			if (k == d->lowest_free)
+			{
+				d->lowest_free = -1;
+				for (uint32 word = (uint32) k >> 6; word < d->has_free_words; word++)
+					if (d->has_free_bits[word] != 0)
+					{
+						d->lowest_free = (int) (word * 64 + pg_rightmost_one_pos64(d->has_free_bits[word]));
+						break;
+					}
+			}
+		}
+	}
 	changed(d, p);
 }
 
@@ -221,24 +321,11 @@ sift_fsm_dir_claim(SiftFsmSlabDir *d, BlockNumber blk)
 	flip(d, find_or_corrupt(d, blk), blk, false);
 }
 
-static bool
-has_free(const SiftFsmSlab *s)
-{
-	for (int w = 0; w < SIFT_FSM_META_SLAB / 64; w++)
-		if (s->free[w] != 0)
-			return true;
-	return false;
-}
-
+/* O(1) lookup of the lowest-base slab with at least one free block, or -1 when all are full. */
 static int
 lowest_with_free(const SiftFsmSlabDir *d)
 {
-	int			low = -1;
-
-	for (uint32 k = 0; k < d->n; k++)
-		if (has_free(d->slab[k]) && (low < 0 || d->slab[k]->start < d->slab[low]->start))
-			low = (int) k;
-	return low;
+	return d->lowest_free;
 }
 
 /* The lowest free block of the slabs, or InvalidBlockNumber when all are full: the metadata stays at the front of the file, so that the slabs behind it can empty */
@@ -369,15 +456,6 @@ memo_create(void)
 	chain_memos = hash_create("sift metadata slab bounds", 32, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 }
 
-static int
-address_compare(const void *a, const void *b)
-{
-	BlockNumber x = ((const SlabAddress *) a)->start,
-				y = ((const SlabAddress *) b)->start;
-
-	return x < y ? -1 : x > y;
-}
-
 static SlabMemo *
 memo_refresh(Relation rel, Page root, SiftXlog *x, SlabMemo *scratch)
 {
@@ -398,14 +476,18 @@ memo_refresh(Relation rel, Page root, SiftXlog *x, SlabMemo *scratch)
 	bytes = mul_size(Max(n, 1), sizeof(SlabAddress));
 	/* check-memory: allow one address per allocator slab */
 	*scratch = (SlabMemo) {.locator = rel->rd_locator,.stamp = stamp,.head = head,.at = palloc(bytes),.n = n};
-	for (int k = 0; k < n; k++)
 	{
-		int			i = k + SLABS(root)->nslabs;
-		const SiftFsmSlab *slab = d.slab[i];
+		int			k = 0;
 
-		scratch->at[k] = (SlabAddress) {slab->start, slab->start + slab->nblocks, d.blk[d.on[i]]};
+		for (uint32 i = 0; i < d.n; i++)
+			if (d.on[i] > 0)
+			{
+				const SiftFsmSlab *slab = d.slab[i];
+
+				scratch->at[k++] = (SlabAddress) {slab->start, slab->start + slab->nblocks, d.blk[d.on[i]]};
+			}
+		Assert(k == n);
 	}
-	qsort(scratch->at, n, sizeof(SlabAddress), address_compare);
 	sift_fsm_dir_free(&d);
 	if (sift_cache_room(bytes + 8192))
 	{
@@ -674,25 +756,35 @@ lone_host(const SiftFsmSlabDir *d, int k)
 	return d->on[k] > 0 && table_of(d, d->on[k])->nslabs == 1 && sift_fsm_slab_used(d->slab[k]) == 1;
 }
 
-/* The slab past the keep that goes back first: the last one of the chain, then of the root, that is empty and leaves room to push its run, or -1 */
+static bool
+slab_can_drop(const SiftFsmSlabDir *d, int k, BlockNumber hw, uint32 meta_free)
+{
+	bool		lone = lone_host(d, k);
+	const SiftFsmSlab *s = d->slab[k];
+	uint32		loss;
+	uint32		need;
+
+	if (!all_free(s) && !lone)
+		return false;
+	loss = lone ? s->nblocks - 1 : s->nblocks;
+	need = s->start + s->nblocks == hw ? 0 : (uint32) pg_popcount32(s->nblocks);
+	return meta_free >= loss + need;
+}
+
+/* The slab past the keep that goes back first: the highest empty slab of the chain, then of the root, that leaves room to push its run, or -1 */
 static int
 empty_slab(const SiftFsmSlabDir *d, BlockNumber hw)
 {
 	uint32		meta_free = FSMM(d->page[0])->meta_free_count;
 
-	for (int k = (int) d->n - 1; k >= SIFT_FSM_KEEP_SLABS; k--)
-	{
-		bool		lone = lone_host(d, k);
-
-		if (!all_free(d->slab[k]) && !lone)
-			continue;
-		const SiftFsmSlab *s = d->slab[k];
-		uint32		loss = lone ? s->nblocks - 1 : s->nblocks;
-		uint32		need = s->start + s->nblocks == hw ? 0 : (uint32) pg_popcount32(s->nblocks);
-
-		if (meta_free >= loss + need)
+	if (d->n <= SIFT_FSM_KEEP_SLABS)
+		return -1;
+	for (int k = (int) d->n - 1; k >= 0; k--)
+		if (d->on[k] > 0 && slab_can_drop(d, k, hw, meta_free))
 			return k;
-	}
+	for (int k = (int) d->n - 1; k >= SIFT_FSM_KEEP_SLABS; k--)
+		if (d->on[k] == 0 && slab_can_drop(d, k, hw, meta_free))
+			return k;
 	return -1;
 }
 
