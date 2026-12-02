@@ -407,6 +407,7 @@ TESTING_REGRESS += col/f2/perf_build_stage
 TESTING_REGRESS += col/f2/perf_maint_compact_vac
 TESTING_REGRESS += col/f2/perf_read_guarantees
 TESTING_REGRESS += col/f2/perf_scope_build_refresh
+TESTING_REGRESS += col/f2/pin_prefetch_retention
 TESTING_REGRESS += col/f2/point_v2
 TESTING_REGRESS += col/f2/preagg_delta_cliffs
 TESTING_REGRESS += col/f2/preagg_skip_proj_limits

@@ -39,7 +39,7 @@ installcheck-col/f2/marks_prewhere installcheck-col/f2/merge_force installcheck-
 installcheck-col/f2/mutation installcheck-col/f2/mvcc_churn installcheck-col/f2/on63c_parity
 installcheck-col/f2/opclasses_choices installcheck-col/f2/pack_many_partitions installcheck-col/f2/pack_one_commit installcheck-col/f2/parallel_conc
 installcheck-col/f2/partitioned_agg installcheck-col/f2/partitioned_only installcheck-col/f2/pend_wal installcheck-col/f2/perf_build_stage
-installcheck-col/f2/perf_maint_compact_vac installcheck-col/f2/perf_read_guarantees installcheck-col/f2/perf_scope_build_refresh installcheck-col/f2/point_v2
+installcheck-col/f2/perf_maint_compact_vac installcheck-col/f2/perf_read_guarantees installcheck-col/f2/perf_scope_build_refresh installcheck-col/f2/pin_prefetch_retention installcheck-col/f2/point_v2
 installcheck-col/f2/preagg_buckets installcheck-col/f2/preagg_delta_cliffs installcheck-col/f2/preagg_skip_proj_limits installcheck-col/f2/preagg_table_par installcheck-col/f2/preagg_twolevel installcheck-col/f2/proj_rebuild installcheck-col/f2/projections
 installcheck-col/f2/prune installcheck-col/f2/pull_prune installcheck-col/f2/quarantine
 installcheck-col/f2/reloptions_deprecated installcheck-col/f2/rowbuf_flush_cap installcheck-col/f2/scan_rescan_mem_leak
