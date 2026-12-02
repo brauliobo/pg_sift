@@ -643,3 +643,47 @@ sift_f2_scope_move(Relation rel, int ord)
 	ref = write_summary(rel, ord, &input, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);
 	sift_f2s_commit_scopes(rel, &mr, &ref, 1);
 }
+
+bool
+sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto)
+{
+	SiftManifestScopeRef cur = current_refs(rel, ord + 1)[ord];
+	SiftPart   *part;
+	SiftPartMove mv;
+	SiftManifestScopeRef upd;
+	SiftPartitionEntry ent;
+	uint8		first_key[SIFT_BOUND_BYTES] = {0};
+	bool		applied = false;
+
+	if (!(cur.flags & SIFT_SCOPEREF_ACTIVE) || cur.meta_gen != gen || cur.header_blk != header)
+	{
+		if (nto > 0)
+			sift_fsm_release(rel, to, nto, InvalidFullTransactionId);
+		return false;
+	}
+	part = sift_part_open(rel, cur.header_blk, cur.meta_gen, 0);
+	if (part->is_packed || part->remote != NULL)
+	{
+		if (nto > 0)
+			sift_fsm_release(rel, to, nto, InvalidFullTransactionId);
+		return false;
+	}
+	unnamed_written(rel);
+	mv = sift_part_move_tail(rel, part, cut, to, nto);
+	upd = cur;
+	upd.header_blk = mv.header_blk;
+	sift_manifest_find_key(rel, first_key, &ent);
+	sift_manifest_commit(rel, &(SiftManifestEdit) {
+		.part_id = ent.part_id,.key_lo = ent.key_lo,
+		.update_scopes = &upd,.nupdate_scopes = 1,
+		.expect_scopes = &cur,.scope_applied = &applied,
+		.release = mv.freed,.nrelease = mv.nfreed
+	});
+	unnamed.relNumber = InvalidRelFileNumber;
+	if (!applied)
+	{
+		sift_fsm_release(rel, mv.made, mv.nmade, InvalidFullTransactionId);
+		return false;
+	}
+	return true;
+}

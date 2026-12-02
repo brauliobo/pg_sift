@@ -182,13 +182,39 @@ add_projections(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 	}
 }
 
+static void
+add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
+{
+	int			nrefs;
+	SiftManifestScopeRef *refs = sift_manifest_read_scopes(rel, meta, &nrefs);
+
+	for (int i = 0; i < nrefs; i++)
+	{
+		if (!(refs[i].flags & SIFT_SCOPEREF_ACTIVE) || refs[i].header_blk == InvalidBlockNumber)
+			continue;
+		{
+			int			n;
+			MemoryContext old = MemoryContextSwitchTo(t->scan);
+			SiftPart   *part = sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0);
+			SiftExtent *ext = sift_part_blocks(part, &n);
+			SiftPartDesc d = {.dv_blk = InvalidBlockNumber};
+			TailItem	item = {.scope_ord = refs[i].scope_ord,.gen = refs[i].meta_gen,.proj_header = refs[i].header_blk,
+				.inline_extents = (SIFT_PAGE_PAYLOAD - part->hdr.extents_off - part->hdr.inline_meta_len) / sizeof(SiftExtent)};
+
+			MemoryContextSwitchTo(old);
+			tail_add(rel, t, TAIL_SCOPE, item, ext, n, 0, movable_part(t, part, &d));
+		}
+	}
+	if (refs != NULL)
+		pfree(refs);
+}
+
 static Tail
 collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo)
 {
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	Tail		t = {.cx = CurrentMemoryContext,.scan = sift_mem_allocset_create(CurrentMemoryContext, "sift tail holder"),
 		.high_water = meta->high_water,.slab_lo = slab_lo};
-	int			nscope = sift_f2_store_open(rel)->host->host_kind == SIFT_F2_HOST_INDEX ? sift_col_rel(rel)->nscope : 0;
 
 	t.slab_pins = t.slab_lo < t.high_water && sift_fsm_meta_short_below(rel, t.slab_lo, false) > 0;
 
@@ -201,14 +227,8 @@ collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo)
 			add_part(rel, &t, &mr.entries[i], &parts[p]);
 		pfree(parts);
 	}
-	for (int s = 0; s < nscope; s++)
-	{
-		SiftExtent *ext;
-		int			n;
-
-		if (sift_f2_scope_blocks(rel, s, &ext, &n))
-			tail_add(rel, &t, TAIL_SCOPE, (TailItem) {.scope_ord = s}, ext, n, 0, (SiftTailPart) {0});
-	}
+	if (meta->nscopes > 0)
+		add_scopes(rel, &t, meta);
 	if (meta->nprojs > 0)
 		add_projections(rel, &t, meta);
 	MemoryContextDelete(t.scan);
@@ -412,19 +432,53 @@ move_projection(Relation rel, const TailItem *it, const SiftTailPart *part, Bloc
 	return sift_proj_move_tail(rel, it->proj_id, it->gen, it->proj_header, cut, to, n) ? PIECES_MOVED : PIECES_SKIPPED;
 }
 
+static PiecesMove
+move_scope(Relation rel, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
+{
+	const uint64 want = sift_tail_blocks_from(part->stream, part->nstream, cut);
+	const int	max = (int) Min(want, (uint64) SIFT_TAIL_MAX_PIECES);
+	SiftExtent *to = want > 0 ? palloc(max * sizeof(SiftExtent)) : NULL;
+	int			n = want > 0 ? alloc_pieces(rel, want, cut, whole, to, max) : 0;
+
+	if (n == 0 && cut != HEADER_ONLY)
+		return want > 0 ? PIECES_NO_ROOM : PIECES_SKIPPED;
+	if (cut != HEADER_ONLY)
+	{
+		const SiftColMetaPageData meta = sift_col_meta_read(rel);
+		const BlockNumber below = whole != NULL ? Max(whole->below_part, whole->below_cut) : cut;
+		const uint32 extents = 2 * part->nstream + n;
+		const uint32 extra = extents > it->inline_extents ? extents - it->inline_extents : 0;
+		const uint32 sdir = (meta.nscopes + SIFT_SCOPEDIR_CAP - 1) / SIFT_SCOPEDIR_CAP;
+		const uint32 pages = 2 + meta.partdir_level + sdir + (extra + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP;
+
+		if (!sift_fsm_move_meta_below(rel, below, pages) &&
+			(sift_fsm_meta_used_from(rel, below) > 0 || sift_fsm_stats_fast(rel).meta_free < pages))
+		{
+			sift_fsm_release(rel, to, n, InvalidFullTransactionId);
+			return PIECES_NO_ROOM;
+		}
+	}
+	if (!sift_f2_scope_move_tail(rel, it->scope_ord, it->gen, it->proj_header, cut, to, n))
+		return PIECES_SKIPPED;
+	sift_f2_invalidate_now(rel);
+	return PIECES_MOVED;
+}
+
 /*
  * The pieces of the stream of a part that lie at or above the cut are copied into the free blocks below it, as they are, under the generation they have (no page is decoded or encoded, the
  * descriptor keeps its generation and takes a new header): the part is not rewritten whole, which a part larger than the free space below it, or a free space in many pieces, could not be.
  * Runs 100% online under per-partition locks without acquiring AccessExclusiveLock on the relation.
  */
 static PiecesMove
-move_pieces(Relation rel, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
+move_pieces(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
 {
 	PiecesMove	moved;
 	uint64		part_id;
 
-	if (it->proj_id != 0)
+	if (kind == TAIL_PROJ_PART)
 		return move_projection(rel, it, part, cut, whole);
+	if (kind == TAIL_SCOPE)
+		return move_scope(rel, it, part, cut, whole);
 	part_id = it->entry->part_id;
 	if (!ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock))
 		return PIECES_SKIPPED;
@@ -460,7 +514,7 @@ relocate_pieces(Relation rel, const Tail *t, BlockNumber hw, uint64 free_blocks)
 	while (sift_tail_pick_cut(t->span, t->part, t->n, hw, t->slab_pins, free_blocks, min_gap, from, &cut))
 	{
 		int			top = top_above(t, cut);
-		PiecesMove	moved = top < 0 ? PIECES_SKIPPED : move_pieces(rel, &t->item[top], &t->part[top], cut, NULL);
+		PiecesMove	moved = top < 0 ? PIECES_SKIPPED : move_pieces(rel, t->span[top].kind, &t->item[top], &t->part[top], cut, NULL);
 
 		if (moved != PIECES_NO_ROOM)
 			return moved == PIECES_MOVED;
@@ -500,7 +554,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 		const TailItem *it = &t.item[pick.top];
 
 		moved = part->nstream > 0 && part->dv_hi == 0 ?
-			move_pieces(rel, it, part, 0, &pick) == PIECES_MOVED :
+			move_pieces(rel, t.span[pick.top].kind, it, part, 0, &pick) == PIECES_MOVED :
 			move_below(rel, store, &t.span[pick.top], it, &pick, horizon, hot_cut);
 		if (!moved)
 			break;
@@ -532,7 +586,7 @@ rehome_headers(Relation rel, const Tail *t)
 	for (int i = 0; i < t->n; i++)
 	{
 		if (t->part[i].meta_hi == t->high_water &&
-			move_pieces(rel, &t->item[i], &t->part[i], HEADER_ONLY, NULL) == PIECES_MOVED)
+			move_pieces(rel, t->span[i].kind, &t->item[i], &t->part[i], HEADER_ONLY, NULL) == PIECES_MOVED)
 			(void) sift_fsm_reclaim_exclusive(rel);
 		MemoryContextReset(move);
 	}
@@ -548,6 +602,15 @@ rehome_manifest(Relation rel, BlockNumber lo)
 	for (int i = 0; i < mr.n; i++)
 	{
 		(void) sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = mr.entries[i].part_id,.key_lo = mr.entries[i].key_lo,.relist = true});
+		(void) sift_fsm_reclaim_exclusive(rel);
+	}
+	if (sift_manifest_scopedir_from(rel, lo))
+	{
+		uint8		first_key[SIFT_BOUND_BYTES] = {0};
+		SiftPartitionEntry ent;
+
+		sift_manifest_find_key(rel, first_key, &ent);
+		(void) sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = ent.part_id,.key_lo = ent.key_lo,.relist_scopes = true});
 		(void) sift_fsm_reclaim_exclusive(rel);
 	}
 }
