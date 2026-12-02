@@ -16,10 +16,6 @@
 #include "utils/timestamp.h"
 #include "miscadmin.h"
 #include "utils/snapmgr.h"
-#ifdef SIFT_TESTING
-#include "funcapi.h"
-#include "utils/builtins.h"
-#endif
 
 #include "col/f2/f2.h"
 #include "col/pg.h"
@@ -53,21 +49,6 @@
 #include "core/page_io.h"
 #include "core/shm/manifest.h"
 #include "core/visibility/visibility.h"
-
-#ifdef SIFT_TESTING
-typedef struct BuildStats
-{
-	int64		ambuild_temp_bytes;
-	int64		ambuild_temp_files;
-	int32		partitions;
-	int32		parts_written;
-	int32		workers_launched;
-	int64		peak_stage_bytes;
-	int64		spilled_slices;
-} BuildStats;
-
-static BuildStats last_build_stats;
-#endif
 
 /* STOR[STOR-COL-02]: a run ends at its share of memory, at the whole granule that would overshoot it, or before rowbuf hits its row/element cap */
 static bool
@@ -495,6 +476,9 @@ build_ranges(BuildState *bs, IndexInfo *info)
 	}
 	if (sample_is_monotonic(&sample))
 	{
+#ifdef SIFT_TESTING
+		sift_f2_build_stats_monotonic();
+#endif
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(sample_cx);
 		return;
@@ -652,34 +636,6 @@ sift_f2_build_parts_written(const SiftF2Build *bs)
 	return bs->parts_written;
 }
 
-void
-sift_f2_build_set_stats(int64 temp_bytes, int64 temp_files, int32 partitions, int32 parts_written,
-						int32 workers_launched, int64 peak_stage_bytes, int64 spilled_slices)
-{
-	last_build_stats = (BuildStats) {.ambuild_temp_bytes = temp_bytes,.ambuild_temp_files = temp_files,
-		.partitions = partitions,.parts_written = parts_written,.workers_launched = workers_launched,
-		.peak_stage_bytes = peak_stage_bytes,.spilled_slices = spilled_slices};
-}
-
-PG_FUNCTION_INFO_V1(sift_test_build_stats);
-
-Datum
-sift_test_build_stats(PG_FUNCTION_ARGS)
-{
-	TupleDesc	desc;
-	Datum		values[7];
-	bool		nulls[7] = {false};
-
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
-	values[0] = Int64GetDatum(last_build_stats.ambuild_temp_bytes);
-	values[1] = Int64GetDatum(last_build_stats.ambuild_temp_files);
-	values[2] = Int32GetDatum(last_build_stats.partitions);
-	values[3] = Int32GetDatum(last_build_stats.parts_written);
-	values[4] = Int32GetDatum(last_build_stats.workers_launched);
-	values[5] = Int64GetDatum(last_build_stats.peak_stage_bytes);
-	values[6] = Int64GetDatum(last_build_stats.spilled_slices);
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, values, nulls)));
-}
 #endif
 
 void
@@ -760,7 +716,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 				fused;
 
 #ifdef SIFT_TESTING
-	memset(&last_build_stats, 0, sizeof(last_build_stats));
+	sift_f2_build_stats_reset();
 #endif
 	if (heap->rd_tableam != GetHeapamTableAmRoutine())
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift_col indexes require a heap table"),
@@ -818,9 +774,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 				sift_f2_build_fuse_end(bs, true, info->ii_Concurrent);
 			}
 #ifdef SIFT_TESTING
-			sift_f2_build_set_stats((int64) pg_atomic_read_u64(&bs->stage_stats.temp_bytes), (int64) pg_atomic_read_u64(&bs->stage_stats.temp_files),
-									bs->ranges, bs->parts_written, 0, (int64) pg_atomic_read_u64(&bs->stage_stats.peak_bytes),
-									(int64) pg_atomic_read_u64(&bs->stage_stats.spilled_slices));
+			sift_f2_build_set_stats(&bs->stage_stats, bs->ranges, bs->parts_written, 0);
 #endif
 		}
 	}

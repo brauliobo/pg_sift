@@ -76,8 +76,9 @@ extern void sift_f2_build_note_tiny(SiftF2Build *bs, bool tiny);
 
 #ifdef SIFT_TESTING
 extern int	sift_f2_build_parts_written(const SiftF2Build *bs);
-extern void sift_f2_build_set_stats(int64 temp_bytes, int64 temp_files, int32 partitions, int32 parts_written,
-									int32 workers_launched, int64 peak_stage_bytes, int64 spilled_slices);
+extern void sift_f2_build_stats_reset(void);
+extern void sift_f2_build_stats_monotonic(void);
+extern void sift_f2_build_set_stats(const struct SiftF2StageStats *stage, int32 partitions, int32 parts_written, int32 workers_launched);
 #endif
 
 #endif							/* SIFT_F2_BUILD_PAR_H */

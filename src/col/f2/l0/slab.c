@@ -732,7 +732,8 @@ sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, 
 	sift_rowbuf_sort(rb, spec);
 	sift_rowbuf_cluster(rb, spec, tier);
 	r = sift_rowbuf_rows(rb, cols, spec);
-	*d = sift_part_write_rows(rel, (uint32) part_id, sift_manifest_new_gen(rel, 1), rb->n >= SIFT_L0_TO_L1_DIRECT_ROWS ? 1 : 0, tier, &r);
+	SIFT_L0_NOTE_IF(tier == SIFT_TIER_WARM_L1, SIFT_L0_EV_DIRECT_L1);
+	*d = sift_part_write_rows(rel, (uint32) part_id, sift_manifest_new_gen(rel, 1), tier == SIFT_TIER_WARM_L1 ? 1 : 0, tier, &r);
 	return true;
 }
 
@@ -805,6 +806,8 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 		key_lo = start;
 		part_id = requested;
 	}
+	SIFT_L0_NOTE(SIFT_L0_EV_SLAB_FLUSH);
+	SIFT_L0_NOTE_IF(sift_l0_slab_is_href(rel, part_id, head), SIFT_L0_EV_HREF_FLUSH);
 	if (!sift_l0_hot_flush(rel, part_id, key_lo, spec, head))
 		sift_l0_slab_flush_cold(rel, part_id, key_lo, spec, head);
 	sift_manifest_find_key(rel, key_lo, &entry);

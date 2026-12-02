@@ -305,6 +305,8 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLiveP
 	{
 		uint64		committed_ver = sift_manifest_commit_many(rel, edits, nedits);
 
+		SIFT_COMPACT_NOTE_PACK(nupd, rel_ext, nrel);
+
 		if (*live_valid)
 		{
 			if (committed_ver == live->version + 1)

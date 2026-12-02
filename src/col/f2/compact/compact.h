@@ -229,4 +229,15 @@ extern int	sift_compact_merge_neighbours(Relation rel);
 /* Packs the tiny parts of the index into shared pages (col/f2/pack.c); the parts moved */
 extern int	sift_compact_pack_tails(Relation rel);
 
+/* Test-only totals of the compactions and packs this backend made (compact/stats_test.c); nothing in a release build */
+#ifdef SIFT_TESTING
+extern void sift_compact_note(const SiftCompactResult *res, bool join_only, bool done);
+extern void sift_compact_note_pack(int parts, const SiftExtent *freed, int nfreed);
+#define SIFT_COMPACT_NOTE(res, join_only, done)	sift_compact_note(res, join_only, done)
+#define SIFT_COMPACT_NOTE_PACK(parts, freed, n)	sift_compact_note_pack(parts, freed, n)
+#else
+#define SIFT_COMPACT_NOTE(res, join_only, done)	((void) 0)
+#define SIFT_COMPACT_NOTE_PACK(parts, freed, n)	((void) 0)
+#endif
+
 #endif							/* SIFT_COMPACT_H */

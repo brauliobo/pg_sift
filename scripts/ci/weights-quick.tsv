@@ -133,6 +133,7 @@ tap-shell-table/defrag_scans_durable	13	13	13	13
 tap-shell-table/f2/returning_old_concurrent	13	13	13	13
 tap-shell-table/f2/select_impact	13	13	13	13
 installcheck-bm25/filter/pushdown	7	12	6	7
+tap-shell-col/f2/perf_maint_async_storm	12	12	12	12
 tap-shell-col/f2/vacuum_parallel_xid	12	12	12	12
 tap-shell-col/scope/kill_writes	12	12	12	12
 tap-shell-compat/upgrade/path	12	12	12	12
@@ -201,6 +202,8 @@ tap-shell-bm25/store/minimal	7	7	7	7
 tap-shell-bm25/vacuum/count_stress	7	7	7	7
 tap-shell-col/build/slices	7	7	7	7
 tap-shell-col/clear_crash	7	7	7	7
+tap-shell-col/f2/build_efficiency_gate	7	7	7	7
+tap-shell-col/f2/perf_f2_mem_gate	7	7	7	7
 tap-shell-col/heapfree/reads	7	7	7	7
 tap-shell-col/merge/memory	7	7	7	7
 tap-shell-col/names_dump	7	7	7	7
@@ -361,6 +364,7 @@ tap-shell-col/f2/compact_scope_split_retry	2	2	2	2
 tap-shell-col/f2/encoding	2	2	2	2
 tap-shell-col/f2/fsm_slab_chain	2	2	2	2
 tap-shell-col/f2/l0_hot_vacuum_reuse	2	2	2	2
+tap-shell-col/f2/perf_cic_concurrent	2	2	2	2
 tap-shell-col/f2/shrink_blocked_status	2	2	2	2
 tap-shell-col/key_cut/merge	2	2	2	2
 tap-shell-col/logical_apply	2	2	2	2

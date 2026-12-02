@@ -40,6 +40,16 @@ cursor_arena_alloc(StageSliceCursor *cur, Size bytes)
 }
 
 static void
+cursor_seek(StageSliceCursor *cur)
+{
+	if (cur->owns_file)
+		return;
+	SIFT_STAGE_COUNT(buf_file_seeks);
+	if (BufFileSeek(cur->spill_file, cur->next_fileno, cur->next_offset, SEEK_SET) != 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("sift: staged build spill seek failed")));	/* check-errors: allow */
+}
+
+static void
 cursor_read_spill(StageSliceCursor *cur, void *dst, Size n)
 {
 	char	   *out = dst;
@@ -59,8 +69,7 @@ cursor_read_spill(StageSliceCursor *cur, void *dst, Size n)
 		}
 		else if (cur->io_buf == NULL || n >= cur->io_cap)
 		{
-			if (!cur->owns_file && BufFileSeek(cur->spill_file, cur->next_fileno, cur->next_offset, SEEK_SET) != 0)
-				ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("sift: staged build spill seek failed")));	/* check-errors: allow */
+			cursor_seek(cur);
 			BufFileReadExact(cur->spill_file, out, n);
 			if (!cur->owns_file)
 				BufFileTell(cur->spill_file, &cur->next_fileno, &cur->next_offset);
@@ -70,8 +79,7 @@ cursor_read_spill(StageSliceCursor *cur, void *dst, Size n)
 		{
 			size_t		got;
 
-			if (!cur->owns_file && BufFileSeek(cur->spill_file, cur->next_fileno, cur->next_offset, SEEK_SET) != 0)
-				ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("sift: staged build spill seek failed")));	/* check-errors: allow */
+			cursor_seek(cur);
 			got = BufFileRead(cur->spill_file, cur->io_buf, cur->io_cap);
 			if (!cur->owns_file)
 				BufFileTell(cur->spill_file, &cur->next_fileno, &cur->next_offset);
@@ -507,6 +515,7 @@ load_chunk(StageSliceCursor *cur)
 	else
 		cur->dels = NULL;
 	cursor_set_key_prefix(cur);
+	SIFT_STAGE_COUNT(chunks_decoded);
 	return true;
 }
 
@@ -543,6 +552,7 @@ sift_f2_stage_cursor_open(MemoryContext merge_cx, const SiftF2StageSlice *slice,
 	}
 	else
 	{
+		SIFT_STAGE_COUNT(buf_file_seeks);
 		if (BufFileSeek(spill_file, slice->fileno, slice->offset, SEEK_SET) != 0)
 			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("sift: staged build spill seek failed")));	/* check-errors: allow */
 		if (!owns_file)

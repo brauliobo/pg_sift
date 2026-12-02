@@ -546,6 +546,7 @@ encode_chunk(const SiftRowBuf *rb, const int *perm, int lo, int hi, int row_base
 	uint8		cflags = 0;
 	int			alg;
 
+	SIFT_STAGE_COUNT(chunks_encoded);
 	resetStringInfo(raw);
 	for (int k = lo; k < hi; k++)
 	{

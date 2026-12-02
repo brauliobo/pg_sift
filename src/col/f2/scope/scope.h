@@ -176,6 +176,23 @@ typedef struct SiftF2ScopeRefreshes
 } SiftF2ScopeRefreshes;
 
 extern SiftF2ScopeRefreshes sift_f2_scope_refreshes;
+
+/*
+ * Test-only telemetry of the summaries this backend builds and refreshes (scope/stats_test.c): SIFT_SCOPE_BUILD_STATS is where a serial build or a refresh leaves its counters, which
+ * SIFT_SCOPE_NOTE adds to the totals under the name of what ran; NULL and nothing in a release build
+ */
+#ifdef SIFT_TESTING
+extern SiftScopeBuildStats sift_f2_scope_last_build;
+extern void sift_f2_scope_note(const char *mode, bool built);
+extern void sift_f2_scope_note_validated(void);
+#define SIFT_SCOPE_BUILD_STATS		(&sift_f2_scope_last_build)
+#define SIFT_SCOPE_NOTE(mode, built) sift_f2_scope_note(mode, built)
+#define SIFT_SCOPE_NOTE_VALIDATED() sift_f2_scope_note_validated()
+#else
+#define SIFT_SCOPE_BUILD_STATS		NULL
+#define SIFT_SCOPE_NOTE(mode, built) ((void) 0)
+#define SIFT_SCOPE_NOTE_VALIDATED() ((void) 0)
+#endif
 extern void sift_f2_scope_close(SiftF2Scope *sc);
 /* The rings of a summary the cache lent are readable: a statement that reads cubes only never unpacks them; false when the section is damaged */
 extern bool sift_f2_scope_rings(SiftF2Scope *sc);

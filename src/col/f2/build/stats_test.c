@@ -1,0 +1,98 @@
+/*
+ * col/f2/build/stats_test.c - test-only telemetry of the most recent Format 2 CREATE INDEX of the backend (serial or parallel): its staging, spill, merge and sampling counters.
+ */
+#include "postgres.h"
+
+#ifdef SIFT_TESTING
+
+#include "funcapi.h"
+
+#include "col/f2/build/par.h"
+#include "col/f2/build/stage.h"
+#include "core/host.h"
+
+typedef struct BuildStats
+{
+	int64		ambuild_temp_bytes;
+	int64		ambuild_temp_files;
+	int32		partitions;
+	int32		parts_written;
+	int32		workers_launched;
+	int64		peak_stage_bytes;
+	int64		spilled_slices;
+	int64		buf_file_seeks;
+	int64		chunks_encoded;
+	int64		chunks_decoded;
+	int64		evictions;
+	int64		reduce_passes;
+	bool		sample_monotonic;
+} BuildStats;
+
+static BuildStats last_build_stats;
+
+SiftF2StageStats *sift_f2_stage_stats_cur = NULL;
+
+void
+sift_f2_build_stats_reset(void)
+{
+	memset(&last_build_stats, 0, sizeof(last_build_stats));
+	sift_f2_stage_stats_cur = NULL;
+}
+
+void
+sift_f2_build_stats_monotonic(void)
+{
+	last_build_stats.sample_monotonic = true;
+}
+
+static int64
+stat_of(const pg_atomic_uint64 *v)
+{
+	return (int64) pg_atomic_read_u64(unconstify(pg_atomic_uint64 *, v));
+}
+
+void
+sift_f2_build_set_stats(const SiftF2StageStats *stage, int32 partitions, int32 parts_written, int32 workers_launched)
+{
+	last_build_stats.ambuild_temp_bytes = stat_of(&stage->temp_bytes);
+	last_build_stats.ambuild_temp_files = stat_of(&stage->temp_files);
+	last_build_stats.partitions = partitions;
+	last_build_stats.parts_written = parts_written;
+	last_build_stats.workers_launched = workers_launched;
+	last_build_stats.peak_stage_bytes = stat_of(&stage->peak_bytes);
+	last_build_stats.spilled_slices = stat_of(&stage->spilled_slices);
+	last_build_stats.buf_file_seeks = stat_of(&stage->buf_file_seeks);
+	last_build_stats.chunks_encoded = stat_of(&stage->chunks_encoded);
+	last_build_stats.chunks_decoded = stat_of(&stage->chunks_decoded);
+	last_build_stats.evictions = stat_of(&stage->evictions);
+	last_build_stats.reduce_passes = stat_of(&stage->reduce_passes);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_build_stats);
+
+Datum
+sift_test_build_stats(PG_FUNCTION_ARGS)
+{
+	const BuildStats *s = &last_build_stats;
+	TupleDesc	desc;
+	Datum		values[13];
+	bool		nulls[13] = {false};
+
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
+	values[0] = Int64GetDatum(s->ambuild_temp_bytes);
+	values[1] = Int64GetDatum(s->ambuild_temp_files);
+	values[2] = Int32GetDatum(s->partitions);
+	values[3] = Int32GetDatum(s->parts_written);
+	values[4] = Int32GetDatum(s->workers_launched);
+	values[5] = Int64GetDatum(s->peak_stage_bytes);
+	values[6] = Int64GetDatum(s->spilled_slices);
+	values[7] = Int64GetDatum(s->buf_file_seeks);
+	values[8] = Int64GetDatum(s->chunks_encoded);
+	values[9] = Int64GetDatum(s->chunks_decoded);
+	values[10] = Int64GetDatum(s->evictions);
+	values[11] = Int64GetDatum(s->reduce_passes);
+	values[12] = BoolGetDatum(s->sample_monotonic);
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, values, nulls)));
+}
+
+#endif							/* SIFT_TESTING */

@@ -943,6 +943,7 @@ compact_budgeted(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64
 	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_create(CurrentMemoryContext, "f2_compact"), true, sift_maint_worker_budget_bytes(2, 1));
 	old = MemoryContextSwitchTo(mem.root_cx);
 	done = compact_online(rel, part_id, key_lo, gens, ngens, spec, &cut, horizon, join_only, res, &mem);
+	SIFT_COMPACT_NOTE(res, join_only, done);
 	MemoryContextSwitchTo(old);
 	sift_mem_end(&mem);
 	return done;
