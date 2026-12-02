@@ -109,8 +109,15 @@ slot_of(uint32 hash, uint32 slots)
 static void
 grow_table(SiftGenKey *k)
 {
-	const uint32 slots = k->slots * 2;
-	uint32	   *tab = MemoryContextAllocExtended(k->cx, slots * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	uint32		slots;
+	uint32	   *tab;
+
+	if (k->slots > PG_UINT32_MAX / 2)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("an aggregate key column has more distinct values than one interner holds"),
+						errhint("Group by fewer keys, or run the statement with sift.enable_agg = off.")));
+	slots = k->slots * 2;
+	tab = MemoryContextAllocExtended(k->cx, slots * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 
 	for (uint32 c = 1; c <= k->count; c++)
 	{
@@ -128,7 +135,13 @@ grow_table(SiftGenKey *k)
 static void
 grow_values(SiftGenKey *k)
 {
-	const uint32 cap = Max(k->cap * 2, GEN_FIRST_TABLE);
+	uint32		cap;
+
+	if (k->cap > PG_UINT32_MAX / 2)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("an aggregate key column has more distinct values than one interner holds"),
+						errhint("Group by fewer keys, or run the statement with sift.enable_agg = off.")));
+	cap = Max(k->cap * 2, GEN_FIRST_TABLE);
 
 	if (k->vals == NULL)
 	{

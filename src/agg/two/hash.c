@@ -15,13 +15,16 @@
 
 #include "agg/spill.h"
 #include "agg/two/hash.h"
+#include "core/hash.h"
 #include "core/host.h"
 #include "core/memtrack.h"
+
+#define TWO_HASH_MAX_LEVEL	4
 
 typedef struct HashRow
 {
 	MinimalTuple tuple;
-	uint32		hash;
+	uint64		hash;
 	bool		matched;
 	int64		next;
 	Datum	   *key;
@@ -67,7 +70,7 @@ struct TwoHash
 	uint64		mask;
 	Datum	   *probe;
 	bool	   *probe_null;
-	uint32		probe_hash;
+	uint64		probe_hash;
 	int64		at;				/* the next row of the probe's chain, or of the rows no cell matched */
 };
 
@@ -77,17 +80,26 @@ key_hash(FmgrInfo *fn, Oid coll, Datum d, bool isnull)
 	return isnull ? 0 : DatumGetUInt32(FunctionCall1Coll(fn, coll, d));
 }
 
-static uint32
+static uint64
 keys_hash(TwoHash *h, ExprState **keys, FmgrInfo *fns, Datum *out, bool *isnull)
 {
-	uint32		hash = 0;
+	uint64		hash = 0;
 
 	for (int k = 0; k < h->nkeys; k++)
 	{
 		out[k] = ExecEvalExpr(keys[k], h->econtext, &isnull[k]);
-		hash = hash_combine(hash, key_hash(&fns[k], h->coll[k], out[k], isnull[k]));
+		hash = sift_fold64(hash, (uint64) key_hash(&fns[k], h->coll[k], out[k], isnull[k]));
 	}
-	return hash;
+	return sift_fmix64(hash);
+}
+
+/* High/mixed bits for spill partitioning, disjoint from the low bits that index h->bucket */
+static inline uint32
+spill_part_of(uint64 hash, uint32 level, uint32 nparts)
+{
+	const uint64 mixed = level == 0 ? hash : sift_fmix64(hash + (uint64) level * SIFT_FIB64);
+
+	return sift_spill_part_of(mixed, nparts);
 }
 
 static bool
@@ -135,7 +147,7 @@ init_keys(TwoHash *h, List *cell_keys, List *spine_keys, List *ops, List *colls,
 static void
 spill_row(TwoHash *h, const HashRow *r)
 {
-	const uint32 part = r->hash & (h->nparts - 1);
+	const uint32 part = spill_part_of(r->hash, 0, h->nparts);
 	Size		size = r->tuple->t_len;
 	char	   *at;
 
@@ -304,7 +316,7 @@ sift_two_hash_put_cell(TwoHash *h, TupleTableSlot *cell)
 	MemoryContextSwitchTo(h->cx);
 	if (h->cell_spill == NULL)
 		h->cell_spill = sift_spill_create(h->cx, h->nparts);
-	sift_spill_put(h->cell_spill, h->probe_hash & (h->nparts - 1), h->probe_hash, mtup, mtup->t_len);
+	sift_spill_put(h->cell_spill, spill_part_of(h->probe_hash, 0, h->nparts), h->probe_hash, mtup, mtup->t_len);
 	MemoryContextSwitchTo(old);
 	if (should_free)
 		pfree(mtup);
@@ -353,7 +365,7 @@ spill_get(TwoHash *h, SiftSpillSet *s, uint32 part, uint64 *hash, uint8 **buf, u
 }
 
 static bool
-load_spilled_chunk(TwoHash *h, uint32 part, bool *pending, uint64 *pending_hash, uint32 *pending_len)
+load_spilled_chunk(TwoHash *h, SiftSpillSet *sp, uint32 part, bool *pending, uint64 *pending_hash, uint32 *pending_len)
 {
 	MemoryContext old = MemoryContextSwitchTo(h->rows_cx);
 	int64		cap = 64;
@@ -378,7 +390,7 @@ load_spilled_chunk(TwoHash *h, uint32 part, bool *pending, uint64 *pending_hash,
 			len = *pending_len;
 			*pending = false;
 		}
-		else if (!spill_get(h, h->spill, part, &hash, &h->buf, &h->buf_cap, &len))
+		else if (!spill_get(h, sp, part, &hash, &h->buf, &h->buf_cap, &len))
 			break;
 
 		bytes = sizeof(HashRow) + len + h->nkeys * (sizeof(Datum) + sizeof(bool)) + 4 * sizeof(*h->bucket);
@@ -394,7 +406,7 @@ load_spilled_chunk(TwoHash *h, uint32 part, bool *pending, uint64 *pending_hash,
 			h->row = repalloc_huge(h->row, (Size) (cap *= 2) * sizeof(HashRow));
 		saved = &h->row[h->nrows++];
 		mtup = (MinimalTuple) h->buf;
-		saved->hash = (uint32) hash;
+		saved->hash = hash;
 		saved->matched = false;
 		saved->tuple = palloc(mtup->t_len);
 		memcpy(saved->tuple, mtup, mtup->t_len);
@@ -411,77 +423,176 @@ load_spilled_chunk(TwoHash *h, uint32 part, bool *pending, uint64 *pending_hash,
 	return h->nrows > 0;
 }
 
+static uint64
+part_est_bytes(const TwoHash *h, const SiftSpillSet *sp, uint32 p)
+{
+	const uint64 n = sift_spill_part_records(sp, p);
+	const uint64 per = sizeof(HashRow) + (uint64) h->nkeys * (sizeof(Datum) + sizeof(bool)) + 4 * sizeof(*h->bucket);
+
+	return sift_spill_part_bytes(sp, p) + n * per;
+}
+
+static void join_spilled_set(TwoHash *h, SiftSpillSet *sp, SiftSpillSet *cell_sp, uint32 level,
+							 TupleTableSlot *cell_slot, TupleTableSlot *none_slot, SiftTwoPairFn emit, void *arg);
+
+static void
+emit_unmatched_spilled(TwoHash *h, SiftSpillSet *sp, uint32 p, TupleTableSlot *none_slot, SiftTwoPairFn emit, void *arg)
+{
+	uint64		hash;
+	uint32		len;
+
+	if (!h->left)
+		return;
+	sift_spill_rewind(sp, p);
+	while (spill_get(h, sp, p, &hash, &h->buf, &h->buf_cap, &len))
+	{
+		ExecStoreMinimalTuple((MinimalTuple) h->buf, h->slot, false);
+		emit(arg, none_slot, h->slot);
+	}
+}
+
+static void
+join_spilled_part_chunks(TwoHash *h, SiftSpillSet *sp, SiftSpillSet *cell_sp, uint32 p,
+						 TupleTableSlot *cell_slot, TupleTableSlot *none_slot, SiftTwoPairFn emit, void *arg)
+{
+	bool		pending = false;
+	uint64		pending_hash = 0;
+	uint32		pending_len = 0;
+
+	sift_spill_rewind(sp, p);
+	while (load_spilled_chunk(h, sp, p, &pending, &pending_hash, &pending_len))
+	{
+		uint64		chash;
+		uint32		clen;
+
+		sift_spill_rewind(cell_sp, p);
+		while (spill_get(h, cell_sp, p, &chash, &h->cell_buf, &h->cell_cap, &clen))
+		{
+			TupleTableSlot *sr;
+
+			CHECK_FOR_INTERRUPTS();
+			ExecStoreMinimalTuple((MinimalTuple) h->cell_buf, cell_slot, false);
+			sift_two_hash_probe(h, cell_slot);
+			while ((sr = sift_two_hash_next(h)) != NULL)
+				emit(arg, cell_slot, sr);
+		}
+		if (h->left)
+			for (int64 i = 0; i < h->nrows; i++)
+				if (!h->row[i].matched)
+					emit(arg, none_slot, ExecStoreMinimalTuple(h->row[i].tuple, h->slot, false));
+		MemoryContextReset(h->rows_cx);
+		h->row = NULL;
+		h->nrows = 0;
+		h->bucket = NULL;
+		h->bytes = 0;
+	}
+	sift_spill_drop(sp, p);
+	sift_spill_drop(cell_sp, p);
+}
+
+static void
+repartition_spilled_part(TwoHash *h, SiftSpillSet *sp, SiftSpillSet *cell_sp, uint32 p, uint32 level, uint64 est,
+						 TupleTableSlot *cell_slot, TupleTableSlot *none_slot, SiftTwoPairFn emit, void *arg)
+{
+	const uint32 nsub = sift_spill_nparts(est, h->budget);
+	SiftSpillSet *sp_sub = sift_spill_create(h->cx, nsub);
+	SiftSpillSet *cell_sub = sift_spill_create(h->cx, nsub);
+	uint64		hash;
+	uint32		len;
+	uint32		nonempty = 0;
+	uint32		only_q = 0;
+
+	sift_spill_rewind(sp, p);
+	while (spill_get(h, sp, p, &hash, &h->buf, &h->buf_cap, &len))
+		sift_spill_put(sp_sub, spill_part_of(hash, level + 1, nsub), hash, h->buf, len);
+	sift_spill_drop(sp, p);
+
+	for (uint32 q = 0; q < nsub; q++)
+		if (sift_spill_part_records(sp_sub, q) > 0)
+		{
+			nonempty++;
+			only_q = q;
+		}
+
+	sift_spill_rewind(cell_sp, p);
+	while (spill_get(h, cell_sp, p, &hash, &h->cell_buf, &h->cell_cap, &len))
+	{
+		const uint32 q = spill_part_of(hash, level + 1, nsub);
+
+		if (sift_spill_part_records(sp_sub, q) > 0)
+			sift_spill_put(cell_sub, q, hash, h->cell_buf, len);
+	}
+	sift_spill_drop(cell_sp, p);
+
+	/* All spine rows landed in one sub-partition (identical-hash skew): fall back to chunked join */
+	if (nonempty <= 1)
+	{
+		if (nonempty == 1)
+		{
+			if (sift_spill_part_records(cell_sub, only_q) == 0)
+			{
+				emit_unmatched_spilled(h, sp_sub, only_q, none_slot, emit, arg);
+				sift_spill_drop(sp_sub, only_q);
+			}
+			else
+				join_spilled_part_chunks(h, sp_sub, cell_sub, only_q, cell_slot, none_slot, emit, arg);
+		}
+	}
+	else
+		join_spilled_set(h, sp_sub, cell_sub, level + 1, cell_slot, none_slot, emit, arg);
+
+	sift_spill_free(sp_sub);
+	sift_spill_free(cell_sub);
+}
+
+static void
+join_spilled_set(TwoHash *h, SiftSpillSet *sp, SiftSpillSet *cell_sp, uint32 level,
+				 TupleTableSlot *cell_slot, TupleTableSlot *none_slot, SiftTwoPairFn emit, void *arg)
+{
+	const uint32 nparts = sift_spill_nparts_of(sp);
+
+	for (uint32 p = 0; p < nparts; p++)
+	{
+		const uint64 nsp = sift_spill_part_records(sp, p);
+		const uint64 ncell = cell_sp != NULL ? sift_spill_part_records(cell_sp, p) : 0;
+
+		CHECK_FOR_INTERRUPTS();
+		if (nsp == 0)
+		{
+			sift_spill_drop(sp, p);
+			if (cell_sp != NULL)
+				sift_spill_drop(cell_sp, p);
+			continue;
+		}
+		if (ncell == 0)
+		{
+			emit_unmatched_spilled(h, sp, p, none_slot, emit, arg);
+			sift_spill_drop(sp, p);
+			if (cell_sp != NULL)
+				sift_spill_drop(cell_sp, p);
+			continue;
+		}
+		if (level < TWO_HASH_MAX_LEVEL && nsp > 1)
+		{
+			const uint64 est = part_est_bytes(h, sp, p);
+
+			if (est > h->budget)
+			{
+				repartition_spilled_part(h, sp, cell_sp, p, level, est, cell_slot, none_slot, emit, arg);
+				continue;
+			}
+		}
+		join_spilled_part_chunks(h, sp, cell_sp, p, cell_slot, none_slot, emit, arg);
+	}
+}
+
 void
 sift_two_hash_join_spilled(TwoHash *h, TupleDesc cell_desc, SiftTwoPairFn emit, void *arg)
 {
 	TupleTableSlot *cell_slot = cell_desc != NULL ? MakeSingleTupleTableSlot(cell_desc, &TTSOpsMinimalTuple) : NULL;
 	TupleTableSlot *none_slot = h->left && cell_desc != NULL ? ExecStoreAllNullTuple(MakeSingleTupleTableSlot(cell_desc, &TTSOpsVirtual)) : NULL;
 
-	for (uint32 p = 0; p < h->nparts; p++)
-	{
-		const uint64 nsp = sift_spill_part_records(h->spill, p);
-		const uint64 ncell = h->cell_spill != NULL ? sift_spill_part_records(h->cell_spill, p) : 0;
-		bool		pending = false;
-		uint64		pending_hash = 0;
-		uint32		pending_len = 0;
-
-		CHECK_FOR_INTERRUPTS();
-		if (nsp == 0)
-		{
-			sift_spill_drop(h->spill, p);
-			if (h->cell_spill != NULL)
-				sift_spill_drop(h->cell_spill, p);
-			continue;
-		}
-		if (ncell == 0)
-		{
-			if (h->left)
-			{
-				uint64		hash;
-				uint32		len;
-
-				sift_spill_rewind(h->spill, p);
-				while (spill_get(h, h->spill, p, &hash, &h->buf, &h->buf_cap, &len))
-				{
-					ExecStoreMinimalTuple((MinimalTuple) h->buf, h->slot, false);
-					emit(arg, none_slot, h->slot);
-				}
-			}
-			sift_spill_drop(h->spill, p);
-			if (h->cell_spill != NULL)
-				sift_spill_drop(h->cell_spill, p);
-			continue;
-		}
-		sift_spill_rewind(h->spill, p);
-		while (load_spilled_chunk(h, p, &pending, &pending_hash, &pending_len))
-		{
-			uint64		chash;
-			uint32		clen;
-
-			sift_spill_rewind(h->cell_spill, p);
-			while (spill_get(h, h->cell_spill, p, &chash, &h->cell_buf, &h->cell_cap, &clen))
-			{
-				TupleTableSlot *sp;
-
-				CHECK_FOR_INTERRUPTS();
-				ExecStoreMinimalTuple((MinimalTuple) h->cell_buf, cell_slot, false);
-				sift_two_hash_probe(h, cell_slot);
-				while ((sp = sift_two_hash_next(h)) != NULL)
-					emit(arg, cell_slot, sp);
-			}
-			if (h->left)
-				for (int64 i = 0; i < h->nrows; i++)
-					if (!h->row[i].matched)
-						emit(arg, none_slot, ExecStoreMinimalTuple(h->row[i].tuple, h->slot, false));
-			MemoryContextReset(h->rows_cx);
-			h->row = NULL;
-			h->nrows = 0;
-			h->bucket = NULL;
-			h->bytes = 0;
-		}
-		sift_spill_drop(h->spill, p);
-		sift_spill_drop(h->cell_spill, p);
-	}
+	join_spilled_set(h, h->spill, h->cell_spill, 0, cell_slot, none_slot, emit, arg);
 	if (none_slot != NULL)
 		ExecDropSingleTupleTableSlot(none_slot);
 	if (cell_slot != NULL)
