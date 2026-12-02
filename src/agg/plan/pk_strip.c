@@ -151,16 +151,11 @@ single_col_only(Query *q, Index rti, AttrNumber *att_out)
 {
 	ColUseWalk	w = {.qstack = list_make1(q), .rti = rti, .depth = 0, .attno = InvalidAttrNumber, .ok = true};
 
-	foreach_node(RangeTblEntry, rte, q->rtable)
-	{
 #if PG_VERSION_NUM >= 180000
-		if (rte->rtekind == RTE_GROUP && rte->groupexprs != NIL)
-		{
-			if (col_use_walker((Node *) rte->groupexprs, &w))
-				return false;
-		}
+	foreach_node(RangeTblEntry, rte, q->rtable)
+		if (rte->rtekind == RTE_GROUP && rte->groupexprs != NIL && col_use_walker((Node *) rte->groupexprs, &w))
+			return false;
 #endif
-	}
 	query_tree_walker(q, col_use_walker, &w, QTW_IGNORE_JOINALIASES);
 	*att_out = w.attno;
 	return w.ok && w.attno != InvalidAttrNumber;
