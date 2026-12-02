@@ -432,7 +432,11 @@ sorted_by_score(PlannerInfo *root, RelOptInfo *rel, PathKey **pk)
 int64
 query_limit(PlannerInfo *root)
 {
-	return root->limit_tuples > 0 ? (int64) ceil(root->limit_tuples) : 0;
+	if (!(root->limit_tuples > 0))
+		return 0;
+	if (root->limit_tuples >= (double) PG_INT32_MAX)
+		return PG_INT32_MAX;
+	return (int64) ceil(root->limit_tuples);
 }
 
 /*

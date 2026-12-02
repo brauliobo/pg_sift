@@ -206,8 +206,10 @@ match(FunctionCallInfo fcinfo, Oid index)
 {
 	text	   *doc = PG_GETARG_TEXT_PP(0);
 	MatchCache *c = match_cache(fcinfo, PG_GETARG_TEXT_PP(1), index);
+	bool		hit = sift_query_match_doc(c->query, c->analyzer, VARDATA_ANY(doc), VARSIZE_ANY_EXHDR(doc));
 
-	return sift_query_match_doc(c->query, c->analyzer, VARDATA_ANY(doc), VARSIZE_ANY_EXHDR(doc));
+	sift_analyzer_reset(c->analyzer);
+	return hit;
 }
 
 PG_FUNCTION_INFO_V1(sift_match_any);
@@ -231,6 +233,7 @@ sift_match_any(PG_FUNCTION_ARGS)
 	}
 	doc = OutputFunctionCall(&c->outfn, PG_GETARG_DATUM(0));
 	hit = sift_query_match_doc(c->query, c->analyzer, doc, strlen(doc));
+	sift_analyzer_reset(c->analyzer);
 	pfree(doc);
 	PG_RETURN_BOOL(hit);
 }

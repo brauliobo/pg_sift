@@ -471,24 +471,25 @@ expand_visit(void *arg, const char *term, int len, const SiftTermInfo *info)
 }
 
 /* Terms across segments are distinct only once */
-static int
+static int64
 distinct_terms(const SiftPlan *p, const EvalLeaf *l)
 {
 	LeafTerm  **all;
-	int			n = 0,
+	int64		n = 0,
 				distinct = 0;
 
 	for (int s = 0; s < p->nsegs; s++)
 		n += l->nterms[s];
 	if (p->nsegs == 1 || n <= sift_max_expansions)
 		return n;
-	all = palloc(n * sizeof(LeafTerm *));
+	/* check-memory: allow bounded by query leaf expansions across segments */
+	all = MemoryContextAllocHuge(CurrentMemoryContext, (Size) n * sizeof(LeafTerm *));
 	n = 0;
 	for (int s = 0; s < p->nsegs; s++)
 		for (int i = 0; i < l->nterms[s]; i++)
 			all[n++] = &l->terms[s][i];
 	qsort(all, n, sizeof(LeafTerm *), leaf_term_cmp);
-	for (int i = 0; i < n; i++)
+	for (int64 i = 0; i < n; i++)
 		distinct += i == 0 || leaf_term_cmp(&all[i - 1], &all[i]) != 0;
 	pfree(all);
 	return distinct;
@@ -660,13 +661,15 @@ phrase_prepare(SiftPlan *p)
 		{
 			int			leaf = p->phr[i].leaf[j];
 
-			for (int s = 0; df[leaf] == 0 && s < p->nsegs; s++)
-				df[leaf] += p->leaves[leaf].nterms[s] ? p->leaves[leaf].terms[s][0].info.df : 0;
+			if (df[leaf] == 0)
+				for (int s = 0; s < p->nsegs; s++)
+					df[leaf] += p->leaves[leaf].nterms[s] ? p->leaves[leaf].terms[s][0].info.df : 0;
 			if (!seen[leaf] && p->phr[i].required)
 				p->pleaf[p->npleaf++] = leaf;
 			seen[leaf] |= p->phr[i].required;
 		}
-	p->phok = MemoryContextAlloc(p->mcxt, Max(p->nsegs * p->nphr, 1) * sizeof(bool));
+	/* check-memory: allow bounded by query phrases times segments */
+	p->phok = MemoryContextAllocHuge(p->mcxt, Max((Size) p->nsegs * (Size) p->nphr, 1) * sizeof(bool));
 	p->segheap = MemoryContextAllocZero(p->mcxt, Max(p->nsegs, 1) * sizeof(bool));
 	for (int i = 0; i < p->nphr; i++)
 	{
@@ -702,7 +705,7 @@ phrase_prepare(SiftPlan *p)
 
 				ok &= l->nterms[s] == 0 || (l->terms[s][0].info.flags & SIFT_TERM_POS) != 0;
 			}
-			p->phok[s * p->nphr + i] = ok;
+			p->phok[(Size) s * p->nphr + i] = ok;
 			p->segheap[s] |= !ok;
 		}
 	}
@@ -805,7 +808,7 @@ void
 sift_plan_prefetch_blobs(const SiftPlan *plan)
 {
 	SiftMultiRange *r;
-	int			n = 0,
+	Size		n = 0,
 				cap = 0;
 
 	for (int i = 0; i < plan->nleaves; i++)
@@ -813,7 +816,8 @@ sift_plan_prefetch_blobs(const SiftPlan *plan)
 			cap += plan->leaves[i].nterms[s];
 	if (cap < 2)
 		return;
-	r = palloc(cap * sizeof(SiftMultiRange));
+	/* check-memory: allow bounded by query leaf term blobs across segments */
+	r = MemoryContextAllocHuge(CurrentMemoryContext, cap * sizeof(SiftMultiRange));
 	for (int i = 0; i < plan->nleaves; i++)
 		for (int s = 0; s < plan->nsegs; s++)
 			for (int j = 0; j < plan->leaves[i].nterms[s]; j++)
@@ -826,7 +830,8 @@ sift_plan_prefetch_blobs(const SiftPlan *plan)
 					r[n++] = (SiftMultiRange) {&plan->seg[s]->sr, off, len};
 			}
 	if (n > 1)
-		sift_sr_prefetch_multi(r, n);
+		for (Size off = 0; off < n; off += PG_INT32_MAX)
+			sift_sr_prefetch_multi(r + off, (int) Min(n - off, (Size) PG_INT32_MAX));
 	pfree(r);
 }
 

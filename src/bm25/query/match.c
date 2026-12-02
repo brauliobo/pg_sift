@@ -579,7 +579,7 @@ sift_doc_field_dl(SiftDoc *d, int field)
 
 	if (field >= 1 && field <= SIFT_MAX_FIELDS && d->field_dl[field - 1] > 0)
 		return d->field_dl[field - 1] - 1;
-	idx = palloc(Max(d->ntok, 1) * sizeof(int));
+	idx = tok_ints(Max(d->ntok, 1), 0);
 	for (int t = 0; t < d->ntok; t++)
 		if ((d->sec ? d->sec[t] : 0) + 1 == field)
 			idx[n++] = t;

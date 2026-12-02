@@ -29,9 +29,8 @@
 #include "core/errctx.h"
 #include "core/explain.h"
 #include "core/f1/store/store.h"
+#include "core/hash.h"
 #include "core/memtrack.h"
-
-#include "bm25/cscan/int.h"
 
 /* The most rows a LIMIT $n [OFFSET $m] asks of a generic plan, evaluated now that the parameters are known */
 static int64
@@ -46,7 +45,7 @@ limit_hint(SiftScanState *ss, List *limit)
 
 		if (isnull || n < 0)
 			return 0;
-		k = Min(k + n, LIMIT_HINT_MAX);
+		k = n >= LIMIT_HINT_MAX - k ? LIMIT_HINT_MAX : k + n;
 	}
 	return k;
 }
@@ -84,7 +83,7 @@ init_attrs(SiftScanState *ss, List *flat)
 	while (lc != NULL)
 	{
 		SiftAttrTest *t = &ss->attr[n++];
-		int64	   *set;
+		Const	   *blob;
 
 		t->col = (int) DatumGetInt64(((Const *) lfirst(lc))->constvalue);
 		lc = lnext(flat, lc);
@@ -92,12 +91,16 @@ init_attrs(SiftScanState *ss, List *flat)
 		lc = lnext(flat, lc);
 		t->v = DatumGetInt64(((Const *) lfirst(lc))->constvalue);
 		lc = lnext(flat, lc);
-		t->nset = (int) DatumGetInt64(((Const *) lfirst(lc))->constvalue);
+		blob = (Const *) lfirst(lc);
 		lc = lnext(flat, lc);
-		set = t->nset ? palloc(t->nset * sizeof(int64)) : NULL;
-		for (int i = 0; i < t->nset; i++, lc = lnext(flat, lc))
-			set[i] = DatumGetInt64(((Const *) lfirst(lc))->constvalue);
-		t->set = set;
+		if (!blob->constisnull)
+		{
+			bytea	   *b = DatumGetByteaPP(blob->constvalue);
+			Size		len = VARSIZE_ANY_EXHDR(b);
+
+			t->nset = (int) (len / sizeof(int64));
+			t->set = memcpy(palloc(len), VARDATA_ANY(b), len);
+		}
 	}
 	ss->nattr = n;
 }
@@ -125,15 +128,19 @@ read_semi(EState *estate, Relation dim, AttrNumber attno, List *quals, int64 **k
 	ExprContext *econtext = CreateExprContext(estate);
 	TupleTableSlot *slot = table_slot_create(dim, NULL);
 	TableScanDesc scan = sift_table_beginscan(dim, estate->es_snapshot, 0, NULL);
-	int64	   *set = palloc(1024 * sizeof(int64));
 	int			nset = 0,
-				cap = 1024,
-				m = 0;
+				cap = 1024;
+	uint32		htcap = 2048,
+				mask = htcap - 1;
+	int64	   *set = palloc(cap * sizeof(int64));
+	uint32	   *slots = palloc0(htcap * sizeof(uint32));
 
 	while (nset != SIFT_SEMI_OVER && table_scan_getnextslot(scan, ForwardScanDirection, slot))
 	{
 		bool		isnull;
 		Datum		d;
+		int64		v;
+		uint32		h;
 
 		CHECK_FOR_INTERRUPTS();
 		ResetExprContext(econtext);
@@ -143,27 +150,47 @@ read_semi(EState *estate, Relation dim, AttrNumber attno, List *quals, int64 **k
 		d = slot_getattr(slot, attno, &isnull);
 		if (isnull)
 			continue;
-		if (nset == cap && cap >= SIFT_SEMI_MAX_SET)
-			nset = SIFT_SEMI_OVER;
-		else
+		v = sift_attr_datum(keytype, d);
+		h = (uint32) (sift_fmix64((uint64) v) & mask);
+		while (slots[h] != 0 && set[slots[h] - 1] != v)
+			h = (h + 1) & mask;
+		if (slots[h] != 0)
+			continue;
+		if (nset == SIFT_SEMI_MAX_SET)
 		{
-			if (nset == cap)
-				set = repalloc(set, (cap *= 2) * sizeof(int64));
-			set[nset++] = sift_attr_datum(keytype, d);
+			nset = SIFT_SEMI_OVER;
+			break;
 		}
+		if (nset == cap)
+		{
+			cap = Min(cap * 2, SIFT_SEMI_MAX_SET);
+			set = repalloc(set, (Size) cap * sizeof(int64));
+			pfree(slots);
+			htcap = (uint32) cap * 2;
+			mask = htcap - 1;
+			slots = palloc0((Size) htcap * sizeof(uint32));
+			for (int j = 0; j < nset; j++)
+			{
+				uint32		s = (uint32) (sift_fmix64((uint64) set[j]) & mask);
+
+				while (slots[s] != 0)
+					s = (s + 1) & mask;
+				slots[s] = (uint32) j + 1;
+			}
+			h = (uint32) (sift_fmix64((uint64) v) & mask);
+			while (slots[h] != 0)
+				h = (h + 1) & mask;
+		}
+		set[nset] = v;
+		slots[h] = (uint32) ++nset;
 	}
+	pfree(slots);
 	table_endscan(scan);
 	ExecDropSingleTupleTableSlot(slot);
 	FreeExprContext(econtext, true);
 	MemoryContextSwitchTo(old);
 	if (nset != SIFT_SEMI_OVER)
-	{
 		qsort(set, nset, sizeof(int64), sift_cmp_i64);
-		for (int j = 0; j < nset; j++)
-			if (m == 0 || set[m - 1] != set[j])
-				set[m++] = set[j];
-		nset = m;
-	}
 	*keys = set;
 	return nset;
 }

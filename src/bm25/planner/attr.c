@@ -23,7 +23,7 @@
 #include "bm25/segment/segment.h"
 #include "core/cmp.h"
 
-#define MAX_IN_LIST		1024
+#define MAX_IN_LIST		SIFT_SEMI_MAX_SET
 
 static bool
 int_type(Oid t)
@@ -117,15 +117,26 @@ int8_const(int64 v)
 	return makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(v), false, FLOAT8PASSBYVAL);
 }
 
+static Const *
+int8_blob(const int64 *set, int nset)
+{
+	bytea	   *b;
+
+	if (nset == 0)
+		return makeConst(BYTEAOID, -1, InvalidOid, -1, (Datum) 0, true, false);
+	b = palloc(VARHDRSZ + (Size) nset * sizeof(int64));
+	SET_VARSIZE(b, VARHDRSZ + (Size) nset * sizeof(int64));
+	memcpy(VARDATA(b), set, (Size) nset * sizeof(int64));
+	return makeConst(BYTEAOID, -1, InvalidOid, -1, PointerGetDatum(b), false, false);
+}
+
 static List *
 add_test(List *tests, int col, int op, int64 v, const int64 *set, int nset)
 {
 	tests = lappend(tests, int8_const(col));
 	tests = lappend(tests, int8_const(op));
 	tests = lappend(tests, int8_const(v));
-	tests = lappend(tests, int8_const(nset));
-	for (int i = 0; i < nset; i++)
-		tests = lappend(tests, int8_const(set[i]));
+	tests = lappend(tests, int8_blob(set, nset));
 	return tests;
 }
 
@@ -205,15 +216,33 @@ qual_test(IndexOptInfo *ii, Node *clause, List **tests)
 		get_typlenbyvalalign(ARR_ELEMTYPE(arr), &len, &byval, &align);
 		deconstruct_array(arr, ARR_ELEMTYPE(arr), len, byval, align, &elems, &nulls, &n);
 		if (n == 0 || n > MAX_IN_LIST)
+		{
+			pfree(elems);
+			pfree(nulls);
 			return false;
-		set = palloc(n * sizeof(int64));
+		}
+		set = palloc((Size) n * sizeof(int64));
 		for (int i = 0; i < n; i++)
 			if (!nulls[i])
 				set[m++] = sift_attr_datum(ARR_ELEMTYPE(arr), elems[i]);
+		pfree(elems);
+		pfree(nulls);
 		if (m == 0)
+		{
+			pfree(set);
 			return false;
+		}
 		qsort(set, m, sizeof(int64), sift_cmp_i64);
+		{
+			int			u = 0;
+
+			for (int i = 0; i < m; i++)
+				if (u == 0 || set[u - 1] != set[i])
+					set[u++] = set[i];
+			m = u;
+		}
 		*tests = add_test(*tests, col, SIFT_AT_IN, 0, set, m);
+		pfree(set);
 		return true;
 	}
 	return false;

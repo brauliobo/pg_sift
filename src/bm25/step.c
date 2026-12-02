@@ -247,9 +247,13 @@ pack_doc(DocPacker *pk, SiftWbufDoc *d, uint32 seq, bool terms)
 
 	for (uint32 i = 0; i < nterms; i++)
 		bytes += d->len[i];
-	size = PACK_HEAD + nterms * PACK_TERM + bytes;
+	size = PACK_HEAD + (Size) nterms * PACK_TERM + bytes;
 	if (size > pk->cap)
-		pk->buf = repalloc(pk->buf, pk->cap = Max(size, Min(size * 2, MaxAllocSize)));
+	{
+		pk->cap = Max(size, pk->cap <= SIZE_MAX / 2 ? pk->cap * 2 : size);
+		/* check-memory: allow single packed document buffer bounded by doc size */
+		pk->buf = pk->buf ? repalloc_huge(pk->buf, pk->cap) : MemoryContextAllocHuge(CurrentMemoryContext, pk->cap);
+	}
 	seq = pg_hton32(seq);
 	p = pk->buf + VARHDRSZ;
 	memcpy(p, &key, sizeof(key));
@@ -479,9 +483,10 @@ typedef struct MergeSel
 {
 	int			n;
 	bool		cut;			/* the pick holds more segments than the merge reads at once: the rest wait for another */
-	int			cap;			/* the entries seg and busy have room for: those of the directory last read */
+	int			cap;			/* the entries seg has room for: those of the directory last read */
 	SiftSegEntry *seg;
 	int			nbusy;			/* generations others claimed: the policy leaves them out */
+	int			busycap;
 	uint64	   *busy;
 } MergeSel;
 
@@ -491,8 +496,18 @@ merge_sel_room(MergeSel *sel, int nsegs)
 	if (nsegs <= sel->cap)
 		return;
 	sel->cap = Max(nsegs, 2 * sel->cap);
-	sel->seg = sel->seg ? repalloc(sel->seg, sel->cap * sizeof(SiftSegEntry)) : palloc(sel->cap * sizeof(SiftSegEntry));
-	sel->busy = sel->busy ? repalloc(sel->busy, sel->cap * sizeof(uint64)) : palloc(sel->cap * sizeof(uint64));
+	sel->seg = sel->seg ? repalloc(sel->seg, (Size) sel->cap * sizeof(SiftSegEntry)) : palloc((Size) sel->cap * sizeof(SiftSegEntry));
+}
+
+static void
+merge_sel_busy_add(MergeSel *sel, uint64 gen)
+{
+	if (sel->nbusy == sel->busycap)
+	{
+		sel->busycap = Max(8, 2 * sel->busycap);
+		sel->busy = sel->busy ? repalloc(sel->busy, (Size) sel->busycap * sizeof(uint64)) : palloc((Size) sel->busycap * sizeof(uint64));
+	}
+	sel->busy[sel->nbusy++] = gen;
 }
 
 static bool
@@ -735,7 +750,7 @@ claim_all(Relation index, MergeSel *sel)
 
 	for (int i = 0; i < sel->n; i++)
 		if (!claim(index, sel->seg[i].gen, false))
-			sel->busy[sel->nbusy++] = sel->seg[i].gen;
+			merge_sel_busy_add(sel, sel->seg[i].gen);
 	if (sel->nbusy == nbusy)
 		return true;
 	for (int i = 0; i < sel->n; i++)
@@ -791,10 +806,9 @@ merge_once(Relation index, bool force, SiftMergeGoal goal, bool propagate, uint6
 		*busy = sel->busy[0];
 	*cut = sel->cut;
 	if (sel->seg)
-	{
 		pfree(sel->seg);
+	if (sel->busy)
 		pfree(sel->busy);
-	}
 	pfree(sel);
 	pfree(snap);
 	return r;

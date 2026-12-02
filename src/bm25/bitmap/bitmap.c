@@ -521,22 +521,26 @@ void sift_cur_blob(sift_cur *c, const uint8_t *blob, size_t len, uint8_t *buf)
 
 /* ---- operator cursors ---- */
 
-/*
- * leapfrog all kids to a common gid >= *target whose page bitmaps intersect into m; once the
- * intersection is empty the remaining kids are not sought for that gid
- */
-/* gids above this are not wanted (sift_seek_eq): operators stop looking for them and stay usable; a query sets it while it seeks, so one per thread where queries run on many */
-#if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
-#define SEEK_TLS _Thread_local
-#else
-#define SEEK_TLS
-#endif
-static SEEK_TLS uint32_t seek_limit = UINT32_MAX;
+static const sift_grp *and_seek_lim(sift_cur *c, uint32_t target, uint32_t limit);
+static const sift_grp *or_seek_lim(sift_cur *c, uint32_t target, uint32_t limit);
+static const sift_grp *andnot_seek_lim(sift_cur *c, uint32_t target, uint32_t limit);
+static const sift_grp *and_seek(sift_cur *c, uint32_t target);
+static const sift_grp *or_seek(sift_cur *c, uint32_t target);
+static const sift_grp *andnot_seek(sift_cur *c, uint32_t target);
 
-uint32_t sift_cur_peek_gid(sift_cur *c, uint32_t target)
+/* Seeks c to target without looking past limit: operators stop above limit and stay usable */
+static const sift_grp *cur_seek_lim(sift_cur *c, uint32_t target, uint32_t limit)
+{
+	if (c->seek == and_seek) return and_seek_lim(c, target, limit);
+	if (c->seek == or_seek) return or_seek_lim(c, target, limit);
+	if (c->seek == andnot_seek) return andnot_seek_lim(c, target, limit);
+	return c->seek(c, target);
+}
+
+static uint32_t peek_gid_lim(sift_cur *c, uint32_t target, uint32_t limit)
 {
 	if (c->seek != gr_seek) {
-		const sift_grp *g = sift_seek(c, target);
+		const sift_grp *g = cur_seek_lim(c, target, limit);
 		return g ? g->gid : UINT32_MAX;
 	}
 	if (c->state == 2) return UINT32_MAX;
@@ -546,6 +550,8 @@ uint32_t sift_cur_peek_gid(sift_cur *c, uint32_t target)
 	c->gr.pi = i;
 	return c->gr.key[i] >> 8;
 }
+
+uint32_t sift_cur_peek_gid(sift_cur *c, uint32_t target) { return peek_gid_lim(c, target, UINT32_MAX); }
 
 int sift_cur_peek_pages(const sift_cur *c, uint64_t pages_out[4])
 {
@@ -559,52 +565,56 @@ int sift_cur_peek_pages(const sift_cur *c, uint64_t pages_out[4])
 	return 1;
 }
 
-/* The page mask of kid's group at gid (which sift_cur_peek_gid returned): read from the blob when the group is not decoded and has a mask there, else decoded */
-static const uint64_t *kid_pages(sift_cur *kid, uint32_t gid, uint64_t buf[4])
+/* The page mask of kid's group at gid (which peek_gid_lim returned): read from the blob when the group is not decoded and has a mask there, else decoded */
+static const uint64_t *kid_pages(sift_cur *kid, uint32_t gid, uint64_t buf[4], uint32_t limit)
 {
 	if (kid->state == 1 && kid->g.gid == gid) return kid->g.pages;
 	if (sift_cur_peek_pages(kid, buf)) return buf;
-	return sift_seek(kid, gid)->pages;
+	return cur_seek_lim(kid, gid, limit)->pages;
 }
 
 /*
  * Leapfrogs the kids on the gids alone (a GROUPED term is only located), then intersects the page masks the groups carry in their headers: the
  * offsets of a group are decoded, in every kid, only once the masks meet. Misses decode nothing.
  */
-int and_align(sift_cur **kid, int k, uint32_t *target, uint64_t m[4])
+static int and_align_lim(sift_cur **kid, int k, uint32_t *target, uint64_t m[4], uint32_t limit)
 {
 	for (;;) {
-		if (*target > seek_limit) return -1;
+		if (*target > limit) return -1;
 		uint64_t buf[4];
-		uint32_t gid = sift_cur_peek_gid(kid[0], *target);
-		if (gid == UINT32_MAX) return 0;
+		uint32_t gid = peek_gid_lim(kid[0], *target, limit);
+		if (gid == UINT32_MAX) return kid[0]->state == 2 ? 0 : -1;
+		if (gid > limit) return -1;
 		*target = gid;
-		memcpy(m, kid_pages(kid[0], gid, buf), 32);
+		memcpy(m, kid_pages(kid[0], gid, buf, limit), 32);
 		int i = 1;
 		for (; i < k; i++) {
-			gid = sift_cur_peek_gid(kid[i], *target);
-			if (gid == UINT32_MAX) return 0;
+			gid = peek_gid_lim(kid[i], *target, limit);
+			if (gid == UINT32_MAX) return kid[i]->state == 2 ? 0 : -1;
+			if (gid > limit) return -1;
 			if (gid != *target) break;
-			const uint64_t *pg = kid_pages(kid[i], gid, buf);
+			const uint64_t *pg = kid_pages(kid[i], gid, buf, limit);
 			for (int j = 0; j < 4; j++) m[j] &= pg[j];
 			if (pages_empty(m)) break;
 		}
 		if (i == k) {
-			for (i = 0; i < k; i++) sift_seek(kid[i], *target);
+			for (i = 0; i < k; i++) cur_seek_lim(kid[i], *target, limit);
 			return 1;
 		}
 		*target = gid > *target ? gid : *target + 1;
 	}
 }
 
-static const sift_grp *and_seek(sift_cur *c, uint32_t target)
+int and_align(sift_cur **kid, int k, uint32_t *target, uint64_t m[4]) { return and_align_lim(kid, k, target, m, UINT32_MAX); }
+
+static const sift_grp *and_seek_lim(sift_cur *c, uint32_t target, uint32_t limit)
 {
 	if (c->state == 2) return NULL;
 	if (c->state == 1 && c->g.gid >= target) return &c->g;
 	sift_cur **kid = c->op.kid;
 	uint64_t m[4];
 	int found;
-	while ((found = and_align(kid, c->op.k, &target, m)) > 0) {
+	while ((found = and_align_lim(kid, c->op.k, &target, m, limit)) > 0) {
 		sift_k->and2(&kid[0]->g, &kid[1]->g, m, &c->g, c->buf);
 		for (int i = 2; i < c->op.k && !pages_empty(c->g.pages); i++) sift_k->and2(&c->g, &kid[i]->g, c->g.pages, &c->g, c->buf);
 		if (!pages_empty(c->g.pages)) {
@@ -615,6 +625,8 @@ static const sift_grp *and_seek(sift_cur *c, uint32_t target)
 	}
 	return found < 0 ? NULL : ended(c);
 }
+
+static const sift_grp *and_seek(sift_cur *c, uint32_t target) { return and_seek_lim(c, target, UINT32_MAX); }
 
 /* ORs the groups of the kids at the group mg (all kids of the heap are at or after it): the kids at mg are a subtree from the root */
 static void or_merge_at(sift_cur *c, uint32_t mg, int hlen)
@@ -636,7 +648,7 @@ static void or_merge_at(sift_cur *c, uint32_t mg, int hlen)
 	c->state = 1;
 }
 
-static const sift_grp *or_seek_heap(sift_cur *c, uint32_t target)
+static const sift_grp *or_seek_heap_lim(sift_cur *c, uint32_t target, uint32_t limit)
 {
 	sift_cur **kid = c->op.hp;
 	int hlen, parked = 0;
@@ -644,7 +656,7 @@ static const sift_grp *or_seek_heap(sift_cur *c, uint32_t target)
 	hlen = c->op.hlen;
 	while (hlen > 0 && or_cur_gid(kid[0]) < (int64_t)target) {
 		sift_cur *k = kid[0];
-		if (sift_seek(k, target)) {
+		if (cur_seek_lim(k, target, limit)) {
 			or_sift_down(kid, hlen, 0);
 			continue;
 		}
@@ -656,24 +668,24 @@ static const sift_grp *or_seek_heap(sift_cur *c, uint32_t target)
 	}
 	c->op.hlen = hlen;
 	c->op.heapified = !parked;
-	if (hlen == 0) return seek_limit == UINT32_MAX ? ended(c) : NULL;
-	if (kid[0]->g.gid > seek_limit) return NULL;
+	if (hlen == 0) return limit == UINT32_MAX ? ended(c) : NULL;
+	if (kid[0]->g.gid > limit) return NULL;
 	or_merge_at(c, kid[0]->g.gid, hlen);
 	return &c->g;
 }
 
-static const sift_grp *or_seek(sift_cur *c, uint32_t target)
+static const sift_grp *or_seek_lim(sift_cur *c, uint32_t target, uint32_t limit)
 {
 	if (c->state == 2) return NULL;
 	if (c->state == 1 && c->g.gid >= target) return &c->g;
-	if (c->op.hp && c->op.k > SIFT_OR_HEAP_MIN) return or_seek_heap(c, target);
+	if (c->op.hp && c->op.k > SIFT_OR_HEAP_MIN) return or_seek_heap_lim(c, target, limit);
 	uint32_t mg = UINT32_MAX;
 	for (int i = 0; i < c->op.k; i++) {
-		const sift_grp *g = sift_seek(c->op.kid[i], target);
+		const sift_grp *g = cur_seek_lim(c->op.kid[i], target, limit);
 		if (g && g->gid < mg) mg = g->gid;
 	}
-	if (mg == UINT32_MAX) return seek_limit == UINT32_MAX ? ended(c) : NULL;
-	if (mg > seek_limit) return NULL;
+	if (mg == UINT32_MAX) return limit == UINT32_MAX ? ended(c) : NULL;
+	if (mg > limit) return NULL;
 	const sift_grp *acc = NULL;
 	int nb = 0;
 	for (int i = 0; i < c->op.k; i++) {
@@ -687,13 +699,15 @@ static const sift_grp *or_seek(sift_cur *c, uint32_t target)
 	return &c->g;
 }
 
-static const sift_grp *andnot_seek(sift_cur *c, uint32_t target)
+static const sift_grp *or_seek(sift_cur *c, uint32_t target) { return or_seek_lim(c, target, UINT32_MAX); }
+
+static const sift_grp *andnot_seek_lim(sift_cur *c, uint32_t target, uint32_t limit)
 {
 	if (c->state == 2) return NULL;
 	if (c->state == 1 && c->g.gid >= target) return &c->g;
-	for (const sift_grp *a; (a = sift_seek(c->op.kid[0], target)); target = a->gid + 1) {
-		if (a->gid > seek_limit) return NULL;
-		const sift_grp *b = sift_seek(c->op.kid[1], a->gid);
+	for (const sift_grp *a; (a = cur_seek_lim(c->op.kid[0], target, limit)); target = a->gid + 1) {
+		if (a->gid > limit) return NULL;
+		const sift_grp *b = cur_seek_lim(c->op.kid[1], a->gid, limit);
 		if (!b || b->gid != a->gid) {
 			c->g = *a;
 			c->state = 1;
@@ -705,8 +719,10 @@ static const sift_grp *andnot_seek(sift_cur *c, uint32_t target)
 			return &c->g;
 		}
 	}
-	return seek_limit == UINT32_MAX ? ended(c) : NULL;
+	return limit == UINT32_MAX ? ended(c) : NULL;
 }
+
+static const sift_grp *andnot_seek(sift_cur *c, uint32_t target) { return andnot_seek_lim(c, target, UINT32_MAX); }
 
 sift_cur **sift_cur_or_kids(const sift_cur *c, int *k)
 {
@@ -717,9 +733,7 @@ sift_cur **sift_cur_or_kids(const sift_cur *c, int *k)
 
 const sift_grp *sift_seek_eq(sift_cur *c, uint32_t gid)
 {
-	seek_limit = gid;
-	const sift_grp *g = c->seek(c, gid);
-	seek_limit = UINT32_MAX;
+	const sift_grp *g = cur_seek_lim(c, gid, gid);
 	return g && g->gid == gid ? g : NULL;
 }
 
