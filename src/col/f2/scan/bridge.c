@@ -31,7 +31,7 @@ sift_f2_scan_bridge_part_skip(F2Scan *s, const SiftPartitionEntry *e, const Sift
 bool
 sift_f2_scan_bridge_granule_miss(F2Scan *s, uint32 g, const SiftTidIndexEntry *tix)
 {
-	if (s->bridge == NULL || tix == NULL || !sift_f2_bridge_granule_excluded(s->bridge, true, sift_cdi_scan_remaps(s, g), tix[g].tid_min, tix[g].tid_max, tix[g].blk_bloom))
+	if (tix == NULL || !sift_f2_bridge_granule_excluded(s->bridge, sift_cdi_scan_remaps(s, g), tix[g].tid_min, tix[g].tid_max, tix[g].blk_bloom))
 		return false;
 	F2_GRANS(s, pruned_search);
 	if (s->bridge_skipped)

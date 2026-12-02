@@ -3,7 +3,6 @@
  */
 #include "postgres.h"
 
-#include "access/relation.h"
 #include "access/xact.h"
 #include "lib/ilist.h"
 #include "storage/relfilelocator.h"
@@ -12,9 +11,6 @@
 #include "utils/memutils.h"
 #include "utils/syscache.h"
 
-#include "col/am.h"
-#include "col/am/conn_route.h"
-#include "col/f2/journal.h"
 #include "col/f2/scope/int.h"
 #include "core/cachebudget.h"
 
@@ -36,11 +32,6 @@ typedef struct ProbeEnt
 	RelFileLocator ix_loc;
 	uint32		rel_hash;
 	uint32		ix_hash;
-	Oid			jidx;
-	bool		has_stamp;
-	SiftConnStamp stamp;
-	uint64		jrnl_lineage;
-	uint64		jrnl_records;
 	SnapshotData snap;
 	CommandId	curcid;
 	CommandId	cmd_id;
@@ -178,60 +169,13 @@ probe_same_vis(const SnapshotData *a, Snapshot b)
 		(a->suboverflowed || (a->subxcnt == b->subxcnt && probe_same_xids(a->subxip, b->subxip, b->subxcnt)));
 }
 
-static Oid
-probe_journal_index(Relation rel)
-{
-	List	   *oids = RelationGetIndexList(rel);
-	Oid			found = InvalidOid;
-
-	foreach_oid(ioid, oids)
-	{
-		Relation	idx = index_open(ioid, AccessShareLock);
-
-		if (sift_index_ready(idx) && idx->rd_index->indisvalid && sift_col_is_index(idx) &&
-			RelationGetIndexPredicate(idx) == NIL && sift_jrnl_on(idx))
-		{
-			found = ioid;
-			index_close(idx, AccessShareLock);
-			break;
-		}
-		index_close(idx, AccessShareLock);
-	}
-	list_free(oids);
-	return found;
-}
-
 static bool
 probe_ent_valid(ProbeEnt *e, Relation rel, Relation ix, Snapshot snap)
 {
-	if (e->stale || !RelFileLocatorEquals(e->rel_loc, rel->rd_locator) || !RelFileLocatorEquals(e->ix_loc, ix->rd_locator))
-		return false;
-	if (probe_same_vis(&e->snap, snap) && e->curcid == snap->curcid && e->cmd_id == GetCurrentCommandId(false) &&
+	return !e->stale && RelFileLocatorEquals(e->rel_loc, rel->rd_locator) && RelFileLocatorEquals(e->ix_loc, ix->rd_locator) &&
+		probe_same_vis(&e->snap, snap) && e->curcid == snap->curcid && e->cmd_id == GetCurrentCommandId(false) &&
 		e->nest_level == GetCurrentTransactionNestLevel() && e->sub_xid == GetCurrentSubTransactionId() &&
-		e->top_xid == GetTopTransactionIdIfAny())
-		return true;
-	if (e->has_stamp && !TransactionIdIsValid(GetTopTransactionIdIfAny()) && !TransactionIdIsValid(e->top_xid) && OidIsValid(e->jidx))
-	{
-		Relation	jrel = try_relation_open(e->jidx, AccessShareLock);
-		uint64		lineage = 0,
-					records = 0;
-		SiftConnKeys changed = {0};
-		bool		ok;
-
-		if (jrel == NULL)
-			return false;
-		ok = jrel->rd_rel->relkind == RELKIND_INDEX && sift_jrnl_on(jrel) &&
-			sift_jrnl_vouches(rel, jrel, &e->stamp, snap) == SIFT_CONN_OK &&
-			sift_jrnl_state(jrel, &lineage, &records) &&
-			lineage == e->jrnl_lineage && records == e->jrnl_records &&
-			((records == 0 && e->jrnl_records == 0) ||
-			 (sift_jrnl_inserted_rows(rel, jrel, &e->stamp) == 0 &&
-			  sift_jrnl_changed(rel, jrel, &e->stamp, snap, 0, &changed) == SIFT_CONN_OK));
-		sift_conn_keys_free(&changed);
-		index_close(jrel, AccessShareLock);
-		return ok;
-	}
-	return false;
+		e->top_xid == GetTopTransactionIdIfAny();
 }
 
 bool
@@ -272,12 +216,6 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	Size		bytes;
 	const Size	topbytes = snap->xcnt * sizeof(TransactionId);
 	const Size	subbytes = snap->suboverflowed ? 0 : snap->subxcnt * sizeof(TransactionId);
-	TransactionId top_xid = GetTopTransactionIdIfAny();
-	Oid			jidx = InvalidOid;
-	SiftConnStamp stamp = {0};
-	uint64		lineage = 0,
-				records = 0;
-	bool		has_stamp = false;
 
 	if (sift_backend_cache_kb == 0)
 		return;
@@ -288,18 +226,6 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 		probe_cache_init();
 	if (hash_get_num_entries(probe_tab) >= PROBE_CACHE_SLOTS)
 		(void) probe_cache_evict_one();
-	if (!TransactionIdIsValid(top_xid))
-	{
-		jidx = probe_journal_index(rel);
-		if (OidIsValid(jidx))
-		{
-			Relation	jrel = index_open(jidx, AccessShareLock);
-
-			has_stamp = sift_jrnl_take(rel, jrel, snap, &stamp) == SIFT_CONN_OK &&
-				sift_jrnl_state(jrel, &lineage, &records);
-			index_close(jrel, AccessShareLock);
-		}
-	}
 	memset(&pk, 0, sizeof(pk));
 	pk.relid = RelationGetRelid(rel);
 	pk.ix_oid = RelationGetRelid(ix);
@@ -316,11 +242,6 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	e->ix_loc = ix->rd_locator;
 	e->rel_hash = sift_f2_rel_hash(rel);
 	e->ix_hash = sift_f2_rel_hash(ix);
-	e->jidx = has_stamp ? jidx : InvalidOid;
-	e->has_stamp = has_stamp;
-	e->stamp = stamp;
-	e->jrnl_lineage = lineage;
-	e->jrnl_records = records;
 	e->snap = (SnapshotData) {.xmin = snap->xmin,.xmax = snap->xmax,.xcnt = snap->xcnt,.subxcnt = snap->subxcnt,.suboverflowed = snap->suboverflowed};
 	e->snap.xip = topbytes > 0 ? memcpy(MemoryContextAlloc(probe_cx, topbytes), snap->xip, topbytes) : NULL;
 	e->snap.subxip = subbytes > 0 ? memcpy(MemoryContextAlloc(probe_cx, subbytes), snap->subxip, subbytes) : NULL;
@@ -328,7 +249,7 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	e->cmd_id = GetCurrentCommandId(false);
 	e->nest_level = GetCurrentTransactionNestLevel();
 	e->sub_xid = GetCurrentSubTransactionId();
-	e->top_xid = top_xid;
+	e->top_xid = GetTopTransactionIdIfAny();
 	e->nmembers = n;
 	/* check-memory: allow bounded by sift_backend_cache_kb / 8 above */
 	e->members = n > 0 ? memcpy(MemoryContextAlloc(probe_cx, (Size) n * sizeof(int64)), vals, (Size) n * sizeof(int64)) : NULL;
