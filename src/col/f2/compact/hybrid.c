@@ -65,11 +65,12 @@ granule_row_dead(const SiftCompactDead *d, uint32 g)
 static int64
 granule_epoch_of(const SiftHybridCtx *hx, int p, uint32 g, bool *ok)
 {
-	int			tc = hx->spec->time_cols[hx->cut->slot] - 1;
+	int			tc;
 
 	*ok = true;
 	if (!hx->split)
 		return 0;
+	tc = hx->spec->time_cols[hx->cut->slot] - 1;
 	if (!hx->bounds_hold || tc < 0 || hx->in[p].zones == NULL)
 	{
 		*ok = false;
@@ -151,6 +152,27 @@ part_codec_entry_matches(Relation rel, const SiftPart *a, const SiftPart *b, int
 	pfree(ba);
 	pfree(bb);
 	return eq;
+}
+
+static void
+invert_key(uint8 *dst, const uint8 *src, uint8 kb)
+{
+	for (uint8 k = 0; k < kb; k++)
+		dst[k] = (uint8) ~src[k];
+}
+
+static bool
+mark_small_if_adj(ClassItem *items, const uint32 *p2i, const SiftGranuleDesc *dir, uint32 g, uint32 nbr, uint32 min_rows)
+{
+	uint32		idx = p2i[g];
+	const ClassItem *it = &items[idx],
+			   *nb = &items[p2i[nbr]];
+
+	if (it->rewrite || dir[g].nrows >= min_rows || !nb->rewrite ||
+		(it->epoch_ok && nb->epoch_ok && it->epoch_id != nb->epoch_id))
+		return false;
+	items[idx].rewrite = true;
+	return true;
 }
 
 static bool
@@ -381,26 +403,36 @@ classify_granules(SiftHybridCtx *hx, ClassItem **out_items, uint32 *out_total)
 				else
 					active[nact++] = i;
 			}
-			for (int p = 0; p < hx->ngens; p++)
+			sift_hyb_dirty_reset(&dm);
+			for (uint32 i = total; i-- > 0;)
 			{
-				uint32		ng = hx->in[p].ngranules;
-				uint32		min_rows = hx->in[p].part->hdr.granule_rows / 4;
+				ClassItem  *cur = &items[i];
+				uint8		inv[SIFT_KEY_BYTES_MAX];
 
-				for (uint32 g = 0; g < ng; g++)
+				if (!cur->rewrite && cur->epoch_ok)
 				{
-					uint32		idx = p2idx[p][g];
-					const ClassItem *it = &items[idx];
-
-					if (!it->rewrite && hx->in[p].dir[g].nrows < min_rows &&
-						((g > 0 && items[p2idx[p][g - 1]].rewrite &&
-						  (!it->epoch_ok || !items[p2idx[p][g - 1]].epoch_ok || it->epoch_id == items[p2idx[p][g - 1]].epoch_id)) ||
-						 (g + 1 < ng && items[p2idx[p][g + 1]].rewrite &&
-						  (!it->epoch_ok || !items[p2idx[p][g + 1]].epoch_ok || it->epoch_id == items[p2idx[p][g + 1]].epoch_id))))
+					invert_key(inv, cur->hi, kb);
+					if (sift_hyb_dirty_overlaps(&dm, cur->epoch_id, inv, kb))
 					{
-						items[idx].rewrite = true;
+						cur->rewrite = true;
 						changed = true;
 					}
 				}
+				if (cur->rewrite)
+				{
+					invert_key(inv, cur->lo, kb);
+					sift_hyb_dirty_add(&dm, cur->epoch_ok, cur->epoch_id, inv, kb);
+				}
+			}
+			for (int p = 0; p < hx->ngens; p++)
+			{
+				uint32		ng = hx->in[p].ngranules,
+							min_rows = hx->in[p].part->hdr.granule_rows / 4;
+
+				for (uint32 g = 1; g < ng; g++)
+					changed |= mark_small_if_adj(items, p2idx[p], hx->in[p].dir, g, g - 1, min_rows);
+				for (uint32 g = ng; g > 1; g--)
+					changed |= mark_small_if_adj(items, p2idx[p], hx->in[p].dir, g - 2, g - 1, min_rows);
 			}
 		} while (changed);
 		pfree(active);
@@ -511,18 +543,16 @@ decode_rewrites(SiftHybridCtx *hx, const ClassItem *items, uint32 total, SiftCom
 				he->items[eidx].rb = sift_rowbuf_new(hx->spec);
 			he->items[eidx].has_rew = true;
 			dst = he->items[eidx].rb;
-			if (dst->n >= row_cap || dst->mem_bytes >= hx->mem->budget / 2)
 			{
-				sift_rowbuf_free(one);
-				MemoryContextDelete(gcx);
-				return false;
-			}
-			for (int gi = 0; gi < dst->ngroups; gi++)
-			{
-				int			gcol = dst->groups[gi];
-				uint32		cnt = one->estart[gcol][r + 1] - one->estart[gcol][r];
+				bool		over = dst->n >= row_cap || dst->mem_bytes >= hx->mem->budget / 2;
 
-				if ((uint64) dst->nelem[gcol] + cnt > elem_cap)
+				for (int gi = 0; gi < dst->ngroups && !over; gi++)
+				{
+					int			gcol = dst->groups[gi];
+
+					over = (uint64) dst->nelem[gcol] + (one->estart[gcol][r + 1] - one->estart[gcol][r]) > elem_cap;
+				}
+				if (over)
 				{
 					sift_rowbuf_free(one);
 					MemoryContextDelete(gcx);
@@ -765,6 +795,16 @@ encode_rew_slice(SiftHybridCtx *hx, SiftRowBuf *rb, int from, int to, int64 epoc
 }
 
 static SiftHybridOutGran *
+grow_out_grans(SiftHybridOutGran *out, uint32 *cap, uint32 ng)
+{
+	if (ng < *cap)
+		return out;
+	*cap *= 2;
+	/* check-memory: allow output granule descriptors bounded by one partition's compaction */
+	return repalloc_huge(out, (Size) *cap * sizeof(SiftHybridOutGran));
+}
+
+static SiftHybridOutGran *
 interleave_side(SiftHybridCtx *hx, const ClassItem *items, uint32 total, SiftRowBuf *rb, int64 epoch_id,
 				SiftCompactResult *res, uint32 *ng_out)
 {
@@ -805,22 +845,12 @@ interleave_side(SiftHybridCtx *hx, const ClassItem *items, uint32 total, SiftRow
 			{
 				rows.nrows = rto;
 				step = sift_rows_granule_len(&rows, rpos);
-				if (ng == cap)
-				{
-					cap *= 2;
-					/* check-memory: allow output granule descriptors bounded by one partition's compaction */
-					out = repalloc_huge(out, (Size) cap * sizeof(SiftHybridOutGran));
-				}
+				out = grow_out_grans(out, &cap, ng);
 				encode_rew_slice(hx, rb, rpos, rpos + step, epoch_id, &out[ng++]);
 				rpos += step;
 			}
 		}
-		if (ng == cap)
-		{
-			cap *= 2;
-			/* check-memory: allow output granule descriptors bounded by one partition's compaction */
-			out = repalloc_huge(out, (Size) cap * sizeof(SiftHybridOutGran));
-		}
+		out = grow_out_grans(out, &cap, ng);
 		{
 			const SiftHybridIn *in = &hx->in[it->p];
 			SiftHybridOutGran *og = &out[ng++];
@@ -834,8 +864,9 @@ interleave_side(SiftHybridCtx *hx, const ClassItem *items, uint32 total, SiftRow
 			og->tix = in->tix[it->g];
 			memcpy(og->key_lo, it->lo, kb);
 			memcpy(og->key_hi, it->hi, kb);
-			sift_hybrid_remap_pass_granule(hx, it->p, it->g, og, res);
-			og->tid_end = og->rec != NULL ? sift_granule_tid_end(og->rec) : in->tid_end[it->g];
+			og->remapped = sift_hybrid_remap_pass_granule(hx, it->p, it->g, &og->gd, &og->tid_end, NULL, NULL);
+			if (!og->remapped)
+				og->tid_end = in->tid_end[it->g];
 			res->rows_in += og->gd.nrows;
 			res->granules_copied++;
 		}
@@ -846,12 +877,7 @@ interleave_side(SiftHybridCtx *hx, const ClassItem *items, uint32 total, SiftRow
 
 		rows.nrows = rn;
 		step = sift_rows_granule_len(&rows, rpos);
-		if (ng == cap)
-		{
-			cap *= 2;
-			/* check-memory: allow output granule descriptors bounded by one partition's compaction */
-			out = repalloc_huge(out, (Size) cap * sizeof(SiftHybridOutGran));
-		}
+		out = grow_out_grans(out, &cap, ng);
 		encode_rew_slice(hx, rb, rpos, rpos + step, epoch_id, &out[ng++]);
 		rpos += step;
 	}
@@ -897,19 +923,13 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 		return false;
 	hcx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact hybrid");
 	old = MemoryContextSwitchTo(hcx);
-	if (!init_inputs(&hx, at, parts_in, deads))
+	if (!init_inputs(&hx, at, parts_in, deads) || (n_pass = classify_granules(&hx, &items, &total_g)) == 0)
 	{
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(hcx);
 		return false;
 	}
-	n_pass = classify_granules(&hx, &items, &total_g);
-	if (n_pass == 0)
-	{
-		MemoryContextSwitchTo(old);
-		MemoryContextDelete(hcx);
-		return false;
-	}
+	(void) n_pass;
 	part_has_pass = palloc0(Max(ngens, 1));
 	sift_hyb_epochs_init(&he);
 	for (uint32 i = 0; i < total_g; i++)
