@@ -119,8 +119,6 @@ add_cube(const SiftRows *rows, SiftPreaggPlan *plan, uint8 flags, const int *dim
 	SiftPreaggCubeDesc *cd = &plan->cube[plan->ncubes++];
 	const int	group1 = rows->cols[dims[ndims - 1]].group1;
 
-	if (flags & SIFT_PCUBE_LIST)
-		flags |= SIFT_PCUBE_PER_FACT;
 	*cd = (SiftPreaggCubeDesc) {.ndims = (uint8) ndims,.flags = flags,.max_groups_per_gran = groups};
 	for (int d = 0; d < ndims; d++)
 	{
@@ -138,9 +136,14 @@ add_cube(const SiftRows *rows, SiftPreaggPlan *plan, uint8 flags, const int *dim
 		}
 	}
 	add_bins(rows->preagg_decl, cd);
-	for (int i = 0; i < ndist && cd->ndistinct < 2; i++)
-		if (!listed(dims, ndims, dist[i]))
-			cd->dist_leaf[cd->ndistinct++] = (uint16) dist[i];
+	if (cd->bin_meas != 0)
+	{
+		if (flags & SIFT_PCUBE_LIST)
+			cd->flags |= SIFT_PCUBE_PER_FACT;
+		for (int i = 0; i < ndist && cd->ndistinct < 2; i++)
+			if (!listed(dims, ndims, dist[i]))
+				cd->dist_leaf[cd->ndistinct++] = (uint16) dist[i];
+	}
 }
 
 static bool
