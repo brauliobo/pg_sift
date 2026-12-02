@@ -299,7 +299,6 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		sh->dsa_tranche = sift_tranche_new(SIFT_STAGE_DSA_TRANCHE);
 		sift_tranche_register(sh->dsa_tranche, SIFT_STAGE_DSA_TRANCHE);
 		init_dsa = dsa_create_in_place_ext(dsa_place, dsa_size, sh->dsa_tranche, ldr->pcxt->seg, init_seg, DSA_MAX_SEGMENT_SIZE);
-		on_dsm_detach(ldr->pcxt->seg, dsa_on_dsm_detach_release_in_place, PointerGetDatum(dsa_place));
 		dsa_detach(init_dsa);
 	}
 	else
