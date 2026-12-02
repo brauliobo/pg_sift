@@ -50,6 +50,8 @@ struct BufFile;
 extern struct BufFile *sift_f2_scope_pack_file(struct BufFile *raw, uint64 len, uint64 *packed_len);
 extern void sift_f2_scope_file_read(void *arg, uint64 off, uint64 len, char *out);
 extern bool sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
+/* The same in the current context, which owns the summary (the meta has no context of its own to close) */
+extern bool sift_f2_scope_open_part_here(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
 extern void sift_f2_scope_open_ref(Relation rel, const SiftManifestScopeRef *ref, SiftScopeMeta *m, uint32 flags);
 extern const SiftManifestScopeRef *sift_f2_scope_ref(const SiftPlanSnapshot *plan, int ord);
 
