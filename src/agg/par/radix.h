@@ -8,8 +8,8 @@
  * count(DISTINCT), the pair partitioned with its group, so that one partition holds everything of the groups it owns. A partition
  * is a list of 64 KB chunks of the shared segment; a participant stages 8 KB per partition (64 partitions of it are 512 KB) and appends a block to the chunk list,
  * reserving room with compare-and-exchange in the head chunk. When that chunk cannot take a block, the participant publishes a new
- * head and links it to the previous one. Once the pool runs out, each participant appends overflow blocks to one file with a footer
- * pointing to the latest block of each partition. After the scan barrier each participant
+ * head and links it to the previous one. Once the pool runs out, each participant appends overflow blocks of a partition sequentially
+ * to a per-(worker, partition) file. After the scan barrier each participant
  * merges the records of its chunks and of its spill files into a table of its own (no other participant holds a key of it, so there
  * is no lock) and emits the finished groups. A worker emits into a queue to the leader, which drains the queues after its own
  * partitions.
@@ -37,6 +37,9 @@
 #define SIFT_MAX_RADIX_PARTS	128
 #define SIFT_RADIX_CHUNK_SIZE	(64 * 1024)
 #define SIFT_RADIX_NO_CHUNK		UINT32_MAX
+/* Hard cap on the upfront DSM chunk pool: /dev/shm is finite and shared across backends; excess blocks spill to BufFile */
+#define SIFT_RADIX_DSM_POOL_MAX_BYTES	((Size) 64 << 20)
+#define SIFT_RADIX_DSM_POOL_MAX_CHUNKS	((uint32) (SIFT_RADIX_DSM_POOL_MAX_BYTES / SIFT_RADIX_CHUNK_SIZE))
 /* a participant stages this much per partition before it appends a block to the partition */
 #define SIFT_RADIX_STAGE		8192
 #define SIFT_RADIX_MQ_SIZE		(64 * 1024)

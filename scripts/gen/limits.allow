@@ -291,3 +291,5 @@ SIFT_TIER2_MAX_BITS	maximum span in bits (8192) of a Tier 2 per-group dense bits
 TIER_MAX_CHUNK	maximum chunk size (64 kB) of a Tier 1/2 slab pool; internal allocation granularity, not a user limit
 SIFT_TWO_CELLS_MAX_AGGS	outer aggregates (64) mapped by the two-level post-cube re-aggregator (agg/unnest/cells.h): statements with more fall back to the per-fact scan, the rows are the same
 SIFT_TWO_BIN_MAX_CLAUSES	comparison clauses (4) in one bucket FILTER predicate of the two-level post-cube re-aggregator (agg/unnest/cells.h): predicates with more fall back to the per-fact scan, the rows are the same
+SIFT_RADIX_DSM_POOL_MAX_BYTES	upfront DSM chunk pool cap (64 MB) for parallel radix repartitioning (agg/par/radix.h): excess blocks spill to per-worker per-partition BufFiles, the rows are the same
+SIFT_RADIX_DSM_POOL_MAX_CHUNKS	chunk count derived from SIFT_RADIX_DSM_POOL_MAX_BYTES (agg/par/radix.h): excess blocks spill to BufFiles, the rows are the same

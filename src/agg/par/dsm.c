@@ -22,13 +22,20 @@ sift_agg_par_radix_parts(SiftAggParStrategy strategy, int nworkers)
 	return nworkers >= SIFT_PAR_WIDE_WORKERS ? SIFT_PAR_RADIX_PARTS_WIDE : SIFT_PAR_RADIX_PARTS;
 }
 
-/* MEM[MEM-AGG-18]: parallel DSM chunk pool (expected exchange bytes within hash memory; overflow goes to temporary files) */
+static uint32
+dsm_chunks(uint32 max_chunks)
+{
+	return Min(Max(max_chunks, 1U), SIFT_RADIX_DSM_POOL_MAX_CHUNKS);
+}
+
+/* MEM[MEM-AGG-18]: parallel DSM chunk pool (expected exchange bytes capped independently of hash memory; overflow goes to temporary files) */
 uint32
 sift_agg_par_chunks(SiftAggParStrategy strategy, double expected_bytes)
 {
 	const double share = strategy == SAGG_P_TWO_STAGE ? 0.5 : 1.0;
+	const double capped = Min(expected_bytes * share, (double) SIFT_RADIX_DSM_POOL_MAX_BYTES);
 
-	return (uint32) Max(1, expected_bytes * share / SIFT_RADIX_CHUNK_SIZE);
+	return dsm_chunks((uint32) Max(1.0, capped / SIFT_RADIX_CHUNK_SIZE));
 }
 
 static void
@@ -46,7 +53,7 @@ lay_out(const SiftAggParShape *sh, SiftAggParDsmHdr *h)
 	at = LINE(at + sift_morsel_size(sh->n_parts));
 	h->coord_off = at;
 	if (sh->strategy != SAGG_P_ROWS)
-		at = LINE(at + sift_par_coord_size_custom(sh->max_chunks));
+		at = LINE(at + sift_par_coord_size_custom(dsm_chunks(sh->max_chunks)));
 	h->plain_off = at;
 	at = LINE(at + mul_size(participants, sh->plain_slot_bytes));
 	h->dist_off = at;
@@ -111,15 +118,17 @@ sift_agg_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, co
 	h->n_children = sh->n_children;
 	h->n_aggs = sh->n_aggs;
 	h->n_dist = sh->n_dist;
+	const uint32 max_chunks = sh->strategy != SAGG_P_ROWS ? dsm_chunks(sh->max_chunks) : 0;
+
 	h->radix_nparts = sh->radix_nparts;
-	h->radix_max_chunks = sh->max_chunks;
+	h->radix_max_chunks = max_chunks;
 	h->plain_slot_bytes = sh->plain_slot_bytes;
 	h->seg_handle = dsm_segment_handle(seg);
-	h->ring.max_chunks = sh->max_chunks;
+	h->ring.max_chunks = max_chunks;
 	init_shared_words(h);
 	sift_morsel_init(sift_agg_par_morsels(h), sh->n_parts, granules, (uint32) sh->nworkers + 1);
 	if (sh->strategy != SAGG_P_ROWS)
-		sift_par_coord_init_custom((char *) h + h->coord_off, seg, sh->radix_nparts, sh->max_chunks, sh->nworkers, SIFT_PAR_LOCAL_GROUPS);
+		sift_par_coord_init_custom((char *) h + h->coord_off, seg, sh->radix_nparts, max_chunks, sh->nworkers, SIFT_PAR_LOCAL_GROUPS);
 	return h;
 }
 

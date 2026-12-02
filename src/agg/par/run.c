@@ -158,15 +158,24 @@ arenas_size(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, Pa
 	return true;
 }
 
+/* Largest thread count in [2, max_threads] whose arenas fit work_mem, or 0 when even 2 do not. */
+static int
+fit_threads(const ParShape *sh, uint32 groups_est, uint64 rows, int max_threads, ParSizes *sz, size_t *state)
+{
+	for (int n = max_threads; n >= 2; n--)
+		if (arenas_size(sh, groups_est, rows, n, sz, state))
+			return n;
+	return 0;
+}
+
 bool
 sift_agg_par_wanted(const SiftAggSpec *spec)
 {
 	ParShape	sh;
 	ParSizes	sz;
 	size_t		state;
-	const int	nthreads = sift_par_pool_threads();
 
-	return nthreads > 1 && shape_of(spec, NULL, &sh) && arenas_size(&sh, spec->groups_est, 0, nthreads, &sz, &state);
+	return shape_of(spec, NULL, &sh) && fit_threads(&sh, spec->groups_est, 0, sift_par_pool_threads(), &sz, &state) >= 2;
 }
 
 bool
@@ -325,10 +334,10 @@ sift_agg_par_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, 
 	ParShape	sh;
 	ParSizes	sz;
 	size_t		state;
-	const int	nthreads = sift_par_pool_threads();
+	const int	pool = sift_par_pool_threads();
 
-	if (nthreads < 2 || !shape_of(spec, first, &sh) || (sh.kind == &par_kind_rows) != (rows != NULL) || (g == NULL) == (rows == NULL) ||
-		!arenas_size(&sh, spec->groups_est, 0, nthreads, &sz, &state))
+	if (!shape_of(spec, first, &sh) || (sh.kind == &par_kind_rows) != (rows != NULL) || (g == NULL) == (rows == NULL) ||
+		fit_threads(&sh, spec->groups_est, 0, pool, &sz, &state) < 2)
 		return NULL;
 	p = palloc0(sizeof(SiftAggParScan));
 	p->spec = spec;
@@ -337,7 +346,7 @@ sift_agg_par_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, 
 	p->stats = stats;
 	p->index = index;
 	p->sh = sh;
-	p->win = sift_pin_win_new(index, snap, sh.leaf, sh.nleaves, 2 * nthreads, part_ok, part_arg);
+	p->win = sift_pin_win_new(index, snap, sh.leaf, sh.nleaves, 2 * pool, part_ok, part_arg);
 	if (sh.kind->setup != NULL)
 		sh.kind->setup(p);
 	return p;
@@ -417,16 +426,17 @@ void
 sift_agg_par_end(SiftAggParScan *p)
 {
 	const uint32 items = sift_pin_win_items(p->win);
-	const int	nthreads = Min(sift_par_pool_threads(), (int) Max(items, 1));
+	const int	max_threads = Min(sift_par_pool_threads(), (int) Max(items, 1));
 	ParSizes	sz;
 	size_t		state;
+	int			nthreads;
 
 	PG_TRY();
 	{
 		if (items == 0)
 			;
-		else if ((!p->sh.kind->merges && (p->stats->rows > 0 || p->stats->grans_preagg > 0 || sift_pin_win_refused(p->win) > 0)) || nthreads < 2 || items < SIFT_PAR_ITEMS_MIN ||
-				 !arenas_size(&p->sh, p->spec->groups_est, sift_pin_win_rows(p->win), nthreads, &sz, &state))
+		else if ((!p->sh.kind->merges && (p->stats->rows > 0 || p->stats->grans_preagg > 0 || sift_pin_win_refused(p->win) > 0)) || items < SIFT_PAR_ITEMS_MIN ||
+				 (nthreads = fit_threads(&p->sh, p->spec->groups_est, sift_pin_win_rows(p->win), max_threads, &sz, &state)) < 2)
 		{
 			elog(DEBUG1, "sift agg: %u granules replayed by the scan (%u refused, %lu rows read)", items, sift_pin_win_refused(p->win), (unsigned long) p->stats->rows);
 			replay_from(p, 0);

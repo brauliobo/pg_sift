@@ -20,6 +20,19 @@
 #define WORK_BYTES		(4u << 20)
 #define STATE_MIN		(8u << 20)
 #define SINK_MIN_BYTES	(1u << 20)
+#define TSERIES_SCRATCH_BYTES	(2u << 20)
+
+/* Largest thread count in [2, max_threads] whose fixed + minimum arenas fit 3/4 of work_mem, or 0 when even 2 do not. */
+static int
+pin_fit_threads(size_t scratch_bytes, int max_threads)
+{
+	const uint64 budget = (uint64) work_mem * 1024 * 3 / 4;
+	const uint64 min_per_thread = (uint64) scratch_bytes + WORK_BYTES + STATE_MIN + SINK_MIN_BYTES;
+
+	if (max_threads < 2)
+		return 0;
+	return (int) Min((uint64) max_threads, budget / min_per_thread);
+}
 
 struct SiftAggPinRun
 {
@@ -127,8 +140,11 @@ static const SiftParOps pin_ops = {.feed_slot = op_feed,.release_slot = op_relea
 SiftAggPinRun *
 sift_agg_pinrun_new(const SiftAggPinDesc *d, const SiftAggSpec *spec, SiftAggScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg)
 {
-	SiftAggPinRun *r = palloc0(sizeof(SiftAggPinRun));
+	SiftAggPinRun *r;
 
+	if (pin_fit_threads(d->scratch_bytes, sift_par_pool_threads()) < 2)
+		return NULL;
+	r = palloc0(sizeof(SiftAggPinRun));
 	r->d = *d;
 	r->spec = spec;
 	r->stats = stats;
@@ -177,7 +193,7 @@ arenas_fit(const SiftAggPinRun *r, int nthreads, size_t *state, size_t *sink)
 		return false;
 	share = per_thread - fixed;
 	*state = Max((uint64) STATE_MIN, Min(Min(4 * rec * rows / nthreads, share * 5 / 6), (uint64) SIFT_PAR_GROUP_ARENA_MAX));
-	*sink = Max((uint64) SINK_MIN_BYTES, Min(2 * out_rec * rows / nthreads, share / 6));
+	*sink = Max((uint64) SINK_MIN_BYTES, Min(2 * out_rec * rows / nthreads, Min(share / 6, share - *state)));
 	return true;
 }
 
@@ -232,7 +248,8 @@ void
 sift_agg_pinrun_end(SiftAggPinRun *r)
 {
 	const uint32 items = sift_pin_win_items(r->win);
-	const int	nthreads = Min(sift_par_pool_threads(), (int) Max(items, 1));
+	const int	max_threads = Min(sift_par_pool_threads(), (int) Max(items, 1));
+	const int	nthreads = pin_fit_threads(r->d.scratch_bytes, max_threads);
 	size_t		state = 0,
 				sink = 0;
 
@@ -242,7 +259,7 @@ sift_agg_pinrun_end(SiftAggPinRun *r)
 			elog(DEBUG1, "sift agg %s: no granule handed over (%u refused)", r->d.name, sift_pin_win_refused(r->win));
 		else if (nthreads < 2 || !arenas_fit(r, nthreads, &state, &sink))
 		{
-			elog(DEBUG1, "sift agg %s: %u granules replayed by the scan (the arenas do not fit work_mem: %d threads, %zu state, %zu sink, scratch %zu)", r->d.name, items, nthreads, state, sink, r->d.scratch_bytes);
+			elog(DEBUG1, "sift agg %s: %u granules replayed by the scan (the arenas do not fit work_mem: %d threads, %zu state, %zu sink, scratch %zu)", r->d.name, items, max_threads, state, sink, r->d.scratch_bytes);
 			replay_from(r, 0);
 		}
 		else
@@ -335,7 +352,8 @@ sift_agg_pin_fold_words(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParW
 bool
 sift_agg_pin_wanted(const SiftAggSpec *spec)
 {
-	return sift_par_pool_threads() > 1 && spec->jmembers == NIL && sift_agg_tseries_wanted(spec);
+	return spec->jmembers == NIL && sift_agg_tseries_wanted(spec) &&
+		pin_fit_threads(TSERIES_SCRATCH_BYTES, sift_par_pool_threads()) >= 2;
 }
 
 SiftAggPinRun *
