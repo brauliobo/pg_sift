@@ -145,6 +145,18 @@ merge_entity_months(const SiftScopeMergeJob *job, StringInfo buf)
 	return acc;
 }
 
+/* The merged months stand for enough rows each, as one build of all of them decides (sift_em_begin): each source saw only its own entities */
+static bool
+entity_months_kept(const SiftScopeSection *sec, uint64 nrows)
+{
+	SiftScopeEntityMonthHeader hdr;
+
+	if (nrows == 0 || sec->len < sizeof(hdr))
+		return true;
+	sift_scope_bytes_read(sec, 0, sizeof(hdr), &hdr);
+	return hdr.nentries <= nrows / SIFT_ENT_MONTH_MIN_ROWS;
+}
+
 void
 sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out)
 {
@@ -192,6 +204,11 @@ sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out)
 	em.route_nunion = nroutes;
 	if (m0->hdr.flags & SIFT_SMETA_ENTITY_MONTH)
 		em.entity_month = merge_entity_months(job, &em_buf);
+	if (!entity_months_kept(&em.entity_month, job->spec->nrows))
+	{
+		em.entity_month = (SiftScopeSection) {0};
+		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+	}
 	sift_emit_object(out, job->spec->output, &em, recs, nrecs);
 	if (em_buf.data != NULL)
 		pfree(em_buf.data);
