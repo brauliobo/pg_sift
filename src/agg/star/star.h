@@ -20,8 +20,20 @@
 #define SIFT_STAR_MAX_DIMS		16
 #define SIFT_STAR_MAX_KEYS		4
 #define SIFT_STAR_MAX_PAY		16
-#define SIFT_STAR_EXACT_MAX		1024	/* the keys a dimension tells the scan as a list; above it only the range of them and a filter do */
-#define SIFT_STAR_RANGE_LIST_MAX 16		/* the disjoint sorted intervals a period dimension pushes before falling back to its envelope */
+#define SIFT_STAR_EXACT_MAX		1024	/* default key-list cap when budget is unset; scaled from budget by sift_star_exact_max() */
+#define SIFT_STAR_RANGE_LIST_MAX 16		/* default range-list cap when budget is unset; scaled from budget by sift_star_range_list_max() */
+
+static inline uint32
+sift_star_exact_max(uint64 budget)
+{
+	return budget == 0 ? SIFT_STAR_EXACT_MAX : (uint32) Min(Max(budget / 2048, 64), 65536);
+}
+
+static inline int
+sift_star_range_list_max(uint64 budget)
+{
+	return budget == 0 ? SIFT_STAR_RANGE_LIST_MAX : (int) Min(Max(budget / 1024, 64), 4096);
+}
 
 typedef enum SiftAggJoinMode
 {
@@ -280,10 +292,12 @@ typedef struct SiftStarPush
 	int64		lo;				/* an integer key: the least and the greatest of its values */
 	int64		hi;
 	int			nranges;		/* SSP_RANGE_LIST: disjoint sorted inclusive intervals [lo, hi] */
-	SiftStarRange ranges[SIFT_STAR_RANGE_LIST_MAX];
+	SiftStarRange *ranges;		/* palloc'd in the current context when nranges > 0 */
 	bool		empty;			/* the join keeps no fact row: the scan need not run */
 } SiftStarPush;
 
+/* Coalesce smallest gaps of nr sorted disjoint ranges down to at most max_ranges; returns new count */
+extern int	sift_star_coalesce_ranges(SiftStarRange *ranges, int nr, int max_ranges);
 /* The push of key column k (palloc'd lists, in the current context) */
 extern SiftStarPush sift_star_push(const SiftStarDim *d, int k);
 

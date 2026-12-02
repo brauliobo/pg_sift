@@ -174,7 +174,7 @@ gj_new(MemoryContext cx, SiftJoinType type, uint64 work_mem, uint64 expect, uint
 
 	j->cx = cx;
 	j->type = type;
-	j->budget = Max(Min(work_mem / 2, MaxAllocSize / 2), GJ_MIN_BUDGET);
+	j->budget = Max(work_mem / 2, GJ_MIN_BUDGET);
 	j->expect = expect;
 	j->level = level;
 	j->resident = GJ_NO_PART;
@@ -203,8 +203,10 @@ gj_row_cost(const GjTab *t, uint32 klen, uint32 plen)
 static void
 gj_tab_rehash(GjTab *t, MemoryContext cx, uint32 hcap)
 {
-	uint32	   *h = MemoryContextAllocZero(cx, sizeof(uint32) * hcap);
+	/* check-memory: allow GjTab buckets are bounded by j->budget (half of work_mem): past it rows spill to files */
+	uint32	   *h = MemoryContextAllocHuge(cx, sizeof(uint32) * (Size) hcap);
 
+	memset(h, 0, sizeof(uint32) * (Size) hcap);
 	for (uint32 i = 0; i < t->nrows; i++)
 	{
 		uint32		b = (uint32) t->rows[i].hash & (hcap - 1);
@@ -232,7 +234,7 @@ gj_tab_insert(GjTab *t, MemoryContext cx, uint64 hash, const void *key, uint32 k
 		uint32		ncap = Max(t->rcap * 2, 64);
 
 		/* check-memory: allow the rows of the table are bounded by its budget (half of work_mem): past it the rows spill to files */
-		t->rows = t->rows ? repalloc(t->rows, sizeof(GjRow) * ncap) : MemoryContextAlloc(cx, sizeof(GjRow) * ncap);
+		t->rows = t->rows ? repalloc_huge(t->rows, sizeof(GjRow) * (Size) ncap) : MemoryContextAllocHuge(cx, sizeof(GjRow) * (Size) ncap);
 		t->rcap = ncap;
 	}
 	if (t->hcap < t->rcap)
@@ -567,8 +569,9 @@ gj_load(SiftGraceJoin *j, GjFrame *f)
 	GjRecHdr	h;
 
 	gj_tab_init(&f->t, j->budget);
-	f->t.rows = MemoryContextAlloc(j->cx, sizeof(GjRow) * n);
-	f->t.rcap = n;
+	/* check-memory: allow the build file fits j->budget (checked by gj_enter_part before gj_load) */
+	f->t.rows = MemoryContextAllocHuge(j->cx, sizeof(GjRow) * (Size) Max(n, 1));
+	f->t.rcap = Max(n, 1);
 	gj_tab_rehash(&f->t, j->cx, (uint32) pg_nextpower2_64(Max(n, 64)));
 	sift_spill_rewind(f->bset, f->part);
 	while (gj_next(f->bset, f->part, &f->bsc, &hash, &key, &h, &payload))

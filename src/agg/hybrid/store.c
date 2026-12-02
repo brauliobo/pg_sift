@@ -393,14 +393,18 @@ eval_quals(HybridState *st)
 	st->scan_keys = MemoryContextAlloc(st->cxt, Max(st->nkeys + st->nhint, 1) * sizeof(ScanKeyData));
 	st->nscan = 0;
 	st->key_scale = 1.0;
-	for (int i = 0; i < st->nrt; i++)
-		if (key_set_size(st->rtkeys[i].scan_key) > 0)
-			st->key_scale *= key_set_scale(st, key_set_size(st->rtkeys[i].scan_key), SIFT_HYB_ACL_PUSH_MAX);
-	for (int k = 0; k < st->nkeys; k++)
-		if (key_set_size(&st->keys[k]) > SIFT_HYB_ACL_PUSH_MAX || !sift_hybrid_key_exact(st->store_index, &st->keys[k]))
-			st->exact_quals = false;
-		else
-			st->scan_keys[st->nscan++] = st->keys[k];
+	{
+		const int	acl_max = Max(sift_hyb_acl_push_max(Max(st->nkeys, 1), 8), 1);
+
+		for (int i = 0; i < st->nrt; i++)
+			if (key_set_size(st->rtkeys[i].scan_key) > 0)
+				st->key_scale *= key_set_scale(st, key_set_size(st->rtkeys[i].scan_key), acl_max);
+		for (int k = 0; k < st->nkeys; k++)
+			if (key_set_size(&st->keys[k]) > acl_max || !sift_hybrid_key_exact(st->store_index, &st->keys[k]))
+				st->exact_quals = false;
+			else
+				st->scan_keys[st->nscan++] = st->keys[k];
+	}
 	st->ext_preds = MemoryContextAlloc(st->cxt, Max(2 * list_length(st->ext), 1) * sizeof(SiftColPred));
 	foreach_ptr(SiftHybExt, e, st->ext)
 	{

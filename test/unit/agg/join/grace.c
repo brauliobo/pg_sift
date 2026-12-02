@@ -109,6 +109,45 @@ test_skewed_bucket_takes_a_cancel(void)
 	pgshim_reset();
 }
 
+static void
+grow_huge_tab(void *arg)
+{
+	GjTab	   *t = arg;
+	const uint32 key = 1,
+				payload = 2;
+
+	/* Rehash buckets past MaxAllocSize (4B * 2^28 = 1 GiB) with nrows = 0 */
+	gj_tab_rehash(t, CurrentMemoryContext, 1u << 28);
+	pfree(t->head);
+	t->head = NULL;
+	t->hcap = 0;
+
+	/* Grow rows past MaxAllocSize (32B * 2^25 = 1 GiB) via repalloc_huge without rehashing */
+	t->hcap = 1u << 25;
+	t->head = MemoryContextAllocZero(CurrentMemoryContext, sizeof(uint32) * (Size) t->hcap);
+	t->rows = MemoryContextAlloc(CurrentMemoryContext, sizeof(GjRow) * 64);
+	t->rcap = 1u << 24;
+	t->nrows = t->rcap;
+	gj_tab_insert(t, CurrentMemoryContext, 1, &key, sizeof(key), &payload, sizeof(payload));
+}
+
+static void
+test_large_work_mem_budget_and_huge_tab(void)
+{
+	const uint64 big_wm = (uint64) 4 << 30;
+	SiftGraceJoin *j = sift_gjoin_create(CurrentMemoryContext, SGJ_INNER, big_wm, 0);
+	GjTab		t;
+
+	SIFT_CHECKF(j->budget == big_wm / 2, "budget capped at MaxAllocSize/2: got %llu want %llu",
+				(unsigned long long) j->budget, (unsigned long long) (big_wm / 2));
+	sift_gjoin_free(j);
+	gj_tab_init(&t, big_wm / 2);
+	SIFT_CHECKF(pgshim_try(grow_huge_tab, &t), "huge GjTab alloc failed: %s", pgshim_errmsg);
+	SIFT_CHECKF(t.rcap == (1u << 25), "huge rows grow failed: rcap=%u", t.rcap);
+	gj_tab_free(&t);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
@@ -116,5 +155,6 @@ main(void)
 	test_row_over_1gb_fails_naming_it();
 	test_skewed_bucket_takes_a_cancel();
 	test_row_past_4gb_does_not_wrap();
+	test_large_work_mem_budget_and_huge_tab();
 	return sift_check_summary();
 }

@@ -20,14 +20,24 @@
 
 #include "access/relscan.h"
 #include "access/skey.h"
+#include "miscadmin.h"
 #include "nodes/extensible.h"
 #include "nodes/pathnodes.h"
 
 #include "agg/hybrid/hybrid.h"
 #include "bm25/eval/eval.h"
 
-#define SIFT_HYB_ACL_PUSH_MAX		4096	/* the keys the scan takes as an IN list; a larger set filters the rows the scan hands over */
 #define SIFT_HYB_ARRAY_GUESS		10		/* the values the planner assumes of an array it cannot see (estimate_array_length) */
+
+/* Max keys the scan pushes as an IN list, scaled from work_mem instead of a fixed 4096 ceiling */
+static inline int
+sift_hyb_acl_push_max(int nquals, int width)
+{
+	const uint64 denom = 4 * (uint64) Max(nquals, 1) * (uint64) (64 + Max(width, 4));
+	const uint64 cap = ((uint64) work_mem * 1024) / denom;
+
+	return (int) Min(cap, (uint64) (INT_MAX - 1));
+}
 
 typedef enum SiftHybridPriv
 {
