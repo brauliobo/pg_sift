@@ -328,6 +328,7 @@ agg/numeric/in_list	0.23
 agg/numeric/nan	1.05
 agg/numeric_nan	0.30
 agg/object_key_exists	0.36
+agg/olap_jsonb_scope_suite	0.36
 agg/opt_bm25_columnar_fusion_dual	0.18
 agg/opt_cost_range_prune_dual	0.16
 agg/opt_f2_table_gaps_dual	0.17
@@ -468,6 +469,7 @@ agg/scope/array_sublink	1.15
 agg/scope/choice	6.15
 agg/scope/cost	0.84
 agg/scope/cost_and_vet_order	0.29
+agg/scope/delta_slabs_and_mvcc_budgets	0.32
 agg/scope/exact_share	1.15
 agg/scope/group_key	12.77
 agg/scope/in5_parity	12.25
@@ -493,6 +495,7 @@ agg/scope/small_key_choice	0.43
 agg/scope/sublink	1.62
 agg/scope/sublink_f1	1.06
 agg/scope/summary_excl_and_topn	0.58
+agg/scope/summary_relative_and_param_bounds	0.31
 agg/scope/topn_delta	2.51
 agg/scope/topn_parity	1.10
 agg/scope/topn_ties	5.70
@@ -502,8 +505,10 @@ agg/scope/union_group	1.06
 agg/scope/unread	0.26
 agg/scope/virtual_leaf	0.29
 agg/scope/walk_kept	0.65
+agg/scope/window_buffers_key_order	0.59
 agg/scope/window_parity	5.17
 agg/scope_barrier	0.49
+agg/scope_composition	0.41
 agg/scope_scan_members	0.75
 agg/scope_topk	9.05
 agg/scope_twopath_fastpath	1.77

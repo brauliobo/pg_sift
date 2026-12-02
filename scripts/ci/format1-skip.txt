@@ -306,7 +306,12 @@ tap-shell-agg/oom_hotpath
 installcheck-core/lease_retired_eviction installcheck-core/shm_manifest_leak_ddl
 
 # These fixtures select their format explicitly and run in the Format 2 plan.
-difftest-col difftest-col-tbl installcheck-agg/hybrid/partial_preds installcheck-agg/hybrid/wide_keep_row
+difftest-col difftest-col-tbl f2-perf-gate installcheck-agg/hybrid/partial_preds installcheck-agg/hybrid/wide_keep_row
 installcheck-agg/topn/plan_keys
+installcheck-agg/olap_jsonb_scope_suite
+installcheck-agg/scope_composition
+installcheck-agg/scope/delta_slabs_and_mvcc_budgets
+installcheck-agg/scope/summary_relative_and_param_bounds
+installcheck-agg/scope/window_buffers_key_order
 installcheck-col/scope/groupkey installcheck-col/text/tsig
 tap-shell-table/vacuum_unsettled_deleter tap-shell-table/vm

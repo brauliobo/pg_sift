@@ -52,6 +52,8 @@ script:run/fuzz.sh	1200	1500	scale 10 sanitizer fuzz; hosted 'fuzz' job 514 s (6
 script:run/difftest.sh	900	1500	hosted difftest jobs 392-994 s per shard
 script:run/coldiff.sh	900	1500	hosted difftest-col jobs 497-1115 s per shard
 script:run/plangate.sh	900	1500	hosted plan-gate jobs 66-133 s
+script:run/f2-perf-gate.sh	120	300	32 structural F2 performance gate cases (~9 s)
+script:run/f2-perf-gate.sh	180	300	Format 2.0 structural performance regression gate: 32 cases on ~96k facts + ~33k quotes, ~8-15 s
 script:run/corpus.sh	600	1000	380 statements on 20,000 events
 script:run/coverage.sh	600	1000	-
 script:run/isolation.sh	600	1000	-

@@ -104,6 +104,7 @@ job difftest-col-selftest difftest-col-selftest 1 "$S/run/coldiff.sh" --selftest
 job coverage coverage 1 "$S/run/coverage.sh" --check
 job plan-gate plan-gate 1 "$S/run/plangate.sh" --lane stock,stock-4t,tuned --runs 0
 job plan-gate-table plan-gate-table 1 "$S/run/plangate.sh" --table --lane stock,tuned --runs 0
+job f2-perf-gate f2-perf-gate 1 env SIFT_POOLED_CLUSTER=1 "$S/run/f2-perf-gate.sh"
 perf_gate_jobs
 fast_gate_jobs
 # two seeds of each fuzzer (and the seeds of its fixed findings: 18 of txn_fuzz, 9, 10 and 34 of its shapes); the ASan run (SANITIZE=1, assert.yml) runs one seed of each

@@ -1,0 +1,45 @@
+# Baseline structural performance bounds for f2-perf-gate measured on commit 9853e61551 (PG 18.7).
+# Bounds include ~15-25% headroom on buffers, kept granules, heap vet rows, and peak memory,
+# and strict 0 on Temp Written Blocks, parity mismatches, and unexpected explain_why refusals.
+#
+# Wave 1-4 tightening targets:
+#   - Wave 1a (scope-overlay-cache): tighten warm_exec_max on 01..07, 22, 26 once dirty overlay/cache avoids full re-scan.
+#   - Wave 1b (scope-window-date): tighten scope_kept_max and warm_exec_max on 02, 03, 09, 13, 24.
+#   - Wave 1c (star-range-prune): tighten warm_exec_max and enable scope pruning on 10, 11, 14.
+#   - Wave 1d (plan-buffers-join): tighten cold_plan_max and warm_plan_max across 01..32 (especially 12, 21, 22, 23, 26).
+#   - Wave 1e (mem-prefetch-diag): tighten peak_mem_max on 32 and verify aio_max > 0 / bounded prefetch on 24, 25.
+#   - Waves 2-4 (L0/JSONB/two-level/visibility): tighten heap_vet_max on 15..17, 27..29 and warm_exec_max on 15..21.
+#
+# case	provider	allow_refusals	cold_plan_max	warm_plan_max	cold_exec_max	warm_exec_max	scope_kept_max	min_pruned_pct	heap_vet_max	peak_mem_max	aio_max
+01_summary_group1_whole	Sift Scope Summary	-	860	85	17300	17000	-	-	0	0	0
+02_summary_group12_month	Sift Scope Summary	-	860	85	17300	17000	-	-	0	0	0
+03_summary_group80_quarter	Sift Scope Summary	-	860	85	17300	17000	-	-	0	0	0
+04_summary_group350_bloom	Sift Scope Summary	-	860	85	17400	17200	-	-	0	0	0
+05_summary_groupby_group_id	Sift Scope Summary	-	720	50	17500	17000	-	-	0	0	0
+06_summary_multi_group_in	Sift Scope Scan	single:where	1000	200	20400	20200	-	-	12600	0	0
+07_summary_topk_latest20	Sift Scope Summary	single:where	840	65	235000	235000	-	-	0	0	0
+08_scan_group80_filtered	Sift Scope Scan	-	900	100	4100	4000	12	-	400	0	0
+09_scan_group350_window	Sift Scope Scan	-	880	85	11500	11400	36	-	750	0	0
+10_scan_star_dim_join	Sift Aggregate	scope:scope	860	65	4200	4050	-	-	600	95000	0
+11_scan_entity_range_join	Sift Aggregate	-	770	25	14200	14100	-	-	400	55000	0
+12_scan_lateral_key_mappings	Sift Aggregate	scope:scope	1380	420	15800	15700	-	-	16500	350000	0
+13_scan_cte_union_all	Sift Scope Scan	-	770	160	84000	8800	24	-	1500	0	0
+14_scan_overlapping_soft_del	Sift Aggregate	scope:scope	770	68	5100	5000	-	-	600	175000	0
+15_jsonb_num_str_ambiguity	Sift Aggregate	-	530	52	46800	46600	-	-	11200	175000	0
+16_jsonb_array_null_empty	Sift Aggregate	-	600	90	35400	35400	-	-	38000	350000	0
+17_jsonb_left_lateral_empty	Sift Aggregate	-	610	90	27800	27800	-	-	29500	335000	0
+18_jsonb_multitag_two_level_avg	Sift Two-Level Aggregate	-	630	90	23300	23300	-	-	0	0	0
+19_distinct_highcard_code	Sift Aggregate	-	540	55	20500	20400	-	-	3700	460000	0
+20_nonascii_lower_attr1	Sift Aggregate	-	540	55	8600	8500	-	-	5700	175000	0
+21_jsonb_scoped_key_map	Sift Aggregate	scope:scope	1380	420	15800	15700	-	-	16500	350000	0
+22_plan_cold_warm_summary	Sift Scope Summary	-	860	85	17300	17100	-	-	0	0	0
+23_plan_6cte_probe	Sift Aggregate	two_level:two_arms,scope:scope	880	90	117000	117000	-	-	42000	355000	0
+24_plan_key_order_window	Sift Aggregate	-	535	55	3000	2900	-	-	60	26000	0
+25_plan_wide_prefetch_scan	Sift Aggregate	-	570	55	25900	25700	-	-	15600	180000	0
+26_plan_prepared_generic_scope	Sift Scope Summary	-	840	5	17300	17100	-	-	0	0	0
+27_dirty_facts_15pct_agg	Sift Aggregate	-	530	55	26000	25800	-	-	16800	175000	0
+28_dirty_facts_scoped_scan	Sift Scope Scan	-	880	85	15600	15500	-	-	8200	0	0
+29_dirty_facts_l0_slabs	Sift Aggregate	-	520	55	19200	19100	-	-	5800	170000	0
+30_quotes_heapfree_sparse_dead	Sift Aggregate	-	360	10	160	40	-	-	0	355000	0
+31_quotes_heapfree_filtered_scan	Sift Aggregate	-	450	10	140	25	-	-	0	165000	0
+32_highcard_mem_bound	Sift Aggregate	-	560	55	10200	10100	-	-	6600	9300000	0
