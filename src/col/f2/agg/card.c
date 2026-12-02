@@ -393,7 +393,7 @@ typedef struct CardRel
 } CardRel;
 
 static SiftCardStatsView *
-build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, MemoryContext card_cx, uint64 *gens, int *ngens)
+build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, MemoryContext card_cx, SiftPlanCardPart *sampled, int *nsampled)
 {
 	/* MEM[MEM-COL-30]: transient card view work ctx (small sizes; SEC_ZONES are loaded lazily per referenced leaf; the view itself lives in card_cx under plan->cx) */
 	MemoryContext work = AllocSetContextCreateInternal(CurrentMemoryContext, "sift card view", ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, SIFT_MEM_MAX_BLOCK);
@@ -419,14 +419,14 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, Memor
 	for (int i = 0; i < plan->npartitions; i++)
 		total_parts += plan->partlists[i].nparts;
 	nchosen = choose_parts(index, f->store, plan, chosen, total_parts, &read_rows);
-	*ngens = nchosen;
+	*nsampled = nchosen;
 	for (int k = 0; k < nchosen; k++)
 	{
 		CardPart   *p = &chosen[k];
 		const uint64 extra = p->ng - min_granules(p->d->nrows);
 		const uint64 estimate = p->min_granules + extra * p->parts;
 
-		gens[k] = p->d->part_gen;
+		sampled[k] = (SiftPlanCardPart) {.part_gen = p->d->part_gen,.header_blk = p->d->header_blk};
 		granules += p->ng;
 		full_granules += estimate;
 		p->granule_weight = (double) estimate / Max(p->ng, 1);
@@ -558,17 +558,17 @@ sift_f2_agg_card_view(Oid relid, bool is_table)
 	if (!sift_plan_card_built(plan, cr.schema_hash))
 	{
 		MemoryContext card_cx = NULL;
-		uint64		gens[SIFT_AGG_CARD_PARTS];
-		int			ngens = 0;
+		SiftPlanCardPart sampled[SIFT_AGG_CARD_PARTS];
+		int			nsampled = 0;
 		SiftCardStatsView *view = NULL;
 
 		if (plan->total_rows > plan->total_dead)
 		{
 			card_cx = sift_cache_create_context_in(plan->cx, "sift cache card stats");
-			view = build_view(rel, &cr, plan, card_cx, gens, &ngens);
+			view = build_view(rel, &cr, plan, card_cx, sampled, &nsampled);
 			sift_stat_add(SIFT_STAT_LEAF_BUILT, 1);
 		}
-		sift_plan_card_put(plan, view, card_cx, cr.schema_hash, gens, ngens);
+		sift_plan_card_put(plan, view, card_cx, cr.schema_hash, sampled, nsampled);
 	}
 	relation_close(rel, AccessShareLock);
 	return sift_plan_card_get(plan);

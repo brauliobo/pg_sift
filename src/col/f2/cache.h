@@ -28,6 +28,13 @@ typedef struct SiftPlanPartList
 struct SiftScopeMapMeasures;
 struct SiftPlanScopeMap;
 
+/* A part a card view sampled: a part that moves keeps its generation, so its header block is part of what the view may open again */
+typedef struct SiftPlanCardPart
+{
+	uint64		part_gen;
+	BlockNumber header_blk;
+} SiftPlanCardPart;
+
 typedef struct SiftPlanSnapshot
 {
 	RelFileLocator locator;
@@ -52,8 +59,8 @@ typedef struct SiftPlanSnapshot
 	uint64		card_version;		/* manifest_version at which card_view was built (advanced on scope-only ticks) */
 	uint64		card_live_rows;		/* live rows when card_view was built */
 	uint32		card_nparts;		/* total parts across partitions when card_view was built */
-	int			card_npart_gens;	/* number of sampled parts in card_part_gens */
-	uint64		card_part_gens[16];	/* part_gen of parts sampled in card_view */
+	int			card_nsampled;		/* number of sampled parts in card_sampled */
+	SiftPlanCardPart card_sampled[16];	/* the parts sampled in card_view, which opens them again for a leaf it has not folded yet */
 	uint64		checked_plan;		/* am_leaf_plan sequence that last validated this snapshot */
 	bool		slabs_in_memory;	/* a copy made for a statement of a standby: its partitions list their micro-slabs as parts (col/f2/slab_view.h), so nothing is kept of it */
 	MemoryContext cx;
@@ -75,7 +82,7 @@ extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext m
 extern bool sift_plan_card_built(const SiftPlanSnapshot *snap, uint32 schema_hash);
 extern const struct SiftCardStatsView *sift_plan_card_get(const SiftPlanSnapshot *snap);
 extern void sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view, MemoryContext card_cx,
-							   uint32 schema_hash, const uint64 *part_gens, int npart_gens);
+							   uint32 schema_hash, const SiftPlanCardPart *sampled, int nsampled);
 
 /* Decoded map_meas cached per (scope_ord, meta_gen) in the plan snapshot */
 extern bool sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out);

@@ -402,11 +402,11 @@ abs_u64_within(uint64 a, uint64 b, uint64 tol)
 }
 
 static bool
-part_gen_exists(const SiftPlanPartList *lists, int npartitions, uint64 part_gen)
+part_still_at(const SiftPlanPartList *lists, int npartitions, const SiftPlanCardPart *p)
 {
 	for (int i = 0; i < npartitions; i++)
 		for (int j = 0; j < lists[i].nparts; j++)
-			if (lists[i].parts[j].part_gen == part_gen)
+			if (lists[i].parts[j].part_gen == p->part_gen && lists[i].parts[j].header_blk == p->header_blk)
 				return true;
 	return false;
 }
@@ -444,8 +444,8 @@ keep_card_view(SiftPlanSnapshot *s, const SiftShmIndexMeta *meta, const SiftMani
 		return false;
 	if (!abs_u64_within(new_nparts, s->card_nparts, Max(4, s->card_nparts / 4)))
 		return false;
-	for (int k = 0; !all_reused && k < s->card_npart_gens; k++)
-		if (!part_gen_exists(lists, mr->n, s->card_part_gens[k]))
+	for (int k = 0; !all_reused && k < s->card_nsampled; k++)
+		if (!part_still_at(lists, mr->n, &s->card_sampled[k]))
 			return false;
 	return true;
 }
@@ -524,7 +524,7 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 		s->card_cx = NULL;
 		s->card_view = NULL;
 		s->card_built = false;
-		s->card_npart_gens = 0;
+		s->card_nsampled = 0;
 	}
 	preserve_scope_maps(s, scopes, nscopes);
 	if (s->partlists != NULL)
@@ -664,7 +664,7 @@ sift_plan_card_get(const SiftPlanSnapshot *snap)
 
 void
 sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view, MemoryContext card_cx,
-				   uint32 schema_hash, const uint64 *part_gens, int npart_gens)
+				   uint32 schema_hash, const SiftPlanCardPart *sampled, int nsampled)
 {
 	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
 
@@ -679,9 +679,9 @@ sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view,
 	s->card_nparts = 0;
 	for (int i = 0; i < s->npartitions; i++)
 		s->card_nparts += s->partlists[i].nparts;
-	s->card_npart_gens = Min(npart_gens, (int) lengthof(s->card_part_gens));
-	if (s->card_npart_gens > 0)
-		memcpy(s->card_part_gens, part_gens, s->card_npart_gens * sizeof(uint64));
+	s->card_nsampled = Min(nsampled, (int) lengthof(s->card_sampled));
+	if (s->card_nsampled > 0)
+		memcpy(s->card_sampled, sampled, s->card_nsampled * sizeof(SiftPlanCardPart));
 	s->size = MemoryContextMemAllocated(s->cx, true);
 	/* MEM[MEM-IDLE-07]: the card view joins the plan snapshot (plan->cx), so the cache budget is enforced once it is added */
 	(void) sift_cache_commit();
