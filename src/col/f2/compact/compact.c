@@ -708,6 +708,7 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 
 	for (int i = 0; i < nin; i++)
 		gens[i] = in[i].part_gen;
+	sift_host_pin_heap();
 	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_create(CurrentMemoryContext, "f2_compact"), true, sift_maint_worker_budget_bytes(2 * nparticipants, 1));
 	old = MemoryContextSwitchTo(mem.root_cx);
 	memset(res, 0, sizeof(*res));
@@ -938,6 +939,7 @@ compact_budgeted(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64
 	MemoryContext old;
 	bool		done;
 
+	sift_host_pin_heap();
 	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_create(CurrentMemoryContext, "f2_compact"), true, sift_maint_worker_budget_bytes(2, 1));
 	old = MemoryContextSwitchTo(mem.root_cx);
 	done = compact_online(rel, part_id, key_lo, gens, ngens, spec, &cut, horizon, join_only, res, &mem);
