@@ -757,6 +757,7 @@ sift_f2_track_reconcile(Relation index)
 
 #ifdef SIFT_TESTING
 #include "utils/builtins.h"
+#include "core/catname.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_track_seal_step);
 
@@ -765,7 +766,7 @@ sift_test_f2_track_seal_step(PG_FUNCTION_ARGS)
 {
 	Oid			idxoid = PG_GETARG_OID(0);
 	int64		age_sec = PG_GETARG_INT64(1);
-	Relation	index = index_open(idxoid, AccessShareLock);
+	Relation	index = index_open(sift_rel_must_exist(idxoid), AccessShareLock);
 	TimestampTz enqueued_at = age_sec >= 0 ? GetCurrentTimestamp() - age_sec * USECS_PER_SEC : 0;
 	SiftMaintStep step = sift_f2_track_seal_step(index, false, enqueued_at);
 	const char *name = step == SIFT_MSTEP_BUSY ? "busy" :
