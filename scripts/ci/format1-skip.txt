@@ -292,7 +292,7 @@ installcheck-agg/kll/nonfinite_temporal_part
 installcheck-agg/preagg/shredded_path_dims_and_maps installcheck-agg/scope/shredded_path_float4_numeric
 installcheck-agg/scope/shredded_path_preagg_summary installcheck-agg/scope/router_time_window installcheck-agg/scope/member_router installcheck-agg/scope/join_unnest_cost
 installcheck-agg/unnest/dict_map_and_par_each
-installcheck-agg/scope/low_io_sparse_scan
+installcheck-agg/scope/array_path_exists installcheck-agg/scope/low_io_sparse_scan
 installcheck-agg/path_exists_leaves
 installcheck-agg/fuse/where installcheck-col/keystore_prepared_drop installcheck-table/f2/scope_multi_vacuum
 installcheck-table/nonsuper_ddl installcheck-table/partitions

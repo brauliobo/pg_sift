@@ -10,6 +10,7 @@
 #include "agg/cost/model.h"
 #include "agg/scope/scope.h"
 #include "agg/source_rel.h"
+#include "agg/unnest/exists.h"
 
 #define SIFT_SCOPE_PART_META_PAGES 1.0
 
@@ -46,7 +47,7 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 	*prices = list_make5(makeFloat(psprintf("%.17g", open)), makeFloat(psprintf("%.17g", scan)), makeFloat(psprintf("%.17g", cpu_tuple_cost * groups)),
 						 makeFloat(psprintf("%.17g", clamp_row_est(p->pairs->rows))), makeFloat(psprintf("%.17g", join)));
 	*prices = lappend(lappend(*prices, makeFloat(psprintf("%.17g", parts))), makeFloat(psprintf("%.17g", part_cost)));
-	*prices = lappend(*prices, makeInteger(p->root->glob->parallelModeOK && p->fact->consider_parallel));
+	*prices = lappend(*prices, makeInteger(p->root->glob->parallelModeOK && p->fact->consider_parallel && p->scan_spec.ext == NULL));
 }
 
 bool
@@ -91,10 +92,31 @@ bool
 sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 {
 	AggPlan		fact = {.root = p->root,.rel = p->fact,.out = out,.relid = p->spec.relid,.index = p->index};
+	bool		ok;
 
 	if (p->spec.is_table)
 		fact.tab_att = sift_agg_table_attnos(p->root, p->leaf, p->fact);
-	if (!sift_agg_compile_fact_source(&fact, extra, p->irel))
+	ok = sift_agg_compile_fact_source(&fact, extra, p->irel);
+	if (!ok)
+	{
+		const Form_pg_attribute matt = TupleDescAttr(RelationGetDescr(p->irel), p->spec.member_col - 1);
+		const SiftAggClass mcls = sift_agg_unnest_class(matt->atttypid);
+
+		if (mcls != SAGG_C_DATUM && mcls != SAGG_C_NONE)
+		{
+			fact = (AggPlan) {.root = p->root,.rel = p->fact,.out = out,.relid = p->spec.relid,.index = p->index};
+			if (p->spec.is_table)
+				fact.tab_att = sift_agg_table_attnos(p->root, p->leaf, p->fact);
+			if (fact.index != NULL)
+				sift_agg_plan_index(&fact, p->irel);
+			else if (!sift_agg_plan_table(&fact, fact.relid))
+				return false;
+			ok = fact.ops != NULL && fact.ops->jsonb != NULL && fact.ops->jsonb->unnest_run != NULL &&
+				sift_agg_unnest_exists_seed(&fact, extra) &&
+				sift_agg_unnest_exists_compile(&fact, extra, sift_agg_group_exprs_of(p->root));
+		}
+	}
+	if (!ok)
 		return false;
 	p->fact_tlist = fact.scan_tlist;
 	p->scan_spec = fact.spec;
@@ -127,7 +149,22 @@ sift_agg_scope_exprs(const ScopePlan *p)
 	if (p->spec.topk && p->spec.limit == 0)
 		l = lappend(l, p->root->parse->limitCount);
 	if (p->spec.scan)
+	{
 		sift_agg_collect_params((Node *) p->scan_spec.vqual, &l);
+		if (p->scan_spec.ext != NULL)
+		{
+			sift_agg_collect_params((Node *) p->scan_spec.ext->where, &l);
+			sift_agg_collect_params((Node *) p->scan_spec.ext->heap_where, &l);
+			foreach_ptr(List, tq, p->scan_spec.ext->test_quals)
+			{
+				sift_agg_collect_params((Node *) linitial(tq), &l);
+				sift_agg_collect_params((Node *) lsecond(tq), &l);
+				sift_agg_collect_params((Node *) lthird(tq), &l);
+			}
+		}
+		foreach_ptr(List, item, p->scan_spec.pgexpr)
+			sift_agg_collect_params((Node *) linitial(item), &l);
+	}
 	return l;
 }
 
