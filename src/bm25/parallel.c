@@ -38,11 +38,11 @@ sift_par_init(SiftParShared *sh, int nworkers, uint32 nsb)
 	sh->filter_bm = InvalidDsaPointer;
 	SpinLockInit(&sh->mutex);
 	sh->nattached = sh->nfinished = 0;
-	sh->emitter_taken = sh->wbuf_taken = false;
+	sh->emitter_taken = sh->wbuf_taken = sh->stream_done = false;
+	ConditionVariableInit(&sh->stream_cv);
 	pg_atomic_init_u32(&sh->units_state, SIFT_PAR_FILTER_NONE);
 	ConditionVariableInit(&sh->units_cv);
 	sh->units = InvalidDsaPointer;
-	sh->units_sig = 0;
 	sh->units_n = 0;
 	sh->bind = InvalidDsaPointer;
 	sh->bind_len = 0;
@@ -54,7 +54,7 @@ void
 sift_par_reinit(SiftParShared *sh, dsa_area *area, int nworkers, uint32 nsb)
 {
 	for (int i = 0; i < sh->nslots; i++)
-		if (sh->slot[i].nhits > 0)
+		if (DsaPointerIsValid(sh->slot[i].hits))
 			dsa_free(area, sh->slot[i].hits);
 	if (DsaPointerIsValid(sh->bind))
 		dsa_free(area, sh->bind);
@@ -107,35 +107,52 @@ sift_par_next_range(void *arg, uint32 *lo, uint32 *hi)
 	return true;
 }
 
-void
-sift_par_share_units(SiftPar *par, void *units, int64 nunit, Size width, uint64 sig,
-					 int (*cmp) (const void *, const void *))
+bool
+sift_par_units_claim(SiftPar *par)
+{
+	uint32		none = SIFT_PAR_FILTER_NONE;
+
+	return pg_atomic_compare_exchange_u32(&par->sh->units_state, &none, SIFT_PAR_FILTER_BUILDING);
+}
+
+void *
+sift_par_units_grow(SiftPar *par, int64 ncur, int64 ncap, Size width)
 {
 	SiftParShared *sh = par->sh;
-	uint32		none = SIFT_PAR_FILTER_NONE;
-	Size		bytes = nunit * width;
+	dsa_pointer dp = dsa_allocate_extended(par->area, (Size) ncap * width, DSA_ALLOC_HUGE);
+	void	   *dst = dsa_get_address(par->area, dp);
 
-	if (pg_atomic_compare_exchange_u32(&sh->units_state, &none, SIFT_PAR_FILTER_BUILDING))
+	if (DsaPointerIsValid(sh->units))
 	{
-		sh->units_n = nunit;
-		sh->units_sig = sig;
-		if (nunit > 0)
-		{
-			qsort(units, nunit, width, cmp);
-			sh->units = dsa_allocate_extended(par->area, bytes, DSA_ALLOC_HUGE);
-			memcpy(dsa_get_address(par->area, sh->units), units, bytes);
-		}
-		pg_atomic_write_membarrier_u32(&sh->units_state, SIFT_PAR_FILTER_READY);
-		ConditionVariableBroadcast(&sh->units_cv);
-		return;
+		if (ncur > 0)
+			memcpy(dst, dsa_get_address(par->area, sh->units), (Size) ncur * width);
+		dsa_free(par->area, sh->units);
 	}
+	sh->units = dp;
+	return dst;
+}
+
+void
+sift_par_units_publish(SiftPar *par, int64 nunit)
+{
+	SiftParShared *sh = par->sh;
+
+	sh->units_n = nunit;
+	pg_atomic_write_membarrier_u32(&sh->units_state, SIFT_PAR_FILTER_READY);
+	ConditionVariableBroadcast(&sh->units_cv);
+}
+
+void *
+sift_par_units_attach(SiftPar *par, int64 *nunit)
+{
+	SiftParShared *sh = par->sh;
+
 	ConditionVariablePrepareToSleep(&sh->units_cv);
 	while (pg_atomic_read_membarrier_u32(&sh->units_state) != SIFT_PAR_FILTER_READY)
 		ConditionVariableSleep(&sh->units_cv, WAIT_EVENT_PARALLEL_FINISH);
 	ConditionVariableCancelSleep();
-	SIFT_INVARIANT(sh->units_n == nunit && sh->units_sig == sig, "sift: parallel participants bound different unit lists");
-	if (nunit > 0)
-		memcpy(units, dsa_get_address(par->area, sh->units), bytes);
+	*nunit = sh->units_n;
+	return sh->units_n > 0 ? dsa_get_address(par->area, sh->units) : NULL;
 }
 
 bool
@@ -303,4 +320,221 @@ sift_par_collect(SiftPar *par, int64 *n)
 		}
 	*n = total;
 	return all;
+}
+
+bool
+sift_par_stream_finish(SiftPar *par, SiftParNextFn next, void *arg)
+{
+	SiftParShared *sh = par->sh;
+	SiftParSlot *slot;
+	SiftParHit *buf;
+	bool		last;
+
+	if (par->slot == LATE)
+		return false;
+	slot = &sh->slot[par->slot];
+	SpinLockAcquire(&sh->mutex);
+	sh->nfinished++;
+	last = sh->nfinished == sh->nattached && !sh->emitter_taken;
+	sh->emitter_taken |= last;
+	slot->streaming = !last;
+	slot->ready = false;
+	slot->eof = last;
+	SpinLockRelease(&sh->mutex);
+	if (last)
+		return true;
+	slot->hits = dsa_allocate_extended(par->area, SIFT_PAR_STREAM_CHUNK * sizeof(SiftParHit), DSA_ALLOC_HUGE);
+	buf = dsa_get_address(par->area, slot->hits);
+	for (;;)
+	{
+		bool		done;
+		int			n;
+
+		SpinLockAcquire(&sh->mutex);
+		done = sh->stream_done;
+		SpinLockRelease(&sh->mutex);
+		if (done)
+		{
+			SpinLockAcquire(&sh->mutex);
+			slot->eof = true;
+			slot->ready = false;
+			SpinLockRelease(&sh->mutex);
+			ConditionVariableBroadcast(&sh->stream_cv);
+			break;
+		}
+		n = next(arg, buf, SIFT_PAR_STREAM_CHUNK);
+		SpinLockAcquire(&sh->mutex);
+		if (sh->stream_done)
+		{
+			slot->eof = true;
+			slot->ready = false;
+			SpinLockRelease(&sh->mutex);
+			ConditionVariableBroadcast(&sh->stream_cv);
+			break;
+		}
+		slot->nhits = n;
+		slot->ready = n > 0;
+		slot->eof = n == 0;
+		SpinLockRelease(&sh->mutex);
+		ConditionVariableBroadcast(&sh->stream_cv);
+		if (n == 0)
+			break;
+		ConditionVariablePrepareToSleep(&sh->stream_cv);
+		for (;;)
+		{
+			bool		consumed;
+
+			SpinLockAcquire(&sh->mutex);
+			consumed = !slot->ready || sh->stream_done;
+			SpinLockRelease(&sh->mutex);
+			if (consumed)
+				break;
+			ConditionVariableSleep(&sh->stream_cv, WAIT_EVENT_PARALLEL_FINISH);
+		}
+		ConditionVariableCancelSleep();
+	}
+	return false;
+}
+
+bool
+sift_par_needs_stream(const SiftPar *par, int64 max_hits)
+{
+	const SiftParShared *sh = par->sh;
+	int64		total = 0;
+
+	for (int i = 0; i < sh->nattached; i++)
+	{
+		if (sh->slot[i].streaming)
+			return true;
+		total += sh->slot[i].nhits;
+	}
+	return total > max_hits;
+}
+
+typedef struct ParMergeSrc
+{
+	int			kind;			/* 0: self, 1: streaming slot, 2: static slot */
+	int			slot;
+	const SiftParHit *buf;
+	int64		pos;
+	int64		n;
+} ParMergeSrc;
+
+static bool
+par_src_refill(SiftPar *par, ParMergeSrc *src, SiftParNextFn self_next, void *self_arg, SiftParHit *self_buf)
+{
+	SiftParShared *sh = par->sh;
+
+	if (src->pos < src->n)
+		return true;
+	if (src->kind == 0)
+	{
+		src->n = self_next(self_arg, self_buf, SIFT_PAR_STREAM_CHUNK);
+		src->buf = self_buf;
+		src->pos = 0;
+		return src->n > 0;
+	}
+	if (src->kind == 2)
+		return false;
+	{
+		SiftParSlot *slot = &sh->slot[src->slot];
+
+		if (src->n > 0)
+		{
+			SpinLockAcquire(&sh->mutex);
+			slot->ready = false;
+			SpinLockRelease(&sh->mutex);
+			ConditionVariableBroadcast(&sh->stream_cv);
+			src->n = 0;
+		}
+		ConditionVariablePrepareToSleep(&sh->stream_cv);
+		for (;;)
+		{
+			bool		ready,
+						eof;
+
+			SpinLockAcquire(&sh->mutex);
+			ready = slot->ready;
+			eof = slot->eof;
+			SpinLockRelease(&sh->mutex);
+			if (ready || eof)
+				break;
+			ConditionVariableSleep(&sh->stream_cv, WAIT_EVENT_PARALLEL_FINISH);
+		}
+		ConditionVariableCancelSleep();
+		if (!slot->ready)
+			return false;
+		src->buf = dsa_get_address(par->area, slot->hits);
+		src->n = slot->nhits;
+		src->pos = 0;
+		return src->n > 0;
+	}
+}
+
+static void
+par_heap_down(int *h, int nh, int i, const ParMergeSrc *src)
+{
+	int			x = h[i];
+
+	for (int c; (c = 2 * i + 1) < nh; i = c)
+	{
+		if (c + 1 < nh && sift_par_hit_cmp(&src[h[c + 1]].buf[src[h[c + 1]].pos],
+										   &src[h[c]].buf[src[h[c]].pos]) < 0)
+			c++;
+		if (sift_par_hit_cmp(&src[h[c]].buf[src[h[c]].pos], &src[x].buf[src[x].pos]) >= 0)
+			break;
+		h[i] = h[c];
+	}
+	h[i] = x;
+}
+
+void
+sift_par_merge_stream(SiftPar *par, SiftParNextFn self_next, void *self_arg,
+					  SiftParEmitFn emit, void *emit_arg)
+{
+	SiftParShared *sh = par->sh;
+	int			natt = sh->nattached,
+				nh = 0;
+	ParMergeSrc *src = palloc0(Max(natt, 1) * sizeof(ParMergeSrc));
+	int		   *heap = palloc(Max(natt, 1) * sizeof(int));
+	SiftParHit *self_buf = self_next ? palloc(SIFT_PAR_STREAM_CHUNK * sizeof(SiftParHit)) : NULL;
+
+	for (int i = 0; i < natt; i++)
+	{
+		src[i].slot = i;
+		if (i == par->slot && self_next)
+			src[i].kind = 0;
+		else if (sh->slot[i].streaming)
+			src[i].kind = 1;
+		else
+		{
+			src[i].kind = 2;
+			src[i].n = sh->slot[i].nhits;
+			src[i].buf = src[i].n > 0 ? dsa_get_address(par->area, sh->slot[i].hits) : NULL;
+		}
+		if (par_src_refill(par, &src[i], self_next, self_arg, self_buf))
+			heap[nh++] = i;
+	}
+	for (int i = nh / 2 - 1; i >= 0; i--)
+		par_heap_down(heap, nh, i, src);
+	while (nh > 0)
+	{
+		int			top = heap[0];
+		SiftParHit	h = src[top].buf[src[top].pos++];
+
+		if (!emit(emit_arg, &h))
+			break;
+		if (!par_src_refill(par, &src[top], self_next, self_arg, self_buf))
+			heap[0] = heap[--nh];
+		if (nh > 0)
+			par_heap_down(heap, nh, 0, src);
+	}
+	SpinLockAcquire(&sh->mutex);
+	sh->stream_done = true;
+	SpinLockRelease(&sh->mutex);
+	ConditionVariableBroadcast(&sh->stream_cv);
+	if (self_buf)
+		pfree(self_buf);
+	pfree(heap);
+	pfree(src);
 }

@@ -16,6 +16,7 @@
 
 #define BLK_WIDTH_MASK	0x3f
 #define BLK_MULTI		0x40
+#define BLK_RAW			0x80
 #define RICE_BITS		4
 #define RICE_MAX		15
 
@@ -120,6 +121,7 @@ sift_posbytes_grow(SiftPosBytes *b, Size need)
 void
 sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out)
 {
+	const uint8 *raw = p;
 	uint32		first[SIFT_POS_EVERY],
 				cnt[SIFT_POS_EVERY],
 				sbuf[512],
@@ -163,6 +165,17 @@ sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out)
 		for (uint32 i = 0; i < k; i++)
 			if (multi >> i & 1)
 				bits += 2 * pg_leftmost_one_pos32(cnt[i] - 1) + 1;
+	}
+	/* Bimodal / multi-field gaps can bloat Rice unary codes past raw LEB128: store raw records instead. */
+	if ((bits + 7) / 8 > len)
+	{
+		sift_posbytes_grow(out, out->len + 1 + len);
+		out->data[out->len++] = BLK_RAW;
+		memcpy(out->data + out->len, raw, len);
+		out->len += len;
+		if (gap != sbuf)
+			pfree(gap);
+		return;
 	}
 	sift_posbytes_grow(out, out->len + 1 + bits / 8 + 8);
 	w.p = out->data + out->len;
@@ -241,7 +254,45 @@ sift_posblk_open(SiftPosBlk *bk, const uint8 *b, uint32 len, uint32 k)
 				gaps = 0;
 	uint32		multi = 0;
 
-	if (len < 1 || (bk->wf = b[0] & BLK_WIDTH_MASK) > 32)
+	if (len < 1)
+		return false;
+	if (b[0] & BLK_RAW)
+	{
+		const uint8 *q = b + 1,
+				   *end = b + len;
+
+		if (b[0] != BLK_RAW)
+			return false;
+		bk->b = b;
+		bk->nbits = nbits;
+		bk->k = k;
+		bk->wf = 0;
+		bk->multi = 0;
+		bk->uck_valid = 0;
+		for (uint32 i = 0; i < k; i++)
+		{
+			uint32		v,
+						cnt = 1;
+
+			bk->gofs[i] = (uint64) (q - b);
+			if (!get_v32(&q, end, &v))
+				return false;
+			if (v & 1)
+			{
+				if (!get_v32(&q, end, &v) || (uint64) v + 1 > (uint64) (end - q))
+					return false;
+				cnt = v + 2;
+				for (uint32 j = 1; j < cnt; j++)
+					if (!get_v32(&q, end, &v))
+						return false;
+			}
+			bk->cnt[i] = cnt;
+		}
+		bk->gofs[k] = (uint64) (q - b);
+		bk->end_bp = nbits;
+		return q == end;
+	}
+	if ((bk->wf = b[0] & BLK_WIDTH_MASK) > 32)
 		return false;
 	bk->b = b;
 	bk->nbits = nbits;
@@ -368,8 +419,24 @@ bool
 sift_posblk_get(SiftPosBlk *bk, uint32 i, uint32 *v)
 {
 	uint32		n = bk->cnt[i],
-				pos = br_get(bk->b, bk->first_bp + (uint64) i * bk->wf, bk->wf);
+				pos;
 	uint64		rbp;
+
+	if (bk->b[0] & BLK_RAW)
+	{
+		const uint8 *q = bk->b + bk->gofs[i];
+
+		pos = leb(&q) >> 1;
+		*v = pos;
+		if (n > 1)
+		{
+			(void) leb(&q);
+			for (uint32 j = 1; j < n; j++)
+				v[j] = pos += leb(&q) + 1;
+		}
+		return true;
+	}
+	pos = br_get(bk->b, bk->first_bp + (uint64) i * bk->wf, bk->wf);
 
 	*v = pos;
 	if (n == 1)
@@ -409,6 +476,18 @@ sift_posblk_leb(const uint8 *b, uint32 len, uint32 k, SiftPosBytes *out, Size *l
 
 	if (!sift_posblk_open(&bk, b, len, k))
 		return false;
+	if (b[0] & BLK_RAW)
+	{
+		Size		base = out->len,
+					rawlen = len - 1;
+
+		sift_posbytes_grow(out, base + rawlen);
+		memcpy(out->data + base, b + 1, rawlen);
+		for (uint32 i = 0; i < k; i++)
+			lend[i] = base + (Size) (bk.gofs[i + 1] - 1);
+		out->len = base + rawlen;
+		return true;
+	}
 	sift_posbytes_grow(out, out->len + (Size) 5 * (2 * (Size) k + bk.gofs[k]) + 8);
 	p = out->data + out->len;
 	rbp = bk.rb;

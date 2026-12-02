@@ -20,6 +20,9 @@
 #include "core/par/topk.h"
 #include "core/sift.h"
 
+/* Streaming hit exchange buffer size (per spilling participant, ~12 KB in DSA) */
+#define SIFT_PAR_STREAM_CHUNK	512
+
 /* A ranked hit as exchanged between participants */
 typedef struct SiftParHit
 {
@@ -28,10 +31,24 @@ typedef struct SiftParHit
 	float4		score;
 } SiftParHit;
 
+static inline int
+sift_par_hit_cmp(const void *a, const void *b)
+{
+	const SiftParHit *x = a,
+			   *y = b;
+
+	if (x->score != y->score)
+		return x->score > y->score ? -1 : 1;
+	return x->key < y->key ? -1 : x->key > y->key;
+}
+
 typedef struct SiftParSlot
 {
 	dsa_pointer hits;
 	int64		nhits;
+	bool		streaming;		/* producer streams bounded chunks through hits */
+	bool		ready;			/* streaming: chunk in hits is ready for the emitter */
+	bool		eof;			/* streaming: producer finished */
 } SiftParSlot;
 
 /* The state of the pushed down filter: nobody has claimed it, a participant builds it, it is published */
@@ -67,10 +84,11 @@ typedef struct SiftParShared
 	int			nfinished;
 	bool		emitter_taken;
 	bool		wbuf_taken;
+	bool		stream_done;
+	ConditionVariable stream_cv;
 	pg_atomic_uint32 units_state;
 	ConditionVariable units_cv;
 	dsa_pointer units;
-	uint64		units_sig;
 	int64		units_n;
 	dsa_pointer bind;			/* ranked: bind of the leader, see sift_plan_export */
 	Size		bind_len;
@@ -102,9 +120,11 @@ extern void sift_par_attach(SiftPar *par);
 /* Range scans: the next superblock range [lo, hi); the SiftNextRangeFn of the iterator */
 extern bool sift_par_next_range(void *arg, uint32 *lo, uint32 *hi);
 
-/* Ranked: the unit list must be the same everywhere, errors if the participants disagree */
-extern void sift_par_share_units(SiftPar *par, void *units, int64 nunit, Size width, uint64 sig,
-								 int (*cmp) (const void *, const void *));
+/* Ranked: single winner builds and sorts Unit[] directly in DSA; others attach to the shared pointer */
+extern bool sift_par_units_claim(SiftPar *par);
+extern void *sift_par_units_grow(SiftPar *par, int64 ncur, int64 ncap, Size width);
+extern void sift_par_units_publish(SiftPar *par, int64 nunit);
+extern void *sift_par_units_attach(SiftPar *par, int64 *nunit);
 
 /* Ranked: the next morsel of units [lo, hi) of nunit; false when all are claimed */
 extern bool sift_par_next_units(SiftPar *par, int64 nunit, int64 *lo, int64 *hi);
@@ -130,5 +150,13 @@ extern bool sift_par_finish(SiftPar *par);
 
 /* The emitter: every published hit, palloc'd */
 extern SiftParHit *sift_par_collect(SiftPar *par, int64 *n);
+
+/* Streaming spilled hits between workers and emitter without reloading all ties into RAM/DSA */
+typedef int (*SiftParNextFn) (void *arg, SiftParHit *buf, int max);
+typedef bool (*SiftParEmitFn) (void *arg, const SiftParHit *hit);
+extern bool sift_par_stream_finish(SiftPar *par, SiftParNextFn next, void *arg);
+extern bool sift_par_needs_stream(const SiftPar *par, int64 max_hits);
+extern void sift_par_merge_stream(SiftPar *par, SiftParNextFn self_next, void *self_arg,
+								  SiftParEmitFn emit, void *emit_arg);
 
 #endif							/* SIFT_PARALLEL_H */

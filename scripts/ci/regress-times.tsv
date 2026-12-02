@@ -809,6 +809,7 @@ bm25/rank/ties_parallel_spill	1.00
 bm25/rank/ties_sort	0.43
 bm25/rank/unbounded	0.22
 bm25/rank/wide_leaf	3.01
+bm25/rank_par_ties_stream	0.45
 bm25/read/alloc	0.41
 bm25/read/blob_cache	7.70
 bm25/read/corrupt	2.98
