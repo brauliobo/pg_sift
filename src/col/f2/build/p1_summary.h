@@ -18,6 +18,7 @@
 #define SIFT_P1_STR_SAMPLE_BYTES (32 * 1024)
 #define SIFT_P1_F8_SAMPLES		4096
 #define SIFT_P1_PREAGG_SAMPLES	16384
+#define SIFT_P1_INT_CARD_CAP	32
 
 typedef struct SiftP1ColSummary
 {
@@ -26,6 +27,15 @@ typedef struct SiftP1ColSummary
 	uint8		group1;
 	bool		astext;
 	bool		dict_overflow;
+	bool		has_exc;
+	bool		any_key_present;
+	bool		any_key_absent;
+	bool		has_int_range;
+	bool		int_overflow;
+	uint8		int_ndist;
+	int64		int_min;
+	int64		int_max;
+	int64		int_seen[SIFT_P1_INT_CARD_CAP];
 	uint64		non_null_count;
 	uint64		total_str_bytes;
 	uint64		distinct_est_hll[64];
@@ -34,6 +44,7 @@ typedef struct SiftP1ColSummary
 	StringInfoData dict_bytes;
 	uint32	   *dict_off;
 	uint32	   *dict_len;
+	uint64	   *dict_freq;
 	int32	   *dict_slots;
 	uint32		dict_n;
 	uint32		dict_cap;
@@ -72,6 +83,24 @@ typedef struct SiftDictLookup
 	uint32		mask;
 } SiftDictLookup;
 
+typedef struct SiftP1ScopeCol
+{
+	bool		dict_overflow;
+	bool		has_exc;
+	bool		any_key_present;
+	bool		any_key_absent;
+	bool		has_int_range;
+	bool		int_overflow;
+	uint8		int_ndist;
+	int64		int_min;
+	int64		int_max;
+	int64		int_seen[SIFT_P1_INT_CARD_CAP];
+	uint32		dict_n;
+	const char **dict_str;
+	uint32	   *dict_len;
+	uint64	   *dict_freq;
+} SiftP1ScopeCol;
+
 typedef struct SiftBuildSharedCodecs
 {
 	MemoryContext cx;
@@ -90,6 +119,7 @@ typedef struct SiftBuildSharedCodecs
 	bool		has_dictsec;
 	uint64		total_rows;		/* the rows every participant staged, and of each column those that are not NULL: what the parts will hold (the leader's merge only) */
 	uint64	   *non_null;
+	SiftP1ScopeCol *scope_cols;	/* per-column exact scope inference stats (the leader's merge only) */
 } SiftBuildSharedCodecs;
 
 extern SiftP1WorkerSummary *sift_p1_summary_begin(const SiftF2Rel *f, Size budget, uint64 seed);

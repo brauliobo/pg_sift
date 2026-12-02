@@ -419,6 +419,8 @@ col/f2/scope/refresh.c
 col/f2/scope/delta.c
 col/f2/scope/dims.c
 col/f2/scope/dims.h
+col/f2/scope/dims_int.h
+col/f2/scope/dims_p1.c
 col/f2/scope/ent.c
 col/f2/scope/hot_cache.c
 col/f2/scope/hot_cache.h

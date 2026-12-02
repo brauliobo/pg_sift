@@ -81,6 +81,11 @@ sift_p1_dict_set_free(SiftP1ColSummary *cs)
 		pfree(cs->dict_len);
 		cs->dict_len = NULL;
 	}
+	if (cs->dict_freq != NULL)
+	{
+		pfree(cs->dict_freq);
+		cs->dict_freq = NULL;
+	}
 	if (cs->dict_slots != NULL)
 	{
 		pfree(cs->dict_slots);
@@ -116,7 +121,7 @@ dict_set_rehash(SiftP1ColSummary *cs, uint32 new_slot_cap)
 }
 
 void
-sift_p1_dict_set_insert(SiftP1ColSummary *cs, const char *s, uint32 len, uint32 hash)
+sift_p1_dict_set_insert(SiftP1ColSummary *cs, const char *s, uint32 len, uint32 hash, uint64 freq)
 {
 	uint32		mask;
 	uint32		at;
@@ -135,6 +140,7 @@ sift_p1_dict_set_insert(SiftP1ColSummary *cs, const char *s, uint32 len, uint32 
 		cs->dict_cap = 128;
 		cs->dict_off = palloc((Size) cs->dict_cap * sizeof(uint32));
 		cs->dict_len = palloc((Size) cs->dict_cap * sizeof(uint32));
+		cs->dict_freq = palloc((Size) cs->dict_cap * sizeof(uint64));
 		dict_set_rehash(cs, 256);
 	}
 	if ((uint64) (cs->dict_n + 1) * 2 > cs->dict_slot_cap)
@@ -146,7 +152,10 @@ sift_p1_dict_set_insert(SiftP1ColSummary *cs, const char *s, uint32 len, uint32 
 		int32		id = cs->dict_slots[at];
 
 		if (cs->dict_len[id] == len && (len == 0 || memcmp(cs->dict_bytes.data + cs->dict_off[id], s, len) == 0))
+		{
+			cs->dict_freq[id] += freq;
 			return;
+		}
 		at = (at + 1) & mask;
 	}
 	if (cs->dict_n >= cs->dict_max)
@@ -160,9 +169,11 @@ sift_p1_dict_set_insert(SiftP1ColSummary *cs, const char *s, uint32 len, uint32 
 		cs->dict_cap = Min(cs->dict_max, cs->dict_cap * 2);
 		cs->dict_off = repalloc(cs->dict_off, (Size) cs->dict_cap * sizeof(uint32));
 		cs->dict_len = repalloc(cs->dict_len, (Size) cs->dict_cap * sizeof(uint32));
+		cs->dict_freq = repalloc(cs->dict_freq, (Size) cs->dict_cap * sizeof(uint64));
 	}
 	cs->dict_off[cs->dict_n] = (uint32) cs->dict_bytes.len;
 	cs->dict_len[cs->dict_n] = len;
+	cs->dict_freq[cs->dict_n] = freq;
 	if (len > 0)
 		appendBinaryStringInfo(&cs->dict_bytes, s, (int) len);
 	cs->dict_slots[at] = (int32) cs->dict_n++;
@@ -197,6 +208,8 @@ sift_p1_summary_begin(const SiftF2Rel *f, Size budget, uint64 seed)
 		cs->group1 = f->parent != NULL && f->parent[c] >= 0 ? (uint8) (f->parent[c] + 1) : 0;
 		cs->dict_max = dict_max;
 		cs->dict_bytes_max = dict_bytes_max;
+		if (cs->kind == SIFT_CELL_STR && cs->hint != SIFT_CHINT_AUTO)
+			cs->dict_overflow = true;
 		if (cs->kind == SIFT_CELL_STR && (cs->hint == SIFT_CHINT_AUTO || cs->astext))
 		{
 			cs->sample_cap = str_cap;
@@ -257,6 +270,18 @@ observe_str_sample(SiftP1WorkerSummary *sum, SiftP1ColSummary *cs, const char *s
 	}
 }
 
+static inline void
+p1_int_seen_add(SiftP1ColSummary *cs, int64 v)
+{
+	for (uint8 j = 0; j < cs->int_ndist; j++)
+		if (cs->int_seen[j] == v)
+			return;
+	if (cs->int_ndist >= SIFT_P1_INT_CARD_CAP)
+		cs->int_overflow = true;
+	else
+		cs->int_seen[cs->int_ndist++] = v;
+}
+
 void
 sift_p1_summary_observe_rowbuf(SiftP1WorkerSummary *sum, const SiftRowBuf *rb)
 {
@@ -271,18 +296,60 @@ sift_p1_summary_observe_rowbuf(SiftP1WorkerSummary *sum, const SiftRowBuf *rb)
 		SiftP1ColSummary *cs = &sum->cols[c];
 		uint32		nv = sift_rowbuf_values(rb, c);
 		const bool *isnull = rb->isnull[c];
+		const uint8 *tag = rb->tag != NULL ? rb->tag[c] : NULL;
 
+		if (!cs->has_exc && tag != NULL)
+		{
+			for (uint32 i = 0; i < nv; i++)
+				if (tag[i] != 0)
+				{
+					cs->has_exc = true;
+					break;
+				}
+		}
+		if (sum->f->key_leaf != NULL && sum->f->key_leaf[c] && !(cs->any_key_present && cs->any_key_absent))
+		{
+			for (uint32 i = 0; i < nv; i++)
+			{
+				const bool	kp = sift_key_row_present(isnull != NULL && isnull[i], tag != NULL ? tag[i] : 0);
+
+				cs->any_key_present |= kp;
+				cs->any_key_absent |= !kp;
+				if (cs->any_key_present && cs->any_key_absent)
+					break;
+			}
+		}
 		if (cs->kind == SIFT_CELL_INT)
 		{
 			const int64 *iv = rb->i[c];
 			uint32		step = nv > 2048 ? nv / 256 : 1;
+			uint32		hll_cd = 0;
 
-			for (uint32 i = 0; i < nv; i += step)
+			for (uint32 i = 0; i < nv; i++)
 			{
 				if (isnull != NULL && isnull[i])
 					continue;
-				cs->non_null_count += step;
-				hll_add(cs->distinct_est_hll, sift_fmix64((uint64) iv[i]));
+				cs->non_null_count++;
+				if (!cs->has_int_range)
+				{
+					cs->int_min = cs->int_max = iv[i];
+					cs->has_int_range = true;
+				}
+				else
+				{
+					if (iv[i] < cs->int_min)
+						cs->int_min = iv[i];
+					if (iv[i] > cs->int_max)
+						cs->int_max = iv[i];
+				}
+				if (!cs->int_overflow && cs->group1 == 0)
+					p1_int_seen_add(cs, iv[i]);
+				if (hll_cd == 0)
+				{
+					hll_add(cs->distinct_est_hll, sift_fmix64((uint64) iv[i]));
+					hll_cd = step;
+				}
+				hll_cd--;
 			}
 		}
 		else if (cs->kind == SIFT_CELL_F8)
@@ -311,7 +378,6 @@ sift_p1_summary_observe_rowbuf(SiftP1WorkerSummary *sum, const SiftRowBuf *rb)
 		{
 			const char *const *sv = rb->s[c];
 			const uint32 *slen = rb->slen[c];
-			const uint8 *tag = rb->tag[c];
 			bool		track_dict = !cs->dict_overflow && cs->hint == SIFT_CHINT_AUTO;
 			uint32		step = track_dict ? 1 : Max(1, nv / 64);
 
@@ -329,7 +395,7 @@ sift_p1_summary_observe_rowbuf(SiftP1WorkerSummary *sum, const SiftRowBuf *rb)
 				hll_add(cs->distinct_est_hll, h64);
 				if (track_dict)
 				{
-					sift_p1_dict_set_insert(cs, sv[i], slen[i], h);
+					sift_p1_dict_set_insert(cs, sv[i], slen[i], h, 1);
 					if (cs->dict_overflow)
 					{
 						track_dict = false;
@@ -428,6 +494,16 @@ sift_p1_summary_serialize(const SiftP1WorkerSummary *sum, Size *out_len)
 
 		appendStringInfoChar(&buf, (char) cs->kind);
 		appendStringInfoChar(&buf, (char) cs->dict_overflow);
+		appendStringInfoChar(&buf, (char) cs->has_exc);
+		appendStringInfoChar(&buf, (char) cs->any_key_present);
+		appendStringInfoChar(&buf, (char) cs->any_key_absent);
+		appendStringInfoChar(&buf, (char) cs->has_int_range);
+		appendStringInfoChar(&buf, (char) cs->int_overflow);
+		appendStringInfoChar(&buf, (char) (cs->int_overflow ? 0 : cs->int_ndist));
+		sift_p1_sb_put_u64(&buf, (uint64) cs->int_min);
+		sift_p1_sb_put_u64(&buf, (uint64) cs->int_max);
+		if (!cs->int_overflow && cs->int_ndist > 0)
+			appendBinaryStringInfo(&buf, (const char *) cs->int_seen, (int) (cs->int_ndist * sizeof(int64)));
 		sift_p1_sb_put_u64(&buf, cs->non_null_count);
 		sift_p1_sb_put_u64(&buf, cs->total_str_bytes);
 		appendBinaryStringInfo(&buf, (const char *) cs->distinct_est_hll, sizeof(cs->distinct_est_hll));
@@ -437,6 +513,7 @@ sift_p1_summary_serialize(const SiftP1WorkerSummary *sum, Size *out_len)
 		{
 			appendBinaryStringInfo(&buf, (const char *) cs->dict_off, (int) (cs->dict_n * sizeof(uint32)));
 			appendBinaryStringInfo(&buf, (const char *) cs->dict_len, (int) (cs->dict_n * sizeof(uint32)));
+			appendBinaryStringInfo(&buf, (const char *) cs->dict_freq, (int) (cs->dict_n * sizeof(uint64)));
 			if (cs->dict_bytes.len > 0)
 				appendBinaryStringInfo(&buf, cs->dict_bytes.data, cs->dict_bytes.len);
 		}

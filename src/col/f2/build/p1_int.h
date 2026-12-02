@@ -15,7 +15,7 @@
 
 extern uint64 sift_p1_hll_estimate(const uint64 hll[64]);
 extern void sift_p1_dict_set_free(SiftP1ColSummary *cs);
-extern void sift_p1_dict_set_insert(SiftP1ColSummary *cs, const char *s, uint32 len, uint32 hash);
+extern void sift_p1_dict_set_insert(SiftP1ColSummary *cs, const char *s, uint32 len, uint32 hash, uint64 freq);
 
 extern void sift_p1_sb_put_u32(StringInfo s, uint32 v);
 extern void sift_p1_sb_put_u64(StringInfo s, uint64 v);

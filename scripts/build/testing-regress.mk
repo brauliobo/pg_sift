@@ -441,6 +441,7 @@ TESTING_REGRESS += col/f2/scope_build_bloat
 TESTING_REGRESS += col/f2/scope_build_evict_l1pool
 TESTING_REGRESS += col/f2/scope_cube_ceilings
 TESTING_REGRESS += col/f2/scope_ddl
+TESTING_REGRESS += col/f2/scope_fused_maps_dims
 TESTING_REGRESS += col/f2/scope_live
 TESTING_REGRESS += col/f2/scope_par_fused
 TESTING_REGRESS += col/f2/scope_prebuilt
