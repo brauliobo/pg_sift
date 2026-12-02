@@ -1,0 +1,165 @@
+/*
+ * test/unit/core/qset_scale.c - H16: scalable/DSA quarantine set removes 128 KB static per-backend BSS and fixed 8192 cap.
+ */
+#include "postgres.h"
+
+#undef printf
+#undef fprintf
+#undef snprintf
+#undef qsort
+
+#include <sys/mman.h>
+
+#include "test/common/bench.h"
+#include "test/common/pgshim.h"
+
+#include "core/quarantine/set.c"
+#include "test/unit/core/shm/stub_lwlock.h"
+
+static int	dummy_dsa;
+
+MemoryContext
+sift_cache_create_context(const char *name)
+{
+	return CurrentMemoryContext;
+}
+
+void *
+sift_dsm_join(const char *name, Size size, SiftDsmInit init)
+{
+	return stub_segment(size, init);
+}
+
+dsa_area *
+dsa_create_ext(int tranche_id, size_t init_segment_size, size_t max_segment_size)
+{
+	return (dsa_area *) &dummy_dsa;
+}
+
+dsa_handle
+dsa_get_handle(dsa_area *a)
+{
+	return 1;
+}
+
+dsa_area *
+dsa_attach(dsa_handle handle)
+{
+	return (dsa_area *) &dummy_dsa;
+}
+
+void
+dsa_pin(dsa_area *a)
+{
+}
+
+void
+dsa_pin_mapping(dsa_area *a)
+{
+}
+
+dsa_pointer
+dsa_allocate_extended(dsa_area *a, size_t size, int flags)
+{
+	char	   *raw;
+
+	size += MAXIMUM_ALIGNOF;
+	raw = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	SIFT_CHECK(raw != MAP_FAILED);
+	*(size_t *) raw = size;
+	return (dsa_pointer) (uintptr_t) (raw + MAXIMUM_ALIGNOF);
+}
+
+void
+dsa_free(dsa_area *a, dsa_pointer dp)
+{
+	char	   *raw = (char *) (uintptr_t) dp - MAXIMUM_ALIGNOF;
+
+	munmap(raw, *(size_t *) raw);
+}
+
+void *
+dsa_get_address(dsa_area *a, dsa_pointer dp)
+{
+	return (void *) (uintptr_t) dp;
+}
+
+static sigjmp_buf err_jmp;
+static bool err_caught;
+
+static void
+on_err(void)
+{
+	err_caught = true;
+	siglongjmp(err_jmp, 1);
+}
+
+static void
+test_small_bss_and_beyond_8192(void)
+{
+	const int	total = 10000;
+	uint64		g0;
+
+	/* Per-backend static BSS must not be 128 KB. */
+	SIFT_CHECKF(sizeof(mine) <= 1024,
+				"per-backend quarantine mirror static BSS must be <= 1 KB (got %zu bytes)", sizeof(mine));
+
+	g0 = sift_qset_generation();
+	pgshim_error_hook = on_err;
+	err_caught = false;
+
+	if (sigsetjmp(err_jmp, 0) == 0)
+	{
+		for (int i = 0; i < total; i++)
+		{
+			RelFileLocator loc = {.spcOid = 1663, .dbOid = 5, .relNumber = (RelFileNumber) (100000 + i)};
+
+			sift_qset_add(&loc);
+		}
+	}
+	pgshim_error_hook = NULL;
+
+	SIFT_CHECKF(!err_caught, "sift_qset_add must scale past 8192 without throwing ERROR");
+	if (err_caught)
+		return;
+
+	SIFT_CHECKF(sift_qset_count() == total, "expected %d quarantined rels, got %d", total, sift_qset_count());
+	SIFT_CHECKF(sift_qset_generation() >= g0 + total, "generation must advance with each add");
+
+	/* Duplicate add is idempotent. */
+	{
+		RelFileLocator dup = {.spcOid = 1663, .dbOid = 5, .relNumber = 100042};
+
+		sift_qset_add(&dup);
+		SIFT_CHECK(sift_qset_count() == total);
+	}
+
+	for (int i = 0; i < total; i++)
+	{
+		RelFileLocator present = {.spcOid = 1663, .dbOid = 5, .relNumber = (RelFileNumber) (100000 + i)};
+		RelFileLocator absent = {.spcOid = 1663, .dbOid = 5, .relNumber = (RelFileNumber) (900000 + i)};
+
+		SIFT_CHECK(sift_qset_has(&present));
+		SIFT_CHECK(!sift_qset_has(&absent));
+	}
+
+	for (int i = 0; i < total; i++)
+	{
+		RelFileLocator loc = {.spcOid = 1663, .dbOid = 5, .relNumber = (RelFileNumber) (100000 + i)};
+
+		sift_qset_remove(&loc);
+	}
+	SIFT_CHECKF(sift_qset_count() == 0, "after removing all, count must be 0 (got %d)", sift_qset_count());
+	{
+		RelFileLocator gone = {.spcOid = 1663, .dbOid = 5, .relNumber = 100000};
+
+		SIFT_CHECK(!sift_qset_has(&gone));
+	}
+}
+
+int
+main(void)
+{
+	test_small_bss_and_beyond_8192();
+	return sift_check_summary();
+}

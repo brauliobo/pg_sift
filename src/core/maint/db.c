@@ -5,24 +5,93 @@
 
 #include "datatype/timestamp.h"
 
+static void
+dbs_hash_insert(SiftMaintShmem *m, int idx, Oid db)
+{
+	uint32		mask = SIFT_MAINT_DBSTATE_HASH - 1;
+	uint32		p = sift_fmix32(db) & mask;
+
+	while (m->dbstate_hash[p] >= 0)
+		p = (p + 1) & mask;
+	m->dbstate_hash[p] = (int16) idx;
+	m->dbstate_active++;
+}
+
+static void
+dbs_hash_remove(SiftMaintShmem *m, int idx, Oid db)
+{
+	uint32		mask = SIFT_MAINT_DBSTATE_HASH - 1;
+	uint32		hole = sift_fmix32(db) & mask;
+
+	while (m->dbstate_hash[hole] != idx)
+		hole = (hole + 1) & mask;
+	for (uint32 p = (hole + 1) & mask; m->dbstate_hash[p] >= 0; p = (p + 1) & mask)
+	{
+		uint32		home = sift_fmix32(m->dbstate[m->dbstate_hash[p]].db) & mask;
+
+		if (((p - home) & mask) >= ((p - hole) & mask))
+		{
+			m->dbstate_hash[hole] = m->dbstate_hash[p];
+			hole = p;
+		}
+	}
+	m->dbstate_hash[hole] = -1;
+	m->dbstate_active--;
+}
+
+static int
+dbs_hash_find(const SiftMaintShmem *m, Oid db)
+{
+	uint32		mask = SIFT_MAINT_DBSTATE_HASH - 1;
+	uint32		p;
+
+	if (m->dbstate_active == 0 || !OidIsValid(db))
+		return -1;
+	p = sift_fmix32(db) & mask;
+	for (; m->dbstate_hash[p] >= 0; p = (p + 1) & mask)
+	{
+		int			idx = m->dbstate_hash[p];
+
+		if (m->dbstate[idx].db == db)
+			return idx;
+	}
+	return -1;
+}
+
 /* The entry of db: its own, else a free one, else the backoff that ends first (a hold is never taken from a statement that waits on it); NULL when every entry is held. The caller holds the lock of the table */
 static SiftMaintDbState *
 entry_of(SiftMaintShmem *m, Oid db)
 {
+	int			idx = dbs_hash_find(m, db);
 	SiftMaintDbState *spare = NULL;
+	int			spare_idx = -1;
 
+	if (idx >= 0)
+		return &m->dbstate[idx];
 	for (int i = 0; i < SIFT_MAINT_DBSTATE; i++)
 	{
 		SiftMaintDbState *e = &m->dbstate[i];
 
-		if (e->db == db)
-			return e;
+		if (e->db == InvalidOid)
+		{
+			spare = e;
+			spare_idx = i;
+			break;
+		}
 		if (e->holds == 0 && (spare == NULL || (spare->rescan_needed && !e->rescan_needed) ||
 							  (spare->rescan_needed == e->rescan_needed && e->until < spare->until)))
+		{
 			spare = e;
+			spare_idx = i;
+		}
 	}
 	if (spare != NULL)
+	{
+		if (spare->db != InvalidOid)
+			dbs_hash_remove(m, spare_idx, spare->db);
 		*spare = (SiftMaintDbState) {.db = db};
+		dbs_hash_insert(m, spare_idx, db);
+	}
 	return spare;
 }
 
@@ -35,10 +104,9 @@ sift_maint_db_state_blocks(const SiftMaintDbState *e, TimestampTz now)
 bool
 sift_maint_db_held(const SiftMaintShmem *m, Oid db, TimestampTz now)
 {
-	for (int i = 0; i < SIFT_MAINT_DBSTATE; i++)
-		if (m->dbstate[i].db == db && sift_maint_db_state_blocks(&m->dbstate[i], now))
-			return true;
-	return false;
+	int			idx = dbs_hash_find(m, db);
+
+	return idx >= 0 && sift_maint_db_state_blocks(&m->dbstate[idx], now);
 }
 
 uint32
@@ -60,20 +128,22 @@ sift_maint_db_connect_failed(SiftMaintShmem *m, TimestampTz now, Oid db)
 static SiftMaintDbState *
 existing(SiftMaintShmem *m, Oid db)
 {
-	for (int i = 0; i < SIFT_MAINT_DBSTATE; i++)
-		if (m->dbstate[i].db == db)
-			return &m->dbstate[i];
-	return NULL;
+	int			idx = dbs_hash_find(m, db);
+
+	return idx >= 0 ? &m->dbstate[idx] : NULL;
 }
 
 /* The backoff of db ends; its holds stay, and an entry with none is free again */
 static void
-forget_backoff(SiftMaintDbState *e)
+forget_backoff(SiftMaintShmem *m, SiftMaintDbState *e)
 {
 	e->failures = 0;
 	e->until = 0;
-	if (e->holds == 0 && !e->rescan_needed)
+	if (e->holds == 0 && !e->rescan_needed && e->db != InvalidOid)
+	{
+		dbs_hash_remove(m, (int) (e - m->dbstate), e->db);
 		e->db = InvalidOid;
+	}
 }
 
 void
@@ -83,7 +153,7 @@ sift_maint_db_connected(SiftMaintShmem *m, Oid db)
 
 	sift_shm_lock(&m->lock);
 	if ((e = existing(m, db)) != NULL)
-		forget_backoff(e);
+		forget_backoff(m, e);
 	sift_shm_unlock(&m->lock);
 }
 
@@ -108,7 +178,7 @@ sift_maint_db_release(SiftMaintShmem *m, Oid db)
 	e = existing(m, db);
 	Assert(e != NULL && e->holds > 0);
 	if (--e->holds == 0)
-		forget_backoff(e);
+		forget_backoff(m, e);
 	sift_shm_unlock(&m->lock);
 }
 
@@ -138,21 +208,29 @@ static bool
 clear_db_rescan(SiftMaintShmem *m, Oid db, bool *found)
 {
 	bool		any = false;
+	int			idx = dbs_hash_find(m, db);
 
 	*found = false;
-	for (int i = 0; i < SIFT_MAINT_DBSTATE; i++)
+	if (idx >= 0 && m->dbstate[idx].rescan_needed)
 	{
-		SiftMaintDbState *e = &m->dbstate[i];
+		SiftMaintDbState *e = &m->dbstate[idx];
 
-		if (e->db == db && e->rescan_needed)
+		e->rescan_needed = false;
+		if (e->holds == 0 && e->failures == 0)
 		{
-			e->rescan_needed = false;
-			if (e->holds == 0 && e->failures == 0)
-				e->db = InvalidOid;
-			*found = true;
+			dbs_hash_remove(m, idx, e->db);
+			e->db = InvalidOid;
 		}
-		else if (e->rescan_needed)
-			any = true;
+		*found = true;
+	}
+	if (m->dbstate_active > 0)
+	{
+		for (int i = 0; i < SIFT_MAINT_DBSTATE; i++)
+			if (m->dbstate[i].rescan_needed)
+			{
+				any = true;
+				break;
+			}
 	}
 	return any;
 }
@@ -191,6 +269,8 @@ sift_maint_take_rescan(SiftMaintShmem *m, Oid db)
 Oid
 sift_maint_db_rescan_next(const SiftMaintShmem *m, TimestampTz now)
 {
+	if (!m->rescan_needed || m->dbstate_active == 0)
+		return InvalidOid;
 	for (int i = 0; i < SIFT_MAINT_DBSTATE; i++)
 	{
 		const SiftMaintDbState *e = &m->dbstate[i];

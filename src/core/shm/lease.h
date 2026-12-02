@@ -26,6 +26,9 @@
 #define SIFT_LEASE_VBLOCK_CHUNK		4096
 #define SIFT_LEASE_PAGES			32
 
+/* Scalable metadata lease slot count (power of two >= SIFT_LEASE_SLOTS, scaled for large MaxBackends) */
+extern uint32 sift_lease_slot_count(int max_backends);
+
 typedef enum SiftLeaseKind
 {
 	SIFT_LEASE_GEN,

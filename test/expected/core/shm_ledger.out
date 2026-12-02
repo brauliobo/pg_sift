@@ -1,6 +1,11 @@
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"
-SET sift.shared_cache_kb = 4096;
+SELECT set_config('sift.shared_cache_kb', ((sift._test_shm_total() + 1023) / 1024 + 4096)::text, false) IS NOT NULL AS budget_above_base;
+ budget_above_base 
+-------------------
+ t
+(1 row)
+
 CREATE TEMP TABLE base AS SELECT sift._test_shm_pool_used(2) AS leaf, sift._test_shm_total() AS total;
 CREATE FUNCTION pg_temp.held() RETURNS bigint LANGUAGE sql AS
   $$ SELECT sift._test_shm_pool_used(2) - (SELECT leaf FROM base) $$;

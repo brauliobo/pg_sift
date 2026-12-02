@@ -194,7 +194,7 @@
 	X(arena_slots, "ARENA_SLOTS", "col/f1/wbuf/arena.c", 256, "write buffers", \
 	  "write buffers of sift_col indexes that keep the values of their rows in the shared arena at one time (the test hook is sift._test_arena_slots)", \
 	  "a row that finds no slot is written as a record that holds its values; the buffer written longest ago is sealed to give its slot back", "-", 0) \
-	X(progress_slots, "PROGRESS_SLOTS", "core/progress.c", 64, "jobs", \
+	X(progress_slots, "PROGRESS_SLOTS", "core/progress.c", 256, "jobs", \
 	  "maintenance jobs that report their progress at one time (sift.progress)", \
 	  "the job runs and is not listed", "-", 0) \
 	X(rollup_queue, "ROLLUP_QUEUE", "col/f1/rollup.c", 64, "segments", \

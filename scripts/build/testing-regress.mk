@@ -762,6 +762,7 @@ TESTING_REGRESS += core/scaling_ops_gate
 TESTING_REGRESS += core/shm_ledger
 TESTING_REGRESS += core/shm_ledger_exit
 TESTING_REGRESS += core/shm_manifest
+TESTING_REGRESS += core/shm_manifest_evict
 TESTING_REGRESS += core/shm_manifest_held
 TESTING_REGRESS += core/shm_vm_uniq_%
 TESTING_REGRESS += core/spool

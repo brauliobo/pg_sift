@@ -83,4 +83,3 @@ repalloc-additive	src/table/f2/col_delta/fold.c	1	a bounded array or a sentinel 
 spinlock-loop	src/col/shmstatus.c	1	a fixed number of slots of a shared table
 spinlock-loop	src/col/f1/rollup.c	8	a fixed number of slots of a shared table
 spinlock-loop	src/col/f1/wbuf/arena.c	5	a fixed number of slots of a shared table
-spinlock-loop	src/core/progress.c	2	a fixed number of slots of a shared table

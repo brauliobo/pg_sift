@@ -334,7 +334,7 @@ test_retire_is_fifo(void)
 static void
 other_reclaims(void)
 {
-	reclaim_now(table, area, false);
+	sift_shm_reclaim_now(table, area, false);
 }
 
 /* The last reader of a retired snapshot lets go of its count and another backend frees the snapshot at once: the reader does not read it again */

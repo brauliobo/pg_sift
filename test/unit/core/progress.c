@@ -57,7 +57,7 @@ GetCurrentSubTransactionId(void)
 TimestampTz
 GetCurrentTimestamp(void)
 {
-	SIFT_CHECKF(shared == NULL || SpinLockFree(&shared->mutex), "the clock is read under the spinlock of the slots");
+	SIFT_CHECKF(mine == NULL, "the clock is read before claiming a slot");
 	return 1;
 }
 
@@ -74,7 +74,7 @@ slots_held(void)
 	int			n = 0;
 
 	for (int i = 0; i < PROGRESS_SLOTS; i++)
-		n += shared->slot[i].pid == MyProcPid;
+		n += (int) pg_atomic_read_u32(&shared->slot[i].pid) == MyProcPid;
 	return n;
 }
 

@@ -1,29 +1,59 @@
 /*
  * core/quarantine/set.c - the shared table of quarantined relations (core/quarantine/set.h).
+ *
+ * Up to QSET_INLINE relations stay inline in the small DSM header under a spinlock; once a
+ * table grows past QSET_INLINE, storage transitions one-way into a DSA-backed resizable array
+ * and open-addressed hash table guarded by an LWLock. Each backend keeps only a tiny static
+ * mirror descriptor and allocates its lookup table on demand in TopMemoryContext.
  */
 #include "core/host.h"
 
+#include "port/atomics.h"
+#include "storage/lwlock.h"
 #include "storage/spin.h"
+#include "utils/dsa.h"
+#include "utils/memutils.h"
 
 #include "col/dsmreg.h"
+#include "core/cachebudget.h"
 #include "core/quarantine/set.h"
+
+#define QSET_NAME		"sift_quarantine_set_2"
+#define QSET_TRANCHE	"sift_qset"
+#define QSET_INLINE		256
+#define QSET_MIRROR_MIN	256
 
 typedef struct SiftQSet
 {
 	slock_t		lock;
 	pg_atomic_uint64 gen;
+	pg_atomic_uint32 dsa_state; /* 0 = inline only, 1 = init dsa_lock, 2 = dsa_lock ready */
 	uint32		n;
-	RelFileLocator rel[SIFT_QSET_SLOTS];
+	uint32		cap;
+	uint32		hcap;
+	int			tranche;
+	LWLock		dsa_lock;
+	dsa_handle	area_handle;
+	dsa_pointer rel_dp;
+	dsa_pointer at_dp;
+	RelFileLocator inline_rel[QSET_INLINE];
 } SiftQSet;
+
+static dsa_area *qset_dsa;
+static bool qset_tranche_registered;
 
 static void
 qset_init(SIFT_DSM_INIT_ARGS)
 {
 	SiftQSet   *q = ptr;
 
+	memset(q, 0, sizeof(*q));
 	SpinLockInit(&q->lock);
 	pg_atomic_init_u64(&q->gen, 1);
-	q->n = 0;
+	pg_atomic_init_u32(&q->dsa_state, 0);
+	q->area_handle = DSA_HANDLE_INVALID;
+	q->rel_dp = InvalidDsaPointer;
+	q->at_dp = InvalidDsaPointer;
 }
 
 static SiftQSet *
@@ -32,93 +62,428 @@ qset(void)
 	static SiftQSet *q;
 
 	if (q == NULL)
-		/* MEM[MEM-SHM-08]: DSM quarantine rel set sift_quarantine_set (about 96 kB fixed) */
-		q = sift_dsm_join("sift_quarantine_set", sizeof(SiftQSet), qset_init);
+		/* MEM[MEM-SHM-08]: DSM quarantine rel set header sift_quarantine_set_2 (~3.2 kB inline; spills to DSA) */
+		q = sift_dsm_join(QSET_NAME, sizeof(SiftQSet), qset_init);
 	return q;
 }
 
-#define QSET_HASH	(2 * SIFT_QSET_SLOTS)
-
-StaticAssertDecl(SIFT_QSET_SLOTS <= PG_UINT16_MAX, "the quarantine mirror indexes every shared slot");
-
-/* MEM[MEM-CORE-01]: backend BSS quarantine mirror (about 128 kB; populated when quarantines change) */
+/* MEM[MEM-CORE-01]: backend quarantine mirror descriptor (40 B BSS; heap-allocated on demand under cachebudget) */
 static struct
 {
 	uint64		gen;
 	uint32		n;
-	RelFileLocator rel[SIFT_QSET_SLOTS];
-	uint16		at[QSET_HASH];	/* open addressing over rel: the index plus one, 0 where empty */
+	uint32		cap;
+	uint32		hcap;
+	RelFileLocator *rel;
+	uint32	   *at;				/* open addressing over rel: index + 1, 0 where empty */
 }			mine = {.gen = 1};
 
-static uint32
-locator_slot(const RelFileLocator *loc)
-{
-	uint64		x = (uint64) loc->spcOid * UINT64CONST(0x9E3779B97F4A7C15) ^ (uint64) loc->dbOid * UINT64CONST(0xC2B2AE3D27D4EB4F) ^ (uint64) loc->relNumber * UINT64CONST(0x165667B19E3779F9);
+static MemoryContext qset_mirror_cx;
 
-	return (uint32) (x >> 40) & (QSET_HASH - 1);
+static MemoryContext
+qset_mirror_ctx(void)
+{
+	if (qset_mirror_cx == NULL)
+		qset_mirror_cx = sift_cache_create_context("sift cache quarantine mirror");
+	return qset_mirror_cx;
+}
+
+static uint32
+locator_slot(const RelFileLocator *loc, uint32 mask)
+{
+	uint64		x = (uint64) loc->spcOid * UINT64CONST(0x9E3779B97F4A7C15) ^
+		(uint64) loc->dbOid * UINT64CONST(0xC2B2AE3D27D4EB4F) ^
+		(uint64) loc->relNumber * UINT64CONST(0x165667B19E3779F9);
+
+	return (uint32) (x >> 40) & mask;
 }
 
 static int
 slot_of(const SiftQSet *q, uint32 n, const RelFileLocator *loc)
 {
 	for (uint32 i = 0; i < n; i++)
-		if (RelFileLocatorEquals(q->rel[i], *loc))
-			return i;
+		if (RelFileLocatorEquals(q->inline_rel[i], *loc))
+			return (int) i;
 	return -1;
+}
+
+static void
+hash_insert(const RelFileLocator *rel, uint32 *at, uint32 mask, uint32 idx)
+{
+	uint32		p = locator_slot(&rel[idx], mask);
+
+	while (at[p] != 0)
+		p = (p + 1) & mask;
+	at[p] = idx + 1;
+}
+
+static void
+hash_rebuild(const RelFileLocator *rel, uint32 n, uint32 *at, uint32 hcap)
+{
+	uint32		mask = hcap - 1;
+
+	memset(at, 0, (Size) hcap * sizeof(uint32));
+	for (uint32 i = 0; i < n; i++)
+		hash_insert(rel, at, mask, i);
+}
+
+static bool
+hash_find(const RelFileLocator *rel, const uint32 *at, uint32 mask, const RelFileLocator *loc, uint32 *pos_out, uint32 *idx_out)
+{
+	for (uint32 p = locator_slot(loc, mask); at[p] != 0; p = (p + 1) & mask)
+	{
+		uint32		idx = at[p] - 1;
+
+		if (RelFileLocatorEquals(rel[idx], *loc))
+		{
+			if (pos_out != NULL)
+				*pos_out = p;
+			if (idx_out != NULL)
+				*idx_out = idx;
+			return true;
+		}
+	}
+	return false;
+}
+
+static void
+hash_delete(const RelFileLocator *rel, uint32 *at, uint32 mask, uint32 empty)
+{
+	uint32		cur = empty;
+
+	for (;;)
+	{
+		uint32		entry;
+		uint32		home;
+
+		cur = (cur + 1) & mask;
+		entry = at[cur];
+		if (entry == 0)
+		{
+			at[empty] = 0;
+			return;
+		}
+		home = locator_slot(&rel[entry - 1], mask);
+		if (((cur - home) & mask) >= ((cur - empty) & mask))
+		{
+			at[empty] = entry;
+			empty = cur;
+		}
+	}
+}
+
+static void
+qset_ensure_dsa_lock(SiftQSet *q)
+{
+	while (pg_atomic_read_u32(&q->dsa_state) != 2)
+	{
+		uint32		expected = 0;
+
+		if (pg_atomic_compare_exchange_u32(&q->dsa_state, &expected, 1))
+		{
+			q->tranche = sift_tranche_new(QSET_TRANCHE);
+			LWLockInitialize(&q->dsa_lock, q->tranche);
+			pg_write_barrier();
+			pg_atomic_write_u32(&q->dsa_state, 2);
+			break;
+		}
+		pg_spin_delay();
+	}
+	pg_read_barrier();
+	if (!qset_tranche_registered)
+	{
+		sift_tranche_register(q->tranche, QSET_TRANCHE);
+		qset_tranche_registered = true;
+	}
+}
+
+/* Caller holds q->dsa_lock (LW_EXCLUSIVE if create is true, at least LW_SHARED otherwise). */
+static dsa_area *
+qset_attach_dsa(SiftQSet *q, bool create)
+{
+	if (qset_dsa != NULL)
+		return qset_dsa;
+	if (q->area_handle == DSA_HANDLE_INVALID)
+	{
+		dsa_area   *a;
+
+		if (!create)
+			return NULL;
+		a = dsa_create(q->tranche);
+		dsa_pin(a);
+		dsa_pin_mapping(a);
+		q->area_handle = dsa_get_handle(a);
+		qset_dsa = a;
+		return a;
+	}
+	qset_dsa = dsa_attach(q->area_handle);
+	dsa_pin_mapping(qset_dsa);
+	return qset_dsa;
+}
+
+/* Caller holds q->dsa_lock LW_EXCLUSIVE. */
+static void
+qset_dsa_grow(SiftQSet *q, dsa_area *a, uint32 need)
+{
+	uint32		new_cap = q->cap != 0 ? q->cap : QSET_INLINE * 2;
+	uint32		new_hcap;
+	dsa_pointer new_rel_dp;
+	dsa_pointer new_at_dp;
+	RelFileLocator *new_rel;
+	uint32	   *new_at;
+
+	while (new_cap < need)
+		new_cap *= 2;
+	new_hcap = new_cap * 2;
+
+	new_rel_dp = dsa_allocate_extended(a, (Size) new_cap * sizeof(RelFileLocator), DSA_ALLOC_NO_OOM);
+	if (!DsaPointerIsValid(new_rel_dp))
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("sift: out of shared memory growing quarantine set")));
+	new_at_dp = dsa_allocate_extended(a, (Size) new_hcap * sizeof(uint32), DSA_ALLOC_NO_OOM | DSA_ALLOC_ZERO);
+	if (!DsaPointerIsValid(new_at_dp))
+	{
+		dsa_free(a, new_rel_dp);
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("sift: out of shared memory growing quarantine set")));
+	}
+	new_rel = (RelFileLocator *) dsa_get_address(a, new_rel_dp);
+	new_at = (uint32 *) dsa_get_address(a, new_at_dp);
+
+	if (DsaPointerIsValid(q->rel_dp))
+	{
+		RelFileLocator *old_rel = (RelFileLocator *) dsa_get_address(a, q->rel_dp);
+
+		if (q->n > 0)
+			memcpy(new_rel, old_rel, (Size) q->n * sizeof(RelFileLocator));
+		dsa_free(a, q->rel_dp);
+		if (DsaPointerIsValid(q->at_dp))
+			dsa_free(a, q->at_dp);
+	}
+	else
+	{
+		/* Wait for any pre-transition inline spinlock holder to finish before copying inline_rel. */
+		SpinLockAcquire(&q->lock);
+		SpinLockRelease(&q->lock);
+		if (q->n > 0)
+			memcpy(new_rel, q->inline_rel, (Size) q->n * sizeof(RelFileLocator));
+	}
+
+	hash_rebuild(new_rel, q->n, new_at, new_hcap);
+	q->rel_dp = new_rel_dp;
+	q->at_dp = new_at_dp;
+	q->cap = new_cap;
+	q->hcap = new_hcap;
+}
+
+static void
+mirror_ensure(uint32 need)
+{
+	uint32		new_cap;
+	uint32		new_hcap;
+	MemoryContext ctx;
+	RelFileLocator *new_rel;
+	uint32	   *new_at;
+
+	if (need <= mine.cap)
+		return;
+	new_cap = mine.cap != 0 ? mine.cap : QSET_MIRROR_MIN;
+	while (new_cap < need)
+		new_cap *= 2;
+	new_hcap = new_cap * 2;
+	ctx = qset_mirror_ctx();
+	new_rel = (RelFileLocator *) MemoryContextAlloc(ctx, (Size) new_cap * sizeof(RelFileLocator));
+	new_at = (uint32 *) MemoryContextAlloc(ctx, (Size) new_hcap * sizeof(uint32));
+	if (mine.rel != NULL)
+		pfree(mine.rel);
+	if (mine.at != NULL)
+		pfree(mine.at);
+	mine.rel = new_rel;
+	mine.at = new_at;
+	mine.cap = new_cap;
+	mine.hcap = new_hcap;
 }
 
 void
 sift_qset_add(const RelFileLocator *loc)
 {
 	SiftQSet   *q = qset();
+	dsa_area   *a;
+	RelFileLocator *rel;
+	uint32	   *at;
 
-	SpinLockAcquire(&q->lock);
-	if (slot_of(q, q->n, loc) < 0)
+	if (pg_atomic_read_u32(&q->dsa_state) == 0)
 	{
-		if (q->n == SIFT_QSET_SLOTS)
+		SpinLockAcquire(&q->lock);
+		if (pg_atomic_read_u32(&q->dsa_state) == 0)
 		{
-			SpinLockRelease(&q->lock);
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: more than %d relations are quarantined", SIFT_QSET_SLOTS),
-						errhint("REINDEX the quarantined indexes, which removes them from the set.")));
+			if (slot_of(q, q->n, loc) >= 0)
+			{
+				SpinLockRelease(&q->lock);
+				return;
+			}
+			if (q->n < QSET_INLINE)
+			{
+				q->inline_rel[q->n++] = *loc;
+				pg_atomic_fetch_add_u64(&q->gen, 1);
+				SpinLockRelease(&q->lock);
+				return;
+			}
 		}
-		q->rel[q->n++] = *loc;
+		SpinLockRelease(&q->lock);
+	}
+
+	qset_ensure_dsa_lock(q);
+	LWLockAcquire(&q->dsa_lock, LW_EXCLUSIVE);
+	a = qset_attach_dsa(q, true);
+	if (!DsaPointerIsValid(q->rel_dp) || q->n >= q->cap)
+		qset_dsa_grow(q, a, q->n + 1);
+	rel = (RelFileLocator *) dsa_get_address(a, q->rel_dp);
+	at = (uint32 *) dsa_get_address(a, q->at_dp);
+	if (!hash_find(rel, at, q->hcap - 1, loc, NULL, NULL))
+	{
+		uint32		idx = q->n++;
+
+		rel[idx] = *loc;
+		hash_insert(rel, at, q->hcap - 1, idx);
 		pg_atomic_fetch_add_u64(&q->gen, 1);
 	}
-	SpinLockRelease(&q->lock);
+	LWLockRelease(&q->dsa_lock);
 }
 
 void
 sift_qset_remove(const RelFileLocator *loc)
 {
 	SiftQSet   *q = qset();
-	int			at;
+	dsa_area   *a;
 
-	SpinLockAcquire(&q->lock);
-	at = slot_of(q, q->n, loc);
-	if (at >= 0)
+	if (pg_atomic_read_u32(&q->dsa_state) == 0)
 	{
-		q->rel[at] = q->rel[--q->n];
-		pg_atomic_fetch_add_u64(&q->gen, 1);
+		SpinLockAcquire(&q->lock);
+		if (pg_atomic_read_u32(&q->dsa_state) == 0)
+		{
+			int			at = slot_of(q, q->n, loc);
+
+			if (at >= 0)
+			{
+				q->inline_rel[at] = q->inline_rel[--q->n];
+				pg_atomic_fetch_add_u64(&q->gen, 1);
+			}
+			SpinLockRelease(&q->lock);
+			return;
+		}
+		SpinLockRelease(&q->lock);
 	}
-	SpinLockRelease(&q->lock);
+
+	qset_ensure_dsa_lock(q);
+	LWLockAcquire(&q->dsa_lock, LW_EXCLUSIVE);
+	if (!DsaPointerIsValid(q->rel_dp))
+	{
+		int			at;
+
+		SpinLockAcquire(&q->lock);
+		SpinLockRelease(&q->lock);
+		at = slot_of(q, q->n, loc);
+		if (at >= 0)
+		{
+			q->inline_rel[at] = q->inline_rel[--q->n];
+			pg_atomic_fetch_add_u64(&q->gen, 1);
+		}
+	}
+	else if ((a = qset_attach_dsa(q, false)) != NULL)
+	{
+		RelFileLocator *rel = (RelFileLocator *) dsa_get_address(a, q->rel_dp);
+		uint32	   *at = (uint32 *) dsa_get_address(a, q->at_dp);
+		uint32		mask = q->hcap - 1;
+		uint32		pos = 0;
+		uint32		idx = 0;
+
+		if (hash_find(rel, at, mask, loc, &pos, &idx))
+		{
+			uint32		last = --q->n;
+
+			if (idx != last)
+			{
+				uint32		last_pos = 0;
+
+				if (hash_find(rel, at, mask, &rel[last], &last_pos, NULL))
+					at[last_pos] = idx + 1;
+				rel[idx] = rel[last];
+			}
+			hash_delete(rel, at, mask, pos);
+			pg_atomic_fetch_add_u64(&q->gen, 1);
+		}
+	}
+	LWLockRelease(&q->dsa_lock);
 }
 
 static void
 refresh(SiftQSet *q)
 {
-	SpinLockAcquire(&q->lock);
-	mine.gen = pg_atomic_read_u64(&q->gen);
-	mine.n = q->n;
-	memcpy(mine.rel, q->rel, q->n * sizeof(RelFileLocator));
-	SpinLockRelease(&q->lock);
-	memset(mine.at, 0, sizeof(mine.at));
-	for (uint32 i = 0; i < mine.n; i++)
-	{
-		uint32		p = locator_slot(&mine.rel[i]);
+	uint64		gen;
+	uint32		n;
 
-		while (mine.at[p] != 0)
-			p = (p + 1) & (QSET_HASH - 1);
-		mine.at[p] = (uint16) (i + 1);
+	if (pg_atomic_read_u32(&q->dsa_state) == 0)
+	{
+		RelFileLocator tmp[QSET_INLINE];
+		bool		was_inline = false;
+
+		SpinLockAcquire(&q->lock);
+		if (pg_atomic_read_u32(&q->dsa_state) == 0)
+		{
+			gen = pg_atomic_read_u64(&q->gen);
+			n = q->n;
+			if (n > 0)
+				memcpy(tmp, q->inline_rel, (Size) n * sizeof(RelFileLocator));
+			was_inline = true;
+		}
+		SpinLockRelease(&q->lock);
+		if (was_inline)
+		{
+			mine.gen = gen;
+			mine.n = n;
+			if (n > 0)
+			{
+				mirror_ensure(n);
+				memcpy(mine.rel, tmp, (Size) n * sizeof(RelFileLocator));
+				hash_rebuild(mine.rel, n, mine.at, mine.hcap);
+			}
+			return;
+		}
+	}
+
+	qset_ensure_dsa_lock(q);
+	for (;;)
+	{
+		uint32		need;
+
+		LWLockAcquire(&q->dsa_lock, LW_SHARED);
+		gen = pg_atomic_read_u64(&q->gen);
+		n = q->n;
+		if (n == 0)
+		{
+			LWLockRelease(&q->dsa_lock);
+			mine.gen = gen;
+			mine.n = 0;
+			return;
+		}
+		if (n <= mine.cap)
+		{
+			if (!DsaPointerIsValid(q->rel_dp))
+				memcpy(mine.rel, q->inline_rel, (Size) n * sizeof(RelFileLocator));
+			else
+			{
+				dsa_area   *a = qset_attach_dsa(q, false);
+
+				memcpy(mine.rel, dsa_get_address(a, q->rel_dp), (Size) n * sizeof(RelFileLocator));
+			}
+			LWLockRelease(&q->dsa_lock);
+			mine.gen = gen;
+			mine.n = n;
+			hash_rebuild(mine.rel, n, mine.at, mine.hcap);
+			return;
+		}
+		need = n;
+		LWLockRelease(&q->dsa_lock);
+		mirror_ensure(need);
 	}
 }
 
@@ -131,10 +496,7 @@ sift_qset_has(const RelFileLocator *loc)
 		refresh(q);
 	if (mine.n == 0)
 		return false;
-	for (uint32 p = locator_slot(loc); mine.at[p] != 0; p = (p + 1) & (QSET_HASH - 1))
-		if (RelFileLocatorEquals(mine.rel[mine.at[p] - 1], *loc))
-			return true;
-	return false;
+	return hash_find(mine.rel, mine.at, mine.hcap - 1, loc, NULL, NULL);
 }
 
 uint64
@@ -149,5 +511,5 @@ sift_qset_count(void)
 	SiftQSet   *q = qset();
 
 	refresh(q);
-	return mine.n;
+	return (int) mine.n;
 }

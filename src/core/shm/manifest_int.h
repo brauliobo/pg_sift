@@ -34,6 +34,7 @@ typedef struct Table
 	bool		area_pinned;
 	uint32		area_users;		/* area_lock */
 	pg_atomic_uint64 clock TABLE_LINE;
+	pg_atomic_uint32 evict_hand;
 	pg_atomic_uint32 snaps_live TABLE_LINE;
 	pg_atomic_uint64 snap_bytes;
 	pg_atomic_uint64 list_copies;	/* the lists copied into the area */
@@ -61,7 +62,9 @@ extern dsa_pointer sift_shm_slot_set_snap(SiftShmIndexSlot *s, dsa_pointer dp);
 extern void sift_shm_meta_write(SiftShmIndexSlot *s, const SiftShmIndexMeta *meta);
 /* The tick a slot was last used at: the clock, which a publication moves only now and then, so that the slots are not written at every use */
 extern uint64 sift_shm_tick(Table *t);
+extern void sift_shm_reclaim_now(Table *t, dsa_area *a, bool everything);
 extern void sift_shm_snap_retire(Table *t, dsa_area *a, dsa_pointer dp);
+extern bool sift_shm_snap_evict(Table *t, dsa_area *a, const RelFileLocator *keep, Size need);
 extern dsa_pointer sift_shm_snap_build(Table *t, dsa_area *a, const RelFileLocator *locator, const SiftShmSnapSpec *spec);
 extern SiftShmManifestSnap *sift_shm_snap_ref(Table *t, SiftShmIndexSlot *s, dsa_area *a);
 extern Size sift_shm_list_ref(dsa_area *a, dsa_pointer dp);

@@ -452,10 +452,7 @@ sift_maint_ring_open(void)
 }
 
 #define SIFT_DEFAULT_WAL_STEADY_KBPS	16384
-#define SIFT_DEFAULT_WAL_BURST_KBPS		32768
 #define SIFT_DEFAULT_WAL_MIN_KBPS		4096
-#define SIFT_DEFAULT_WAL_BURST_BYTES	((uint64) 16 * 1024 * 1024)
-#define SIFT_MAINT_GLOBAL_RSS_CAP		((Size) 256 * 1024 * 1024)
 
 int
 sift_pacer_wal_rate_kbps(uint64 window_wal_bytes, int64 elapsed_ms)
@@ -468,31 +465,27 @@ sift_pacer_wal_rate_kbps(uint64 window_wal_bytes, int64 elapsed_ms)
 	switch (d.mode)
 	{
 		case SIFT_PACE_FULL:
-			if (elapsed_ms <= 1000 && window_wal_bytes <= SIFT_DEFAULT_WAL_BURST_BYTES)
-				return SIFT_DEFAULT_WAL_BURST_KBPS;
-			return SIFT_DEFAULT_WAL_STEADY_KBPS;
+			return 0;
 		case SIFT_PACE_MODERATE:
 			return lerp(SIFT_DEFAULT_WAL_STEADY_KBPS, SIFT_DEFAULT_WAL_STEADY_KBPS / 2, d.share_pm);
 		case SIFT_PACE_THROTTLED:
 		case SIFT_PACE_DEFERRED:
 			return lerp(SIFT_DEFAULT_WAL_STEADY_KBPS / 2, SIFT_DEFAULT_WAL_MIN_KBPS, d.share_pm);
 	}
-	return SIFT_DEFAULT_WAL_STEADY_KBPS;
+	return 0;
 }
 
 Size
 sift_maint_worker_budget_bytes(int nparticipants, int noperators)
 {
 	Size		raw = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
-	Size		cap;
 	int			workers;
 	Size		per_worker;
 
 	if (!sift_worker_paced())
 		return sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nparticipants, noperators);
-	cap = Min(raw, SIFT_MAINT_GLOBAL_RSS_CAP);
 	workers = Max(sift_maint_active_workers(), 1);
-	per_worker = cap / ((Size) workers * (Size) Max(nparticipants, 1) * (Size) Max(noperators, 1));
+	per_worker = raw / ((Size) workers * (Size) Max(nparticipants, 1) * (Size) Max(noperators, 1));
 	return Max(per_worker, Min(raw, SIFT_MEM_MIN_MAINT_BYTES));
 }
 

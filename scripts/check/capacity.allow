@@ -37,7 +37,6 @@ cast-after-product	src/col/f1/wbuf/arena.c	values[8] = Int64GetDatum((int64) (a-
 array-append	src/col/f1/wide.c	digits[nd++] = (char) ('0' + (int) (u % 10));	the digits of a 128-bit value: at most 39 of SIFT_COL_W128_TEXT
 blocknumber-sum	src/core/f1/live/live.c	BlockNumber blk = l->first + SIFT_PAYLOAD_PAGE(b);	the page index is compared with npages just below, before the page is read; sift_live_check holds npages to the bits of the run
 blocknumber-sum	src/core/f1/live/repair.c	BlockNumber blk = l->first + i;	the loop runs over the npages of the run
-array-append	src/core/progress.c	copy[n++] = p->slot[i];	a loop over the PROGRESS_SLOTS slots
 blocknumber-sum	src/core/f1/relocate.c	BlockNumber blk = plan.source[i].start + j;	the extents of a segment are validated at read: start + nblocks is at most MaxBlockNumber (core/reader.c)
 blocknumber-sum	src/core/f1/relocate.c	BlockNumber top = run->start + run->nblocks;	the extents of a segment are validated at read: start + nblocks is at most MaxBlockNumber (core/reader.c)
 array-append	src/core/xlog.h	x->full[x->n++] = (flags & GENERIC_XLOG_FULL_IMAGE) != 0;	GenericXLogRegisterBuffer, called on the line above, raises its own error past MAX_GENERIC_XLOG_PAGES buffers

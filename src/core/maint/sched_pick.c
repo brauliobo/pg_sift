@@ -9,6 +9,7 @@
 #define DB_SLOTS (2 * SIFT_MAINT_DBSTATE)
 #define CLAIM_RELATION 0x80000000U
 #define CLAIM_INDEX_MASK (CLAIM_RELATION - 1)
+#define PICK_FRONTIER_CAP 512
 
 StaticAssertDecl((SIFT_MAINT_MAX_WORKERS & (SIFT_MAINT_MAX_WORKERS - 1)) == 0, "max workers is a power of two");
 StaticAssertDecl(SIFT_MAINT_SLOTS <= CLAIM_INDEX_MASK, "claim indexes fit in the low bits");
@@ -21,6 +22,426 @@ sift_maint_runnable(const SiftMaintSlot *s, Oid db, bool allow_cold, TimestampTz
 		(allow_cold || s->tier <= SIFT_TIER_P1);
 }
 
+/* ---------- intrusive heaps, (db, rel) hash buckets, and per-db directory ---------- */
+
+uint32
+sift_maint_rel_bucket(Oid db, Oid rel)
+{
+	uint64		k = ((uint64) db << 32) | rel;
+
+	return (uint32) (sift_fmix64(k) & (SIFT_MAINT_REL_BUCKETS - 1));
+}
+
+typedef enum HeapKind
+{
+	HK_EVICT,
+	HK_READY_MAX,
+	HK_READY_AGE,
+	HK_DELAY
+} HeapKind;
+
+static bool
+heap_cmp(const SiftMaintShmem *m, HeapKind kind, uint16 a, uint16 b)
+{
+	const SiftMaintSlot *sa = &m->slot[a];
+	const SiftMaintSlot *sb = &m->slot[b];
+
+	switch (kind)
+	{
+		case HK_EVICT:
+			return sa->score != sb->score ? sa->score < sb->score :
+				(sa->enqueued_at != sb->enqueued_at ? sa->enqueued_at > sb->enqueued_at : a < b);
+		case HK_READY_MAX:
+			return sa->score != sb->score ? sa->score > sb->score :
+				(sa->enqueued_at != sb->enqueued_at ? sa->enqueued_at < sb->enqueued_at : a < b);
+		case HK_READY_AGE:
+			return sa->enqueued_at != sb->enqueued_at ? sa->enqueued_at < sb->enqueued_at : a < b;
+		case HK_DELAY:
+			return sa->not_before != sb->not_before ? sa->not_before < sb->not_before : a < b;
+	}
+	return false;
+}
+
+static inline void
+heap_set_pos(SiftMaintShmem *m, HeapKind kind, uint16 slot_idx, uint16 pos)
+{
+	SiftMaintSlot *s = &m->slot[slot_idx];
+
+	if (kind == HK_EVICT)
+		s->evict_pos = pos;
+	else if (kind == HK_READY_AGE)
+		s->age_pos = pos;
+	else
+		s->ready_pos = pos;
+}
+
+static void
+heap_sift_up(SiftMaintShmem *m, HeapKind kind, uint16 *h, uint32 pos)
+{
+	uint16		slot_idx = h[pos];
+
+	while (pos > 0)
+	{
+		uint32		parent = (pos - 1) >> 1;
+
+		if (!heap_cmp(m, kind, slot_idx, h[parent]))
+			break;
+		h[pos] = h[parent];
+		heap_set_pos(m, kind, h[pos], (uint16) pos);
+		pos = parent;
+	}
+	h[pos] = slot_idx;
+	heap_set_pos(m, kind, slot_idx, (uint16) pos);
+}
+
+static void
+heap_sift_down(SiftMaintShmem *m, HeapKind kind, uint16 *h, uint32 n, uint32 pos)
+{
+	uint16		slot_idx = h[pos];
+
+	for (;;)
+	{
+		uint32		left = (pos << 1) + 1;
+		uint32		right = left + 1;
+		uint32		best = pos;
+
+		if (left < n && heap_cmp(m, kind, h[left], slot_idx))
+			best = left;
+		if (right < n && heap_cmp(m, kind, h[right], best == pos ? slot_idx : h[best]))
+			best = right;
+		if (best == pos)
+			break;
+		h[pos] = h[best];
+		heap_set_pos(m, kind, h[pos], (uint16) pos);
+		pos = best;
+	}
+	h[pos] = slot_idx;
+	heap_set_pos(m, kind, slot_idx, (uint16) pos);
+}
+
+static void
+heap_push(SiftMaintShmem *m, HeapKind kind, uint16 *h, uint32 *n, uint16 slot_idx)
+{
+	uint32		pos = (*n)++;
+
+	h[pos] = slot_idx;
+	heap_sift_up(m, kind, h, pos);
+}
+
+static void
+heap_remove_at(SiftMaintShmem *m, HeapKind kind, uint16 *h, uint32 *n, uint32 pos)
+{
+	uint32		last = --(*n);
+
+	heap_set_pos(m, kind, h[pos], SIFT_MAINT_NO_POS);
+	if (pos == last)
+		return;
+	h[pos] = h[last];
+	heap_set_pos(m, kind, h[pos], (uint16) pos);
+	if (pos > 0 && heap_cmp(m, kind, h[pos], h[(pos - 1) >> 1]))
+		heap_sift_up(m, kind, h, pos);
+	else
+		heap_sift_down(m, kind, h, last, pos);
+}
+
+int
+sift_maint_db_dir_find(const SiftMaintShmem *m, Oid db)
+{
+	uint32		mask = SIFT_MAINT_DB_DIR_HASH - 1;
+	uint32		p = sift_fmix32(db) & mask;
+
+	for (; m->db_dir_hash[p] >= 0; p = (p + 1) & mask)
+	{
+		int			idx = m->db_dir_hash[p];
+
+		if (m->db_dir[idx].db == db)
+			return idx;
+	}
+	return -1;
+}
+
+static int
+idx_db_dir_acquire(SiftMaintShmem *m, Oid db)
+{
+	uint32		mask = SIFT_MAINT_DB_DIR_HASH - 1;
+	uint32		p = sift_fmix32(db) & mask;
+	int			free_idx = -1;
+
+	for (; m->db_dir_hash[p] >= 0; p = (p + 1) & mask)
+	{
+		int			idx = m->db_dir_hash[p];
+
+		if (m->db_dir[idx].db == db)
+			return idx;
+	}
+	for (int w = 0; w < SIFT_MAINT_DB_DIR_WORDS; w++)
+	{
+		if (m->db_dir_free[w] != 0)
+		{
+			free_idx = w * 64 + pg_rightmost_one_pos64(m->db_dir_free[w]);
+			m->db_dir_free[w] &= ~(UINT64CONST(1) << (free_idx % 64));
+			break;
+		}
+	}
+	if (free_idx < 0)
+		return -1;
+	m->db_dir[free_idx] = (SiftMaintDbDir) {.db = db,.count = 0,.cold_count = 0,.head = -1};
+	m->db_dir_hash[p] = (int16) free_idx;
+	return free_idx;
+}
+
+static void
+idx_db_dir_release(SiftMaintShmem *m, int idx)
+{
+	uint32		mask = SIFT_MAINT_DB_DIR_HASH - 1;
+	uint32		hole = sift_fmix32(m->db_dir[idx].db) & mask;
+
+	while (m->db_dir_hash[hole] != idx)
+		hole = (hole + 1) & mask;
+	for (uint32 p = (hole + 1) & mask; m->db_dir_hash[p] >= 0; p = (p + 1) & mask)
+	{
+		uint32		home = sift_fmix32(m->db_dir[m->db_dir_hash[p]].db) & mask;
+
+		if (((p - home) & mask) >= ((p - hole) & mask))
+		{
+			m->db_dir_hash[hole] = m->db_dir_hash[p];
+			hole = p;
+		}
+	}
+	m->db_dir_hash[hole] = -1;
+	m->db_dir[idx] = (SiftMaintDbDir) {.db = InvalidOid,.head = -1};
+	m->db_dir_free[idx / 64] |= UINT64CONST(1) << (idx % 64);
+}
+
+void
+sift_maint_idx_init(SiftMaintShmem *m)
+{
+	m->nevict = 0;
+	m->ndelay = 0;
+	m->nready_max[0] = m->nready_max[1] = 0;
+	m->nready_age[0] = m->nready_age[1] = 0;
+	m->db_dir_overflow = 0;
+	m->dbstate_active = 0;
+	memset(m->rel_head, 0xFF, sizeof(m->rel_head));
+	memset(m->db_dir_hash, 0xFF, sizeof(m->db_dir_hash));
+	memset(m->db_dir_free, 0xFF, sizeof(m->db_dir_free));
+	memset(m->dbstate_hash, 0xFF, sizeof(m->dbstate_hash));
+	for (int i = 0; i < SIFT_MAINT_DB_DIR_CAP; i++)
+		m->db_dir[i].head = -1;
+}
+
+void
+sift_maint_idx_insert(SiftMaintShmem *m, int i)
+{
+	SiftMaintSlot *s = &m->slot[i];
+	uint32		rb = sift_maint_rel_bucket(s->db, s->rel);
+	int			d;
+	int			cold = s->tier > SIFT_TIER_P1 ? 1 : 0;
+
+	/* Link into (db, rel) hash bucket dlist. */
+	s->rel_prev = -1;
+	s->rel_next = m->rel_head[rb];
+	if (m->rel_head[rb] >= 0)
+		m->slot[m->rel_head[rb]].rel_prev = i;
+	m->rel_head[rb] = i;
+
+	/* Link into per-db directory dlist. */
+	d = idx_db_dir_acquire(m, s->db);
+	if (d >= 0)
+	{
+		SiftMaintDbDir *dir = &m->db_dir[d];
+
+		s->db_dir_idx = (uint16) d;
+		s->db_prev = -1;
+		s->db_next = dir->head;
+		if (dir->head >= 0)
+			m->slot[dir->head].db_prev = i;
+		dir->head = i;
+		dir->count++;
+		if (cold)
+			dir->cold_count++;
+	}
+	else
+	{
+		s->db_dir_idx = SIFT_MAINT_NO_POS;
+		s->db_prev = s->db_next = -1;
+		m->db_dir_overflow++;
+	}
+
+	/* Insert into eviction min-heap and ready/delay heaps. */
+	s->evict_pos = SIFT_MAINT_NO_POS;
+	s->ready_pos = SIFT_MAINT_NO_POS;
+	s->age_pos = SIFT_MAINT_NO_POS;
+	heap_push(m, HK_EVICT, m->evict_heap, &m->nevict, (uint16) i);
+	if (s->not_before > 0)
+	{
+		s->heap_flags = SIFT_HEAP_IN_DELAY | (cold ? SIFT_HEAP_COLD : 0);
+		heap_push(m, HK_DELAY, m->delay_heap, &m->ndelay, (uint16) i);
+	}
+	else
+	{
+		s->heap_flags = SIFT_HEAP_IN_READY | (cold ? SIFT_HEAP_COLD : 0);
+		heap_push(m, HK_READY_MAX, m->ready_max[cold], &m->nready_max[cold], (uint16) i);
+		heap_push(m, HK_READY_AGE, m->ready_age[cold], &m->nready_age[cold], (uint16) i);
+	}
+}
+
+void
+sift_maint_idx_remove(SiftMaintShmem *m, int i)
+{
+	SiftMaintSlot *s = &m->slot[i];
+	uint32		rb = sift_maint_rel_bucket(s->db, s->rel);
+	int			cold = (s->heap_flags & SIFT_HEAP_COLD) != 0 ? 1 : 0;
+
+	/* Unlink from (db, rel) hash bucket dlist. */
+	if (s->rel_prev >= 0)
+		m->slot[s->rel_prev].rel_next = s->rel_next;
+	else
+		m->rel_head[rb] = s->rel_next;
+	if (s->rel_next >= 0)
+		m->slot[s->rel_next].rel_prev = s->rel_prev;
+	s->rel_prev = s->rel_next = -1;
+
+	/* Unlink from per-db directory dlist. */
+	if (s->db_dir_idx != SIFT_MAINT_NO_POS)
+	{
+		int			d = s->db_dir_idx;
+		SiftMaintDbDir *dir = &m->db_dir[d];
+
+		if (s->db_prev >= 0)
+			m->slot[s->db_prev].db_next = s->db_next;
+		else
+			dir->head = s->db_next;
+		if (s->db_next >= 0)
+			m->slot[s->db_next].db_prev = s->db_prev;
+		dir->count--;
+		if (cold)
+			dir->cold_count--;
+		if (dir->count == 0)
+			idx_db_dir_release(m, d);
+		s->db_dir_idx = SIFT_MAINT_NO_POS;
+		s->db_prev = s->db_next = -1;
+	}
+	else if (m->db_dir_overflow > 0)
+		m->db_dir_overflow--;
+
+	/* Remove from eviction heap and ready/delay heaps. */
+	if (s->evict_pos != SIFT_MAINT_NO_POS)
+		heap_remove_at(m, HK_EVICT, m->evict_heap, &m->nevict, s->evict_pos);
+	if (s->heap_flags & SIFT_HEAP_IN_DELAY)
+	{
+		if (s->ready_pos != SIFT_MAINT_NO_POS)
+			heap_remove_at(m, HK_DELAY, m->delay_heap, &m->ndelay, s->ready_pos);
+	}
+	else if (s->heap_flags & SIFT_HEAP_IN_READY)
+	{
+		if (s->ready_pos != SIFT_MAINT_NO_POS)
+			heap_remove_at(m, HK_READY_MAX, m->ready_max[cold], &m->nready_max[cold], s->ready_pos);
+		if (s->age_pos != SIFT_MAINT_NO_POS)
+			heap_remove_at(m, HK_READY_AGE, m->ready_age[cold], &m->nready_age[cold], s->age_pos);
+	}
+	s->heap_flags = 0;
+}
+
+int
+sift_maint_evict_victim(const SiftMaintShmem *m, uint32 score)
+{
+	int			v;
+
+	if (m->nevict == 0)
+		return -1;
+	v = m->evict_heap[0];
+	return m->slot[v].score < score ? v : -1;
+}
+
+/* ---------- read-only top-k heap frontier iterator ---------- */
+
+typedef struct HeapFrontier
+{
+	const SiftMaintShmem *m;
+	const uint16 *h;
+	uint32		n;
+	HeapKind	kind;
+	uint32		len;
+	bool		overflowed;
+	uint32		pos[PICK_FRONTIER_CAP];
+} HeapFrontier;
+
+static void
+frontier_push(HeapFrontier *f, uint32 hpos)
+{
+	uint32		k;
+
+	if (hpos >= f->n)
+		return;
+	if (f->len >= PICK_FRONTIER_CAP)
+	{
+		f->overflowed = true;
+		return;
+	}
+	k = f->len++;
+	while (k > 0)
+	{
+		uint32		p = (k - 1) >> 1;
+
+		if (!heap_cmp(f->m, f->kind, f->h[hpos], f->h[f->pos[p]]))
+			break;
+		f->pos[k] = f->pos[p];
+		k = p;
+	}
+	f->pos[k] = hpos;
+}
+
+static void
+frontier_init(HeapFrontier *f, const SiftMaintShmem *m, const uint16 *h, uint32 n, HeapKind kind)
+{
+	f->m = m;
+	f->h = h;
+	f->n = n;
+	f->kind = kind;
+	f->len = 0;
+	f->overflowed = false;
+	if (n > 0)
+		frontier_push(f, 0);
+}
+
+static int
+frontier_pop(HeapFrontier *f)
+{
+	uint32		top;
+	uint32		last;
+	uint32		k = 0;
+
+	if (f->len == 0)
+		return -1;
+	top = f->pos[0];
+	last = f->pos[--f->len];
+	if (f->len > 0)
+	{
+		for (;;)
+		{
+			uint32		l = (k << 1) + 1;
+			uint32		r = l + 1;
+			uint32		best = k;
+
+			if (l < f->len && heap_cmp(f->m, f->kind, f->h[f->pos[l]], f->h[last]))
+				best = l;
+			if (r < f->len && heap_cmp(f->m, f->kind, f->h[f->pos[r]], f->h[best == k ? last : f->pos[best]]))
+				best = r;
+			if (best == k)
+				break;
+			f->pos[k] = f->pos[best];
+			k = best;
+		}
+		f->pos[k] = last;
+	}
+	frontier_push(f, (top << 1) + 1);
+	frontier_push(f, (top << 1) + 2);
+	return (int) f->h[top];
+}
+
+/* ---------- claim / db indexing and pick ---------- */
+
 static uint64
 part_key(const SiftMaintSlot *s)
 {
@@ -30,12 +451,12 @@ part_key(const SiftMaintSlot *s)
 static int
 claim_index(const SiftMaintShmem *m, const uint32 *claims, uint32 mask, const SiftMaintSlot *s, uint64 part, bool whole)
 {
-	uint64 rel = ((uint64) s->db << 32) | s->rel;
-	uint32 i = sift_fmix64(sift_fold64(rel, part) ^ whole) & mask;
+	uint64		rel = ((uint64) s->db << 32) | s->rel;
+	uint32		i = sift_fmix64(sift_fold64(rel, part) ^ whole) & mask;
 
 	for (; claims[i] != 0; i = (i + 1) & mask)
 	{
-		uint32 entry = claims[i];
+		uint32		entry = claims[i];
 		const SiftMaintSlot *c = &m->slot[(entry & CLAIM_INDEX_MASK) - 1];
 
 		if (c->db == s->db && c->rel == s->rel && ((entry & CLAIM_RELATION) != 0) == whole && (whole || part_key(c) == part))
@@ -47,8 +468,8 @@ claim_index(const SiftMaintShmem *m, const uint32 *claims, uint32 mask, const Si
 static uint32
 index_claims(const SiftMaintShmem *m, uint32 *claims)
 {
-	uint32 size;
-	uint32 mask;
+	uint32		size;
+	uint32		mask;
 
 	Assert(m->nclaimed <= SIFT_MAINT_MAX_WORKERS);
 	size = pg_nextpower2_32(Max(1U, 4 * m->nclaimed));
@@ -57,7 +478,7 @@ index_claims(const SiftMaintShmem *m, uint32 *claims)
 	memset(claims, 0, size * sizeof(*claims));
 	for (uint32 k = 0; k < m->nclaimed; k++)
 	{
-		uint16 i = m->claimed[k];
+		uint16		i = m->claimed[k];
 		const SiftMaintSlot *s = &m->slot[i];
 
 		claims[claim_index(m, claims, mask, s, part_key(s), false)] = i + 1;
@@ -69,7 +490,7 @@ index_claims(const SiftMaintShmem *m, uint32 *claims)
 static bool
 stepped(const SiftMaintShmem *m, const uint32 *claims, uint32 mask, const SiftMaintSlot *s)
 {
-	uint64 part = part_key(s);
+	uint64		part = part_key(s);
 
 	if (mask == 0)
 		return false;
@@ -81,7 +502,7 @@ stepped(const SiftMaintShmem *m, const uint32 *claims, uint32 mask, const SiftMa
 static int
 db_index(const Oid *dbs, Oid db)
 {
-	uint32 i = sift_fmix32(db) & (DB_SLOTS - 1);
+	uint32		i = sift_fmix32(db) & (DB_SLOTS - 1);
 
 	while (dbs[i] != InvalidOid && dbs[i] != db)
 		i = (i + 1) & (DB_SLOTS - 1);
@@ -95,9 +516,12 @@ index_databases(const SiftMaintShmem *m, Oid *dbs, TimestampTz now)
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
 		if (m->worker[w].state != 0)
 			dbs[db_index(dbs, m->worker[w].db)] = m->worker[w].db;
-	for (int i = 0; i < SIFT_MAINT_DBSTATE; i++)
-		if (sift_maint_db_state_blocks(&m->dbstate[i], now))
-			dbs[db_index(dbs, m->dbstate[i].db)] = m->dbstate[i].db;
+	if (m->dbstate_active > 0)
+	{
+		for (int i = 0; i < SIFT_MAINT_DBSTATE; i++)
+			if (m->dbstate[i].db != InvalidOid && sift_maint_db_state_blocks(&m->dbstate[i], now))
+				dbs[db_index(dbs, m->dbstate[i].db)] = m->dbstate[i].db;
+	}
 }
 
 static bool
@@ -107,59 +531,423 @@ older(const SiftMaintShmem *m, int i, int best)
 		(m->slot[i].enqueued_at == m->slot[best].enqueued_at && i < best);
 }
 
+typedef struct PickCtx
+{
+	const SiftMaintShmem *m;
+	const uint32 *claims;
+	const Oid  *dbs;
+	uint32		mask;
+	Oid			db;
+	bool		allow_cold;
+	bool		spawn;
+	PickMode	mode;
+	TimestampTz now;
+	TimestampTz min_age;
+} PickCtx;
+
+static bool
+pick_eligible(const PickCtx *ctx, int i)
+{
+	const SiftMaintSlot *s = &ctx->m->slot[i];
+
+	if (!sift_maint_runnable(s, ctx->mode == PICK_STARVED ? InvalidOid : ctx->db, ctx->allow_cold, ctx->now) ||
+		stepped(ctx->m, ctx->claims, ctx->mask, s))
+		return false;
+	if (ctx->spawn && (ctx->dbs[db_index(ctx->dbs, s->db)] != InvalidOid || (ctx->mode == PICK_STARVED && s->db == ctx->db)))
+		return false;
+	return true;
+}
+
+static void
+pick_consider(const PickCtx *ctx, int i, int *best, uint32 *best_score, int *aged)
+{
+	const SiftMaintSlot *s = &ctx->m->slot[i];
+	uint32		score;
+
+	if ((ctx->mode == PICK_FAIR || ctx->spawn) && ctx->now - s->enqueued_at >= ctx->min_age && older(ctx->m, i, *aged))
+		*aged = i;
+	if (ctx->mode == PICK_STARVED)
+		return;
+	score = sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, ctx->now);
+	if (*best < 0 || score > *best_score || (score == *best_score && older(ctx->m, i, *best)))
+	{
+		*best = i;
+		*best_score = score;
+	}
+}
+
+static uint64
+pick_age_bonus(TimestampTz enqueued_at, TimestampTz now)
+{
+	if (now <= enqueued_at)
+		return 0;
+	return ((uint64) (now - enqueued_at) / SIFT_MAINT_AGE_QUANTUM_US) * SIFT_MAINT_AGE_STEP;
+}
+
+/* Scan the due prefix of delay_heap (not_before <= now). Returns false only if frontier overflowed. */
+static bool
+pick_scan_delay(const PickCtx *ctx, int *best, uint32 *best_score, int *aged)
+{
+	HeapFrontier f;
+	int			i;
+
+	if (ctx->m->ndelay == 0 || ctx->m->slot[ctx->m->delay_heap[0]].not_before > ctx->now)
+		return true;
+	frontier_init(&f, ctx->m, ctx->m->delay_heap, ctx->m->ndelay, HK_DELAY);
+	while ((i = frontier_pop(&f)) >= 0)
+	{
+		if (ctx->m->slot[i].not_before > ctx->now)
+			break;
+		if (pick_eligible(ctx, i))
+			pick_consider(ctx, i, best, best_score, aged);
+	}
+	return !f.overflowed;
+}
+
+/* Find oldest eligible aged slot (now - enqueued_at >= min_age) in bucket b. Returns false if frontier overflowed. */
+static bool
+pick_bucket_aged(const PickCtx *ctx, int b, int *aged)
+{
+	HeapFrontier f;
+	int			i;
+
+	if (ctx->m->nready_age[b] == 0)
+		return true;
+	if (ctx->now - ctx->m->slot[ctx->m->ready_age[b][0]].enqueued_at < ctx->min_age)
+		return true;
+	frontier_init(&f, ctx->m, ctx->m->ready_age[b], ctx->m->nready_age[b], HK_READY_AGE);
+	while ((i = frontier_pop(&f)) >= 0)
+	{
+		const SiftMaintSlot *s = &ctx->m->slot[i];
+
+		if (ctx->now - s->enqueued_at < ctx->min_age)
+			break;
+		if (*aged >= 0 && !older(ctx->m, i, *aged))
+			break;
+		if (pick_eligible(ctx, i))
+		{
+			*aged = i;
+			return true;
+		}
+	}
+	return !f.overflowed;
+}
+
+/* Find exact best aged-score slot in ready bucket b using dual branch-and-bound on ready_max and ready_age. */
+static bool
+pick_bucket_best(const PickCtx *ctx, int b, int *best, uint32 *best_score)
+{
+	const SiftMaintShmem *m = ctx->m;
+	HeapFrontier f;
+	TimestampTz oldest_enq;
+	uint64		max_bonus;
+	uint32		top_non_p0 = 0;
+	bool		exact_done = false;
+	int			i;
+
+	if (m->nready_max[b] == 0)
+		return true;
+	oldest_enq = m->slot[m->ready_age[b][0]].enqueued_at;
+	max_bonus = pick_age_bonus(oldest_enq, ctx->now);
+	top_non_p0 = b == 0 ? Min(m->slot[m->ready_max[0][0]].score, (uint32) SIFT_MAINT_AGED_MAX) : m->slot[m->ready_max[1][0]].score;
+
+	/* Pass 1: descend ready_max[b] (base score DESC, enqueued_at ASC, slot ASC). */
+	frontier_init(&f, m, m->ready_max[b], m->nready_max[b], HK_READY_MAX);
+	while ((i = frontier_pop(&f)) >= 0)
+	{
+		const SiftMaintSlot *s = &m->slot[i];
+		uint64		ub_raw = s->tier == SIFT_TIER_P0 ? (uint64) s->score : (uint64) s->score + max_bonus;
+		uint32		ub = s->tier == SIFT_TIER_P0 ? s->score : (uint32) Min(ub_raw, (uint64) SIFT_MAINT_AGED_MAX);
+
+		if (s->tier > SIFT_TIER_P0 && s->score > top_non_p0)
+			top_non_p0 = s->score;
+		if (*best >= 0)
+		{
+			const SiftMaintSlot *bs = &m->slot[*best];
+
+			if (*best_score > ub)
+			{
+				exact_done = true;
+				break;
+			}
+			if (*best_score == ub)
+			{
+				if (bs->tier == SIFT_TIER_P0 || max_bonus == 0)
+				{
+					exact_done = true;
+					break;
+				}
+				if (bs->enqueued_at == oldest_enq && ub_raw < SIFT_MAINT_AGED_MAX &&
+					(s->score < bs->score || !older(m, i, *best)))
+				{
+					exact_done = true;
+					break;
+				}
+			}
+		}
+		if (pick_eligible(ctx, i))
+		{
+			uint32		sc = sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, ctx->now);
+
+			if (*best < 0 || sc > *best_score || (sc == *best_score && older(m, i, *best)))
+			{
+				*best = i;
+				*best_score = sc;
+				if (s->tier == SIFT_TIER_P0 || max_bonus == 0)
+				{
+					exact_done = true;
+					break;
+				}
+			}
+		}
+	}
+	if (exact_done)
+		return true;
+	if (f.overflowed)
+		return false;
+
+	/* Pass 2: if aging is active and pass 1 didn't already prune, descend ready_age[b] (enqueued_at ASC, slot ASC). */
+	if (max_bonus == 0 || (*best >= 0 && m->slot[*best].tier == SIFT_TIER_P0))
+		return true;
+
+	frontier_init(&f, m, m->ready_age[b], m->nready_age[b], HK_READY_AGE);
+	while ((i = frontier_pop(&f)) >= 0)
+	{
+		const SiftMaintSlot *s = &m->slot[i];
+		uint32		age_ub = (uint32) Min((uint64) top_non_p0 + pick_age_bonus(s->enqueued_at, ctx->now), (uint64) SIFT_MAINT_AGED_MAX);
+
+		if (*best >= 0 && (*best_score > age_ub || (*best_score == age_ub && !older(m, i, *best))))
+			return true;
+		if (pick_eligible(ctx, i))
+		{
+			uint32		sc = sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, ctx->now);
+
+			if (*best < 0 || sc > *best_score || (sc == *best_score && older(m, i, *best)))
+			{
+				*best = i;
+				*best_score = sc;
+			}
+		}
+	}
+	return !f.overflowed;
+}
+
+static int
+pick_scan_db_chain(const PickCtx *ctx, int dir_idx)
+{
+	int			best = -1,
+				aged = -1;
+	uint32		best_score = 0;
+
+	for (int i = ctx->m->db_dir[dir_idx].head; i >= 0; i = ctx->m->slot[i].db_next)
+		if (pick_eligible(ctx, i))
+			pick_consider(ctx, i, &best, &best_score, &aged);
+	return aged >= 0 ? aged : best;
+}
+
+static int
+pick_scan_fallback(const PickCtx *ctx)
+{
+	int			best = -1,
+				aged = -1;
+	uint32		best_score = 0;
+
+	for (uint32 at = 0; at < ctx->m->nqueued; at++)
+	{
+		int			i = ctx->m->queued[at];
+
+		if (pick_eligible(ctx, i))
+			pick_consider(ctx, i, &best, &best_score, &aged);
+	}
+	return aged >= 0 ? aged : best;
+}
+
 int
 sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now, PickMode mode)
 {
-	uint32 claims[CLAIM_SLOTS];
-	Oid dbs[DB_SLOTS];
-	bool spawn = mode == PICK_UNSERVED || mode == PICK_STARVED;
-	int best = -1, aged = -1;
-	uint32 best_score = 0, mask;
-	TimestampTz min_age = mode == PICK_FAIR ? SIFT_MAINT_AGE_QUANTUM_US : SIFT_MAINT_STARVED_NAPS * (TimestampTz) m->naptime_ms * 1000;
+	uint32		claims[CLAIM_SLOTS];
+	Oid			dbs[DB_SLOTS];
+	PickCtx		ctx;
+	int			best = -1,
+				aged = -1;
+	uint32		best_score = 0;
+	bool		ok = true;
 
 	if (m->nqueued == 0 || (!allow_cold && m->queued_tier[SIFT_TIER_P0] + m->queued_tier[SIFT_TIER_P1] == 0))
 		return -1;
-	mask = index_claims(m, claims);
-	if (spawn)
-		index_databases(m, dbs, now);
-	for (uint32 at = 0; at < m->nqueued; at++)
-	{
-		int i = m->queued[at];
-		const SiftMaintSlot *s = &m->slot[i];
-		uint32 score;
 
-		if (!sift_maint_runnable(s, mode == PICK_STARVED ? InvalidOid : db, allow_cold, now) || stepped(m, claims, mask, s))
-			continue;
-		if (spawn && (dbs[db_index(dbs, s->db)] != InvalidOid || (mode == PICK_STARVED && s->db == db)))
-			continue;
-		if ((mode == PICK_FAIR || spawn) && now - s->enqueued_at >= min_age && older(m, i, aged))
-			aged = i;
-		if (mode == PICK_STARVED)
-			continue;
-		score = sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, now);
-		if (best < 0 || score > best_score || (score == best_score && older(m, i, best)))
+	ctx.m = m;
+	ctx.claims = claims;
+	ctx.dbs = dbs;
+	ctx.mask = index_claims(m, claims);
+	ctx.db = db;
+	ctx.allow_cold = allow_cold;
+	ctx.spawn = mode == PICK_UNSERVED || mode == PICK_STARVED;
+	ctx.mode = mode;
+	ctx.now = now;
+	ctx.min_age = mode == PICK_FAIR ? SIFT_MAINT_AGE_QUANTUM_US : SIFT_MAINT_STARVED_NAPS * (TimestampTz) m->naptime_ms * 1000;
+	if (ctx.spawn)
+		index_databases(m, dbs, now);
+
+	/* Per-db queries: if db is absent or small relative to the global queue, walk only db's intrusive dlist. */
+	if (OidIsValid(db) && mode != PICK_STARVED && m->db_dir_overflow == 0)
+	{
+		int			d = sift_maint_db_dir_find(m, db);
+
+		if (d < 0)
+			return -1;
+		if (!allow_cold && m->db_dir[d].count == m->db_dir[d].cold_count)
+			return -1;
+		if (m->db_dir[d].count <= 128 || m->db_dir[d].count * 4 < m->nqueued)
+			return pick_scan_db_chain(&ctx, d);
+	}
+
+	/* Check delayed slots that are now due. */
+	ok = pick_scan_delay(&ctx, &best, &best_score, &aged);
+
+	/* For FAIR / UNSERVED / STARVED, find oldest eligible aged slot via ready_age heaps. */
+	if (ok && (mode == PICK_FAIR || ctx.spawn))
+	{
+		ok = pick_bucket_aged(&ctx, 0, &aged);
+		if (ok && allow_cold)
+			ok = pick_bucket_aged(&ctx, 1, &aged);
+		if (ok && (aged >= 0 || mode == PICK_STARVED))
+			return aged;
+	}
+
+	/* Find best aged-score slot via ready_max + ready_age branch-and-bound. */
+	if (ok)
+	{
+		ok = pick_bucket_best(&ctx, 0, &best, &best_score);
+		if (ok && allow_cold)
 		{
-			best = i;
-			best_score = score;
+			bool		need_cold = best < 0;
+
+			if (!need_cold && m->nready_max[1] > 0 && m->slot[best].tier > SIFT_TIER_P0)
+			{
+				uint64		cold_bonus = pick_age_bonus(m->slot[m->ready_age[1][0]].enqueued_at, now);
+				uint32		cold_ub = (uint32) Min((uint64) m->slot[m->ready_max[1][0]].score + cold_bonus, (uint64) SIFT_MAINT_AGED_MAX);
+
+				need_cold = cold_ub >= best_score;
+			}
+			if (need_cold)
+				ok = pick_bucket_best(&ctx, 1, &best, &best_score);
 		}
 	}
-	return aged >= 0 ? aged : best;
+	if (ok)
+		return aged >= 0 ? aged : best;
+
+	if (OidIsValid(db) && mode != PICK_STARVED && m->db_dir_overflow == 0)
+	{
+		int			d = sift_maint_db_dir_find(m, db);
+
+		return d < 0 ? -1 : pick_scan_db_chain(&ctx, d);
+	}
+	return pick_scan_fallback(&ctx);
+}
+
+bool
+sift_maint_has_cold_idx(const SiftMaintShmem *m, Oid db, TimestampTz now)
+{
+	if (m->queued_tier[SIFT_TIER_P2] + m->queued_tier[SIFT_TIER_P3] == 0)
+		return false;
+	if (!OidIsValid(db))
+	{
+		HeapFrontier f;
+		int			i;
+
+		if (m->nready_max[1] > 0)
+			return true;
+		if (m->ndelay == 0 || m->slot[m->delay_heap[0]].not_before > now)
+			return false;
+		frontier_init(&f, m, m->delay_heap, m->ndelay, HK_DELAY);
+		while ((i = frontier_pop(&f)) >= 0)
+		{
+			if (m->slot[i].not_before > now)
+				return false;
+			if (m->slot[i].tier > SIFT_TIER_P1)
+				return true;
+		}
+		if (!f.overflowed)
+			return false;
+	}
+	else if (m->db_dir_overflow == 0)
+	{
+		int			d = sift_maint_db_dir_find(m, db);
+
+		if (d < 0 || m->db_dir[d].cold_count == 0)
+			return false;
+		if (m->db_dir[d].count == m->nqueued && m->nready_max[1] > 0)
+			return true;
+		for (int i = m->db_dir[d].head; i >= 0; i = m->slot[i].db_next)
+			if (m->slot[i].tier > SIFT_TIER_P1 && sift_maint_runnable(&m->slot[i], db, true, now))
+				return true;
+		return false;
+	}
+	for (uint32 at = 0; at < m->nqueued; at++)
+	{
+		const SiftMaintSlot *s = &m->slot[m->queued[at]];
+
+		if (s->tier > SIFT_TIER_P1 && sift_maint_runnable(s, db, true, now))
+			return true;
+	}
+	return false;
+}
+
+bool
+sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon)
+{
+	if (m->nqueued == 0)
+		return false;
+	if (!OidIsValid(db))
+		return m->nready_max[0] + m->nready_max[1] > 0 || (m->ndelay > 0 && m->slot[m->delay_heap[0]].not_before <= horizon);
+	if (m->db_dir_overflow == 0)
+	{
+		int			d = sift_maint_db_dir_find(m, db);
+
+		if (d < 0)
+			return false;
+		if (m->db_dir[d].count == m->nqueued)
+			return m->nready_max[0] + m->nready_max[1] > 0 || (m->ndelay > 0 && m->slot[m->delay_heap[0]].not_before <= horizon);
+		for (int i = m->db_dir[d].head; i >= 0; i = m->slot[i].db_next)
+			if (sift_maint_runnable(&m->slot[i], db, true, horizon))
+				return true;
+		return false;
+	}
+	for (uint32 at = 0; at < m->nqueued; at++)
+		if (sift_maint_runnable(&m->slot[m->queued[at]], db, true, horizon))
+			return true;
+	return false;
 }
 
 bool
 sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now)
 {
-	uint32 claims[CLAIM_SLOTS];
-	int runnable = 0, workers = 0;
-	uint32 mask;
+	uint32		claims[CLAIM_SLOTS];
+	int			runnable = 0,
+				workers = 0,
+				d = -1;
+	uint32		mask;
 
 	if (sift_maint_db_held(m, db, now))
 		return false;
+	if (OidIsValid(db) && m->db_dir_overflow == 0)
+	{
+		d = sift_maint_db_dir_find(m, db);
+		if (d < 0 || (!allow_cold && m->db_dir[d].count == m->db_dir[d].cold_count))
+			return false;
+	}
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
 		workers += m->worker[w].state != 0 && m->worker[w].db == db;
 	mask = index_claims(m, claims);
 	for (uint32 k = 0; k < m->nclaimed; k++)
 		workers -= m->slot[m->claimed[k]].db == db;
+	if (d >= 0)
+	{
+		for (int i = m->db_dir[d].head; i >= 0 && runnable <= workers; i = m->slot[i].db_next)
+			runnable += sift_maint_runnable(&m->slot[i], db, allow_cold, now) && !stepped(m, claims, mask, &m->slot[i]);
+		return runnable > workers;
+	}
 	for (uint32 at = 0; at < m->nqueued && runnable <= workers; at++)
 	{
 		const SiftMaintSlot *s = &m->slot[m->queued[at]];

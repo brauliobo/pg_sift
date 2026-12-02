@@ -83,7 +83,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  presence_pct           | SIFT_CSET_PRES_PCT              |                   3 | t         | f
  probe_batch_bytes      | -                               |          1073741823 | t         | t
  probe_vm_bytes         | -                               |          1073741823 | t         | t
- progress_slots         | PROGRESS_SLOTS                  |                  64 | t         | f
+ progress_slots         | PROGRESS_SLOTS                  |                 256 | t         | f
  proj_cols              | SIFT_PROJ_MAX_COLS              |                  32 | t         | f
  proj_cube_budget       | -                               |          1073741823 | t         | t
  quarantine_entries     | QUAR_ENTRIES                    |                1024 | t         | t

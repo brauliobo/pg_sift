@@ -37,7 +37,8 @@ typedef struct SiftShmPoolSlot
 	pg_atomic_uint64 peak_bytes;
 	pg_atomic_uint64 refusals;
 	pg_atomic_uint64 evictions;
-	char		pad[PG_CACHE_LINE_SIZE - 4 * sizeof(pg_atomic_uint64)];
+	pg_atomic_uint64 fixed_bytes;	/* fixed DSM rings (dictshm/leafshm) mapped in dsmreg */
+	char		pad[PG_CACHE_LINE_SIZE - 5 * sizeof(pg_atomic_uint64)];
 } SiftShmPoolSlot;
 
 StaticAssertDecl(sizeof(SiftShmPoolSlot) == PG_CACHE_LINE_SIZE, "a pool of the ledger occupies one cache line");
@@ -46,7 +47,8 @@ typedef struct SiftShmLedger
 {
 	SiftShmPoolSlot pool[SIFT_SHM_NPOOL];
 	pg_atomic_uint64 total;
-	char		pad[PG_CACHE_LINE_SIZE - sizeof(pg_atomic_uint64)];
+	pg_atomic_uint64 fixed_total;
+	char		pad[PG_CACHE_LINE_SIZE - 2 * sizeof(pg_atomic_uint64)];
 } SiftShmLedger;
 
 StaticAssertDecl(sizeof(SiftShmLedger) == (SIFT_SHM_NPOOL + 1) * PG_CACHE_LINE_SIZE, "the ledger is one cache line per pool and one for the limit");
@@ -95,8 +97,10 @@ ledger_init(SIFT_DSM_INIT_ARGS)
 		pg_atomic_init_u64(&l->pool[i].peak_bytes, 0);
 		pg_atomic_init_u64(&l->pool[i].refusals, 0);
 		pg_atomic_init_u64(&l->pool[i].evictions, 0);
+		pg_atomic_init_u64(&l->pool[i].fixed_bytes, 0);
 	}
 	pg_atomic_init_u64(&l->total, 0);
+	pg_atomic_init_u64(&l->fixed_total, 0);
 }
 
 static SiftShmLedger *
@@ -123,28 +127,84 @@ note_peak(pg_atomic_uint64 *peak, uint64 used)
 		;
 }
 
+/*
+ * Account for fixed DSM rings (dictshm and leafshm) that map their entire
+ * capacity upfront in dsmreg rather than via sift_shm_reserve().
+ */
+static void
+sync_fixed_rings(SiftShmLedger *l)
+{
+	uint64		fixed[SIFT_SHM_NPOOL] = {0};
+	uint64		sum = 0;
+	char		name[SIFT_DSM_NAME_LEN];
+	uint64		size;
+
+	for (int i = 0; sift_dsm_list(i, name, &size); i++)
+	{
+		if (name[0] == '\0')
+			continue;
+		if (strncmp(name, "sift_col_dict_ring", 18) == 0 && (name[18] == '\0' || name[18] == '_'))
+			fixed[SIFT_SHM_COL_DICT] += size;
+		else if (strncmp(name, "sift_col_leaf_stats", 19) == 0 && (name[19] == '\0' || name[19] == '_'))
+			fixed[SIFT_SHM_COL_LEAF] += size;
+	}
+	for (int p = 0; p < SIFT_SHM_NPOOL; p++)
+	{
+		pg_atomic_write_u64(&l->pool[p].fixed_bytes, fixed[p]);
+		note_peak(&l->pool[p].peak_bytes, pg_atomic_read_u64(&l->pool[p].bytes_used) + fixed[p]);
+		sum += fixed[p];
+	}
+	pg_atomic_write_u64(&l->fixed_total, sum);
+}
+
 static bool
 ledger_take(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
 {
 	SiftShmPoolSlot *s = &l->pool[pool];
 	Size		limit = sift_shm_limit_bytes();
-	uint64		used = pg_atomic_read_u64(&l->total);
+	uint64		fixed;
+	uint64		used;
+	bool		resynced = false;
 
-	do
+	sync_fixed_rings(l);
+	fixed = pg_atomic_read_u64(&l->fixed_total);
+	used = pg_atomic_read_u64(&l->total);
+	for (;;)
 	{
-		if (bytes > limit || used > limit - bytes)
+		if (bytes > limit || fixed > limit - bytes || used > limit - fixed - bytes)
+		{
+			if (!resynced)
+			{
+				resynced = true;
+				sync_fixed_rings(l);
+				fixed = pg_atomic_read_u64(&l->fixed_total);
+				used = pg_atomic_read_u64(&l->total);
+				continue;
+			}
 			return false;
-	} while (!pg_atomic_compare_exchange_u64(&l->total, &used, used + bytes));
-	note_peak(&s->peak_bytes, pg_atomic_add_fetch_u64(&s->bytes_used, bytes));
+		}
+		if (pg_atomic_compare_exchange_u64(&l->total, &used, used + bytes))
+			break;
+	}
+	note_peak(&s->peak_bytes, pg_atomic_add_fetch_u64(&s->bytes_used, bytes) + pg_atomic_read_u64(&s->fixed_bytes));
 	return true;
+}
+
+static void
+atomic_sub_sat(pg_atomic_uint64 *v, Size bytes)
+{
+	uint64		cur = pg_atomic_read_u64(v);
+
+	while (!pg_atomic_compare_exchange_u64(v, &cur, cur > bytes ? cur - bytes : 0))
+		;
 }
 
 static void
 ledger_give(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
 {
 	Assert(pg_atomic_read_u64(&l->pool[pool].bytes_used) >= bytes);
-	pg_atomic_fetch_sub_u64(&l->pool[pool].bytes_used, bytes);
-	pg_atomic_fetch_sub_u64(&l->total, bytes);
+	atomic_sub_sat(&l->pool[pool].bytes_used, bytes);
+	atomic_sub_sat(&l->total, bytes);
 }
 
 static void
@@ -256,7 +316,10 @@ sift_shm_pool_used(SiftShmPoolId pool)
 {
 	SiftShmLedger *l = ledger_get();
 
-	return l == NULL ? 0 : pg_atomic_read_u64(&l->pool[pool].bytes_used);
+	if (l == NULL)
+		return 0;
+	sync_fixed_rings(l);
+	return pg_atomic_read_u64(&l->pool[pool].bytes_used) + pg_atomic_read_u64(&l->pool[pool].fixed_bytes);
 }
 
 Size
@@ -264,7 +327,10 @@ sift_shm_total_bytes(void)
 {
 	SiftShmLedger *l = ledger_get();
 
-	return l == NULL ? 0 : pg_atomic_read_u64(&l->total);
+	if (l == NULL)
+		return 0;
+	sync_fixed_rings(l);
+	return pg_atomic_read_u64(&l->total) + pg_atomic_read_u64(&l->fixed_total);
 }
 
 const char *
@@ -281,7 +347,8 @@ sift_shm_pool_stat(SiftShmPoolId pool, SiftShmPoolStat *out)
 	*out = (SiftShmPoolStat) {.limit_bytes = sift_shm_pool_bytes(pool),.ledger = l != NULL};
 	if (l == NULL)
 		return;
-	out->used_bytes = pg_atomic_read_u64(&l->pool[pool].bytes_used);
+	sync_fixed_rings(l);
+	out->used_bytes = pg_atomic_read_u64(&l->pool[pool].bytes_used) + pg_atomic_read_u64(&l->pool[pool].fixed_bytes);
 	out->peak_bytes = pg_atomic_read_u64(&l->pool[pool].peak_bytes);
 	out->evictions = pg_atomic_read_u64(&l->pool[pool].evictions);
 	out->refusals = pg_atomic_read_u64(&l->pool[pool].refusals);
