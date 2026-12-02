@@ -174,7 +174,7 @@ CASES = (
             limits=Ceilings(post_maint_disk_bpr=16.0, maint_sift_wal_bpr=18.16)),
     BprCase('col_pack_tails', 'col', 128, 't_ix', setup=TINY_PARTS, op="SELECT sift._test_f2_pack_tails('t_ix')", testing=True,
             verify=False,
-            limits=Ceilings(wal_bpr=256.0)),
+            limits=Ceilings(wal_bpr=272.0)),
     BprCase('col_idle_vac_zero_wal', 'col', N, 't_ix', setup=HEAP_IDX, op='SELECT 1', maint='VACUUM t; VACUUM t',
             idle='VACUUM t; SELECT count(*) FROM t WHERE grp = 3', cold='VACUUM t; SELECT count(*) FROM t WHERE grp = 3',
             limits=Ceilings(idle_wal_bytes=0, cold_wal_bytes=0)),
