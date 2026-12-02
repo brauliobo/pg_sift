@@ -222,6 +222,7 @@ row_fits_elems(const SiftRowBuf *dst, const SiftRowBuf *src, int r, uint32 max_e
 /*
  * An overlapping cut can wait between granules, where the merge can switch inputs.
  * Before decoding a granule, leave room in the full budget for its rows and their copy into the output buffer,
+ * flush once the rows held reach the flush share (the open inputs and the dictionary merge already count against the full budget),
  * and flush before any side exceeds the row buffer's row or element cap.
  */
 static void
@@ -233,8 +234,8 @@ sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge, Size inc
 	for (int b = 0; b < s->es.nbuckets; b++)
 		if (side_at_cap(s->es.items[b].rb, incoming_rows))
 			sink_flush(s, b, true);
-	for (Size used; ((used = sift_mem_used(s->mem)) >= s->flush_bytes ||
-					 used + 2 * incoming >= s->mem->budget) && sink_held(s) >= least_held;)
+	for (Size used; ((used = sift_mem_used(s->mem)) + 2 * incoming >= s->mem->budget ||
+					 sink_held(s) >= s->flush_bytes) && sink_held(s) >= least_held;)
 	{
 		int			b = sift_epoch_sink_largest(&s->es);
 
