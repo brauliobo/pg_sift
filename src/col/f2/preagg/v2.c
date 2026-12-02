@@ -20,6 +20,7 @@ typedef struct MeasAcc
 {
 	uint64		count;
 	uint32		flags;
+	uint32		non_finite;
 	uint64		sum_lo;
 	int64		sum_hi;
 	int64		mn,
@@ -35,6 +36,7 @@ typedef struct DistAcc
 	uint32		n;
 	bool		over;
 	int64		vals[SIFT_PAG_DIST_LIST_MAX];
+	uint8		mult[SIFT_PAG_DIST_LIST_MAX];	/* 1, 2, or 3 (>= 3) */
 	uint8	   *bm;
 } DistAcc;
 
@@ -123,15 +125,21 @@ meas_add_float(MeasAcc *a, double v)
 	if (isnan(v))
 	{
 		a->flags |= SIFT_PM_HAS_NAN;
+		a->non_finite++;
 		return;
 	}
 	if (isinf(v))
+	{
 		a->flags |= v > 0 ? SIFT_PM_HAS_PINF : SIFT_PM_HAS_NINF;
+		a->non_finite++;
+	}
 	else
 	{
 		t = a->fsum + v;
 		a->fcomp += fabs(a->fsum) >= fabs(v) ? (a->fsum - t) + v : (v - t) + a->fsum;
 		a->fsum = t;
+		if (!isfinite(t) || !isfinite(a->fcomp))
+			a->flags |= SIFT_PM_SUM_OVERFLOW;
 	}
 	if (!(a->flags & SIFT_PM_HAS_NONNAN))
 		a->fmin = a->fmax = v;
@@ -157,11 +165,18 @@ dist_add(DistAcc *a, int64 v, const SiftDictEnc *dict)
 		return;
 	for (uint32 i = 0; i < a->n; i++)
 		if (a->vals[i] == v)
+		{
+			if (a->mult[i] < 3)
+				a->mult[i]++;
 			return;
+		}
 	if (a->n == SIFT_PAG_DIST_LIST_MAX)
 		a->over = true;
 	else
+	{
+		a->mult[a->n] = 1;
 		a->vals[a->n++] = v;
+	}
 }
 
 /* The value of row r of a dimension or distinct column: false for NULL; a NULL flag always has one */
@@ -254,11 +269,17 @@ grp_cmp(const void *a, const void *b)
 	return 0;
 }
 
+typedef struct DistItem
+{
+	int64		v;
+	uint8		mult;
+} DistItem;
+
 static int
 u32_cmp(const void *a, const void *b)
 {
-	const int64 x = *(const int64 *) a,
-				y = *(const int64 *) b;
+	const int64 x = ((const DistItem *) a)->v,
+				y = ((const DistItem *) b)->v;
 
 	return x < y ? -1 : x > y;
 }
@@ -299,9 +320,22 @@ put_dist(SiftPartBuf *dist, DistAcc *a, const SiftDictEnc *dict)
 		ref.mode = SIFT_PDIST_OVERFLOW;
 	else if (a->n > 0)
 	{
-		qsort(a->vals, a->n, sizeof(int64), u32_cmp);
-		sift_part_buf_append(dist, a->vals, (uint64) a->n * sizeof(int64));
+		DistItem	items[SIFT_PAG_DIST_LIST_MAX];
+		int64		vals[SIFT_PAG_DIST_LIST_MAX];
+		uint8		mbytes[(SIFT_PAG_DIST_LIST_MAX + 3) / 4] = {0};
+
+		for (uint32 i = 0; i < a->n; i++)
+			items[i] = (DistItem) {a->vals[i], a->mult[i]};
+		qsort(items, a->n, sizeof(DistItem), u32_cmp);
+		for (uint32 i = 0; i < a->n; i++)
+		{
+			vals[i] = items[i].v;
+			mbytes[i >> 2] |= (uint8) ((items[i].mult & 3) << ((i & 3) * 2));
+		}
+		sift_part_buf_append(dist, vals, (uint64) a->n * sizeof(int64));
+		sift_part_buf_append(dist, mbytes, (a->n + 3) / 4);
 		ref.mode = SIFT_PDIST_I64_LIST;
+		ref.count = (uint8) a->n;
 	}
 	ref.len = (uint16) (dist->len - ref.off);
 	return ref;
@@ -325,6 +359,7 @@ put_group(SiftPartBuf *cells, SiftPartBuf *dist, const GranCtx *x, Grp *g)
 		if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
 		{
 			pm.flags |= SIFT_PM_IS_FLOAT;
+			pm.non_finite = a->non_finite;
 			pm.u.f.sum_hi = a->fsum;
 			pm.u.f.sum_lo = a->fcomp;
 			pm.u.f.min_f = a->fmin;
@@ -333,7 +368,7 @@ put_group(SiftPartBuf *cells, SiftPartBuf *dist, const GranCtx *x, Grp *g)
 		else
 		{
 			pm.flags |= cd->meas_kind[m] == SIFT_PMEAS_NUM64 ? SIFT_PM_IS_NUM64 : 0;
-			pm.scale_or_pad = cd->meas_kind[m] == SIFT_PMEAS_NUM64 ? x->cols[cd->meas_leaf[m]].scale : 0;
+			pm.scale = cd->meas_kind[m] == SIFT_PMEAS_NUM64 ? x->cols[cd->meas_leaf[m]].scale : 0;
 			pm.u.i.sum_lo = (int64) a->sum_lo;
 			pm.u.i.sum_hi = a->sum_hi;
 			pm.u.i.min_i = a->mn;

@@ -519,7 +519,9 @@ excl_granule(Relation rel, const SiftPart *p, const SiftPreaggPart *pp, const Si
 		excluded[all[i]] = true;
 	}
 	sift_preagg_gran_read(rel, pp, k, g, &gran);
-	gran2 = (SiftPreaggGran) {.ncells = gran.ncells,.cells = memcpy(palloc(Max(gran.ncells, 1) * (uint64) sift_pag_cell_size(&pp->cube[k])), gran.cells, gran.ncells * (uint64) sift_pag_cell_size(&pp->cube[k]))};
+	gran2 = gran;
+	gran2.cells = memcpy(palloc(Max(gran.ncells, 1) * (uint64) sift_pag_cell_size(&pp->cube[k])), gran.cells, gran.ncells * (uint64) sift_pag_cell_size(&pp->cube[k]));
+	gran2.dist = (SiftPartBuf) {0};
 	t->naive_mismatched += !((nd == 0 || sift_preagg_v2_subtract(&pp->cube[k], &gran2, &v, dg->rows, nd, &all_reads)) && sift_preagg_v2_subtract(&pp->cube[k], &gran2, &v, all, nall, &all_reads) &&
 							 cube_diff(rel, pp, k, &gran2, &v, excluded) == 0);
 	nun = sift_excl_union_u16(dg ? dg->rows : NULL, nd, all, nall, un, cap);

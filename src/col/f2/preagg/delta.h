@@ -49,24 +49,30 @@ extern uint16 sift_excl_union_u16(const uint16 *a, uint16 na, const uint16 *b, u
  */
 extern int	sift_preagg_dead_rows(const SiftF2GranOffer *o, uint16 *dead);
 
-/* What a query reads of the measures of a cube, a bit for each measure: the measures it reads, those whose minimum or maximum it reads, and those whose float sum it reads */
+/*
+ * All rows of the granule excluded for an MVCC non-serializable snapshot: the dead rows unioned with any rows whose inserter XID is not visible to the snapshot (for SIFT_GVIS_PER_ROW),
+ * ascending, in excl. Their number, or -1 when there are more than sift_preagg_delta_ok allows.
+ */
+extern int	sift_preagg_excl_rows(const SiftF2GranOffer *o, uint16 *excl);
+
+/* What a query reads of the measures and distinct sets of a cube, a bit for each */
 typedef struct SiftPreaggReads
 {
 	uint32		meas;
 	uint32		minmax;
 	uint32		float_sum;
+	uint32		dist;
 } SiftPreaggReads;
 
-#define SIFT_PREAGG_READS_ALL	((SiftPreaggReads) {~UINT32_C(0), ~UINT32_C(0), 0})
+#define SIFT_PREAGG_READS_ALL	((SiftPreaggReads) {~UINT32_C(0), ~UINT32_C(0), 0, 0})
 
 /*
- * Subtracts the rows of an ascending list (the dead rows, the rows a predicate excludes, or their union: the caller checks sift_preagg_excl_ok) from the groups of a cube of a granule; the group of a
+ * Subtracts the rows of an ascending list (the dead/unseen rows, the rows a predicate excludes, or their union: the caller checks sift_preagg_excl_ok) from the groups of a cube of a granule; the group of a
  * row is found by its dimensions, which are read at the rows only. A group left with no row keeps its cell with row_count 0. False, with the cells untouched, when a row is the least or the
- * greatest of its group and the query reads the minimum or the maximum of that measure, is NaN or infinite, has a measure whose float sum the query reads, or its group is not in the cube. Only the
- * measures the query reads (bit m: measure m of the cube) are corrected: the others are not read by the caller. The sets of distinct values are not
- * corrected: a query that counts distinct values scans the granule.
+ * greatest of its group and the query reads the minimum or the maximum of that measure, is NaN or infinite, has a float_sum measure that contains non-finite values, has a distinct set that cannot be
+ * subtracted, or its group is not in the cube.
  */
-/* Sets want[leaf] for the columns sift_preagg_v2_subtract reads at the rows: the dimensions and the measures the query reads */
+/* Sets want[leaf] for the columns sift_preagg_v2_subtract reads at the rows: the dimensions, measures, and distinct columns the query reads */
 extern void sift_preagg_v2_subtract_cols(const SiftPreaggCubeDesc *cd, const SiftPreaggReads *reads, bool *want);
 
 extern bool sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, const uint16 *rows, uint16 nrows, const SiftPreaggReads *reads);

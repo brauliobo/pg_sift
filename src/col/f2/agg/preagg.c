@@ -6,6 +6,8 @@
 
 #include <math.h>
 
+#include "access/xact.h"
+#include "storage/predicate.h"
 #include "utils/float.h"
 #include "utils/memutils.h"
 
@@ -258,6 +260,8 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 		if (!bind_agg(pa, o, cd, j, &pb->agg[j]))
 			return -1;
 		pb->has_dist |= pb->agg[j].src == ASRC_DIST;
+		if (pb->agg[j].src == ASRC_DIST)
+			pb->reads.dist |= UINT32_C(1) << pb->agg[j].idx;
 		if (pb->agg[j].src == ASRC_MEAS)
 		{
 			const uint32 bit = UINT32_C(1) << pb->agg[j].idx;
@@ -552,9 +556,10 @@ read_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o, const
 			continue;
 		}
 		ref = sift_pag_dist(cd, grp, pb->agg[j].idx);
-		if (ref->mode == SIFT_PDIST_OVERFLOW || (ref->mode != SIFT_PDIST_EMPTY && (ref->mode == SIFT_PDIST_I64_LIST) == text))
+		if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_OVERFLOW ||
+			((ref->mode & SIFT_PDIST_MODE_MASK) != SIFT_PDIST_EMPTY && ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_I64_LIST) == text))
 			return false;
-		bytes = sift_preagg_dist_read(o->rel, pb->pp, ref);
+		bytes = sift_preagg_gran_dist_read(o->rel, gran, ref);
 		out[i].n = sift_preagg_dist_values(ref, bytes, pa->scratch, SIFT_PAG_DIST_BM_BITS);
 		out[i].v = out[i].n > 0 ? memcpy(palloc(out[i].n * sizeof(int64)), pa->scratch, out[i].n * sizeof(int64)) : NULL;
 	}
@@ -671,16 +676,29 @@ correction_view(const SiftF2GranOffer *o, const bool *want)
 	return sift_granule_open_part(o->rel, o->part, rec, o->gd->data_len, o->gd);
 }
 
-/* The cells less the dead rows; false when the granule has to be scanned */
+/* The cells less the excluded rows; false when the granule has to be scanned */
 static bool
-correct_cells(const PartBind *pb, const SiftF2GranOffer *o, SiftPreaggGran *gran, const uint16 *dead, int ndead)
+correct_cells(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o, SiftPreaggGran *gran, const uint16 *excl, int nexcl)
 {
+	const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
 	bool	   *want = palloc0(o->part->hdr.ncols);
 	SiftGranuleView v;
 
-	sift_preagg_v2_subtract_cols(&pb->pp->cube[pb->cube], &pb->reads, want);
+	sift_preagg_v2_subtract_cols(cd, &pb->reads, want);
+	if (pb->map_dim >= 0)
+	{
+		for (int j = 0; j < pa->spec->naggs; j++)
+			if (pa->agg_leaf[j] >= 0 && o->schema->cols[pa->agg_leaf[j]].parent >= 0)
+			{
+				const int	len_leaf = sift_f2_offer_leaf(o, o->schema->cols[pa->agg_leaf[j]].parent);
+
+				if (len_leaf >= 0)
+					want[len_leaf] = true;
+				break;
+			}
+	}
 	v = correction_view(o, want);
-	return sift_preagg_v2_subtract(&pb->pp->cube[pb->cube], gran, &v, dead, (uint16) ndead, &pb->reads);
+	return sift_preagg_v2_subtract(cd, gran, &v, excl, (uint16) nexcl, &pb->reads);
 }
 
 /* Whether a column delta of the granule may change leaf of the scan (-1: none, as count(*) reads) */
@@ -781,6 +799,26 @@ repatch_cells(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer
 	return true;
 }
 
+static bool
+has_text_dist(const SiftAggPreagg *pa, const PartBind *pb)
+{
+	for (int j = 0; j < pa->spec->naggs; j++)
+		if (pb->agg[j].src == ASRC_DIST && sift_agg_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT)
+			return true;
+	return false;
+}
+
+static bool
+granule_vis_ok(const SiftAggPreagg *pa, const SiftF2GranOffer *o)
+{
+	if (o->vis == SIFT_GVIS_HEAP)
+		return sift_agg_preagg_rows_known(pa->vet, pa->vis, o);
+	if (o->vis == SIFT_GVIS_SETTLED)
+		return true;
+	return o->snap != NULL && o->snap->snapshot_type == SNAPSHOT_MVCC &&
+		!(IsolationIsSerializable() && CheckForSerializableConflictOutNeeded(o->rel, o->snap));
+}
+
 bool
 sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 {
@@ -788,8 +826,8 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	PartBind   *pb = &pa->pb;
 	MemoryContext old;
 	SiftPreaggGran gran;
-	uint16		dead[SIFT_PREAGG_DEAD_MAX];
-	int			ndead;
+	uint16		excl[SIFT_PREAGG_DEAD_MAX];
+	int			nexcl;
 	bool		done = false;
 
 	if (pa->group == NULL || !sift_agg_group_takes_cells(pa->group))
@@ -803,20 +841,37 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		return false;
 	if ((!pb->bound || pb->gen != o->desc->part_gen) && !bind_part(pa, o))
 		return false;
-	if (!pb->usable || !sift_agg_preagg_preds_answerable(pb, o) || !patch_answerable(pa, pb, o) || !sift_agg_preagg_rows_known(pa->vet, pa->vis, o) || (ndead = sift_preagg_dead_rows(o, dead)) < 0)
+	if (!pb->usable || !sift_agg_preagg_preds_answerable(pb, o) || !patch_answerable(pa, pb, o) || !granule_vis_ok(pa, o) ||
+		(nexcl = sift_preagg_excl_rows(o, excl)) < 0)
 		return false;
-	if (ndead > 0 && (pb->map_dim >= 0 || pb->has_dist || pb->reads.float_sum != 0))
+	if (nexcl > 0 && ((pb->has_dist && has_text_dist(pa, pb)) || (pb->reads.float_sum != 0 && sift_agg_exact_float)))
 		return false;
 	MemoryContextReset(pa->gcx);
 	old = MemoryContextSwitchTo(pa->gcx);
 	sift_preagg_gran_read(o->rel, pb->pp, pb->cube, o->g, &gran);
-	if (gran.ncells > 0 && paths_exact(pa, pb, o) && (ndead == 0 || correct_cells(pb, o, &gran, dead, ndead)) && (o->patch == NULL || repatch_cells(pa, pb, o, &gran, dead, ndead)))
-		done = pb->map_dim >= 0 ? sift_agg_preagg_fold_map(pa, pa->spec, pb, o, &gran) : fold_cells(pa, pb, o, &gran);
+	if (gran.ncells > 0 && paths_exact(pa, pb, o) && (nexcl == 0 || correct_cells(pa, pb, o, &gran, excl, nexcl)) &&
+		(o->patch == NULL || repatch_cells(pa, pb, o, &gran, excl, nexcl)))
+	{
+		if (pb->map_dim >= 0)
+		{
+			SiftF2GranOffer o_adj = *o;
+			SiftGranuleDesc gd_adj = *o->gd;
+
+			if (pb->map_dim == 0 && nexcl > 0)
+			{
+				gd_adj.nrows -= (uint16) nexcl;
+				o_adj.gd = &gd_adj;
+			}
+			done = sift_agg_preagg_fold_map(pa, pa->spec, pb, &o_adj, &gran);
+		}
+		else
+			done = fold_cells(pa, pb, o, &gran);
+	}
 	MemoryContextSwitchTo(old);
 	if (done)
 	{
 		pa->stats->grans_preagg++;
-		pa->stats->grans_preagg_delta += ndead > 0;
+		pa->stats->grans_preagg_delta += nexcl > 0;
 	}
 	return done;
 }

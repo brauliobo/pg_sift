@@ -100,7 +100,11 @@ typedef struct SiftPreaggMeasure
 {
 	uint64		count_nonnull;
 	uint32		flags;			/* SIFT_PM_* */
-	uint32		scale_or_pad;	/* the scale of a numeric */
+	union
+	{
+		uint32		scale;		/* the scale of a numeric */
+		uint32		non_finite;	/* the count of non-finite floats (NaN, +-Inf) */
+	};
 	union
 	{
 		struct
@@ -139,8 +143,11 @@ StaticAssertDecl(sizeof(SiftPreaggGroupHdr) == 48, "SiftPreaggGroupHdr must be 4
 #define SIFT_PDIST_EMPTY		0
 #define SIFT_PDIST_DICT_BM		1	/* a bitmap over the codes [0, n) of the dictionary of the part */
 #define SIFT_PDIST_U32_LIST		2	/* the codes, ascending */
-#define SIFT_PDIST_I64_LIST		3	/* the values, ascending */
+#define SIFT_PDIST_I64_LIST		3	/* the values, ascending, followed by 2-bit saturating multiplicities (1, 2, >= 3) */
 #define SIFT_PDIST_OVERFLOW		4	/* more than the granule's budget: the reader scans the granule */
+#define SIFT_PDIST_MODE_MASK	UINT8_C(0x0F)
+#define SIFT_PDIST_SAT_TOUCHED	UINT8_C(0x40)	/* in-memory flag on mode: a saturated (>= 3) entry was subtracted */
+#define SIFT_PDIST_PATCHED		UINT8_C(0x80)	/* in-memory flag on mode: bytes live in SiftPreaggGran.dist */
 
 /* A signed 128-bit sum as its low and high words */
 static inline void
@@ -155,10 +162,10 @@ sift_pag_sum_add(uint64 *lo, int64 *hi, int64 v)
 
 typedef struct SiftPreaggDistRef
 {
-	uint32		off;			/* from SiftPreaggSecHdr.dist_off */
+	uint32		off;			/* from SiftPreaggSecHdr.dist_off, or gran->dist when SIFT_PDIST_PATCHED */
 	uint16		len;
 	uint8		mode;			/* SIFT_PDIST_* */
-	uint8		pad;
+	uint8		count;			/* SIFT_PDIST_I64_LIST: number of distinct values */
 } SiftPreaggDistRef;
 
 StaticAssertDecl(sizeof(SiftPreaggDistRef) == 8, "SiftPreaggDistRef must be 8 bytes");
@@ -307,12 +314,16 @@ typedef struct SiftPreaggGran
 {
 	uint32		ncells;
 	void	   *cells;			/* ncells * sift_pag_cell_size cells; ncells 0: the cube left the granule out */
+	Relation	rel;
+	const SiftPreaggPart *pp;
+	SiftPartBuf dist;			/* modified distinct sets after subtraction (SIFT_PDIST_PATCHED) */
 } SiftPreaggGran;
 
 extern void sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out);
 
 /* The bytes of the set of distinct values a reference names */
 extern uint8 *sift_preagg_dist_read(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDistRef *ref);
+extern uint8 *sift_preagg_gran_dist_read(Relation rel, const SiftPreaggGran *gran, const SiftPreaggDistRef *ref);
 
 /* The values of the set: the codes (U32_LIST, DICT_BM) or the integers (I64_LIST), ascending; at most cap of them, else cap + 1 */
 extern uint32 sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap);
