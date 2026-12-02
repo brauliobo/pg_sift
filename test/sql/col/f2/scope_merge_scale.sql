@@ -67,7 +67,7 @@ SELECT
 		'm10', ((i % 41) + 1) * 0.25,
 		'm11', ((i % 43) + 1) * 0.25
 	)
-FROM generate_series(1, 64000) i;
+FROM generate_series(1, 64000) i; -- 64k rows spans >= 6 parallel parts x 100 groups x 48 months at 16MB maintenance_work_mem to exercise per-worker fused scope builders and merge bounds
 
 VACUUM (FREEZE, ANALYZE) facts, entity_groups;
 
