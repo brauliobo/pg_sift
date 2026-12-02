@@ -30,8 +30,8 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | LAG and LEAD offset of a window of a SiftAgg scan | `4,096 rows` | normal plan | — | `agg/win/datebin.h` `SIFT_WINX_MAX_OFFSET` |
 | value registers of a compiled expression | `16 registers` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_REGS` |
 | boolean slots of a compiled expression | `16 masks` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_MASKS` |
-| operations of a compiled expression | `256 operations` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_OPS` |
-| arguments of a call, and arms of a CASE, in a compiled expression | `65 arguments` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_ARGS` |
+| operations of a compiled expression | `1,024 operations` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_OPS` |
+| arguments of a call, and arms of a CASE, in a compiled expression | `255 arguments` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_ARGS` |
 | aggregates one stream node folds | `16 aggregates` | normal plan | — | `agg/stream.h` `SIFT_AGG_STREAM_MAX_AGGS` |
 | distinct FILTER clauses one stream node folds | `4 filters` | normal plan | — | `agg/stream.h` `SIFT_AGG_STREAM_MAX_FILTERS` |
 | distinct FILTER clauses of the aggregates of one scan, evaluated once per batch | `64 filters` | normal plan | — | `agg/filter/pivot.h` `SIFT_PIVOT_MAX_FILTERS` |

@@ -17,9 +17,6 @@
 #include "agg/qual/step.h"
 #include "core/popcount.h"
 
-#define BQ_TEXT_MAX		8
-#define BQ_STEP_MAX		8
-
 typedef struct BqText
 {
 	int			slot;			/* the column of the input that holds the strings */
@@ -40,11 +37,13 @@ struct SiftAggBq
 	SiftAggVexpr vx;
 	bool		has_vx;
 	int			nstep;
-	BqStep		step[BQ_STEP_MAX];
+	int			step_cap;
+	BqStep	   *step;
 	SiftAggPgQual *pg;
 	SiftAggPgQual *pgx;			/* the clauses that need the node's executor */
 	int			ntext;			/* the clauses over the bytes of a text column (text_qual.h), which no executor runs */
-	BqText		text[BQ_TEXT_MAX];
+	int			text_cap;
+	BqText	   *text;
 	SiftVexprCtx *ctx;
 	SiftAggInput in;
 	const SiftVec *src[SIFT_AGG_MAX_COLS];
@@ -153,6 +152,108 @@ sift_agg_bq_runs_pg(const SiftAggInput *in, const Expr *clause)
 	return text_slot(&scratch, clause, &q) < 0 && (sift_agg_pgexpr_exec((const Node *) clause) || !machine_runs(in, clause));
 }
 
+static BqText *
+push_text(SiftAggBq *bq, MemoryContext cx)
+{
+	if (bq->ntext == bq->text_cap)
+	{
+		bq->text_cap = bq->text_cap ? bq->text_cap * 2 : 8;
+		bq->text = bq->text ? repalloc(bq->text, (Size) bq->text_cap * sizeof(BqText)) :
+			MemoryContextAllocZero(cx, (Size) bq->text_cap * sizeof(BqText));
+	}
+	return &bq->text[bq->ntext++];
+}
+
+static BqStep *
+push_step(SiftAggBq *bq, MemoryContext cx)
+{
+	BqStep	   *st;
+
+	if (bq->nstep == bq->step_cap)
+	{
+		bq->step_cap = bq->step_cap ? bq->step_cap * 2 : 8;
+		bq->step = bq->step ? repalloc(bq->step, (Size) bq->step_cap * sizeof(BqStep)) :
+			MemoryContextAllocZero(cx, (Size) bq->step_cap * sizeof(BqStep));
+	}
+	st = &bq->step[bq->nstep++];
+	memset(st, 0, sizeof(*st));
+	return st;
+}
+
+static bool
+machine_open(SiftAggBq *bq, MemoryContext cx, const List *clauses)
+{
+	MemoryContext trial = AllocSetContextCreate(cx, "sift batch qual program", ALLOCSET_SMALL_SIZES);
+	const bool	ok = machine_compile(trial, clauses, &bq->in, &bq->vx);
+
+	if (!ok)
+		MemoryContextDelete(trial);
+	return ok;
+}
+
+/* compile all eligible clauses once; on failure, drop uncompilable clauses in O(Q) and binary-search the longest compiling prefix */
+static void
+open_machine(SiftAggBq *bq, MemoryContext cx, List *machine, List **pg)
+{
+	List	   *valid = NIL;
+	int			lo,
+				hi;
+
+	if (machine == NIL)
+		return;
+	if (machine_open(bq, cx, machine))
+	{
+		bq->has_vx = true;
+		return;
+	}
+	foreach_ptr(Expr, clause, machine)
+	{
+		if (machine_runs(&bq->in, clause))
+			valid = lappend(valid, clause);
+		else
+			*pg = lappend(*pg, clause);
+	}
+	if (valid == NIL)
+		return;
+	if (machine_open(bq, cx, valid))
+	{
+		bq->has_vx = true;
+		list_free(valid);
+		return;
+	}
+	lo = 0;
+	hi = list_length(valid) - 1;
+	while (lo < hi)
+	{
+		const int	mid = (lo + hi + 1) / 2;
+		List	   *pref = list_copy_head(valid, mid);
+		SiftAggInput scratch = bq->in;
+		SiftAggVexpr probe;
+		MemoryContext trial = AllocSetContextCreate(cx, "sift batch qual probe", ALLOCSET_SMALL_SIZES);
+		const bool	ok = machine_compile(trial, pref, &scratch, &probe);
+
+		MemoryContextDelete(trial);
+		list_free(pref);
+		if (ok)
+			lo = mid;
+		else
+			hi = mid - 1;
+	}
+	if (lo > 0)
+	{
+		List	   *pref = list_copy_head(valid, lo);
+
+		if (machine_open(bq, cx, pref))
+			bq->has_vx = true;
+		else
+			lo = 0;
+		list_free(pref);
+	}
+	for (int i = lo; i < list_length(valid); i++)
+		*pg = lappend(*pg, list_nth(valid, i));
+	list_free(valid);
+}
+
 SiftAggBq *
 sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec)
 {
@@ -161,39 +262,30 @@ sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, Si
 	List	   *machine = NIL,
 			   *pg = NIL,
 			   *needs_exec = NIL;
-	MemoryContext program = NULL;
 
 	bq->in = *in;
 	foreach_ptr(Expr, clause, quals)
 	{
-		if (bq->ntext < BQ_TEXT_MAX && (bq->text[bq->ntext].slot = text_slot(&bq->in, clause, &bq->text[bq->ntext].q)) >= 0)
-			bq->ntext++;
-		else if (bq->nstep < BQ_STEP_MAX && sift_agg_bq_step(clause) > 0)
-			step_open(bq, cx, clause, &bq->step[bq->nstep++]);
+		SiftTextQual tq;
+		int			tslot;
+
+		if ((tslot = text_slot(&bq->in, clause, &tq)) >= 0)
+		{
+			BqText	   *t = push_text(bq, cx);
+
+			t->slot = tslot;
+			t->q = tq;
+		}
+		else if (sift_agg_bq_step(clause) > 0)
+			step_open(bq, cx, clause, push_step(bq, cx));
 		else if (sift_agg_pgexpr_exec((const Node *) clause))
 			needs_exec = lappend(needs_exec, clause);
 		else if (machine_eligible(clause))
-		{
-			MemoryContext trial = AllocSetContextCreate(cx, "sift batch qual program", ALLOCSET_SMALL_SIZES);
-
 			machine = lappend(machine, clause);
-			if (machine_compile(trial, machine, &bq->in, &bq->vx))
-			{
-				if (program != NULL)
-					MemoryContextDelete(program);
-				program = trial;
-			}
-			else
-			{
-				MemoryContextDelete(trial);
-				machine = list_truncate(machine, list_length(machine) - 1);
-				pg = lappend(pg, clause);
-			}
-		}
 		else
 			pg = lappend(pg, clause);
 	}
-	bq->has_vx = program != NULL;
+	open_machine(bq, cx, machine, &pg);
 	list_free(machine);
 	if (pg != NIL)
 		bq->pg = sift_agg_pgqual_open(cx, pg, &bq->in, NULL);

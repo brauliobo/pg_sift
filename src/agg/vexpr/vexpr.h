@@ -37,8 +37,8 @@
 
 #define SIFT_VEXPR_MAX_REGS		16
 #define SIFT_VEXPR_MAX_MASKS	16
-#define SIFT_VEXPR_MAX_OPS		256
-#define SIFT_VEXPR_MAX_ARGS		65
+#define SIFT_VEXPR_MAX_OPS		1024
+#define SIFT_VEXPR_MAX_ARGS		255
 
 typedef enum SiftVexprKind
 {
@@ -107,7 +107,7 @@ typedef struct SiftVexprNode
 	struct ZoneOff *zone;
 	const struct SiftInSet *set;
 	Datum		value;
-	uint8		nargs;
+	uint16		nargs;
 	const struct SiftVexprNode *args[SIFT_VEXPR_MAX_ARGS];
 } SiftVexprNode;
 
@@ -157,9 +157,9 @@ typedef enum SiftVecOpCode
 
 typedef struct SiftVecOp
 {
-	SiftVecOpCode op;
-	SiftVecType type;			/* of the operands (the target of a CAST is type_to) */
-	SiftVecType type_to;
+	uint8		op;				/* SiftVecOpCode */
+	uint8		type;			/* SiftVecType: of the operands (the target of a CAST is type_to) */
+	uint8		type_to;		/* SiftVecType */
 	uint8		dst;
 	uint8		a;
 	uint8		b;
@@ -168,11 +168,14 @@ typedef struct SiftVecOp
 	uint16		flags;
 	int16		scale;			/* of a numeric result, or the source of a cast of a numeric to float8 */
 	int32		aux;
-	int64		imm_i64;
-	double		imm_f64;
 	struct ZoneOff *zone;
-	const struct SiftInSet *set;
-	Datum		value;
+	union
+	{
+		int64		imm_i64;
+		double		imm_f64;
+		const struct SiftInSet *set;
+		Datum		value;
+	};
 } SiftVecOp;
 
 typedef struct SiftVexprProg
