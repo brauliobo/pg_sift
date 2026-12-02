@@ -559,7 +559,7 @@ static bool
 reclaimable_significant(Relation rel, const SiftColMetaPageData *meta)
 {
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
-	uint64		reclaimable = sift_fsm_reusable_blocks(rel) + (nblocks > meta->high_water ? nblocks - meta->high_water : 0);
+	uint64		reclaimable = sift_fsm_reusable_blocks(rel) + sift_fsm_stats_fast(rel).quarantine_blocks + (nblocks > meta->high_water ? nblocks - meta->high_water : 0);
 
 	if (reclaimable == 0 || meta->high_water == 0)
 		return false;
