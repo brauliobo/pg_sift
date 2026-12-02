@@ -146,6 +146,7 @@ sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share, SiftAggRecPut put, void
 	}
 	else
 	{
+		group_dist_unfuse(g);
 		g->dist_budget = (uint64) g->ndist * 2 * (share + DIST_MORSEL_BYTES);
 		g->budget = 2 * g->dist_budget;
 	}
