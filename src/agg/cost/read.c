@@ -124,6 +124,18 @@ passed_on(const Path *child)
 	return NULL;
 }
 
+/* an index-only scan that reads the whole index: no condition bounds its leading key, so that it reads every page of the index as a sequential scan reads the table */
+static bool
+whole_index_only(const IndexPath *ip)
+{
+	if (ip->path.pathtype != T_IndexOnlyScan)
+		return false;
+	foreach_node(IndexClause, ic, ip->indexclauses)
+		if (ic->indexcol == 0)
+			return false;
+	return true;
+}
+
 /* the IN lists of the keys of an index scan */
 static double
 in_list_keys(const IndexPath *ip)
@@ -160,7 +172,7 @@ dim_price(const Path *child, bool keyed)
 	}
 	if (ip != NULL && in_list_keys(ip) > 1)
 		return keyed ? cached_index_cost(child, child->rows, Min(in_list_keys(ip), Max((double) ip->indexinfo->pages, 1.0))) : child->total_cost;
-	if (ip != NULL)
+	if (ip != NULL && whole_index_only(ip))
 		return cached_index_cost(child, child->rows, 1);
 	if (child->pathtype != T_SeqScan)
 		return child->total_cost;

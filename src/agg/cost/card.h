@@ -108,9 +108,9 @@ extern uint32 sift_agg_const_array_len(const Node *e);
 extern Cost sift_agg_rel_read_cost(const RelOptInfo *rel);
 
 /*
- * What the node pays to read a dimension whole: the price of its plan, less the page reads of the share of its pages the cache holds when a sequential scan or a btree read without IN
- * lists takes the table; a nested loop is its two sides so priced, and either a probe of the cached index of the inner side for each outer row or PostgreSQL's own price of the loop's
- * rescans and joined rows
+ * What the node pays to read a dimension whole: the price of its plan, less the page reads of the share of its pages the cache holds when a sequential scan takes the table or a btree
+ * index-only scan reads the whole index (no condition bounds its leading key); a nested loop is its two sides so priced, and either a probe of the cached index of the inner side for
+ * each outer row or PostgreSQL's own price of the loop's rescans and joined rows
  */
 extern Cost sift_agg_dim_cost(const Path *child);
 
