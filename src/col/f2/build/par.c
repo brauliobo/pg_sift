@@ -269,7 +269,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		dsa_area   *init_dsa;
 		uint64		first_gen;
 
-		sh->direct_spill = temp_file_limit != 0 && est_comp > (double) total_pool_cap * 0.8;
+		sh->direct_spill = sift_f2_stage_direct_spill(est_comp, total_pool_cap);
 		sh->est_worker_stage_bytes = (Size) (est_comp / (double) sh->nparticipants);
 		first_gen = sift_manifest_new_gen(index, nranges);
 		pg_atomic_init_u64(&sh->gens.next, first_gen);

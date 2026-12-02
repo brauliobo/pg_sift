@@ -131,6 +131,13 @@ sift_f2_stage_pool_cap(Size budget)
 	return budget > work ? budget - work : budget / 2;
 }
 
+/* Every slice goes to a temp file when the pool would hold little of them, but only when temp_file_limit takes all of them: the range planner counted only the overflow */
+bool
+sift_f2_stage_direct_spill(double est_comp_bytes, Size pool_cap)
+{
+	return est_comp_bytes > (double) pool_cap * 0.8 && (temp_file_limit < 0 || est_comp_bytes * 1.25 <= (double) temp_file_limit * 1024.0);
+}
+
 SiftF2Stage *
 sift_f2_stage_begin(const SiftF2Rel *f, const SiftF2BuildRange *splits, int nparts,
 					Size budget, bool parallel, bool direct_spill, Size est_worker_stage_bytes,

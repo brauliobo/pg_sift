@@ -73,6 +73,7 @@ typedef struct SiftF2StageStats
 extern Size sift_f2_stage_work_cap(Size budget);
 extern Size sift_f2_stage_work_cap_mode(Size budget, bool direct_spill);
 extern Size sift_f2_stage_pool_cap(Size budget);
+extern bool sift_f2_stage_direct_spill(double est_comp_bytes, Size pool_cap);
 
 /* Measure compressed bytes of a sorted SiftRowBuf using the exact Phase 1 slice codec. */
 extern Size sift_f2_stage_measure_slice(const SiftRowBuf *rb, const SiftPartSpec *spec);
