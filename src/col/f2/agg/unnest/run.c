@@ -941,7 +941,8 @@ sift_f2_unnest_pull_end(UnRun *u)
 }
 
 void
-sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats, SiftAggStarRun *star)
+sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const struct SiftScopeRouter *router,
+					SiftAggScanStats *stats, SiftAggStarRun *star)
 {
 	UnRun		run;
 	UnRun	   *u = &run;
@@ -949,6 +950,7 @@ sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Rel
 	const SiftF2ExtBatch *b;
 
 	sift_f2_unnest_open(u, spec, g, heap, index, keys, nkeys, snap, stats, star);
+	u->ps.router = router;
 	map = sift_agg_map_preagg_begin(u);
 	u->ps.gran_sink = map != NULL ? sift_agg_map_preagg_try_granule : NULL;
 	u->ps.gran_arg = map;

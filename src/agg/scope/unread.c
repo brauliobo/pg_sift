@@ -23,6 +23,13 @@
 
 typedef bool (*ScanTest) (const CustomScan *cs);
 
+/* A node reads a scope summary: a node of the scope aggregate, or a scan of Sift Aggregate its scope route prunes (agg/scope/route.h) */
+static bool
+reads_scope(const CustomScan *cs)
+{
+	return sift_is_scope_scan(cs) || (sift_has_agg_spec(cs) && sift_agg_spec_unpack(cs->custom_private, NULL)->route != NULL);
+}
+
 static bool
 plan_has(const Plan *p, ScanTest test)
 {
@@ -260,7 +267,7 @@ sift_agg_scope_placed(const PlannedStmt *ps)
 	const Oid	col_am = sift_catalog()->col_am;
 	Placed		pl = {.ps = ps};
 
-	if (!OidIsValid(col_am) || stmt_has(ps, sift_is_scope_scan))
+	if (!OidIsValid(col_am) || stmt_has(ps, reads_scope))
 		return NULL;
 	foreach_node(RangeTblEntry, rte, ps->rtable)
 	{
@@ -312,7 +319,7 @@ unread_reason(const PlannedStmt *ps, Oid heap, Oid index)
 bool
 sift_agg_scope_planned(const PlannedStmt *ps)
 {
-	return stmt_has(ps, sift_is_scope_scan);
+	return stmt_has(ps, reads_scope);
 }
 
 const char *
@@ -320,7 +327,7 @@ sift_agg_scope_unread(const PlannedStmt *ps)
 {
 	const Oid	col_am = sift_catalog()->col_am;
 
-	if (!OidIsValid(col_am) || stmt_has(ps, sift_is_scope_scan))
+	if (!OidIsValid(col_am) || stmt_has(ps, reads_scope))
 		return NULL;
 	foreach_node(RangeTblEntry, rte, ps->rtable)
 	{

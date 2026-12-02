@@ -7,6 +7,7 @@
 
 #include "col/f2/sink/sink.h"
 #include "core/compat.h"
+#include "col/f2/scope/route.h"
 #include "core/store/ops.h"
 
 typedef struct UnPar
@@ -38,7 +39,7 @@ par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, 
 	return (struct SiftAggScan *) p;
 }
 
-/* every unit of the index: the predicates of the statement are the pull's, which rules out the granules of a unit it reads */
+/* every unit of the index the router of a scope route leaves: the predicates of the statement are the pull's, which rules out the granules of a unit it reads */
 static void
 par_plan(struct SiftAggScan *scan, const struct SiftScopeRouter *router, SiftParPlan *out)
 {
@@ -46,6 +47,7 @@ par_plan(struct SiftAggScan *scan, const struct SiftScopeRouter *router, SiftPar
 	IndexScanDesc is = sift_index_beginscan(p->heap, p->index, p->u.snap, 0);
 
 	index_rescan(is, NULL, 0, NULL, 0);
+	sift_f2_scan_set_scope_router(is, router);
 	sift_f2_par_plan_build(is, out);
 	index_endscan(is);
 }

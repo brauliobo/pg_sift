@@ -14,10 +14,12 @@
 #include "core/store/ops.h"
 
 struct SiftAggStarRun;
+struct SiftScopeRouter;
 
-/* One pass over the dimensions of star (NULL: the unnest reads no other relation); index NULL: heap is a sift_table, whose store gives the rows and the elements */
-extern void sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
-							   struct SiftAggStarRun *star);
+/* One pass over the dimensions of star (NULL: the unnest reads no other relation); index NULL: heap is a sift_table, whose store gives the rows and the elements; router: the granules of
+ * the index a scope route reads (NULL: all) */
+extern void sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const struct SiftScopeRouter *router,
+							   SiftAggScanStats *stats, struct SiftAggStarRun *star);
 
 /* The arms of a cohort over one pull of the index (arms.c); alone[i]: the leaves of arm i did not fit the shared pull and it read its own after it */
 struct SiftAggFuseCohort;

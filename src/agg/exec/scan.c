@@ -10,7 +10,6 @@
 #include "agg/exec/int.h"
 #include "agg/open_scan.h"
 #include "agg/qual/qual.h"
-#include "agg/scope/marker.h"
 #include "core/memtrack.h"
 
 /* The hits of the text query of the plan, NULL without one: opened for one scan of the index and closed with it (each pass of a star join reads them again) */
@@ -32,7 +31,7 @@ scan_with_text(SiftAggState *st, const SiftAggScanSrc *src, Snapshot snap, SiftA
 {
 	SiftAggText *text = exec_text_begin(st);
 
-	src->ops->zone->scan_run(src->spec, st->group, src->heap, src->index, src->keys, src->nkeys, snap, st->gpu.skip, st->gpu.nskip, sift_agg_marker_router(src->spec), &st->stats, star,
+	src->ops->zone->scan_run(src->spec, st->group, src->heap, src->index, src->keys, src->nkeys, snap, st->gpu.skip, st->gpu.nskip, src->router, &st->stats, star,
 						 text ? sift_agg_text_chunk : NULL, text);
 	exec_text_end(text);
 }
@@ -51,7 +50,7 @@ scan_table_with_text(SiftAggState *st, const SiftAggScanSrc *src, Snapshot snap,
 static void
 agg_scan_unnest(SiftAggState *st, const SiftAggScanSrc *src, ScanKey keys, int nkeys, Snapshot snap)
 {
-	src->ops->jsonb->unnest_run(src->spec, st->group, src->heap, src->index, keys, nkeys, snap, &st->stats, st->star);
+	src->ops->jsonb->unnest_run(src->spec, st->group, src->heap, src->index, keys, nkeys, snap, src->router, &st->stats, st->star);
 }
 
 /* The counts of the dimensions EXPLAIN shows, kept before their tables are freed */
@@ -135,7 +134,7 @@ filtered_path_avg_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs)
 		src->ops->zone->scan_table(probe, group, src->heap, src->quals, snap, NULL, 0, &stats, NULL, NULL, NULL);
 	else
 		src->ops->zone->scan_run(probe, group, src->heap, src->index, src->keys, src->nkeys, snap, NULL, 0,
-							 sift_agg_marker_router(probe), &stats, NULL, NULL, NULL);
+							 src->router, &stats, NULL, NULL, NULL);
 	sift_agg_group_finish(group);
 	SIFT_INVARIANT(sift_agg_group_next(group, values, nulls), "the average bounds have no row");
 	for (int j = 0; j < n; j++)

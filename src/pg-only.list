@@ -119,6 +119,9 @@ agg/scope/match.c
 agg/scope/path.c
 agg/scope/plan.c
 agg/scope/rewrite.c
+agg/scope/route.c
+agg/scope/route.h
+agg/scope/route_plan.c
 agg/scope/scan.c
 agg/scope/shape.c
 agg/scope/scope.h

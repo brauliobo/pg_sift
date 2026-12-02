@@ -11,6 +11,7 @@
 #include "col/f2/marks.h"
 #include "col/f2/pull_prune.h"
 #include "col/f2/pred/pred.h"
+#include "col/f2/scope/route.h"
 #include "col/f2/part/format.h"
 #include "core/f2/manifest/manifest.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -18,7 +19,7 @@
 void
 sift_f2_pull_prune_begin(SiftF2PullPrune *pr, Relation index, const SiftF2PullSpec *spec)
 {
-	*pr = (SiftF2PullPrune) {.index = index,.npred = spec->npred,.pred = spec->pred,.nelem = spec->nelem_pred,.elem = spec->elem_pred,.possible = true};
+	*pr = (SiftF2PullPrune) {.index = index,.npred = spec->npred,.pred = spec->pred,.nelem = spec->nelem_pred,.elem = spec->elem_pred,.possible = true,.router = spec->router};
 	pr->psets = sift_f2_pred_sets_new(CurrentMemoryContext, pr->npred + pr->nelem);
 	if (pr->npred == 0)
 		return;
@@ -60,6 +61,8 @@ sift_f2_pull_prune_part(const SiftF2PullPrune *pr, const SiftPartitionEntry *e, 
 {
 	SiftF2TimeWin win;
 
+	if (pr->router != NULL && !sift_scope_router_wants_part(pr->router, d->part_gen))
+		return true;
 	if (pr->npred == 0)
 		return false;
 	win = sift_f2_time_window_clean(pr->index, e, &pr->win);
@@ -165,6 +168,8 @@ sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, const SiftPart *par
 	for (int i = 0; i < pr->nspans; i++)
 		kept += pr->spans.items[i][1] - pr->spans.items[i][0];
 	st->granules_key_skipped += ng - kept;
+	if (pr->router != NULL)
+		pr->nspans = sift_scope_router_filter_spans(pr->router, part->hdr.part_gen, pr->spans.items, pr->nspans);
 }
 
 void
@@ -208,6 +213,8 @@ sift_f2_pull_prune_next(SiftF2PullPrune *pr, uint32 *g, SiftF2PullStats *st)
 		if (pr->next >= pr->end)
 			break;
 		at = pr->next++;
+		if (pr->router != NULL && !sift_scope_router_wants(pr->router, pr->part->hdr.part_gen, at))
+			continue;
 		if (!zones_rule_out(pr, 0, pr->npred, at, pr->dir[at].nrows))
 		{
 			*g = at;

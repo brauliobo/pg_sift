@@ -150,7 +150,7 @@ extern AttrNumber sift_agg_scope_fact_attno(const ScopePlan *p, int col);
 extern List *sift_agg_scope_spec_pack(const ScopeSpec *s);
 extern ScopeSpec *sift_agg_scope_spec_unpack(const List *ints);
 
-/* The paths of the scope aggregate over the relations of the format whose scopes are scope, for SiftScopeOps.upper_paths, .topk_paths and .one_key */
+/* The paths of the scope aggregate over the relations of the format whose scopes are scope, for SiftScopeOps.upper_paths, .topk_paths and .route_key */
 extern List *sift_agg_scope_exprs(const ScopePlan *p);
 extern double sift_agg_scope_summary_groups(const ScopePlan *p);
 extern void sift_agg_scope_summary_price(const ScopePlan *p, double rows, Path *path);
@@ -160,9 +160,10 @@ extern void sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *inp
 
 extern void sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 extern void sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
-/* The scope of the index ix of the facts that summarizes the pairs relation the statement joins by member (fact column fact_att = pairs column pairs_att) and binds to one key: its ordinal and the expression of the key */
-extern bool sift_agg_scope_one_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord,
-								  Expr **key);
+/* The scope of the index ix of the facts that summarizes the pairs relation the statement joins by member (fact column fact_att = pairs column pairs_att) and binds to integer keys: its ordinal
+ * and the expression of the keys (one key, or an array of them) */
+extern bool sift_agg_scope_route_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord,
+									 Expr **keys);
 
 /* rewrite.c: the statement with ARRAY(SELECT ..) over a scope relation as IN and a table of keys as an array of them; false when it has neither (apply: make the rewrites in place) */
 extern bool sift_agg_scope_rewrite(Query *q, bool apply);
@@ -187,7 +188,7 @@ extern void sift_agg_scope_show(const ScopeShow *s, PlanState *ps, List *ancesto
 extern const char *sift_agg_scope_unread(const PlannedStmt *ps);
 /* unread.c: why the statement reads no scope when the plan reads its scope relation where the planner of the scope does not see it (a sub-plan, a lateral sub-select, partitions); NULL: none */
 extern const char *sift_agg_scope_placed(const PlannedStmt *ps);
-/* unread.c: does the plan read a scope summary (a node of the scope aggregate) */
+/* unread.c: does the plan read a scope summary (a node of the scope aggregate, or a scan its scope route prunes) */
 extern bool sift_agg_scope_planned(const PlannedStmt *ps);
 
 /* shape.c: why a join of more than two relations that holds a scope relation reads no scope (NULL: no reason about the scope); the reason a sub-select of the scope relation gives */

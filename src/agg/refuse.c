@@ -330,7 +330,7 @@ why_scope_placed(const PlannedStmt *ps)
 	a->placed = true;
 }
 
-/* the row of the scope arm when no site of the planner named why the statement reads no scope summary */
+/* the row of the scope arm when no site of the planner priced it: why the statement reads no scope summary, or that it reads one */
 static void
 why_scope_arm(const PlannedStmt *ps)
 {
@@ -341,6 +341,8 @@ why_scope_arm(const PlannedStmt *ps)
 			return;
 	if ((why = sift_agg_scope_unread(ps)) != NULL)
 		agg_report("scope", AGG_REFUSE_SCOPE, why, false, 0, -1);
+	else if (sift_agg_scope_planned(ps))
+		agg_report("scope", AGG_REFUSE_NONE, NULL, true, 0, -1);
 }
 
 /* the rows of the arms that priced a path for the statement just planned; false: none did */

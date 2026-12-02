@@ -185,13 +185,13 @@ typedef struct SiftScopeLayout
 } SiftScopeLayout;
 
 /*
- * 4. Scope summaries: the paths that answer a join of the facts with the pairs of a scope of the index from the cubes of its summary or the scan of the facts of the members of a key, the scope of one key a join of a small side pins the
- * scan to, and the router that keeps a scan to the granules of that key (build_router: NULL when the summary cannot route). The paths are those of the planner of agg/scope/, which asks the
+ * 4. Scope summaries: the paths that answer a join of the facts with the pairs of a scope of the index from the cubes of its summary or the scan of the facts of the members of a key, the scope
+ * whose bound keys (one, or an array) a join of the pairs routes the scan by (route_key), and the router that keeps a scan to the granules of those keys (build_router: NULL when the summary cannot route). The paths are those of the planner of agg/scope/, which asks the
  * format what the scopes of a relation it owns keep: whether they can be read (readable), their number, the leaves of each, whether the rows where a column is NULL can leave its cubes
  * (excl_ok), whether a column orders a ring of newest rows (ring_col), whether a value of typid reads as a key of a key column of key_type (key_codes); exec runs the plans that read the
  * summary. The scan of the facts of the members of keys is the engine's (agg/scope/scan.c), over zone.scan_run with the members key_members gives the keys (values of key_type) under snap,
  * and the router of the granules that hold their facts (NULL: the scan reads every granule). A format that keeps no cubes leaves exec, excl_ok, ring_col and topk_paths NULL: the planner offers
- * the scan of the facts of the members of a key only; one that does not route leaves one_key, build_router and router_counts NULL.
+ * the scan of the facts of the members of a key only; one that does not route leaves route_key, build_router and router_counts NULL.
  */
 struct CustomScanMethods;
 
@@ -216,7 +216,7 @@ typedef struct SiftScopeOps
 								SiftScopeMembers *out, const struct SiftScopeRouter **router);
 	void		(*upper_paths) (PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 	void		(*topk_paths) (PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
-	bool		(*one_key) (PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **key);
+	bool		(*route_key) (PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **keys);
 	const struct SiftScopeRouter *(*build_router) (Relation index, int ord, Snapshot snap, const int64 *keys, int nkeys, MemoryContext cx);
 	uint32		(*router_nparts) (const struct SiftScopeRouter *r);
 	void		(*router_counts) (const struct SiftScopeRouter *r, int64 *kept, int64 *total);
@@ -367,9 +367,9 @@ typedef struct SiftJsonbOps
 	bool		where_flags;	/* the clauses of the table an unnest of an index decides read the flags of its tests (SIFT_AGG_XFLAG_VATT): a containment of lists in the WHERE is a test */
 	bool		table_elems;	/* its unnest of a sift_table reads the elements of the declared paths of its store; a row they cannot hold, and every row of a statement a qual of which only the row decides, is read again by its address */
 	bool		(*path_declared) (Oid relid, bool is_table, int att, const List *path);	/* the paths option of the index declares the path (a list of String keys) of the document attribute att */
-	/* keys: those of the dimensions of a star join (sift_agg_star_scan_keys) on columns of index, which the scan reads no granule outside of */
-	void		(*unnest_run) (const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, struct SiftAggScanStats *stats,
-							   struct SiftAggStarRun *star);
+	/* keys: those of the dimensions of a star join (sift_agg_star_scan_keys) on columns of index, which the scan reads no granule outside of; router: the granules of a scope route (NULL: all) */
+	void		(*unnest_run) (const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap,
+							   const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, struct SiftAggStarRun *star);
 	/* the unnests of the arms of a cohort of the index over one pass (agg/fuse/fuse.h); alone[i]: arm i read the index on its own after the pass. NULL: each arm scans alone */
 	void		(*unnest_arms) (struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
 	const SiftStoreParOps *unnest_par;	/* the unnest of an index in the participants of a parallel run, NULL: it runs in one process */

@@ -651,24 +651,34 @@ sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptIn
 	scope_refuse(why, false);
 }
 
+/* The keys of a route are integers: one, or an array of them */
+static bool
+int_keys(const Expr *keys)
+{
+	const Oid	t = exprType((const Node *) keys);
+
+	return is_int(type_is_array(t) ? get_element_type(t) : t);
+}
+
+/* The facts only need to be a plain table: the route prunes its granules, the joins of the plan still run */
 bool
-sift_agg_scope_one_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **key)
+sift_agg_scope_route_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **keys)
 {
 	ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.pairs = pairs,.index = ix};
 	bool		ok = false;
 
-	if (!sift_agg_scope || !sift_agg_scope_plain_relation(root, fact) || !sift_agg_scope_pairs_ok(&p) || !index_usable(&p, ix))
+	if (!sift_agg_scope || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(fact->relid, root)) || !sift_agg_scope_pairs_ok(&p) || !index_usable(&p, ix))
 		return false;
 	p.irel = scope_rel_open(&p);
 	for (int o = 0; o < p.scope->nscopes(p.irel) && !ok; o++)
 	{
 		reset_spec(&p, o);
 		ok = sift_agg_scope_matches(&p, o) && is_int(p.spec.key_type) && sift_agg_scope_fact_attno(&p, p.layout.member_col) == fact_att && p.leg.member == pairs_att && sift_agg_scope_key_filter(&p) &&
-			p.spec.key_given && !p.spec.key_array;
+			p.spec.key_given && int_keys(p.key_expr);
 		if (ok)
 		{
 			*ord = o;
-			*key = p.key_expr;
+			*keys = p.key_expr;
 		}
 	}
 	relation_close(p.irel, NoLock);

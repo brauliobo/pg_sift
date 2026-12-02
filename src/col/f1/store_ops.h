@@ -51,8 +51,8 @@ extern const SiftPreaggOps f1_preagg_ops;
 extern const SiftJsonbOps f1_jsonb_ops;
 /* the same in the participants of a parallel run, by the superblocks each claims (col/f1_engine/store_ops_unnest_par.c) */
 extern const SiftStoreParOps sift_f1_unnest_par_ops;
-extern void sift_f1_unnest_run(const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, struct SiftAggScanStats *stats,
-							   struct SiftAggStarRun *star);
+extern void sift_f1_unnest_run(const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap,
+							   const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, struct SiftAggStarRun *star);
 /* SiftJsonbOps.unnest_arms over Format 1 (col/f1_engine/store_ops_unnest_arms.c) */
 struct SiftAggFuseCohort;
 struct SiftAggScanArm;

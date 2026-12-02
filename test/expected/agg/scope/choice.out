@@ -134,12 +134,12 @@ ORDER BY f.name COLLATE "C", k.n, m.mode;
  IN, table of keys, a plan of its own     |   10 | force_generic_plan | star                        | cost  | t
  IN, table of keys, a plan of its own     |   30 | force_custom_plan  | star                        | cost  | t
  IN, table of keys, a plan of its own     |   30 | force_generic_plan | star                        | cost  | t
- join, ANY ($1), a row for each pair      |    1 | force_custom_plan  | star                        | cost  | t
- join, ANY ($1), a row for each pair      |    1 | force_generic_plan | star                        | cost  | t
- join, ANY ($1), a row for each pair      |   10 | force_custom_plan  | star                        | cost  | t
- join, ANY ($1), a row for each pair      |   10 | force_generic_plan | star                        | cost  | t
- join, ANY ($1), a row for each pair      |   30 | force_custom_plan  | star                        | cost  | t
- join, ANY ($1), a row for each pair      |   30 | force_generic_plan | star                        | cost  | t
+ join, ANY ($1), a row for each pair      |    1 | force_custom_plan  | star                        | read  | t
+ join, ANY ($1), a row for each pair      |    1 | force_generic_plan | star                        | read  | t
+ join, ANY ($1), a row for each pair      |   10 | force_custom_plan  | star                        | read  | t
+ join, ANY ($1), a row for each pair      |   10 | force_generic_plan | star                        | read  | t
+ join, ANY ($1), a row for each pair      |   30 | force_custom_plan  | star                        | read  | t
+ join, ANY ($1), a row for each pair      |   30 | force_generic_plan | star                        | read  | t
  join, table of keys, a row for each pair |    1 | force_custom_plan  | star                        | cost  | t
  join, table of keys, a row for each pair |    1 | force_generic_plan | star                        | cost  | t
  join, table of keys, a row for each pair |   10 | force_custom_plan  | star                        | cost  | t
@@ -256,9 +256,9 @@ SELECT * FROM states('built');
  built | IN, ANY ($1)                        | 1 (22)  | push   | cost  | t
  built | IN, ANY ($1)                        | 4       | push   | cost  | t
  built | IN, ANY ($1)                        | 30      | push   | cost  | t
- built | join, ANY ($1), a row for each pair | 1 (22)  | star   | cost  | t
- built | join, ANY ($1), a row for each pair | 4       | star   | cost  | t
- built | join, ANY ($1), a row for each pair | 30      | star   | cost  | t
+ built | join, ANY ($1), a row for each pair | 1 (22)  | star   | read  | t
+ built | join, ANY ($1), a row for each pair | 4       | star   | read  | t
+ built | join, ANY ($1), a row for each pair | 30      | star   | read  | t
  built | latest 5, ANY ($1)                  | 1 (22)  | star   | scope | t
  built | latest 5, ANY ($1)                  | 4       | star   | scope | t
  built | latest 5, ANY ($1)                  | 30      | star   | scope | t
@@ -276,9 +276,9 @@ SELECT * FROM states('20 of 30 items of a tenant changed');
  20 of 30 items of a tenant changed | IN, ANY ($1)                        | 1 (22)  | push   | cost  | t
  20 of 30 items of a tenant changed | IN, ANY ($1)                        | 4       | push   | cost  | t
  20 of 30 items of a tenant changed | IN, ANY ($1)                        | 30      | push   | cost  | t
- 20 of 30 items of a tenant changed | join, ANY ($1), a row for each pair | 1 (22)  | star   | cost  | t
- 20 of 30 items of a tenant changed | join, ANY ($1), a row for each pair | 4       | star   | cost  | t
- 20 of 30 items of a tenant changed | join, ANY ($1), a row for each pair | 30      | star   | cost  | t
+ 20 of 30 items of a tenant changed | join, ANY ($1), a row for each pair | 1 (22)  | star   | read  | t
+ 20 of 30 items of a tenant changed | join, ANY ($1), a row for each pair | 4       | star   | read  | t
+ 20 of 30 items of a tenant changed | join, ANY ($1), a row for each pair | 30      | star   | read  | t
  20 of 30 items of a tenant changed | latest 5, ANY ($1)                  | 1 (22)  | star   | scope | t
  20 of 30 items of a tenant changed | latest 5, ANY ($1)                  | 4       | star   | scope | t
  20 of 30 items of a tenant changed | latest 5, ANY ($1)                  | 30      | star   | scope | t
@@ -296,9 +296,9 @@ SELECT * FROM states('every pair of every tenant changed');
  every pair of every tenant changed | IN, ANY ($1)                        | 1 (22)  | push   | cost  | t
  every pair of every tenant changed | IN, ANY ($1)                        | 4       | push   | cost  | t
  every pair of every tenant changed | IN, ANY ($1)                        | 30      | push   | cost  | t
- every pair of every tenant changed | join, ANY ($1), a row for each pair | 1 (22)  | star   | cost  | t
- every pair of every tenant changed | join, ANY ($1), a row for each pair | 4       | star   | cost  | t
- every pair of every tenant changed | join, ANY ($1), a row for each pair | 30      | star   | cost  | t
+ every pair of every tenant changed | join, ANY ($1), a row for each pair | 1 (22)  | star   | read  | t
+ every pair of every tenant changed | join, ANY ($1), a row for each pair | 4       | star   | read  | t
+ every pair of every tenant changed | join, ANY ($1), a row for each pair | 30      | star   | read  | t
  every pair of every tenant changed | latest 5, ANY ($1)                  | 1 (22)  | star   | scope | t
  every pair of every tenant changed | latest 5, ANY ($1)                  | 4       | star   | scope | t
  every pair of every tenant changed | latest 5, ANY ($1)                  | 30      | star   | scope | t
@@ -311,9 +311,9 @@ SELECT * FROM states('items of two tenants');
  items of two tenants | IN, ANY ($1)                        | 1 (22)  | push   | cost  | t
  items of two tenants | IN, ANY ($1)                        | 4       | push   | cost  | t
  items of two tenants | IN, ANY ($1)                        | 30      | push   | cost  | t
- items of two tenants | join, ANY ($1), a row for each pair | 1 (22)  | star   | cost  | t
- items of two tenants | join, ANY ($1), a row for each pair | 4       | star   | cost  | t
- items of two tenants | join, ANY ($1), a row for each pair | 30      | star   | cost  | t
+ items of two tenants | join, ANY ($1), a row for each pair | 1 (22)  | star   | read  | t
+ items of two tenants | join, ANY ($1), a row for each pair | 4       | star   | read  | t
+ items of two tenants | join, ANY ($1), a row for each pair | 30      | star   | read  | t
  items of two tenants | latest 5, ANY ($1)                  | 1 (22)  | star   | scope | t
  items of two tenants | latest 5, ANY ($1)                  | 4       | star   | scope | t
  items of two tenants | latest 5, ANY ($1)                  | 30      | star   | scope | t
@@ -325,7 +325,7 @@ SELECT f.name, o.* FROM cforms f, LATERAL outcome(f, 'force_generic_plan', karg(
                    name                   | chosen | why  | same_rows 
 ------------------------------------------+--------+------+-----------
  IN, table of keys, a plan of its own     | star   | cost | t
- join, ANY ($1), a row for each pair      | star   | cost | t
+ join, ANY ($1), a row for each pair      | star   | read | t
  join, table of keys, a row for each pair | star   | cost | t
 (3 rows)
 
