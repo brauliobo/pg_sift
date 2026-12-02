@@ -622,10 +622,6 @@ trigger_state(Relation heap, Relation index, uint32 *witness)
 	return m.whole;
 }
 
-/*
- * A read of a snapshot may leave the heap out when the index was told of every delete: the build vouched for it and ended before the snapshot, the trigger is still the one it left, no statement
- * of this transaction has ended versions of the table that the trigger has not heard (AfterTriggerPendingOnRel), and the snapshot is an MVCC one that no predicate lock follows.
- */
 static void
 track_seal_ask(Relation index, Relation heap)
 {
@@ -646,21 +642,30 @@ track_seal_ask(Relation index, Relation heap)
 									 .kind = SIFT_MK_TRACK_SEAL,.tier = SIFT_MAINT_TIER_DEFAULT});
 }
 
+/*
+ * A read of a snapshot may leave the heap out when the index was told of every delete: the build vouched for it and ended before the snapshot, the trigger is still the one it left, no statement
+ * of this transaction has ended versions of the table that the trigger has not heard (AfterTriggerPendingOnRel), and the snapshot is an MVCC one that no predicate lock follows.
+ */
 bool
 sift_f2_deletes_heard(Relation index, Relation heap, Snapshot snap)
 {
 	SiftColMetaPageData m;
 	uint32		witness;
-	bool		heard;
 
 	if (snap->snapshot_type != SNAPSHOT_MVCC || IsolationIsSerializable())
 		return false;
 	m = sift_col_meta_read(index);
-	heard = (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && TransactionIdIsNormal(m.track_xid) && TransactionIdPrecedes(m.track_xid, snap->xmin) &&
-		!AfterTriggerPendingOnRel(RelationGetRelid(heap)) && !sift_quarantine_skips(index, SIFT_SKIP_WRITE) && trigger_state(heap, index, &witness) && witness == m.track_witness;
-	if (!heard && (!(m.state_flags & SIFT_META_FLAG_DELETES_HEARD) || (trigger_state(heap, index, &witness) && witness != m.track_witness)))
+	if (!(m.state_flags & SIFT_META_FLAG_DELETES_HEARD))
+	{
 		track_seal_ask(index, heap);
-	return heard;
+		return false;
+	}
+	if (!TransactionIdIsNormal(m.track_xid) || !TransactionIdPrecedes(m.track_xid, snap->xmin) || AfterTriggerPendingOnRel(RelationGetRelid(heap)) ||
+		sift_quarantine_skips(index, SIFT_SKIP_WRITE) || !trigger_state(heap, index, &witness))
+		return false;
+	if (witness != m.track_witness)
+		track_seal_ask(index, heap);
+	return witness == m.track_witness;
 }
 
 /* sift.col_tracking: whether the trigger is the one the option made, and whether the word of the build that every delete reaches the index still holds for it */
