@@ -39,7 +39,7 @@ sift_f2_prefetch_spans(Relation rel, const SiftPart *part, const SiftGranuleDesc
 
 	uint32		n;
 
-	if (gs == NULL || dir == NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM))
+	if (gs == NULL || dir == NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) || part->remote != NULL)
 		return 0;
 	plan = sift_pf_plan(dir_range, &dr, gs->off, SIFT_PAGE_PAYLOAD, spans, nspans);
 	if (plan == NULL)

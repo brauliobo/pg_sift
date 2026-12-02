@@ -38,6 +38,7 @@ sift_part_page_block(const SiftPart *part, uint64 page)
 	uint32		lo = 0,
 				hi = part->hdr.total_extents - 1;
 
+	Assert(part->hdr.total_extents > 0);
 	while (lo < hi)
 	{
 		uint32		mid = (lo + hi + 1) / 2;
