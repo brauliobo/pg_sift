@@ -8,7 +8,7 @@
  *
  * The registry of PostgreSQL could not do this: it keeps the name and size of its first request until the postmaster restarts, raises an error for the
  * name at another size, and shares the entry between libraries whose struct has the same size and another layout. A table here is pinned while it is the one
- * of its library and given back, by the backend that makes another table of the name, when no backend maps it: the directory counts the backends that map a
+ * of its library and given back, by the backend that makes or first maps another table of the name, when no backend maps it: the directory counts the backends that map a
  * table (an entry of a library that was replaced under the server, or of a size that a setting left, lasts as long as the backends of that library, and
  * no longer). Every change of the library or of a size is a table of its own; none is an error.
  *
@@ -321,14 +321,18 @@ dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size)
 	cx = MemoryContextSwitchTo(TopMemoryContext);
 	LWLockAcquire(AddinShmemInitLock, LW_SHARED);
 	e = dir_find(d, name, build, first_size ? 0 : size);
-	if (e == NULL)
+	if (e == NULL || dsm_find_mapping(e->handle) == NULL)
 	{
 		LWLockRelease(AddinShmemInitLock);
 		LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
 		e = dir_find(d, name, build, first_size ? 0 : size);
 	}
 	if (e != NULL)
+	{
 		seg = map_entry(e);
+		if (LWLockHeldByMeInMode(AddinShmemInitLock, LW_EXCLUSIVE))
+			dir_reap(d, name, build, e->size);
+	}
 	else
 	{
 		dir_reap(d, name, build, size);
