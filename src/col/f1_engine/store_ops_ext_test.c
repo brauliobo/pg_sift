@@ -258,7 +258,7 @@ sift_test_f1_unnest(PG_FUNCTION_ARGS)
 	g = sift_agg_group_new(spec, CurrentMemoryContext, desc);
 	node->state = CreateExecutorState();
 	sift_agg_exec_begin(spec, node);
-	ops->jsonb->unnest_run(spec, g, heap, is_table ? NULL : rel, NULL, 0, GetActiveSnapshot(), &stats, NULL);
+	ops->jsonb->unnest_run(spec, g, heap, is_table ? NULL : rel, NULL, 0, GetActiveSnapshot(), NULL, &stats, NULL);
 	FreeExecutorState(node->state);
 	sift_agg_group_finish(g);
 	while (sift_agg_group_next(g, values, nulls))

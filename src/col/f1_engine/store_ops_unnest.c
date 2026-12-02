@@ -653,7 +653,8 @@ sift_f1_unnest_close(UnRun *u)
 }
 
 void
-sift_f1_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats, SiftAggStarRun *star)
+sift_f1_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const struct SiftScopeRouter *router,
+				   SiftAggScanStats *stats, SiftAggStarRun *star)
 {
 	UnRun		run;
 

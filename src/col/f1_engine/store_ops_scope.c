@@ -1,7 +1,7 @@
 /*
  * col/f1_engine/store_ops_scope.c - SiftScopeOps of Format 1: the scopes a sift_col index of format major 1 declares (col/scope/scope.h) for the scope planner (agg/scope/plan.c). Format 1 keeps
  * no cubes of a scope (exec NULL), so a join of the facts with the pairs of a key is the scan of the facts of the members the pairs give the key under the snapshot (agg/scope/scan.c), the
- * members read by the pairs reader of the scope (col/f1/scan/scope.c). Its scans are not routed: the granules of the facts hold the rows of every key (one_key and build_router NULL).
+ * members read by the pairs reader of the scope (col/f1/scan/scope.c). Its scans are not routed: the granules of the facts hold the rows of every key (route_key and build_router NULL).
  */
 /* check-memory: allow-allocs the codes of the keys of one statement and their members */
 #include "postgres.h"

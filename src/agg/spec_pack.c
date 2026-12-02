@@ -17,6 +17,7 @@
 #include "agg/plan/rewrite.h"
 #include "agg/qual/bqual.h"
 #include "agg/scope/marker.h"
+#include "agg/scope/route.h"
 #include "agg/vexpr.h"
 #include "core/errctx.h"
 
@@ -118,7 +119,7 @@ sift_agg_spec_pack(const SiftAggSpec *s)
 	l = lappend(l, s->topk_count);
 	l = lappend(l, s->prune != NULL ? list_make3(s->prune, s->prune_rels, s->prune_array) : NIL);
 	l = lappend(lappend(lappend(l, s->skip), sift_agg_marker_pack(s->marker)), s->ord_expr);
-	l = lappend(l, pack_delimiters(s));
+	l = lappend(lappend(l, pack_delimiters(s)), sift_agg_scope_route_pack(s->route));
 	const Size attno_bytes = (Size) s->nparts * s->part_ncols * sizeof(AttrNumber);
 	bytea *map = attno_bytes > 0 ? palloc(VARHDRSZ + attno_bytes) : NULL;
 
@@ -197,7 +198,7 @@ sift_agg_spec_unpack(const List *l, ParamListInfo params)
 		s->part_is_table[k] = list_nth_int(ints, at++);
 	}
 	s->part_ncols = list_nth_int(ints, at++);
-	const Const *map = list_nth(l, 19);
+	const Const *map = list_nth(l, 20);
 	const Size attno_bytes = (Size) s->nparts * s->part_ncols * sizeof(AttrNumber);
 
 	if (map != NULL)
@@ -236,6 +237,7 @@ sift_agg_spec_unpack(const List *l, ParamListInfo params)
 	s->skip = list_nth(l, 15);
 	s->marker = sift_agg_marker_unpack(list_nth(l, 16));
 	s->ord_expr = list_nth(l, 17);
+	s->route = sift_agg_scope_route_unpack(list_nth(l, 19));
 	s->ext = sift_agg_ext_unpack(list_nth(l, 4));
 	sift_agg_bind_params(s, params);
 	return s;

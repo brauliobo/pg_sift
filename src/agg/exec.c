@@ -33,6 +33,7 @@
 #include "agg/qual/qual.h"
 #include "agg/scan_src.h"
 #include "agg/scope/marker.h"
+#include "agg/scope/route.h"
 #include "agg/stats.h"
 #include "agg/topn/rows.h"
 #include "agg/topn/topn.h"
@@ -65,6 +66,7 @@ begin_index(SiftAggState *st, CustomScanState *node, SiftAggScanSrc *src, Oid in
 	src->index = index_open(indexoid, AccessShareLock);
 	src->heap = table_open(src->index->rd_index->indrelid, AccessShareLock);
 	sift_agg_qual_scankeys(&node->ss.ps, st->spec->jsonqual, src->index, st->spec->indexqual, 0, &src->keys, &src->nkeys, &src->rtkeys, &src->nrt);
+	src->router = sift_agg_scope_router(src->spec);
 }
 
 static void
@@ -179,6 +181,7 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 	st->spec = sift_agg_spec_unpack(plan->custom_private, estate->es_param_list_info);
 	sift_agg_exec_begin(st->spec, &node->ss.ps);
 	sift_agg_marker_begin(st->spec, estate, eflags);
+	sift_agg_scope_route_begin(st->spec, &node->ss.ps, eflags);
 	sift_agg_part_prune_exec(st->spec, &node->ss.ps, eflags);
 	st->dict_shared0[0] = sift_stat_v[SIFT_STAT_DICT_SHARED_HITS];
 	st->dict_shared0[1] = sift_stat_v[SIFT_STAT_DICT_SHARED_MISSES];

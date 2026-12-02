@@ -347,6 +347,7 @@ typedef struct SiftAggSpec
 	uint64		tid_hi;
 	uint32		lock_k;			/* LIMIT + OFFSET of a query with no ORDER BY, HAVING or DISTINCT: any K groups with their exact aggregates answer it, so the group table takes no group after the K-th (0: all groups) */
 	struct SiftAggMarker *marker;	/* the scope conjunct of the quals (agg/scope/marker.h); NULL: the quals hold none */
+	struct SiftAggScopeRoute *route;	/* the scope whose summary routes the scan by the keys of a join of its pairs (agg/scope/route.h); NULL: none */
 	struct SiftAggExec *exec;	/* what the node that runs the scan prepared of the expressions above that need the executor (agg/pg_exec.h); set when the node begins, never packed */
 } SiftAggSpec;
 

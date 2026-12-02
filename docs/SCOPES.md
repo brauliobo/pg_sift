@@ -90,6 +90,7 @@ Instead of duplicating fact rows `G` times for `G`-way membership, `pg_sift` 6.0
 - **Top-K Rings:** Each scope key keeps its newest 64 rows by the time leaf, delta-coded and LZ4-compressed when that saves at least 10%, so unfiltered `ORDER BY time DESC LIMIT N` reads the ring. Up to three more order columns get a ring of their own when most of their rows are not `NULL` and their granule zones mostly rise; the choice is automatic and there is nothing to declare.
 - **MonthMap + 256-Row Time-Stride Index:** Descending month bitmaps and per-granule time strides of 256 rows accelerate filtered `ORDER BY time DESC LIMIT N` and narrow date-range queries.
 - **Granule Router:** For a scan that needs some keys of the summary, a router builds the mask of granules that hold them; it is used when the keys take at most 60% of the granules, above which the scan reads nearly all of them anyway (`EXPLAIN` shows `Scope Granules Kept` and `Scope Granules Total`).
+- **Scope Route:** A `Sift Aggregate` that joins the pair relation as one of its lookups (beside dimension joins, `LATERAL` JSONB unnests and their mapping tables, `GROUPING SETS`, calendar filters, or as an arm of a `Sift Two-Level Aggregate`) reads only the granules the router keeps for the keys it binds, while the join itself still counts a fact once for each of its matching pairs (`IN`/`EXISTS`: once). `EXPLAIN` shows `Scope Route` and `Scope Row Matching`.
 
 ## 3. Live Mutations, Pair Edits, and MVCC
 

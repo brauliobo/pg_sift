@@ -23,6 +23,7 @@
 #include "agg/qual/bqual.h"
 #include "agg/qual/step.h"
 #include "agg/scope/marker.h"
+#include "agg/scope/route.h"
 #include "agg/topn/topn.h"
 #include "core/compat.h"
 #include "core/explain.h"
@@ -118,6 +119,7 @@ sift_agg_explain_reads(const SiftAggSpec *spec, Relation heap, Relation index, E
 {
 	explain_filters(spec, heap, index, es);
 	sift_agg_marker_explain(spec->marker, spec->relid, es);
+	sift_agg_scope_route_explain(spec->route, spec->relid, es);
 	if (OidIsValid(spec->text_indexoid))
 		ExplainPropertyText("Search Condition", search_desc(spec), es);
 }

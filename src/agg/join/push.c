@@ -44,6 +44,7 @@
 #include "agg/settings.h"
 #include "agg/join/push.h"
 #include "agg/qual/qual.h"
+#include "agg/scope/route.h"
 #include "agg/source_rel.h"
 #include "agg/vexpr.h"
 #include "col/am.h"
@@ -301,7 +302,7 @@ sift_agg_push_methods(void)
 	return &sift_agg_push_path_methods;
 }
 
-/* The scope of the index whose summary keeps the scan to the granules of the one key the statement binds the small side to: (ordinal, key expression), NIL for none */
+/* The scope of the index whose summary keeps the scan to the granules of the keys the statement binds the small side to: (ordinal, keys expression), NIL for none */
 static List *
 scope_route(PlannerInfo *root, const PushJoin *j, IndexOptInfo *ix)
 {
@@ -310,7 +311,7 @@ scope_route(PlannerInfo *root, const PushJoin *j, IndexOptInfo *ix)
 
 	const SiftStoreOps *ops = ix != NULL ? sift_store_ops_for_oid(ix->indexoid, false) : NULL;
 
-	if (ops == NULL || ops->scope == NULL || ops->scope->one_key == NULL || !ops->scope->one_key(root, j->fact, j->dim, ix, j->fact_attno, j->dim_var->varattno, &ord, &key))
+	if (ops == NULL || ops->scope == NULL || ops->scope->route_key == NULL || !ops->scope->route_key(root, j->fact, j->dim, ix, j->fact_attno, j->dim_var->varattno, &ord, &key))
 		return NIL;
 	return list_make2(makeInteger(ord), copyObject(key));
 }
@@ -542,8 +543,7 @@ typedef struct PushState
 	int			resno;
 	Oid			elemtype;
 	int			scope_ord;		/* with scope_key: the scope whose summary routes the scan */
-	ExprState  *scope_key;		/* the one key the statement binds the small side to, NULL when the scan is not routed */
-	Oid			scope_type;
+	ExprState  *scope_key;		/* the keys the statement binds the small side to, NULL when the scan is not routed */
 	const SiftStoreOps *ops;
 	const struct SiftScopeRouter *router;
 	Relation	heap;
@@ -572,10 +572,7 @@ push_begin(CustomScanState *node, EState *estate, int eflags)
 	st->scope_ord = intVal(lfourth(join));
 	st->semi = boolVal(lthird(cs->custom_private));
 	if (boolVal(list_nth(join, 4)))
-	{
 		st->scope_key = ExecInitExpr(linitial(cs->custom_exprs), &node->ss.ps);
-		st->scope_type = exprType(linitial(cs->custom_exprs));
-	}
 	st->ops = sift_store_ops_for_oid(st->spec->relid, st->spec->is_table);
 	st->index = st->spec->is_table ? NULL : index_open(st->spec->relid, AccessShareLock);
 	st->heap = table_open(st->spec->is_table ? st->spec->relid : st->index->rd_index->indrelid, AccessShareLock);
@@ -649,21 +646,13 @@ values_array(const PushState *st, const int64 *v, int n)
 	return construct_array(d, n, st->elemtype, len, byval, align);
 }
 
-/* The granules of the key that the summary of the scope names; NULL when the scan is not routed, the key is NULL, or the summary cannot route */
+/* The granules of the keys that the summary of the scope names; NULL when the scan is not routed, the keys are NULL, or the summary cannot route */
 static const struct SiftScopeRouter *
 scope_router(PushState *st, EState *estate)
 {
-	bool		isnull;
-	Datum		d;
-	int64		key;
-
 	if (st->scope_key == NULL)
 		return NULL;
-	d = ExecEvalExprSwitchContext(st->scope_key, st->css.ss.ps.ps_ExprContext, &isnull);
-	if (isnull)
-		return NULL;
-	key = value_of(st->scope_type, d);
-	return st->ops->scope->build_router(st->index, st->scope_ord, estate->es_snapshot, &key, 1, st->gcx);
+	return sift_agg_scope_route_build(st->ops, st->index, st->scope_ord, st->scope_key, st->css.ss.ps.ps_ExprContext, estate->es_snapshot, st->gcx);
 }
 
 /* One scan of the fact for the values of ids: each value is in one batch only, so the rows of the batches are the rows of the join */

@@ -400,26 +400,38 @@ exact_mapping_cast(Node *n, const Index *rti)
 	return expression_tree_walker(n, exact_mapping_cast, (void *) rti);
 }
 
+/* the member of an inner join tree (no alias, no USING) that is range table entry rti, NULL: none */
+static Node **
+inner_member(Node **at, Index rti)
+{
+	JoinExpr   *j = (JoinExpr *) *at;
+	Node	  **member;
+
+	if (IsA(j, RangeTblRef))
+		return ((RangeTblRef *) j)->rtindex == rti ? at : NULL;
+	if (!IsA(j, JoinExpr) || j->jointype != JOIN_INNER || j->alias != NULL || j->usingClause != NIL)
+		return NULL;
+	member = inner_member(&j->larg, rti);
+	return member != NULL ? member : inner_member(&j->rarg, rti);
+}
+
 /* Associate the mapping's LEFT JOIN with its fact and members so its ON can read both below a nullable input. */
 static bool
 inline_mapping(Query *q, bool apply)
 {
 	JoinExpr   *outer;
 	JoinExpr   *map;
-	const RangeTblEntry *fact, *rte, *elem, *dim;
+	const RangeTblEntry *rte, *elem, *dim;
 	const FuncExpr *fn;
 	const Var  *doc;
 	Query	   *s;
 	Inline		in = {0};
 
-	if (list_length(q->rtable) != 3 || !plain_mapping(q) || list_length(q->jointree->fromlist) != 1 ||
-		!IsA(linitial(q->jointree->fromlist), JoinExpr))
+	if (!plain_mapping(q) || list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), JoinExpr))
 		return false;
 	outer = linitial(q->jointree->fromlist);
-	fact = from_rte(q, outer->larg);
 	rte = from_rte(q, outer->rarg);
-	if (outer->jointype != JOIN_INNER || !on_true(outer) ||
-		fact == NULL || fact->rtekind != RTE_RELATION || rte == NULL || rte->rtekind != RTE_SUBQUERY || !rte->lateral || rte->security_barrier)
+	if (outer->jointype != JOIN_INNER || !on_true(outer) || rte == NULL || rte->rtekind != RTE_SUBQUERY || !rte->lateral || rte->security_barrier)
 		return false;
 	s = rte->subquery;
 	if (!plain_mapping(s) || list_length(s->rtable) != 3 || s->jointree->quals != NULL ||
@@ -435,7 +447,7 @@ inline_mapping(Query *q, bool apply)
 	if (!IsA(fn, FuncExpr) || fn->funcid != F_JSONB_EACH)
 		return false;
 	doc = linitial(fn->args);
-	if (!IsA(doc, Var) || doc->varlevelsup != 1 || doc->varno != ((RangeTblRef *) outer->larg)->rtindex ||
+	if (!IsA(doc, Var) || doc->varlevelsup != 1 || rt_fetch(doc->varno, q->rtable)->rtekind != RTE_RELATION || inner_member(&outer->larg, doc->varno) == NULL ||
 		contain_mutable_functions((Node *) s) || agg_node_may_raise((Node *) s->targetList))
 		return false;
 	in.rti = ((RangeTblRef *) outer->rarg)->rtindex;
@@ -492,20 +504,6 @@ sift_agg_inline_mappings(Query *q, bool apply)
 	if (q->commandType == CMD_SELECT && q->rowMarks == NIL)
 		query_tree_walker(q, mapping_walker, &w, QTW_IGNORE_JOINALIASES);
 	return w.found;
-}
-
-static Node **
-inner_member(Node **at, Index rti)
-{
-	JoinExpr   *j = (JoinExpr *) *at;
-	Node	  **member;
-
-	if (IsA(j, RangeTblRef))
-		return ((RangeTblRef *) j)->rtindex == rti ? at : NULL;
-	if (!IsA(j, JoinExpr) || j->jointype != JOIN_INNER || j->alias != NULL || j->usingClause != NIL)
-		return NULL;
-	member = inner_member(&j->larg, rti);
-	return member != NULL ? member : inner_member(&j->rarg, rti);
 }
 
 static bool

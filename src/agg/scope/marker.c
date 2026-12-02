@@ -263,12 +263,6 @@ sift_agg_marker_begin(SiftAggSpec *spec, EState *estate, int eflags)
 	index_close(index, NoLock);
 }
 
-const struct SiftScopeRouter *
-sift_agg_marker_router(const SiftAggSpec *spec)
-{
-	return spec->marker != NULL ? spec->marker->router : NULL;
-}
-
 void
 sift_agg_marker_explain(const SiftAggMarker *m, Oid indexoid, ExplainState *es)
 {

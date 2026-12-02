@@ -136,9 +136,9 @@ scope_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_re
 }
 
 static bool
-scope_one_key(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **key)
+scope_route_key(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **keys)
 {
-	return sift_agg_scope_one_key(&sift_f2_scope_ops, root, fact, pairs, ix, fact_att, pairs_att, ord, key);
+	return sift_agg_scope_route_key(&sift_f2_scope_ops, root, fact, pairs, ix, fact_att, pairs_att, ord, keys);
 }
 
 static const struct SiftScopeRouter *
@@ -165,7 +165,7 @@ const SiftScopeOps sift_f2_scope_ops = {
 	.key_members = scope_key_members,
 	.upper_paths = scope_upper_paths,
 	.topk_paths = scope_topk_paths,
-	.one_key = scope_one_key,
+	.route_key = scope_route_key,
 	.build_router = scope_build_router,
 	.router_nparts = sift_scope_router_nparts,
 	.router_counts = scope_router_counts

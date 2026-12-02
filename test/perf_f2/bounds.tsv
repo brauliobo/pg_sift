@@ -20,18 +20,18 @@
 07_summary_topk_latest20	Sift Scope Summary	single:where	840	65	235000	235000	-	-	0	0	0
 08_scan_group80_filtered	Sift Scope Scan	-	900	100	4100	4000	12	-	400	0	0
 09_scan_group350_window	Sift Scope Scan	-	880	85	11500	11400	36	-	750	0	0
-10_scan_star_dim_join	Sift Aggregate	scope:scope	860	65	4200	4050	-	-	600	95000	0
+10_scan_star_dim_join	Sift Aggregate	-	860	65	4200	4050	12	-	600	95000	8
 11_scan_entity_range_join	Sift Aggregate	-	770	25	14200	14100	-	-	400	55000	0
-12_scan_lateral_key_mappings	Sift Aggregate	scope:scope	1380	420	15800	15700	-	-	16500	350000	0
+12_scan_lateral_key_mappings	Sift Aggregate	-	1380	420	15800	15700	12	-	16500	350000	0
 13_scan_cte_union_all	Sift Scope Scan	-	770	160	84000	8800	24	-	1500	0	0
-14_scan_overlapping_soft_del	Sift Aggregate	scope:scope	770	68	5100	5000	-	-	600	175000	0
+14_scan_overlapping_soft_del	Sift Aggregate	-	770	68	5100	5000	20	-	600	175000	16
 15_jsonb_num_str_ambiguity	Sift Aggregate	-	530	52	46800	46600	-	-	11200	175000	0
 16_jsonb_array_null_empty	Sift Aggregate	-	600	90	35400	35400	-	-	38000	350000	0
 17_jsonb_left_lateral_empty	Sift Aggregate	-	610	90	27800	27800	-	-	29500	335000	0
 18_jsonb_multitag_two_level_avg	Sift Two-Level Aggregate	-	630	90	23300	23300	-	-	0	0	0
 19_distinct_highcard_code	Sift Aggregate	-	540	55	20500	20400	-	-	3700	460000	0
 20_nonascii_lower_attr1	Sift Aggregate	-	540	55	8600	8500	-	-	5700	175000	0
-21_jsonb_scoped_key_map	Sift Aggregate	scope:scope	1380	420	15800	15700	-	-	16500	350000	0
+21_jsonb_scoped_key_map	Sift Aggregate	-	1380	420	15800	15700	12	-	16500	350000	0
 22_plan_cold_warm_summary	Sift Scope Summary	-	860	85	17300	17100	-	-	0	0	0
 23_plan_6cte_probe	Sift Aggregate	two_level:two_arms,scope:scope	880	90	117000	117000	-	-	42000	355000	0
 24_plan_key_order_window	Sift Aggregate	-	535	55	3000	2900	-	-	60	26000	0

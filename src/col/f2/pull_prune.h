@@ -22,6 +22,7 @@ typedef struct SiftF2PullPrune
 	int			nelem;
 	const SiftColPred *elem;
 	bool		possible;		/* false: the predicates contradict one another, no row passes them */
+	const struct SiftScopeRouter *router;	/* SiftF2PullSpec.router */
 	SiftCfiltPred *cf;			/* of pred: the test of each on a chunk as it is stored, where cf_ok */
 	bool	   *cf_ok;
 	struct SiftPredSet *psets;
@@ -50,16 +51,16 @@ extern void sift_f2_pull_prune_begin(SiftF2PullPrune *pr, Relation index, const 
 /* The window without the time columns a column delta of the partition patches: the time bounds of its parts do not hold for them (SIFT_CDLA_DIRTY_TIME0/1) */
 extern SiftF2TimeWin sift_f2_time_window_clean(Relation index, const SiftPartitionEntry *e, const SiftF2TimeWin *w);
 
-/* Whether the partition (its slab and its parts) or a part of it cannot hold a row the predicates leave */
+/* Whether the partition (its slab and its parts) or a part of it cannot hold a row the predicates leave, or (a part) the router wants none of it */
 extern bool sift_f2_pull_prune_entry(const SiftF2PullPrune *pr, const SiftPartitionEntry *e);
 extern bool sift_f2_pull_prune_part(const SiftF2PullPrune *pr, const SiftPartitionEntry *e, const SiftPartDesc *d);
 
 /*
- * The part to read next: the granules its key marks leave, and the zones of the leaves of the predicates, kept in the current memory context until the next part is opened. Counts the granules outside
+ * The part to read next: the granules its key marks and the router leave, and the zones of the leaves of the predicates, kept in the current memory context until the next part is opened. Counts the granules outside
  * the key marks in st. cd: the overlay of the part's column deltas for the snapshot, NULL when it sees none: the zones of a leaf say nothing of the granules that overlay patches in it.
  */
 extern void sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, const SiftPart *part, const SiftGranuleDesc *dir, const SiftColDeltaPartMap *cd, SiftF2PullStats *st);
-/* The next granule of the open part that the key marks and the zones of the rows leave; false after the last. Counts the ones the zones ruled out in st */
+/* The next granule of the open part that the key marks, the router and the zones of the rows leave; false after the last. Counts the ones the zones ruled out in st */
 extern bool sift_f2_pull_prune_next(SiftF2PullPrune *pr, uint32 *g, SiftF2PullStats *st);
 /* The granules of the open part to read from here on are those of the key marks inside [lo, hi) */
 extern void sift_f2_pull_prune_range(SiftF2PullPrune *pr, uint32 lo, uint32 hi);

@@ -57,6 +57,7 @@
 #include "agg/settings.h"
 #include "agg/plan/rewrite.h"
 #include "agg/refuse.h"
+#include "agg/scope/route.h"
 #include "agg/unnest/exists.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/join/plan.h"
@@ -758,6 +759,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	cp->methods = &sift_agg_group_path_methods;
 	cp->custom_paths = postgres ? list_make1(sift_agg_postgres_path(p->root, p->rel, p->out, p->out->reltarget, having, groups)) : child_paths;
 	p->spec.groups_est = (uint32) Min(groups, (double) INT_MAX);
+	sift_agg_scope_route_attach(p);
 	serial_total = sift_agg_forced(cp->path.total_cost);
 	sift_agg_threads_price(p->root, p->rel, &p->spec, groups, &cp->path);
 	p->spec.lock_k = child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 ? sift_agg_limit_of(p->root->parse) : 0;
@@ -969,6 +971,7 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 	cs->flags = best->flags;
 	sift_agg_collect_params((Node *) spec->indexqual, &cs->custom_exprs);
 	sift_agg_collect_params((Node *) spec->vqual, &cs->custom_exprs);
+	sift_agg_collect_params(spec->route != NULL ? (Node *) spec->route->keys : NULL, &cs->custom_exprs);
 	foreach_ptr(List, item, spec->pgexpr)
 		sift_agg_collect_params(linitial(item), &cs->custom_exprs);
 	cs->custom_scan_tlist = lsecond(best->custom_private);
