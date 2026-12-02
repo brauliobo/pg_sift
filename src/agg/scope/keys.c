@@ -5,8 +5,6 @@
 #include "postgres.h"
 
 #include "access/stratnum.h"
-#include "catalog/pg_am_d.h"
-#include "commands/defrem.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -15,6 +13,7 @@
 #include "rewrite/rewriteManip.h"
 #include "utils/lsyscache.h"
 #include "utils/ruleutils.h"
+#include "utils/typcache.h"
 
 #include "agg/explain.h"
 #include "agg/scope/scope.h"
@@ -53,11 +52,11 @@ sift_agg_scope_key_var(const ScopePlan *p, const Node *n)
 static bool
 key_equality(Oid key_type, Oid opno, Oid inputcollid)
 {
-	const Oid	opclass = GetDefaultOpClass(key_type, BTREE_AM_OID);
+	const Oid	opfamily = lookup_type_cache(key_type, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
 
 	if (type_is_collatable(key_type) && OidIsValid(inputcollid) && !get_collation_isdeterministic(inputcollid))
 		return false;
-	return OidIsValid(opclass) && get_op_opfamily_strategy(opno, get_opclass_family(opclass)) == BTEqualStrategyNumber;
+	return OidIsValid(opfamily) && get_op_opfamily_strategy(opno, opfamily) == BTEqualStrategyNumber;
 }
 
 /*
