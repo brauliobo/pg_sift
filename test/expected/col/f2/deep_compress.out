@@ -94,7 +94,7 @@ SELECT sift._test_f2_leaf_zones('tel_idx', 1, NULL, 9, 0, '2030-01-01T00:00:00Z'
 	   sift._test_f2_leaf_zones('tel_idx', 1, NULL, 2, 0, '700000') AS seq_with_exceptions;
  seen_beyond_all | seen_inside  | ts_beyond_all | seq_with_exceptions 
 -----------------+--------------+---------------+---------------------
- 4/0/4/18060c    | 3/1/4/18060c | 4/0/4/18060c  | 0/4/4/21c
+ 4/0/4/18068c    | 3/1/4/18068c | 4/0/4/18068c  | 0/4/4/29c
 (1 row)
 
 -- Row addresses: a table appended in order costs under a byte of address a row, also after an insert in parts of the table

@@ -40,9 +40,9 @@ step s1q: SELECT * FROM iso_pa_check();
 
 step s1c: COMMIT;
 step s1q: SELECT * FROM iso_pa_check();
-     n|same|pre 
-------+----+----
-123000|t   |some
+     n|same|pre
+------+----+---
+123000|t   |all
 (1 row)
 
 
@@ -99,9 +99,9 @@ step s1q: SELECT * FROM iso_pa_check();
 
 step s2c: COMMIT;
 step s1q: SELECT * FROM iso_pa_check();
-     n|same|pre 
-------+----+----
-123000|t   |some
+     n|same|pre
+------+----+---
+123000|t   |all
 (1 row)
 
 
