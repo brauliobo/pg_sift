@@ -11,6 +11,7 @@
 
 #include "access/stratnum.h"
 #include "catalog/pg_type.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
@@ -385,16 +386,14 @@ star_range_cmp(const void *a, const void *b)
 }
 
 static bool
-merge_const_ranges(const List *ranges, Oid ftype, SiftStarRange *out, int *nr_out, bool *all_empty)
+merge_const_ranges(const List *ranges, Oid ftype, SiftStarRange **out, int *nr_out, bool *all_empty)
 {
 	const int	cap = Max(list_length(ranges), 1);
-	SiftStarRange *raw = palloc(cap * sizeof(SiftStarRange));
+	SiftStarRange *raw = palloc((Size) cap * sizeof(SiftStarRange));
 	int			n = 0,
 				nr = 0;
-	int64		env_lo = PG_INT64_MAX,
-				env_hi = PG_INT64_MIN;
-	bool		overflow = false;
 
+	*out = NULL;
 	foreach_node(Const, r, ranges)
 	{
 		int64		lo,
@@ -402,12 +401,16 @@ merge_const_ranges(const List *ranges, Oid ftype, SiftStarRange *out, int *nr_ou
 		bool		empty = false;
 
 		if (!interval_from_const(r, ftype, &lo, &hi, &empty))
+		{
+			pfree(raw);
 			return false;
+		}
 		if (!empty)
 			raw[n++] = (SiftStarRange) {lo, hi};
 	}
 	if (n == 0)
 	{
+		pfree(raw);
 		*all_empty = true;
 		*nr_out = 0;
 		return true;
@@ -415,24 +418,15 @@ merge_const_ranges(const List *ranges, Oid ftype, SiftStarRange *out, int *nr_ou
 	qsort(raw, n, sizeof(SiftStarRange), star_range_cmp);
 	for (int i = 0; i < n; i++)
 	{
-		env_lo = Min(env_lo, raw[i].lo);
-		env_hi = Max(env_hi, raw[i].hi);
-		if (overflow)
-			continue;
 		if (nr == 0)
-			out[nr++] = raw[i];
-		else if (raw[i].lo <= out[nr - 1].hi || (out[nr - 1].hi < PG_INT64_MAX && raw[i].lo == out[nr - 1].hi + 1))
-			out[nr - 1].hi = Max(out[nr - 1].hi, raw[i].hi);
-		else if (nr < SIFT_STAR_RANGE_LIST_MAX)
-			out[nr++] = raw[i];
+			raw[nr++] = raw[i];
+		else if (raw[i].lo <= raw[nr - 1].hi || (raw[nr - 1].hi < PG_INT64_MAX && raw[i].lo == raw[nr - 1].hi + 1))
+			raw[nr - 1].hi = Max(raw[nr - 1].hi, raw[i].hi);
 		else
-			overflow = true;
+			raw[nr++] = raw[i];
 	}
-	if (overflow)
-	{
-		out[0] = (SiftStarRange) {env_lo, env_hi};
-		nr = 1;
-	}
+	nr = sift_star_coalesce_ranges(raw, nr, sift_star_range_list_max((uint64) work_mem * 1024 / 2));
+	*out = raw;
 	*all_empty = false;
 	*nr_out = nr;
 	return true;
@@ -441,13 +435,14 @@ merge_const_ranges(const List *ranges, Oid ftype, SiftStarRange *out, int *nr_ou
 static double
 prune_ranges_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, double granules, Var *col, const List *ranges)
 {
-	SiftStarRange merged[SIFT_STAR_RANGE_LIST_MAX];
+	SiftStarRange *merged = NULL;
 	int			nr = 0,
 				leaf = -1;
 	bool		all_empty = false;
 	const double floor_share = 1.0 / Max(granules, 1.0);
+	double		res = 1.0;
 
-	if (!merge_const_ranges(ranges, col->vartype, merged, &nr, &all_empty))
+	if (!merge_const_ranges(ranges, col->vartype, &merged, &nr, &all_empty))
 		return 1.0;
 	if (all_empty)
 		return floor_share;
@@ -472,6 +467,7 @@ prune_ranges_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 						hit = z.max >= merged[i].lo && z.min <= merged[i].hi;
 				keep += hit;
 			}
+			pfree(merged);
 			return Min(Max((double) Max(keep, 1) / view->n_sample, floor_share), 1.0);
 		}
 	}
@@ -483,7 +479,10 @@ prune_ranges_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 		bool		byval;
 
 		if (!OidIsValid(ge) || !OidIsValid(le))
+		{
+			pfree(merged);
 			return 1.0;
+		}
 		get_typlenbyval(col->vartype, &len, &byval);
 		for (int i = 0; i < nr; i++)
 		{
@@ -507,10 +506,11 @@ prune_ranges_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 				rinfos = lappend(rinfos, make_simple_restrictinfo(root, clause));
 			share = sift_agg_clause_prune(root, rinfos, ix != NULL ? sift_agg_lead_heap_att(ix) : 0);
 
-			return Min(Max(share, floor_share), 1.0);
+			res = Min(Max(share, floor_share), 1.0);
 		}
 	}
-	return 1.0;
+	pfree(merged);
+	return res;
 }
 
 static bool

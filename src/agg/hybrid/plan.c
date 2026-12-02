@@ -119,20 +119,162 @@ shape_ok(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
 		root->parse->commandType == CMD_SELECT && root->rowMarks == NIL && bms_membership(root->all_baserels) == BMS_SINGLETON && !rel_secured(root, rel) && scores_only(root, rel);
 }
 
-/* A sift_col index of format major 2 over plain columns: the whole table, or the rows of a predicate the query implies */
-static IndexOptInfo *
-col_index(RelOptInfo *rel)
+/* (col = ANY (set)) IS NOT UNKNOWN: the hint of hybrid_semi_plan.c, which no row fails */
+static bool
+is_key_set(Expr *clause)
 {
-	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
-		if ((ix->indpred == NIL || ix->predOK) && !ix->hypothetical && sift_store_ops_may_own(ix->relam, false) &&
-			sift_store_ops_serves_hybrid(sift_store_ops_for_oid(ix->indexoid, false)))
-			return ix;
-	return NULL;
+	return IsA(clause, BooleanTest) && ((BooleanTest *) clause)->booltesttype == IS_NOT_UNKNOWN && IsA(((BooleanTest *) clause)->arg, ScalarArrayOpExpr);
 }
 
-/* The columnar side: the store of the sift_table, or the sift_col index of the heap (opened as colrel) */
+/* The index holds attribute v in a form the scan can decode and return without fetching the heap */
 static bool
-pick_store(HybridPlan *h, RangeTblEntry *rte)
+index_holds(IndexOptInfo *ix, Relation colrel, Var *v)
+{
+	if (v->varattno == SelfItemPointerAttributeNumber)
+		return true;
+	for (int i = 0; i < ix->ncolumns; i++)
+		if (ix->indexkeys[i] == v->varattno)
+		{
+			const SiftColDef *d = &sift_col_rel(colrel)->schema->cols[sift_col_rel(colrel)->first[i + 1]];
+
+			return sift_hybrid_type_usable(v->vartype) || (v->vartype == NUMERICOID && sift_hybrid_numeric_stored(colrel, d)) ||
+				(sift_col_def_arrlen_head(d) && !(d->flags & SIFT_COLD_NOIMAGE) &&
+				 (v->vartype == TEXTARRAYOID || v->vartype == INT4ARRAYOID || v->vartype == INT8ARRAYOID));
+		}
+	return false;
+}
+
+/* Count pushable structured quals of clause on index ix, noting whether the leading index key is matched */
+static int
+index_clause_push(IndexOptInfo *ix, Relation colrel, Expr *clause, bool allow_or, bool *lead)
+{
+	SiftHybQual q;
+	Expr	   *norm;
+
+	if (is_key_set(clause))
+	{
+		if (sift_hybrid_qual_pushable(ix, colrel, ((BooleanTest *) clause)->arg, &q, &norm) && q.kind == SHQ_STD)
+		{
+			*lead |= q.col == 0;
+			return 1;
+		}
+		return 0;
+	}
+	if (allow_or && is_orclause((Node *) clause))
+	{
+		int			best = 0;
+
+		foreach_ptr(Expr, arm, ((BoolExpr *) clause)->args)
+		{
+			int			n = 0;
+			bool		ok = true;
+
+			foreach_ptr(Expr, c, is_andclause((Node *) arm) ? ((BoolExpr *) arm)->args : list_make1(arm))
+			{
+				if (sift_hybrid_qual_pushable(ix, colrel, c, &q, &norm))
+				{
+					*lead |= q.col == 0;
+					n++;
+				}
+				else
+					ok = false;
+			}
+			if (ok && n > best)
+				best = n;
+		}
+		return best;
+	}
+	if (sift_hybrid_qual_pushable(ix, colrel, clause, &q, &norm))
+	{
+		*lead |= q.col == 0;
+		return 1;
+	}
+	return 0;
+}
+
+/* Score a candidate F2 sift_col index: higher tuple wins; agg prioritizes full coverage, scan prioritizes pushed quals */
+static bool
+better_col_index(bool agg, bool covers, int pushed, int held, bool lead, int ncols,
+				 bool best_covers, int best_pushed, int best_held, bool best_lead, int best_cols)
+{
+	if (!agg && (pushed > 0) != (best_pushed > 0))
+		return pushed > 0;
+	if (agg && covers != best_covers)
+		return covers;
+	if (pushed != best_pushed)
+		return pushed > best_pushed;
+	if (!agg && covers != best_covers)
+		return covers;
+	if (held != best_held)
+		return held > best_held;
+	return lead != best_lead ? lead : ncols < best_cols;
+}
+
+/* Pick the best covering F2 sift_col index for the query's quals and output columns */
+static IndexOptInfo *
+col_index(HybridPlan *h, bool agg, List *extra_exprs)
+{
+	List	   *cands = NIL,
+			   *needed = NIL;
+	IndexOptInfo *best = NULL;
+	int			best_pushed = -1,
+				best_held = -1,
+				best_cols = INT_MAX;
+	bool		best_covers = false,
+				best_lead = false;
+
+	foreach_ptr(IndexOptInfo, ix, h->rel->indexlist)
+		if ((ix->indpred == NIL || ix->predOK) && !ix->hypothetical && sift_store_ops_may_own(ix->relam, false) &&
+			sift_store_ops_serves_hybrid(sift_store_ops_for_oid(ix->indexoid, false)))
+			cands = lappend(cands, ix);
+	if (cands == NIL)
+		return NULL;
+	if (list_length(cands) == 1)
+		return linitial_node(IndexOptInfo, cands);
+	{
+		List	   *exprs = list_copy(h->rel->reltarget->exprs);
+
+		foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
+			if (ri != h->match && !is_key_set(ri->clause))
+				exprs = lappend(exprs, ri->clause);
+		if (extra_exprs != NIL)
+			exprs = list_concat(exprs, list_copy(extra_exprs));
+		foreach_node(Var, v, pull_var_clause((Node *) exprs, PVC_RECURSE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS))
+			if ((Index) v->varno == h->rel->relid)
+				needed = list_append_unique(needed, v);
+	}
+	foreach_ptr(IndexOptInfo, ix, cands)
+	{
+		Relation	colrel = index_open(ix->indexoid, AccessShareLock);
+		int			pushed = 0,
+					held = 0;
+		bool		lead = false,
+					covers;
+
+		foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
+			if (ri != h->match && !ri->pseudoconstant && !contain_volatile_functions((Node *) ri->clause))
+				pushed += index_clause_push(ix, colrel, ri->clause, h->match == NULL, &lead);
+		foreach_node(Var, v, needed)
+			held += index_holds(ix, colrel, v);
+		covers = held == list_length(needed);
+		index_close(colrel, AccessShareLock);
+		if (best == NULL || better_col_index(agg, covers, pushed, held, lead, ix->ncolumns,
+											 best_covers, best_pushed, best_held, best_lead, best_cols))
+		{
+			best = ix;
+			best_pushed = pushed;
+			best_held = held;
+			best_covers = covers;
+			best_lead = lead;
+			best_cols = ix->ncolumns;
+		}
+	}
+	return best;
+}
+
+/* The columnar side: the store of the sift_table, or the best F2 sift_col index of the heap (opened as colrel) */
+static bool
+pick_store(HybridPlan *h, RangeTblEntry *rte, bool agg, List *extra_exprs)
 {
 	if (sift_relid_is_sift_table(rte->relid))
 	{
@@ -143,7 +285,7 @@ pick_store(HybridPlan *h, RangeTblEntry *rte)
 		h->store.numeric_keys = h->store.is_table && ops->hybrid->numeric_keys;
 	}
 	else
-		h->store.index = col_index(h->rel);
+		h->store.index = col_index(h, agg, extra_exprs);
 	if (h->store.index != NULL)
 		h->colrel = index_open(h->store.index->indexoid, AccessShareLock);
 	return h->store.is_table || h->store.index != NULL;
@@ -207,13 +349,6 @@ has_param(Node *node, void *context)
 	return node != NULL && (IsA(node, Param) || expression_tree_walker(node, has_param, context));
 }
 
-/* (col = ANY (set)) IS NOT UNKNOWN: the hint of hybrid_semi_plan.c, which no row fails */
-static bool
-is_key_set(Expr *clause)
-{
-	return IsA(clause, BooleanTest) && ((BooleanTest *) clause)->booltesttype == IS_NOT_UNKNOWN && IsA(((BooleanTest *) clause)->arg, ScalarArrayOpExpr);
-}
-
 static Expr *
 table_qual(const SiftHybridStoreRef *store, Expr *clause)
 {
@@ -270,7 +405,7 @@ key_set_cap(PlannerInfo *root, const ScalarArrayOpExpr *sa)
 	const Plan *plan = key_set_plan(root, lsecond(sa->args));
 	const Node *limit = plan != NULL && IsA(plan, Limit) ? ((const Limit *) plan)->limitCount : NULL;
 
-	return limit != NULL && IsA(limit, Const) ? DatumGetInt64(((const Const *) limit)->constvalue) - 1 : SIFT_HYB_ACL_PUSH_MAX;
+	return limit != NULL && IsA(limit, Const) ? (int) Min(DatumGetInt64(((const Const *) limit)->constvalue) - 1, (int64) INT_MAX) : Max(sift_hyb_acl_push_max(1, 8), 1);
 }
 
 /* The share a key set's init plan is estimated to keep over the share its selectivity took for an array it cannot see, as the executor scales it once the set is bound (key_set_scale of
@@ -614,7 +749,7 @@ sift_hybrid_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntr
 	if (!sift_query_touches_sift(root) || !shape_ok(root, rel, rte))
 		return;
 	anded = find_match(&h);
-	if (!(anded ? pick_store(&h, rte) : has_or_clause(rel) && pick_store(&h, rte) && find_or_match(&h)))
+	if (!(anded ? pick_store(&h, rte, false, NIL) : has_or_clause(rel) && pick_store(&h, rte, false, NIL) && find_or_match(&h)))
 	{
 		close_store(&h);
 		return;
@@ -778,10 +913,14 @@ sift_hybrid_agg_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, void 
 	if (!sift_agg_plan_shape(root, rel, out) || !shape_ok(root, rel, planner_rt_fetch(rel->relid, root)))
 		return;
 	anded = find_match(&h);
-	if (!(anded ? pick_store(&h, planner_rt_fetch(rel->relid, root)) : has_or_clause(rel) && pick_store(&h, planner_rt_fetch(rel->relid, root)) && find_or_match(&h)))
 	{
-		close_store(&h);
-		return;
+		List	   *agg_exprs = list_concat_copy(root->processed_tlist, (List *) ((GroupPathExtraData *) extra)->havingQual);
+
+		if (!(anded ? pick_store(&h, planner_rt_fetch(rel->relid, root), true, agg_exprs) : has_or_clause(rel) && pick_store(&h, planner_rt_fetch(rel->relid, root), true, agg_exprs) && find_or_match(&h)))
+		{
+			close_store(&h);
+			return;
+		}
 	}
 	if (h.disjunct)
 		sift_hybrid_or_agg_path(&h, rel, out, extra);

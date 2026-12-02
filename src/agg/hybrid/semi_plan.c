@@ -162,7 +162,7 @@ exists_key_set(Query *parse, SubLink *sl, int nquals)
 	width = get_typlen(inner->vartype);
 	if (width < 1)
 		return NULL;
-	cap = Min(SIFT_HYB_ACL_PUSH_MAX, (uint64) work_mem * 1024 / (4 * (uint64) nquals * (64 + width)));
+	cap = sift_hyb_acl_push_max(nquals, width);
 	if (cap < 1)
 		return NULL;
 	foreach_ptr(Node, q, and_list(sub->jointree->quals))
