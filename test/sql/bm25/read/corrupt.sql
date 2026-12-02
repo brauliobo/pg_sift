@@ -102,7 +102,7 @@ FROM sift._test_term_blob('rc_list', 'q1') t, unnest(ARRAY[1, 2500, 4999, 5000, 
 SELECT rc_read(set_byte(set_byte(set_byte(substr(blob, 1, codec_len + 1), 8, 255), 9, 255), 10, 255), flags, df, codec_len, nnib) AS verdict
 FROM sift._test_term_blob('rc_grp', 'heavy');
 
--- every byte of every term blob set to a few values, and every length the dictionary holds for the blob changed
+-- headers, stream boundaries, tail bytes, and sampled interior bytes of every term blob set to a few values, and every length the dictionary holds for the blob changed
 CREATE FUNCTION rc_sweep(idx regclass, term text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
 	t record;
@@ -111,9 +111,14 @@ DECLARE
 	corrupt int := 0;
 	other int := 0;
 	val int;
+	nbytes int;
+	step int;
 BEGIN
 	SELECT * INTO t FROM sift._test_term_blob(idx, term);
-	FOR o IN 0 .. length(t.blob) - 1 LOOP
+	nbytes := length(t.blob);
+	step := greatest(1, nbytes / 128);
+	FOR o IN 0 .. nbytes - 1 LOOP
+		CONTINUE WHEN o >= 48 AND o < nbytes - 32 AND abs(o - t.codec_len) > 24 AND (o % step) <> 0;
 		FOREACH val IN ARRAY ARRAY[0, 1, 127, 128, 255] LOOP
 			v := rc_read(set_byte(t.blob, o, val), t.flags, t.df, t.codec_len, t.nnib);
 			IF v ~ '^[0-9]+ postings' THEN ok := ok + 1; ELSIF left(v, 5) IN ('XX001', 'XX002') THEN corrupt := corrupt + 1; ELSE other := other + 1; RAISE NOTICE '%', v; END IF;

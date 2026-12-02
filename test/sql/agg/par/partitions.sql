@@ -1,7 +1,6 @@
 -- The workers of a scan over a partitioned table get the superblock offsets of the partitions from the leader and used to open the first
 -- partition only: a worker with an item in another partition ran on a source that was not there. Each query runs with workers, with and without
 -- the leader scanning too, and gives the rows of the scan without workers and of the normal plan; for hash, range and list partitions.
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 
@@ -50,17 +49,20 @@ CREATE FUNCTION p_mode(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpe
 
 -- the workers of the scan started (a launch can fail when the other sessions hold the workers: tried again)
 CREATE FUNCTION p_launched(q text) RETURNS bool LANGUAGE plpgsql AS $$
-DECLARE l text; launched bool;
+DECLARE l text; planned bool; launched bool;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	PERFORM set_config('max_parallel_workers_per_gather', '2', true);
 	PERFORM set_config('parallel_leader_participation', 'off', true);
 	FOR i IN 1..20 LOOP
+		planned := false;
 		launched := false;
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+			planned := planned OR l ~ 'Workers Planned: [1-9]';
 			launched := launched OR l ~ 'Workers Launched: [1-9]';
 		END LOOP;
 		IF launched THEN RETURN true; END IF;
+		IF NOT planned THEN RETURN false; END IF;
 		PERFORM pg_sleep(0.2);
 	END LOOP;
 	RETURN false;
@@ -123,4 +125,3 @@ DROP TABLE ph, pr, pl, p_q;
 DROP FUNCTION p_parts(text);
 DROP FUNCTION p_rows(text, bool, int, bool), p_mode(text), p_launched(text), p_compare();
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

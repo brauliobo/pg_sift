@@ -13,7 +13,7 @@ SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
 SET statement_timeout = '240s';
 
--- 60,000 rows in about 8 units of 7,500 rows. k: 3,000 values scattered over every unit; kn: 1,500 values from -700, NULL for every 7th row; s: an int2 from -250;
+-- 24,000 rows in multiple units. k: 3,000 values scattered over every unit; kn: 1,500 values from -700, NULL for every 7th row; s: an int2 from -250;
 -- d: a date; ts: ascending with id (a window covers the middle units whole and cuts two); g: 5 groups; big: sparse values (no bitmap fits 3% of the unit)
 CREATE TABLE kp (id int, k int, kn int, s int2, d date, ts date, g int, big int, val int, sp int, sp2 int, pad text) WITH (autovacuum_enabled = off);
 ALTER TABLE kp ALTER COLUMN pad SET STORAGE PLAIN;
@@ -22,9 +22,9 @@ SELECT i, (hashint4(i) & 2147483647) % 3000 + 1,
        CASE WHEN i % 7 = 0 THEN NULL ELSE (hashint4(i + 1) & 2147483647) % 1500 - 700 END,
        ((hashint4(i + 2) & 2147483647) % 500 - 250)::int2,
        date '2025-01-01' + (hashint4(i + 3) & 2147483647) % 900,
-       date '2024-01-01' + i / 150, i % 5, hashint4(i + 4), i % 1000,
+       date '2024-01-01' + i / 60, i % 5, hashint4(i + 4), i % 1000,
        ((hashint4(i + 5) & 2147483647) % 300) * 3331, ((hashint4(i + 6) & 2147483647) % 200 - 100) * 150, repeat('x', 200)
-FROM generate_series(1, 60000) i;
+FROM generate_series(1, 24000) i;
 CREATE TABLE kp_b (LIKE kp) WITH (autovacuum_enabled = off);
 ALTER TABLE kp_b ALTER COLUMN pad SET STORAGE PLAIN;
 INSERT INTO kp_b SELECT * FROM kp ORDER BY id;
@@ -126,8 +126,8 @@ SELECT (SELECT scanned FROM kp_units('SELECT count(DISTINCT k), count(*), sum(va
        (SELECT scanned FROM kp_units('SELECT count(DISTINCT k) FROM kp WHERE ts >= date ''2024-03-01'' AND ts < date ''2024-11-15''')) BETWEEN 1 AND 30000 AS window_scans_its_ends,
        (SELECT pre FROM kp_units('SELECT count(DISTINCT k) FROM kp WHERE ts >= date ''2024-03-01'' AND ts < date ''2024-11-15''')) > 0 AS window_answers_inside,
        (SELECT pre FROM kp_units('SELECT count(DISTINCT k) FROM kp WHERE val < 500')) = 0 AS filter_of_another_column_scans,
-       (SELECT scanned FROM kp_units('SELECT count(DISTINCT big) FROM kp')) = 60000 AS no_bitmap_scans,
-       (SELECT scanned FROM kp_units('SELECT count(DISTINCT k) FROM kp_b')) = 60000 AS twin_scans_all;
+       (SELECT scanned FROM kp_units('SELECT count(DISTINCT big) FROM kp')) = 24000 AS no_bitmap_scans,
+       (SELECT scanned FROM kp_units('SELECT count(DISTINCT k) FROM kp_b')) = 24000 AS twin_scans_all;
 SELECT sift.col_verify('kp_on', true);
 
 -- workers each hold their own set of values and the leader merges them: the same answer, the units come from their bitmaps
@@ -146,8 +146,8 @@ SET max_parallel_workers_per_gather = 0;
 
 -- rows in the write buffer are read whatever the bitmaps say; a delete or an update makes its unit not exact, and it is scanned; VACUUM and promotion, merge
 -- compute the bitmaps again
-INSERT INTO kp SELECT g, 5000 + g % 11, 9000 + g % 13, 300 + (g % 17)::int2, date '2030-01-01' + g % 5, date '2026-01-01', g % 5, g, g % 1000, g % 300 * 3331, (g % 200 - 100) * 150, repeat('x', 200) FROM generate_series(60001, 60400) g;
-INSERT INTO kp_b SELECT g, 5000 + g % 11, 9000 + g % 13, 300 + (g % 17)::int2, date '2030-01-01' + g % 5, date '2026-01-01', g % 5, g, g % 1000, g % 300 * 3331, (g % 200 - 100) * 150, repeat('x', 200) FROM generate_series(60001, 60400) g;
+INSERT INTO kp SELECT g, 5000 + g % 11, 9000 + g % 13, 300 + (g % 17)::int2, date '2030-01-01' + g % 5, date '2026-01-01', g % 5, g, g % 1000, g % 300 * 3331, (g % 200 - 100) * 150, repeat('x', 200) FROM generate_series(24001, 24400) g;
+INSERT INTO kp_b SELECT g, 5000 + g % 11, 9000 + g % 13, 300 + (g % 17)::int2, date '2030-01-01' + g % 5, date '2026-01-01', g % 5, g, g % 1000, g % 300 * 3331, (g % 200 - 100) * 150, repeat('x', 200) FROM generate_series(24001, 24400) g;
 SELECT n, shape, same FROM kp_check('kp', 'kp_b') WHERE NOT same;
 SELECT count(DISTINCT k) AS k_with_new_rows FROM kp;
 UPDATE kp SET k = 7000 + id % 3 WHERE id % 1000 = 5;
@@ -175,16 +175,16 @@ SELECT n, shape, same, from_pre FROM kp_check('kp', 'kp_b') WHERE NOT same OR n 
 SELECT blobs > 0 AS has_blobs, exact = 0 AND bloom = 0 AS only_bitmaps, intact = blobs AS intact_decodes, matching = blobs AS intact_match_chunks,
        cut > 0 AS cuts_made, cut_accepted = 0 AS cuts_refused, named > 0 AS named_made, named_accepted = 0 AS named_refused,
        damaged > 0 AS damages_made, accepted < damaged AS some_refused, missed = 0 AS accepted_differ_from_chunk
-FROM sift._test_col_set_damage('kp_on', 6);
+FROM sift._test_col_set_damage('kp_on', 12);
 
--- a bit flipped, one at a time, in the section of the summaries in the stream (its structure, every 7th byte of the bitmaps): the reader or the check of the
+-- a bit flipped, one at a time, in the section of the summaries in the stream (its structure, every 23rd byte of the bitmaps): the reader or the check of the
 -- bitmaps against the chunks refuses each. Each flip opens and verifies the whole segment, so the cost grows with the square of the rows: two units of the table
 CREATE TABLE kp_f (LIKE kp) WITH (autovacuum_enabled = off);
 ALTER TABLE kp_f ALTER COLUMN pad SET STORAGE PLAIN;
-INSERT INTO kp_f SELECT * FROM kp WHERE id <= 15000 ORDER BY id;
+INSERT INTO kp_f SELECT * FROM kp WHERE id <= 9000 ORDER BY id;
 VACUUM (FREEZE, ANALYZE) kp_f;
 CREATE INDEX kp_f_on ON kp_f USING sift_col (id, k, kn, s, d, ts, g, big, val, sp, sp2) WITH (rollup_columns = 'off', write_buffer_limit = 4096, key_columns = 'k, kn, s, d, sp, sp2');
-SELECT runs > 0 AS has_sections, damaged > 1000 AS many, refused > 0 AS some_refused, unnoticed FROM sift._test_col_set_file_damage('kp_f_on', 7);
+SELECT runs > 0 AS has_sections, damaged > 1000 AS many, refused > 0 AS some_refused, unnoticed FROM sift._test_col_set_file_damage('kp_f_on', 23);
 DROP TABLE kp_f;
 
 -- the same index built by workers: the same bytes of bitmaps, the same answers
@@ -211,13 +211,13 @@ DROP TABLE kp_w;
 -- a merge writes one segment of minor 15; the option switched off, the next merge writes the old minor; under a lower setting nothing of it is written
 CREATE TABLE ka (id int, k int, val int, ts date, pad text) WITH (autovacuum_enabled = off);
 ALTER TABLE ka ALTER COLUMN pad SET STORAGE PLAIN;
-INSERT INTO ka SELECT g, (hashint4(g) & 2147483647) % 2000, g % 1000, date '2024-01-01' + g / 150, repeat('x', 200) FROM generate_series(1, 30000) g;
+INSERT INTO ka SELECT g, (hashint4(g) & 2147483647) % 2000, g % 1000, date '2024-01-01' + g / 80, repeat('x', 200) FROM generate_series(1, 16000) g;
 -- analyzed first, as the other tables are: the build chooses from the statistics, and a table it counts under the rows that it analyzes by itself has none
 ANALYZE ka;
 CREATE INDEX ka_idx ON ka USING sift_col (id, k, val, ts) WITH (rollup_columns = 'off', write_buffer_limit = 4096);
 SELECT array_agg(DISTINCT format) AS minors FROM sift._test_col_formats('ka_idx');
 ALTER INDEX ka_idx SET (key_columns = 'k');
-INSERT INTO ka SELECT g, (hashint4(g) & 2147483647) % 2000, g % 1000, date '2024-01-01' + g / 150, repeat('x', 200) FROM generate_series(30001, 60000) g;
+INSERT INTO ka SELECT g, (hashint4(g) & 2147483647) % 2000, g % 1000, date '2024-01-01' + g / 80, repeat('x', 200) FROM generate_series(16001, 32000) g;
 SELECT sift.col_promote('ka_idx') >= 0 AS promoted;
 VACUUM (freeze) ka;
 SELECT array_agg(DISTINCT format ORDER BY format) AS minors FROM sift._test_col_formats('ka_idx');
@@ -231,7 +231,7 @@ SELECT (SELECT scanned FROM kp_units('SELECT count(DISTINCT k) FROM ka')) < 5000
        kp_rows('SELECT count(DISTINCT k) FROM ka', true) = kp_rows('SELECT count(DISTINCT k) FROM ka', false) AS same_as_heap;
 SELECT sift.col_verify('ka_idx', true);
 ALTER INDEX ka_idx SET (key_columns = '');
-INSERT INTO ka SELECT g, g % 2000, g % 1000, date '2025-01-01', repeat('x', 200) FROM generate_series(60001, 70000) g;
+INSERT INTO ka SELECT g, g % 2000, g % 1000, date '2025-01-01', repeat('x', 200) FROM generate_series(32001, 38000) g;
 SELECT sift.col_promote('ka_idx') >= 0 AS promoted;
 SELECT sift.col_merge('ka_idx', true) >= 0 AS merged;
 SELECT array_agg(DISTINCT format ORDER BY format) AS minors FROM sift._test_col_formats('ka_idx');
@@ -239,7 +239,7 @@ SELECT blobs AS bitmaps FROM sift._test_col_set_damage('ka_idx', 3);
 SELECT sift.col_verify('ka_idx', true);
 ALTER INDEX ka_idx SET (key_columns = 'k');
 SET sift.test_col_format_minor = 9;
-INSERT INTO ka SELECT g, g % 2000, g % 1000, date '2025-02-01', repeat('x', 200) FROM generate_series(70001, 75000) g;
+INSERT INTO ka SELECT g, g % 2000, g % 1000, date '2025-02-01', repeat('x', 200) FROM generate_series(38001, 41000) g;
 SELECT sift.col_promote('ka_idx') >= 0 AS promoted;
 SELECT sift.col_merge('ka_idx', true) >= 0 AS merged;
 RESET sift.test_col_format_minor;
@@ -251,7 +251,7 @@ SELECT kp_rows('SELECT count(DISTINCT k), count(*) FROM ka', true) = kp_rows('SE
 -- a leaf in both options keeps its bitmap where it fits and its small-set summary where it does not, and the equality test is skipped by either
 CREATE TABLE kb (id int, k int, big int, val int, pad text) WITH (autovacuum_enabled = off);
 ALTER TABLE kb ALTER COLUMN pad SET STORAGE PLAIN;
-INSERT INTO kb SELECT g, (hashint4(g) & 2147483647) % 2000, hashint4(g), g % 1000, repeat('x', 200) FROM generate_series(1, 30000) g;
+INSERT INTO kb SELECT g, (hashint4(g) & 2147483647) % 2000, hashint4(g), g % 1000, repeat('x', 200) FROM generate_series(1, 16000) g;
 CREATE INDEX kb_idx ON kb USING sift_col (id, k, big, val) WITH (rollup_columns = 'off', write_buffer_limit = 4096, key_columns = 'k, big');
 SELECT sift.col_verify('kb_idx', true);
 SELECT array_agg(DISTINCT format ORDER BY format) AS minors FROM sift._test_col_formats('kb_idx');

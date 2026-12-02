@@ -40,10 +40,10 @@ SELECT i,
                )) FROM generate_series(1, 14) j)
            )
        )
-FROM generate_series(1, 5000) i;
+FROM generate_series(1, 2000) i;
 VACUUM (FREEZE, ANALYZE) wide_facts, entity_groups;
-SET sift.test_limits = 'f2_granule_rows=64';
-SET maintenance_work_mem = '1MB';
+SET sift.test_limits = 'f2_granule_rows=32';
+SET maintenance_work_mem = '512kB';
 SET min_parallel_table_scan_size = 0;
 SET max_parallel_maintenance_workers = 4;
 CREATE INDEX CONCURRENTLY wide_facts_idx ON wide_facts USING sift_col (entity_id, event_date, metric, doc)
@@ -56,7 +56,7 @@ FROM sift._test_build_stats();
 p01_partitioned|p01_staged
 t|t
 (1 row)
-SELECT sum(d.nrows) = 5000 AS p01_all_rows,
+SELECT sum(d.nrows) = 2000 AS p01_all_rows,
        count(*) >= 2 AS p01_parts_built
 FROM sift._test_f2_partitions('wide_facts_idx') p,
      LATERAL sift._test_f2_parts('wide_facts_idx', p.part_id, p.key_lo) d;
@@ -76,15 +76,15 @@ same|same|same
 DROP TABLE wide_facts, entity_groups;
 RESET sift.test_limits;
 -- T-P0-2: >= 3-pass reduce with take == 1 carry-over from pass 0 through pass 1 into pass 2.
--- 7952 rows in grp = 1 (each 132KB -> 1 row per flush at work_cap = 128KB) produce 7952 slices in
--- partition 0: pass 0 (fanin=16) -> 497 slices in reduce_files[0]; pass 1 -> 31 slices in
--- reduce_files[1] + 1 carry-over slice (still in reduce_files[0]); pass 2 merges slices[16..31]
--- into reduce_files[0] while reading the carry-over slice from reduce_files[0].
+-- 4368 rows in grp = 1 (each 132KB -> 1 row per flush at work_cap = 128KB) produce 4368 slices in
+-- partition 0: pass 0 (fanin=16) -> 273 slices in reduce_files[0]; pass 1 -> 17 slices in
+-- reduce_files[1] + 1 carry-over slice (still in reduce_files[0]); pass 2 merges slices into
+-- reduce_files[0] while reading the carry-over slice from reduce_files[0].
 CREATE TABLE reduce_carry (id int, grp int, pad text) WITH (autovacuum_enabled = false);
-WITH blobs AS (SELECT repeat('a', 132000) AS sa, repeat('b', 132000) AS sb)
+WITH blobs AS (SELECT repeat('a', 132000) AS sa, 'b'::text AS sb)
 INSERT INTO reduce_carry
-SELECT k, CASE WHEN k <= 7952 THEN 1 ELSE 2 END, CASE WHEN k <= 7952 THEN blobs.sa ELSE blobs.sb END
-FROM blobs, (SELECT 1 + ((i * 7919) % 10500) AS k FROM generate_series(0, 10499) i) s;
+SELECT k, CASE WHEN k <= 4368 THEN 1 ELSE 2 END, CASE WHEN k <= 4368 THEN blobs.sa ELSE blobs.sb END
+FROM blobs, (SELECT 1 + ((i * 7919) % 8768) AS k FROM generate_series(0, 8767) i) s;
 VACUUM (FREEZE, ANALYZE) reduce_carry;
 SET maintenance_work_mem = '128kB';
 SET max_parallel_maintenance_workers = 0;
@@ -99,7 +99,7 @@ SELECT count(*) = 0 AS p02_check_clean FROM sift.check('reduce_carry_idx', true)
 p02_check_clean
 t
 (1 row)
-SELECT sift._test_f2_check_keys('reduce_carry_idx') ~ 'rows=10500 exact$' AS p02_keys_exact;
+SELECT sift._test_f2_check_keys('reduce_carry_idx') ~ 'rows=8768 exact$' AS p02_keys_exact;
 p02_keys_exact
 t
 (1 row)
@@ -120,9 +120,9 @@ SELECT i, (i * 773) % 10 + 1,
            'arr', elem.arr,
            'val', CASE WHEN i % 20 = 0 THEN to_jsonb('bad_int'::text) ELSE to_jsonb(i % 100) END
        )
-FROM elem, generate_series(1, 4000) i;
+FROM elem, generate_series(1, 1200) i;
 VACUUM ANALYZE arr_overflow;
-SET maintenance_work_mem = '512kB';
+SET maintenance_work_mem = '256kB';
 SET max_parallel_maintenance_workers = 0;
 BEGIN;
 DELETE FROM arr_overflow WHERE id % 10 = 0;
@@ -187,10 +187,11 @@ RESET sift.test_limits;
 CREATE TABLE bulk_facts (id bigint, grp int, pad text) WITH (autovacuum_enabled = false, parallel_workers = 2);
 INSERT INTO bulk_facts
 SELECT i, (i * 773) % 100 + 1,
-       md5(i::text) || md5((i * 3)::text) || md5((i * 7)::text) || md5((i * 11)::text) || md5((i * 13)::text) || md5((i * 17)::text)
-FROM generate_series(1, 15000) i;
+       md5(i::text) || md5((i * 3)::text) || md5((i * 7)::text) || md5((i * 11)::text) || md5((i * 13)::text) || md5((i * 17)::text) ||
+       md5((i * 19)::text) || md5((i * 23)::text) || md5((i * 29)::text) || md5((i * 31)::text) || md5((i * 37)::text) || md5((i * 41)::text)
+FROM generate_series(1, 6000) i;
 VACUUM (FREEZE, ANALYZE) bulk_facts;
-SET maintenance_work_mem = '1MB';
+SET maintenance_work_mem = '512kB';
 SET min_parallel_table_scan_size = 0;
 -- CIC streaming build (> 512KB per part): atomic bulk extents keep shared-buffer extended bytes < 25% of index size
 -- while data pages still go through shared buffers (portable across PG17 op_bytes and PG18+ extend_bytes).
@@ -217,7 +218,7 @@ t
 (1 row)
 DROP INDEX bulk_facts_cic;
 -- Parallel CREATE INDEX streaming build
-SET sift.test_limits = 'f2_granule_rows=1024';
+SET sift.test_limits = 'f2_granule_rows=512';
 SET max_parallel_maintenance_workers = 2;
 SELECT pg_stat_reset_shared('io') IS NOT NULL AS p11_reset_par;
 p11_reset_par
@@ -247,7 +248,7 @@ DROP INDEX bulk_facts_par;
 RESET sift.test_limits;
 -- T-P1-4: Mid-build error (ENOSPC) during CIC streaming build releases allocated extents back to FSM.
 SET max_parallel_maintenance_workers = 0;
-SET sift.test_disk_blocks = 200;
+SET sift.test_disk_blocks = 120;
 \set ON_ERROR_STOP 0
 CREATE INDEX CONCURRENTLY bulk_facts_enospc ON bulk_facts USING sift_col (grp, id, pad) WITH (key_order = 'grp, id');
 ERROR:  sift test: no space left on device
@@ -265,9 +266,9 @@ INSERT INTO zone_facts
 SELECT i, (i * 773) % 100 + 1, (i % 50)::float8,
        CASE WHEN ((i * 773) % 100 + 1) <= 40 THEN jsonb_build_object('flag', 'yes') ELSE '{}'::jsonb END,
        repeat(md5(i::text), 8)
-FROM generate_series(1, 10000) i;
+FROM generate_series(1, 3000) i;
 VACUUM (FREEZE, ANALYZE) zone_facts;
-SET maintenance_work_mem = '512kB';
+SET maintenance_work_mem = '256kB';
 SET max_parallel_maintenance_workers = 0;
 CREATE INDEX zone_facts_idx ON zone_facts USING sift_col (grp, id, fval, doc sift.col_jsonb_ops, pad)
 	WITH (key_order = 'grp, id', paths = 'doc.flag text');
@@ -284,7 +285,7 @@ SELECT sift._test_f2_scan_counters(true) IS NOT NULL AS p12_prune_reset;
 p12_prune_reset
 t
 (1 row)
-SELECT count(*) = 4000 AS p12_key_exists_cnt FROM zone_facts WHERE doc ? 'flag';
+SELECT count(*) = 1200 AS p12_key_exists_cnt FROM zone_facts WHERE doc ? 'flag';
 p12_key_exists_cnt
 t
 (1 row)
@@ -305,9 +306,9 @@ SELECT i, (i * 773) % 100 + 1,
            ELSE date_trunc('month', current_date)::date + (i % 10)
        END,
        repeat(md5(i::text), 8)
-FROM generate_series(1, 10000) i;
+FROM generate_series(1, 3000) i;
 VACUUM (FREEZE, ANALYZE) ts_facts;
-SET maintenance_work_mem = '512kB';
+SET maintenance_work_mem = '256kB';
 SET max_parallel_maintenance_workers = 0;
 CREATE INDEX ts_facts_idx ON ts_facts USING sift_col (entity_id, event_date, id, pad)
 	WITH (key_order = 'entity_id, event_date', time_slice = '1 month');

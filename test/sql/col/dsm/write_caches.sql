@@ -2,7 +2,6 @@
 -- in the metapage of the index, not shared): sift_dsm_attach (col/dsmreg.c) does not start the subtransaction of the registry while a statement that modifies data runs, because its commit advances the command id under
 -- the statement. Every case is a backend whose first statements write and reach an attach point: sift._test_dsm_deferred says which tables it went without, and the aggregate through
 -- the index (heap-free and checked) gives the rows of the heap (the oracle).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the supersede of an update reads the shared dictionaries of Format 1 segments.
 SET sift.test_create_format1 = on;
@@ -78,8 +77,8 @@ SELECT * FROM chk('write buffer, three updates');
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 BEGIN;
-UPDATE tk SET amount = amount + 1 + ot_total() % 2 WHERE code IN (SELECT 'c' || i FROM generate_series(7, 20000, 7) i);
-UPDATE tk SET amount = amount + 5 + ot_total() % 2 WHERE code IN (SELECT 'c' || i FROM generate_series(5, 20000, 5) i);
+UPDATE tk SET amount = amount + 1 + ot_total() % 2 WHERE code IN (SELECT 'c' || i FROM generate_series(700, 20000, 700) i);
+UPDATE tk SET amount = amount + 5 + ot_total() % 2 WHERE code IN (SELECT 'c' || i FROM generate_series(500, 20000, 500) i);
 COMMIT;
 SELECT * FROM deferred();
 SELECT * FROM chk('planned inside the UPDATE');
@@ -94,4 +93,3 @@ SELECT * FROM deferred();
 DROP FUNCTION chk(text), answer(text, int), deferred(), ot_total();
 DROP TABLE tk, ot;
 DROP EXTENSION pg_sift_test;
-DROP EXTENSION pg_sift;

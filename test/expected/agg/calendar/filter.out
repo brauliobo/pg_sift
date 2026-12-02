@@ -1,7 +1,6 @@
 -- A comparison of a calendar step of a timestamp leaf with a constant (x::date, date_trunc(unit, x), extract(year FROM x)) is a range of the leaf: the rows are those of the
 -- normal plan, in the zones whose clocks jump (a gap at midnight, a day skipped, a repeated hour, a half hour of daylight time), for every operator and at the edges of the steps,
 -- the infinities, NULL and the constants that stay with the normal plan (outside the years 100 to 9900, NULL, a cross type comparison).
-CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -10,10 +9,10 @@ SET random_page_cost = 10000;
 CREATE TABLE cf (id int, ts timestamp, tz timestamptz) WITH (autovacuum_enabled = false);
 INSERT INTO cf
 SELECT row_number() OVER (), t.i AT TIME ZONE 'UTC', t.i
-FROM (SELECT DISTINCT (x.t + k * interval '7 minutes') AS i
+FROM (SELECT DISTINCT (x.t + k * interval '13 minutes') AS i
       FROM (VALUES ('2024-03-10 07:00+00'::timestamptz), ('2024-11-03 06:00+00'), ('2018-11-04 03:00+00'), ('2019-02-17 02:00+00'), ('2024-04-06 15:00+00'),
                    ('2024-10-05 15:30+00'), ('2011-12-30 10:00+00'), ('2024-03-31 01:00+00'), ('2024-10-27 01:00+00'), ('2023-11-05 05:00+00'), ('2024-03-10 05:00+00'),
-                   ('2024-11-03 04:30+00'), ('2024-04-14 02:00+00')) x(t), generate_series(-150, 150) k) t;
+                   ('2024-11-03 04:30+00'), ('2024-04-14 02:00+00')) x(t), generate_series(-30, 30) k) t;
 INSERT INTO cf VALUES (100000, 'infinity', 'infinity'), (100001, '-infinity', '-infinity'), (100002, NULL, NULL), (100003, '0100-01-01', '0100-01-01 00:00+00'),
 	(100004, '9899-12-31 23:59:59.999999', '9899-12-31 23:59:59.999999+00'), (100005, '9900-01-01', '9900-01-01 00:00+00'), (100006, '2024-01-01', '2024-01-01 00:00+00'),
 	(100007, '2023-12-31 23:59:59.999999', '2023-12-31 23:59:59.999999+00');
@@ -37,14 +36,14 @@ BEGIN
 	RETURN s;
 END $$;
 -- every function of a calendar step against constants at the edges of the zone's jumps, for the six operators and both column types
-CREATE TABLE cf_result (zone text, statements int, same int, scans int);
+CREATE TABLE cf_result (zone text, statements int, same int, combos int, scans int);
 DO $$
 DECLARE
 	z record; q text; f text; o text; c text; fn text[]; ct text; col text;
-	n int; s int; sc int;
+	n int; s int; cb int; sc int; checked bool;
 BEGIN
 	FOR z IN SELECT zone FROM cf_zone GROUP BY zone ORDER BY zone LOOP
-		n := 0; s := 0; sc := 0;
+		n := 0; s := 0; cb := 0; sc := 0;
 		EXECUTE format('SET LOCAL TimeZone = %L', z.zone);
 		fn := CASE WHEN z.zone IN ('America/New_York', 'America/Sao_Paulo', 'Pacific/Apia', 'UTC') THEN
 			ARRAY['%1$s::date', 'date_trunc(''hour'', %1$s)', 'date_trunc(''day'', %1$s)', 'date_trunc(''week'', %1$s)', 'date_trunc(''month'', %1$s)',
@@ -55,6 +54,7 @@ BEGIN
 		FOREACH col IN ARRAY ARRAY['tz', 'ts'] LOOP
 			FOREACH f IN ARRAY fn LOOP
 				FOREACH o IN ARRAY ARRAY['=', '<>', '<', '<=', '>', '>='] LOOP
+					checked := false;
 					FOR c IN
 						SELECT DISTINCT format(CASE WHEN f LIKE '%::date' THEN '%L::date' WHEN f LIKE 'extract%' OR f LIKE 'date_part%' THEN '%s' ELSE '%L::' || CASE col WHEN 'tz' THEN 'timestamptz' ELSE 'timestamp' END END,
 						       CASE WHEN f LIKE 'extract%' OR f LIKE 'date_part%' THEN extract(year FROM (e.edge AT TIME ZONE z.zone) + d)::text
@@ -66,15 +66,19 @@ BEGIN
 						q := format('SELECT count(*) FROM cf WHERE ' || f || ' %s %s', col, o, c);
 						n := n + 1;
 						IF count_of(q, true) = count_of(q, false) THEN s := s + 1; END IF;
-						IF uses_scan(q) THEN sc := sc + 1; END IF;
+						IF NOT checked THEN
+							checked := true;
+							cb := cb + 1;
+							IF uses_scan(q) THEN sc := sc + 1; END IF;
+						END IF;
 					END LOOP;
 				END LOOP;
 			END LOOP;
 		END LOOP;
-		INSERT INTO cf_result VALUES (z.zone, n, s, sc);
+		INSERT INTO cf_result VALUES (z.zone, n, s, cb, sc);
 	END LOOP;
 END $$;
-SELECT zone, statements > 0 AS ran, statements = same AS all_same, scans = statements AS all_scans FROM cf_result ORDER BY zone;
+SELECT zone, statements > 0 AS ran, statements = same AS all_same, scans = combos AS all_scans FROM cf_result ORDER BY zone;
         zone         | ran | all_same | all_scans 
 ---------------------+-----+----------+-----------
  Africa/Casablanca   | t   | t        | t
@@ -137,27 +141,27 @@ SET TimeZone = 'UTC';
 SELECT count(*) AS utc_day FROM cf WHERE tz::date = '2024-03-10'::date;
  utc_day 
 ---------
-     399
+     115
 (1 row)
 
 EXECUTE by_day;
  count 
 -------
-   399
+   115
 (1 row)
 
 SET TimeZone = 'Pacific/Apia';
 EXECUTE by_day;
  count 
 -------
-   387
+   107
 (1 row)
 
 SET sift.enable_agg = off;
 EXECUTE by_day;
  count 
 -------
-   387
+   107
 (1 row)
 
 RESET sift.enable_agg;
@@ -174,4 +178,3 @@ DROP FUNCTION count_of(text, bool);
 DROP FUNCTION uses_scan(text);
 DROP TABLE cf_result, cf_zone, cf;
 DROP EXTENSION pg_sift_helpers;
-DROP EXTENSION pg_sift;

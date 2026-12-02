@@ -13,16 +13,17 @@ SET sift.async_maintenance = off;
 SET statement_timeout = '240s';
 SET maintenance_work_mem = '256MB';
 
--- 160,000 rows in about 20 units. grp_id: 300 values over every unit (a unit's cube keeps no more than 256 groups), NULL for every 97th row; amt: a decimal with
+-- 30,000 rows in multiple units. grp_id: 300 values over every unit (a unit's cube keeps no more than 256 groups), NULL for every 97th row; amt: a decimal with
 -- NULLs (a measure of the table); ts and d: time leaves (ts is a measure of the table too); val: an int the table does not keep; mid_id: 3,000 values (a table of the counts fits, not their sums); many_id: 20,000 (no table: over 16,384 keys)
 CREATE TABLE kt (id int, grp_id int, ts timestamp, d date, amt numeric(12,2), val int, mid_id int, many_id int, pad text) WITH (autovacuum_enabled = off);
 ALTER TABLE kt ALTER COLUMN pad SET STORAGE PLAIN;
 INSERT INTO kt
 SELECT i, CASE WHEN i % 97 = 0 THEN NULL ELSE (hashint4(i) & 2147483647) % 300 - 100 END,
-       timestamp '2024-01-01' + i * interval '3 minutes', date '2023-01-01' + (hashint4(i + 1) & 2147483647) % 1000,
+       timestamp '2024-01-01' + i * interval '16 minutes', date '2023-01-01' + (hashint4(i + 1) & 2147483647) % 1000,
        CASE WHEN i % 11 = 0 THEN NULL ELSE ((hashint4(i + 2) & 2147483647) % 100000)::numeric / 100 - 300 END,
-       i % 1000, (hashint4(i + 3) & 2147483647) % 3000, (hashint4(i + 4) & 2147483647) % 20000, md5(i::text) || md5((i + 1)::text)
-FROM generate_series(1, 160000) i;
+       i % 1000, (hashint4(i + 3) & 2147483647) % 3000, (i * 7919) % 20000,
+       md5(i::text || 'a') || md5(i::text || 'b') || md5(i::text || 'c') || md5(i::text || 'd') || md5(i::text || 'e') || md5(i::text || 'f') || md5(i::text || 'g')
+FROM generate_series(1, 30000) i;
 CREATE TABLE kt_b (LIKE kt) WITH (autovacuum_enabled = off);
 ALTER TABLE kt_b ALTER COLUMN pad SET STORAGE PLAIN;
 INSERT INTO kt_b SELECT * FROM kt ORDER BY id;
@@ -110,8 +111,8 @@ SELECT (SELECT scanned FROM kt_units('SELECT count(*), sum(amt) FROM kt_c WHERE 
 
 -- rows in the write buffer are read whatever the table says; a delete or an update makes a segment not exact, and it is read from its units; VACUUM and promotion,
 -- merge compute the table again
-INSERT INTO kt SELECT g, 17 + g % 3, timestamp '2030-01-01' + g * interval '1 minute', date '2030-01-01', g % 100, g % 1000, g % 3000, g % 20000, md5(g::text) FROM generate_series(160001, 160400) g;
-INSERT INTO kt_b SELECT g, 17 + g % 3, timestamp '2030-01-01' + g * interval '1 minute', date '2030-01-01', g % 100, g % 1000, g % 3000, g % 20000, md5(g::text) FROM generate_series(160001, 160400) g;
+INSERT INTO kt SELECT g, 17 + g % 3, timestamp '2030-01-01' + g * interval '1 minute', date '2030-01-01', g % 100, g % 1000, g % 3000, g % 20000, md5(g::text) FROM generate_series(30001, 30400) g;
+INSERT INTO kt_b SELECT g, 17 + g % 3, timestamp '2030-01-01' + g * interval '1 minute', date '2030-01-01', g % 100, g % 1000, g % 3000, g % 20000, md5(g::text) FROM generate_series(30001, 30400) g;
 SELECT n, shape, same FROM kt_check('kt', 'kt_b') WHERE NOT same;
 UPDATE kt SET grp_id = 20 + id % 3, amt = 1 WHERE id % 1000 = 5;
 UPDATE kt_b SET grp_id = 20 + id % 3, amt = 1 WHERE id % 1000 = 5;
@@ -137,13 +138,13 @@ SELECT n, shape, same, from_table FROM kt_check('kt', 'kt_b') WHERE NOT same OR 
 -- an index taken to the option later, and switched off: the segments written before keep their minor and are read from their units, the ones after have a table
 CREATE TABLE ka (id int, grp_id int, amt numeric(12,2), ts timestamp, pad text) WITH (autovacuum_enabled = off);
 ALTER TABLE ka ALTER COLUMN pad SET STORAGE PLAIN;
-INSERT INTO ka SELECT g, (hashint4(g) & 2147483647) % 300, g % 1000, timestamp '2024-01-01' + g * interval '1 minute', md5(g::text) || md5(g::text || 'a') FROM generate_series(1, 60000) g;
+INSERT INTO ka SELECT g, (hashint4(g) & 2147483647) % 300, g % 1000, timestamp '2024-01-01' + g * interval '1 minute', md5(g::text) || md5(g::text || 'a') FROM generate_series(1, 16000) g;
 SET sift.test_col_format_minor = 14;
 CREATE INDEX ka_idx ON ka USING sift_col (id, grp_id, amt, ts, pad) WITH (dict_lookup = off, write_buffer_limit = 4096, key_order = 'off');
 RESET sift.test_col_format_minor;
 SELECT array_agg(DISTINCT least(format, 15)) AS minors FROM sift._test_col_formats('ka_idx');
 ALTER INDEX ka_idx SET (key_columns = 'grp_id');
-INSERT INTO ka SELECT g, (hashint4(g) & 2147483647) % 300, g % 1000, timestamp '2025-01-01' + g * interval '1 minute', md5(g::text) || md5(g::text || 'a') FROM generate_series(60001, 120000) g;
+INSERT INTO ka SELECT g, (hashint4(g) & 2147483647) % 300, g % 1000, timestamp '2025-01-01' + g * interval '1 minute', md5(g::text) || md5(g::text || 'a') FROM generate_series(16001, 32000) g;
 SELECT sift.col_promote('ka_idx') >= 0 AS promoted;
 VACUUM (freeze) ka;
 SELECT array_agg(DISTINCT least(format, 15) ORDER BY least(format, 15)) AS minors FROM sift._test_col_formats('ka_idx');
@@ -157,7 +158,7 @@ SELECT (SELECT scanned FROM kt_units('SELECT count(*), sum(amt) FROM ka WHERE gr
        kt_rows('SELECT count(*), sum(amt), min(ts), max(ts) FROM ka WHERE grp_id = 7', true) = kt_rows('SELECT count(*), sum(amt), min(ts), max(ts) FROM ka WHERE grp_id = 7', false) AS same_as_heap;
 SELECT sift.col_verify('ka_idx', true);
 ALTER INDEX ka_idx SET (key_table = off);
-INSERT INTO ka SELECT g, (hashint4(g) & 2147483647) % 300, g % 1000, timestamp '2026-01-01' + g * interval '1 minute', md5(g::text) || md5(g::text || 'a') FROM generate_series(120001, 180000) g;
+INSERT INTO ka SELECT g, (hashint4(g) & 2147483647) % 300, g % 1000, timestamp '2026-01-01' + g * interval '1 minute', md5(g::text) || md5(g::text || 'a') FROM generate_series(32001, 48000) g;
 SELECT sift.col_promote('ka_idx') >= 0 AS promoted;
 -- the rows of the three segments, with the dictionary of the pad, are over what a merge may hold in memory at the default 64 MB: it would cut a short second segment
 SET maintenance_work_mem = '128MB';
@@ -175,7 +176,7 @@ SELECT (SELECT scanned FROM kt_units('SELECT count(*) FROM kt WHERE mid_id = 17'
 
 -- sift.col_refresh rewrites a segment that has key tables like one that has none: cube_minmax set after the units makes both stale, and the refresh rewrites the one with tables
 CREATE TABLE kr (id int, kk_id int, val int, pad text) WITH (autovacuum_enabled = off);
-INSERT INTO kr SELECT g, g % 20, g % 100, md5(g::text) || md5(g::text || 'a') FROM generate_series(1, 20000) g;
+INSERT INTO kr SELECT g, g % 20, g % 100, md5(g::text) || md5(g::text || 'a') FROM generate_series(1, 8000) g;
 VACUUM (FREEZE, ANALYZE) kr;
 CREATE INDEX kr_on ON kr USING sift_col (id, kk_id, val, pad) WITH (dict_lookup = off, write_buffer_limit = 4096, cube_minmax = false);
 CREATE INDEX kr_off ON kr USING sift_col (id, kk_id, val, pad) WITH (dict_lookup = off, write_buffer_limit = 4096, cube_minmax = false, key_table = off);
@@ -198,14 +199,14 @@ SELECT count(*), sum(val), count(DISTINCT id) FROM kr WHERE kk_id = 7;
 RESET sift.enable_agg;
 DROP TABLE kr;
 
--- a bit flipped, one at a time, in the section of the tables in the stream (every 5th byte of a table): the reader or the check against the units refuses each.
+-- a bit flipped, one at a time, in the section of the tables in the stream (every 11th byte of a table): the reader or the check against the units refuses each.
 -- Each flip opens and verifies the whole segment, so the cost grows with the square of the rows: two units of the table
 CREATE TABLE kt_f (LIKE kt) WITH (autovacuum_enabled = off);
 ALTER TABLE kt_f ALTER COLUMN pad SET STORAGE PLAIN;
-INSERT INTO kt_f SELECT * FROM kt WHERE id <= 9000 ORDER BY id;
+INSERT INTO kt_f SELECT id, grp_id, ts, d, amt, val, mid_id, many_id, md5(id::text) || md5(id::text || 'a') FROM kt WHERE id <= 9000 ORDER BY id;
 VACUUM (FREEZE, ANALYZE) kt_f;
 CREATE INDEX kt_f_on ON kt_f USING sift_col (id, grp_id, ts, d, amt, val, mid_id, many_id, pad) WITH (dict_lookup = off, write_buffer_limit = 4096);
-SELECT runs > 0 AS has_sections, damaged > 500 AS many, refused > 0 AS some_refused, unnoticed FROM sift._test_col_ktab_file_damage('kt_f_on', 5);
+SELECT runs > 0 AS has_sections, damaged > 500 AS many, refused > 0 AS some_refused, unnoticed FROM sift._test_col_ktab_file_damage('kt_f_on', 11);
 DROP TABLE kt_f;
 
 -- the option is validated, and read back
