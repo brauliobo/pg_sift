@@ -74,6 +74,7 @@ SELECT :'excluded'::jsonb->>'Custom Plan Provider' = 'Sift Scope Summary'
 	AND pg_temp.buffers(:'excluded') <= 2 * pg_temp.buffers(:'plain')
 	AND pg_temp.same(:'excl_sql') AS exclusion_summary;
 
+SELECT pg_temp.plan_of(:'month_sql') AS warm \gset
 SELECT pg_temp.plan_of(:'month_sql') AS monthly \gset
 SELECT :'monthly'::jsonb->>'Scope Source' = 'Stored summary'
 	AND (:'monthly'::jsonb->>'Stored Summaries Read')::int >= 1
