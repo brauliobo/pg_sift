@@ -98,6 +98,8 @@ sift_f2_build_stage_merge(SiftF2Build *bs, pg_atomic_uint32 *next_part)
 		sift_f2_stage_merge_parallel(bs->stage, bs, next_part);
 	else
 		sift_f2_stage_merge_serial(bs->stage, bs);
+	if (bs->fuse != NULL)
+		sift_f2_scope_fuse_flush(bs->fuse);
 }
 
 void
@@ -224,7 +226,7 @@ sift_f2_build_fuse_begin(SiftF2Build *bs)
 	if (cut.epoch_kind != SIFT_EPOCH_NONE && sift_epoch_cut_splits(&cut, &bs->f->spec))
 		return;
 	if (bs->fuse == NULL && sift_f2_scoped(bs->index) && !IsBinaryUpgrade)
-		bs->fuse = sift_f2_scope_fuse_begin(bs->heap, bs->index, bs->ranges);
+		bs->fuse = sift_f2_scope_fuse_begin(bs->heap, bs->index, bs->ranges, Max(bs->nparticipants, 1));
 }
 
 SiftF2ScopeFuse *
@@ -239,9 +241,9 @@ sift_f2_build_fuse_decide(SiftF2Build *bs, const SiftBuildSharedCodecs *sc, int 
 }
 
 void
-sift_f2_build_fuse_attach(SiftF2Build *bs, void *at, FileSet *fs)
+sift_f2_build_fuse_attach(SiftF2Build *bs, void *at, FileSet *fs, int who)
 {
-	bs->fuse = sift_f2_scope_fuse_attach(bs->heap, bs->index, at, fs);
+	bs->fuse = sift_f2_scope_fuse_attach(bs->heap, bs->index, at, fs, who);
 }
 
 void

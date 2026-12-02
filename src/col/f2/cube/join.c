@@ -18,13 +18,13 @@
 static inline uint32
 src_map_gidx(const SiftJoinSrc *s, uint32 gidx)
 {
-	return gidx + s->gidx_shift;
+	return sift_src_map_gidx(s->part_gidx_map, s->npart_gidx_map, s->gidx_shift, gidx);
 }
 
 static inline bool
 src_needs_ref_rewrite(const SiftJoinSrc *s, const SiftScopeL1Node *nd)
 {
-	return s->gidx_shift != 0 || (s->slice_base != 0 && (nd->flags & SIFT_L1_HAS_IMPURE));
+	return s->gidx_shift != 0 || s->part_gidx_map != NULL || (s->slice_base != 0 && (nd->flags & SIFT_L1_HAS_IMPURE));
 }
 
 static inline bool

@@ -53,7 +53,8 @@ merge_slices(const SiftScopeMergeJob *job, uint64 pool_limit, uint32 *base, Merg
 				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("scope summary level-0 slice pool exceeds 4 GiB offset limit"),
 								errhint("Use fewer keys per member or cluster the scope.")));
 			e.cube_off = (uint32) (l0->pool.len - e.cube_len);
-			e.global_granule_idx += job->src[s].gidx_shift;
+			e.global_granule_idx = sift_src_map_gidx(job->src[s].part_gidx_map, job->src[s].npart_gidx_map,
+													 job->src[s].gidx_shift, e.global_granule_idx);
 			l0->entries[l0->n++] = e;
 		}
 	}
@@ -102,14 +103,16 @@ merge_keys(const SiftScopeMergeJob *job, const uint32 *slice_base, bool wide, Si
 			const SiftScopeMeta *m = job->src[s].meta;
 			const SiftScopeL2Root *r = cursor[s] < m->hdr.nkeys ? sift_scope_root_at(m, cursor[s], &rbuf[s]) : NULL;
 
-			js[s] = (SiftJoinSrc) {.meta = m,.gidx_shift = job->src[s].gidx_shift,.slice_base = slice_base[s]};
+			js[s] = (SiftJoinSrc) {.meta = m,.gidx_shift = job->src[s].gidx_shift,
+				.part_gidx_map = job->src[s].part_gidx_map,.npart_gidx_map = job->src[s].npart_gidx_map,
+				.slice_base = slice_base[s]};
 			if (r == NULL || r->scope_key != key)
 				continue;
 			js[s].root = r;
 			only = s;
 			nhave++;
 		}
-		if (nhave == 1 && js[only].gidx_shift == 0)
+		if (nhave == 1 && js[only].gidx_shift == 0 && js[only].part_gidx_map == NULL)
 			copy_key(&js[only], cursor[only], &recs[nrecs++]);
 		else if (nhave > 0 && sift_join_key(job->spec, key, js, job->nsrc, depth, m0->ntopk_rings, wide, true, &recs[nrecs]))
 			nrecs++;

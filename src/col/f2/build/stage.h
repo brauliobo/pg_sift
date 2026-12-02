@@ -124,7 +124,7 @@ extern void sift_f2_stage_end(SiftF2Stage *st);
 struct SiftF2ScopeFuse;
 extern void sift_f2_build_fuse_begin(SiftF2Build *bs);
 extern struct SiftF2ScopeFuse *sift_f2_build_fuse_decide(SiftF2Build *bs, const SiftBuildSharedCodecs *sc, int nparticipants);
-extern void sift_f2_build_fuse_attach(SiftF2Build *bs, void *at, FileSet *fs);
+extern void sift_f2_build_fuse_attach(SiftF2Build *bs, void *at, FileSet *fs, int who);
 extern void sift_f2_build_fuse_end(SiftF2Build *bs, bool leader, bool concurrent);
 extern bool sift_f2_build_scopes_fused(const SiftF2Build *bs);
 extern void sift_f2_build_record_part(SiftF2Build *bs, int range, const SiftPartDesc *desc,

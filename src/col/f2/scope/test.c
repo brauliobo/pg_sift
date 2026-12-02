@@ -105,7 +105,7 @@ sift_test_f2_scope_info(PG_FUNCTION_ARGS)
 
 	if (sc == NULL)
 		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("index \"%s\" has no summary for scope %d", RelationGetRelationName(rel), PG_GETARG_INT32(1))));
-	t = cstring_to_text(psprintf("keys=%u parts=%u granules=%llu flags=%x rings=%u bytes=%llu refreshes=%d/%d/%d combined=%d prebuilt=%d/%d/%d parallel=%d workers=%d fused=%d declined=%d reread_granules=%lld sections=l0:%llu l1:%llu topk:%llu monthmap:%llu l2:%llu keydir:%llu dict:%llu route:%llu",
+	t = cstring_to_text(psprintf("keys=%u parts=%u granules=%llu flags=%x rings=%u bytes=%llu refreshes=%d/%d/%d combined=%d prebuilt=%d/%d/%d parallel=%d workers=%d fused=%d declined=%d reread_granules=%lld fused_sources=%d merge_peak_bytes=%lld sections=l0:%llu l1:%llu topk:%llu monthmap:%llu l2:%llu keydir:%llu dict:%llu route:%llu",
 								 sc->meta.hdr.nkeys, sc->meta.hdr.nparts,
 								 (unsigned long long) sc->meta.hdr.total_granules, sc->meta.hdr.flags, sc->meta.ntopk_rings, (unsigned long long) sc->meta.len,
 								 sift_f2_scope_refreshes.full, sift_f2_scope_refreshes.parts, sift_f2_scope_refreshes.dirty, sift_f2_scope_refreshes.combined,
@@ -113,6 +113,7 @@ sift_test_f2_scope_info(PG_FUNCTION_ARGS)
 								 sift_f2_scope_refreshes.par_built, sift_f2_scope_refreshes.par_workers,
 								 sift_f2_scope_refreshes.fused, sift_f2_scope_refreshes.fused_declined,
 								 (long long) sift_f2_scope_refreshes.reread_granules,
+								 sift_f2_scope_refreshes.fused_sources, (long long) sift_f2_scope_refreshes.merge_peak_bytes,
 								 (unsigned long long) sc->meta.l0.len, (unsigned long long) sc->meta.l1.len, (unsigned long long) sc->meta.topk.len,
 								 (unsigned long long) sc->meta.monthmap.len, (unsigned long long) sc->meta.l2.len, (unsigned long long) sc->meta.keydir.len,
 								 (unsigned long long) sc->meta.dict.len, (unsigned long long) sc->meta.ent_route.len));
