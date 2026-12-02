@@ -303,7 +303,7 @@ get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCu
 		{
 			a->shape.bin_meas |= 1U << m;
 			for (int b = 0; b < 5; b++)
-				l->bin_n[b] = (uint32) wire_get_var(&c);
+				l->bin_n[b] = wire_get_var(&c);
 		}
 	}
 	for (uint32 i = 0; i < s.ndims + s.nrollups && !c.bad; i++)

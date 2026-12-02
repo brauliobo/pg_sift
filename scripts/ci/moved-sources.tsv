@@ -1152,3 +1152,4 @@ src/col/f2/build/stage_cursor.c	src/col/f2/build/stage_slice.c
 src/col/f2/build/loser.c	src/col/f2/build/stage.c	
 src/col/f2/part/preferred.c	src/col/f2/part/format.c	
 src/col/f2/build/stats_test.c	src/col/f2/build/build.c	
+src/col/f2/scope/chunk_pack.c	src/col/f2/scope/chunk_tree.c	

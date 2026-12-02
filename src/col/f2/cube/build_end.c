@@ -7,6 +7,7 @@
 #include "core/host.h"
 
 #include "core/cmp.h"
+#include "core/memtrack.h"
 #include "col/f2/cube/build_int.h"
 
 static int
@@ -33,14 +34,19 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	bool		wide = b->total_granules > SIFT_TOPK_COMPACT_GRANS;
 	bool		has_time = b->spec.time_leaf >= 0;
 	MemoryContext old = MemoryContextSwitchTo(b->mcxt);
-	StringInfoData em_buf = {0};
+	SiftScopePool em_pool = {0};
+	bool		have_em_pool = false;
+	Size		recs_bytes;
 
 	for (uint32 i = 0; i < b->pm->nkeys; i++)
 		if (b->acc[i] != NULL && b->acc[i]->nrefs > 0)
 			sift_sbld_flush_l1(b, b->acc[i], true);
 	qsort(b->nodes, b->nnodes, sizeof(NodeRec), node_cmp);
 	l1_sec = sift_scpool_section(&b->l1pool);
-	recs = palloc0(sizeof(*recs) * Max(b->nactive, 1));
+	recs_bytes = (Size) sizeof(*recs) * Max(b->nactive, 1);
+	/* check-memory: allow key record array follows active scope keys of one build */
+	recs = MemoryContextAllocHuge(CurrentMemoryContext, recs_bytes);
+	memset(recs, 0, recs_bytes);
 	for (uint32 i = 0; i < b->pm->nkeys; i++)
 	{
 		KeyAcc	   *k = b->acc[i];
@@ -96,13 +102,13 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 			sift_syear_from_months(r->l2_years, b->spec.shape, &k->l2_months);
 			r->l2_days = &k->l2_days;
 		}
-		if (k->has_excl && k->excl_all.row_count > 0)
+		if (k->excl != NULL && k->excl->all.row_count > 0)
 		{
-			r->has_excl = true;
-			r->excl_all = k->excl_all;
-			r->excl_months = k->excl_months;
-			r->excl_days = k->excl_days;
-			sift_syear_from_months(&r->excl_years, b->spec.shape, &k->excl_months);
+			r->excl = palloc0(sizeof(SiftKeyExcl));
+			r->excl->all = k->excl->all;
+			r->excl->months = k->excl->months;
+			r->excl->days = k->excl->days;
+			sift_syear_from_months(&r->excl->years, b->spec.shape, &k->excl->months);
 		}
 		{
 			bool		any = false;
@@ -115,7 +121,8 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 
 				initStringInfo(&slot);
 				sift_rings_write(k->ring, b->nrings, 0, wide, &slot, &r->root);
-				sift_rings_excl_masks(k->ring, b->nrings, r->ring_excl_mask);
+				if (r->excl != NULL)
+					sift_rings_excl_masks(k->ring, b->nrings, r->excl->ring_excl_mask);
 				r->topk = slot.data;
 				r->topk_wide = wide;
 			}
@@ -176,8 +183,19 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	em.ndims_meta = b->spec.shape.ndims;
 	em.rollup_def = b->spec.shape.rollup;
 	em.nrollups_meta = b->spec.shape.nrollups;
-	if (b->em != NULL && sift_em_finish(b->em, &em_buf))
-		em.entity_month = (SiftScopeSection) {.p = em_buf.data, .len = em_buf.len};
+	if (b->em != NULL)
+	{
+		uint64		em_limit = b->spec.pool_limit != 0 ? b->spec.pool_limit :
+			sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
+		SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = &em_pool};
+
+		sift_scpool_init(&em_pool, b->mcxt, em_limit);
+		have_em_pool = true;
+		if (sift_em_finish(b->em, &em_wr))
+			em.entity_month = sift_scpool_section(&em_pool);
+		else
+			em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+	}
 	else
 		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	em.parts = b->parts;
@@ -188,8 +206,8 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	em.dict_src = &b->dict;
 	MemoryContextSwitchTo(old);
 	sift_emit_object(out, b->spec.output, &em, recs, nrecs);
-	if (em_buf.data != NULL)
-		pfree(em_buf.data);
+	if (have_em_pool)
+		sift_scpool_close(&em_pool);
 	sift_scpool_close(&b->l0pool);
 	sift_scpool_close(&b->l1pool);
 	if (stats != NULL)

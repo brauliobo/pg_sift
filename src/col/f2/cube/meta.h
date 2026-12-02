@@ -182,7 +182,7 @@ typedef struct SiftScopeLeafAgg
 	double		sum_f;
 	SiftCI128	sum;
 	SiftCI128	sumsq;
-	uint32		bin_n[5];
+	uint64		bin_n[5];
 } SiftScopeLeafAgg;
 
 typedef struct SiftScopeGroupM
@@ -268,7 +268,7 @@ typedef struct SiftScopeDayTable
 	uint32		last;
 	bool		unsorted;
 	SiftScopeShape shape;
-	uint16	   *ht;
+	uint32	   *ht;
 	uint32		ht_cap;
 	Size		bytes;
 	SiftScopeDayEntry *e;
@@ -300,7 +300,7 @@ typedef struct SiftScopeMonthTable
 	uint32		cap;
 	uint32		last;			/* the entry the last get hit */
 	bool		unsorted;		/* e is append-only and indexed by ht until sift_smonth_sort */
-	uint16	   *ht;
+	uint32	   *ht;
 	uint32		ht_cap;
 	Size		bytes;			/* sift_smonth_bytes, kept as cubes are added to and merged in */
 	SiftScopeMonthEntry *e;		/* ascending month_id unless unsorted: read it in order after sift_smonth_sort */

@@ -40,11 +40,21 @@ buffile_read_cb(void *arg, uint64 off, uint64 len, void *dst)
 	sift_f2_scope_file_read(arg, off, len, dst);
 }
 
+void
+sift_f2_scope_file_seek(BufFile *file, uint64 off)
+{
+	int64		blk = (int64) (off / BLCKSZ);
+	off_t		rem = (off_t) (off % BLCKSZ);
+
+	if (BufFileSeekBlock(file, blk) != 0 ||
+		(rem != 0 && BufFileSeek(file, 0, rem, SEEK_CUR) != 0))
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in scope summary file: %m")));
+}
+
 static void
 buffile_write_at(void *arg, uint64 off, const void *bytes, uint64 n)
 {
-	if (BufFileSeek(arg, 0, off, SEEK_SET) != 0)
-		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in scope summary file: %m")));
+	sift_f2_scope_file_seek(arg, off);
 	BufFileWrite(arg, bytes, (Size) n);
 }
 
@@ -63,8 +73,7 @@ sift_f2_scope_file_read(void *arg, uint64 off, uint64 len, char *out)
 {
 	BufFile    *file = arg;
 
-	if (BufFileSeek(file, 0, off, SEEK_SET) != 0)
-		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in scope summary file: %m")));
+	sift_f2_scope_file_seek(file, off);
 	BufFileReadExact(file, out, len);
 }
 

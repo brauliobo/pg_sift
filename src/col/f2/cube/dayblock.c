@@ -377,14 +377,14 @@ sift_sday_merge(SiftScopeDayTable *dst, SiftScopeShape shape, const SiftScopeDay
 Size
 sift_sday_bytes(const SiftScopeDayTable *t)
 {
-	return t->bytes + (Size) t->ht_cap * sizeof(uint16);
+	return t->bytes + (Size) t->ht_cap * sizeof(*t->ht);
 }
 
 Size
 sift_sday_bytes_sum(const SiftScopeDayTable *t)
 {
 	return (Size) t->cap * (sizeof(*t->e) + (Size) t->shape.nmeas * sizeof(SiftScopeLeafAgg)) +
-		(Size) t->ht_cap * sizeof(uint16);
+		(Size) t->ht_cap * sizeof(*t->ht);
 }
 
 void
@@ -469,7 +469,7 @@ sift_sday_write_cube(const SiftScopeDayTable *t, uint32 idx, StringInfo out)
 /* Pack all days in [start, start + nentries) belonging to (key_ord, month_id) into 1 LZ4 DayBlock */
 void
 sift_dayblock_pack_month(uint32 key_ord, int32 month_id, const SiftScopeDayTable *dt, uint32 start, uint32 nentries,
-						 StringInfo payload, SiftScopeDayBlockEntry *out)
+						 SiftScopeWrite *out, uint64 base, SiftScopeDayBlockEntry *entry)
 {
 	const int32 mstart_day = sift_scope_day_of(sift_scope_month_start(month_id));
 	StringInfoData raw;
@@ -492,12 +492,12 @@ sift_dayblock_pack_month(uint32 key_ord, int32 month_id, const SiftScopeDayTable
 		appendBinaryStringInfo(&raw, cb.data, cb.len);
 		pfree(cb.data);
 	}
-	*out = (SiftScopeDayBlockEntry) {
+	*entry = (SiftScopeDayBlockEntry) {
 		.key_ord = key_ord,
 		.month_id = month_id,
 		.day_mask = mask,
-		.off = payload->len,
-		.raw_len = raw.len
+		.off = out->len - base,
+		.raw_len = (uint32) raw.len
 	};
 	if (raw.len >= 128 && sift_colz_available(SIFT_CC_ALG_LZ4))
 	{
@@ -508,14 +508,14 @@ sift_dayblock_pack_month(uint32 key_ord, int32 month_id, const SiftScopeDayTable
 	}
 	if (clen > 0 && clen < (Size) raw.len)
 	{
-		out->flags = SIFT_DAYBLOCK_LZ4;
-		out->len = (uint32) clen;
-		appendBinaryStringInfo(payload, packed, (int) clen);
+		entry->flags = SIFT_DAYBLOCK_LZ4;
+		entry->len = (uint32) clen;
+		sift_scope_write(out, packed, (uint64) clen);
 	}
 	else
 	{
-		out->len = raw.len;
-		appendBinaryStringInfo(payload, raw.data, raw.len);
+		entry->len = (uint32) raw.len;
+		sift_scope_write(out, raw.data, (uint64) raw.len);
 	}
 	if (packed != NULL)
 		pfree(packed);

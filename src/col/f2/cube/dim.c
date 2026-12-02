@@ -292,35 +292,39 @@ id_hash(int32 id)
 }
 
 void
-sift_idix_rebuild(uint16 **ht, uint32 *cap, const void *base, Size stride, uint32 n)
+sift_idix_rebuild(uint32 **ht, uint32 *cap, const void *base, Size stride, uint32 n)
 {
-	uint32		c = SDIM_HT_MIN;
+	uint64		c = SDIM_HT_MIN;
 
-	while (c < n * 2)
+	while (c < (uint64) n * 2)
 		c *= 2;
+	if (c > UINT32_MAX || c > MaxAllocSize / sizeof(uint32))
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("scope summary time index exceeds size limit"),
+						errhint("Use fewer distinct days or months per scope key.")));
 	if (*ht != NULL)
 		pfree(*ht);
-	*ht = palloc0((Size) c * sizeof(uint16));
-	*cap = c;
+	*ht = palloc0((Size) c * sizeof(uint32));
+	*cap = (uint32) c;
 	for (uint32 i = 0; i < n; i++)
 		sift_idix_note(*ht, *cap, base, stride, i);
 }
 
 void
-sift_idix_note(uint16 *ht, uint32 cap, const void *base, Size stride, uint32 slot)
+sift_idix_note(uint32 *ht, uint32 cap, const void *base, Size stride, uint32 slot)
 {
-	uint32		at = id_hash(*(const int32 *) ((const char *) base + slot * stride)) & (cap - 1);
+	uint32		at = id_hash(*(const int32 *) ((const char *) base + (Size) slot * stride)) & (cap - 1);
 
 	while (ht[at] != 0)
 		at = (at + 1) & (cap - 1);
-	ht[at] = (uint16) (slot + 1);
+	ht[at] = slot + 1;
 }
 
 int32
-sift_idix_find(const uint16 *ht, uint32 cap, const void *base, Size stride, int32 id)
+sift_idix_find(const uint32 *ht, uint32 cap, const void *base, Size stride, int32 id)
 {
 	for (uint32 at = id_hash(id) & (cap - 1); ht[at] != 0; at = (at + 1) & (cap - 1))
 		if (*(const int32 *) ((const char *) base + (Size) (ht[at] - 1) * stride) == id)
-			return ht[at] - 1;
+			return (int32) (ht[at] - 1);
 	return -1;
 }

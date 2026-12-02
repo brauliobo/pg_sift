@@ -4,6 +4,7 @@
  */
 /* check-memory: allow-allocs the arrays follow the keys of the pair map and the month cubes of one build, which the budget bounds */
 #include "core/host.h"
+#include "storage/fd.h"
 
 #include "col/f2/cube/build_int.h"
 
@@ -45,19 +46,28 @@ ring_bytes(const SiftScopeBuild *b, const KeyAcc *k)
 
 	for (uint32 q = 0; q < b->nrings; q++)
 		n += (Size) k->ring[q].cap * sizeof(SiftScopeNewest);
-	n += (Size) k->mmap.cap * sizeof(SiftMonthMapEntry) + (Size) k->mmap.ht_cap * sizeof(uint16);
+	n += (Size) k->mmap.cap * sizeof(SiftMonthMapEntry) + (Size) k->mmap.ht_cap * sizeof(*k->mmap.ht);
 	for (uint32 i = 0; i < k->mmap.n; i++)
 		n += (Size) k->mmap.e[i].cap * sizeof(uint32);
 	return n;
+}
+
+static Size
+excl_acc_bytes(const KeyExclAcc *e)
+{
+	if (e == NULL)
+		return 0;
+	return sizeof(*e) - sizeof(e->all) + sift_scube_bytes(&e->all) +
+		sift_smonth_bytes(&e->months) + sift_sday_bytes(&e->days);
 }
 
 /* Brings the bytes the build counts for a key, the heaps of open nodes and the list of keys with month cubes in memory up to what the key holds now */
 void
 sift_sbld_account(SiftScopeBuild *b, KeyAcc *k)
 {
-	Size		base = sizeof(*k) + ring_bytes(b, k) + sift_scube_bytes(&k->l2_all) - sizeof(k->l2_all) +
-					(k->has_excl ? sift_scube_bytes(&k->excl_all) + sift_smonth_bytes(&k->excl_months) + sift_sday_bytes(&k->excl_days) : 0),
-				open = (sift_scube_bytes(&k->l1_all) - sizeof(k->l1_all)) + sift_smonth_bytes(&k->l1_months) + sift_sday_bytes(&k->l1_days) + (Size) k->capmembers * sizeof(int64),
+	Size		base = sizeof(*k) + ring_bytes(b, k) + sift_scube_bytes(&k->l2_all) - sizeof(k->l2_all) + excl_acc_bytes(k->excl),
+				open = (sift_scube_bytes(&k->l1_all) - sizeof(k->l1_all)) + sift_smonth_bytes(&k->l1_months) + sift_sday_bytes(&k->l1_days) +
+					(Size) k->capmembers * sizeof(int64) + excl_acc_bytes(k->l1_excl),
 				l2m = sift_smonth_bytes(&k->l2_months) + sift_sday_bytes(&k->l2_days);
 
 	b->live = b->live + base + open + l2m - k->est_base - k->est_open - k->est_l2m;
@@ -154,6 +164,9 @@ spill_l2(SiftScopeBuild *b, KeyAcc *k)
 	uint32		ntotal = h.nmonths + h.ndays;
 	uint32	   *dir;
 
+	if (temp_file_limit == 0)
+		return;
+
 	sift_smonth_sort(&k->l2_months);
 	sift_sday_sort(&k->l2_days);
 	initStringInfo(&cubes);
@@ -199,10 +212,11 @@ spill_l2(SiftScopeBuild *b, KeyAcc *k)
 void
 sift_sbld_evict_if_over(SiftScopeBuild *b)
 {
+	const bool	can_spill = temp_file_limit != 0;
 	Size		l2m_budget = b->budget / 4;
 	Size		open_budget;
 
-	while (b->l2m_live > l2m_budget && b->lru_tail != NULL)
+	while (can_spill && b->l2m_live > l2m_budget && b->lru_tail != NULL)
 		spill_l2(b, b->lru_tail);
 	open_budget = b->l2m_live < l2m_budget ? (b->budget * 3 / 4) - b->l2m_live : b->budget / 2;
 	while (b->open_live > open_budget)
@@ -216,7 +230,7 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 		sift_sbld_flush_l1(b, b->acc[ord], true);
 		sift_sbld_account(b, b->acc[ord]);
 		b->stats.evictions++;
-		while (b->l2m_live > l2m_budget && b->lru_tail != NULL)
+		while (can_spill && b->l2m_live > l2m_budget && b->lru_tail != NULL)
 			spill_l2(b, b->lru_tail);
 		open_budget = b->l2m_live < l2m_budget ? (b->budget * 3 / 4) - b->l2m_live : b->budget / 2;
 	}

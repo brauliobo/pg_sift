@@ -146,7 +146,11 @@ sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all
 	sift_scube_write(blk, all);
 	root->all_cube_len = blk->len - root->all_cube_off;
 	sift_smonth_sort(months);
-	root->nmonths = months->n;
+	if (months->n > UINT16_MAX)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("scope summary month count %u exceeds %u limit", months->n, UINT16_MAX),
+						errhint("Narrow the timestamp range per scope key.")));
+	root->nmonths = (uint16) months->n;
 	if (months->n > 0)
 		cells = palloc(sizeof(*cells) * months->n);
 	for (uint32 i = 0; i < months->n; i++)
@@ -170,8 +174,8 @@ write_flat(void *arg, const void *bytes, uint64 n)
 	appendBinaryStringInfo(arg, bytes, n);
 }
 
-static void
-stream_range(SiftScopeWrite *out, const SiftScopeSection *section, uint64 off, uint64 len)
+void
+sift_scope_stream_range(SiftScopeWrite *out, const SiftScopeSection *section, uint64 off, uint64 len)
 {
 	if (section->p != NULL)
 	{
@@ -205,7 +209,7 @@ emit_block(SiftScopeWrite *out, const char *p, const SiftScopeSection *section, 
 
 	if (p == NULL && (nmonths == 0 || delta == 0))
 	{
-		stream_range(out, section, lo, len);
+		sift_scope_stream_range(out, section, lo, len);
 		return;
 	}
 	bytes = p != NULL ? p : sift_scope_bytes_view(section, lo, len, &owned);
@@ -271,7 +275,7 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 		if (em->l0_entries[i].cube_len > 0)
 			SIFT_INVARIANT(sift_scope_bytes_fit(&em->l0, em->l0_entries[i].cube_off, em->l0_entries[i].cube_len),
 						   "scope object: level-0 slice outside pool");
-	stream_range(out, &em->l0, 0, em->l0.len);
+	sift_scope_stream_range(out, &em->l0, 0, em->l0.len);
 	sift_scope_write_pad(out);
 	if (em->l0_nentries > 0)
 		sift_scope_write(out, (char *) em->l0_entries, (uint64) em->l0_nentries * sizeof(SiftScopeL0SliceEntry));
@@ -429,21 +433,6 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 		end_section(out, dir, &nsec, s);
 	}
 
-	s = begin_section(out, dir, &nsec, SEC_SCOPE_DICT);
-	if (em->dict_src != NULL)
-	{
-		bool		dict64 = false;
-
-		sift_sdict_write_stream(out, em->dict_src, &dict64);
-		if (dict64)
-			hdr.flags |= SIFT_SMETA_DICT64;
-		else
-			hdr.flags &= ~SIFT_SMETA_DICT64;
-	}
-	else
-		stream_range(out, &em->dict, 0, em->dict.len);
-	end_section(out, dir, &nsec, s);
-
 	if (em->map_meas != NULL && em->map_meas->n > 0)
 	{
 		StringInfoData maps;
@@ -456,6 +445,17 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 		pfree(maps.data);
 		end_section(out, dir, &nsec, s);
 	}
+	if (em->dict_src != NULL)
+	{
+		uint64		total = 0;
+
+		for (uint32 i = 0; i < em->dict_src->n; i++)
+			total += em->dict_src->len[i];
+		if (total > UINT32_MAX)
+			hdr.flags |= SIFT_SMETA_DICT64;
+		else
+			hdr.flags &= ~SIFT_SMETA_DICT64;
+	}
 	hdr.magic = SIFT_SCOPE_META_MAGIC;
 	hdr.version = SIFT_SCOPE_META_VER;
 	hdr.nkeys = nrecs;
@@ -466,10 +466,23 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 	sift_scope_write(out, (char *) em->parts, (uint64) hdr.nparts * sizeof(SiftScopePartMapEntry));
 	end_section(out, dir, &nsec, s);
 
+	/* SEC_SCOPE_DICT sits after SEC_SCOPE_HDR so chunk_tree packs it in its own sub-chunked section outside hot_hdr */
+	s = begin_section(out, dir, &nsec, SEC_SCOPE_DICT);
+	if (em->dict_src != NULL)
+	{
+		bool		dict64 = false;
+
+		sift_sdict_write_stream(out, em->dict_src, &dict64);
+		SIFT_INVARIANT(dict64 == ((hdr.flags & SIFT_SMETA_DICT64) != 0), "scope object: dictionary width mismatch");
+	}
+	else
+		sift_scope_stream_range(out, &em->dict, 0, em->dict.len);
+	end_section(out, dir, &nsec, s);
+
 	if ((hdr.flags & SIFT_SMETA_ENTITY_MONTH) && em->entity_month.len > 0)
 	{
 		s = begin_section(out, dir, &nsec, SEC_SCOPE_ENTITY_MONTH);
-		stream_range(out, &em->entity_month, 0, em->entity_month.len);
+		sift_scope_stream_range(out, &em->entity_month, 0, em->entity_month.len);
 		end_section(out, dir, &nsec, s);
 	}
 

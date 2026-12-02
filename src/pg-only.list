@@ -410,6 +410,7 @@ col/f2/scope/added.c
 col/f2/scope/build.c
 col/f2/scope/build_int.h
 col/f2/scope/cells.c
+col/f2/scope/chunk_pack.c
 col/f2/scope/chunk_tree.c
 col/f2/scope/chunk_tree.h
 col/f2/scope/cur.c

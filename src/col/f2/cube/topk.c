@@ -262,11 +262,19 @@ sift_mmap_free(SiftMonthMapAcc *a)
 void
 sift_mmap_write(SiftMonthMapAcc *a, uint32 ngranules, const uint32 *remap, StringInfo out)
 {
-	SiftScopeMonthMapHeader h = {ngranules, (uint16) a->n, 0};
+	SiftScopeMonthMapHeader h;
 	uint32		bitset_bytes = (ngranules + 7) / 8;
-	SiftScopeMonthBucket *b = palloc0(sizeof(*b) * Max(a->n, 1));
+	SiftScopeMonthBucket *b;
 	int			start = out->len;
-	uint64		data = sizeof(h) + (uint64) a->n * sizeof(SiftScopeMonthBucket);
+	uint64		data;
+
+	if (a->n > UINT16_MAX)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("scope monthmap month count %u exceeds %u limit", a->n, UINT16_MAX),
+						errhint("Narrow the timestamp range per scope key.")));
+	h = (SiftScopeMonthMapHeader) {ngranules, (uint16) a->n, 0};
+	b = palloc0(sizeof(*b) * Max(a->n, 1));
+	data = sizeof(h) + (uint64) a->n * sizeof(SiftScopeMonthBucket);
 
 	if (a->unsorted)
 	{

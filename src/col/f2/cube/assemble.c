@@ -103,12 +103,6 @@ ranked_ref(void *arg, SiftScopeGranRef ref)
  * 3. The refresh
  * ------------------------------------------------------------------------- */
 
-static void
-pool_write_append(void *arg, const void *bytes, uint64 len)
-{
-	sift_scpool_append(arg, bytes, len);
-}
-
 void
 sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats)
 {
@@ -182,7 +176,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	if (own_scratch)
 	{
 		sift_scpool_init(&scratch_pool, CurrentMemoryContext, pool_inline);
-		scratch_out = (SiftScopeWrite) {.append = pool_write_append, .arg = &scratch_pool, .read = sift_scpool_read};
+		scratch_out = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &scratch_pool, .read = sift_scpool_read};
 		bs.output = &scratch_out;
 	}
 	else
@@ -197,7 +191,13 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	const SiftScopeSection rebuilt = {.len = bs.output->len, .read = bs.output->read, .arg = bs.output->arg};
 	SIFT_INVARIANT(sift_scope_meta_open_range(&fresh, &rebuilt, 0), "scope refresh: the rebuilt nodes do not open");
 
-	recs = palloc(sizeof(*recs) * Max(old->hdr.nkeys + fresh.hdr.nkeys, 1));
+	{
+		Size		recs_bytes = (Size) sizeof(*recs) * Max((Size) old->hdr.nkeys + fresh.hdr.nkeys, 1);
+
+		/* check-memory: allow key record array follows old and rebuilt keys of one summary */
+		recs = MemoryContextAllocHuge(CurrentMemoryContext, recs_bytes);
+		memset(recs, 0, recs_bytes);
+	}
 	while (ik < old->hdr.nkeys || ip < job->nplans)
 	{
 		const SiftScopeL2Root *o = ik < old->hdr.nkeys ? sift_scope_root_at(old, ik, &(SiftScopeL2Root) {0}) : NULL;
@@ -297,7 +297,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		em.route_max_gen = job->max_part_gen;
 	}
 	{
-		StringInfoData em_buf = {0};
+		SiftScopePool em_pool = {0};
+		bool		have_em_pool = false;
 
 		if (old->hdr.flags & SIFT_SMETA_ENTITY_MONTH)
 		{
@@ -307,8 +308,14 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 			{
 				if (fresh.entity_month.len > 0 && old->entity_month.len > 0)
 				{
-					sift_em_merge_sections(&old->entity_month, &fresh.entity_month, &em_buf);
-					em.entity_month = (SiftScopeSection) {.p = em_buf.data, .len = em_buf.len};
+					const SiftScopeSection em_secs[2] = {old->entity_month, fresh.entity_month};
+					SiftScopeWrite em_wr;
+
+					sift_scpool_init(&em_pool, CurrentMemoryContext, pool_inline);
+					have_em_pool = true;
+					em_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &em_pool, .read = sift_scpool_read};
+					sift_em_merge_sections(em_secs, 2, &em_wr);
+					em.entity_month = sift_scpool_section(&em_pool);
 				}
 				else if (fresh.entity_month.len > 0)
 					em.entity_month = fresh.entity_month;
@@ -321,8 +328,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 				em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 		}
 		sift_emit_object(out, job->spec.output, &em, recs, nrecs);
-		if (em_buf.data != NULL)
-			pfree(em_buf.data);
+		if (have_em_pool)
+			sift_scpool_close(&em_pool);
 	}
 	sift_scpool_close(&pool);
 	sift_scope_meta_close(&fresh);

@@ -71,6 +71,7 @@ extern bool sift_f2_scope_blocks(Relation rel, int ord, SiftExtent **ext, int *n
 extern void sift_f2_scope_pack(const StringInfoData *obj, StringInfo out);
 struct BufFile;
 extern struct BufFile *sift_f2_scope_pack_file(struct BufFile *raw, uint64 len, uint64 *packed_len);
+extern void sift_f2_scope_file_seek(struct BufFile *file, uint64 off);
 extern void sift_f2_scope_file_read(void *arg, uint64 off, uint64 len, char *out);
 extern bool sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
 extern void sift_f2_scope_open_ref(Relation rel, const SiftManifestScopeRef *ref, SiftScopeMeta *m, uint32 flags);
