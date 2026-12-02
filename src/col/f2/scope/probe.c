@@ -372,13 +372,17 @@ sift_f2s_build_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 		 ? (uint64) rel->rd_rel->reltuples * 24ULL
 		 : (uint64) RelationGetNumberOfBlocks(rel) * 160ULL * 24ULL) <=
 		(uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1);
+	const bool	probes = sc->spec->joined == NULL && sift_f2s_mem_map(sc->mem) == NULL &&
+		sift_f2s_int_type(TupleDescAttr(rel->rd_att, member - 1)->atttypid) &&
+		sift_f2s_pair_types(TupleDescAttr(rel->rd_att, member - 1)->atttypid, TupleDescAttr(rel->rd_att, key - 1)->atttypid) &&
+		member_leads(btree, member);
 
-	if (sc->spec->joined != NULL || sift_f2s_mem_map(sc->mem) != NULL || !sift_f2s_int_type(TupleDescAttr(rel->rd_att, member - 1)->atttypid) ||
-		!sift_f2s_pair_types(TupleDescAttr(rel->rd_att, member - 1)->atttypid, TupleDescAttr(rel->rd_att, key - 1)->atttypid) ||
-		!member_leads(btree, member) || pair_fit_csr)
+	if (!probes || pair_fit_csr)
 	{
 		table_close(rel, NoLock);
-		return sift_f2s_load_pairs(heap, index, sc, snap, km, true);
+		pm = sift_f2s_load_pairs(heap, index, sc, snap, km, true);
+		pm->from_btree = probes;
+		return pm;
 	}
 	s = source_open(rel, btree, member, key, km, sift_scope_pairs_multiset(index, sc->spec), snap);
 	if (km != NULL)

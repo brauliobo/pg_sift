@@ -78,7 +78,7 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 		sift_mheap_init(&b->open, pm->nkeys, b->open_size);
 		sift_mheap_init(&b->open_small, pm->nkeys, b->open_size);
 		if (spec->flags & SIFT_SMETA_ENTITY_MONTH)
-			b->em = sift_em_begin(cx, spec->shape, b->budget / 4);
+			b->em = sift_em_begin(cx, spec->shape, b->budget / 4, spec->nrows);
 		MemoryContextSwitchTo(old);
 	}
 	sift_sdict_init(&b->dict, cx);

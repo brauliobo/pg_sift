@@ -493,7 +493,7 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 		end_section(out, dir, &nsec, s);
 	}
 
-	if (em->pairs != NULL && em->pairs->probe == NULL)
+	if (em->pairs != NULL && !em->pairs->from_btree)
 	{
 		s = begin_section(out, dir, &nsec, SEC_SCOPE_MEMBER_KEYS);
 		sift_ent_route_write_pairs(out, em->pairs, hdr.max_part_gen);

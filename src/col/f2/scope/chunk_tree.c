@@ -1,7 +1,7 @@
 /*
  * col/f2/scope/chunk_tree.c - Chunked/Page-Tree scope_meta with Hot/Cold Stream Split:
- *   - Hot Stream: 8 KiB page-aligned LZ4 (hot_hdr + 64..128 key-range Hot chunks)
- *   - Cold Stream: 64 KiB ZSTD-3 + byte-plane transposition (Cold chunks)
+ *   - Hot Stream: LZ4 hot_hdr, then ZSTD + byte-plane transposition key-range Hot chunks
+ *   - Cold Stream: ZSTD + byte-plane transposition key-range Cold chunks
  *   - Separate ent_route / member_keys chunk
  *   - Cross-query Hot LRU Cache (hot_cache.h)
  */
@@ -179,14 +179,17 @@ sift_scope_chunk_planes(char *to, const char *from, uint32 off, uint32 len,
 	return moved;
 }
 
-static void
-pad_align(SiftScopeWrite *out, uint64 align)
+/* Writes a chunk where a read of it touches the fewest pages: a chunk that fits a page never straddles two; returns its offset */
+static uint64
+write_chunk(SiftScopeWrite *out, const char *data, uint32 len)
 {
-	static const char zeros[BLCKSZ] = {0};
-	uint64		rem = out->len % align;
+	static const char zeros[SIFT_PAGE_PAYLOAD] = {0};
+	uint64		next = SIFT_PAYLOAD_BYTES(SIFT_PAYLOAD_PAGE(out->len) + 1);
 
-	if (rem != 0)
-		sift_scope_write(out, zeros, align - rem);
+	if (SIFT_PAYLOAD_PAGES(len) == 1 && SIFT_PAYLOAD_PAGE(out->len + len - 1) != SIFT_PAYLOAD_PAGE(out->len))
+		sift_scope_write(out, zeros, next - out->len);
+	sift_scope_write(out, data, len);
+	return out->len - len;
 }
 
 static void
@@ -216,7 +219,7 @@ zstd_unpack_range(Relation rel, const SiftPart *part, const char *blob, uint32 b
 				  uint64 base_off, uint32 raw_len, const ScopePlaneSpan *spans, uint32 nspans, char *dst)
 {
 	uint32		nsub;
-	const ColdSubChunk *subs;
+	const ScopeSubChunk *subs;
 	char	   *planes = NULL;
 	uint32		at = 0;
 
@@ -225,34 +228,34 @@ zstd_unpack_range(Relation rel, const SiftPart *part, const char *blob, uint32 b
 	if (blob_len < sizeof(nsub))
 		return false;
 	memcpy(&nsub, blob, sizeof(nsub));
-	if (blob_len < sizeof(nsub) + (uint64) nsub * sizeof(ColdSubChunk))
+	if (blob_len < sizeof(nsub) + (uint64) nsub * sizeof(ScopeSubChunk))
 		return false;
-	subs = (const ColdSubChunk *) (blob + sizeof(nsub));
+	subs = (const ScopeSubChunk *) (blob + sizeof(nsub));
 	for (uint32 i = 0; i < nsub; i++)
 	{
-		uint32		len = Min(SIFT_SCOPE_COLD_CHUNK_BYTES, raw_len - at);
-		uint32		clen = subs[i].len & ~SIFT_COLD_SUB_PLANES;
-		bool		transposed = (subs[i].len & SIFT_COLD_SUB_PLANES) != 0;
+		uint32		len = Min(SIFT_SCOPE_CHUNK_BYTES, raw_len - at);
+		uint32		clen = subs[i].len & ~SIFT_SCOPE_SUB_PLANES;
+		bool		transposed = (subs[i].len & SIFT_SCOPE_SUB_PLANES) != 0;
 
 		if (subs[i].off + clen > blob_len || clen == 0 || clen > len || (transposed && clen == len))
-			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Invalid scope cold chunk entry.");
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Invalid scope chunk entry.");
 		if (clen == len)
 			memcpy(dst + at, blob + subs[i].off, len);
 		else
 		{
 			if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, blob + subs[i].off, clen, dst + at, len))
-				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Invalid compressed scope cold chunk.");
+				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Invalid compressed scope chunk.");
 			if (transposed)
 			{
 				if (planes == NULL)
-					planes = palloc(SIFT_SCOPE_COLD_CHUNK_BYTES);
+					planes = palloc(SIFT_SCOPE_CHUNK_BYTES);
 				memcpy(planes, dst + at, len);
 				if (!sift_scope_chunk_planes(dst + at, planes, (uint32) (base_off + at), len, spans, nspans, false))
 					SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Invalid scope chunk plane layout.");
 			}
 		}
 		if (subs[i].crc != sift_crc32c(dst + at, len))
-			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Scope cold chunk checksum mismatch.");
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Scope chunk checksum mismatch.");
 		at += len;
 	}
 	if (planes != NULL)
@@ -260,28 +263,41 @@ zstd_unpack_range(Relation rel, const SiftPart *part, const char *blob, uint32 b
 	return at == raw_len;
 }
 
-/* Enough chunks for the keys, and for no read to decode more than one hot page or one cold block */
-static uint32
-choose_nchunks(uint32 nkeys, uint64 hot_bytes, uint64 cold_bytes)
+/* The hot chunks no read of which decodes more than one page: the whole stream when it packs into one, else a page of raw bytes each */
+static uint64
+hot_chunks(const SiftScopeSection *raw_obj, uint64 start, uint64 len, const ScopePlaneSpan *spans, uint32 nspans)
 {
-	uint64		by_keys = nkeys >= SIFT_SCOPE_CTREE_MIN_CHUNKS ? Max(SIFT_SCOPE_CTREE_MIN_CHUNKS, nkeys / 8) : 1;
-	uint64		by_hot = (hot_bytes + SIFT_SCOPE_HOT_ALIGN - 1) / SIFT_SCOPE_HOT_ALIGN;
-	uint64		by_cold = (cold_bytes + SIFT_SCOPE_COLD_CHUNK_BYTES - 1) / SIFT_SCOPE_COLD_CHUNK_BYTES;
+	StringInfoData whole;
+	bool		one_page;
 
-	return (uint32) Max(1, Min(Max(by_keys, Max(by_hot, by_cold)), SIFT_SCOPE_CTREE_MAX_CHUNKS));
+	if (len > SIFT_SCOPE_CHUNK_BYTES)
+		return SIFT_PAYLOAD_PAGES(len);
+	sift_scope_pack_subs(raw_obj, start, (uint32) len, spans, nspans, &whole, NULL);
+	one_page = whole.len <= SIFT_PAGE_PAYLOAD;
+	pfree(whole.data);
+	return one_page ? 1 : SIFT_PAYLOAD_PAGES(len);
+}
+
+/* Enough chunks for no read to decode more than one hot page or one cold block */
+static uint32
+choose_nchunks(uint64 hot, uint64 cold_bytes)
+{
+	uint64		by_cold = (cold_bytes + SIFT_SCOPE_CHUNK_BYTES - 1) / SIFT_SCOPE_CHUNK_BYTES;
+
+	return (uint32) Max(1, Min(Max(hot, by_cold), SIFT_SCOPE_CTREE_MAX_CHUNKS));
 }
 
 static uint32
 raw_range_crc(const SiftScopeSection *raw_obj, uint64 off, uint32 len)
 {
 	pg_crc32c	crc;
-	char	   *buf = palloc(SIFT_SCOPE_COLD_CHUNK_BYTES);
+	char	   *buf = palloc(SIFT_SCOPE_CHUNK_BYTES);
 	uint32		at = 0;
 
 	INIT_CRC32C(crc);
 	while (at < len)
 	{
-		uint32		n = Min(SIFT_SCOPE_COLD_CHUNK_BYTES, len - at);
+		uint32		n = Min(SIFT_SCOPE_CHUNK_BYTES, len - at);
 
 		raw_read(raw_obj, off + at, n, buf);
 		COMP_CRC32C(crc, buf, n);
@@ -290,6 +306,35 @@ raw_range_crc(const SiftScopeSection *raw_obj, uint64 off, uint32 len)
 	FIN_CRC32C(crc);
 	pfree(buf);
 	return crc;
+}
+
+/*
+ * Writes raw [start, start + rlen) as one key-range chunk: the old chunk at old_off as it is when it packed the same bytes at the same place
+ * (old_len > 0: an object of the same layout; and old_crc the same), else packed; its offset and the crc of its bytes into *off and *crc
+ */
+static uint32
+put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, uint32 rlen, const ScopePlaneSpan *spans, uint32 nspans,
+		  ScopeChunkReader *old, uint64 old_off, uint32 old_len, uint32 old_crc, uint64 *off, uint32 *crc)
+{
+	StringInfoData blob;
+
+	*off = out->len;
+	*crc = 0;
+	if (rlen == 0)
+		return 0;
+	*crc = raw_range_crc(raw_obj, start, rlen);
+	if (old_len > 0 && old_crc == *crc)
+	{
+		initStringInfo(&blob);
+		enlargeStringInfo(&blob, (int) old_len);
+		sift_part_read_section_bytes(old->rel, old->part, old->sec, old_off, old_len, blob.data);
+		blob.len = (int) old_len;
+	}
+	else
+		sift_scope_pack_subs(raw_obj, start, rlen, spans, nspans, &blob, NULL);
+	*off = write_chunk(out, blob.data, (uint32) blob.len);
+	pfree(blob.data);
+	return (uint32) blob.len;
 }
 
 void
@@ -322,7 +367,7 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				hot_hdr_raw_len;
 	char	   *hot_hdr_buf;
 	StringInfoData hot_hdr_lz4;
-	bool		cold_reusable = false;
+	bool		reusable;
 
 	nspans = sift_scope_plane_spans(raw_obj, spans);
 	SIFT_INVARIANT(nspans >= 0, "scope summary: invalid chunk layout");
@@ -361,7 +406,7 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	em_raw_len = route_start - em_start;
 	route_raw_len = tail_start - route_start;
 
-	nchunks = (uint16) choose_nchunks(mh.nkeys, hot_data_len, cold_data_len);
+	nchunks = (uint16) choose_nchunks(hot_chunks(raw_obj, cold_end, hot_data_len, spans, (uint32) nspans), cold_data_len);
 	chunks = palloc0(nchunks * sizeof(*chunks));
 
 	if (l2_roots_off >= (uint64) mh.nkeys * sizeof(SiftScopeL2Root) && mh.nkeys > 0)
@@ -390,10 +435,9 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		}
 	}
 
-	if (old_ctree != NULL && old_ctree->hdr.nchunks == nchunks && old_ctree->cold_end == cold_end &&
-		(int) old_ctree->nspans == nspans &&
-		(nspans == 0 || memcmp(old_ctree->spans, spans, (Size) nspans * sizeof(ScopePlaneSpan)) == 0))
-		cold_reusable = true;
+	reusable = old_ctree != NULL && old_ctree->hdr.nchunks == nchunks && old_ctree->cold_end == cold_end &&
+		old_ctree->hot_hdr_start == hot_hdr_start && (int) old_ctree->nspans == nspans &&
+		(nspans == 0 || memcmp(old_ctree->spans, spans, (Size) nspans * sizeof(ScopePlaneSpan)) == 0);
 
 	cth.nchunks = nchunks;
 	cth.raw_total_len = raw_obj->len;
@@ -426,88 +470,30 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	pfree(hot_hdr_lz4.data);
 	pfree(hot_hdr_buf);
 
-	/* 2. Pack Hot Stream chunks (8 KiB page-aligned LZ4; verbatim copy on clean old chunk) */
+	/* 2. Hot Stream chunks, 3. Cold Stream chunks */
 	for (uint16 c = 0; c < nchunks; c++)
 	{
+		const ScopeKeyRangeChunk *was = reusable && (chunk_dirty == NULL || !chunk_dirty[c]) ? &old_ctree->chunks[c] : NULL;
 		uint64		s0 = (hot_data_len * c) / nchunks;
-		uint64		s1 = (hot_data_len * (c + 1)) / nchunks;
-		uint32		rlen = (uint32) (s1 - s0);
 
-		if (nchunks > 1 && rlen > 0)
-			pad_align(out, SIFT_SCOPE_HOT_ALIGN);
-		chunks[c].hot_off = out->len;
-		chunks[c].hot_raw_len = rlen;
-		if (rlen > 0)
-		{
-			char	   *rbuf = palloc(rlen);
-			StringInfoData lz;
-
-			raw_read(raw_obj, cold_end + s0, rlen, rbuf);
-			chunks[c].hot_crc = sift_crc32c(rbuf, rlen);
-			if (old_ctree != NULL && c < old_ctree->hdr.nchunks && (chunk_dirty == NULL || !chunk_dirty[c]) &&
-				old_ctree->chunks[c].hot_raw_len == rlen && old_ctree->chunks[c].hot_crc == chunks[c].hot_crc &&
-				old_ctree->chunks[c].hot_len > 0)
-			{
-				char	   *packed = palloc(old_ctree->chunks[c].hot_len);
-
-				sift_part_read_section_bytes(old_ctree->rel, old_ctree->part, old_ctree->sec,
-											 old_ctree->chunks[c].hot_off, old_ctree->chunks[c].hot_len, packed);
-				chunks[c].hot_len = old_ctree->chunks[c].hot_len;
-				sift_scope_write(out, packed, chunks[c].hot_len);
-				pfree(packed);
-			}
-			else
-			{
-				lz4_pack_block(rbuf, rlen, &lz);
-				chunks[c].hot_len = lz.len;
-				sift_scope_write(out, lz.data, lz.len);
-				pfree(lz.data);
-			}
-			pfree(rbuf);
-		}
+		chunks[c].hot_raw_len = (uint32) ((hot_data_len * (c + 1)) / nchunks - s0);
+		chunks[c].hot_len = put_chunk(raw_obj, out, cold_end + s0, chunks[c].hot_raw_len, spans, (uint32) nspans, old_ctree,
+									  was != NULL ? was->hot_off : 0, was != NULL && was->hot_raw_len == chunks[c].hot_raw_len ? was->hot_len : 0,
+									  was != NULL ? was->hot_crc : 0, &chunks[c].hot_off, &chunks[c].hot_crc);
 	}
-
-	/* 3. Pack Cold Stream chunks (64 KiB ZSTD-3 + chunk_planes; verbatim copy on clean old chunk) */
-	if (nchunks > 1)
-		pad_align(out, SIFT_SCOPE_HOT_ALIGN);
 	cth.cold_stream_off = out->len;
 	for (uint16 c = 0; c < nchunks; c++)
 	{
+		const ScopeKeyRangeChunk *was = reusable && (chunk_dirty == NULL || !chunk_dirty[c]) ? &old_ctree->chunks[c] : NULL;
 		uint64		c0 = (cold_data_len * c) / nchunks;
-		uint64		c1 = (cold_data_len * (c + 1)) / nchunks;
-		uint32		rlen = (uint32) (c1 - c0);
-		uint32		crc = 0;
 
-		if (cold_reusable && (chunk_dirty == NULL || !chunk_dirty[c]) && rlen > 0 &&
-			old_ctree->chunks[c].cold_raw_len == rlen && old_ctree->chunks[c].cold_len > 0 &&
-			(crc = raw_range_crc(raw_obj, c0, rlen)) == old_ctree->chunks[c].cold_crc)
-		{
-			char	   *packed = palloc(old_ctree->chunks[c].cold_len);
-
-			sift_part_read_section_bytes(old_ctree->rel, old_ctree->part, old_ctree->sec,
-										 old_ctree->chunks[c].cold_off, old_ctree->chunks[c].cold_len, packed);
-			chunks[c].cold_off = out->len;
-			chunks[c].cold_len = old_ctree->chunks[c].cold_len;
-			chunks[c].cold_raw_len = rlen;
-			chunks[c].cold_crc = crc;
-			sift_scope_write(out, packed, chunks[c].cold_len);
-			pfree(packed);
-		}
-		else
-		{
-			StringInfoData cold_blob;
-
-			sift_scope_pack_subs(raw_obj, c0, rlen, spans, (uint32) nspans, &cold_blob, &crc);
-			chunks[c].cold_off = out->len;
-			chunks[c].cold_len = cold_blob.len;
-			chunks[c].cold_raw_len = rlen;
-			chunks[c].cold_crc = crc;
-			sift_scope_write(out, cold_blob.data, cold_blob.len);
-			pfree(cold_blob.data);
-		}
+		chunks[c].cold_raw_len = (uint32) ((cold_data_len * (c + 1)) / nchunks - c0);
+		chunks[c].cold_len = put_chunk(raw_obj, out, c0, chunks[c].cold_raw_len, spans, (uint32) nspans, old_ctree,
+									   was != NULL ? was->cold_off : 0, was != NULL && was->cold_raw_len == chunks[c].cold_raw_len ? was->cold_len : 0,
+									   was != NULL ? was->cold_crc : 0, &chunks[c].cold_off, &chunks[c].cold_crc);
 	}
 
-	/* 4. Pack separate ent_route / member_keys chunk & entity_month ZSTD-3 chunk */
+	/* 4. Pack separate ent_route / member_keys chunk & entity_month ZSTD chunk */
 	if (route_raw_len > 0)
 	{
 		StringInfoData route_zstd;
@@ -581,6 +567,21 @@ reader_hot_hdr(ScopeChunkReader *r)
 	return raw;
 }
 
+/* The raw_len bytes of the chunk of len bytes at off, which start at base_off of the object, into raw */
+static void
+read_chunk(ScopeChunkReader *r, uint64 off, uint32 len, uint64 base_off, uint32 raw_len, char *raw)
+{
+	char	   *packed;
+
+	if (raw_len == 0)
+		return;
+	packed = palloc(len);
+	sift_part_read_section_bytes(r->rel, r->part, r->sec, off, len, packed);
+	if (!zstd_unpack_range(r->rel, r->part, packed, len, base_off, raw_len, r->spans, r->nspans, raw))
+		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope chunk.");
+	pfree(packed);
+}
+
 static const char *
 reader_hot_chunk(ScopeChunkReader *r, uint16 c)
 {
@@ -597,22 +598,7 @@ reader_hot_chunk(ScopeChunkReader *r, uint16 c)
 		return r->hot_buf[c];
 	}
 	raw = MemoryContextAlloc(r->cx, Max(ch->hot_raw_len, 1));
-	if (ch->hot_raw_len > 0)
-	{
-		if (ch->hot_len == ch->hot_raw_len)
-			sift_part_read_section_bytes(r->rel, r->part, r->sec, ch->hot_off, ch->hot_len, raw);
-		else
-		{
-			char	   *packed = palloc(ch->hot_len);
-
-			sift_part_read_section_bytes(r->rel, r->part, r->sec, ch->hot_off, ch->hot_len, packed);
-			if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, packed, ch->hot_len, raw, ch->hot_raw_len))
-				SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope hot chunk.");
-			pfree(packed);
-		}
-		if (ch->hot_crc != sift_crc32c(raw, ch->hot_raw_len))
-			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope hot chunk checksum mismatch.");
-	}
+	read_chunk(r, ch->hot_off, ch->hot_len, r->cold_end + ((r->hot_hdr_start - r->cold_end) * c) / r->hdr.nchunks, ch->hot_raw_len, raw);
 	sift_scope_hot_put_chunk(r->hot_pin, c, raw, ch->hot_raw_len);
 	r->hot_buf[c] = raw;
 	return raw;
@@ -622,24 +608,13 @@ static const char *
 reader_cold_chunk(ScopeChunkReader *r, uint16 c)
 {
 	const ScopeKeyRangeChunk *ch = &r->chunks[c];
-	uint64		c0;
-	char	   *packed,
-			   *raw;
 
-	if (r->cold_buf[c] != NULL)
-		return r->cold_buf[c];
-	raw = MemoryContextAlloc(r->cx, Max(ch->cold_raw_len, 1));
-	if (ch->cold_raw_len > 0)
+	if (r->cold_buf[c] == NULL)
 	{
-		c0 = (r->cold_end * c) / r->hdr.nchunks;
-		packed = palloc(ch->cold_len);
-		sift_part_read_section_bytes(r->rel, r->part, r->sec, ch->cold_off, ch->cold_len, packed);
-		if (!zstd_unpack_range(r->rel, r->part, packed, ch->cold_len, c0, ch->cold_raw_len, r->spans, r->nspans, raw))
-			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope cold chunk.");
-		pfree(packed);
+		r->cold_buf[c] = MemoryContextAlloc(r->cx, Max(ch->cold_raw_len, 1));
+		read_chunk(r, ch->cold_off, ch->cold_len, (r->cold_end * c) / r->hdr.nchunks, ch->cold_raw_len, r->cold_buf[c]);
 	}
-	r->cold_buf[c] = raw;
-	return raw;
+	return r->cold_buf[c];
 }
 
 static const char *

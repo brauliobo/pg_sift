@@ -172,11 +172,10 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	}
 	em.dim_desc = b->spec.dim_desc;
 	em.ndims_meta = b->spec.shape.ndims;
-	if (b->em != NULL)
-	{
-		sift_em_finish(b->em, &em_buf);
+	if (b->em != NULL && sift_em_finish(b->em, &em_buf))
 		em.entity_month = (SiftScopeSection) {.p = em_buf.data, .len = em_buf.len};
-	}
+	else
+		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	em.parts = b->parts;
 	em.pairs = b->mask == NULL ? b->pm : NULL;
 	em.l0 = sift_scpool_section(&b->l0pool);

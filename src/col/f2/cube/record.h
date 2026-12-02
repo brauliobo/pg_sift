@@ -83,6 +83,7 @@ typedef struct SiftScopeEntityMonthEntry
 
 #define SIFT_ENT_MONTH_MAGIC	0x454D4E32U
 #define SIFT_ENT_MONTH_FENCE	256
+#define SIFT_ENT_MONTH_MIN_ROWS	64		/* the rows of a full build each entry of the summary must stand for on average, or reading them costs less */
 
 typedef struct SiftScopeDimDesc
 {

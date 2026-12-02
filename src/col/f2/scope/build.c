@@ -335,8 +335,9 @@ sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2
 	return ok;
 }
 
-SiftManifestScopeRef
-sift_f2s_build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
+/* keep_pairs: the summary keeps the pairs even when a read can probe them in their btree, for the validation of a concurrent build to diff them (prebuilt.c) */
+static SiftManifestScopeRef
+build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap, bool keep_pairs)
 {
 	SiftF2ScopeCfg cfg = *base;
 	SiftScopeMapMeasures maps = {0};
@@ -354,6 +355,7 @@ sift_f2s_build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2
 	cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, true);
 	pm = sift_f2s_build_pairs(heap, rel, &cfg, snap, sift_f2s_key_map(heap, rel, cfg.spec, true));
+	pm->from_btree &= !(keep_pairs && pm->probe == NULL);
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, false);
 	p = sift_f2s_parts_new(rel, store, heap, &cfg, snap, pm, sift_f2s_parts_in_manifest(mr));
 	sift_f2s_parts_of_manifest(p, mr);
@@ -384,6 +386,18 @@ sift_f2s_build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2
 	sift_spm_free(pm);
 	MemoryContextDelete(p->gcx);
 	return ref;
+}
+
+SiftManifestScopeRef
+sift_f2s_build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
+{
+	return build_summary(heap, rel, store, base, mr, snap, false);
+}
+
+static SiftManifestScopeRef
+prebuild_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
+{
+	return build_summary(heap, rel, store, base, mr, snap, true);
 }
 
 /* What one summary takes to build (the parts it opens, the pairs, the object) lives in a context of its own, the reference to the part it wrote is all that stays */
@@ -492,7 +506,7 @@ sift_f2_scope_build(Relation heap, Relation rel)
 void
 sift_f2_scope_prebuild(Relation heap, Relation rel)
 {
-	build_all(heap, rel, sift_f2s_build_one, SIFT_SCOPEREF_PREBUILT);
+	build_all(heap, rel, prebuild_one, SIFT_SCOPEREF_PREBUILT);
 }
 
 void

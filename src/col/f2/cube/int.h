@@ -379,10 +379,12 @@ extern void sift_emit_excl(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs);
 
 /* ent_month.c */
 typedef struct SiftEntityMonthAcc SiftEntityMonthAcc;
-extern SiftEntityMonthAcc *sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, Size budget);
+/* nrows: the rows of a full build, whose summary keeps at most nrows / SIFT_ENT_MONTH_MIN_ROWS entries; 0: a delta, kept whole */
+extern SiftEntityMonthAcc *sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, Size budget, uint64 nrows);
 extern void sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src);
 extern void sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, uint32 row, uint8 is_excl);
-extern void sift_em_finish(SiftEntityMonthAcc *a, StringInfo out);
+/* The summary into out; false and nothing when it has more entries than the rows of its build are worth */
+extern bool sift_em_finish(SiftEntityMonthAcc *a, StringInfo out);
 extern void sift_em_merge_sections(const SiftScopeSection *sa, const SiftScopeSection *sb, StringInfo out);
 
 /* route.c delta provenance */
