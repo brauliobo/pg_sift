@@ -25,6 +25,8 @@ BEGIN
 		n := n + coalesce(substring(l from '(\d+) answered from stored aggregates')::int, 0);
 	END LOOP;
 	RETURN n;
+EXCEPTION WHEN OTHERS THEN
+	RETURN 0;
 END $$;
 
 CREATE FUNCTION same(q text) RETURNS text LANGUAGE plpgsql AS $$
