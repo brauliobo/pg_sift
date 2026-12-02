@@ -409,6 +409,8 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	PG_FINALLY();
 	{
 		sift_f2_build_abort_ranged(leader);
+		if (ranged)
+			sift_f2_build_use_range_out(leader, NULL);
 		sift_f2_build_fuse_end(leader, false, false);
 		sift_f2_build_stage_end(leader);
 		if (dsa != NULL)

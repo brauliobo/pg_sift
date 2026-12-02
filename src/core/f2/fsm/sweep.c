@@ -915,14 +915,15 @@ sift_fsm_sweep_orphans(Relation rel)
 #ifdef SIFT_TESTING
 #include "access/relation.h"
 #include "fmgr.h"
+#include "core/catname.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_swept_start);
-PG_FUNCTION_INFO_V1(sift_test_f2_sweep_due);
+PG_FUNCTION_INFO_V1(sift_test_f2_swept_current);
 
 Datum
 sift_test_f2_swept_start(PG_FUNCTION_ARGS)
 {
-	Relation	rel = relation_open(PG_GETARG_OID(0), AccessShareLock);
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
 	Buffer		buf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
 	uint32		st = FSMM(BufferGetPage(buf))->swept_start;
 
@@ -932,12 +933,14 @@ sift_test_f2_swept_start(PG_FUNCTION_ARGS)
 }
 
 Datum
-sift_test_f2_sweep_due(PG_FUNCTION_ARGS)
+sift_test_f2_swept_current(PG_FUNCTION_ARGS)
 {
-	Relation	rel = relation_open(PG_GETARG_OID(0), AccessShareLock);
-	bool		due = sift_fsm_sweep_due(rel);
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	Buffer		buf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	bool		cur = FSMM(BufferGetPage(buf))->swept_start == server_start();
 
+	UnlockReleaseBuffer(buf);
 	relation_close(rel, AccessShareLock);
-	PG_RETURN_BOOL(due);
+	PG_RETURN_BOOL(cur);
 }
 #endif

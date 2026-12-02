@@ -365,25 +365,22 @@ sift_col_hear_plan_empty(const HearPlan *plan)
 	return plan->make == NIL && plan->enable == NIL && plan->drop == NIL;
 }
 
-#define HEAP_ARM_DRAIN_TRIES	2
-
 /*
- * Lock relid ShareRowExclusiveLock to install/enable a trigger. Other tables (parents) are only tried briefly. For the index's heap, if already held return immediately; during CIC, try briefly
- * and drain active writers (WaitForLockers, no queued lock) so a long writer never creates a ShareRowExclusiveLock convoy before falling back to a blocking lock only under sustained saturation.
+ * Lock relid ShareRowExclusiveLock to install/enable a trigger. Other tables (parents) are only tried briefly. For the index's heap, if already held return immediately; during CIC, try
+ * non-blocking, drain active writers once (WaitForLockers, no queued lock) so a long writer never creates a ShareRowExclusiveLock convoy, try non-blocking again, and fall back to blocking
+ * only under sustained writer saturation (without burning 200 ms polling sleeps between tries).
  */
 static bool
 lock_to_arm(Relation heap, Oid relid)
 {
 	if (relid != RelationGetRelid(heap))
 		return sift_col_hear_lock_briefly(relid, ShareRowExclusiveLock);
-	if (CheckRelationLockedByMe(heap, ShareRowExclusiveLock, true))
+	if (CheckRelationLockedByMe(heap, ShareRowExclusiveLock, true) ||
+		ConditionalLockRelationOid(relid, ShareRowExclusiveLock))
 		return true;
-	for (int tries = 0; tries < HEAP_ARM_DRAIN_TRIES; tries++)
-	{
-		if (sift_col_hear_lock_briefly(relid, ShareRowExclusiveLock))
-			return true;
-		sift_col_drain_writers(relid, ShareRowExclusiveLock);
-	}
+	sift_col_drain_writers(relid, ShareRowExclusiveLock);
+	if (ConditionalLockRelationOid(relid, ShareRowExclusiveLock))
+		return true;
 	LockRelationOid(relid, ShareRowExclusiveLock);
 	return true;
 }
