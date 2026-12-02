@@ -32,6 +32,12 @@ extern bool sift_f2_scope_reads_any(Relation rel, const int16 *leaves, int n);
 
 /* The summaries of the scopes of the relation a summary can be made of (an integer member), built over the entity parts of the manifest as it is, replace the ones the directory names, in one commit; heap: the table of the index, rel for a table */
 extern void sift_f2_scope_build(Relation heap, Relation rel);
+/* The first pass of a concurrent build: the summaries are written as SIFT_SCOPEREF_PREBUILT, which no read opens */
+extern void sift_f2_scope_prebuild(Relation heap, Relation rel);
+/* The validation pass: each prebuilt summary patched with the parts and the pairs that changed since (sift_spm_diff), or built again, and published active */
+extern void sift_f2_scope_validate(Relation heap, Relation rel);
+/* A refresh asked of the maintenance queue when a summary is due (P2) or urgent (P1); false when the queue is not there */
+extern bool sift_f2_scope_request_refresh(Relation rel);
 
 /* After a compaction, an insert or an edit of the pairs: the summaries that no longer describe the parts or the pairs are built again; the number of them. A table the summary of whose scope cannot be built now (no journal of its pairs, a column delta, a part of another schema) is left as it is */
 extern int	sift_f2_scope_refresh(Relation rel);
@@ -142,6 +148,9 @@ typedef struct SiftF2ScopeRefreshes
 	int			parts;
 	int			dirty;
 	int			combined;		/* the parts that changed and the pairs of some keys in one pass */
+	int			prebuilt_flipped;	/* a prebuilt summary the validation pass found unchanged: its header stamped, every chunk copied */
+	int			prebuilt_patched;	/* a prebuilt summary patched by the validation pass of a concurrent build */
+	int			prebuilt_rebuilt;	/* a prebuilt summary the validation pass could not patch, built again */
 } SiftF2ScopeRefreshes;
 
 extern SiftF2ScopeRefreshes sift_f2_scope_refreshes;

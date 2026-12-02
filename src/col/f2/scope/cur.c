@@ -21,21 +21,34 @@
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/map_meas.h"
 
-/* The summary of scope ord as the directory names it, opened in *m with open_flags (the caller closes it; SIFT_SMETA_OPEN_LAZY_TOPK leaves the rings packed for a read of the header and the parts); false when the scope has none */
-bool
-sift_f2s_object(Relation rel, int ord, SiftScopeMeta *m, uint32 open_flags)
+/* The summary of scope ord the directory names with flag, opened in *m with open_flags (the caller closes it); false when the scope has none */
+static bool
+object_flagged(Relation rel, int ord, uint8 flag, SiftScopeMeta *m, uint32 open_flags)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	int			n;
 	SiftManifestScopeRef *refs = sift_manifest_read_scopes(rel, &meta, &n);
 
 	for (int i = 0; i < n; i++)
-		if (refs[i].scope_ord == ord && (refs[i].flags & SIFT_SCOPEREF_ACTIVE))
+		if (refs[i].scope_ord == ord && (refs[i].flags & flag))
 		{
 			sift_f2_scope_open_ref(rel, &refs[i], m, open_flags);
 			return true;
 		}
 	return false;
+}
+
+/* The active summary (SIFT_SMETA_OPEN_LAZY_TOPK leaves the rings packed for a read of the header and the parts) */
+bool
+sift_f2s_object(Relation rel, int ord, SiftScopeMeta *m, uint32 open_flags)
+{
+	return object_flagged(rel, ord, SIFT_SCOPEREF_ACTIVE, m, open_flags);
+}
+
+bool
+sift_f2s_prebuilt(Relation rel, int ord, SiftScopeMeta *m)
+{
+	return object_flagged(rel, ord, SIFT_SCOPEREF_PREBUILT, m, 0);
 }
 
 void

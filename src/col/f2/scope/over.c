@@ -472,7 +472,14 @@ sift_f2s_added_months(void *arg, int64 scope_key, const int32 **months)
 	return n;
 }
 
-/* The rows of the overlay a read is worth: a tenth of those of the parts the summary names, within bounds */
+/* The rows of the overlay a read is worth over a summary of object_rows: a tenth of them, within bounds */
+uint64
+sift_f2s_overlay_rows(uint64 object_rows)
+{
+	return Min(Max(object_rows / 100 * SIFT_SCOPE_OVERLAY_PCT, SIFT_SCOPE_OVERLAY_MIN_ROWS), SIFT_SCOPE_OVERLAY_MAX_ROWS);
+}
+
+/* The same for the parts the summary names */
 uint64
 sift_f2s_overlay_cap(const SiftF2ScopeParts *p)
 {
@@ -480,7 +487,7 @@ sift_f2s_overlay_cap(const SiftF2ScopeParts *p)
 
 	for (int i = 0; i < p->n; i++)
 		object_rows += p->s[i].d.nrows;
-	return Min(Max(object_rows / 100 * SIFT_SCOPE_OVERLAY_PCT, SIFT_SCOPE_OVERLAY_MIN_ROWS), SIFT_SCOPE_OVERLAY_MAX_ROWS);
+	return sift_f2s_overlay_rows(object_rows);
 }
 
 /* The pending deletes of each partition of the manifest the snapshot sees, built when first asked for */

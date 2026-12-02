@@ -403,16 +403,20 @@ col/f2/scope/spool.c
 col/f2/scope/spool.h
 col/f2/scope/added.c
 col/f2/scope/build.c
+col/f2/scope/build_int.h
 col/f2/scope/cells.c
 col/f2/scope/chunk_tree.c
 col/f2/scope/chunk_tree.h
 col/f2/scope/cur.c
+col/f2/scope/prebuilt.c
+col/f2/scope/refresh.c
 col/f2/scope/delta.c
 col/f2/scope/ent.c
 col/f2/scope/hot_cache.c
 col/f2/scope/hot_cache.h
 col/f2/scope/map_meas.c
 col/f2/scope/map_meas.h
+col/f2/scope/pack_par.c
 col/f2/scope/ent_batch.c
 col/f2/scope/int.h
 col/f2/scope/mem.c
@@ -449,6 +453,7 @@ col/f2/tid/dir.c
 col/f2/tid/dir.h
 col/f2/tid/hash.c
 col/f2/tid/hash.h
+col/f2/tid/offsets_test.c
 col/f2/tier/tier.c
 col/f2/tier/tier.h
 col/f2/tier/cache.c
@@ -625,6 +630,7 @@ col/granule/part/codecs.c
 col/granule/part/int.h
 col/granule/part/join.c
 col/granule/part/read.c
+col/granule/part/read_tids.c
 col/granule/part/range_zone.c
 col/granule/part/range_zone.h
 col/granule/part/write.c

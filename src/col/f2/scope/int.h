@@ -294,6 +294,8 @@ extern uint32 *sift_f2s_key_runs(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *
 extern bool sift_f2s_owns_any(SiftF2ScopeParts *p, int64 member, const int64 *keys, uint32 nkeys);
 /* f2_scope_cur.c: the summary of scope ord as the directory names it, opened in *m (the caller closes it); false when the scope has none. Does it name the part */
 extern bool sift_f2s_object(Relation rel, int ord, SiftScopeMeta *m, uint32 open_flags);
+/* The summary the first pass of a concurrent build wrote (SIFT_SCOPEREF_PREBUILT), opened in *m; false when there is none */
+extern bool sift_f2s_prebuilt(Relation rel, int ord, SiftScopeMeta *m);
 /* gm: the part generations the summary names -> their index in its part map */
 extern void sift_f2s_meta_map(const SiftScopeMeta *m, SiftGenMap *gm);
 extern bool sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
@@ -319,6 +321,7 @@ extern void sift_f2s_rowset_room(struct SiftF2ScopeRowSet *a, uint32 extra);
 extern void sift_f2s_rowset_append(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, uint32 i, uint32 row);
 extern void sift_f2s_rowset_finish(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a);
 extern bool sift_f2s_rowset_cube(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
+extern uint64 sift_f2s_overlay_rows(uint64 object_rows);
 extern uint64 sift_f2s_overlay_cap(const SiftF2ScopeParts *p);
 extern void sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, bool gone);
 extern bool sift_f2s_added_cube(void *arg, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);

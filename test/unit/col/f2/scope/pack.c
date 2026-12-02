@@ -16,6 +16,21 @@ sift_crc32c(const void *data, Size len)
 	return crc;
 }
 
+/* The cold stream is packed on the backend's thread alone here: no pool, an eighth of 64 MB of maintenance memory */
+int			max_parallel_maintenance_workers = 2;
+
+bool
+sift_par_pool_usable(void)
+{
+	return false;
+}
+
+Size
+sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
+{
+	return (Size) (64 << 20) / Max(nparticipants * noperators, 1);
+}
+
 static void
 check_chunk_planes_and_pack(void)
 {

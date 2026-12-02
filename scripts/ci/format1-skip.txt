@@ -182,7 +182,7 @@ installcheck-col/f2/ord_rescan_proj installcheck-col/f2/ordered_scan installchec
 installcheck-col/f2/proj_bytea_key installcheck-col/f2/proj_ddl_acid installcheck-col/f2/proj_distinct_float
 installcheck-col/f2/proj_sort_param
 installcheck-col/f2/proj_tiered installcheck-col/f2/relcache_uaf_closure installcheck-col/f2/rowcmp_cross_type
-installcheck-col/f2/scope_ddl installcheck-col/f2/scope_delta_leaf installcheck-col/f2/stage_multiflush_partitions installcheck-col/f2/stage_spec_abort
+installcheck-col/f2/scope_ddl installcheck-col/f2/scope_delta_leaf installcheck-col/f2/scope_prebuilt tap-shell-col/f2/scope_prebuilt_cic installcheck-col/f2/stage_multiflush_partitions installcheck-col/f2/stage_spec_abort
 installcheck-col/f2/stage_subxact installcheck-col/f2/storage_swap_staged installcheck-col/f2/tier_drop_remote
 installcheck-col/f2/tier_orphans installcheck-col/f2/tier_policy_cache installcheck-col/f2/tier_privileges
 installcheck-col/f2/tier_reindex_concurrently installcheck-col/f2/tier_template_db installcheck-col/f2/tier_wide

@@ -17,6 +17,7 @@ hash-seq-hot	src/table/f1/store.c	3	a bounded table walked once per call
 manifest-unbounded	src/col/f2/check_blocks.c	1	sift.check proves the ownership of every block of the relation: it reads every partition by definition
 manifest-unbounded	src/col/f2/compact/neighbours.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/cache.c	1	maintenance or inspection of a whole relation
+manifest-unbounded	src/col/f2/scope/refresh.c	1	a scope summary names the parts of every partition: whether its refresh is due is the diff of all of them, once after a compaction
 manifest-unbounded	src/col/f2/check.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/choices.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/drop/parts.c	1	maintenance or inspection of a whole relation

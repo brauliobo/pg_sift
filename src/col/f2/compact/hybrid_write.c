@@ -234,6 +234,8 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	SiftGranuleDesc *dir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftGranuleDesc));
 	/* check-memory: allow one entry per granule of the output part */
 	SiftTidIndexEntry *tix = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftTidIndexEntry));
+	/* check-memory: allow one entry per granule of the output part */
+	uint32	   *tid_end = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(uint32));
 	/* check-memory: allow per-(column, granule) zones of one output part */
 	SiftZone   *zones = MemoryContextAllocExtended(CurrentMemoryContext, sift_part_zones_bytes(nc, ng), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	/* check-memory: allow one entry per granule of the output part */
@@ -251,7 +253,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	bool		unfrozen = false;
 	FullTransactionId pmin = InvalidFullTransactionId,
 				pmax = InvalidFullTransactionId;
-	SiftSecInput secs[21];
+	SiftSecInput secs[22];
 	int			nsec = 0;
 	void	   *schema,
 			   *defaults,
@@ -280,6 +282,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 		gtotal += TYPEALIGN(8, gd->data_len);
 		nrows += gd->nrows;
 		tix[g] = og->tix;
+		tid_end[g] = og->tid_end;
 		if (!FullTransactionIdIsValid(pmin) || FullTransactionIdPrecedes(gd->min_xid, pmin))
 			pmin = gd->min_xid;
 		if (!FullTransactionIdIsValid(pmax) || FullTransactionIdFollows(gd->max_xid, pmax))
@@ -367,6 +370,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	if (vers.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_VERS, SIFT_SEC_FLAG_REQUIRED, vers.data, vers.len, false);
 	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, (uint64) ng * sizeof(SiftTidIndexEntry), false);
+	sift_part_add_section(secs, &nsec, SEC_TID_OFFSETS, 0, tid_end, (uint64) ng * sizeof(uint32), false);
 	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones, (uint64) nc * ng * sizeof(SiftZone), false);
 	if (hx->has_preagg)
 	{

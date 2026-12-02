@@ -2,7 +2,7 @@
 -- holds every scope key's aggregates, instead of a copy of every fact row for each key. The cube of every key (the rows and the sums of the measures: the integer and float leaves of the
 -- index) is read back through the entity side a query reads (deletion vectors, strides) and compared with a join of the facts with the pairs of the scope over the heap; so are the newest rows
 -- of a key and the cube of a month. The summary follows the pairs (an INSERT, UPDATE or DELETE of the mapping table) and the rows (INSERT, UPDATE, DELETE, VACUUM, the compaction it does)
--- once VACUUM has built it again; a CREATE INDEX CONCURRENTLY builds it in its validation pass; a float8 NaN is summed as PostgreSQL does; a session time zone changes none of the answers;
+-- once VACUUM has built it again; a CREATE INDEX CONCURRENTLY prebuilds it in its first pass and its validation pass patches it; a float8 NaN is summed as PostgreSQL does; a session time zone changes none of the answers;
 -- REINDEX CONCURRENTLY of an index in format major 1 with a scope moves it to format major 2 with the same answers. The journal index of the pairs relation is a key log of format major 1,
 -- which the scope makes for itself whatever format a new index has.
 CREATE EXTENSION pg_sift_test CASCADE;
@@ -81,7 +81,7 @@ SELECT granule_bytes('events_s') = granule_bytes('events_plain') AS entity_chunk
  t                  | t
 (1 row)
 
--- 2. CREATE INDEX CONCURRENTLY: the summary is built in the validation pass
+-- 2. CREATE INDEX CONCURRENTLY: the summary is prebuilt in the first pass and published by the validation pass
 CREATE INDEX CONCURRENTLY events_c ON events USING sift_col (id, dim_a_id, created_at, kind, value_num, price, flag) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id)', track_changes = 'ctid');
 SELECT sift._test_index_format('events_c') AS format_major;
  format_major 
