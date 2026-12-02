@@ -223,6 +223,7 @@ SiftPendDelIndex *
 sift_agg_host_dv_dead(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i)
 {
 	const SiftPartDesc *d = &b->part[i];
+	Relation	ssi = ssi_rel(h);
 	SiftPart   *part = sift_part_open_desc(h->rel, d, b->part_id[i]);
 	SiftGranuleDesc *dir = sift_part_granule_dir(h->rel, part);
 	uint16	   *grows = palloc(Max(part->hdr.ngranules, 1) * sizeof(uint16));
@@ -237,8 +238,13 @@ sift_agg_host_dv_dead(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i
 	dead = palloc(Max(sift_dv_ndead(dv), 1) * sizeof(uint64));
 	for (int k = 0; k < dv->ndirty; k++)
 	{
-		uint16		nr = sift_dv_visible_rows(&dv->gran[k], h->snap, rows, SIFT_GRANULE_ROWS);
-		uint64	   *tids = nr > 0 ? sift_part_read_tids(h->rel, part, dir, dv->gran[k].granule_id) : NULL;
+		uint16		nr;
+		uint64	   *tids;
+
+		if (ssi != NULL)
+			sift_dv_conflict_out(&dv->gran[k], ssi, h->snap);
+		nr = sift_dv_visible_rows(&dv->gran[k], h->snap, rows, SIFT_GRANULE_ROWS);
+		tids = nr > 0 ? sift_part_read_tids(h->rel, part, dir, dv->gran[k].granule_id) : NULL;
 
 		CHECK_FOR_INTERRUPTS();
 		for (int r = 0; r < nr; r++)
