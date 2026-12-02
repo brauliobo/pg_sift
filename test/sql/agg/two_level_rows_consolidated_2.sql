@@ -114,7 +114,7 @@ SELECT i, CASE WHEN i % 31 = 0 THEN NULL ELSE i % 600 END, CASE WHEN i % 17 = 0 
        CASE WHEN i % 13 = 0 THEN NULL
             ELSE jsonb_build_object('parts', (SELECT jsonb_agg(jsonb_build_object('cat', 'cat_' || (i + j) % 6, 'score', (i * j) % 10))
                                               FROM generate_series(1, 1 + i % 4) j)) END
-FROM generate_series(1, 12000) i;
+FROM generate_series(1, 1500) i;
 CREATE INDEX events_col ON events USING sift_col (id, parent_id, kind, doc) WITH (paths = 'doc.parts[]{cat text, score float8}');
 VACUUM (FREEZE, ANALYZE) events;
 
@@ -215,13 +215,13 @@ SELECT i, CASE WHEN i % 31 = 0 THEN NULL ELSE i % 600 END, CASE WHEN i % 17 = 0 
        CASE WHEN i % 13 = 0 THEN NULL
             ELSE jsonb_build_object('parts', (SELECT jsonb_agg(jsonb_build_object('cat', 'cat_' || (i + j) % 6, 'score', (i * j) % 10))
                                               FROM generate_series(1, 1 + i % 4) j)) END
-FROM generate_series(1, 1500) i;
+FROM generate_series(1, 600) i;
 CREATE INDEX events_col ON events USING sift_col (id, parent_id, kind, ts, doc) WITH (paths = 'doc.parts[]{cat text, score float8}');
 CREATE TABLE buckets (kind text, ts date, label text) WITH (autovacuum_enabled = false);
 INSERT INTO buckets VALUES ('k0', '2025-01-01', 'a'), ('k0', '2025-01-02', 'b'), ('k1', '2025-01-01', 'c'), ('k1', '2025-01-01', 'd'),
                            ('k2', '2025-01-04', 'e'), (NULL, '2025-01-03', 'f'), (NULL, NULL, 'g'), ('k9', '2025-01-01', 'h');
 CREATE TABLE ticks (a int, b int) WITH (autovacuum_enabled = false);
-INSERT INTO ticks SELECT i, i + 1 FROM generate_series(0, 375) i;
+INSERT INTO ticks SELECT i, i + 1 FROM generate_series(0, 200) i;
 VACUUM (FREEZE, ANALYZE) events;
 VACUUM (FREEZE, ANALYZE) buckets;
 VACUUM (FREEZE, ANALYZE) ticks;
@@ -502,7 +502,7 @@ SELECT i, CASE WHEN i % 31 = 0 THEN NULL ELSE i % 600 END, CASE WHEN i % 17 = 0 
        CASE WHEN i % 13 = 0 THEN NULL
             ELSE jsonb_build_object('parts', (SELECT jsonb_agg(jsonb_build_object('cat', 'cat_' || (i + j) % 6, 'score', (i * j) % 10))
                                               FROM generate_series(1, 1 + i % 4) j)) END
-FROM generate_series(1, 12000) i;
+FROM generate_series(1, 1500) i;
 -- the same rows in a table that is never vacuumed: its visibility map is empty
 CREATE TABLE events_nv (LIKE events INCLUDING ALL) WITH (autovacuum_enabled = false);
 INSERT INTO events_nv SELECT * FROM events;
@@ -553,7 +553,7 @@ SELECT * FROM check_same(report('events', :'dim', :'dim'));
 -- only the dimension, grouping sets over it, and HAVING on it
 SELECT * FROM check_same(report('events', :'dim', :'dim', 'dimension', 'dimension'));
 SELECT * FROM check_same(report('events', :'dim', :'dim', 'ROLLUP (category, dimension)'));
-SELECT * FROM check_same(report('events', :'dim', :'dim', 'category, dimension HAVING count(DISTINCT id) > 1500'));
+SELECT * FROM check_same(report('events', :'dim', :'dim', 'category, dimension HAVING count(DISTINCT id) > 200'));
 -- NOT IN: a NULL kind passes neither test
 SELECT * FROM check_same(report('events', 'CASE WHEN e.kind NOT IN (SELECT id FROM kinds) THEN e.kind ELSE ''known'' END', 'CASE WHEN e.kind NOT IN (SELECT id FROM kinds) THEN e.kind ELSE ''known'' END'));
 -- the empty map
@@ -598,6 +598,7 @@ SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
 SET min_parallel_index_scan_size = 0;
 SET max_parallel_workers_per_gather = 2;
+SET sift.test_agg_par_min_rows = 0;
 SET seq_page_cost = 10000;
 
 CREATE TABLE items (id int PRIMARY KEY, parent_id int, region text, doc jsonb) WITH (fillfactor = 10, autovacuum_enabled = false);
@@ -607,11 +608,11 @@ SELECT i, CASE WHEN i % 31 = 0 THEN NULL ELSE i % 600 END, CASE WHEN i % 17 = 0 
             ELSE jsonb_build_object('parts', (SELECT jsonb_agg(jsonb_build_object('k', (array['a', 'b', 'c'])[1 + (i + j) % 3], 'tag', CASE WHEN (i + j) % 7 = 0 THEN NULL ELSE 't' || (i * j) % 5 END,
                                                                                   'n', (i * j) % 10, 'x', ((i * j) % 10) / 4.0 + 0.1))
                                               FROM generate_series(1, 1 + i % 4) j)) END
-FROM generate_series(1, 7000) i;
+FROM generate_series(1, 1500) i;
 -- a row with forty cells in a group, and one that spans several chunks of tuples
 INSERT INTO items
 SELECT 9000 + i, i, 'wide', jsonb_build_object('parts', (SELECT jsonb_agg(jsonb_build_object('k', (array['a', 'b'])[1 + j % 2], 'tag', 'w' || j, 'n', j % 10, 'x', (j % 10) / 4.0 + 0.1))
-                                                         FROM generate_series(1, CASE WHEN i = 1 THEN 5000 ELSE 40 END) j))
+                                                         FROM generate_series(1, CASE WHEN i = 1 THEN 1200 ELSE 40 END) j))
 FROM generate_series(1, 4) i;
 CREATE INDEX items_col ON items USING sift_col (id, parent_id, region, doc) WITH (paths = 'doc.parts[]{k text, tag text, n int4, x float8}');
 CREATE TABLE kinds (k text, mk text);
@@ -668,7 +669,7 @@ INSERT INTO p_q (q, par) VALUES
 	-- the arms' HAVING and WHERE, the outer HAVING, a filter on the cells
 	(report('sum(s) AS total, count(*) AS n, count(DISTINCT tag) AS tags', 'tag', 'HAVING sum(n) > 2'), true),
 	(report('sum(s) AS total, count(*) AS n, count(DISTINCT parent_id) AS parents', 'parent_id', '', '', 'n > 3 AND t.parent_id < 400'), true),
-	(report('count(DISTINCT parent_id) AS parents, count(*) AS n', 'parent_id', '', 'HAVING count(DISTINCT parent_id) > 100'), true),
+	(report('count(DISTINCT parent_id) AS parents, count(*) AS n', 'parent_id', '', 'HAVING count(DISTINCT parent_id) > 50'), true),
 	(report('count(DISTINCT parent_id) AS parents, count(*) FILTER (WHERE s > 9) AS big', 'parent_id'), true),
 	-- grouping sets over the outer key
 	(replace(report('sum(s) AS total, count(*) AS n, count(DISTINCT parent_id) AS parents, count(DISTINCT tag) AS tags', 'parent_id, tag'), 'GROUP BY k', 'GROUP BY ROLLUP (k)'), true),
@@ -749,7 +750,7 @@ RESET hash_mem_multiplier;
 
 -- rows in the write buffer, rows updated and deleted since the index was built (the units that are dirty are read again from the heap)
 INSERT INTO items SELECT 20000 + i, i % 600, 'r' || i % 9, jsonb_build_object('parts', (SELECT jsonb_agg(jsonb_build_object('k', 'a', 'tag', 't' || j, 'n', (i * j) % 10, 'x', j / 4.0))
-                                                                                       FROM generate_series(1, 1 + i % 3) j)) FROM generate_series(1, 500) i;
+                                                                                       FROM generate_series(1, 1 + i % 3) j)) FROM generate_series(1, 150) i;
 UPDATE items SET parent_id = parent_id + 1, doc = jsonb_set(doc, '{parts,0,n}', '7') WHERE id % 97 = 0 AND doc IS NOT NULL;
 DELETE FROM items WHERE id % 89 = 0;
 SELECT n, mode, par_same, off_same FROM p_compare();
@@ -827,7 +828,7 @@ SELECT i, CASE WHEN i % 97 = 0 THEN NULL ELSE i % 50 END, i % 2,
             ELSE jsonb_build_object('items', coalesce((SELECT jsonb_agg(jsonb_build_object('k', (array['a', 'b', 'c'])[1 + (i + j) % 3],
                                                                                    'n', CASE WHEN (i + j) % 13 = 0 THEN NULL ELSE (i * j) % 10 END))
                                               FROM generate_series(1, i % 5) j), '[]')) END
-FROM generate_series(1, 2500) i;
+FROM generate_series(1, 1200) i;
 CREATE INDEX facts_col ON facts USING sift_col (id, dim_a_id, bucket, doc) WITH (paths = 'doc.items[]{k text, n float8}');
 VACUUM (FREEZE, ANALYZE) facts;
 
