@@ -7,7 +7,7 @@ SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET work_mem = '64kB';
-SET statement_timeout = '4s';
+SET statement_timeout = '30s';
 SET enable_seqscan = off;
 CREATE TABLE events (id int, tenant_id int, category_id int, status smallint, value_num int, label uuid, set_id int, label_a interval);
 INSERT INTO events

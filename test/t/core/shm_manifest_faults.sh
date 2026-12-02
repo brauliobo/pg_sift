@@ -6,8 +6,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 6
-node_init sf 94 "autovacuum = off
-sift.shared_cache_kb = 16384"
+node_init sf 94 "autovacuum = off"
 node_start sf || bail "start failed"
 sql sf "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "setup failed"
 
