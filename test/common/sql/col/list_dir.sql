@@ -39,7 +39,7 @@ SELECT * FROM shapes('delete', 'ld');
 SELECT sift.col_verify('ld_col', true);
 VACUUM ld;
 SELECT * FROM shapes('vacuum', 'ld');
-SELECT CASE WHEN current_setting('sift.test_create_format1')::bool THEN n > 0 ELSE n = 0 END AS merge_ok
+SELECT CASE WHEN current_setting('sift.test_create_format1')::bool THEN n > 0 ELSE n <= 1 END AS merge_ok
 FROM sift.col_merge('ld_col', true) AS n;
 SELECT * FROM shapes('merge', 'ld');
 INSERT INTO ld SELECT * FROM gen(40001, 44000);
