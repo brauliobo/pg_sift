@@ -37,6 +37,7 @@
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/scope/scope.h"
+#include "col/f2/scope/int.h"
 #include "col/f2/store/store.h"
 #include "col/f2/tier/host.h"
 #include "col/f2/l0/href_fetch.h"
@@ -167,15 +168,36 @@ sift_f2_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_t
 	return false;
 }
 
+static bool cic_scope_validating = false;
+static bool cic_scope_deferred_slabs = false;
+
 SiftManifestRead
 sift_f2_settled_manifest(Relation rel, const SiftPartSpec *spec)
 {
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	bool		changed = false;
+	bool		defer_slabs = false;
 
+	if (cic_scope_validating)
+	{
+		uint64		part_rows = 0,
+					slab_rows = 0;
+
+		for (int i = 0; i < mr.n; i++)
+		{
+			part_rows += mr.entries[i].total_rows;
+			if (mr.entries[i].l0_slab_blk != InvalidBlockNumber)
+				slab_rows += sift_l0_slab_rows(rel, mr.entries[i].part_id, mr.entries[i].l0_slab_blk);
+		}
+		if (slab_rows > 0 && slab_rows * 100 < sift_f2s_overlay_rows(part_rows) * 80)
+		{
+			defer_slabs = true;
+			cic_scope_deferred_slabs = true;
+		}
+	}
 	for (int i = 0; i < mr.n; i++)
 	{
-		if (mr.entries[i].l0_slab_blk != InvalidBlockNumber)
+		if (!defer_slabs && mr.entries[i].l0_slab_blk != InvalidBlockNumber)
 			changed |= sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec);
 		changed |= sift_dv_consolidate(rel, mr.entries[i].part_id, mr.entries[i].key_lo) > 0;
 	}
@@ -584,13 +606,28 @@ static void
 scope_validated(Relation rel)
 {
 	Relation	heap = table_open(rel->rd_index->indrelid, AccessShareLock);
+	bool		deferred = false;
 
 	SIFT_SCOPE_NOTE_VALIDATED();
 	log_older_snapshots("scope journal validation");
 	sift_scope_journals_validate();
 	SIFT_F2_GATE(SIFT_COL_GATE_FILL);
 	sift_f2_progress_scopes(heap, rel);
-	sift_f2_scope_validate(heap, rel);
+	cic_scope_validating = true;
+	cic_scope_deferred_slabs = false;
+	PG_TRY();
+	{
+		sift_f2_scope_validate(heap, rel);
+		deferred = cic_scope_deferred_slabs;
+	}
+	PG_FINALLY();
+	{
+		cic_scope_validating = false;
+		cic_scope_deferred_slabs = false;
+	}
+	PG_END_TRY();
+	if (deferred)
+		(void) sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, 0);
 	sift_f2_progress_scopes_done(heap, rel);
 	table_close(heap, NoLock);
 }

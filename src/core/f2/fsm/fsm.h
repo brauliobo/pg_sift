@@ -208,6 +208,8 @@ extern uint64 sift_fsm_sweep_orphans(Relation rel);
 
 /* Whether this server has not swept the orphans of the relation yet, or an error path left extents in it since: until a complete sweep, what a crash or that error left allocated is not a leak */
 extern bool sift_fsm_sweep_due(Relation rel);
+/* Records that a freshly built relation has no orphans from an earlier server start (swept_start = server_start()) */
+extern void sift_fsm_mark_clean_init(Relation rel);
 
 /* An error path of a writer could not give back the extents it took: the next VACUUM sweeps the relation (no lock is taken, no page is read) */
 extern void sift_fsm_note_orphans(const RelFileLocator *loc);

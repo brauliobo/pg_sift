@@ -749,6 +749,15 @@ mark_swept(Relation rel)
 	UnlockReleaseBuffer(buf0);
 }
 
+void
+sift_fsm_mark_clean_init(Relation rel)
+{
+	if (RecoveryInProgress())
+		return;
+	mark_swept(rel);
+	remember_swept_clean(rel);
+}
+
 /* Names everything the relation holds; false (and why) when it holds something the sweep cannot name */
 static bool
 collect(Sweep *s)
@@ -902,3 +911,33 @@ sift_fsm_sweep_orphans(Relation rel)
 		UnlockRelation(rel, ExclusiveLock);
 	return freed;
 }
+
+#ifdef SIFT_TESTING
+#include "access/relation.h"
+#include "fmgr.h"
+
+PG_FUNCTION_INFO_V1(sift_test_f2_swept_start);
+PG_FUNCTION_INFO_V1(sift_test_f2_sweep_due);
+
+Datum
+sift_test_f2_swept_start(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(PG_GETARG_OID(0), AccessShareLock);
+	Buffer		buf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	uint32		st = FSMM(BufferGetPage(buf))->swept_start;
+
+	UnlockReleaseBuffer(buf);
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_INT64((int64) st);
+}
+
+Datum
+sift_test_f2_sweep_due(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(PG_GETARG_OID(0), AccessShareLock);
+	bool		due = sift_fsm_sweep_due(rel);
+
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_BOOL(due);
+}
+#endif

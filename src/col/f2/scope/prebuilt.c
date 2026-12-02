@@ -1,15 +1,24 @@
 /*
  * col/f2/scope/prebuilt.c - the validation of the summaries of a concurrent build. The first pass writes them over its parts as SIFT_SCOPEREF_PREBUILT, which no read opens, keeping the
  * pairs it read (SEC_SCOPE_MEMBER_KEYS): its journals vouch for no edit made before they were validated. The validation pass compares those pairs with the ones it reads (sift_spm_diff)
- * and the parts with the manifest: nothing changed rewrites the header with the stamps of its snapshot, copying every chunk; added parts and changed members are patched in one pass.
+ * and the parts with the manifest: nothing changed rewrites ONLY hot_hdr with the new stamps/epoch and stream-copies every compressed chunk verbatim (0 decompression, 0 recompression);
+ * added parts and changed members are patched in one pass.
  */
 #include "postgres.h"
 
+#include "col/compress.h"
 #include "col/f2/scope/scope.h"
 #include "col/scope/scope.h"
+#include "core/f2/meta.h"
+#include "core/page_io.h"
+#ifdef SIFT_TESTING
+#include "funcapi.h"
+#endif
 
 #include "col/f2/scope/build_int.h"
+#include "col/f2/scope/dims.h"
 #include "col/f2/scope/map_meas.h"
+#include "col/f2/scope/mem.h"
 
 /* A prebuilt summary the validation can patch: of the schema and measures of now, with the pairs it was built from kept once each, as an uncoded member reads them */
 static SiftScopePairMap *
@@ -19,6 +28,324 @@ patchable(const SiftF2Store *store, SiftF2ScopeCfg *cfg, const SiftScopeMeta *ol
 		(old->hdr.flags & (SIFT_SMETA_CODED_MEM | SIFT_SMETA_MULTISET)))
 		return NULL;
 	return sift_scope_member_pairmap(old);
+}
+
+bool
+sift_f2_scope_prebuildable(Relation rel)
+{
+	SiftF2Store *store = sift_f2_store_open(rel);
+	const int	nscope = sift_f2s_nscopes(store);
+
+	for (int s = 0; s < nscope; s++)
+	{
+		SiftF2ScopeCfg cfg;
+
+		if (!sift_f2s_supported(rel, store, s))
+			continue;
+		sift_f2s_cfg(rel, store, s, &cfg);
+		if (!sift_f2s_mem_leaf(&store->schema->cols[cfg.member_leaf]) &&
+			!sift_scope_pairs_multiset(rel, cfg.spec))
+			return true;
+	}
+	return false;
+}
+
+typedef struct FlipSpan
+{
+	uint64		dst_off;
+	uint64		src_off;
+	uint64		len;
+} FlipSpan;
+
+typedef struct FastFlipCtx
+{
+	const ScopeChunkReader *r;
+	const char *prefix;
+	uint64		prefix_len;
+	const FlipSpan *spans;
+	int			nspans;
+	int			cur;
+} FastFlipCtx;
+
+#ifdef SIFT_TESTING
+static struct
+{
+	int64		flips;
+	int64		spans_copied;
+	int64		bytes_copied;
+} fast_flip_stats;
+
+PG_FUNCTION_INFO_V1(sift_test_f2_fast_flip_stats);
+
+Datum
+sift_test_f2_fast_flip_stats(PG_FUNCTION_ARGS)
+{
+	bool		reset = PG_GETARG_BOOL(0);
+	TupleDesc	desc;
+	Datum		v[3];
+	bool		n[3] = {false};
+
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
+	v[0] = Int64GetDatum(fast_flip_stats.flips);
+	v[1] = Int64GetDatum(fast_flip_stats.spans_copied);
+	v[2] = Int64GetDatum(fast_flip_stats.bytes_copied);
+	if (reset)
+		memset(&fast_flip_stats, 0, sizeof(fast_flip_stats));
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, v, n)));
+}
+#endif
+
+static void
+fast_flip_fill(void *arg, uint64 off, uint64 len, char *out)
+{
+	FastFlipCtx *ctx = arg;
+
+	while (len > 0)
+	{
+		if (off < ctx->prefix_len)
+		{
+			uint64		take = Min(len, ctx->prefix_len - off);
+
+			memcpy(out, ctx->prefix + off, (Size) take);
+			off += take;
+			out += take;
+			len -= take;
+			continue;
+		}
+		if (ctx->cur > 0 && ctx->spans[ctx->cur - 1].dst_off + ctx->spans[ctx->cur - 1].len > off)
+			ctx->cur = 0;
+		while (ctx->cur < ctx->nspans && ctx->spans[ctx->cur].dst_off + ctx->spans[ctx->cur].len <= off)
+			ctx->cur++;
+		SIFT_INVARIANT(ctx->cur < ctx->nspans, "scope fast_flip: offset %llu past stream end", (unsigned long long) off);
+		if (off < ctx->spans[ctx->cur].dst_off)
+		{
+			uint64		pad = Min(len, ctx->spans[ctx->cur].dst_off - off);
+
+			memset(out, 0, (Size) pad);
+			off += pad;
+			out += pad;
+			len -= pad;
+		}
+		else
+		{
+			const FlipSpan *s = &ctx->spans[ctx->cur];
+			uint64		take = Min(len, s->dst_off + s->len - off);
+
+			sift_part_read_section_bytes(ctx->r->rel, ctx->r->part, ctx->r->sec,
+										 s->src_off + (off - s->dst_off), take, out);
+			off += take;
+			out += take;
+			len -= take;
+		}
+	}
+}
+
+static uint64
+place_verbatim(uint64 *pos, uint64 src_off, uint64 len, bool align_page, FlipSpan *spans, int *nspans)
+{
+	uint64		placed;
+
+	if (len == 0)
+		return *pos;
+	if (align_page && SIFT_PAYLOAD_PAGES(len) == 1 &&
+		SIFT_PAYLOAD_PAGE(*pos + len - 1) != SIFT_PAYLOAD_PAGE(*pos))
+		*pos = SIFT_PAYLOAD_BYTES(SIFT_PAYLOAD_PAGE(*pos) + 1);
+	placed = *pos;
+	spans[(*nspans)++] = (FlipSpan) {.dst_off = placed,.src_off = src_off,.len = len};
+	*pos += len;
+	return placed;
+}
+
+static void
+lz4_pack_hdr(const char *raw, uint32 len, StringInfo out)
+{
+	Size		clen = 0;
+	char	   *packed = NULL;
+
+	initStringInfo(out);
+	if (len > 0 && sift_colz_available(SIFT_CC_ALG_LZ4))
+	{
+		Size		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, len);
+
+		packed = palloc(cap);
+		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, raw, len, packed, cap);
+	}
+	if (clen > 0 && clen < (Size) len)
+		appendBinaryStringInfo(out, packed, (int) clen);
+	else
+		appendBinaryStringInfo(out, raw, (int) len);
+	if (packed != NULL)
+		pfree(packed);
+}
+
+/*
+ * Zero-decompression, zero-recompression CIC Phase 2 fast-flip: unpacks ONLY the tiny hot_hdr
+ * block, stamps new meta_epoch + journal stamps in SiftScopeMetaHeader, re-packs hot_hdr with
+ * LZ4, and stream-copies every compressed hot/cold/route/entity_month/dict payload verbatim
+ * directly into the new scope part via SiftSecInput.fill.
+ */
+static bool
+fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
+				uint64 gen, uint32 nkeys, SiftManifestScopeRef *ref)
+{
+	const ScopeChunkReader *r = (const ScopeChunkReader *) old->chunk_reader;
+	char	   *hot_hdr_raw;
+	uint64		head_part,
+				tail_part,
+				hdr_off_in_buf = 0;
+	bool		found_hdr = false;
+	SiftScopeTrailer tr;
+	SiftScopeSecEntry dir[SIFT_SCOPE_SECTIONS_CAP];
+	SiftScopeMetaHeader mh;
+	StringInfoData hot_hdr_lz4;
+	StringInfoData prefix;
+	ScopeChunkTreeHdr cth;
+	ScopeKeyRangeChunk *chunks;
+	FlipSpan	spans[2 * SIFT_SCOPE_CTREE_MAX_CHUNKS + 3];
+	int			nflip = 0;
+	int			nspans;
+	uint64		chunks_off,
+				meta_end,
+				pos,
+				em_off = 0,
+				em_len = 0,
+				dict_off = 0,
+				dict_len = 0;
+	FastFlipCtx ctx;
+	SiftSecInput sec = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
+	SiftPartIn	in = {.part_id = 0,.part_gen = gen,.level = 0,.ncols = 0,.flags = SIFT_PART_FLAG_SCOPE,.nrows = nkeys,
+		.ngranules = 0,.granule_rows = SIFT_GRANULE_ROWS,.min_xid = sift_xid_to_fxid(FrozenTransactionId),
+	.max_xid = sift_xid_to_fxid(FrozenTransactionId),.sections = &sec,.nsections = 1,.inline_extent_cap = -1,.bulk_tail = true};
+	SiftPartDesc d;
+
+	if (r == NULL || r->hdr.magic != SIFT_SCOPE_CTREE_MAGIC || r->hdr.version != SIFT_SCOPE_CTREE_VER ||
+		r->hdr.nchunks == 0 || r->hdr.nchunks > SIFT_SCOPE_CTREE_MAX_CHUNKS || r->hdr.hot_hdr_raw_len == 0)
+		return false;
+	head_part = r->dict_start - r->hot_hdr_start;
+	tail_part = r->rawlen - r->tail_start;
+	if (head_part + tail_part != r->hdr.hot_hdr_raw_len || tail_part < sizeof(tr))
+		return false;
+
+	hot_hdr_raw = palloc(r->hdr.hot_hdr_raw_len);
+	if (r->hdr.hot_hdr_len == r->hdr.hot_hdr_raw_len)
+		sift_part_read_section_bytes(r->rel, r->part, r->sec, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, hot_hdr_raw);
+	else
+	{
+		char	   *packed = palloc(r->hdr.hot_hdr_len);
+
+		sift_part_read_section_bytes(r->rel, r->part, r->sec, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, packed);
+		if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, packed, r->hdr.hot_hdr_len, hot_hdr_raw, r->hdr.hot_hdr_raw_len))
+			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope hot header.");
+		pfree(packed);
+	}
+	if (r->hdr.hot_hdr_crc != sift_crc32c(hot_hdr_raw, r->hdr.hot_hdr_raw_len))
+		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope hot header checksum mismatch.");
+
+	memcpy(&tr, hot_hdr_raw + r->hdr.hot_hdr_raw_len - sizeof(tr), sizeof(tr));
+	if (tr.magic != SIFT_SCOPE_META_MAGIC || tr.nsec > SIFT_SCOPE_SECTIONS_CAP ||
+		tr.dir_off < r->tail_start || tr.dir_off - r->tail_start + (uint64) tr.nsec * sizeof(dir[0]) > tail_part - sizeof(tr))
+	{
+		pfree(hot_hdr_raw);
+		return false;
+	}
+	memcpy(dir, hot_hdr_raw + head_part + (tr.dir_off - r->tail_start), (Size) tr.nsec * sizeof(dir[0]));
+	for (uint32 i = 0; i < tr.nsec; i++)
+		if (dir[i].tag == SEC_SCOPE_HDR && dir[i].len >= sizeof(mh) &&
+			dir[i].off >= r->hot_hdr_start && dir[i].off + sizeof(mh) <= r->dict_start)
+		{
+			hdr_off_in_buf = dir[i].off - r->hot_hdr_start;
+			found_hdr = true;
+			break;
+		}
+	if (!found_hdr)
+	{
+		pfree(hot_hdr_raw);
+		return false;
+	}
+	memcpy(&mh, hot_hdr_raw + hdr_off_in_buf, sizeof(mh));
+	mh.meta_epoch = gen;
+	memcpy(mh.stamps, spec->stamps, sizeof(mh.stamps));
+	memcpy(hot_hdr_raw + hdr_off_in_buf, &mh, sizeof(mh));
+
+	cth = r->hdr;
+	cth.hot_hdr_crc = sift_crc32c(hot_hdr_raw, r->hdr.hot_hdr_raw_len);
+	lz4_pack_hdr(hot_hdr_raw, r->hdr.hot_hdr_raw_len, &hot_hdr_lz4);
+	pfree(hot_hdr_raw);
+
+	nspans = (int) r->nspans;
+	chunks_off = sizeof(cth) + (uint64) nspans * sizeof(ScopePlaneSpan);
+	meta_end = chunks_off + (uint64) cth.nchunks * sizeof(ScopeKeyRangeChunk) +
+		4 * sizeof(uint64) + sizeof(int) + 6 * sizeof(uint64);
+	if (meta_end > UINT32_MAX)
+	{
+		pfree(hot_hdr_lz4.data);
+		return false;
+	}
+	cth.chunks_off = chunks_off;
+	cth.hot_hdr_off = (uint32) meta_end;
+	cth.hot_hdr_len = (uint32) hot_hdr_lz4.len;
+
+	chunks = palloc((Size) cth.nchunks * sizeof(*chunks));
+	memcpy(chunks, r->chunks, (Size) cth.nchunks * sizeof(*chunks));
+	pos = meta_end + (uint64) hot_hdr_lz4.len;
+	for (uint16 c = 0; c < cth.nchunks; c++)
+		chunks[c].hot_off = place_verbatim(&pos, r->chunks[c].hot_off, r->chunks[c].hot_len, true, spans, &nflip);
+	cth.cold_stream_off = pos;
+	for (uint16 c = 0; c < cth.nchunks; c++)
+		chunks[c].cold_off = place_verbatim(&pos, r->chunks[c].cold_off, r->chunks[c].cold_len, true, spans, &nflip);
+	if (r->hdr.reserved[1] > 0)
+	{
+		cth.reserved[0] = place_verbatim(&pos, r->hdr.reserved[0], r->hdr.reserved[1], false, spans, &nflip);
+		cth.reserved[1] = r->hdr.reserved[1];
+	}
+	else
+		cth.reserved[0] = cth.reserved[1] = 0;
+	if (r->em_len > 0)
+	{
+		em_off = place_verbatim(&pos, r->em_off, r->em_len, false, spans, &nflip);
+		em_len = r->em_len;
+	}
+	if (r->dict_len > 0)
+	{
+		dict_off = place_verbatim(&pos, r->dict_off, r->dict_len, false, spans, &nflip);
+		dict_len = r->dict_len;
+	}
+
+	initStringInfo(&prefix);
+	appendBinaryStringInfo(&prefix, (const char *) &cth, (int) sizeof(cth));
+	if (nspans > 0)
+		appendBinaryStringInfo(&prefix, (const char *) r->spans, (int) ((Size) nspans * sizeof(ScopePlaneSpan)));
+	appendBinaryStringInfo(&prefix, (const char *) chunks, (int) ((Size) cth.nchunks * sizeof(*chunks)));
+	appendBinaryStringInfo(&prefix, (const char *) &r->cold_end, (int) sizeof(r->cold_end));
+	appendBinaryStringInfo(&prefix, (const char *) &r->hot_hdr_start, (int) sizeof(r->hot_hdr_start));
+	appendBinaryStringInfo(&prefix, (const char *) &r->route_start, (int) sizeof(r->route_start));
+	appendBinaryStringInfo(&prefix, (const char *) &r->tail_start, (int) sizeof(r->tail_start));
+	appendBinaryStringInfo(&prefix, (const char *) &nspans, (int) sizeof(nspans));
+	appendBinaryStringInfo(&prefix, (const char *) &r->em_start, (int) sizeof(r->em_start));
+	appendBinaryStringInfo(&prefix, (const char *) &em_off, (int) sizeof(em_off));
+	appendBinaryStringInfo(&prefix, (const char *) &em_len, (int) sizeof(em_len));
+	appendBinaryStringInfo(&prefix, (const char *) &r->dict_start, (int) sizeof(r->dict_start));
+	appendBinaryStringInfo(&prefix, (const char *) &dict_off, (int) sizeof(dict_off));
+	appendBinaryStringInfo(&prefix, (const char *) &dict_len, (int) sizeof(dict_len));
+	appendBinaryStringInfo(&prefix, hot_hdr_lz4.data, hot_hdr_lz4.len);
+	SIFT_INVARIANT((uint64) prefix.len == meta_end + (uint64) hot_hdr_lz4.len, "scope fast_flip: prefix size mismatch");
+
+	ctx = (FastFlipCtx) {.r = r,.prefix = prefix.data,.prefix_len = (uint64) prefix.len,.spans = spans,.nspans = nflip,.cur = 0};
+	sec.len = pos;
+	sec.fill = fast_flip_fill;
+	sec.fill_arg = &ctx;
+	d = sift_part_write(rel, &in);
+#ifdef SIFT_TESTING
+	fast_flip_stats.flips++;
+	fast_flip_stats.spans_copied += nflip;
+	for (int i = 0; i < nflip; i++)
+		fast_flip_stats.bytes_copied += (int64) spans[i].len;
+#endif
+	pfree(prefix.data);
+	pfree(hot_hdr_lz4.data);
+	pfree(chunks);
+	*ref = (SiftManifestScopeRef) {.scope_ord = ord,.flags = SIFT_SCOPEREF_ACTIVE,.header_blk = d.header_blk,.meta_gen = gen};
+	return true;
 }
 
 SiftManifestScopeRef
@@ -43,6 +370,34 @@ sift_f2s_validate_one(Relation heap, Relation rel, SiftF2Store *store, const Sif
 		sift_scope_meta_close(&old);
 		sift_f2_scope_refreshes.prebuilt_rebuilt++;
 		return sift_f2s_build_one(heap, rel, store, base, mr, snap);
+	}
+	if (diff.nadded == 0 && diff.nretired == 0 && old.chunk_reader != NULL)
+	{
+		SiftScopePairMap *pm = sift_f2s_load_pairs(heap, rel, &cfg, snap, sift_f2s_key_map(heap, rel, cfg.spec, true), true);
+		SiftScopeDirty *dirty = NULL;
+		uint32		nd = sift_spm_diff(then, pm, &dirty);
+
+		if (dirty != NULL)
+			pfree(dirty);
+		if (nd == 0)
+		{
+			uint64		gen = sift_manifest_new_gen(rel, 1);
+			SiftScopeBuildSpec spec;
+
+			sift_f2s_cfg_rings_of(&cfg, store, &old);
+			sift_f2s_dims_of(&cfg, store, &old);
+			sift_f2s_spec_init(rel, store, &cfg, snap, gen, &spec);
+			if (fast_flip_write(rel, cfg.ord, &old, &spec, gen, pm->nkeys, &ref))
+			{
+				sift_f2_scope_refreshes.prebuilt_flipped++;
+				SIFT_SCOPE_NOTE("fast_flip", false);
+				sift_spm_free(pm);
+				sift_spm_free(then);
+				sift_scope_meta_close(&old);
+				return ref;
+			}
+		}
+		sift_spm_free(pm);
 	}
 	(void) sift_f2s_refresh_write(heap, rel, store, &cfg, mr, snap, &old, &diff, &changed, then, &ref);
 	if (changed.n == 0 && diff.nadded == 0 && diff.nretired == 0)
