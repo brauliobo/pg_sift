@@ -12,7 +12,9 @@
 #include "core/page_io.h"
 
 #include "col/f2/col_delta/idx.h"
+#include "col/f2/del/pend.h"
 #include "col/f2/marks.h"
+#include "col/f2/scope/bridge.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/part/vis.h"
@@ -558,20 +560,96 @@ sift_f2s_slot_px(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	return s->px;
 }
 
-/* The partitions of the manifest the snapshot sees: the pending deletes of each (set on its parts); false when the rows of the parts and of the slabs are more than a read is worth. The slabs are read one partition at a time (added_open) */
+static inline bool
+sift_pdel_idx_may_hit_part(const SiftPendDelIndex *px, const SiftPartDesc *d)
+{
+	return px != NULL && px->n > 0 && !sift_part_tid_excludes(d, px->tid_min, px->tid_max);
+}
+
 static bool
-load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, uint64 max_rows, uint64 *rows)
+entry_meets_span(const SiftF2ScopeParts *p, const SiftF2Rel *f, const SiftPartitionEntry *e)
+{
+	if (p->added_span.all || p->sc->time_leaf < 0)
+		return true;
+	for (int i = 0; i < SIFT_MANIFEST_TIME_COLS; i++)
+	{
+		uint32		flag = i == 0 ? SIFT_PARTENTRY_HAS_TIME0 : SIFT_PARTENTRY_HAS_TIME1;
+
+		if (f->spec.time_cols[i] - 1 == p->sc->time_leaf && (e->flags & flag) &&
+			(e->time_max[i] < e->time_min[i] || e->time_max[i] * p->sc->time_unit < p->added_span.lo || e->time_min[i] * p->sc->time_unit >= p->added_span.hi))
+			return false;
+	}
+	return true;
+}
+
+static uint64
+unsettled_part_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, FullTransactionId xmin, uint64 budget)
+{
+	const SiftGranuleDesc *dir = sift_f2s_slot_gdir(p, s);
+	SiftPart   *part = sift_f2s_slot_part(p, s);
+	uint64		unseen = 0;
+
+	for (uint32 g = 0; g < s->ng && unseen <= budget; g++)
+	{
+		if (sift_vis_granule_inserts_settled(&s->d, &dir[g], xmin))
+			continue;
+		MemoryContextReset(p->gcx);
+		MemoryContext old = MemoryContextSwitchTo(p->gcx);
+		SiftRowVer *vers = sift_part_read_vers(p->rel, part, dir, g);
+
+		MemoryContextSwitchTo(old);
+		for (uint32 r = 0; r < dir[g].nrows && unseen <= budget; r++)
+			unseen += !sift_vis_inserted_cached(&p->xc, vers[r].xmin, vers[r].cmin);
+	}
+	return unseen;
+}
+
+/* Prune partitions by span/keys/read-mask before counting pending deletes, cap by max_rows, and mark s->unseen per-part by TID overlap */
+static bool
+load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScopeMeta *m, uint64 max_rows, uint64 *rows)
 {
 	const FullTransactionId xmin = sift_vis_snap_xmin(p->snap);
+	const SiftF2Rel f = sift_f2_store_rel(p->store);
+	SiftF2KeySet ks;
+	bool		ks_empty = false,
+				ok = true;
+	const bool	use_ks = sift_f2s_slab_keyset(p, &f, &ks, &ks_empty);
+	SiftScopeReadMask mask = {0};
+	const bool	have_mask = p->nfkeys > 0 && p->nchanged == 0 && m != NULL;
+	bool	   *wanted = palloc0(Max(mr->n, 1));
 	uint64		npend = 0;
 	SiftGenMap	part_at;
 
 	*rows = 0;
 	sift_f2s_gen_map_init(&part_at, (uint32) mr->n);
 	for (int k = 0; k < mr->n; k++)
+		sift_f2s_gen_map_put(&part_at, mr->entries[k].part_id + 1, (uint32) k);
+	if (have_mask)
+	{
+		sift_f2s_read_mask(p, m, p->fkeys, p->nfkeys, NULL, 0, &p->added_span, &mask);
+		for (int i = 0; i < p->n + p->nadd; i++)
+		{
+			uint32		k;
+
+			if (sift_f2s_gen_map_find(&part_at, p->s[i].part_id + 1, &k) &&
+				(i >= p->n || sift_rmask_want_span(&mask, p->s[i].base, p->s[i].ng)))
+				wanted[k] = true;
+		}
+		for (int k = 0; k < mr->n; k++)
+			wanted[k] |= mr->entries[k].l0_slab_blk != InvalidBlockNumber;
+	}
+	else
+		memset(wanted, true, mr->n);
+	for (int k = 0; ok && k < mr->n; k++)
 	{
 		const SiftPartitionEntry *e = &mr->entries[k];
 		int			ndead = 0;
+
+		if (ks_empty || !wanted[k] || (use_ks && !sift_f2_entry_overlaps(e, &ks)) || !entry_meets_span(p, &f, e))
+		{
+			wanted[k] = false;
+			continue;
+		}
 		uint64	   *dead = sift_f2_pending_dead(p->rel, e, p->snap, &ndead);
 
 		npend += ndead;
@@ -580,11 +658,9 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, uint64 max_rows
 		/* MEM[MEM-SCOPE-07]: partition slabs stream one at a time in added_open (was all mr->n resident) */
 		if (dead != NULL)
 			pfree(dead);
-		sift_f2s_gen_map_put(&part_at, e->part_id + 1, (uint32) k);
-		if (npend > SIFT_SCOPE_OVERLAY_PEND_MAX)
-			return false;
+		ok = npend <= max_rows;
 	}
-	for (int i = 0; i < p->n + p->nadd; i++)
+	for (int i = 0; ok && i < p->n + p->nadd; i++)
 	{
 		SiftF2ScopeSlot *s = &p->s[i];
 		const bool	settled = sift_vis_part_inserts_settled(&s->d, xmin);
@@ -592,11 +668,37 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, uint64 max_rows
 
 		if (!sift_f2s_gen_map_find(&part_at, s->part_id + 1, &k))
 			continue;
-		s->px = p->px_part[k];
-		s->unseen = p->px_part[k] != NULL || !settled;
-		*rows += i >= p->n || !settled ? s->d.nrows : 0;
+		if (!wanted[k])
+		{
+			s->px = NULL;
+			s->px_lazy = mr->entries[k].pend_del_blk != InvalidBlockNumber;
+			s->unseen = false;
+			continue;
+		}
+		const bool	px_hits = p->px_part[k] != NULL && ((mr->entries[k].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ||
+														sift_pdel_idx_may_hit_part(p->px_part[k], &s->d));
+
+		s->px = px_hits ? p->px_part[k] : NULL;
+		if (i >= p->n)
+		{
+			s->unseen = px_hits || !settled;
+			*rows += s->d.nrows;
+		}
+		else if (!settled && (!have_mask || sift_rmask_want_span(&mask, s->base, s->ng)))
+		{
+			uint64		unseen = unsettled_part_rows(p, s, xmin, max_rows - Min(*rows, max_rows));
+
+			*rows += unseen;
+			s->unseen = px_hits || unseen > 0;
+		}
+		else
+			s->unseen = px_hits;
+		ok = *rows <= max_rows;
 	}
-	return *rows <= max_rows;
+	if (mask.want != NULL)
+		pfree(mask.want);
+	pfree(wanted);
+	return ok;
 }
 
 /* The slots of the partitions that have pending deletes may hold rows the snapshot does not see; which of them is left to the first read of their rows (sift_f2s_slot_px) */
@@ -648,16 +750,15 @@ add_unnamed_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftS
 		for (int j = 0; j < np; j++)
 		{
 			SiftPart   *part = NULL;
-			uint32		at;
-			uint32		ng = parts[j].ngranules;
+			uint32		at,
+						ng = parts[j].ngranules;
 
-			if (sift_f2s_gen_map_find(&named, parts[j].part_gen, &at))
+			if (sift_f2s_gen_map_find(&named, parts[j].part_gen, &at) || sift_f2s_bridge_is_replacement(p, parts[j].part_gen))
 				continue;
 			if (ng == 0)
 			{
 				part = sift_part_open_desc(p->rel, &parts[j], (uint32) plan->partitions[k].part_id);
-				ng = part->hdr.ngranules;
-				if (ng == 0)
+				if ((ng = part->hdr.ngranules) == 0)
 					continue;
 			}
 			if (p->n + p->nadd == p->cap)
@@ -674,7 +775,10 @@ added_part_granule(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, SiftF2Scope
 {
 	SiftScopeRows r = {0};
 	uint16		rows[SIFT_GRANULE_ROWS];
-	uint32		n = 0;
+	uint32		n = 0,
+				kept = 0,
+				ngone;
+	const uint16 *gone;
 	MemoryContext old;
 
 	MemoryContextReset(p->gcx);
@@ -692,17 +796,10 @@ added_part_granule(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, SiftF2Scope
 	if (!*checked && !slot_paths_exact(p, s))
 		return false;
 	*checked = true;
-
-	const uint16 *gone;
-	uint32		ngone = sift_f2s_granule_excl(p, s, g, &gone);
-	uint32		kept = 0;
-
+	ngone = sift_f2s_granule_excl(p, s, g, &gone);
 	for (uint32 i = 0; i < n; i++)
 		if (!sift_f2s_has_row(gone, ngone, rows[i]))
-		{
-			Assert(kept < lengthof(rows));
 			rows[kept++] = rows[i];
-		}
 	if (kept != 0)
 	{
 		SiftScopeRows selected = {0};
@@ -734,7 +831,7 @@ sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeRea
 		SiftF2ScopeSlot *s = &p->s[i];
 
 		if (s->part != NULL || !(s->d.ext_flags & SIFT_PART_EXT_REMOTE) ||
-			(gone && !s->dirty && p->excl_leaf < 0) || (mask != NULL && i < p->n && !sift_rmask_want_span(mask, s->base, s->ng)))
+			(gone && !s->dirty && !p->need_summary_excl) || (mask != NULL && i < p->n && !sift_rmask_want_span(mask, s->base, s->ng)))
 			continue;
 		Assert(n < lengthof(parts));
 		parts[n++] = &s->d;
@@ -783,9 +880,9 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 	struct SiftF2ScopeRowSet *a = NULL;
 	const SiftF2Rel f = sift_f2_store_rel(p->store);
 	SiftF2KeySet ks;
-	bool		ks_empty = false;
-	bool		use_ks = false;
-	bool		any_slab = false;
+	bool		ks_empty = false,
+				use_ks = false,
+				any_slab = false;
 
 	*ok = true;
 	if (!p->added_span.all && p->added_span.lo >= p->added_span.hi)
@@ -793,19 +890,13 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 		MemoryContextSwitchTo(old);
 		return NULL;
 	}
-	for (int i = p->n; i < p->n + p->nadd; i++)
-		rows += p->s[i].d.nrows;
-	if (rows > 0)
+	if (p->nadd > 0)
 	{
 		a = sift_f2s_rowset_new(p, true);
 		*ok = added_parts_rows(a, p);
 	}
-	for (int k = 0; k < mr->n; k++)
-		if (mr->entries[k].l0_slab_blk != InvalidBlockNumber)
-		{
-			any_slab = true;
-			break;
-		}
+	for (int k = 0; k < mr->n && !any_slab; k++)
+		any_slab = mr->entries[k].l0_slab_blk != InvalidBlockNumber;
 	if (any_slab)
 		use_ks = sift_f2s_slab_keyset(p, &f, &ks, &ks_empty);
 	for (int k = 0; *ok && !ks_empty && k < mr->n; k++)
@@ -894,7 +985,7 @@ sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const S
 
 	parts_visibility_begin(p, &mr);
 	add_unnamed_parts(p, plan, m);
-	if (!load_partitions(p, &mr, cap, &rows) || !part_paths_exact(p, m))
+	if (!load_partitions(p, &mr, m, cap, &rows) || !part_paths_exact(p, m))
 		return false;
 	p->added = added_open(p, &mr, GetMemoryChunkContext(p), rows, cap, &ok);
 	return ok;

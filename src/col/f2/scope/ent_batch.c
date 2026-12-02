@@ -11,6 +11,7 @@
 #include "col/f2/scope/mem.h"
 #include "col/granule/filter.h"
 #include "col/skip/skip.h"
+#include "core/cmp.h"
 
 #define BATCH_MAX 256
 
@@ -182,6 +183,109 @@ sift_f2s_member_mask(void *arg, const int64 *members, uint32 n, uint32 first, ui
 	MemoryContextDelete(cx);
 }
 
+/* When SEC_SCOPE_ENTITY_MONTH is absent, restrict part scans using SEC_SCOPE_ENT_ROUTE (or SEC_SCOPE_MEMBER_KEYS) + L1 member Blooms */
+static bool *
+route_want_slots(SiftF2ScopeParts *p, const int64 *members, uint32 n)
+{
+	const SiftScopeMeta *m = p->meta;
+	uint64		rgen = 0;
+	bool		use_ent_route;
+	bool		use_member_keys;
+	int64		homes[64];
+	int64	   *all_homes = NULL;
+	uint32		nhomes_all = 0,
+				cap_homes = 0;
+	bool	   *want;
+
+	if (m == NULL || p->n == 0)
+		return NULL;
+	use_ent_route = m->ent_route.len > 0 && sift_scope_ent_route_gen(m, &rgen);
+	use_member_keys = !use_ent_route && m->member_keys.len > 0;
+	if (!use_ent_route && !use_member_keys)
+		return NULL;
+	for (uint32 i = 0; i < n; i++)
+	{
+		uint32		nh = 0;
+
+		if (use_ent_route)
+		{
+			SiftEntRouteKind rk = sift_scope_ent_route(m, members[i], homes, lengthof(homes), &nh);
+
+			if (rk == SIFT_ROUTE_NONE)
+				continue;
+			if (nh > lengthof(homes))
+			{
+				if (all_homes != NULL)
+					pfree(all_homes);
+				return NULL;
+			}
+		}
+		else
+		{
+			nh = sift_scope_member_keys(m, members[i], homes, lengthof(homes));
+			if (nh == 0 || nh > lengthof(homes))
+			{
+				if (all_homes != NULL)
+					pfree(all_homes);
+				return NULL;
+			}
+		}
+		for (uint32 j = 0; j < nh; j++)
+		{
+			if (nhomes_all == cap_homes)
+			{
+				cap_homes = Max(cap_homes * 2, 32);
+				all_homes = all_homes == NULL ? palloc(cap_homes * sizeof(int64)) : repalloc(all_homes, cap_homes * sizeof(int64));
+			}
+			all_homes[nhomes_all++] = homes[j];
+		}
+	}
+	want = palloc0((Size) p->n);
+	if (use_ent_route)
+		for (int i = 0; i < p->n; i++)
+			if (p->s[i].part_gen > rgen)
+				want[i] = true;
+	if (nhomes_all > 0)
+	{
+		int64		sorted_m[BATCH_MAX];
+		SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
+
+		memcpy(sorted_m, members, n * sizeof(int64));
+		sift_sort_i64(sorted_m, n);
+		sift_sort_i64(all_homes, nhomes_all);
+		for (uint32 k = 0; k < nhomes_all; k++)
+		{
+			SiftScopeL2Root scratch;
+			const SiftScopeL2Root *r;
+
+			if (k > 0 && all_homes[k] == all_homes[k - 1])
+				continue;
+			r = sift_scope_l2_find(m, all_homes[k], &scratch);
+			if (r == NULL)
+				continue;
+			for (uint32 ni = 0; ni < r->l1_count; ni++)
+			{
+				const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + ni, &(SiftScopeL1Node) {0});
+				uint32		nr;
+
+				if (!sift_scope_node_hits_any(m, nd, sorted_m, n))
+					continue;
+				nr = sift_scope_node_refs(m, nd, refs);
+				for (uint32 ri = 0; ri < nr; ri++)
+				{
+					uint32		local_g;
+					SiftF2ScopeSlot *slot = sift_f2s_slot_of(p, refs[ri].global_granule_idx, &local_g);
+
+					if (slot != NULL)
+						want[slot - p->s] = true;
+				}
+			}
+		}
+		pfree(all_homes);
+	}
+	return want;
+}
+
 void
 sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *has)
 {
@@ -251,19 +355,24 @@ sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan 
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope member part");
 	if (sift_f2_key_set(p->rel, &f, &pred, 1, &keys))
 	{
+		bool	   *want_slot = route_want_slots(p, members, n);
+
 		sift_f2_key_plan(&f, p->store->schema->cols, &pred, 1, &keys, &plan);
 		for (int i = 0; i < p->n; i++)
 		{
 			SiftF2ScopeSlot *s = &p->s[i];
 			MemoryContext old;
 
-			if (s->part_gen == 0 || !sift_f2_part_overlaps(&s->d, &keys) || !sift_f2_part_meets_time(&s->d, &time))
+			if (s->part_gen == 0 || (want_slot != NULL && !want_slot[i]) ||
+				!sift_f2_part_overlaps(&s->d, &keys) || !sift_f2_part_meets_time(&s->d, &time))
 				continue;
 			old = MemoryContextSwitchTo(cx);
 			fold_part(p, s, &f, &keys, &plan, pred, &ps, members, ht, span, out, out_cx);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(cx);
 		}
+		if (want_slot != NULL)
+			pfree(want_slot);
 	}
 	MemoryContextDelete(cx);
 	if (mem != NULL)
