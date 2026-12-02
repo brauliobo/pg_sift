@@ -332,9 +332,9 @@ RESET ROLE;
 ANALYZE c;
 SELECT sift_helpers.assert_eq('relallvisible', relallvisible, 0) FROM pg_class WHERE oid = 'c'::regclass;
 
--- 15. The options: ten documented, thirteen of Format 1 that are accepted and ignored, the grammar of compression of sift_col
+-- 15. The options: eleven documented, thirteen of Format 1 that are accepted and ignored, the grammar of compression of sift_col
 CREATE TABLE opt (id int, ts timestamptz, s text) USING sift_table;
-SELECT sift_helpers.assert_eq('documented options', (SELECT count(*)::int FROM unnest(sift._table_option_names())), 10);
+SELECT sift_helpers.assert_eq('documented options', (SELECT count(*)::int FROM unnest(sift._table_option_names())), 11);
 SELECT sift.table_set_option('opt', 'compression', 'auto; s=zstd:3');
 SELECT sift_helpers.assert_eq('compression per column', value, 'auto; s=zstd:3') FROM sift.table_option_values WHERE rel::oid = 'opt'::regclass AND name = 'compression';
 SELECT fails('SELECT sift.table_set_option(''opt'', ''compression'', ''s=bogus'')', '22023');

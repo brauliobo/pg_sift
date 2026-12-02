@@ -912,9 +912,9 @@ SELECT sift_helpers.assert_eq('relallvisible', relallvisible, 0) FROM pg_class W
  relallvisible: ok
 (1 row)
 
--- 15. The options: ten documented, thirteen of Format 1 that are accepted and ignored, the grammar of compression of sift_col
+-- 15. The options: eleven documented, thirteen of Format 1 that are accepted and ignored, the grammar of compression of sift_col
 CREATE TABLE opt (id int, ts timestamptz, s text) USING sift_table;
-SELECT sift_helpers.assert_eq('documented options', (SELECT count(*)::int FROM unnest(sift._table_option_names())), 10);
+SELECT sift_helpers.assert_eq('documented options', (SELECT count(*)::int FROM unnest(sift._table_option_names())), 11);
        assert_eq        
 ------------------------
  documented options: ok
