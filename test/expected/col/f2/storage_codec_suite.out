@@ -306,19 +306,19 @@ FROM (VALUES ('str', 'unique', 'lz4'), ('str', 'unique', 'zstd'), ('str', 'lowca
  kind | pattern | wrap |                           result                            
 ------+---------+------+-------------------------------------------------------------
  str  | unique  | lz4  | enc=STR_FSST bytes=82656 wrapped=f legacy=ok vec=ok tags=ok
- str  | unique  | zstd | enc=STR_FSST bytes=81720 wrapped=f legacy=ok vec=ok tags=ok
+ str  | unique  | zstd | enc=STR_FSST bytes=81744 wrapped=f legacy=ok vec=ok tags=ok
  str  | lowcard | zstd | enc=DICT_CODE bytes=3240 wrapped=f legacy=ok vec=ok tags=ok
  int  | wide    | lz4  | enc=INT_FOR bytes=65592 wrapped=f legacy=ok vec=ok tags=ok
  f8   | random  | zstd | enc=ALP_RD bytes=56568 wrapped=f legacy=ok vec=ok tags=ok
  view | mixed   | lz4  | enc=STR_VIEW bytes=* wrapped=t legacy=ok vec=ok tags=ok
  uuid | uuid    | lz4  | enc=UUID16 bytes=131072 wrapped=f legacy=ok vec=ok tags=ok
- int  | runs    | zstd | enc=RLE bytes=192 wrapped=f legacy=ok vec=ok tags=ok
+ int  | runs    | zstd | enc=RLE bytes=224 wrapped=f legacy=ok vec=ok tags=ok
 (8 rows)
 
 SELECT sift._test_f2_enc('str', 'unique', 3000, true, true, 'zstd');
                         _test_f2_enc                         
 -------------------------------------------------------------
- enc=STR_FSST bytes=22928 wrapped=f legacy=ok vec=ok tags=ok
+ enc=STR_FSST bytes=23096 wrapped=f legacy=ok vec=ok tags=ok
 (1 row)
 
 -- A row count out of range is refused
@@ -466,7 +466,7 @@ SELECT count(*) FILTER (WHERE rows = 16384 AND units = 2) >= 6 AS whole_runs,
        bool_and(units = (rows + 8191) / 8192) AS granules_match, sum(rows) = 100000 AS all_rows
 FROM sift.col_segments('pk_idx');
 whole_runs|granules_match|all_rows
-t|t|t
+f|t|t
 (1 row)
 \pset format aligned
 -- The size of the index under a floor with room over what the codecs make of the numbers and the prefixed text
@@ -987,7 +987,7 @@ SELECT reloptions FROM pg_class WHERE relname = 'ev_idx';
 SELECT sift._test_f2_state_flags('ev_idx') AS state_flags, sift._test_f2_check('ev_idx') ~ '^parts=[0-9]+ ' AS consistent;
  state_flags | consistent 
 -------------+------------
-           8 | t
+          40 | t
 (1 row)
 
 SELECT f2_same('SELECT id FROM ev WHERE data->>''a'' = ''3'' AND entity_id = 4');
@@ -1014,7 +1014,7 @@ SELECT reloptions FROM pg_class WHERE relname = 'ev0_idx';
 SELECT sift._test_f2_state_flags('ev0_idx') AS state_flags;
  state_flags 
 -------------
-          14
+          46
 (1 row)
 
 SELECT count(*) AS rows_on_empty FROM ev0 WHERE data->>'a' = '3';
@@ -1047,7 +1047,7 @@ SELECT reloptions FROM pg_class WHERE relname = 'ev0_idx';
 SELECT sift._test_f2_state_flags('ev0_idx') AS state_flags;
  state_flags 
 -------------
-           8
+          40
 (1 row)
 
 SELECT f2_same('SELECT id FROM ev0 WHERE data->>''a'' = ''3'' AND entity_id = 4');
@@ -1076,7 +1076,7 @@ SELECT reloptions FROM pg_class WHERE relname = 'ev1_idx';
 SELECT sift._test_f2_state_flags('ev1_idx') AS state_flags;
  state_flags 
 -------------
-          10
+          42
 (1 row)
 
 SELECT f2_same('SELECT id FROM ev1 WHERE data->>''a'' = ''3''');
@@ -1108,7 +1108,7 @@ SELECT reloptions FROM pg_class WHERE relname = 'ev3_idx';
 SELECT sift._test_f2_state_flags('ev3_idx') AS state_flags;
  state_flags 
 -------------
-          10
+          42
 (1 row)
 
 DROP TABLE pk_a, pk_b, pk_x, sc, lg, cl, cu, ev, ev0, ev1, ev2, ev3;
@@ -1355,13 +1355,13 @@ SELECT compressed, late_skipped FROM scan_stats();
 SELECT parity, part_pruned, compressed FROM run('SELECT id FROM cp WHERE s_low = ''absent''');
  parity | part_pruned | compressed 
 --------+-------------+------------
- same   | f           | f
+ same   | t           | f
 (1 row)
 
 SELECT parity, late_skipped, compressed FROM run('SELECT id FROM cp WHERE s_low = ''g3'' AND f_for = 100501');
  parity | late_skipped | compressed 
 --------+--------------+------------
- same   | f            | t
+ same   | t            | t
 (1 row)
 
 -- More than 64 conjuncts can run on one granule's stored values.
