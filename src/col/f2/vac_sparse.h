@@ -18,7 +18,7 @@
 typedef void (*SiftSparseRecordFn) (void *arg, SiftPendDelRec rec);
 
 /*
- * Scan the heap's dirty VM set once globally; when ndirty_blocks <= SIFT_SPARSE_VACUUM_BLOCKS and dead TIDs fit maint_mem / 4,
+ * Scan the heap's dirty VM set once globally; when ndirty_blocks <= SIFT_SPARSE_VACUUM_BLOCKS and at most 1/16 of the heap, and dead TIDs fit maint_mem / 4,
  * materialize sorted global dead TIDs and return true.
  */
 extern bool sift_vac_sparse_collect(const SiftVmDirtySet *vm, IndexBulkDeleteCallback callback, void *callback_state,
