@@ -1,6 +1,6 @@
 Parsed test spec with 3 sessions
 
-starting permutation: glock rbegin wdelete rwait ractivity rsummary gunlock rcommit
+starting permutation: glock rbegin wdelete gwait ractivity rsummary gunlock rcommit
 step glock: SELECT pg_advisory_lock(20983, 6);
 pg_advisory_lock
 ----------------
@@ -14,14 +14,7 @@ began
 (1 row)
 
 step wdelete: DELETE FROM ao_events WHERE id % 2 = 0;
-step rwait: 
-	DO $$ BEGIN
-		FOR i IN 1..600 LOOP
-			EXIT WHEN EXISTS (SELECT 1 FROM sift.activity() WHERE kind = 'worker' AND relation = 'ao_events_col'::regclass);
-			PERFORM pg_sleep(0.05);
-		END LOOP;
-	END $$;
-
+step gwait: CALL ao_wait_worker();
 step ractivity: SELECT count(*) AS workers, bool_and(elapsed_ms >= 0) AS elapsed_ok, bool_and(coalesce(throughput_mb_s, 0) >= 0) AS rate_ok FROM sift.activity() WHERE kind = 'worker' AND relation = 'ao_events_col'::regclass;
 workers|elapsed_ok|rate_ok
 -------+----------+-------
