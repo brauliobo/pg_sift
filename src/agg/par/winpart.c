@@ -7,6 +7,7 @@
 
 #include "agg/kern/int.h"
 #include "agg/par/winpart.h"
+#include "agg/win/x_var.h"
 
 typedef unsigned __int128 u128;
 
@@ -259,14 +260,6 @@ typedef struct WinFold
 	SiftWinVal	mm;
 } WinFold;
 
-static inline bool
-overflows(double a, double b)
-{
-	const double r = a + b;
-
-	return isinf(r) && !isinf(a) && !isinf(b);
-}
-
 /* false: a float8 sum that overflows */
 static inline bool
 fold_row(const Part *p, int f, WinFold *s, uint32 row)
@@ -287,9 +280,10 @@ fold_row(const Part *p, int f, WinFold *s, uint32 row)
 		{
 			const double x = bits_f8(p->it->arg[f][row]);
 
-			if (s->count && overflows(s->sum_f, x))
+			if (!s->count)
+				s->sum_f = x;
+			else if (!sift_win_f8_add(&s->sum_f, x))
 				return false;
-			s->sum_f = s->count ? s->sum_f + x : x;
 		}
 		else
 			s->sum += (u128) (__int128) p->it->arg[f][row];

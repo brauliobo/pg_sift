@@ -7,6 +7,8 @@
 
 #include "agg/ht/dist.h"
 #include "agg/ht/ht.h"
+#include "agg/engine.h"
+#include "core/compat.h"
 #include "core/memtrack.h"
 
 typedef struct SiftHtChunk
@@ -95,6 +97,12 @@ bool
 sift_text_bytes_equal(Oid collid)
 {
 	return OidIsValid(collid) && get_collation_isdeterministic(collid);
+}
+
+bool
+sift_agg_col_order_ok(Oid typid, Oid collid, bool total_order)
+{
+	return sift_agg_class(typid) != SAGG_C_TEXT || (total_order ? sift_collate_is_c(collid) : sift_text_bytes_equal(collid));
 }
 
 void

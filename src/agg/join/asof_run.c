@@ -496,18 +496,25 @@ int_of(const SiftVec *v, uint32 r)
 	return v->type == SVEC_I32 ? ((const int32 *) v->data)[r] : ((const int64 *) v->data)[r];
 }
 
+/* the next batch of the source, which ends the rows of the one before, at the end too: their tags are of an older generation */
+static bool
+dim_batch(DimFeed *f)
+{
+	f->generation++;
+	return f->src->next(f->src, &f->b);
+}
+
 static bool
 dim_next(void *ctx, SiftAsofBatch *out)
 {
 	DimFeed    *f = ctx;
 
-	while (f->src->next(f->src, &f->b))
+	while (dim_batch(f))
 	{
 		const SiftVec *kv = &f->b.col[f->kslot];
 		const SiftVec *tv = &f->b.col[f->tslot];
 		uint32		n = 0;
 
-		f->generation++;
 		memset(f->kvalid, 0, sizeof(f->kvalid));
 		memset(f->tvalid, 0, sizeof(f->tvalid));
 		for (uint32 r = 0; r < f->b.n; r++)
@@ -892,10 +899,7 @@ asof_rescan(CustomScanState *node)
 	AggAsof	   *st = (AggAsof *) node;
 
 	asof_release(st);
-	if (node->ss.ps.chgParam != NULL)
-		UpdateChangedParamSet(st->fps, node->ss.ps.chgParam);
-	if (st->fps->chgParam == NULL)
-		ExecReScan(st->fps);
+	sift_agg_rescan_child(&node->ss.ps, st->fps);
 }
 
 static void

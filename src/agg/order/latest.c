@@ -2,9 +2,9 @@
  * agg/order/latest.c - the first rows of each group, asked with a window function the window node of the scan (agg/win/window.c) cannot read
  *
  * `SELECT .. FROM (SELECT .., row_number() OVER (PARTITION BY k ORDER BY o) rn FROM t) s WHERE rn <= N` keeps the first N rows of o for each k. The window node reads it where k and o
- * are columns of the one table of the sub-select; an order or a partition by an expression, or a join inside the sub-select, are the groups' arrays of each column, ordered by o and
- * cut at N inside the group, unnested with their ordinal (rn is the ordinal):
- * `(SELECT k, (array_agg(c ORDER BY o))[1:N] a FROM t GROUP BY k) g, LATERAL unnest(g.a) WITH ORDINALITY u(c, rn)`. The scan runs the aggregates, and a group's transition takes the
+ * are columns of the one table of the sub-select; an order or a partition by an expression, or a join inside the sub-select, are the groups' array of rows (a row of the columns when
+ * there are more), ordered by o and cut at N inside the group, unnested with their ordinal (rn is the ordinal):
+ * `(SELECT k, (array_agg(ROW(c, d) ORDER BY o))[1:N] a FROM t GROUP BY k) g, LATERAL unnest(g.a) WITH ORDINALITY u(c, d, rn)`. The scan runs the aggregates, and a group's transition takes the
  * first N inputs of its sort only (agg/order/cut.h). The rows of a tie in o are in no order in the window and in the arrays alike.
  *
  * rank() <= N and dense_rank() <= N (N up to SIFT_CUT_RANK_MAX) keep the rows that tie: the arrays are read whole and carry a cut of the rows of rank <= N, or of the N best values of o,
@@ -302,7 +302,26 @@ cut_columns(Cut *c)
 	return true;
 }
 
-/* the grouped query: the keys, then the array of each column */
+/* the columns as the element of one array: a row of their fields when there are more, so a tie in the order cannot pair the fields of different rows */
+static Expr *
+element_of(const Cut *c)
+{
+	RowExpr    *row;
+
+	if (list_length(c->cols) == 1)
+		return linitial(c->cols);
+	row = makeNode(RowExpr);
+	row->row_typeid = RECORDOID;
+	row->row_format = COERCE_IMPLICIT_CAST;
+	row->location = -1;
+	foreach_ptr(Expr, e, c->cols)
+		row->args = list_concat(row->args, IsA(e, RowExpr) ? list_copy(((RowExpr *) e)->args) : list_make1(e));
+	for (int f = 1; f <= list_length(row->args); f++)
+		row->colnames = lappend(row->colnames, makeString(psprintf("c%d", f)));
+	return (Expr *) row;
+}
+
+/* the grouped query: the keys, then the array of the rows */
 static RangeTblEntry *
 grouped(const Cut *c)
 {
@@ -321,13 +340,8 @@ grouped(const Cut *c)
 		g->targetList = lappend(g->targetList, te);
 		names = lappend(names, makeString(te->resname));
 	}
-	foreach_ptr(Expr, e, c->cols)
-	{
-		TargetEntry *te = makeTargetEntry(array_column(e, c->w, c->sub->targetList, c->cut), list_length(g->targetList) + 1, psprintf("a%d", foreach_current_index(e) + 1), false);
-
-		g->targetList = lappend(g->targetList, te);
-		names = lappend(names, makeString(te->resname));
-	}
+	g->targetList = lappend(g->targetList, makeTargetEntry(array_column(element_of(c), c->w, c->sub->targetList, c->cut), list_length(g->targetList) + 1, pstrdup("a"), false));
+	names = lappend(names, makeString(pstrdup("a")));
 	g->windowClause = NIL;
 	g->hasWindowFuncs = false;
 	g->hasAggs = true;
@@ -339,21 +353,15 @@ grouped(const Cut *c)
 	return rte;
 }
 
-/* the arrays unnested together (a ROWS FROM of one unnest each), with the ordinal as the last column for row_number */
+/* the array unnested, with the ordinal as the last column for row_number */
 static RangeTblEntry *
 unnested(const Cut *c)
 {
 	RangeTblEntry *rte = makeNode(RangeTblEntry);
-	List	   *names = NIL;
+	RangeTblFunction *rf = unnest_of(element_of(c), list_length(c->keys) + 1, 1);
+	List	   *names = list_copy(rf->funccolnames);
 
-	foreach_ptr(Expr, e, c->cols)
-	{
-		const int	array = list_length(c->keys) + foreach_current_index(e) + 1;
-		RangeTblFunction *rf = unnest_of(e, array, list_length(names) + 1);
-
-		rte->functions = lappend(rte->functions, rf);
-		names = list_concat_copy(names, rf->funccolnames);
-	}
+	rte->functions = list_make1(rf);
 	if (c->cut.kind == SIFT_CUT_ROWS)
 		names = lappend(names, makeString(pstrdup("rn")));
 	rte->rtekind = RTE_FUNCTION;
@@ -452,10 +460,10 @@ cut_of(Query *q, Index rti, bool apply)
 			n = n == 0 ? b : Min(n, b);
 		}
 	}
-	if (bounds == NIL || attno < 1 || attno > list_length(c.sub->targetList) || !IsA((c.rn = list_nth_node(TargetEntry, c.sub->targetList, attno - 1))->expr, WindowFunc))
+	if (bounds == NIL || n > SIFT_CUT_MAX || attno < 1 || attno > list_length(c.sub->targetList) || !IsA((c.rn = list_nth_node(TargetEntry, c.sub->targetList, attno - 1))->expr, WindowFunc))
 		return false;
 	fn = ((WindowFunc *) c.rn->expr)->winfnoid;
-	c.cut = (SiftCut) {fn == F_ROW_NUMBER ? SIFT_CUT_ROWS : fn == F_RANK_ ? SIFT_CUT_RANK : fn == F_DENSE_RANK_ ? SIFT_CUT_DENSE : SIFT_CUT_NONE, (int32) Min(n, PG_INT32_MAX >> 3)};
+	c.cut = (SiftCut) {fn == F_ROW_NUMBER ? SIFT_CUT_ROWS : fn == F_RANK_ ? SIFT_CUT_RANK : fn == F_DENSE_RANK_ ? SIFT_CUT_DENSE : SIFT_CUT_NONE, (int32) n};
 	count_window_funcs((Node *) c.sub->targetList, &count);
 	if (c.cut.kind == SIFT_CUT_NONE || (c.cut.kind != SIFT_CUT_ROWS && n > SIFT_CUT_RANK_MAX) || count != 1 || list_length(c.sub->windowClause) != 1 ||
 		((WindowFunc *) c.rn->expr)->aggfilter != NULL)

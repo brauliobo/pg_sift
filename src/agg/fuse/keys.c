@@ -269,6 +269,7 @@ sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation index, const SiftAggSpec *s
 	arm->spec = (const struct SiftAggSpec *) spec;
 	arm->lead_att = lead_att_of(index);
 	arm->quals = spec->indexqual;
+	arm->jsonqual = spec->jsonqual;
 	arm->qset = qual_set(spec->indexqual);
 	arm->may_union = may_union;
 	foreach_ptr(Node, q, spec->indexqual)

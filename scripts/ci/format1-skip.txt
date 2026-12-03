@@ -179,6 +179,7 @@ installcheck-agg/scope/refusals installcheck-agg/scope/small_key_choice installc
 # These fixtures select their format explicitly and run in the Format 2 plan.
 difftest-col difftest-col-tbl f2-perf-gate installcheck-agg/hybrid/partial_preds installcheck-agg/hybrid/wide_keep_row installcheck-agg/hybrid/rescan_table
 installcheck-agg/topn/plan_keys
+installcheck-agg/group/count_order_nan installcheck-agg/join/dim_parity installcheck-agg/window/sum_overflow_cut
 installcheck-agg/olap_jsonb_scope_suite
 installcheck-agg/scope_composition
 installcheck-agg/scope_route_compose

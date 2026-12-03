@@ -31,6 +31,7 @@
 #include "utils/timestamp.h"
 
 #include "agg/agg.h"
+#include "agg/scan_src.h"
 #include "col/f2/agg/scan.h"
 #include "col/f2/agg/scope/int.h"
 #include "col/f2/agg/scope/topn_ext.h"
@@ -939,13 +940,7 @@ static void
 scope_rescan(CustomScanState *node)
 {
 	scope_reset((ScopeState *) node);
-	foreach_ptr(PlanState, child, node->custom_ps)
-	{
-		if (node->ss.ps.chgParam != NULL)
-			UpdateChangedParamSet(child, node->ss.ps.chgParam);
-		if (child->chgParam == NULL)
-			ExecReScan(child);
-	}
+	sift_agg_rescan_propagate(node);
 }
 
 static void

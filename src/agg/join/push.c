@@ -866,8 +866,7 @@ push_rescan(CustomScanState *node)
 	st->ran = false;
 	st->nvalues = 0;
 	st->stats = (SiftAggScanStats) {0};
-	foreach_ptr(PlanState, child, node->custom_ps)
-		ExecReScan(child);
+	sift_agg_rescan_propagate(node);
 }
 
 static void

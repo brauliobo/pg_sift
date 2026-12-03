@@ -35,6 +35,7 @@
 #include "agg/join/join.h"
 #include "agg/plan/int.h"
 #include "agg/plan/shape.h"
+#include "agg/scan_src.h"
 #include "agg/vexpr.h"
 #include "agg/settings.h"
 
@@ -611,13 +612,7 @@ join_rescan(CustomScanState *node)
 {
 	AggJoin	   *st = (AggJoin *) node;
 
-	foreach_ptr(PlanState, child, node->custom_ps)
-	{
-		if (node->ss.ps.chgParam != NULL)
-			UpdateChangedParamSet(child, node->ss.ps.chgParam);
-		if (child->chgParam == NULL)
-			ExecReScan(child);
-	}
+	sift_agg_rescan_propagate(node);
 	join_reset(st);
 }
 
